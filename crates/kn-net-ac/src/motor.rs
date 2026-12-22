@@ -34,10 +34,21 @@ use flux::Flux;
 use kn_net_core::stamp::{add, at};
 use kn_net_core::{Ctx, Element, Node, PortKind};
 
-/// Copper's temperature coefficient of resistance at 20 °C, /K (IEC 60028).
+/// Copper's temperature coefficient of resistance at 20 °C, /K (IEC 60028), and a cast cage's aluminium's (IEC 60889).
 const COPPER_ALPHA: f64 = 0.003_93;
+const CAGE_ALPHA: f64 = 0.004_03;
 /// The lowest electrical frequency the slip is taken against, rad/s (`machines-electric.md` §4.2's dead island).
-const OMEGA_FLOOR: f64 = 1e-3;
+pub(crate) const OMEGA_FLOOR: f64 = 1e-3;
+
+/// A copper winding's resistance at `temperature`, a multiple of its resistance at 20 °C.
+pub(crate) fn copper_factor(temperature: Kelvin) -> f64 {
+    kn_math::det::max(1.0 + COPPER_ALPHA * (temperature.to_celsius() - 20.0), 0.1)
+}
+
+/// A cast cage's.
+pub(crate) fn cage_factor(temperature: Kelvin) -> f64 {
+    kn_math::det::max(1.0 + CAGE_ALPHA * (temperature.to_celsius() - 20.0), 0.1)
+}
 
 /// A motor's per-winding equivalent circuit at its rated frequency.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -96,6 +107,8 @@ pub struct InductionMotor {
     circuit: MotorCircuit,
     /// The stator's resistance factor from its winding temperature (IEC 60028).
     hot: f64,
+    /// The cage's, from its own.
+    hot_cage: f64,
     rate: f64,
     angle: f64,
     currents: [Complex; 3],
@@ -117,6 +130,7 @@ impl InductionMotor {
             terminals,
             circuit,
             hot: 1.0,
+            hot_cage: 1.0,
             rate: 0.0,
             angle: 0.0,
             currents: [Complex::ZERO; 3],
@@ -143,9 +157,26 @@ impl InductionMotor {
         self.circuit
     }
 
+    /// Its windings' starts: U1, V1 and W1.
+    #[must_use]
+    pub const fn starts(&self) -> [Node; 3] {
+        let [u, v, w, ..] = self.terminals;
+        [u, v, w]
+    }
+
     /// Sets the stator winding's temperature, which sets its resistance.
     pub fn set_winding_temperature(&mut self, temperature: Kelvin) {
-        self.hot = kn_math::det::max(1.0 + COPPER_ALPHA * (temperature.to_celsius() - 20.0), 0.1);
+        self.hot = copper_factor(temperature);
+    }
+
+    /// Sets the cage's temperature, which sets its resistance: a hot motor slips more for the same torque.
+    pub fn set_cage_temperature(&mut self, temperature: Kelvin) {
+        self.hot_cage = cage_factor(temperature);
+    }
+
+    /// The cage's resistance now, referred to the stator, Ω.
+    fn cage(&self) -> f64 {
+        self.circuit.r2.value() * self.hot_cage
     }
 
     fn pole_pairs(&self) -> f64 {
@@ -163,7 +194,7 @@ impl InductionMotor {
         let c = &self.circuit;
         let k = kn_math::det::max(omega.abs(), OMEGA_FLOOR) / kn_math::det::max(c.rated.value(), OMEGA_FLOOR);
         let stator = Complex::new(c.r1.value() * self.hot, k * c.x1.value());
-        let rotor = Complex::real(s) / Complex::new(c.r2.value(), s * k * c.x2.value());
+        let rotor = Complex::real(s) / Complex::new(self.cage(), s * k * c.x2.value());
         let core = c.rc.map_or(0.0, |r| 1.0 / r.value());
         let shunt = Complex::new(core, -1.0 / (k * c.xm.value())) + rotor;
         // Z = Z₁ + 1/Y_shunt; the air gap carries 1/Y_shunt of Z's voltage.
@@ -246,7 +277,7 @@ impl InductionMotor {
         };
         let square = |[f, b]: [Complex; 2]| 3.0 * (f.norm_sqr() + b.norm_sqr());
         let core = self.circuit.rc.map_or(0.0, |r| 1.0 / r.value());
-        (square(rotor) * self.circuit.r2.value(), square(gap) * core)
+        (square(rotor) * self.cage(), square(gap) * core)
     }
 
     /// Each winding's current (RMS), from its start to its end.
@@ -329,7 +360,9 @@ impl Element<Complex> for InductionMotor {
     // Exact latency: its stamp reads its rate, and its flux if that is a state; its circuit is fixed between
     // temperature changes.
     fn stamp_key(&self) -> Option<u64> {
-        self.flux.is_none().then(|| self.rate.to_bits() ^ self.hot.to_bits().rotate_left(17))
+        self.flux
+            .is_none()
+            .then(|| self.rate.to_bits() ^ self.hot.to_bits().rotate_left(17) ^ self.hot_cage.to_bits().rotate_left(41))
     }
 
     fn commit(&mut self, ctx: &Ctx, v: &[Complex]) {

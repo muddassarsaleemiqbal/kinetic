@@ -1,7 +1,7 @@
 //! Bench 5's crank rig against ST-02, DC-06 and DC-07: SAE J537's crank at −18 °C, and the run-down times at
 //! constant current against Peukert's law, warm and cold, at the lab's time-warped steps.
 
-use super::{CCA, CRANK_SECONDS, CrankRig, Load, RATES};
+use super::{CCA, CHARGERS, CRANK_SECONDS, CrankRig, Load, RATES};
 
 /// ST-02 on the rig: a full battery at −18 °C holds SAE J537's 7.2 V, short of it by 0.1 V at most, after 30 s at 760 A, having delivered 760 × 30
 /// s and warmed some kelvins by its own heat, as the rated battery does (the rig's bath takes some of that heat, which leaves it that
@@ -51,4 +51,60 @@ fn the_rig_runs_peukerts_time_warm_and_cold() {
     let share = got / (20.0 * 3600.0);
     assert!((share - 0.525).abs() / 0.525 < 0.05, "−18 °C at C/20: {share} of 20 h");
     println!("{rate:.1} A at −18 °C: {:.2} h ({:.3} of 20 h)", got / 3600.0, share);
+}
+
+/// The battery ill-used. On an alternator for a month it is full and has lost a twenty-fifth of its water; on a stuck regulator
+/// two months boil it below its plates, and topped up they work again. Run flat and left two months it has lost a third of its plates
+/// for good and no longer cranks to its rating; run flat and put in the cold bath, it freezes, cracks and is dead.
+#[test]
+fn a_battery_is_ruined_three_ways() {
+    let [right, stuck] = CHARGERS;
+    let fresh = || CrankRig::new(25.0).unwrap();
+    let mut rig = fresh();
+    rig.set_load(Load::Charge(right));
+    rig.month();
+    let kept = rig.condition();
+    assert!(
+        (0.95..0.97).contains(&kept.water) && kept.sulphate <= 0.0 && rig.state().0 > 0.99,
+        "{kept:?} at {:?}",
+        rig.state()
+    );
+    let mut rig = fresh();
+    rig.set_load(Load::Charge(stuck));
+    rig.month();
+    rig.month();
+    let boiled = rig.condition();
+    assert!(boiled.active() < 0.5, "{boiled:?}");
+    rig.top_up();
+    assert!(rig.condition().active() > 0.99);
+    let flat = |rig: &mut CrankRig| {
+        rig.set_load(Load::Draw(RATES[0]));
+        rig.run(24.0 * 3_600.0, 1.0);
+        rig.set_load(Load::Rest);
+    };
+    let mut rig = fresh();
+    flat(&mut rig);
+    rig.month();
+    rig.month();
+    let stood = rig.condition();
+    rig.set_load(Load::Charge(right));
+    rig.run(48.0 * 3_600.0, 1.0);
+    rig.bathe(-18.0);
+    rig.set_load(Load::Rest);
+    rig.run(3_600.0, 1.0);
+    rig.set_load(Load::Crank);
+    rig.run(CRANK_SECONDS, 0.1);
+    let thirty = rig.reading().at_thirty.unwrap();
+    println!("on 14.4 V {kept:?}; on 16 V {boiled:?}; left flat {stood:?}, then {thirty:.2} V at 30 s of its crank");
+    assert!((0.2..0.5).contains(&stood.sulphate) && thirty < 6.5, "{stood:?}, {thirty} V");
+    let mut rig = fresh();
+    flat(&mut rig);
+    rig.bathe(-18.0);
+    rig.run(3_600.0, 1.0);
+    assert!(rig.state().1 && rig.condition().cracked, "{:?} at {:?}", rig.condition(), rig.state());
+    rig.bathe(25.0);
+    rig.run(6.0 * 3_600.0, 1.0);
+    rig.set_load(Load::Crank);
+    rig.run(1.0, 0.1);
+    assert!(!rig.state().1 && rig.reading().volts < 1.0, "{:?}", rig.reading());
 }

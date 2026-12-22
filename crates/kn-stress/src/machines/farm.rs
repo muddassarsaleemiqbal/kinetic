@@ -10,9 +10,13 @@
 //! - **Sharing.** On their droop lines alone, or over a load-share line: each closed set's governor trims its set speed
 //!   toward the mean per-unit load and the bus back to 50 Hz (an isochronous load-sharing controller; the gains are
 //!   estimates).
+//! - **Protection.** Each set's relay opens its breaker when the others turn it as a motor (its fuel cut, [`Set::fuel`]), when it
+//!   has lost its field ([`Set::excite`]), or when it slips a pole (`synchronous::protection`). Its breaker can be shut on the bus out of
+//!   phase by hand ([`Farm::force`]).
 
 mod set;
 
+pub use kn_electric_machine::synchronous::protection::Trip;
 use kn_electric_machine::synchronous::sharing::{Rotor, reference};
 use kn_electric_machine::synchronous::synchroscope::{Reading, Side, SyncCheck, read};
 use kn_math::Complex;
@@ -185,9 +189,35 @@ impl Farm {
 
     /// Starts synchronising set `k` onto the bus.
     pub fn synchronise(&mut self, k: usize) {
-        if self.sets.get(k).is_some_and(|s| !s.reading().closed) {
+        if let Some(s) = self.sets.get_mut(k).filter(|s| !s.reading().closed) {
+            s.relay.reset();
             self.synchronising = Some(k);
         }
+    }
+
+    /// Closes set `k`'s breaker by hand, whatever the synchroscope says.
+    pub fn force(&mut self, k: usize) {
+        self.synchronising = None;
+        let Some(s) = self.sets.get_mut(k).filter(|s| !s.reading().closed) else { return };
+        s.relay.reset();
+        if let Some(b) = self.net.get_mut(s.breaker) {
+            b.close();
+        }
+    }
+
+    /// The synchroscope on set `k` against the bus.
+    #[must_use]
+    pub fn scope(&self, k: usize) -> Option<Reading> {
+        let [a, _, _] = self.bus;
+        let bus = Side {
+            voltage: self.net.potential(a),
+            frame: Radians::new(self.frame.0),
+            frequency: RadiansPerSecond::new(self.frame.1),
+        };
+        let set = self.sets.get(k)?;
+        let own =
+            Side { voltage: set.phasor(), frame: Radians::new(set.own.0), frequency: RadiansPerSecond::new(set.own.1) };
+        Some(read(own, bus))
     }
 
     /// Opens set `k`'s breaker.
@@ -230,6 +260,11 @@ impl Farm {
         for (s, &f) in self.sets.iter_mut().zip(&frames) {
             s.advance(&self.net, f, DT);
         }
+        for k in 0..self.sets.len() {
+            if self.sets.get(k).is_some_and(|s| s.relay.tripped().is_some()) {
+                self.open(k);
+            }
+        }
         let scope = self.synchronise_step();
         if self.sharing == Sharing::Line {
             self.share(&on);
@@ -253,22 +288,16 @@ impl Farm {
     /// The auto-synchroniser's step: reads the scope, trims the incoming set, closes when the relay permits.
     fn synchronise_step(&mut self) -> Option<(usize, Reading)> {
         let k = self.synchronising?;
+        let r = self.scope(k)?;
         let [a, _, _] = self.bus;
-        let bus = Side {
-            voltage: self.net.potential(a),
-            frame: Radians::new(self.frame.0),
-            frequency: RadiansPerSecond::new(self.frame.1),
-        };
+        let bus = self.net.potential(a).abs();
         let set = self.sets.get_mut(k)?;
-        let gen_side =
-            Side { voltage: set.phasor(), frame: Radians::new(set.own.0), frequency: RadiansPerSecond::new(set.own.1) };
-        let r = read(gen_side, bus);
         let target = self.frame.1 + 2.0 * core::f64::consts::PI * SLIP;
         let p = f64::from(alternator().poles) / 2.0;
         let trim = 0.5 * (target - set.electrical()) / p;
         set.set_setpoint(set.setpoint() + DT * trim);
-        set.set_voltage(bus.voltage.abs() / alternator().phase_voltage());
-        if bus.voltage.abs() > 0.0 && self.check.permits(&r) {
+        set.set_voltage(bus / alternator().phase_voltage());
+        if bus > 0.0 && self.check.permits(&r) {
             if let Some(b) = self.net.get_mut(set.breaker) {
                 b.close();
             }

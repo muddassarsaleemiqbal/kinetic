@@ -34,7 +34,7 @@ impl PackMeter {
         let p = pack.power();
         let h = dt.value();
         let terminal = reading.network.value() * reading.current.value();
-        let parts = [terminal, p.heat, p.bleed, p.precharge, p.side, p.stored()];
+        let parts = [terminal, p.heat, p.bleed, p.precharge, p.side + p.gas, p.stored()];
         if parts.iter().all(|x| x.is_finite()) {
             if terminal >= 0.0 {
                 self.output += terminal * h;
@@ -43,7 +43,7 @@ impl PackMeter {
             }
             self.cell += p.heat * h;
             self.copper += (p.bleed + p.precharge) * h;
-            self.side += p.side * h;
+            self.side += (p.side + p.gas) * h;
             self.stored += p.stored() * h;
         }
         self.time += h;

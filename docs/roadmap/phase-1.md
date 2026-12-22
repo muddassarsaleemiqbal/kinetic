@@ -239,7 +239,9 @@ Phase 1 total: **about 109–222 agent-days** (3.5 to 7 months at the current pa
 - **Done when:** all 38 cases green; M1–M5 within `machines.md` §5.2 under 6 GB; fuzz and 4-hour soak clean; lab
   played clean. **Size:** L, **3–6 agent-days**.
 - **Owner can try:** `--lab machines`: cold-start a diesel at −18 °C and watch the battery sag, take a block load on a
-  genset and watch the governor and turbo, synchronise two sets and share load, shift a powershift under load.
+  genset and watch the governor and turbo, synchronise two sets and share load, shift a powershift under load; on bench 3 burn
+  out a jammed motor (§589), tow an electric car that brakes itself (§590) and take the capacitor out of a workshop motor (§593); on
+  bench 2 cut a set's fuel or its field (§592); on bench 5 boil, starve or freeze a battery (§591).
 
 ---
 

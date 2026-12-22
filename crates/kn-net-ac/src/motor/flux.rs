@@ -131,8 +131,8 @@ impl InductionMotor {
         let turn = Complex::new(0.0, w * lm / rotor);
         let z = stator + raise * leak;
         let back = raise * turn;
-        let g = Complex::real(c.r2.value() * lm / rotor) / z;
-        let a = Complex::new(c.r2.value() / rotor, s * w) + g * back;
+        let g = Complex::real(self.cage() * lm / rotor) / z;
+        let a = Complex::new(self.cage() / rotor, s * w) + g * back;
         let step = ctx.dt.value();
         let decay = Complex::polar(exp(-a.re * step), -a.im * step);
         let (mean, mean_square) = if step > 0.0 {

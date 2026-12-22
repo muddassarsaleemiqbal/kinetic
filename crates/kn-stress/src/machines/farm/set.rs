@@ -1,6 +1,7 @@
 //! One genset: MECH-06's engine, its alternator through the Norton handoff, its AVR, and the shaft they share.
 
 use kn_couple_machines::{EngineMeter, GeneratorLink, MachineMeter, PowerBalance, Terminal};
+use kn_electric_machine::synchronous::protection::{Protection, Settings, Trip};
 use kn_electric_machine::synchronous::{Avr, SyncMachine};
 use kn_engine::engine::{Engine, Inputs};
 use kn_math::Complex;
@@ -38,6 +39,10 @@ pub struct SetReading {
     pub delta: f64,
     /// Whether its breaker is closed.
     pub closed: bool,
+    /// Why its protection opened its breaker, until it is synchronised again.
+    pub trip: Option<Trip>,
+    /// Whether its engine has fuel.
+    pub fuelled: bool,
 }
 
 /// One genset on a farm.
@@ -57,6 +62,11 @@ pub struct Set {
     engine_meter: EngineMeter,
     machine_meter: MachineMeter,
     pub(super) balances: (PowerBalance, PowerBalance),
+    /// Its protection relay (reverse power and out of step), and whether its engine has fuel.
+    pub(super) relay: Protection,
+    fuelled: bool,
+    /// Whether its exciter works.
+    excited: bool,
     pub(super) reading: SetReading,
 }
 
@@ -100,6 +110,9 @@ impl Set {
             engine_meter: EngineMeter::new(&books),
             machine_meter: MachineMeter::new(),
             balances: (PowerBalance::default(), PowerBalance::default()),
+            relay: Protection::new(Settings::DIESEL),
+            fuelled: true,
+            excited: true,
             reading: SetReading::default(),
         })
     }
@@ -130,7 +143,7 @@ impl Set {
     /// After the network's step: the machine, the AVR, the engine and the shaft over `dt`, against `frame`.
     pub(crate) fn advance(&mut self, net: &Network<Complex>, frame: (f64, f64), dt: f64) {
         let p = *self.machine.params();
-        let efd = self.avr.efd();
+        let efd = if self.excited { self.avr.efd() } else { 0.0 };
         let h = Seconds::new(dt);
         self.terminal = self.link.after(net, &mut self.machine, efd, h);
         let (active, reactive) = self.terminal.power();
@@ -139,7 +152,7 @@ impl Set {
         self.avr.step(v, reactive / p.rating.value(), nu, h);
         let rate = RadiansPerSecond::new(self.omega);
         self.machine_meter.record(&self.machine, &self.terminal, rate, RadiansPerSecond::new(frame.1), h);
-        let out = self.engine.step(&Inputs::warm(self.theta, self.omega, dt, 0.0));
+        let out = self.engine.step(&Inputs { fuel_on: self.fuelled, ..Inputs::warm(self.theta, self.omega, dt, 0.0) });
         self.engine_meter.record(&out, rate, h);
         let drive = self.machine.drive();
         let j = GENSET_INERTIA;
@@ -154,18 +167,23 @@ impl Set {
             self.machine_meter = MachineMeter::new();
         }
         let closed = net.get(self.breaker).is_some_and(Breaker::closed);
+        if closed {
+            self.relay.step(&p, (&self.terminal.voltages, &self.terminal.currents), h);
+        }
         self.reading = SetReading {
             rpm: self.omega * 30.0 / core::f64::consts::PI,
             hertz: self.electrical() / (2.0 * core::f64::consts::PI),
             volts: v,
             power: active,
             reactive,
-            field: self.avr.efd(),
+            field: efd,
             rack: self.engine.rack,
             boost: (self.engine.air.p_boost - 101_325.0) / 1e5,
             lambda: self.engine.lambda,
             delta: self.machine.delta().value().to_degrees(),
             closed,
+            trip: self.relay.tripped(),
+            fuelled: self.fuelled,
         };
     }
 
@@ -179,6 +197,22 @@ impl Set {
     #[must_use]
     pub const fn balances(&self) -> (PowerBalance, PowerBalance) {
         self.balances
+    }
+
+    /// Cuts its engine's fuel, or gives it back.
+    pub const fn fuel(&mut self, on: bool) {
+        self.fuelled = on;
+    }
+
+    /// Fails its exciter (a blown rotating diode), or mends it.
+    pub const fn excite(&mut self, on: bool) {
+        self.excited = on;
+    }
+
+    /// Whether its exciter works.
+    #[must_use]
+    pub const fn excited(&self) -> bool {
+        self.excited
     }
 
     /// Its governor's set speed, rad/s.

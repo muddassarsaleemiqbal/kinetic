@@ -36,3 +36,22 @@ pub fn freezing_point(z: f64) -> f64 {
     }
     273.15 + last.1
 }
+
+/// The share of its water frozen at state of charge `z` and temperature `t` (K): water freezes out until what is left is strong enough
+/// to be liquid there, the acid's strength going with its specific gravity over water's.
+#[must_use]
+pub fn ice(z: f64, t: f64) -> f64 {
+    let c = t - 273.15;
+    let mut last = (1.0, 0.0);
+    let mut liquid = None;
+    for &(g, at) in &FREEZING {
+        if liquid.is_none() && c >= at {
+            let (g0, c0) = last;
+            let f = if at < c0 { (c0 - c) / (c0 - at) } else { 1.0 };
+            liquid = Some(g0 + kn_math::det::clamp(f, 0.0, 1.0) * (g - g0));
+        }
+        last = (g, at);
+    }
+    // Colder than the strongest acid here freezes, it is ice throughout.
+    liquid.map_or(1.0, |g| kn_math::det::max(1.0 - (specific_gravity(z) - 1.0) / kn_math::det::max(g - 1.0, 1e-9), 0.0))
+}

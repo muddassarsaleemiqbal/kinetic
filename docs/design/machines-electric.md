@@ -265,6 +265,8 @@ tracks its own synchronous reference frequency `ω_ref` and reference angle `θ_
    - **Isochronous load sharing:** Placed analogue/CAN load-share bus averages per-unit load `p̄_pu = (1/N) Σ (P_i / P_rated,i)`
      and biases each governor `Δf_bias,i = K_ls (p̄_pu − P_i / P_rated,i)`, holding exact `50.00 Hz` across all loads; a
      severed share wire breaks symmetry and makes one set hunt or motor (`reverse power 32` trip).
+4. **Protection (`synchronous::protection`, `docs/decisions.md` §592):** each set's relay opens its breaker on reverse power (32), a lost
+   field (40) or a slipped pole (78).
 
 ---
 
@@ -283,9 +285,11 @@ v_q = R_s(T_w) · i_q + L_q · di_q/dt + ω_e · (L_d · i_d + ψ_f(T_mag))
 - **Interior PM (`L_q > L_d`):** Reluctance torque adds substantial efficiency and wide constant-power speed range.
 - **Magnet thermal & demagnetisation:** Residual flux `ψ_f(T_mag) = ψ_f,20 · [1 + α_Br (T_mag − 20 °C)]`
   (`α_Br ≈ −0.0011 K⁻¹` for NdFeB). Above irreversible demagnetisation threshold `T_demag` (`120–180 °C` by grade)
-  under heavy negative `i_d` or short-circuit current, `ψ_f,20` permanently decays!
+  under heavy negative `i_d` or short-circuit current, `ψ_f,20` permanently decays! Built as the magnet's own coercivity against
+  the field in it (`pmsm::magnet`, §590).
 - **Spinning PM with inverter off:** Back-EMF `V_bemf,LL = √3 · ω_e · ψ_f / √2` persists whenever the rotor turns; if
   `V_bemf,peak > V_dc`, uncontrolled diode-rectifier braking pushes current back into the DC link (real EV towing hazard).
+  Built from the circuit run beforehand (`pmsm::coasting`, §590).
 
 ### 5.2 Traction inverter FOC, MTPA, field weakening and DC-link coupling (`inverter_traction`)
 
@@ -337,7 +341,8 @@ into `kn-net-heat` using a compact 2- or 3-node lumped thermal network (IEC 6003
     coolant/oil circuit.
 - **Insulation ageing (IEC 60085 / Montsinger 10 °C rule):**
   Relative thermal ageing rate `r_age = 2^((T_w − T_class) / 10 K)` (`T_class = 130 °C` B, `155 °C` F, `180 °C` H);
-  sustained operation past `T_class + 30 K` triggers winding insulation short-circuit fault.
+  sustained operation past `T_class + 30 K` triggers winding insulation short-circuit fault. Motors on a network carry it
+  (`kn_couple_machines::MotorHeat`, §589).
 
 ---
 

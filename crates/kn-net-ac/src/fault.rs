@@ -35,6 +35,12 @@ impl Fault {
         Self { terminals, kind: FaultKind::None, resistance: Ohms::new(1e-6), currents: [Complex::ZERO; 3] }
     }
 
+    /// The same with `resistance` in each of its branches: a winding burnt through somewhere along it, not at its end.
+    #[must_use]
+    pub fn through(self, resistance: Ohms) -> Self {
+        Self { resistance, ..self }
+    }
+
     /// The branches it closes: terminal pairs.
     fn branches(&self) -> &'static [(usize, usize)] {
         match self.kind {

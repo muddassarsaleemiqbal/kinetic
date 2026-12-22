@@ -11,7 +11,7 @@ use kn_stress::machines::cold::{ColdStart, Phase};
 use kn_stress::machines::mounted::MountedEngine;
 use kn_stress::machines::scenes::MachineScene;
 use kn_stress::machines::split::SPUN;
-use kn_stress::machines::starter::Run;
+use kn_stress::machines::starter::{Insulation, Run};
 
 use crate::palette::{self, Tone};
 use crate::sim::{Lab, Rig};
@@ -57,7 +57,20 @@ pub(crate) fn dials(lab: &Lab) -> Vec<Dial> {
                 Run::Stopped => Tone::Plain,
                 Run::Starting => Tone::Busy,
                 Run::Running => Tone::Good,
-                Run::Tripped => Tone::Bad,
+                Run::Tripped | Run::Burnt => Tone::Bad,
+            };
+            out.push(Dial { rpm: r.rpm, tone });
+        }
+        Rig::Workshop(w) => {
+            let r = w.reading();
+            let tone = if r.cut || r.insulation == Insulation::Failed {
+                Tone::Bad
+            } else if r.on && r.starting {
+                Tone::Busy
+            } else if r.on {
+                Tone::Good
+            } else {
+                Tone::Plain
             };
             out.push(Dial { rpm: r.rpm, tone });
         }
@@ -67,7 +80,7 @@ pub(crate) fn dials(lab: &Lab) -> Vec<Dial> {
                 Region::Idle => Tone::Plain,
                 Region::Mtpa => Tone::Good,
                 Region::FieldWeakening | Region::Mtpv => Tone::Busy,
-                Region::Tripped => Tone::Bad,
+                Region::Tripped | Region::Rectifying | Region::Shorted => Tone::Bad,
             };
             out.push(Dial { rpm: r.rpm, tone });
         }

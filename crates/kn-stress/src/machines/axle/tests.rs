@@ -1,7 +1,7 @@
 //! Bench 3's e-axle: EM-05's machine through its real pack: the pack's terminal is the link's, its balance closes,
 //! the machine runs MTPA into field weakening, regenerates into the pack, and trips with the pack disconnected.
 
-use super::{Axle, Region, TOP};
+use super::{Axle, Gates, Region, TOP, TOWED};
 
 /// Full accelerator from rest for 15 s: the pack's terminal voltage is the link's every step (to 1 µV) once its
 /// contactors close; the machine works MTPA, then field weakening at its current limit, then maximum torque per volt;
@@ -71,4 +71,72 @@ fn braking_charges_the_pack_and_trips_when_it_is_gone() {
     let r = a.reading();
     assert!(r.torque == 0.0 && r.amps == 0.0 && r.link.is_finite() && !r.connected, "{r:?}");
     assert!(r.kmh < kmh && r.kmh > 0.5 * kmh, "coasting: {kmh} to {} km/h", r.kmh);
+}
+
+/// The car towed at 110 km/h with its inverter off: its magnets charge the pack through the diodes and the rope pulls against
+/// it, its pull the road's load and the machine's braking within 1 %. Unplugged, the diodes have only the link to charge: the
+/// braking goes and the link stands over 400 V on a car that is off. Shorted, it brakes little at speed and hardest at a walk,
+/// where it stops the car.
+#[test]
+fn a_towed_car_brakes_itself_until_it_is_unplugged() {
+    let mut a = Axle::new().unwrap();
+    a.run(0.5);
+    a.set_gates(Gates::Off);
+    a.tow(true);
+    a.run(40.0);
+    let r = a.reading();
+    println!("towed: {r:?}");
+    assert!((r.kmh / TOWED - 1.0).abs() < 0.02 && r.region == Region::Rectifying && r.amps < -50.0, "{r:?}");
+    let pull = r.tow.unwrap() * super::WHEEL / super::REDUCTION;
+    let load = super::road(r.rpm * core::f64::consts::PI / 30.0) - r.torque;
+    assert!((pull / load - 1.0).abs() < 0.01 && r.torque < -0.5 * load, "{pull} N·m against {load}");
+    a.disconnect();
+    a.run(2.0);
+    let r = a.reading();
+    assert!(r.torque.abs() < 0.1 && r.link > 400.0 && !r.connected, "{r:?}");
+    a.tow(false);
+    a.set_gates(Gates::Shorted);
+    a.step();
+    let fast = a.reading().torque;
+    let mut hardest = 0.0_f64;
+    while a.reading().rpm > 1.0 && a.reading().time < 400.0 {
+        a.step();
+        hardest = hardest.min(a.reading().torque);
+    }
+    println!(
+        "shorted: {fast:.1} N·m at {TOWED} km/h, {hardest:.1} at its hardest; stopped at {:.0} s",
+        a.reading().time
+    );
+    assert!(
+        a.reading().region == Region::Shorted && hardest < 10.0 * fast && a.reading().rpm < 1.0,
+        "{:?}",
+        a.reading()
+    );
+}
+
+/// Its coolant at 155 °C, full accelerator past base speed takes strength from its magnets for good: cool again, it gives less
+/// torque than one never overheated.
+#[test]
+fn overheated_magnets_stay_weak() {
+    let pull = |soaked: Option<f64>| {
+        let mut a = Axle::new().unwrap();
+        a.run(0.5);
+        if let Some(t) = soaked {
+            a.soak(t);
+        }
+        a.set_demand(1.0);
+        a.run(8.0);
+        a.set_demand(0.0);
+        a.soak(20.0);
+        while a.reading().kmh > 30.0 {
+            a.set_demand(-0.3);
+            a.run(0.1);
+        }
+        a.set_demand(1.0);
+        a.run(0.1);
+        (a.reading().torque, a.reading().strength)
+    };
+    let ((well, whole), (weak, left)) = (pull(None), pull(Some(155.0)));
+    println!("from cold {well:.0} N·m, {whole:.3} of its magnets; overheated {weak:.0} N·m, {left:.3}");
+    assert!(whole >= 1.0 && left < 0.9 && weak < 0.95 * well);
 }

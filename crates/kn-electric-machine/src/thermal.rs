@@ -154,6 +154,11 @@ pub struct MachineHeat {
     failed: bool,
 }
 
+/// A 4 kW, four-pole enclosed fan-cooled motor's heat as measured (Boglietti, Mandrile, Carpaneto, Popescu, Rubino & Staton,
+/// *Energies* 14, 2021, 6578, Table 2): its winding's heat capacity and its laminations', frame's and rotor's together, J/K;
+/// and the conductances from the winding to the laminations and from the frame to still air, W/K.
+const MEASURED: ([f64; 2], [f64; 2]) = ([1_708.2, 10_857.0], [1.0 / 0.07, 1.0 / 0.382]);
+
 /// One body's row of the backward-Euler system: its diagonal and right-hand side.
 struct Row {
     a: [f64; 3],
@@ -173,6 +178,39 @@ impl MachineHeat {
     ) -> Self {
         let t = ambient.value();
         Self { bodies, cooling, insulation, rise, ambient, temperatures: [t; 3], aged: 0.0, failed: false }
+    }
+
+    /// An enclosed fan-cooled motor `size` times as heavy as the 4 kW one measured ([`MEASURED`]), of the same shape: heat
+    /// capacities go with its mass and conductances with its surface. Its fan is what holds its winding at the rise it is
+    /// designed to while it loses `rated` at `speed`, as its maker sizes it.
+    #[must_use]
+    pub fn enclosed(
+        size: f64,
+        (rated, speed): (&Losses, RadiansPerSecond),
+        (insulation, rise): (InsulationClass, InsulationClass),
+        ambient: Kelvin,
+    ) -> Self {
+        let ([winding, frame], [inner, still]) = MEASURED;
+        let surface = kn_math::det::pow(size, 2.0 / 3.0);
+        let (inner, still) = (inner * surface, still * surface);
+        let frame_rise = kn_math::det::max(rise.permitted_rise().value() - rated.copper.value() / inner, 1.0);
+        let cooling = Cooling {
+            natural: WattsPerKelvin::new(still),
+            fan: WattsPerKelvin::new(kn_math::det::max(rated.total().value() / frame_rise - still, 0.0)),
+            rated_speed: speed,
+        };
+        let bodies = Bodies {
+            winding: JoulesPerKelvin::new(winding * size),
+            frame: Some((JoulesPerKelvin::new(frame * size), WattsPerKelvin::new(inner))),
+            rotor: None,
+        };
+        Self::new(bodies, cooling, insulation, rise, ambient)
+    }
+
+    /// The heat it gives the air round it at shaft speed `speed`.
+    #[must_use]
+    pub fn gives(&self, speed: RadiansPerSecond) -> Watts {
+        Watts::new(self.cooling.conductance(speed) * (self.frame().value() - self.ambient.value()))
     }
 
     /// The winding's temperature.

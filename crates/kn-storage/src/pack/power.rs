@@ -4,7 +4,7 @@
 //! Over a step each cell's chemistry gives `E_oc i` (its equilibrium voltage, Bernardi et al. 1985's `U`, times the
 //! current through it, a short's and a bleed's included), and its stored energy falls by that, plus the charge lost to
 //! side reactions and self-discharge at `E_oc`, plus its reversible heat `−i T dU/dT` (the reaction's entropy) and its
-//! decomposition reactions' heat. That energy leaves as the terminals' `V I`, the cells' heat, the bleed resistors'
+//! decomposition reactions' heat. That energy leaves as the terminals' `V I`, the cells' heat, their gas, the bleed resistors'
 //! and the pre-charge resistor's. The books keep each; `kn-couple-machines` meters them against the network's own
 //! terminal reading.
 
@@ -16,6 +16,8 @@ pub struct Power {
     /// The charge its cells lost to side reactions (their charge efficiency) and self-discharge, at their equilibrium
     /// voltage, `Σ E_oc,k (i_drained,k − i_k)`. The model does not heat the cells with it.
     pub side: f64,
+    /// What the gas its lead-acid cells give off carries away (`lead_acid::Condition`).
+    pub gas: f64,
     /// Its cells' heat: Joule, polarisation, hysteresis, reversible, a short's and the decomposition reactions'.
     pub heat: f64,
     /// Of `heat`, the reversible (entropic) part, `−Σ i_k T_k dU/dT`.

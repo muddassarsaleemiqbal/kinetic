@@ -18,6 +18,7 @@ use kn_stress::machines::split::SplitAxle;
 use kn_stress::machines::starter::MotorStart;
 use kn_stress::machines::tractor::Tractor;
 use kn_stress::machines::wagon::Pair;
+use kn_stress::machines::workshop::Workshop;
 
 use crate::look::Drawn;
 use crate::palette;
@@ -56,6 +57,11 @@ pub(crate) enum Act {
     LoadUp,
     /// Synchronise the second set; open its breaker; droop or the load-share line (bench 2).
     Synchronise,
+    /// Shut its breaker by hand, whatever the synchroscope says; cut its fuel or give it back; fail its
+    /// exciter or mend it (bench 2).
+    Force,
+    Fuel,
+    Excite,
     Open,
     Sharing,
     /// A group step up or down under load (bench 4).
@@ -67,13 +73,17 @@ pub(crate) enum Act {
     NextStation,
     /// Turn the mounted engine's key (bench 1); start the motor (bench 3); engage or brake the PTO (bench 4); the cell lab's next duty, the rig's crank (bench 5).
     Start,
-    /// Jam the baler's rotor, or free it (bench 4).
+    /// Jam the motor's shaft (bench 3) or the baler's rotor (bench 4), or free it.
     Jam,
     /// Lose a phase (bench 3).
     LosePhase,
-    /// Disconnect the e-axle's pack (bench 3).
+    /// Disconnect the e-axle's pack, the next thing its inverter's devices do, a tow rope on or off, and its coolant hotter
+    /// (bench 3).
     Unplug,
-    /// The cell lab's weak cell, nail, fire barriers, coolant pump and BMS reset (bench 5).
+    Gates,
+    Tow,
+    Soak,
+    /// The motor's overload relay taken away (bench 3); the cell lab's weak cell, nail, fire barriers, coolant pump and BMS reset (bench 5).
     Weaken,
     Nail,
     Barrier,
@@ -99,6 +109,8 @@ pub(crate) enum Rig {
     Farm(Box<Farm>),
     /// Bench 3's motor starts.
     Motor(Box<MotorStart>),
+    /// Bench 3's workshop motor.
+    Workshop(Box<Workshop>),
     /// Bench 3's e-axle.
     Axle(Box<Axle>),
     /// Bench 4's powershift on the dyno.
@@ -260,22 +272,6 @@ impl Lab {
                 f.set_load(f64::from(self.farm_load) / 10.0);
                 false
             }
-            (Act::Synchronise, Rig::Farm(f)) => {
-                f.synchronise(1);
-                if f.synchronising().is_none() {
-                    "the second set is already on the bus".clone_into(&mut self.note);
-                }
-                false
-            }
-            (Act::Open, Rig::Farm(f)) => {
-                f.open(1);
-                false
-            }
-            (Act::Sharing, Rig::Farm(f)) => {
-                self.sharing = if self.sharing == Sharing::Droop { Sharing::Line } else { Sharing::Droop };
-                f.set_sharing(self.sharing);
-                false
-            }
             (Act::LoadDown | Act::LoadUp, Rig::Tractor(t)) => {
                 self.dyno_load = step_tenths(self.dyno_load, act == Act::LoadUp).max(1);
                 t.set_load(PLOUGH * f64::from(self.dyno_load) / 10.0);
@@ -383,20 +379,27 @@ pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>) {
         (KeyCode::BracketRight, if scene { Act::Larger } else { Act::Warmer }),
         (KeyCode::KeyB, Act::Batteries),
         (KeyCode::KeyC, Act::Charge),
-        (KeyCode::KeyG, Act::Glow),
+        (KeyCode::KeyG, if bench == 3 { Act::Gates } else { Act::Glow }),
         (KeyCode::Minus, Act::LoadDown),
         (KeyCode::Equal, Act::LoadUp),
         (KeyCode::Enter, if bench == 2 { Act::Synchronise } else { Act::Start }),
         (KeyCode::KeyP, if bench == 3 { Act::LosePhase } else { Act::Pump }),
         (KeyCode::KeyU, Act::Unplug),
         (KeyCode::KeyJ, Act::Jam),
-        (KeyCode::KeyK, Act::Weaken),
+        (KeyCode::KeyK, if bench == 2 { Act::Fuel } else { Act::Weaken }),
         (KeyCode::KeyN, Act::Nail),
-        (KeyCode::KeyF, Act::Barrier),
-        (KeyCode::KeyX, Act::Reset),
-        (KeyCode::KeyT, if bench == 1 { Act::Throttle } else { Act::Warp }),
+        (KeyCode::KeyF, if bench == 2 { Act::Force } else { Act::Barrier }),
+        (KeyCode::KeyX, if bench == 2 { Act::Excite } else { Act::Reset }),
+        (
+            KeyCode::KeyT,
+            match bench {
+                1 => Act::Throttle,
+                3 => Act::Tow,
+                _ => Act::Warp,
+            },
+        ),
         (KeyCode::KeyO, Act::Open),
-        (KeyCode::KeyH, Act::Sharing),
+        (KeyCode::KeyH, if bench == 3 { Act::Soak } else { Act::Sharing }),
         (KeyCode::ArrowUp, Act::ShiftUp),
         (KeyCode::ArrowDown, Act::ShiftDown),
         (KeyCode::Tab, if scene { Act::NextScene } else { Act::NextStation }),

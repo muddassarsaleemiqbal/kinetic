@@ -8,13 +8,16 @@
 //! - **The voltage it can make** is the space-vector modulator's linear limit, a phase peak of `V_dc/√3`.
 //! - **Its DC power** is the shaft's, the stator's copper loss and its own: `P_dc = τ ω_m + P_cu + P_inv`. Negative in
 //!   regeneration, it charges the link; once the link trips, the inverter stops and the machine's torque is zero (on
-//!   the step it trips, the step's mean: the share of it before the trip). A
-//!   spinning machine's back-EMF rectified through the stopped inverter's diodes when its line peak exceeds `V_dc` is
-//!   not modelled (§200).
+//!   the step it trips, the step's mean: the share of it before the trip), but for what its diodes pass.
+//! - **Not driving** ([`Gates`]): its diodes rectify what the magnets make, or its devices short the machine (`coasting`).
+//! - **The magnets** (`magnet`) are held against the current every step. Shorted at speed, the machine's flux stops where it is
+//!   while its rotor turns on under it, so for its first turns the current swings to `i_d = −(ψ + |λ|) / L_d`, `λ` the flux it
+//!   had, twice what it settles to (its resistance left out): that swing is the one held against the magnets.
 
 use kn_units::{Amps, Hertz, Joules, NewtonMeters, Ohms, RadiansPerSecond, Seconds, Volts, Watts};
 
-use super::{Foc, Point};
+use super::coasting::{BRIDGE, Behind};
+use super::{Foc, Magnet, Point};
 use crate::drive::dc_link::DcLink;
 
 /// A traction inverter's loss data.
@@ -48,31 +51,109 @@ impl Inverter {
     }
 }
 
+/// What an inverter's devices do.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum Gates {
+    /// Switching: they set the machine's current.
+    #[default]
+    Driven,
+    /// All off: only their diodes conduct.
+    Off,
+    /// One rail's three all on: the machine shorted.
+    Shorted,
+}
+
 /// A PMSM and its inverter, setting the machine's current each step from its link.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct TractionDrive {
     foc: Foc,
     inverter: Inverter,
-    magnet: f64,
+    gates: Gates,
+    /// The magnets' temperature, °C, what they are made of, and the share of their strength they still have.
+    celsius: f64,
+    magnet: Option<Magnet>,
+    strength: f64,
+    /// The stator's resistance, a multiple of what it is at 20 °C.
+    hot: f64,
+    /// Whether its diodes were conducting, and whether it was already shorted.
+    rectifying: bool,
+    settled: bool,
     point: Point,
     torque: f64,
     power: f64,
     loss: f64,
+    copper: f64,
 }
 
 impl TractionDrive {
-    /// A drive with its magnet at 20 °C, stopped.
+    /// A drive at 20 °C, stopped, its magnets never losing strength for good.
     #[must_use]
     pub fn new(foc: Foc, inverter: Inverter) -> Self {
-        Self { foc, inverter, magnet: 20.0, point: Point::default(), torque: 0.0, power: 0.0, loss: 0.0 }
+        Self {
+            foc,
+            inverter,
+            gates: Gates::Driven,
+            celsius: 20.0,
+            magnet: None,
+            strength: 1.0,
+            hot: 1.0,
+            rectifying: false,
+            settled: false,
+            point: Point::default(),
+            torque: 0.0,
+            power: 0.0,
+            loss: 0.0,
+            copper: 0.0,
+        }
     }
 
-    /// Sets the magnet's temperature (°C), which sets its flux.
+    /// The same with magnets of `magnet`, which too much heat and current weaken for good.
+    #[must_use]
+    pub fn with_magnet(mut self, magnet: Magnet) -> Self {
+        self.magnet = Some(magnet);
+        self
+    }
+
+    /// Sets the magnets' temperature (°C), which sets their flux.
     pub fn set_magnet(&mut self, celsius: f64) {
-        self.magnet = celsius;
+        self.celsius = celsius;
     }
 
-    /// The current it set last step.
+    /// Sets the stator's resistance as a multiple of its resistance at 20 °C (`thermal::copper_factor`).
+    pub fn set_resistance(&mut self, hot: f64) {
+        self.hot = hot;
+    }
+
+    /// Sets what its devices do. Its link tripped, a driven one is off.
+    pub fn set_gates(&mut self, gates: Gates) {
+        self.gates = gates;
+    }
+
+    /// What its devices do.
+    #[must_use]
+    pub fn gates(&self) -> Gates {
+        self.gates
+    }
+
+    /// Whether its diodes carried the machine's current into the link last step.
+    #[must_use]
+    pub fn rectifying(&self) -> bool {
+        self.rectifying
+    }
+
+    /// The share of their strength its magnets still have, once cool again.
+    #[must_use]
+    pub fn strength(&self) -> f64 {
+        self.strength
+    }
+
+    /// Its magnets' flux linkage now, V·s/rad: their temperature's and what they have lost.
+    #[must_use]
+    pub fn flux(&self) -> f64 {
+        self.foc.params().flux_at(self.celsius) * self.strength
+    }
+
+    /// The current in the machine last step.
     #[must_use]
     pub fn point(&self) -> Point {
         self.point
@@ -96,8 +177,14 @@ impl TractionDrive {
         Watts::new(self.loss)
     }
 
+    /// The machine's copper loss alone.
+    #[must_use]
+    pub fn copper(&self) -> Watts {
+        Watts::new(self.copper)
+    }
+
     /// Steps it over `dt`: sets the current for `demand` at shaft speed `speed` from `link`'s voltage, steps the link
-    /// with the power that draws, and returns the torque. A tripped link gives none.
+    /// with the power that draws, and returns the torque. A tripped link stops it, all but its diodes.
     pub fn step(
         &mut self,
         demand: NewtonMeters,
@@ -105,29 +192,92 @@ impl TractionDrive {
         link: &mut DcLink,
         dt: Seconds,
     ) -> NewtonMeters {
-        if link.tripped() {
-            self.point = Point::default();
-            self.torque = 0.0;
-            self.power = 0.0;
-            self.loss = 0.0;
-            link.step(Watts::new(0.0), dt);
-            return NewtonMeters::new(0.0);
+        let gates = if self.gates == Gates::Driven && link.tripped() { Gates::Off } else { self.gates };
+        if gates != Gates::Off {
+            self.rectifying = false;
         }
+        let peak = match gates {
+            Gates::Driven => self.drive(demand.value(), speed.value(), link, dt),
+            Gates::Off => self.rectify(speed.value(), link, dt),
+            Gates::Shorted => self.short(speed.value(), link, dt),
+        };
+        self.settled = gates == Gates::Shorted;
+        self.weaken(peak);
+        NewtonMeters::new(self.torque)
+    }
+
+    /// The machine at shaft speed `speed` behind the inverter's devices.
+    fn behind(&self, speed: f64) -> Behind {
+        let params = self.foc.params();
+        let we = f64::from(params.pole_pairs) * speed;
+        Behind::new(params, we, self.flux(), self.hot, (self.inverter.knee.value(), self.inverter.on.value()))
+    }
+
+    /// The inverter switching. The direct-axis current its magnets saw.
+    fn drive(&mut self, demand: f64, speed: f64, link: &mut DcLink, dt: Seconds) -> f64 {
         let params = *self.foc.params();
         let vdc = link.voltage().value();
         let vmax = vdc / kn_math::det::sqrt(3.0);
-        let psi = params.flux_at(self.magnet);
-        let we = f64::from(params.pole_pairs) * speed.value();
-        self.point = self.foc.command(demand.value(), we, vmax, psi);
+        let psi = self.flux();
+        let we = f64::from(params.pole_pairs) * speed;
+        self.point = self.foc.command(demand, we, vmax, psi);
         self.torque = params.torque(self.point, psi);
-        self.loss = params.copper(self.point) + self.inverter.losses(self.point, vdc);
-        self.power = self.torque * speed.value() + self.loss;
+        self.copper = params.copper(self.point) * self.hot;
+        self.loss = self.copper + self.inverter.losses(self.point, vdc);
+        self.power = self.torque * speed + self.loss;
         link.step(Watts::new(self.power), dt);
         // On the step the link trips, the inverter ran for the share of the step that brought the link there.
         let share = link.accepted();
         self.torque *= share;
         self.power *= share;
         self.loss *= share;
-        NewtonMeters::new(self.torque)
+        self.copper *= share;
+        self.point.id
     }
+
+    /// Only its diodes conducting. The direct-axis current its magnets saw.
+    fn rectify(&mut self, speed: f64, link: &mut DcLink, dt: Seconds) -> f64 {
+        let machine = self.behind(speed);
+        let running = self.rectifying || machine.current(link.voltage().value(), false) > 0.0;
+        let took = link.rectify(|v| BRIDGE * machine.current(v, running), dt);
+        let i = took / BRIDGE;
+        let vdc = link.voltage().value();
+        self.rectifying = i > 1e-6;
+        if !self.rectifying {
+            (self.point, self.torque, self.power, self.loss, self.copper) = (Point::default(), 0.0, 0.0, 0.0, 0.0);
+            return 0.0;
+        }
+        self.point = turned(machine.point(vdc, i), speed);
+        self.torque = -machine.shaft(vdc, i) / speed;
+        self.loss = machine.lost(i);
+        self.copper = self.foc.params().copper(self.point) * self.hot;
+        self.power = -took * vdc;
+        self.point.id
+    }
+
+    /// Its machine shorted. The direct-axis current its magnets saw, the first swing's on the step it is shorted.
+    fn short(&mut self, speed: f64, link: &mut DcLink, dt: Seconds) -> f64 {
+        link.step(Watts::ZERO, dt);
+        let params = *self.foc.params();
+        let before = params.linkage(self.point, self.flux());
+        self.point = turned(self.behind(speed).shorted(), speed);
+        self.torque = params.torque(self.point, self.flux());
+        self.power = 0.0;
+        self.loss = -self.torque * speed;
+        self.copper = params.copper(self.point) * self.hot;
+        if self.settled || speed.abs() < 1e-9 { self.point.id } else { -(self.flux() + before) / params.ld.value() }
+    }
+
+    /// Holds the magnets against direct-axis current `id`.
+    fn weaken(&mut self, id: f64) {
+        let Some(magnet) = &self.magnet else { return };
+        let params = self.foc.params();
+        let reaction = params.ld.value() * id / kn_math::det::max(params.flux.value(), 1e-12);
+        self.strength = kn_math::det::min(self.strength, magnet.holds(self.celsius, reaction));
+    }
+}
+
+/// `point` for a shaft turning at `speed`: backwards, its quadrature current turns round.
+fn turned(point: Point, speed: f64) -> Point {
+    if speed < 0.0 { Point { iq: -point.iq, ..point } } else { point }
 }

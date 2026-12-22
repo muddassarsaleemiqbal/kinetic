@@ -95,6 +95,7 @@ dq_2/dt = −k_d(T) · (q_2 / (1 − c) − q_1 / c)
   - *Electrolyte freezing:* Acid specific gravity drops linearly from `1.28` (`T_freeze ≈ −65 °C`) at `z = 1.0` to
     `1.10` (`T_freeze ≈ −7 °C`) at `z = 0.0` (Linden & Reddy §23.3) — a flat battery left outside in winter freezes
     solid and cracks its case!
+  - Built in `kn-storage`'s `lead_acid/abuse.rs`, with a charge law of its own so a full battery takes only its gassing (`docs/decisions.md` §591).
 
 ### 2.2 Lithium-ion chemistries and ageing (NMC, NCA, LFP, LTO)
 

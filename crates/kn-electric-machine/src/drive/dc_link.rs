@@ -12,6 +12,7 @@
 //! The chopper switches a braking resistor across the link between its off- and on-voltages far faster than a step,
 //! so over a step it is its resistor at a duty rising across that band. At the trip voltage the inverter trips: it
 //! stops drawing or returning power until reset, and on the step it trips it returns only what brought the link there.
+//! What the inverter's diodes rectify while it is off (`pmsm::coasting`) charges the link tripped or not.
 
 use kn_units::{Farads, Ohms, Seconds, Volts, Watts};
 
@@ -142,12 +143,12 @@ impl DcLink {
         })
     }
 
-    /// The link's voltage at the end of a step of `h` from `v0` with the inverter drawing current `drawn`: backward
-    /// Euler, `C (v − v0)/h = I_feed(v) − drawn − I_chopper(v)`, whose residual rises with `v` (the feed's current
-    /// falls, the chopper's rises), so bisection finds its one root, to the last bit in 64 halvings.
-    fn solve(&self, drawn: f64, h: f64, v0: f64) -> f64 {
+    /// The link's voltage at the end of a step of `h` from `v0` with the inverter drawing current `drawn(v)`, which does not
+    /// fall as `v` rises: backward Euler, `C (v − v0)/h = I_feed(v) − drawn(v) − I_chopper(v)`, whose residual rises with
+    /// `v` (the feed's current falls, the chopper's rises), so bisection finds its one root, to the last bit in 64 halvings.
+    fn solve(&self, drawn: impl Fn(f64) -> f64, h: f64, v0: f64) -> f64 {
         let c = self.capacitance.value() / h;
-        let residual = |v: f64| c * (v - v0) - self.feed_current(v) + drawn + self.chopper_current(v);
+        let residual = |v: f64| c * (v - v0) - self.feed_current(v) + drawn(v) + self.chopper_current(v);
         let mut hi = kn_math::det::max(v0, 1.0);
         let mut grow = 0;
         while residual(hi) < 0.0 && grow < 64 {
@@ -178,10 +179,10 @@ impl DcLink {
         let v0 = self.voltage;
         let trip = self.trip.value();
         let drawn = if self.tripped { 0.0 } else { power.value() / kn_math::det::max(v0, 1.0) };
-        let mut v = self.solve(drawn, h, v0);
+        let mut v = self.solve(|_| drawn, h, v0);
         self.accepted = if self.tripped { 0.0 } else { 1.0 };
         if !self.tripped && v >= trip && drawn < 0.0 {
-            let alone = self.solve(0.0, h, v0);
+            let alone = self.solve(|_| 0.0, h, v0);
             if alone >= trip {
                 self.accepted = 0.0;
                 v = alone;
@@ -190,20 +191,38 @@ impl DcLink {
                 let (mut lo, mut hi) = (0.0, 1.0);
                 for _ in 0..64 {
                     let mid = 0.5 * (lo + hi);
-                    if self.solve(mid * drawn, h, v0) < trip {
+                    if self.solve(|_| mid * drawn, h, v0) < trip {
                         lo = mid;
                     } else {
                         hi = mid;
                     }
                 }
                 self.accepted = hi;
-                v = self.solve(hi * drawn, h, v0);
+                v = self.solve(|_| hi * drawn, h, v0);
             }
         }
+        self.ends(v);
+    }
+
+    /// Steps the link over `dt` with its inverter off and the machine behind its diodes: `rectified(v)` is the current, A,
+    /// they give a link at `v`, falling as it rises, to nothing at once where they stop. The current the link took over the
+    /// step, from its own charge: on a step that ends where they stop, the mean of it.
+    pub(crate) fn rectify(&mut self, rectified: impl Fn(f64) -> f64, dt: Seconds) -> f64 {
+        let h = kn_math::det::max(dt.value(), 1e-12);
+        let v0 = self.voltage;
+        let v = self.solve(|v| -rectified(v), h, v0);
+        self.accepted = 1.0;
+        self.ends(v);
+        let took = self.capacitance.value() * (v - v0) / h - self.feed_current(v) + self.chopper_current(v);
+        kn_math::det::max(took, 0.0)
+    }
+
+    /// Ends a step at `v`.
+    fn ends(&mut self, v: f64) {
         self.fed = self.feed_current(v) * v;
         self.braked = self.chopper_current(v) * v;
         self.voltage = v;
-        if v >= trip {
+        if v >= self.trip.value() {
             self.tripped = true;
         }
     }

@@ -4,8 +4,9 @@
 
 use core::f64::consts::PI;
 
-use kn_electric_machine::pmsm::{Inverter, PmsmParams};
+use kn_electric_machine::pmsm::{Inverter, Magnet, PmsmParams};
 use kn_electric_machine::synchronous::{AvrSettings, Supply, SyncParams};
+use kn_electric_machine::thermal::{Bodies, Cooling, InsulationClass, Losses, MachineHeat, copper_factor};
 use kn_engine::air::{AirPath, Compressor, Rotor, Turbine, Turbo};
 use kn_engine::combustion::Timing;
 use kn_engine::engine::{Boost, EngineSpec, Injection, Spark, Thermal};
@@ -13,15 +14,15 @@ use kn_engine::friction::{ChenFlynn, OilGrade, OilPump};
 use kn_engine::governor::Governor;
 use kn_engine::spec::{Cycle, Fuel, Geometry, Layout};
 use kn_net::Node;
-use kn_net::ac::MotorCircuit;
+use kn_net::ac::{MotorCircuit, Starting};
 use kn_net::dc::{DcMachine, Field, Saturation};
 use kn_storage::cell::Chemistry;
 use kn_storage::lead_acid::{cell_heat, cranking_cell};
 use kn_storage::lithium::cell;
 use kn_storage::pack::{Bms, Pack, Thermal as PackThermal};
 use kn_units::{
-    Amps, Coulombs, Henries, Hertz, Joules, JoulesPerKelvin, Kelvin, Kilograms, Meters, Ohms, RadiansPerSecond,
-    Seconds, VoltAmperes, VoltSecondsPerRadian, Volts, WattsPerKelvin,
+    Amps, Coulombs, Farads, Henries, Hertz, Joules, JoulesPerKelvin, Kelvin, Kilograms, Meters, Ohms, RadiansPerSecond,
+    Seconds, VoltAmperes, VoltSecondsPerRadian, Volts, Watts, WattsPerKelvin,
 };
 
 /// A genset's set speed, rad/s: a four-pole alternator at 50 Hz.
@@ -227,6 +228,56 @@ pub const fn ac04() -> MotorCircuit {
     }
 }
 
+/// AC-04's motor's heat: its winding insulated to class F and held to class B's rise at full load, as IE3 motors are
+/// (`validation.md` THM-04, whose 19.36 kJ/K it has), in air at `ambient`.
+#[must_use]
+pub fn ac04_heat(ambient: Kelvin) -> MachineHeat {
+    // Its circuit at full load, 82.4 N·m, drawing 22.05 A: its winding's loss at 120 °C, its cage's at the slip it has at
+    // some 80 °C, 0.0355 against 0.028 at 20 °C, and no core's, which the circuit leaves out.
+    let hot = copper_factor(Kelvin::from_celsius(120.0).unwrap_or(ambient));
+    let copper = 3.0 * 22.05 * 22.05 * 0.35 * hot;
+    let rated =
+        Losses { copper: Watts::new(copper), core: Watts::ZERO, rotor: Watts::new(82.4 * 0.5 * OMEGA_50 * 0.0355) };
+    let speed = RadiansPerSecond::new(0.972 * OMEGA_50 / 2.0);
+    let classes = (InsulationClass::F, InsulationClass::B);
+    MachineHeat::enclosed(19_360.0 / 12_565.2, (&rated, speed), classes, ambient)
+}
+
+/// A workshop's 1.5 kW, 230 V, 50 Hz compressor motor, four poles: its main winding, and its starting winding with 200 µF in it
+/// (`kn-net-ac`'s test motor: estimates that give 9 N·m at 3 % slip and twice that at standstill), with 60 W of core loss.
+#[must_use]
+pub const fn workshop_motor() -> (MotorCircuit, Starting) {
+    let circuit = MotorCircuit {
+        r1: Ohms::new(1.1),
+        x1: Ohms::new(1.7),
+        r2: Ohms::new(1.5),
+        x2: Ohms::new(1.7),
+        xm: Ohms::new(38.0),
+        rc: Some(Ohms::new(230.0 * 230.0 / 60.0)),
+        poles: 4,
+        rated: RadiansPerSecond::new(OMEGA_50),
+    };
+    let starting = Starting {
+        turns: 1.2,
+        resistance: Ohms::new(2.5),
+        reactance: Ohms::new(2.4),
+        capacitor: Farads::new(200e-6),
+        loss: Ohms::new(0.5),
+        switch: (0.75, 0.5),
+    };
+    (circuit, starting)
+}
+
+/// Its heat, starting at `ambient`: insulated to class F and designed to class B's rise at full load, half as heavy as the measured 4 kW
+/// motor `MachineHeat::enclosed` scales (an estimate).
+#[must_use]
+pub fn workshop_heat(ambient: Kelvin) -> MachineHeat {
+    let hot = copper_factor(Kelvin::from_celsius(120.0).unwrap_or(ambient));
+    let rated = Losses { copper: Watts::new(12.9 * 12.9 * 1.1 * hot), core: Watts::new(60.0), rotor: Watts::new(85.0) };
+    let speed = RadiansPerSecond::new(0.97 * OMEGA_50 / 2.0);
+    MachineHeat::enclosed(0.5, (&rated, speed), (InsulationClass::F, InsulationClass::B), ambient)
+}
+
 /// EM-05's interior PMSM (`kn-electric-machine`'s PMSM tests): `L_d` 0.25 mH and `L_q` 0.60 mH (the validation
 /// case's), 4 pole pairs, 0.08 Wb, 10 mΩ and a 400 A peak limit (estimates typical of an 80 kW traction machine).
 #[must_use]
@@ -240,6 +291,38 @@ pub const fn em05() -> PmsmParams {
         rs: Ohms::new(0.01),
         current: Amps::new(400.0),
     }
+}
+
+/// Its magnets: N38UH (Arnold Magnetic Technologies, sintered neodymium catalogue, 2015: 1.26 T, at least 1,990 kA/m, −0.12 and
+/// −0.51 % a kelvin); a recoil permeability of 1.05, worked at 0.8 of their remanence with 0.7 of the stator's flux
+/// through them (estimates of an interior magnet's).
+#[must_use]
+pub const fn em05_magnet() -> Magnet {
+    Magnet {
+        remanence: 1.26,
+        coercivity: 1.99e6,
+        coefficients: (-0.0012, -0.0051),
+        recoil: 1.05,
+        working: 0.8,
+        linked: 0.7,
+    }
+}
+
+/// Its heat, all of it and its coolant at `coolant`: 5 kg of copper, 25 kg of core and housing in a coolant jacket, and a 12 kg
+/// rotor warmed across the air gap (estimates of an 80 kW traction machine's), insulated to class H.
+#[must_use]
+pub fn em05_heat(coolant: Kelvin) -> MachineHeat {
+    let bodies = Bodies {
+        winding: JoulesPerKelvin::new(1_900.0),
+        frame: Some((JoulesPerKelvin::new(12_000.0), WattsPerKelvin::new(120.0))),
+        rotor: Some((JoulesPerKelvin::new(5_500.0), WattsPerKelvin::new(10.0))),
+    };
+    let jacket = Cooling {
+        natural: WattsPerKelvin::new(250.0),
+        fan: WattsPerKelvin::new(0.0),
+        rated_speed: RadiansPerSecond::new(1.0),
+    };
+    MachineHeat::new(bodies, jacket, InsulationClass::H, InsulationClass::H, coolant)
 }
 
 /// EM-05's inverter: a 600 A, 750 V IGBT module set (estimates, as `kn-electric-machine`'s test).

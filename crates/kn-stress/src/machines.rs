@@ -37,3 +37,4 @@ pub mod tanker;
 pub mod tractor;
 pub mod unit;
 pub mod wagon;
+pub mod workshop;

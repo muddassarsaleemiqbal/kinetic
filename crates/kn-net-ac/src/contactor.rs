@@ -59,6 +59,11 @@ impl Contactor {
         self
     }
 
+    /// Takes its overload relay away: what it feeds is on its own.
+    pub fn remove_overload(&mut self) {
+        self.relay = None;
+    }
+
     /// Closes every pole (no effect once its relay has tripped, until it is reset).
     pub fn close(&mut self) {
         if !self.tripped() {

@@ -5,7 +5,7 @@ use kn_units::{
     Amps, Farads, Henries, Hertz, Joules, NewtonMeters, Ohms, RadiansPerSecond, Seconds, VoltSecondsPerRadian, Volts,
 };
 
-use super::{Foc, Inverter, PmsmParams, Point, TractionDrive};
+use super::{Foc, Gates, Inverter, Magnet, PmsmParams, Point, TractionDrive};
 use crate::drive::dc_link::{DcLink, Feed};
 
 /// EM-05's machine: `L_d` 0.25 mH and `L_q` 0.60 mH (validation case); the rest typical of an 80 kW traction machine
@@ -209,4 +209,74 @@ fn the_locus_a_step() {
         let ns = start.elapsed().as_secs_f64() / f64::from(n) * 1e9;
         println!("PMSM locus, {name}: {ns:.0} ns a step");
     }
+}
+
+fn battery(volts: f64) -> DcLink {
+    let feed = Feed::Battery(Volts::new(volts), Ohms::new(0.05));
+    DcLink::new(Farads::new(1e-3), feed, Volts::new(500.0), Volts::new(volts))
+}
+
+/// EM-05's inverter switched off with its shaft held at speed. At 9,000 rpm the magnets' voltage is over what the diodes hold on a
+/// 355 V battery: they charge it and brake the shaft, which gives what the battery, the copper and the diodes take. Slowed
+/// under it they stop. With nothing on the link its capacitor is all they charge, to where they stop, and the braking goes.
+#[test]
+fn a_towed_machine_brakes_itself_through_its_diodes() {
+    let dt = Seconds::new(1.0 / 240.0);
+    let rpm = |n: f64| RadiansPerSecond::new(n * core::f64::consts::PI / 30.0);
+    let mut drive = TractionDrive::new(Foc::new(em05()), inverter());
+    drive.set_gates(Gates::Off);
+    let mut link = battery(355.0);
+    let run = |drive: &mut TractionDrive, link: &mut DcLink, n: f64| {
+        for _ in 0..240 {
+            drive.step(NewtonMeters::ZERO, rpm(n), link, dt);
+        }
+        drive.torque().value()
+    };
+    let t = run(&mut drive, &mut link, 9_000.0);
+    println!("off at 9,000 rpm: {t:.1} N·m, {:.1} kW into the battery", -link.fed().value() / 1e3);
+    let books = t * rpm(9_000.0).value() + drive.losses().value() - drive.dc_power().value();
+    assert!(t < -20.0 && books.abs() < 1e-6 * drive.dc_power().value().abs(), "{books} W unaccounted for");
+    assert!((link.fed().value() / drive.dc_power().value() - 1.0).abs() < 1e-6, "all of it into the battery");
+    assert!(run(&mut drive, &mut link, 6_000.0) == 0.0 && drive.point() == Point::default());
+    link.feed = Feed::None;
+    assert!(run(&mut drive, &mut link, 9_000.0).abs() < 1e-3);
+    let emf = rpm(9_000.0).value() * 4.0 * 0.08;
+    let rest = libm::sqrt(3.0) * emf - 1.6;
+    assert!((link.voltage().value() / rest - 1.0).abs() < 0.03, "{} V, want {rest}", link.voltage().value());
+}
+
+/// Hot magnets of N38UH (`magnet`'s tests) field weakening at 400 A keep their strength at 125 °C and lose some for good at 155;
+/// shorted at speed, the first swing, `−(ψ + |λ|) / L_d`, takes it from cooler magnets than the steady 320 A does.
+#[test]
+fn hot_magnets_lose_strength_for_good() {
+    let magnet = Magnet {
+        remanence: 1.26,
+        coercivity: 1.99e6,
+        coefficients: (-0.0012, -0.0051),
+        recoil: 1.05,
+        working: 0.8,
+        linked: 0.7,
+    };
+    let dt = Seconds::new(1.0 / 240.0);
+    let speed = RadiansPerSecond::new(900.0);
+    let left = |celsius: f64, gates: Gates| {
+        let mut drive = TractionDrive::new(Foc::new(em05()), inverter()).with_magnet(magnet);
+        let mut link = battery(355.0);
+        drive.set_magnet(celsius);
+        for _ in 0..10 {
+            drive.step(NewtonMeters::new(300.0), speed, &mut link, dt);
+        }
+        drive.set_gates(gates);
+        for _ in 0..240 {
+            drive.step(NewtonMeters::new(300.0), speed, &mut link, dt);
+        }
+        drive.set_magnet(20.0);
+        drive.step(NewtonMeters::ZERO, speed, &mut link, dt);
+        assert!((drive.flux() - 0.08 * drive.strength()).abs() < 1e-12);
+        drive.strength()
+    };
+    let [warm, hot, shorted] =
+        [(125.0, Gates::Driven), (155.0, Gates::Driven), (125.0, Gates::Shorted)].map(|(c, g)| left(c, g));
+    println!("strength left: {warm:.3} at 125 °C, {hot:.3} at 155 °C, {shorted:.3} shorted at 125 °C");
+    assert!(warm >= 1.0 && hot < 0.95 && shorted < 0.95 && hot > 0.0 && shorted > 0.0);
 }

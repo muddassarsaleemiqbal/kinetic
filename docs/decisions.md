@@ -22296,3 +22296,122 @@ anything, so their runs are unchanged.
 **Left.** A strike on the carrier's own tail boom (the light helicopter's fuselage is one box and in the leaf's group). The dent or
 wound a blow leaves is for the caller to make of `Strike::energy`. The rotor that has left flies as a bare hub, its blades' air loads
 gone with the shaft. A blade does not bend before it breaks, and a scraping blade does not wear.
+
+## 589. Induction motors warm by their own losses, and burn out (`kn_couple_machines::MotorHeat`; `machines-electric.md` §6, audit M3) (2026-12-22)
+
+**Context.** The machine's thermal network, its insulation's classes and Montsinger's ageing were built and tested (THM-04), and
+nothing used them: a motor could be held jammed on the line for ever.
+
+**Decision.** `MotorHeat` joins a motor on the network to its thermal state. Each committed step the motor's own losses (its
+stator's copper, its cage, its core) warm it, and its winding's and cage's resistance follow the temperatures: a warm motor
+slips more and draws a little less at standstill.
+
+- **How big a motor's heat is** comes from one that was measured: a 4 kW enclosed fan-cooled four-pole machine (Boglietti et al.,
+  *Energies* 14, 2021, 6578, Table 2). A larger one of the same shape holds heat with its mass and passes it with its surface, and its
+  fan is what holds its winding at the rise it is designed to at full load (`MachineHeat::enclosed`), as its maker sizes it. The
+  same machine's cooling measured at five speeds is within 0.07 of full cooling of the 0.8 power the network uses.
+- **Past its insulation's end** (30 K over its class, the design's figure) the winding burns through to the frame: a fault to earth
+  at its terminals through half a winding's resistance, some 1,400 A in the 15 kW motor, which the fuses clear. It does not start again.
+- **Shown** on the machines lab's bench 3: `J` jams the shaft and `K` takes the overload relay away. With the relay the motor is
+  off the line in 11 s, its winding at 99 °C; without it, it burns out in 21 s.
+
+**Left.** The loss in the core stays zero where the motor's circuit has none (AC-04's), so its no-load warmth is low. A bearing's
+heat and its seizing are `kn-wear`'s.
+
+## 590. A spinning magnet machine brakes itself through its inverter's diodes, and hot magnets lose strength for good (`pmsm::{coasting, magnet}`; `machines-electric.md` §5.1, audit M13) (2026-12-22)
+
+**Context.** With its inverter off or tripped a magnet machine gave no torque (§200 left it out), so an electric car could be
+towed at any speed without a trace. The magnets' flux fell with heat and came back whole, whatever the heat and the current.
+
+**Decision, the diodes.** Off, the inverter is six diodes, and over some speed the magnets' voltage drives them: the current charges the
+link, tripped or not, and brakes the shaft by what the link, the copper and the diodes take.
+
+- **The current comes from a table made by running the circuit** (the machine's `d–q` equations against ideal diodes into a steady
+  voltage), by the machine's saliency `L_q / L_d` and the bridge's voltage over the magnets'. The usual closed form (Jahns &
+  Caliskan 1999's first harmonic, the current a sine in phase with the bridge's voltage) was built first and thrown out: against
+  the circuit it was 9 % high at 1.5 times the starting speed and 65 % high near it, and it had EM-05's machine (saliency
+  2.4) go on generating as it slowed below the speed it starts at. The circuit does that only from a saliency of about 3.5. ngspice, on
+  the same bridge with equal inductances at 1.5 times, gives 206 A where the table gives 205 and the closed form 225.
+- **The link takes it implicitly:** the diodes' current falls as the link rises, so the step solves both together, and the current is
+  what the capacitor's charge and the feed say it was. Unfed, the link rises until the diodes stop, over 400 V on a car that is off.
+- **Shorted** (`Gates::Shorted`, what many drives do on too high a link): the steady current in closed form, 320 A at any speed over a walk,
+  braking little at speed and hardest at 86 rpm.
+
+**Decision, the magnets.** A magnet holds a share of its strength up to `(μ₀ μ_r H_cJ(T) + S) / ((1 − w) B_r(T))`, `S` the current's push
+against it and `w` the share of its remanence it works at: the point where the field in it reaches its coercivity. Past that it
+drops to the share and stays there when cool. Shorting a machine at speed swings its current to about twice what it settles to for the
+first turns, and that swing is held against the magnets too. The grade is N38UH by its maker's sheet (Arnold); how the machine holds it (`w` =
+0.8, 0.7 of the stator's flux through it) is an estimate. So EM-05's machine at full current past base speed starts to lose strength
+at some 145 °C, inside the design's 120–180 °C.
+
+**Shown** on the machines lab's bench 3, the e-axle: `G` turns the inverter off or shorts the machine, `T` tows the car at 110 km/h, `H`
+makes its coolant 90, 125 or 155 °C. Towed with its inverter off the car charges its pack at 33 kW and pulls 1.6 kN on the rope; unplugged it
+rolls free; at 155 °C full accelerator leaves it 170 N·m of 300 once cool, nearly all of it the rotor's own iron.
+
+**Left.** The magnets are one body, so they go at once where a real rotor's corners go first. The core's loss and the magnets' own eddy
+currents are not in the drive, so a rotor warms only from its stator.
+
+## 591. What a lead-acid battery takes on charge, and what ruins it (`kn-storage` `lead_acid/abuse.rs`; `machines-storage.md` §2.1, audit M14) (2026-12-22)
+
+**Context.** A lead-acid cell could be charged for ever: the voltage it stood at on charge was its rest voltage over the resistance it
+discharges through, so a full battery on an alternator drew hundreds of amperes, and what it could not store vanished. It
+froze when flat and thawed as if nothing had happened, and no neglect hurt it.
+
+**Decision.**
+
+- **Charge has its own law** (Shepherd's, as Schiffer et al. 2007 use it for cells like these): a resistance some ten times a cranking
+  battery's own, climbing steeply as its plates fill. Beside it the cell gasses, exponentially with its voltage and
+  temperature. Half flat, a 100 Ah battery on 14.4 V takes 53 A and is at nine tenths in five hours; full, it takes 0.2 A.
+- **Solved in the cell, stamped as a straight line.** On charge the voltage against the current is a curve. Its tangent, the usual
+  stamp, had the cell give current back when the charger's voltage fell, and the step went back and forth between the
+  two. The network gets the line from the cell's rest voltage through where it stood last step instead: it cannot change sign, and
+  comes to the curve in some tens of steps. The cell itself solves the curve for the current it is given, so its books close
+  every step.
+- **Water** goes by Faraday's law with the gassing. A quarter of it stands over the plates; below that they dry from the top. A
+  regulator stuck at 16 V bares them in ten days and has two thirds of them dry in thirty; on 14.4 V a month takes a twenty-fifth. `Cell::top_up` puts it back.
+- **Sulphate** takes plate out of use for good below 70 % of charge: a flat battery at 25 °C loses half of what it has every 90 days,
+  twice as fast each 10 K warmer. This rate is an estimate. Handbooks say weeks to months and give no curve, and none was found.
+- **Frost**: ice grows as the cold deepens, since what freezes out is water and what is left is stronger acid. Past 30 % ice the case
+  cracks (an estimate from ice's ninth), and thawed, the acid runs out.
+- The energy the gas carries off is the current at 1.48 V, and is in the pack's books (`Power::gas`).
+
+**Shown** on the machines lab's bench 5, the crank rig: `C` a charger at 14.4 V, then a stuck one at 16 V, `N` a month on, `P` water, and `[` puts
+it in the −18 °C bath, which cracks it if it is flat.
+
+**Left.** `ρ_c`, `M_c`, `C_c` and the gassing's 20 mA are as recalled from the paper, which could not be read here; its two exponents and 2.23 V
+were read in the report before it (Risø-R-1515). Lost water makes the acid left stronger, which is not carried into its freezing.
+An equalising charge gives no sulphate back. The hydrogen is counted (`Step::gassing`) and goes nowhere yet.
+
+## 592. A generator's own relays: reverse power, loss of field and out of step (`synchronous::protection`; `machines-electric.md` §4.3, §8.2, audit M12) (2026-12-22)
+
+**Context.** Sets shared a bus with nothing but an overcurrent breaker between them: one out of fuel was turned by the other for ever, and one
+that slipped went on slipping.
+
+**Decision.** Three relays read what a real one reads, the voltage and current at the set's terminals, and open its breaker:
+
+- **Reverse power** (32): 2.5 % of its rating into it for 5 s. The guide's rule is half of what the engine takes to turn, and this 4.5 L diesel
+  takes 4 to 7 kW.
+- **Loss of field** (40), which the audit did not ask for and the bench did: a set whose exciter fails is the common way out of step.
+  Its impedance goes to the machine's own, and half a second in that circle trips it.
+- **Out of step** (78), a single blinder: the impedance comes in past one line and leaves by the other, no faster than a slip can.
+  It trips as it leaves, with the two ends 120° apart again. A swing to 170° and back, a fault and a load do not trip it.
+
+**Shown** on bench 2: `K` cuts the second set's fuel, `X` fails its exciter, `F` shuts its breaker by hand whatever the synchroscope says.
+
+**Found.** The two sets are hard to get to slip: shut on at 4 Hz fast and near a half turn out, they pull into step within a turn or a breaker opens on the
+current. So the out-of-step relay is tested on the two-machine circuit, not on the farm.
+
+## 593. The single-phase capacitor-start motor (`kn_net_ac::SinglePhaseMotor`; `machines.md` §9.2 question 5, audit M15) (2026-12-22)
+
+**Decision.** The two revolving fields' circuit with an unlike second winding (Fitzgerald, Kingsley & Umans ch. 9), solved whole, not the
+calibrated torque curve the design offered: it is a 2 × 2 system, and the faults come with it. Without its capacitor it stands and hums at
+its locked current; pushed either way it runs that way; its centrifugal switch welded shut it runs on three times its current and burns out.
+
+- Checked against the book's worked example (3.605 A for its 3.59, 147.4 W for its 147) and, for the starting winding, against the same circuit solved apart in
+  numpy, within 0.3 %. The example's figures are as recalled, not read again.
+- Its torque is the mean over a cycle. The shake at twice the supply's frequency, which such a motor hums with, is left out: it is 100 Hz against steps of 240.
+- `MotorHeat` now takes either kind of motor (`Heats`).
+- **Shown** on bench 3, the station before the e-axle: a 1.5 kW compressor off a 230 V socket, with a thermal protector in its windings that can be taken away.
+
+**Left.** The start capacitor does not wear with use, and a capacitor-run motor's second capacitor is not there.
+

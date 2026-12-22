@@ -115,3 +115,21 @@ fn insulation_ages_by_montsinger_and_fails_past_its_class() {
     m.step(&held(146.0), RATED, Seconds::new(1e6));
     assert_eq!(m.status(), Status::Failed);
 }
+
+/// A shaft fan's cooling against a 4 kW motor's as measured at each supply frequency (Boglietti et al., *Energies* 14, 2021,
+/// 6578, Table 3: its forced convection's resistance, 0.960, 0.334, 0.226, 0.189 and 0.167 K/W at 220, 565, 866, 1,147 and
+/// 1,402 rpm). `ω^0.8` holds within 0.07 of the full-speed value at every one of them, and is the kindest at a crawl.
+#[test]
+fn a_shaft_fans_cooling_falls_as_measured() {
+    let fan = Cooling {
+        natural: WattsPerKelvin::ZERO,
+        fan: WattsPerKelvin::new(1.0 / 0.167),
+        rated_speed: RadiansPerSecond::new(1_402.0),
+    };
+    for (rpm, resistance) in [(220.0, 0.960), (565.0, 0.334), (866.0, 0.226), (1_147.0, 0.189), (1_402.0, 0.167)] {
+        let share = fan.conductance(RadiansPerSecond::new(rpm)) * 0.167;
+        let measured = 0.167 / resistance;
+        println!("{rpm} rpm: {share:.3} of full cooling, {measured:.3} measured");
+        assert!((share - measured).abs() < 0.07, "{rpm} rpm: {share} against {measured}");
+    }
+}

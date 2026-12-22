@@ -12,14 +12,19 @@
 //!   binds.
 //! - **The inverter** (`inverter`) takes its conduction and switching losses and the machine's copper loss from its DC
 //!   link with the shaft's power, and stops when the link trips.
+//! - **Not driven** (`coasting`), a turning machine brakes itself: through the inverter's diodes, or shorted by its devices.
+//! - **The magnets** (`magnet`) lose strength for good where they are too hot for the current against them.
 
+mod coasting;
 pub mod foc;
 pub mod inverter;
+pub mod magnet;
 
 use kn_units::{Amps, Henries, Ohms, VoltSecondsPerRadian};
 
 pub use foc::Foc;
-pub use inverter::{Inverter, TractionDrive};
+pub use inverter::{Gates, Inverter, TractionDrive};
+pub use magnet::Magnet;
 
 /// A PMSM's parameters.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -69,6 +74,13 @@ impl PmsmParams {
     pub fn torque(&self, i: Point, psi: f64) -> f64 {
         let p = f64::from(self.pole_pairs);
         1.5 * p * (psi * i.iq + (self.ld.value() - self.lq.value()) * i.id * i.iq)
+    }
+
+    /// The stator's flux linkage at current `i` with magnet flux `psi`, its size.
+    #[must_use]
+    pub fn linkage(&self, i: Point, psi: f64) -> f64 {
+        let (d, q) = (self.ld.value() * i.id + psi, self.lq.value() * i.iq);
+        kn_math::det::sqrt(d * d + q * q)
     }
 
     /// The steady terminal voltages `(v_d, v_q)` at current `i`, electrical speed `we` and magnet flux `psi`.

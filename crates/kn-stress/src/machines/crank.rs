@@ -3,9 +3,14 @@
 //! current. It cranks (SAE J537's 760 A for 30 s, then rests) or runs down at a constant rate to its cut-off, the time
 //! set against Peukert's law at its own exponent, 1.25: `t = 20 h (C₂₀ / 20 / I)^1.25`, scaled by its cold capacity
 //! at −18 °C. The rig takes any step, so the lab can run a 20-hour discharge in minutes.
+//!
+//! It also ill-uses the battery (`kn_storage::lead_acid::Condition`): a charger at an alternator's voltage or a stuck regulator's,
+//! and a month at a time ([`CrankRig::month`]) on it, or left standing: flat it sulphates, overcharged it boils dry, and flat in the
+//! cold bath it freezes and cracks its case.
 
+use kn_storage::lead_acid::Condition;
 use kn_storage::pack::Pack;
-use kn_units::{Amps, Seconds, WattsPerKelvin};
+use kn_units::{Amps, Kelvin, Seconds, WattsPerKelvin};
 
 use super::specs::starting_battery;
 
@@ -22,6 +27,14 @@ const BATH: f64 = 25.0;
 /// The rates the rig runs down at, A: C/20, C/5, C/1 and 3C.
 pub const RATES: [f64; 4] = [AMP_HOURS / 20.0, AMP_HOURS / 5.0, AMP_HOURS, 3.0 * AMP_HOURS];
 
+/// The chargers' voltages: an alternator's, and one whose regulator has stuck.
+pub const CHARGERS: [f64; 2] = [14.4, 16.0];
+/// The most a charger gives, A (an estimate: a car's alternator).
+const ALTERNATOR: f64 = 90.0;
+/// A month, s, and the steps it is taken in, s.
+const MONTH: f64 = 30.0 * 86_400.0;
+const MINUTE: f64 = 60.0;
+
 /// What the load does.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Load {
@@ -31,6 +44,8 @@ pub enum Load {
     Crank,
     /// A constant current, A, until the battery is spent.
     Draw(f64),
+    /// A charger holding this voltage, V, as far as its current goes.
+    Charge(f64),
 }
 
 /// What the rig shows.
@@ -118,6 +133,10 @@ impl CrankRig {
             Load::Crank => 0.0,
             Load::Draw(_) if spent => 0.0,
             Load::Draw(a) => a,
+            Load::Charge(volts) => {
+                let line = self.battery.companion(Seconds::new(dt));
+                line.map_or(0.0, |(e, r)| ((e.value() - volts) / r.value()).clamp(-ALTERNATOR, 0.0))
+            }
         };
         if spent && r.spent.is_none() && matches!(self.load, Load::Draw(_)) {
             r.spent = Some(r.time);
@@ -129,6 +148,46 @@ impl CrankRig {
         if self.load == Load::Crank && r.at_thirty.is_none() && r.time >= CRANK_SECONDS - 0.5 * dt {
             r.at_thirty = Some(r.volts);
         }
+    }
+
+    /// Its cells' condition, the worst of each.
+    #[must_use]
+    pub fn condition(&self) -> Condition {
+        let worst = |a: Condition, b: Condition| Condition {
+            sulphate: a.sulphate.max(b.sulphate),
+            water: a.water.min(b.water),
+            cracked: a.cracked || b.cracked,
+        };
+        let new = Condition { sulphate: 0.0, water: 1.0, cracked: false };
+        self.battery.cells().iter().fold(new, |a, c| worst(a, c.condition()))
+    }
+
+    /// Its state of charge, and whether it is frozen.
+    #[must_use]
+    pub fn state(&self) -> (f64, bool) {
+        let cells = self.battery.cells();
+        let charge = cells.iter().map(kn_storage::cell::Cell::state_of_charge).fold(1.0, f64::min);
+        (charge, cells.iter().any(kn_storage::cell::Cell::frozen))
+    }
+
+    /// Moves it to a bath at `celsius`.
+    pub fn bathe(&mut self, celsius: f64) {
+        if let Some(t) = Kelvin::from_celsius(celsius) {
+            self.celsius = celsius;
+            self.battery.thermal_mut().coolant = t;
+        }
+    }
+
+    /// Tops its cells up with water.
+    pub fn top_up(&mut self) {
+        for c in self.battery.cells_mut() {
+            c.top_up();
+        }
+    }
+
+    /// A month goes by with its load as it is.
+    pub fn month(&mut self) {
+        self.run(MONTH, MINUTE);
     }
 
     /// Runs `seconds` more in steps of `dt`.

@@ -157,6 +157,7 @@ impl Pack {
             total += step.terminal;
             power.chemical += step.equilibrium * step.current;
             power.side += step.equilibrium * (step.drained - step.current);
+            power.gas += step.gas;
             power.heat += *q;
             power.reversible += step.reversible;
             power.bleed += step.terminal * b;

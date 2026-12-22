@@ -2,14 +2,15 @@
 
 use kn_couple_machines::{Loss, PowerBalance};
 use kn_storage::pack::Contactors;
-use kn_stress::machines::axle::{Axle, Region};
+use kn_stress::machines::axle::{Axle, Gates, Region};
 use kn_stress::machines::cells::CellLab;
 use kn_stress::machines::crank::{CRANK_SECONDS, CrankRig, Load};
 use kn_stress::machines::mounted::MountedEngine;
 use kn_stress::machines::pto::PtoRig;
 use kn_stress::machines::split::{self, MU, SPUN, SplitAxle};
-use kn_stress::machines::starter::{MotorStart, Run};
+use kn_stress::machines::starter::{Insulation, MotorStart, Run};
 use kn_stress::machines::wagon::Pair;
+use kn_stress::machines::workshop::{Switch, Workshop};
 
 use crate::palette::Tone;
 
@@ -62,6 +63,13 @@ pub(super) fn motor_lines(m: &MotorStart) -> Vec<(String, Tone)> {
         Run::Starting => ("starting", Tone::Busy),
         Run::Running => ("running", Tone::Good),
         Run::Tripped => ("tripped", Tone::Bad),
+        Run::Burnt => ("burnt out", Tone::Bad),
+    };
+    let (warmth, heat) = match r.insulation {
+        Insulation::Normal => ("within its rated rise", Tone::Good),
+        Insulation::Warning => ("past its rated rise", Tone::Busy),
+        Insulation::Alarm => ("past its insulation's class", Tone::Bad),
+        Insulation::Failed => ("its winding shorted to its frame", Tone::Bad),
     };
     let up = r.started.map_or_else(String::new, |t| format!(", up in {t:.2} s"));
     vec![
@@ -84,6 +92,53 @@ pub(super) fn motor_lines(m: &MotorStart) -> Vec<(String, Tone)> {
             ),
             if r.single_phased { Tone::Bad } else { Tone::Plain },
         ),
+        (
+            format!(
+                "winding {:.0} °C, frame {:.0} °C: {warmth}{}",
+                r.winding,
+                r.frame,
+                if r.jammed { "; its shaft is jammed" } else { "" }
+            ),
+            heat,
+        ),
+    ]
+}
+
+/// Bench 3's workshop motor.
+pub(super) fn workshop_lines(w: &Workshop) -> Vec<(String, Tone)> {
+    let r = w.reading();
+    let (word, tone) = match (r.on, r.cut, r.insulation) {
+        (_, _, Insulation::Failed) => ("burnt out", Tone::Bad),
+        (_, true, _) => ("cut out by its protector", Tone::Bad),
+        (false, ..) => ("switched off", Tone::Plain),
+        _ if r.rpm.abs() < 1.0 => ("humming", Tone::Bad),
+        _ if r.starting => ("starting", Tone::Busy),
+        _ => ("running", Tone::Good),
+    };
+    let switch = match r.switch {
+        Switch::Works => "its switch works",
+        Switch::Welded => "its switch is welded shut",
+        Switch::Open => "its switch is stuck open",
+    };
+    let [main, starting] = r.windings;
+    let faulty = !r.capacitor || r.switch != Switch::Works || r.jammed || !r.protected;
+    vec![
+        (format!("bench 3, 1.5 kW workshop motor off a 230 V socket: {word}"), tone),
+        (format!("{:.0} rpm, {:.1} N·m; {:.1} A, {:.0} W", r.rpm, r.torque, r.amps, r.power), Tone::Plain),
+        (format!("main winding {main:.1} A, starting winding {starting:.1} A"), Tone::Plain),
+        (
+            format!(
+                "capacitor {}, {switch}{}{}",
+                if r.capacitor { "good" } else { "dried out" },
+                if r.jammed { ", shaft jammed" } else { "" },
+                if r.protected { "" } else { ", no protector" }
+            ),
+            if faulty { Tone::Bad } else { Tone::Plain },
+        ),
+        (
+            format!("winding {:.0} °C", r.winding),
+            if r.insulation == Insulation::Normal { Tone::Plain } else { Tone::Bad },
+        ),
     ]
 }
 
@@ -94,7 +149,7 @@ pub(super) fn axle_lines(a: &Axle) -> Vec<(String, Tone)> {
         Region::Idle => Tone::Plain,
         Region::Mtpa => Tone::Good,
         Region::FieldWeakening | Region::Mtpv => Tone::Busy,
-        Region::Tripped => Tone::Bad,
+        Region::Tripped | Region::Rectifying | Region::Shorted => Tone::Bad,
     };
     vec![
         (format!("bench 3, e-axle off the EV pack: {}, accelerator {:+.0} %", r.region.name(), 100.0 * r.demand), tone),
@@ -118,6 +173,28 @@ pub(super) fn axle_lines(a: &Axle) -> Vec<(String, Tone)> {
             if r.connected { Tone::Plain } else { Tone::Bad },
         ),
         (books(&a.balance()), Tone::Plain),
+        (
+            format!(
+                "inverter {}; {}",
+                match r.gates {
+                    Gates::Driven => "on",
+                    Gates::Off => "off",
+                    Gates::Shorted => "shorting the machine",
+                },
+                r.tow.map_or_else(|| "not towed".into(), |f| format!("tow rope pulling {:.2} kN", f / 1e3)),
+            ),
+            if r.gates == Gates::Driven { Tone::Plain } else { Tone::Busy },
+        ),
+        (
+            format!(
+                "coolant {:.0} °C, winding {:.0} °C, magnets {:.0} °C with {:.0} % of their strength",
+                a.coolant(),
+                r.winding,
+                r.magnets,
+                100.0 * r.strength
+            ),
+            if r.strength < 1.0 { Tone::Bad } else { Tone::Plain },
+        ),
     ]
 }
 
@@ -177,12 +254,26 @@ pub(super) fn crank_lines(c: &CrankRig, warp: f64) -> Vec<(String, Tone)> {
         Load::Rest => "resting".to_owned(),
         Load::Crank => format!("cranking, {CRANK_SECONDS:.0} s at 760 A"),
         Load::Draw(a) => format!("drawing {a:.1} A"),
+        Load::Charge(v) => format!("on a {v:.1} V charger"),
     };
+    let (charge, frozen) = c.state();
+    let ill = c.condition();
     let mut out = vec![
         (format!("bench 5, crank rig in a {:.0} °C bath: {load}; ×{warp:.0}", c.celsius()), Tone::Plain),
         (
             format!("{:.3} V, {:.1} A at {:.0} s; {:.2} Ah delivered", r.volts, r.amps, r.time, r.delivered),
             if r.amps > 0.0 { Tone::Busy } else { Tone::Plain },
+        ),
+        (
+            format!(
+                "charge {:.0} %, water {:.0} %, plates sulphated {:.0} %{}{}",
+                100.0 * charge,
+                100.0 * ill.water,
+                100.0 * ill.sulphate,
+                if frozen { ", frozen" } else { "" },
+                if ill.cracked { ", case cracked" } else { "" }
+            ),
+            if ill.cracked || ill.active() < 0.9 { Tone::Bad } else { Tone::Plain },
         ),
     ];
     if let Some(v) = r.at_thirty {

@@ -83,3 +83,75 @@ fn em04_a_second_set_synchronises_closes_and_shares_the_load() {
     assert!((a / b - 1.0).abs() < 0.05, "{a} and {b} W");
     assert!((farm.reading().hertz - 50.0).abs() < 0.05);
 }
+
+/// Two sets sharing half a set's load; the second's fuel is cut. The first turns it as a motor, taking its engine's friction and
+/// pumping, and in five seconds its relay opens its breaker and the first carries on alone.
+#[test]
+fn a_set_out_of_fuel_is_turned_and_tripped() {
+    let mut farm = Farm::new(&[1500.0, 1500.0], 0.04, 2).unwrap();
+    farm.set_load(0.5);
+    farm.run(10.0);
+    farm.sets_mut()[1].fuel(false);
+    let from = farm.reading().time;
+    let mut most = 0.0_f64;
+    while farm.sets()[1].reading().trip.is_none() && farm.reading().time < from + 30.0 {
+        farm.step();
+        most = most.min(farm.sets()[1].reading().power);
+    }
+    let after = farm.reading().time - from;
+    farm.run(5.0);
+    let (one, two) = (farm.sets()[0].reading(), farm.sets()[1].reading());
+    println!("motored at {:.1} kW, tripped after {after:.2} s; {one:?}", most / 1e3);
+    assert_eq!(two.trip, Some(Trip::ReversePower));
+    assert!((5.0..7.0).contains(&after) && (-25e3..-5e3).contains(&most), "{after} s, {most} W");
+    assert!(!two.closed && one.trip.is_none() && one.closed && farm.reading().volts > 0.97, "{one:?}");
+}
+
+/// Two sets sharing four fifths of a set's load; the second's exciter fails. Its field dies away, it takes its magnetising current off the
+/// bus, which sags, and its relay takes it off; the first then carries the load.
+#[test]
+fn a_set_without_its_field_is_tripped() {
+    let mut farm = Farm::new(&[1500.0, 1500.0], 0.04, 2).unwrap();
+    farm.set_load(0.8);
+    farm.run(10.0);
+    farm.sets_mut()[1].excite(false);
+    let from = farm.reading().time;
+    let (mut least, mut drew) = (1.0_f64, 0.0_f64);
+    while farm.sets()[1].reading().trip.is_none() && farm.reading().time < from + 30.0 {
+        farm.step();
+        least = least.min(farm.reading().volts);
+        drew = drew.min(farm.sets()[1].reading().reactive);
+    }
+    let r = farm.sets()[1].reading();
+    let after = farm.reading().time - from;
+    println!("{:?} after {after:.2} s: it drew {:.0} kvar and the bus fell to {least:.3}", r.trip, -drew / 1e3);
+    assert!(matches!(r.trip, Some(Trip::LossOfField | Trip::OutOfStep)), "{r:?}");
+    assert!(drew < -30e3, "{drew} var");
+    farm.run(10.0);
+    let one = farm.sets()[0].reading();
+    assert!(!farm.sets()[1].reading().closed && one.closed && (one.volts - 1.0).abs() < 0.03, "{one:?}");
+}
+
+/// The second set's breaker shut by hand 4 Hz fast of the bus and near a half turn out: the current is many times its rating. The two
+/// pull into step, or a breaker opens on it, and the bus is still fed.
+#[test]
+fn a_set_forced_on_out_of_phase_draws_many_times_its_rating() {
+    let mut farm = Farm::new(&[1500.0, 1590.0], 0.04, 1).unwrap();
+    farm.set_load(0.5);
+    farm.run(5.0);
+    while farm.scope(1).unwrap().angle.value().to_degrees().abs() < 150.0 {
+        farm.step();
+    }
+    farm.force(1);
+    let mut most = 0.0_f64;
+    for _ in 0..1_200 {
+        farm.step();
+        let r = farm.sets()[1].reading();
+        most = most.max(r.power.hypot(r.reactive) / r.volts.max(0.05) / 100e3);
+        assert!(r.rpm.is_finite() && r.rpm < 2_000.0, "{r:?}");
+    }
+    let sets = [0, 1].map(|k| farm.sets()[k].reading());
+    println!("forced on: {most:.1} times its rated current; {:?}", sets.map(|r| (r.closed, r.trip, r.power)));
+    assert!(most > 3.0 && sets.iter().any(|r| r.closed), "{sets:?}");
+    assert!((farm.reading().volts - 1.0).abs() < 0.05, "{:?}", farm.reading());
+}

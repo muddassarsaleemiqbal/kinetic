@@ -5,7 +5,7 @@ use bevy::prelude::*;
 use bevy::text::FontSize;
 use kn_stress::bench::resident_mb;
 use kn_stress::machines::cold::{ColdStart, Phase};
-use kn_stress::machines::farm::{Farm, Sharing};
+use kn_stress::machines::farm::{Farm, Sharing, Trip};
 use kn_stress::machines::scenes::{MachineKind, MachineScene};
 use kn_stress::machines::tractor::Tractor;
 
@@ -121,13 +121,19 @@ fn farm_lines(f: &Farm, sharing: Sharing) -> Vec<(String, Tone)> {
         ),
         Tone::Plain,
     )];
-    for (k, s) in f.sets().iter().enumerate() {
-        let s = s.reading();
+    for (k, set) in f.sets().iter().enumerate() {
+        let s = set.reading();
         out.push((
             format!(
                 "set {}: {} {:.0} rpm, {:.1} kW, {:.1} kvar, field {:.2}, rack {:.2}, boost {:.2} bar",
                 k + 1,
-                if s.closed { "on the bus," } else { "off the bus," },
+                match (s.closed, s.trip) {
+                    (true, _) => "on the bus,",
+                    (false, None) => "off the bus,",
+                    (false, Some(Trip::ReversePower)) => "tripped on reverse power,",
+                    (false, Some(Trip::LossOfField)) => "tripped on its lost field,",
+                    (false, Some(Trip::OutOfStep)) => "tripped out of step,",
+                },
                 s.rpm,
                 s.power / 1e3,
                 s.reactive / 1e3,
@@ -135,7 +141,11 @@ fn farm_lines(f: &Farm, sharing: Sharing) -> Vec<(String, Tone)> {
                 s.rack,
                 s.boost
             ),
-            if s.closed { Tone::Good } else { Tone::Plain },
+            match (s.trip, s.closed && s.fuelled && set.excited()) {
+                (Some(_), _) => Tone::Bad,
+                (None, true) => Tone::Good,
+                (None, false) => Tone::Plain,
+            },
         ));
     }
     if let Some((k, scope)) = r.scope {
@@ -193,6 +203,7 @@ fn bench_lines(lab: &Lab) -> Vec<(String, Tone)> {
         Rig::Mounted(m) => stations::mounted_lines(m),
         Rig::Farm(f) => farm_lines(f, lab.sharing),
         Rig::Motor(m) => stations::motor_lines(m),
+        Rig::Workshop(w) => stations::workshop_lines(w),
         Rig::Axle(a) => stations::axle_lines(a),
         Rig::Tractor(t) => tractor_lines(t, lab.dyno_load),
         Rig::Split(a) => stations::split_lines(a, lab.diff),
@@ -290,14 +301,15 @@ pub(crate) fn lines(lab: &Lab) -> Vec<(String, Tone)> {
     let keys = match &lab.rig {
         Rig::Cold(_) => "Tab station  [ ] temperature  B batteries  C charge  G glow",
         Rig::Mounted(_) => "Tab station  Enter key  T throttle  - = load  [ ] mounts  Up Down engine",
-        Rig::Farm(_) => "- = load  Enter synchronise  O open  H sharing",
-        Rig::Motor(_) => "Tab station  Enter start  P lose a phase",
-        Rig::Axle(_) => "Tab station  - = accelerator  U unplug the pack",
+        Rig::Farm(_) => "- = load  Enter synchronise  F force it on  K its fuel  X its field  O open  H sharing",
+        Rig::Motor(_) => "Tab station  Enter start  P lose a phase  J jam  K no overload relay",
+        Rig::Workshop(_) => "Tab station  Enter switch  P capacitor  K its switch  J jam  U protector  [ ] push it",
+        Rig::Axle(_) => "Tab station  - = accelerator  U unplug  G inverter  T tow  H hotter",
         Rig::Tractor(_) => "Tab station  - = load  Up Down shift",
         Rig::Split(_) => "Tab station  Up Down differential",
         Rig::Pto(_) => "Tab station  Enter engage or brake the PTO  J jam",
         Rig::Cells(_) => "Tab station  Enter duty  K weak  N nail  F barriers  P pump  X reset  T warp",
-        Rig::Crank(_) => "Tab station  Enter crank  - = rate  [ ] bath  T warp",
+        Rig::Crank(_) => "Tab station  Enter crank  - = rate  C charger  N a month on  P water  [ ] bath  T warp",
         Rig::Wagons(_) => "Tab station  - = braking",
         Rig::Scene(_) | Rig::Broken => "Tab scene  [ ] scale",
     };

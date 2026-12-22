@@ -59,13 +59,14 @@ fn bench_three_starts_the_motor_four_ways_then_drives_the_axle() {
     for _ in 0..MOTOR_STATIONS {
         match &lab.rig {
             Rig::Motor(m) => names.push(m.method().name()),
+            Rig::Workshop(_) => names.push("workshop motor"),
             Rig::Axle(_) => names.push("e-axle"),
             _ => panic!("bench 3 holds a motor or the axle"),
         }
         assert!(lab.act(Act::NextStation));
         lab.build();
     }
-    assert_eq!(names.len(), 5);
+    assert_eq!(names.len(), 6);
     assert_eq!(names.last(), Some(&"e-axle"));
     assert!(matches!(lab.rig, Rig::Motor(_)), "round to the first start");
     // Started direct on line, the motor is up in well under a second (120 frames, 2 s).
@@ -78,11 +79,11 @@ fn bench_three_starts_the_motor_four_ways_then_drives_the_axle() {
     assert!(!lab.act(Act::LosePhase));
     assert!(lab.note.is_empty(), "{}", lab.note);
     // The axle at the default full accelerator; down two steps, and unplugged.
-    for _ in 0..4 {
+    for _ in 0..5 {
         lab.act(Act::NextStation);
     }
     lab.build();
-    let Rig::Axle(_) = &lab.rig else { panic!("the fifth station is the axle") };
+    let Rig::Axle(_) = &lab.rig else { panic!("the sixth station is the axle") };
     for _ in 0..60 {
         lab.frame();
     }
@@ -117,8 +118,7 @@ fn bench_five_runs_the_cells_the_crank_and_the_wagons() {
     lab.build();
     let Rig::Crank(r) = &lab.rig else { panic!("the second station is the crank rig") };
     assert!((r.celsius() + 18.0).abs() < 1e-12);
-    assert!(lab.act(Act::Warmer) && !lab.act(Act::Warmer));
-    lab.build();
+    assert!(!lab.act(Act::Warmer), "the same battery in another bath");
     lab.act(Act::LoadUp);
     lab.act(Act::LoadUp);
     let Rig::Crank(r) = &lab.rig else { unreachable!() };

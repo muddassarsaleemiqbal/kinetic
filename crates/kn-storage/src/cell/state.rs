@@ -8,14 +8,20 @@
 //!
 //! The heat is Bernardi, Pawlikowski & Newman's ("A general energy balance for battery systems", *J. Electrochem.
 //! Soc.* 132(1), 1985): `Q = I (U − V) − I T dU/dT`, discharge positive, plus an internal short's `V² G_s`.
+//!
+//! A lead-acid cell on charge takes it through a resistance that climbs as it fills, and gasses beside it
+//! (`lead_acid::Condition`). Its voltage against its current is then a curve, solved each step; what a network is stamped with is
+//! the straight line from its rest through where it stood last step, which never has it give charge while it is given it.
 
 use super::Chemistry;
 use super::ocv::{T_REF, fitted};
 use super::spec::CellSpec;
-use crate::lead_acid::{OVER_DISCHARGE, THAW_MARGIN, Wells, freezing_point};
+use crate::lead_acid::{
+    Condition, Kibam, OVER_DISCHARGE, THAW_MARGIN, THERMONEUTRAL, Wells, acceptance, freezing_point, given,
+};
 
 /// What one step of a cell did.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Step {
     /// The terminal voltage at the step's end, V.
     pub terminal: f64,
@@ -31,6 +37,10 @@ pub struct Step {
     /// The rate its charge fell, A: the current through its chemistry less what a charge loses to side reactions
     /// (its charge efficiency), plus its self-discharge.
     pub drained: f64,
+    /// The current that splits water in a lead-acid cell, A.
+    pub gassing: f64,
+    /// The power the gas carries off, W.
+    pub gas: f64,
 }
 
 /// One cell's state.
@@ -55,6 +65,10 @@ pub struct Cell {
     pub(crate) short: f64,
     /// Whether its electrolyte is frozen (lead-acid): it carries no current.
     pub(crate) frozen: bool,
+    /// What ill use has done to it (lead-acid).
+    pub(crate) condition: Condition,
+    /// What it set against the current it was given last step, Ω, if it is a lead-acid cell on charge.
+    charging: Option<f64>,
 }
 
 impl Cell {
@@ -73,13 +87,15 @@ impl Cell {
             growth: 1.0,
             short: 0.0,
             frozen: false,
+            condition: Condition::NEW,
+            charging: None,
         }
     }
 
     /// Its capacity now, C.
     #[must_use]
     pub fn capacity(&self, spec: &CellSpec) -> f64 {
-        spec.capacity.value() * self.capacity_scale * (1.0 - self.fade)
+        spec.capacity.value() * self.capacity_scale * (1.0 - self.fade) * self.condition.active()
     }
 
     /// Its state of charge, 0 to 1.
@@ -114,38 +130,73 @@ impl Cell {
 
     /// The Thevenin line of its chemistry over a step of `dt` seconds, `(E_eq, R_eq)` in V and Ω, without a short.
     fn line(&self, spec: &CellSpec, dt: f64) -> (f64, f64) {
-        let z = spec.impedance(self.temperature, self.resistance_scale * self.growth);
+        let z = spec.impedance(self.temperature, self.scale());
         let a1 = kn_math::det::exp(-dt / z.tau1);
         let a2 = kn_math::det::exp(-dt / z.tau2);
         let e = self.open_circuit(spec) - a1 * self.v1 - a2 * self.v2;
         (e, z.r0 + z.r1 * (1.0 - a1) + z.r2 * (1.0 - a2))
     }
 
+    /// Its resistances against its spec's: its spread, its age, and the plates it has left.
+    fn scale(&self) -> f64 {
+        self.resistance_scale * self.growth / kn_math::det::max(self.condition.active(), 1e-9)
+    }
+
+    /// Its rating, Ah, as made.
+    fn amp_hours(&self, spec: &CellSpec) -> f64 {
+        spec.capacity.to_amp_hours() * self.capacity_scale
+    }
+
+    /// Whether it carries nothing: frozen, or its plates all dry.
+    fn open(&self) -> bool {
+        self.frozen || self.condition.active() < 1e-3
+    }
+
+    /// A lead-acid cell given `amps` over a step of `dt`: its terminal voltage and its gassing current.
+    fn charge(&self, spec: &CellSpec, wells: &Kibam, amps: f64, dt: f64) -> (f64, f64) {
+        let ((e, r), z) = (self.line(spec, dt), spec.impedance(self.temperature, self.scale()));
+        // The charge law's resistance is the whole of the cell's, cold and worn as its own is.
+        let cold = z.r0 / kn_math::det::max(spec.r0.value(), f64::MIN_POSITIVE);
+        let whole = acceptance(self.amp_hours(spec), self.wells.plates(wells)) * cold;
+        let r = r + kn_math::det::max(whole - (z.r0 + z.r1 + z.r2), 0.0);
+        // A short beside it: the same cell from a lower rest through a lower resistance.
+        let k = 1.0 + r * self.short;
+        given(self.amp_hours(spec), self.temperature, (e / k, r / k), amps)
+    }
+
     /// The Thevenin line at its terminals over a step of `dt` seconds, `(E_eq, R_eq)` in V and Ω: its terminal
     /// voltage at the step's end is `E_eq − R_eq I` for a terminal current `I` (discharge positive).
     #[must_use]
     pub fn companion(&self, spec: &CellSpec, dt: f64) -> (f64, f64) {
-        if self.frozen {
+        if self.open() {
             return (0.0, f64::INFINITY);
         }
         let (e, r) = self.line(spec, dt);
         let k = 1.0 + r * self.short;
-        (e / k, r / k)
+        (e / k, self.charging.unwrap_or(r / k))
     }
 
     /// Advances it over `dt` seconds carrying `current` at its terminals (discharge positive).
     pub fn advance(&mut self, spec: &CellSpec, current: f64, dt: f64) -> Step {
-        if self.frozen {
-            return Step { terminal: 0.0, current: 0.0, heat: 0.0, equilibrium: 0.0, reversible: 0.0, drained: 0.0 };
-        }
-        let (e_t, r_t) = self.companion(spec, dt);
-        let terminal = e_t - r_t * current;
-        let i = current + terminal * self.short;
         let t = self.temperature;
+        let warm = kn_math::det::pow(2.0, (fitted(t) - T_REF) / 10.0);
+        if self.open() {
+            if spec.wells.is_some() && !self.frozen {
+                self.condition.step(self.wells.total(), warm, 0.0, dt);
+            }
+            return Step::default();
+        }
+        let given = spec.wells.as_ref().filter(|_| current < 0.0).map(|k| self.charge(spec, k, -current, dt));
+        self.charging = None;
+        let (e_t, r_t) = self.companion(spec, dt);
+        let (terminal, gassing) = given.unwrap_or((e_t - r_t * current, 0.0));
+        self.charging = given.map(|(v, _)| (v - e_t) / -current);
+        let i = current + terminal * self.short + gassing;
         let u = self.equilibrium(spec);
         let reversible = -i * t * spec.ocv.entropic(t);
-        let heat = i * (u - terminal) + reversible + terminal * terminal * self.short;
-        let z = spec.impedance(t, self.resistance_scale * self.growth);
+        let heat =
+            i * (u - terminal) + reversible + terminal * terminal * self.short + gassing * (terminal - THERMONEUTRAL);
+        let z = spec.impedance(t, self.scale());
         let a1 = kn_math::det::exp(-dt / z.tau1);
         let a2 = kn_math::det::exp(-dt / z.tau2);
         self.v1 = a1 * self.v1 + z.r1 * (1.0 - a1) * i;
@@ -154,9 +205,7 @@ impl Cell {
         let mut drained = 0.0;
         if q > 0.0 {
             let stored = if i < 0.0 { i * spec.charge_efficiency } else { i };
-            let leak = spec.self_discharge
-                * kn_math::det::pow(2.0, (fitted(t) - T_REF) / 10.0)
-                * kn_math::det::max(self.wells.total(), 0.0);
+            let leak = spec.self_discharge * warm * kn_math::det::max(self.wells.total(), 0.0);
             let reference = spec.capacity.value() * self.capacity_scale;
             self.wells.advance(spec.wells.as_ref(), stored / q + leak, i / reference, dt);
             drained = stored + leak * q;
@@ -170,7 +219,25 @@ impl Cell {
             0.0
         };
         self.h = s + (self.h - s) * kn_math::det::exp(-rate * dt);
-        Step { terminal, current: i, heat, equilibrium: u, reversible, drained }
+        if spec.wells.is_some() {
+            let split = kn_math::det::max(gassing, 0.0) * dt / (3600.0 * self.amp_hours(spec));
+            self.condition.step(self.wells.total(), warm, split, dt);
+        }
+        let gas = gassing * THERMONEUTRAL;
+        Step { terminal, current: i, heat, equilibrium: u, reversible, drained, gassing, gas }
+    }
+
+    /// What ill use has done to it (lead-acid).
+    #[must_use]
+    pub const fn condition(&self) -> Condition {
+        self.condition
+    }
+
+    /// Tops it up with distilled water. A cracked case holds none.
+    pub const fn top_up(&mut self) {
+        if !self.condition.cracked {
+            self.condition.water = 1.0;
+        }
     }
 
     /// Its temperature, K.
@@ -187,6 +254,7 @@ impl Cell {
             let point = freezing_point(self.wells.total());
             if t < point {
                 self.frozen = true;
+                self.condition.chill(self.wells.total(), t);
             } else if t > point + THAW_MARGIN {
                 self.frozen = false;
             }

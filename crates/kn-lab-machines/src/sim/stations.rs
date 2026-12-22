@@ -2,14 +2,16 @@
 //! dyno (built in `sim`), split-μ axle and PTO; bench 5's cell lab, crank rig and tank wagons. What their keys do and
 //! how a frame steps them.
 
-use kn_stress::machines::axle::Axle;
+use kn_stress::machines::axle::{Axle, Gates};
 use kn_stress::machines::cells::{self, CellLab, Duty};
-use kn_stress::machines::crank::{CrankRig, Load, RATES};
+use kn_stress::machines::crank::{CHARGERS, CrankRig, Load, RATES};
+use kn_stress::machines::farm::Sharing;
 use kn_stress::machines::mounted::{Build, MountedEngine};
 use kn_stress::machines::pto::PtoRig;
 use kn_stress::machines::split::{self, SplitAxle};
 use kn_stress::machines::starter::{Method, MotorStart};
 use kn_stress::machines::wagon::Pair;
+use kn_stress::machines::workshop::Workshop;
 
 use super::{Act, Lab, Rig, STEPS};
 
@@ -22,8 +24,8 @@ pub(crate) const HEAVES: [f64; 4] = [6.0, 9.0, 18.0, 36.0];
 pub(crate) const HELD: f64 = 100.0;
 /// Its most, N·m.
 const HELD_MOST: f64 = 400.0;
-/// Bench 3's stations: the four starts, then the e-axle.
-pub(crate) const MOTOR_STATIONS: usize = Method::ALL.len() + 1;
+/// Bench 3's stations: the four starts, the workshop's single-phase motor, then the e-axle.
+pub(crate) const MOTOR_STATIONS: usize = Method::ALL.len() + 2;
 /// Bench 4's stations: the powershift dyno, the split-μ axle, the PTO.
 pub(crate) const DRIVE_STATIONS: usize = 3;
 /// Bench 5's stations: the cell lab, the crank rig, the wagons.
@@ -32,6 +34,9 @@ pub(crate) const STORAGE_STATIONS: usize = 3;
 pub(crate) const WARPS: [f64; 3] = [1.0, 60.0, 600.0];
 /// The rig's two baths, °C.
 const BATHS: (f64, f64) = (25.0, -18.0);
+/// The e-axle's coolant round, °C: as it starts, a hard-driven car's, and two its magnets do not take.
+const COOLANT: f64 = 20.0;
+const SOAKS: [f64; 3] = [90.0, 125.0, 155.0];
 /// The e-axle's accelerator steps, tenths, and the wagons' braking steps, quarters of a m/s².
 const DEMAND_STEP: i8 = 2;
 const BRAKING_MOST: u8 = 8;
@@ -45,6 +50,7 @@ pub(crate) fn build_mounted(build: Build, mounts: usize) -> Option<Rig> {
 pub(crate) fn build_motor(station: usize, demand: i8) -> Option<Rig> {
     match Method::ALL.get(station) {
         Some(m) => Some(Rig::Motor(Box::new(MotorStart::new(*m)))),
+        None if station == Method::ALL.len() => Some(Rig::Workshop(Box::new(Workshop::new()))),
         None => Axle::new().map(|mut a| {
             a.set_demand(f64::from(demand) / 10.0);
             Rig::Axle(Box::new(a))
@@ -74,7 +80,7 @@ pub(crate) fn build_storage(station: usize, cold: bool, braking: u8) -> Option<R
 fn next_rate(load: Load, up: bool) -> Load {
     let at = match load {
         Load::Draw(a) => RATES.iter().position(|r| (r - a).abs() < 1e-9),
-        Load::Rest | Load::Crank => None,
+        Load::Rest | Load::Crank | Load::Charge(_) => None,
     };
     let to = match (at, up) {
         (None, true) => Some(0),
@@ -86,19 +92,25 @@ fn next_rate(load: Load, up: bool) -> Load {
 }
 
 impl Lab {
-    /// Does what a key asks on benches 3, 4 and 5; returns whether the bench must be built again.
+    /// Does what a key asks on benches 1, 3, 4 and 5; returns whether the bench must be built again.
     pub(crate) fn act_station(&mut self, act: Act) -> bool {
         match (act, &mut self.rig) {
-            (Act::NextStation, Rig::Motor(_) | Rig::Axle(_)) => {
+            (Act::NextStation, Rig::Motor(_) | Rig::Workshop(_) | Rig::Axle(_)) => {
                 self.motor_station = (self.motor_station + 1) % MOTOR_STATIONS;
-                true
-            }
-            (Act::NextStation, Rig::Cells(_) | Rig::Crank(_) | Rig::Wagons(_)) => {
-                self.storage_station = (self.storage_station + 1) % STORAGE_STATIONS;
                 true
             }
             (Act::Start, Rig::Motor(m)) => {
                 m.start();
+                false
+            }
+            (Act::Jam, Rig::Motor(m)) => {
+                m.jam();
+                false
+            }
+            (Act::Weaken, Rig::Motor(m)) => {
+                let gone = m.block_relay();
+                let word = if gone { "its overload relay is gone" } else { "a drive has no overload relay" };
+                word.clone_into(&mut self.note);
                 false
             }
             (Act::LosePhase, Rig::Motor(m)) => {
@@ -116,6 +128,46 @@ impl Lab {
             (Act::Unplug, Rig::Axle(a)) => {
                 a.disconnect();
                 false
+            }
+            (Act::Gates, Rig::Axle(a)) => {
+                a.set_gates(match a.reading().gates {
+                    Gates::Driven => Gates::Off,
+                    Gates::Off => Gates::Shorted,
+                    Gates::Shorted => Gates::Driven,
+                });
+                false
+            }
+            (Act::Tow, Rig::Axle(a)) => {
+                a.tow(a.reading().tow.is_none());
+                false
+            }
+            (Act::Soak, Rig::Axle(a)) => {
+                let was = a.coolant();
+                a.soak(SOAKS.iter().copied().find(|t| *t > was + 1.0).unwrap_or(COOLANT));
+                false
+            }
+            (_, Rig::Workshop(w)) => {
+                match act {
+                    Act::Start => w.key(),
+                    Act::Jam => w.jam(),
+                    Act::LosePhase => w.dry(),
+                    Act::Weaken => w.spoil_switch(),
+                    Act::Unplug => w.protect(),
+                    Act::Colder | Act::Warmer => w.push(act == Act::Warmer),
+                    _ => {}
+                }
+                false
+            }
+            _ => self.act_storage(act),
+        }
+    }
+
+    /// Does what a key asks on bench 5's stations; returns whether the bench must be built again.
+    fn act_storage(&mut self, act: Act) -> bool {
+        match (act, &mut self.rig) {
+            (Act::NextStation, Rig::Cells(_) | Rig::Crank(_) | Rig::Wagons(_)) => {
+                self.storage_station = (self.storage_station + 1) % STORAGE_STATIONS;
+                true
             }
             (Act::Start, Rig::Cells(c)) => {
                 c.set_duty(match c.duty() {
@@ -155,16 +207,34 @@ impl Lab {
                 r.set_load(Load::Crank);
                 false
             }
+            (Act::Charge, Rig::Crank(r)) => {
+                let [right, stuck] = CHARGERS;
+                r.set_load(match r.load() {
+                    Load::Charge(v) if v > right => Load::Rest,
+                    Load::Charge(_) => Load::Charge(stuck),
+                    _ => Load::Charge(right),
+                });
+                false
+            }
+            (Act::Nail, Rig::Crank(r)) => {
+                r.month();
+                "a month on".clone_into(&mut self.note);
+                false
+            }
+            (Act::Pump, Rig::Crank(r)) => {
+                r.top_up();
+                false
+            }
             (Act::LoadDown | Act::LoadUp, Rig::Crank(r)) => {
                 let load = next_rate(r.load(), act == Act::LoadUp);
                 r.set_load(load);
                 false
             }
-            (Act::Colder | Act::Warmer, Rig::Crank(_)) => {
+            (Act::Colder | Act::Warmer, Rig::Crank(r)) => {
                 let cold = act == Act::Colder;
-                let again = cold != self.crank_cold;
                 self.crank_cold = cold;
-                again
+                r.bathe(if cold { BATHS.1 } else { BATHS.0 });
+                false
             }
             (Act::LoadDown | Act::LoadUp, Rig::Wagons(_)) => {
                 let was = self.braking;
@@ -213,8 +283,46 @@ impl Lab {
                 self.mounted = Build::ALL.get(to).copied().unwrap_or(Build::FourBare);
                 true
             }
-            _ => false,
+            _ => self.act_farm(act),
         }
+    }
+
+    /// Does what a key asks of bench 2's second set; the bench is never built again.
+    fn act_farm(&mut self, act: Act) -> bool {
+        let Rig::Farm(f) = &mut self.rig else { return false };
+        match act {
+            Act::Synchronise => {
+                f.synchronise(1);
+                if f.synchronising().is_none() {
+                    "the second set is already on the bus".clone_into(&mut self.note);
+                }
+            }
+            Act::Force => f.force(1),
+            Act::Fuel => {
+                if let Some(s) = f.sets_mut().get_mut(1) {
+                    let on = !s.reading().fuelled;
+                    s.fuel(on);
+                    let word = if on { "the second set has its fuel" } else { "the second set's fuel is cut" };
+                    word.clone_into(&mut self.note);
+                }
+            }
+            Act::Excite => {
+                if let Some(s) = f.sets_mut().get_mut(1) {
+                    let on = !s.excited();
+                    s.excite(on);
+                    let word =
+                        if on { "the second set's exciter is mended" } else { "the second set's exciter has failed" };
+                    word.clone_into(&mut self.note);
+                }
+            }
+            Act::Open => f.open(1),
+            Act::Sharing => {
+                self.sharing = if self.sharing == Sharing::Droop { Sharing::Line } else { Sharing::Droop };
+                f.set_sharing(self.sharing);
+            }
+            _ => {}
+        }
+        false
     }
 
     /// Does what a key asks on bench 4's stations; returns whether the bench must be built again.
@@ -255,6 +363,7 @@ pub(crate) fn step_station(rig: &mut Rig, warp: f64) -> bool {
             Rig::Mounted(m) => m.step(),
             Rig::Motor(m) => m.step(),
             Rig::Axle(a) => a.step(),
+            Rig::Workshop(w) => w.step(),
             Rig::Cells(c) => c.step(dt),
             Rig::Crank(r) => r.step(dt),
             Rig::Wagons(p) => p.step(),

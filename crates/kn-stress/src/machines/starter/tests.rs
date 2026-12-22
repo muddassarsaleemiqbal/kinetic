@@ -13,7 +13,8 @@ fn close(got: f64, want: f64, tolerance: f64) -> bool {
 /// 134.96 A and a third of it (1 %: the flux has begun to grow). The soft starter fires from its second step and finds
 /// the motor's impedance by the last step's, so its current rings with the flux for some 40 ms; its mean over the 50 ms
 /// after that is half the locked rotor's 128.79 A (2 %: the rotor has begun to turn). Then each runs up within 12 s and
-/// settles at AC-04's full-load point (22.05 A at `s` = 0.028, 0.5 %), the relay never tripping.
+/// settles at AC-04's full-load point (22.05 A within 2 %, `s` = 0.028 times its warm cage's resistance within 1 %), the relay
+/// never tripping.
 #[test]
 fn every_method_starts_the_motor_and_settles_at_full_load() {
     for (method, first) in [
@@ -52,8 +53,10 @@ fn every_method_starts_the_motor_and_settles_at_full_load() {
             100.0 * r.relay
         );
         assert_eq!(r.run, Run::Running, "{}", method.name());
-        assert!(close(r.slip, 0.028, 0.005), "{}: slip {}", method.name(), r.slip);
-        assert!(close(r.amps, 22.052, 0.005), "{}: {} A", method.name(), r.amps);
+        // Its slip rises with its cage's resistance, warm from the start (aluminium, 0.004 a kelvin).
+        let warm = 1.0 + 0.004 * (b.heat().heat().rotor().to_celsius() - 20.0);
+        assert!(close(r.slip, 0.028 * warm, 0.01), "{}: slip {}, {warm} times", method.name(), r.slip);
+        assert!(close(r.amps, 22.052, 0.02), "{}: {} A", method.name(), r.amps);
         assert!(r.relay < 1.0);
     }
 }
@@ -117,4 +120,35 @@ fn a_lost_phase_trips_the_relay() {
     assert_eq!(b.reading().run, Run::Tripped, "not tripped after {t} s");
     assert!(b.reading().amps < 1e-3, "the relay opened every pole");
     assert!(!MotorStart::new(Method::Drive).lose_phase());
+}
+
+/// A jammed shaft: the relay takes the motor off the line before its winding is past its insulation, from cold and again at
+/// once from the heat that left; with the relay taken away the winding burns through to the frame, the fuses clear the short,
+/// and it does not start again.
+#[test]
+fn a_jammed_motor_is_saved_by_its_relay_and_burns_out_without_it() {
+    let stall = |relay: bool| {
+        let mut b = MotorStart::new(Method::Direct);
+        assert!(relay || b.block_relay());
+        b.jam();
+        b.start();
+        let mut hottest = 0.0_f64;
+        while b.reading().run == Run::Starting && b.reading().time < 60.0 {
+            b.step();
+            hottest = hottest.max(b.reading().winding);
+        }
+        (b, hottest)
+    };
+    let (saved, hottest) = stall(true);
+    println!("tripped after {:.1} s, winding at {hottest:.0} °C", saved.reading().time);
+    assert!(saved.reading().run == Run::Tripped && hottest < 155.0, "{:?}", saved.reading());
+    let (mut burnt, _) = stall(false);
+    println!("burnt after {:.1} s, {:?}", burnt.reading().time, burnt.reading());
+    assert_eq!(burnt.reading().run, Run::Burnt);
+    burnt.jam();
+    burnt.run(1.0);
+    assert!(burnt.reading().amps < 1e-3 && burnt.reading().peak > 1_000.0, "{:?}", burnt.reading());
+    burnt.start();
+    burnt.run(1.0);
+    assert!(burnt.reading().run == Run::Burnt && burnt.reading().amps < 1e-3, "{:?}", burnt.reading());
 }

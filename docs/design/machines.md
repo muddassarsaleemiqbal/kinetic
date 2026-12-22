@@ -376,7 +376,7 @@ rates. The original questions follow for the record.
    through a vehicle, hydro-lock bending rods) remain fully active by default with clear warning cues, or have a
    soft-failure workshop toggle for casual builders? *(Recommended: Active by default per PLAN §12.3 "Real by default",
    with clear early warning indicators and quick workshop repair.)*
-5. **Single-phase induction motors (`motor_induction` capacitor-start/run):** For maker workshop machines (`MKR-02`,
+5. **Single-phase induction motors (`motor_induction` capacitor-start/run; capacitor-start built, `docs/decisions.md` §593):** For maker workshop machines (`MKR-02`,
    `MKR-04` 230 V compressors/saws), should Phase 1e implement full revolving-field double-cage single-phase capacitor
    induction motor physics alongside three-phase Steinmetz, or model single-phase workshop motors initially via a
    calibrated equivalent torque-slip + starting-capacitor relay curve? *(Recommended: Calibrated revolving-field

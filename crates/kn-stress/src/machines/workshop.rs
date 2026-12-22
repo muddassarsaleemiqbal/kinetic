@@ -1,0 +1,232 @@
+//! Bench 3's workshop motor: a 1.5 kW single-phase motor off a 230 V socket (`kn_net::ac::SinglePhaseMotor`), turning a compressor.
+//!
+//! Its starting winding and capacitor bring it up, and its centrifugal switch drops them out. The capacitor can be dried out, the switch
+//! welded shut or stuck open, the shaft jammed, and the shaft given a push either way. It warms with what it loses, and a
+//! thermal protector in its windings cuts it out when they are hot and lets it back in when they have cooled, until it is taken
+//! away: then it burns out.
+
+use core::f64::consts::PI;
+
+use kn_couple_machines::MotorHeat;
+use kn_electric_machine::thermal::Status as Insulation;
+use kn_math::Complex;
+pub use kn_net::ac::Switch;
+use kn_net::ac::{SinglePhaseMotor, Source};
+use kn_net::{Domain, Handle, Network, Node, PortDrive, PortMotion};
+use kn_units::{Henries, Kelvin, Ohms, Radians, RadiansPerSecond, Seconds, Volts};
+
+use super::specs::{OMEGA_50, workshop_heat, workshop_motor};
+
+const DT: f64 = 1.0 / 240.0;
+/// The socket, V.
+const SOCKET: f64 = 230.0;
+/// The rotor's and the compressor's flywheel's inertia, kg·m², and the torque it takes to turn against the tank, N·m (estimates).
+const INERTIA: f64 = 0.03;
+const AGAINST: f64 = 7.0;
+/// What a push gives the shaft, rad/s: a hand on its pulley.
+const PUSH: f64 = 40.0;
+/// The protector opens at this winding temperature, °C, and shuts again at this one (a motor protector's usual figures).
+const PROTECTOR: (f64, f64) = (140.0, 90.0);
+const AIR: f64 = 20.0;
+
+/// What the bench shows each step.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WorkshopReading {
+    /// Time, s.
+    pub time: f64,
+    /// Its shaft's speed, rpm (negative: backwards).
+    pub rpm: f64,
+    /// The current it draws, A RMS.
+    pub amps: f64,
+    /// Its main and starting windings' currents, A RMS.
+    pub windings: [f64; 2],
+    /// Its torque, N·m.
+    pub torque: f64,
+    /// The power it draws, W.
+    pub power: f64,
+    /// Its winding's temperature, °C, and where that stands against its insulation.
+    pub winding: f64,
+    /// Where the winding stands against its insulation.
+    pub insulation: Insulation,
+    /// Whether it is switched on, and whether its protector has cut it out.
+    pub on: bool,
+    /// Whether its protector has cut it out.
+    pub cut: bool,
+    /// Whether its starting winding is in.
+    pub starting: bool,
+    /// Whether its shaft is jammed.
+    pub jammed: bool,
+    /// Whether its capacitor is good.
+    pub capacitor: bool,
+    /// How its centrifugal switch is.
+    pub switch: Switch,
+    /// Whether it still has its protector.
+    pub protected: bool,
+}
+
+/// The workshop motor.
+pub struct Workshop {
+    net: Network<Complex>,
+    source: Handle<Source>,
+    motor: Handle<SinglePhaseMotor>,
+    heat: MotorHeat<SinglePhaseMotor>,
+    omega: f64,
+    reading: WorkshopReading,
+}
+
+/// The motor turning at `w` rad/s.
+fn turning(w: f64) -> PortMotion {
+    PortMotion::Turning { angle: Radians::ZERO, rate: RadiansPerSecond::new(w) }
+}
+
+impl Default for Workshop {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Workshop {
+    /// The motor plugged in, switched off, cold.
+    #[must_use]
+    pub fn new() -> Self {
+        let mut net = Network::<Complex>::default();
+        let [l, b, c] = [0; 3].map(|_| net.node(Domain::Electric));
+        let supply = [l, b, c, Node::REFERENCE];
+        let source = net.add(Source::balanced(supply, Volts::ZERO, 0.0, Ohms::new(1e-6), Henries::new(1e-9)));
+        net.set_frequency(RadiansPerSecond::new(OMEGA_50));
+        let (circuit, starting) = workshop_motor();
+        let motor = net.add(SinglePhaseMotor::new([l, Node::REFERENCE], circuit, starting));
+        let air = Kelvin::from_celsius(AIR).unwrap_or(Kelvin::STANDARD_AMBIENT);
+        let heat = MotorHeat::new(workshop_heat(air), motor, None);
+        let reading = WorkshopReading {
+            time: 0.0,
+            rpm: 0.0,
+            amps: 0.0,
+            windings: [0.0; 2],
+            torque: 0.0,
+            power: 0.0,
+            winding: AIR,
+            insulation: Insulation::Normal,
+            on: false,
+            cut: false,
+            starting: true,
+            jammed: false,
+            capacitor: true,
+            switch: Switch::Works,
+            protected: true,
+        };
+        Self { net, source, motor, heat, omega: 0.0, reading }
+    }
+
+    /// The last step's reading.
+    #[must_use]
+    pub const fn reading(&self) -> WorkshopReading {
+        self.reading
+    }
+
+    /// The step, s.
+    #[must_use]
+    pub const fn dt() -> f64 {
+        DT
+    }
+
+    /// Switches it on or off.
+    pub const fn key(&mut self) {
+        self.reading.on = !self.reading.on;
+    }
+
+    /// Jams its shaft, or frees it.
+    pub const fn jam(&mut self) {
+        self.reading.jammed = !self.reading.jammed;
+    }
+
+    /// Pushes its shaft, forwards or backwards.
+    pub fn push(&mut self, forwards: bool) {
+        self.omega += if forwards { PUSH } else { -PUSH };
+    }
+
+    /// Dries its capacitor out, or fits a good one.
+    pub fn dry(&mut self) {
+        self.reading.capacitor = !self.reading.capacitor;
+        if let Some(m) = self.net.get_mut(self.motor) {
+            m.set_capacitor(self.reading.capacitor);
+        }
+    }
+
+    /// Its centrifugal switch: working, welded shut, stuck open, and round again.
+    pub fn spoil_switch(&mut self) {
+        self.reading.switch = match self.reading.switch {
+            Switch::Works => Switch::Welded,
+            Switch::Welded => Switch::Open,
+            Switch::Open => Switch::Works,
+        };
+        if let Some(m) = self.net.get_mut(self.motor) {
+            m.set_switch(self.reading.switch);
+        }
+    }
+
+    /// Takes its thermal protector away, or puts it back.
+    pub const fn protect(&mut self) {
+        self.reading.protected = !self.reading.protected;
+    }
+
+    /// One 240 Hz step.
+    pub fn step(&mut self) {
+        let r = &mut self.reading;
+        let (opens, shuts) = PROTECTOR;
+        r.cut = r.protected && (r.winding > opens || (r.cut && r.winding > shuts));
+        // A burnt winding is open: nothing flows.
+        let live = r.on && !r.cut && r.insulation != Insulation::Failed;
+        if let Some(s) = self.net.get_mut(self.source) {
+            s.set_balanced(Volts::new(if live { SOCKET } else { 0.0 }), 0.0);
+        }
+        let dt = Seconds::new(DT);
+        self.net.set_motion(self.motor, turning(self.omega));
+        let line = match self.net.solve(dt).ok().and_then(|_| self.net.drive(self.motor)) {
+            Some(PortDrive::Torque { torque, damping }) => (torque.value(), damping.value()),
+            _ => (0.0, 0.0),
+        };
+        let next = if self.reading.jammed { 0.0 } else { self.turned(line) };
+        self.net.set_motion(self.motor, turning(0.5 * (self.omega + next)));
+        self.net.commit();
+        self.heat.step(&mut self.net, dt);
+        self.omega = next;
+        self.read();
+    }
+
+    /// The shaft's rate after a step on the motor's `line` (its torque at rest and its fall with its rate) with the compressor against it,
+    /// which holds it at a standstill up to its own torque.
+    fn turned(&self, (torque, damping): (f64, f64)) -> f64 {
+        // A line that rises with the rate is taken as it stands: only one that falls is stepped to its end.
+        let (now, damping) = (torque - damping * self.omega, damping.max(0.0));
+        let toward = |push: f64| (INERTIA * self.omega + DT * (push + damping * self.omega)) / (INERTIA + DT * damping);
+        let free = toward(now);
+        let held = toward(now - AGAINST.copysign(free));
+        if held * free <= 0.0 { 0.0 } else { held }
+    }
+
+    fn read(&mut self) {
+        let Some(m) = self.net.get(self.motor) else { return };
+        let heat = self.heat.heat();
+        let r = &mut self.reading;
+        r.time += DT;
+        r.rpm = self.omega * 30.0 / PI;
+        r.amps = m.current().value();
+        r.windings = m.currents().map(|i| i.value());
+        r.torque = m.torque().value();
+        r.power = m.input().re;
+        r.starting = m.starting();
+        (r.winding, r.insulation) = (heat.winding().to_celsius(), heat.status());
+    }
+
+    /// Runs `seconds` more.
+    pub fn run(&mut self, seconds: f64) {
+        let end = self.reading.time + seconds;
+        while self.reading.time < end - 0.5 * DT {
+            self.step();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

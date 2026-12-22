@@ -8,14 +8,16 @@
 //!   and one of the monster scenes M1, M3, M4 (its machines on the ground) and M5 (its wagons on rails).
 //! - **Keys:** on bench 1, `[` and `]` the day's temperature, `B` one or two batteries, `C` their charge, `G` the glow
 //!   plugs; on bench 2, `-` and `=` a load block off or on, `Enter` synchronise the second set, `O` open its breaker,
-//!   `H` droop or the load-share line; on bench 3, `Tab` the next station (direct on line, star–delta, soft starter,
-//!   VFD, e-axle), `Enter` start the motor, `P` lose a phase, `-` and `=` the e-axle's accelerator, `U` unplug its
-//!   pack; on bench 4, `Tab` the next station (dyno, split-μ axle, PTO), `-` and `=` the dyno's load, the up and down
+//!   `F` force it shut out of step, `K` cut its fuel, `X` fail its
+//!   exciter, `H` droop or the load-share line; on bench 3, `Tab` the next station (direct on line, star–delta, soft starter,
+//!   VFD, a workshop's single-phase motor, e-axle), `Enter` start the motor, `P` lose a phase, `J` jam its shaft, `K` take
+//!   its overload relay away (it burns out), `-` and `=` the e-axle's accelerator, `U` unplug its
+//!   pack, `G` its inverter off or shorting its machine, `T` a tow, `H` its coolant hotter; on bench 4, `Tab` the next station (dyno, split-μ axle, PTO), `-` and `=` the dyno's load, the up and down
 //!   arrows a group step under load or the axle's next differential, `Enter` engage or brake the PTO, `J` jam the
 //!   baler; on bench 5, `Tab`
 //!   the next station (cells, crank rig, wagons), `Enter` the cells' next duty or the rig's crank, `K` a weak cell, `N`
 //!   a nail, `F` fire barriers, `P` the coolant pump, `X` reset the BMS, `-` and `=` the rig's rate or the wagons'
-//!   braking, `[` and `]` the rig's bath, `T` the time warp; on bench 6, `Tab` the next scene and `[` and `]` its
+//!   braking, `C` its charger, `N` a month on, `P` water for its battery, `[` and `]` its bath, `T` the time warp; on bench 6, `Tab` the next scene and `[` and `]` its
 //!   scale. `R` starts the bench again. The camera flies as in the other labs.
 //! - **Stepping:** the world goes on in beats of a sixtieth of a second, four 240 Hz steps, in full, and is drawn between
 //!   the last two (`kn_shell::beat`). A bench whose beat costs more than there is time for goes slower than real time, so

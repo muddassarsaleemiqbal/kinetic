@@ -14,18 +14,23 @@
 //! - **VFD** (AC-07): the motor on the drive's own output, its frequency ramped from 0.5 to 50 Hz over 5 s on a
 //!   constant `V/f` law with a 20 V boost (`drive::vf`), the drive's DC link (`drive::dc_link`) fed by a six-pulse
 //!   rectifier that draws from the line on a network of its own (`kn_net::ac::Rectifier`). The drive protects the motor itself, so its line has no contactor here.
+//!
+//! The motor warms with what it loses (`kn_couple_machines::MotorHeat`), and past its insulation's end a winding burns through
+//! to its frame. A jammed shaft shows it: the relay is there to trip first, and [`MotorStart::block_relay`] takes it away.
 
 use core::f64::consts::PI;
 
 use kn_couple::Search;
+use kn_couple_machines::MotorHeat;
 use kn_electric_machine::drive::dc_link::{DcLink, Feed};
 use kn_electric_machine::drive::vf::VfLaw;
+pub use kn_electric_machine::thermal::Status as Insulation;
 use kn_math::Complex;
-use kn_net::ac::{CLASS_10, Contactor, InductionMotor, Rectifier, SoftStarter, Source};
+use kn_net::ac::{CLASS_10, Contactor, Fault, InductionMotor, Rectifier, SoftStarter, Source};
 use kn_net::{Domain, Handle, Network, Node, PortDrive, PortMotion};
-use kn_units::{Amps, Farads, Henries, Hertz, Ohms, Radians, RadiansPerSecond, Seconds, Volts, Watts};
+use kn_units::{Amps, Farads, Henries, Hertz, Kelvin, Ohms, Radians, RadiansPerSecond, Seconds, Volts, Watts};
 
-use super::specs::{OMEGA_50, ac04};
+use super::specs::{OMEGA_50, ac04, ac04_heat};
 
 const DT: f64 = 1.0 / 240.0;
 /// 400 V line to line, per phase.
@@ -53,6 +58,11 @@ const CLOSE: f64 = 1e-3;
 const DRIVE_EFFICIENCY: f64 = 0.97;
 const LINK: f64 = 2e-3;
 const RECTIFIER: f64 = 0.05;
+/// What a winding burnt through half-way along leaves between its line and the frame, Ω: half of AC-04's 0.35.
+const BURNT: f64 = 0.175;
+
+/// The air round it, °C: a workshop's, where AC-04's resistances stand as given.
+const AIR: f64 = 20.0;
 
 /// How the motor is started.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -94,6 +104,8 @@ pub enum Run {
     Running,
     /// Its overload relay tripped.
     Tripped,
+    /// Its winding burnt through.
+    Burnt,
 }
 
 /// What the bench shows each step.
@@ -125,6 +137,14 @@ pub struct StarterReading {
     pub started: Option<f64>,
     /// Whether a phase has been lost.
     pub single_phased: bool,
+    /// The winding's temperature, °C.
+    pub winding: f64,
+    /// The frame's, °C.
+    pub frame: f64,
+    /// Where the winding stands against its insulation.
+    pub insulation: Insulation,
+    /// Whether its shaft is jammed.
+    pub jammed: bool,
 }
 
 /// What wires the motor to its supply.
@@ -178,6 +198,7 @@ pub struct MotorStart {
     /// The line contactor and its overload relay (none behind a VFD).
     supply: Option<Handle<Contactor>>,
     motor: Handle<InductionMotor>,
+    heat: MotorHeat,
     wiring: Wiring,
     omega: f64,
     time: f64,
@@ -190,10 +211,10 @@ fn turning(w: f64) -> PortMotion {
     PortMotion::Turning { angle: Radians::ZERO, rate: RadiansPerSecond::new(w) }
 }
 
-/// The fan's torque: `82.367 (ω / ω_fl)²`, which meets AC-04's motor at its full-load point.
+/// The fan's torque against its shaft: `82.367 (ω / ω_fl)²`, which meets AC-04's motor at its full-load point.
 fn fan(omega: f64) -> f64 {
     let full = (1.0 - FULL_SLIP) * OMEGA_50 / 2.0;
-    82.367 * (omega / full) * (omega / full)
+    82.367 * (omega / full) * (omega / full).abs()
 }
 
 impl MotorStart {
@@ -256,6 +277,10 @@ impl MotorStart {
                 (Some(k), motor, Wiring::Soft(soft))
             }
         };
+        let [a, b, c] = net.get(motor).map_or([Node::REFERENCE; 3], InductionMotor::starts);
+        let burns = net.add(Fault::new([a, b, c, Node::REFERENCE]).through(Ohms::new(BURNT)));
+        let air = Kelvin::from_celsius(AIR).unwrap_or(Kelvin::STANDARD_AMBIENT);
+        let heat = MotorHeat::new(ac04_heat(air), motor, Some(burns));
         let reading = StarterReading {
             time: 0.0,
             run: Run::Stopped,
@@ -270,8 +295,12 @@ impl MotorStart {
             relay: 0.0,
             started: None,
             single_phased: false,
+            winding: AIR,
+            frame: AIR,
+            insulation: Insulation::Normal,
+            jammed: false,
         };
-        Self { method, net, source, supply, motor, wiring, omega: 0.0, time: 0.0, from: None, reading }
+        Self { method, net, source, supply, motor, heat, wiring, omega: 0.0, time: 0.0, from: None, reading }
     }
 
     /// How it is started.
@@ -292,9 +321,9 @@ impl MotorStart {
         DT
     }
 
-    /// Starts it (nothing once started).
+    /// Starts it (nothing once started, or burnt out, its fuses blown).
     pub fn start(&mut self) {
-        if self.from.is_some() {
+        if self.from.is_some() || self.reading.run == Run::Burnt {
             return;
         }
         self.from = Some(self.time);
@@ -324,6 +353,24 @@ impl MotorStart {
         k.set_pole(2, false);
         self.reading.single_phased = true;
         true
+    }
+
+    /// Jams its shaft where it stands, or frees it.
+    pub const fn jam(&mut self) {
+        self.reading.jammed = !self.reading.jammed;
+    }
+
+    /// Takes its overload relay away, as a worn or wrongly set one is. Refused, `false`, behind a VFD, which has none.
+    pub fn block_relay(&mut self) -> bool {
+        let Some(k) = self.supply.and_then(|k| self.net.get_mut(k)) else { return false };
+        k.remove_overload();
+        true
+    }
+
+    /// Its thermal state.
+    #[must_use]
+    pub const fn heat(&self) -> &MotorHeat {
+        &self.heat
     }
 
     /// The VFD's frequency now, Hz: its ramp from the start.
@@ -380,13 +427,25 @@ impl MotorStart {
         if matches!(self.wiring, Wiring::Drive { .. }) {
             next = self.taken_again(line, next);
         }
+        if self.reading.jammed {
+            next = 0.0;
+        }
         self.net.set_motion(self.motor, turning(0.5 * (self.omega + next)));
         if line.is_some() {
             self.net.commit();
+            self.heat.step(&mut self.net, Seconds::new(DT));
         }
         self.omega = next;
         self.time += DT;
+        // A step of the short, and the fuses before the contactor clear it, or the drive's own earth fault trip does.
+        let shorted = self.reading.run == Run::Burnt && self.from.is_some();
         self.read(hertz);
+        if shorted {
+            self.from = None;
+            if let Some(k) = self.supply.and_then(|k| self.net.get_mut(k)) {
+                k.open();
+            }
+        }
     }
 
     /// The motor's line solved with it turning at `rate`: its torque at rest on that line, N·m, and its fall with its rate,
@@ -449,7 +508,12 @@ impl MotorStart {
         if self.from.is_some() {
             r.peak = r.peak.max(amps);
         }
-        if contactor.is_some_and(Contactor::tripped) {
+        let heat = self.heat.heat();
+        (r.winding, r.frame) = (heat.winding().to_celsius(), heat.frame().to_celsius());
+        r.insulation = heat.status();
+        if r.insulation == Insulation::Failed {
+            r.run = Run::Burnt;
+        } else if contactor.is_some_and(Contactor::tripped) {
             r.run = Run::Tripped;
         } else if r.run == Run::Starting && self.omega >= 0.95 * (1.0 - FULL_SLIP) * OMEGA_50 / 2.0 {
             r.run = Run::Running;

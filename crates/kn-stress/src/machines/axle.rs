@@ -11,16 +11,23 @@
 //! The accelerator asks a share of [`PEAK`]; the controller gives the least current for it or the envelope where it
 //! asks more (`pmsm::foc`): maximum torque per ampere below base speed, field weakening above it, maximum torque per
 //! volt far above. No torque is asked above the rotor's [`TOP`] speed.
+//!
+//! Its inverter can be switched off or its machine shorted ([`Gates`]) and the car towed on a rope: over some 100 km/h the
+//! magnets drive the inverter's diodes, which charge the pack and brake the car on their own. The machine warms
+//! (`kn_electric_machine::thermal`), and its magnets, too hot for the current against them, lose strength for good; its coolant can be
+//! made hot to show it.
 
 use core::f64::consts::PI;
 
 use kn_couple_machines::{PackMeter, PackReading, PowerBalance};
 use kn_electric_machine::drive::dc_link::{DcLink, Feed};
+pub use kn_electric_machine::pmsm::Gates;
 use kn_electric_machine::pmsm::{Foc, Point, TractionDrive};
+use kn_electric_machine::thermal::{Losses, MachineHeat, copper_factor};
 use kn_storage::pack::{Contactors, Pack};
-use kn_units::{Amps, Farads, NewtonMeters, RadiansPerSecond, Seconds, Volts, Watts};
+use kn_units::{Amps, Farads, Kelvin, NewtonMeters, RadiansPerSecond, Seconds, Volts, Watts};
 
-use super::specs::{em05, ev_pack, traction_inverter};
+use super::specs::{em05, em05_heat, em05_magnet, ev_pack, traction_inverter};
 
 const DT: f64 = 1.0 / 240.0;
 /// The torque the accelerator's full travel asks, N·m (above EM-05's machine's most, so full travel is its envelope).
@@ -39,6 +46,12 @@ const ROTOR: f64 = 0.05;
 /// The link: 1 mF, tripping at 500 V (EM-05's).
 const LINK: f64 = 1e-3;
 const TRIP: f64 = 500.0;
+/// The tow: its speed, km/h, the time its rope takes to bring the car to it, s, and the most it pulls, N.
+pub const TOWED: f64 = 110.0;
+const ROPE: f64 = 0.1;
+const PULL: f64 = 5_000.0;
+/// Its coolant at the start, °C, where its figures stand as given.
+const COOLANT: f64 = 20.0;
 /// The pack's state of charge at the start (an estimate: room to regenerate).
 const CHARGE: f64 = 0.8;
 
@@ -55,6 +68,10 @@ pub enum Region {
     Mtpv,
     /// Its inverter tripped on the link's overvoltage.
     Tripped,
+    /// Its inverter off, or tripped, its diodes charging the link.
+    Rectifying,
+    /// Its terminals shorted.
+    Shorted,
 }
 
 impl Region {
@@ -67,6 +84,8 @@ impl Region {
             Self::FieldWeakening => "field weakening",
             Self::Mtpv => "MTPV",
             Self::Tripped => "tripped",
+            Self::Rectifying => "braked by its own diodes",
+            Self::Shorted => "shorted",
         }
     }
 }
@@ -100,6 +119,16 @@ pub struct AxleReading {
     pub losses: f64,
     /// Whether the pack's contactors are closed.
     pub connected: bool,
+    /// What its inverter's devices do.
+    pub gates: Gates,
+    /// The pull on the tow rope, N (none untowed).
+    pub tow: Option<f64>,
+    /// Its winding's temperature, °C.
+    pub winding: f64,
+    /// Its magnets', °C.
+    pub magnets: f64,
+    /// The share of their strength its magnets have left.
+    pub strength: f64,
 }
 
 /// The e-axle bench.
@@ -111,6 +140,9 @@ pub struct Axle {
     meter: PackMeter,
     balance: PowerBalance,
     share: f64,
+    heat: MachineHeat,
+    gates: Gates,
+    towed: bool,
     /// Whether the inverter is enabled: once the pack's contactors have closed (the link pre-charged).
     ready: bool,
     omega: f64,
@@ -154,15 +186,24 @@ impl Axle {
             dc_power: 0.0,
             losses: 0.0,
             connected: false,
+            gates: Gates::Driven,
+            tow: None,
+            winding: COOLANT,
+            magnets: COOLANT,
+            strength: 1.0,
         };
+        let coolant = Kelvin::from_celsius(COOLANT).unwrap_or(Kelvin::STANDARD_AMBIENT);
         Some(Self {
-            drive: TractionDrive::new(Foc::new(em05()), traction_inverter()),
+            drive: TractionDrive::new(Foc::new(em05()), traction_inverter()).with_magnet(em05_magnet()),
             foc: Foc::new(em05()),
             link,
             pack,
             meter: PackMeter::new(),
             balance: PowerBalance::default(),
             share: 0.0,
+            heat: em05_heat(coolant),
+            gates: Gates::Driven,
+            towed: false,
             ready: false,
             omega: 0.0,
             time: 0.0,
@@ -186,6 +227,29 @@ impl Axle {
         if let Some(b) = self.pack.bms_mut() {
             b.open();
         }
+    }
+
+    /// Sets what its inverter's devices do.
+    pub const fn set_gates(&mut self, gates: Gates) {
+        self.gates = gates;
+    }
+
+    /// Puts the car on a tow rope, or takes it off.
+    pub const fn tow(&mut self, on: bool) {
+        self.towed = on;
+    }
+
+    /// Soaks the machine and its coolant to `celsius`.
+    pub fn soak(&mut self, celsius: f64) {
+        if let Some(t) = Kelvin::from_celsius(celsius) {
+            self.heat = em05_heat(t);
+        }
+    }
+
+    /// Its coolant, °C.
+    #[must_use]
+    pub const fn coolant(&self) -> f64 {
+        self.heat.ambient.to_celsius()
     }
 
     /// The last step's reading.
@@ -224,12 +288,11 @@ impl Axle {
         let vdc = self.link.voltage().value();
         let speed = RadiansPerSecond::new(self.omega);
         self.ready |= self.pack.bms().is_some_and(|b| b.contactors() == Contactors::Closed);
-        let torque = if self.ready {
-            self.drive.step(NewtonMeters::new(demand), speed, &mut self.link, dt).value()
-        } else {
-            self.link.step(Watts::ZERO, dt);
-            0.0
-        };
+        self.drive.set_gates(if self.ready || self.gates == Gates::Shorted { self.gates } else { Gates::Off });
+        self.drive.set_magnet(self.heat.rotor().to_celsius());
+        self.drive.set_resistance(copper_factor(self.heat.winding()));
+        let torque = self.drive.step(NewtonMeters::new(demand), speed, &mut self.link, dt).value();
+        self.heat.step(&Losses { copper: self.drive.copper(), core: Watts::ZERO, rotor: Watts::ZERO }, speed, dt);
         let v = self.link.voltage().value();
         let amps = line.map_or(0.0, |(e, r)| (e.value() - v) / r.value().max(1e-12));
         let amps = if amps.is_finite() { amps } else { 0.0 };
@@ -241,7 +304,17 @@ impl Axle {
             self.meter = PackMeter::new();
         }
         let j = inertia();
-        let next = self.omega + DT * (torque - road(self.omega)) / j;
+        let free = self.omega + DT * (torque - road(self.omega)) / j;
+        // The rope pulls as the car lags the tow at the step's end, and goes slack.
+        let lever = WHEEL / REDUCTION;
+        let pull = if self.towed {
+            let lag = TOWED / 3.6 / lever - free;
+            (lag * j / (ROPE + DT)).clamp(0.0, PULL * lever)
+        } else {
+            0.0
+        };
+        let next = free + DT * pull / j;
+        self.reading.tow = self.towed.then_some(pull / lever);
         // The car does not roll backwards on its own: its road load stops it.
         self.omega = if self.omega > 0.0 && next < 0.0 && torque >= 0.0 { 0.0 } else { next };
         self.time += DT;
@@ -250,13 +323,18 @@ impl Axle {
 
     fn read(&mut self, demand: f64, torque: f64, vdc: f64, amps: f64) {
         let params = em05();
-        let psi = params.flux_at(20.0);
+        let psi = self.drive.flux();
         let we = f64::from(params.pole_pairs) * self.omega.abs();
         let vmax = vdc / libm::sqrt(3.0);
         let point = self.drive.point();
-        let region = if self.link.tripped() {
+        let still = point.magnitude() < 1e-9;
+        let region = if self.drive.gates() == Gates::Shorted && !still {
+            Region::Shorted
+        } else if self.drive.rectifying() {
+            Region::Rectifying
+        } else if self.link.tripped() {
             Region::Tripped
-        } else if point.magnitude() < 1e-9 {
+        } else if still {
             Region::Idle
         } else if we <= self.foc.base_speed(vmax, psi) {
             Region::Mtpa
@@ -280,6 +358,9 @@ impl Axle {
         r.charge = charge;
         r.dc_power = self.drive.dc_power().value();
         r.losses = self.drive.losses().value();
+        r.gates = self.gates;
+        (r.winding, r.magnets) = (self.heat.winding().to_celsius(), self.heat.rotor().to_celsius());
+        r.strength = self.drive.strength();
         r.connected = self.pack.companion(Seconds::new(DT)).is_some();
     }
 
