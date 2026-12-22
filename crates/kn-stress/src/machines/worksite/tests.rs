@@ -1,0 +1,58 @@
+//! The site's crew worked alone, and the whole site set going.
+
+use super::*;
+
+/// One excavator and its truck on the site's ground.
+fn alone() -> Site {
+    let mut world = World::new(Settings::default());
+    let map = ground(1);
+    let (crew, _) = crew(&mut world, &map, (1, 0.0)).unwrap();
+    let mut terrain = Terrain::new(map);
+    trench::pit(&mut terrain, &[0.0]);
+    press_grounds(&mut terrain, &[(ROAD, VERGE)], ROLLED);
+    Site::new(world, terrain, rain(), vec![Box::new(crew)])
+}
+
+/// The excavator fills its bucket and tips it into the truck beside it, each on its own engine: the truck holds what the
+/// bucket held, to the last tick, and still stands at the chute on its brakes.
+#[test]
+fn an_excavator_tips_its_first_bucketful_into_its_truck() {
+    let mut site = alone();
+    let mut full = 0.0_f64;
+    for frame in 0..1800 {
+        let _ = site.frame();
+        full = full.max(site.carried());
+        let now = site.describe().join("");
+        assert!(now.contains(" 0 unsolved"), "{frame}: {now}");
+        if now.starts_with("pass 1") {
+            break;
+        }
+    }
+    let now = site.describe().join("");
+    assert!(site.balanced(), "the soil's ledger: {now}");
+    assert!(full > 600.0 && (site.carried() - full).abs() < 0.01 * full, "dug {full} kg, carries {}", site.carried());
+    assert!(now.contains(&format!("loading {full:.0} kg")), "{full} kg: {now}");
+}
+
+/// Every machine of the site sets off on its own engine: in 5 s the excavators have their teeth in the bank, the dozers
+/// have met their heaps, stalled on their grousers' shear as C2's does and backed off to go round, the tractors go
+/// forward, every pickup drives on, its speed held in the wet clay and dropping in the turns, where its axles, geared
+/// together, bind, and no soil is lost.
+#[test]
+fn every_machine_of_the_site_sets_off_on_its_engine() {
+    let mut scene = Scene::new(1).unwrap();
+    assert_eq!(scene.site.machines(), 4 + 4 + 4 + 20);
+    for _ in 0..300 {
+        let _ = scene.site.frame();
+    }
+    let r = scene.reading();
+    assert!(r.diggers.iter().all(|d| d.unsolved == 0 && d.rpm > 1600.0 && d.tilt < 0.05), "{:?}", r.diggers);
+    assert!(
+        r.dozers.iter().all(|d| d.leg > 0 && d.at.x.abs() > 1.0 && d.power.is_some_and(|p| p.unsolved == 0)),
+        "{:?}",
+        r.dozers
+    );
+    assert!(r.tractors.iter().all(|t| t.speed > 0.5 && t.power.is_some()), "{:?}", r.tractors);
+    assert!(r.pickups.iter().all(|p| (4.0..5.6).contains(&p.speed) && p.power.is_some()), "{:?}", r.pickups);
+    assert!(scene.site.balanced(), "the soil's ledger");
+}

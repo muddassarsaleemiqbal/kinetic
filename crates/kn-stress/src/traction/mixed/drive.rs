@@ -2,11 +2,11 @@
 //! rule through its knuckles, each wheel's drive held to the speed its place on the pickup asks, and its brakes.
 
 use kn_math::DVec3;
-use kn_physics::{Drive, ExternalKind, JointMotion, RowSide, World};
+use kn_physics::{Drive, ExternalKind, RowSide, World};
 use kn_terrain_world::GRAVITY;
 use kn_units::{NewtonMeterSecondsPerRadian, NewtonMeters};
 
-use super::vehicle::{AXLES, MASS, Pickup, TRACK};
+use super::vehicle::{AXLES, MAKE, MASS, Pickup};
 use crate::terrain::mud::SPEED;
 use crate::terrain::steering::{Aim, stanley};
 
@@ -25,21 +25,13 @@ pub(super) const STOP: f64 = 22.0;
 const DECEL: f64 = 3.4;
 pub(super) const HOLD: f64 = 1.5;
 const TAKE_UP: f64 = 2.0;
-/// The brakes' share at each front wheel and each rear one: a 60/40 split front to rear, as a pickup's proportioning
-/// gives for its weight moving forward as it slows (Gillespie, "Fundamentals of Vehicle Dynamics", SAE, 1992, ch. 3).
-const FRONT_BRAKE: f64 = 0.3;
-const REAR_BRAKE: f64 = 0.2;
 /// The brakes' hold while it waits, as a share of its weight at the tyres' radius: half a g, past what
 /// any slope on the field asks.
 const HELD: f64 = 0.5;
 /// Each wheel's drive, N·m·s/rad: it holds its wheel to the speed asked, as an engine on its governor through a fixed
 /// gear does.
 const MOTOR: f64 = 5.0e3;
-/// How fast the steering takes up a miss in a knuckle's angle, 1/s, its fastest turn, rad/s (a pickup's power
-/// steering turns lock to lock in about a second and a half), its torque at the knuckle, N·m, and the lock, rad.
-const STEERING: f64 = 10.0;
-const SLEW: f64 = 1.0;
-const STEER: f64 = 5.0e3;
+/// The steering's lock, rad.
 const LOCK: f64 = 0.61;
 
 /// How far ahead of the pickup its place on the lane may run, m: past it the place waits for the pickup, so a driver
@@ -77,7 +69,7 @@ impl Pickup {
     /// Moves its place on its lane on, lets the crane go over its first `LOWER` seconds, steers it, and sets each
     /// wheel's drive and brake. False where its body is gone or the world refused a row.
     pub(super) fn drive(&mut self, world: &mut World) -> bool {
-        let Some(pose) = world.pose(self.body) else { return false };
+        let Some(pose) = world.pose(self.rig.body) else { return false };
         let h = world.settings().step.value();
         self.time += h;
         let eased = |t: f64| 0.5 - 0.5 * libm::cos(core::f64::consts::PI * t.clamp(0.0, 1.0));
@@ -85,15 +77,17 @@ impl Pickup {
         let axle = pose.transform_point(DVec3::X * AXLES[1]);
         let lead = (x - axle.x) * libm::cos(heading) - (z - axle.z) * libm::sin(heading);
         let speed = self.plan(h, lead, eased);
-        let point = pose.transform_point(self.balance);
-        let lift = [RowSide::Body { body: self.body, force: DVec3::Y, point, moment: DVec3::ZERO }];
+        let point = pose.transform_point(self.rig.balance);
+        let lift = [RowSide::Body { body: self.rig.body, force: DVec3::Y, point, moment: DVec3::ZERO }];
         let cap = MASS * GRAVITY * (1.0 - eased(self.time / LOWER));
         let mut ok = world.set_external_row_sides(self.crane, &lift)
             && world.set_external_row(self.crane, ExternalKind::Bounded { cap, slope: 0.0, rate: 0.0 });
         let (x, z, heading, turn) = self.lane.at(self.s + AXLES[1]);
         let (angle, u) = stanley(pose, AXLES, Aim { x, z, heading, turn }, speed);
-        let tan = self.steer(world, angle.clamp(-LOCK, LOCK), &mut ok);
-        let (v, _) = world.velocity(self.body).unwrap_or((DVec3::ZERO, DVec3::ZERO));
+        let tan = self.rig.steer(world, &MAKE, angle.clamp(-LOCK, LOCK));
+        ok &= tan.is_some();
+        let tan = tan.unwrap_or(0.0);
+        let (v, _) = world.velocity(self.rig.body).unwrap_or((DVec3::ZERO, DVec3::ZERO));
         let rolling = v.dot(pose.rotation * DVec3::X);
         let braking = match self.phase {
             Phase::Holding(_) => Some(HELD * GRAVITY),
@@ -115,7 +109,7 @@ impl Pickup {
         let (phase, speed) = match self.phase {
             Phase::Pulling(t) if t + h >= PULL => (Phase::Cruising, SPEED),
             Phase::Pulling(t) => (Phase::Pulling(t + h), SPEED * eased((t + h) / PULL)),
-            Phase::Cruising if to_stop <= SPEED * SPEED / (2.0 * DECEL) => {
+            Phase::Cruising if self.stops && to_stop <= SPEED * SPEED / (2.0 * DECEL) => {
                 (Phase::Stopping, libm::sqrt(2.0 * DECEL * to_stop))
             }
             Phase::Cruising => (Phase::Cruising, SPEED),
@@ -132,45 +126,22 @@ impl Pickup {
         speed
     }
 
-    /// Turns the knuckles toward the front axle's `angle`, each about the one centre (Ackermann's geometry), at the
-    /// steering's rate; the tangent of the turn they stand at now, read back through their two angles and averaged,
-    /// so that the wheels are driven for the turn the pickup makes, not the one it steers toward.
-    fn steer(&self, world: &mut World, angle: f64, ok: &mut bool) -> f64 {
-        let base = AXLES[1] - AXLES[0];
-        let tan = libm::tan(angle);
-        let mut steered = 0.0;
-        for (k, (joint, row)) in self.knuckles.iter().enumerate() {
-            let across = if k == 0 { -TRACK } else { TRACK };
-            let want = libm::atan(base * tan / (base + across * tan));
-            let now = match world.joint_motion(*joint) {
-                Some(JointMotion::Turning { angle, .. }) => angle.value(),
-                _ => 0.0,
-            };
-            let t = libm::tan(now);
-            steered += 0.5 * base * t / (base - across * t);
-            let rate = ((want - now) * STEERING).clamp(-SLEW, SLEW);
-            let side = [RowSide::Joint { joint: *joint, j: DVec3::X }];
-            *ok &= world.set_external_row_sides(*row, &side)
-                && world.set_external_row(*row, ExternalKind::Bounded { cap: STEER, slope: 0.0, rate });
-        }
-        steered
-    }
-
     /// Sets each wheel's drive to the speed its place asks of it at `u` along the pickup's heading and the turn whose
     /// tangent is `tan`, as its axles geared together are on a straight with their differentials free in a turn; or,
     /// `braking` at so many m/s², frees the drives and brakes it, front to rear by the brakes' split.
     fn wheels_to(&mut self, world: &mut World, u: f64, tan: f64, braking: Option<f64>) {
         let base = AXLES[1] - AXLES[0];
         let yaw = u * tan / base;
-        let powered = self.power.is_some();
-        for (n, (wheel, tyre)) in self.wheels.iter().zip(&mut self.tyres).enumerate() {
+        self.rig.brake(MASS, braking.unwrap_or(0.0));
+        // The driveline owns its shafts' drives.
+        if self.power.is_some() {
+            return;
+        }
+        for (n, wheel) in self.rig.wheels.iter().enumerate() {
             let front = n >= 2;
-            let drive = if let Some(a) = braking {
-                let share = if front { FRONT_BRAKE } else { REAR_BRAKE };
-                tyre.tyre_mut().set_brake(NewtonMeters::new(share * MASS * a * wheel.radius));
+            let drive = if braking.is_some() {
                 Drive::Torque { torque: NewtonMeters::new(0.0), damping: NewtonMeterSecondsPerRadian::new(0.0) }
             } else {
-                tyre.tyre_mut().set_brake(NewtonMeters::new(0.0));
                 // The wheel's centre's speed along its heading, were the pickup turning about its rear axle at `yaw`.
                 let r = wheel.place - DVec3::X * AXLES[0];
                 let v = DVec3::new(u, 0.0, 0.0) + DVec3::Y.cross(r) * yaw;
@@ -186,10 +157,7 @@ impl Pickup {
                     damping: NewtonMeterSecondsPerRadian::new(MOTOR),
                 }
             };
-            // The driveline owns its shafts' drives.
-            if !powered {
-                world.set_joint_drive(wheel.hub, drive);
-            }
+            world.set_joint_drive(wheel.hub, drive);
         }
     }
 }

@@ -149,7 +149,7 @@ Phase 1 total: **about 109–222 agent-days** (3.5 to 7 months at the current pa
   `kn-lab-terrain` (benches 1–6, a GPU displacement atlas for dirty patches in the lab only); scenes T1–T6 in `kn-stress`.
 - **A seam to know:** machines (1e) and tyres (1d) do not exist yet. T1 and T6's excavators, dozers and tractors are
   rigs built in code with ideal drives, as scene A's crane is; T2 runs on the lab's rigid Bekker test wheel. T2 is
-  re-run with brush tyres in 1.14, T1 and T6 with real engines in 1.19.
+  re-run with brush tyres in 1.14 (scene C1), T1 and T6 with real engines in 1.19 (T1-digger and T6-engines).
 - **Implements:** `terrain.md` §6, §7, §9. **Done when:** T1–T6 within `terrain.md` §7.2 at ×1 and linear to ×8; the
   ledger's error exactly zero; save and restore and 1-versus-10 hashes identical; 4-hour T6 soak; lab played clean.
 - **Size:** L, **4–8 agent-days**. T2 and T6's "total simulation" rows depend on 1.01: 100 vehicles in mud cost what
@@ -238,6 +238,8 @@ Phase 1 total: **about 109–222 agent-days** (3.5 to 7 months at the current pa
   `PowerBalance`); `kn-lab-machines` benches 1–6; M1–M5; T1 and T6 re-run with real engines and hydraulics.
 - **Done when:** all 38 cases green; M1–M5 within `machines.md` §5.2 under 6 GB; fuzz and 4-hour soak clean; lab
   played clean. **Size:** L, **3–6 agent-days**.
+- **As built:** T1-digger and T6-engines (`kn_stress::machines::{digger, dumper, worksite}`), and C2's dozer, C1's pickups
+  and C4's tractors on their own engines too (`Scene::powered`). Their speed waits for the speed phase.
 - **Owner can try:** `--lab machines`: cold-start a diesel at −18 °C and watch the battery sag, take a block load on a
   genset and watch the governor and turbo, synchronise two sets and share load, shift a powershift under load; on bench 3 burn
   out a jammed motor (§589), tow an electric car that brakes itself (§590) and take the capacitor out of a workshop motor (§593); on

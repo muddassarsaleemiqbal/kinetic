@@ -90,9 +90,23 @@ impl Gauge {
         let _ = self.wheels.set(wheels);
     }
 
-    fn reading(&self) -> Reading {
+    pub(crate) fn reading(&self) -> Reading {
         self.reading.lock().unwrap_or_else(PoisonError::into_inner).clone()
     }
+}
+
+/// The tractor numbered `id` working the strip along `middle`, its tyres at the gauge pressure given where one is,
+/// `powered` by its own engine or held by ideal drives; and its gauge.
+pub(crate) fn tractor_on(
+    world: &mut World,
+    id: u32,
+    middle: f64,
+    (bar, powered): (Option<f64>, bool),
+) -> Option<(Tractor, Arc<Gauge>)> {
+    let gauge = Arc::new(Gauge::default());
+    let path = path(&tractor(), middle, STRIP, inner());
+    let t = Tractor::new(world, id, (path, bar), Arc::clone(&gauge))?;
+    Some((if powered { t.powered(world, id)? } else { t }, gauge))
 }
 
 /// C4 at scale `k`: `k` of T4's fields, each with its four tractors.
@@ -132,16 +146,12 @@ impl Scene {
         let map = MacroMap::flat(0, Strata::new(&[(SoilKind::Loam, m(3) / 10), (SoilKind::Clay, m(3))]));
         let mut world = World::new(Settings::default());
         let (mut machines, mut gauges): (Vec<Box<dyn Machine>>, _) = (Vec::new(), Vec::new());
-        let kind = tractor();
         let mut id = 1u32;
         let fields: Vec<f64> = (0..k.max(1)).map(|f| FIELD * f64::from(f)).collect();
         for z0 in &fields {
             for j in strips.iter().filter(|j| **j < STRIPS) {
                 let middle = z0 + STRIP * (f64::from(*j) + 0.5);
-                let gauge = Arc::new(Gauge::default());
-                let path = path(&kind, middle, STRIP, inner());
-                let t = Tractor::new(&mut world, id, (path, bar), Arc::clone(&gauge))?;
-                let t = if powered { t.powered(&mut world, id)? } else { t };
+                let (t, gauge) = tractor_on(&mut world, id, middle, (bar, powered))?;
                 machines.push(Box::new(t));
                 gauges.push(gauge);
                 id += 1;

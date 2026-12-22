@@ -27,23 +27,29 @@ use kn_units::{Meters, MetersPerSecond};
 use super::{Machine, Site, dozer, hauler, mud, tillage, trench};
 
 /// One site's depth along z, m: its bands, and room between sites.
-const SITE: f64 = 320.0;
+pub(crate) const SITE: f64 = 320.0;
 /// The bands' places along z from a site's edge, m: the four trenches, the four dozers' lanes, the ploughed field
 /// and the two mud loops.
-const TRENCHES: [f64; 4] = [0.0, 12.0, 24.0, 36.0];
-const LANES: [f64; 4] = [64.0, 88.0, 112.0, 136.0];
-const FIELD: f64 = 160.0;
-const TRACTORS: u32 = 4;
-const LOOPS: [f64; 2] = [260.0, 290.0];
+pub(crate) const TRENCHES: [f64; 4] = [0.0, 12.0, 24.0, 36.0];
+pub(crate) const LANES: [f64; 4] = [64.0, 88.0, 112.0, 136.0];
+pub(crate) const FIELD: f64 = 160.0;
+pub(crate) const TRACTORS: u32 = 4;
+pub(crate) const LOOPS: [f64; 2] = [260.0, 290.0];
 /// The wet ground: from this far along z, this deep, and 200 m along x from x = 0.
-const WET: [f64; 2] = [240.0, 70.0];
-const WET_X: f64 = 200.0;
+pub(crate) const WET: [f64; 2] = [240.0, 70.0];
+pub(crate) const WET_X: f64 = 200.0;
 /// The rain band: its width and leading edge at the start, m, its speed east, m/s, and its rain, m/s.
 const BAND: f64 = 60.0;
-const DRIFT: f64 = 1.0;
+pub(crate) const DRIFT: f64 = 1.0;
 const RAIN: f64 = 2.1e-6;
 /// Each site's machines are numbered from a multiple of this, so no two tools share a number.
 const NUMBERS: u32 = 10_000;
+
+/// The band of rain at its start.
+pub(crate) fn rain() -> Weather {
+    let band = Front { lead: Meters::new(BAND), width: Meters::new(BAND), rain: MetersPerSecond::new(RAIN) };
+    Weather { front: Some(band), ..Weather::default() }
+}
 
 /// The ground: T1's strata everywhere, the mud bands of `sites` sites as wet as T2's.
 fn ground(sites: u32) -> MacroMap {
@@ -112,9 +118,7 @@ pub fn scene(k: u32) -> Site {
     trench::pit(&mut terrain, &trenches);
     let placed: Ledger = dozer::heap(&mut terrain, &lanes);
     tillage::press_fields(&mut terrain, &fields);
-    let band = Front { lead: Meters::new(BAND), width: Meters::new(BAND), rain: MetersPerSecond::new(RAIN) };
-    let weather = Weather { front: Some(band), ..Weather::default() };
-    Site::new(world, terrain, weather, machines).with_placed(placed).drifting(DRIFT)
+    Site::new(world, terrain, rain(), machines).with_placed(placed).drifting(DRIFT)
 }
 
 /// `n` as an `f64` (exact for the counts here).

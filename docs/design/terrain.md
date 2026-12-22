@@ -954,6 +954,12 @@ included: queries, cutting, commits, relaxation, caving, streaming and coupling)
 | **T5** | **128 km Streaming & Storm Front** | 10 high-speed movers (40 m/s) traversing a 128 × 128 km world with 200 saved deformed regions while a rain/freeze weather front sweeps across active tiles | Async zstd region delta load/save, fine-to-macro LOD delta baking, 1 Hz moisture/frost/snow tick, zero streaming hitches |
 | **T6** | **Construction Site Everything-at-Once** | 4 excavators + 4 dozers + 4 dump trucks + 4 ploughing tractors + 20 mud trucks + active rainfront turning loam to mud, all coupled with `kn-physics` & `kn-net` | Full core integration at 240 Hz: terrain + multibody + hydraulics + weather together |
 
+**As built.** Every scene is in `kn_stress::terrain::TerrainKind`. T1 to T6 move their machines by ideal drives (plan
+1.10). Two of them are built again with real machines (plan 1.19): **T1-digger**, the trench dug by a load-sensing
+hydraulic excavator with its diesel, valves, rams and tracks, and **T6-engines**, the whole site with each of its 36
+machines on its own engine and driveline: the excavators, dump trucks on tyres that run on rolled gravel roads, dozers
+with hydrostatic transmissions, tractors, and pickups in wet clay. Both share T1's and T6's budgets.
+
 ### 7.2 Per-frame budgets (at 1×) and 1× / 2× / 4× / 8× scaling targets
 
 Times are **per rendered 60 fps frame** (4 fixed 240 Hz steps + 1 fixed 60 Hz relaxation/caving tick).

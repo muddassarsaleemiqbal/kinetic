@@ -27,4 +27,5 @@ pub mod excavator;
 pub(crate) mod hauler;
 pub mod mixed;
 pub mod plough;
+pub mod rolling;
 pub mod train;

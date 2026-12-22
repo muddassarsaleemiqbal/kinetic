@@ -24003,7 +24003,11 @@ at the edge as it crumbles, and under 4 mm a metre on. VH-04's tractor pulls 0.5
 loads of 10 to 11 t backed 140 m to their tips, emptied and driven home at 5 m/s, the soil's ledger balanced, no network
 step unsolved, and the machine never past 3.8° where it had gone over. Session 4's full draft (§580) left its cycle at
 24 to 26 s. The loaded truck stops within 0.12 m of its mark either way, and its axles do 1.36 times the work its tyres'
-ruts take, 76 % of what its engine gives. @SITE@
+ruts take, 76 % of what its engine gives.
+All 36 machines ran the site 90 s together with the soil's ledger balanced, no network step unsolved and none stuck or over:
+the excavators in their fourth pass with 4.6 t in each truck, the tractors in their second furrow at 2.5 m/s, the pickups on
+their loops at 4.4 to 5 m/s. The dozers stall at their heaps and go round them, as §597 has it. A second of the site takes
+about 50 s on the cloud machine, which is the speed phase's.
 
 **Left.** Its speed: about 0.7 s a frame on four busy cores here, most of it the search for failing crests under every
 pressed patch, as T6's. The soil's fall into the bed is not followed.

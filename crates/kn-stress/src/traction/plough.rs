@@ -14,6 +14,7 @@ pub mod scene;
 mod tractor;
 
 pub use scene::{BUDGET, Reading, Scene, determinism, measure, round_trip, scene};
+pub(crate) use scene::{Gauge, tractor_on};
 pub use tractor::Tractor;
 
 #[cfg(test)]

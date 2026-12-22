@@ -105,16 +105,20 @@ impl Excavator {
             1 => (DVec3::new(start, floor, z), AIR),
             2 => (DVec3::new(end, floor, z), DRAG),
             3 => (DVec3::new(end, SWING, z), AIR),
-            _ if self.into => (DVec3::new(SEGMENT * (s + 0.5), HIGH, self.line - SPOIL), AIR),
-            _ => (DVec3::new(SEGMENT * (s + 0.5), SWING, self.line + SPOIL), AIR),
+            _ if self.into => {
+                let (x, z) = self.chute();
+                (DVec3::new(x, HIGH, z), AIR)
+            }
+            _ => (DVec3::new(SEGMENT * (s + 0.5) + self.carrier.places()[0], SWING, self.line + SPOIL), AIR),
         })
     }
 
     /// Where a truck stands to be loaded, (x, z): under the chute, across the trench from the spoil line, beside the
     /// segment being dug.
-    pub(super) fn chute(&self) -> (f64, f64) {
+    pub(crate) fn chute(&self) -> (f64, f64) {
         let s = f64::from(self.pass.min(SEGMENTS * LEVELS * LANES - 1) / (LEVELS * LANES));
-        (SEGMENT * (s + 0.5), self.line - SPOIL)
+        let [nearer, clear] = self.carrier.places();
+        (SEGMENT * (s + 0.5) + nearer, self.line - SPOIL - clear)
     }
 
     /// Whether this pass's load is going into the truck: the truck must not leave yet.
@@ -417,6 +421,11 @@ pub(crate) trait Carrier: Send + Sync {
     /// where the drives put it there exactly.
     fn reach(&self) -> f64 {
         1e-6
+    }
+    /// How much nearer to itself than the segment's middle it tips, along the trench, and how much farther out than the
+    /// spoil line a truck stands to clear it as it slews, m: nought for a carrier that nothing tips over.
+    fn places(&self) -> [f64; 2] {
+        [0.0; 2]
     }
     /// What it is doing, for a person reading the bench.
     fn describe(&self) -> String {

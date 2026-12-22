@@ -20,7 +20,7 @@ mod tests;
 pub use build::{Bodies, Frame};
 pub use machine::{Hands, Reading};
 
-use machine::Gauge;
+pub(crate) use machine::{Gauge, digger};
 use std::sync::PoisonError;
 
 use kn_physics::{Settings, World};
@@ -51,7 +51,7 @@ impl Scene {
         pit(&mut terrain, &lines);
         let (mut machines, mut gauges, mut frames) = (Vec::<Box<dyn Machine>>::new(), Vec::new(), Vec::new());
         for (id, line) in (1u32..).zip(&lines) {
-            let (dig, gauge, frame) = machine::digger(&mut world, &map, (id, *line))?;
+            let (dig, gauge, frame) = digger(&mut world, &map, (id, *line))?;
             machines.push(Box::new(dig));
             gauges.push(gauge);
             frames.push(frame);

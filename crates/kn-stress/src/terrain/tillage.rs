@@ -440,15 +440,21 @@ fn press(terrain: &mut Terrain, fields: u32) {
 
 /// Each field `(z, width)`, 100 m along x from x = 0 and `width` across from `z`, pressed as [`press`] does.
 pub(crate) fn press_fields(terrain: &mut Terrain, fields: &[(f64, f64)]) {
+    let grounds: Vec<_> = fields.iter().map(|&(z, width)| ([0.0, FIELD], [z, z + width])).collect();
+    press_grounds(terrain, &grounds, PRESSED);
+}
+
+/// Presses each ground, its extents along x and z in m, at `pressure` Pa, as machines that went over it before did.
+pub(crate) fn press_grounds(terrain: &mut Terrain, grounds: &[([f64; 2], [f64; 2])], pressure: f64) {
     let cells = |metres: f64| CellPos::under(Meters::new(metres), Meters::new(0.0)).x;
     let dt = Seconds::new(1.0 / 240.0);
-    for &(z0, width) in fields {
+    for &([x0, x1], [z0, z1]) in grounds {
         let mut commits = Vec::new();
-        for z in cells(z0)..cells(z0 + width) {
-            for x in cells(0.0)..cells(FIELD) {
+        for z in cells(z0)..cells(z1) {
+            for x in cells(x0)..cells(x1) {
                 let cell = CellPos::new(x, z);
                 let floor = terrain.world().solid_units(cell);
-                let edit = Edit::Press { cell, floor, pressure: Pascals::new(PRESSED), berms: [cell, cell], right: 0 };
+                let edit = Edit::Press { cell, floor, pressure: Pascals::new(pressure), berms: [cell, cell], right: 0 };
                 let sub = u32::try_from(commits.len()).unwrap_or(u32::MAX);
                 commits.push(Commit { body: 0, sub, edit });
             }

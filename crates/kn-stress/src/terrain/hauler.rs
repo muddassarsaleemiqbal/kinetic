@@ -1,6 +1,7 @@
 //! Scene T6's dump trucks and the crews they make with T1's excavators (`terrain.md` §7.1).
 //!
-//! A dump truck is a rig with ideal drives, as plan 1.10 has its machines until 1e: a 12 t body on four rigid test
+//! What carries a dump truck's bed is its own ([`Haul`]): a machine on tyres with its engine (`machines/dumper.rs`,
+//! T6-engines), or the ideal rig of plan 1.10's T6, whose machines had no engines yet: a 12 t body on four rigid test
 //! wheels (`kn_couple_terrain::Shoe::wheel`) that sink on Bekker's curve and leave their ruts, held to its lane and
 //! its heading by rows, its speed changed at no more than 1 m/s² (a loaded truck's gentle start), and let down onto
 //! the ground over its first 2 s, as T2's vehicles are (§137). Its bed carries what it is given as a payload on its
@@ -9,8 +10,8 @@
 //! A crew is an excavator and its truck. The truck stands across the trench from the spoil line, beside the segment
 //! being dug; while it stands there, each pass's load is tipped from 3 m up straight into its bed at Beverloo's rate
 //! through the bucket's mouth, as T1 pours on the ground (`Bucket::tip`, `Load::fill`: the soil's fall into the bed
-//! is not followed). Once it holds 10 t and no pass is going into it, it backs east to its tip 112–128 m along, past
-//! the trench's end, and tips there through its tailgate, taken as a circular opening 1 m across for Beverloo's law
+//! is not followed). Once it holds 10 t and no pass is going into it, it backs east to its tip 112–152 m along, past
+//! the trench's end, each nearer than the last, and tips there through its tailgate, taken as a circular opening 1 m across for Beverloo's law
 //! as the bucket's mouth is (§137), the soil leaving at the tailgate's velocity as parcels in flight; then it comes
 //! back. While it is away, the excavator pours on its spoil line as in T1, so the digging never waits.
 
@@ -19,7 +20,7 @@ use kn_physics::{BodyDesc, BodyId, ExternalKind, ExternalRowId, Material, Pose, 
 use kn_terrain::{Commit, Edit};
 use kn_terrain_soil::{Ledger, SoilKind, ticks_in};
 use kn_terrain_tool::circular_discharge;
-use kn_terrain_world::{GRAVITY, World as Ground};
+use kn_terrain_world::{GRAVITY, Strata, World as Ground};
 use kn_units::{Kilograms, KilogramsPerCubicMeter, Meters, MetersPerSecond, MetersPerSecondSquared};
 
 use super::Machine;
@@ -29,8 +30,8 @@ use crate::save::part;
 use kn_couple_terrain::{Load, Shoe};
 
 /// The truck: a 6 m by 1.2 m by 2.4 m body of 12 t, its bed's floor on top, 4 m by 2.2 m.
-const BODY: DVec3 = DVec3::new(6.0, 1.2, 2.4);
-const MASS: f64 = 12_000.0;
+pub(crate) const BODY: DVec3 = DVec3::new(6.0, 1.2, 2.4);
+pub(crate) const MASS: f64 = 12_000.0;
 const BED: [f64; 2] = [4.0, 2.2];
 /// Its wheels: 0.55 m radius and 0.4 m wide, on axles 2 m either side of the middle and 1 m either side of the centre
 /// line, at the body's bottom.
@@ -40,19 +41,26 @@ const TRACK: f64 = 1.0;
 /// What it carries before it goes, kg.
 const CAPACITY: f64 = 10_000.0;
 /// Its top speed, m/s, how fast its speed may change, m/s², and the time the crane takes to let it down, s.
-const TOP: f64 = 5.0;
-const ACCEL: f64 = 1.0;
-const LOWER: f64 = 2.0;
+pub(crate) const TOP: f64 = 5.0;
+pub(crate) const ACCEL: f64 = 1.0;
+pub(crate) const LOWER: f64 = 2.0;
 /// How fast the drive takes up a miss in place and in heading, 1/s.
-const GAIN: f64 = 2.0;
+pub(crate) const GAIN: f64 = 2.0;
 /// How near its mark it must stand, m, and how still, m/s, to count as standing there.
-const NEAR: f64 = 0.25;
-const STILL: f64 = 0.05;
-/// Its tips: the first this far along, m, then each a few metres on, over three.
-const TIP: f64 = 112.0;
+pub(crate) const NEAR: f64 = 0.25;
+pub(crate) const STILL: f64 = 0.05;
+/// Its tips: the farthest this far along, m, then each a few metres nearer, over six, so that it never has to back over a
+/// heap it tipped before.
+pub(crate) const TIP: f64 = 152.0;
 const TIP_STEP: f64 = 8.0;
+const TIPS: u32 = 6;
 /// The tailgate as a circular opening for Beverloo's law, m.
 const TAILGATE: f64 = 1.0;
+/// The pressure the haul road was rolled at, Pa: under a heavy smooth-drum roller, 600 to 800 kPa on gravel (R. D. Holtz,
+/// W. D. Kovacs and T. C. Sheahan, *An Introduction to Geotechnical Engineering*, 2nd ed., 2011, §5.5).
+pub(crate) const ROLLED: f64 = 700e3;
+/// 40 µm units in a metre.
+const PER_METER: i32 = 25_000;
 /// The rows' caps: far above any drive, so the drives are ideal.
 const DRIVE: f64 = 1e8;
 
@@ -67,54 +75,87 @@ enum Round {
     Tipping,
 }
 
+/// What carries a dump truck's bed along its lane, facing west: its body, and how it goes to a mark.
+pub(crate) trait Haul: Send + Sync {
+    /// The body its bed stands on.
+    fn body(&self) -> BodyId;
+    /// Before the world's step: sets it going to `mark` along x with `load` kg on its bed; whether it stands there.
+    fn drive(&mut self, world: &mut World, mark: f64, load: f64) -> bool;
+    /// Phase 1: its wheels' rows from the ground.
+    fn prepare(&mut self, world: &mut World, ground: &Ground);
+    /// Phase 3: its wheels' ruts as the terrain's commits.
+    fn commits(&mut self, world: &mut World, ground: &Ground, out: &mut Vec<Commit>);
+    /// Its state, as bytes.
+    ///
+    /// # Errors
+    ///
+    /// A part that cannot be written.
+    fn save_state(&self) -> Result<Vec<u8>, String>;
+    /// Reads [`Self::save_state`]'s bytes back.
+    ///
+    /// # Errors
+    ///
+    /// Bytes that are not such a state.
+    fn load_state(&mut self, bytes: &[u8]) -> Result<(), String>;
+    /// Its state in the site's hash.
+    fn hash(&self, h: &mut Hasher);
+    /// What it is doing beside its round, for a reader.
+    fn describe(&self) -> String {
+        String::new()
+    }
+}
+
 /// A dump truck, facing west, its tailgate east.
 #[derive(serde::Serialize, serde::Deserialize)]
 pub(super) struct Truck {
     id: u32,
-    z: f64,
-    body: BodyId,
-    wheels: Vec<Shoe>,
     bed: Load,
-    /// Velocity rows along x and z, the heading row about y, and the crane.
-    drive: [ExternalRowId; 4],
     round: Round,
-    /// Its tips so far, its speed of the moment along x, m/s, the time since it set off, s, mass to tip this step
-    /// left over from whole ticks, and its commits' count.
+    /// Its tips so far, mass to tip this step left over from whole ticks, and its commits' count.
     trips: u32,
-    speed: f64,
-    time: f64,
     spare: f64,
     sub: u32,
     /// Where it stood along x after its last drive, m.
     at: f64,
 }
 
-impl Truck {
-    /// Where it is going along x.
-    fn mark(&self, chute: f64) -> f64 {
-        match self.round {
-            Round::Loading => chute,
-            Round::Hauling | Round::Tipping => TIP + TIP_STEP * f64::from(self.trips % 3),
-        }
+/// A truck's rig of ideal drives on four rigid test wheels.
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Ideal {
+    z: f64,
+    body: BodyId,
+    wheels: Vec<Shoe>,
+    /// Velocity rows along x and z, the heading row about y, and the crane.
+    drive: [ExternalRowId; 4],
+    /// Its speed of the moment along x, m/s, and the time since it set off, s.
+    speed: f64,
+    time: f64,
+}
+
+/// The speed to go at for a mark `miss` m on, m/s: no faster than it can stop from at its gentle rate, `v = √(2 a d)`
+/// (constant deceleration), so it stops at its mark and does not run past it.
+pub(crate) fn toward(miss: f64) -> f64 {
+    let stop = libm::sqrt(2.0 * ACCEL * miss.abs());
+    (miss * GAIN).clamp(-TOP.min(stop), TOP.min(stop))
+}
+
+impl Haul for Ideal {
+    fn body(&self) -> BodyId {
+        self.body
     }
 
     /// Sets its rows toward `mark` along x; whether it stands there.
-    fn drive(&mut self, world: &mut World, mark: f64) -> bool {
+    fn drive(&mut self, world: &mut World, mark: f64, load: f64) -> bool {
         let Some(pose) = world.pose(self.body) else { return false };
         let Some((v, _)) = world.velocity(self.body) else { return false };
         let h = world.settings().step.value();
         self.time += h;
-        self.at = pose.position.x;
         let ease = 0.5 - 0.5 * libm::cos(core::f64::consts::PI * (self.time / LOWER).min(1.0));
         let miss = mark - pose.position.x;
-        // No faster than it can stop from at its gentle rate, v = sqrt(2 a d) (constant deceleration), so it stops
-        // at its mark and does not run past it.
-        let stop = libm::sqrt(2.0 * ACCEL * miss.abs());
-        let want = (miss * GAIN).clamp(-TOP.min(stop), TOP.min(stop));
-        self.speed = want.clamp(self.speed - ACCEL * h, self.speed + ACCEL * h);
+        self.speed = toward(miss).clamp(self.speed - ACCEL * h, self.speed + ACCEL * h);
         let f = pose.transform_point(DVec3::X) - pose.position;
         let w = wrap(core::f64::consts::PI - libm::atan2(-f.z, f.x)) * GAIN;
-        let crane = (MASS + self.bed.soil().mass().value()) * GRAVITY * (1.0 - ease);
+        let crane = (MASS + load) * GRAVITY * (1.0 - ease);
         let rows = [
             (DVec3::X, DVec3::ZERO, self.speed, DRIVE),
             (DVec3::Z, DVec3::ZERO, (self.z - pose.position.z) * GAIN, DRIVE),
@@ -127,6 +168,42 @@ impl Truck {
                 && world.set_external_row(*row, ExternalKind::Bounded { cap, slope: 0.0, rate });
         }
         miss.abs() < NEAR && v.x.abs() < STILL && ease >= 1.0
+    }
+
+    fn prepare(&mut self, world: &mut World, ground: &Ground) {
+        for wheel in &mut self.wheels {
+            let _ = wheel.prepare(world, ground);
+        }
+    }
+
+    fn commits(&mut self, world: &mut World, ground: &Ground, out: &mut Vec<Commit>) {
+        for wheel in &mut self.wheels {
+            out.extend(wheel.commits(world, ground));
+        }
+    }
+
+    fn save_state(&self) -> Result<Vec<u8>, String> {
+        part::write(self, "a truck's rig")
+    }
+
+    fn load_state(&mut self, bytes: &[u8]) -> Result<(), String> {
+        *self = part::read(bytes, "a truck's rig")?;
+        Ok(())
+    }
+
+    fn hash(&self, h: &mut Hasher) {
+        h.f64(self.speed);
+        h.f64(self.time);
+    }
+}
+
+impl Truck {
+    /// Where it is going along x.
+    fn mark(&self, chute: f64) -> f64 {
+        match self.round {
+            Round::Loading => chute,
+            Round::Hauling | Round::Tipping => TIP - TIP_STEP * f64::from(self.trips % TIPS),
+        }
     }
 
     /// The ticks to tip this step: Beverloo's flow through the tailgate, of the kind the bed holds most of.
@@ -143,10 +220,10 @@ impl Truck {
     }
 
     /// Tips this step's share through the tailgate as parcels in flight, one commit a kind.
-    fn tip(&mut self, world: &mut World, out: &mut Vec<Commit>) {
+    fn tip(&mut self, world: &mut World, body: BodyId, out: &mut Vec<Commit>) {
         let ticks = self.tip_ticks(world);
-        let Some(pose) = world.pose(self.body) else { return };
-        let Some((v, w)) = world.velocity(self.body) else { return };
+        let Some(pose) = world.pose(body) else { return };
+        let Some((v, w)) = world.velocity(body) else { return };
         let gate = pose.transform_point(DVec3::new(-0.5 * BODY.x - 0.2, 0.5 * BODY.y, 0.0));
         let speed = v + w.cross(gate - pose.position);
         let soil = self.bed.pour(world, ticks);
@@ -174,8 +251,10 @@ impl Truck {
 }
 
 /// An excavator and its dump truck.
-pub(super) struct Crew {
+pub(crate) struct Crew {
     dig: Excavator,
+    /// What carries the truck's bed.
+    rig: Box<dyn Haul>,
     truck: Truck,
     /// Whether the truck stood at its mark after the last step's drive.
     there: bool,
@@ -185,12 +264,13 @@ impl Machine for Crew {
     fn prepare(&mut self, world: &mut World, ground: &Ground) {
         let (chute, _) = self.dig.chute();
         let mark = self.truck.mark(chute);
-        self.there = self.truck.drive(world, mark);
+        if let Some(pose) = world.pose(self.rig.body()) {
+            self.truck.at = pose.position.x;
+        }
+        self.there = self.rig.drive(world, mark, self.truck.bed.soil().mass().value());
         self.dig.ready = self.truck.round == Round::Loading && self.there;
         self.dig.prepare(world, ground);
-        for wheel in &mut self.truck.wheels {
-            let _ = wheel.prepare(world, ground);
-        }
+        self.rig.prepare(world, ground);
     }
 
     fn commits(&mut self, world: &mut World, ground: &Ground, out: &mut Vec<Commit>) {
@@ -200,9 +280,7 @@ impl Machine for Crew {
             // The bed took nothing (a count would overflow): the soil stays with the excavator's account.
             self.dig.keep_tipped(tipped);
         }
-        for wheel in &mut self.truck.wheels {
-            out.extend(wheel.commits(world, ground));
-        }
+        self.rig.commits(world, ground, out);
         let full = self.truck.bed.soil().mass().value() >= CAPACITY;
         self.truck.round = match self.truck.round {
             Round::Loading if full && !self.dig.loading() => Round::Hauling,
@@ -215,7 +293,7 @@ impl Machine for Crew {
             r => r,
         };
         if self.truck.round == Round::Tipping {
-            self.truck.tip(world, out);
+            self.truck.tip(world, self.rig.body(), out);
         }
     }
 
@@ -237,20 +315,22 @@ impl Machine for Crew {
         };
         let bed = self.truck.bed.soil().mass().value();
         format!(
-            "{} | truck {round} {bed:.0} kg at x {:.1} m, {} tipped",
+            "{} | truck {round} {bed:.0} kg at x {:.1} m, {} tipped {}",
             self.dig.describe(),
             self.truck.at,
-            self.truck.trips
+            self.truck.trips,
+            self.rig.describe()
         )
     }
 
     fn save_state(&self) -> Result<Vec<u8>, String> {
-        let Self { dig, truck, there } = self;
-        part::write(&(dig.save_state()?, truck, there), "an excavator's crew")
+        let Self { dig, rig, truck, there } = self;
+        part::write(&(dig.save_state()?, rig.save_state()?, truck, there), "an excavator's crew")
     }
 
     fn load_state(&mut self, bytes: &[u8]) -> Result<(), String> {
-        let (dig, truck, there): (Vec<u8>, _, _) = part::read(bytes, "an excavator's crew")?;
+        let (dig, rig, truck, there): (Vec<u8>, Vec<u8>, Truck, _) = part::read(bytes, "an excavator's crew")?;
+        self.rig.load_state(&rig)?;
         (self.truck, self.there) = (truck, there);
         self.dig.load_state(&dig)
     }
@@ -258,8 +338,7 @@ impl Machine for Crew {
     fn hash(&self, h: &mut Hasher) {
         self.dig.hash(h);
         h.u64(u64::from(self.truck.trips));
-        h.f64(self.truck.speed);
-        h.f64(self.truck.time);
+        self.rig.hash(h);
         h.f64(self.truck.spare);
     }
 }
@@ -271,16 +350,28 @@ fn wrap(a: f64) -> f64 {
     if r <= -core::f64::consts::PI { r + tau } else { r }
 }
 
-/// The crew of `dig` and a truck numbered `id`, standing at the excavator's first chute facing west.
+/// The crew of `dig` and a truck numbered `id` on an ideal rig, standing at the excavator's first chute facing west.
 pub(super) fn crew(world: &mut World, dig: Excavator, id: u32) -> Option<Crew> {
-    let (x, z) = dig.chute();
+    let rig = ideal(world, dig.chute(), id)?;
+    crew_on(dig, Box::new(rig), id)
+}
+
+/// The crew of `dig` and a truck numbered `id` on `rig`, which stands at the excavator's first chute facing west.
+pub(crate) fn crew_on(dig: Excavator, rig: Box<dyn Haul>, id: u32) -> Option<Crew> {
+    let bed = Load::new(rig.body(), DVec3::Y * (0.5 * BODY.y), Meters::new(BED[0]), Meters::new(BED[1]))?;
+    let (at, _) = dig.chute();
+    let truck = Truck { id, bed, round: Round::Loading, trips: 0, spare: 0.0, sub: 0, at };
+    Some(Crew { dig, rig, truck, there: false })
+}
+
+/// A truck's ideal rig numbered `id`, standing at (`x`, `z`) facing west.
+fn ideal(world: &mut World, (x, z): (f64, f64), id: u32) -> Option<Ideal> {
     let at = DVec3::new(x, WHEEL[0] + 0.5 * BODY.y, z);
     let material =
         Material { density: KilogramsPerCubicMeter::new(MASS / (BODY.x * BODY.y * BODY.z)), ..Material::STEEL };
     let west = DQuat::from_xyzw(0.0, 1.0, 0.0, 0.0);
     let body =
         world.add_body(&BodyDesc::dynamic(kn_physics::Shape::cuboid(BODY), material, Pose::new(at, west))).ok()?;
-    let bed = Load::new(body, DVec3::Y * (0.5 * BODY.y), Meters::new(BED[0]), Meters::new(BED[1]))?;
     let mut wheels = Vec::new();
     for (n, (ax, side)) in (1u32..).zip(AXLES.iter().flat_map(|&ax| [(ax, -TRACK), (ax, TRACK)])) {
         let local = DVec3::new(ax, -0.5 * BODY.y, side);
@@ -292,22 +383,15 @@ pub(super) fn crew(world: &mut World, dig: Excavator, id: u32) -> Option<Crew> {
         row(world, body, at, DVec3::ZERO, DVec3::Y)?,
         row(world, body, at, DVec3::Y, DVec3::ZERO)?,
     ];
-    let truck = Truck {
-        id,
-        z,
-        body,
-        wheels,
-        bed,
-        drive,
-        round: Round::Loading,
-        trips: 0,
-        speed: 0.0,
-        time: 0.0,
-        spare: 0.0,
-        sub: 0,
-        at: x,
-    };
-    Some(Crew { dig, truck, there: false })
+    Some(Ideal { z, body, wheels, drive, speed: 0.0, time: 0.0 })
+}
+
+/// The haul road the trucks on tyres run on, as sites lay one: 0.5 m of gravel in place of T1's loam, over its clay and
+/// its sand, rolled ([`ROLLED`]). On the bare loam a loaded truck's tyres, 5.5 t on each, sank 23 cm, on loose gravel 14,
+/// and it could not pull away.
+pub(crate) fn road() -> Strata {
+    let m = |halves: i64| halves * i64::from(PER_METER) / 2;
+    Strata::new(&[(SoilKind::Gravel, m(1)), (SoilKind::Clay, m(2)), (SoilKind::Sand, m(2))])
 }
 
 /// An ideal drive's row on `body` through `at`, held still for now.

@@ -1,4 +1,4 @@
-//! An engine and the way from it to a vehicle's four wheels (plan 1.19): the 4.5 L diesel on its governor, a torque
+//! An engine and the way from it to a vehicle's four wheels (plan 1.19): a diesel ([`Motor`]) on its governor, a torque
 //! converter, a powershift box, a transfer case that drives both axles at one speed, as a part-time 4×4's and a
 //! tractor's do, and an open differential in each axle. Every shaft is a body on a hinge in the chassis, so the
 //! engine's torque rocks it; every clutch is a row of the world's own solve (`kn-couple-machines`'s `DrivelineLink`).
@@ -7,9 +7,10 @@
 //! still asks for a speed; now it is a hand on the governor's lever ([`Powertrain::before`]).
 
 use kn_couple_machines::DrivelineLink;
+use kn_drivetrain::clutch::{ClutchSpec, WetSpec};
 use kn_drivetrain::converter::{Converter, ConverterLaw};
 use kn_drivetrain::differential::{Bias, Differential};
-use kn_drivetrain::gearbox::Powershift;
+use kn_drivetrain::gearbox::{Powershift, PowershiftSpec};
 use kn_drivetrain::{Driveline, Handle, Shaft};
 use kn_engine::engine::{Engine, Inputs};
 use kn_engine::governor::Governor;
@@ -17,13 +18,13 @@ use kn_math::DVec3;
 use kn_physics::{
     BodyDesc, BodyId, JointDesc, JointId, JointKind, JointMotion, MassProperties, Material, Pose, Shape, World,
 };
-use kn_units::{KilogramMetersSquared, Kilograms, Meters, NewtonMeters};
+use kn_units::{KilogramMetersSquared, Kilograms, Meters, NewtonMeters, SquareMeters};
 
-use super::specs::four_five;
+use super::specs::{four_five, ten_four};
 use super::tractor::box_spec;
 use crate::save::part;
 
-/// The engine's rated speed and its idle, rad/s (2,200 and 800 rpm).
+/// The 4.5 L engine's rated speed and either's idle, rad/s (2,200 and 800 rpm).
 pub const RATED: f64 = 2200.0 * core::f64::consts::PI / 30.0;
 const IDLE: f64 = 800.0 * core::f64::consts::PI / 30.0;
 /// The crank with its flywheel, the converter's turbine and the box's inner shafts, its output, and an axle's carrier,
@@ -39,9 +40,73 @@ const TRIMS: f64 = 0.2;
 /// How long the box's controller takes to know the torque it is given, s (as `field`'s).
 const KNOWN: f64 = 0.1;
 
+/// Which engine turns it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum Motor {
+    /// MECH-05's 4.5 L diesel, rated at 2,200 rpm.
+    Four,
+    /// The 10.4 L six (`specs::ten_four`), rated at 1,900 rpm.
+    Six,
+}
+
+impl Motor {
+    /// Its rated speed, rad/s.
+    #[must_use]
+    pub const fn rated(self) -> f64 {
+        match self {
+            Self::Four => RATED,
+            Self::Six => 1900.0 * core::f64::consts::PI / 30.0,
+        }
+    }
+
+    /// Its crank's inertia with its flywheel, kg m², and its converter's size, m: one that takes the engine's rated torque
+    /// near its rated speed (`T = λ ρ ω² D⁵`).
+    const fn sizes(self) -> (f64, f64) {
+        match self {
+            Self::Four => (CRANK, 0.3),
+            Self::Six => (2.0 * CRANK, 0.38),
+        }
+    }
+
+    /// The box behind it: the 100 kW tractor's (`tractor::box_spec`); or its gears with packs for the six's torque, whose
+    /// middle shaft takes 4 kN m as the truck pulls away in its lowest range: 14 faces of 0.3 m, held to 5 kN m.
+    fn transmission(self) -> PowershiftSpec {
+        let small = box_spec();
+        match self {
+            Self::Four => small,
+            Self::Six => PowershiftSpec {
+                pack: WetSpec {
+                    plates: ClutchSpec {
+                        faces: 14.0,
+                        outer: Meters::new(0.15),
+                        inner: Meters::new(0.11),
+                        ..small.pack.plates
+                    },
+                    piston: SquareMeters::new(0.025),
+                    ..small.pack
+                },
+                capacity: NewtonMeters::new(5000.0),
+                ..small
+            },
+        }
+    }
+
+    /// Its engine, idling on its governor and warm.
+    fn engine(self) -> Option<Engine> {
+        let (crank, _) = self.sizes();
+        let spec = match self {
+            Self::Four => four_five(Some(Governor::placed(IDLE, 0.0, crank, 600.0, 6.0))),
+            Self::Six => ten_four(Some(Governor::placed(IDLE, 0.0, crank, 1400.0, 6.0))),
+        };
+        Engine::new(spec?, 0.0, 101_325.0, 293.15, 363.15).ok()
+    }
+}
+
 /// A powertrain's gears.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Gears {
+    /// The engine.
+    pub motor: Motor,
     /// The box's group and range, from 0.
     pub gear: (usize, usize),
     /// The final drives, the box's output over the axles' carriers: the rear, then the front.
@@ -105,7 +170,7 @@ impl Powertrain {
         gears: Gears,
         speed: f64,
     ) -> Option<Self> {
-        let spec = box_spec();
+        let spec = gears.motor.transmission();
         let (g, r) = (spec.group.get(gears.gear.0).copied()?, spec.range.get(gears.gear.1).copied()?);
         let [rear, front] = [0, 1].map(|k| -> Option<f64> {
             let radius = gears.radii.get(k).copied()?;
@@ -123,7 +188,8 @@ impl Powertrain {
             Some(line.shaft())
         };
         let (ahead, back) = (-DVec3::Z, DVec3::Z);
-        let crank = shaft(world, &mut line, CRANK, (ahead, (turbine / 0.9).max(IDLE)))?;
+        let (inertia, size) = gears.motor.sizes();
+        let crank = shaft(world, &mut line, inertia, (ahead, (turbine / 0.9).max(IDLE)))?;
         let input = shaft(world, &mut line, INNER, (ahead, turbine))?;
         let middle = shaft(world, &mut line, INNER, (ahead, turbine))?;
         let inner = shaft(world, &mut line, INNER, (ahead, turbine / g))?;
@@ -132,7 +198,7 @@ impl Powertrain {
             [shaft(world, &mut line, OUTER, (back, -rear))?, shaft(world, &mut line, OUTER, (back, -front))?];
         joints.extend(hubs);
         let wheels = [line.shaft(), line.shaft(), line.shaft(), line.shaft()];
-        let law = ConverterLaw::new(0.3, 860.0, 0.0044, 2.2, 0.85)?;
+        let law = ConverterLaw::new(size, 860.0, 0.0044, 2.2, 0.85)?;
         let converter = Converter::new(&mut line, crank, input, law);
         let converter = line.add(converter);
         let mut gearbox = Powershift::new(&mut line, [input, middle, inner, output], spec);
@@ -150,8 +216,7 @@ impl Powertrain {
             line.add(d)
         };
         let axles = [axle(&mut line, c0, (rl, rr)), axle(&mut line, c1, (fl, fr))];
-        let governor = Governor::placed(IDLE, 0.0, CRANK, 600.0, 6.0);
-        let engine = Engine::new(four_five(Some(governor))?, 0.0, 101_325.0, 293.15, 363.15).ok()?;
+        let engine = gears.motor.engine()?;
         let (known, trim) = (0.0, 0.0);
         Some(Self {
             line,
@@ -179,13 +244,13 @@ impl Powertrain {
     }
 
     /// Before the world's step of `h`: the driver's hand on the governor's lever for the speed `want`, m/s, the vehicle
-    /// going at `going` (`None` lets the engine idle, the driver's foot on the brake), the engine's step, and the
+    /// going at `going` (both the way the box is set) (`None` lets the engine idle, the driver's foot on the brake), the engine's step, and the
     /// driveline's rows.
     pub fn before(&mut self, world: &mut World, want: Option<f64>, going: f64, h: f64) {
         if self.link.is_none() {
             self.link = DrivelineLink::new(world, &mut self.line, &self.joints).ok();
         }
-        let ratio = self.line.get(self.gearbox).map_or(1.0, Powershift::ratio) * self.gears.finals[0];
+        let ratio = self.line.get(self.gearbox).map_or(1.0, |b| b.ratio().abs()) * self.gears.finals[0];
         let lever = want.map_or(0.0, |v| {
             let miss = v - going;
             let [now, slowly] = HAND;
@@ -198,7 +263,7 @@ impl Powertrain {
             self.trim = 0.0;
         }
         if let Some(g) = self.engine.governor.as_mut() {
-            g.setpoint = lever.clamp(IDLE, 1.05 * RATED);
+            g.setpoint = lever.clamp(IDLE, 1.05 * self.gears.motor.rated());
         }
         let (theta, omega) = self.motion(world, self.crank);
         let out = self.engine.step(&Inputs::warm(theta, omega, h, 1.0));
@@ -213,6 +278,19 @@ impl Powertrain {
         if let Some(l) = &mut self.link {
             l.before(world, &mut self.line);
         }
+    }
+
+    /// Puts the box in reverse or ahead; it stays in its lowest range either way once it has reversed.
+    pub fn reverse(&mut self, reverse: bool) {
+        if let Some(b) = self.line.get_mut(self.gearbox) {
+            b.set_reverse(reverse);
+        }
+    }
+
+    /// Whether the box is in reverse.
+    #[must_use]
+    pub fn reversing(&self) -> bool {
+        self.line.get(self.gearbox).is_some_and(|b| b.gear()[0] == 1)
     }
 
     /// Locks or frees both axles' differentials.

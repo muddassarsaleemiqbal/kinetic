@@ -11,6 +11,7 @@ pub mod machine;
 pub mod measure;
 pub mod route;
 
+pub(crate) use machine::dozer;
 pub use machine::{Dozer, Gauge, Reading, Scene, scene};
 
 #[cfg(test)]

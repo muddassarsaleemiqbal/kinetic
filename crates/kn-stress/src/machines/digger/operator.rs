@@ -41,6 +41,8 @@ const LAG: f64 = 0.5;
 const HASTE: f64 = 1.5;
 /// How fast he turns the floor he leads the arm by, rad/s.
 const CURLS: f64 = 0.4;
+/// How far the house may rock, rad, before he holds the arm still until it settles: 3°.
+const ROCKS: f64 = 3.0 * core::f64::consts::PI / 180.0;
 /// How slowly he takes the machine to have settled or leaned, s: he does not chase its rocking with the arm.
 const SETTLES: f64 = 3.0;
 
@@ -91,7 +93,10 @@ impl Operator {
         let before = self.lead.unwrap_or(teeth);
         let left = to - before;
         let lag = (before - teeth).length();
-        let most = (speed * (1.0 - lag / LAG)).max(0.0).min(libm::sqrt(2.0 * HASTE * left.length()));
+        let rock = (pitch(&seen.house) - pitch(&house)).abs();
+        let most = (speed * (1.0 - lag / LAG) * (1.0 - rock / ROCKS).max(0.0))
+            .max(0.0)
+            .min(libm::sqrt(2.0 * HASTE * left.length()));
         self.speed = most.min(self.speed + HASTE * h);
         let lead = before + left.normalize_or_zero() * (self.speed * h).min(left.length());
         self.lead = Some(lead);

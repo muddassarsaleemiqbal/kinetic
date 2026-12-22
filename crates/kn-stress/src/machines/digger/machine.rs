@@ -31,6 +31,10 @@ const TRAVEL: f64 = 0.8;
 const TURN: f64 = 0.2;
 /// How near its target the teeth count as there, m: as its operator places them.
 const REACH: f64 = 0.06;
+/// Where it tips, m: this much nearer than the segment's middle, so it carries a full bucket at 4.8 m from its slewing ring
+/// and not at 6.3; and a truck stands this much farther out than the spoil line, clear of its counterweight, whose
+/// corners sweep 3.0 m from the ring.
+const PLACES: [f64; 2] = [2.0, 1.0];
 /// The bucket's floor's slope past which its soil runs out, as the cosine of it from level: 40°, over every soil's
 /// angle of repose here.
 const RUNS: f64 = 0.766;
@@ -86,13 +90,13 @@ pub struct Digger {
 
 /// What whoever watches a digger shares with it: its instruments, and the levers, once a person takes them.
 #[derive(Clone, Debug, Default)]
-pub(super) struct Cab {
+pub(crate) struct Cab {
     pub reading: Reading,
     pub hands: Option<Hands>,
 }
 
 /// [`Cab`], shared.
-pub(super) type Gauge = Arc<Mutex<Cab>>;
+pub(crate) type Gauge = Arc<Mutex<Cab>>;
 
 /// The levers in a person's hands, each −1 to 1 of its most: the house's slewing (left), the boom (up), the stick (out),
 /// the bucket (open), the tracks' speed (ahead) and their turning (left).
@@ -306,6 +310,10 @@ impl Carrier for Digger {
         REACH
     }
 
+    fn places(&self) -> [f64; 2] {
+        PLACES
+    }
+
     fn save_state(&self) -> Result<Vec<u8>, String> {
         let net = self.oil.coupled.net.save().map_err(|e| format!("saving a digger's network: {e}"))?;
         let groups = self.oil.coupled.save_groups().map_err(|e| format!("saving a digger's port groups: {e}"))?;
@@ -332,7 +340,7 @@ impl Carrier for Digger {
 }
 
 /// One digger on the trench along `line` of `map`, numbered `id`, as a terrain machine; its instruments, and its frame.
-pub(super) fn digger(world: &mut World, map: &MacroMap, (id, line): (u32, f64)) -> Option<(Excavator, Gauge, Frame)> {
+pub(crate) fn digger(world: &mut World, map: &MacroMap, (id, line): (u32, f64)) -> Option<(Excavator, Gauge, Frame)> {
     let mut seen = None;
     let dig = wielded(world, (id, line, BUCKET_MASS), |world, bucket| {
         let (d, body) = Digger::new(world, map, (id, line), bucket)?;

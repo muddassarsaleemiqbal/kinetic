@@ -19,7 +19,7 @@ use super::hitch::{CENTRE, Hitch, PLOUGH};
 use super::scene::{Gauge, Reading};
 use crate::Hasher;
 use crate::machines::field::FINAL;
-use crate::machines::powertrain::{Gears, Powertrain, loaded, saved};
+use crate::machines::powertrain::{Gears, Motor, Powertrain, loaded, saved};
 use crate::save::part;
 use crate::terrain::Machine;
 use crate::terrain::tillage::{LOCK, Path, WORKED};
@@ -199,7 +199,7 @@ impl Tractor {
         let hubs: Vec<JointId> = self.wheels.iter().map(|w| w.hub).collect();
         let radii = [self.wheels.first()?.radius, self.wheels.get(2)?.radius];
         let finals = [FINAL, FINAL * radii[1] / radii[0] / 1.02];
-        let gears = Gears { gear: (4, 1), finals, radii, locked: true };
+        let gears = Gears { motor: Motor::Four, gear: (4, 1), finals, radii, locked: true };
         let power = Powertrain::new(world, (self.frame, group), hubs.try_into().ok()?, gears, 0.0)?;
         Some(Self { power: Some(power), ..self })
     }

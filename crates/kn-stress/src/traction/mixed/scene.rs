@@ -71,7 +71,7 @@ impl Gauge {
         *self.reading.lock().unwrap_or_else(PoisonError::into_inner) = reading;
     }
 
-    pub(super) fn reading(&self) -> Reading {
+    pub(crate) fn reading(&self) -> Reading {
         self.reading.lock().unwrap_or_else(PoisonError::into_inner).clone()
     }
 }
@@ -89,15 +89,21 @@ pub(crate) fn pickups(
         for l in lanes.iter().filter(|l| **l < LANES) {
             let z = from[1] + FIELD * f64::from(field) + FIELD / f64::from(LANES) * (f64::from(*l) + 0.5);
             let lane = Lane { z, ends: ENDS.map(|x| from[0] + x), radius: RADIUS };
-            for v in 0..per_lane {
-                let s = lane.length() * f64::from(v) / f64::from(per_lane.max(1));
-                let gauge = Arc::new(Gauge::default());
-                out.push((Pickup::new(world, id, (lane, s), Arc::clone(&gauge))?, gauge));
-                id += 1;
-            }
+            out.extend(round(world, lane, (id, per_lane))?);
+            id += per_lane;
         }
     }
     Some(out)
+}
+
+/// `count` pickups numbered from `first`, spaced evenly round `lane`; and each one's gauge.
+pub(crate) fn round(world: &mut World, lane: Lane, (first, count): (u32, u32)) -> Option<Vec<(Pickup, Arc<Gauge>)>> {
+    let spaced = |v: u32| {
+        let gauge = Arc::new(Gauge::default());
+        let s = lane.length() * f64::from(v) / f64::from(count.max(1));
+        Some((Pickup::new(world, first + v, (lane, s), Arc::clone(&gauge))?, gauge))
+    };
+    (0..count).map(spaced).collect()
 }
 
 /// C1 at scale `k`: `k` fields, each with its hundred pickups.
