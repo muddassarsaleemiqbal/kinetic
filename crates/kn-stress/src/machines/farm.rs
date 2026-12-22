@@ -36,6 +36,10 @@ const BLOCKS: usize = 10;
 /// The synchroniser's slip over the bus, Hz: the incoming set a little fast, so it takes load as it closes.
 const SLIP: f64 = 0.05;
 
+/// How far each set's speed pickup reads off, a share of rated: one a little high, the next a little low (an estimate of
+/// two untrimmed governors').
+const PICKUP: f64 = 3e-4;
+
 /// How closed sets share the load.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Sharing {
@@ -70,6 +74,8 @@ pub struct Farm {
     frame: (f64, f64),
     time: f64,
     sharing: Sharing,
+    /// The set cut off the load-share line, if any.
+    cut: Option<usize>,
     synchronising: Option<usize>,
     check: SyncCheck,
     load: f64,
@@ -128,6 +134,7 @@ impl Farm {
             frame: (0.0, NOMINAL),
             time: 0.0,
             sharing: Sharing::Droop,
+            cut: None,
             synchronising: None,
             check: SyncCheck::IEEE_1547,
             load: 0.0,
@@ -182,6 +189,17 @@ impl Farm {
         self.sharing = sharing;
     }
 
+    /// Cuts set `k` off the load-share line, or joins the line up again.
+    pub const fn cut_line(&mut self, k: Option<usize>) {
+        self.cut = k;
+    }
+
+    /// The set cut off the load-share line, if any.
+    #[must_use]
+    pub const fn line_cut(&self) -> Option<usize> {
+        self.cut
+    }
+
     /// Switches in the load blocks nearest `fraction` of one set's rating (0 to 1, in tenths).
     pub fn set_load(&mut self, fraction: f64) {
         let on = fraction.clamp(0.0, 1.0) * 10.0;
@@ -204,7 +222,7 @@ impl Farm {
     /// Starts synchronising set `k` onto the bus.
     pub fn synchronise(&mut self, k: usize) {
         if let Some(s) = self.sets.get_mut(k).filter(|s| !s.reading().closed) {
-            s.relay.reset();
+            s.reset();
             self.synchronising = Some(k);
         }
     }
@@ -213,7 +231,7 @@ impl Farm {
     pub fn force(&mut self, k: usize) {
         self.synchronising = None;
         let Some(s) = self.sets.get_mut(k).filter(|s| !s.reading().closed) else { return };
-        s.relay.reset();
+        s.reset();
         if let Some(b) = self.net.get_mut(s.breaker) {
             b.close();
         }
@@ -283,7 +301,7 @@ impl Farm {
             s.advance(&self.net, f, DT);
         }
         for k in 0..self.sets.len() {
-            if self.sets.get(k).is_some_and(|s| s.relay.tripped().is_some()) {
+            if self.sets.get(k).is_some_and(|s| s.trip().is_some()) {
                 self.open(k);
             }
         }
@@ -329,19 +347,26 @@ impl Farm {
         Some((k, r))
     }
 
-    /// The load-share line: each closed set's set speed moves toward the mean per-unit load and the bus toward 50 Hz.
+    /// The load-share line: each closed set's set speed moves toward the mean per-unit load of those on the line and the
+    /// bus toward 50 Hz, as its own pickup reads it. A set cut off the line hears only itself, so its governor and the
+    /// rest's each put the frequency right by its own pickup, and the load walks from the one to the other for good.
     fn share(&mut self, on: &[bool]) {
         let rated = 0.8 * self.make.alternator().rating.value();
-        let closed: Vec<f64> =
-            self.sets.iter().zip(on).filter(|(_, c)| **c).map(|(s, _)| s.reading().power / rated).collect();
-        if closed.is_empty() {
-            return;
-        }
-        let mean = closed.iter().sum::<f64>() / count(closed.len());
+        let mean = |loads: &[f64]| loads.iter().sum::<f64>() / count(loads.len()).max(1.0);
+        let heard: Vec<f64> = self
+            .sets
+            .iter()
+            .zip(on)
+            .enumerate()
+            .filter(|(k, (_, c))| **c && self.cut != Some(*k))
+            .map(|(_, (s, _))| s.reading().power / rated)
+            .collect();
         let restore = (NOMINAL - self.frame.1) / NOMINAL;
-        for (s, _) in self.sets.iter_mut().zip(on).filter(|(_, c)| **c) {
+        for (k, (s, _)) in self.sets.iter_mut().zip(on).enumerate().filter(|(_, (_, c))| **c) {
             let own = s.reading().power / rated;
-            let trim = (0.5 * (mean - own) + 0.5 * restore) * SET_SPEED;
+            let of = if self.cut == Some(k) { own } else { mean(&heard) };
+            let pickup = if k % 2 == 0 { PICKUP } else { -PICKUP };
+            let trim = (0.5 * (of - own) + 0.5 * (restore + pickup)) * SET_SPEED;
             s.set_setpoint(s.setpoint() + DT * trim);
         }
     }

@@ -13,7 +13,8 @@
 //! - **Soft starter** (AC-06): from half voltage to full over 5 s, then bypassed; stopped, back down over as long.
 //! - **VFD** (AC-07): the motor on the drive's own output, its frequency ramped from 0.5 to 50 Hz over 5 s on a
 //!   constant `V/f` law with a 20 V boost (`drive::vf`), the drive's DC link (`drive::dc_link`) fed by a six-pulse
-//!   rectifier that draws from the line on a network of its own (`kn_net::ac::Rectifier`). The drive protects the motor itself, so its line has no contactor here.
+//!   rectifier that draws from the line on a network of its own (`kn_net::ac::Rectifier`). The drive protects the motor
+//!   itself (`drive::limit`), so its line has no contactor here.
 //!
 //! The motor warms with what it loses (`kn_couple_machines::MotorHeat`), and past its insulation's end a winding burns through
 //! to its frame. A jammed shaft shows it: the relay is there to trip first, and [`MotorStart::block_relay`] takes it away.
@@ -22,17 +23,17 @@ use core::f64::consts::PI;
 
 use kn_couple::Search;
 use kn_couple_machines::MotorHeat;
-use kn_electric_machine::drive::dc_link::{DcLink, Feed};
-use kn_electric_machine::drive::vf::{SlipCompensation, VfLaw};
+use kn_electric_machine::drive::limit::CurrentLimit;
 pub use kn_electric_machine::thermal::Status as Insulation;
 use kn_math::Complex;
-use kn_net::ac::{CLASS_10, Contactor, Fault, InductionMotor, Rectifier, SoftStarter, Source};
+use kn_net::ac::{CLASS_10, Contactor, Fault, InductionMotor, SoftStarter, Source};
 use kn_net::{Domain, Handle, Network, Node, PortDrive, PortMotion};
-use kn_units::{
-    Amps, Farads, Henries, Hertz, Kelvin, NewtonMeters, Ohms, Radians, RadiansPerSecond, Seconds, Volts, Watts,
-};
+use kn_units::{Amps, Henries, Kelvin, Ohms, Radians, RadiansPerSecond, Seconds, Volts};
 
 use super::specs::{OMEGA_50, ac04, ac04_heat};
+
+mod drive;
+use drive::Vfd;
 
 const DT: f64 = 1.0 / 240.0;
 /// 400 V line to line, per phase.
@@ -46,23 +47,13 @@ const FULL_SLIP: f64 = 0.028;
 const STAR_UNTIL: f64 = 0.8;
 /// The open transition's dead time, steps (50 ms).
 const DEAD: u32 = 12;
-/// The VFD's ramp, s, its lowest frequency, Hz, where the ramp starts, and its boost, V (line to line; estimates of a fan
-/// drive's settings).
+/// The VFD's ramp, s, and its lowest frequency, Hz, where the ramp starts (estimates of a fan drive's settings).
 const RAMP: f64 = 5.0;
 const LOWEST: f64 = 0.5;
-const BOOST: f64 = 20.0;
 /// The most times a step behind the VFD is taken again, and how near its line's rate and its end's must then come, a
 /// share of the speed (of 1 rad/s below it).
 const TRIES: u32 = 12;
 const CLOSE: f64 = 1e-3;
-/// The VFD's efficiency from its DC link to the motor (an estimate for a 15 kW drive), its link's capacitance and
-/// its rectifier's commutation resistance (estimates).
-const DRIVE_EFFICIENCY: f64 = 0.97;
-const LINK: f64 = 2e-3;
-const RECTIFIER: f64 = 0.05;
-/// AC-04's full-load torque, N·m, by which the VFD knows its slip, and the filter on that, s.
-const FULL_TORQUE: f64 = 82.367;
-const SLIP_LAG: f64 = 0.1;
 /// What a winding burnt through half-way along leaves between its line and the frame, Ω: half of AC-04's 0.35.
 const BURNT: f64 = 0.175;
 
@@ -136,8 +127,10 @@ pub struct StarterReading {
     pub line_amps: f64,
     /// The supply frequency the motor sees, Hz.
     pub hertz: f64,
-    /// The relay's hottest pole as a share of its trip.
+    /// The relay's hottest pole, or the drive's overload, as a share of its trip.
     pub relay: f64,
+    /// Whether the drive is holding the motor back to its current limit.
+    pub limiting: bool,
     /// When it reached its running speed, s after the start.
     pub started: Option<f64>,
     /// Whether a phase has been lost.
@@ -157,42 +150,7 @@ enum Wiring {
     Direct,
     StarDelta { star: Handle<Contactor>, delta: Handle<Contactor>, dead: Option<u32> },
     Soft(Handle<SoftStarter>),
-    Drive { link: Box<DcLink>, law: VfLaw, front: Box<Front>, slip: Option<SlipCompensation> },
-}
-
-/// The VFD's supply side: the 400 V line and the rectifier that draws from it.
-struct Front {
-    net: Network<Complex>,
-    rectifier: Handle<Rectifier>,
-}
-
-impl Front {
-    fn new() -> Self {
-        let mut net = Network::<Complex>::default();
-        let [a, b, c] = [0; 3].map(|_| net.node(Domain::Electric));
-        let supply = [a, b, c, Node::REFERENCE];
-        net.add(Source::balanced(supply, Volts::new(PHASE), 0.0, Ohms::new(1e-6), Henries::new(1e-9)));
-        net.set_frequency(RadiansPerSecond::new(OMEGA_50));
-        let rectifier = net.add(Rectifier::new([a, b, c], Volts::new(400.0)));
-        Self { net, rectifier }
-    }
-
-    /// Steps `link` drawing `power`, fed from the supply's voltage now, and the supply giving what the link took.
-    /// Returns the power and the largest line current it drew.
-    fn step(&mut self, link: &mut DcLink, power: f64) -> (f64, f64) {
-        let dt = Seconds::new(DT);
-        if let Some(r) = self.net.get(self.rectifier) {
-            link.feed = Feed::Rectifier(r.line_voltage(), Ohms::new(RECTIFIER));
-        }
-        link.step(Watts::new(power), dt);
-        if let Some(r) = self.net.get_mut(self.rectifier) {
-            r.set_power(link.fed());
-        }
-        if self.net.step(dt).is_err() {
-            return (0.0, 0.0);
-        }
-        self.net.get(self.rectifier).map_or((0.0, 0.0), |r| (r.input().re, r.line_current().value()))
-    }
+    Drive(Box<Vfd>),
 }
 
 /// The motor-start bench.
@@ -255,18 +213,7 @@ impl MotorStart {
                     if let Some(c) = net.get_mut(k) {
                         c.close();
                     }
-                    let law = VfLaw { rated: Volts::new(400.0), base: Hertz::new(50.0), boost: Volts::new(BOOST) };
-                    let link = DcLink::new(
-                        Farads::new(LINK),
-                        Feed::Rectifier(Volts::new(400.0), Ohms::new(RECTIFIER)),
-                        Volts::new(800.0),
-                        Volts::new(1.35 * 400.0),
-                    );
-                    (
-                        None,
-                        motor,
-                        Wiring::Drive { link: Box::new(link), law, front: Box::new(Front::new()), slip: None },
-                    )
+                    (None, motor, Wiring::Drive(Box::new(Vfd::new())))
                 }
             }
             Method::StarDelta => {
@@ -304,6 +251,7 @@ impl MotorStart {
             line_amps: 0.0,
             hertz: 50.0,
             relay: 0.0,
+            limiting: false,
             started: None,
             single_phased: false,
             winding: AIR,
@@ -341,7 +289,7 @@ impl MotorStart {
         if let Some(k) = self.supply.and_then(|k| self.net.get_mut(k)) {
             k.close();
         }
-        match &self.wiring {
+        match &mut self.wiring {
             Wiring::StarDelta { star, .. } => {
                 if let Some(s) = self.net.get_mut(*star) {
                     s.close();
@@ -352,7 +300,8 @@ impl MotorStart {
                     s.start();
                 }
             }
-            Wiring::Direct | Wiring::Drive { .. } => {}
+            Wiring::Drive(d) => d.limit.reset(),
+            Wiring::Direct => {}
         }
         self.reading.run = Run::Starting;
     }
@@ -379,7 +328,7 @@ impl MotorStart {
                     }
                 }
             }
-            Wiring::Direct | Wiring::Drive { .. } => {}
+            Wiring::Direct | Wiring::Drive(_) => {}
         }
         if let Some(k) = self.supply.and_then(|k| self.net.get_mut(k)) {
             k.open();
@@ -394,17 +343,8 @@ impl MotorStart {
 
     /// Has the VFD make up the motor's slip, or stop making it up; `None` with no drive.
     pub fn compensate(&mut self) -> Option<bool> {
-        let Wiring::Drive { slip, .. } = &mut self.wiring else { return None };
-        *slip = match slip {
-            Some(_) => None,
-            None => Some(SlipCompensation::new(
-                Hertz::new(50.0 * FULL_SLIP),
-                NewtonMeters::new(FULL_TORQUE),
-                2.0,
-                Seconds::new(SLIP_LAG),
-            )),
-        };
-        Some(slip.is_some())
+        let Wiring::Drive(d) = &mut self.wiring else { return None };
+        Some(d.compensate())
     }
 
     /// Loses the line's third phase (a blown fuse, a burnt pole). Refused, `false`, behind a VFD: its rectifier runs
@@ -421,11 +361,14 @@ impl MotorStart {
         self.reading.jammed = !self.reading.jammed;
     }
 
-    /// Takes its overload relay away, as a worn or wrongly set one is. Refused, `false`, behind a VFD, which has none.
-    pub fn block_relay(&mut self) -> bool {
-        let Some(k) = self.supply.and_then(|k| self.net.get_mut(k)) else { return false };
-        k.remove_overload();
-        true
+    /// Takes its overload relay away, as a worn or wrongly set one is, or switches the drive's overload trip off.
+    pub fn block_relay(&mut self) {
+        if let Wiring::Drive(d) = &mut self.wiring {
+            d.limit.guards = false;
+        }
+        if let Some(k) = self.supply.and_then(|k| self.net.get_mut(k)) {
+            k.remove_overload();
+        }
     }
 
     /// Its thermal state.
@@ -439,24 +382,18 @@ impl MotorStart {
         self.from.map_or(LOWEST, |t0| (50.0 * (self.time - t0) / RAMP).clamp(LOWEST, 50.0))
     }
 
-    /// Sets the drive's output for this step: its frequency on the ramp and its voltage on its law.
+    /// Sets the drive's output for this step: its frequency on the ramp and its voltage on its law, as far as its current
+    /// limit lets it.
     fn drive_output(&mut self) -> f64 {
-        let mut hertz = self.ramp();
+        let set = self.ramp();
+        let Wiring::Drive(d) = &mut self.wiring else { return set };
         let torque = self.net.get(self.motor).map_or(0.0, |m| m.torque().value());
-        if let Wiring::Drive { law, slip, .. } = &mut self.wiring {
-            if let Some(slip) = slip {
-                // The power across the gap is the field's torque at the field's speed.
-                let now = self.reading.hertz.max(LOWEST);
-                let across = Watts::new(torque * PI * now);
-                hertz = slip.output(Hertz::new(hertz), (across, Hertz::new(now)), Seconds::new(DT)).value().max(LOWEST);
-            }
-            let running = self.from.is_some();
-            let volts = if running { law.voltage(Hertz::new(hertz)).value() / 1.732_050_807_568_877_2 } else { 0.0 };
-            if let Some(s) = self.net.get_mut(self.source) {
-                s.set_balanced(Volts::new(volts), 0.0);
-            }
-            self.net.set_frequency(RadiansPerSecond::new(2.0 * PI * hertz));
+        let (hertz, volts) = d.output(set, torque, &self.reading);
+        let volts = if self.from.is_some() { volts / 1.732_050_807_568_877_2 } else { 0.0 };
+        if let Some(s) = self.net.get_mut(self.source) {
+            s.set_balanced(Volts::new(volts), 0.0);
         }
+        self.net.set_frequency(RadiansPerSecond::new(2.0 * PI * hertz));
         hertz
     }
 
@@ -492,7 +429,7 @@ impl MotorStart {
         if !next.is_finite() {
             next = 0.0;
         }
-        if matches!(self.wiring, Wiring::Drive { .. }) {
+        if matches!(self.wiring, Wiring::Drive(_)) {
             next = self.taken_again(line, next);
         }
         if self.reading.jammed {
@@ -560,7 +497,7 @@ impl MotorStart {
             None => motor.map_or(0.0, |m| m.currents().iter().fold(0.0_f64, |a, i| a.max(i.value()))),
         };
         let (line, line_amps) = match &mut self.wiring {
-            Wiring::Drive { link, front, .. } => front.step(link, power / DRIVE_EFFICIENCY),
+            Wiring::Drive(d) => d.feed(power),
             _ => (power, amps),
         };
         let r = &mut self.reading;
@@ -572,7 +509,9 @@ impl MotorStart {
         r.line = line;
         r.line_amps = line_amps;
         r.hertz = hertz;
-        r.relay = contactor.map_or(0.0, Contactor::heat);
+        let drive = if let Wiring::Drive(d) = &self.wiring { Some(&d.limit) } else { None };
+        r.relay = contactor.map_or(0.0, Contactor::heat) + drive.map_or(0.0, CurrentLimit::heat);
+        r.limiting = drive.is_some_and(CurrentLimit::limiting);
         if self.from.is_some() {
             r.peak = r.peak.max(amps);
         }
@@ -583,6 +522,9 @@ impl MotorStart {
             r.run = Run::Burnt;
         } else if contactor.is_some_and(Contactor::tripped) {
             r.run = Run::Tripped;
+        } else if self.from.is_some() && drive.is_some_and(CurrentLimit::tripped) {
+            r.run = Run::Tripped;
+            self.from = None;
         } else if r.run == Run::Starting && self.omega >= 0.95 * (1.0 - FULL_SLIP) * OMEGA_50 / 2.0 {
             r.run = Run::Running;
             r.started = self.from.map(|t0| self.time - t0);

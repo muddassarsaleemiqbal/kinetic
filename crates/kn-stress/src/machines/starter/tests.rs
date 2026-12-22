@@ -1,7 +1,7 @@
 //! Bench 3's starts against AC-04 to AC-07 and EM-02: each method's first current against its hand figure, a run up
 //! to AC-04's full-load point, and single-phasing tripping the relay.
 
-use super::{Method, MotorStart, Run};
+use super::{FULL_LOAD, Insulation, Method, MotorStart, Run};
 
 /// `true` if `got` is within `tolerance` (a fraction) of `want`.
 fn close(got: f64, want: f64, tolerance: f64) -> bool {
@@ -129,7 +129,9 @@ fn a_lost_phase_trips_the_relay() {
 fn a_jammed_motor_is_saved_by_its_relay_and_burns_out_without_it() {
     let stall = |relay: bool| {
         let mut b = MotorStart::new(Method::Direct);
-        assert!(relay || b.block_relay());
+        if !relay {
+            b.block_relay();
+        }
         b.jam();
         b.start();
         let mut hottest = 0.0_f64;
@@ -189,4 +191,34 @@ fn a_motor_stops_and_starts_again() {
         b.run(12.0);
         assert_eq!(b.reading().run, Run::Running, "{} again", method.name());
     }
+}
+
+/// A shaft jammed behind the VFD: where the line would push five times its full-load current into the motor for good, the
+/// drive takes its frequency down and holds it near half as much again, trips on its overload within three minutes, and the
+/// winding is never past its insulation; freed and started again it runs. With its overload trip off, the held current
+/// burns the motor in the end.
+#[test]
+fn a_drive_holds_a_jammed_motor_to_its_current_limit_and_trips() {
+    let mut b = MotorStart::new(Method::Drive);
+    b.start();
+    b.run(60.0);
+    assert!(b.reading().run == Run::Running && !b.reading().limiting, "{:?}", b.reading());
+    b.jam();
+    let jammed = b.reading().time;
+    b.run(1.0);
+    let held = b.reading();
+    println!("held: {held:?}");
+    assert!(held.limiting && held.amps < 1.7 * FULL_LOAD && held.hertz < 10.0);
+    while b.reading().run != Run::Tripped && b.reading().time < jammed + 200.0 {
+        b.step();
+    }
+    let r = b.reading();
+    println!("tripped {:.0} s after it jammed, winding at {:.0} °C", r.time - jammed, r.winding);
+    assert!(r.run == Run::Tripped && r.insulation != Insulation::Failed, "{r:?}");
+    b.run(1.0);
+    assert!(b.reading().amps < 1e-3);
+    b.jam();
+    b.start();
+    b.run(10.0);
+    assert_eq!(b.reading().run, Run::Running);
 }

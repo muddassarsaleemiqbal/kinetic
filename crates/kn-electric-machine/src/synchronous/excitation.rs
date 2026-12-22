@@ -127,9 +127,15 @@ impl Avr {
     /// Steps it over `dt` with sensed terminal voltage `v`, reactive output `q` and speed `nu` (all per unit), and
     /// returns the field voltage.
     pub fn step(&mut self, v: f64, q: f64, nu: f64, dt: Seconds) -> f64 {
+        self.step_sensing((v, v), q, nu, dt)
+    }
+
+    /// The same where its sensing leads read `v` with `fed` at the leads that power it: a broken sensing lead reads nothing
+    /// while a shunt regulator is still fed.
+    pub fn step_sensing(&mut self, (v, fed): (f64, f64), q: f64, nu: f64, dt: Seconds) -> f64 {
         let s = self.settings;
         let supply = match s.supply {
-            Supply::Shunt => kn_math::det::max(v, 0.0),
+            Supply::Shunt => kn_math::det::max(fed, 0.0),
             Supply::Pmg => kn_math::det::max(nu, 0.0),
         };
         let ceiling = match self.limiter {

@@ -128,9 +128,8 @@ impl Lab {
                 false
             }
             (Act::Weaken, Rig::Motor(m)) => {
-                let gone = m.block_relay();
-                let word = if gone { "its overload relay is gone" } else { "a drive has no overload relay" };
-                word.clone_into(&mut self.note);
+                m.block_relay();
+                "its overload protection is gone".clone_into(&mut self.note);
                 false
             }
             (Act::LosePhase, Rig::Motor(m)) => {
@@ -371,6 +370,28 @@ impl Lab {
                         if on { "the second set's exciter is mended" } else { "the second set's exciter has failed" };
                     word.clone_into(&mut self.note);
                 }
+            }
+            Act::Nail => {
+                if let Some(s) = f.sets_mut().get_mut(1) {
+                    let whole = !s.sensed();
+                    s.sense(whole);
+                    let word = if whole {
+                        "the second set's regulator senses its volts again"
+                    } else {
+                        "the second set's voltage-sensing lead is broken"
+                    };
+                    word.clone_into(&mut self.note);
+                }
+            }
+            Act::Unplug => {
+                let cut = f.line_cut().is_none();
+                f.cut_line(cut.then_some(1));
+                let word = match (self.sharing, cut) {
+                    (Sharing::Droop, _) => "no matter on droop: H for the load-share line",
+                    (Sharing::Line, true) => "the load-share line to the second set is cut",
+                    (Sharing::Line, false) => "the load-share line is joined again",
+                };
+                word.clone_into(&mut self.note);
             }
             Act::Open => f.open(1),
             Act::Sharing => {

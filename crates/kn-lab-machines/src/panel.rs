@@ -133,7 +133,11 @@ fn cold_lines(c: &ColdStart) -> Vec<(String, Tone)> {
 /// Bench 2's lines.
 fn farm_lines(f: &Farm, sharing: Sharing) -> Vec<(String, Tone)> {
     let r = f.reading();
-    let sharing = if sharing == Sharing::Droop { "on droop" } else { "over the load-share line" };
+    let sharing = match (sharing, f.line_cut()) {
+        (Sharing::Droop, _) => "on droop",
+        (Sharing::Line, None) => "over the load-share line",
+        (Sharing::Line, Some(_)) => "their load-share line CUT",
+    };
     let mut out = vec![(
         format!(
             "bench 2, gensets {sharing}: bus {:.3} Hz, {:.3} pu, load {:.0} % of a set",
@@ -155,6 +159,10 @@ fn farm_lines(f: &Farm, sharing: Sharing) -> Vec<(String, Tone)> {
                     (false, Some(Trip::ReversePower)) => "tripped on reverse power,",
                     (false, Some(Trip::LossOfField)) => "tripped on its lost field,",
                     (false, Some(Trip::OutOfStep)) => "tripped out of step,",
+                    (false, Some(Trip::OverVoltage)) => "tripped on too many volts,",
+                    (false, Some(Trip::UnderVoltage)) => "tripped on too few volts,",
+                    (false, Some(Trip::OverFrequency)) => "tripped on overspeed,",
+                    (false, Some(Trip::UnderFrequency)) => "tripped on underspeed,",
                 },
                 s.rpm,
                 s.power / 1e3,
@@ -163,7 +171,7 @@ fn farm_lines(f: &Farm, sharing: Sharing) -> Vec<(String, Tone)> {
                 s.rack,
                 s.boost
             ),
-            match (s.trip, s.closed && s.fuelled && set.excited()) {
+            match (s.trip, s.closed && s.fuelled && set.excited() && set.sensed()) {
                 (Some(_), _) => Tone::Bad,
                 (None, true) => Tone::Good,
                 (None, false) => Tone::Plain,
@@ -357,8 +365,10 @@ pub(crate) fn lines(lab: &Lab) -> Vec<(String, Tone)> {
             "Tab station  Enter key  - = brake  Up Down trouble  J make it happen  F intake flap  T faster"
         }
         Rig::Mounted(_) => "Tab station  Enter key  T throttle  - = load  [ ] mounts  Up Down engine",
-        Rig::Farm(_) => "- = load  Enter synchronise  F force it on  K its fuel  X its field  O open  H sharing",
-        Rig::Motor(_) => "Tab station  Enter start or stop  P lose a phase  J jam  K no overload relay  H slip",
+        Rig::Farm(_) => {
+            "- = load  Enter synchronise  F force it on  K its fuel  X its field  N its sensing lead  O open  H sharing  U cut the line"
+        }
+        Rig::Motor(_) => "Tab station  Enter start or stop  P lose a phase  J jam  K no overload trip  H slip",
         Rig::Workshop(_) => "Tab station  Enter switch  P capacitor  K its switch  J jam  U protector  [ ] push it",
         Rig::Axle(_) => {
             "Tab station  - = accelerator  U unplug  Enter plug in  K spoil pre-charge  J wet the pack  X mend  \

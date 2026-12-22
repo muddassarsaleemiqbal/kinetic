@@ -156,3 +156,53 @@ fn a_set_forced_on_out_of_phase_draws_many_times_its_rating() {
     assert!(most > 3.0 && sets.iter().any(|r| r.closed), "{sets:?}");
     assert!((farm.reading().volts - 1.0).abs() < 0.05, "{:?}", farm.reading());
 }
+
+/// A set alone, its regulator's sensing lead broken: it reads no volts, drives the field to its ceiling, and the bus goes
+/// past a third over before the relay takes the set off and opens its field, which dies away; mended, it builds up again.
+#[test]
+fn a_broken_sensing_lead_sends_the_volts_up_and_the_set_off() {
+    let mut farm = Farm::single().unwrap();
+    farm.set_load(0.3);
+    farm.run(5.0);
+    farm.sets_mut()[0].sense(false);
+    let from = farm.reading().time;
+    let mut most = 0.0_f64;
+    while farm.sets()[0].reading().trip.is_none() && farm.reading().time < from + 20.0 {
+        farm.step();
+        most = most.max(farm.reading().volts);
+    }
+    let after = farm.reading().time - from;
+    println!("{:?} after {after:.2} s, the bus at {most:.2}", farm.sets()[0].reading().trip);
+    assert_eq!(farm.sets()[0].reading().trip, Some(Trip::OverVoltage));
+    assert!(most > 1.3 && after < 3.0, "{most} after {after} s");
+    farm.run(5.0);
+    let r = farm.sets()[0].reading();
+    assert!(!r.closed && r.volts < 0.2, "{r:?}");
+    farm.sets_mut()[0].sense(true);
+    farm.force(0);
+    farm.run(10.0);
+    assert!((farm.reading().volts - 1.0).abs() < 0.02, "{:?}", farm.reading());
+}
+
+/// On two sets sharing a bus over a line at half a set's load each has half of it, whatever their pickups read; the line to
+/// the second cut, both put the frequency right by their own, and the load walks from one to the other until the one is
+/// turned as a motor and its relay takes it off.
+#[test]
+fn a_cut_load_share_line_walks_the_load_onto_one_set() {
+    let mut farm = Farm::new(&[1500.0, 1500.0], 0.04, 2).unwrap();
+    farm.set_sharing(Sharing::Line);
+    farm.set_load(0.5);
+    farm.run(60.0);
+    let [one, two] = [0, 1].map(|k| farm.sets()[k].reading().power);
+    println!("on the line: {:.2} and {:.2} kW at {:.3} Hz", one / 1e3, two / 1e3, farm.reading().hertz);
+    assert!((one - two).abs() < 0.02 * (one + two), "{one}, {two} W");
+    farm.cut_line(Some(1));
+    let from = farm.reading().time;
+    while farm.sets().iter().all(|s| s.reading().trip.is_none()) && farm.reading().time < from + 900.0 {
+        farm.step();
+    }
+    let sets = [0, 1].map(|k| farm.sets()[k].reading());
+    println!("cut: {:?} after {:.0} s", sets.map(|r| r.trip), farm.reading().time - from);
+    assert_eq!(sets[1].trip, Some(Trip::ReversePower));
+    assert!(sets[0].closed && (farm.reading().hertz - 50.0).abs() < 0.5);
+}

@@ -356,3 +356,15 @@ fn bench_four_swaps_the_tractor_for_a_loader_and_locks_its_converter_up() {
     let text: String = crate::panel::lines(&lab).into_iter().map(|(l, _)| l + "\n").collect();
     assert!(text.contains("switched off") && text.contains("cooler blocked"), "{text}");
 }
+
+#[test]
+fn bench_twos_control_wires_break_and_mend() {
+    let mut lab = on(2);
+    assert!(!lab.act(Act::Nail) && lab.note.contains("lead is broken"), "{}", lab.note);
+    assert!(!lab.act(Act::Nail) && lab.note.contains("senses its volts"), "{}", lab.note);
+    lab.act(Act::Unplug);
+    assert!(lab.note.contains("on droop"), "{}", lab.note);
+    lab.act(Act::Sharing);
+    let text: String = crate::panel::lines(&lab).into_iter().map(|(l, _)| l + "\n").collect();
+    assert!(text.contains("line CUT"), "{text}");
+}

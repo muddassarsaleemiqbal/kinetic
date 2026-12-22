@@ -24054,3 +24054,37 @@ outside check that the shares of 2026-12-22 (open and shorted) never had in the 
 diode open, then shorts it. The reading gives the volts a tester would find across the battery.
 
 **Left.** The ripple does not flicker the lamp or whine in a radio: it is above 100 Hz, and the sound waits for its phase.
+
+## 702. A frequency drive holds its motor to its current limit and trips on its overload (`kn_electric_machine::drive::limit`, `machines-electric.md` §3.2) (2026-12-22)
+
+**Context.** Behind bench 3's VFD a jammed motor drew five times its rating for good: nothing protected it, and the design
+asks for 150 % for 60 s.
+
+**Decision.** `CurrentLimit` does what a scalar drive's firmware does, in three parts: past 1.5 of its rating it takes the
+output frequency down, faster the further over, and gives it back at 10 Hz/s; past 2 its voltage goes down at once; and
+a first-order count of the current squared (201 s) trips it at 1.15 squared, a time constant chosen so that from rated
+running 150 % trips in 60 s, IEC 61800-2's duty. A jammed motor sits at 2 Hz on one and a half times its current with
+half as much again of its torque, and the drive trips two and a half minutes after a cold start. `K` on bench 3 now
+switches that trip off too.
+
+**Left.** The hard limit acts from the step after, so the first 4 ms of a dead stop still show several times the rating.
+The drive's heat sink is not a part.
+
+## 703. A generator's voltage and frequency relays, a broken sensing lead and a cut load-share line (`protection::Bounds`, `Avr::step_sensing`, bench 2) (2026-12-22)
+
+**Context.** The design has a broken sensing wire send the volts up to a real over-voltage trip, and a severed load-share
+wire turn a set into a motor. There was no over-voltage relay, the regulator took one voltage for its sense and for its
+supply (so a broken lead starved it instead), and a line could not be cut.
+
+**Decision.**
+
+- **Relays 59, 27 and 81**, each a bound and a time, outside what ISO 8528-5's class G2 lets a load step do: 110 % for
+  10 s or 130 % for 0.1 s, 80 % for 5 s, 112 % for 1 s, 90 % for 5 s. Over-voltage opens the field as well as the breaker,
+  since nothing else brings the volts down.
+- **The sensing lead** is apart from the leads that power the regulator. Broken, a set alone goes past 1.5 of its volts and is
+  off in 0.4 s.
+- **The load-share line** needs a reason to matter: each set's speed pickup now reads 0.03 % off, one high and one low, as
+  no two real ones agree. On the line the sets still share within 0.3 %. A set cut off it puts the frequency right by its
+  own pickup against the other's, and at half load is turned as a motor 71 s later.
+
+**Shown** on bench 2: `N` breaks the second set's sensing lead, `U` cuts its load-share line (`H` for the line).

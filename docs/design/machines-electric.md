@@ -173,7 +173,8 @@ Every starter is a real placed circuit or power-electronic module — no motor s
      scale linearly with `f_out` (`X(f) = (f_out / f_base) X_base`), maintaining rated flux and full torque from near
      zero speed without DOL inrush!
    - **Scalar slip-compensation / flux-vector mode:** Regulates torque-producing current `I_q` directly up to overload
-     limit (`150%` for 60 s).
+     limit (`150%` for 60 s). Built scalar: slip made up (`SlipCompensation`, §613) and the current held by folding the
+     frequency back, with the overload trip (`drive::limit::CurrentLimit`, §702).
    - **Supply-side power conservation:** Draws real active power `P_in = (P_out + P_vfd_loss) / η_vfd` at rectifier power
      factor (`~0.95` displacement PF, flagging harmonic distortion index `THD_I` for generator/capacitor resonance
      checks). Braking energy flows into the DC link; without a braking resistor or regenerative front end, DC-link
@@ -242,6 +243,7 @@ tracks its own synchronous reference frequency `ω_ref` and reference angle `θ_
 
 1. **Brushless exciter & AVR (`voltage_regulator`, IEEE 421.5 simplified AC1A/ST1A):**
    - Senses placed `E-TERM` voltage (`V_sense`; a broken sensing wire drives field to ceiling → real over-voltage trip!).
+     Built (`Avr::step_sensing`, `protection::Bounds`, §703).
    - Under-frequency V/Hz roll-off knee (default `f_knee = 47.5 Hz` on 50 Hz sets): below `f_knee`, voltage reference
      drops proportionally with `f / f_knee` so the engine can recover from heavy block loads without saturating the core
      or stalling.
@@ -266,9 +268,9 @@ tracks its own synchronous reference frequency `ω_ref` and reference angle `θ_
      zero communication wires.
    - **Isochronous load sharing:** Placed analogue/CAN load-share bus averages per-unit load `p̄_pu = (1/N) Σ (P_i / P_rated,i)`
      and biases each governor `Δf_bias,i = K_ls (p̄_pu − P_i / P_rated,i)`, holding exact `50.00 Hz` across all loads; a
-     severed share wire breaks symmetry and makes one set hunt or motor (`reverse power 32` trip).
+     severed share wire breaks symmetry and makes one set hunt or motor (`reverse power 32` trip). Built on bench 2 (§703).
 4. **Protection (`synchronous::protection`, `docs/decisions.md` §592):** each set's relay opens its breaker on reverse power (32), a lost
-   field (40) or a slipped pole (78).
+   field (40), a slipped pole (78), and voltage (59, 27) or frequency (81) out of bounds for too long (§703).
 
 ---
 

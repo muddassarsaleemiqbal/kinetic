@@ -1,7 +1,7 @@
 //! One genset: MECH-06's engine, its alternator through the Norton handoff, its AVR, and the shaft they share.
 
 use kn_couple_machines::{EngineMeter, GeneratorLink, MachineMeter, PowerBalance, Terminal};
-use kn_electric_machine::synchronous::protection::{Protection, Settings, Trip};
+use kn_electric_machine::synchronous::protection::{Bounds, Limits, Protection, Settings, Trip};
 use kn_electric_machine::synchronous::{Avr, SyncMachine};
 use kn_engine::engine::{Engine, Inputs};
 use kn_math::Complex;
@@ -63,11 +63,14 @@ pub struct Set {
     engine_meter: EngineMeter,
     machine_meter: MachineMeter,
     pub(super) balances: (PowerBalance, PowerBalance),
-    /// Its protection relay (reverse power and out of step), and whether its engine has fuel.
-    pub(super) relay: Protection,
+    /// Its protection relays, and whether its engine has fuel.
+    relay: Protection,
+    bounds: Bounds,
     fuelled: bool,
     /// Whether its exciter works.
     excited: bool,
+    /// Whether its regulator's sensing lead is whole.
+    sensed: bool,
     pub(super) reading: SetReading,
 }
 
@@ -120,8 +123,10 @@ impl Set {
             machine_meter: MachineMeter::new(),
             balances: (PowerBalance::default(), PowerBalance::default()),
             relay: Protection::new(Settings::DIESEL),
+            bounds: Bounds::new(Limits::DIESEL),
             fuelled: true,
             excited: true,
+            sensed: true,
             reading: SetReading::default(),
         })
     }
@@ -152,13 +157,15 @@ impl Set {
     /// After the network's step: the machine, the AVR, the engine and the shaft over `dt`, against `frame`.
     pub(crate) fn advance(&mut self, net: &Network<Complex>, frame: (f64, f64), dt: f64) {
         let p = *self.machine.params();
-        let efd = if self.excited { self.avr.efd() } else { 0.0 };
+        // Too high a voltage opens its field's breaker with its own: nothing else would bring it down.
+        let shut = self.trip() == Some(Trip::OverVoltage);
+        let efd = if self.excited && !shut { self.avr.efd() } else { 0.0 };
         let h = Seconds::new(dt);
         self.terminal = self.link.after(net, &mut self.machine, efd, h);
         let (active, reactive) = self.terminal.power();
         let v = self.terminal.voltage() / p.phase_voltage();
         let nu = self.electrical() / p.rated.value();
-        self.avr.step(v, reactive / p.rating.value(), nu, h);
+        self.avr.step_sensing((if self.sensed { v } else { 0.0 }, v), reactive / p.rating.value(), nu, h);
         let rate = RadiansPerSecond::new(self.omega);
         self.machine_meter.record(&self.machine, &self.terminal, rate, RadiansPerSecond::new(frame.1), h);
         let out = self.engine.step(&Inputs { fuel_on: self.fuelled, ..Inputs::warm(self.theta, self.omega, dt, 0.0) });
@@ -178,6 +185,7 @@ impl Set {
         let closed = net.get(self.breaker).is_some_and(Breaker::closed);
         if closed {
             self.relay.step(&p, (&self.terminal.voltages, &self.terminal.currents), h);
+            self.bounds.step(v, nu, h);
         }
         self.reading = SetReading {
             rpm: self.omega * 30.0 / core::f64::consts::PI,
@@ -191,7 +199,7 @@ impl Set {
             lambda: self.engine.lambda,
             delta: self.machine.delta().value().to_degrees(),
             closed,
-            trip: self.relay.tripped(),
+            trip: self.trip(),
             fuelled: self.fuelled,
         };
     }
@@ -216,6 +224,29 @@ impl Set {
     /// Fails its exciter (a blown rotating diode), or mends it.
     pub const fn excite(&mut self, on: bool) {
         self.excited = on;
+    }
+
+    /// Breaks its regulator's voltage-sensing lead, or mends it: broken, it reads no volts and drives its field to the
+    /// ceiling.
+    pub const fn sense(&mut self, whole: bool) {
+        self.sensed = whole;
+    }
+
+    /// Whether that lead is whole.
+    #[must_use]
+    pub const fn sensed(&self) -> bool {
+        self.sensed
+    }
+
+    /// Why its protection opened its breaker, until it is reset.
+    pub(super) fn trip(&self) -> Option<Trip> {
+        self.relay.tripped().or(self.bounds.tripped())
+    }
+
+    /// Resets its relays.
+    pub(super) fn reset(&mut self) {
+        self.relay.reset();
+        self.bounds.reset();
     }
 
     /// Whether its exciter works.

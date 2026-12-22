@@ -142,11 +142,12 @@ pub(super) fn motor_lines(m: &MotorStart) -> Vec<(String, Tone)> {
         ),
         (
             format!(
-                "motor at {:.1} Hz; {:.1} kW and {:.1} A off the line; relay at {:.0} % of its trip{}",
+                "motor at {:.1} Hz; {:.1} kW and {:.1} A off the line; overload at {:.0} % of its trip{}{}",
                 r.hertz,
                 1e-3 * r.line,
                 r.line_amps,
                 100.0 * r.relay,
+                if r.limiting { ", HELD to its current limit" } else { "" },
                 if r.single_phased { ", single-phased" } else { "" }
             ),
             if r.single_phased { Tone::Bad } else { Tone::Plain },

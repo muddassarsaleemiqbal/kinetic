@@ -14,12 +14,17 @@
 //!   its time. It trips as it leaves by the far side, when the two ends come back together and the breaker has least to break.
 //!   The lines stand where the two ends are 120° apart: `R = (X′_d + X_s) / 2 · tan 30°`.
 //!
+//! [`Bounds`] are its relays of voltage and frequency.
+//!
 //! The settings are per unit of the machine's own rating, and estimates in the ranges the guide gives.
 
 use kn_math::Complex;
 use kn_units::Seconds;
 
 use super::machine::{SyncParams, forward};
+
+mod bounds;
+pub use bounds::{Bounds, Limits};
 
 /// Why a generator's protection opened its breaker.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -30,6 +35,14 @@ pub enum Trip {
     LossOfField,
     /// It slipped a pole.
     OutOfStep,
+    /// Its voltage went too high, or stayed high.
+    OverVoltage,
+    /// Its voltage stayed too low.
+    UnderVoltage,
+    /// It ran too fast.
+    OverFrequency,
+    /// It ran too slow for too long.
+    UnderFrequency,
 }
 
 /// A generator protection relay's settings.

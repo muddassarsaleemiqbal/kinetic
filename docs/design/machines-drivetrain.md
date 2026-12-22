@@ -113,7 +113,7 @@ Impulse bounds:        λ_clutch ∈ [−τ_cap · h, +τ_cap · h]
   `kn_couple_machines::DryClutch`, which heats two layered iron faces with the slip and gives the clutch back its faded, glazed and worn
   friction. The iron is ten layers a side in place of the 2-node model: the face runs hundreds of kelvin over its plate in a long slip.
 - **Torsional hub damper:** Two-stage compliant spring-damper (`Compliance` + idle pre-damper stage) between driven
-  plate and spline hub isolates engine firing pulses from gearbox rattle.
+  plate and spline hub isolates engine firing pulses from gearbox rattle. Built (`shaft::HubDamper`, `decisions.md` §613).
 
 ### 2.3 Wet multi-plate clutch (`clutch_wet`), freewheel (`clutch_overrunning`) and limiters (`torque_limiter`)
 
