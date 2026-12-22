@@ -79,6 +79,9 @@ pub struct GroundTyre {
     /// The rows of a wall it is driven into and of a kerb against its side (`super::ledge`), once it has met one.
     #[serde(default)]
     upright: [Option<ExternalRowId>; 2],
+    /// The row of the walls of the rut it stands in (`super::walls`), once it has sunk into one.
+    #[serde(default)]
+    pub(super) walls: Option<ExternalRowId>,
 }
 
 /// A road that is nowhere: the tyre's rows idle on it.
@@ -109,7 +112,8 @@ impl GroundTyre {
         let pose = world.pose(wheel).ok_or(JointError::NoSuchBody)?;
         let side = RowSide::Body { body: wheel, force: DVec3::X, point: pose.position, moment: DVec3::ZERO };
         let resist = world.add_external_row(&[side], ExternalKind::Bounded { cap: 0.0, slope: 0.0, rate: 0.0 })?;
-        Ok(Self { tyre, id, sub: 0, resist, way: 1.0, found: None, stood: None, bore: 0.0, upright: [None; 2] })
+        let (way, upright) = (1.0, [None; 2]);
+        Ok(Self { tyre, id, sub: 0, resist, way, found: None, stood: None, bore: 0.0, upright, walls: None })
     }
 
     /// The tyre.
@@ -270,7 +274,9 @@ impl GroundTyre {
         let touching = self.tyre.prepare_held(world, &plane, cap);
         let resist = if self.tyre.state.touching { resist } else { 0.0 };
         self.muddied(world, on_soil.then_some((ground, centre)), w.dot(axle));
+        let sunk = if onto.is_some() { depth } else { 0.0 };
         touching
+            && self.walled(world, &found, right, sunk)
             && world.set_external_row_sides(self.resist, &side)
             && world.set_external_row(self.resist, hold(resist))
     }

@@ -344,6 +344,7 @@ K_pc = (N_c − tan φ) cos² φ,     K_pγ = (2 N_γ / tan φ + 1) cos² φ
   `R_b` vanishes naturally.
 - **Lateral bulldozing (rut-wall tramlining):** Applying the same passive wedge over contact length `l` and embedded
   sidewall height `z_side` resists lateral motion out of deep ruts and governs crawler skid-steering yaw resistance.
+  Built for tyres too (decisions §802): a sunk wheel's walls hold it from the side.
 
 ### 3.5 Soil types and published parameter table
 

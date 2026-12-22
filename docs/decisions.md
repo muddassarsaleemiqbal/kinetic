@@ -26014,3 +26014,16 @@ own ice (`Stretch::bridge`) reached nothing that drives.
 - `Drainage::wait` does both, minute by minute; `Works::wait` adds the wells; `Skip` in the weather lab now passes over its site.
 - **Left:** a skip washes no soil and digs no rills; water in the higher of two pits that share one rim moves to the lower first; snow does not drift in it.
 
+## 802. A rut's walls hold the wheel that stands in it (`terrain.md` §3.4) (2026-12-22)
+
+`kn_terrain_contact::bulldozing` held a crawler's shoes from the side and nothing held a tyre: one sunk to its rim slid out of its rut as if the ground were flat, and a sunk front wheel steered by its
+tread alone.
+
+- A bounded row on the wheel, along its axle, holds up to the passive wedge of bank its sunk sidewall would have to shove up (`tyre_rows/ground/walls.rs`). Yoshida and Ishigami (2004) add Hegedus's
+  resistance to the tread's shear just so, and it follows a wheel steered up to 16° on loose soil.
+- The sidewall is round, so the wedge is taken over the chord it is in the ground for, a parabola deep: two thirds of the cohesive part and eight fifteenths of the frictional.
+- The wall counts to the ground as it first lay and not to the berm over it, which is loose. Under 5 mm it holds nothing.
+- A pickup's tyre 50 mm deep in loam under 6 kN: the wall adds 1.5 kN to its 3.5 kN of shear.
+- **Left:** the wedge in front of the tread. Bekker's compaction resistance alone gives the rolling resistance the tests hold tyres to (TY-06), and no measurement we have
+  splits the two for a pneumatic tyre; a locked wheel ploughs up nothing either.
+
