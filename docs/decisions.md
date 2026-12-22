@@ -24679,3 +24679,31 @@ still needs the bicycle model's steer to 0.6 %, once the hand sum has the trail 
 which is the same `C_α a / 3` seen from the other side. Leaning 4° it rolls back up by 62 N·m, as by hand. It wears 1.20
 and 1.78 mm on its two halves, 0.598 of it where 0.598 of the load is, and pulls 46 N after. A disc at 600 °C gives the
 tyre what the rim loses to a millionth, and takes its gas 55 K up.
+
+## 746. A tyre climbs a kerb as its contour meets it, and a wall stops it (`tyres.md` §5.1) (2026-12-22)
+
+**Context.** Schmeitz's tandem cams stood in `kn-tyre` (§174) for the flat bench alone. In the world a tyre read the ground
+under its own patch, so a kerb was not there until the wheel's middle had passed its edge, and then all of it was. At 15
+km/h a 10 cm kerb gave a quarter car 50 kN in one step, where the cams give 10, and nothing at all stopped a wheel at a
+cliff.
+
+**Decision** (`tyre_rows/ground/ledge.rs`).
+
+- **What the cams roll over:** the terrain's cells along each of the tread's four lanes, straight between their middles, with
+  a face at two cells' border where the drop there is over 15 mm and twice the drops beside it. Heights are read off the
+  field's slope, so a hillside has no steps. `tyres.md` wanted kerbs from road meshes, since a cell smears a face to 38°;
+  telling a face from a slope does without them, but puts a kerb on the 125 mm grid.
+- **The lanes** carry side by side as springs. One of four on a kerb carries a quarter of what the whole would.
+- **The road it feels** stands so that the push up is the tyre's spring's at the cams' height and the push back is that times
+  their slope, as Schmeitz defines the two.
+- **Hard ground only.** Soil's cells count no higher than the tyre's floor in it. A kerb met from soft ground is climbed all
+  the same, and leaves no rut.
+- **Walls:** a face over four fifths of the wheel's radius high pushes the wheel back along its heading by its own spring, as
+  far as its outline is into it. The tenth of critical damping there is an estimate.
+
+Even ground goes the way it did, bit for bit. Left out: a kerb rubbed along or slid into sideways, which lifts the tyre and
+does not trip it; a rim bent by a wall; and the cams' constants are still not checked against Schmeitz's text (§174).
+
+**Test (TY-07).** The quarter car at 15 km/h over the terrain's kerb: 10.14 kN up and 5.87 back, against 10.19 and 5.40 for the
+same cams over an exact kerb at 100 kHz, the most in a step 1.9. It meets the kerb 26 cm before its middle does. Pushed at
+3 kN into a wall it stops squeezed on it by what 3 kN squeezes it.

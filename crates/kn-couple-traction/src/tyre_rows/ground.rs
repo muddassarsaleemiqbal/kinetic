@@ -19,6 +19,7 @@
 //!   (Bekker 1956; Wong 2008, eq. 2.49), `s` the depth that ground already yielded
 //!   ([`kn_terrain::compaction_ahead`]), so a tyre in its leader's rut pays only for what it presses deeper.
 //!
+//! - **Kerbs and ledges** of hard ground: the tyre climbs them as its contour meets them, and a wall stops it (`ledge`).
 //! - **Snow**: the weather's cover ahead adds the work of packing it to that row (`snow`), and lies packed behind.
 //!
 //! After the step, where the soil yielded under it, the tyre commits its rut: its patch is pressed to the tyre's
@@ -30,7 +31,10 @@
 mod climb;
 #[cfg(test)]
 mod damped;
+#[cfg(test)]
+mod kerb;
 mod lanes;
+mod ledge;
 mod press;
 mod rut;
 mod snow;

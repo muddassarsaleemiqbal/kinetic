@@ -58,10 +58,7 @@ pub fn sample(world: &World, q: &PatchQuery) -> PatchSample {
     let width = q.width.min(q.length);
     let unit_weight = PascalsPerMeter::new(soil.bank_density.value() * GRAVITY);
     let footing = Footing::new(q.width, q.length);
-    let clearance = world
-        .strata(middle)
-        .map_or(0, |s| s.soil_depth() - (world.original_units(middle) - world.solid_units(middle)).max(0))
-        .max(world.fill_units(middle));
+    let clearance = soil_units(world, middle);
     let water = patch.and_then(|p| p.puddle_nm(middle)).map_or(0.0, |nm| f64::from(nm) * 1e-9);
     let snow = patch.and_then(|p| p.snow_mm(middle)).map_or(0.0, |mm| f64::from(mm) * 1e-3);
     let class = if clearance <= 0 {
@@ -111,6 +108,19 @@ pub fn sample(world: &World, q: &PatchQuery) -> PatchSample {
         },
         slip_sinkage_k: slip_sinkage_k(kind).unwrap_or(0.0),
     }
+}
+
+/// How much soil lies between the bank's top at `cell` and the bedrock, in 40 µm units: nothing, or less, on rock and paving.
+fn soil_units(world: &World, cell: CellPos) -> i64 {
+    let cut = (world.original_units(cell) - world.solid_units(cell)).max(0);
+    world.strata(cell).map_or(0, |s| s.soil_depth() - cut).max(world.fill_units(cell))
+}
+
+/// How much soil lies between the bank's top at `cell` and the bedrock: none on rock and paving, which hold a contact without
+/// giving way.
+#[must_use]
+pub fn soil_left(world: &World, cell: CellPos) -> Meters {
+    Meters::new(units_m(soil_units(world, cell).max(0)))
 }
 
 /// The weather's film on the patch (`kn-couple-weather`): its water and ice, m, lie on hard ground only; its

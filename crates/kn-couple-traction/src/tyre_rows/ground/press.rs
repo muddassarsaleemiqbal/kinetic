@@ -3,9 +3,11 @@
 
 use kn_math::DVec3;
 use kn_physics::{BodyId, ExternalKind, ExternalRowId, JointError, JointId, RowSide, World};
-use kn_terrain::{cell_middle, compaction_ahead, crossed, ground_ahead, ground_points, plane_height, sample, virgin};
+use kn_terrain::{
+    GroundPoint, cell_middle, compaction_ahead, crossed, ground_ahead, ground_points, plane_height, sample, virgin,
+};
 use kn_terrain_contact::{ContactOwner, MAX_SAMPLES, PatchQuery, PatchSample, SurfaceClass};
-use kn_terrain_world::{CELL, CellPos, UNIT, World as Ground};
+use kn_terrain_world::{CELL, CellPos, GRAVITY, UNIT, World as Ground};
 use kn_tyre::brush::Savkoor;
 use kn_tyre::patch::half_length;
 use kn_tyre::road::road_grip;
@@ -14,14 +16,20 @@ use kn_tyre::thermal::Tread;
 use kn_tyre::wet::{drag, drainage, grip, hydroplaning_speed};
 use kn_units::{Meters, MetersPerSecond, Newtons, Pascals};
 
+use super::super::wheel::IDLE_NORMAL;
 use super::super::{ASPHALT_MODULUS, ASPHALT_POISSON, Around, Life, Plane, Road, RoadPoint, Soil, Tyre};
 use super::climb::climbed;
 use super::lanes::rested;
+use super::ledge::{Wheel, felt};
 use super::support::{carried, finished, soft};
 use crate::decks::{Laid, Tread as Shoe};
 
 /// The tread of a tyre with no life of its own: a car tyre's 8 mm, new (`kn_tyre::wet`).
 const NEW_TREAD: Tread = Tread::new(Meters::new(0.008), 1.0);
+
+/// The damping of a tyre squeezed on a wall, over critical for the mass its push would carry: an estimate, for its rubber's
+/// own loss and its tread's rubbing on the wall.
+const WALL_DAMPING: f64 = 0.1;
 
 /// Water deeper than this stands on the road rather than in its texture, m (`tyres.md` §4.2: grooves drain freely below
 /// it).
@@ -44,6 +52,9 @@ pub(super) struct Found {
     pub over: f64,
     /// The load the soil carried, newtons (infinite where it holds whatever it is given).
     pub cap: f64,
+    /// Whether it rides on a ledge of hard ground, whatever lies under its middle (`super::ledge`).
+    #[serde(default)]
+    pub ledge: bool,
 }
 
 /// A pneumatic tyre on a wheel, standing on the terrain's ground.
@@ -63,6 +74,9 @@ pub struct GroundTyre {
     /// The load it has stood under over the last second or so, N (`crate::dig`).
     #[serde(default)]
     pub(super) bore: f64,
+    /// The row of a wall it is driven into (`super::ledge`), once it has met one.
+    #[serde(default)]
+    wall: Option<ExternalRowId>,
 }
 
 /// A road that is nowhere: the tyre's rows idle on it.
@@ -93,7 +107,7 @@ impl GroundTyre {
         let pose = world.pose(wheel).ok_or(JointError::NoSuchBody)?;
         let side = RowSide::Body { body: wheel, force: DVec3::X, point: pose.position, moment: DVec3::ZERO };
         let resist = world.add_external_row(&[side], ExternalKind::Bounded { cap: 0.0, slope: 0.0, rate: 0.0 })?;
-        Ok(Self { tyre, id, sub: 0, resist, way: 1.0, found: None, stood: None, bore: 0.0 })
+        Ok(Self { tyre, id, sub: 0, resist, way: 1.0, found: None, stood: None, bore: 0.0, wall: None })
     }
 
     /// The tyre.
@@ -129,7 +143,7 @@ impl GroundTyre {
     /// How deep the floor it stands on lies under the virgin ground this step.
     #[must_use]
     pub fn sinkage(&self) -> Meters {
-        let z = self.found.map_or(0.0, |f| f.datum - f.plane.road.point.y);
+        let z = self.found.filter(|f| !f.ledge).map_or(0.0, |f| f.datum - f.plane.road.point.y);
         Meters::new(z.max(0.0))
     }
 
@@ -166,10 +180,9 @@ impl GroundTyre {
         let right = forward.cross(DVec3::Y);
         // It turns about only when its centre moves at least a 40 µm unit back the other way in a step, as a rolling
         // rigid wheel does (`kn-couple-terrain`'s shoe): slower than that the ground cannot tell it moved.
-        let moved = (v + w.cross(centre - pose.position)).dot(forward) * world.settings().step.value();
+        let moved = v.dot(forward) * world.settings().step.value();
         self.way *= if moved * self.way <= -UNIT.value() { -1.0 } else { 1.0 };
-        let size = self.tyre.size;
-        let pressure = Pascals::new(self.tyre.pressure);
+        let (size, pressure) = (self.tyre.size, Pascals::new(self.tyre.pressure));
         let deflection = size.spring.deflection(Newtons::new(self.tyre.state.spring), pressure);
         let half = half_length(size.free, deflection, size.construction).value();
         let length = (2.0 * half).max(CELL.value());
@@ -213,8 +226,14 @@ impl GroundTyre {
             depth = finished(layers(depth), &soft, most, depth);
         }
         let floor = datum - depth;
-        let point = DVec3::new(centre.x, floor, centre.z);
-        let soil = (found.surface_class != SurfaceClass::Rigid).then_some(Soil {
+        let slopes = [field(ground, low, forward), field(ground, low, right)];
+        let Some(ledge) = self.ledge(world, ground, (centre, forward, right), (&query, slopes, floor)) else {
+            return false;
+        };
+        let level = (DVec3::new(centre.x, floor, centre.z), DVec3::from_array(ground_is.normal));
+        let (point, normal) = ledge.unwrap_or(level);
+        let onto = onto.filter(|_| ledge.is_none());
+        let soil = (found.surface_class != SurfaceClass::Rigid && ledge.is_none()).then_some(Soil {
             shear: found.shear,
             class: found.surface_class,
             unit_weight: found.bearing.unit_weight,
@@ -222,7 +241,7 @@ impl GroundTyre {
         let grip = if soil.is_none() { self.on_rock(&found, v.dot(forward)) } else { 1.0 };
         let road = RoadPoint {
             point,
-            normal: DVec3::from_array(ground_is.normal),
+            normal,
             grip,
             sliding: Savkoor::DRY,
             young: Pascals::new(ASPHALT_MODULUS),
@@ -231,8 +250,8 @@ impl GroundTyre {
             on: None,
         };
         let plane = Plane { road };
+        // The floor runs on along the ground's slope to the ground ahead.
         let (cap, resist) = if let Some(onto) = &onto {
-            // The floor runs on along the ground's slope to the ground ahead.
             let under = |cell, _| plane_height((point, ground_is.normal), cell_middle(cell));
             let resist = compaction_ahead(ground, onto, tread, under).value();
             (carried(layers(depth), &soft, most), resist)
@@ -241,11 +260,9 @@ impl GroundTyre {
         };
         let resist = resist + self.cover(ground, (ahead, right), (found.water_depth, v.dot(forward)));
         self.stood = onto.is_some().then_some(depth);
-        let count = f64::from(u32::try_from(points.len().max(1)).unwrap_or(1));
-        let over = points.iter().map(|p| p.datum.value() - p.lay.value()).sum::<f64>() / count;
-        self.found = Some(Found { sample: found, query, plane, datum, over, cap });
+        let over = trodden(&points);
+        self.found = Some(Found { sample: found, query, plane, datum, over, cap, ledge: ledge.is_some() });
         // The compaction resists along the ground.
-        let normal = DVec3::from_array(ground_is.normal);
         let along = (forward - normal * normal.dot(forward)).normalize_or(forward);
         let side = [RowSide::Body { body: wheel, force: along, point: centre, moment: DVec3::ZERO }];
         let touching = self.tyre.prepare_held(world, &plane, cap);
@@ -254,6 +271,56 @@ impl GroundTyre {
         touching
             && world.set_external_row_sides(self.resist, &side)
             && world.set_external_row(self.resist, hold(resist))
+    }
+
+    /// The plane it rides on where it is on a ledge of `ground`, by a point and its normal, and the row of any wall it is
+    /// against set (`super::ledge`): the wheel's middle, its heading and right, its patch's `query`, the field's `slopes`
+    /// along and across and its `floor` in the soil. `None` if the world refused the row.
+    fn ledge(
+        &mut self,
+        world: &mut World,
+        ground: &Ground,
+        (centre, forward, right): (DVec3, DVec3, DVec3),
+        (query, slopes, floor): (&PatchQuery, [f64; 2], f64),
+    ) -> Option<Option<(DVec3, DVec3)>> {
+        // The cams stand apart as the patch is long under the tyre's nominal load (§174).
+        let size = self.tyre.size;
+        let nominal = size.spring.deflection(size.load.nominal_load, size.placard);
+        let half = half_length(size.free, nominal, size.construction);
+        let rides = Wheel { centre, forward, right, free: size.free.value(), half };
+        let lanes = [0, 1, 2, 3].map(|k| query.sample_offsets.get(k).map_or(0.0, |o| o.1.value()));
+        let felt = felt(ground, &rides, lanes, (slopes, floor));
+        self.stops(world, &rides, felt.wall).then(|| felt.road.map(|road| rides.plane(road, slopes)))
+    }
+
+    /// Sets the row of the wall the wheel `rides` into by `into` (`super::ledge`): its tyre pushes back as hard as it does on
+    /// the road, squeezed as far. False if the world refused it.
+    fn stops(&mut self, world: &mut World, rides: &Wheel, into: f64) -> bool {
+        if into == 0.0 && self.wall.is_none() {
+            return true;
+        }
+        let side = [RowSide::Body {
+            body: self.tyre.wheel,
+            force: rides.forward * -into.signum(),
+            point: rides.centre,
+            moment: DVec3::ZERO,
+        }];
+        if self.wall.is_none() {
+            self.wall = world.add_external_row(&side, IDLE_NORMAL).ok();
+        }
+        let Some(row) = self.wall else { return false };
+        let spring = self.tyre.size.spring;
+        let (pressure, depth) = (Pascals::new(self.tyre.pressure), Meters::new(into.abs()));
+        let stiffness = spring.stiffness(pressure) + if spring.bottomed(depth) { spring.rim } else { 0.0 };
+        let load = if into == 0.0 { 0.0 } else { spring.force(depth, pressure).value() };
+        let kind = ExternalKind::Compliant {
+            stiffness,
+            damping: 2.0 * WALL_DAMPING * libm::sqrt(stiffness * load / GRAVITY),
+            position: -load / stiffness,
+            least: 0.0,
+            most: if into == 0.0 { 0.0 } else { f64::INFINITY },
+        };
+        world.set_external_row_sides(row, &side) && world.set_external_row(row, kind)
     }
 
     /// The share of the reference road's grip rock and paving hold under the weather's film, the wheel's middle going at
@@ -338,6 +405,12 @@ impl GroundTyre {
             sample_count: u8::try_from(MAX_SAMPLES).unwrap_or(u8::MAX),
         }
     }
+}
+
+/// How far over the ground as it first lay the virgin datum of `points` stands, m, in the mean ([`Found::over`]).
+fn trodden(points: &[GroundPoint]) -> f64 {
+    let count = f64::from(u32::try_from(points.len().max(1)).unwrap_or(1));
+    points.iter().map(|p| p.datum.value() - p.lay.value()).sum::<f64>() / count
 }
 
 /// The field's own slope along the level direction `toward` at `at`: the ground as it lay before any tool or wheel cut

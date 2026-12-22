@@ -80,8 +80,9 @@ impl GroundTyre {
     /// The rut's own edits ([`Self::commits`]).
     fn rut(&mut self, world: &World, ground: &Ground) -> Vec<Edit> {
         self.bore = standing_load(self.bore, self.tyre.state.load, world.settings().step.value());
-        let Some(found) =
-            self.found.filter(|f| f.sample.surface_class != SurfaceClass::Rigid && self.tyre.state.touching)
+        let Some(found) = self
+            .found
+            .filter(|f| f.sample.surface_class != SurfaceClass::Rigid && !f.ledge && self.tyre.state.touching)
         else {
             // Clear of the soil it climbs from nothing: it comes down on the ground as it finds it.
             self.stood = None;
