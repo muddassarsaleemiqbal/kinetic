@@ -23,6 +23,7 @@ use crate::machines::hydrostat::{turning, work};
 use crate::machines::plumbed::Plumbed;
 use crate::machines::specs::four_five;
 use crate::save::part;
+use crate::seen::Moving;
 use crate::terrain::trench::{BUCKET, Carrier, Excavator, LIP, POURING, STAND, start, wielded};
 use crate::traction::crawler::{Undercarriage, near, set_down};
 use crate::traction::excavator::machine::SPEC;
@@ -347,6 +348,10 @@ impl Carrier for Digger {
         }
         let reading = self.read(world);
         self.gauge.lock().unwrap_or_else(PoisonError::into_inner).reading = reading;
+    }
+
+    fn show(&self, world: &World, out: &mut Moving) {
+        out.tracks.push(self.kept.tracks.seen(world));
     }
 
     fn describe(&self) -> String {

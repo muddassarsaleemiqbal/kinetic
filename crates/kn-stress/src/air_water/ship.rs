@@ -12,6 +12,7 @@ use kn_units::Meters;
 
 use super::crew::{Count, Crew, Scene, Sea, Step};
 use super::scene::FleetSplit;
+use super::seen::Seen;
 use super::vessel::{Plant, SIZE, Ship};
 use crate::hash::Hasher;
 use crate::save::part;
@@ -88,6 +89,10 @@ impl Crew for Ships {
         }
         split.water = started.elapsed().as_secs_f64() * 1e3;
         split
+    }
+
+    fn show(&self, world: &World, out: &mut Seen) {
+        self.ships.iter().for_each(|s| s.show(world, out));
     }
 
     fn hash(&self, _: &World, h: &mut Hasher) {

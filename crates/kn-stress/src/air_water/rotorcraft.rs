@@ -18,6 +18,7 @@ use super::crew::{Count, Crew, Scene, Step};
 use super::fleet::SEED;
 use super::heli::{Helicopter, Role};
 use super::scene::FleetSplit;
+use super::seen::{Seen, rotor};
 use crate::hash::Hasher;
 use crate::save::part;
 
@@ -122,6 +123,10 @@ impl Crew for Rotorcraft {
             h.fly(world, &medium, along * u + across * side + DVec3::Y * up, (0.0, (&wash, 2 * index)));
         }
         FleetSplit { water: started.elapsed().as_secs_f64() * 1e3, ..FleetSplit::default() }
+    }
+
+    fn show(&self, world: &World, out: &mut Seen) {
+        out.sweeps.extend(self.craft.iter().flat_map(|(h, _)| [&h.main, &h.tail]).filter_map(|m| rotor(world, m)));
     }
 
     fn hash(&self, _: &World, h: &mut Hasher) {

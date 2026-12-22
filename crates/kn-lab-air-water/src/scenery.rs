@@ -155,7 +155,8 @@ pub(crate) fn lay(
         let road = (DVec3::new(origin.x + 200.0, -0.3, near), DVec3::new(origin.x + 460.0, 0.0, far));
         slab(&mut commands, (&mut meshes, &mut materials), road, Color::srgb(0.32, 0.32, 0.3));
         for ([a, b], depth) in waters() {
-            let span = (DVec3::new(origin.x + a, -0.02, near), DVec3::new(origin.x + b, depth, far));
+            // A little past the road's sides, or its sides and the road's would lie in one plane.
+            let span = (DVec3::new(origin.x + a, -0.02, near - 0.02), DVec3::new(origin.x + b, depth, far + 0.02));
             slab(&mut commands, (&mut meshes, &mut materials), span, Color::srgb(0.25, 0.38, 0.5));
         }
     }

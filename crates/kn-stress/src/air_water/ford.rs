@@ -17,6 +17,7 @@ use kn_units::{
 use super::boat::GRAVITY;
 use super::fleet::PER_FRAME;
 use super::truck::{CRUISE, Truck, Underfoot};
+use crate::seen::Roll;
 
 /// The ford along the road: where its near bank starts and its far bank ends, m, the banks' length, m, its depth at
 /// the middle, m, and its flow across the road, m/s. Its surface is level with the road.
@@ -158,6 +159,12 @@ impl Ford {
         for electrics in &mut self.electrics {
             electrics.step(&self.world, dt * f64::from(PER_FRAME));
         }
+    }
+
+    /// The trucks' wheels as they stand and turn.
+    #[must_use]
+    pub fn wheels(&self) -> Vec<Roll> {
+        self.trucks.iter().flat_map(|t| t.seen(&self.world)).collect()
     }
 
     /// The trucks' readouts, the stock one first.

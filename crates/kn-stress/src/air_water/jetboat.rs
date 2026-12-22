@@ -6,8 +6,9 @@
 
 use kn_hydro::waterjet::bucket_thrust;
 use kn_hydro::waterjet::pump::{Intake, Pump, Running};
-use kn_math::{DVec3, det};
-use kn_physics::World;
+use kn_hydro::{BSeries, Screw};
+use kn_math::{DQuat, DVec3, det};
+use kn_physics::{Pose, World};
 use kn_units::{
     CubicMetersPerSecond, KilogramsPerCubicMeter, Meters, MetersPerSecond, Pascals, Radians, RadiansPerSecond, Seconds,
 };
@@ -15,6 +16,7 @@ use kn_units::{
 use super::boat::{Boat, Class, SEA};
 use super::crew::Scene;
 use super::fleet::{PER_FRAME, STEPS};
+use super::seen::{Sweep, screw};
 use kn_couple_air_water::Swell;
 
 /// The pump: 0.8 m³/s through a 0.25 m nozzle at 110 rad/s, whose 16.3 m/s jet and its losses ask for 13.8 m of head.
@@ -37,6 +39,9 @@ const ENGINE: (f64, f64, f64, f64, f64) = (260e3, 2_200.0, 135.0, 400.0, 6.0);
 const MOUTH: f64 = 0.3;
 /// Standard air pressure and sea water's vapour pressure at 15 °C, Pa.
 const PRESSURES: (Pascals, Pascals) = (Pascals::new(101_325.0), Pascals::new(1_671.0));
+/// The nozzle's length as drawn, m, and how far the bucket swings on its hinge to turn the jet right down, rad.
+const NOZZLE: f64 = 0.5;
+const RAISED: f64 = 1.4;
 /// How fast the bucket swings, rad/s: about two seconds over.
 const SWING: f64 = 1.2;
 
@@ -48,8 +53,9 @@ pub struct JetBoat {
     pub reversed: bool,
     bucket: f64,
     thrust: f64,
-    /// The pump's shaft speed, rad/s, and what the pump did last.
+    /// The pump's shaft speed, rad/s, its angle, rad, and what the pump did last.
     shaft: f64,
+    turned: f64,
     pump: Running,
 }
 
@@ -83,7 +89,16 @@ impl JetBoat {
         if let Some(boat) = &mut boat {
             boat.drives.clear();
         }
-        Self { scene, boat, reversed: false, bucket: 0.0, thrust: 0.0, shaft: 0.0, pump: Running::default() }
+        Self {
+            scene,
+            boat,
+            reversed: false,
+            bucket: 0.0,
+            thrust: 0.0,
+            shaft: 0.0,
+            turned: 0.0,
+            pump: Running::default(),
+        }
     }
 
     /// Drops or lifts the bucket.
@@ -105,7 +120,8 @@ impl JetBoat {
                 let way = MetersPerSecond::new(v.dot(ahead));
                 let size = boat.class.size();
                 // Just over the keel at the transom, over calm water at y 0.
-                let stern = pose.position + pose.rotation * DVec3::new(-0.5 * size.x, 0.15 - 0.5 * size.y, 0.0);
+                let at = boat.class.amidships() + DVec3::new(-0.5 * size.x, 0.15 - 0.5 * size.y, 0.0);
+                let stern = pose.transform_point(at);
                 let intake = Intake {
                     density: KilogramsPerCubicMeter::new(SEA),
                     pressures: PRESSURES,
@@ -118,6 +134,7 @@ impl JetBoat {
                 let pull = det::min(power / det::max(self.shaft, 1.0), most);
                 let engine = det::clamp(droop * (governed - self.shaft), 0.0, pull);
                 self.shaft = det::max(self.shaft + (engine - self.pump.torque.value()) * dt / inertia, 0.0);
+                self.turned = (self.turned + self.shaft * dt).rem_euclid(core::f64::consts::TAU);
                 let wet = KilogramsPerCubicMeter::new(SEA * intake.wet);
                 self.thrust = bucket_thrust(wet, PUMP.nozzle, self.pump.flow, way, Radians::new(self.bucket)).value();
                 world.apply_force(boat.body(), ahead * self.thrust, stern);
@@ -136,6 +153,46 @@ impl JetBoat {
     #[must_use]
     pub fn place(&self) -> Option<DVec3> {
         Some(self.world().pose(self.boat.as_ref()?.body())?.position)
+    }
+
+    /// What of the jet the boat's own body does not show, as boxes (size, m, and place): the nozzle's two walls, top and bottom through
+    /// the transom, and the bucket on its hinge over them.
+    #[must_use]
+    pub fn parts(&self) -> Vec<(DVec3, Pose)> {
+        let Some(out) = self.nozzle() else { return Vec::new() };
+        let (bore, wall) = (PUMP.nozzle.value(), 0.03);
+        let side = |up: f64| {
+            let at = Pose::at(DVec3::new(0.0, up * 0.5 * (bore + wall), 0.0));
+            (DVec3::new(NOZZLE, wall, bore + 2.0 * wall), out.compose(&at))
+        };
+        // The bucket: a back plate a bore behind its hinge over the nozzle, and two cheeks to it, up out of the jet and swinging down.
+        let high = 0.8 * bore;
+        let hinge = DVec3::new(-0.3 * NOZZLE, high, 0.0);
+        let swing = out.compose(&Pose::new(hinge, DQuat::from_rotation_z((self.bucket / DOWN - 1.0) * RAISED)));
+        let reach = 1.8 * bore;
+        let back = (DVec3::new(wall, 1.6 * bore, 1.5 * bore), swing.compose(&Pose::at(DVec3::new(-reach, -high, 0.0))));
+        let cheek = |z: f64| {
+            let at = Pose::at(DVec3::new(-0.5 * reach, -0.5 * high, z * 0.75 * bore));
+            (DVec3::new(reach, 1.4 * bore, wall), swing.compose(&at))
+        };
+        vec![side(1.0), side(-1.0), back, cheek(1.0), cheek(-1.0)]
+    }
+
+    /// The pump's rotor in the nozzle, turning as fast as its shaft.
+    #[must_use]
+    pub fn sweep(&self) -> Option<Sweep> {
+        let shaft = self.nozzle()?;
+        let bore = PUMP.nozzle.value();
+        let wheel = BSeries { diameter: Meters::new(bore), pitch_ratio: 1.2, area_ratio: 0.7, blades: 4 };
+        Some(screw(Screw::Open(wheel), shaft, self.turned, self.shaft))
+    }
+
+    /// The nozzle's middle, half of it out of the transom just over the keel, its own `x` ahead.
+    fn nozzle(&self) -> Option<Pose> {
+        let boat = self.boat.as_ref()?;
+        let size = boat.class.size();
+        let at = boat.class.amidships() + DVec3::new(-0.5 * size.x - 0.25 * NOZZLE, 0.15 - 0.5 * size.y, 0.0);
+        Some(self.world().pose(boat.body())?.compose(&Pose::at(at)))
     }
 
     /// What it shows.

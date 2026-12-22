@@ -23,6 +23,7 @@ use kn_units::{Kilograms, KilogramsPerCubicMeter, Meters, Radians, Seconds};
 use super::{Machine, Site};
 use crate::Hasher;
 use crate::save::part;
+use crate::seen::{Crawling, Moving};
 use kn_couple_terrain::{Blade, Shoe};
 
 /// 40 µm units in a metre.
@@ -162,6 +163,10 @@ impl Machine for Dozer {
     fn load_state(&mut self, bytes: &[u8]) -> Result<(), String> {
         *self = part::read(bytes, "a dozer")?;
         Ok(())
+    }
+
+    fn show(&self, _: &World, out: &mut Moving) {
+        out.tracks.extend(Crawling::of(self.body, &self.shoes));
     }
 
     fn hash(&self, h: &mut Hasher) {

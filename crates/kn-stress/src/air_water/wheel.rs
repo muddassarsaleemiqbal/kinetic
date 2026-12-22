@@ -1,12 +1,14 @@
 //! A wheel of AW4's trucks and AW5's aircraft: a spring and damper from its mount to the ground, and its tyre's brush across the
 //! road (`kn_tyre::brush`, after Pacejka, *Tire and Vehicle Dynamics*, 3rd ed., 2012, §3.2) with the drive along it,
 //! both inside the friction circle of its load. The wheel has no body of its own: it rolls at the road's speed, so the
-//! drive is a force at the patch and the tyre's slip is its slip angle alone.
+//! drive is a force at the patch and the tyre's slip is its slip angle alone. It keeps how far it has rolled, for a drawing ([`Wheel::seen`]).
 
-use kn_math::{DVec3, det};
+use kn_math::{DQuat, DVec3, det};
 use kn_physics::{BodyId, Pose, World};
 use kn_tyre::brush::{Brush, Slip};
 use kn_units::{Meters, MetersPerSecond, Newtons};
+
+use crate::seen::Roll;
 
 /// A wheel's spring and tyre.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -17,14 +19,17 @@ pub struct Strut {
     pub radius: f64,
     /// The tyre's slip and cornering stiffnesses, N per unit slip, and its patch's half-length, m.
     pub tyre: (f64, f64, f64),
+    /// The tyre's width, m.
+    pub width: f64,
 }
 
 impl Strut {
     /// A light truck's: 265/70 R17 near its rated load.
-    pub const TRUCK: Self = Self { spring: (64_000.0, 3_900.0, 0.4), radius: RADIUS, tyre: (80_000.0, 60_000.0, 0.1) };
+    pub const TRUCK: Self =
+        Self { spring: (64_000.0, 3_900.0, 0.4), radius: RADIUS, tyre: (80_000.0, 60_000.0, 0.1), width: 0.265 };
     /// A light aircraft's leg: a 6.00-6 tyre on a sprung leg that sits 8 cm down under a third of 1,175 kg (estimates).
     pub const AIRCRAFT: Self =
-        Self { spring: (48_000.0, 4_500.0, 0.55), radius: 0.2, tyre: (40_000.0, 25_000.0, 0.06) };
+        Self { spring: (48_000.0, 4_500.0, 0.55), radius: 0.2, tyre: (40_000.0, 25_000.0, 0.06), width: 0.15 };
 }
 
 /// The trucks' tyres' rolling radius, m.
@@ -43,31 +48,52 @@ pub struct Wheel {
     pub steered: bool,
     /// Its spring and tyre.
     pub strut: Strut,
+    /// How far its middle hangs under the mount, m, its steer, rad, its turn, rad, and how fast it turns, rad/s.
+    stance: [f64; 4],
 }
 
 impl Wheel {
+    /// A wheel on `strut` from `mount` in its chassis's axes, hanging clear of the ground; `steered` or not.
+    #[must_use]
+    pub const fn new(mount: DVec3, steered: bool, strut: Strut) -> Self {
+        Self { mount, steered, strut, stance: [strut.spring.2, 0.0, 0.0, 0.0] }
+    }
+
+    /// The wheel as it stands and turns on a chassis at `pose`: rolling at the road's speed while it is on it, and on at the speed it left it
+    /// with while it is in the air.
+    #[must_use]
+    pub fn seen(&self, pose: &Pose) -> Roll {
+        let [drop, steer, turned, rate] = self.stance;
+        let at = Pose::new(self.mount - DVec3::Y * drop, DQuat::from_rotation_y(steer));
+        Roll::new([self.strut.radius, self.strut.width], pose.compose(&at), (turned, rate))
+    }
+
     /// Puts the wheel's spring and tyre on `chassis` at `pose` moving at `(v, w)` for the coming step, over ground
     /// at height `ground` with upward normal `normal`: `steer` rad to the left if it steers, `drive` N along it, `mu` the road's peak friction.
     /// Returns the wheel's load, N.
     pub fn press(
-        &self,
+        &mut self,
         world: &mut World,
         (chassis, pose, (v, w)): (BodyId, Pose, (DVec3, DVec3)),
         (ground, normal): (f64, DVec3),
         (steer, drive, mu): (f64, f64, f64),
     ) -> f64 {
         let at = pose.position + pose.rotation * self.mount;
-        let Strut { spring, radius, tyre } = self.strut;
+        let Strut { spring, radius, tyre, .. } = self.strut;
         let squeeze = spring.2 - (at.y - ground - radius);
+        let turn = if self.steered { steer } else { 0.0 };
+        let [_, _, turned, rate] = self.stance;
+        let turned = (turned + rate * world.settings().step.value()).rem_euclid(core::f64::consts::TAU);
+        self.stance = [spring.2 - det::max(squeeze, 0.0), turn, turned, rate];
         if squeeze <= 0.0 {
             return 0.0;
         }
         let velocity = v + w.cross(at - pose.position);
         let load = det::max(spring.0 * squeeze - spring.1 * velocity.y, 0.0);
-        let turn = if self.steered { steer } else { 0.0 };
         let ahead = pose.rotation * DVec3::new(det::cos(turn), 0.0, -det::sin(turn));
         let left = (pose.rotation * DVec3::Y).cross(ahead);
         let (along_speed, across_speed) = (velocity.dot(ahead), velocity.dot(left));
+        self.stance[3] = along_speed / radius;
         let brush = Brush {
             slip_stiffness: Newtons::new(tyre.0),
             cornering_stiffness: Newtons::new(tyre.1),

@@ -17,6 +17,7 @@ use kn_units::{KilogramsPerCubicMeter, Meters, MetersPerSecond, PascalSeconds};
 use super::crew::{Count, Crew, Scene, Step};
 use super::fleet::SEED;
 use super::scene::FleetSplit;
+use super::seen::Seen;
 use super::truck::{CRUISE, Truck, Underfoot};
 use crate::hash::Hasher;
 use crate::save::part;
@@ -139,6 +140,10 @@ impl Crew for Convoy {
             truck.drive(world, &here);
         }
         FleetSplit { water: air, physics: started.elapsed().as_secs_f64() * 1e3, edit: 0.0 }
+    }
+
+    fn show(&self, world: &World, out: &mut Seen) {
+        out.wheels.extend(self.trucks.iter().flat_map(|(t, _)| t.seen(world)));
     }
 
     fn hash(&self, _: &World, h: &mut Hasher) {

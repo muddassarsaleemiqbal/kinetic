@@ -31,6 +31,7 @@ use kn_units::{KilogramsPerCubicMeter, Meters, Pascals, Radians, Seconds};
 use super::{Machine, Site};
 use crate::Hasher;
 use crate::save::part;
+use crate::seen::{Crawling, Moving};
 use kn_couple_terrain::{Shoe, Throw, Tine};
 
 /// 40 µm units in a metre.
@@ -354,6 +355,14 @@ impl Machine for Rig {
     fn load_state(&mut self, bytes: &[u8]) -> Result<(), String> {
         *self = part::read(bytes, "a tillage machine")?;
         Ok(())
+    }
+
+    fn show(&self, world: &World, out: &mut Moving) {
+        if self.axles.is_some() {
+            out.roll(world, &self.contacts);
+        } else {
+            out.tracks.extend(Crawling::of(self.body, &self.contacts));
+        }
     }
 
     fn hash(&self, h: &mut Hasher) {

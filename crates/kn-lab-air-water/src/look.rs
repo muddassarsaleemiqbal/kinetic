@@ -3,12 +3,14 @@
 
 use bevy::prelude::*;
 use kn_math::DVec3;
-use kn_physics::{BodyId, Part, Pose, Shape, World};
+use kn_physics::{BodyId, Material, Part, Pose, Shape, World};
 use kn_shell::beat::seen;
 use kn_shell::camera::Flyer;
 use kn_shell::draw::f32_of;
 use kn_shell::{Cast, Paint, Placed, line};
-use kn_stress::air_water::Sweep;
+use kn_stress::air_water::{Seen, Sweep};
+use kn_stress::seen::Roll;
+use kn_units::Meters;
 
 use crate::props;
 use crate::scenery::laid;
@@ -31,6 +33,10 @@ pub(crate) enum Thing {
     Blade(usize, usize),
     /// The disc a rotor's blades sweep, and whether they have ice on.
     Disc(usize, bool),
+    /// A rudder, by its place among the craft's.
+    Plate(usize),
+    /// A wheel, by its place among the craft's.
+    Wheel(usize),
     /// The bench's hull, drawn from its own shell.
     Hull,
     /// The bench's water.
@@ -146,7 +152,7 @@ pub(crate) fn show(lab: Res<Lab>, clock: Res<Time<Virtual>>, mut cast: Cast<Thin
         pieces.map(move |(k, (at, shape))| (Thing::Rope(n, k), at, Look::Solid(shape, line::WIRE)))
     });
     let speed = clock.relative_speed_f64();
-    let sweeps = lab.rig.sweeps();
+    let Seen { sweeps, plates, wheels } = lab.rig.seen();
     let white = Paint { rgb: ICE, metal: false };
     let ice = if sweeps.iter().any(|s| seen(s.rate, speed) >= 1.0) { lab.rig.ice() } else { Vec::new() };
     let iced = !lab.rig.ice().is_empty();
@@ -155,10 +161,19 @@ pub(crate) fn show(lab: Res<Lab>, clock: Res<Time<Virtual>>, mut cast: Cast<Thin
         let cube = Shape::cuboid(DVec3::ONE);
         (Thing::Ice(i), Placed::of(&pose).scaled(size.as_vec3()), Look::Solid(cube, white))
     });
+    let plates = plates.into_iter().enumerate().map(|(i, (size, pose))| {
+        let cube = Shape::cuboid(DVec3::ONE);
+        (Thing::Plate(i), Placed::of(&pose).scaled(size.as_vec3()), Look::Solid(cube, RED))
+    });
+    let wheels = wheels.into_iter().enumerate().map(|(i, Roll { size: [radius, width], place, spin })| {
+        let tyre = Shape::Cylinder { radius: Meters::new(radius), half_length: Meters::new(0.5 * width) };
+        (Thing::Wheel(i), Placed::of(&place).whirling(spin), Look::Solid(tyre, Paint::of(&Material::RUBBER)))
+    });
     let hull = lab.rig.hull();
     let afloat = !hull.is_empty();
     let hull = afloat.then(|| (Thing::Hull, props::stand(&lab.rig), Look::Shell));
-    cast.show(bodies.chain(parts).chain(ropes).chain(rotors).chain(ice).chain(hull), |look, wardrobe| {
+    let things = bodies.chain(parts).chain(ropes).chain(rotors).chain(ice).chain(plates).chain(wheels).chain(hull);
+    cast.show(things, |look, wardrobe| {
         Some(match look {
             Look::Solid(shape, paint) => wardrobe.plain(shape, paint),
             Look::Disc(covers, rgb) => props::disc(wardrobe, covers, rgb),

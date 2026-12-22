@@ -6,8 +6,10 @@ use kn_math::DVec3;
 use kn_physics::{BodyId, Material, Pose, Shape};
 use kn_shell::beat::seen;
 use kn_shell::camera::Flyer;
+use kn_shell::crawler::{Crawler, Part};
 use kn_shell::draw::f32_of;
 use kn_shell::{Cast, Dress, Paint, Placed};
+use kn_stress::seen::Crawling;
 use kn_stress::traction::train::profile::RADIUS;
 
 use crate::palette;
@@ -61,6 +63,8 @@ pub(crate) enum Thing {
     Body(usize, BodyId),
     /// The bars across the faces of a wheel that is a body.
     Bars(usize, BodyId),
+    /// A part of a crawler's tracks, by its place in their list.
+    Track(usize),
     /// One of the bench's props, by its place in their list.
     Piece(usize),
 }
@@ -70,6 +74,7 @@ enum What<'a> {
     Body(Option<Round>, Shape, Material),
     Bars(Round, Shape),
     Prop(&'a props::Prop),
+    Part(Shape, Paint),
 }
 
 /// A matt paint.
@@ -162,6 +167,20 @@ fn alone(round: &[(BodyId, Round)]) -> bool {
     matches!(round, [(_, Round::Wheelset)])
 }
 
+/// A crawler's hull as drawn, `wide` across: the solver's stands over the tracks as the whole machine does, and would hide them.
+fn slim(shape: Shape, wide: f64) -> Shape {
+    match shape {
+        Shape::Box { half_extents: h } => Shape::cuboid(DVec3::new(2.0 * h.x, 2.0 * h.y, wide)),
+        other => other,
+    }
+}
+
+/// The parts of the tracks under the hull at `hull`.
+fn tracks(hull: &Pose, on: &Crawling) -> Vec<Part> {
+    let Crawling { run, radius, gauge, shoe, bottom, wheels, .. } = *on;
+    Crawler { run, radius, gauge, shoe, bottom, wheels }.parts(hull, on.turned)
+}
+
 /// Draws the bench's bodies and props where it has them.
 pub(crate) fn show(lab: Res<Lab>, clock: Res<Time<Virtual>>, mut cast: Cast<Thing>) {
     let speed = clock.relative_speed_f64();
@@ -171,14 +190,19 @@ pub(crate) fn show(lab: Res<Lab>, clock: Res<Time<Virtual>>, mut cast: Cast<Thin
     let bare = alone(&round) || matches!(lab.rig, Rig::Crawl(_) | Rig::Tyre(_));
     let props = props::props(&lab.rig, speed);
     let views = lab.rig.views();
+    let crawling = lab.rig.tracks();
     let bodies = views.iter().enumerate().flat_map(|(n, view)| {
-        let round = &round;
+        let (round, crawling) = (&round, &crawling);
         view.world.bodies().filter_map(move |body| {
             let (shape, material) = (view.world.shape(body)?, view.world.material(body)?);
             let kind = round.iter().find(|(b, _)| *b == body).map(|(_, kind)| *kind);
-            if shape.volume().value() > DRAWN || (bare && kind.is_none()) {
+            let mut tracks = crawling.iter().filter(|(k, _)| *k == n).map(|(_, c)| c);
+            // A crawler's sprockets are drawn as part of its tracks.
+            let sprocket = tracks.clone().any(|c| c.sprockets.contains(&body));
+            if sprocket || shape.volume().value() > DRAWN || (bare && kind.is_none()) {
                 return None;
             }
+            let shape = tracks.find(|c| c.hull == body).map_or(shape, |c| slim(shape, c.between()));
             let place = place(&view.world.pose(body)?, view.aside, view.world.velocity(body)?.1);
             Some((Thing::Body(n, body), place, What::Body(kind, shape, material)))
         })
@@ -192,9 +216,18 @@ pub(crate) fn show(lab: Res<Lab>, clock: Res<Time<Virtual>>, mut cast: Cast<Thin
         })
     });
     let pieces = props.iter().enumerate().map(|(n, p)| (Thing::Piece(n), p.place, What::Prop(p)));
-    cast.show(bodies.chain(bars).chain(pieces), |what, wardrobe| {
+    let tracks = crawling.iter().filter_map(|(n, on)| {
+        let view = views.get(*n)?;
+        Some(tracks(&view.world.pose(on.hull)?, on).into_iter().map(|(mut at, shape, paint)| {
+            at.position += view.aside;
+            (at, What::Part(shape, paint))
+        }))
+    });
+    let tracks = tracks.flatten().enumerate().map(|(i, (at, what))| (Thing::Track(i), at, what));
+    cast.show(bodies.chain(bars).chain(tracks).chain(pieces), |what, wardrobe| {
         let (kind, shape, material) = match what {
             What::Prop(prop) => return Some(prop.dress(wardrobe)),
+            What::Part(shape, paint) => return Some(wardrobe.plain(shape, paint)),
             What::Bars(kind, shape) => {
                 let size = match kind {
                     Round::Wheelset => [1.6 * f32_of(RADIUS), 0.1],

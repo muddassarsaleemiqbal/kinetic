@@ -16,6 +16,7 @@ use kn_water_surface::{Ocean, OceanFrame, SeaState};
 use super::boat::GRAVITY;
 use super::fleet::{PER_FRAME, SEED, STEPS, storm};
 use super::scene::{AirWaterScene, FleetSplit, Tally};
+use super::seen::Seen;
 use crate::hash::Hasher;
 
 /// The sea every crew on it shares: the ocean, its surface at the last 60 Hz frame, the peak waves' wavenumber and
@@ -129,6 +130,8 @@ pub trait Crew: Send + Sync {
     fn load_state(&mut self, bytes: &[u8]) -> Result<(), String>;
     /// Adds what its craft did to `out`.
     fn count(&self, world: &World, out: &mut Count);
+    /// Adds what its craft move that is no body of the world's to `out`, for a drawing.
+    fn show(&self, _world: &World, _out: &mut Seen) {}
 }
 
 /// A scene: one world, maybe a sea, and its crews.
@@ -167,6 +170,14 @@ impl Scene {
     /// Adds a crew; crews load in the order they were added.
     pub fn add(&mut self, crew: Box<dyn Crew>) {
         self.crews.push(crew);
+    }
+
+    /// What its crews' craft move beside their bodies.
+    #[must_use]
+    pub fn seen(&self) -> Seen {
+        let mut out = Seen::default();
+        self.crews.iter().for_each(|crew| crew.show(&self.world, &mut out));
+        out
     }
 
     /// The simulation's time.

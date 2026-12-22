@@ -26,6 +26,7 @@ use kn_units::{KilogramsPerCubicMeter, Meters, MetersPerSecond, Pascals};
 use super::{Machine, Site};
 use crate::Hasher;
 use crate::save::part;
+use crate::seen::Moving;
 use kn_couple_terrain::Shoe;
 
 /// 40 µm units in a metre.
@@ -131,6 +132,10 @@ impl Machine for Vehicle {
     fn load_state(&mut self, bytes: &[u8]) -> Result<(), String> {
         *self = part::read(bytes, "a vehicle")?;
         Ok(())
+    }
+
+    fn show(&self, world: &World, out: &mut Moving) {
+        out.roll(world, &self.wheels);
     }
 
     fn hash(&self, h: &mut Hasher) {

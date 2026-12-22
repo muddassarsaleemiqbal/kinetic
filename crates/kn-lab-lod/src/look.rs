@@ -85,6 +85,10 @@ pub(crate) enum Mark {
     Part((usize, PartKind, usize, usize)),
     /// A body of a site ([`kn_stress::lod::YardPart::key`]).
     Body((u32, Option<BodyId>)),
+    /// A part of a site's crawlers' tracks, by its place in their list.
+    Track(usize),
+    /// A piece of a crane's rope, by the rope and its own place along it.
+    Rope(usize, usize),
     /// A stake along the train's road, by where it stands.
     Stake(u64),
     /// A body of the first or second of bench 1's cars, or the box a statistical one is.

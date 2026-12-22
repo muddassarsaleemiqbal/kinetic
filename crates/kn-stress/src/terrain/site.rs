@@ -15,6 +15,7 @@ use kn_weather_synoptic::Sample;
 
 use crate::Hasher;
 use crate::save::part;
+use crate::seen::Moving;
 
 use super::spade;
 use super::wells::{Pump, Wells};
@@ -84,6 +85,8 @@ pub trait Machine: Send + Sync {
     fn struck(&mut self, _charge: Coulombs, _pick: u64) -> bool {
         false
     }
+    /// Adds what it moves that is no body of the world's to `out`, for a drawing.
+    fn show(&self, _world: &World, _out: &mut Moving) {}
     /// Where it is on the ground (east, south), for a site that streams its ground (`terrain.md` §2.5); `None` for a
     /// machine that never leaves its site.
     fn place(&self, _world: &World) -> Option<(Meters, Meters)> {
@@ -303,6 +306,14 @@ impl Works {
         for machine in &mut self.machines {
             machine.weathered(sample, world, dt);
         }
+    }
+
+    /// What its machines move that is no body of the world's, for a drawing.
+    #[must_use]
+    pub fn moving(&self, world: &World) -> Moving {
+        let mut out = Moving::default();
+        self.machines.iter().for_each(|m| m.show(world, &mut out));
+        out
     }
 
     /// The machines.
@@ -627,6 +638,12 @@ impl Site {
             sum.ground += s.ground;
         }
         sum
+    }
+
+    /// What its machines move that is no body of its world's, for a drawing.
+    #[must_use]
+    pub fn moving(&self) -> Moving {
+        self.works.moving(&self.world)
     }
 
     /// The site's save: its multibody world's and its works' ([`Works::save`]).

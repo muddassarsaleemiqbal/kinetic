@@ -35,8 +35,8 @@
 //! floor as the surface and the remembered pressure as its depth, and a load no greater than the one that made the rut
 //! sinks no further (Holm 1969, multi-pass).
 
-use kn_math::DVec3;
-use kn_physics::{BodyId, ExternalKind, ExternalRowId, JointError, RowSide, World};
+use kn_math::{DQuat, DVec3};
+use kn_physics::{BodyId, ExternalKind, ExternalRowId, JointError, Pose, RowSide, World};
 use kn_terrain::{
     Commit, Edit, compaction_ahead, firm_beside, ground_ahead, plane_rut_edits, remembered_on, rim_rut_edits,
     rolled_edits, rut_floor, sample, snow_ahead,
@@ -44,7 +44,7 @@ use kn_terrain::{
 use kn_terrain_contact::{ContactOwner, MAX_SAMPLES, PatchCommit, PatchQuery, PatchSample};
 use kn_terrain_soil::Bekker;
 use kn_terrain_world::{CELL, CellPos, UNIT, World as Ground};
-use kn_units::{Meters, Newtons, Pascals, Radians};
+use kn_units::{Meters, MetersPerSecond, Newtons, Pascals, Radians};
 
 use super::lie::{Lie, middle, units_m};
 use super::soil::{Face, Patch, bedrock, carried_load, climb, datum_of, level, settled};
@@ -86,6 +86,8 @@ pub struct Shoe {
     depth: f64,
     /// Which way along its heading it rolls: `1` or `-1`.
     way: f64,
+    /// How far it has gone along its heading, ahead less back, m.
+    ran: f64,
     /// A wheel's steering angle about the body's `y`, from the body's `x`, radians.
     steer: f64,
     sub: u32,
@@ -175,6 +177,7 @@ impl Shoe {
             capacity: 0.0,
             depth: 0.0,
             way: 1.0,
+            ran: 0.0,
             steer: 0.0,
             sub: 0,
         })
@@ -196,6 +199,26 @@ impl Shoe {
     #[must_use]
     pub const fn size(&self) -> [Meters; 2] {
         [Meters::new(self.length), Meters::new(self.width)]
+    }
+
+    /// Where it stands now: its place in its body's frame, facing the way a wheel is steered.
+    #[must_use]
+    pub fn place(&self, world: &World) -> Option<Pose> {
+        let turn = DQuat::from_rotation_y(self.steer);
+        Some(world.pose(self.body)?.compose(&Pose::new(self.local, turn)))
+    }
+
+    /// How far it has gone over the ground along its heading, ahead less back: over its radius, how far a wheel has rolled.
+    #[must_use]
+    pub const fn ran(&self) -> Meters {
+        Meters::new(self.ran)
+    }
+
+    /// How fast it goes along its heading now.
+    #[must_use]
+    pub fn pace(&self, world: &World) -> MetersPerSecond {
+        let pace = self.frame(world).map_or(0.0, |[at, forward, _]| self.travel(world, self.lowest(at), forward));
+        MetersPerSecond::new(pace)
     }
 
     /// The support's force over the last step.
@@ -269,6 +292,7 @@ impl Shoe {
     /// each step, and read its depth from the rut.
     fn roll(&mut self, world: &World, low: DVec3, forward: DVec3) {
         let moved = self.travel(world, low, forward) * world.settings().step.value();
+        self.ran += moved;
         if moved * self.way <= -UNIT.value() {
             self.way = -self.way;
         }

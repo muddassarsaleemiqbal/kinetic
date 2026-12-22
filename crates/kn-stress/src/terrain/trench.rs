@@ -27,6 +27,7 @@ use kn_units::{CubicMeters, KilogramMetersSquared, Kilograms, Meters, MetersPerS
 use super::{Machine, Site};
 use crate::Hasher;
 use crate::save::part;
+use crate::seen::Moving;
 use kn_couple_terrain::{Bucket, Rest};
 
 /// 40 µm units in a metre.
@@ -319,6 +320,10 @@ impl Machine for Excavator {
         Ok(())
     }
 
+    fn show(&self, world: &World, out: &mut Moving) {
+        self.carrier.show(world, out);
+    }
+
     fn hash(&self, h: &mut Hasher) {
         h.u64(u64::from(self.pass));
         h.u64(u64::from(self.leg));
@@ -488,6 +493,8 @@ pub(crate) trait Carrier: Send + Sync {
     fn places(&self) -> [f64; 2] {
         [0.0; 2]
     }
+    /// Adds its tracks that are no bodies to `out`, for a drawing.
+    fn show(&self, _world: &World, _out: &mut Moving) {}
     /// What it is doing, for a person reading the bench.
     fn describe(&self) -> String {
         String::new()

@@ -4,12 +4,12 @@
 
 use bevy::prelude::*;
 use kn_math::DVec3;
-use kn_physics::{BodyId, JointId, JointMotion, Material, Pose, Shape, World};
+use kn_physics::{BodyId, Material, Pose, Shape, World};
 use kn_shell::camera::Flyer;
 use kn_shell::crawler::{Crawler, Part};
 use kn_shell::{Cast, Paint, Placed};
-use kn_stress::machines::digger;
-use kn_stress::terrain::benches::{self, Bench, Dials};
+use kn_stress::seen::{Crawling, Moving, Roll};
+use kn_stress::terrain::benches::Bench;
 use kn_terrain_soil::SoilKind;
 use kn_terrain_world::ParcelId;
 use kn_units::Meters;
@@ -21,8 +21,6 @@ use crate::sim::Lab;
 
 /// How far a digger's bench is seen from at least, m.
 const REACH: f64 = 13.0;
-/// Between a digger's chassis and its tracks, m.
-const GAP: f64 = 0.05;
 /// Parcels drawn at most.
 const PARCELS: usize = 400;
 /// A drawn parcel's side, m.
@@ -37,6 +35,8 @@ pub(crate) enum Thing {
     Part(BodyId, usize),
     /// A part of a crawler's tracks, by its place in their list.
     Track(usize),
+    /// A wheel that is no body, by its place in their list.
+    Wheel(usize),
     /// A parcel of soil in flight.
     Parcel(ParcelId),
 }
@@ -97,22 +97,15 @@ pub(crate) fn frame(mut lab: ResMut<Lab>, mut follow: ResMut<Follow>, mut camera
 /// Draws the bench's bodies, and the soil in flight as small cubes, the first [`PARCELS`] parcels, where they are.
 pub(crate) fn show(lab: Res<Lab>, mut cast: Cast<Thing>) {
     let world = &lab.site.world;
-    let crawling = crawling(&lab);
+    let Moving { wheels, tracks: crawling } = lab.site.moving();
     // The sprockets are drawn as part of the tracks.
     let sprockets: Vec<BodyId> = crawling.iter().flat_map(|c| c.sprockets.iter().copied()).collect();
-    // The solver's chassis stands over the tracks as the whole undercarriage does, and would hide them: it is drawn
-    // between them.
-    let hulls: Vec<BodyId> = crawling.iter().map(|c| c.hull).collect();
-    let (spec, _) = digger::TRACKS;
-    let between = 2.0 * (spec.gauge - GAP) - spec.plate.width.value();
-    let slim = |shape: Shape| match shape {
-        Shape::Box { half_extents: h } => Shape::cuboid(DVec3::new(2.0 * h.x, 2.0 * h.y, between)),
-        other => other,
-    };
     let bodies = world.bodies().filter(|b| !sprockets.contains(b)).flat_map(|b| {
         let mut parts = drawn(world, b);
-        if hulls.contains(&b) {
-            parts.iter_mut().for_each(|(.., (shape, _))| *shape = slim(*shape));
+        // The solver's hull stands over the tracks as the whole undercarriage does, and would hide them: it is drawn
+        // between them.
+        if let Some(tracks) = crawling.iter().find(|c| c.hull == b) {
+            parts.iter_mut().for_each(|(.., (shape, _))| *shape = slim(*shape, tracks.between()));
         }
         parts
     });
@@ -127,52 +120,28 @@ pub(crate) fn show(lab: Res<Lab>, mut cast: Cast<Thing>) {
         .flat_map(|c| tracks(world, c))
         .enumerate()
         .map(|(i, (at, shape, paint))| (Thing::Track(i), at, (shape, paint)));
-    cast.show(bodies.chain(tracks).chain(flying), |(shape, paint), wardrobe| Some(wardrobe.plain(shape, paint)));
+    let tyre = Paint::of(&Material::RUBBER);
+    let wheels = wheels.into_iter().enumerate().map(|(i, Roll { size: [radius, width], place, spin })| {
+        let shape = Shape::Cylinder { radius: Meters::new(radius), half_length: Meters::new(0.5 * width) };
+        (Thing::Wheel(i), Placed::of(&place).whirling(spin), (shape, tyre))
+    });
+    cast.show(bodies.chain(tracks).chain(wheels).chain(flying), |(shape, paint), wardrobe| {
+        Some(wardrobe.plain(shape, paint))
+    });
 }
 
-/// A machine on tracks: its hull and the hull's height, m, its sprockets, and how far they have turned, rad.
-struct Crawling {
-    hull: BodyId,
-    high: f64,
-    sprockets: Vec<BodyId>,
-    turned: [f64; 2],
-}
-
-/// The bench's machines on tracks: its diggers, or its testers' crawlers.
-fn crawling(lab: &Lab) -> Vec<Crawling> {
-    let world = &lab.site.world;
-    let frames = lab.cabs().into_iter().flat_map(|c| c.frames().iter().zip(c.readings()));
-    let diggers = frames.map(|(f, r)| Crawling {
-        hull: f.bodies.chassis,
-        high: digger::TRACKS.1,
-        sprockets: f.sprockets.to_vec(),
-        turned: r.hubs,
-    });
-    let angle = |hub: Option<&JointId>| match hub.and_then(|h| world.joint_motion(*h)) {
-        Some(JointMotion::Turning { angle, .. }) => angle.value(),
-        _ => 0.0,
-    };
-    let testers = lab.dials().into_iter().flat_map(Dials::tracked).map(|t| Crawling {
-        hull: t.hull,
-        high: benches::TRACKS.1,
-        sprockets: t.hubs.iter().filter_map(|h| Some(world.joint_bodies(*h)?.1)).collect(),
-        turned: [angle(t.hubs.first()), angle(t.hubs.get(1))],
-    });
-    diggers.chain(testers).collect()
+/// A hull's `shape`, `wide` across.
+fn slim(shape: Shape, wide: f64) -> Shape {
+    match shape {
+        Shape::Box { half_extents: h } => Shape::cuboid(DVec3::new(2.0 * h.x, 2.0 * h.y, wide)),
+        other => other,
+    }
 }
 
 /// The parts of a machine's tracks.
 fn tracks(world: &World, on: &Crawling) -> Vec<Part> {
-    // The testers' tracks are the diggers' (`benches::TRACKS`).
-    let (spec, _) = digger::TRACKS;
-    let shape = Crawler {
-        run: spec.run,
-        radius: spec.radius,
-        gauge: spec.gauge,
-        shoe: [spec.plate.width.value(), spec.plate.pitch.value()],
-        bottom: -0.5 * on.high - spec.drop,
-        wheels: spec.stations,
-    };
+    let Crawling { run, radius, gauge, shoe, bottom, wheels, .. } = *on;
+    let shape = Crawler { run, radius, gauge, shoe, bottom, wheels };
     world.pose(on.hull).map(|hull| shape.parts(&hull, on.turned)).unwrap_or_default()
 }
 

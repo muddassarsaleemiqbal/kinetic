@@ -17,4 +17,4 @@ mod tester;
 mod tipped;
 
 pub use pick::{Bench, Hold, Wetness};
-pub use tester::{Dials, Setting, TRACKS, Tracked};
+pub use tester::{Dials, Setting};

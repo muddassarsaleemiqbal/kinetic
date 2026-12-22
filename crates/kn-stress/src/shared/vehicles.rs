@@ -18,6 +18,7 @@ use kn_weather_synoptic::Sample;
 use super::{Row, Rows};
 use crate::Hasher;
 use crate::machines::field::{self, Kind, Plough};
+use crate::seen::Moving;
 use crate::terrain::mud::{ENDS, Lane, RADIUS};
 use crate::terrain::{Machine, trench};
 use crate::traction::excavator::machine::{Gauge, HULL, excavator};
@@ -87,6 +88,10 @@ impl Machine for Clocked {
 
     fn describe(&self) -> String {
         self.inner.describe()
+    }
+
+    fn show(&self, world: &World, out: &mut Moving) {
+        self.inner.show(world, out);
     }
 
     fn save_state(&self) -> Result<Vec<u8>, String> {

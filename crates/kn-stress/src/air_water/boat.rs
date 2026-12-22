@@ -21,6 +21,7 @@ use kn_units::{
 };
 
 use super::drive::Drive;
+use super::seen::{Seen, screw};
 use super::shell::{compartments_at, shell, vee, weighed};
 use super::steering::{Gear, Rudders};
 use crate::machines::specs::{four_five, ten_four};
@@ -315,6 +316,19 @@ impl Boat {
             let _ = hold.load(world, body, (density, surface(pose.position)), dt);
         }
         true
+    }
+
+    /// Its screws turning and its rudders.
+    pub fn show(&self, world: &World, out: &mut Seen) {
+        let Some(pose) = world.pose(self.body()) else { return };
+        out.sweeps.extend(self.drives.iter().zip(self.class.shafts()).map(|(drive, &z)| {
+            let (angle, rate) = drive.turning();
+            screw(drive.screw(), pose.compose(&Pose::at(screw_at(self.class, z))), angle, rate)
+        }));
+        // With its screws gone it steers no more.
+        if !self.drives.is_empty() {
+            out.plates.extend(self.rudders.seen(world));
+        }
     }
 
     /// Its particulars afloat, what its resistance and its wake go by.

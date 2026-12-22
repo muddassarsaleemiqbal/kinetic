@@ -9,7 +9,7 @@ use kn_geom::Shape;
 use kn_math::{DQuat, DVec3};
 use kn_shell::draw::f32_of;
 use kn_shell::tip::hit_shape;
-use kn_shell::{Cast, Dress, Leap, Placed, Wardrobe};
+use kn_shell::{Cast, Dress, Leap, Paint, Placed, Wardrobe};
 use kn_stress::weather::{Plough, Ploughing};
 use kn_units::Meters;
 
@@ -24,6 +24,9 @@ const SOUTH: f64 = 32.0;
 const RAISE: f64 = 3.0;
 /// The sheet's grain, m.
 const GRAIN: f64 = 0.5;
+/// The truck's wheels' radius and width, m, and how far along its body their axles stand from its middle.
+const WHEEL: [f64; 2] = [0.5, 0.35];
+const AXLES: f64 = 0.3;
 /// Snow thinner than this shows the road, m.
 const BARE: f64 = 0.03;
 
@@ -36,6 +39,8 @@ pub(crate) enum Part {
     Truck,
     /// Its blade.
     Blade,
+    /// One of its wheels.
+    Wheel(u8),
 }
 
 /// Where the point `along` the lane, `up` and `across` it, in metres, is drawn.
@@ -100,11 +105,27 @@ pub(crate) fn show(lab: Res<Lab>, mut cast: Cast<Part>, mut drawn: Local<Option<
     let turned = DQuat::from_rotation_y(Plough::TURNED.to_radians());
     let [long, tall] = Plough::BLADE;
     let blade = Placed { rotation: turned, ..Placed::at(at(&lab, x + Plough::AHEAD, 0.5 * tall, wide)) };
+    // They have rolled as far as the truck has come.
+    let [radius, broad] = WHEEL;
+    let tyre = Shape::Cylinder { radius: Meters::new(radius * SCALE), half_length: Meters::new(0.5 * broad * SCALE) };
+    let rolled = DQuat::from_rotation_z(-x / radius) * DQuat::from_rotation_y(core::f64::consts::FRAC_PI_2);
+    let corners = [(AXLES, 0.5), (AXLES, -0.5), (-AXLES, 0.5), (-AXLES, -0.5)];
+    let wheels = (0_u8..).zip(corners).map(|(n, (ahead, aside))| {
+        let middle = at(&lab, x + ahead * Plough::BODY.x, radius, wide + aside * (Plough::BODY.z - broad + 0.1));
+        (Part::Wheel(n), Placed::at(middle).turned(rolled), None)
+    });
     let bodies = [
-        (Part::Truck, Placed::at(at(&lab, x, 0.5 * Plough::BODY.y + 0.6, wide)), block(Plough::BODY, [235, 130, 20])),
-        (Part::Blade, blade, block(DVec3::new(0.25, tall, long), [250, 210, 40])),
+        (
+            Part::Truck,
+            Placed::at(at(&lab, x, 0.5 * Plough::BODY.y + 0.6, wide)),
+            Some(block(Plough::BODY, [235, 130, 20])),
+        ),
+        (Part::Blade, blade, Some(block(DVec3::new(0.25, tall, long), [250, 210, 40]))),
     ];
-    cast.show(bodies, |(size, [r, g, b]), wardrobe: &mut Wardrobe| {
+    cast.show(bodies.into_iter().chain(wheels), |block, wardrobe: &mut Wardrobe| {
+        let Some((size, [r, g, b])) = block else {
+            return Some(wardrobe.plain(tyre, Paint { rgb: [44, 44, 48], metal: false }));
+        };
         let material = StandardMaterial { base_color: Color::srgb_u8(r, g, b), unlit: true, ..default() };
         let mesh = wardrobe.meshes.add(Cuboid::from_size(size.as_vec3()));
         Some(Dress { mesh, paint: wardrobe.materials.add(material), mark: None, leap: Leap::default() })

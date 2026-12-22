@@ -1,0 +1,120 @@
+//! What a machine moves that is no body of its world's, for a drawing: wheels that are a tyre's or a rigid rim's rows on the ground alone,
+//! and tracks. Each is read from the angle or the way the physics itself keeps, so that nothing a player sees at work stands still
+//! (`PLAN.md` §14.2).
+
+use kn_couple_terrain::Shoe;
+use kn_math::{DQuat, DVec3};
+use kn_physics::{BodyId, Pose, World};
+
+/// The drawn sprocket's pitch radius under a crawler whose tracks are shoes on ideal drives, and its shoes' pitch, m: the
+/// excavators' (`crate::traction::excavator`), for a machine with neither.
+const SPROCKET: f64 = 0.35;
+const PITCH: f64 = 0.19;
+/// Between a hull and its tracks, m.
+const GAP: f64 = 0.05;
+/// The road wheels drawn a metre of such a track.
+const WHEELS: f64 = 2.5;
+
+/// A wheel turning on its axle.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Roll {
+    /// Its radius and width, m.
+    pub size: [f64; 2],
+    /// Its middle, its own `x` along the axle to its left, turned as far as it has rolled.
+    pub place: Pose,
+    /// How it turns, world axes, rad/s.
+    pub spin: DVec3,
+}
+
+impl Roll {
+    /// A wheel of `size` at `at`, whose own `x` it rolls ahead along, turned `turned` rad and turning at `rate` rad/s the way it rolls ahead.
+    #[must_use]
+    pub fn new(size: [f64; 2], at: Pose, (turned, rate): (f64, f64)) -> Self {
+        // Its axle to the left, `-z`: rolling ahead turns it about that way.
+        let axle = at.rotation * DQuat::from_rotation_arc(DVec3::X, DVec3::NEG_Z);
+        let turned = turned.rem_euclid(core::f64::consts::TAU);
+        let place = Pose::new(at.position, axle * DQuat::from_rotation_x(turned));
+        Self { size, place, spin: axle * DVec3::X * rate }
+    }
+
+    /// The rigid wheel `shoe`, rolled as far as it has gone.
+    #[must_use]
+    pub fn of(world: &World, shoe: &Shoe) -> Option<Self> {
+        let [radius, width] = shoe.size().map(kn_units::Meters::value);
+        let turning = (shoe.ran().value() / radius, shoe.pace(world).value() / radius);
+        Some(Self::new([radius, width], shoe.place(world)?, turning))
+    }
+}
+
+/// A crawler's two tracks, as `kn_shell::crawler` draws them: their measures in the hull's frame, `x` ahead, the sprockets at the rear.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Crawling {
+    /// The hull they are under.
+    pub hull: BodyId,
+    /// The sprockets that are bodies of their own.
+    pub sprockets: Vec<BodyId>,
+    /// How far each track's sprocket has turned about the hull's `z`, rad, the left (−z) one's first.
+    pub turned: [f64; 2],
+    /// The length on the ground, m.
+    pub run: f64,
+    /// The sprocket's pitch radius, m.
+    pub radius: f64,
+    /// The tracks' middles either side of the hull's, m.
+    pub gauge: f64,
+    /// The shoes' width and pitch, m.
+    pub shoe: [f64; 2],
+    /// The shoes' underside, from the hull's middle, m.
+    pub bottom: f64,
+    /// Road wheels a track.
+    pub wheels: u32,
+}
+
+impl Crawling {
+    /// How wide the hull is between the tracks, m: a solver's hull stands over them as the whole machine does, and would hide them.
+    #[must_use]
+    pub fn between(&self) -> f64 {
+        2.0 * (self.gauge - GAP) - self.shoe[0]
+    }
+
+    /// The tracks of `hull` that are flat `shoes` pressed on the ground, the left's then the right's, each rear to front, driven ideally:
+    /// they go round as far as their shoes have gone over the ground.
+    #[must_use]
+    pub fn of(hull: BodyId, shoes: &[Shoe]) -> Option<Self> {
+        let (left, right) = shoes.split_at_checked(shoes.len() / 2)?;
+        let (first, last) = (left.first()?, left.last()?);
+        let [long, wide] = first.size().map(kn_units::Meters::value);
+        let run = last.local().x - first.local().x + long;
+        let turned = |side: &[Shoe]| side.first().map_or(0.0, |s| -s.ran().value() / SPROCKET);
+        let wheels = (1..32u32).take_while(|n| f64::from(*n) < WHEELS * run).last().unwrap_or(1);
+        Some(Self {
+            hull,
+            sprockets: Vec::new(),
+            turned: [turned(left), turned(right)],
+            run,
+            radius: SPROCKET,
+            gauge: first.local().z.abs(),
+            shoe: [wide, PITCH],
+            bottom: first.local().y,
+            wheels,
+        })
+    }
+}
+
+/// What machines move that is no body.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Moving {
+    /// Their wheels.
+    pub wheels: Vec<Roll>,
+    /// Their tracks.
+    pub tracks: Vec<Crawling>,
+}
+
+impl Moving {
+    /// Adds the rigid wheels among `shoes`.
+    pub fn roll(&mut self, world: &World, shoes: &[Shoe]) {
+        self.wheels.extend(shoes.iter().filter_map(|s| Roll::of(world, s)));
+    }
+}
+
+#[cfg(test)]
+mod tests;

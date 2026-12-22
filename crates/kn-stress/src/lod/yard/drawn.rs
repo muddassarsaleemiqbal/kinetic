@@ -7,6 +7,7 @@ use kn_terrain_world::CellPos;
 use kn_units::Meters;
 
 use super::{SETS, Yard};
+use crate::seen::Moving;
 
 /// How the machine a body belongs to stands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -99,6 +100,19 @@ impl Yard {
             out.push(YardPart { key: (id + 1, None), shape, pose, tier: tier(id), stands: stands(id, false) });
         }
         out
+    }
+
+    /// The tracks and wheels of the machines on its ground that are no bodies.
+    #[must_use]
+    pub fn moving(&self) -> Moving {
+        self.works.moving(&self.world)
+    }
+
+    /// The lines the cranes' ropes lie on.
+    #[must_use]
+    pub fn ropes(&self) -> Vec<Vec<DVec3>> {
+        let of = |world: &World| world.ropes().map(|r| world.rope_curve(r)).collect::<Vec<_>>();
+        self.cranes.iter().flat_map(|c| of(&c.stage.world)).collect()
     }
 
     /// The ground's height at `x`, `z`, m, and what lies on top there.

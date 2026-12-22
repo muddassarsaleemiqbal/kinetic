@@ -22,6 +22,7 @@ use kn_units::{
 use super::airframe::{FUSELAGE, PROPELLER, Parts, WING};
 use super::pilot::{Pilot, Reading, Sortie};
 use super::ridge::Ridge;
+use super::seen::{Seen, rotor};
 use super::wake::induced;
 use super::wheel::{Strut, Wheel};
 
@@ -98,6 +99,8 @@ pub struct Aircraft {
     surfaces: Vec<(BodyId, JointId)>,
     links: Vec<(usize, usize, usize)>,
     hinge: [f64; 5],
+    /// Its wheels: the nosewheel and the two mains.
+    wheels: [Wheel; 3],
     /// The load on its nosewheel and its mains at the last step, N.
     pub legs: [f64; 3],
 }
@@ -118,6 +121,8 @@ impl Aircraft {
             surfaces,
             links,
             hinge: [0.0; 5],
+            wheels: [0, 1, 2]
+                .map(|k: usize| Wheel::new(LEGS.get(k).copied().unwrap_or(DVec3::ZERO), k == 0, Strut::AIRCRAFT)),
             legs: [0.0; 3],
         };
         if matches!(pilot.sortie, Sortie::Icing { .. }) {
@@ -132,6 +137,14 @@ impl Aircraft {
     #[must_use]
     pub const fn body(&self) -> BodyId {
         self.aero.body
+    }
+
+    /// Its propeller turning and its wheels.
+    pub fn show(&self, world: &World, out: &mut Seen) {
+        out.sweeps.extend(rotor(world, &self.propeller));
+        if let Some(pose) = world.pose(self.body()) {
+            out.wheels.extend(self.wheels.iter().map(|w| w.seen(&pose)));
+        }
     }
 
     /// Grows ice on the wings and the propeller for `dt` s at the speed it flies.
@@ -206,16 +219,15 @@ impl Aircraft {
         ridge: &Ridge,
         (brakes, steer): (f64, f64),
     ) {
-        let ahead = velocity.dot(pose.rotation * DVec3::X);
+        let (body, ahead) = (self.body(), velocity.dot(pose.rotation * DVec3::X));
         // The brakes let go as it stops, or they would push it back.
         let pull = -brakes * det::clamp(ahead / CREEP, -1.0, 1.0);
-        for (k, mount) in LEGS.into_iter().enumerate() {
-            let wheel = Wheel { mount, steered: k == 0, strut: Strut::AIRCRAFT };
-            let x = pose.transform_point(mount).x;
+        for (k, wheel) in self.wheels.iter_mut().enumerate() {
+            let x = pose.transform_point(wheel.mount).x;
             let last = self.legs.get(k).copied().unwrap_or(0.0);
             let drive = if k == 0 { 0.0 } else { pull * last };
             let ground = (ridge.ground(x), ridge.normal(x));
-            let load = wheel.press(world, (self.body(), pose, (velocity, spin)), ground, (steer, drive, RUNWAY));
+            let load = wheel.press(world, (body, pose, (velocity, spin)), ground, (steer, drive, RUNWAY));
             if let Some(l) = self.legs.get_mut(k) {
                 *l = load;
             }

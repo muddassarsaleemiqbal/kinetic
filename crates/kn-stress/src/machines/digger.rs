@@ -30,7 +30,6 @@ use kn_terrain::{Terrain, Weather};
 
 use crate::terrain::trench::{ground, pit};
 use crate::terrain::{Machine, Site};
-use crate::traction::crawler::Spec;
 
 /// Trenches apart at scale `k`, m: T1's.
 const SPACING: f64 = 12.0;
@@ -104,9 +103,6 @@ impl Cabs {
         &self.frames
     }
 }
-
-/// The diggers' tracks, and their chassis's height, m.
-pub const TRACKS: (Spec, f64) = (crate::traction::excavator::machine::SPEC, build::CHASSIS.y);
 
 /// [`Scene`]'s site at scale `k`; the bare ground if the world refused a digger.
 #[must_use]

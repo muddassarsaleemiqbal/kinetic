@@ -17,9 +17,8 @@ mod setting;
 #[cfg(test)]
 mod tests;
 
-pub use build::TRACKS;
 pub(super) use build::bench;
-pub use setting::{Dials, Setting, Tracked};
+pub use setting::{Dials, Setting};
 
 use kn_couple_traction::GroundTyre;
 use kn_math::DVec3;
@@ -32,6 +31,7 @@ use kn_units::{NewtonMeterSecondsPerRadian, NewtonMeters, Pascals};
 use super::super::Machine;
 use crate::Hasher;
 use crate::save::part;
+use crate::seen::Moving;
 use crate::traction::crawler::Undercarriage;
 use crate::traction::excavator::machine::SPEC;
 
@@ -341,6 +341,12 @@ impl Machine for Tester {
         *self = part::read(bytes, "a wheel tester")?;
         self.dials = dials;
         Ok(())
+    }
+
+    fn show(&self, world: &World, out: &mut Moving) {
+        if let Foot::Tracks(tracks) = &self.foot {
+            out.tracks.push(tracks.seen(world));
+        }
     }
 
     fn hash(&self, h: &mut Hasher) {

@@ -27,6 +27,7 @@ use super::Machine;
 use super::trench::Excavator;
 use crate::Hasher;
 use crate::save::part;
+use crate::seen::Moving;
 use kn_couple_terrain::{Load, Shoe};
 
 /// The truck: a 6 m by 1.2 m by 2.4 m body of 12 t, its bed's floor on top, 4 m by 2.2 m.
@@ -97,6 +98,8 @@ pub(crate) trait Haul: Send + Sync {
     ///
     /// Bytes that are not such a state.
     fn load_state(&mut self, bytes: &[u8]) -> Result<(), String>;
+    /// Adds its wheels that are no bodies to `out`, for a drawing.
+    fn show(&self, _world: &World, _out: &mut Moving) {}
     /// Its state in the site's hash.
     fn hash(&self, h: &mut Hasher);
     /// What it is doing beside its round, for a reader.
@@ -189,6 +192,10 @@ impl Haul for Ideal {
     fn load_state(&mut self, bytes: &[u8]) -> Result<(), String> {
         *self = part::read(bytes, "a truck's rig")?;
         Ok(())
+    }
+
+    fn show(&self, world: &World, out: &mut Moving) {
+        out.roll(world, &self.wheels);
     }
 
     fn hash(&self, h: &mut Hasher) {
@@ -333,6 +340,11 @@ impl Machine for Crew {
         self.rig.load_state(&rig)?;
         (self.truck, self.there) = (truck, there);
         self.dig.load_state(&dig)
+    }
+
+    fn show(&self, world: &World, out: &mut Moving) {
+        self.dig.show(world, out);
+        self.rig.show(world, out);
     }
 
     fn hash(&self, h: &mut Hasher) {

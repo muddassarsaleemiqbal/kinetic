@@ -3,6 +3,8 @@
 use kn_math::DVec3;
 use kn_physics::BodyId;
 use kn_rail_network::Network;
+use kn_stress::seen::Crawling;
+use kn_stress::terrain::Site;
 use kn_stress::traction::c2::Budget;
 use kn_stress::traction::train::measure as train_measure;
 use kn_stress::traction::{c2, dozer, excavator, plough, train};
@@ -157,6 +159,17 @@ impl Monster {
             Self::Plough(scene) => {
                 vec![View { world: &scene.site.world, aside: DVec3::ZERO, soil: Some(scene.site.terrain().world()) }]
             }
+        }
+    }
+
+    /// Its crawlers' tracks, each with its site's place among the views.
+    pub(super) fn tracks(&self) -> Vec<(usize, Crawling)> {
+        let of = |n: usize, site: &Site| -> Vec<(usize, Crawling)> {
+            site.moving().tracks.into_iter().map(move |t| (n, t)).collect()
+        };
+        match self {
+            Self::Crawlers(dozers, diggers, _) => [of(0, &dozers.site), of(1, &diggers.site)].concat(),
+            Self::Train(_) | Self::Plough(_) => Vec::new(),
         }
     }
 

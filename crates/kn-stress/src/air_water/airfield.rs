@@ -19,6 +19,7 @@ use super::crew::{Count, Crew, Scene, Step};
 use super::pilot::{Course, Pilot, Sortie};
 use super::ridge::{self, Ridge};
 use super::scene::FleetSplit;
+use super::seen::Seen;
 use crate::hash::Hasher;
 use crate::save::part;
 
@@ -164,6 +165,10 @@ impl Crew for Airfield {
             }
         }
         FleetSplit { water: started.elapsed().as_secs_f64() * 1e3, ..FleetSplit::default() }
+    }
+
+    fn show(&self, world: &World, out: &mut Seen) {
+        self.craft.iter().for_each(|a| a.show(world, out));
     }
 
     fn hash(&self, _: &World, h: &mut Hasher) {

@@ -2,8 +2,6 @@
 
 use std::sync::{Arc, Mutex, PoisonError};
 
-use kn_physics::{BodyId, JointId};
-
 /// What a person sets.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Setting {
@@ -33,37 +31,16 @@ impl Setting {
     }
 }
 
-/// A crawler under test: its hull, and its hubs, the left (−z) one first.
-#[derive(Clone, Debug)]
-pub struct Tracked {
-    /// Its hull.
-    pub hull: BodyId,
-    /// Its sprockets' joints on it.
-    pub hubs: Vec<JointId>,
-}
-
 /// The testers' dials, for a person to set them by.
 #[derive(Clone, Debug)]
 pub struct Dials {
     set: Arc<Mutex<Setting>>,
-    tracked: Vec<Tracked>,
 }
 
 impl Dials {
     /// Dials at the first setting.
     pub(super) fn new() -> Self {
-        Self { set: Arc::new(Mutex::new(Setting::FIRST)), tracked: Vec::new() }
-    }
-
-    /// With the crawlers they are the dials of.
-    pub(super) fn with(self, tracked: Vec<Tracked>) -> Self {
-        Self { tracked, ..self }
-    }
-
-    /// The crawlers under test, for drawing their tracks (they are [`super::TRACKS`]).
-    #[must_use]
-    pub fn tracked(&self) -> &[Tracked] {
-        &self.tracked
+        Self { set: Arc::new(Mutex::new(Setting::FIRST)) }
     }
 
     /// What they are set to.

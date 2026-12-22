@@ -5,9 +5,11 @@ use bevy::prelude::*;
 use kn_math::DVec3;
 use kn_physics::Shape;
 use kn_shell::camera::Flyer;
+use kn_shell::crawler::Crawler;
 use kn_shell::land::{Land, Look, Point, Window};
-use kn_shell::{Paint, Placed};
+use kn_shell::{Paint, Placed, line};
 use kn_stress::lod::{Lies, Stands, Yard, YardPart};
+use kn_stress::seen::Crawling;
 
 use super::{AMBER, BLUE, CYAN, Drawn, GREEN, GREY, Mark, RED, Tint, WHITE};
 use crate::sim::Lab;
@@ -24,6 +26,8 @@ const ALL: (f64, f64) = (512.0, 4.0);
 const LOWER: f64 = 0.3;
 /// The coarse ground is let sink under the fine one's trenches: it is drawn no higher than the deepest point round it, m.
 const ROUND: f64 = 2.0;
+/// How thick a crane's hoist rope is drawn, m.
+const ROPE: f64 = 0.03;
 /// How far round a body the ground it works moves, m.
 const BESIDE: f64 = 1.0;
 
@@ -42,13 +46,43 @@ const fn paint(part: &YardPart, tint: Tint) -> Paint {
 
 /// Every mark of `yard`, the foreman's while the camera does not go with him.
 pub(super) fn marks(yard: &Yard, tint: Tint, rides: bool) -> Vec<Drawn> {
-    let part = |p: YardPart| (Mark::Body(p.key), Placed::of(&p.pose), (p.shape, paint(&p, tint)));
-    let mut out: Vec<Drawn> = yard.parts().into_iter().map(part).collect();
+    let tracks = yard.moving().tracks;
+    // A crawler's sprockets are drawn as part of its tracks, and its hull between them.
+    let sprocket =
+        |p: &YardPart| p.key.0 == 0 && p.key.1.is_some_and(|b| tracks.iter().any(|t| t.sprockets.contains(&b)));
+    let on = |p: &YardPart| tracks.iter().find(|t| p.key == (0, Some(t.hull)));
+    let part = |p: YardPart| {
+        let shape = on(&p).map_or(p.shape, |t| slim(p.shape, t.between()));
+        (Mark::Body(p.key), Placed::of(&p.pose), (shape, paint(&p, tint)))
+    };
+    let parts = yard.parts();
+    let mut out: Vec<Drawn> = parts.iter().filter(|p| !sprocket(p)).copied().map(part).collect();
+    let under = tracks.iter().filter_map(|t| Some((t, parts.iter().find(|p| p.key == (0, Some(t.hull)))?)));
+    let shoes = under.flat_map(|(t, hull)| crawler(t).parts(&hull.pose, t.turned));
+    out.extend((0..).zip(shoes).map(|(i, (at, shape, paint))| (Mark::Track(i), at, (shape, paint))));
+    for (n, rope) in (0..).zip(yard.ropes()) {
+        let pieces = (0..).zip(line::pieces(&rope, ROPE));
+        out.extend(pieces.map(|(k, (at, shape))| (Mark::Rope(n, k), at, (shape, line::WIRE))));
+    }
     if !rides {
         let post = Shape::Box { half_extents: DVec3::new(0.25, 0.9, 0.25) };
         out.push((Mark::Player, Placed::at(yard.foreman() + DVec3::NEG_Y * 0.1), (post, AMBER)));
     }
     out
+}
+
+/// A crawler's hull as drawn, `wide` across: the solver's stands over the tracks as the whole machine does, and would hide them.
+fn slim(shape: Shape, wide: f64) -> Shape {
+    match shape {
+        Shape::Box { half_extents: h } => Shape::cuboid(DVec3::new(2.0 * h.x, 2.0 * h.y, wide)),
+        other => other,
+    }
+}
+
+/// How `on` is drawn.
+const fn crawler(on: &Crawling) -> Crawler {
+    let Crawling { run, radius, gauge, shoe, bottom, wheels, .. } = *on;
+    Crawler { run, radius, gauge, shoe, bottom, wheels }
 }
 
 /// What lies on top, linear.

@@ -17,6 +17,7 @@ use super::route::Route;
 use crate::Hasher;
 use crate::machines::hydrostat::{Hydro, Hydrostat};
 use crate::save::part;
+use crate::seen::Moving;
 use crate::terrain::dozer::{GAUGE, HEIGHT, HULL, RAKE, SPACING, WIDTH, ground, heap};
 use crate::terrain::{Machine, Site};
 use crate::traction::crawler::{Spec, Undercarriage, body, box_inertia, set_down};
@@ -185,6 +186,10 @@ impl Machine for Dozer {
         }
         *self = Self { gauge, power, ..kept };
         Ok(())
+    }
+
+    fn show(&self, world: &World, out: &mut Moving) {
+        out.tracks.push(self.tracks.seen(world));
     }
 
     fn hash(&self, h: &mut Hasher) {

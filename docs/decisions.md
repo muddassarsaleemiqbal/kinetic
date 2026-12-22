@@ -26861,3 +26861,31 @@ A tyre's rut leans by the wheel's camber as far as the soil lets it, the carcass
 **Rejected.** Running the shallow-water run-off over every road: it follows the player's 50 m, and a road is wet for miles.
 
 **Left.** Water thrown out of a rut by the wheels that go through it.
+
+
+## 885. What moves and is no body is read from the physics and drawn (#159, `PLAN.md` §14.2) (2026-12-22)
+
+**Context.** §826 left the parts the solver moves without a body: rows on the ground (a rigid wheel, a track), a torque with an angle of
+its own (a boat's screw), a vector on a carrier (a rudder, a rotor's blades). A lab that draws bodies drew none of them: boats without
+screws, helicopters without rotors, trucks and dozers sliding on nothing.
+
+**Decision.**
+- **A machine shows them itself** (`kn_stress::seen`): `Machine::show`, `Carrier::show` and `Haul::show` add their wheels (`Roll`) and tracks
+  (`Crawling`) to a list, and `Crew::show` its rotors, propellers, screws, rudders and wheels (`air_water::Seen`). A new machine says it
+  once and every lab that stands it on a site has it.
+- **Every angle is the physics' own**, or the way it went where it has no angle: a rotor's azimuth and flap, an engine's crank over its
+  gear, the helm's angle, a sprocket's hinge. A wheel that is only a spring and a tyre, or only rows, keeps how far it has gone
+  over the ground along its heading and rolls by that over its radius; so does a track pressed by ideal drives. In the air such a wheel
+  rolls on as fast as it left the ground.
+- **Fast ones turn into the disc they sweep**, as bench 2's rotors do (§826's and `beat::seen`): a workboat's screw at 18 turns a second would
+  jump a third of a turn a picture.
+- **A crawler's hull is drawn between its tracks**: the solver's box stands over them as the whole undercarriage does.
+- **The waterjet** shows its nozzle, its pump's rotor and its bucket. The solver's bucket is the angle the jet is turned by, 140° at most;
+  drawn, it swings 80° on its hinge to do so (an estimate).
+
+**Effect.** 100 boats' 160 screws and 160 rudders, the ship's four screws and two rudders, 50 helicopters' 100 rotors, 20 aircraft's
+propellers and 60 wheels, 100 trucks' 400 wheels all turn (`seen/tests.rs`); the tracks of T3's, T4's and C2's crawlers and of the
+construction site's, the wheels of T2's, T4's, T5's and T6's machines, and the site's cranes' hoist ropes are there.
+
+**Left.** The ship's bow thrusters are inside their tunnels and the trucks' radiator fans behind their bonnets: they wait for bodies one can see
+into (Phase 2). The nozzle round a trawler's screw is not drawn. The rest is on #159.

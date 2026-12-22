@@ -5,7 +5,7 @@
 use kn_aero_surface::{Section, Wing};
 use kn_couple_air_water::Jet;
 use kn_math::{DQuat, DVec3, det};
-use kn_physics::{BodyId, World};
+use kn_physics::{BodyId, Pose, World};
 use kn_units::{KilogramsPerCubicMeter, Meters, MetersPerSecond, Radians};
 
 use super::boat::SEA;
@@ -68,6 +68,15 @@ impl Rudders {
     #[must_use]
     pub const fn angle(&self) -> f64 {
         self.angle
+    }
+
+    /// The blades as boxes (size, m, and place) on their stocks, turned to their angle.
+    #[must_use]
+    pub fn seen(&self, world: &World) -> Vec<(DVec3, Pose)> {
+        let Some(pose) = world.pose(self.craft) else { return Vec::new() };
+        let (span, chord) = self.gear.blade;
+        let size = DVec3::new(chord, span, 0.12 * chord);
+        self.blades.iter().map(|&(_, stock)| (size, pose.compose(&Pose::new(stock, turned(self.angle))))).collect()
     }
 
     /// Their force on the craft, its own axes, N, at the last step.

@@ -38,6 +38,12 @@ impl Drive {
         self.omega
     }
 
+    /// The screw's angle, rad, and speed, rad/s.
+    #[must_use]
+    pub const fn turning(&self) -> (f64, f64) {
+        (self.theta / self.gear, self.omega / self.gear)
+    }
+
     /// Its screw.
     #[must_use]
     pub const fn screw(&self) -> Screw {

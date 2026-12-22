@@ -6,12 +6,12 @@
 //! and clear of it, on the descent it flies ahead out of the ring, on the next it stops the engine, then it pushes over,
 //! flies on into the post, in the cloud it switches the blades' heaters, and over the barge it lands on her deck and lifts off again.
 
-use kn_couple_air_water::RotorMount;
 use kn_math::{DQuat, DVec3, det};
 use kn_physics::{Pose, World};
 
 use super::fleet::{PER_FRAME, STEPS};
 use super::light::{LightHelicopter, Phase, Reading, SPEED, airframe};
+use super::seen::{Sweep, along, tips, whole};
 
 /// The bench's lanes.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -69,21 +69,6 @@ pub struct Helipad {
     acted: bool,
     /// Where each rotor's first blade pointed a step before now ([`tips`]).
     swept: [Option<DVec3>; 2],
-}
-
-/// A rotor's blades and the disc they sweep, for a drawing that shows one or the other by how fast they turn.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Sweep {
-    /// The blades, as boxes (size, m, and place), at their flap and as long as they are left.
-    pub blades: Vec<(DVec3, Pose)>,
-    /// How fast they turn about the disc's normal, rad/s.
-    pub rate: f64,
-    /// The disc's middle and radius, m; its normal is its own `x`.
-    pub disc: Pose,
-    /// The disc's radius, m.
-    pub radius: f64,
-    /// The share of the disc the blades cover at 0.7 of its radius.
-    pub covers: f64,
 }
 
 /// What the bench's readouts show.
@@ -168,7 +153,7 @@ impl Helipad {
     pub fn frame(&mut self) {
         let Some(craft) = &mut self.craft else { return };
         for _ in 0..PER_FRAME {
-            self.swept = [&craft.main, &craft.tail].map(|m| tips(craft, m).map(|(_, out)| out));
+            self.swept = [&craft.main, &craft.tail].map(|m| tips(&craft.world, m).map(|(_, out)| out));
             let _ = craft.step();
         }
     }
@@ -219,7 +204,7 @@ impl Helipad {
                 mount.state.iced(&mount.rotor).filter_map(move |(b, r, width, thick)| {
                     let thick = 10.0 * thick.value();
                     // The rotor turns toward +e_T, which is the blade's +y.
-                    let place = along(craft, mount, b, DVec3::new(r.value(), edge + 0.5 * thick, 0.0))?;
+                    let place = along(&craft.world, mount, b, DVec3::new(r.value(), edge + 0.5 * thick, 0.0))?;
                     Some((DVec3::new(width.value(), thick, 0.03), place))
                 })
             })
@@ -236,13 +221,8 @@ impl Helipad {
             .filter_map(|(mount, before)| {
                 let blade = &mount.rotor.blade;
                 let (radius, chord) = (blade.radius.value(), blade.chord.value());
-                let blades = (0..blade.count)
-                    .filter_map(|b| {
-                        let radius = radius * mount.state.left(b);
-                        Some((DVec3::new(radius, chord, 0.02), along(craft, mount, b, DVec3::X * (radius / 2.0))?))
-                    })
-                    .collect();
-                let (middle, out) = tips(craft, mount)?;
+                let blades = (0..blade.count).filter_map(|b| whole(&craft.world, mount, b)).collect();
+                let (middle, out) = tips(&craft.world, mount)?;
                 let across = before.unwrap_or(out).cross(out);
                 let hub = craft.world.pose(mount.carrier)?.compose(&mount.hub).rotation * DVec3::Z;
                 let normal = across.try_normalize().map_or(hub, |n| n * n.dot(hub).signum());
@@ -277,27 +257,6 @@ impl Helipad {
         }
         out
     }
-}
-
-/// The middle of a rotor's blade tips, and the way from it to the first blade's: in the plane the tips go round in, however
-/// the blades cone and tilt.
-fn tips(craft: &LightHelicopter, mount: &RotorMount) -> Option<(DVec3, DVec3)> {
-    let blade = &mount.rotor.blade;
-    let tip = |b| Some(along(craft, mount, b, DVec3::X * (blade.radius.value() * mount.state.left(b)))?.position);
-    let tips: Vec<DVec3> = (0..blade.count).filter_map(tip).collect();
-    let middle = tips.iter().sum::<DVec3>() / f64::from(blade.count.max(1));
-    Some((middle, *tips.first()? - middle))
-}
-
-/// The place `at` on blade `b` of `mount`, in the blade's own axes: `x` out along it, `y` toward its leading edge and `z`
-/// up its normal, at its azimuth and flap now.
-fn along(craft: &LightHelicopter, mount: &RotorMount, b: u32, at: DVec3) -> Option<Pose> {
-    let hub = craft.world.pose(mount.carrier)?.compose(&mount.hub);
-    let share = f64::from(b) / f64::from(mount.rotor.blade.count.max(1));
-    let psi = mount.state.azimuth.value() + core::f64::consts::TAU * share;
-    // Out along the blade, up by its flap about the axis −e_T.
-    let turn = DQuat::from_rotation_z(psi) * DQuat::from_rotation_y(-mount.state.flap(&mount.rotor, b));
-    Some(hub.compose(&Pose::new(turn * at, turn)))
 }
 
 #[cfg(test)]

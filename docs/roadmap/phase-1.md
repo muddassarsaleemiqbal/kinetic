@@ -467,7 +467,8 @@ player's side and a new tool, and no core crate, so they can run beside any step
 
 - **Builds:** the `record` command, `kn-visual-check`'s first checks and `just flicker`: consecutive frames of a held
   scene and of a slow camera move, on every bench of every lab, at the origin and 60 km away.
-- **Status:** built (`decisions.md` §532); the faults it finds are being filed and cured with 1.44.
+- **Status:** built (`decisions.md` §532, §821); the faults it finds are filed as they come. One is open: a crane's lattice boom
+  far off (#158), which waits for Phase 2's levels of detail.
 - **Implements:** `look-stability.md` §4.1. **Done when:** it catches five planted faults, passes a clean scene, and
   every fault it finds on `main` is an issue. **Size:** M, **2–3 agent-days**. **Owner can try:** `just flicker`.
 

@@ -13,11 +13,13 @@
 
 use std::time::Instant;
 
+use core::f64::consts::TAU;
 use kn_aero_surface::Shape as AeroShape;
 use kn_couple_air_water::{Hold, HullBody, Jet, Swell};
 use kn_flood::{Compartment, Flooding, Opening, Room};
 use kn_hydro::propeller::{jet_speed, push_left, slipstream};
-use kn_hydro::{BSeries, Immersion};
+
+use kn_hydro::{BSeries, Immersion, Screw};
 use kn_math::{DQuat, DVec3, det};
 use kn_physics::{Assembly, BodyDesc, BodyId, MassProperties, Material, Pose, Shape, World};
 use kn_units::{
@@ -27,6 +29,7 @@ use kn_units::{
 
 use super::aero::{blow, superstructure};
 use super::boat::{GRAVITY, SEA, water};
+use super::seen::{Seen, screw};
 use super::shell::{compartments_at, shell, shell_cut, weighed};
 use super::steering::{Gear, Rudders};
 use super::weldment::{Group, Weldment};
@@ -97,6 +100,8 @@ pub struct Ship {
     /// Its deck cranes.
     pub cranes: Vec<Crane>,
     heading: f64,
+    /// How far the screws have turned, rad.
+    turned: f64,
     /// The four screws' last summed thrust, N.
     pub thrust: f64,
     groups: usize,
@@ -144,6 +149,7 @@ impl Ship {
             rudders: Rudders::new(body, &[port, starboard], STEERING),
             cranes,
             heading,
+            turned: 0.0,
             thrust: 0.0,
             groups: groups.len(),
         })
@@ -229,6 +235,17 @@ impl Ship {
         started.elapsed().as_secs_f64() * 1e3
     }
 
+    /// Its screws turning and its rudders; its bow thrusters are in their tunnels.
+    pub fn show(&self, world: &World, out: &mut Seen) {
+        let Some(pose) = world.pose(self.body()) else { return };
+        let (series, revs, across) = SCREW;
+        out.sweeps.extend(across.iter().map(|&z| {
+            let shaft = pose.compose(&Pose::at(screw_at(z) - self.centre));
+            screw(Screw::Open(series), shaft, self.turned, TAU * revs)
+        }));
+        out.plates.extend(self.rudders.seen(world));
+    }
+
     /// Puts the water's and the wind's forces on the ship for the coming step: the shell's pressure and drag under `surface`
     /// with the waves' `swell`, the screws and thrusters, the flooded water's weight and
     /// `wind` (world frame, m/s) on the superstructure, wherever it is; steps the flooding over `dt`.
@@ -248,6 +265,7 @@ impl Ship {
         let along = v.dot(ahead);
         let (screw, revs, across) = SCREW;
         self.thrust = 0.0;
+        self.turned = (self.turned + TAU * revs * dt.value()).rem_euclid(TAU);
         let water = (density, MetersPerSecondSquared::new(GRAVITY));
         let behind = self.hull.behind(water, MetersPerSecond::new(along), (across.len(), screw.diameter));
         let inflow = behind.inflow(MetersPerSecond::new(along));

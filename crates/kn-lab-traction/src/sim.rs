@@ -8,6 +8,7 @@ use kn_math::DVec3;
 use kn_physics::{BodyId, World};
 use kn_rail_network::Network;
 use kn_shell::Cast;
+use kn_stress::seen::Crawling;
 use kn_stress::traction::bench::car::Cars;
 use kn_stress::traction::bench::crawl::Crawl;
 use kn_stress::traction::bench::flat::{FlatTrack, Ground, Specimen, Sweep};
@@ -105,6 +106,14 @@ impl Rig {
             Self::Railway(r) => vec![r.view()],
             Self::Monster(m) => m.views(),
             Self::Tyre(_) | Self::Broken => Vec::new(),
+        }
+    }
+
+    /// The tracks its crawlers go on that are no bodies, each with the place among [`Self::views`] of the world it is in. Bench 3 draws its own.
+    pub(crate) fn tracks(&self) -> Vec<(usize, Crawling)> {
+        match self {
+            Self::Monster(m) => m.tracks(),
+            _ => Vec::new(),
         }
     }
 

@@ -38,6 +38,7 @@ mod rng;
 pub mod save;
 mod scene;
 mod scenes;
+pub mod seen;
 pub mod shared;
 mod stage;
 pub mod terrain;

@@ -15,6 +15,7 @@ use kn_terrain_world::{CellPos, MacroMap, UNIT, World as Ground};
 use kn_track::shoe::Plate;
 use kn_units::{KilogramMetersSquared, Kilograms, Meters, NewtonMeterSecondsPerRadian, NewtonMeters, Newtons};
 
+use crate::seen::Crawling;
 use crate::terrain::dozer::f64_of;
 
 /// An undercarriage's make.
@@ -148,6 +149,23 @@ impl Undercarriage {
             _ => 0.0,
         };
         [angle(0), angle(1)]
+    }
+
+    /// Its tracks as they stand and go round, for a drawing.
+    #[must_use]
+    pub fn seen(&self, world: &World) -> Crawling {
+        let Spec { run, radius, gauge, plate, .. } = self.spec;
+        Crawling {
+            hull: self.hull,
+            sprockets: self.hubs.iter().filter_map(|h| Some(world.joint_bodies(*h)?.1)).collect(),
+            turned: self.turned(world),
+            run,
+            radius,
+            gauge,
+            shoe: [plate.width.value(), plate.pitch.value()],
+            bottom: self.feet.first().map_or(0.0, |f| f.y),
+            wheels: self.spec.stations,
+        }
     }
 
     /// The tracks, left (−z) then right.

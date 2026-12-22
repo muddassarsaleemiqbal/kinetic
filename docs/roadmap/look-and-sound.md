@@ -40,7 +40,8 @@ Sizes are first estimates in the roadmap's relative agent-days, not calendar tim
 - **Builds:** in `kn-agent`, `kn-agent-host` and `kn-play`, the `record` command with a fixed clock; `Space` as hold on
   every lab; the lab-wide 60 km offset; `kn-visual-check` (tool 40) with CK-1, CK-2, CK-9 on frames, CK-10, and the
   report; `just flicker [lab] [bench]`.
-- **Status:** built (`decisions.md` §532); the faults it finds are being filed and cured with 1.44.
+- **Status:** built (`decisions.md` §532, §821); the faults it finds are filed as they come. One is open: a crane's lattice boom
+  far off (#158), which waits for Phase 2's levels of detail.
 - **Implements:** `look-stability.md` §4.1. **Needs:** nothing beyond `main`. **Touches no core crate**, so it can run
   beside any Phase 1 step.
 - **Done when:** the test runs on all ten labs and every bench of each; its own detectors catch five planted faults (a

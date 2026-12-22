@@ -16,6 +16,7 @@ use rayon::prelude::*;
 use super::boat::{Boat, Class, Felt, GRAVITY, SEA, water};
 use super::crew::{Count, Crew, Scene, Sea, Step};
 use super::scene::FleetSplit;
+use super::seen::Seen;
 use crate::hash::Hasher;
 use crate::save::part;
 
@@ -134,6 +135,10 @@ impl Crew for Fleet {
         }
         self.emit(world, step.now);
         FleetSplit { water: started.elapsed().as_secs_f64() * 1e3, ..FleetSplit::default() }
+    }
+
+    fn show(&self, world: &World, out: &mut Seen) {
+        self.boats.iter().for_each(|b| b.show(world, out));
     }
 
     fn hash(&self, _: &World, h: &mut Hasher) {

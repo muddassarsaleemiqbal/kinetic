@@ -24,6 +24,7 @@ use kn_units::{
 use super::cooling::{Cooling, Wet};
 use super::heli::hinge;
 use super::wheel::{Strut, Wheel};
+use crate::seen::Roll;
 
 /// The chassis's box (length x, height y, width z), m, and the truck's mass, kg.
 const CHASSIS: (DVec3, f64) = (DVec3::new(5.2, 1.3, 1.9), 2_600.0);
@@ -184,8 +185,7 @@ impl Truck {
         let hull = HullBody::new(chassis, shell, AddedInertia::NONE, floating).dragged(PascalSeconds::new(1.0e-3));
         let mut aero = AeroBody::new(chassis, skin(size, [7, 2, 2]), Vec::new());
         aero.over_road(DVec3::X, DVec3::Y);
-        let wheels =
-            MOUNTS.map(|(x, z)| Wheel { mount: DVec3::new(x, MOUNT_HEIGHT, z), steered: x > 0.0, strut: Strut::TRUCK });
+        let wheels = MOUNTS.map(|(x, z)| Wheel::new(DVec3::new(x, MOUNT_HEIGHT, z), x > 0.0, Strut::TRUCK));
         let cooling = Cooling::new(360.0)?;
         Some(Self { chassis, crank, aero, hull, intake, wheels, cooling, snorkel, lane: at.z, drive: 0.0 })
     }
@@ -264,6 +264,12 @@ impl Truck {
         );
     }
 
+    /// Its wheels as they stand and turn.
+    #[must_use]
+    pub fn seen(&self, world: &World) -> Vec<Roll> {
+        world.pose(self.chassis).map_or_else(Vec::new, |pose| self.wheels.iter().map(|w| w.seen(&pose)).collect())
+    }
+
     /// The driver and the road for the coming step: the governor on the crank, the steering toward its lane, and
     /// each wheel's spring, tyre and drive on `course`'s ground, wet where water stands on it.
     pub fn drive(&mut self, world: &mut World, course: Course<'_>) {
@@ -290,7 +296,7 @@ impl Truck {
             0.0
         };
         let steer = det::clamp(0.02 * (pose.position.z - self.lane) + 1.0 * ahead.z + 0.05 * v.z, -0.4, 0.4);
-        for wheel in self.wheels {
+        for wheel in &mut self.wheels {
             let at = pose.position + pose.rotation * wheel.mount;
             let under = course(at);
             let mu = if under.depth() > 0.0 { GRIP[1] } else { GRIP[0] };

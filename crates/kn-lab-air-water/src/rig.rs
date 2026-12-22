@@ -6,7 +6,7 @@ use kn_math::DVec3;
 use kn_physics::{Pose, World};
 use kn_stress::air_water::{
     AirWaterKind, Anchorage, Beach, FORD, Ford, Helipad, Inclining, JetBoat, Lane, Model, Runabout, Scene, ScrewStand,
-    Sweep, Tow, Tunnel, Twins, Wakes, riverbed,
+    Seen, Tow, Tunnel, Twins, Wakes, riverbed,
 };
 
 /// How many stations each bench has; the sixth's are the monster scenes.
@@ -143,15 +143,22 @@ impl Rig {
             Self::Helipad(rig) => rig.parts(),
             Self::Tilt(rig) => rig.parts(),
             Self::Screw(rig) => rig.parts(),
+            Self::Jet(rig) => rig.parts(),
             Self::Barges(rig) => rig.parts(),
             Self::Anchorage(rig) => rig.parts(),
             _ => Vec::new(),
         }
     }
 
-    /// Its rotors' blades and the discs they sweep.
-    pub(crate) fn sweeps(&self) -> Vec<Sweep> {
-        if let Self::Helipad(rig) = self { rig.sweeps() } else { Vec::new() }
+    /// What its craft move that is no body of its world's: rotors, propellers and screws, rudders and wheels.
+    pub(crate) fn seen(&self) -> Seen {
+        match self {
+            Self::Helipad(rig) => Seen { sweeps: rig.sweeps(), ..Seen::default() },
+            Self::Jet(rig) => Seen { sweeps: rig.sweep().into_iter().collect(), ..Seen::default() },
+            Self::Ford(rig) => Seen { wheels: rig.wheels(), ..Seen::default() },
+            Self::Scene(rig) => rig.seen(),
+            _ => Seen::default(),
+        }
     }
 
     /// The ice on its blades, as boxes: size, m, and place.

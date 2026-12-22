@@ -12,13 +12,13 @@ use kn_terrain_world::{GRAVITY, Strata};
 use kn_tyre::size::{Designation, Generated};
 use kn_units::{Kelvin, KilogramMetersSquared, Kilograms, Meters, Pascals};
 
-use super::setting::{Dials, Setting, Tracked};
+use super::setting::{Dials, Setting};
 use super::{Foot, Pass, RUN, Stage, Tester};
 use crate::rig::Rig;
 use crate::terrain::benches::ground::{Band, banded};
 use crate::terrain::benches::pick::Wetness;
 use crate::terrain::{Machine, Site, mud};
-use crate::traction::crawler::{Spec, Undercarriage, body, box_inertia};
+use crate::traction::crawler::{Undercarriage, body, box_inertia};
 use crate::traction::excavator::machine::SPEC;
 
 /// 40 µm units in a metre.
@@ -33,9 +33,6 @@ const WHEEL: f64 = 950.0;
 const FRAME: (DVec3, f64) = (DVec3::new(1.2, 0.3, 0.3), 400.0);
 /// The crawler's hull, m and kg.
 const HULL: (DVec3, f64) = (DVec3::new(4.0, 0.7, 2.9), 6000.0);
-
-/// The crawlers' tracks, and their hull's height, m.
-pub const TRACKS: (Spec, f64) = (SPEC, HULL.0.y);
 
 /// The six rows that hold a carriage at `at`, holding nothing yet.
 fn guides(world: &mut World, body: BodyId, at: DVec3) -> Option<[ExternalRowId; 6]> {
@@ -130,7 +127,6 @@ pub(super) fn over(grounds: &[Strip]) -> (Site, Dials) {
     let mut world = World::new(Settings::default());
     let mut machines: Vec<Box<dyn Machine>> = Vec::new();
     let mut bands = Vec::new();
-    let mut tracked = Vec::new();
     for (i, (label, strata, moisture)) in (0u32..).zip(grounds) {
         let strip = STRIP * f64::from(i);
         bands.push(Band { z: [strip, strip + STRIP], strata: strata.clone(), moisture: *moisture });
@@ -140,9 +136,6 @@ pub(super) fn over(grounds: &[Strip]) -> (Site, Dials) {
             let made = if k == 0 { tyre(&mut world, id, at) } else { tracks(&mut world, id, at) };
             let Some((carriage, feet, height, mass)) = made else { continue };
             let Some(rows) = guides(&mut world, carriage, DVec3::new(at[0], height, at[1])) else { continue };
-            if let Foot::Tracks(gear) = &feet {
-                tracked.push(Tracked { hull: carriage, hubs: gear.hubs().to_vec() });
-            }
             machines.push(Box::new(Tester {
                 name: format!("{foot} on {label}"),
                 carriage,
@@ -166,5 +159,5 @@ pub(super) fn over(grounds: &[Strip]) -> (Site, Dials) {
     }
     let firm = Strata::new(&[(SoilKind::Loam, 3 * PER_METER)]);
     let map = banded(firm, damp(Wetness::Moist), bands);
-    (Site::new(world, Terrain::new(map), Weather::default(), machines), dials.with(tracked))
+    (Site::new(world, Terrain::new(map), Weather::default(), machines), dials)
 }

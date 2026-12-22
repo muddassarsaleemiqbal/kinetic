@@ -13,6 +13,7 @@ use kn_units::Meters;
 
 use crate::Hasher;
 use crate::save::part;
+use crate::seen::Moving;
 use crate::terrain::dozer::wrap;
 use crate::terrain::trench::{Carrier, STAND, carried, ground, pit};
 use crate::terrain::{Machine, Site};
@@ -192,6 +193,10 @@ impl Carrier for Tracked {
 
     fn reach(&self) -> f64 {
         REACH
+    }
+
+    fn show(&self, world: &World, out: &mut Moving) {
+        out.tracks.push(self.tracks.seen(world));
     }
 
     fn save_state(&self) -> Result<Vec<u8>, String> {
