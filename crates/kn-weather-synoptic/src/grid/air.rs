@@ -14,7 +14,7 @@ use crate::breeze::{blown, onshore};
 use crate::climate::LAPSE;
 use crate::driver::{FrontWeights, SynopticDriver, fronts};
 use crate::phase::{Level, PrecipKind, classify};
-use crate::visibility::{CLEAN_AIR, fog, rain, range, snow};
+use crate::visibility::{CLEAN_AIR, fog, haze, rain, range, snow};
 use crate::wind::{Wind, geostrophic, gradient_wind, surface};
 
 /// Dry air's gas constant, J/(kg K).
@@ -159,7 +159,7 @@ pub fn sample(
     let kind = precipitation(rate, convective, energy, temperature, NOSE * weights.nose, humidity);
     let speed = wind.speed().value();
     let drifted = sea_fog((temperature, dew_point), climate.sea(&settings.calendar, time), speed, ground.coast);
-    let visibility = seen(rate, kind, fog_water(humidity, speed).max(drifted));
+    let visibility = seen(rate, kind, humidity, fog_water(humidity, speed).max(drifted));
     let gust = (wind.speed().value() / 25.0 + 0.5 * weights.cold_rain).clamp(0.0, 1.0);
     Sample {
         pressure,
@@ -221,13 +221,13 @@ pub(super) fn sea_fog((temperature, dew): (Kelvin, Kelvin), water: Kelvin, wind:
     over.min(SEA_FOG) * stays
 }
 
-/// How far one can see through clean air, what falls and fog of `mist` water, kg/m³.
-fn seen(rate: KilogramsPerSquareMeterSecond, kind: PrecipKind, mist: f64) -> Meters {
+/// How far one can see through air of relative humidity `humidity`, what falls and fog of `mist` water, kg/m³.
+fn seen(rate: KilogramsPerSquareMeterSecond, kind: PrecipKind, humidity: f64, mist: f64) -> Meters {
     let falling = match kind {
         PrecipKind::None => 0.0,
         PrecipKind::DrySnow | PrecipKind::WetSnow => snow(rate).value(),
         _ => rain(rate).value(),
     };
     let mist = fog(KilogramsPerCubicMeter::new(mist)).value();
-    range(CLEAN_AIR + kn_units::PerMeter::new(falling + mist))
+    range(CLEAN_AIR + haze(humidity) + kn_units::PerMeter::new(falling + mist))
 }

@@ -25383,3 +25383,12 @@ one pushes its cart with 980 N. A burst hose is this jet on the hose's last body
 - The person lab's comfort bench puts its cab in PER-16's gale, stone cold, with the heater on: the driver's body reads that cab's air, walls and draught, where
   every seated person sat in still air at 20 °C.
 - **Left:** the sun on a seated body, the air's own moisture and the windscreen's mist, and the air conditioner, which the catalogue puts in phase 2.
+
+## 726. Haze, and the snow a gale lifts, in how far one can see (plan 1.32, `weather-synoptic.md` §4)
+
+- `kn_weather_synoptic::visibility` had clean air, rain, snowfall and fog. Damp air's **haze** swells as `(1 − RH)^−0.6`: 39 km at 40 % and 5.8 km at 98 %. How much dry dust the air
+  holds is set to the design's 3 to 8 km at 98 %, since no source could be opened for a site like this one.
+- **Blowing snow** (`kn_weather_surface::drift::{suspended, veil}`): Pomeroy's suspended layer (1989) over the hopping snow already built, and Pomeroy and Male's
+  extinction (1988), in place of the design's `(u − u_t)³ exp(−z/3)`, which has no constant. At eye height one sees 206 m in 15 m/s and 39 m in 20 m/s, a whiteout.
+  Pomeroy's equation 6 is unreadable in the scan; it is integrated here from his equations 8 and 9.
+- `WeatherWorld::sight` gives it at a place and height, where dry snow lies loose. It has no fetch: as if the snow blew in from far away.

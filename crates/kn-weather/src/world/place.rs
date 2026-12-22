@@ -1,10 +1,13 @@
 //! The weather at one place on the map: the grid cell it lies in, that cell's ground and cover, and the sun, sky, air and
 //! rain a surface there stands under, as the ground's columns take them (`weather-radiation.md` §3.2).
 
-use kn_units::{DeltaKelvin, Kelvin, KilogramsPerSquareMeterSecond, Meters, MetersPerSecond, Seconds};
+use kn_units::{DeltaKelvin, Kelvin, KilogramsPerSquareMeterSecond, Meters, MetersPerSecond, PerMeter, Seconds};
 use kn_weather_radiation::Surroundings;
 use kn_weather_radiation::moist::vapour;
+use kn_weather_surface::drift::{LOOSE, suspended, veil};
+use kn_weather_surface::ice::FREEZING;
 use kn_weather_synoptic::climate::LAPSE;
+use kn_weather_synoptic::visibility::{THRESHOLD, range};
 use kn_weather_synoptic::{Climate, PrecipKind};
 
 use super::phases::{real, whole};
@@ -57,6 +60,21 @@ impl WeatherWorld {
             wind: MetersPerSecond::new(weather.wind.speed().value() * TWO_METRE),
             rain: if liquid { weather.rate } else { KilogramsPerSquareMeterSecond::new(0.0) },
         })
+    }
+
+    /// How far one can see at (`east`, `north`) from `height` over the ground: through the grid's haze, fog and what falls, and the loose dry snow the
+    /// wind has lifted there (`weather-synoptic.md` §4).
+    #[must_use]
+    pub fn sight(&self, east: Meters, north: Meters, height: Meters) -> Option<Meters> {
+        let (sample, snow) = (self.weather(east, north)?, self.cover(east, north)?.snow);
+        let loose =
+            snow.water.value() > 0.0 && snow.density.value() < LOOSE.value() && snow.temperature.value() < FREEZING;
+        if !loose {
+            return Some(sample.visibility);
+        }
+        let hangs = suspended(sample.wind.speed(), sample.temperature, height);
+        let hidden = THRESHOLD / sample.visibility.value().max(1e-3) + veil(hangs, height).value();
+        Some(range(PerMeter::new(hidden)))
     }
 
     /// The sea's surface temperature at `time` (`Climate::sea`).

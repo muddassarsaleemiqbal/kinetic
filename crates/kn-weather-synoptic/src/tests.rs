@@ -9,7 +9,7 @@ use kn_weather_radiation::moist::{dew_point, vapour};
 use crate::moisture::{condensation, espy};
 use crate::orographic::{flow, rain};
 use crate::phase::classify;
-use crate::visibility::{fog, rain as in_rain, range};
+use crate::visibility::{CLEAN_AIR, fog, haze, rain as in_rain, range};
 use crate::wind::{coriolis, geostrophic, surface};
 use crate::{Calendar, Climate, Gradient, Inflow, Land, Level, PrecipKind, Wind};
 
@@ -137,6 +137,13 @@ fn the_ground_keeps_the_season_late_and_dampened() {
 /// Queney's bell of a mountain, 500 m high and 10 km to half its height, in 10 m/s: the wind changes by N H a x / (x² + a²), most
 /// where x = ±a, by N H / 2 = 2.5 m/s, a quarter less up the windward side and a quarter more down the lee, and not at the crest.
 /// Over 400 km of ground, 2 % for its cut-off ends. In 2 m/s the air crosses only its top 200 m, and the change is a half.
+/// Haze by hand: 4.8e-5 (1 − 0.98)^−0.6 = 5.02e-4 1/m, which with clean air's 1.2e-5 lets one see 5.8 km, in the design's 3 to 8; at 40 % it is 6.52e-5 and 38.8 km.
+#[test]
+fn damp_air_is_hazy() {
+    let sees = |humidity: f64| range(CLEAN_AIR + haze(humidity)).value();
+    assert!(close(sees(0.98), 5_829.0, 1e-3) && close(sees(0.40), 38_800.0, 2e-3), "{} {}", sees(0.98), sees(0.40));
+}
+
 /// The sea's slab by hand: 50 m of 1,025 kg/m³ and 3,990 J/(kg·K) giving 35 W/(m²·K) lags by `τ` = 67.6 days, `ωτ` = 1.163, so the coast's 6.5 K swing
 /// comes to 4.24 K, 50 days late: 14.74 °C on 17 September, day 260.7 of the year.
 #[test]

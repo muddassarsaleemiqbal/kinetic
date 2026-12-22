@@ -11,6 +11,8 @@ use crate::sim::Lab;
 
 /// The test crane's in-service wind limit at the boom tip, m/s (WTH-18: its load chart's `v_i`, EN 13000).
 const CRANE_LIMIT: f64 = 9.8;
+/// How high a person's eyes are.
+const EYES: Meters = Meters::new(1.8);
 /// The short year, days (`kn_weather_synoptic::Calendar`'s default).
 const YEAR: f64 = 112.0;
 
@@ -45,7 +47,7 @@ pub(crate) fn centre(storm: &Storm) -> String {
         falling(w.kind),
         w.rate.value() * 3_600.0,
         cloud * 100.0,
-        w.visibility.value() / 1_000.0,
+        storm.weather().sight(east, north, EYES).unwrap_or(w.visibility).value() / 1_000.0,
         w.energy.value(),
     )
 }

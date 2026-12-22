@@ -11,6 +11,13 @@ pub const THRESHOLD: f64 = 2.995_732_273_553_991;
 /// Clean air's extinction, about 60 km of visibility.
 pub const CLEAN_AIR: PerMeter = PerMeter::new(1.2e-5);
 
+/// A clean countryside's dust and salts, dry, 1/m, and how they swell with the damp: `σ = a (1 − RH)^(−γ)`, `γ` 0.6 for a moderately hygroscopic
+/// aerosol (G. Hänel, *Adv. Geophys.* 19, 1976; its one-parameter form in *Atmos. Chem. Phys.* 21, 13031, 2021). `a` is the design's 3 to 8 km at 98 %.
+const DRY_HAZE: f64 = 4.8e-5;
+const SWELLS: f64 = 0.6;
+/// The dampest air a haze is reckoned in: past it, it is fog's.
+const DAMPEST: f64 = 0.98;
+
 /// Marshall & Palmer's (1948) intercept N₀, 1/m⁴, and slope coefficient Λ = 4100 R^−0.21, 1/m with R in mm/h.
 const MARSHALL_PALMER: (f64, f64) = (8.0e6, 4_100.0);
 
@@ -22,6 +29,12 @@ const MILLIMETRES_AN_HOUR: f64 = 3_600.0;
 pub fn range(extinction: PerMeter) -> Meters {
     let beta = extinction.value();
     Meters::new(if beta > 0.0 { THRESHOLD / beta } else { f64::INFINITY })
+}
+
+/// The haze's extinction in air of relative humidity `humidity`, 0 to 1.
+#[must_use]
+pub fn haze(humidity: f64) -> PerMeter {
+    PerMeter::new(DRY_HAZE * det::pow(1.0 - det::clamp(humidity, 0.0, DAMPEST), -SWELLS))
 }
 
 /// Rain's extinction at `rate` with Marshall–Palmer drops in the geometric-optics limit (Q_ext = 2): β = π N₀ / Λ³,
