@@ -59,7 +59,7 @@ const LOWER: u32 = 240;
 /// The belly's plates: no longer than this along the hull, m, and two across it, numbered from here in the terrain's
 /// commits; each asks the ground only while it hangs less than this over it, m.
 const PAN: f64 = 1.7;
-const PAN_ID: u32 = 1_000_000;
+pub(super) const PAN_ID: u32 = 1_000_000;
 const NEAR: f64 = 0.15;
 
 /// Two tracks under a hull, and their sprockets' hinges.
@@ -312,7 +312,7 @@ fn belly(world: &mut World, (hull, id): (BodyId, u32), spec: &Spec) -> Option<Ve
     Some(out)
 }
 
-/// Whether `pan`, under a hull at `pose`, hangs within [`NEAR`] of the ground at its middle or a corner.
+/// Whether `pan`, under a body at `pose`, hangs within [`NEAR`] of the ground at its middle or a corner.
 pub(crate) fn near(ground: &Ground, pose: Pose, pan: &Shoe) -> bool {
     let (at, [long, wide]) = (pan.local(), pan.size().map(|s| 0.5 * s.value()));
     [(0.0, 0.0), (-long, -wide), (-long, wide), (long, -wide), (long, wide)].iter().any(|&(x, z)| {

@@ -25,6 +25,9 @@ pub struct FinePatch {
     pub(crate) bank: Vec<i32>,
     /// Soil laid on the native bank and standing as ground, its top the `bank`'s (`terrain.md` §2.4).
     pub(crate) fill: Fill,
+    /// How far under the macro ground each cell's native bank stood when something last cut or laid it, in 40 µm units, by
+    /// the cell's place, where it stood under it: what lies lower was pressed there (`docs/decisions.md` §663).
+    pub(crate) dug: Vec<(u16, i32)>,
     /// Pre-consolidation state, on the log scale of `terrain.md` §2.4.
     pub(crate) compaction: Vec<u16>,
     /// Moisture in the high byte, frozen depth in centimetres in the low byte.
@@ -74,6 +77,7 @@ impl FinePatch {
             bank: original.clone(),
             original,
             fill: Fill::default(),
+            dug: Vec::new(),
             compaction: vec![0; PATCH_AREA],
             moisture_frost,
             depths: Vec::new(),
@@ -107,6 +111,31 @@ impl FinePatch {
         self.set_ground(cell, moisture, Depths { frozen, thawed, ..d });
     }
 
+    /// How far under the macro ground the native bank at `cell` stood when it was last cut or laid, in 40 µm units.
+    #[must_use]
+    pub fn dug(&self, cell: CellPos) -> i32 {
+        let place = u16::try_from(cell.in_patch()).unwrap_or(u16::MAX);
+        let at = self.dug.binary_search_by_key(&place, |(c, _)| *c);
+        at.ok().and_then(|k| self.dug.get(k)).map_or(0, |(_, units)| *units)
+    }
+
+    /// Records that the native bank at `cell` stands `units` under the macro ground, unpressed.
+    pub(crate) fn set_dug(&mut self, cell: CellPos, units: i32) {
+        let Ok(place) = u16::try_from(cell.in_patch()) else { return };
+        match self.dug.binary_search_by_key(&place, |(c, _)| *c) {
+            Ok(k) if units <= 0 => {
+                self.dug.remove(k);
+            }
+            Ok(k) => {
+                if let Some(d) = self.dug.get_mut(k) {
+                    d.1 = units;
+                }
+            }
+            Err(k) if units > 0 => self.dug.insert(k, (place, units)),
+            Err(_) => {}
+        }
+    }
+
     /// The macro ground's height at `cell`, in 40 µm units.
     #[must_use]
     pub fn original(&self, cell: CellPos) -> Option<i32> {
@@ -118,6 +147,7 @@ impl FinePatch {
     pub fn untouched(&self, made: &Self) -> bool {
         self.bank == self.original
             && self.fill.is_empty()
+            && self.dug.is_empty()
             && self.strata == made.strata
             && self.moisture_frost == made.moisture_frost
             && self.depths.iter().all(|&d| d == Depths::default())

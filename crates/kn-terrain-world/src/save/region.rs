@@ -41,6 +41,7 @@ struct PatchDelta {
     local: u16,
     bank: Vec<(u16, i32)>,
     fill: Fill,
+    dug: Vec<(u16, i32)>,
     compaction: Vec<(u16, u16)>,
     moisture_frost: Vec<(u16, u16)>,
     depths: Vec<(u16, Depths)>,
@@ -97,6 +98,7 @@ impl World {
                         &patch.bank.iter().zip(&patch.original).map(|(b, o)| b.wrapping_sub(*o)).collect::<Vec<_>>(),
                     ),
                     fill: patch.fill.clone(),
+                    dug: patch.dug.clone(),
                     compaction: encode(&patch.compaction),
                     moisture_frost: encode(&patch.moisture_frost),
                     depths: encode(&patch.depths),
@@ -141,6 +143,7 @@ impl World {
             let diffs: Vec<i32> = decode(&d.bank, PATCH_AREA).ok_or(SaveError::Patch)?;
             p.bank = p.original.iter().zip(diffs).map(|(o, d)| o.wrapping_add(d)).collect();
             p.fill = d.fill;
+            p.dug = d.dug;
             p.compaction = decode(&d.compaction, PATCH_AREA).ok_or(SaveError::Patch)?;
             p.moisture_frost = decode(&d.moisture_frost, PATCH_AREA).ok_or(SaveError::Patch)?;
             if !d.depths.is_empty() {

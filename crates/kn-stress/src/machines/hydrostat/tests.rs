@@ -28,11 +28,11 @@ fn stand(load: f64, rate: f64) -> (Hydro, f64) {
             hub
         })
         .to_vec();
-    let mut drive = Hydrostat::new(&mut world, (hull, 1), &hubs).unwrap();
+    let mut drive = Hydrostat::new(&mut world, (hull, 1), &hubs, &[]).unwrap();
     let h = world.settings().step.value();
     let (mut mean, mut turned) = (Hydro::default(), 0.0);
     for step in 0..2400 {
-        drive.before(&mut world, [-rate; 2], h);
+        drive.before(&mut world, ([-rate; 2], 0.0), h);
         world.step();
         drive.after(&world, h);
         if step >= 1920 {

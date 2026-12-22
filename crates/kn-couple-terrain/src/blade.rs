@@ -2,6 +2,7 @@
 //! (`terrain.md` §4.2 B).
 
 mod cast;
+mod pile;
 mod shove;
 
 #[cfg(test)]

@@ -138,7 +138,7 @@ fn a_person_digs_with_it_and_its_operator_takes_over_again() {
     let dug = scene.site.carried();
     assert!(dug > 300.0, "dug {dug} kg");
     hold(&mut scene, [1.0, 0.0, 0.0, 0.0], stay, 240);
-    hold(&mut scene, [0.0, 0.0, 0.0, 1.0], stay, 680);
+    hold(&mut scene, [0.0, 0.0, 0.0, 1.0], stay, 840);
     let left = scene.site.carried();
     assert!(left < 0.25 * dug, "{left} kg of {dug} left in it");
     hold(&mut scene, none, [0.3, 1.0], 600);

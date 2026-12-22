@@ -8,27 +8,29 @@
 //! the two cells behind the face, along its width, is shoved ahead too, as the mouldboard holds it in life (two cells:
 //! a 60 Hz tick's two relaxation passes move soil at most a cell each; counted from the face's own cell, whose middle may
 //! be half a cell behind it, and from where the face was, or a plough at 30 km/h leaves a trail of what slumped past it). A blade backing away shoves nothing, and a
-//! raised one ([`Blade::raise`]) neither resists nor shoves.
+//! raised one ([`Blade::raise`]) neither resists nor shoves. What lies loose under its edge the blade passes over: it
+//! takes the top off a heap, as its operator does with one too big for his machine.
 //!
 //! The blade's resistance is one row capped at `kn_terrain_tool::blade`'s draft: Reece's cut at the edge, with the
 //! loose soil over its wedge as surcharge, plus Coulomb's sliding friction of the pile on its base, `m g tan φ + c A`,
-//! from the loose soil within reach of the face. Its reach is two mouldboard heights: a pile against the face no
-//! steeper than 26.6° stands within it, and loose soil's repose is steeper than that (§3.5), but for a slurry's. The pile's friction is its
+//! from the loose soil within reach of the face and above its edge. Its reach is two mouldboard heights: a pile against the
+//! face no steeper than 26.6° stands within it, and loose soil's repose is steeper than that (§3.5), but for a slurry's. The
+//! pile's friction is its
 //! repose angle, the angle at which loose soil slides on itself, and its cohesion none.
 
 use kn_math::DVec3;
 use kn_physics::{BodyId, JointError, World};
 use kn_terrain::{Commit, Edit};
-use kn_terrain_soil::{Ledger, SoilKind, TICK};
-use kn_terrain_tool::{CellIndex, Cut, Pile, Stroke, Tool, blade, cut};
+use kn_terrain_soil::{Ledger, SoilKind};
+use kn_terrain_tool::{CellIndex, Cut, Stroke, Tool, blade, cut};
 use kn_terrain_world::{CELL, CellPos, UNIT, World as Ground};
 use kn_units::{
-    Kilograms, KilogramsPerCubicMeter, Meters, MetersPerSecond, MetersPerSecondSquared, Newtons, Pascals,
-    PascalsPerMeter, Radians, SquareMeters,
+    KilogramsPerCubicMeter, Meters, MetersPerSecond, MetersPerSecondSquared, Newtons, Pascals, PascalsPerMeter, Radians,
 };
 
 use super::cast::Face;
-use crate::cutter::{centre, f64_of, forward, whole};
+use super::pile::{behind, drag, left, over, pile, pushed, swept};
+use crate::cutter::{f64_of, forward, whole};
 use crate::{Cutter, Teeth};
 
 /// Below this speed the blade is taken as still.
@@ -161,7 +163,7 @@ impl Blade {
             return None;
         }
         let g = world.settings().gravity.length();
-        let pile = pile(ground, [a, b], 2.0 * self.height, g);
+        let pile = pile(ground, [a, b], 2.0 * self.height);
         let edge = self.cutter.ahead(world)?;
         let cell = CellPos::under(Meters::new(edge.x), Meters::new(edge.z));
         // The bank as it stood before this pass: the edge lowers its own cell as it crosses it (`terrain.md` §9 risk 3).
@@ -235,19 +237,19 @@ impl Blade {
         }
         for cell in shoved {
             // The cover goes first: a pile stands on it, and is shoved on after.
-            let under = f64_of(ground.solid_units(cell)) * UNIT.value();
-            let leave = Meters::new(((to[0].y + to[1].y) * 0.5 - under).max(0.0));
+            let ends = to;
+            let leave = Meters::new(over(ground, ends, cell).max(0.0));
             let cleared = ground.snow(cell).depth().value() > leave.value();
-            let loose = ground.loose_ticks(cell);
-            if !cleared && loose.iter().all(|&n| n == 0) {
+            let (loose, share) = pushed(ground, ends, cell);
+            if !cleared && share <= 0.0 {
                 continue;
             }
             let to = face.shoves(cell, drag(loose), &mut self.owed);
             if cleared {
                 out.push(Edit::Clear { cell, leave, to });
             }
-            if loose.iter().any(|&n| n > 0) {
-                out.push(Edit::Shift { cell, to });
+            if share > 0.0 {
+                out.push(Edit::Shift { cell, leave: Meters::new(left(ground, ends, cell)), to });
             }
         }
         out.extend(self.drop_cut(to, &face));
@@ -303,105 +305,4 @@ impl Blade {
     pub fn fill(&mut self, soil: &mut Ledger) -> bool {
         self.cut.absorb(soil)
     }
-}
-
-/// The friction of `loose` soil on the face, `tan δ`, by its kinds' shares: snow's where there is none.
-fn drag(loose: [u32; 8]) -> f64 {
-    let all: f64 = loose.iter().map(|&n| f64::from(n)).sum();
-    let tan = |kind: SoilKind| libm::tan(kind.params().steel_friction.value());
-    if all > 0.0 {
-        SoilKind::ALL.into_iter().zip(loose).map(|(kind, n)| tan(kind) * f64::from(n) / all).sum()
-    } else {
-        tan(SoilKind::Snow)
-    }
-}
-
-/// The loose soil within `reach` ahead of an edge from `a` to `b`, along its width: its mass, base, and repose angle
-/// as its friction (mass-weighted on the tangent), with no cohesion.
-fn pile(ground: &Ground, [a, b]: [DVec3; 2], reach: f64, _g: f64) -> Pile {
-    let ahead = forward([a, b]);
-    let along = (b - a).normalize_or_zero();
-    let width = (b - a).length();
-    let mid = (a + b) * 0.5;
-    let corners = [a, b, b + ahead * reach, a + ahead * reach];
-    let (lo, hi) = corners
-        .iter()
-        .fold((DVec3::splat(f64::INFINITY), DVec3::splat(f64::NEG_INFINITY)), |(l, h), p| (l.min(*p), h.max(*p)));
-    let (x0, z0) = (
-        CellPos::under(Meters::new(lo.x), Meters::new(lo.z)).x,
-        CellPos::under(Meters::new(lo.x), Meters::new(lo.z)).z,
-    );
-    let hi_cell = CellPos::under(Meters::new(hi.x), Meters::new(hi.z));
-    let (mut ticks, mut cells, mut tan_sum) = (0u64, 0u32, 0.0);
-    for z in z0..=hi_cell.z {
-        for x in x0..=hi_cell.x {
-            let cell = CellPos::new(x, z);
-            let p = centre(cell) - mid;
-            let (s, t) = (p.dot(ahead), p.dot(along));
-            if s <= 0.0 || s > reach || t.abs() > 0.5 * width {
-                continue;
-            }
-            cells += 1;
-            let deep = ground.loose_deep(cell);
-            for (kind, n) in SoilKind::ALL.into_iter().zip(ground.loose_ticks(cell)) {
-                ticks += u64::from(n);
-                tan_sum += f64::from(n) * libm::tan(ground.lies(cell, kind, deep).value());
-            }
-        }
-    }
-    let mass = TICK.value() * f64_of(i64::try_from(ticks).unwrap_or(i64::MAX));
-    let tan = if ticks > 0 { tan_sum / f64_of(i64::try_from(ticks).unwrap_or(i64::MAX)) } else { 0.0 };
-    Pile {
-        mass: Kilograms::new(mass),
-        base: SquareMeters::new(f64::from(cells) * CELL.value() * CELL.value()),
-        friction: Radians::new(libm::atan(tan)),
-        cohesion: Pascals::new(0.0),
-    }
-}
-
-/// The cells whose centres lie in the quad an edge swept from `from` to `to`, in cell order.
-fn swept(from: [DVec3; 2], to: [DVec3; 2]) -> Vec<CellPos> {
-    let quad = [from[0], from[1], to[1], to[0]].map(|p| [p.x, p.z]);
-    let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
-    for p in &quad {
-        lo = [lo[0].min(p[0]), lo[1].min(p[1])];
-        hi = [hi[0].max(p[0]), hi[1].max(p[1])];
-    }
-    let (a, b) = (
-        CellPos::under(Meters::new(lo[0]), Meters::new(lo[1])),
-        CellPos::under(Meters::new(hi[0]), Meters::new(hi[1])),
-    );
-    let mut out = Vec::new();
-    for z in a.z..=b.z {
-        for x in a.x..=b.x {
-            let cell = CellPos::new(x, z);
-            let c = centre(cell);
-            if inside(&quad, [c.x, c.z]) {
-                out.push(cell);
-            }
-        }
-    }
-    out
-}
-
-/// The cells whose centres lie within `depth` behind an edge at `ends` and along its width, in cell order.
-fn behind(ends: [DVec3; 2], depth: f64) -> Vec<CellPos> {
-    let back = -forward(ends) * depth;
-    swept([ends[0] + back, ends[1] + back], ends)
-}
-
-/// Whether `p` is inside the convex quad `q` (either winding), its edges counted in.
-fn inside(q: &[[f64; 2]; 4], p: [f64; 2]) -> bool {
-    let mut sign = 0.0;
-    for i in 0..4 {
-        let (Some(a), Some(b)) = (q.get(i), q.get((i + 1) % 4)) else { return false };
-        let cross = (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]);
-        if cross != 0.0 {
-            if sign != 0.0 && cross.signum() != sign {
-                return false;
-            }
-            sign = cross.signum();
-        }
-    }
-    sign != 0.0
 }

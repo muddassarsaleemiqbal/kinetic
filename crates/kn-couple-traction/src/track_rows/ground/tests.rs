@@ -10,7 +10,7 @@ use kn_terrain_world::{CellPos, MACRO_CELLS_PER_TILE, MacroCell, MacroMap, Macro
 use kn_track::shoe::Grousers;
 use kn_units::{Meters, NewtonMeters, Pascals, Radians, Seconds};
 
-use super::GroundTrack;
+use super::{GroundTrack, probe, shoe_query};
 use crate::track_rows::tests::crawler::{Crawler, MASS, RUN, crawler};
 
 /// Five metres of the soil table's sandy loam over rock, in 40 µm units.
@@ -323,4 +323,29 @@ fn bars_grind_down_as_a_crawler_spins_and_it_pulls_less_without_them() {
     let ((.., new), (.., bare)) = (pulled(LOAM, None, 720), pulled(LOAM, Some(0.0), 720));
     println!("pulls {new:.0} N on new bars, {bare:.0} N bare");
     assert!(bare < 0.95 * new, "{bare} for {new}");
+}
+
+/// A station over a narrow shaft down to the bedrock stands on the loam beside it: it yields, at no more than the loam's
+/// bearing capacity over its area, where the shaft's floor alone would answer as rock with no limit. Over bare rock all
+/// round it stands on the rock.
+#[test]
+fn a_station_over_a_shaft_stands_on_the_soil_beside_it() {
+    let c = crawler(Radians::new(0.0));
+    let plate = c.tracks[0].plate;
+    let footing = |cells: core::ops::Range<i64>| {
+        let mut terrain = Terrain::new(MacroMap::flat(0, Strata::new(&LOAM)));
+        let shaft = cells.clone().flat_map(|x| cells.clone().map(move |z| CellPos::new(x, z))).zip(0u32..);
+        let commits = shaft.map(|(cell, sub)| Commit { body: 9, sub, edit: Edit::Bank { cell, units: -125_000 } });
+        let _ = terrain.step(commits.collect(), &Weather::default(), Seconds::new(1.0 / 240.0));
+        let q = shoe_query((1, 0), (0.6, &plate), DVec3::new(0.05, -0.01, 0.05), (DVec3::X, DVec3::Z));
+        let ground = terrain.world();
+        let face = (DVec3::new(0.05, -0.01, 0.05), Some(DVec3::Y));
+        (probe(ground, &q, face, (0.0, (1.0, None))), 0.6 * plate.width.value())
+    };
+    let (beside, area) = footing(0..1);
+    let soil = beside.footing.soil.unwrap();
+    let most = beside.found.sample.bearing.embedded.value() * area;
+    assert!(soil.cap > 0.0 && soil.cap <= most, "{} N of {most}", soil.cap);
+    let (rock, _) = footing(-8..8);
+    assert!(rock.footing.soil.is_none());
 }

@@ -149,6 +149,55 @@ fn a_blade_clears_the_snow_down_to_its_edge() {
     assert!(b.cutter().draft(&w).value() > 0.5 * least, "{:?} against {least}", b.cutter().draft(&w));
 }
 
+/// A blade 2 m wide through a bed of loose sand 0.3 m deep, its edge 0.1 m over the ground: its first push is Coulomb's friction
+/// of the sand above its edge and within two mouldboards' heights, `m g tan φ` with `m` 0.2 m of it over 16 cells by 16, and it
+/// leaves the 0.1 m under its edge lying behind it.
+#[test]
+fn a_raised_blade_takes_the_top_off_a_bed_of_loose_soil() {
+    let mut terrain = Terrain::new(MacroMap::flat(0, Strata::new(&[(SoilKind::Loam, 50_000)])));
+    let sand = SoilKind::Sand.params();
+    // 0.3 m is 7,500 units of 40 µm, and a unit at ρ kg/m³ weighs ρ ticks.
+    let ticks = 7_500 * u32::try_from(crate::cutter::whole(sand.loose_density.value())).unwrap();
+    let bed = (0u32..).zip((-24..48).flat_map(|x| (-24..40).map(move |z| CellPos::new(x, z))));
+    let bed = bed.map(|(sub, cell)| Commit { body: 0, sub, edit: Edit::Deposit { cell, kind: SoilKind::Sand, ticks } });
+    let _ = terrain.step(bed.collect(), &Weather::default(), DT);
+    let given = terrain.world().total();
+    let mut w = World::new(Settings::default());
+    let start = DVec3::new(-0.51, 0.6, 1.0);
+    let shape = Shape::cuboid(DVec3::new(1.0, 1.0, 2.0));
+    let moving = BodyDesc { velocity: DVec3::X, ..BodyDesc::dynamic(shape, Material::STEEL, Pose::at(start)) };
+    let body = w.add_body(&moving).unwrap();
+    let ends = [DVec3::new(0.5, -0.5, -1.0), DVec3::new(0.5, -0.5, 1.0)];
+    let mut b = Blade::new(&mut w, (body, 3), ends, Radians::new(55f64.to_radians()), Meters::new(1.0)).unwrap();
+    hold(&mut w, body, start);
+    let (mut first, mut steps) = (0.0, 0);
+    while steps < 600 {
+        assert!(b.prepare(&mut w, terrain.world()));
+        first = if steps == 0 { b.push() } else { first };
+        w.step();
+        let commits = b.commits(&w, terrain.world());
+        let _ = terrain.step(commits, &Weather::default(), DT);
+        steps += 1;
+    }
+    let m = 0.2 * f64::from(16 * 16) * CELL.value() * CELL.value() * sand.loose_density.value();
+    let want = m * w.settings().gravity.length() * libm::tan(sand.repose.value());
+    assert!((first - want).abs() < 1e-3 * want, "pushed {first} N against {want}");
+    let behind = (6..12).flat_map(|x| (2..14).map(move |z| CellPos::new(x, z)));
+    let deep = behind.map(|c| terrain.world().surface(c)).sum::<f64>() / 72.0;
+    assert!((deep - 0.1).abs() < 0.01, "{deep} m left behind");
+    assert_eq!(terrain.world().total(), given);
+}
+
+/// Six rows that drive `body` along +x at 1 m/s and hold it otherwise.
+fn hold(w: &mut World, body: kn_physics::BodyId, point: DVec3) {
+    let held = [(DVec3::X, DVec3::ZERO, 1.0), (DVec3::Y, DVec3::ZERO, 0.0), (DVec3::Z, DVec3::ZERO, 0.0)];
+    let turns = [DVec3::X, DVec3::Y, DVec3::Z].map(|m| (DVec3::ZERO, m, 0.0));
+    for (force, moment, rate) in held.into_iter().chain(turns) {
+        let side = [RowSide::Body { body, force, point, moment }];
+        w.add_external_row(&side, ExternalKind::Bounded { cap: 1e9, slope: 0.0, rate }).unwrap();
+    }
+}
+
 /// A blade 4 m wide turned by `turn` from square to its way, driven along +x over a handful of loose sand in front of its
 /// middle for `far` metres: how far the sand's middle went, `[x, z]`.
 fn cast(turn: f64, far: f64) -> [f64; 2] {
@@ -178,12 +227,7 @@ fn cast(turn: f64, far: f64) -> [f64; 2] {
     let body = w.add_body(&BodyDesc::dynamic(shape, Material::STEEL, Pose::new(start, rotation))).unwrap();
     let ends = [DVec3::new(0.5, -0.5, -2.0), DVec3::new(0.5, -0.5, 2.0)];
     let mut b = Blade::new(&mut w, (body, 3), ends, Radians::new(55f64.to_radians()), Meters::new(1.0)).unwrap();
-    let held = [(DVec3::X, DVec3::ZERO, 1.0), (DVec3::Y, DVec3::ZERO, 0.0), (DVec3::Z, DVec3::ZERO, 0.0)];
-    let turns = [DVec3::X, DVec3::Y, DVec3::Z].map(|m| (DVec3::ZERO, m, 0.0));
-    for (force, moment, rate) in held.into_iter().chain(turns) {
-        let side = [RowSide::Body { body, force, point: start, moment }];
-        w.add_external_row(&side, ExternalKind::Bounded { cap: 1e9, slope: 0.0, rate }).unwrap();
-    }
+    hold(&mut w, body, start);
     let mut steps = 0.0;
     while steps < far * 240.0 {
         assert!(b.prepare(&mut w, terrain.world()));

@@ -240,7 +240,8 @@ Phase 1 total: **about 109–222 agent-days** (3.5 to 7 months at the current pa
 - **Done when:** all 38 cases green; M1–M5 within `machines.md` §5.2 under 6 GB; fuzz and 4-hour soak clean; lab
   played clean. **Size:** L, **3–6 agent-days**.
 - **As built:** T1-digger and T6-engines (`kn_stress::machines::{digger, dumper, worksite}`), and C2's dozer, C1's pickups
-  and C4's tractors on their own engines too (`Scene::powered`). Their speed waits for the speed phase.
+  and C4's tractors on their own engines too (`Scene::powered`). The dozer lifts its blade on rams by its engine's oil and
+  takes a heap ten times its blade's load in slices (§664). Their speed waits for the speed phase.
 - **Owner can try:** `--lab machines`: cold-start a diesel at −18 °C and watch the battery sag, take a block load on a
   genset and watch the governor and turbo, synchronise two sets and share load, shift a powershift under load; on bench 3 burn
   out a jammed motor (§589), tow an electric car that brakes itself (§590) and take the capacitor out of a workshop motor (§593); on

@@ -189,6 +189,12 @@ impl Shoe {
         self.id
     }
 
+    /// The body it is on.
+    #[must_use]
+    pub const fn body(&self) -> BodyId {
+        self.body
+    }
+
     /// Its place in its body's frame: a shoe's patch centre, a wheel's axle.
     #[must_use]
     pub const fn local(&self) -> DVec3 {
@@ -507,7 +513,12 @@ impl Shoe {
         let pressure = carried(&found.bekker.law, floor).value();
         let level = [patch.centre.x, low.y, patch.centre.z].map(Meters::new);
         let size = (Meters::new(patch.length), Meters::new(self.width));
-        let rolled = rolled_edits(ground, (level, forward.to_array(), right.to_array()), size, force);
+        let mut rolled = rolled_edits(ground, (level, forward.to_array(), right.to_array()), size, force);
+        // A pan is dragged: it shoves loose soil aside and never comes to stand on it. A dozer's belly, 1.7 m long, made firm
+        // ground of a heap's foot up to 0.8 m over itself, and was stopped by it as by a bank (`docs/decisions.md` §663).
+        if self.pan {
+            rolled.retain(|edit| !matches!(edit, Edit::TreadIn { .. }));
+        }
         let mut number = |edits: Vec<Edit>| {
             let commit = |edit| {
                 self.sub = self.sub.wrapping_add(1);

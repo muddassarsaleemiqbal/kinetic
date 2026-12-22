@@ -16,11 +16,9 @@ use crate::Edit;
 /// The depth `cell`'s bank was pressed by, straight down: Bekker's sinkage, at `width`, under the pressure it remembers, through the
 /// law of its bank soil ([`super::bank_law`]), square to the ground ([`super::lean`]).
 ///
-/// Where the bank stands in a layer under the top one, and that sinkage reaches up through all it lost of its layer
-/// (within a hundredth, past the memory's rounding), the contact pressed down through the layers over it, and the
-/// depth is the whole way from the cell's original surface; where it does not, the layers over it had been dug off
-/// first. The memory cannot tell a cell dug to a layer's very top and pressed from one pressed through to it: it reads
-/// as pressed through, which moves its datum but nothing it carries (`docs/decisions.md` §518).
+/// Where the bank stands in a layer under the top one, and stood over that layer when it was last cut or laid
+/// ([`World::dug_units`]), the contact pressed down through the layers over it, and the depth is the whole way from there;
+/// where it was dug down into the layer first, it is the sinkage in that layer alone.
 ///
 /// None where the bank stands on its bedrock: rock and paving do not sink, whatever pressure a tyre that overlapped
 /// their edge left on them. Read through loam's law, asphalt that remembered 320 kPa stood 10 cm under its datum, and
@@ -36,9 +34,14 @@ pub fn pressed_depth(world: &World, cell: CellPos, width: Meters) -> Meters {
     let from = units_m(original).max(solid);
     let Some(bank) = crossed(world, cell, from, solid).last() else { return Meters::new(0.0) };
     let z = bank.sinkage(width, pressure);
-    let met = bank.bottom - bank.top;
-    let through = bank.top > 0.0 && pressure.value() > 0.0 && z.value() >= 0.99 * met - UNIT.value();
-    if through { Meters::new(bank.bottom) } else { z }
+    let dug = units_m(world.dug_units(cell));
+    if pressure.value() <= 0.0 || bank.top <= dug {
+        return z;
+    }
+    // Soil laid as fill keeps no height it was laid at: there, a sinkage that reaches up through all it lost of its layer,
+    // within a hundredth past the memory's rounding, came from over it.
+    let through = world.fill(cell).is_empty() || z.value() >= 0.99 * (bank.bottom - bank.top) - UNIT.value();
+    if through { Meters::new(bank.bottom - dug) } else { z }
 }
 
 /// The ground a rolling contact rolls onto: the cells at four points across the contact's `width` at `ahead`, and each
@@ -115,8 +118,8 @@ pub struct GroundPoint {
     /// The virgin datum's height there: the bank's height (the surface less its loose soil) plus the depth Bekker's
     /// virgin curve reaches at the contact's width under the pressure that cell remembers ([`pressed_depth`]).
     pub datum: Meters,
-    /// Where the bank lay there before it was pressed: up by the depth its memory holds, but no higher than the ground
-    /// lay before any tool or wheel. A roller that left a road's surface level leaves its datum over it, the pressure's
+    /// Where the bank lay there before it was pressed: up by the depth its memory holds, but no higher than it stood
+    /// before any wheel, as laid or as a tool left it ([`World::dug_units`]). A roller that left a road's surface level leaves its datum over it, the pressure's
     /// depth on the virgin curve, and no slope up to it: a contact that took that step for a slope dug itself in at a
     /// rolled road's edge (`docs/decisions.md` §661). Soil laid since has no such height kept, and lies at its datum.
     pub lay: Meters,
@@ -143,7 +146,11 @@ pub fn ground_points(world: &World, q: &PatchQuery, found: &PatchSample, width: 
             let cell = CellPos::under(Meters::new(p.x), Meters::new(p.z));
             let bank = h.value() - l.value();
             let datum = bank + pressed_depth(world, cell, width).value();
-            let first = if world.fill(cell).is_empty() { units_m(world.original_units(cell)) } else { f64::INFINITY };
+            let first = if world.fill(cell).is_empty() {
+                units_m(world.original_units(cell) - world.dug_units(cell))
+            } else {
+                f64::INFINITY
+            };
             let lay = Meters::new(datum.min(first.max(bank)));
             GroundPoint { at: cell_middle(cell) - centre, surface: *h, datum: Meters::new(datum), lay, cell }
         })

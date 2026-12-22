@@ -38,8 +38,8 @@ fn an_excavator_tips_its_first_bucketful_into_its_truck() {
 }
 
 /// Every machine of the site sets off on its own engine: in 5 s the excavators have their teeth in the bank, the dozers
-/// have met their heaps, stalled on their grousers' shear as C2's does and backed off to go round, the tractors go
-/// forward, every pickup holds its loop's 5 m/s in ruts a few centimetres deep, and no soil is lost.
+/// have the first slice of their heaps before their blades as C2's does and go on with it, the tractors go forward, every
+/// pickup holds its loop's 5 m/s in ruts a few centimetres deep, and no soil is lost.
 #[test]
 fn every_machine_of_the_site_sets_off_on_its_engine() {
     let mut scene = Scene::new(1).unwrap();
@@ -50,7 +50,7 @@ fn every_machine_of_the_site_sets_off_on_its_engine() {
     let r = scene.reading();
     assert!(r.diggers.iter().all(|d| d.unsolved == 0 && d.rpm > 1600.0 && d.tilt < 0.05), "{:?}", r.diggers);
     assert!(
-        r.dozers.iter().all(|d| d.leg > 0 && d.at.x.abs() > 1.0 && d.power.is_some_and(|p| p.unsolved == 0)),
+        r.dozers.iter().all(|d| d.leg == 0 && d.at.x > 3.0 && d.push > 5e4 && d.power.is_some_and(|p| p.unsolved == 0)),
         "{:?}",
         r.dozers
     );

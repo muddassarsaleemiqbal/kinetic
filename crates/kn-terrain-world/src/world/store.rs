@@ -3,7 +3,7 @@
 use kn_terrain_soil::{Condition, Ledger, MELTING_POINT, SoilKind};
 use kn_units::Meters;
 
-use crate::coord::{BlockKey, CellPos, PATCH_CELLS, PatchKey};
+use crate::coord::{BlockKey, CellPos, PATCH_CELLS, PatchKey, UNIT};
 use crate::directory::Directory;
 use crate::loose::LooseBlock;
 use crate::macro_tile::MacroMap;
@@ -220,8 +220,31 @@ impl World {
 
     /// Sets the bank at `cell` to `units` (a tool's cut or fill; the tool keeps the soil's mass, as
     /// [`Self::cut_ticks`] counts it), and marks the faces around it for a caving check and the loose soil on it to
-    /// settle. Lowered, it loses its fill first; raised, its native bank rises under its fill.
+    /// settle. Lowered, it loses its fill first; raised, its native bank rises under its fill. It stands there unpressed
+    /// ([`Self::dug_units`]), and lowered it remembers less of what pressed it ([`Self::bare`]).
     pub fn set_bank(&mut self, cell: CellPos, units: i32) {
+        let (stood, kind) = (self.solid_units(cell), self.kind_at(cell, self.solid_units(cell)));
+        self.stand_bank(cell, units);
+        if i64::from(units) < stood {
+            let same = self.kind_at(cell, i64::from(units)) == kind;
+            self.bare(cell, same.then_some(stood - i64::from(units)));
+        }
+        let native = i64::from(units) - self.fill_units(cell);
+        let dug = i32::try_from((self.original_units(cell) - native).max(0)).unwrap_or(i32::MAX);
+        if let Some(p) = self.patches.get_mut(PatchKey::of(cell)) {
+            p.set_dug(cell, dug);
+        }
+    }
+
+    /// How far under the macro ground the native bank at `cell` stood when it was last cut, or caved, or laid, in 40 µm units:
+    /// where it stands lower now, a contact has pressed it there ([`Self::press`]).
+    #[must_use]
+    pub fn dug_units(&self, cell: CellPos) -> i64 {
+        self.patches.get(PatchKey::of(cell)).map_or(0, |p| i64::from(p.dug(cell)))
+    }
+
+    /// [`Self::set_bank`], but the bank has been pressed there.
+    pub(crate) fn stand_bank(&mut self, cell: CellPos, units: i32) {
         self.make_near(cell);
         let lower = self.solid_units(cell) - i64::from(units);
         if lower > 0 && !self.fill(cell).is_empty() {
@@ -357,6 +380,29 @@ impl World {
             if ticks > 0 {
                 *taken = self.take_loose(cell, kind, ticks);
             }
+        }
+        out
+    }
+
+    /// Takes the loose soil on `cell` that stands more than `leave` over the ground and returns it, ticks per kind (a
+    /// blade's edge passing through a heap), waking the soil round it. The kinds lie mixed, so each gives the same share.
+    pub fn skim_loose(&mut self, cell: CellPos, leave: Meters) -> [u32; 8] {
+        let ticks = self.loose_ticks(cell);
+        let (height, under) = (loose_units(ticks), leave.value() / UNIT.value());
+        if under <= 0.0 || height <= 0.0 {
+            return self.lift_loose(cell);
+        }
+        let over = 1.0 - under / height;
+        if over <= 0.0 {
+            return [0; 8];
+        }
+        let mut out = [0; 8];
+        for ((slot, kind), n) in out.iter_mut().zip(SoilKind::ALL).zip(ticks) {
+            *slot = self.take_loose(
+                cell,
+                kind,
+                floor_u64(f64::from(n) * over).and_then(|n| u32::try_from(n).ok()).unwrap_or(0),
+            );
         }
         out
     }

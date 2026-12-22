@@ -2,10 +2,11 @@
 //! §3.3): a cell's `compaction` word holds it on a log scale, so a second wheel or road wheel in the rut reloads the
 //! ground rather than meeting it fresh (Holm 1969).
 
-use kn_units::Pascals;
+use kn_units::{Meters, Pascals};
 
-use crate::coord::{CellPos, PatchKey};
+use crate::coord::{CellPos, PatchKey, UNIT};
 use crate::patch::Depths;
+use crate::press::f64_of;
 use crate::relax::floor_u64;
 use crate::world::World;
 
@@ -14,6 +15,9 @@ use crate::world::World;
 pub const PRESSURE_LOW: Pascals = Pascals::new(10.0);
 /// The scale's high end, 10 MPa (`terrain.md` §2.4): a greater pressure is remembered as this.
 pub const PRESSURE_HIGH: Pascals = Pascals::new(10e6);
+
+/// The width of what pressed a cell, as far as a cut into it is concerned: a truck's dual tyres, a crawler's shoe.
+const STRIP: Meters = Meters::new(0.5);
 
 /// Steps in the scale.
 const STEPS: f64 = 65_535.0;
@@ -70,6 +74,26 @@ impl World {
             && let Some(word) = p.compaction(cell).filter(|&w| w > 0)
         {
             p.set_compaction(cell, encode(of(decode(word))).max(1));
+        }
+    }
+
+    /// `cell`'s ground laid bare by a cut `depth` deep, in 40 µm units, in one soil: it remembers the share of the pressure
+    /// that reached it there, `exp(-c / b)`, which is the two-to-one spread of a load with depth, `b / (b + c)` (Das,
+    /// *Principles of Foundation Engineering*, 7th ed., 2010, §5.6), taken a little at a time, so that many thin cuts leave
+    /// what one deep one does. Down to another soil (`None`) it forgets: that soil carried its share as itself, and a
+    /// pressure read through another soil's law means another depth (`docs/decisions.md` §663).
+    pub(crate) fn bare(&mut self, cell: CellPos, depth: Option<i64>) {
+        let word = self.patches.get(PatchKey::of(cell)).and_then(|p| p.compaction(cell)).unwrap_or(0);
+        if word == 0 {
+            return;
+        }
+        let left = depth.map_or(0, |units| {
+            let gone = f64_of(units) * UNIT.value() / STRIP.value() * core::f64::consts::LOG10_E;
+            let steps = libm::round(gone * (STEPS - 1.0) / DECADES);
+            floor_u64(steps).and_then(|n| u16::try_from(n).ok()).map_or(0, |n| word.saturating_sub(n))
+        });
+        if let Some(p) = self.patches.get_mut(PatchKey::of(cell)) {
+            p.set_compaction(cell, left);
         }
     }
 

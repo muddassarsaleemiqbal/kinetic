@@ -4,7 +4,7 @@ use kn_math::DVec3;
 use kn_physics::{ExternalKind, ExternalRowId, JointError, RowSide, World};
 use kn_terrain::{
     GroundPoint, Springing, Virgin, cell_middle, compaction_ahead, compaction_springing, ground_ahead, ground_points,
-    plane_height, sample, virgin, virgin_pressure,
+    plane_height, sample, soil_left, virgin, virgin_pressure,
 };
 use kn_terrain_contact::{ContactOwner, MAX_SAMPLES, PatchQuery, PatchSample, SurfaceClass};
 use kn_terrain_soil::SoilKind;
@@ -25,6 +25,10 @@ use crate::{ASPHALT_MODULUS, ASPHALT_POISSON, RoadPoint, Soil};
 /// side, stands on its edge, and the ground pushes an edge back along the ground's own normal (Johnson, *Contact
 /// Mechanics*, 1985, §1.1: where one surface has no tangent plane, the other's gives the contact's).
 const STEEP: f64 = core::f64::consts::FRAC_1_SQRT_2;
+
+/// The cosine of the angle a track's face and the hill it lies on stay within, 10°: its stations' sinkages differ by no
+/// more than about a tenth of a metre a metre.
+const APART: f64 = 0.985;
 
 /// What the ground answered one station for the coming step.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -181,7 +185,7 @@ impl GroundTrack {
                 // to press it there and the soil's coming back; what it presses its leader's rut in it is given back.
                 let under = DVec3::new(point.x, ground_is.floor.value(), point.z);
                 let ahead = under + forward * (self.way * 0.5 * (cell + CELL.value()));
-                let low = |cell, _| plane_height((under, ground_is.normal), cell_middle(cell));
+                let low = |cell, _| plane_height((under, lies(flat, ground_is.normal)), cell_middle(cell));
                 let onto = ground_ahead(ground, (ahead, right), width);
                 let r = if stiffness.is_finite() {
                     let give = pressed / stiffness;
@@ -303,10 +307,11 @@ pub(in crate::track_rows) fn probe(
     (load, (over, borne)): (f64, (f64, Option<Borne>)),
 ) -> Probed {
     let width = query.width;
-    let found = sample(ground, query);
+    let mut found = sample(ground, query);
     let run = borne.map_or(1.0, |b| b.share(&found, query));
     let area = query.length.value() * width.value() * over * run;
     let ground_is = virgin(ground, query, &found, width);
+    let ground_is = Virgin { normal: eased(DVec3::from_array(ground_is.normal)).to_array(), ..ground_is };
     let points = ground_points(ground, query, &found, width);
     let n = face.unwrap_or_else(|| DVec3::from_array(ground_is.normal));
     // Soil that stands rigid until it yields holds the face at the ground it presses: at the higher ground its front has
@@ -316,6 +321,10 @@ pub(in crate::track_rows) fn probe(
     let under = found.bearing.elastic.is_none().then(|| covered(&points, ways, half));
     let highest = resting(under.as_deref().unwrap_or(&points), (point, n)).unwrap_or(ground_is.floor.value() - point.y);
     let floor = point.y + highest / n.y.max(1e-6);
+    // Over a shaft down to the rock the face still stands on the soil beside it.
+    if let Some(clear) = beside_rock(ground, &points, (point, n), &found) {
+        (found.surface_class, found.bedrock_clearance) = (SurfaceClass::Deformable, clear);
+    }
     let road = road_on(&found, DVec3::new(point.x, floor, point.z), n.to_array());
     let rock = found.surface_height.value() - found.bedrock_clearance.value();
     let bearing = (road.soil.is_some() && floor - rock > UNIT.value()).then(|| {
@@ -340,6 +349,35 @@ pub(in crate::track_rows) fn probe(
     let rut = bearing.map_or(datum - (point.y + back).min(floor), |b| b.sunk - back).max(0.0);
     let found = Found { sample: found, query: *query, road, datum, rut, stiffness, run };
     Probed { found, footing: Footing { road, soil }, ground_is, points, pressed: area * share }
+}
+
+/// The normal of the plane a station's floor runs on along to the ground ahead: the ground's own, `normal`, on a hill,
+/// which a `flat` track lies along; the track's face's where the two part by more than [`APART`]. Then the ground's is no
+/// hill but the edge of a cut inside the patch, and its plane, run on, would have the station press the ground ahead of
+/// it 0.3 m deep: a dozer that had dug to its blade's edge could not back out against 17 t of it.
+fn lies(flat: Option<DVec3>, normal: [f64; 3]) -> [f64; 3] {
+    flat.filter(|f| f.dot(DVec3::from_array(normal)) < APART).map_or(normal, |f| f.to_array())
+}
+
+/// The unit normal `n` of the ground under an edge, stood up to [`STEEP`] where the ground is steeper: the wall of a cut
+/// is a step between two of the ground's columns, and a rut laid along it runs down to the bedrock as one along a face
+/// that steep does.
+fn eased(n: DVec3) -> DVec3 {
+    let level = DVec3::new(n.x, 0.0, n.z).normalize_or_zero();
+    if n.y >= STEEP { n } else { (DVec3::Y + level) * STEEP }
+}
+
+/// The soil under the mean height of the ground `found` tells of rock at its middle, m, where the point of `points`
+/// that the face through `point` square to `n` rests on stands on soil instead: `None` where it stands on rock too.
+fn beside_rock(ground: &Ground, points: &[GroundPoint], at: (DVec3, DVec3), found: &PatchSample) -> Option<Meters> {
+    if found.surface_class != SurfaceClass::Rigid {
+        return None;
+    }
+    let most = resting(points, at)?;
+    let on = points.iter().find(|g| resting(core::slice::from_ref(g), at).is_some_and(|h| h >= most))?;
+    let soil = soil_left(ground, on.cell);
+    let rock = on.surface.value() - soil.value();
+    (soil > UNIT).then(|| Meters::new((found.surface_height.value() - rock).max(0.0)))
 }
 
 /// The road a station's rows meet at `point` on its floor, along the virgin ground's `normal`: soil where the sample is

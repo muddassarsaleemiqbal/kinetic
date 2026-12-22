@@ -299,6 +299,9 @@ differential locks.
   - Pass 2 (rear axle, trailer axle, or trailing track road wheels) reloads along the stiff slope `k_u(z_u1)`. Under the
     same static load it sinks only slightly more (from cyclic/shear reloading softening `p_u_eff = 0.85–0.92 p_u` per
     Holm 1969) and pays **40–70% less compaction resistance** than Pass 1.
+- **Memory under a tool** (*as built*, `decisions.md` §663): a cell keeps how far tools have dug it, and what it was pressed
+  through is read under that height. A cut `c` within one soil leaves `exp(−c / 0.5 m)` of the remembered pressure; a cut into
+  another soil leaves none. Belly pans and blades slide on loose soil and pack none of it.
 - **Slip-sinkage** (Reece 1965; Lyasko, "Slip sinkage effect in soil–vehicle mechanics", *J. Terramechanics*
   47(1):21–31, 2010, DOI `10.1016/j.jterra.2009.08.005`):
   - A spinning wheel or track (slip ratio `i = 1 − v / (ω r)`) excavates soil below its static sinkage `z_0`:
@@ -652,6 +655,8 @@ rakes), so the tests cover edge minima.
     **Built (2026-12-22):** soil leaves the blade's way by `ψ − δ`, its turn less the soil's friction on the face, and
     not at all below that.
   - When the blade lifts clear or reverses, the pile is simply left where it stands, conserving exact mass.
+- **A blade over loose soil (built, `decisions.md` §664):** it moves what stands above its edge and leaves the rest where it lay;
+  its underside bears on the ground as a belly pan does, so a blade pressed down lifts the machine's nose.
 
 #### C. Rippers (`ToolKind::Ripper`)
 - Narrow deep shanks (`d / w > 2`, e.g., `w = 0.08–0.14 m`, `d = 0.4–1.0 m`).

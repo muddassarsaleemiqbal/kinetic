@@ -27178,3 +27178,61 @@ what holds it. The note on the `HYD-02` row that quoted the old 0.794 bar is gon
 **Left out.** No Modelica compiler is needed for any of the three: the flat solver reads them. `HYD-04`, `HYD-08` and
 `HYD-09` stay with their unit tests, which exercise circuits (a relief at an end stop, a counterbalance valve's pilot, a
 starved chamber) rather than one element's law.
+
+## 663. The ground remembers how far it was dug, and a buried contact stands on what is beside it (`kn_terrain_world::World::dug_units`, `kn_terrain::soil_left`; `terrain.md` §3.1, §3.3) (2026-12-22)
+
+**Context.** Every cell remembers the pressure it carried, and its virgin datum is its bank plus the depth of that pressure on
+Bekker's curve. A dozer's blade cuts through ground his tracks have packed, down to the next soil. The stronger soil under it was
+taken for ground pressed 0.5 m deep, and the tracks stopped dead against what it would cost to press the ground ahead as far.
+
+**Decision.**
+
+- **A cut is not a press.** A cell keeps how far tools have dug it (`FinePatch::dug`, only on patches that were dug, and in the
+  save). What a cell was pressed through is read under that height and not under the first ground.
+- **The memory fades with the cut.** Soil packed at the surface is packed less with depth: a cut `c` in one soil leaves
+  `exp(−c / 0.5 m)` of the pressure (the two-to-one spread of a load with depth; Das 2010, §5.6), and a cut into another
+  soil leaves none.
+- **A belly pan does not tread.** A machine's pans pressed the loose foot of a heap ahead of its nose into firm fill, which then
+  stopped it at 200 kN. A pan slides on loose soil: only tracks, tyres and feet pack it.
+- **A contact over a shaft.** A track's station over one cell dug to the bedrock read the whole of its patch as rock, which
+  carries any load. A dozer on its nose came down so and was thrown up at 700 m/s. The station now stands on the soil beside
+  the shaft, as strong as that soil is, and only rock under the point it rests on answers as rock.
+- **A cut's wall is no slope.** A track that stands on its end is pushed back along the ground's normal. Between two columns either
+  side of a cut that normal lies nearly level, and the rut laid along it ran down to the bedrock. It is now no flatter than 45°,
+  which §374 already holds a track's own face to. For the same reason, the plane along which a track presses the ground ahead of it is the
+  ground's own on a hill, and its own face's where the two part by more than 10°. A dozer whose tracks stood across a cut's edge
+  was held by 17 t of ground it would never have pressed, and could not back out.
+
+## 664. The dozer's blade on its rams, and an operator who takes a heap in slices (plan 1.19; `kn_stress::traction::dozer`, `terrain.md` §4.2 B) (2026-12-22)
+
+**Context.** C2's dozer held its blade at one height on ideal rows. It stalled at T3's 50 m³ heap, about ten times what a blade that
+size carries (`terrain.md` §4.2 B), backed off and went round it (§597, §662).
+
+**Decision.**
+
+- **A blade that lifts.** The blade (3.6 t on two arms) hangs on the hull by two 120 mm rams, from 0.5 m under the tracks to 1.1 m
+  over. Its oil comes from a 121 cm³ pump beside the drive's on the same engine, a load-sensing bank as the excavator's (`machines::bank`,
+  taken out of the digger's oil). On the bench without an engine a stiff motor holds the arms.
+- **What a raised blade does.** `Edit::Shift` moves only the loose soil that stands above the edge, and leaves the rest where it lay. The
+  drag of the pile is what the blade pushes, not what it goes over.
+- **A blade that stands on the ground.** Its underside is two steel plates the ground bears as it does a belly pan. Without them the blade
+  went into the ground by its own weight, and no nose was ever held up by it.
+- **The operator.** He carries the edge at the lane's own ground, on its mean across the blade, so he takes the high spots off and
+  fills the low; what tracks have packed over it he shaves 10 cm of at a pass. He works it for where the machine will be 0.35 s on, as a man feels his nose drop over a crest. As the tracks slip
+  past 15 % he raises it, by 0.35 m at most (Wong 2008, ch. 4: a crawler pulls its best at 10 to 20 %).
+- **Slices.** He takes the heap from one side, 1.2 m of the blade in it and the rest over ground he has cleared, and backs away along
+  the line he cleared. Where his tracks have spun for a second he backs off, comes in again 0.6 m further out over what he left
+  there, and takes half as much from then on. After the lane's far side he goes round and works it from the other end.
+
+**Tried and dropped.** Going through the heap's middle and raising the blade as far as his grip asked: his tracks packed what he left into
+a road, higher at each pass, and he drove off its end. Cutting it in level layers of 15 cm did the same. Slices from both sides in turn
+had him back over the heap on the way to each. Coming in for half a slice on the stalled one's inner side left the stalled pile before
+his blade, and he stalled there again and again.
+
+**Effect.** On stiff drives he took the heap's first three slices, 1.2 m each, to the lane's end in 230 s and was at the fourth, no pass
+stalled, the soil's ledger balanced. On his own engine and oil the first goes to the end, and after it he stalls more often than not
+at the loose soil he left: it costs his tracks as much to press as firm ground would, 120 kN of the 210 they pull. T6-engines' four
+dozers no longer give their heaps up.
+
+**Left.** Loose soil's softness under a track (G10 of the ground's list, next). The heap of 50 m³ to its end: about 15 min of the
+machine's time.

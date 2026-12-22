@@ -46,7 +46,7 @@ impl World {
             && let Some((lower, ticks)) = self.cut_ticks(cell, solid - floor)
             && let Ok(bank) = i32::try_from(solid - lower)
         {
-            self.set_bank(cell, bank);
+            self.stand_bank(cell, bank);
             for (o, t) in out.iter_mut().zip(ticks) {
                 *o += t;
             }

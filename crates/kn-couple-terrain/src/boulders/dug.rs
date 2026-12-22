@@ -277,7 +277,7 @@ impl Boulders {
             let out_of = away(cell).normalize_or(DVec3::X);
             let least = |c: &&CellPos| (away(**c).normalize_or_zero() - out_of).length_squared();
             if let Some(&to) = round.iter().min_by(|a, b| least(a).total_cmp(&least(b))) {
-                out.push(Edit::Shift { cell, to });
+                out.push(Edit::Shift { cell, leave: Meters::new(0.0), to });
             }
         }
         if taken > 0.0 {

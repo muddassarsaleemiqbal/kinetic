@@ -353,6 +353,35 @@ fn ground_in_layers_is_pressed_layer_by_layer() {
 }
 
 /// Paving pressed by a tyre over its edge remembers the pressure and has not sunk: its datum is its surface.
+/// Ground cut down to the lower of two soils and then pressed 3 cm there was pressed 3 cm, and not from where the upper soil's
+/// top had been: 0.3 m of loam over clay, cut to 40 µm short of the clay, as a blade's edge leaves one cell in a slope of them.
+/// And ground trimmed in one soil keeps of the pressure it carried what reached so deep, `exp(-c / 0.5 m)`; cut down to another
+/// soil it keeps none of it.
+#[test]
+fn ground_a_tool_dug_was_not_pressed_there() {
+    let layers = [(SoilKind::Loam, 3 * PER_METER / 10), (SoilKind::Clay, 3 * PER_METER)];
+    let mut w = World::new(MacroMap::flat(0, Strata::new(&layers)));
+    let (cell, width) = (CellPos::new(4, 4), Meters::new(0.6));
+    let top = i32::try_from(3 * PER_METER / 10).unwrap();
+    let _ = w.press(cell, 0, (Pascals::new(200e3), width));
+    w.set_bank(cell, -top + 1);
+    // On clay, 3 cm take the pressure of Bekker's curve for it.
+    let floor = i64::from(-top) - 3 * PER_METER / 100;
+    let p = virgin_pressure(&w, cell, (-0.3, -0.33), width);
+    let _ = w.press(cell, floor, (p, width));
+    let z = pressed_depth(&w, cell, width).value();
+    assert!((z - 0.03).abs() < 1e-4, "{z} m");
+    let _ = w.press(CellPos::new(9, 4), 0, (Pascals::new(200e3), width));
+    for cut in 1..=4 {
+        w.set_bank(CellPos::new(9, 4), -cut * i32::try_from(PER_METER / 40).unwrap());
+    }
+    let left = w.preconsolidation(CellPos::new(9, 4)).value();
+    let want = 200e3 * libm::exp(-0.1 / 0.5);
+    assert!((left - want).abs() < 1e-3 * want, "{left} Pa against {want}");
+    w.set_bank(CellPos::new(9, 4), -top - 100);
+    assert_eq!(w.preconsolidation(CellPos::new(9, 4)).value(), 0.0);
+}
+
 #[test]
 fn paving_has_no_depth_whatever_pressed_it() {
     let mut terrain = Terrain::new(MacroMap::flat(0, Strata::new(&[])));

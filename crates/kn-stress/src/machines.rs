@@ -15,6 +15,7 @@
 //! - [`field`]: DT-04 on soil: the tractor ploughing loam on its tyres through a mounted plough's hitch.
 //! - [`split`]: DT-05 on tyres: an axle on a split-μ road through each kind of differential (bench 4's second station).
 //! - [`pto`]: bench 4's PTO station: DT-07's PTO, shear bolt and baler behind the 4.5 L diesel on its governor.
+//! - [`bank`]: a load-sensing pump and its sections, for a machine's rams and motors.
 //! - [`digger`]: a 20 t excavator worked by its engine, pump, valves and rams, digging T1's trench.
 //! - [`yard`]: a switchyard: a transformer's inrush under its relay, an arc on the board, and a bank that resonates with a drive.
 //! - [`searchlight`]: a light on a turntable, its slip rings, its plug and its electric jack.
@@ -31,6 +32,7 @@ pub mod air;
 pub mod artic;
 pub mod axle;
 pub mod backhoe;
+pub mod bank;
 pub mod car;
 pub mod cells;
 pub mod cold;

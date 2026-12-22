@@ -4,23 +4,24 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
 
-use kn_couple_terrain::Blade;
-use kn_math::DVec3;
-use kn_physics::{BodyId, Settings, World};
+use kn_couple_terrain::{Blade, Shoe};
+use kn_math::{DQuat, DVec3};
+use kn_physics::{BodyId, Pose, Settings, World};
 use kn_terrain::{Commit, Terrain, Weather};
 use kn_terrain_soil::Ledger;
-use kn_terrain_world::{MacroMap, World as Ground};
+use kn_terrain_world::{CellPos, MacroMap, UNIT, World as Ground};
 use kn_track::shoe::Plate;
 use kn_units::{Meters, Radians};
 
-use super::route::Route;
+use super::lift::{self, Lift};
+use super::route::{ASIDE, DOWN, OVER, Route, Seen};
 use crate::Hasher;
-use crate::machines::hydrostat::{Hydro, Hydrostat};
+use crate::machines::hydrostat::{Hydro, Hydrostat, turning};
 use crate::save::part;
 use crate::seen::Moving;
 use crate::terrain::dozer::{GAUGE, HEIGHT, HULL, RAKE, SPACING, WIDTH, ground, heap};
 use crate::terrain::{Machine, Site};
-use crate::traction::crawler::{Spec, Undercarriage, body, box_inertia, set_down};
+use crate::traction::crawler::{Spec, Undercarriage, body, box_inertia, near, set_down};
 
 /// The machine's mass, kg, and each sprocket's: a 40 t crawler dozer, T3's.
 pub(in crate::traction) const MASS: f64 = 40_000.0;
@@ -48,15 +49,24 @@ pub(in crate::traction) const SPEC: Spec = Spec {
     plate: PLATE,
     motor: MOTOR,
 };
-/// The blade's edge 0.6 m ahead of the hull, carried 15 cm above the stations' bottom: over the tracks' sinkage, the
-/// height an operator carries a blade at to push a heap over firm ground rather than cut it.
-const EDGE: DVec3 = DVec3::new(3.1, -0.5 * HULL.y - DROP + 0.15, 0.0);
+/// The stations' bottom in the hull's frame, m, and the blade's edge there as it is built, 0.6 m ahead of the hull with
+/// the blade down.
+/// How much of the soil that tracks have packed over the lane's ground he takes off at a pass, m.
+const SHAVE: f64 = 0.1;
+/// How long ahead its operator works the blade for, s: about what the rams take to follow his hand.
+const AHEAD: f64 = 0.35;
+pub(super) const BASE: f64 = -0.5 * HULL.y - DROP;
+pub(super) const EDGE: DVec3 = DVec3::new(3.1, BASE + DOWN, 0.0);
 
 /// One dozer.
 #[derive(serde::Serialize, serde::Deserialize)]
 pub struct Dozer {
     body: BodyId,
     blade: Blade,
+    /// The blade's underside, which the ground bears: it lifts the nose where the rams press it down.
+    sole: Vec<Shoe>,
+    /// Its blade's arms and rams.
+    lift: Lift,
     /// Its tracks.
     tracks: Undercarriage,
     route: Route,
@@ -104,8 +114,10 @@ pub struct Reading {
     pub leg: u32,
     /// Where the hull is.
     pub at: DVec3,
-    /// The blade's push, N.
+    /// The blade's push, N, and its edge over the tracks' bottom, m.
     pub push: f64,
+    /// That edge.
+    pub blade: f64,
     /// The stations' mean sinkage under the virgin ground, m.
     pub sinkage: f64,
 }
@@ -117,36 +129,58 @@ impl Dozer {
             leg: self.route.leg,
             at: world.pose(self.body).map_or(DVec3::ZERO, |p| p.position),
             push: self.blade.push(),
+            blade: self.lift.height(world),
             sinkage: self.tracks.sinkage(),
             power: self.power.as_ref().map(|p| p.read(world)),
         }
     }
 
     /// Sets each sprocket's motor toward the speed and yaw rate its operator asks for.
-    fn steer(&mut self, world: &mut World) {
-        let Some(pose) = world.pose(self.body) else { return };
-        let f = pose.transform_point(DVec3::X) - pose.position;
-        let heading = libm::atan2(-f.z, f.x);
+    fn steer(&mut self, world: &mut World, ground: &Ground) {
+        let Some(seen) = self.seen(world, ground) else { return };
         let h = world.settings().step.value();
-        let ask = self.route.ask(pose.position, heading, h);
+        let ask = self.route.ask(&seen, h);
+        let oil = self.lift.work(world, self.route.blade);
         match &mut self.power {
-            Some(p) => p.before(world, self.tracks.rates(ask.speed, ask.yaw), h),
+            Some(p) => p.before(world, (self.tracks.rates(ask.speed, ask.yaw), oil), h),
             None => self.tracks.steer(world, ask.speed, ask.yaw),
         }
+    }
+
+    /// The machine as its operator has it under him.
+    fn seen(&self, world: &World, ground: &Ground) -> Option<Seen> {
+        let pose = world.pose(self.body)?;
+        let ahead = pose.rotation * DVec3::X;
+        let (velocity, turning_at) = world.velocity(self.body)?;
+        let hubs = self.tracks.hubs();
+        let turns: f64 = hubs.iter().map(|&hub| turning(world, hub).1).sum();
+        Some(Seen {
+            position: pose.position,
+            heading: libm::atan2(-ahead.z, ahead.x),
+            speed: velocity.dot(ahead),
+            belts: -0.5 * turns * RADIUS,
+            blade: self.lift.height(world),
+            grade: grade(ground, soon(pose, velocity, turning_at)),
+        })
     }
 }
 
 impl Machine for Dozer {
     fn prepare(&mut self, world: &mut World, ground: &Ground) {
-        self.steer(world);
+        self.steer(world, ground);
         let start = Instant::now();
         self.tracks.prepare(world, ground);
         self.gauge.add(start);
-        let _ = if self.route.pushing() { self.blade.prepare(world, ground) } else { self.blade.raise(world) };
+        let _ = self.blade.prepare(world, ground);
+        for pan in &mut self.sole {
+            let Some(pose) = world.pose(pan.body()) else { continue };
+            let _ = if near(ground, pose, pan) { pan.prepare(world, ground) } else { pan.lift(world) };
+        }
     }
 
     fn commits(&mut self, world: &mut World, ground: &Ground, out: &mut Vec<Commit>) {
         out.extend(self.blade.commits(world, ground));
+        out.extend(self.sole.iter_mut().flat_map(|pan| pan.commits(world, ground)));
         let mut ruts = Vec::new();
         let start = Instant::now();
         self.tracks.commits(world, ground, &mut ruts);
@@ -169,7 +203,8 @@ impl Machine for Dozer {
     }
 
     fn describe(&self) -> String {
-        format!("leg {} way {:+.0} push {:.0} kN", self.route.leg, self.route.way, self.blade.push() / 1e3)
+        let r = &self.route;
+        format!("leg {} way {:+.0} push {:.0} kN, blade {:.2} m", r.leg, r.way, self.blade.push() / 1e3, r.blade)
     }
 
     fn save_state(&self) -> Result<Vec<u8>, String> {
@@ -198,10 +233,36 @@ impl Machine for Dozer {
         h.f64(self.route.anchor);
         h.f64(self.route.speed);
         h.f64(self.route.crept);
+        h.f64(self.route.rise);
+        h.f64(self.route.aside);
+        h.f64(self.route.slice);
+        h.f64(self.route.from);
     }
 }
 
-/// One dozer in the lane along `line`, numbered `id`, its hull's centre at x = 0, set down on `map`'s ground as it
+/// The `pose` of a hull that moves at `velocity` and turns at `turning`, [`AHEAD`] on: the operator feels his nose drop over
+/// a crest and has the blade up before it is there.
+fn soon(pose: Pose, velocity: DVec3, turning: DVec3) -> Pose {
+    let turned = DQuat::from_scaled_axis(turning * AHEAD) * pose.rotation;
+    Pose::new(pose.position + velocity * AHEAD, turned.normalize())
+}
+
+/// Where the operator wants the edge of a blade on a hull at `pose`, over the stations' bottom in its frame, m: just
+/// over the lane's own ground, on its mean across the blade, under whatever of the heap lies there: he takes
+/// the high spots off and fills the low ones, and what tracks have packed over the ground he shaves [`SHAVE`] of at a pass.
+fn grade(ground: &Ground, pose: Pose) -> f64 {
+    let across = (-4..=4).map(|k| {
+        let p = pose.transform_point(DVec3::new(EDGE.x, 0.0, 0.125 * f64::from(k) * WIDTH));
+        let cell = CellPos::under(Meters::new(p.x), Meters::new(p.z));
+        let height = |units: i64| i32::try_from(units).map_or(0.0, f64::from) * UNIT.value();
+        let firm = height(ground.solid_units(cell));
+        let own = (firm - height(ground.fill_units(cell))).max(firm - SHAVE) + OVER;
+        pose.inverse().transform_point(DVec3::new(p.x, own, p.z)).y - BASE
+    });
+    across.sum::<f64>() / 9.0
+}
+
+/// One dozer in the lane along `line`, numbered `id`, its hull's centre at x = 0 before its first bite, set down on `map`'s ground as it
 /// lies under its stations (the plane fitted to the ground under them, its stations just clear of it); the gauge it
 /// shows its reader, and its hull. `powered`, its engine drives it through its hydrostatic transmission.
 pub(crate) fn dozer(
@@ -210,22 +271,19 @@ pub(crate) fn dozer(
     (id, powered): (u32, bool),
     line: f64,
 ) -> Option<(Dozer, Arc<Gauge>, BodyId)> {
-    let pose = set_down(map, (0.0, line), &SPEC.feet(HULL.y))?;
-    let m = MASS - 2.0 * SPROCKET;
+    let pose = set_down(map, (0.0, line + ASIDE), &SPEC.feet(HULL.y))?;
+    let m = MASS - 2.0 * SPROCKET - lift::MASS;
     let hull = body(world, (m, HULL), box_inertia(m, HULL), pose, id)?;
+    let (lift, plate, edge, rams) = Lift::new(world, (hull, id), pose, powered)?;
     let half = DVec3::Z * (0.5 * WIDTH);
-    let blade = Blade::new(
-        world,
-        (hull, id * 10),
-        [EDGE - half, EDGE + half],
-        Radians::new(RAKE.to_radians()),
-        Meters::new(HEIGHT),
-    )
-    .ok()?;
+    let (rake, height) = (Radians::new(RAKE.to_radians()), Meters::new(HEIGHT));
+    let blade = Blade::new(world, (plate, id * 10), [edge - half, edge + half], rake, height).ok()?;
+    let sole = lift::sole(world, (plate, id), edge)?;
     let tracks = Undercarriage::new(world, (hull, pose, HULL.y), (SPEC, weight(world)), id)?;
     let gauge = Arc::new(Gauge::default());
-    let power = if powered { Some(Hydrostat::new(world, (hull, id), tracks.hubs())?) } else { None };
-    let dozer = Dozer { body: hull, blade, tracks, power, route: Route::new(line), gauge: Arc::clone(&gauge) };
+    let power = if powered { Some(Hydrostat::new(world, (hull, id), tracks.hubs(), &rams)?) } else { None };
+    let route = Route::new(line);
+    let dozer = Dozer { body: hull, blade, sole, lift, tracks, power, route, gauge: Arc::clone(&gauge) };
     Some((dozer, gauge, hull))
 }
 

@@ -52,10 +52,13 @@ pub enum Edit {
         /// How much of the cell it goes over.
         part: u16,
     },
-    /// Moves all the loose soil on `cell` to `to`: a blade shoving its pile on (`terrain.md` §4.2 B).
+    /// Moves the loose soil on `cell` that stands more than `leave` over the ground to `to`: a blade shoving its pile on
+    /// (`terrain.md` §4.2 B).
     Shift {
         /// The cell it leaves.
         cell: CellPos,
+        /// How deep a layer the blade passes over; nought or less moves it all.
+        leave: Meters,
         /// The cell it goes to.
         to: CellPos,
     },
@@ -373,8 +376,8 @@ impl Terrain {
                     }
                 }
             }
-            Edit::Shift { cell, to } => {
-                let moved = self.world.lift_loose(cell);
+            Edit::Shift { cell, leave, to } => {
+                let moved = self.world.skim_loose(cell, leave);
                 for (kind, ticks) in SoilKind::ALL.into_iter().zip(moved) {
                     self.world.deposit_wide(to, kind, u64::from(ticks));
                 }

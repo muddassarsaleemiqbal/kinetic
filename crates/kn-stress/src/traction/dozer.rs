@@ -7,6 +7,7 @@
 //! T3's 50 m³ heap of loam and gravel 40 m across T3's rolling ground, then the dozer backs off, goes round the heap
 //! and pushes it back; `k` dozers in lanes 24 m apart at scale `k`.
 
+mod lift;
 pub mod machine;
 pub mod measure;
 pub mod route;

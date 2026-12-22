@@ -13,15 +13,17 @@ use kn_couple::{Line, apply};
 use kn_engine::engine::{Engine, Inputs};
 use kn_engine::governor::Governor;
 use kn_math::DVec3;
-use kn_net::fluid::{Check, Fluid, HYDRAULIC_OIL, HydraulicMotor, Leak, Pump, Relief, Tank, Volume};
+use kn_net::fluid::{Check, Fluid, HYDRAULIC_OIL, HydraulicMotor, Leak, Pump, Relief, SensingPump, Tank, Volume};
 use kn_net::{Domain, Handle, Network, Node, Settings};
 use kn_physics::{BodyId, JointDesc, JointId, JointKind, JointMotion, Pose, World};
 use kn_units::{CubicMeters, CubicMetersPerRadian, CubicMetersPerSecond, Pascals, SquareMeters};
 
+use super::bank::{Bank, Section, Size, Work};
 use super::plumbed::Plumbed;
 use super::specs::ten_four;
 use crate::Coupled;
 use crate::save::part;
+use crate::scenes::machine::Act;
 use crate::traction::crawler::body_moving;
 
 /// The engine's rated speed, rad/s (1,900 rpm), and how far the load may pull it down before the strokes are at nought,
@@ -36,6 +38,10 @@ const MOTOR: f64 = 0.5 * 350e3 * 0.4 / (HIGHEST * 1e5 * 0.9);
 const HIGHEST: f64 = 420.0;
 const CHARGE: f64 = 25.0;
 const CHARGER: f64 = 80.0;
+/// The implement pump, a load-sensing one, 230 L/min at the rated speed and 240 bar, and its blade section's flow at full
+/// lever, L/min.
+const IMPLEMENT: Size = Size { pump: 121.0, rated: RATED, torque: 450.0, margin: 25.0, highest: 240.0, relief: 230.0 };
+const LIFTS: f64 = 230.0;
 /// How long a swash plate takes to follow its command, s.
 const SWASH: f64 = 0.1;
 /// The crank's inertia with its flywheel and pumps, kg m², and their mass, kg.
@@ -54,8 +60,10 @@ pub struct Hydro {
     pub bar: [f64; 2],
     /// The torques.
     pub torque: [f64; 2],
-    /// The torque its three pumps take from the engine together, N m.
+    /// The torque its pumps take from the engine together, N m.
     pub taken: f64,
+    /// The blade's rams' force together, N, out positive (pushing the blade down).
+    pub lift: f64,
     /// Network steps that failed or did not converge.
     pub unsolved: u32,
 }
@@ -75,14 +83,22 @@ pub struct Hydrostat {
     pumps: Vec<Handle<Pump>>,
     charger: Handle<Pump>,
     motors: Vec<Handle<HydraulicMotor>>,
+    /// The implement pump and the blade's section.
+    lift: Option<(Handle<SensingPump>, Section)>,
     kept: Kept,
 }
 
 impl Hydrostat {
     /// The drive in `hull`, its crank in collision group `group`, turning the `sprockets` (their hinges under the hull
-    /// about its `z`, left then right; a track rolling ahead turns its own backward). `None` for a part refused.
+    /// about its `z`, left then right; a track rolling ahead turns its own backward), and a pump and a section of its
+    /// own for the blade's `rams`, where it has any. `None` for a part refused.
     #[must_use]
-    pub fn new(world: &mut World, (hull, group): (BodyId, u32), sprockets: &[JointId]) -> Option<Self> {
+    pub(crate) fn new(
+        world: &mut World,
+        (hull, group): (BodyId, u32),
+        sprockets: &[JointId],
+        rams: &[Act],
+    ) -> Option<Self> {
         let crank = crank(world, (hull, group))?;
         let mut c = Coupled::new(Network::<f64>::new(Settings::default()));
         let oil = HYDRAULIC_OIL;
@@ -105,16 +121,26 @@ impl Hydrostat {
             pumps.push(pump);
             motors.push(motor);
         }
+        let lift = if rams.is_empty() {
+            None
+        } else {
+            let bank = Bank::new(&mut c, crank, tank, &IMPLEMENT);
+            Some((bank.pump, bank.section(&mut c, &Work::Rams(rams), LIFTS)?))
+        };
         // Rated power at its rated speed, 7 % over it with no load.
         let governor = Governor::placed(1.07 * RATED, 0.07, CRANK, 1400.0, 6.0);
         let engine = Engine::new(ten_four(Some(governor))?, 0.0, 101_325.0, 293.15, 363.15).ok()?;
         let kept = Kept { engine, strokes: [0.0; 2], torque: 0.0 };
-        Some(Self { coupled: c, crank, pumps, charger, motors, kept })
+        Some(Self { coupled: c, crank, pumps, charger, motors, lift, kept })
     }
 
     /// Before the world's step of `h`: the pumps' strokes toward the sprockets' `rates` asked, rad/s, left then right,
-    /// the engine's step, the oil's solve and every drive on its joint.
-    pub fn before(&mut self, world: &mut World, rates: [f64; 2], h: f64) {
+    /// the blade's section opened for the flow `lift`, m³/s, its rams out positive, the engine's step, the oil's solve
+    /// and every drive on its joint.
+    pub fn before(&mut self, world: &mut World, (rates, lift): ([f64; 2], f64), h: f64) {
+        if let Some((_, section)) = &self.lift {
+            section.ask(&mut self.coupled, lift);
+        }
         let (_, omega) = turning(world, self.crank);
         let [gives, gone] = LUGS;
         let share = ((omega / RATED - gone) / (gives - gone)).clamp(0.0, 1.0);
@@ -144,8 +170,11 @@ impl Hydrostat {
         let bar = [0, 1].map(|k| motor(k).map_or(0.0, |m| -m.drop().value() / 1e5));
         let torque = [0, 1].map(|k| motor(k).map_or(0.0, |m| -m.torque().value()));
         let pumps = self.pumps.iter().chain([&self.charger]).filter_map(|&p| self.coupled.net.get(p));
+        let lift = self.lift.as_ref().and_then(|(p, _)| self.coupled.net.get(*p)).map_or(0.0, |p| p.torque().value());
+        let rams = self.lift.iter().flat_map(|(_, s)| &s.rams).filter_map(|&r| self.coupled.net.get(r));
         Hydro {
-            taken: pumps.map(|p| p.torque().value()).sum(),
+            taken: pumps.map(|p| p.torque().value()).sum::<f64>() + lift,
+            lift: rams.map(|r| r.force().value()).sum(),
             engine: (turning(world, self.crank).1, self.kept.torque),
             stroke: self.kept.strokes.map(|s| -s),
             bar,
@@ -235,7 +264,7 @@ fn flow(cc: f64) -> CubicMetersPerSecond {
 }
 
 /// A joint's angle and rate.
-pub(super) fn turning(world: &World, joint: JointId) -> (f64, f64) {
+pub(crate) fn turning(world: &World, joint: JointId) -> (f64, f64) {
     match world.joint_motion(joint) {
         Some(JointMotion::Turning { angle, rate }) => (angle.value(), rate.value()),
         _ => (0.0, 0.0),
