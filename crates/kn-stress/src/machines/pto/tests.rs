@@ -155,5 +155,10 @@ fn a_cam_clutch_cuts_out_and_comes_back_when_the_shaft_is_slowed() {
     assert_eq!(p.reading().cut_out, Some(false), "slowed, it is back in");
     p.toggle();
     p.run(12.0);
-    assert!(p.reading().rotor_rpm > 540.0 && p.reading().driving, "{:?}", p.reading());
+    // With next to nothing to drive, the rotor's freewheel lets go and takes up again as the engine's governor hunts.
+    let drives = (0..60).any(|_| {
+        p.run(1.0 / 60.0);
+        p.reading().driving
+    });
+    assert!(p.reading().rotor_rpm > 540.0 && drives, "{:?}", p.reading());
 }

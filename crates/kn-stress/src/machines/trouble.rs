@@ -12,6 +12,7 @@ use kn_couple_machines::{
     Service, TankAir,
 };
 use kn_engine::engine::{Engine, Inputs};
+use kn_engine::exhaust::{Emissions, Mouth, Outside as Morning, RainCap};
 use kn_engine::governor::Governor;
 use kn_math::DVec3;
 use kn_net::fluid::{DIESEL, HYDRAULIC_OIL};
@@ -51,6 +52,8 @@ const SLOPE: f64 = 0.44;
 /// The tank filled to its brim, m³, and what water gets into it, m³, its pick-up's mouth 4.5 L of it over the floor.
 const BRIM: f64 = 0.2244;
 const WATER: f64 = 5.5e-3;
+/// A cold morning, K.
+const COLD: f64 = 253.15;
 /// The water that eats one injector away, m³ (estimate).
 const EATS: f64 = 50e-6;
 
@@ -109,12 +112,27 @@ pub struct TroubleReading {
     pub water: [f64; 3],
     /// Whether a piston stands on water, and how much its rod is bent by, mm.
     pub locked: (bool, f64),
+    /// The exhaust where it leaves its stack.
+    pub stack: StackReading,
     /// The widest gasket hole, mm², how hard the pistons grip, 0 to 1, and the worst rings' gap over new ones'.
     pub harm: [f64; 3],
     /// The soot filter: what it holds, g/L, its heat, °C, its line's back pressure, bar.
     pub filter: [f64; 3],
     /// Whether it is being burnt clean, and whether it has cracked.
     pub burning: (bool, bool),
+}
+
+/// What the bench shows of its stack.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct StackReading {
+    /// The gas's speed, m/s, and its temperature, °C.
+    pub gas: (f64, f64),
+    /// The share of the light its smoke stops across the mouth.
+    pub dark: f64,
+    /// Where its steam starts and ends, m from the mouth, none where none shows.
+    pub steam: Option<[f64; 2]>,
+    /// How far its rain cap stands open, degrees.
+    pub cap: f64,
 }
 
 /// The engine, its circuits and its tank.
@@ -141,6 +159,9 @@ pub struct TroubledEngine {
     asked: f64,
     time: f64,
     reading: TroubleReading,
+    cap: RainCap,
+    /// The air about it, K.
+    air: f64,
 }
 
 /// The air about the bench, at `t` and half damp.
@@ -208,6 +229,8 @@ impl TroubledEngine {
             asked: 0.0,
             time: 0.0,
             reading: TroubleReading::default(),
+            cap: RainCap::new(Mouth::sized(4.5, RATED)),
+            air: Kelvin::STANDARD_AMBIENT.value(),
         })
     }
 
@@ -261,6 +284,7 @@ impl TroubledEngine {
             }
             Trouble::Water => self.tank_air.wet(CubicMeters::new(WATER)),
             Trouble::SootFilter => self.exhaust.fill(KilogramsPerCubicMeter::new(FULL)),
+            Trouble::Frost => self.air = COLD,
         }
     }
 
@@ -324,6 +348,7 @@ impl TroubledEngine {
     fn inputs(&self) -> Inputs {
         let (theta, omega) = self.shaft;
         let mut i = Inputs::warm(theta, omega, DT, 0.0);
+        i.t_ambient = self.air;
         i.t_coolant = self.cooling.block(&self.net);
         i.t_oil = self.t_oil;
         i.oil_pressure = Some(self.lube.pressure(&self.net));
@@ -419,6 +444,11 @@ impl TroubledEngine {
         };
         let harm = [1e6 * worst(|c| c.gasket), self.engine.grip, worst(|c| c.rings)];
         let (e, line) = (&out.emissions, &self.exhaust.state);
+        let fires = 0.25 * self.engine.spec.geometry.count() * self.shaft.1.max(0.0) / PI;
+        let morning = Morning { pressure: 101_325.0, temperature: self.air, humidity: 0.8 };
+        let clean = Emissions { temperature: line.t_dpf, black: self.exhaust.past() * e.black, ..*e };
+        let breath = self.cap.mouth.breathe(&clean, fires, &morning);
+        self.cap.step(&breath, 9.806_65, DT);
         let litres = |v: CubicMeters| 1e3 * v.value();
         self.reading = TroubleReading {
             time: self.time,
@@ -436,9 +466,15 @@ impl TroubledEngine {
                 self.fuel.bowl_filled(),
                 (0..cylinders).filter_map(|k| self.engine.condition(k)).map(|c| c.injector).fold(1.0, f64::min),
             ),
-            smoke: [self.exhaust.past() * e.black, e.white, e.blue].map(|kg| 1e3 * kg),
+            smoke: [clean.black, e.white, e.blue].map(|kg| 1e3 * kg),
             water: [1e3 * e.steam, 1e6 * worst(|c| c.pool) / 1_030.0, self.service.oil.water()],
             locked: (out.locked, 1e3 * worst(|c| c.rod)),
+            stack: StackReading {
+                gas: (breath.speed, celsius(breath.temperature)),
+                dark: 1.0 - breath.smoke.iter().map(|s| 1.0 - s).product::<f64>(),
+                steam: breath.steam.map(|s| s.reach),
+                cap: self.cap.swing.0.to_degrees(),
+            },
             harm,
             filter: [self.exhaust.load().value(), celsius(line.t_dpf), line.back_pressure / 1e5],
             burning: (self.exhaust.control.is_burning(), line.broken),

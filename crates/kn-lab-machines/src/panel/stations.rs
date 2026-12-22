@@ -9,7 +9,7 @@ use kn_stress::machines::mounted::MountedEngine;
 use kn_stress::machines::pto::{PtoReading, PtoRig};
 use kn_stress::machines::split::{self, MU, SPUN, SplitAxle};
 use kn_stress::machines::starter::{Insulation, MotorStart, Run};
-use kn_stress::machines::trouble::{Trouble, TroubledEngine};
+use kn_stress::machines::trouble::{StackReading, Trouble, TroubledEngine};
 use kn_stress::machines::wagon::Pair;
 use kn_stress::machines::workshop::{Switch, Workshop};
 
@@ -124,6 +124,7 @@ pub(super) fn troubled_lines(e: &TroubledEngine, next: Trouble, hurry: f64) -> V
             ),
             Tone::Plain,
         ),
+        stacked(&r.stack),
         (
             format!(
                 "water on a piston {pool:.0} cm³, in the oil {:.1} %; rod bent {:.1} mm",
@@ -144,6 +145,18 @@ pub(super) fn troubled_lines(e: &TroubledEngine, next: Trouble, hurry: f64) -> V
             bad(cracked || held > 10.0),
         ),
     ]
+}
+
+/// What leaves bench 1's stack.
+fn stacked(s: &StackReading) -> (String, Tone) {
+    let steam = s.steam.map_or_else(String::new, |[from, to]| format!(", steam from {from:.1} to {to:.0} m"));
+    let (speed, celsius) = s.gas;
+    let line = format!(
+        "stack: {speed:.0} m/s at {celsius:.0} °C, {:.0} % dark, rain cap {:.0}° open{steam}",
+        100.0 * s.dark,
+        s.cap
+    );
+    (line, Tone::Plain)
 }
 
 /// Bench 3's motor start.

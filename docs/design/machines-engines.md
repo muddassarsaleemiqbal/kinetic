@@ -367,9 +367,11 @@ Every engine outputs an `ExhaustState` struct every 240 Hz step, propagated thro
 | Exhaust species / signal | Physical origin in `kn-engine` | Visual & audio effect (§21.2a, §22.1) |
 | --- | --- | --- |
 | **Black smoke (soot, `ṁ_soot`)** | Diesel fuel-rich transient / clogged air filter / worn injector / turned-up smoke limiter: `ṁ_soot,raw = ṁ_f · k_s · max(0, λ_smoke − λ)² / max(λ, 0.35)² + ṁ_soot,wear` (Hiroyasu & Kadota 1976 reduced form; `λ_smoke ≈ 1.40`) | Dense dark-grey/black volumetric plume peaking during turbo lag on block load, hill pull or dig-in; clears smoothly as boost builds; darkens pipe tip & rear bodywork over hours |
-| **White smoke (unburnt fuel + condensation + steam, `ṁ_white`)** | (a) Cold-start incomplete combustion `(1 − η_c,cold) ṁ_f`; (b) combustion water `ṁ_H2O = 1.25 ṁ_f` condensing when plume cools below ambient dew point; (c) coolant leak from failed head gasket (`ṁ_cool,leak`) | Acrid white/grey cold-start haze clearing as cylinders warm; winter condensation plume proportional to ambient cold/RH; persistent thick sweet steam on blown head gasket |
+| **White smoke (unburnt fuel + condensation + steam, `ṁ_white`)** | (a) Cold-start incomplete combustion `(1 − η_c,cold) ṁ_f`; (b) combustion water `ṁ_H2O = 1.17 ṁ_f` (petrol 1.21) condensing when plume cools below ambient dew point; (c) coolant leak from failed head gasket (`ṁ_cool,leak`) | Acrid white/grey cold-start haze clearing as cylinders warm; winter condensation plume proportional to ambient cold/RH; persistent thick sweet steam on blown head gasket |
 | **Blue smoke (burnt oil, `ṁ_oil`)** | Ring blow-by (`wear_rings`), valve-stem seal leakage on high-vacuum overrun (`p_m < 0.4 bar`), or failing turbo oil seal | Bluish-grey oil haze on acceleration or overrun |
 | **Gas velocity, temp & pulse (`v_exit`, `T_exit`, `Δp_pulse`)** | `v_exit = ṁ_exh / (ρ_exit A_pipe)` with firing-order pulse amplitude `Δp_pulse` | Lazy pulsing puffs & rain-cap chatter at idle; fast hot clear jet with heat shimmer at full load; glowing red manifold/turbine above `~600 °C` (§14.4a) |
+
+**As built (`decisions.md` §739):** `kn_engine::exhaust::{Mouth, Steam, RainCap}` and `Emissions::water`.
 
 **Aftertreatment (`aftertreatment` — DOC, DPF, SCR; Konstandopoulos et al. 2000):**
 - **DOC (Diesel Oxidation Catalyst) / TWC:** Lights off via sigmoid around `T_lo ≈ 250–300 °C`, oxidising CO/HC and

@@ -122,25 +122,50 @@ fn a_full_soot_filter_clears_only_at_work() {
 }
 
 /// A head gasket blown by two square millimetres, the engine still carries a light load, losing coolant that it blows out as steam.
-/// Stopped, the pressure left in its cooling drives half a litre and more into that cylinder. Whether it then starts goes by
-/// where it stopped: some of six stops lock it on its starter, and the rest let it push the water out and run. The oil has
-/// taken what seeped past the rings.
+/// Stopped, it comes to rest anywhere but with that cylinder's piston rising, which the next one's gas drives on past its lost
+/// compression; barred round half a turn at a time, it is there at one place or two of four. The pressure left in its cooling drives half a
+/// litre and more into the cylinder. There it locks on its starter; from the others it pushes the water out and runs. The oil has taken
+/// what seeped past the rings.
 #[test]
-fn a_blown_gasket_can_lock_it_once_it_has_stood() {
-    let mut locked = 0;
-    for k in 0..6 {
-        let (r, mut e) = after(Trouble::Gasket, 100.0, 20.0 + 0.017 * f64::from(k));
+fn a_blown_gasket_locks_it_where_that_piston_rises() {
+    let mut locked = Vec::new();
+    for k in 0..4 {
+        let (r, mut e) = after(Trouble::Gasket, 100.0, 20.0);
         assert!((r.rpm - 1_800.0).abs() < 30.0 && r.coolant.0 < 16.0 && r.water[0] > 5.0, "{r:?}");
         e.set_load(0.0);
         e.turn_key();
-        assert!(e.run(90.0));
+        while e.reading().rpm > 1.0 {
+            assert!(e.run(0.1));
+        }
+        let to = e.shaft.0 + f64::from(k) * PI;
+        for _ in 0..480 {
+            if e.shaft.0 < to {
+                e.shaft.1 = 15.0;
+                assert!(e.step());
+            }
+        }
+        assert!(e.shaft.0 >= to, "it cannot be barred round");
+        e.shaft.1 = 0.0;
+        assert!(e.run(80.0));
         let r = e.reading();
         assert!(r.rpm < 1.0 && r.water[1] > 500.0 && r.water[2] > 5e-4, "{r:?}");
         e.turn_key();
         assert!(e.run(5.0));
         let r = e.reading();
         assert!(if r.locked.0 { r.rpm < 1.0 && r.cranking } else { r.rpm > 1_700.0 }, "{r:?}");
-        locked += u32::from(r.locked.0);
+        locked.push(r.locked.0);
     }
-    assert!((1..6).contains(&locked), "{locked} of 6");
+    assert!((1..4).contains(&locked.iter().filter(|&&l| l).count()), "{locked:?}");
+}
+
+/// Three minutes at full load warm its exhaust line, and its stack blows 25 m/s and more and its cap stands up in the jet; idling at no load
+/// it hangs a third as far open. A morning at −20 °C puts steam over it once its line has cooled, where a warm one shows none.
+#[test]
+fn its_stack_shows_how_it_works() {
+    let (loaded, _) = after(Trouble::None, 400.0, 180.0);
+    let (idle, _) = after(Trouble::None, 0.0, 5.0);
+    let (frost, _) = after(Trouble::Frost, 0.0, 240.0);
+    assert!(loaded.stack.gas.0 > 25.0 && loaded.stack.cap > 60.0 && loaded.stack.steam.is_none(), "{:?}", loaded.stack);
+    assert!(idle.stack.gas.0 < 0.5 * loaded.stack.gas.0 && idle.stack.cap < 0.6 * loaded.stack.cap, "{:?}", idle.stack);
+    assert!(idle.stack.steam.is_none() && frost.stack.steam.is_some(), "{:?}", frost.stack);
 }

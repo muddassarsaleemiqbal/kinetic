@@ -22,6 +22,9 @@ const SOOT_RISE: f64 = 400.0;
 const NOX_BASE: f64 = 30e-3;
 /// The exhaust temperature below which unburnt fuel shows as white smoke, K.
 pub const WHITE: f64 = 500.0;
+/// The water a kilogram of diesel fuel burns to, and one of petrol, kg: from their hydrogen, 13.1 and 13.6 % (light
+/// diesel is CH₁.₈ and petrol CH₁.₈₇: Heywood 2018, table D.4).
+pub const WATER: (f64, f64) = (1.17, 1.21);
 /// Oil mist carried with the blow-by, kg/kg.
 pub const OIL_MIST: f64 = 0.01;
 
@@ -54,6 +57,8 @@ pub struct Emissions {
     pub unburnt: f64,
     /// NOx, as NO₂.
     pub nox: f64,
+    /// Water, as vapour: what the fuel burnt to and coolant past a failed gasket, over the charge's own.
+    pub water: f64,
     /// Black smoke, smoothed over the cycles (the soot a smoke meter reads).
     pub black: f64,
     /// White smoke, smoothed.

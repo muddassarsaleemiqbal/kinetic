@@ -13,7 +13,7 @@ use crate::air::{AirInputs, AirState};
 use crate::combustion::{Burn, Surroundings, Table};
 use crate::crank::{Balance, ToothSensor};
 use crate::exhaust::Emissions;
-use crate::exhaust::formation::WHITE;
+use crate::exhaust::formation::{WATER, WHITE};
 use crate::friction::{Bearings, STARVED, WARM};
 use crate::gas::{CP_EXHAUST, R};
 use crate::governor::Governor;
@@ -312,6 +312,7 @@ impl Engine {
             soot: rate(m.soot),
             unburnt: rate(m.unburnt),
             nox: rate(m.nox),
+            water: (if self.spec.fuel.is_diesel() { WATER.0 } else { WATER.1 }) * self.fuel_rate,
             black: self.smoke.black,
             white: self.smoke.white,
             blue: self.smoke.blue,

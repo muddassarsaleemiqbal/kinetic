@@ -110,7 +110,13 @@ impl EngineMap {
     /// torque burns by more than a hundredth or two, so the one map serves every height.
     #[must_use]
     pub fn fuel(&self, w: RadiansPerSecond, torque: NewtonMeters) -> KilogramsPerSecond {
-        KilogramsPerSecond::new(self.read(&self.fuel, w, torque))
+        // Between two speeds the fuel a radian is what goes evenly: friction and load each take theirs by the turn, so
+        // the flow bends upward, and a chord across it reads 2 % too much at a light load.
+        let ((i, t), [here, next]) = self.rows(&self.fuel, w, torque);
+        let speed = |r: usize| self.speeds.get(r).copied().unwrap_or(1.0);
+        let (a, b) = (speed(i), speed(i + 1));
+        let (first, second) = (here / a, next / b);
+        KilogramsPerSecond::new((first + (second - first) * t) * (a + (b - a) * t))
     }
 
     /// Whether `table` has a value at every point of its grid.
@@ -120,6 +126,12 @@ impl EngineMap {
 
     /// `table`, laid out as its fuel flow is, at speed `w` and torque `torque`.
     pub(super) fn read(&self, table: &[f64], w: RadiansPerSecond, torque: NewtonMeters) -> f64 {
+        let ((_, t), [here, next]) = self.rows(table, w, torque);
+        here + (next - here) * t
+    }
+
+    /// Where speed `w` lies between the map's, and `table` at the two either side of it at torque `torque`.
+    fn rows(&self, table: &[f64], w: RadiansPerSecond, torque: NewtonMeters) -> ((usize, f64), [f64; 2]) {
         let (i, t) = self.place(w.value());
         let most = self.most(w).value();
         let load = if most > 0.0 { kn_math::det::clamp(torque.value() / most, 0.0, DENSEST) } else { 0.0 };
@@ -129,13 +141,7 @@ impl EngineMap {
         let u = load * steps - count(j);
         let at = |r: usize, c: usize| table.get(r * self.loads + c).copied().unwrap_or(0.0);
         let row = |r: usize| at(r, j) + (at(r, j + 1) - at(r, j)) * u;
-        let next = (i + 1).min(self.speeds.len() - 1);
-        // Between two speeds what an engine burns or makes a radian is what goes evenly: friction and load each take theirs by the
-        // turn, so the flow bends upward, and a chord across it reads 2 % too much at a light load.
-        let speed = |r: usize| self.speeds.get(r).copied().unwrap_or(1.0);
-        let (a, b) = (speed(i), speed(next));
-        let (first, second) = (row(i) / a, row(next) / b);
-        (first + (second - first) * t) * (a + (b - a) * t)
+        ((i, t), [row(i), row((i + 1).min(self.speeds.len() - 1))])
     }
 
     /// The interval of `w` in the speed axis and the fraction across it, held at the ends.

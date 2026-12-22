@@ -24725,8 +24725,6 @@ rim bent by it.
 **Tests.** Slid at 6 kN, a tyre rides up a 5 cm kerb and stops against a 15 cm one with 20 mm in its side. A pickup slid
 sideways on paving at 7 m/s leans 10.6° and stays up. Against a 15 cm kerb a stiff block of its size would need 5.70 m/s to
 turn over its tyres' edge, by hand; the pickup leans 27° and comes back at 0.8 of that, and rolls over at it and at 1.2.
-## 600. The sea on a shore, squat, and seas that ran against their wind (plan 1.20, 1.23, `air-water-hydro.md` §1.2, §4.2) (2026-12-22)
-
 
 ## 665. The sea on a shore, squat, and seas that ran against their wind (plan 1.20, 1.23, `air-water-hydro.md` §1.2, §4.2) (2026-12-22)
 
@@ -25094,3 +25092,28 @@ blades: it broke fans that only skimmed the surface.
 fan bolted to its pulley cuts its core. AW4's hash changes. The blades (80 × 4 mm nylon, 8 mm cambered), the 35 mm gap, the hole they cut (1 cm²) and
 the core's factor of five are estimates.
 **Left.** An electric fan's current as it stalls; the alternator and the belt in the spray (the belt's slip is §608's).
+
+## 739. What leaves the exhaust pipe (`PLAN.md` §21.2a, `machines-engines.md` §4; plan 1.18) (2026-12-22)
+
+**Context.** An engine gave its soot, unburnt fuel and oil in kg/s, and nothing said how they leave: no speed, no puffs, no steam on a
+cold morning (the design's combustion water), no rain cap. A renderer would have had
+to make each of them up, which §21.2a forbids.
+
+**Decision.**
+- `kn_engine::exhaust::Mouth::breathe` gives a `Breath`: the gas's speed and density at the mouth after the pipe has lost its heat, how much of the
+  engine's puffs the silencer lets through (a vessel behind an orifice), and the light its soot (8.7 m²/g) and its drops stop across the mouth.
+- `Steam` is the mixing line of condensation trails: exhaust and air mix in proportion, what the mix can hold curves up with its temperature,
+  so drops show between two dilutions, which the entrainment of a round jet turns into metres.
+- `Emissions::water` carries what the fuel burnt to (1.17 kg a kilogram of diesel, 1.21 of petrol, from their hydrogen; the design had 1.25);
+  the coolant of a failed gasket (`Emissions::steam`) shows with it.
+- `RainCap`: a flap on an upright stack that the silencer's pressure lifts and its weight shuts.
+- Bench 1's troubled engine has a stack and a cap, a morning at −20 °C among its troubles, and a line that reads them.
+
+**Rejected.** A cap fed a fixed flow: a flap that shut met all of it at once and was thrown upright. A cap that seals: the silencer
+charged behind it and it hopped to its stop four times a second; a real one hangs loose, some 5 mm off its rim.
+
+**Effect.** The 4.5 L diesel at full load blows some 30 m/s with its cap at 66° once its catalysts and filter are warm, 20 m/s and 52° after twenty
+seconds; idling at 1,800 rpm, 8 m/s with the cap at 21°. A diesel shows
+steam only well below freezing, as its exhaust is dry; a petrol engine at 5 °C.
+**Left.** Wind that tears the steam up; the pipe's own warming from cold; soot that blackens
+the pipe and the body behind it. Drops' size, the silencer's size and losses, the cap's hinge and gap are estimates.

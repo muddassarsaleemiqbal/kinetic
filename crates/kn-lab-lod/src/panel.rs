@@ -4,9 +4,7 @@
 use bevy::prelude::*;
 use bevy::text::FontSize;
 use kn_stress::lod::monster::{Phase, RoadTrain, TrainReading};
-use kn_stress::lod::{
-    CarState, EverythingReading, FarAndBack, GridTown, LivingTown, PostKind, TownReading, Yard,
-};
+use kn_stress::lod::{CarState, EverythingReading, FarAndBack, GridTown, LivingTown, PostKind, TownReading, Yard};
 
 use crate::benches::{LodBench, Shown};
 use crate::look::Tint;

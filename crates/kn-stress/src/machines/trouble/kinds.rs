@@ -33,11 +33,13 @@ pub enum Trouble {
     Water,
     /// The soot filter is full, as days of idling leave it.
     SootFilter,
+    /// It is twenty below.
+    Frost,
 }
 
 impl Trouble {
     /// Every trouble, in the bench's order.
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 16] = [
         Self::None,
         Self::Belt,
         Self::Chaff,
@@ -53,6 +55,7 @@ impl Trouble {
         Self::Cap,
         Self::Water,
         Self::SootFilter,
+        Self::Frost,
     ];
 
     /// Its name.
@@ -74,6 +77,7 @@ impl Trouble {
             Self::Cap => "a full tank with a blocked cap",
             Self::Water => "water in the fuel",
             Self::SootFilter => "a full soot filter",
+            Self::Frost => "a morning at -20 C",
         }
     }
 }
