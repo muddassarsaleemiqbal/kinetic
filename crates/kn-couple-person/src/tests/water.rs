@@ -7,6 +7,7 @@ use kn_person_balance::water::{
 };
 use kn_person_body::{Build, Layout, Segment};
 use kn_physics::{Pose, Settings, World};
+use kn_units::MetersPerSecond;
 
 use super::standing_on;
 use crate::water::Water;
@@ -21,7 +22,7 @@ fn still(level: f64, density: f64, jacket: f64) -> Water {
 /// in a metre of it, by what `kn-person-balance`'s upright wader is.
 #[test]
 fn per07a_buoyancy() {
-    let (mut world, person) = standing_on(DVec3::Y);
+    let (mut world, mut person) = standing_on(DVec3::Y);
     for (density, want) in [(FRESH_WATER, 776.0), (SEA_WATER, 796.2)] {
         let got = person.wet(&mut world, &still(10.0, density, 0.0)).buoyancy;
         eprintln!("under {density} kg/m³: {got:.2} N (want {want})");
@@ -94,6 +95,38 @@ fn per07b_sweep() {
     eprintln!("0.6 m at 0.8 m/s: {held:?}");
     assert_eq!(held.regime, Regime::Wading, "{held:?}");
     assert!(!held.fell && held.slid < 0.02, "{held:?}");
+}
+
+/// Asked to walk at 1 m/s into a river that deepens by 1 in 5 (or into still water): on their feet for 12 s, slower the
+/// deeper and the harder it runs (§637).
+#[test]
+fn wades_into_a_river() {
+    let mut last = f64::INFINITY;
+    for (depth, against) in [(0.3, 0.0), (0.6, 0.0), (0.6, 0.5), (1.0, 0.5)] {
+        let (mut world, mut person) = standing_on(DVec3::Y);
+        let ground = person.ankles(&world).expect("ankles").y - ankle_height(&person);
+        let start = person.pelvis(&world).expect("pelvis");
+        let (mut low, mut speed) = (f64::INFINITY, 0.0);
+        for n in 0..12 * 240 {
+            let pace = MetersPerSecond::new(1.0);
+            let posture = person.walking_posture(&world, DVec3::X, pace, &|_: f64, _: f64| ground);
+            person.hold(&mut world, &posture);
+            let at = person.pelvis(&world).expect("pelvis");
+            let deep = (0.2 * (at.x - start.x - 1.5)).clamp(0.0, depth);
+            if deep > 0.0 {
+                let current = DVec3::NEG_X * against;
+                person.wet(&mut world, &Water { level: ground + deep, density: FRESH_WATER, current, jacket: 0.0 });
+            }
+            world.step();
+            low = low.min(at.y / start.y);
+            // Its mean speed over the last 4 s.
+            speed += if n >= 8 * 240 { person.centre_of_mass(&world).1.x / (4.0 * 240.0) } else { 0.0 };
+        }
+        eprintln!("{depth} m running at {against} m/s against them: {speed:.2} m/s, pelvis down to {low:.2}");
+        assert!(low > 0.85, "{depth} m, {against} m/s: {low}");
+        assert!(speed > 0.15 && speed < last, "{depth} m, {against} m/s: {speed} after {last}");
+        last = speed;
+    }
 }
 
 /// Adrift in deep fresh water with `jacket` N for `seconds`, the body holding its rest posture (no swimming): the

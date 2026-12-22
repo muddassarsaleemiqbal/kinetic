@@ -19,7 +19,7 @@
 //! - **Pressing.** A fingertip on a button is one row along the press, pushing only: the hand pushes the button in as
 //!   far as it goes past the button's face, at most its cap, and pulls nothing back (§430).
 
-use kn_math::{DQuat, DVec3};
+use kn_math::{DQuat, DVec3, det};
 use kn_person_body::skeleton::Side;
 use kn_person_body::{Joint, Segment};
 use kn_person_interact::reach::{Grip, Reached, Torso, reach};
@@ -83,6 +83,18 @@ pub(crate) fn arm_of(side: Side) -> ([Joint; 3], [Segment; 4]) {
 }
 
 impl Person {
+    /// `segment`'s rotation with the body standing upright facing +x, the pose the arms' angles are measured from: its
+    /// rest where the person faces, turned back (`docs/decisions.md` §635).
+    fn facing_x(&self, segment: Segment) -> Option<DQuat> {
+        Some(self.turned().inverse() * *self.spawned.get(segment.index())?)
+    }
+
+    /// The turn about up from facing +x to the way the person faces.
+    pub(crate) fn turned(&self) -> DQuat {
+        let f = self.facing();
+        DQuat::from_rotation_y(det::atan2(-f.z, f.x))
+    }
+
     /// The palm's grip point on `side`, world.
     #[must_use]
     pub fn grip_point(&self, world: &World, side: Side) -> Option<DVec3> {
@@ -91,21 +103,20 @@ impl Person {
         let [.., hand] = segments;
         let pose = world.pose(self.body(hand)?)?;
         let at = self.anchor(world, wrist)?;
-        let rest = self.spawned.get(hand.index())?;
+        let rest = self.facing_x(hand)?;
         let tip = Limb::arm(&self.layout).tip_of(side);
         Some(at + pose.rotation * (rest.inverse() * tip))
     }
 
-    /// The torso the `side` arm reaches from, as `kn-person-interact` takes it: its rotation since the spawn, the
-    /// lumbar joint and the shoulder, world.
+    /// The torso the `side` arm reaches from, as `kn-person-interact` takes it: its rotation from standing upright
+    /// facing +x, the lumbar joint and the shoulder, world.
     #[must_use]
     pub fn torso(&self, world: &World, side: Side) -> Option<Torso> {
         let (joints, _) = arm_of(side);
         let [shoulder, ..] = joints;
         let now = world.pose(self.body(Segment::Torso)?)?.rotation;
-        let spawn = *self.spawned.get(Segment::Torso.index())?;
         Some(Torso {
-            rotation: now * spawn.inverse(),
+            rotation: now * self.facing_x(Segment::Torso)?.inverse(),
             lumbar: self.anchor(world, Joint::Lumbar)?,
             shoulder: self.anchor(world, shoulder)?,
         })
@@ -209,7 +220,7 @@ impl Person {
             else {
                 continue;
             };
-            let Some(spawn) = self.spawned.get(parent.index()).copied() else { continue };
+            let Some(spawn) = self.facing_x(*parent) else { continue };
             if let Some(o) = posture.offsets.get_mut(joint.index()) {
                 *o = spawn.inverse() * (p.inverse() * c) * spawn;
             }

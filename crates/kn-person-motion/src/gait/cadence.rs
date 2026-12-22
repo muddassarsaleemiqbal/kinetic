@@ -21,6 +21,12 @@ const FROUDE: f64 = 0.5;
 const LEG: f64 = 0.53;
 /// The slowest walk the walk ratio is used down to, m/s (estimate, §415): slower is a shuffle of the same steps.
 const SLOWEST: f64 = 0.3;
+/// The step and the swing of a walk through water, s (§637): people wade with long slow swings (Barela, Stolf & Duarte,
+/// "Biomechanical characteristics of adults walking in shallow water and on land", *J. Electromyogr. Kinesiol.* 16, 2006:
+/// about half the cadence on land at chest depth; the figure from memory, to verify); estimates between that and land.
+const WADING: [f64; 2] = [0.8, 0.5];
+/// The slowest wading step walked, m/s (estimate, §637).
+const SLOWEST_WADING: f64 = 0.15;
 /// Standard gravity, m/s².
 const G: f64 = 9.806_65;
 
@@ -61,6 +67,26 @@ impl Cadence {
             time: Seconds::new(time),
             swing: Seconds::new(det::min(SWING_SHARE * time, LONGEST_SWING)),
             double: Seconds::new(time - det::min(SWING_SHARE * time, LONGEST_SWING)),
+        }
+    }
+
+    /// This step taken through water at `speed`: `share` of the way from land's step and swing times to wading's, its
+    /// length what the speed needs.
+    #[must_use]
+    pub fn waded(self, speed: MetersPerSecond, share: f64) -> Self {
+        if share <= 0.0 {
+            return self;
+        }
+        let [time, swing] = WADING;
+        let toward = |land: f64, water: f64| land + (water - land) * det::min(share, 1.0);
+        let v = det::clamp(speed.value(), SLOWEST_WADING, det::max(self.speed.value(), SLOWEST_WADING));
+        let (time, swing) = (toward(self.time.value(), time), toward(self.swing.value(), swing));
+        Self {
+            speed: MetersPerSecond::new(v),
+            length: Meters::new(v * time),
+            time: Seconds::new(time),
+            swing: Seconds::new(swing),
+            double: Seconds::new(time - swing),
         }
     }
 }

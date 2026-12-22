@@ -216,7 +216,7 @@ impl Person {
     fn placed_torso(&self, world: &World, side: Side, frame: &Frame) -> Option<Torso> {
         let torso = self.torso(world, side)?;
         let lumbar = frame.place(torso.lumbar);
-        let rotation = frame.back;
+        let rotation = frame.back * self.turned();
         Some(Torso {
             rotation,
             lumbar,

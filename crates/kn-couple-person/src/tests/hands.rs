@@ -2,12 +2,15 @@
 
 use kn_math::{DQuat, DVec3};
 use kn_person_body::skeleton::Side;
+use kn_person_body::{Build, Layout};
 use kn_person_interact::reach::Grip;
 use kn_person_motion::limb::Refusal;
-use kn_physics::{BodyDesc, BodyId, ExternalKind, JointDesc, JointKind, Material, Pose, RowSide, Shape, World};
+use kn_physics::{
+    BodyDesc, BodyId, ExternalKind, JointDesc, JointKind, Material, Pose, RowSide, Settings, Shape, World,
+};
 use kn_units::Radians;
 
-use super::{stand, standing_on};
+use super::{floor, layout_ankle, stand, standing_on};
 use crate::{Person, SpawnError};
 
 /// The lever's pivot, its length to the knob, and its stroke toward the person.
@@ -240,4 +243,35 @@ fn a_hand_does_not_reach_through_a_wall() {
     assert_eq!(person.grasp(&mut world, Side::Right, bar, knob(0.0), caps), Err(SpawnError::Blocked));
     world.remove_body(panel);
     assert!(person.grasp(&mut world, Side::Right, bar, knob(0.0), caps).is_ok());
+}
+
+/// Both hands come to a rail in front of a person facing any way, as they do of one facing +x (§635).
+#[test]
+fn hands_reach_ahead_facing_any_way() {
+    for degrees in [0.0_f64, 75.0, 180.0, 285.0] {
+        let turn = DQuat::from_rotation_y(degrees.to_radians());
+        let mut world = World::new(Settings::default());
+        let layout = Layout::standing(Build::REFERENCE);
+        let mut person = Person::spawn(&mut world, layout, Pose::new(DVec3::ZERO, turn), DVec3::Y, 1).expect("person");
+        let ankles = person.ankles(&world).expect("ankles");
+        let ground = ankles.y - layout_ankle(&person);
+        floor(&mut world, DVec3::Y * ground, DVec3::Y);
+        let grips = [(Side::Left, -0.22), (Side::Right, 0.22)]
+            .map(|(side, z)| (side, DVec3::Y * (ground + 1.1) + turn * DVec3::new(0.4, 0.0, z)));
+        for _ in 0..360 {
+            let mut posture = person.standing_posture(&world, turn * DVec3::X);
+            for (side, point) in grips {
+                let grip = Grip { point, hand: turn * hand() };
+                let reached = person.reach_posture(&world, side, &grip, Radians::new(0.3), &mut posture);
+                assert!(reached.is_ok(), "facing {degrees}°: {reached:?}");
+            }
+            person.hold(&mut world, &posture);
+            world.step();
+        }
+        for (side, point) in grips {
+            let miss = (person.grip_point(&world, side).expect("grip") - point).length();
+            eprintln!("facing {degrees}°: {side:?} hand {:.1} mm off", miss * 1e3);
+            assert!(miss < 0.03, "facing {degrees}°: {miss}");
+        }
+    }
 }

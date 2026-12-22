@@ -14,6 +14,7 @@ use kn_physics::{
 };
 use kn_units::{KilogramMetersSquared, Kilograms, Meters, NewtonSecondsPerMeter, Newtons};
 
+use super::rail::Rail;
 use super::walker::SiteError;
 
 /// The deck's mass, kg: far above the person's.
@@ -208,13 +209,16 @@ pub struct Rider {
     group: u32,
     standing: f64,
     fallen: Option<u32>,
+    /// The rail they hold, on a truck's bed facing along it.
+    rail: Option<Rail>,
     /// The falls.
     pub falls: u32,
 }
 
 impl Rider {
     /// A worker standing on `deck` at `spot` from its centre, facing `facing` (a horizontal unit vector; side-on to
-    /// a truck's motion with the feet 0.30 m apart when `wide`), in collision group `group`.
+    /// a truck's motion with the feet 0.30 m apart when `wide`), in collision group `group`. Facing along
+    /// a truck bed they hold on to a rail across it.
     ///
     /// # Errors
     ///
@@ -229,13 +233,21 @@ impl Rider {
     ) -> Result<Self, SiteError> {
         let person = spawn(world, &deck, spot, facing, wide, group)?;
         let pelvis = person.pelvis(world).ok_or(SiteError)?;
-        let standing = pelvis.y - deck.top(world);
-        Ok(Self { person, deck, facing, spot, wide, group, standing, fallen: None, falls: 0 })
+        let top = deck.top(world);
+        let standing = pelvis.y - top;
+        let along = matches!(deck.motion, Motion::Truck | Motion::TruckCalm) && facing.dot(DVec3::X).abs() > 0.9;
+        let at = person.ankles(world).ok_or(SiteError)?;
+        let rail = if along { Some(Rail::new(world, (deck.body, top), (at, facing), group)?) } else { None };
+        Ok(Self { person, deck, facing, spot, wide, group, standing, fallen: None, rail, falls: 0 })
     }
 
     /// Sets the drives for the next step.
     pub fn control(&mut self, world: &mut World) {
-        let posture = self.person.balance_posture(world, self.facing);
+        let mut posture = self.person.balance_posture(world, self.facing);
+        let top = self.deck.top(world);
+        if let Some(rail) = self.rail.as_mut().filter(|_| self.fallen.is_none()) {
+            rail.hold(world, &mut self.person, (self.facing, top), &mut posture);
+        }
         self.person.hold(world, &posture);
     }
 
@@ -256,6 +268,9 @@ impl Rider {
         self.fallen = match self.fallen {
             None if down => {
                 self.falls += 1;
+                if let Some(rail) = &mut self.rail {
+                    rail.let_go(world);
+                }
                 Some(0)
             }
             Some(n) if n >= LIE => {
@@ -274,6 +289,12 @@ impl Rider {
     }
 }
 
+/// The turn about the upright from +x to `facing`, level: back to front too, where the shortest arc has no axis of its
+/// own.
+pub(super) fn facing_turn(facing: DVec3) -> DQuat {
+    DQuat::from_rotation_y(det::atan2(-facing.z, facing.x))
+}
+
 /// A person spawned standing on `deck` at `spot`, moving with it.
 fn spawn(
     world: &mut World,
@@ -287,7 +308,7 @@ fn spawn(
     let layout = if wide { standing.with_stance(Meters::new(0.30)) } else { standing };
     let centre = world.pose(deck.body).map_or(DVec3::ZERO, |p| p.position);
     let at = DVec3::new(centre.x + spot.x, deck.top(world), centre.z + spot.z);
-    let turn = DQuat::from_rotation_arc(DVec3::X, facing);
+    let turn = facing_turn(facing);
     let person = Person::spawn(world, layout, Pose::new(at, turn), DVec3::Y, group).map_err(|_| SiteError)?;
     if let (Some(pelvis), Some((v, _))) = (person.body(Segment::Pelvis), world.velocity(deck.body))
         && let Some(pose) = world.pose(pelvis)
@@ -299,7 +320,34 @@ fn spawn(
 
 #[cfg(test)]
 mod tests {
-    use super::{Motion, TRUCK_ACCEL, TRUCK_TOP, truck};
+    use kn_math::DVec3;
+    use kn_physics::{Settings, World};
+
+    use super::{Deck, Motion, Rider, TRUCK_ACCEL, TRUCK_TOP, truck};
+
+    /// P2's riders on beds driven at ±3 m/s², facing forward and back, and at ±2 facing forward and side-on, through a
+    /// whole trip out and back: nobody falls or steps.
+    #[test]
+    fn riders_stay_up_on_truck_beds() {
+        for (motion, facing, wide) in [
+            (Motion::Truck, DVec3::X, false),
+            (Motion::Truck, DVec3::NEG_X, false),
+            (Motion::TruckCalm, DVec3::X, false),
+            (Motion::TruckCalm, DVec3::Z, true),
+        ] {
+            let mut world = World::new(Settings::default());
+            let deck = Deck::new(&mut world, DVec3::ZERO, 1.0, motion).expect("deck");
+            let mut rider = Rider::new(&mut world, deck, DVec3::ZERO, facing, wide, 5).expect("rider");
+            for k in 0..(26 * 240_u64) {
+                deck.drive(&mut world, crate::time_of(k, crate::DT_COUPLED));
+                rider.control(&mut world);
+                world.step();
+                rider.advance(&mut world).expect("advanced");
+            }
+            eprintln!("{motion:?} facing {facing}: {} falls, {} steps", rider.falls, rider.person.steps_taken());
+            assert!(rider.falls == 0 && rider.person.steps_taken() == 0, "{motion:?} {facing}");
+        }
+    }
 
     /// The truck reaches its top speed, comes to rest and goes the same way back, never past ±3 m/s².
     #[test]

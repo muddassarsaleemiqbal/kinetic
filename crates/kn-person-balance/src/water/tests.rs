@@ -98,3 +98,24 @@ fn per07c_life_jacket() {
     assert_eq!(float_level(&l, FRESH_WATER, 0.0), None);
     assert!(float_level(&l, SEA_WATER, 0.0).is_some_and(|y| y > head));
 }
+
+/// The drag on a limb by the cross-flow principle: whole square to it, the same for a slanted one per the flow square to
+/// its axis, a small push end on, and none out of the water (§637).
+#[test]
+fn a_limb_is_dragged_square_to_its_axis() {
+    let limb = |axis: DVec3| {
+        let half = axis.normalize() * 0.2;
+        Piece { a: -half, b: half, radius: 0.05, volume: 0.003 }
+    };
+    let flow = DVec3::X * 2.0;
+    let square = limb(DVec3::Y).drag(1.0, flow, FRESH_WATER);
+    let whole = 0.5 * FRESH_WATER * DRAG_COEFFICIENT * 0.1 * 0.4 * 4.0;
+    assert!((square - DVec3::X * whole).length() < 1e-9, "{square}");
+    // At 45° the flow square to it is cos 45° of the whole, so its push is half, along the square.
+    let slant = limb(DVec3::new(1.0, 1.0, 0.0)).drag(1.0, flow, FRESH_WATER);
+    let axis = DVec3::new(1.0, 1.0, 0.0).normalize();
+    assert!(((slant - axis * slant.dot(axis)).length() - 0.5 * whole).abs() < 1e-9, "{slant}");
+    let end = limb(DVec3::X).drag(1.0, flow, FRESH_WATER);
+    assert!(end.x > 0.0 && end.x < 0.2 * whole, "{end}");
+    assert_eq!(limb(DVec3::Y).drag(-1.0, flow, FRESH_WATER), DVec3::ZERO);
+}

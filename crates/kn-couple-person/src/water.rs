@@ -3,10 +3,8 @@
 //! Each segment is `kn-person-balance`'s [`Piece`]: a cylinder along its own axis, of the segment's mass over the
 //! body's density, cut by a level water plane. Every step each piece gets:
 //! - **buoyancy** `ρ V s g` upward, `s` its submerged share, at the middle of its wet length;
-//! - **drag across the flow**, `½ ρ C_D A |u| u`, with `u` the water's horizontal velocity relative to the piece and
-//!   `A` the piece's wetted frontal area (§343), at the same point;
-//! - **drag along the vertical**, `½ ρ C_D A_v |u_y| u_y`, with `A_v` the piece's plan area times its share, so a
-//!   body that floats settles at its level instead of bobbing forever.
+//! - **drag** by the water's velocity past it, square to its axis and along it ([`Piece::drag`]), at the same point; its
+//!   vertical part settles a body that floats at its level instead of bobbing forever.
 //!
 //! A life jacket's lift acts on the front of the upper chest: [`JACKET_HIGH`] of the torso's length above its centre
 //! and the torso's radius ahead of its axis. Its lift ramps from none to full as that point goes [`JACKET_DEPTH`]
@@ -16,14 +14,14 @@
 
 use kn_math::{DQuat, DVec3, det};
 use kn_person_balance::lipm::G;
-use kn_person_balance::water::{BODY_DENSITY, DRAG_COEFFICIENT, Piece};
+use kn_person_balance::water::{BODY_DENSITY, Piece};
 use kn_person_body::{Segment, SegmentBody};
 use kn_physics::World;
 
 use crate::rig::Person;
 
 /// A body of water around the person: a level plane, its density and its current.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Water {
     /// The surface's height, world y, m.
     pub level: f64,
@@ -46,9 +44,10 @@ pub struct Wetted {
 
 impl Person {
     /// Applies `water`'s forces on every segment for the next step of `world`, and returns their sum.
-    pub fn wet(&self, world: &mut World, water: &Water) -> Wetted {
+    pub fn wet(&mut self, world: &mut World, water: &Water) -> Wetted {
         let mut out = Wetted::default();
         let rho = water.density;
+        self.wading = Some((*water, world.steps()));
         for (s, &body) in self.layout.segments.iter().zip(&self.bodies) {
             let (Some(pose), Some((v, w))) = (world.pose(body), world.velocity(body)) else {
                 continue;
@@ -62,11 +61,10 @@ impl Person {
             let lift = rho * piece.volume * share * G;
             // The water's velocity past the wet part of the piece, which moves with the body's spin too.
             let u = water.current - (v + w.cross(at - pose.position));
-            let flat = DVec3::new(u.x, 0.0, u.z);
-            let across = 0.5 * rho * DRAG_COEFFICIENT * piece.frontal_area(water.level) * flat.length() * flat;
-            let plan = plan_area(&piece) * share;
-            let heave = 0.5 * rho * DRAG_COEFFICIENT * plan * u.y.abs() * u.y;
-            world.apply_force(body, DVec3::Y * (lift + heave) + across, at);
+            let drag = piece.drag(water.level, u, rho);
+            let across = DVec3::new(drag.x, 0.0, drag.z);
+            let push = drag + DVec3::Y * lift;
+            world.apply_force(body, push, at);
             out.buoyancy += lift;
             out.drag += across;
             if s.segment == Segment::Torso && water.jacket > 0.0 {
@@ -94,10 +92,4 @@ fn jacket_point(s: &SegmentBody, position: DVec3, rotation: DQuat, radius: f64) 
     let ahead = rotation * (s.rotation.inverse() * DVec3::X);
     let ahead = (ahead - up * ahead.dot(up)).normalize_or(DVec3::ZERO);
     position + up * (JACKET_HIGH * s.length.value()) + ahead * radius
-}
-
-/// The piece's area seen from above: its axis's horizontal length times its diameter, plus its end disc.
-fn plan_area(piece: &Piece) -> f64 {
-    let d = piece.b - piece.a;
-    det::hypot(d.x, d.z) * 2.0 * piece.radius + core::f64::consts::PI * piece.radius * piece.radius
 }

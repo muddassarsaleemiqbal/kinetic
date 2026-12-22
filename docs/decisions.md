@@ -23281,3 +23281,88 @@ What §384 left out of AW1 is built, but for wakes felt away from each hull's ce
   sound and in its wake's strength. Its engine breathes for itself and loses torque by Gagg and Farrar's (1934) rule.
 - **Left:** the propeller's own wake as segments, turbulence in the wakes' decay, and the wing's downwash on the tail, which the audit's W14 brings to
   `AeroBody`.
+
+## 635. A hand reaches the same whichever way the body faces (`kn-couple-person` `hands.rs`) (2026-12-22)
+
+**Before.** The arms' solution takes the trunk's and the hand's rotations from standing upright facing +x, and was given the
+trunk's since the spawn. The two are the same for a person spawned facing +x, as every test's was. One facing back had the
+grip behind them by the solver's account: it refused grips 0.4 m ahead by 0.4 rad, or put the hands wrong and carried
+hundreds of newtons across the grasps.
+
+**Decision.** The trunk's rotation, the hand's grip point and the arm joints' drives are all taken from the body upright
+facing +x, whatever way it was spawned or has turned since. The climb's trunk, placed ahead of the body, likewise.
+
+**Checked** (`hands_reach_ahead_facing_any_way`). Facing 0, 75, 180 and 285°, both hands come within the same 17.5 mm.
+
+## 636. A rider holds a rail on a hard-driven bed (`kn-couple-person` `rail.rs`, `kn-stress` `person/rail.rs`; P2, plan 1.36) (2026-12-22)
+
+**Before.** Standing on a bed driven at `a`, the body balances with its centre of mass `a / ω²` ahead of its centre of
+pressure (§342): 0.3 m at 3 m/s², twice the reach of the soles. P2's riders at ±3 m/s² fell on every trip.
+
+**Decision.**
+- **They hold on, as people do.** A guard rail stands across the bed 1.1 m up and 0.33 m ahead of the ankles, a real bar on
+  two posts, and each hand grasps it with its bounded rows. No force is put on the body that the rail does not take.
+- **The feet carry 0.04 m of the lean and the hands the rest.** Hands that push along with `F` at height `h` move the
+  balance point by `F h / W`. That is taken off the standing law's equilibrium, and given to the arms' drives as their static
+  load, so the two do not work against each other. Both hands together carry at most 300 N.
+- **The hard beds' other half face back.** Side-on, a rail ahead of a person cannot help them along the bed, and with the
+  feet 0.30 m apart they do not stand 3 m/s². The ±2 m/s² beds keep their side-on riders.
+
+**Checked.** A trip of 24 s out and back at ±3 m/s², facing forward and back: no step, 109 N in a hand at the most once closed,
+2.7 mm of slip, the centre of mass never below 0.98 m (`holds_a_rail_through_a_hard_drive`). P2's own beds over 26 s: no falls
+and no steps (`riders_stay_up_on_truck_beds`).
+
+**Left.** Nobody chooses to take hold: the scene gives the rail and says so. A rider side-on to a hard drive has nothing to
+hold.
+
+**Estimates (no public source in hand):** the feet's share, the hands' most, the rail's distance.
+
+## 637. Walking into a river (`kn-couple-person` `walk/wade.rs`, `kn-person-balance` `Piece::drag`; plan 1.36) (2026-12-22)
+
+**Before.** Every walk into water fell, at any speed and from 0.2 m deep (§499). Two causes:
+- **The drag on a swinging leg was two to three times too much.** A piece's frontal area was its bounding box: a shin swung
+  45° forward counted 0.3 m wide, not 0.1.
+- **The leg's drag spins the standing foot.** It pulls some 0.1 m to the side of the foot that stands, and past about 20 N·m
+  the sole turns on the bed. The feet were seen to turn 0.4 rad one step and 1.2 the next, and then the walk fell across.
+
+**Decision.**
+- **Drag by the cross-flow principle** (Hoerner 1965): the flow square to a piece's axis pushes on its side (C_D 1.1), the
+  flow along it on its end (0.82), each by its own square, over the submerged share. It takes the place of both the frontal
+  area and the plan area of §364. The upright check of PER-07 (b) keeps §343's areas.
+- **A wader swings slowly.** People halve their cadence in chest-deep water. The step goes from land's times to 0.8 s with a
+  0.5 s swing as the water comes to 0.25 m, and its length is what the speed needs.
+- **And slows down.** With a swinging leg at 3.2 times the walk's speed, plus the current against it, the depth times that
+  speed's square is kept to 1.2 m³/s², some 70 N. That gives 0.62 m/s in 0.3 m of still water, 0.44 in 0.6 m and 0.29 against
+  0.5 m/s there. A current from behind is not counted on. Held under 0.15 m/s, the person stands.
+
+Tried and left out, for they changed nothing: leaning into the drag as in snow (§586), and giving the joints the water's
+push on each limb.
+
+**Checked.** Asked for 1 m/s down a gradual rise to 0.2–1.1 m, the current from 0.8 m/s against to 0.5 with: 40 of 40 on
+their feet after 18 s. With 0.5 m/s across as well, 8 of 9; asked for 0.3 to 1.3 m/s, 30 of 30 (`wades_into_a_river`). The river
+lane now has a bank and a bed under level water, walked to its end (`every_lane_is_walked_to_its_end`), and half of P5's
+waders wade up it.
+
+P5 has its snow lanes back (§499, §586).
+
+**Left.** Off an edge straight into 0.6 m the walk falls. **Down a slope of 1 in 5 it falls dry**, at any speed; 1 in 10 is
+walked. Past the chest nobody swims yet (§3's deep regime).
+
+**Estimates (no public source in hand):** the wading step's times (between land's and Barela, Stolf & Duarte 2006, from
+memory), the depth it is all wading by, the leg's speed over the walk's, and the 1.2 m³/s².
+
+## 638. A climb on a ladder that moves (`kn-couple-person` `climb.rs`; PER-21 (b)) (2026-12-22)
+
+**Before.** A climb took its rungs' places from where the ladder stood when it was gripped, so on a crane that sways every
+limb would have reached for rungs that had gone.
+
+**Decision.** The rungs' line, the way toward it, a moving limb's path and the hips' place are kept in rung 0's body's frame
+and carried with it each step. The body itself is not: it is carried by its hands and feet, whose rows hold it to the
+rungs.
+
+**Checked** (`per21b_climbs_a_swaying_crane`). Ten climbs of the 4 m ladder on a 20 t crane swaying 0.5 m/s² at 0.5 Hz, half
+toward and away from the climber and half across, from five moments of the sway: all ten up in 13.7 s on three or four
+holds, no hold sliding more than 27 mm. With the assist off no hand passed its 550 N, with it on 825 N.
+
+**Left.** PER-21 (a)'s mantle out of a 1 m trench. A ladder that tilts more than a little: its rungs are still taken to
+stand straight up over the lowest.

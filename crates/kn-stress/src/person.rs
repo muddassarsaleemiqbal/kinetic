@@ -20,6 +20,7 @@ mod climber;
 mod deck;
 mod driver;
 mod lane;
+mod rail;
 mod site;
 pub(crate) mod town;
 mod walker;

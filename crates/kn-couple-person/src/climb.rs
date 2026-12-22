@@ -14,6 +14,8 @@
 //!   slows its move near a hand's cap. A hand's arm is set by the corrected free reach ([`Person::free_reach_posture`]),
 //!   a foot's leg by the leg's two-link solution on the swing's gains. The law's move ends only once the limb is at its
 //!   rung.
+//! - **A ladder that moves** (on a swaying crane, a boat, a truck) is followed: the rungs' line, the moving limb's path and
+//!   the hips' place are carried with rung 0's body each step, and the body hangs on by its holds (§638).
 //! - **The body** ([`body`]) is given one place between the rungs, and every holding limb is solved from it.
 
 use kn_math::{DQuat, DVec3, det};
@@ -146,6 +148,8 @@ pub struct Climbing {
     heel: DVec3,
     /// The hips' target height, world.
     height: f64,
+    /// The ladder's bottom and the way toward it, in rung 0's body's frame.
+    mount: (DVec3, DVec3),
     /// How long the moving limb has waited at the end of its move, s.
     waited: f64,
     /// Each arm's last reached joints (shoulder, elbow, wrist), left then right.
@@ -163,6 +167,21 @@ impl Climbing {
     /// at the next [`Person::climbing_posture`].
     pub fn break_rung(&mut self, k: u32) {
         self.law.break_rung(k, &self.conditions);
+    }
+
+    /// Carries the rungs' line, the moving limb's path and the hips' place along with rung 0's body, where it has moved
+    /// since the last step.
+    fn follow_ladder(&mut self, world: &World) {
+        let Some(base) = self.ladder.rung(0).and_then(|b| world.pose(b)) else { return };
+        let (bottom, toward) = self.mount;
+        let bottom = base.transform_point(bottom);
+        let moved = bottom - self.ladder.bottom;
+        self.ladder.bottom = bottom;
+        self.ladder.toward = (base.rotation * toward).with_y(0.0).normalize_or(self.ladder.toward);
+        self.height += moved.y;
+        if let Some(m) = self.moving.as_mut() {
+            m.from += moved;
+        }
     }
 
     /// The caps of limb `limb`'s rows, N.
@@ -202,8 +221,11 @@ impl Person {
             *ball = at + DVec3::new(ahead, -lift, 0.0);
         }
         let height = self.anchor(world, Joint::HipLeft).map_or(0.0, |h| h.y);
+        let base = ladder.rung(0).and_then(|b| world.pose(b)).ok_or(SpawnError::Body)?;
+        let mount = (base.inverse().transform_point(ladder.bottom), base.rotation.inverse() * ladder.toward);
         let mut climb = Climbing {
             ladder,
+            mount,
             law,
             conditions,
             holds: [None; 4],
@@ -248,6 +270,7 @@ impl Person {
     /// feet, the arms on their rungs. A rung's hold that the world refuses is left untaken.
     pub fn climbing_posture(&mut self, world: &mut World, climb: &mut Climbing) -> Posture {
         let dt = world.settings().step.value();
+        climb.follow_ladder(world);
         // A limb at the end of its move lands only once it is at its rung (or has waited [`LATEST`]): the reduced
         // climber's move is its plan, the drives' pace the world's.
         let arriving = climb.law.moving.filter(|(_, left, _)| *left <= dt);

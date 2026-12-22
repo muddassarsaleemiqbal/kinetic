@@ -36,7 +36,7 @@ fn on_deck(mu: f64, facing: DVec3, width: Option<f64>, substeps: usize) -> Deck 
         Some(w) => standing.with_stance(kn_units::Meters::new(w)),
         None => standing,
     };
-    let turn = DQuat::from_rotation_arc(DVec3::X, facing);
+    let turn = DQuat::from_rotation_y((-facing.z).atan2(facing.x));
     let person = Person::spawn(&mut world, layout, Pose::new(DVec3::ZERO, turn), DVec3::Y, 1).expect("spawn");
     let ankles = person.ankles(&world).expect("ankles");
     let lift = person.layout().joint(kn_person_body::Joint::AnkleLeft).map_or(0.0, |p| p.anchor.y);
@@ -221,6 +221,72 @@ fn per03a_truck_bed_dry_side_on() {
     assert!((r.lean - 11.5).abs() <= 1.5, "{r:?}");
     assert_eq!(r.steps, 0, "{r:?}");
     assert!(!r.fell, "{r:?}");
+}
+
+/// A truck bed driven off at `a` m/s² to 6 m/s, carried on for 2 s and braked to rest at `a`, its ramps at 5 m/s³.
+fn trip(a: f64, t: f64) -> f64 {
+    let ramp = a / 5.0;
+    let leg = ramp + 6.0 / a;
+    // The speed `s` into a run up to 6 m/s.
+    let run = |s: f64| {
+        let up = |s: f64| 2.5 * s * s;
+        if s < ramp {
+            up(s)
+        } else if s < leg - ramp {
+            up(ramp) + a * (s - ramp)
+        } else {
+            6.0 - up((leg - s).max(0.0))
+        }
+    };
+    if t < leg + 2.0 { run(t) } else { 6.0 - run(t - leg - 2.0) }
+}
+
+/// P2's truck bed, off and braking at 3 m/s² (0.31 g), the rider facing the way it drives or back, both hands on a rail
+/// 1.1 m up: the hands carry what the feet cannot and the person stands without a step (`docs/decisions.md` §636). With
+/// no rail even one drive off at 2.5 m/s² puts them down.
+#[test]
+fn holds_a_rail_through_a_hard_drive() {
+    use kn_person_body::skeleton::Side;
+    use kn_person_interact::reach::Grip;
+    for facing in [DVec3::X, DVec3::NEG_X] {
+        let mut d = on_deck(0.75, facing, None, Settings::default().substeps);
+        let turn = DQuat::from_rotation_y((-facing.z).atan2(facing.x));
+        let hand = turn * DQuat::from_rotation_z(core::f64::consts::FRAC_PI_2);
+        let sides = [(Side::Left, -0.22), (Side::Right, 0.22)];
+        let mut grasps = [None; 2];
+        let (mut most, mut slip, mut low) = (0.0_f64, 0.0_f64, 9.0_f64);
+        for n in 0..(9 * 240_u32) {
+            let v = trip(3.0, (f64::from(n) / 240.0 - 1.5).max(0.0));
+            let deck = d.world.pose(d.deck).expect("deck").position;
+            let ground = deck.y + 0.1;
+            let grips =
+                sides.map(|(s, z)| (s, Grip { point: deck + turn * DVec3::new(0.33, 0.0, z) + DVec3::Y * 1.2, hand }));
+            if n == 240 {
+                grasps = grips.map(|(s, g)| d.person.grasp(&mut d.world, s, d.deck, g.point, [300.0; 3]).ok());
+            }
+            let drive = Drive::Force {
+                force: kn_units::Newtons::new(SERVO * v),
+                damping: kn_units::NewtonSecondsPerMeter::new(SERVO),
+            };
+            d.world.set_joint_drive(d.slider, drive);
+            let mut posture = d.person.balance_posture(&d.world, facing);
+            for (s, g) in &grips {
+                let _ = d.person.reach_posture(&d.world, *s, g, kn_units::Radians::new(0.3), &mut posture);
+            }
+            posture.hands = d.person.hold_on(&d.world, facing, &grasps, ground);
+            d.person.hold(&mut d.world, &posture);
+            d.world.step();
+            // Once the hands have closed on it.
+            for g in grasps.iter().flatten().filter(|_| n > 300) {
+                most = most.max(g.force(&d.world).length());
+                slip = slip.max(g.slip(&d.world));
+            }
+            low = low.min(d.person.centre_of_mass(&d.world).0.y - ground);
+        }
+        eprintln!("facing {facing}: a hand to {most:.0} N, slipping {:.1} mm, centre down to {low:.2} m", 1e3 * slip);
+        assert!(d.person.steps_taken() == 0 && low > 0.85 && grasps.iter().all(Option::is_some), "{facing}");
+        assert!(most < 130.0 && slip < 0.003, "{facing}: {most} {slip}");
+    }
 }
 
 /// PER-03 (a), ice (μ 0.10 below the 0.204 the acceleration asks): the boots slip.

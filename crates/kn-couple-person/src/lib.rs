@@ -44,6 +44,7 @@ pub mod lean;
 mod leg;
 pub mod lod;
 pub mod lunge;
+pub mod rail;
 pub mod reduced;
 pub mod rig;
 pub mod seat;

@@ -194,7 +194,7 @@ impl Walker {
             }
             Phase::Stopping(_) => self.person.walking_posture(world, DVec3::X, MetersPerSecond::new(0.0), &self.lane),
         };
-        if let Some(water) = self.person.pelvis(world).and_then(|p| self.lane.water_at(p.x)) {
+        if let Some(water) = self.lane.water() {
             let _ = self.person.wet(world, &water);
         }
         if let Some(soil) = self.lane.kind.soil() {

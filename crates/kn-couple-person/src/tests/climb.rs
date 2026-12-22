@@ -4,8 +4,8 @@ use kn_math::{DQuat, DVec3};
 use kn_person_body::{Joint, Segment};
 use kn_person_interact::climb::Conditions;
 use kn_person_interact::grip::pull_off;
-use kn_physics::{BodyDesc, Material, Pose, Shape, World};
-use kn_units::{Meters, Newtons};
+use kn_physics::{BodyDesc, Drive, JointDesc, JointId, JointKind, MassProperties, Material, Pose, Shape, World};
+use kn_units::{KilogramMetersSquared, Kilograms, Meters, NewtonSecondsPerMeter, Newtons};
 
 use super::{stand, standing_on};
 use crate::climb::{Climbing, Ladder};
@@ -41,6 +41,44 @@ fn ladder(world: &mut World, x: f64) -> Ladder {
     Ladder { rungs, bottom, toward: DVec3::X, pitch: Meters::new(PITCH), radius: Meters::new(RADIUS) }
 }
 
+/// How a crane sways a ladder: along or across it by `accel` sin(2π `hertz` t + `phase`), m/s².
+#[derive(Clone, Copy, Debug)]
+struct Sway {
+    way: DVec3,
+    accel: f64,
+    hertz: f64,
+    phase: f64,
+}
+
+impl Sway {
+    /// The crane's velocity at `t`, from rest over the first second.
+    fn velocity(&self, t: f64) -> f64 {
+        let w = core::f64::consts::TAU * self.hertz;
+        -self.accel / w * (w * t + self.phase).cos() * t.min(1.0)
+    }
+}
+
+/// The same ladder on a crane of 20 t that slides along `way`: every rung is the crane's.
+fn ladder_on_crane(world: &mut World, x: f64, way: DVec3) -> (Ladder, JointId) {
+    let bottom = DVec3::new(x, RADIUS, 0.0);
+    let at = bottom + DVec3::new(1.0, 2.0, 0.0);
+    let shape = Shape::cuboid(DVec3::splat(2.0));
+    let mut mass = MassProperties::of(&shape, &Material::STEEL);
+    let scale = 20_000.0 / mass.mass.value();
+    mass.mass = Kilograms::new(20_000.0);
+    mass.inertia = mass.inertia.map(|i| KilogramMetersSquared::new(i.value() * scale));
+    let crane =
+        world.add_body(&BodyDesc::dynamic(shape, Material::STEEL, Pose::at(at)).with_mass(mass)).expect("crane");
+    let post = world.add_body(&BodyDesc::fixed(shape, Material::STEEL, Pose::at(at + DVec3::Y * 2.0))).expect("post");
+    for b in [crane, post] {
+        world.set_group(b, 1);
+    }
+    let slide = JointDesc::new(JointKind::Slider { limits: None }, DVec3::NEG_Y * 2.0, DVec3::ZERO, way);
+    let joint = world.add_joint(post, crane, &slide).expect("slider");
+    let rungs = (0..RUNGS).map(|_| crane).collect();
+    (Ladder { rungs, bottom, toward: DVec3::X, pitch: Meters::new(PITCH), radius: Meters::new(RADIUS) }, joint)
+}
+
 /// What came of a climb.
 struct Climbed {
     /// When both feet were on the lowest rung, s.
@@ -61,23 +99,37 @@ struct Climbed {
     finite: bool,
     /// The hips' height at the end, m.
     hips: f64,
+    /// The farthest the ladder swung from where it was gripped, m.
+    swung: f64,
 }
 
 /// The standing person at the foot of a ladder reaches rung 5 with both hands, takes hold, steps on, and climbs for
 /// `seconds` under `conditions`, a gust pushing the torso away from the ladder; `breaks` breaks the rung the right
 /// hand holds, at the first step from that time on that it holds one.
 fn climb(conditions: Conditions, seconds: f64, breaks: Option<f64>) -> (Climbed, Climbing) {
+    climb_on(conditions, seconds, breaks, None)
+}
+
+/// [`climb`], the ladder on a crane that sways as `sway` once it is held.
+fn climb_on(conditions: Conditions, seconds: f64, breaks: Option<f64>, sway: Option<Sway>) -> (Climbed, Climbing) {
     let (mut world, mut person) = standing_on(DVec3::Y);
     stand(&mut world, &mut person, 120);
     let (length, _) = person.layout().sole();
     let ahead = 0.6 * (length.value() - person.layout().heel_behind_ankle().value());
-    let ladder = ladder(&mut world, ahead + STAND_BACK);
+    let (ladder, slider) = match sway {
+        Some(s) => {
+            let (l, j) = ladder_on_crane(&mut world, ahead + STAND_BACK, s.way);
+            (l, Some((j, s)))
+        }
+        None => (ladder(&mut world, ahead + STAND_BACK), None),
+    };
     for _ in 0..240 {
         let mut posture = person.standing_posture(&world, DVec3::X);
         person.reach_for_ladder(&world, &ladder, &mut posture);
         person.hold(&mut world, &posture);
         world.step();
     }
+    let gripped = ladder.bottom;
     let mut climbing = person.grip_ladder(&mut world, ladder, conditions).expect("grip");
     let cap = pull_off(1.0, conditions.wet, conditions.assist).value();
     let dt = world.settings().step.value();
@@ -92,6 +144,7 @@ fn climb(conditions: Conditions, seconds: f64, breaks: Option<f64>) -> (Climbed,
         slip: 0.0,
         finite: true,
         hips: 0.0,
+        swung: 0.0,
     };
     let mut closed = [false; 4];
     let mut capped = 0_u32;
@@ -111,6 +164,11 @@ fn climb(conditions: Conditions, seconds: f64, breaks: Option<f64>) -> (Climbed,
             let at = world.pose(torso).expect("torso").position;
             world.apply_force(torso, DVec3::NEG_X * conditions.gust.value(), at);
         }
+        if let Some((joint, s)) = slider {
+            let hold = 1e8;
+            let force = Newtons::new(hold * s.velocity(t));
+            world.set_joint_drive(joint, Drive::Force { force, damping: NewtonSecondsPerMeter::new(hold) });
+        }
         world.step();
         if out.on.is_none() && !climbing.law.mounting {
             out.on = Some(t);
@@ -118,6 +176,7 @@ fn climb(conditions: Conditions, seconds: f64, breaks: Option<f64>) -> (Climbed,
         if out.on.is_some() && out.broke.is_none() {
             out.least = out.least.min(climbing.holding());
         }
+        out.swung = out.swung.max((climbing.ladder.bottom - gripped).length());
         let mut at_cap = false;
         for (limb, grasp) in climbing.holds.iter().enumerate() {
             let Some(g) = grasp else {
@@ -226,4 +285,36 @@ fn per12c_broken_rung_releases_cleanly() {
     assert!(climbing.holds[0].is_none() && climbing.law.holds[0].is_none());
     assert_eq!(climbing.holding(), 3);
     assert!(c.slip < 0.05);
+}
+
+/// PER-21 (b): ten climbs of the 4 m ladder on a crane swaying 0.5 m/s² at 0.5 Hz, toward and away from the climber and
+/// across, from five moments of the sway each, the assist on for half of them: every one reaches the top on three or
+/// four holds, and with the assist off no hand's row passes its cap (§638).
+#[test]
+fn per21b_climbs_a_swaying_crane() {
+    std::thread::scope(|scope| {
+        for i in 0..10_u32 {
+            scope.spawn(move || {
+                let way = if i % 2 == 0 { DVec3::X } else { DVec3::Z };
+                let phase = f64::from(i / 2) * core::f64::consts::TAU / 5.0;
+                let assist = (i / 2) % 2 == 0;
+                let conditions = Conditions { assist, ..dry() };
+                let (c, _) = climb_on(conditions, 15.0, None, Some(Sway { way, accel: 0.5, hertz: 0.5, phase }));
+                eprintln!(
+                    "swaying along {way} from {phase:.1} rad, assist {assist}: up in {:?} s, least holds {}, a hand to \
+                     {:.0} N, slip {:.1} mm, swung {:.3} m",
+                    climbed(&c),
+                    c.least,
+                    c.hand_row,
+                    1e3 * c.slip,
+                    c.swung
+                );
+                // 0.5 m/s² at 0.5 Hz swings it 51 mm either way of its middle.
+                assert!(c.swung > 0.05, "{way} {phase}: {}", c.swung);
+                let cap = pull_off(1.0, 0.0, assist).value();
+                assert!(c.finite && c.top.is_some() && c.least >= 3, "{way} {phase} {assist}");
+                assert!(c.hand_row <= cap + 1e-6 && c.slip < 0.05, "{way} {phase} {assist}: {}", c.hand_row);
+            });
+        }
+    });
 }

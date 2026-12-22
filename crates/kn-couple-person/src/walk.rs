@@ -48,6 +48,7 @@ mod pitch;
 mod spot;
 mod swing;
 mod turn;
+mod wade;
 
 pub(crate) use high::high_step;
 
@@ -174,8 +175,10 @@ impl Person {
         // A refused step holds the walk stopped until the command is let go.
         let going = asked && self.walk.is_none_or(|w| w.refused.is_none());
         let speed = self.before_a_step(world, heading, speed, ground);
+        let wading = self.wading_now(world, ground);
+        let speed = wading.map_or(speed, |w| w.pace(heading, speed));
         if self.walk.is_none() && going && self.gait == Gait::Standing {
-            let cadence = Cadence::at(speed, self.layout.build.stature());
+            let cadence = wade::cadence(speed, self.layout.build.stature(), wading);
             self.walk = Some(Walk::begun(cadence, going));
         }
         let Some(mut walk) = self.walk else {
@@ -184,7 +187,7 @@ impl Person {
         walk.going = going;
         if going {
             let paced = self.paced(world, &mut walk, (heading, speed), ground);
-            walk.cadence = Cadence::at(paced, self.layout.build.stature());
+            walk.cadence = wade::cadence(paced, self.layout.build.stature(), wading);
         } else {
             walk.next = None;
         }

@@ -107,6 +107,8 @@ pub struct Person {
     pub(crate) brace: f64,
     /// Each hand's reach trim, world, left then right, and the grip it was last asked for ([`crate::hands`]).
     pub(crate) reach_trim: [(DVec3, Option<DVec3>); 2],
+    /// The water last put on the body, and the world's steps taken by then ([`crate::water`]).
+    pub(crate) wading: Option<(crate::water::Water, u64)>,
 }
 
 /// A drive row as last set: its axis (world), its kind's parts, and the error it was set from.
@@ -229,6 +231,7 @@ impl Person {
             carried: None,
             reach_trim: [(DVec3::ZERO, None); 2],
             brace: 0.0,
+            wading: None,
         };
         person.add_stops(world);
         Ok(person)

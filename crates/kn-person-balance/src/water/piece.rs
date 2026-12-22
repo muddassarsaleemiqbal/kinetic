@@ -4,6 +4,11 @@ use kn_geom::Shape;
 use kn_math::{DQuat, DVec3, det};
 use kn_person_body::SegmentBody;
 
+use super::wade::DRAG_COEFFICIENT;
+
+/// The drag coefficient of a blunt cylinder longer than two widths, end on, over its end's area (Hoerner 1965, 3-12).
+const END_DRAG: f64 = 0.82;
+
 /// A segment as a cylinder: its axis's ends, its radius and its volume.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Piece {
@@ -85,6 +90,19 @@ impl Piece {
         }
         let s = (level - lo.y) / (hi.y - lo.y);
         lo + (hi - lo) * (0.5 * s)
+    }
+
+    /// The water's drag on the part below `level` for the water passing it at `flow`, of density `density`: the flow
+    /// square to the axis pushes on the wet length's side, the flow along it on the end ([`END_DRAG`]), each by its
+    /// own square (the cross-flow principle, Hoerner 1965, §637).
+    #[must_use]
+    pub fn drag(&self, level: f64, flow: DVec3, density: f64) -> DVec3 {
+        let axis = (self.b - self.a).normalize_or(DVec3::Y);
+        let along = axis * flow.dot(axis);
+        let square = flow - along;
+        let side = DRAG_COEFFICIENT * 2.0 * self.radius * (self.b - self.a).length();
+        let end = END_DRAG * core::f64::consts::PI * self.radius * self.radius;
+        (square * (side * square.length()) + along * (end * along.length())) * (0.5 * density * self.submerged(level))
     }
 
     /// The cylinder's area seen across a horizontal flow, below `level`: its width times its submerged height

@@ -12,6 +12,8 @@ pub const HALF_WIDTH: f64 = 0.8;
 pub const RUN: f64 = 12.0;
 /// Where a flight's first riser stands after the lane's start, m: PER-05's 1 m.
 const LEAD_IN: f64 = 1.0;
+/// The river bank's length, m: a slope of 1 in 10 into [`RIVER_DEPTH`] (estimate, §637); down 1 in 5 a walk falls.
+const BANK: f64 = 6.0;
 /// The stairs' rise and tread, m: PER-05's 180 mm on 280 mm, and their count.
 pub const RISE: f64 = 0.18;
 /// The stairs' tread, m.
@@ -42,8 +44,8 @@ pub enum LaneKind {
     Ramp(f64),
     /// A flight of [`STAIRS`] stairs of [`RISE`] on [`TREAD`].
     Stairs,
-    /// A ford: from [`LEAD_IN`] on, a river [`RIVER_DEPTH`] deep flowing at [`RIVER_SPEED`] against the walker, over
-    /// a level bed (PER-07 (b)'s wading river).
+    /// From [`LEAD_IN`] on, down a bank [`BANK`] long into a river [`RIVER_DEPTH`] deep flowing at [`RIVER_SPEED`]
+    /// against the walker, over a level bed (PER-07 (b)'s wading river).
     River,
     /// The same river over the whole lane: a wader standing in it from the start (PER-07 (b)'s stance).
     Ford,
@@ -51,11 +53,12 @@ pub enum LaneKind {
 
 impl LaneKind {
     /// The speed walked on it, m/s: 1.0 on the level and ramps (the walk's tested speed, `docs/decisions.md` §428),
-    /// 0.6 up stairs (PER-05's, §441) and through the ford.
+    /// 0.6 up stairs (PER-05's, §441), and through the river the 0.3 its depth and current let anyone wade at (§637).
     #[must_use]
     pub fn speed(self) -> f64 {
         match self {
-            Self::Stairs | Self::River | Self::Ford => 0.6,
+            Self::Stairs => 0.6,
+            Self::River | Self::Ford => 0.3,
             _ => 1.0,
         }
     }
@@ -98,21 +101,22 @@ impl Lane {
                     RISE * ((along / TREAD).floor() + 1.0).min(f64::from(STAIRS))
                 }
             }
+            LaneKind::River => -RIVER_DEPTH * det::clamp(along / BANK, 0.0, 1.0),
             _ => 0.0,
         };
         self.floor + over
     }
 
-    /// The river at `x` along the lane, if the ford has begun there.
+    /// The river the lane goes through, if it does: level with its bank, or over the ford.
     #[must_use]
-    pub fn water_at(&self, x: f64) -> Option<kn_couple_person::water::Water> {
-        let wet = match self.kind {
-            LaneKind::River => x >= self.start + LEAD_IN,
-            LaneKind::Ford => true,
-            _ => false,
+    pub fn water(&self) -> Option<kn_couple_person::water::Water> {
+        let level = match self.kind {
+            LaneKind::River => self.floor,
+            LaneKind::Ford => self.floor + RIVER_DEPTH,
+            _ => return None,
         };
-        wet.then(|| kn_couple_person::water::Water {
-            level: self.floor + RIVER_DEPTH,
+        Some(kn_couple_person::water::Water {
+            level,
             density: kn_person::balance::water::FRESH_WATER,
             current: DVec3::new(-RIVER_SPEED, 0.0, 0.0),
             jacket: 0.0,
@@ -139,6 +143,9 @@ impl Lane {
     /// A box the world refuses.
     pub fn build(&self, world: &mut World) -> Result<(), kn_physics::BodyError> {
         let length = RUN + 6.0;
+        if self.kind == LaneKind::River {
+            return self.build_river(world, length);
+        }
         let rotation = DQuat::from_rotation_arc(DVec3::Y, self.normal());
         let middle = DVec3::new(self.start - 2.0 + 0.5 * length, 0.0, self.z);
         // The flight stands on the strip; a ramp is the strip.
@@ -157,6 +164,21 @@ impl Lane {
                 let at = DVec3::new(x + 0.5 * size.x, self.floor + 0.5 * rise, self.z);
                 world.add_body(&BodyDesc::fixed(Shape::cuboid(size), FLOOR, Pose::at(at)))?;
             }
+        }
+        Ok(())
+    }
+
+    /// The river lane's strip, `length` long: level to [`LEAD_IN`], down the bank, and the bed.
+    fn build_river(&self, world: &mut World, length: f64) -> Result<(), kn_physics::BodyError> {
+        let bank = self.start + LEAD_IN;
+        for (from, to) in [(self.start - 2.0, bank), (bank, bank + BANK), (bank + BANK, self.start - 2.0 + length)] {
+            let [a, b] = [from, to].map(|x| DVec3::new(x, self.height_at(x), self.z));
+            let along = b - a;
+            let normal = DVec3::new(-along.y, along.x, 0.0).normalize_or(DVec3::Y);
+            let shape = Shape::cuboid(DVec3::new(along.length(), 1.0, 2.0 * HALF_WIDTH + 0.4));
+            let position = (a + b) * 0.5 - normal * 0.5;
+            let rotation = DQuat::from_rotation_arc(DVec3::Y, normal);
+            world.add_body(&BodyDesc::fixed(shape, FLOOR, Pose { position, rotation }))?;
         }
         Ok(())
     }
@@ -196,6 +218,7 @@ mod tests {
             LaneKind::Snow,
             LaneKind::Ramp(5.0),
             LaneKind::Ramp(10.0),
+            LaneKind::River,
         ] {
             let lane = Lane { kind, start: 0.0, z: 0.0, floor: 0.0 };
             let mut world = World::new(Settings::default());

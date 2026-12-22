@@ -11,7 +11,7 @@ use super::site::Observer;
 use super::town;
 use super::{PersonKind, Site, SiteError, Walker};
 
-/// P1's lanes, ten to a block: level twice, carrying a crate twice, mud, snow, a 5° and a 10° ramp, and stairs
+/// P1's and P5's lanes, ten to a block: level twice, carrying a crate twice, mud, snow, a 5° and a 10° ramp, and stairs
 /// twice.
 const SITE_LANES: [LaneKind; 10] = [
     LaneKind::Level,
@@ -22,20 +22,6 @@ const SITE_LANES: [LaneKind; 10] = [
     LaneKind::Level,
     LaneKind::Carrying,
     LaneKind::Snow,
-    LaneKind::Ramp(10.0),
-    LaneKind::Stairs,
-];
-
-/// P5's site workers' lanes: P1's without the snow, whose drag knocks a walker over (`docs/decisions.md` §497).
-const EVERYTHING_LANES: [LaneKind; 10] = [
-    LaneKind::Level,
-    LaneKind::Carrying,
-    LaneKind::Mud,
-    LaneKind::Ramp(5.0),
-    LaneKind::Stairs,
-    LaneKind::Level,
-    LaneKind::Carrying,
-    LaneKind::Mud,
     LaneKind::Ramp(10.0),
     LaneKind::Stairs,
 ];
@@ -73,7 +59,7 @@ impl PersonKind {
                 // The crowd's town 1 km off the site, its levels reckoned from the town's centre.
                 let town = DVec3::new(0.0, 0.0, -1_000.0);
                 site.set_crowd(town::crowd(town, k, 0, town::DISTANT), Observer::At(town));
-                walkers(&mut site, &EVERYTHING_LANES, 50 * k, 0.0)?;
+                walkers(&mut site, &SITE_LANES, 50 * k, 0.0)?;
                 waders(&mut site, 10 * k, -200.0)?;
                 riders(&mut site, k, 400.0, Motion::TruckCalm)?;
                 cabs(&mut site, 20 * k, 600.0)?;
@@ -98,14 +84,15 @@ fn walkers(site: &mut Site, lanes: &[LaneKind], n: u32, z0: f64) -> Result<(), S
     Ok(())
 }
 
-/// `n` waders standing in a river 0.6 m deep flowing at 0.5 m/s against them, from `z0` across: they never set off
-/// (walking into water falls, `docs/decisions.md` §499).
+/// `n` waders in a river 0.6 m deep flowing at 0.5 m/s against them, from `z0` across: every other one wades up it, the
+/// rest stand in it (PER-07 (b)'s stance).
 fn waders(site: &mut Site, n: u32, z0: f64) -> Result<(), SiteError> {
     for i in 0..n {
-        let lane = Lane { kind: LaneKind::Ford, start: 0.0, z: z0 + PITCH * f64::from(i), floor: 0.0 };
+        let (kind, wait) = if i % 2 == 0 { (LaneKind::River, 24 * (i % 10)) } else { (LaneKind::Ford, u32::MAX / 2) };
+        let lane = Lane { kind, start: 0.0, z: z0 + PITCH * f64::from(i), floor: 0.0 };
         lane.build(site.world_mut()).map_err(|_| SiteError)?;
         let g = group(site);
-        let walker = Walker::new(site.world_mut(), lane, g, u32::MAX / 2)?;
+        let walker = Walker::new(site.world_mut(), lane, g, wait)?;
         site.add_walker(walker);
     }
     Ok(())
@@ -116,9 +103,9 @@ fn group(site: &Site) -> u32 {
     1 + u32::try_from(site.world().bodies().count()).unwrap_or(0)
 }
 
-/// P2's riders at scale `k`, from `z0` across: 8 on truck beds driven by `truck` (half facing forward, half side-on
-/// with the feet 0.30 m apart), 6 on crane walkways swaying across (half facing along, half side-on), 6 on heaving boat
-/// decks; each on a deck of their own.
+/// P2's riders at scale `k`, from `z0` across: 8 on truck beds driven by `truck` (those facing along hold a rail; half
+/// side-on with the feet 0.30 m apart, or on the beds driven at ±3 m/s² facing back), 6 on crane walkways swaying across
+/// (half facing along, half side-on), 6 on heaving boat decks; each on a deck of their own.
 fn riders(site: &mut Site, k: u32, z0: f64, truck: Motion) -> Result<(), SiteError> {
     let mut row = 0_u32;
     for _ in 0..k {
@@ -128,8 +115,16 @@ fn riders(site: &mut Site, k: u32, z0: f64, truck: Motion) -> Result<(), SiteErr
                 row += 1;
                 let deck = Deck::new(site.world_mut(), centre, 1.0, motion)?;
                 site.add_deck(deck);
-                let side_on = i % 2 == 1;
-                let facing = if side_on { DVec3::Z } else { DVec3::X };
+                // On the hard-driven beds the other half face back: side-on nobody stands 3 m/s² (§636).
+                let back = i % 2 == 1 && motion == Motion::Truck;
+                let side_on = i % 2 == 1 && !back;
+                let facing = if back {
+                    DVec3::NEG_X
+                } else if side_on {
+                    DVec3::Z
+                } else {
+                    DVec3::X
+                };
                 let wide = side_on && motion == truck;
                 let g = group(site);
                 let rider = Rider::new(site.world_mut(), deck, DVec3::ZERO, facing, wide, g)?;
