@@ -3,6 +3,7 @@
 //! controllers set the drives, the world steps, the tasks move on, and the person world counts the step (the crowd
 //! at 30 Hz, physiology at 1 Hz).
 
+mod heated;
 mod keep;
 
 pub use keep::round_trip;
@@ -19,6 +20,7 @@ use kn_person::{PersonId, PersonWorld};
 use kn_physics::World;
 use kn_units::{Kelvin, Kilograms, MetersPerSecond};
 
+use self::heated::Heated;
 use super::cab::Cab;
 use super::climber::Climber;
 use super::deck::{Deck, Rider};
@@ -89,6 +91,8 @@ pub struct Party {
     drivers: Vec<(Driver, PersonId)>,
     climbers: Vec<(Climber, PersonId)>,
     climate: Vec<(usize, Surroundings)>,
+    /// The cab the seated ones sit in, where it has a climate of its own.
+    heated: Option<Heated>,
     push: Option<(usize, DVec3)>,
     near: Near,
     observer: Observer,
@@ -148,6 +152,7 @@ impl Party {
             drivers: Vec::new(),
             climbers: Vec::new(),
             climate: Vec::new(),
+            heated: None,
             push: None,
             near: Near::new(),
             observer: Observer::At(DVec3::ZERO),
@@ -215,6 +220,17 @@ impl Party {
     pub fn set_climate(&mut self, walker: usize, around: Surroundings) {
         self.climate.retain(|(w, _)| *w != walker);
         self.climate.push((walker, around));
+    }
+
+    /// Stands the seated ones' cabs in a winter gale, cold, with the heater on.
+    pub fn freeze_cabs(&mut self) {
+        self.heated = Some(Heated::new());
+    }
+
+    /// What the seated ones sit in, where their cab has a climate of its own.
+    #[must_use]
+    pub fn cab_air(&self) -> Option<Surroundings> {
+        self.heated.as_ref().map(Heated::around)
     }
 
     /// Pushes worker `walker`'s pelvis with `impulse` (N·s, world) over the next step (PER-02's push).
@@ -380,10 +396,16 @@ impl Party {
         let standing = self.riders.iter().map(|(_, id)| *id).chain(self.climbers.iter().map(|(_, id)| *id));
         let seated = self.cabs.iter().map(|(_, id)| *id).chain(self.drivers.iter().map(|(_, id)| *id));
         let still = Surroundings::still_air(air);
-        let all: Vec<(PersonId, Activity)> =
-            standing.map(|id| (id, Activity::STANDING)).chain(seated.map(|id| (id, Activity::SEATED))).collect();
-        for (id, activity) in all {
-            self.people.expose(id, activity, still, air);
+        if let Some(cab) = &mut self.heated {
+            cab.second();
+        }
+        let within = self.heated.as_ref().map_or(still, Heated::around);
+        let all: Vec<_> = standing
+            .map(|id| (id, Activity::STANDING, still))
+            .chain(seated.map(|id| (id, Activity::SEATED, within)))
+            .collect();
+        for (id, activity, around) in all {
+            self.people.expose(id, activity, around, around.temperature);
         }
     }
 

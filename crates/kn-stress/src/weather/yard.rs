@@ -9,16 +9,19 @@
 //! Behind them a power line's three 100 m spans hang from four wood poles ([`Yard::line`]), iced by freezing rain and brought down
 //! by it and the wind.
 //!
-//! The two in the open have their cabs shut, and bake in the sun ([`cabin`]).
+//! The two in the open have their cabs shut, and bake in the sun ([`Cab`]).
 //!
 //! A shed is a weathered galvanised sheet roof over a concrete slab, 20 m by 15 m and 5 m to its eaves, its walls at the
 //! air's temperature outside. A roof under it sees no sun and no sky, but the sheet, whose heat it takes, and the slab's
 //! reflected in it. With the doors open the air inside is the air outside; shut, and taken to be tight, it stands where
 //! the sheet, the walls and the slab hold it, by the surface resistances of ISO 6946:2017, table 7.
 
-use kn_couple_weather::{Battered, Conductor, Fall, Overhead, Pole, Row, Stretch, Surface};
+use kn_couple_weather::{
+    Battered, Cab, CabSpec, Conductor, Controls, Day, Fall, Overhead, Pole, Row, Stretch, Surface,
+};
 use kn_impact::glazing::{Glazing, Kind};
 use kn_impact::{Character, Panel};
+use kn_math::{DQuat, DVec3};
 use kn_units::{
     Amps, JoulesPerCubicMeterKelvin, Kelvin, KilogramsPerSquareMeterSecond, Meters, MetersPerSecond, Pascals, Seconds,
     SquareMeters, WattsPerMeterKelvin, WattsPerSquareMeter,
@@ -28,14 +31,11 @@ use kn_weather_radiation::ground::{Base, Column, Layer, Skin, Surroundings};
 use kn_weather_radiation::sky::black_body;
 use kn_weather_surface::Road;
 
-use self::cabin::Cabin;
 use super::fittings::Fittings;
 use super::posts::Post;
 use super::scenario::whole;
 use crate::Hasher;
 use crate::save::part;
-
-mod cabin;
 
 /// The longest step the yard takes, s: the weather's own stretch of a skip, which a column stands (its time-skip test).
 pub(super) const STRETCH: f64 = 600.0;
@@ -60,6 +60,9 @@ const WALLS: f64 = 2.0 * (20.0 + 15.0) * 5.0;
 const UP: f64 = 0.10;
 const ACROSS: f64 = 0.13;
 const DOWN: f64 = 0.17;
+/// The 2 m wind's share of the 10 m wind (FAO-56 eq. 47), and the ground's share of sunlight thrown back.
+const TWO_METRE: f64 = 0.748;
+const GROUND: f64 = 0.2;
 /// How deep the ground is held at the season's temperature under a shed's slab, m.
 const DEEP: Meters = Meters::new(1.4);
 
@@ -160,7 +163,7 @@ pub struct Yard {
     /// The black pickup's and the white one's tops in the open, under the hail.
     tops: [Battered; 2],
     /// The same two's cabs, shut.
-    cabs: [Cabin; 2],
+    cabs: [Cab; 2],
     /// The air's temperature and wind at the line.
     air: (Kelvin, MetersPerSecond),
     fittings: Fittings,
@@ -190,6 +193,20 @@ fn shut_air(sheet: f64, slab: f64, out: f64) -> f64 {
     air(if sheet > guess { DOWN } else { UP }, if slab > guess { UP } else { DOWN })
 }
 
+/// A shut double cab of `(absorbs, emits)` paint, as warm as the air at `start`.
+fn cab((absorbs, emits): (f64, f64), start: Kelvin) -> Cab {
+    let [area, ..] = CabSpec::PICKUP.roof;
+    Cab::new(CabSpec { roof: [area, absorbs, emits], ..CabSpec::PICKUP }, start)
+}
+
+/// The day at `at` on the map under `weather` at `now`, over ground about as warm as its air.
+fn day(weather: &WeatherWorld, at: (Meters, Meters), now: Seconds) -> Option<Day> {
+    let sample = weather.weather(at.0, at.1)?;
+    let light = weather.light(now, at.0, at.1, weather.height(at.0, at.1)?)?;
+    let wind = MetersPerSecond::new(sample.wind.speed().value() * TWO_METRE);
+    Some(Day::of(&light, (sample.temperature, DVec3::X * wind.value()), (sample.temperature, GROUND)))
+}
+
 impl Yard {
     /// The yard at `at` on the map, soaked for two days under `weather` as it stands at `now`, its sun going round.
     #[must_use]
@@ -216,7 +233,7 @@ impl Yard {
             row: Row::new(1, SPANS, 0),
             post: Post::new(),
             tops: [Battered::new((SKIN, TOP), SCREEN); 2],
-            cabs: [BLACK, WHITE].map(|paint| Cabin::new(paint, air)),
+            cabs: [BLACK, WHITE].map(|paint| cab(paint, air)),
             air: (air, MetersPerSecond::new(0.0)),
             fittings: Fittings::new(air),
         };
@@ -252,8 +269,8 @@ impl Yard {
 
     /// The sun and the sky of `now` on the two cabs over `dt`.
     fn bake(&mut self, weather: &WeatherWorld, now: Seconds, dt: Seconds) {
-        if let Some(day) = cabin::day(weather, self.at, now) {
-            self.cabs.iter_mut().for_each(|cab| cab.stand(&day, dt));
+        if let Some(day) = day(weather, self.at, now) {
+            self.cabs.iter_mut().for_each(|cab| cab.stand(&day, (DQuat::IDENTITY, DVec3::ZERO), dt));
         }
     }
 
@@ -343,8 +360,8 @@ impl Yard {
             item,
             surface,
             cab: match item {
-                Item::BlackOut => self.cabs[0].air(),
-                Item::WhiteOut => self.cabs[1].air(),
+                Item::BlackOut => Some(self.cabs[0].within().air),
+                Item::WhiteOut => Some(self.cabs[1].within().air),
                 _ => None,
             },
             wet: wet.map(|m| m.value() * 1e3),
@@ -373,7 +390,7 @@ impl Yard {
         self.row.poles.iter_mut().zip(poles).for_each(|(pole, saved)| pole.down = saved);
         self.post.load(&post)?;
         for (cab, bytes) in self.cabs.iter_mut().zip(&cabs) {
-            cab.load(bytes)?;
+            cab.load(bytes, Controls::default())?;
         }
         self.fittings.load(&fittings)
     }

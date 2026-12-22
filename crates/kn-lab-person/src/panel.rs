@@ -73,6 +73,10 @@ fn people(site: &Site) -> String {
 /// The comfort lines: each person's core and skin, metabolic rate, reserve and the seat's comfort value.
 fn comfort(site: &Site) -> Vec<(String, Tone)> {
     let snapshot = site.people().snapshot(&|_: f64, _: f64| 0.0);
+    let cab = site.cab_air().map(|air| {
+        let (t, walls) = (air.temperature.to_celsius(), air.radiant.to_celsius());
+        (format!("the cab in the gale, its heater on: air {t:.1} °C, walls {walls:.1} °C"), Tone::Plain)
+    });
     snapshot
         .people
         .iter()
@@ -93,6 +97,7 @@ fn comfort(site: &Site) -> Vec<(String, Tone)> {
                 Tone::Plain,
             )
         })
+        .chain(cab)
         .collect()
 }
 

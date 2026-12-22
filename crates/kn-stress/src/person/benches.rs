@@ -133,6 +133,7 @@ impl PersonBench {
                 }
                 let c = Cab::new(site.world_mut(), DVec3::new(0.0, 0.0, 12.0), group())?;
                 site.add_cab(c);
+                site.freeze_cabs();
             }
         }
         Ok(site)

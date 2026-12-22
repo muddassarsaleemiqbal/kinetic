@@ -3,6 +3,7 @@
 
 use kn_physics::World;
 
+use super::heated::Heated;
 use super::{Party, Site};
 use crate::person::PersonKind;
 use crate::save::part::{read, write};
@@ -16,8 +17,9 @@ impl Party {
     /// A part that cannot be written.
     pub fn save(&self) -> Result<Vec<u8>, String> {
         let tasks = (&self.walkers, &self.decks, &self.riders, &self.cabs, &self.drivers, &self.climbers);
+        let heated = self.heated.as_ref().map(Heated::save).transpose()?;
         let kept = (&self.climate, &self.push, &self.near, &self.observer, &self.changes, self.changed, self.steps);
-        write(&(&self.people, tasks, kept), "the people")
+        write(&(&self.people, tasks, kept, heated), "the people")
     }
 
     /// Reads [`Party::save`]'s bytes back, over any party: nothing of this one is left.
@@ -26,7 +28,8 @@ impl Party {
     ///
     /// Bytes that are not a party's save.
     pub fn load(&mut self, bytes: &[u8]) -> Result<(), String> {
-        let (people, tasks, kept) = read(bytes, "the people")?;
+        let (people, tasks, kept, heated): (_, _, _, Option<Vec<u8>>) = read(bytes, "the people")?;
+        self.heated = heated.as_deref().map(Heated::load).transpose()?;
         self.people = people;
         (self.walkers, self.decks, self.riders, self.cabs, self.drivers, self.climbers) = tasks;
         (self.climate, self.push, self.near, self.observer, self.changes, self.changed, self.steps) = kept;

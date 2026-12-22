@@ -25372,3 +25372,14 @@ one pushes its cart with 980 N. A burst hose is this jet on the hose's last body
 - Weather has a patch's faces looked at again each time its moisture has moved by 3 % of its pores, or its frost by a centimetre.
   Ground in its own state is read from the same table as before, to the bit.
 - Frost goes down from the surface only, so a trench's own wall does not freeze inward.
+
+## 725. A cab has its own climate, and its driver feels it (plan 1.32, 1.36, `person-physiology-camera.md` §1.2, PER-16)
+
+- `kn_couple_weather::Cab` is a heat network of glass, roof, trim and air under §722's sun and sky, with three ways for fresh air: its shut vents, what stands
+  open (BS 5925:1991's one-sided room, by the wind past it or its own warmth) and a blower through a heater core on the engine's coolant. `Cab::drawn` is
+  the heat that core takes, for an engine's own cooling network to lose.
+- The weather lab's two shut pickups are two of them. Closed in the sun one stands 25 K over the day after an hour, 0.8 of it in the first half, against the
+  22 K and 0.8 McLaren, Null and Quinn (2005) measured. The dash's share of the air's heat and the lining's are estimates.
+- The person lab's comfort bench puts its cab in PER-16's gale, stone cold, with the heater on: the driver's body reads that cab's air, walls and draught, where
+  every seated person sat in still air at 20 °C.
+- **Left:** the sun on a seated body, the air's own moisture and the windscreen's mist, and the air conditioner, which the catalogue puts in phase 2.

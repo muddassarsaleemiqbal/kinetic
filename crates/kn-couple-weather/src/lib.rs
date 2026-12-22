@@ -25,12 +25,14 @@
 //! - [`wiper`]: the wipers that sweep it, their motor's load, and blades frozen to the glass.
 //! - [`solar`]: the light a solar panel gets on its slope, past the snow on it, and how warm its cells run.
 //! - [`filter`]: rain and snow drawn into an engine's air filter, and what they do to its breathing.
+//! - [`cab`]: a cab's own climate, its sun, its open door and its heater off the engine's coolant.
 //! - [`soak`]: the sun and the night sky on a machine's own heat network, panel by panel.
 //! - [`decks`]: rain and black ice on truck beds and plates, as the film a load on them slides by.
 
 pub mod air;
 pub mod anemometer;
 pub mod boards;
+pub mod cab;
 pub mod decks;
 pub mod drift;
 pub mod feed;
@@ -57,6 +59,7 @@ mod testing;
 pub use air::{AirWeather, air_weather};
 pub use anemometer::cup_wind;
 pub use boards::Board;
+pub use cab::{Cab, CabSpec, Controls, Within};
 pub use decks::{Deck, Decks};
 pub use drift::{Blow, drift};
 pub use feed::Feed;
