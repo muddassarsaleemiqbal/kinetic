@@ -36,6 +36,8 @@ pub mod field;
 pub mod hydro;
 pub mod hydrostat;
 pub mod mounted;
+pub mod mower;
+pub mod plumbed;
 pub mod powertrain;
 pub mod pto;
 pub mod scenes;

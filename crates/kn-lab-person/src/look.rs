@@ -49,9 +49,9 @@ pub(crate) fn show(lab: Res<LabRes>, mut cast: Cast<BodyId>) {
     cast.show(bodies, |(shape, material), wardrobe| Some(wardrobe.plain(shape, paint(&material))));
 }
 
-/// A river's water, and its middle, world.
+/// A river's water.
 #[derive(Component)]
-pub(crate) struct River(DVec3);
+pub(crate) struct River;
 
 /// How far the water stands in from its channel's faces and under its bank's top, m: two faces in one place flicker.
 const INSET: f64 = 0.01;
@@ -77,16 +77,9 @@ pub(crate) fn rivers(
         commands.spawn((
             Mesh3d(meshes.add(Cuboid::from_size(size))),
             MeshMaterial3d(materials.add(paint)),
-            Transform::default(),
-            River(middle),
+            Placed::at(middle),
+            River,
         ));
-    }
-}
-
-/// Keeps the water where it is as the picture's own middle moves.
-pub(crate) fn flow(stage: Res<Stage>, mut water: Query<(&River, &mut Transform)>) {
-    for (river, mut at) in &mut water {
-        at.set_if_neq(Transform::from_translation(stage.point(river.0)));
     }
 }
 

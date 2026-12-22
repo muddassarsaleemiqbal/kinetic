@@ -49,6 +49,7 @@ pub fn four_five() -> EngineSpec {
             tailpipe: 0.0,
         },
         breathing: 0.92,
+        tuning: None,
         friction: ChenFlynn::diesel(),
         oil: OilGrade::sae_15w40(),
         pump: OilPump::sized(4.0e5, 2200.0 * PI / 30.0, 5.0e5),

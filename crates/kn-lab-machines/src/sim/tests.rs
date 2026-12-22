@@ -61,6 +61,19 @@ fn bench_ones_engine_stands_on_its_mounts() {
     let Rig::Troubled(e) = &lab.rig else { panic!("the third station is the engine with its troubles") };
     let r = e.reading();
     assert!((r.time - 8.0).abs() < 1e-6 && r.rpm > 1_000.0 && e.trouble() == Trouble::Belt, "{r:?}");
+    // The fourth is the mower: pulled into life, through half the thickest grass, faster than time as the third was.
+    assert!(lab.act(Act::NextStation));
+    lab.build();
+    for act in [Act::Start, Act::LoadUp, Act::LoadUp, Act::Jam, Act::Strap, Act::Strap] {
+        assert!(!lab.act(act));
+    }
+    for _ in 0..60 {
+        lab.frame();
+    }
+    let Rig::Mower(m) = &lab.rig else { panic!("the fourth station is the mower") };
+    let r = m.reading();
+    assert!((r.time - 8.0).abs() < 1e-6 && r.blade.0 > 2_000.0 && r.matted > 0.9 && m.is_shrouded(), "{r:?}");
+    assert!((m.grass() - 0.5).abs() < 1e-9);
     assert!(lab.act(Act::NextStation));
     lab.build();
     assert!(matches!(lab.rig, Rig::Cold(_)));

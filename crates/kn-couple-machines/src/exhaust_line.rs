@@ -17,7 +17,7 @@ use kn_units::{CubicMetersPerSecond, Kelvin, KilogramsPerCubicMeter, KilogramsPe
 const PIPE: [f64; 3] = [70.0, 1.2, 0.0015];
 
 /// An engine's exhaust line.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ExhaustLine {
     /// The pipe before them.
     pub pipe: Runner,

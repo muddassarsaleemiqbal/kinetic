@@ -124,6 +124,7 @@ pub(crate) fn petrol_four() -> EngineSpec {
             tailpipe: 4e-3,
         },
         breathing: 0.90,
+        tuning: None,
         friction: ChenFlynn::petrol(),
         oil: OilGrade::sae_5w30(),
         pump: OilPump::sized(4.0e5, 300.0, 5.0e5),

@@ -60,21 +60,26 @@ fn a_thin_hose_makes_a_weak_wrench() {
         }
         s.run(3.0);
         s.wrench(way);
-        s.run(seconds);
+        // Its exhaust blows between the hammer's blows: the coldest of the run is what it gives.
+        let (from, mut coldest) = (s.reading().time, f64::INFINITY);
+        while s.reading().time < from + seconds {
+            s.run(0.05);
+            coldest = coldest.min(s.reading().wrench.1);
+        }
         let r = s.reading();
-        println!("thin {thin}, {way:?} for {seconds} s: {r:.1?}");
-        r
+        println!("thin {thin}, {way:?} for {seconds} s: {r:.1?}, exhaust down to {coldest:.0} °C");
+        (r, coldest)
     };
-    let weak = goes(true, Wrenching::On, 20.0);
-    let still = goes(true, Wrenching::On, 20.0);
+    let (weak, _) = goes(true, Wrenching::On, 20.0);
+    let (still, _) = goes(true, Wrenching::On, 20.0);
     assert!((550.0..820.0).contains(&weak.nut.1) && still.nut.1 / weak.nut.1 < 1.08, "{weak:?} {still:?}");
-    let first = goes(false, Wrenching::On, 6.0);
-    let strong = goes(false, Wrenching::On, 20.0);
+    let (first, cold) = goes(false, Wrenching::On, 6.0);
+    let (strong, _) = goes(false, Wrenching::On, 20.0);
     assert!(
         first.nut.1 > 1.12 * still.nut.1 && strong.nut.1 / first.nut.1 < 1.10 && !strong.nut.2,
         "{first:?} {strong:?}"
     );
-    assert!(first.wrench.1 < -10.0, "its exhaust is cold: {first:?}");
-    let undone = goes(false, Wrenching::Off, 15.0);
+    assert!(cold < -10.0, "its exhaust is cold: {cold}, {first:?}");
+    let (undone, _) = goes(false, Wrenching::Off, 15.0);
     assert!(undone.nut.0 <= 0.0, "{undone:?}");
 }

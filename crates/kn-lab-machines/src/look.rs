@@ -11,6 +11,7 @@ use kn_shell::camera::Flyer;
 use kn_stress::machines::axle::Region;
 use kn_stress::machines::cold::{ColdStart, Phase};
 use kn_stress::machines::mounted::MountedEngine;
+use kn_stress::machines::mower::Mower;
 use kn_stress::machines::scenes::MachineScene;
 use kn_stress::machines::split::SPUN;
 use kn_stress::machines::starter::{Insulation, Run};
@@ -42,6 +43,7 @@ pub(crate) fn dials(lab: &Lab) -> Vec<Dial> {
         Rig::Cold(c) => out.push(cold_dial(c)),
         Rig::Mounted(m) => out.push(mounted_dial(m)),
         Rig::Troubled(e) => out.push(troubled_dial(e)),
+        Rig::Mower(m) => out.push(mower_dial(m)),
         Rig::Farm(f) => {
             for (k, s) in f.sets().iter().enumerate() {
                 let r = s.reading();
@@ -225,6 +227,18 @@ fn troubled_dial(e: &TroubledEngine) -> Dial {
         Tone::Plain
     };
     Dial { rpm: r.rpm, tone }
+}
+
+/// The mower's blade: harmed or running dry, running, stopped.
+fn mower_dial(m: &Mower) -> Dial {
+    let r = m.reading();
+    let turns = r.blade.0 > 5.0;
+    let tone = match (r.harm.1 || (turns && r.oil < 0.5), turns) {
+        (true, _) => Tone::Bad,
+        (false, true) => Tone::Good,
+        (false, false) => Tone::Plain,
+    };
+    Dial { rpm: r.blade.0, tone }
 }
 
 /// The dials of a scene's first machines.

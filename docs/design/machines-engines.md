@@ -123,6 +123,7 @@ optional cooled EGR) → cylinder intake valves.
    cam timing `φ_vct` (Heywood §6.2). Because `τ_m = V_m / (η_v V_disp ω / (2π n_R))` can be `< 10 ms` on small high-rev
    engines, `(p_m, T_m)` is integrated by a **semi-implicit linearly implicit Euler step** (`Δp_m = Δt · rhs / (1 − Δt · ∂rhs/∂p_m)`),
    guaranteeing unconditional stability at 240 Hz across all engine sizes.
+   **As built** (decision §781): `kn_engine::air::runners` works the filling out from the runner, the valves and the cam when the engine is built.
 
 4. **Cooled EGR loop:**
    Driven by `p_exh − p_m` across the `valve_line` (EGR valve) orifice `A_egr(u_egr)` through the `heat_exchanger_liquid`
@@ -405,7 +406,8 @@ core, header and cap, fan and clutch); what overheating, over-revving, knock, on
 without oil do is in `kn_engine::engine::{Condition, Shaft}`. The fuel circuit of §3.1 is `kn_couple_machines::FuelSystem`,
 the air filter's loading (§2.2) and the oil's ageing are `kn_couple_machines::Service` (decision §609). Coolant that leaks into a cylinder, what it
 locks and what it does to the oil is in `kn_engine::engine` `water` and `kn_wear::Oil` (decision §677); a diesel's exhaust line is
-`kn_couple_machines::ExhaustLine` (§675).
+`kn_couple_machines::ExhaustLine` (§675). `kn_couple_machines::EngineRoom` is all of them together with the tank, as a machine carries them (§780), and
+`kn_couple_machines::AirCooled` an engine's that has fins and a flywheel fan (§782).
 
 - **Coolant circuit (`Domain::Coolant` + `Domain::Thermal`):**
   - Engine water jacket is a flow impedance (`kn-net-fluid`) coupled to a lumped metal/coolant `HeatCapacity` + `HeatSource`

@@ -1,5 +1,13 @@
 //! The troubles.
 
+use kn_couple_machines::EngineRoom;
+use kn_engine::engine::Engine;
+use kn_units::{CubicMeters, KilogramsPerCubicMeter, SquareMeters};
+
+/// What water gets into the tank, m³, and the soot a full filter holds, g/L.
+const WATER: f64 = 5.5e-3;
+const FULL: f64 = 16.0;
+
 /// What can be made to go wrong.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Trouble {
@@ -78,6 +86,27 @@ impl Trouble {
             Self::Water => "water in the fuel",
             Self::SootFilter => "a full soot filter",
             Self::Frost => "a morning at -20 C",
+        }
+    }
+
+    /// Makes it go wrong with an engine and its circuits; a slope, a dusty field and a cold morning are the place's to make.
+    pub fn strike(self, engine: &mut Engine, room: &mut EngineRoom) {
+        let one = engine.condition_mut(1);
+        match self {
+            Self::None | Self::Slope | Self::Frost => {}
+            Self::Belt => room.cooling.faults.belt = false,
+            Self::Chaff => room.cooling.faults.covered = 0.9,
+            Self::Hose => room.cooling.faults.hole = SquareMeters::new(2e-5),
+            Self::Injector => _ = one.map(|c| c.injector = 0.0),
+            Self::Rings => _ = one.map(|c| c.rings = 15.0),
+            Self::Gasket => _ = one.map(|c| c.gasket = 2e-6),
+            Self::Oil => room.lube.cut(&mut room.net, SquareMeters::new(5e-5)),
+            Self::Turbo => engine.shaft.worn = 1.0,
+            Self::FuelFilter => room.fuel.faults.clogged = 0.97,
+            Self::Dust => room.service.sound = false,
+            Self::Cap => room.block_cap(),
+            Self::Water => room.tank_air.wet(CubicMeters::new(WATER)),
+            Self::SootFilter => room.exhaust.fill(KilogramsPerCubicMeter::new(FULL)),
         }
     }
 }

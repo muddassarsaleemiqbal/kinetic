@@ -2,13 +2,15 @@
 
 use std::sync::{Arc, Mutex};
 
+use kn_couple_machines::EngineWreck;
 use kn_couple_terrain::Load;
 use kn_math::DVec3;
+use kn_net::fluid::DIESEL;
 use kn_physics::{Settings, World};
 use kn_terrain::{Commit, Terrain, Weather};
 use kn_terrain_soil::{Ledger, SoilKind, ticks_in};
 use kn_terrain_world::{MacroCell, MacroMap, MacroTile, World as Ground};
-use kn_units::{Kilograms, Meters};
+use kn_units::{Kilograms, Meters, SquareMeters};
 
 use super::{BODY, Dumper, Haul};
 use crate::Hasher;
@@ -17,7 +19,8 @@ use crate::save::{go_on, part};
 use crate::terrain::{Machine, Site, hauler, tillage::press_grounds, trench};
 
 /// What the truck shows after a step: where its body is, its speed east, whether it stands at its mark, its tyres'
-/// compaction resistance together, N, and its power's figures.
+/// compaction resistance together, N, its power's figures, the fuel in its tank, L, and its water's and its oil's
+/// temperatures, K.
 #[derive(Clone, Copy, Debug, Default)]
 struct Seen {
     at: DVec3,
@@ -25,10 +28,12 @@ struct Seen {
     there: bool,
     drag: f64,
     power: Power,
+    litres: f64,
+    warm: [f64; 2],
 }
 
-/// Where the truck is sent, and what it shows.
-type Cab = Arc<Mutex<(f64, Seen)>>;
+/// Where the truck is sent, what it shows, and what is to be broken of its engine.
+type Cab = Arc<Mutex<(f64, Seen, EngineWreck)>>;
 
 /// The truck, sent to its cab's mark.
 struct Alone {
@@ -40,7 +45,10 @@ struct Alone {
 
 impl Machine for Alone {
     fn prepare(&mut self, world: &mut World, ground: &Ground) {
-        let mark = self.cab.lock().unwrap().0;
+        let (mark, _, broken) = *self.cab.lock().unwrap();
+        if broken != EngineWreck::default() {
+            self.truck.power.as_mut().unwrap().engine_and_room().1.unwrap().room.wreck(&broken);
+        }
         self.there = self.truck.drive(world, mark, self.bed.soil().mass().value());
         self.truck.prepare(world, ground);
     }
@@ -50,8 +58,13 @@ impl Machine for Alone {
         let at = world.pose(self.truck.body()).unwrap().position;
         let east = world.velocity(self.truck.body()).unwrap().0.x;
         let drag = self.truck.rig.tyres.iter().filter_map(|t| t.compaction(world)).map(|c| c.value()).sum();
-        let power = self.truck.power.as_ref().unwrap().read(world);
-        self.cab.lock().unwrap().1 = Seen { at, east, there: self.there, drag, power };
+        let power = self.truck.power.as_mut().unwrap();
+        let (_, room) = power.engine_and_room();
+        let room = &room.unwrap().room;
+        let litres = 1e3 * room.tank.liquid().value();
+        let warm = [room.cooling.coolant(&room.net), room.oil().value()];
+        let power = power.read(world);
+        self.cab.lock().unwrap().1 = Seen { at, east, there: self.there, drag, power, litres, warm };
     }
 
     fn fill(&mut self, _world: &mut World, _id: u32, _soil: &mut Ledger) -> bool {
@@ -109,6 +122,7 @@ fn a_loaded_truck_backs_to_its_tip_and_comes_home_on_its_engine() {
     let (mut site, cab) = site();
     let mut across = 0.0_f64;
     let (mut into, mut out, mut paid) = (0.0, 0.0, 0.0);
+    let mut fuel: Option<[f64; 2]> = None;
     for (mark, frames) in [(0.0, 150), (32.0, 840), (0.0, 840)] {
         cab.lock().unwrap().0 = mark;
         let mut top = 0.0_f64;
@@ -122,6 +136,7 @@ fn a_loaded_truck_backs_to_its_tip_and_comes_home_on_its_engine() {
             if mark > 0.0 && (12.0..20.0).contains(&r.at.x) {
                 let [i, o] = r.power.powers();
                 (into, out, paid) = (into + i, out + o, paid + r.drag * r.east);
+                fuel = Some([fuel.map_or(r.litres, |f| f[0]), r.litres]);
             }
         }
         let r = cab.lock().unwrap().1;
@@ -129,6 +144,11 @@ fn a_loaded_truck_backs_to_its_tip_and_comes_home_on_its_engine() {
         assert!(r.there, "it does not stand at {mark}: {r:?}");
         assert!((r.at.x - mark).abs() < 0.25, "{} for {mark}", r.at.x);
     }
+    // What it burnt for what its crank gave the converter: a diesel's 200 g/kWh and more at a light load, its friction the same.
+    let burnt = fuel.map_or(0.0, |[was, is]| was - is) * DIESEL.density.value(); // g for litres
+    let specific = burnt / (into / 60.0 / 3.6e6);
+    eprintln!("{specific} g/kWh, {:?} K", cab.lock().unwrap().1.warm);
+    assert!((205.0..300.0).contains(&specific), "{specific} g/kWh");
     eprintln!("{across} m off its lane; {into} W in, {out} W out, {paid} W paid");
     assert!(across < 0.2, "{across} m off its lane");
     assert!(paid > 0.0 && out > paid && out < into, "{into} W in, {out} W out, {paid} W paid");
@@ -143,4 +163,28 @@ fn a_truck_backing_saves_and_goes_on_bit_for_bit() {
     let r = go_on(a, b, 240, 30).unwrap();
     assert!(to.lock().unwrap().1.east > 0.5, "it is not backing");
     assert_eq!(r.after[0], r.after[1]);
+}
+
+/// Its fuel line cut through as it backs, it goes on for as long as its rail holds, then its engine dies and it rolls out on its
+/// tyres, short of its tip.
+#[test]
+fn a_truck_with_its_fuel_line_cut_dies_on_its_way() {
+    let (mut site, cab) = site();
+    cab.lock().unwrap().0 = 32.0;
+    let mut frames = 0;
+    while cab.lock().unwrap().1.at.x < 8.0 {
+        let _ = site.frame();
+        frames += 1;
+        assert!(frames < 900, "it never set off");
+    }
+    cab.lock().unwrap().2.line = SquareMeters::new(1e-4);
+    for k in 0..600 {
+        let _ = site.frame();
+        if k % 60 == 0 {
+            eprintln!("{k}: {:?}", cab.lock().unwrap().1);
+        }
+    }
+    let r = cab.lock().unwrap().1;
+    assert!(r.power.engine.abs() < 1.0 && r.east.abs() < 0.05, "it goes on: {r:?}");
+    assert!(r.at.x < 31.0, "{r:?}");
 }

@@ -49,6 +49,7 @@ fn shell(bore: f64, stroke: f64, rc: f64, n: usize, layout: Layout, fuel: Fuel) 
             tailpipe: 2e-3 * litres,
         },
         breathing: 0.92,
+        tuning: None,
         friction: class.at_bore(bore),
         oil: OilGrade::sae_15w40(),
         pump: OilPump::sized(4.0e5, 200.0, 5.0e5),

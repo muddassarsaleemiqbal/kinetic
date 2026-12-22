@@ -25159,3 +25159,51 @@ engine's goes red at full load, near 730 °C (the test's sums by hand). Behind a
 one it would blacken by some 4 % an hour. **Left.** The turbine still reads the gas as it leaves the cylinders, since its maps
 were fitted with the manifold's loss in them. Drawing the glow is the renderer's (`look-light-camera.md`). The manifold's size and
 its surfaces are estimates.
+## 780. The machines that drive and dig live on their engines' own circuits (`kn-couple-machines` `engine_room.rs`; `machines-engines.md` §3 to §5) (2026-12-22)
+
+§609 built an engine's cooling, oil, fuel, filter and exhaust line, and only a bench had them: a dump truck's engine was always warm and
+always fed. Now `EngineRoom` holds them all in one network, sized by the air the engine draws, with its tank, the tank's air and its oil's
+heat. `feed` puts them in the engine's inputs and `run` steps them behind it. The bench's troubled engine is the same room on a brake, and
+`Plumbed` carries one on a machine's body: the dump truck's (230 L), the ploughing tractor's and the digger's (300 L each).
+
+- **One network a machine**, not one for the site: nothing couples them, and a small one solves in a step's own time.
+- **The tank feels the machine:** its acceleration less gravity in its own frame, so a low tank's pick-up bares on a slope.
+- **It starts primed**, its pumps and its rail up to pressure at idle: a machine met running.
+- **A hole as wide as the fuel line is a line cut through** (`FuelFaults::hole`): nothing goes past it. Before, an engine at a light load
+  ran on past one, sucking through a severed line. The crash bench's engine so dies at once and pumps less oil out (3.5 kg, not 8).
+
+Tested: the loaded truck backs to its tip and home as before and burns 254 g/kWh of what its crank gives the converter (a diesel's 200
+and more, here at part load); its line cut, it dies and stops short; its save goes on bit for bit. **Estimate:** the six draws twice the
+4.5 L's air. Not built: the circuits of the farm fleets' and
+the wheel loaders' engines, which wait for the speed phase: they stand in scenes by the hundred.
+## 781. Intake runners tuned by their length, and cams that move (`kn-engine` `air/runners.rs`; `machines-engines.md` §2.2) (2026-12-22)
+
+An engine filled alike at every speed (§217 left the tuning out). Now a cylinder's filling comes from its pipe and valves: the runner's air is
+a plug, the cylinder a spring, the valves orifices by their lift, and the exhaust valve is still open at first. One stroke is worked out at
+41 speeds, up to four cam positions and both runner lengths when the engine is built, and the engine reads the map each step.
+
+- **A table made from the geometry, not a curve fitted to a torque curve:** a longer pipe, a bigger valve or a later cam does what it does.
+- **The gas left in the clearance** takes its room by Heywood's `(r_c − (p_e/p_i)^(1/γ)) / (r_c − 1)`, so a tuned engine breathes worse
+  throttled. **Choking** at the valve is a clamp at Mach 0.58 on its open area.
+- **The ECU** takes the cam position and the runner that fill most at the speed; the cam goes as fast as its oil lets it and falls back
+  on its stop under 1 bar; a flap between the lengths is open or shut.
+- `EngineSpec::tuning` is `None` for every engine calibrated without it, which stay as they were. The road car's 2.0 L four has one.
+
+Tested: over four pipes the fullest speed is within 18 % of Engelman's `f = a/2π √(A / (l V_d/2 · (r_c+1)/(r_c−1)))` at 2.1 swings a turn
+(recalled, not read again); a four with a fixed cam and a 0.6 m pipe pulls 202 N·m at
+4,300 rpm against 149 at 1,500, and a moving cam and a flap to a short pipe give 7 % more at the bottom and 4 % at 6,500; the bottom's goes when the
+oil's pressure does. Left out: the pipe's waves while the valve is shut, and one cylinder's pull
+on the next one's.
+## 782. An air-cooled engine, and the mower that has one (`kn-couple-machines` `air_cooled.rs`, `kn-stress` `machines/mower.rs`; `machines-engines.md` §5) (2026-12-22)
+
+§243 left the air-cooled engine's fan out. `AirCooled` is the fins, the oil in its sump and a fan on the flywheel that works against a
+screen, a shroud and the fins, and takes its torque off the crank. The film goes as the flow to the 0.7 and the air can take no more than it
+warms to the fins.
+
+- **Outside the network:** three numbers with nothing to solve among them.
+- **What goes wrong is the air's:** a screen matted with grass, fins packed, the shroud off (a fifth of the air finds the fins).
+- **Estimates:** the fan's, the fins' and the masses for some 3 kW of heat; the grass's four minutes to mat a screen.
+
+Tested: 3 kW leaves by 81 g/s of air and still losses to 0.1 %, the fan takes an eighth at half the speed; machines lab, bench 1, fourth
+station: a 190 cm³ mower holds its blade to a tenth from bare air to the thickest grass with its fins at some 145 °C, and with its screen
+left to mat its oil thins under half a bar and its bearings seize.

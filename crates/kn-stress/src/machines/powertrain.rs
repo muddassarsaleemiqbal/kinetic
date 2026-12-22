@@ -12,14 +12,16 @@ use kn_drivetrain::converter::{Converter, ConverterLaw};
 use kn_drivetrain::differential::{Bias, Differential};
 use kn_drivetrain::gearbox::{Powershift, PowershiftSpec};
 use kn_drivetrain::{Driveline, Handle, Shaft};
-use kn_engine::engine::{Engine, Inputs};
+use kn_engine::engine::{Engine, Inputs, Outputs};
 use kn_engine::governor::Governor;
 use kn_math::DVec3;
 use kn_physics::{
     BodyDesc, BodyId, JointDesc, JointId, JointKind, JointMotion, MassProperties, Material, Pose, Shape, World,
 };
+use kn_storage::tank::TankSpec;
 use kn_units::{KilogramMetersSquared, Kilograms, Meters, NewtonMeters, SquareMeters};
 
+use super::plumbed::Plumbed;
 use super::specs::{four_five, ten_four};
 use super::tractor::box_spec;
 use crate::save::part;
@@ -56,6 +58,15 @@ impl Motor {
         match self {
             Self::Four => RATED,
             Self::Six => 1900.0 * core::f64::consts::PI / 30.0,
+        }
+    }
+
+    /// The air it draws at its rating, kg/s: the six twice the four's
+    /// (`specs::ten_four`).
+    const fn air(self) -> f64 {
+        match self {
+            Self::Four => 0.17,
+            Self::Six => 0.34,
         }
     }
 
@@ -156,6 +167,10 @@ pub struct Powertrain {
     known: f64,
     /// What the driver's hand has added to the lever for the speed missed so far, m/s.
     trim: f64,
+    chassis: BodyId,
+    /// The engine's circuits and its tank, where it carries them ([`Powertrain::plumbed`]), saved on their own.
+    #[serde(skip)]
+    room: Option<Box<Plumbed>>,
 }
 
 impl Powertrain {
@@ -232,7 +247,32 @@ impl Powertrain {
             gears,
             known,
             trim,
+            chassis,
+            room: None,
         })
+    }
+
+    /// The same powertrain with its engine living on its own circuits and on `litres` of fuel in `tank`, warm and idling.
+    /// `None` if they cannot be laid.
+    #[must_use]
+    pub fn plumbed(mut self, tank: TankSpec, litres: f64) -> Option<Self> {
+        let motor = self.gears.motor;
+        let room = Plumbed::new(self.chassis, &self.engine, (motor.air(), motor.rated(), IDLE), (tank, litres))?;
+        self.room = Some(Box::new(room));
+        Some(self)
+    }
+
+    /// Its engine and its circuits, to break and to read.
+    pub fn engine_and_room(&mut self) -> (&mut Engine, Option<&mut Plumbed>) {
+        (&mut self.engine, self.room.as_deref_mut())
+    }
+
+    /// The engine's step, on its circuits where it carries them.
+    fn burn(&mut self, world: &World, (theta, omega): (f64, f64), h: f64) -> Outputs {
+        match &mut self.room {
+            Some(room) => room.step(world, &mut self.engine, (theta, omega), h),
+            None => self.engine.step(&Inputs::warm(theta, omega, h, 1.0)),
+        }
     }
 
     /// A shaft's angle and rate about its hinge.
@@ -266,7 +306,7 @@ impl Powertrain {
             g.setpoint = lever.clamp(IDLE, 1.05 * self.gears.motor.rated());
         }
         let (theta, omega) = self.motion(world, self.crank);
-        let out = self.engine.step(&Inputs::warm(theta, omega, h, 1.0));
+        let out = self.burn(world, (theta, omega), h);
         let torque = self.line.get(self.converter).map_or(0.0, |c| c.turbine_torque().value().abs());
         if torque.is_finite() {
             self.known += (torque - self.known) * h / KNOWN;
@@ -328,7 +368,8 @@ impl Powertrain {
     /// A part that cannot be written.
     pub fn save(&self) -> Result<Vec<u8>, String> {
         let line = self.line.save().map_err(|e| format!("saving a powertrain's driveline: {e}"))?;
-        part::write(&(self, line), "a powertrain")
+        let room = self.room.as_ref().map(|r| r.save()).transpose()?;
+        part::write(&(self, line, room), "a powertrain")
     }
 
     /// Reads [`Self::save`]'s bytes back into a powertrain built the same way.
@@ -337,10 +378,15 @@ impl Powertrain {
     ///
     /// Bytes that are not such a save.
     pub fn load(&mut self, bytes: &[u8]) -> Result<(), String> {
-        let (saved, line): (Self, Vec<u8>) = part::read(bytes, "a powertrain")?;
+        let (saved, line, circuits): (Self, Vec<u8>, Option<Vec<u8>>) = part::read(bytes, "a powertrain")?;
         self.line.load(&line).map_err(|e| format!("reading a powertrain's driveline: {e}"))?;
         let line = core::mem::take(&mut self.line);
-        *self = Self { line, ..saved };
+        let mut room = self.room.take();
+        part::same("a powertrain's circuits", circuits.iter().len(), room.iter().len())?;
+        if let (Some(room), Some(bytes)) = (&mut room, circuits) {
+            room.load(&bytes)?;
+        }
+        *self = Self { line, room, ..saved };
         Ok(())
     }
 }

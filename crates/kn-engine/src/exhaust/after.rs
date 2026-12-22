@@ -47,7 +47,7 @@ fn substrate(t: f64, capacity: f64, flow: f64, t_in: f64, q: f64, dt: f64) -> f6
 }
 
 /// An oxidation catalyst.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Doc {
     /// Substrate heat capacity, J/K.
     pub capacity: f64,
@@ -58,7 +58,7 @@ pub struct Doc {
 }
 
 /// A wall-flow particulate filter.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Dpf {
     /// Volume, m³.
     pub volume: f64,
@@ -101,14 +101,14 @@ impl Dpf {
 }
 
 /// An SCR catalyst.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Scr {
     /// Best conversion.
     pub efficiency: f64,
 }
 
 /// A line of aftertreatment.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Aftertreatment {
     /// The oxidation catalyst, first.
     pub doc: Option<Doc>,
@@ -121,7 +121,7 @@ pub struct Aftertreatment {
 }
 
 /// The aftertreatment's state and its last step's results.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Treated {
     /// DOC substrate, K.
     pub t_doc: f64,

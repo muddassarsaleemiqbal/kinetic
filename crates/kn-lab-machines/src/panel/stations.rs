@@ -6,6 +6,7 @@ use kn_stress::machines::axle::{Axle, Gates, Region};
 use kn_stress::machines::cells::CellLab;
 use kn_stress::machines::crank::{CRANK_SECONDS, CrankRig, Lid, Load};
 use kn_stress::machines::mounted::MountedEngine;
+use kn_stress::machines::mower::Mower;
 use kn_stress::machines::pto::{PtoReading, PtoRig};
 use kn_stress::machines::split::{self, MU, SPUN, SplitAxle};
 use kn_stress::machines::starter::{Insulation, MotorStart, Run};
@@ -53,6 +54,45 @@ pub(super) fn mounted_lines(m: &MountedEngine) -> Vec<(String, Tone)> {
             if r.snubbed > 0 { Tone::Bad } else { Tone::Plain },
         ),
         (format!("pistons shake it by ±{:.0} N; the mounts pass the floor ±{:.0} N", r.shaking, r.passed), Tone::Plain),
+    ]
+}
+
+/// Bench 1's mower, and how much faster than time it runs.
+pub(super) fn mower_lines(m: &Mower, hurry: f64) -> Vec<(String, Tone)> {
+    let r = m.reading();
+    let bad = |b: bool| if b { Tone::Bad } else { Tone::Plain };
+    let turns = r.blade.0 > 5.0;
+    let (word, tone) = match (r.harm.1, turns, m.is_lit()) {
+        (true, ..) => ("seized", Tone::Bad),
+        (false, true, _) => ("cutting", Tone::Good),
+        (false, false, true) => ("stalled, let go and pull again", Tone::Bad),
+        (false, false, false) => ("stopped", Tone::Plain),
+    };
+    let [fins, oil, wall] = r.celsius;
+    let [flow, leaves, fan] = r.air;
+    vec![
+        ("bench 1, a mower on an air-cooled engine".to_owned(), Tone::Plain),
+        (
+            format!(
+                "{word}: {:.0} rpm, {:.1} N·m on the blade, {:.0} s at {hurry:.0}x time",
+                r.blade.0, r.blade.1, r.time
+            ),
+            tone,
+        ),
+        (
+            format!("grass {:.0} % of the thickest; throttle {:.0} % open", 100.0 * m.grass(), 100.0 * r.throttle),
+            Tone::Plain,
+        ),
+        (format!("fins {fins:.0} °C, hottest wall {wall:.0} °C"), bad(fins > 190.0)),
+        (format!("oil {oil:.0} °C, {:.1} bar", r.oil), bad(turns && r.oil < 0.5)),
+        (
+            format!(
+                "screen {:.0} % matted, shroud {}: {flow:.0} L/s past the fins, out at {leaves:.0} °C, fan {fan:.0} W",
+                100.0 * r.matted,
+                if m.is_shrouded() { "on" } else { "OFF" }
+            ),
+            bad(r.matted > 0.5 || !m.is_shrouded()),
+        ),
     ]
 }
 

@@ -52,6 +52,7 @@ fn engine() -> Engine {
         timing: Timing::four_stroke(),
         air,
         breathing: 0.85,
+        tuning: None,
         friction: ChenFlynn::petrol(),
         oil: OilGrade::sae_15w40(),
         pump: OilPump::sized(4.0e5, 200.0, 5.0e5),

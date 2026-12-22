@@ -22,9 +22,9 @@ use super::air::act_air;
 use super::truck::{act_artic, act_car, act_truck};
 use super::{Act, Lab, Rig, STEPS};
 
-/// Bench 1's stations: the cold start, the engine on its mounts, the engine with its circuits and their troubles.
-pub(crate) const ENGINE_STATIONS: usize = 3;
-/// How many times faster than time the last of them can run: its troubles take minutes.
+/// Bench 1's stations: the cold start, the engine on its mounts, the engine with its circuits and their troubles, the mower.
+pub(crate) const ENGINE_STATIONS: usize = 4;
+/// How many times faster than time the last two of them can run: its troubles take minutes.
 pub(crate) const HURRY: u32 = 8;
 /// The mounts it can stand on, by the frequency they heave it at, Hz: soft hydraulic mounts, a vehicle's rubber, a
 /// tractor's stiff blocks, and next to bolted down.
@@ -33,7 +33,9 @@ pub(crate) const HEAVES: [f64; 4] = [6.0, 9.0, 18.0, 36.0];
 pub(crate) const HELD: f64 = 100.0;
 /// The troubled engine's brake's step, N·m.
 const BRAKE: f64 = 50.0;
-/// Its most, N·m.
+/// The grass's step before the mower, a share of the thickest.
+const GRASS: f64 = 0.25;
+/// The mounted engine's most, N·m.
 const HELD_MOST: f64 = 400.0;
 /// Bench 3's stations: the four starts, the workshop's single-phase motor, then the e-axle.
 pub(crate) const MOTOR_STATIONS: usize = Method::ALL.len() + 2;
@@ -305,12 +307,28 @@ impl Lab {
     /// Does what a key asks on bench 1's stations; returns whether the bench must be built again.
     fn act_engine(&mut self, act: Act) -> bool {
         match (act, &mut self.rig) {
-            (Act::NextStation, Rig::Cold(_) | Rig::Mounted(_) | Rig::Troubled(_)) => {
+            (Act::NextStation, Rig::Cold(_) | Rig::Mounted(_) | Rig::Troubled(_) | Rig::Mower(_)) => {
                 self.engine_station = (self.engine_station + 1) % ENGINE_STATIONS;
                 true
             }
             (Act::Start, Rig::Mounted(m)) => {
                 m.key();
+                false
+            }
+            (Act::Start, Rig::Mower(m)) => {
+                m.pull();
+                false
+            }
+            (Act::Jam, Rig::Mower(m)) => {
+                m.screen();
+                false
+            }
+            (Act::Strap, Rig::Mower(m)) => {
+                m.shroud();
+                false
+            }
+            (Act::LoadDown | Act::LoadUp, Rig::Mower(m)) => {
+                m.meet(m.grass() + if act == Act::LoadUp { GRASS } else { -GRASS });
                 false
             }
             (Act::Start, Rig::Troubled(e)) => {
@@ -325,7 +343,7 @@ impl Lab {
                 e.make(self.trouble);
                 false
             }
-            (Act::Throttle, Rig::Troubled(_)) => {
+            (Act::Throttle, Rig::Troubled(_) | Rig::Mower(_)) => {
                 self.hurried = !self.hurried;
                 false
             }
@@ -524,7 +542,7 @@ impl Lab {
         }
     }
 
-    /// How many times faster than time the troubled engine runs.
+    /// How many times faster than time the troubled engine and the mower run.
     pub(crate) fn hurry(&self) -> f64 {
         if self.hurried { f64::from(HURRY) } else { 1.0 }
     }
@@ -544,6 +562,11 @@ pub(crate) fn step_station(rig: &mut Rig, warp: f64) -> bool {
             Rig::Troubled(e) => {
                 for _ in 0..if warp > 1.0 { HURRY } else { 1 } {
                     let _ = e.step();
+                }
+            }
+            Rig::Mower(m) => {
+                for _ in 0..if warp > 1.0 { HURRY } else { 1 } {
+                    m.step();
                 }
             }
             Rig::Motor(m) => m.step(),

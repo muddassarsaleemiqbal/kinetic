@@ -9,6 +9,7 @@ use super::cylinder::{Cylinder, Event};
 use super::io::{Books, Inputs, Outputs};
 use super::spec::EngineSpec;
 use super::turbo::{Shaft, Working};
+use crate::air::runners::{Map, Set};
 use crate::air::{AirInputs, AirState};
 use crate::combustion::{Burn, Surroundings, Table};
 use crate::crank::{Balance, ToothSensor};
@@ -60,6 +61,10 @@ pub struct Engine {
     pub air: AirState,
     /// The turbocharger's bearings and seals, if it has one.
     pub shaft: Shaft,
+    /// How a tuned intake fills it, and where its cam and flap stand.
+    pub(super) fill: Option<Map>,
+    /// Where they stand.
+    pub set: Set,
     pub(super) cylinders: Vec<Cylinder>,
     /// The pistons' inertia and the block's balance.
     pub balance: Balance,
@@ -118,7 +123,10 @@ impl Engine {
         let decide_angle = table.theta.get(decide).copied().unwrap_or(-DECIDE) - table.ivc();
         let balance = Balance::new(&layout, spec.reciprocating, [g.crank(), g.rod, g.spacing()], spec.balance_shafts);
         let n = g.count();
+        let fill = spec.tuning.map(|t| Map::new(&g, &t, spec.float_speed()));
         let mut engine = Self {
+            fill,
+            set: Set::default(),
             governor: spec.governor,
             sensor: ToothSensor::new(table.period / n, theta),
             air: AirState::ambient(p, t),
@@ -185,8 +193,8 @@ impl Engine {
         let heated = |air: f64, walls: f64| 1.0 + PORTS * (walls / air.max(1.0) - 1.0);
         let ports = heated(T_RATED, WARM) / heated(i.t_ambient, i.t_coolant);
         let warm = ((i.t_coolant - i.t_ambient) / HOT_PORTS).clamp(0.0, 1.0);
-        (1.0 + warm * (ports - 1.0)) * self.spec.breathing * self.spec.geometry.swept() * self.spec.geometry.count()
-            / (R * self.table.period)
+        let filled = self.filled(i.omega) * (1.0 + warm * (ports - 1.0));
+        filled * self.spec.breathing * self.spec.geometry.swept() * self.spec.geometry.count() / (R * self.table.period)
     }
 
     /// Puts every cylinder's walls where the coolant and the oil, at `t_coolant` and `t_oil` (K), carry off as much as
@@ -222,6 +230,7 @@ impl Engine {
         let oil_pressure = i.oil_pressure.unwrap_or_else(|| self.spec.pump.pressure(w.abs(), mu, i.oil_supply));
         let oil_lost = self.step_shaft(i, oil_pressure);
         let i = &Inputs { oil_mist: i.oil_mist + 0.5 * oil_lost, ..*i };
+        self.step_cams(w, oil_pressure, dt);
         self.step_air(i, mu);
         let ahead = theta + 1.5 * w.max(0.0) * dt + 1e-9;
         self.made = Emissions::default();

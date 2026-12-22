@@ -11,6 +11,7 @@
 use core::f64::consts::PI;
 
 use kn_couple_fire::{Blaze, Burning, Puddle};
+use kn_couple_machines::EngineWreck;
 use kn_fire::{Fuel, Solid, Spill, Stuff};
 use kn_math::{DQuat, DVec3};
 use kn_physics::{Pose, World};
@@ -18,7 +19,7 @@ use kn_units::{Kelvin, Kilograms, Seconds, SquareMeters};
 
 use super::crash::{CrashRig, Impact};
 use super::yard::{Part, YardPart};
-use crate::machines::trouble::{Broken, TroubleReading, TroubledEngine};
+use crate::machines::trouble::{TroubleReading, TroubledEngine};
 
 /// How deep behind the front's tip the radiator, the belt, the fuel line and the oil line sit, m (estimates; the
 /// radiator's as the crash rig has it), and the holes, m²: the radiator's torn tubes, an 8 mm line sheared, a 6 mm one.
@@ -151,7 +152,7 @@ impl Wreck {
         let [radiator, belt, line, feed] = Self::reached(folded);
         let hole = |on: bool, area: f64| SquareMeters::new(if on { area } else { 0.0 });
         let [torn, sheared, small] = HOLES;
-        self.engine.wreck(&Broken {
+        self.engine.wreck(&EngineWreck {
             radiator: hole(radiator, torn),
             belt,
             line: hole(line, sheared),

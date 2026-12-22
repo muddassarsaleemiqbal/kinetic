@@ -5,7 +5,9 @@
 //! governor's lever, slows and holds it by the brakes, and steers it along its lane either way.
 
 use kn_math::DVec3;
+use kn_net::fluid::DIESEL;
 use kn_physics::{BodyId, ExternalKind, ExternalRowId, RowSide, World};
+use kn_storage::tank::{Shape, TankSpec};
 use kn_terrain::Commit;
 use kn_terrain_world::{GRAVITY, World as Ground};
 
@@ -48,6 +50,16 @@ const BRAKES: f64 = 4.0;
 const HELD: f64 = 0.5 * GRAVITY;
 /// How slow it must go before its driver changes direction, m/s.
 const TURNS: f64 = 0.2;
+/// Its tank under its bed's side, 1.4 m long, with one baffle and its pick-up in the middle of its floor; and its fuel, L.
+const TANK: TankSpec = TankSpec {
+    shape: Shape::Box,
+    size: DVec3::new(1.4, 0.55, 0.6),
+    density: DIESEL.density.value(),
+    baffles: 1,
+    walls: 0,
+    pickup: DVec3::new(0.05, -0.25, 0.0),
+};
+const FUEL: f64 = 230.0;
 /// The length over which its driver takes up a miss across the lane, m, and the steering's lock, rad.
 const LOOK: f64 = 4.0;
 const LOCK: f64 = 0.6;
@@ -78,7 +90,7 @@ impl Dumper {
         let crane = world.add_external_row(&lift, ExternalKind::Bounded { cap: 0.0, slope: 0.0, rate: 0.0 }).ok()?;
         let r = rig.wheels.first()?.radius;
         let gears = Gears { motor: Motor::Six, gear: GEAR, finals: [FINAL; 2], radii: [r; 2], locked: true };
-        let power = Powertrain::new(world, (rig.body, id), rig.hubs()?, gears, 0.0)?;
+        let power = Powertrain::new(world, (rig.body, id), rig.hubs()?, gears, 0.0)?.plumbed(TANK, FUEL)?;
         Some(Self { line: z, rig, crane, power: Some(power), asked: 0.0, time: 0.0 })
     }
 

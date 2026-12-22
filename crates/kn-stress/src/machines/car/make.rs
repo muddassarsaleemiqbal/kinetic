@@ -7,6 +7,7 @@ use kn_drivetrain::clutch::{ClutchSpec, Stribeck, WetSpec};
 use kn_drivetrain::converter::{ConverterLaw, LockUpSpec};
 use kn_drivetrain::gearbox::{AutomaticSpec, CvtSpec, DctSpec, SynchroSpec};
 use kn_engine::air::AirPath;
+use kn_engine::air::runners::{Phaser, Runner, Tuning, Valves};
 use kn_engine::combustion::Timing;
 use kn_engine::engine::{EngineSpec, Injection, Spark, Thermal};
 use kn_engine::friction::{ChenFlynn, OilGrade, OilPump};
@@ -17,7 +18,8 @@ use kn_units::{
 
 const RPM: f64 = PI / 30.0;
 
-/// A 2.0 L naturally aspirated petrol four (86 × 86 mm, 10:1) on 95 octane, about 100 kW.
+/// A 2.0 L naturally aspirated petrol four (86 × 86 mm, 10:1) on 95 octane, about 110 kW, its
+/// intake pipes tuned at some 5,000 rpm and its inlet cam moved.
 pub(super) fn engine() -> Option<EngineSpec> {
     let square = Meters::new(0.086);
     let geometry = Geometry::new(square, square, Meters::new(0.145), 10.0, 4, Cycle::FourStroke).ok()?;
@@ -42,6 +44,11 @@ pub(super) fn engine() -> Option<EngineSpec> {
             tailpipe: 2e-3,
         },
         breathing: 0.90,
+        tuning: Some(Tuning {
+            runner: Runner { bore: 0.040, length: [0.45; 2] },
+            valves: Valves::four(square.value()),
+            phaser: Some(Phaser::vane()),
+        }),
         friction: ChenFlynn::petrol(),
         oil: OilGrade::sae_5w30(),
         pump: OilPump::sized(4.0e5, 300.0, 5.0e5),

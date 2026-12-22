@@ -24,7 +24,6 @@ impl Plugin for PersonLabPlugin {
                     camera::fly,
                     sim::rebuild,
                     (look::frame, look::show, look::rivers).chain().run_if(sim::fresh),
-                    look::flow,
                     // Asked for or let go while the lab is held, it is seen at once.
                     view::first_person.run_if(view::turned),
                     look::overlay,

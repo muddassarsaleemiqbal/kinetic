@@ -123,7 +123,7 @@ pub struct FuelFaults {
     pub clogged: f64,
     /// False with a dead lift pump.
     pub lift: bool,
-    /// A hole in the line after the lift pump.
+    /// A hole in the line after the lift pump: one as wide as the line is a line cut through, past which nothing goes.
     pub hole: SquareMeters,
 }
 
@@ -259,7 +259,9 @@ impl FuelSystem {
         let waxed = self.spec.plugs.map_or(1.0, |t| ((i.fuel.value() - t.value()) / falls + 1.0).clamp(least, 1.0));
         if let Some(filter) = net.get_mut(self.filter) {
             let iced = if i.fuel.value() < FREEZES { 1.0 - (1.0 - least) * self.bowl_filled() } else { 1.0 };
-            filter.set_open(waxed * iced * (1.0 - f.clogged.clamp(0.0, 1.0)));
+            let bore = self.spec.line.1.value();
+            let past = (1.0 - f.hole.value() / (0.25 * core::f64::consts::PI * bore * bore)).clamp(1e-6, 1.0);
+            filter.set_open(waxed * iced * past * (1.0 - f.clogged.clamp(0.0, 1.0)));
         }
         // It takes what it wants at any pressure that fills it, and what comes below that.
         let pressure = net.potential(self.fine).max(FILLS);

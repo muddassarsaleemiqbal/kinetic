@@ -8,21 +8,15 @@
 use core::f64::consts::PI;
 
 use kn_corrosion::Grime;
-use kn_couple_machines::{
-    Cooling, CoolingInputs, CoolingSpec, ExhaustLine, FuelInputs, FuelSpec, FuelSystem, LubeSpec, Lubrication, Outside,
-    Service, TankAir,
-};
+use kn_couple_machines::{EngineRoom, EngineWreck, Surroundings};
 use kn_engine::engine::{Engine, Inputs};
 use kn_engine::exhaust::{Emissions, Mouth, Outside as Morning, RainCap, Runner};
 use kn_engine::governor::Governor;
 use kn_math::DVec3;
-use kn_net::fluid::{DIESEL, HYDRAULIC_OIL};
-use kn_net::{Network, Settings};
+use kn_net::fluid::DIESEL;
 use kn_storage::tank::{Shape, Tank, TankSpec};
 use kn_units::{
-    CubicMeters, CubicMetersPerRadian, CubicMetersPerSecond, Kelvin, Kilograms, KilogramsPerCubicMeter,
-    KilogramsPerSecond, KilogramsPerSquareMeter, Meters, Pascals, RadiansPerSecond, Seconds, SquareMeters,
-    SquareMetersPerSecond, Watts,
+    CubicMeters, Kelvin, KilogramsPerCubicMeter, KilogramsPerSecond, KilogramsPerSquareMeter, RadiansPerSecond, Seconds,
 };
 
 use super::specs::four_five;
@@ -41,48 +35,17 @@ const STARTER: (f64, f64) = (700.0, 32.0);
 const RELEASE: f64 = 400.0 * PI / 30.0;
 /// The most the brake takes, N·m.
 pub const MOST: f64 = 450.0;
-/// The engine's oil: its density, kg/m³, and the thermal mass of the sump with its oil, J/K, its cooler's conductance to
-/// the coolant and its skin's to the air, W/K (estimates of a 4.5 L diesel's).
-const OIL: (f64, f64, [f64; 2]) = (870.0, 30e3, [450.0, 15.0]);
+/// The air it draws at its rating, kg/s.
+const AIR: f64 = 0.17;
 /// The dust in a field behind a harvester, kg/m³ (estimate).
 const DUSTY: f64 = 1e-3;
-/// How far below the top hose a crash holes the radiator: its middle.
-const CORE: Meters = Meters::new(0.3);
 /// How deep the tank is filled, m³, and how steep the bench's slope is, rad.
 const FILLED: f64 = 0.030;
 const SLOPE: f64 = 0.44;
-/// The tank filled to its brim, m³, and what water gets into it, m³, its pick-up's mouth 4.5 L of it over the floor.
-const BRIM: f64 = 0.2244;
-const WATER: f64 = 5.5e-3;
 /// A cold morning, K.
 const COLD: f64 = 253.15;
-/// The water that eats one injector away, m³ (estimate).
-const EATS: f64 = 50e-6;
-
-/// Its exhaust at its rating, m³/s at 700 K, and the soot a full filter holds, g/L.
-const EXHAUST: f64 = 0.6;
-const FULL: f64 = 16.0;
 /// The panel in its stack's way: how far on from the rim and how far off the jet's axis, m.
 const PANEL: [f64; 2] = [0.4, 0.05];
-
-/// What a crash has broken of an engine's circuits; as built, nothing.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Broken {
-    /// The holes in the radiator.
-    pub radiator: SquareMeters,
-    /// Whether the belt that turns the water pump and the fan is off.
-    pub belt: bool,
-    /// The hole in the fuel line after the lift pump.
-    pub line: SquareMeters,
-    /// The hole in the oil's line at the turbocharger.
-    pub feed: SquareMeters,
-}
-
-impl Default for Broken {
-    fn default() -> Self {
-        Self { radiator: SquareMeters::ZERO, belt: false, line: SquareMeters::ZERO, feed: SquareMeters::ZERO }
-    }
-}
 
 /// What the bench shows.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -146,38 +109,24 @@ pub struct StackReading {
 /// The engine, its circuits and its tank.
 pub struct TroubledEngine {
     engine: Engine,
-    net: Network<f64>,
-    cooling: Cooling,
-    lube: Lubrication,
-    fuel: FuelSystem,
-    service: Service,
-    exhaust: ExhaustLine,
+    room: EngineRoom,
     /// Its manifold, and the panel in its stack's jet.
     manifold: Runner,
     panel: Grime,
-    tank: Tank,
-    tank_air: TankAir,
     trouble: Trouble,
     /// Its crank's angle and speed.
     shaft: (f64, f64),
-    t_oil: f64,
     dust: f64,
     slope: f64,
     load: f64,
     key: bool,
     cranking: bool,
     shut: bool,
-    asked: f64,
     time: f64,
     reading: TroubleReading,
     cap: RainCap,
     /// The air about it, K.
     air: f64,
-}
-
-/// The air about the bench, at `t` and half damp.
-const fn outside(t: Kelvin) -> Outside {
-    Outside { pressure: Pascals::new(101_325.0), temperature: t, humidity: 0.5 }
 }
 
 fn celsius(k: f64) -> f64 {
@@ -192,22 +141,6 @@ impl TroubledEngine {
         let spec = four_five(Some(governor))?;
         let warm = Kelvin::from_celsius(85.0)?;
         let engine = Engine::new(spec, 0.3, 101_325.0, 293.15, warm.value()).ok()?;
-        let mut net = Network::<f64>::new(Settings::default());
-        let rated = RadiansPerSecond::new(RATED);
-        let cooling = Cooling::lay(&mut net, &CoolingSpec::diesel(Watts::new(70e3), rated)?, warm);
-        let oil = LubeSpec {
-            displacement: CubicMetersPerRadian::from_cc_per_rev(20.0),
-            filter_drop: Pascals::new(0.3e5),
-            rated_speed: RATED,
-            gallery: CubicMeters::new(0.5e-3),
-            sump: (SquareMeters::new(0.09), CubicMeters::new(0.015), CubicMeters::new(0.012)),
-        };
-        let lube = Lubrication::lay(&mut net, &engine.spec.pump, &oil, HYDRAULIC_OIL);
-        let most = KilogramsPerSecond::new(7.4e-3);
-        let fuel = FuelSystem::lay(&mut net, &FuelSpec::diesel(most, rated, DIESEL, true, false), DIESEL);
-        // SAE 15W-40, as the engine's friction has it.
-        let grade = (SquareMetersPerSecond::new(110e-6), SquareMetersPerSecond::new(14.8e-6));
-        let service = Service::new(0.17, Kilograms::new(OIL.0 * oil.sump.2.value()), grade);
         let box_tank = TankSpec {
             shape: Shape::Box,
             walls: 0,
@@ -217,29 +150,21 @@ impl TroubledEngine {
             pickup: DVec3::new(0.0, -0.24, 0.2),
         };
         let tank = Tank::new(box_tank, CubicMeters::new(FILLED));
-        let tank_air = TankAir::new(&tank, &outside(Kelvin::STANDARD_AMBIENT));
+        let rating = (KilogramsPerSecond::new(AIR), RadiansPerSecond::new(RATED));
+        let room = EngineRoom::diesel(&engine, rating, tank, warm)?;
         Some(Self {
             engine,
-            net,
-            cooling,
-            lube,
-            fuel,
-            service,
-            tank,
-            tank_air,
-            exhaust: ExhaustLine::diesel(CubicMetersPerSecond::new(EXHAUST), warm),
+            room,
             manifold: Runner::manifold(4.5, RATED, warm.value()),
             panel: Grime::default(),
             trouble: Trouble::None,
             shaft: (0.3, 0.0),
-            t_oil: warm.value() + 5.0,
             dust: 0.0,
             slope: 0.0,
             load: 0.0,
             key: false,
             cranking: false,
             shut: false,
-            asked: 0.0,
             time: 0.0,
             reading: TroubleReading::default(),
             cap: RainCap::new(Mouth::sized(4.5, RATED)),
@@ -263,58 +188,25 @@ impl TroubledEngine {
     pub fn make(&mut self, trouble: Trouble) {
         self.trouble = trouble;
         match trouble {
-            Trouble::None => {}
-            Trouble::Belt => self.cooling.faults.belt = false,
-            Trouble::Chaff => self.cooling.faults.covered = 0.9,
-            Trouble::Hose => self.cooling.faults.hole = SquareMeters::new(2e-5),
-            Trouble::Injector => {
-                if let Some(c) = self.engine.condition_mut(1) {
-                    c.injector = 0.0;
-                }
-            }
-            Trouble::Rings => {
-                if let Some(c) = self.engine.condition_mut(1) {
-                    c.rings = 15.0;
-                }
-            }
-            Trouble::Gasket => {
-                if let Some(c) = self.engine.condition_mut(1) {
-                    c.gasket = 2e-6;
-                }
-            }
-            Trouble::Oil => self.lube.cut(&mut self.net, SquareMeters::new(5e-5)),
-            Trouble::Turbo => self.engine.shaft.worn = 1.0,
-            Trouble::FuelFilter => self.fuel.faults.clogged = 0.97,
             Trouble::Slope => {
                 self.slope = SLOPE;
-                self.tank.set_liquid(CubicMeters::new(0.5 * FILLED));
+                self.room.tank.set_liquid(CubicMeters::new(0.5 * FILLED));
             }
-            Trouble::Dust => (self.service.sound, self.dust) = (false, DUSTY),
-            Trouble::Cap => {
-                self.tank.set_liquid(CubicMeters::new(BRIM));
-                self.tank_air.open(&self.tank, &outside(Kelvin::STANDARD_AMBIENT));
-                self.tank_air.blocked = true;
-            }
-            Trouble::Water => self.tank_air.wet(CubicMeters::new(WATER)),
-            Trouble::SootFilter => self.exhaust.fill(KilogramsPerCubicMeter::new(FULL)),
+            Trouble::Dust => (self.room.service.sound, self.dust) = (false, DUSTY),
             Trouble::Frost => self.air = COLD,
+            _ => trouble.strike(&mut self.engine, &mut self.room),
         }
     }
 
     /// Breaks what a crash reaches.
-    pub fn wreck(&mut self, broken: &Broken) {
-        let Broken { radiator, belt, line, feed } = *broken;
-        (self.cooling.faults.hole, self.cooling.faults.depth) = (radiator, CORE);
-        self.cooling.faults.belt &= !belt;
-        self.fuel.faults.hole = line;
-        self.lube.cut(&mut self.net, feed);
+    pub fn wreck(&mut self, broken: &EngineWreck) {
+        self.room.wreck(broken);
     }
 
     /// The fuel and the oil that run out of their lines, kg/s.
     #[must_use]
     pub fn spills(&self) -> [KilogramsPerSecond; 2] {
-        let [fuel, oil] = [self.fuel.spills(&self.net), self.lube.spills(&self.net)];
-        [fuel * DIESEL.density.value(), oil * OIL.0].map(|kg| KilogramsPerSecond::new(kg.max(0.0)))
+        self.room.spills()
     }
 
     /// Its turbocharger's turbine housing, the hottest thing a leak can drip on.
@@ -362,14 +254,8 @@ impl TroubledEngine {
         let (theta, omega) = self.shaft;
         let mut i = Inputs::warm(theta, omega, DT, 0.0);
         i.t_ambient = self.air;
-        i.t_coolant = self.cooling.block(&self.net);
-        i.t_oil = self.t_oil;
-        i.oil_pressure = Some(self.lube.pressure(&self.net));
-        i.fuel_supply = self.fuel.supply(&self.net);
         (i.fuel_on, i.shut) = (self.key, self.shut);
-        self.service.feed(&mut i);
-        self.exhaust.feed(&mut i);
-        i.water = self.cooling.at_head(&self.net);
+        self.room.feed(&mut i);
         i
     }
 
@@ -392,62 +278,14 @@ impl TroubledEngine {
             next = 0.0;
         }
         self.shaft = (theta + next * DT, next);
-        let settled = self.step_circuits(&i, &out, next);
+        let (sin, cos) = (libm::sin(self.slope), libm::cos(self.slope));
+        let felt = 9.806_65 * DVec3::new(0.0, cos, sin);
+        self.room.tank.settle(felt);
+        let around = Surroundings { felt, dust: KilogramsPerCubicMeter::new(self.dust), ..Surroundings::still() };
+        let settled = self.room.run(&mut self.engine, (&i, &out), next, &around, Seconds::new(DT));
         self.time += DT;
         self.read(&out, brake);
         settled
-    }
-
-    /// The circuits, the oil's heat, the tank and the filter over the step the engine gave `out` in.
-    fn step_circuits(&mut self, i: &Inputs, out: &kn_engine::engine::Outputs, omega: f64) -> bool {
-        let dt = Seconds::new(DT);
-        let (density, capacity) = (OIL.0, OIL.1);
-        let [cooler, skin] = OIL.2;
-        let water = self.cooling.coolant(&self.net);
-        let to_water = cooler * (self.t_oil - water);
-        self.t_oil += DT * (out.q_oil - to_water - skin * (self.t_oil - i.t_ambient)) / capacity;
-        let warmth = Kelvin::new(i.t_ambient).unwrap_or(Kelvin::STANDARD_AMBIENT);
-        let air = (DVec3::ZERO, KilogramsPerCubicMeter::new(1.2), warmth);
-        let heat = CoolingInputs { omega, heat: out.q_coolant, cooler: to_water, gas: out.gas_to_coolant, air };
-        self.cooling.lose(&mut self.net, out.coolant[0] * DT);
-        self.cooling.drive(&mut self.net, &heat, dt);
-        self.lube.drive(&mut self.net, (omega.max(0.0), i.theta), self.engine.viscosity(self.t_oil) * i.oil_age);
-        self.lube.lose(&mut self.net, CubicMeters::new((out.oil_lost + out.emissions.blue) * DT / density));
-
-        let (sin, cos) = (libm::sin(self.slope), libm::cos(self.slope));
-        self.tank.settle(9.806_65 * DVec3::new(0.0, cos, sin));
-        let late = self.exhaust.run(i, out, dt).value();
-        self.asked = if self.key { out.fuel_asked + late } else { 0.0 };
-        let feed = FuelInputs {
-            omega,
-            asked: self.asked,
-            key: self.key,
-            primer: 0.0,
-            starved: self.tank.starved() || self.tank.liquid().value() <= 0.0,
-            water: self.tank_air.drawn(&self.tank),
-            tank: self.tank_air.gauge(),
-            fuel: warmth,
-        };
-        let taken = self.fuel.drive(&mut self.net, &feed, dt);
-        let (wet, share) = self.fuel.water();
-        self.tank_air.take(wet);
-        self.tank_air.step(&self.tank, &outside(warmth), warmth, dt);
-        self.eat_injectors(share * self.asked.max(0.0) / DIESEL.density.value() * DT);
-        self.tank.set_liquid(CubicMeters::new((self.tank.liquid().value() - taken.value()).max(0.0)));
-        let t_oil = Kelvin::new(self.t_oil).unwrap_or(Kelvin::STANDARD_AMBIENT);
-        self.service.run(&mut self.engine, (out, t_oil), KilogramsPerCubicMeter::new(self.dust), dt);
-        self.net.step(dt).is_ok_and(|r| r.converged)
-    }
-
-    /// `water` through its injectors, m³, shared among them, eats them away.
-    fn eat_injectors(&mut self, water: f64) {
-        let cylinders = self.engine.spec.geometry.cylinders;
-        let share = water / f64::from(u32::try_from(cylinders).unwrap_or(1)) / EATS;
-        for k in 0..cylinders {
-            if let Some(c) = self.engine.condition_mut(k) {
-                c.injector = (c.injector - share).max(0.0);
-            }
-        }
     }
 
     fn read(&mut self, out: &kn_engine::engine::Outputs, brake: f64) {
@@ -455,11 +293,12 @@ impl TroubledEngine {
         let worst = |of: fn(&kn_engine::engine::Condition) -> f64| {
             (0..cylinders).filter_map(|k| self.engine.condition(k)).map(of).fold(0.0, f64::max)
         };
+        let room = &self.room;
         let harm = [1e6 * worst(|c| c.gasket), self.engine.grip, worst(|c| c.rings)];
-        let (e, line) = (&out.emissions, &self.exhaust.state);
+        let (e, line) = (&out.emissions, &room.exhaust.state);
         let fires = 0.25 * self.engine.spec.geometry.count() * self.shaft.1.max(0.0) / PI;
         let morning = Morning { pressure: 101_325.0, temperature: self.air, humidity: 0.8 };
-        let clean = Emissions { temperature: line.t_dpf, black: self.exhaust.past() * e.black, ..*e };
+        let clean = Emissions { temperature: line.t_dpf, black: room.exhaust.past() * e.black, ..*e };
         let breath = self.cap.mouth.breathe(&clean, fires, &morning);
         self.cap.step(&breath, 9.806_65, DT);
         self.manifold.step(e.flow, self.engine.t_exhaust, (self.air, 0.0), DT);
@@ -472,18 +311,18 @@ impl TroubledEngine {
             brake,
             cranking: self.cranking,
             key: self.key,
-            celsius: [self.cooling.coolant(&self.net), self.cooling.block(&self.net), self.t_oil].map(celsius),
-            coolant: (litres(self.cooling.liquid(&self.net)), self.cooling.pressure(&self.net) / 1e5),
-            oil: (self.lube.pressure(&self.net) / 1e5, litres(self.lube.sump(&self.net))),
+            celsius: [room.cooling.coolant(&room.net), room.cooling.block(&room.net), room.oil().value()].map(celsius),
+            coolant: (litres(room.cooling.liquid(&room.net)), room.cooling.pressure(&room.net) / 1e5),
+            oil: (room.lube.pressure(&room.net) / 1e5, litres(room.lube.sump(&room.net))),
             boost: (self.engine.air.p_boost - 101_325.0) / 1e5,
-            fuel: (self.fuel.supply(&self.net), self.fuel.air()[1], litres(self.tank.liquid())),
+            fuel: (room.fuel.supply(&room.net), room.fuel.air()[1], litres(room.tank.liquid())),
             tank: (
-                -self.tank_air.gauge().value() / 1e5,
-                self.fuel.bowl_filled(),
+                -room.tank_air.gauge().value() / 1e5,
+                room.fuel.bowl_filled(),
                 (0..cylinders).filter_map(|k| self.engine.condition(k)).map(|c| c.injector).fold(1.0, f64::min),
             ),
             smoke: [clean.black, e.white, e.blue].map(|kg| 1e3 * kg),
-            water: [1e3 * e.steam, 1e6 * worst(|c| c.pool) / 1_030.0, self.service.oil.water()],
+            water: [1e3 * e.steam, 1e6 * worst(|c| c.pool) / 1_030.0, room.service.oil.water()],
             locked: (out.locked, 1e3 * worst(|c| c.rod)),
             stack: StackReading {
                 gas: (breath.speed, celsius(breath.temperature)),
@@ -494,8 +333,8 @@ impl TroubledEngine {
                 blackened: self.panel.looks().soot,
             },
             harm,
-            filter: [self.exhaust.load().value(), celsius(line.t_dpf), line.back_pressure / 1e5],
-            burning: (self.exhaust.control.is_burning(), line.broken),
+            filter: [room.exhaust.load().value(), celsius(line.t_dpf), line.back_pressure / 1e5],
+            burning: (room.exhaust.control.is_burning(), line.broken),
         };
     }
 

@@ -18,6 +18,7 @@ use kn_net::{Domain, Handle, Network, Node, Settings};
 use kn_physics::{BodyId, JointDesc, JointId, JointKind, JointMotion, Pose, World};
 use kn_units::{CubicMeters, CubicMetersPerRadian, CubicMetersPerSecond, Pascals, SquareMeters};
 
+use super::plumbed::Plumbed;
 use super::specs::ten_four;
 use crate::Coupled;
 use crate::save::part;
@@ -125,7 +126,7 @@ impl Hydrostat {
                 p.set_stroke(*stroke);
             }
         }
-        let brake = work(world, (&mut self.coupled, &mut self.kept.engine), self.crank, h);
+        let brake = work(world, (&mut self.coupled, &mut self.kept.engine, None), self.crank, h);
         self.kept.torque += (brake - self.kept.torque) * h / (0.1 + h);
     }
 
@@ -179,10 +180,18 @@ impl Hydrostat {
 }
 
 /// The step of a machine whose engine turns its pumps on one `crank`: the engine's, its oil's solve over `h` and every
-/// drive on its joint; the engine's brake torque, N m.
-pub(super) fn work(world: &mut World, (oil, engine): (&mut Coupled<f64>, &mut Engine), crank: JointId, h: f64) -> f64 {
+/// drive on its joint; the engine's brake torque, N m. The engine lives on the circuits of `room`, if it carries them.
+pub(super) fn work(
+    world: &mut World,
+    (oil, engine, room): (&mut Coupled<f64>, &mut Engine, Option<&mut Plumbed>),
+    crank: JointId,
+    h: f64,
+) -> f64 {
     let (theta, omega) = turning(world, crank);
-    let out = engine.step(&Inputs::warm(theta, omega, h, 1.0));
+    let out = match room {
+        Some(room) => room.step(world, engine, (theta, omega), h),
+        None => engine.step(&Inputs::warm(theta, omega, h, 1.0)),
+    };
     oil.prepare(world);
     oil.sense(world);
     let mut lines = Vec::new();

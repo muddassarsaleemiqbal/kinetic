@@ -7,7 +7,9 @@ use std::time::Instant;
 use kn_couple_terrain::Tine;
 use kn_couple_traction::GroundTyre;
 use kn_math::{DQuat, DVec3};
+use kn_net::fluid::DIESEL;
 use kn_physics::{BodyId, ExternalKind, ExternalRowId, JointDesc, JointId, JointKind, Pose, RowSide, World};
+use kn_storage::tank::{Shape, TankSpec};
 use kn_terrain::Commit;
 use kn_terrain_soil::Ledger;
 use kn_terrain_world::World as Ground;
@@ -200,10 +202,22 @@ impl Tractor {
         let radii = [self.wheels.first()?.radius, self.wheels.get(2)?.radius];
         let finals = [FINAL, FINAL * radii[1] / radii[0] / 1.02];
         let gears = Gears { motor: Motor::Four, gear: (4, 1), finals, radii, locked: true };
-        let power = Powertrain::new(world, (self.frame, group), hubs.try_into().ok()?, gears, 0.0)?;
+        let power =
+            Powertrain::new(world, (self.frame, group), hubs.try_into().ok()?, gears, 0.0)?.plumbed(TANK, FUEL)?;
         Some(Self { power: Some(power), ..self })
     }
 }
+
+/// Its tank between its axles, and the fuel in it, L.
+const TANK: TankSpec = TankSpec {
+    shape: Shape::Box,
+    size: DVec3::new(1.2, 0.6, 0.7),
+    density: DIESEL.density.value(),
+    baffles: 1,
+    walls: 0,
+    pickup: DVec3::new(0.05, -0.28, 0.0),
+};
+const FUEL: f64 = 300.0;
 
 impl Machine for Tractor {
     fn prepare(&mut self, world: &mut World, ground: &Ground) {

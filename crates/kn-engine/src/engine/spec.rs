@@ -7,6 +7,7 @@ use core::f64::consts::PI;
 
 use super::boost::Boost;
 use crate::air::AirPath;
+use crate::air::runners::Tuning;
 use crate::combustion::Timing;
 use crate::friction::{ChenFlynn, OilGrade, OilPump};
 use crate::governor::Governor;
@@ -100,8 +101,10 @@ pub struct EngineSpec {
     pub timing: Timing,
     /// The air path.
     pub air: AirPath,
-    /// The volumetric efficiency the breathing is scaled by.
+    /// The volumetric efficiency the breathing is scaled by: all of it, or with `tuning` what the ports' heat takes of it.
     pub breathing: f64,
+    /// Its intake's runners, valves and cams, where they are built: without them it breathes alike at every speed.
+    pub tuning: Option<Tuning>,
     /// Chen–Flynn's coefficients.
     pub friction: ChenFlynn,
     /// The oil.

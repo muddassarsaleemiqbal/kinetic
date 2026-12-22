@@ -52,6 +52,7 @@ pub(super) fn petrol(ron: f64, advance: f64, control: bool, limit: f64) -> Engin
             tailpipe: 0.0,
         },
         breathing: 0.90,
+        tuning: None,
         friction: ChenFlynn::petrol(),
         oil: OilGrade::sae_5w30(),
         pump: OilPump::sized(3.5e5, 3000.0 * PI / 30.0, 5.0e5),

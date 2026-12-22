@@ -7,7 +7,9 @@ use kn_couple_terrain::Shoe;
 use kn_engine::engine::Engine;
 use kn_engine::governor::Governor;
 use kn_math::DVec3;
+use kn_net::fluid::DIESEL;
 use kn_physics::{BodyId, World};
+use kn_storage::tank::{Shape, TankSpec};
 use kn_terrain::Commit;
 use kn_terrain_world::{MacroMap, World as Ground};
 use kn_units::{Meters, NewtonMeters};
@@ -17,6 +19,7 @@ use super::oil::{Oil, RATED, slew_flow, travel_flow};
 use super::operator::{Asked, Leg, Operator, Seen, wrapped};
 use crate::Hasher;
 use crate::machines::hydrostat::{turning, work};
+use crate::machines::plumbed::Plumbed;
 use crate::machines::specs::four_five;
 use crate::save::part;
 use crate::terrain::trench::{BUCKET, Carrier, Excavator, LIP, POURING, STAND, start, wielded};
@@ -89,6 +92,19 @@ pub struct Reading {
     pub unsolved: u32,
 }
 
+/// The air its engine draws at its rating, kg/s.
+const AIR: f64 = 0.17;
+/// Its tank in the house beside its engine, its pick-up in the middle of its floor, and the fuel in it, L.
+const TANK: TankSpec = TankSpec {
+    shape: Shape::Box,
+    size: DVec3::new(0.8, 0.9, 0.55),
+    density: DIESEL.density.value(),
+    baffles: 1,
+    walls: 0,
+    pickup: DVec3::new(0.05, -0.42, 0.0),
+};
+const FUEL: f64 = 300.0;
+
 /// The parts of a digger its save keeps besides its network's.
 #[derive(serde::Serialize, serde::Deserialize)]
 struct Kept {
@@ -107,6 +123,8 @@ pub struct Digger {
     oil: Oil,
     /// Its trench's middle line, z.
     line: f64,
+    /// Its engine's own circuits, and the fuel in its house.
+    room: Plumbed,
     kept: Kept,
     gauge: Gauge,
 }
@@ -152,13 +170,14 @@ impl Digger {
         // Rated power at 2,000 rpm, 7 % over it with no load.
         let governor = Governor::placed(1.07 * RATED, 0.07, 3.0, 600.0, 6.0);
         let engine = Engine::new(four_five(Some(governor))?, 0.0, 101_325.0, 293.15, 363.15).ok()?;
+        let room = Plumbed::new(frame.bodies.house, &engine, (AIR, RATED, RATED), (TANK, FUEL))?;
         let bucket = frame.bodies.bucket;
         let target = (start(line), 0.0, Leg::Enter);
         // Its floor behind its teeth, clear of the cells they are still cutting.
         let beneath = DVec3::new(-0.5 * (BUCKET.x - BEARING[0]), -0.5 * BUCKET.y, 0.0);
         let floor = Shoe::pan(world, (bucket, FLOOR_ID + id), beneath, BEARING.map(Meters::new)).ok()?;
         let kept = Kept { engine, tracks, operator: Operator::default(), target, travels: false, floor };
-        Some((Self { frame, oil, line, kept, gauge: Gauge::default() }, bucket))
+        Some((Self { frame, oil, line, room, kept, gauge: Gauge::default() }, bucket))
     }
 
     /// The machine as its operator sees it.
@@ -269,7 +288,7 @@ impl Digger {
     /// The engine's step, the network's solve and every drive on its joint.
     fn power(&mut self, world: &mut World) {
         let h = world.settings().step.value();
-        let _ = work(world, (&mut self.oil.coupled, &mut self.kept.engine), self.frame.crank, h);
+        let _ = work(world, (&mut self.oil.coupled, &mut self.kept.engine, Some(&mut self.room)), self.frame.crank, h);
     }
 }
 
@@ -376,11 +395,12 @@ impl Carrier for Digger {
     fn save_state(&self) -> Result<Vec<u8>, String> {
         let net = self.oil.coupled.net.save().map_err(|e| format!("saving a digger's network: {e}"))?;
         let groups = self.oil.coupled.save_groups().map_err(|e| format!("saving a digger's port groups: {e}"))?;
-        part::write(&(&self.kept, net, groups), "a digger")
+        part::write(&(&self.kept, net, groups, self.room.save()?), "a digger")
     }
 
     fn load_state(&mut self, bytes: &[u8]) -> Result<(), String> {
-        let (kept, net, groups): (Kept, Vec<u8>, Vec<u8>) = part::read(bytes, "a digger")?;
+        let (kept, net, groups, room): (Kept, Vec<u8>, Vec<u8>, Vec<u8>) = part::read(bytes, "a digger")?;
+        self.room.load(&room)?;
         self.oil.coupled.net.load(&net).map_err(|e| format!("reading a digger's network: {e}"))?;
         self.oil.coupled.load_groups(&groups).map_err(|e| format!("reading a digger's port groups: {e}"))?;
         self.kept = kept;

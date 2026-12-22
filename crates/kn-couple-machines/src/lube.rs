@@ -41,7 +41,7 @@ pub struct LubeSpec {
 }
 
 /// An engine's lubrication circuit laid in a network.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Lubrication {
     pump: Handle<Pump>,
     filter: Handle<Leak>,

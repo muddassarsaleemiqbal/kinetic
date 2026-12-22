@@ -15,6 +15,7 @@ use kn_stress::machines::cold::{ColdSettings, ColdStart};
 use kn_stress::machines::crank::CrankRig;
 use kn_stress::machines::farm::{Farm, Sharing};
 use kn_stress::machines::mounted::{Build, MountedEngine};
+use kn_stress::machines::mower::Mower;
 use kn_stress::machines::pto::{Limiter, PtoRig};
 use kn_stress::machines::scenes::{MachineKind, MachineScene, Split};
 use kn_stress::machines::split::SplitAxle;
@@ -118,6 +119,8 @@ pub(crate) enum Rig {
     Mounted(Box<MountedEngine>),
     /// Bench 1's engine with its circuits and what goes wrong with them.
     Troubled(Box<TroubledEngine>),
+    /// Bench 1's mower.
+    Mower(Box<Mower>),
     /// Bench 2.
     Farm(Box<Farm>),
     /// Bench 3's motor starts.
@@ -266,6 +269,7 @@ impl Lab {
         self.rig = match self.bench {
             1 if self.engine_station == 1 => stations::build_mounted(self.mounted, self.mounts),
             1 if self.engine_station == 2 => TroubledEngine::new().map(|e| Rig::Troubled(Box::new(e))),
+            1 if self.engine_station == 3 => Mower::new().map(|m| Rig::Mower(Box::new(m))),
             1 => ColdStart::new(self.cold).map(|c| Rig::Cold(Box::new(c))),
             2 => Farm::pair().map(|mut f| {
                 f.set_sharing(self.sharing);
@@ -368,7 +372,7 @@ impl Lab {
     /// One frame's four steps, timed, the flywheels turned.
     pub(crate) fn frame(&mut self) {
         let start = Instant::now();
-        let warp = if matches!(self.rig, Rig::Troubled(_)) { self.hurry() } else { self.warp() };
+        let warp = if matches!(self.rig, Rig::Troubled(_) | Rig::Mower(_)) { self.hurry() } else { self.warp() };
         let split = match &mut self.rig {
             Rig::Cold(c) => {
                 for _ in 0..STEPS {

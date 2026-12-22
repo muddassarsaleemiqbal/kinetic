@@ -11,12 +11,14 @@
 //! - [`MotorHeat`]: a motor heated by its own losses, slower and weaker for it, and burnt out past its insulation.
 //! - [`DryClutch`]: a dry clutch's cover, facings and iron: its slip heats, fades and wears it.
 //! - [`cooling`]: an engine's cooling as a placed circuit, from its walls to the air, and what overheating does.
+//! - [`AirCooled`]: an air-cooled engine's fins, and the fan on its flywheel.
 //! - [`fuel`]: an engine's fuel system as a placed circuit, from the tank's pick-up to the rail.
 //! - [`service`]: its air filter and its oil wearing out, and the harm that does its rings.
 //! - [`PtoShaft`]: a tractor's drive shaft to its implement, bent, telescoped and pulled apart by the hitch between them.
 //! - [`TankAir`]: the air over a tank's fuel, how it breathes, and the water it leaves.
 //! - [`GearOil`]: a transmission's oil, heated by what its parts lose, thinning until its pump cannot hold its pressure.
 //! - [`ExhaustLine`]: a diesel's catalysts and soot filter on its machine, burnt clean on fuel from its own tank.
+//! - [`EngineRoom`]: a diesel's cooling, oil, fuel, air filter and exhaust line together, carried by its machine.
 //! - [`lube`]: an engine's lubrication as a placed oil circuit, its gallery's pressure what the bearings run on.
 //!
 //! It depends on `kn-drivetrain`, `kn-engine`, `kn-storage`, `kn-electric-machine`, `kn-net-ac`, `kn-net-dc`,
@@ -24,6 +26,7 @@
 //! `kn-units`; its tests also on `kn-couple`.
 //! No Bevy.
 
+mod air_cooled;
 pub mod air_tools;
 mod block;
 pub mod carburettor;
@@ -31,6 +34,7 @@ mod carried_tank;
 mod clutch;
 pub mod cooling;
 mod drivetrain_link;
+mod engine_room;
 mod exhaust_line;
 pub mod flow;
 pub mod fuel;
@@ -43,6 +47,7 @@ mod pto_shaft;
 pub mod service;
 pub mod tank_air;
 
+pub use air_cooled::{AirCooled, AirCooledFaults, AirCooledSpec};
 pub use air_tools::{AirStarter, AirWrench};
 pub use block::EngineBlock;
 pub use carburettor::Carburettor;
@@ -50,6 +55,7 @@ pub use carried_tank::CarriedTank;
 pub use clutch::{ClutchState, DryClutch, DryClutchSpec};
 pub use cooling::{Cooling, CoolingFaults, CoolingInputs, CoolingSpec, Ford};
 pub use drivetrain_link::DrivelineLink;
+pub use engine_room::{EngineRoom, EngineWreck, Surroundings};
 pub use exhaust_line::ExhaustLine;
 pub use flow::{EngineMeter, Loss, MachineMeter, PackMeter, PowerBalance};
 pub use fuel::{FuelFaults, FuelInputs, FuelSpec, FuelSystem};
