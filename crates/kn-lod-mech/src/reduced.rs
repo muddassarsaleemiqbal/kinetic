@@ -8,7 +8,8 @@
 //!   (its roll centre: Gillespie, *Fundamentals of Vehicle Dynamics*, SAE 1992, chapter 7). The force along it is the
 //!   linkage's own at each travel, by virtual work (`linkage/give.rs`); what another wheel's travel adds (an anti-roll
 //!   bar, a rigid axle) goes with it. The linkage's path bends where the slide goes straight, so the side force lifts
-//!   the frame more or less as the wheel travels: that difference goes on the slide too.
+//!   the frame more or less as the wheel travels: that difference goes on the slide too, as does what the wheel's load
+//!   does by coming in to the side of a wheel that leans as it travels ([`Wheel::crown`]).
 //! - **Mass.** Each travel carries the mass its parts have in it, by their kinetic energy (Guyan, "Reduction of
 //!   stiffness and mass matrices", *AIAA Journal* 3(2), 1965), as a load on the wheel's carrier; what is left of the
 //!   parts' mass, centre and inertia is a load on the frame. An arm hinged at the frame has a third of its mass in its
@@ -48,6 +49,10 @@ pub struct Wheel {
     pub hub: JointId,
     /// How far under the hinge the road's side force acts on it: its tyre's rolling radius.
     pub radius: Meters,
+    /// How far aside its load comes in, toward the side it leans to, for each radian it leans: its tyre's crown rolls over
+    /// on the road (`kn_tyre::patch::Crown::lateral_load`). None for a wheel that carries its load under its middle.
+    #[serde(default)]
+    pub crown: Meters,
 }
 
 /// Why a vehicle has no reduced tree, or could not be exchanged for it.
@@ -86,6 +91,12 @@ struct Strut {
     /// much more its wheel goes that way at each travel, m a metre, than its straight slide.
     across: DVec3,
     bend: Table,
+    /// The way up its hinge's load pushes it, in the vehicle's axes, and what of that load at each travel pushes on along the
+    /// slide: its wheel leans as it travels, and so its load comes in to the side of it ([`Wheel::crown`]).
+    #[serde(default)]
+    above: DVec3,
+    #[serde(default)]
+    rolls: Table,
     /// What its parts weigh in its travel past the load on its carrier, a force for each m/s² along the frame's axes, kg.
     lean: DVec3,
     /// The mass its parts have in its travel past its carrier's own, kg: less than none for a carrier that turns on a

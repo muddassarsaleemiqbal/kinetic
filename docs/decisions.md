@@ -25741,3 +25741,16 @@ every other joint is smooth to a micrometre.
 
 **Effect.** 0.1787 leaning 1:40 at 1,435 mm, 0.7 % under the published figure and inside the design's 0.10 to 0.18. Leaning 1:20 it is
 0.009, and at 1,437 mm 0.148. **Left.** The labs' trains still run on the cone; the worn S1002; AAR's 1B, which waits for a source.
+
+## 775. A far vehicle's load comes in where its leaning wheels carry it (`kn_lod_mech::Wheel::crown`, LOD-02, mends §745) (2026-12-22)
+
+**Found by** LOD-02, which §745's own checks did not run: the reduced car pitched 1.8 % slower than the whole one, against 1.5 %
+allowed.
+
+**Why.** Since §745 a tyre that leans carries its load on the shoulder it leans on. A double wishbone leans its wheel as it
+travels, so its load turns the carrier back and the whole car's springs act a little stiffer. A reduced car's carriers do not turn.
+
+**Decision.** The reduced tree has that by virtual work, as it has the side force's: at each travel, the lean there times the rate it
+grows at, times how far aside a radian of lean moves the load, read off the tyre's crown at its standing press.
+
+**Effect.** Bounce and pitch are 1.0 and 1.4 % slow (1.3 and 1.8 before) and it rides 0.03 mm off, for 0.12.

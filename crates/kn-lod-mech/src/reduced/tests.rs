@@ -42,7 +42,11 @@ fn bed() -> (World, Vehicle, Vec<BodyId>) {
         let turns = JointDesc::new(JointKind::Hinge { limits: None }, DVec3::ZERO, at(drum, end), DVec3::Z);
         w.add_joint(arm, stub, &welded).unwrap();
         w.add_joint(frame, arm, &held).unwrap();
-        wheels.push(Wheel { hub: w.add_joint(stub, drum, &turns).unwrap(), radius: Meters::new(0.08) });
+        wheels.push(Wheel {
+            hub: w.add_joint(stub, drum, &turns).unwrap(),
+            radius: Meters::new(0.08),
+            crown: Meters::new(0.0),
+        });
         arms.push(arm);
     }
     (w, Vehicle { frame, wheels, held: Vec::new() }, arms)

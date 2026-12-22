@@ -33,6 +33,8 @@ struct OnCarrier {
     point: DVec3,
     axle: DVec3,
     radius: f64,
+    /// How far aside its load comes in for each radian it leans, m.
+    crown: f64,
     /// 1 where the hinge's load is the one on this body, −1 where it is the one on the wheel.
     sign: f64,
 }
@@ -107,7 +109,7 @@ impl ReducedTree {
         }
         let of = |m: &[Vec<f64>], i: usize, j: usize| m.get(i).and_then(|r| r.get(j)).copied().unwrap_or(0.0);
         for (h, ((hub, on), &axis)) in linkage.hubs.iter().zip(hubs).zip(&ways).enumerate() {
-            let (push, bend) = swept(&linkage, &stands, &travels, (h, on));
+            let [push, bend, rolls] = swept(&linkage, &stands, &travels, (h, on));
             let travel = travels.get(h).copied().unwrap_or(0.0);
             let stiffness = kn_math::det::max(of(&slopes, h, h), 0.0);
             let free = if stiffness > 0.0 { travel + push.at(travel) / stiffness } else { travel };
@@ -125,6 +127,8 @@ impl ReducedTree {
                 push,
                 across: on.across(hub, &stands).0 * on.sign,
                 bend,
+                above: on.across(hub, &stands).1 * on.sign,
+                rolls,
                 lean,
                 load,
             });
@@ -172,7 +176,7 @@ impl Sorted {
         let on: BTreeMap<usize, bool> =
             (0..n).filter(|&b| hangs.find(b) == root).map(|b| (b, one.find(b) == whole)).collect();
         let mut hubs = Vec::new();
-        for &Wheel { hub: id, radius } in &vehicle.wheels {
+        for &Wheel { hub: id, radius, crown } in &vehicle.wheels {
             let j = model.joints.iter().find(|(k, _)| *k == id).map(|(_, j)| j).ok_or(ReduceError::NotAHub(id))?;
             let d = &j.desc;
             let (carrier, point, turn, sign) = match (on.contains_key(&j.parent), on.contains_key(&j.child)) {
@@ -180,7 +184,8 @@ impl Sorted {
                 (false, true) => (j.child, d.anchor_child, d.frame_child, 1.0),
                 _ => return Err(ReduceError::NotAHub(id)),
             };
-            hubs.push(OnCarrier { joint: id, carrier, point, axle: turn * DVec3::X, radius: radius.value(), sign });
+            let (radius, crown) = (radius.value(), crown.value());
+            hubs.push(OnCarrier { joint: id, carrier, point, axle: turn * DVec3::X, radius, crown, sign });
         }
         Ok(Self { on, hubs })
     }
@@ -269,13 +274,14 @@ fn push_at(linkage: &Linkage, from: &[Pose], travels: &[f64]) -> Option<Vec<f64>
 }
 
 /// At every travel its joints' limits let hub `h` have, the other hubs where they stand: the linkage's push on it, and
-/// how much more its wheel goes across the vehicle there, for each metre of travel, than where it stands.
-fn swept(linkage: &Linkage, stands: &[Pose], travels: &[f64], (h, on): (usize, &OnCarrier)) -> (Table, Table) {
+/// how much more its wheel goes across the vehicle there, for each metre of travel, than where it stands, and how much its load
+/// goes up by coming in to the side of it.
+fn swept(linkage: &Linkage, stands: &[Pose], travels: &[f64], (h, on): (usize, &OnCarrier)) -> [Table; 3] {
     let read = |poses: &[Pose]| {
         let motions = linkage.motions(poses)?;
         let (hub, v) = linkage.hubs.get(h).zip(motions.get(h))?;
         let across = on.way(hub, poses, v).dot(on.across(hub, stands).0);
-        Some((linkage.push(poses, &motions).get(h).copied()?, across))
+        Some([linkage.push(poses, &motions).get(h).copied()?, across, on.rolled(hub, (stands, poses), v)])
     };
     let go = |way: f64| {
         let mut poses = stands.to_vec();
@@ -297,9 +303,13 @@ fn swept(linkage: &Linkage, stands: &[Pose], travels: &[f64], (h, on): (usize, &
     let here = read(stands);
     values.extend(here);
     values.extend(go(1.0));
-    let from = here.map_or(0.0, |(_, across)| across);
-    let table = |values: Vec<f64>| Table { first, step: APART, values };
-    (table(values.iter().map(|v| v.0).collect()), table(values.iter().map(|v| v.1 - from).collect()))
+    let from = here.map_or(0.0, |[_, across, _]| across);
+    let table = |of: fn(&[f64; 3], f64) -> f64| Table {
+        first,
+        step: APART,
+        values: values.iter().map(|v| of(v, from)).collect(),
+    };
+    [table(|v, _| v[0]), table(|v, from| v[1] - from), table(|v, _| v[2])]
 }
 
 impl OnCarrier {
@@ -308,6 +318,15 @@ impl OnCarrier {
         let up = hub.axis.normalize_or_zero();
         let axle = stands.get(hub.part).map_or(DVec3::ZERO, |p| p.rotation * self.axle);
         ((axle - up * axle.dot(up)).normalize_or_zero(), up)
+    }
+
+    /// How far its load goes up, for each metre of the motion `v` with its linkage at the second of `poses`, by coming in to the
+    /// side of its wheel that it leans to there: the lean times the way that side goes up as it leans on.
+    fn rolled(&self, hub: &Hub, (stands, poses): (&[Pose], &[Pose]), v: &[Twist]) -> f64 {
+        let (Some(pose), Some(v)) = (poses.get(hub.part), v.get(hub.part)) else { return 0.0 };
+        let (across, up) = self.across(hub, stands);
+        let lean = -(pose.rotation * self.axle).dot(up);
+        self.crown * lean * v.turn.cross(across).dot(up)
     }
 
     /// The way its wheel goes in the motion `v`: as its hinge does, but across the vehicle, along its axle, as the point

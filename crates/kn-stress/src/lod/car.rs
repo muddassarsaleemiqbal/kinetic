@@ -17,7 +17,7 @@ use kn_tyre::patch::rolling_radius;
 use kn_tyre::size::{Designation, Generated};
 use kn_units::{
     Joules, Kelvin, KilogramMetersSquared, Kilograms, Meters, NewtonMeterSecondsPerRadian, NewtonMeters,
-    NewtonSecondsPerMeter, Newtons, NewtonsPerMeter, Pascals,
+    NewtonSecondsPerMeter, Newtons, NewtonsPerMeter, Pascals, Radians,
 };
 
 use crate::rig::{Rig, along, cuboid, cylinder};
@@ -39,6 +39,8 @@ pub(super) const TYRE: &str = "265/70R16";
 const WHEEL: f64 = 28.0;
 /// The steering rack's mass, kg, its stroke either way, m, and how stiffly its box holds it, N/m and N·s/m (estimates).
 const RACK: (f64, f64, f64, f64) = (6.0, 0.075, 4.0e5, 4.0e3);
+/// The lean its tyres' roll on their crowns is read at, rad: what a wheel leans in a few centimetres of travel.
+const LEAN: f64 = 0.02;
 
 #[cfg(test)]
 pub(super) mod tests;
@@ -105,7 +107,8 @@ impl Car {
         }
         let rim = size.rim / 2.0;
         let radius = rolling_radius(size.free, Meters::new(0.02), rim, size.construction);
-        let turning = joints.iter().map(|&hub| Wheel { hub, radius }).collect();
+        let crown = size.crown().lateral_load(Radians::new(LEAN), Meters::new(0.02)).centre / LEAN;
+        let turning = joints.iter().map(|&hub| Wheel { hub, radius, crown }).collect();
         let vehicle = Vehicle { frame, wheels: turning, held: Vec::new() };
         Some(Self { world, frame, vehicle, tyres, reduced: None, rack: rack.map(|(_, slide)| slide) })
     }

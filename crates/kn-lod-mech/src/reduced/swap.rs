@@ -83,7 +83,8 @@ impl ReducedTree {
                 let (z, rate) = moves.get(t.by).copied().unwrap_or((t.from, 0.0));
                 force -= t.stiffness * (z - t.from) + t.damping * rate;
             }
-            force += s.side(world, &frame) * s.bend.at(z);
+            let [side, up] = s.loads(world, &frame);
+            force += side * s.bend.at(z) + up * s.rolls.at(z);
             let stiffness = kn_math::det::max(s.push.fall(z), SOFTEST * s.stiffness);
             let least = FELT * 0.01 * s.stiffness;
             let was = world.external_row_position(*row).map_or(0.0, |x| -*set * x);
@@ -186,11 +187,12 @@ impl Strut {
         ExternalKind::Compliant { stiffness, damping: self.damping, position: -force / stiffness, least, most }
     }
 
-    /// How hard its wheel pushed it across the vehicle over the last step, N, by its hinge's load along its axle, which
-    /// the wheel's turning does not turn.
-    fn side(&self, world: &World, frame: &Pose) -> f64 {
-        let Some((load, at)) = world.joint_load(self.hub).zip(world.joint_frame(self.hub)) else { return 0.0 };
-        load.force.x * (at.rotation * DVec3::X).dot(frame.rotation * self.across)
+    /// How hard its wheel pushed it across the vehicle and up over the last step, N: across by its hinge's load along its axle,
+    /// which the wheel's turning does not turn.
+    fn loads(&self, world: &World, frame: &Pose) -> [f64; 2] {
+        let Some((load, at)) = world.joint_load(self.hub).zip(world.joint_frame(self.hub)) else { return [0.0; 2] };
+        let across = load.force.x * (at.rotation * DVec3::X).dot(frame.rotation * self.across);
+        [across, (at.rotation * load.force).dot(frame.rotation * self.above)]
     }
 
     /// Its wheel's travel and how fast it goes, by its slide.
