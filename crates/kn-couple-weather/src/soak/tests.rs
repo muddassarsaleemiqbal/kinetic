@@ -19,6 +19,7 @@ fn day(sun: DVec3, light: [f64; 3], longwave: f64, air: f64, wind: f64) -> Day {
         ),
         longwave: FLUX(longwave),
         air: (Kelvin::new(air).unwrap(), DVec3::X * wind),
+        vapour: Pascals::new(494.0),
         ground: (Kelvin::new(air).unwrap(), 0.0),
     }
 }

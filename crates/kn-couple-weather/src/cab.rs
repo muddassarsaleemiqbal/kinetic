@@ -10,19 +10,28 @@
 //!   `(C_d A / 3) √(g H ΔT / T)` with `C_d` 0.61, whichever is more (BS 5925:1991, tables 9 and 10).
 //! - **The blower,** through the heater's core: a cross-flow exchanger (`kn_net::heat::effectiveness`) between the coolant and the day's air.
 //!
+//! What its people breathe and sweat out, and the day's own damp, it holds until that air is changed or its glass falls under its dew point and mists over
+//! ([`mist`]). The sun through its glass falls on them too ([`Cab::sunned`]).
+//!
 //! [`CabSpec::PICKUP`]'s sizes are an ordinary double cab's and its inside films ISO 6946:2017's still-air ones: estimates. A shut car's air stands about 22 K over
 //! the day's after an hour in the sun, four fifths of it in the first half (C. McLaren, J. Null and J. Quinn, "Heat stress from enclosed vehicles",
 //! *Pediatrics* 116(1), 2005), which its test holds it to.
+
+use core::f64::consts::FRAC_PI_2;
 
 use kn_math::{DQuat, DVec3, det};
 use kn_net::heat::{Conductance, HeatCapacity, HeatSource, Outside, Sky, effectiveness};
 use kn_net::{Domain, Handle, Network, Node};
 use kn_units::{
-    CubicMetersPerSecond, JoulesPerKelvin, Kelvin, MetersPerSecond, Seconds, SquareMeters, Watts, WattsPerKelvin,
-    WattsPerSquareMeter,
+    CubicMetersPerSecond, JoulesPerKelvin, Kelvin, KilogramsPerSquareMeter, MetersPerSecond, Pascals, Seconds,
+    SquareMeters, Watts, WattsPerKelvin, WattsPerSquareMeter,
 };
 
 use crate::soak::{Day, Panel, Soaked};
+
+mod mist;
+
+use mist::Damp;
 
 /// The longest step of its network, s.
 const STEP: f64 = 10.0;
@@ -93,10 +102,15 @@ pub struct Controls {
 pub struct Within {
     /// The air's temperature.
     pub air: Kelvin,
-    /// The mean temperature of the glass, the lining and the trim, by their areas: what a body in there radiates to.
+    /// The mean temperature of the glass, the lining and the trim, by their areas, and as much more as the sun on someone in there is worth: what a
+    /// body in there radiates to.
     pub radiant: Kelvin,
     /// How fast the air moves past someone in it.
     pub speed: MetersPerSecond,
+    /// The air's relative humidity, 0 to 1.
+    pub humidity: f64,
+    /// The mist, or below freezing the frost, on the inside of its glass, and the share of the view through that which is clear, 0 to 1.
+    pub mist: (KilogramsPerSquareMeter, f64),
 }
 
 /// A cab.
@@ -111,6 +125,11 @@ pub struct Cab {
     people: Handle<HeatSource>,
     set: Controls,
     drawn: Watts,
+    damp: Damp,
+    /// The heat its mist gives the glass as it settles, or takes as it goes.
+    settles: Handle<HeatSource>,
+    /// What the sun on someone in it is worth in the warmth of the walls round them, K.
+    sunned: f64,
 }
 
 /// Air at `air` carrying `ua` for each kelvin.
@@ -136,6 +155,7 @@ impl Cab {
         net.add(Conductance::new(trim, glass, WattsPerKelvin::new(glow)));
         let ways = [vents, 0.0].map(|ua| net.add(Outside::new(air, SquareMeters::new(0.0), 0.0, through(start, ua))));
         let people = net.add(HeatSource::new(air));
+        let settles = net.add(HeatSource::new(glass));
         let mut outside = Soaked::new(&mut net, Some(trim));
         for (faces, area) in spec.panes {
             let [passes, takes, emits] = spec.glass;
@@ -145,7 +165,8 @@ impl Cab {
         let [area, takes, emits] = spec.roof;
         let top = Panel { faces: DVec3::Y, area: SquareMeters::new(area), takes, emits, passes: 0.0 };
         outside.panel(&mut net, roof, top, start);
-        Self { spec, net, outside, parts, ways, people, set: Controls::default(), drawn: Watts::new(0.0) }
+        let (set, drawn, damp) = (Controls::default(), Watts::new(0.0), Damp::default());
+        Self { spec, net, outside, parts, ways, people, set, drawn, damp, settles, sunned: 0.0 }
     }
 
     /// How it is set.
@@ -190,11 +211,60 @@ impl Cab {
         }
         self.outside.stand(&mut self.net, (rotation, v), day);
         let steps = (dt.value() / STEP).ceil().max(1.0);
+        let step = Seconds::new(dt.value() / steps);
+        let leaks = mist::leaks((wind - v).length()) * self.volume();
+        let fresh = (changed + leaks + blown / AIR, day.vapour);
         let mut left = steps;
         while left > 0.0 {
             left -= 1.0;
-            let _ = self.net.step(Seconds::new(dt.value() / steps));
+            let _ = self.net.step(step);
+            self.breathe(fresh, step);
         }
+        self.sunned = if self.outside.indoors { 0.0 } else { self.sun(day, rotation) };
+    }
+
+    /// The air it holds, m³.
+    fn volume(&self) -> f64 {
+        let [.., air] = self.spec.holds;
+        air / AIR
+    }
+
+    /// `dt` of `fresh` air through it, m³/s with its vapour, and of its people's breath, on glass as warm as it is now.
+    fn breathe(&mut self, (fresh, vapour): (f64, Pascals), dt: Seconds) {
+        let [glass, ..] = self.parts;
+        let glass = self.net.get(glass).map_or(Kelvin::STANDARD_AMBIENT, HeatCapacity::temperature);
+        let [film, ..] = self.spec.takes;
+        let room = mist::Room { volume: self.volume(), glass, film, area: self.panes() };
+        let settled = self.damp.step(&room, (fresh, vapour), self.set.people, dt);
+        if let Some(settles) = self.net.get_mut(self.settles) {
+            settles.power = settled;
+        }
+    }
+
+    /// The area of its glass, m².
+    fn panes(&self) -> f64 {
+        self.spec.panes.iter().map(|(_, area)| area).sum()
+    }
+
+    /// What the sun of `day` on someone in it is worth, K of the walls round them: ASHRAE Standard 55's SolarCal (E. Arens and others, "Modeling the
+    /// comfort effects of short-wave solar radiation indoors", *Building and Environment* 88, 2015), `(f_p f_b I_n + ½ f_s I_d) τ (α / 0.95) / h_r`, in clothes that
+    /// take in 0.7 of it. A seated body shows the sun `f_p` of itself, that standard's table by the sun's height and meaned round him within a tenth of
+    /// itself: 0.27 at the horizon, 0.18 overhead. The roof shades him from as much of the sun as it takes of what comes at the cab, and the
+    /// sky he sees is the glass's share of the walls round him.
+    fn sun(&self, day: &Day, rotation: DQuat) -> f64 {
+        const TAKES: f64 = 0.7 / 0.95;
+        const GLOWS: f64 = 6.0;
+        let (sun, high) = day.sun;
+        let light = day.sunlight.0;
+        let [passes, ..] = self.spec.glass;
+        let [roof, ..] = self.spec.roof;
+        let glass: f64 =
+            self.spec.panes.iter().map(|(faces, area)| area * (rotation * faces.normalize()).dot(sun).max(0.0)).sum();
+        let shade = roof * (rotation * DVec3::Y).dot(sun).max(0.0);
+        let beam = if high > 0.0 { light.direct.value() * glass / (glass + shade).max(1e-6) } else { 0.0 };
+        let shows = 0.271 - 0.094 * det::asin(high.clamp(0.0, 1.0)) / FRAC_PI_2;
+        let sky = self.panes() / (self.panes() + 3.0 * roof);
+        (shows * beam + 0.5 * sky * light.diffuse.value()) * passes * TAKES / GLOWS
     }
 
     /// The heat its heater took out of the coolant over the last step, for the engine's own network.
@@ -208,7 +278,7 @@ impl Cab {
     pub fn within(&self) -> Within {
         let at = |h: Handle<HeatCapacity>| self.net.get(h).map_or(Kelvin::STANDARD_AMBIENT, HeatCapacity::temperature);
         let [glass, roof, trim, air] = self.parts.map(at);
-        let panes: f64 = self.spec.panes.iter().map(|(_, area)| area).sum();
+        let panes = self.panes();
         let [lining, ..] = self.spec.roof;
         // The dash, the seats, the doors' trim and the floor: twice the roof.
         let areas = [panes, lining, 2.0 * lining];
@@ -216,8 +286,10 @@ impl Cab {
         let mean = [glass, roof, trim].iter().zip(areas).map(|(t, a)| t.value() * a).sum::<f64>() / whole;
         Within {
             air,
-            radiant: Kelvin::new(mean).unwrap_or(air),
+            radiant: Kelvin::new(mean + self.sunned).unwrap_or(air),
             speed: MetersPerSecond::new((self.set.blower.value().max(0.0) / SPREAD).max(0.1)),
+            humidity: self.damp.humidity(air),
+            mist: (KilogramsPerSquareMeter::new(self.damp.mist), self.damp.clear()),
         }
     }
 
@@ -226,7 +298,11 @@ impl Cab {
     /// # Errors
     /// Where its network cannot be written.
     pub fn save(&self) -> Result<Vec<u8>, String> {
-        self.net.save().map_err(|e| format!("saving a cab's heat: {e}"))
+        let mut bytes = self.net.save().map_err(|e| format!("saving a cab's heat: {e}"))?;
+        for value in [self.damp.held, self.damp.mist, self.sunned] {
+            bytes.extend_from_slice(&value.to_le_bytes());
+        }
+        Ok(bytes)
     }
 
     /// Goes on from [`Self::save`]'s bytes, set as `set` was then.
@@ -234,8 +310,13 @@ impl Cab {
     /// # Errors
     /// Where they are not a cab's of its make.
     pub fn load(&mut self, bytes: &[u8], set: Controls) -> Result<(), String> {
+        let short = || "loading a cab: its bytes are cut short".to_owned();
+        let (net, rest) = bytes.split_last_chunk::<24>().ok_or_else(short)?;
+        let mut own = rest.as_chunks::<8>().0.iter().map(|b| f64::from_le_bytes(*b));
+        let mut next = || own.next().ok_or_else(short);
+        (self.damp.held, self.damp.mist, self.sunned) = (next()?, next()?, next()?);
         self.set = set;
-        self.net.load(bytes).map_err(|e| format!("loading a cab's heat: {e}"))
+        self.net.load(net).map_err(|e| format!("loading a cab's heat: {e}"))
     }
 }
 

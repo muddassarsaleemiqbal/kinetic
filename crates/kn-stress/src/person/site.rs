@@ -227,6 +227,12 @@ impl Party {
         self.heated = Some(Heated::new());
     }
 
+    /// The breath on the inside of the heated cab's glass, g/m², and the share of the view that is clear of it.
+    #[must_use]
+    pub fn cab_mist(&self) -> Option<(f64, f64)> {
+        self.heated.as_ref().map(Heated::mist)
+    }
+
     /// What the seated ones sit in, where their cab has a climate of its own.
     #[must_use]
     pub fn cab_air(&self) -> Option<Surroundings> {

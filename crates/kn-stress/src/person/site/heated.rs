@@ -6,6 +6,7 @@ use kn_math::{DQuat, DVec3};
 use kn_person::physio::thermal::{Medium, Surroundings};
 use kn_units::{CubicMetersPerSecond, Kelvin, Seconds, WattsPerKelvin, WattsPerSquareMeter};
 use kn_weather_radiation::Irradiance;
+use kn_weather_radiation::moist::vapour;
 
 /// The gale, °C and m/s (PER-16), and the longwave of its overcast sky, W/m²: a black body's at −10 °C less a little.
 const COLD: f64 = -10.0;
@@ -15,8 +16,8 @@ const SKY: f64 = 250.0;
 const COOLANT: f64 = 85.0;
 const CARRIES: f64 = 600.0;
 const BLOWER: f64 = 0.05;
-/// The humidity of gale air warmed by 30 K: a tenth of what it was.
-const DRY: f64 = 0.2;
+/// The gale air's humidity.
+const HUMID: f64 = 0.8;
 
 fn celsius(t: f64) -> Kelvin {
     Kelvin::from_celsius(t).unwrap_or(Kelvin::STANDARD_AMBIENT)
@@ -30,6 +31,7 @@ fn gale() -> Day {
         sunlight: (Irradiance::default(), none),
         longwave: WattsPerSquareMeter::new(SKY),
         air: (celsius(COLD), DVec3::X * WIND),
+        vapour: vapour(celsius(COLD), HUMID),
         ground: (celsius(COLD), 0.2),
     }
 }
@@ -62,8 +64,14 @@ impl Heated {
             temperature: within.air,
             radiant: within.radiant,
             air_speed: within.speed,
-            humidity: DRY,
+            humidity: within.humidity,
         }
+    }
+
+    /// The mist or frost of its driver's breath on the inside of its glass, g/m², and the share of the view that is clear of it.
+    pub fn mist(&self) -> (f64, f64) {
+        let (lies, clear) = self.0.within().mist;
+        (1e3 * lies.value(), clear)
     }
 
     pub fn save(&self) -> Result<Vec<u8>, String> {

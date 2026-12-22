@@ -204,7 +204,8 @@ fn day(weather: &WeatherWorld, at: (Meters, Meters), now: Seconds) -> Option<Day
     let sample = weather.weather(at.0, at.1)?;
     let light = weather.light(now, at.0, at.1, weather.height(at.0, at.1)?)?;
     let wind = MetersPerSecond::new(sample.wind.speed().value() * TWO_METRE);
-    Some(Day::of(&light, (sample.temperature, DVec3::X * wind.value()), (sample.temperature, GROUND)))
+    let vapour = weather.around(now, at.0, at.1)?.vapour;
+    Some(Day::of(&light, (sample.temperature, DVec3::X * wind.value()), vapour, (sample.temperature, GROUND)))
 }
 
 impl Yard {
@@ -256,7 +257,7 @@ impl Yard {
         self.pass(&out, dt);
         self.bake(weather, now, dt);
         self.hail(weather, now, dt);
-        self.fittings.stand(weather, now, dt, self.at);
+        self.fittings.stand(weather, now, dt, (self.at, &self.cabs[0].within()));
         if let Some(sample) = weather.weather(self.at.0, self.at.1) {
             for (n, span) in (0..).zip(&mut self.line) {
                 let _ = span.stand(n, &sample, Amps::ZERO, dt);

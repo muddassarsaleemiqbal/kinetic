@@ -1,6 +1,7 @@
 use kn_math::{DQuat, DVec3};
 use kn_units::{CubicMetersPerSecond, Kelvin, Seconds, SquareMeters, WattsPerKelvin, WattsPerSquareMeter};
 use kn_weather_radiation::Irradiance;
+use kn_weather_radiation::moist::vapour;
 
 use super::{Cab, CabSpec, Controls};
 use crate::soak::Day;
@@ -18,6 +19,7 @@ fn day(air: f64, wind: f64, light: [f64; 3], longwave: f64) -> Day {
         sunlight: (Irradiance { global, direct, diffuse }, WattsPerSquareMeter::new(1_325.0)),
         longwave: WattsPerSquareMeter::new(longwave),
         air: (celsius(air), DVec3::X * wind),
+        vapour: vapour(celsius(air), 0.9),
         ground: (celsius(air), 0.2),
     }
 }
@@ -66,4 +68,44 @@ fn a_heater_warms_a_cab_off_the_engines_coolant() {
     let [ten] = rises(&night, CabSpec::PICKUP, on, [10.0]);
     let [ajar] = rises(&night, CabSpec::PICKUP, Controls { open: SquareMeters::new(1.0), ..on }, [10.0]);
     assert!(ten > 25.0 && ajar < 0.6 * ten, "{ten} K, and {ajar} K with a door open");
+}
+
+/// By hand: a driver in a shut cab on a still night at 0 °C breathes out 45 W of vapour, 64.8 g an hour. The cab's air, 3.6 kg changed once an hour, carries
+/// off 1.5 g/kg over the night's, 5 g, and holds as much; the other 54 g lie on its 3.1 m² of glass, 17.4 g/m², and nobody sees out past them. The heater on
+/// full takes over half of that off in ten minutes and the rest within twenty.
+#[test]
+fn a_shut_cab_mists_over_and_its_heater_clears_it() {
+    let night = day(0.0, 0.0, [0.0; 3], 315.0);
+    let mut cab = Cab::new(CabSpec::PICKUP, night.air.0);
+    cab.adjust(Controls { people: 1, ..Controls::default() });
+    cab.stand(&night, PARKED, Seconds::new(3_600.0));
+    let (lies, clear) = cab.within().mist;
+    assert!((lies.value() - 17.4e-3).abs() < 1.5e-3 && clear < 0.3, "{lies:?} {clear} {:?}", cab.within());
+    let on = Controls {
+        blower: CubicMetersPerSecond::new(0.08),
+        coolant: Some((celsius(85.0), WattsPerKelvin::new(600.0))),
+        people: 1,
+        ..Controls::default()
+    };
+    cab.adjust(on);
+    let saved = cab.save().unwrap();
+    cab.stand(&night, PARKED, Seconds::new(600.0));
+    let after = cab.within();
+    assert!(after.mist.0 < lies * 0.5 && after.humidity < 0.2, "{after:?}");
+    let mut again = Cab::new(CabSpec::PICKUP, night.air.0);
+    again.load(&saved, on).unwrap();
+    again.stand(&night, PARKED, Seconds::new(600.0));
+    assert_eq!(again.within(), after);
+    cab.stand(&night, PARKED, Seconds::new(600.0));
+    assert!(cab.within().mist.1 > 0.999, "{:?}", cab.within());
+}
+
+/// By hand, the sun 60° up and off its right front: 1.30 m² of glass and 1.91 m² of roof stand in its way, so 0.404 of 870 W/m² reaches the driver, who shows it
+/// 0.208 of himself; and he sees 110 W/m² of sky through 0.32 of what is round him. `(0.208 · 352 + ½ · 0.32 · 110) · 0.51 · 0.737 / 6` = 5.7 K.
+#[test]
+fn the_sun_through_the_glass_warms_its_driver() {
+    let sunny = day(30.0, 1.5, [870.0, 110.0, 850.0], 370.0);
+    let cab = Cab::new(CabSpec::PICKUP, sunny.air.0);
+    let worth = cab.sun(&sunny, DQuat::IDENTITY);
+    assert!((worth - 5.7).abs() < 0.05, "{worth} K");
 }

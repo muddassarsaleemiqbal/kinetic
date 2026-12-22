@@ -25396,7 +25396,7 @@ one pushes its cart with 980 N. A burst hose is this jet on the hose's last body
   22 K and 0.8 McLaren, Null and Quinn (2005) measured. The dash's share of the air's heat and the lining's are estimates.
 - The person lab's comfort bench puts its cab in PER-16's gale, stone cold, with the heater on: the driver's body reads that cab's air, walls and draught, where
   every seated person sat in still air at 20 °C.
-- **Left:** the sun on a seated body, the air's own moisture and the windscreen's mist, and the air conditioner, which the catalogue puts in phase 2.
+- **Left:** the air conditioner, which the catalogue puts in phase 2; the sun on a seated body and the air's own moisture are in §729.
 
 ## 726. Haze, and the snow a gale lifts, in how far one can see (plan 1.32, `weather-synoptic.md` §4)
 
@@ -25430,3 +25430,17 @@ saturated bank piled up as if it were dry. Only the bucket's mouth read the wet 
 **Checks.** 0.8 m³ of silt settles at 30° dry, wakes as its ground soaks and settles again at 9° to 12.5° with every tick kept; at 0.6 m deep its angle is 20.65° by hand.
 
 **Left.** Loose sand's damp strength (it still lies at its own angle), and frost holding a loose heap as it froze.
+
+## 729. Breath mists a cab's glass, its heater clears it, and the sun falls on its driver (plan 1.32, `weather-radiation.md` §3.3, `look-machines-people.md` §2)
+
+- **The air's water.** A cab holds what its people breathe and sweat out (45 W of vapour each) and the day's own damp until fresh air carries it off: a shut one changes its air once an
+  hour standing and up to 6.6 times at 72 mph (Ott, Klepeis and Switzer 2008), past what is open or blown in. `Within::humidity` is its air's.
+- **The mist.** Glass under that air's dew point takes water from it as fast as it takes its heat, by the analogy of heat and mass transfer, and gives it back when it is warmer;
+  below freezing it is frost. `Within::mist` is what lies there and how much of the view is clear of it, for drops 30 µm across, an estimate. The heat it settles with goes to the glass.
+- **The sun on a driver** is worth so many kelvin of the walls round them, by ASHRAE 55's SolarCal (Arens and others 2015), and is in `Within::radiant`.
+- **Who reads it.** The person lab's cab in the gale frosts over with its driver's breath and clears as it warms, and the driver's body reads that air's humidity. The weather lab's
+  parked pickup has its own shut cab's air behind its windscreen (§696's `Screen`), where it had the day's.
+
+**Checks,** by hand: an hour's breath leaves 17.4 g/m² on a shut cab's glass at 0 °C, gone within twenty minutes of the heater; the summer sun 60° up is worth 5.7 K.
+
+**Left:** the glass is one temperature all over, so a demister does not clear the windscreen before the sides; wet clothes and snow on boots; the air conditioner (phase 2).

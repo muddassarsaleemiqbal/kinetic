@@ -8,7 +8,7 @@
 use kn_math::{DQuat, DVec3};
 use kn_net::heat::{HeatSource, Outside, Sky};
 use kn_net::{Domain, Handle, Network, Node};
-use kn_units::{Kelvin, MetersPerSecond, Radians, SquareMeters, Watts, WattsPerKelvin, WattsPerSquareMeter};
+use kn_units::{Kelvin, MetersPerSecond, Pascals, Radians, SquareMeters, Watts, WattsPerKelvin, WattsPerSquareMeter};
 use kn_weather::world::Light;
 use kn_weather_radiation::air::extraterrestrial;
 use kn_weather_radiation::ground::convection;
@@ -26,19 +26,22 @@ pub struct Day {
     pub longwave: WattsPerSquareMeter,
     /// The air's temperature and its wind, m/s.
     pub air: (Kelvin, DVec3),
+    /// The water vapour in that air.
+    pub vapour: Pascals,
     /// The ground's temperature and the share of sunlight it throws back.
     pub ground: (Kelvin, f64),
 }
 
 impl Day {
-    /// The day `light` makes, in air `air` over ground `ground`.
+    /// The day `light` makes, in air `air` with `vapour` in it, over ground `ground`.
     #[must_use]
-    pub fn of(light: &Light, air: (Kelvin, DVec3), ground: (Kelvin, f64)) -> Self {
+    pub fn of(light: &Light, air: (Kelvin, DVec3), vapour: Pascals, ground: (Kelvin, f64)) -> Self {
         Self {
             sun: (DVec3::from_array(light.sun.direction()), light.sun.cos_zenith()),
             sunlight: (light.sunlight, extraterrestrial(light.sun.day_of_year())),
             longwave: light.longwave,
             air,
+            vapour,
             ground,
         }
     }

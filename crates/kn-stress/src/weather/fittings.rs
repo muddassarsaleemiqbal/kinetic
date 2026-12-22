@@ -2,6 +2,7 @@
 //! the air filters of its two pickups in the open. The black one stands parked and cold; the white one has its engine running, its
 //! demister on, its wipers going and its filter drawing what a motorway drive draws, driven into the weather at that speed.
 
+use kn_couple_weather::cab::Within;
 use kn_couple_weather::screen::Meets;
 use kn_couple_weather::{Screen, WetFilter, Wiper};
 use kn_net::dc::{Panel, PanelSpec};
@@ -80,10 +81,10 @@ impl Car {
         Self { glass: Screen::new(RAKE, air), filter: WetFilter::pickup(), wiper: runs.then(Wiper::pickup) }
     }
 
-    /// `dt` in the weather it `meets`.
-    fn stand(&mut self, meets: &Meets, weather: &Sample, dt: Seconds) {
+    /// `dt` in the weather it `meets`, its parked cab as warm as `cab` has it.
+    fn stand(&mut self, meets: &Meets, weather: &Sample, cab: &Within, dt: Seconds) {
         let Some(wiper) = &mut self.wiper else {
-            self.glass.set_cab(meets.around.air, false);
+            self.glass.set_cab(cab.air, false);
             self.glass.step(meets, dt);
             return;
         };
@@ -131,13 +132,19 @@ impl Fittings {
         }
     }
 
-    /// `dt` up to `now` under `weather` at `at` on the map.
-    pub(super) fn stand(&mut self, weather: &WeatherWorld, now: Seconds, dt: Seconds, at: (Meters, Meters)) {
+    /// `dt` up to `now` under `weather` at `at` on the map, the parked pickup's cab as `cab` has it.
+    pub(super) fn stand(
+        &mut self,
+        weather: &WeatherWorld,
+        now: Seconds,
+        dt: Seconds,
+        (at, cab): ((Meters, Meters), &Within),
+    ) {
         let (Some(sample), Some(around)) = (weather.weather(at.0, at.1), weather.around(now, at.0, at.1)) else {
             return;
         };
         for (car, speed) in self.cars.iter_mut().zip([MetersPerSecond::new(0.0), DRIVES.0]) {
-            car.stand(&Meets { around, falls: (sample.kind, sample.rate), speed }, &sample, dt);
+            car.stand(&Meets { around, falls: (sample.kind, sample.rate), speed }, &sample, cab, dt);
         }
         let snowy = weather.cover(at.0, at.1).is_some_and(|c| c.snow.water.value() > 0.0);
         let light = weather.light(now, at.0, at.1, Meters::new(0.0));
