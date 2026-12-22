@@ -38,7 +38,10 @@ fn too_many_breakers_starve_them_all() {
         let r = s.reading();
         println!("{count}: {r:.2?}, {:.2} m³/min each", s.takes());
         assert!((least..most).contains(&r.line) && r.line < last, "{count}: {r:?}");
-        assert!((r.delivery.0 / (s.takes() * count as f64) - 1.0).abs() < 0.05, "{count}: {r:?}");
+        assert!(
+            (r.delivery.0 / (s.takes() * f64::from(u32::try_from(count).unwrap())) - 1.0).abs() < 0.05,
+            "{count}: {r:?}"
+        );
         last = r.line;
     }
     let r = s.reading();
