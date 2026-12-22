@@ -13,6 +13,10 @@
 //! **Hard ground only.** Soil under or ahead of a tyre gives way to it, so its cells stand no higher than the tyre's own
 //! floor in it, and it is the soil's laws that hold it (`super::press`).
 //!
+//! **From the side.** A lane whose ground stands higher under the wheel's middle than the rim could come down is no lane the
+//! tyre rolled up onto: it has slid against a kerb's side. The kerb bears on the sidewall there and pushes the wheel back
+//! square to its heading, low down, which is what trips a car over.
+//!
 //! **Walls.** A face up to four fifths of the wheel's radius over its lowest point is climbed. One higher stops it: it pushes
 //! the wheel back as far as the wheel's outline is into it.
 
@@ -40,6 +44,9 @@ pub(super) struct Wheel {
     pub right: DVec3,
     pub free: f64,
     pub half: Meters,
+    /// How wide its tyre is, m, and how far its rim comes down before it stands on its sidewalls.
+    pub width: f64,
+    pub travel: f64,
 }
 
 impl Wheel {
@@ -62,6 +69,8 @@ pub(super) struct Felt {
     pub road: Option<(f64, f64)>,
     /// How far the wheel is into a wall ahead, positive, or behind, negative, m.
     pub wall: f64,
+    /// How far a kerb is into its side, positive on its right, m, and how high the middle of what it bears on stands.
+    pub side: (f64, f64),
 }
 
 /// A stretch of a lane over one cell: from and to where along it, m from under the wheel's centre, and how high it stands
@@ -78,8 +87,13 @@ pub(super) fn felt(ground: &Ground, wheel: &Wheel, lanes: [f64; 4], (slopes, flo
     let cams = TandemCam::of(Meters::new(wheel.free), wheel.half);
     let lowest = wheel.centre.y - wheel.free;
     let (mut hard, mut low, mut high, mut wall) = (false, f64::INFINITY, f64::NEG_INFINITY, 0.0_f64);
+    let side = beside(ground, wheel, slopes);
     let mut rows = Vec::with_capacity(lanes.len());
     for lane in lanes {
+        // What it has slid against carries none of it.
+        if side.0 != 0.0 && steep(ground, wheel, lane, slopes) {
+            continue;
+        }
         let mut row = Vec::new();
         for (cell, from, to) in crossed_cells(wheel, lane, cams.reach()) {
             let mid = 0.5 * (from + to);
@@ -100,7 +114,7 @@ pub(super) fn felt(ground: &Ground, wheel: &Wheel, lanes: [f64; 4], (slopes, flo
         rows.push(row);
     }
     if !hard || high - low <= EVEN {
-        return Felt { road: None, wall };
+        return Felt { road: None, wall, side };
     }
     let (mut push, mut climb, mut count) = (0.0, 0.0, 0.0);
     for (height, slope) in rows.iter().filter_map(|row| cams.row(&profile(row))) {
@@ -108,7 +122,46 @@ pub(super) fn felt(ground: &Ground, wheel: &Wheel, lanes: [f64; 4], (slopes, flo
         (push, climb, count) = (push + pressed, climb + pressed * slope, count + 1.0);
     }
     let road = if push > 0.0 { (lowest + push / count, climb / push) } else { (lowest - wheel.free, 0.0) };
-    Felt { road: Some(road), wall }
+    Felt { road: Some(road), wall, side }
+}
+
+/// How high hard ground stands under `wheel`'s middle, `lane` to its right, over the field's slopes, m; nothing where it is
+/// soil.
+fn rock(ground: &Ground, wheel: &Wheel, lane: f64, across: f64) -> Option<f64> {
+    let at = wheel.centre + wheel.right * lane;
+    let cell = CellPos::under(Meters::new(at.x), Meters::new(at.z));
+    let height = i32::try_from(ground.solid_units(cell)).map_or(0.0, f64::from) * UNIT.value();
+    (soil_left(ground, cell).value() <= 0.0).then_some(height - across * lane)
+}
+
+/// Whether the ground `lane` to the right of `wheel`'s middle is hard and too high for the wheel to have rolled onto it.
+fn steep(ground: &Ground, wheel: &Wheel, lane: f64, [_, across]: [f64; 2]) -> bool {
+    let lowest = wheel.centre.y - wheel.free;
+    rock(ground, wheel, lane, across).is_some_and(|h| h > lowest + wheel.travel)
+}
+
+/// How far the side of a kerb is into `wheel`'s tyre, positive on its right, and how high it bears on it: the nearest steep
+/// ground to either side of its middle, where its middle itself is on lower ground.
+fn beside(ground: &Ground, wheel: &Wheel, slopes: [f64; 2]) -> (f64, f64) {
+    if steep(ground, wheel, 0.0, slopes) {
+        return (0.0, 0.0);
+    }
+    let lowest = wheel.centre.y - wheel.free;
+    let reach = 0.5 * wheel.width;
+    let across = Wheel { forward: wheel.right, ..*wheel };
+    let mut most = (0.0_f64, 0.0);
+    for (cell, from, to) in crossed_cells(&across, 0.0, reach) {
+        let mid = 0.5 * (from + to);
+        if !steep(ground, wheel, mid, slopes) {
+            continue;
+        }
+        let into = if from > 0.0 { reach - from } else { -(reach + to) };
+        if into.abs() > most.0.abs() {
+            let top = i32::try_from(ground.solid_units(cell)).map_or(0.0, f64::from) * UNIT.value();
+            most = (into, 0.5 * (lowest + top.min(wheel.centre.y)));
+        }
+    }
+    most
 }
 
 /// The cells the line `lane` to the right of `wheel` crosses within `reach` of it, each with where along it the line comes in

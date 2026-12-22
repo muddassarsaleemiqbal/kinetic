@@ -24701,9 +24701,29 @@ cliff.
 - **Walls:** a face over four fifths of the wheel's radius high pushes the wheel back along its heading by its own spring, as
   far as its outline is into it. The tenth of critical damping there is an estimate.
 
-Even ground goes the way it did, bit for bit. Left out: a kerb rubbed along or slid into sideways, which lifts the tyre and
-does not trip it; a rim bent by a wall; and the cams' constants are still not checked against Schmeitz's text (§174).
+Even ground goes the way it did, bit for bit. Left out: a kerb slid into sideways (§747); a rim bent by a wall; and the cams' constants are still not checked against Schmeitz's text (§174).
 
 **Test (TY-07).** The quarter car at 15 km/h over the terrain's kerb: 10.14 kN up and 5.87 back, against 10.19 and 5.40 for the
 same cams over an exact kerb at 100 kHz, the most in a step 1.9. It meets the kerb 26 cm before its middle does. Pushed at
 3 kN into a wall it stops squeezed on it by what 3 kN squeezes it.
+
+## 747. A kerb bears on a tyre's side, and trips a car over (`tyres.md` §5.1) (2026-12-22)
+
+**Context.** §746's cams climb what lies along the wheel's heading. A car sliding sideways into a kerb met it under one lane
+after another, each of which lifted the tyre as though it had rolled up, so no car was ever tripped by one.
+
+**Decision** (`tyre_rows/ground/ledge.rs`, `press.rs`).
+
+- **When it is a side:** hard ground within the tyre's width stands higher over the wheel's lowest point than its rim could
+  come down, while the ground under its middle does not. Lower than that, the sidewall folds and the tyre rides up on it. A
+  lane over such ground carries none of the wheel.
+- **The push:** square to the heading, by the tyre's own side stiffness as far as the kerb is into its side, and by the rim's
+  past a tenth of its width (an estimate of how far a sidewall bulges past its rim). It acts half way up what the kerb bears
+  on, so its moment about the car is the real one, and that is all that trips it.
+
+Left out: rubber rubbing on the kerb's face, which would help a rolling wheel climb it at a slant; the sidewall cut or the
+rim bent by it.
+
+**Tests.** Slid at 6 kN, a tyre rides up a 5 cm kerb and stops against a 15 cm one with 20 mm in its side. A pickup slid
+sideways on paving at 7 m/s leans 10.6° and stays up. Against a 15 cm kerb a stiff block of its size would need 5.70 m/s to
+turn over its tyres' edge, by hand; the pickup leans 27° and comes back at 0.8 of that, and rolls over at it and at 1.2.

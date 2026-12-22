@@ -20,7 +20,7 @@ use super::super::wheel::IDLE_NORMAL;
 use super::super::{ASPHALT_MODULUS, ASPHALT_POISSON, Around, Life, Plane, Road, RoadPoint, Soil, Tyre};
 use super::climb::climbed;
 use super::lanes::rested;
-use super::ledge::{Wheel, felt};
+use super::ledge::{Felt, Wheel, felt};
 use super::support::{carried, finished, soft};
 use crate::decks::{Laid, Tread as Shoe};
 
@@ -30,6 +30,8 @@ const NEW_TREAD: Tread = Tread::new(Meters::new(0.008), 1.0);
 /// The damping of a tyre squeezed on a wall, over critical for the mass its push would carry: an estimate, for its rubber's
 /// own loss and its tread's rubbing on the wall.
 const WALL_DAMPING: f64 = 0.1;
+/// How far a tyre's sidewall bulges past its rim, over its width: an estimate.
+const BULGE: f64 = 0.1;
 
 /// Water deeper than this stands on the road rather than in its texture, m (`tyres.md` §4.2: grooves drain freely below
 /// it).
@@ -74,9 +76,9 @@ pub struct GroundTyre {
     /// The load it has stood under over the last second or so, N (`crate::dig`).
     #[serde(default)]
     pub(super) bore: f64,
-    /// The row of a wall it is driven into (`super::ledge`), once it has met one.
+    /// The rows of a wall it is driven into and of a kerb against its side (`super::ledge`), once it has met one.
     #[serde(default)]
-    wall: Option<ExternalRowId>,
+    upright: [Option<ExternalRowId>; 2],
 }
 
 /// A road that is nowhere: the tyre's rows idle on it.
@@ -107,7 +109,7 @@ impl GroundTyre {
         let pose = world.pose(wheel).ok_or(JointError::NoSuchBody)?;
         let side = RowSide::Body { body: wheel, force: DVec3::X, point: pose.position, moment: DVec3::ZERO };
         let resist = world.add_external_row(&[side], ExternalKind::Bounded { cap: 0.0, slope: 0.0, rate: 0.0 })?;
-        Ok(Self { tyre, id, sub: 0, resist, way: 1.0, found: None, stood: None, bore: 0.0, wall: None })
+        Ok(Self { tyre, id, sub: 0, resist, way: 1.0, found: None, stood: None, bore: 0.0, upright: [None; 2] })
     }
 
     /// The tyre.
@@ -287,39 +289,52 @@ impl GroundTyre {
         let size = self.tyre.size;
         let nominal = size.spring.deflection(size.load.nominal_load, size.placard);
         let half = half_length(size.free, nominal, size.construction);
-        let rides = Wheel { centre, forward, right, free: size.free.value(), half };
+        let (width, travel) = (size.width.value(), size.spring.rim_travel.value());
+        let rides = Wheel { centre, forward, right, free: size.free.value(), half, width, travel };
         let lanes = [0, 1, 2, 3].map(|k| query.sample_offsets.get(k).map_or(0.0, |o| o.1.value()));
         let felt = felt(ground, &rides, lanes, (slopes, floor));
-        self.stops(world, &rides, felt.wall).then(|| felt.road.map(|road| rides.plane(road, slopes)))
+        self.stops(world, &rides, &felt).then(|| felt.road.map(|road| rides.plane(road, slopes)))
     }
 
-    /// Sets the row of the wall the wheel `rides` into by `into` (`super::ledge`): its tyre pushes back as hard as it does on
-    /// the road, squeezed as far. False if the world refused it.
-    fn stops(&mut self, world: &mut World, rides: &Wheel, into: f64) -> bool {
-        if into == 0.0 && self.wall.is_none() {
+    /// Sets the rows of the wall the wheel `rides` into and of the kerb against its side (`super::ledge`). The wall pushes it
+    /// back by its spring, as the road does; the kerb by its carcass's side stiffness, and by its rim past the sidewall's
+    /// bulge. False if the world refused one.
+    fn stops(&mut self, world: &mut World, rides: &Wheel, felt: &Felt) -> bool {
+        let spring = self.tyre.size.spring;
+        let pressure = Pascals::new(self.tyre.pressure);
+        let (into, (beside, bears)) = (felt.wall, felt.side);
+        let ahead = Meters::new(into.abs());
+        let firm = spring.stiffness(pressure) + if spring.bottomed(ahead) { spring.rim } else { 0.0 };
+        let wall = (firm, spring.force(ahead, pressure).value());
+        let wall = self.leans(world, 0, (rides.forward * -into.signum(), DVec3::ZERO), (into != 0.0).then_some(wall));
+        let past = beside.abs() - BULGE * rides.width;
+        let soft = self.tyre.stiffness.spring[1];
+        let kerb = (soft + if past > 0.0 { spring.rim } else { 0.0 }, soft * beside.abs() + spring.rim * past.max(0.0));
+        let low = DVec3::Y * (bears - rides.centre.y);
+        wall && self.leans(world, 1, (rides.right * -beside.signum(), low), (beside != 0.0).then_some(kerb))
+    }
+
+    /// Sets the wheel's row `k` against something upright, made where it first meets one: pushed along `way` at `low` from its
+    /// centre with a stiffness and by a load, or not at all.
+    fn leans(&mut self, world: &mut World, k: usize, (way, low): (DVec3, DVec3), push: Option<(f64, f64)>) -> bool {
+        let Some(slot) = self.upright.get_mut(k) else { return false };
+        if push.is_none() && slot.is_none() {
             return true;
         }
-        let side = [RowSide::Body {
-            body: self.tyre.wheel,
-            force: rides.forward * -into.signum(),
-            point: rides.centre,
-            moment: DVec3::ZERO,
-        }];
-        if self.wall.is_none() {
-            self.wall = world.add_external_row(&side, IDLE_NORMAL).ok();
+        let wheel = self.tyre.wheel;
+        let Some(point) = world.pose(wheel).map(|p| p.position) else { return false };
+        let side = [RowSide::Body { body: wheel, force: way, point, moment: low.cross(way) }];
+        if slot.is_none() {
+            *slot = world.add_external_row(&side, IDLE_NORMAL).ok();
         }
-        let Some(row) = self.wall else { return false };
-        let spring = self.tyre.size.spring;
-        let (pressure, depth) = (Pascals::new(self.tyre.pressure), Meters::new(into.abs()));
-        let stiffness = spring.stiffness(pressure) + if spring.bottomed(depth) { spring.rim } else { 0.0 };
-        let load = if into == 0.0 { 0.0 } else { spring.force(depth, pressure).value() };
-        let kind = ExternalKind::Compliant {
+        let Some(row) = *slot else { return false };
+        let kind = push.map_or(IDLE_NORMAL, |(stiffness, load)| ExternalKind::Compliant {
             stiffness,
             damping: 2.0 * WALL_DAMPING * libm::sqrt(stiffness * load / GRAVITY),
             position: -load / stiffness,
             least: 0.0,
-            most: if into == 0.0 { 0.0 } else { f64::INFINITY },
-        };
+            most: f64::INFINITY,
+        });
         world.set_external_row_sides(row, &side) && world.set_external_row(row, kind)
     }
 

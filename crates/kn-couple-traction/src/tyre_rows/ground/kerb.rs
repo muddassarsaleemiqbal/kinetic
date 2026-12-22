@@ -39,7 +39,7 @@ fn body(w: &mut World, mass: f64, pose: Pose) -> BodyId {
 
 /// TY-07's: 350 kg on 25 kN/m and 2.5 kN s/m over a 40 kg wheel, drawn at `speed` toward `kerbs`, each from its `x` to the
 /// next `units` of 40 µm high.
-fn quarter(speed: f64, kerbs: &[(f64, f64, i32)]) -> Quarter {
+fn quarter(speed: f64, kerbs: &[(f64, f64, i32)], axle: DVec3) -> Quarter {
     let mut terrain = Terrain::new(MacroMap::flat(0, Strata::new(&[])));
     let mut commits = Vec::new();
     for cx in -8_i32..80 {
@@ -71,8 +71,8 @@ fn quarter(speed: f64, kerbs: &[(f64, f64, i32)]) -> Quarter {
     let sag = 350.0 * 9.806_65 / k;
     let strut = JointDesc { anchor_child: DVec3::Y * -sag, ..joint(slide, DVec3::Y) }.with_compliance(spring);
     w.add_joint(sprung, hub, &strut).unwrap();
-    let turns = w.add_joint(hub, wheel, &joint(JointKind::Hinge { limits: None }, DVec3::Z)).unwrap();
-    let tyre = GroundTyre::new(&mut w, (wheel, turns, 1), DVec3::Z, size, size.placard).unwrap();
+    let turns = w.add_joint(hub, wheel, &joint(JointKind::Hinge { limits: None }, axle)).unwrap();
+    let tyre = GroundTyre::new(&mut w, (wheel, turns, 1), axle, size, size.placard).unwrap();
     let side = [RowSide::Body { body: sled, force: DVec3::X, point: centre, moment: DVec3::ZERO }];
     let drawn = w.add_external_row(&side, ExternalKind::Bounded { cap: 1e7, slope: 0.0, rate: speed }).unwrap();
     Quarter { world: w, terrain, wheel, tyre, drawn }
@@ -134,7 +134,7 @@ fn by_hand(speed: f64, (at, high): (f64, f64)) -> [f64; 2] {
 #[test]
 fn ty07_a_tyre_climbs_a_kerb_as_its_contour_meets_it() {
     let speed = 15.0 / 3.6;
-    let mut q = quarter(speed, &[(8.0, 9.5, 2_500)]);
+    let mut q = quarter(speed, &[(8.0, 9.5, 2_500)], DVec3::Z);
     let (mut most, mut jump, mut was, mut met) = ([0.0_f64; 2], 0.0_f64, None, None);
     while q.at().x < 11.5 {
         q.step();
@@ -171,7 +171,7 @@ fn ty07_a_tyre_climbs_a_kerb_as_its_contour_meets_it() {
 /// takes in its stride.
 #[test]
 fn a_wall_stops_a_tyre() {
-    let mut q = quarter(2.0, &[(3.0, 9.5, 15_000)]);
+    let mut q = quarter(2.0, &[(3.0, 9.5, 15_000)], DVec3::Z);
     assert!(q.world.set_external_row(q.drawn, ExternalKind::Bounded { cap: 3e3, slope: 0.0, rate: 2.0 }));
     for _ in 0..1_440 {
         q.step();
@@ -182,4 +182,23 @@ fn a_wall_stops_a_tyre() {
     let size = *q.tyre.tyre().size();
     let squeezed = size.spring.deflection(Newtons::new(3e3), size.placard).value();
     assert!((3.0 - at.x - (size.free.value() - squeezed)).abs() < 2e-3 && speed < 1e-3, "{at} at {speed}");
+}
+
+/// Slid sideways at a 15 cm kerb it stops with its side against it, still on the road, pushed back low down; a 5 cm one it
+/// rides up onto.
+#[test]
+fn a_kerb_stops_a_tyre_sliding_into_it_sideways() {
+    let slid = |high: i32| {
+        let mut q = quarter(1.0, &[(3.0, 9.5, high)], DVec3::X);
+        assert!(q.world.set_external_row(q.drawn, ExternalKind::Bounded { cap: 6e3, slope: 0.0, rate: 1.0 }));
+        for _ in 0..1_440 {
+            q.step();
+        }
+        (q.at(), q.world.velocity(q.wheel).unwrap().0.length(), *q.tyre.tyre().size())
+    };
+    let ((on, _, size), (stopped, speed, _)) = (slid(1_250), slid(3_750));
+    println!("5 cm: {on:.3}; 15 cm: {stopped:.4} at {speed:.5} m/s");
+    assert!(on.x > 3.5 && on.y > 0.33, "{on}");
+    let gap = 3.0 - stopped.x - 0.5 * size.width.value();
+    assert!((-0.03..0.0).contains(&gap) && speed < 1e-3 && stopped.y < 0.305, "{gap} {stopped} {speed}");
 }

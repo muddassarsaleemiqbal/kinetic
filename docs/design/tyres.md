@@ -427,6 +427,7 @@ kerb's vertical face: a 10 cm kerb becomes a 38° ramp, and Schmeitz's tandem ca
 spacing. `PatchQuery` therefore also returns the road's edge geometry from the world's road meshes
 (`world-roads.md`): kerbs, steps and slab edges as line features, sampled finely near the edge. TY-07 uses them.
 *As built* (`decisions.md` §746): in the world a face is told from a slope by the cells beside it, and stands on their border.
+A kerb slid into sideways bears on the tyre's side and can trip the car (§747).
 
 ### 5.2 Soft ground through the terrain seam
 
