@@ -34,6 +34,7 @@ impl Terrain {
             (0..PATCH_CELLS).flat_map(|dz| (0..PATCH_CELLS).map(move |dx| CellPos::new(origin.x + dx, origin.z + dz)))
         {
             let taken = self.world.take_loose(cell, SoilKind::Snow, most);
+            self.thawed += u64::from(taken);
             if taken > 0
                 && let Some(patch) = self.world.patch_mut(key)
             {
@@ -43,6 +44,12 @@ impl Terrain {
                 patch.set_puddle_nm(cell, stood.saturating_add(nanometres(water, Seconds::new(1.0))));
             }
         }
+    }
+
+    /// The snow [`Self::thaw`] has melted so far, ticks: what the ground's account of its soil is short of it by.
+    #[must_use]
+    pub const fn thawed(&self) -> u64 {
+        self.thawed
     }
 
     /// The soil on top of `cell` and how many ticks of it [`Self::wash`] can take at once; `None` on bedrock and on frozen

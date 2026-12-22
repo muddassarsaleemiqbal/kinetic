@@ -143,7 +143,7 @@ pub struct Commit {
 }
 
 /// A terrain save: the step count, the world's save, the cut soil, the weather ticks run and their remembered weather.
-type Saved = (u64, Vec<u8>, Vec<(u32, Ledger)>, u64, Vec<(Weather, Seconds)>);
+type Saved = (u64, Vec<u8>, Vec<(u32, Ledger)>, u64, Vec<(Weather, Seconds)>, u64);
 
 /// What one step did.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -170,13 +170,15 @@ pub struct Terrain {
     /// The weather of the last ticks, oldest first, back to the earliest a region put away has missed (streaming's
     /// catch-up, `terrain.md` §2.5); empty while no region is away.
     pub(super) history: Vec<(Weather, Seconds)>,
+    /// The loose snow [`Self::thaw`] has melted, ticks.
+    pub(super) thawed: u64,
 }
 
 impl Terrain {
     /// Fresh terrain over `ground`.
     #[must_use]
     pub fn new(ground: MacroMap) -> Self {
-        Self { world: World::new(ground), step: 0, cut: Vec::new(), ticks: 0, history: Vec::new() }
+        Self { world: World::new(ground), step: 0, cut: Vec::new(), ticks: 0, history: Vec::new(), thawed: 0 }
     }
 
     /// The world.
@@ -310,7 +312,7 @@ impl Terrain {
     /// # Errors
     /// Where the binary form fails.
     pub fn save(&self) -> Result<Vec<u8>, SaveError> {
-        kn_save::to_bytes(&(self.step, self.world.save()?, &self.cut, self.ticks, &self.history))
+        kn_save::to_bytes(&(self.step, self.world.save()?, &self.cut, self.ticks, &self.history, self.thawed))
             .map_err(SaveError::Form)
     }
 
@@ -319,7 +321,7 @@ impl Terrain {
     /// # Errors
     /// Where the bytes are not a terrain save.
     pub fn restore(ground: MacroMap, bytes: &[u8]) -> Result<Self, SaveError> {
-        let (step, world, cut, ticks, history): Saved = kn_save::from_bytes(bytes).map_err(SaveError::Form)?;
-        Ok(Self { world: World::restore(ground, &world)?, step, cut, ticks, history })
+        let (step, world, cut, ticks, history, thawed): Saved = kn_save::from_bytes(bytes).map_err(SaveError::Form)?;
+        Ok(Self { world: World::restore(ground, &world)?, step, cut, ticks, history, thawed })
     }
 }

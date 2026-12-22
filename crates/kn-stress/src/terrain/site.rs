@@ -357,6 +357,7 @@ impl Works {
         for soil in self.boulders.iter().flat_map(|b| [b.held(), b.never()]) {
             ok &= sum.absorb(&mut soil.clone());
         }
+        ok &= sum.add(SoilKind::Snow, self.terrain.thawed());
         let Some(mut want) = self.terrain.world().dug() else { return false };
         ok &= want.absorb(&mut self.placed.clone());
         ok && sum == want
