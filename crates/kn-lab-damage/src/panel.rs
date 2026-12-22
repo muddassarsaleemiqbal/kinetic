@@ -233,6 +233,27 @@ fn machine_lines(machine: &TestingMachine) -> Vec<(String, Color)> {
             ];
             ("alloy: three 80x5 aluminium tubes, a metre out from the wall", lines)
         }
+        Gauge::Door(door) => {
+            let state = match door.pried {
+                Some(bar) => format!("jammed, pried out at {:.0} N", bar),
+                None if door.room < 0.0 => "jammed".to_owned(),
+                None => "swings".to_owned(),
+            };
+            let lines = vec![
+                format!(
+                    "frame racked {:.0} mm, {:.1} mm of room on its diagonal\n",
+                    door.racked * 1e3,
+                    door.room * 1e3
+                ),
+                format!(
+                    "pinched by {:.2} kN, pulled by {:.0} N, open {:.0} degrees: {state}\n",
+                    door.pinch / 1e3,
+                    door.pull,
+                    door.open.to_degrees()
+                ),
+            ];
+            ("door: a car door in a frame racked 5 mm at a time", lines)
+        }
     };
     let mut out = vec![(format!("Bench 1, testing machine; {title}\n"), PLAIN)];
     out.extend(lines.into_iter().map(|l| (l, PLAIN)));

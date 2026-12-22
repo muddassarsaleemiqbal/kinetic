@@ -24729,6 +24729,8 @@ sideways on paving at 7 m/s leans 10.6° and stays up. Against a 15 cm kerb a st
 turn over its tyres' edge, by hand; the pickup leans 27° and comes back at 0.8 of that, and rolls over at it and at 1.2.
 ## 600. The sea on a shore, squat, and seas that ran against their wind (plan 1.20, 1.23, `air-water-hydro.md` §1.2, §4.2) (2026-12-22)
 
+## 640. The sea on a shore, squat, and seas that ran against their wind (plan 1.20, 1.23, `air-water-hydro.md` §1.2, §4.2) (2026-12-22)
+
 **Context.** The ocean had one depth everywhere, so waves ran up a beach unchanged, and a hull went as well over a sandbank as in
 the deep. Putting crates in the surf to test it showed an old fault besides: they were carried out to sea.
 
@@ -24753,7 +24755,7 @@ beach in a blow. Every scene on a sea has new waves, so new hashes.
 open shallows; the critical speed's own solitary waves. Lackenby's formula is used from memory of ISO 15016's text, its source not
 reached.
 
-## 601. Open water soaks the ground (`air-water.md` §3.1, `air-water-hydro.md` §2.2, `terrain.md` §3.6, audit W11) (2026-12-22)
+## 641. Open water soaks the ground (`air-water.md` §3.1, `air-water-hydro.md` §2.2, `terrain.md` §3.6, audit W11) (2026-12-22)
 
 **Context.** The designs have the sea, lakes and rivers saturate the ground they cover, take its buoyant weight and cave flooded cuts.
 Only the weather's water table could wet the ground; under a metre of sea a beach was as firm as above it, and a wheel there was dry.
@@ -24778,7 +24780,7 @@ full and caves when it is emptied. Ground soaked by rain caves sooner, so scenes
 **Left.** Seepage, so a pit beside a river stays dry; the run-off does not know the sea and runs over it as over land; no scene has a
 shore with diggers on it yet.
 
-## 602. Water in electrical boxes (`weather-precip.md` §4, `air-water-hydro.md` §7, audit W12) (2026-12-22)
+## 642. Water in electrical boxes (`weather-precip.md` §4, `air-water-hydro.md` §7, audit W12) (2026-12-22)
 
 **Context.** The designs have rain in an open box and a river over a battery leak current to earth. Every box was dry whatever stood
 over it, though residual-current devices, insulation monitors and wet hands were there to feel it.
@@ -24800,3 +24802,28 @@ A site board with its door off in 36 mm/h and 10 m/s leaks 62 mA and trips its 3
 
 **Left.** Spark leads that misfire when wet; corrosion in a connector that has been wet; condensation in a box without a heater; a drowned
 alternator. The film and the immersion formulas are used from their textbooks' statements, Jeffreys's paper not reached.
+
+## 643. Doors that jam and latches that burst (`damage-wear-impacts.md` §6, audit D7) (2026-12-22)
+
+**Context.** The design has a car's door jam once its opening's diagonals rack by more than 6 mm, and its latch pop past the
+regulation's 11 and 9 kN. Doors were plain hinges.
+
+**Decision.**
+- *The threshold comes from the gap.* A door keeps its shape, so it is pinched when the opening's short diagonal is shorter than the
+  door's own. Two millimetres round a 1.0 by 1.1 m door leave 5.7 mm: the design's 6 without a number for it, and a lorry's door or a
+  wide shut line gets its own.
+- *The pinch is a spring from corner to corner up to a crumpling force*, and drags with dry friction at the latch's edge until the
+  door's edge has swung clear. 1 MN/m, 10 kN and 0.4 are estimates, given by the door and not fixed in the law; no published test
+  was found.
+- *A latch lets go a catch at a time*, full (11 and 9 kN) then safety (4.5 and 4.5), as FMVSS 206 S4.1.1 proves each. The two
+  directions count together by an ellipse, which the regulation does not say.
+- *The striker takes half of what the hinge carries along the vehicle.* The solver hangs the door on its hinge alone; in a car the
+  hinges and the striker share it. Across the vehicle the striker's load is the solver's own.
+- *Its frame's corners are the caller's to move*, a crash zone's or a structure's, so one door works in a cab, a shed or a ship.
+
+**Effect.** `kn_impact::{Latch, Catch, Opening}`, `kn_couple_impact::Closure`. A car shoved sideways at 60 g keeps its door shut and at
+80 g loses it. The damage lab's testing machine has a seventh station (Tab): a door racked 5 mm at a time opens by hand at 5, is held
+by 0.4 kN at 10, and is pried out.
+
+**Left.** Hinges that tear out, though they are proved to the same loads; a door bent by the crash itself; frames racked by a crash,
+which wait for a vehicle whose cabin deforms (Phase 2 places latches).

@@ -43,7 +43,9 @@ fn a_parabolic_ship_sinks_as_tuck_says() {
     assert!((sinkage / by_hand - 1.0).abs() < 6e-3 && (by_hand - 0.295).abs() < 5e-3, "{sinkage} against {by_hand}");
     assert!(moment.abs() < 1e-6 * lift.abs() * 100.0, "{moment}");
     let [_, bow] = parabolic(0.3).load(&water, depth, speed);
-    assert!(bow < 0.05 * lift * 100.0, "{bow}");
+    // Its skew of 0.3 leaves the integral 4/3 of `80 · 0.3 · 16 · 50 / 2π`.
+    let trim = 1025.0 * 25.0 / (8.0 * (1.0 - froude).sqrt()) * 25_600.0 / (2.0 * core::f64::consts::PI);
+    assert!((bow / -trim - 1.0).abs() < 1.2e-2, "{bow} against {trim}");
     let back = parabolic(0.3).load(&water, depth, MetersPerSecond::new(-5.0));
     assert!((back[1] - bow).abs() < 1e-9 * bow.abs());
     let [fast, up] = parabolic(0.0).load(&water, depth, MetersPerSecond::new(12.0));

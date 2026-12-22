@@ -1,4 +1,4 @@
-//! The structural testing machine (`damage-wear.md` §8.2, bench 1): eight stations, each a specimen loaded by a ram at a
+//! The structural testing machine (`damage-wear.md` §8.2, bench 1): nine stations, each a specimen loaded by a ram at a
 //! steady rate until it gives, its load and response read as it goes.
 //!
 //! - **Bend:** a 1 m cantilever of SHS 100 × 100 × 5 mm in S355, its tip pushed down 20 mm a second to 150 mm and let
@@ -16,6 +16,7 @@
 //! - **Jib:** STR-10's twelve-bay lattice jib pulled down at its head until it folds ([`super::jib`]).
 //! - **Skin:** a door's skin struck harder and harder by a ball until it tears ([`super::doorskin`]).
 //! - **Tip** and **Alloy:** a beam nothing holds sideways, and aluminium tubes welded and not ([`super::beams`]).
+//! - **Door:** a car door whose frame is racked until it jams, and is pried open ([`super::jammed`]).
 //!
 //! The first four specimens stand in the world to be seen; their response is read, not drawn.
 
@@ -26,6 +27,7 @@ use kn_units::{Meters, NewtonMeters, NewtonMetersPerRadian, Newtons, Pascals, Ra
 
 use super::beams::{Alloys, Tip, Tipping, Tubes};
 use super::doorskin::{DoorSkin, Skinned};
+use super::jammed::{CarDoor, Hung};
 use super::jib::{JibPull, Standing};
 
 /// A frame, s.
@@ -58,6 +60,8 @@ pub enum Station {
     Tip,
     /// Aluminium tubes, welded and not.
     Alloy,
+    /// The car door in its racked frame.
+    Door,
 }
 
 impl Station {
@@ -72,7 +76,8 @@ impl Station {
             Self::Jib => Self::Skin,
             Self::Skin => Self::Tip,
             Self::Tip => Self::Alloy,
-            Self::Alloy => Self::Bend,
+            Self::Alloy => Self::Door,
+            Self::Door => Self::Bend,
         }
     }
 }
@@ -130,6 +135,8 @@ pub enum Gauge {
     Tip(Tipping),
     /// The aluminium tubes.
     Alloy(Tubes),
+    /// The car door.
+    Door(Hung),
 }
 
 /// One station's specimen and where its test stands.
@@ -142,6 +149,7 @@ enum Test {
     Skin(Box<DoorSkin>),
     Tip(Box<Tip>),
     Alloy(Box<Alloys>),
+    Door(Box<CarDoor>),
 }
 
 /// The testing machine.
@@ -210,6 +218,7 @@ impl Test {
             Station::Tip => Self::Tip(Box::new(Tip::new())),
             Station::Alloy => Alloys::new().map_or(weld, |tubes| Self::Alloy(Box::new(tubes))),
             Station::Skin => DoorSkin::new().map_or(weld, |skin| Self::Skin(Box::new(skin))),
+            Station::Door => CarDoor::new().map_or(weld, |door| Self::Door(Box::new(door))),
         }
     }
 
@@ -259,6 +268,7 @@ impl Test {
             Self::Skin(skin) => skin.frame(),
             Self::Tip(tip) => tip.frame(),
             Self::Alloy(tubes) => tubes.frame(),
+            Self::Door(door) => door.frame(),
         }
     }
 
@@ -290,6 +300,7 @@ impl Test {
             Self::Skin(skin) => Gauge::Skin(skin.standing()),
             Self::Tip(tip) => Gauge::Tip(tip.standing()),
             Self::Alloy(tubes) => Gauge::Alloy(tubes.standing()),
+            Self::Door(door) => Gauge::Door(door.standing()),
         }
     }
 }
@@ -333,6 +344,7 @@ impl TestingMachine {
             Test::Jib(jib) => jib.world(),
             Test::Skin(skin) => skin.world(),
             Test::Alloy(tubes) => tubes.world(),
+            Test::Door(door) => door.world(),
             _ => &self.world,
         }
     }
