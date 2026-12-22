@@ -386,8 +386,8 @@ stack holds `f64` turning points, not `f32` (280 B a hot-spot): the workspace fo
 stream matches the offline count exactly until the stack sheds. A segment of a skip is a duration and the share of it
 spent on the recorded duty; Miner's sum is linear in cycles, so the skip is exact in any order, stops at fracture and
 reports when the crack showed and when the hot-spot broke. STR-06, STR-07 and STR-10's fatigue year run in its tests;
-the year is a hand-built lift history, since the modal response that will feed hot-spots in play (§7.2) is not built.
-STR-10's jib is §3.2's.
+the year is a hand-built lift history. STR-10's jib is §3.2's. In play a welded body's toes are fed by the world
+(`kn_couple_damage::WeldFatigue`, `decisions.md` §519): every step, not at 60 Hz, its modes those of the group as it is held.
 
 ---
 

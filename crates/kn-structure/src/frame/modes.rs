@@ -17,10 +17,12 @@ use super::{Frame, Load, Scratch, first, outer, own_inertia};
 use crate::JointLoad;
 
 mod dense;
+mod history;
 mod response;
 #[cfg(test)]
 mod tests;
 
+pub use history::{StressHistory, Toe};
 pub use response::{DAMPING, Response};
 
 /// Iterations at most; a mode settles in a few tens on frames of a few hundred parts.

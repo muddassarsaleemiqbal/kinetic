@@ -14,7 +14,7 @@ use crate::sim::Lab;
 const FRAMED: f64 = 2000.0;
 
 /// The least the camera frames, m.
-const NEAREST: f32 = 3.0;
+const NEAREST: f32 = 5.0;
 
 /// A drawn body.
 #[derive(Component)]

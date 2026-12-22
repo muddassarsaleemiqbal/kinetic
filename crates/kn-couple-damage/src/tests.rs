@@ -3,6 +3,7 @@
 mod brake;
 mod hose;
 mod relay;
+mod welds;
 mod workshop;
 
 use kn_net_core::stamp::{at, shunt};

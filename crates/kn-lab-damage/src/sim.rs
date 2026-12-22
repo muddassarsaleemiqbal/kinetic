@@ -239,7 +239,7 @@ pub(crate) fn rebuild(mut commands: Commands, mut lab: ResMut<Lab>, drawn: Query
     lab.rig = match lab.bench {
         1 => Rig::Machine(Box::new(TestingMachine::new(lab.station))),
         2 => Rig::Crash(Box::new(CrashRig::new(lab.speed))),
-        3 => Rig::Fatigue(Box::new(FatigueRig::new())),
+        3 => FatigueRig::new().map_or_else(|| Rig::Scene(Box::default()), |rig| Rig::Fatigue(Box::new(rig))),
         4 => Rig::Workshop(Box::new(Workshop::new(Stand::Brakes))),
         5 => Rig::Fire(Box::new(FireBay::new())),
         _ => Rig::Scene(Box::new(scene(lab.kind, lab.scale))),

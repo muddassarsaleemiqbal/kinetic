@@ -16,7 +16,7 @@ use crate::frame::Load;
 pub const DAMPING: f64 = 0.02;
 
 /// The modes' states: each mode's displacement `q`, velocity `q̇` and the modal force last applied.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Response {
     state: Vec<(f64, f64, f64)>,
 }

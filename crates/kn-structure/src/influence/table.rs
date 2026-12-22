@@ -176,6 +176,13 @@ impl Influence {
         self.rows.chunks_exact(self.modes.max(1)).map(|row| combine(row, &c.0)).collect()
     }
 
+    /// Beam `b`'s load for coefficients `c` ([`Influence::loads`] of one beam); zero past the beams.
+    #[must_use]
+    pub fn load(&self, b: usize, c: &Coefficients) -> JointLoad {
+        let modes = self.modes.max(1);
+        self.rows.get(b * modes..(b + 1) * modes).map_or_else(JointLoad::default, |row| combine(row, &c.0))
+    }
+
     /// The bounds, the order the screen visits the beams in, and its tiles, from the rows as they stand.
     pub(super) fn index(&mut self) {
         let modes = self.modes.max(1);

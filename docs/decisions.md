@@ -20163,3 +20163,32 @@ the gate Mac.
 **C4 with it.** The tractor ploughs its fourth pass at 2.50 m/s to 144 s, where the run ended, its tyres' slips at most
 0.052 (issue #153: since §484 it had dug its furrow-side wheels in and stalled at 140 s). Its wheels now climb out of a
 rut deeper than their load needs, and read the furrow's soil in its layers.
+
+## 519. Welds tire of the loads the world puts on them (plan 1.26's last part, `damage-wear-structure.md` §7.2) (2026-12-22)
+
+**Context.** §351 built the fatigue laws and left their stress to a hand-made history: nothing took a body's real loads
+to a weld's toe. A step's contact force is its impulse over the step, so read as it stands it grows as the step shrinks;
+and a frame rings, which on rough ground leaves a count without it 6 to 11 times too low (§7.2).
+
+**Decision.**
+
+- **The kept modes ring, the rest lags** (`kn_structure::StressHistory`). The three lowest modes give their stress by their
+  own displacement. What the loads do beyond them, their static stress less those modes' static part (the mode acceleration
+  method's correction), goes through an oscillator at the fourth mode's frequency instead of following each step at once.
+  Slow loads pass whole; a one-step blow rings by its impulse.
+- **A group rings as it is held** (`kn_couple_damage::WeldedFrame`). §7.2's modes are a free body's, right for a chassis on
+  its springs, but a boom bolted at its foot swings at a sixth of that. A port that something heavy holds, firmly or by
+  a pin, gets a thousand times the group's mass at its node, and the modes are driven by the body's own acceleration, as a
+  building's are by the ground's.
+- **Every step is counted, on the step** (`kn_couple_damage::WeldFatigue`). §7.2 counts at 60 Hz from a background job; a
+  25 Hz swing is then read 2.4 times a turn. Batching it off the frame is speed work and waits with the rest.
+- **The lab's bench 3** pulls a real boom in the world and counts its foot's weld, in place of a sine.
+
+**Effect.** A boom's lifts tire its foot's weld as Miner's sum by hand, within 2 %. The bolted boom rings at the
+cantilever's frequency, and a load put on its end at once swings its foot to 2.15 times what it settles at, as the first five
+modes' series has it, within 3 %. A bar shaken by six frequencies matches its own equation of motion within 5 %; a one-step
+blow peaks the same at 960 and 3840 Hz within 5 %, and at 240 Hz within a third, where its force read as it stands
+differs 16 times. The first try at the lab's boom, 6 m long, wore out seven times too fast: at a hundred times its duty's
+pace the pull came near its own 7 Hz. The rig's is 3 m, 28 Hz. **Left:** a weld that cracks through is reported, and the
+owner of the frame breaks it; the crack's softening before that is not fed back; the parts' own turning moments are left
+out of a turning group's drive.

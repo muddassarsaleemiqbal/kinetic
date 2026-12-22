@@ -28,8 +28,8 @@ pub use fastening::{
     Across, Along, Bearing, Bolt, Bolted, Bond, Clamp, Fillet, Lug, LugStrength, Outline, Rivet, Seam, SpotWeld, Throat,
 };
 pub use frame::{
-    Beam, DAMPING, End, EndLoad, Frame, Impact, Load, Mode, Node, Relief, Response, Scratch, Strut, Struts, Yielded,
-    held_end_loads,
+    Beam, DAMPING, End, EndLoad, Frame, Impact, Load, Mode, Node, Relief, Response, Scratch, StressHistory, Strut,
+    Struts, Toe, Yielded, held_end_loads,
 };
 pub use hinge::Hinge;
 pub use influence::{Check, Coefficients, Common, CutError, GUARD, Influence, InfluenceError, PointLoad, Verdict};
