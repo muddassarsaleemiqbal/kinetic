@@ -25,8 +25,9 @@ fn close(got: f64, want: f64, rel: f64) -> bool {
 fn atmo_05_the_log_profile_over_open_country() {
     for (z, want) in [(2.0, 7.23), (10.0, 10.0), (50.0, 12.77)] {
         let v = wind_at(z, &Orography::FLAT);
-        assert!(close(v.x, want, 1e-3), "{z} m: {v}");
-        assert!(v.y == 0.0 && v.z == 0.0, "{v}");
+        assert!(close(v.length(), want, 1e-3), "{z} m: {v}");
+        // At 50 m it has turned one degree from the wind at 10.
+        assert!(v.y == 0.0 && (0.0..0.02).contains(&(v.z / v.x)), "{v}");
     }
     assert!(wind_at(600.0, &Orography::FLAT) == wind_at(2_000.0, &Orography::FLAT));
 }

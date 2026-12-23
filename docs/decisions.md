@@ -30903,6 +30903,6 @@ not read their papers; the two that stand for the same thing agree.
 **Decision.** The dust's cloud of puffs carries any grain now: mineral dust, blown snow of 100 µm, drops of 150 µm, each with its own fall and veil. Loose snow goes up by how far the air's drag passes what starts it drifting (Anderson and Haff's entrainment as Doorschot and Lehning have it for snow), water off its breaking crests (Monahan
 and O'Muircheartaigh's whitecaps, Fairall's drops off them), under the jet a rotor makes along the ground. The air-water lab's bench 2 has two more stations: the light helicopter let down over snow, and over water, whose surface its wash presses down (`Wash::dimple`, which no scene used).
 
-**Checked.** Both rates by hand at 0.7 m/s of friction velocity. The scene's test: over snow the ground 30 m ahead is lost within ten seconds, over water it is dimmed.
+**Checked.** Both rates by hand at 0.7 m/s of friction velocity. The scene's test, half a minute in the hover: over snow 5 kg hang and take a fifth of the light in 30 m; over water 0.13 kg and a 300th. A light helicopter of 600 kg is no whiteout by these laws, which I had first written down as if it were.
 
-**Left.** What the blown snow and spray do to the engine's intake and the blades (salt, ice), wheels in powder, and snow taken from the ground it lies on.
+**Left.** Flakes that the wash breaks into finer dust, which hides far more by the kilogram and is what blinds pilots of larger machines; what the blown snow and spray do to the engine's intake and the blades (salt, ice), wheels in powder, and snow taken from the ground it lies on.

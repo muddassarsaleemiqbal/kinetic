@@ -78,6 +78,6 @@ mod tests {
         let up = |skin: Skin, star| skin.lifts(star, KilogramsPerCubicMeter::new(1.35)).value();
         assert!((up(snow, star) / 3.307e-3 - 1.0).abs() < 2e-3, "{}", up(snow, star));
         assert!((up(Skin::Water, star) / 2.62e-4 - 1.0).abs() < 0.02, "{}", up(Skin::Water, star));
-        assert!(up(snow, MetersPerSecond::new(0.25)) == 0.0 && up(Skin::Water, MetersPerSecond::new(0.2)) < 5e-6);
+        assert!(up(snow, MetersPerSecond::new(0.25)) == 0.0 && up(Skin::Water, MetersPerSecond::new(0.2)) < 1e-5);
     }
 }

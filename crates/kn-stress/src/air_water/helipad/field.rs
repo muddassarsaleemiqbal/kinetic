@@ -7,7 +7,7 @@ use kn_dust::{Cloud, Skin};
 use kn_math::DVec3;
 use kn_terrain_soil::SoilKind;
 use kn_terrain_world::{CellPos, MacroMap, PATCH_CELLS, PatchKey, Strata, World as Ground};
-use kn_units::{Kelvin, KilogramsPerCubicMeter, Meters, MetersPerSecond, Seconds};
+use kn_units::{KilogramsPerCubicMeter, Meters, MetersPerSecond, Seconds};
 use kn_weather_surface::drift;
 
 use super::{GRAVITY, LightHelicopter};
@@ -25,8 +25,9 @@ const FRAME: Seconds = Seconds::new(1.0 / 60.0);
 
 /// The snow and the water stand this high over the ground that the helicopter's world has, m.
 const LEVEL: f64 = 0.06;
-/// The air over the snow, K, and salt water, kg/m³.
-const COLD: f64 = 263.15;
+/// The wind that sets snow drifting that fell an hour ago, dry, m/s 10 m up: the least that Li & Pomeroy (*J. Applied Meteorology* 36, 1997) saw do it, 4 to 11.
+const FRESH: MetersPerSecond = MetersPerSecond::new(4.0);
+/// Salt water, kg/m³.
 const SEA: f64 = 1_025.0;
 
 /// Loose snow or open water under the helicopter, and what its wash tears off.
@@ -37,8 +38,7 @@ pub(super) struct Skimmed {
 
 impl Skimmed {
     pub(super) fn new(wet: bool) -> Self {
-        let starts = drift::friction(drift::threshold(Kelvin::new(COLD).unwrap_or(Kelvin::STANDARD_AMBIENT)));
-        let skin = if wet { Skin::Water } else { Skin::Powder(starts) };
+        let skin = if wet { Skin::Water } else { Skin::Powder(drift::friction(FRESH)) };
         Self { skim: Skim::new(skin, Meters::new(LEVEL)), wet }
     }
 
