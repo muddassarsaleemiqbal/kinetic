@@ -24,6 +24,7 @@ use crate::look::{Dial, dials};
 use crate::sim::{Lab, Rig};
 
 mod compressor;
+mod express;
 mod helped;
 mod mowing;
 mod saw;
@@ -112,7 +113,8 @@ pub(crate) fn works(lab: &Lab, speed: f64) -> Vec<Bit> {
             }
         }
         Rig::Workshop(w) => compressor::show(&mut out, w),
-        Rig::Motor(_) | Rig::Axle(_) | Rig::Standby(_) | Rig::Express(_) | Rig::Night(_) => {
+        Rig::Express(e) => express::show(&mut out, e, &turns),
+        Rig::Motor(_) | Rig::Axle(_) | Rig::Standby(_) | Rig::Night(_) => {
             for k in 0..turns.dials.len() {
                 let x = f64::from(crate::look::place(k, turns.dials.len()));
                 electric(&mut out, x, 1.0, turns.of(k));
