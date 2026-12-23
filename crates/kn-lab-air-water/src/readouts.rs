@@ -693,12 +693,18 @@ fn washout(rig: &Washout) -> (String, Vec<Line>) {
             },
         );
         let wood = if b.wood { " and driftwood" } else { "" };
-        let hole =
-            format!("footing {:.1} m under the bed, a hole {:.1} m deep{wood} at it", b.base.value(), b.hole.value());
+        let stone = b.stone.map_or_else(String::new, |stone| {
+            format!(", {:.0} cm stone round it, {:.0} % of that gone", 100.0 * stone.value(), 100.0 * b.gone)
+        });
+        let hole = format!(
+            "footing {:.1} m under the bed, a hole {:.1} m deep{wood} at it{stone}",
+            b.base.value(),
+            b.hole.value()
+        );
         judged(format!("{hole}: {stands}"), b.gave.is_none())
     };
     let lines = core::iter::once(plain(river)).chain(rig.bridges().into_iter().map(bridge));
-    ("Bench 5, two bridges on a sand bed in a flood".to_owned(), lines.collect())
+    ("Bench 5, three bridges on a sand bed in a flood, the last with stone round its pier".to_owned(), lines.collect())
 }
 
 /// Bench 5's lines at its frozen lake.

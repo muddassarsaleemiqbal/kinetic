@@ -3,12 +3,17 @@
 //! ([`kn_couple_terrain::Spread`]), sinks, and the road over it breaks its back. The other's lies 4 m down, and it stands,
 //! though the wood that the river brings lodges at its pier and the hole there goes a third deeper for it ([`Raft`]).
 //!
+//! A third, laid out like the old one, has stone round its pier to the highway authority's own rule ([`kn_water_surface::riprap`]): 0.43 m
+//! stone, 2.4 m out all round and 1.9 m thick, tipped in under water. The river digs nothing at that pier. The hole moves out to the
+//! apron's own edge, which is where such an apron goes, and the edge holds because it is thick enough to stand the bed falling round it.
+//!
 //! A minute and a half of the flood go by in a frame, but while something moves.
 
 use kn_couple_terrain::{Bearing, Spread};
 use kn_math::{DQuat, DVec3, det};
 use kn_physics::{Assembly, BodyDesc, BodyId, Material, Part, Pose, Settings, Shape, World};
 use kn_units::{KilogramsPerCubicMeter, Meters, MetersPerSecond, Pascals, PascalsPerMeter, Radians, Seconds};
+use kn_water_surface::riprap::{Apron, Place};
 use kn_water_surface::{Hole, Nose, Pier, Raft, Stream, manning};
 
 use super::boat::GRAVITY;
@@ -20,8 +25,12 @@ const BED: f64 = -6.0;
 const ROUGH: f64 = 0.030;
 const FALL: f64 = 0.0015;
 const GRAIN: Meters = Meters::new(0.002);
-/// Where across the river's run the bridges lie, m, the first upstream, and how deep each pier's footing lies under the bed.
-const BRIDGES: [(f64, f64); 2] = [(-11.3, 1.6), (11.3, 4.0)];
+/// Where across the river's run the bridges lie, m, the first upstream, how deep each pier's footing lies under the bed, and whether stone
+/// is laid round its pier.
+const BRIDGES: [(f64, f64, bool); 3] = [(-11.3, 1.6, false), (11.3, 4.0, false), (0.0, 1.6, true)];
+/// How far the apron's stone stands proud of the bed where it is drawn, m: the authority's own tested aprons stood 10 to 15 % of a stone
+/// out of the bed.
+const PROUD: f64 = 0.05;
 /// The spans: how long, thick and wide, m; and a pier's stem and footing: across the river's run, up and along it.
 const SPAN: DVec3 = DVec3::new(15.6, 0.8, 7.0);
 const STEM: DVec3 = DVec3::new(1.2, 0.0, 6.0);
@@ -100,6 +109,9 @@ struct Bridge {
     catches: bool,
     footing: Spread,
     hole: Hole,
+    /// The stone round its pier, if it has any, and the hole the river digs in the bed round that stone.
+    apron: Option<Apron>,
+    around: Hole,
     /// Where a mark over each of its bodies was a frame ago, to see it move.
     marks: [DVec3; 3],
     /// When its road gave way, h.
@@ -123,6 +135,10 @@ pub struct Stands {
     pub sags: Meters,
     /// Whether driftwood lies at its pier.
     pub wood: bool,
+    /// The stone laid round its pier, if any, and how much of that apron has gone.
+    pub stone: Option<Meters>,
+    /// That share.
+    pub gone: f64,
     /// When that was too far for a car, h into the flood.
     pub gave: Option<f64>,
 }
@@ -148,8 +164,18 @@ fn runs(hours: f64) -> f64 {
     DEPTHS[0] + (DEPTHS[1] - DEPTHS[0]) * share
 }
 
+/// The apron the highway authority's rule asks for at a pier of this bridge's, at the flood's deepest, tipped in under water.
+fn apron() -> Apron {
+    let depth = Meters::new(DEPTHS[1]);
+    let speed = MetersPerSecond::new(manning(Meters::new(2.0 * BANK), depth, ROUGH, FALL));
+    let flood = Stream { depth, speed, grain: GRAIN };
+    let pier =
+        Pier { wide: Meters::new(STEM.x), long: Meters::new(STEM.z), nose: Nose::Round, skew: Radians::new(0.0) };
+    Apron::asked(&flood, &pier, Place::Open, true)
+}
+
 impl Bridge {
-    fn new(world: &mut World, (along, deep): (f64, f64)) -> Option<Self> {
+    fn new(world: &mut World, (along, deep, stoned): (f64, f64, bool)) -> Option<Self> {
         let base = BED - deep;
         let concrete = Material { density: HEAVY, friction: GRIPS, ..Material::CONCRETE };
         // From its footing's top to under the spans.
@@ -180,9 +206,19 @@ impl Bridge {
             catches,
             footing,
             hole: Hole::default(),
+            apron: stoned.then(apron),
+            around: Hole::default(),
             marks: [DVec3::ZERO; 3],
             gave: None,
         })
+    }
+
+    /// Its apron of stone as a slab on the bed, standing a little proud of it, to draw.
+    fn stones(&self) -> Option<(DVec3, Pose)> {
+        let apron = self.apron.filter(|apron| apron.gone < 1.0)?;
+        let (out, thick) = (2.0 * apron.reach.value(), apron.thick.value());
+        let size = DVec3::new(FOOTING.x + out, thick, FOOTING.z + out);
+        Some((size, Pose::at(DVec3::new(0.0, BED + PROUD - 0.5 * thick, self.along))))
     }
 
     /// The hole at its pier.
@@ -206,12 +242,21 @@ impl Bridge {
         Raft { wide: Meters::new(LONGEST * det::sqrt(share)), long, thick }
     }
 
-    /// `dt` of `stream` at its pier: its stem's width counts until its footing is bare, and then that one's.
+    /// `dt` of `stream` at its pier: its stem's width counts until its footing is bare, and then that one's. Where stone lies round it, the
+    /// river digs the bed round the apron instead, taken at half the depth it would dig at the pier itself because the apron is flat and not
+    /// a pier, which is an estimate; and the apron goes as that bed falls below its own thickness.
     fn washes(&mut self, stream: &Stream, raft: &Raft, dt: Seconds) {
         let bare = BED - self.hole.deep.value() < self.base + FOOTING.y;
         let wide = raft.widens(stream, Meters::new(if bare { FOOTING.x } else { STEM.x }));
         let pier = Pier { wide, long: Meters::new(STEM.z), nose: Nose::Round, skew: Radians::new(0.0) };
-        self.hole.step(stream, &pier, dt);
+        if let Some(apron) = &mut self.apron {
+            self.around.step(stream, &pier, dt);
+            let around = Meters::new(0.5 * self.around.deep.value());
+            apron.step(stream, &pier, Place::Open, around, dt);
+            apron.lets(&mut self.hole, stream, &pier, dt);
+        } else {
+            self.hole.step(stream, &pier, dt);
+        }
         self.hole.deep = Meters::new(self.hole.deep.value().min(DEEP + 0.5));
     }
 
@@ -330,11 +375,11 @@ impl Washout {
                 .collect::<Vec<_>>()
         };
         let bed = |x: f64, z: f64| self.bridges.iter().map(|b| b.dug().bed(x, z)).fold(BED, f64::min);
-        steps(COLUMNS)
+        let columns = steps(COLUMNS)
             .into_iter()
             .flat_map(|x| steps(REACH).into_iter().map(move |z| (x, z)))
-            .map(|(x, z)| (size, Pose::at(DVec3::new(x, bed(x, z) - 0.5 * size.y, z))))
-            .collect()
+            .map(|(x, z)| (size, Pose::at(DVec3::new(x, bed(x, z) - 0.5 * size.y, z))));
+        columns.chain(self.bridges.iter().filter_map(Bridge::stones)).collect()
     }
 
     /// The driftwood at the piers: each log and where it lies.
@@ -411,6 +456,8 @@ impl Washout {
                 leans: b.leans(&self.world).to_degrees(),
                 sags: Meters::new(b.sags(&self.world)),
                 wood: b.raft(self.hours()).wide > Meters::ZERO,
+                stone: b.apron.map(|apron| apron.stone),
+                gone: b.apron.map_or(0.0, |apron| apron.gone),
                 gave: b.gave,
             }
         };
@@ -434,7 +481,7 @@ mod tests {
         }
         let now = flood.bridges();
         println!("{now:.2?}");
-        let (old, deep) = (now[0], now[1]);
+        let [old, deep, stoned] = [0, 1, 2].map(|k| now.get(k).copied().unwrap_or_else(|| panic!("no bridge {k}")));
         assert!(old.gave.is_some_and(|h| (6.0..14.0).contains(&h)) && deep.gave.is_none());
         assert!((0.4..1.5).contains(&old.sags.value()) && (1.0..10.0).contains(&old.leans) && old.share < 0.95);
         let lean = flood.world.pose(flood.bridges[0].pier).unwrap().rotation * DVec3::Y;
@@ -442,5 +489,10 @@ mod tests {
         assert!(deep.leans < 0.1 && deep.sags.value() < 0.02);
         // With no wood at it the hole would be some 2 m deep.
         assert!((2.2..3.8).contains(&deep.hole.value()) && flood.drift().len() == 22);
+        // The stone keeps the bed at the third bridge's pier, though it is laid as shallow as the old one.
+        println!("{:.2?} m of stone, {:.2} of it gone", stoned.stone, stoned.gone);
+        assert!(stoned.gave.is_none() && stoned.hole.value().abs() < 1e-9 && stoned.gone < 0.5);
+        assert!(stoned.stone.is_some_and(|stone| (0.40..0.46).contains(&stone.value())));
+        assert!(stoned.leans < 0.1 && stoned.sags.value() < 0.02 && stoned.share > 0.99);
     }
 }

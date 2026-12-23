@@ -29864,3 +29864,21 @@ cone is wide, so a load that falls into a trench does not lie on the bank. A clo
 **Rejected.** A unilateral contact between cup and ball: two 25 mm spheres at 240 Hz would chatter where a trailer rides for hours.
 
 **Left.** The jockey wheel, which would keep that nose up, a worn cup that lifts off though it is latched, and the battery and switch that do the cable's work on electric brakes.
+## 1150. Stone laid round a bridge's pier (`air-water-hydro.md` §2.5) (2026-12-23)
+
+`kn_water_surface::riprap` is the US highway authority's own rule for it, Design Guideline 11 of HEC-23 (Lagasse and others, 3rd ed., 2009, out of NCHRP Report 593), since that is what such an apron is built to.
+
+- **The stone's size** is Isbash's 1936 form, `d50 = 0.692 (K₁ K₂ V)² / ((S − 1) 2 g)`: 1.5 at a round nose and 1.7 at a square one, times 0.9 for a pier by the bank of a straight reach, 1.0 for ordinary work or 1.7 for one in the main current at a sharp bend. It asks for bigger stone than people expect, 0.30 m of it for 2.5 m/s, and that is the size of the authority's own tested apron (0.306 m in 3.06 m of water).
+- **Its shape** is the rule's: two pier widths out all round, wider where the flow comes askew at a long pier, by the same factor as the hole itself widens; three stones thick, half as much again where it is tipped in under water; its top level with the bed, in a hole dug for it, never mounded.
+- **How it fails** is Chiew's three ways (1995): shear, where the stone is too small for the water; winnowing, where the bed washes up between the stones with no filter under them; and edge failure, where the hole moves out to the apron's own edge and undercuts it. **How fast** is an estimate: each way takes the apron apart over the time the bare hole would have taken to form, in proportion to how far the stone is undersized, to how deep the bed round the edge has fallen below the apron's thickness, and, with no filter, by three tenths of it over that time.
+- **What it gives the river:** a whole apron lets the river dig nothing at the pier; one that has begun to go lets it dig at the share of its pace that the apron has lost, which is an estimate.
+- **Checked by hand:** 0.301 m of stone at a round nose and 0.386 at a square one for 4 m of water at 2.5 m/s; 2.4 m out, 0.90 m thick, 1.35 tipped in; stone half the size the rule asks is gone within the hole's own time and the hole comes back to 2.67 m of the 2.71 m it would have been; a flat-laid apron undercut by 1.2 m of fall loses two thirds of itself over twice that time, where the one tipped in is not reached at all.
+
+## 1151. A third bridge in the lab's flood, with stone round its pier (`air-water.md` §8.2, bench 5) (2026-12-23)
+
+Beside §1010's two. It is laid out like the old one, its footing only 1.6 m under the bed, but with the apron the rule asks for at the flood's deepest: 0.43 m stone, 2.4 m out all round and 1.9 m thick, tipped in under water.
+
+- **It stands.** The river digs nothing at its pier, where the old bridge's hole got under its footing and took the road down after about eight hours.
+- **The hole moves out to the apron's edge**, which is where such an apron goes. The bed there is taken to fall half as far as it would at the pier itself, because the apron is flat and not a pier: an estimate. Half of 2.7 m is under the apron's 1.9 m, so its edge holds and none of it goes.
+- **Drawn** as a slab of stone on the bed, standing 5 cm proud of it, as the authority's own tested aprons stood a tenth of a stone out.
+- **The panel** gives the stone's size and how much of the apron has gone.

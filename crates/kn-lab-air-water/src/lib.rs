@@ -29,8 +29,9 @@
 //!   (`Enter` in a gale, then with the anchor under a rock), two at anchor in a short sea, one of them on nylon (`Enter` the other too), and two adrift in a gale, one to a sea anchor
 //!   (`Enter` the other streams hers).
 //! - **Bench 5, the ford** (`5`): a 4×4 with its stock intake and one with a snorkel, driven into a river; and (`Tab`) four over a frozen
-//!   lake: over thick ice, slowly over thin, and through it at the speed of the wave they raise under it; and two bridges
-//!   in a flood, which digs the ground from under the one with the shallow footing.
+//!   lake: over thick ice, slowly over thin, through it at the speed of the wave they raise under it, and one parked on ice it crossed on;
+//!   and three bridges in a flood, which digs the ground from under the one with the shallow footing and leaves the one with stone round
+//!   its pier standing.
 //! - **Bench 6, the monster scenes** (`6`, where the lab opens, on the aircraft): `Tab` the next (the boats, the ship,
 //!   the helicopters, the trucks, the aircraft, the coast); `[` and `]` halve and double its scale (1 to 8 times; the
 //!   ship, the trucks and the coast to 2).
