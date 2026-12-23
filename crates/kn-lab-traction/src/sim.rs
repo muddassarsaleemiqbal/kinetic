@@ -13,6 +13,7 @@ use kn_stress::traction::bench::car::{Cars, Parked, Tipper};
 use kn_stress::traction::bench::corner::Corner;
 use kn_stress::traction::bench::crawl::Crawl;
 use kn_stress::traction::bench::flat::{FlatTrack, Ground, Specimen, Sweep};
+use kn_stress::traction::bench::haul::{Haul, Setting as Hauling};
 use kn_terrain_world::World as Soil;
 
 use crate::look::{Laid, Thing};
@@ -21,6 +22,7 @@ mod cars;
 mod corner;
 mod crawl;
 mod farm;
+mod haul;
 mod monster;
 mod railway;
 #[cfg(test)]
@@ -31,6 +33,7 @@ pub(crate) use cars::{Garage, lines as car_lines};
 pub(crate) use corner::lines as corner_lines;
 pub(crate) use crawl::{Site, lines as crawl_lines};
 pub(crate) use farm::{Farm, Work, Yard};
+pub(crate) use haul::lines as haul_lines;
 pub(crate) use monster::{Kind, Limits, Monster};
 pub(crate) use railway::{Railway, Setting, Station};
 pub(crate) use tipper::lines as tipper_lines;
@@ -94,6 +97,8 @@ pub(crate) enum Rig {
     Corner(Box<Corner>),
     /// Bench 8.
     Tipper(Box<Tipper>),
+    /// Bench 9.
+    Haul(Box<Haul>),
     /// Nothing could be built: the panel says so.
     Broken,
 }
@@ -115,6 +120,7 @@ impl Rig {
             Self::Railway(r) => vec![r.view()],
             Self::Monster(m) => m.views(),
             Self::Tipper(t) => vec![View { world: t.world(), aside: DVec3::ZERO, soil: None }],
+            Self::Haul(h) => vec![View { world: h.world(), aside: DVec3::ZERO, soil: Some(h.ground()) }],
             Self::Corner(c) => vec![View { world: c.world(), aside: DVec3::ZERO, soil: None }],
             Self::Tyre(_) | Self::Broken => Vec::new(),
         }
@@ -138,6 +144,7 @@ impl Rig {
             Self::Monster(m) => m.subject(),
             Self::Corner(c) => Some(c.links().wheel),
             Self::Tipper(t) => Some(t.at()),
+            Self::Haul(h) => Some(h.at()),
             Self::Tyre(_) | Self::Broken => None,
         }
     }
@@ -153,6 +160,7 @@ impl Rig {
             | Self::Farm(_)
             | Self::Corner(_)
             | Self::Tipper(_)
+            | Self::Haul(_)
             | Self::Broken => None,
         }
     }
@@ -176,7 +184,7 @@ impl Rig {
             Self::Monster(m) => [sets(m.axles()), tyres(m.wheels())].concat(),
             Self::Corner(c) => tyres(vec![c.wheel()]),
             Self::Tipper(t) => tyres(t.wheels()),
-            Self::Tyre(_) | Self::Broken => Vec::new(),
+            Self::Tyre(_) | Self::Haul(_) | Self::Broken => Vec::new(),
         }
     }
 }
@@ -212,6 +220,8 @@ pub(crate) struct Lab {
     /// Bench 6's scene, and its size as a step of its sizes.
     pub(crate) scene: (Kind, usize),
     pub(crate) parked: Parked,
+    /// Bench 9's setting.
+    pub(crate) hauling: Hauling,
     pub(crate) corner: kn_stress::traction::bench::corner::Setting,
     pub(crate) rig: Rig,
     /// The last frames' times, oldest first.
@@ -235,6 +245,7 @@ impl Lab {
             scene: (Kind::Crawlers, 0),
             corner: Default::default(),
             parked: tipper::FIRST,
+            hauling: haul::FIRST,
             rig: Rig::Broken,
             frames: Vec::new(),
             checked: None,
@@ -256,6 +267,7 @@ impl Lab {
             5 => Railway::new(&self.railway).map(|r| Rig::Railway(Box::new(r))),
             7 => Corner::new(self.corner).map(|c| Rig::Corner(Box::new(c))),
             8 => Tipper::new(self.parked).map(|t| Rig::Tipper(Box::new(t))),
+            9 => Haul::new(self.hauling).map(|h| Rig::Haul(Box::new(h))),
             _ => Monster::new(self.scene.0, self.scene.1).map(|m| Rig::Monster(Box::new(m))),
         }
         .unwrap_or(Rig::Broken);
@@ -266,7 +278,7 @@ impl Lab {
     /// Does what a key asks; returns whether the bench must be built again.
     pub(crate) fn act(&mut self, act: Act) -> bool {
         match (act, &mut self.rig) {
-            (Act::Bench(n @ (1..=8)), _) => {
+            (Act::Bench(n @ (1..=9)), _) => {
                 let new = self.bench != n;
                 self.bench = n;
                 new
@@ -300,6 +312,7 @@ impl Lab {
             (_, Rig::Railway(rig)) => rig.act(act, &mut self.railway),
             (_, Rig::Corner(_)) => corner::act(act, &mut self.corner),
             (_, Rig::Tipper(_)) => tipper::act(act, &mut self.parked),
+            (_, Rig::Haul(rig)) => haul::act(act, rig, &mut self.hauling),
             (Act::Next, Rig::Monster(_)) => {
                 self.scene = (self.scene.0.next(), 0);
                 true
@@ -321,7 +334,7 @@ impl Lab {
         }
     }
 
-    /// One frame, timed. A run on bench 2, 4, 5, 7 or 8 that is over is asked to be built again.
+    /// One frame, timed. A run on bench 2, 4, 5 or 7 to 9 that is over is asked to be built again.
     pub(crate) fn frame(&mut self) {
         let start = Instant::now();
         let frame = match &mut self.rig {
@@ -360,6 +373,11 @@ impl Lab {
                 let ms = start.elapsed().as_secs_f64() * 1e3;
                 Frame { traction: ms, total: ms }
             }
+            Rig::Haul(rig) => {
+                self.rebuild |= haul::frame(rig);
+                let ms = start.elapsed().as_secs_f64() * 1e3;
+                Frame { traction: ms, total: ms }
+            }
             Rig::Monster(m) => m.frame(),
             Rig::Broken => Frame::default(),
         };
@@ -381,6 +399,7 @@ pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>) {
         (KeyCode::Digit6, Act::Bench(6)),
         (KeyCode::Digit7, Act::Bench(7)),
         (KeyCode::Digit8, Act::Bench(8)),
+        (KeyCode::Digit9, Act::Bench(9)),
         (KeyCode::Tab, Act::Next),
         (KeyCode::BracketLeft, Act::Less),
         (KeyCode::BracketRight, Act::More),

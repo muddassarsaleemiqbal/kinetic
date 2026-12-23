@@ -1,7 +1,6 @@
 //! The loader as its driver has it: his feet on the throttle and the brake, one hand on the steering wheel and one on the arms' and the
 //! bucket's levers. Nothing else moves it.
 
-use kn_couple::apply;
 use kn_couple_terrain::{Bucket, Shoe};
 use kn_couple_traction::GroundTyre;
 use kn_math::DVec3;
@@ -11,12 +10,12 @@ use kn_terrain_tool::heap_volume;
 use kn_terrain_world::{GRAVITY, World as Ground};
 use kn_units::{CubicMeters, Meters, NewtonMeters, Pascals, Radians, SquareMeters};
 
-use super::brakes::{BrakeGauge, Brakes, BrakesKept};
 use super::build::{self, BUCKET, BUCKET_MASS, FOLD, Frame, PRESSURE};
 use super::geometry::ARM_RANGE;
 use super::oil::Oil;
 use crate::machines::hydrostat::turning;
 use crate::machines::powertrain::{Gears, Motor, Powertrain};
+use crate::machines::wet_brakes::{BrakeGauge, BrakeSpec, Brakes, BrakesKept};
 use crate::save::part;
 use crate::traction::crawler::near;
 
@@ -155,7 +154,7 @@ impl Loader {
         let gears = Gears { motor: Motor::Middle, gear: (0, 0), finals: [FINAL; 2], radii: [r; 2], locked: false };
         let power = Powertrain::new(world, (b.rear, id), frame.hubs, gears, 0.0)?;
         let oil = Oil::new(&frame, power.shaft()?)?;
-        let brakes = Brakes::new(world, power.shaft()?, power.drives()?)?;
+        let brakes = Brakes::new(world, BrakeSpec::LOADER, [power.shaft()?, power.drives()?])?;
         let lip = DVec3::new(0.5 * BUCKET.x, -0.5 * BUCKET.y, 0.0);
         let ends = [lip - DVec3::Z * (0.5 * BUCKET.z), lip + DVec3::Z * (0.5 * BUCKET.z)];
         let floor = (DVec3::Y * (-0.5 * BUCKET.y), Meters::new(BUCKET.x), Meters::new(BUCKET.z));
@@ -297,7 +296,7 @@ impl Loader {
         if let Some(output) = self.power.drives() {
             let [front, rear] = self.brakes.before(world, output, (mass * brakes * 0.8, hands.parks), h);
             for (t, torque) in self.kept.tyres.iter_mut().zip([rear, rear, front, front]) {
-                t.tyre_mut().set_brake(NewtonMeters::new(torque));
+                t.tyre_mut().set_brake(NewtonMeters::new(0.5 * torque));
             }
         }
         self.power.before(world, want.filter(|_| !changing).map(f64::abs), along, h);
@@ -313,22 +312,7 @@ impl Loader {
             lift = 0.0;
         }
         self.oil.levers([lift, tilt], hands.ride);
-        let (crank, mut pumps) = (self.power.shaft(), (0.0, 0.0));
-        for c in [&mut self.oil.coupled, &mut self.brakes.coupled] {
-            c.prepare(world);
-            c.sense(world);
-            let mut lines = Vec::new();
-            if c.solve(h) {
-                c.drive(&mut lines);
-                c.couple(world, &mut lines);
-            }
-            for l in lines.iter().filter(|l| Some(l.joint) == crank) {
-                pumps = (pumps.0 + l.effort, pumps.1 + l.damping);
-            }
-            lines.retain(|l| Some(l.joint) != crank);
-            apply(world, &lines);
-        }
-        self.power.pumping(pumps.0, pumps.1);
+        self.power.pumped(world, &mut [&mut self.oil.coupled, &mut self.brakes.coupled], h);
     }
 
     /// Phase 1: its driver's hands and feet, its oil, its engine, and its tyres' and its bucket's rows from the ground.

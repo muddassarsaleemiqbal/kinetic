@@ -5,6 +5,10 @@
 //! What goes too fast to be followed gives way to the shape it sweeps, as [`seen`](crate::beat::seen) has it: a crank its disc, a
 //! piston its bore. With the lab's clock slowed it is there again.
 
+mod body;
+
+pub use body::{Held, across, rod, six};
+
 use kn_engine::engine::Engine;
 use kn_engine::spec::cylinders;
 use kn_geom::Shape;

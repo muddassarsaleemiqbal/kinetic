@@ -6,11 +6,13 @@
 //! C1's pickups, C4's tractors and T6's trucks were driven by a stiff motor in each hub until this existed. A driver
 //! still asks for a speed; now it is a hand on the governor's lever ([`Powertrain::before`]).
 
+use kn_couple::apply;
 use kn_couple_machines::DrivelineLink;
 use kn_drivetrain::clutch::{ClutchSpec, WetSpec};
 use kn_drivetrain::converter::{Converter, ConverterLaw};
 use kn_drivetrain::differential::{Bias, Differential};
 use kn_drivetrain::gearbox::{Powershift, PowershiftSpec};
+use kn_drivetrain::retarder::{Retarder, RetarderLaw};
 use kn_drivetrain::{Driveline, Handle, Shaft};
 use kn_engine::engine::{Engine, Inputs, Outputs};
 use kn_engine::governor::Governor;
@@ -19,11 +21,12 @@ use kn_physics::{
     BodyDesc, BodyId, JointDesc, JointId, JointKind, JointMotion, MassProperties, Material, Pose, Shape, World,
 };
 use kn_storage::tank::TankSpec;
-use kn_units::{KilogramMetersSquared, Kilograms, Meters, NewtonMeters, SquareMeters};
+use kn_units::{KilogramMetersSquared, Kilograms, Meters, NewtonMeters, RadiansPerSecond, SquareMeters};
 
 use super::plumbed::Plumbed;
 use super::specs::{four_five, six_seven, ten_four};
 use super::tractor::box_spec;
+use crate::Coupled;
 use crate::save::part;
 
 /// The 4.5 L engine's rated speed and either's idle, rad/s (2,200 and 800 rpm).
@@ -173,6 +176,12 @@ pub struct Powertrain {
     /// The box's output, which the shafts to both axles turn with.
     output: Shaft,
     carriers: [Shaft; 2],
+    /// A bogie's third axle, driven with the rear one ([`Self::six`]): its carrier and its differential.
+    #[serde(default)]
+    third: Option<(Shaft, Handle<Differential>)>,
+    /// A retarder on the box's output ([`Self::retarder`]).
+    #[serde(default)]
+    retarder: Option<Handle<Retarder>>,
     gearbox: Handle<Powershift>,
     converter: Handle<Converter>,
     axles: [Handle<Differential>; 2],
@@ -208,6 +217,32 @@ impl Powertrain {
         gears: Gears,
         speed: f64,
     ) -> Option<Self> {
+        let [rl, rr, fl, fr] = hubs;
+        Self::laid(world, (chassis, group), &[[rl, rr], [fl, fr]], (gears, None), speed)
+    }
+
+    /// The same for six wheels, as an articulated truck's: `hubs` are its bogie's leading axle's, its front axle's and its bogie's trailing
+    /// axle's, left and right each. An open differential in its transfer case gives the front axle the share `front` of the torque and lets it run
+    /// at its own speed; the bogie's two axles share a shaft.
+    #[must_use]
+    pub fn six(
+        world: &mut World,
+        chassis: (BodyId, u32),
+        hubs: [[JointId; 2]; 3],
+        (gears, front): (Gears, f64),
+        speed: f64,
+    ) -> Option<Self> {
+        Self::laid(world, chassis, &hubs, (gears, Some(front)), speed)
+    }
+
+    /// [`Self::new`] and [`Self::six`]: two or three axles of `hubs`, the front one's `share` of the torque where a differential parts it.
+    fn laid(
+        world: &mut World,
+        (chassis, group): (BodyId, u32),
+        hubs: &[[JointId; 2]],
+        (gears, share): (Gears, Option<f64>),
+        speed: f64,
+    ) -> Option<Self> {
         let spec = gears.motor.transmission();
         let (g, r) = (spec.group.get(gears.gear.0).copied()?, spec.range.get(gears.gear.1).copied()?);
         let [rear, front] = [0, 1].map(|k| -> Option<f64> {
@@ -234,8 +269,9 @@ impl Powertrain {
         let output = shaft(world, &mut line, OUTER, (ahead, out))?;
         let carriers =
             [shaft(world, &mut line, OUTER, (back, -rear))?, shaft(world, &mut line, OUTER, (back, -front))?];
-        joints.extend(hubs);
-        let wheels = [line.shaft(), line.shaft(), line.shaft(), line.shaft()];
+        let last = if hubs.len() > 2 { Some(shaft(world, &mut line, OUTER, (back, -rear))?) } else { None };
+        joints.extend(hubs.iter().flatten());
+        let wheels: Vec<(Shaft, Shaft)> = hubs.iter().map(|_| (line.shaft(), line.shaft())).collect();
         let law = ConverterLaw::new(size, 860.0, 0.0044, 2.2, 0.85)?;
         let converter = Converter::new(&mut line, crank, input, law);
         let converter = line.add(converter);
@@ -243,17 +279,24 @@ impl Powertrain {
         gearbox.shift_group(gears.gear.0);
         gearbox.set_range(gears.gear.1);
         let gearbox = line.add(gearbox);
-        for (carrier, ratio) in carriers.into_iter().zip(gears.finals) {
-            line.couple(&[(output, 1.0), (carrier, ratio)]);
+        let ([c0, c1], [f0, f1]) = (carriers, gears.finals);
+        match share {
+            Some(front) => line.couple(&[(output, 1.0), (c0, (1.0 - front) * f0), (c1, front * f1)]),
+            None => {
+                line.couple(&[(output, 1.0), (c0, f0)]);
+                line.couple(&[(output, 1.0), (c1, f1)])
+            }
+        };
+        if let Some(c2) = last {
+            line.couple(&[(c0, 1.0), (c2, -1.0)]);
         }
-        let [rl, rr, fl, fr] = wheels;
-        let [c0, c1] = carriers;
         let axle = |line: &mut Driveline, carrier, pair| {
             let mut d = Differential::new(line, carrier, pair, Bias::Open);
             d.set_locked(gears.locked);
             line.add(d)
         };
-        let axles = [axle(&mut line, c0, (rl, rr)), axle(&mut line, c1, (fl, fr))];
+        let axles = [axle(&mut line, c0, *wheels.first()?), axle(&mut line, c1, *wheels.get(1)?)];
+        let third = last.zip(wheels.get(2)).map(|(c2, &pair)| (c2, axle(&mut line, c2, pair)));
         let engine = gears.motor.engine()?;
         let (known, trim) = (0.0, 0.0);
         Some(Self {
@@ -265,6 +308,8 @@ impl Powertrain {
             turbine: input,
             output,
             carriers,
+            third,
+            retarder: None,
             gearbox,
             converter,
             axles,
@@ -290,6 +335,30 @@ impl Powertrain {
         Some(self)
     }
 
+    /// The same with a hydrodynamic retarder on its box's output that brakes it with `rated` N·m from `speed` rad/s on. Its heat goes into the
+    /// engine's water, where the engine has any.
+    #[must_use]
+    pub fn retarder(mut self, rated: f64, speed: f64) -> Self {
+        let law = RetarderLaw::hydrodynamic(NewtonMeters::new(rated), RadiansPerSecond::new(speed));
+        self.retarder = Some(self.line.add(Retarder::new(self.output, law)));
+        self
+    }
+
+    /// How full its retarder is, 0 to 1, from the next step on.
+    pub fn retard(&mut self, control: f64) {
+        if let Some(r) = self.retarder.and_then(|r| self.line.get_mut(r)) {
+            r.set(control);
+        }
+    }
+
+    /// Its retarder's torque on the box's output, N·m, and the heat it makes, W.
+    #[must_use]
+    pub fn retards(&self) -> (f64, f64) {
+        self.retarder
+            .and_then(|r| self.line.get(r))
+            .map_or((0.0, 0.0), |r| (r.torque().value().abs(), r.heat_rate().value()))
+    }
+
     /// Its engine, to read.
     #[must_use]
     pub const fn engine(&self) -> &Engine {
@@ -303,8 +372,9 @@ impl Powertrain {
 
     /// The engine's step, on its circuits where it carries them.
     fn burn(&mut self, world: &World, (theta, omega): (f64, f64), h: f64) -> Outputs {
+        let heat = self.retards().1;
         match &mut self.room {
-            Some(room) => room.step(world, &mut self.engine, (theta, omega), h),
+            Some(room) => room.step(world, &mut self.engine, ((theta, omega), heat), h),
             None => {
                 let i = Inputs { fuel_on: !self.off, ..Inputs::warm(theta, omega, h, 1.0) };
                 self.engine.step(&i)
@@ -374,7 +444,7 @@ impl Powertrain {
         }
     }
 
-    /// The crank's hinge, for the pumps on it ([`Self::pumping`]).
+    /// The crank's hinge, for the pumps on it ([`Self::pumped`]).
     #[must_use]
     pub fn shaft(&self) -> Option<JointId> {
         self.joints.get(self.crank.index()).copied()
@@ -386,9 +456,31 @@ impl Powertrain {
         self.joints.get(self.output.index()).copied()
     }
 
-    /// What the pumps on its crank put on it from the next step on: `effort − damping ω`, N·m.
-    pub const fn pumping(&mut self, effort: f64, damping: f64) {
-        self.pumps = (effort, damping);
+    /// Solves the oil `nets` whose pumps its crank turns over a step of `h`: every drive goes onto its joint, and what the pumps take together
+    /// onto the crank.
+    pub fn pumped(&mut self, world: &mut World, nets: &mut [&mut Coupled<f64>], h: f64) {
+        let (crank, mut pumps) = (self.shaft(), (0.0, 0.0));
+        for c in nets {
+            c.prepare(world);
+            c.sense(world);
+            let mut lines = Vec::new();
+            if c.solve(h) {
+                c.drive(&mut lines);
+                c.couple(world, &mut lines);
+            }
+            for l in lines.iter().filter(|l| Some(l.joint) == crank) {
+                pumps = (pumps.0 + l.effort, pumps.1 + l.damping);
+            }
+            lines.retain(|l| Some(l.joint) != crank);
+            apply(world, &lines);
+        }
+        self.pumps = pumps;
+    }
+
+    /// Its engine's water, K, where it has any.
+    #[must_use]
+    pub fn water(&self) -> Option<f64> {
+        self.room.as_ref().map(|r| r.room.cooling.coolant(&r.room.net))
     }
 
     /// Puts the box in its group `group`, from 0, under power.
@@ -425,7 +517,7 @@ impl Powertrain {
 
     /// Locks or frees both axles' differentials.
     pub fn lock(&mut self, locked: bool) {
-        for a in self.axles {
+        for a in self.axles.into_iter().chain(self.third.map(|(_, d)| d)) {
             if let Some(d) = self.line.get_mut(a) {
                 d.set_locked(locked);
             }
@@ -442,7 +534,7 @@ impl Powertrain {
     /// The bodies of its shafts, crank to carriers, which turn inside the chassis.
     #[must_use]
     pub fn shafts(&self, world: &World) -> Vec<BodyId> {
-        let own = self.joints.len().saturating_sub(4);
+        let own = self.joints.len().saturating_sub(if self.third.is_some() { 6 } else { 4 });
         self.joints.iter().take(own).filter_map(|&j| Some(world.joint_bodies(j)?.1)).collect()
     }
 

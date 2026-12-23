@@ -1,8 +1,8 @@
 //! WR-08 and WR-11: contacts, clutches and seals against hand values.
 
-use kn_units::{Amps, Joules, Kelvin, Meters, Newtons, Pascals};
+use kn_units::{Amps, Joules, JoulesPerKelvin, Kelvin, Meters, Newtons, Pascals, Seconds, WattsPerKelvin};
 
-use crate::{Clutch, Contact, Cover, Load, Seal};
+use crate::{Clutch, Contact, Cover, Load, OilDiscSpec, OilDiscs, Seal};
 
 fn close(actual: f64, expected: f64, tolerance: f64) -> bool {
     (actual / expected - 1.0).abs() <= tolerance
@@ -98,4 +98,38 @@ fn a_hot_clutch_facing_fades_and_chars() {
     }
     assert!(close(hot.friction_at(at(20.0)), 0.18, 1e-12));
     assert!(close(hot.thinned().value(), 2.0 * hot.worn().value(), 1e-12));
+}
+
+/// Discs in oil held on a hill at 60 kW: the oil settles over the air by all of it through the housing and the faces over the oil by all of it
+/// through the film, by hand 60 / 0.5 = 120 K and 60 / 6 = 10 K. Cold they warm by `Q / C`. Past 350 °C half their friction is gone, and cold
+/// again they have kept the glaze: 0.7.
+#[test]
+fn discs_in_oil_settle_over_the_air_and_glaze_past_their_limit() {
+    let spec = OilDiscSpec {
+        steel: JoulesPerKelvin::new(20e3),
+        oil: JoulesPerKelvin::new(100e3),
+        passes: WattsPerKelvin::new(6e3),
+        cools: WattsPerKelvin::new(500.0),
+    };
+    let (air, dt) = (Kelvin::from_celsius(20.0).unwrap(), Seconds::new(0.1));
+    let mut discs = OilDiscs::new(spec, air);
+    for _ in 0..100 {
+        discs.step(Joules::new(60e3 * 0.1), air, dt);
+    }
+    // Ten seconds in, 600 kJ are in 120 kJ/K, less the little that the housing has lost.
+    let held = 20e3 * (discs.faces().value() - air.value()) + 100e3 * (discs.bath().value() - air.value());
+    assert!((held / 600e3 - 1.0).abs() < 0.03 && !discs.warns(), "{held} J");
+    for _ in 0..30_000 {
+        discs.step(Joules::new(60e3 * 0.1), air, dt);
+    }
+    let (faces, bath) = (discs.faces().to_celsius(), discs.bath().to_celsius());
+    assert!((bath - 140.0).abs() < 0.1 && (faces - 150.0).abs() < 0.1 && discs.warns(), "{faces} over {bath}");
+    assert!(discs.grip() > 0.999 && !discs.glazed());
+    let mut burnt = OilDiscs::new(spec, Kelvin::from_celsius(350.0).unwrap());
+    burnt.step(Joules::ZERO, Kelvin::from_celsius(350.0).unwrap(), dt);
+    assert!((burnt.grip() - 0.5).abs() < 1e-3 && burnt.glazed(), "{}", burnt.grip());
+    for _ in 0..60_000 {
+        burnt.step(Joules::ZERO, air, dt);
+    }
+    assert!((burnt.grip() - 0.7).abs() < 1e-12);
 }

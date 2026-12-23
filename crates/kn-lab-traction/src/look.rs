@@ -28,6 +28,8 @@ const NEAR: DVec3 = DVec3::new(3.2, 1.6, 3.4);
 const BESIDE: DVec3 = DVec3::new(-7.0, 4.5, 9.0);
 /// How far bench 7's corner is framed from, m: from straight ahead, where its links are seen between its wheel and its frame.
 const CLOSE: DVec3 = DVec3::new(1.6, 0.4, -0.1);
+/// How far bench 9's truck is framed from, m: from its left and ahead, over its hood.
+const ALONG: DVec3 = DVec3::new(6.5, 4.0, -9.5);
 /// Worn wheel steel.
 const WHEELS: [u8; 3] = [92, 88, 86];
 /// A tyre's.
@@ -157,6 +159,7 @@ pub(crate) fn frame(mut lab: ResMut<Lab>, mut follow: ResMut<Follow>, mut camera
             let from = match lab.rig {
                 Rig::Cars(_) | Rig::Crawl(_) => BESIDE,
                 Rig::Corner(_) => CLOSE,
+                Rig::Haul(_) => ALONG,
                 _ if alone(&lab.rig.round()) => NEAR,
                 _ => FRAME,
             };
@@ -195,17 +198,19 @@ pub(crate) fn show(lab: Res<Lab>, clock: Res<Time<Virtual>>, mut cast: Cast<Thin
     let bare = alone(&round) || matches!(lab.rig, Rig::Crawl(_) | Rig::Tyre(_));
     let props = props::props(&lab.rig, speed);
     let views = lab.rig.views();
+    // Bench 9's truck is drawn by `haul`, all but its rams.
+    let elsewhere = crate::haul::own(&lab.rig);
     let crawling = lab.rig.tracks();
     let painted = lab.rig.painted();
     let bodies = views.iter().enumerate().flat_map(|(n, view)| {
-        let (round, crawling, painted) = (&round, &crawling, &painted);
+        let (round, crawling, painted, elsewhere) = (&round, &crawling, &painted, &elsewhere);
         view.world.bodies().filter_map(move |body| {
             let (shape, material) = (view.world.shape(body)?, view.world.material(body)?);
             let kind = round.iter().find(|(b, _)| *b == body).map(|(_, kind)| *kind);
             let mut tracks = crawling.iter().filter(|(k, _)| *k == n).map(|(_, c)| c);
             // A crawler's sprockets are drawn as part of its tracks.
             let sprocket = tracks.clone().any(|c| c.sprockets.contains(&body));
-            if sprocket || shape.volume().value() > DRAWN || (bare && kind.is_none()) {
+            if sprocket || elsewhere.contains(&body) || shape.volume().value() > DRAWN || (bare && kind.is_none()) {
                 return None;
             }
             let paint = painted.iter().find(|(b, _)| *b == body).map(|(_, rgb)| *rgb);

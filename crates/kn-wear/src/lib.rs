@@ -16,6 +16,7 @@
 //! - [`contact`]: switching contacts eroding by Holm's arc law and welding on inrush.
 //! - [`clutch`]: dry clutches wearing from slip energy, their bite point moving.
 //! - [`lot`]: how the parts of a lot spread about their rated lives, each by its own number.
+//! - [`oil_discs`]: brake discs in oil that heat it on a long hill, fade and glaze.
 //! - [`oil`]: sump oil oxidising, shearing thin and carrying soot.
 
 mod ageing;
@@ -35,6 +36,7 @@ pub mod lip;
 pub mod lot;
 pub mod mount;
 pub mod oil;
+pub mod oil_discs;
 pub mod seal;
 pub mod silt;
 
@@ -53,6 +55,7 @@ pub use insulation::Insulation;
 pub use lot::Lot;
 pub use mount::RubberMount;
 pub use oil::Oil;
+pub use oil_discs::{OilDiscSpec, OilDiscs};
 pub use seal::Seal;
 pub use silt::Silt;
 

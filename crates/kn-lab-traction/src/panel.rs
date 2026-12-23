@@ -6,7 +6,9 @@ use bevy::text::FontSize;
 use kn_stress::traction::bench::flat::FlatTrack;
 
 use crate::palette::{self, Tone};
-use crate::sim::{Farm, Lab, Limits, Monster, Rig, Work, car_lines, corner_lines, crawl_lines, tipper_lines};
+use crate::sim::{
+    Farm, Lab, Limits, Monster, Rig, Work, car_lines, corner_lines, crawl_lines, haul_lines, tipper_lines,
+};
 
 #[cfg(test)]
 mod tests;
@@ -161,7 +163,13 @@ fn check_line(lab: &Lab) -> Option<(String, Tone)> {
 pub(crate) fn lines(lab: &Lab) -> Vec<(String, Tone)> {
     let mut out = match &lab.rig {
         Rig::Tyre(rig) => tyre_lines(rig),
-        Rig::Cars(_) | Rig::Crawl(_) | Rig::Farm(_) | Rig::Railway(_) | Rig::Corner(_) | Rig::Tipper(_) => {
+        Rig::Cars(_)
+        | Rig::Crawl(_)
+        | Rig::Farm(_)
+        | Rig::Railway(_)
+        | Rig::Corner(_)
+        | Rig::Tipper(_)
+        | Rig::Haul(_) => {
             let mut out = match &lab.rig {
                 Rig::Cars(cars) => car_lines(cars),
                 Rig::Crawl(rig) => crawl_lines(rig),
@@ -169,6 +177,7 @@ pub(crate) fn lines(lab: &Lab) -> Vec<(String, Tone)> {
                 Rig::Railway(rig) => rig.lines(),
                 Rig::Corner(rig) => corner_lines(rig),
                 Rig::Tipper(rig) => tipper_lines(rig),
+                Rig::Haul(rig) => haul_lines(rig),
                 _ => Vec::new(),
             };
             let (average, worst) = avg_worst(lab.frames.iter().map(|f| f.total));
@@ -199,6 +208,7 @@ pub(crate) fn lines(lab: &Lab) -> Vec<(String, Tone)> {
             "Tab work  P seize the front left gang's bearing  - = tyres 0.8 or 1.6 bar  F follow".to_owned()
         }
         Rig::Farm(_) => "Tab work  - = tyres 0.8 or 1.6 bar  G plough lift by place or pull  F follow".to_owned(),
+        Rig::Haul(_) => "Tab cold or warm  G retarder  [ ] speed  P parking brake  H engine  F follow".to_owned(),
         Rig::Tipper(_) => "Tab load  [ ] slope  F follow".to_owned(),
         Rig::Corner(_) => {
             "Tab bushes  T push  [ ] rod's end  G tilt the upper arm  L a torn ball joint boot".to_owned()
@@ -206,7 +216,7 @@ pub(crate) fn lines(lab: &Lab) -> Vec<(String, Tone)> {
         Rig::Railway(_) => format!("Tab station  {}  F follow", lab.railway.station.keys()),
         Rig::Monster(_) | Rig::Broken => "Tab scene  [ ] size  H check  F follow".to_owned(),
     };
-    out.push((format!("1-8 bench  {keys}  R again  F3 panel"), Tone::Plain));
+    out.push((format!("1-9 bench  {keys}  R again  F3 panel"), Tone::Plain));
     out
 }
 

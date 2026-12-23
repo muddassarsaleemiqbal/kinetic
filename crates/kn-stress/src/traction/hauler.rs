@@ -15,9 +15,11 @@
 mod air;
 mod build;
 mod drive;
+mod plant;
 
 pub(crate) use build::Hauler;
 pub(crate) use drive::SPEED;
+pub use plant::{Hands, Panel};
 
 #[cfg(test)]
 mod tests;

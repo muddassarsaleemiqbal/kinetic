@@ -33,8 +33,15 @@ impl Plumbed {
         Some(Self { room, body, was: None })
     }
 
-    /// Steps `engine` over `h` on what they give it, its crank at `theta` turning at `omega`, and them behind it.
-    pub fn step(&mut self, world: &World, engine: &mut Engine, (theta, omega): (f64, f64), h: f64) -> Outputs {
+    /// Steps `engine` over `h` on what they give it, its crank at `theta` turning at `omega`, and them behind it, with `heat`, W, more in its
+    /// water: a retarder's.
+    pub fn step(
+        &mut self,
+        world: &World,
+        engine: &mut Engine,
+        ((theta, omega), heat): ((f64, f64), f64),
+        h: f64,
+    ) -> Outputs {
         let mut i = Inputs::warm(theta, omega, h, 1.0);
         self.room.feed(&mut i);
         let out = engine.step(&i);
@@ -43,7 +50,8 @@ impl Plumbed {
         let into = pose.rotation.inverse();
         let around =
             Surroundings { felt: into * (gained + DVec3::Y * GRAVITY), wind: into * -v, ..Surroundings::still() };
-        let _ = self.room.run(engine, (&i, &out), omega, &around, Seconds::new(h));
+        let heated = Outputs { q_coolant: out.q_coolant + heat, ..out };
+        let _ = self.room.run(engine, (&i, &heated), omega, &around, Seconds::new(h));
         out
     }
 

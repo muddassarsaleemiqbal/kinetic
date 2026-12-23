@@ -2,21 +2,25 @@
 
 use kn_couple_traction::GroundTyre;
 use kn_math::{DQuat, DVec3};
+use kn_net::fluid::DIESEL;
 use kn_physics::{
     BodyId, Compliance, ExternalKind, ExternalRowId, JointDesc, JointId, JointKind, JointMotion, Pose, RowSide, World,
 };
+use kn_storage::tank::{Shape as TankShape, TankSpec};
 use kn_terrain::Commit;
 use kn_terrain_soil::Ledger;
 use kn_terrain_world::{GRAVITY, World as Ground};
 use kn_tyre::size::{Designation, Generated};
-use kn_units::{Meters, NewtonMeterSecondsPerRadian, NewtonMetersPerRadian, Radians};
+use kn_units::{Kelvin, Meters, NewtonMeterSecondsPerRadian, NewtonMetersPerRadian, Radians};
 
 use super::air::Air;
 use super::drive::Halt;
+use super::plant::Plant;
 use crate::Hasher;
 use crate::save::part;
 use crate::terrain::Machine;
 use crate::terrain::mud::Lane;
+use crate::traction::bench::haul::Parts;
 use crate::traction::crawler::{body_moving, box_inertia};
 
 /// The parts' masses, kg, and sizes, m: an empty 21.5 t hauler of the 25 t class with 22 t in its bed. Its front frame,
@@ -49,6 +53,18 @@ const REAR_AT: DVec3 = DVec3::new(-3.3, 1.1, 0.0);
 const JOINT_AT: DVec3 = DVec3::new(0.0, 0.6, 0.0);
 /// The tyre, a hauler's on the 25 t class.
 const SIZE: &str = "23.5R25 **";
+/// Its fuel tank on its front frame's side, m, and the fuel in it, L.
+const TANK: (TankSpec, f64) = (
+    TankSpec {
+        shape: TankShape::Box,
+        size: DVec3::new(1.4, 0.6, 0.6),
+        density: DIESEL.density.value(),
+        baffles: 1,
+        walls: 0,
+        pickup: DVec3::new(0.05, -0.27, 0.0),
+    },
+    260.0,
+);
 /// The fold at the steering joint's stops, rad: 45°.
 pub(super) const FOLD: f64 = core::f64::consts::FRAC_PI_4;
 
@@ -106,6 +122,11 @@ pub(crate) struct Hauler {
     /// Its brakes' air; its state is saved apart.
     #[serde(skip)]
     pub(super) air: Option<Air>,
+    /// Its machinery, where it is a whole machine and no force at its wheels; saved apart.
+    #[serde(skip)]
+    pub(super) plant: Option<Box<Plant>>,
+    /// The joint's yoke.
+    yoke: BodyId,
 }
 
 /// The parts being joined.
@@ -218,13 +239,54 @@ impl Hauler {
             stop: None,
             halt: Halt::Rolling,
             air: Some(Air::new()?),
+            plant: None,
+            yoke: yoke.0,
         })
+    }
+
+    /// The same as a whole machine ([`Plant`]): its engine, its steering rams, discs in oil at `warm` and a retarder, rolling at `speed`.
+    pub(crate) fn whole(mut self, world: &mut World, id: u32, speed: f64, warm: Kelvin) -> Option<Self> {
+        let made = Plant::new(world, (id, self.front, self.yoke), &self.wheels, (TANK, warm, speed))?;
+        (self.plant, self.air) = (Some(Box::new(made)), None);
+        // Its fold is its rams' now.
+        let _ = world.remove_external_row(self.fold.1);
+        Some(self)
+    }
+
+    /// Its machinery, where it has any.
+    pub(crate) fn plant(&mut self) -> Option<&mut Plant> {
+        self.plant.as_deref_mut()
     }
 
     /// The same hauler, stopping `place` metres round its lane every time it comes there.
     pub(crate) fn stopping_at(mut self, place: f64) -> Self {
         self.stop = Some(self.s + (place - self.s).rem_euclid(self.lane.length()));
         self
+    }
+
+    /// Its machinery, to read.
+    pub(crate) fn machinery(&self) -> Option<&Plant> {
+        self.plant.as_deref()
+    }
+
+    /// Its bodies, for a drawing, where it is whole.
+    pub(crate) fn parts(&self, world: &World) -> Option<Parts> {
+        let plant = self.plant.as_ref()?;
+        let mut links: Vec<BodyId> = Vec::new();
+        for hub in self.wheels.iter().filter_map(|w| Some(world.joint_bodies(w.hub)?.0)) {
+            if !links.contains(&hub) {
+                links.push(hub);
+            }
+        }
+        Some(Parts {
+            front: self.front,
+            rear: self.rear,
+            yoke: self.yoke,
+            helm: plant.wheel,
+            links,
+            wheels: self.wheels.iter().map(|w| w.body).collect(),
+            shafts: plant.shafts(world),
+        })
     }
 
     /// Its front frame.
@@ -261,6 +323,9 @@ impl Machine for Hauler {
             tyre.finish(world);
             out.extend(tyre.commits(world, ground));
         }
+        if let Some(plant) = &mut self.plant {
+            plant.after(world, &self.tyres, world.settings().step.value());
+        }
     }
 
     fn fill(&mut self, _: &mut World, _: u32, _: &mut Ledger) -> bool {
@@ -277,16 +342,21 @@ impl Machine for Hauler {
 
     fn save_state(&self) -> Result<Vec<u8>, String> {
         let air = self.air.as_ref().map(Air::save).transpose()?;
-        part::write(&(self, air), "a hauler")
+        let plant = self.plant.as_ref().map(|p| p.save()).transpose()?;
+        part::write(&(self, air, plant), "a hauler")
     }
 
     fn load_state(&mut self, bytes: &[u8]) -> Result<(), String> {
-        let (hauler, kept): (Self, Option<Vec<u8>>) = part::read(bytes, "a hauler")?;
+        let (hauler, kept, works): (Self, Option<Vec<u8>>, Option<Vec<u8>>) = part::read(bytes, "a hauler")?;
         let mut air = self.air.take();
         if let Some((air, kept)) = air.as_mut().zip(kept) {
             air.load(&kept)?;
         }
-        *self = Self { air, ..hauler };
+        let mut plant = self.plant.take();
+        if let Some((plant, works)) = plant.as_mut().zip(works) {
+            plant.load(&works)?;
+        }
+        *self = Self { air, plant, ..hauler };
         Ok(())
     }
 

@@ -30313,7 +30313,7 @@ back, and into the pile again.
 **Decision.** A stockpile of gravel 3 m high on a rolled yard. Its driver loads until a person takes it: Y and H drive, B and N turn the steering wheel, I and K lift and lower the arms, J and L roll the bucket back and tip it, G gives it back. It is drawn open: the
 crank, the rods and the pistons, the fan, the flywheel, the pump, the shafts to both axles, the steering wheel, the rams and the lugs on the tyres all stand where the solver has them (`PLAN.md` §14.2).
 
-## 1058. Brakes that work on stored oil, and a parking brake that springs put on (`kn_net::fluid::{DiscPiston, Shuttle}`, `machines/loader/brakes`) (2026-12-23)
+## 1058. Brakes that work on stored oil, and a parking brake that springs put on (`kn_net::fluid::{DiscPiston, Shuttle}`, `kn-stress`'s `machines/wet_brakes`) (2026-12-23)
 
 **Decision.** The loader's brakes are its catalogue's, in a network of their own on the crank. A gear pump fills two accumulators of half a litre through a charging valve, 115 to 145 bar, that goes by the lower of the two. Under the pedal a pressure
 reducer for each axle presses its discs in oil from its own accumulator. Springs hold a disc on the gearbox's output; oil from whichever accumulator has more, through a shuttle valve, takes it off.
@@ -30328,3 +30328,40 @@ In the terrain lab's bench 15 `Z` puts the parking brake on or off and `O` turns
 **Left.** The discs' heat and the axles' oil; a burst brake line to press; the secondary brake pedal's own valve.
 
 **Tests.** `it_stops_with_its_engine_dead`; `kn-net-fluid`'s `tests/oil/discs.rs`.
+
+## 1120. The articulated hauler as a whole machine (`kn-stress`'s `traction/hauler/plant.rs`; `docs/catalogue/coverage-machines.md`, ADT) (2026-12-23)
+
+**The gap.** The six-wheel hauler of the quarry scenes was pushed: a torque given to every wheel for the speed wanted, a moment at its joint for the fold wanted.
+
+**Decision.** `Hauler::whole` puts its machinery in their place. The scenes with many haulers keep the plain one.
+- **Its engine**, a 250 kW six on its own circuits and fuel, drives a converter, the powershift box and a transfer case on to three axles (`Powertrain::six`). The transfer case's differential gives the front axle a third of the torque and lets
+  it run at its own speed, since round a bend it runs further than the bogie; the bogie's two axles share a shaft. The driver takes the lowest group that has the engine under 1,750 rpm at the speed he holds.
+- **It folds** by two rams from the front frame to the joint's yoke, on a steering unit (§1051) that his hand turns: he looks at the fold he wants for the road ahead and turns until he has it.
+- **Its brakes** are §1058's, now `machines/wet_brakes` for any heavy machine: one circuit for the front axle and one for the bogie, and dry calipers on springs that park the transfer case.
+
+**Effect.** Laden, 44 t, it holds 5 m/s and goes round a 20 m bend within 0.55 m of its road, folded by 16.7° where its axles' distances give 14.4° with no slip.
+
+**Left.** Its bed does not tip here, its axles' torque reacts on its front frame alone, and with a dead engine it steers by hand: real ones have a second pump on the box's output.
+
+**Test.** `a_whole_hauler_folds_round_its_road_on_its_rams`.
+
+## 1121. Discs in oil that heat it on a long hill (`kn_wear::OilDiscs`) (2026-12-23)
+
+**Decision.** Each axle's plates and its oil are two lumps on one way from the brakes' work to the air: the faces give the plates their heat, the plates the oil, the oil the housing. Dry discs lose theirs to the wind and fade by themselves; discs in oil
+lose very little, and what gives out on a long hill is the oil. The cab warns by its temperature, as Caterpillar has its articulated trucks do when they are held downhill on the service brake (*Understanding articulated truck braking systems*).
+- **The limits are estimates** of the class: the warning at 120 °C, the faces' friction falling from 200 °C to half at 350, glazed for good past 300 with 70 % left.
+
+**Test.** `discs_in_oil_settle_over_the_air_and_glaze_past_their_limit`, against `P / G` for each step of the way.
+
+## 1122. A haul road, and the retarder that spares the brakes on it (traction lab bench 9) (2026-12-23)
+
+**Decision.** The catalogue's swap 2 for the hauler, as a bench: down one in ten at 32 km/h with 22 t on. A hydrodynamic retarder (`kn_drivetrain`'s, as the truck's of §815) on the box's output has the first of what the driver asks, and the discs the rest. Its heat
+goes into the engine's water, and its control lets go as that nears 108 °C; with the engine off nothing fills it.
+
+**Effect.** The hill leaves 250 kW to be braked, over what the tyres roll off and the engine holds. The retarder takes it for as long as the hill is and the axles cool. The brakes alone take the same 250 kW and heat their oil by 0.4 K a second: from a
+day's 110 °C the cab warns some twenty seconds down the hill.
+
+**In the lab.** `9`, then `G` the retarder, `[` `]` the speed he holds, `P` the parking brake, `H` the engine's key, `Tab` cold oil or warm. It is drawn open: the crank, the rods and the pistons, the fan, the flywheel, the shafts to all three axles, the
+parking brake's disc, the steering wheel and the rams stand where the solver has them (`PLAN.md` §14.2).
+
+**Test.** `a_long_hill_heats_the_brakes_or_the_retarder_spares_them`: the two powers agree within 5 %, and the oil's warming with the heat put in within 2 %.

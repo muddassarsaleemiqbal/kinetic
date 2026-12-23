@@ -7,6 +7,7 @@ use kn_terrain_world::GRAVITY;
 use kn_units::{NewtonMeterSecondsPerRadian, NewtonMeters};
 
 use super::build::{AHEAD, BEHIND, FOLD, Hauler, MASS};
+use crate::machines::hydrostat::turning;
 
 /// Its speed on the haul road, m/s: 18 km/h, laden on an unsealed quarry road.
 pub(crate) const SPEED: f64 = 5.0;
@@ -98,7 +99,13 @@ impl Hauler {
         self.s += v.dot(ahead) * h;
         let (x, z, heading, _) = self.lane.at(self.s);
         self.s += (axle.x - x) * libm::cos(heading) - (axle.z - z) * libm::sin(heading);
-        ok &= self.steer(world, (axle, ahead));
+        let fold = self.aims((axle, ahead));
+        if let Some(plant) = &mut self.plant {
+            let radius = self.wheels.first().map_or(1.0, |w| w.radius);
+            let now = -turning(world, self.fold.0).0;
+            return ok & plant.before(world, (fold, now), v.dot(ahead), (&mut self.tyres, radius), h);
+        }
+        ok &= self.steer(world, fold);
         let most = RIMPULL * MASS * GRAVITY;
         let slow = SPEED - v.dot(ahead);
         let wants = MASS * PULL * slow + self.throttle;
@@ -119,12 +126,12 @@ impl Hauler {
         ok
     }
 
-    /// Folds it toward its road [`LOOK`] ahead of its front axle at `axle`, which faces `ahead`: pure pursuit (Coulter,
+    /// The fold that takes it toward its road [`LOOK`] ahead of its front axle at `axle`, which faces `ahead`: pure pursuit (Coulter,
     /// "Implementation of the pure pursuit path tracking algorithm", CMU-RI-TR-92-01, 1992), the arc through the point
     /// of curvature `κ = 2 sin α / d`, `α` the point's bearing; and the fold that holds that arc, `κ = sin γ / (l₁ cos γ + l₂)`
     /// for axles `l₁` ahead of the joint and `l₂` behind it (Corke and Ridley, "Steering kinematics for a
     /// center-articulated mobile robot", *IEEE Trans. Robotics and Automation* 17(2), 2001).
-    fn steer(&self, world: &mut World, (axle, ahead): (DVec3, DVec3)) -> bool {
+    fn aims(&self, (axle, ahead): (DVec3, DVec3)) -> f64 {
         let (x, z, _, _) = self.lane.at(self.s + LOOK);
         let to = DVec3::new(x - axle.x, 0.0, z - axle.z);
         let d2 = to.length_squared().max(1.0);
@@ -134,6 +141,11 @@ impl Hauler {
         for _ in 0..4 {
             fold = libm::asin((curve * (AHEAD * libm::cos(fold) + BEHIND)).clamp(-0.7, 0.7));
         }
+        fold
+    }
+
+    /// Folds it toward `fold` by a moment at its joint, as its cylinders would.
+    fn steer(&self, world: &mut World, fold: f64) -> bool {
         let rate = ((fold.clamp(-FOLD, FOLD) - self.fold(world)) * FOLDS).clamp(-SLEW, SLEW);
         let side = [RowSide::Joint { joint: self.fold.0, j: DVec3::X }];
         world.set_external_row_sides(self.fold.1, &side)

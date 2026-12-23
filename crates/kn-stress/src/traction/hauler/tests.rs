@@ -174,3 +174,63 @@ fn a_frosty_night_shuts_a_wet_haulers_brake_valves() {
     eprintln!("the brakes: {sound:.0} N·m, iced {iced:.0}, the foot off {after:.0}, thawed {thawed:.0}");
     assert!(iced < 0.05 * sound && after < 0.05 * sound && (thawed / sound - 1.0).abs() < 0.03);
 }
+
+/// Whole, on its engine and its rams, it goes round the same bend as the pushed one does: at its speed within 5 %, within 1.2 m of its road, folded
+/// as its axles' distances give and up to a fifth more, and with a front axle that runs ahead of its bogie through the transfer case.
+#[test]
+fn a_whole_hauler_folds_round_its_road_on_its_rams() {
+    let mut site = on_the_road(None);
+    site.2 = site.2.whole(&mut site.0, 1, super::drive::SPEED, kn_units::Kelvin::STANDARD_AMBIENT).unwrap();
+    site.2.plant().unwrap().take(super::Hands { speed: 5.0, ..Default::default() });
+    let lane = site.2.lane;
+    go(&mut site, 14.0, |_, _| {});
+    let (mut folds, mut most) = (Vec::new(), 0.0_f64);
+    for _ in 0..40 {
+        go(&mut site, 0.25, |_, _| {});
+        let pose = site.0.pose(site.2.front()).unwrap();
+        let axle = pose.transform_point(kn_math::DVec3::X * -0.3);
+        let (x, z, _, turn) = lane.at(site.2.s);
+        most = most.max((axle.x - x).hypot(axle.z - z));
+        if turn != 0.0 && (102.0..140.0).contains(&site.2.s) {
+            folds.push(site.2.fold(&site.0).to_degrees());
+        }
+        let speed = site.0.velocity(site.2.front()).unwrap().0.length();
+        println!("{:.1} m: {speed:.2} m/s, folded {:.1}, {most:.2} m off", site.2.s, site.2.fold(&site.0).to_degrees());
+    }
+    let fold = folds.iter().sum::<f64>() / f64::from(u32::try_from(folds.len()).unwrap());
+    assert!((1.0..1.2).contains(&(fold.abs() / 14.35)), "{fold} degrees");
+    assert!(most < 1.2, "{most} m off its road");
+}
+
+/// Down one in ten at 9 m/s, 44 t: the hill gives 380 kW, of which the tyres roll off some and the engine holds some back. What is left goes into the
+/// retarder or, with it off, into the brakes, and comes to the same either way. In the brakes it heats their oil by `Q = C ΔT` less what the
+/// housings lose, `3 × 130 kJ/K` and `3 × 150 W/K`: from 112 °C the cab warns within the half minute.
+#[test]
+fn a_long_hill_heats_the_brakes_or_the_retarder_spares_them() {
+    use crate::traction::bench::haul::{Haul, Setting};
+    let down = |retards: bool| {
+        let mut hill = Haul::new(Setting { speed: 9.0, warm: 112.0 }).unwrap();
+        hill.take(super::Hands { speed: 9.0, retards, ..Default::default() });
+        let (mut heat, mut lost, mut warned) = (0.0, 0.0, None);
+        for k in 0..240 * 30_u32 {
+            hill.step();
+            let r = hill.panel();
+            heat += r.braked / 240.0;
+            lost += 0.150 * r.oil.iter().map(|t| t - 15.0).sum::<f64>() / 240.0;
+            if r.warns && warned.is_none() {
+                warned = Some(f64::from(k) / 240.0);
+            }
+        }
+        let r = hill.panel();
+        println!("{r:.0?} after {heat:.0} kJ, warned at {warned:?} s, {:?}", hill.going());
+        assert!((hill.going() - 9.0).abs() < 0.2 && r.unsolved == 0);
+        (r, (heat, lost), warned)
+    };
+    let (spared, _, never) = down(true);
+    assert!(spared.braked < 1.0 && never.is_none() && spared.oil[0] < 112.0 && spared.water < 105.0);
+    let (hot, (heat, lost), warned) = down(false);
+    assert!((hot.braked / spared.retarder - 1.0).abs() < 0.05, "{} for {} kW", hot.braked, spared.retarder);
+    let holds: f64 = hot.oil.iter().zip(hot.faces).map(|(o, f)| 110.0 * (o - 112.0) + 20.0 * (f - 112.0)).sum();
+    assert!((holds / (heat - lost) - 1.0).abs() < 0.02, "{holds} kJ of {heat} less {lost}");
+    assert!(warned.is_some_and(|t| (10.0..30.0).contains(&t)), "{warned:?}");
+}

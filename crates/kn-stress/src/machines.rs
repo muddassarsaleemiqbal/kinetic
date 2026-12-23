@@ -23,6 +23,7 @@
 //! - [`barrier`]: a level crossing's barrier: pumped up, held by a coil, let down by its own weight.
 //! - [`hoist`]: bench 3's hoist on a variable-frequency drive, its braking resistor and its brake.
 //! - [`offroad`]: a pickup through a part-time or a full-time transfer case, on snow, crossed humps and hills.
+//! - [`wet_brakes`]: a heavy machine's discs in oil on two accumulators, and a parking brake on springs.
 //! - [`powertrain`]: an engine, converter, box and two axles to put in a vehicle in place of motors in its hubs.
 //! - [`tractor`]: bench 4's powershift stepping under load behind the 4.5 L diesel on an inertia dyno ([`stand`],
 //!   [`unit`]).
@@ -85,6 +86,7 @@ pub mod turbine;
 pub mod unit;
 pub mod wagon;
 pub mod water;
+pub mod wet_brakes;
 pub mod whip;
 pub mod workshop;
 pub mod worksite;

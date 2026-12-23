@@ -9,10 +9,12 @@
 //! - **Bench 4** ([`drawbar`]): a tractor's drawbar test on concrete and loam, its tyres at 1.6 bar or let down to 0.8.
 //! - **Bench 5** ([`rail`]): a wheelset swaying on its cones, a train pulling through leaves, a flange climbing in a
 //!   curve and a turnout thrown under a wagon.
+//! - **Bench 9** ([`haul`]): a laden articulated hauler down a long hill, on its retarder or on its brakes.
 
 pub mod car;
 pub mod corner;
 pub mod crawl;
 pub mod drawbar;
 pub mod flat;
+pub mod haul;
 pub mod rail;
