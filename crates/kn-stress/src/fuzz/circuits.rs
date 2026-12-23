@@ -12,6 +12,8 @@ use kn_units::{
 };
 
 #[cfg(test)]
+mod probe;
+#[cfg(test)]
 mod reduce;
 
 /// The smallest resistance the fuzzer draws, Ω, as the owner's rule that the core simulates only what can be built

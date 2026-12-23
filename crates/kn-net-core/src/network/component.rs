@@ -451,10 +451,27 @@ impl<S: Scalar> Component<S> {
         *self.nonlinear.get_or_insert_with(|| self.elements.iter().any(|&g| all.get(g).is_some_and(|e| e.nonlinear())))
     }
 
+    /// Asks every element afresh whether it bends, before a solve. An element can begin bending in the middle of a
+    /// run: a fuse that blows strikes an arc, and its law is a straight gap before and a knee after
+    /// (`docs/decisions.md` §1114). Found once and kept, as they were, the flags leave such a part straight for
+    /// ever, so its solve is the single linear one, a step it cannot balance never reaches Newton's method, and the
+    /// network reports it unconverged every step from then on (the fuzzer's seed 2000274: an arc drawing 96 A with
+    /// the battery behind it giving none).
+    fn ask_what_bends(&mut self, around: Around<'_, S>) {
+        let all = around.all;
+        let mut any = false;
+        for (flag, &g) in self.nl_flags.iter_mut().zip(&self.elements) {
+            *flag = all.get(g).is_some_and(|e| e.nonlinear());
+            any |= *flag;
+        }
+        self.nonlinear = Some(any);
+    }
+
     /// Newton's method from the present potentials.
     pub(crate) fn newton(&mut self, around: Around<'_, S>) -> Result<Report, SolveError> {
         self.residual_here = None;
         self.linear_kept = false;
+        self.ask_what_bends(around);
         let nonlinear = self.is_nonlinear(around);
         let mut lu = core::mem::replace(&mut self.lu, Lu::symbolic(0, &[]));
         let mut report = Report { unknowns: lu.len(), stored: lu.stored(), ..Report::default() };
@@ -572,6 +589,12 @@ impl<S: Scalar> Component<S> {
                     (fresh, stalled) = (true, 0);
                     self.linear_kept = false;
                 } else {
+                    // Every node's law holds within tolerance, and only the step will not settle: on a part whose
+                    // conductances span many decades (a dead short beside a lamp) the step's own rounding is larger
+                    // than a node's potential tolerance, so `small` above can never be met and the iterations would
+                    // run out for nothing. The laws are the physics; the step is the arithmetic (§1115).
+                    report.converged = r <= 1.0;
+                    self.residual_here = (r <= 1.0).then_some(r);
                     self.work.step = step;
                     break;
                 }

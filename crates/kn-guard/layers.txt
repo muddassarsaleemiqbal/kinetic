@@ -46,6 +46,7 @@ kn-body physics 10
 kn-structure physics 11
 kn-contact physics 11
 kn-rope physics 11
+kn-crop physics 11
 kn-articulation physics 12
 kn-implicit physics 12
 kn-constraint physics 13

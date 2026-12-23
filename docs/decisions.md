@@ -31092,3 +31092,62 @@ So the express is drawn: three masts with their cantilever arms running past at 
 **Rejected.** Drawing the lift life-size: it would be true and invisible, and a part nobody can see moving is what P7 is against. Magnifying is already how the labs draw an engine's shake on its mounts (§14.2's MAGNIFIED), and the panel still gives the true millimetres.
 
 **Left.** Three things the walk found that are not mine to fix or not for Phase 1. The traction lab's bench 2 vehicles (sedan, coupe, pickup) are drawn as a body with four black blocks for wheels, with no mark and no roundness, so their turning cannot be seen; that lab is the main build's. Bench 5's two tank wagons show no tank and no slosh, though the solver moves the liquid and pushes 56 kN with it. The machines lab's bench 6 yard and the fleet scenes stay plain blocks until Phase 2, as #159 says. I read the machines lab and the traction lab's first benches; the other labs' walks are filmed and not yet read.
+
+
+
+## 1114. A part that begins to bend is asked again (`kn_net_core::network::component`)
+
+**The fault, from the fuzzer's seed 2000274.** A circuit of nine parts ends every step from the fifth unconverged,
+9.6e7 tolerances out, which is 96 A at a node. Printing each part's own current shows what that is: a blown fuse's
+arc drawing 96 A while the battery behind it gives none and every other part gives none. (The printing is a tool of
+its own now, `fuzz::circuits::probe`, beside the shrinker: `KN_PROBE_SEED=<seed> cargo test --release -p kn-stress
+--lib probe -- --ignored --nocapture` builds a seed's circuit keeping every part's handle and prints each part's
+current at the step it fails.)
+
+**Also in this change:** `kn-crop` had no line in `crates/kn-guard/layers.txt`, which `CLAUDE.md` asks for with every
+new crate, so `layers::every_crate_depends_only_down_its_layers` failed on main for everyone. It depends only on
+`kn-units`, so it is entered as `physics 11`; whoever added it should move it if another group was meant. No such state can balance,
+and the solver says so every step, but never mends it.
+
+**Why it never mends it.** A component asked its elements once, when it was built, which of them are nonlinear
+(`nl_flags` and `nonlinear`, both found at construction and kept). A fuse is a straight gap until it blows and
+strikes an arc, and its arc has a knee at the voltage its gap holds off, so it *becomes* nonlinear in the middle of
+a run. The component went on being solved as a straight one: one stamp, one solve, iterative refinement, and where
+that leaves the node out of balance there is nothing else to try, since the Newton loop is only for a component
+that holds something bending. Latency read the same stale answer (`latency.rs`, `known_nonlinear() == Some(false)`).
+
+**The decision.** Each component asks every element afresh, once a solve, what bends now (`ask_what_bends`). Seed
+2000274 then holds every invariant. Seed 2000342, the other circuit the fuzzer found, falls from 3.6e9 tolerances to
+1.2e-5, which is well inside tolerance, though it is still reported unconverged: that is looked at next and is a
+separate fault.
+
+**Cost.** One virtual call an element a solve, beside the stamping of every element that each solve already does.
+The comment that the flags were "found once, so a stamp does not reach every element to ask" still holds for
+stamping: this asks once a solve, not once a stamp. If the speed phase wants it back, the way is a dirty flag an
+element sets when its own state changes, which is a wider change than a fault of this kind warrants now.
+
+**Rejected.** Widening or smoothing the arc's knee, and leaking a millionth of an amp across a blown gap: each moved
+the residual, neither cured it, because the fault was never in the arc's law. Holding the fuzzer's resistances to
+buildable ones (§1113): worth doing on its own, cures nothing here.
+
+## 1115. A solve whose laws hold is converged, even where its step will not settle (`kn_net_core::network::component`)
+
+**What showed it.** With §1114 in, the fuzzer's seed 2000342 and the two seeds an older mend pinned (300034 and
+300058, `fuzz::tests::circuits_300034_and_300058_converge`) all ended a step "unconverged" with residuals of 1.2e-5,
+8.4e-5 and the like: every node's law held ten thousand times inside its tolerance, and the solve was still called a
+failure.
+
+**Why.** A Newton solve is taken as converged where two things hold at once: every node's law within tolerance
+(`residual <= 1`) and the step from there moving no node past its own potential tolerance (`small`). On a part whose
+conductances span many decades, a dead short beside a lamp, the step's own rounding is larger than a node's
+potential tolerance, so `small` can never be met however long it iterates. The solve then stalls and the iterations
+run out for nothing, and the step is reported unconverged although its answer is right. Issue #94 met the same thing
+from the other side, and its cure (evaluate the linear flows afresh late in the budget) does not reach this.
+
+**The decision.** Where a solve stalls after that cure has already been tried, it is converged if its residual is
+within tolerance. The laws are the physics; the step is the arithmetic. A solve that is genuinely away from a root
+has a residual above tolerance and is unaffected, since the test is the same residual as before.
+
+**What it cures.** Seeds 2000274 and 2000342, the two circuit faults on the list of what is left before the speed
+work, and it keeps 300034 and 300058 green. A step that used to be reported unconverged took short steps
+(`substep_unconverged`) for nothing, so a few scenes may run their networks in fewer substeps than before.
