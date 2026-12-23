@@ -6,12 +6,12 @@
 //! fast as a hand moves it (`kn_stress::machines::digger`), and the oil does the rest.
 //!
 //! The dozer's are the same two hands: `Y` and `H` its tracks ahead and back, `B` and `N` its turning, `I` and `K` its blade up and
-//! down, and `G` gives them back.
+//! down, and `G` gives them back. `L` has its blade follow the laser on its tripod, whoever drives, and `O` kicks the tripod or sets it up again.
 
 use bevy::prelude::*;
 use kn_stress::machines::digger;
 use kn_stress::terrain::benches::{Cabs, Hold};
-use kn_stress::traction::dozer;
+use kn_stress::traction::dozer::{self, Beam};
 
 use crate::sim::Lab;
 
@@ -29,7 +29,8 @@ const BLADE: [KeyCode; 2] = [KeyCode::KeyI, KeyCode::KeyK];
 /// The keys, for the panel.
 const HELP: &str =
     "arrows slew, stick  I K boom  J L bucket  Y H drive  B N turn  U a frosty weekend (Shift: a hot one)";
-const BLADE_HELP: &str = "Y H drive  B N turn  I K blade up, down";
+const BLADE_HELP: &str =
+    "Y H drive  B N turn  I K blade up, down  L blade on the laser  O kick its tripod or set it up";
 
 /// Where the held keys put a lever.
 fn over(keys: &ButtonInput<KeyCode>, [plus, minus]: [KeyCode; 2]) -> f64 {
@@ -61,6 +62,12 @@ pub(crate) fn pull(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>) {
             }
         }
         Lab { hold: Some(Hold::Cabs(Cabs::Dozers(cabs))), .. } => {
+            if keys.just_pressed(KeyCode::KeyL) {
+                cabs.guide(0);
+            }
+            if keys.just_pressed(KeyCode::KeyO) {
+                cabs.kick(0);
+            }
             if let Some(held) = grip(&keys, cabs.taken(0), TRACKS.into_iter().chain([BLADE])) {
                 let [drive, turn] = TRACKS.map(|k| over(&keys, k));
                 let hands = dozer::Hands { drive, turn, blade: over(&keys, BLADE) };
@@ -92,7 +99,17 @@ pub(crate) fn lines(cabs: &Cabs, cab: usize) -> Vec<String> {
             let more = if readings.len() > 1 { "  Z breaker or grapple (Shift opens)  O next digger" } else { "" };
             (c.taken(cab), format!("{HELP}{more}"), own.map(gauges).into_iter().chain(breaker).collect::<Vec<_>>())
         }
-        Cabs::Dozers(c) => (c.taken(0), BLADE_HELP.to_owned(), c.readings().first().map(dials).into_iter().collect()),
+        Cabs::Dozers(c) => (
+            c.taken(0),
+            BLADE_HELP.to_owned(),
+            c.readings()
+                .first()
+                .map(|r| [Some(dials(r)), r.guide.map(|g| graded(&g.0))])
+                .into_iter()
+                .flatten()
+                .flatten()
+                .collect(),
+        ),
     };
     let whose = if taken { "in your hands (G gives them back)" } else { "in its operator's (any key takes them)" };
     let mut out = vec![format!("levers {whose}: {help}\n")];
@@ -113,6 +130,22 @@ fn dials(r: &dozer::Reading) -> String {
         r.blade,
         r.sinkage * 1e3
     )
+}
+
+/// What the dozer's laser and its receiver show.
+fn graded(g: &dozer::Guided) -> String {
+    let beam = match g.beam {
+        Beam::Levelling => "is levelling itself",
+        Beam::Sweeping => "sweeps its plane",
+        Beam::Leaning => "leans too far to level itself",
+        Beam::Knocked => "HAS BEEN KNOCKED and is shut: O sets it up again",
+    };
+    let blade = match (g.on, g.low) {
+        (false, _) => "the blade is by hand".to_owned(),
+        (true, None) => "its receiver HAS LOST the beam, the blade stays where it was".to_owned(),
+        (true, Some(low)) => format!("the blade follows it, {:+.0} mm off the grade", -1e3 * low),
+    };
+    format!("laser {beam}; {blade}\n")
 }
 
 /// A digger's instruments: its engine and its pump, what its rams push and what stands on its bucket.

@@ -15,6 +15,7 @@
 //! [`TestingMachine`], bench 1, [`CrashRig`], bench 2, [`FatigueRig`], bench 3, [`Workshop`], bench
 //! 4, [`FireBay`], bench 5, and [`WornYard`], bench 7; [`Wreck`] and [`Sled`] are bench 2's other stations, what comes after a crash and who sits in one, and [`FireYard`] bench 5's.
 
+mod barrel;
 mod bay;
 mod beams;
 pub mod bench;
@@ -37,8 +38,10 @@ mod machine;
 mod meadow;
 mod parting;
 mod pileup;
+mod pole;
 mod rigged;
 mod sections;
+mod shutter;
 mod sled;
 mod supply;
 mod workshop;
@@ -47,6 +50,7 @@ mod wound;
 mod wreck;
 mod yard;
 
+pub use barrel::{Barrel, BarrelReading};
 pub use bay::{Called, Fighting, FireBay, Reading, Watched};
 pub use beams::{Tipping, Tubes};
 pub use budget::{DamageBudget, DamageKind};
@@ -68,8 +72,10 @@ pub use machine::{Gauge, Station, TestingMachine};
 pub use meadow::{Meadow, MeadowReading};
 pub use parting::Whipped;
 pub use pileup::{PileUp, dw2};
+pub use pole::{Footing, PoleCrash, PoleReading, Wreckers};
 pub use rigged::Pulled;
 pub use sections::Sectioned;
+pub use shutter::{Shutter, ShutterReading, Worked};
 pub use sled::{Rider, Sled, Wheel};
 pub use supply::Supply;
 pub use workshop::{Instruments, Stand, Workshop};

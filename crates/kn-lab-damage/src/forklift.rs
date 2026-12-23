@@ -47,6 +47,6 @@ pub(crate) fn lines(truck: &Forklift, freight: usize) -> Vec<(String, bool)> {
             ("its back wheels are down".to_owned(), false)
         },
         ("held: up down drives  [ ] tilts back or ahead  - = forks down or up  B brakes".to_owned(), false),
-        ("P other load  Tab the worn yard  R again  1-7 benches  F3 panel".to_owned(), false),
+        ("P other load  Tab a telehandler  R again  1-7 benches  F3 panel".to_owned(), false),
     ]
 }

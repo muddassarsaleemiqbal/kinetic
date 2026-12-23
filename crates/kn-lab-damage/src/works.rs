@@ -1,14 +1,14 @@
 //! What turns on the damage lab's benches and is no body of its solver (`PLAN.md` §14.2): in the workshop the stand that is watched, a
 //! disc between its pads, a disc and two drums, a bearing on its shaft beside its filter, a hose, or a motor in its winding, each
 //! turning at its own speed while it wears at the stand's pace; and beside the car that is driven into the wall its engine, with
-//! the belt that takes its pump, fan and alternator round until the crash takes it off.
+//! the belt that takes its pump, fan and alternator round until the crash takes it off; and a roller shutter's barrel and its motor.
 
 use bevy::prelude::*;
 use kn_geom::Shape;
 use kn_math::{DQuat, DVec3};
 use kn_shell::works::{Bit, Crank, IRON, Pulley, RUBBER, STEEL, Spin, VEIL, Works};
 use kn_shell::{Cast, Dress, Leap, Paint, Placed};
-use kn_stress::damage::{Instruments, Stand, Workshop, Wreck};
+use kn_stress::damage::{Instruments, Shutter, Stand, Workshop, Wreck};
 
 use crate::sim::{Lab, Rig};
 
@@ -34,6 +34,7 @@ pub(crate) fn show(lab: Res<Lab>, clock: Res<Time<Virtual>>, mut cast: Cast<Piec
             let belted = wreck.reading().is_some_and(|r| !r.broken[1]);
             (engine(wreck, speed), if belted { 10 } else { 11 }, 0)
         }
+        Rig::Shutter(door) => (barrel(door, speed), 12, 0),
         _ => (Vec::new(), 0, 0),
     };
     let bodies = bits.into_iter().enumerate().map(|(k, bit)| (Piece(k, which, hot), bit.at, (bit.shape, bit.paint)));
@@ -41,6 +42,18 @@ pub(crate) fn show(lab: Res<Lab>, clock: Res<Time<Virtual>>, mut cast: Cast<Piec
         let mesh = wardrobe.shape(shape);
         Some(Dress { mesh, paint: wardrobe.paint(paint), mark: None, leap: Leap::default() })
     });
+}
+
+/// The shutter's barrel in its laths, and the motor on its end, geared fifty to one.
+fn barrel(door: &Shutter, speed: f64) -> Vec<Bit> {
+    let mut out = Works::new(speed);
+    let (axis, long) = Shutter::axis();
+    let (angle, rate) = door.barrel();
+    let spin = Spin { angle: -angle, rate: -rate };
+    out.shaft((long + 0.3, 0.11), STEEL, &Placed::at(axis), spin);
+    let end = axis + DVec3::X * (0.5 * long + 0.45);
+    out.electric(&Placed::at(end), 0.6, spin.geared(50.0));
+    out.bits
 }
 
 /// How hot the watched disc is over the air, in steps of 25 K.

@@ -4,6 +4,7 @@
 //! power harrow with its packer over 60 m of the same field ([`Harrow`]). The harrow's scrapers are off, and 20 m of its lane are clay wet enough to
 //! stick: there its roller clogs.
 
+use kn_math::DVec3;
 use kn_physics::{Settings, World};
 use kn_terrain::{Terrain, Weather};
 use kn_terrain_soil::SoilKind;
@@ -16,6 +17,8 @@ use crate::traction::dozer::{self, Cabs};
 /// The dozer's lane along z, m, and the field's first strip's edge.
 const LANE: f64 = 0.0;
 const FIELD: f64 = 24.0;
+/// Where the dozer's laser stands on its tripod, m.
+const LASER: DVec3 = DVec3::new(20.0, 0.0, -14.0);
 /// How far past the strips the harrow's lane lies, m.
 const HARROWED: f64 = 3.0;
 
@@ -50,7 +53,7 @@ pub(super) fn bench() -> (Site, Cabs) {
     let mut cabs = Cabs::default();
     if let Some((d, gauge, hull)) = dozer {
         cabs = Cabs::of([(gauge, hull)]);
-        machines.push(Box::new(d));
+        machines.push(Box::new(d.with_laser(&mut world, LASER)));
     }
     for (j, kind) in (0u32..).zip([tillage::tractor(), tillage::dozer()]) {
         let middle = FIELD + strip * (f64::from(j) + 0.5);

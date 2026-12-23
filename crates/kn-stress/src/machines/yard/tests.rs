@@ -88,3 +88,45 @@ fn a_bank_resonates_with_a_drive() {
     assert!(plain.0 > 1.5 && plain.2.1 > 0 && reactors.0 < 1.3 && reactors.2.1 == 0);
     assert!(plain.1 > 2.0 * reactors.1);
 }
+
+/// Its protectors let one kilovolt of a surge through and the drive lives. Some nine surges in they are red, and the next one kills it.
+#[test]
+fn surge_protectors_wear_out_and_then_the_drive_dies() {
+    let mut y = Yard::new(true);
+    y.run(5.0);
+    let mut count = 0;
+    while !y.reading().dead && count < 40 {
+        let red = y.reading().surge.2;
+        let saw = y.surge();
+        assert!(red == (saw > 2_000.0), "{saw} V");
+        count += 1;
+        y.run(3.0);
+    }
+    println!("dead at the {count}th, {:?}", y.reading().surge);
+    assert!((4..20).contains(&count) && y.reading().drive == 0.0);
+    y.mend();
+    y.run(1.0);
+    assert!(!y.reading().dead && !y.reading().surge.2 && y.reading().settled);
+}
+
+/// With a lead off its current transformers there are thousands of volts on its ends, and a relay that would have seen an arc on the board in a twentieth of a second lets it burn till the board's own breaker has warmed.
+#[test]
+fn a_lead_off_its_current_transformers_blinds_the_relay() {
+    let burns = |off: bool| {
+        let mut y = Yard::new(true);
+        y.set(Setting::Low);
+        y.run(3.0);
+        if off {
+            assert!(y.unlead());
+        }
+        y.run(0.5);
+        let ends = y.reading().ends;
+        y.drop_spanner();
+        y.run(1.0);
+        println!("off {off}: {ends:.0} V, {:.2?}", y.reading().arc);
+        (ends, y.reading().arc.2)
+    };
+    let (seen, blind) = (burns(false), burns(true));
+    assert!(seen.0 == 0.0 && seen.1 < 0.2);
+    assert!(blind.0 > 1_000.0 && blind.1 > 3.0 * seen.1);
+}

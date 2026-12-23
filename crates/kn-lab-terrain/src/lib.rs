@@ -22,6 +22,8 @@
 //!   bucket, drives back to the trench and digs on. `U` leaves it out over a frosty weekend, with Shift over a hot one, and
 //!   its oil is as cold or as warm as that makes it. Bench 8's digger with the breaker goes the same way, `Z` its
 //!   pedal, and `O` goes to the one with the grapple, which `Z` closes and Shift with it opens.
+//!   Bench 4's dozer's blade follows a laser when `L` switches it on, to the level it stands at then; `O` kicks the laser's tripod, which
+//!   shuts its beam, and sets it up again.
 //!   Bench 2's testers go by their dials (`dials`): `I` and `K` put load on and take it off, `J` and `L` let air out of
 //!   the tyres and pump them up, `Y` and `H` raise and lower the slip they are driven at.
 //! - **Point and read:** the pointer over the ground reads that cell (soil, height, loose soil, wetness, remembered
@@ -49,6 +51,7 @@ mod extent;
 mod follow;
 mod ground;
 mod hover;
+mod laser;
 mod levers;
 mod look;
 mod palette;

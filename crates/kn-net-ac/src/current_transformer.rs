@@ -7,6 +7,9 @@
 //!
 //! The phasor's wave is made again on the network's own clock, its mean on it, and the core followed along it in sixteenths of a step: its flux
 //! grows by `R i dt` up to its knee, and past it the secondary has nothing. Its relay reads the RMS value of the last two half turns.
+//!
+//! With its secondary **open** nothing works against the line's current, and all of it magnetises the core, which goes from one knee to the other in the instant that the current goes through nothing. The voltage on its two loose ends is that
+//! flux's rate: `λ ω Î / i`, `i` what the core draws at its knee. A transformer whose knee is a hundred volts has thousands on them, and its relay sees nothing at all.
 
 use core::f64::consts::PI;
 
@@ -18,6 +21,8 @@ use kn_units::{Amps, Ohms, RadiansPerSecond, Seconds, Volts};
 const DRAINS: f64 = 2.0;
 /// How many pieces of a step its core is followed in.
 const PARTS: u32 = 16;
+/// What a closed core draws at its knee, A of its secondary (**estimate**: IEC 61869-2 asks for less than 0.05 of a class PX's 1 A).
+const DRAWS: f64 = 0.03;
 
 /// A current transformer on one line.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -38,6 +43,8 @@ pub struct CurrentTransformer {
     half: (f64, f64),
     last: f64,
     seen: f64,
+    /// Whether its secondary's loop is open.
+    pub open: bool,
 }
 
 impl CurrentTransformer {
@@ -56,6 +63,7 @@ impl CurrentTransformer {
             half: (0.0, 0.0),
             last: 0.0,
             seen: 0.0,
+            open: false,
         }
     }
 
@@ -75,6 +83,13 @@ impl CurrentTransformer {
     #[must_use]
     pub const fn seen(&self) -> Amps {
         Amps::new(self.seen)
+    }
+
+    /// The crest of the voltage between its secondary's ends: nothing much while its loop is closed.
+    #[must_use]
+    pub fn across(&self, omega: RadiansPerSecond) -> Volts {
+        let crest = libm::sqrt(2.0) * self.primary.abs() / self.ratio;
+        Volts::new(if self.open { self.knee * omega.value() * crest / DRAWS } else { self.burden * crest })
     }
 
     /// Goes on by `dt` with `primary` in the line, fed over a circuit whose inductance over its resistance is `lasts`.
@@ -110,6 +125,9 @@ impl CurrentTransformer {
                 (self.last, self.half) = (now, (0.0, 0.0));
             }
             self.clock = libm::fmod(clock, 2.0 * PI);
+        }
+        if self.open {
+            (self.seen, self.last, self.half) = (0.0, 0.0, (0.0, 0.0));
         }
     }
 }
@@ -169,6 +187,21 @@ mod tests {
             println!("{amps} A: {:.0} for {want:.0}", c.seen().value());
             assert!((c.seen().value() / want - 1.0).abs() < 0.01);
         }
+    }
+
+    /// With its loop open its relay sees nothing, and 100 A in the line, one in its loop, stand for `√2 · 100 V · √2 / 0.03` = 6.7 kV on its ends; closed again, seven volts and the line's current.
+    #[test]
+    fn its_open_ends_are_dangerous() {
+        let (mut c, omega) = (ct(), kn_units::RadiansPerSecond::new(OMEGA));
+        let mut runs = |open: bool| {
+            c.open = open;
+            (0..240).for_each(|_| c.step(Complex::real(100.0), omega, Seconds::new(1e-3), DT));
+            (c.seen().value(), c.across(omega).value())
+        };
+        let (open, closed) = (runs(true), runs(false));
+        println!("{open:?} {closed:?}");
+        assert!(open.0 == 0.0 && (open.1 / 6_667.0 - 1.0).abs() < 1e-3);
+        assert!((closed.0 / 100.0 - 1.0).abs() < 0.01 && (closed.1 - 7.07).abs() < 0.01);
     }
 
     /// 1.5 kA, under its knee, out of a circuit of 45 ms and at the worst of the wave: its mean saturates it for a tenth of a second. Turn

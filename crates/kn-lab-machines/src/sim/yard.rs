@@ -51,7 +51,19 @@ pub(super) fn act_yard(act: Act, y: &mut Yard, note: &mut String) {
         }
         Act::Excite => {
             y.mend();
-            "new cans in every step"
+            "new cans in every step, new surge protectors and a new drive"
+        }
+        Act::Fuel => {
+            let saw = y.surge();
+            *note = format!("lightning strikes near the feeder: the board sees {saw:.0} V");
+            return;
+        }
+        Act::Force => {
+            if y.unlead() {
+                "a lead is off the relay's current transformers"
+            } else {
+                "the relay's current transformers have their leads"
+            }
         }
         _ => return,
     };

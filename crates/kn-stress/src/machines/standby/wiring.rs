@@ -16,7 +16,7 @@ pub(super) const PHASE: f64 = 400.0 / 1.732_050_807_568_877_2;
 const ALWAYS: (f64, f64) = (36e3, 0.72);
 const RACK: f64 = 2_000.0;
 /// The bank's steps, var at 400 V.
-pub(super) const STEPS: [f64; 4] = [2.5e3, 5e3, 10e3, 15e3];
+pub(super) const STEPS: [f64; 4] = [5e3, 10e3, 15e3, 20e3];
 /// A pump's motor's speed at full load, rad/s, and its shaft's drag, W at that speed (found from its plate).
 pub(super) const SPEED: f64 = 1_460.0 * core::f64::consts::PI / 30.0;
 
@@ -55,6 +55,8 @@ pub(super) struct Board {
     pub(super) transfer: [Handle<Contactor>; 2],
     pub(super) bars: [Node; 3],
     pub(super) incoming: [Node; 3],
+    /// The contactor before what the works always draw.
+    pub(super) works: Handle<Contactor>,
     pub(super) bank: Vec<(Handle<Contactor>, Handle<CapacitorStar>)>,
     pub(super) pumps: [(Handle<Contactor>, Handle<InductionMotor>); 2],
     /// A pump motor's own drag, N·m at its full speed.
@@ -93,7 +95,11 @@ pub(super) fn board(net: &mut Network<Complex>, set: [Node; 3]) -> Option<Board>
         k.close();
     }
     let volts = Volts::new(PHASE);
-    net.add(Load::star(star(bars, t), [Watts::new(ALWAYS.0 / 3.0); 3], ALWAYS.1, volts, OMEGA_50));
+    let within = three(net);
+    let mut works = Contactor::new(six(bars, within));
+    works.close();
+    let works = net.add(works);
+    net.add(Load::star(star(within, t), [Watts::new(ALWAYS.0 / 3.0); 3], ALWAYS.1, volts, OMEGA_50));
     let bank = STEPS
         .iter()
         .map(|&q| {
@@ -114,7 +120,7 @@ pub(super) fn board(net: &mut Network<Complex>, set: [Node; 3]) -> Option<Board>
     if let Some(n) = net.get_mut(load) {
         n.set(NortonEquivalent::two_terminal(Complex::real(RACK / (PHASE * PHASE)), Complex::ZERO));
     }
-    Some(Board { mains, transfer, bars, incoming, bank, pumps, drag: fitted.drag.value(), ups })
+    Some(Board { mains, transfer, bars, incoming, works, bank, pumps, drag: fitted.drag.value(), ups })
 }
 
 /// The panel: a 24 V supply, the controller, its floats' and its relay's contacts, and the pumps' contactors' coils.

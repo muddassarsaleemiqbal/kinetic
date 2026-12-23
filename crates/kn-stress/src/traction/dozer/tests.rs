@@ -7,12 +7,17 @@
 //! cycle is the bench's, `examples/c2.rs`).
 
 use kn_math::DVec3;
+use kn_physics::{Settings, World};
+use kn_terrain::{Terrain, Weather};
 use kn_terrain_soil::SoilKind;
+use kn_terrain_world::{CellPos, MacroMap, MacroTile, Strata};
+use kn_units::Meters;
 
 use super::measure::determinism;
 use super::route::{Route, Seen};
-use super::{Hands, Scene};
-use crate::terrain::benches::{Bench, Cabs, Hold, Wetness};
+use super::{Cabs, Hands, Scene};
+use crate::terrain::Site;
+use crate::terrain::benches::{self, Bench, Hold, Wetness};
 
 /// The most the grousers can shear, N.
 fn shear() -> f64 {
@@ -93,7 +98,7 @@ fn a_dozer_that_stalls_comes_back_for_half_the_slice() {
 #[test]
 fn a_person_drives_it_and_its_operator_takes_over_again() {
     let (mut site, cabs) = Bench::Blades.open(Wetness::Moist);
-    let Some(Hold::Cabs(Cabs::Dozers(cabs))) = cabs else { panic!("no dozer") };
+    let Some(Hold::Cabs(benches::Cabs::Dozers(cabs))) = cabs else { panic!("no dozer") };
     let hull = cabs.hulls()[0];
     let mut held = |hands: Option<Hands>, seconds: u32| {
         cabs.take(0, hands);
@@ -119,4 +124,81 @@ fn a_person_drives_it_and_its_operator_takes_over_again() {
     let (on, _) = held(None, 12);
     println!("his operator at {:.2} m, leg {}", on.at.x, on.leg);
     assert!(on.at.x > back.at.x + 1.0 && !cabs.taken(0), "{on:?}");
+}
+
+/// Over humps of up to 8 cm on 4 to 10 m a dozer's hull pitches and heaves, and a blade that nobody lifted would go up and down with it by some centimetres; on its laser the blade keeps to one plane within one, and what
+/// it leaves between the tracks is as level.
+#[test]
+fn a_laser_holds_its_blade_to_a_grade_that_its_hull_does_not() {
+    let mut world = World::new(Settings::default());
+    let map = humps();
+    let (dozer, gauge, hull) = super::dozer(&mut world, &map, (1, true), 0.0).unwrap();
+    let dozer = dozer.with_laser(&mut world, DVec3::new(12.0, 0.0, -14.0));
+    let mut site = Site::new(world, Terrain::new(map), Weather::default(), vec![Box::new(dozer)]);
+    let cabs = Cabs::of([(gauge, hull)]);
+    let drive = |site: &mut Site, hands: Hands, frames: u32| {
+        cabs.take(0, Some(hands));
+        (0..frames).for_each(|_| {
+            let _ = site.frame();
+        });
+        cabs.readings()[0]
+    };
+    // Its laser levels itself, its blade is let down to just over the ground, and as it sets off its lever takes the grade 5 cm lower.
+    let mut r = drive(&mut site, Hands::default(), 360);
+    while r.blade > 0.02 {
+        r = drive(&mut site, Hands { blade: -0.5, ..Hands::default() }, 1);
+    }
+    cabs.guide(0);
+    let on = Hands { drive: 0.5, ..Hands::default() };
+    drive(&mut site, Hands { blade: -0.5, ..on }, 120);
+    // The receiver's place on the hull now, and how high each second leaves it: on its mast, and had the blade stayed where it is on the hull.
+    let mast = cabs.readings()[0].guide.unwrap().1[1].position;
+    let place = |site: &Site| site.world.pose(hull).unwrap();
+    let fixed = place(&site).inverse().transform_point(mast);
+    let (mut lows, mut rides) = (Vec::new(), Vec::new());
+    for _ in 0..12 {
+        r = drive(&mut site, on, 60);
+        lows.push(r.guide.and_then(|g| g.0.low).unwrap_or(9.0));
+        rides.push(place(&site).transform_point(fixed).y);
+    }
+    // How far half of them are off their middle.
+    let middle = |mut of: Vec<f64>| {
+        of.sort_by(f64::total_cmp);
+        of.get(of.len() / 2).copied().unwrap_or(9.0)
+    };
+    let off = |of: &[f64]| {
+        let mean = middle(of.to_vec());
+        middle(of.iter().map(|h| (h - mean).abs()).collect())
+    };
+    // Behind its blade. Clods that fell back lie on it here and there.
+    let heights: Vec<f64> = (0..200)
+        .map(|k| 5.0 + 0.25 * f64::from(k))
+        .take_while(|x| *x < r.at.x - 1.0)
+        .map(|x| site.terrain().world().surface(CellPos::under(Meters::new(x), Meters::new(r.at.z))))
+        .collect();
+    let (cut, held, rode) = (off(&heights), off(&lows), off(&rides));
+    println!("at {:.1} m: cut {:.1} mm, blade {:.1} mm, hull {:.1} mm", r.at.x, 1e3 * cut, 1e3 * held, 1e3 * rode);
+    println!("{lows:.3?}\n{rides:.3?}\n{heights:.3?}");
+    assert!(r.at.x > 9.0 && site.balanced(), "{r:?}");
+    assert!(held < 0.01 && rode > 2.0 * held && cut < 0.02 && lows.iter().all(|l| l.abs() < 0.04));
+}
+
+/// Loam 0.5 m deep over clay in humps of two crossing waves of 4 m and 10 m.
+fn humps() -> MacroMap {
+    let layers = Strata::new(&[(SoilKind::Loam, 12_500), (SoilKind::Clay, 50_000)]);
+    let mut map = MacroMap::flat(0, layers);
+    for tx in -1i64..=1 {
+        for tz in -1i64..=1 {
+            let mut tile = MacroTile::filled(map.node(0, 0));
+            for (i, j) in (0i64..128).flat_map(|i| (0i64..128).map(move |j| (i, j))) {
+                let gi = tx * 128 + i;
+                let (a, b) = (gi.rem_euclid(2) * 35, ((gi.rem_euclid(5)) - 2).abs() * 22);
+                if let (Some(c), Ok(e)) = (tile.cell_mut(i, j), i32::try_from(a + b)) {
+                    c.elevation_mm = e;
+                }
+            }
+            map.set_tile(tx, tz, tile);
+        }
+    }
+    map
 }

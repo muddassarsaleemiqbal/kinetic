@@ -223,6 +223,16 @@ pub(crate) fn lines(cars: &Cars) -> Vec<(String, Tone)> {
 fn pulled(p: &Pulled) -> (String, Tone) {
     let (angle, [left, right]) = (p.angle.to_degrees(), p.loads.map(|x| x / 1e3));
     let stands = format!("bent {angle:.1}° at the ball, its tyres on {left:.1} and {right:.1} kN");
+    if let Some([duty, amps]) = p.magnets
+        && p.brakes > 10.0
+    {
+        let line = format!(
+            "{stands}, its magnets on {:.0} % of the battery taking {amps:.1} A, {:.0} N·m each",
+            100.0 * duty,
+            p.brakes
+        );
+        return (line, Tone::Plain);
+    }
     if p.brakes > 10.0 {
         return (format!("{stands}, its push working its brakes, {:.0} N·m each", p.brakes), Tone::Plain);
     }

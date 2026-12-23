@@ -61,6 +61,15 @@ pub(super) fn standby_lines(s: &Standby) -> Vec<(String, Tone)> {
             if r.factor() < 0.9 && watts > 1e3 { Tone::Busy } else { Tone::Plain },
         ),
         (
+            match r.contactors {
+                (0, rushed, welds) => {
+                    format!("the last step went in with {rushed:.0} A; {welds:.0} would weld its contactor")
+                }
+                (n, rushed, _) => format!("{n} OF ITS CONTACTORS HAVE WELDED SHUT, {rushed:.0} A at the last"),
+            },
+            if r.contactors.0 > 0 { Tone::Bad } else { Tone::Plain },
+        ),
+        (
             format!(
                 "UPS {}: {:.0} W out, battery {:.0} V, {:.0} % full",
                 ups.0,

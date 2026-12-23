@@ -106,3 +106,47 @@ fn what_it_loses_without_its_parts() {
     println!("{r:.3?}");
     assert!(r.position == 0 && r.board < 0.01 && r.ups.state == UpsState::Battery && r.ups.output > 0.97);
 }
+
+/// Capacitor contactors take each step in with some 200 A. Plain ones take the second step in with thousands, beside the first, and weld: when the set takes the board the bank is still in.
+#[test]
+fn plain_contactors_weld_on_a_bank() {
+    let held = |wired: bool| {
+        let mut s = Standby::new().unwrap();
+        if !wired {
+            assert!(!s.swap_contactors());
+        }
+        s.run(20.0);
+        let on = s.reading();
+        s.cut();
+        s.run(20.0);
+        println!("wired {wired}: {:?}, {:.1} kvar; then {:.1}", on.contactors, 1e-3 * on.bank, 1e-3 * s.reading().bank);
+        (on, s.reading())
+    };
+    let (on, set) = held(true);
+    assert!(on.contactors.0 == 0 && on.contactors.1 < 250.0 && set.bank == 0.0 && set.position == 2);
+    let (on, set) = held(false);
+    assert!(on.contactors.0 >= 1 && on.contactors.1 > 2_000.0 && set.bank > 5e3);
+}
+
+/// At night, its works standing and its bank left in by hand, the site goes on its set: 50 kvar by 2.2 of reactance on 100 kVA is past what no field holds, the voltage climbs, and the set trips on it. With the bank on its regulator
+/// it runs on.
+#[test]
+fn a_bank_left_in_drives_a_set_over_its_voltage() {
+    let night = |by_hand: bool| {
+        let mut s = Standby::new().unwrap();
+        s.stop_works();
+        if by_hand {
+            s.hand();
+        }
+        s.run(5.0);
+        s.cut();
+        let mut most = 0.0_f64;
+        watch(&mut s, 40.0, |r| most = most.max(if r.position == 2 { r.board } else { 0.0 }));
+        println!("by hand {by_hand}: {most:.2} of its voltage, {:.3?}", s.reading());
+        (most, s.reading())
+    };
+    let (most, r) = night(false);
+    assert!(most < 1.05 && r.set.closed && r.set.trip.is_none());
+    let (most, r) = night(true);
+    assert!(most > 1.09 && r.set.trip.is_some() && !r.set.closed);
+}

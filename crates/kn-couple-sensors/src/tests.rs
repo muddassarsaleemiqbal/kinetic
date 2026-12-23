@@ -4,7 +4,7 @@ use kn_math::DVec3;
 use kn_physics::{BodyDesc, BodyId, Material, Pose, Settings, Shape, World};
 
 use crate::satellite::Report;
-use crate::{Channel, Class, Fix, Grade, Inertial, Mount, Pickup, Receiver, sky};
+use crate::{Beam, Channel, Class, Finder, Fix, Grade, Inertial, Laser, Mount, Pickup, Receiver, sky};
 
 const G: f64 = 9.806_65;
 
@@ -140,4 +140,61 @@ fn a_receiver_is_as_good_as_its_class_and_lost_under_a_roof() {
     let lost = run(&mut w, &mut based, 1, (under, true));
     assert!(lost.last().unwrap().0.fix == Fix::None);
     assert!(run(&mut w, &mut based, 10, (1.0, true)).last().unwrap().0.fix == Fix::Float);
+}
+
+/// A laser at the origin's 1.5 m, set up, and a receiver on a mast 60 m ahead whose middle is `up` high.
+fn levelled(up: f64) -> (World, Laser, Finder, BodyId) {
+    let mut w = World::new(Settings::default());
+    let mut post = |x: f64, y: f64| {
+        let size = Shape::cuboid(DVec3::new(0.1, 0.1, 0.1));
+        w.add_body(&BodyDesc::fixed(size, Material::STEEL, Pose::at(DVec3::new(x, y, 0.0)))).unwrap()
+    };
+    let (head, mast) = (post(0.0, 1.5), post(60.0, up));
+    let mut laser = Laser::new(Mount::at(head, DVec3::ZERO), 11);
+    for _ in 0..12 * 240 {
+        laser.step(&w, w.settings().step);
+    }
+    (w, laser, Finder::new(Mount::at(mast, DVec3::ZERO)), mast)
+}
+
+/// Swept level, a receiver 60 m off reads its height against the head's within 10 arc-seconds, 3 mm; at a slope of 1 % the plane is 0.6 m higher there, off its strip. A head knocked 1 cm down shuts its beam;
+/// unwatched, it levels itself again and the receiver reads 1 cm less.
+#[test]
+fn a_lasers_plane_is_level_until_it_is_knocked() {
+    let (w, mut laser, mut finder, _) = levelled(1.45);
+    let mut read = |laser: &mut Laser, seconds: u32| {
+        for _ in 0..seconds * 240 {
+            laser.step(&w, w.settings().step);
+            finder.step(&w, laser, &[], |_, _| 1.0);
+        }
+        finder.read()
+    };
+    assert!((read(&mut laser, 1).unwrap() - 0.05).abs() < 3e-3);
+    laser.slope = [0.01, 0.0];
+    assert!(read(&mut laser, 1).is_none());
+    laser.slope = [0.0; 2];
+    laser.mount.pose.position.y -= 0.01;
+    laser.mount.pose.rotation = kn_math::DQuat::from_rotation_z(-0.02);
+    assert!(read(&mut laser, 12).is_none() && laser.beam() == Beam::Knocked);
+    laser.watched = false;
+    let off = read(&mut laser, 12).unwrap();
+    assert!((off - 0.04).abs() < 3.5e-3, "{off}");
+    laser.mount.pose.rotation = kn_math::DQuat::from_rotation_z(-0.1);
+    assert!(read(&mut laser, 1).is_none() && laser.beam() == Beam::Leaning);
+}
+
+/// A wall between them hides it, and so does air that lets by a tenth of the light over 60 m, where clear air would carry it 300 m; a third gets there.
+#[test]
+fn a_lasers_beam_is_hidden_by_walls_and_dust() {
+    let (mut w, laser, mut finder, _) = levelled(1.5);
+    let mut read = |w: &World, air: f64| {
+        for _ in 0..240 {
+            finder.step(w, &laser, &[], |_, _| air);
+        }
+        finder.read().is_some()
+    };
+    assert!(read(&w, 1.0) && read(&w, 0.33) && !read(&w, 0.1));
+    let wall = Shape::cuboid(DVec3::new(0.2, 4.0, 4.0));
+    w.add_body(&BodyDesc::fixed(wall, Material::CONCRETE, Pose::at(DVec3::X * 20.0))).unwrap();
+    assert!(!read(&w, 1.0));
 }

@@ -42,6 +42,12 @@ pub(super) fn act_elevator(act: Act, e: &mut Elevator, note: &mut String) {
         }
         Act::Weaken => either(e.fit_backstop(), "its backstop is fitted", "its backstop is taken off"),
         Act::Open => either(e.bridge(), "its motion switch works", "its motion switch is bridged"),
+        Act::Batteries => {
+            e.take_relay();
+            "its motor's overload relay is taken out"
+        }
+        Act::Glow => either(e.panel(), "panels are fitted to its casing", "its casing has NO panels"),
+        Act::Soak => either(e.draw_off(), "a fan draws its dust off", "the fan that draws its dust off stands"),
         _ => return,
     };
     word.clone_into(note);

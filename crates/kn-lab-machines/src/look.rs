@@ -132,6 +132,9 @@ pub(crate) fn dials(lab: &Lab) -> Vec<Dial> {
         | Rig::Offroad(_)
         | Rig::TailLift(_)
         | Rig::Elevator(_)
+        | Rig::Mowing(_)
+        | Rig::Night(_)
+        | Rig::Helped(_)
         | Rig::Scooter(_) => drive_dials(&lab.rig, &mut out),
         Rig::Scene(s) => scene_dials(s, &mut out),
         Rig::Broken => {}
@@ -257,6 +260,33 @@ fn drive_dials(rig: &Rig, out: &mut Vec<Dial>) {
             out.push(Dial { rpm: r.engine.0, tone });
             out.push(Dial { rpm: r.shoes.0, tone });
             out.push(Dial { rpm: r.shoes.1, tone: if r.shoes.2 { Tone::Good } else { Tone::Plain } });
+        }
+        rig => later_dials(rig, out),
+    }
+}
+
+/// Bench 4's dials from the cab at night on.
+fn later_dials(rig: &Rig, out: &mut Vec<Dial>) {
+    match rig {
+        Rig::Helped(h) => {
+            // Its pump, red where its belt slips or it draws air, and its front wheels.
+            let r = h.reading();
+            let bad = r.pump.slips || r.state[1] > 0.05;
+            out.push(Dial { rpm: 1.15 * r.engine * 9.549_3, tone: if bad { Tone::Bad } else { Tone::Good } });
+            out.push(Dial { rpm: h.rolls / 0.37 * 9.549_3, tone: Tone::Plain });
+        }
+        Rig::Night(c) => {
+            // The heater's fan: some 4,500 r/min at its most.
+            let r = c.reading();
+            let (rpm, bad) = (4_500.0 * r.gives.turns, r.firing.1.is_some());
+            out.push(Dial { rpm, tone: if bad { Tone::Bad } else { Tone::Good } });
+        }
+        Rig::Mowing(m) => {
+            // Its engine and its discs, red where one is without a knife or stands.
+            let r = m.reading();
+            let hurt = m.bar().discs().iter().any(|d| d.lost > 0 || d.sheared);
+            out.push(Dial { rpm: r.engine.0, tone: Tone::Good });
+            out.push(Dial { rpm: r.discs.0, tone: if hurt { Tone::Bad } else { Tone::Good } });
         }
         Rig::Elevator(e) => {
             // Its motor, its head pulley, red where that rubs on its belt, and its boot's pulley, that the belt turns.

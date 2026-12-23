@@ -6,8 +6,12 @@
 //!   (OSHA 1910.272(q)(5)).
 //! - **Its buckets** dig their grain out of the boot, which costs what lifting it five metres more would (estimate of the class; CEMA 375 gives such a factor).
 //!   A boot fed more than they take fills and drags on them.
+//! - **Its dust** hangs in its casing, 3 g to a cubic metre for each tonne an hour, and settles for minutes once it stops ([`leg::Leg`]). A pulley that rubs on its standing belt heats its lagging towards the 290 °C on which grain dust smoulders:
+//!   the motor's overload relay cuts it off before that, and somebody who takes that out too lights the cloud. With its panels the casing keeps to a tenth of a bar, and without them it bursts. A fan that draws the dust off leaves too little to burn.
 //! - **Its chain** wears by its load, its hours and its oil. Long and slack it jumps teeth at its work; taken up it holds there and jumps
 //!   at a jam; a tensioner keeps it on. With a cracked link it snaps as the motor starts on a full leg. Then only the backstop on the head shaft holds the grain. Without that the leg runs back and buries its boot.
+
+mod leg;
 
 use core::f64::consts::PI;
 
@@ -21,6 +25,7 @@ use kn_units::{
 };
 
 use super::specs::OMEGA_50;
+use leg::Leg;
 
 const DT: f64 = 1.0 / 240.0;
 const G: f64 = 9.806_65;
@@ -103,6 +108,7 @@ pub struct Elevator {
     backstop: bool,
     guard: bool,
     since: f64,
+    casing: Leg,
     reading: ElevatorReading,
 }
 
@@ -154,6 +160,7 @@ impl Elevator {
             backstop: true,
             guard: true,
             since: 0.0,
+            casing: Leg::new(),
             reading: ElevatorReading { settled: true, ..ElevatorReading::default() },
         })
     }
@@ -168,6 +175,24 @@ impl Elevator {
     #[must_use]
     pub const fn travelled(&self) -> (f64, f64) {
         (self.far, PULLEY)
+    }
+
+    /// Its casing and the dust in it.
+    #[must_use]
+    pub const fn casing(&self) -> &Leg {
+        &self.casing
+    }
+
+    /// Fits its casing's panels, or welds their holes shut; says whether they are there.
+    pub const fn panel(&mut self) -> bool {
+        self.casing.panels = !self.casing.panels;
+        self.casing.panels
+    }
+
+    /// Switches the fan that draws its dust off; says whether it runs.
+    pub const fn draw_off(&mut self) -> bool {
+        self.casing.drawn = !self.casing.drawn;
+        self.casing.drawn
     }
 
     /// Its chain.
@@ -225,6 +250,13 @@ impl Elevator {
     pub const fn bridge(&mut self) -> bool {
         self.guard = !self.guard;
         self.guard
+    }
+
+    /// Takes the motor's overload relay out.
+    pub fn take_relay(&mut self) {
+        if let Some(k) = self.line.get_mut(self.switch) {
+            k.remove_overload();
+        }
     }
 
     /// Oils the chain, or lets it run dry; says whether it is oiled.
@@ -327,6 +359,13 @@ impl Elevator {
         self.reading.time += DT;
         self.reading.settled &= settled;
         self.watch();
+        self.casing.step(self.over.max(0.0), self.reading.belt.2, DT);
+        if self.casing.gone_off()
+            && let Some(k) = self.line.get_mut(self.switch)
+        {
+            // The blast tears its cable off.
+            k.open();
+        }
         self.read();
     }
 

@@ -11,6 +11,7 @@
 //! - [`solid`]: a tyre, a tank or a plank that the heat falling on it lights, and that burns over a growing face.
 //! - [`blast`]: flammable gas gathering in a closed space, and what lighting it does to the walls.
 //! - [`burst`]: a receiver or a bottle whose shell parts, its blast and what it throws.
+//! - [`dust`]: dust in the air of a closed leg or bin, how hard it goes off, and the panels that let it out.
 //! - [`cells`]: a battery's cells that run away: the gas they vent, and how it burns.
 //! - [`pool`]: a burning pool's mass rate and heat release by Babrauskas's law.
 //! - [`room`]: the room it burns in, well mixed: the oxygen the fire consumes (Huggett's constant), the burning rate
@@ -25,6 +26,7 @@ pub mod burst;
 pub mod cells;
 pub mod crown;
 pub mod detector;
+pub mod dust;
 pub mod extinguisher;
 pub mod grass;
 pub mod ignition;
@@ -38,6 +40,7 @@ pub mod steel;
 pub use blast::{Blast, Headspace};
 pub use cells::Venting;
 pub use crown::{Brand, Crown};
+pub use dust::{Bin, Burning, Dust};
 pub use extinguisher::Extinguisher;
 pub use grass::{Bed, Dead, Front};
 pub use ignition::{Source, ignites};

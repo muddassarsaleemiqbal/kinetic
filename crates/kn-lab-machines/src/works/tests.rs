@@ -8,7 +8,7 @@ use crate::sim::Act;
 #[test]
 fn what_turns_in_a_machine_turns_in_its_works() {
     let mut turning = 0;
-    for (bench, stations) in [(1, 4), (2, 5), (3, 7), (4, 13)] {
+    for (bench, stations) in [(1, 4), (2, 5), (3, 7), (4, 14)] {
         let mut lab = Lab::new();
         let _ = lab.act(Act::Bench(bench));
         lab.build();

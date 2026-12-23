@@ -31,6 +31,7 @@ kn-lod-systems.workspace = true
 kn-couple-machines.workspace = true
 kn-couple-person.workspace = true
 kn-couple-rigging.workspace = true
+kn-couple-sensors.workspace = true
 kn-couple-traction.workspace = true
 kn-couple-tree.workspace = true
 kn-couple-weather.workspace = true

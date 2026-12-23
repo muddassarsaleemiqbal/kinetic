@@ -14,6 +14,8 @@
 //! **Electric.** A motor on the rack pushes as its program asks for the bar's torque and the road speed, as far as it has the
 //! force and the power.
 
+pub mod pump;
+
 use core::f64::consts::TAU;
 
 use kn_units::{

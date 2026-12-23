@@ -19,6 +19,9 @@ use kn_stress::machines::mower::Mower;
 
 use kn_stress::machines::elevator::Elevator;
 use kn_stress::machines::express::Express;
+use kn_stress::machines::helped::Helped;
+use kn_stress::machines::mowing::Mowing;
+use kn_stress::machines::night::NightCab;
 use kn_stress::machines::offroad::Offroad;
 use kn_stress::machines::pto::{Limiter, PtoRig};
 use kn_stress::machines::scenes::{MachineKind, MachineScene, Split};
@@ -41,8 +44,11 @@ use crate::look::Drawn;
 mod air;
 mod elevator;
 mod express;
+mod helped;
 mod hoist;
 mod hydraulics;
+mod mowing;
+mod night;
 mod offroad;
 mod scooter;
 mod searchlight;
@@ -183,6 +189,12 @@ pub(crate) enum Rig {
     TailLift(Box<TailLift>),
     /// Bench 4's bucket elevator.
     Elevator(Box<Elevator>),
+    /// Bench 4's disc mower.
+    Mowing(Box<Mowing>),
+    /// Bench 4's cab on a winter night.
+    Night(Box<NightCab>),
+    /// Bench 4's power steering.
+    Helped(Box<Helped>),
     /// Bench 4's scooter.
     Scooter(Box<Scooter>),
     /// Bench 5's cell lab.

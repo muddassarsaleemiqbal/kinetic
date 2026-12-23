@@ -22,6 +22,9 @@ use kn_units::Meters;
 use crate::look::{Dial, dials};
 use crate::sim::{Lab, Rig};
 
+mod helped;
+mod mowing;
+
 /// How far behind the row they stand, and how high a crank or a shaft lies, m.
 const BEHIND: f64 = -2.2;
 const LIES: f64 = 0.9;
@@ -100,7 +103,7 @@ pub(crate) fn works(lab: &Lab, speed: f64) -> Vec<Bit> {
                 out.shaft((0.34, 0.2), Paint { rgb: [150, 92, 52], metal: true }, &rotor, spin);
             }
         }
-        Rig::Motor(_) | Rig::Workshop(_) | Rig::Axle(_) | Rig::Standby(_) | Rig::Express(_) => {
+        Rig::Motor(_) | Rig::Workshop(_) | Rig::Axle(_) | Rig::Standby(_) | Rig::Express(_) | Rig::Night(_) => {
             for k in 0..turns.dials.len() {
                 let x = f64::from(crate::look::place(k, turns.dials.len()));
                 electric(&mut out, x, 1.0, turns.of(k));
@@ -120,6 +123,8 @@ pub(crate) fn works(lab: &Lab, speed: f64) -> Vec<Bit> {
             }
         }
         Rig::Hoist(h) => hoist(&mut out, h, &turns),
+        Rig::Mowing(m) => mowing::show(&mut out, m, &turns),
+        Rig::Helped(h) => helped::show(&mut out, h, &turns),
         Rig::Elevator(e) => elevator(&mut out, e, &turns),
         Rig::Scooter(s) => scooter(&mut out, s, &turns),
         Rig::Splitter(s) => splitter(&mut out, s, &turns),

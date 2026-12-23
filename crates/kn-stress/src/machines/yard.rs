@@ -10,13 +10,15 @@
 //! - **The bank** brings the board's power factor up and stands in parallel with the transformer's reactance, so that the two resonate near the
 //!   drive's seventh harmonic with all its steps in. The drive's harmonics run on networks of their own, one each, at their own frequencies; the
 //!   cans carry the sum, heat, and lose a step when its over-pressure disconnector opens. A reactor in each step moves the resonance under the fifth.
+//! - **A surge** that lightning sends down the feeder leaves six kilovolts on the board, and the drive takes two and a half. Its three surge protectors ([`SurgeProtector`]) let through one, and wear by it, until they leak, warm and let go.
+//! - **A lead off** the relay's current transformers and the relay is blind, with thousands of volts on the lead's two ends.
 
 use kn_math::Complex;
 use kn_net::Handle;
-use kn_net::ac::{Cabinet, CurrentTransformer, Injection};
+use kn_net::ac::{Cabinet, CurrentTransformer, Injection, Leak, SurgeProtector};
 use kn_net::control::Regulator;
 use kn_net::protection::{Dependence, InverseTime, Relay};
-use kn_units::{Amps, Meters, Ohms, RadiansPerSecond, Seconds, Volts, Watts};
+use kn_units::{Amps, Kelvin, Meters, Ohms, RadiansPerSecond, Seconds, Volts, Watts};
 
 use super::specs::OMEGA_50;
 
@@ -45,6 +47,8 @@ const STANDS: f64 = 0.45;
 pub const DRIVES: [f64; 6] = [0.0, 60e3, 120e3, 180e3, 240e3, 300e3];
 const GIVES_UP: f64 = 0.65;
 const TRIES: f64 = 5.0;
+/// A surge down the feeder: its crest through the protectors, A, what it leaves on a board without them, V, and what the drive takes (IEC 60664-1's category II at 400 V), V.
+const SURGE: (f64, f64, f64) = (32e3, 6_000.0, 2_500.0);
 
 /// How the yard's relay is set.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -109,6 +113,12 @@ pub struct YardReading {
     pub arc: (bool, f64, f64, f64),
     /// How far away it burns skin, m.
     pub reach: f64,
+    /// The surge protectors: how worn they are, a share of their lives, how warm, °C, whether their windows are red, and the last surge that the board saw, V.
+    pub surge: (f64, f64, bool, f64),
+    /// Whether that has killed the drive.
+    pub dead: bool,
+    /// What is on the open ends of the relay's current transformers, V; nothing with their loops closed.
+    pub ends: f64,
     /// Whether every step's networks have settled.
     pub settled: bool,
 }
@@ -132,6 +142,9 @@ pub struct Yard {
     rests: f64,
     maintenance: bool,
     burnt: f64,
+    /// The surge protectors, one for each phase, and what they leak.
+    guards: [SurgeProtector; 3],
+    leaks: [Handle<Leak>; 3],
     reading: YardReading,
 }
 
@@ -145,6 +158,8 @@ impl Yard {
     pub fn new(detuned: bool) -> Self {
         let mut wires = lay(1, detuned);
         let rest = rest(&mut wires);
+        let bars = wires.bars;
+        let leaks = bars.map(|n| wires.net.add(Leak::new(n, kn_net::Node::REFERENCE)));
         let orders = ORDERS.map(|n| {
             let (w, i) = harmonic(n, detuned);
             (w, i, n)
@@ -167,6 +182,8 @@ impl Yard {
             rests: 0.0,
             maintenance: false,
             burnt: 0.0,
+            guards: [SurgeProtector::class_two(Kelvin::STANDARD_AMBIENT); 3],
+            leaks,
             reading: YardReading { settled: true, ..YardReading::default() },
         }
     }
@@ -249,12 +266,33 @@ impl Yard {
     }
 
     fn takes(&self) -> f64 {
-        DRIVES.get(self.drive).copied().unwrap_or(0.0)
+        if self.reading.dead { 0.0 } else { DRIVES.get(self.drive).copied().unwrap_or(0.0) }
     }
 
-    /// New cans in every step that has lost its own.
+    /// New cans in every step that has lost its own, new cartridges in the surge protectors and a new drive.
     pub fn mend(&mut self) {
         self.cans = [(0.0, false); STEPS];
+        self.guards = [SurgeProtector::class_two(Kelvin::STANDARD_AMBIENT); 3];
+        (self.reading.dead, self.reading.surge.3) = (false, 0.0);
+    }
+
+    /// Lightning strikes near the feeder; says what the board saw of it, V.
+    pub fn surge(&mut self) -> f64 {
+        let (crest, bare, takes) = SURGE;
+        let left = self.guards.each_mut().map(|g| g.surge(Amps::new(crest)).map_or(bare, |c| c.residual.value()));
+        let worst = most(left);
+        self.reading.surge.3 = worst;
+        self.reading.dead |= worst > takes;
+        worst
+    }
+
+    /// Takes the lead off the relay's current transformers, or puts it back; says whether it is off.
+    pub fn unlead(&mut self) -> bool {
+        let open = !self.cts[0].open;
+        for ct in &mut self.cts {
+            ct.open = open;
+        }
+        open
     }
 
     /// One 240 Hz step.
@@ -267,6 +305,7 @@ impl Yard {
         self.relays(dt);
         let (volts, cans) = self.resonate(dt);
         self.heat(cans, dt);
+        self.guard(dt);
         self.reading.time += DT;
         self.read(volts, cans);
     }
@@ -367,6 +406,26 @@ impl Yard {
             cans += carried(w);
         }
         (volts, cans)
+    }
+
+    /// The surge protectors at the board's voltage.
+    fn guard(&mut self, dt: Seconds) {
+        for ((guard, leak), bar) in self.guards.iter_mut().zip(self.leaks).zip(self.wires.bars) {
+            let volts = Volts::new(self.wires.net.potential(bar).abs());
+            let leaks = guard.step(volts, Kelvin::STANDARD_AMBIENT, dt);
+            if let Some(leak) = self.wires.net.get_mut(leak) {
+                leak.set(leaks);
+            }
+        }
+        let r = &mut self.reading;
+        let [first, ..] = &self.guards;
+        (r.surge.0, r.surge.1) = (first.worn(), first.heat().to_celsius());
+        r.surge.2 = self.guards.iter().any(SurgeProtector::red);
+        r.ends = if self.cts[0].open {
+            most(self.cts.each_ref().map(|c| c.across(RadiansPerSecond::new(OMEGA_50)).value()))
+        } else {
+            0.0
+        };
     }
 
     /// The cans' heat: each step that is in carries what the most loaded does.

@@ -13,6 +13,7 @@ pub(super) fn elevator_lines(e: &Elevator) -> Vec<(String, Tone)> {
     let (longer, done) = e.chain().stretch();
     let (jumps, snapped) = e.chain().harm();
     let (backstop, guard) = e.guards();
+    let (dust, celsius) = e.casing().dust();
     let warn = |bad: bool| if bad { Tone::Bad } else { Tone::Plain };
     vec![
         (
@@ -67,6 +68,18 @@ pub(super) fn elevator_lines(e: &Elevator) -> Vec<(String, Tone)> {
                 if guard { "works" } else { "BRIDGED" }
             ),
             warn(!backstop || !guard),
+        ),
+        (
+            match e.casing().blast() {
+                Some((most, true)) => format!("ITS DUST HAS GONE OFF and burst its casing at {:.2} bar", 1e-5 * most),
+                Some((most, false)) => format!("ITS DUST HAS GONE OFF: its panels kept it to {:.2} bar", 1e-5 * most),
+                None => format!(
+                    "{dust:.0} g of dust to the cubic metre in its casing, 60 burn; its lagging at {celsius:.0} °C{}{}",
+                    if e.casing().panels { "" } else { ", NO panels" },
+                    if e.casing().drawn { ", a fan on" } else { "" }
+                ),
+            },
+            warn(e.casing().blast().is_some() || (dust > 60.0 && celsius > 150.0)),
         ),
     ]
 }

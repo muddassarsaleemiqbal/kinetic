@@ -4,7 +4,10 @@
 //! The trailer is the one M. Zanchetta and others weighed and measured (*Trailer control through vehicle yaw moment control:
 //! theoretical analysis and experimental assessment*, *Mechatronics*, 2019, table 1, their trailer A): 1,400 kg, its centre 2.666 m
 //! and its axle 2.800 m behind the ball, 778 kg·m² about its centre. The caravan weighs as much, but along 4.9 m of body on a
-//! longer drawbar (estimates of the class), and the third is that caravan loaded behind its axle.
+//! longer drawbar (estimates of the class), and the third is that caravan loaded behind its axle. The last two are the trailer again with electric brakes
+//! ([`Electric`]), as they should be and on too thin a wire.
+
+mod electric;
 
 use kn_couple_rigging::Overrun;
 use kn_couple_traction::{Hitch, Sprung, Tyre};
@@ -14,6 +17,8 @@ use kn_tyre::size::{Designation, Generated};
 use kn_units::{Kilograms, Meters, Radians};
 
 use super::build::{AIR, Place, body, lump};
+use electric::Electric;
+
 use super::corner::parts;
 use super::design::{Design, Spring};
 
@@ -42,6 +47,10 @@ pub enum Towed {
     Caravan,
     /// The caravan with its load at the back: it lifts at the ball.
     Tail,
+    /// The trailer with electric brakes.
+    Electric,
+    /// The same on a wire that is too thin.
+    Thin,
 }
 
 impl Towed {
@@ -51,7 +60,9 @@ impl Towed {
         match self {
             Self::Trailer => Self::Caravan,
             Self::Caravan => Self::Tail,
-            Self::Tail => Self::Trailer,
+            Self::Tail => Self::Electric,
+            Self::Electric => Self::Thin,
+            Self::Thin => Self::Trailer,
         }
     }
 
@@ -62,13 +73,15 @@ impl Towed {
             Self::Trailer => "a 1.4 t trailer",
             Self::Caravan => "a 1.4 t caravan",
             Self::Tail => "a 1.4 t caravan loaded behind",
+            Self::Electric => "a 1.4 t trailer with electric brakes",
+            Self::Thin => "a 1.4 t trailer with electric brakes on thin wire",
         }
     }
 
     /// Its mass, kg, its yaw inertia about its centre, kg·m², and its centre and its axle behind the ball, m.
     pub(super) const fn weighs(self) -> [f64; 4] {
         match self {
-            Self::Trailer => [1_400.0, 778.0, 2.666, 2.8],
+            Self::Trailer | Self::Electric | Self::Thin => [1_400.0, 778.0, 2.666, 2.8],
             // A uniform body 4.9 m long and 2.2 wide, 70 kg of it on the ball; and 40 kg lifting there.
             Self::Caravan => [1_400.0, 3_366.0, 3.705, 3.9],
             Self::Tail => [1_400.0, 3_366.0, 4.011, 3.9],
@@ -78,7 +91,7 @@ impl Towed {
     /// Its drag coefficient times its frontal area, m² (estimates: an open trailer in its car's wake, a caravan of 2.2 by 2.3 m).
     const fn drag(self) -> f64 {
         match self {
-            Self::Trailer => 0.5,
+            Self::Trailer | Self::Electric | Self::Thin => 0.5,
             Self::Caravan | Self::Tail => 2.5,
         }
     }
@@ -86,7 +99,7 @@ impl Towed {
     /// Its body: length, height and width, m, its middle over its axle.
     const fn size(self) -> [f64; 3] {
         match self {
-            Self::Trailer => [2.6, 0.5, 1.5],
+            Self::Trailer | Self::Electric | Self::Thin => [2.6, 0.5, 1.5],
             Self::Caravan | Self::Tail => [4.9, 1.1, 2.2],
         }
     }
@@ -105,10 +118,13 @@ pub(super) struct Trailer {
     car: BodyId,
     wheels: [Wheel; 2],
     overrun: Overrun,
+    /// Its brakes, where they are electric, and whether the car's brake lamps are lit.
+    electric: Option<Electric>,
+    pub lit: bool,
     towed: Towed,
     /// How far its wheels had turned at the last step, rad.
     turned: f64,
-    /// Each brake's torque in the last step, N·m.
+    /// Its brakes' torque in the last step, on the mean of its wheels, N·m.
     brakes: f64,
 }
 
@@ -121,8 +137,10 @@ pub struct Pulled {
     pub rate: f64,
     /// What each of its tyres stands on the road with, N, left first.
     pub loads: [f64; 2],
-    /// What each of its brakes holds its wheel with, N·m: its own push on the ball works them.
+    /// What each of its brakes holds its wheel with, N·m: its own push on the ball works them, or its magnets.
     pub brakes: f64,
+    /// The share of the battery's voltage that its magnets get, and what they take, A; none where its push works its brakes.
+    pub magnets: Option<[f64; 2]>,
     /// How well it is damped once it has swung a few times: the share of critical that takes each swing down to the next, below
     /// nothing where they grow.
     pub damping: Option<f64>,
@@ -151,7 +169,10 @@ impl Trailer {
         let shape = DVec3::new(l, h, w);
         let chassis_of = body(world, (own, shape), inertia, place.pose(centre), still)?;
         let head = body(world, (HEAD, lump(HEAD)), [0.05; 3], place.pose(ball), still)?;
-        let limits = Some([Meters::new(0.0), Overrun::stroke()]);
+        let electric = matches!(towed, Towed::Electric | Towed::Thin).then(|| Electric::new(towed == Towed::Thin));
+        // A coupling for electric brakes does not slide.
+        let stroke = if electric.is_some() { Meters::new(1e-3) } else { Overrun::stroke() };
+        let limits = Some([Meters::new(0.0), stroke]);
         // Pushed in, the head slides back into the drawbar.
         let slide = JointDesc::new(JointKind::Slider { limits }, ball - centre, DVec3::ZERO, DVec3::NEG_X);
         let slide = world.add_joint(chassis_of, head, &slide).ok()?;
@@ -164,7 +185,17 @@ impl Trailer {
         let mut on = |side| mount(world, (chassis_of, centre), &size, hub(side), (load, place));
         let wheels = [on(-1.0)?, on(1.0)?];
         let overrun = Overrun::new(slide, Kilograms::new(mass), 2, size.free);
-        Some(Self { body: chassis_of, car: chassis, wheels, overrun, towed, turned: 0.0, brakes: 0.0 })
+        Some(Self {
+            body: chassis_of,
+            car: chassis,
+            wheels,
+            overrun,
+            electric,
+            lit: false,
+            towed,
+            turned: 0.0,
+            brakes: 0.0,
+        })
     }
 
     /// Sets its rows for a coming step on the road `under` each tyre, its brakes put on by its push. False where one could not be.
@@ -172,16 +203,20 @@ impl Trailer {
         if let (Some((v, _)), Some(pose)) = (world.velocity(self.body), world.pose(self.body)) {
             world.apply_force(self.body, v * (-0.5 * AIR * self.towed.drag() * v.length()), pose.position);
         }
-        let turned = match self.wheels.first().and_then(|w| world.joint_motion(w.hub)) {
+        let turned = [0, 1].map(|n| match self.wheels.get(n).and_then(|w| world.joint_motion(w.hub)) {
             Some(JointMotion::Turning { angle, .. }) => -angle.value(),
             _ => self.turned,
+        });
+        let brakes = if let Some(electric) = &mut self.electric {
+            electric.step(world, self.car, self.lit, turned, world.settings().step)
+        } else {
+            [self.overrun.step(world, Radians::new(turned[0] - self.turned)); 2]
         };
-        let brakes = self.overrun.step(world, Radians::new(turned - self.turned));
-        self.turned = turned;
-        self.brakes = brakes.value();
+        self.turned = turned[0];
+        self.brakes = 0.5 * brakes.iter().map(|b| b.value()).sum::<f64>();
         let calm = kn_units::MetersPerSecond::new(0.0);
-        self.wheels.iter_mut().all(|w| {
-            w.tyre.set_brake(brakes);
+        self.wheels.iter_mut().zip(brakes).all(|(w, brake)| {
+            w.tyre.set_brake(brake);
             let road = under(&w.tyre);
             w.tyre.prepare(world, &road) && w.sprung.prepare(world, (kn_units::Kelvin::STANDARD_AMBIENT, calm))
         })
@@ -213,6 +248,7 @@ impl Trailer {
             rate: spin(self.body) - spin(self.car),
             loads: [left, right].map(|w| w.tyre.load().value()),
             brakes: self.brakes,
+            magnets: self.electric.as_ref().map(|e| [e.duty, e.amps()]),
             damping: None,
         }
     }

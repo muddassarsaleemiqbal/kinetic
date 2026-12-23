@@ -466,6 +466,9 @@ impl Cars {
         let filling = self.car.design.filling;
         self.filled += (brake - self.filled) * if filling > 0.0 { -libm::expm1(-dt / filling) } else { 1.0 };
         let brake = self.filled;
+        if let Some(towed) = &mut self.car.towed {
+            towed.lit = brake > 0.01;
+        }
         let power = self.car.design.power / speed.abs().max(1.0);
         // No more than its engine gives, and no more than half its weight.
         let push = push.clamp(-power, power).clamp(-0.5 * mass * G, 0.5 * mass * G);

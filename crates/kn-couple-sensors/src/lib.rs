@@ -4,6 +4,8 @@
 //! - [`error`]: what a channel makes of a true value: its lag, scale, bias, noise, range and steps.
 //! - [`inertial`]: accelerometers and gyroscopes, which feel where on the machine they are.
 //! - [`satellite`]: a satellite receiver, its errors by its class, its fix lost under cover.
+//! - [`laser`]: a rotating laser's plane, and a receiver that finds it.
+//! - [`spun`]: a light aeroplane's gyroscope instruments, wheels in gimbals that lean, drift and topple.
 //! - [`pickup`]: a wheel's speed counted from the teeth that pass, blind when it crawls.
 //!
 //! Nothing here reads the game's state for a program: a sensor's reading is what its wires carry, and computers are given
@@ -14,11 +16,14 @@
 
 pub mod error;
 pub mod inertial;
+pub mod laser;
 pub mod pickup;
 pub mod satellite;
+pub mod spun;
 
 pub use error::{Channel, Grade};
 pub use inertial::{Inertial, Mount, Reading};
+pub use laser::{Beam, Finder, Laser};
 pub use pickup::Pickup;
 pub use satellite::{Class, Fix, Receiver, sky};
 

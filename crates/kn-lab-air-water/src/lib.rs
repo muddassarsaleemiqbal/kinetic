@@ -15,6 +15,8 @@
 //!   gear sound, then (`Enter`) with its shimmy damper worn out, then with a nose leg that folds and puts its
 //!   propeller in the runway, then dropped on so hard that its legs bend, with its elevator's cable parted, and in a cold that slackens its cables; and a helicopter run
 //!   up on its legs, its blades' lag dampers sound and (`Enter`) worn out; and one hovering with a blade out of track and too heavy (`Enter` sets it right); and a light aeroplane on floats, off the water (`Enter` down onto it, and off again); and one in a dive that goes ever faster, its wing sound, then (`Enter`) with the skin round its spar loose, which wrings it off, then with rain water in it, which flutters it off.
+//!   And a light aeroplane in cloud, whose pilot flies by gyroscope instruments: its vacuum pump sound,
+//!   then (`Enter`) dead for eleven minutes, the horizon leaning and the pilot trusting it, then the same with the pilot on the turn needle.
 //! - **Bench 3, the towing tank** (`3`): a barge's tilt test (`Enter` moves the weight), a hull on the tow line
 //!   (`Enter` the next speed), a planing boat (`Enter` head waves) a boat rocked by another's wake (`Enter` again), and a beach the sea breaks on with crates adrift in
 //!   its surf (`Enter` drops the tide and brings it back), a boat the tide leaves on the sand (`Enter` turns the tide), one hauled out on a
@@ -23,7 +25,8 @@
 //! - **Bench 4, propulsion and damage** (`4`): a screw and the rudder in its wash (`Enter` clean, cavitating, drawing
 //!   air, in still water, stopping a ship, held still), a boat on a waterjet (`Enter` its bucket), three barges holed alike, two boats at anchor (`Enter` more chain), and one
 //!   cooled by the sea (`Enter` its shaft's gland nipped dry, then backed off, a bag over its strainer, its seacock shut, opened again, its brass fitting broken off), and one coming alongside a quay
-//!   on fenders (`Enter` made fast as a ship goes by, the same on slack lines, coming in too fast).
+//!   on fenders (`Enter` made fast as a ship goes by, the same on slack lines, coming in too fast), and one weighing her anchor by her windlass
+//!   (`Enter` in a gale, then with the anchor under a rock).
 //! - **Bench 5, the ford** (`5`): a 4×4 with its stock intake and one with a snorkel, driven into a river; and (`Tab`) three over a frozen
 //!   lake: over thick ice, slowly over thin, and through it at the speed of the wave they raise under it; and two bridges
 //!   in a flood, which digs the ground from under the one with the shallow footing.
@@ -49,6 +52,7 @@
 
 mod benches;
 mod gpu;
+mod gyro;
 mod look;
 mod panel;
 mod plugin;
@@ -57,6 +61,7 @@ mod readouts;
 mod rig;
 mod scenery;
 mod sim;
+mod windlass;
 
 pub use benches::benches;
 pub use plugin::AirWaterLabPlugin;

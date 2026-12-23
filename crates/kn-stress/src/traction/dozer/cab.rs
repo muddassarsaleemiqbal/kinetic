@@ -1,6 +1,6 @@
 //! The dozers' cabs: what their instruments show, and their levers, which a person can take from the operator.
 
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
 
@@ -34,10 +34,15 @@ impl Hands {
         let lever = |x: f64| x.clamp(-1.0, 1.0);
         let step = SLEW * h;
         route.speed = (TRAVEL * lever(self.drive)).clamp(route.speed - step, route.speed + step);
-        route.blade = (route.blade + HAND * lever(self.blade) * h).clamp(edge - LAG, edge + LAG);
+        route.blade = lifted(route.blade, self.blade, edge, h);
         route.crept = 0.0;
         Ask { speed: route.speed, yaw: TURN * lever(self.turn) }
     }
+}
+
+/// Where a blade held at `held`, its edge at `edge`, is asked to be a step `h` on, its lever at `lever`.
+pub(super) fn lifted(held: f64, lever: f64, edge: f64, h: f64) -> f64 {
+    (held + HAND * lever.clamp(-1.0, 1.0) * h).clamp(edge - LAG, edge + LAG)
 }
 
 /// What a dozer shows the scene that reads it: the time its tracks' rows and ruts took, ns, summed, and its reading
@@ -47,6 +52,9 @@ pub struct Gauge {
     clock: AtomicU64,
     reading: Mutex<Reading>,
     hands: Mutex<Option<Hands>>,
+    /// The laser's switch, and how often its tripod has been kicked or set up again.
+    laser: AtomicBool,
+    kicks: AtomicU64,
 }
 
 impl Gauge {
@@ -66,6 +74,17 @@ impl Gauge {
     #[must_use]
     pub fn hands(&self) -> Option<Hands> {
         *self.hands.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Whether its blade is to follow the laser, and how often the tripod has been kicked or set up again.
+    #[must_use]
+    pub fn laser(&self) -> (bool, u64) {
+        (self.laser.load(Ordering::Relaxed), self.kicks.load(Ordering::Relaxed))
+    }
+
+    /// Switches the laser's guide on or off.
+    pub(super) fn guide(&self, on: bool) {
+        self.laser.store(on, Ordering::Relaxed);
     }
 
     pub(super) fn show(&self, reading: Reading) {
@@ -106,6 +125,20 @@ impl Cabs {
     pub fn take(&self, k: usize, hands: Option<Hands>) {
         if let Some(g) = self.gauges.get(k) {
             *g.hands.lock().unwrap_or_else(PoisonError::into_inner) = hands;
+        }
+    }
+
+    /// Switches dozer `k`'s blade to its laser, or back.
+    pub fn guide(&self, k: usize) {
+        if let Some(g) = self.gauges.get(k) {
+            g.laser.fetch_xor(true, Ordering::Relaxed);
+        }
+    }
+
+    /// Kicks a leg of dozer `k`'s laser's tripod, or sets it up again.
+    pub fn kick(&self, k: usize) {
+        if let Some(g) = self.gauges.get(k) {
+            g.kicks.fetch_add(1, Ordering::Relaxed);
         }
     }
 

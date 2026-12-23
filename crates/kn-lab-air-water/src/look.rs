@@ -40,6 +40,8 @@ pub(crate) enum Thing {
     Plate(usize),
     /// A wheel, by its place among the craft's.
     Wheel(usize),
+    /// A piece of an instrument, by its place among them.
+    Gyro(usize),
     /// The bench's hull, drawn from its own shell.
     Hull,
     /// The sand under it.
@@ -183,11 +185,25 @@ pub(crate) fn show(lab: Res<Lab>, clock: Res<Time<Virtual>>, mut cast: Cast<Thin
         let tyre = Shape::Cylinder { radius: Meters::new(radius), half_length: Meters::new(0.5 * width) };
         (Thing::Wheel(i), Placed::of(&place).whirling(spin), Look::Solid(tyre, Paint::of(&Material::RUBBER)))
     });
+    let gyro = match &lab.rig {
+        Rig::Blind(rig) => crate::gyro::horizon(rig, speed),
+        Rig::Heaving(rig) => crate::windlass::pieces(rig, speed),
+        _ => Vec::new(),
+    };
+    let gyro = gyro.into_iter().enumerate().map(|(i, b)| (Thing::Gyro(i), b.at, Look::Solid(b.shape, b.paint)));
     let hull = lab.rig.hull();
     let afloat = !hull.is_empty();
     let hull = afloat.then(|| (Thing::Hull, props::stand(&lab.rig), Look::Shell));
-    let things =
-        bodies.chain(parts).chain(drift).chain(ropes).chain(rotors).chain(ice).chain(plates).chain(wheels).chain(hull);
+    let things = bodies
+        .chain(parts)
+        .chain(drift)
+        .chain(ropes)
+        .chain(rotors)
+        .chain(ice)
+        .chain(plates)
+        .chain(wheels)
+        .chain(gyro)
+        .chain(hull);
     cast.show(things, |look, wardrobe| {
         Some(match look {
             Look::Solid(shape, paint) => wardrobe.plain(shape, paint),

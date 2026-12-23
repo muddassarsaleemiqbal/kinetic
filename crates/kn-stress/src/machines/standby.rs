@@ -6,6 +6,8 @@
 //!   good mains, and the set's cooling to thirty.
 //! - **The regulator** (`Regulator`) brings the board's power factor from 0.75 or so to 0.98 with four steps, and takes them all out while
 //!   the set carries the board.
+//! - **Its contactors** ([`bank`]) put resistance wire in before their tips. Plain ones weld, and then the bank stays in on the set. Fifty kilovolt-amperes reactive on a set that carries
+//!   next to nothing are more than it takes: with no field at all its voltage climbs until its own relay trips it.
 //! - **The UPS** ([`kn_couple_machines::Ups`]) carries a rack of 2 kW and the panel's 24 V, so neither knows of it.
 //! - **The panel** is a [`LogicUnit`] running [`PROGRAM`]: floats in the pit call the pumps, which take turns; after a failure they
 //!   start one after the other, so that the set is not asked for both at once. With the panel's supply moved off the UPS it stops with the
@@ -26,6 +28,8 @@ use kn_units::{Ohms, Radians, RadiansPerSecond, Seconds, Volts};
 use super::farm::{Farm, SetReading};
 use super::specs::OMEGA_50;
 
+mod bank;
+use bank::Bank;
 mod wiring;
 pub use wiring::PROGRAM;
 use wiring::{Board, CONTACT, PHASE, Panel, SPEED, STEPS, board, panel};
@@ -62,6 +66,8 @@ pub struct StandbyReading {
     pub draws: (f64, f64),
     /// The bank's part, var at rated voltage.
     pub bank: f64,
+    /// How many of the bank's contactors have welded shut, the last inrush through one and what welds its tips, A.
+    pub contactors: (usize, f64, f64),
     /// The UPS.
     pub ups: UpsReading,
     /// The panel: whether its controller runs, and its two outputs.
@@ -93,6 +99,9 @@ pub struct Standby {
     panel: Panel,
     transfer: Transfer,
     regulator: Regulator,
+    bank: Bank,
+    /// Whether the works stand still for the night.
+    night: bool,
     /// The mains' phase, rad, and whether they are there.
     phase: f64,
     live: bool,
@@ -126,6 +135,8 @@ impl Standby {
             panel: panel()?,
             transfer: Transfer::new(short),
             regulator,
+            bank: Bank::new(),
+            night: false,
             phase: 0.0,
             live: true,
             behind: true,
@@ -164,6 +175,25 @@ impl Standby {
     /// Runs the set's fuel out, or fills it; says whether it has any.
     pub fn starve(&mut self) -> bool {
         self.farm.sets_mut().first_mut().is_some_and(super::farm::Set::starve)
+    }
+
+    /// Stops the works for the night or starts them again; says whether they stand.
+    pub const fn stop_works(&mut self) -> bool {
+        self.night = !self.night;
+        self.night
+    }
+
+    /// Gives the bank plain contactors or capacitor contactors with resistance wire, new either way; says whether they have the wire.
+    pub const fn swap_contactors(&mut self) -> bool {
+        self.bank.wired = !self.bank.wired;
+        self.bank.mend();
+        self.bank.wired
+    }
+
+    /// Switches the bank to hand, all of it in whatever the board draws, or back to its regulator; says whether it is by hand.
+    pub const fn hand(&mut self) -> bool {
+        self.bank.by_hand = !self.bank.by_hand;
+        self.bank.by_hand
     }
 
     /// Steps what runs into the pit up or down; says what does, m³/s.
@@ -237,11 +267,10 @@ impl Standby {
                 if stands == at { k.close() } else { k.open() }
             }
         }
-        for ((k, _), on) in self.board.bank.iter().zip(self.regulator.steps()) {
-            if let Some(k) = net.get_mut(*k) {
-                if on { k.close() } else { k.open() }
-            }
+        if let Some(k) = net.get_mut(self.board.works) {
+            if self.night { k.open() } else { k.close() }
         }
+        self.reading.bank = self.bank.switch(net, &self.board, (self.regulator.steps(), r.board), dt);
     }
 
     /// The panel: its supply, its floats and its relay, its controller's scan and the pumps' contactors.
@@ -302,7 +331,7 @@ impl Standby {
             Position::Open => 1,
             Position::Standby => 2,
         };
-        r.bank = self.regulator.makes();
+        r.contactors = (self.bank.welded(), self.bank.rushed.0, self.bank.rushed.1);
         r.ups = self.board.ups.reading();
         let unit = self.panel.net.get(self.panel.unit);
         r.panel = unit.map_or((false, [false; 2]), |u: &LogicUnit| (u.runs(), [u.output(0), u.output(1)]));

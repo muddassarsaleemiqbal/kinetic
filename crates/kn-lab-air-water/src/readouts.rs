@@ -2,9 +2,10 @@
 
 use bevy::prelude::Color;
 use kn_stress::air_water::{
-    Aground, Airstrip, Alongside, Anchorage, Arrival, Balance, Beach, Berthing, Dive, DiveWing, Does, FloatPlane, Ford,
-    Frozen, HURRY, Held, Helipad, Inclining, JetBoat, Lane, Leaded, Phase, Rigged, RunUp, Runabout, Running,
-    ScrewStand, SeaWater, Slipway, SternDrive, Tow, Trouble, Tunnel, Twins, Wakes, Washout,
+    Against, Aground, Airstrip, Alongside, Anchorage, Arrival, Balance, Beach, Berthing, BlindFlight, Dive, DiveWing,
+    Does, FloatPlane, Ford, Frozen, HURRY, Heaving, Held, Helipad, Inclining, JetBoat, Lane, Leaded, Phase, Rigged,
+    RunUp, Runabout, Running, Scan, ScrewStand, SeaWater, Slipway, SternDrive, Tow, Trouble, Tunnel, Twins, Wakes,
+    Washout,
 };
 
 use crate::panel::{GREEN, PLAIN, RED};
@@ -25,6 +26,7 @@ pub(crate) fn lines(rig: &Rig, wind: f64) -> Vec<Line> {
         Rig::Beach(rig) => beach(rig),
         Rig::Airstrip(rig) => airstrip(rig),
         Rig::RunUp(rig) => runup(rig),
+        Rig::Blind(rig) => blind(rig),
         Rig::Drive(rig) => drive(rig),
         Rig::SeaWater(rig) => seawater(rig),
         Rig::Alongside(rig) => alongside(rig),
@@ -36,6 +38,7 @@ pub(crate) fn lines(rig: &Rig, wind: f64) -> Vec<Line> {
         Rig::Jet(rig) => jet(rig),
         Rig::Barges(rig) => barges(rig),
         Rig::Anchorage(rig) => anchorage(rig),
+        Rig::Heaving(rig) => heaving(rig),
         Rig::Ford(rig) => ford(rig),
         Rig::Frozen(rig) => frozen(rig),
         Rig::Washout(rig) => washout(rig),
@@ -475,6 +478,37 @@ fn runup(rig: &RunUp) -> (String, Vec<Line>) {
     (title, lines)
 }
 
+/// Bench 2's aeroplane in cloud.
+fn blind(rig: &BlindFlight) -> (String, Vec<Line>) {
+    let how = match rig.scan {
+        Scan::Sound => "its instruments' vacuum pump sound",
+        Scan::Trusts => "its vacuum pump dead for 11 minutes, its pilot on the horizon",
+        Scan::Checks => "its vacuum pump dead for 11 minutes, its pilot on the turn needle",
+    };
+    let title = format!("Bench 2, an aeroplane in cloud, {how} (Enter: the next)");
+    let r = rig.reading();
+    let deg = f64::to_degrees;
+    let [nose, shows] = r.nose.map(deg);
+    let [heading, gyro, compass] = r.heading.map(deg);
+    let lines = vec![
+        judged(
+            format!("vacuum {:.1} kPa, the horizon's wheel {:.0} rev/min", 1e-3 * r.suction, r.wheel),
+            r.suction > 0.0,
+        ),
+        judged(format!("banked {:+.0} degrees", deg(r.bank[0])), r.bank[0].abs() < 0.1),
+        judged(format!("the horizon shows {:+.0} degrees", deg(r.bank[1])), (r.bank[0] - r.bank[1]).abs() < 0.1),
+        plain(format!("nose {nose:+.0} degrees, shown {shows:+.0}")),
+        plain(format!("heading {heading:03.0}, the gyro shows {gyro:03.0}, the compass {compass:03.0}")),
+        plain(format!("turn needle {:+.1} marks, ball {:+.0} degrees", r.needle.0, deg(r.needle.1))),
+        plain(format!("{:.0} m/s, {:.0} m high, {:.1} g", r.speed, r.height, r.load)),
+        judged(
+            format!("gone round {:+.0} degrees{}", deg(r.round), if r.down { ", FLOWN INTO THE GROUND" } else { "" }),
+            !r.down,
+        ),
+    ];
+    (title, lines)
+}
+
 /// Bench 3's boat on its stern drive.
 fn drive(rig: &SternDrive) -> (String, Vec<Line>) {
     let does = match rig.does {
@@ -644,6 +678,48 @@ fn anchorage(rig: &Anchorage) -> (String, Vec<Line>) {
         )
     });
     (title, lines.collect())
+}
+
+/// Bench 4's boat that weighs her anchor.
+fn heaving(rig: &Heaving) -> (String, Vec<Line>) {
+    let against = match rig.against {
+        Against::Breeze => "in a breeze",
+        Against::Gale => "in a gale",
+        Against::Rock => "with her anchor under a rock",
+    };
+    let title = format!("Bench 4, a boat weighs her anchor {against} (Enter: the next)");
+    let r = rig.reading();
+    let anchor = match (r.home, r.aweigh) {
+        (true, _) => "home on its roller",
+        (_, true) => "AWEIGH, coming up",
+        _ => "holds the bed",
+    };
+    let w = r.windlass;
+    let lines = vec![
+        plain(format!("{:.0} m/s of wind; the anchor {anchor}", r.wind)),
+        plain(format!(
+            "{:.1} m of chain out, it pulls {:.2} kN, her bow {:.1} degrees down",
+            r.out,
+            1e-3 * r.pulls,
+            r.dips.to_degrees()
+        )),
+        judged(
+            format!(
+                "the windlass brings in {:.1} m/min; its motor turns at {:.0} rev/min on {:.0} A",
+                60.0 * w.comes.value(),
+                w.motor.value() * 9.549_3,
+                w.draws.value()
+            ),
+            w.draws.value() < 150.0,
+        ),
+        judged(
+            (if r.tripped { "its breaker has TRIPPED: the stopper holds the chain" } else { "its breaker is in" })
+                .to_owned(),
+            !r.tripped,
+        ),
+        judged(format!("batteries {:.1} V", r.volts), r.volts > 11.5),
+    ];
+    (title, lines)
 }
 
 /// Bench 5's lines at its two bridges in a flood.

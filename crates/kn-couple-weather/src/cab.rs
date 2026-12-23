@@ -133,6 +133,8 @@ pub struct Cab {
     ways: [Handle<Outside>; 2],
     people: Handle<HeatSource>,
     set: Controls,
+    /// What a heater of its own gives its air.
+    heater: Watts,
     drawn: Watts,
     damp: Damp,
     cooler: Option<Cooler>,
@@ -176,7 +178,8 @@ impl Cab {
         let top = Panel { faces: DVec3::Y, area: SquareMeters::new(area), takes, emits, passes: 0.0 };
         outside.panel(&mut net, roof, top, start);
         let (set, drawn, damp) = (Controls::default(), Watts::new(0.0), Damp::default());
-        Self { spec, net, outside, parts, ways, people, set, drawn, damp, cooler: None, settles, sunned: 0.0 }
+        let heater = Watts::new(0.0);
+        Self { spec, net, outside, parts, ways, people, set, heater, drawn, damp, cooler: None, settles, sunned: 0.0 }
     }
 
     /// How it is set.
@@ -188,6 +191,11 @@ impl Cab {
     /// Sets it.
     pub fn adjust(&mut self, set: Controls) {
         self.set = set;
+    }
+
+    /// Gives its air `heat` from a heater of its own, one that burns fuel or draws current, until told otherwise.
+    pub const fn heat(&mut self, heat: Watts) {
+        self.heater = heat;
     }
 
     /// Fits it with a cooler, as warm as `at`.
@@ -221,7 +229,7 @@ impl Cab {
         let [_, vents] = self.spec.gives;
         self.way(0, through(outside, vents + changed * AIR));
         if let Some(people) = self.net.get_mut(self.people) {
-            people.power = Watts::new(PERSON * f64::from(self.set.people));
+            people.power = Watts::new(PERSON * f64::from(self.set.people)) + self.heater;
         }
         self.outside.stand(&mut self.net, (rotation, v), day);
         let [long, short] = STEP;

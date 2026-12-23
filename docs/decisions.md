@@ -28405,7 +28405,10 @@ they hold; the same lines left slack by a metre and a half let her gather way, a
 its core is half full (4.2 A). So a wheel that stands still is not braked, and rolls some 3 cm before it is. `Controller` feels the car slow by a weight on a spring, which takes a hill for a stop; `BrakeLead` is the thin wire, whose lost volts cost more than their share of the
 brake, and the trailer's own battery behind a pin that the car pulls out as it leaves.
 
-**Left.** A car that tows a trailer braked so, in the traction lab, once the car with a caravan is on main.
+The traction lab's car (bench 2, `L` steps round what it tows) has a trailer braked so behind it. Its controller, set for the trailer's own weight, holds it back with three quarters of what it should do for itself in a hard stop, where a surge coupling does four fifths;
+on 0.5 mm² bell wire that falls to a half, and the car takes a sixth longer to stop.
+
+**Left.** A trailer that breaks away and stops itself, in that lab, and the magnet's grab on a wheel that already slides.
 
 ## 1011. Jump leads (`docs/catalogue/tools.md`, `jump_leads`) (2026-12-23)
 
@@ -29129,3 +29132,174 @@ long, which the flicker film found (air-water bench 2, station 13). Belts' marks
 
 **Decision.** A marked drum wears one of four shared meshes, its mark whole, two thirds, a third and none, by how far it turns between two pictures: whole to a radian, gone by two (60 and 120 rad/s, a car's wheel at 75 and 150 km/h). A slowed
 clock brings it back. Swapping between shared meshes keeps the drums drawn together and in their places, and a drum that says no rate goes by how far it turned in the last beat.
+## 1015. A telehandler (`docs/catalogue/coverage-machines.md`) (2026-12-23)
+
+**Decision.** `kn_stress::machines::telehandler` is a 4 t machine of 14 m, from bodies, joints and rams: a boom of three sections, the third on leaf chains that take it as far out of the second as the ram takes that out of the first; forks that a slave cylinder keeps level;
+a front axle that levels the frame across a slope; two feet; and a limiter that weighs the rear axle. What it may lift at each reach is nowhere written down: it follows from where its weights stand, and it goes over where their moments say. The damage lab's bench 7 has it as another
+station.
+
+**Its limiter** cuts the boom out when an eighth of the rear axle's empty load is left and lets it go on at a fifth, and its valves take 0.6 s to open or shut. With one threshold and valves that shut at once, it stopped and started many times a second and shook its load off the forks.
+
+**Rejected.** End stops on the rams' joints alone: a boom that runs into one at full speed throws its load, which cylinders have cushions against.
+
+**Left.** Its four-wheel steering and hydrostatic drive, its cab, a bucket or a winch in place of its forks, and a boom that bends.
+
+## 1016. A disc mower (`docs/catalogue/coverage-machines.md`, `docs/catalogue/farm.md`, `cutterbar_rotary`) (2026-12-23)
+
+**Context.** Nothing in the code cut a standing crop. A disc's knives cut by their speed alone, which is why such a mower is particular about its PTO and its tractor's gear.
+
+**Decision.** `kn_terrain_tool::Cutterbar` says what a disc leaves standing: all of it under the critical speed that Tuck, O'Dogherty, Baker and Gale measured (1991), and past it whatever a knife's length does not reach of its bite, `v / (n z)`. Its power is churning, by the cube of
+its speed, severing, by O'Dogherty and Gale's 82 to 155 mJ/mm², and throwing the crop, `½ ṁ (k v)²`; `k` is set so that 3.2 m at 12 km/h takes the class's 40 kW, of which severing is a thirtieth. A stone breaks a knife when the blow has more in it than the knife's section takes, and
+shears a hub when it stands higher than the disc.
+
+`kn_stress::machines::mowing` puts it behind the PTO bench's diesel through a slip clutch and an overrunning one (machines lab, bench 4, station 14). The tractor's gears hang on the same crank, so the bite does not change when the engine lugs. At 12 km/h it mows clean; at 20 it leaves strips; on the 540 rpm
+stub it leaves a fifth at 12. A disc that has lost one knife leaves a strip and shakes the bar with 2.6 kN, and one whose hub is sheared leaves its whole width while the rest mow on.
+
+**Rejected.** Power by ASABE D497's two coefficients: they give the class's figure and nothing about a slow PTO, a blunt knife or a thin crop.
+
+**Left.** Its breakaway over a post, its hydraulic lift and fold, the heat and level of the bar's oil, a conditioner behind it, and its swath as the crop that `kn-crop` bales.
+
+## 1017. A blade on a laser (`docs/design/computers-hardware.md` §4.1, `docs/catalogue/computers.md`, `laser_transmitter`, `laser_receiver`, `guidance_mast`) (2026-12-23)
+
+**Decision.** `kn_couple_sensors::Laser` levels itself on a servo and sweeps a plane, level or sloped, right to 10 arc-seconds; knocked, it shuts its beam. `Finder` is the strip of photodiodes that reads where that plane crosses it, from its own pose on whatever carries it, and reads
+nothing behind a body, off its strip or where dust leaves too little light. The terrain lab's dozer (bench 4) has one of each: `L` has its blade follow the beam to the level it stands at then, its lever moves the receiver on its mast and so the grade, and `O` kicks the tripod.
+
+It works the blade's rams through the same hand's speed as a person's lever, open in full at 8 cm off. That is as fast as the loop goes without swinging: the rams close on what is asked at 6 /s, so a gain of 4.4 /s leaves it damped at 0.6 of critical. Thrown off the strip, it goes on the way the beam left it for 5 s, and then stands still.
+
+**Rejected.** Reading the ground's own height for the blade, which is what the dozer's operator does (`grade`): the design has it that no program reads the game's state, and a blade on a laser is right about a plane, not about the ground.
+
+**Left.** A machine's computer that works to a design surface with a satellite receiver and tilt sensors (Phase 5's programs), a second mast so that the blade is held across as well, and dust between the two in this lab.
+
+## 1018. A tank that is sucked in (`docs/catalogue/world.md`; `docs/design/damage-wear-structure.md`) (2026-12-23)
+
+**Context.** Nothing in the code knew that a thin shell holds many atmospheres inside it and a part of one outside.
+
+**Decision.** `kn_structure::Shell` folds at von Mises's least sum over the lobes round it, which agrees with Windenburg and Trilling's formula within 3 % on thin shells; out of round it folds sooner by Timoshenko and Gere's quadratic; and once it has begun it goes on at DNV's pressure for a
+buckle that runs along a pipe, as fast as the wall's own mass lets it.
+
+The damage lab's bench 7 has a food tanker's barrel, 2.2 m across in 4 mm of stainless steel. It holds half an atmosphere, so a pump of 1,000 L/min with a bag over the vent takes some three minutes to fold it, and a dent of 12 mm halves that. Steamed out and shut it stands for
+minutes, and a hose has it flat within half a minute.
+
+**Rejected.** A shell of finite elements: the folding is over in a tenth of a second, and nothing after it needs more than how much room is left and what it looks like.
+
+**Left.** The same on storage tanks and boilers, a shell's own bay by bay, and a barrel that tears where it folds and leaks.
+
+## 1019. Dust that goes off in a grain leg (`docs/design/damage-wear-impacts.md` §7) (2026-12-23)
+
+**Context.** The machines lab's elevator says in its own notes that a pulley rubbing on a standing belt is what sets grain dust alight, and nothing in the code burnt a dust.
+
+**Decision.** `kn_fire::dust` is a ball of flame in one room at one pressure, its two figures the dust's own: the most pressure it gives shut in, and `K_St`, its fastest rise by the cube root of the room (EN 14034-2). From those two follows the speed at which it burns, so the law holds in any
+room without being told. Panels let gas out through a nozzle's flow. With the panels that EN 14491's formula asks for it gives half to one and a quarter of the pressure that formula has them for.
+
+The elevator's casing holds 150 g to a cubic metre at 50 t/h, and its lagging takes half of what the pulley rubs. The motion switch stops it in a second and a half; with that bridged the motor's overload relay does within a minute, the lagging at some 200 °C; and with that taken out too it passes 290 °C
+and the cloud goes off. Panels (`G`) keep the casing whole, and a fan (`L`) leaves too little dust to burn.
+
+**Rejected.** EN 14491's formula as the law: it is a rule for sizing panels, says nothing of a room without them, and has no time in it.
+
+**Left.** The second blast, in the dust that the first shakes off a building's beams, which is the one that levels it; what the burst casing's sheets hit; and a leg's length, along which a flame speeds up.
+
+## 1030. A roller shutter on its springs (`docs/catalogue/world.md`, `roller_door`) (2026-12-23)
+
+**Context.** The catalogue has a door that a spring carries, that falls when it breaks and that a gust takes out of its guides. Nothing in the code wound a spring by turning it, and nothing got lighter as it was wound away.
+
+**Decision.** `kn_suspension::Wound` is a coil spring whose wire bends: its rate and its stress by the book's formulas, and how often it can be wound from the same book's table for wire that was never peened. The damage lab's bench 7 has a door of steel laths, 4 m by 3.8 m and 200 kg, on two of them: what
+hangs falls as it opens, the barrel grows, and the springs keep within the guides' rub of it all the way, so that a hand lifts it. One spring gone, a hand does not, and in the air it comes down until its catch or the ground stops it. Its motor drives through a worm; its edge's switch turns it round at some 120 N, and
+without that it presses with 1.7 kN. Two years of a dozen openings a day break a spring.
+
+**Rejected.** The laths as forty bodies on hinges: the door moves in one way, and what it looks like follows from how much of it is on the barrel.
+
+**Left.** A lath that a forklift has bent and that jams, sectional doors on cables, and the draught through a door that stands open.
+
+## 1031. An air hose that comes apart and whips (`docs/catalogue/pneumatics.md`, `coupling_air`) (2026-12-23)
+
+**Context.** The code had hoses that part and carry nothing, and jets of water that push; a hose that is itself pushed about by what leaves it was only a line in a comment.
+
+**Decision.**
+- **`kn_couple_machines::FlexHose`** is a hose in the world: capsules on ball joints with its wall's bending. What leaves its mouth pushes it back along itself. Past Beck's load, `20.05 E I / L²`, it whips by itself; the test has it calm at 0.45 of that and thrown about at 1.25.
+- **`kn_net::fluid::Escape`** is what gas does at an open mouth: the speed of sound and what is left over the air's pressure, or its momentum alone. `AirFuse` is the poppet that shuts on more flow than a tool takes.
+- **The damage lab's bench 7** has 7 m of 19 mm hose from a compressor to a breaker. Laid with turns in it, its claws work loose as the breaker strikes, unless a pin holds them. Apart, some 10 m³/min leave it with 80 to 100 N and its claw goes at up to 40 m/s. The fuse, the valve or a sling ends that.
+
+**Rejected.** The rope for it: a rope has no wall that bends, and so no load at which it begins to whip.
+
+**Left.** Water and oil hoses on the same, a person who is struck by it, and the hose's twist as a body's own (here it is a number at the claws).
+
+## 1032. What capacitor banks do to their contactors and to a set (`docs/catalogue/ac-power.md`, `capacitor_power`) (2026-12-23)
+
+**Context.** §714 has a bank on its regulator and §719 its resonance with a drive. Its contactors closed on it as on a heater, and nothing could leave it in on a standby set.
+
+**Decision.** `kn_net::ac::Inrush` is the series circuit of `L`, `C` and `R` that a step is as it goes in, behind a transformer or beside steps that are in already; `Tips` are a contactor's, blown apart by the current that squeezes together at their one spot (Holm) and welded as they fall shut again. In the standby bench (machines
+lab, bench 2, second station) plain contactors (`F`) weld at the second step with 3.4 kA, and capacitor contactors with resistance wire see 0.2. A step that has welded stays in when the set takes the board. With the bank by hand (`X`) and the works standing (`H`) 50 kvar are more than the 100 kVA set takes: without any field
+its voltage climbs to 1.26 and its own relay trips it. The bank grew from 32.5 to 50 kvar for that.
+
+**Rejected.** The inrush on the network itself: it is over in a tenth of a millisecond, in the network's phasors it is nothing, and its peak has a formula that is exact.
+
+**Left.** Capacitors that lose their film with heat and voltage, and contacts that erode a little each time instead of welding once.
+
+## 1033. A heater that burns the truck's own fuel (`docs/catalogue/thermal.md`, `heater_fuel`) (2026-12-23)
+
+**Context.** Every cab's heat came from an engine that runs.
+
+**Decision.** `kn_couple_machines::FuelHeater` has its burner, its casting, its pin, its fan and its clock, fitted to what makers list for a 2 kW air heater: alight in two minutes on 120 W, then 2.2 kW for 0.28 L/h and 0.8 kW for 0.10. Soot comes from a cold burner and from too little air, a hot burner takes it off, and what is left takes
+air from the next flame, so that some thousand short runs choke it and a long one now and then does not let it come to that. It stops itself where its battery sags, where its casting grows hot, and after three tries without a flame. The machines lab's bench 4 has a driver asleep behind it at −15 °C (its fifteenth station), twenty times as
+fast as time.
+
+**Rejected.** A map of heat over fuel from a maker's sheet: it would neither start nor choke.
+
+**Left.** Water heaters for an engine before a cold start, and what its exhaust does where it leaks into the cab: carbon monoxide.
+
+## 1034. A truck that brings a live wire down (`docs/catalogue/world.md`, `pole_mast`, `overhead_line`) (2026-12-23)
+
+**Context.** Ice, wind and trees took lines down (§599, §930). A vehicle did not, and no wire was dangerous where it lay.
+
+**Decision.** The damage lab's bench 7 has a 230 mm pine pole as a member at its ground line, its three wires ropes to its neighbours. The truck's front folds in three places from its bumper to its cab's roof: the bumper kicks the broken foot away, and the cab carries the rest along until the wires part (hit by a bumper alone it hung in its wires, as real ones do). `kn_net::ac::Fallen` is a wire on the ground: a poor electrode by Sunde's formula, and the ground's voltage beside it, a pace of which goes through who walks there. The substation has a relay for
+earth faults and one for each phase's current, since three wires down alike cancel in the earth, and closes again twice. On wet loam it trips within a second and puts the fallen wires back on each time; on a dry road a tenth of an ampere goes, the relay sees nothing, and the wire lies there live. A person falls where more than 10 mA go through their legs, and gets much closer with short steps.
+
+**Rejected.** Finding the ground's voltage by a grid of soil: the wire is long and thin, and that has a formula.
+
+**Left.** The truck itself live under a wire that lies on it, and its driver, who is safe until they step down with a hand on it; the wire's own fall and whip, which is drawn where it ends; the fire that it starts in dry grass.
+
+## 1035. A surge protector that wears out, and a current transformer with its lead off (`docs/catalogue/ac-power.md`, `surge_protection`, `current_transformer`) (2026-12-23)
+
+**Context.** §987's surge arresters stand on the high-voltage side and never wear. The yard's relay had current transformers whose secondaries were always closed.
+
+**Decision.** `kn_net::ac::SurgeProtector` is a cartridge of zinc oxide by its power law. Its life goes with a surge's current to the 3.9th power, its milliampere voltage sinks by a tenth over that life, and then its leak at the working voltage warms it until its solder lets go and its window is red. A lost neutral does that to a new one in seconds.
+`CurrentTransformer::open` takes the burden off: all of the primary's current magnetizes the core, and `across` gives what its ends then stand at, which is thousands of volts. In the machines lab's yard (`K` lightning near the feeder, `F` the lead off, `M` mends) the board sees one kilovolt of each surge until the protectors are red, and the next
+surge kills the drive; with the lead off the relay is blind, and an arc that it would have cut in a twentieth of a second burns until the board's own breaker has warmed.
+
+**Rejected.** A protector that fails after a counted number of surges: the leak that kills it depends on its warmth and on the voltage too.
+
+**Left.** Protectors in stages along a cable, whose length decides which of them takes the surge, and the person who touches the open lead.
+
+## 1036. Gyroscope instruments, and flying in cloud on a dead pump (`docs/catalogue/controls.md`, `gauge_analogue`) (2026-12-23)
+
+**Context.** An aeroplane had an airspeed indicator and an altimeter (`kn_couple_air_water::Pitot`) and no instrument that a wheel holds up. Its autopilot always knew how it stood.
+
+**Decision.** `kn_couple_sensors::spun` has a horizon, a heading gyro and a turn needle, as the FAA's *Instrument Flying Handbook* describes them. A torque moves a wheel's axis at the torque over its spin, so one law makes them lean as they run down, tumble past their stops, and learn a wrong "down" in a long turn (3.5° in a two-minute turn's first half). The heading
+gyro drifts some 4° in a quarter of an hour, most of it the earth's own turning. Beside them a floating compass card dips in a turn, and shows a turn the wrong way through north. In bench 2 of the air-water lab (its thirteenth station) the autopilot takes its nose and bank from them: with the pump eleven minutes dead it keeps the wings level on a horizon that
+leans, and so turns; its axis stays put in space, so after a quarter turn the wrong bank is a wrong nose, and it pushes the aeroplane down. On the turn needle and the altimeter it flies on. The horizon stands large over the aeroplane, its wheel in its gimbals.
+
+**Rejected.** The wheel as a body of the solver at 12,000 rev/min: it goes five sixths of the way round in one step, and its fast nutation is nothing that an instrument shows.
+
+**Left.** The person's own balance in cloud (the leans), the instruments on a cockpit's panel, and the wheel of a ship's gyrocompass, which seeks north.
+
+## 1037. The pump behind a power steering (`docs/catalogue/hydraulics.md`, `pump_vane`; `docs/catalogue/suspension-steering.md`, `steering_rack`) (2026-12-23)
+
+**Context.** The rack's rotary valve was there and its oil came from nowhere: a steady flow, whatever turned and whatever was lost.
+
+**Decision.** `kn_suspension::steer::pump::VanePump` is what a belt turns: no flow until its vanes are out, its flow valve's steady 9 L/min from idle on and a little less on a fast road, its relief, and a belt that slips where the pressure asks more of it than it grips. All that the rack does not take warms its oil, so a wheel held at its stop is past
+135 °C in five minutes, its seals harden, weep, and let its reservoir down to where its pipe draws air: it groans and gives little. In the machines lab (bench 4, sixteenth station) a light truck's front wheels are turned on the spot from lock to lock: 5 N·m of the driver with the pump, more than 30 without, and next to nothing on ice or as soon as it rolls.
+
+**Rejected.** The pump as a part of the oil networks (`kn_net::fluid`): the rack's valve is a closed sum of its own (§ on `Hydraulic`), and a network for one loop with one valve would cost a solve a step for the same answer.
+
+**Left.** The traction lab's trucks still have their steady flow; their engines are not in that bench.
+
+## 1090. Worm gears, and a windlass that weighs an anchor (`docs/catalogue/drivetrain.md`, `gear_pair`; `docs/catalogue/lifting.md`, `winch_drum`; `docs/catalogue/marine.md`, `anchor`) (2026-12-23)
+
+**Context.** The catalogues ask for worm gears and a windlass. An anchor could be let go and could drag, and never be got back.
+
+**Decision.** `kn_drivetrain::worm::Worm` has the handbook's efficiency both ways and AGMA's friction, which falls as it slides: so a shallow worm holds any load at rest, takes nearly half the work, and has to be driven down. `kn_couple_machines::Windlass` is a 12 V motor on one, a gypsy on a cone that slips, a stopper that lets chain in and none out, and a breaker.
+`kn_hydro::Mooring` goes on past the point where its chain is shorter than the water is deep: it is a bar from bow to bed until the anchor breaks out or, under a rock, does not; then the anchor hangs from the bow. In the air-water lab (bench 4, seventh station) a workboat weighs in a breeze, cannot in a gale, and pulls her own bow down on a rock.
+
+**Rejected.** The chain as a rope of bodies: a catenary has it exactly while the boat is slow, at none of the cost.
+
+**Left.** The boat's own engine helping her up to the anchor, chain that piles up under the gypsy and jams, and worms' heat and wear.

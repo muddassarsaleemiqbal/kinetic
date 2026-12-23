@@ -33,7 +33,12 @@
 //!   year, `Q` fits new parts. `Tab`, a mobile crane on its outriggers worked by its levers (the arrows, `[` `]`, `-` `=`, held): its
 //!   limiter works its load chart out as it goes and stops it past that, unless `L` turns its key, and then it goes over; `V` the wind,
 //!   `P` a block of steel on the hook, a wall panel or a lifting magnet over three plates, which `O` switches. `Tab` again, a forklift with a crate on its forks (the arrows drive it, `[` `]` tilt its mast,
-//!   `-` `=` lift, `B` brakes, all held): its load slides off if it brakes with its forks level, and too much of one lifts its back wheels; `P` another load.
+//!   `-` `=` lift, `B` brakes, all held): its load slides off if it brakes with its forks level, and too much of one lifts its back wheels; `P` another load. `Tab` again, a telehandler (the arrows its boom,
+//!   `[` `]` its forks, `G` `H` its feet, `B` `N` its frame, all held): its limiter stops it short of going over, unless `L` turns its key; `C` cuts its boom's chains, `V` bursts its forks' slave hose, `P` another load or a slope. `Tab` again,
+//!   a food tanker's barrel: `P` its pump, `V` a bag over its vent, `L` a vacuum valve, `K` a dent, `T` steams it out and `H` hoses it down; more pressure outside than it holds and it falls in. `Tab` again,
+//!   a roller shutter: the up and down arrows work it, `H` by hand or its motor, `P` puts something under it, `L` the switch in its edge, `C` its catch, `K` breaks a spring, `T` half a year, `V` the wind, `Q` mends it. `Tab` again, an air hose that
+//!   comes apart at its claws and whips: `B` works the breaker, `V` the compressor's valve, `H` lays turns in the hose, `P` pins the claws, `K` knocks them round, `L` an air fuse, `G` a sling, `Q` lays it anew. `Tab` again, a truck
+//!   that knocks a power pole down: the up and down arrows walk a person to its wire and back, `P` has them shuffle, `V` the truck's speed, `G` the ground, `H` the wires new or rusted, `Q` once more.
 //! - `R` builds the bench again. The camera flies as in the other labs.
 //! - **Stepping:** the world goes on in beats of a sixtieth of a second, four 240 Hz steps, in full, and is drawn between
 //!   the last two (`kn_shell::beat`). A bench whose beat costs more than there is time for goes slower than real time, so
@@ -54,6 +59,7 @@
 //! Part of the game layer (plan, section 19.2). It depends only on Bevy, `kn-shell`, `kn-stress`, `kn-physics`,
 //! `kn-math` and, for the states it reads, `kn-impact`, `kn-structure` and `kn-fatigue`.
 
+mod barrel;
 mod benches;
 mod crane;
 mod forklift;
@@ -61,7 +67,11 @@ mod look;
 mod meadow;
 mod panel;
 mod plugin;
+mod pole;
+mod shutter;
 mod sim;
+mod telehandler;
+mod whip;
 mod works;
 
 pub use benches::benches;

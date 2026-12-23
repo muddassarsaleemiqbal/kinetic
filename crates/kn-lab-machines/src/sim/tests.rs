@@ -474,8 +474,42 @@ fn bench_fours_truck_goes_by_its_keys() {
     tail_lift(&mut lab);
     elevator(&mut lab);
     scooter(&mut lab);
+    mowing(&mut lab);
+    night(&mut lab);
+    helped(&mut lab);
     assert!(lab.act(Act::NextStation));
     assert_eq!(lab.drive_station, 0, "round to the dyno");
+}
+
+/// Bench 4's cab on a winter night: its heater keeps it warm, and a coat over its outlet stops it.
+fn night(lab: &mut Lab) {
+    let run = |lab: &mut Lab, frames: usize| (0..frames).for_each(|_| lab.frame());
+    assert!(lab.act(Act::NextStation));
+    lab.build();
+    lab.act(Act::Start);
+    assert!(lab.note.contains("heater is on"), "{}", lab.note);
+    run(lab, 900);
+    assert!(text(lab).contains("it burns"), "{}", text(lab));
+    lab.act(Act::Jam);
+    run(lab, 900);
+    assert!(text(lab).contains("STOPPED: its casting grew too hot"), "{}", text(lab));
+    lab.act(Act::Reset);
+    lab.act(Act::Jam);
+}
+
+/// Bench 4's power steering: light with its pump, and heavy with the engine off.
+fn helped(lab: &mut Lab) {
+    let run = |lab: &mut Lab, frames: usize| (0..frames).for_each(|_| lab.frame());
+    assert!(lab.act(Act::NextStation));
+    lab.build();
+    run(lab, 600);
+    let light = text(lab);
+    assert!(light.contains("power steering"), "{light}");
+    lab.act(Act::Start);
+    assert!(lab.note.contains("engine is off"), "{}", lab.note);
+    run(lab, 900);
+    let Rig::Helped(h) = &lab.rig else { panic!("the sixteenth station is the steering") };
+    assert!(h.reading().lap.1 > 15.0, "{:.1?}", h.reading());
 }
 
 /// The panel's text.
@@ -749,4 +783,20 @@ fn bench_twos_control_wires_break_and_mend() {
     lab.act(Act::Sharing);
     let text: String = crate::panel::lines(&lab).into_iter().map(|(l, _)| l + "\n").collect();
     assert!(text.contains("line CUT"), "{text}");
+}
+
+/// Bench 4's disc mower mows clean at 12 km/h and loses a knife to a stone, by its keys.
+fn mowing(lab: &mut Lab) {
+    let run = |lab: &mut Lab, frames: usize| (0..frames).for_each(|_| lab.frame());
+    assert!(lab.act(Act::NextStation));
+    lab.build();
+    lab.act(Act::Start);
+    run(lab, 600);
+    (0..3).for_each(|_| assert!(!lab.act(Act::ShiftUp)));
+    assert!(lab.note.contains("12 km/h"), "{}", lab.note);
+    run(lab, 240);
+    assert!(text(lab).contains("leaves 0 % standing"), "{}", text(lab));
+    lab.act(Act::Jam);
+    run(lab, 90);
+    assert!(text(lab).contains("HAS BROKEN a knife off disc 4"), "{}", text(lab));
 }

@@ -12,7 +12,8 @@ use kn_terrain_world::{CellPos, MacroMap, UNIT, World as Ground};
 use kn_track::shoe::Plate;
 use kn_units::{Meters, Radians};
 
-use super::cab::Gauge;
+use super::cab::{Gauge, lifted};
+use super::guide::{Guide, Guided};
 use super::lift::{self, Lift};
 use super::route::{ASIDE, DOWN, OVER, Route, Seen};
 use crate::Hasher;
@@ -70,6 +71,8 @@ pub struct Dozer {
     /// Its tracks.
     tracks: Undercarriage,
     route: Route,
+    /// The laser that can hold its blade to a grade, where the site has one, and the kicks its tripod has had.
+    guide: Option<(Guide, u64)>,
     /// Its engine and hydrostatic drive, saved on their own; where it has none, a stiff motor turns each sprocket.
     #[serde(skip)]
     power: Option<Hydrostat>,
@@ -93,9 +96,34 @@ pub struct Reading {
     pub blade: f64,
     /// The stations' mean sinkage under the virgin ground, m.
     pub sinkage: f64,
+    /// Its laser's guide, where the site has one, and where that's head and its receiver are.
+    pub guide: Option<(Guided, [Pose; 2])>,
 }
 
 impl Dozer {
+    /// Sets up a laser at `foot`, on the ground, and a receiver on a mast on its blade.
+    pub(crate) fn with_laser(mut self, world: &mut World, foot: DVec3) -> Self {
+        self.guide = Guide::new(world, foot, (self.lift.plate(), self.lift.edge())).map(|g| (g, 0));
+        self
+    }
+
+    /// Lets the laser work the blade where it is switched on: where the blade was `held`, its edge at `edge`.
+    fn follow(&mut self, world: &World, (held, edge): (f64, f64), h: f64) {
+        let Some((guide, kicked)) = &mut self.guide else { return };
+        let (on, kicks) = self.gauge.laser();
+        let hand = self.gauge.hands().map_or(0.0, |h| h.blade);
+        if kicks != *kicked {
+            *kicked = kicks;
+            guide.kick();
+        }
+        if on != guide.shows().on && !guide.switch(world, on) {
+            self.gauge.guide(false);
+        }
+        if let Some(lever) = guide.step(world, &[self.body, self.lift.plate()], hand, h) {
+            self.route.blade = lifted(held, lever, edge, h);
+        }
+    }
+
     /// What it is doing now.
     fn reading(&self, world: &World) -> Reading {
         Reading {
@@ -105,6 +133,7 @@ impl Dozer {
             blade: self.lift.height(world),
             sinkage: self.tracks.sinkage(),
             power: self.power.as_ref().map(|p| p.read(world)),
+            guide: self.guide.as_ref().and_then(|(g, _)| Some((g.shows(), g.places(world)?))),
         }
     }
 
@@ -112,10 +141,12 @@ impl Dozer {
     fn steer(&mut self, world: &mut World, ground: &Ground) {
         let Some(seen) = self.seen(world, ground) else { return };
         let h = world.settings().step.value();
+        let held = self.route.blade;
         let ask = match self.gauge.hands() {
             Some(hands) => hands.ask(&mut self.route, seen.blade, h),
             None => self.route.ask(&seen, h),
         };
+        self.follow(world, (held, seen.blade), h);
         let oil = self.lift.work(world, self.route.blade);
         match &mut self.power {
             Some(p) => p.before(world, (self.tracks.rates(ask.speed, ask.yaw), oil), h),
@@ -258,7 +289,7 @@ pub(crate) fn dozer(
     let gauge = Arc::new(Gauge::default());
     let power = if powered { Some(Hydrostat::new(world, (hull, id), tracks.hubs(), &rams)?) } else { None };
     let route = Route::new(line);
-    let dozer = Dozer { body: hull, blade, sole, lift, tracks, power, route, gauge: Arc::clone(&gauge) };
+    let dozer = Dozer { body: hull, blade, sole, lift, tracks, power, route, guide: None, gauge: Arc::clone(&gauge) };
     Some((dozer, gauge, hull))
 }
 

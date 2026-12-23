@@ -42,7 +42,7 @@ const SMOOTH: f64 = 0.25;
 const JAM: f64 = 1e6;
 
 /// A wet pack of `faces` (DT-07's).
-fn pack(faces: f64) -> WetSpec {
+pub(super) fn pack(faces: f64) -> WetSpec {
     WetSpec {
         plates: ClutchSpec {
             faces,
@@ -97,7 +97,7 @@ const fn tube() -> ShaftTube {
 }
 
 /// The slip clutch: four faces of 160 by 100 mm and 8 kg of plates (**estimates**).
-fn slip_clutch() -> SlipClutchSpec {
+pub(super) fn slip_clutch() -> SlipClutchSpec {
     SlipClutchSpec {
         plates: ClutchSpec {
             faces: 4.0,

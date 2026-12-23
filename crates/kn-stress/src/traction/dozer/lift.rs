@@ -49,6 +49,8 @@ pub(super) struct Lift {
     /// The arms' pin under the hull, and whether rams work it.
     pin: JointId,
     rams: bool,
+    /// The blade's body and its edge's middle in that body's axes.
+    plate: (BodyId, DVec3),
 }
 
 /// The underside of the blade `plate` of machine `id`, whose edge's middle is at `edge` in its frame: two steel plates the
@@ -118,7 +120,17 @@ impl Lift {
                 pinned(&mut rig, &mut acts, (hull, blade), pins, RAM, ram(0.0) - shut)?;
             }
         }
-        Some((Self { pin, rams }, blade, EDGE - middle, acts))
+        Some((Self { pin, rams, plate: (blade, EDGE - middle) }, blade, EDGE - middle, acts))
+    }
+
+    /// The blade's body.
+    pub(super) const fn plate(&self) -> BodyId {
+        self.plate.0
+    }
+
+    /// Its edge's middle in its axes.
+    pub(super) const fn edge(&self) -> DVec3 {
+        self.plate.1
     }
 
     /// How high the edge is over the stations' bottom, in the hull's frame, m.

@@ -8,12 +8,14 @@
 //! and pushes it back; `k` dozers in lanes 24 m apart at scale `k`.
 
 mod cab;
+mod guide;
 mod lift;
 pub mod machine;
 pub mod measure;
 pub mod route;
 
 pub use cab::{Cabs, Gauge, Hands};
+pub use guide::{Beam, Guided};
 pub(crate) use machine::dozer;
 pub use machine::{Dozer, Reading, Scene, scene};
 

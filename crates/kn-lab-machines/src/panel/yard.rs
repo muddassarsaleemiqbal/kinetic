@@ -21,7 +21,7 @@ pub(super) fn yard_lines(y: &Yard) -> Vec<(String, Tone)> {
     };
     let s = watts.hypot(var);
     let [a, b, c] = r.flux;
-    vec![
+    let mut lines = vec![
         (
             format!(
                 "bench 2, a 630 kVA switchyard: its breaker {}, the board's {}{}",
@@ -80,9 +80,39 @@ pub(super) fn yard_lines(y: &Yard) -> Vec<(String, Tone)> {
             },
             if burns { Tone::Bad } else { Tone::Plain },
         ),
+    ];
+    lines.extend(guards(y));
+    lines.extend([(
+        format!("on whoever holds the spanner {left:.0} J/cm² (5 burns skin); it burns skin to {:.1} m", r.reach),
+        if left > 5.0 { Tone::Bad } else { Tone::Plain },
+    )]);
+    lines
+}
+
+/// Its surge protectors and the leads of its relay's current transformers.
+fn guards(y: &Yard) -> Vec<(String, Tone)> {
+    let r = y.reading();
+    vec![
         (
-            format!("on whoever holds the spanner {left:.0} J/cm² (5 burns skin); it burns skin to {:.1} m", r.reach),
-            if left > 5.0 { Tone::Bad } else { Tone::Plain },
+            format!(
+                "surge protectors {:.0} % worn, {:.0} °C{}; {}",
+                100.0 * r.surge.0,
+                r.surge.1,
+                if r.surge.2 { ", THEIR WINDOWS RED" } else { "" },
+                if r.dead { "THE DRIVE IS DEAD" } else { "the drive is whole" }
+            ),
+            if r.surge.2 || r.dead { Tone::Bad } else { Tone::Plain },
+        ),
+        (
+            if r.ends > 0.0 {
+                format!(
+                    "A LEAD OFF the relay's current transformers: {:.1} kV on its ends, the relay blind",
+                    1e-3 * r.ends
+                )
+            } else {
+                "the relay's current transformers have their leads".to_owned()
+            },
+            if r.ends > 0.0 { Tone::Bad } else { Tone::Plain },
         ),
     ]
 }

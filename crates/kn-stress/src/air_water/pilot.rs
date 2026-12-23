@@ -26,6 +26,8 @@ const FOLLOWS: [(f64, f64); 2] = [(0.02, 0.01), (0.06, 0.05)];
 const ROLLS: (f64, f64) = (0.02, 0.3);
 /// How fast it dives for each metre a second it is slower than it should be.
 const DIVES: f64 = 3.0;
+/// The nose's attitude that flies level at cruise, rad.
+const LEVEL: f64 = 0.02;
 /// The distance a course or circle is closed over, m.
 const CLOSE: f64 = 250.0;
 
@@ -48,6 +50,8 @@ pub enum Sortie {
     Icing { course: Course, height: f64 },
     /// Straight along `course` at airspeed `speed`, diving for what its engine cannot give.
     Dive { course: Course, speed: f64 },
+    /// In cloud at `height`, its wings kept level by its instruments.
+    Blind { height: f64 },
 }
 
 /// A straight course over the ground: a point on it and its direction (unit, level).
@@ -85,11 +89,26 @@ pub struct Commands {
     pub ground: (f64, f64),
 }
 
+/// What a pilot in cloud takes the aeroplane's nose, bank and heading to be, rad: nose up, right wing down and to the right are positive.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Sight {
+    /// The nose over the horizon.
+    pub pitch: f64,
+    /// The bank.
+    pub bank: f64,
+    /// How far the heading is off to the left of the one to fly, if it is looked at.
+    pub astray: f64,
+    /// Whether the height is looked at too, or the nose only kept where the instrument shows it level.
+    pub height: bool,
+}
+
 /// The autopilot of one aircraft.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Pilot {
     /// Its sortie.
     pub sortie: Sortie,
+    /// What it sees by, in cloud; else it knows how it flies.
+    pub sight: Option<Sight>,
     /// The pitch attitude it trims to, rad.
     trim: f64,
     /// The throttle it trims to.
@@ -118,7 +137,7 @@ impl Pilot {
     /// A pilot flying `sortie`, trimmed for cruise.
     #[must_use]
     pub const fn new(sortie: Sortie) -> Self {
-        Self { sortie, trim: 0.03, power: 0.6 }
+        Self { sortie, sight: None, trim: 0.03, power: 0.6 }
     }
 
     /// The airspeed its sortie flies at, m/s.
@@ -161,6 +180,7 @@ impl Pilot {
                 // As steep as its own weight must make up, over what it flies level.
                 (det::clamp(-DIVES * (to - speed), -45.0, 2.0), 0.0, course.steer(position).0)
             }
+            Sortie::Blind { height } => (hold(height), 0.0, 0.0),
             Sortie::Floats { course, height, away } => {
                 let floats = position.y - ground - AFLOAT;
                 let sinks = -det::min(FLARE.1 * det::max(floats, 0.0) + 0.5 * FLARE.2, speed * GLIDE);
@@ -234,8 +254,12 @@ impl Pilot {
         let [flying, flaring] = FOLLOWS;
         let (follows, trims) = if flares.is_some() { flaring } else { flying };
         self.trim = det::clamp(self.trim + trims * climb_error * dt, -0.15, 0.3);
-        let pitch = det::asin(det::clamp(forward.y, -1.0, 1.0));
-        let wanted = det::clamp(self.trim + follows * climb_error, -0.25, 0.35);
+        let pitch = self.sight.map_or_else(|| det::asin(det::clamp(forward.y, -1.0, 1.0)), |s| s.pitch);
+        let wanted = if self.sight.is_some_and(|s| !s.height) {
+            LEVEL
+        } else {
+            det::clamp(self.trim + follows * climb_error, -0.25, 0.35)
+        };
         let elevator = det::clamp(-1.2 * (wanted - pitch) + 0.4 * spin.z, -0.35, 0.35);
         let speed_error = self.speed() - speed;
         self.power = det::clamp(self.power + 0.02 * speed_error * dt, 0.0, 1.0);
@@ -245,8 +269,9 @@ impl Pilot {
         // Lateral: bank on the course over the ground, ailerons on the bank, rudder on the slip and the yaw rate.
         let track = det::atan2(now.velocity.z, now.velocity.x);
         let off = det::atan2(det::sin(course - track), det::cos(course - track));
+        let off = self.sight.map_or(off, |s| s.astray);
         let bank_wanted = det::clamp(feed + 1.2 * off, -0.5, 0.5);
-        let bank = det::asin(det::clamp(-starboard.y, -1.0, 1.0));
+        let bank = self.sight.map_or_else(|| det::asin(det::clamp(-starboard.y, -1.0, 1.0)), |s| s.bank);
         let aileron = det::clamp(1.0 * (bank - bank_wanted) + 0.25 * spin.x, -0.3, 0.3);
         let rudder = det::clamp(-2.0 * air.z / speed + 0.3 * spin.y, -0.3, 0.3);
         if now.down {

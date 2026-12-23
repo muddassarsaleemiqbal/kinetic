@@ -40,8 +40,10 @@ pub mod cooling;
 mod drivetrain_link;
 mod engine_room;
 mod exhaust_line;
+mod flex_hose;
 pub mod flow;
 pub mod fuel;
+mod fuel_heater;
 mod gear_oil;
 pub mod grid;
 mod heat;
@@ -59,6 +61,7 @@ pub mod service;
 pub mod tank_air;
 mod water_jet;
 mod weigher;
+mod windlass;
 
 mod ups;
 mod wet_air;
@@ -74,8 +77,10 @@ pub use cooling::{Cooling, CoolingFaults, CoolingInputs, CoolingSpec, Ford};
 pub use drivetrain_link::DrivelineLink;
 pub use engine_room::{EngineRoom, EngineWreck, Surroundings};
 pub use exhaust_line::ExhaustLine;
+pub use flex_hose::{FlexHose, FlexHoseSpec};
 pub use flow::{EngineMeter, Loss, MachineMeter, PackMeter, PowerBalance};
 pub use fuel::{FuelFaults, FuelInputs, FuelSpec, FuelSystem};
+pub use fuel_heater::{Firing, FuelHeater, FuelHeaterSpec, HeaterFault, HeaterInputs, HeaterOut};
 pub use gear_oil::{GearOil, GearOilSpec};
 pub use grid::{GeneratorLink, PackLink, PackReading, Terminal};
 pub use heat::{Heats, MotorHeat};
@@ -96,6 +101,7 @@ pub use water_jet::{Thrown, WaterJet};
 pub use ups::{Ups, UpsReading, UpsSpec, UpsState};
 pub use weigher::{Weigher, WeigherSpec, Weighing};
 pub use wet_air::{Crossed, WetAir};
+pub use windlass::{Heave, Windlass, WindlassSpec, Wound};
 
 #[cfg(test)]
 mod tests;

@@ -16,8 +16,11 @@ use crate::sim::{Lab, Rig};
 mod air;
 mod elevator;
 mod express;
+mod helped;
 mod hoist;
 mod hydraulics;
+mod mowing;
+mod night;
 mod offroad;
 mod scooter;
 mod searchlight;
@@ -324,6 +327,9 @@ fn bench_lines(lab: &Lab) -> Vec<(String, Tone)> {
         Rig::Offroad(o) => offroad::lines(o),
         Rig::TailLift(t) => hydraulics::tail_lift_lines(t),
         Rig::Elevator(e) => elevator::elevator_lines(e),
+        Rig::Mowing(m) => mowing::mowing_lines(m),
+        Rig::Night(c) => night::night_lines(c),
+        Rig::Helped(h) => helped::helped_lines(h),
         Rig::Scooter(s) => scooter::scooter_lines(s),
         Rig::Cells(c) => stations::cell_lines(c, lab.warp()),
         Rig::Crank(c) => stations::crank_lines(c, lab.warp()),
@@ -429,7 +435,7 @@ pub(crate) fn lines(lab: &Lab) -> Vec<(String, Tone)> {
             "Tab station  Enter key  T throttle  - = load  [ ] mounts  N old mounts  K tear one  Up Down engine"
         }
         Rig::Standby(_) => {
-            "Tab station  Enter the mains out or back  - = what runs into the pit  U the panel off the UPS  K the set's tank dry"
+            "Tab station  Enter the mains out or back  - = what runs into the pit  U the panel off the UPS  K the set's tank dry  F its bank's contactors  X the bank by hand  H the works at night"
         }
         Rig::Express(_) => {
             "Tab station  - = speed  Enter pantograph down or up  O its breaker  H another line  N worn strips  X new strips  K leaking bellows"
@@ -440,7 +446,7 @@ pub(crate) fn lines(lab: &Lab) -> Vec<(String, Tone)> {
         }
         Rig::Yard(_) => {
             "Tab station  Enter the yard's breaker  O the board's  - = the drive  N drop a spanner  J the relay's setting  \
-             H maintenance switch  U the other bank  X new cans"
+             H maintenance switch  U the other bank  K lightning near the feeder  F a lead off the relay  X new cans"
         }
         Rig::Farm(_) => {
             "Tab station  - = load  Enter synchronise  F force it on  K its fuel  X its field  N its sensing lead  O open  H sharing  U cut the line"
@@ -484,8 +490,26 @@ pub(crate) fn lines(lab: &Lab) -> Vec<(String, Tone)> {
         Rig::Scooter(_) => {
             "Tab station  Enter engine  - = throttle  Up Down hill  J brakes  H rollers  K tired spring  P a ford  N worn belt  X new belt  U rusted cables  O frozen brake  B frayed brake"
         }
+        rig => later_keys(rig),
+    };
+    out.push((format!("1\u{2013}6 bench  {keys}  R again  , slower . faster  F3 panel"), Tone::Plain));
+    out
+}
+
+/// The keys of bench 4's later stations and of benches 5 and 6.
+fn later_keys(rig: &Rig) -> &'static str {
+    match rig {
+        Rig::Helped(_) => {
+            "Tab station  Enter engine  - = its speed  Up Down how fast they turn  H hold it at its stop  J a wet belt  N the next leak  L ice  P creep  X mend it"
+        }
+        Rig::Night(_) => {
+            "Tab station  Enter heater  - = thermostat  J a coat over its outlet  N an empty tank  U flat batteries  H 300 short runs  X scrape it clean"
+        }
+        Rig::Mowing(_) => {
+            "Tab station  Enter PTO  Up Down gear  J a stone  N a bigger one  U the wrong stub  X new knives"
+        }
         Rig::Elevator(_) => {
-            "Tab station  Enter motor  - = feed  J stick in its boot  P oil  H 2,000 h on  Up take up slack  U tensioner  N crack a link  X new chain  K backstop  O motion switch"
+            "Tab station  Enter motor  - = feed  J stick in its boot  P oil  H 2,000 h on  Up take up slack  U tensioner  N crack a link  X new chain  K backstop  O motion switch  B overload relay out  G panels  L dust fan"
         }
         Rig::TailLift(_) => {
             "Tab station  - = down or up  Up Down load  P hand pump  Enter flat battery  U thin cable  N dust in its tank  H a night on"
@@ -498,10 +522,9 @@ pub(crate) fn lines(lab: &Lab) -> Vec<(String, Tone)> {
             "Tab station  Enter crank  - = rate  C charger  N a month on  P water  F box  J spark  [ ] bath  T warp"
         }
         Rig::Wagons(_) => "Tab station  - = braking",
-        Rig::Scene(_) | Rig::Broken => "Tab scene  [ ] scale",
-    };
-    out.push((format!("1–6 bench  {keys}  R again  , slower . faster  F3 panel"), Tone::Plain));
-    out
+        // Bench 6's scenes, and anything that is still being built.
+        _ => "Tab scene  [ ] scale",
+    }
 }
 
 /// Rewrites the panel; F3 shows and hides it.

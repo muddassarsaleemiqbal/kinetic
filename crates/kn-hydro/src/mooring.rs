@@ -204,6 +204,11 @@ pub struct Mooring {
     dug: f64,
     dragged: f64,
     parted: bool,
+    /// Whether it is caught under something that does not give.
+    pub fouled: bool,
+    /// The bed's height where it was let go, and whether it is off it, hanging from its chain.
+    floor: f64,
+    aweigh: bool,
 }
 
 /// What a mooring does.
@@ -221,11 +226,26 @@ pub struct Holds {
     pub force: DVec3,
 }
 
+/// How far from up and down a taut chain is a bar, a share of its height.
+const STEEP: f64 = 0.35;
+
 impl Mooring {
     /// An anchor let go at `at` on `bed` with `paid` of chain.
     #[must_use]
     pub const fn drop(tackle: Tackle, paid: Meters, (bed, at): (Seabed, DVec3)) -> Self {
-        Self { tackle, paid, bed, anchor: at, dug: 0.0, dragged: 0.0, parted: false }
+        let floor = at.y;
+        Self {
+            tackle,
+            paid,
+            bed,
+            anchor: at,
+            dug: 0.0,
+            dragged: 0.0,
+            parted: false,
+            fouled: false,
+            floor,
+            aweigh: false,
+        }
     }
 
     /// How far it has dragged since it was let go.
@@ -240,10 +260,19 @@ impl Mooring {
         self.parted
     }
 
+    /// Whether its anchor is off the bed.
+    #[must_use]
+    pub const fn aweigh(&self) -> bool {
+        self.aweigh
+    }
+
     /// The most it holds with its shank `lifts` rad off the bed.
     #[must_use]
     pub fn most(&self, lifts: Radians) -> Newtons {
         let (kind, mass) = self.tackle.anchor;
+        if self.fouled {
+            return Newtons::new(f64::MAX);
+        }
         let whole = kind.holds(self.bed) * mass.value() * GRAVITY;
         let digs = DIGS * FLUKE * det::pow(mass.value(), 1.0 / 3.0);
         let set = LIES + (1.0 - LIES) * (1.0 - det::exp(-3.0 * self.dug / digs));
@@ -274,6 +303,9 @@ impl Mooring {
         };
         if self.parted {
             return none;
+        }
+        if self.aweigh || det::hypot(across, up) > self.paid.value() && across < STEEP * up {
+            return self.weigh(bow);
         }
         let over = |mooring: &Self, by: f64| {
             let (chain, pull) = mooring.chain(across - by, up);
@@ -307,6 +339,40 @@ impl Mooring {
             drags: slid > 0.02 * dt.value(),
             force: -way * chain.along.value() - DVec3::Y * chain.down.value(),
         }
+    }
+
+    /// Its chain all but up and down and no longer than that, a bar between the bow and the bed: the anchor breaks out under more than it holds so, and then hangs.
+    fn weigh(&mut self, bow: DVec3) -> Holds {
+        let [_, stretches, _] = CHAIN;
+        let (bar, paid) = (self.tackle.bar.value(), self.paid.value().max(0.1));
+        let heavy = self.tackle.anchor.1.value() * GRAVITY;
+        let hung = heavy + self.tackle.weighs() * paid;
+        let hold = |chain: Hangs, pull: f64, most: Newtons, force: DVec3| Holds {
+            chain,
+            pull: Newtons::new(pull),
+            most,
+            drags: false,
+            force,
+        };
+        if self.aweigh {
+            self.anchor = bow - DVec3::Y * paid;
+            // Back on the bed it has to dig in anew.
+            self.aweigh = self.anchor.y > self.floor;
+            self.dug = 0.0;
+            let chain = Hangs { down: Newtons::new(hung), ..Hangs::default() };
+            return hold(chain, heavy, Newtons::new(0.0), DVec3::Y * -hung);
+        }
+        let to = bow - self.anchor;
+        let long = to.length();
+        let pull = stretches * bar * bar * (long / paid - 1.0).max(0.0);
+        let along = det::hypot(to.x, to.z) / long;
+        let lifts = Radians::new(det::acos(along.clamp(-1.0, 1.0)));
+        let most = self.most(lifts);
+        self.parted = pull > self.tackle.parts().value();
+        self.aweigh = pull > most.value() + heavy;
+        let force = to * (-pull / long) - DVec3::Y * (self.tackle.weighs() * paid);
+        let down = Newtons::new(-force.y);
+        hold(Hangs { along: Newtons::new(pull * along), down, lies: Meters::new(0.0), lifts }, pull, most, force)
     }
 }
 

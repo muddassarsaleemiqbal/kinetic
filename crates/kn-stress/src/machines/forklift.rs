@@ -45,11 +45,11 @@ const DRIVE: (f64, f64) = (4.0, 2_600.0);
 const BRAKES: f64 = 3_500.0;
 const COMES: f64 = 1.5;
 /// Its pallet, a European one without its nails: 1.2 m along the forks, 0.8 across, 25 kg.
-const PALLET: DVec3 = DVec3::new(1.2, 0.144, 0.8);
+pub(super) const PALLET: DVec3 = DVec3::new(1.2, 0.144, 0.8);
 /// The crate wrapped to it.
 const CRATE: DVec3 = DVec3::new(1.0, 0.9, 0.8);
 /// The forks' steel: a heat-treated chromium steel, 42CrMo4 at some 650 MPa of yield and 900 MPa.
-const HARDENED: Material = Material {
+pub(super) const HARDENED: Material = Material {
     yield_strength: Pascals::new(650.0e6),
     ultimate_strength: Pascals::new(900.0e6),
     friction: 0.35,
@@ -123,14 +123,14 @@ pub struct Forklift {
     time: f64,
 }
 
-fn block(world: &mut World, (size, mass): (DVec3, f64), material: Material, at: DVec3) -> Option<BodyId> {
+pub(super) fn block(world: &mut World, (size, mass): (DVec3, f64), material: Material, at: DVec3) -> Option<BodyId> {
     let density = KilogramsPerCubicMeter::new(mass / (size.x * size.y * size.z));
     let desc = BodyDesc::dynamic(Shape::cuboid(size), Material { density, ..material }, Pose::at(at));
     world.add_body(&desc).ok()
 }
 
 /// A joint between `(parent, child)`, neither turned, at world point `at`, its x along world `axis`.
-fn joint(
+pub(super) fn joint(
     world: &mut World,
     (parent, child): (BodyId, BodyId),
     kind: JointKind,
@@ -159,7 +159,7 @@ fn wheel(world: &mut World, n: usize, (holder, at): (BodyId, DVec3)) -> Option<(
 }
 
 /// A pallet, a deck on three stringers along the forks, with a crate of `mass` wrapped to it.
-fn pallet(world: &mut World, at: DVec3, mass: f64) -> Option<BodyId> {
+pub(super) fn pallet(world: &mut World, at: DVec3, mass: f64) -> Option<BodyId> {
     let wood = Material { density: KilogramsPerCubicMeter::new(470.0), ..Material::WOOD };
     let deck = 0.022;
     let mut parts = vec![(

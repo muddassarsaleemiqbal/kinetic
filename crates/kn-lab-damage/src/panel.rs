@@ -12,10 +12,15 @@ use kn_stress::damage::{
 };
 use kn_structure::Bolted;
 
+use crate::barrel;
 use crate::crane;
 use crate::forklift;
 use crate::meadow;
+use crate::pole;
+use crate::shutter;
 use crate::sim::{Lab, Rig};
+use crate::telehandler;
+use crate::whip;
 
 /// Lines the panel holds.
 const LINES: usize = 10;
@@ -694,6 +699,26 @@ fn lines(lab: &Lab) -> Vec<(String, Color)> {
         Rig::Truck(truck) => {
             let bad = |(line, bad)| (line + "\n", if bad { RED } else { PLAIN });
             forklift::lines(truck, lab.freight).into_iter().map(bad).collect()
+        }
+        Rig::Reach(machine) => {
+            let bad = |(line, bad)| (line + "\n", if bad { RED } else { PLAIN });
+            telehandler::lines(machine, lab.site).into_iter().map(bad).collect()
+        }
+        Rig::Barrel(tank) => {
+            let bad = |(line, bad)| (line + "\n", if bad { RED } else { PLAIN });
+            barrel::lines(tank).into_iter().map(bad).collect()
+        }
+        Rig::Pole(crash) => {
+            let bad = |(line, bad)| (line + "\n", if bad { RED } else { PLAIN });
+            pole::lines(crash).into_iter().map(bad).collect()
+        }
+        Rig::Hose(hose) => {
+            let bad = |(line, bad)| (line + "\n", if bad { RED } else { PLAIN });
+            whip::lines(hose).into_iter().map(bad).collect()
+        }
+        Rig::Shutter(door) => {
+            let bad = |(line, bad)| (line + "\n", if bad { RED } else { PLAIN });
+            shutter::lines(door, lab.note).into_iter().map(bad).collect()
         }
     }
 }

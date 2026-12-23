@@ -8,17 +8,24 @@ use kn_math::DVec3;
 use kn_physics::{Pose, World};
 use kn_shell::Cast;
 use kn_stress::damage::{
-    CrashRig, DRIVEN, DamageKind, DamageSplit, FatigueRig, Fighting, FireBay, FireYard, Meadow, Scene, Sled, Stand,
-    Station, TestingMachine, Workshop, WornYard, Wreck, YEAR, YardPart, bench,
+    Barrel, CrashRig, DRIVEN, DamageKind, DamageSplit, FatigueRig, Fighting, FireBay, FireYard, Meadow, PoleCrash,
+    Scene, Shutter, Sled, Stand, Station, TestingMachine, Workshop, WornYard, Wreck, Wreckers, YEAR, YardPart, bench,
 };
 use kn_stress::machines::forklift::Forklift;
 use kn_stress::machines::lifter::{Lifter, Load};
+use kn_stress::machines::telehandler::Telehandler;
+use kn_stress::machines::whip::Whip;
 use kn_units::Seconds;
 
+use crate::barrel;
 use crate::crane;
 use crate::forklift;
 use crate::look::Thing;
 use crate::meadow;
+use crate::pole;
+use crate::shutter;
+use crate::telehandler;
+use crate::whip;
 
 /// Frames the panel's averages and worsts run over.
 const WINDOW: usize = 120;
@@ -64,6 +71,16 @@ pub(crate) enum Rig {
     Crane(Box<Lifter>),
     /// Bench 7's third stand, a forklift.
     Truck(Box<Forklift>),
+    /// Bench 7's fourth stand, a telehandler.
+    Reach(Box<Telehandler>),
+    /// Bench 7's fifth stand, a tanker's barrel.
+    Barrel(Box<Barrel>),
+    /// Bench 7's sixth stand, a roller shutter.
+    Shutter(Box<Shutter>),
+    /// Bench 7's seventh stand, an air hose that comes apart.
+    Hose(Box<Whip>),
+    /// Bench 7's eighth stand, a truck into a power pole.
+    Pole(Box<PoleCrash>),
 }
 
 /// Bench 5's stations.
@@ -93,6 +110,16 @@ pub(crate) enum Seventh {
     Crane,
     /// A forklift.
     Truck,
+    /// A telehandler.
+    Reach,
+    /// A tanker's barrel.
+    Barrel,
+    /// A roller shutter.
+    Shutter,
+    /// An air hose that comes apart.
+    Hose,
+    /// A truck into a power pole.
+    Pole,
 }
 
 impl Rig {
@@ -112,6 +139,11 @@ impl Rig {
             Self::Worn(yard) => yard.world(),
             Self::Crane(crane) => crane.world(),
             Self::Truck(truck) => truck.world(),
+            Self::Reach(machine) => machine.world(),
+            Self::Barrel(barrel) => barrel.world(),
+            Self::Shutter(door) => door.world(),
+            Self::Hose(hose) => hose.world(),
+            Self::Pole(crash) => crash.world(),
         }
     }
 
@@ -132,6 +164,10 @@ impl Rig {
             Self::Machine(machine) => machine.parts(),
             Self::Worn(yard) => yard.parts(),
             Self::Crane(crane) => crane.ropes(),
+            Self::Reach(machine) => machine.parts(),
+            Self::Barrel(barrel) => barrel.parts(),
+            Self::Shutter(door) => door.parts(),
+            Self::Pole(crash) => crash.parts(),
             Self::Sled(sled) => sled.bags(),
             _ => Vec::new(),
         }
@@ -177,6 +213,14 @@ pub(crate) struct Lab {
     seventh: Seventh,
     hung: Load,
     pub(crate) freight: usize,
+    /// Which load and slope the telehandler has.
+    pub(crate) site: usize,
+    /// What the shutter's last key did.
+    pub(crate) note: Option<&'static str>,
+    /// Whether the air hose has its sling.
+    pub(crate) slung: bool,
+    /// How the power pole's crash is set up.
+    pub(crate) pole: Wreckers,
     /// Its bodies are drawn.
     pub(crate) drawn: bool,
 }
@@ -207,6 +251,10 @@ impl Lab {
             seventh: Seventh::default(),
             hung: Load::default(),
             freight: 0,
+            site: 0,
+            note: None,
+            slung: false,
+            pole: Wreckers::default(),
             drawn: false,
         }
     }
@@ -229,8 +277,8 @@ pub(crate) fn next(kind: DamageKind) -> DamageKind {
     all.get(at).or_else(|| all.first()).copied().unwrap_or(kind)
 }
 
-/// The keys: the bench, then what each bench takes.
-pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>) {
+/// The keys that pick a bench or build it again.
+fn picks(keys: &ButtonInput<KeyCode>, lab: &mut Lab) {
     for (key, bench) in [
         (KeyCode::Digit1, 1),
         (KeyCode::Digit2, 2),
@@ -248,6 +296,11 @@ pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>) {
     if keys.just_pressed(KeyCode::KeyR) {
         lab.rebuild = true;
     }
+}
+
+/// The keys of the bench on show.
+pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>) {
+    picks(&keys, &mut lab);
     match &mut lab.rig {
         Rig::Machine(_) => {
             if keys.just_pressed(KeyCode::Tab) {
@@ -309,9 +362,57 @@ pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>) {
                 lab.rebuild = true;
             }
             if keys.just_pressed(KeyCode::Tab) {
+                (lab.seventh, lab.rebuild) = (Seventh::Reach, true);
+            }
+        }
+        Rig::Reach(machine) => {
+            if telehandler::keys(&keys, machine) {
+                lab.site = (lab.site + 1) % telehandler::SITES.len();
+                lab.rebuild = true;
+            }
+            if keys.just_pressed(KeyCode::Tab) {
+                (lab.seventh, lab.rebuild) = (Seventh::Barrel, true);
+            }
+        }
+        Rig::Barrel(barrel) => {
+            barrel::keys(&keys, barrel);
+            if keys.just_pressed(KeyCode::Tab) {
+                (lab.seventh, lab.rebuild) = (Seventh::Shutter, true);
+            }
+        }
+        Rig::Shutter(_) | Rig::Hose(_) | Rig::Pole(_) => seventh_keys(&keys, &mut lab),
+    }
+}
+
+/// The keys of bench 7's roller door, air hose and power pole.
+fn seventh_keys(keys: &ButtonInput<KeyCode>, lab: &mut Lab) {
+    match &mut lab.rig {
+        Rig::Shutter(door) => {
+            let did = shutter::keys(keys, door);
+            if did.is_some() {
+                lab.note = did;
+            }
+            if keys.just_pressed(KeyCode::Tab) {
+                (lab.seventh, lab.rebuild) = (Seventh::Hose, true);
+            }
+        }
+        Rig::Hose(hose) => {
+            if let Some(slung) = whip::keys(keys, hose) {
+                (lab.slung, lab.rebuild) = (slung, true);
+            }
+            if keys.just_pressed(KeyCode::Tab) {
+                (lab.seventh, lab.rebuild) = (Seventh::Pole, true);
+            }
+        }
+        Rig::Pole(crash) => {
+            if let Some(set) = pole::keys(keys, crash) {
+                (lab.pole, lab.rebuild) = (set, true);
+            }
+            if keys.just_pressed(KeyCode::Tab) {
                 (lab.seventh, lab.rebuild) = (Seventh::Worn, true);
             }
         }
+        _ => {}
     }
 }
 
@@ -489,10 +590,28 @@ pub(crate) fn rebuild(mut lab: ResMut<Lab>, mut cast: Cast<Thing>) {
                 let freight = forklift::FREIGHTS.get(lab.freight).map(|f| f.1).unwrap_or_default();
                 Forklift::new(freight).map_or_else(|| Rig::Scene(Box::default()), |t| Rig::Truck(Box::new(t)))
             }
+            Seventh::Reach => {
+                let site = telehandler::SITES.get(lab.site).map(|f| f.1).unwrap_or_default();
+                Telehandler::new(site).map_or_else(|| Rig::Scene(Box::default()), |t| Rig::Reach(Box::new(t)))
+            }
+            // Nine tenths full.
+            Seventh::Barrel => {
+                Barrel::new(27.0).map_or_else(|| Rig::Scene(Box::default()), |t| Rig::Barrel(Box::new(t)))
+            }
+            Seventh::Shutter => {
+                Shutter::new().map_or_else(|| Rig::Scene(Box::default()), |t| Rig::Shutter(Box::new(t)))
+            }
+            Seventh::Hose => {
+                Whip::new(lab.slung).map_or_else(|| Rig::Scene(Box::default()), |t| Rig::Hose(Box::new(t)))
+            }
+            Seventh::Pole => {
+                PoleCrash::new(lab.pole).map_or_else(|| Rig::Scene(Box::default()), |t| Rig::Pole(Box::new(t)))
+            }
         },
         _ => Rig::Scene(Box::new(scene(lab.kind, lab.scale))),
     };
     lab.frames.clear();
+    lab.note = None;
     lab.skipped = None;
     lab.serviced = false;
     lab.rebuild = false;
@@ -573,6 +692,31 @@ pub(crate) fn step(mut lab: ResMut<Lab>) {
             let started = Instant::now();
             truck.frame();
             DamageSplit { damage: 0.0, physics: started.elapsed().as_secs_f64() * 1e3, networks: 0.0 }
+        }
+        Rig::Reach(machine) => {
+            let started = Instant::now();
+            machine.frame();
+            DamageSplit { damage: 0.0, physics: started.elapsed().as_secs_f64() * 1e3, networks: 0.0 }
+        }
+        Rig::Barrel(barrel) => {
+            let started = Instant::now();
+            barrel.frame();
+            DamageSplit { damage: started.elapsed().as_secs_f64() * 1e3, physics: 0.0, networks: 0.0 }
+        }
+        Rig::Pole(crash) => {
+            let started = Instant::now();
+            crash.frame();
+            DamageSplit { damage: started.elapsed().as_secs_f64() * 1e3, physics: 0.0, networks: 0.0 }
+        }
+        Rig::Hose(hose) => {
+            let started = Instant::now();
+            hose.frame();
+            DamageSplit { damage: started.elapsed().as_secs_f64() * 1e3, physics: 0.0, networks: 0.0 }
+        }
+        Rig::Shutter(door) => {
+            let started = Instant::now();
+            door.frame();
+            DamageSplit { damage: started.elapsed().as_secs_f64() * 1e3, physics: 0.0, networks: 0.0 }
         }
     };
     lab.frames.push(frame);

@@ -94,6 +94,35 @@ fn a_trailer_swings_as_the_hand_sum_says_and_snakes_with_its_load_behind() {
     assert!(c100 < t100 && l100 < 0.0 && l80 > 0.0, "{found:?}");
 }
 
+/// Stopped as hard, a trailer with electric brakes takes more of its own stop than on its push, and on bell wire less than half of it.
+#[test]
+fn its_magnets_brake_it_and_thin_wire_starves_them() {
+    let own = |towed: Towed| {
+        let mut c = Cars::new(Kind::Sedan, Test::Tow { speed: 60.0 / 3.6, towed }).unwrap();
+        let mut slowed = Vec::new();
+        for _ in 0..25 * RATE {
+            c.step();
+            let r = c.reading();
+            if r.time > 15.5 && r.speed > 3.0 {
+                let p = r.pulled.unwrap();
+                slowed.push((r.time, r.speed, p.brakes, p.magnets.unwrap()));
+            }
+            if r.over {
+                break;
+            }
+        }
+        let ((t0, v0, ..), (t1, v1, _, magnets)) = (slowed[0], *slowed.last().unwrap());
+        let brakes = slowed.iter().map(|s| s.2).sum::<f64>() / f64::from(u32::try_from(slowed.len()).unwrap());
+        let radius = c.car.towed.as_ref().unwrap().tyres().next().unwrap().size().free.value();
+        let slows = (v0 - v1) / (t1 - t0);
+        let own = 2.0 * brakes / radius / (1_400.0 * slows);
+        println!("{towed:?} slows at {slows:.2} m/s2, its own brakes {own:.2} of its share, {magnets:.2?}");
+        own
+    };
+    let (good, thin) = (own(Towed::Electric), own(Towed::Thin));
+    assert!((0.5..1.3).contains(&good) && thin < 0.75 * good, "{good} {thin}");
+}
+
 /// Stopped at half a g or so, the trailer stops itself by its own push on the ball: its brakes take most of what slows it (UN R13's overrun
 /// brakes give at least half its weight at a push of a tenth), and the two stay in line.
 #[test]

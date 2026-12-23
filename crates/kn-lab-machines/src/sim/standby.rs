@@ -33,6 +33,27 @@ pub(super) fn act_standby(act: Act, s: &mut Standby, note: &mut String) {
                 "the set's tank is dry"
             }
         }
+        Act::Force => {
+            if s.swap_contactors() {
+                "the bank has contactors with resistance wire"
+            } else {
+                "the bank has plain contactors"
+            }
+        }
+        Act::Excite => {
+            if s.hand() {
+                "the bank is switched to hand: all of it stays in"
+            } else {
+                "the bank is on its regulator"
+            }
+        }
+        Act::Sharing => {
+            if s.stop_works() {
+                "the works stand for the night"
+            } else {
+                "the works are at work"
+            }
+        }
         _ => return,
     };
     word.clone_into(note);

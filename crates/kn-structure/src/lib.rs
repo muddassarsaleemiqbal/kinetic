@@ -9,6 +9,8 @@
 //! a frame's [`Struts`] that buckle and shed their load, and the [`Lattice`] jib made of them;
 //! a plastic [`Hinge`] that keeps its bend, and a tough member's own ([`Bent`]); [`Bolt`]s to VDI 2230, and [`Fillet`] welds and all-round [`Seam`]s to EN 1993-1-8.
 //!
+//! A thin round [`Shell`] that more pressure outside than in folds.
+//!
 //! It depends only on `kn-units`, `kn-math`, `kn-body` (for materials) and `kn-sparse` (the frame's solve). No Bevy.
 
 mod buckling;
@@ -21,6 +23,7 @@ mod lattice;
 mod member;
 mod plastic;
 mod profile;
+mod shell;
 mod warping;
 
 pub use buckling::{Column, Curve, Held, Stepped, Unbraced, effective_width};
@@ -39,4 +42,5 @@ pub use lattice::{Lattice, Tube};
 pub use member::{JointLoad, Member, Section, Stress};
 pub use plastic::{Bent, Ductility};
 pub use profile::{Bending, Profile, Properties};
+pub use shell::{Folded, Shell};
 pub use warping::Twisted;

@@ -99,3 +99,41 @@ fn a_cracked_link_snaps_and_the_backstop_holds_the_load() {
     let (held, r) = snapped(false);
     assert!(r.grain.1 < 0.1 * held && r.grain.2 > 0.9 * held);
 }
+
+/// With its motion switch bridged and its belt jammed, the overload relay cuts the motor off with the lagging at some 200 °C. Taken out too, the pulley rubs on past 290, and the dust in the casing goes off: its panels keep that to
+/// a tenth of a bar, and without them it bursts. With a fan drawing its dust off, nothing burns.
+#[test]
+fn a_leg_with_nothing_left_to_stop_it_blows_up() {
+    let tried = |relay: bool, panels: bool, drawn: bool| {
+        let mut e = working();
+        if !relay {
+            e.take_relay();
+        }
+        if !panels {
+            e.panel();
+        }
+        if drawn {
+            e.draw_off();
+            e.run(60.0);
+        }
+        e.bridge();
+        e.jam();
+        let mut hot = 0.0_f64;
+        for _ in 0..180 {
+            e.run(1.0);
+            hot = hot.max(e.casing().dust().1);
+        }
+        println!(
+            "relay {relay} panels {panels} fan {drawn}: {hot:.0} °C, {:?}, {:?}",
+            e.casing().dust(),
+            e.casing().blast()
+        );
+        (hot, e.casing().blast())
+    };
+    let (hot, blast) = tried(true, true, false);
+    assert!(hot < 250.0 && blast.is_none(), "{hot}");
+    let (most, burst) = tried(false, true, false).1.unwrap();
+    assert!(!burst && (1.0e4..3.0e4).contains(&most), "{most}");
+    assert!(tried(false, false, false).1.unwrap().1);
+    assert!(tried(false, true, true).1.is_none());
+}

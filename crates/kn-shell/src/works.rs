@@ -181,6 +181,17 @@ impl Works {
         self.put(bar, MARK, at.scaled([1.0, there, there].into()));
     }
 
+    /// A flat blade that stands out from `frame`'s x from `near` to `far`, `wide`, turned by `spin` about it: a knife, a fan's or a mixer's. Too fast to follow, it goes and leaves the disc it sweeps.
+    pub fn blade(&mut self, (near, far, wide): (f64, f64, f64), paint: Paint, frame: &Placed, spin: Spin) {
+        let turned = frame.rotation * DQuat::from_rotation_x(spin.angle);
+        let whirl = frame.rotation * DVec3::X * spin.rate;
+        let (there, swept) = self.split(spin.rate);
+        let out = frame.position + turned * (DVec3::Y * (0.5 * (near + far)));
+        let at = Placed::at(out).turned(turned).whirling_about(whirl, frame.position);
+        self.put(Shape::cuboid(DVec3::new(0.005, far - near, wide)), paint, at.scaled([1.0, there, there].into()));
+        self.put(rod_of(0.004, far), VEIL, frame.scaled([1.0, swept, swept].into()));
+    }
+
     /// An engine's crank, rods, pistons and camshaft, `frame`'s x along the crank and y up, turned by `spin`.
     pub fn engine(&mut self, crank: &Crank, frame: &Placed, spin: Spin) {
         let Crank { bore, stroke, rod, ref throws } = *crank;

@@ -4630,6 +4630,7 @@ dependencies = [
  "kn-couple-machines",
  "kn-couple-person",
  "kn-couple-rigging",
+ "kn-couple-sensors",
  "kn-couple-terrain",
  "kn-couple-traction",
  "kn-couple-tree",

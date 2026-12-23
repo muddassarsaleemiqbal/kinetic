@@ -26,6 +26,7 @@ pub mod screw;
 pub mod shaft;
 pub mod transfer;
 pub mod variator;
+pub mod worm;
 
 pub use line::{
     Coupling, CouplingId, Driveline, Handle, Motion, Part, Plan, RIGID, Row, RowId, RowKind, Shaft, ShaftDrive, Solved,
