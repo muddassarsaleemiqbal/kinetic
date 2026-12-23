@@ -5,7 +5,7 @@
 
 use kn_couple_person::hands::Grasp;
 use kn_couple_person::{Person, Posture};
-use kn_math::{DQuat, DVec3, det};
+use kn_math::{DQuat, DVec3};
 use kn_person::balance::fall::State;
 use kn_person::body::skeleton::Side;
 use kn_person::body::{Build, Layout, Segment};
@@ -56,9 +56,6 @@ struct Carried {
     body: BodyId,
     grasps: [Option<Grasp>; 2],
 }
-
-/// How far to a side of the middle between the feet the capture point may be as they set off with a load, m (an estimate).
-const MIDDLE: f64 = 0.03;
 
 /// A worker on a lane.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
@@ -253,14 +250,6 @@ impl Walker {
         self.person.placing_posture(world, place, edge.over, &self.lane)
     }
 
-    /// Whether their weight, with where it is going, is not between their feet yet, as after a stop with a load: they set off once it is.
-    fn sways(&self, world: &World) -> bool {
-        let (at, going) = self.person.centre_of_mass(world);
-        let Some(feet) = self.person.ankles(world) else { return false };
-        let falls = det::sqrt(self.standing / kn_person::balance::lipm::G);
-        self.lane.kind == LaneKind::Carrying && (at.z + going.z * falls - feet.z).abs() > MIDDLE
-    }
-
     /// Whether the worker stands on both feet on the ground above the trench.
     fn is_out(&self, world: &World) -> bool {
         let up =
@@ -288,7 +277,6 @@ impl Walker {
         let longest = steps(run + if self.lane.water().is_some() { 40.0 } else { 8.0 });
         self.phase = match self.phase {
             Phase::Waiting(0) if self.lane.edge().is_some() => Phase::Climbing(0),
-            Phase::Waiting(0) if self.sways(world) => Phase::Waiting(0),
             Phase::Waiting(0) => Phase::Walking(0),
             Phase::Waiting(n) => Phase::Waiting(n - 1),
             Phase::Climbing(_) if self.is_out(world) && !down => Phase::Walking(0),

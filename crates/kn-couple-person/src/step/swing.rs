@@ -76,6 +76,9 @@ const LONGEST_SHIFT: f64 = 1.0;
 /// How far past the front ankle the capture point may be once a walk that stops has landed, m: farther, the foot can hardly turn it back, and the walk takes a step more (tried with
 /// nothing and with 5, 12, 20 and 35 kg in the hands, §1198).
 const CARRIED_ON: f64 = 0.115;
+/// The cosine of the trunk's tilt past which, with a load in the hands, it does so too, 14°: the front hip alone cannot raise a back so far bowed under 35 kg, which went on down to the
+/// ground (tried with 5, 20 and 35 kg, §1198).
+const BOWED: f64 = 0.97;
 /// The capture point's tracking gain about the stance foot's quiet-stance point while the other foot closes up
 /// (§2.1).
 const GAIN: f64 = 2.0;
@@ -137,7 +140,8 @@ impl Person {
             {
                 landing.capture = xi;
             }
-            if (SETTLE..SHIFT_LEAST).contains(&sw.t) && past > CARRIED_ON {
+            let bowed = self.carried_mass() > 0.0 && (self.trunk(world) * DVec3::Y).y < BOWED;
+            if (SETTLE..SHIFT_LEAST).contains(&sw.t) && (past > CARRIED_ON || bowed) {
                 self.walk_more();
             }
             let along = past - stance.lead.value();
