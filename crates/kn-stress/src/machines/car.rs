@@ -228,7 +228,8 @@ impl CarRig {
         let mut rig = Self {
             stand,
             engine,
-            idle: Governor::placed(IDLE, 0.0, 0.2, 160.0, 4.0),
+            // A throttle barely off its stop gives torque far faster than one half open: some eight times its 160 N·m a full travel.
+            idle: Governor::placed(IDLE, 0.0, 0.2, 1_200.0, 4.0),
             gearing,
             crank,
             input,

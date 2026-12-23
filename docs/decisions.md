@@ -29933,3 +29933,93 @@ the box, still hanging in the frame on its springs, lands on the sleepers and pl
 key L makes the bearing sound. The axle's end is drawn as steel looks: dull red from 525 °C, then cherry, then orange.
 
 **Rejected:** a burning axle for every wagon of a train by default, each with its own two rows and heat, for nothing a player would see.
+
+
+
+## 1160. Where an engine's fuel goes, against a real one's test sheet (Dec 23, 2026; `kn-engine` `engine/c9.rs`)
+
+**Asked by.** Issue #113's list of what had not been looked up: the engine's thermal paths and its emissions.
+
+**The source.** Caterpillar's performance sheet DM8501 for a C9 (112 × 149 mm, six, 16.1:1, 250 kW of generator at 1,800 rpm),
+printed in a dealer's open submittal (csdieselgenerators.com, "New CAT C9 GC 250kW submittal"). It gives every heat, the manifold's
+temperature and pressure, NOx and particulates at five loads, and its heats add up to its fuel's within a thousandth. The Cat has a
+turbocharger and an intercooler of our class, so our class engine is built in its size and run at its five loads.
+
+**What was wrong, and what I changed.**
+
+- *Too little heat went into the walls.* Coolant, oil and skin took 2.9 to 5.4 points less of the fuel than the Cat's. §1046 and §1049 had left
+  open whether Woschni's temperature exponent is −0.53 or the −0.55 Heywood prints. Arithmetic settles it: Woschni's own
+  constant is 110 in kcal, metre, hour and technical atmosphere, which is 3.264 in W, metre and kilopascal. That is the 3.26 Heywood
+  prints, and the exponent that goes with it is −0.53. (110 with −0.53 is as commonly quoted; I have not read SAE 670931.) The
+  measured balance agrees: with it the shortfall is 1.8 to 4.4 points.
+- *NOx was right at full load at best and a thirtieth of the real one's at a tenth of it.* The law read the cylinder's mean peak
+  temperature. A spray burns at its stoichiometric flame's temperature whatever the load, so the law now takes that, from the hottest the
+  unburned charge gets, less for the oxygen that recirculated exhaust lacks. One constant, fitted, gives all five loads within a quarter. A
+  spark engine's flame is cooled by the air it has over, and its NOx falls on the rich side.
+- *Soot* was within a factor of two already and stays.
+
+**What had been fitted with the old walls and was fitted again.** The velocity a cranked cylinder loses heat by is 6.0 m/s, not 7.0
+(586 and 555 K for 587 and 555 measured); the knock delay's factor is 1.65, not 1.7 (33.5° for 33° measured). MECH-06's genset has a
+2 % smaller turbine and its smoke limit at λ 1.18, so that its 40 to 100 % step stays half a point clear of G2. Its recovery time in
+that case grazes the ±2 % band: at neighbouring sizes it hops by a tenth of a second between step lengths, which says nothing of the set.
+
+*The walls' paths to the water and the oil* went from 75 and 25 to 85 and 28 W/K a litre with the heat, so that the metal stays as hot
+as it was: a petrol four at 6,000 rpm had otherwise seized on 276 °C pistons. A test's radiator of 34 kW is now 38 kW,
+and the mower's and the scooter's fins grew as much.
+
+*Three tests that sat between two ways of behaving* now say so. A diesel idling on a torn mount beats on that corner's snubber (over ten times the
+shaking through); at 2,200 rpm it keeps beating or settles against it, whichever its run up leaves it in. A 300 N·m load dropped on the mounted four at
+its idle can stall it before its boost comes, so the test brings it up to speed first. A cylinder behind a blown gasket fills with 70 cm³ or over a litre, by
+where it stopped. *The car's idle* hunted from 784 to 1,120 rpm and cut its own fuel at the top, because its governor was set for a throttle that gives
+torque evenly over its travel; near its stop one gives some eight times that. Set so, it holds 780 to 865.
+
+**A bug found on the way.** A shut throttle thrown open took the manifold from 36 to 149 kPa in one step, from a plenum at 105, and it rang for a
+dozen steps after. A choked throttle's flow has no slope against the manifold's pressure, so the linearised step carried it past what
+fills it. Such a step is now taken with the throttle as a straight resistance of the same flow, through which two volumes even out
+and never cross (`air/path.rs`, `a_throttle_thrown_open_fills_its_manifold_and_no_more`).
+
+**What is still off.** The model's crank keeps 0.8 to 4.4 points more of the fuel than the Cat's, the most at a quarter load: the real
+one injects later there for its emissions, and ours has one timing. Its exhaust is as hot within 20 K down to half load and 50 to
+85 K cooler below. Water, oil and skin are 1.8 to 4.4 points short, part of which is heat the exhaust ports give the head, which the
+model leaves in the exhaust.
+
+## 1161. A torque converter's grip (Dec 23, 2026; `kn-drivetrain` `converter/law.rs`)
+
+**What was wrong.** The capacity was flat up to the coupling point, an estimate marked as such. MathWorks gives a car converter's map as
+the default of its Torque Converter block (ten points of torque ratio and K-factor). There the pump's grip falls from the start: 13 % less at a
+speed ratio of 0.6, 29 % at 0.8, 43 % at 0.87.
+
+**What I did.** `λ₀ (1 − 0.43 (SR/0.87)^3.5)` to 0.87 and straight to zero at one after it. The K-factor is within 9 % of the map's to 0.96,
+and the straight torque-ratio line, which stays, within 2.5 %. A car pulling away stalls as before and cruises with more slip until its clutch
+locks. EPA's measured converter (SAE 2015-01-1140) has its curves in a figure only, which I could not read.
+
+## 1162. When a heavy current flattens a lead battery (Dec 23, 2026; `kn-storage` `lead_acid/kibam.rs`)
+
+**The source.** CSB's data sheet of the GPL121000 (12 V, 100 Ah): 36 currents, from five minutes to twenty hours, to three cut-off voltages.
+
+**What was wrong.** With its resistance fixed the battery carried 183 to 317 A for 14 to 36 % longer than the real one, and 375 A for 40 %. Its
+charge was not what gave out there: the acid in the plates' pores thins as they empty, and carries the current worse.
+
+**What I did.** The resistance grows with the share `u` of the available well used up, `1 + 1.5 u⁴`. From nothing but the sheet's
+capacity, resistance and Peukert exponent, all 36 times come within 14 %. A winch or a starter held on flattens a battery sooner, and one that is
+nearly flat sags further. The charge law keeps its own resistance.
+
+## 1163. Clutch facings, looked up and kept (Dec 23, 2026)
+
+Wet plates: 0.098 to 0.123 measured on carbon linings in three oils at 0.5 to 2.5 N/mm² and up to 29 m/s (*Forschung im Ingenieurwesen*,
+2020, doi 10.1007/s10010-020-00436-9); ours have 0.12. Dry organic facings: 0.31 to 0.51 is the range accepted for new ones and 0.41 to 0.58
+for used (*Polymers* 14(9), 1757, 2022); ours have 0.35. Both papers give the values in words and not as tables, so nothing is fitted to them. A
+fading curve with temperature would need one of their figures.
+
+## 1164. A nailed cell's hot spot (Dec 23, 2026; `kn-storage` `pack/spot.rs`)
+
+**The gap.** §324 found that a 50 Ah cell lumped at one temperature never runs away on a nail when its neighbours draw heat off it at 10 W/K, and
+runs away when they do so at 3. A real one does not wait for the whole of itself to be hot.
+
+**What I did.** A short's own heat, `V² G`, now goes into a ball of a hundredth of the cell about it, which passes it on by what the layers
+conduct. At 500 K it lights, and a front takes what the cell's reactants have left at 12 mm/s: measured fronts along round cells on a nail go at 10 to
+20 mm/s where heat alone drives them (Hong Kong Polytechnic University, abstract read). A front needs fuel enough to heat the next layer by 300 K, so
+an iron phosphate, a titanate and a two fifths charged NMC cell only drain on their nail, as tests of them commonly find. A 10 Ω flaw warms its place by 2 K.
+
+**Checked.** A full NMC cell between neighbours at 10 W/K lights in 0.7 s and is through in five more. The heat the spot holds is taken from what its cell
+gets, so the pack's books close as before. The share, the conductivity, the 500 K and the 300 K are estimates.

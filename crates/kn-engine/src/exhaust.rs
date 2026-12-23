@@ -21,7 +21,7 @@ mod tests;
 
 pub use after::{Aftertreatment, Doc, Dpf, Scr, Treated};
 pub use cap::RainCap;
-pub use formation::{Emissions, nox_index, soot_index};
+pub use formation::{Emissions, flame, nox_index, soot_index, spark_nox_index};
 pub use mouth::{Breath, Mouth, Outside};
 pub use plume::{Plume, Whiff};
 pub use regen::Regenerator;

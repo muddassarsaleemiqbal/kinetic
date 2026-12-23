@@ -188,7 +188,7 @@ fn an_engine_that_loses_its_belt_boils_blows_its_gasket_and_seizes() {
     let omega = 5_470.0 * PI / 30.0;
     let run = |belt: bool, seconds: usize| {
         let mut e = Engine::new(road_four(), 0.0, 101_325.0, 298.15, 363.15).unwrap();
-        let spec = CoolingSpec::diesel(Watts::new(34e3), RadiansPerSecond::new(omega)).unwrap();
+        let spec = CoolingSpec::diesel(Watts::new(38e3), RadiansPerSecond::new(omega)).unwrap();
         let mut net = Network::<f64>::new(Settings::default());
         let mut c = Cooling::lay(&mut net, &spec, celsius(88.0));
         c.faults.belt = belt;

@@ -10,7 +10,7 @@ use super::lighting::Due;
 use super::step::{EARLIEST, Engine};
 use crate::combustion::{Burn, SPRAY, TDC, diesel_delay};
 use crate::exhaust::formation::OIL_MIST;
-use crate::exhaust::{nox_index, soot_index};
+use crate::exhaust::{nox_index, soot_index, spark_nox_index};
 use crate::gas::{self, CP_AIR, CP_EXHAUST};
 use crate::spec::Ignition;
 
@@ -153,7 +153,9 @@ impl Engine {
         let spray = c.condition.spray.clamp(0.0, 1.0);
         made.soot += f.fuel * soot_index(self.lambda) * (1.0 + DRIBBLE[2] * (1.0 - spray));
         made.unburnt += (f.chemical - f.released) / lhv;
-        made.nox += if f.fuel > 0.0 { f.fuel * nox_index(f.t_max) } else { 0.0 };
+        let nox = if self.spec.fuel.is_diesel() { nox_index } else { spark_nox_index };
+        made.nox +=
+            if f.fuel > 0.0 && f.released > 0.0 { f.fuel * nox(f.t_fresh, self.lambda, self.air.x_egr) } else { 0.0 };
         made.blue += OIL_MIST * past[0];
         let s = self.spec.spark;
         if !self.spec.fuel.is_diesel() && s.knock_control {

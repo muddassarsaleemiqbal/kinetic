@@ -125,7 +125,7 @@ fn by_angle(
             let motored = p0 * (v0 / v).powf(1.35);
             let c2 = if burning { 3.24e-3 * env.swept * t0 / (p0 * v0) } else { 0.0 };
             let w = 2.28 * env.piston_speed + c2 * (p - motored);
-            let h = env.woschni * (1e-3 * p * w).powf(0.8) * t.powf(-0.55);
+            let h = env.woschni * (1e-3 * p * w).powf(0.8) * t.powf(-0.53);
             let dv = (g.volume(x + 1e-6) - g.volume(x - 1e-6)) / 2e-6;
             (-h * g.wall_area(x) * (t - env.wall) / env.omega - p * dv, p * dv)
         };

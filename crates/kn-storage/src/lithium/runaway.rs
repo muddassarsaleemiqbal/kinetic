@@ -93,13 +93,13 @@ impl Reactants {
         if whole > 0.0 { left / whole } else { 0.0 }
     }
 
-    /// Advances them over `dt` seconds at temperature `t` (K) in a cell of `amp_hours` at state of `charge`; returns the
-    /// heat released, W, and the share of its charge the electrodes have not reacted away.
+    /// Advances them over `dt` seconds at temperature `t` (K) in a cell of `amp_hours` at state of `charge`, `front` of what is left
+    /// taken by a fire going through it (`pack::Spot`); returns the heat released, W, and the share of its charge the electrodes have not reacted away.
     pub fn advance(
         &mut self,
         reactions: &[Reaction; 3],
         (amp_hours, charge): (f64, f64),
-        t: f64,
+        (t, front): (f64, f64),
         dt: f64,
     ) -> (f64, f64) {
         let had = self.electrodes(reactions);
@@ -107,7 +107,7 @@ impl Reactants {
         let mut energy = 0.0;
         for ((c, r), fuel) in self.left.iter_mut().zip(reactions).zip([1.0, lithium, lithium]) {
             let k = r.frequency * kn_math::det::exp(-r.activation / t);
-            let left = *c * kn_math::det::exp(-k * dt);
+            let left = *c * kn_math::det::exp(-k * dt) * (1.0 - front);
             energy += (*c - left) * r.heat * amp_hours * fuel;
             *c = left;
         }

@@ -81,7 +81,13 @@ pub fn garden() -> EngineSpec {
 /// A turbocharged, charge-cooled direct-injection diesel whose turbocharger is sized for `boost` (Pa absolute) at
 /// mean piston speed `sp`, its full rack at `lambda` on that boost: the turbine and compressor scaled from MECH-05's
 /// 4.5 L by the rated air flow (diameters as its square root, areas as it).
-fn charged(geometry: (f64, f64, usize, Layout), boost: f64, sp: f64, lambda: f64, variable: bool) -> EngineSpec {
+pub(super) fn charged(
+    geometry: (f64, f64, usize, Layout),
+    boost: f64,
+    sp: f64,
+    lambda: f64,
+    variable: bool,
+) -> EngineSpec {
     let (bore, stroke, n, layout) = geometry;
     let mut s = shell(bore, stroke, DIESEL_RC, n, layout, Fuel::diesel());
     let swept = s.geometry.swept();

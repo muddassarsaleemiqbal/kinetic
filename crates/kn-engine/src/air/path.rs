@@ -220,6 +220,10 @@ impl AirPath {
     /// throttle's `area` and `egr`, or straight behind it with no throttle. The two are stepped together: through a wide
     /// throttle they stand within a few pascals of each other, where each stepped on its own against the other's last
     /// pressure could hardly move, and a blown engine's boost took seconds longer to settle than its volumes have it.
+    ///
+    /// A choked throttle's flow has no slope against the manifold's pressure, so the step in which one is thrown open would carry
+    /// the manifold far past what fills it: past 1.5 bar from a plenum at 1.05. Such a step is taken again with the throttle as the
+    /// straight resistance that passes the same flow, through which two volumes can even out and never cross.
     fn fill(&self, s: &mut AirState, i: &AirInputs, (area, egr): (f64, f64), dt: f64, flow: impl Fn(f64) -> f64) {
         let (t2, tm) = (s.t_charge, s.t_intake);
         let (a2, am) = (dt * R * t2 / self.boost_volume, dt * R * tm / self.intake_volume.max(1e-9));
@@ -238,11 +242,17 @@ impl AirPath {
         let by_intake = ((through(p2, pm + PROBE) - passed) / PROBE).min(0.0);
         // (1 − ∂f₂/∂p₂) Δ₂ − ∂f₂/∂p_m Δ_m = f₂ and the same for the manifold.
         let (f2, fm) = (a2 * (brought - passed), am * (passed + egr - Self::cylinders(i, pm, tm)));
-        let [aa, ab] = [1.0 - a2 * (fills - by_boost), a2 * by_intake];
-        let [ba, bb] = [-am * by_boost, 1.0 - am * (by_intake - Self::cylinders(i, 1.0, tm))];
-        let det = aa * bb - ab * ba;
-        s.p_boost = p2 + (f2 * bb - ab * fm) / det;
-        s.p_intake = pm + (aa * fm - ba * f2) / det;
+        let filled = |by_boost: f64, by_intake: f64| {
+            let [aa, ab] = [1.0 - a2 * (fills - by_boost), a2 * by_intake];
+            let [ba, bb] = [-am * by_boost, 1.0 - am * (by_intake - Self::cylinders(i, 1.0, tm))];
+            let det = aa * bb - ab * ba;
+            (p2 + (f2 * bb - ab * fm) / det, pm + (aa * fm - ba * f2) / det)
+        };
+        (s.p_boost, s.p_intake) = filled(by_boost, by_intake);
+        if (s.p_boost - s.p_intake) * (p2 - pm) < 0.0 {
+            let evens = passed / (p2 - pm);
+            (s.p_boost, s.p_intake) = filled(evens, -evens);
+        }
     }
 
     /// Steps the path over `dt`.
@@ -275,10 +285,14 @@ impl AirPath {
         if self.throttle > 0.0 {
             let (p2, tc, vm) = (s.p_boost, s.t_charge, self.intake_volume);
             if !self.boosted() {
-                s.p_intake = implicit(s.p_intake, dt, |pm| {
-                    let thr = gas::orifice(throttle_area, p2, tc, pm, t_m, GAMMA_AIR);
-                    R * t_m / vm * (thr + flow_egr - Self::cylinders(i, pm, t_m))
-                });
+                let (was, fill) = (s.p_intake, R * t_m / vm);
+                let thr = |pm: f64| gas::orifice(throttle_area, p2, tc, pm, t_m, GAMMA_AIR);
+                s.p_intake = implicit(was, dt, |pm| fill * (thr(pm) + flow_egr - Self::cylinders(i, pm, t_m)));
+                if (p2 - s.p_intake) * (p2 - was) < 0.0 {
+                    let evens = thr(was) / (p2 - was);
+                    s.p_intake =
+                        implicit(was, dt, |pm| fill * (evens * (p2 - pm) + flow_egr - Self::cylinders(i, pm, t_m)));
+                }
             }
             s.flow_in = gas::orifice(throttle_area, p2, tc, s.p_intake, t_m, GAMMA_AIR);
         } else if self.boosted() {

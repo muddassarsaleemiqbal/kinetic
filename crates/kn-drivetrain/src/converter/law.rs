@@ -7,13 +7,19 @@
 //! the stall torque ratio `TR₀` and the coupling point `SR_c` where `TR = 1` and the stator freewheels:
 //! - `TR(SR) = 1 + (TR₀ − 1)(1 − SR / SR_c)` below `SR_c`, 1 above: the straight torque-ratio line of a three-element
 //!   converter's published curves (Naunheimer ch. 4);
-//! - `λ(SR) = λ₀` up to `SR_c` (a converter's capacity factor is nearly flat across its converter range), then falling
-//!   straight to zero at `SR = 1`, the fluid coupling's slip, and on below zero past it, so a coasting turbine drives
-//!   the pump back (engine braking). The flat capacity and the straight fall are this crate's estimates of the curves'
-//!   shape, not taken from a published map.
+//! - `λ(SR) = λ₀ (1 − 0.43 (SR / 0.87)^3.5)` up to `SR` = 0.87, then falling straight to zero at `SR = 1`, the fluid coupling's
+//!   slip, and on below zero past it, so a coasting turbine drives the pump back (engine braking). The faster the turbine
+//!   turns the more it pumps against the pump, so a converter grips less and less long before its coupling point. The shape is
+//!   fitted to the ten points of a car converter's map that MathWorks gives with its Torque Converter block (Powertrain
+//!   Blockset), within 9 % in the K-factor up to `SR` = 0.96; a stall ratio of 2.23 falls to one at 0.93 there, and its torque
+//!   ratios are on this law's straight line within 2.5 %.
 //!
 //! The efficiency `SR TR(SR)` must stay at or below 1, or the converter would make energy; [`ConverterLaw::new`]
 //! refuses curves whose straight line rises past it (`TR₀² SR_c / (4 (TR₀ − 1)) > 1`).
+
+/// Where the capacity's slow fall gives way to the coupling's straight one, and how much of it is gone there.
+const KNEE: f64 = 0.87;
+const GONE: f64 = 0.43;
 
 /// A converter's dimensionless curves and size.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -71,7 +77,11 @@ impl ConverterLaw {
     /// The pump's capacity at speed ratio `sr`.
     #[must_use]
     pub fn lambda(&self, sr: f64) -> f64 {
-        if sr <= self.coupling { self.capacity } else { self.capacity * (1.0 - sr) / (1.0 - self.coupling) }
+        if sr > KNEE {
+            return self.capacity * (1.0 - GONE) * (1.0 - sr) / (1.0 - KNEE);
+        }
+        let s = sr.max(0.0) / KNEE;
+        self.capacity * (1.0 - GONE * s * s * s * libm::sqrt(s))
     }
 
     /// The pump's and turbine's torques at pump speed `p` and turbine speed `t`, N·m.
@@ -84,7 +94,7 @@ impl ConverterLaw {
     }
 
     /// The torques' slopes `∂(τ_p, τ_t) / ∂(ω_p, ω_t)` at `(p, t)` as `[[∂τ_p/∂p, ∂τ_p/∂t], [∂τ_t/∂p, ∂τ_t/∂t]]`, by
-    /// central differences a millionth of the speeds wide (the curves have kinks only at `SR_c` and the floor).
+    /// central differences a millionth of the speeds wide (the curves have kinks only at `SR_c`, the capacity's knee and the floor).
     #[must_use]
     pub fn slopes(&self, p: f64, t: f64) -> [[f64; 2]; 2] {
         let d = 1e-6 * (1.0 + p.abs().max(t.abs()));
@@ -100,6 +110,35 @@ impl ConverterLaw {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// MathWorks's default map of a car's converter: speed ratios, torque ratios and K-factors in (rad/s)/√(N·m).
+    const MAP: [(f64, f64, f64); 10] = [
+        (0.0, 2.2320, 12.2938),
+        (0.50, 1.5462, 12.8588),
+        (0.60, 1.4058, 13.1452),
+        (0.70, 1.2746, 13.6285),
+        (0.80, 1.1528, 14.6163),
+        (0.87, 1.0732, 16.2675),
+        (0.92, 1.0192, 19.3503),
+        (0.94, 0.9983, 22.1046),
+        (0.96, 0.9983, 29.9986),
+        (0.97, 0.9983, 50.0),
+    ];
+
+    /// It grips and multiplies as a mapped converter does: the K-factor within 9 % to a speed ratio of 0.96, the torque ratio within
+    /// 2.5 % of it everywhere.
+    #[test]
+    fn its_curves_are_a_mapped_converters() {
+        let (d, rho) = (0.26, 850.0);
+        let law = ConverterLaw::new(d, rho, ConverterLaw::capacity_for(12.2938, d, rho), 2.232, 0.93).unwrap();
+        for (sr, ratio, k) in MAP {
+            let (pump, turbine) = law.torques(200.0, 200.0 * sr);
+            let (got, factor) = (-turbine / pump, 200.0 / libm::sqrt(-pump));
+            println!("{sr}: {got:.3} of {ratio}, K {factor:.2} of {k}");
+            assert!((got / ratio - 1.0).abs() < 0.025, "{sr}: {got} of {ratio}");
+            assert!(sr > 0.965 || (factor / k - 1.0).abs() < 0.09, "{sr}: K {factor} of {k}");
+        }
+    }
 
     /// Whichever way its pump and its turbine turn, and however much faster the one than the other, it makes heat and never work; and a pump
     /// turned backward under a turbine going forward (a car rolling on with its engine off) is held back, not driven on.

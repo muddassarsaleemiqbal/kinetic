@@ -39,8 +39,8 @@ pub(super) struct Finished {
     pub exhaust_mass: f64,
     /// Peak pressure, Pa.
     pub p_max: f64,
-    /// Peak temperature, K.
-    pub t_max: f64,
+    /// The hottest its unburned charge was once the burn had begun, K.
+    pub t_fresh: f64,
     /// True if the end gas auto-ignited.
     pub knock: bool,
     /// The knock's intensity: its integral less one, none without knock.
@@ -155,7 +155,7 @@ impl Cylinder {
             exhaust: c.released - work - c.wall - c.blowby,
             exhaust_mass: c.m_ivc - c.blowby_mass + mass,
             p_max: c.p_max,
-            t_max: c.t_max,
+            t_fresh: c.t_fresh,
             knock: c.knock >= 1.0,
             intensity: (c.knock - 1.0).max(0.0),
             leaked: Shares::default(),

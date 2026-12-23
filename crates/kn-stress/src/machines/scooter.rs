@@ -88,7 +88,7 @@ fn spec() -> Option<EngineSpec> {
         injection: Injection::common_rail(0.0),
         spark: Spark { knock_control: false, lambda: 0.88, duration: 60.0 * PI / 180.0, ..Spark::typical(28.0) },
         boost: None,
-        thermal: Thermal { capacity: 1500.0, coolant: 260.0, oil: 40.0, friction_to_coolant: 0.5 },
+        thermal: Thermal { capacity: 1500.0, coolant: 295.0, oil: 45.0, friction_to_coolant: 0.5 },
         governor: None,
     })
 }

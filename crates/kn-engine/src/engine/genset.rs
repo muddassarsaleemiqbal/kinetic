@@ -20,14 +20,14 @@ const ALTERNATOR: f64 = 0.93;
 /// Engine, flywheel and rotor, kg·m²: `H = J ω² / 2S` = 0.30 s on 100 kVA.
 const INERTIA: f64 = 2.43;
 /// The smoke limiter's least `λ` in a transient.
-const LIMITER: f64 = 1.2;
+const LIMITER: f64 = 1.18;
 /// The wastegate's controller (decisions §248): PI on the 3.0 bar limit, a 1 bar proportional band, a 1 s reset, a
 /// 0.2 s actuator.
 const BOOST: Boost = Boost { limit: 3.0e5, band: 1.0e5, drive: 0.5e5, lag: 0.2, reset: 1.0 };
 
 /// The set's 3.6 L turbocharged, charge-cooled four (98 × 120 mm): 548 N·m at 1,500 rpm is 19 bar BMEP. Built for load
 /// acceptance (decisions §244): a turbine a quarter smaller than one matched at rated, so the wastegate holds the boost
-/// at rated and the set carries 1.85 bar at 40 % load; a transient smoke limit of `λ` 1.2; a PI wastegate controller
+/// at rated and the set carries 1.85 bar at 40 % load; a transient smoke limit of `λ` 1.18; a PI wastegate controller
 /// that holds the limit at rated without a cycle (§248).
 fn engine() -> EngineSpec {
     let geometry =
@@ -45,7 +45,7 @@ fn engine() -> EngineSpec {
                 compressor: Compressor::typical(0.048),
                 turbine: Turbine {
                     diameter: 0.045,
-                    area: 2.7e-4,
+                    area: 2.65e-4,
                     variable: false,
                     wastegate: 2.25e-4,
                     eta_max: 0.72,

@@ -84,7 +84,7 @@ pub struct Thermal {
 
 impl Default for Thermal {
     fn default() -> Self {
-        Self { capacity: 1500.0, coolant: 75.0, oil: 25.0, friction_to_coolant: 0.5 }
+        Self { capacity: 1500.0, coolant: 85.0, oil: 28.0, friction_to_coolant: 0.5 }
     }
 }
 

@@ -33,7 +33,7 @@ const HOT: f64 = 2.0;
 /// The gap of a plug three hundred hours old, m, and what its soot lets away, S.
 const OLD: (f64, f64) = (1.1e-3, 1.5e-6);
 /// The heat its walls give its fins at full load, which those are sized for, W.
-const FINNED: f64 = 2.2e3;
+const FINNED: f64 = 2.5e3;
 /// What the blade takes at the governed speed from the air alone, N·m, and what the thickest grass takes besides.
 const BLADE: f64 = 1.2;
 const THICK: f64 = 6.5;
@@ -79,7 +79,7 @@ fn spec() -> Option<EngineSpec> {
         injection: Injection::common_rail(0.0),
         spark: Spark { knock_control: false, lambda: 0.87, duration: 70.0 * PI / 180.0, ..Spark::typical(25.0) },
         boost: None,
-        thermal: Thermal { capacity: 1500.0, coolant: 260.0, oil: 40.0, friction_to_coolant: 0.5 },
+        thermal: Thermal { capacity: 1500.0, coolant: 295.0, oil: 45.0, friction_to_coolant: 0.5 },
         governor: Some(Governor::placed(SET, 0.08, INERTIA, 25.0, 2.0)),
     })
 }

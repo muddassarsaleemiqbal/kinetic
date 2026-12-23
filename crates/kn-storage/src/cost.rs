@@ -85,7 +85,7 @@ fn m5_storage_cost_a_step() {
     let chemistry =
         time(240_000, &mut |i| one.advance(&nmc, black_box(if i % 2 == 0 { 50.0 } else { -50.0 }), DT).terminal);
     let (mut reactants, burning) = (crate::lithium::Reactants::default(), crate::lithium::reactions(Chemistry::Nmc));
-    let reactions = time(240_000, &mut |_| reactants.advance(burning, (60.0, 0.6), black_box(298.15), DT).0);
+    let reactions = time(240_000, &mut |_| reactants.advance(burning, (60.0, 0.6), (black_box(298.15), 0.0), DT).0);
     let step = 100.0 * pack + 100.0 * lead + 20.0 * tank;
     let wall = 4.0 * step / 4.0 / 1e6;
     println!(

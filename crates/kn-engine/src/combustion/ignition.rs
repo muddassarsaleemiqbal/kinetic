@@ -32,7 +32,7 @@ pub fn diesel_delay(p: f64, t: f64) -> f64 {
 /// 1.4 l turbocharged, port-injected four on 95 RON at 3,000 rpm and 20 bar has half its charge burnt 33° past the top at its
 /// knock limit, as measured (Mirzaeian, doctoral thesis, Politecnico di Torino, 29th cycle, p. 61: fixed cams, 50 °C charge). Its own
 /// mixture there, somewhat rich, is not given, so some of this is the fuel's cooling.
-const LATER: f64 = 1.7;
+const LATER: f64 = 1.65;
 
 /// Douaud and Eyzat's end-gas autoignition delay for octane `ron` at `p` (Pa) and end-gas `t` (K), [`LATER`] times over, s.
 #[must_use]

@@ -10,6 +10,7 @@ mod bms;
 mod fuse;
 mod poles;
 mod power;
+mod spot;
 mod spread;
 #[cfg(test)]
 mod tests;
@@ -18,6 +19,7 @@ mod thermal;
 pub use bms::{Bms, Contactors, Fault, RESTING};
 pub use fuse::Fuse;
 pub use power::Power;
+pub use spot::Spot;
 pub use spread::SplitMix64;
 pub use thermal::Thermal;
 
@@ -35,6 +37,9 @@ pub struct Pack {
     spec: CellSpec,
     cells: Vec<Cell>,
     reactants: Vec<Reactants>,
+    /// Where a short through a cell heats it.
+    #[serde(default)]
+    spots: Vec<Spot>,
     ageing: Option<Ageing>,
     aged: Vec<Aged>,
     /// Each cell's terminal voltage and heat at the last step, V and W.
@@ -67,6 +72,7 @@ impl Pack {
         Self {
             cells: vec![cell; count],
             reactants: vec![Reactants::default(); count],
+            spots: vec![Spot::default(); count],
             ageing: ageing(spec.chemistry),
             aged: vec![Aged::default(); count],
             volts,
@@ -167,9 +173,11 @@ impl Pack {
         let ah = self.spec.capacity.to_amp_hours();
         let count = f64::from(u32::try_from(self.cells.len().max(1)).unwrap_or(u32::MAX));
         let (each, mut place) = (self.outside / count, 0.5);
+        let holds = self.thermal.heat_capacity.value();
+        self.spots.resize(self.cells.len(), Spot::default());
         let mut total = 0.0;
         let mut power = Power::default();
-        for (((((cell, v), q), r), &bleeding), aged) in self
+        for ((((((cell, v), q), r), &bleeding), aged), spot) in self
             .cells
             .iter_mut()
             .zip(&mut self.volts)
@@ -177,13 +185,18 @@ impl Pack {
             .zip(&mut self.reactants)
             .zip(&self.bleeding)
             .zip(&mut self.aged)
+            .zip(&mut self.spots)
         {
             let b = if bleeding { *v / bleed } else { 0.0 };
             let step = cell.advance(&self.spec, i + b, dt);
             *v = step.terminal;
             *q = step.heat;
+            let mut stays = 0.0;
             if lithium {
-                let (burnt, kept) = r.advance(burning, (ah, cell.state_of_charge()), cell.temperature(), dt);
+                stays = spot.step(step.terminal * step.terminal * cell.short, holds, dt);
+                let charge = (ah, cell.state_of_charge());
+                let taken = spot.burns(burning, charge, (cell.temperature(), holds), dt);
+                let (burnt, kept) = r.advance(burning, charge, (cell.temperature(), taken), dt);
                 cell.keep(kept);
                 *q += burnt;
                 power.reactions += burnt;
@@ -199,6 +212,7 @@ impl Pack {
             power.side += step.equilibrium * (step.drained - step.current);
             power.gas += step.gas;
             power.heat += *q;
+            *q -= stays;
             *q += each * (NEAREST - 2.0 * (NEAREST - 1.0) * place / count);
             place += 1.0;
             power.reversible += step.reversible;
@@ -266,6 +280,12 @@ impl Pack {
             cell.set_temperature(&self.spec, t);
             *slot = t;
         }
+    }
+
+    /// Each cell's hot spot, where something has gone through it.
+    #[must_use]
+    pub fn spots(&self) -> &[Spot] {
+        &self.spots
     }
 
     /// Each cell's reactants.

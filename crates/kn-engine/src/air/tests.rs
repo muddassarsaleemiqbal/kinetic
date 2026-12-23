@@ -57,14 +57,9 @@ fn the_map_is_smooth_and_its_slope_is_analytic() {
     assert!(at(0.09) > at(0.085) && at(0.09) > at(0.095));
 }
 
-#[test]
-fn a_shut_throttle_on_a_spooled_compressor_surges() {
-    // A petrol turbo at 150,000 rpm with no blow-off valve: the throttle snaps shut (Greitzer 1976's deep surge).
-    let path = petrol_turbo();
-    let (pa, ta) = (1.0e5, 290.0);
-    let mut s = AirState::ambient(pa, ta);
-    s.omega_tc = 150_000.0 * PI / 30.0;
-    let mut i = AirInputs {
+/// A 2.0 L four at 600 rad/s, its throttle wide open, its exhaust's flow still to be told.
+fn two_litres(pa: f64, ta: f64) -> AirInputs {
+    AirInputs {
         p_ambient: pa,
         t_ambient: ta,
         omega: 600.0,
@@ -81,7 +76,17 @@ fn a_shut_throttle_on_a_spooled_compressor_surges() {
         filter: 1.0,
         t_sink: ta,
         bearing: 1.0,
-    };
+    }
+}
+
+#[test]
+fn a_shut_throttle_on_a_spooled_compressor_surges() {
+    // A petrol turbo at 150,000 rpm with no blow-off valve: the throttle snaps shut (Greitzer 1976's deep surge).
+    let path = petrol_turbo();
+    let (pa, ta) = (1.0e5, 290.0);
+    let mut s = AirState::ambient(pa, ta);
+    s.omega_tc = 150_000.0 * PI / 30.0;
+    let mut i = two_litres(pa, ta);
     let dt = 1.0 / 240.0;
     for _ in 0..480 {
         i.exhaust_flow = s.flow_cylinders;
@@ -108,4 +113,35 @@ fn a_shut_throttle_on_a_spooled_compressor_surges() {
     println!("shut: flow {lo:.3}..{hi:.3} kg/s, {hz:.1} Hz");
     assert!(reversed, "no reversed flow");
     assert!((5.0..=15.0).contains(&hz), "{hz} Hz");
+}
+
+/// A throttle thrown open lets its manifold up to what stands before it and no further, at the steps a machine is run at, with a
+/// turbocharger that has not woken yet or with none.
+#[test]
+fn a_throttle_thrown_open_fills_its_manifold_and_no_more() {
+    for turbo in [true, false] {
+        let mut path = AirPath { throttle: 2.2e-3, boost_volume: 2e-3, intake_volume: 2e-3, ..petrol_turbo() };
+        if !turbo {
+            path.turbo = None;
+        }
+        let mut s = AirState::ambient(101_325.0, 293.15);
+        let shut = AirInputs { throttle: 0.0, omega: 200.0, wastegate: 1.0, ..two_litres(101_325.0, 293.15) };
+        for _ in 0..480 {
+            path.step(&mut s, &shut, 1.0 / 240.0);
+        }
+        let vacuum = s.p_intake;
+        println!("{vacuum} of {}", s.p_boost);
+        let mut last = vacuum;
+        for _ in 0..24 {
+            path.step(&mut s, &AirInputs { throttle: 1.0, ..shut }, 1.0 / 240.0);
+            assert!(
+                s.p_intake > last - 300.0 && s.p_intake < s.p_boost + 300.0,
+                "{last} to {} of {}",
+                s.p_intake,
+                s.p_boost
+            );
+            last = s.p_intake;
+        }
+        assert!(vacuum < 0.5e5 && last > 0.95e5, "{vacuum} to {last}");
+    }
 }

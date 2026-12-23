@@ -130,7 +130,7 @@ impl Cell {
 
     /// The Thevenin line of its chemistry over a step of `dt` seconds, `(E_eq, R_eq)` in V and Ω, without a short.
     fn line(&self, spec: &CellSpec, dt: f64) -> (f64, f64) {
-        let z = spec.impedance(self.temperature, self.scale());
+        let z = spec.impedance(self.temperature, self.scale() * self.thin(spec));
         let a1 = kn_math::det::exp(-dt / z.tau1);
         let a2 = kn_math::det::exp(-dt / z.tau2);
         let e = self.open_circuit(spec) - a1 * self.v1 - a2 * self.v2;
@@ -140,6 +140,11 @@ impl Cell {
     /// Its resistances against its spec's: its spread, its age, and the plates it has left.
     fn scale(&self) -> f64 {
         self.resistance_scale * self.growth / kn_math::det::max(self.condition.active(), 1e-9)
+    }
+
+    /// How much more its resistances are for the acid its plates have used up.
+    fn thin(&self, spec: &CellSpec) -> f64 {
+        spec.wells.as_ref().map_or(1.0, |k| self.wells.thin(k))
     }
 
     /// Its rating, Ah, as made.
@@ -154,9 +159,10 @@ impl Cell {
 
     /// A lead-acid cell given `amps` over a step of `dt`: its terminal voltage and its gassing current.
     fn charge(&self, spec: &CellSpec, wells: &Kibam, amps: f64, dt: f64) -> (f64, f64) {
-        let ((e, r), z) = (self.line(spec, dt), spec.impedance(self.temperature, self.scale()));
+        let ((e, r), thin) = (self.line(spec, dt), self.thin(spec));
+        let z = spec.impedance(self.temperature, self.scale() * thin);
         // The charge law's resistance is the whole of the cell's, cold and worn as its own is.
-        let cold = z.r0 / kn_math::det::max(spec.r0.value(), f64::MIN_POSITIVE);
+        let cold = z.r0 / (thin * kn_math::det::max(spec.r0.value(), f64::MIN_POSITIVE));
         let whole = acceptance(self.amp_hours(spec), self.wells.plates(wells)) * cold;
         let r = r + kn_math::det::max(whole - (z.r0 + z.r1 + z.r2), 0.0);
         // A short beside it: the same cell from a lower rest through a lower resistance.

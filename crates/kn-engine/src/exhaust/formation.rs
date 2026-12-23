@@ -2,14 +2,22 @@
 //!
 //! ```text
 //! soot = s₀ (1 + k_s max(0, 1.4 − λ)² / max(λ, 0.35)²)       (black smoke rises steeply below λ ≈ 1.4)
-//! NOx  = e₀ exp((T_max − 2,400 K) / 250 K)                    (thermal NO's steep rise with the flame temperature)
+//! NOx  = e₀ exp((T_f − 2,700 K) / 214 K)                      (thermal NO's steep rise with the flame's temperature)
+//! T_f  = T_u + (2,012 K − 0.38 (T_u − 298 K)) · 15.5 / (1 + 14.5 / o)
 //! ```
 //!
+//! A spray burns where its fuel meets just the air it needs, so its flame is as hot at a tenth of the load as at all of it: `T_f` is
+//! the stoichiometric flame's, from the hottest the charge still unburned gets (`T_u`), in a charge with a share `o` of clean air's
+//! oxygen. The cylinder's mean temperature, which this law used to read, falls with the load, and gave a thirtieth of the NOx a real
+//! engine makes at a tenth of it. A spark engine's charge burns as it is mixed: the air past what it needs cools its flame, and
+//! past the fuel's share there is little oxygen left to make NO from.
+//!
 //! The shapes follow Heywood 2018, §11.5 (soot rises sharply as the overall `λ` falls toward the smoke limit, near
-//! 1.3–1.5 for a DI diesel) and §11.2 (Zeldovich NO grows exponentially with burned-gas temperature). The
-//! coefficients (`s₀` 1 g/kg, `k_s` 400, `e₀` 30 g/kg) are **estimates** that give a Tier 3-class engine about
-//! 0.2 g/kWh of soot when lean, ten times that at the smoke limit, and NOx of order 5 g/kWh; no published fit is in
-//! hand. White smoke is the unburnt fuel while the exhaust is under 500 K (it condenses); blue smoke is oil mist carried
+//! 1.3–1.5 for a DI diesel) and §11.2 (Zeldovich NO grows exponentially with burned-gas temperature). `e₀` is fitted to
+//! a Caterpillar C9's test sheet (DM8501, 250 kW at 1,800 rpm: 11.3 to 18.8 g/kg from a tenth of the load to all of it), which this
+//! follows within a quarter; the sheet's particulates, 0.5 to 1.2 g/kg, are where `s₀` = 1 g/kg came from an estimate. The flame's
+//! line (2,310 K from 298 K, 0.62 K more for each kelvin of the charge's), its 214 K, `k_s` 400 and the rich side's fall are
+//! **estimates**. White smoke is the unburnt fuel while the exhaust is under 500 K (it condenses); blue smoke is oil mist carried
 //! with the blow-by, 1 % of its mass (an estimate).
 
 use kn_math::det;
@@ -18,8 +26,12 @@ use kn_math::det;
 const SOOT_LEAN: f64 = 1e-3;
 /// The rise toward the smoke limit.
 const SOOT_RISE: f64 = 400.0;
-/// NOx per fuel at a 2,400 K peak, kg/kg.
-const NOX_BASE: f64 = 30e-3;
+/// NOx per fuel from a 2,700 K flame, kg/kg.
+const NOX_BASE: f64 = 12.6e-3;
+/// How much air its fuel needs, kg/kg.
+const NEEDS: f64 = 14.5;
+/// How far on the rich side of `λ` = 1 a spark engine's NOx falls to 1/e.
+const RICH: f64 = 0.11;
 /// The exhaust temperature below which unburnt fuel shows as white smoke, K.
 pub const WHITE: f64 = 500.0;
 /// The water a kilogram of diesel fuel burns to, and one of petrol, kg: from their hydrogen, 13.1 and 13.6 % (light
@@ -36,10 +48,28 @@ pub fn soot_index(lambda: f64) -> f64 {
     SOOT_LEAN * (1.0 + SOOT_RISE * rich * rich / (l * l))
 }
 
-/// NOx (as NO₂) per kilogram of fuel at the cycle's peak temperature `t_max` (K).
+/// A flame's temperature, K, that burns its fuel with just the air it needs, from a charge at `fresh` K with the share `oxygen` of
+/// clean air's oxygen.
 #[must_use]
-pub fn nox_index(t_max: f64) -> f64 {
-    NOX_BASE * det::exp(((t_max - 2400.0) / 250.0).min(10.0))
+pub fn flame(fresh: f64, oxygen: f64) -> f64 {
+    let clean = 2012.0 - 0.38 * (fresh - 298.0);
+    fresh + clean * (1.0 + NEEDS) / (1.0 + NEEDS / oxygen.clamp(0.05, 1.0))
+}
+
+/// NOx (as NO₂) per kilogram of a diesel's fuel: its unburned charge got to `fresh` K, `lambda` its air over what its fuel needs and
+/// `recirculated` the share of its charge that is exhaust, which has lost only the oxygen its own fuel took.
+#[must_use]
+pub fn nox_index(fresh: f64, lambda: f64, recirculated: f64) -> f64 {
+    let oxygen = 1.0 - recirculated.clamp(0.0, 1.0) / lambda.max(1.0);
+    NOX_BASE * det::exp((flame(fresh, oxygen) - 2700.0) / 214.0)
+}
+
+/// The same for a spark engine's, whose charge burns as it is mixed.
+#[must_use]
+pub fn spark_nox_index(fresh: f64, lambda: f64, recirculated: f64) -> f64 {
+    let share = (1.0 - recirculated.clamp(0.0, 1.0)) / lambda.max(1.0);
+    let rich = (1.0 - lambda).max(0.0) / RICH;
+    NOX_BASE * det::exp((flame(fresh, share) - 2700.0) / 214.0 - rich)
 }
 
 /// The engine's exhaust over a step: flows in kg/s.

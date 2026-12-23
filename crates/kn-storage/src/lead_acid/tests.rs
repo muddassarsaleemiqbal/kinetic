@@ -133,3 +133,31 @@ fn st02_a_flat_battery_freezes_and_opens() {
     flat.set_temperature(&spec, 273.15);
     assert!(!flat.frozen());
 }
+
+/// How long a real battery carries each current down to 10.02, 10.50 and 10.80 V at 25 °C: the maker's table of a CSB GPL121000 (12 V,
+/// 103.8 Ah over 20 h, 3.2 mΩ).
+const HOURS: [f64; 12] = [1.0 / 12.0, 1.0 / 6.0, 0.25, 0.5, 1.0, 1.5, 2.0, 3.0, 5.0, 8.0, 10.0, 20.0];
+const TABLE: [(f64, [f64; 12]); 3] = [
+    (10.02, [375.0, 266.0, 207.0, 125.0, 72.4, 51.7, 40.7, 29.0, 18.8, 12.1, 9.93, 5.22]),
+    (10.50, [317.0, 240.0, 194.0, 120.0, 71.1, 50.9, 40.2, 28.6, 18.5, 11.9, 9.81, 5.19]),
+    (10.80, [283.0, 219.0, 183.0, 115.0, 68.9, 49.6, 39.3, 27.9, 18.2, 11.8, 9.66, 5.09]),
+];
+
+/// From five minutes at 375 A to twenty hours at 5, a battery made from no more than its capacity, its resistance and the Peukert
+/// exponent that its table's one hour and twenty give (1.145) falls to each of the three voltages within 14 % of the maker's time.
+/// With plates whose resistance did not rise as they emptied it carried 266 A for a quarter longer than the real one.
+#[test]
+fn it_falls_to_its_cut_off_when_a_real_one_does() {
+    let peukert = 20.0_f64.ln() / (71.1_f64 / 5.19).ln();
+    let spec = cell(Coulombs::from_amp_hours(103.8), peukert, Ohms::new(0.0032 / 6.0)).unwrap();
+    for (cut, amps) in TABLE {
+        for (hours, amps) in HOURS.into_iter().zip(amps) {
+            let (mut c, mut t, want) = (Cell::new(&spec, 298.15), 0.0, 3600.0 * hours);
+            while !c.exhausted(&spec) && 6.0 * c.advance(&spec, amps, 1.0).terminal > cut {
+                t += 1.0;
+            }
+            println!("{amps} A to {cut} V: {t} s of {want:.0}");
+            assert!((t / want - 1.0).abs() < 0.14, "{amps} A to {cut} V: {t} s of {want}");
+        }
+    }
+}

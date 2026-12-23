@@ -11,6 +11,8 @@
 mod blown;
 mod boost;
 mod breath;
+#[cfg(test)]
+mod c9;
 mod cam_drive;
 #[cfg(test)]
 mod cases;

@@ -169,7 +169,7 @@ pub fn genset_engine(droop: f64) -> Option<EngineSpec> {
                 compressor: Compressor::typical(0.048),
                 turbine: Turbine {
                     diameter: 0.045,
-                    area: 2.7e-4,
+                    area: 2.65e-4,
                     variable: false,
                     wastegate: 2.25e-4,
                     eta_max: 0.72,
@@ -197,7 +197,7 @@ pub fn genset_engine(droop: f64) -> Option<EngineSpec> {
         balance_shafts: true,
         inertia: GENSET_INERTIA,
         leak: 3e-6,
-        injection: Injection { soc: 4.0 * PI / 180.0, smoke_lambda: 1.2, ..Injection::common_rail(0.115e-3) },
+        injection: Injection { soc: 4.0 * PI / 180.0, smoke_lambda: 1.18, ..Injection::common_rail(0.115e-3) },
         spark: Spark::typical(25.0),
         boost: Some(Boost { limit: 3.0e5, band: 1.0e5, drive: 0.5e5, lag: 0.2, reset: 1.0 }),
         thermal: Thermal::default(),

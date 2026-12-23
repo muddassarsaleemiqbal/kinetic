@@ -31,12 +31,13 @@ fn it_starts_shudders_and_settles_at_idle() {
     assert!(e.reading().rpm.abs() < 5.0, "{:?}", e.reading());
 }
 
-/// Holding 300 N·m, the block leans back against its mounts by the torque over their stiffness in roll about their
+/// Holding 300 N·m, put on it once it is up to speed (from its idle that much can stall it before its boost comes), the block leans back against its mounts by the torque over their stiffness in roll about their
 /// centre, within 2 % (its weight, 0.2 m above them, tips it 0.8 % further), whatever its pulses.
 #[test]
 fn it_leans_by_the_torque_it_gives() {
     let mut e = running(Build::FourShafts, 9.0);
     e.throttle(true);
+    e.run(2.0);
     e.set_load(300.0);
     e.run(10.0);
     let r = e.reading();
@@ -78,8 +79,9 @@ fn every_build_idles_on_its_mounts() {
     }
 }
 
-/// On mounts twelve years old, 1.8 times as stiff, it passes the floor more than half as much again at 2 200 rpm. With one torn it leans a quarter of a degree onto that corner's
-/// snubber, which it beats at every shake: that lets sixteen times as much through.
+/// On mounts twelve years old, 1.8 times as stiff, it passes the floor more than half as much again at 2 200 rpm. With one torn it leans a third of a degree onto that corner's
+/// snubber. Idling it beats on that at every shake, and more than ten times as much gets through; at 2 200 rpm it either goes on beating on it (eleven times and more) or
+/// settles against it (nearly four), whichever its run up leaves it in.
 #[test]
 fn old_and_torn_mounts_let_its_shaking_out() {
     let at = |years: f64, torn: bool| {
@@ -87,12 +89,14 @@ fn old_and_torn_mounts_let_its_shaking_out() {
         e.run(0.5);
         e.key();
         e.run(6.0);
+        let idling = e.reading().passed;
         e.throttle(true);
         e.run(6.0);
         println!("{years} years, torn {torn}: {:.3?}, {:.1} mm down", e.reading(), -1e3 * e.pose().position.y);
-        e.reading()
+        (idling, e.reading())
     };
-    let (new, old, torn) = (at(0.0, false), at(12.0, false), at(0.0, true));
+    let ((idles, new), (_, old), (beats, torn)) = (at(0.0, false), at(12.0, false), at(0.0, true));
     assert!(old.passed > 1.5 * new.passed && old.snubbed == 0);
-    assert!(torn.passed > 10.0 * new.passed && torn.mean_roll.abs() > 3e-3 && new.mean_roll.abs() < 1e-4);
+    assert!(beats > 8.0 * idles, "{beats} of {idles} N at idle");
+    assert!(torn.passed > 3.0 * new.passed && torn.mean_roll.abs() > 3e-3 && new.mean_roll.abs() < 1e-4);
 }

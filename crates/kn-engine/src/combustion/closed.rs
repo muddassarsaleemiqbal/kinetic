@@ -13,8 +13,9 @@
 //! comes out as work, wall heat, blow-by enthalpy and the gas's energy at EVO.
 //!
 //! - **Wall heat** (Woschni 1967, SAE 670931; Heywood 2018, §12.4.3 eqs. 12.19–12.20, constants as a
-//!   Linköping thesis prints them, diva2:1145956, table 3.1):
-//!   `h = 3.26 B^-0.2 p^0.8 T^-0.55 w^0.8` (W/(m²·K), `B` m, `p` kPa), `w = 2.28 S̄_p + C_2 V_d T_r (p − p_mot) / (p_r
+//!   Linköping thesis prints them, diva2:1145956, table 3.1, but for the temperature's exponent: 3.26 is Woschni's own 110 of
+//!   kcal, metre, hour and technical atmosphere, which goes with −0.53, and a real engine's heats bear it out, decisions §1160):
+//!   `h = 3.26 B^-0.2 p^0.8 T^-0.53 w^0.8` (W/(m²·K), `B` m, `p` kPa), `w = 2.28 S̄_p + C_2 V_d T_r (p − p_mot) / (p_r
 //!   V_r)` with `C_2` = 0 before ignition and 3.24 × 10⁻³ m/(s·K) after, taken semi-implicitly over each step.
 //! - **Blow-by**: orifice flow past the rings to the crankcase through `A_bb`, at the cylinder's state.
 //! - **The end gas** (spark knock): the charge's temperature until the burn starts; then its own zone, compressed
@@ -33,11 +34,11 @@ const SLOWEST: f64 = 5.0;
 const C1: f64 = 2.28;
 /// The velocity a slowly cranked cylinder loses its heat by, m/s. Woschni's falls away with the piston's, and by it alone a
 /// cranked engine compresses its charge 80 K too hot. Fitted, not measured as a velocity: it stands for the swirl, the crevices
-/// and the bare head too. With it a 2.0 l diesel at 170 rpm and −20 °C reaches 584 and 554 K at compression ratios of 17 and
+/// and the bare head too. With it a 2.0 l diesel at 170 rpm and −20 °C reaches 586 and 555 K at compression ratios of 17 and
 /// 13.7, for the 587 and 555 K that Laget, Pacaud and Perrin give (*Oil & Gas Science and Technology* 64(3), 2009, 407–429, §4.1:
 /// a model fitted to their own cranked engine's pressures). It joins Woschni's by the fourth power, so that it adds under half a
 /// percent in an engine at work.
-const STILL: f64 = 7.0;
+const STILL: f64 = 6.0;
 /// Woschni's combustion term, m/(s·K).
 const C2: f64 = 3.24e-3;
 
@@ -168,6 +169,8 @@ pub struct Closed {
     pub p_max: f64,
     /// Peak temperature, K.
     pub t_max: f64,
+    /// The hottest the charge that has not burned yet has been since the burn began, K: what the flame starts from.
+    pub t_fresh: f64,
 }
 
 /// What goes out through `v` from `m` kg at `t` K and `p` Pa over `dt` with the crank at `theta`, kg, and its enthalpy, J: back in
@@ -250,7 +253,7 @@ impl Closed {
         let moved = C1 * env.piston_speed;
         let moved = det::sqrt(det::sqrt(moved * moved * moved * moved + STILL * STILL * STILL * STILL));
         let w = (moved + c2 * (p0 - p_mot)).max(0.1);
-        let h = env.woschni * det::exp(0.8 * det::ln(1e-3 * p0 * w) - 0.55 * det::ln(t));
+        let h = env.woschni * det::exp(0.8 * det::ln(1e-3 * p0 * w) - 0.53 * det::ln(t));
         let ha = h * at(&table.area, i) * dt;
         let q_wall = ha * (t - env.wall) / (1.0 + ha / (m * gas::cv(t)));
         // Blow-by at the cylinder's state, at most a fifth of the charge a step.
@@ -332,6 +335,7 @@ impl Closed {
         let squeezed = t * det::pow(p1 / p0, (g - 1.0) / g);
         let k = loss / (gas::cv(t) + gas::R);
         self.t_end = (squeezed + k * wall) / (1.0 + k);
+        self.t_fresh = self.t_fresh.max(self.t_end);
     }
 
     /// The gas's sensible energy now, J.

@@ -35,6 +35,9 @@ pub const OVER_DISCHARGE: f64 = 0.05;
 const KNEE: f64 = 0.05;
 const KNEE_DEPTH: f64 = 0.35;
 
+/// What an empty available well adds to a cell's resistance, against its fresh one.
+const THIN: f64 = 1.5;
+
 /// A lead-acid cell's two wells: their parameters and the table of their exchange rate against current.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Kibam {
@@ -196,6 +199,16 @@ impl Wells {
         }
         let s = 1.0 - kn_math::det::max(level, 0.0) / KNEE;
         KNEE_DEPTH * s * s
+    }
+
+    /// How many times its fresh resistance a cell has with its available well this empty: the acid in its plates' pores carries the
+    /// current, and carries it worse the less of it is left. `1 + 1.5 u⁴` of the share `u` used up is fitted to a maker's table of
+    /// currents and times (CSB GPL121000), where it decides when a heavy current reaches its cut-off. The cold slows what is left and
+    /// is the resistance's own business; it uses up none.
+    #[must_use]
+    pub fn thin(&self, kibam: &Kibam) -> f64 {
+        let used = 1.0 - kn_math::det::clamp(self.plates(kibam), 0.0, 1.0);
+        1.0 + THIN * used * used * used * used
     }
 
     /// The available well's level above the floor the cold leaves (0 at the floor, 1 full).

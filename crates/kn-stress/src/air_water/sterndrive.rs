@@ -51,8 +51,8 @@ const RATIO: f64 = 1.35;
 const TURNS: [f64; 2] = [1.6, 0.12];
 /// The engine's speeds: idling, and flat out, rad/s.
 const SPEEDS: [f64; 2] = [750.0 * RPM, 2_300.0 * RPM];
-/// The force along the boat that takes a cast skeg off at its root, N: 160 MPa on 12 mm by 200 mm at 0.1 m.
-const SKEG: f64 = 1.28e5;
+/// The force along the boat that takes a cast skeg off at its root, N: 160 MPa on 12 mm by 200 mm at 0.12 m.
+const SKEG: f64 = 1.07e5;
 /// What stops a screw against rock, N·m·s/rad.
 const STOPS: f64 = 800.0;
 /// The boulder: its radius and how far its top is under the water, m, and how far ahead it is put, m.
@@ -119,6 +119,8 @@ pub struct SternDrive {
     held: f64,
     since: f64,
     touching: bool,
+    /// The force along it that it was struck with in the last step, N.
+    blow: f64,
     driven: Option<Driven>,
 }
 
@@ -158,6 +160,7 @@ impl SternDrive {
             held: TRIMS[0],
             since: 0.0,
             touching: false,
+            blow: 0.0,
             driven: None,
         }
     }
@@ -299,9 +302,11 @@ impl SternDrive {
         let mut touches = Vec::new();
         world.touches(body, &mut touches);
         let hard: f64 = touches.iter().map(|t| t.force.x.abs()).sum();
-        if hard > SKEG {
+        // One blow can fall across two steps.
+        if hard + self.blow > SKEG {
             self.skeg = false;
         }
+        self.blow = hard;
         // Its blades reach the rock where their disc does.
         let (Some(leg), Some(stone)) = (world.pose(body), world.pose(rock)) else { return };
         let hub = leg.transform_point(SCREW - middle());
@@ -481,7 +486,7 @@ mod tests {
         let struck = runs(&mut boat, 9);
         let most = |f: fn(&Driven) -> f64| struck.iter().map(f).fold(0.0, f64::max);
         println!("{} {} {:?} {:?}", most(|d| d.leg), most(|d| d.torque), boat.leg, struck.last().unwrap());
-        assert!(most(|d| d.leg) > 0.5 && !boat.skeg && boat.struck == 1);
+        assert!(most(|d| d.leg) > 0.5 && !boat.skeg && (1..=2).contains(&boat.struck));
         assert!((0.4..0.9).contains(&boat.leg.grip) && most(|d| d.torque) <= 1_800.0);
         assert!((struck.last().unwrap().leg - TRIMS[1]).abs() < 0.03);
         // Thrown in from 2,300 rpm its dogs still take it, and its hub gives.

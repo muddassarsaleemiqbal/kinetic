@@ -452,3 +452,54 @@ fn a_fuse_holds_its_rating_and_melts_on_an_overload() {
     let twice = f64::from(melts(700.0).unwrap()) / 240.0;
     assert!((10.0..60.0).contains(&twice), "{twice} s");
 }
+
+/// A nail through a cell between neighbours that draw its heat off ten times as well as bare cells do: its rest never gets to 150 °C
+/// by itself on the short alone, and with nothing hotter in it than its mean it only drained. What the nail heats lights within two seconds,
+/// and a fire goes through the cell in some six: charged full an NMC cell burns out, one charged to two fifths, an iron phosphate and
+/// a titanate cell only drain, and a weak short of 10 Ω warms its place by a few kelvins.
+#[test]
+fn a_nail_lights_a_cell_however_well_its_neighbours_cool_it() {
+    let run = |kind: Chemistry, charge: f64, ohms: f64| {
+        // 18, 43 and 30 J/K an amp-hour, by what the cells of the calorimeters weigh.
+        let holds = match kind {
+            Chemistry::Nmc => 900.0,
+            Chemistry::Lfp => 2_150.0,
+            _ => 1_500.0,
+        };
+        let spec = cell(kind, 50.0);
+        let cold = Thermal {
+            heat_capacity: JoulesPerKelvin::new(holds),
+            adjacent: WattsPerKelvin::new(10.0),
+            cooling: WattsPerKelvin::new(1.0),
+            coolant: Kelvin::new(298.15).unwrap(),
+        };
+        let mut pack = Pack::new(spec.clone(), 5, cold);
+        for c in pack.cells_mut() {
+            c.set_state_of_charge(&spec, charge);
+        }
+        pack.cells_mut()[2].set_short(ohms);
+        let (mut lit, mut through, mut over, mut made, mut stored) = (None, None, 0.0_f64, 0.0, 0.0);
+        for k in 0..240 * 120 {
+            pack.advance(Amps::ZERO, Seconds::new(1.0 / 240.0));
+            let (spot, t) = (pack.spots()[2], f64::from(k) / 240.0);
+            over = over.max(spot.over);
+            lit = lit.or(spot.left.map(|_| t));
+            through = through.or(spot.left.filter(|l| *l <= 0.0).map(|_| t));
+            made += pack.power().heat / 240.0;
+            stored = 0.01 * holds * spot.over;
+        }
+        let kept: f64 = pack.temperatures().iter().map(|t| holds * (t - 298.15)).sum();
+        let peak = pack.temperatures()[2] - 273.15;
+        println!(
+            "{kind:?} at {charge}, {ohms} Ω: lit {lit:?}, through {through:?}, {over:.0} K over, {peak:.0} °C after"
+        );
+        assert!(kept + stored < made && kept + stored > 0.7 * made, "{kept} and {stored} J of {made}");
+        (lit, through, over, pack.reactants()[2].spent(reactions(kind)))
+    };
+    let (lit, through, _, spent) = run(Chemistry::Nmc, 1.0, 0.005);
+    assert!(lit.unwrap() < 2.0 && (3.0..12.0).contains(&(through.unwrap() - lit.unwrap())) && spent > 0.99, "{spent}");
+    for (kind, charge) in [(Chemistry::Nmc, 0.4), (Chemistry::Lfp, 1.0), (Chemistry::Lto, 1.0)] {
+        assert!(run(kind, charge, 0.005).0.is_none(), "{kind:?} at {charge}");
+    }
+    assert!(run(Chemistry::Nmc, 1.0, 10.0).2 < 5.0);
+}
