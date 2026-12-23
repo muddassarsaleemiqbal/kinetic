@@ -29048,3 +29048,17 @@ checked what their geometry does, and the traction lab's cars slide their wheels
   and strikes the runway with its propeller: its trim had not been wound yet. On a day of −40 °C it lands with one cable or the other loose.
 - **The other aircraft keep their servos:** they stand for traffic, and their paths are checked against their sorties.
 - The pilot holds the stick where they want the surface, as if their arm were stiff. Pulley friction is one damping figure, an estimate.
+
+## 1051. The same keys in an order nobody chose (`kn_lab_machines::panel`; plan 1.19's fuzz)
+
+**What.** Beside §1044's sweep, which presses every key once in a fixed order, each station now takes 150 presses
+picked by a seeded counter, three frames apart. Faults then pile on each other the way a player's do: a belt off, a
+thermostat stuck, a tank run dry and a nozzle in the filler, all at once and in any order. After every press the
+panel must still fit and read, and nothing drawn may stand nowhere, because a number that is not a number in a
+machine reaches the picture as a piece with no place, which is worse to look at than a wrong reading.
+
+**What it found.** Nothing, over about 2,000 presses across the benches, in 16 seconds. The seed is written into
+the test, so a failure can be run again exactly.
+
+**Why both sweeps.** The ordered one says which key broke it; the random one finds what only a combination breaks.
+Neither is the network fuzzer, which works at the solver's own level.

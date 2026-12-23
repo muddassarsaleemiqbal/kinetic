@@ -161,3 +161,45 @@ fn every_station_takes_every_key_and_still_reads() {
         }
     }
 }
+
+/// Played clean, at random: the same keys, but in an order nobody chose, so that faults pile on each other the
+/// way a player's do. A seeded counter picks them, so a failure can be run again; each station takes 150 presses
+/// with a few frames between, and the panel must read after every one of them.
+#[test]
+fn stations_take_their_keys_in_any_order() {
+    let mut seed = 0x2545_f491_4f6c_dd1d_u64;
+    let mut next = move || {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        seed
+    };
+    for bench in 1..=6 {
+        let mut lab = run(bench, 2);
+        for station in 0..14 {
+            if station > 0 && !lab.act(Act::NextStation) {
+                break;
+            }
+            lab.build();
+            for press in 0..150 {
+                let pick = usize::try_from(next() % 64).unwrap_or(0);
+                let Some(act) = EVERY.get(pick % EVERY.len()) else { break };
+                lab.act(*act);
+                for _ in 0..3 {
+                    lab.frame();
+                }
+                let l = lines(&lab);
+                assert!(l.len() <= LINES, "bench {bench} station {station} press {press}: {} lines", l.len());
+                for (text, _) in &l {
+                    let bad = text.split_whitespace().any(|w| matches!(w.trim_matches(','), "NaN" | "inf" | "-inf"));
+                    assert!(!bad, "bench {bench} station {station} press {press} on {act:?}: {text}");
+                }
+                // And nothing drawn may stand nowhere: a number that is not a number in a machine reaches the
+                // picture as a piece with no place, which is worse to look at than a wrong reading.
+                let drawn = crate::works::works(&lab, 1e-3);
+                let lost = drawn.iter().any(|b| !b.at.position.is_finite() || !b.at.rotation.is_finite());
+                assert!(!lost, "bench {bench} station {station} press {press} on {act:?}: a piece stands nowhere");
+            }
+        }
+    }
+}
