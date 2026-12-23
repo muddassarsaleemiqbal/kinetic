@@ -8,9 +8,10 @@
 //! as a deck's acceleration does, and then the slower [`LAGS`]. What a gust has over it for that long the ankles, the hips and a step have to take.
 
 use kn_math::{DVec3, det};
+use kn_person_balance::lipm::G;
 use kn_person_balance::water::{BODY_DENSITY, Piece};
 use kn_physics::World;
-use kn_units::{KilogramsPerCubicMeter, Seconds};
+use kn_units::{KilogramsPerCubicMeter, MetersPerSecond, Seconds};
 
 use crate::rig::Person;
 
@@ -19,6 +20,10 @@ use crate::rig::Person;
 pub const COAT: f64 = 1.14;
 /// How long a person takes to lean into a wind that has changed, s (an estimate: a sway or two).
 const LAGS: f64 = 0.3;
+
+/// How much slower a person walks into a wind, over the lean it asks, and the least share of the pace that is left (estimates, §1291: tried between 2 and 4.5; at their own pace all fell against 15 m/s, with 2.5 none does against 17.5).
+const SLOWS: f64 = 2.5;
+const LEAST: f64 = 0.3;
 
 /// What a wind has asked of the lean so far.
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -54,5 +59,11 @@ impl Person {
         braced.leans += (felt - braced.leans) * (1.0 - det::exp(-dt.value() / LAGS));
         self.support.drag += braced.leans;
         all
+    }
+
+    /// The speed walked along `heading` into the wind there is, of `speed` asked for: a body that leans carries its hips ahead of its feet, and the leg behind reaches less far.
+    pub(crate) fn into_wind(&self, heading: DVec3, speed: MetersPerSecond) -> MetersPerSecond {
+        let lean = det::max(self.support.braced.leans.dot(heading), 0.0) / G;
+        MetersPerSecond::new(speed.value() * det::max(1.0 - SLOWS * lean, LEAST))
     }
 }

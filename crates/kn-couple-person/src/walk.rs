@@ -225,6 +225,7 @@ impl Person {
         let wading = self.wading_now(world, ground);
         let speed = wading.map_or(speed, |w| w.pace(heading, speed));
         let speed = self.uphill(world, heading, speed, ground);
+        let speed = self.into_wind(heading, speed);
         if self.walk.is_none() && going && self.gait == Gait::Standing {
             let cadence = wade::cadence(speed, self.layout.build.stature(), wading);
             self.walk = Some(Walk::begun(cadence, going));
