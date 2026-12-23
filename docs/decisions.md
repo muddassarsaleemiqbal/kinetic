@@ -28957,3 +28957,23 @@ without them, the flutter speed of the section below moves by 0.1 %.
 **To watch:** the tunnel's sprung wing (§867), its nose leaded: `Enter` hangs an aileron on its outer panels, 0.4 kg whose weight is 45 mm behind its hinge.
 Left free it shivers at 20 m/s and breaks the wing off at 35; lead ahead of its hinge puts that off to 45; a taut cable, 40 N·m a radian, holds it and
 the wing at 60. A balanced aileron that is free still flutters in the end in Theodorsen's equations too, which is why real ones have both.
+
+## 1049. What the Woschni exponent is worth, measured (follows §1046)
+
+**What I did.** §1046 left one number open: our wall heat uses Woschni's coefficient with a temperature exponent of
+−0.55, the form Heywood prints, where a public implementation uses −0.53, and the paper that would settle it is
+paywalled. Rather than leave it as an unknown, I ran ENG-01's nine points both ways.
+
+| At 8 m/s mean piston speed | −0.55 (ours) | −0.53 |
+| --- | --- | --- |
+| Wall heat, 84 mm pickup | 10.4 % of the fuel | 11.7 % |
+| `η_b`, 50 mm garden single | 26.0 % | 25.5 % |
+| `η_b`, 84 mm pickup | 42.4 % | 41.9 % |
+| `η_b`, 170 mm genset V12 | 44.3 % | 43.8 % |
+
+**What it means.** The exponent moves the wall heat by about an eighth of itself, as the arithmetic says it should,
+and the brake efficiency by about half a point. ENG-01 asks for 24, 40 and 44 % within 3 points, so both forms pass
+it, at all nine points, and the case cannot tell them apart. The engines are not calibrated on this choice.
+
+**So.** The number stays at Heywood's −0.55, the uncertainty is half a point of efficiency rather than the 12 % of
+wall heat it looks like, and anyone who reads SAE 670931 should still write the answer into §1046.
