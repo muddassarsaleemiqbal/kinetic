@@ -104,16 +104,16 @@ impl Person {
             return Posture::default();
         };
         let (target, cop) = self.aim(world, &sw, st, heading, &stance);
-        // A step back's foot carried past its target, away from the stance foot, is lowered where it will come down
+        // A step back's foot carried back past its target is lowered where it will come down
         // rather than pulled back: landing beyond the capture point leaves it between the feet. A step ahead keeps
         // §361's aim, which the push sweeps hold to (§378).
         let ahead = self
             .ankle(world, leg.ankle)
             .zip(self.ankle_velocity(world, leg.ankle))
             .map(|(a, v)| flat(a + (v - self.support.velocity) * LOWERING));
-        let out = (target - flat(st)).normalize_or(DVec3::ZERO);
         let back = (target - flat(st)).dot(heading) < 0.0;
-        let past = back && sw.capture && sw.phase != Phase::Tuck && ahead.is_some_and(|p| (p - target).dot(out) > 0.0);
+        let past =
+            back && sw.capture && sw.phase != Phase::Tuck && ahead.is_some_and(|p| (p - target).dot(heading) < 0.0);
         let here = self.ankle(world, leg.ankle).map(flat);
         let target = match here {
             Some(p) if past && sw.phase == Phase::Lower => p,

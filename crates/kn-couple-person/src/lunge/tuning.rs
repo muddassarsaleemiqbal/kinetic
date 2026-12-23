@@ -103,7 +103,8 @@ const UP: Tuning = Tuning {
     height: 0.964,
     body: [7.74, 0.599],
     pelvis: [9.6, 1.82],
-    lean: [0.877, 2.24],
+    // How fast it changes, by trials (§956): at the search's 2.24 the trunk came upright past its height and one in twelve fell back.
+    lean: [0.877, 1.24],
     trunk: -0.0181,
     legs: [0.0899, 0.281],
     lever: 0.602,

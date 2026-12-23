@@ -31,6 +31,9 @@ const FACES: f64 = 0.35;
 /// The arms' share of the stiffness they hang the body on a rung by, while they reach out to catch it: at 0.15 a head met the floor in one
 /// backward fall in five and at 0.4 the arms folded under the body (trials, §911).
 const ARMS: f64 = 0.25;
+/// How fast a body already on the ground still sinks when it has a fall to catch, m/s (§955): slower, it is down, and the arms stop
+/// reaching. Reaching on toward wherever it slid, they kept it rolling along the floor at 1.4 m/s for good.
+const SINKS: f64 = 0.1;
 /// How far a neck bends to keep the head off the ground, rad: 50°, inside its range forward and back (the reflex is what spares most
 /// people's heads in a fall: Hsiao & Robinovitch 1998).
 const NECK: f64 = 50.0 * core::f64::consts::PI / 180.0;
@@ -131,10 +134,21 @@ impl Person {
         let hands = [Segment::HandLeft, Segment::HandRight].map(|h| self.touches_ground(world, h));
         let touching = feet.iter().chain(&hands).any(|t| *t);
         let first = self.senses.standing.is_none().then(|| {
-            let g = self.ground_height(world, 0);
-            (g, com.y - g)
+            let g = det::min(self.ground_height(world, 0), self.ground_height(world, 1));
+            // The body's own standing height, not its height now: it may be down when it is first read.
+            (g, self.layout.centre_of_mass().y)
         });
+        // The level under the body is read again where it stands on both feet, and where it lies.
+        let level = match self.fall.state() {
+            State::Standing if feet.iter().all(|f| *f) && self.walk.is_none() && !self.is_lunging() => {
+                Some(det::min(self.ground_height(world, 0), self.ground_height(world, 1)))
+            }
+            State::Lying { .. } => self.level_under(world),
+            _ => None,
+        };
         let (ground, standing) = *self.senses.standing.get_or_insert(first.unwrap_or_default());
+        let ground = level.unwrap_or(ground);
+        self.senses.standing = Some((ground, standing));
         let knock = self.senses.velocity.map_or(0.0, |last| (v - last - world.settings().gravity * dt).length());
         self.senses.velocity = Some(v);
         let landed = self.senses.lost_at.is_some() && touching;
@@ -221,6 +235,27 @@ impl Person {
             .map(|(b, _)| b)
     }
 
+    /// The height of what the body lies on, m: the mean of the places it touches, each by its push; none in the air.
+    fn level_under(&self, world: &World) -> Option<f64> {
+        let mut touches = Vec::new();
+        let (mut sum, mut pushes) = (0.0, 0.0);
+        for &b in &self.bodies {
+            touches.clear();
+            world.touches(b, &mut touches);
+            for t in touches.iter().filter(|t| !self.bodies.contains(&t.other)) {
+                let push = det::max(t.force.dot(t.normal) * det::max(t.normal.y, 0.0), 0.0);
+                sum += push * t.at.y;
+                pushes += push;
+            }
+        }
+        (pushes > 0.0).then(|| sum / pushes)
+    }
+
+    /// The height of the ground the person last stood or came to lie on, world, m.
+    pub(crate) fn lies_on(&self) -> f64 {
+        self.senses.standing.map_or(0.0, |(ground, _)| ground)
+    }
+
     /// The way the head lies from the hips on the ground plane, and the trunk's left side, world.
     pub(crate) fn lying_frame(&self, world: &World) -> (DVec3, DVec3) {
         let (Some(pose), Some(spawned)) =
@@ -258,6 +293,13 @@ impl Person {
         touches.iter().any(|t| !self.bodies.contains(&t.other))
     }
 
+    /// Whether the body itself lies on something: its trunk, its head or a thigh, not only its hands, shanks and feet.
+    fn is_down(&self, world: &World) -> bool {
+        [Segment::Pelvis, Segment::Torso, Segment::HeadNeck, Segment::ThighLeft, Segment::ThighRight]
+            .into_iter()
+            .any(|s| self.touches_ground(world, s))
+    }
+
     /// The braced posture: every joint held at rest at the machine's stiffness share and damping ratio, the arms
     /// reaching down and ahead along the fall.
     fn braced(&mut self, world: &World, mode: &Mode) -> Posture {
@@ -267,6 +309,10 @@ impl Person {
             return posture;
         }
         let (_, v) = self.centre_of_mass(world);
+        // Down and falling no farther, there is nothing left to catch.
+        if v.y > -SINKS && self.is_down(world) {
+            return posture;
+        }
         let ahead = DVec3::new(v.x, 0.0, v.z).normalize_or(self.facing());
         let reach = (ahead - DVec3::Y).normalize_or(DVec3::NEG_Y);
         posture.neck = Some((1.0, mode.damping_ratio));

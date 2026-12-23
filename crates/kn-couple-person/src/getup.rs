@@ -8,6 +8,9 @@
 //! hands never moved. Pushed from beside the chest, the body comes up onto its hands and feet, the hips high, the
 //! centre of mass past §4.4's 0.40 of its standing height.
 //!
+//! A body that its arms caught off the ground is let down on them first, the elbows giving (§955): the hands stand close together
+//! under the shoulders then, and neither a push from there nor a chest dropped as both hands left the ground came up straight.
+//!
 //! The palms are laid flat, the fingers ahead: a hand still lying on its edge or folded back is lifted over its place and
 //! set down again, and the arms wait for both hands and a body lying still (§711). Pushed off a folded hand the body
 //! came up skewed and the rise fell.
@@ -45,6 +48,10 @@ const WRIST: f64 = 0.03;
 const CARRIED: f64 = 0.1;
 const OVER: f64 = 0.06;
 const LEVEL: f64 = 0.8;
+/// How high over its wrist a shoulder is with the chest still off the ground, m, and how far over where it is each hand is
+/// aimed to let the chest down, the elbows giving out to the sides, m (estimates, §955).
+const HELD_UP: f64 = 0.2;
+const LETS_DOWN: f64 = 0.12;
 /// The shoulders, elbows and wrists, left then right.
 const ARMS: [(Joint, Joint, Joint, f64); 2] = [
     (Joint::ShoulderLeft, Joint::ElbowLeft, Joint::WristLeft, 1.0),
@@ -62,6 +69,23 @@ impl Person {
                 *o = q;
             }
         };
+        if t <= 0.0 && self.on_their_arms(world) {
+            for (shoulder, elbow, wrist, side) in ARMS {
+                let Some(hand) = self.anchor(world, wrist) else { continue };
+                set(wrist, self.palm_flat(world, wrist, ahead, side));
+                let up = DVec3::Y * LETS_DOWN;
+                if let Some((q_s, q_e)) = self.arm_to(
+                    world,
+                    (shoulder, elbow, wrist),
+                    hand + up,
+                    flat(left * side).normalize_or(DVec3::ZERO) + DVec3::Y,
+                ) {
+                    set(shoulder, Some(q_s));
+                    set(elbow, Some(q_e));
+                }
+            }
+            return posture;
+        }
         if t < PLACING {
             for (shoulder, elbow, wrist, side) in ARMS {
                 let out = flat(left * side).normalize_or(DVec3::ZERO);
@@ -88,6 +112,13 @@ impl Person {
         posture
     }
 
+    /// Whether the arms the body was caught on still hold its chest up off the ground.
+    fn on_their_arms(&self, world: &World) -> bool {
+        ARMS.into_iter().all(|(shoulder, _, wrist, _)| {
+            self.anchor(world, shoulder).zip(self.anchor(world, wrist)).is_some_and(|(s, w)| s.y - w.y > HELD_UP)
+        })
+    }
+
     /// The offset of `wrist` that lays its hand flat on the ground, the palm down and the fingers `ahead`, on the left
     /// (`side` +1) or the right (−1).
     fn palm_flat(&self, world: &World, wrist: Joint, ahead: DVec3, side: f64) -> Option<DQuat> {
@@ -105,12 +136,15 @@ impl Person {
 
     /// Where the hand of `shoulder` is placed for the push, its wrist's, the body's side toward `out`.
     fn palm_place(&self, world: &World, shoulder: Joint, ahead: DVec3, out: DVec3) -> Option<DVec3> {
-        Some(flat(self.anchor(world, shoulder)?) + out * OUT - ahead * BACK + DVec3::Y * WRIST)
+        Some(flat(self.anchor(world, shoulder)?) + out * OUT - ahead * BACK + DVec3::Y * (self.lies_on() + WRIST))
     }
 
     /// The time into the push-up a step of the world after `t`, run slow while the push waits for the hands ([`SETTLES`]).
     pub(crate) fn push_up_time(&self, world: &World, t: f64, ahead: DVec3, left: DVec3) -> f64 {
         let dt = world.settings().step.value();
+        if t <= 0.0 && self.on_their_arms(world) {
+            return 0.0;
+        }
         if !(PLACING - SETTLES..PLACING).contains(&t) {
             return t + dt;
         }

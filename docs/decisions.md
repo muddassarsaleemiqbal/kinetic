@@ -28453,3 +28453,42 @@ stalls or runs back is drawn where it really stands. §1040 is the same lesson f
 turn over the jack's whole 150 mm stroke. Nothing here feeds the physics.
 
 **Left out.** No beam of light, no cable from the plug to the rings, and the turntable's drive is not drawn.
+
+## 955. A person who has fallen gets up wherever they lie (`person-body-balance.md` §4.4, PER-02 (c)) (2026-12-23)
+
+**Context.** Two faults. Pushed over on a level mat, 28 of 96 did not stand again at the first try, against 1 before §911 gave the
+reaching arms and the neck the strength to save the head. And nobody at all got up
+from ground 15 cm or more below where they first stood: off a kerb, down a stair, or anywhere the ground was not at height nought.
+
+**The arms stop reaching once the body is down.** They reach along the fall, read from the body's speed. A body already on the floor
+that still slid or rolled was pushed on by its own arms: it rolled along the floor at 1.4 m/s and never lay still. Now, once its trunk,
+head or a thigh touches and it sinks no faster than 0.1 m/s, there is nothing left to catch, and the arms and the neck keep only the
+braced fall's stiffness. No more heads strike for it: 2 of 48 forward falls on bare concrete and 21 of 48 backward, before and after.
+
+**A body caught on its arms is let down first.** The hands stand close under the shoulders then. Lifted to be placed, they dropped the
+chest 0.4 m, and it came up askew. The elbows give over the hands until the shoulders are 0.2 m over the wrists, and only then are the
+hands placed. Of 144 forward falls 135 then stood at the first try, 127 without it.
+
+**The ground is read where the body lies.** The fall machine kept the level of the ground first stood on, and the push-up put the
+hands at 3 cm over height nought. Both now go by one level: read again under the feet whenever both stand, and where the body lies as the
+mean of what it touches, each by its push. The standing height it is measured against is the body's own, not its height when first read.
+
+**What it gives.** `gets_up_on_lower_ground`: six falls, 0.25 to 0.6 m down, stand on the lower floor. Of 96 random ones 83 stand at
+the first try 0.3 m down and 87 at 1 m. Five of the rest stayed lying at 0.3 m, most likely put out by the hard deck they struck first.
+
+**Tried and left.** Hands spread wider as they reach get as many up, but the arms then catch less: 14 of 48 forward falls struck their head
+hard, against 2. Pushing straight up from the caught arms leaves the hands too close together, and the body falls aside.
+
+## 956. The trunk comes upright more slowly as a person rises, and a step back goes back (§539, §361) (2026-12-23)
+
+**Context.** Every one of the 13 in 144 who still fell had stood up, and toppled backward a second or two later.
+
+**Decision.** `UP`'s lean changes at 1.24 rad/s instead of the search's 2.24. At 2.24 the trunk came upright past its height, the hips
+went forward against it, and the capture point ended behind the heels. Of 192 other falls 190 now stand, against 176: 186 at 1.64, 178 at
+0.94. The rest of the search's numbers stay.
+
+And a capture step back counts as past its target only when the foot is past it backward. It was measured along the line from the stance
+foot to the target, which for a short step points mostly to the side: a foot a little wide of its place was let go on wherever it flew,
+which was ahead, while the body fell back. That is a plain mistake; on its own it saved no more falls.
+
+**Check.** 96 of 96 random falls on level ground stand at the first try, 48 forward and 48 backward.

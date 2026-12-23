@@ -204,3 +204,50 @@ fn a_fall_forward_lies_face_down_and_one_backward_face_up() {
         assert!(if up { facing > 0.7 } else { facing < -0.7 }, "{impulse} N·s: {facing}");
     }
 }
+
+/// The deck under them gone as they are pushed over, the person falls on ground lower than they stood on and gets up
+/// there (`docs/decisions.md` §955): how high they are is judged by the ground they lie on.
+#[test]
+fn gets_up_on_lower_ground() {
+    for (drop, ahead) in [(0.3, 230.0), (0.5, 250.0), (0.6, 220.0), (0.4, -230.0), (0.25, -250.0), (0.5, -215.0)] {
+        let mut world = World::new(Settings::default());
+        let at = Pose::at(DVec3::ZERO);
+        let mut person = Person::spawn(&mut world, Layout::standing(Build::REFERENCE), at, DVec3::Y, 1).expect("spawn");
+        let sole =
+            person.ankles(&world).expect("ankles").y - person.layout().joint(Joint::AnkleLeft).expect("ankle").anchor.y;
+        // On a mat, so that no blow to the head keeps them down.
+        let material = Material { friction: 0.7, youngs_modulus: Pascals::new(5e6), ..Material::CONCRETE };
+        let deck = Shape::cuboid(DVec3::new(20.0, 0.2, 20.0));
+        let deck = world.add_body(&BodyDesc::fixed(deck, material, Pose::at(DVec3::Y * (sole - 0.1)))).expect("deck");
+        let floor = Shape::cuboid(DVec3::new(20.0, 1.0, 20.0));
+        let floor_at = Pose::at(DVec3::Y * (sole - drop - 0.5));
+        world.add_body(&BodyDesc::fixed(floor, material, floor_at)).expect("floor");
+        let step = |person: &mut Person, world: &mut World| {
+            let posture = person.balance_posture(world, DVec3::X);
+            person.hold(world, &posture);
+            world.step();
+            person.fall_state()
+        };
+        for _ in 0..120 {
+            step(&mut person, &mut world);
+        }
+        let pelvis = person.body(Segment::Pelvis).expect("pelvis");
+        let on = world.pose(pelvis).expect("pose").position;
+        world.apply_force(pelvis, DVec3::X * ahead * 240.0, on);
+        let mut states = vec![step(&mut person, &mut world)];
+        for n in 0..(8 * 240) {
+            if n == 60 {
+                assert!(world.remove_body(deck));
+            }
+            let state = step(&mut person, &mut world);
+            if states.last() != Some(&state) {
+                states.push(state);
+            }
+        }
+        let (c, _) = person.centre_of_mass(&world);
+        eprintln!("{drop} m down, {ahead} N·s: {states:?}, centre {:.2} m over the floor", c.y - sole + drop);
+        assert!(states.contains(&State::Falling), "{drop} {ahead}");
+        assert_eq!(states.last(), Some(&State::Standing), "{drop} {ahead}: {states:?}");
+        assert!(c.y - sole + drop > 0.85, "{drop} {ahead}");
+    }
+}
