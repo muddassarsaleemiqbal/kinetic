@@ -49,6 +49,7 @@ pub mod intake;
 mod jump;
 mod load_limiter;
 pub mod lube;
+mod nozzle;
 mod pack_box;
 mod pto_shaft;
 mod raw_water;
@@ -88,6 +89,7 @@ pub use service::Service;
 pub use tank_air::{Outside, TankAir};
 pub use water_jet::{Thrown, WaterJet};
 
+pub use nozzle::{Neck, Nozzle, NozzleSpec, Pouring};
 pub use ups::{Ups, UpsReading, UpsSpec, UpsState};
 pub use weigher::{Weigher, WeigherSpec, Weighing};
 pub use wet_air::{Crossed, WetAir};

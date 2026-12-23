@@ -28492,3 +28492,28 @@ foot to the target, which for a short step points mostly to the side: a foot a l
 which was ahead, while the body fell back. That is a plain mistake; on its own it saved no more falls.
 
 **Check.** 96 of 96 random falls on level ground stand at the first try, 48 forward and 48 backward.
+
+## 1042. A filling nozzle that shuts itself off (`kn_couple_machines::nozzle`; catalogue `fuel_nozzle`)
+
+**Context.** Machines run out of fuel (§877) and nothing could fill them. A nozzle is not a tap: it shuts itself off,
+and when it shuts off early it is one of the small daily annoyances a player would know at once.
+
+**Choice.** The filler neck does the work. What the neck swallows is a sharp-edged entry's flow under the head
+standing in it, `0.62 · A · √(2gh)`; what the nozzle pours over that backs up the neck as a column. The sensing port
+is a spout's width above the neck's foot, and once the column covers it for an eighth of a second the latch drops.
+That one rule gives both behaviours: a nozzle matched to its neck runs until the tank's own liquid comes up under the
+foot, and a nozzle pouring faster than the neck swallows shuts off in half a second with the tank empty.
+
+**What came of it.** A 60 L/min diesel nozzle in a machine's 50 mm neck puts in 18 L and shuts off with the tank's
+liquid 8 mm under the neck's foot, the column standing the 35 mm of head that flow needs. The same neck narrowed to a
+car's 25 mm, with a truck lane's 130 L/min nozzle in it, shuts off in a third of a second with 0.4 L in, and does the
+same on the next squeeze. A lever held open past the shut-off fills the neck to its mouth and spills the rest.
+
+**Spouts.** A nozzle only enters a mouth its spout passes: 21 mm petrol, 25 mm diesel, 38 mm high-flow, 19 mm urea.
+Those are the sizes the catalogue names for ISO 9158, ISO 9159 and ISO 22241 spouts, kept here as **estimates**,
+since they are what those standards are commonly quoted for rather than read off the standards.
+
+**Estimates.** The latch's eighth of a second and its drying twice as fast; the port a spout's width up the neck.
+
+**Left out.** No vapour recovery, no hose or dispenser, no static bonding, and nothing yet pours the wrong fuel into
+a mouth that takes it.
