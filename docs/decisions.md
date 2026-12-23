@@ -31417,3 +31417,40 @@ through 1 km by 9 m on the mean and half as much again in midstream. The bench r
 at the chart's own reading point beside it, goes slack at high and low water (0.003 m/s at least, 0.01 at the high), and on
 neaps runs 0.95 m/s. That is the sort of stream a narrow mouth really runs, and the mouth now beats the coast's general
 flow there, as the law is meant to. The panel reads it out.
+
+
+
+---
+
+## 1244. A body is drawn as its lab says it is now (`docs/design/look-stability.md`, MS-11, MS-12) (2026-12-23)
+
+**What was wrong.** A lab says of each body where it is and what it is, its shape and its paint, at every beat. The stage
+(`kn_shell::Cast`) moved it at every beat and asked what it was only once, when it came on. So a part whose shape changed was
+drawn as it first was, at the place of what it had become. The disc mower's field, 26 rows that go by under its bar, showed the
+first beat's grass for ever, and a strip of stubble hung in the air where tall grass had stood; the chainsaw's cut never got
+deeper; and where a part in the middle of a list came or went (a kerf, a flying chip, a burnt bulb), every part after it was
+drawn as its neighbour.
+
+**The decision.** The stage keeps what was said of a body when it was dressed, and dresses it again, in its place, when something
+else is said. The entity stays (MS-11). One that only changes its paint goes on its way; one with another shape is drawn where it
+is, not blended on its way from where the other was, since a short thing half way from a tall thing's middle hangs in the air.
+What a lab says only for the first time (a traction prop's colour, which fades from beat to beat and is painted on its own) it
+says as `Once`.
+
+**What a lab must still do.** Every new shape is a new mesh, kept as long as the lab is open. So a thing that grows or shrinks
+from beat to beat is one shape, scaled, or wears a mesh of its own; a body dressed again 240 times is said in the log. The mower's
+rows and the saw's cut are scaled now, each row keeps its own parts from where it comes into sight to where it goes out of it, and a
+test holds every machine of benches 1 to 4 to at most four shapes a part, whatever is asked of it.
+
+---
+
+## 1245. Views and readings that hid what they are about (`docs/design/rendering.md`) (2026-12-23)
+
+- **The machines lab looks a little higher**, so that the readings at the top of the picture lie over the sky and not over the engine.
+- **The damage lab's nuts** are seen from two metres, not from where the whole frame fits; its crash into a post from before the car's
+  corner, where the bumper's bend and the rail that folds can be seen. The bumper lies against the post for two thirds of its width.
+- **Letters the interface's font lacks** are spelt: λ as lambda, ₂ as 2, ½, ≈, ≥ and arrows, which were question marks.
+- **The mower starts from a headland** cut before, and its bar stands behind the row's own blocks, where it can be seen.
+- **The crash into a post is three benches more for the flicker film**: middle, rail and corner.
+- **The weather lab's benches 2 to 4** are looked at from near by: the yard, the site and the stands lay behind the readings, a
+  thumb's width across. The readings' letters are smaller where there are more than sixteen lines of them.

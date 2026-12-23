@@ -43,7 +43,7 @@ pub mod works;
 
 pub use beat::{BEAT, Before, Leap, Moment};
 pub use boot::Steady;
-pub use cast::{Actor, Cast, Dress, Paint, Roll, Wardrobe};
+pub use cast::{Actor, Cast, Dress, Once, Paint, Roll, Wardrobe};
 pub use haze::{Haze, SMOKE, Wisp};
 pub use kn_agent::{Bench, round};
 pub use lab::LabPlugin;

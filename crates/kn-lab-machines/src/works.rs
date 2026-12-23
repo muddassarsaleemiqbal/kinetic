@@ -47,6 +47,9 @@ const LOAD: Paint = Paint { rgb: [196, 120, 44], metal: false };
 const GLASS: Paint = Paint { rgb: [150, 178, 190], metal: true };
 const WOOD: Paint = Paint { rgb: [150, 108, 66], metal: false };
 
+/// A row of a field that goes out of sight comes in again ahead, and is not drawn on its way there.
+const LEAP: Leap = Leap(1.0);
+
 /// A piece of the works, by its place in their list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct Piece(usize);
@@ -58,7 +61,7 @@ pub(crate) fn show(lab: Res<Lab>, clock: Res<Time<Virtual>>, mut cast: Cast<Piec
     cast.show(bodies, |(shape, paint), wardrobe| {
         // Their bars say how they turn, and go when they turn too fast; a drum's own mark would not.
         let mesh = wardrobe.shape(shape);
-        Some(Dress { mesh, paint: wardrobe.paint(paint), mark: None, leap: Leap::default() })
+        Some(Dress { mesh, paint: wardrobe.paint(paint), mark: None, leap: LEAP })
     });
 }
 

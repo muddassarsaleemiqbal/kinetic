@@ -18,7 +18,7 @@ use kn_units::{KilogramsPerCubicMeter, Meters, Pascals, Seconds};
 const DT: f64 = 1.0 / 240.0;
 /// Its frame without its counterweight, and the counterweight: each its size, m, mass, kg, and middle from under the front axle.
 const FRAME: (DVec3, f64, DVec3) = (DVec3::new(1.9, 0.5, 1.05), 1_250.0, DVec3::new(-0.95, 0.55, 0.0));
-const COUNTER: (DVec3, f64, DVec3) = (DVec3::new(0.45, 0.75, 1.05), 1_500.0, DVec3::new(-1.95, 0.78, 0.0));
+const COUNTER: (DVec3, f64, DVec3) = (DVec3::new(0.45, 0.75, 1.03), 1_500.0, DVec3::new(-1.95, 0.78, 0.0));
 /// The wheels: radius and width, m, mass, kg, and how far either side they stand; the front ones, then the rear; and the wheelbase.
 const WHEELS: [(f64, f64, f64, f64); 2] = [(0.33, 0.20, 75.0, 0.48), (0.25, 0.15, 40.0, 0.45)];
 const BASE: f64 = 1.62;

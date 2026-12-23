@@ -194,7 +194,11 @@ impl CrashRig {
         });
         let mut line = vec![ends[0] - DVec3::Z * (HALF - RAILS), ends[0], ends[1], ends[1] + DVec3::Z * (HALF - RAILS)];
         match met {
-            Some(s) if bend > 0.0 => line.insert(2, DVec3::new(TIP - bend, low, s)),
+            Some(s) if bend > 0.0 => {
+                // It lies against the post for two thirds of its width.
+                let half = (0.67 * POST.0).min(0.5 * bend);
+                line.splice(2..2, [s - half, s + half].map(|z| DVec3::new(TIP - bend, low, z)));
+            }
             Some(s) if s.abs() > RAILS => {
                 let k = if s > 0.0 { 3 } else { 0 };
                 if let Some(end) = line.get_mut(k) {

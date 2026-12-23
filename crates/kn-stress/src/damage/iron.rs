@@ -16,7 +16,7 @@ const FRAME: f64 = 1.0 / 60.0;
 const ARM: f64 = 0.5;
 const SECTION: (f64, f64) = (0.040, 0.030);
 /// How fast the push on an arm grows, as a share of what its elastic root would break at a second, and the greatest push, over that.
-const GROWS: f64 = 0.06;
+const GROWS: f64 = 0.1;
 /// The jacks' oil, N·s/m.
 const OIL: f64 = 300.0;
 /// How high the arms stand, m, and where along the post.

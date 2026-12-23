@@ -11,13 +11,17 @@ use kn_units::Meters;
 use super::{Turns, motor};
 
 /// Where its bar lies, m before the row, and how many rows of the field are seen ahead of it and behind.
-const LIES: f64 = 1.6;
-const SEEN: (usize, usize) = (16, 26);
+pub(super) const LIES: f64 = -0.2;
+const SEEN: (usize, usize) = (10, 16);
+/// Where the row's own blocks stand: farther from the middle than this, and nearer the eye, m.
+const CLEAR: (f64, f64) = (0.95, 0.3);
 /// How high the grass stands, the stubble and the swath.
 const TALL: f64 = 0.5;
 const STUBBLE: f64 = 0.05;
 const SWATH: f64 = 0.2;
-const GRASS: Paint = Paint { rgb: [74, 128, 46], metal: false };
+/// How deep it all stands in the ground.
+const ROOTS: f64 = 0.03;
+pub(super) const GRASS: Paint = Paint { rgb: [74, 128, 46], metal: false };
 const CUT: Paint = Paint { rgb: [150, 158, 84], metal: false };
 const LAID: Paint = Paint { rgb: [112, 146, 62], metal: false };
 const ROCK: Paint = Paint { rgb: [138, 134, 126], metal: false };
@@ -48,43 +52,52 @@ pub(super) fn show(out: &mut Works, m: &Mowing, turns: &Turns) {
             out.blade((edge - spec.blade.value(), far, 0.048), IRON, &hub, Spin { angle, ..spin });
         }
     }
+    field(out, m, place);
+    for (off, n, across) in m.stones().filter(|(off, ..)| *off < ROW * index(SEEN.0)) {
+        let shape = Shape::Sphere { radius: Meters::new(0.5 * across) };
+        out.put(shape, ROCK, Placed::at(DVec3::new(place(n), 0.5 * across, LIES - 0.15 - off)));
+    }
+}
+
+/// The strip of field round the bar. Each row of it keeps its own pieces from where it comes into sight until it goes out of it, and is then the
+/// next one ahead; what is cut of it is scaled down, since a piece never changes its shape.
+fn field(out: &mut Works, m: &Mowing, place: impl Fn(usize) -> f64) {
+    let (pitch, count) = (m.bar().spec().pitch.value(), m.bar().discs().len());
     let (gone, rows) = m.field();
     let into = gone - ROW * (gone / ROW).floor();
     let (ahead, behind) = SEEN;
-    let (mut put, step) = (
-        |size: DVec3, paint, x: f64, z: f64| {
-            out.put(Shape::cuboid(size), paint, Placed::at(DVec3::new(x, 0.5 * size.y, z)));
-        },
-        0.96 * ROW,
-    );
-    for k in 0..ahead {
-        let z = LIES - 0.15 - ROW * index(k) - (ROW - into);
-        for n in 0..count {
-            put(DVec3::new(0.94 * pitch, TALL, step), GRASS, place(n), z);
-        }
+    let seen = ahead + behind;
+    let mut under = 0;
+    while ROW * index(under + 1) <= gone {
+        under += 1;
     }
-    for k in 0..behind {
-        let row = rows.len().checked_sub(k + 1).and_then(|r| rows.get(r));
-        let z = LIES + 0.15 + ROW * index(k) + into;
+    for slot in 0..seen {
+        // How many rows behind the one under the bar the row in this place is; `behind` and more are ahead of it.
+        let back = (under + seen - slot) % seen;
+        let row = rows.len().checked_sub(back + 1).and_then(|r| rows.get(r));
+        let z = match back {
+            // The one under the bar still stands before it, as far as it does.
+            0 => LIES - 0.15 + into,
+            _ if back < behind => LIES + 0.15 + ROW * index(back - 1) + into,
+            _ => LIES - 0.15 - ROW * index(seen - back) + into,
+        };
         for n in 0..count {
-            let left = row.and_then(|r| r.get(n)).copied().unwrap_or(1.0);
-            // In quarters, so that few shapes are drawn.
+            // In quarters, so that a leaf's change is not seen as a shiver. It starts from the headland, cut before.
+            let left = if back < behind { row.map_or(0.0, |r| r.get(n).copied().unwrap_or(1.0)) } else { 1.0 };
             let stands = (4.0 * left).round() / 4.0;
+            // What stands before the row's own blocks would run through them.
+            let clear = if z > CLEAR.1 && place(n).abs() > CLEAR.0 { 0.0 } else { 1.0 };
             // Its swath boards throw what it cuts in from both sides.
             let (height, paint) = if n > 1 && n + 2 < count { (SWATH, LAID) } else { (STUBBLE, CUT) };
-            if stands >= 1.0 {
-                put(DVec3::new(0.94 * pitch, TALL, step), GRASS, place(n), z);
-                continue;
-            }
-            put(DVec3::new(0.94 * pitch, height, step), paint, place(n), z);
-            if stands > 0.0 {
-                put(DVec3::new(stands * pitch, TALL, step), GRASS, place(n), z);
-            }
+            let mut put = |size: DVec3, paint, [wide, there]: [f64; 2]| {
+                // It stands in the ground, not on it, so that no foot of it lies in one plane with a foot of the row's.
+                let sunk = size + DVec3::Y * ROOTS;
+                let at = Placed::at(DVec3::new(place(n), 0.5 * sunk.y * there - ROOTS, z));
+                out.put(Shape::cuboid(sunk), paint, at.scaled(DVec3::new(wide, there, there).as_vec3()));
+            };
+            put(DVec3::new(0.94 * pitch, TALL, 0.96 * ROW), GRASS, [stands, if stands > 0.0 { clear } else { 0.0 }]);
+            put(DVec3::new(0.92 * pitch, height, 0.94 * ROW), paint, [1.0, if stands < 1.0 { clear } else { 0.0 }]);
         }
-    }
-    for (off, n, across) in m.stones().filter(|(off, ..)| *off < ROW * index(ahead)) {
-        let shape = Shape::Sphere { radius: Meters::new(0.5 * across) };
-        out.put(shape, ROCK, Placed::at(DVec3::new(place(n), 0.5 * across, LIES - 0.15 - off)));
     }
 }
 

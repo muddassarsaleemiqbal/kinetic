@@ -2,7 +2,7 @@
 //! written out in plain characters, and a number that rounds to zero shown without its sign.
 
 /// The characters the font lacks that readings use, each with what it is written as.
-const SPELT: [(&str, &str); 15] = [
+const SPELT: [(&str, &str); 23] = [
     (" °C", " C"),
     ("°C", " C"),
     ("°", " deg"),
@@ -18,6 +18,14 @@ const SPELT: [(&str, &str); 15] = [
     ("μ", "u"),
     ("±", "+/-"),
     ("≤", "<="),
+    ("≥", ">="),
+    ("≈", "about "),
+    ("λ", "lambda"),
+    ("₂", "2"),
+    ("½", " 1/2"),
+    ("→", "->"),
+    ("’", "'"),
+    ("…", "..."),
 ];
 
 /// `s` spelt in the characters the interface's font has (the table above), any other character outside ASCII as `?`,

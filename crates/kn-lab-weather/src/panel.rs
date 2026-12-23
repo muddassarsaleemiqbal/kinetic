@@ -121,13 +121,23 @@ fn budget_lines(lab: &Lab, weather: [f64; 2]) -> Vec<(String, Color)> {
     out
 }
 
+/// How large the letters of `out` are: smaller where it is long, so that it does not cover what it is about.
+fn letters(out: &[(String, Color)]) -> FontSize {
+    let rows: usize = out.iter().map(|(line, _)| 1 + line.len() / 105).sum();
+    FontSize::Px(match rows {
+        0..=16 => 14.0,
+        17..=22 => 12.0,
+        _ => 10.5,
+    })
+}
+
 /// Rewrites the panel from the last frames; F3 shows and hides it.
 pub(crate) fn refresh(
     keys: Res<ButtonInput<KeyCode>>,
     lab: Res<Lab>,
     look: Res<MapLook>,
     mut panel: Query<&mut Visibility, With<Panel>>,
-    mut lines: Query<(&PanelLine, &mut TextSpan, &mut TextColor)>,
+    mut lines: Query<(&PanelLine, &mut TextSpan, &mut TextColor, &mut TextFont)>,
 ) {
     if keys.just_pressed(KeyCode::F3) {
         for mut v in &mut panel {
@@ -171,7 +181,11 @@ pub(crate) fn refresh(
         out.push((format!("{line}\n"), PLAIN));
     }
     out.push((format!("1-6 bench  {}T skip  Space hold  V colours  R rebuild  F3", own_keys(lab.bench)), PLAIN));
-    for (line, mut span, mut colour) in &mut lines {
+    let size = letters(&out);
+    for (line, mut span, mut colour, mut font) in &mut lines {
+        if font.font_size != size {
+            font.font_size = size;
+        }
         let (text, c) = out.get(line.0).cloned().unwrap_or_default();
         span.0 = kn_shell::text::ascii(&text);
         colour.0 = c;

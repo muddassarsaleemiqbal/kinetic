@@ -63,6 +63,7 @@ const ROPE: f64 = 0.03;
 const SHOWS: f32 = 6.0;
 
 /// What a thing is drawn from.
+#[derive(Clone, Copy, Debug, PartialEq)]
 enum Look {
     Solid(Shape, Paint),
     /// A disc that lets this share of what is behind it be covered, and its colour.

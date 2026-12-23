@@ -8,7 +8,7 @@ use kn_shell::camera::Flyer;
 use kn_shell::draw::flat_mesh;
 use kn_shell::{Cast, Paint, Placed};
 
-use kn_stress::damage::Part;
+use kn_stress::damage::{Against, Part, Station};
 use kn_units::Meters;
 
 use crate::sim::{Lab, Rig};
@@ -94,11 +94,15 @@ impl Floor {
 #[derive(Resource, Default)]
 pub(crate) struct Skins(Vec<(BodyId, Vec<[DVec3; 3]>)>);
 
-/// What a bench says to look at, and how wide, m, where its own bodies do not say it: a door whose one body fills the picture, and a line of poles that span a hundred metres for the one that is hit.
-fn framed(rig: &Rig) -> Option<(DVec3, f64)> {
-    match rig {
-        Rig::Shutter(_) => Some((DVec3::new(0.0, 2.0, 0.0), 11.0)),
-        Rig::Pole(_) => Some((DVec3::new(3.0, 3.5, 0.0), 26.0)),
+/// Where a bench says to look from, and at what, where its own bodies do not say it: a door whose one body fills the picture, a line of poles that
+/// span a hundred metres for the one that is hit, nuts as wide as a hand in a frame three metres high, and a post that is seen from before the car.
+fn framed(lab: &Lab) -> Option<(DVec3, DVec3)> {
+    let across = |middle: DVec3, size: f64| Some((middle + DVec3::new(0.0, 0.45 * size, 0.9 * size), middle));
+    match &lab.rig {
+        Rig::Shutter(_) => across(DVec3::new(0.0, 2.0, 0.0), 11.0),
+        Rig::Pole(_) => across(DVec3::new(3.0, 3.5, 0.0), 26.0),
+        Rig::Machine(machine) if machine.station == Station::Seizing => across(DVec3::new(0.1, 1.5, 0.0), 2.0),
+        Rig::Crash(_) if lab.against != Against::Wall => Some((DVec3::new(9.0, 3.6, 5.5), DVec3::new(4.0, 0.9, 0.0))),
         _ => None,
     }
 }
@@ -136,8 +140,8 @@ pub(crate) fn frame(
         let on = DVec3::X * (speed * (begins + 0.05));
         (lo, hi) = (lo + on, hi + on);
     }
-    if let (Some((middle, size)), Ok(mut flyer)) = (framed(&lab.rig), camera.single_mut()) {
-        flyer.aim(middle + DVec3::new(0.0, 0.45 * size, 0.9 * size), middle);
+    if let (Some((eye, middle)), Ok(mut flyer)) = (framed(&lab), camera.single_mut()) {
+        flyer.aim(eye, middle);
     } else if lo.x <= hi.x
         && let Ok(mut flyer) = camera.single_mut()
     {

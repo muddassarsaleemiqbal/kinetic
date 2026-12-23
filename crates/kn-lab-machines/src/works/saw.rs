@@ -38,12 +38,12 @@ pub(super) fn show(out: &mut Works, saw: &Chainsaw, turns: &Turns) {
     // The log sits on the floor; the bar lies on its top face and goes down into it as the cut deepens.
     let log = DVec3::new(BIG * (ALONG + 0.5 * LOG.x), BIG * 0.5 * LOG.y, BEHIND - BIG * 0.5 * LOG.z);
     out.put(Shape::cuboid(BIG * LOG), WOOD, Placed::at(log));
-    // The cut it has made, drawn on the log's near face.
-    if r.cut.0 > 1e-3 {
-        let deepened = BIG * r.cut.0;
-        let slot = DVec3::new(log.x, BIG * LOG.y - 0.5 * deepened, BEHIND + 0.01);
-        out.put(Shape::cuboid(DVec3::new(BIG * LOG.x, deepened, 0.01)), KERF, Placed::at(slot));
-    }
+    // The cut it has made, drawn on the log's near face: a slot as deep as the log, scaled to how deep it is.
+    let share = (r.cut.0 / LOG.y).clamp(0.0, 1.0);
+    let slot = Placed::at(DVec3::new(log.x, BIG * LOG.y * (1.0 - 0.5 * share), BEHIND + 0.01));
+    let there = if r.cut.0 > 1e-3 { 1.0 } else { 0.0 };
+    let shape = Shape::cuboid(DVec3::new(BIG * LOG.x, BIG * LOG.y, 0.01));
+    out.put(shape, KERF, slot.scaled(DVec3::new(there, share * there, there).as_vec3()));
     let front = BEHIND + BIG * PLANE;
     let top = BIG * (LOG.y + 0.5 * deep) - BIG * r.cut.0;
     let hand = DVec3::new(-BIG * 0.3, top + BIG * 0.2, front);
@@ -74,8 +74,7 @@ pub(super) fn show(out: &mut Works, saw: &Chainsaw, turns: &Turns) {
         BIG * 0.020,
     );
     // The chips the cutters throw out of the kerf, while they are cutting.
-    if r.cutting && r.chain > 1.0 {
-        let chip = turn(sprocket_at + BIG * DVec3::new(0.1, -0.5 * deep, 0.06));
-        out.put(Shape::cuboid(BIG * DVec3::new(0.10, 0.015, 0.03)), RUBBER, Placed::at(chip).turned(up));
-    }
+    let there = if r.cutting && r.chain > 1.0 { 1.0 } else { 0.0 };
+    let chip = Placed::at(turn(sprocket_at + BIG * DVec3::new(0.1, -0.5 * deep, 0.06))).turned(up);
+    out.put(Shape::cuboid(BIG * DVec3::new(0.10, 0.015, 0.03)), RUBBER, chip.scaled(DVec3::splat(there).as_vec3()));
 }

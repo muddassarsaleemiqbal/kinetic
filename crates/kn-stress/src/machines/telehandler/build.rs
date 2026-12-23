@@ -13,7 +13,7 @@ use super::{DT, G, Levers, Telehandler};
 /// A box: its size, m, its mass, kg, and its middle, m, from the ground under its front axle.
 type Boxed = (DVec3, f64, DVec3);
 const FRAME: Boxed = (DVec3::new(4.2, 0.7, 1.0), 6_300.0, DVec3::new(-1.6, 0.95, 0.0));
-const COUNTER: Boxed = (DVec3::new(0.4, 0.8, 2.0), 1_200.0, DVec3::new(-3.8, 1.0, 0.0));
+const COUNTER: Boxed = (DVec3::new(0.4, 0.84, 2.0), 1_200.0, DVec3::new(-3.8, 1.0, 0.0));
 /// An axle's beam, and its wheels: radius, width and mass, and how far either side they stand; and the wheelbase.
 const BEAM: (DVec3, f64) = (DVec3::new(0.3, 0.3, 1.3), 600.0);
 pub(super) const WHEEL: (f64, f64, f64) = (0.59, 0.46, 160.0);

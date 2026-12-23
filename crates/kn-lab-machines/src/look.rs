@@ -569,9 +569,9 @@ pub(crate) fn draw(
         commands.spawn((Drawn, Mark(k), bar, mark(&wheel(x, 0.0), 1.0)));
     }
     if let Ok(mut flyer) = camera.single_mut() {
-        // The works stand behind the row, up to a crane's height.
+        // The works stand behind the row, up to a crane's height, and under the readings at the picture's top.
         let span = f64::from(width.clamp(5.0, 60.0));
-        flyer.aim(DVec3::new(0.0, 0.8 + 0.36 * span, 0.9 * span), DVec3::new(0.0, 0.8, -1.0));
+        flyer.aim(DVec3::new(0.0, 0.8 + 0.36 * span, 0.9 * span), DVec3::new(0.0, 1.5, -1.0));
     }
     lab.drawn = true;
 }

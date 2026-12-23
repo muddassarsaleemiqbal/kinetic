@@ -10,6 +10,12 @@ use crate::sim::{FIRST, next};
 pub fn benches() -> Vec<Bench> {
     let mut out = Bench::stations("Digit1", round(Station::Bend, Station::next).iter().map(|s| format!("1-{s:?}")));
     out.extend(Bench::stations("Digit2", ["2-crash-rig", "2-sled", "2-wreck"].map(str::to_owned)));
+    let posts: [(&str, &[&'static str]); 3] = [
+        ("2-crash-middle", &["Digit2", "KeyP"]),
+        ("2-crash-rail", &["Digit2", "KeyP", "KeyP"]),
+        ("2-crash-corner", &["Digit2", "KeyP", "KeyP", "KeyP"]),
+    ];
+    out.extend(posts.map(|(name, keys)| Bench::new(name, keys)));
     out.push(Bench::new("3-fatigue-rig", &["Digit3"]));
     out.extend(Bench::stations("Digit4", round(Stand::Brakes, Stand::next).iter().map(|s| format!("4-{s:?}"))));
     out.extend(Bench::stations("Digit5", ["5-fire-bay", "5-fire-yard", "5-meadow"].map(str::to_owned)));

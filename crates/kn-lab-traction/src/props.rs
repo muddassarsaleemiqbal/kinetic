@@ -54,13 +54,13 @@ pub(crate) struct Prop {
     pub(crate) place: Placed,
 }
 
-impl Prop {
+impl Form {
     /// What it is drawn with.
-    pub(crate) fn dress(&self, wardrobe: &mut Wardrobe) -> Dress {
-        let cube = Dress { leap: LEAP, ..wardrobe.plain(Shape::cuboid(DVec3::ONE), matt(self.rgb)) };
-        match self.form {
-            Form::Block => cube,
-            Form::Drum => {
+    pub(crate) fn dress(self, rgb: [u8; 3], wardrobe: &mut Wardrobe) -> Dress {
+        let cube = Dress { leap: LEAP, ..wardrobe.plain(Shape::cuboid(DVec3::ONE), matt(rgb)) };
+        match self {
+            Self::Block => cube,
+            Self::Drum => {
                 let lie = Quat::from_rotation_y(core::f32::consts::FRAC_PI_2);
                 let mesh = wardrobe.meshes.add(drum([0.5, 1.0], DARKER).rotated_by(lie));
                 Dress { mesh, ..cube }

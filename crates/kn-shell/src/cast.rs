@@ -5,6 +5,7 @@
 //! twice and none is left behind. One whose shape changes wears a mesh of its own that is changed in its place (MS-11):
 //! taken away and made again, it could miss a picture between the two.
 
+use core::any::Any;
 use core::hash::Hash;
 
 use bevy::ecs::system::SystemParam;
@@ -195,7 +196,14 @@ struct On {
     last: Option<u64>,
     /// The mesh that is its own, once it has worn one.
     own: Option<Handle<Mesh>>,
+    /// What its lab said of it when it was dressed, and how often it has been dressed again since.
+    what: Box<dyn Any + Send + Sync>,
+    again: u32,
 }
+
+/// How often a body may be dressed again before it is said, once: each new shape is a mesh that is kept, so one that changes at every beat
+/// should be scaled ([`Placed::scale`]) or wear a mesh of its own ([`Cast::wear`]).
+const AGAIN: u32 = 240;
 
 /// Who is on.
 #[derive(Resource)]
@@ -223,10 +231,38 @@ pub struct Cast<'w, 's, K: Copy + Eq + Hash + Send + Sync + 'static> {
     worn: Query<'w, 's, Worn, With<Actor<K>>>,
 }
 
+/// Gives a body just dressed what goes with its mesh.
+fn accessories(
+    body: &mut EntityCommands,
+    slim: Option<Slim>,
+    marks: Option<Marks>,
+    mark: Option<(Handle<Mesh>, Handle<StandardMaterial>)>,
+) {
+    if let Some(slim) = slim {
+        body.insert(slim);
+    }
+    if let Some(marks) = marks {
+        body.insert(marks);
+    }
+    if let Some((mesh, paint)) = mark {
+        body.with_child((Mesh3d(mesh), MeshMaterial3d(paint)));
+    }
+}
+
+/// Something said of a body only for when it is first dressed: that it is another later changes nothing.
+#[derive(Clone, Copy, Debug)]
+pub struct Once<T>(pub T);
+
+impl<T> PartialEq for Once<T> {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
 impl<K: Copy + Eq + Hash + Send + Sync + 'static> Cast<'_, '_, K> {
     /// Draws `bodies` and no others, each where it is; `dress` is asked for each that is new, from what its lab says of
-    /// it.
-    pub fn show<T>(
+    /// it, and again for one of which its lab says something else than it did. That one changes in its place.
+    pub fn show<T: PartialEq + Clone + Send + Sync + 'static>(
         &mut self,
         bodies: impl IntoIterator<Item = (K, Placed, T)>,
         mut dress: impl FnMut(T, &mut Wardrobe) -> Option<Dress>,
@@ -239,21 +275,36 @@ impl<K: Copy + Eq + Hash + Send + Sync + 'static> Cast<'_, '_, K> {
                 if let Ok((mut placed, ..)) = self.worn.get_mut(on.entity) {
                     placed.set_if_neq(place);
                 }
+                if on.own.is_some() || on.what.downcast_ref::<T>() == Some(&what) {
+                    continue;
+                }
+                let Some(d) = dress(what.clone(), &mut self.wardrobe) else { continue };
+                on.what = Box::new(what);
+                let (slim, marks) = (self.wardrobe.slim(&d.mesh), self.wardrobe.marks(&d.mesh));
+                let Ok((_, mut before, mut mesh, mut paint)) = self.worn.get_mut(on.entity) else { continue };
+                paint.set_if_neq(MeshMaterial3d(d.paint));
+                if mesh.0 == d.mesh {
+                    continue;
+                }
+                // Another thing in its place does not come from where that one was.
+                (mesh.0, *before) = (d.mesh, Before(None));
+                on.again = on.again.saturating_add(1);
+                debug!("another shape, the {}th: {}", on.again, core::any::type_name::<K>());
+                if on.again == AGAIN {
+                    warn!("a body has changed its shape {AGAIN} times: {}", core::any::type_name::<K>());
+                }
+                let mut body = self.commands.entity(on.entity);
+                body.remove::<(Slim, Marks)>().despawn_children();
+                body.insert(d.leap);
+                accessories(&mut body, slim, marks, d.mark);
                 continue;
             }
-            let Some(d) = dress(what, &mut self.wardrobe) else { continue };
+            let Some(d) = dress(what.clone(), &mut self.wardrobe) else { continue };
             let (slim, marks) = (self.wardrobe.slim(&d.mesh), self.wardrobe.marks(&d.mesh));
             let mut body = self.commands.spawn((Actor(key), Mesh3d(d.mesh), MeshMaterial3d(d.paint), d.leap, place));
-            if let Some(slim) = slim {
-                body.insert(slim);
-            }
-            if let Some(marks) = marks {
-                body.insert(marks);
-            }
-            if let Some((mesh, paint)) = d.mark {
-                body.with_child((Mesh3d(mesh), MeshMaterial3d(paint)));
-            }
-            roll.on.insert(key, On { entity: body.id(), last: Some(roll.showing), own: None });
+            accessories(&mut body, slim, marks, d.mark);
+            let on = On { entity: body.id(), last: Some(roll.showing), own: None, what: Box::new(what), again: 0 };
+            roll.on.insert(key, on);
         }
         let (showing, commands) = (roll.showing, &mut self.commands);
         roll.on.retain(|_, on| {
@@ -314,7 +365,7 @@ impl<K: Copy + Eq + Hash + Send + Sync + 'static> Cast<'_, '_, K> {
         let paint = paint(&mut self.wardrobe);
         let own = self.wardrobe.meshes.add(mesh);
         let entity = self.commands.spawn((Actor(key), Mesh3d(own.clone()), MeshMaterial3d(paint), place)).id();
-        self.roll.on.insert(key, On { entity, last: None, own: Some(own) });
+        self.roll.on.insert(key, On { entity, last: None, own: Some(own), what: Box::new(()), again: 0 });
     }
 
     /// Whether `key` is on.
@@ -345,6 +396,45 @@ mod tests {
         let placed = Placed::at(DVec3::X * spin.0).whirling(DVec3::X * spin.0);
         let paint = Paint { rgb: [214, 92, 64], metal: false };
         cast.show([(0, placed, ())], |(), wardrobe| Some(wardrobe.plain(drum, paint)));
+    }
+
+    #[derive(Resource, Clone, Copy)]
+    struct Said(Shape, Paint, DVec3);
+
+    /// A body whose lab says another shape of it wears that in its place, where it is now and not on its way from where the first was; another paint alone
+    /// leaves it on its way.
+    #[test]
+    fn a_body_wears_what_is_said_of_it_now() {
+        let mut app = App::new();
+        let (red, green) = (Paint { rgb: [214, 92, 64], metal: false }, Paint { rgb: [74, 128, 46], metal: false });
+        let (tall, low) = (Shape::cuboid(DVec3::new(0.4, 0.5, 0.1)), Shape::cuboid(DVec3::new(0.4, 0.05, 0.1)));
+        app.insert_resource(Time::<Virtual>::default())
+            .init_resource::<Assets<Mesh>>()
+            .init_resource::<Assets<StandardMaterial>>()
+            .init_resource::<Made>()
+            .init_resource::<Roll<u8>>()
+            .insert_resource(Said(tall, red, DVec3::ZERO))
+            .add_systems(Update, |said: Res<Said>, mut cast: Cast<u8>| {
+                cast.show([(0, Placed::at(said.2), (said.0, said.1))], |(s, p), wardrobe| Some(wardrobe.plain(s, p)));
+            });
+        let mut look = |said: Said| {
+            app.insert_resource(said);
+            app.update();
+            let mut worn = app.world_mut().query::<(Entity, &Mesh3d, &MeshMaterial3d<StandardMaterial>, &mut Before)>();
+            let (entity, mesh, paint, mut before) = worn.single_mut(app.world_mut()).unwrap();
+            let seen = (entity, mesh.0.clone(), paint.0.clone(), before.0);
+            before.0 = Some(Placed::at(said.2));
+            seen
+        };
+        let first = look(Said(tall, red, DVec3::ZERO));
+        let same = look(Said(tall, red, DVec3::X));
+        assert!((&first.0, &first.1, &first.2) == (&same.0, &same.1, &same.2) && same.3.is_some());
+        let painted = look(Said(tall, green, DVec3::X * 2.0));
+        assert!(painted.0 == first.0 && painted.1 == first.1 && painted.2 != first.2 && painted.3.is_some());
+        let cut = look(Said(low, green, DVec3::X * 3.0));
+        assert!(cut.0 == first.0 && cut.1 != first.1 && cut.2 == painted.2 && cut.3.is_none());
+        let back = look(Said(tall, green, DVec3::X * 4.0));
+        assert!(back.1 == first.1);
     }
 
     /// The least and the greatest shade of the drum that is on.

@@ -27,10 +27,7 @@ impl Plugin for WeatherLabPlugin {
             .init_resource::<Roll<bursts::Dot>>()
             .init_resource::<Roll<wire::Part>>()
             .init_resource::<Roll<fitted::Part>>()
-            .add_systems(
-                Startup,
-                ((camera::spawn, sim::aim).chain(), panel::spawn, kn_shell::daylight::day, sky::spawn, tip::spawn),
-            )
+            .add_systems(Startup, (camera::spawn, panel::spawn, kn_shell::daylight::day, sky::spawn, tip::spawn))
             .add_systems(
                 FixedUpdate,
                 (
@@ -57,6 +54,7 @@ impl Plugin for WeatherLabPlugin {
                     camera::fly,
                     sim::keys,
                     sim::rebuild,
+                    sim::aim,
                     sim::strike,
                     map::draw,
                     marks::gauges,

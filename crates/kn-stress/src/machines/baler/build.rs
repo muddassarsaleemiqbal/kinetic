@@ -197,7 +197,8 @@ impl Baler {
         let slab = BodyDesc::fixed(Shape::cuboid(DVec3::new(4_000.0, 1.0, 60.0)), Material::CONCRETE, slab);
         world.add_body(&slab).ok()?;
         let parts = parts(&mut world, hill)?;
-        let ends = (1..=PIECES).map(|i| f64::from(i) * PIECE - PICKS);
+        // The first begins a little before the pick-up's own face, not in one plane with it.
+        let ends = (1..=PIECES).map(|i| f64::from(i) * PIECE - PICKS + 0.02);
         let swath = ends.filter_map(|end| Some((end, swath(&mut world, hill, end)?))).collect();
         let ends = [
             PtoEnd { body: parts.tractor, at: DVec3::new(PIN.x + STUB.0, STUB.1 - STANDS, 0.0), axis: DVec3::NEG_X },

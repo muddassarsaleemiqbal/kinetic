@@ -152,10 +152,29 @@ impl Lab {
     }
 }
 
-/// Puts the camera high over the map's south edge, looking at its middle.
-pub(crate) fn aim(mut camera: Query<&mut Flyer>) {
-    for mut flyer in &mut camera {
-        flyer.aim(DVec3::new(0.0, 95.0, 120.0), DVec3::ZERO);
+/// Where a bench is looked at from, and what at, lab units: the whole map from high over its south edge; the yard, the site and the stands near by,
+/// under the readings at the picture's top.
+const fn view(bench: WeatherBench) -> (DVec3, DVec3) {
+    match bench {
+        WeatherBench::Sky => (DVec3::new(0.0, 33.0, 58.0), DVec3::new(0.0, 26.4, 16.0)),
+        WeatherBench::Ground => (DVec3::new(-20.0, 62.0, 112.0), DVec3::new(-20.0, 24.0, 16.0)),
+        WeatherBench::Wind => (DVec3::new(0.0, 32.0, 108.0), DVec3::new(0.0, 22.0, 50.0)),
+        WeatherBench::Map | WeatherBench::Lightning | WeatherBench::Monster(..) => {
+            (DVec3::new(0.0, 95.0, 120.0), DVec3::ZERO)
+        }
+    }
+}
+
+/// Puts the camera where the bench is seen from, when it comes on; it stays where it was flown to while the bench does.
+pub(crate) fn aim(lab: Res<Lab>, mut camera: Query<&mut Flyer>, mut last: Local<Option<u32>>) {
+    let now = Some(lab.bench.number());
+    if *last == now {
+        return;
+    }
+    if let Ok(mut flyer) = camera.single_mut() {
+        let (eye, middle) = view(lab.bench);
+        flyer.aim(eye, middle);
+        *last = now;
     }
 }
 

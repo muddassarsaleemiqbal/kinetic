@@ -148,6 +148,8 @@ impl Telehandler {
             vec![between(foot, middle, DVec3::new(0.0, 0.17, 0.17)), between(middle, eye, DVec3::new(0.0, 0.10, 0.10))];
         if !self.parted {
             let [head, tail] = build::CHAIN;
+            // It ends on its anchor, a little inside the section's own end.
+            let head = head - DVec3::X * 0.02;
             out.push(between(second.transform_point(head), third.transform_point(tail), DVec3::new(0.0, 0.03, 0.08)));
         }
         out

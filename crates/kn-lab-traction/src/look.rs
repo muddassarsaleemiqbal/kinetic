@@ -8,7 +8,7 @@ use kn_shell::beat::seen;
 use kn_shell::camera::Flyer;
 use kn_shell::crawler::{Crawler, Part};
 use kn_shell::draw::f32_of;
-use kn_shell::{Cast, Dress, Paint, Placed};
+use kn_shell::{Cast, Dress, Once, Paint, Placed};
 use kn_stress::seen::Crawling;
 use kn_stress::traction::train::profile::RADIUS;
 
@@ -78,10 +78,11 @@ pub(crate) enum Thing {
 }
 
 /// What something is dressed by.
-enum What<'a> {
+#[derive(Clone, Debug, PartialEq)]
+enum What {
     Body(Option<Round>, Shape, Material, Option<[u8; 3]>, (usize, BodyId)),
     Bars(Round, Shape),
-    Prop(&'a props::Prop),
+    Prop(props::Form, Once<[u8; 3]>),
     Part(Shape, Paint),
 }
 
@@ -230,7 +231,7 @@ pub(crate) fn show(lab: Res<Lab>, clock: Res<Time<Virtual>>, mut cast: Cast<Thin
             Some((Thing::Bars(n, body), place, What::Bars(kind, view.world.shape(body)?)))
         })
     });
-    let pieces = props.iter().enumerate().map(|(n, p)| (Thing::Piece(n), p.place, What::Prop(p)));
+    let pieces = props.iter().enumerate().map(|(n, p)| (Thing::Piece(n), p.place, What::Prop(p.form, Once(p.rgb))));
     let tracks = crawling.iter().filter_map(|(n, on)| {
         let view = views.get(*n)?;
         Some(tracks(&view.world.pose(on.hull)?, on).into_iter().map(|(mut at, shape, paint)| {
@@ -241,7 +242,7 @@ pub(crate) fn show(lab: Res<Lab>, clock: Res<Time<Virtual>>, mut cast: Cast<Thin
     let tracks = tracks.flatten().enumerate().map(|(i, (at, what))| (Thing::Track(i), at, what));
     cast.show(bodies.chain(bars).chain(tracks).chain(pieces), |what, wardrobe| {
         let (kind, shape, material, paint, (n, body)) = match what {
-            What::Prop(prop) => return Some(prop.dress(wardrobe)),
+            What::Prop(form, Once(rgb)) => return Some(form.dress(rgb, wardrobe)),
             What::Part(shape, paint) => return Some(wardrobe.plain(shape, paint)),
             What::Bars(kind, shape) => {
                 let size = match kind {

@@ -357,7 +357,7 @@ fn snapping_lines(arms: &Snapped) -> Vec<String> {
         let (push, down) = (arms.push.get(k).copied().unwrap_or(0.0), arms.down.get(k).copied().unwrap_or(0.0));
         match arms.broke_at.get(k) {
             Some(Some(at)) => format!("{name} arm: snapped at {at:.0} N\n"),
-            _ => format!("{name} arm: {push:.0} N on its tip, {:.0} mm down\n", 1e3 * down),
+            _ => format!("{name} arm: {push:.0} N on its tip, {:.1} mm down\n", 1e3 * down),
         }
     };
     let post = |k: usize| match arms.crushed_at.get(k) {

@@ -8,7 +8,7 @@ use crate::sim::Act;
 #[test]
 fn what_turns_in_a_machine_turns_in_its_works() {
     let mut turning = 0;
-    for (bench, stations) in [(1, 6), (2, 5), (3, 9), (4, 16)] {
+    for (bench, stations) in [(1, 6), (2, 5), (3, 9), (4, 17)] {
         let mut lab = Lab::new();
         let _ = lab.act(Act::Bench(bench));
         lab.build();
@@ -36,6 +36,81 @@ fn what_turns_in_a_machine_turns_in_its_works() {
         }
     }
     assert!(turning >= 19, "only {turning} stations turned");
+}
+
+/// Whatever is asked of a machine, no piece of its works changes its shape or its paint from beat to beat: each new shape is a new mesh, kept as long as
+/// the lab is open, so what grows is scaled.
+#[test]
+fn a_piece_stays_the_piece_it_was() {
+    let mut wrong = Vec::new();
+    for (bench, stations) in [(1, 6), (2, 5), (3, 9), (4, 17)] {
+        let mut lab = Lab::new();
+        let _ = lab.act(Act::Bench(bench));
+        lab.build();
+        for station in 0..stations {
+            if station > 0 {
+                let _ = lab.act(Act::NextStation);
+                lab.build();
+            }
+            let (mut last, mut most): (Vec<(Bit, u32)>, _) = (Vec::new(), (0, 0));
+            for act in [Act::Start, Act::LoadUp, Act::Jam, Act::LoadDown] {
+                let _ = lab.act(act);
+                for _ in 0..90 {
+                    lab.frame();
+                    for (k, bit) in works(&lab, 1.0).iter().enumerate() {
+                        let Some((was, others)) = last.get_mut(k) else {
+                            last.push((*bit, 0));
+                            continue;
+                        };
+                        *others += u32::from(was.shape != bit.shape || was.paint != bit.paint);
+                        *was = *bit;
+                        most = most.max((*others, k));
+                    }
+                }
+            }
+            if most.0 > 4 {
+                wrong.push(format!("bench {bench}, station {station}: piece {} changed {} times", most.1, most.0));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:?}");
+}
+
+/// The mower's field goes by under it: what was in a piece's place before stands a beat's way on, what its knives have cut lies low behind the bar and
+/// what they left stands, and a row out of sight comes in again ahead.
+#[test]
+fn the_mower_shows_what_it_cuts() {
+    let mut lab = Lab::new();
+    let _ = lab.act(Act::Bench(4));
+    lab.build();
+    while !matches!(lab.rig, Rig::Mowing(_)) {
+        assert!(lab.act(Act::NextStation), "bench 4 has no mower");
+        lab.build();
+    }
+    let _ = lab.act(Act::Start);
+    for _ in 0..120 {
+        lab.frame();
+    }
+    let _ = lab.act(Act::ShiftUp);
+    let mut before = works(&lab, 1.0);
+    for _ in 0..360 {
+        lab.frame();
+        let now = works(&lab, 1.0);
+        assert_eq!(before.len(), now.len());
+        for (a, b) in before.iter().zip(&now) {
+            assert!(a.shape == b.shape && a.paint == b.paint);
+            let went = b.at.position - a.at.position;
+            // Under the bar it goes the bar's width as well, in the beat it is cut.
+            assert!(a.paint != mowing::GRASS || went.z.abs() < 0.35 || went.z < -2.0, "{went:?}");
+        }
+        before = now;
+    }
+    let Rig::Mowing(m) = &lab.rig else { unreachable!() };
+    assert!(m.reading().left < 0.1, "{:?}", m.reading());
+    let tall = |b: &&Bit| b.paint == mowing::GRASS && b.at.scale.y > 0.5;
+    let (stands, middle) = (before.iter().filter(tall), mowing::LIES + 0.1);
+    let (behind, ahead): (Vec<&Bit>, Vec<&Bit>) = stands.partition(|b| b.at.position.z > middle);
+    assert!(behind.len() < 12 && ahead.len() > 70, "{} {}", behind.len(), ahead.len());
 }
 
 /// The hoist's rope is the length its drum has let out: from the drum's side to the hook, whatever hangs on it.

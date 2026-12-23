@@ -112,7 +112,13 @@ impl Seizing {
             let turn = DQuat::from_rotation_y(-s.angle);
             let up = 0.5 * across + BIG * s.nut.gap().value();
             let tall = if s.shown.off { 0.6 * across } else { 2.2 * across };
-            out.push((DVec3::new(0.012 * BIG, tall, 0.012 * BIG), Pose::at(seat + DVec3::Y * 0.5 * tall)));
+            // As round as three boxes one through another make it.
+            for k in 0_u8..3 {
+                let k = f64::from(k);
+                let side = DVec3::new(0.012 * BIG, tall - 0.004 * k, 0.012 * BIG / 3.0_f64.sqrt());
+                let turned = DQuat::from_rotation_y(PI / 3.0 * k);
+                out.push((side, Pose::new(seat + DVec3::Y * (0.5 * tall - 0.002 * k), turned)));
+            }
             // A twisted off stud's nut lies on the plate beside it.
             let at = if s.shown.off { seat + DVec3::new(0.12, 0.5 * across, 0.16) } else { seat + DVec3::Y * up };
             // Six sides, by three boxes one through another, each a little lower than the last.
