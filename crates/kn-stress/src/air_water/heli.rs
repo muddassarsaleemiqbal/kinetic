@@ -304,3 +304,16 @@ impl Helicopter {
         )
     }
 }
+/// The mast its main rotor turns on and the boom out to its tail's, which its collider leaves out, as boxes (size, m, and place), of a helicopter
+/// at `pose`.
+#[must_use]
+pub(super) fn airframe(pose: &Pose) -> [(DVec3, Pose); 2] {
+    let (size, hub, tail) = (FUSELAGE.0, MAIN.4, TAIL.4);
+    let ends = [DVec3::new(-0.45 * size.x, 0.3 * size.y, 0.0), tail];
+    let way = ends[1] - ends[0];
+    let boom =
+        Pose::new(0.5 * (ends[0] + ends[1]), DQuat::from_rotation_arc(DVec3::NEG_X, way.normalize_or(DVec3::NEG_X)));
+    let high = hub.y - 0.5 * size.y;
+    let mast = Pose::at(DVec3::new(hub.x, 0.5 * (hub.y + 0.5 * size.y), hub.z));
+    [(DVec3::new(way.length(), 0.35, 0.28), pose.compose(&boom)), (DVec3::new(0.16, high, 0.16), pose.compose(&mast))]
+}

@@ -8,7 +8,7 @@ use kn_hydro::waterjet::bucket_thrust;
 use kn_hydro::waterjet::pump::{Intake, Pump, Running};
 use kn_hydro::{BSeries, Screw};
 use kn_math::{DQuat, DVec3, det};
-use kn_physics::{Pose, World};
+use kn_physics::{BodyId, Pose, World};
 use kn_units::{
     CubicMetersPerSecond, KilogramsPerCubicMeter, Meters, MetersPerSecond, Pascals, Radians, RadiansPerSecond, Seconds,
 };
@@ -147,6 +147,18 @@ impl JetBoat {
     #[must_use]
     pub const fn world(&self) -> &World {
         self.scene.world()
+    }
+
+    /// Her body, whose shell is drawn for it.
+    #[must_use]
+    pub fn body(&self) -> Option<BodyId> {
+        self.boat.as_ref().map(Boat::body)
+    }
+
+    /// Her hull's shell where it is, as triangles, to draw.
+    #[must_use]
+    pub fn hull(&self) -> Vec<[DVec3; 3]> {
+        self.boat.as_ref().map(|b| b.faces(self.world())).unwrap_or_default()
     }
 
     /// Where the boat is, for the camera to follow.

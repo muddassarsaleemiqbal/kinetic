@@ -16,7 +16,7 @@ use kn_units::{KilogramsPerCubicMeter, Meters, MetersPerSecond, PascalSeconds, S
 
 use super::crew::{Count, Crew, Scene, Sea, Step};
 use super::fleet::SEED;
-use super::heli::{Helicopter, MAIN, Role};
+use super::heli::{Helicopter, MAIN, Role, airframe};
 use super::scene::FleetSplit;
 use super::seen::{Seen, rotor};
 use crate::hash::Hasher;
@@ -136,6 +136,8 @@ impl Crew for Rotorcraft {
 
     fn show(&self, world: &World, out: &mut Seen) {
         out.sweeps.extend(self.craft.iter().flat_map(|(h, _)| [&h.main, &h.tail]).filter_map(|m| rotor(world, m)));
+        let poses = self.craft.iter().filter_map(|(h, _)| world.pose(h.main.carrier));
+        out.plates.extend(poses.flat_map(|pose| airframe(&pose)));
     }
 
     fn hash(&self, _: &World, h: &mut Hasher) {

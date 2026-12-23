@@ -12,7 +12,7 @@ use kn_physics::{BodyDesc, BodyId, JointMotion, Material, Pose, Settings, Shape,
 use kn_units::{Joules, KilogramsPerCubicMeter, MetersPerSecond, NewtonMeterSecondsPerRadian, PascalSeconds};
 
 use super::boat::GRAVITY;
-use super::heli::{DRAGS, Helicopter, MAIN, Role};
+use super::heli::{DRAGS, Helicopter, MAIN, Role, airframe};
 use super::seen::{Seen, rotor};
 
 /// Its feet, the fuselage's axes, m.
@@ -186,6 +186,7 @@ impl RunUp {
         let mut out = Seen::default();
         if let (Some(craft), Some(pose)) = (&self.craft, self.pose()) {
             out.sweeps.extend([&craft.main, &craft.tail].into_iter().filter_map(|r| rotor(&self.world, r)));
+            out.plates.extend(airframe(&pose));
             out.plates.extend(FEET.map(|foot| {
                 let long = -foot.y - 1.0;
                 (DVec3::new(0.12, long, 0.12), pose.compose(&Pose::at(foot + DVec3::Y * (0.5 * long))))

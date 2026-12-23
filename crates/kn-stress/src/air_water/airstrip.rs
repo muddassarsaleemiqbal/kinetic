@@ -83,8 +83,9 @@ impl Airstrip {
         let mut world =
             World::new(kn_physics::Settings { gravity: DVec3::Y * -GRAVITY, ..kn_physics::Settings::default() });
         // The ridge a hundred kilometres off, so that the runway is level and its wind steady.
-        let ridge = Ridge { origin: DVec3::X * 1.0e5, wind: DVec3::X * -START.1 };
-        let slab = Pose::at(DVec3::new(RUNWAY.x / 2.0 - 100.0, ridge.ground(0.0) - RUNWAY.y / 2.0, 0.0));
+        let far = Ridge { origin: DVec3::X * 1.0e5, wind: DVec3::X * -START.1 };
+        let ridge = Ridge { origin: DVec3::new(1.0e5, -far.ground(0.0), 0.0), ..far };
+        let slab = Pose::at(DVec3::new(RUNWAY.x / 2.0 - 100.0, -RUNWAY.y / 2.0, 0.0));
         let _ = world.add_body(&BodyDesc::fixed(Shape::cuboid(RUNWAY), Material::CONCRETE, slab));
         let (high, sinks) = if arrival == Arrival::Dropped { DROPS } else { (START.0, 0.0) };
         let at = DVec3::Y * (high + STANDS);

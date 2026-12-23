@@ -88,7 +88,7 @@ fn soil(ground: &Ground, cell: CellPos) -> String {
 /// A body: its size and mass, how fast it goes, and what the ground and its rig push it with.
 fn body(site: &Site, b: BodyId, shape: Shape) -> Option<String> {
     let world = &site.world;
-    let mass = shape.volume().value() * world.material(b)?.density.value();
+    let mass = world.mass(b)?.mass.value();
     let size = match shape {
         Shape::Box { half_extents: h } | Shape::RoundBox { half_extents: h, .. } => {
             format!("{:.2} x {:.2} x {:.2} m", 2.0 * h.x, 2.0 * h.y, 2.0 * h.z)

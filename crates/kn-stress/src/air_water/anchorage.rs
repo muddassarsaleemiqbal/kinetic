@@ -4,7 +4,7 @@
 use kn_couple_air_water::Swell;
 use kn_hydro::{Holds, Kind, Mooring, Seabed, Tackle};
 use kn_math::{DQuat, DVec3, det};
-use kn_physics::{Pose, World};
+use kn_physics::{BodyId, Pose, World};
 use kn_units::{Kilograms, Meters, Seconds};
 
 use super::boat::{Boat, Class};
@@ -122,6 +122,18 @@ impl Anchorage {
     #[must_use]
     pub const fn world(&self) -> &World {
         self.scene.world()
+    }
+
+    /// Whether `body` is one of the boats, whose shells are drawn for them.
+    #[must_use]
+    pub fn is_boat(&self, body: BodyId) -> bool {
+        self.moored.iter().any(|(boat, ..)| boat.body() == body)
+    }
+
+    /// Their hulls' shells where they are, as triangles, to draw.
+    #[must_use]
+    pub fn hull(&self) -> Vec<[DVec3; 3]> {
+        self.moored.iter().flat_map(|(boat, ..)| boat.faces(self.world())).collect()
     }
 
     /// How each lies, the short chain's first.

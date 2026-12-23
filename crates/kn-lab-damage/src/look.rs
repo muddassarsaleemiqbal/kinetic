@@ -117,6 +117,12 @@ pub(crate) fn frame(
         let p = pose.position;
         (lo, hi) = (lo.min(p), hi.max(p));
     }
+    if let Rig::Sled(sled) = &lab.rig {
+        // Seen where its stop leaves it, not where it is let go.
+        let (_, begins, speed) = sled.clock();
+        let on = DVec3::X * (speed * (begins + 0.05));
+        (lo, hi) = (lo + on, hi + on);
+    }
     if lo.x <= hi.x
         && let Ok(mut flyer) = camera.single_mut()
     {
