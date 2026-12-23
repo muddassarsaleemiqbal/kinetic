@@ -11,6 +11,7 @@ mod cabs;
 mod fittings;
 mod laid_up;
 mod lanes;
+pub mod logs;
 mod mast;
 mod offshore;
 mod parked;

@@ -27984,3 +27984,17 @@ forebody leaves, and a transom's drag of their own held the aeroplane at 5.6 m/s
 - **Lab bench 11** (`-`): two pieces of one hillside, one felled years ago and one wooded, an hour of rain a second. `M` sets how wet they begin.
 - **Two estimates:** a slide takes two seconds to get going, and somebody watching will not wait days, so the rain's clock runs fast until something moves.
 - **Left:** a slide that takes the soil and trees in its way along with it; one that dams a river; a car or person buried in it.
+
+## 953. A log cut up (`world-buildings-vegetation.md` §2.4) (2026-12-23)
+
+- **How fast a saw cuts** (`kn_tree::Saw`, `Kerf`) is its chain's power over what a square metre of cut takes. For fresh Norway spruce that is 283 kJ, from Skogforsk's 17 kJ to a cut of 600 cm² on harvester chains (*Arbetsrapport* 918, 2016). Otto and Parmigiani's force on one cutter in drier Douglas fir (*BioResources* 10(4), 2015) comes to 243 kJ. Other woods go by their density, an estimate.
+- **The log's weight closes the kerf or opens it.** A log over two trestles sags, and a cut from above turns its two sides towards each other. How far is the turn of a cracked strip in bending (Tada, Paris and Irwin's handbook), and wood cracked across its grain is 2.35 times softer than its stiffness along it says (Sih, Paris and Irwin 1965, with Sitka spruce's ratios).
+- **Past the room round the bar** the two sides grip it, and what they rub off the chain is taken from its power. At 375 N a 3 kW saw's chain stands.
+- **So the cut a sawyer makes comes out of it:** 8 m of a spruce 0.38 m thick sticks the saw from above with 11 cm left. Cut a third in from above and then from below, it parts in 9 s.
+- **In the world** (`kn_couple_tree::Sawing`) the log is two bodies with a weld at the cut, and the weld's own moment bends the kerf: 5,712 N m against 5,726 by hand. `Tree::log` and `Tree::left` cut up a tree that is down.
+- **Estimates:** the saw's 3 kW, 20 m/s, 8 mm kerf and 4.5 mm bar, and 0.2 for an oiled chain on green wood.
+- **Left:** kickback at the bar's nose; a wedge driven into the kerf; a stem that splits up its grain when it is cut too far against its lean; a person who holds the saw.
+
+## 954. The logs at the wood's edge (`weather.md` §8.2, bench 4) (2026-12-23)
+
+Three logs over trestles in the weather lab's wood, their saws drawn with their chains going round the bar. The first closes on its bar and stops the chain, and a cut from below frees it. The second is cut from both sides. The third hangs over its trestle and drops its end.

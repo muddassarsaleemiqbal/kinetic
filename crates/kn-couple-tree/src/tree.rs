@@ -62,6 +62,8 @@ pub struct Down {
     pub how: How,
     /// Its stump, where one stands.
     pub stump: Option<BodyId>,
+    /// How far up its stem its log begins: over the break or the saw's cut, or where logs were cut off it since.
+    pub from: Meters,
     /// Its log, crown and all, and how the tree's own axes lie in it, its foot at their origin and its way up `y`.
     pub log: BodyId,
     /// Those axes.
@@ -125,10 +127,7 @@ impl Tree {
         match &self.state {
             State::Still => None,
             State::Raised(r) => Some((r.body, r.axes, whole)),
-            State::Down(d) => match d.how {
-                How::Snapped(up) | How::Sawn(up) => Some((d.log, d.axes, up)),
-                How::Uprooted => Some((d.log, d.axes, whole)),
-            },
+            State::Down(d) => Some((d.log, d.axes, d.from)),
         }
     }
 

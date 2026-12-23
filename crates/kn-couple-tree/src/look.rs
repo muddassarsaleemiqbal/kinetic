@@ -38,7 +38,8 @@ impl Tree {
         // A cylinder and a capsule lie along their own `x`.
         let upright = DQuat::from_rotation_z(core::f64::consts::FRAC_PI_2);
         let on = |high: f64| onto(axes, &Pose::new(DVec3::Y * high, upright));
-        let stem = lengths(&self.planted.stem, from).map(|(shape, high)| (Look::Stem, shape, on(high)));
+        let stem = lengths(&self.planted.stem, [from, self.planted.stem.height])
+            .map(|(shape, high)| (Look::Stem, shape, on(high)));
         let crown = self.outline().into_iter().map(|(shape, high)| (Look::Crown, shape, on(high)));
         let stump =
             self.down().and_then(|d| d.stump).and_then(|s| Some((Look::Stump, world.shape(s)?, world.pose(s)?)));

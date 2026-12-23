@@ -9,6 +9,7 @@ use kn_geom::Shape;
 use kn_math::{DQuat, DVec3};
 use kn_shell::tip::hit_shape;
 use kn_shell::{Cast, Dress, Paint, Placed};
+use kn_stress::weather::logs::Kind;
 use kn_stress::weather::woods::{Part, Rig, Stands, Woods};
 use kn_tree::Species;
 
@@ -32,6 +33,8 @@ pub(crate) enum Drawn {
     Tree(usize, Bit, usize),
     /// A part of the pickup.
     Rig(usize),
+    /// A part of the logs, their trestles and the saws in them.
+    Log(Kind, usize),
     /// A pole of the line, or a piece of one of its wires.
     Pole(usize),
     Wire(usize, u32),
@@ -139,6 +142,18 @@ pub(crate) fn show(lab: Res<Lab>, mut cast: Cast<Drawn>) {
             }
         }
         bodies.extend(line(&lab, woods));
+        for (k, (kind, shape, pose)) in woods.cut().into_iter().enumerate() {
+            let paint = match kind {
+                Kind::Log => paint([104, 82, 62]),
+                Kind::Holds => paint([206, 172, 122]),
+                Kind::Trestle => paint([160, 126, 84]),
+                Kind::Engine => paint([232, 104, 24]),
+                Kind::Bar => paint([176, 178, 182]),
+                Kind::Cutter => paint([44, 44, 48]),
+            };
+            let placed = Placed { rotation: pose.rotation, ..Placed::at(at(&lab, pose.position)) };
+            bodies.push((Drawn::Log(kind, k), placed, (scaled(shape), paint)));
+        }
         for (k, (rig, shape, pose)) in woods.rig().into_iter().enumerate() {
             let paint = match rig {
                 Rig::Body => paint([196, 34, 24]),
@@ -181,6 +196,7 @@ pub(crate) fn words(woods: &Woods) -> Vec<String> {
     });
     let told = |(n, s): (usize, &Stands)| (s.part == Part::Blown || s.went.is_some()).then(|| told(woods, n, s));
     out.extend(woods.trees().iter().enumerate().filter_map(told));
+    out.extend(woods.logs());
     out
 }
 

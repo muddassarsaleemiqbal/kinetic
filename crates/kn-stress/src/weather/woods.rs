@@ -4,7 +4,7 @@
 //! too near an 11 kV line: its top takes the three wires down with it. Then a gale
 //! gets up for a minute, and of four spruces a stout one
 //! stands, one on peaty ground is left crooked, a slender one on soaked soil turns out with its roots and its like on drained
-//! soil snaps.
+//! soil snaps. At its edge three logs are cut up ([`Logs`](super::logs::Logs)).
 
 use kn_atmo::turbulence::{Drifting, FrozenField};
 use kn_atmo::wind::Orography;
@@ -19,6 +19,7 @@ use kn_terrain_world::{CellPos, MacroMap, PATCH_CELLS, PatchKey, Strata};
 use kn_tree::{Bed, Species, Stem};
 use kn_units::{Kelvin, Meters, MetersPerSecond, NewtonMeterSecondsPerRadian, NewtonMeters, Newtons, Seconds};
 
+use super::logs::{Kind, Logs};
 use crate::terrain::steering::{Aim, stanley};
 use crate::traction::mixed::PICKUP;
 use crate::traction::rolling::{Rolling, standing};
@@ -121,6 +122,7 @@ pub struct Woods {
     world: World,
     terrain: Terrain,
     trees: Vec<Stands>,
+    logs: Logs,
     /// The line's span, as each of its wires was strung, and the wires.
     span: Overhead,
     wires: [Wire; 3],
@@ -174,7 +176,9 @@ impl Woods {
         let span = Overhead::new(Conductor::RABBIT, Meters::new(POLES[1] - POLES[0]));
         let high = Pole::eleven_kilovolt(0, true).height.value();
         let rig = Rolling::new(&mut world, GROUP, &PICKUP, (standing((FROM, LINE), PICKUP.height()?, 0.0), SPEED))?;
+        let logs = Logs::new(&mut world)?;
         Some(Self {
+            logs,
             world,
             terrain: land(),
             trees: trees.into(),
@@ -212,6 +216,18 @@ impl Woods {
     #[must_use]
     pub fn trees(&self) -> &[Stands] {
         &self.trees
+    }
+
+    /// The logs that are cut up, in words.
+    #[must_use]
+    pub fn logs(&self) -> Vec<String> {
+        self.logs.told()
+    }
+
+    /// Their parts as they are seen.
+    #[must_use]
+    pub fn cut(&self) -> Vec<(Kind, Shape, Pose)> {
+        self.logs.seen(&self.world)
     }
 
     /// How far tree `n` leans, rad.
@@ -348,6 +364,7 @@ impl Woods {
         for stands in trees.iter() {
             *folded = folded.max(stands.tree.folded(rig.body));
         }
+        self.logs.after(world, clock);
         let mut commits = Vec::new();
         rig.commits(world, terrain.world(), &mut commits);
         if !commits.is_empty() {

@@ -210,6 +210,8 @@ Trees are **not** infinitely rigid static cylinders and **not** ghost meshes:
    - Cutting a tree with a chainsaw/feller-buncher reduces its remaining hinge cross-section $I_{\text{hinge}}$ smoothly
      until gravity + wind torque exceeds $M_{\text{hinge}}$, spawning a real dynamic `kn-physics` rigid-body log (with
      exact wood density `500–850 kg/m³` and tapered inertia) while leaving a rooted stump in the tile delta save!
+   - A log is cut up where it lies (`kn_tree::Kerf`, `kn_couple_tree::Sawing`, decisions §953): the saw's power sets the pace, and
+     the log's own weight closes the kerf on the bar where it sags and opens it where it hangs. Weather lab bench 4 has three.
    - Storm gales (`kn-atmo` gust drag on crown area $C_D A_{\text{crown}}$) can uproot weakened roadside trees during
      storm contracts — genuinely blocking roads and snapping `overhead_line` spans for players to clear and repair!
    - Felled logs can be delimbed, cut to length, winched by a tractor/skidder, and loaded onto a timber trailer with a

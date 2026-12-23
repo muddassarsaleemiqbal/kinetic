@@ -39,11 +39,11 @@ pub(crate) struct Raised {
     pub falls: bool,
 }
 
-/// The lengths a stem's taper is made of from `from` over its foot up: each a cylinder and how high its middle is.
-pub(crate) fn lengths(stem: &Stem, from: Meters) -> impl Iterator<Item = (Shape, f64)> {
+/// The lengths a stem's taper is made of between two heights over its foot: each a cylinder and how high its middle is.
+pub(crate) fn lengths(stem: &Stem, [from, to]: [Meters; 2]) -> impl Iterator<Item = (Shape, f64)> {
     let stem = *stem;
     let low = from.value();
-    let long = (stem.height.value() - low) / f64::from(LENGTHS);
+    let long = (to.value() - low) / f64::from(LENGTHS);
     (0..LENGTHS).map(move |n| {
         let middle = low + (f64::from(n) + 0.5) * long;
         let radius = det::max(0.5 * stem.width(Meters::new(middle)).value(), 0.006);
@@ -58,7 +58,8 @@ pub(crate) fn lengths(stem: &Stem, from: Meters) -> impl Iterator<Item = (Shape,
 pub(crate) fn timber(stem: &Stem, from: Meters) -> Option<Assembly> {
     let (low, tall) = (from.value(), stem.height.value());
     let upright = DQuat::from_rotation_z(core::f64::consts::FRAC_PI_2);
-    let parts = lengths(stem, from).map(|(shape, middle)| Part::new(shape, DVec3::Y * middle).turned(upright));
+    let parts =
+        lengths(stem, [from, stem.height]).map(|(shape, middle)| Part::new(shape, DVec3::Y * middle).turned(upright));
     let heft = stem.heft();
     // The stem from there up is a smaller tree's of the same taper; the crown is all above a break.
     let top = Stem { foot: stem.width(from), height: Meters::new(tall - low), ..*stem };

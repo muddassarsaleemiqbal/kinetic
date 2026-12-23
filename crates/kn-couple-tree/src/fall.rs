@@ -35,7 +35,7 @@ impl Tree {
         let (log, frame) = world.add_assembly(&made, &like).ok()?;
         let stump = if from.value() > 0.0 { self.stump(world, from, way) } else { None };
         let how = How::Snapped(from);
-        self.state = State::Down(Down { how, stump, log, axes: frame.inverse() });
+        self.state = State::Down(Down { how, stump, from, log, axes: frame.inverse() });
         Some(how)
     }
 
@@ -57,7 +57,13 @@ impl Tree {
         }
         let _ = world.break_joint_now(raised.ball);
         let _ = world.remove_body(raised.plate);
-        self.state = State::Down(Down { how: How::Uprooted, stump: None, log: raised.body, axes: raised.axes });
+        self.state = State::Down(Down {
+            how: How::Uprooted,
+            stump: None,
+            from: Meters::new(0.0),
+            log: raised.body,
+            axes: raised.axes,
+        });
         Some(How::Uprooted)
     }
 
@@ -98,7 +104,7 @@ impl Tree {
         joint.frame_parent = post.rotation.conjugate() * level;
         joint.frame_child = frame.rotation.conjugate() * level;
         let Ok(joint) = world.add_joint(stump, log, &joint) else { return false };
-        self.state = State::Down(Down { how: How::Sawn(up), stump: Some(stump), log, axes: frame.inverse() });
+        self.state = State::Down(Down { how: How::Sawn(up), stump: Some(stump), from: up, log, axes: frame.inverse() });
         self.hinge = Some(joint);
         true
     }

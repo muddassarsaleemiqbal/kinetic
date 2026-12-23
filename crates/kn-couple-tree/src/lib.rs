@@ -13,8 +13,11 @@
 //!
 //! - **On a line** a tree that falls is held up by the wires ([`Wire`]) until they part.
 //!
+//! - **Cut up** ([`Sawing`]): a log is sawn across under its own weight, which closes the kerf on the bar or opens it, and parts in two.
+//!
 //! No Bevy.
 
+mod buck;
 mod fall;
 mod line;
 mod look;
@@ -22,6 +25,7 @@ mod raise;
 mod touch;
 mod tree;
 
+pub use buck::{Log, Sawing};
 pub use line::{Hangs, Wire};
 pub use look::Look;
 pub use touch::Mover;
