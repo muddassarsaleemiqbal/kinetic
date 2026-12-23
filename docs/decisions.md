@@ -27964,3 +27964,23 @@ bench 2's twelfth station flies it, and `Enter` brings it down onto the water an
 forebody leaves, and a transom's drag of their own held the aeroplane at 5.6 m/s.
 
 **Left.** The afterbody's rubbing where the forebody's wake climbs back up to it, spray through the propeller, and the air drag of the floats.
+## 950. When a hillside slides (`terrain.md` §3.10) (2026-12-22)
+
+- **`kn_terrain_soil::Hillside`** is soil of one depth on firm ground, far longer than it is deep, so each metre of it stands or slides by itself (Skempton and DeLory 1957). What holds it is its cohesion, its roots' and its friction under the weight that the water in it does not lift.
+- **Rain fills it** as Montgomery and Dietrich have it (*Water Resources Research* 30, 1994): water runs down along the firm ground by Darcy's law, and stands in the soil as deep as it takes to carry off the rain on the slope above.
+- **By hand:** 1.2 m of loam at 30° holds 1.30 times over when dry and 0.68 when full, so it goes as the water nears half its depth. 50 mm a day brings it there in four or five days, and 5 kPa of roots keep it standing even so.
+- **Left:** slides that cut deep into clay along a round surface; snow melt; a slope whose foot a river or an excavator takes away.
+
+## 951. How it runs (`terrain.md` §3.10) (2026-12-22)
+
+- **`Debris`** is the depth-averaged flow of one mass over the ground's own shape, in metre squares, its mass and momentum both kept. Voellmy's friction holds it: a share of its weight, 0.2, and a drag with its speed squared, turbulence 500 m/s², both within what is fitted to real debris flows (Hungr 1995).
+- **The first try** took each square's flow from the slope of its surface alone, as the flood's water is. It lost energy at the foot of a hill and stopped far too soon. Rusanov's flux with the momentum carried mends that.
+- **Checked:** 11.85 m/s on a long slope against 11.90 by hand; 44 m on over the flat for 13 m down.
+
+## 952. The hillside over the road (`terrain.md` §9.2, bench 11) (2026-12-22)
+
+- **`Landslide`** cuts the soil out of the bank in the terrain's own commits, carries it in its ledger, and lays down all of it, loose, once it lies still. So a digger can clear the road.
+- **It pushes** bodies with its momentum and its weight against their uphill side: a hut of 2.3 t goes with it.
+- **Lab bench 11** (`-`): two pieces of one hillside, one felled years ago and one wooded, an hour of rain a second. `M` sets how wet they begin.
+- **Two estimates:** a slide takes two seconds to get going, and somebody watching will not wait days, so the rain's clock runs fast until something moves.
+- **Left:** a slide that takes the soil and trees in its way along with it; one that dams a river; a car or person buried in it.

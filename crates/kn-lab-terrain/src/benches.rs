@@ -11,7 +11,9 @@ pub fn benches() -> Vec<Bench> {
     let mut out: Vec<Bench> =
         plain.map(|(n, bench)| Bench::new(format!("{n}-{bench:?}"), &[&format!("Digit{n}")])).collect();
     out.extend(Bench::stations("Digit6", TerrainKind::ALL.map(|kind| format!("6-{kind:?}"))));
+    let hill = TerrainBench::numbered(11).map(|bench| Bench::new(format!("11-{bench:?}"), &["Minus", "KeyM"]));
     let later = [7, 8].into_iter().filter_map(|n| Some((n, TerrainBench::numbered(n)?)));
     out.extend(later.map(|(n, bench)| Bench::new(format!("{n}-{bench:?}"), &[&format!("Digit{n}")])));
+    out.extend(hill);
     out
 }

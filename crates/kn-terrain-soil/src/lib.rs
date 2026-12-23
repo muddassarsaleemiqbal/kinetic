@@ -12,6 +12,7 @@
 //! Every pressure, length, angle and density the laws take or give is typed.
 
 mod bearing;
+mod debris;
 mod grit;
 mod ledger;
 mod shear;
@@ -21,12 +22,13 @@ mod stability;
 mod state;
 
 pub use bearing::{Factors, Footing, Shape, capacity, factors, local_shear};
+pub use debris::{Debris, Runs};
 pub use grit::grit;
 pub use ledger::{Ledger, TICK, ticks_in};
 pub use shear::{brittle, ductile, strength};
 pub use sinkage::{Bekker, REFERENCE_WIDTH, Reload, Rut, compaction_resistance};
 pub use soil::{Elastic, Reference, RigidSurface, SoilKind, SoilParams, TABLE_2_3};
-pub use stability::{Slice, Slip, culmann_height, flooded_crack, tension_crack_depth};
+pub use stability::{Hillside, Slice, Slip, culmann_height, flooded_crack, tension_crack_depth};
 pub use state::{
     Condition, LATENT_HEAT_OF_FUSION, MAT_DEPTH, MELTING_POINT, Proctor, SoilWater, TOPSOIL, TORN_MAT, WATER_DENSITY,
     buoyant_density, cling, compacted, conductivity, damp_hold, footing_strength, front_advance, frost_advance,

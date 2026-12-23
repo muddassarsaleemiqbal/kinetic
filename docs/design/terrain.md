@@ -541,6 +541,18 @@ Real ground holds rocks and roots, and a bucket meets them as hard contacts (pla
   values to be verified from the paper). A pushed tree uproots when the overturning moment passes that resistance; its
   plate lifts out with its soil (ledger-exact) and leaves a hole.
 
+### 3.10 Hillsides that slide
+
+Days of rain fill the soil on a hillside with water until it slides off the firm ground under it, runs down as a debris flow
+and lies on whatever is at the bottom (decisions §950–§952).
+
+- **When it goes:** the infinite slope (`kn_terrain_soil::Hillside::holds`), its strength the soil's cohesion, the roots' and
+  the friction of its weight less the water's lift. Rain fills it as fast as it falls and it drains down the slope
+  (`Hillside::rains`, Montgomery and Dietrich 1994). Felled or burnt hillsides lose their roots' share as those rot.
+- **How it runs:** `kn_terrain_soil::Debris`, the depth-averaged flow with Voellmy's friction (`Runs`).
+- **What it does:** `kn_couple_terrain::Landslide` cuts the soil out of the bank, carries it in its own ledger, pushes on
+  bodies in its way and lays it down loose where it stops, to the last unit. Lab bench 11.
+
 ---
 
 ## 4. Tools in soil: bucket, blade, ripper, plough and spoil heaps
@@ -1146,6 +1158,8 @@ point-and-read on every cell/tool):
    panel reads the kilograms on it, the bank dug an hour and the watts it takes.
 10. **Bench 10 — Tipped Buckets (§4.2 A):** dry sand, moist loam, sticky clay and slurry in four like buckets, turned over,
    held and shaken; the panel reads the tilt each ran at and what is left in it.
+11. **Bench 11 — Hillsides (§3.10):** a felled hillside and a wooded one over a gravel road in days of rain, an hour of it a second. The felled one
+    comes down over the road and takes a hut with it; the wooded one, as wet, holds.
 
 **Visual overlays (`V`):** PBR surface → soil kind & loose depth → moisture & frost depth → compaction/pre-consolidation
 stress → live tool force vectors (`H`, `V`, McKyes failure wedge `β*`, Terzaghi `p / q_u`).

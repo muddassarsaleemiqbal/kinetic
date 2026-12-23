@@ -179,7 +179,7 @@ pub(crate) fn refresh(
     }
     out.push((
         format!(
-            "1-0 bench  Tab T1-T6  [ ] scale  M wetness  V shading  F follow  {}  X dig  C lay  R rebuild  F3 panel",
+            "1 to 0 and - bench  Tab T1-T6  [ ] scale  M wetness  V shading  F follow  {}  X dig  C lay  R rebuild  F3 panel",
             arrows.describe()
         ),
         PLAIN,

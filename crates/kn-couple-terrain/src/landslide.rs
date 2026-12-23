@@ -1,0 +1,341 @@
+//! A hillside whose soil slides once rain has filled it, runs down as a debris flow and lies where it stops (`terrain.md` §3.10): on a road, against a house, round a car.
+//!
+//! - **Until it goes** the ground is as it was, and only the water in it rises ([`Hillside`]).
+//! - **As it goes** all its soil is cut out of the bank down to the firm ground, to the tick, and becomes a flow over squares half a metre wide ([`Debris`]); what stands in its way it pushes and
+//!   lifts ([`Landslide::push`]).
+//! - **Once it lies still** the same soil is laid down loose where it came to lie, each square its share by how deep it is there, and is ground like any other: it slumps to its own slope, bears
+//!   wheels badly, and has to be dug away.
+//!
+//! While it runs the soil is with the slide and not on the ground, so other machines drive through it as through air but for its push; it is over in under a minute.
+
+use kn_math::DVec3;
+use kn_physics::{BodyId, Shape, World};
+use kn_terrain::{Commit, Edit};
+use kn_terrain_soil::{Debris, Hillside, Ledger, Runs, SoilKind};
+use kn_terrain_world::{CellPos, UNIT, World as Ground};
+use kn_units::{KilogramsPerCubicMeter, Meters, MetersPerSecond, Seconds};
+
+use crate::cutter::{f64_of, whole};
+
+/// A square's side, m, and how many of the ground's cells that is.
+const SQUARE: Meters = Meters::new(0.5);
+const CELLS: i64 = 4;
+/// What lies thinner than this is swept up with the rest where the soil is laid down, m.
+const SPRAY: f64 = 0.02;
+/// How hard it pushes on what stands in it: the drag coefficient of a square block in water and debris (FEMA P-55, 2011, table 8-2: 2.0).
+const DRAG: f64 = 2.0;
+/// How long it has to get going before it can be found lying still.
+const STARTS: Seconds = Seconds::new(2.0);
+/// Gravity, m/s².
+const G: f64 = 9.806_65;
+
+/// How far it has come.
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+enum Stage {
+    /// It stands.
+    #[default]
+    Stands,
+    /// It runs.
+    Runs(Debris),
+    /// It lies still and is being laid down.
+    Settles(Debris),
+    /// It is ground again.
+    Lies,
+}
+
+/// What a person asks of a slide.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Going {
+    /// The hillside stands.
+    #[default]
+    Stands,
+    /// It runs.
+    Runs,
+    /// It lies where it stopped.
+    Lies,
+}
+
+/// A piece of hillside, and the ground below that it may come to lie on.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Landslide {
+    id: u32,
+    /// The hillside's soil and water.
+    pub hill: Hillside,
+    /// What it runs like.
+    runs: Runs,
+    /// The low corner's cell of all the ground it may reach, and how many squares that is along x and z.
+    corner: [i64; 2],
+    count: [usize; 2],
+    /// The squares whose soil goes.
+    goes: Vec<bool>,
+    stage: Stage,
+    /// The soil that runs.
+    soil: Ledger,
+    /// How long it has run.
+    ran: Seconds,
+}
+
+impl Landslide {
+    /// Numbered `id` in the terrain's commits, over `count` squares of half a metre from the one with its low corner at `corner`, m; the soil of the squares whose middle `slides` says goes
+    /// when `hill` no longer holds.
+    #[must_use]
+    pub fn new(
+        id: u32,
+        corner: (Meters, Meters),
+        count: [usize; 2],
+        hill: Hillside,
+        slides: impl Fn(f64, f64) -> bool,
+    ) -> Self {
+        let from = CellPos::under(corner.0, corner.1);
+        let mut out = Self {
+            id,
+            hill,
+            runs: Runs::DEBRIS,
+            corner: [from.x, from.z],
+            count,
+            goes: Vec::new(),
+            stage: Stage::Stands,
+            soil: Ledger::new(),
+            ran: Seconds::new(0.0),
+        };
+        let squares: Vec<(usize, usize)> = out.squares().collect();
+        out.goes = squares.into_iter().map(|(i, j)| out.middle(i, j)).map(|[x, z]| slides(x, z)).collect();
+        out
+    }
+
+    fn squares(&self) -> impl Iterator<Item = (usize, usize)> + use<> {
+        let [wide, long] = self.count;
+        (0..long).flat_map(move |j| (0..wide).map(move |i| (i, j)))
+    }
+
+    /// The square `(i, j)`'s low corner's cell.
+    fn cell(&self, i: usize, j: usize) -> CellPos {
+        let along = |n: usize| i64::try_from(n).unwrap_or(0) * CELLS;
+        CellPos::new(self.corner[0] + along(i), self.corner[1] + along(j))
+    }
+
+    /// The square `(i, j)`'s middle, m.
+    #[must_use]
+    pub fn middle(&self, i: usize, j: usize) -> [f64; 2] {
+        let cell = self.cell(i, j);
+        [cell.x, cell.z].map(|n| (f64_of(n) / f64_of(CELLS) + 0.5) * SQUARE.value())
+    }
+
+    /// The square that holds the point `(x, z)`.
+    fn under(&self, x: f64, z: f64) -> Option<(usize, usize)> {
+        let cell = CellPos::under(Meters::new(x), Meters::new(z));
+        let place =
+            |n: i64, from: i64, most: usize| usize::try_from((n - from).div_euclid(CELLS)).ok().filter(|n| *n < most);
+        Some((place(cell.x, self.corner[0], self.count[0])?, place(cell.z, self.corner[1], self.count[1])?))
+    }
+
+    /// Its cells.
+    fn cells(&self, i: usize, j: usize) -> impl Iterator<Item = CellPos> + use<> {
+        let from = self.cell(i, j);
+        (0..CELLS).flat_map(move |z| (0..CELLS).map(move |x| CellPos::new(from.x + x, from.z + z)))
+    }
+
+    /// How far it has come.
+    #[must_use]
+    pub const fn going(&self) -> Going {
+        match self.stage {
+            Stage::Stands => Going::Stands,
+            Stage::Runs(_) | Stage::Settles(_) => Going::Runs,
+            Stage::Lies => Going::Lies,
+        }
+    }
+
+    /// The flow while it runs, with [`Self::middle`] for where its squares are.
+    #[must_use]
+    pub const fn flow(&self) -> Option<&Debris> {
+        match &self.stage {
+            Stage::Runs(flow) | Stage::Settles(flow) => Some(flow),
+            _ => None,
+        }
+    }
+
+    /// What runs, to draw: an upright column to each square metre of it, its middle and its size, each let into the ground a little.
+    #[must_use]
+    pub fn columns(&self) -> Vec<(DVec3, DVec3)> {
+        const SUNK: f64 = 0.2;
+        let Some(flow) = self.flow() else { return Vec::new() };
+        let four = |i: usize, j: usize| [(i, j), (i + 1, j), (i, j + 1), (i + 1, j + 1)];
+        let column = |(i, j): (usize, usize)| {
+            let mean =
+                |of: &dyn Fn(usize, usize) -> f64| four(i, j).into_iter().map(|(i, j)| of(i, j)).sum::<f64>() / 4.0;
+            let deep = mean(&|i, j| flow.depth(i, j).value());
+            let ground = mean(&|i, j| flow.ground(i, j).unwrap_or(0.0));
+            let [x, z] = self.middle(i, j).map(|m| m + 0.5 * SQUARE.value());
+            let tall = deep + SUNK;
+            let wide = 2.0 * SQUARE.value();
+            (deep > SPRAY).then(|| (DVec3::new(x, ground + deep - 0.5 * tall, z), DVec3::new(wide, tall, wide)))
+        };
+        self.squares().filter(|(i, j)| i % 2 == 0 && j % 2 == 0).filter_map(column).collect()
+    }
+
+    /// The soil that runs.
+    #[must_use]
+    pub const fn carried(&self) -> Ledger {
+        self.soil
+    }
+
+    /// `dt` of `rain` on the hillside: what runs off it.
+    pub fn rains(&mut self, rain: MetersPerSecond, dt: Seconds) -> MetersPerSecond {
+        self.hill.rains(rain, dt)
+    }
+
+    /// `dt` of its running.
+    pub fn step(&mut self, dt: Seconds) {
+        // Its soil is with it from the terrain's step after its commits.
+        if self.soil.total() == 0 {
+            return;
+        }
+        if let Stage::Runs(flow) = &mut self.stage {
+            flow.step(dt);
+            self.ran += dt;
+            if self.ran > STARTS && !flow.runs() {
+                self.stage = Stage::Settles(flow.clone());
+            }
+        }
+    }
+
+    /// Takes in the soil the terrain cut for its number.
+    pub fn fill(&mut self, id: u32, soil: &mut Ledger) -> bool {
+        id == self.id && self.soil.absorb(soil)
+    }
+
+    /// Its own changes to the ground: the soil cut out as it goes, and laid down once it lies still.
+    pub fn commits(&mut self, ground: &Ground) -> Vec<Commit> {
+        match core::mem::take(&mut self.stage) {
+            Stage::Stands if self.hill.holds() < 1.0 => {
+                let (flow, cuts) = self.lets_go(ground);
+                self.stage = Stage::Runs(flow);
+                cuts
+            }
+            Stage::Settles(flow) => {
+                self.stage = Stage::Lies;
+                self.lays(&flow)
+            }
+            other => {
+                self.stage = other;
+                Vec::new()
+            }
+        }
+    }
+
+    /// Commits of its own, in order.
+    fn numbered(&self, edits: impl Iterator<Item = Edit>) -> Vec<Commit> {
+        (0..).zip(edits).map(|(sub, edit)| Commit { body: self.id, sub, edit }).collect()
+    }
+
+    /// The flow as it starts, and the cuts it starts by.
+    fn lets_go(&self, ground: &Ground) -> (Debris, Vec<Commit>) {
+        let square = f64_of(CELLS * CELLS);
+        let top = |cell: CellPos| f64_of(ground.solid_units(cell)) * UNIT.value() + ground.loose_deep(cell).value();
+        let high = |i: usize, j: usize| self.cells(i, j).map(top).sum::<f64>() / square;
+        let mut flow = Debris::new(SQUARE, self.count, self.runs, high);
+        let deep = whole(self.hill.deep.value() / UNIT.value());
+        let mut cuts = Vec::new();
+        for ((i, j), _) in self.squares().zip(&self.goes).filter(|(_, goes)| **goes) {
+            let mut taken = 0.0;
+            for cell in self.cells(i, j) {
+                // No deeper than the rock.
+                let units = ground.cut_ticks(cell, deep).map_or(0, |(units, _)| units);
+                if units > 0 {
+                    taken += f64_of(units) * UNIT.value();
+                    cuts.push(Edit::Cut { cell, units });
+                }
+            }
+            flow.slides(i, j, Meters::new(taken / square));
+        }
+        (flow, self.numbered(cuts.into_iter()))
+    }
+
+    /// The soil laid down where `flow` has come to lie, to the last tick.
+    fn lays(&mut self, flow: &Debris) -> Vec<Commit> {
+        let lies: Vec<((usize, usize), f64)> =
+            self.squares().map(|(i, j)| ((i, j), flow.depth(i, j).value())).filter(|(_, h)| *h > SPRAY).collect();
+        let mut left: f64 = lies.iter().map(|(_, h)| h).sum::<f64>() * f64_of(CELLS * CELLS);
+        let mut drops = Vec::new();
+        let mut soil = core::mem::take(&mut self.soil);
+        for ((i, j), h) in lies {
+            for cell in self.cells(i, j) {
+                let part = if left > 1.5 * h { ticks(h / left * float(soil.total())) } else { soil.total() };
+                let part = soil.take(part.min(soil.total()));
+                left -= h;
+                for kind in SoilKind::ALL {
+                    if let Ok(ticks) = u32::try_from(part.ticks(kind))
+                        && ticks > 0
+                    {
+                        drops.push(Edit::Deposit { cell, kind, ticks });
+                    }
+                }
+            }
+        }
+        self.numbered(drops.into_iter())
+    }
+
+    /// How dense what runs is.
+    fn density(&self, flow: &Debris) -> KilogramsPerCubicMeter {
+        KilogramsPerCubicMeter::new(self.soil.mass().value() / flow.volume().max(1e-9))
+    }
+
+    /// Pushes `body`, a box, with what runs round it, and lifts it by what it displaces: the force it put on it, N.
+    pub fn push(&self, world: &mut World, body: BodyId) -> DVec3 {
+        let (Stage::Runs(flow), Some(pose), Some(Shape::Box { half_extents: half })) =
+            (&self.stage, world.pose(body), world.shape(body))
+        else {
+            return DVec3::ZERO;
+        };
+        let Some((v, _)) = world.velocity(body) else { return DVec3::ZERO };
+        // Its box on the map, and the squares under it.
+        let [x, y, z] = [DVec3::X * half.x, DVec3::Y * half.y, DVec3::Z * half.z].map(|h| (pose.rotation * h).abs());
+        let reach = x + y + z;
+        let (low, tall) = (pose.position.y - reach.y, 2.0 * reach.y);
+        let (mut wets, mut goes, mut squares) = (0.0, DVec3::ZERO, 0.0);
+        let from = pose.position - reach;
+        let steps = |long: f64| {
+            (0..)
+                .map(|n| (f64::from(n) + 0.5) * SQUARE.value())
+                .take_while(move |x| *x < 2.0 * long)
+                .collect::<Vec<_>>()
+        };
+        for dx in steps(reach.x) {
+            for dz in steps(reach.z) {
+                squares += 1.0;
+                let Some((i, j)) = self.under(from.x + dx, from.z + dz) else { continue };
+                let Some(ground) = flow.ground(i, j) else { continue };
+                let wet = (ground + flow.depth(i, j).value() - low.max(ground)).clamp(0.0, tall);
+                let [u, w] = flow.speed(i, j).map(MetersPerSecond::value);
+                wets += wet;
+                goes += DVec3::new(u, 0.0, w) * wet;
+            }
+        }
+        if wets <= 0.0 {
+            return DVec3::ZERO;
+        }
+        let (wet, past) = (wets / f64::max(squares, 1.0), goes / wets - DVec3::new(v.x, 0.0, v.z));
+        let way = past.normalize_or_zero();
+        let front = 2.0 * (reach.x * way.z.abs() + reach.z * way.x.abs());
+        let density = self.density(flow).value();
+        let drag = way * (0.5 * DRAG * density * front * wet * past.length_squared());
+        let lift = DVec3::Y * (density * G * wet * 4.0 * half.x * half.z);
+        let force = drag + lift;
+        world.apply_force(body, force, DVec3::new(pose.position.x, low + 0.5 * wet, pose.position.z));
+        force
+    }
+}
+
+/// `n` as a float, near enough for a share of it.
+fn float(n: u64) -> f64 {
+    let [high, low] = [n >> 32, n & 0xffff_ffff].map(|n| f64::from(u32::try_from(n).unwrap_or(0)));
+    high * 4_294_967_296.0 + low
+}
+
+/// `x` whole ticks.
+fn ticks(x: f64) -> u64 {
+    u64::try_from(whole(x)).unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests;

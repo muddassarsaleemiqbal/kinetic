@@ -13,6 +13,7 @@
 //! a hopper lets its soil out through a gate, or stands arched over it ([`Hopper`]);
 //! and the rain standing on the ground runs over it, cuts it and lets its soil down again ([`Drainage`]);
 //! and a sea, a lake or a river soaks the ground it stands on, which then bears less and caves sooner ([`soak`]);
+//! and a hillside filled by rain slides off its firm ground, runs down and lies where it stops ([`Landslide`]);
 //! and the ground water under it fills a pit dug below its table ([`Groundwater`]) for a pump to draw from ([`Sump`]).
 
 mod blade;
@@ -22,6 +23,7 @@ mod cutter;
 mod drainage;
 mod groundwater;
 mod hopper;
+mod landslide;
 mod load;
 mod pad;
 mod rest;
@@ -41,6 +43,7 @@ pub use cutter::Cutter;
 pub use drainage::{Drainage, DrainageSaved, erodible};
 pub use groundwater::{Groundwater, Sump};
 pub use hopper::{Hopper, Outlet};
+pub use landslide::{Going, Landslide};
 pub use load::{BedLoad, Floor, Load};
 pub use pad::{Ground, Pad};
 pub use rest::Rest;

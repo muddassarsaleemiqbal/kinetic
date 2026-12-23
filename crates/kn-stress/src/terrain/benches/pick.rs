@@ -2,7 +2,7 @@
 
 use super::super::{Site, TerrainKind};
 use super::tester::Dials;
-use super::{blades, plates, rain, shovel, slopes, stony, tester, tipped};
+use super::{blades, hillside, plates, rain, shovel, slopes, stony, tester, tipped};
 use crate::machines::digger;
 use crate::traction::dozer;
 
@@ -60,7 +60,7 @@ pub enum Hold {
 }
 
 /// One of the lab's benches: the six of `terrain.md` §9.2, the running water's (`air-water-hydro.md` §2.4) the
-/// boulders' (`terrain.md` §3.9) and the hand shovel's and the tipped
+/// boulders' (`terrain.md` §3.9), a hillside's (§3.10) and the hand shovel's and the tipped
 /// buckets' (§4.2).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Bench {
@@ -85,6 +85,8 @@ pub enum Bench {
     Shovel,
     /// Bench 10: buckets of sand, loam, sticky clay and slurry tipped side by side.
     Tipped,
+    /// Bench 11: two pieces of a hillside over a road in days of rain, one felled and one wooded.
+    Hillside,
 }
 
 /// The cabs of a bench's machines whose levers a person can take.
@@ -111,6 +113,7 @@ impl Bench {
             8 => Some(Self::Stony),
             9 => Some(Self::Shovel),
             10 => Some(Self::Tipped),
+            11 => Some(Self::Hillside),
             _ => None,
         }
     }
@@ -129,15 +132,16 @@ impl Bench {
             Self::Stony => "8  Trench through stony clay, a breaker and a grapple".to_owned(),
             Self::Shovel => "9  A hand shovel in loam".to_owned(),
             Self::Tipped => "0  Four soils tipped from a bucket".to_owned(),
+            Self::Hillside => "-  A felled hillside and a wooded one in the rain".to_owned(),
         }
     }
 
-    /// Whether [`Self::build`] wets its ground as asked: benches 1, 2, 5 and 7 build their own ground at that wetness;
+    /// Whether [`Self::build`] wets its ground as asked: benches 1, 2, 5, 7 and 11 build their own ground at that wetness;
     /// benches 3, 4 and 8 to 10 and the monster scenes build theirs as their scenes set it, and take no wetness.
     #[must_use]
     pub const fn wets(self) -> bool {
         match self {
-            Self::Plates | Self::Wheels | Self::Slopes | Self::Rain => true,
+            Self::Plates | Self::Wheels | Self::Slopes | Self::Rain | Self::Hillside => true,
             Self::Trench | Self::Blades | Self::Monster(..) | Self::Stony | Self::Shovel | Self::Tipped => false,
         }
     }
@@ -181,6 +185,7 @@ impl Bench {
             Self::Stony => stony::bench().0,
             Self::Shovel => shovel::bench(),
             Self::Tipped => tipped::bench(),
+            Self::Hillside => hillside::bench(wet),
         }
     }
 }

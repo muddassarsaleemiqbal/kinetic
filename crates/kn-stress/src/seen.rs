@@ -107,6 +107,8 @@ pub struct Moving {
     pub wheels: Vec<Roll>,
     /// Their tracks.
     pub tracks: Vec<Crawling>,
+    /// Soil that runs down a hill, in upright columns: where the middle of each stands, and its size, m.
+    pub flows: Vec<(DVec3, DVec3)>,
 }
 
 impl Moving {

@@ -39,6 +39,8 @@ pub(crate) enum Thing {
     Wheel(usize),
     /// A parcel of soil in flight.
     Parcel(ParcelId),
+    /// A column of soil running down a hill, by its place in their list.
+    Flow(usize),
 }
 
 /// A material's paint: steel in a machine's yellow, and anything lighter than rubber (a bench's light rigs) in grey.
@@ -97,7 +99,7 @@ pub(crate) fn frame(mut lab: ResMut<Lab>, mut follow: ResMut<Follow>, mut camera
 /// Draws the bench's bodies, and the soil in flight as small cubes, the first [`PARCELS`] parcels, where they are.
 pub(crate) fn show(lab: Res<Lab>, mut cast: Cast<Thing>) {
     let world = &lab.site.world;
-    let Moving { wheels, tracks: crawling } = lab.site.moving();
+    let Moving { wheels, tracks: crawling, flows } = lab.site.moving();
     // The sprockets are drawn as part of the tracks.
     let sprockets: Vec<BodyId> = crawling.iter().flat_map(|c| c.sprockets.iter().copied()).collect();
     let bodies = world.bodies().filter(|b| !sprockets.contains(b)).flat_map(|b| {
@@ -125,7 +127,12 @@ pub(crate) fn show(lab: Res<Lab>, mut cast: Cast<Thing>) {
         let shape = Shape::Cylinder { radius: Meters::new(radius), half_length: Meters::new(0.5 * width) };
         (Thing::Wheel(i), Placed::of(&place).whirling(spin), (shape, tyre))
     });
-    cast.show(bodies.chain(tracks).chain(wheels).chain(flying), |(shape, paint), wardrobe| {
+    let unit = Shape::cuboid(DVec3::ONE);
+    let flows = flows
+        .into_iter()
+        .enumerate()
+        .map(|(i, (at, size))| (Thing::Flow(i), Placed::at(at).scaled(size.as_vec3()), (unit, grain)));
+    cast.show(bodies.chain(tracks).chain(wheels).chain(flying).chain(flows), |(shape, paint), wardrobe| {
         Some(wardrobe.plain(shape, paint))
     });
 }

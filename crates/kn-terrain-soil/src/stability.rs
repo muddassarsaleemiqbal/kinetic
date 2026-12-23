@@ -2,10 +2,12 @@
 //! slices for a face with a load behind it.
 
 mod face;
+mod slide;
 mod slip;
 
 #[cfg(test)]
 mod tests;
 
 pub use face::{culmann_height, flooded_crack, tension_crack_depth};
+pub use slide::Hillside;
 pub use slip::{Slice, Slip};
