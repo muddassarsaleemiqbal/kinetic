@@ -10,6 +10,8 @@ use kn_physics::{
 use kn_tyre::size::{Designation, Generated};
 use kn_units::{KilogramMetersSquared, Kilograms, Meters, MetersPerSecond, Pascals, Seconds};
 
+use kn_couple_machines::PtoEnd;
+
 use super::{Baler, BalerReading, DT, Hill, Limiter, Parts, PtoRig, SWATH, Stage};
 use crate::traction::crawler::{body, box_inertia};
 
@@ -20,6 +22,9 @@ const PIN: DVec3 = DVec3::new(-2.6, -0.9, 0.0);
 /// How far the hitch and the pick-up are behind the tractor's middle, m.
 pub(super) const HITCH: f64 = 2.6;
 pub(super) const PICKS: f64 = HITCH + 2.0;
+/// The PTO stub's joint and the baler's gearbox's, ahead of the hitch and over the ground, m.
+const STUB: (f64, f64) = (0.5, 0.68);
+const BOX: (f64, f64) = (-0.6, 0.72);
 /// The chamber's axis from the hitch, m, back and over the ground; and the axle's.
 const AXIS: DVec3 = DVec3::new(-2.9, 1.05, 0.0);
 const AXLE: f64 = -2.75;
@@ -135,12 +140,15 @@ fn parts(world: &mut World, hill: Hill) -> Option<Parts> {
     let (mass, size) = TRACTOR;
     let at = on(DVec3::Y * STANDS);
     let tractor = body(world, (mass, size), box_inertia(mass, size), at, 1)?;
-    for (axis, turns) in [(DVec3::Y, false), (DVec3::Z, false), (DVec3::X, true), (DVec3::Y, true), (DVec3::Z, true)] {
+    let mut steers = None;
+    for (axis, turns) in [(DVec3::Y, false), (DVec3::Z, false), (DVec3::X, true), (DVec3::Z, true), (DVec3::Y, true)] {
         let axis = hill.turn() * axis;
         let (force, moment) = if turns { (DVec3::ZERO, axis) } else { (axis, DVec3::ZERO) };
         let side = RowSide::Body { body: tractor, force, point: at.position, moment };
-        world.add_external_row(&[side], ExternalKind::Bounded { cap: 1.0e8, slope: 0.0, rate: 0.0 }).ok()?;
+        steers = world.add_external_row(&[side], ExternalKind::Bounded { cap: 1.0e8, slope: 0.0, rate: 0.0 }).ok();
+        steers?;
     }
+    let steers = steers?;
     let ahead = RowSide::Body { body: tractor, force: hill.turn() * DVec3::X, point: at.position, moment: DVec3::ZERO };
     let still = ExternalKind::Bounded { cap: 0.0, slope: 0.0, rate: 0.0 };
     let drives = world.add_external_row(&[ahead], still).ok()?;
@@ -176,7 +184,7 @@ fn parts(world: &mut World, hill: Hill) -> Option<Parts> {
     // It swings up behind: about the way that takes what hangs back of its hinge upward.
     let gate = world.add_joint(chassis, gate, &hinge(top - MIDDLE, top - plate, DVec3::NEG_Z)).ok()?;
     let turning = Some(turning(world, chassis)?);
-    Some(Parts { tractor, drives, tyres: tyres.try_into().ok()?, chassis, gate, turning })
+    Some(Parts { tractor, drives, steers, tyres: tyres.try_into().ok()?, chassis, gate, turning })
 }
 
 impl Baler {
@@ -191,7 +199,11 @@ impl Baler {
         let parts = parts(&mut world, hill)?;
         let ends = (1..=PIECES).map(|i| f64::from(i) * PIECE - PICKS);
         let swath = ends.filter_map(|end| Some((end, swath(&mut world, hill, end)?))).collect();
-        let mut pto = PtoRig::driving(Limiter::Cam, EMPTY)?;
+        let ends = [
+            PtoEnd { body: parts.tractor, at: DVec3::new(PIN.x + STUB.0, STUB.1 - STANDS, 0.0), axis: DVec3::NEG_X },
+            PtoEnd { body: parts.chassis, at: DVec3::new(BOX.0, BOX.1, 0.0) - MIDDLE, axis: DVec3::NEG_X },
+        ];
+        let mut pto = PtoRig::between(&mut world, ends, Limiter::Cam, EMPTY)?;
         pto.toggle();
         Some(Self {
             world,
@@ -207,6 +219,7 @@ impl Baler {
             layers: 3,
             stage: Stage::Baling,
             stops: false,
+            turn: 0,
             lump: 0.0,
             left: 0.0,
             goes: 0.0,

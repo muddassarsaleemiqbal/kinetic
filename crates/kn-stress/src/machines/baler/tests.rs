@@ -76,3 +76,34 @@ fn a_lump_blocks_it_until_its_floor_is_dropped_and_a_bare_bale_falls_apart() {
     runs(&mut b, 100.0, |b| b.reading().out != (0, 0));
     assert_eq!(b.reading().out, (0, 1));
 }
+
+/// Its PTO shaft is straight at work. The driver stops and turns the tractor on the spot with the PTO on: the shaft bends at both ends, by the triangle its joints make with the hitch, and runs unevenly, twice a turn. Between joints bent by
+/// `a` and `b` it runs from `cos a` to `1 / cos a` of the stub's speed. Turned sharply, that shakes the baler's rotors through the shaft until the cam clutch cuts out, and the baler stands. Straight again, the PTO off and on, it bales on.
+#[test]
+fn turned_sharply_with_the_pto_on_its_clutch_cuts_out() {
+    let mut b = Baler::new(0.0).unwrap();
+    runs(&mut b, 30.0, |b| b.reading().along.1 > 1.4);
+    let s = b.shaft().unwrap();
+    assert!((s.long.0 - 1.1).abs() < 0.02 && s.bent.iter().all(|a| *a < 0.1), "{s:?}");
+    for sharp in [false, true] {
+        let to = b.turn();
+        runs(&mut b, 12.0, |b| (b.heading() - to).abs() < 0.02);
+        let ends = b.time + 2.0;
+        let mut rates = [f64::INFINITY, 0.0];
+        runs(&mut b, 3.0, |b| {
+            let s = b.shaft().unwrap();
+            rates = [rates[0].min(s.turned.1), rates[1].max(s.turned.1)];
+            b.time > ends
+        });
+        let s = b.shaft().unwrap();
+        println!("{rates:.1?} {s:.3?}");
+        let wide = (rates[1] / rates[0]) * s.bent[0].cos().powi(2);
+        assert!((wide - 1.0).abs() < 0.04 && b.pto().cut_out == Some(sharp), "{wide} {s:?} {:?}", b.pto());
+    }
+    assert!(b.turn() == 0.0);
+    runs(&mut b, 12.0, |b| b.heading().abs() < 0.02);
+    b.clear();
+    runs(&mut b, 12.0, |b| b.pto().stub_rpm < 1.0);
+    b.clear();
+    runs(&mut b, 60.0, |b| b.reading().along.1 > 1.4);
+}

@@ -4,6 +4,7 @@
 use kn_math::DVec3;
 use kn_physics::BodyId;
 use kn_stress::machines::baler::{Baler, Stage};
+use kn_stress::machines::pto::PtoState;
 use kn_stress::machines::sprayer::{Lies, Sprayer};
 use kn_stress::traction::bench::drawbar::{Drawbar, Field, Mark};
 use kn_stress::traction::plough::{Asks, CLAY, Fitted, GangReading, Guard, Holds, Implement, Reading, Scene};
@@ -220,6 +221,9 @@ impl Farm {
                 Act::Wear => b.wrap(if b.set().0 == 3 { 0 } else { 3 }),
                 Act::Check => b.clear(),
                 Act::Sweep => b.stop(),
+                Act::More => {
+                    let _ = b.turn();
+                }
                 _ => {}
             }
             return false;
@@ -390,6 +394,22 @@ fn baling(b: &Baler) -> Vec<(String, Tone)> {
             if r.power > 45.0e3 { Tone::Bad } else { Tone::Plain },
         ),
     ];
+    if let Some(s) = b.shaft() {
+        let [a, z] = s.bent.map(f64::to_degrees);
+        let (text, tone) = match s.state {
+            PtoState::Whole => {
+                let hard = s.bent.iter().any(|b| *b > 0.6);
+                (
+                    format!("bent {a:.0} and {z:.0} degrees, {:.0} N m", s.torque.0),
+                    if hard { Tone::Bad } else { Tone::Plain },
+                )
+            }
+            PtoState::Apart => ("PULLED APART".to_owned(), Tone::Bad),
+            PtoState::Broken => (format!("BROKEN at {:.0} N m", s.torque.1), Tone::Bad),
+        };
+        let turned = b.heading().to_degrees();
+        out.push((format!("its PTO shaft: {text}; the tractor turned {turned:.0} degrees against it"), tone));
+    }
     let (lie, apart) = r.out;
     if let Some((mass, radius, behind)) = r.last {
         out.push((

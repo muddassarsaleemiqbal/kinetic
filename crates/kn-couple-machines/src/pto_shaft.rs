@@ -221,6 +221,20 @@ impl PtoShaft {
         self.state == PtoState::Whole
     }
 
+    /// Fits a new shaft in place of one that broke, if the bodies stand where it reaches; whether there is a whole one.
+    pub fn renew(&mut self) -> bool {
+        if self.state == PtoState::Broken {
+            (self.state, self.torque) = (PtoState::Apart, 0.0);
+        }
+        self.put_on()
+    }
+
+    /// Where its two joints are in the world, unless a body is gone.
+    #[must_use]
+    pub fn at(&self, world: &World) -> Option<[DVec3; 2]> {
+        Self::held(world, &self.ends).map(|held| held.at)
+    }
+
     /// What has become of it.
     #[must_use]
     pub const fn state(&self) -> PtoState {

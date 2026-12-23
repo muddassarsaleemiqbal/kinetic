@@ -8,10 +8,12 @@ use kn_physics::{Pose, Shape};
 use kn_shell::beat::seen;
 use kn_shell::draw::{drum, f32_of};
 use kn_shell::{BEAT, Dress, Leap, Placed, Wardrobe};
+use kn_stress::machines::baler::Baler;
+use kn_stress::machines::pto::PtoState;
 use kn_stress::traction::bench::flat::{FlatTrack, Ground};
 
 use crate::look::{LEFT, matt};
-use crate::sim::Rig;
+use crate::sim::{Farm, Rig};
 
 mod shunt;
 mod tracks;
@@ -164,12 +166,45 @@ pub(crate) fn props(rig: &Rig, speed: f64) -> Vec<Prop> {
                 block([120, 122, 120], Vec3::new(0.12, 0.5, 0.12), at - Vec3::Y * 0.29),
             ]
         }),
+        Rig::Farm(Farm::Baler(b)) => pto(b, speed),
         Rig::Railway(rig) => {
             let shunter = || rig.shunt().map(shunt::props);
             rig.hot().map(hot_box).or_else(|| rig.lamps().map(lamps)).or_else(shunter).unwrap_or_default()
         }
         _ => Vec::new(),
     }
+}
+
+/// The baler's PTO shaft: two tubes one in the other, a yoke at each end that turns with them, fainter the faster; broken or apart, its halves hang.
+fn pto(b: &Baler, speed: f64) -> Vec<Prop> {
+    let Some(s) = b.shaft() else { return Vec::new() };
+    let [a, z] = s.at;
+    let way = (z - a).normalize_or(DVec3::NEG_X);
+    let whole = s.state == PtoState::Whole;
+    let hangs = if whole { DVec3::ZERO } else { DVec3::NEG_Y * 0.25 };
+    let share = seen(s.turned.1, speed);
+    let mut out = Vec::new();
+    for (end, along, radius, rgb) in [(a, way, 0.05, [226, 196, 52]), (z, -way, 0.042, [58, 58, 62])] {
+        let (tip, half) = (end + along * (if whole { 0.6 * s.long.0 } else { 0.5 }) + hangs, end);
+        let lies = tip - half;
+        let turn = kn_math::DQuat::from_rotation_arc(DVec3::Z, lies.normalize_or(DVec3::Z));
+        let pose = Pose::new(half + 0.5 * lies, turn);
+        out.push(Prop {
+            form: Form::Drum,
+            rgb,
+            place: Placed::of(&pose).scaled(Vec3::new(radius, radius, f32_of(lies.length()))),
+        });
+        // The yoke: a bar across the joint, inside the tube's own round once it turns too fast to follow.
+        let spun = kn_math::DQuat::from_axis_angle(way, s.turned.0) * turn;
+        let across = if share > LEFT { 0.14 } else { 0.07 };
+        let size = Vec3::new(across, 0.045, 0.1);
+        out.push(Prop {
+            form: Form::Block,
+            rgb: [150, 60, 44],
+            place: Placed::of(&Pose::new(half, spun)).scaled(size),
+        });
+    }
+    out
 }
 
 /// A hot axle box and the axle's end in it, by how hot that is: what the eye has of steel from its first dull red at 798 K (Draper) to orange. One of

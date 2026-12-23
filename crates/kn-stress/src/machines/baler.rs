@@ -19,7 +19,7 @@ use kn_units::{
     RadiansPerSecond, Seconds,
 };
 
-use super::pto::{Limiter, PtoReading, PtoRig};
+use super::pto::{BentReading, Limiter, PtoReading, PtoRig};
 use crate::lod::car::dry;
 
 const DT: f64 = 1.0 / 240.0;
@@ -45,6 +45,10 @@ const WAITS: f64 = 3.0;
 const CLEARS: f64 = 3.0;
 /// A lump in the swath, kg, and how long it takes to be swallowed, s.
 const LUMP: (f64, f64) = (40.0, 0.4);
+/// How the driver turns the tractor against the baler on the spot, rad, how fast at most, rad/s, and how straight it stands before driving on, rad.
+const TURNED: [f64; 3] = [0.0, 0.4, 1.1];
+const TURNS: f64 = 0.3;
+const STRAIGHT: f64 = 0.01;
 /// How far the channel's floor drops, m.
 const DROPS: f64 = 0.25;
 
@@ -114,6 +118,8 @@ struct Lying {
 struct Parts {
     tractor: BodyId,
     drives: ExternalRowId,
+    /// What holds the tractor's heading.
+    steers: ExternalRowId,
     tyres: [Tyre; 2],
     chassis: BodyId,
     gate: JointId,
@@ -140,6 +146,8 @@ pub struct Baler {
     layers: u32,
     stage: Stage,
     stops: bool,
+    /// Which way of [`TURNED`] the driver has the tractor.
+    turn: usize,
     lump: f64,
     left: f64,
     goes: f64,
@@ -205,6 +213,29 @@ impl Baler {
         self.stops = !self.stops;
     }
 
+    /// Turns the tractor sharper against the baler, its PTO running on, or from the sharpest back straight, with a new PTO shaft if the last one broke; how far it now turns it, rad.
+    pub fn turn(&mut self) -> f64 {
+        self.turn = (self.turn + 1) % TURNED.len();
+        self.wants()
+    }
+
+    fn wants(&self) -> f64 {
+        TURNED.get(self.turn).copied().unwrap_or(0.0)
+    }
+
+    /// The PTO shaft between tractor and baler.
+    #[must_use]
+    pub fn shaft(&self) -> Option<BentReading> {
+        self.pto.bent(&self.world)
+    }
+
+    /// How far the tractor is turned against its way, rad.
+    #[must_use]
+    pub fn heading(&self) -> f64 {
+        let x = self.world.pose(self.parts.tractor).map_or(DVec3::X, |p| p.rotation * DVec3::X);
+        libm::asin(-(self.hill.turn().inverse() * x).z.clamp(-1.0, 1.0))
+    }
+
     /// Sets how high its pick-up's tines run.
     pub const fn lift(&mut self, height: Meters) {
         self.pickup.height = height;
@@ -240,7 +271,7 @@ impl Baler {
     pub fn step(&mut self) {
         let rpm = self.pto.reading().rotor_rpm;
         let on = match self.stage {
-            Stage::Baling => rpm > LEAST && !self.stops,
+            Stage::Baling => rpm > LEAST && !self.stops && self.turn == 0 && self.heading().abs() < STRAIGHT,
             Stage::Clearing(_) => true,
             _ => false,
         };
@@ -248,6 +279,12 @@ impl Baler {
         self.goes += (to - self.goes).clamp(-2.0 * COMES * DT, COMES * DT);
         let drive = ExternalKind::Bounded { cap: PULLS, slope: 0.0, rate: self.goes };
         let _ = self.world.set_external_row(self.parts.drives, drive);
+        let rate = (2.0 * (self.wants() - self.heading())).clamp(-TURNS, TURNS);
+        let rate = if self.goes > 0.0 { 0.0 } else { rate };
+        let _ = self.world.set_external_row(self.parts.steers, ExternalKind::Bounded { cap: 1.0e8, slope: 0.0, rate });
+        if self.turn == 0 && self.heading().abs() < STRAIGHT && self.pto.reading().shaft.is_some_and(|s| s.1) {
+            let _ = self.pto.renew();
+        }
         let (flow, power) = self.presses(rpm);
         self.stage = self.goes_on(rpm);
         let open = matches!(self.stage, Stage::Opening | Stage::Out(_) | Stage::Clearing(_));
@@ -308,7 +345,7 @@ impl Baler {
         let at = AT * core::f64::consts::PI / 30.0;
         let torque = drags + (FEEDS * flow + rim) / at;
         self.pto.load(torque);
-        self.pto.step();
+        self.pto.step_in(&mut self.world);
         self.turns(share);
         (flow, torque * omega)
     }

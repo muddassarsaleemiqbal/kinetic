@@ -12,6 +12,8 @@
 
 use core::f64::consts::PI;
 
+pub use kn_couple_machines::PtoState;
+use kn_couple_machines::{PtoEnd, PtoShaft, PtoShaftSpec};
 use kn_drivetrain::clutch::{CamClutch, CamClutchSpec, SlipClutch, SlipClutchSpec};
 use kn_drivetrain::clutch::{Clutch, ClutchSpec, Freewheel, ShearBolt, Stribeck, WetSpec};
 use kn_drivetrain::pto::TractorPto;
@@ -19,6 +21,8 @@ use kn_drivetrain::shaft::ShaftTube;
 use kn_drivetrain::{Handle, Shaft};
 use kn_engine::engine::{Engine, Inputs};
 use kn_engine::governor::Governor;
+use kn_math::DVec3;
+use kn_physics::World;
 use kn_units::{JoulesPerKelvin, Kelvin, KilogramMetersSquared, Meters, NewtonMeters, Newtons, PascalSeconds, Pascals};
 use kn_units::{RadiansPerSecond, Seconds, SquareMeters, WattsPerKelvin};
 
@@ -118,8 +122,44 @@ pub(super) fn slip_clutch() -> SlipClutchSpec {
 #[derive(Clone, Copy)]
 enum Fitted {
     Bolt(Handle<ShearBolt>),
-    Slip(Handle<SlipClutch>, Handle<ShearBolt>),
-    Cam(Handle<CamClutch>, Handle<ShearBolt>),
+    Slip(Handle<SlipClutch>, Option<Handle<ShearBolt>>),
+    Cam(Handle<CamClutch>, Option<Handle<ShearBolt>>),
+}
+
+/// The PTO shaft as two bodies hold it ([`kn_couple_machines::PtoShaft`]), in place of a stiff one: the shaft of its tubes, and the most torque it has carried.
+struct Bent {
+    shaft: PtoShaft,
+    tube: Shaft,
+    peak: f64,
+}
+
+/// What that shaft shows.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BentReading {
+    /// Its joints in the world, and how far each is bent, rad.
+    pub at: [DVec3; 2],
+    /// See `at`.
+    pub bent: [f64; 2],
+    /// Its length between them, m, and the force that pushes them apart, N.
+    pub long: (f64, f64),
+    /// How far its tubes have turned, rad, and how fast they do, rad/s.
+    pub turned: (f64, f64),
+    /// Its torque now and the most it has been, N·m.
+    pub torque: (f64, f64),
+    /// What has become of it.
+    pub state: PtoState,
+}
+
+/// A size-four shaft of the tube above that telescopes from 0.7 to 1.35 m, its yokes striking each other at 75° (estimates).
+fn telescopes() -> PtoShaftSpec {
+    PtoShaftSpec {
+        closed: Meters::new(0.7),
+        open: Meters::new(1.35),
+        profile: Meters::new(0.045),
+        friction: 0.1,
+        strength: tube().breaks(),
+        most: kn_units::Radians::new(75.0_f64.to_radians()),
+    }
 }
 
 /// What the station shows.
@@ -165,6 +205,7 @@ pub struct PtoRig {
     rotor: Shaft,
     pto: Handle<TractorPto>,
     limiter: Fitted,
+    bent: Option<Bent>,
     free: Handle<Freewheel>,
     jam: Handle<Clutch>,
     jammed: bool,
@@ -193,22 +234,34 @@ impl PtoRig {
     /// The station with the governor's no-load speed at `over` × 2,000 rpm.
     #[must_use]
     pub fn set(over: f64) -> Option<Self> {
-        Self::build(over, Limiter::Bolt, ROTOR)
+        Self::build(over, Limiter::Bolt, ROTOR, None)
     }
 
     /// The station with `limiter` in place of the bolt.
     #[must_use]
     pub fn with(limiter: Limiter) -> Option<Self> {
-        Self::build(NO_LOAD, limiter, ROTOR)
+        Self::build(NO_LOAD, limiter, ROTOR, None)
     }
 
     /// The station with `limiter` and an implement of its own on it: its inertia, kg·m², and its drag, N·m·s/rad, at the PTO.
     #[must_use]
     pub fn driving(limiter: Limiter, implement: (f64, f64)) -> Option<Self> {
-        Self::build(NO_LOAD, limiter, implement)
+        Self::build(NO_LOAD, limiter, implement, None)
     }
 
-    fn build(over: f64, limiter: Limiter, implement: (f64, f64)) -> Option<Self> {
+    /// [`Self::driving`], its PTO shaft between two bodies of `world`, that bend it and draw it out. Step it with [`Self::step_in`]. `None` with a shear bolt, whose station has no shaft.
+    #[must_use]
+    pub fn between(world: &mut World, ends: [PtoEnd; 2], limiter: Limiter, implement: (f64, f64)) -> Option<Self> {
+        (limiter != Limiter::Bolt).then_some(())?;
+        Self::build(NO_LOAD, limiter, implement, Some((world, ends)))
+    }
+
+    fn build(
+        over: f64,
+        limiter: Limiter,
+        implement: (f64, f64),
+        held: Option<(&mut World, [PtoEnd; 2])>,
+    ) -> Option<Self> {
         let mut stand = Stand::new(DT)?;
         let governor = Governor::placed(over * AT_540, 0.075, 3.0, 600.0, 6.0);
         let engine = Engine::new(four_five(Some(governor))?, 0.0, 101_325.0, 293.15, 363.15).ok()?;
@@ -223,7 +276,7 @@ impl PtoRig {
             Seconds::new(SOFT),
         );
         let pto = stand.line.add(pto);
-        let limiter = fit(&mut stand, limiter, (stub, line))?;
+        let (limiter, bent) = fit(&mut stand, limiter, (stub, line), held)?;
         let free = Freewheel::new(&mut stand.line, line, Some(rotor));
         let free = stand.line.add(free);
         let spec = ClutchSpec {
@@ -244,6 +297,7 @@ impl PtoRig {
             rotor,
             pto,
             limiter,
+            bent,
             free,
             jam,
             jammed: false,
@@ -300,6 +354,43 @@ impl PtoRig {
         }
     }
 
+    /// The shaft that two bodies hold, if it has one.
+    #[must_use]
+    pub fn bent(&self, world: &World) -> Option<BentReading> {
+        let b = self.bent.as_ref()?;
+        let shaft = &b.shaft;
+        Some(BentReading {
+            at: shaft.at(world)?,
+            bent: shaft.angles().map(kn_units::Radians::value),
+            long: (shaft.length().value(), shaft.thrust().value()),
+            turned: self.stand.motion(b.tube),
+            torque: (shaft.torque().value(), b.peak),
+            state: shaft.state(),
+        })
+    }
+
+    /// Puts a shaft that came apart back on, or a new one in place of one that broke; whether there is a whole one.
+    pub fn renew(&mut self) -> bool {
+        self.bent.as_mut().is_some_and(|b| {
+            if b.shaft.state() == PtoState::Broken {
+                b.peak = 0.0;
+            }
+            b.shaft.renew()
+        })
+    }
+
+    /// One step with its shaft held by the bodies of `world`, before the world's own.
+    pub fn step_in(&mut self, world: &mut World) {
+        if let Some(b) = &mut self.bent {
+            b.shaft.before(world, &mut self.stand.line);
+        }
+        self.step();
+        if let Some(b) = &mut self.bent {
+            b.shaft.after(world, &mut self.stand.line);
+            b.peak = b.peak.max(b.shaft.torque().value().abs());
+        }
+    }
+
     /// One 240 Hz step: the engine's, the rotor's drag, the stand's.
     pub fn step(&mut self) {
         let (theta, omega) = self.stand.motion(self.crank);
@@ -316,7 +407,8 @@ impl PtoRig {
         let bolt = if let Fitted::Bolt(b) = self.limiter { line.get(b) } else { None };
         let slip = if let Fitted::Slip(c, _) = self.limiter { line.get(c) } else { None };
         let cam = if let Fitted::Cam(c, _) = self.limiter { line.get(c) } else { None };
-        let shaft = if let Fitted::Slip(_, s) | Fitted::Cam(_, s) = self.limiter { line.get(s) } else { None };
+        let shaft =
+            if let Fitted::Slip(_, Some(s)) | Fitted::Cam(_, Some(s)) = self.limiter { line.get(s) } else { None };
         self.reading = PtoReading {
             time: self.time,
             engine_rpm: rpm(self.crank),
@@ -331,7 +423,11 @@ impl PtoRig {
             driving: line.get(self.free).is_some_and(Freewheel::locked),
             slip: slip.map(|c| (c.slipping(), c.temperature().to_celsius(), c.holds().value(), c.seized())),
             cut_out: cam.map(CamClutch::out),
-            shaft: shaft.map(|s| (s.peak().value(), s.sheared())),
+            shaft: self
+                .bent
+                .as_ref()
+                .map(|b| (b.peak, b.shaft.state() != PtoState::Whole))
+                .or_else(|| shaft.map(|s| (s.peak().value(), s.sheared()))),
         };
     }
 
@@ -344,8 +440,13 @@ impl PtoRig {
     }
 }
 
-/// Fits `limiter` from the PTO's stub to the implement's shaft.
-fn fit(stand: &mut Stand, limiter: Limiter, (stub, line): (Shaft, Shaft)) -> Option<Fitted> {
+/// Fits `limiter` from the PTO's stub to the implement's shaft, behind a stiff PTO shaft or one that two bodies hold.
+fn fit(
+    stand: &mut Stand,
+    limiter: Limiter,
+    (stub, line): (Shaft, Shaft),
+    held: Option<(&mut World, [PtoEnd; 2])>,
+) -> Option<(Fitted, Option<Bent>)> {
     if limiter == Limiter::Bolt {
         // One M8 class 8.8 bolt in double shear: `A_s` = 36.6 mm² (ISO 898-1), `τ_u = α_v R_m` = 0.6 × 800 MPa
         // (EN 1993-1-8 Table 3.4), at the radius that rates it 1,500 N·m.
@@ -359,12 +460,18 @@ fn fit(stand: &mut Stand, limiter: Limiter, (stub, line): (Shaft, Shaft)) -> Opt
             SquareMeters::new(area),
             Meters::new(radius),
         );
-        return Some(Fitted::Bolt(stand.line.add(bolt)));
+        return Some((Fitted::Bolt(stand.line.add(bolt)), None));
     }
     let hub = stand.shaft(0.05, 0.0)?;
-    let shaft = ShearBolt::rated(&mut stand.line, (stub, hub), tube().breaks());
-    let shaft = stand.line.add(shaft);
-    Some(if limiter == Limiter::Slip {
+    let (shaft, bent) = if let Some((world, ends)) = held {
+        let tube = stand.shaft(0.02, 0.0)?;
+        let shaft = PtoShaft::new(world, &mut stand.line, [stub, tube, hub], ends, telescopes()).ok()?;
+        (None, Some(Bent { shaft, tube, peak: 0.0 }))
+    } else {
+        let shaft = ShearBolt::rated(&mut stand.line, (stub, hub), tube().breaks());
+        (Some(stand.line.add(shaft)), None)
+    };
+    let fitted = if limiter == Limiter::Slip {
         let air = Kelvin::from_celsius(20.0)?;
         let c = SlipClutch::new(&mut stand.line, (hub, line), slip_clutch(), air);
         Fitted::Slip(stand.line.add(c), shaft)
@@ -377,7 +484,8 @@ fn fit(stand: &mut Stand, limiter: Limiter, (stub, line): (Shaft, Shaft)) -> Opt
         };
         let c = CamClutch::new(&mut stand.line, (hub, line), spec);
         Fitted::Cam(stand.line.add(c), shaft)
-    })
+    };
+    Some((fitted, bent))
 }
 
 #[cfg(test)]

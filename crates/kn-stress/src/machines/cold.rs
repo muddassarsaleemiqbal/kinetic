@@ -155,6 +155,7 @@ fn day(celsius: f64) -> Air<'static> {
         weather: SurfaceWeather {
             pressure_offset: Pascals::ZERO,
             temperature_offset: DeltaKelvin::new(celsius - 15.0),
+            ..SurfaceWeather::STANDARD
         },
         humidity: 0.6,
         wind10: DVec3::ZERO,
