@@ -3,8 +3,8 @@
 use bevy::prelude::Color;
 use kn_stress::air_water::{
     Aground, Airstrip, Alongside, Arrival, Balance, Beach, Berthing, BlindFlight, Dive, DiveWing, Does, FloatPlane,
-    Ford, Frozen, HURRY, Held, Helipad, Inclining, JetBoat, Lane, Leaded, Phase, Rigged, RunUp, Runabout, Running,
-    Scan, ScrewStand, SeaWater, Slipway, SternDrive, Tow, Trouble, Tunnel, Twins, Wakes, Washout,
+    Ford, Frozen, HURRY, Held, Helipad, Inclining, JetBoat, Lane, Leaded, Logjam, Phase, Rigged, RunUp, Runabout,
+    Running, Scan, ScrewStand, SeaWater, Slipway, SternDrive, Tow, Trouble, Tunnel, Twins, Wakes, Washout,
 };
 
 use crate::panel::{GREEN, PLAIN, RED};
@@ -47,6 +47,7 @@ pub(crate) fn lines(rig: &Rig, wind: f64) -> Vec<Line> {
         Rig::Ford(rig) => ford(rig),
         Rig::Frozen(rig) => frozen(rig),
         Rig::Washout(rig) => washout(rig),
+        Rig::Logjam(rig) => logjam(rig),
         Rig::Scene(_) => return Vec::new(),
     };
     let mut out = vec![(format!("{title}\n"), PLAIN)];
@@ -663,6 +664,26 @@ fn barges(rig: &Twins) -> (String, Vec<Line>) {
         out.push(plain(format!("bilge pump {:.1} L/s, battery {:.0} % charged", flow * 1e3, 100.0 * charge)));
     }
     ("Bench 4, three 40 t barges with a 10 cm hole in the bottom (Enter opens the shut one's hatches)".to_owned(), out)
+}
+
+/// Bench 5's lines at its low bridge.
+fn logjam(rig: &Logjam) -> (String, Vec<Line>) {
+    let r = rig.reading();
+    let bridge = if r.pier { "a low bridge on a pier" } else { "the same bridge without its pier" };
+    let ([sent, held, gone], [drags, rule]) = (r.logs, r.drags);
+    let lines = vec![
+        judged(format!("{sent} logs have come: {held} lie held, {gone} have gone through"), held == 0),
+        judged(
+            format!(
+                "the stream pushes them with {:.1} kN, {:.1} by the design rule for a raft as big",
+                drags / 1e3,
+                rule / 1e3
+            ),
+            held == 0,
+        ),
+        judged(format!("the water stands {:.0} mm up behind them", r.stands * 1e3), held == 0),
+    ];
+    (format!("Bench 5, logs come down a flood to {bridge} (Enter: with or without the pier)"), lines)
 }
 
 /// Bench 5's lines at its two bridges in a flood.

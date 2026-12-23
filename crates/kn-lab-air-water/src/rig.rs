@@ -7,12 +7,12 @@ use kn_math::DVec3;
 use kn_physics::{BodyId, Pose, Shape, World};
 use kn_stress::air_water::{
     Adrift, Aground, AirWaterKind, Airstrip, Alongside, Anchorage, Beach, BlindFlight, Dive, FORD, FloatPlane, Ford,
-    Frozen, Heaving, Helipad, Inclining, JetBoat, Lane, Model, RunUp, Runabout, Scene, ScrewStand, SeaWater, Seen,
-    Slipway, Snatch, SternDrive, Tow, Tunnel, Twins, Wakes, Washout, riverbed,
+    Frozen, Heaving, Helipad, Inclining, JetBoat, Lane, Logjam, Model, RunUp, Runabout, Scene, ScrewStand, SeaWater,
+    Seen, Slipway, Snatch, SternDrive, Tow, Tunnel, Twins, Wakes, Washout, riverbed,
 };
 
 /// How many stations each bench has; the sixth's are the monster scenes.
-pub(crate) const STATIONS: [u8; 6] = [6, 14, 9, 9, 3, 6];
+pub(crate) const STATIONS: [u8; 6] = [6, 14, 9, 9, 4, 6];
 
 /// The bench on show.
 pub(crate) enum Rig {
@@ -70,6 +70,8 @@ pub(crate) enum Rig {
     Frozen(Box<Frozen>),
     /// Bench 5, two bridges in a flood.
     Washout(Box<Washout>),
+    /// Bench 5, logs at a low bridge.
+    Logjam(Box<Logjam>),
     /// Bench 6, a monster scene.
     Scene(Box<Scene>),
 }
@@ -125,7 +127,8 @@ impl Rig {
             (4, _) => Self::Adrift(Box::default()),
             (5, 0) => Self::Ford(Box::default()),
             (5, 1) => Self::Frozen(Box::default()),
-            (5, _) => Self::Washout(Box::default()),
+            (5, 2) => Self::Washout(Box::default()),
+            (5, _) => Self::Logjam(Box::default()),
             _ => Self::Scene(Box::new(kind.scene(scale))),
         }
     }
@@ -156,6 +159,7 @@ impl Rig {
             Self::Anchorage(rig) => rig.act(),
             Self::Heaving(rig) => rig.act(),
             Self::Snatch(rig) => rig.act(),
+            Self::Logjam(rig) => rig.act(),
             Self::Adrift(rig) => rig.act(),
             Self::Ford(_) | Self::Frozen(_) | Self::Washout(_) | Self::Scene(_) => {}
         }
@@ -171,6 +175,7 @@ impl Rig {
                 | Self::Heaving(_)
                 | Self::Snatch(_)
                 | Self::Adrift(_)
+                | Self::Logjam(_)
                 | Self::Airstrip(_)
                 | Self::RunUp(_)
                 | Self::Dive(_)
@@ -208,6 +213,7 @@ impl Rig {
             Self::Ford(rig) => rig.frame(),
             Self::Frozen(rig) => rig.frame(),
             Self::Washout(rig) => rig.frame(),
+            Self::Logjam(rig) => rig.frame(),
             Self::Scene(_) => {}
         }
     }
@@ -237,6 +243,7 @@ impl Rig {
             Self::Ford(rig) => Some(rig.world()),
             Self::Frozen(rig) => Some(rig.world()),
             Self::Washout(rig) => Some(rig.world()),
+            Self::Logjam(rig) => Some(rig.world()),
             Self::Scene(rig) => Some(rig.world()),
             Self::Tilt(_) | Self::Tow(_) | Self::Plane(_) | Self::Screw(_) | Self::Barges(_) | Self::Aground(_) => None,
         }
@@ -346,6 +353,7 @@ impl Rig {
             // The lake, and under the shores where it is not.
             Self::Frozen(rig) => Some(if Frozen::ground(x) < 0.0 { rig.level() } else { -0.1 }),
             Self::Washout(rig) => Some(rig.water(x)),
+            Self::Logjam(rig) => Some(rig.surface(x)),
             Self::Helipad(rig) => rig.sea(x, z),
             Self::Tunnel(_) | Self::Airstrip(_) | Self::RunUp(_) | Self::Dive(_) | Self::Blind(_) | Self::Scene(_) => {
                 None
@@ -431,6 +439,7 @@ impl Rig {
             Self::Ford(_) => (DVec3::new(0.5 * far, 0.0, 0.0), 46.0),
             Self::Frozen(_) => (DVec3::new(34.0, 0.0, 0.0), 58.0),
             Self::Washout(_) => (DVec3::new(0.0, -3.0, 0.0), 46.0),
+            Self::Logjam(_) => (DVec3::new(-5.0, 0.0, 0.0), 26.0),
             Self::Scene(_) => return None,
         })
     }

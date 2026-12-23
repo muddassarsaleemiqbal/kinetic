@@ -30023,3 +30023,19 @@ an iron phosphate, a titanate and a two fifths charged NMC cell only drain on th
 
 **Checked.** A full NMC cell between neighbours at 10 W/K lights in 0.7 s and is through in five more. The heat the spot holds is taken from what its cell
 gets, so the pack's books close as before. The share, the conductivity, the 500 K and the 300 K are estimates.
+
+
+## 1134. Logs that jam at a low bridge (`air-water-hydro.md` §2.5; §1063's "Left") (2026-12-23)
+
+**Context.** §1063's driftwood was a number at a pier: how wide, how long and how deep it lies there at each hour of the flood. No log was a body, none stopped another, and a low bridge could not be shut.
+
+**Decision** (air-water bench 5's fourth station, `kn_stress::air_water::Logjam`).
+- *Every log is a body in the stream*: a cylinder of wet spruce, 3.5 to 8 m long, on `HullBody` as a crate in the surf is, in a river that runs by the seventh root from its banks. What lodges, lodges by contact. The first long
+  ones come athwart on the pier and a bank, and the rest behind them.
+- *A log in another's lee* feels less of the stream: 0.6 of it where they touch and all of it 3 m on (an estimate). Without it a jam of twenty would be pushed twenty times.
+- *What they hold back stands up behind them.* Over a reach this short nothing but the slope of the water can carry what the logs take off its momentum, `ρ g W y Δy = F`.
+
+**Checked.** Of 24 logs 22 stay at the bridge with its pier, and none without. The stream pushes them with 17.1 kN; the design rule for a raft of that width and depth (`C_D` 1.8, NCHRP Report 445, as in §1063) gives 14.0 kN.
+The water stands 73 mm up behind them.
+
+**Left.** The river going faster under and beside the jam and digging there, logs that break, branches and roots, and a jam that lifts or shoves the deck: this one's stands fixed.
