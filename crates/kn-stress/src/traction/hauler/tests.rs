@@ -2,7 +2,9 @@
 
 use kn_physics::{Settings, World};
 use kn_terrain::{Terrain, Weather};
+use kn_terrain_soil::{Ledger, SoilKind, ticks_in};
 use kn_terrain_world::{MacroMap, Strata};
+use kn_units::Kilograms;
 
 use super::Hauler;
 use super::build::{MASS, WHEEL};
@@ -59,6 +61,18 @@ fn a_laden_hauler_folds_round_its_road() {
     assert!((1.0..1.2).contains(&(fold.abs().to_degrees() / kinematic)), "{} degrees", fold.to_degrees());
     assert!(most < 0.8, "{most} m off its road");
     assert_eq!(world.faults(), 0);
+}
+
+/// A whole hauler laden with 22 t of `kind`, on the same road.
+fn whole_on_the_road(kind: SoilKind) -> (World, Works, Hauler) {
+    let mut world = World::new(Settings::default());
+    let terrain = Terrain::new(MacroMap::flat(0, Strata::new(&[])));
+    let lane = Lane { z: 0.0, ends: [0.0, 90.0], radius: 20.0 };
+    let mut soil = Ledger::new();
+    assert!(soil.add(kind, ticks_in(Kilograms::new(super::LOAD)).unwrap().0));
+    let with = (soil, kn_units::Kelvin::STANDARD_AMBIENT);
+    let hauler = Hauler::whole(&mut world, 1, (lane, 8.0), super::drive::SPEED, with).unwrap();
+    (world, Works::new(terrain, Weather::default(), vec![]), hauler)
 }
 
 /// A laden hauler on a road of rock at 5 m/s, stopping `stop` metres round it.
@@ -179,8 +193,7 @@ fn a_frosty_night_shuts_a_wet_haulers_brake_valves() {
 /// as its axles' distances give and up to a fifth more, and with a front axle that runs ahead of its bogie through the transfer case.
 #[test]
 fn a_whole_hauler_folds_round_its_road_on_its_rams() {
-    let mut site = on_the_road(None);
-    site.2 = site.2.whole(&mut site.0, 1, super::drive::SPEED, kn_units::Kelvin::STANDARD_AMBIENT).unwrap();
+    let mut site = whole_on_the_road(SoilKind::Gravel);
     site.2.plant().unwrap().take(super::Hands { speed: 5.0, ..Default::default() });
     let lane = site.2.lane;
     go(&mut site, 14.0, |_, _| {});
@@ -209,28 +222,123 @@ fn a_whole_hauler_folds_round_its_road_on_its_rams() {
 fn a_long_hill_heats_the_brakes_or_the_retarder_spares_them() {
     use crate::traction::bench::haul::{Haul, Setting};
     let down = |retards: bool| {
-        let mut hill = Haul::new(Setting { speed: 9.0, warm: 112.0 }).unwrap();
+        let mut hill = Haul::new(Setting { speed: 9.0, warm: 112.0, load: Default::default() }).unwrap();
         hill.take(super::Hands { speed: 9.0, retards, ..Default::default() });
-        let (mut heat, mut lost, mut warned) = (0.0, 0.0, None);
+        let (mut heat, mut lost, mut warned, mut held) = (0.0, 0.0, None, 0.0);
         for k in 0..240 * 30_u32 {
             hill.step();
             let r = hill.panel();
             heat += r.braked / 240.0;
+            // On the mean over the last ten seconds.
+            held += if k >= 240 * 20 { (r.braked + r.retarder) / 2_400.0 } else { 0.0 };
             lost += 0.150 * r.oil.iter().map(|t| t - 15.0).sum::<f64>() / 240.0;
             if r.warns && warned.is_none() {
                 warned = Some(f64::from(k) / 240.0);
             }
         }
         let r = hill.panel();
-        println!("{r:.0?} after {heat:.0} kJ, warned at {warned:?} s, {:?}", hill.going());
+        println!("{held:.1} kW held, {r:.0?} after {heat:.0} kJ, warned at {warned:?} s, {:?}", hill.going());
         assert!((hill.going() - 9.0).abs() < 0.2 && r.unsolved == 0);
-        (r, (heat, lost), warned)
+        (r, (heat, lost, held), warned)
     };
-    let (spared, _, never) = down(true);
+    let (spared, (.., by_oil), never) = down(true);
     assert!(spared.braked < 1.0 && never.is_none() && spared.oil[0] < 112.0 && spared.water < 105.0);
-    let (hot, (heat, lost), warned) = down(false);
-    assert!((hot.braked / spared.retarder - 1.0).abs() < 0.05, "{} for {} kW", hot.braked, spared.retarder);
+    let (hot, (heat, lost, by_discs), warned) = down(false);
+    assert!((by_discs / by_oil - 1.0).abs() < 0.05, "{by_discs} for {by_oil} kW");
     let holds: f64 = hot.oil.iter().zip(hot.faces).map(|(o, f)| 110.0 * (o - 112.0) + 20.0 * (f - 112.0)).sum();
     assert!((holds / (heat - lost) - 1.0).abs() < 0.02, "{holds} kJ of {heat} less {lost}");
     assert!(warned.is_some_and(|t| (10.0..30.0).contains(&t)), "{warned:?}");
+}
+
+/// Stood on level rock with its parking brake on, it raises its body with 22 t in it to 70° in some ten seconds, and lets it down again empty.
+///
+/// By hand at 14°: the load's middle stands 1.40 m ahead of the hinge and 0.67 m over it with the body down, the body's own 1.40 and 0.35, so the rams
+/// bear `9.81 (22.0 (1.40 cos − 0.67 sin) + 3.4 (1.40 cos − 0.35 sin)) = 301 kN·m`, on an arm of 1.06 m there: two bores of 140 mm at 92 bar.
+/// Gravel slides on steel from its friction's 23° on. Wet clay's 12° and 6 kPa over 12.5 m² hold it up to where
+/// `sin θ − 0.213 cos θ = 75 / 216`, 32°.
+#[test]
+fn it_tips_its_gravel_and_wet_clay_hangs_on_longer() {
+    let tip = |kind: SoilKind| {
+        let mut site = whole_on_the_road(kind);
+        site.2.plant().unwrap().take(super::Hands { parks: true, ..Default::default() });
+        go(&mut site, 8.0, |_, _| {});
+        let place = |site: &(World, Works, Hauler)| site.0.pose(site.2.rear).unwrap().position.x;
+        let stood = place(&site);
+        let to = |site: &mut (World, Works, Hauler), tips: f64, until: f64| {
+            site.2.plant().unwrap().take(super::Hands { parks: true, tips, ..Default::default() });
+            let (mut time, mut slides, mut mid) = (0.0, None, None);
+            while time < 20.0 && (site.2.panel(&site.0).unwrap().body.0 - until).abs() > 0.5 {
+                go(site, 0.05, |_, _| {});
+                time += 0.05;
+                let (up, bar) = site.2.panel(&site.0).unwrap().body;
+                slides = slides.or(site.2.bed.as_ref().unwrap().load.sliding().then_some(up));
+                mid = mid.or((up > 14.0).then_some(bar));
+            }
+            (time, slides, mid)
+        };
+        let (rose, slides, mid) = to(&mut site, 1.0, 70.0);
+        let left = site.2.carried().mass().value();
+        let up = place(&site);
+        let (fell, ..) = to(&mut site, -1.0, 0.0);
+        let down = place(&site);
+        go(&mut site, 5.0, |_, _| {});
+        // It rolls on a little on its tyres as 22 t run off behind it, and stands there.
+        let after = place(&site);
+        assert!((up - stood).abs() < 0.25 && (after - down).abs() < 0.02, "{stood}, {up}, {down}, {after} m along");
+        let r = site.2.panel(&site.0).unwrap();
+        println!(
+            "{kind:?}: up in {rose:.1} s, sliding from {slides:.1?}, {mid:.0?} bar at 14, {left} kg left, down in {fell:.1} s"
+        );
+        assert!((7.0..14.0).contains(&rose) && fell < 15.0 && left == 0.0 && r.unsolved == 0);
+        (slides.unwrap(), mid.unwrap())
+    };
+    let (gravel, clay) = std::thread::scope(|s| {
+        let clay = s.spawn(|| tip(SoilKind::Clay));
+        (tip(SoilKind::Gravel), clay.join().unwrap())
+    });
+    for (angle, bar, by_hand) in [(gravel.0, gravel.1, 23.0), (clay.0, clay.1, 31.9)] {
+        assert!((angle - by_hand).abs() < 1.0, "slides at {angle} degrees");
+        assert!((bar / 92.0 - 1.0).abs() < 0.15, "{bar} bar");
+    }
+}
+
+/// Its engine stopped and its pump's coupling sheared as it goes into the bend at 5 m/s: the box's output turns its second pump, and it keeps to
+/// its road until it all but stands, with a light hand. With that pump gone too it still steers, by hand and hard: 60 N·m at the wheel's rim
+/// pump what oil there is.
+#[test]
+fn it_steers_with_its_engine_dead() {
+    let coast = |second: bool| {
+        let mut site = whole_on_the_road(SoilKind::Gravel);
+        site.2.plant().unwrap().take(super::Hands { speed: 5.0, ..Default::default() });
+        let lane = site.2.lane;
+        while site.2.s < 88.0 {
+            go(&mut site, 0.1, |_, _| {});
+        }
+        let plant = site.2.plant().unwrap();
+        plant.take(super::Hands { speed: 5.0, off: true, ..Default::default() });
+        plant.shear(true);
+        if !second {
+            plant.lose_second();
+        }
+        let (mut most, mut hand, mut steps, mut helped) = (0.0_f64, 0.0, 0.0, 0.0);
+        while site.0.velocity(site.2.front()).unwrap().0.length() > 1.0 {
+            go(&mut site, 0.1, |_, _| {});
+            let pose = site.0.pose(site.2.front()).unwrap();
+            let axle = pose.transform_point(kn_math::DVec3::X * -0.3);
+            let (x, z, ..) = lane.at(site.2.s);
+            most = most.max((axle.x - x).hypot(axle.z - z));
+            let r = site.2.panel(&site.0).unwrap();
+            hand += r.hand;
+            steps += 1.0;
+            helped += f64::from(u8::from(r.second));
+        }
+        println!("{most:.2} m off, {:.1} N·m on the mean, {:.2} on the second pump", hand / steps, helped / steps);
+        (most, hand / steps, helped / steps)
+    };
+    let (with, without) = std::thread::scope(|s| {
+        let without = s.spawn(|| coast(false));
+        (coast(true), without.join().unwrap())
+    });
+    assert!(with.0 < 0.8 && without.0 < 0.8 && with.2 > 0.95, "{with:?} {without:?}");
+    assert!(with.1 < 3.0 && without.1 > 20.0, "{} and {} N·m", with.1, without.1);
 }

@@ -155,8 +155,9 @@ impl BedLoad {
         true
     }
 
-    /// How deep it lies.
-    fn height(&self) -> f64 {
+    /// How deep it lies, m.
+    #[must_use]
+    pub fn height(&self) -> f64 {
         volume(&self.soil) / (self.floor.width.value() * self.length.max(1e-3))
     }
 

@@ -32,7 +32,8 @@
 //!   ploughing); `[` and `]` its size, 1 to 8 times, or 4 to 40 wagons; `H` runs its determinism check, its hash after
 //!   half a second on one thread and on the pool's (the frame waits for it). C1 joins when it is built.
 //! - **Bench 9, the haul road** (`9`): a laden articulated hauler down a hill of one in ten. `G` its retarder on or off, `[` `]` the speed its
-//!   driver holds, `P` its parking brake, `H` its engine's key, `Tab` its axles' oil cold or as warm as a day's work has it. On its brakes alone
+//!   driver holds, `P` its parking brake, `H` its engine's key, `Tab` its axles' oil cold or as warm as a day's work has it, `=` and `-` its
+//!   body up and down (the same key again holds it), `L` the next load, `T` its steering pump's coupling sheared or mended. On its brakes alone
 //!   their oil heats until the cab warns. It starts again at the hill's foot.
 //! - `F` carries the camera with the scene's first machine or lets it go, `R` builds the bench again. The camera flies
 //!   as in the other labs.

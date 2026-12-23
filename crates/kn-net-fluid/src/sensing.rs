@@ -77,6 +77,9 @@ pub struct SensingPump {
     angle: f64,
     flow: CubicMetersPerSecond,
     rise: Pascals,
+    /// Whether its shaft's coupling has sheared.
+    #[serde(default)]
+    sheared: bool,
 }
 
 impl SensingPump {
@@ -105,6 +108,7 @@ impl SensingPump {
             angle: 0.0,
             flow: CubicMetersPerSecond::ZERO,
             rise: Pascals::ZERO,
+            sheared: false,
         }
     }
 
@@ -113,6 +117,17 @@ impl SensingPump {
     pub fn limited(self, torque: NewtonMeters) -> Self {
         let knee = torque.value() * self.efficiency / self.displacement.value();
         Self { knee: if knee > 0.0 { knee } else { f64::INFINITY }, ..self }
+    }
+
+    /// Shears its shaft's coupling, or mends it: sheared it stands still and gives no oil, whatever turns the shaft, and takes nothing from it.
+    pub const fn shear(&mut self, sheared: bool) {
+        self.sheared = sheared;
+    }
+
+    /// Whether its coupling has sheared.
+    #[must_use]
+    pub const fn sheared(&self) -> bool {
+        self.sheared
     }
 
     /// Its stroke at the end of a step of `dt` with outlet and load at `out` and `load`, and its slopes in them.
@@ -211,7 +226,7 @@ impl Element<f64> for SensingPump {
     }
 
     fn set_motion(&mut self, rate: f64, position: f64) {
-        self.rate = rate;
+        self.rate = if self.sheared { 0.0 } else { rate };
         self.angle = position;
     }
 
@@ -220,6 +235,9 @@ impl Element<f64> for SensingPump {
     }
 
     fn effort(&self, ctx: &Ctx, v: &[f64]) -> f64 {
+        if self.sheared {
+            return 0.0;
+        }
         let stroke = self.stroke_at(ctx.dt.value(), at(v, 1), at(v, 2)).0;
         -self.taken(stroke, at(v, 1) - at(v, 0))
     }

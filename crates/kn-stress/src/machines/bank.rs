@@ -5,7 +5,8 @@
 
 use kn_net::fluid::{
     BreakerSpec, Check, Compensator, Counterbalance, Cylinder, HYDRAULIC_OIL, HydraulicHammer, HydraulicMotor, Orifice,
-    PriorityValve, Relief, SectionalValve, Sensing, SensingPump, SteeringSpec, SteeringUnit, Tank, Volume,
+    PriorityValve, Pump, Relief, SectionalValve, Sensing, SensingPump, SteeringSpec, SteeringUnit, Tank, Unloader,
+    Volume,
 };
 use kn_net::{Domain, Handle, Network, Node, Store};
 use kn_physics::JointId;
@@ -17,6 +18,8 @@ use crate::scenes::parts::hose;
 
 /// A compensator's drop across its spool, bar.
 const DROP: f64 = 14.0;
+/// The speed a second pump on the wheels' shaft is rated at, rad/s.
+const SECOND: f64 = 60.0;
 
 /// A bank's pump and its pressures.
 #[derive(Clone, Copy, Debug)]
@@ -67,6 +70,8 @@ pub struct Steering {
     pub unit: Handle<SteeringUnit>,
     /// The valve that serves it first.
     pub first: Handle<PriorityValve>,
+    /// Its pump's line and the unit's own supply.
+    lines: [Node; 2],
 }
 
 /// What a section drives.
@@ -95,9 +100,12 @@ impl Bank {
         (spec, acts): (SteeringSpec, &[Act; 2]),
     ) -> Option<(Self, Steering)> {
         let oil = HYDRAULIC_OIL;
-        let [main, supply, signal, a, b] = [(); 5].map(|()| c.net.node(Domain::Hydraulic));
-        let bank = Self::on(c, crank, tank, size, Some(main));
+        let [outlet, main, supply, signal, a, b] = [(); 6].map(|()| c.net.node(Domain::Hydraulic));
+        let bank = Self::on(c, crank, tank, size, Some(outlet));
         let gallery = bank.gallery;
+        // Nothing that another pump gives the steering goes back through this one.
+        c.net.add(Check::new(outlet, main, Pascals::from_bar(0.3), lpm(size.relief)));
+        c.net.add(Volume::new(main, CubicMeters::new(1e-4), oil));
         let area = SectionalValve::centre_for(lpm(size.relief), Pascals::from_bar(2.0), oil);
         let first = c.net.add(PriorityValve::new([main, supply, gallery, signal], Pascals::from_bar(DROP), area, oil));
         for node in [gallery, supply, signal] {
@@ -124,7 +132,33 @@ impl Bank {
             let ram = c.net.add(Cylinder::new(cap, rod_end, bore, rod, stroke, oil));
             c.link(act.joint, ram);
         }
-        Some((bank, Steering { unit, first }))
+        Some((bank, Steering { unit, first, lines: [outlet, supply] }))
+    }
+
+    /// Gives `steering` a second pump for when the first one stands still, as heavy machines on wheels have (ISO 5010's secondary steering): on
+    /// `shaft`, which the wheels turn, of so many cm³ a turn, relieved at so many bar. While the first pump has pressure its oil goes round to
+    /// the tank at next to none. Gives the valve that sends it there.
+    pub fn second(
+        &self,
+        c: &mut Coupled<f64>,
+        shaft: JointId,
+        steering: &Steering,
+        (cc, relief): (f64, f64),
+    ) -> Handle<Unloader> {
+        let (oil, bar) = (HYDRAULIC_OIL, Pascals::from_bar);
+        let line = c.net.node(Domain::Hydraulic);
+        let [outlet, supply] = steering.lines;
+        let size = CubicMetersPerRadian::from_cc_per_rev(cc);
+        let full = CubicMetersPerSecond::new(size.value() * SECOND);
+        c.net.add(Volume::new(line, CubicMeters::new(1e-4), oil));
+        let pump = c.net.add(Pump::new(self.returns, line, size, 0.9, 0.05, bar(relief), SECOND));
+        c.link(shaft, pump);
+        c.net.add(Relief::new(line, self.returns, bar(relief), full));
+        // Backward it only turns oil over.
+        c.net.add(Check::new(self.returns, line, bar(0.1), full));
+        c.net.add(Check::new(line, supply, bar(0.3), full));
+        let wide = SectionalValve::centre_for(full, bar(3.0), oil);
+        c.net.add(Unloader::new([line, self.returns, outlet], bar(15.0), bar(10.0), wide, oil))
     }
 
     /// A bank whose pump fills `main` where one is given, and the gallery itself where not.

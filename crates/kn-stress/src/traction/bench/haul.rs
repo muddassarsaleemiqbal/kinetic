@@ -5,14 +5,15 @@
 use kn_math::DVec3;
 use kn_physics::{BodyId, Settings, World};
 use kn_terrain::{Terrain, Weather};
+use kn_terrain_soil::{Ledger, SoilKind, ticks_in};
 use kn_terrain_world::{MacroCell, MacroMap, MacroTile, Strata, World as Ground};
-use kn_units::Kelvin;
+use kn_units::{Kelvin, Kilograms};
 
 pub use crate::traction::hauler::{Hands, Panel};
 
 use crate::terrain::mud::Lane;
 use crate::terrain::{Machine, Works};
-use crate::traction::hauler::Hauler;
+use crate::traction::hauler::{Hauler, LOAD};
 
 /// Where the hill begins and ends, m along, and how steep it is.
 const HILL: [f64; 2] = [30.0, 480.0];
@@ -30,6 +31,32 @@ pub struct Setting {
     pub speed: f64,
     /// The oil.
     pub warm: f64,
+    /// What its body holds.
+    pub load: Freight,
+}
+
+/// What it carries, 22 t of it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Freight {
+    /// Quarry gravel, which slides on steel at 24° or so.
+    #[default]
+    Gravel,
+    /// Wet clay, which sticks to it.
+    Clay,
+    /// Nothing.
+    Empty,
+}
+
+impl Setting {
+    fn soil(self) -> Option<Ledger> {
+        let mut soil = Ledger::new();
+        let kind = match self.load {
+            Freight::Gravel => SoilKind::Gravel,
+            Freight::Clay => SoilKind::Clay,
+            Freight::Empty => return Some(soil),
+        };
+        soil.add(kind, ticks_in(Kilograms::new(LOAD))?.0).then_some(soil)
+    }
 }
 
 /// The truck's bodies, for a drawing.
@@ -49,6 +76,21 @@ pub struct Parts {
     pub wheels: Vec<BodyId>,
     /// The shafts inside its front frame.
     pub shafts: Vec<BodyId>,
+    /// Its body that tips.
+    pub bed: Option<Tray>,
+}
+
+/// Its body, for a drawing.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Tray {
+    /// The body.
+    pub body: BodyId,
+    /// The front edge of its floor in the body's own frame, m, from which it runs back along `x`.
+    pub edge: DVec3,
+    /// Its length, its sides' height and its width, m.
+    pub size: [f64; 3],
+    /// The load in it as a block in the same frame, its middle and its size, m; none in an empty one.
+    pub load: Option<[DVec3; 2]>,
 }
 
 /// The truck on its hill.
@@ -93,8 +135,8 @@ impl Haul {
     #[must_use]
     pub fn new(set: Setting) -> Option<Self> {
         let mut world = World::new(Settings::default());
-        let truck = Hauler::new(&mut world, 1, (ROAD, 12.0), set.speed)?;
-        let truck = truck.whole(&mut world, 1, set.speed, Kelvin::from_celsius(set.warm)?)?;
+        let truck =
+            Hauler::whole(&mut world, 1, (ROAD, 12.0), set.speed, (set.soil()?, Kelvin::from_celsius(set.warm)?))?;
         Some(Self { world, works: Works::new(ground(), Weather::default(), vec![]), truck })
     }
 
@@ -145,10 +187,29 @@ impl Haul {
         }
     }
 
+    /// Shears the coupling of its steering pump, or mends it.
+    pub fn shear(&mut self) {
+        if let Some(p) = self.truck.plant() {
+            p.shear(!p.sheared());
+        }
+    }
+
+    /// Whether it has sheared.
+    #[must_use]
+    pub fn sheared(&self) -> bool {
+        self.truck.machinery().is_some_and(|p| p.sheared())
+    }
+
+    /// What is left of its load, t.
+    #[must_use]
+    pub fn laden(&self) -> f64 {
+        1e-3 * self.truck.carried().mass().value()
+    }
+
     /// What its panel shows.
     #[must_use]
     pub fn panel(&self) -> Panel {
-        self.truck.machinery().map(|p| p.read(&self.world)).unwrap_or_default()
+        self.truck.panel(&self.world).unwrap_or_default()
     }
 
     /// Its bodies.

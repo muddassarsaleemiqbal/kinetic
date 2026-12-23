@@ -9,15 +9,16 @@
 //! Every wheel has a drum brake worked by compressed air, two service circuits and a parking one (`air.rs`). It stops to be
 //! loaded where its site says, parks on its spring brakes, and goes on.
 //!
-//! Its bed carries its load as a part of the rear frame: a crew's excavator filling a truck and the truck tipping are
-//! scene T6's (`crate::terrain::hauler`), on rigid wheels.
+//! Its bed carries its load as a part of the rear frame, and tips on its rams with a load that slides where it is a whole machine ([`plant`],
+//! [`bed`]).
 
 mod air;
+mod bed;
 mod build;
 mod drive;
 mod plant;
 
-pub(crate) use build::Hauler;
+pub(crate) use build::{Hauler, LOAD};
 pub(crate) use drive::SPEED;
 pub use plant::{Hands, Panel};
 

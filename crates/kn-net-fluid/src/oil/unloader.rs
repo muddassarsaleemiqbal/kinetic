@@ -27,6 +27,8 @@ pub struct Unloader {
     fluid: Fluid,
     lets: bool,
     stuck: bool,
+    #[serde(default)]
+    held: bool,
     open: f64,
     flow: f64,
 }
@@ -42,7 +44,7 @@ impl Unloader {
         fluid: Fluid,
     ) -> Self {
         let (terminals, opens, shuts) = (vec![pump, tank, watched], opens.value(), shuts.value());
-        Self { terminals, opens, shuts, area, fluid, lets: false, stuck: false, open: 0.0, flow: 0.0 }
+        Self { terminals, opens, shuts, area, fluid, lets: false, stuck: false, held: false, open: 0.0, flow: 0.0 }
     }
 
     /// The same watching `other` too, through an inverse shuttle: it goes by whichever is lower, as a charging valve does with the two
@@ -56,6 +58,11 @@ impl Unloader {
     /// Sticks it where a spring left it, shut, or frees it.
     pub const fn stick(&mut self, stuck: bool) {
         self.stuck = stuck;
+    }
+
+    /// Wedges it open, or frees it.
+    pub const fn hold(&mut self, open: bool) {
+        self.held = open;
     }
 
     /// Whether it is letting its pump's oil go.
@@ -89,7 +96,7 @@ impl Element<f64> for Unloader {
         self.flow = land(self.area.value(), self.open, at(v, 0), at(v, 1), &self.fluid).0;
         let watched = (2..self.terminals.len()).map(|k| drop(v, k, 1)).fold(f64::INFINITY, f64::min);
         let reached = if self.lets { watched > self.shuts } else { watched >= self.opens };
-        self.lets = reached && !self.stuck;
+        self.lets = self.held || (reached && !self.stuck);
         self.open = travel(self.open, if self.lets { 1.0 } else { 0.0 }, ctx.dt.value(), STROKE);
     }
 }

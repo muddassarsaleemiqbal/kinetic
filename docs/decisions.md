@@ -30341,7 +30341,7 @@ In the terrain lab's bench 15 `Z` puts the parking brake on or off and `O` turns
 
 **Effect.** Laden, 44 t, it holds 5 m/s and goes round a 20 m bend within 0.55 m of its road, folded by 16.7° where its axles' distances give 14.4° with no slip.
 
-**Left.** Its bed does not tip here, its axles' torque reacts on its front frame alone, and with a dead engine it steers by hand: real ones have a second pump on the box's output.
+**Left.** Its axles' torque reacts on its front frame alone. (Its body tips: §1124. Its second steering pump: §1125.)
 
 **Test.** `a_whole_hauler_folds_round_its_road_on_its_rams`.
 
@@ -30382,3 +30382,33 @@ parking brake's disc, the steering wheel and the rams stand where the solver has
 **Test.** `fill_lay_as_high_as_it_was_laid`.
 
 **Left.** The depth such a cell's memory stands for is still far too great itself: soil that has been packed is read back on the curve of the soil it is now, from the pressure it took loose. Its slope no longer follows from it, and its sinkage is held by the floor.
+
+## 1124. The hauler tips its body on two rams (`traction/hauler/bed.rs`; `docs/catalogue/coverage-machines.md`, ADT; traction lab bench 9) (2026-12-23)
+
+**The gap.** No truck of six wheels tipped here: T6's lets its soil out through a tailgate, and the hauler's load was a part of its rear frame.
+
+**Decision.** The whole hauler's rear frame carries a plate body on a hinge behind the bogie. Two rams push it up from the frame's front end to its flanks, on a section of the bank that steers it, so the steering has its oil first. The load is `BedLoad`'s
+(§1026): it rides until the floor is steeper than its friction and its adhesion hold, then runs off the open tail as parcels, and its weight on the frame goes with it. Stood to tip, the driver has the box in neutral and the engine at nine tenths of its speed.
+- **One stage and not the catalogue's two.** Lying along the frame, pinned 4.2 m ahead of the hinge below and 1.6 m above, a ram 2.6 m long shut goes the whole 70° on 1.7 m of stroke, as makers' haulers have it.
+- **The pump** is 200 cm³ a turn now, for 350 L/min.
+
+**Effect.** Up in 10.2 s and down in 11.7. At 14° the rams hold 101 bar where the moments about the hinge give 92. Gravel lets go at 23.9° (its friction on steel is 23°), wet clay at 32.8° (by hand 31.9°). The truck rolls 13 to 16 cm forward as the load runs off
+behind it, and stands.
+
+**Found with it.** The key of an engine on circuits of its own (`Powertrain::plumbed`) stopped nothing: the machine ran on. It now shuts the fuel at the pump.
+
+**Left.** The body's tail is flat where a hauler's rises, and the load slides as one block, so none of it heaps or hangs in a corner. Nothing yet stops him driving off with the body up but the panel's colour.
+
+**Test.** `it_tips_its_gravel_and_wet_clay_hangs_on_longer`.
+
+## 1125. A second pump on the wheels steers a heavy machine whose engine is dead (`machines::bank::Bank::second`) (2026-12-23)
+
+**Decision.** ISO 5010 asks machines on wheels for steering that outlives their engine. A fixed pump of 250 cm³ turns with the box's output. While the engine's pump has pressure an unloading valve sends its oil round to the tank; below 10 bar it feeds the steering
+unit through a check. The engine's pump has a check of its own now, or the second one would hold its line up and be sent round again.
+
+**Effect.** With the engine stopped and its pump's coupling sheared as it goes into the 20 m bend at 5 m/s, laden, the truck keeps within 0.33 m of its road until it all but stands, and the driver turns the wheel with 0.3 N·m. Without the second pump he still keeps it there, but
+pumps the oil by hand with 34 N·m on the mean, and up to the 60 he has.
+
+**In the lab.** Bench 9: `=` and `-` the body, `L` the next load (gravel, wet clay, none), `T` shears the pump's coupling or mends it, `H` the engine.
+
+**Test.** `it_steers_with_its_engine_dead`.

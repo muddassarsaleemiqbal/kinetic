@@ -218,7 +218,7 @@ pub(super) fn work(
 ) -> f64 {
     let (theta, omega) = turning(world, crank);
     let out = match room {
-        Some(room) => room.step(world, engine, ((theta, omega), 0.0), h),
+        Some(room) => room.step(world, engine, ((theta, omega), 0.0), (false, h)),
         None => engine.step(&Inputs::warm(theta, omega, h, 1.0)),
     };
     oil.prepare(world);

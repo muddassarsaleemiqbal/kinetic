@@ -87,7 +87,7 @@ impl Hauler {
         self.time += h;
         let let_go = 0.5 - 0.5 * libm::cos(core::f64::consts::PI * (self.time / LOWER).min(1.0));
         let mut ok = true;
-        for (body, (row, weight)) in [self.front, self.rear].into_iter().zip(self.cranes) {
+        for (body, row, weight) in self.cranes {
             let Some(point) = world.pose(body).map(|p| p.position) else { return false };
             let lift = [RowSide::Body { body, force: DVec3::Y, point, moment: DVec3::ZERO }];
             let kind = ExternalKind::Bounded { cap: weight * (1.0 - let_go), slope: 0.0, rate: 0.0 };

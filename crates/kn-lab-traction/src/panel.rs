@@ -208,7 +208,7 @@ pub(crate) fn lines(lab: &Lab) -> Vec<(String, Tone)> {
             "Tab work  P seize the front left gang's bearing  - = tyres 0.8 or 1.6 bar  F follow".to_owned()
         }
         Rig::Farm(_) => "Tab work  - = tyres 0.8 or 1.6 bar  G plough lift by place or pull  F follow".to_owned(),
-        Rig::Haul(_) => "Tab cold or warm  G retarder  [ ] speed  P parking brake  H engine  F follow".to_owned(),
+        Rig::Haul(_) => "Tab cold or warm  L load  G retarder  [ ] speed  P parking brake  H engine  = - body up, down  T shear the pump  F follow".to_owned(),
         Rig::Tipper(_) => "Tab load  [ ] slope  F follow".to_owned(),
         Rig::Corner(_) => {
             "Tab bushes  T push  [ ] rod's end  G tilt the upper arm  L a torn ball joint boot".to_owned()

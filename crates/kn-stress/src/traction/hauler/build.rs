@@ -14,10 +14,12 @@ use kn_tyre::size::{Designation, Generated};
 use kn_units::{Kelvin, Meters, NewtonMeterSecondsPerRadian, NewtonMetersPerRadian, Radians};
 
 use super::air::Air;
+use super::bed::{Bed, EMPTY, HOISTS};
 use super::drive::Halt;
-use super::plant::Plant;
+use super::plant::{Panel, Plant};
 use crate::Hasher;
 use crate::save::part;
+use crate::scenes::machine::Act;
 use crate::terrain::Machine;
 use crate::terrain::mud::Lane;
 use crate::traction::bench::haul::Parts;
@@ -28,7 +30,10 @@ use crate::traction::crawler::{body_moving, box_inertia};
 /// hub reduction).
 const FRONT: (f64, DVec3) = (9_500.0, DVec3::new(3.4, 1.5, 2.4));
 const REAR: (f64, DVec3) = (6_000.0 + LOAD, DVec3::new(5.6, 1.5, 2.6));
-const LOAD: f64 = 22_000.0;
+pub(crate) const LOAD: f64 = 22_000.0;
+/// The whole machine's rear frame, whose body tips on it ([`super::bed`]), and where that frame's middle is.
+const CHASSIS: (f64, DVec3) = (REAR.0 - LOAD - EMPTY - HOISTS, DVec3::new(5.0, 0.4, 0.9));
+const CHASSIS_AT: DVec3 = DVec3::new(-2.7, 0.45, 0.0);
 const YOKE: (f64, DVec3) = (300.0, DVec3::new(0.4, 0.8, 0.8));
 const BEAM: (f64, DVec3) = (350.0, DVec3::new(1.9, 0.3, 0.2));
 pub(super) const WHEEL: f64 = 750.0;
@@ -68,17 +73,18 @@ const TANK: (TankSpec, f64) = (
 /// The fold at the steering joint's stops, rad: 45°.
 pub(super) const FOLD: f64 = core::f64::consts::FRAC_PI_4;
 
-/// What each front wheel bears at rest, kg: the parts' moments about the bogie over the axles' distance.
-fn corner() -> f64 {
+/// What each front wheel bears at rest, kg, behind it a `rear` whose mass stands so far along: the parts' moments about the bogie over the
+/// axles' distance.
+fn corner(rear: (f64, f64)) -> f64 {
     let about = |(mass, _): (f64, DVec3), x: f64| mass * (x + BEHIND);
-    let sprung = about(FRONT, FRONT_AT.x) + about(REAR, REAR_AT.x) + about(YOKE, JOINT_AT.x);
+    let sprung = about(FRONT, FRONT_AT.x) + rear.0 * (rear.1 + BEHIND) + about(YOKE, JOINT_AT.x);
     let axle = 2.0 * WHEEL * (AHEAD + BEHIND) + 2.0 * about(ARM, AHEAD - 0.5 * ARM_LENGTH);
     0.5 * (sprung + axle) / (AHEAD + BEHIND)
 }
 
-/// A front arm's spring at its pivot, and the angle it hangs under where it stands laden, rad.
-fn strut() -> (Compliance, f64) {
-    let sprung = corner() - WHEEL - 0.5 * ARM.0;
+/// A front arm's spring at its pivot, and the angle it hangs under where it stands laden with a `rear` as [`corner`]'s, rad.
+fn strut(rear: (f64, f64)) -> (Compliance, f64) {
+    let sprung = corner(rear) - WHEEL - 0.5 * ARM.0;
     let k = sprung * (core::f64::consts::TAU * RIDE) * (core::f64::consts::TAU * RIDE);
     let c = 2.0 * DAMPING * libm::sqrt(k * sprung);
     let l2 = ARM_LENGTH * ARM_LENGTH;
@@ -109,8 +115,8 @@ pub(crate) struct Hauler {
     /// Front left, front right, then the bogies': left front and rear, right front and rear.
     pub(super) wheels: Vec<Wheel>,
     pub(super) tyres: Vec<GroundTyre>,
-    /// The cranes that hold its two frames while it is let down, each with its share of the weight, N.
-    pub(super) cranes: [(ExternalRowId, f64); 2],
+    /// The cranes that hold it by its front frame and by its bed while it is let down, each with its share of the weight, N.
+    pub(super) cranes: [(BodyId, ExternalRowId, f64); 2],
     /// How far round its lane its front axle should be, m, and the time since it set off, s.
     pub(super) s: f64,
     pub(super) time: f64,
@@ -127,6 +133,8 @@ pub(crate) struct Hauler {
     pub(super) plant: Option<Box<Plant>>,
     /// The joint's yoke.
     yoke: BodyId,
+    /// Its body with its load, where it tips.
+    pub(super) bed: Option<Bed>,
 }
 
 /// The parts being joined.
@@ -185,7 +193,35 @@ impl Build<'_> {
 impl Hauler {
     /// The hauler numbered `id`, its front axle `s` metres round `lane`, rolling at `speed` on its tyres' free radius
     /// over level ground at height zero. `None` where a part of it cannot be built.
-    pub(crate) fn new(world: &mut World, id: u32, (lane, s): (Lane, f64), speed: f64) -> Option<Self> {
+    pub(crate) fn new(world: &mut World, id: u32, road: (Lane, f64), speed: f64) -> Option<Self> {
+        Self::built(world, id, road, speed, None).map(|(it, _)| it)
+    }
+
+    /// The same as a whole machine ([`Plant`]): its engine, its steering rams, discs in oil at `warm`, a retarder, and a body that holds `soil`
+    /// and tips; rolling at `speed`.
+    pub(crate) fn whole(
+        world: &mut World,
+        id: u32,
+        road: (Lane, f64),
+        speed: f64,
+        (soil, warm): (Ledger, Kelvin),
+    ) -> Option<Self> {
+        let (mut it, rams) = Self::built(world, id, road, speed, Some(soil))?;
+        let made = Plant::new(world, (id, [it.front, it.yoke]), (&it.wheels, &rams), (TANK, warm, speed))?;
+        (it.plant, it.air) = (Some(Box::new(made)), None);
+        // Its fold is its rams' now.
+        let _ = world.remove_external_row(it.fold.1);
+        Some(it)
+    }
+
+    /// Its bodies, joints and tyres, with a body that tips and holds `soil` where that is given.
+    fn built(
+        world: &mut World,
+        id: u32,
+        (lane, s): (Lane, f64),
+        speed: f64,
+        soil: Option<Ledger>,
+    ) -> Option<(Self, Vec<Act>)> {
         let tyre = Generated::from(&Designation::parse(SIZE)?, None)?;
         let (x, z, heading, _) = lane.at(s);
         let rotation = DQuat::from_rotation_y(heading);
@@ -193,7 +229,17 @@ impl Hauler {
         let mut b = Build { world, pose: Pose::new(foot, rotation), id, speed };
         let front = (b.part(FRONT, FRONT_AT)?, FRONT_AT);
         let yoke = (b.part(YOKE, JOINT_AT)?, JOINT_AT);
-        let rear = (b.part(REAR, REAR_AT)?, REAR_AT);
+        let (part, at) = if soil.is_some() { (CHASSIS, CHASSIS_AT) } else { (REAR, REAR_AT) };
+        let rear = (b.part(part, at)?, at);
+        let (bed, rams) = match soil {
+            Some(soil) => Bed::new(b.world, id, (rear.0, b.pose, speed), soil).map(|(bed, rams)| (Some(bed), rams))?,
+            None => (None, Vec::new()),
+        };
+        // Its rams lie along the frame.
+        let behind = bed.as_ref().map_or((REAR.0, REAR_AT.x), |bed| {
+            let mass = part.0 + HOISTS + bed.mass();
+            (mass, ((part.0 + HOISTS) * at.x + bed.mass() * Bed::along()) / mass)
+        });
         let fold = b.hinge(front, yoke, JOINT_AT, DVec3::Y)?;
         b.hinge(yoke, rear, JOINT_AT, DVec3::X)?;
         let (mut wheels, mut tyres) = (Vec::new(), Vec::new());
@@ -201,7 +247,7 @@ impl Hauler {
             wheels.push(w);
             tyres.push(t);
         };
-        let (spring, droop) = strut();
+        let (spring, droop) = strut(behind);
         for (n, side) in [(1, -TRACK), (2, TRACK)] {
             // The arm hangs down from its pivot, its wheel ahead of it.
             let (sin, cos) = (libm::sin(droop), libm::cos(droop));
@@ -221,11 +267,13 @@ impl Hauler {
         }
         // The front frame's crane bears it, its wheels and what of the joint's yoke is its own; the rear's the rest.
         let first = (FRONT.0 + 2.0 * (WHEEL + ARM.0) + YOKE.0) * GRAVITY;
-        let cranes = [(b.crane(front.0)?, first), (b.crane(rear.0)?, MASS * GRAVITY - first)];
+        let held = bed.as_ref().map_or(rear.0, |bed| bed.body);
+        let rest = (behind.0 + 2.0 * BEAM.0 + 4.0 * WHEEL) * GRAVITY;
+        let cranes = [(front.0, b.crane(front.0)?, first), (held, b.crane(held)?, rest)];
         let turn = [RowSide::Joint { joint: fold, j: DVec3::X }];
         let held = ExternalKind::Bounded { cap: 0.0, slope: 0.0, rate: 0.0 };
         let row = world.add_external_row(&turn, held).ok()?;
-        Some(Self {
+        let it = Self {
             lane,
             front: front.0,
             rear: rear.0,
@@ -241,16 +289,9 @@ impl Hauler {
             air: Some(Air::new()?),
             plant: None,
             yoke: yoke.0,
-        })
-    }
-
-    /// The same as a whole machine ([`Plant`]): its engine, its steering rams, discs in oil at `warm` and a retarder, rolling at `speed`.
-    pub(crate) fn whole(mut self, world: &mut World, id: u32, speed: f64, warm: Kelvin) -> Option<Self> {
-        let made = Plant::new(world, (id, self.front, self.yoke), &self.wheels, (TANK, warm, speed))?;
-        (self.plant, self.air) = (Some(Box::new(made)), None);
-        // Its fold is its rams' now.
-        let _ = world.remove_external_row(self.fold.1);
-        Some(self)
+            bed,
+        };
+        Some((it, rams))
     }
 
     /// Its machinery, where it has any.
@@ -269,6 +310,11 @@ impl Hauler {
         self.plant.as_deref()
     }
 
+    /// What its panel shows, where it has machinery.
+    pub(crate) fn panel(&self, world: &World) -> Option<Panel> {
+        self.plant.as_ref().map(|p| p.read(world, self.bed.as_ref()))
+    }
+
     /// Its bodies, for a drawing, where it is whole.
     pub(crate) fn parts(&self, world: &World) -> Option<Parts> {
         let plant = self.plant.as_ref()?;
@@ -283,6 +329,7 @@ impl Hauler {
             rear: self.rear,
             yoke: self.yoke,
             helm: plant.wheel,
+            bed: self.bed.as_ref().map(Bed::tray),
             links,
             wheels: self.wheels.iter().map(|w| w.body).collect(),
             shafts: plant.shafts(world),
@@ -313,6 +360,9 @@ impl Hauler {
 impl Machine for Hauler {
     fn prepare(&mut self, world: &mut World, ground: &Ground) {
         let _ = self.drive(world);
+        if let Some(bed) = &mut self.bed {
+            let _ = bed.load.prepare(world);
+        }
         for tyre in &mut self.tyres {
             let _ = tyre.prepare(world, ground);
         }
@@ -323,17 +373,20 @@ impl Machine for Hauler {
             tyre.finish(world);
             out.extend(tyre.commits(world, ground));
         }
+        if let Some(bed) = &mut self.bed {
+            out.extend(bed.load.commits(world));
+        }
         if let Some(plant) = &mut self.plant {
             plant.after(world, &self.tyres, world.settings().step.value());
         }
     }
 
-    fn fill(&mut self, _: &mut World, _: u32, _: &mut Ledger) -> bool {
-        false
+    fn fill(&mut self, world: &mut World, _: u32, soil: &mut Ledger) -> bool {
+        self.bed.as_mut().is_some_and(|bed| bed.load.fill(world, soil))
     }
 
     fn carried(&self) -> Ledger {
-        Ledger::default()
+        self.bed.as_ref().map_or_else(Ledger::default, |bed| *bed.load.soil())
     }
 
     fn describe(&self) -> String {

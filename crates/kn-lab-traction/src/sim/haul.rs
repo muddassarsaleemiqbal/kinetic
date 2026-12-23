@@ -1,6 +1,6 @@
 //! Bench 9: a laden articulated hauler down a long hill (`kn_stress::traction::bench::haul`), and what its driver has in hand.
 
-use kn_stress::traction::bench::haul::{Haul, Setting};
+use kn_stress::traction::bench::haul::{Freight, Haul, Panel, Setting};
 
 use super::Act;
 use crate::palette::Tone;
@@ -10,7 +10,7 @@ const STEPS: u32 = 4;
 /// The speeds he holds, m/s: a key's step, the least and the most.
 const SPEEDS: [f64; 3] = [1.5, 0.0, 12.0];
 /// Set up first; and its axles' oil from a night out and from a day's work, °C.
-pub(crate) const FIRST: Setting = Setting { speed: 9.0, warm: WORKED };
+pub(crate) const FIRST: Setting = Setting { speed: 9.0, warm: WORKED, load: Freight::Gravel };
 const COLD: f64 = 20.0;
 const WORKED: f64 = 110.0;
 
@@ -28,6 +28,18 @@ pub(super) fn act(act: Act, rig: &mut Haul, set: &mut Setting) -> bool {
         Act::Ground => hands.retards = !hands.retards,
         Act::Puncture => hands.parks = !hands.parks,
         Act::Check => hands.off = !hands.off,
+        // The body's lever: up or down until the same key again.
+        Act::Inflate => hands.tips = if hands.tips > 0.0 { 0.0 } else { 1.0 },
+        Act::Deflate => hands.tips = if hands.tips < 0.0 { 0.0 } else { -1.0 },
+        Act::Sweep => rig.shear(),
+        Act::Wear => {
+            set.load = match set.load {
+                Freight::Gravel => Freight::Clay,
+                Freight::Clay => Freight::Empty,
+                Freight::Empty => Freight::Gravel,
+            };
+            return true;
+        }
         _ => {}
     }
     rig.take(hands);
@@ -49,7 +61,10 @@ pub(crate) fn lines(rig: &Haul) -> Vec<(String, Tone)> {
     let hot = if r.warns { Tone::Bad } else { Tone::Plain };
     let low = if r.brakes.warns { Tone::Bad } else { Tone::Plain };
     vec![
-        plain("bench 9, a 44 t articulated hauler down a haul road of one in ten".to_owned()),
+        plain(format!(
+            "bench 9, an articulated hauler with {:.1} t in its body down a haul road of one in ten",
+            rig.laden()
+        )),
         plain(format!(
             "{:.0} km/h, asked {:.0}; engine {} at {:.0} rpm, its water {:.0} °C",
             3.6 * rig.going(),
@@ -73,5 +88,24 @@ pub(crate) fn lines(rig: &Haul) -> Vec<(String, Tone)> {
             ),
             low,
         ),
+        (body(&r, hands.tips), if r.body.0 > 1.0 && rig.going() > 1.0 { Tone::Bad } else { Tone::Plain }),
+        (steering(rig.sheared(), r.second), if rig.sheared() { Tone::Bad } else { Tone::Plain }),
     ]
+}
+
+/// Its body's lever and where it has the body.
+fn body(r: &Panel, tips: f64) -> String {
+    let lever = match tips {
+        t if t > 0.0 => "raises it",
+        t if t < 0.0 => "lets it down",
+        _ => "holds it",
+    };
+    format!("body {:.0} degrees up, {:.0} bar under its rams; the lever {lever}", r.body.0, r.body.1)
+}
+
+/// What steers it.
+fn steering(sheared: bool, second: bool) -> String {
+    let pump = if sheared { "steering pump's coupling SHEARED" } else { "steering pump sound" };
+    let by = if second { "the second one, on the wheels, steers it" } else { "the second one runs idle" };
+    format!("{pump}; {by}")
 }

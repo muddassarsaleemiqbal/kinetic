@@ -15,6 +15,8 @@ pub struct Rig<'a> {
     pub joints: usize,
     /// Loop-closing joints made.
     pub loops: usize,
+    /// The velocity its new structural bodies start with, m/s.
+    pub going: DVec3,
 }
 
 /// A box of full size `x`, `y`, `z`.
@@ -44,12 +46,13 @@ pub fn along(dir: DVec3) -> DQuat {
 impl<'a> Rig<'a> {
     /// A builder in `group`.
     pub fn new(world: &'a mut World, group: u32) -> Self {
-        Self { world, group, joints: 0, loops: 0 }
+        Self { world, group, joints: 0, loops: 0, going: DVec3::ZERO }
     }
 
     /// A dynamic body in the rig's group; none if the core refuses it (outside `kn_physics::limits`).
     pub fn part(&mut self, shape: Shape, material: Material, at: DVec3, turn: DQuat) -> Option<BodyId> {
-        let id = self.world.add_body(&BodyDesc::dynamic(shape, material, Pose::new(at, turn))).ok()?;
+        let desc = BodyDesc { velocity: self.going, ..BodyDesc::dynamic(shape, material, Pose::new(at, turn)) };
+        let id = self.world.add_body(&desc).ok()?;
         self.world.set_group(id, self.group);
         Some(id)
     }

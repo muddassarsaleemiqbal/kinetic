@@ -34,16 +34,17 @@ impl Plumbed {
     }
 
     /// Steps `engine` over `h` on what they give it, its crank at `theta` turning at `omega`, and them behind it, with `heat`, W, more in its
-    /// water: a retarder's.
+    /// water: a retarder's. Its stop solenoid lets no fuel by while its key is `off`.
     pub fn step(
         &mut self,
         world: &World,
         engine: &mut Engine,
         ((theta, omega), heat): ((f64, f64), f64),
-        h: f64,
+        (off, h): (bool, f64),
     ) -> Outputs {
         let mut i = Inputs::warm(theta, omega, h, 1.0);
         self.room.feed(&mut i);
+        i.fuel_on &= !off;
         let out = engine.step(&i);
         let (Some(pose), Some((v, _))) = (world.pose(self.body), world.velocity(self.body)) else { return out };
         let gained = self.was.replace(v).map_or(DVec3::ZERO, |was| (v - was) / h);

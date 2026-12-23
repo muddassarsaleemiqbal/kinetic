@@ -295,15 +295,20 @@ fn bench_nine_has_its_hauler_in_a_drivers_hands() {
     for _ in 0..2 {
         lab.build();
         lab.frame();
-        // Its keys go to its driver, and only cold or warm oil builds it again.
-        let keys = [Act::Less, Act::Ground, Act::Puncture, Act::Check, Act::Check, Act::More, Act::Wear];
-        assert_eq!(keys.map(|a| lab.act(a)), [false; 7]);
+        // Its keys go to its driver, and only cold or warm oil or another load builds it again.
+        let keys = [Act::Less, Act::Ground, Act::Puncture, Act::Check, Act::Check, Act::More, Act::Inflate, Act::Sweep];
+        assert_eq!(keys.map(|a| lab.act(a)), [false; 8]);
         lab.frame();
         let Rig::Haul(rig) = &lab.rig else { panic!("bench 9 is the hauler") };
-        assert!(
-            rig.hands().parks && !rig.hands().retards && !rig.hands().off && !crate::haul::own(&lab.rig).is_empty()
-        );
+        let hands = rig.hands();
+        assert!(hands.parks && !hands.retards && !hands.off && hands.tips > 0.0 && rig.sheared());
+        assert!(!crate::haul::own(&lab.rig).is_empty() && rig.laden() > 21.9);
         assert!(!lab.rebuild && lab.rig.subject().is_some() && crate::panel::lines(&lab).len() > 6);
         assert!(lab.act(Act::Next));
     }
+    // Wet clay, then nothing.
+    assert!(lab.act(Act::Wear) && lab.act(Act::Wear));
+    lab.build();
+    let Rig::Haul(rig) = &lab.rig else { panic!("bench 9 is the hauler") };
+    assert!(rig.laden() == 0.0 && rig.parts().is_some_and(|p| p.bed.is_some_and(|b| b.load.is_none())));
 }

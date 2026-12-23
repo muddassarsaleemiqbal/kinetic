@@ -374,7 +374,7 @@ impl Powertrain {
     fn burn(&mut self, world: &World, (theta, omega): (f64, f64), h: f64) -> Outputs {
         let heat = self.retards().1;
         match &mut self.room {
-            Some(room) => room.step(world, &mut self.engine, ((theta, omega), heat), h),
+            Some(room) => room.step(world, &mut self.engine, ((theta, omega), heat), (self.off, h)),
             None => {
                 let i = Inputs { fuel_on: !self.off, ..Inputs::warm(theta, omega, h, 1.0) };
                 self.engine.step(&i)
@@ -382,8 +382,7 @@ impl Powertrain {
         }
     }
 
-    /// Shuts its fuel off, or turns the key again: its starter then turns it until it runs by itself. An engine on circuits of its own
-    /// ([`Self::plumbed`]) has its own ways of stopping, and only its starter is this one's.
+    /// Shuts its fuel off, or turns the key again: its starter then turns it until it runs by itself.
     pub const fn key(&mut self, on: bool) {
         if on && self.off {
             self.starting = true;

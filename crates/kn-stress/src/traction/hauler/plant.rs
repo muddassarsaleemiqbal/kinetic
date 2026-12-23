@@ -3,7 +3,9 @@
 //!
 //! - **Its engine** is a 250 kW six on its own circuits. It drives all six wheels through a converter, a powershift box and a transfer case whose
 //!   differential gives the front axle a third of the torque and lets it run at its own speed round a bend; the bogie's two axles share a shaft.
-//! - **It folds** by two rams between its front frame and the joint's yoke. A steering unit meters their oil by the turning of its wheel.
+//! - **It folds** by two rams between its front frame and the joint's yoke. A steering unit meters their oil by the turning of its wheel. With
+//!   the engine dead a second pump, on the box's output, feeds it for as long as the truck rolls.
+//! - **Its body** goes up on two rams on the same pump ([`super::bed`]), once the steering has what it wants.
 //! - **Its brakes** are discs in oil on stored oil ([`Brakes`]). Each axle's heat its own oil ([`OilDiscs`]): on a long hill down that is what
 //!   gives out first.
 //! - **Its retarder** sits on the box's output and brakes with no wear. What it takes goes into the engine's water, and its control lets go of the
@@ -11,21 +13,22 @@
 
 use kn_couple_traction::GroundTyre;
 use kn_math::DVec3;
-use kn_net::fluid::SteeringSpec;
-use kn_net::{Network, Settings};
+use kn_net::fluid::{SensingPump, SteeringSpec, Unloader};
+use kn_net::{Handle, Network, Settings};
 use kn_physics::{BodyId, ExternalKind, ExternalRowId, JointId, JointKind, RowSide, World};
 use kn_units::{Joules, JoulesPerKelvin, Kelvin, NewtonMeters, Seconds, WattsPerKelvin};
 use kn_wear::{OilDiscSpec, OilDiscs};
 
+use super::bed::Bed;
 use super::build::{FOLD, MASS, Wheel};
 use crate::Coupled;
-use crate::machines::bank::{Bank, Size};
+use crate::machines::bank::{Bank, Section, Size, Work};
 use crate::machines::powertrain::{Gears, Motor, Powertrain};
 use crate::machines::tractor::box_spec;
 use crate::machines::wet_brakes::{BrakeGauge, BrakeSpec, Brakes, BrakesKept, pistons};
 use crate::rig::Rig;
 use crate::save::part;
-use crate::scenes::machine::pinned;
+use crate::scenes::machine::{Act, pinned};
 use crate::traction::crawler::body;
 
 /// Its axles' and hubs' gears after the box, and the front axle's share of the torque.
@@ -34,9 +37,16 @@ const SHARE: f64 = 1.0 / 3.0;
 /// The box's range behind its groups, and how fast the engine may turn in the group he picks, rad/s: 1,750 rpm.
 const RANGE: usize = 1;
 const TURNS: f64 = 183.0;
-/// Its engine's rated speed, rad/s, and its pump for the steering: 100 cm³ a turn.
+/// Its engine's rated speed, rad/s, and its pump for the steering and the body: 200 cm³ a turn.
 const RATED: f64 = 1900.0 * core::f64::consts::PI / 30.0;
-const PUMP: Size = Size { pump: 100.0, rated: RATED, torque: 420.0, margin: 20.0, highest: 210.0, relief: 190.0 };
+const PUMP: Size = Size { pump: 200.0, rated: RATED, torque: 900.0, margin: 20.0, highest: 250.0, relief: 380.0 };
+/// The tipping rams' flow at full lever, L/min: up in a quarter of a minute.
+const TIPS: f64 = 350.0;
+/// The share of its rated speed he runs the engine at to tip, and how slow it goes to count as standing, m/s.
+const REVS: f64 = 0.9;
+const STILL: f64 = 0.1;
+/// The second pump that steers it with the engine dead, cm³ for a turn of the box's output, and its relief valve, bar.
+const SECOND: (f64, f64) = (250.0, 140.0);
 /// Its steering unit: 500 cm³ a turn, amplified four times, for 170 L/min: four and a half turns from stop to stop.
 const UNIT: (f64, f64, f64) = (500.0, 170.0, 4.0);
 /// The steering rams: bore, rod, stroke and hose, m, their length shut, and where they are pinned either side: on the front frame and on the yoke,
@@ -86,6 +96,8 @@ pub struct Hands {
     pub parks: bool,
     /// The key.
     pub off: bool,
+    /// The body's lever, from −1, down, to 1, up.
+    pub tips: f64,
 }
 
 /// What it shows.
@@ -109,6 +121,12 @@ pub struct Panel {
     pub retarder: f64,
     /// The brakes'.
     pub braked: f64,
+    /// How far its body is up, degrees, and the pressure under its rams, bar.
+    pub body: (f64, f64),
+    /// How hard his hand turns the wheel, N·m.
+    pub hand: f64,
+    /// Whether the second pump has to steer it.
+    pub second: bool,
     /// Network steps that failed or did not converge.
     pub unsolved: u32,
 }
@@ -130,6 +148,9 @@ type Saved = (Kept, [Vec<u8>; 2], (BrakesKept, [Vec<u8>; 2]), Vec<u8>);
 pub(crate) struct Plant {
     power: Powertrain,
     oil: Coupled<f64>,
+    /// The tipping rams' section of the bank, its pump, and the valve that lets the second pump's oil go round.
+    tips: Section,
+    pumps: (Handle<SensingPump>, Handle<Unloader>),
     brakes: Brakes,
     /// The steering wheel's shaft and the hand's row on it.
     helm: (JointId, ExternalRowId),
@@ -150,8 +171,8 @@ impl Plant {
     /// refused.
     pub(super) fn new(
         world: &mut World,
-        (id, front, yoke): (u32, BodyId, BodyId),
-        wheels: &[Wheel],
+        (id, [front, yoke]): (u32, [BodyId; 2]),
+        (wheels, hoists): (&[Wheel], &[Act]),
         (tank, warm, speed): ((kn_storage::tank::TankSpec, f64), Kelvin, f64),
     ) -> Option<Self> {
         let hub = |k: usize| wheels.get(k).map(|w| w.hub);
@@ -172,6 +193,7 @@ impl Plant {
         let seat = kn_physics::Pose::new(pose.transform_point(DVec3::new(1.6, 1.6, 0.0)), pose.rotation);
         let wheel = body(world, (mass, DVec3::new(0.4, 0.05, 0.4)), [0.6 * spin, spin, 0.6 * spin], seat, id)?;
         let mut rig = Rig::new(world, id);
+        rig.going = pose.rotation * DVec3::X * speed;
         let shaft = rig.joint(JointKind::Hinge { limits: None }, front, wheel, seat.position, up)?;
         let mut rams = Vec::new();
         for side in [-1.0, 1.0] {
@@ -183,15 +205,17 @@ impl Plant {
         let tank = oil.net.add_store(0.12, 1.0);
         let spec = SteeringSpec::sized(UNIT.0, UNIT.1, UNIT.2);
         let [left, right] = *rams.first_chunk::<2>()?;
-        let (_, steering) = Bank::steered(&mut oil, power.shaft()?, tank, &PUMP, (spec, &[left, right]))?;
+        let (bank, steering) = Bank::steered(&mut oil, power.shaft()?, tank, &PUMP, (spec, &[left, right]))?;
         oil.link(shaft, steering.unit);
+        let second = bank.second(&mut oil, power.drives()?, &steering, SECOND);
+        let tips = bank.section(&mut oil, &Work::Rams(hoists), TIPS)?;
         let brakes = Brakes::new(world, BRAKES, [power.shaft()?, power.drives()?])?;
         let turn = [RowSide::Joint { joint: shaft, j: DVec3::X }];
         let hand = ExternalKind::Bounded { cap: HAND.0, slope: 0.0, rate: 0.0 };
         let row = world.add_external_row(&turn, hand).ok()?;
         let hands = Hands { speed, retards: true, ..Hands::default() };
         let kept = Kept { hands, discs: [OilDiscs::new(DISCS, warm); 3], built: 0.0, braked: 0.0 };
-        Some(Self { power, oil, brakes, helm: (shaft, row), wheel, kept })
+        Some(Self { power, oil, tips, pumps: (bank.pump, second), brakes, helm: (shaft, row), wheel, kept })
     }
 
     /// What its driver does from the next step on.
@@ -202,6 +226,26 @@ impl Plant {
     /// What its driver does.
     pub(crate) const fn hands(&self) -> Hands {
         self.kept.hands
+    }
+
+    /// Shears the coupling of the pump on its crank, or mends it.
+    pub(crate) fn shear(&mut self, sheared: bool) {
+        if let Some(pump) = self.oil.net.get_mut(self.pumps.0) {
+            pump.shear(sheared);
+        }
+    }
+
+    /// Loses the second pump: its relief valve stuck open.
+    #[cfg(test)]
+    pub(super) fn lose_second(&mut self) {
+        if let Some(v) = self.oil.net.get_mut(self.pumps.1) {
+            v.hold(true);
+        }
+    }
+
+    /// Whether that coupling has sheared.
+    pub(crate) fn sheared(&self) -> bool {
+        self.oil.net.get(self.pumps.0).is_some_and(SensingPump::sheared)
     }
 
     /// The bodies of the shafts that turn inside its front frame.
@@ -250,8 +294,13 @@ impl Plant {
         h: f64,
     ) -> bool {
         let steers = self.steer(world, (fold, now));
-        self.power.pumped(world, &mut [&mut self.oil, &mut self.brakes.coupled], h);
         let hands = self.kept.hands;
+        self.tips.pull(&mut self.oil, hands.tips);
+        // Stood to tip, he has the box in neutral and his foot on the engine for the pump.
+        let stands = hands.speed <= 0.0 && going.abs() < STILL;
+        self.power.declutch(stands && hands.tips > 0.0);
+        self.power.rev(if hands.tips > 0.0 { REVS } else { 0.0 });
+        self.power.pumped(world, &mut [&mut self.oil, &mut self.brakes.coupled], h);
         self.power.key(!hands.off);
         self.power.shift(group(hands.speed, radius));
         let asks = self.brake(going, radius, h);
@@ -283,7 +332,7 @@ impl Plant {
     }
 
     /// What it shows.
-    pub(crate) fn read(&self, world: &World) -> Panel {
+    pub(super) fn read(&self, world: &World, bed: Option<&Bed>) -> Panel {
         let nets = [&self.oil, &self.brakes.coupled];
         Panel {
             rpm: self.power.read(world).engine * 30.0 / core::f64::consts::PI,
@@ -295,6 +344,12 @@ impl Plant {
             warns: self.kept.discs.iter().any(OilDiscs::warns),
             retarder: 1e-3 * self.power.retards().1,
             braked: 1e-3 * self.kept.braked,
+            body: (
+                bed.map_or(0.0, |bed| bed.up(world).0.to_degrees()),
+                self.oil.net.potential(self.tips.ports[0]) / 1e5,
+            ),
+            hand: world.external_row_force(self.helm.1).unwrap_or(0.0).abs(),
+            second: self.oil.net.get(self.pumps.1).is_some_and(|v| !v.unloads()),
             unsolved: nets.iter().map(|c| c.failures + c.unconverged).sum(),
         }
     }
