@@ -146,19 +146,22 @@ fn steps_to_a_place_near_by() {
     }
 }
 
-/// Straight ahead and turned a little, up to 20°, they step to the place and stand there: every one of these fell once
-/// (`docs/decisions.md` §958).
+/// Turned a little, up to 20°, they step to the place and stand there: every one of these fell once (`docs/decisions.md`
+/// §958, §959).
 #[test]
 fn steps_to_a_place_while_turning() {
-    for (ahead, turn, friction) in [
-        (0.3145, 0.0766, 0.775),
-        (0.4888, 0.0743, 0.815),
-        (0.3787, 0.0763, 0.749),
-        (0.4809, 0.1016, 0.648),
-        (0.2791, 0.0905, 0.662),
-        (0.3485, 0.1332, 0.783),
-        (0.2445, 0.1472, 0.565),
-        (0.3418, -0.3027, 0.649),
+    for (ahead, aside, turn, friction) in [
+        (0.3145, 0.0, 0.0766, 0.775),
+        (0.4888, 0.0, 0.0743, 0.815),
+        (0.3787, 0.0, 0.0763, 0.749),
+        (0.4809, 0.0, 0.1016, 0.648),
+        (0.2791, 0.0, 0.0905, 0.662),
+        (0.3485, 0.0, 0.1332, 0.783),
+        (0.2445, 0.0, 0.1472, 0.565),
+        (0.3418, 0.0, -0.3027, 0.649),
+        (0.7659, -0.0481, 0.2512, 0.680),
+        (0.5665, -0.0074, -0.3144, 0.808),
+        (0.6114, -0.0213, 0.1947, 0.752),
     ] {
         let mut world = World::new(Settings::default());
         let at = Pose { position: DVec3::ZERO, rotation: DQuat::from_rotation_y(turn) };
@@ -168,7 +171,7 @@ fn steps_to_a_place_while_turning() {
         let ground = Shape::cuboid(DVec3::new(20.0, 1.0, 20.0));
         let material = Material { friction, ..Material::CONCRETE };
         world.add_body(&BodyDesc::fixed(ground, material, Pose::at(DVec3::Y * (floor - 0.5)))).expect("floor");
-        let place = ankles + DVec3::X * ahead;
+        let place = ankles + DVec3::new(ahead, 0.0, aside);
         let (mut there, mut lowest) = (None, f64::INFINITY);
         for n in 0_u32..8 * 240 {
             // Asked once they have stood a moment.
@@ -185,6 +188,6 @@ fn steps_to_a_place_while_turning() {
             }
         }
         eprintln!("{ahead} m ahead, {turn} rad: there after {there:?} s, lowest {lowest:.2} m");
-        assert!(there.is_some() && lowest > 0.85, "{ahead} {turn}");
+        assert!(there.is_some() && lowest > 0.85, "{ahead} {aside} {turn}");
     }
 }

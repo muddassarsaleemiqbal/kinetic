@@ -1,6 +1,7 @@
 //! A walker's lane on the site: a strip of ground along +x, level, a ramp, a flight of stairs, or soft soil, built
 //! of fixed boxes in the world, with the ground's height the walk plans its footfalls over.
 
+use kn_couple_person::mantle::Edge;
 use kn_math::{DQuat, DVec3, det};
 use kn_person::motion::gait::Ground;
 use kn_physics::{BodyDesc, Material, Pose, Shape, World};
@@ -25,6 +26,11 @@ pub const STAIRS: u32 = 6;
 pub const RIVER_DEPTH: f64 = 0.6;
 /// The ford's current, m/s.
 pub const RIVER_SPEED: f64 = 0.5;
+/// The trench's depth, m: within what a person climbs out of (`docs/decisions.md` §957), and its length before the wall
+/// they climb and behind them, m.
+pub const TRENCH_DEPTH: f64 = 1.0;
+/// How far behind the start the trench's other wall stands, m.
+const TRENCH_BACK: f64 = 1.0;
 /// The floor's friction against a boot's 0.7: the pair's 0.7, dry concrete (§2.4).
 const FLOOR: Material = Material { friction: 0.7, ..Material::CONCRETE };
 
@@ -49,6 +55,9 @@ pub enum LaneKind {
     River,
     /// The same river over the whole lane: a wader standing in it from the start (PER-07 (b)'s stance).
     Ford,
+    /// From the bottom of a trench [`TRENCH_DEPTH`] deep, its wall [`LEAD_IN`] ahead: up to it, out over the edge, and on over
+    /// the level ground above (PER-21 (a)).
+    Trench,
 }
 
 impl LaneKind {
@@ -102,9 +111,17 @@ impl Lane {
                 }
             }
             LaneKind::River => -RIVER_DEPTH * det::clamp(along / BANK, 0.0, 1.0),
+            LaneKind::Trench if along < 0.0 => -TRENCH_DEPTH,
             _ => 0.0,
         };
         self.floor + over
+    }
+
+    /// The edge its worker climbs over, if it starts in a trench.
+    #[must_use]
+    pub fn edge(&self) -> Option<Edge> {
+        let at = DVec3::new(self.start + LEAD_IN, self.floor, self.z);
+        (self.kind == LaneKind::Trench).then_some(Edge { at, over: DVec3::X, bears: None })
     }
 
     /// The river the lane goes through, if it does: level with its bank, or over the ford.
@@ -157,6 +174,9 @@ impl Lane {
         if self.kind == LaneKind::River {
             return self.build_river(world, length);
         }
+        if self.kind == LaneKind::Trench {
+            return self.build_trench(world, length);
+        }
         let rotation = DQuat::from_rotation_arc(DVec3::Y, self.normal());
         let middle = DVec3::new(self.start - 2.0 + 0.5 * length, 0.0, self.z);
         // The flight stands on the strip; a ramp is the strip.
@@ -175,6 +195,22 @@ impl Lane {
                 let at = DVec3::new(x + 0.5 * size.x, self.floor + 0.5 * rise, self.z);
                 world.add_body(&BodyDesc::fixed(Shape::cuboid(size), FLOOR, Pose::at(at)))?;
             }
+        }
+        Ok(())
+    }
+
+    /// The trench lane, `length` long: its bottom, the wall behind, and the ground above ahead.
+    fn build_trench(&self, world: &mut World, length: f64) -> Result<(), kn_physics::BodyError> {
+        let (back, wall) = (self.start - TRENCH_BACK, self.start + LEAD_IN);
+        for (from, to, top) in [
+            (back, wall, self.floor - TRENCH_DEPTH),
+            (self.start - 3.0, back, self.floor),
+            (wall, self.start - 2.0 + length, self.floor),
+        ] {
+            // All stand on one level, a metre under the bottom.
+            let size = DVec3::new(to - from, top - self.floor + TRENCH_DEPTH + 1.0, 2.0 * HALF_WIDTH + 0.4);
+            let at = DVec3::new(0.5 * (from + to), top - 0.5 * size.y, self.z);
+            world.add_body(&BodyDesc::fixed(Shape::cuboid(size), FLOOR, Pose::at(at)))?;
         }
         Ok(())
     }
@@ -230,14 +266,16 @@ mod tests {
             LaneKind::Ramp(5.0),
             LaneKind::Ramp(10.0),
             LaneKind::River,
+            LaneKind::Trench,
         ] {
             let lane = Lane { kind, start: 0.0, z: 0.0, floor: 0.0 };
             let mut world = World::new(Settings::default());
             lane.build(&mut world).expect("lane");
             let mut w = Walker::new(&mut world, lane, 2, 0).expect("walker");
-            let standing = w.person.pelvis(&world).expect("pelvis").y;
+            let standing = w.person.pelvis(&world).expect("pelvis").y - lane.height_at(0.0);
             let (mut far, mut over) = (0.0_f64, 0.0);
-            for _ in 0..crate::person::walker::steps(RUN / kind.speed() + 16.0) {
+            let climb = if kind == LaneKind::Trench { 20.0 } else { 0.0 };
+            for _ in 0..crate::person::walker::steps(RUN / kind.speed() + 16.0 + climb) {
                 w.control(&mut world);
                 world.step();
                 let p = w.person.pelvis(&world).expect("pelvis");

@@ -26,7 +26,7 @@ pub enum PersonBench {
     /// Bench 3: the cab: a worker sitting down and taking the wheel, and a belted operator in a cab stopping hard.
     Cab,
     /// Bench 4: climbing and carrying: a worker climbing a 4 m ladder (dry, or wet with `wet`), one carrying a 20 kg
-    /// crate.
+    /// crate, and one climbing out of a 1 m trench.
     Climb,
     /// Bench 5: comfort: a worker in a −10 °C, 10 m/s gale, one in a +20 °C cab's air, one walking up a 10° ramp
     /// (Pandolf and W′), and an operator riding the cab (ISO 2631-1).
@@ -66,7 +66,7 @@ impl PersonBench {
             Self::Balance => "balance, push, stairs and soft ground",
             Self::Platforms => "moving ground and water",
             Self::Cab => "cab seat, wheel and belt",
-            Self::Climb => "ladder and carrying",
+            Self::Climb => "ladder, carrying and a trench",
             Self::Comfort => "comfort chamber",
             Self::Shock => "live machines",
         }
@@ -124,13 +124,16 @@ impl PersonBench {
                 site.add_cab(c);
             }
             Self::Climb => {
-                floor(&mut site, DVec3::ZERO, 10.0)?;
+                // Clear of the lanes beside it: two faces on one level flicker.
+                floor(&mut site, DVec3::ZERO, 2.9)?;
                 let c = Climber::new(site.world_mut(), DVec3::ZERO, wet, group())?;
                 site.add_climber(c);
-                let lane = Lane { kind: LaneKind::Carrying, start: -2.0, z: 4.0, floor: 0.0 };
-                lane.build(site.world_mut()).map_err(|_| SiteError)?;
-                let w = Walker::new(site.world_mut(), lane, group(), 0)?;
-                site.add_walker(w);
+                for (kind, start, z) in [(LaneKind::Carrying, -2.0, 4.0), (LaneKind::Trench, -5.0, -4.2)] {
+                    let lane = Lane { kind, start, z, floor: 0.0 };
+                    lane.build(site.world_mut()).map_err(|_| SiteError)?;
+                    let w = Walker::new(site.world_mut(), lane, group(), 0)?;
+                    site.add_walker(w);
+                }
             }
             Self::Comfort => {
                 let gale = Surroundings {

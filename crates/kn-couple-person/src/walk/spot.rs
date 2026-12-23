@@ -24,6 +24,9 @@ use crate::step::{Gait, flat};
 const PIVOT: f64 = 0.755;
 /// The farthest a foot comes down from its place beside the other, m (searched, §582).
 const REACH: f64 = 0.211;
+/// The farthest ahead of the other foot, m (tried, `docs/decisions.md` §959): a longer step pushes the body off sideways as it
+/// pushes it on, for the foot behind stands to a side.
+const AHEAD: f64 = 0.105;
 /// The farthest behind the other foot, m (searched, §582): the body does not lean back over its heels to follow.
 const BACK: f64 = 0.06;
 /// How fast the pelvis turns toward the middle of the feet, rad/s (searched, §582).
@@ -233,7 +236,7 @@ impl Person {
     }
 
     /// Where foot `side`'s ankle goes: beside the other foot along `course`, from there toward the place its whole `way`
-    /// leads to by at most [`REACH`]; none where the ground there is past a walked step's rise or fall.
+    /// leads to by at most [`REACH`], [`AHEAD`] of it forward; none where the ground there is past a walked step's rise or fall.
     fn place_on_the_spot(
         &self,
         world: &World,
@@ -249,7 +252,8 @@ impl Person {
         let past = if way.length() > 0.0 { flat(free) + way - beside } else { DVec3::ZERO };
         // Out from the other foot by its width at least, so the legs never cross.
         let past = past - across * det::min(past.dot(across), 0.0);
-        let past = past - course * det::min(past.dot(course) + BACK, 0.0);
+        let along = past.dot(course);
+        let past = past + course * (det::clamp(along, -BACK, AHEAD) - along);
         let at = beside + past.clamp_length_max(REACH);
         let level = ground.height(at.x, at.z);
         let rise = level - ground.height(st.x, st.z);

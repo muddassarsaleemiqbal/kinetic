@@ -28916,7 +28916,7 @@ they took another step for it, at a moment nobody could foresee. One who already
 **What it does.** 442 of the same 450 starts end standing at the place, from 364. Turns of 30°, 60°, 90°, 135° and 180° on the spot as before.
 `steps_to_a_place_while_turning` keeps eight starts that fell.
 
-**Left.** 8 of 450 still fall: a long step ahead straight after a turn, begun with the body a little too far out. Why standing feet creep at all: the
+**Left.** 8 of 450 still fell: a long step ahead straight after a turn, begun with the body a little too far out (mended in §959). Why standing feet creep at all: the
 contacts let a constant twist through, a little each step.
 
 ## 867. A wing that bends and twists, and its flutter (`kn-aero-surface` `lag.rs`, `kn-couple-air-water` `sprung.rs`, `kn-stress` `air_water/flutter.rs`) (2026-12-23)
@@ -29480,6 +29480,7 @@ A rail broken slowly gapes by what the statics give, to 0.3 %; one that lets go 
 
 **Left.** The ballast's hold comes from FRA's fit for granite, and how fast it takes hold (2 mm) is an estimate. The rail's break is of a weld given a strength, not of a crack that grows. Rail joints with fishplates that close up in the heat are not in it.
 
+## 959. A trench in the person lab, and shorter steps up to a place (`kn_stress::person`, `walk/spot.rs`; PER-21 (a)) (2026-12-23)
 
 ## 1074. The digger's tracks get their oil through a centre joint whose seals wear (hydraulics.md rotary_union) (2026-12-23)
 
@@ -29565,3 +29566,20 @@ at 20 to 30 m/s, and it tears and is gone.
 
 **Left.** Rain that pools in it, a truck's own curtain sides and its bows, cloth that folds on itself (its layers pass through one another), its beating wearing it out, and its ropes' pull on the load.
 
+**Decision.** Bench 4 of the person lab has a third worker, at the bottom of a trench 1 m deep: they step up to its wall, climb out
+(§957), get up, walk the lane to its end and start again. `LaneKind::Trench` builds it and says where the edge is; the walker holds the
+place before the wall on the lane's middle, tries again after a try that drops them back in, and gives up after 45 s.
+
+**What it showed.** The first lap went well and the second fell on the way to the wall, in three runs of four: it began 14° askew and 0.7 m
+off. §958's trials went 0.5 m at most. From 0.55 to 0.85 m, up to 20° askew, 12 of 60 fell. A step reached up to 0.21 m ahead of the other
+foot, and the foot behind stands to a side: the push that carries the body on over the front foot also carries it aside, and after a long
+step past that foot's outer edge.
+
+**Shorter steps.** Ahead a foot now comes down 0.105 m past the other at most; to a side it still reaches 0.21 m. Of the same starts near and far, 14 of 100 fell
+at 0.21 m; 11 of 260 at 0.17, 8 at 0.14, 3 at 0.125 and none at 0.11. With it all 450 of §958's starts arrive. A place 0.7 m off takes 5.8 s
+instead of 5.4 s; farther than that, walk.
+
+**The trench.** 12 laps in four runs: 12 climbs, none fallen back, no fall.
+
+**The bench's floor** is now 5.8 m square under the ladder alone. It lay on one level with the lane beside it, and two faces in one
+place flicker.

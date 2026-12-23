@@ -1,10 +1,12 @@
 //! A worker walking a lane over and over: standing a moment, walking its run, stopping, and stepping back to the
 //! lane's start (moved there whole, standing, as a fresh lap); a 20 kg crate in both hands on a carrying lane. A
-//! worker who falls lies (braced, the fall machine's) for a few seconds and is replaced by a fresh one at the start.
+//! worker who falls lies (braced, the fall machine's) for a few seconds and is replaced by a fresh one at the start. One who
+//! starts in a trench climbs out first, and again if the first try drops them back in.
 
 use kn_couple_person::hands::Grasp;
 use kn_couple_person::{Person, Posture};
 use kn_math::{DQuat, DVec3};
+use kn_person::balance::fall::State;
 use kn_person::body::skeleton::Side;
 use kn_person::body::{Build, Layout, Segment};
 use kn_person::interact::carry::foot_load;
@@ -28,6 +30,8 @@ const FALLEN: f64 = 0.55;
 const LIE: u32 = 1_200;
 /// Steps a stop may take before the worker is moved back anyway: 5 s.
 const STOP: u32 = 1_200;
+/// Steps a worker may take to get out of a trench: 45 s, two tries or three; off its open end, they are down at once.
+const CLIMB: u32 = 10_800;
 /// Steps stood at the start before walking: 1 s.
 const WAIT: u32 = 240;
 
@@ -36,6 +40,8 @@ const WAIT: u32 = 240;
 enum Phase {
     /// Standing at the start, this many steps to go.
     Waiting(u32),
+    /// Getting out of a trench, this many steps so far.
+    Climbing(u32),
     /// Walking, this many steps so far.
     Walking(u32),
     /// Coming to a stop, this many steps so far.
@@ -80,7 +86,8 @@ impl Walker {
     ///
     /// A body the world refuses.
     pub fn new(world: &mut World, lane: Lane, group: u32, wait: u32) -> Result<Self, SiteError> {
-        let at = Pose::at(DVec3::new(lane.start, lane.floor, lane.z));
+        let ground = lane.height_at(lane.start);
+        let at = Pose::at(DVec3::new(lane.start, ground, lane.z));
         let layout = Layout::standing(Build::REFERENCE);
         let person = Person::spawn(world, layout, at, lane.normal(), group).map_err(|_| SiteError)?;
         let pelvis = person.pelvis(world).ok_or(SiteError)?;
@@ -90,7 +97,7 @@ impl Walker {
             group,
             phase: Phase::Waiting(WAIT + wait),
             carried: None,
-            standing: pelvis.y - lane.floor,
+            standing: pelvis.y - ground,
             laps: 0,
             falls: 0,
         };
@@ -188,6 +195,7 @@ impl Walker {
     pub fn control(&mut self, world: &mut World) {
         let mut posture: Posture = match self.phase {
             Phase::Waiting(_) | Phase::Fallen(_) => self.person.balance_posture(world, DVec3::X),
+            Phase::Climbing(_) => self.climbing_posture(world),
             Phase::Walking(_) => {
                 let speed = MetersPerSecond::new(self.lane.kind.speed());
                 self.person.walking_posture(world, DVec3::X, speed, &self.lane)
@@ -210,6 +218,27 @@ impl Walker {
         self.person.hold(world, &posture);
     }
 
+    /// The posture of getting out of the trench: up to its wall, the climb, and up again after it.
+    fn climbing_posture(&mut self, world: &World) -> Posture {
+        let at_foot =
+            !self.person.is_climbing_over() && self.person.fall_state() == State::Standing && !self.is_out(world);
+        let Some(edge) = self.lane.edge().filter(|_| at_foot) else {
+            return self.person.balance_posture(world, DVec3::X);
+        };
+        let place = DVec3 { z: self.lane.z, ..self.person.climbing_place(world, &edge) };
+        if self.person.stands_at(world, place, edge.over) && self.person.climb_over(world, &edge).is_ok() {
+            return self.person.balance_posture(world, DVec3::X);
+        }
+        self.person.placing_posture(world, place, edge.over, &self.lane)
+    }
+
+    /// Whether the worker stands on both feet on the ground above the trench.
+    fn is_out(&self, world: &World) -> bool {
+        let up =
+            !self.person.is_climbing_over() && self.person.fall_state() == State::Standing && self.person.is_standing();
+        up && self.person.ankles(world).is_some_and(|a| a.y > self.lane.floor)
+    }
+
     /// Moves the lap on after a step of the world: sets off, stops at the run's end, steps back to the start, and
     /// replaces a worker who has lain long enough.
     ///
@@ -219,7 +248,8 @@ impl Walker {
     pub fn advance(&mut self, world: &mut World) -> Result<(), SiteError> {
         let pelvis = self.person.pelvis(world).unwrap_or(DVec3::ZERO);
         let down = pelvis.y - self.lane.height_at(pelvis.x) < FALLEN * self.standing || !pelvis.is_finite();
-        if down && !self.is_down() {
+        // Climbing they crawl and lie, and get up by themselves.
+        if down && !matches!(self.phase, Phase::Fallen(_) | Phase::Climbing(_)) {
             self.falls += 1;
             self.phase = Phase::Fallen(0);
             return Ok(());
@@ -227,8 +257,15 @@ impl Walker {
         let run = RUN / self.lane.kind.speed();
         let longest = steps(run + 8.0);
         self.phase = match self.phase {
+            Phase::Waiting(0) if self.lane.edge().is_some() => Phase::Climbing(0),
             Phase::Waiting(0) => Phase::Walking(0),
             Phase::Waiting(n) => Phase::Waiting(n - 1),
+            Phase::Climbing(_) if self.is_out(world) && !down => Phase::Walking(0),
+            Phase::Climbing(n) if n >= CLIMB || pelvis.y < self.lane.height_at(self.lane.start) - 1.0 => {
+                self.falls += 1;
+                Phase::Fallen(LIE)
+            }
+            Phase::Climbing(n) => Phase::Climbing(n + 1),
             Phase::Walking(n) => {
                 let (com, _) = self.person.centre_of_mass(world);
                 if com.x >= self.lane.start + RUN || n >= longest { Phase::Stopping(0) } else { Phase::Walking(n + 1) }
@@ -255,9 +292,8 @@ impl Walker {
     fn back_to_start(&mut self, world: &mut World) {
         let Some(pelvis) = self.person.body(Segment::Pelvis) else { return };
         let Some(pose) = world.pose(pelvis) else { return };
-        let ground = self.lane.height_at(pose.position.x);
-        let shift =
-            DVec3::new(self.lane.start - pose.position.x, self.lane.floor - ground, self.lane.z - pose.position.z);
+        let [start, ground] = [self.lane.start, pose.position.x].map(|x| self.lane.height_at(x));
+        let shift = DVec3::new(self.lane.start - pose.position.x, start - ground, self.lane.z - pose.position.z);
         let _ = world.teleport(pelvis, Pose { position: pose.position + shift, ..pose }, DVec3::ZERO, DVec3::ZERO);
         if let Some(c) = self.carried
             && let Some(p) = world.pose(c.body)

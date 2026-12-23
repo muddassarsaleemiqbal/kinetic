@@ -35,7 +35,7 @@ pub(crate) fn frame(mut lab: ResMut<LabRes>, mut camera: Query<&mut Flyer>) {
         && let Ok(mut flyer) = camera.single_mut()
     {
         let (middle, size) = ((lo + hi) * 0.5, (hi - lo).max_element().max(5.0));
-        flyer.aim(middle + DVec3::new(0.0, 0.5 * size, 0.9 * size), middle);
+        flyer.aim(middle + DVec3::new(0.0, 0.6 * size, 1.1 * size), middle);
     }
     lab.drawn = true;
 }
