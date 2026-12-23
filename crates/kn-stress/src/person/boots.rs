@@ -9,7 +9,7 @@ use kn_person::balance::lipm::G;
 use kn_person::balance::sole::{BootSole, SolePoint};
 use kn_person::body::skeleton::Side;
 use kn_person::body::{Joint, Segment};
-use kn_physics::{BodyDesc, BodyId, Material, Pose, Shape, World};
+use kn_physics::{BodyDesc, BodyId, Material, Pose, World};
 use kn_terrain::soil::{Bekker, SoilKind, wet_strength};
 use kn_terrain::world::{CellPos, MacroMap, Strata, UNIT};
 use kn_terrain::{Commit, Terrain, Weather, rut_edits};
