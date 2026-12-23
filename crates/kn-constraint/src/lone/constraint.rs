@@ -39,6 +39,11 @@ enum Role {
     General,
 }
 
+/// A packed body a machine of more than this many times its mass touches has all its contacts in the general solver: held
+/// between the machine and the ground, it is pressed from both sides with what bears the machine, and with one push in
+/// each solver, the one answered a pass after the other, their difference threw 3.6 g at 180 m/s (#43, decisions §970).
+const SQUEEZED: f64 = 1_000.0;
+
 /// A side's role as the plan keeps it for each pair: a still side's pose is looked up again only when its pair's
 /// constraints are written, so a pair's plan is 20 bytes, not two poses' 130.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -112,11 +117,39 @@ impl Scene<'_> {
         self.bodies.get(body).is_some_and(|b| b.push_out.is_some())
     }
 
-    /// Shares the packed bodies of `pair` that have a push-out speed of their own with the general solver, which has
-    /// their contacts.
+    /// Marks the packed bodies a machine of over [`SQUEEZED`] times their mass touches (`Lone::squeezed`).
+    fn plan_squeezed(&self, lone: &mut Lone) {
+        lone.squeezed.clear();
+        lone.squeezed.resize(lone.trees.len(), false);
+        if lone.general_trees.is_empty() {
+            return;
+        }
+        let mass = |body: usize| match self.bodies.get(body).map(|b| b.place) {
+            Some(Place::Link { tree, .. }) => {
+                self.trees.get(tree).map_or(0.0, |t| t.links.iter().map(|l| l.mass).sum::<f64>())
+            }
+            _ => 0.0,
+        };
+        for pair in self.contacts.pairs() {
+            let (i, light, heavy) = match (self.role(pair.a, lone), self.role(pair.b, lone)) {
+                (Role::Lone(i), Role::General) => (i, pair.a, pair.b),
+                (Role::General, Role::Lone(i)) => (i, pair.b, pair.a),
+                _ => continue,
+            };
+            if mass(heavy) > SQUEEZED * mass(light)
+                && let Some(slot) = usize::try_from(i).ok().and_then(|i| lone.squeezed.get_mut(i))
+            {
+                *slot = true;
+            }
+        }
+    }
+
+    /// Shares the packed bodies of `pair` whose contacts the general solver has (a push-out speed of their own, or
+    /// squeezed) with it.
     fn share_capped(&self, pair: [usize; 2], lone: &mut Lone) {
-        for body in pair.into_iter().filter(|&b| self.capped(b)) {
+        for body in pair {
             if let Role::Lone(i) = self.role(body, lone)
+                && (self.capped(body) || lone.is_squeezed(i))
                 && let Ok(i) = usize::try_from(i)
             {
                 lone.shared.push(i);
@@ -187,14 +220,15 @@ impl Scene<'_> {
         }
         lone.general.clear();
         self.plan_ropes(&mut lone);
+        self.plan_squeezed(&mut lone);
         // Each pair's sides' roles and its number of constraints, found on the thread pool: each is a look into a
         // body's tree, scattered in memory. A packed body a general rope holds has its contacts in the general solver,
         // solved in its rope's block (`Lone::tied`); so has one with a push-out speed of its own, the packed solver
-        // pushing every overlap out alike.
+        // pushing every overlap out alike, and one a far heavier machine presses on (`Lone::squeezed`).
         let pairs = self.contacts.pairs();
         let mut plan = core::mem::take(&mut lone.plan);
         let pair_role = |body: usize| match self.role(body, &lone) {
-            Role::Lone(i) if lone.is_tied(i) || self.capped(body) => Role::General,
+            Role::Lone(i) if lone.is_tied(i) || self.capped(body) || lone.is_squeezed(i) => Role::General,
             r => r,
         };
         pairs

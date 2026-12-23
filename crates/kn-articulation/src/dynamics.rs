@@ -3,6 +3,7 @@
 //! as a joint "armature": the damper's next-step force moved onto the left-hand side) and joint springs given an
 //! armature that keeps the Runge-Kutta steps stable without damping them (`compliance`).
 
+pub use invert::invert_spatial;
 use kn_math::{DMat3, DVec3};
 
 use super::kinematics::{parent_frame, parent_pose};
@@ -278,16 +279,6 @@ fn set_el(m: DMat3, row: usize, col: usize, x: f64) -> DMat3 {
     DMat3::from_cols(cols[0], cols[1], cols[2])
 }
 
-/// The inverse of a symmetric spatial inertia, by blocks (Schur complement on the linear block).
-pub fn invert_spatial(m: &Si) -> Option<Si> {
-    let c_inv = kn_body::spatial::inverse(m.ll)?;
-    let bt = m.al.transpose();
-    let s_inv = kn_body::spatial::inverse(m.aa - m.al * c_inv * bt)?;
-    let x = -(s_inv * m.al * c_inv);
-    let ll = c_inv + c_inv * bt * s_inv * m.al * c_inv;
-    Some(Si { aa: s_inv, al: x, ll })
-}
-
 /// Pass 1 for one link (Featherstone, *Rigid Body Dynamics Algorithms*, 2008, table 7.1): its velocity from its
 /// parent's `v_parent` (at its centre) and its joint rate, the velocity-product acceleration, its rigid inertia and
 /// bias force with gravity `g`, its own forces and the forces `held` on it, and its joint's forces (`pf` the parent
@@ -478,3 +469,4 @@ fn bushing(
 }
 
 mod branches;
+mod invert;

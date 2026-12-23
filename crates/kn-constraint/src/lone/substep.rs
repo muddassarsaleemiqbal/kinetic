@@ -65,6 +65,9 @@ pub struct Lone {
     /// Each packed body, whether a rope the general solver takes holds it: its contacts are the general solver's, their
     /// normals against static or packed bodies solved in the rope's block (`rows.rs`, `Kind::Normal`'s `tied`).
     pub(crate) tied: Vec<bool>,
+    /// Each packed body, whether a machine the general solver takes, over a thousand times its mass, presses on it: its
+    /// contacts are the general solver's (`constraint.rs`).
+    pub(crate) squeezed: Vec<bool>,
     /// Each packed body's first and last constraint in solving order (`bundle × LANES + lane`, or [`STILL`]), and
     /// the packed bodies in none, as last laid out.
     pub(crate) first: Vec<u32>,
@@ -105,6 +108,11 @@ impl Lone {
     /// Whether packed body `i` is held by a rope the general solver takes ([`Lone::tied`]).
     pub(crate) fn is_tied(&self, i: u32) -> bool {
         usize::try_from(i).ok().and_then(|i| self.tied.get(i)).copied().unwrap_or(false)
+    }
+
+    /// Whether packed body `i` is pressed on by a machine far heavier ([`Lone::squeezed`]).
+    pub(crate) fn is_squeezed(&self, i: u32) -> bool {
+        usize::try_from(i).ok().and_then(|i| self.squeezed.get(i)).copied().unwrap_or(false)
     }
 
     /// Whether tree `t` is a packed body.
