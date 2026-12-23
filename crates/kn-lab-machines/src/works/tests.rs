@@ -90,3 +90,38 @@ fn the_backhoes_belt_shows_what_it_drives() {
     let off = works(&lab, 1e-3);
     assert!(off.len() < before.len(), "its belt is still drawn: {} pieces against {}", off.len(), before.len());
 }
+
+/// The searchlight shows its work: the turntable turns the mast and lamp round with it, the jack's rod tilts the lamp,
+/// and the lamp is drawn pale while it glows. Its pieces stay the same from beat to beat.
+#[test]
+fn the_searchlight_turns_and_tilts_where_it_shows() {
+    let mut lab = Lab::new();
+    let _ = lab.act(Act::Bench(2));
+    lab.build();
+    while !matches!(lab.rig, Rig::Searchlight(_)) {
+        assert!(lab.act(Act::NextStation), "bench 2 has no searchlight");
+        lab.build();
+    }
+    let still = works(&lab, 1e-3);
+    assert!(!still.is_empty(), "the searchlight draws nothing");
+    lab.act(Act::LoadUp);
+    lab.act(Act::ShiftUp);
+    for _ in 0..240 {
+        lab.frame();
+    }
+    let before = works(&lab, 1e-3);
+    lab.frame();
+    let after = works(&lab, 1e-3);
+    let same = before.iter().zip(&after).all(|(a, b)| a.shape == b.shape && a.paint == b.paint);
+    assert!(before.len() == after.len() && same, "its pieces change from beat to beat");
+    let moved = before.iter().zip(&after).filter(|(a, b)| a.at.position != b.at.position).count();
+    assert!(moved > 0, "nothing moves while its table turns");
+    let Rig::Searchlight(s) = &lab.rig else { panic!("the station is the searchlight") };
+    assert!(s.reading().lamp.1 > 0.1, "its lamp is dark: {:?}", s.reading().lamp);
+    let lit = before.iter().any(|b| b.paint.rgb == [242, 232, 186]);
+    assert!(lit, "its lamp is not drawn as glowing");
+    // The rod went out, so the lamp sits where the jack has tilted it, not where it stood.
+    assert!(s.reading().rod.0 > 10.0, "its jack has not gone out: {:?}", s.reading().rod);
+    let tilted = still.iter().zip(&before).filter(|(a, b)| a.at.position != b.at.position).count();
+    assert!(tilted > 0, "nothing moved as the jack went out");
+}

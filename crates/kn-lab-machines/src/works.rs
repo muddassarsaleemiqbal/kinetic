@@ -14,6 +14,7 @@ use kn_stress::machines::backhoe::Backhoe;
 use kn_stress::machines::elevator::Elevator;
 use kn_stress::machines::hoist::Hoist;
 use kn_stress::machines::scooter::Scooter;
+use kn_stress::machines::searchlight::Searchlight;
 use kn_stress::machines::splitter::Splitter;
 use kn_stress::machines::tail_lift::TailLift;
 use kn_units::Meters;
@@ -120,8 +121,9 @@ pub(crate) fn works(lab: &Lab, speed: f64) -> Vec<Bit> {
         Rig::Splitter(s) => splitter(&mut out, s, &turns),
         Rig::Backhoe(b) => backhoe(&mut out, b, &turns),
         Rig::TailLift(t) => tail_lift(&mut out, t, &turns),
+        Rig::Searchlight(s) => searchlight(&mut out, s),
         // Cells, breakers, lamps and tokens for whole fleets: nothing in them turns that a dial does not show.
-        Rig::Cells(_) | Rig::Crank(_) | Rig::Yard(_) | Rig::Searchlight(_) | Rig::Scene(_) | Rig::Broken => {}
+        Rig::Cells(_) | Rig::Crank(_) | Rig::Yard(_) | Rig::Scene(_) | Rig::Broken => {}
     }
     out.bits
 }
@@ -381,6 +383,51 @@ fn accessories(out: &mut Works, b: &Backhoe, long: f64, drive: Spin) {
     out.shaft((0.2, 0.055), IRON, &body, Spin { angle: 0.0, rate: 0.0 });
     let spin = Spin { angle: pinion.0, rate: pinion.1 };
     out.shaft((0.07, 0.035), STEEL, &Placed::at(at).turned(across), spin);
+}
+
+/// The searchlight on the lorry's bed: its turntable turning on its base, the mast and lamp it carries round with it,
+/// the screw jack that tilts the lamp, and the plug standing as far out of its socket as it has worked loose. The lamp
+/// goes pale as it glows, so that a brown-out on the rings shows in the light and not only on the panel.
+fn searchlight(out: &mut Works, s: &Searchlight) {
+    let r = s.reading();
+    let base = DVec3::new(0.0, LIES - 0.3, BEHIND);
+    let upright = DQuat::from_rotation_z(core::f64::consts::FRAC_PI_2);
+    let still = Spin { angle: 0.0, rate: 0.0 };
+    out.shaft((0.1, 0.36), IRON, &Placed::at(base).turned(upright), still);
+    let (turn, rate) = (r.table.0.to_radians(), r.table.1 * core::f64::consts::PI / 30.0);
+    let on = base + DVec3::Y * 0.09;
+    out.shaft((0.07, 0.3), STEEL, &Placed::at(on).turned(upright), Spin { angle: turn, rate });
+    // The mast and everything on it go round with the table.
+    let (about, whirl) = (DQuat::from_rotation_y(turn), DVec3::Y * rate);
+    let swung = |at: DVec3, shape: Shape, paint: Paint, lean: DQuat| {
+        let place = Placed::at(on + about * at).turned(about * lean).whirling_about(whirl, on);
+        (shape, paint, place)
+    };
+    let mast = DVec3::new(0.0, 0.3, 0.0);
+    let (shape, paint, place) = swung(mast, Shape::cuboid(DVec3::new(0.09, 0.5, 0.09)), IRON, DQuat::IDENTITY);
+    out.put(shape, paint, place);
+    // The lamp tilts about the mast's head as the jack's rod goes out, a fifth of a turn over its whole stroke.
+    let tilt = -0.4 * core::f64::consts::FRAC_PI_2 * (r.rod.0 / 150.0).clamp(0.0, 1.0);
+    let head = DVec3::new(0.0, 0.55, 0.0);
+    let glow = r.lamp.1 > 0.1;
+    let lit =
+        if glow { Paint { rgb: [242, 232, 186], metal: false } } else { Paint { rgb: [92, 92, 98], metal: true } };
+    let lean = DQuat::from_rotation_z(tilt);
+    let eye = head + lean * DVec3::new(0.0, 0.0, 0.0);
+    let (shape, paint, place) = swung(eye, Shape::cuboid(DVec3::new(0.2, 0.3, 0.3)), lit, lean);
+    out.put(shape, paint, place);
+    // Its jack, from the mast's foot to a point under the lamp, out by what its rod reads.
+    let foot = on + about * DVec3::new(0.16, 0.12, 0.0);
+    let pin = on + about * (head + lean * DVec3::new(0.14, -0.12, 0.0));
+    out.ram([foot, pin], (0.05, 0.03), 0.2);
+    // The jack's motor, and the plug beside the base, standing out as far as it has worked loose.
+    let (turned, turning) = s.screw();
+    electric(out, -0.62, 0.5, Spin { angle: turned, rate: turning });
+    let stood = 0.001 * r.plug.1;
+    let socket = DVec3::new(0.52, LIES - 0.3, BEHIND);
+    out.put(Shape::cuboid(DVec3::new(0.12, 0.1, 0.1)), IRON, Placed::at(socket));
+    let pins = if r.plug.0 { STEEL } else { Paint { rgb: [168, 86, 64], metal: true } };
+    out.put(Shape::cuboid(DVec3::new(0.09, 0.08, 0.08)), pins, Placed::at(socket + DVec3::X * (0.1 + stood)));
 }
 
 #[cfg(test)]

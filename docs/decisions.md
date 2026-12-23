@@ -28433,3 +28433,23 @@ grease and scores the shaft; backed right off it lets in some 25 L an hour. A sh
 
 **Left.** A cutless bearing that wears and lets the shaft knock, face seals, and the packing's figures, which are estimates set to the trade's few drops a minute.
 
+## 1041. Drawing the searchlight (`kn_lab_machines::works`; the player sees every turning thing)
+
+**What.** Bench 2's searchlight was drawn as nothing at all: the station showed its panel and no machine. It now has a
+base, a turntable that turns at the table's own speed, a mast and lamp that go round with it, the screw jack that
+tilts the lamp as its rod goes out, the jack's motor turning at its own angle, and the plug standing as far out of its
+socket as it has worked loose.
+
+**Why.** Everything in the game that turns and that the player can see must be working and animated. The searchlight
+is three built systems (slip rings, a plug that works loose, an electric jack) and until now none of them could be
+seen working.
+
+**Choices.** The lamp is drawn pale while it glows and grey while it is dark, so a brown-out on dirty rings shows in
+the light itself and not only on the panel; the plug's own body turns red when it is unlatched. The jack's motor is
+drawn by an angle the machine keeps (`Searchlight::screw`), not by its speed times the clock, so that a motor which
+stalls or runs back is drawn where it really stands. §1040 is the same lesson from the backhoe's fan.
+
+**Estimates.** The shapes and sizes are the bench's own: a 0.36 m base, a 0.5 m mast, and the lamp tilted a fifth of a
+turn over the jack's whole 150 mm stroke. Nothing here feeds the physics.
+
+**Left out.** No beam of light, no cable from the plug to the rings, and the turntable's drive is not drawn.

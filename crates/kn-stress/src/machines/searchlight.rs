@@ -84,6 +84,8 @@ pub struct Searchlight {
     parts: Parts,
     heat: MotorHeat<DcMachine>,
     jack: Jack,
+    /// How far its jack's motor has turned, rad, which the bench draws its shaft by.
+    screwed: f64,
     way: f64,
     limits: bool,
     weight: usize,
@@ -141,6 +143,7 @@ impl Searchlight {
             parts,
             heat,
             jack,
+            screwed: 0.0,
             way: 0.0,
             limits: true,
             weight: 1,
@@ -256,9 +259,17 @@ impl Searchlight {
         }
     }
 
+    /// How far its jack's motor has turned, rad, and how fast it turns now, rad/s. The bench draws its shaft by
+    /// this, so that a motor which has stalled or run back shows it.
+    #[must_use]
+    pub fn screw(&self) -> (f64, f64) {
+        (self.screwed, self.jack.turns().value())
+    }
+
     /// One 240 Hz step.
     pub fn step(&mut self) {
         let dt = Seconds::new(DT);
+        self.screwed += self.jack.turns().value() * DT;
         let rate = self.speed() * TAU / 60.0;
         self.angle = libm::fmod(self.angle + rate * DT, TAU);
         let turning = |r: Handle<SlipRing>, net: &mut Network<f64>| {
