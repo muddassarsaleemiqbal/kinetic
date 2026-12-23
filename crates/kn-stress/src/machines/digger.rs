@@ -131,6 +131,13 @@ impl Cabs {
         }
     }
 
+    /// Works digger `k`'s slewing ring `turns` turns of a loaded house, to set a used machine up.
+    pub fn wear_ring(&self, k: usize, turns: f64) {
+        if let Some(g) = self.gauges.get(k) {
+            g.lock().unwrap_or_else(PoisonError::into_inner).worn = turns;
+        }
+    }
+
     /// Whether a person has digger `k`'s levers.
     #[must_use]
     pub fn taken(&self, k: usize) -> bool {

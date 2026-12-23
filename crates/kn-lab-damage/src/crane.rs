@@ -25,6 +25,9 @@ pub(crate) fn keys(keys: &ButtonInput<KeyCode>, crane: &mut Lifter) -> Option<Lo
     if keys.just_pressed(KeyCode::KeyO) {
         let _ = crane.switch();
     }
+    if keys.just_pressed(KeyCode::KeyW) {
+        crane.wear_ring(10_000.0);
+    }
     keys.just_pressed(KeyCode::KeyP).then(|| match crane.hung() {
         Load::Block => Load::Wall,
         Load::Wall => Load::Magnet,
@@ -84,9 +87,23 @@ pub(crate) fn lines(crane: &Lifter) -> Vec<(String, bool)> {
             },
             r.choke.1 || r.choke.2,
         ),
+        (
+            {
+                let (play, lash, bolts, condemned) = r.ring;
+                let worn = if bolts > 0 {
+                    format!(", condemned, {bolts} of its 36 bolts gone")
+                } else if condemned {
+                    ", past the 1.5 mm its maker condemns it at".to_owned()
+                } else {
+                    String::new()
+                };
+                format!("its slewing ring reads {play:.2} mm of play with {lash:.2} degrees of lash{worn}")
+            },
+            r.ring.3,
+        ),
         ("held: arrows slew and boom up or down  [ ] boom in or out  - = hoist down or up".to_owned(), false),
         (
-            "L limiter's key  V wind  P other load  O the magnet  Tab the forklift  R again  1-7 benches  F3 panel"
+            "L limiter's key  V wind  P other load  O the magnet  W 10,000 turns on its slewing ring  Tab the forklift  R again  1-7 benches  F3 panel"
                 .to_owned(),
             false,
         ),

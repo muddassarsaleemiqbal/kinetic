@@ -12,8 +12,9 @@ use kn_net::fluid::{BreakerSpec, DIESEL};
 use kn_physics::{BodyId, World};
 use kn_storage::tank::{Shape, TankSpec};
 use kn_terrain::Commit;
-use kn_terrain_world::{MacroMap, World as Ground};
-use kn_units::{Meters, NewtonMeters};
+use kn_terrain_world::{GRAVITY, MacroMap, World as Ground};
+use kn_units::{Meters, NewtonMeters, Radians};
+use kn_wear::slew::{SlewRing, SlewSpec};
 
 use super::super::oil_tank::Site;
 use super::build::{self, BUCKET_MASS, Frame};
@@ -99,6 +100,9 @@ pub struct Reading {
     pub breaker: Option<(f64, f64, u64)>,
     /// Network steps that failed or did not converge.
     pub unsolved: u32,
+    /// Its slewing ring: the play a dial gauge reads at the rim, mm, the lash in its teeth, degrees, how many of its
+    /// bolts have broken, and whether its maker would condemn it.
+    pub ring: (f64, f64, u32, bool),
 }
 
 /// The air its engine draws at its rating, kg/s.
@@ -128,6 +132,28 @@ struct Kept {
     floor: Shoe,
 }
 
+/// A 20 t excavator's slewing ring: a metre across its raceway, rated for 0.9 MN m, new at 0.25 mm of play and
+/// condemned at 1.2, on 30 bolts.
+const DIGGER_RING: SlewSpec = SlewSpec {
+    raceway: Meters::new(1.00),
+    teeth: Meters::new(1.10),
+    rated: NewtonMeters::new(0.9e6),
+    play: Meters::new(0.25e-3),
+    condemn: Meters::new(1.2e-3),
+    bolts: 30,
+};
+
+/// What a full bucket of soil weighs, kg: a cubic metre of dug earth.
+const FULL: f64 = 1_800.0;
+
+/// A pinion running through a ring's lash: `at` is how far through it stands, rad, `h` the step, and the rate it
+/// passes on is nothing until the lash is taken up the way it is going.
+fn through(at: &mut f64, lash: f64, rate: f64, h: f64) -> f64 {
+    let half = 0.5 * lash.max(0.0);
+    *at = (*at + rate * h).clamp(-half, half);
+    if (rate > 0.0 && *at >= half) || (rate < 0.0 && *at <= -half) { rate } else { 0.0 }
+}
+
 /// A digger.
 pub struct Digger {
     frame: Frame,
@@ -140,6 +166,11 @@ pub struct Digger {
     gauge: Gauge,
     /// The levers in its operator's hands, where they work the arm by feel and not to a place.
     felt: Option<Hands>,
+    /// Its slewing ring, and how far through the lash in its teeth the motor's pinion stands, rad.
+    ring: SlewRing,
+    through: f64,
+    /// How far the house turned in the last step, rad.
+    turned: f64,
 }
 
 /// What whoever watches a digger shares with it: its instruments, and the levers, once a person takes them.
@@ -151,6 +182,8 @@ pub(crate) struct Cab {
     pub left: Option<Site>,
     /// Where its centre joint has just been worked a season.
     pub season: bool,
+    /// How many turns its slewing ring has just been worked, to set a used machine up.
+    pub worn: f64,
 }
 
 /// [`Cab`], shared.
@@ -196,7 +229,11 @@ impl Digger {
         let beneath = DVec3::new(-0.5 * (BUCKET.x - BEARING[0]), -0.5 * BUCKET.y, 0.0);
         let floor = Shoe::pan(world, (bucket, FLOOR_ID + id), beneath, BEARING.map(Meters::new)).ok()?;
         let kept = Kept { engine, tracks, operator: Operator::default(), target, travels: false, floor };
-        Some((Self { frame, oil, line, room, kept, gauge: Gauge::default(), felt: None }, bucket))
+        let ring = SlewRing::new(DIGGER_RING);
+        Some((
+            Self { frame, oil, line, room, kept, gauge: Gauge::default(), felt: None, ring, through: 0.0, turned: 0.0 },
+            bucket,
+        ))
     }
 
     /// Fits it with a breaker of `spec` in its bucket's place.
@@ -270,6 +307,10 @@ impl Digger {
             passes: self.oil.passes(),
             breaker: self.oil.hammer().map(|b| (b.rate().value(), b.struck().1.value(), b.total())),
             unsolved: c.failures + c.unconverged,
+            ring: {
+                let r = self.ring.reading();
+                (r.play, r.slack, r.broken, r.condemned)
+            },
         }
     }
 
@@ -299,9 +340,33 @@ impl Digger {
         Some((way * facing * (libm::hypot(miss, aside) * CLOSE).min(TRAVEL), turn(off)))
     }
 
+    /// Wears its slewing ring by the angle the house turned in the last step, under the moment its arm makes: the
+    /// arm's own weight at half its reach and a full bucket at the whole of it, which is the duty a ring is rated
+    /// for.
+    fn wear(&mut self, world: &World) {
+        let (Some(house), Some(bucket)) = (world.pose(self.frame.bodies.house), world.pose(self.frame.bodies.bucket))
+        else {
+            return;
+        };
+        let teeth = bucket.transform_point(LIP) - house.position;
+        let reach = libm::hypot(teeth.x, teeth.z);
+        let arm = (build::BOOM_MASS + build::STICK_MASS) * 0.5 * reach;
+        let load = (BUCKET_MASS + FULL) * reach;
+        self.ring.turn(NewtonMeters::new(GRAVITY * (arm + load)), Radians::new(self.turned));
+        self.turned = 0.0;
+    }
+
+    /// Wears its ring as `turns` turns of a loaded house would, for a used machine.
+    pub fn wear_ring(&mut self, turns: f64) {
+        self.ring.worn(turns, NewtonMeters::new(0.8 * DIGGER_RING.rated.value()));
+    }
+
     /// The levers' flows for the joints' rates, `asked`, and the tracks', `travel`.
-    fn levers(&mut self, asked: &Asked, travel: Option<(f64, f64)>) {
-        let [slew, ..] = asked.rates;
+    fn levers(&mut self, asked: &Asked, travel: Option<(f64, f64)>, h: f64) {
+        let [asks, ..] = asked.rates;
+        // Its slewing ring's teeth hold their lash: the motor turns the pinion through it before the house follows.
+        let slew = through(&mut self.through, self.ring.slack().value(), asks, h);
+        self.turned = slew.abs() * h;
         let [boom, stick, bucket] = asked.rods;
         // Each ram's flow goes in at the end that moves it: the cap's whole bore out, the ring around the rod in.
         let flow = |v: f64, k: usize, count: f64| {
@@ -350,7 +415,8 @@ impl Carrier for Digger {
             let asked = self.kept.operator.by_hand(&seen, hands.arm, h);
             let [ahead, left] = hands.tracks.map(|t| t.clamp(-1.0, 1.0));
             let travel = (ahead != 0.0 || left != 0.0).then_some((ahead * TRAVEL, left * TURN));
-            self.levers(&asked, travel);
+            self.levers(&asked, travel, h);
+            self.wear(world);
             self.power(world);
             return;
         }
@@ -364,7 +430,8 @@ impl Carrier for Digger {
             let speed = if self.kept.tracks.down() { speed } else { 0.0 };
             self.kept.operator.work(&seen, (to, speed, leg), h)
         };
-        self.levers(&asked, travel);
+        self.levers(&asked, travel, h);
+        self.wear(world);
         self.power(world);
     }
 
@@ -375,12 +442,15 @@ impl Carrier for Digger {
         self.oil.coupled.settle(world, h);
         self.oil.coupled.commit();
         self.oil.heat(h, turning(world, self.frame.joints[0]).0);
-        let (left, season) = {
+        let (left, season, worn) = {
             let mut cab = self.gauge.lock().unwrap_or_else(PoisonError::into_inner);
-            (cab.left.take(), core::mem::take(&mut cab.season))
+            (cab.left.take(), core::mem::take(&mut cab.season), core::mem::take(&mut cab.worn))
         };
         if season {
             self.oil.season();
+        }
+        if worn > 0.0 {
+            self.wear_ring(worn);
         }
         if let Some(site) = left {
             self.oil.warm.stand(DQuat::IDENTITY, DVec3::ZERO, site.day());
@@ -401,7 +471,7 @@ impl Carrier for Digger {
         let (t, at) = (r.teeth, r.at);
         format!(
             "teeth {:.2} {:.2} {:.2} lag {:.2}, chassis {:.2} {:.3} {:.2} tilt {:.2} deg, {:.0} rpm, pump {:.0} bar {:.0} L/min {:.0} N m, slew {slew:.1} boom {boom:.1} stick {stick:.1} bucket \
-             {bucket:.1} deg, rams {} kN, {} unsolved",
+             {bucket:.1} deg, rams {} kN, ring {:.2} mm {:.2} deg lash{}, {} unsolved",
             t.x,
             t.y,
             t.z,
@@ -415,6 +485,13 @@ impl Carrier for Digger {
             r.flow,
             r.torque,
             rams.join(" "),
+            r.ring.0,
+            r.ring.1,
+            match (r.ring.3, r.ring.2) {
+                (_, bolts) if bolts > 0 => format!(" condemned, {bolts} bolts gone"),
+                (true, _) => " condemned".to_owned(),
+                (false, _) => String::new(),
+            },
             r.unsolved
         )
     }

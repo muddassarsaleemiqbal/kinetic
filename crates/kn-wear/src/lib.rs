@@ -39,6 +39,7 @@ pub mod oil;
 pub mod oil_discs;
 pub mod seal;
 pub mod silt;
+pub mod slew;
 
 pub use bearing::{Bearing, BearingStage, Rolling};
 pub use brake::Pad;

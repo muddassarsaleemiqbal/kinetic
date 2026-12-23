@@ -210,3 +210,28 @@ fn a_cold_digger_lugs_its_engine_until_it_has_worked_itself_warm() {
     assert!(turns.rpm > 1_950.0 && lugs.rpm < turns.rpm - 200.0 && lugs.unsolved == 0);
     assert!(lugs.oil.0 > churns.oil.0 + 0.1);
 }
+
+/// Its slewing ring, which the fitter measures: digging on its own, the house's own slewing wears the raceways and the
+/// teeth, so a dial gauge at the rim reads a little more than the 0.25 mm a new ring stands at. Worked out, it reads
+/// past the 1.2 mm its maker condemns it at, its teeth have worn a lash of a quarter of a degree, and on past that its bolts
+/// begin to break. At its slewing speeds the lash costs the house only a hundredth of a second at each reversal, so
+/// what shows is the gauge, not the feel.
+#[test]
+fn its_slewing_ring_wears_as_it_digs_and_is_condemned_by_the_gauge() {
+    let Some(mut scene) = Scene::new(1) else { panic!("no digger") };
+    scene.cabs.take(0, None);
+    for _ in 0..1_200 {
+        let _ = scene.site.step();
+    }
+    let new = scene.cabs.readings().remove(0).ring;
+    assert!(new.0 > 0.25 && new.0 < 0.26 && !new.3, "after a pass the gauge reads {:.4} mm", new.0);
+    scene.cabs.wear_ring(0, 12_000.0);
+    let _ = hold(&mut scene, [0.0; 4], [0.0; 2], 2);
+    let worn = scene.cabs.readings().remove(0).ring;
+    assert!(worn.3 && worn.0 > 1.2, "worked out, the gauge reads only {:.2} mm", worn.0);
+    assert!(worn.1 > 0.2 && worn.2 == 0, "its lash is {:.2} degrees with {} bolts gone", worn.1, worn.2);
+    scene.cabs.wear_ring(0, 20_000.0);
+    let _ = hold(&mut scene, [0.0; 4], [0.0; 2], 2);
+    let gone = scene.cabs.readings().remove(0).ring;
+    assert!(gone.2 > 0, "worked on past that, no bolt has broken yet");
+}

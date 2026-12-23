@@ -29,8 +29,8 @@ pub const HOUSE_AT: DVec3 = DVec3::new(-0.9, 0.75, 0.0);
 /// The boom's foot pin from the slewing ring's middle.
 pub const FOOT: DVec3 = DVec3::new(0.2, 0.7, 0.0);
 /// The boom, the stick and the bucket, kg.
-const BOOM_MASS: f64 = 1750.0;
-const STICK_MASS: f64 = 950.0;
+pub const BOOM_MASS: f64 = 1750.0;
+pub const STICK_MASS: f64 = 950.0;
 /// The bucket: T1's 1 m³ box and its pin and teeth in its own frame, whose `x` looks back at the machine.
 pub const BUCKET_MASS: f64 = 800.0;
 const TIP: [f64; 2] = [0.5, -0.3];

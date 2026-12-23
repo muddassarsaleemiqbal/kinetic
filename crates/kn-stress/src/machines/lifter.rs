@@ -19,10 +19,12 @@ use kn_physics::{
     Anchor, BodyDesc, BodyId, Drum, ExternalKind, ExternalRowId, Grip, JointDesc, JointId, JointKind, JointMotion,
     Material, Pose, RopeDesc, RopeId, RowSide, Sense, Settings, Shape, Sheave, World,
 };
+use kn_terrain_world::GRAVITY;
 use kn_units::{
     Kilograms, KilogramsPerCubicMeter, KilogramsPerMeter, Meters, MetersPerSecond, NewtonMeters, Newtons, Radians,
     Seconds,
 };
+use kn_wear::slew::{SlewRing, SlewSpec};
 
 mod magnet;
 
@@ -164,6 +166,9 @@ pub struct LifterReading {
     pub choke: (f64, bool, bool),
     /// What the sling may lift choked as it lies, t.
     pub choker: f64,
+    /// Its slewing ring: the play a dial gauge reads at the rim, mm, the lash in its teeth, degrees, how many of
+    /// its bolts have broken, and whether its maker would condemn it.
+    pub ring: (f64, f64, u32, bool),
 }
 
 /// The crane.
@@ -178,6 +183,9 @@ pub struct Lifter {
     hung: Load,
     /// Where the choke lies from the load's middle, m, and whether it has come off the end.
     choke: (f64, bool),
+    /// Its slewing ring, and how far through the ring's lash the pinion stands, rad.
+    ring: SlewRing,
+    through: f64,
     magnet: Option<Magnet>,
     rope: RopeId,
     /// The slewing, luffing, telescoping and hoisting drives.
@@ -336,6 +344,8 @@ impl Lifter {
             load,
             hung,
             choke: (hung.choked(), false),
+            ring: SlewRing::new(SlewSpec::CRANE),
+            through: 0.0,
             magnet,
             rope,
             drives,
@@ -459,13 +469,25 @@ impl Lifter {
         let [low, high] = LUFFS;
         let luff =
             if (lets.luff > 0.0 && angle >= high) || (lets.luff < 0.0 && angle <= low) { 0.0 } else { lets.luff };
-        for (((row, rate), want), (speed, cap)) in
-            self.drives.into_iter().zip(&mut self.rates).zip([slew, luff, lets.telescope, lets.hoist]).zip(DRIVES)
+        let mut turns = 0.0;
+        for (((n, (row, rate)), want), (speed, cap)) in self
+            .drives
+            .into_iter()
+            .zip(&mut self.rates)
+            .enumerate()
+            .zip([slew, luff, lets.telescope, lets.hoist])
+            .zip(DRIVES)
         {
             let to = want.clamp(-1.0, 1.0) * speed;
             *rate += (to - *rate).clamp(-EASES * speed * DT, EASES * speed * DT);
-            self.world.set_external_row(row, ExternalKind::Bounded { cap, slope: 0.0, rate: *rate });
+            // The slew pinion runs through the ring's lash before it turns the house.
+            let drives = if n == 0 { through(&mut self.through, self.ring.slack().value(), *rate) } else { *rate };
+            if n == 0 {
+                turns = drives.abs() * DT;
+            }
+            self.world.set_external_row(row, ExternalKind::Bounded { cap, slope: 0.0, rate: drives });
         }
+        self.wear(turns);
         let push = 0.5 * AIR * self.wind * self.wind.abs();
         let face = self.world.pose(self.load).map_or(1.0, |p| (p.rotation * DVec3::Z).z.abs());
         let [thin, thick] = [1.4, self.hung.make().2];
@@ -484,6 +506,29 @@ impl Lifter {
         self.creep();
         self.world.step();
         self.time += DT;
+    }
+
+    /// Wears the ring by the angle the house has just turned, under the moment its load makes.
+    fn wear(&mut self, by: f64) {
+        let felt = self.limiter.felt().value() * GRAVITY;
+        let reach = self.reach();
+        self.ring.turn(NewtonMeters::new(felt * reach), Radians::new(by));
+    }
+
+    /// How far its boom's head reaches from the slewing centre, m.
+    fn reach(&self) -> f64 {
+        self.stance(|s| s.head.length())
+    }
+
+    /// Its slewing ring, to read.
+    #[must_use]
+    pub const fn ring(&self) -> &SlewRing {
+        &self.ring
+    }
+
+    /// Wears its ring as `turns` turns near its rated moment would, for a used crane.
+    pub fn wear_ring(&mut self, turns: f64) {
+        self.ring.worn(turns, NewtonMeters::new(0.8 * SlewSpec::CRANE.rated.value()));
     }
 
     /// Where the choke lies, whether it is creeping and whether it has come off the end.
@@ -590,9 +635,21 @@ impl Lifter {
             stands: (self.pads.iter().filter(lifted).count(), libm::acos(up.y.clamp(-1.0, 1.0)).to_degrees()),
             choke: self.choking(),
             choker: self.choker_rating(),
+            ring: {
+                let r = self.ring.reading();
+                (r.play, r.slack, r.broken, r.condemned)
+            },
         }
     }
 }
 
 #[cfg(test)]
 mod tests;
+
+/// A pinion running through a ring's lash: `at` is how far through it stands, rad, and the rate it passes on is
+/// nothing until the lash is taken up the way it is going.
+fn through(at: &mut f64, lash: f64, rate: f64) -> f64 {
+    let half = 0.5 * lash.max(0.0);
+    *at = (*at + rate * DT).clamp(-half, half);
+    if (rate > 0.0 && *at >= half) || (rate < 0.0 && *at <= -half) { rate } else { 0.0 }
+}

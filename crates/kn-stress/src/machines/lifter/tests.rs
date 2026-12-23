@@ -197,3 +197,30 @@ fn a_pipe_choked_off_its_middle_runs_out_of_the_sling() {
     assert!(late.choke.2, "the sling is still on it at {:.2} m", late.choke.0);
     assert!((late.choke.0 - 3.0).abs() < 0.1, "the choke stopped at {:.2} m", late.choke.0);
 }
+
+/// A new slewing ring turns the house as soon as the lever is pushed; a ring worn out leaves the pinion to cross
+/// the lash in its teeth first, so the house stands still for a moment and then starts.
+#[test]
+fn a_worn_slewing_ring_stands_still_through_its_lash() {
+    let starts = |worn: f64| {
+        let mut crane = Lifter::new(Load::Block).unwrap_or_else(|| panic!("no crane"));
+        crane.wear_ring(worn);
+        crane.run(2.0);
+        let house = |c: &Lifter| c.world().pose(c.house).map_or(DQuat::IDENTITY, |p| p.rotation);
+        let from = house(&crane);
+        crane.hold(Levers { slew: 1.0, ..Levers::default() });
+        let mut waited = 0.0;
+        while waited < 1.5 && from.angle_between(house(&crane)).to_degrees() < 0.05 {
+            crane.run(0.02);
+            waited += 0.02;
+        }
+        (waited, crane.reading())
+    };
+    let (soon, new) = starts(0.0);
+    assert!((new.ring.0 - 0.3).abs() < 0.01 && !new.ring.3, "a new ring reads {:.2} mm of play", new.ring.0);
+    let (late, old) = starts(30_000.0);
+    assert!(old.ring.3 && old.ring.0 > 1.5, "a worn ring reads only {:.2} mm of play", old.ring.0);
+    assert!(old.ring.1 > 0.2, "its lash is only {:.2} degrees", old.ring.1);
+    assert!(soon < 0.2, "a new ring took {soon:.2} s to start the house");
+    assert!(late > soon + 0.15, "worn, the house still started after {late:.2} s against {soon:.2}");
+}

@@ -31,7 +31,7 @@ const TRACKS: [[KeyCode; 2]; 2] = [[KeyCode::KeyY, KeyCode::KeyH], [KeyCode::Key
 const PEDAL: KeyCode = KeyCode::KeyZ;
 const BLADE: [KeyCode; 2] = [KeyCode::KeyI, KeyCode::KeyK];
 /// The keys, for the panel.
-const HELP: &str = "arrows slew, stick  I K boom  J L bucket  Y H drive  B N turn  U a frosty weekend (Shift: a hot one)  Enter a season's sand in its centre joint";
+const HELP: &str = "arrows slew, stick  I K boom  J L bucket  Y H drive  B N turn  U a frosty weekend (Shift: a hot one)  Enter a season's sand in its centre joint (Shift: 12,000 turns on its slewing ring)";
 const BLADE_HELP: &str =
     "Y H drive  B N turn  I K blade up, down  L blade on the laser  O kick its tripod or set it up";
 const BUCKET: [KeyCode; 2] = [KeyCode::KeyJ, KeyCode::KeyL];
@@ -44,7 +44,7 @@ fn over(keys: &ButtonInput<KeyCode>, [plus, minus]: [KeyCode; 2]) -> f64 {
 }
 
 /// Puts the levers of the bench's dozer, or of the digger in hand, the bench's first until `O` goes to the next, where the keys have them.
-/// `Enter` works a digger's centre joint a season with sand on it; `U` leaves a digger out over a frosty weekend, and with Shift over a hot one.
+/// `Enter` works a digger's centre joint a season with sand on it, and with Shift works its slewing ring 12,000 turns; `U` leaves a digger out over a frosty weekend, and with Shift over a hot one.
 pub(crate) fn pull(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>) {
     let shift = keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]);
     match &mut *lab {
@@ -56,7 +56,11 @@ pub(crate) fn pull(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>) {
                 *cab = (*cab + 1) % count;
             }
             if keys.just_pressed(KeyCode::Enter) {
-                cabs.season(*cab);
+                if shift {
+                    cabs.wear_ring(*cab, 12_000.0);
+                } else {
+                    cabs.season(*cab);
+                }
             }
             if keys.just_pressed(KeyCode::KeyU) {
                 cabs.leave(*cab, if shift { digger::Left::Summer } else { digger::Left::Frost });
