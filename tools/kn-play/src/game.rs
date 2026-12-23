@@ -9,6 +9,7 @@ use std::time::Duration;
 use kn_agent::{Bench, Command, Reply};
 
 use crate::bundle;
+use crate::stale;
 
 /// How the game is started.
 #[derive(Clone, Debug)]
@@ -25,6 +26,8 @@ pub struct Options {
     pub arguments: Vec<String>,
     /// The file what it prints goes to, if not here.
     pub log: Option<PathBuf>,
+    /// Start the game's program even where it was built before the source it is built from was last changed.
+    pub old: bool,
 }
 
 impl Default for Options {
@@ -36,6 +39,7 @@ impl Default for Options {
             steady: false,
             arguments: Vec::new(),
             log: None,
+            old: false,
         }
     }
 }
@@ -54,6 +58,17 @@ impl Game {
     ///
     /// Why it could not be started or reached, in plain words.
     pub fn start(o: &Options) -> Result<Self, String> {
+        if !o.old
+            && let Some(old) = stale::stale(Path::new(&o.game))
+        {
+            return Err(format!(
+                "{} was built {} s before {} was last changed, so what it shows is the older game: \
+                 build it with `cargo build -p kinetic` (`just flicker` does), or allow it with `--old`",
+                o.game,
+                old.ahead,
+                old.newest.display()
+            ));
+        }
         let address = format!("127.0.0.1:{}", o.port);
         let mut game = Process::new(bundle::program(&o.game, o.port));
         game.args(["--agent", &address]);

@@ -36,6 +36,7 @@ impl Run {
             steady: true,
             arguments: vec!["--check".into(), book.to_string_lossy().into_owned()],
             log: Some(log.clone()),
+            old: false,
         };
         let mut game = Game::start(&options)?;
         game.play(&opening(bench, s.lengths))?;

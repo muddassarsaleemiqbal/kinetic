@@ -3,5 +3,6 @@
 
 mod bundle;
 mod game;
+mod stale;
 
 pub use game::{Game, Options, benches};

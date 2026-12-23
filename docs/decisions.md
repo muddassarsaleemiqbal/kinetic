@@ -31742,3 +31742,26 @@ with it, for the rates are then its builder's.
 straight are wrong, and each step opened it wider than the last. A block still open by more than 0.1 mm after its rounds now finds all three anew where it stands, for each step (`Part::shut_anew`): 3.5 mm, 0.85, 0.14, 0.006, 10⁻⁵.
 
 **Checked.** The seed holds and is a test. The whole suite of 3,574 tests was run with it: seven failed, none of them by it, and are put right.
+## 1324. The game's program is not started where it was built before its source (`look-stability.md` §4) (2026-12-23)
+
+A film of a lab is only worth what the program that made it was built from. `kn-visual-check` and `kn-play` start
+`target/debug/kinetic`, and no tool crate depends on that package, so `cargo build -p kn-visual-check -p kn-play`
+leaves the game exactly as it was while every lab crate moves on. Today that cost this session a whole chain of
+reasoning: the traction lab's bench 2 cars filmed as plain boxes with no wheels, while the lab's own code cut their
+arches and drew four tyres, because the program filming them had been built nine hours and one fix earlier. The frames
+say so in their corner, where the build stamp is printed, but nobody reads a stamp that has been right all week.
+
+So the starter now looks at the times. Before it runs the program, `kn_play::Game::start` finds the workspace the
+program sits in (the folder over its `target`), takes the newest `.rs` or `Cargo.toml` under `crates`, `tools` and
+`apps`, and refuses where that file was changed more than two seconds after the program was built, naming the file and
+what to build. `--old` (`Options::old`) starts it as it is, for the rare run that means to look at an older build.
+
+Two seconds of grace, because a build writes its own files over a moment. The check reads times only, so it costs a
+walk of the source tree, about a tenth of a second, against the twenty minutes a bench's film takes. A program outside
+a workspace, such as one handed to `--game` from somewhere else, is not checked: there is nothing to compare it with.
+
+Other ways weighed. Making the tools depend on the `kinetic` package would build the game whenever a tool is built,
+but it would also drag the whole game into every tool's build graph for nothing. Comparing the build stamp with the
+git HEAD fails where the tree is dirty, which it nearly always is while work is in hand. The times are what actually
+matter: a film is stale when a source is newer than the program, whatever the commit says. `just flicker` already
+builds `-p kinetic` and is unaffected; a hand-rolled script now stops with a line that says what to run.

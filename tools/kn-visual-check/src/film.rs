@@ -120,7 +120,8 @@ pub struct Shoot {
 /// Why it could not be filmed.
 pub fn film(game: &str, bench: &Bench, shoot: &Shoot) -> Result<PathBuf, String> {
     let (lab, arguments) = (Some(bench.lab.clone()), shoot.arguments.clone());
-    let options = Options { game: game.to_owned(), port: shoot.port, lab, steady: true, arguments, log: None };
+    let options =
+        Options { game: game.to_owned(), port: shoot.port, lab, steady: true, arguments, log: None, old: false };
     let folder = std::path::absolute(&shoot.folder).map_err(|e| e.to_string())?;
     let mut game = Game::start(&options)?;
     game.play(&movement(bench, &folder, shoot.lengths))?;

@@ -155,19 +155,23 @@ It needs only what is on `main`: labs, the offscreen picture and `kn-play`.
 1. **`just flicker [lab] [bench]`** starts each lab in agent mode, opens each bench, lets it run two seconds, then holds
    it. Holding is a key every lab shares (`Space`), and `F4` clears the panels, so the agent player still does only what a
    person can.
-2. **The command `record {frames, path}`** saves each of the next frames in a row. It returns only pictures, like
+2. **The game must be the one in hand** (`decisions.md` §1324). `kn_play::Game::start` refuses a `target/debug/kinetic`
+   that was built before the newest `.rs` or `Cargo.toml` under `crates`, `tools` or `apps`, and names the file and what
+   to build; `--old` starts an older build on purpose. `just flicker` builds `-p kinetic` itself, so it never meets the
+   refusal; a hand-rolled script that builds only the tools would otherwise film this morning's labs.
+3. **The command `record {frames, path}`** saves each of the next frames in a row. It returns only pictures, like
    `screenshot`, so it keeps the agent player's rule. The run keeps the steady clock: exactly one sixtieth of a second a
    frame, however long saving takes, and every command on a counted frame, so a bench is held at the same moment each
    time.
-3. **Three clips a bench:**
+4. **Three clips a bench:**
    - *still*, 64 frames, everything held;
    - *glide*, 96 frames, everything held, the camera moving 2 m and turning 10° (the lab's own fly keys);
    - *running*, 96 frames, the bench alive, the camera still, for the pose check and for black patches.
-4. **Two places:** at the origin, and with the whole lab standing 60 km away (CK-10). It is moved by whole steps of the
+5. **Two places:** at the origin, and with the whole lab standing 60 km away (CK-10). It is moved by whole steps of the
    anchor's grid, so the two must be the same, on the still clip and the glide.
-5. **The report** lists faults worst first, with the frame number and its cut-outs before, at and after. Clips are kept
+6. **The report** lists faults worst first, with the frame number and its cut-outs before, at and after. Clips are kept
    with `--keep`. The build stamp is masked.
-6. **The bar at rest is exact.** Labs use no temporal filter and no noise, so a held scene must give identical frames.
+7. **The bar at rest is exact.** Labs use no temporal filter and no noise, so a held scene must give identical frames.
    Any difference has a cause, and it is found before anything is built on top.
 
 Every new lab joins by being in the lab list (`apps/kinetic`), and says which keys show each of its benches (its

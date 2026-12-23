@@ -1,6 +1,6 @@
 //! `kn-play`: plays the game as the agent player (plan, section 13.3).
 //!
-//! `kn-play [--game PATH] [--port N] [--lab NAME] [--steady] [--far METRES] [SCRIPT]` starts the game silently with
+//! `kn-play [--game PATH] [--port N] [--lab NAME] [--steady] [--old] [--far METRES] [SCRIPT]` starts the game silently with
 //! `--agent` (and `--lab NAME`, as a person would start it from the command line), connects, sends each command
 //! of the script (one JSON command a line; `#` starts a comment; stdin when no script is named) and prints each
 //! reply. The screenshots it asks for are the agent player's eyes. The game runs as a background app, with no Dock
@@ -20,6 +20,7 @@ fn options() -> Result<(Options, Option<String>), String> {
             "--lab" => o.lab = Some(args.next().ok_or("--lab needs a name")?),
             "--port" => o.port = args.next().and_then(|p| p.parse().ok()).ok_or("--port needs a number")?,
             "--steady" => o.steady = true,
+            "--old" => o.old = true,
             "--far" => o.arguments.extend([arg, args.next().ok_or("--far needs metres")?]),
             _ => script = Some(arg),
         }
