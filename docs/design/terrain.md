@@ -553,6 +553,11 @@ and lies on whatever is at the bottom (decisions §950–§952).
 - **What it does:** `kn_couple_terrain::Landslide` cuts the soil out of the bank, carries it in its own ledger, pushes on
   bodies in its way and lays it down loose where it stops, to the last unit. Lab bench 11.
 
+### 3.11 Spread footings
+
+A bridge pier's, pylon's or crane base's footing stands on its soil in cells (`kn_couple_terrain::Spread`, decisions §993): Terzaghi's subgrade reaction up to the bearing capacity of §3.2's soils, and
+friction sideways. Ground that is washed or dug from under one end lets it lean that way and go.
+
 ---
 
 ## 4. Tools in soil: bucket, blade, ripper, plough and spoil heaps

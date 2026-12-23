@@ -28250,3 +28250,26 @@ across a long crank, no lights or cab load, and no charge warning lamp. The batt
   is shrunk under a fiftieth. A belt's pulleys are 0.72 of its width, their bars 1.24 and its marks 1.5, so that no two of them have a side in one plane from afar.
 
 **Left.** What stands for a machine as a plain box (the ideal machines of the terrain lab's bench 6, the machines lab's bench 6) waits for Phase 2's models (#159).
+## 992. A river digs its bed away round a pier (`air-water-hydro.md` §2.5) (2026-12-23)
+
+- **How deep:** `kn_water_surface::{Pier, Stream, Hole}` use the US highway authority's rule (HEC-18, 5th ed., 2012, eq. 7.1), with its limits of 2.4 and 3.0 pier widths. A round-nosed pier 1.2 m wide in 4 m of water at 2.5 m/s gets a hole of 2.71 m.
+- **How fast:** Melville and Chiew's curve (1999). At the speed that just moves the bed the whole hole takes 31 days, and eight hours dig 71 % of it.
+- **An estimate:** theirs is for water that carries no sand. Past the bed's critical speed it is read at that speed, though a moving bed digs faster and swings about its depth.
+- **Left:** the whole bed going down where a bridge narrows its river; abutments; drift wood that lodges on a pier and makes it wider; stone laid round a pier to keep its ground.
+
+## 993. A footing that can lose its ground (`terrain.md` §3.11) (2026-12-23)
+
+- **`kn_couple_terrain::Spread`** is a spread footing's underside in cells. Each presses as Terzaghi's subgrade does, up to what the soil bears with the cover left beside it, past which it sinks for good, and holds on sideways by friction. A cell over a hole holds nothing.
+- **By hand:** a block of 118 kPa settles 4.7 mm on sand of 25 MN/m³.
+- **It leans the way real piers do:** with its ground taken from one end, the block leans to that end and goes over it.
+- **Rejected:** `Shoe`, the terrain's own contact. It presses into a height field's top, and a footing's underside lies under one.
+
+## 994. Two bridges in one flood (`air-water-hydro.md` §2.5, bench 5) (2026-12-23)
+
+- **The station:** two bridges of two spans over a river 30 m wide that rises from 1.0 m to 4.6 m in six hours and falls again after twelve. One pier's footing lies 1.6 m under the bed, the other's 4.0 m.
+- **What comes of it:** the hole reaches the shallow footing's underside in the first hours and its upstream end next. In the eighth hour the soil that is left is pressed as hard as it bears. The pier leans 2.5° up the
+  river, as piers do that a flood undermines, and sinks until the road hangs almost a metre down over it. The deep one stands as it did beside a hole as deep.
+- **Soil by a hole bears less.** Without that, half the footing's soil held the bridge up: Vesić's `(1 − tan β)²` for ground that falls away took care of it, checked by hand on a block whose ground goes from one end.
+- **The spans rest on the pier's middle** (2.4 m of its 6), as box girders do. Resting on all of it, they held the pier upright while it sank.
+- **The flood's clock** goes a minute and a half a frame and waits while a bridge moves faster than 2 cm/s, read from where its bodies are: a resting body's own velocity holds what its contacts leave in it.
+- **Left:** traffic on it, drift wood against the pier, the road's own breaking over the pier.

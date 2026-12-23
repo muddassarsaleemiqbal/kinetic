@@ -8,6 +8,7 @@ use kn_math::DVec3;
 use kn_physics::Shape;
 use kn_shell::draw::{f32_of, flat_mesh};
 use kn_shell::{Dress, Leap, Placed, Wardrobe};
+use kn_stress::air_water::Washout;
 use kn_units::Meters;
 
 use crate::rig::Rig;
@@ -185,6 +186,11 @@ pub(crate) fn patch(rig: &Rig) -> Option<(DVec2, Mesh)> {
     if matches!(rig, Rig::Ford(_) | Rig::Frozen(_)) {
         // Only as wide as the road laid under it.
         (corner, steps) = (DVec2::new(-12.0, -14.0), DVec2::new(1.0, 0.35));
+    }
+    if matches!(rig, Rig::Washout(_)) {
+        // From bank to bank, as long as the bed under it.
+        let half = DVec2::from_array(Washout::HALF);
+        (corner, steps) = (-half, half * (2.0 / f64::from(GRID - 1)));
     }
     if matches!(rig, Rig::Slipway(_)) {
         // Round the ramp, down from its waterline.

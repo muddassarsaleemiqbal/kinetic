@@ -3,7 +3,7 @@
 use bevy::prelude::Color;
 use kn_stress::air_water::{
     Aground, Airstrip, Anchorage, Arrival, Balance, Beach, FloatPlane, Ford, Frozen, HURRY, Helipad, Inclining,
-    JetBoat, Lane, Phase, Rigged, RunUp, Runabout, Running, ScrewStand, Slipway, Tow, Tunnel, Twins, Wakes,
+    JetBoat, Lane, Phase, Rigged, RunUp, Runabout, Running, ScrewStand, Slipway, Tow, Tunnel, Twins, Wakes, Washout,
 };
 
 use crate::panel::{GREEN, PLAIN, RED};
@@ -33,6 +33,7 @@ pub(crate) fn lines(rig: &Rig, wind: f64) -> Vec<Line> {
         Rig::Anchorage(rig) => anchorage(rig),
         Rig::Ford(rig) => ford(rig),
         Rig::Frozen(rig) => frozen(rig),
+        Rig::Washout(rig) => washout(rig),
         Rig::Scene(_) => return Vec::new(),
     };
     let mut out = vec![(format!("{title}\n"), PLAIN)];
@@ -484,6 +485,40 @@ fn anchorage(rig: &Anchorage) -> (String, Vec<Line>) {
         )
     });
     (title, lines.collect())
+}
+
+/// Bench 5's lines at its two bridges in a flood.
+fn washout(rig: &Washout) -> (String, Vec<Line>) {
+    let stream = rig.stream();
+    let river = format!(
+        "{:.0} h into the flood the river runs {:.1} m deep at {:.1} m/s; its bed moves from {:.1}",
+        rig.hours(),
+        stream.depth.value(),
+        stream.speed.value(),
+        stream.critical().value()
+    );
+    let bridge = |b: kn_stress::air_water::Stands| {
+        let stands = b.gave.map_or_else(
+            || {
+                format!(
+                    "{:.0} % of it stands on ground, pressed to {:.0} % of what that bears",
+                    100.0 * b.share,
+                    100.0 * b.pressed
+                )
+            },
+            |h| {
+                format!(
+                    "GAVE WAY after {h:.0} h: its pier leans {:.1}\u{b0} and its road hangs {:.2} m down",
+                    b.leans,
+                    b.sags.value()
+                )
+            },
+        );
+        let hole = format!("footing {:.1} m under the bed, a hole {:.1} m deep at it", b.base.value(), b.hole.value());
+        judged(format!("{hole}: {stands}"), b.gave.is_none())
+    };
+    let lines = core::iter::once(plain(river)).chain(rig.bridges().into_iter().map(bridge));
+    ("Bench 5, two bridges on a sand bed in a flood".to_owned(), lines.collect())
 }
 
 /// Bench 5's lines at its frozen lake.

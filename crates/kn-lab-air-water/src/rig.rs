@@ -7,11 +7,11 @@ use kn_math::DVec3;
 use kn_physics::{BodyId, Pose, World};
 use kn_stress::air_water::{
     Aground, AirWaterKind, Airstrip, Anchorage, Beach, FORD, FloatPlane, Ford, Frozen, Helipad, Inclining, JetBoat,
-    Lane, Model, RunUp, Runabout, Scene, ScrewStand, Seen, Slipway, Tow, Tunnel, Twins, Wakes, riverbed,
+    Lane, Model, RunUp, Runabout, Scene, ScrewStand, Seen, Slipway, Tow, Tunnel, Twins, Wakes, Washout, riverbed,
 };
 
 /// How many stations each bench has; the sixth's are the monster scenes.
-pub(crate) const STATIONS: [u8; 6] = [5, 12, 8, 4, 2, 6];
+pub(crate) const STATIONS: [u8; 6] = [5, 12, 8, 4, 3, 6];
 
 /// The bench on show.
 pub(crate) enum Rig {
@@ -51,6 +51,8 @@ pub(crate) enum Rig {
     Ford(Box<Ford>),
     /// Bench 5, the frozen lake.
     Frozen(Box<Frozen>),
+    /// Bench 5, two bridges in a flood.
+    Washout(Box<Washout>),
     /// Bench 6, a monster scene.
     Scene(Box<Scene>),
 }
@@ -96,7 +98,8 @@ impl Rig {
             (4, 2) => Self::Barges(Box::default()),
             (4, _) => Self::Anchorage(Box::default()),
             (5, 0) => Self::Ford(Box::default()),
-            (5, _) => Self::Frozen(Box::default()),
+            (5, 1) => Self::Frozen(Box::default()),
+            (5, _) => Self::Washout(Box::default()),
             _ => Self::Scene(Box::new(kind.scene(scale))),
         }
     }
@@ -120,7 +123,7 @@ impl Rig {
             Self::Jet(rig) => rig.act(),
             Self::Barges(rig) => rig.vent(),
             Self::Anchorage(rig) => rig.act(),
-            Self::Ford(_) | Self::Frozen(_) | Self::Scene(_) => {}
+            Self::Ford(_) | Self::Frozen(_) | Self::Washout(_) | Self::Scene(_) => {}
         }
     }
 
@@ -150,6 +153,7 @@ impl Rig {
             Self::Anchorage(rig) => rig.frame(),
             Self::Ford(rig) => rig.frame(),
             Self::Frozen(rig) => rig.frame(),
+            Self::Washout(rig) => rig.frame(),
             Self::Scene(_) => {}
         }
     }
@@ -170,6 +174,7 @@ impl Rig {
             Self::Anchorage(rig) => Some(rig.world()),
             Self::Ford(rig) => Some(rig.world()),
             Self::Frozen(rig) => Some(rig.world()),
+            Self::Washout(rig) => Some(rig.world()),
             Self::Scene(rig) => Some(rig.world()),
             Self::Tilt(_) | Self::Tow(_) | Self::Plane(_) | Self::Screw(_) | Self::Barges(_) | Self::Aground(_) => None,
         }
@@ -186,6 +191,7 @@ impl Rig {
             Self::Anchorage(rig) => rig.parts(),
             Self::Slipway(rig) => rig.painter().into_iter().collect(),
             Self::Plane(rig) => rig.parts(),
+            Self::Washout(rig) => rig.columns(),
             _ => Vec::new(),
         }
     }
@@ -250,6 +256,7 @@ impl Rig {
             }
             // The lake, and under the shores where it is not.
             Self::Frozen(rig) => Some(if Frozen::ground(x) < 0.0 { rig.level() } else { -0.1 }),
+            Self::Washout(rig) => Some(rig.water(x)),
             Self::Helipad(rig) => rig.sea(x, z),
             Self::Tunnel(_) | Self::Airstrip(_) | Self::RunUp(_) | Self::Scene(_) => None,
         }
@@ -314,6 +321,7 @@ impl Rig {
             Self::Anchorage(_) => (DVec3::new(16.0, -2.0, 0.0), 52.0),
             Self::Ford(_) => (DVec3::new(0.5 * far, 0.0, 0.0), 46.0),
             Self::Frozen(_) => (DVec3::new(34.0, 0.0, 0.0), 58.0),
+            Self::Washout(_) => (DVec3::new(0.0, -3.0, 0.0), 46.0),
             Self::Scene(_) => return None,
         })
     }

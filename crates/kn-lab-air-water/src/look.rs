@@ -13,6 +13,7 @@ use kn_stress::seen::Roll;
 use kn_units::Meters;
 
 use crate::props;
+use crate::rig::Rig;
 use crate::scenery::laid;
 use crate::sim::Lab;
 
@@ -50,6 +51,8 @@ const ICE: [u8; 3] = [236, 244, 250];
 
 /// The craft's, which shows against the water.
 const RED: Paint = Paint { rgb: [214, 92, 64], metal: false };
+/// Wet sand and gravel.
+const EARTH: Paint = Paint { rgb: [176, 128, 78], metal: false };
 /// How thick a rope is drawn, m: a deck crane's hoist rope.
 const ROPE: f64 = 0.03;
 /// How many times more a rotor's disc covers of what is behind it than its blades do, so that it shows.
@@ -144,9 +147,11 @@ pub(crate) fn show(lab: Res<Lab>, clock: Res<Time<Virtual>>, mut cast: Cast<Thin
         })
     });
     let bodies = bodies.flatten();
+    // A river's bed is its own colour.
+    let made = if matches!(lab.rig, Rig::Washout(_)) { EARTH } else { RED };
     let parts = lab.rig.parts().into_iter().enumerate().map(|(i, (size, pose))| {
         let cube = Shape::cuboid(DVec3::ONE);
-        (Thing::Part(i), Placed::of(&pose).scaled(size.as_vec3()), Look::Solid(cube, RED))
+        (Thing::Part(i), Placed::of(&pose).scaled(size.as_vec3()), Look::Solid(cube, made))
     });
     let ropes = lab.rig.world().into_iter().flat_map(|world| world.ropes().map(|r| world.rope_curve(r)));
     let ropes = ropes.enumerate().flat_map(|(n, points)| {

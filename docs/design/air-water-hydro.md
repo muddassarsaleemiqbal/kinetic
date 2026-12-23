@@ -220,6 +220,12 @@ the terrain between two steps, not `PatchCommit`s; and `K_r` and `τ_c` go by ho
 run-on and item 4's seepage and pump port wait for the macro routing. Raindrops loosen soil too, by WEPP's interrill
 rate (decision §567).
 
+### 2.5 Scour at bridge piers
+
+The water a pier stops dives down its nose and digs a hole at its foot, deepest there, that a flood can take under the pier's footing (decisions §992, §993).
+`kn_water_surface::Hole` grows by HEC-18's depth and Melville and Chiew's time, and `kn_couple_terrain::Spread` stands on what ground is left.
+Lab bench 5's third station has an old bridge and a deep-founded one in the same flood.
+
 ---
 
 ## 3. Buoyancy, hydrostatics and Froude–Krylov forces

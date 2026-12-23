@@ -48,6 +48,7 @@ mod truck;
 mod tunnel;
 mod vessel;
 mod wake;
+mod washout;
 mod weldment;
 mod wheel;
 
@@ -89,5 +90,6 @@ pub(crate) use truck::skin;
 pub use truck::{Truck, Underfoot};
 pub use tunnel::{Balance, Model, Rigged, Tunnel};
 pub use vessel::Ship;
+pub use washout::{Stands, Washout};
 pub use weldment::{Group, Part, Weld, Weldment};
 pub use wheel::Wheel;
