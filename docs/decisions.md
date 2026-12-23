@@ -30886,7 +30886,7 @@ spot against the baler, PTO on (traction lab bench 4, `]`): 23°, 63°, back str
 ## 1190. The air over the sea, behind hills, on cold valley floors, and its haze (`kn_atmo`, `kn_weather_radiation::clear`, `kn_couple_weather::air_weather`; `air-water-atmosphere.md` §1.2, §3.1, §3.3, `weather-radiation.md` §2.2; the shared list's W3, W7, W8, W9) (2026-12-23)
 
 **Decision.**
-- *Roughness drags on the same wind aloft.* The wind's profile now has EN 1991-1-4's terrain factor `(z₀ / 0.03)^0.07`. Without it a sea of 3 mm gave 1.40 of the open country's wind at 10 m, and it gives 1.19 now; a wood gives 0.51 in place of 0.40.
+- *Roughness drags on the same wind aloft.* The wind's profile now has EN 1991-1-4's terrain factor `(z₀ / 0.03)^0.07`. Without it a sea of 3 mm gave 1.40 of the open country's wind at 10 m, and it gives 1.19 now; a wood gives 0.51 in place of 0.40. The weather lab's wood, whose gale of 40 m/s had been set by its trees, has 35.2 now, which blows in their crowns as it did.
 - *The sea's roughness is the wind's own doing*: Charnock's `0.018 u*² / g` and smooth water's `0.11 ν / u*`, solved each step for the craft offshore, in place of 3 mm in any wind.
 - *The wind turns with height*, clockwise from above, by 10° over a calm sea to 20° over a wood at 600 m.
 - *A lee is rough.* The edge of a wake rolls up into eddies of 0.17 of the difference in speed (a plane mixing layer's), so behind a hill, a wall or a building the turbulence field is laid on that much stronger, up to twice as high as the wake. The frozen field's eddies keep their size.
