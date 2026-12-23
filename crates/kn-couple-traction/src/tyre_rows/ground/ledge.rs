@@ -10,8 +10,12 @@
 //! drop between them is a step's and no slope's: a good deal more than between the cells beside them. There it is a face,
 //! at the cells' border. Heights are read off the field's own slope, so a hillside's cells make no steps.
 //!
-//! **Hard ground only.** Soil under or ahead of a tyre gives way to it, so its cells stand no higher than the tyre's own
-//! floor in it, and it is the soil's laws that hold it (`super::press`).
+//! **Hard ground.** Soil under or ahead of a tyre gives way to it, so its cells stand no higher than the tyre's own floor
+//! in it, and it is the soil's laws that hold it (`super::press`).
+//!
+//! **A packed lip.** Soil packed closer than the tyre presses it, a rolled lift of a road, hardly gives: where it still
+//! stands a face over the tyre's floor once the tyre has flattened on it, the tyre climbs it as it climbs a kerb. Taken for a slope of soil, a lip 7 cm
+//! high tilted the floor under the tyre by 30° and was pressed out under it (`docs/decisions.md` §943).
 //!
 //! **From the side.** A lane whose ground stands higher under the wheel's middle than the rim could come down is no lane the
 //! tyre rolled up onto: it has slid against a kerb's side. The kerb bears on the sidewall there and pushes the wheel back
@@ -21,10 +25,11 @@
 //! the wheel back as far as the wheel's outline is into it.
 
 use kn_math::DVec3;
-use kn_terrain::soil_left;
+use kn_terrain::{pressed_depth, soil_left, yields_to};
+use kn_terrain_soil::wetted;
 use kn_terrain_world::{CELL, CellPos, UNIT, World as Ground};
 use kn_tyre::envelope::TandemCam;
-use kn_units::Meters;
+use kn_units::{Meters, Pascals};
 
 /// The drop between two cells that may be a face, m, and how many times the drops beside it it must be: a kerb's upstand
 /// is one, a rough rock's grain isn't.
@@ -32,6 +37,9 @@ const FACE: f64 = 0.015;
 const STEEPER: f64 = 2.0;
 /// How uneven hard ground must lie to be felt, m: the field's slope is read in whole 40 µm units.
 const EVEN: f64 = 2.0 * UNIT.value();
+/// The most packed soil gives under a tyre, over what the same soil gives in its native bank: a choice of this design. Rolled to
+/// near Proctor's greatest density it gives under a quarter, and what has carried more than the tyre's pressure nothing.
+const PACKED: f64 = 0.5;
 /// The highest a face stands over the wheel's lowest point for the wheel to climb it, over its radius.
 const CLIMBS: f64 = 0.8;
 
@@ -61,6 +69,33 @@ impl Wheel {
     }
 }
 
+/// How a tyre presses soft ground: its tread's width and its ground pressure (`super::support::soft`).
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub(super) struct Presses {
+    pub width: Meters,
+    pub pressure: Pascals,
+}
+
+impl Presses {
+    /// How high the soil at `cell` stands once the tyre has flattened on it, where that is a face over the tyre's `floor`
+    /// beside it: down Bekker's virgin curve from the ground as it lay to where it carries the tyre's ground pressure. None
+    /// where it gives as its native bank does: there the tyre is in its own rut, whose front it presses down as it goes.
+    pub(super) fn lip(self, ground: &Ground, cell: CellPos, floor: f64) -> Option<f64> {
+        let solid = i32::try_from(ground.solid_units(cell)).map_or(0.0, f64::from) * UNIT.value();
+        if solid <= floor + FACE {
+            return None;
+        }
+        let datum = solid + pressed_depth(ground, cell, self.width).value();
+        let stands = solid.min(yields_to(ground, cell, datum, self.width, self.pressure));
+        if stands <= floor + FACE {
+            return None;
+        }
+        let kind = ground.kind_at(cell, ground.solid_units(cell))?;
+        let virgin = wetted(kind, f64::from(ground.moisture(cell)) / 255.0).sinkage(self.width, self.pressure);
+        (solid - stands <= PACKED * virgin.value()).then_some(stands)
+    }
+}
+
 /// The road a tyre feels.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(super) struct Felt {
@@ -69,6 +104,8 @@ pub(super) struct Felt {
     pub road: Option<(f64, f64)>,
     /// How far the wheel is into a wall ahead, positive, or behind, negative, m.
     pub wall: f64,
+    /// Whether any of what it climbs is rock or paving, and not packed soil's lip alone.
+    pub rock: bool,
     /// How far a kerb is into its side, positive on its right, m, and how high the middle of what it bears on stands.
     pub side: (f64, f64),
 }
@@ -79,14 +116,21 @@ struct Stretch {
     from: f64,
     to: f64,
     height: f64,
+    /// How high soil packed too hard for the tyre stands there over its floor beside it.
+    firm: Option<f64>,
 }
 
-/// What `wheel` feels of `ground` on its lanes, `lanes` to its right, where the field slopes by `slopes` along and across and
-/// the soil under the wheel holds it at `floor`.
-pub(super) fn felt(ground: &Ground, wheel: &Wheel, lanes: [f64; 4], (slopes, floor): ([f64; 2], f64)) -> Felt {
+/// What `wheel` feels of `ground` on its lanes, `lanes` to its right, where the field slopes by `slopes` along and across,
+/// the soil under the wheel holds it at `floor` and the tyre `presses` its ground so hard.
+pub(super) fn felt(
+    ground: &Ground,
+    wheel: &Wheel,
+    lanes: [f64; 4],
+    (slopes, floor, presses): ([f64; 2], f64, Presses),
+) -> Felt {
     let cams = TandemCam::of(Meters::new(wheel.free), wheel.half);
     let lowest = wheel.centre.y - wheel.free;
-    let (mut hard, mut low, mut high, mut wall) = (false, f64::INFINITY, f64::NEG_INFINITY, 0.0_f64);
+    let (mut rock, mut lip, mut wall) = (false, false, 0.0_f64);
     let side = beside(ground, wheel, slopes);
     let mut rows = Vec::with_capacity(lanes.len());
     for lane in lanes {
@@ -106,23 +150,54 @@ pub(super) fn felt(ground: &Ground, wheel: &Wheel, lanes: [f64; 4], (slopes, flo
                 wall = if into.abs() > wall.abs() { into } else { wall };
                 height = row.last().map_or(lowest, |s: &Stretch| s.height).min(lowest);
             } else {
-                hard |= rigid;
+                rock |= rigid;
             }
-            (low, high) = (low.min(height), high.max(height));
-            row.push(Stretch { from, to, height });
+            let climbs = !rigid && solid <= lowest + CLIMBS * wheel.free;
+            let firm = climbs.then(|| presses.lip(ground, cell, floor + rise)).flatten().map(|h| h - rise);
+            row.push(Stretch { from, to, height, firm });
         }
+        lip |= lipped(&mut row);
         rows.push(row);
     }
-    if !hard || high - low <= EVEN {
-        return Felt { road: None, wall, side };
+    let heights = || rows.iter().flatten().map(|s| s.height);
+    let (low, high) = (heights().fold(f64::INFINITY, f64::min), heights().fold(f64::NEG_INFINITY, f64::max));
+    if !(rock || lip) || high - low <= EVEN {
+        return Felt { road: None, wall, rock, side };
     }
     let (mut push, mut climb, mut count) = (0.0, 0.0, 0.0);
     for (height, slope) in rows.iter().filter_map(|row| cams.row(&profile(row))) {
         let pressed = (height - lowest).max(0.0);
         (push, climb, count) = (push + pressed, climb + pressed * slope, count + 1.0);
     }
+    // A lip it does not reach yet changes nothing.
+    if !rock && (push <= 0.0 || lowest + push / count <= floor + EVEN) {
+        return Felt { road: None, wall, rock, side };
+    }
     let road = if push > 0.0 { (lowest + push / count, climb / push) } else { (lowest - wheel.free, 0.0) };
-    Felt { road: Some(road), wall, side }
+    Felt { road: Some(road), wall, rock, side }
+}
+
+/// Stands the packed soil of a lane as high as it lies where it has a face to the ground beside it, and says whether it has.
+fn lipped(row: &mut [Stretch]) -> bool {
+    let stood = |s: &Stretch| s.firm.unwrap_or(s.height).max(s.height);
+    let heights: Vec<f64> = row.iter().map(stood).collect();
+    let over = |s: &Stretch| s.firm.is_some_and(|h| h > s.height + FACE);
+    let lip =
+        (0..heights.len()).any(|i| face(&heights, i) && row.get(i..i + 2).is_some_and(|two| two.iter().any(over)));
+    if lip {
+        row.iter_mut().zip(heights).for_each(|(s, height)| s.height = height);
+    }
+    lip
+}
+
+/// Whether the ground drops by a face from the `i`th of `heights` to the next: by a good deal more than beside it.
+fn face(heights: &[f64], i: usize) -> bool {
+    let drop = |i: usize| match heights.get(i..i + 2) {
+        Some([a, b]) => (b - a).abs(),
+        _ => 0.0,
+    };
+    let beside = drop(i + 1).max(if i > 0 { drop(i - 1) } else { 0.0 });
+    drop(i) > FACE + STEEPER * beside
 }
 
 /// How high hard ground stands under `wheel`'s middle, `lane` to its right, over the field's slopes, m; nothing where it is
@@ -206,17 +281,13 @@ fn into(wheel: &Wheel, height: f64, (from, to): (f64, f64)) -> f64 {
 
 /// The ground along a lane as the cams roll it: straight between the cells' middles, and square at a face.
 fn profile(row: &[Stretch]) -> Vec<(f64, f64)> {
-    let drop = |i: usize| match row.get(i..i + 2) {
-        Some([a, b]) => (b.height - a.height).abs(),
-        _ => 0.0,
-    };
+    let heights: Vec<f64> = row.iter().map(|s| s.height).collect();
     let mut out = Vec::with_capacity(3 * row.len() + 2);
     out.extend(row.first().map(|s| (s.from, s.height)));
     for (i, s) in row.iter().enumerate() {
         out.push((0.5 * (s.from + s.to), s.height));
         let Some(next) = row.get(i + 1) else { continue };
-        let beside = drop(i + 1).max(if i > 0 { drop(i - 1) } else { 0.0 });
-        if drop(i) > FACE + STEEPER * beside {
+        if face(&heights, i) {
             out.extend([(s.to, s.height), (s.to, next.height)]);
         }
     }

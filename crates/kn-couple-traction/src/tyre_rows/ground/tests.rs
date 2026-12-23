@@ -390,3 +390,41 @@ fn a_leaning_wheel_leaves_a_leaning_rut() {
     assert!(level.abs() < 1e-3, "{level}");
     assert!((leans.abs() / hand - 1.0).abs() < 0.15, "{leans} against {hand}");
 }
+
+/// A tyre drawn off moist loam onto the lip of a lift of the same loam laid on it, rolled to near its greatest density, a
+/// face that stands up to 14 cm over the ground beside it. It climbs the lip as it does a kerb: it digs no deeper before it
+/// than its rut in the open, crumbles the lip no further than the ground beside it, leaves less than half that rut on the
+/// lift, bears less than three times its load and ends with its load. It took the lip
+/// for a slope of 30°, pressed the lift out from under itself, dug up to 26 cm down and bore eight times its load
+/// (`docs/decisions.md` §943).
+#[test]
+fn a_tyre_climbs_the_lip_of_a_packed_lift() {
+    // 5 and 15 cm of loam at 1,900 kg/m³ on a cell.
+    for ticks in [2_375_000, 7_125_000] {
+        let mut site = moist_loam();
+        let cells: Vec<_> = (12..=44).flat_map(|x| (-8..=16).map(move |z| CellPos::new(x, z))).collect();
+        let mut run = |edits: Vec<Edit>| {
+            let laid = (0u32..).zip(edits).map(|(sub, edit)| Commit { body: 9, sub, edit }).collect();
+            let _ = site.step(laid, &Weather::default(), Seconds::new(1.0 / 240.0));
+        };
+        let lay = |&cell: &CellPos| [Edit::Deposit { cell, kind: SoilKind::Loam, ticks }, Edit::Till { cell }];
+        run(cells.iter().flat_map(lay).collect());
+        for _ in 0..480 {
+            let (pressure, breadth) = (Pascals::new(600e3), Meters::new(1.0));
+            run(cells.iter().map(|&cell| Edit::Knead { cell, pressure, breadth }).collect());
+        }
+        let height = |t: &Terrain, x| t.world().surface(CellPos::new(x, 4));
+        let lip = height(&site, 20);
+        let (_, _, tyre, most, _) = rolled_over(3.5, 960, &mut site);
+        let lowest = |from: i64, to: i64| (from..to).map(|x| height(&site, x)).fold(f64::INFINITY, f64::min);
+        let (open, before, edge, on) = (lowest(4, 9), lowest(9, 12), lowest(12, 16), lowest(16, 40));
+        eprintln!(
+            "lip {lip} m: at most {most} N, rut {open} m in the open, {before} m before it, {edge} m at it, {on} m on"
+        );
+        assert!(before > 1.1 * open && edge > 0.0, "{open} m, {before} m before the lip, {edge} m at it");
+        assert!(on > lip + 0.5 * open, "{on} m on a lift {lip} m high");
+        assert!(most < 3.0 * LOAD, "{most} N");
+        let ends = tyre.tyre().load().value();
+        assert!((ends - LOAD).abs() < 0.01 * LOAD, "ends with {ends} N");
+    }
+}

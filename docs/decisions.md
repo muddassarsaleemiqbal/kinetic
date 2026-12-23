@@ -28302,3 +28302,15 @@ across a long crank, no lights or cab load, and no charge warning lamp. The batt
 - **The other is swept at midnight** and stands.
 - **The yard's clock waits** while a post bends or a roof falls.
 - **Left:** gutters, rafters and sheets of their own; a roof that sags and holds a pond.
+
+## 943. A tyre climbs the lip of packed soil as it climbs a kerb (`ground/ledge.rs`, `Presses::lip`) (2026-12-23)
+
+A tyre that came off loam onto the lip of a packed lift, a face 5 to 14 cm high in one cell, dug a pit 5 to 26 cm deep under itself, bore 3.5 to 8 times its load and was thrown up; a roller's rear tyres left the ground by a metre.
+
+- **Cause.** Soil was never a ledge, so the lip was read as ground that slopes: the plane through the patch's points leaned 30° over one cell, its floor lay far under the tyre, and the lift was pressed out down to the ground under it. That ground then remembered the lift's pressure, its datum jumped 0.3 m up, and the next step pressed deeper again. §661 met the same step in the ground's memory and mended that one alone.
+- **Now** a cell stands as high for the tyre as it is once the tyre has flattened on it: down Bekker's virgin curve from the ground as it lay to where it carries the tyre's ground pressure (the elastic mode's floor, Wong 2008, §2.5.2). Where that is still a face (1.5 cm, and more than twice the steps beside it) over the floor the tyre stands on, the tandem cams roll over it as over a kerb (Schmeitz 2004). It has to give less than half of what the same soil gives in its native bank (**chosen**; rolled soil gives under a quarter): without that a tyre let down to 0.6 bar, spinning in its own rut in loam, climbed the rut's front as a kerb and sank nowhere.
+- **On the lip** its tread still shears soil, not paving; the softer soil beside it goes on being pressed to the floor it stood on; and the lip's points are no part of the ground it rests on.
+- **It keeps its height.** A tyre kept from step to step how deep it stood under the virgin datum. Over a thin lift whose bed remembers its roller the datum steps by 0.3 m from cell to cell, and the floor stepped with it: a roller's rear tyres took 1.3 MN, were thrown 19 m up and dug a metre down. Now it stands where it stood, on that floor run on along its slope, and reads its depth from there.
+- **Checked:** lips of 47 and 142 mm take 6.1 and 10.6 kN under 3.8 kN (they took 18 and 31), no pit, and the first cell crumbles to 11 mm over the ground. The tyre rolling onto rolled gravel (§661's own test) leaves 1 mm on it where it left 5.
+- A plough's draft control is now compared with position control by how far each has got, not by their speeds in the last instant, which swing by 0.1 m/s.
+- **Left out:** the lip's own failure sideways, a footing at the crest of a slope (Meyerhof 1957), which would round it sooner; a tyre sliding sideways against one; and rigid wheels and tracks, which climb by their own rows.

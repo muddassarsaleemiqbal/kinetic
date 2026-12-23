@@ -40,8 +40,11 @@ const LANES: usize = 4;
 /// width carries (Bekker's rigid wheel's load grows with its width, Wong 2008, eq. 2.54): carried on their share alone,
 /// a tread half over a furrow sank past the loam's bearing capacity, whose remembered pressure no longer gives back the
 /// virgin datum, and on a patch two cells long the datum's slope ran away (`docs/decisions.md` §410).
+///
+/// Packed soil that stands a face over a floor beside it, as `lips` tells of a point and that floor, is a lip the tyre
+/// climbs, no part of the ground it rests on (`super::ledge`).
 pub(super) fn rested(
-    (points, loose): (&[GroundPoint], &[Meters]),
+    (points, loose, lips): (&[GroundPoint], &[Meters], impl Fn(&GroundPoint, f64) -> bool),
     (forward, right, way): (DVec3, DVec3, f64),
     (along, across, (lowest, wrap)): (f64, f64, (f64, f64)),
 ) -> Option<Virgin> {
@@ -63,7 +66,10 @@ pub(super) fn rested(
     let reach = lowest.min(highest).max(highest - wrap);
     let lane = |i: usize| floors.get(i % LANES).is_some_and(|h| *h >= reach);
     let floor = floors.iter().copied().filter(|h| *h >= reach).fold(f64::INFINITY, f64::min);
-    let bears = |(i, g): (usize, &GroundPoint)| lane(i) && bank((i, g)) >= floor - UNIT.value();
+    let bears = |(i, g): (usize, &GroundPoint)| {
+        let h = bank((i, g));
+        lane(i) && h >= floor - UNIT.value() && !lips(g, floor + rise(g, (along, across)))
+    };
     let bearing: Vec<(usize, &GroundPoint)> = points.iter().enumerate().filter(|&p| bears(p)).collect();
     let slopes = (slope(&bearing, (forward, right), across).unwrap_or(along), across);
     let grounds: Vec<&GroundPoint> = bearing.iter().map(|&(_, g)| g).collect();

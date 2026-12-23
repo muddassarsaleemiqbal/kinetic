@@ -96,7 +96,8 @@ impl GroundTyre {
             on: None,
         };
         let plane = Plane { road };
-        self.found = Some(Found { sample: found, query, plane, datum, over: 0.0, cap: f64::INFINITY, ledge: false });
+        self.found =
+            Some(Found { sample: found, query, plane, datum, over: 0.0, cap: f64::INFINITY, ledge: false, lip: None });
         let work = if on_soil {
             compaction(&found.bekker.law, size.tread, Meters::new(depth), Meters::new(held)).value()
         } else {

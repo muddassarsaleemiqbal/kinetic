@@ -8,6 +8,7 @@ use kn_terrain_world::{PRESSURE_HIGH, UNIT, World as Ground};
 use kn_tyre::patch::half_length;
 use kn_units::{Meters, Newtons, Pascals};
 
+use super::ledge::Presses;
 use super::press::{Found, GroundTyre};
 use super::support::soft;
 use crate::dig::{Slipping, deeper, dug_out, standing_load};
@@ -92,12 +93,16 @@ impl GroundTyre {
         self.bore = standing_load(self.bore, self.tyre.state.load, world.settings().step.value());
         let Some(found) = self
             .found
-            .filter(|f| f.sample.surface_class != SurfaceClass::Rigid && !f.ledge && self.tyre.state.touching)
+            .filter(|f| f.sample.surface_class != SurfaceClass::Rigid && self.tyre.state.touching)
+            .filter(|f| !f.ledge || f.lip.is_some())
         else {
             // Clear of the soil it climbs from nothing: it comes down on the ground as it finds it.
             self.stood = None;
             return Vec::new();
         };
+        if let Some((beside, presses)) = found.lip {
+            return self.pressed_beside(ground, &Found { plane: beside, ..found }, presses);
+        }
         let Some(contact) = self.tyre.contact(world, &found.plane) else { return Vec::new() };
         let size = self.tyre.size;
         let carcass = size.spring.deflection(Newtons::new(self.tyre.state.spring), Pascals::new(self.tyre.pressure));
@@ -129,6 +134,18 @@ impl GroundTyre {
                 edits.extend(deeper);
             }
         }
+        edits
+    }
+
+    /// The rut it goes on leaving in the softer soil beside a packed lip it climbs: down to the floor it stood on there, and
+    /// nothing of the lip itself, too hard for how it `presses`.
+    fn pressed_beside(&mut self, ground: &Ground, found: &Found, presses: Presses) -> Vec<Edit> {
+        self.stood = None;
+        let road = found.plane.road;
+        let mut edits = self.left(ground, (found, road.normal), (road.point.y, 0.0, found.query.length.value()), false);
+        edits.retain(
+            |edit| !matches!(edit, Edit::Press { cell, .. } if presses.lip(ground, *cell, road.point.y).is_some()),
+        );
         edits
     }
 
