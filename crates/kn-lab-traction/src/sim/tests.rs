@@ -153,6 +153,15 @@ fn bench_four_pulls_on_concrete_and_loam_and_ploughs() {
         }
         assert!(lab.act(Act::Next));
     }
+    // The baler after them: on the level and up its hill, it blocks and bales on.
+    lab.build();
+    assert_eq!((lab.yard.work, lab.rig.round().len()), (Work::Bale, 2));
+    assert!([Act::Puncture, Act::Wear, Act::Check, Act::Sweep].iter().all(|&a| !lab.act(a)) && lab.act(Act::Ground));
+    lab.build();
+    lab.frame();
+    let Rig::Farm(farm) = &lab.rig else { panic!("no farm") };
+    assert!(farm.lines(&lab.yard)[0].0.contains("a round baler up a hill of one in four: baling"));
+    assert!(lab.act(Act::Next));
     // The sprayer after them: over its ruts, then with its boom pinned, and its tip folded on a post.
     lab.build();
     assert_eq!((lab.yard.work, lab.rig.round().len()), (Work::Spray, 2));

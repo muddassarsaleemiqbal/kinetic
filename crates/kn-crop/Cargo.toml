@@ -1,0 +1,16 @@
+[package]
+name = "kn-crop"
+version = "0.1.0"
+description = "Hay and straw: what it takes to lift, feed, press and bind them into a bale, and what the bale is then."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+libm.workspace = true
+serde.workspace = true
+kn-units.workspace = true
+
+[lints]
+workspace = true

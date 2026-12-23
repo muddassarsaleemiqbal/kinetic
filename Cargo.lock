@@ -3912,6 +3912,15 @@ name = "kn-crash"
 version = "0.1.0"
 
 [[package]]
+name = "kn-crop"
+version = "0.1.0"
+dependencies = [
+ "kn-units",
+ "libm",
+ "serde",
+]
+
+[[package]]
 name = "kn-drivetrain"
 version = "0.1.0"
 dependencies = [
@@ -4636,6 +4645,7 @@ dependencies = [
  "kn-couple-traction",
  "kn-couple-tree",
  "kn-couple-weather",
+ "kn-crop",
  "kn-drivetrain",
  "kn-dust",
  "kn-electric-machine",

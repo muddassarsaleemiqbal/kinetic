@@ -93,6 +93,7 @@ kn-drivetrain = { path = "crates/kn-drivetrain" }
 kn-couple-machines = { path = "crates/kn-couple-machines" }
 kn-engine = { path = "crates/kn-engine" }
 kn-atmo = { path = "crates/kn-atmo" }
+kn-crop = { path = "crates/kn-crop" }
 kn-dust = { path = "crates/kn-dust" }
 kn-water-surface = { path = "crates/kn-water-surface" }
 kn-aero-surface = { path = "crates/kn-aero-surface" }

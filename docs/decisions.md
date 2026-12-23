@@ -30195,3 +30195,46 @@ C4's plough settles 6 mm deeper than asked in its loam, where it was within 5, s
 **Rejected.** Adding D497's 0.04 as it stands: it is a fit over soils that has no work behind it, and would hold back a smooth tyre and one on hard clay alike.
 
 **Tests.** `lugs_make_up_a_tractors_drag_on_firm_soil`; the light truck's tyres in `kn-couple-traction` have their 10 mm lugs' dents in their sums.
+
+## 987. Dry crop pressed together, and the feed that can block on it (`kn-crop`'s `Crop`, `Pickup`, `Channel`; `docs/catalogue/farm.md`, Crop tools) (2026-12-23)
+
+**Decision.** A new crate, `kn-crop`, holds the laws of a round baler, and `kn-stress` the machine.
+- **The crop** presses back with `p = (ρ / k)^(1/n)`. Alfalfa hay has the mean that Fang et al. measured as it turned in a round baler, `ln ρ = 0.24 ln p + 4.33` with `p` in kPa (*BioResources* 14(2):3860, 2019). Wheat straw has
+  D. W. Hofstetter and J. Liu's `ρ = 38.79 p^0.293` (ASABE Paper 1110639, 2011).
+- **The pick-up** leaves what lies under its tines, and what it is driven over faster than they comb.
+- **The channel** under the feed rotor holds what comes in until the rotor drags it out. The crop in it pushes on floor and core by its density, and rubs. So a rotor that slows lets the crop pile up and is held harder: it blocks by itself.
+
+**Tests.** The machine's (§1059).
+
+## 988. A fixed chamber (`kn_crop::Chamber`) (2026-12-23)
+
+**Decision.** The crop fills the chamber loose before it presses its rollers, and from there the whole of it presses back by its mean density. The rollers knead the bale as it turns, which holds its rim back by a share of all that they are pushed with.
+That share, 0.165, is set so that a bale of 231 kg ends at the 37.5 kW which Tremblay and others measured (*Canadian Agricultural Engineering* 39, 1997, as cited in a Virginia Tech thesis on bale logistics; I have not read the paper itself).
+
+**Against measurement.** With the crop's own law the mean over a bale is then 12.5 kW, where they had 13.3. ASABE D497.5's `2.5 + 1.8 F` has 20.5 kW at 10 t/h, ±50 %.
+
+**Left.** The bale has one density, where a real one's core is softer than its shell. Bearings, chains and wet crop that wraps a roller.
+
+**Test.** `a_bale_takes_a_tenth_of_its_last_power_at_half_its_mass_and_the_measured_mean`.
+
+## 989. A bale in its net (`kn_crop::{Net, Bale}`) (2026-12-23)
+
+**Decision.**
+- **The net** breaks at 379 N on seven threads and 20.9 % (DLG test report 7116, 2021), and pulls in proportion to its stretch before that.
+- **The bale** still pushes out with 0.16 of the chamber's pressure once it has relaxed (Fang et al. saw 3 to 6 kPa), and with nothing at 8 % wider, an estimate. It springs out until the net's pull holds it, `T = p r`.
+- **Rolling.** Its foot is as long as carries its weight at that pressure, and three tenths of the work of flattening it is lost, an estimate. So it stays on hills of up to some 10° and rolls off steeper ones.
+- With less than a turn and a half of net nothing holds the net's end, and the bale falls apart.
+
+**Test.** `a_bale_springs_out_until_its_net_holds_it_and_rolls_on_a_hill`, by a quadratic solved by hand.
+
+## 1059. A round baler behind a tractor (`kn-stress`'s `machines/baler`, traction lab bench 4) (2026-12-23)
+
+**Decision.** The baler rolls on two tyres behind a tractor that keeps its speed. Its drive is DT-07's PTO, engine and cam clutch (`PtoRig::driving`), with an implement of 8 kg·m² that takes the 2.5 kW which D497.5 has for an empty one.
+The bale is a body hung in the chamber that grows heavier, so the baler's tyres carry it. The driver stops at 28.7 kPa on the gate, the net goes round three times, the gate swings up, and the bale drops out turning and rolls.
+
+**Effect.** 231 kg in 78 s from a swath of 2 kg/m, 13.9 kW on the mean and 41.1 at the end at 583 rpm. On level ground the bale stays where it drops. On a hill of one in four it is at 3 m/s in some seconds. A lump of 40 kg blocks the channel and the
+clutch cuts out at 1,500 N·m; with the floor dropped and the PTO off and on again it goes through. Bench 4 has it after the harrow (Tab): G the hill, P a lump, H the floor and the PTO, L with a net or none, T stops it.
+
+**Left.** The swath is a number for its mass with boxes to show it: no mower lays it, and no rain wets it. Twine, knives and a variable chamber.
+
+**Tests.** `it_bales_a_swath_and_lets_the_bale_out_behind`, `a_lump_blocks_it_until_its_floor_is_dropped_and_a_bare_bale_falls_apart`.

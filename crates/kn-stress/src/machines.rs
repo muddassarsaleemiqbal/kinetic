@@ -33,6 +33,7 @@ pub mod air;
 pub mod artic;
 pub mod axle;
 pub mod backhoe;
+pub mod baler;
 pub mod bank;
 pub mod barrier;
 pub mod car;

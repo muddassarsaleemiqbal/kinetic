@@ -3,6 +3,7 @@
 
 use kn_math::DVec3;
 use kn_physics::BodyId;
+use kn_stress::machines::baler::{Baler, Stage};
 use kn_stress::machines::sprayer::{Lies, Sprayer};
 use kn_stress::traction::bench::drawbar::{Drawbar, Field, Mark};
 use kn_stress::traction::plough::{Asks, CLAY, Fitted, GangReading, Guard, Holds, Implement, Reading, Scene};
@@ -40,6 +41,8 @@ pub(crate) enum Work {
     Stony,
     /// Pulling a tandem disc harrow.
     Harrow,
+    /// Baling hay.
+    Bale,
 }
 
 impl Work {
@@ -50,7 +53,8 @@ impl Work {
             Self::Loam => Self::Plough,
             Self::Plough => Self::Stony,
             Self::Stony => Self::Harrow,
-            Self::Harrow => Self::Spray,
+            Self::Harrow => Self::Bale,
+            Self::Bale => Self::Spray,
             Self::Spray => Self::Concrete,
         }
     }
@@ -91,6 +95,8 @@ impl Legs {
     }
 }
 
+/// The slope of the hill that hay is baled on, rad.
+const HILL: f64 = 0.25;
 /// What a key wears off the shares, m, and lets out of the accumulators.
 const WORN: f64 = 0.005;
 const LEAKED: f64 = 0.3;
@@ -106,6 +112,8 @@ pub(crate) struct Yard {
     /// What holds the legs in the stony field, and what has been asked of the tractor since the last frame.
     legs: Legs,
     asks: Option<Asks>,
+    /// Whether the baler works on a hill.
+    steep: bool,
     /// The last whole run's pull at [`COMPARED`], over its weight: on concrete and on loam, at each pressure.
     runs: [[Option<f64>; 2]; 2],
 }
@@ -133,6 +141,7 @@ impl Yard {
                 let harrow = Fitted { bar: Some(self.bar()), implement: Implement::Harrow, ..Fitted::default() };
                 Farm::Plough(Box::new(Scene::fitted(&LANE, &harrow)?))
             }
+            Work::Bale => Farm::Baler(Box::new(Baler::new(if self.steep { HILL } else { 0.0 })?)),
         })
     }
 
@@ -191,6 +200,8 @@ pub(crate) enum Farm {
     Drawbar(Box<Drawbar>),
     /// The plough lane.
     Plough(Box<Scene>),
+    /// The baler.
+    Baler(Box<Baler>),
     /// The sprayer.
     Sprayer(Box<Sprayer>),
 }
@@ -198,6 +209,21 @@ pub(crate) enum Farm {
 impl Farm {
     /// Does what a key asks of the bench, or of the sprayer on it; returns whether the bench must be built again.
     pub(super) fn act(&mut self, act: Act, yard: &mut Yard) -> bool {
+        if let Self::Baler(b) = self {
+            match act {
+                Act::Next => return yard.act(act),
+                Act::Ground => {
+                    yard.steep = !yard.steep;
+                    return true;
+                }
+                Act::Puncture => b.lump(),
+                Act::Wear => b.wrap(if b.set().0 == 3 { 0 } else { 3 }),
+                Act::Check => b.clear(),
+                Act::Sweep => b.stop(),
+                _ => {}
+            }
+            return false;
+        }
         let Self::Sprayer(s) = self else { return yard.act(act) };
         match act {
             Act::Next => return yard.act(act),
@@ -234,6 +260,10 @@ impl Farm {
                 let _ = p.frame();
                 false
             }
+            Self::Baler(b) => {
+                (0..STEPS).for_each(|_| b.step());
+                b.at().x > FIELD
+            }
             Self::Sprayer(s) => {
                 (0..STEPS).for_each(|_| s.step());
                 // The field is 2 km long.
@@ -247,6 +277,7 @@ impl Farm {
         let (world, soil) = match self {
             Self::Drawbar(d) => (d.world(), Some(d.ground())),
             Self::Plough(p) => (&p.site.world, Some(p.site.terrain().world())),
+            Self::Baler(b) => (&b.world, None),
             Self::Sprayer(s) => (&s.world, None),
         };
         View { world, aside: DVec3::ZERO, soil }
@@ -257,6 +288,7 @@ impl Farm {
         match self {
             Self::Drawbar(d) => Some(d.at()),
             Self::Plough(p) => p.readings().first().map(|r| r.at),
+            Self::Baler(b) => Some(b.at()),
             Self::Sprayer(s) => Some(s.at()),
         }
     }
@@ -266,6 +298,7 @@ impl Farm {
         match self {
             Self::Drawbar(d) => d.wheels(),
             Self::Plough(p) => p.wheels(),
+            Self::Baler(b) => b.wheels(),
             Self::Sprayer(s) => s.wheels(),
         }
     }
@@ -326,9 +359,48 @@ impl Farm {
                 out.push((each(four(&r.loads), four(&r.sinkage)), Tone::Plain));
                 out
             }
+            Self::Baler(b) => baling(b),
             Self::Sprayer(s) => spraying(s),
         }
     }
+}
+
+/// What the baler shows.
+fn baling(b: &Baler) -> Vec<(String, Tone)> {
+    let (r, p) = (b.reading(), b.pto());
+    let ground = if b.slope() > 0.0 { "up a hill of one in four" } else { "on level ground" };
+    let blocked = p.rotor_rpm < 100.0 && p.cut_out == Some(true);
+    let state = match r.stage {
+        Stage::Baling if blocked => "BLOCKED, its cam clutch out".to_owned(),
+        Stage::Baling => format!("baling at {:.1} km/h", 3.6 * r.along.1),
+        Stage::Wrapping(turns) => format!("netting the bale, {turns:.1} times round of {}", b.set().0),
+        Stage::Opening => "its gate going up".to_owned(),
+        Stage::Out(_) | Stage::Clearing(_) => "letting the bale out".to_owned(),
+        Stage::Shutting => "its gate going down".to_owned(),
+    };
+    let (mass, dense, pressure) = r.bale;
+    let mut out = vec![
+        (format!("bench 4, a round baler {ground}: {state}"), if blocked { Tone::Bad } else { Tone::Plain }),
+        (
+            format!("{mass:.0} kg of hay in its chamber at {dense:.0} kg/m³, {:.1} kPa on its gate", 1e-3 * pressure),
+            Tone::Plain,
+        ),
+        (
+            format!("its PTO turns at {:.0} rpm and gives {:.1} kW to the crop", p.rotor_rpm, 1e-3 * r.power),
+            if r.power > 45.0e3 { Tone::Bad } else { Tone::Plain },
+        ),
+    ];
+    let (lie, apart) = r.out;
+    if let Some((mass, radius, behind)) = r.last {
+        out.push((
+            format!("{lie} bales out, the last of {mass:.0} kg, {:.2} m across, {behind:.0} m behind", 2.0 * radius),
+            Tone::Good,
+        ));
+    }
+    if apart > 0 {
+        out.push((format!("{apart} fell apart with no net"), Tone::Bad));
+    }
+    out
 }
 
 /// What the tractor shows with a disc harrow behind it.

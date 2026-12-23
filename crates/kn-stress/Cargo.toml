@@ -37,6 +37,7 @@ kn-couple-tree.workspace = true
 kn-couple-weather.workspace = true
 kn-couple-terrain.workspace = true
 kn-drivetrain.workspace = true
+kn-crop.workspace = true
 kn-dust.workspace = true
 kn-electric-machine.workspace = true
 kn-engine.workspace = true

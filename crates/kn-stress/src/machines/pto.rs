@@ -38,6 +38,8 @@ const SOFT: f64 = 12.0;
 const ROTOR: (f64, f64) = (40.0, 2.0);
 /// The engine torque filter's time constant, s.
 const SMOOTH: f64 = 0.25;
+/// The rotor's speed under which what holds it back fades out with it, rad/s: a crop does not turn it back.
+const CREEPS: f64 = 1.0;
 /// The jam's grip once applied, N (on a 0.2–0.3 m disc of friction 0.5: far past the bolt).
 const JAM: f64 = 1e6;
 
@@ -166,6 +168,10 @@ pub struct PtoRig {
     free: Handle<Freewheel>,
     jam: Handle<Clutch>,
     jammed: bool,
+    /// The implement's drag, N·m·s/rad.
+    drag: f64,
+    /// What the implement takes besides its drag, N·m at the rotor.
+    takes: f64,
     time: f64,
     torque: f64,
     reading: PtoReading,
@@ -187,21 +193,27 @@ impl PtoRig {
     /// The station with the governor's no-load speed at `over` × 2,000 rpm.
     #[must_use]
     pub fn set(over: f64) -> Option<Self> {
-        Self::build(over, Limiter::Bolt)
+        Self::build(over, Limiter::Bolt, ROTOR)
     }
 
     /// The station with `limiter` in place of the bolt.
     #[must_use]
     pub fn with(limiter: Limiter) -> Option<Self> {
-        Self::build(NO_LOAD, limiter)
+        Self::build(NO_LOAD, limiter, ROTOR)
     }
 
-    fn build(over: f64, limiter: Limiter) -> Option<Self> {
+    /// The station with `limiter` and an implement of its own on it: its inertia, kg·m², and its drag, N·m·s/rad, at the PTO.
+    #[must_use]
+    pub fn driving(limiter: Limiter, implement: (f64, f64)) -> Option<Self> {
+        Self::build(NO_LOAD, limiter, implement)
+    }
+
+    fn build(over: f64, limiter: Limiter, implement: (f64, f64)) -> Option<Self> {
         let mut stand = Stand::new(DT)?;
         let governor = Governor::placed(over * AT_540, 0.075, 3.0, 600.0, 6.0);
         let engine = Engine::new(four_five(Some(governor))?, 0.0, 101_325.0, 293.15, 363.15).ok()?;
         let crank = stand.shaft(3.0, 1.05 * AT_540)?;
-        let (stub, line, rotor) = (stand.shaft(0.05, 0.0)?, stand.shaft(0.05, 0.0)?, stand.shaft(ROTOR.0, 0.0)?);
+        let (stub, line, rotor) = (stand.shaft(0.05, 0.0)?, stand.shaft(0.05, 0.0)?, stand.shaft(implement.0, 0.0)?);
         let pto = TractorPto::new(
             &mut stand.line,
             (crank, stub),
@@ -235,6 +247,8 @@ impl PtoRig {
             free,
             jam,
             jammed: false,
+            drag: implement.1,
+            takes: 0.0,
             time: 0.0,
             torque: 0.0,
             reading,
@@ -264,6 +278,11 @@ impl PtoRig {
         }
     }
 
+    /// Has the implement hold its rotor back with `torque`, N·m, as long as it turns, from the next step on.
+    pub const fn load(&mut self, torque: f64) {
+        self.takes = torque;
+    }
+
     /// Rusts the slip clutch together, as a winter out of doors does. `false` with none fitted.
     pub fn winter(&mut self) -> bool {
         let Fitted::Slip(c, _) = self.limiter else { return false };
@@ -286,7 +305,8 @@ impl PtoRig {
         let (theta, omega) = self.stand.motion(self.crank);
         let out = self.engine.step(&Inputs::warm(theta, omega, DT, 1.0));
         self.stand.line.apply(self.crank, out.torque, out.damping);
-        self.stand.line.apply(self.rotor, 0.0, ROTOR.1);
+        let turns = self.stand.motion(self.rotor).1;
+        self.stand.line.apply(self.rotor, -self.takes * (turns / CREEPS).clamp(0.0, 1.0), self.drag);
         self.stand.step();
         self.time += DT;
         self.torque += (out.torque - out.damping * omega - self.torque) * DT / SMOOTH;
