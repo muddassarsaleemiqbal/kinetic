@@ -15,6 +15,8 @@ use kn_units::{KilogramsPerCubicMeter, Meters, MetersPerSecond, PascalSeconds, R
 
 use super::cooling::{AMBIENT, Cooling};
 use super::fleet::{PER_FRAME, STEPS};
+use super::seen::Sweep;
+use core::f64::consts::TAU;
 
 /// Sea-level air: density, kg/m³, viscosity, Pa·s, and the speed of sound, m/s (ISO 2533).
 const AIR: (f64, f64, f64) = (1.225, 1.789_4e-5, 340.3);
@@ -26,6 +28,9 @@ const WING: (f64, f64, f64, (f64, f64), f64) = (6.0, 0.8, 0.087_266_46, (0.25, 0
 /// The radiator stand's fan pulley, rad/s, the engine's heat at a cruise and working hard, W, and how much faster than
 /// real time it runs.
 const RADIATOR: (f64, [f64; 2], u32) = (230.0, [25_000.0, 60_000.0], 10);
+
+/// Its fan as drawn: its blades, their radius and their chord, m.
+const FAN: (f64, f64, f64) = (7.0, 0.27, 0.075);
 
 /// The tunnel's stands.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -133,6 +138,8 @@ pub struct Tunnel {
     acts: u32,
     cooling: Option<Cooling>,
     taken: f64,
+    /// How far the radiator's fan has turned, rad.
+    turned: f64,
 }
 
 /// The pickup: its bay's shell (the bonnet its last panel), the engine in it, then the cab and bed behind.
@@ -196,7 +203,7 @@ impl Tunnel {
     #[must_use]
     pub fn new(model: Model, wind: f64) -> Self {
         let world = World::new(Settings::default());
-        let mut out = Self { world, model, wind, acts: 0, cooling: None, taken: 0.0 };
+        let mut out = Self { world, model, wind, acts: 0, cooling: None, taken: 0.0, turned: 0.0 };
         out.stand();
         out
     }
@@ -295,7 +302,29 @@ impl Tunnel {
             for _ in 0..PER_FRAME * RADIATOR.2 {
                 self.taken = cooling.step((-DVec3::X * wind, density), None, RADIATOR.0, heat, 1.0 / f64::from(STEPS));
             }
+            // The loop runs faster than real time, and the fan is seen at its own speed.
+            self.turned = (self.turned + cooling.fan_speed * f64::from(PER_FRAME) / f64::from(STEPS)).rem_euclid(TAU);
         }
+    }
+
+    /// The radiator's fan behind it, which draws the air on; none on the other stands.
+    #[must_use]
+    pub fn fan(&self) -> Option<Sweep> {
+        let cooling = self.cooling.filter(|_| self.model == Model::Radiator)?;
+        let (count, radius, chord) = FAN;
+        let middle = DVec3::new(0.14, 1.0, 0.0);
+        let blades = core::iter::successors(Some(0.0), |b| Some(b + 1.0)).take_while(|b| *b < count).map(|b| {
+            let turn = DQuat::from_rotation_x(self.turned + TAU * b / count);
+            let place = middle + turn * (DVec3::Y * (0.58 * radius));
+            (DVec3::new(0.004, 0.84 * radius, chord), Pose::new(place, turn * DQuat::from_rotation_y(0.45)))
+        });
+        Some(Sweep {
+            blades: blades.collect(),
+            rate: cooling.fan_speed,
+            disc: Pose::at(middle),
+            radius,
+            covers: count * chord / (TAU * 0.7 * radius),
+        })
     }
 
     /// The wind on a built shape.

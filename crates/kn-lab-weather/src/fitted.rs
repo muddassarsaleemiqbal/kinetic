@@ -45,6 +45,8 @@ pub(crate) enum Part {
     Boom(u8),
     /// A pickup's windscreen, by the tenths of it that are clear.
     Glass(u8, u8),
+    /// One of a pickup's two wiper blades.
+    Blade(u8, bool),
 }
 
 /// Where the shed stands.
@@ -87,6 +89,15 @@ pub(crate) fn show(lab: Res<Lab>, mut cast: Cast<Part>) {
             let raked = Placed { rotation: DQuat::from_rotation_x(-0.6), ..Placed::at(at(&lab, usize::from(n)) + up) };
             let size = DVec3::new(2.1, 1.1, 0.08).as_vec3();
             parts.push((Part::Glass(n, tenth(car.clear)), raked.scaled(size)));
+            // Its blades from their pivots at the foot of the glass, over it on the side the snow falls on, flat when parked.
+            let (swept, face) = (car.swept, DVec3::Z * 0.09);
+            for left in [true, false] {
+                let pivot = DVec3::new(if left { -0.85 } else { 0.05 }, -0.5, 0.0) + face;
+                let turn = DQuat::from_rotation_z(0.1 + swept * core::f64::consts::FRAC_PI_2);
+                let blade = raked.position + raked.rotation * (pivot + turn * DVec3::X * 0.45);
+                let place = Placed::at(blade).turned(raked.rotation * turn);
+                parts.push((Part::Blade(n, left), place.scaled(DVec3::new(0.9, 0.05, 0.04).as_vec3())));
+            }
         }
     }
     cast.show(parts.into_iter().map(|(part, place)| (part, place, part)), |part, wardrobe| {
@@ -101,6 +112,7 @@ pub(crate) fn show(lab: Res<Lab>, mut cast: Cast<Part>) {
             Part::Panels(light) => blend([0.03, 0.05, 0.15], [0.15, 0.35, 0.85], light),
             Part::Snow => Color::srgb(0.95, 0.96, 1.0),
             Part::Boom(white) => blend([0.75, 0.45, 0.1], [0.93, 0.95, 1.0], white),
+            Part::Blade(..) => Color::srgb(0.62, 0.64, 0.68),
             Part::Glass(_, clear) => blend([0.95, 0.96, 1.0], [0.08, 0.14, 0.18], clear),
         };
         let material = StandardMaterial { base_color: colour, unlit: true, ..default() };

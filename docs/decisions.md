@@ -28228,3 +28228,25 @@ its finding is unchanged.
 **Left out.** No glow plugs, no solenoid of its own (the key switch stands for it), no starter heat or brush wear
 across a long crank, no lights or cab load, and no charge warning lamp. The battery is one element rather than
 `kn_storage`'s cell pack, so it has no cold-cranking fall with temperature.
+
+## 889. The weather and the damage labs show what turns in them (`kn_shell::works`, #159, `PLAN.md` §14.2) (2026-12-23)
+
+**Decision.**
+- **Weather lab.** Bench 4's three diesels in the cold stand north of the wood with their cranks, rods, pistons and camshafts at the solver's crank angle, and the
+  starter's pinion in the ring gear for as long as it cranks. Bench 3's pickups roll on their own wheels, steered and turned as the solver has them, so one sees them lock on ice. Bench
+  2's wipers sweep to where their crank is (`Wiper::swept`).
+- **Damage lab.** The workshop shows the stand that is watched: a disc between its pads, tempered blue and then red as it heats, two drums round their shoes, a bearing whose balls go round at the
+  cage's `½ (1 − d/D)` of the shaft's speed, the hose, the motor in its winding. The wrecked car's engine runs beside the road with the belt that takes its pump, fan and alternator round, slipping as it
+  wears, until the front has come far enough to take it off.
+- **The stands' parts turn a tenth as fast as they do**, and the panel says so. The stands wear at 10 to 2 million times real time; at 330 to 1,500 rev/min a mark on them would be a blur,
+  and the owner asked to see them work. Everything else turns at its own speed.
+- `Crank::of` draws any `kn-engine` engine from its specification; `Works::electric`, `bearing`, `brake` and `drum` are there for any lab.
+
+- **Terrain lab, bench 7.** Each site pump stands at the brink of its pit, its one-cylinder engine's crank on the impeller, its hose down to the strainer in the water; `P` starts them. They run at the 3,600 rev/min of
+  a petrol pump of their size (an estimate; the solver has their flow alone).
+- **Air-water lab, bench 1.** The radiator's fan turns behind it as fast as its viscous clutch lets it.
+
+- **What has gone stays gone.** A mark that turns too fast is shrunk to a hundredth, and MS-19's widening of thin things brought it back from afar, where it lay in one plane with its belt. Widening leaves alone what
+  is shrunk under a fiftieth. A belt's pulleys are 0.72 of its width, their bars 1.24 and its marks 1.5, so that no two of them have a side in one plane from afar.
+
+**Left.** What stands for a machine as a plain box (the ideal machines of the terrain lab's bench 6, the machines lab's bench 6) waits for Phase 2's models (#159).

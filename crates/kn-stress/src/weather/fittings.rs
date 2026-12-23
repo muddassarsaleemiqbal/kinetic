@@ -42,6 +42,8 @@ pub struct Fitted {
     pub bears: [f64; 3],
     /// Its wipers' strokes a minute, none while they are off, and whether ice holds them.
     pub wipes: Option<(f64, bool)>,
+    /// Where its blades stand in their sweep, 0 parked to 1 at the other end.
+    pub swept: f64,
     /// How many times as hard its engine pulls its air through the filter as through a dry one.
     pub filter: f64,
 }
@@ -122,6 +124,7 @@ impl Car {
             clear: self.glass.clear(),
             bears: [water, ice + frost, snow],
             wipes: self.wiper.map(|w| (w.a_minute(), w.held())),
+            swept: self.wiper.map_or(0.0, |w| w.swept()),
             filter: self.filter.restricts(),
         }
     }

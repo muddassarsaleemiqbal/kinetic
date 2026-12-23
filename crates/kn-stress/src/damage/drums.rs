@@ -11,7 +11,7 @@ use kn_wear::Pad;
 /// The air, K, the power each holds, W, and its wheel's speed, rad/s.
 const AIR: f64 = 293.15;
 const POWER: f64 = 2500.0 * 9.81 * 0.1 * 12.0 / 4.0;
-const TURNS: f64 = 12.0 / 0.31;
+pub(super) const TURNS: f64 = 12.0 / 0.31;
 /// The iron's heat, J/K, and cooling, W/K, a disc's and a drum's alike.
 const IRON: (f64, f64) = (3_680.0, 15.0);
 /// The disc's piston's area, m², and how far out its pads sit, m.

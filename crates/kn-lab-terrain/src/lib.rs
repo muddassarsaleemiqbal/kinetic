@@ -54,6 +54,7 @@ mod look;
 mod palette;
 mod panel;
 mod plugin;
+mod pumps;
 mod sim;
 mod water;
 

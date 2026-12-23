@@ -544,6 +544,9 @@ fn workshop_lines(bay: &Workshop) -> Vec<(String, Color)> {
     };
     let mut out = vec![(format!("Bench 4, workshop bay; {title}\n"), PLAIN)];
     out.extend(lines.into_iter().map(|l| (l, PLAIN)));
+    if bay.turns().is_some() {
+        out.push(("drawn large, and turning a tenth as fast as it does\n".to_owned(), PLAIN));
+    }
     out.push(("Tab stand  Q quick service  R new parts  1-7 benches  F3 panel".to_owned(), PLAIN));
     out
 }

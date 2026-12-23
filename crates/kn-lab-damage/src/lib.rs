@@ -61,6 +61,7 @@ mod meadow;
 mod panel;
 mod plugin;
 mod sim;
+mod works;
 
 pub use benches::benches;
 pub use plugin::DamageLabPlugin;

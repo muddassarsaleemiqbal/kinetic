@@ -308,6 +308,15 @@ impl ColdStart {
         &self.engine
     }
 
+    /// How many times as fast as the crank a starter's pinion in the ring gear turns.
+    pub const PINION: f64 = STARTER_RATIO;
+
+    /// Whether its starter's pinion is in the ring gear.
+    #[must_use]
+    pub fn cranks(&self) -> bool {
+        self.engaged()
+    }
+
     /// The batteries, to read.
     pub fn batteries(&self) -> impl Iterator<Item = &Pack> {
         self.packs.iter().map(|(p, _)| p)

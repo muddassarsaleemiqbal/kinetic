@@ -6,10 +6,11 @@
 use bevy::prelude::*;
 use kn_geom::Shape;
 use kn_math::{DQuat, DVec3};
-use kn_shell::Placed;
 use kn_shell::tip::hit_shape;
+use kn_shell::{Cast, Paint, Placed};
 use kn_stress::traction::bench::car::Reading;
-use kn_stress::weather::Laid;
+use kn_stress::weather::{Laid, Lanes};
+use kn_units::Meters;
 
 use crate::map::{ground, place, real};
 use crate::sim::Lab;
@@ -24,7 +25,10 @@ const APART: f64 = 4.0;
 const FIRST: f64 = 14.0;
 const RAISE: f64 = 3.0;
 /// A pickup, lab units: 5.4 m by 1.9 m and 1.8 m tall, three times its size.
-const PICKUP: DVec3 = DVec3::new(3.24, 1.08, 1.14);
+const PICKUP: DVec3 = DVec3::new(3.24, 0.92, 1.02);
+/// How high its underside stands over the road, and how many lab units a metre of it is, so that its wheels are its own.
+const CLEAR: f64 = 0.18;
+const LARGE: f64 = 0.6;
 
 /// Everything of the lanes', taken away with the bench.
 #[derive(Component)]
@@ -92,7 +96,33 @@ pub(crate) fn build(
 
 /// Where a pickup whose middle is `at` metres along its own road is drawn.
 fn pickup(from: DVec3, at: DVec3) -> DVec3 {
-    from + DVec3::new(at.x * SCALE, 0.5 * PICKUP.y + 0.02, at.z * SCALE)
+    from + DVec3::new(at.x * SCALE, 0.5 * PICKUP.y + CLEAR, at.z * SCALE)
+}
+
+/// A pickup's wheel, by its lane and its corner.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct Wheel(usize, usize);
+
+/// The pickups' wheels, steered and turned as their solver has them: they stop where the brakes lock them.
+pub(crate) fn wheels(lab: Res<Lab>, mut cast: Cast<Wheel>) {
+    let mut parts = Vec::new();
+    for (n, (_, _, cars)) in lab.lanes.iter().flat_map(Lanes::rows).enumerate() {
+        let (middle, over) = (cars.at(), start(&lab, n));
+        for (k, (body, [radius, wide])) in cars.wheels().into_iter().enumerate() {
+            let (Some(pose), Some((_, rate))) = (cars.world().pose(body), cars.world().velocity(body)) else {
+                continue;
+            };
+            let off = pose.position - middle;
+            let on = over
+                + DVec3::new(middle.x * SCALE + off.x * LARGE, 0.02 + radius * LARGE, middle.z * SCALE + off.z * LARGE);
+            // Its axle is its own z.
+            let turned = pose.rotation * DQuat::from_rotation_y(core::f64::consts::FRAC_PI_2);
+            let shape =
+                Shape::Cylinder { radius: Meters::new(radius * LARGE), half_length: Meters::new(0.5 * wide * LARGE) };
+            parts.push((Wheel(n, k), Placed::at(on).turned(turned).whirling(rate), shape));
+        }
+    }
+    cast.show(parts, |shape, wardrobe| Some(wardrobe.plain(shape, Paint { rgb: [44, 44, 48], metal: false })));
 }
 
 /// Moves each pickup to where it is after the beat.

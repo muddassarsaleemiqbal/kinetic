@@ -112,6 +112,12 @@ impl Wiper {
         self.crank / TURN
     }
 
+    /// How far of their sweep the blades stand from their parked end, 0 to 1: a crank-rocker's, `½ (1 − cos φ)`.
+    #[must_use]
+    pub fn swept(&self) -> f64 {
+        0.5 * (1.0 - det::cos(self.crank))
+    }
+
     /// The blades' friction on `screen`.
     #[must_use]
     pub fn friction(screen: &Screen) -> f64 {

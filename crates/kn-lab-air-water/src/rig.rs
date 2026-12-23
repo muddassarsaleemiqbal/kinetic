@@ -193,6 +193,7 @@ impl Rig {
     /// What its craft move that is no body of its world's: rotors, propellers and screws, rudders and wheels.
     pub(crate) fn seen(&self) -> Seen {
         match self {
+            Self::Tunnel(rig) => Seen { sweeps: rig.fan().into_iter().collect(), ..Seen::default() },
             Self::Helipad(rig) => Seen { sweeps: rig.sweeps(), ..Seen::default() },
             Self::Jet(rig) => Seen { sweeps: rig.sweep().into_iter().collect(), ..Seen::default() },
             Self::Ford(rig) => Seen { wheels: rig.wheels(), ..Seen::default() },

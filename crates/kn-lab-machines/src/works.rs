@@ -6,10 +6,9 @@
 
 use bevy::prelude::{Res, Time, Virtual};
 use kn_engine::engine::Engine;
-use kn_engine::spec::cylinders;
 use kn_geom::Shape;
 use kn_math::{DQuat, DVec3};
-use kn_shell::works::{Bit, Crank, IRON, Pulley, RUBBER, STEEL, Spin, Throw, VEIL, Works};
+use kn_shell::works::{Bit, Crank, IRON, Pulley, RUBBER, STEEL, Spin, VEIL, Works};
 use kn_shell::{Cast, Dress, Leap, Paint, Placed};
 use kn_stress::machines::backhoe::Backhoe;
 use kn_stress::machines::elevator::Elevator;
@@ -25,8 +24,9 @@ use crate::sim::{Lab, Rig};
 /// How far behind the row they stand, and how high a crank or a shaft lies, m.
 const BEHIND: f64 = -2.2;
 const LIES: f64 = 0.9;
-/// How long an engine is drawn at the most, m.
+/// How long and how tall an engine is drawn at the most, m.
 const LONG: f64 = 2.2;
+const TALL: f64 = 1.9;
 /// How much smaller than life the hoist is drawn.
 const HOIST: f64 = 0.6;
 /// How many times a mounted engine's lean and shift are drawn: a tenth of a degree is not seen.
@@ -86,7 +86,7 @@ pub(crate) fn works(lab: &Lab, speed: f64) -> Vec<Bit> {
             let n = f.sets().len();
             for (k, set) in f.sets().iter().enumerate() {
                 let x = f64::from(crate::look::place(k, n));
-                let (crank, long) = crank_of(set.engine(), 0.45 * LONG);
+                let (crank, long) = Crank::of(set.engine(), [0.45 * LONG, TALL]);
                 let spin = Spin { angle: set.engine().angle(), rate: turns.of(k).rate };
                 out.engine(&crank, &Placed::at(DVec3::new(x - 0.3, LIES, BEHIND)), spin);
                 stands(&mut out, x - 0.37 - 0.5 * long, x - 0.3 + 0.5 * long);
@@ -136,24 +136,9 @@ fn lean(bits: &mut [Bit], pose: &kn_physics::Pose) {
     }
 }
 
-/// An engine's works from its own specification, no longer than `most`, and how long that is.
-fn crank_of(engine: &Engine, most: f64) -> (Crank, f64) {
-    let g = &engine.spec.geometry;
-    let set = cylinders(engine.spec.layout, g.cylinders, g.cycle).unwrap_or_default();
-    let ends = set.iter().fold((0.0_f64, 0.0_f64), |(a, b), c| (a.min(c.axial), b.max(c.axial)));
-    let whole = (ends.1 - ends.0 + 2.0) * g.spacing();
-    // No taller than the picture either.
-    let k = (most / whole).min(1.9 / (g.stroke + g.rod + 2.0 * g.bore));
-    let throws = set
-        .iter()
-        .map(|c| Throw { along: c.axial * g.spacing() * k, bank: c.bank, turn: c.throw, fires: c.fire })
-        .collect();
-    (Crank { bore: g.bore * k, stroke: g.stroke * k, rod: g.rod * k, throws }, whole * k)
-}
-
 /// An engine at its own crank angle with a flywheel on its end, and behind that the shafts of dials `behind`, each a disc on a shaft.
 fn motor(out: &mut Works, engine: &Engine, turns: &Turns, behind: &[usize]) {
-    let (crank, long) = crank_of(engine, LONG);
+    let (crank, long) = Crank::of(engine, [LONG, TALL]);
     let spin = Spin { angle: engine.angle(), rate: turns.of(0).rate };
     let shafts = f64::from(u32::try_from(behind.len()).unwrap_or(0));
     let left = -0.5 * (long + 0.5 * shafts);
@@ -184,20 +169,9 @@ fn leg(out: &mut Works, x: f64) {
     out.put(shape, VEIL, Placed::at(DVec3::new(x, 0.5 * (LIES - 0.02) - 0.02, BEHIND)));
 }
 
-/// An electric motor at `x`: its rotor in the back half of its stator.
+/// An electric motor at `x`, on its legs.
 fn electric(out: &mut Works, x: f64, size: f64, spin: Spin) {
-    let at = DVec3::new(x, LIES, BEHIND);
-    let copper = Paint { rgb: [150, 92, 52], metal: true };
-    out.shaft((0.42 * size, 0.17 * size), copper, &Placed::at(at), spin);
-    out.shaft((0.8 * size, 0.04 * size), STEEL, &Placed::at(at), spin);
-    for k in 0..5 {
-        let angle = core::f64::consts::PI * (0.5 + 0.25 * f64::from(k));
-        let turn = DQuat::from_rotation_x(angle);
-        // From over the rotor round behind it to under it.
-        let off = turn * (DVec3::Z * (0.25 * size));
-        let tooth = Shape::cuboid(DVec3::new(0.38 * size, 0.17 * size, 0.1 * size));
-        out.put(tooth, VEIL, Placed::at(at + DVec3::new(0.0, off.y, off.z)).turned(turn));
-    }
+    out.electric(&Placed::at(DVec3::new(x, LIES, BEHIND)), size, spin);
     stands(out, x - 0.33 * size, x + 0.33 * size);
 }
 
@@ -283,7 +257,7 @@ fn electric_across(out: &mut Works, at: DVec3, spin: Spin) {
 /// The scooter's engine, its belt on the radii its pulleys' cheeks leave it, and its wheel.
 fn scooter(out: &mut Works, s: &Scooter, turns: &Turns) {
     let (radii, centres, gone, wheels) = s.train();
-    let (crank, long) = crank_of(s.engine(), 0.9);
+    let (crank, long) = Crank::of(s.engine(), [0.9, TALL]);
     let spin = Spin { angle: s.engine().angle(), rate: turns.of(0).rate };
     out.engine(&crank, &Placed::at(DVec3::new(-1.3, LIES, BEHIND)), spin);
     let k = 2.4;

@@ -50,6 +50,7 @@ mod readings;
 mod river;
 mod sim;
 mod sky;
+mod stand;
 mod wire;
 mod woods;
 mod yard;

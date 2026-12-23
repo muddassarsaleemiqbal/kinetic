@@ -12,6 +12,7 @@ use kn_stress::damage::Part;
 use kn_units::Meters;
 
 use crate::sim::{Lab, Rig};
+use crate::works::{BESIDE, STAND};
 
 /// The largest body framed when a scene opens, m³: the grounds and roads are left out.
 const FRAMED: f64 = 2000.0;
@@ -105,6 +106,13 @@ pub(crate) fn frame(
     // The meadow is all of what there is to see.
     let field = if let Rig::Meadow(meadow) = &lab.rig { meadow.parts() } else { Vec::new() };
     let field = field.into_iter().map(|p| p.pose);
+    // What turns stands before them, bodiless.
+    let turns = match &lab.rig {
+        Rig::Workshop(_) => vec![STAND - DVec3::X * 2.0, STAND + DVec3::new(2.0, 1.0, 0.0)],
+        Rig::Wreck(_) => vec![BESIDE],
+        _ => Vec::new(),
+    };
+    let field = field.chain(turns.into_iter().map(Pose::at));
     for pose in small.chain(lab.rig.parts().into_iter().map(|(_, pose)| pose)).chain(field) {
         let p = pose.position;
         (lo, hi) = (lo.min(p), hi.max(p));

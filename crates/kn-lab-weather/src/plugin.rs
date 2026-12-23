@@ -4,8 +4,8 @@ use bevy::prelude::*;
 use kn_shell::{LabPlugin, Roll, camera, tip};
 
 use crate::{
-    avalanche, bridge, bursts, fitted, lanes, map, marks, mast, outlook, panel, plot, plough, river, sim, sky, wire,
-    woods, yard,
+    avalanche, bridge, bursts, fitted, lanes, map, marks, mast, outlook, panel, plot, plough, river, sim, sky, stand,
+    wire, woods, yard,
 };
 
 /// The weather lab.
@@ -16,6 +16,8 @@ impl Plugin for WeatherLabPlugin {
         app.add_plugins(LabPlugin)
             .insert_resource(sim::Lab::new())
             .init_resource::<map::MapLook>()
+            .init_resource::<Roll<lanes::Wheel>>()
+            .init_resource::<Roll<stand::Piece>>()
             .init_resource::<Roll<plough::Part>>()
             .init_resource::<Roll<avalanche::Part>>()
             .init_resource::<Roll<bridge::Part>>()
@@ -32,6 +34,8 @@ impl Plugin for WeatherLabPlugin {
                 (
                     sim::step,
                     lanes::show,
+                    lanes::wheels,
+                    stand::show,
                     plough::show,
                     avalanche::show,
                     bridge::show,

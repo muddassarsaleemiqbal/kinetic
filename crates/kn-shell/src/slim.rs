@@ -18,6 +18,9 @@ const LEAST: f32 = 1.3;
 /// in one plane and fight for it (MS-6).
 const KEPT: f32 = 0.3;
 
+/// The scale under which a thing is as good as gone: `kn_shell::works` leaves a hundredth of it.
+const GONE: f32 = 0.02;
+
 /// A slim thing's half extents along its own axes, m.
 #[derive(Component, Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Slim(Vec3);
@@ -32,6 +35,10 @@ impl Slim {
 
     /// The scale it is drawn with at `place`, seen from `eye` where a metre away a pixel covers `pixel` m.
     pub fn wide(self, place: &Placed, eye: kn_math::DVec3, pixel: f32) -> Vec3 {
+        // What turns too fast to be seen is shrunk away, and stays so.
+        if place.scale.abs().min_element() < GONE {
+            return place.scale;
+        }
         // Its near end may be nearer than its middle.
         let away = (f32_of((place.position - eye).length()) - self.0.max_element()).max(0.0);
         let half = (self.0 * place.scale.abs()).max(Vec3::splat(1e-6));
@@ -63,5 +70,13 @@ mod tests {
         let near = bar.wide(&Placed::at(DVec3::Z * 12.0), DVec3::ZERO, pixel);
         assert!(near == Vec3::ONE, "{near}");
         assert!(Slim::of(&Shape::cuboid(DVec3::ONE)).is_none());
+    }
+
+    /// A mark on a belt that runs too fast to follow is shrunk to nothing: it does not come back from afar.
+    #[test]
+    fn what_is_gone_stays_gone() {
+        let mark = Slim::of(&Shape::cuboid(DVec3::new(0.02, 0.01, 0.03))).unwrap();
+        let place = Placed::at(DVec3::Z * 200.0).scaled(Vec3::new(0.01, 0.01, 1.0));
+        assert_eq!(mark.wide(&place, DVec3::ZERO, 1e-3), place.scale);
     }
 }

@@ -5,6 +5,8 @@
 //! What goes too fast to be followed gives way to the shape it sweeps, as [`seen`](crate::beat::seen) has it: a crank its disc, a
 //! piston its bore. With the lab's clock slowed it is there again.
 
+use kn_engine::engine::Engine;
+use kn_engine::spec::cylinders;
 use kn_geom::Shape;
 use kn_math::{DQuat, DVec3, det};
 use kn_units::Meters;
@@ -85,6 +87,24 @@ pub struct Crank {
     pub throws: Vec<Throw>,
 }
 
+impl Crank {
+    /// An engine's own, from its specification, drawn no longer and no taller than `most`, and how long that is.
+    #[must_use]
+    pub fn of(engine: &Engine, most: [f64; 2]) -> (Self, f64) {
+        let g = &engine.spec.geometry;
+        let set = cylinders(engine.spec.layout, g.cylinders, g.cycle).unwrap_or_default();
+        let ends = set.iter().fold((0.0_f64, 0.0_f64), |(a, b), c| (a.min(c.axial), b.max(c.axial)));
+        let whole = (ends.1 - ends.0 + 2.0) * g.spacing();
+        let [long, tall] = most;
+        let k = (long / whole).min(tall / (g.stroke + g.rod + 2.0 * g.bore));
+        let throws = set
+            .iter()
+            .map(|c| Throw { along: c.axial * g.spacing() * k, bank: c.bank, turn: c.throw, fires: c.fire })
+            .collect();
+        (Self { bore: g.bore * k, stroke: g.stroke * k, rod: g.rod * k, throws }, whole * k)
+    }
+}
+
 /// A pulley or a sprocket: its middle in the belt's plane and the radius the belt runs on it at, m; the radius it is drawn with where
 /// that is another, a variable pulley's cheeks; and how it turns where the belt can slip on it.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -145,12 +165,17 @@ impl Works {
 
     /// A round shaft or wheel along `frame`'s x, `long` and of `radius`, turned by `spin` about it, with a bar on it to follow.
     pub fn shaft(&mut self, (long, radius): (f64, f64), paint: Paint, frame: &Placed, spin: Spin) {
+        // Standing out of its ends, so that no face of the two lies in one plane, seen from afar neither.
+        self.barred((long, radius, 1.03 * long + 0.06 * radius), paint, frame, spin);
+    }
+
+    /// The same with its bar `bar` long.
+    fn barred(&mut self, (long, radius, bar): (f64, f64, f64), paint: Paint, frame: &Placed, spin: Spin) {
         let turned = frame.rotation * DQuat::from_rotation_x(spin.angle);
         let whirl = frame.rotation * DVec3::X * spin.rate;
         self.put(rod_of(long, radius), paint, frame.turned(turned).whirling(whirl));
         let (there, _) = self.split(spin.rate);
-        // Standing out of the shaft's side and its ends, so that no face of the two lies in one plane.
-        let bar = Shape::cuboid(DVec3::new(1.03 * long, 0.5 * radius, 0.28 * radius));
+        let bar = Shape::cuboid(DVec3::new(bar, 0.5 * radius, 0.28 * radius));
         let out = frame.position + turned * (DVec3::Y * (0.78 * radius));
         let at = Placed::at(out).turned(turned).whirling_about(whirl, frame.position);
         self.put(bar, MARK, at.scaled([1.0, there, there].into()));
@@ -283,7 +308,7 @@ impl Works {
             let face = Placed::at(within(frame, DVec3::new(p.at.0, p.at.1, 0.0)))
                 .turned(frame.rotation * DQuat::from_rotation_y(-core::f64::consts::FRAC_PI_2));
             let spin = p.spin.unwrap_or(Spin { angle: gone / p.radius, rate: going / p.radius });
-            self.shaft((0.86 * wide, p.rim.unwrap_or(p.radius - 0.5 * thick)), IRON, &face, spin);
+            self.barred((0.72 * wide, p.rim.unwrap_or(p.radius - 0.5 * thick), 1.24 * wide), IRON, &face, spin);
         }
         let path = loop_round(pulleys);
         let points: Vec<DVec3> = path.iter().map(|&(x, y)| within(frame, DVec3::new(x, y, 0.0))).collect();
@@ -301,7 +326,8 @@ impl Works {
         let pitch = whole / count;
         // A row of marks looks the same a pitch on, as a bar across a wheel does half a turn on.
         let (there, _) = self.split(core::f64::consts::PI * going / pitch);
-        let mark = Shape::cuboid(DVec3::new((0.48 * wide).max(0.01), 1.9 * thick, 1.04 * wide));
+        // So much wider than the belt that from afar, where both are drawn wider than they are (MS-19), it still is.
+        let mark = Shape::cuboid(DVec3::new((0.48 * wide).max(0.01), 1.9 * thick, 1.5 * wide));
         let mut k = 0.0;
         while k < count {
             let (at, along) = on(&path, (k * pitch + gone).rem_euclid(whole));
@@ -311,6 +337,88 @@ impl Works {
             let place = Placed::at(within(frame, DVec3::new(at.0, at.1, 0.0))).turned(leans);
             self.put(mark, MARK, place.scaled([there, there, 1.0].into()));
             k += 1.0;
+        }
+    }
+
+    /// An electric motor `size` long along `frame`'s x: its rotor in the back half of its stator.
+    pub fn electric(&mut self, frame: &Placed, size: f64, spin: Spin) {
+        let copper = Paint { rgb: [150, 92, 52], metal: true };
+        self.shaft((0.42 * size, 0.17 * size), copper, frame, spin);
+        self.shaft((0.8 * size, 0.04 * size), STEEL, frame, spin);
+        for k in 0..5 {
+            let turn = frame.rotation * DQuat::from_rotation_x(core::f64::consts::PI * (0.5 + 0.25 * f64::from(k)));
+            // From over the rotor round behind it to under it.
+            let tooth = Shape::cuboid(DVec3::new(0.38 * size, 0.17 * size, 0.1 * size));
+            let off = turn * (DVec3::Z * (0.25 * size));
+            self.put(tooth, VEIL, Placed::at(frame.position + off).turned(turn));
+        }
+    }
+
+    /// A ball bearing of `radius` over its balls' centres, its axle along `frame`'s x: the inner ring on its shaft, the balls going
+    /// round between the rings as the cage takes them, and the outer ring's back half, standing.
+    pub fn bearing(&mut self, frame: &Placed, radius: f64, spin: Spin) {
+        const BALLS: u32 = 9;
+        let ball = 0.21 * radius;
+        self.shaft((2.2 * ball, radius - 0.6 * ball), STEEL, frame, spin);
+        // The cage's share of the shaft's speed: `½ (1 − d / D)`.
+        let cage = spin.geared(0.5 * (1.0 - ball / radius));
+        let whirl = frame.rotation * DVec3::X * cage.rate;
+        let (there, swept) = self.split(cage.rate);
+        for k in 0..BALLS {
+            let turn = DQuat::from_rotation_x(cage.angle + core::f64::consts::TAU * f64::from(k) / f64::from(BALLS));
+            let at = within(frame, turn * (DVec3::Y * radius));
+            let place = Placed::at(at).turned(frame.rotation * turn).whirling_about(whirl, frame.position);
+            let shape = Shape::Sphere { radius: Meters::new(ball) };
+            self.put(shape, IRON, place.scaled([there, there, there].into()));
+        }
+        // What they sweep, where they go too fast to be seen.
+        let ring = rod_of(1.2 * ball, radius + 0.8 * ball);
+        self.put(ring, VEIL, frame.turned(frame.rotation).scaled([1.0, swept, swept].into()));
+        for k in 0..11 {
+            let turn = frame.rotation * DQuat::from_rotation_x(core::f64::consts::TAU * f64::from(k) / 11.0);
+            let long = 0.61 * radius;
+            let segment = Shape::cuboid(DVec3::new(2.4 * ball, 0.5 * ball, long * (1.0 + ball / radius)));
+            let off = turn * (DVec3::Y * (radius + 1.3 * ball));
+            self.put(segment, IRON, Placed::at(frame.position + off).turned(turn));
+        }
+    }
+
+    /// A disc brake, its axle along `frame`'s x: the disc `(radius, thick)` with its hub, and a caliper over its top whose two pads `gap`
+    /// off its faces.
+    pub fn brake(&mut self, frame: &Placed, (radius, thick): (f64, f64), paint: Paint, spin: Spin) {
+        self.shaft((thick, radius), paint, frame, spin);
+        self.shaft((4.0 * thick, 0.42 * radius), IRON, frame, spin);
+        let pad = Shape::cuboid(DVec3::new(0.5 * thick, 0.36 * radius, 0.7 * radius));
+        for side in [-1.0, 1.0] {
+            let at = DVec3::new(side * 0.8 * thick, 0.78 * radius, 0.0);
+            self.put(pad, RUBBER, Placed::at(within(frame, at)).turned(frame.rotation));
+        }
+        let bridge = Shape::cuboid(DVec3::new(4.5 * thick, 0.16 * radius, 0.5 * radius));
+        let over = within(frame, DVec3::Y * (1.12 * radius));
+        self.put(bridge, STEEL, Placed::at(over).turned(frame.rotation));
+    }
+
+    /// A drum brake, its axle along `frame`'s x and open towards it: the drum's back and its rim turning round two shoes that stand.
+    pub fn drum(&mut self, frame: &Placed, (radius, wide): (f64, f64), spin: Spin) {
+        const STAVES: u32 = 16;
+        let back = Placed::at(within(frame, DVec3::X * (-0.5 * wide))).turned(frame.rotation);
+        self.shaft((0.12 * wide, radius), IRON, &back, spin);
+        let whirl = frame.rotation * DVec3::X * spin.rate;
+        let step = core::f64::consts::TAU / f64::from(STAVES);
+        let stave = Shape::cuboid(DVec3::new(0.9 * wide, 0.1 * radius, 1.02 * radius * step));
+        for k in 0..STAVES {
+            let turn = frame.rotation * DQuat::from_rotation_x(spin.angle + step * f64::from(k));
+            let at = frame.position + turn * (DVec3::Y * radius);
+            // Every fourth is marked, so that one sees it go round.
+            let paint = if k % 4 == 0 { STEEL } else { IRON };
+            self.put(stave, paint, Placed::at(at).turned(turn).whirling_about(whirl, frame.position));
+        }
+        for k in 0..6 {
+            let side = if k < 3 { 0.0 } else { core::f64::consts::PI };
+            let angle = side + 0.65 * (f64::from(k % 3) - 1.0) + core::f64::consts::FRAC_PI_2;
+            let turn = frame.rotation * DQuat::from_rotation_x(angle);
+            let shoe = Shape::cuboid(DVec3::new(0.7 * wide, 0.16 * radius, 0.55 * radius));
+            self.put(shoe, RUBBER, Placed::at(frame.position + turn * (DVec3::Y * (0.8 * radius))).turned(turn));
         }
     }
 

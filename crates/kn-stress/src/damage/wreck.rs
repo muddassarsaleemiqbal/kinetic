@@ -142,6 +142,12 @@ impl Wreck {
         self.rig.world()
     }
 
+    /// The engine, to draw.
+    #[must_use]
+    pub const fn engine(&self) -> &TroubledEngine {
+        &self.engine
+    }
+
     /// Turns the engine's key.
     pub fn turn_key(&mut self) {
         self.engine.turn_key();

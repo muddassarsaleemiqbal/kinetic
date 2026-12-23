@@ -81,6 +81,11 @@ impl Stand {
         }
     }
 
+    /// The engines, to draw.
+    pub fn engines(&self) -> impl Iterator<Item = &ColdStart> {
+        self.engines.iter().map(|(_, engine, _)| engine)
+    }
+
     /// Each engine's aid, what it reads and, once it has started, how long it was cranked, s.
     pub fn readings(&self) -> impl Iterator<Item = (Aid, ColdReading, Option<f64>)> + '_ {
         self.engines.iter().map(|(aid, engine, started)| (*aid, engine.reading(), *started))

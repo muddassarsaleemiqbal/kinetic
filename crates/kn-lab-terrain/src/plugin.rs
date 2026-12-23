@@ -3,7 +3,7 @@
 use bevy::prelude::*;
 use kn_shell::{LabPlugin, Roll, camera, land, tip};
 
-use crate::{arrows, chart, dials, follow, ground, hover, levers, look, panel, sim};
+use crate::{arrows, chart, dials, follow, ground, hover, levers, look, panel, pumps, sim};
 
 /// The terrain lab.
 pub struct TerrainLabPlugin;
@@ -15,13 +15,17 @@ impl Plugin for TerrainLabPlugin {
             .init_resource::<Roll<look::Thing>>()
             .init_resource::<ground::GroundLook>()
             .init_resource::<follow::Follow>()
+            .init_resource::<Roll<pumps::Piece>>()
             .init_resource::<chart::Chart>()
             .init_resource::<arrows::Arrows>()
             .add_systems(
                 Startup,
                 (camera::spawn, panel::spawn, chart::spawn, tip::spawn, arrows::over, kn_shell::daylight::day),
             )
-            .add_systems(FixedUpdate, (sim::step, look::show, look::dust, ground::follow, follow::carry).chain())
+            .add_systems(
+                FixedUpdate,
+                (sim::step, look::show, pumps::show, look::dust, ground::follow, follow::carry).chain(),
+            )
             .add_systems(
                 Update,
                 (

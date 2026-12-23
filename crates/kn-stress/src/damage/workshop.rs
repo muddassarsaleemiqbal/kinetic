@@ -40,6 +40,11 @@ const COOLS: f64 = 15.0;
 const DISC: [f64; 3] = [0.022, 0.020, 0.0465];
 /// The brake power on one disc, W: a quarter of 2500 kg × 9.81 m/s² × 0.1 × 12 m/s.
 const POWER: f64 = 2500.0 * 9.81 * 0.1 * 12.0 / 4.0;
+/// How fast the wheel on that disc turns, a 0.35 m tyre at 12 m/s, and the winding's motor at 1,450 rev/min, rad/s.
+const BRAKED: f64 = 12.0 / 0.35;
+const MOTOR: f64 = 1_450.0 * core::f64::consts::PI / 30.0;
+/// How much slower than life the stands' parts are drawn turning: the slowest of them goes round five times a second.
+const SLOWED: f64 = 0.1;
 /// Each station's time a frame, s.
 const PACES: [f64; 5] = [10.0 * FRAME, 10.0 * FRAME, 600.0, 36_000.0, 36_000.0];
 /// The filter's flow, m³/s, the oil's viscosity, Pa·s, and its dirt, kg/m³.
@@ -80,8 +85,9 @@ impl Stand {
         }
     }
 
-    /// Its index into [`PACES`].
-    const fn index(self) -> usize {
+    /// Its place in the bay, the first 0.
+    #[must_use]
+    pub const fn number(self) -> u8 {
         match self {
             Self::Brakes => 0,
             Self::Drums => 1,
@@ -154,6 +160,8 @@ pub struct Workshop {
     pub stand: Stand,
     /// Time run on it, s.
     pub run: f64,
+    /// Time watched, s.
+    watched: f64,
     pad: Pad,
     /// The pads' compound, by its place in [`COMPOUNDS`].
     compound: usize,
@@ -215,6 +223,7 @@ impl Workshop {
             world,
             stand,
             run: 0.0,
+            watched: 0.0,
             pad: pad(0),
             compound: 0,
             iron: iron(),
@@ -237,8 +246,9 @@ impl Workshop {
 
     /// One 60 fps frame of the stand being watched, at its pace.
     pub fn frame(&mut self) {
-        let step = PACES.get(self.stand.index()).copied().unwrap_or(FRAME);
+        let step = PACES.get(usize::from(self.stand.number())).copied().unwrap_or(FRAME);
         self.run += step;
+        self.watched += FRAME;
         match self.stand {
             Stand::Brakes => {
                 // Ten sub-steps of a real frame each, so the disc's heating stays as finely stepped as DW4's.
@@ -264,6 +274,22 @@ impl Workshop {
             }
             Stand::Winding => self.winding.age(Seconds::new(step), celsius(HOT.1)),
         }
+    }
+
+    /// How far what turns on the stand has turned, rad, and how fast, rad/s, as it is drawn: a tenth of its own speed, so that
+    /// an eye can follow it, while it wears at the stand's pace. None where nothing turns, or the winding has burnt out.
+    #[must_use]
+    pub fn turns(&self) -> Option<[f64; 2]> {
+        let rate = match self.stand {
+            Stand::Brakes => BRAKED,
+            Stand::Drums => super::drums::TURNS,
+            Stand::Filter => BEARING.1 * core::f64::consts::PI / 30.0,
+            Stand::Hose => return None,
+            Stand::Winding if self.winding.broken_down() => return None,
+            Stand::Winding => MOTOR,
+        };
+        let rate = SLOWED * rate;
+        Some([(rate * self.watched).rem_euclid(core::f64::consts::TAU), rate])
     }
 
     /// How hot the disc is.
