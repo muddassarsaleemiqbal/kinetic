@@ -31872,3 +31872,30 @@ The tractors' engines are under their hoods, as such a tractor's are: what is no
 its load inside its sides, and a chainsaw's cutters are 16 mm wide, since from afar both they and the bar are widened to a pixel (`slim.rs`) and only a third of
 their difference is left to tell them apart.
 
+## 1325. A lab's own scenery is widened when it is thinner than a pixel (`look-stability.md` MS-19) (2026-12-23)
+
+The air and water lab marks the course of every bench whose camera follows a craft with 300 stakes, 0.15 m square and
+2 m tall, 10 m apart along three kilometres: the towed hull, the planing boat, the jet, the slipway, the helipad and
+the airstrip among them. From the far end of that course a stake covers about a third of a pixel, so some frames catch
+it with a sample and some do not, and the row twinkles. That is the fault class the whole look-stability page is
+written against (MS-19, Persson 2012).
+
+What sent me looking was a one-frame flash the fresh film found on bench 3's boat-wake station. It is not these
+stakes: that station's camera follows nothing, so it lays none, and the flash is unchanged by this. It is left with
+the flicker session, with what I measured: the flash is on the thin ochre markers of that scene, it survives the
+check's own motion search, and it is in the same place and of the same size before and after this change.
+
+MS-19 was already built: `kn-shell`'s `Slim` widens a sub-pixel bar to a little over a pixel, as far off as it stands.
+It was reaching only what is drawn through `Cast`, which reads each body's solver shape and puts `Slim` on for it.
+Scenery a lab spawns straight into Bevy, as these stakes are, never met it: `Slim` was `pub(crate)`. So the rule held
+for the bodies of a bench and not for the posts and rails laid round them, which are exactly the thin things.
+
+So `Slim` is public now, with its own line about scenery, and the lab puts one on each stake from the same size the
+stake's mesh is built from. Nothing else changes: `Cast` still fits its own, the widening is the same function, and a
+stake near the camera is left at its true size.
+
+The other way would have been to spawn the stakes through `Cast`, which would have given them `Slim` by itself. But
+`Cast` is for what the solver holds, and these stakes are in no world; dressing scenery as bodies to borrow one
+component would have put 300 fictitious actors on the roll. A grep of the labs for scenery under 0.4 m across found
+only these stakes; the physics lab's stripe and the networks lab's pointer lie flat on a face they belong to, which
+is MS-5's case and not this one.

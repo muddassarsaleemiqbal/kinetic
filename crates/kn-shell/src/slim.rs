@@ -21,12 +21,16 @@ const KEPT: f32 = 0.3;
 /// The scale under which a thing is as good as gone: `kn_shell::works` leaves a hundredth of it.
 const GONE: f32 = 0.02;
 
-/// A slim thing's half extents along its own axes, m.
+/// A slim thing's half extents along its own axes, m. A lab puts one on scenery it spawns itself, which no [`Cast`] sees:
+/// without it the rule holds for bodies and not for the posts, rails and masts a bench lays round them.
+///
+/// [`Cast`]: crate::Cast
 #[derive(Component, Clone, Copy, Debug, PartialEq)]
-pub(crate) struct Slim(Vec3);
+pub struct Slim(Vec3);
 
 impl Slim {
-    /// `shape`'s, if it is slim.
+    /// `shape`'s, if it is slim: no more than 0.4 m across on two of its axes.
+    #[must_use]
     pub fn of(shape: &Shape) -> Option<Self> {
         let half = shape.local_half_extents();
         let across = half.x + half.y + half.z - half.max_element() - half.min_element();
@@ -34,6 +38,7 @@ impl Slim {
     }
 
     /// The scale it is drawn with at `place`, seen from `eye` where a metre away a pixel covers `pixel` m.
+    #[must_use]
     pub fn wide(self, place: &Placed, eye: kn_math::DVec3, pixel: f32) -> Vec3 {
         // What turns too fast to be seen is shrunk away, and stays so.
         if place.scale.abs().min_element() < GONE {

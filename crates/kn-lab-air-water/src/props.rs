@@ -7,7 +7,7 @@ use bevy::prelude::*;
 use kn_math::DVec3;
 use kn_physics::Shape;
 use kn_shell::draw::{f32_of, flat_mesh};
-use kn_shell::{Dress, Leap, Placed, Wardrobe};
+use kn_shell::{Dress, Leap, Placed, Slim, Wardrobe};
 use kn_stress::air_water::{Lane, Logjam, Washout};
 use kn_units::Meters;
 
@@ -21,6 +21,9 @@ const WATER: ([f32; 3], [f32; 3], f32) = ([0.07, 0.26, 0.36], [0.45, 0.68, 0.74]
 const CLEAR: f32 = 0.55;
 /// The stakes: how far apart along the course, m, how many, and how far to its side, m.
 const STAKES: (f64, u32, f64) = (10.0, 300, 12.0);
+
+/// A stake's own size, m.
+const STAKE: DVec3 = DVec3::new(0.15, 2.0, 0.15);
 
 /// Half the dry field's side, m.
 const FIELD: f64 = 24.0;
@@ -62,11 +65,18 @@ pub(crate) fn lay(
     }
     if lab.rig.followed().is_some() {
         let (apart, count, aside) = STAKES;
-        let stake = meshes.add(Cuboid::new(0.15, 2.0, 0.15));
+        let stake = meshes.add(Cuboid::new(f32_of(STAKE.x), f32_of(STAKE.y), f32_of(STAKE.z)));
         let white = materials.add(StandardMaterial { base_color: Color::srgb(0.95, 0.9, 0.5), ..default() });
+        // A 0.15 m post is under a pixel across from a few hundred metres away, where the course's far end stands, and
+        // would be hit by some of a pixel's samples in one frame and none in the next (MS-19): `Slim` widens it.
+        let slim = Slim::of(&Shape::cuboid(STAKE));
         for i in 0..count {
             let place = Placed::at(DVec3::new(apart * f64::from(i) - 50.0, 0.5, -aside));
-            commands.spawn((Scenery, Mesh3d(stake.clone()), MeshMaterial3d(white.clone()), place));
+            let stake = (Scenery, Mesh3d(stake.clone()), MeshMaterial3d(white.clone()), place);
+            match slim {
+                Some(slim) => commands.spawn((stake, slim)),
+                None => commands.spawn(stake),
+            };
         }
     }
 }
