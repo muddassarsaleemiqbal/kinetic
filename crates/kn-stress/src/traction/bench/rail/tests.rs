@@ -474,3 +474,14 @@ fn a_broken_bearing_burns_its_axle_off_and_derails_its_wagon() {
     let r = s.reading();
     assert!(r.state == State::Sound && r.derailed == 0 && (10.0..30.0).contains(&r.warmer[0]), "{r:?}");
 }
+
+/// A clear July day on rails laid at 10 °C and tamped lately: the wagon runs over them all morning, and before the warmest of the day the track goes aside under it.
+#[test]
+fn a_july_day_drags_the_track_aside_by_its_noon() {
+    let mut s = Sunny::new(Season::Day, true, Ends::Welded).unwrap();
+    while !s.step() {}
+    let r = s.reading();
+    println!("{r:?}");
+    let (hour, [_, rail]) = r.day.unwrap();
+    assert!(r.derailed > 0 && (10.0..14.0).contains(&hour) && r.aside > 0.1 && rail > 310.0, "{r:?}");
+}

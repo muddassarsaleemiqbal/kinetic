@@ -493,6 +493,7 @@ fn weather_lines(s: &Sunny) -> Vec<(String, Tone)> {
         Season::Summer => "a summer's noon",
         Season::Heat => "a summer's noon on rails laid in winter",
         Season::Frost => "a hard frost",
+        Season::Day => "a clear day in July on rails laid at 10 °C",
     };
     let than = if r.warmer < 0.0 { "colder" } else { "warmer" };
     let [now, straight] = r.push;
@@ -515,6 +516,13 @@ fn weather_lines(s: &Sunny) -> Vec<(String, Tone)> {
         ),
         lies,
     ];
+    if let Some((hour, [air, rail])) = r.day {
+        let (h, m) = (hour.floor(), (hour.fract() * 60.0).floor());
+        out.push((
+            format!("{h:02.0}:{m:02.0}, the air {:.0} °C and the rails {:.0} °C", air - 273.15, rail - 273.15),
+            Tone::Plain,
+        ));
+    }
     if let Some(joint) = r.joint {
         let state =
             if joint <= 0.0 { "all shut".to_owned() } else { format!("{:.1} mm wide at the most", joint * 1e3) };

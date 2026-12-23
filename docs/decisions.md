@@ -29883,10 +29883,6 @@ Beside §1010's two. It is laid out like the old one, its footing only 1.6 m und
 - **Drawn** as a slab of stone on the bed, standing 5 cm proud of it, as the authority's own tested aprons stood a tenth of a stone out.
 - **The panel** gives the stone's size and how much of the apron has gone.
 
-**Checked.** The three seeds hold and are a test now. 300 random machines, seeds 100000 to 100396, 200000 to 200396 and 400000 to 400396 by fours, all of which hold (without the mend, 899 of 900 did).
-
-**Checked.** The three seeds hold and are a test now. @SWEEP@
-
 ## 1101. Bolted rails that grow into their gaps (`kn_rail::buckle::Fish`, rail.md §4.4) (2026-12-23)
 
 **Context.** Welded track buckles in the sun and breaks in the frost (§979). Older track is bolted, with gaps in its joints, and neither happens to it as long as the gaps are kept. The network had such joints' dips, but no gaps.
@@ -29896,6 +29892,19 @@ Beside §1010's two. It is laid out like the old one, its footing only 1.6 m und
 **Numbers.** 6 mm as laid, 0 shut and 13 mm fully open, and 1.15e-5 /K are Australian Rail Track Corporation's (*ETM-06-11*, free). The grip of 50 kN for a modern four-bolted joint is C. Ciobanu's figure (*Railway track blog*, 2016), who gives no test for it: it moves the warmth at which the gap shuts by 3 K, no more. The bolts, 24 mm of grade 8.8, are chosen; they bear 678 kN by 0.6 of their strength in double shear.
 
 **Checked.** 18 m rails 20 K warmer shut each gap by 3.13 mm, by hand 3.13. They are shut at 33.9 K, and 20 K on push with 415 kN a rail, by hand 415. Cooled again the gaps do not open as they shut. At 45 K colder they stand at 13 mm and the bolts bear 165 kN; far colder these shear. Under the loaded wagon of §979 at a summer's noon on loose ballast the bolted track lies 2.5 mm from where it was laid after four passes, its gaps just shut, and pushes with 144 kN where a welded one pushes with 1,169; with no gaps left the wagon drags it 0.2 m aside in its third pass and derails. At 45 K colder no rail breaks, and the wheels strike the 13 mm joints at 0.21 m/s against 0.11 in the sun.
+
+## 1102. Rails as warm as their own day makes them (`kn_couple_weather::Rails`, traction lab bench 5) (2026-12-23)
+
+**Context.** The welded track's rails were as warm as its station said. The weather has had rails of its own, for their dew, and nothing asked how warm they get. Run through a clear day they came only 6 K over the air at noon. The railways reckon 17.
+
+**Two causes.** The day was no calm one: the clear scenario's high blows 13 m/s over the island by evening. And a rail stood in the wind that blows 2 m up. It stands at 0.2 m, over stones, where the logarithmic wind is 0.45 of that; the wind carries off most of what a rail's sun brings.
+
+**Decision.** `Rails` steps its steel in 0.452 of the 2 m wind. `weather::scenario::settled` is a new sky, a broad high that has stood for days over low land far from the sea. The Weather station's fifth weather, a July day from four in the morning, warms its welded or bolted rails by them, a day in four minutes, on rails laid at 10 °C.
+
+**Checked.** With 29.3 °C the day's warmest air and 3 m/s of wind, the rails reach 44.7 °C at a quarter to two. The three rules of thumb that a paper on Amtrak's rails lists (Cecen, Saltan and Acar, acta.uni-obuda.hu, no. 165: Hunt's two, Whittingham's) give 44.0, 46.3 and 45.7. Before dawn they are 3 K under the air. On loose ballast the track goes aside under the wagon by noon. Dew, rain and leaves
+do as before (their tests hold).
+
+**Left:** the rail's own shade and the shaded rail of the two; cuttings and embankments.
 
 ## 1103. A bearing that runs hot (`kn_rail::hotbox`, rail.md §4.5) (2026-12-23)
 

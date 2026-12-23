@@ -30,6 +30,9 @@ const WET: f64 = 1e-3;
 /// radius has half way down. Dew and the last of the rain cling to it as beads that do not run, 10 to 20 µm of water
 /// (an estimate: beads a tenth of a millimetre high over a fifth of it), as water stays in a road's texture.
 const HEAD: Road = Road { texture: Meters::new(2e-5), drain_length: Meters::new(0.035), slope: 0.06 };
+/// The wind at a rail, of what blows 2 m up: a rail stands 0.2 m over its ballast's stones, whose roughness is some 0.03 m, `ln(0.2 / 0.03) / ln(2 / 0.03)`
+/// by the logarithmic wind over them (the roughness is an estimate from stones of 50 mm).
+const LOW: f64 = 0.452;
 /// How finely the track is asked which weather cell it runs in, m: the heads' own cells.
 const FINE: f64 = 2.0;
 /// When the leaves fall, days of the year: 1 October to 13 December, the season Network Rail prepares its lines for.
@@ -84,6 +87,11 @@ fn covered(share: f64, over: f64) -> f64 {
     1.0 - (1.0 - share) * det::exp(-over)
 }
 
+/// `around` as it is down at a rail.
+fn low(around: Surroundings) -> Surroundings {
+    Surroundings { wind: around.wind * LOW, ..around }
+}
+
 /// How much of the height of the leaves' fall there is on day `day` of the year: none outside [`FALL`], rising to 1 in
 /// its middle, early in November.
 fn falling(day: f64) -> f64 {
@@ -97,7 +105,7 @@ impl Rail {
     /// `dt` under `around`, on ground with `cover`.
     fn step(&mut self, dt: Seconds, around: &Surroundings, cover: &Cover) {
         let before = self.lying();
-        self.surface.step(&HEAD, dt, around, cover.melting);
+        self.surface.step(&HEAD, dt, &low(*around), cover.melting);
         // Rain that has run off again by the step's end wetted the head as it fell.
         let rained = (around.rain.value() + cover.melting.value()).max(0.0) * dt.value();
         // Snow drifts back over the head behind every train.
@@ -217,7 +225,7 @@ fn stood(weather: &WeatherWorld, now: Seconds, cell: (usize, usize)) -> Rail {
     let (east, north) = weather.middle(cell);
     let air = weather.weather(east, north).map_or(Kelvin::STANDARD_AMBIENT, |sample| sample.temperature);
     let mut surface = Surface::new(Column::rail(air), Film::default());
-    surface.soak(weather, now, (east, north), &Film::default(), &HEAD, |around| around);
+    surface.soak(weather, now, (east, north), &Film::default(), &HEAD, low);
     let mut rail = Rail { surface, came: 0.0, wet: 0.0 };
     // What the two days left lies there whole.
     rail.came = rail.lying() / WET;

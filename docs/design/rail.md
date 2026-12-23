@@ -252,6 +252,9 @@ ballast along the track holds them, `g = N² / (E A r)`, `r` one rail's hold a m
   rails where the track has gone, for every wheel that comes after, and `Network::part` opens a broken one.
 - **Its warmth** is what the owner says: `kn_couple_weather::Rails::at` has the rail's own temperature in the weather.
 
+- **Its rails' own warmth** comes from the weather (`kn_couple_weather::Rails::at`, §1102): on a clear July day the bench's rails are 45 °C at half past one in air of 29 °C, as the railways reckon, and
+  1 to 3 K colder than the air before dawn.
+
 ### 4.4 Bolted track
 
 Rails of 13 to 25 m bolted end to end between two fishplates have room to grow: a gap of 6 mm, laid when the rail is as warm as it is to lie

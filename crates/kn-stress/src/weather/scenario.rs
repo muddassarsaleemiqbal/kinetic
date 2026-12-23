@@ -8,6 +8,11 @@ use kn_weather::{Globe, WeatherWorld};
 use kn_weather_synoptic::driver::{PressureSystem, STEP};
 use kn_weather_synoptic::{Calendar, Ground, Settings, SynopticDriver};
 
+/// A settled summer high's radius, and how far off its middle the land lies, m: a light wind.
+const SETTLED: f64 = 1_000_000.0;
+const OFF: f64 = 100_000.0;
+/// The height of the land under it, and how far it is from the sea, m.
+const PLAIN: [f64; 2] = [50.0, 80_000.0];
 /// The distance between the weather grid's cells, m: 256 cells over the 128 km world (`weather.md` §5.1).
 pub const SPACING: f64 = 500.0;
 
@@ -139,15 +144,36 @@ impl Scenario {
     /// `start` (for the lab's scrub through the day and the year).
     #[must_use]
     pub fn world_at(self, side: usize, seed: u64, start: Seconds) -> WeatherWorld {
-        let world = real(side) * SPACING;
-        let settings = Settings { seed, calendar: Calendar::default(), mild: false, world: Meters::new(world) };
-        // The driver as it would stand at the start with only this system alive: no births before it.
-        let spun = SynopticDriver::with_systems(settings, Vec::new()).steps();
-        let steps = spun.saturating_add(whole(start.value().max(0.0) / STEP));
-        let driver = SynopticDriver::from_parts(settings, steps, self.systems(world, start.value()));
-        let grounds = island(side);
-        WeatherWorld::from_driver(driver, Globe::default(), start, (side, Meters::new(SPACING), grounds))
+        world_under(self.systems(real(side) * SPACING, start.value()), (seed, side, island(side)), start)
     }
+}
+
+/// The weather over low land far from the sea, `side` cells of 500 m across, from the world's `seed`, at `start`, a high having stood over it for days: clear, and the
+/// calmer the nearer its middle.
+#[must_use]
+pub fn settled(side: usize, seed: u64, start: Seconds) -> WeatherWorld {
+    let high = Scenario::Clear.system(real(side) * SPACING, start.value());
+    let middle = Meters::new(0.5 * real(side) * SPACING);
+    let (still, broad) = (MetersPerSecond::new(0.0), Meters::new(SETTLED));
+    let high =
+        PressureSystem { east: middle, north: middle + Meters::new(OFF), speed_east: still, radius: broad, ..high };
+    let plain = Ground { height: Meters::new(PLAIN[0]), coast: Meters::new(PLAIN[1]) };
+    world_under(vec![high], (seed, side, vec![plain; side.saturating_mul(side)]), start)
+}
+
+/// The weather that `systems` bring over `side` by `side` cells of 500 m of such land, from the world's `seed`, at `start`.
+fn world_under(
+    systems: Vec<PressureSystem>,
+    (seed, side, grounds): (u64, usize, Vec<Ground>),
+    start: Seconds,
+) -> WeatherWorld {
+    let settings =
+        Settings { seed, calendar: Calendar::default(), mild: false, world: Meters::new(real(side) * SPACING) };
+    // The driver as it would stand at the start with only these systems alive: no births before them.
+    let spun = SynopticDriver::with_systems(settings, Vec::new()).steps();
+    let steps = spun.saturating_add(whole(start.value().max(0.0) / STEP));
+    let driver = SynopticDriver::from_parts(settings, steps, systems);
+    WeatherWorld::from_driver(driver, Globe::default(), start, (side, Meters::new(SPACING), grounds))
 }
 
 /// The weather grid's side at `scale` times the cells of ×1: 256 √scale, so the cells grow with the scale.

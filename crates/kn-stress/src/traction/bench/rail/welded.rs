@@ -13,12 +13,15 @@ use kn_math::DVec3;
 use kn_physics::{BodyId, Settings, World};
 use kn_rail::buckle::{Ballast, Fish, Track, push};
 use kn_rail::creep::Railhead;
-use kn_rail_network::{EdgeEnd, End, Joints, Network, Side};
-use kn_units::{DeltaKelvin, Meters, Newtons, NewtonsPerMeter, Seconds};
+use kn_rail_network::{EdgeEnd, EdgeId, End, Joints, Network, Side};
+use kn_units::{DeltaKelvin, Kelvin, Meters, Newtons, NewtonsPerMeter, Seconds};
 
+use self::day::Day;
 use super::stock::{Stock, level};
 use crate::traction::train::profile::table;
 use crate::traction::train::vehicle::{Laid, Y25, add};
+
+mod day;
 
 /// The plain track either side of the welded length, and that, m.
 const APPROACH: f64 = 60.0;
@@ -34,6 +37,10 @@ const HAUL: f64 = 5.0e4;
 const TURNS: f64 = 28.0;
 /// How fast the weather changes its rails, K/s: an hour of a summer morning's sun each second or so.
 const CHANGES: f64 = 2.0;
+/// How fast a day's own clock runs: six minutes a second, the day in four minutes.
+const HURRIES: f64 = 360.0;
+/// How warm the rails were when they were laid under it, K: 10 °C, an autumn's work.
+const LAID: f64 = 283.15;
 /// Where the weld with a flaw is, m along the welded length, and how much of what a sound one does it bears: a crack through
 /// most of its foot.
 const FLAW: (f64, f64) = (60.0, 0.15);
@@ -55,6 +62,8 @@ pub enum Season {
     Heat,
     /// A hard frost.
     Frost,
+    /// A clear day in July from four in the morning, its own sun and night sky on the rails.
+    Day,
 }
 
 impl Season {
@@ -65,15 +74,17 @@ impl Season {
             Self::Mild => Self::Summer,
             Self::Summer => Self::Heat,
             Self::Heat => Self::Frost,
-            Self::Frost => Self::Mild,
+            Self::Frost => Self::Day,
+            Self::Day => Self::Mild,
         }
     }
 
     /// How much warmer its rails get than they were laid, K. Rails in a clear summer's noon reach 55 to 60 °C.
+    /// [`Self::Day`]'s follow their own sky.
     #[must_use]
     pub const fn warmer(self) -> f64 {
         match self {
-            Self::Mild => 0.0,
+            Self::Mild | Self::Day => 0.0,
             Self::Summer => 32.0,
             Self::Heat => 52.0,
             Self::Frost => -45.0,
@@ -126,12 +137,16 @@ pub struct Reading {
     pub blow: f64,
     /// How many of its wheelsets have derailed.
     pub derailed: usize,
+    /// The hour, the air's temperature and the rails', K, on a day of its own.
+    pub day: Option<(f64, [f64; 2])>,
 }
 
 /// The wagon and its track.
 pub struct Sunny {
     stock: Stock,
     welded: Welded,
+    middle: EdgeId,
+    day: Option<Box<Day>>,
     season: Season,
     tamped: bool,
     ends: Ends,
@@ -182,6 +197,7 @@ impl Sunny {
                 return None;
             }
         }
+        let day = if season == Season::Day { Some(Box::new(Day::new(&mut network, middle)?)) } else { None };
         let mut world = World::new(Settings::default());
         let lift = table.at(Meters::new(0.0)).lift.value();
         let laid = Laid { network: &network, edge: first, mid: TURNS, speed: SPEED, lift };
@@ -190,6 +206,8 @@ impl Sunny {
         Some(Self {
             stock,
             welded,
+            middle,
+            day,
             season,
             tamped,
             ends,
@@ -221,8 +239,10 @@ impl Sunny {
     }
 
     /// Changes the weather; the rails follow.
-    pub const fn turn(&mut self, season: Season) {
+    pub fn turn(&mut self, season: Season) {
         self.season = season;
+        let network = &mut self.stock.network;
+        self.day = if season == Season::Day { Day::new(network, self.middle).map(Box::new) } else { None };
     }
 
     /// One step. True a while after a wheel is off.
@@ -243,7 +263,14 @@ impl Sunny {
             let pull = HAUL * (self.way * SPEED - speed);
             self.stock.world.apply_force(body, pose.rotation * DVec3::X * pull, pose.position);
         }
-        self.warmer += (self.season.warmer() - self.warmer).clamp(-CHANGES * dt, CHANGES * dt);
+        let asked = match &mut self.day {
+            Some(day) => {
+                day.step(&mut self.stock.network, HURRIES * dt);
+                day.warmer(Kelvin::new(LAID).unwrap_or(Kelvin::STANDARD_AMBIENT)).value()
+            }
+            None => self.season.warmer(),
+        };
+        self.warmer += (asked - self.warmer).clamp(-CHANGES * dt, CHANGES * dt);
         self.welded.warm(DeltaKelvin::new(self.warmer));
         let _ = self.stock.step(|_| Railhead::Dry.adhesion());
         let sets = self.stock.vehicles.iter().flat_map(|v| &v.sets);
@@ -275,6 +302,7 @@ impl Sunny {
             joint: panel.joints().map(|(_, _, gap)| gap.value()).reduce(f64::max),
             blow: self.blow,
             derailed: self.stock.derailed(),
+            day: self.day.as_ref().and_then(|d| Some((d.hour(), d.warm()?.map(Kelvin::value)))),
         }
     }
 

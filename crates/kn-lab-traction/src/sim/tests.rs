@@ -184,6 +184,7 @@ fn bench_five_steps_through_its_stations_and_starts_a_finished_run_again() {
         Station::Ride,
         Station::Siding,
         Station::Weather,
+        Station::HotBox,
     ];
     for station in stations {
         lab.build();
@@ -192,11 +193,12 @@ fn bench_five_steps_through_its_stations_and_starts_a_finished_run_again() {
         assert_eq!(lab.rig.views().len(), 1);
         assert!(lab.rig.rails().is_some() && !lab.rig.round().is_empty() && !lab.rebuild);
         // The lone wheelset is built again at its new speed or tread, and the wagon on its springs at its new speed, load or
-        // track; the others take their keys as they run.
+        // track, the welded track with other ends to its rails; the others take their keys as they run.
         let built = [Act::More, Act::Ground, Act::Sweep, Act::Wear].map(|a| lab.act(a));
         let (lone, rides) = (station == Station::Sway, station == Station::Ride);
         let hot = station == Station::Weather;
-        assert_eq!(built, [lone || rides, rides || hot, false, lone || rides || station == Station::Siding]);
+        let worn = lone || rides || matches!(station, Station::Siding | Station::HotBox);
+        assert_eq!(built, [lone || rides, rides || hot, hot, worn]);
         assert!(lab.act(Act::Next));
     }
     // Eighty get on a coach on air, and then a spring of its splits: each shows.
