@@ -9,6 +9,7 @@
 //!
 //! Every model cites its published source in its module's doc comment; nothing is taken from any game.
 
+pub mod bath;
 pub mod belt;
 pub mod cable;
 pub mod chain;

@@ -38,6 +38,15 @@ pub struct GearOilSpec {
     pub warns: Kelvin,
 }
 
+impl GearOilSpec {
+    /// The oil of a gear case that splashes it and has no pump: its pressure is always nothing.
+    #[must_use]
+    pub const fn splash(oil: Oil, capacity: JoulesPerKelvin, cooler: WattsPerKelvin, warns: Kelvin) -> Self {
+        let (rated, thinnest) = (RadiansPerSecond::new(1.0), SquareMetersPerSecond::new(1.0));
+        Self { oil, capacity, cooler, relief: Pascals::new(0.0), rated, thinnest, warns }
+    }
+}
+
 /// A transmission's oil.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct GearOil {

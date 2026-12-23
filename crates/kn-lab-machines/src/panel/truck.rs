@@ -88,6 +88,7 @@ pub(super) fn truck_lines(t: &TruckRig) -> Vec<(String, Tone)> {
                 Whirling::Bent | Whirling::Gone => Tone::Bad,
             },
         ),
+        oil_line(&r),
         brake_line(&r),
     ]
 }
@@ -225,6 +226,22 @@ pub(super) fn artic_lines(a: &Artic) -> Vec<(String, Tone)> {
             bad(!r.air),
         ),
     ]
+}
+
+/// The oils in its gearbox and its axle.
+fn oil_line(r: &TruckReading) -> (String, Tone) {
+    let ([gears, axle], [box_drag, axle_drag], full) = r.oils;
+    let level = if full < 0.5 { ", its oil OUT, teeth dry" } else { "" };
+    let line =
+        format!("gearbox {gears:.0} °C, drags {box_drag:.1} N·m{level}; axle {axle:.0} °C, drags {axle_drag:.1} N·m");
+    let tone = if full < 0.5 || gears > 120.0 {
+        Tone::Bad
+    } else if gears < 0.0 {
+        Tone::Busy
+    } else {
+        Tone::Plain
+    };
+    (line, tone)
 }
 
 /// The brakes, their fluid and the retarder.

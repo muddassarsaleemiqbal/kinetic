@@ -155,6 +155,18 @@ pub(super) fn act_truck(act: Act, t: &mut TruckRig, note: &mut String) {
             }
             .clone_into(note);
         }
+        Act::Soak => {
+            let word = if t.freeze() {
+                "a night at -25 °C, its engine kept warm: its gearbox's and its axle's oil are stiff"
+            } else {
+                "warm from the road, its oils at 60 °C"
+            };
+            word.clone_into(note);
+        }
+        Act::Warp => {
+            let word = if t.drain() { "its gearbox's oil is let out" } else { "its gearbox's oil is filled again" };
+            word.clone_into(note);
+        }
         Act::Unplug => {
             t.service_brakes();
             "new brake pads and fluid".clone_into(note);

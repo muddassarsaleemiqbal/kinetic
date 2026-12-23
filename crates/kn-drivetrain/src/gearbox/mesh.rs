@@ -9,7 +9,7 @@
 //! mesh torque, a step late; the friction itself is solved in the step's block, so it never drives the shaft and
 //! sticks when it stops.
 
-use crate::line::{Driveline, Plan, RowId, RowKind, Shaft};
+use crate::line::{Driveline, Plan, RowId, RowKind, Shaft, Solved};
 
 /// A mesh's loss row on one shaft.
 #[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
@@ -38,5 +38,11 @@ impl MeshLoss {
         let Some(row) = self.row else { return };
         let share = if torque * rate < 0.0 { 1.0 / self.efficiency - 1.0 } else { 1.0 - self.efficiency };
         plan.set(row, RowKind::friction(share * torque.abs()));
+    }
+
+    /// The torque it put on its shaft over the last step.
+    #[must_use]
+    pub fn force(&self, solved: &Solved<'_>) -> f64 {
+        self.row.map_or(0.0, |r| solved.force(r))
     }
 }

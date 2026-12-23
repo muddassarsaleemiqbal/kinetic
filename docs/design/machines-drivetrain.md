@@ -421,6 +421,7 @@ pulses at lock-up shear the bolt on about one start in five.
 - ISO 500-1:2014 & ISO 8759-1:2018. *Agricultural tractors — Rear-mounted and front-mounted power take-off*.
 - ISO 5673-1:2005 & ISO 5674:2004. *Agricultural tractors and machinery — Power take-off drive shafts and guards*.
 - ISO 6336-1..3:2019. *Calculation of load capacity of spur and helical gears*.
+- Changenet, C., & Velex, P. (2008). Housing influence on churning losses in geared transmissions. *Journal of Mechanical Design* 130(6), 062603.
 - ISO/TR 14179-2:2001. *Gears — Thermal capacity — Thermal load-carrying capacity (gear mesh and churning losses)*.
 - Kotwicki, A. J. (1982). Dynamic models for torque converter equipped vehicles. *SAE Technical Paper* 820393.
 - Naunheimer, H., Bertsche, B., Ryborz, J., & Novak, W. (2011). *Automotive Transmissions: Fundamentals, Selection, Design and Application*, 2nd ed. Springer. ISBN `978-3-642-16213-8`.

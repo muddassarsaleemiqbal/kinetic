@@ -85,6 +85,12 @@ impl Oil {
         Self::new(cold, hot, 2000.0, 65.0)
     }
 
+    /// Mineral gear oil of this grade: 2,000 h at 90 °C, which is some two years at the 60 °C an industrial box runs at.
+    #[must_use]
+    pub fn gear(cold: SquareMetersPerSecond, hot: SquareMetersPerSecond) -> Self {
+        Self::new(cold, hot, 2000.0, 90.0)
+    }
+
     fn new(cold: SquareMetersPerSecond, hot: SquareMetersPerSecond, hours: f64, celsius: f64) -> Self {
         Self {
             cold,

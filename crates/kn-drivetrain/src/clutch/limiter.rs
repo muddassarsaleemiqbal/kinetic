@@ -18,6 +18,8 @@ pub struct ShearBolt {
     strength: f64,
     sheared: bool,
     peak: f64,
+    /// The torque it gave its output over the last step.
+    torque: f64,
 }
 
 impl ShearBolt {
@@ -33,14 +35,14 @@ impl ShearBolt {
     ) -> Self {
         let strength = bolts * shear.value() * area.value() * radius.value();
         let row = line.row((input, 1.0), Some((output, -1.0)), RowKind::friction(strength));
-        Self { row, strength, sheared: false, peak: 0.0 }
+        Self { row, strength, sheared: false, peak: 0.0, torque: 0.0 }
     }
 
     /// Anything that lets go for good at `strength`: a shaft's own (`shaft::ShaftTube::breaks`).
     pub fn rated(line: &mut Driveline, (input, output): (Shaft, Shaft), strength: NewtonMeters) -> Self {
         let strength = strength.value();
         let row = line.row((input, 1.0), Some((output, -1.0)), RowKind::friction(strength));
-        Self { row, strength, sheared: false, peak: 0.0 }
+        Self { row, strength, sheared: false, peak: 0.0, torque: 0.0 }
     }
 
     /// The torque that shears it, `n τ_u A_s r`.
@@ -61,6 +63,12 @@ impl ShearBolt {
         NewtonMeters::new(self.peak)
     }
 
+    /// The torque it gave its output over the last step.
+    #[must_use]
+    pub const fn torque(&self) -> NewtonMeters {
+        NewtonMeters::new(self.torque)
+    }
+
     /// Cuts it: it has failed by something other than its torque.
     pub const fn cut(&mut self) {
         self.sheared = true;
@@ -78,7 +86,8 @@ impl Part for ShearBolt {
     }
 
     fn settle(&mut self, motion: &Motion<'_>, solved: &Solved<'_>) {
-        let f = solved.force(self.row).abs();
+        self.torque = -solved.force(self.row);
+        let f = self.torque.abs();
         self.peak = self.peak.max(f);
         // Slipping at its cap: the torque asked for was more than the bolt holds.
         if !self.sheared && !stuck(solved.rate(self.row), motion.fastest()) && f >= self.strength * (1.0 - 1e-9) {

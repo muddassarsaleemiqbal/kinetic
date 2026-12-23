@@ -256,3 +256,26 @@ fn a_heavy_clutch_needs_its_air() {
     r.run(2.0);
     assert_eq!(r.reading().gear, Synchro::Engaged(1));
 }
+
+/// After a night at −25 °C its box and its axle turn in oil a thousand times as thick. They drag some ten times as hard, which its engine gives on
+/// top, and let go as they warm. With the box's oil let out on a hill, its dry teeth heat it several times as fast.
+#[test]
+fn frosty_gear_oil_drags_until_it_has_warmed() {
+    let go = |ready: fn(&mut TruckRig), hill: f64| {
+        let mut t = moving(1, 1.0, hill);
+        t.run(20.0);
+        ready(&mut t);
+        [1.0, 90.0].map(|s| {
+            t.run(s);
+            let r = t.reading();
+            eprintln!("{:.0} s: {:.1} km/h {:.1} N·m, {:.2?}", r.time, r.road, r.engine_torque, r.oils);
+            r
+        })
+    };
+    let ([_, warm], frosty) = (go(|_| {}, 0.0), go(|t| assert!(t.freeze()), 0.0));
+    let ([at, wet], [from, dry]) = (go(|_| {}, 0.06), go(|t| assert!(t.drain()), 0.06));
+    let drag = |r: &TruckReading| r.oils.1.iter().sum::<f64>();
+    assert!(drag(&frosty[0]) > 8.0 * drag(&warm) && drag(&frosty[1]) < 0.95 * drag(&frosty[0]));
+    assert!(frosty[1].engine_torque > warm.engine_torque + 5.0);
+    assert!(dry.oils.0[0] - from.oils.0[0] > 3.0 * (wet.oils.0[0] - at.oils.0[0]));
+}

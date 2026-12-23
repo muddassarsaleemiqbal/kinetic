@@ -12,6 +12,8 @@
 //! Down a hill its driver can hold a speed on the brakes, which heat, fade and boil their fluid (`descent`), or leave
 //! that to a retarder, an eddy-current one or an oil one that heats the engine's water. The engine lives on its own circuits ([`EngineRoom`]).
 //!
+//! Its gearbox and its axle turn in oil that drags by its speed and by how cold it is (`oils`).
+//!
 //! A driver works it: a gear change is the pedal down, the lever through neutral, the ring's work, and the pedal up
 //! again, slow through the bite. Asked to, the same driver rides the clutch on the hill, or rams a gear in past its ring.
 
@@ -37,11 +39,13 @@ use super::stand::Stand;
 
 mod descent;
 mod driver;
+mod oils;
 mod release;
 
 use descent::Descent;
 pub use descent::Slower;
 use driver::Driver;
+use oils::Oils;
 use release::{ClutchRelease, heavy};
 
 const DT: f64 = 1.0 / 240.0;
@@ -62,6 +66,9 @@ const RATING: (f64, f64) = (0.17, 230.0);
 const FUEL: f64 = 0.09;
 /// The bell housing's air, °C.
 const HOUSING: f64 = 40.0;
+/// The gearbox's and the axle's oils as it is found, warm from the road, and after a night of hard frost, °C.
+const OILS: f64 = 60.0;
+const FROST: f64 = -25.0;
 /// The starter at the crank: its stall torque, N·m, its free speed, rad/s, and where it lets go, rad/s.
 const STARTER: (f64, f64, f64) = (450.0, 30.0, 45.0);
 /// The engine torque filter's time constant, s.
@@ -218,6 +225,8 @@ pub struct TruckReading {
     pub slower: Option<Slower>,
     /// The water.
     pub water: f64,
+    /// The gearbox's and the axle's oils, °C, what each drags its shaft by, N·m, and how full the box is.
+    pub oils: ([f64; 2], [f64; 2], f64),
 }
 
 /// The truck station.
@@ -242,6 +251,7 @@ pub struct TruckRig {
     retarder: Handle<Retarder>,
     descent: Descent,
     release: ClutchRelease,
+    oils: Oils,
     driver: Driver,
     hill: f64,
     braked: bool,
@@ -301,6 +311,7 @@ impl TruckRig {
         let brakes = stand.line.add(b);
         let descent = Descent::new();
         let retarder = stand.line.add(Retarder::new(output, descent.law()));
+        let oils = Oils::new(&mut stand, input, wheels, Kelvin::from_celsius(OILS)?)?;
         Some(Self {
             stand,
             engine,
@@ -321,6 +332,7 @@ impl TruckRig {
             retarder,
             descent,
             release: ClutchRelease::new(),
+            oils,
             driver: Driver::new(),
             hill: 0.0,
             braked: true,
@@ -417,6 +429,24 @@ impl TruckRig {
     pub fn oil(&mut self) {
         let facing = self.dry.facing_mut();
         facing.oil = if facing.oil > 0.0 { 0.0 } else { 0.5 };
+    }
+
+    /// Leaves its gearbox and its axle out in a night of frost, or finds them warm from the road again; and says whether they are frosty.
+    /// The engine is kept warm (a block heater).
+    pub fn freeze(&mut self) -> bool {
+        let frosty = self.reading().oils.0[0] > 0.0;
+        let (at, air) = if frosty { (FROST, FROST) } else { (OILS, 20.0) };
+        if let (Some(at), Some(air)) = (Kelvin::from_celsius(at), Kelvin::from_celsius(air)) {
+            self.oils.soak(at, air);
+        }
+        frosty
+    }
+
+    /// Lets the gearbox's oil out, but for a tenth, or fills it again; and says whether it is out.
+    pub fn drain(&mut self) -> bool {
+        let out = self.reading().oils.2 > 0.5;
+        self.oils.fill(&mut self.stand, if out { 0.1 } else { 1.0 });
+        out
     }
 
     /// Wears the clutch as `launches` of 40 kJ would, cool.
@@ -542,7 +572,10 @@ impl TruckRig {
         let at = self.release.press(travel, floor, self.dry.cover(), self.dry.facing().thinned(), DT);
         self.driver.stopped(at);
         self.dry.press(&mut self.stand.line, Meters::new(at));
+        let prop = self.stand.line.get(self.joint).map_or(0.0, |j| j.torque().value());
+        self.oils.settle(&mut self.stand, self.gears, prop);
         self.stand.step();
+        self.oils.warm(&self.stand, self.stand.motion(self.wheels).1 * TRUCK.1 / TRUCK.2, DT);
         self.heat_brakes(pads);
         let housing = Kelvin::from_celsius(HOUSING).unwrap_or(Kelvin::STANDARD_AMBIENT);
         let speed = RadiansPerSecond::new(self.stand.motion(self.crank).1);
@@ -606,6 +639,7 @@ impl TruckRig {
             retarded: self.stand.line.get(self.retarder).map_or(0.0, |r| r.torque().value().abs()),
             slower: self.descent.retarder,
             water: self.room.cooling.coolant(&self.room.net) - 273.15,
+            oils: self.oils.reading(&self.stand),
         }
     }
 

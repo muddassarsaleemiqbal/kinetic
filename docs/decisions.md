@@ -27647,3 +27647,15 @@ The catalogue's packer "clogs in wet clay", and ours (§893) rolled over everyth
 - **Scrapers** keep it clean, and are on unless they are taken off. Terrain bench 4's harrow has them off, and 20 m of clay at 75 % across its lane.
 - **Left out:** the clay's weight on the roller and its place in the soil's account, as for a tyre's lugs; a full roller here would carry a few hundred kilograms.
 - **Estimates:** teeth of 60 mm, the 95 %, and the torque that holds it.
+
+## 941. A gearbox and an axle turn in an oil bath that drags by its speed and by how cold it is (`kn_drivetrain::bath`) (2026-12-23)
+
+`machines-drivetrain.md` §4 asks for an oil churning torque `τ(ω, μ(T))`, and §704 left it out: only wet packs dragged, so a dry-clutch truck's box and axle lost nothing.
+
+- **`OilBath`** sits on the shaft that turns a case's wheels and takes three things. The dipped wheels churn by Changenet & Velex's two measured regimes (2008); their published case, 106 W measured, comes to 108 W here in 4 L (the vessel is not given; 91 W in 8 L). The bearings drag by Palmgren's load-free moment, thinned by SKF's inlet shear heating factor. The teeth lose with what they carry, as `MeshLoss` has it elsewhere.
+- **Palmgren with SKF's factor is a mix of two models.** Without it the axle in oil at −22 °C took 87 N·m at its pinion's 1,580 rpm, 14 kW, which I do not believe of any axle: thick oil warms itself where the rollers draw it in. With it the axle takes 27 N·m at 1,030 rpm, 3 kW. Warm, the factor changes 4 to 12 %.
+- **Implicit**, as a drive's damping `τ/ω` at the step's start, so it can stop a shaft and not turn one.
+- **The oil's level** is a share of its fill. Let out, the wheels leave it, and at last the teeth run dry at six times the friction.
+- **The truck** (bench 4) has both: 6 L in its box, 9 L in its axle, 80W-90, each warmed by its own losses and cooled by the wind (`GearOil`, without its pump: `GearOilSpec::splash`). In neutral the countershaft still turns. Warm, both take 2 N·m; after a night at −25 °C 39 N·m, 19 N·m more of the engine, and a minute and a half's work warms them only 2 to 5 K. `L` gives the frost and `T` lets the box's oil out, which heats it five times as fast on a hill.
+- **Estimates:** the wheels' sizes and dips, the bearings' sizes, the cases' heat and what the wind takes.
+- **Left out:** the synchro cones' and free wheels' oil films between the input and the output, scuffed teeth and seized bearings in a dry box, the engine's own start in the same frost (a block heater keeps it warm), and the bath of the car, the artic and the tractor.
