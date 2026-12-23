@@ -93,7 +93,26 @@ pub(super) fn mower_lines(m: &Mower, hurry: f64) -> Vec<(String, Tone)> {
             ),
             bad(r.matted > 0.5 || !m.is_shrouded()),
         ),
+        plug_line(m),
     ]
+}
+
+/// The mower's plug, and what its magnet gives it.
+fn plug_line(m: &Mower) -> (String, Tone) {
+    let r = m.reading();
+    let Some(p) = r.plug else { return ("no plug".to_owned(), Tone::Bad) };
+    let [needs, has] = p.last;
+    let state = match (p.wet > 0.2, p.soot > 0.5e-6) {
+        (true, _) => "its lead wet",
+        (_, true) => "sooted",
+        _ => "clean",
+    };
+    let line = format!(
+        "plug {:.2} mm, {state}: last asked {needs:.1} kV and had {has:.1}; {} sparks missed since the pull",
+        p.gap * 1e3,
+        r.missed
+    );
+    (line, if has < needs { Tone::Bad } else { Tone::Plain })
 }
 
 /// Bench 1's engine with its circuits, the trouble picked next and how much faster than time it runs.

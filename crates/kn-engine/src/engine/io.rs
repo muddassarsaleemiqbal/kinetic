@@ -47,6 +47,8 @@ pub struct Inputs {
     pub oil_age: f64,
     /// The water churned up in the oil, as a mass fraction.
     pub oil_water: f64,
+    /// The hole that lets air in behind the throttle, past what meters it, m².
+    pub intake_leak: f64,
     /// True with the flap in the intake shut: what stops a diesel that runs away on its own oil.
     pub shut: bool,
     /// Back pressure of the aftertreatment and silencer over ambient, Pa.
@@ -79,6 +81,7 @@ impl Inputs {
             oil_mist: 0.0,
             oil_age: 1.0,
             oil_water: 0.0,
+            intake_leak: 0.0,
             shut: false,
             back_pressure: 0.0,
             water: 0.0,

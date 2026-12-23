@@ -28602,3 +28602,21 @@ and neither.
   contactors end it.
 - **In the lab**, bench 3's e-axle: O puts a truck's 58 V strip fuse in for the pack's own, then N crushes the cable. The right fuse ends it in
   a step; the truck's melts as fast and the pack feeds the short through it until its cells burn by themselves.
+
+## 1024. What a spark needs and what there is of it, and false air (Dec 23, 2026)
+
+`engines.md`'s `ignition` asks for plugs that wear, foul and get wet, and its `intake` for leaks. The engine's spark was a flag.
+
+- **The voltage a gap needs** is Paschen's law as Pashley, Stone and Roberts fitted it to plugs (SAE 2000-01-0245), from the charge's own
+  pressure and temperature as its spark is due. So a floored engine misses first, and nobody had to say so.
+- **What there is** is the coil's or the magneto's open voltage, let down by the soot and the damp across it (Heywood 2018, §9.5.2). The
+  shunt is one conductance a plug, not a circuit solved on the network: a spark is over in a millisecond and nothing else on the
+  network sees it.
+- **Soot** gathers on a nose under 450 °C with a rich charge, and burns off above. Its rate, the nose's rise over its walls and
+  the two sources' figures are estimates, and the code says so of each.
+- **Air behind the throttle** (`Inputs::intake_leak`) joins the charge past what meters it. A jet knows nothing of it; an ECU
+  makes up a quarter. Past λ 1.45 nothing lights, as before.
+- **In the lab**: bench 1's mower (U hoses it down, K an old plug) and bench 4's car (U a puddle, K worn plugs, L a perished hose). The
+  car's idle hunts with that hose: it goes out, falls, and catches as the idle control opens the throttle after it. That was not
+  written anywhere; it is what the parts do together.
+- **Not yet:** the wear of a distributor's points, and a spark that finds its way to the hand that holds the lead.

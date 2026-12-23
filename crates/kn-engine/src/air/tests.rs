@@ -73,6 +73,7 @@ fn a_shut_throttle_on_a_spooled_compressor_surges() {
         t_exhaust: 900.0,
         p_after: pa,
         throttle: 1.0,
+        leak: 0.0,
         vanes: 1.0,
         wastegate: 0.0,
         egr: 0.0,

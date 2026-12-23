@@ -327,6 +327,13 @@ release opens an exhaust valve a little near the top of compression, so the work
 work with the fuel cut, on the cycle and the air path above. On the 4.5 l four at 2 200 rpm: 18 kW of friction, 46 kW with
 the flap, 53 kW with the valves.
 
+### 3.4b Ignition and false air (`engine::Lighting`, `docs/decisions.md` §1024)
+
+A gap of `d` mm in a charge at `p` bar and `T` K needs `4.3 + 136 p/T + 324 p d/T` kV (Pashley, Stone & Roberts, SAE 2000-01-0245). The source has
+`V₀ / (1 + Z G)`, `G` what soot and damp let away. A plug's nose keeps itself clean above 450 °C and lights the charge by itself
+above 950. Air let in behind the throttle gets no fuel from a jet, and up to a quarter more from an ECU; the charge no longer lights
+past λ 1.45.
+
 ### 3.5 Governors & ISO 8528-5 genset control
 
 Fuel rack / injection quantity `u_fuel ∈ [0, 1]` comes strictly from either a mechanical flyweight governor (inside

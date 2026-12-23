@@ -10,7 +10,8 @@
 //! Its tyres hold by friction, so a floored accelerator in first can spin them, and the engine is held back when they do.
 //! In park a pawl drops into the output of the two with a converter. Its brakes are a foot on a pedal, helped by a booster on the engine's own
 //! vacuum ([`BrakeReading`]): the key off, it helps a few times more and goes hard. Its cab has stood an hour in the sun, and its engine turns the
-//! compressor that cools it ([`ClimateReading`]).
+//! compressor that cools it ([`ClimateReading`]). Its coils fire its plugs, and what wets their leads or wears their gaps, or lets air in
+//! behind its throttle, it answers as an engine does ([`Misfires`]).
 
 use core::f64::consts::PI;
 
@@ -19,7 +20,7 @@ use kn_drivetrain::converter::{Converter, LockUp};
 use kn_drivetrain::gearbox::{Automatic, AutomaticShafts, Cvt, Dct, Ratio, Synchro, SynchroBox};
 use kn_drivetrain::pawl::ParkingPawl;
 use kn_drivetrain::{Handle, Shaft};
-use kn_engine::engine::{CamBelt, Engine, Inputs};
+use kn_engine::engine::{CamBelt, Engine, Inputs, Lighting, Source};
 use kn_engine::governor::Governor;
 use kn_units::{NewtonMeters, Newtons, RadiansPerSecond};
 
@@ -48,6 +49,11 @@ const OUTSIDE: f64 = 101_325.0;
 const IDLE: f64 = 800.0 * RPM;
 /// What its starter turns the crank with from rest, N·m, and the speed it fades out at and lets go, rad/s.
 const STARTER: (f64, f64) = (140.0, 350.0 * RPM);
+/// The battery's voltage with the engine running and with its starter turning, V.
+const BATTERY: [f64; 2] = [14.0, 10.0];
+/// The gap of plugs 60 000 km past their time, m, and the hole a perished hose leaves behind the throttle, m².
+const WORN_OUT: f64 = 1.8e-3;
+const PERISHED: f64 = 25e-6;
 /// How fast the belt's ratio is let change, a share a second.
 const SWEEPS: f64 = 0.9;
 
@@ -130,10 +136,29 @@ pub struct CarReading {
     pub parked: bool,
     /// Whether its timing belt has parted, and whether its valves are bent.
     pub timing: (bool, bool),
+    /// What keeps its engine from firing.
+    pub misfires: Misfires,
     /// Its foot brake.
     pub brakes: BrakeReading,
     /// Its cab.
     pub climate: ClimateReading,
+}
+
+/// Why its engine misses.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Misfires {
+    /// The share of its last sixty sparks or so that did not jump.
+    pub share: f64,
+    /// What its first plug's last spark needed and had, kV.
+    pub spark: [f64; 2],
+    /// Its plugs' gap, m, and how wet their leads are, 0 to 1.
+    pub gap: f64,
+    /// See above.
+    pub wet: f64,
+    /// The hole behind its throttle, m², and its mixture's λ.
+    pub leak: f64,
+    /// See above.
+    pub lambda: f64,
 }
 
 /// The car.
@@ -150,6 +175,9 @@ pub struct CarRig {
     tyres: Handle<Clutch>,
     brakes: Handle<Clutch>,
     pedal: Brakes,
+    /// The hole behind its throttle, m², and the share of its sparks that miss, with the counts it was last read from.
+    leak: f64,
+    missing: (f64, [u64; 2]),
     climate: Climate,
     key: bool,
     pawl: Handle<ParkingPawl>,
@@ -183,6 +211,7 @@ impl CarRig {
         let mut stand = Stand::new(DT)?;
         let mut engine = Engine::new(make::engine()?, 0.0, OUTSIDE, 293.15, 363.15).ok()?;
         engine.cams = Some(CamBelt::car(true));
+        engine.fit_ignition(Source::Coil { volts: BATTERY[0] });
         let (mass, wheel, ..) = CAR;
         let arm = wheel / gearing.axle();
         let crank = stand.shaft(if gearing == Gearing::Twin { 0.15 } else { 0.20 }, IDLE)?;
@@ -209,6 +238,8 @@ impl CarRig {
             tyres,
             brakes,
             pedal: Brakes::new(),
+            leak: 0.0,
+            missing: (0.0, [0; 2]),
             climate: Climate::new(),
             key: true,
             pawl,
@@ -438,8 +469,10 @@ impl CarRig {
         let demand = if self.key { idles.max(foot) } else { 0.0 };
         let mut i = Inputs::warm(theta, engine, DT, demand);
         i.fuel_on = self.key && engine < 6_300.0 * RPM && (demand > 0.0 || engine < 1.4 * IDLE);
-        let out = self.engine.step(&i);
+        i.intake_leak = self.leak;
         let starts = if self.key && engine < STARTER.1 { STARTER.0 } else { 0.0 };
+        self.sparks(starts > 0.0);
+        let out = self.engine.step(&i);
         let speed = car * arm;
         let belt = self.climate.step(engine, speed, DT);
         self.stand.line.apply(self.crank, out.torque + starts - belt, out.damping + starts / STARTER.1);
@@ -489,9 +522,60 @@ impl CarRig {
                 self.engine.cams.is_some_and(|b| b.parted()),
                 self.engine.condition(0).is_some_and(|c| c.valves > 0.0),
             ),
+            misfires: self.misfires(),
             brakes: self.pedal.reading(),
             climate: self.climate.reading(),
         }
+    }
+
+    /// Its battery's voltage for the coils, and the share of the sparks that have missed of late.
+    fn sparks(&mut self, starting: bool) {
+        let Some(l) = &mut self.engine.lighting else { return };
+        let [charged, dragged] = BATTERY;
+        l.source = Source::Coil { volts: if starting { dragged } else { charged } };
+        let (share, seen) = &mut self.missing;
+        let [asked, jumped] = l.sparks;
+        for k in 0..asked - seen[0] {
+            let missed = if k < (asked - seen[0]) - (jumped - seen[1]) { 1.0 } else { 0.0 };
+            *share += (missed - *share) / 60.0;
+        }
+        *seen = l.sparks;
+    }
+
+    fn misfires(&self) -> Misfires {
+        let plug = self.engine.lighting.as_ref().and_then(|l| l.plugs.first().copied());
+        Misfires {
+            share: self.missing.0,
+            spark: plug.map_or([0.0; 2], |p| p.last),
+            gap: plug.map_or(0.0, |p| p.gap),
+            wet: plug.map_or(0.0, |p| p.wet),
+            leak: self.leak,
+            lambda: self.engine.lambda,
+        }
+    }
+
+    /// Drives it through a deep puddle: half its plugs' leads are wet through.
+    pub fn puddle(&mut self) {
+        let plugs = self.engine.lighting.iter_mut().flat_map(|l: &mut Lighting| &mut l.plugs);
+        for p in plugs.take(2) {
+            p.wet = 1.0;
+        }
+    }
+
+    /// Leaves its plugs in for 60 000 km too long, or puts in new ones; says whether they are worn.
+    pub fn wear_plugs(&mut self) -> bool {
+        let mut worn = false;
+        for p in self.engine.lighting.iter_mut().flat_map(|l: &mut Lighting| &mut l.plugs) {
+            worn = p.gap < 0.5 * WORN_OUT + 0.4e-3;
+            p.gap = if worn { WORN_OUT } else { 0.8e-3 };
+        }
+        worn
+    }
+
+    /// Lets a hose behind its throttle perish, or puts on a new one; says whether it leaks.
+    pub fn perish(&mut self) -> bool {
+        self.leak = if self.leak > 0.0 { 0.0 } else { PERISHED };
+        self.leak > 0.0
     }
 
     /// Parts its timing belt.

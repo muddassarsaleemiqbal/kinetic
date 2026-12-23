@@ -8,6 +8,7 @@ use super::cam_drive::CamBelt;
 use super::condition::{Condition, closing, grip};
 use super::cylinder::{Cylinder, Event};
 use super::io::{Books, Inputs, Outputs};
+use super::lighting::Lighting;
 use super::slow::Slowing;
 use super::spec::EngineSpec;
 use super::turbo::{Shaft, Working};
@@ -73,6 +74,9 @@ pub struct Engine {
     /// The brakes on its exhaust and its valves; none unless fitted ([`Engine::fit_brakes`]).
     #[serde(default)]
     pub slowing: Option<Slowing>,
+    /// Its coils or magneto and its plugs; without them a petrol engine's every spark jumps ([`Engine::fit_ignition`]).
+    #[serde(default)]
+    pub lighting: Option<Lighting>,
     pub(super) cylinders: Vec<Cylinder>,
     /// The pistons' inertia and the block's balance.
     pub balance: Balance,
@@ -153,6 +157,7 @@ impl Engine {
             set: Set::default(),
             cams: None,
             slowing: None,
+            lighting: None,
             governor: spec.governor,
             sensor: ToothSensor::new(table.period / n, theta),
             air: AirState::ambient(p, t),
@@ -429,6 +434,7 @@ impl Engine {
             t_exhaust: self.t_exhaust,
             p_after,
             throttle: if self.spec.fuel.is_diesel() { 1.0 } else { self.rack },
+            leak: i.intake_leak,
             vanes,
             wastegate,
             egr: i.egr,
@@ -461,7 +467,7 @@ impl Engine {
     fn events(&mut self, i: &Inputs, ahead: f64) -> bool {
         let mut cylinders = core::mem::take(&mut self.cylinders);
         let mut knock = false;
-        for c in &mut cylinders {
+        for (k, c) in cylinders.iter_mut().enumerate() {
             c.commit(&self.table, i.theta);
             for _ in 0..4 {
                 match c.due(&self.table, ahead, self.decide_angle) {
@@ -479,7 +485,7 @@ impl Engine {
                         c.trap(&self.table, mass, t, self.decide, &env, false);
                     }
                     Some(Event::Fuel) => {
-                        let f = self.fuel(c, i);
+                        let f = self.fuel(c, i, k);
                         knock |= f.knock;
                         self.book(&f, c);
                     }

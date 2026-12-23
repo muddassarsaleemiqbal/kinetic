@@ -4,7 +4,7 @@ use kn_couple_machines::ClutchState;
 use kn_drivetrain::gearbox::Synchro;
 use kn_drivetrain::shaft::Whirling;
 use kn_stress::machines::artic::{Artic, Phase, place};
-use kn_stress::machines::car::{CarRig, ClimateReading, Lever};
+use kn_stress::machines::car::{CarRig, ClimateReading, Lever, Misfires};
 use kn_stress::machines::truck::{NAMES, Slower, TruckReading, TruckRig};
 
 use crate::palette::Tone;
@@ -153,8 +153,22 @@ pub(super) fn car_lines(c: &CarRig) -> Vec<(String, Tone)> {
             ),
             if r.brakes.foot > 0.0 && r.brakes.holds < 6e3 { Tone::Bad } else { Tone::Plain },
         ),
+        sparks_line(&r.misfires),
         cab_line(&r.climate),
     ]
+}
+
+/// What the car's plugs ask and have, and the air it sucks in past its throttle.
+fn sparks_line(m: &Misfires) -> (String, Tone) {
+    let [needs, has] = m.spark;
+    let line = format!(
+        "sparks: {:.0} % miss, {needs:.0} kV asked of {has:.0}, gap {:.2} mm; charge at λ {:.2}{}",
+        100.0 * m.share,
+        1e3 * m.gap,
+        m.lambda,
+        if m.leak > 0.0 { ", FALSE AIR in" } else { "" }
+    );
+    (line, if m.share > 0.01 || m.leak > 0.0 { Tone::Bad } else { Tone::Plain })
 }
 
 /// The car's cab, and what cools it.

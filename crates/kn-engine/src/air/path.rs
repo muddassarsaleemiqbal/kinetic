@@ -90,6 +90,8 @@ pub struct AirInputs {
     pub p_after: f64,
     /// Throttle, 0 closed to 1 open.
     pub throttle: f64,
+    /// What air gets in behind the throttle by, m²: a perished hose, a gasket that has shrunk. Only an engine with a throttle has it.
+    pub leak: f64,
     /// VGT vanes, 0 closed to 1 open.
     pub vanes: f64,
     /// Wastegate, 0 shut to 1 open.
@@ -198,6 +200,12 @@ fn implicit(p: f64, dt: f64, f: impl Fn(f64) -> f64) -> f64 {
 }
 
 impl AirPath {
+    /// How wide its throttle stands `open`, 0 to 1, m².
+    #[must_use]
+    pub fn passes(&self, open: f64) -> f64 {
+        self.idle + (self.throttle - self.idle).max(0.0) * open.clamp(0.0, 1.0)
+    }
+
     /// Cylinder flow at manifold `p_m`, `t_m`.
     fn cylinders(i: &AirInputs, p_m: f64, t_m: f64) -> f64 {
         i.breathing * i.omega.max(0.0) * p_m / t_m
@@ -247,7 +255,7 @@ impl AirPath {
         let egr_out = |p3: f64, pm: f64, t3: f64, tm: f64| {
             gas::orifice(self.egr * i.egr.clamp(0.0, 1.0), p3, t3, pm, tm, GAMMA_EXHAUST).max(0.0)
         };
-        let throttle_area = self.idle + (self.throttle - self.idle).max(0.0) * i.throttle.clamp(0.0, 1.0);
+        let throttle_area = self.passes(i.throttle) + if self.throttle > 0.0 { i.leak.max(0.0) } else { 0.0 };
         let t_m = s.t_intake;
         let flow_egr = egr_out(s.p_exhaust, s.p_intake, i.t_exhaust, t_m);
         match (self.turbo, self.blower) {

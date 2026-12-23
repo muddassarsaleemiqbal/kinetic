@@ -52,3 +52,32 @@ fn a_matted_screen_seizes_it() {
     let r = m.reading();
     assert!(r.harm.1 && r.blade.0 < 1.0, "{r:?}");
 }
+
+/// Hosed down it does not start, however often it is pulled, until its lead has dried; nor on a plug three hundred hours old and sooted: at a pull's
+/// 700 rpm the magnet gives 14 kV and the soot leaves 5.6 of them, where 9 are needed. A new one, and it goes.
+#[test]
+fn a_wet_lead_or_a_sooted_plug_will_not_start_it() {
+    let pulls = |m: &mut Mower| {
+        for _ in 0..3 {
+            m.pull();
+            m.run(3.0);
+            if m.reading().blade.0 > 2_000.0 {
+                return true;
+            }
+            m.pull();
+            m.run(1.0);
+        }
+        println!("{:.2?}", m.reading());
+        false
+    };
+    let mut m = Mower::new().unwrap();
+    m.soak();
+    assert!(!pulls(&mut m) && m.reading().missed == 0);
+    m.engine.lighting.as_mut().unwrap().plugs[0].wet = 0.0;
+    assert!(pulls(&mut m), "dried, it starts");
+    let mut m = Mower::new().unwrap();
+    assert!(m.swap_plug() && !pulls(&mut m));
+    let [needs, has] = m.reading().plug.unwrap().last;
+    assert!((7.0..12.0).contains(&needs) && (4.0..7.0).contains(&has), "{needs} {has}");
+    assert!(!m.swap_plug() && pulls(&mut m), "a new plug, and it starts");
+}

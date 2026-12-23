@@ -4,13 +4,16 @@
 //! Grass mats over the fan's screen as it cuts, faster the thicker it stands, until somebody wipes it off: then the fins,
 //! the oil and the piston go up with it, the oil thins until it holds no pressure, and the bearings seize. Nothing here says so;
 //! it follows from the fins ([`AirCooled`]) and the engine's own oil and walls.
+//!
+//! Its spark comes from the magnet in its flywheel, so it wants no battery and has less of it the slower its cord is pulled. A lead wet
+//! through, or the soot of hours of idling on its rich mixture, leads that away, and one pull after another does nothing.
 
 use core::f64::consts::PI;
 
 use kn_couple_machines::{AirCooled, AirCooledSpec};
 use kn_engine::air::AirPath;
 use kn_engine::combustion::Timing;
-use kn_engine::engine::{Engine, EngineSpec, Injection, Inputs, Spark, Thermal};
+use kn_engine::engine::{Engine, EngineSpec, Injection, Inputs, Plug, Source, Spark, Thermal};
 use kn_engine::friction::{ChenFlynn, OilGrade, OilPump};
 use kn_engine::governor::Governor;
 use kn_engine::spec::{Cycle, Fuel, Geometry, Layout};
@@ -23,6 +26,12 @@ const SET: f64 = 3_000.0 * PI / 30.0;
 const PULL: (f64, f64) = (700.0 * PI / 30.0, 0.5);
 /// The blade's and the flywheel's inertia, kg·m².
 const INERTIA: f64 = 0.020;
+/// The speed its flywheel's magnet gives half of its voltage at, rad/s (an estimate: such engines start at some 350 rpm).
+const MAGNET: f64 = 800.0 * PI / 30.0;
+/// How hot its plug runs beside a car's for the same heat: a small engine that works at one speed gets a hot one, or it fouls (estimate).
+const HOT: f64 = 2.0;
+/// The gap of a plug three hundred hours old, m, and what its soot lets away, S.
+const OLD: (f64, f64) = (1.1e-3, 1.5e-6);
 /// The heat its walls give its fins at full load, which those are sized for, W.
 const FINNED: f64 = 2.2e3;
 /// What the blade takes at the governed speed from the air alone, N·m, and what the thickest grass takes besides.
@@ -92,6 +101,10 @@ pub struct MowerReading {
     pub matted: f64,
     /// Its oil's pressure, bar: under half a bar its bearings run dry.
     pub oil: f64,
+    /// Its plug, and how many of its sparks failed since the last pull.
+    pub plug: Option<Plug>,
+    /// See above.
+    pub missed: u64,
     /// How hard its piston grips the bore, 0 to 1, and whether its bearings have ever seized.
     pub harm: (f64, bool),
 }
@@ -107,6 +120,8 @@ pub struct Mower {
     lit: bool,
     /// How much longer its cord comes, s.
     cord: f64,
+    /// The sparks that had failed as it was last pulled.
+    missed: u64,
     time: f64,
     reading: MowerReading,
 }
@@ -121,7 +136,9 @@ impl Mower {
     /// It standing cold on short grass. `None` if its engine cannot be built.
     #[must_use]
     pub fn new() -> Option<Self> {
-        let engine = Engine::new(spec()?, 0.4, 101_325.0, SUMMER, SUMMER).ok()?;
+        let mut engine = Engine::new(spec()?, 0.4, 101_325.0, SUMMER, SUMMER).ok()?;
+        engine.fit_ignition(Source::Magneto { half: MAGNET });
+        engine.lighting.iter_mut().flat_map(|l| &mut l.plugs).for_each(|p| p.range = HOT);
         let summer = Kelvin::new(SUMMER)?;
         Some(Self {
             engine,
@@ -130,6 +147,7 @@ impl Mower {
             grass: 0.0,
             lit: false,
             cord: 0.0,
+            missed: 0,
             time: 0.0,
             reading: MowerReading::default(),
         })
@@ -145,6 +163,28 @@ impl Mower {
     pub fn pull(&mut self) {
         self.lit = !self.lit;
         self.cord = if self.lit { PULL.1 } else { 0.0 };
+        self.missed = self.failed();
+    }
+
+    /// The sparks that have not jumped.
+    fn failed(&self) -> u64 {
+        self.engine.lighting.as_ref().map_or(0, |l| l.sparks[0] - l.sparks[1])
+    }
+
+    /// Hoses it down, lead and all.
+    pub fn soak(&mut self) {
+        if let Some(p) = self.engine.lighting.as_mut().and_then(|l| l.plugs.first_mut()) {
+            p.wet = 1.0;
+        }
+    }
+
+    /// Puts a plug in it that has done three hundred hours, or if it has a worn one, a new one; says whether it is the old one.
+    pub fn swap_plug(&mut self) -> bool {
+        let Some(p) = self.engine.lighting.as_mut().and_then(|l| l.plugs.first_mut()) else { return false };
+        let old = p.gap < 0.9e-3 && p.soot < 0.5e-6;
+        let (gap, soot) = if old { OLD } else { (0.8e-3, 0.0) };
+        *p = Plug { soot, wet: p.wet, range: p.range, ..Plug::new(gap, p.nose) };
+        old
     }
 
     /// Whether its handle is held.
@@ -227,6 +267,8 @@ impl Mower {
             air: [1e3 * flow.value() / density, leaves.value() - 273.15, fan * omega],
             matted: self.cooling.faults.screen,
             oil: out.oil_pressure / 1e5,
+            plug: self.engine.lighting.as_ref().and_then(|l| l.plugs.first().copied()),
+            missed: self.failed() - self.missed,
             harm: (self.engine.grip, self.reading.harm.1 || self.engine.bearings.seized()),
         };
     }

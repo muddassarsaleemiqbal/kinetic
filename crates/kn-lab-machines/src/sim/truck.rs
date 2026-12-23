@@ -63,6 +63,14 @@ pub(super) fn act_car(act: Act, c: &mut CarRig, note: &mut String) {
         Act::Open => "the air conditioning is off",
         Act::Glow if c.hole() => "a stone has holed its condenser",
         Act::Glow => "a new condenser and a fresh charge",
+        Act::Unplug => {
+            c.puddle();
+            "through a deep puddle: two of its plugs' leads are wet"
+        }
+        Act::Weaken if c.wear_plugs() => "its plugs are 60 000 km past their change",
+        Act::Weaken => "new plugs",
+        Act::Soak if c.perish() => "a hose behind its throttle has perished",
+        Act::Soak => "a new hose",
         _ => return,
     };
     word.clone_into(note);

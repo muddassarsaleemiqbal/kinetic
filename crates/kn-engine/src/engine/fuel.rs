@@ -6,6 +6,7 @@ use kn_math::det;
 
 use super::cylinder::{Cylinder, Finished};
 use super::io::Inputs;
+use super::lighting::Due;
 use super::step::{EARLIEST, Engine};
 use crate::combustion::{Burn, SPRAY, TDC, diesel_delay};
 use crate::exhaust::formation::OIL_MIST;
@@ -20,6 +21,8 @@ const COMBUSTION: f64 = 0.985;
 const DRIBBLE: [f64; 3] = [0.6, 0.15, 6.0];
 /// The leanest mixture a spark lights, by `λ` (Heywood 2018, §9.4: a spark engine's lean limit is about 1.3 to 1.5).
 const LEANEST: f64 = 1.45;
+/// How much fuel over what it meters an ECU's oxygen sensor may have it add (the usual long and short trims' limit together).
+const TRIMS: f64 = 0.25;
 /// The least crank speed the ECU injects at, rad/s (60 rpm).
 const CRANKING: f64 = 60.0 * PI / 30.0;
 /// Diesel's heat of vaporisation, J/kg (about 250 kJ/kg; Heywood 2018, Table D.4).
@@ -32,8 +35,9 @@ const LIQUID: f64 = 2100.0;
 const BOILING: f64 = 545.0;
 
 impl Engine {
-    /// The fuel decision for cylinder `c`: the charge's fuel and burn, then the cycle's integration.
-    pub(super) fn fuel(&mut self, c: &mut Cylinder, i: &Inputs) -> Finished {
+    /// The fuel decision for cylinder `c`, the layout's `k`th: the charge's fuel and burn, then the cycle's integration.
+    pub(super) fn fuel(&mut self, c: &mut Cylinder, i: &Inputs, k: usize) -> Finished {
+        let mut lighting = self.lighting.take();
         let s = &self.spec;
         // The dry air in the charge: water vapour displaces its own share of the pressure and burns nothing.
         let air = c.closed.m_ivc * (1.0 - self.air.x_egr) * (1.0 - i.vapour.clamp(0.0, 1.0));
@@ -60,10 +64,19 @@ impl Engine {
                 (asked, m, if lit { Burn::Diesel { soi, duration, aid, cooling } } else { Burn::None })
             }
             Ignition::Spark { ron } => {
-                let asked = if on { air / (s.fuel.stoich * s.spark.lambda) * injector } else { 0.0 };
+                let metered = self.metered(i.intake_leak);
+                let asked = if on { metered * air / (s.fuel.stoich * s.spark.lambda) * injector } else { 0.0 };
                 let m = asked * supply;
                 let fires = m > 0.0 && c.condition.spark && air < m * s.fuel.stoich * LEANEST;
                 let spark = -(s.spark.advance - self.retard);
+                let volume = self.table.volume.first().copied().unwrap_or(1.0);
+                let charge = [c.closed.p_ivc, c.closed.t_ivc, volume, spark];
+                let due = Due { spec: s, omega: i.omega, charge };
+                let (jumps, early) = match &mut lighting {
+                    Some(l) if fires => l.fires(k, &due),
+                    _ => (fires, 0.0),
+                };
+                let (fires, spark) = (fires && jumps, spark - early);
                 (asked, m, if fires { Burn::Spark { spark, duration: s.spark.duration, ron } } else { Burn::None })
             }
         };
@@ -77,10 +90,26 @@ impl Engine {
         let mut f =
             c.fuel(&self.table, cycle, burn, (mass, chemical, available), &env, self.air.p_exhaust, self.air.p_intake);
         f.leaked = c.condition.shares(s.leak * s.geometry.bore);
+        if let Some(l) = &mut lighting {
+            let lasted = self.table.period / i.omega.max(CRANKING);
+            l.worked(k, &f, (lambda, lasted), (c.wall, i.t_coolant - i.t_ambient), self.spec.geometry.bore);
+        }
+        self.lighting = lighting;
         self.lambda = lambda;
         self.last_fuel = mass;
         self.asked = asked;
         f
+    }
+
+    /// The share of its air that a petrol engine gives fuel to with a hole of `leak`, m², behind its throttle: what comes by the
+    /// throttle, where its jet or its meter sees it. An engine with an ECU smells the oxygen left over and gives up to a quarter more.
+    fn metered(&self, leak: f64) -> f64 {
+        let (leak, by) = (leak.max(0.0), self.spec.air.passes(self.rack));
+        if leak <= 0.0 {
+            return 1.0;
+        }
+        let share = by / (by + leak);
+        if self.spec.spark.knock_control { (share * (1.0 + TRIMS)).min(1.0) } else { share }
     }
 
     /// The ECU's start of injection: its aimed start of combustion less the delay it estimates at the motored TDC

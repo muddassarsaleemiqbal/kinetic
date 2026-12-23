@@ -422,7 +422,9 @@ pub(crate) fn lines(lab: &Lab) -> Vec<(String, Tone)> {
         Rig::Troubled(_) => {
             "Tab station  Enter key  - = brake  Up Down trouble  J make it happen  F intake flap  T faster"
         }
-        Rig::Mower(_) => "Tab station  Enter cord or let go  - = grass  J mat or wipe the screen  F shroud  T faster",
+        Rig::Mower(_) => {
+            "Tab station  Enter cord or let go  - = grass  J mat or wipe the screen  F shroud  U hose it down  K old or new plug  T faster"
+        }
         Rig::Mounted(_) => "Tab station  Enter key  T throttle  - = load  [ ] mounts  Up Down engine",
         Rig::Standby(_) => {
             "Tab station  Enter the mains out or back  - = what runs into the pit  U the panel off the UPS  K the set's tank dry"
@@ -459,7 +461,7 @@ pub(crate) fn lines(lab: &Lab) -> Vec<(String, Tone)> {
         }
         Rig::Car(_) => {
             "Tab station  Up Down gearbox  Enter park or drive  - = accelerator  [ ] hill  J brakes  B key  O cooler  \
-             G hole its condenser  N part its timing belt  X mend"
+             G hole its condenser  N part its timing belt  U a puddle  K worn plugs  L a perished hose  X mend"
         }
         Rig::Air(_) => {
             "Tab station  Enter start or stop  - = breakers  P do the nut up  J undo it  U the wrench's other hose  \

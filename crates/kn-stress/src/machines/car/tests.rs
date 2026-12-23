@@ -184,3 +184,40 @@ fn its_cooler_works_until_its_gas_is_gone() {
     assert!(!left.engaged && left.charge < cooler.charge * 0.3, "{left:?}");
     assert!(holed.within.air.to_celsius() > cooled.within.air.to_celsius() + 10.0, "{holed:?}");
 }
+
+/// Wet leads on two of its four: at idle, where little is squeezed, they still fire; floored they miss, and it pulls half as hard until they
+/// have dried off its warm engine. Plugs worn to 1.8 mm ask half as much again, and a sound coil has it yet. A hose perished behind its throttle lets
+/// in more than its computer may make up for: its idle goes out, falls, catches as the throttle opens after it, and goes out again; it pulls as before.
+#[test]
+fn wet_leads_worn_plugs_and_a_perished_hose() {
+    let floored = |ready: fn(&mut CarRig)| {
+        let mut c = car(Gearing::Automatic);
+        ready(&mut c);
+        c.run(5.0);
+        let idling = c.reading();
+        // How many of its idle's charges are too lean to light, and the least it turns at.
+        let mut hunts = [0.0_f64, f64::INFINITY];
+        for _ in 0..400 {
+            c.run(0.01);
+            let r = c.reading();
+            hunts = [hunts[0] + f64::from(u8::from(r.misfires.lambda > 1.45)) / 400.0, hunts[1].min(r.rpm.0)];
+        }
+        c.shift(Lever::Drive);
+        c.accelerate(1.0);
+        c.run(8.0);
+        let r = c.reading();
+        println!("idle {hunts:.2?} {:.2?}\n  floored {:.0} km/h {:.2?}", idling.misfires, r.road, r.misfires);
+        (idling, r, hunts)
+    };
+    let (idle, sound, steady) = floored(|_| ());
+    assert!(idle.misfires.share < 1e-3 && sound.misfires.share < 1e-3 && (700.0..1_000.0).contains(&idle.rpm.0));
+    let (idle, wet, _) = floored(CarRig::puddle);
+    assert!(idle.misfires.share < 0.05 && (0.35..0.55).contains(&wet.misfires.share), "{wet:?}");
+    assert!(wet.road < 0.8 * sound.road, "{} of {}", wet.road, sound.road);
+    let (_, worn, _) = floored(|c| assert!(c.wear_plugs()));
+    let asks = worn.misfires.spark[0] / sound.misfires.spark[0];
+    assert!(worn.misfires.share < 0.02 && (1.3..1.8).contains(&asks), "{asks}");
+    let (_, leaks, hunting) = floored(|c| assert!(c.perish()));
+    assert!(steady[0] == 0.0 && (0.1..0.9).contains(&hunting[0]) && hunting[1] > 500.0, "{steady:?} {hunting:?}");
+    assert!((leaks.road / sound.road - 1.0).abs() < 0.1, "{} of {}", leaks.road, sound.road);
+}

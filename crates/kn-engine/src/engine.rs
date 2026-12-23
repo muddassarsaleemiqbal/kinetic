@@ -24,6 +24,9 @@ mod genset;
 mod io;
 #[cfg(test)]
 mod knock;
+mod lighting;
+#[cfg(test)]
+mod lit;
 #[cfg(test)]
 pub(crate) mod rig;
 #[cfg(test)]
@@ -44,6 +47,7 @@ pub use boost::Boost;
 pub use cam_drive::CamBelt;
 pub use condition::Condition;
 pub use io::{Books, Inputs, Outputs};
+pub use lighting::{Lighting, Plug, Source};
 pub use slow::{Flap, Release, Slowing};
 pub use spec::{EngineSpec, Injection, Spark, Thermal};
 pub use step::Engine;

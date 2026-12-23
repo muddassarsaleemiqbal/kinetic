@@ -218,3 +218,32 @@ fn a_turbocharger_lives_by_its_oil() {
     assert!(hottest > ran + 100.0 && (0.003..0.03).contains(&worn), "{ran} {hottest} {worn}");
     assert!(cooler < hottest - 50.0 && spared < 0.2 * worn, "{cooler} {spared}");
 }
+
+/// Air that comes in behind the throttle gets no fuel. At idle, where the throttle lets by a tenth of a square centimetre, a hole of
+/// 3 mm² is a quarter of it: an ECU makes that up, and a carburettor's mixture goes from 0.87 to 1.13; with the more air
+/// either idles faster. One of 20 mm² is past both, and nothing lights. At full throttle neither is felt.
+#[test]
+fn a_leak_behind_the_throttle_leans_the_idle_out() {
+    let on = |control: bool, demand: f64, leak: f64| {
+        let mut spec = petrol(95.0, 22.0, control, 1.6e5);
+        spec.spark.lambda = if control { 1.0 } else { 0.87 };
+        let (m, e) = held(spec, if demand > 0.5 { 3_000.0 } else { 900.0 }, demand, move |_, i| i.intake_leak = leak);
+        println!(
+            "control {control}, {demand}, {:.0} mm²: λ {:.2}, {:.1} N·m, {:.2e} kg/s",
+            leak * 1e6,
+            e.lambda,
+            m.torque,
+            m.fuel
+        );
+        (e.lambda, m.torque)
+    };
+    let sound = on(false, 0.0, 0.0);
+    let (lean, less) = on(false, 0.0, 3e-6);
+    assert!((sound.0 - 0.87).abs() < 0.01 && (lean / 0.87 - 1.3).abs() < 0.01, "{lean}");
+    let (trimmed, _) = on(true, 0.0, 3e-6);
+    assert!((trimmed - 1.04).abs() < 0.01, "{trimmed}");
+    let (ecu, dead) = on(true, 0.0, 2e-5);
+    assert!((ecu - 2.4).abs() < 0.05 && dead < less && dead < on(true, 0.0, 0.0).1 - 5.0, "{ecu} {dead}");
+    let (full, holed) = (on(false, 1.0, 0.0), on(false, 1.0, 2e-5));
+    assert!((holed.1 / full.1 - 1.0).abs() < 0.03, "{holed:?} {full:?}");
+}

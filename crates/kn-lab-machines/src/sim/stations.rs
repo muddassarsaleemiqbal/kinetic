@@ -360,6 +360,16 @@ impl Lab {
                 m.shroud();
                 false
             }
+            (Act::Unplug, Rig::Mower(m)) => {
+                m.soak();
+                "hosed down, lead and all: it dries as it stands warm".clone_into(&mut self.note);
+                false
+            }
+            (Act::Weaken, Rig::Mower(m)) => {
+                let word = if m.swap_plug() { "a sooted plug, three hundred hours old" } else { "a new plug" };
+                word.clone_into(&mut self.note);
+                false
+            }
             (Act::LoadDown | Act::LoadUp, Rig::Mower(m)) => {
                 m.meet(m.grass() + if act == Act::LoadUp { GRASS } else { -GRASS });
                 false
