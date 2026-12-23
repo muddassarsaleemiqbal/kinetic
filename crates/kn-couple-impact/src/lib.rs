@@ -12,7 +12,8 @@
 //!   real element of its network.
 //! - [`panel`]: a panel on a box body's face, dented by the blows the world's contacts give it, its dents and holes the
 //!   body's collision shape.
-//! - [`closure`]: a hinged door's latch, which bursts past its strength, and the racked frame that jams it.
+//! - [`closure`]: a hinged door's latch, which bursts past its strength, the handle that lifts it, the seals it shuts
+//!   against, and the racked frame that jams it.
 //! - [`breach`]: what lets the water into a hull: torn sheets, broken panes, doors and hatches as far as they stand open.
 //! - [`racked`]: a window's frame leaning and winding with the parts its corners are on, until its pane breaks.
 //!

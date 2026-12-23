@@ -6,8 +6,12 @@
 //!   hinges and the striker share it, so half of that is counted on the striker.
 //! - **The frame's pinch** is a dry friction on the hinge, [`Opening::drag`] at the latch's edge, for as long as the edge is
 //!   in the frame. A hand, a pry bar or a rescue spreader has to pull past it.
+//! - **The seals** ([`Closure::seal`]) are a one-sided spring that pushes the door out over their last millimetres. A door
+//!   swung shut has to bring their work with it: one that comes too slowly stops on the safety catch, ajar.
+//! - **The handle** ([`Lever`]) is a body of its own on the door, with its spring, and lifts the latch where it is turned far
+//!   enough, whoever or whatever turns it.
 
-use kn_impact::{Catch, Latch, Opening};
+use kn_impact::{Catch, Latch, Opening, Seal};
 use kn_math::DVec3;
 use kn_physics::{BodyId, ExternalKind, ExternalRowId, JointError, JointId, JointMotion, RowSide, World};
 use kn_units::{Meters, Newtons, Radians};
@@ -19,6 +23,10 @@ const STIFF: (f64, f64) = (3.0e6, 8.0e3);
 const MOST: f64 = 1.0e5;
 /// How near shut a door has to swing for its latch to catch, rad.
 const SHUT: f64 = 1.0e-3;
+
+mod lever;
+
+pub use lever::{Fit, Lever};
 
 /// A hinged door, its latch and its opening.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -39,10 +47,15 @@ pub struct Closure {
     pub load: [Newtons; 2],
     /// Whether the handle is held, which lets go of the striker.
     pub handle: bool,
-    /// Whether the latch is on the striker.
-    caught: bool,
+    /// The handle that does so, where the door has one of its own: it then sets [`Self::handle`].
+    pub lever: Option<Lever>,
+    /// What pushes it out as it shuts.
+    pub seal: Option<Seal>,
+    /// The catch that is on the striker now, none while the door stands open; [`Self::latch`]'s is the best it still has.
+    pub on: Catch,
     held: Option<ExternalRowId>,
     rub: Option<ExternalRowId>,
+    pushed: Option<ExternalRowId>,
 }
 
 impl Closure {
@@ -54,7 +67,22 @@ impl Closure {
         // The safety catch stands it ajar by about 6 mm at its edge (estimated from cars' doors).
         let ajar = Radians::new(6e-3 / opening.door[0].value().max(1e-3));
         let load = [Newtons::new(0.0); 2];
-        Self { vehicle, hinge, latch, opening, ajar, corners, load, handle: false, caught: true, held: None, rub: None }
+        Self {
+            vehicle,
+            hinge,
+            latch,
+            opening,
+            ajar,
+            corners,
+            load,
+            handle: false,
+            lever: None,
+            seal: None,
+            on: latch.catch,
+            held: None,
+            rub: None,
+            pushed: None,
+        }
     }
 
     /// Shears its frame: its head `by` along towards the latch, its height kept.
@@ -90,13 +118,42 @@ impl Closure {
         let across = self.held.and_then(|row| world.external_row_force(row)).unwrap_or(0.0) / width;
         let along = self.along(world);
         self.load = [Newtons::new(0.5 * along), Newtons::new(across.abs())];
-        let _ = self.latch.pull(self.load[0], self.load[1]);
+        let mut now = Latch { catch: self.on, ..self.latch };
+        if now.pull(self.load[0], self.load[1]) {
+            self.on = now.catch;
+            self.latch.catch = now.catch;
+        }
+        if let Some(lever) = &mut self.lever {
+            self.handle = lever.prepare(world, Newtons::new(across))?;
+        }
         let swung = self.swung(world).value();
-        // A latch that is whole catches the striker again when the door is shut on it.
-        self.caught = !self.handle && self.latch.catch != Catch::Open && (self.caught || swung < SHUT);
+        self.on = self.catches(swung);
         self.hold(world, swung, width)?;
+        if let Some(seal) = self.seal {
+            let (push, depth) = (seal.push.value(), seal.depth.value());
+            let kind = ExternalKind::Compliant {
+                stiffness: push / depth * width * width,
+                damping: 0.0,
+                position: swung - depth / width,
+                least: 0.0,
+                most: 2.0 * push * width,
+            };
+            Self::set(world, &mut self.pushed, self.hinge, kind)?;
+        }
         let cap = self.opening.drag(self.corners, Radians::new(swung)).value() * width;
         Self::set(world, &mut self.rub, self.hinge, ExternalKind::Bounded { cap, slope: 0.0, rate: 0.0 })
+    }
+
+    /// The catch on the striker with the door open by `swung`: a claw that is whole takes hold of it again as the door is shut
+    /// on it, the safety catch on the way in and the full one at the end.
+    fn catches(&self, swung: f64) -> Catch {
+        match (self.on, self.latch.catch) {
+            _ if self.handle => Catch::Open,
+            (_, Catch::Open) => Catch::Open,
+            (_, Catch::Full) if swung < SHUT => Catch::Full,
+            (Catch::Open, _) if swung < self.ajar.value() => Catch::Safety,
+            (on, _) => on,
+        }
     }
 
     /// What the hinge carries along the vehicle, N.
@@ -110,13 +167,13 @@ impl Closure {
 
     /// The latch's spring for the next step, none while it is off the striker.
     fn hold(&mut self, world: &mut World, swung: f64, width: f64) -> Result<(), JointError> {
-        if !self.caught {
+        if self.on == Catch::Open {
             if let Some(row) = self.held.take() {
                 world.remove_external_row(row);
             }
             return Ok(());
         }
-        let at = if self.latch.catch == Catch::Full { 0.0 } else { self.ajar.value() };
+        let at = if self.on == Catch::Full { 0.0 } else { self.ajar.value() };
         let (k, c) = (STIFF.0 * width * width, STIFF.1 * width * width);
         // It holds the door in; its seal and stop hold it out, which the hinge's limit does.
         let kind =

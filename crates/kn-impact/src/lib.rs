@@ -4,6 +4,7 @@
 //! - [`bay`]: a plate between its frames under a pressure spread over it, a slam's, by its own stretch (Jones).
 //! - [`breaking`]: a breaker's point driven into concrete blow by blow, till a crack reaches the edge.
 //! - [`closure`]: a door's latch, and the racked frame that jams it.
+//! - [`handle`]: a door's pull handle, and the seals that push a shut door out.
 //! - [`crush`]: a thin-walled tube folding progressively along its axis, its mean force and stroke (Wierzbicki and
 //!   Abramowicz; Abramowicz and Jones), stronger at speed by Cowper and Symonds's law.
 //! - [`dent`]: a panel's dent from the plastic work put into it, by its yield lines and membrane stretch, its tearing
@@ -23,6 +24,7 @@ pub mod closure;
 pub mod crush;
 pub mod dent;
 pub mod glazing;
+pub mod handle;
 pub mod splitting;
 
 pub use breaking::{Bite, Breaking, Point};
@@ -31,4 +33,5 @@ pub use closure::{Catch, Latch, Opening};
 pub use crush::{RateLaw, Tube};
 pub use dent::{Character, Dent, Panel, Punch};
 pub use glazing::{Glazing, Kind, Pane, Rebate};
+pub use handle::{Handle, Seal};
 pub use splitting::{Log, Wood};
