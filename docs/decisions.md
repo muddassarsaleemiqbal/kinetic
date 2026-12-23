@@ -28863,3 +28863,31 @@ at one speed, 64 km/h for a truck's 27 Hz, 5 mrad against the 0.3 an eye tells, 
 - **Where.** Machines lab, bench 4, the truck, `M` for its clamps; drawn 20 times over, as an engine on its mounts is.
 
 **Left.** The engine's and the propeller shaft's shake of the cab, which no cab here has; the mirror folding when it is struck.
+
+## 1047. The networks lab takes every key too (`kn_lab_networks::scenes`)
+
+**What.** §1044's sweep in the networks lab: each of the four benches is built in a world of its own, run for a
+quarter of a second, then handed every key a hand might find, letters, digits and the few others, whether the bench
+uses that key or not. After each one it must still step, still fill its panel with something to read, and show no
+number that is not a number, in its panel or in what its conductors show in the flow view.
+
+**Why every key, not only its own.** A bench's own keys are pressed by its own tests. What nobody presses is the
+key the bench does not use, and that is where a stray match arm or an unguarded index would sit. It costs a fifth of
+a second to press them all.
+
+**What it found.** Nothing, on any of the four. The guard stands for the next change.
+
+## 1048. Two more numbers read from their own sources (issue #113)
+
+**IEC 60034-1's temperature rises.** The machines' winding limits of 80 K for thermal class 130 (B) and 105 K for
+class 155 (F), by the resistance method, are what the standard's own Table 7 gives. I read them in a public copy of
+IEC 60034-1:2010, not in a reprint, so that line of #113 is settled: the code already had both.
+
+**The class 10 overload relay.** Its fit is not a recalled number but a choice, and `kn_net_ac::contactor` already
+says so: `k` = 1.12 and `τ` = 286 s put the trip at 586 s at 1.2 `I_r`, 233 s at 1.5 and 7.0 s at 7.2, inside trip
+class 10's limits. A maker's own page confirms the bound that matters, under 10 s at 7.2 times the setting. The
+standard's lower bound of 4 s is in its Table 2, which I could not read free; our 7.0 s sits well inside it either
+way.
+
+**What is left of #113** is mostly honest class estimates, which are marked as such, and a handful of constants from
+papers behind paywalls. §1046's Woschni exponent is the one worth money.

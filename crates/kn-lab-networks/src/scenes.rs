@@ -17,3 +17,6 @@ type Builder = fn(&mut Kit) -> Option<Box<dyn Bench>>;
 
 /// Each bench's builder, in order along x.
 pub(super) const ALL: [Builder; 4] = [dc::build, ac::build, hydraulic::build, thermal::build];
+
+#[cfg(test)]
+mod tests;
