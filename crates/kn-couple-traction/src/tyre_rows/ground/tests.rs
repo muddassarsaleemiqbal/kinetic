@@ -387,6 +387,37 @@ fn a_spinning_tyre_digs_itself_in() {
     assert!(pulls > rolls && pulls < 1.12 * rolls, "{pulls} for {rolls}");
 }
 
+/// A rut pressed by a plane that stands on end, as beside a pit, has no cell lower than the wheel's own round reaches: a wheel of radius `r`
+/// whose hub is `h` up comes down to `h − √(r² − x²)` over a cell `x` ahead of it (decisions §1053).
+#[test]
+fn a_wheel_presses_no_cell_lower_than_its_round() {
+    let mut w = World::new(Settings::default());
+    let size = Generated::from(&Designation::parse("LT265/75R16 123S").unwrap(), None).unwrap();
+    let round = size.free.value();
+    let hub = DVec3::new(0.0, round - 0.05, 0.5);
+    let base = w.add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::splat(0.2)), Material::STEEL, Pose::IDENTITY)).unwrap();
+    let wheel = body(&mut w, WHEEL, Pose::at(hub));
+    let joint = JointDesc::new(JointKind::Hinge { limits: None }, hub, DVec3::ZERO, DVec3::Z);
+    let joint = w.add_joint(base, wheel, &joint).unwrap();
+    let tyre = GroundTyre::new(&mut w, (wheel, joint, 1), DVec3::Z, size, Pascals::from_bar(3.5)).unwrap();
+    // A wall five high for each along, falling away ahead.
+    let cell = |x| CellPos::new(x, 4);
+    let wall = |x: i32| -125_000 * x / 8;
+    let press = |x: i32| Edit::Press {
+        cell: cell(i64::from(x)),
+        floor: i64::from(wall(x)),
+        pressure: Pascals::new(2e5),
+        berms: [cell(0); 2],
+        right: 0,
+    };
+    for (x, edit) in (-1..=2).zip(tyre.under_it(&w, [1.0, 0.0, 0.0], (-1..=2).map(press).collect())) {
+        let Edit::Press { floor, .. } = edit else { panic!("{edit:?}") };
+        let off = 0.125 * (f64::from(x) + 0.5);
+        let by_hand = (hub.y - libm::sqrt(round * round - off * off)).max(f64::from(wall(x)) * 4e-5);
+        assert!((floor as f64 * 4e-5 - by_hand).abs() < 5e-5, "{floor} at {x}: {by_hand} m");
+    }
+}
+
 /// A wheel leaning 10° leaves a rut whose floor leans with it, by hand as far as two springs in a line share the lean: the
 /// carcass's, `W / δ_c`, against the loam's at the depth pressed, `n k z^(n − 1) b l`. One that stands upright leaves it level.
 #[test]

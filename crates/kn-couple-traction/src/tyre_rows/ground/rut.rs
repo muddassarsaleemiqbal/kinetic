@@ -3,7 +3,7 @@
 use kn_math::DVec3;
 use kn_physics::World;
 use kn_terrain::{
-    Commit, Edit, floor_units, plane_rut_edits, remembered_each, rolled_edits, standing, within_capacity,
+    Commit, Edit, cell_middle, floor_units, plane_rut_edits, remembered_each, rolled_edits, standing, within_capacity,
 };
 use kn_terrain_contact::{PatchCommit, SurfaceClass};
 use kn_terrain_world::{PRESSURE_HIGH, UNIT, World as Ground};
@@ -124,10 +124,10 @@ impl GroundTyre {
         let highest = standing(&found.query, &found.sample, Meters::new(floor), tilt).value();
         let mut edits = Vec::new();
         if road - floor >= UNIT.value() || highest >= UNIT.value() {
-            edits = self.left(ground, (&found, floors), (floor, give, length), yielded);
+            edits = self.left((Some(world), ground), (&found, floors), (floor, give, length), yielded);
         }
         if dug > 0.0 {
-            let deeper = self.left(ground, (&found, floors), (floor - dug, give + dug, length), true);
+            let deeper = self.left((Some(world), ground), (&found, floors), (floor - dug, give + dug, length), true);
             if let Some(out) = self.slipping(world, &found).throws(DVec3::from_array(found.query.forward)) {
                 // The soil comes off the tread as it rises behind the wheel, the wheel's radius out.
                 let end = DVec3::from_array(found.query.centre.map(Meters::value)).dot(out) + size.free.value();
@@ -142,11 +142,13 @@ impl GroundTyre {
     /// The rut it goes on leaving in the softer soil beside a packed lip it climbs: down to the floor it stood on there, as far as its ground
     /// pressure presses that soil, for the lip bears the rest of its load, and nothing of the lip itself, too hard for how it `presses`. Pressed to
     /// that floor however deep, a tractor's rear tyre that had come through the hole its front one stood in left a trench beside the front
-    /// one's rut from there on, and rode on the rut's edge for good (decisions §1057).
+    /// one's rut from there on, and rode on the rut's edge for good (decisions §1057). That pressure is what bounds it, and not the wheel's round
+    /// ([`Self::under_it`]): the wheel already rides up on the lip, and what it left beside it at the height of its round it fell onto.
     fn pressed_beside(&mut self, ground: &Ground, found: &Found, presses: Presses) -> Vec<Edit> {
         self.stood = None;
         let road = found.plane.road;
-        let mut edits = self.left(ground, (found, road.normal), (road.point.y, 0.0, found.query.length.value()), false);
+        let mut edits =
+            self.left((None, ground), (found, road.normal), (road.point.y, 0.0, found.query.length.value()), false);
         edits.retain(
             |edit| !matches!(edit, Edit::Press { cell, .. } if presses.lip(ground, *cell, road.point.y).is_some()),
         );
@@ -176,11 +178,29 @@ impl GroundTyre {
         (n + across * (camber.clamp(-STEEPEST, STEEPEST) * share)).normalize()
     }
 
+    /// A rut's `edits` with no cell pressed lower than the wheel's own round reaches over it. The patch's plane is the ground's own slope there:
+    /// beside a pit it may stand on end, and pressed as it stood it put cells a metre and more under the tyre (decisions §1053).
+    pub(super) fn under_it(&self, world: &World, forward: [f64; 3], mut edits: Vec<Edit>) -> Vec<Edit> {
+        let Some(pose) = world.pose(self.tyre.wheel) else { return edits };
+        let (ahead, axle, size) = (DVec3::from_array(forward), pose.rotation * self.tyre.axle, self.tyre.size);
+        let round = size.free.value();
+        // Its shoulder, where it leans.
+        let hub = pose.position.y - 0.5 * size.width.value() * axle.y.abs();
+        for edit in &mut edits {
+            if let Edit::Press { cell, floor, .. } = edit {
+                let off = (cell_middle(*cell) - pose.position).dot(ahead);
+                let low = hub - libm::sqrt((round * round - off * off).max(0.0));
+                *floor = (*floor).max(floor_units(low));
+            }
+        }
+        edits
+    }
+
     /// The rut under its patch, `length` long, on a `floor` it pressed by `give` for good: no deeper than the soil's
-    /// bearing capacity reaches unless it `yielded` or was dug.
+    /// bearing capacity reaches unless it `yielded` or was dug, and with its `world` no lower than the wheel's round there.
     fn left(
         &self,
-        ground: &Ground,
+        (world, ground): (Option<&World>, &Ground),
         (found, floors): (&Found, DVec3),
         (floor, give, length): (f64, f64, f64),
         yielded: bool,
@@ -205,7 +225,10 @@ impl GroundTyre {
             slip_displacement: [Meters::new(0.0); 2],
             lateral_berm_bias: 0.0,
         };
-        let edits = plane_rut_edits(&commit, floors.to_array());
+        let mut edits = plane_rut_edits(&commit, floors.to_array());
+        if let Some(world) = world {
+            edits = self.under_it(world, q.forward, edits);
+        }
         let edits = if yielded { edits } else { within_capacity(ground, edits, width, most) };
         remembered_each(ground, edits, width, PRESSURE_HIGH)
     }

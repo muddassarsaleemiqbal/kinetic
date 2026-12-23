@@ -30262,3 +30262,12 @@ lip. Asked at the pressure on the flat, where such a rut gives nothing, every ru
 **Effect.** A loader's 4.5 turns from lock to lock; the arms wait while the frames fold.
 
 **Tests.** `kn-net-fluid`'s `tests/oil/steering.rs`.
+
+## 1053. A wheel presses the ground no lower than its own round (`tyres.md` §5.2) (2026-12-23)
+
+**The fault.** A tyre's rut is pressed as a plane through its patch, which leans as the ground under it does. Where a loader's front wheels spun at the foot of a gravel pile that plane stood nearly on end beside the hole they had dug, and pressed as it
+stood it put cells metres below the tyre. The wheels fell in after them.
+
+**Decision.** No cell is pressed below the wheel's own circle over it, `h − √(r² − x²)`, let down at the shoulder where the wheel leans.
+
+**Test.** `a_wheel_presses_no_cell_lower_than_its_round`.

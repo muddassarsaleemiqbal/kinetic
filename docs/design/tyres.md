@@ -430,6 +430,8 @@ spacing. `PatchQuery` therefore also returns the road's edge geometry from the w
 *As built* (`decisions.md` §746): in the world a face is told from a slope by the cells beside it, and stands on their border.
 A kerb slid into sideways bears on the tyre's side and can trip the car (§747). The lip of soil packed harder than the tyre
 presses it, a rolled lift or a frozen rut's edge, is climbed the same way (§943).
+A rut's floor is a plane through the patch, but no cell is pressed below the wheel's own round over it: beside a pit that plane stands on end
+(§1053).
 
 ### 5.2 Soft ground through the terrain seam
 
