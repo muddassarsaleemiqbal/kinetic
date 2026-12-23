@@ -266,8 +266,8 @@ impl Person {
         Some(posture)
     }
 
-    /// How hard the hand `segment` is pushed up by what it lies on, N.
-    fn pushed_up(&self, world: &World, segment: Segment) -> f64 {
+    /// How hard `segment` is pushed up by what it lies on, N.
+    pub(crate) fn pushed_up(&self, world: &World, segment: Segment) -> f64 {
         let mut touches = Vec::new();
         if let Some(b) = self.body(segment) {
             world.touches(b, &mut touches);

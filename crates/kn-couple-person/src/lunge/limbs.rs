@@ -22,6 +22,9 @@ const PRESS: f64 = 0.02;
 const PRESSING: f64 = 0.1;
 /// The same press for the foot stepping up under the body, m (estimate, §539).
 const REACHED: f64 = 0.03;
+/// The load under which a foot down in a standing step is held by its ankle, N (tried, §958): fed the torque meant for a loaded one, it spun on
+/// its toe.
+const LIGHT: f64 = 40.0;
 /// How far over a step's nose the foot is held until its heel is past it, m (§468).
 const NOSE_CLEAR: f64 = 0.04;
 /// The heel's highest asked over the toes, rad: past it only as far as the foot already stands (estimate, §539), and
@@ -69,6 +72,10 @@ impl Person {
             let (force, at, moment) = shared.on(From::Sole(side), ankle);
             let at = at.unwrap_or(ankle - DVec3::Y * self.sole_plan().ankle.value());
             let toes = short.filter(|_| side != lunge.front);
+            // In a standing step the foot that has come down stays where it did.
+            let standing = lunge.kind == Kind::Shift;
+            let light = standing && toes.is_none() && self.pushed_up(world, leg.foot) < LIGHT;
+            let held = if standing && side == lunge.front { lunge.foot.with_y(ankle.y) } else { ankle };
             if let Some(slot) = posture.feet.get_mut(side) {
                 let twist = (moment - (at - ankle).cross(force)).y;
                 *slot = Some(Support { at, force, twist });
@@ -81,14 +88,18 @@ impl Person {
                 let last = torque.get_or_insert(moment);
                 let share = 1.0 - det::exp(-core::f64::consts::TAU * SMOOTHING * world.settings().step.value());
                 *last += (moment - *last) * share;
-                // On its toes the foot takes the ankle's torque itself.
-                if let (None, Some(slot)) = (toes, posture.ankle_torques.get_mut(side)) {
+                // On its toes the foot takes the ankle's torque itself; hardly loaded, its ankle holds it still.
+                if light {
+                    if let Some(o) = self.foot_offset(world, leg, self.landing_level(lunge, leg)) {
+                        posture.set(leg.ankle, o);
+                    }
+                } else if let (None, Some(slot)) = (toes, posture.ankle_torques.get_mut(side)) {
                     *slot = Some(*last);
                 }
             }
             let Some(hip) = self.anchor(world, leg.hip) else { continue };
             let hip = hip + (lunge.at - c).clamp_length_max(NEAREST);
-            let bend = self.bend_between(leg, hip, ankle).and_then(|b| self.bend_offsets_from(leg, b, pelvis));
+            let bend = self.bend_between(leg, hip, held).and_then(|b| self.bend_offsets_from(leg, b, pelvis));
             if let Some((h, n)) = bend {
                 posture.set(leg.hip, h);
                 posture.set(leg.knee, n);

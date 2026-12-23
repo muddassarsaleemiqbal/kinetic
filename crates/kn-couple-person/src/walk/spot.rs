@@ -39,8 +39,13 @@ const MIDDLE: f64 = 0.03;
 /// How near the heading both feet and the pelvis point once the person faces it, rad (estimates, §582).
 const FEET_FACING: f64 = 0.12;
 const PELVIS_FACING: f64 = 0.3;
+/// The same for a foot of a person who already stands facing that way, rad (estimate, §958): their feet can creep
+/// round by some degrees while they stand, and they don't step for that.
+const FEET_RESTING: f64 = 0.2;
 /// How near its place each foot stands once the person is there, m (estimate, §582).
 const PLACED: f64 = 0.04;
+/// How far to a side a place lies for the foot on that side to go first, m (estimate, §958).
+const ASIDE: f64 = 0.02;
 /// How far apart the feet may point, rad, before the one behind follows the other (estimate, §582).
 const APART: f64 = 0.1;
 
@@ -56,9 +61,9 @@ struct Left {
 }
 
 impl Left {
-    /// Whether nothing is left that a step would mend.
-    fn nothing(&self) -> bool {
-        self.feet.iter().all(|f| f.abs() < FEET_FACING)
+    /// Whether nothing is left that a step would mend, each foot facing within `facing` rad.
+    fn nothing(&self, facing: f64) -> bool {
+        self.feet.iter().all(|f| f.abs() < facing)
             && self.pelvis.abs() < PELVIS_FACING
             && self.ways.iter().all(|w| w.length() < PLACED)
     }
@@ -83,7 +88,9 @@ impl Person {
     #[must_use]
     pub fn stands_at(&self, world: &World, place: DVec3, heading: DVec3) -> bool {
         let toward = flat(heading).normalize_or(DVec3::X);
-        self.gait == Gait::Standing && self.walk.is_none() && self.left(world, toward, Some(place)).nothing()
+        self.gait == Gait::Standing
+            && self.walk.is_none()
+            && self.left(world, toward, Some(place)).nothing(self.enough(toward))
     }
 
     /// Whether the person is stepping on the spot.
@@ -105,8 +112,9 @@ impl Person {
             return None;
         }
         let left = self.left(world, asked, place);
+        let enough = self.enough(asked);
         match self.gait {
-            Gait::Standing if left.nothing() => {
+            Gait::Standing if left.nothing(enough) => {
                 // What is left the pelvis turns over the feet.
                 if left.pelvis.abs() > FACED {
                     return Some(self.face_middle(world, [0.0; 2], left.pelvis));
@@ -121,7 +129,7 @@ impl Person {
                 }
             }
             Gait::Lunging(l) if l.phase == Phase::Beside && l.stood > BETWEEN => {
-                if !left.nothing() {
+                if !left.nothing(enough) {
                     self.step_on_the_spot(world, asked, &left, ground);
                 } else if self.settled(world) {
                     self.gait = Gait::Standing;
@@ -138,6 +146,13 @@ impl Person {
             *f = left.pelvis + between(course, self.facing());
         }
         Some(self.face_middle(world, feet, left.pelvis))
+    }
+
+    /// How near the heading `asked` each foot has to face, rad: nearer for one still turning to it than for one who has
+    /// stood that way before.
+    fn enough(&self, asked: DVec3) -> f64 {
+        let stood = self.gait == Gait::Standing && self.course.is_some_and(|c| between(c, asked).abs() < FACED);
+        if stood { FEET_RESTING } else { FEET_FACING }
     }
 
     /// Whether the body stands still over the middle between its feet, for the standing law to take over.
@@ -174,7 +189,10 @@ impl Person {
         } else if (wl.length() - wr.length()).abs() > PLACED {
             (usize::from(wl.length() < wr.length()), onward)
         } else {
-            (usize::from((wl + wr).dot(DVec3::Y.cross(asked)) <= 0.0), onward)
+            let aside = 0.5 * (wl + wr).dot(DVec3::Y.cross(asked));
+            // Straight ahead either foot would do: the one the body leans away from, for a lean over a foot that lifts grows
+            // until it comes down (§958).
+            (usize::from(if aside.abs() > ASIDE { aside < 0.0 } else { self.leans_left(world) }), onward)
         };
         let course = DQuat::from_rotation_y(-to) * asked;
         // The turn first, then the way: a step does one or the other.
@@ -196,6 +214,12 @@ impl Person {
             self.course = Some(course);
             self.gait = Gait::Lunging(lunge);
         }
+    }
+
+    /// Whether the capture point stands to the left of the middle between the feet.
+    fn leans_left(&self, world: &World) -> bool {
+        let (xi, _) = self.whole_capture(world, self.ground_height(world, 0));
+        self.ankles(world).is_some_and(|mid| (xi - flat(mid)).dot(DVec3::Y.cross(self.facing())) > 0.0)
     }
 
     /// Whether the capture point stands over foot `side` or past it, away from the other foot.

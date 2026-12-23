@@ -1,7 +1,8 @@
 //! Turning, walking and on the spot (`docs/decisions.md` §582).
 
 use kn_math::{DQuat, DVec3};
-use kn_person_body::Segment;
+use kn_person_body::{Build, Joint, Layout, Segment};
+use kn_physics::{BodyDesc, Material, Pose, Settings, Shape, World};
 use kn_units::MetersPerSecond;
 
 use super::standing_on;
@@ -142,5 +143,48 @@ fn steps_to_a_place_near_by() {
         let miss = (person.ankles(&world).expect("ankles") - place).with_y(0.0).length();
         eprintln!("place ({x}, {z}) {turn}°: there at {there:?} s, {miss:.3} m off at the end, lowest {lowest:.2}");
         assert!(person.stands_at(&world, place, heading) && miss < 0.05 && lowest > 0.92, "({x}, {z}, {turn})");
+    }
+}
+
+/// Straight ahead and turned a little, up to 20°, they step to the place and stand there: every one of these fell once
+/// (`docs/decisions.md` §958).
+#[test]
+fn steps_to_a_place_while_turning() {
+    for (ahead, turn, friction) in [
+        (0.3145, 0.0766, 0.775),
+        (0.4888, 0.0743, 0.815),
+        (0.3787, 0.0763, 0.749),
+        (0.4809, 0.1016, 0.648),
+        (0.2791, 0.0905, 0.662),
+        (0.3485, 0.1332, 0.783),
+        (0.2445, 0.1472, 0.565),
+        (0.3418, -0.3027, 0.649),
+    ] {
+        let mut world = World::new(Settings::default());
+        let at = Pose { position: DVec3::ZERO, rotation: DQuat::from_rotation_y(turn) };
+        let mut person = Person::spawn(&mut world, Layout::standing(Build::REFERENCE), at, DVec3::Y, 1).expect("spawn");
+        let ankles = person.ankles(&world).expect("ankles");
+        let floor = ankles.y - person.layout().joint(Joint::AnkleLeft).expect("ankle").anchor.y;
+        let ground = Shape::cuboid(DVec3::new(20.0, 1.0, 20.0));
+        let material = Material { friction, ..Material::CONCRETE };
+        world.add_body(&BodyDesc::fixed(ground, material, Pose::at(DVec3::Y * (floor - 0.5)))).expect("floor");
+        let place = ankles + DVec3::X * ahead;
+        let (mut there, mut lowest) = (None, f64::INFINITY);
+        for n in 0_u32..8 * 240 {
+            // Asked once they have stood a moment.
+            let posture = if n < 60 {
+                person.balance_posture(&world, at.rotation * DVec3::X)
+            } else {
+                person.placing_posture(&world, place, DVec3::X, &move |_: f64, _: f64| floor)
+            };
+            person.hold(&mut world, &posture);
+            world.step();
+            lowest = lowest.min(person.centre_of_mass(&world).0.y - floor);
+            if there.is_none() && person.stands_at(&world, place, DVec3::X) {
+                there = Some(f64::from(n) / 240.0);
+            }
+        }
+        eprintln!("{ahead} m ahead, {turn} rad: there after {there:?} s, lowest {lowest:.2} m");
+        assert!(there.is_some() && lowest > 0.85, "{ahead} {turn}");
     }
 }

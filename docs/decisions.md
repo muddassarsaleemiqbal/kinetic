@@ -28667,7 +28667,7 @@ reached: from 1.05 m the chest does not come over the edge, and the design now s
 hand, `2 c b l tan(45° + φ/2)`: under 150 N in damp sand of 2 kPa, over 1 kN in clay of 40 kPa. Past it, or when both hands have felt nothing for
 0.15 s while they should carry the body, the climb is over where it is, and the person goes down into the trench and gets up there.
 
-**Left.** Walls between 0.4 and 0.88 m. A person who steps up to a place and turns 4° or more to the right on the way falls some of the time, 5 in 144. `edge_bears` is not yet fed by
+**Left.** Walls between 0.4 and 0.88 m. `edge_bears` is not yet fed by
 the terrain's own soil: whoever builds the trench gives it.
 
 ## 1044. Played clean: every station takes every key (`kn_lab_machines::panel`; plan 1.19's gate)
@@ -28891,3 +28891,27 @@ way.
 
 **What is left of #113** is mostly honest class estimates, which are marked as such, and a handful of constants from
 papers behind paywalls. §1046's Woschni exponent is the one worth money.
+
+## 958. Steps to a place while turning (`walk/spot.rs`, `lunge/limbs.rs`; `person-motion-interaction.md` §3.2a) (2026-12-23)
+
+**Context.** `placing_posture` brings a person to a place a step or two off, facing a heading. From random starts, 0.2 to 0.5 m
+ahead on friction 0.55 to 0.85, they fell often as soon as there was a turn in it: 19 of 150 with a turn of 4° to 7°, 42 of 150 up
+to 20° either way, 15 of 150 with the place up to 0.2 m aside as well.
+
+**Two causes.**
+
+- *The wrong foot first.* Straight ahead both feet are as far from their places, and the rounding of the last bits chose. A lean over the
+  foot that lifts grows until it comes down, so now the foot the body leans away from goes. A place 2 cm or more aside still takes the
+  foot on its side first.
+- *A foot down but hardly loaded.* The foot that has just landed was fed the ankle torque meant for one that carries the body. With a few
+  newtons on it, it spun on its toe and the next step stood on a foot turned away. Under 40 N its ankle now holds it as it landed, and its
+  leg aims at the spot it was set on.
+
+**Standing feet creep.** After some turns the feet twist slowly round under a person who stands, by 0.1° to 0.5° a second, and 7° off the heading
+they took another step for it, at a moment nobody could foresee. One who already stands facing that way now lets it go to 0.2 rad.
+
+**What it does.** 442 of the same 450 starts end standing at the place, from 364. Turns of 30°, 60°, 90°, 135° and 180° on the spot as before.
+`steps_to_a_place_while_turning` keeps eight starts that fell.
+
+**Left.** 8 of 450 still fall: a long step ahead straight after a turn, begun with the body a little too far out. Why standing feet creep at all: the
+contacts let a constant twist through, a little each step.
