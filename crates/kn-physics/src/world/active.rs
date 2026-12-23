@@ -92,7 +92,7 @@ impl World {
                 for x in vectors.iter().flat_map(|v| v.to_array()) {
                     eat(x.to_bits());
                 }
-                for x in [q.friction, q.lambda_n, q.lambda_t[0], q.lambda_t[1], q.round[0], q.round[1]] {
+                for x in [q.friction, q.lambda_n, q.blow, q.lambda_t[0], q.lambda_t[1], q.round[0], q.round[1]] {
                     eat(x.to_bits());
                 }
                 eat(u64::from(q.features.0) << 32 | u64::from(q.features.1));

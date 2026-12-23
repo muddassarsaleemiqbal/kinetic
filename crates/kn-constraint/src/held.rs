@@ -265,7 +265,8 @@ impl Scene<'_> {
 
 /// The share of the last force `f` that the force before, `f₀`, also carried: `clamp(f · f₀ / |f|², 0, 1)` from the
 /// two products, none if the last force is none or either is not finite.
-pub(crate) fn persisted(dot: f64, squared: f64) -> f64 {
+#[must_use]
+pub fn persisted(dot: f64, squared: f64) -> f64 {
     if squared > 0.0 && dot.is_finite() && squared.is_finite() {
         kn_math::det::clamp(dot / squared, 0.0, 1.0)
     } else {

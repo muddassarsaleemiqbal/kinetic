@@ -506,7 +506,11 @@ impl Scene<'_> {
             Owner::Contact { point, axis } => {
                 if let Some(p) = self.contacts.points_mut().get_mut(point) {
                     match axis {
-                        0 => p.lambda_n = row.lambda,
+                        0 => {
+                            let kept = persisted(row.lambda * p.lambda_n, row.lambda * row.lambda);
+                            p.blow = if row.lambda == 0.0 { 0.0 } else { 1.0 - kept };
+                            p.lambda_n = row.lambda;
+                        }
                         k => {
                             if let Some(t) = p.lambda_t.get_mut(k - 1) {
                                 *t = row.lambda;
@@ -554,8 +558,10 @@ impl Scene<'_> {
                     *slot = row.lambda.abs() >= max * (1.0 - 1e-9);
                 }
                 if let Some(j) = self.joints.get_mut(joint).filter(|j| j.place == JointPlace::Loop)
-                    && let Some(slot) = j.lambda.get_mut(crate::turning::slot(j.desc.kind, dof))
+                    && let at = crate::turning::slot(j.desc.kind, dof)
+                    && let (Some(slot), Some(before)) = (j.lambda.get_mut(at), j.before.get_mut(at))
                 {
+                    *before = if h > 0.0 { *slot / h } else { 0.0 };
                     *slot = row.lambda;
                 }
             }

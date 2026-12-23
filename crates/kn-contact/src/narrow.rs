@@ -311,6 +311,7 @@ impl<'a> Facing<'a> {
             friction: self.friction,
             features,
             lambda_n: warm.map_or(0.0, |c| c.lambda_n),
+            blow: warm.map_or(0.0, |c| c.blow),
             lambda_t: warm.map_or([0.0; 2], |c| c.lambda_t),
             round: self.round,
             centre_a: self.sides.0.centre(local_a, -self.local_n, round_a),

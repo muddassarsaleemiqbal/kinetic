@@ -541,13 +541,13 @@ impl Scene<'_> {
                 let (bundle, lane, k) = (slot / (LANES * MAX_POINTS), slot / MAX_POINTS % LANES, slot % MAX_POINTS);
                 let found = lone.bundles.get(bundle).and_then(|c| c.impulses(lane, k));
                 if let Some((n, t)) = found {
-                    (p.lambda_n, p.lambda_t) = (n, t);
+                    (p.lambda_n, p.lambda_t, p.blow) = (n, t, 0.0);
                 }
             },
         );
         for (p, n, t) in core::mem::take(&mut self.lone.fine) {
             if let Some(point) = self.contacts.points_mut().get_mut(p) {
-                (point.lambda_n, point.lambda_t) = (n, t);
+                (point.lambda_n, point.lambda_t, point.blow) = (n, t, 0.0);
             }
         }
         let lone = &self.lone;

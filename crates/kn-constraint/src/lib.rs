@@ -30,6 +30,7 @@ mod view;
 
 pub use block::Block;
 pub use dense::solve_symmetric;
+pub use held::persisted;
 pub use lone::{FastSet, Lone, STILL};
 pub use rows::{Owner, Row};
 pub use scene::{Scene, pose_of};

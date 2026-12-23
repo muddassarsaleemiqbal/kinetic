@@ -191,6 +191,18 @@ fn every_loop_a_chain_closes_is_anchored_on_both_its_links() {
     assert!(loops >= 5, "only {loops} loops drawn");
 }
 
+/// Issue #43's last seed (200976): a chain of 20 links from 1.3 mg to 91 kg lands on its foot, and a 58 mg rod in it that turned at 80 rad/s as the step
+/// began went to 50,000 within it and threw a link of 1.6 kg at 30 m/s. What is left of such a step is split finer, at once as fine as the turn asks: split
+/// in two a substep at a time, seed 100380's rod had two more substeps of over half a turn each. Seed 200180's blow in the last of 32 substeps went into the next step as a
+/// steady force, eight times the impulse (decision §1100).
+#[test]
+fn a_part_spun_up_within_a_step_gains_no_energy() {
+    for seed in [200_976, 100_380, 200_180] {
+        let held = super::run(seed, false);
+        assert!(held.is_ok(), "{seed}: {held:?}");
+    }
+}
+
 /// Issue #43: the cube a chain grafts on mid-run was anchored 10 cm up in its link's own frame and 10 cm under the
 /// cube, so on a turned link the two anchors began up to 20 cm apart, and the joint's pull closing them threw seed
 /// 100692's 0.4 kg link and its 63 kg cube about with 42 J (decision 178). A graft onto any link of a chain must be

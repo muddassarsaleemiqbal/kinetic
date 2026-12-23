@@ -30074,3 +30074,21 @@ none does. The train's driver sees a car on the track from 300 m off, brakes aft
 **Checked.** The car that waits stops its nose 7 m short of the track and goes on when the lights are out. The train that finds a car there strikes it at 17.9 m/s; by hand it is 17.5. It throws the car down the line and stays on its rails. The car that drives through goes on at 13.2 m/s from 13.4, and is across twelve seconds before the train.
 
 **Left:** the car is rigid, so the blow bends nothing in it (the damage lab's cars have that); a second train; people and trucks on the crossing; the flangeways that wheels cross.
+
+## 1100. A step splits itself finer as a part spins up within it (`kn-physics` `world/step.rs`, issue #43) (2026-12-23)
+
+**Context.** The last of #43's seeds, 200976: a chain of 20 links from 1.3 mg to 91 kg, 60 Hz in four substeps, lands on its foot. It gained 1.75 kJ in one step, on a scale of 2.8 kJ. At 240 or 480 Hz it gains nothing.
+
+**Cause.** A step is split so that nothing turns more than 0.25 rad a substep, by what turns as the step begins and by the blows it can foresee. The chain's jerk came through its joints: a 58 mg rod, loaded at its end off its own axis, turned at 80 rad/s as the step began, 500 after three of its eight substeps, 10,000 after six and
+50,000 at the end, 100 rad in the last. Rows drawn for where it had stood threw the links beside it.
+
+**Decision.** After each substep the general solver looks again. Where something turns further than that, what is left of the step is split at once as fine as that turn asks, up to the sixteen-fold a step could always be split, and its contacts are found again each substep. Split only in two after each substep, seed 100380, which held before, gained 22 J: a rod that turned 12.6 rad in one substep had two more of 1.9 and 3.1 rad before the
+split had caught up. A step in which nothing speeds up so costs one look at the joints' rates.
+
+**What it laid bare.** The impulses kept from a step's last substep start the next one's solve, scaled by the substeps' lengths, as forces are. But what stopped a blow is momentum, whatever the substep's length. In seed 200180 a chain came to its full bend in the last of 32 substeps; the next step had 4, took the stop's impulse eight times, and 27 J of chain left
+at 1.17 kJ. Without the finer split the same blow ended a step of 8 and was taken twice: 27 J became 104 J, inside what the test allows. So a contact point keeps the share of its impulse that the substep before did not carry (`ContactPoint::blow`), a loop joint's and a stop's rows have the force before already (§98), and into longer substeps only what persisted is scaled up; into shorter ones all of it is scaled down, as it was. Scaling nothing up is not enough: a crane parked by its joints' friction, woken, carried 0.2 to 1 % less than it slept with for a step. The packed solver's points and the couplings, which keep no force before, are scaled whole, as they were.
+
+**And a linkage at its dead point.** The finer substeps put seed 5000000583's four-bar on its dead point as a substep ended, which the coarse ones stepped over. Its loop was then shut the long way: two passes of Newton's method, each half a turn, wound the 0.5 kg rocker right round against a stop's spring of 50 kN m/rad, 0.2 MJ of it (§866 had met passes that open a loop; these shut it). A pass that has a
+hinge more than half a turn from where the projection began is now taken back and taken again eased, as one that opens the loop is. Every loop it was not needed for goes as before.
+
+**Checked.** The three seeds and the linkage hold and are tests now. 300 random machines, seeds 100000 to 100396, 200000 to 200396 and 400000 to 400396 by fours, all of which hold (without the mend, 899 of 900 did).

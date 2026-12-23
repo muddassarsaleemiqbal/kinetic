@@ -23,6 +23,9 @@ pub struct ContactPoint {
     pub features: (u32, u32),
     /// The normal impulse, kept for warm starting.
     pub lambda_n: f64,
+    /// The share of `lambda_n` that the substep before it did not carry: 1 where the point was just struck, 0 under a steady load. What a blow
+    /// gave is momentum and grows with no substep's length, as a force's impulse does.
+    pub blow: f64,
     /// The two friction impulses, kept for warm starting.
     pub lambda_t: [f64; 2],
     /// Each side's radius of curvature at the point, along the normal (a sphere's or capsule's radius, a cylinder's

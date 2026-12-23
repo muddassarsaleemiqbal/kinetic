@@ -42,6 +42,9 @@ const SURE: usize = 3;
 const EASED: f64 = 1e-4;
 const EASIER: f64 = 30.0;
 const EASIEST: f64 = 10.0;
+/// The most a step may turn a hinge by, rad, before it is taken back as one that opens the loops is: past half a turn the same place is nearer the
+/// other way round, and a step that is right to first order in so small a gap turns nothing so far.
+const ROUND: f64 = core::f64::consts::PI;
 /// The most a pass takes back of the one before it, in shares of it (`Projection::moves`).
 const FARTHEST: f64 = 10.0;
 
@@ -204,7 +207,7 @@ impl Part<'_> {
         };
         let blocks = &*blocks;
         // What each block with loops was moved by, and how far its loops had stood open.
-        let mut firsts: Vec<Option<Shutting>> = Vec::with_capacity(blocks.len());
+        let mut firsts: Vec<Option<(Shutting, Vec<f64>)>> = Vec::with_capacity(blocks.len());
         kn_body::profile::phase("proj.blocks", || {
             // A large free tree's blocks are replayed branch by branch (`project/replay.rs`), bit for bit.
             let mut replay = Replay::plan(self, blocks);
@@ -247,13 +250,19 @@ impl Part<'_> {
     /// its dead point its loops ask for a displacement without end along the one way that hardly shuts them: a four-bar
     /// whose 1.2 t load drew its coupler and its rocker straight turned them by 20 radians in one substep, and by 200 a
     /// few after (decisions §866).
-    fn shut_loops(&mut self, rows: &[Row], blocks: &[Block], firsts: Vec<Option<Shutting>>, h: f64) {
+    ///
+    /// So is one that turns a hinge by more than half a turn ([`ROUND`]), though it shuts them: from its dead point that four-bar's shut place is as near
+    /// a whole turn round as where it stood, and a spring on its 0.5 kg rocker was wound up by 6.9 rad so, 0.2 MJ of it (decisions §1100).
+    fn shut_loops(&mut self, rows: &[Row], blocks: &[Block], firsts: Vec<Option<(Shutting, Vec<f64>)>>, h: f64) {
         let looped = |b: &Block| b.rows.iter().any(|&r| rows.get(r).is_some_and(is_loop));
         let mut loops: Vec<(&Block, Shut)> = blocks
             .iter()
             .zip(firsts)
             .filter(|(b, _)| looped(b))
-            .map(|(b, last)| (b, Shut { last, ease: 0.0, done: false }))
+            .map(|(b, first)| {
+                let (last, stood) = first.unzip();
+                (b, Shut { last, stood: stood.unwrap_or_default(), ease: 0.0, done: false })
+            })
             .collect();
         for round in 0..REPEATS {
             for (block, shut) in loops.iter_mut().filter(|(_, s)| !s.done) {
@@ -270,11 +279,11 @@ impl Part<'_> {
         self.refresh_block(rows, block);
         let worst = self.opening(rows, block);
         let mut last = shut.last.take();
-        if worst <= OPEN {
+        if worst <= OPEN && !last.as_ref().is_some_and(|l| l.round) {
             shut.done = true;
             return;
         }
-        if let Some(l) = last.take_if(|l| worst > l.was) {
+        if let Some(l) = last.take_if(|l| worst > l.was || l.round) {
             // Back to where it stood, for a shorter step from there.
             let back: Vec<f64> = l.moves.iter().map(|m| -m).collect();
             self.displace_block(&l.step.solved(&back), None);
@@ -294,14 +303,31 @@ impl Part<'_> {
             return;
         };
         let moves = if shut.ease > 0.0 { step.y.clone() } else { step.moves(last) };
+        if shut.stood.is_empty() {
+            shut.stood = self.angles(rows, block);
+        }
         self.displace_block(&step.solved(&moves), None);
-        shut.last = Some(Shutting { step, moves, was });
+        let round = self.goes_round(rows, block, &shut.stood);
+        shut.last = Some(Shutting { step, moves, was, round });
     }
 
     /// How far a block's loops stand open, the widest of them, m (its misalignment, rad).
     fn opening(&self, rows: &[Row], block: &Block) -> f64 {
         let gap = |r: &usize| rows.get(*r).filter(|r| is_loop(r)).and_then(|r| self.row_position(r));
         block.rows.iter().filter_map(gap).fold(0.0, |w, g| kn_math::det::max(w, g.abs()))
+    }
+
+    /// The angles of every hinge on the trees a block's rows are on.
+    fn angles(&self, rows: &[Row], block: &Block) -> Vec<f64> {
+        let on = block.rows.iter().filter_map(|&r| rows.get(r)).flat_map(row_trees).flatten();
+        let on: std::collections::BTreeSet<usize> = on.collect();
+        let links = on.into_iter().filter_map(|t| self.trees.get(t)).flat_map(|t| &t.links);
+        links.filter_map(|l| if let JointPos::Angle(q) = l.q { Some(q) } else { None }).collect()
+    }
+
+    /// Whether a hinge has turned by more than [`ROUND`] from where it `stood`.
+    fn goes_round(&self, rows: &[Row], block: &Block, stood: &[f64]) -> bool {
+        self.angles(rows, block).iter().zip(stood).any(|(now, was)| (now - was).abs() > ROUND)
     }
 
     /// Brings the poses a block's rows read up to the last block's displacement.
@@ -360,11 +386,19 @@ impl Part<'_> {
     }
 
     /// Projects a block's active rows exactly: `A y = −(position − target)`. For one with loops, what it was moved by.
-    fn project_block(&mut self, rows: &[Row], block: &Block, h: f64, replay: Option<&mut Replay>) -> Option<Shutting> {
+    fn project_block(
+        &mut self,
+        rows: &[Row],
+        block: &Block,
+        h: f64,
+        replay: Option<&mut Replay>,
+    ) -> Option<(Shutting, Vec<f64>)> {
         let step = self.projection(rows, block, h, 0.0)?;
         let was = self.opening(rows, block);
+        let stood = if was > 0.0 { self.angles(rows, block) } else { Vec::new() };
         self.displace_block(&step.solved(&step.y), replay);
-        (was > 0.0).then(|| Shutting { moves: step.y.clone(), step, was })
+        let round = was > 0.0 && self.goes_round(rows, block, &stood);
+        (was > 0.0).then(|| (Shutting { moves: step.y.clone(), step, was, round }, stood))
     }
 
     /// What a block's active rows are off their targets by, and the displacements that would put them there (`None`
@@ -527,12 +561,16 @@ struct Shutting {
     step: Projection,
     moves: Vec<f64>,
     was: f64,
+    /// Whether it turned a hinge right round ([`ROUND`]).
+    round: bool,
 }
 
 /// A block whose loops are being shut (`Part::shut_loops`): its last step, how much the next is eased, and whether it is
 /// left as it stands.
 struct Shut {
     last: Option<Shutting>,
+    /// Where its trees' hinges stood before the first of them ([`Part::angles`]).
+    stood: Vec<f64>,
     ease: f64,
     done: bool,
 }

@@ -261,17 +261,44 @@ impl World {
     /// 40 rad/s on a hinge at 60 Hz × 4 was found 0.67 rad short of a thin plate, its point under the plate's corner a
     /// fifth nearer the hinge than where the corner meets it, and it turned the whole step into the plate, then
     /// through it, where 240 Hz stops it on the plate's face (#105).
-    fn general_substeps(&mut self, refind: bool) {
-        let n = self.substeps_now;
-        let h = self.settings.substep_length(n).value();
-        for done in 0..n {
+    ///
+    /// A blow, or a load at a lever on a part of nearly no inertia, can set a joint turning within the step as fast as nothing did at its start:
+    /// what is left of the step is then split finer, by twos, up to the most a step is split. A 58 mg rod in a chain whose foot struck the
+    /// ground, 80 rad/s as the step began, went to 50,000 through its eight substeps and threw 1.6 kg at 30 m/s (#43).
+    fn general_substeps(&mut self, mut refind: bool) {
+        let most = self.settings.substeps.max(1) * MAX_SPLIT;
+        let mut left = self.substeps_now;
+        let mut first = true;
+        while left > 0 {
+            let h = self.settings.substep_length(self.substeps_now).value();
             self.rescale_impulses(h);
-            let again = refind && done > 0;
+            let again = refind && !first;
             if again {
                 phase("refind", || self.detect_contacts());
             }
-            self.scene().substep_once(h, done == 0 || again, done + 1 == n);
+            self.scene().substep_once(h, first || again, left == 1);
+            (left, first) = (left - 1, false);
+            let mut turn = if left > 0 && 2 * self.substeps_now <= most { self.fastest_turn() * h } else { 0.0 };
+            while turn > MAX_TURN && 2 * self.substeps_now <= most {
+                (self.substeps_now, left, refind, turn) = (2 * self.substeps_now, 2 * left, true, 0.5 * turn);
+            }
         }
+    }
+
+    /// The fastest anything awake turns that a row reads the angle of.
+    fn fastest_turn(&self) -> f64 {
+        let awake = || self.trees.par_iter().with_min_len(TREE_CHUNK).filter(|t| !t.asleep && !t.links.is_empty());
+        let rate = |t: &kn_articulation::Tree| {
+            t.links.iter().map(|l| l.qd.length()).chain([t.root_w.length()]).fold(0.0, kn_math::det::max)
+        };
+        let plain = awake().map(rate).reduce(|| 0.0, kn_math::det::max);
+        let h = self.settings.substep_length(self.substeps_now).value();
+        // Only then is it asked which are shafts that spin on their own axes: nothing reads those.
+        if plain * h <= MAX_TURN {
+            return plain;
+        }
+        let read = self.read_bodies();
+        awake().map(|t| turning(t, &read)).reduce(|| 0.0, kn_math::det::max)
     }
 
     /// Scales the kept contact, limit and coupling impulses, which warm-start the next substep, from the substep
@@ -279,6 +306,10 @@ impl World {
     /// substep of 1/240 s carried into one of 1/480 s pushed with twice its force. The substep count changes from
     /// step to step with the joints' rates. A loop joint's linear
     /// impulses keep their own length (`lambda_step`) and are left alone.
+    ///
+    /// Only what the substep before it carried too is scaled up. A blow's impulse is the momentum it stopped, whatever the substep's length: a chain's last
+    /// bend, stopped in the last of 32 substeps, went into the next step's first of 4 as a force, with eight times the impulse that had stopped it, and 27 J of
+    /// chain left at 1.2 kJ (#43, decisions §1100).
     pub(super) fn rescale_impulses(&mut self, h: f64) {
         let old = self.impulse_step;
         self.impulse_step = h;
@@ -286,13 +317,17 @@ impl World {
             return;
         }
         let ratio = h / old;
+        // An impulse's scale by the share of it that persisted.
+        let scale = |steady: f64| if ratio > 1.0 { 1.0 + (ratio - 1.0) * steady } else { ratio };
         for p in self.contacts.points_mut() {
-            p.lambda_n *= ratio;
-            p.lambda_t = p.lambda_t.map(|t| t * ratio);
+            let by = scale(1.0 - p.blow);
+            p.lambda_n *= by;
+            p.lambda_t = p.lambda_t.map(|t| t * by);
         }
         for j in &mut self.joints {
-            for l in j.lambda.iter_mut().skip(3) {
-                *l *= ratio;
+            // Each with the force before it (`kn-constraint`, `store_impulse`).
+            for (l, &before) in j.lambda.iter_mut().zip(&j.before).skip(3) {
+                *l *= scale(kn_constraint::persisted(*l * before * old, *l * *l));
             }
         }
         for c in &mut self.couplings {
