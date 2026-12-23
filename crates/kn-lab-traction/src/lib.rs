@@ -63,6 +63,7 @@ mod plugin;
 mod props;
 mod rails;
 mod sim;
+mod yard;
 
 pub use benches::benches;
 pub use plugin::TractionLabPlugin;

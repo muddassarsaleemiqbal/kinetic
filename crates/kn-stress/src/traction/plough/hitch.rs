@@ -21,13 +21,14 @@
 //! down nearly level, and tips its tail up only as it is raised out. The driver screws the top link until the first body runs as deep as the last.
 
 use kn_couple_terrain::{Leg, Shoe, Tine};
-use kn_math::{DQuat, DVec3};
+use kn_math::{DMat3, DQuat, DVec3};
 use kn_physics::{
-    BodyId, ExternalKind, ExternalRowId, JointDesc, JointId, JointKind, JointMotion, Pose, RowSide, World,
+    Assembly, BodyId, ExternalKind, ExternalRowId, JointDesc, JointId, JointKind, JointMotion, Parts, Pose, RowSide,
+    World,
 };
 use kn_terrain_tool::Guard;
 use kn_terrain_world::{CELL, CellPos, UNIT, World as Ground};
-use kn_units::{Meters, Radians};
+use kn_units::{Kilograms, Meters, Radians};
 
 use super::scene::Implement;
 use super::{gangs, legs};
@@ -145,6 +146,23 @@ impl Hitch {
         let centre = base + high;
         let at = Pose::new(pose.transform_point(centre), pose.rotation);
         let plough_body = body(world, (mass, beam), box_inertia(mass, beam), at, id)?;
+        // What it is seen as and what meets it: its frame and mast, and where they hang on no legs of their own, its bodies.
+        let eye = PINS - (centre - base);
+        let made = if harrows {
+            gangs::frame(eye, MAST)
+        } else {
+            let points: Vec<DVec3> = plough(ground).iter().map(|t| t.at - centre).collect();
+            legs::frame(&points, (eye, MAST), guard.is_none())
+        };
+        let made = Assembly {
+            parts: Parts::new(made)?,
+            mass: Kilograms::new(mass),
+            centre: DVec3::ZERO,
+            inertia: DMat3::from_diagonal(DVec3::from_array(box_inertia(mass, beam))),
+        };
+        if !world.reshape(plough_body, &made) {
+            return None;
+        }
         let hinge = |a, b| JointDesc::new(JointKind::Hinge { limits: None }, a, b, DVec3::Z);
         let (lower, pins, along) = (base + LOWER, base + PINS, PINS - LOWER);
         let lies = DQuat::from_rotation_z(libm::atan2(-along.y, -along.x));

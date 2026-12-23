@@ -12,7 +12,7 @@ use kn_units::{KilogramMetersSquared, Kilograms, Meters, MetersPerSecond, Pascal
 
 use kn_couple_machines::PtoEnd;
 
-use super::{Baler, BalerReading, DT, Hill, Limiter, Parts, PtoRig, SWATH, Stage};
+use super::{Baler, BalerReading, DT, Hill, Limiter, Parts, PtoRig, SWATH, Stage, Works};
 use crate::traction::crawler::{body, box_inertia};
 
 /// The tractor, kg and m, how high its middle is, and its drawbar's pin from its middle.
@@ -179,15 +179,38 @@ fn parts(world: &mut World, hill: Hill) -> Option<Parts> {
     }
     let plate = AXIS - DVec3::X * BEHIND;
     let (mass, size) = GATE;
-    let gate = body(world, (mass, size), box_inertia(mass, size), on(hitch + plate), 1)?;
+    let door = body(world, (mass, size), box_inertia(mass, size), on(hitch + plate), 1)?;
     let top = AXIS + HINGE;
     // It swings up behind: about the way that takes what hangs back of its hinge upward.
-    let gate = world.add_joint(chassis, gate, &hinge(top - MIDDLE, top - plate, DVec3::NEG_Z)).ok()?;
+    let gate = world.add_joint(chassis, door, &hinge(top - MIDDLE, top - plate, DVec3::NEG_Z)).ok()?;
     let turning = Some(turning(world, chassis)?);
-    Some(Parts { tractor, drives, steers, tyres: tyres.try_into().ok()?, chassis, gate, turning })
+    Some(Parts { tractor, drives, steers, tyres: tyres.try_into().ok()?, chassis, door, gate, turning })
 }
 
 impl Baler {
+    /// Where its works stand, and how far they have gone.
+    #[must_use]
+    pub fn seen(&self) -> Works {
+        Works {
+            tractor: self.parts.tractor,
+            stands: STANDS,
+            pin: PIN,
+            chassis: self.parts.chassis,
+            door: self.parts.door,
+            axis: AXIS - MIDDLE,
+            behind: DVec3::X * BEHIND,
+            picks: DVec3::new(HITCH - PICKS, 0.27, 0.0) - MIDDLE,
+            gearbox: DVec3::new(BOX.0, BOX.1, 0.0) - MIDDLE,
+            chamber: [self.chamber.radius.value(), self.chamber.width.value()],
+            along: self.along(),
+            goes: self.goes,
+            rolled: self.rolled,
+            rolls: self.pto.reading().rotor_rpm.max(0.0) / super::AT * self.chamber.speed.value(),
+            tines: self.pickup.tines.value() / self.chamber.speed.value(),
+            nets: matches!(self.stage, Stage::Wrapping(_)),
+        }
+    }
+
     /// The baler on ground that climbs ahead by `slope`, rad, its engine running and its PTO being let in. `None` if a part cannot be built.
     #[must_use]
     pub fn new(slope: f64) -> Option<Self> {
@@ -225,6 +248,7 @@ impl Baler {
             lump: 0.0,
             left: 0.0,
             goes: 0.0,
+            rolled: 0.0,
             time: 0.0,
             swath,
             lying: Vec::new(),

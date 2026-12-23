@@ -390,6 +390,11 @@ impl Railway {
         }
     }
 
+    /// The train on wet leaves, whose locomotive's motors are drawn.
+    pub(crate) fn hauls(&self) -> Option<&Leaves> {
+        if let Run::Leaves(s) = &self.run { Some(s) } else { None }
+    }
+
     /// The shunter, whose motors, points and stops are drawn.
     pub(crate) fn shunt(&self) -> Option<&Shunt> {
         if let Run::Shunt(s) = &self.run { Some(s) } else { None }

@@ -94,7 +94,8 @@ impl Works {
             let turn = DQuat::from_rotation_z(step * f64::from(k));
             // Slanted, one from either side.
             let side = if k % 2 == 0 { 1.0 } else { -1.0 };
-            let p = turn * DVec3::new(0.0, radius - 0.5 * TALL, side * 0.24 * wide);
+            // A hair short of the tyre's radius, so that a foot of it does not lie in one plane with the ground.
+            let p = turn * DVec3::new(0.0, radius - 0.5 * TALL - 0.004, side * 0.24 * wide);
             let slant = turn * DQuat::from_rotation_y(side * 0.5);
             self.put(Shape::cuboid(DVec3::new(0.09, TALL, 0.52 * wide)), RUBBER, on.at(p, slant));
             if k % 3 == 0 {
@@ -109,7 +110,9 @@ impl Works {
         for k in 0..8u32 {
             let turn = DQuat::from_rotation_y(core::f64::consts::FRAC_PI_4 * f64::from(k));
             let paint = if k == 0 { paint } else { VEIL };
-            self.put(Shape::cuboid(DVec3::new(0.035, 0.035, 0.17)), paint, on.at(turn * (DVec3::X * 0.19), turn));
+            // Neighbours run one through the other: every second one is flatter.
+            let flat = if k % 2 == 0 { 0.035 } else { 0.03 };
+            self.put(Shape::cuboid(DVec3::new(0.035, flat, 0.17)), paint, on.at(turn * (DVec3::X * 0.19), turn));
         }
         self.block(on, [0.38, 0.02, 0.04], [0.0, 0.0, 0.0], IRON);
         let down = DQuat::from_rotation_z(core::f64::consts::FRAC_PI_2);

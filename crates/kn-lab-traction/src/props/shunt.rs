@@ -1,12 +1,13 @@
-//! What of bench 5's shunter has no body: the gear on each of its axles with its motor's pinion and armature, drawn before the
+//! What of bench 5's shunter, and of the locomotives there and on bench 6, has no body: the gear on each of its axles with its motor's pinion and armature, drawn before the
 //! wheels so that they are seen; its buffers' heads where they are pressed to; the points' blades, the bar that draws them over and the drum of their machine's motor; and
 //! its two buffer stops, one where the train has pushed it.
 
 use bevy::prelude::*;
-use kn_math::DVec3;
+use kn_math::{DMat3, DQuat, DVec3};
+use kn_physics::{BodyId, Pose, World};
 use kn_shell::Placed;
 use kn_shell::draw::f32_of;
-use kn_stress::traction::bench::rail::Shunt;
+use kn_stress::traction::bench::rail::{Geared, Shunt};
 
 use super::{Form, Prop};
 
@@ -14,6 +15,8 @@ use super::{Form, Prop};
 const GEAR: [f64; 3] = [0.36, 1.18, 0.08];
 /// An armature's radius and length, and its middle across the track, m.
 const ARMATURE: [f64; 3] = [0.17, 0.22, 1.36];
+/// How many times as fast as its axle a locomotive's motor turns: a whole number, so that it is known from how the axle stands.
+const TIMES: f64 = 4.0;
 const STEEL: [u8; 3] = [150, 152, 158];
 const DARK: [u8; 3] = [70, 72, 78];
 const COPPER: [u8; 3] = [184, 112, 62];
@@ -53,7 +56,7 @@ fn drum(rgb: [u8; 3], [radius, wide]: [f64; 2], at: DVec3, (base, [turned, rate]
 /// The shunter's parts, always as many and in the same order.
 pub(super) fn props(s: &Shunt) -> Vec<Prop> {
     let mut out = Vec::new();
-    gears(&mut out, s);
+    gears(&mut out, s.world(), &s.motors());
     points(&mut out, s);
     for (face, way) in s.faces() {
         let turn = Quat::from_rotation_arc(Vec3::X, way.as_vec3());
@@ -75,18 +78,36 @@ pub(super) fn props(s: &Shunt) -> Vec<Prop> {
     out
 }
 
+/// How the bogie over `axle` stands, the axle's own turning taken off: across the track, along it, and its turn.
+fn stands(axle: &Pose) -> (DVec3, DVec3, DQuat) {
+    let lies = axle.rotation * DVec3::Z;
+    let along = DVec3::Y.cross(lies).normalize_or(DVec3::X);
+    (lies, along, DQuat::from_mat3(&DMat3::from_cols(along, lies.cross(along), lies)))
+}
+
+/// The gears and motors of a locomotive whose solver has none: they go as its `axles` turn, the motors [`TIMES`] as fast.
+pub(super) fn motors(world: &World, axles: &[BodyId]) -> Vec<Prop> {
+    let geared = |&axle: &BodyId| {
+        let (pose, (_, spin)) = (world.pose(axle)?, world.velocity(axle)?);
+        let (lies, _, base) = stands(&pose);
+        let rel = base.inverse() * pose.rotation;
+        let angle = 2.0 * libm::atan2(rel.z, rel.w);
+        Some(Geared { axle, turned: -TIMES * angle, rate: -TIMES * spin.dot(lies), ratio: TIMES })
+    };
+    let mut out = Vec::new();
+    gears(&mut out, world, &axles.iter().filter_map(geared).collect::<Vec<_>>());
+    out
+}
+
 /// Each axle's gear, and the pinion and armature that turn it, towards its bogie's middle.
-fn gears(out: &mut Vec<Prop>, s: &Shunt) {
+fn gears(out: &mut Vec<Prop>, world: &World, motors: &[Geared]) {
     let [radius, across, wide] = GEAR;
-    let motors = s.motors();
     for (k, m) in motors.iter().enumerate() {
-        let (Some(axle), Some((_, spin))) = (s.world().pose(m.axle), s.world().velocity(m.axle)) else { continue };
-        let lies = axle.rotation * DVec3::Z;
-        // The axle's own turning is taken off: what is left is how its bogie stands.
-        let along = DVec3::Y.cross(lies).normalize_or(DVec3::X);
-        let base = Quat::from_mat3(&Mat3::from_cols(along.as_vec3(), lies.cross(along).as_vec3(), lies.as_vec3()));
+        let (Some(axle), Some((_, spin))) = (world.pose(m.axle), world.velocity(m.axle)) else { continue };
+        let (lies, along, base) = stands(&axle);
+        let base = base.as_quat();
         let pinion = radius / m.ratio;
-        // The first axle of each bogie has its motor behind it, the second before it.
+        // The first axle of each bogie has its motor behind it, the last before it.
         let to = if k % 2 == 0 { -1.0 } else { 1.0 };
         let shaft = axle.position + along * (to * (radius + pinion + 0.004)) + lies * across;
         let turns = [-m.turned / m.ratio, spin.dot(lies)];

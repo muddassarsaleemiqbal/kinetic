@@ -31791,3 +31791,32 @@ times, but mostly cannot stay there: they need someone.
 lungs are. A worker who falls on a lane now gets up and walks on; only one who does not within 20 s is replaced (in water, a minute).
 
 **Left.** The litres are set to meet times I recalled, not looked up (#113). No other person brings anyone out or round yet. Seen on the cloud machine only.
+
+---
+
+## 1246. A farm's machines are drawn as what they are (`PLAN.md` §14.2) (2026-12-23)
+
+The traction lab drew each body as its own box: the round baler was a tractor without wheels before three plates, the disc harrow's 24
+discs four blocks, the six-furrow plough a slab, and the sprayer's wheels lay flat, since its wheels' axles are their bodies' own `x`
+and the lab took every axle for a `z`.
+
+**The decision.**
+
+- **What a body is made of is drawn part by part** (`look.rs`): a gang's discs, a plough's shares and legs. The harrow's frame and the
+  plough's beam are given the parts they have, with the same mass and inertia as before, so they pull and tip as they did.
+- **`kn_shell::works::farm`** has a tractor on wheels that roll as far as it goes, or on the solver's own; a baler with its two open
+  sides, its rollers turned by how far their faces have gone (half of them on the gate, and they go up with it), its pick-up's reel, its
+  rotor, its chain from the gearbox and its net's roll; and a boom of lattice. The baler tells how far its rollers have gone
+  (`Baler::seen`), the sprayer where its nozzles are.
+- **The field goes by.** Both drove over nothing. A strip of field lies under them now with rows of stubble or crop; a row keeps its place in the list
+  until it is out of sight behind, so it lies still, and the ground's top is 12 mm under where the wheels stand, so that nothing on it lies in its plane.
+- **A wheel lies about its own axle.** A wheel that is a drum to the solver has its axle along the drum's `x`, one that is a block along its `z`; the lab
+  drew them all about `z`, so that the suspension corner's wheel hid the links it is there to show.
+- **A train is seen from low beside it**, its bodies' floors over their wheels and its bogies cut out round them; the locomotives' wheelsets have a gear, a pinion and
+  an armature each, as the shunter's have, which turn four times as fast as the axle does.
+- **Shares and frames end inside one another**, and every second piece of the baler's rings is thinner (CK-5).
+
+The tractors' engines are under their hoods, as such a tractor's are: what is not seen needs no drawing. The dump truck's tray ends inside its floor,
+its load inside its sides, and a chainsaw's cutters are 16 mm wide, since from afar both they and the bar are widened to a pixel (`slim.rs`) and only a third of
+their difference is left to tell them apart.
+

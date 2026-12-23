@@ -44,6 +44,23 @@ impl Gang {
     }
 }
 
+/// The frame's own parts from its middle, m: two rails, a beam over each row of gangs with a hanger down to each gang, and the drawbar out to its pins at
+/// `eye`, with a mast so `high` over them. Between them its discs are seen.
+pub(super) fn frame(eye: DVec3, high: f64) -> Vec<Part> {
+    let bar = |size: [f64; 3], at: [f64; 3]| Part::new(Shape::cuboid(DVec3::from_array(size)), DVec3::from_array(at));
+    let mut out = vec![
+        bar([1.9, 0.10, 0.09], [0.0, 0.0, -0.5]),
+        bar([1.9, 0.10, 0.09], [0.0, 0.0, 0.5]),
+        bar([eye.x - ROWS, 0.08, 0.12], [0.5 * (eye.x + ROWS), 0.5 * eye.y, 0.0]),
+        bar([0.07, high, 0.09], [eye.x, eye.y + 0.5 * high, 0.0]),
+    ];
+    for x in [-ROWS, ROWS] {
+        out.push(bar([0.11, 0.12, 2.5], [x, 0.0, 0.0]));
+        out.extend([-0.75, 0.75].map(|z| bar([0.06, 0.4, 0.05], [x, -0.24, z])));
+    }
+    out
+}
+
 /// The four gangs under `frame`, whose centre stands at `centre` in the tractor's frame `tractor`, over ground at `ground` there, numbered on from `first` in the terrain's commits: front left and
 /// right, rear left and right.
 pub(super) fn hang(

@@ -185,7 +185,7 @@ impl Tractor {
             let size = t.tyre().size();
             (t.tyre().wheel(), [size.free.value(), size.width.value()])
         };
-        gauge.name_wheels(tyres.iter().map(round).collect());
+        gauge.name(frame, tyres.iter().map(round).collect());
         gauge.set(Reading { at: pose.position, ..Reading::default() });
         let knuckles = [*knuckles.first()?, *knuckles.get(1)?];
         Some(Self {

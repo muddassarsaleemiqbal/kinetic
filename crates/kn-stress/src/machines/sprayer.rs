@@ -208,6 +208,37 @@ impl Sprayer {
         self.world.pose(self.parts.centre).map_or(DVec3::ZERO, |p| p.position)
     }
 
+    /// Its tractor, how high the middle of that stands, m, its drawbar's pin from there, and how far it has gone, m, and goes, m/s.
+    #[must_use]
+    pub fn pulled(&self) -> (BodyId, f64, DVec3, [f64; 2]) {
+        let (stands, pin) = build::STANDS;
+        let along = self.world.pose(self.parts.tractor).map_or(0.0, |p| p.position.x);
+        (self.parts.tractor, stands, pin, [along, self.goes])
+    }
+
+    /// Its boom's pieces, from the middle out, each a truss.
+    pub fn boom(&self) -> impl Iterator<Item = BodyId> {
+        core::iter::once(self.parts.centre).chain(self.parts.sides.iter().flat_map(Side::pieces))
+    }
+
+    /// Where its nozzles are, m, in the world.
+    #[must_use]
+    pub fn nozzles(&self) -> Vec<DVec3> {
+        self.parts.sides.iter().flat_map(|s| s.nozzles(&self.world)).collect()
+    }
+
+    /// Its chassis, and from the middle of that the pin it is towed by, m.
+    #[must_use]
+    pub const fn towed(&self) -> (BodyId, DVec3) {
+        (self.parts.chassis, build::TOWS)
+    }
+
+    /// Its tank.
+    #[must_use]
+    pub const fn vessel(&self) -> BodyId {
+        self.parts.vessel
+    }
+
     /// Whether the pendulum is pinned, whether it sprays, and whether it has been stopped.
     #[must_use]
     pub const fn set(&self) -> [bool; 3] {

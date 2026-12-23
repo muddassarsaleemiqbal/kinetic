@@ -197,6 +197,12 @@ impl Train {
         self.vehicles.iter().flat_map(|v| &v.sets).map(|s| s.axle().body).collect()
     }
 
+    /// The two locomotives' wheelsets, each driven by a motor of its own.
+    #[must_use]
+    pub fn driven(&self) -> Vec<BodyId> {
+        self.vehicles.iter().take(2).flat_map(|v| &v.sets).map(|s| s.axle().body).collect()
+    }
+
     /// The track it runs on, to draw.
     #[must_use]
     pub const fn network(&self) -> &Network {

@@ -198,7 +198,13 @@ impl Drawbar {
         self.terrain.world()
     }
 
-    /// The wheels' bodies, each with its tyre's free radius and width, m.
+    /// The tractor's frame.
+    #[must_use]
+    pub const fn frame(&self) -> kn_physics::BodyId {
+        self.tractor.frame
+    }
+
+    /// The wheels' bodies, the rear ones first, each with its tyre's free radius and width, m.
     #[must_use]
     pub fn wheels(&self) -> Vec<(kn_physics::BodyId, [f64; 2])> {
         let size = |t: &kn_couple_traction::Tyre| [t.size().free.value(), t.size().width.value()];

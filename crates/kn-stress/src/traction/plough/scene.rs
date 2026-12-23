@@ -63,6 +63,9 @@ fn lay_clay(map: &mut MacroMap) {
     map.set_tile(0, 0, tile);
 }
 
+/// A wheel's body with its tyre's free radius and width, m.
+pub type Round = (BodyId, [f64; 2]);
+
 /// What a tractor showed after its last step: its frame's centre and its speed along its heading, m/s; its plough's
 /// draft, N; whether it is ploughing; and for each tyre (rear left, rear right, front left, front right) its thrust
 /// along its heading, its load and its compaction resistance, N, its sinkage, m, and its slip.
@@ -180,7 +183,9 @@ pub struct Gauge {
     /// What has been asked of it, until it has done it.
     asks: Mutex<Vec<Asks>>,
     /// Its wheels' bodies, each with its tyre's free radius and width, m.
-    wheels: OnceLock<Vec<(BodyId, [f64; 2])>>,
+    wheels: OnceLock<Vec<Round>>,
+    /// Its frame.
+    frame: OnceLock<BodyId>,
 }
 
 impl Gauge {
@@ -193,8 +198,8 @@ impl Gauge {
         *self.reading.lock().unwrap_or_else(PoisonError::into_inner) = reading;
     }
 
-    pub(super) fn name_wheels(&self, wheels: Vec<(BodyId, [f64; 2])>) {
-        let _ = self.wheels.set(wheels);
+    pub(super) fn name(&self, frame: BodyId, wheels: Vec<Round>) {
+        let _ = (self.frame.set(frame), self.wheels.set(wheels));
     }
 
     /// Asks it for something from the next step.
@@ -327,8 +332,14 @@ impl Scene {
 
     /// Every tractor's wheels' bodies, each with its tyre's free radius and width, m.
     #[must_use]
-    pub fn wheels(&self) -> Vec<(BodyId, [f64; 2])> {
+    pub fn wheels(&self) -> Vec<Round> {
         self.gauges.iter().filter_map(|g| g.wheels.get()).flatten().copied().collect()
+    }
+
+    /// Every tractor's frame, with its wheels as [`Scene::wheels`] has them, the rear ones first.
+    #[must_use]
+    pub fn tractors(&self) -> Vec<(BodyId, Vec<Round>)> {
+        self.gauges.iter().filter_map(|g| Some((*g.frame.get()?, g.wheels.get()?.clone()))).collect()
     }
 
     /// What each tractor showed after the last step.

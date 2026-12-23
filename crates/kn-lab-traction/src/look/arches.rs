@@ -47,6 +47,22 @@ fn pieces(h: DVec3, wheels: &[(DVec3, [f64; 2])]) -> Vec<[DVec3; 2]> {
     out
 }
 
+/// The body of `shape` at `pose` of a rail vehicle as drawn: its floor over the wheels under it, whose middles are at `axles` and which are `radius` with their flanges;
+/// nothing where it is no higher than they are, or stands over them as it is.
+pub(super) fn raised(shape: &Shape, pose: &Pose, axles: impl Iterator<Item = DVec3>, radius: f64) -> Option<Mesh> {
+    let Shape::Box { half_extents: h } = *shape else { return None };
+    let back = pose.rotation.inverse();
+    let under = axles.map(|at| back * (at - pose.position)).filter(|at| at.x.abs() < h.x && at.z.abs() < h.z);
+    // The bogies' springs move, and the train is on level track when it is built.
+    let floor = under.map(|at| at.y + radius + FREE.y).reduce(f64::max)?;
+    if floor <= -h.y || floor > h.y - THIN {
+        return None;
+    }
+    let size = DVec3::new(2.0 * h.x, h.y - floor, 2.0 * h.z).as_vec3();
+    let middle = Vec3::Y * f32_of(0.5 * (h.y + floor));
+    Some(Cuboid::from_size(size).mesh().build().translated_by(middle))
+}
+
 /// The body of `shape` at `pose` as drawn, its `wheels` cut out of it; nothing where it hides none of them.
 pub(super) fn mesh(shape: &Shape, pose: &Pose, wheels: impl Iterator<Item = (DVec3, [f64; 2])>) -> Option<Mesh> {
     let Shape::Box { half_extents } = *shape else { return None };

@@ -33,7 +33,7 @@ pub(super) const STUCK: f64 = 0.95;
 const BAR: f64 = 0.09;
 const PLATE: [f64; 2] = [0.074, 0.002];
 /// Wider than the kerf, since a thing this small is drawn widened from afar and the bar in its midst is too: a third of the difference between them is left then, which has to tell them apart.
-const TOOTH: DVec3 = DVec3::new(0.018, 0.012, 0.01);
+const TOOTH: DVec3 = DVec3::new(0.018, 0.012, 0.016);
 const PITCH: f64 = 0.06;
 /// More parts of a kind than one log has.
 pub(super) const MANY: usize = 100;

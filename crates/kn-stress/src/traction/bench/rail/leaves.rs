@@ -273,6 +273,13 @@ impl Leaves {
         self.stock.axles()
     }
 
+    /// The locomotive's wheelsets, each driven by a motor of its own.
+    #[must_use]
+    pub fn driven(&self) -> Vec<BodyId> {
+        let sets = self.stock.vehicles.first().map(|v| v.sets.as_slice()).unwrap_or_default();
+        sets.iter().map(|s| s.axle().body).collect()
+    }
+
     /// The track, to draw.
     #[must_use]
     pub const fn network(&self) -> &Network {

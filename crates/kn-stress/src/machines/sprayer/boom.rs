@@ -162,7 +162,6 @@ impl Side {
     }
 
     /// Its pieces, the tip last.
-    #[cfg(test)]
     pub(super) fn pieces(&self) -> impl Iterator<Item = BodyId> {
         self.pieces.iter().map(|p| p.0)
     }

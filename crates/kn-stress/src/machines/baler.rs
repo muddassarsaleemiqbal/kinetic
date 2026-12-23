@@ -122,9 +122,48 @@ struct Parts {
     steers: ExternalRowId,
     tyres: [Tyre; 2],
     chassis: BodyId,
+    /// The gate's body, and its hinge.
+    door: BodyId,
     gate: JointId,
     /// The bale in its chamber, its hinge and the row its rollers turn it by, but while its gate is up.
     turning: Option<(BodyId, JointId, ExternalRowId)>,
+}
+
+/// What the baler's works are drawn from: its bodies, the places on them, m from their middles, and how far each part has gone.
+#[derive(Clone, Copy, Debug)]
+pub struct Works {
+    /// The tractor, how high its middle stands, and its drawbar's pin.
+    pub tractor: BodyId,
+    /// Over the ground, m.
+    pub stands: f64,
+    /// From its middle.
+    pub pin: DVec3,
+    /// The baler without its gate.
+    pub chassis: BodyId,
+    /// The gate, whose middle lies `behind` the chamber's axis when it is shut.
+    pub door: BodyId,
+    /// The chamber's axis on the chassis.
+    pub axis: DVec3,
+    /// From the gate's middle to that axis.
+    pub behind: DVec3,
+    /// The pick-up's axle on the chassis.
+    pub picks: DVec3,
+    /// The gearbox's shaft there.
+    pub gearbox: DVec3,
+    /// The chamber's radius to its rollers' faces and its width.
+    pub chamber: [f64; 2],
+    /// How far the tractor has gone, m, and goes, m/s.
+    pub along: f64,
+    /// Its speed.
+    pub goes: f64,
+    /// How far the rollers' faces have gone, m, and go, m/s.
+    pub rolled: f64,
+    /// Their speed.
+    pub rolls: f64,
+    /// How many times as fast the pick-up's tines go.
+    pub tines: f64,
+    /// Whether the net is being wound on.
+    pub nets: bool,
 }
 
 /// The baler behind its tractor.
@@ -153,6 +192,8 @@ pub struct Baler {
     lump: f64,
     left: f64,
     goes: f64,
+    /// How far its rollers' faces have gone, m.
+    rolled: f64,
     time: f64,
     /// The swath ahead of it, by how far along it lies.
     swath: Vec<(f64, BodyId)>,
@@ -371,6 +412,7 @@ impl Baler {
             let made = build::bale(self.mass, r, self.chamber.width.value());
             let _ = made.is_some_and(|made| self.world.reshape(body, &made));
         }
+        self.rolled += share * self.chamber.speed.value() * DT;
         let rate = share * self.chamber.speed.value() / self.chamber.radius.value();
         let _ = self.world.set_external_row(row, ExternalKind::Bounded { cap: 5.0e3, slope: 0.0, rate });
     }

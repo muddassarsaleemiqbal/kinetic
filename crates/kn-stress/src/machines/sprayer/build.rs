@@ -22,6 +22,10 @@ use crate::traction::crawler::{body, box_inertia};
 /// The tractor, kg and m, and its drawbar's pin from its middle.
 const TRACTOR: (f64, DVec3) = (7_000.0, DVec3::new(4.2, 1.4, 1.6));
 const PIN: DVec3 = DVec3::new(-2.6, -0.7, 0.0);
+/// How high the tractor's middle stands, m, and that pin.
+pub(super) const STANDS: (f64, DVec3) = (0.7 + 0.5 * TRACTOR.1.y, PIN);
+/// That pin from the chassis's middle.
+pub(super) const TOWS: DVec3 = DVec3::new(BEHIND.0, 0.7 + 0.5 * TRACTOR.1.y + PIN.y - HIGH, 0.0);
 /// The chassis with its axle, kg and m, its middle's height and how far it and the axle are behind the pin.
 const CHASSIS: (f64, DVec3) = (2_300.0, DVec3::new(3.6, 0.5, 1.2));
 const HIGH: f64 = 1.1;

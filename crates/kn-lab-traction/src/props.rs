@@ -13,7 +13,7 @@ use kn_stress::machines::pto::PtoState;
 use kn_stress::traction::bench::flat::{FlatTrack, Ground};
 
 use crate::look::{LEFT, matt};
-use crate::sim::{Farm, Rig};
+use crate::sim::{Farm, Monster, Rig};
 
 mod shunt;
 mod tracks;
@@ -169,8 +169,14 @@ pub(crate) fn props(rig: &Rig, speed: f64) -> Vec<Prop> {
         Rig::Farm(Farm::Baler(b)) => pto(b, speed),
         Rig::Railway(rig) => {
             let shunter = || rig.shunt().map(shunt::props);
-            rig.hot().map(hot_box).or_else(|| rig.lamps().map(lamps)).or_else(shunter).unwrap_or_default()
+            let hauls = || rig.hauls().map(|s| shunt::motors(s.world(), &s.driven()));
+            let own = rig.hot().map(hot_box).or_else(|| rig.lamps().map(lamps)).or_else(shunter);
+            own.or_else(hauls).unwrap_or_default()
         }
+        Rig::Monster(m) => match &**m {
+            Monster::Train(train) => shunt::motors(train.world(), &train.driven()),
+            _ => Vec::new(),
+        },
         _ => Vec::new(),
     }
 }

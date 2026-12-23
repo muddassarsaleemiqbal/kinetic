@@ -16,7 +16,7 @@ mod arches;
 
 use crate::palette;
 use crate::props;
-use crate::sim::{Lab, Rig, Round};
+use crate::sim::{Lab, Monster, Rig, Round};
 
 /// The largest body drawn, m³: grounds and roads are left out.
 const DRAWN: f64 = 1e5;
@@ -24,7 +24,7 @@ const DRAWN: f64 = 1e5;
 const FRAME: DVec3 = DVec3::new(4.0, 7.0, 16.0);
 /// How far bench 5's lone wheelset is framed from, m.
 const NEAR: DVec3 = DVec3::new(3.2, 1.6, 3.4);
-/// How far bench 5's shunter is framed from, m: low beside it, where its motors and gears are seen.
+/// How far a train is framed from, m: low beside it, where its wheels, motors and gears are seen.
 const LOW: DVec3 = DVec3::new(6.0, 3.0, 11.0);
 /// How far bench 2's vehicle is framed from, m.
 const BESIDE: DVec3 = DVec3::new(-7.0, 4.5, 9.0);
@@ -38,6 +38,9 @@ const WHEELS: [u8; 3] = [92, 88, 86];
 const RUBBER: [u8; 3] = [44, 44, 48];
 /// How thick the bar across a wheel's face is, m.
 const BAR: f32 = 0.03;
+
+/// A railway wheel's radius to its flange, and its width, m.
+const RIM: [f64; 2] = [RADIUS + 0.028, 0.135];
 
 /// The least share of such a bar that is drawn: less would be thinner than a pixel.
 pub(crate) const LEFT: f32 = 0.02;
@@ -69,6 +72,8 @@ pub(crate) struct Laid;
 pub(crate) enum Thing {
     /// A body of one of its worlds.
     Body(usize, BodyId),
+    /// One of the parts a body is made of, by its place in their list.
+    Part(usize, BodyId, usize),
     /// The bars across the faces of a wheel that is a body.
     Bars(usize, BodyId),
     /// A part of a crawler's tracks, by its place in their list.
@@ -107,6 +112,12 @@ impl Default for Follow {
 /// Where a body at `pose` is, its world laid `aside`.
 fn place(pose: &Pose, aside: DVec3, rate: DVec3) -> Placed {
     Placed::at(pose.position + aside).turned(pose.rotation).whirling(rate)
+}
+
+/// How a wheel's own `z`, the way it is drawn about, lies in its body: a drum's axle is its shape's `x`, a block's its `z`.
+fn axle(shape: &Shape) -> kn_math::DQuat {
+    let turn = kn_math::DQuat::from_rotation_y(core::f64::consts::FRAC_PI_2);
+    if matches!(shape, Shape::Cylinder { .. }) { turn } else { kn_math::DQuat::IDENTITY }
 }
 
 /// The bars across a wheel's two faces, `[long, high]`, their middles `out` from the wheel's own along its axle, so that
@@ -163,8 +174,9 @@ pub(crate) fn frame(mut lab: ResMut<Lab>, mut follow: ResMut<Follow>, mut camera
                 Rig::Cars(_) | Rig::Crawl(_) => BESIDE,
                 Rig::Corner(_) => CLOSE,
                 Rig::Haul(_) => ALONG,
-                Rig::Railway(ref r) if r.shunt().is_some() => LOW,
                 _ if alone(&lab.rig.round()) => NEAR,
+                Rig::Railway(ref r) if r.lamps().is_none() => LOW,
+                Rig::Monster(ref m) if matches!(**m, Monster::Train(_)) => LOW,
                 _ => FRAME,
             };
             flyer.aim(p + from, p);
@@ -196,16 +208,17 @@ fn tracks(hull: &Pose, on: &Crawling) -> Vec<Part> {
 /// Draws the bench's bodies and props where it has them.
 pub(crate) fn show(lab: Res<Lab>, clock: Res<Time<Virtual>>, mut cast: Cast<Thing>) {
     let speed = clock.relative_speed_f64();
-    let round = lab.rig.round();
+    let mut round = lab.rig.round();
     // A lone wheelset is seen without the load on its boxes, and a bench's crawler without the box round its tracks
     // (`props::tracks` draws its hull): they would hide them. Bench 1's wheel is drawn whole by its props.
     let bare = alone(&round) || matches!(lab.rig, Rig::Crawl(_) | Rig::Tyre(_));
     let props = props::props(&lab.rig, speed);
     let views = lab.rig.views();
-    // Bench 9's truck is drawn by `haul`, all but its rams.
-    let elsewhere = crate::haul::own(&lab.rig);
+    // Bench 9's truck is drawn by `haul`, all but its rams, and bench 4's baler and sprayer by `yard`.
+    let elsewhere = [crate::haul::own(&lab.rig), crate::yard::own(&lab.rig)].concat();
+    round.retain(|(b, _)| !elsewhere.contains(b));
     let crawling = lab.rig.tracks();
-    let painted = lab.rig.painted();
+    let painted = [lab.rig.painted(), crate::yard::painted(&lab.rig)].concat();
     let bodies = views.iter().enumerate().flat_map(|(n, view)| {
         let (round, crawling, painted, elsewhere) = (&round, &crawling, &painted, &elsewhere);
         view.world.bodies().filter_map(move |body| {
@@ -219,16 +232,32 @@ pub(crate) fn show(lab: Res<Lab>, clock: Res<Time<Virtual>>, mut cast: Cast<Thin
             }
             let paint = painted.iter().find(|(b, _)| *b == body).map(|(_, rgb)| *rgb);
             let shape = tracks.find(|c| c.hull == body).map_or(shape, |c| slim(shape, c.between()));
-            let place = place(&view.world.pose(body)?, view.aside, view.world.velocity(body)?.1);
-            Some((Thing::Body(n, body), place, What::Body(kind, shape, material, paint, (n, body))))
+            let (pose, rate) = (view.world.pose(body)?, view.world.velocity(body)?.1);
+            // One made of several parts is drawn as those.
+            if kind.is_none()
+                && let Some(parts) = view.world.parts(body)
+            {
+                let paint = matt(paint.unwrap_or_else(|| palette::body(material.density.value())));
+                let part = |(i, p): (usize, &kn_physics::Part)| {
+                    let at = place(&pose.compose(&Pose::new(p.at, p.turn)), view.aside, DVec3::ZERO);
+                    let at = at.whirling_about(rate, pose.position + view.aside);
+                    (Thing::Part(n, body, i), at, What::Part(p.shape, paint))
+                };
+                return Some(parts.list().iter().enumerate().map(part).collect());
+            }
+            let place = place(&pose, view.aside, rate);
+            let place = if kind.is_some() { place.turned(pose.rotation * axle(&shape)) } else { place };
+            Some(vec![(Thing::Body(n, body), place, What::Body(kind, shape, material, paint, (n, body)))])
         })
     });
+    let bodies = bodies.flatten();
     let bars = views.iter().enumerate().flat_map(|(n, view)| {
         round.iter().filter_map(move |&(body, kind)| {
             let rate = view.world.velocity(body)?.1;
             let share = seen(rate.length(), speed);
-            let place = place(&view.world.pose(body)?, view.aside, rate).scaled(stands(kind, share));
-            Some((Thing::Bars(n, body), place, What::Bars(kind, view.world.shape(body)?)))
+            let (pose, shape) = (view.world.pose(body)?, view.world.shape(body)?);
+            let place = place(&pose, view.aside, rate).turned(pose.rotation * axle(&shape));
+            Some((Thing::Bars(n, body), place.scaled(stands(kind, share)), What::Bars(kind, shape)))
         })
     });
     let pieces = props.iter().enumerate().map(|(n, p)| (Thing::Piece(n), p.place, What::Prop(p.form, Once(p.rgb))));
@@ -257,11 +286,17 @@ pub(crate) fn show(lab: Res<Lab>, clock: Res<Time<Virtual>>, mut cast: Cast<Thin
         let Some(kind) = kind else {
             let paint = matt(paint.unwrap_or_else(|| palette::body(material.density.value())));
             let cut = views.get(n).and_then(|v| {
-                let wheels = round.iter().filter_map(|(b, kind)| match kind {
+                let pose = v.world.pose(body)?;
+                let sets = || round.iter().filter(|(_, kind)| *kind == Round::Wheelset);
+                let sets = || sets().filter_map(|(b, _)| v.world.pose(*b));
+                // A wheelset has a wheel on either side.
+                let rims = sets().flat_map(|p| [-0.75, 0.75].map(|z| (p.transform_point(DVec3::Z * z), RIM)));
+                let tyres = round.iter().filter_map(|(b, kind)| match kind {
                     Round::Tyre(size) => Some((v.world.pose(*b)?.position, *size)),
                     Round::Wheelset => None,
                 });
-                arches::mesh(&shape, &v.world.pose(body)?, wheels)
+                let raised = arches::raised(&shape, &pose, sets().map(|p| p.position), RIM[0]);
+                raised.or_else(|| arches::mesh(&shape, &pose, tyres.chain(rims)))
             });
             let plain = wardrobe.plain(shape, paint);
             return Some(match cut {

@@ -26,7 +26,7 @@ const TURNS: DVec3 = DVec3::new(0.4, 0.7, 0.3);
 const SWEPT: f64 = 0.80;
 
 /// What of it meets a stone, from its point: its share, its mouldboard and, behind them on the land's side, its leg.
-fn shapes() -> [Part; 3] {
+pub(super) fn shapes() -> [Part; 3] {
     let (wide, turn) = (0.35, DQuat::from_rotation_y(-SWEPT));
     // A plate `long` up its slope at `steep`, its foot's middle at `from`, and the middle of its top.
     let plate = |[long, thick]: [f64; 2], from: DVec3, steep: f64| {
@@ -38,6 +38,28 @@ fn shapes() -> [Part; 3] {
     let (share, top) = plate([0.15, 0.02], edge, 25f64.to_radians());
     let (board, _) = plate([0.35, 0.012], top, 75f64.to_radians());
     [share, board, Part::new(Shape::cuboid(DVec3::new(0.2, 0.55, 0.1)), DVec3::new(-0.36, 0.475, -0.1))]
+}
+
+/// The plough's frame from its middle, m, over the bodies whose points run at `points`: its beam from the first to the last, the headstock from its front end across to its pins
+/// at `eye`, with a mast so `high` over them; and those bodies too, where they are bolted straight to it (`whole`).
+pub(super) fn frame(points: &[DVec3], (eye, high): (DVec3, f64), whole: bool) -> Vec<Part> {
+    let mut out = Vec::new();
+    let (Some(&first), Some(&last)) = (points.first(), points.last()) else { return out };
+    let up = DVec3::new(-0.36, 0.76, -0.1);
+    let bar = |a: DVec3, b: DVec3, thick: f64| {
+        let turn = DQuat::from_rotation_arc(DVec3::X, (b - a).normalize_or(DVec3::X));
+        Part::new(Shape::cuboid(DVec3::new((b - a).length(), thick, thick)), 0.5 * (a + b)).turned(turn)
+    };
+    let (head, tail) = (first + up, last + up);
+    let on = (tail - head).normalize_or(DVec3::NEG_X) * 0.2;
+    out.push(bar(head - on, tail + on, BEAM.y));
+    out.push(bar(head, eye, 0.14));
+    out.push(bar(eye, eye + DVec3::Y * high, 0.09));
+    out.push(bar(eye + DVec3::Y * high, 0.7 * head + 0.3 * tail, 0.06));
+    if whole {
+        out.extend(points.iter().flat_map(|p| shapes().map(|s| Part { at: s.at + *p, ..s })));
+    }
+    out
 }
 
 /// A leg hung on `beam`, whose own centre stands at `centre` in the plough's frame `plough`, with its point at `point` there: its body, where the plough's
