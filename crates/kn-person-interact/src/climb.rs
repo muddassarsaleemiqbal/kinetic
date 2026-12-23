@@ -109,7 +109,7 @@ impl Climber {
         (c.weight.value() * HANG + c.gust.value() * GUST_HEIGHT) / h
     }
 
-    /// Breaks rung `rung`: any limb on it lets go at once and, with the assist, grips the nearest whole rung below.
+    /// Breaks rung `rung`: any limb on it lets go at once and, with the assist, grips the nearest whole rung below; without it, it takes hold again in its own time ([`Climber::step`]).
     pub fn break_rung(&mut self, rung: u32, c: &Conditions) {
         if let Some(r) = self.rungs.get_mut(usize::try_from(rung).unwrap_or(usize::MAX)) {
             *r = false;
@@ -120,6 +120,21 @@ impl Climber {
                 *h = if c.assist { below } else { None };
             }
         }
+        // One on its way there finds nothing.
+        self.moving = self.moving.filter(|(.., to)| *to != rung);
+    }
+
+    /// The whole rung that `limb`, holding nothing, takes: where its fellow holds, or else by the other two limbs, or the nearest under that.
+    fn regrips(&self, limb: usize) -> Option<u32> {
+        let hold = |l: usize| self.holds.get(l).copied().flatten();
+        let fellow = hold((limb + 2) % 4);
+        let across = [(limb + 1) % 4, (limb + 3) % 4].into_iter().filter_map(hold).min();
+        let near = if HANDS.contains(&limb) {
+            fellow.or_else(|| Some(across? + REACH_RUNGS))
+        } else {
+            fellow.or_else(|| Some(across?.saturating_sub(REACH_RUNGS)))
+        };
+        (0..=near?).rev().find(|k| self.rungs.get(usize::try_from(*k).unwrap_or(usize::MAX)) == Some(&true))
     }
 
     /// Moves the climb on by `dt` toward the top: the limb moving lands when its time is up; the next lets go when
@@ -147,6 +162,13 @@ impl Climber {
             self.mounting = false;
             self.next = 0;
         }
+        // A limb whose rung broke takes hold again before the climb goes on.
+        if let Some(limb) = (0..4).find(|l| self.holds.get(*l).is_some_and(Option::is_none)) {
+            if let Some(to) = self.regrips(limb) {
+                self.moving = Some((limb, MOVE, to));
+            }
+            return;
+        }
         let top = u32::try_from(self.rungs.len()).unwrap_or(0).saturating_sub(1);
         if self.feet().is_some_and(|f| f + REACH_RUNGS >= top) || self.holding() < 4 {
             return;
@@ -163,6 +185,9 @@ impl Climber {
         let ease = if cap > 0.0 { (1.0 - pull / cap).clamp(0.1, 0.5) / 0.5 } else { 0.1 };
         let Some(h) = self.holds.get_mut(limb) else { return };
         let to = h.map_or(0, |r| r + 1);
+        // Past a rung that has broken.
+        let to = (to..=to + 1).find(|k| self.rungs.get(usize::try_from(*k).unwrap_or(usize::MAX)) == Some(&true));
+        let Some(to) = to else { return };
         *h = None;
         self.moving = Some((limb, MOVE / ease, to));
         self.next = (self.next + 1) % 4;
@@ -231,6 +256,12 @@ mod tests {
         broken.break_rung(rung, &dry);
         assert_eq!(broken.holds[0], None);
         assert_eq!([broken.holds[1], broken.holds[2], broken.holds[3]], others);
+        // Unhelped, it takes hold beside the other and climbs on past the gap.
+        for _ in 0..240 * 20 {
+            broken.step(dt, &dry);
+            assert!(!broken.holds.contains(&Some(rung)) && broken.holding() >= 2, "{broken:?}");
+        }
+        assert!(broken.feet() >= Some(14), "{broken:?}");
         regrip.break_rung(rung, &assisted);
         assert_eq!(regrip.holds[0], Some(rung - 1));
     }

@@ -13,6 +13,7 @@ use super::doorman::Doorman;
 use super::driver::Driver;
 use super::lane::{Lane, LaneKind};
 use super::live::Live;
+use super::pusher::Pusher;
 use super::tools::Tools;
 use super::{Site, SiteError, Walker};
 
@@ -94,11 +95,16 @@ impl PersonBench {
         };
         match self {
             Self::Balance => {
-                for (i, kind) in
-                    [LaneKind::Level, LaneKind::Stairs, LaneKind::Mud, LaneKind::Snow, LaneKind::Ramp(10.0)]
-                        .into_iter()
-                        .enumerate()
-                {
+                let lanes = [
+                    LaneKind::Level,
+                    LaneKind::Stairs,
+                    LaneKind::Mud,
+                    LaneKind::Snow,
+                    LaneKind::Ramp(10.0),
+                    LaneKind::Step(0.38),
+                    LaneKind::Step(0.48),
+                ];
+                for (i, kind) in lanes.into_iter().enumerate() {
                     let lane = Lane { kind, start: 0.0, z: 3.0 * f64::from(u32::try_from(i).unwrap_or(0)), floor: 0.0 };
                     lane.build(site.world_mut()).map_err(|_| SiteError)?;
                     // The first stands to be pushed: it never sets off.
@@ -138,21 +144,7 @@ impl PersonBench {
                 site.add_doorman(d);
             }
             Self::Climb => {
-                // Clear of the lanes beside it: two faces on one level flicker.
-                floor(&mut site, DVec3::ZERO, 2.9)?;
-                let c = Climber::new(site.world_mut(), DVec3::ZERO, wet, group())?;
-                site.add_climber(c);
-                for (kind, start, z, load) in [
-                    (LaneKind::Carrying, -2.0, 4.0, 20.0),
-                    (LaneKind::Carrying, -2.0, 6.0, 5.0),
-                    (LaneKind::Carrying, -2.0, 8.0, 35.0),
-                    (LaneKind::Trench, -5.0, -4.2, 0.0),
-                ] {
-                    let lane = Lane { kind, start, z, floor: 0.0 };
-                    lane.build(site.world_mut()).map_err(|_| SiteError)?;
-                    let w = Walker::laden(site.world_mut(), lane, (group(), 0), Kilograms::new(load))?;
-                    site.add_walker(w);
-                }
+                climbs(&mut site, wet, group)?;
             }
             Self::Comfort => comfort(&mut site, group)?,
             Self::Shock => {
@@ -197,6 +189,30 @@ fn comfort(site: &mut Site, mut group: impl FnMut() -> u32) -> Result<(), SiteEr
     let c = Cab::new(site.world_mut(), DVec3::new(0.0, 0.0, 12.0), group())?;
     site.add_cab(c);
     site.freeze_cabs();
+    Ok(())
+}
+
+/// The ladder, the crates, the trench and the platform trucks.
+fn climbs(site: &mut Site, wet: bool, mut group: impl FnMut() -> u32) -> Result<(), SiteError> {
+    // Clear of the lanes beside it: two faces on one level flicker.
+    floor(site, DVec3::ZERO, 2.9)?;
+    let c = Climber::new(site.world_mut(), DVec3::ZERO, wet, group())?;
+    site.add_climber(c);
+    for (kind, start, z, load) in [
+        (LaneKind::Carrying, -2.0, 4.0, 20.0),
+        (LaneKind::Carrying, -2.0, 6.0, 5.0),
+        (LaneKind::Carrying, -2.0, 8.0, 35.0),
+        (LaneKind::Trench, -5.0, -4.2, 0.0),
+    ] {
+        let lane = Lane { kind, start, z, floor: 0.0 };
+        lane.build(site.world_mut()).map_err(|_| SiteError)?;
+        let w = Walker::laden(site.world_mut(), lane, (group(), 0), Kilograms::new(load))?;
+        site.add_walker(w);
+    }
+    for (ice, z) in [(false, -7.5), (true, -10.0)] {
+        let p = Pusher::new(site.world_mut(), DVec3::new(-2.0, 0.0, z), ice, group())?;
+        site.add_pusher(p);
+    }
     Ok(())
 }
 
@@ -260,6 +276,42 @@ mod tests {
         let c = site.climbers().next().expect("climber");
         eprintln!("feet on rung {:?}, holding at least {least}", c.rung());
         assert!(c.rung().is_some_and(|r| r >= 4) && least >= 3, "{:?} {least}", c.rung());
+    }
+
+    /// Bench 1: a truck's 380 mm step is walked up, and before a block of 480 mm they stop.
+    #[test]
+    fn bench1_walks_up_what_a_person_can() {
+        let mut site = PersonBench::Balance.build(false).expect("built");
+        let mut far = [0.0_f64; 2];
+        for _ in 0..60 * 26 {
+            let _ = site.frame();
+            for (f, w) in far.iter_mut().zip(site.walkers().skip(5)) {
+                *f = f.max(w.person.pelvis(site.world()).map_or(0.0, |p| p.x));
+            }
+        }
+        let laps: Vec<_> = site.walkers().map(|w| (w.lane.kind, w.laps, w.falls)).collect();
+        println!("{far:.2?} {laps:?}");
+        assert!(
+            matches!(laps.get(5..), Some([(_, 1.., 0), (_, 0, 0)])) && far[1] < 1.0 && far[1] > 0.2,
+            "{far:?} {laps:?}"
+        );
+    }
+
+    /// Bench 4: a rung that breaks under the hand leaves the climber hanging by three points or two, and they go on up past the gap.
+    #[test]
+    fn bench4_goes_on_past_a_broken_rung() {
+        let mut site = PersonBench::Climb.build(false).expect("built");
+        (0..330).for_each(|_| _ = site.frame());
+        let before = site.climbers().next().and_then(crate::person::Climber::rung);
+        assert!(site.break_rung());
+        let mut least = 4;
+        for _ in 0..600 {
+            let _ = site.frame();
+            least = site.climbers().map(crate::person::Climber::holding).min().unwrap_or(0).min(least);
+        }
+        let after = site.climbers().next().and_then(crate::person::Climber::rung);
+        println!("from {before:?} to {after:?}, holding at least {least}");
+        assert!(after.zip(before).is_some_and(|(a, b)| a > b + 3) && least >= 2, "{before:?} {after:?} {least}");
     }
 
     /// Bench 4: a lap each with 5, 20 and 35 kg in their hands, the heaviest braced and slower.

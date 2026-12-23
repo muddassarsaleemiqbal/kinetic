@@ -31872,6 +31872,7 @@ The tractors' engines are under their hoods, as such a tractor's are: what is no
 its load inside its sides, and a chainsaw's cutters are 16 mm wide, since from afar both they and the bar are widened to a pixel (`slim.rs`) and only a third of
 their difference is left to tell them apart.
 
+<<<<<<< HEAD
 ## 1325. A lab's own scenery is widened when it is thinner than a pixel (`look-stability.md` MS-19) (2026-12-23)
 
 The air and water lab marks the course of every bench whose camera follows a craft with 300 stakes, 0.15 m square and
@@ -31899,3 +31900,22 @@ The other way would have been to spawn the stakes through `Cast`, which would ha
 component would have put 300 fictitious actors on the roll. A grep of the labs for scenery under 0.4 m across found
 only these stakes; the physics lab's stripe and the networks lab's pointer lie flat on a face they belong to, which
 is MS-5's case and not this one.
+=======
+
+## 1291. The person lab's benches and scenes as designed: soft ground, steps, loads, a rung that breaks, a truck to push (`kn_stress::person` `boots.rs`, `pusher.rs`, `lane.rs`, `climber.rs`; `person.md` §5.1, §8.2; the shared list's H18, H19) (2026-12-23)
+
+**Decision.**
+
+- **Boots on soft ground.** A mud or a snow lane has a `kn-terrain` ground of its own, and each of a walker's boots stands on a level that gives way under its load to Bekker's depth (its first 200 N at once, as a heel comes down on a third of its sole), holds it by the soil's own strength (`A c + W tan φ` at the whole weight, no more than the sole's grip), and stays pressed. As the boot leaves, its print goes into the
+  terrain, and a boot that comes down there again starts from it. What it costs to walk there is now what the ground takes as it gives way; the force that stood in for it (§379) is gone from these lanes. The walk lifts its foot that much higher over such ground (`Ground::gives`). The snow is 8 cm on a firm yard: in the 22 cm that a boot sinks in deep snow this walk does not
+  lift its feet far enough.
+- Tried first: four of the terrain's own shoes under each sole, a quarter of it each. A person stands on them, and walked seven metres over gravel with their middles half way out, but fell within a few steps on loam, sand and snow: the sole's edges, which the walk steers by, are where such pads carry least.
+- **Bench 1** has a truck's 380 mm step, which they walk up, and a block of 480 mm, before which they stop (PER-05).
+- **Bench 4** has crates of 5, 20 and 35 kg; a rung that breaks under the hand (`X`): it falls, the climber hangs by what still holds, takes hold beside it and climbs on past the gap; and a platform truck of 1,500 kg on four wheels that roll, pushed on concrete, where it goes as far as their arms reach, and on ice, where their boots slide and it stays (PER-13 (b)).
+  60 kg is over what one person lifts (§3.3), so nobody carries it.
+- **Bench 2** has a boat's deck that pitches (§1198), beside the one that heaves.
+
+**Checked.** A lap over mud and one over snow on their feet, each print as deep as Bekker's law says. The truck takes the muscles' 250 N against the 191 N its wheels resist. A rung broken at the hands, and the feet are four rungs higher ten seconds on. Every lane walked to its end.
+
+**Left.** Walking after a load as it rolls away; feet that keep to a print's bottom on its slope; the 20° ramp dry and icy (with H7).
+>>>>>>> 150d346a (Boots in mud and snow, a rung that breaks, a truck to push, a high step and a block (decision §1291))

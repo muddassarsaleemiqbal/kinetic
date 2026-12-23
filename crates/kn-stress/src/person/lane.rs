@@ -37,7 +37,7 @@ pub const TRENCH_DEPTH: f64 = 1.0;
 /// How far behind the start the trench's other wall stands, m.
 const TRENCH_BACK: f64 = 1.0;
 /// The floor's friction against a boot's 0.7: the pair's 0.7, dry concrete (§2.4).
-const FLOOR: Material = Material { friction: 0.7, ..Material::CONCRETE };
+pub(super) const FLOOR: Material = Material { friction: 0.7, ..Material::CONCRETE };
 
 /// What a lane is made of.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -46,15 +46,17 @@ pub enum LaneKind {
     Level,
     /// Level, carrying a 20 kg crate in both hands.
     Carrying,
-    /// 40 % moisture clay mud (saturation 0.88, as PER-04 (c)): its footprints' compaction work paid by the walk.
+    /// 40 % moisture clay mud (saturation 0.88, as PER-04 (c)) that the boots sink into and print ([`super::Mire`]).
     Mud,
-    /// Snow, likewise.
+    /// Snow [`super::boots::SNOW`] deep on a firm yard, likewise.
     Snow,
     /// A ramp of this many degrees, up for positive, the whole lane at its grade (as the walk's slope tests: the
     /// crease where a slope meets the level is not walked yet, `docs/decisions.md` §497).
     Ramp(f64),
     /// A flight of [`STAIRS`] stairs of [`RISE`] on [`TREAD`].
     Stairs,
+    /// One step this high, m, [`LEAD_IN`] ahead, up onto a level that goes on to the lane's end: a truck's 380 mm is walked up, a block of 480 mm not (PER-05).
+    Step(f64),
     /// From [`LEAD_IN`] on, down a bank [`BANK`] long into a river [`RIVER_DEPTH`] deep flowing at [`RIVER_SPEED`]
     /// against the walker, over a level bed (PER-07 (b)'s wading river).
     River,
@@ -73,8 +75,7 @@ impl LaneKind {
     #[must_use]
     pub fn speed(self) -> f64 {
         match self {
-            Self::Stairs => 0.6,
-            Self::Pool => 0.6,
+            Self::Stairs | Self::Pool | Self::Step(_) => 0.6,
             Self::River | Self::Ford => 0.3,
             _ => 1.0,
         }
@@ -84,7 +85,7 @@ impl LaneKind {
     #[must_use]
     pub fn soil(self) -> Option<Bekker> {
         match self {
-            Self::Mud => Some(wetted(SoilKind::Clay, 0.88)),
+            Self::Mud => Some(wetted(SoilKind::Clay, super::boots::WET)),
             Self::Snow => Some(SoilKind::Snow.params().sinkage),
             _ => None,
         }
@@ -121,6 +122,7 @@ impl Lane {
             LaneKind::River => -RIVER_DEPTH * det::clamp(along / BANK, 0.0, 1.0),
             LaneKind::Trench if along < 0.0 => -TRENCH_DEPTH,
             LaneKind::Pool => det::clamp(POOL_RISE * (x - self.start - POOL_BANK) - POOL_DEPTH, -POOL_DEPTH, 0.0),
+            LaneKind::Step(high) if along >= 0.0 => high,
             _ => 0.0,
         };
         self.floor + over
@@ -189,6 +191,15 @@ impl Lane {
         }
     }
 
+    /// Where the middle of its strip is; a ramp is the strip, and a flight or a step stands on it.
+    pub(super) fn strip(&self) -> Pose {
+        let x = self.start - 2.0 + 0.5 * (RUN + 6.0);
+        let level =
+            if matches!(self.kind, LaneKind::Stairs | LaneKind::Step(_)) { self.floor } else { self.height_at(x) };
+        let position = DVec3::new(x, level, self.z) - self.normal() * 0.5;
+        Pose { position, rotation: DQuat::from_rotation_arc(DVec3::Y, self.normal()) }
+    }
+
     /// Builds its ground in `world`: a floor strip from 2 m before its start to 4 m past its run (tilted, for a
     /// ramp), and its stairs on it to the strip's end.
     ///
@@ -203,14 +214,14 @@ impl Lane {
         if self.kind == LaneKind::Trench {
             return self.build_trench(world, length);
         }
-        let rotation = DQuat::from_rotation_arc(DVec3::Y, self.normal());
-        let middle = DVec3::new(self.start - 2.0 + 0.5 * length, 0.0, self.z);
-        // The flight stands on the strip; a ramp is the strip.
-        let level = if self.kind == LaneKind::Stairs { self.floor } else { self.height_at(middle.x) };
-        let top = DVec3::new(middle.x, level, self.z);
-        let centre = top - self.normal() * 0.5;
         let strip = Shape::cuboid(DVec3::new(length / self.normal().y, 1.0, 2.0 * HALF_WIDTH + 0.4));
-        world.add_body(&BodyDesc::fixed(strip, FLOOR, Pose { position: centre, rotation }))?;
+        world.add_body(&BodyDesc::fixed(strip, FLOOR, self.strip()))?;
+        if let LaneKind::Step(high) = self.kind {
+            let x = self.start + LEAD_IN;
+            let size = DVec3::new(self.start - 2.0 + length - x, high, 2.0 * HALF_WIDTH);
+            let at = DVec3::new(x + 0.5 * size.x, self.floor + 0.5 * high, self.z);
+            world.add_body(&BodyDesc::fixed(Shape::cuboid(size), FLOOR, Pose::at(at)))?;
+        }
         if self.kind == LaneKind::Stairs {
             let x0 = self.start + LEAD_IN;
             for k in 1..=STAIRS {
@@ -298,6 +309,7 @@ mod tests {
             LaneKind::River,
             LaneKind::Trench,
             LaneKind::Pool,
+            LaneKind::Step(0.38),
         ] {
             let lane = Lane { kind, start: 0.0, z: 0.0, floor: 0.0 };
             let mut world = World::new(Settings::default());

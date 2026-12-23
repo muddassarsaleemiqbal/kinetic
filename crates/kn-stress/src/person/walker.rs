@@ -11,9 +11,11 @@ use kn_person::body::skeleton::Side;
 use kn_person::body::{Build, Layout, Segment};
 use kn_person::interact::carry::{Carry, foot_load};
 use kn_person::interact::reach::Grip;
+use kn_person::motion::gait::Ground;
 use kn_physics::{BodyDesc, BodyId, MassProperties, Material, Pose, Shape, World};
 use kn_units::{CubicMeters, KilogramMetersSquared, Kilograms, MetersPerSecond, Radians};
 
+use super::boots::Mire;
 use super::lane::{Lane, LaneKind};
 
 /// The crate's mass, kg (P1's 20 kg crates).
@@ -68,6 +70,8 @@ pub struct Walker {
     group: u32,
     phase: Phase,
     carried: Option<Carried>,
+    /// The soft ground under them, on a lane that has it.
+    mire: Option<Mire>,
     /// What the crate weighs, on a carrying lane.
     pub load: Kilograms,
     standing: f64,
@@ -75,6 +79,23 @@ pub struct Walker {
     pub laps: u32,
     /// The falls.
     pub falls: u32,
+}
+
+/// What a worker walks over: their lane, or its soft ground as it now is.
+struct Under<'a> {
+    lane: &'a Lane,
+    mire: Option<&'a Mire>,
+}
+
+impl Ground for Under<'_> {
+    fn height(&self, x: f64, z: f64) -> f64 {
+        // They reckon with the depth their boots will come to rest at.
+        self.mire.map_or_else(|| self.lane.height_at(x), |m| m.bears(x, z))
+    }
+
+    fn gives(&self) -> f64 {
+        self.mire.map_or(0.0, Mire::sinks)
+    }
 }
 
 /// Why a worker could not be put on the site.
@@ -103,12 +124,14 @@ impl Walker {
         let layout = Layout::standing(Build::REFERENCE);
         let person = Person::spawn(world, layout, at, lane.normal(), group).map_err(|_| SiteError)?;
         let pelvis = person.pelvis(world).ok_or(SiteError)?;
+        let mire = Mire::new(world, &person, &lane)?;
         let mut out = Self {
             person,
             lane,
             group,
             phase: Phase::Waiting(WAIT + wait),
             carried: None,
+            mire,
             load,
             standing: pelvis.y - ground,
             laps: 0,
@@ -175,33 +198,13 @@ impl Walker {
     /// How deep the boots sink in the lane's soil under the whole weight, m (none on hard ground).
     #[must_use]
     pub fn sinkage(&self) -> kn_units::Meters {
-        let sole = kn_person::balance::sole::BootSole::of(self.person.layout());
-        let weight = self.person.layout().build.mass().value() * kn_person::balance::lipm::G;
-        self.lane
-            .kind
-            .soil()
-            .map_or(kn_units::Meters::new(0.0), |s| kn_couple_person::ground::sinkage_in(&sole, &s, weight))
+        kn_units::Meters::new(self.mire.as_ref().map_or(0.0, Mire::sinks))
     }
 
-    /// The soil's drag on the walk at the lane's speed, N: each footprint's compaction work over the step
-    /// (`kn_couple_person::ground::walking_drag`; none on hard ground).
+    /// The soft ground under them, on a lane that has it.
     #[must_use]
-    pub fn drag(&self) -> f64 {
-        let sole = kn_person::balance::sole::BootSole::of(self.person.layout());
-        let weight = self.person.layout().build.mass().value() * kn_person::balance::lipm::G;
-        let cadence = kn_person::motion::Cadence::at(
-            MetersPerSecond::new(self.lane.kind.speed()),
-            self.person.layout().build.stature(),
-        );
-        self.lane.kind.soil().map_or(0.0, |s| {
-            kn_couple_person::ground::walking_drag(
-                &sole,
-                kn_couple_person::ground::Underfoot::Soil(&s),
-                weight,
-                cadence.length,
-            )
-            .value()
-        })
+    pub const fn mire(&self) -> Option<&Mire> {
+        self.mire.as_ref()
     }
 
     /// How fast they walk, m/s: as their lane lets them, and their load.
@@ -212,20 +215,24 @@ impl Walker {
 
     /// Sets the drives for the next step of the world.
     pub fn control(&mut self, world: &mut World) {
+        if let Some(mire) = &mut self.mire {
+            mire.prepare(world, &self.person);
+        }
         let mut posture: Posture = match self.phase {
             Phase::Waiting(_) | Phase::Fallen(_) => self.person.balance_posture(world, DVec3::X),
             Phase::Climbing(_) => self.climbing_posture(world),
             Phase::Walking(_) => {
                 let speed = self.pace();
-                self.person.walking_posture(world, DVec3::X, speed, &self.lane)
+                let under = Under { lane: &self.lane, mire: self.mire.as_ref() };
+                self.person.walking_posture(world, DVec3::X, speed, &under)
             }
-            Phase::Stopping(_) => self.person.walking_posture(world, DVec3::X, MetersPerSecond::new(0.0), &self.lane),
+            Phase::Stopping(_) => {
+                let under = Under { lane: &self.lane, mire: self.mire.as_ref() };
+                self.person.walking_posture(world, DVec3::X, MetersPerSecond::new(0.0), &under)
+            }
         };
         if let Some(water) = self.lane.water() {
             let _ = self.person.wet(world, &water);
-        }
-        if let Some(soil) = self.lane.kind.soil() {
-            let _ = self.person.drag_underfoot(world, kn_couple_person::ground::Underfoot::Soil(&soil), DVec3::X);
         }
         if let (Some(c), Some(grips), false) = (self.carried, self.grips(world), self.is_down()) {
             for (side, grip) in &grips {
@@ -296,7 +303,8 @@ impl Walker {
             }
             Phase::Stopping(n) => {
                 if (!self.person.is_walking() && self.person.is_standing()) || n >= STOP {
-                    self.laps += 1;
+                    // One whom a step was too high for has stood before it.
+                    self.laps += u32::from(pelvis.x >= self.lane.start + self.lane.run() - 0.5);
                     self.back_to_start(world);
                     Phase::Waiting(WAIT)
                 } else {
@@ -350,7 +358,11 @@ impl Walker {
         if let Some(c) = self.carried.take() {
             world.remove_body(c.body);
         }
-        let fresh = Self::laden(world, self.lane, (self.group, 0), self.load)?;
+        let before = self.mire.take();
+        let mut fresh = Self::laden(world, self.lane, (self.group, 0), self.load)?;
+        if let Some((now, before)) = fresh.mire.as_mut().zip(before) {
+            now.follow(world, before);
+        }
         *self = Self { laps: self.laps, falls: self.falls, ..fresh };
         Ok(())
     }

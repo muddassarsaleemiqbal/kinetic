@@ -30,6 +30,7 @@ use super::doorman::Doorman;
 use super::driver::Driver;
 use super::lane::LaneKind;
 use super::live::Live;
+use super::pusher::Pusher;
 use super::tools::Tools;
 use super::walker::Walker;
 use crate::Hasher;
@@ -95,6 +96,7 @@ pub struct Party {
     cabs: Vec<(Cab, PersonId)>,
     drivers: Vec<(Driver, PersonId)>,
     climbers: Vec<(Climber, PersonId)>,
+    pushers: Vec<(Pusher, PersonId)>,
     climate: Vec<(usize, Surroundings)>,
     /// The cab the seated ones sit in, where it has a climate of its own.
     heated: Option<Heated>,
@@ -169,6 +171,7 @@ impl Party {
             cabs: Vec::new(),
             drivers: Vec::new(),
             climbers: Vec::new(),
+            pushers: Vec::new(),
             climate: Vec::new(),
             heated: None,
             doorman: None,
@@ -239,6 +242,22 @@ impl Party {
     pub fn add_climber(&mut self, climber: Climber) {
         let id = self.people.add(climber.person.layout().build);
         self.climbers.push((climber, id));
+    }
+
+    /// Adds a worker who pushes a truck.
+    pub fn add_pusher(&mut self, pusher: Pusher) {
+        let id = self.people.add(pusher.person.layout().build);
+        self.pushers.push((pusher, id));
+    }
+
+    /// Those who push a truck.
+    pub fn pushers(&self) -> impl Iterator<Item = &Pusher> {
+        self.pushers.iter().map(|(p, _)| p)
+    }
+
+    /// Breaks the rung under every climber's hand; whether one broke.
+    pub fn break_rung(&mut self) -> bool {
+        self.climbers.iter_mut().fold(false, |any, (c, _)| c.break_rung() || any)
     }
 
     /// Puts worker `walker` (by the order added) in `around` instead of still air at 20 °C, for their physiology.
@@ -461,6 +480,9 @@ impl Party {
         if let Some((d, _)) = &mut self.doorman {
             d.control(world);
         }
+        for (p, _) in &mut self.pushers {
+            p.control(world);
+        }
         self.let_go(world);
         if let Some(live) = &mut self.live {
             live.control(world);
@@ -488,6 +510,9 @@ impl Party {
         }
         for (r, _) in &mut self.riders {
             let _ = r.advance(world);
+        }
+        for (p, _) in &mut self.pushers {
+            let _ = p.advance(world);
         }
         for (c, id) in &mut self.cabs {
             let a = c.seat_acceleration(world);
@@ -545,6 +570,7 @@ impl Party {
         }
         let standing = self.riders.iter().map(|(_, id)| *id).chain(self.climbers.iter().map(|(_, id)| *id));
         let standing = standing.chain(self.doorman.iter().map(|(_, id)| *id));
+        let standing = standing.chain(self.pushers.iter().map(|(_, id)| *id));
         let seated = self.cabs.iter().map(|(_, id)| *id).chain(self.drivers.iter().map(|(_, id)| *id));
         let still = Surroundings::still_air(air);
         if let Some(cab) = &mut self.heated {
@@ -621,8 +647,10 @@ impl Party {
                 down += usize::from(w.is_down());
                 laps += w.laps;
             }
-            let drag = self.walkers().find(|w| format!("{:?}", w.lane.kind) == name).map_or(0.0, Walker::drag);
-            out.push_str(&format!("{name}: {walking} walking, {down} down, {laps} laps, drag {drag:.0} N; "));
+            let sinks =
+                self.walkers().find(|w| format!("{:?}", w.lane.kind) == name).map_or(0.0, |w| w.sinkage().value());
+            let sinks = if sinks > 0.0 { format!(", boots {:.0} mm deep", 1e3 * sinks) } else { String::new() };
+            out.push_str(&format!("{name}: {walking} walking, {down} down, {laps} laps{sinks}; "));
         }
         out
     }

@@ -79,6 +79,15 @@ fn people(site: &Site) -> String {
         let rung = c.rung().map_or_else(|| "reaching".to_owned(), |r| format!("feet on rung {r}"));
         parts.push(format!("climber {rung}, {} limbs holding{}", c.holding(), if c.wet { ", wet" } else { "" }));
     }
+    for p in site.pushers() {
+        let ground = if p.ice { "on ice" } else { "on concrete" };
+        let (far, slid) = p.best;
+        parts.push(format!(
+            "a 1,500 kg truck pushed {ground}: {:.0} N, rolled {:.2} m ({far:.2} at best, the boots slid {slid:.2})",
+            p.pushing(site.world()),
+            p.rolled(site.world())
+        ));
+    }
     parts.join("; ")
 }
 
@@ -308,7 +317,7 @@ pub(crate) fn lines(lab: &Lab) -> Vec<(String, Tone)> {
     }
     out.truncate(LINES - 1);
     out.push((
-        "keys: 1-8 bench, R reset, P push, B block on the head, L lightning, N wind blower, arrows steer, U belt, I wet rungs, K supply off, bench 3's door locked, or bench 8's jack down, Tab scene, [ ] scale, H hash, V eyes, O overlay, \
+        "keys: 1-8 bench, R reset, P push, B block on the head, L lightning, N wind blower, arrows steer, U belt, I wet rungs, X breaks a rung, K supply off, bench 3's door locked, or bench 8's jack down, Tab scene, [ ] scale, H hash, V eyes, O overlay, \
          F3 panel"
             .to_owned(),
         Tone::Plain,

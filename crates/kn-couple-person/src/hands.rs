@@ -323,7 +323,7 @@ pub(crate) fn held(
 }
 
 /// A fingertip pressing a control.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Press {
     /// The row along the press.
     pub row: ExternalRowId,

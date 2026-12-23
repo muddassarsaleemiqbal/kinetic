@@ -18,7 +18,8 @@ impl Party {
     ///
     /// A part that cannot be written.
     pub fn save(&self) -> Result<Vec<u8>, String> {
-        let tasks = (&self.walkers, &self.decks, &self.riders, &self.cabs, &self.drivers, &self.climbers);
+        let tasks =
+            (&self.walkers, &self.decks, &self.riders, &self.cabs, &self.drivers, &self.climbers, &self.pushers);
         let heated = self.heated.as_ref().map(Heated::save).transpose()?;
         let live = (self.live.as_ref().map(Live::save).transpose()?, &self.doorman);
         let tools = self.tools.as_ref().map(Tools::save).transpose()?;
@@ -49,7 +50,7 @@ impl Party {
         self.doorman = doorman;
         self.heated = heated.as_deref().map(Heated::load).transpose()?;
         self.people = people;
-        (self.walkers, self.decks, self.riders, self.cabs, self.drivers, self.climbers) = tasks;
+        (self.walkers, self.decks, self.riders, self.cabs, self.drivers, self.climbers, self.pushers) = tasks;
         (self.climate, (self.push, self.unbuckles), self.near, self.observer, self.changes, self.changed, self.steps) =
             kept;
         Ok(())

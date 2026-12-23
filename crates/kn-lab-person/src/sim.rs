@@ -73,6 +73,8 @@ pub(crate) enum Act {
     Belt,
     /// Bench 4's rungs wet or dry, and the climb again.
     Wet,
+    /// Bench 4's rung broken under the climber's hand.
+    Break,
     /// Bench 6's determinism check.
     Check,
     /// Bench 7's supply switched off; bench 3's door locked or unlocked.
@@ -201,6 +203,10 @@ impl Lab {
                 self.wet = !self.wet;
                 true
             }
+            Act::Break if self.bench == 4 => {
+                let _ = self.site.break_rung();
+                false
+            }
             Act::Check if self.bench == 6 => {
                 self.checked = Some((self.kind, self.scale, determinism(self.kind, self.scale, CHECKED)));
                 false
@@ -300,6 +306,7 @@ pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<LabRes>) {
         (KeyCode::ArrowRight, Act::Steer(-Lab::STEER)),
         (KeyCode::KeyU, Act::Belt),
         (KeyCode::KeyI, Act::Wet),
+        (KeyCode::KeyX, Act::Break),
         (KeyCode::KeyH, Act::Check),
         (KeyCode::KeyK, Act::Off),
         (KeyCode::KeyV, Act::View),

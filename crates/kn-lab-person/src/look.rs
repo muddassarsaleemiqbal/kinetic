@@ -4,15 +4,18 @@
 use bevy::prelude::*;
 use kn_couple_person::occupant::Occupant;
 use kn_couple_person::{BOOT, CLOTHED};
-use kn_math::DVec3;
+use kn_math::{DQuat, DVec3};
 use kn_person::body::Segment;
-use kn_physics::{BodyId, Material, Shape};
+use kn_physics::{BodyId, Material, Pose, Shape};
 use kn_shell::camera::Flyer;
 use kn_shell::{Cast, Moment, Paint, Placed, Stage};
-use kn_stress::person::{Site, ToolPart};
+use kn_stress::person::{LaneKind, Print, Site, ToolPart};
+use std::collections::{HashMap, HashSet};
 
 use crate::sim::{LabRes, Overlay};
 
+/// A boot's print, long and wide, m.
+const SOLE: (f64, f64) = (0.30, 0.11);
 /// The largest body framed when a scene opens, m³: the grounds and roads are left out.
 const FRAMED: f64 = 2000.0;
 
@@ -146,6 +149,46 @@ pub(crate) fn rivers(
     }
 }
 
+/// How far a print's darker floor stands over the ground it is drawn on, m: under it nothing would show, in it two faces would flicker.
+const OVER: f64 = 0.006;
+
+/// Draws the prints that boots have left in soft ground, and takes away those let go of.
+pub(crate) fn prints(
+    lab: Res<LabRes>,
+    mut drawn: Local<HashMap<[u64; 2], Entity>>,
+    mut commands: Commands,
+    (mut meshes, mut materials): (ResMut<Assets<Mesh>>, ResMut<Assets<StandardMaterial>>),
+) {
+    let key = |p: &Print| [p.at.x.to_bits(), p.at.z.to_bits()];
+    let left = || {
+        lab.0
+            .site
+            .walkers()
+            .filter_map(|w| Some((w.lane.kind, w.mire()?)))
+            .flat_map(|(k, m)| m.prints().iter().map(move |p| (k, p)))
+    };
+    let now: HashSet<_> = left().map(|(_, p)| key(p)).collect();
+    drawn.retain(|k, e| {
+        let stays = now.contains(k);
+        if !stays {
+            commands.entity(*e).despawn();
+        }
+        stays
+    });
+    for (kind, print) in left() {
+        drawn.entry(key(print)).or_insert_with(|| {
+            let size = DVec3::new(SOLE.0, 0.04, SOLE.1);
+            let turn = DQuat::from_rotation_arc(DVec3::X, print.way);
+            let at = print.at + DVec3::Y * (OVER - 0.5 * size.y);
+            let colour =
+                if kind == LaneKind::Snow { Color::srgb(0.62, 0.68, 0.76) } else { Color::srgb(0.16, 0.11, 0.07) };
+            let paint = StandardMaterial { base_color: colour, perceptual_roughness: 0.95, ..default() };
+            let look = (Mesh3d(meshes.add(Cuboid::from_size(size.as_vec3()))), MeshMaterial3d(materials.add(paint)));
+            commands.spawn((look, Placed::of(&Pose::new(at, turn)))).id()
+        });
+    }
+}
+
 /// A ring laid on the ground, or a line, drawn over the bench.
 #[derive(Clone, Copy, Debug)]
 struct Mark {
@@ -183,6 +226,7 @@ pub(crate) fn mark(lab: Res<LabRes>, mut marks: ResMut<Marks>) {
         .chain(lab.site.drivers().map(|d| &d.person))
         .chain(lab.site.climbers().map(|c| &c.person))
         .chain(lab.site.doorman().map(|d| &d.person))
+        .chain(lab.site.pushers().map(|p| &p.person))
         .chain(lab.site.tools().into_iter().flat_map(kn_stress::person::Tools::people));
     let (white, yellow, cyan) = (Color::WHITE, Color::srgb(1.0, 0.85, 0.1), Color::srgb(0.3, 0.9, 1.0));
     for p in people {

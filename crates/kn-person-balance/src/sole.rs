@@ -33,7 +33,7 @@ pub enum SolePoint {
 }
 
 /// A boot's sole.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct BootSole {
     /// Heel to toe, m.
     pub length: f64,

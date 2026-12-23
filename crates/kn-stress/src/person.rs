@@ -15,6 +15,7 @@
 
 pub mod bench;
 mod benches;
+mod boots;
 mod budget;
 mod build;
 mod cab;
@@ -25,6 +26,7 @@ mod driver;
 mod gale;
 mod lane;
 mod live;
+mod pusher;
 mod rail;
 mod site;
 mod tools;
@@ -32,6 +34,7 @@ pub(crate) mod town;
 mod walker;
 
 pub use benches::PersonBench;
+pub use boots::{Mire, Print};
 pub use budget::{PersonBudget, PersonKind};
 pub use cab::Cab;
 pub use climber::Climber;
@@ -42,6 +45,7 @@ pub use gale::Gale;
 pub use kn_impact::Catch;
 pub use lane::{Lane, LaneKind};
 pub use live::{Guarded, Live, Shocked};
+pub use pusher::Pusher;
 pub use site::{Observer, Party, STEPS_PER_FRAME, Site, SiteSplit, Tally, round_trip};
 pub use tools::{
     Clamping, Doused, Douser, Filled, Filler, Filling, Jacked, Jacking, Jumped, Jumper, Tightened, Tightening,
