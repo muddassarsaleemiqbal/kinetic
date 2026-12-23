@@ -346,6 +346,10 @@ special-case "rail vehicle" physics mode:
 *As built* (`decisions.md` §744): `Motored` gears an electrical network's motor to a wheelset's hinge, and `SlipControl`
 keeps a locomotive's axles near the slip where the rail gives the most.
 
+*As built* (`decisions.md` §858, §859, §971): `Boxed` is a freight bogie's springs and rubbing faces, `Slung` a coach's two
+sets of springs with their dampers and yaw dampers, `Aired` its air springs with their levelling valves, and `Rolled` its
+anti-roll bars. The traction rod is not built.
+
 ```text
 Carbody (root rigid body, 6 DOF)
  ├── Front Bogie Frame (Yaw revolute + Secondary suspension: coil/air-spring, lateral/yaw dampers, anti-roll, traction rod)

@@ -66,6 +66,9 @@ impl Stock {
             s.finish(&self.world);
             s.wear_track(&mut self.network);
         }
+        for v in &mut self.vehicles {
+            v.finish(&self.world);
+        }
         for c in &mut self.couplers {
             c.finish(&self.world);
         }

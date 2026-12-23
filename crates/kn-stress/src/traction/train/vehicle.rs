@@ -22,8 +22,9 @@ use kn_rail_network::{Cursor, EdgeId, Heading, Network};
 use kn_suspension::axlebox::AxleBox;
 use kn_units::{KilogramMetersSquared, Kilograms, Meters, Newtons};
 
+use super::air::{self, Air};
 use super::profile::RADIUS;
-use kn_couple_traction::{Axle, Boxed, Hitch, Rates, Slung, Wheelset};
+use kn_couple_traction::{Axle, Boxed, Hitch, Rates, Rolled, Slung, Wheelset};
 
 /// The wheels' taping lines either side of a wheelset's middle.
 const TAPING: f64 = 0.75;
@@ -36,6 +37,9 @@ const JOURNAL: f64 = 1.0;
 const TOP: f64 = 0.3;
 /// A pair of axle boxes' mass, kg (Dusza, 2023: 100 kg each).
 const BOXES: f64 = 200.0;
+/// An anti-roll bar's stiffness between a bogie and a coach's body, N·m/rad: a coach's of 36 t (J. Martins, *Multi-body Dynamic
+/// Analysis of a Railway Passenger Car*, Porto, 2023, table 14, from its maker's papers).
+const BAR: f64 = 2.88e6;
 /// The friction of a centre bowl's liner and the arm it rubs at, m: estimates, on a bowl of 190 mm radius.
 const BOWL: (f64, f64) = (0.2, 0.13);
 
@@ -51,6 +55,16 @@ pub enum Springs {
         /// Each side's.
         secondary: Rates,
     },
+    /// A coach's with air under its body ([`super::air`]): each axle box's own, each side's rubber and dampers beside its air, and
+    /// each bogie's anti-roll bar.
+    Air {
+        /// Each axle box's.
+        primary: Rates,
+        /// Each side's.
+        secondary: Rates,
+        /// Its bar, N·m/rad.
+        bar: f64,
+    },
 }
 
 impl Springs {
@@ -58,7 +72,7 @@ impl Springs {
     fn pressed(&self, load: f64) -> f64 {
         match self {
             Self::Freight(springs) => springs.pressed(Newtons::new(load)).value(),
-            Self::Coach { primary, .. } => load / primary.springs[1],
+            Self::Coach { primary, .. } | Self::Air { primary, .. } => load / primary.springs[1],
         }
     }
 }
@@ -73,6 +87,16 @@ const fn coached(yaw: f64) -> Springs {
             dampers: [yaw, 20.0e3, 8.5e3],
             mounts: [30.0e6, 6.0e6, 6.0e6],
         },
+    }
+}
+
+/// The same coach's with air in place of the springs under its body, which stand 160 kN/m across and along as they do.
+const fn on_air() -> Springs {
+    match coached(0.0) {
+        Springs::Coach { primary, secondary: Rates { springs: [along, _, across], dampers, mounts } } => {
+            Springs::Air { primary, secondary: Rates { springs: [along, 0.0, across], dampers, mounts }, bar: BAR }
+        }
+        other => other,
     }
 }
 
@@ -130,6 +154,9 @@ pub const COACH: Design = Design {
 
 /// The same coach with yaw dampers.
 pub const COACH_DAMPED: Design = Design { springs: Some(coached(200.0e3)), ..COACH };
+
+/// The same coach on air springs that keep its height.
+pub const COACH_AIR: Design = Design { springs: Some(on_air()), ..COACH };
 
 /// A four-axle wagon of 90 t.
 pub const WAGON: Design = Design {
@@ -193,12 +220,26 @@ pub struct Vehicle {
     /// A coach's axle boxes on their springs in the same order, and its body on its bogies' after them.
     #[serde(default)]
     pub slung: Vec<Slung>,
+    /// A coach's air, where it rides on it.
+    pub air: Option<Air>,
+    /// Its anti-roll bars, front first.
+    pub bars: Vec<Rolled>,
 }
 
 impl Vehicle {
     /// Sets its springs for a coming step. False where the world refused a row.
     pub fn prepare(&mut self, world: &mut World) -> bool {
-        self.boxes.iter_mut().all(|b| b.prepare(world)) && self.slung.iter_mut().all(|s| s.prepare(world))
+        self.boxes.iter_mut().all(|b| b.prepare(world))
+            && self.slung.iter_mut().all(|s| s.prepare(world))
+            && self.bars.iter_mut().all(|b| b.prepare(world))
+            && self.air.as_mut().is_none_or(|a| a.prepare(world))
+    }
+
+    /// Takes its air on after the world's step.
+    pub fn finish(&mut self, world: &World) {
+        if let Some(air) = &mut self.air {
+            air.finish(world);
+        }
     }
 
     /// How far each of its axle boxes' springs is pressed, m.
@@ -260,12 +301,26 @@ pub fn add(world: &mut World, design: &Design, laid: &Laid<'_>) -> Option<Vehicl
     let place = Pose { position: origin + up * design.deck, rotation: tilt };
     let carbody = body(world, (design.body, design.size), place, (v, DVec3::ZERO))?;
     let (mut sets, mut boxes, mut slung, mut under) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    let mut bars = Vec::new();
+    let mut air = matches!(design.springs, Some(Springs::Air { .. }))
+        .then(|| Air::new(Newtons::new(0.25 * design.body * 9.806_65)));
     for pivot in [design.pivot, -design.pivot] {
         let centre = origin + tangent * pivot + up * (laid.lift + FRAME);
         let size = [design.spacing * f64::from(design.axles), 0.6, 2.2];
         let frame = body(world, (design.frame, size), Pose { position: centre, rotation: tilt }, (v, DVec3::ZERO))?;
         if let Some(Springs::Coach { secondary, .. }) = design.springs {
             under.extend(slings(world, (carbody, frame), (design, pivot, laid.lift), secondary)?);
+        } else if let (Some(Springs::Air { secondary, bar, .. }), Some(air)) = (design.springs, &mut air) {
+            // The top plate stands over the frame's by the spring's height.
+            let top = laid.lift + FRAME + TOP + air::height().value() - design.deck;
+            for side in [JOURNAL, -JOURNAL] {
+                let over = Hitch { body: carbody, point: DVec3::new(pivot, top, side) };
+                air.hang(world, (over, Hitch { body: frame, point: DVec3::new(0.0, TOP, side) }), secondary)?;
+            }
+            // Its arms' links stand on the body over the springs; the frame bears its couple.
+            let links = [JOURNAL, -JOURNAL].map(|side| Hitch { body: carbody, point: DVec3::new(pivot, top, side) });
+            let rate = bar / (4.0 * JOURNAL * JOURNAL);
+            bars.push(Rolled::new(world, (frame, DVec3::Y), links, (rate, 0.25 * design.body)).ok()?);
         } else {
             pin(world, (carbody, frame), design, DVec3::new(pivot, laid.lift + FRAME - design.deck, 0.0))?;
         }
@@ -279,7 +334,7 @@ pub fn add(world: &mut World, design: &Design, laid: &Laid<'_>) -> Option<Vehicl
         }
     }
     slung.extend(under);
-    Some(Vehicle { body: carbody, sets, boxes, slung })
+    Some(Vehicle { body: carbody, sets, boxes, slung, air, bars })
 }
 
 /// A bogie's `frame` turning on its pin `at` under the body, against its centre bowl's friction where it is sprung.
@@ -343,7 +398,9 @@ fn wheelset(
             let centre = Hitch { body: held, point: DVec3::new(0.0, 0.0, side) };
             match springs {
                 Springs::Freight(springs) => sprung.0.push(Boxed::new(world, on, centre, springs).ok()?),
-                Springs::Coach { primary, .. } => sprung.1.push(Slung::new(world, on, centre, primary).ok()?),
+                Springs::Coach { primary, .. } | Springs::Air { primary, .. } => {
+                    sprung.1.push(Slung::new(world, on, centre, primary).ok()?)
+                }
             }
         }
         world.add_joint(held, set, &hinge(DVec3::ZERO)).ok()?

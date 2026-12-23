@@ -27,7 +27,7 @@ mod valve;
 mod vane;
 
 pub use air::{AIR, ATMOSPHERE, Gas, REFERENCE_DENSITY, REFERENCE_TEMPERATURE};
-pub use bellows::{AirSpring, BellowsSpec, LevellingValve};
+pub use bellows::{AirSpring, BellowsSpec, DuplexCheck, LevellingValve};
 pub use chamber::{BrakeChamber, Diaphragm};
 pub use cylinder::GasCylinder;
 pub use distributor::{Distributor, Graduation};

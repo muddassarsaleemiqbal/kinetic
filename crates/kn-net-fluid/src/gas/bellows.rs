@@ -9,6 +9,10 @@
 //!
 //! **The levelling valve** has a lever to the axle. Past a small slack either way it feeds the spring or lets it out, through a small
 //! passage, so that a load is taken up in some ten seconds and a bump is not.
+//!
+//! **The duplex check** between the two springs of a bogie stays shut while a curve presses one more than the other, and opens past
+//! 1.47 bar (Prado and others, IAVSD 2011, on São Paulo's metro cars; Docquier, 2010: 1 to 2.25), so that when one bursts the other
+//! empties too and the coach comes down level.
 
 use kn_net_core::stamp::{add, at, shunt};
 use kn_net_core::{Ctx, Element, Node, PortKind};
@@ -49,6 +53,18 @@ impl BellowsSpec {
         taper: 0.6,
         volume: CubicMeters::new(0.014),
         stop: (Meters::new(0.200), NewtonsPerMeter::new(1.5e6)),
+    };
+
+    /// A coach's, under one side of its body on a bogie: Docquier's test case (*Multiphysics Modelling of Multibody Systems:
+    /// Application to Railway Pneumatic Suspensions*, Louvain, 2010, table 2.1), 0.13 m² of area that its height does not change and
+    /// 11.6 L, with a tank of 27 L behind 1 m of 18 mm pipe beside it. Its height and the rubber it comes down on 25 mm lower are
+    /// estimates.
+    pub const COACH: Self = Self {
+        height: Meters::new(0.200),
+        area: SquareMeters::new(0.13),
+        taper: 0.0,
+        volume: CubicMeters::new(0.0116),
+        stop: (Meters::new(0.175), NewtonsPerMeter::new(4.0e6)),
     };
 
     /// Its effective area at height `h`, m².
@@ -254,5 +270,66 @@ impl Element<f64> for LevellingValve {
         } else {
             open * self.passage.one_way(at(v, 1), 0.0).0
         };
+    }
+}
+
+/// A duplex check between two springs. Terminals: the two.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct DuplexCheck {
+    terminals: [Node; 2],
+    passage: Orifice,
+    /// The difference it opens at, and the further one at which it is wide open, Pa.
+    opens: f64,
+    wide: f64,
+    flow: f64,
+}
+
+impl DuplexCheck {
+    /// Between two springs through sonic conductance `passage`: shut until one is `opens` over the other, wide open a fifth past that.
+    #[must_use]
+    pub fn new(springs: [Node; 2], passage: CubicMetersPerSecondPascal, opens: Pascals) -> Self {
+        let opens = kn_math::det::max(opens.value(), 1.0);
+        Self { terminals: springs, passage: Orifice::new(passage, CRITICAL), opens, wide: 0.2 * opens, flow: 0.0 }
+    }
+
+    /// The air passing from its first spring to its second at the last commit.
+    #[must_use]
+    pub const fn flow(&self) -> KilogramsPerSecond {
+        KilogramsPerSecond::new(self.flow)
+    }
+
+    /// What passes and its slopes in the two pressures.
+    fn passes(&self, a: f64, b: f64) -> (f64, f64, f64) {
+        let past = (a - b).abs() - self.opens;
+        if past <= 0.0 {
+            return (0.0, 0.0, 0.0);
+        }
+        let (q, da, db) = self.passage.law(a, b);
+        let (share, slope) =
+            if past < self.wide { (past / self.wide, (a - b).signum() / self.wide) } else { (1.0, 0.0) };
+        (share * q, share * da + slope * q, share * db - slope * q)
+    }
+}
+
+impl Element<f64> for DuplexCheck {
+    fn terminals(&self) -> &[Node] {
+        &self.terminals
+    }
+
+    fn nonlinear(&self) -> bool {
+        true
+    }
+
+    fn eval(&self, _: &Ctx, v: &[f64], flows: &mut [f64], jac: &mut [f64]) {
+        let (q, da, db) = self.passes(at(v, 0), at(v, 1));
+        for (row, sign) in [(0, 1.0), (1, -1.0)] {
+            add(flows, row, sign * q);
+            add(jac, 2 * row, sign * da);
+            add(jac, 2 * row + 1, sign * db);
+        }
+    }
+
+    fn commit(&mut self, _: &Ctx, v: &[f64]) {
+        self.flow = self.passes(at(v, 0), at(v, 1)).0;
     }
 }

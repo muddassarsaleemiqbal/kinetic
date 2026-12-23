@@ -14,6 +14,8 @@ use kn_units::{
     NewtonMetersPerRadian, NewtonSecondsPerMeter, Newtons, NewtonsPerMeter, Pascals, Radians, SquareMeters, Watts,
 };
 
+mod aired;
+
 use super::*;
 
 const G: f64 = 9.806_65;

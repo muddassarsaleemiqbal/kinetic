@@ -2,14 +2,14 @@
 
 use kn_align::Piece;
 use kn_math::DVec3;
-use kn_physics::{BodyId, Settings, World};
+use kn_physics::{BodyId, MassProperties, Settings, World};
 use kn_rail::creep::Railhead;
 use kn_rail_network::{EdgeEnd, End, Network, Roughness};
-use kn_units::Meters;
+use kn_units::{KilogramMetersSquared, Kilograms, Meters};
 
 use super::stock::{Stock, level};
 use crate::traction::train::profile::table;
-use crate::traction::train::vehicle::{COACH, COACH_DAMPED, Design, Laid, Vehicle, Y25, Y25_EMPTY, add};
+use crate::traction::train::vehicle::{COACH, COACH_AIR, COACH_DAMPED, Design, Laid, Vehicle, Y25, Y25_EMPTY, add};
 
 /// The track's length, the true track before it and where on that the wagon starts, m.
 const TRACK: f64 = 8_000.0;
@@ -25,6 +25,10 @@ const HAUL: f64 = 1.0e5;
 const CLASSES: (u8, u8) = (1, 6);
 /// The time its readings are taken over, s.
 const OVER: f64 = 2.0;
+/// A person with what they carry, kg.
+const PERSON: f64 = 80.0;
+/// How many a coach seats.
+const SEATS: u32 = 80;
 /// Which of the many tracks of its class it is.
 const SEED: u64 = 7;
 
@@ -40,6 +44,8 @@ pub enum Load {
     Coach,
     /// The coach with yaw dampers between its body and its bogies.
     Damped,
+    /// The coach on air springs that keep its height.
+    Air,
 }
 
 impl Load {
@@ -50,7 +56,8 @@ impl Load {
             Self::Empty => Self::Full,
             Self::Full => Self::Coach,
             Self::Coach => Self::Damped,
-            Self::Damped => Self::Empty,
+            Self::Damped => Self::Air,
+            Self::Air => Self::Empty,
         }
     }
 }
@@ -79,6 +86,7 @@ impl Setting {
             Load::Full => Y25,
             Load::Coach => COACH,
             Load::Damped => COACH_DAMPED,
+            Load::Air => COACH_AIR,
         }
     }
 
@@ -117,6 +125,9 @@ pub struct Reading {
     pub sway: f64,
     /// How many wheelsets have derailed.
     pub derailed: usize,
+    /// Its air, where it rides on it: each spring's gauge pressure, Pa, and height, m, from the front, left before right, and the
+    /// main reservoir's pressure.
+    pub air: Option<([[f64; 2]; 4], f64)>,
 }
 
 /// One step's share of a reading.
@@ -135,6 +146,8 @@ pub struct Ride {
     /// The last two seconds, latest last, and its body's velocity a step ago.
     past: Vec<Moment>,
     was: DVec3,
+    /// Whether its people have got on.
+    boarded: bool,
 }
 
 impl Ride {
@@ -160,7 +173,7 @@ impl Ride {
         let wagon = add(&mut world, &design, &laid)?;
         let was = DVec3::X * setting.speed;
         let stock = Stock::new(world, network, table, vec![wagon]);
-        Some(Self { stock, setting, past: Vec::new(), was })
+        Some(Self { stock, setting, past: Vec::new(), was, boarded: false })
     }
 
     /// What it was built with.
@@ -222,6 +235,54 @@ impl Ride {
             pressed: [least(|m| m.pressed[0]), most(|m| m.pressed[1])],
             sway: most(|m| m.sway),
             derailed: self.stock.derailed(),
+            air: self.air(),
+        }
+    }
+
+    fn air(&self) -> Option<([[f64; 2]; 4], f64)> {
+        let air = self.stock.vehicles.first()?.air.as_ref()?;
+        let mut springs = [[0.0; 2]; 4];
+        for (shown, (bar, height)) in springs.iter_mut().zip(air.bags(&self.stock.world)) {
+            *shown = [bar.value(), height.value()];
+        }
+        Some((springs, air.main().value()))
+    }
+
+    /// Its air as it is saved.
+    #[cfg(test)]
+    pub(super) fn air_saved(&self) -> Option<Vec<u8>> {
+        kn_save::to_bytes(self.stock.vehicles.first()?.air.as_ref()?).ok()
+    }
+
+    /// `people` more get on, spread along it at their seats. False where it is gone.
+    pub fn board(&mut self, people: u32) -> bool {
+        let Some(body) = self.stock.vehicles.first().map(|v| v.body) else { return false };
+        let Some(was) = self.stock.world.mass(body) else { return false };
+        let share = 1.0 + PERSON * f64::from(people) / was.mass.value();
+        let mass = MassProperties {
+            mass: Kilograms::new(share * was.mass.value()),
+            inertia: was.inertia.map(|i| KilogramMetersSquared::new(share * i.value())),
+            ..was
+        };
+        self.stock.world.set_mass(body, mass)
+    }
+
+    /// What happens next to a coach on air: eighty get on, and then its front left spring splits. Nothing to any other.
+    pub fn next_event(&mut self) {
+        if self.setting.load != Load::Air {
+            return;
+        }
+        if self.boarded {
+            self.split(0);
+        } else {
+            self.boarded = self.board(SEATS);
+        }
+    }
+
+    /// Splits the air spring `k`, from the front, left before right.
+    pub fn split(&mut self, k: usize) {
+        if let Some(air) = self.stock.vehicles.first_mut().and_then(|v| v.air.as_mut()) {
+            air.split(k);
         }
     }
 

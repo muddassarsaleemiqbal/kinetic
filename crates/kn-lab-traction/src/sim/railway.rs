@@ -48,7 +48,7 @@ impl Station {
             Self::Leaves => "[ ] notch  G sand",
             Self::Climb => "[ ] push  G grease",
             Self::Turnout => "T throw the blades  G take up the check rails",
-            Self::Ride => "[ ] speed  L load  G track",
+            Self::Ride => "[ ] speed  L load  G track  T on air: 80 get on, then a spring bursts",
         }
     }
 }
@@ -138,6 +138,10 @@ impl Railway {
             }
             (Act::Sweep, Run::Turnout(s)) => {
                 s.throw();
+                false
+            }
+            (Act::Sweep, Run::Ride(s)) => {
+                s.next_event();
                 false
             }
             (_, Run::Ride(_)) => {
@@ -359,6 +363,9 @@ fn turnout_lines(s: &Turnout) -> Vec<(String, Tone)> {
     ]
 }
 
+/// An air spring under this pressure carries nothing, Pa.
+const BURST: f64 = 0.5e5;
+
 fn ride_lines(s: &Ride) -> Vec<(String, Tone)> {
     let (r, asked) = (s.reading(), s.setting());
     let what = match asked.load {
@@ -366,6 +373,7 @@ fn ride_lines(s: &Ride) -> Vec<(String, Tone)> {
         Load::Full => "a wagon on Y25 bogies, full, 90 t,",
         Load::Coach => "a coach of 45 t without yaw dampers",
         Load::Damped => "a coach of 45 t with yaw dampers",
+        Load::Air => "a coach of 45 t on air springs",
     };
     let track = asked.class.map_or_else(|| "true track".to_owned(), |c| format!("class {c} track"));
     let state = if r.derailed > 0 {
@@ -377,7 +385,7 @@ fn ride_lines(s: &Ride) -> Vec<(String, Tone)> {
     };
     let [up, across] = r.shakes;
     let [least, most] = r.pressed.map(|p| p * 1e3);
-    vec![
+    let mut out = vec![
         (format!("bench 5, {what} at {:.0} km/h over {track}", r.speed * 3.6), Tone::Plain),
         (format!("its body shakes {up:.2} m/s² up and down, {across:.2} from side to side"), Tone::Plain),
         (
@@ -388,5 +396,16 @@ fn ride_lines(s: &Ride) -> Vec<(String, Tone)> {
             Tone::Plain,
         ),
         state,
-    ]
+    ];
+    if let Some((springs, main)) = r.air {
+        let [front, back] = [[0, 1], [2, 3]].map(|k| k.map(|k| springs.get(k).copied().unwrap_or_default()));
+        for (name, [left, right]) in [("front", front), ("rear", back)] {
+            let tone = if left[0].min(right[0]) < BURST { Tone::Bad } else { Tone::Plain };
+            let each =
+                [left, right].map(|[bar, height]| format!("{:.1} bar at {:.0} mm", bar / 1e5, height * 1e3)).join(", ");
+            out.push((format!("{name} air springs: {each}"), tone));
+        }
+        out.push((format!("main reservoir {:.1} bar", main / 1e5), Tone::Plain));
+    }
+    out
 }

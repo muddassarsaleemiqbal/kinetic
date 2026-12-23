@@ -226,3 +226,71 @@ fn rough_track_shakes_a_wagon_by_its_class() {
     assert!(good.derailed == 0 && poor.derailed == 0);
     assert!(poor.pressed[1] - poor.pressed[0] > good.pressed[1] - good.pressed[0]);
 }
+
+/// Eighty get on a coach that rides on air: it goes down some 30 mm, its valves bring it back up within a station stop, and its
+/// springs' pressure has gone up by the people's weight on their area.
+#[test]
+fn a_coach_on_air_is_brought_back_level_as_it_fills() {
+    let mut s = Ride::new(Riding { speed: 40.0 / 3.6, load: Load::Air, class: None }).unwrap();
+    let level = |s: &Ride| s.reading().air.unwrap().0.map(|a| a[1]);
+    let bars = |s: &Ride| s.reading().air.unwrap().0.map(|a| a[0] / 1e5);
+    let run = |s: &mut Ride, seconds: usize| {
+        (0..240 * seconds)
+            .map(|_| {
+                assert!(!s.step());
+                level(s)[0]
+            })
+            .fold(f64::INFINITY, f64::min)
+    };
+    // Out of the lean the gust at its start left it in.
+    run(&mut s, 30);
+    let empty = (level(&s), bars(&s));
+    assert!(s.board(80));
+    let least = run(&mut s, 45);
+    let full = (level(&s), bars(&s));
+    println!("empty {empty:?}, down to {least:.3}, full {full:?}: {:?}", s.reading());
+    for k in 0..4 {
+        assert!((empty.0[k] - 0.2).abs() < 0.0065 && (full.0[k] - 0.2).abs() < 0.007, "{empty:?} {full:?}");
+        let more = 80.0 * 80.0 * 9.806_65 / 4.0 / 0.13 / 1e5;
+        assert!((full.1[k] - empty.1[k] - more).abs() < 0.12, "{empty:?} {full:?}, {more} bar more by hand");
+    }
+    assert!(least < 0.185 && s.reading().derailed == 0);
+}
+
+/// One of its springs splits at 100 km/h: the check between them lets the one beside it down too but for 1.5 bar, the coach comes
+/// down on its rubber at that end, leans little, and stays on the rails.
+#[test]
+fn a_coach_whose_air_spring_splits_comes_down_level_and_stays_on() {
+    let mut s = Ride::new(Riding { speed: 100.0 / 3.6, load: Load::Air, class: Some(4) }).unwrap();
+    for _ in 0..240 * 4 {
+        assert!(!s.step());
+    }
+    let steady = s.reading();
+    s.split(0);
+    for _ in 0..240 * 20 {
+        assert!(!s.step());
+    }
+    let r = s.reading();
+    println!("steady {steady:?}\nsplit {r:?}");
+    let air = r.air.unwrap().0;
+    assert!(air[0][0] < 0.3e5 && air[1][0] < 1.8e5, "{air:?}");
+    assert!((air[0][1] - air[1][1]).abs() < 0.02 && air[0][1] < 0.178, "{air:?}");
+    assert!(r.derailed == 0 && r.shakes[0] < 2.0 * steady.shakes[0], "{steady:?} {r:?}");
+}
+
+/// Its air is saved with it: a coach read back from its saved air goes on as the one that was saved.
+#[test]
+fn a_coachs_air_is_saved_with_it() {
+    let mut s = Ride::new(Riding { speed: 40.0 / 3.6, load: Load::Air, class: Some(5) }).unwrap();
+    s.board(40);
+    for _ in 0..240 {
+        s.step();
+    }
+    let bytes = s.air_saved().unwrap();
+    let other = kn_save::from_bytes::<crate::traction::train::air::Air>(&bytes).unwrap();
+    let shown = |a: &crate::traction::train::air::Air| {
+        a.bags(s.world()).map(|(p, h)| [p.value(), h.value()]).collect::<Vec<_>>()
+    };
+    assert_eq!(shown(&other), s.reading().air.unwrap().0.to_vec());
+    assert_eq!(kn_save::to_bytes(&other).unwrap(), bytes);
+}

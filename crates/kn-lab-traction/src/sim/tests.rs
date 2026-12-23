@@ -1,9 +1,10 @@
 //! What the keys do to the bench, that a frame steps it, and that what is drawn stands where it should.
 
 use kn_stress::traction::bench::flat::Specimen;
-use kn_stress::traction::bench::rail::Tread;
+use kn_stress::traction::bench::rail::{Load, Tread};
 
 use super::{Act, Kind, Lab, Monster, Rig, Station, Work};
+use crate::palette::Tone;
 use crate::{cars, ground, props, rails};
 
 #[test]
@@ -137,6 +138,21 @@ fn bench_five_steps_through_its_stations_and_starts_a_finished_run_again() {
         assert_eq!(built, [lone || rides, rides, false, lone || rides]);
         assert!(lab.act(Act::Next));
     }
+    // Eighty get on a coach on air, and then a spring of its splits: each shows.
+    lab.railway.station = Station::Ride;
+    lab.railway.ride.load = Load::Air;
+    lab.build();
+    let shown = |lab: &Lab| {
+        let Rig::Railway(run) = &lab.rig else { unreachable!() };
+        run.lines()
+    };
+    let lines = shown(&lab).len();
+    assert!(!lab.act(Act::Sweep) && !lab.act(Act::Sweep));
+    for _ in 0..120 {
+        lab.frame();
+    }
+    assert!(shown(&lab).iter().any(|(text, tone)| text.starts_with("front air") && *tone == Tone::Bad) && lines == 7);
+    lab.railway.station = Station::Sway;
     // Worn and at 90 km/h or more, it derails; five seconds on the sleepers and it starts again.
     lab.railway.sway = (40.0, Tread::Hollow);
     lab.build();

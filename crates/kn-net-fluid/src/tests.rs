@@ -2,6 +2,7 @@
 //! and the solver's invariants on a hydraulic circuit.
 
 mod actuate;
+mod bellows;
 mod brake;
 mod counterbalance;
 mod elements;

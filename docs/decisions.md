@@ -27771,3 +27771,40 @@ speed, is unchanged.
 
 **Left out.** No cold start, so no thick oil at the bearings: the bench starts warm, at 85 °C, as its engine's own warm
 start says. No oil cooler, no filter bypass, and no warning lamp.
+
+## 971. A coach rides on air, and comes down level when a spring bursts (`kn_couple_traction::Aired`, `rail.md` §7) (2026-12-23)
+
+**What.** `kn-net-fluid`'s air spring and levelling valve (decision 712) carried nothing outside their own tests. Now
+`kn_couple_traction::Aired` stands one between any two points of two bodies, with its valve's lever, and a coach
+(`COACH_AIR`, bench 5's ride, **L** until it is on air) stands on four, each with its tank, its pipe and its own valve from one
+main reservoir. A duplex check (new, `DuplexCheck`) ties the two of a bogie. **T** lets eighty people on, then splits a spring.
+
+**How it is stepped.** As every network's port is: the height and its rate go in, the network solves, its push goes to the
+world as a row that falls with the rate as the network's own slope says, the world steps, and the network commits at the height it
+came to. The spring's stiffness is so taken implicitly, through the slope in its rate, and holds at the normal step. A row whose
+line has not changed by a millionth is left alone, so that a coach standing still can sleep.
+
+**What the numbers rest on.** N. Docquier's thesis (*Multiphysics Modelling of Multibody Systems: Application to Railway
+Pneumatic Suspensions*, Louvain, 2010) gives a coach's spring whole: 0.13 m², 11.6 L, a tank of 27 L behind 1 m of 18 mm pipe.
+Ours has his four stiffnesses to 1 % (816 and 583 kN/m alone, keeping its heat and losing it, 245 and 175 with the tank), dips
+below them near 1.75 Hz and is stiffer than the spring alone near 14 Hz, as his does: the momentum of the air in the pipe was
+there already. Under Dusza's coach body (decision 859) the same spring comes to 429 kN/m, where Dusza's coils are 430: nothing was
+fitted. A small spring that Mendia-Garcia and others measured (*Journal of Sound and Vibration* 557, 2023) is 43 to 94 N/mm stiff at
+2 to 5 bar; ours, from its maker's forces alone, runs from 35 to 86 losing its heat and 41 to 99 keeping it. The duplex check opens at
+1.47 bar, as on the metro cars of Prado and others (IAVSD 2011).
+
+**What stays an estimate.** The height a spring stands at and the rubber it comes down on, the valve's passage and slack, the main
+reservoir, the hole a split leaves. The dampers beside the springs are Dusza's: the pipe alone takes only a thirtieth of critical
+out of a slow bounce.
+
+**What it shows.** Eighty people press the coach down 30 mm; its valves have it back within their slack inside 45 s, at
+1.21 bar more on average, which is their weight on the springs' area. A spring that splits at
+100 km/h on class 4 track lets the one beside it down to 1.7 bar: that end comes down 45 mm onto its rubber within 2 mm of level,
+shakes a fifth more, and no wheel leaves the rails. Without the check the good spring would hold its side 45 mm up.
+
+**Its anti-roll bars.** A gust that rocks a coach on air alone leaves it leaning by its valves' slack, some 6 mrad, for half a
+minute. Each bogie has the bar a coach has, 2.88 MN·m/rad (J. Martins, *Multi-body Dynamic Analysis of a Railway Passenger Car*,
+Porto, 2023, table 14: a coach of 36 t, from its maker's papers).
+
+**Left.** The traction rod between body and bogie, whose pull the bellows' rubber carries here; three-point levelling; and air under a
+lorry's axles, for which `Aired` and `BellowsSpec::TRAILER` are ready and the traction lab has no lorry on springs yet.
