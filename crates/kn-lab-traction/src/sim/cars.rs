@@ -1,14 +1,16 @@
 //! Bench 2's vehicles and tests: what a key does to each, its frame, and what it shows.
 
-use kn_stress::traction::bench::car::{Cars, Hands, Kind, Nuts, Test};
+use kn_stress::traction::bench::car::{Cars, Hands, Kind, Nuts, Pulled, Test, Towed};
 
 use super::Act;
 use crate::palette::Tone;
 
 /// Steps a 60 fps frame.
 const STEPS: u32 = 4;
-/// A key's step of the lane change's speed, and its least and most, km/h.
+/// A key's step of the lane change's speed and the tow's, and its least and most, km/h.
 const SPEEDS: (f64, f64, f64) = (5.0, 30.0, 110.0);
+/// The speed a car first tows at, km/h.
+const TOWING: f64 = 80.0;
 
 /// The test on the bench, by its place in the round of them.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -21,6 +23,7 @@ enum Which {
     Park,
     Ferry,
     Loose,
+    Tow,
     Free,
 }
 
@@ -29,22 +32,32 @@ enum Which {
 pub(crate) struct Garage {
     pub(crate) kind: Kind,
     which: Which,
-    /// The lane change's speed, km/h, where a key has set it.
+    /// The lane change's speed or the tow's, km/h, where a key has set it.
     speed: Option<f64>,
     wet: bool,
     worn: bool,
     abs: bool,
+    towed: Towed,
 }
 
 impl Default for Garage {
     fn default() -> Self {
-        Self { kind: Kind::Sedan, which: Which::Lane, speed: None, wet: false, worn: false, abs: true }
+        Self {
+            kind: Kind::Sedan,
+            which: Which::Lane,
+            speed: None,
+            wet: false,
+            worn: false,
+            abs: true,
+            towed: Towed::Trailer,
+        }
     }
 }
 
 impl Garage {
     fn speed(&self) -> f64 {
-        self.speed.unwrap_or(self.kind.lane_speed() * 3.6)
+        let first = if self.which == Which::Tow { TOWING } else { self.kind.lane_speed() * 3.6 };
+        self.speed.unwrap_or(first)
     }
 
     fn test(&self) -> Test {
@@ -55,6 +68,7 @@ impl Garage {
             Which::Park => Test::Park,
             Which::Ferry => Test::Ferry,
             Which::Loose => Test::Loose,
+            Which::Tow => Test::Tow { speed: self.speed() / 3.6, towed: self.towed },
             Which::Free => Test::Free,
         }
     }
@@ -70,26 +84,34 @@ impl Garage {
         match act {
             Act::Next => {
                 self.kind = self.kind.next();
+                // The trucks have no ball.
+                if self.which == Which::Tow && self.kind.truck() {
+                    self.which = Which::Lane;
+                }
                 self.speed = None;
             }
             Act::Sweep => {
+                self.speed = None;
                 self.which = match self.which {
                     Which::Lane => Which::Pad,
                     Which::Pad => Which::Brake,
                     Which::Brake => Which::Park,
                     Which::Park => Which::Ferry,
                     Which::Ferry => Which::Loose,
-                    Which::Loose => Which::Free,
+                    Which::Loose if self.kind.truck() => Which::Free,
+                    Which::Loose => Which::Tow,
+                    Which::Tow => Which::Free,
                     Which::Free => Which::Lane,
                 };
             }
-            Act::Less | Act::More if self.which == Which::Lane => {
+            Act::Less | Act::More if matches!(self.which, Which::Lane | Which::Tow) => {
                 let (step, least, most) = SPEEDS;
                 let by = if act == Act::More { step } else { -step };
                 self.speed = Some((libm::round(self.speed() + by)).clamp(least, most));
             }
             Act::Ground if self.which == Which::Brake => self.wet = !self.wet,
             Act::Wear if self.which == Which::Brake => self.worn = !self.worn,
+            Act::Wear if self.which == Which::Tow => self.towed = self.towed.next(),
             Act::Puncture if self.which == Which::Brake => self.abs = !self.abs,
             _ => {}
         }
@@ -101,6 +123,7 @@ impl Garage {
         match self.which {
             Which::Lane => "[ ] speed",
             Which::Pad | Which::Park | Which::Ferry | Which::Loose => "",
+            Which::Tow => "[ ] speed  L what it tows",
             Which::Brake => "G wet  L worn  P ABS",
             Which::Free => "arrows drive  B back",
         }
@@ -165,6 +188,7 @@ pub(crate) fn lines(cars: &Cars) -> Vec<(String, Tone)> {
             (words, if r.over { Tone::Good } else { Tone::Plain })
         }
         Test::Loose => nuts(&r.nuts.unwrap_or_default()),
+        Test::Tow { .. } => pulled(&r.pulled.unwrap_or_default()),
         Test::Free => (format!("wheels turned {:.0}°", r.steer.to_degrees()), Tone::Plain),
     });
     let each = |xs: [f64; 4], by: f64| xs.map(|x| format!("{:.0}", x * by)).join(" ");
@@ -174,6 +198,20 @@ pub(crate) fn lines(cars: &Cars) -> Vec<(String, Tone)> {
         out.push((format!("rear air springs {left}, {right}; reservoir {:.1} bar", main / 1e5), Tone::Plain));
     }
     out
+}
+
+/// What the thing on its ball is doing.
+fn pulled(p: &Pulled) -> (String, Tone) {
+    let (angle, [left, right]) = (p.angle.to_degrees(), p.loads.map(|x| x / 1e3));
+    let stands = format!("bent {angle:.1}° at the ball, its tyres on {left:.1} and {right:.1} kN");
+    if p.brakes > 10.0 {
+        return (format!("{stands}, its push working its brakes, {:.0} N·m each", p.brakes), Tone::Plain);
+    }
+    match p.damping {
+        None => (format!("{stands}, just set swinging"), Tone::Plain),
+        Some(d) if d < 0.0 => (format!("{stands}: it snakes, each swing wider than the last"), Tone::Bad),
+        Some(d) => (format!("{stands}, its swings damped at {:.0} % of critical", d * 100.0), Tone::Good),
+    }
 }
 
 /// What the front right wheel's nuts are doing.
@@ -209,6 +247,9 @@ fn title(test: Test) -> String {
         Test::Park => "braked on a 20° slope".to_owned(),
         Test::Ferry => "over a ramp onto a pontoon afloat".to_owned(),
         Test::Loose => "a front wheel's nuts only hand-tight, 300 times life's pace".to_owned(),
+        Test::Tow { speed, towed } => {
+            format!("{} on its ball at {:.0} km/h, struck by a gust, then stopped", towed.name(), speed * 3.6)
+        }
         Test::Free => "yours to drive".to_owned(),
     }
 }

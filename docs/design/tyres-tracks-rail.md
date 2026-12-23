@@ -433,7 +433,8 @@ point-and-read on every wheel, track station, wheelset and coupler):
    pneumatic trail, 3-node `(T_s, T_c, T_g)`, puncture blowdown and bead unseating.
 2. **Bench 2 — ISO 3888 Lane Change, ISO 4138 Skidpad & Slope Park:** Drivable pickup, sports coupe and loaded truck on
    marked ISO 3888 cones, 50 m skidpad, wet/dry braking lanes (new vs 1.6 mm worn tyres), and a 20° parking ramp
-   verifying zero creep.
+   verifying zero creep. *Also built (`decisions.md` §973):* a car with a trailer or a caravan on its ball, which snakes past
+   its speed when it is loaded behind.
 3. **Bench 3 — Crawler Excavator & Bulldozer Undercarriage:** Side-by-side 20 t excavator and 40 t dozer on loam, mud
    and 30° slope — live road-wheel pressure bars, top-run catenary sag, grease-adjuster bleed leading to real
    side-slope de-tracking, and skid-steering turning-moment vectors.

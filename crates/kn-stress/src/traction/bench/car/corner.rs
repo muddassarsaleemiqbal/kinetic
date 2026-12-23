@@ -19,7 +19,7 @@ const LOCK: f64 = 50.0;
 /// A corner's travel either way from where it stands before its slide ends, m: past its stops.
 const TRAVEL: f64 = 0.14;
 /// How far over the hub its spring and damper stand on the body, m, and how far its coil's seats are short of that.
-const MOUNT: f64 = 0.5;
+pub(super) const MOUNT: f64 = 0.5;
 const SEATS: f64 = 0.25;
 /// How far it goes before its stops take it, m.
 const BUMP: f64 = 0.06;
@@ -62,7 +62,7 @@ pub(super) fn carried(d: &Design, axle: usize, [mass, front]: [f64; 2]) -> f64 {
 }
 
 /// What stands on a wheel that carries `load`, N, its body at its own height.
-fn parts(spring: Spring, shock: [f64; 3], load: f64) -> Parts {
+pub(super) fn parts(spring: Spring, shock: [f64; 3], load: f64) -> Parts {
     let shock = Shock { damper: damper(shock), oil: Oil::full(Kelvin::STANDARD_AMBIENT), middle: Meters::new(MOUNT) };
     let gas = shock.damper.push(Meters::new(0.0), MetersPerSecond::new(0.0), shock.oil).0.force;
     let foam = |height: f64, share: f64| Stop::foam(SquareMeters::new(3.6e-7 * load * share), Meters::new(height));

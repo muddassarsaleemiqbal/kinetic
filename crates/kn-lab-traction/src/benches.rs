@@ -28,7 +28,7 @@ pub fn benches() -> Vec<Bench> {
         out.push(Bench::new(name, keys));
     }
     // Bench 2's other tests, with its first vehicle.
-    for (presses, name) in (1..).zip(["skidpad", "brake", "slope", "ferry", "free"]) {
+    for (presses, name) in (1..).zip(["skidpad", "brake", "slope", "ferry", "loose", "tow", "free"]) {
         let keys: Vec<&str> = core::iter::once("Digit2").chain(core::iter::repeat_n("KeyT", presses)).collect();
         out.push(Bench::new(format!("2-{name}"), &keys));
     }

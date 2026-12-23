@@ -2,6 +2,7 @@
 
 mod air;
 mod straight;
+mod tow;
 
 use kn_physics::{Settings, World};
 

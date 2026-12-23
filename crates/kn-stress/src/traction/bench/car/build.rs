@@ -18,10 +18,11 @@ use super::corner::{aired, carried, corner};
 use super::design::{Design, Spring};
 use super::driver::Bicycle;
 use super::steered::Steered;
+use super::towed::{Towed, Trailer};
 use crate::traction::air::{Air, Kit};
 
 /// The air's density at 15 °C and sea level, kg/m³ (ISO 2533).
-const AIR: f64 = 1.225;
+pub(super) const AIR: f64 = 1.225;
 /// The least a load-sensing valve lets through, of what the pedal asks: a broken spring must not leave an axle without brakes.
 const EASED: f64 = 0.2;
 
@@ -46,6 +47,8 @@ pub(super) struct Car {
     pub steered: Steered,
     /// The air its rear axle rides on, left spring first.
     pub air: Option<Air>,
+    /// What it tows.
+    pub towed: Option<Trailer>,
     /// Its anti-roll bars.
     bars: Vec<Rolled>,
     /// Where the whole vehicle's centre is in its body's frame, on its centre line under the body's centre.
@@ -136,7 +139,14 @@ impl Car {
         };
         let steered = Steered::new(&mut world, (chassis, centre), &corners, &d, &place)?;
         let drop = DVec3::new((d.front - 0.5) * d.wheelbase - forward, d.height - height, 0.0);
-        Some(Self { world, body: chassis, corners, design, steered, air, bars, drop })
+        Some(Self { world, body: chassis, corners, design, steered, air, towed: None, bars, drop })
+    }
+
+    /// Puts `towed` on its ball, rolling behind it at `speed`. False where it could not be.
+    pub fn hitch(&mut self, towed: Towed, speed: f64) -> bool {
+        let place = Place { tilt: DQuat::IDENTITY, speed };
+        self.towed = Trailer::new(&mut self.world, self.body, &self.design, towed, &place);
+        self.towed.is_some()
     }
 
     /// The driven axles turned with `torque` between them, N·m, each wheel with half its axle's: open differentials.
@@ -171,6 +181,9 @@ impl Car {
             fine &= c.tyre.prepare(&mut self.world, &under);
             fine &= c.sprung.prepare(&mut self.world, (Kelvin::STANDARD_AMBIENT, MetersPerSecond::new(speed)));
         }
+        if let Some(towed) = &mut self.towed {
+            fine &= towed.prepare(&mut self.world, &road);
+        }
         if let Some(air) = &mut self.air {
             fine &= air.prepare(&mut self.world);
         }
@@ -180,6 +193,9 @@ impl Car {
         }
         for c in &mut self.corners {
             c.tyre.finish(&self.world);
+        }
+        if let Some(towed) = &mut self.towed {
+            towed.finish(&self.world);
         }
         fine
     }

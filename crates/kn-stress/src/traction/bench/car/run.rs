@@ -15,6 +15,7 @@ use super::design::Kind;
 use super::driver::{Bicycle, Channel, turned};
 use super::ferry::{EDGE, Ferry, Quay};
 use super::nuts::{Loose, Nuts};
+use super::towed::{Pulled, Swings, Towed, Trailer};
 
 const G: f64 = 9.806_65;
 /// How long a test rolls or stands before it begins, s: a vehicle set down has settled on its springs.
@@ -31,6 +32,13 @@ const AFTER: f64 = 3.0;
 const WATER: Meters = Meters::new(0.001);
 /// Each brake's torque at a full pedal: this many times what would lock its wheel at rest.
 const STRONG: f64 = 1.6;
+/// The gust that sets what is towed swinging, a share of its weight, and how long it blows, s; how long it is watched for; and the
+/// angle past which it has folded up against its car, rad.
+const GUST: (f64, f64) = (0.08, 0.5);
+const SWINGS: f64 = 15.0;
+const FOLDED: f64 = 0.7;
+/// How hard a car with something behind it then stops, m/s² of its own weight.
+const STOPS: f64 = 5.0;
 /// A drive through town, m/s.
 const TOWN: f64 = 50.0 / 3.6;
 /// A held speed's pull, N a kg for each m/s off it.
@@ -67,6 +75,13 @@ pub enum Test {
     Ferry,
     /// Driven straight on with a front wheel's nuts only run up by hand.
     Loose,
+    /// Held at a speed with something on its ball, which a gust sets swinging, then braked to a stop. For the cars, not the trucks.
+    Tow {
+        /// The speed, m/s.
+        speed: f64,
+        /// What is towed.
+        towed: Towed,
+    },
     /// Driven by hand.
     Free,
 }
@@ -95,7 +110,13 @@ impl Test {
                 worn,
             }),
             Self::Stop(stop) => Some(stop),
-            Self::LaneChange(_) | Self::Skidpad | Self::Park | Self::Ferry | Self::Loose | Self::Free => None,
+            Self::LaneChange(_)
+            | Self::Skidpad
+            | Self::Park
+            | Self::Ferry
+            | Self::Loose
+            | Self::Tow { .. }
+            | Self::Free => None,
         }
     }
 }
@@ -150,6 +171,8 @@ pub struct Reading {
     /// The ferry's pontoon: how far down it stands, m, how far it is pitched, its far end down, rad, and how far off its
     /// moorings it is, m.
     pub afloat: Option<[f64; 3]>,
+    /// What it tows.
+    pub pulled: Option<Pulled>,
     /// The front right wheel's nuts, where they were left loose.
     pub nuts: Option<Nuts>,
     /// A rear axle on air: its left and its right spring's gauge pressure, Pa, and height, m, and the main reservoir's pressure.
@@ -165,6 +188,7 @@ pub struct Cars {
     pub(super) car: Car,
     ferry: Option<Ferry>,
     nuts: Option<Loose>,
+    swings: Swings,
     clock: f64,
     steer: f64,
     channels: [Channel; 4],
@@ -194,6 +218,7 @@ impl Cars {
             Test::Brake { .. } | Test::Stop(_) => test.stop().map_or(0.0, |s| s.from.value()),
             Test::Ferry => ABOARD.0,
             Test::Loose => TOWN,
+            Test::Tow { speed, .. } => speed,
             Test::Park | Test::Free => 0.0,
         };
         let design = kind.design();
@@ -202,6 +227,11 @@ impl Cars {
         let mut car = Car::new(design, road, speed)?;
         let ferry = if aboard { Some(Ferry::new(&mut car.world)?) } else { None };
         let nuts = if test == Test::Loose { Some(Loose::new(&car)?) } else { None };
+        if let Test::Tow { speed, towed } = test
+            && !car.hitch(towed, speed)
+        {
+            return None;
+        }
         let learnt = car.learnt();
         Some(Self {
             kind,
@@ -210,6 +240,7 @@ impl Cars {
             car,
             ferry,
             nuts,
+            swings: Swings::default(),
             clock: 0.0,
             steer: 0.0,
             channels: [Channel(1.0); 4],
@@ -262,6 +293,15 @@ impl Cars {
         let speed = v.dot(pose.rotation * DVec3::X);
         self.steer(&pose, speed, dt);
         self.pedals(speed, begun, dt);
+        if begun && let (Test::Tow { towed, .. }, Some(t)) = (self.test, &self.car.towed) {
+            let (share, blows) = GUST;
+            if self.clock - SETTLE < blows
+                && let Some(at) = self.car.world.pose(t.body)
+            {
+                let [mass, ..] = towed.weighs();
+                self.car.world.apply_force(t.body, DVec3::Z * (share * mass * G), at.position);
+            }
+        }
         let stop = self.test.stop();
         let slope = if self.test == Test::Park { SLOPE } else { 0.0 };
         let laid = self.ferry.as_ref().map_or_else(Laid::default, |f| f.decks.look(&self.car.world));
@@ -287,7 +327,8 @@ impl Cars {
                 self.car.steered.calm = None;
                 return;
             }
-            Test::Park => 0.0,
+            // It is held straight: what the trailer does is its own.
+            Test::Park | Test::Tow { .. } => 0.0,
             Test::LaneChange(_) | Test::Skidpad | Test::Brake { .. } | Test::Stop(_) | Test::Ferry | Test::Loose => {
                 self.preview(pose, speed)
             }
@@ -337,6 +378,9 @@ impl Cars {
             Test::Brake { .. } | Test::Stop(_) if !begun => {
                 (hold(self.test.stop().map_or(0.0, |s| s.from.value())), 0.0)
             }
+            Test::Tow { speed, .. } if self.clock - SETTLE < SWINGS && self.ended.is_none() => (hold(speed), 0.0),
+            // Then the driver stops, unless it has folded up.
+            Test::Tow { .. } => (0.0, if self.ended.is_some() { 0.0 } else { STOPS / (STRONG * G) }),
             // The driver lifts off once the wheel has gone.
             Test::Loose => (if self.reading.nuts.is_some_and(|n| n.off) { 0.0 } else { hold(TOWN) }, 0.0),
             Test::Ferry => {
@@ -407,6 +451,13 @@ impl Cars {
                 *slip = if speed > 1.0 { 1.0 - self.car.rim(n) / v.dot(ahead) } else { 0.0 };
             }
         }
+        r.pulled = self.car.towed.as_ref().map(|t| t.reading(&self.car.world));
+        if let Some(p) = r.pulled.as_mut() {
+            if r.time > GUST.1 && r.time < SWINGS && self.ended.is_none() {
+                self.swings.add(p.angle, p.rate);
+            }
+            p.damping = self.swings.damping();
+        }
         r.nuts = self.nuts.as_ref().map(Loose::reading);
         r.air = self.car.air.as_ref().map(|air| {
             let mut bags = air.bags(&self.car.world).map(|(bar, height)| [bar.value(), height.value()]);
@@ -454,6 +505,11 @@ impl Cars {
             Test::Park => {
                 self.reading.distance = gone.length();
                 false
+            }
+            Test::Tow { .. } => {
+                self.reading.distance = gone.length();
+                self.reading.off = pose.position.z;
+                speed < 0.05 || self.reading.pulled.is_some_and(|p| p.angle.abs() > FOLDED)
             }
             Test::Free => {
                 self.reading.distance = gone.length();
@@ -531,7 +587,8 @@ impl Cars {
     #[must_use]
     pub fn wheels(&self) -> Vec<(BodyId, [f64; 2])> {
         let size = |t: &Tyre| [t.size().free.value(), t.size().width.value()];
-        self.car.corners.iter().map(|c| (c.tyre.wheel(), size(&c.tyre))).collect()
+        let towed = self.car.towed.iter().flat_map(Trailer::tyres);
+        self.car.corners.iter().map(|c| &c.tyre).chain(towed).map(|t| (t.wheel(), size(t))).collect()
     }
 
     /// The lane change's lanes and how far along `x` they are moved; nothing in another test.

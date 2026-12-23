@@ -28348,3 +28348,24 @@ is always drawn, so the pieces on the bench do not come and go as the engine fir
 `the_backhoes_belt_shows_what_it_drives` takes the belt off on the bench and finds the belt gone from the drawing.
 
 **Left out.** No belt tension or squeal, no fan shroud, and the blades are plain plates rather than a moulded fan.
+
+## 973. A car tows a trailer and a caravan, and they snake (`kn_stress::traction::bench` `car/towed.rs`; `tyres-tracks-rail.md` §8.2) (2026-12-23)
+
+**Context.** `kn_couple_rigging::Overrun` (a trailer's brake that its own push works) stood by itself, on wheels with no tyres, and nothing on the road towed anything on tyres and springs.
+
+**Decision.** The traction lab's bench 2 has a seventh test for its cars: a single-axle trailer of 1.4 t on their ball, held at a speed, struck from the side by a gust and watched, then stopped. `L` changes what is towed and `[ ]` the speed. The trailer is
+the one Zanchetta and others weighed (*Mechatronics*, 2019, table 1, trailer A: yaw inertia, centre and axle behind the ball); the caravan has the same mass along a body of 4.9 m, and the third is that caravan with its load at the back, lifting at the ball
+(my estimates of the class). Its body, coupling head on its slide, wheels, tyres, springs and overrun brake are bodies, joints and rows as the car's are, and nothing in it knows that trailers snake.
+
+**Checked** against two flat bodies pinned at the ball, each axle's side force its cornering stiffness times its slip angle, by the damping of the swings (share of critical):
+
+| | 60 km/h | 80 km/h | 100 km/h | 120 km/h |
+| --- | --- | --- | --- | --- |
+| Trailer | 0.36 (by hand 0.40) | 0.28 (0.28) | 0.23 (0.21) | 0.21 (0.16) |
+| Caravan | 0.31 (0.31) | 0.18 (0.16) | 0.11 (0.06) | 0.06 (−0.01) |
+| Caravan loaded behind | 0.17 (0.19) | 0.03 (0.02) | −0.05 (−0.10) | −0.08 (−0.18) |
+
+The same car with the same tonnage behind is safe at any speed it may drive, or snakes from somewhere under 100 km/h, by where the load stands. The engine damps more at speed than the hand sum, which has no drag pulling the ball tight, no trail in the tyres
+and no springs. Darling, Tilley and Gao (2009) measured the same order on a trailer whose load and axle they could move: yaw inertia, the load on the nose and the axle's place matter most, the mass alone little.
+
+**Left.** No stabiliser (friction at the ball) and no electronic braking of the car against the swing, no breakaway cable on this one, and no driver who steers against it. The trucks have no ball: a truck and its semi-trailer is the monster scenes'.

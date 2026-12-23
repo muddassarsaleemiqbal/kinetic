@@ -1,0 +1,121 @@
+//! A car with something on its ball.
+
+use super::super::design::Design;
+use super::super::towed::{Swings, Towed};
+use super::*;
+
+/// Held at `kmh` with `towed` behind and set swinging: its damping, and the reading it ended with.
+fn towing(towed: Towed, kmh: f64, steps: u32) -> (Option<f64>, Reading) {
+    let mut c = Cars::new(Kind::Sedan, Test::Tow { speed: kmh / 3.6, towed }).unwrap();
+    for _ in 0..steps {
+        c.step();
+        if c.reading().over {
+            break;
+        }
+    }
+    let r = *c.reading();
+    (r.pulled.unwrap().damping, r)
+}
+
+/// The damping of the same by hand: a car and a trailer as two flat bodies pinned at the ball, each axle's side force its cornering
+/// stiffness times its slip angle, its wheels held straight, let go at `kmh` with the trailer turned a hundredth of a radian. `stiff`
+/// holds the front, the rear and the trailer's axles' stiffnesses, N/rad.
+fn by_hand(d: &Design, [mass, yaw, behind, axle]: [f64; 4], stiff: [f64; 3], kmh: f64) -> Option<f64> {
+    let u = kmh / 3.6;
+    let (a, b) = ((1.0 - d.front) * d.wheelbase, d.front * d.wheelbase);
+    let turns = d.mass * a * b;
+    let (h, back) = (b + 0.85, axle - behind);
+    let slope = |s: [f64; 8]| {
+        let [_, p1, _, p2, v1, r1, v2, r2] = s;
+        let front = stiff[0] * (p1 - (v1 + a * r1) / u);
+        let rear = stiff[1] * (p1 - (v1 - b * r1) / u);
+        let held = stiff[2] * (p2 - (v2 - back * r2) / u);
+        let (push, turn) = (front + rear, a * front - b * rear);
+        // The ball's side force that keeps the two together there.
+        let give = 1.0 / d.mass + h * h / turns + 1.0 / mass + behind * behind / yaw;
+        let ball = (held / mass - behind * back * held / yaw - push / d.mass + h * turn / turns) / give;
+        [
+            v1,
+            r1,
+            v2,
+            r2,
+            (push + ball) / d.mass,
+            (turn - h * ball) / turns,
+            (held - ball) / mass,
+            (-back * held - behind * ball) / yaw,
+        ]
+    };
+    let mut s = [0.0, 0.0, -0.01 * behind, 0.01, 0.0, 0.0, 0.0, 0.0];
+    let mut swings = Swings::default();
+    let dt = 1e-3;
+    let on = |s: [f64; 8], k: [f64; 8], h: f64| core::array::from_fn(|i| s[i] + h * k[i]);
+    for _ in 0..12_000 {
+        let k1 = slope(s);
+        let k2 = slope(on(s, k1, 0.5 * dt));
+        let k3 = slope(on(s, k2, 0.5 * dt));
+        let k4 = slope(on(s, k3, dt));
+        s = core::array::from_fn(|i| s[i] + dt / 6.0 * (k1[i] + 2.0 * k2[i] + 2.0 * k3[i] + k4[i]));
+        swings.add(s[3] - s[1], s[7] - s[5]);
+    }
+    swings.damping()
+}
+
+/// Set swinging by a gust, a trailer swings as two bodies pinned together do, damped less the faster it goes: least with the load at the
+/// back, which past 90 km/h or so swings further each time (M. Zanchetta and others' trailer, and what Darling, Tilley and Gao found on theirs:
+/// 2009: yaw inertia, the load's place and the axle's matter most).
+#[test]
+fn a_trailer_swings_as_the_hand_sum_says_and_snakes_with_its_load_behind() {
+    let d = Kind::Sedan.design();
+    let c = Cars::new(Kind::Sedan, Test::Tow { speed: 20.0, towed: Towed::Trailer }).unwrap();
+    let [front, rear] = c.car.learnt().stiff;
+    let t = c.car.towed.as_ref().unwrap().tyres().next().unwrap().size();
+    let load = kn_units::Newtons::new(0.5 * 1_400.0 * 9.806_65 * 0.952);
+    let axle = 2.0 * t.load.cornering_stiffness(load, kn_units::Pascals::new(t.placard.value())).value();
+    let jobs = [
+        (Towed::Trailer, 60.0),
+        (Towed::Trailer, 100.0),
+        (Towed::Caravan, 60.0),
+        (Towed::Caravan, 100.0),
+        (Towed::Tail, 60.0),
+        (Towed::Tail, 80.0),
+        (Towed::Tail, 100.0),
+    ]
+    .map(|(t, k)| std::thread::spawn(move || (t, k, towing(t, k, 14 * RATE).0.unwrap())));
+    let found = jobs.map(|j| {
+        let (t, k, damping) = j.join().unwrap();
+        let hand = by_hand(&d, t.weighs(), [front, rear, axle], k).unwrap();
+        println!("{t:?} {k}: {damping:.3} by hand {hand:.3}");
+        // The hand sum has no pull on the ball, no trail and no relaxing tyre.
+        assert!((damping - hand).abs() < 0.06, "{t:?} at {k} km/h: {damping}, {hand} by hand");
+        damping
+    });
+    let [t60, t100, c60, c100, l60, l80, l100] = found;
+    assert!(t100 < t60 && c100 < c60 && l100 < l80 && l80 < l60, "{found:?}");
+    assert!(c100 < t100 && l100 < 0.0 && l80 > 0.0, "{found:?}");
+}
+
+/// Stopped at half a g or so, the trailer stops itself by its own push on the ball: its brakes take most of what slows it (UN R13's overrun
+/// brakes give at least half its weight at a push of a tenth), and the two stay in line.
+#[test]
+fn it_brakes_by_its_own_push() {
+    let mut c = Cars::new(Kind::Sedan, Test::Tow { speed: 60.0 / 3.6, towed: Towed::Trailer }).unwrap();
+    let (mut most, mut slowed) = (0.0_f64, Vec::new());
+    for _ in 0..25 * RATE {
+        c.step();
+        let r = c.reading();
+        if r.time > 15.5 && r.speed > 3.0 {
+            most = most.max(r.pulled.unwrap().angle.abs());
+            slowed.push((r.time, r.speed, r.pulled.unwrap().brakes));
+        }
+        if r.over {
+            break;
+        }
+    }
+    let ((t0, v0, _), (t1, v1, _)) = (slowed[0], *slowed.last().unwrap());
+    let slows = (v0 - v1) / (t1 - t0);
+    let brakes = slowed.iter().map(|s| s.2).sum::<f64>() / f64::from(u32::try_from(slowed.len()).unwrap());
+    let radius = c.car.towed.as_ref().unwrap().tyres().next().unwrap().size().free.value();
+    let own = 2.0 * brakes / radius / (1_400.0 * slows);
+    println!("slows at {slows:.2} m/s2, the trailer's own brakes {own:.2} of its share, {most:.4} rad bent");
+    assert!(c.reading().over && slows > 3.0 && (0.6..1.05).contains(&own) && most < 0.02);
+}
