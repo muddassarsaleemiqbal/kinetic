@@ -1,8 +1,10 @@
 //! Which bench, and how wet its own ground is.
 
+use kn_math::DVec3;
+
 use super::super::{Site, TerrainKind};
 use super::tester::Dials;
-use super::{blades, hillside, lifts, plates, rain, shovel, slopes, stony, tester, tipped};
+use super::{blades, dammed, hillside, lifts, plates, rain, shovel, slopes, stony, tester, tipped};
 use crate::machines::digger;
 use crate::traction::dozer;
 
@@ -89,6 +91,8 @@ pub enum Bench {
     Hillside,
     /// Bench 12: two rollers on loose lifts side by side, one shaking its drum and one not.
     Lifts,
+    /// Bench 13: a hillside that slides across a stream and dams it.
+    Dammed,
 }
 
 /// The cabs of a bench's machines whose levers a person can take.
@@ -117,6 +121,7 @@ impl Bench {
             10 => Some(Self::Tipped),
             11 => Some(Self::Hillside),
             12 => Some(Self::Lifts),
+            13 => Some(Self::Dammed),
             _ => None,
         }
     }
@@ -137,15 +142,16 @@ impl Bench {
             Self::Tipped => "0  Four soils tipped from a bucket".to_owned(),
             Self::Hillside => "-  A felled hillside and a wooded one in the rain".to_owned(),
             Self::Lifts => "=  A shaking roller and a still one on loose lifts".to_owned(),
+            Self::Dammed => "<-  A hillside that dams a stream".to_owned(),
         }
     }
 
-    /// Whether [`Self::build`] wets its ground as asked: benches 1, 2, 5, 7 and 11 build their own ground at that wetness;
+    /// Whether [`Self::build`] wets its ground as asked: benches 1, 2, 5, 7, 11 and 13 build their own ground at that wetness;
     /// benches 3, 4, 8 to 10 and 12 and the monster scenes build theirs as their scenes set it, and take no wetness.
     #[must_use]
     pub const fn wets(self) -> bool {
         match self {
-            Self::Plates | Self::Wheels | Self::Slopes | Self::Rain | Self::Hillside => true,
+            Self::Plates | Self::Wheels | Self::Slopes | Self::Rain | Self::Hillside | Self::Dammed => true,
             Self::Trench
             | Self::Blades
             | Self::Monster(..)
@@ -153,6 +159,15 @@ impl Bench {
             | Self::Shovel
             | Self::Tipped
             | Self::Lifts => false,
+        }
+    }
+
+    /// Where it is best seen from, what is looked at, m, and how much ground is drawn round that, m across, where that is neither its machines nor the middle of its ground.
+    #[must_use]
+    pub const fn looks(self) -> Option<([DVec3; 2], f64)> {
+        match self {
+            Self::Dammed => Some(dammed::LOOKS),
+            _ => None,
         }
     }
 
@@ -197,6 +212,7 @@ impl Bench {
             Self::Tipped => tipped::bench(),
             Self::Hillside => hillside::bench(wet),
             Self::Lifts => lifts::bench(),
+            Self::Dammed => dammed::bench(wet),
         }
     }
 }

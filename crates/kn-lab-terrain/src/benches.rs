@@ -16,5 +16,6 @@ pub fn benches() -> Vec<Bench> {
     out.extend(later.map(|(n, bench)| Bench::new(format!("{n}-{bench:?}"), &[&format!("Digit{n}")])));
     out.extend(hill);
     out.extend(TerrainBench::numbered(12).map(|bench| Bench::new(format!("12-{bench:?}"), &["Equal"])));
+    out.extend(TerrainBench::numbered(13).map(|bench| Bench::new(format!("13-{bench:?}"), &["Backspace", "KeyM"])));
     out
 }

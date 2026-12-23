@@ -95,7 +95,7 @@ fn show(lab: &Lab, mut look: ResMut<GroundLook>, mut land: Land, what: Look) {
     }
     let world = &lab.site.world;
     let ground = lab.site.terrain().world();
-    let (window, quads) = extent::window(&lab.site, look.focus);
+    let (window, quads) = extent::window(&lab.site, extent::round(lab.bench), look.focus);
     let [west, north] = window.middle.map(|m| m - 0.5 * window.side);
     let bodies = world.bodies().filter_map(|b| {
         let shape = world.shape(b).filter(|s| s.volume().value() < 1e6)?;

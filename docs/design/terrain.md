@@ -563,6 +563,11 @@ and lies on whatever is at the bottom (decisions §950–§952).
 A bridge pier's, pylon's or crane base's footing stands on its soil in cells (`kn_couple_terrain::Spread`, decisions §993): Terzaghi's subgrade reaction up to the bearing capacity of §3.2's soils, and
 friction sideways. Ground that is washed or dug from under one end lets it lean that way and go.
 
+### 3.12 Slides that dam a stream
+
+A landslide (§3.10) that comes to lie across a stream is a dam of loose soil, and nothing is made for it (decisions §1009): the shallow water of `air-water-hydro.md` §2.4 stands against it, runs over it and
+washes it away by its own shear (§3.8). Spread thinly over a broad dam it takes hours; gathered in a channel dug through the top it cuts itself deeper and draws the lake down. Lab bench 13.
+
 ---
 
 ## 4. Tools in soil: bucket, blade, ripper, plough and spoil heaps
@@ -1174,6 +1179,8 @@ point-and-read on every cell/tool):
     comes down over the road and takes a hut with it; the wooded one, as wet, holds.
 12. **Bench 12 — Rollers (§3.7):** two 12 t rollers side by side on loam laid loose 0.3 m thick over a bed that trucks have packed, one shaking its drum
     at 30 Hz and one not: each goes up its ramp, over the lift and back, and the panel tells its blows, its meter and how its drum goes.
+13. **Bench 13 — A Slide That Dams a Stream (§3.12, `Backspace`):** a sandy hillside over a stream in flood lets go after two days of rain, an hour of it a second, or at once
+    where it starts saturated (`M`). The bed below falls dry and a lake rises above until it runs over; the spade (`X`) digs it a channel.
 
 **Visual overlays (`V`):** PBR surface → soil kind & loose depth → moisture & frost depth → compaction/pre-consolidation
 stress → live tool force vectors (`H`, `V`, McKyes failure wedge `β*`, Terzaghi `p / q_u`).

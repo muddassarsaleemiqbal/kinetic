@@ -80,9 +80,11 @@ pub(crate) fn frame(mut lab: ResMut<Lab>, mut follow: ResMut<Follow>, mut camera
     if let Ok(mut flyer) = camera.single_mut() {
         if let Some(p) = subject {
             flyer.aim(eye(p, FRAME), p);
+        } else if let Some(([eye, at], _)) = lab.bench.looks() {
+            flyer.aim(eye, at);
         } else if bodies.is_empty() {
             // Nothing but ground: what is drawn of it.
-            let window = extent::window(&lab.site, [0.0; 2]).0;
+            let window = extent::window(&lab.site, None, [0.0; 2]).0;
             let [x, z] = window.middle;
             let middle = DVec3::new(x, 0.0, z);
             flyer.aim(eye(middle, 0.6 * window.side), middle);

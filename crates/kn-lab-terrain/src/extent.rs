@@ -6,6 +6,7 @@ use bevy::prelude::*;
 use kn_math::DVec3;
 use kn_shell::land::Window;
 use kn_stress::terrain::Site;
+use kn_stress::terrain::benches::Bench as TerrainBench;
 use kn_terrain_world::{CELL, PATCH_CELLS};
 
 #[cfg(test)]
@@ -81,13 +82,20 @@ fn metres(cells: i64) -> f64 {
 /// Quads along each side where water runs, a cell to a quad: a gully is a cell or two wide.
 const FINE: u32 = 240;
 
+/// The ground a bench says is to be drawn of it.
+pub(crate) fn round(bench: TerrainBench) -> Option<Span> {
+    let ([_, at], side) = bench.looks()?;
+    let half = 0.5 * side - MARGIN;
+    Some(Span::new([at.x - half, at.z - half], [at.x + half, at.z + half]))
+}
+
 /// The ground to draw, in quads: round everything `site` has on it, or round `focus` where that is more than is drawn;
-/// where water is let out, round its springs.
-pub(crate) fn window(site: &Site, focus: [f64; 2]) -> (Window, u32) {
+/// where water is let out, round its springs, or what the bench wants shown.
+pub(crate) fn window(site: &Site, wants: Option<Span>, focus: [f64; 2]) -> (Window, u32) {
     let springs =
         site.springs().map(|cell| [metres(cell.x), metres(cell.z)]).map(|p| Span::new(p, p)).reduce(Span::join);
     let quads = if springs.is_some() { FINE } else { QUADS };
-    let (west, north, quad) = square(springs.or_else(|| shown(site)), focus, quads);
+    let (west, north, quad) = square(wants.or(springs).or_else(|| shown(site)), focus, quads);
     let half = 0.5 * quad * f64::from(quads);
     (Window { middle: [west + half, north + half], side: 2.0 * half, quad }, quads)
 }

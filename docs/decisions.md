@@ -28777,3 +28777,18 @@ which lands straight on ENG-01's brake efficiencies. Woschni's own paper, SAE 67
 cannot settle it here; whoever buys or borrows that paper should settle it and say so in this decision. Until then
 the figure is what Heywood prints, and the uncertainty is worth remembering when an engine's efficiency is a point
 or two off.
+## 1009. A slide that dams a stream (`terrain.md` §3.12) (2026-12-23)
+
+**Decision.** The terrain lab's bench 13 puts §950's landslide over a stream. It comes to lie across it, the bed below falls dry, and a lake rises behind. Nothing is made for the dam: the slide lays its soil down loose, the shallow water of `air-water-hydro.md` §2.4 stands against it
+and runs over it, and WEPP's erosion cuts it.
+
+- **It holds longer than one thinks.** The flow comes to rest 15 m long and a metre high, falling one in ten, so what runs over it runs some 5 m wide and a hand deep at the most and takes only a few kilograms a second. That is how such dams are found: of 73 that J. E. Costa and R. L. Schuster (*GSA Bulletin* 100:1054,
+  1988) dated, a quarter went within a day and half within ten.
+- **A cut through its top lets it go.** The same water in a channel 0.75 m wide is deep and fast, cuts its bed and draws the lake down after it. Engineers dig such channels to bring a lake down while it is small. The player's spade (`X`) does it here.
+- **The ground is sand** and not loam: with WEPP's own figures it gives way four times as readily, so that an afternoon's work shows in minutes.
+
+**Found.** Bench 11's hill ended at the edge of its tile in a cliff as high as the hill, which crumbled on for ever out of sight and made up most of a step's work. The tiles before it now carry its top on.
+
+**Rejected.** A set breach, which opens at a given rate once the water is over the top (as dam-break forecasts take it, D. C. Froehlich 2008): the running water and its soil do it by themselves.
+
+**Left.** Water that seeps through the dam and carries its toe away, and slides that ride out over the lake and throw a wave.

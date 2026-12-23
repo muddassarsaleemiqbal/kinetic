@@ -52,10 +52,10 @@ const STUMPS: [[f64; 2]; 3] = [[4.0, 12.0], [6.0, 16.5], [3.5, 20.5]];
 const ROOTED: f64 = 0.8;
 
 /// 40 µm units in a metre.
-const PER_METER: i64 = 25_000;
+pub(super) const PER_METER: i64 = 25_000;
 /// Macro nodes are 2 m apart, 128 to a tile.
-const NODE: f64 = 2.0;
-const NODES: i64 = 128;
+pub(super) const NODE: f64 = 2.0;
+pub(super) const NODES: i64 = 128;
 
 /// The bench, its hillside with as much water in it as `wet` says.
 pub(super) fn bench(wet: Wetness) -> Site {
@@ -74,20 +74,23 @@ fn map(wet: Wetness) -> MacroMap {
     let mut map = MacroMap::flat(0, loam());
     let soil = map.add_strata(loam());
     let road = map.add_strata(Strata::new(&[(SoilKind::Gravel, PER_METER / 2), (SoilKind::Loam, 3 * PER_METER)]));
-    let mut tile = MacroTile::filled(MacroCell { strata: soil, base_moisture: wet.byte(), ..MacroCell::default() });
-    for i in 0..NODES {
-        let x = NODE * f64_of(i);
-        let high = high(x);
-        for j in 0..NODES {
-            if let Some(cell) = tile.cell_mut(i, j) {
-                cell.elevation_mm = millimetres(high);
-                if (ROAD[0]..ROAD[1]).contains(&x) {
-                    cell.strata = road;
+    // The tiles before the hill's own go on as it begins, or its top would end in a cliff there that crumbles for ever.
+    for (east, south) in [(0, 0), (-1, 0), (0, -1), (-1, -1)] {
+        let mut tile = MacroTile::filled(MacroCell { strata: soil, base_moisture: wet.byte(), ..MacroCell::default() });
+        for i in 0..NODES {
+            let x = NODE * f64_of(i + east * NODES);
+            let high = high(x);
+            for j in 0..NODES {
+                if let Some(cell) = tile.cell_mut(i, j) {
+                    cell.elevation_mm = millimetres(high);
+                    if (ROAD[0]..ROAD[1]).contains(&x) {
+                        cell.strata = road;
+                    }
                 }
             }
         }
+        map.set_tile(east, south, tile);
     }
-    map.set_tile(0, 0, tile);
     map
 }
 
@@ -111,7 +114,7 @@ fn plant(world: &mut World) -> bool {
 }
 
 /// `metres` in whole millimetres, for a height the bench has.
-fn millimetres(metres: f64) -> i32 {
+pub(super) fn millimetres(metres: f64) -> i32 {
     (0..15).rev().fold(0, |mm, bit| {
         let more = mm | (1 << bit);
         if f64::from(more) <= metres * 1e3 { more } else { mm }

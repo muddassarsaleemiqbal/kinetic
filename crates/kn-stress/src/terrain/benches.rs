@@ -3,6 +3,7 @@
 //! same way. The lab itself (`kn-lab-terrain`) draws them; nothing here knows of Bevy.
 
 mod blades;
+mod dammed;
 mod ground;
 mod hillside;
 mod hoist;
