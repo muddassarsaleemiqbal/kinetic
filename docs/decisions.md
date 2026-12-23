@@ -30826,3 +30826,17 @@ A bay is one body and not a layer of the ground's strata. Paving is laid in bays
 **Left.** Bars, which hold the pieces together. Asphalt, which is soft in the heat. A ripper's shank feels the soil under a slab and not the slab. Wheels and tracks stand on the ground under it, so machines keep off it.
 
 **Tests.** `a_breaker_breaks_a_slab_across`, `a_long_strip_breaks_as_it_is_lifted`, `a_breaker_takes_a_yard_apart`.
+
+## 1129. A powershift tractor launches and creeps on its shuttle pack (`gearbox::Powershift`, machines lab bench 4; `machines-drivetrain.md` §4.4) (2026-12-23)
+
+**The gap.** The 18F/6R box took its shuttle pack up at once and could not slip it, though §4.4 has it as the machine's launch clutch and asks for a pedal that lets it creep with its engine fast.
+
+**Decision.** The pack's capacity comes up over a time of the box's make (`engage`) as it is taken up from neutral or from the other way, and falls at once. An inching pedal holds it at a share of that. Bench 4's tractor takes two seconds; a box behind a converter needs none, for the
+converter slips instead. The pedal is worked by a driver who watches his speed, since a pack passes a torque and not a speed. The tractor's 60 L of transmission oil take what the pack rubs, as the loader's do.
+
+**Effect.** At 0.2 km/h under a plough's 1,376 N·m the engine keeps its 2,200 rpm and 87 kW go into the oil, where a hand sum gives 85 for the pack alone; the oil warms 3.6 K in ten seconds, as its heat capacity says, so that the light comes on after some two minutes. Let up, the
+tractor is away in 0.7 s and its engine keeps four fifths of its speed.
+
+**In the lab.** Bench 4's first station, `K`.
+
+**Test.** `an_inching_pedal_holds_a_creep_and_heats_the_sump`.

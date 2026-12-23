@@ -759,7 +759,7 @@ fn bench_one_wears_out_a_starter() {
 fn bench_four_swaps_the_tractor_for_a_loader_and_locks_its_converter_up() {
     let mut lab = on(4);
     lab.act(Act::Weaken);
-    assert!(lab.note.contains("no converter"), "{}", lab.note);
+    assert!(lab.note.contains("inching pedal holds"), "{}", lab.note);
     assert!(lab.act(Act::Start));
     lab.build();
     for _ in 0..240 {

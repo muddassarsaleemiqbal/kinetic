@@ -22,6 +22,7 @@ use kn_stress::machines::scooter::Scooter;
 use kn_stress::machines::split::{self, SplitAxle};
 use kn_stress::machines::splitter::Splitter;
 use kn_stress::machines::starter::{Method, Model, MotorStart};
+use kn_stress::machines::tractor::CREEP;
 use kn_stress::machines::trouble::Trouble;
 use kn_stress::machines::truck::TruckRig;
 use kn_stress::machines::wagon::Pair;
@@ -561,7 +562,14 @@ impl Lab {
                 let word = match t.switch_lock() {
                     Some(true) => "the converter may lock up",
                     Some(false) => "the converter's lock-up clutch is switched off",
-                    None => "the tractor has no converter: Enter for the loader",
+                    None if t.creeps() => {
+                        t.creep(None);
+                        "the inching pedal is let up: its pack takes it away"
+                    }
+                    None => {
+                        t.creep(Some(CREEP));
+                        "the inching pedal holds it to 0.2 km/h, its engine fast"
+                    }
                 };
                 word.clone_into(&mut self.note);
                 false
@@ -570,7 +578,7 @@ impl Lab {
                 let word = match t.block_cooler() {
                     Some(true) => "the oil cooler is blocked with chaff",
                     Some(false) => "the oil cooler is blown clear",
-                    None => "only the loader's oil cooler is here: Enter for it",
+                    None => "it has no oil cooler here",
                 };
                 word.clone_into(&mut self.note);
                 false

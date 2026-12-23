@@ -1,8 +1,9 @@
-//! A loader's transmission round its converter: the clutch that locks it up, and the oil that every part of it heats.
+//! A transmission's oil, which every part of it heats, and the clutch that locks a loader's converter up.
 //!
 //! The figures are estimates of a 10 t loader's, from makers' specification sheets and lubricants' data sheets: 45 L of
 //! an SAE 10W transmission oil (38 and 6.1 cSt) with 100 kg of iron, a cooler that settles a third of the engine's
-//! power 75 K over the air, clutches fed at 14 bar, and a warning light at 120 °C.
+//! power 75 K over the air, clutches fed at 14 bar, and a warning light at 120 °C. A 100 kW tractor's box and rear axle share 60 L
+//! (`machines-drivetrain.md` §4.4) and 150 kg of iron.
 
 use core::f64::consts::PI;
 
@@ -25,14 +26,19 @@ const WARM: f64 = 80.0;
 /// The cooler, W/K, and what the case alone gives the air, its core blocked with chaff.
 const COOLER: f64 = 430.0;
 const CASE: f64 = 25.0;
+/// Its oil and its iron, kg: a loader's 45 L, and a tractor's 60 L.
+const LOADERS: (f64, f64) = (39.0, 100.0);
+const TRACTORS: (f64, f64) = (52.0, 150.0);
 /// The clutches' pressure, bar.
 const PRESSURE: f64 = 14.0;
 
 /// What the transmission shows.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct TransmissionReading {
-    /// The turbine's share of the pump's speed.
+    /// The share of the engine's speed that comes out of its converter, or of a tractor's shuttle pack.
     pub ratio: f64,
+    /// Whether it has a converter that locks up.
+    pub converter: bool,
     /// Whether the lock-up clutch is let work, whether its valve shuts it, and whether its plates hold.
     pub allowed: bool,
     /// The valve.
@@ -56,8 +62,7 @@ pub struct TransmissionReading {
 /// The clutch that locks the converter up, and the oil.
 #[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub(super) struct Transmission {
-    lock: Handle<LockUp>,
-    converter: Handle<Converter>,
+    lock: Option<(Handle<LockUp>, Handle<Converter>)>,
     gearbox: Handle<Powershift>,
     pump: Shaft,
     turbine: Shaft,
@@ -93,12 +98,12 @@ fn lock_spec() -> LockUpSpec {
     }
 }
 
-/// The oil: 45 L of it (39 kg at 2.0 kJ/(kg·K)) and 100 kg of iron at 0.46.
-fn oil_spec(rated: f64) -> Option<GearOilSpec> {
+/// The oil: `oil` kg of it at 2.0 kJ/(kg·K), and `iron` kg at 0.46.
+fn oil_spec(rated: f64, (oil, iron): (f64, f64)) -> Option<GearOilSpec> {
     let nu = SquareMetersPerSecond::new;
     Some(GearOilSpec {
         oil: Oil::hydraulic(nu(38e-6), nu(6.1e-6)),
-        capacity: JoulesPerKelvin::new(39.0 * 2000.0 + 100.0 * 460.0),
+        capacity: JoulesPerKelvin::new(oil * 2000.0 + iron * 460.0),
         cooler: WattsPerKelvin::new(COOLER),
         relief: Pascals::from_bar(PRESSURE),
         rated: RadiansPerSecond::new(rated),
@@ -108,23 +113,27 @@ fn oil_spec(rated: f64) -> Option<GearOilSpec> {
 }
 
 impl Transmission {
-    /// The transmission round `converter` (from `pump` to `turbine`) and `gearbox`, on an engine rated at `rated` rad/s.
+    /// The transmission round `gearbox` and a loader's `converter` (from `pump` to `turbine`), on an engine rated at `rated` rad/s.
     pub(super) fn new(
         stand: &mut Stand,
         [pump, turbine]: [Shaft; 2],
-        (converter, gearbox): (Handle<Converter>, Handle<Powershift>),
+        (converter, gearbox): (Option<Handle<Converter>>, Handle<Powershift>),
         rated: f64,
     ) -> Option<Self> {
-        let lock = LockUp::new(&mut stand.line, pump, turbine, lock_spec());
-        let lock = stand.line.add(lock);
-        let oil = GearOil::new(oil_spec(rated)?, Kelvin::from_celsius(WARM)?);
-        Some(Self { lock, converter, gearbox, pump, turbine, oil, allowed: true, blocked: false, made: 0.0, heat: 0.0 })
+        let lock = converter.map(|c| {
+            let lock = LockUp::new(&mut stand.line, pump, turbine, lock_spec());
+            (stand.line.add(lock), c)
+        });
+        let oil = oil_spec(rated, if lock.is_some() { LOADERS } else { TRACTORS })?;
+        let oil = GearOil::new(oil, Kelvin::from_celsius(WARM)?);
+        Some(Self { lock, gearbox, pump, turbine, oil, allowed: true, blocked: false, made: 0.0, heat: 0.0 })
     }
 
-    /// Lets the lock-up clutch work or holds it open, and says which.
-    pub(super) const fn switch(&mut self) -> bool {
+    /// Lets the lock-up clutch work or holds it open, and says which. `None` without one.
+    pub(super) fn switch(&mut self) -> Option<bool> {
+        self.lock?;
         self.allowed = !self.allowed;
-        self.allowed
+        Some(self.allowed)
     }
 
     /// Blocks the oil's cooler or clears it, and says which.
@@ -143,15 +152,16 @@ impl Transmission {
 
     /// The torque its lock-up clutch carries past the converter, N·m.
     pub(super) fn carried(&self, stand: &Stand) -> f64 {
-        stand.line.get(self.lock).map_or(0.0, |l| l.clutch().torque().value().abs())
+        self.lock.and_then(|l| stand.line.get(l.0)).map_or(0.0, |l| l.clutch().torque().value().abs())
     }
 
     /// Before the stand's step: the last one's heat into the oil, and the oil's pressure to the box's packs and
     /// to the clutch's valve.
     pub(super) fn drive(&mut self, stand: &mut Stand, dt: f64) {
-        let made = stand.line.get(self.converter).map_or(0.0, Part::heat)
-            + stand.line.get(self.gearbox).map_or(0.0, Part::heat)
-            + stand.line.get(self.lock).map_or(0.0, Part::heat);
+        let locks = self.lock.map_or(0.0, |(lock, converter)| {
+            stand.line.get(converter).map_or(0.0, Part::heat) + stand.line.get(lock).map_or(0.0, Part::heat)
+        });
+        let made = locks + stand.line.get(self.gearbox).map_or(0.0, Part::heat);
         self.heat += ((made - self.made) / dt - self.heat) * dt / (0.1 + dt);
         self.made = made;
         if let Some(air) = Kelvin::from_celsius(AIR) {
@@ -163,7 +173,7 @@ impl Transmission {
             b.set_oil(supply, viscosity);
         }
         let shifting = stand.line.get(self.gearbox).is_some_and(Powershift::shifting);
-        if let Some(l) = stand.line.get_mut(self.lock) {
+        if let Some(l) = self.lock.and_then(|l| stand.line.get_mut(l.0)) {
             l.set_supply(supply);
             l.allow(self.allowed && !shifting);
         }
@@ -172,9 +182,10 @@ impl Transmission {
     /// What it shows.
     pub(super) fn read(&self, stand: &Stand) -> TransmissionReading {
         let (p, t) = (stand.motion(self.pump).1, stand.motion(self.turbine).1);
-        let lock = stand.line.get(self.lock);
+        let lock = self.lock.and_then(|l| stand.line.get(l.0));
         TransmissionReading {
             ratio: if p.abs() > 1.0 { t / p } else { 0.0 },
+            converter: self.lock.is_some(),
             allowed: self.allowed,
             shut: lock.is_some_and(LockUp::shut),
             holding: lock.is_some_and(LockUp::holding),

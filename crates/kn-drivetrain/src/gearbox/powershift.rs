@@ -9,6 +9,10 @@
 //! the inertia phase; the offgoing pack holds `margin` times the remainder until the oncoming pack's capacity reaches
 //! `release` times the input torque, then lets go; once the oncoming pack locks it gets full pressure. A range or a
 //! shuttle change swaps its packs at once (a synchronised range is shifted stopped or clutched, not under load).
+//!
+//! The shuttle pack is the machine's launch clutch, for nothing else slips between the engine and the wheels: its
+//! capacity comes up over `engage` as it is taken up from neutral or from the other way, and an inching pedal holds it
+//! at a share of that, so that a tractor creeps while its engine turns fast for its pumps (§1129).
 
 use kn_units::{NewtonMeters, PascalSeconds, Pascals, Seconds};
 
@@ -37,6 +41,8 @@ pub struct PowershiftSpec {
     pub margin: f64,
     /// The share of the input torque the oncoming pack holds when the offgoing lets go: 1 for a right overlap.
     pub release: f64,
+    /// How long a shuttle pack takes to its full capacity as it is taken up: 0 for at once.
+    pub engage: Seconds,
 }
 
 /// A group step under way.
@@ -61,6 +67,9 @@ pub struct Powershift {
     supply: f64,
     /// Whether both shuttle packs are let go.
     neutral: bool,
+    /// The share of its capacity that the inching pedal leaves the shuttle pack, and the share it has now.
+    inching: f64,
+    taken: f64,
 }
 
 impl Powershift {
@@ -82,6 +91,8 @@ impl Powershift {
             input_torque: 0.0,
             supply: f64::MAX,
             neutral: false,
+            inching: 1.0,
+            taken: 1.0,
         }
     }
 
@@ -116,6 +127,9 @@ impl Powershift {
 
     /// Forward (`false`) or reverse (`true`); reverse drops to the first range.
     pub fn set_reverse(&mut self, reverse: bool) {
+        if self.gear[0] != usize::from(reverse) {
+            self.taken = 0.0;
+        }
         self.gear[0] = usize::from(reverse);
         if reverse {
             self.gear[2] = 0;
@@ -125,6 +139,19 @@ impl Powershift {
     /// Lets go both shuttle packs (`true`), so that nothing drives the output however fast its engine turns, or takes the one of its way up again.
     pub const fn set_neutral(&mut self, neutral: bool) {
         self.neutral = neutral;
+    }
+
+    /// Leaves the shuttle pack this share of its capacity, 0 to 1: an inching pedal pressed all the way, or let up.
+    pub const fn set_inching(&mut self, share: f64) {
+        if share.is_finite() {
+            self.inching = share.clamp(0.0, 1.0);
+        }
+    }
+
+    /// The share of its capacity that the shuttle pack has now.
+    #[must_use]
+    pub const fn taken(&self) -> f64 {
+        self.taken
     }
 
     /// The shuttle, group and range engaged (the group being shifted to, during a step).
@@ -203,9 +230,14 @@ impl Part for Powershift {
         if let Some(s) = &mut self.step {
             s.since += motion.step();
         }
+        let asked = if self.neutral { 0.0 } else { self.inching };
+        let engage = self.spec.engage.value();
+        // Its oil lets go at once and comes up through an orifice.
+        let rise = if engage > 0.0 { motion.step() / engage } else { 1.0 };
+        self.taken = asked.min(self.taken + rise);
         let [sh, _, r] = self.gear;
         for (k, p) in self.shuttle.iter_mut().enumerate() {
-            hold(p, if k == sh && !self.neutral { full } else { 0.0 }, supply);
+            hold(p, if k == sh { full * self.taken } else { 0.0 }, supply);
         }
         for (p, c) in self.groups.iter_mut().zip(caps) {
             hold(p, c, supply);

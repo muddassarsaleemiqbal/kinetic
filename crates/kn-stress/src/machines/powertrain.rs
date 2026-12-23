@@ -21,7 +21,7 @@ use kn_physics::{
     BodyDesc, BodyId, JointDesc, JointId, JointKind, JointMotion, MassProperties, Material, Pose, Shape, World,
 };
 use kn_storage::tank::TankSpec;
-use kn_units::{KilogramMetersSquared, Kilograms, Meters, NewtonMeters, RadiansPerSecond, SquareMeters};
+use kn_units::{KilogramMetersSquared, Kilograms, Meters, NewtonMeters, RadiansPerSecond, Seconds, SquareMeters};
 
 use super::plumbed::Plumbed;
 use super::specs::{four_five, six_seven, ten_four};
@@ -98,7 +98,8 @@ impl Motor {
     /// middle shaft takes 4 kN m as the truck pulls away in its lowest range: 14 faces of 0.3 m, held to 5 kN m. A hauler's has six speeds spaced as
     /// ZF's six-speed Ecomat's, 3.43, 2.01, 1.42, 1, 0.83 and 0.59 to one, here all over a last gear of 9.33 so that its shafts take no more.
     fn transmission(self) -> PowershiftSpec {
-        let small = box_spec();
+        // A converter in front of it takes up the launch, so its packs need not.
+        let small = PowershiftSpec { engage: Seconds::new(0.0), ..box_spec() };
         match self {
             Self::Four => small,
             Self::Middle | Self::Six | Self::Hauler => PowershiftSpec {

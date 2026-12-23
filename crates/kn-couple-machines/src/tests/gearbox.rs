@@ -129,6 +129,7 @@ fn powershift(release: f64) -> PowershiftSpec {
         inertia_phase: Seconds::new(0.15),
         margin: 1.3,
         release,
+        engage: Seconds::new(0.0),
     }
 }
 

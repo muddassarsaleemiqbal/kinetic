@@ -157,3 +157,49 @@ fn cold_oil_drags_and_cooked_oil_lets_the_packs_slip() {
     );
     assert!(w.ratio < 0.02 && c.ratio > 0.1);
 }
+
+/// Its driver presses the inching pedal so that it creeps at 0.2 km/h against its plough's 1,376 N·m, its engine at its rated speed for the
+/// pumps. The box is in 3.62:1, so the shuttle pack passes `T = 1376 / 3.624 = 380 N·m` on at a fraction of the engine's speed, and what slips,
+/// `T (ω_e − 3.624 ω_out)` = 88 kW, is heat. The oil and its iron (173 kJ/K) get all of that less what the cooler gives the air. Let up, the pack
+/// takes the load up over two seconds and holds, and the engine never sags to its rated speed's four fifths.
+#[test]
+fn an_inching_pedal_holds_a_creep_and_heats_the_sump() {
+    let mut t = Tractor::new(380.0 * 1.51 * 2.4).unwrap();
+    t.creep(Some(CREEP));
+    t.run(6.0);
+    let mean = |t: &mut Tractor, seconds: f64| {
+        let (mut sum, mut n) = ([0.0; 3], 0.0);
+        let until = t.reading().time + seconds;
+        while t.reading().time < until {
+            t.step();
+            let r = t.reading();
+            for (s, x) in sum.iter_mut().zip([r.engine_rpm, r.output_rpm, r.transmission.unwrap().heat]) {
+                *s += x;
+            }
+            n += 1.0;
+        }
+        sum.map(|s| s / n)
+    };
+    let was = t.reading().transmission.unwrap().celsius;
+    let [engine, output, heat] = mean(&mut t, 10.0);
+    let r = t.reading();
+    let rise = r.transmission.unwrap().celsius - was;
+    let slips = 380.0 * (engine - 1.51 * 2.4 * output) * PI / 30.0;
+    let warms = 10.0 * (heat - 430.0 * (was + 0.5 * rise - 25.0)) / (52.0 * 2000.0 + 150.0 * 460.0);
+    println!(
+        "{engine:.0} rpm in, {output:.2} out, pack at {:.3}; {heat:.0} W of {slips:.0}; {rise:.2} K up, {warms:.2}",
+        r.taken
+    );
+    assert!((output / (CREEP * GEARED * 30.0 / PI) - 1.0).abs() < 0.03 && engine > 0.98 * 2200.0);
+    assert!((heat / slips - 1.0).abs() < 0.1, "{heat} W of {slips}");
+    assert!((rise / warms - 1.0).abs() < 0.1, "{rise} K of {warms}");
+    t.creep(None);
+    let mut least = f64::INFINITY;
+    let let_up = t.reading().time;
+    while t.reading().transmission.unwrap().ratio < 0.99 && t.reading().time < let_up + 5.0 {
+        t.step();
+        least = least.min(t.reading().engine_rpm);
+    }
+    println!("away after {:.2} s, the engine down to {least:.0} rpm", t.reading().time - let_up);
+    assert!(t.reading().time - let_up < 2.5 && least > 0.8 * 2200.0);
+}

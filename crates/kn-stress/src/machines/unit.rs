@@ -29,6 +29,9 @@ const KNOWN: f64 = 0.1;
 const LOADER_PACKS: f64 = 2250.0;
 /// Their pistons: that torque at 12 of the transmission's 14 bar.
 const LOADER_PISTON: SquareMeters = SquareMeters::new(0.018);
+/// How a driver who creeps works the pedal: the share of the pack he lets up for each rad/s that the output is short, and what of that he adds
+/// each second.
+const FOOT: [f64; 2] = [0.01, 0.04];
 /// The output's speed the absorber gives its whole torque from, rad/s.
 const CRAWL: f64 = 0.1;
 
@@ -41,8 +44,10 @@ pub struct UnitSpec {
     pub droop: f64,
     /// Through a torque converter (a loader's) or straight onto the box's shuttle pack (a tractor's).
     pub converter: bool,
-    /// Whether that converter has a lock-up clutch, and an oil that its transmission heats.
+    /// Whether that converter has a lock-up clutch.
     pub locks: bool,
+    /// Whether its transmission has an oil that it heats.
+    pub sump: bool,
     /// The group and range the box starts in, from 0.
     pub gear: (usize, usize),
     /// The absorber's torque at the output, N·m.
@@ -53,20 +58,34 @@ impl UnitSpec {
     /// Bench 4's tractor: 2,200 rpm rated (2,376 rpm at no load, 7.5 % droop), no converter, group 3, range 2.
     #[must_use]
     pub const fn tractor(load: f64) -> Self {
-        Self { rated: 2200.0 * PI / 30.0, droop: 0.075, converter: false, locks: false, gear: (2, 1), load }
+        Self {
+            rated: 2200.0 * PI / 30.0,
+            droop: 0.075,
+            converter: false,
+            locks: false,
+            sump: false,
+            gear: (2, 1),
+            load,
+        }
+    }
+
+    /// That tractor with its transmission's oil, which its shuttle pack heats as it slips: bench 4's.
+    #[must_use]
+    pub const fn inching(load: f64) -> Self {
+        Self { sump: true, ..Self::tractor(load) }
     }
 
     /// A wheel loader's driveline: the same engine rated at 2,100 rpm through a 300 mm converter (stall ratio 2.2),
     /// group 2, range 1 (the box standing in for a loader's own powershift; an estimate).
     #[must_use]
     pub const fn loader(load: f64) -> Self {
-        Self { rated: 2100.0 * PI / 30.0, droop: 0.075, converter: true, locks: false, gear: (1, 0), load }
+        Self { rated: 2100.0 * PI / 30.0, droop: 0.075, converter: true, locks: false, sump: false, gear: (1, 0), load }
     }
 
     /// That loader with its converter's lock-up clutch and its transmission's oil: bench 4's.
     #[must_use]
     pub const fn locking(load: f64) -> Self {
-        Self { locks: true, ..Self::loader(load) }
+        Self { locks: true, sump: true, ..Self::loader(load) }
     }
 }
 
@@ -81,6 +100,9 @@ pub struct Unit {
     transmission: Option<Transmission>,
     load: f64,
     known: f64,
+    /// The output's speed its driver creeps at with the inching pedal, rad/s, and the share of the pack that his foot has found.
+    creep: Option<f64>,
+    foot: f64,
 }
 
 /// A converter for this engine: 300 mm in 860 kg/m³ oil, stall ratio 2.2, coupling point 0.85 (DT-02's).
@@ -117,11 +139,15 @@ impl Unit {
         gearbox.shift_group(spec.gear.0);
         gearbox.set_range(spec.gear.1);
         let gearbox = stand.line.add(gearbox);
-        let transmission = match converter.filter(|_| spec.locks) {
-            Some(c) => Some(Transmission::new(stand, [crank, input], (c, gearbox), rated)?),
-            None => None,
+        let transmission = if spec.sump {
+            let [_, behind, ..] = shafts;
+            let turns = if spec.converter { input } else { behind };
+            Some(Transmission::new(stand, [crank, turns], (converter.filter(|_| spec.locks), gearbox), rated)?)
+        } else {
+            None
         };
-        Some(Self { engine, crank, shafts, gearbox, converter, transmission, load: spec.load, known: 0.0 })
+        let (load, known, creep, foot) = (spec.load, 0.0, None, 0.0);
+        Some(Self { engine, crank, shafts, gearbox, converter, transmission, load, known, creep, foot })
     }
 
     /// The engine.
@@ -149,7 +175,7 @@ impl Unit {
         (self.crank, output)
     }
 
-    /// What its transmission shows, if it has one that locks up.
+    /// What its transmission shows, if it has an oil.
     #[must_use]
     pub fn transmission(&self, stand: &Stand) -> Option<TransmissionReading> {
         self.transmission.as_ref().map(|t| t.read(stand))
@@ -157,7 +183,18 @@ impl Unit {
 
     /// Lets the lock-up clutch work or holds it open, and says which. `None` without one.
     pub fn switch_lock(&mut self) -> Option<bool> {
-        self.transmission.as_mut().map(Transmission::switch)
+        self.transmission.as_mut().and_then(Transmission::switch)
+    }
+
+    /// Its driver presses the inching pedal so that the output turns at `speed`, rad/s, or lets it up.
+    pub const fn creep(&mut self, speed: Option<f64>) {
+        (self.creep, self.foot) = (speed, 0.0);
+    }
+
+    /// Whether he does.
+    #[must_use]
+    pub const fn creeps(&self) -> bool {
+        self.creep.is_some()
     }
 
     /// Blocks its transmission oil's cooler or clears it, and says which. `None` without one.
@@ -224,6 +261,12 @@ impl Unit {
         }
         if let Some(b) = stand.line.get_mut(self.gearbox) {
             b.set_input_torque(NewtonMeters::new(self.known));
+            let share = self.creep.map_or(1.0, |want| {
+                let short = want - turning;
+                self.foot = (self.foot + FOOT[1] * short * dt).clamp(0.0, 1.0);
+                self.foot + FOOT[0] * short
+            });
+            b.set_inching(share);
         }
     }
 }

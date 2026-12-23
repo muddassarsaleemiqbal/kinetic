@@ -17,6 +17,13 @@ const DT: f64 = 1.0 / 240.0;
 /// MECH-05's rated speed, rad/s.
 pub const RATED: f64 = 2200.0 * PI / 30.0;
 
+/// How long its shuttle pack takes to come up, s: an electronic shuttle's modulated launch of a second or two (estimate).
+const ENGAGES: f64 = 2.0;
+/// The output's speed for each m/s over the ground: 0.9 m wheels behind 25:1.
+pub const GEARED: f64 = 25.0 / 0.9;
+/// The creep of `machines-drivetrain.md` §4.4, 0.2 km/h, m/s.
+pub const CREEP: f64 = 0.2 / 3.6;
+
 /// DT-04's 18F/6R box (`kn-couple-machines/src/tests/gearbox.rs`; estimates of the class, §211).
 #[must_use]
 pub fn box_spec() -> PowershiftSpec {
@@ -42,6 +49,7 @@ pub fn box_spec() -> PowershiftSpec {
         inertia_phase: Seconds::new(0.15),
         margin: 1.3,
         release: 1.0,
+        engage: Seconds::new(ENGAGES),
     }
 }
 
@@ -70,7 +78,9 @@ pub struct TractorReading {
     pub boost: f64,
     /// The engine's rack, 0 to 1.
     pub rack: f64,
-    /// The loader's transmission, its converter and its oil. `None` on the tractor.
+    /// How far the shuttle pack is taken up, 0 to 1.
+    pub taken: f64,
+    /// The transmission: its oil, and the loader's converter.
     pub transmission: Option<TransmissionReading>,
 }
 
@@ -87,7 +97,7 @@ impl Tractor {
     /// `None` if the engine or the stand cannot be built.
     #[must_use]
     pub fn new(load: f64) -> Option<Self> {
-        Self::on(UnitSpec::tractor(load))
+        Self::on(UnitSpec::inching(load))
     }
 
     /// The dyno with a wheel loader's driveline on it: the engine through a converter that locks up into the box in
@@ -136,12 +146,23 @@ impl Tractor {
         self.unit.switch_lock()
     }
 
-    /// Blocks the loader's transmission oil cooler or clears it, and says which. `None` on the tractor.
+    /// The tractor's driver presses the inching pedal to creep at `speed`, m/s over the ground, or lets it up.
+    pub fn creep(&mut self, speed: Option<f64>) {
+        self.unit.creep(speed.map(|v| v * GEARED));
+    }
+
+    /// Whether he does.
+    #[must_use]
+    pub const fn creeps(&self) -> bool {
+        self.unit.creeps()
+    }
+
+    /// Blocks the transmission's oil cooler or clears it, and says which. `None` without one.
     pub fn block_cooler(&mut self) -> Option<bool> {
         self.unit.block_cooler()
     }
 
-    /// Sets the loader's transmission oil's temperature, °C.
+    /// Sets the transmission oil's temperature, °C.
     pub fn warm(&mut self, celsius: f64) {
         self.unit.warm(celsius);
     }
@@ -169,6 +190,7 @@ impl Tractor {
             ratio: b.map_or(0.0, Powershift::ratio),
             boost: (engine.air.p_boost - 101_325.0) / 1e5,
             rack: engine.rack,
+            taken: b.map_or(0.0, Powershift::taken),
             transmission: self.unit.transmission(&self.stand),
         };
     }

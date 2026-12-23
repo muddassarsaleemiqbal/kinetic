@@ -243,11 +243,12 @@ fn farm_lines(f: &Farm, sharing: Sharing) -> Vec<(String, Tone)> {
 /// Bench 4's lines.
 fn tractor_lines(t: &Tractor, dyno_load: u8) -> Vec<(String, Tone)> {
     let r = t.reading();
+    let loader = r.transmission.is_some_and(|g| g.converter);
     let mut out = vec![
         (
             format!(
                 "bench 4, {} on the dyno: group {} range {}, {:.2}:1{}",
-                if r.transmission.is_some() { "a loader's converter and powershift" } else { "powershift" },
+                if loader { "a loader's converter and powershift" } else { "powershift" },
                 r.group,
                 r.range,
                 r.ratio,
@@ -268,19 +269,19 @@ fn tractor_lines(t: &Tractor, dyno_load: u8) -> Vec<(String, Tone)> {
                 r.output_rpm,
                 r.output_torque,
                 10.0 * f64::from(dyno_load),
-                if r.transmission.is_some() { "bank" } else { "plough" }
+                if loader { "bank" } else { "plough" }
             ),
             Tone::Plain,
         ),
     ];
     if let Some(g) = r.transmission {
-        out.extend(transmission_lines(&g));
+        out.extend(transmission_lines(&g, r.taken));
     }
     out
 }
 
-/// The loader's converter and its oil.
-fn transmission_lines(g: &TransmissionReading) -> [(String, Tone); 2] {
+/// The loader's converter, or how far the tractor's shuttle pack is `taken` up, and the oil.
+fn transmission_lines(g: &TransmissionReading, taken: f64) -> [(String, Tone); 2] {
     let state = match (g.holding, g.shut, g.allowed) {
         (true, ..) => "locked up",
         (false, true, _) => "locking up, slipping",
@@ -289,6 +290,14 @@ fn transmission_lines(g: &TransmissionReading) -> [(String, Tone); 2] {
     };
     let converter =
         format!("converter: turbine at {:.2} of the pump, {state}; {:.1} kW into the oil", g.ratio, g.heat / 1e3);
+    let pack = format!(
+        "shuttle pack at {:.0} % of its pressure, {:.0} % of the engine's speed through it; {:.1} kW into the oil",
+        100.0 * taken,
+        100.0 * g.ratio,
+        g.heat / 1e3
+    );
+    let first = if g.converter { converter } else { pack };
+    let slips = !g.holding && (g.converter || g.ratio < 0.99);
     let oil = format!(
         "transmission oil {:.0} °C at {:.1} bar, {:.2} % of its life gone{}{}",
         g.celsius,
@@ -297,7 +306,7 @@ fn transmission_lines(g: &TransmissionReading) -> [(String, Tone); 2] {
         if g.blocked { ", cooler blocked" } else { "" },
         if g.hot { ": TOO HOT, ease off" } else { "" }
     );
-    [(converter, if g.holding { Tone::Good } else { Tone::Busy }), (oil, if g.hot { Tone::Bad } else { Tone::Plain })]
+    [(first, if slips { Tone::Busy } else { Tone::Good }), (oil, if g.hot { Tone::Bad } else { Tone::Plain })]
 }
 
 /// The bench's own lines.
@@ -470,7 +479,9 @@ pub(crate) fn lines(lab: &Lab) -> Vec<(String, Tone)> {
             "Tab station  - = accelerator  U unplug  Enter plug in  K spoil pre-charge  J wet the pack  N crush its cable  X mend  \
              G inverter  T tow  H hotter  O a truck's fuse"
         }
-        Rig::Tractor(_) => "Tab station  Enter tractor or loader  - = load  Up Down shift  K lock-up  P cooler",
+        Rig::Tractor(_) => {
+            "Tab station  Enter tractor or loader  - = load  Up Down shift  K lock-up, inching pedal  P cooler"
+        }
         Rig::Split(_) => "Tab station  Up Down differential",
         Rig::Pto(_) => "Tab station  Enter engage or brake the PTO  J jam  Up Down limiter  N a winter's rust",
         Rig::Truck(_) => {
