@@ -29362,3 +29362,119 @@ shuts it at 115 %; without the trip the power turbine reaches 150 % in four seco
 
 **Left.** A propeller or a rotor on it, its oil and its blades' soot and salt, jet thrust, the burst wheels' pieces, and the sound.
 
+## 970. A bead at the head of a heavy chain, and a plate under a heavy machine (`kn-articulation` `dynamics/invert.rs`, `kn-constraint` `lone/constraint.rs`, issue #43) (2026-12-22)
+
+**Context.** Five of the fuzzer's seeds still broke after §639: chains of real materials whose neighbours differ by up to a thousand in mass, and by millions end to
+end. #156's fix (§768) left all five as they were.
+
+**First cause: the root's inertia, inverted by blocks.** Seed 400124's chain gained its energy in free flight, with nothing touching it. Its root is a 0.4 mg bead on
+a slider from a 0.3 g box before 1.2 kg. `invert_spatial` inverted the linear block, whose masses then span 3 million, and took the Schur complement with that inverse: the box's
+2e-9 kg·m² was what was left of 0.28, wrong by more than its own size, and the links answered with torques nothing put on them. Past a spread of 1e5 the 6 × 6 is now
+factorised whole, `L D Lᵀ` with its rows taken by the largest share left of their own diagonal, which keeps a graded matrix's small end (Higham 2002, theorem
+10.3; Demmel and Veselić 1992). Under that spread nothing changes by a bit.
+
+**Second cause: one squeezed body, two solvers.** A lone body's contacts are the packed solver's, a machine's the general one's. A light body between a machine and the ground was
+held up by one solver and pressed down by the other, each with all the machine's weight and each a pass behind: seed 400252 presses 3.6 g under 63 kg, and the difference threw it at
+kilometres a second. A lone body that a machine of over 1,000 times its mass touches now has all its contacts in the general solver, as one with a push-out speed of its own has
+(§570).
+
+**Effect.** Seeds 400124, 400252 and 201020 hold. A bead's bounce at the head of such a chain put 5 kJ into 0.3 mJ; it now keeps its energy to 2 %. A sweep of 900 seeds of machines (100000 to 100796, 200000 to 201596 and 400000 to 401196, by
+fours) fails on one: 200976.
+
+**Tried and dropped.** Solving a contact set directly where the sweeps leave more than 1 cm/s. It mended seed 200976 and broke 100380, its friction caps and the pushes they hang on
+chased one another without settling, and a plate under two cubes took 50 ms a pass.
+
+**Left.** 200976 (91 kg on milligram links).
+
+## 974. Two tracks' worth of sliding shoes settle in four rounds (`kn-constraint` `block/slides.rs`) (2026-12-23)
+
+**Context.** An excavator turning in its own trench with a tonne in the bucket took a second a step for as long as it slid: no failure, but its test never came to its end on a slow machine and took
+19 minutes on a fast one. Nearly all of it was one block of the solver, 122 rows with 18 friction pairs, both tracks' shoes on one hull.
+
+**Cause.** Eighteen shoes hold a hull that can only go ahead, across and round, so any number of force patterns among them move nothing. The pairs were turned against their slips one pass after another, and when 64 passes did
+not settle them, by up to 256 proximal steps, each a whole solve of the block, inside up to 16 rounds of the caps. Both waited for the *forces* to stand still. They kept trading force that did nothing.
+
+**Decision.** Where turning them does not settle, the block's convex problem is now taken to its minimum over its boxes and ellipses together, as `block/fallback.rs` takes a block of boxes: two sweeps find who sticks and who slides, and one step moves all
+the rest at once, a sliding pair having one unknown, how far its force turns round its ellipse. It ends when a round's change does no work, not when the forces are still. The captured block settles in four rounds where it took thousands of solves, to the same slips within
+0.03 mm/s. A block whose ties are held outside its matrix keeps the proximal steps.
+
+**Checked.** A plate on eighteen feet, pushed and turned: every foot that sticks stands still and every one that slides pushes against its own slip, both to 1e-9 m/s. @DIG@
+
+**Checked.** A plate on eighteen feet, pushed and turned: every foot that sticks stands still and every one that slides pushes against its own slip, both to 1e-9 m/s. The digger's test, which had not ended after 50 minutes on this machine, ends in 24 with the machine shared; a belted tractor's on muddy drums takes 120 s where it took 473.
+
+**Two tests that swing.** The dozer of C2 climbs the toe of its heap with one track and sinks 0.316 to 0.332 m in five of seven runs and 0.391 and 0.397 in the others, whether its pairs are taken together after 6, 8, 10, 14, 20 or 30 passes or never: the soil it cuts makes two outcomes of the solve's last bits. A plough in stony till
+meets another stone, sooner or later. Their bars now ask what every run gives.
+
+## 975. An articulated truck that folds (`kn_stress::traction::bench` `car/semi.rs`; `tyres-tracks-rail.md` §5.1 VH-03 and VH-05; `docs/catalogue/towing.md` `fifth_wheel`) (2026-12-23)
+
+**Context.** The bench's heaviest vehicle was an 18 t rigid truck, and its stop was held against a band the design gives for a 40 t one. `kn_couple_rigging`'s fifth wheel had a tug and a 1 t trailer on no tyres. Nothing on the road could jackknife.
+
+**Decision.** `Kind::Artic`: a 4 × 2 tractor of 7.6 t with its cab on its frame, and a 13.6 m trailer on three axles, 40 t in all, within Council Directive 96/53/EC's lengths and axle loads. The kingpin turns in a plate that rocks on the tractor, and drags in it by greased
+steel's friction on what lies there. Every axle is the truck's own corner, leaf, damper, tyre and brake channel. It takes the bench's lane change, skidpad, stops and hill, and two tests of its own: a full stop from 80 km/h on a wet bend of 400 m with one axle's anti-lock
+out, and the turning circle. No line of it says that it folds, or which way.
+
+**Checked.**
+
+| | Here | Against |
+| --- | --- | --- |
+| 100 km/h to rest, dry | 58.3 m, straight | 58 to 68 m (VH-03) |
+| Parked on 20° for 15 s | 0.014 mm | 0.5 mm (VH-05) |
+| Round a circle, outer corner at 12.5 m | inner side at 5.4 m | 5.3 m at least (96/53/EC, annex I, 1.5); 5.4 by hand |
+| Round 50 m, ever faster | lifts its inner wheels at 0.41 g and goes no faster | 0.45 by statics |
+| Wet bend, every anti-lock working | keeps the bend, bent 1° | |
+| Its front axle locked | leaves the bend straight on | |
+| Its drive axle locked | folds, the bend growing 2.6 times e a second, past 57° in 1.5 s | 3.0 by hand, two flat bodies pinned together |
+| Its trailer's axles locked | the trailer swings out to 23° in 3 s | |
+
+**What was tried.** On a straight road a gust of 4 % of the trailer's weight folded nothing: the plate's own drag, 4 kN·m, held the pair as one stiff body, and one stiff body is stable. So the test brakes on a bend, where these accidents are. The first cab stood low enough to
+rub on the front tyres, which threw the whole truck about at 100 km/h, and far enough back for the trailer's nose to strike it at 25°.
+
+**Left.** Its frame is stiff in twist, where a real one's gives several degrees. No air suspension, no lift axle, no roll-over control. It couples as built: backing under a trailer is the yard's.
+
+## 976. A block's sliding pairs are taken together after eight passes, not 64 (`kn-constraint` `series.rs`) (2026-12-23)
+
+§974's solve by the whole block came after 64 passes of turning each pair against its slip, each a solve of the block. Pairs on one body that have not settled in eight seldom do soon, and the articulated truck's ten tyres are all on one. It is now tried after eight. Both ways end at
+the same Coulomb's law; a block with ties keeps its 64.
+
+## 977. A coach is hauled and braked by its traction rods (`kn_stress::traction::train` `vehicle.rs`; `rail.md` §7) (2026-12-23)
+
+**Context.** `rail.md` §7 listed the traction rod as not built. A coach's body was held along the track by the shear of its secondary springs alone, 640 kN/m in all, so that a brake of 1 m/s² let it run 50 mm on over its bogies, and pulled those from the springs' height, over a metre up.
+
+**Decision.** Each bogie of a coach, on coils or on air, has a rod from its frame to the body 0.6 m over the rails: a `Slung` stiff along the coach alone, two rubber bushes in series of 5 MN/m, an estimate. It holds the bogie's yaw and side free, as a real one's length does nearly. The freight wagons have
+none: their centre bowls take it.
+
+**Checked** in a test that brakes the coach at 1 m/s²: the axles' loads change by +6.4, −4.6, +4.6 and −6.4 kN, by statics +6.2, −4.3, +4.3 and −6.2; the body goes 2.9 mm on its rods, which hold 97 % of what stops it.
+
+**A bug it found: brakes on springs braked nothing.** A wheelset's brake held its hinge, and on a sprung vehicle that hinge is in its axle boxes, which are sprung at one point on the axle's own line and only turned round with it. `Wheelset::hang_brake` puts the brake between the wheelset and
+the bogie's frame, where blocks and callipers hang, and every sprung vehicle now has it. C3's train rides without springs and was never touched. On bench 5's ride `P` puts the brakes on.
+
+**Left.** A rod's own length, by which a bogie that swings aside pulls it a little askew. The locomotives of C3 ride rigidly on their bogies and need none.
+
+## 978. An old siding's rails spread under a wagon (`kn_stress::traction::bench` `rail/siding.rs`; `rail.md` §4.2) (2026-12-23)
+
+**Context.** Fastenings that give, and sets kept at each sleeper, have been in `kn-rail-network` since §640, and only their own tests ever called `Network::fasten`.
+
+**Decision.** Bench 5's sixth station: a full wagon of 90 t on Y25 bogies, hauled to and fro at 10 km/h round a siding's 150 m curve, 12 m of which lies on what `L` chooses: concrete, old timber (gives at 70 kN), the same with its spikes working loose (58), or rotten (27.5, an estimate).
+
+**Shown.** The wagon's wheels push the rails apart with 60 to 70 kN, two wheels' friction turned against the curve. Timber that gives at 70 kN holds it for good. At 62 the rails go 0.4 mm and settle. At 58 they go 7 mm the first time through, and the second time a wheel drops between them. Rotten timber
+lets it down at once. So the margin between a siding that lasts and one that does not is a tenth of the load, and nothing in how the rails stand tells the two apart until the first time through.
+
+**Left.** The timber does not go on rotting under the traffic; what a wagon does to the sleepers once it is down is §655's.
+
+## 979. A hot rail pushes its track aside, and a cold one breaks (`kn_rail::buckle`, `kn_couple_traction::Welded`; `rail.md` §4.3) (2026-12-23)
+
+**Context.** Long welded rails cannot grow in the sun. Nothing in the design or the code had them push, so no heat could bend a line and no frost break it.
+
+**Decision.** `kn_rail::buckle::Panel` is the model of FRA's reports (Kish and Samavedam 2013; Samavedam and others 1993), with two changes. It is walked in time with the track's mass, sleeper by sleeper, so that a buckle grows, jumps and stays where the ballast leaves it, where the reports solve for one that stands still. And its rails each
+stretch by themselves, so that one can break and the other not. A step is one banded solve of three unknowns a sleeper; the track's mass over 4 ms outweighs any push, so the solve never loses its footing in the jump, and a sleeper that sticks and slips by turns is caught by stepping back along the last move.
+
+`Welded` puts a panel under an edge's wheelsets and the network's rails where the panel is: `Network::slew` moves both, a cubic through the sleepers, and `Network::part` opens a broken one as a crossing's gap, into which a wheel sinks `g² / 8 r`. A track no train stands on, that has stopped moving and gets no warmer, is left alone. Its warmth is given to it; `kn_couple_weather::Rails::at` has a rail's
+temperature.
+
+**Checked.** Against the 2013 report's worked example, 136 lb rail 1.5 in out of line under a hopper wagon: it jumps at 94.9 K where the report's sums have 95.6. Its two heated tracks at Pueblo stood 51 and 56 K; ours go at 55 and 63, and the report's sums have 65 and 72. Kerr's buckled 132 lb track (1978) keeps 80 t of its push at 50 K; ours 77.
+A rail broken slowly gapes by what the statics give, to 0.3 %; one that lets go at once, half as much again.
+
+**Shown.** Bench 5's seventh station runs a 90 t wagon to and fro at 40 km/h over 150 m of it, 25 mm out of line at its middle. On rails 32 K warmer than laid, a summer's noon, settled ballast holds it. On lately tamped ballast every pass drags the bend wider, 9 mm after the first and 121 after the second, and on the third a wheel comes off: the way FRA's weak curve went, a little at each of ten passes at 34 K. At
+52 K it jumps a quarter of a metre and the wagon leaves the rails at the kink. In the frost a cracked weld lets go at 37 K colder and gapes 55 mm, 49 by hand and the jerk on top; the wagon runs on over it.
+
+**Left.** The ballast's hold comes from FRA's fit for granite, and how fast it takes hold (2 mm) is an estimate. The rail's break is of a weld given a strength, not of a crack that grows. Rail joints with fishplates that close up in the heat are not in it.

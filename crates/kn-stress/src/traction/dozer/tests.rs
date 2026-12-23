@@ -45,8 +45,9 @@ fn c2_dozer_takes_a_slice_of_its_heap_within_its_grousers_shear() {
     assert!(r.at.x > 9.0 && r.at.y > 1.0 && r.at.y < 1.9, "{r:?}");
     // Its inner track goes over the loose toe of the heap beside its slice and presses that down by up to 0.6 m; its outer one runs
     // on loam, 0.1 m deep. Under a strip as narrow as a shoe the load goes deeper than the 2:1 spread had it (`docs/decisions.md` §944), and packs the
-    // toe a tenth further.
-    assert!(sunk > 1e-2 && sunk < 0.36, "{sunk} m");
+    // toe a tenth further. How far it cuts in there hangs on the last bits of its shoes' forces: solved seven ways that agree to those, it sank 0.316 to
+    // 0.332 m five times and 0.391 and 0.397 m twice (§974).
+    assert!(sunk > 1e-2 && sunk < 0.45, "{sunk} m");
     let (wide, one) = determinism(1, 8);
     assert!(wide.is_some() && wide == one, "{wide:?} against {one:?}");
 }

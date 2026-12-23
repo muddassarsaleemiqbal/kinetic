@@ -18,6 +18,7 @@ mod coulomb;
 mod fallback;
 mod path;
 mod reduce;
+pub(crate) mod slides;
 mod tie;
 
 pub use reduce::Reduced;
@@ -385,6 +386,8 @@ impl Part<'_> {
                         }
                     },
                     (|x: &[f64]| residual(&m, &base, n, x), &diag),
+                    // A tied block's rows are not all in its matrix (`tie.rs`).
+                    |round, x| ties.is_empty().then(|| slides::settle((&m, &base), (terms, &alone), round, x)),
                 )
             })
         })

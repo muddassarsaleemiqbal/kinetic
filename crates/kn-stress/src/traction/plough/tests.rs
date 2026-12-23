@@ -127,16 +127,26 @@ fn draft_control_eases_the_plough_through_clay() {
 
 /// A plough meets stones of a till with its bodies on legs. On rams the leg that a stone catches lets go, comes back to its work, and the plough is at its
 /// depth again some metres on. On shear bolts the bolt goes at the same stone, its body trails, and the other five plough on. Every tick of soil and rock is
-/// accounted for, and a save of it goes on bit for bit.
+/// accounted for, and a save of it goes on bit for bit. Which legs meet a stone, and when, hangs on the last bits of the tractor's path, so the rams go on until one has let
+/// go, and the depth is the mean of the last three seconds' work.
 #[test]
 fn a_plough_goes_on_through_stones_its_legs_let_it_over() {
     let through = |guard: Guard| {
         let mut scene = Scene::stony(&[2], None, guard).unwrap();
-        (0..920).for_each(|_| {
+        let (mut deep, mut since) = (Vec::new(), 0);
+        for n in 0..2_400 {
             let _ = scene.frame();
-        });
+            let r = scene.readings().remove(0);
+            deep.push(r.depth);
+            since += u32::from(guard == Guard::BOLT || r.legs.iter().any(|l| l.trips > 0));
+            if n > 900 && since > 300 {
+                break;
+            }
+        }
         assert!(scene.site.balanced());
-        scene.readings().remove(0)
+        let mut r = scene.readings().remove(0);
+        r.depth = deep.iter().rev().take(180).sum::<f64>() / 180.0;
+        r
     };
     let (bolt, ram) = std::thread::scope(|s| {
         let ram = s.spawn(|| through(Guard::RAM));

@@ -14,7 +14,7 @@ fn a_pair_just_past_its_slides_start_pushes_against_its_slip() {
     let terms = r.map(row);
     let solve = |t: &[Terms]| t.iter().map(|t| (-t.r).clamp(t.lo, t.hi)).collect::<Vec<f64>>();
     let residual = |x: &[f64]| r.iter().zip(x).map(|(r, x)| r + x).collect::<Vec<f64>>();
-    let x = within_ellipses(&terms, &[(0, 1)], solve, (residual, &[1.0, 1.0]));
+    let x = within_ellipses(&terms, &[(0, 1)], solve, (residual, &[1.0, 1.0]), |_, _| None);
     println!("{x:?}");
     assert!((x[0] - 1.0).abs() < 1e-6 && (x[1] + 1e-3 / 1.05).abs() < 1e-8, "{x:?}");
 }

@@ -40,9 +40,11 @@
 //! turned against its own slip and the block solved again, and a pair whose proximal step falls back inside the
 //! ellipse is let stick, until nothing moves ([`within_ellipses`]): on a body several pairs hold, the stuck trial's ray
 //! is the force that would stop the whole body, not each contact's Coulomb force (`docs/decisions.md`, the sliding
-//! friction's entry). Where that turning does not settle, proximal steps take the pairs on ([`stepped`]).
+//! friction's entry). Where that turning does not settle, the block is taken to its minimum whole
+//! (`block/slides.rs`), or by proximal steps on the pairs ([`stepped`]).
 
 use crate::block::Terms;
+use crate::block::slides::Pair;
 use crate::external::At;
 use crate::rows::{Kind, Owner, Row};
 
@@ -186,14 +188,18 @@ pub(crate) fn pairs(rows: &[Row], block_rows: &[usize]) -> Vec<(usize, usize)> {
 /// there it swung between the two to the last pass (the braked crawler parked on 30°, `docs/decisions.md` §358). Its
 /// slip is zero, so Coulomb's law puts its force on the ellipse in the stuck force's direction, the limit of both, and
 /// it is held there for the rest of the solve.
+///
+/// **Where turning them does not settle** the block's rows and pairs are taken together by `whole` (`block/slides.rs`), given the pairs with
+/// their ellipses and the impulses so far, or where that is not to be had by [`stepped`].
 pub(crate) fn within_ellipses(
     terms: &[Terms],
     pairs: &[(usize, usize)],
     mut solve: impl FnMut(&[Terms]) -> Vec<f64>,
     (residual, diag): (impl Fn(&[f64]) -> Vec<f64>, &[f64]),
+    whole: impl FnOnce(&[Pair], &[f64]) -> Option<Vec<f64>>,
 ) -> Vec<f64> {
     let axis = |k: usize| terms.get(k).map_or(0.0, |t| t.hi);
-    let round: Vec<(usize, usize, f64, f64)> =
+    let round: Vec<Pair> =
         pairs.iter().map(|&(i, j)| (i, j, axis(i), axis(j))).filter(|&(_, _, a, b)| a > 0.0 && b > 0.0).collect();
     if round.is_empty() {
         return solve(terms);
@@ -277,7 +283,7 @@ pub(crate) fn within_ellipses(
         }
         x = solve(&trial);
     }
-    stepped(&round, (terms, x), solve, (residual, diag))
+    whole(&round, &x).unwrap_or_else(|| stepped(&round, (terms, x), solve, (residual, diag)))
 }
 
 /// How many proximal steps [`stepped`] takes at most.
@@ -293,7 +299,7 @@ const MAX_STEPS: usize = 256;
 /// one over the pair's own diagonal, enough where no other pair shares its body, and is halved whenever the forces move
 /// further than the step before.
 fn stepped(
-    round: &[(usize, usize, f64, f64)],
+    round: &[Pair],
     (terms, mut x): (&[Terms], Vec<f64>),
     mut solve: impl FnMut(&[Terms]) -> Vec<f64>,
     (residual, diag): (impl Fn(&[f64]) -> Vec<f64>, &[f64]),
