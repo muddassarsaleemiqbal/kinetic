@@ -20,9 +20,10 @@ pub use kn_fire::detector::Called;
 use kn_fire::{Extinguisher, Fuel, Pool, Room, Source};
 use kn_math::DVec3;
 use kn_physics::{BodyDesc, BodyId, Material, Pose, Settings, Shape, World};
-use kn_units::{CubicMeters, Kelvin, Pascals, Seconds, SquareMeters};
+use kn_units::{CubicMeters, Kelvin, Pascals, Seconds, SquareMeters, Watts};
 use kn_wear::Hose;
 
+use super::breathe::Shut;
 use super::crew::{GRAVITY, PER_FRAME, STEPS};
 use super::fires::{Site, portal};
 
@@ -63,6 +64,9 @@ pub struct Reading {
     pub powder: (f64, f64),
     /// What its detectors say.
     pub watched: Watched,
+    /// Whoever fights it by hand: the monoxide in the room, ppm, the share of their blood it has taken, %, whether they
+    /// have been warned to get out, whether they are muddled, and how long they have breathed air past bearing, s.
+    pub fighter: (f64, f64, bool, bool, f64),
 }
 
 /// The fire bay.
@@ -74,6 +78,8 @@ pub struct FireBay {
     steps: u64,
     bottles: [Extinguisher; 3],
     watch: Watch,
+    /// The room's monoxide and whoever is in there fighting it.
+    air: Shut,
     /// How the pool is fought now.
     pub fighting: Fighting,
 }
@@ -112,6 +118,7 @@ impl FireBay {
             steps: 0,
             bottles: [Extinguisher::powder(); 3],
             watch: Watch::default(),
+            air: Shut::new(),
             fighting: Fighting::None,
         }
     }
@@ -159,6 +166,9 @@ impl FireBay {
         self.site.frame(&mut self.world, now, (agent, self.fighting == Fighting::Carbon));
         let wide = 2.0 * libm::sqrt(self.site.fire.pool.area.value() / core::f64::consts::PI);
         let dt = Seconds::new(f64::from(PER_FRAME) / f64::from(STEPS));
+        let room = self.site.room.map_or((0.2095, 0.0), |r| (r.oxygen, r.carbon_dioxide));
+        let volume = self.site.room.map_or(120.0, |r| r.volume.value());
+        self.air.step(room, volume, Watts::new(self.site.heat), Seconds::new(f64::from(PER_FRAME) / f64::from(STEPS)));
         let before = self.watch.now().called;
         if self.watch.frame(self.site.heat, wide, dt) && before != Called::Released {
             self.fighting = Fighting::Carbon;
@@ -198,6 +208,11 @@ impl FireBay {
                 self.bottles.iter().map(|b| b.gauge().value() / 1e5).find(|&bar| bar > 5.0).unwrap_or(0.0),
             ),
             watched: self.watch.now(),
+            fighter: {
+                let room = self.site.room.map_or((0.2095, 0.0), |r| (r.oxygen, r.carbon_dioxide));
+                let (breath, ppm) = self.air.read(room.0, room.1);
+                (ppm, breath.taken, breath.warned, breath.muddled, self.air.under().value())
+            },
         }
     }
 }
@@ -236,5 +251,40 @@ mod tests {
         let r = bay.reading();
         println!("{at:?} {r:?}");
         assert!(at[1] < 10.0 && (at[2] - at[1] - 30.0).abs() < 0.1 && !r.burning, "{at:?} {r:?}");
+        // Whoever stayed in there to fight it by hand has breathed the fire's own monoxide and then the carbon dioxide
+        // that put it out: the room's air is far past what a person can bear, which is why the panel calls them out
+        // before it floods.
+        let (ppm, taken, warned, muddled, under) = r.fighter;
+        println!(
+            "the fighter: {ppm:.0} ppm, {taken:.1} % of their blood, warned {warned}, muddled {muddled}, {under:.0} s past bearing"
+        );
+        assert!(ppm > 100.0 && taken > 0.5 && warned && muddled && under > 30.0, "{:?}", r.fighter);
+    }
+
+    /// The same bay with nobody putting it out: the oxygen the fire takes alone warns whoever is in there within half a
+    /// minute and muddles them within another ten seconds, and the monoxide of a fire starved of air passes 300 ppm, ten
+    /// times the 35 ppm a working day may average.
+    #[test]
+    fn a_shut_room_turns_on_whoever_stays_in_it() {
+        let mut bay = FireBay::new();
+        bay.light();
+        let mut first = [f64::INFINITY; 3];
+        for k in 0..60 * 100 {
+            bay.frame();
+            let r = bay.reading();
+            let now = f64::from(k) / 60.0;
+            for (slot, on) in first.iter_mut().zip([r.fighter.2, r.fighter.3, r.fighter.0 > 300.0]) {
+                if on {
+                    *slot = slot.min(now);
+                }
+            }
+        }
+        let r = bay.reading();
+        println!(
+            "warned at {:.0} s, muddled at {:.0} s, 300 ppm at {:.0} s; {:?}",
+            first[0], first[1], first[2], r.fighter
+        );
+        assert!(first[0] < 60.0 && first[1] >= first[0] && first[2].is_finite(), "{first:?}");
+        assert!(r.oxygen < 0.195, "{}", r.oxygen);
     }
 }

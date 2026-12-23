@@ -31011,3 +31011,50 @@ and O'Muircheartaigh's whitecaps, Fairall's drops off them), under the jet a rot
 ## 1243. What the flicker film found (`docs/design/rendering.md`; CK-5, CK-3) (2026-12-23)
 
 Six scenes of the first eighty showed two surfaces in one plane or a jump of light: a wheel's rim flush with its tyre, cam lobes at speed, a hot axle box flush with its wagon's side, an I-beam's web as deep as its flanges, a strap's end in the plane of its crate, and the train's run-out. That last was more than flicker: the line falls at 1.5 % and the land did not, so the train ran on under the grass. The land now falls with a line that does (`kn-lab-traction` `rails.rs`). The rule the others share: what touches something ends a little inside or a little past its face, never in it.
+
+## 1320. The air a person breathes, and what bad air does to them (`person-physiology-camera.md` §1.3) (2026-12-23)
+
+The design has a suppression system let off in a sealed genset container dropping the oxygen under 16 % and warning whoever
+is inside to get out, and nothing in the engine knew what bad air does to a person: `kn_fire::room::Room` already follows a
+shut room's oxygen and the carbon dioxide a flood puts in, but only for the fire's sake. `kn_person_physio::breath` is the
+person's side of it, and every mark in it is published.
+
+Too little oxygen, by the gas detector makers' and NIOSH's tables, which agree: under 19.5 % the air counts as
+oxygen-deficient, which is also where American regulation makes a confined space dangerous (29 CFR 1910.146); 16 % is where
+judgement begins to go; 12 % is where a person faints; 10 % puts them out. Too much carbon dioxide: 1 % drowsy, 3 % the
+breathing doubled and the head aching, 4 % NIOSH's immediately-dangerous mark, 5 % dizziness within the half hour, 7.5 %
+unconscious in minutes. Carbon monoxide by Stewart's equation for the haemoglobin it takes,
+`COHb % = 3.317e-5 · C^1.036 · V · t` (R. D. Stewart et al., *JAMA* 229, 1974, as the fire engineers' handbooks give it),
+with a headache at a tenth of the haemoglobin, confusion at three tenths, collapse at two fifths and a coma over half, and a
+half-life of 5 hours back in fresh air. Smoke by Jin's rule, `K/σ` with K = 3 for something that only reflects light
+(T. Jin, *Journal of Fire and Flammability* 9, 1978).
+
+How hard a person breathes follows from their own work rather than being asked for: a litre of oxygen burned gives 20.9 kJ
+and the lungs move some 25 litres of air for each litre of oxygen taken, so 100 W of metabolism is 7.2 litres a minute,
+which is what a resting adult moves, and 400 W is four times that. `Breathing::step` takes the air, the work and the step,
+and `breath()` gives what it is doing to them: the haemoglobin taken, how much harder they breathe, and whether they are
+warned, muddled, faint or out. `under()` counts how long they have breathed air that puts a person out, which is what tells
+a scene somebody must be dragged out.
+
+## 1321. Bad air in the damage lab: the fire bay's fighter and the meadow's driver (`damage-wear-impacts.md` §7, §8.2) (2026-12-23)
+
+Two benches already made bad air without anybody breathing it. Bench 5's fire bay is the design's own case, a 1 m² diesel
+pool in a shut 120 m³ room with a CO₂ flood that leaves it two thirds air after a minute; the meadow bench has a pickup
+standing in the plume of a grass fire with its windows open.
+
+In the bay, whoever fights it by hand now breathes the room's own air (`damage::breathe::Shut`): the oxygen the fire takes,
+the carbon dioxide the flood puts in, and the fire's own carbon monoxide, which is Tewarson's measured yield for diesel,
+13 g for each kilogram burned, times up to ten as the oxygen falls to where the fire goes out. That last factor is an
+estimate of the measured rise in under-ventilated fires, which is of that order. The fighter is warned at 24 s and muddled
+at 34 s on the oxygen alone, the monoxide passes 300 ppm at 41 s and reaches 562, and once the flood goes in the air is
+past bearing for a minute and a quarter. That is why the panel calls them out before it floods, and the panel now reads the
+air out.
+
+In the meadow, the driver in the cab (`damage::breathe::Cab`) breathes what the smoke brings in at the open windows. A
+grass fire gives about 80 g of carbon monoxide and 10 g of fine particles for each kilogram it burns (Urbanski's emission
+factors for wildland fuels, 2014, with Andreae & Merlet 2001), so eight times the soot's weight in monoxide, and a kilogram
+of that soot takes 7,600 m² of light out of the air (Mulholland & Croarkin, *Fire and Materials* 24, 2000). A cab with its
+windows open changes its air some twenty times an hour, an estimate out of the measured ranges for cars at rest. Three
+minutes of it is foul and not dangerous: 52 ppm, a thirtieth of a per cent of their blood taken and 52 m still in sight. It
+is a shut room's air, or hours of smoke, that hurts somebody, and the bench now shows both ends of that. Neither person is
+drawn.

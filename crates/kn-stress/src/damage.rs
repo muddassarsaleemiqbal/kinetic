@@ -19,6 +19,7 @@ mod barrel;
 mod bay;
 mod beams;
 pub mod bench;
+mod breathe;
 mod budget;
 mod collapse;
 mod cranes;

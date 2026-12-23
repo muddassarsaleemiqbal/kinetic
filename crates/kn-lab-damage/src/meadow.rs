@@ -108,6 +108,15 @@ pub(crate) fn lines(meadow: &Meadow) -> Vec<(String, bool)> {
             ),
             r.person.0 > 2.5,
         ),
+        {
+            let (ppm, taken, sees, warned) = r.driver;
+            (
+                format!(
+                    "the driver in the cab breathes {ppm:.0} ppm CO, {taken:.2} % of their blood taken, and sees {sees:.0} m through the smoke\n"
+                ),
+                warned,
+            )
+        },
         (
             "Tab bay  L light  W wire falls  V the same with fast protection  G grinder  E engine  [ ] wind  F soak a strip  H dry or damp day  T spruces  R rebuild  1-7 benches  F3 panel"
                 .to_owned(),

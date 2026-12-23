@@ -10,11 +10,13 @@
 //! - [`vibration`]: ISO 2631-1's frequency weightings `W_k` and `W_d` as biquads at 240 Hz, and the seat's running
 //!   weighted acceleration.
 //! - [`shock`]: what mains current from a hand to the feet does: felt, held, no breath, the heart.
+//! - [`breath`]: the air they breathe: too little oxygen, too much carbon dioxide, carbon monoxide in the blood, smoke.
 //! - [`Physio`]: one person's state, stepped from what they do and where they are.
 //!
 //! The crate is on the foundation and the body alone (`person` group, rank 11): plain numbers in, plain numbers out.
 //! `kn-couple-person` reads the body's speed and work, the weather and the cab into it.
 
+pub mod breath;
 pub mod fatigue;
 pub mod metabolic;
 mod physio;
@@ -22,5 +24,6 @@ pub mod shock;
 pub mod thermal;
 pub mod vibration;
 
+pub use breath::{Breath, Breathed, Breathing};
 pub use physio::{Activity, Physio, Readout};
 pub use shock::Shock;

@@ -54,6 +54,7 @@ kn-lod-mech.workspace = true
 kn-lod-net.workspace = true
 kn-math.workspace = true
 kn-net.workspace = true
+kn-person-physio.workspace = true
 kn-person.workspace = true
 kn-physics.workspace = true
 kn-refrigeration.workspace = true

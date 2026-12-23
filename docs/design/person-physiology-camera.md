@@ -141,6 +141,9 @@ C_core · dT_core/dt = (M_total − P_mech + Q_shiver) − Q_core_to_skin     [T
     §898, person lab bench 7).
   - **Enclosed CO₂ / exhaust (`safety.md` `extinguisher`):** Discharging a fixed CO₂ suppression system inside a sealed
     1 MW genset container drops local O₂ fraction below `16%`, triggering a clear hypoxic warning and prompt to exit.
+    As built (decision §1320): `kn_person_physio::breath`, with the oxygen, carbon dioxide, carbon monoxide and smoke marks
+    of the NIOSH tables, Stewart's equation for the haemoglobin and Jin's rule for seeing in smoke; the damage lab's fire
+    bay and burning meadow breathe it (§1321).
 
 ### 1.4 Two layers over physiology (`PLAN.md` §24)
 

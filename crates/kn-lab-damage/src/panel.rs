@@ -683,6 +683,19 @@ fn fire_lines(lab: &Lab, bay: &FireBay) -> Vec<(String, Color)> {
         (format!("fire {fire}, {fighting}; oxygen {:.1} %\n", r.oxygen * 100.0), PLAIN),
         (format!("hottest steel holding {:.0} C, keeps {:.0} % of its yield\n", r.steel, r.strength * 100.0), PLAIN),
         (format!("welds broken {}, block dropped {:.0} mm, hose split {}\n", r.broken, r.sag, r.leaking), PLAIN),
+        {
+            let (ppm, taken, warned, muddled, under) = r.fighter;
+            let air = if under > 0.0 {
+                format!("{under:.0} s of air past bearing")
+            } else if muddled {
+                "muddled".to_owned()
+            } else if warned {
+                "warned to get out".to_owned()
+            } else {
+                "bearable".to_owned()
+            };
+            (format!("the air in there: {ppm:.0} ppm CO, {taken:.1} % of a fighter's blood, {air}\n"), PLAIN)
+        },
         (
             format!(
                 "{:.1} kg of powder left, gauge {:.0} bar; frame {frame:.3} ms, worst {worst:.3} ms\n",

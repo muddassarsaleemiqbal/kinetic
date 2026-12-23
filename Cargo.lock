@@ -4670,6 +4670,7 @@ dependencies = [
  "kn-net-fluid",
  "kn-net-heat",
  "kn-person",
+ "kn-person-physio",
  "kn-physics",
  "kn-rail",
  "kn-rail-network",

@@ -8,6 +8,8 @@
 //! What a hand does: light it, let the wire fall or start the engine, turn the wind up or down, soak a strip in front of the track, and have a dry day or a damp one.
 
 use kn_couple_fire::{Blaze, Burning, Conifer, Field, Smoke, Square, Timber};
+
+use super::breathe::Cab;
 use kn_fire::{Bed, Kindling, Metal, Solid, Spark, Stuff};
 use kn_math::{DQuat, DVec3};
 use kn_physics::{BodyDesc, Material, Pose, Settings, Shape, World};
@@ -26,6 +28,8 @@ const ROAD: [f64; 2] = [48.0, 60.0];
 /// The strip that is soaked, and with how much water, kg/m².
 const SOAKED: [f64; 2] = [12.0, 22.0];
 const WATER: KilogramsPerSquareMeter = KilogramsPerSquareMeter::new(2.0);
+/// How high the driver's head is over the ground in the cab, m.
+const SEAT: f64 = 1.2;
 /// Where the pickup stands, and its wheels round that, m.
 const PICKUP: DVec3 = DVec3::new(38.0, 0.0, 12.0);
 const WHEELS: [[f64; 2]; 4] = [[-1.6, -0.8], [-1.6, 0.8], [1.6, -0.8], [1.6, 0.8]];
@@ -105,6 +109,9 @@ pub struct MeadowReading {
     pub clear: f64,
     /// What falls on someone on the road's far edge, kW/m², and the most that has.
     pub person: (f64, f64),
+    /// The driver in the cab: the monoxide they breathe, ppm, the share of their blood it has taken, %, how far they can
+    /// see through the smoke, m, and whether they have been warned to get out.
+    pub driver: (f64, f64, f64, bool),
 }
 
 /// The meadow.
@@ -124,6 +131,8 @@ pub struct Meadow {
     pub grinding: bool,
     sparks: Vec<Spark>,
     thrown: u32,
+    /// The cab's air and the driver in it.
+    cab: Cab,
     most: f64,
     frames: u32,
 }
@@ -171,6 +180,7 @@ impl Meadow {
             field,
             timber,
             smoke: Smoke::default(),
+            cab: Cab::new(),
             blaze,
             damp,
             wire: None,
@@ -306,6 +316,8 @@ impl Meadow {
         self.blaze.step(&mut [], DT);
         let fires = self.blaze.round.iter().copied().chain(self.blaze.flames().map(|(_, f)| f));
         self.smoke.step(fires.map(|f| (f.base, f.plume.heat)), self.blaze.wind, DT);
+        // The driver sits where the pickup stands, breathing what the smoke brings into the cab.
+        self.cab.step(self.smoke.at(PICKUP + DVec3::Y * SEAT), DT);
         self.frames += 1;
     }
 
@@ -337,6 +349,10 @@ impl Meadow {
                 self.smoke.lets_through(along(0.0), along(f64::from(u32::try_from(SQUARES[1]).unwrap_or(0))))
             },
             person: (self.blaze.flux(PERSON) / 1e3, self.most / 1e3),
+            driver: {
+                let (breath, ppm) = self.cab.read();
+                (ppm, breath.taken, breath.sees.value(), breath.warned)
+            },
         }
     }
 
@@ -464,6 +480,13 @@ mod tests {
         let r = burns(meadow, 200);
         assert!(r.past == (true, false) && r.tyres > 0 && r.front.2 > 0.7);
         assert!((0.5..20.0).contains(&r.person.1), "{:?}", r.person);
+        // The driver sitting in the cab breathes the smoke that comes in at the open windows: it carries eight times its
+        // soot's weight in carbon monoxide, and what they can see through it is Jin's 3 m for each metre of light it
+        // takes. Three minutes of it is foul but not yet dangerous: 50 ppm or so, a thousandth of their blood taken and
+        // the far end of the road still in sight. It is a shut room's air, or hours of this, that hurts somebody.
+        let (ppm, taken, sees, warned) = r.driver;
+        println!("the driver: {ppm:.0} ppm, {taken:.3} % of their blood, {sees:.0} m seen, warned {warned}");
+        assert!((10.0..200.0).contains(&ppm) && taken > 0.0 && (10.0..200.0).contains(&sees) && !warned);
     }
 
     /// With spruces along the road its fire gets over it: their crowns take it and throw it.
