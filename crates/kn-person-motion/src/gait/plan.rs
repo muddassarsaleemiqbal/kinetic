@@ -17,11 +17,6 @@ use super::swing::HIGH_FACE;
 pub trait Ground {
     /// The height at `(x, z)`.
     fn height(&self, x: f64, z: f64) -> f64;
-
-    /// How far it gives under a boot, m: the foot that stands sinks by it, and the other is lifted that much higher over it.
-    fn gives(&self) -> f64 {
-        0.0
-    }
 }
 
 impl<F: Fn(f64, f64) -> f64> Ground for F {

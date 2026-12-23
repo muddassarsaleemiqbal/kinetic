@@ -80,6 +80,8 @@ impl Person {
             Phase::Alone(_) => flat(lunge.foot) + heading * k.alone + across * (toward * k.inward),
             Phase::Beside => flat(fa + ra) * 0.5 + heading * stance.lead.value(),
         };
+        // Leaned into a wind as one who stands in it is (§1290).
+        let goal = goal + flat(self.support.feed) * (stance.height.value() / self.gravity(world));
         let top = level + k.height * stance.height.value();
         // On both feet the rise follows the way over the front foot.
         let high = match lunge.phase {

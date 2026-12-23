@@ -158,8 +158,7 @@ impl SwingPath {
     #[must_use]
     pub fn over(from: DVec3, to: DVec3, heading: DVec3, sole: &Sole, ground: &impl Ground) -> Self {
         let ankle = sole.ankle.value();
-        let clear = CLEARANCE + ground.gives();
-        let mut apex = det::max(from.y, to.y) + clear;
+        let mut apex = det::max(from.y, to.y) + CLEARANCE;
         let flat = |s: f64| {
             let p = from + (to - from) * minimum_jerk(s);
             DVec3::new(p.x, 0.0, p.z)
@@ -177,10 +176,10 @@ impl SwingPath {
                 top = det::max(top, ground.height(p.x, p.z));
                 k += 1.0;
             }
-            // The ankle at `s` is `end + (apex − end) w`; it must stand `ankle + clear` over `top`.
+            // The ankle at `s` is `end + (apex − end) w`; it must stand `ankle + CLEARANCE` over `top`.
             let (end, w) = if *s <= 0.5 { (from.y, rise(2.0 * s)) } else { (to.y, rise(2.0 * (1.0 - s))) };
             if w > 0.0 {
-                apex = det::max(apex, end + (top + ankle + clear - end) / w);
+                apex = det::max(apex, end + (top + ankle + CLEARANCE - end) / w);
             }
         }
         Self {

@@ -31906,16 +31906,20 @@ is MS-5's case and not this one.
 
 **Decision.**
 
-- **Boots on soft ground.** A mud or a snow lane has a `kn-terrain` ground of its own, and each of a walker's boots stands on a level that gives way under its load to Bekker's depth (its first 200 N at once, as a heel comes down on a third of its sole), holds it by the soil's own strength (`A c + W tan φ` at the whole weight, no more than the sole's grip), and stays pressed. As the boot leaves, its print goes into the
-  terrain, and a boot that comes down there again starts from it. What it costs to walk there is now what the ground takes as it gives way; the force that stood in for it (§379) is gone from these lanes. The walk lifts its foot that much higher over such ground (`Ground::gives`). The snow is 8 cm on a firm yard: in the 22 cm that a boot sinks in deep snow this walk does not
-  lift its feet far enough.
-- Tried first: four of the terrain's own shoes under each sole, a quarter of it each. A person stands on them, and walked seven metres over gravel with their middles half way out, but fell within a few steps on loam, sand and snow: the sole's edges, which the walk steers by, are where such pads carry least.
+- **Boots on soft ground.** A mud or a snow lane has a `kn-terrain` ground of its own. A boot that comes down goes through what is soft against the soil's own push at the depth it has reached (Bekker's law), and stands where that law bears a step's greatest load, 1.2 of the weight: 8 cm down in snow, on its firm yard, and some millimetres in mud of 40 % water. There the soil's strength
+  holds it from sliding, `A c + W tan φ`, and the walls of its print do, Rankine's passive push on the sole's end and the cohesion along its sides (0.42 and 0.09 of the weight in snow; people fell in 4 of 8 laps without the walls), no more than the sole's own grip. As the boot leaves, its print goes into the terrain, as deep as the most it bore has it, and one that comes down there
+  again goes through nothing. What it costs to walk there is what the ground takes on the way down; the force that stood in for it (§379) is gone from these lanes.
+- Tried first: a level under each boot that gave way under its load step by step. A walker fell within some laps even where it gave a few millimetres: a floor that moves at every step of the world lets go of the foot. And four of the terrain's own shoes under each sole, a quarter of it each. A person stands on them, and walked seven metres over gravel with their middles half way out, but fell within a few steps on loam, sand and snow: the sole's edges, which the walk steers by, are where such pads carry least.
 - **Bench 1** has a truck's 380 mm step, which they walk up, and a block of 480 mm, before which they stop (PER-05).
 - **Bench 4** has crates of 5, 20 and 35 kg; a rung that breaks under the hand (`X`): it falls, the climber hangs by what still holds, takes hold beside it and climbs on past the gap; and a platform truck of 1,500 kg on four wheels that roll, pushed on concrete, where it goes as far as their arms reach, and on ice, where their boots slide and it stays (PER-13 (b)).
   60 kg is over what one person lifts (§3.3), so nobody carries it.
 - **Bench 2** has a boat's deck that pitches (§1198), beside the one that heaves.
 
-**Checked.** A lap over mud and one over snow on their feet, each print as deep as Bekker's law says. The truck takes the muscles' 250 N against the 191 N its wheels resist. A rung broken at the hands, and the feet are four rungs higher ten seconds on. Every lane walked to its end.
+**Checked.** 32 laps of 32 over mud and snow, in still air and against 10 m/s of wind, each print as deep as Bekker's law says. The truck takes the muscles' 250 N against the 191 N its wheels resist. A rung broken at the hands, and the feet are four rungs higher ten seconds on. Every lane walked to its end.
 
+<<<<<<< HEAD
 **Left.** Walking after a load as it rolls away; feet that keep to a print's bottom on its slope; the 20° ramp dry and icy (with H7).
 >>>>>>> 150d346a (Boots in mud and snow, a rung that breaks, a truck to push, a high step and a block (decision §1291))
+=======
+**Left.** One who mounts the 380 mm step against 5 m/s of wind or more falls back off it: the lunge leans into the wind now (`lunge/carry.rs`, `lunge/push.rs`), but ends with the body some 8 cm short of where it would stand. On hard ground walkers finish their laps against 12 m/s, 6 of 8 against 13.5 and none against 15. Walking after a load as it rolls away; feet that keep to a print's bottom on its slope; the 20° ramp dry and icy (with H7).
+>>>>>>> 68006938 (Boots go through mud and snow to where it bears them, held by the walls of their prints; a lunge leans into the wind)

@@ -1,5 +1,6 @@
-//! A soft lane's own ground under a walker's boots (`person.md` §5.1's P1, `person-body-balance.md` §2.4): mud, or snow over a firm yard, as `kn-terrain` holds it. Each boot stands on a level of its own, which gives way under the load on
-//! it as Bekker's law has it, holds the boot by the soil's own strength, and stays pressed: the print goes into the terrain as the boot leaves it, and one that comes down there again finds it.
+//! A soft lane's own ground under a walker's boots (`person.md` §5.1's P1, `person-body-balance.md` §2.4): mud, or snow over a firm yard, as `kn-terrain` holds it. A boot goes through what is soft against the
+//! soil's own push at the depth it has reached, as Bekker's law has it, and stands where that law bears a step's greatest load, held by the soil's strength. As it leaves, its print goes into the terrain, and a
+//! boot that comes down there again goes through nothing.
 
 use kn_couple_person::Person;
 use kn_couple_person::ground::{footprint, sinkage_in};
@@ -23,15 +24,11 @@ pub const SNOW: f64 = 0.08;
 const MUD: f64 = 0.4;
 /// The mud's saturation, PER-04 (c)'s: 40 % moisture.
 pub const WET: f64 = 0.88;
-/// A boot's level: how long, thick and wide, m, far wider than the sole, and how far the boot may be from its middle before it is laid anew.
-const LEVEL: DVec3 = DVec3::new(0.8, 0.2, 0.6);
-const STRAYS: f64 = 0.15;
-/// The fastest it gives way, m/s: faster than a boot comes down, as what it goes through does not hold it.
-const GIVES: f64 = 3.0;
-/// The least load that counts as standing on it, N, and the one it gives way under at once: a heel comes down on a third of its sole, so 200 N there press as 600 N on the whole do (estimates).
+/// The greatest load a step puts on a boot, over the walker's weight: the peaks of a walk's push from the ground (about 1.1 to 1.2 at 1 to 1.3 m/s; Winter 2009, §5).
+const PEAK: f64 = 1.2;
+/// The least load that counts as standing, N (an estimate).
 const LEAST: f64 = 1.0;
-const HEEL: f64 = 200.0;
-/// The time over which the load that presses it is taken, s: a contact's own blows, a step or two long, the soil has no time to flow under (an estimate).
+/// The time over which the load that presses a print is taken, s: the soil has no time to flow under a contact's own blows, a step or two of the world long (an estimate).
 const FELT: f64 = 0.05;
 /// How far a boot is lifted off the bottom of its print when it has left it, m.
 const LEAVES: f64 = 0.02;
@@ -49,18 +46,13 @@ pub struct Print {
     pub deep: f64,
 }
 
-/// A boot on its level.
+/// A boot.
 #[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 struct Boot {
     foot: BodyId,
-    level: BodyId,
-    /// Its level's middle on the ground plane and its height, m.
-    at: DVec3,
     /// The load on it, low-passed over [`FELT`], and the most of that since it came down, N; none while it is off the ground.
     load: f64,
     most: f64,
-    /// Whether it has been lifted clear of the ground since it last stood.
-    clear: bool,
 }
 
 /// A soft lane's ground, and the walker's boots on it.
@@ -71,9 +63,11 @@ pub struct Mire {
     floor: f64,
     terrain: Terrain,
     boots: [Boot; 2],
+    /// What the boots come to rest on.
+    rest: BodyId,
     sole: BootSole,
     law: Bekker,
-    /// How far a boot sinks under the whole weight, m.
+    /// How far a boot sinks under a step's greatest load, m.
     sinks: f64,
     prints: Vec<Print>,
 }
@@ -114,42 +108,42 @@ impl Mire {
         // What holds a boot from slipping is the soil's strength under it, no more than the sole's own grip.
         let wet = if lane.kind == LaneKind::Mud { WET } else { 0.0 };
         let (cohesion, friction) = wet_strength(kind, wet);
-        let shear = cohesion.value() * sole.length * sole.width / weight + det::tan(friction.value());
+        let sinks = det::min(sinkage_in(&sole, &law, PEAK * weight).value(), soil(lane.kind).map_or(0.0, |s| s.1));
+        let under = cohesion.value() * sole.length * sole.width / weight + det::tan(friction.value());
+        // And the walls of its print, which it has to push out before it: Rankine's passive push on the sole's end, and the soil's cohesion along its two sides.
+        let passive = det::tan(core::f64::consts::FRAC_PI_4 + 0.5 * friction.value());
+        let walls = cohesion.value() * sinks * (2.0 * passive * sole.width + 2.0 * sole.length);
+        let shear = under + walls / weight;
         let grip = kn_couple_person::BOOT.friction;
         let pair = det::min(shear, grip);
         let stuff = Material { friction: pair * pair / grip, ..super::lane::FLOOR };
-        let strip = lane.strip().position;
-        let strip = world.bodies().find(|b| world.pose(*b).is_some_and(|p| p.position == strip));
-        let mut boots = Vec::with_capacity(2);
-        for side in [Segment::FootLeft, Segment::FootRight] {
-            let foot = person.body(side).ok_or(SiteError)?;
-            let at = world.pose(foot).ok_or(SiteError)?.position.with_y(lane.floor);
-            let under = Pose::at(at - DVec3::Y * (0.5 * LEVEL.y));
-            let level = world.add_body(&BodyDesc::fixed(Shape::cuboid(LEVEL), stuff, under)).map_err(|_| SiteError)?;
-            for other in Segment::ALL.iter().filter_map(|s| person.body(*s)).filter(|b| *b != foot) {
-                world.ignore_contacts(level, other);
-            }
+        let strip = lane.strip();
+        let under = Pose { position: strip.position - DVec3::Y * sinks, ..strip };
+        let rest = world.add_body(&BodyDesc::fixed(lane.shape(), stuff, under)).map_err(|_| SiteError)?;
+        let strip = world.bodies().find(|b| *b != rest && world.pose(*b).is_some_and(|p| p.position == strip.position));
+        let feet = [Segment::FootLeft, Segment::FootRight].map(|s| person.body(s));
+        for other in Segment::ALL.iter().filter_map(|s| person.body(*s)).filter(|b| !feet.contains(&Some(*b))) {
+            world.ignore_contacts(rest, other);
+        }
+        let [Some(left), Some(right)] = feet else { return Err(SiteError) };
+        let boots = [left, right].map(|foot| Boot { foot, load: 0.0, most: 0.0 });
+        for foot in [left, right] {
             if let Some(strip) = strip {
                 world.ignore_contacts(strip, foot);
             }
-            boots.push(Boot { foot, level, at, load: 0.0, most: 0.0, clear: true });
         }
-        let boots = <[Boot; 2]>::try_from(boots).map_err(|_| SiteError)?;
-        let sinks = det::min(sinkage_in(&sole, &law, weight).value(), soil(lane.kind).map_or(0.0, |s| s.1));
         let terrain = Terrain::new(ground(lane.kind, lane.floor));
         let (kind, floor) = (lane.kind, lane.floor);
-        Ok(Some(Self { kind, floor, terrain, boots, sole, law, sinks, prints: Vec::new() }))
+        Ok(Some(Self { kind, floor, terrain, boots, rest, sole, law, sinks, prints: Vec::new() }))
     }
 
-    /// Takes over the ground that someone before them trod, whose levels go.
+    /// Takes over the ground that someone before them trod.
     pub fn follow(&mut self, world: &mut World, before: Self) {
-        for b in &before.boots {
-            world.remove_body(b.level);
-        }
+        world.remove_body(before.rest);
         (self.terrain, self.prints) = (before.terrain, before.prints);
     }
 
-    /// How far a boot sinks under the whole weight, m.
+    /// How far a boot sinks under a step's greatest load, m.
     #[must_use]
     pub const fn sinks(&self) -> f64 {
         self.sinks
@@ -168,61 +162,46 @@ impl Mire {
         f64::from(i32::try_from(units).unwrap_or(0)) * UNIT.value()
     }
 
-    /// The height at which it bears a boot under the whole weight at `(x, z)`, m: no higher than it lies.
+    /// The height at which it bears a boot at `(x, z)`, m: no higher than it lies.
     #[must_use]
     pub fn bears(&self, x: f64, z: f64) -> f64 {
         det::min(self.height(x, z), self.floor - self.sinks)
     }
 
-    /// Before the world's step: each boot's level gives way under what stood on it a step ago, or follows the boot through the air; a print left is pressed into the ground.
+    /// Before the world's step: what is soft pushes on a boot that goes through it; a print left is pressed into the ground.
     pub fn prepare(&mut self, world: &mut World, person: &Person) {
         let lift = person.layout().joint(Joint::AnkleLeft).map_or(0.0, |p| p.anchor.y);
         let dt = world.settings().step.value();
-        let deepest = soil(self.kind).map_or(0.0, |s| s.1);
+        let width = Meters::new(det::min(self.sole.width, self.sole.length));
         let mut left = Vec::new();
         let mut touches = Vec::new();
         let ankles = [Joint::AnkleLeft, Joint::AnkleRight].map(|j| person.anchor(world, j));
         for ((i, ankle), side) in ankles.into_iter().enumerate().zip([Side::Left, Side::Right]) {
             let Some(b) = self.boots.get(i).copied() else { continue };
-            let (Some(pose), Some(ankle)) = (world.pose(b.foot), ankle) else { continue };
+            let (Some(pose), Some(ankle), Some((v, _))) = (world.pose(b.foot), ankle, world.velocity(b.foot)) else {
+                continue;
+            };
             world.touches(b.foot, &mut touches);
-            let load: f64 = touches.iter().filter(|t| t.other == b.level).map(|t| t.force.dot(t.normal)).sum();
+            let load: f64 = touches.iter().filter(|t| t.other == self.rest).map(|t| t.force.dot(t.normal)).sum();
             let place = pose.position.with_y(0.0);
-            // The sole's lowest point, the toe as it swings off.
+            // The sole's lowest point, the heel as it comes down and the toe as it swings off.
             let points = [SolePoint::Heel, SolePoint::BallMedial, SolePoint::BallLateral, SolePoint::Toe];
             let low = points.map(|p| (pose.rotation * (self.sole.point(p, side) - DVec3::Y * lift)).y);
             let low = ankle.y + low.into_iter().fold(f64::INFINITY, det::min);
-            let strayed = (place - b.at.with_y(0.0)).length() > STRAYS;
-            let off = low > b.at.y + LEAVES;
             let mut next = b;
-            if load > LEAST && !strayed {
-                // Bekker's depth under this load, unless it is pressed as deep already.
-                next.clear = false;
+            let lies = self.height(place.x, place.z);
+            if load > LEAST {
                 next.load = b.load + (load - b.load) * (1.0 - det::exp(-dt / FELT));
                 next.most = det::max(b.most, next.load);
-                let deep = det::min(sinkage_in(&self.sole, &self.law, det::max(next.load, HEEL)).value(), deepest);
-                next.at.y = det::clamp(self.floor - deep, b.at.y - GIVES * dt, b.at.y);
-            } else if strayed || off {
-                if b.most > HEEL {
-                    left.push((
-                        i,
-                        Print { at: place.with_y(self.floor), way: ahead(pose.rotation), deep: self.floor - b.at.y },
-                        b.most,
-                    ));
+            } else if low < lies && v.y < 0.0 {
+                let push = self.law.pressure(width, Meters::new(lies - low)).value() * self.sole.area();
+                world.apply_force(b.foot, DVec3::Y * push, pose.position);
+            } else if low > self.floor - self.sinks + LEAVES {
+                if b.most > 0.0 {
+                    let deep = det::min(sinkage_in(&self.sole, &self.law, b.most).value(), self.sinks);
+                    left.push((i, Print { at: place.with_y(self.floor), way: ahead(pose.rotation), deep }, b.most));
                 }
-                // On its way up out of its print it brushes the soil beside it away; once clear of it, it comes down on what lies there.
-                let (lies, low) = (self.height(place.x, place.z), low - LEAVES);
-                let clear = b.clear || low > lies;
-                let at = place.with_y(if clear { lies } else { det::min(lies, low) });
-                next = Boot { at, load: 0.0, most: 0.0, clear, ..b };
-                // Followed only so far as it needs to be: what is moved has to be found anew by the solver.
-                if !strayed && (next.at.y - b.at.y).abs() < 1e-3 {
-                    next.at = b.at;
-                }
-            }
-            if next.at != b.at {
-                let to = Pose::at(next.at - DVec3::Y * (0.5 * LEVEL.y));
-                let _ = world.teleport(b.level, to, DVec3::ZERO, DVec3::ZERO);
+                next = Boot { load: 0.0, most: 0.0, ..b };
             }
             if let Some(slot) = self.boots.get_mut(i) {
                 *slot = next;
@@ -251,22 +230,22 @@ fn ahead(rotation: DQuat) -> DVec3 {
     (rotation * DVec3::X).with_y(0.0).normalize_or(DVec3::X)
 }
 
-type Saved = (LaneKind, f64, Vec<u8>, [Boot; 2], BootSole, Bekker, f64, Vec<Print>);
+type Saved = (LaneKind, f64, Vec<u8>, ([Boot; 2], BodyId), BootSole, Bekker, f64, Vec<Print>);
 
 impl serde::Serialize for Mire {
     fn serialize<S: serde::Serializer>(&self, to: S) -> Result<S::Ok, S::Error> {
         let terrain = self.terrain.save().map_err(|e| serde::ser::Error::custom(format!("{e:?}")))?;
-        let (boots, prints) = (&self.boots, &self.prints);
+        let (boots, prints) = ((&self.boots, self.rest), &self.prints);
         (self.kind, self.floor, terrain, boots, &self.sole, &self.law, self.sinks, prints).serialize(to)
     }
 }
 
 impl<'de> serde::Deserialize<'de> for Mire {
     fn deserialize<D: serde::Deserializer<'de>>(from: D) -> Result<Self, D::Error> {
-        let (kind, floor, bytes, boots, sole, law, sinks, prints) = Saved::deserialize(from)?;
+        let (kind, floor, bytes, (boots, rest), sole, law, sinks, prints) = Saved::deserialize(from)?;
         let terrain =
             Terrain::restore(ground(kind, floor), &bytes).map_err(|e| serde::de::Error::custom(format!("{e:?}")))?;
-        Ok(Self { kind, floor, terrain, boots, sole, law, sinks, prints })
+        Ok(Self { kind, floor, terrain, boots, rest, sole, law, sinks, prints })
     }
 }
 

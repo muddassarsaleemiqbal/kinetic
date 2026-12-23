@@ -92,10 +92,6 @@ impl Ground for Under<'_> {
         // They reckon with the depth their boots will come to rest at.
         self.mire.map_or_else(|| self.lane.height_at(x), |m| m.bears(x, z))
     }
-
-    fn gives(&self) -> f64 {
-        self.mire.map_or(0.0, Mire::sinks)
-    }
 }
 
 /// Why a worker could not be put on the site.

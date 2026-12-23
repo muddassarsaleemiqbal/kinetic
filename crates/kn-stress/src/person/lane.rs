@@ -200,6 +200,11 @@ impl Lane {
         Pose { position, rotation: DQuat::from_rotation_arc(DVec3::Y, self.normal()) }
     }
 
+    /// Its shape.
+    pub(super) fn shape(&self) -> Shape {
+        Shape::cuboid(DVec3::new((self.run() + 6.0) / self.normal().y, 1.0, 2.0 * HALF_WIDTH + 0.4))
+    }
+
     /// Builds its ground in `world`: a floor strip from 2 m before its start to 4 m past its run (tilted, for a
     /// ramp), and its stairs on it to the strip's end.
     ///
@@ -214,8 +219,7 @@ impl Lane {
         if self.kind == LaneKind::Trench {
             return self.build_trench(world, length);
         }
-        let strip = Shape::cuboid(DVec3::new(length / self.normal().y, 1.0, 2.0 * HALF_WIDTH + 0.4));
-        world.add_body(&BodyDesc::fixed(strip, FLOOR, self.strip()))?;
+        world.add_body(&BodyDesc::fixed(self.shape(), FLOOR, self.strip()))?;
         if let LaneKind::Step(high) = self.kind {
             let x = self.start + LEAD_IN;
             let size = DVec3::new(self.start - 2.0 + length - x, high, 2.0 * HALF_WIDTH);
