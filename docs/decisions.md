@@ -29023,3 +29023,15 @@ checked what their geometry does, and the traction lab's cars slide their wheels
   reaches its stay; a stiff lorry would stand to 25°. On 20° sand is out at 20° of bed, and it stands. The lab opens on 20° with clay.
 - **Not modelled:** the frame is stiff in torsion, where a real one twists and leaves the rear springs to hold the load alone; the load lies in the
   middle; and the ground is hard. Each makes a real lorry fall sooner, so the slope it stands on here is no advice.
+## 1072. A steering column that folds (Dec 23, 2026)
+
+`suspension-steering.md`, `steering_column`: "collapse in a crash". The crash sled (damage lab, bench 2) had a dash and no steering wheel.
+
+- **`kn_couple_person::column::Column`**: the wheel is a body on a slider down the column with dry friction, 6 kN over 0.15 m, or on a solid shaft. FMVSS 203's
+  36 kg block at 24 km/h folds it and meets those 6 kN where 11.12 are allowed.
+- **On the sled**, `C` goes round: a folding column, a solid one, no wheel. The airbag's housing is then the wheel's boss, so it rides down with the column.
+- **Seen:** without a belt at 30 km/h the head injury figure is 56 on the folding column and 213 on the solid one; with a belt at 50 km/h, whose limiter lets the
+  chest reach the wheel, 53 and 229. Without a belt at 50 the column is used up and the dash is struck too. A bag that fires folds the column by itself: its face
+  presses with more than 6 kN.
+- **A limit:** at 240 Hz the block goes 28 mm in a step, and the column folds 80 mm where the energy gives 121; at 1920 Hz it folds 116.
+- The column's force and stroke are estimates of the class.

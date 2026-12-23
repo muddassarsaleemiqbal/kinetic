@@ -238,7 +238,8 @@ where the parts are placed, not from a table. Every family here moves with the w
 - **Presets (4):** car column, truck column with air-release tilt, intermediate shaft.
 - **Options:** electric steering lock; electric adjustment.
 - **Interfaces:** `M-SPLINE` at wheel and rack; `M-BOLT` to cross-car beam.
-- **Simulation:** shafts and joints in the driveline sense: compliance, joint angle effects, collapse in a crash.
+- **Simulation:** shafts and joints in the driveline sense: compliance, joint angle effects, collapse in a crash. **Built:** the collapse, on
+  the crash sled of the damage lab (`decisions.md` §1072).
 - **Look:** shroud, stalks, joints and boots under the dash.
 - **Use:** adjusted by the seated person.
 - **Vehicles:** PU, SUV, SC, CR, FT.

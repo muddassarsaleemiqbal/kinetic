@@ -70,7 +70,7 @@ pub use parting::Whipped;
 pub use pileup::{PileUp, dw2};
 pub use rigged::Pulled;
 pub use sections::Sectioned;
-pub use sled::{Rider, Sled};
+pub use sled::{Rider, Sled, Wheel};
 pub use supply::Supply;
 pub use workshop::{Instruments, Stand, Workshop};
 pub use worn::{Worn, WornYard};

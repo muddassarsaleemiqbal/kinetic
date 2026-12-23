@@ -8,7 +8,7 @@ use kn_fatigue::Stage;
 use kn_impact::Pane;
 use kn_stress::damage::{
     Called, Count, CrashRig, FatigueRig, Fighting, FireBay, FireYard, Gauge, Hung, Instruments, Pulled, Rider, Scene,
-    Sectioned, Sled, TestingMachine, Tipped, Tipping, Tubes, Watched, Whipped, Workshop, WornYard, Wound, Wreck,
+    Sectioned, Sled, TestingMachine, Tipped, Tipping, Tubes, Watched, Wheel, Whipped, Workshop, WornYard, Wound, Wreck,
 };
 use kn_structure::Bolted;
 
@@ -381,7 +381,7 @@ fn sled_lines(lab: &Lab, sled: &Sled) -> Vec<(String, Color)> {
         format!("Bench 2, a crash sled at {:.0} km/h, {:+.2} s from its stop\n", lab.speed, time - stops),
         PLAIN,
     )];
-    for (Rider { has: (belt, bag), forward, struck, hic, peak, webbing, bag: (over, spent) }, who) in
+    for (Rider { has: (belt, bag), forward, struck, hic, peak, webbing, bag: (over, spent), folded }, who) in
         sled.riders().zip(["nearer", "farther"])
     {
         let has = match (belt, bag) {
@@ -391,17 +391,23 @@ fn sled_lines(lab: &Lab, sled: &Sled) -> Vec<(String, Color)> {
             _ => "neither belt nor airbag",
         };
         let hit = if *struck { ", STRUCK THE DASH" } else { "" };
+        let column = match lab.wheel {
+            Wheel::None => String::new(),
+            Wheel::Folds => format!(", column folded {:.0} mm", 1e3 * folded),
+            Wheel::Solid => ", column solid".to_owned(),
+        };
         let gas = if *spent { format!(", bag fired, {over:.0} kPa") } else { String::new() };
         out.push((
             format!(
-                "the {who}, {has}: thrown {:.2} m{hit}, {peak:.0} g, HIC {hic:.0} of 700, webbing {webbing:.1} kN{gas}\n",
+                "the {who}, {has}: thrown {:.2} m{hit}, {peak:.0} g, HIC {hic:.0} of 700, webbing {webbing:.1} kN{gas}{column}\n",
                 forward
             ),
             if *hic > 700.0 { RED } else { PLAIN },
         ));
     }
     out.push((
-        "Tab what comes after a crash  B belt  G airbag  [ ] speed  R again  1-7 benches  F3 panel".to_owned(),
+        "Tab what comes after a crash  B belt  G airbag  C steering column  [ ] speed  R again  1-7 benches  F3 panel"
+            .to_owned(),
         PLAIN,
     ));
     out

@@ -155,6 +155,8 @@ pub(crate) struct Lab {
     /// Its third station, the sled; and whether its first occupant has a belt, and a bag.
     pub(crate) sled: bool,
     pub(crate) has: (bool, bool),
+    /// The steering wheel before both.
+    pub(crate) wheel: kn_stress::damage::Wheel,
     pub(crate) driven: usize,
     /// Its time runs eight times as fast.
     pub(crate) hurry: bool,
@@ -191,6 +193,7 @@ impl Lab {
             speed: 60.0,
             wreck: false,
             sled: false,
+            wheel: kn_stress::damage::Wheel::Folds,
             has: (true, true),
             driven: DRIVEN.len() - 1,
             hurry: false,
@@ -341,6 +344,9 @@ fn crash_keys(keys: &ButtonInput<KeyCode>, lab: &mut Lab) {
         if keys.just_pressed(KeyCode::KeyG) {
             (lab.has, lab.rebuild) = ((belt, !bag), true);
         }
+        if keys.just_pressed(KeyCode::KeyC) {
+            (lab.wheel, lab.rebuild) = (lab.wheel.next(), true);
+        }
     }
     let Rig::Wreck(wreck) = &mut lab.rig else { return };
     if keys.just_pressed(KeyCode::KeyQ) {
@@ -460,9 +466,8 @@ pub(crate) fn rebuild(mut lab: ResMut<Lab>, mut cast: Cast<Thing>) {
     cast.clear();
     lab.rig = match lab.bench {
         1 => Rig::Machine(Box::new(TestingMachine::new(lab.station))),
-        2 if lab.sled => {
-            Sled::new(lab.speed, lab.has).map_or_else(|| Rig::Scene(Box::default()), |s| Rig::Sled(Box::new(s)))
-        }
+        2 if lab.sled => Sled::behind(lab.speed, lab.has, lab.wheel)
+            .map_or_else(|| Rig::Scene(Box::default()), |s| Rig::Sled(Box::new(s))),
         2 if lab.wreck => {
             let driven = DRIVEN.get(lab.driven).copied().unwrap_or(0.0);
             Wreck::new(lab.speed, driven).map_or_else(|| Rig::Scene(Box::default()), |w| Rig::Wreck(Box::new(w)))

@@ -7,6 +7,7 @@
 
 use kn_couple_person::airbag::{Airbag, AirbagSpec, CrashSensor, cushion};
 use kn_couple_person::belt::{Belt, buckle};
+use kn_couple_person::column::{Column, ColumnSpec};
 use kn_math::{DVec3, det};
 use kn_person::body::hic15;
 use kn_physics::{BodyDesc, BodyId, JointDesc, JointKind, MassProperties, Material, Pose, Settings, Shape, World};
@@ -30,8 +31,35 @@ const TRIMS: f64 = 30.0;
 const SEATED: (DVec3, f64, DVec3) = (DVec3::new(0.35, 0.8, 0.45), 75.0, DVec3::new(-0.06, 0.652, 0.0));
 /// The airbag's housing on the dash's face.
 const HOUSING: DVec3 = DVec3::new(0.60, 0.70, 0.0);
+/// A steering wheel's hub from the floor's middle, and the way its column runs down from it: 25° under level.
+const HUB: DVec3 = DVec3::new(0.41, 0.66, 0.0);
+const DOWN: DVec3 = DVec3::new(0.906_308, -0.422_618, 0.0);
 /// The cabs' lines, z.
 const LINES: [f64; 2] = [-0.9, 0.9];
+
+/// The steering wheel before them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Wheel {
+    /// None: a passenger's place, the bag in the dash.
+    #[default]
+    None,
+    /// On a column that folds, the bag in its boss.
+    Folds,
+    /// On a solid shaft, as cars had until about 1967.
+    Solid,
+}
+
+impl Wheel {
+    /// The next.
+    #[must_use]
+    pub const fn next(self) -> Self {
+        match self {
+            Self::None => Self::Folds,
+            Self::Folds => Self::Solid,
+            Self::Solid => Self::None,
+        }
+    }
+}
 
 /// What came of one of them.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -50,6 +78,8 @@ pub struct Rider {
     pub webbing: f64,
     /// The bag's pressure now, kPa, and whether it is spent.
     pub bag: (f64, bool),
+    /// How far their steering column has folded, m.
+    pub folded: f64,
 }
 
 struct Seat {
@@ -58,6 +88,7 @@ struct Seat {
     occupant: BodyId,
     belt: Option<Belt>,
     bag: Option<(Airbag, CrashSensor)>,
+    column: Option<Column>,
     /// The cab's and the occupant's forward speeds at the last step, m/s.
     last: [f64; 2],
     felt: Vec<f64>,
@@ -85,7 +116,7 @@ fn block(world: &mut World, (size, mass): (DVec3, f64), at: DVec3, material: Mat
 }
 
 impl Seat {
-    fn new(world: &mut World, z: f64, speed: f64, (belted, bagged): (bool, bool)) -> Option<Self> {
+    fn new(world: &mut World, (z, speed): (f64, f64), (belted, bagged): (bool, bool), wheel: Wheel) -> Option<Self> {
         let slick = Material { friction: 0.0, ..Material::STEEL };
         let trim = Material { friction: 0.5, ..Material::RUBBER };
         let middle = DVec3::new(0.0, 0.5 * FLOOR.y, z);
@@ -105,9 +136,14 @@ impl Seat {
         } else {
             None
         };
+        let folds = (wheel == Wheel::Folds).then_some(ColumnSpec::CAR);
+        let column = match wheel {
+            Wheel::None => None,
+            _ => Some(Column::new(world, cab, (middle + HUB, DOWN), folds).ok()?),
+        };
         let bag = bagged.then(|| (Airbag::new(AirbagSpec::DRIVER), CrashSensor::default()));
         let reads = Rider { has: (belted, bagged), ..Rider::default() };
-        Some(Self { cab, dash, occupant, belt, bag, last: [speed; 2], felt: Vec::new(), reads })
+        Some(Self { cab, dash, occupant, belt, bag, column, last: [speed; 2], felt: Vec::new(), reads })
     }
 
     fn forward(&self, world: &World) -> f64 {
@@ -127,7 +163,8 @@ impl Seat {
                 bag.fire();
             }
             let front = DVec3::X * (0.5 * SEATED.0.x);
-            cushion(world, bag, (self.cab, HOUSING), (self.occupant, front), dt);
+            let housing = self.column.map_or((self.cab, HOUSING), |c| (c.wheel, DVec3::NEG_X * 0.025));
+            cushion(world, bag, housing, (self.occupant, front), dt);
         }
         let [cab, _] = &mut self.last;
         *cab = now;
@@ -150,6 +187,7 @@ impl Seat {
         r.peak = r.peak.max(felt);
         r.webbing = r.webbing.max(1e-3 * webbing);
         r.hic = hic15(&self.felt, Seconds::new(DT));
+        r.folded = self.column.map_or(0.0, |c| c.folded(world).value());
         r.bag = self.bag.map_or((0.0, false), |(b, _)| (1e-3 * b.over(), b.spent()));
     }
 }
@@ -158,6 +196,12 @@ impl Sled {
     /// The sled at `kmh`, the first cab's occupant with a belt and an airbag as asked, the second's with neither. `None` if a body cannot be built.
     #[must_use]
     pub fn new(kmh: f64, has: (bool, bool)) -> Option<Self> {
+        Self::behind(kmh, has, Wheel::None)
+    }
+
+    /// The same, each behind a steering wheel as `wheel` says.
+    #[must_use]
+    pub fn behind(kmh: f64, has: (bool, bool), wheel: Wheel) -> Option<Self> {
         let mut world = World::new(Settings { step: Seconds::new(DT), ..Settings::default() });
         let slick = Material { friction: 0.0, ..Material::STEEL };
         let rails = Shape::cuboid(DVec3::new(120.0, 1.0, 6.0));
@@ -165,7 +209,7 @@ impl Sled {
         let speed = kmh / 3.6;
         let mut seats = Vec::with_capacity(2);
         for (z, has) in LINES.into_iter().zip([has, (false, false)]) {
-            seats.push(Seat::new(&mut world, z, speed, has)?);
+            seats.push(Seat::new(&mut world, (z, speed), has, wheel)?);
         }
         Some(Self { world, seats, speed, time: 0.0 })
     }
@@ -215,6 +259,11 @@ impl Sled {
             .iter()
             .filter_map(|s| {
                 let (bag, _) = s.bag?;
+                if let Some(c) = s.column {
+                    let (wheel, out) = (self.world.pose(c.wheel)?, bag.stands_out().value());
+                    let at = wheel.transform_point(DVec3::NEG_X * (0.025 + 0.5 * out));
+                    return (out > 0.02).then(|| (DVec3::new(out, 0.45, 0.45), Pose::new(at, wheel.rotation)));
+                }
                 let cab = self.world.pose(s.cab)?;
                 let gap = HOUSING.x - SEATED.2.x - 0.5 * SEATED.0.x - s.forward(&self.world);
                 let out = bag.stands_out().value().min(gap.max(0.02));
@@ -253,6 +302,25 @@ mod tests {
         assert!(bare.struck && bare.hic > 700.0);
         assert!(bag.hic < 0.25 * bare.hic && bag.bag.1);
         assert!(!both.struck && both.forward <= belt.forward && both.hic < 300.0);
+    }
+
+    /// On a wheel, with no bag: at 30 km/h without a belt, and at 50 with one, whose limiter lets the chest reach it, a column that folds costs well under half the head
+    /// injury a solid shaft does. At 50 without a belt it is folded to its end, and the dash is next.
+    #[test]
+    fn a_column_that_folds_spares_who_is_thrown_on_it() {
+        let run = |kmh, belted, wheel| {
+            let mut s = Sled::behind(kmh, (belted, false), wheel).unwrap();
+            (0..480).for_each(|_| s.step());
+            *s.riders().next().unwrap()
+        };
+        for (kmh, belted) in [(30.0, false), (50.0, true)] {
+            let [folds, solid] = [Wheel::Folds, Wheel::Solid].map(|w| run(kmh, belted, w));
+            println!("{kmh} km/h, belt {belted}: {folds:.3?}, solid {solid:.3?}");
+            assert!(folds.hic < 0.5 * solid.hic && folds.peak < 0.7 * solid.peak);
+            assert!((0.02..0.14).contains(&folds.folded) && solid.folded == 0.0);
+        }
+        let bare = run(50.0, false, Wheel::Folds);
+        assert!(bare.folded > 0.149 && bare.struck, "{bare:?}");
     }
 
     /// At 10 km/h, 4.4 g, the bag stays where it is.

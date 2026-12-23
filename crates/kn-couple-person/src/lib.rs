@@ -37,6 +37,7 @@ pub mod belt;
 pub mod blow;
 mod brace;
 pub mod climb;
+pub mod column;
 pub mod fall;
 pub mod getup;
 pub mod ground;

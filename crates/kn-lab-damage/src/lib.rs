@@ -10,7 +10,8 @@
 //!   and ropes that part and whip back.
 //! - **Bench 2, the crash rig** (`2`): a 1500 kg car with its crush zones, glass, radiator, starter cable and bonnet
 //!   driven unbraked into a rigid wall; `[` and `]` its speed, 15 to 90 km/h, and it is driven in again. `Tab`, a crash sled
-//!   with somebody in it, their belt (`B`) and airbag (`G`) as asked, beside somebody with neither. `Tab` again, what comes after:
+//!   with somebody in it, their belt (`B`) and airbag (`G`) as asked, beside somebody with neither, both behind a steering wheel on a column that folds, a solid one or
+//!   none (`C`). `Tab` again, what comes after:
 //!   the car with its diesel running on, which boils dry past a holed radiator, dies past a cut fuel line and, driven hard
 //!   before (`L`), sets its own oil and diesel alight; `Q` its key, `F` foam, `T` time eight times as fast.
 //! - **Bench 3, the fatigue rig** (`3`): an excavator boom's weld toe cycled at a hundred times its duty, and three
