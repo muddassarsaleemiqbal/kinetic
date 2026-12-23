@@ -345,7 +345,10 @@ Sturm (1998). Since 2026-12-23 (§1156) a wall, a hedge or a snow fence traps it
 from the Strategic Highway Research Program's *Snow Fence Guide* (SHRP-H-320, 1991, out of Tabler's Wyoming measurements).
 
 Since the same day (§573) a flash carries its whole charge, burns through thin steel and lights the petrol under it, drops people
-who stand near where it enters the ground (`kn_weather_lightning::harm`), and strikes a site's vehicles, which drive on with a holed tyre.
+who stand near where it enters the ground (`kn_weather_lightning::harm`), and strikes a site's vehicles, which drive on with a holed tyre. Since 2026-12-23 (§1158) it also splits a tree or a wooden pole
+(`kn_weather_lightning::timber`): the current inside boils the sap out of its channel and the steam shut in the wood lifts the bark and
+splits the trunk up its grain, after Li & Li's own impulse tests on boards (IntechOpen, 2021), and a charge of 20 C leaves the dried
+channel burning, inside the laboratory band for lighting wood.
 
 ## 7. References
 

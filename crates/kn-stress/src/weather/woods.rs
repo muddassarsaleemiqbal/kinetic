@@ -5,7 +5,8 @@
 //! gets up for a minute, and of four spruces a stout one
 //! stands, one on peaty ground is left crooked, a slender one on soaked soil turns out with its roots and its like on drained
 //! soil snaps. At its edge three logs are cut up ([`Logs`](super::logs::Logs)) and three spruces felled
-//! from the back ([`fells`](super::fells)).
+//! from the back ([`fells`](super::fells)). Behind the line's far span two more spruces stand, and a flash strikes them both
+//! ([`struck`](super::struck)): the dry one splits down its trunk and goes over the wires, and the wet one is only scarred.
 
 use kn_atmo::turbulence::{Drifting, FrozenField};
 use kn_atmo::wind::Orography;
@@ -22,9 +23,11 @@ use kn_units::{Kelvin, Meters, MetersPerSecond, NewtonMeterSecondsPerRadian, New
 
 use super::fells::{self, Fells};
 use super::logs::{Bit, Logs};
+use super::struck::{self, Strikes};
 use crate::terrain::steering::{Aim, stanley};
 use crate::traction::mixed::PICKUP;
 use crate::traction::rolling::{Rolling, standing};
+use kn_weather_lightning::timber::Struck;
 
 /// The ground's length and width, and the road's two sides across it, m.
 const LONG: f64 = 128.0;
@@ -77,6 +80,8 @@ pub enum Part {
     Blown,
     /// It is felled from the back.
     Notched,
+    /// A flash strikes it.
+    Struck,
 }
 
 /// What a part of the pickup is.
@@ -128,6 +133,8 @@ pub struct Woods {
     trees: Vec<Stands>,
     logs: Logs,
     fells: Fells,
+    /// The flash and what it left of the two spruces behind the line.
+    strikes: Strikes,
     /// The line's span, as each of its wires was strung, and the wires.
     span: Overhead,
     wires: [Wire; 3],
@@ -189,6 +196,13 @@ impl Woods {
             trees.push(Stands { part: Part::Notched, tree, went: None });
         }
         let fells = Fells::new(&trees, TREES.len())?;
+        // After the felled ones, so that their places among the wood's trees do not move.
+        let stem = Stem::new(struck::SPECIES, Meters::new(struck::SIZE[0]), Meters::new(struck::SIZE[1]));
+        for x in struck::ALONG {
+            let foot = DVec3::new(x, 0.0, struck::ACROSS);
+            let tree = Tree::new(Planted { stem, bed: Bed::Mineral, deep: DEEP, soaked: 0.0, foot });
+            trees.push(Stands { part: Part::Struck, tree, went: None });
+        }
         let span = Overhead::new(Conductor::RABBIT, Meters::new(POLES[1] - POLES[0]));
         let high = Pole::eleven_kilovolt(0, true).height.value();
         let rig = Rolling::new(&mut world, GROUP, &PICKUP, (standing((FROM, LINE), PICKUP.height()?, 0.0), SPEED))?;
@@ -196,6 +210,7 @@ impl Woods {
         Some(Self {
             logs,
             fells,
+            strikes: Strikes::default(),
             world,
             terrain: land(),
             trees,
@@ -233,6 +248,12 @@ impl Woods {
     #[must_use]
     pub fn trees(&self) -> &[Stands] {
         &self.trees
+    }
+
+    /// What the flash left of the two spruces behind the line, the dry one first: none until it has struck.
+    #[must_use]
+    pub fn struck(&self) -> [Option<Struck>; 2] {
+        self.strikes.read
     }
 
     /// The logs that are cut up, in words.
@@ -336,6 +357,7 @@ impl Woods {
             }
         }
         fells.before(world, trees, clock);
+        self.strikes.before(world, trees, clock);
         let air = Atmosphere {
             weather: SurfaceWeather::default(),
             humidity: 0.7,
@@ -471,5 +493,24 @@ mod tests {
             matches!(went[6], Some((How::Uprooted, _))) && matches!(went[7], Some((How::Snapped(_), _))),
             "{went:?}"
         );
+        // The flash splits the dry spruce down its trunk and throws its bark, and it goes over the line and the road; the
+        // wet one carries the current down its outside and stands, scarred.
+        let [dry, wet] = woods.struck();
+        let (dry, wet) = (dry.unwrap(), wet.unwrap());
+        println!(
+            "dry: {:.2} MPa, {:.2} kg boiled, split {:.1} m, bark {:.1} m², burning {}; wet: {:.3} MPa, split {:.1} m",
+            dry.pressure.value() * 1e-6,
+            dry.boiled.value(),
+            dry.split.value(),
+            dry.bark.value(),
+            dry.burning,
+            wet.pressure.value() * 1e-6,
+            wet.split.value()
+        );
+        assert!(dry.split.value() > 20.0 && dry.bark.value() > 20.0 && wet.split.value() == 0.0);
+        assert!(matches!(went[11], Some((How::Sawn(_), _))) && went[12].is_none(), "{:?}", (went[11], went[12]));
+        let lies = woods.world.pose(woods.trees()[11].tree.down().unwrap().log).unwrap().position;
+        println!("the struck spruce lies at {:.1}, {:.1}, {:.1}", lies.x, lies.y, lies.z);
+        assert!(lies.y < 1.5 && lies.z < struck::ACROSS - 5.0, "{lies:?}");
     }
 }

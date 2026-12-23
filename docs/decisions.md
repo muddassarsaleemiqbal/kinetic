@@ -30749,3 +30749,49 @@ is the motor's own line, `T − c ω`. Sprung, it now draws away as it does with
 direction it was hung in: past a curve it held the wheelset about a line across its axle. Both turn with the wheelset now.
 
 **Left.** Electric braking, and the battery's charge read; a derailer, and a point machine's detection in an interlocking.
+
+## 1158. What a flash does to a tree or a wooden pole (`weather-precip.md` §3.3) (2026-12-23)
+
+The design's hand-off table has a flash splitting or felling a tree and lighting dry timber, and nothing in the engine did it:
+§573 built the steel and the petrol under it, not the wood. The mechanism is the one the field and the laboratory agree on.
+What current gets inside the trunk runs in a narrow channel through the moist sapwood; its heat boils the water out of that
+channel; the steam, shut in by the wood, lifts the bark and splits the trunk up its grain; and where the channel's wood has
+been dried, a flash whose current goes on flowing leaves it burning.
+
+`kn_weather_lightning::timber::Timber` holds a wood's green density, the share of that which is water, its tensile strength
+across the grain and the work a square metre of a split up its grain takes (Özden, Ennos & Cattaneo, *Forestry* 90, 2017, as
+`kn_tree` already has it). `struck` takes a stroke's specific energy, the channel's length and section and the share of the
+current inside: the energy is `s² (W/R) ρ L / A` with ρ = 0.04 Ω·m, which is Li & Li's measured 0.1 Ω/mm through a board some
+20 mm square (*Examination of Lightning-Induced Damage in Timber*, IntechOpen, 2021); the water it boils is
+`E / (c ΔT + L_v)`, capped at what the channel's wood holds; the steam's own expansion work, `m R_v T`, a twentieth of it
+staying shut in, presses on the wood; and over the wood's strength across the grain the trunk splits, the whole channel's
+length, as the field shows, from the strike down to the ground.
+
+Two of its numbers are calibrations and are marked as such. The twentieth that stays shut in is the one value that makes Li
+& Li's own rows come out: at 20 kA their 20 mm board pitted at a third of its dry weight in water and split along its whole
+length at half, which here is 1.32 MPa against 1.87 MPa over green softwood's 1.5 MPa. The share of the current that gets
+inside, a tenth of it in a rain-wet trunk and nearly half in a dry one, is an estimate of a division nobody has measured on a
+standing tree; the dry share is set where it puts the threshold at the field's own mark, a trunk split by the median flash of
+31 kA and only scarred by 20 kA. What the laboratory's water also did to the wood's conductance is left out.
+
+Wood the channel dried is left burning when the flash's charge reaches 20 C. Laboratory arcs lit wood at 100 to 220 A held
+for 40 to 480 ms, which is 4 to 100 C through one point (Zhang et al., as the review of lightning-induced wildfires in *Fire*
+7(3), 2024, gathers them), and Fuquay's fires all came of flashes whose current went on for at least 40 ms. So the median
+negative flash, 7.5 C, splits a dry trunk without lighting it, and a positive one, 80 C, leaves it burning: both from
+Berger, Anderson & Kröninger's medians, which `Stroke::flash_charge` already had.
+
+## 1159. The weather lab's wood: two spruces a flash strikes (`weather.md` §8.2, bench 4) (2026-12-23)
+
+Nothing in the labs showed §1158, so two spruces 40 cm thick and 24 m tall now stand 7 m behind the 11 kV line at the far end
+of its span, and the flash strikes them both 13 s in, after the pine is sawn and before the gale. One is dry-barked and the
+other wet with the storm's rain, which is the whole difference between them.
+
+The dry one takes nearly half the current into its sapwood, 9.4 MJ over the trunk's length, boils 4.4 kg of water out of the
+channel, stands 2.34 MPa of steam against spruce's 1.5 and splits 24 m down its trunk with 30 m² of bark thrown off. What is
+left of the trunk gives way at its foot and the tree goes over the line and the road, and it lies at 20.5 m across, inside
+the road's 14 to 22. The wet one carries the flash down its outside, boils 0.18 kg, presses 0.12 MPa and is left scarred and
+standing. Neither is left burning: a negative flash's 7.5 C is under the 20 C that lights dried wood, which is why most
+struck trees in the field are split and not burnt.
+
+The two were added after the felled ones so that the wood's own trees keep their places in its list, and the bench's panel
+reads out the sap boiled, the steam's pressure and what each tree was left with.

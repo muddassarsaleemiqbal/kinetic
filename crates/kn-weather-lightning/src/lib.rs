@@ -8,6 +8,7 @@
 //! - [`harm`]: what a flash burns through, and what a stroke near by does to a person on the ground.
 //! - [`craft`]: what it does to what carries it: a strap, a boat, a composite blade, a bearing.
 //! - [`event`]: the strike event the world hears of, with its channel's seed.
+//! - [`timber`]: what it does to a tree or a wooden pole: the steam that splits it and the charge that leaves it burning.
 //! - [`thunder`]: the speed of sound and the thunder's delay.
 
 pub mod attach;
@@ -18,6 +19,7 @@ pub mod harm;
 pub mod storm;
 pub mod surge;
 pub mod thunder;
+pub mod timber;
 
 pub use attach::{Attachment, Target, TargetKind, attach};
 pub use craft::{Boat, Earthed, Laminate, Strap, Strip, Water, cratered};
@@ -27,3 +29,4 @@ pub use harm::{Harm, Metal, Shock};
 pub use storm::{Cell, Stroke};
 pub use surge::{Arrester, GroundRise, Line, LineStrike, Shield, ground_rise, strike_line, surge};
 pub use thunder::{sound_speed, thunder_delay};
+pub use timber::{Struck, Timber};

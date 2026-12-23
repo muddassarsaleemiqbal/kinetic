@@ -205,9 +205,23 @@ pub(crate) fn words(woods: &Woods) -> Vec<String> {
         n => format!("the 11 kV line: {n} of 3 wires down, the others at {most:.1} kN at most"),
     });
     let told = |(n, s): (usize, &Stands)| {
-        (matches!(s.part, Part::Blown | Part::Notched) || s.went.is_some()).then(|| told(woods, n, s))
+        (matches!(s.part, Part::Blown | Part::Notched | Part::Struck) || s.went.is_some()).then(|| told(woods, n, s))
     };
     out.extend(woods.trees().iter().enumerate().filter_map(told));
+    for (read, dry) in woods.struck().into_iter().zip(["dry-barked", "wet with rain"]) {
+        if let Some(read) = read {
+            out.push(format!(
+                "the flash in the {dry} spruce: {:.1} kg of its sap boiled, {:.1} MPa of steam, {}",
+                read.boiled.value(),
+                read.pressure.value() * 1e-6,
+                if read.split.value() > 0.0 {
+                    format!("split {:.0} m down its trunk, {:.0} m² of bark off", read.split.value(), read.bark.value())
+                } else {
+                    "scarred and standing".to_owned()
+                }
+            ));
+        }
+    }
     out.extend(woods.logs());
     out
 }
