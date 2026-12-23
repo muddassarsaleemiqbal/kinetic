@@ -9,7 +9,7 @@ use kn_geom::Shape;
 use kn_math::{DQuat, DVec3};
 use kn_shell::tip::hit_shape;
 use kn_shell::{Cast, Dress, Paint, Placed};
-use kn_stress::weather::logs::Kind;
+use kn_stress::weather::logs::{Bit as Cut, Kind};
 use kn_stress::weather::woods::{Part, Rig, Stands, Woods};
 use kn_tree::Species;
 
@@ -142,7 +142,7 @@ pub(crate) fn show(lab: Res<Lab>, mut cast: Cast<Drawn>) {
             }
         }
         bodies.extend(line(&lab, woods));
-        for (k, (kind, shape, pose)) in woods.cut().into_iter().enumerate() {
+        for Cut { kind, number, shape, size, pose } in woods.cut() {
             let paint = match kind {
                 Kind::Log => paint([104, 82, 62]),
                 Kind::Holds => paint([206, 172, 122]),
@@ -152,7 +152,7 @@ pub(crate) fn show(lab: Res<Lab>, mut cast: Cast<Drawn>) {
                 Kind::Cutter => paint([44, 44, 48]),
             };
             let placed = Placed { rotation: pose.rotation, ..Placed::at(at(&lab, pose.position)) };
-            bodies.push((Drawn::Log(kind, k), placed, (scaled(shape), paint)));
+            bodies.push((Drawn::Log(kind, number), placed.scaled(size.as_vec3()), (scaled(shape), paint)));
         }
         for (k, (rig, shape, pose)) in woods.rig().into_iter().enumerate() {
             let paint = match rig {

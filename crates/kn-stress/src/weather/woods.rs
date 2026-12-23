@@ -19,7 +19,7 @@ use kn_terrain_world::{CellPos, MacroMap, PATCH_CELLS, PatchKey, Strata};
 use kn_tree::{Bed, Species, Stem};
 use kn_units::{Kelvin, Meters, MetersPerSecond, NewtonMeterSecondsPerRadian, NewtonMeters, Newtons, Seconds};
 
-use super::logs::{Kind, Logs};
+use super::logs::{Bit, Logs};
 use crate::terrain::steering::{Aim, stanley};
 use crate::traction::mixed::PICKUP;
 use crate::traction::rolling::{Rolling, standing};
@@ -226,7 +226,7 @@ impl Woods {
 
     /// Their parts as they are seen.
     #[must_use]
-    pub fn cut(&self) -> Vec<(Kind, Shape, Pose)> {
+    pub fn cut(&self) -> Vec<Bit> {
         self.logs.seen(&self.world)
     }
 

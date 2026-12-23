@@ -5,7 +5,7 @@
 
 use core::f64::consts::{FRAC_PI_2, FRAC_PI_4, PI};
 
-use kn_couple_tree::{Log, Look, Sawing};
+use kn_couple_tree::{Log, Sawing};
 use kn_math::{DQuat, DVec3};
 use kn_physics::{BodyDesc, Material, Pose, Shape, World};
 use kn_tree::{Saw, Side, Species, Stem};
@@ -28,10 +28,15 @@ const STARTS: f64 = 3.0;
 const WAITS: f64 = 8.0;
 /// The share of the grip that stops the chain from which a bar is stuck.
 const STUCK: f64 = 0.95;
-/// A saw as it is drawn: its bar's height and its cutters' size and spacing round it, m, and its engine's size.
+/// A saw as it is drawn: how far its chain's two runs stand apart, its bar's height and thickness between them, thinner than it is so that its sides keep clear of the kerf's, its cutters' size and spacing, m, and its engine's
+/// size.
 const BAR: f64 = 0.09;
-const TOOTH: DVec3 = DVec3::new(0.018, 0.012, 0.006);
+const PLATE: [f64; 2] = [0.074, 0.002];
+/// Wider than the kerf, since a thing this small is drawn widened from afar and the bar in its midst is too: a third of the difference between them is left then, which has to tell them apart.
+const TOOTH: DVec3 = DVec3::new(0.018, 0.012, 0.01);
 const PITCH: f64 = 0.06;
+/// More parts of a kind than one log has.
+const MANY: usize = 100;
 const ENGINE: DVec3 = DVec3::new(0.42, 0.24, 0.2);
 
 /// What a part of the logs' place is.
@@ -49,6 +54,21 @@ pub enum Kind {
     Bar,
     /// A cutter on its chain.
     Cutter,
+}
+
+/// A part as it is seen: what it is, its number among those of its kind, which stays its own, its shape, how far that is stretched along its own axes, and where it stands.
+#[derive(Clone, Copy, Debug)]
+pub struct Bit {
+    /// What it is.
+    pub kind: Kind,
+    /// Its number.
+    pub number: usize,
+    /// Its shape.
+    pub shape: Shape,
+    /// How far that is stretched.
+    pub size: DVec3,
+    /// Where it stands.
+    pub pose: Pose,
 }
 
 /// One log and its saw.
@@ -148,23 +168,24 @@ impl Logs {
         self.cuts.iter().enumerate().map(told).collect()
     }
 
-    /// What is seen of them, always as many in the same order: what each part is, its shape and where it stands.
+    /// What is seen of them.
     #[must_use]
-    pub fn seen(&self, world: &World) -> Vec<(Kind, Shape, Pose)> {
-        let mut out: Vec<_> = self.boards.iter().map(|&p| (Kind::Trestle, Shape::cuboid(BOARD), p)).collect();
-        for cut in &self.cuts {
-            for log in &cut.sawing.sides {
-                out.extend(log.seen(world).into_iter().map(|(_, shape, pose): (Look, _, _)| (Kind::Log, shape, pose)));
-            }
-            cut.saw(world, &mut out);
+    pub fn seen(&self, world: &World) -> Vec<Bit> {
+        let whole = |kind, number, shape, pose| Bit { kind, number, shape, size: DVec3::ONE, pose };
+        let boards = self.boards.iter().enumerate();
+        let mut out: Vec<_> = boards.map(|(n, &p)| whole(Kind::Trestle, n, Shape::cuboid(BOARD), p)).collect();
+        for (n, cut) in self.cuts.iter().enumerate() {
+            let logs = cut.sawing.sides.iter().flat_map(|log| log.seen(world)).enumerate();
+            out.extend(logs.map(|(k, (_, shape, pose))| whole(Kind::Log, n * MANY + k, shape, pose)));
+            cut.saw(world, n * MANY, &mut out);
         }
         out
     }
 }
 
 impl Cut {
-    /// Its saw, and the wood it has left.
-    fn saw(&self, world: &World, out: &mut Vec<(Kind, Shape, Pose)>) {
+    /// Its saw and the wood it has left, numbered from `first`. What of the bar and its chain is in the log is hidden by it and left out.
+    fn saw(&self, world: &World, first: usize, out: &mut Vec<Bit>) {
         let (kerf, saw) = (&self.sawing.kerf, Saw::FORESTER);
         let [low, _] = &self.sawing.sides;
         let (Some(at), Some(way)) = (low.point(world, self.sawing.up), low.way(world)) else { return };
@@ -178,8 +199,9 @@ impl Cut {
             let [bottom, top] = [kerf.under.value() - half, half - kerf.over.value()];
             let widest = bottom.abs().max(top.abs()).min(0.97 * half);
             let wide = 2.0 * libm::sqrt(half * half - widest * widest);
-            let shape = Shape::cuboid(DVec3::new(saw.kerf.value() + 0.004, left.max(0.002) * 0.98, wide));
-            out.push((Kind::Holds, shape, Pose::new(at + up * (0.5 * (bottom + top)), turn)));
+            let size = DVec3::new(saw.kerf.value() + 0.004, left.max(0.002) * 0.98, wide);
+            let pose = Pose::new(at + up * (0.5 * (bottom + top)), turn);
+            out.push(Bit { kind: Kind::Holds, number: first, shape: Shape::cuboid(DVec3::ONE), size, pose });
         }
         // The bar's edge is at the bottom of its cut; done with, the saw is held clear beside the log.
         let (edge, over) = match self.side {
@@ -192,20 +214,41 @@ impl Cut {
         let frame = DQuat::from_mat3(&kn_math::DMat3::from_cols(-level, up, -level.cross(up)));
         let middle = at + up * (edge + over * 0.5 * BAR) + level * (clear + 0.5 * long - half - 0.05);
         let place = |p: DVec3, about: f64| Pose::new(middle + frame * p, frame * DQuat::from_rotation_z(about));
-        out.push((Kind::Bar, Shape::cuboid(DVec3::new(long, BAR - 0.004, saw.bar.value())), place(DVec3::ZERO, 0.0)));
-        let engine = DVec3::new(-0.5 * (long + ENGINE.x) - 0.01, 0.02, 0.0);
-        out.push((Kind::Engine, Shape::cuboid(ENGINE), place(engine, 0.0)));
+        // How far either side of its middle the log hides it, along the bar.
+        let axis = clear + 0.5 * long - half - 0.05;
+        let [near, far] = [edge, edge + over * BAR];
+        let deep = if near * far <= 0.0 { 0.0 } else { near.abs().min(far.abs()) };
+        let hides = if self.parted.is_some() { 0.0 } else { libm::sqrt((half * half - deep * deep).max(0.0)) };
+        let reach = 0.5 * (long - BAR + PLATE[0]);
+        let ends =
+            if hides > 0.0 { [[-reach, axis - hides], [axis + hides, reach]] } else { [[-reach, reach], [0.0, 0.0]] };
+        for (n, [from, to]) in ends.into_iter().enumerate().filter(|(_, [from, to])| to - from > 0.002) {
+            let shape = Shape::cuboid(DVec3::new(1.0, PLATE[0], PLATE[1]));
+            let size = DVec3::new(to - from, 1.0, 1.0);
+            let pose = place(DVec3::X * (0.5 * (from + to)), 0.0);
+            out.push(Bit { kind: Kind::Bar, number: first + n, shape, size, pose });
+        }
+        let engine = place(DVec3::new(-0.5 * (long + ENGINE.x) - 0.01, 0.02, 0.0), 0.0);
+        let shape = Shape::cuboid(ENGINE);
+        out.push(Bit { kind: Kind::Engine, number: first, shape, size: DVec3::ONE, pose: engine });
         // Its cutters go round the bar's straights and its two round ends.
         let radius = 0.5 * BAR;
         let straight = long - BAR;
         let round = 2.0 * straight + PI * BAR;
-        let count = (1..200_u32).take_while(|&n| f64::from(n) * PITCH <= round).count();
-        let mut n = 0.0;
-        for _ in 0..count {
-            let s = libm::fmod(self.ran + n * PITCH, round);
-            n += 1.0;
-            let (p, about) = loop_at(s, straight, radius);
-            out.push((Kind::Cutter, Shape::cuboid(TOOTH), place(DVec3::new(p[0], p[1], 0.0), about)));
+        let places = (0..200_u32).map(|n| f64::from(n) * PITCH).take_while(|&s| s + PITCH <= round);
+        for (n, s) in places.enumerate() {
+            let (p, about) = loop_at(libm::fmod(self.ran + s, round), straight, radius);
+            if (p[0] - axis).abs() < hides + PITCH {
+                continue;
+            }
+            let pose = place(DVec3::new(p[0], p[1], 0.0), about);
+            out.push(Bit {
+                kind: Kind::Cutter,
+                number: first + n,
+                shape: Shape::cuboid(TOOTH),
+                size: DVec3::ONE,
+                pose,
+            });
         }
     }
 }
@@ -249,6 +292,6 @@ mod tests {
         println!("{:?}", logs.told());
         let [first, second, third] = [0, 1, 2].map(|n: usize| (logs.cuts[n].parted.unwrap(), logs.cuts[n].sat));
         assert!(first.1 && !second.1 && !third.1 && first.0 > second.0 + 5.0 && third.0 < 15.0);
-        assert!(logs.seen(&world).iter().all(|(_, _, p)| p.position.is_finite() && p.position.y > -0.2));
+        assert!(logs.seen(&world).iter().all(|b| b.pose.position.is_finite() && b.pose.position.y > -0.2));
     }
 }
