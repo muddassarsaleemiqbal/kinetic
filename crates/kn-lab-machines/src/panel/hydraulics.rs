@@ -114,6 +114,21 @@ fn fuel_line(r: &BackhoeReading) -> (String, Tone) {
     (text, if share < 0.5 { Tone::Bad } else { Tone::Plain })
 }
 
+/// What its electrics show: the bus, what the starter draws, the battery's charge and the alternator's ripple.
+fn wires_line(r: &BackhoeReading) -> (String, Tone) {
+    let (volts, amps, charge, ripple) = r.electric;
+    let mut note = format!("electrics: {volts:.1} V, battery {:.0} %", 100.0 * charge);
+    if amps > 1.0 {
+        note.push_str(&format!(", STARTER {amps:.0} A"));
+    }
+    if ripple > 50.0 {
+        note.push_str(&format!(", RIPPLE {ripple:.0} A: a diode is open"));
+    } else if ripple > 0.0 {
+        note.push_str(&format!(", ripple {ripple:.0} A"));
+    }
+    (note, if volts < 11.0 || ripple > 50.0 { Tone::Bad } else { Tone::Plain })
+}
+
 /// What its oil shows: the gallery, what is in the sump, and its filter.
 fn oil_line(r: &BackhoeReading) -> (String, Tone) {
     let (gallery, sump, clogged) = r.oil;
@@ -202,6 +217,7 @@ pub(super) fn backhoe_lines(b: &Backhoe) -> Vec<(String, Tone)> {
         fuel_line(&r),
         water_line(&r),
         oil_line(&r),
+        wires_line(&r),
         (
             match r.bucket {
                 (kg, Some(read)) => format!("bucket: {kg:.0} kg in it, weighed at {read:.0} kg"),

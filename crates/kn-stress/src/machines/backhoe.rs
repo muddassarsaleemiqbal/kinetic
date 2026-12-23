@@ -25,13 +25,14 @@ use kn_engine::engine::{Engine, Inputs};
 use kn_engine::friction::{OilGrade, OilPump};
 use kn_engine::governor::Governor;
 use kn_impact::{Breaking, Point};
+use kn_net::dc::{Alternator, Battery, DcMachine, DiodeFault, Saturation, Switch};
 use kn_net::fluid::{AirInOil, BreakerSpec, DIESEL, Fluid, Joystick};
-use kn_net::{Network, Node, PortDrive};
+use kn_net::{Domain, Handle, Network, Node, PortDrive, PortMotion};
 use kn_storage::tank::{Tank, TankSpec};
 use kn_units::{
-    CubicMeters, CubicMetersPerRadian, CubicMetersPerSecond, JoulesPerKilogram, JoulesPerKilogramKelvin, Kelvin,
-    KilogramsPerCubicMeter, KilogramsPerSecond, Meters, MetersPerSecond, Newtons, PascalSeconds, Pascals,
-    RadiansPerSecond, Seconds, SquareMeters, Watts,
+    Amps, Coulombs, CubicMeters, CubicMetersPerRadian, CubicMetersPerSecond, Henries, JoulesPerKilogram,
+    JoulesPerKilogramKelvin, Kelvin, KilogramsPerCubicMeter, KilogramsPerSecond, Meters, MetersPerSecond, Newtons,
+    Ohms, PascalSeconds, Pascals, Radians, RadiansPerSecond, Seconds, SquareMeters, VoltSecondsPerRadian, Watts,
 };
 
 use super::specs::four_five;
@@ -76,6 +77,13 @@ const TANK_SIZE: (f64, f64, f64) = (0.90, 0.50, 0.30);
 const PICKUP: f64 = 0.005;
 /// How damp the air round it is, 0 to 1 (an ordinary day).
 const DAMP: f64 = 0.6;
+/// Its electrics: the starter's ring gear, the alternator's pulley to one turn of the crank, and the battery: six
+/// cells of 90 Ah with 6 mΩ in them (a 760 A cranking battery, as bench 1's).
+const RING: f64 = 10.5;
+const PULLEY: f64 = 2.4;
+const BATTERY: (f64, f64) = (90.0, 0.006);
+/// The crank speed the starter's one-way clutch lets go at, rad/s (about 450 r/min).
+const FIRES: f64 = 47.0;
 const BURNS: f64 = 3.67e-3;
 /// The fuel's temperature on an ordinary day and on a cold morning, °C.
 const DAYS: (f64, f64) = (20.0, -12.0);
@@ -140,6 +148,9 @@ pub struct BackhoeReading {
     /// Its fuel tank's air: how far over the air outside it stands, mbar, the water under the fuel, mL, and whether
     /// dirt has blocked the cap's valves.
     pub fuel_tank: (f64, f64, bool),
+    /// Its electrics: the bus, V, what the starter draws, A, the battery's charge, 0 to 1, and the swing in the
+    /// alternator's current, A.
+    pub electric: (f64, f64, f64, f64),
     /// What is wrong with the cooling: its belt, where its thermostat is stuck if it is, and the share of its core
     /// covered.
     pub water_faults: (bool, Option<f64>, f64),
@@ -168,6 +179,52 @@ fn fuelled(net: &mut Network<f64>) -> FuelSystem {
     let rated = RadiansPerSecond::new(SPEEDS[3] * RPM);
     let spec = FuelSpec::diesel(KilogramsPerSecond::new(BURNS), rated, DIESEL, false, false);
     FuelSystem::lay(net, &spec, DIESEL)
+}
+
+/// The bus's volts.
+fn net_volts(wires: &Electrics) -> f64 {
+    wires.net.get(wires.battery).map_or(0.0, |b| b.terminal_voltage().value())
+}
+
+/// What the starter draws, A.
+fn starter_amps(wires: &Electrics) -> f64 {
+    wires.net.get(wires.starter).map_or(0.0, |m| m.current().value().abs())
+}
+
+/// How much charge is left in the battery, 0 to 1.
+fn battery_charge(wires: &Electrics) -> f64 {
+    wires.net.get(wires.battery).map_or(0.0, Battery::state_of_charge)
+}
+
+/// Its electrics laid in their own circuit: the battery, the key, the starter and the alternator.
+struct Electrics {
+    net: Network<f64>,
+    live: Node,
+    battery: Handle<Battery>,
+    key: Handle<Switch>,
+    starter: Handle<DcMachine>,
+    alternator: Handle<Alternator>,
+}
+
+/// Its electrics: a 12 V battery, a key to a series starter through its ring gear, and an alternator on the fan
+/// belt's pulley holding the bus at 14.4 V (`kn_net::dc`'s own regulator).
+fn electrics() -> Electrics {
+    let mut net = Network::<f64>::default();
+    let live = net.node(Domain::Electric);
+    let turned = net.node(Domain::Electric);
+    let amp_hours = Coulombs::from_amp_hours(BATTERY.0);
+    let battery = net.add(Battery::lead_acid(live, Node::REFERENCE, 6, Ohms::new(BATTERY.1), amp_hours));
+    let key = net.add(Switch::new(live, turned));
+    let starter = net.add(super::specs::starter(turned));
+    let field = Saturation { saturated: 1.0, knee: Amps::new(3.0), residual: 0.02 };
+    let alternator = Alternator::new(
+        (live, Node::REFERENCE),
+        VoltSecondsPerRadian::new(0.164),
+        (Ohms::new(0.05), Henries::new(2.8e-4), 6),
+        (Ohms::new(3.0), Henries::new(0.3), field),
+    );
+    let alternator = net.add(alternator);
+    Electrics { net, live, battery, key, starter, alternator }
 }
 
 /// Its fuel tank: a baffled box of 135 L with its pick-up 5 mm off the floor, and the air over the fuel, which
@@ -251,6 +308,13 @@ pub struct Backhoe {
     water: Network<f64>,
     cooling: Cooling,
     heat: (f64, f64),
+    /// Its electrics: battery, key, starter and alternator in their own circuit, whether the key is turned, and how
+    /// far the starter and the alternator have turned, rad.
+    wires: Electrics,
+    cranking: bool,
+    turned: (f64, f64),
+    /// How hard a hand works the fuel primer, 0 to 1.
+    primer: f64,
     /// Its lubrication in its own circuit, its oil's grade, and what is wrong with it: the share of the oil filter
     /// clogged and the hole at the gallery, m².
     sump: Network<f64>,
@@ -309,6 +373,10 @@ impl Backhoe {
             water: water_net,
             cooling,
             heat: (0.0, 0.0),
+            wires: electrics(),
+            cranking: false,
+            turned: (0.0, 0.0),
+            primer: 0.0,
             sump: sump_net,
             lube,
             grade: OilGrade::sae_15w40(),
@@ -390,6 +458,38 @@ impl Backhoe {
     /// Fills the fuel tank to `litres`, or drains it to nothing with 0.
     pub fn refuel(&mut self, litres: f64) {
         self.diesel.set_liquid(CubicMeters::new(1e-3 * litres.clamp(0.0, FUEL)));
+    }
+
+    /// Works the hand primer at `hard`, 0 to 1, which drives the air out through the bleed after the tank has run dry.
+    pub fn prime(&mut self, hard: f64) {
+        self.primer = hard.clamp(0.0, 1.0);
+    }
+
+    /// Turns the key to the starter, or lets it go. The starter's one-way clutch lets go once the engine fires.
+    pub fn crank(&mut self, on: bool) {
+        self.cranking = on;
+    }
+
+    /// Leaves the battery at `share` of its charge, 0 flat and 1 full.
+    pub fn battery(&mut self, share: f64) {
+        let fresh = Battery::lead_acid(
+            self.wires.live,
+            Node::REFERENCE,
+            6,
+            Ohms::new(BATTERY.1),
+            Coulombs::from_amp_hours(BATTERY.0),
+        )
+        .charged_to(share.clamp(0.0, 1.0));
+        if let Some(b) = self.wires.net.get_mut(self.wires.battery) {
+            *b = fresh;
+        }
+    }
+
+    /// Opens one of the alternator's diodes, or mends it.
+    pub fn diode(&mut self, open: bool) {
+        if let Some(a) = self.wires.net.get_mut(self.wires.alternator) {
+            a.set_diode_fault(open.then_some(DiodeFault::Open));
+        }
     }
 
     /// Blocks the cap's valves with dirt, so the tank cannot breathe, or clears them.
@@ -500,12 +600,14 @@ impl Backhoe {
         let share = self.fuel_step(omega);
         let (block, drag) = self.water_step(omega);
         let gallery = self.oil_step((omega, theta), block);
+        let electric = self.wires_step(omega, self.cooling.faults.belt);
         let mut inputs = Inputs::warm(theta, omega, DT, 0.0);
         inputs.fuel_supply = share;
         inputs.t_coolant = block;
         inputs.t_oil = block;
         inputs.oil_pressure = Some(gallery);
         load -= drag;
+        load += electric;
         let out = self.engine.step(&inputs);
         self.asked = out.fuel_asked;
         self.heat = (out.q_coolant, out.gas_to_coolant);
@@ -621,7 +723,7 @@ impl Backhoe {
             omega,
             asked: self.asked,
             key: true,
-            primer: 0.0,
+            primer: self.primer,
             starved: self.diesel.starved() || self.diesel.liquid().value() <= DREGS,
             water: self.breather.drawn(&self.diesel),
             tank: self.breather.gauge(),
@@ -633,6 +735,40 @@ impl Backhoe {
         let settled = self.fuel.step(Seconds::new(DT)).is_ok_and(|r| r.converged);
         self.reading.settled &= settled;
         self.supply.supply(&self.fuel)
+    }
+
+    /// Runs the electrics for a step: the starter turns the crank while the key is turned and the engine has not
+    /// fired, and the alternator turns on the fan belt's pulley. Gives the torque they put on the crank, N·m, and
+    /// whether the circuit settled.
+    fn wires_step(&mut self, omega: f64, belt: bool) -> f64 {
+        if omega >= FIRES {
+            // Its one-way clutch lets go the moment the engine fires, and the key springs back.
+            self.cranking = false;
+        }
+        let engaged = self.cranking && omega < FIRES;
+        if let Some(k) = self.wires.net.get_mut(self.wires.key) {
+            k.closed = engaged;
+        }
+        let turning = |angle: f64, rate: f64| PortMotion::Turning {
+            angle: Radians::new(angle),
+            rate: RadiansPerSecond::new(rate),
+        };
+        // Each machine keeps its own angle: the starter turns only while it is engaged, and the alternator only while
+        // its belt is on, so neither is handed a jump in angle when it takes hold again.
+        let spin = if belt { PULLEY } else { 0.0 };
+        let cranks = if engaged { RING * omega } else { 0.0 };
+        self.turned = (self.turned.0 + cranks * DT, self.turned.1 + spin * omega * DT);
+        self.wires.net.set_motion(self.wires.starter, turning(self.turned.0, cranks));
+        self.wires.net.set_motion(self.wires.alternator, turning(self.turned.1, spin * omega));
+        let settled = self.wires.net.step(Seconds::new(DT)).is_ok_and(|r| r.converged);
+        self.reading.settled &= settled;
+        let pull = if engaged {
+            self.wires.net.get(self.wires.starter).map_or(0.0, |m| RING * m.torque().value())
+        } else {
+            0.0
+        };
+        let drags = self.wires.net.get(self.wires.alternator).map_or(0.0, |a| spin * a.torque().value());
+        pull + drags
     }
 
     /// Runs the cooling for a step and gives the block's temperature, K, which is what the engine feels as its water,
@@ -695,6 +831,10 @@ impl Backhoe {
         r.fuel = (1e3 * left, self.supply.supply(&self.fuel), 1e-5 * rail[1]);
         let water = 1e6 * self.breather.water().value();
         r.fuel_tank = (1e-2 * self.breather.gauge().value(), water, self.breather.blocked);
+        let volts = net_volts(&self.wires);
+        let (amps, charge) = (starter_amps(&self.wires), battery_charge(&self.wires));
+        let ripple = self.wires.net.get(self.wires.alternator).map(Alternator::ripple);
+        r.electric = (volts, amps, charge, ripple.map_or(0.0, |p| p.swing.value()));
         let frost = self.cold.to_celsius() < 0.0;
         r.fuel_faults = (self.supply.faults.clogged, self.supply.faults.lift, frost);
         let (block, water) = (self.cooling.block(&self.water), self.cooling.coolant(&self.water));

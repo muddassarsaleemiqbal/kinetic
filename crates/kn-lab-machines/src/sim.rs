@@ -510,6 +510,8 @@ pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>) {
         (KeyCode::KeyO, Act::Open),
         (KeyCode::KeyH, if bench == 3 { Act::Soak } else { Act::Sharing }),
         (KeyCode::KeyL, Act::Soak),
+        (KeyCode::KeyM, Act::Excite),
+        (KeyCode::KeyZ, Act::Gates),
         (KeyCode::ArrowUp, Act::ShiftUp),
         (KeyCode::ArrowDown, Act::ShiftDown),
         (KeyCode::Tab, if scene { Act::NextScene } else { Act::NextStation }),

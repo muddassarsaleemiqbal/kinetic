@@ -562,6 +562,11 @@ fn hydraulics(lab: &mut Lab) {
     press(lab, Act::Soak, "oil filter is all but shut");
     assert!(text(lab).contains("oil filter 98 % clogged"), "{}", text(lab));
     press(lab, Act::Soak, "oil filter, and its oil line mended");
+    // Its electrics: the battery goes flat, a diode opens, and the rectifier is renewed.
+    press(lab, Act::Gates, "a twelfth of its charge");
+    press(lab, Act::Gates, "one of the alternator's diodes is open");
+    assert!(text(lab).contains("RIPPLE"), "{}", text(lab));
+    press(lab, Act::Gates, "a new rectifier");
     assert!(text(lab).contains("oil: gallery"), "{}", text(lab));
 }
 

@@ -99,6 +99,32 @@ fn work_breaker(b: &mut Backhoe) -> &'static str {
     word
 }
 
+/// Its electrics on their keys: the key to the starter, and a walk through a flat battery and an open diode.
+fn wires_fault(act: Act, b: &mut Backhoe) -> Option<&'static str> {
+    let r = b.reading();
+    match act {
+        Act::Excite => {
+            let turning = r.electric.1 > 1.0;
+            b.crank(!turning);
+            Some(if turning { "the key let go" } else { "the key turned to the starter" })
+        }
+        Act::Gates => {
+            if r.electric.2 > 0.5 && r.electric.3 < 50.0 {
+                b.battery(0.08);
+                Some("its battery is down to a twelfth of its charge")
+            } else if r.electric.3 < 50.0 {
+                b.battery(1.0);
+                b.diode(true);
+                Some("a charged battery, but one of the alternator's diodes is open")
+            } else {
+                b.diode(false);
+                Some("a new rectifier in the alternator")
+            }
+        }
+        _ => None,
+    }
+}
+
 /// Its fuel and cooling faults on their keys: the filter clogs in three steps and is renewed, the lift pump dies and
 /// is renewed, the tank is drained or filled, a cold morning comes and goes, and the cooling goes wrong a step at a
 /// time: the fan belt, the thermostat, the core. `None` for any other key.
@@ -195,6 +221,10 @@ fn fuel_fault(act: Act, b: &mut Backhoe) -> Option<&'static str> {
 
 /// Does `act` to the backhoe loader and says what it did.
 pub(super) fn act_backhoe(act: Act, b: &mut Backhoe, note: &mut String) {
+    if let Some(word) = wires_fault(act, b) {
+        word.clone_into(note);
+        return;
+    }
     if let Some(word) = fuel_fault(act, b) {
         word.clone_into(note);
         return;

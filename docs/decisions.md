@@ -28188,3 +28188,43 @@ to slip threw it back at 54 m/s, and a rack that a push of twice its friction mo
 
 **Checked.** `external_slid` (a stop met at 0.5, 2 and 8 m/s gives back no more than it was met with; 300 N against 150 N moves 3 kg by 50 m/s²; 140 N holds), `a_rack_thrown_at_its_stops_only_loses_speed` (2, 5 and 12 m/s, with
 a motor and without), the steering's own hand figures, and the fuzzer's failing seeds.
+
+## 878. The backhoe's electrics: battery, starter and alternator (`kn_net::dc`; audit: `Ripple` had no caller)
+
+**What.** The backhoe now has a 12 V battery of 90 Ah, a series starter through a 10.5:1 ring gear, and an alternator
+on the fan belt's pulley. A stopped engine can be started again: key `M` turns the starter, whose one-way clutch lets go
+the moment the engine fires. Key `Z` walks two faults: the battery down to a twelfth of its charge, and one of the
+alternator's diodes left open.
+
+**Why.** Until now a stalled engine stayed stalled, and §874 to §877 gave the machine four ways to stall. Beyond that,
+`kn_net_dc::Ripple` had no caller: the alternator could report the swing in its current and nothing read it.
+
+**What the checks found.**
+
+| | What happens |
+| --- | --- |
+| The key on a stopped engine | It cranks at about 230 r/min on 215 A, the bus down to 11.4 V |
+| The battery at a twelfth of its charge | 499 A into a stalled starter, the bus at 5.2 V, and it does not turn |
+| Running | The alternator holds the bus at 13.2 V against the battery's own 12.7 V |
+| One diode open | The bus hardly moves, 13.15 V against 13.16, but the swing in the current grows from 10 A to 114 A |
+
+The last line is why a ripple reading is worth having: an open diode is nearly invisible on a voltmeter and plain on an
+oscilloscope, which is how it is found on a real machine.
+
+**Starting after a dry tank.** Run dry, the machine cannot simply be refuelled and started: air is locked in the
+injection pump, and cranking turns the lift pump too slowly to drive it out (`kn_couple_machines::fuel`'s own finding).
+Three minutes on the hand primer bleeds it, and then the key starts it: 1,688 r/min with the rail at 1,200 bar. The
+primer is back on the machine for that, where §874 had left it out.
+
+**Two small things that mattered.** Each machine on the crank keeps its own angle, not the crank's: handed a jump of
+twenty thousand radians when it takes hold again, the starter's commutator wear model reads a lifetime of turning in one
+step and opens its brushes, and the starter then draws nothing. And the fan belt that §875 gave the pump and the fan
+turns the alternator too, so losing it stops the charging as well as the cooling.
+
+**One test moved again.** The alternator's drag on the crank moves the nearly-shut filter's working point once more:
+0.94 clogged now leaves 0.76 of its fuel at 957 r/min with the rail at 700 bar. The test's bands are widened to match;
+its finding is unchanged.
+
+**Left out.** No glow plugs, no solenoid of its own (the key switch stands for it), no starter heat or brush wear
+across a long crank, no lights or cab load, and no charge warning lamp. The battery is one element rather than
+`kn_storage`'s cell pack, so it has no cold-cranking fall with temperature.
