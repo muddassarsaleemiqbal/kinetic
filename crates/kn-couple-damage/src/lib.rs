@@ -6,6 +6,7 @@
 //! - [`stud`]: a ball joint worn until its stud pulls out of its socket.
 //! - [`terminal`]: a cable end or an earth strap eaten by the weather or left loose, as a resistance in its circuit.
 //! - [`vapour`]: wet brake fluid boiling in a hot caliper as a vapour pocket in the caliper's volume.
+//! - [`centre_joint`]: the joint that carries oil through a slewing ring, its passages leaking into one another as its seals wear.
 //! - [`contact`]: a relay's contacts eroding with every switching and welding on an inrush.
 //! - [`fatigue`]: a welded body's weld toes tired by the loads the world puts on it, its frame ringing under them.
 //! - [`nuts`]: a wheel's nuts working loose until it comes off.
@@ -19,6 +20,7 @@
 //! - [`seized`]: a bolt rusted fast in its threads: the torque that undoes it, or twists it off.
 //! - [`fuse`]: a fuse in its holder as a workshop service insert ([`kn_fault`]).
 
+pub mod centre_joint;
 pub mod contact;
 pub mod fatigue;
 pub mod flange;
@@ -37,6 +39,7 @@ pub mod stud;
 pub mod terminal;
 pub mod vapour;
 
+pub use centre_joint::{CentreJoint, CentreJointSpec};
 pub use contact::RelayWear;
 pub use fatigue::{Hold, Port, WeldFatigue, WeldedFrame};
 pub use flange::FlangeLeak;

@@ -105,6 +105,34 @@ fn a_digger_goes_on_bit_for_bit_from_a_save() {
     assert_eq!(r.after[0], r.after[1], "{r:?}");
 }
 
+/// Its centre joint worked two seasons with sand on it: the top seal is gone in the first, so the left track's line ahead
+/// weeps on the ground, and the one under it in the second, so that line leaks into its line back. Driven straight ahead
+/// the left sprocket falls behind and the machine pulls left; sound, it goes straight. The oil that gets by is what the narrow gap
+/// lets through at the line's pressure, and by the pump's torque both tracks have to share what is left.
+#[test]
+fn a_worn_centre_joint_starves_one_track() {
+    let drive = |seasons: u32| {
+        let mut scene = Scene::new(1).unwrap();
+        for _ in 0..seasons {
+            scene.cabs.season(0);
+            let _ = scene.site.step();
+        }
+        let before = hold(&mut scene, [0.0; 4], [1.0, 0.0], 240).hubs;
+        let last = hold(&mut scene, [0.0; 4], [1.0, 0.0], 240);
+        let [left, right] = [0, 1].map(|k| (last.hubs[k] - before[k]).abs());
+        let chassis = scene.site.world.pose(scene.cabs.frames()[0].bodies.chassis).unwrap();
+        println!("{seasons}: left {left}, right {right}, {:?}", last.passes);
+        ([left, right], last, -(chassis.rotation * DVec3::X).z)
+    };
+    let ([left, right], sound, yaw) = drive(0);
+    assert!((right / left - 1.0).abs() < 0.01 && yaw.abs() < 0.01, "{left} and {right} rad, {yaw}");
+    assert!(sound.passes.iter().all(|q| *q == 0.0), "{:?}", sound.passes);
+    let ([left, right], worn, yaw) = drive(2);
+    assert!(left < 0.96 * right && yaw > 0.01, "{left} and {right} rad, {yaw}");
+    let [top, second, rest @ ..] = worn.passes.as_slice() else { panic!("{worn:?}") };
+    assert!(*top < -10.0 && *second > 10.0 && rest.iter().all(|q| *q == 0.0), "{:?}", worn.passes);
+}
+
 /// The levers held as `arm` and `tracks` for so many steps, and the readings after them.
 fn hold(scene: &mut Scene, arm: [f64; 4], tracks: [f64; 2], steps: u32) -> super::Reading {
     scene.cabs.take(0, Some(Hands { arm, tracks, ..Hands::default() }));

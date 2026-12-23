@@ -3,6 +3,7 @@
 
 use std::sync::{Arc, Mutex, PoisonError};
 
+use kn_couple_damage::CentreJoint;
 use kn_couple_terrain::Shoe;
 use kn_engine::engine::Engine;
 use kn_engine::governor::Governor;
@@ -92,6 +93,8 @@ pub struct Reading {
     pub hubs: [f64; 2],
     /// The ground's push up on the bucket's floor, N.
     pub floor: f64,
+    /// What gets by its centre joint's seals, the top one's first, L/min; that one's, less than nought, is on the ground.
+    pub passes: Vec<f64>,
     /// Its breaker, where it has one: its blows a second, the energy of each that its chisel gets, J, and all it has struck.
     pub breaker: Option<(f64, f64, u64)>,
     /// Network steps that failed or did not converge.
@@ -146,6 +149,8 @@ pub(crate) struct Cab {
     pub hands: Option<Hands>,
     /// Where it has just been left over a weekend, its operator not yet back.
     pub left: Option<Site>,
+    /// Where its centre joint has just been worked a season.
+    pub season: bool,
 }
 
 /// [`Cab`], shared.
@@ -262,6 +267,7 @@ impl Digger {
                 .try_into()
                 .unwrap_or([0.0; 2]),
             floor: self.kept.floor.force(world).map_or(0.0, |n| n.value()),
+            passes: self.oil.passes(),
             breaker: self.oil.hammer().map(|b| (b.rate().value(), b.struck().1.value(), b.total())),
             unsolved: c.failures + c.unconverged,
         }
@@ -368,8 +374,14 @@ impl Carrier for Digger {
         let h = world.settings().step.value();
         self.oil.coupled.settle(world, h);
         self.oil.coupled.commit();
-        self.oil.heat(h);
-        let left = self.gauge.lock().unwrap_or_else(PoisonError::into_inner).left.take();
+        self.oil.heat(h, turning(world, self.frame.joints[0]).0);
+        let (left, season) = {
+            let mut cab = self.gauge.lock().unwrap_or_else(PoisonError::into_inner);
+            (cab.left.take(), core::mem::take(&mut cab.season))
+        };
+        if season {
+            self.oil.season();
+        }
         if let Some(site) = left {
             self.oil.warm.stand(DQuat::IDENTITY, DVec3::ZERO, site.day());
             self.oil.warm.soak(&mut self.oil.coupled.net, WEEKEND);
@@ -443,11 +455,13 @@ impl Carrier for Digger {
         let net = self.oil.coupled.net.save().map_err(|e| format!("saving a digger's network: {e}"))?;
         let groups = self.oil.coupled.save_groups().map_err(|e| format!("saving a digger's port groups: {e}"))?;
         let oil = self.oil.warm.oil.save().map_err(|e| format!("saving a digger's oil: {e}"))?;
-        part::write(&(&self.kept, net, groups, self.room.save()?, oil), "a digger")
+        part::write(&(&self.kept, net, groups, self.room.save()?, oil, &self.oil.joint), "a digger")
     }
 
     fn load_state(&mut self, bytes: &[u8]) -> Result<(), String> {
-        let (kept, net, groups, room, oil): (Kept, Vec<u8>, Vec<u8>, Vec<u8>, Vec<u8>) = part::read(bytes, "a digger")?;
+        let (kept, net, groups, room, oil, joint): (Kept, Vec<u8>, Vec<u8>, Vec<u8>, Vec<u8>, CentreJoint) =
+            part::read(bytes, "a digger")?;
+        self.oil.joint = joint;
         self.room.load(&room)?;
         self.oil.coupled.net.load(&net).map_err(|e| format!("reading a digger's network: {e}"))?;
         self.oil.coupled.load_groups(&groups).map_err(|e| format!("reading a digger's port groups: {e}"))?;

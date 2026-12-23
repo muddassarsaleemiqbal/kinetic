@@ -29481,3 +29481,18 @@ A rail broken slowly gapes by what the statics give, to 0.3 %; one that lets go 
 **Left.** The ballast's hold comes from FRA's fit for granite, and how fast it takes hold (2 mm) is an estimate. The rail's break is of a weld given a strength, not of a crack that grows. Rail joints with fishplates that close up in the heat are not in it.
 
 
+## 1074. The digger's tracks get their oil through a centre joint whose seals wear (hydraulics.md rotary_union) (2026-12-23)
+
+- **What:** `kn_couple_damage::CentreJoint`: the spool and sleeve in a slewing ring, its passages one above the other with
+  a ring seal (`kn_wear::Seal`) between each and the next, one over the top and one under the bottom. The digger of
+  terrain lab bench 3 sends its tracks' four lines through one; `Enter` works it a season of 2,500 hours with sand on it.
+- **Wear:** each seal slides by the house's own turning, pressed on by the pressure across it (Archard). A 120 mm spool's
+  filled PTFE rings of 0.4 mm squeeze at 10⁻¹⁵ m²/N last clean ones some 12,000 hours (an estimate for the coefficient, the
+  hours are its check). Sand past the dirt seal wears the top one eight times as fast and each below half as much again.
+- **Leak:** worn past its squeeze a seal lets the oil by through the spool's running clearance, `π d h³ Δp / 12 μ L` with
+  0.06 mm on the radius (the loose end of an H8/f7 fit, ISO 286-2) over 10 mm of land: 15 L/min at 100 bar and 50 °C, by the oil's own
+  thickness. A sharp-edged hole of that area would pass twice as much; the gap is a hundred times longer than it is high.
+- **What it does:** the top passage goes first, the left track's line ahead, so it weeps on the ground, that track is short of
+  oil ahead and not back, and the machine pulls to the left. Asked for full speed the pump has no more to give, and
+  both tracks are slower.
+- **Rejected:** one leak for the whole joint. Which passage leaks into which is what a fitter finds it by.

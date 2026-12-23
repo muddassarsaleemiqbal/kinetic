@@ -124,6 +124,13 @@ impl Cabs {
         }
     }
 
+    /// Works digger `k`'s centre joint, the one its tracks' oil goes down through, a season of 2,500 h with sand on it.
+    pub fn season(&self, k: usize) {
+        if let Some(g) = self.gauges.get(k) {
+            g.lock().unwrap_or_else(PoisonError::into_inner).season = true;
+        }
+    }
+
     /// Whether a person has digger `k`'s levers.
     #[must_use]
     pub fn taken(&self, k: usize) -> bool {

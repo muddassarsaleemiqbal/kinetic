@@ -191,7 +191,8 @@ flexible `hose` tracks an **elastomer ageing index** $A_{\text{el}} \in [0, 1]$ 
      downward under load** and sluggish hydraulic speed — diagnosable with `test_gauge_kit` flow & pressure testers!
      **Built** (`docs/decisions.md` §581): `kn_wear::Seal`, `kn_couple_damage::WornSeals`. The drift needs the rod end to
      drain (a spool open to tank in the middle, a relief); with both ports shut the load sinks only until both chambers
-     stand at `W / A_rod`, and holds.
+     stand at `W / A_rod`, and holds. A rotary union's passages leak into one another as its ring seals wear
+     (`kn_couple_damage::CentreJoint`, `docs/decisions.md` §1074).
    - **Catastrophic hose burst:** When $p > p_{\text{burst,res}}(A_{\text{el}})$, `A_leak` jumps instantly to
      $0.5 \, A_{\text{bore}}$, spraying a high-pressure oil mist jet (and triggering a placed hose-burst valve if fitted!).
 

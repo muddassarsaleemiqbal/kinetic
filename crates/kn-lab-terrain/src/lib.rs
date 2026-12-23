@@ -20,7 +20,8 @@
 //!   and in, `I` and `K` raise and lower the boom, `J` and `L` curl and open the bucket, `Y` and `H` drive ahead and back
 //!   and `B` and `N` turn. Any of them takes the levers; `G` gives them back to the operator, who tips what is in the
 //!   bucket, drives back to the trench and digs on. `U` leaves it out over a frosty weekend, with Shift over a hot one, and
-//!   its oil is as cold or as warm as that makes it. Bench 8's digger with the breaker goes the same way, `Z` its
+//!   its oil is as cold or as warm as that makes it. `Enter` works
+//!   its centre joint, which its tracks' oil goes down through, a season with sand on it. Bench 8's digger with the breaker goes the same way, `Z` its
 //!   pedal, and `O` goes to the one with the grapple, which `Z` closes and Shift with it opens.
 //!   Bench 4's dozer's blade follows a laser when `L` switches it on, to the level it stands at then; `O` kicks the laser's tripod, which
 //!   shuts its beam, and sets it up again.

@@ -27,8 +27,7 @@ const TRACKS: [[KeyCode; 2]; 2] = [[KeyCode::KeyY, KeyCode::KeyH], [KeyCode::Key
 const PEDAL: KeyCode = KeyCode::KeyZ;
 const BLADE: [KeyCode; 2] = [KeyCode::KeyI, KeyCode::KeyK];
 /// The keys, for the panel.
-const HELP: &str =
-    "arrows slew, stick  I K boom  J L bucket  Y H drive  B N turn  U a frosty weekend (Shift: a hot one)";
+const HELP: &str = "arrows slew, stick  I K boom  J L bucket  Y H drive  B N turn  U a frosty weekend (Shift: a hot one)  Enter a season's sand in its centre joint";
 const BLADE_HELP: &str =
     "Y H drive  B N turn  I K blade up, down  L blade on the laser  O kick its tripod or set it up";
 
@@ -38,7 +37,7 @@ fn over(keys: &ButtonInput<KeyCode>, [plus, minus]: [KeyCode; 2]) -> f64 {
 }
 
 /// Puts the levers of the bench's dozer, or of the digger in hand, the bench's first until `O` goes to the next, where the keys have them.
-/// `U` leaves a digger out over a frosty weekend, and with Shift over a hot one.
+/// `Enter` works a digger's centre joint a season with sand on it; `U` leaves a digger out over a frosty weekend, and with Shift over a hot one.
 pub(crate) fn pull(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>) {
     let shift = keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]);
     match &mut *lab {
@@ -48,6 +47,9 @@ pub(crate) fn pull(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>) {
             if keys.just_pressed(KeyCode::KeyO) {
                 cabs.take(*cab, None);
                 *cab = (*cab + 1) % count;
+            }
+            if keys.just_pressed(KeyCode::Enter) {
+                cabs.season(*cab);
             }
             if keys.just_pressed(KeyCode::KeyU) {
                 cabs.leave(*cab, if shift { digger::Left::Summer } else { digger::Left::Frost });
@@ -148,12 +150,22 @@ fn graded(g: &dozer::Guided) -> String {
     format!("laser {beam}; {blade}\n")
 }
 
+/// What gets by the seals of a digger's centre joint, where any does: on the ground past the top one, and between its lines.
+fn joint(passes: &[f64]) -> String {
+    let ground = passes.first().map_or(0.0, |q| q.abs());
+    let within: f64 = passes.iter().skip(1).map(|q| q.abs()).sum();
+    if ground + within == 0.0 {
+        return String::new();
+    }
+    format!("; its centre joint weeps {ground:.1} L/min on the ground and passes {within:.1} between its lines")
+}
+
 /// A digger's instruments: its engine and its pump, what its rams push and what stands on its bucket.
 fn gauges(r: &digger::Reading) -> String {
     let push = |k: usize| r.rams.get(k).copied().unwrap_or(0.0) / 1e3;
     format!(
         "engine {:.0} rpm, pump {:.0} bar {:.0} L/min, its oil at {:.0} °C; boom {:.0}, stick {:.0}, bucket {:.0} kN; ground under the bucket {:.0} \
-         kN; leaning {:.1} deg\n",
+         kN; leaning {:.1} deg{}\n",
         r.rpm,
         r.bar,
         r.flow,
@@ -162,6 +174,7 @@ fn gauges(r: &digger::Reading) -> String {
         push(2),
         push(3),
         r.floor / 1e3,
-        r.tilt.to_degrees()
+        r.tilt.to_degrees(),
+        joint(&r.passes)
     )
 }

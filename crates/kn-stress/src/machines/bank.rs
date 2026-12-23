@@ -39,7 +39,8 @@ pub struct Size {
 #[derive(Clone, Copy, Debug)]
 pub struct Bank {
     gallery: Node,
-    returns: Node,
+    /// Its return to the tank.
+    pub returns: Node,
     sensed: Node,
     highest: f64,
     /// Its pump.
@@ -51,6 +52,8 @@ pub struct Bank {
 pub struct Section {
     spool: Handle<SectionalValve>,
     full: f64,
+    /// Its two lines where they come to what it works, ahead of its counterbalance valves.
+    pub lines: [Node; 2],
     /// Its rams.
     pub rams: Vec<Handle<Cylinder>>,
 }
@@ -147,7 +150,7 @@ impl Bank {
                 }
             }
         }
-        Some(Section { spool, full: full.value(), rams: cylinders })
+        Some(Section { spool, full: full.value(), lines: [va, vb], rams: cylinders })
     }
 
     /// Adds a section for a breaker of `spec` on `c`, and the breaker: one way, set to the middle of what the breaker is meant for, its hoses along an arm.

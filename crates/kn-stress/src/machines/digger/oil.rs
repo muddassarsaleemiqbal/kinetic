@@ -4,15 +4,19 @@
 //! Its 300 L are cooled beside the engine's radiator once they are warm ([`OilTank`]), and left out in a frost they are cold: thick in every hose and at the
 //! pump's shaft, so its arm is slow until it has worked itself warm.
 //!
+//! The tracks' oil goes down through the centre joint in the slewing ring ([`CentreJoint`]), whose seals wear as the house
+//! goes round.
+//!
 //! The figures are estimates of the 20 t class from its makers' data sheets: two 112 cm³/rev pumps (one here), 34.3
 //! MPa, a slewing torque of 62 kN m, a drawbar pull of 205 kN.
 
+use kn_couple_damage::{CentreJoint, CentreJointSpec};
 use kn_couple_machines::{Cooler, HydraulicOilSpec};
 use kn_math::DVec3;
-use kn_net::fluid::{BreakerSpec, Cylinder, HydraulicHammer, SectionalValve, SensingPump};
+use kn_net::fluid::{BreakerSpec, Cylinder, HYDRAULIC_OIL, HydraulicHammer, SectionalValve, SensingPump};
 use kn_net::{Handle, Network, Settings};
 use kn_physics::JointId;
-use kn_units::{CubicMeters, Kelvin, Seconds, WattsPerKelvin};
+use kn_units::{CubicMeters, Kelvin, Pascals, Radians, Seconds, WattsPerKelvin};
 
 use super::super::oil_tank::{OilTank, Site};
 use super::build::Frame;
@@ -44,6 +48,10 @@ const OILED: f64 = 0.3;
 const WORKED: f64 = 50.0;
 const COOLER: (f64, f64) = (1_000.0, 40.0);
 
+/// A season's work on its centre joint: 2,500 h of two loads a minute swung a quarter turn and back, its tracks' lines
+/// standing on the whole at 5 bar over one another.
+const SEASON: (f64, f64) = (2_500.0 * 120.0 * core::f64::consts::PI, 5.0);
+
 /// The digger's network and its levers.
 pub struct Oil {
     /// The network and its ports on the joints.
@@ -54,6 +62,8 @@ pub struct Oil {
     pub warm: OilTank,
     /// The boom's, the stick's and the bucket's rams.
     rams: Vec<Handle<Cylinder>>,
+    /// The joint in its slewing ring that its tracks' oil goes through.
+    pub joint: CentreJoint,
     /// Its bank, for what is fitted to it later.
     bank: Bank,
     /// Its breaker's section and the breaker, where it has one.
@@ -74,8 +84,6 @@ impl Oil {
         let cooler = Cooler { core: WattsPerKelvin::new(COOLER.0), opens: celsius(COOLER.1) };
         let spec = HydraulicOilSpec::vg46(CubicMeters::new(OILED), Some(cooler));
         let warm = OilTank::new(&spec, TANK, celsius(WORKED), Site::Shop.day());
-        let mut out =
-            Self { coupled: c, sections: Vec::new(), pump: bank.pump, warm, rams: Vec::new(), bank, hammer: None };
         let [ring, ..] = frame.joints;
         let boom = frame.rams.get(0..2)?;
         let (stick, bucket) = (frame.rams.get(2..3)?, frame.rams.get(3..4)?);
@@ -88,10 +96,16 @@ impl Oil {
             Work::Motor(left, TRAVEL, HIGHEST),
             Work::Motor(right, TRAVEL, HIGHEST),
         ];
+        let mut sections = Vec::new();
         for (work, flow) in works.iter().zip(FLOWS) {
-            out.works(work, flow)?;
+            sections.push(bank.section(&mut c, work, flow)?);
         }
-        Some(out)
+        // From the top down: the left track's line ahead and its line back, then the right's.
+        let [.., left, right] = sections.as_slice() else { return None };
+        let passages: Vec<_> = [left, right].iter().flat_map(|s| [s.lines[1], s.lines[0]]).collect();
+        let joint = CentreJoint::new(&mut c.net, &passages, bank.returns, &CentreJointSpec::DIGGER, HYDRAULIC_OIL);
+        let rams = sections.iter().flat_map(|s| s.rams.iter().copied()).collect();
+        Some(Self { coupled: c, sections, pump: bank.pump, warm, rams, joint, bank, hammer: None })
     }
 
     /// Adds the section working `work`, `flow` L/min at full lever.
@@ -136,9 +150,23 @@ impl Oil {
         self.coupled.net.get(self.hammer?.1)
     }
 
-    /// After the network's commit of `h` s: its losses warm the oil, and the oil as it is then goes through every part.
-    pub fn heat(&mut self, h: f64) {
+    /// After the network's commit of `h` s, its house `turned` so far round its ring, rad: its centre joint wears, its losses
+    /// warm the oil, and the oil as it is then goes through every part.
+    pub fn heat(&mut self, h: f64, turned: f64) {
+        self.joint.sample(&mut self.coupled.net, Radians::new(turned));
         self.warm.step(&mut self.coupled.net, Seconds::new(h));
+    }
+
+    /// Works its centre joint a season, 2,500 h, with sand on it.
+    pub fn season(&mut self) {
+        let (turned, bar) = SEASON;
+        self.joint.work(&mut self.coupled.net, Radians::new(turned), Pascals::from_bar(bar));
+    }
+
+    /// What gets by its centre joint's seals now, from the top, L/min.
+    #[must_use]
+    pub fn passes(&self) -> Vec<f64> {
+        self.joint.flows(&self.coupled.net).iter().map(|q| 6e4 * q.value()).collect()
     }
 
     /// Asks each section (the house's slewing, the boom, the stick, the bucket, the left track, the right) for a flow, m³/s,
