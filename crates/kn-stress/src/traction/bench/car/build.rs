@@ -174,10 +174,10 @@ impl Car {
         self.towed.is_some()
     }
 
-    /// Sets it before its semi-trailer, the kingpin `ahead` of its rear axle, on a road rising at `slope`, both rolling at `speed`. False
+    /// Sets it before its semi-trailer, the kingpin `ahead` of its rear axle, on a road leant by `tilt`, both rolling at `speed`. False
     /// where it could not be.
-    pub fn couple(&mut self, ahead: f64, (slope, speed): (f64, f64)) -> bool {
-        let place = Place { tilt: DQuat::from_rotation_z(slope), speed };
+    pub fn couple(&mut self, ahead: f64, (tilt, speed): (DQuat, f64)) -> bool {
+        let place = Place { tilt, speed };
         self.semi = Semi::new(&mut self.world, self.body, ahead - 0.5 * self.design.wheelbase, &place);
         self.semi.is_some()
     }
