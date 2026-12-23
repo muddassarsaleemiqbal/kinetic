@@ -180,3 +180,52 @@ fn a_rail_broken_in_the_cold_gapes_as_its_ballast_lets_it() {
     println!("{gaps:?}, by hand {hand}; other {:?}", p.pull(Meters::new(200.0)));
     assert!((gaps[1] / hand - 1.0).abs() < 0.05 && (1.2..2.0).contains(&(gaps[0] / hand)), "{gaps:?} {hand}");
 }
+
+/// Jointed track of 18 m rails, warmed and cooled. Where the joints are all alike each rail's middle stays, and its ends slide once its push is past the plates' grip `R`,
+/// against the ballast's grip `r` along it: by hand the gap shuts by `α ΔT L − R L / (E A) − r L² / (4 E A)`. Shut, it pushes as if it were welded from there on;
+/// at its widest the bolts pull as a weld does, and shear in a cold that asks more of them.
+#[test]
+fn a_jointed_track_grows_into_its_gaps_and_then_pushes() {
+    let mut ballast = Ballast::granite(NewtonsPerMeter::new(12e3));
+    ballast.along = Pascals::new(200e6);
+    let track = Track::concrete(ballast);
+    let laid = || {
+        let mut p = Panel::new(track, Meters::new(90.0), |_| 0.0, |_| Meters::ZERO);
+        for joint in 0..5 {
+            for rail in 0..2 {
+                p.fish(Meters::new(9.3 + 18.0 * f64::from(joint)), rail, Fish::FOUR);
+            }
+        }
+        p
+    };
+    let to = |p: &mut Panel, from: f64, warmer: f64| {
+        for n in 1..=1_200 {
+            p.warm(DeltaKelvin::new(from + (warmer - from) * f64::from(n) / 1_200.0));
+            p.step(TICK, &[]);
+        }
+    };
+    let gap = |p: &Panel| p.joints().nth(4).unwrap().2.value();
+    let (stiff, long) = (STEEL * track.area.value(), 18.0);
+    let (grips, bed) = (Fish::FOUR.grips.value(), 0.5 * ballast.grip.value());
+    let held = grips * long / stiff + bed * long * long / (4.0 * stiff);
+    let mut hot = laid();
+    to(&mut hot, 0.0, 20.0);
+    let (shut, hand) = (0.006 - gap(&hot), GROWS * 20.0 * long - held);
+    println!("20 K shut it by {:.2} mm, {:.2} by hand", shut * 1e3, hand * 1e3);
+    assert!((shut / hand - 1.0).abs() < 0.05, "{shut}");
+    let shuts = (0.006 + held) / (GROWS * long);
+    to(&mut hot, 20.0, shuts + 20.0);
+    let pushes = -hot.pull(Meters::new(45.3))[0].value();
+    let welded = grips - 0.5 * push(&track, DeltaKelvin::new(-20.0)).value();
+    println!("shut at {shuts:.1} K; 20 K on {:.0} kN, {:.0} by hand", pushes / 1e3, welded / 1e3);
+    assert!(gap(&hot) == 0.0 && (pushes / welded - 1.0).abs() < 0.05, "{pushes} {welded}");
+    // Cooled again it does not open as it shut: the grip and the ballast hold it the other way.
+    to(&mut hot, shuts + 20.0, 0.0);
+    assert!((0.0..0.0055).contains(&gap(&hot)), "{}", gap(&hot));
+    let mut cold = laid();
+    to(&mut cold, 0.0, -45.0);
+    println!("at -45 K {:.1} mm, {:.0} kN", gap(&cold) * 1e3, cold.pull(Meters::new(45.3))[0].value() / 1e3);
+    assert!((gap(&cold) - 0.013).abs() < 1e-9 && cold.gaps().count() == 0);
+    to(&mut cold, -45.0, -120.0);
+    assert!(cold.gaps().count() > 0, "the bolts held");
+}

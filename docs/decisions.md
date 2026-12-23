@@ -29882,3 +29882,17 @@ Beside §1010's two. It is laid out like the old one, its footing only 1.6 m und
 - **The hole moves out to the apron's edge**, which is where such an apron goes. The bed there is taken to fall half as far as it would at the pier itself, because the apron is flat and not a pier: an estimate. Half of 2.7 m is under the apron's 1.9 m, so its edge holds and none of it goes.
 - **Drawn** as a slab of stone on the bed, standing 5 cm proud of it, as the authority's own tested aprons stood a tenth of a stone out.
 - **The panel** gives the stone's size and how much of the apron has gone.
+
+**Checked.** The three seeds hold and are a test now. 300 random machines, seeds 100000 to 100396, 200000 to 200396 and 400000 to 400396 by fours, all of which hold (without the mend, 899 of 900 did).
+
+**Checked.** The three seeds hold and are a test now. @SWEEP@
+
+## 1101. Bolted rails that grow into their gaps (`kn_rail::buckle::Fish`, rail.md §4.4) (2026-12-23)
+
+**Context.** Welded track buckles in the sun and breaks in the frost (§979). Older track is bolted, with gaps in its joints, and neither happens to it as long as the gaps are kept. The network had such joints' dips, but no gaps.
+
+**Law.** A joint is a place in the panel's rods, not a new model: what the span between two sleepers is longer than its warmth has it goes into the rail's stretch up to the plates' grip, and past that into the gap, until the gap is shut or as wide as the bolts let it; there the rail stretches on. Bolts are a weld that bears less. One step of return mapping a rail and span, solved with the ballast's.
+
+**Numbers.** 6 mm as laid, 0 shut and 13 mm fully open, and 1.15e-5 /K are Australian Rail Track Corporation's (*ETM-06-11*, free). The grip of 50 kN for a modern four-bolted joint is C. Ciobanu's figure (*Railway track blog*, 2016), who gives no test for it: it moves the warmth at which the gap shuts by 3 K, no more. The bolts, 24 mm of grade 8.8, are chosen; they bear 678 kN by 0.6 of their strength in double shear.
+
+**Checked.** 18 m rails 20 K warmer shut each gap by 3.13 mm, by hand 3.13. They are shut at 33.9 K, and 20 K on push with 415 kN a rail, by hand 415. Cooled again the gaps do not open as they shut. At 45 K colder they stand at 13 mm and the bolts bear 165 kN; far colder these shear. Under the loaded wagon of §979 at a summer's noon on loose ballast the bolted track lies 2.5 mm from where it was laid after four passes, its gaps just shut, and pushes with 144 kN where a welded one pushes with 1,169; with no gaps left the wagon drags it 0.2 m aside in its third pass and derails. At 45 K colder no rail breaks, and the wheels strike the 13 mm joints at 0.21 m/s against 0.11 in the sun.

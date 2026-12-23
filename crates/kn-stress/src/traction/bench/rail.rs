@@ -35,4 +35,4 @@ pub use ride::{Load, Reading as Rode, Ride, Setting as Riding};
 pub use siding::{Siding, Sleepers};
 pub use sway::{Sway, Tread};
 pub use turnout::Turnout;
-pub use welded::{Reading as Warmed, Season, Sunny};
+pub use welded::{Ends, Reading as Warmed, Season, Sunny};

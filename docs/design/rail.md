@@ -252,6 +252,17 @@ ballast along the track holds them, `g = N² / (E A r)`, `r` one rail's hold a m
   rails where the track has gone, for every wheel that comes after, and `Network::part` opens a broken one.
 - **Its warmth** is what the owner says: `kn_couple_weather::Rails::at` has the rail's own temperature in the weather.
 
+### 4.4 Bolted track
+
+Rails of 13 to 25 m bolted end to end between two fishplates have room to grow: a gap of 6 mm, laid when the rail is as warm as it is to lie
+without stress. The plates grip a rail with some 50 kN (`R`), and the ballast with `r` a metre. Its ends slide once it pushes harder than that, and
+each gap shuts by `α ΔT L − R L / (E A) − r L² / (4 E A)`. Shut, the rails push on as welded ones do. Colder, the gap opens until the bolts bear in their
+holes, at 13 mm, and past what they stand they shear.
+
+- **Law** (`kn_rail::buckle::Fish` in a `Panel`, §1101), on the network by `kn_couple_traction::Welded::fish`: the gaps stand open in the
+  rails that the wheels run on, and each wheel strikes them.
+- A track whose gaps have run shut, or that was laid without, buckles as a welded one does.
+
 ---
 
 ## 5. Couplers and buffers

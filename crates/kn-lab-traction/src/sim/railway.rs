@@ -5,7 +5,7 @@ use kn_physics::{BodyId, World};
 use kn_rail::creep::Railhead;
 use kn_rail_network::Network;
 use kn_stress::traction::bench::rail::{
-    Climb, Leaves, Load, Ride, Riding, Season, Siding, Sleepers, Sunny, Sway, Tread, Turnout,
+    Climb, Ends, Leaves, Load, Ride, Riding, Season, Siding, Sleepers, Sunny, Sway, Tread, Turnout,
 };
 
 use super::{Act, View};
@@ -58,7 +58,7 @@ impl Station {
             Self::Turnout => "T throw the blades  G take up the check rails",
             Self::Ride => "[ ] speed  L load  G track  P brakes  T on air: 80 get on, then a spring bursts",
             Self::Siding => "L what its sleepers are",
-            Self::Weather => "L the weather  G its ballast",
+            Self::Weather => "L the weather  G its ballast  T welded or bolted",
         }
     }
 }
@@ -75,8 +75,8 @@ pub(crate) struct Setting {
     pub(crate) ride: Riding,
     /// What the old siding's bad stretch lies on.
     pub(crate) sleepers: Sleepers,
-    /// The weather the welded track stands in, and whether its ballast was tamped lately.
-    pub(crate) season: (Season, bool),
+    /// The weather the track stands in, whether its ballast was tamped lately, and how its rails meet.
+    pub(crate) season: (Season, bool, Ends),
 }
 
 impl Default for Setting {
@@ -87,7 +87,7 @@ impl Default for Setting {
             diverging: true,
             ride: Riding::default(),
             sleepers: Sleepers::Rotten,
-            season: (Season::Summer, true),
+            season: (Season::Summer, true, Ends::Welded),
         }
     }
 }
@@ -119,7 +119,10 @@ impl Railway {
             Station::Turnout => Run::Turnout(Turnout::new(setting.diverging)?),
             Station::Ride => Run::Ride(Ride::new(setting.ride)?),
             Station::Siding => Run::Siding(Siding::new(setting.sleepers)?),
-            Station::Weather => Run::Weather(Sunny::new(setting.season.0, setting.season.1)?),
+            Station::Weather => {
+                let (season, tamped, ends) = setting.season;
+                Run::Weather(Sunny::new(season, tamped, ends)?)
+            }
         };
         Some(Self { run, lying: 0 })
     }
@@ -194,6 +197,10 @@ impl Railway {
             }
             (Act::Ground, Run::Weather(_)) => {
                 setting.season.1 = !setting.season.1;
+                true
+            }
+            (Act::Sweep, Run::Weather(_)) => {
+                setting.season.2 = setting.season.2.next();
                 true
             }
             (Act::Ground, Run::Turnout(s)) => {
@@ -476,6 +483,14 @@ fn weather_lines(s: &Sunny) -> Vec<(String, Tone)> {
         ),
         lies,
     ];
+    if let Some(joint) = r.joint {
+        let state =
+            if joint <= 0.0 { "all shut".to_owned() } else { format!("{:.1} mm wide at the most", joint * 1e3) };
+        out.push((
+            format!("its 18 m rails are bolted, the joints {state}; a wheel strikes one at {:.2} m/s", r.blow),
+            Tone::Plain,
+        ));
+    }
     if r.gap > 0.0 {
         out.push((format!("a weld has broken: the rail gapes {:.0} mm", r.gap * 1e3), Tone::Bad));
     }

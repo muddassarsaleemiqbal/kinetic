@@ -3,14 +3,17 @@
 //! The track lies 25 mm out of line at its middle, on ballast that trains have settled or that was tamped lately. On the loose ballast a summer's
 //! noon is enough: each pass drags the bend a little wider, until a wheel does not follow it. Hotter, it jumps aside at once. In a hard frost a weld with
 //! a flaw in it lets go instead, and every wheel strikes the gap.
+//!
+//! Older track is of 18 m rails bolted end to end with a gap for the summer in every joint, and the same noon leaves it where it lies: its rails grow into their gaps. Where the
+//! gaps were left shut, as on track laid on a hot day by eye, it is no better than welded. In the frost the gaps stand as wide as the bolts let them, and the wagon clatters over them.
 
 use kn_align::Piece;
 use kn_couple_traction::Welded;
 use kn_math::DVec3;
 use kn_physics::{BodyId, Settings, World};
-use kn_rail::buckle::{Ballast, Track, push};
+use kn_rail::buckle::{Ballast, Fish, Track, push};
 use kn_rail::creep::Railhead;
-use kn_rail_network::{EdgeEnd, End, Network, Side};
+use kn_rail_network::{EdgeEnd, End, Joints, Network, Side};
 use kn_units::{DeltaKelvin, Meters, Newtons, NewtonsPerMeter, Seconds};
 
 use super::stock::{Stock, level};
@@ -34,6 +37,9 @@ const CHANGES: f64 = 2.0;
 /// Where the weld with a flaw is, m along the welded length, and how much of what a sound one does it bears: a crack through
 /// most of its foot.
 const FLAW: (f64, f64) = (60.0, 0.15);
+/// A bolted rail's length and where the first joint lies, m; how far a joint has sagged, and over what run, m (ordinary old track's).
+const RAIL: [f64; 2] = [18.0, 9.3];
+const SAGS: [f64; 2] = [0.002, 0.9];
 /// How long it goes on once a wheel is off, s.
 const AFTER: f64 = 4.0;
 
@@ -75,6 +81,30 @@ impl Season {
     }
 }
 
+/// How its rails meet.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Ends {
+    /// Welded from end to end.
+    #[default]
+    Welded,
+    /// Bolted, with a 6 mm gap in every joint as cool as they were laid.
+    Bolted,
+    /// Bolted, with no gap left.
+    Shut,
+}
+
+impl Ends {
+    /// The next one round.
+    #[must_use]
+    pub const fn next(self) -> Self {
+        match self {
+            Self::Welded => Self::Bolted,
+            Self::Bolted => Self::Shut,
+            Self::Shut => Self::Welded,
+        }
+    }
+}
+
 /// What it shows.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Reading {
@@ -90,6 +120,10 @@ pub struct Reading {
     pub aside: f64,
     /// How wide the broken rail gapes, m.
     pub gap: f64,
+    /// How wide its widest joint stands, m, where its rails are bolted.
+    pub joint: Option<f64>,
+    /// The hardest blow a wheel has struck a joint or a break with, m/s, since it was built.
+    pub blow: f64,
     /// How many of its wheelsets have derailed.
     pub derailed: usize,
 }
@@ -100,7 +134,9 @@ pub struct Sunny {
     welded: Welded,
     season: Season,
     tamped: bool,
+    ends: Ends,
     warmer: f64,
+    blow: f64,
     /// Which way it is hauled, and how far along the whole track it is.
     way: f64,
     gone: f64,
@@ -109,9 +145,10 @@ pub struct Sunny {
 }
 
 impl Sunny {
-    /// The wagon before the welded length, rolling, its rails as cool as they were laid, on ballast `tamped` lately or settled. `None` if it cannot be built.
+    /// The wagon before the welded length, rolling, its rails as cool as they were laid, on ballast `tamped` lately or settled, and
+    /// joined as `ends` has it. `None` if it cannot be built.
     #[must_use]
-    pub fn new(season: Season, tamped: bool) -> Option<Self> {
+    pub fn new(season: Season, tamped: bool, ends: Ends) -> Option<Self> {
         let table = table()?;
         let mut network = Network::new();
         let (mut x, mut edges) = (0.0, Vec::new());
@@ -135,13 +172,34 @@ impl Sunny {
             Meters::new(if x.abs() < 1.0 { out * (1.0 - x * x) * (1.0 - x * x) } else { 0.0 })
         };
         let mut welded = Welded::new(&mut network, middle, track, line)?;
-        welded.flaw(Meters::new(FLAW.0), Side::Inner, track.weld * FLAW.1);
+        if ends == Ends::Welded {
+            welded.flaw(Meters::new(FLAW.0), Side::Inner, track.weld * FLAW.1);
+        } else {
+            let ([every, first], [dip, run]) = (RAIL.map(Meters::new), SAGS.map(Meters::new));
+            let joints = Joints { first, every, stagger: Meters::ZERO, dip, run };
+            let laid = if ends == Ends::Shut { Meters::ZERO } else { Fish::FOUR.laid };
+            if !welded.fish(&mut network, joints, Fish { laid, ..Fish::FOUR }) {
+                return None;
+            }
+        }
         let mut world = World::new(Settings::default());
         let lift = table.at(Meters::new(0.0)).lift.value();
         let laid = Laid { network: &network, edge: first, mid: TURNS, speed: SPEED, lift };
         let wagon = add(&mut world, &Y25, &laid)?;
         let stock = Stock::new(world, network, table, vec![wagon]);
-        Some(Self { stock, welded, season, tamped, warmer: 0.0, way: 1.0, gone: TURNS, passes: 0, down: 0.0 })
+        Some(Self {
+            stock,
+            welded,
+            season,
+            tamped,
+            ends,
+            warmer: 0.0,
+            blow: 0.0,
+            way: 1.0,
+            gone: TURNS,
+            passes: 0,
+            down: 0.0,
+        })
     }
 
     /// The weather.
@@ -154,6 +212,12 @@ impl Sunny {
     #[must_use]
     pub const fn tamped(&self) -> bool {
         self.tamped
+    }
+
+    /// How its rails meet.
+    #[must_use]
+    pub const fn ends(&self) -> Ends {
+        self.ends
     }
 
     /// Changes the weather; the rails follow.
@@ -183,6 +247,7 @@ impl Sunny {
         self.welded.warm(DeltaKelvin::new(self.warmer));
         let _ = self.stock.step(|_| Railhead::Dry.adhesion());
         let sets = self.stock.vehicles.iter().flat_map(|v| &v.sets);
+        self.blow = sets.clone().flat_map(|s| s.blows()).map(|b| b.value()).fold(self.blow, f64::max);
         self.welded.step(&mut self.stock.network, sets, Seconds::new(dt));
         self.down > AFTER
     }
@@ -207,6 +272,8 @@ impl Sunny {
             push: [-pulls.iter().sum::<f64>(), push(&panel.track, DeltaKelvin::new(self.warmer)).value()],
             aside: panel.furthest().0.value(),
             gap: gaps.fold(0.0, f64::max),
+            joint: panel.joints().map(|(_, _, gap)| gap.value()).reduce(f64::max),
+            blow: self.blow,
             derailed: self.stock.derailed(),
         }
     }

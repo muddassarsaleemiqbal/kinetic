@@ -3,11 +3,11 @@
 //!
 //! Call [`Welded::warm`] with how much warmer its rails are than they were laid (`kn_couple_weather::Rails::at` has the temperature of a rail in the weather), and
 //! [`Welded::step`] after the wheelsets' [`Wheelset::finish`]. The network's rails are then where the track is ([`Network::slew`]) and stand open
-//! where one has broken ([`Network::part`]), and the wheels run on them so.
+//! where one has broken ([`Network::part`]), and the wheels run on them so. Rails bolted end to end ([`Welded::fish`]) grow into their joints' gaps first.
 
 use kn_math::DVec3;
-use kn_rail::buckle::{Load, Panel, Track};
-use kn_rail_network::{Edge, EdgeId, Network, Side};
+use kn_rail::buckle::{Fish, Load, Panel, Track};
+use kn_rail_network::{Edge, EdgeId, Joints, Network, Side};
 use kn_units::{DeltaKelvin, Meters, Newtons, Seconds};
 
 use super::wheelset::Wheelset;
@@ -55,6 +55,32 @@ impl Welded {
         self.panel.flaw(at, usize::from(side == Side::Outer), load);
     }
 
+    /// Its rails are not welded but bolted end to end with `fish` at every one of `joints`, which dip as the network's do
+    /// ([`Network::joint`]). False where they do not lie out a rail's length apart.
+    pub fn fish(&mut self, network: &mut Network, joints: Joints, fish: Fish) -> bool {
+        let every = joints.every.value();
+        if every.is_nan() || every < kn_rail::buckle::SPACING || !network.joint(self.edge, joints) {
+            return false;
+        }
+        let long = self.panel.length().value();
+        for (rail, shift) in [0.0, joints.stagger.value()].into_iter().enumerate() {
+            let mut at = (joints.first.value() + shift).rem_euclid(every);
+            while at < long {
+                self.panel.fish(Meters::new(at), rail, fish);
+                at += every;
+            }
+        }
+        self.open(network);
+        true
+    }
+
+    /// Sets the network's rails as wide apart as its joints and its breaks stand.
+    fn open(&self, network: &mut Network) {
+        for (at, rail, gap) in self.panel.joints().chain(self.panel.gaps()) {
+            network.part(self.edge, (if rail == 0 { Side::Inner } else { Side::Outer }, at), gap, WHEEL);
+        }
+    }
+
     /// The track itself.
     #[must_use]
     pub const fn panel(&self) -> &Panel {
@@ -78,9 +104,7 @@ impl Welded {
         let lies = self.panel.asides().zip(before).enumerate();
         let own: Vec<Meters> = lies.map(|(i, (at, was))| shown(i) + (at - was)).collect();
         network.slew(self.edge, own.into_iter());
-        for (at, rail, gap) in self.panel.gaps() {
-            network.part(self.edge, (if rail == 0 { Side::Inner } else { Side::Outer }, at), gap, WHEEL);
-        }
+        self.open(network);
     }
 }
 

@@ -16,19 +16,25 @@
 //! - a train's weight adds the friction of the sleepers' undersides and its uplift takes the track's own away, and the ballast holds as much
 //!   stiffer or softer (the report's holds all it can from the first movement on);
 //! - along the track the ballast gives as a spring and slips past its limit;
-//! - a rail breaks where its pull passes what its weld bears, and its ends draw apart.
+//! - a rail breaks where its pull passes what its weld bears, and its ends draw apart;
+//! - in a fishplated joint ([`Fish`], §1101) the ends slide in the plates' grip, until the gap is shut and they push, or as wide as the bolts let it and they
+//!   pull.
 //!
 //! Both rails and the ballast beyond a panel's ends are taken as held there, as they are in the middle of a long welded length.
 
 mod band;
+mod fish;
 #[cfg(test)]
 mod tests;
+
+pub use fish::Fish;
 
 use kn_units::{DeltaKelvin, KilogramsPerMeter, Meters, Newtons, NewtonsPerMeter, Pascals, Seconds, SquareMeters};
 use libm::{cos, exp, fabs, pow, sin};
 use serde::{Deserialize, Serialize};
 
 use band::Band;
+use fish::Fished;
 
 /// The sleepers' spacing, m, and so the panel's nodes': 600 mm, as the fastenings' (`kn_rail_network::Bed`).
 pub const SPACING: f64 = 0.6;
@@ -156,6 +162,22 @@ struct Span {
     welds: [Option<f64>; 2],
     /// Each rail's pull, N.
     pull: [f64; 2],
+    /// Each rail's joint in it, if it has one.
+    fish: [Option<Fished>; 2],
+}
+
+impl Span {
+    /// What rail `r`, `stiff`, pulls with, stretched by `stretched` more than its warmth has it, N, how much more for each unit of stretch, and how its joint
+    /// then stands.
+    fn pulls(&self, r: usize, (stretched, stiff): (f64, f64)) -> (f64, f64, Option<Fished>) {
+        match self.fish.get(r).copied().flatten() {
+            Some(joint) => {
+                let (pull, gives, joint) = joint.pulls(stretched * SPACING, stiff / SPACING);
+                (pull, gives * SPACING, Some(joint))
+            }
+            None => (stiff * stretched, stiff, None),
+        }
+    }
 }
 
 /// A length of welded track, from one held end to the other.
@@ -193,6 +215,7 @@ impl Panel {
             curvature: curvature(Meters::new(station(i) + 0.5 * SPACING)),
             welds: [Some(track.weld.value()); 2],
             pull: [0.0; 2],
+            fish: [None; 2],
         };
         Self { track, nodes: (0..=spans).map(node).collect(), spans: (0..spans).map(span).collect() }
     }
@@ -210,6 +233,15 @@ impl Panel {
             && weld.is_some()
         {
             *weld = Some(load.value());
+        }
+    }
+
+    /// One rail at `at`, the inner or the outer, is not welded but joined by `fish`.
+    pub fn fish(&mut self, at: Meters, rail: usize, fish: Fish) {
+        if let Some(span) = self.spans.get_mut(index(at.value() / SPACING))
+            && let (Some(joint), Some(weld)) = (span.fish.get_mut(rail), span.welds.get_mut(rail))
+        {
+            (*joint, *weld) = (Some(Fished::new(fish)), Some(fish.bolts.value()));
         }
     }
 
@@ -236,6 +268,16 @@ impl Panel {
     #[must_use]
     pub fn pull(&self, at: Meters) -> [Newtons; 2] {
         self.spans.get(index(at.value() / SPACING)).map_or([Newtons::ZERO; 2], |s| s.pull.map(Newtons::new))
+    }
+
+    /// Its joints' gaps: where, which rail, how wide. One whose bolts have sheared is a broken rail ([`Self::gaps`]).
+    pub fn joints(&self) -> impl Iterator<Item = (Meters, usize, Meters)> + '_ {
+        self.spans.iter().enumerate().flat_map(|(i, span)| {
+            let whole = span.fish.iter().zip(&span.welds).enumerate().filter(|(_, (_, weld))| weld.is_some());
+            whole.filter_map(move |(r, (joint, _))| {
+                Some((Meters::new(station(i) + 0.5 * SPACING), r, Meters::new(joint.as_ref()?.gap())))
+            })
+        })
     }
 
     /// The gaps its broken rails stand open by: where, which rail, how wide.
@@ -360,8 +402,8 @@ impl Panel {
         for (i, (span, (a, b))) in self.spans.iter().zip(self.nodes.iter().zip(self.nodes.iter().skip(1))).enumerate() {
             let tilt = (b.laid + b.moved[2] - a.laid - a.moved[2]) / SPACING;
             for r in 0..2 {
-                let mut pull = stiff * (Self::stretch(span, r, (a, b)) - GROWS * span.warmer);
-                let mut gives = stiff;
+                let (mut pull, mut gives, _) =
+                    span.pulls(r, (Self::stretch(span, r, (a, b)) - GROWS * span.warmer, stiff));
                 if pull > 0.0 && span.welds.get(r).is_some_and(Option::is_none) {
                     (pull, gives) = (0.0, 0.0);
                 }
@@ -452,14 +494,18 @@ impl Panel {
             }
         }
         let stiff = STEEL * self.track.area.value();
-        let pulls: Vec<[f64; 2]> = self
+        let pulls: Vec<[_; 2]> = self
             .spans
             .iter()
             .zip(self.nodes.iter().zip(self.nodes.iter().skip(1)))
-            .map(|(span, (a, b))| [0, 1].map(|r| stiff * (Self::stretch(span, r, (a, b)) - GROWS * span.warmer)))
+            .map(|(span, (a, b))| {
+                [0, 1].map(|r| span.pulls(r, (Self::stretch(span, r, (a, b)) - GROWS * span.warmer, stiff)))
+            })
             .collect();
         for (span, pulls) in self.spans.iter_mut().zip(pulls) {
-            for ((weld, slot), pull) in span.welds.iter_mut().zip(&mut span.pull).zip(pulls) {
+            let rails = span.welds.iter_mut().zip(&mut span.pull).zip(&mut span.fish);
+            for (((weld, slot), joint), (pull, _, now)) in rails.zip(pulls) {
+                *joint = now;
                 if weld.is_some_and(|bears| pull > bears) {
                     *weld = None;
                 }

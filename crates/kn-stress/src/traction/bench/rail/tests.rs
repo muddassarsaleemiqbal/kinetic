@@ -1,7 +1,7 @@
 //! The four stations against hand figures: Klingel's wavelength, the films' friction, Nadal's limit and the parted
 //! bogies.
 
-use super::{Climb, Leaves, Load, Ride, Riding, Rode, Season, Siding, Sleepers, Sunny, Sway, Tread, Turnout};
+use super::{Climb, Ends, Leaves, Load, Ride, Riding, Rode, Season, Siding, Sleepers, Sunny, Sway, Tread, Turnout};
 use crate::traction::train::profile::RADIUS;
 use kn_rail::buckle::{Ballast, Track, gape};
 use kn_rail::creep::Railhead;
@@ -378,7 +378,7 @@ fn a_hot_track_kinks_under_a_wagon_and_a_cold_one_breaks() {
         [(Season::Summer, false, 3), (Season::Summer, true, 4), (Season::Heat, true, 4), (Season::Frost, false, 2)];
     let runs = cases.map(|(season, tamped, passes)| {
         std::thread::spawn(move || {
-            let mut s = Sunny::new(season, tamped).unwrap();
+            let mut s = Sunny::new(season, tamped, Ends::Welded).unwrap();
             let mut gone = vec![0.0];
             loop {
                 let over = s.step();
@@ -402,4 +402,31 @@ fn a_hot_track_kinks_under_a_wagon_and_a_cold_one_breaks() {
     let hand = gape(&track, DeltaKelvin::new(45.0)).value();
     println!("{hand}");
     assert!(breaks.derailed == 0 && (1.0..1.4).contains(&(breaks.gap / hand)), "{breaks:?}, {hand} by hand");
+}
+
+/// The same track of bolted 18 m rails on the same loose ballast. At a summer's noon its rails have grown into their gaps and it lies as it was laid, where the welded one was
+/// dragged off its line; with no gaps left it goes as the welded one went. In the frost no rail breaks: the joints stand at the 13 mm their bolts let them, and the wheels
+/// strike them harder than in the summer.
+#[test]
+fn a_bolted_track_lies_still_in_the_sun_until_its_gaps_are_shut() {
+    let cases = [(Season::Summer, Ends::Bolted, 4), (Season::Summer, Ends::Shut, 4), (Season::Frost, Ends::Bolted, 2)];
+    let runs = cases.map(|(season, ends, passes)| {
+        std::thread::spawn(move || {
+            let mut s = Sunny::new(season, true, ends).unwrap();
+            loop {
+                let over = s.step();
+                let r = s.reading();
+                if over || r.passes == passes {
+                    return r;
+                }
+            }
+        })
+    });
+    let [lies, goes, clatters] = runs.map(|r| r.join().unwrap());
+    println!("{lies:?}\n{goes:?}\n{clatters:?}");
+    assert!(lies.derailed == 0 && lies.aside < 0.01 && lies.push[0] < 0.3 * lies.push[1], "{lies:?}");
+    assert!(lies.joint.unwrap() < 0.002, "{lies:?}");
+    assert!(goes.derailed > 0 && goes.joint.unwrap() < 1e-3, "{goes:?}");
+    assert!(clatters.derailed == 0 && clatters.gap == 0.0, "{clatters:?}");
+    assert!((clatters.joint.unwrap() - 0.013).abs() < 1e-6 && clatters.blow > 1.1 * lies.blow, "{clatters:?}");
 }
