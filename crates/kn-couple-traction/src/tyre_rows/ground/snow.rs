@@ -121,7 +121,7 @@ mod tests {
     }
 
     /// The same tyre at 1 m/s over trodden snow, its engine turning it 2 m/s faster than it rolls: 2 m of tread pass over
-    /// each metre with the friction `F` it slides with, 0.8 to 1 of snow's 0.40 of its load, `2 F / b` on a square metre, and `1 − e^(−2 F / b G)`
+    /// each metre with the friction `F` it slides with, 0.8 to 1 of an all-season tyre's 0.35 on snow of its load, `2 F / b` on a square metre, and `1 − e^(−2 F / b G)`
     /// of the snow is ice behind it.
     /// Rolled freely over the snow it leaves hardly any.
     #[test]
@@ -146,7 +146,7 @@ mod tests {
         let b = tyre.tyre().size().tread.value();
         let slid = 3.0 / 0.4 * tyre.tyre().size().free.value() - 1.0;
         let held = tyre.tyre().state.force[0].abs();
-        assert!((0.8..1.0).contains(&(held / (0.4 * LOAD))), "{held} N");
+        assert!((0.8..1.0).contains(&(held / (0.35 * LOAD))), "{held} N");
         let want = 1.0 - libm::exp(-held * slid / (b * GLAZES));
         println!("{ice:.3} of it ice for {want:.3}, slid {slid:.2}");
         assert!((ice / want - 1.0).abs() < 0.1, "{ice} against {want}");

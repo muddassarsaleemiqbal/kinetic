@@ -3,6 +3,7 @@
 mod brake;
 mod centre_joint;
 mod flange;
+mod flex;
 mod hose;
 mod judder;
 mod nuts;

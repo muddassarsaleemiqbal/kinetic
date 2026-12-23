@@ -15,11 +15,11 @@ use super::network::{CheckRail, Crossing, EdgeEnd, End, Network, Side, SwitchId}
 
 /// How far a check rail holds the flangeway either side of the gap, and how far its ends flare beyond that, m: choices of
 /// this design, a rail some 5 m long.
-const HOLDS: f64 = 1.0;
-const FLARES: f64 = 1.5;
+pub(super) const HOLDS: f64 = 1.0;
+pub(super) const FLARES: f64 = 1.5;
 /// The slope of a tread: the wing rail carries a wheel ever further out on it, by the flangeway in all, before the nose
 /// takes it, and so lets it down by the flangeway times this.
-const CONE: f64 = 1.0 / 40.0;
+pub(super) const CONE: f64 = 1.0 / 40.0;
 /// The step the routes are followed in, m.
 const PITCH: f64 = 0.5;
 /// Halvings of a step, and Newton's steps to the nearest point of the other route.
@@ -34,12 +34,12 @@ fn station(edge: &Edge, end: End, s: f64) -> Meters {
     }
 }
 
-fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
+pub(super) fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
     a.iter().zip(b).map(|(a, b)| a * b).sum()
 }
 
 /// From `a` to `b`, m.
-fn between(a: &Frame, b: &Frame) -> [f64; 3] {
+pub(super) fn between(a: &Frame, b: &Frame) -> [f64; 3] {
     let ([ax, ay, az], [bx, by, bz]) = (a.position, b.position);
     [bx - ax, by - ay, bz - az].map(Meters::value)
 }
@@ -121,7 +121,18 @@ impl Network {
             let past = HOLDS + FLARES;
             let (from, to) = span(along - throat - past, along + past);
             let flare = Meters::new(FLARES);
-            (gap, CheckRail { edge: end.edge, from, to, side: whole, gap: Meters::new(flangeway), flare })
+            (
+                gap,
+                CheckRail {
+                    edge: end.edge,
+                    from,
+                    to,
+                    side: whole,
+                    gap: Meters::new(flangeway),
+                    flare,
+                    square: [false; 2],
+                },
+            )
         };
         let ([p, q], [first, second], [one, two]) = (ends, nose.along, sides);
         Some([lay(p, a, first, one), lay(q, b, second, two)])

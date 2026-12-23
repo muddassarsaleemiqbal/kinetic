@@ -21,6 +21,14 @@ pub enum Look {
     Stump,
 }
 
+impl Look {
+    /// Whether it is a part of its crown, which its body has only the weight of.
+    #[must_use]
+    pub const fn is_crown(self) -> bool {
+        matches!(self, Self::Crown)
+    }
+}
+
 /// The pose `of` in axes that stand at `at`.
 pub(crate) fn onto(at: Pose, of: &Pose) -> Pose {
     Pose::new(at.transform_point(of.position), at.rotation * of.rotation)

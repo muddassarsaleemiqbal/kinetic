@@ -545,6 +545,12 @@ Real ground holds rocks and roots, and a bucket meets them as hard contacts (pla
   (for example Coutts, "Components of tree stability in Sitka spruce on peaty gley soil", *Forestry* 59(2), 1986;
   values to be verified from the paper). A pushed tree uproots when the overturning moment passes that resistance; its
   plate lifts out with its soil (ledger-exact) and leaves a hole.
+  *As built* (`decisions.md` §1207): `kn_tree::Plate` is how far and how deep a plate reaches, from those measured; once a tree's roots are
+  past their most it goes over the edge of it, and `kn_couple_terrain::Uprooted` takes the bowl out of the ground and hangs it on the
+  butt as a body. Bench 8's winch pulls one over.
+- **Roots.** *As built* (`decisions.md` §1206): a stump's main roots run out from it (`kn_tree::laterals`); a bucket's lip that runs into one drags it
+  until it parts, and is held back by it as a cable is in soil (`kn_terrain_tool::Snag`, `kn_couple_terrain::Rooted`). Bench 8's trench
+  passes three stumps.
 
 ### 3.10 Hillsides that slide
 
@@ -634,6 +640,8 @@ rakes), so the tests cover edge minima.
   the tip's depth (`kn_terrain_tool::tip`; teeth that wear, `kn_couple_terrain::Teeth`).
 - **Sloped ground ahead.** Where the bank ahead is not level, as on a trench face, use the sloped-surface form of the
   FEE (Wagner 2025, arXiv 2505.19330, derives it for a blade in sloped terrain; verify the derivation before use).
+  *As built* (`decisions.md` §1202): `Tool::slope`, the wedge's own triangle under sloping ground, read off the cells ahead for
+  buckets and blades.
 
 ### 4.2 Tool-specific mechanics
 
@@ -766,6 +774,8 @@ rakes), so the tests cover edge minima.
     `θ_stop`, 2–5° apart. Relaxation starts a cell only above `θ_start` and moves it down to `θ_stop`.
   - **Clods:** excavated firm clay stands at 45–60°+ as interlocking clods. Loose cohesive soil keeps a clod-cohesion
     term, decaying with handling and moisture, instead of zero cohesion.
+    *Decided otherwise* (`decisions.md` §1209): loose clay lies at 40° in its own moisture and flatter as it is wetted; there is no
+    account of its handling.
 - **Cadence:** Runs at **60 Hz** (every 4th fixed 240 Hz step, strictly step-indexed — never frame-rate dependent),
   **2 passes per tick**.
 - **Cut-wall caving (Culmann planar wedge):** Runs at 60 Hz on patches whose `bank` changed, whose moisture rose
@@ -806,6 +816,7 @@ the guidance is **player-built** from sensors, computers and hydraulics. Terrain
   staff, a GNSS rover), never from this query.
 - **Production tracking** comes from the ledger exactly: bank cubic metres cut (bank units), loose cubic metres moved,
   compacted cubic metres placed (fill layer), and tonnes, so swell and compaction show honestly.
+  *As built* (`decisions.md` §1208): `World::worked` and `kn_terrain_world::Design`, in the terrain lab's panel.
 - The guidance **parts** (GNSS and laser receivers, tilt and angle sensors) belong to the computer hardware design
   (`computers-hardware.md`), which must list them; this design only fixes the data they read.
 

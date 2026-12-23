@@ -12,6 +12,9 @@
 //! **What still breaks it.** The turn its outer fibre ruptures at, or the stress of its axial force, torsion and shear
 //! past its ultimate, which no turning relieves. Its bending alone does not: a hinge takes at most `W_pl f_u`.
 //!
+//! **One that nothing holds sideways tips** ([`World::set_joint_ductility`], [`World::set_joint_unheld`]): it rolls over at a share of its plastic moment and its hinge is its weak axis, rolled, so what hangs from it goes
+//! aside as it goes down.
+//!
 //! **Which.** One member a load path yields in a step, the most loaded for its plastic moment, as one breaks
 //! (`breaks.rs`): the rest of the path is solved again with it turning. A member closing a loop does not yield (its load
 //! is a share the rigid solve cannot tell: `shares.rs`); it breaks as before.
@@ -19,7 +22,7 @@
 use kn_articulation::{JointEntry, JointPlace, JointPos};
 use kn_body::{Pose, Sv};
 use kn_math::{DQuat, DVec3};
-use kn_structure::{Bent, Ductility, JointLoad, Member};
+use kn_structure::{Bends, Bent, Ductility, JointLoad, Member, Unheld};
 
 use super::{JointId, World};
 use crate::{JointFriction, JointKind};
@@ -69,9 +72,7 @@ impl Yielding {
         if self.hinge.is_some() || j.place == JointPlace::Loop {
             return None;
         }
-        let axis = Bent::turns_about(&j.load)?;
-        let hold = self.bent.yields_at(member, axis, j.load.force.x).value();
-        Some(if hold > 0.0 { j.load.bending().value() / hold } else { f64::INFINITY })
+        self.bent.bends(member, &j.load).map(|b| b.past)
     }
 }
 
@@ -105,6 +106,22 @@ impl World {
             (None, _) => {
                 self.fix_again(ji);
                 self.yielding.remove(&ji);
+            }
+        }
+        true
+    }
+
+    /// Says how far the tough member `joint` holds runs with nothing to hold it sideways: bent about its strong axis it then tips over, and turns on its weak one, well before its plastic moment
+    /// (`kn_structure`, `plastic/tipping.rs`). `None` holds it all along, as [`World::set_joint_ductility`] leaves it. Returns `false`, changing nothing, for a joint with no tough
+    /// member or a length or shape that is not above nothing; the refusal is counted ([`World::refused`]).
+    pub fn set_joint_unheld(&mut self, joint: JointId, unheld: Option<Unheld>) -> bool {
+        let ji = self.joint_at(joint);
+        let fits = unheld.is_none_or(|u| u.length.value() > 0.0 && u.shape > 0.0 && u.shape.is_finite());
+        match self.yielding.get_mut(&ji) {
+            Some(y) if fits => y.bent.unheld = unheld,
+            _ => {
+                self.refused += 1;
+                return false;
             }
         }
         true
@@ -162,8 +179,10 @@ impl World {
     pub(super) fn yield_member(&mut self, ji: usize) {
         let Some((j, y)) = self.joints.get(ji).zip(self.yielding.get(&ji).copied()) else { return };
         let (load, desc) = (j.load, j.desc);
-        let (None, Some(member), Some(axis)) = (y.hinge, desc.member, Bent::turns_about(&load)) else { return };
-        let hold = y.bent.yields_at(&member, axis, load.force.x);
+        let (None, Some(member)) = (y.hinge, desc.member) else { return };
+        let Some(Bends { axis, roll, .. }) = y.bent.bends(&member, &load) else { return };
+        let bent = Bent { roll, ..y.bent };
+        let hold = bent.yields_at(&member, axis, load.force.x);
         let frame = DQuat::from_rotation_arc(DVec3::X, axis);
         let hinged = kn_articulation::JointDesc {
             kind: JointKind::Hinge { limits: None },
@@ -176,7 +195,7 @@ impl World {
         self.let_part(ji, |world| world.remake_joint(ji, hinged, JointPos::Angle(0.0)));
         self.turn_load(ji, frame.inverse());
         self.wake_joint(ji);
-        self.yielding.insert(ji, Yielding { bent: y.bent, hinge: Some(turning) });
+        self.yielding.insert(ji, Yielding { bent, hinge: Some(turning) });
     }
 
     /// Follows every member turning on its hinge through the step just solved: its turn and the work it took, its moment

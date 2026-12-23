@@ -17,7 +17,7 @@
 use kn_math::DVec3;
 use kn_physics::{ExternalKind, RowSide, World};
 use kn_rail::table::ContactTable;
-use kn_rail_network::Side;
+use kn_rail_network::{CheckRail, Side};
 
 use super::wheelset::{IDLE_NORMAL, Rails, Wheelset};
 
@@ -72,9 +72,16 @@ impl Wheelset {
         })
     }
 
-    /// The side (a sign) of the running rail broken by a crossing's gap under the wheelset, if any.
-    pub(super) fn gap_side(&self, rails: &Rails<'_>) -> Option<f64> {
-        rails.network.crossings_at(self.cursor.edge, self.cursor.station).next().map(|c| sign(c.side))
+    /// The sides (signs) of the running rails broken by a crossing's gap under the wheelset: both in the middle of a diamond.
+    pub(super) fn gap_sides(&self, rails: &Rails<'_>) -> impl Iterator<Item = f64> + use<> {
+        let broken = [Side::Inner, Side::Outer].map(|side| {
+            rails
+                .network
+                .crossings_at(self.cursor.edge, self.cursor.station)
+                .any(|c| c.side == side)
+                .then(|| sign(side))
+        });
+        broken.into_iter().flatten()
     }
 
     /// Whether the wheelset, at `shift` along the track's lateral, has its wheel on `side` (a sign) past the nose's
@@ -83,7 +90,7 @@ impl Wheelset {
         side * shift > flange_shift(table, side) - (self.back_to_back - BACK_TO_BACK) / 2.0
     }
 
-    /// Sets the check rail's row for the coming step: the first check rail along the track here, on the back of its
+    /// Sets the check rail's row for the coming step: of the check rails along the track here the one it is nearest to, on the back of its
     /// rail's wheel's flange, a wheel's rolling radius `radius` below the axle; idle with none. False where the world
     /// refused the row.
     pub(super) fn set_check(
@@ -93,13 +100,16 @@ impl Wheelset {
         (centre, track): (DVec3, &Track),
         radius: f64,
     ) -> bool {
-        let check = rails.network.checks_at(self.cursor.edge, self.cursor.station).next();
-        let Some(check) = check else { return world.set_external_row(self.check, IDLE_NORMAL) };
-        let s = sign(check.side);
         let shift = (centre - track.point).dot(track.lateral);
-        // The most the wheelset may shift away from the check rail's side, and what it has left of that.
-        let most = check.gap_at(self.cursor.station).value() - (track.gauge - self.back_to_back) / 2.0;
-        let gap = most + s * shift;
+        // The most the wheelset may shift away from a check rail's side, and what it has left of that.
+        let left = |check: &CheckRail| {
+            let most = check.gap_at(self.cursor.station).value() - (track.gauge - self.back_to_back) / 2.0;
+            (most + sign(check.side) * shift, sign(check.side))
+        };
+        let checks = rails.network.checks_at(self.cursor.edge, self.cursor.station).map(left);
+        let Some((gap, s)) = checks.min_by(|a, b| a.0.total_cmp(&b.0)) else {
+            return world.set_external_row(self.check, IDLE_NORMAL);
+        };
         let push = track.lateral * s;
         let back = track.lateral * (s * self.back_to_back / 2.0) - track.up * radius;
         let side = [RowSide::Body { body: self.axle.body, force: push, point: centre, moment: back.cross(push) }];

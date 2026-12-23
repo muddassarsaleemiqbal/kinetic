@@ -13,6 +13,7 @@ use kn_tyre::brush::Savkoor;
 use kn_tyre::gas::Edge;
 use kn_tyre::patch::half_length;
 use kn_tyre::road::{mud_grip, road_grip};
+use kn_tyre::season::Shod;
 use kn_tyre::size::Generated;
 use kn_tyre::soft::Lugs;
 use kn_tyre::thermal::Tread;
@@ -479,6 +480,7 @@ impl GroundTyre {
                 found.ice_film,
                 (found.snow_depth, found.snow_glaze),
                 found.texture.macro_depth,
+                self.tyre.life().map_or_else(Shod::default, Life::shod),
             )
     }
 

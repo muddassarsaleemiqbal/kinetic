@@ -21,6 +21,7 @@ pub mod patch;
 mod reference;
 pub mod relax;
 pub mod road;
+pub mod season;
 pub mod size;
 pub mod soft;
 pub mod thermal;

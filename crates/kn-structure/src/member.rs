@@ -12,6 +12,7 @@ use kn_units::{Meters, MetersToFourth, NewtonMeters, Newtons, Pascals, SquareMet
 
 use kn_body::Material;
 
+pub(crate) mod folded;
 pub(crate) mod steel;
 
 /// A member's cross-section, normal to its long (local x) axis.
@@ -55,6 +56,38 @@ pub enum Section {
         /// Size along local z.
         width: Meters,
         /// Its wall thickness.
+        wall: Meters,
+    },
+    /// A channel: its web along local y, its flanges both to `+z` of it, so it is strong bent about z. The joint holds it at its centroid, and a push across it that does not pass
+    /// through its shear centre, behind its web, twists it (`thin.rs`).
+    Channel {
+        /// Its depth over its flanges.
+        depth: Meters,
+        /// Its flanges' width over its web.
+        width: Meters,
+        /// Its web's thickness.
+        web: Meters,
+        /// Its flanges'.
+        flange: Meters,
+    },
+    /// An angle, its corner at the least of both: one leg along `+y`, the other along `+z`.
+    Angle {
+        /// Its leg along local y, over its corner.
+        high: Meters,
+        /// Its leg along local z.
+        wide: Meters,
+        /// Its thickness.
+        wall: Meters,
+    },
+    /// A hat pressed from sheet, open below: its crown at `+y` between two walls, a lip out to either side at their feet.
+    Hat {
+        /// Its depth along local y.
+        depth: Meters,
+        /// Its crown's width over its walls.
+        crown: Meters,
+        /// Each lip's width beside them.
+        lip: Meters,
+        /// Its sheet's thickness.
         wall: Meters,
     },
 }
@@ -148,6 +181,7 @@ impl Section {
                 pi * (d * d - di * di) / 4.0
             }
             Self::I { .. } | Self::Box { .. } => self.profile().map_or(0.0, |p| p.properties().area.value()),
+            Self::Channel { .. } | Self::Angle { .. } | Self::Hat { .. } => self.open().map_or(0.0, |o| o.area),
         })
     }
 
@@ -175,6 +209,7 @@ impl Section {
                 let p = p.properties();
                 [p.minor.second_moment.value(), p.major.second_moment.value()]
             }),
+            Self::Channel { .. } | Self::Angle { .. } | Self::Hat { .. } => self.open().map_or([0.0; 2], |o| o.about),
         };
         [MetersToFourth::new(iy), MetersToFourth::new(iz)]
     }
@@ -196,6 +231,7 @@ impl Section {
             }
             Self::Round { .. } | Self::Tube { .. } => iy + iz,
             Self::I { .. } | Self::Box { .. } => self.profile().map_or(0.0, |p| p.properties().torsion.value()),
+            Self::Channel { .. } | Self::Angle { .. } | Self::Hat { .. } => self.open().map_or(0.0, |o| o.torsion),
         })
     }
 
@@ -204,6 +240,9 @@ impl Section {
     pub fn stress(&self, load: &JointLoad, material: &Material) -> Stress {
         if let Some(p) = self.profile() {
             return steel::stress(&p, &p.properties(), load, material);
+        }
+        if let Some(o) = self.open() {
+            return folded::stress(&o, load, material);
         }
         let area = self.area().value();
         let [iy, iz] = self.second_moments().map(MetersToFourth::value);
@@ -228,7 +267,7 @@ impl Section {
                 let r = outer_diameter.value() / 2.0;
                 (kn_math::det::hypot(my, mz) * r / iy, t * r / (iy + iz), 2.0 * shear_force / area)
             }
-            Self::I { .. } | Self::Box { .. } => (0.0, 0.0, 0.0),
+            _ => (0.0, 0.0, 0.0),
         };
         let normal = axial.abs() + bending;
         let brittle = rankine(material, (axial, bending), (torsion, shear + torsion));

@@ -21,7 +21,7 @@ use kn_physics::{
 use kn_terrain::{Commit, Edit, Terrain, Weather};
 use kn_terrain_soil::{Ledger, SoilKind, ticks_in};
 use kn_terrain_tool::circular_discharge;
-use kn_terrain_world::{CellPos, MacroMap, Strata, World as Ground};
+use kn_terrain_world::{CellPos, Design, MacroMap, Strata, World as Ground};
 use kn_units::{CubicMeters, KilogramMetersSquared, Kilograms, Meters, MetersPerSecondSquared, Radians, SquareMeters};
 
 use super::{Machine, Site};
@@ -38,6 +38,8 @@ const SEGMENTS: u32 = 40;
 /// Each pass's depth, and the passes to bedrock in each lane (the last stops at it).
 const LEVEL: f64 = 0.3;
 const LEVELS: u32 = 9;
+/// Bedrock, which it is dug to, m.
+const FLOOR: f64 = -2.5;
 /// Lanes across the 2 m trench, one bucket wide each.
 const LANES: u32 = 2;
 /// The bucket's speed in the air and through the bank, m/s.
@@ -644,7 +646,7 @@ pub fn scene(k: u32) -> Site {
 /// Scene T1 at scale `k`, with what `more` puts beside it.
 pub(crate) fn scene_with(
     k: u32,
-    more: impl FnOnce(&mut World, &MacroMap) -> Option<[Box<dyn super::Machine>; 2]>,
+    more: impl FnOnce(&mut World, &MacroMap) -> Option<Vec<Box<dyn super::Machine>>>,
 ) -> Site {
     let mut world = World::new(Settings::default());
     let lines: Vec<f64> = (0..k.max(1)).map(|j| SPACING * f64::from(j)).collect();
@@ -657,7 +659,16 @@ pub(crate) fn scene_with(
         }
     }
     machines.extend(more(&mut world, &ground()).into_iter().flatten());
-    Site::new(world, terrain, Weather::default(), machines)
+    let site = Site::new(world, terrain, Weather::default(), machines);
+    site.to_design(design(&lines).filter(|_| k <= 1))
+}
+
+/// The trench along the first of `lines`, as it is to be dug: 2 m wide and 100 long, to bedrock.
+fn design(lines: &[f64]) -> Option<Design> {
+    let half = 0.5 * BUCKET.z * f64::from(LANES);
+    let corner = [0.0, lines.first()? - half].map(Meters::new);
+    let step = [SEGMENT * f64::from(SEGMENTS), 2.0 * half].map(Meters::new);
+    Design::new(corner, step, 2, vec![Meters::new(FLOOR); 4])
 }
 
 /// `n` as an `f64` (exact for the small counts here).

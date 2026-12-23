@@ -57,7 +57,9 @@ fn bench_two_takes_its_vehicles_through_their_tests() {
     let tow = [true, true, true, true];
     let speed = [true, false, false, false];
     let wet = [false, true, false, false];
-    let round = [speed, none, [false, true, true, true], none, none, none, none, wet, speed, tow];
+    let shod = [false, true, true, false];
+    let struck = [true, false, true, false];
+    let round = [speed, none, [false, true, true, true], none, none, none, none, wet, struck, shod, struck, tow];
     for (n, keys) in round.into_iter().enumerate() {
         lab.build();
         lab.frame();
@@ -100,6 +102,7 @@ fn bench_twos_articulated_truck_has_its_own_tests() {
         "round 50 m",
         "stop from 100",
         "20° slope",
+        "packed snow, summer tyres",
         "wet bend, its drive axle",
         "trailer's red line torn",
         "12.5 m circle",
@@ -198,6 +201,7 @@ fn bench_five_steps_through_its_stations_and_starts_a_finished_run_again() {
         Station::Climb,
         Station::Turnout,
         Station::Shunt,
+        Station::Diamond,
         Station::Ride,
         Station::Siding,
         Station::Weather,
@@ -215,7 +219,8 @@ fn bench_five_steps_through_its_stations_and_starts_a_finished_run_again() {
         let built = [Act::More, Act::Ground, Act::Sweep, Act::Wear].map(|a| lab.act(a));
         let (lone, rides) = (station == Station::Sway, station == Station::Ride);
         let hot = station == Station::Weather;
-        let worn = lone || rides || matches!(station, Station::Siding | Station::HotBox | Station::Road);
+        let worn =
+            lone || rides || matches!(station, Station::Diamond | Station::Siding | Station::HotBox | Station::Road);
         assert_eq!(built, [lone || rides, rides || hot || station == Station::Road, hot, worn]);
         assert!(lab.act(Act::Next));
     }

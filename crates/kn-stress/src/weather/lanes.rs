@@ -4,6 +4,7 @@
 //! −3 °C on a road's skin, as WTH-14 has it.
 
 use kn_tyre::road::road_grip;
+use kn_tyre::season::Shod;
 use kn_units::{JoulesPerSquareMeterKelvin, Kelvin, KilogramsPerSquareMeter, Meters, MetersPerSecond};
 use kn_weather_surface::ice::FREEZING;
 use kn_weather_surface::{Film, Road};
@@ -112,8 +113,8 @@ impl Lanes {
         let row = |laid: Laid| {
             let film = laid.film(&road);
             let ice = Meters::new(film.ice.value() / ICE);
-            let stop = Stop { from: MetersPerSecond::new(FROM), water: film.above(&road), ice, worn };
-            let grip = road_grip(stop.water, ice, (Meters::new(0.0), 0.0), road.texture);
+            let stop = Stop { from: MetersPerSecond::new(FROM), water: film.above(&road), ice, worn, frost: None };
+            let grip = road_grip(stop.water, ice, (Meters::new(0.0), 0.0), road.texture, Shod::default());
             Some(Row { laid, grip, car: Cars::new(Kind::Pickup, Test::Stop(stop))?, done: false })
         };
         Self { rows: Laid::ALL.into_iter().filter_map(row).collect(), worn }

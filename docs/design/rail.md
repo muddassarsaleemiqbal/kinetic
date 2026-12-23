@@ -372,6 +372,8 @@ record at a `TrackNode` linking one trunk edge (`Toe`) to two diverging edges (`
     (reported, `Wheelset::picked_nose`; the fall after it is the derailment's), and the check rail is a one-sided
     rigid row on the back of the other wheel's flange, holding the wheelset's shift towards the gap to
     `c − (G − B_b) / 2`.
+- **As built, the diamond** (`decisions.md` §1200): `Network::diamond` lays two tracks' crossing on the level where they meet, at any angle, straight or curved: four gaps on each, and check rails cut where the
+  other track's flangeways go through them.
 - **As built, the point machine** (`decisions.md` §742): `PointMachine`, on any motor of an electrical network, throws,
   locks and proves the blades; a stone stops them half way.
 - **As built, the blades** (`decisions.md` §640): from where the two routes' rails stand 104.5 mm apart, a rail's head and

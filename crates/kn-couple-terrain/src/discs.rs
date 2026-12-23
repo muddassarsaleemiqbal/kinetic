@@ -158,6 +158,7 @@ impl Discs {
         let tool = Tool {
             rake: Radians::new(core::f64::consts::FRAC_PI_2),
             depth: Meters::new(self.depth),
+            slope: Radians::new(0.0),
             width: self.disc.radius,
             crescents: true,
             unit_weight: PascalsPerMeter::new(density * world.settings().gravity.length()),

@@ -42,7 +42,7 @@ fn the_standard_fire_is_945_degrees_at_an_hour() {
 /// (1273⁴ − 293⁴) = 128 437 W/m² and rises 200 × 128 437 / (439.8 × 7850) = 7.44 K, within 0.5 %.
 #[test]
 fn a_member_heats_by_the_net_flux_on_its_surface() {
-    let mut member = Member { section_factor: 200.0, shadow: 1.0, temperature: celsius(20.0) };
+    let mut member = Member::new(super::Made::Steel, 200.0);
     let gas = Exposure::Gas(celsius(1000.0));
     member.heat(gas, Seconds::new(0.0), Seconds::new(1.0));
     let rise = member.temperature.to_celsius() - 20.0;
@@ -53,7 +53,7 @@ fn a_member_heats_by_the_net_flux_on_its_surface() {
 /// then keeps 0.625 of its yield strength or less; it never runs ahead of the gas.
 #[test]
 fn imp_07_an_unprotected_beam_passes_550_degrees_and_softens() {
-    let mut member = Member { section_factor: 200.0, shadow: 1.0, temperature: celsius(20.0) };
+    let mut member = Member::new(super::Made::Steel, 200.0);
     let dt = Seconds::new(2.0);
     let mut time = 0.0;
     while member.temperature.to_celsius() < 550.0 && time < 3600.0 {

@@ -34,6 +34,7 @@ fn across(checked: bool, back_to_back: f64) -> (bool, f64) {
             side: Side::Outer,
             gap,
             flare: Meters::new(0.0),
+            square: [false; 2],
         });
     }
     let mut w = placed(table(), (network, edge), (0.0, 0.0), SPEED, Railhead::Dry);

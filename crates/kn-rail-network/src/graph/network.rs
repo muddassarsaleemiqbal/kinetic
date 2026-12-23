@@ -124,6 +124,9 @@ pub struct CheckRail {
     /// How much of its length at either end flares away from the rail, wider by [`CheckRail::FLARED`] at its tip.
     #[serde(default)]
     pub flare: Meters,
+    /// Whether its first and its last end are cut square instead, where another track's flangeway goes through it.
+    #[serde(default)]
+    pub square: [bool; 2],
 }
 
 impl CheckRail {
@@ -134,7 +137,8 @@ impl CheckRail {
     /// The flangeway at `station`.
     #[must_use]
     pub fn gap_at(&self, station: Meters) -> Meters {
-        let end = (station - self.from).min(self.to - station).value().max(0.0);
+        let ends = [station - self.from, self.to - station].into_iter().zip(self.square);
+        let end = ends.filter(|(_, square)| !square).fold(f64::INFINITY, |e, (off, _)| e.min(off.value())).max(0.0);
         let flare = self.flare.value();
         let share = if end < flare { 1.0 - end / flare } else { 0.0 };
         self.gap + Self::FLARED * share

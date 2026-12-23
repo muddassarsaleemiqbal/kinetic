@@ -331,6 +331,8 @@ p_gauge = max(0, p_abs − p_atm)                           (p_atm = 101,325 Pa)
 - **Rim bottoming:** For deflection `δ > δ_rim = 0.80 · h_sidewall` (`0.65 · h_sidewall` for run-flat), the wheel rim
   contacts folded sidewalls with `K_rim = 2.5 MN/m` (passenger) to `12 MN/m` (OTR), rolling resistance `4×`, and peak
   grip dropping to `0.50` (and high impact forces feed directly into `wheel_rim` bending/fatigue!).
+- **Driven flat, as built** (`decisions.md` §1203): a run-flat tyre (`Generated::run_flat`) stands on its inserts and goes on until their heat has
+  spent them (`gas::runflat`), and a plain one's folded walls heat until their cords let go (`gas::folded`).
 
 ### 3.2 Leaks, punctures, sidewall cuts and bead unseating
 
@@ -383,6 +385,7 @@ C_g · dT_g/dt = G_cg (T_c − T_g) + G_gr (T_rim − T_g)
 - **Thermal grip multiplier `λ_T(T_s, T_c)`:** Evaluated on `T_eff = 0.7 T_s + 0.3 T_c` through the compound's Grosch
   (1963) viscoelastic `GripWindow` (summer road 15–95 °C, winter/sipe −25–45 °C, all-season −5–85 °C, OTR cut-resistant
   0–80 °C, track/slick 75–110 °C).
+  *As built* (`decisions.md` §1201): `kn_tyre::season::Season`, summer, all-season or winter, gives a car's or a truck's tyre its window, its wear, its grip on packed snow and its share of a summer tyre's on a warm road.
 
 ### 4.2 Tread wear and hydroplaning
 

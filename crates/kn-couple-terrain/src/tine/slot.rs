@@ -38,7 +38,7 @@ use crate::{Cutter, Teeth};
 use super::board::Board;
 use super::heap::Heap;
 
-/// Below this speed the tine is taken as still.
+/// Drawn back faster than this, m/s, the tine breaks nothing. One held still by the bank is held on by it (`crate::bucket`).
 const STILL: f64 = 1e-6;
 
 /// How long the soil laid on a cell lies loose before it is ground, s: sixty ticks of the relaxation that brings it to
@@ -268,7 +268,7 @@ impl Tine {
         let centre = pose.position;
         let mid = (a + b) * 0.5;
         let speed = (v + w.cross(mid - centre)).dot(forward([a, b]));
-        if speed.is_nan() || (speed < STILL && self.stirs.is_none()) {
+        if speed.is_nan() || (speed < -STILL && self.stirs.is_none()) {
             return None;
         }
         let tip = self.cutter.ahead(world)?;
@@ -298,6 +298,7 @@ impl Tine {
         let tool = Tool {
             rake: Radians::new(self.rake.value() - libm::asin(nose)),
             depth: Meters::new(depth),
+            slope: Radians::new(0.0),
             width: Meters::new((b - a).length()),
             crescents: true,
             unit_weight: PascalsPerMeter::new(density * g),

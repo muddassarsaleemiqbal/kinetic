@@ -194,6 +194,7 @@ impl Shovel {
         let tool = Tool {
             rake: Radians::new(rake),
             depth: Meters::new(depth),
+            slope: Radians::new(0.0),
             width: self.width(),
             crescents: true,
             unit_weight: PascalsPerMeter::new(soil.bank_density.value() * gravity),

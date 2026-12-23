@@ -3,8 +3,9 @@
 //! (`PLAN.md` §14.2).
 
 use kn_couple_terrain::Shoe;
+use kn_couple_tree::Look;
 use kn_math::{DQuat, DVec3};
-use kn_physics::{BodyId, Pose, World};
+use kn_physics::{BodyId, Pose, Shape, World};
 
 /// The drawn sprocket's pitch radius under a crawler whose tracks are shoes on ideal drives, and its shoes' pitch, m: the
 /// excavators' (`crate::traction::excavator`), for a machine with neither.
@@ -100,6 +101,15 @@ impl Crawling {
     }
 }
 
+/// What a straight round thing is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Rod {
+    /// A tree's root.
+    Root,
+    /// A taut line.
+    Line,
+}
+
 /// What machines move that is no body.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Moving {
@@ -109,6 +119,10 @@ pub struct Moving {
     pub tracks: Vec<Crawling>,
     /// Soil that runs down a hill, in upright columns: where the middle of each stands, and its size, m.
     pub flows: Vec<(DVec3, DVec3)>,
+    /// Straight round things: what each is, its two ends and its width midway, m.
+    pub rods: Vec<(Rod, [DVec3; 2], f64)>,
+    /// The parts of trees that are no bodies.
+    pub trees: Vec<Vec<(Look, Shape, Pose)>>,
 }
 
 impl Moving {

@@ -60,6 +60,20 @@ pub fn thinned(section: &Section, loss: Meters, within: bool) -> Option<Section>
             let (height, width, wall) = (height - both, width - both, wall - if within { both } else { loss });
             (some(wall) && some(height) && some(width)).then_some(Section::Box { height, width, wall })
         }
+        Section::Channel { depth, width, web, flange } => {
+            let (depth, width) = (depth - both, width - both);
+            let (web, flange) = (web - both, flange - both);
+            (some(web) && some(flange) && some(width)).then_some(Section::Channel { depth, width, web, flange })
+        }
+        Section::Angle { high, wide, wall } => {
+            let (high, wide, wall) = (high - both, wide - both, wall - both);
+            (some(wall) && some(high) && some(wide)).then_some(Section::Angle { high, wide, wall })
+        }
+        Section::Hat { depth, crown, lip, wall } => {
+            // The crown stands between two walls that lose their outer faces; the lips lose their edges and gain what the walls' faces lost.
+            let (depth, crown, wall) = (depth - both, crown - both, wall - both);
+            (some(wall) && some(crown) && some(depth)).then_some(Section::Hat { depth, crown, lip, wall })
+        }
     }
 }
 

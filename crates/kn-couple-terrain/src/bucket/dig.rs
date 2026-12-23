@@ -18,6 +18,7 @@ use kn_terrain_tool::{Cut, Tool, cut};
 use kn_terrain_world::{CELL, CellPos, UNIT, World as Ground};
 use kn_units::{Meters, MetersPerSecond, Newtons, Pascals, PascalsPerMeter, Radians};
 
+use crate::climb::climbs;
 use crate::cutter::{f64_of, whole};
 
 /// The most strips a lip is cut up in.
@@ -57,6 +58,8 @@ struct Strip {
     at: CellPos,
     ahead: CellPos,
     height: f64,
+    /// Its place on the lip, world.
+    lip: DVec3,
 }
 
 /// The number of strips along a lip `long` metres, and one's place on it, 0 to 1.
@@ -76,7 +79,7 @@ fn along(ground: &Ground, way: &Way, stood: impl Fn(CellPos) -> f64) -> Vec<Stri
         let (at, ahead) = (cell(lip), cell(lip + way.ahead * CELL.value()));
         let bank = f64_of(ground.solid_units(ahead)) * UNIT.value();
         let loose = bank + ground.loose_deep(ahead).value() - bank.max(lip.y);
-        Strip { place, depth: stood(at) - lip.y, loose: loose.clamp(0.0, way.face), at, ahead, height: lip.y }
+        Strip { place, depth: stood(at) - lip.y, loose: loose.clamp(0.0, way.face), at, ahead, height: lip.y, lip }
     };
     strips((b - a).length()).map(look).filter(|s| s.depth > 0.0 || s.loose > 0.0).collect()
 }
@@ -118,6 +121,7 @@ pub(super) fn dig(ground: &Ground, way: &Way, stood: impl Fn(CellPos) -> f64) ->
     let tool = |depth: f64, soil: &SoilParams, density: f64| Tool {
         rake: way.rake,
         depth: Meters::new(depth),
+        slope: Radians::new(0.0),
         width: Meters::new(wide),
         crescents: false,
         unit_weight: PascalsPerMeter::new(density * way.gravity),
@@ -146,7 +150,9 @@ pub(super) fn dig(ground: &Ground, way: &Way, stood: impl Fn(CellPos) -> f64) ->
         {
             let soil = ground.condition(s.at).soil(kind, Meters::new(s.depth));
             let on = Pascals::new(lies * way.gravity * s.loose);
-            let tool = Tool { surcharge: on, ..tool(s.depth, &soil, soil.bank_density.value()) };
+            let bank = |c: CellPos| f64_of(ground.solid_units(c)) * UNIT.value();
+            let slope = climbs((s.lip, way.ahead), (s.height + s.depth, s.depth), soil.friction, bank);
+            let tool = Tool { surcharge: on, slope, ..tool(s.depth, &soil, soil.bank_density.value()) };
             if let Some(cut) = cut(&tool) {
                 add(cut, s.place);
             }
@@ -159,7 +165,9 @@ pub(super) fn dig(ground: &Ground, way: &Way, stood: impl Fn(CellPos) -> f64) ->
             let own = kind.params();
             let friction = ground.lies(s.ahead, kind, ground.loose_deep(s.ahead));
             let soil = SoilParams { cohesion: Pascals::new(0.0), adhesion: Pascals::new(0.0), friction, ..*own };
-            let mut tool = tool(s.loose, &soil, lies);
+            let top = |c: CellPos| f64_of(ground.solid_units(c)) * UNIT.value() + ground.loose_deep(c).value();
+            let slope = climbs((s.lip, way.ahead), (top(s.ahead), s.loose), friction, top);
+            let mut tool = Tool { slope, ..tool(s.loose, &soil, lies) };
             if s.depth > 0.0 {
                 tool.heaped = Newtons::new(0.0);
             }

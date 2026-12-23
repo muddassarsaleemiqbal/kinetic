@@ -12,6 +12,7 @@ fn tine(width: f64, depth: f64, rake: f64) -> Tool {
     Tool {
         rake: deg(rake),
         depth: Meters::new(depth),
+        slope: Radians::new(0.0),
         width: Meters::new(width),
         crescents: true,
         unit_weight: PascalsPerMeter::new(18_000.0),

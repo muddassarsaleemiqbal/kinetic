@@ -1,13 +1,16 @@
 //! Bench 8: T1's excavator digging its trench through clay with boulders in it, and beside it two diggers at the ones too big for a bucket: one with a
-//! hydraulic breaker, one with a grapple (`terrain.md` §3.9).
+//! hydraulic breaker, one with a grapple; a row of stumps whose roots cross the trench; and a
+//! spruce that a winch pulls over with the soil on its roots (`terrain.md` §3.9).
 
-use kn_couple_terrain::{Boulders, Stones};
+use kn_couple_terrain::{Boulders, Rooted, Stones};
 use kn_math::{DQuat, DVec3};
 use kn_physics::{Pose, World};
 use kn_terrain_soil::SoilKind;
 use kn_units::Meters;
 
 use super::super::{Site, trench};
+use super::pulled::Pulled;
+use super::stumps;
 use crate::machines::digger::{self, Cabs};
 
 /// The stones' number in the terrain's commits: no tool's.
@@ -17,6 +20,8 @@ const ID: u32 = 900;
 const LINES: [f64; 2] = [14.0, 32.0];
 const PECKER: u32 = 5;
 const GRABBER: u32 = 6;
+/// Where the spruce that is pulled over stands, m.
+const TREE: DVec3 = DVec3::new(-10.0, 0.0, -12.0);
 /// Where the grapple's row begins, off its line, m.
 const ROW: DVec3 = DVec3::new(3.0, 0.0, -6.0);
 /// The big stones about each: where each lies along the trench and off that line, its half extents, m, and how it is turned, rad.
@@ -39,7 +44,9 @@ pub(super) fn bench() -> (Site, Option<Cabs>) {
     let till = Stones { share: 0.03, sizes: [Meters::new(0.25), Meters::new(0.6)] };
     let mut stones = Boulders::new(ID, 11, vec![(SoilKind::Clay, till)]);
     let mut cabs = None;
+    let mut roots = Rooted::default();
     let site = trench::scene_with(1, |world, map| {
+        roots = stumps::stand(world);
         let [breaks, grips] = LINES;
         lay(world, &mut stones, breaks);
         lay(world, &mut stones, grips);
@@ -47,9 +54,9 @@ pub(super) fn bench() -> (Site, Option<Cabs>) {
         let row = ROW + DVec3::Z * grips;
         let (grabber, two) = digger::grabber(world, map, (GRABBER, grips), row)?;
         cabs = Some(one.with(two));
-        Some([pecker, grabber])
+        Some(vec![pecker, grabber, Box::new(Pulled::new(TREE))])
     });
-    (site.stony(stones), cabs)
+    (site.stony(stones).with_roots(roots), cabs)
 }
 
 #[cfg(test)]

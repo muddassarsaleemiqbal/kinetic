@@ -9,6 +9,7 @@ fn soil(kind: SoilKind, depth: f64, speed: f64) -> Tool {
     Tool {
         rake: Radians::new(0.5),
         depth: Meters::new(depth),
+        slope: Radians::new(0.0),
         width: Meters::new(1.0),
         crescents: true,
         unit_weight: PascalsPerMeter::new(density * 9.81),

@@ -5,6 +5,7 @@
 //! Track*, 2nd ed., 2001, §2.4).
 
 mod bed;
+mod diamond;
 mod edge;
 mod frog;
 mod heads;

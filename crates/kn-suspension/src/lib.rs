@@ -8,6 +8,7 @@
 //! - [`stop`]: a bump stop of foamed polyurethane.
 //! - [`gas`]: a hydropneumatic strut on its accumulator.
 //! - [`axlebox`]: a freight bogie's nested coils and the friction its load gives it.
+//! - [`arm`]: a strut's lower arm, which a kerb folds.
 //! - [`stay`]: a gas strut that holds a lid up.
 //! - [`steel`]: how a spring sets, sags, tires and breaks.
 //! - [`wound`]: a coil that is wound up, a door's.
@@ -16,6 +17,7 @@
 //!
 //! Forces are laws of geometry, material and fluid: a part has the rate its wire gives it, never one typed in.
 
+pub mod arm;
 pub mod axlebox;
 pub mod damper;
 pub mod gas;

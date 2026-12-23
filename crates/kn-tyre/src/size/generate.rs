@@ -20,9 +20,10 @@ use kn_units::{Meters, MetersPerSecond, Newtons, Pascals};
 use super::index::load_index;
 use super::parse::{Designation, Prefix};
 use crate::brush::{Axis, Savkoor, static_friction};
-use crate::gas::{Bead, VerticalSpring};
+use crate::gas::{Bead, VerticalSpring, runflat};
 use crate::load::{GILLESPIE_SPEED, LoadLaw, RollingResistance};
 use crate::patch::{Construction, Crown};
+use crate::season::Season;
 use crate::thermal::GripWindow;
 
 /// The speed the classes' peak frictions are measured at: 64 km/h, 40 mph.
@@ -97,6 +98,15 @@ impl Class {
         }
     }
 
+    /// The season its tyres are commonly made for, whose dry grip its friction is.
+    #[must_use]
+    pub const fn season(self) -> Season {
+        match self {
+            Self::Passenger | Self::Aircraft => Season::Summer,
+            Self::LightTruck | Self::Truck | Self::Agricultural | Self::EarthMover => Season::AllSeason,
+        }
+    }
+
     /// The carcass's radial damping as a share `ζ` of critical on the load it carries, `c_z = 2 ζ √(K_z F_z / g)`.
     ///
     /// Agricultural: 0.07, the mean of the six rows for the 11-36 rear tractor tyre at 83 and 110 kPa and 6.7–9.3 kN
@@ -150,6 +160,9 @@ pub struct Generated {
     pub tread_depth: Meters,
     /// The effective tread width `b_eff`.
     pub tread: Meters,
+    /// Whether inserts in its sidewalls carry it without air.
+    #[serde(default)]
+    pub run_flat: bool,
 }
 
 /// The class's constants: `(c_α, k_κ, void, μ, f_rr0, λ_μ, c_α2, lugs mm, land, tread mm, rim N/m, f_tread)`.
@@ -306,6 +319,22 @@ impl Generated {
         Crown { free_radius: self.free, crown_radius: Meters::new(share * self.width.value()), tread_width: self.tread }
     }
 
+    /// The same size with inserts in its sidewalls that carry it without air ([`runflat`]): stiffer, its rim sooner on them.
+    #[must_use]
+    pub fn run_flat(mut self) -> Self {
+        let (per, p0) = (self.spring.per_pascal, self.placard.value());
+        self.spring.carcass = runflat::CARCASS / (1.0 - runflat::CARCASS) * per * p0;
+        self.spring.rim_travel = Meters::new(runflat::TRAVEL * (self.free.value() - 0.5 * self.rim.value()));
+        self.run_flat = true;
+        self
+    }
+
+    /// The bead it has: its class's, or one that stays on its rim without air.
+    #[must_use]
+    pub const fn bead(&self) -> Bead {
+        if self.run_flat { Bead::RUN_FLAT } else { self.class.bead() }
+    }
+
     /// The tyre a designation describes, as its own class says, or as `class`.
     #[must_use]
     pub fn from(d: &Designation, class: Option<Class>) -> Option<Self> {
@@ -394,6 +423,7 @@ impl Generated {
             land: c.land,
             tread_depth: Meters::new(c.tread * 1e-3),
             tread: Meters::new(c.band * w),
+            run_flat: false,
         })
     }
 }

@@ -18,10 +18,12 @@
 //! - [`room`]: the room it burns in, well mixed: the oxygen the fire consumes (Huggett's constant), the burning rate
 //!   falling as the oxygen does, and a CO₂ discharge that floods the room and puts the fire out below its limiting
 //!   oxygen.
+//! - [`aluminium`]: how much sooner aluminium softens, and that it stays soft.
 //! - [`steel`]: EN 1993-1-2's softening of structural steel and its heating unprotected in a fire.
 //!
 //! It depends only on `kn-units` and `kn-math`.
 
+pub mod aluminium;
 pub mod blast;
 pub mod burst;
 pub mod cells;
@@ -53,5 +55,5 @@ pub use room::Room;
 pub use solid::{Solid, Stuff};
 pub use sparks::{Metal, Spark, lights_at};
 pub use spill::Spill;
-pub use steel::{Exposure, Member, modulus_reduction, specific_heat, yield_reduction};
+pub use steel::{Exposure, Made, Member, modulus_reduction, specific_heat, yield_reduction};
 pub use water::Water;

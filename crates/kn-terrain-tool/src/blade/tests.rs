@@ -14,6 +14,7 @@ fn edge(delta: f64) -> Tool {
     Tool {
         rake: deg(90.0),
         depth: Meters::new(0.4),
+        slope: Radians::new(0.0),
         width: Meters::new(1.0),
         crescents: false,
         unit_weight: PascalsPerMeter::new(18_000.0),

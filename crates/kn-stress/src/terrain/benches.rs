@@ -16,14 +16,17 @@ mod paved;
 mod pick;
 mod plates;
 mod press;
+mod pulled;
 mod rain;
 mod shear;
 mod shored;
 mod shovel;
 mod slopes;
 mod stony;
+mod stumps;
 mod tester;
 mod tipped;
 
 pub use pick::{Bench, Cabs, Hold, Wetness};
+pub use stumps::told;
 pub use tester::{Dials, Setting};

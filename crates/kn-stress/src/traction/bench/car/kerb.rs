@@ -1,20 +1,36 @@
 //! A traffic island whose nose goes between the wheels: its kerb comes in on the left ones from inside, at a slant. Its face pushes them out where
 //! it meets them, ahead of the hub. That turns the front one about its kingpin and pushes its tie rod, which lies behind the axle,
-//! together, and past what the rod holds it bends ([`kn_suspension::rod::Rod`]). From outside the same blow would only pull it.
+//! together, and past what the rod holds it bends ([`kn_suspension::rod::Rod`]). From outside the same blow would only pull it. The rest of the blow is the lower arm's, which
+//! folds in its turn ([`kn_suspension::arm::Arm`]).
+//!
+//! Or a kerb stone fallen off a lorry, square across the left wheels' way: they strike its edges and climb it, and what drives them back is all the
+//! arm's.
 
 use kn_math::DVec3;
 use kn_physics::{BodyId, ExternalKind, ExternalRowId, RowSide, World};
+use kn_tyre::size::Generated;
 
 use super::build::Car;
+
+/// What is struck.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Struck {
+    /// A traffic island's nose, from inside, at a slant.
+    Island,
+    /// A kerb stone lying across the left wheels' way.
+    Stone,
+}
 
 /// Where the stone begins along the road, m, how long it is, how high, and the slant it comes in at, as a slope.
 const NOSE: f64 = 60.0;
 const LONG: f64 = 1.5;
 const HIGH: f64 = 0.12;
 const SLANT: f64 = 0.17;
+/// The stone's way across the car, a wheel's width and some to spare, along the road and up, m: a 150 by 305 mm kerb lying flat.
+const LIES: [f64; 3] = [0.6, 0.305, 0.15];
 /// How far clear of the tyre's inner side its nose stands, m.
 const CLEAR: f64 = 0.05;
-/// A tyre's side against a kerb, N/m, until its rim is met this far in, m, and the rim after that; how much of critical either damps by, on
+/// A tyre against a kerb, its side or its tread, N/m, until its rim is met this far in from the side, m, and the rim after that; how much of critical either damps by, on
 /// this mass, kg (estimates).
 const SIDE: f64 = 2.5e5;
 const RIM: (f64, f64) = (0.03, 3e6);
@@ -33,6 +49,8 @@ pub struct Bent {
     pub shorter: f64,
     /// See above.
     pub bow: f64,
+    /// How far the left strut leans at its foot toward the body, and back, for its folded arm, rad.
+    pub leans: [f64; 2],
     /// How far the front wheels point apart, rad, positive toed out.
     pub toe: f64,
     /// What the two front tyres push against one another with, N.
@@ -56,6 +74,7 @@ pub(super) struct Kerb {
     /// Where its nose is, and the way it runs.
     nose: DVec3,
     along: DVec3,
+    struck: Struck,
     /// The toe it had before.
     toed: f64,
     pub done: Bent,
@@ -64,8 +83,8 @@ pub(super) struct Kerb {
 const IDLE: ExternalKind = ExternalKind::Bounded { cap: 0.0, slope: 0.0, rate: 0.0 };
 
 impl Kerb {
-    /// Between `car`'s wheels, by its left ones.
-    pub fn new(car: &mut Car) -> Option<Self> {
+    /// An island between `car`'s wheels, by its left ones, or a stone before those.
+    pub fn new(car: &mut Car, struck: Struck) -> Option<Self> {
         let size = car.corners.get(1)?.tyre.size();
         let side = 0.5 * (size.width.value() - car.design.track);
         let mut wheels = Vec::new();
@@ -75,13 +94,11 @@ impl Kerb {
             let side = RowSide::Body { body, force: DVec3::Z, point: DVec3::ZERO, moment: DVec3::ZERO };
             wheels.push(Met { corner, body, row: car.world.add_external_row(&[side], IDLE).ok()? });
         }
-        Some(Self {
-            wheels,
-            nose: DVec3::new(NOSE, 0.0, side + CLEAR),
-            along: DVec3::new(1.0, 0.0, -SLANT).normalize(),
-            toed: toe(car)?,
-            done: Bent::default(),
-        })
+        let (nose, along) = match struck {
+            Struck::Island => (side + CLEAR, DVec3::new(1.0, 0.0, -SLANT).normalize()),
+            Struck::Stone => (0.5 * (LIES[0] - car.design.track), DVec3::NEG_Z),
+        };
+        Some(Self { wheels, nose: DVec3::new(NOSE, 0.0, nose), along, struck, toed: toe(car)?, done: Bent::default() })
     }
 
     /// The speed its driver holds, who came at `speed`: a slow one once it has been struck, until it is far enough past to stop.
@@ -92,7 +109,15 @@ impl Kerb {
 
     /// Its two ends on the road, and how high it stands, to draw it.
     pub fn ends(&self) -> ([DVec3; 2], f64) {
-        ([self.nose, self.nose + self.along * LONG], HIGH)
+        ([self.nose, self.nose + self.along * self.long()], if self.struck == Struck::Stone { LIES[2] } else { HIGH })
+    }
+
+    /// How long its face is, m.
+    const fn long(&self) -> f64 {
+        match self.struck {
+            Struck::Island => LONG,
+            Struck::Stone => LIES[0],
+        }
     }
 
     /// Sets its push on the wheels for a coming step.
@@ -100,7 +125,7 @@ impl Kerb {
         for m in &self.wheels {
             let Some(c) = car.corners.get(m.corner) else { continue };
             let size = c.tyre.size();
-            let kind = self.meets(&car.world, m, [size.free.value(), size.width.value()]);
+            let kind = self.meets(&car.world, m, size);
             let _ = match kind {
                 Some((side, kind)) => {
                     car.world.set_external_row_sides(m.row, &[side]) && car.world.set_external_row(m.row, kind)
@@ -110,25 +135,36 @@ impl Kerb {
         }
     }
 
-    /// The push on one wheel of a free radius and a width, where the kerb meets it.
-    fn meets(&self, world: &World, m: &Met, [radius, width]: [f64; 2]) -> Option<(RowSide, ExternalKind)> {
+    /// The push on one wheel on a tyre of `size`, where the kerb meets it.
+    fn meets(&self, world: &World, m: &Met, size: &Generated) -> Option<(RowSide, ExternalKind)> {
         let (pose, (v, w)) = (world.pose(m.body)?, world.velocity(m.body)?);
+        let (radius, width) = (size.free.value(), size.width.value());
         let out = pose.rotation * DVec3::Z;
         // Its axle points right, so up × axle is ahead.
         let ahead = DVec3::Y.cross(out).try_normalize()?;
-        // The tyre is met at the height of the kerb's top, that far ahead of its hub.
-        let down = (radius - HIGH).max(0.0);
-        let reach = libm::sqrt((radius * radius - down * down).max(0.0));
-        let at = pose.position + ahead * reach + out * (0.5 * width) - DVec3::Y * down;
-        let gone = at - self.nose;
-        let along = gone.dot(self.along);
-        // Off its face, to the road's side.
-        let normal = DVec3::Y.cross(self.along);
-        let depth = -gone.dot(normal);
-        if !(0.0..LONG).contains(&along) || depth <= 0.0 {
+        // Off the kerb's face, to the road's side.
+        let face = DVec3::Y.cross(self.along);
+        let (at, normal, depth, rim) = match self.struck {
+            Struck::Island => {
+                // The tyre is met at the height of the kerb's top, that far ahead of its hub.
+                let down = (radius - HIGH).max(0.0);
+                let reach = libm::sqrt((radius * radius - down * down).max(0.0));
+                let at = pose.position + ahead * reach + out * (0.5 * width) - DVec3::Y * down;
+                (at, face, -(at - self.nose).dot(face), RIM.0)
+            }
+            Struck::Stone => {
+                // The nearest of its top to the hub: its front edge, its back one or what lies between them.
+                let gone = pose.position - self.nose;
+                let deep = -gone.dot(face).clamp(-LIES[1], 0.0);
+                let at = pose.position.with_y(LIES[2]) - face * (gone.dot(face) + deep);
+                let off = pose.position - at;
+                (at, off.try_normalize()?, radius - off.length(), radius - 0.5 * size.rim.value())
+            }
+        };
+        if !(0.0..self.long()).contains(&(at - self.nose).dot(self.along)) || depth <= 0.0 {
             return None;
         }
-        let (rim, steel) = RIM;
+        let steel = RIM.1;
         let (force, stiffness) =
             if depth < rim { (SIDE * depth, SIDE) } else { (SIDE * rim + steel * (depth - rim), steel) };
         let (share, mass) = DAMPED;
@@ -154,6 +190,9 @@ impl Kerb {
         if let Some(rod) = car.steered.rods.first().and_then(|r| r.rod) {
             (self.done.shorter, self.done.bow) = (rod.shorter.value(), rod.bow().value());
         }
+        if let Some(leans) = leant(car) {
+            self.done.leans = leans;
+        }
         let eased = dt / 0.5;
         let [left, right] = sides;
         let fight = 0.5 * (left - right);
@@ -161,6 +200,14 @@ impl Kerb {
         self.done.toe += (toe(car).unwrap_or(self.toed) - self.toed - self.done.toe) * eased;
         self.done.wheel += (car.steered.steering.felt.angle - self.done.wheel) * eased;
     }
+}
+
+/// How far the left front strut leans on its carrier, its foot toward the body and back, rad.
+fn leant(car: &Car) -> Option<[f64; 2]> {
+    let c = car.corners.first()?;
+    let (strut, _) = c.strut?;
+    let foot = car.world.pose(c.carrier)?.rotation.inverse() * car.world.pose(strut)?.rotation * -DVec3::Y;
+    Some([libm::atan2(foot.z, -foot.y), libm::atan2(-foot.x, -foot.y)])
 }
 
 /// How far the front wheels point apart, rad.

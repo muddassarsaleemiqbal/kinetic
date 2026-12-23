@@ -177,7 +177,7 @@ impl FlatTrack {
             sweep,
             kmh: 60.0,
             tyre,
-            bead: tyre.class.bead(),
+            bead: tyre.bead(),
             window,
             cavity,
             network,

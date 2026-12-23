@@ -75,6 +75,10 @@ pub(super) struct Design {
     /// A cab on its frame: its mass, kg, how far its middle is ahead of the front axle and over the road, m, and its length, height and
     /// width, m. The body is then the frame alone.
     pub cab: Option<([f64; 3], [f64; 3])>,
+    /// Whether its tyres run flat.
+    pub run_flat: bool,
+    /// Whether its front struts' lower arms can fold ([`kn_suspension::arm`]), or never do.
+    pub arms: bool,
 }
 
 impl Design {
@@ -159,6 +163,8 @@ const TRUCK: Design = Design {
     made_for: None,
     live: false,
     cab: None,
+    run_flat: false,
+    arms: false,
 };
 
 impl Kind {
@@ -241,6 +247,8 @@ impl Kind {
                 made_for: None,
                 live: false,
                 cab: None,
+                run_flat: false,
+                arms: false,
             },
             Self::Coupe => Design {
                 mass: 1_550.0,
@@ -263,6 +271,8 @@ impl Kind {
                 made_for: None,
                 live: false,
                 cab: None,
+                run_flat: false,
+                arms: false,
             },
             Self::Pickup => pickup(),
             Self::Live => Design { live: true, bars: [0.019, 0.0], ..pickup() },
@@ -316,5 +326,7 @@ const fn pickup() -> Design {
         made_for: None,
         live: false,
         cab: None,
+        run_flat: false,
+        arms: false,
     }
 }

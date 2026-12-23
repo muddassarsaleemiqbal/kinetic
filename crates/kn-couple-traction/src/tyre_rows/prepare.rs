@@ -3,6 +3,7 @@
 use kn_math::DVec3;
 use kn_physics::{ExternalKind, RowSide, World};
 use kn_terrain_contact::SurfaceClass;
+use kn_tyre::gas::runflat;
 use kn_tyre::patch::{half_length, rolling_radius};
 use kn_tyre::relax::transport;
 use kn_tyre::size::Generated;
@@ -227,6 +228,9 @@ impl Tyre {
         // On its rim it has no standing wave, which runs in a carcass its air holds out.
         let (flat, fastest) = if self.life.is_some() && bottomed {
             (FLAT_ROLLING, size.rolling.critical_speed(pressure).value())
+        } else if size.run_flat && runflat::rolls(pressure, size.placard) > 1.0 {
+            // Its inserts are squeezed, and hold no standing wave either.
+            (runflat::rolls(pressure, size.placard), size.rolling.critical_speed(pressure).value())
         } else {
             (1.0, f64::INFINITY)
         };

@@ -36,6 +36,7 @@ fn loam(depth: f64, width: f64, rake: f64) -> Tool {
     Tool {
         rake: Radians::new(rake.to_radians()),
         depth: Meters::new(depth),
+        slope: Radians::new(0.0),
         width: Meters::new(width),
         crescents: true,
         unit_weight: PascalsPerMeter::new(density * Settings::default().gravity.length()),

@@ -35,6 +35,7 @@
 
 use kn_units::Meters;
 
+use crate::season::Shod;
 use crate::thermal::Tread;
 
 /// The peak friction of the reference dry road (Svendenius 2007, Table 12: 1.04 to 1.16).
@@ -48,9 +49,6 @@ const WET_ICE: f64 = 0.054;
 
 /// The water that makes ice as slippery as it gets, m (an estimate).
 const WETS: f64 = 0.000_05;
-
-/// The peak friction of a winter tyre on packed snow (Svendenius 2007, Tables 6 and 7: 0.36 to 0.41).
-const SNOW: f64 = 0.40;
 
 /// The peak friction on snow polished to glaze: the middle of `terrain.md` §3.6's 0.10 to 0.18.
 const GLAZED: f64 = 0.14;
@@ -72,18 +70,20 @@ fn smooth(x: f64) -> f64 {
     x * x * (3.0 - 2.0 * x)
 }
 
-/// The grip multiplier of a road whose texture is `texture` deep under `ice`, with `water` standing on it, and `snow`:
+/// The grip multiplier of a road whose texture is `texture` deep under `ice`, with `water` standing on it, and `snow`, for a tyre `shod` for its season:
 /// 1 on a bare road, 0.08 on dry ice at least half the texture deep and 0.05 on wet ice, 0.36 under 10 mm of snow or
-/// more, 0.13 where that is `glazed` whole. A texture of 0 is the reference road's 1 mm. What water does to a road without ice is the tread's
+/// more on winter tyres and 0.25 on summer ones, 0.13 where that is `glazed` whole. A texture of 0 is the reference road's 1 mm. What water does to a road without ice is the tread's
 /// (`crate::wet`).
 #[must_use]
-pub fn road_grip(water: Meters, ice: Meters, (snow, glazed): (Meters, f64), texture: Meters) -> f64 {
+pub fn road_grip(water: Meters, ice: Meters, (snow, glazed): (Meters, f64), texture: Meters, shod: Shod) -> f64 {
+    // Its own peak on the reference road.
+    let dry = DRY * shod.road;
     let depth = if texture.value() > 0.0 { texture.value() } else { REFERENCE_TEXTURE };
     let half = 0.5 * depth;
     let peak = ICE - (ICE - WET_ICE) * smooth(water.value().max(0.0) / WETS);
-    let iced = 1.0 - (1.0 - peak / DRY) * smooth(ice.value().max(0.0) / half);
-    let packed = SNOW + (GLAZED - SNOW) * glazed.clamp(0.0, 1.0);
-    let snowed = 1.0 - (1.0 - packed / DRY) * smooth(snow.value().max(0.0) / SNOW_COVERS);
+    let iced = 1.0 - (1.0 - peak / dry) * smooth(ice.value().max(0.0) / half);
+    let packed = shod.snow + (GLAZED - shod.snow) * glazed.clamp(0.0, 1.0);
+    let snowed = 1.0 - (1.0 - packed / dry) * smooth(snow.value().max(0.0) / SNOW_COVERS);
     iced.min(snowed)
 }
 

@@ -4,17 +4,18 @@
 //! and a frame still past the fuel's autoignition lights it again), and the enclosed ones are flooded with CO₂.
 //!
 //! Each frame each fire burns at its pool's rate times its room's oxygen and the bare share foam leaves; the plume's
-//! gas heats each weld at its height ([`SteelJoint`]), so the world breaks a weld the frame its load passes what the
+//! gas heats each weld at its height ([`HeatedJoint`]), so the world breaks a weld the frame its load passes what the
 //! steel has left; each hose ages in the gas at its height and splits once its burst pressure falls under its line's;
 //! the racks run away cell by cell. The gusts of §5.1 are left out: the plume here stands upright.
 
-use kn_couple_fire::{Agent, Fire, Plume, SteelJoint};
-use kn_fire::{Exposure, Fuel, Pool, Room, Source};
+use kn_couple_fire::{Agent, Fire, HeatedJoint, Plume};
+use kn_fire::{Exposure, Fuel, Made, Pool, Room, Source};
 use kn_math::DVec3;
 use kn_physics::{BodyDesc, BodyId, JointDesc, JointKind, Material, Member, Pose, Section, Shape, World};
 use kn_storage::cell::Chemistry;
 use kn_storage::lithium::{cell, reactions};
 use kn_storage::pack::{Pack, Thermal};
+use kn_structure::Tempered;
 use kn_units::{
     Amps, CubicMeters, CubicMetersPerSecond, JoulesPerKelvin, Kelvin, Meters, Pascals, Seconds, SquareMeters,
     WattsPerKelvin,
@@ -46,7 +47,7 @@ pub(super) struct Site {
     /// How it is fought.
     pub(super) agent: Option<Agent>,
     /// Its welds and their heights over the pool, m.
-    pub(super) welds: Vec<(SteelJoint, f64)>,
+    pub(super) welds: Vec<(HeatedJoint, f64)>,
     /// Its hose and its height, m.
     pub(super) hose: (Hose, f64),
     /// The heat its fire released over the last frame, W.
@@ -59,44 +60,51 @@ pub struct Fires {
     racks: Vec<Pack>,
 }
 
-/// A weld's member: a square of side `side`, m, in structural steel.
-fn weld(side: f64) -> Member {
-    Member { section: Section::Rectangle { y: Meters::new(side), z: Meters::new(side) }, material: Material::STEEL }
-}
-
-/// A cold steel member heating in a fire, of section factor `factor`, 1/m.
-fn steel(factor: f64) -> kn_fire::Member {
-    kn_fire::Member { section_factor: factor, shadow: 1.0, temperature: Kelvin::STANDARD_AMBIENT }
+/// A joint's member: a square of side `side`, m, in structural steel, or as strong a one cold of 6082-T6 (its heat-softened seams made up for by thicker ends).
+fn weld(side: f64, made: Made) -> Member {
+    let (side, material) = match made {
+        Made::Steel => (side, Material::STEEL),
+        Made::Aluminium => {
+            let metal = Tempered::AL_6082_T6.of(Material::ALUMINIUM, 0.0);
+            (side * libm::cbrt(Material::STEEL.yield_strength.value() / metal.yield_strength.value()), metal)
+        }
+    };
+    Member { section: Section::Rectangle { y: Meters::new(side), z: Meters::new(side) }, material }
 }
 
 /// The k-th site's portal frame at `at` in `world`: a footing, two 3 m columns 4 m apart welded to it, a 4.4 m beam
 /// welded across their tops and a 2 t steel block welded on the beam's middle. The welds are sized to carry the
 /// frame cold at about a third to two fifths of their strength, so they give way once the steel keeps less than that,
-/// past about 620 °C. Gives its welds with their heights, and the block.
-pub(super) fn portal(world: &mut World, at: DVec3) -> Option<(Vec<(SteelJoint, f64)>, BodyId)> {
+/// past about 620 °C. One of aluminium is as strong cold. Gives its welds with their heights, and the block.
+pub(super) fn portal(world: &mut World, at: DVec3, made: Made) -> Option<(Vec<(HeatedJoint, f64)>, BodyId)> {
+    let metal = match made {
+        Made::Steel => Material::STEEL,
+        Made::Aluminium => Material::ALUMINIUM,
+    };
     let fixed =
         |size: DVec3, centre: DVec3| BodyDesc::fixed(Shape::cuboid(size), Material::STEEL, Pose::at(at + centre));
-    let free =
-        |size: DVec3, centre: DVec3| BodyDesc::dynamic(Shape::cuboid(size), Material::STEEL, Pose::at(at + centre));
+    let free = |size: DVec3, centre: DVec3| BodyDesc::dynamic(Shape::cuboid(size), metal, Pose::at(at + centre));
     let footing = world.add_body(&fixed(DVec3::new(5.0, 0.2, 0.6), DVec3::Y * -0.1)).ok()?;
     let column = DVec3::new(0.2, 3.0, 0.2);
     let left = world.add_body(&free(column, DVec3::new(-2.0, 1.501, 0.0))).ok()?;
     let right = world.add_body(&free(column, DVec3::new(2.0, 1.501, 0.0))).ok()?;
     let beam = world.add_body(&free(DVec3::new(4.4, 0.3, 0.15), DVec3::new(0.0, 3.152, 0.0))).ok()?;
-    let load = world.add_body(&free(DVec3::new(0.8, 0.4, 0.8), DVec3::new(0.0, 3.503, 0.0))).ok()?;
+    let block = Shape::cuboid(DVec3::new(0.8, 0.4, 0.8));
+    let block = BodyDesc::dynamic(block, Material::STEEL, Pose::at(at + DVec3::new(0.0, 3.503, 0.0)));
+    let load = world.add_body(&block).ok()?;
     let mut welds = Vec::new();
     let mut join = |a: BodyId, b: BodyId, (pa, pb): (DVec3, DVec3), member: Member, height: f64| -> Option<()> {
         let desc = JointDesc::new(JointKind::Fixed, pa, pb, DVec3::Y).with_member(member);
         let joint = world.add_joint(a, b, &desc).ok()?;
-        welds.push((SteelJoint { joint, cold: member, steel: steel(200.0) }, height));
+        welds.push((HeatedJoint { joint, cold: member, metal: kn_fire::Member::new(made, 200.0) }, height));
         Some(())
     };
     let base = (DVec3::new(-2.0, 0.0, 0.0), DVec3::Y * -1.501);
-    join(footing, left, (base.0 + DVec3::Y * 0.1, base.1), weld(0.13), 0.0)?;
-    join(footing, right, (-base.0 + DVec3::Y * 0.1, base.1), weld(0.13), 0.0)?;
-    join(left, beam, (DVec3::Y * 1.5, DVec3::new(-2.0, -0.151, 0.0)), weld(0.14), 3.0)?;
-    join(right, beam, (DVec3::Y * 1.5, DVec3::new(2.0, -0.151, 0.0)), weld(0.14), 3.0)?;
-    join(beam, load, (DVec3::Y * 0.15, DVec3::Y * -0.2), weld(0.05), 3.3)?;
+    join(footing, left, (base.0 + DVec3::Y * 0.1, base.1), weld(0.13, made), 0.0)?;
+    join(footing, right, (-base.0 + DVec3::Y * 0.1, base.1), weld(0.13, made), 0.0)?;
+    join(left, beam, (DVec3::Y * 1.5, DVec3::new(-2.0, -0.151, 0.0)), weld(0.14, made), 3.0)?;
+    join(right, beam, (DVec3::Y * 1.5, DVec3::new(2.0, -0.151, 0.0)), weld(0.14, made), 3.0)?;
+    join(beam, load, (DVec3::Y * 0.15, DVec3::Y * -0.2), weld(0.05, made), 3.3)?;
     Some((welds, load))
 }
 
@@ -128,7 +136,7 @@ impl Fires {
         for k in 0..sites {
             let n = u32::try_from(k).unwrap_or(0);
             let at = origin + DVec3::new(f64::from(n % 10) * 12.0, 0.0, f64::from(n / 10) * 12.0);
-            let Some((welds, _)) = portal(world, at) else { continue };
+            let Some((welds, _)) = portal(world, at, Made::Steel) else { continue };
             let fuel = if k.is_multiple_of(2) { Fuel::DIESEL } else { Fuel::PETROL };
             let area = 0.5 + 0.25 * f64::from(n % 4);
             let mut fire = Fire::unlit(Pool { fuel, area: SquareMeters::new(area) });
@@ -149,7 +157,7 @@ impl Fires {
 impl Site {
     /// One 60 Hz frame at `now`, fought with `agent` and its room, if any, flooded with CO₂ or not.
     pub(super) fn frame(&mut self, world: &mut World, now: f64, (agent, flood): (Option<Agent>, bool)) {
-        let hottest = self.welds.iter().map(|(w, _)| w.steel.temperature.value()).fold(293.15, f64::max);
+        let hottest = self.welds.iter().map(|(w, _)| w.metal.temperature.value()).fold(293.15, f64::max);
         let surface = Kelvin::new(hottest).unwrap_or(Kelvin::STANDARD_AMBIENT);
         let (oxygen, factor) = self.room.map_or((0.2095, 1.0), |r| (r.oxygen, r.oxygen_factor()));
         let heat = self.fire.step(agent, surface, oxygen, factor);
@@ -199,7 +207,7 @@ impl Crew for Fires {
             h.u64(u64::from(site.fire.burning));
             h.f64(site.heat);
             for (joint, _) in &site.welds {
-                h.f64(joint.steel.temperature.value());
+                h.f64(joint.metal.temperature.value());
                 h.u64(u64::from(world.is_broken(joint.joint)));
             }
             h.f64(site.hose.0.burst_pressure().value());
@@ -229,7 +237,7 @@ impl Crew for Fires {
             out.burning += usize::from(site.fire.burning);
             for (joint, _) in &site.welds {
                 out.broken += usize::from(world.is_broken(joint.joint));
-                out.hottest = out.hottest.max(joint.steel.temperature.to_celsius());
+                out.hottest = out.hottest.max(joint.metal.temperature.to_celsius());
             }
             out.leaking += usize::from(site.hose.0.leak().value() > 0.0);
         }

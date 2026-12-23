@@ -21,12 +21,19 @@
 //! - **Cut** ([`kn_tyre::gas::Sidewall`]): its side pushed along a sharp edge is scored; scored through, the slit lets the air out by its
 //!   length. A long one runs, which bursts it, and so does a long score deep in its cords.
 //!
+//! - **Fire** ([`scorch`]): a flame's heat soaks through its side until the cords there let go.
+//!
+//! - **Run flat** ([`runflat`]): inserts in its sidewalls carry it without air, for as long as their heat lets them.
+//!
+//! - **Driven flat** ([`folded`]): the walls its rim runs on are kneaded hot and come apart in some kilometres.
+//!
 //! A tyre whose rim is down on its sidewalls keeps half its grip and rolls at four times its resistance (`tyres.md`
 //! §3.1).
 
 use kn_physics::World;
-use kn_tyre::gas::{AirLine, Bead, Cavity, RENT, SEATS, Sidewall, bleed, burst_pressure};
+use kn_tyre::gas::{AirLine, Bead, Cavity, RENT, SEATS, Sidewall, bleed, burst_pressure, folded, runflat, scorch};
 use kn_tyre::patch::half_length;
+use kn_tyre::season::{Season, Shod};
 use kn_tyre::size::Generated;
 use kn_tyre::thermal::{AIR_HEAT, GripWindow, Heat, Surroundings, Temperatures, ThermalNetwork, Tread};
 use kn_units::{
@@ -57,13 +64,16 @@ pub struct Around {
     pub rim: Kelvin,
     /// Whether standing water cools it; a [`super::GroundTyre`] sets it from the ground it finds.
     pub wet: bool,
+    /// What a fire lets fall on its side, W/m².
+    #[serde(default)]
+    pub flame: f64,
 }
 
 impl Around {
     /// All of it at `t`, dry.
     #[must_use]
     pub const fn at(t: Kelvin) -> Self {
-        Self { air: t, road: t, rim: t, wet: false }
+        Self { air: t, road: t, rim: t, wet: false, flame: 0.0 }
     }
 }
 
@@ -76,6 +86,9 @@ struct Done {
     worn: f64,
     /// The carcass's rolling resistance and damping, J.
     flexed: f64,
+    /// The part of that made in the sidewalls folded under its rim, J.
+    #[serde(default)]
+    folded: f64,
     /// The rim's rubbing in the bead it slips in, J.
     #[serde(default)]
     rubbed: f64,
@@ -102,6 +115,8 @@ pub struct Life {
     network: ThermalNetwork,
     heat: Temperatures,
     window: GripWindow,
+    #[serde(default)]
+    shod: Shod,
     tread: Tread,
     /// How much deeper the tread's half toward `across` is than the other, m.
     #[serde(default)]
@@ -121,6 +136,15 @@ pub struct Life {
     corded: f64,
     #[serde(default)]
     slit: f64,
+    /// The share a run-flat tyre's inserts have used of their life without air.
+    #[serde(default)]
+    spent: f64,
+    /// The cords of the side a fire has been at, until it is as cool as the rest again.
+    #[serde(default)]
+    scorched: Option<Kelvin>,
+    /// The sidewalls its rim runs on, until they are as cool as the rest again.
+    #[serde(default)]
+    walls: Option<Kelvin>,
 }
 
 impl Life {
@@ -135,13 +159,14 @@ impl Life {
             cavity,
             air,
             hole: SquareMeters::new(0.0),
-            bead: size.class.bead(),
+            bead: size.bead(),
             unseated: false,
             turned: 0.0,
             burst: false,
             network: ThermalNetwork::of(size.width, size.free, size.rim, size.tread, air.value()),
             heat: Temperatures::at(temperature),
             window,
+            shod: Shod::common(size.class.season()),
             tread: Tread::new(size.tread_depth, abradability),
             around: Around::at(temperature),
             lopsided: 0.0,
@@ -151,7 +176,27 @@ impl Life {
             scored: 0.0,
             corded: 0.0,
             slit: 0.0,
+            spent: 0.0,
+            scorched: None,
+            walls: None,
         }
+    }
+
+    /// The same tyre of `size` made for `season`: a car's in winter, or a lorry's.
+    #[must_use]
+    pub fn suited(mut self, size: &Generated, season: Season) -> Self {
+        let (common, abradability) = (size.class.season(), size.class.compound().1);
+        let (window, wears) = season.compound();
+        self.window = window;
+        self.shod = Shod::new(season, common);
+        self.tread = Tread::new(size.tread_depth, abradability * wears);
+        self
+    }
+
+    /// How it is shod for its season.
+    #[must_use]
+    pub const fn shod(&self) -> Shod {
+        self.shod
     }
 
     /// The same tyre of `size` with a share `share` of it water or brine, as a tractor's is for its weight, filled again
@@ -316,15 +361,45 @@ impl Life {
         self.burst
     }
 
+    /// Soaks a fire's heat into its side over `step`, and gives the hottest its cords are anywhere, there or folded under its rim ([`scorch`], [`folded`]).
+    fn soak(&mut self, size: &Generated, step: Seconds) -> Kelvin {
+        let walls = self.walls.map_or(0.0, Kelvin::value).max(self.heat.carcass.value());
+        let (carcass, falls) = (Kelvin::new(walls).unwrap_or(self.heat.carcass), self.around.flame);
+        let Some(cords) = self.scorched.or((falls > 0.0).then_some(carcass)) else { return carcass };
+        let now = scorch::soaked(cords, falls, (self.around.air, self.heat.gas), Sidewall::of(size).thick, step);
+        let hotter = now.value() > carcass.value();
+        self.scorched = (falls > 0.0 || hotter).then_some(now);
+        if hotter { now } else { carcass }
+    }
+
+    /// Lets `step` go by for a tyre of `size` that no rows hold up, a parked lorry's or one on a rack.
+    pub fn waits(&mut self, size: &Generated, step: Seconds) {
+        self.done.seconds += step.value();
+        let none = Meters::new(0.0);
+        self.tick(size, (0.0, none), self.cavity.gas_volume(none, size.tread, none));
+    }
+
+    /// The hottest a fire has its cords, while it is hotter there than the rest.
+    #[must_use]
+    pub const fn scorched(&self) -> Option<Kelvin> {
+        self.scorched
+    }
+
+    /// The share a run-flat tyre's inserts have used of the time they last without air.
+    #[must_use]
+    pub const fn spent(&self) -> f64 {
+        self.spent
+    }
+
     /// The share of its road's grip its rubber gives as warm as it is, its rim down on its sidewalls or not.
     pub(super) fn grip(&self, bottomed: bool) -> f64 {
-        self.window.grip(self.heat.grip()) * if bottomed { FLAT_GRIP } else { 1.0 }
+        self.window.grip(self.heat.grip()) * self.shod.road * if bottomed { FLAT_GRIP } else { 1.0 }
     }
 
     /// The heat, the wear and the leak of the work done since the last tick, on a tyre of `size` rolling at `speed`
     /// with a patch `half` long to its middle and its air in `volume`.
     fn tick(&mut self, size: &Generated, (speed, half): (f64, Meters), volume: CubicMeters) {
-        let Done { seconds, slid, worn, flexed, rubbed, leaning } = core::mem::take(&mut self.done);
+        let Done { seconds, slid, worn, flexed, folded, rubbed, leaning } = core::mem::take(&mut self.done);
         self.rubs = rubbed / seconds;
         let step = Seconds::new(seconds);
         let around = Surroundings {
@@ -343,14 +418,26 @@ impl Life {
         self.tread = self.tread.worn(whole);
         let most = 2.0 * self.tread.depth.value();
         self.lopsided = (self.lopsided - uneven).clamp(-most, most);
-        let heat = Heat::of(Watts::new(slid / seconds), Watts::new((flexed + 0.5 * rubbed) / seconds));
+        let heat = Heat::of(Watts::new(slid / seconds), Watts::new((flexed - folded + 0.5 * rubbed) / seconds));
         self.heat = self.network.step(self.heat, heat, &around, step);
+        if folded > 0.0 || self.walls.is_some() {
+            let was = self.walls.unwrap_or(self.heat.carcass);
+            let now = folded::kneaded(was, Watts::new(folded / seconds), size, (around.speed, around.air), step);
+            self.walls = (folded > 0.0 || now.value() > self.heat.carcass.value()).then_some(now);
+        }
         let gauge = Cavity::gauge(Cavity::pressure(self.air, self.heat.gas, volume));
         let side = Sidewall::of(size);
-        let held = burst_pressure(size.placard, self.heat.carcass).value();
+        let held = burst_pressure(size.placard, self.soak(size, step)).value();
         let scored = self.corded * side.cords(Meters::new(self.scored));
         let runs = side.runs(Meters::new(scored.max(self.slit)), gauge);
-        if !self.burst && (gauge.value() > held || held <= 0.0 || runs) {
+        if size.run_flat {
+            // Only a turning one is squeezed.
+            if speed.abs() > 1.0 {
+                let spent = runflat::spent((gauge, size.placard), self.heat.carcass, step);
+                self.spent = (self.spent + spent).min(1.0);
+            }
+        }
+        if !self.burst && (gauge.value() > held || held <= 0.0 || runs || self.spent >= 1.0) {
             (self.burst, self.unseated) = (true, true);
             self.tread.depth = Meters::new(0.0);
             self.puncture(RENT);
@@ -436,6 +523,7 @@ impl Tyre {
         life.done.slid += work.slid;
         life.done.worn += work.worn;
         life.done.flexed += work.flexed;
+        life.done.folded += work.folded;
         life.done.rubbed += work.rubbed;
         life.done.leaning += work.worn * self.state.lopsided;
         life.turned += turned;
@@ -465,13 +553,17 @@ impl Tyre {
         let (tread, rubbed) = if self.rim_slips() { (0.0, pulled.abs() * h) } else { (pulled, 0.0) };
         let slid = (tread + force(across) * rate(across)).abs() * h;
         let squeeze = rate(normal);
+        let rolled = (force(rolling) * rate(rolling)).abs();
+        let spring = self.size.spring;
+        let down = spring.bottomed(spring.deflection(Newtons::new(self.state.spring), Pascals::new(self.pressure)));
         Done {
             seconds: h,
             slid: if self.state.soft { 0.0 } else { slid },
             worn: slid * self.state.abrasive,
             leaning: 0.0,
             rubbed,
-            flexed: ((force(rolling) * rate(rolling)).abs() + self.state.damper * squeeze * squeeze) * h,
+            flexed: (rolled + self.state.damper * squeeze * squeeze) * h,
+            folded: if down { (1.0 - 1.0 / FLAT_ROLLING) * rolled * h } else { 0.0 },
         }
     }
 }

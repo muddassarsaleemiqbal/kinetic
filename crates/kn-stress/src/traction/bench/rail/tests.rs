@@ -4,8 +4,8 @@
 mod shunt;
 
 use super::{
-    Burning, Climb, Driver, Ends, Leaves, Load, Ride, Riding, Road, Rode, Season, Siding, Sleepers, Sunny, Sway, Tread,
-    Turnout,
+    Angle, Burning, Climb, Diamond, Driver, Ends, Leaves, Load, Ride, Riding, Road, Rode, Season, Siding, Sleepers,
+    Sunny, Sway, Tread, Turnout,
 };
 use crate::traction::train::profile::RADIUS;
 use kn_rail::buckle::{Ballast, Track, gape};
@@ -552,4 +552,24 @@ fn a_car_that_drives_through_a_barrier_breaks_it_off() {
     let (snapped, through, over) = (at("snapped").unwrap(), at("through").unwrap(), at("over").unwrap());
     assert!(through.car.0 > 0.8 * 50.0 / 3.6, "{snapped:?} {through:?}");
     assert!(over.struck.is_none() && !over.booms[1].1, "{over:?}");
+}
+
+/// Over a track that crosses its own on a 190 m curve. At a right angle a gap is 41 mm and nothing can come of it. At 1 in 8 the check rails lead the wagon over, and taken up it picks a nose. At 1 in 20
+/// nothing holds a wheelset for 0.8 m of the obtuse crossing's gap, check rails or no, and it picks one too: such crossings are built with rails that move.
+#[test]
+fn a_wagon_crosses_another_track_that_is_not_too_flat() {
+    for (angle, [with, without]) in
+        [(Angle::Square, [true, true]), (Angle::Eighth, [true, false]), (Angle::Twentieth, [false, false])]
+    {
+        for (checked, holds) in [(true, with), (false, without)] {
+            let mut s = Diamond::new(angle).unwrap();
+            if !checked {
+                s.lift_checks();
+            }
+            while !s.step() {}
+            let r = s.reading();
+            println!("{angle:?}, checked {checked}: {r:?}");
+            assert_eq!((r.checked, r.derailed == 0, r.picked == 0), (checked, holds, holds), "{angle:?}: {r:?}");
+        }
+    }
 }

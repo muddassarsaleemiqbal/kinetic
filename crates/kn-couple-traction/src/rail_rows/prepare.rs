@@ -226,7 +226,7 @@ impl Wheelset {
         };
         let Some(track) = self.track(rails) else { return false };
         // Across a crossing's gap, the broken rail's wheel has no gauge face to flange on (`crossing.rs`).
-        if let Some(side) = self.gap_side(rails) {
+        for side in self.gap_sides(rails) {
             if let Some(places) = touches.get_mut(if side > 0.0 { 0 } else { 1 }) {
                 let mut kept = places.iter().flatten().filter(|t| t.angle <= FLANGE).copied();
                 *places = [kept.next(), kept.next()];

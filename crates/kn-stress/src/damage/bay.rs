@@ -1,7 +1,7 @@
 //! The fire bay (`damage-wear.md` §8.2, bench 5): one diesel pool under a loaded steel portal frame in a 120 m³
 //! room, its hydraulic hose run past it, fought by hand. The pool burns at its own rate times the room's oxygen and
 //! the share foam leaves bare; its plume heats each weld and the hose; the steel keeps its EN 1993-1-2 share of its
-//! strength and stiffness, the welds give way once their loads pass it, and the block on the beam drops.
+//! strength and stiffness, the welds give way once their loads pass it, and the block on the beam drops. A frame of aluminium as strong cold goes long before.
 //!
 //! What a hand does: light the pool, put powder, CO₂ or foam on it, or stop. Powder knocks the flame down while it is
 //! sprayed, and a surface still past the fuel's autoignition lights it again once it stops: three 6 kg extinguishers hang there, a
@@ -16,6 +16,7 @@ use watch::Watch;
 pub use watch::Watched;
 
 use kn_couple_fire::{Agent, Fire};
+pub use kn_fire::Made;
 pub use kn_fire::detector::Called;
 use kn_fire::{Extinguisher, Fuel, Pool, Room, Source};
 use kn_math::DVec3;
@@ -48,9 +49,9 @@ pub struct Reading {
     pub heat: f64,
     /// Whether it burns.
     pub burning: bool,
-    /// The hottest steel still holding, °C.
+    /// The hottest joint still holding, °C.
     pub steel: f64,
-    /// The share of its cold yield strength the hottest steel keeps (EN 1993-1-2 `k_y`).
+    /// The share of its cold yield strength the weakest joint still holding keeps.
     pub strength: f64,
     /// How far the block on the beam has dropped, mm.
     pub sag: f64,
@@ -80,25 +81,27 @@ pub struct FireBay {
     watch: Watch,
     /// The room's monoxide and whoever is in there fighting it.
     air: Shut,
+    /// What its frame is made of.
+    pub made: Made,
     /// How the pool is fought now.
     pub fighting: Fighting,
 }
 
 impl Default for FireBay {
     fn default() -> Self {
-        Self::new()
+        Self::new(Made::Steel)
     }
 }
 
 impl FireBay {
-    /// The bay with its pool unlit, a 1 m² diesel pool.
+    /// The bay with its pool unlit, a 1 m² diesel pool, under a frame of `made`.
     #[must_use]
-    pub fn new() -> Self {
+    pub fn new(made: Made) -> Self {
         let mut world = World::new(Settings { gravity: DVec3::Y * -GRAVITY, ..Settings::default() });
         let floor =
             BodyDesc::fixed(Shape::cuboid(DVec3::new(12.0, 0.4, 8.0)), Material::CONCRETE, Pose::at(DVec3::Y * -0.4));
         let _ = world.add_body(&floor);
-        let (welds, block) = portal(&mut world, DVec3::ZERO).map_or((Vec::new(), None), |(w, b)| (w, Some(b)));
+        let (welds, block) = portal(&mut world, DVec3::ZERO, made).map_or((Vec::new(), None), |(w, b)| (w, Some(b)));
         let block = block.and_then(|b| Some((b, world.pose(b)?.position.y)));
         let fire = Fire::unlit(Pool { fuel: Fuel::DIESEL, area: SquareMeters::new(1.0) });
         let hose = Hose::braided(Pascals::new(275e5), SquareMeters::new(core::f64::consts::PI * 0.006 * 0.006));
@@ -119,6 +122,7 @@ impl FireBay {
             bottles: [Extinguisher::powder(); 3],
             watch: Watch::default(),
             air: Shut::new(),
+            made,
             fighting: Fighting::None,
         }
     }
@@ -190,15 +194,16 @@ impl FireBay {
     #[must_use]
     pub fn reading(&self) -> Reading {
         // The hottest steel still holding: a broken weld's steel is no longer heated or cooled.
-        let holding = self.site.welds.iter().filter(|(w, _)| !self.world.is_broken(w.joint));
-        let hottest = holding.map(|(w, _)| w.steel.temperature.value()).fold(293.15, kn_math::det::max);
+        let holding = || self.site.welds.iter().filter(|(w, _)| !self.world.is_broken(w.joint));
+        let hottest = holding().map(|(w, _)| w.metal.temperature.value()).fold(293.15, kn_math::det::max);
+        let weakest = holding().map(|(w, _)| w.metal.keeps()[0]).fold(1.0, kn_math::det::min);
         let hottest = Kelvin::new(hottest).unwrap_or(Kelvin::STANDARD_AMBIENT);
         let drop = self.block.and_then(|(b, y)| Some(y - self.world.pose(b)?.position.y)).unwrap_or(0.0);
         Reading {
             heat: self.site.heat / 1e6,
             burning: self.site.fire.burning,
             steel: hottest.to_celsius(),
-            strength: kn_fire::steel::yield_reduction(hottest),
+            strength: weakest,
             sag: drop * 1e3,
             broken: self.site.welds.iter().filter(|(w, _)| self.world.is_broken(w.joint)).count(),
             oxygen: self.site.room.map_or(0.2095, |r| r.oxygen),
@@ -225,13 +230,13 @@ mod tests {
     /// nothing go.
     #[test]
     fn its_panel_floods_a_fire_and_not_a_dust_cloud() {
-        let mut bay = FireBay::new();
+        let mut bay = FireBay::default();
         bay.dust();
         (0..60 * 40).for_each(|_| bay.frame());
         let dusty = bay.reading();
         assert_eq!((dusty.watched.called, bay.fighting), (Called::Alarm, Fighting::None), "{dusty:?}");
         assert_eq!(dusty.watched.calls, [true, false, false, false]);
-        let mut bay = FireBay::new();
+        let mut bay = FireBay::default();
         bay.light();
         let mut at = [f64::INFINITY; 3];
         for k in 0..60 * 120 {
@@ -266,7 +271,7 @@ mod tests {
     /// times the 35 ppm a working day may average.
     #[test]
     fn a_shut_room_turns_on_whoever_stays_in_it() {
-        let mut bay = FireBay::new();
+        let mut bay = FireBay::new(Made::Steel);
         bay.light();
         let mut first = [f64::INFINITY; 3];
         for k in 0..60 * 100 {
@@ -286,5 +291,36 @@ mod tests {
         );
         assert!(first[0] < 60.0 && first[1] >= first[0] && first[2].is_finite(), "{first:?}");
         assert!(r.oxygen < 0.195, "{}", r.oxygen);
+    }
+
+    /// Left to burn, the pool uses up the closed room's air before it has a steel frame soft enough to fall, at 650 °C. One of aluminium, as strong when it was cold, is down in a minute and a half.
+    #[test]
+    fn an_aluminium_frame_falls_first() {
+        let [steel, light] = [Made::Steel, Made::Aluminium].map(|made| {
+            let mut bay = FireBay::new(made);
+            // Its panel is held: nothing puts the fire out.
+            bay.hold();
+            bay.light();
+            let mut hot: f64 = 0.0;
+            for k in 0..60 * 1200 {
+                let before = bay.reading();
+                hot = hot.max(before.steel);
+                bay.frame();
+                if bay.reading().broken > 0 {
+                    println!(
+                        "{made:?}: down at {:.0} s, {:.0} °C, keeping {:.2}",
+                        f64::from(k) / 60.0,
+                        before.steel,
+                        before.strength
+                    );
+                    return (f64::from(k) / 60.0, before.steel);
+                }
+            }
+            (f64::INFINITY, hot)
+        });
+        assert!(
+            (30.0..150.0).contains(&light.0) && light.1 < 500.0 && steel.0 > 1000.0 && steel.1 > 600.0,
+            "{light:?} {steel:?}"
+        );
     }
 }

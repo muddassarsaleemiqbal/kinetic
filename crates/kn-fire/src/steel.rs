@@ -16,6 +16,8 @@
 use kn_math::det;
 use kn_units::{Kelvin, Seconds};
 
+use crate::aluminium;
+
 /// EN 1993-1-2 Table 3.1: steel temperature (°C), `k_y,θ`, `k_E,θ`.
 const TABLE: [(f64, f64, f64); 12] = [
     (20.0, 1.0, 1.0),
@@ -108,7 +110,17 @@ impl Exposure {
     }
 }
 
-/// An unprotected steel member heating in a fire.
+/// What a member is made of.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum Made {
+    /// Structural steel.
+    #[default]
+    Steel,
+    /// Aluminium 6082-T6 ([`crate::aluminium`]).
+    Aluminium,
+}
+
+/// An unprotected member heating in a fire.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Member {
     /// Its section factor `A_m/V`, the heated surface over the volume, 1/m.
@@ -117,32 +129,66 @@ pub struct Member {
     pub shadow: f64,
     /// Its temperature.
     pub temperature: Kelvin,
+    /// What it is made of.
+    #[serde(default)]
+    pub made: Made,
+    /// The hottest it has been.
+    #[serde(default = "cold")]
+    pub hottest: Kelvin,
+}
+
+/// The hottest a member has been that says nothing of it.
+const fn cold() -> Kelvin {
+    Kelvin::STANDARD_AMBIENT
 }
 
 impl Member {
+    /// One of `made` at the air's usual temperature, its section factor `section_factor`, 1/m, and no shadow.
+    #[must_use]
+    pub const fn new(made: Made, section_factor: f64) -> Self {
+        let air = Kelvin::STANDARD_AMBIENT;
+        Self { section_factor, shadow: 1.0, temperature: air, made, hottest: air }
+    }
+
+    /// The shares of its cold yield strength and of its cold modulus it has now.
+    #[must_use]
+    pub fn keeps(&self) -> [f64; 2] {
+        match self.made {
+            Made::Steel => [yield_reduction(self.temperature), modulus_reduction(self.temperature)],
+            Made::Aluminium => aluminium::keeps(self.temperature, self.hottest),
+        }
+    }
+
     /// The net heat flux into its surface from gas at `gas` °C, W/m².
     #[must_use]
     pub fn flux(&self, gas: f64) -> f64 {
         let steel = self.temperature.to_celsius();
         let radiation = det::pow(gas + 273.0, 4.0) - det::pow(steel + 273.0, 4.0);
-        CONVECTION * (gas - steel) + EMISSIVITY * STEFAN_BOLTZMANN * radiation
+        let black = match self.made {
+            Made::Steel => EMISSIVITY,
+            Made::Aluminium => aluminium::EMISSIVITY,
+        };
+        CONVECTION * (gas - steel) + black * STEFAN_BOLTZMANN * radiation
     }
 
     /// Heats it for `dt` in `exposure`, from `time` since ignition. The step should stay within §4.2.5.1(6)'s 5 s.
     pub fn heat(&mut self, exposure: Exposure, time: Seconds, dt: Seconds) {
         let steel = self.temperature.to_celsius();
-        let rise = self.shadow * self.section_factor / (specific_heat(steel) * DENSITY)
-            * self.flux(exposure.celsius(time))
-            * dt.value();
+        let holds = match self.made {
+            Made::Steel => specific_heat(steel) * DENSITY,
+            Made::Aluminium => aluminium::HEAT * aluminium::DENSITY,
+        };
+        let rise = self.shadow * self.section_factor / holds * self.flux(exposure.celsius(time)) * dt.value();
         if let Some(t) = Kelvin::from_celsius(steel + rise) {
             self.temperature = t;
+            self.hottest = Kelvin::new(det::max(t.value(), self.hottest.value())).unwrap_or(t);
         }
     }
 
     /// Its effective yield strength now, from its 20 °C value `f_y` (Pa).
     #[must_use]
     pub fn yield_strength(&self, f_y: f64) -> f64 {
-        yield_reduction(self.temperature) * f_y
+        self.keeps()[0] * f_y
     }
 }
 

@@ -14,6 +14,17 @@
 //! H = P sin(α + δ) + c_a d w cot α,   V = P cos(α + δ) − c_a d w
 //! ```
 //!
+//! **Ground that slopes ahead** (`docs/decisions.md` §1202). The surface over the lip is `d` high and climbs at `i` away from it, `t = tan i`. The tool's face and the failure plane then come out of it at
+//! heights over the lip of
+//!
+//! ```text
+//! d_f = d / (1 + t cot α),   d_p = d / (1 − t cot β)
+//! ```
+//!
+//! and the wedge between is the triangle of the lip and those two points. Its weight is `½ γ d_f d_p (cot α + cot β)`, the cohesion works along a plane `d_p / sin β` long, the adhesion along a face `d_f / sin α` long, the surcharge on a
+//! breadth `r = d_f cot α + d_p cot β`, and the soil runs through the plane at `ρ v d_p`. So each factor is the level one with its own height in it: `N_γ` times `d_f d_p / d²`, `N_c` and `N_a` times `d_p / d`, `N_ca` times
+//! `d_f / d`, `r` as above. On a smooth or rough wall its least is Coulomb's passive pressure under a sloping backfill, which the tests hold it to. Only planes steeper than the slope come out of it at all; where it falls away they may lie level or fall too.
+//!
 //! `Q` is the whole weight of the soil a tool has heaped on the wedge, however long that is, and `N_Q = 1 / D` (D. Holz, A. Azimi and
 //! M. Teichmann, "Real-time simulation of mining and earthmoving operations: a level set approach", 2013, as Wagner and others
 //! give it, arXiv:2309.02575, eq. 2).
@@ -36,8 +47,10 @@ const GOLDEN_STEPS: usize = 16;
 pub struct Tool {
     /// The rake `α`: the angle of the tool face from the horizontal, measured on the side of the cut.
     pub rake: Radians,
-    /// The cutting depth `d`.
+    /// The cutting depth `d`: how high the surface stands over the lip.
     pub depth: Meters,
+    /// How steeply the surface climbs ahead of there, less than nothing where it falls away.
+    pub slope: Radians,
     /// The tool's width `w`.
     pub width: Meters,
     /// Whether soil fails round the tool's ends as McKyes and Ali's crescents (an open blade or tine); false where
@@ -100,28 +113,37 @@ pub fn cut_factors(tool: &Tool, plane: Radians) -> Option<CutFactors> {
     let (a, b, phi, delta) = (tool.rake.value(), plane.value(), tool.friction.value(), tool.tool_friction.value());
     let d = tool.depth.value();
     let cot = |x: f64| libm::cos(x) / libm::sin(x);
-    let (cot_a, cot_b, cot_bp) = (cot(a), cot(b), cot(b + phi));
+    let (cot_a, cot_bp) = (cot(a), cot(b + phi));
     let den = libm::cos(a + delta) + libm::sin(a + delta) * cot_bp;
     if (den.is_nan() || den <= 0.0) || (d.is_nan() || d <= 0.0) {
         return None;
     }
-    let reach = cot_a + cot_b;
+    let climbs = libm::tan(tool.slope.value());
+    let (sin_b, cos_b) = libm::sincos(b);
+    let (face, open) = (1.0 + climbs * cot_a, sin_b - climbs * cos_b);
+    if (face.is_nan() || face <= 0.0) || (open.is_nan() || open <= 0.0) {
+        return None;
+    }
+    // How high the tool's face and the failure plane come out of the ground and how far off that is, over `d`: a plane may lie level or fall where the ground falls faster.
+    let (face, open, off) = (1.0 / face, sin_b / open, cos_b / open);
+    let back = face * cot_a;
+    let reach = back + off;
     let r = d * reach;
     let s = if tool.crescents && tool.width.value() > 0.0 {
-        // sin ρ_c from cos ρ_c = cot α / (cot α + cot β).
-        let cos_rho = (cot_a / reach).clamp(-1.0, 1.0);
+        // sin ρ_c from cos ρ_c = cot α / (cot α + cot β), each with its height.
+        let cos_rho = (back / reach).clamp(-1.0, 1.0);
         r / tool.width.value() * libm::sqrt(1.0 - cos_rho * cos_rho)
     } else {
         0.0
     };
     let tan_b = libm::tan(b);
     Some(CutFactors {
-        gamma: r / (2.0 * d) * (1.0 + 2.0 * s / 3.0) / den,
-        cohesion: (1.0 + cot_b * cot_bp) * (1.0 + s) / den,
+        gamma: 0.5 * (back * open + off * face) * (1.0 + 2.0 * s / 3.0) / den,
+        cohesion: (open + off * cot_bp) * (1.0 + s) / den,
         surcharge: r / d * (1.0 + s) / den,
         heaped: 1.0 / den,
-        adhesion: (1.0 - cot_a * cot_bp) / den,
-        speed: (tan_b + cot_bp) / (den * (1.0 + tan_b * cot_a)),
+        adhesion: face * (1.0 - cot_a * cot_bp) / den,
+        speed: open * (tan_b + cot_bp) / (den * (1.0 + tan_b * cot_a)),
     })
 }
 
@@ -138,12 +160,15 @@ fn force_at(tool: &Tool, plane: f64) -> Option<f64> {
     Some(per_width * tool.width.value() + tool.heaped.value() * n.heaped)
 }
 
-/// The failure plane's range for `tool`: `(0.5°, min(89.5°, 180° − α − δ − φ − 0.5°))`, `None` where it is empty.
+/// The failure plane's range for `tool`: `(0.5° + max(i, −φ), min(89.5°, 180° − α − δ − φ − 0.5°))`, `None` where it is empty.
 fn plane_range(tool: &Tool) -> Option<(f64, f64)> {
     let right = core::f64::consts::FRAC_PI_2;
     let upper = (right - MARGIN)
         .min(core::f64::consts::PI - tool.rake.value() - tool.tool_friction.value() - tool.friction.value() - MARGIN);
-    (upper > MARGIN).then_some((MARGIN, upper))
+    // It comes out of the ground, and is no steeper down than what lies on it would slide by itself.
+    let lower = MARGIN
+        + if tool.slope.value() < 0.0 { tool.slope.value().max(-tool.friction.value()) } else { tool.slope.value() };
+    (upper > lower).then_some((lower, upper))
 }
 
 /// The least-force cut for `tool` (`terrain.md` §4.1): `P` minimised over the failure plane by a 16-point bracket
@@ -162,7 +187,8 @@ pub fn cut(tool: &Tool) -> Option<Cut> {
     let (plane, force) = least(|b| force_at(tool, b), lo, hi)?;
     let p = force.max(0.0);
     let (a, delta) = (tool.rake.value(), tool.tool_friction.value());
-    let edge = tool.adhesion.value() * tool.depth.value() * tool.width.value();
+    let face = 1.0 + libm::tan(tool.slope.value()) * libm::cos(a) / libm::sin(a);
+    let edge = tool.adhesion.value() * tool.depth.value() / face * tool.width.value();
     Some(Cut {
         plane: Radians::new(plane),
         force: Newtons::new(p),

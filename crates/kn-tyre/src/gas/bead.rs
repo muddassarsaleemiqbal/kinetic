@@ -48,6 +48,9 @@ impl Bead {
     /// A bead held by beadlocks: below 12 kPa.
     pub const BEADLOCK: Self = Self::new(12e3);
 
+    /// A run-flat tyre's, whose rim has a hump either side of it: it stays on with no air at all.
+    pub const RUN_FLAT: Self = Self::new(0.0);
+
     /// A bead unseating below `unseat` pascals, with the usual fit and friction.
     #[must_use]
     pub const fn new(unseat: f64) -> Self {

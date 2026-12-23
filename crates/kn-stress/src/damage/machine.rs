@@ -1,4 +1,4 @@
-//! The structural testing machine (`damage-wear.md` §8.2, bench 1): thirteen stations, each a specimen loaded by a ram at a
+//! The structural testing machine (`damage-wear.md` §8.2, bench 1): sixteen stations, each a specimen loaded by a ram at a
 //! steady rate until it gives, its load and response read as it goes.
 //!
 //! - **Bend:** a 1 m cantilever of SHS 100 × 100 × 5 mm in S355, its tip pushed down 20 mm a second to 150 mm and let
@@ -18,6 +18,8 @@
 //! - **Tip** and **Alloy:** a beam nothing holds sideways, and aluminium tubes welded and not ([`super::beams`]).
 //! - **Door:** a car door whose frame is racked until it jams, and is pried open ([`super::jammed`]).
 //! - **Sections:** six steel beams of one weight and six shapes and loads ([`super::sections`]).
+//! - **Unheld:** seven long steel beams that tip over sideways, or are held, or twist ([`super::unheld`]).
+//! - **Giving:** two ladder frames, open rails and closed, with a corner in the air, and a boom with a load ([`super::giving`]).
 //! - **Lashed:** three crates on a deck that tips, two of them strapped ([`super::lashed`]).
 //! - **Rigged:** shackles, a hook and wire slings pulled until they give ([`super::rigged`]).
 //! - **Seizing:** three nuts done up and taken off again, one of dry stainless steel ([`super::seizing`]).
@@ -28,12 +30,13 @@
 //! The first four specimens stand in the world to be seen; their response is read, not drawn.
 
 use kn_math::DVec3;
-use kn_physics::{BodyDesc, Material, Pose, Settings, Shape, World};
+use kn_physics::{BodyDesc, BodyId, Material, Pose, Settings, Shape, World};
 use kn_structure::{Bolt, Bolted, Clamp, Column, Curve, Fillet, Hinge, Profile};
 use kn_units::{Meters, NewtonMeters, NewtonMetersPerRadian, Newtons, Pascals, Radians, SquareMeters};
 
 use super::beams::{Alloys, Tip, Tipping, Tubes};
 use super::doorskin::{DoorSkin, Skinned};
+use super::giving::{Drooped, Giving};
 use super::iron::{Snapped, Snapping};
 use super::jammed::{CarDoor, Hung};
 use super::jib::{JibPull, Standing};
@@ -42,6 +45,7 @@ use super::parting::{Parting, Whipped};
 use super::rigged::{Pulled, Rigged};
 use super::sections::{Sectioned, Sections};
 use super::seizing::{STUDS, Seizing, Studded};
+use super::unheld::{LongBeams, Toppled};
 use super::wound::{Winches, Wound};
 
 /// A frame, s.
@@ -78,6 +82,10 @@ pub enum Station {
     Door,
     /// Steel beams of one weight and several sections.
     Sections,
+    /// Long steel beams with nothing to hold them sideways.
+    Unheld,
+    /// Two ladder frames each with a corner in the air, and a boom, drawn as they give.
+    Giving,
     /// Crates on a tipping deck, strapped and not.
     Lashed,
     /// Lifting gear pulled until it gives.
@@ -106,7 +114,9 @@ impl Station {
             Self::Tip => Self::Alloy,
             Self::Alloy => Self::Door,
             Self::Door => Self::Sections,
-            Self::Sections => Self::Lashed,
+            Self::Sections => Self::Unheld,
+            Self::Unheld => Self::Giving,
+            Self::Giving => Self::Lashed,
             Self::Lashed => Self::Rigged,
             Self::Rigged => Self::Parting,
             Self::Parting => Self::Wound,
@@ -174,6 +184,10 @@ pub enum Gauge {
     Door(Hung),
     /// The beams of several sections.
     Sections(Sectioned),
+    /// The long beams.
+    Unheld(Toppled),
+    /// The frames and the boom.
+    Giving(Drooped),
     /// The crates on their deck.
     Lashed(Tipped),
     /// The lifting gear.
@@ -200,6 +214,8 @@ enum Test {
     Alloy(Box<Alloys>),
     Door(Box<CarDoor>),
     Sections(Box<Sections>),
+    Unheld(Box<LongBeams>),
+    Giving(Box<Giving>),
     Lashed(Box<Lashed>),
     Rigged(Box<Rigged>),
     Parting(Box<Parting>),
@@ -274,6 +290,8 @@ impl Test {
             Station::Tip => Self::Tip(Box::new(Tip::new())),
             Station::Alloy => Alloys::new().map_or(weld, |tubes| Self::Alloy(Box::new(tubes))),
             Station::Sections => Sections::new().map_or(weld, |beams| Self::Sections(Box::new(beams))),
+            Station::Unheld => LongBeams::new().map_or(weld, |beams| Self::Unheld(Box::new(beams))),
+            Station::Giving => Giving::new().map_or(weld, |all| Self::Giving(Box::new(all))),
             Station::Lashed => Lashed::new().map_or(weld, |deck| Self::Lashed(Box::new(deck))),
             Station::Rigged => Rigged::new().map_or(weld, |gear| Self::Rigged(Box::new(gear))),
             Station::Wound => Winches::new().map_or(weld, |two| Self::Wound(Box::new(two))),
@@ -333,6 +351,8 @@ impl Test {
             Self::Alloy(tubes) => tubes.frame(),
             Self::Door(door) => door.frame(),
             Self::Sections(beams) => beams.frame(),
+            Self::Unheld(beams) => beams.frame(),
+            Self::Giving(all) => all.frame(),
             Self::Lashed(deck) => deck.frame(),
             Self::Rigged(gear) => gear.frame(),
             Self::Parting(ropes) => ropes.frame(),
@@ -372,6 +392,8 @@ impl Test {
             Self::Alloy(tubes) => Gauge::Alloy(tubes.standing()),
             Self::Door(door) => Gauge::Door(door.standing()),
             Self::Sections(beams) => Gauge::Sections(beams.standing()),
+            Self::Unheld(beams) => Gauge::Unheld(beams.standing()),
+            Self::Giving(all) => Gauge::Giving(all.standing()),
             Self::Lashed(deck) => Gauge::Lashed(deck.standing()),
             Self::Rigged(gear) => Gauge::Rigged(gear.standing()),
             Self::Parting(ropes) => Gauge::Parting(ropes.standing()),
@@ -426,6 +448,8 @@ impl TestingMachine {
             Test::Alloy(tubes) => tubes.world(),
             Test::Door(door) => door.world(),
             Test::Sections(beams) => beams.world(),
+            Test::Unheld(beams) => beams.world(),
+            Test::Giving(all) => all.world(),
             Test::Lashed(deck) => deck.world(),
             Test::Rigged(gear) => gear.world(),
             Test::Parting(ropes) => ropes.world(),
@@ -442,6 +466,8 @@ impl TestingMachine {
             Test::Jib(jib) => jib.parts(),
             Test::Tip(tip) => tip.parts(),
             Test::Sections(beams) => beams.parts(),
+            Test::Unheld(beams) => beams.parts(),
+            Test::Giving(all) => all.parts(),
             Test::Lashed(deck) => deck.parts(),
             Test::Rigged(gear) => gear.parts(),
             Test::Parting(ropes) => ropes.parts(),
@@ -450,6 +476,12 @@ impl TestingMachine {
             Test::Snapping(arms) => arms.parts(),
             _ => Vec::new(),
         }
+    }
+
+    /// Where a body is drawn, where it gives under its load; `None` for one drawn where it is.
+    #[must_use]
+    pub fn drawn(&self, body: BodyId) -> Option<Pose> {
+        if let Test::Giving(all) = &self.test { all.drawn(body) } else { None }
     }
 
     /// One 60 fps frame of the ram.

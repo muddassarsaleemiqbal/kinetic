@@ -6,7 +6,9 @@ use kn_math::{DQuat, DVec3};
 use kn_units::Meters;
 
 use super::joint_here;
-use crate::{BodyDesc, BodyId, Ductility, JointId, JointKind, Material, Member, Pose, Section, Settings, Shape, World};
+use crate::{
+    BodyDesc, BodyId, Ductility, JointId, JointKind, Material, Member, Pose, Section, Settings, Shape, Unheld, World,
+};
 
 const G: f64 = 9.806_65;
 /// The lump's side, m.
@@ -201,4 +203,41 @@ fn a_joints_frame_bent_by_hand_moves_no_centre() {
     let hand = root + DQuat::from_axis_angle(DVec3::Z, -0.1) * DVec3::X;
     assert!((w.pose(lump).unwrap().position - hand).length() < 1e-12);
     assert!(!w.bend_joint(weld, &Pose { position: DVec3::NAN, rotation: DQuat::IDENTITY }) && w.refused() == 1);
+}
+
+/// A lump 4 m out from a wall on an I-beam 200 mm deep, hung a little more than the beam carries with nothing to hold it sideways, tips it over: the lump goes aside further than down. The same beam held all along
+/// stands without a bend.
+#[test]
+fn a_beam_nothing_holds_sideways_goes_over() {
+    let m = Meters::new;
+    let member = Member {
+        section: Section::I { depth: m(0.2), width: m(0.06), web: m(0.0056), flange: m(0.0085) },
+        material: Material::STEEL,
+    };
+    let unheld = Unheld::cantilever(m(4.0));
+    let (_, beam) = member.unbraced(&unheld).unwrap();
+    let carries = beam.resistance(kn_structure::Curve::B).value();
+    let run = |free: bool| {
+        let mut w = World::new(Settings::default());
+        let wall = Shape::cuboid(DVec3::splat(0.4));
+        let wall =
+            w.add_body(&BodyDesc::fixed(wall, Material::CONCRETE, Pose::at(DVec3::new(-0.2, 3.0, 0.0)))).unwrap();
+        let side = f64::cbrt(1.05 * carries / (4.0 * G * 7850.0));
+        let lump = Shape::cuboid(DVec3::splat(side));
+        let lump = w.add_body(&BodyDesc::dynamic(lump, Material::STEEL, Pose::at(DVec3::new(4.0, 3.0, 0.0)))).unwrap();
+        let desc = joint_here(&w, JointKind::Fixed, wall, lump, DVec3::new(0.0, 3.0, 0.0), DVec3::X);
+        let weld = w.add_joint(wall, lump, &desc.with_member(member)).unwrap();
+        assert!(!w.set_joint_unheld(weld, Some(unheld)), "not tough yet");
+        assert!(w.set_joint_ductility(weld, Some(Ductility::S355)));
+        assert!(!free || w.set_joint_unheld(weld, Some(unheld)));
+        for _ in 0..720 {
+            w.step();
+        }
+        assert!(!w.is_broken(weld) && !w.is_yielding(weld), "{:?} {:?}", w.joint_bend(weld), w.joint_stress(weld));
+        (w.pose(lump).unwrap().position - DVec3::new(4.0, 3.0, 0.0), w.joint_bend(weld).unwrap())
+    };
+    let (moved, bent) = run(true);
+    assert!(bent.roll != 0.0 && moved.y < -0.05 && moved.z.abs() > 1.2 * -moved.y, "{moved} {bent:?}");
+    let (still, straight) = run(false);
+    assert!(still.length() < 1e-6 && straight.roll == 0.0 && straight.work == 0.0, "{still} {straight:?}");
 }

@@ -1,7 +1,8 @@
 //! Bench 2's vehicles and tests: what a key does to each, its frame, and what it shows.
 
 use kn_stress::traction::bench::car::{
-    Adrift, Aid, Axle, Bent, Cars, Hands, Hoses, Kind, Latch, Nuts, Pulled, Springs, Start, Test, Towed,
+    Adrift, Aid, Axle, Bent, Cars, Flat, Frost, Hands, Hoses, Kind, Latch, Nuts, Pulled, Season, Springs, Start,
+    Struck, Test, Towed,
 };
 
 use super::Act;
@@ -31,6 +32,8 @@ enum Which {
     Rusty,
     Launch,
     Kerb,
+    Frost,
+    Flat,
     Fold,
     Lines,
     Turn,
@@ -48,7 +51,9 @@ impl Which {
             Self::Loose => Self::Rusty,
             Self::Rusty => Self::Launch,
             Self::Launch => Self::Kerb,
-            Self::Kerb => Self::Tow,
+            Self::Kerb => Self::Frost,
+            Self::Frost => Self::Flat,
+            Self::Flat => Self::Tow,
             Self::Tow => Self::Fold,
             Self::Fold => Self::Lines,
             Self::Lines => Self::Turn,
@@ -63,9 +68,9 @@ impl Which {
         let folds = kind.folds();
         match self {
             Self::Tow => !kind.truck(),
-            Self::Ferry | Self::Loose | Self::Rusty | Self::Launch | Self::Kerb => !folds,
+            Self::Ferry | Self::Loose | Self::Rusty | Self::Launch | Self::Kerb | Self::Flat => !folds,
             Self::Fold | Self::Lines | Self::Turn => folds,
-            Self::Lane | Self::Pad | Self::Brake | Self::Park | Self::Free => true,
+            Self::Lane | Self::Pad | Self::Brake | Self::Park | Self::Frost | Self::Free => true,
         }
     }
 }
@@ -80,6 +85,9 @@ pub(crate) struct Garage {
     wet: bool,
     worn: bool,
     abs: bool,
+    frost: Frost,
+    run_flat: bool,
+    struck: Struck,
     towed: Towed,
     aid: Aid,
     latch: Latch,
@@ -98,6 +106,9 @@ impl Default for Garage {
             wet: false,
             worn: false,
             abs: true,
+            frost: Frost { snow: true, season: Season::Summer },
+            run_flat: true,
+            struck: Struck::Island,
             towed: Towed::Trailer,
             aid: Aid::None,
             latch: Latch::Shut,
@@ -110,7 +121,7 @@ impl Default for Garage {
 impl Garage {
     fn speed(&self) -> f64 {
         let first = match self.which {
-            Which::Tow => TOWING,
+            Which::Tow | Which::Flat => TOWING,
             Which::Kerb => STRIKES,
             _ => self.kind.lane_speed() * 3.6,
         };
@@ -122,12 +133,14 @@ impl Garage {
             Which::Lane => Test::LaneChange(self.speed() / 3.6),
             Which::Pad => Test::Skidpad,
             Which::Brake => Test::Brake { wet: self.wet, worn: self.worn, abs: self.abs },
+            Which::Frost => Test::Frost(self.frost),
+            Which::Flat => Test::Flat { speed: self.speed() / 3.6, run_flat: self.run_flat },
             Which::Park => Test::Park,
             Which::Ferry => Test::Ferry,
             Which::Loose => Test::Loose,
             Which::Tow => Test::Tow { speed: self.speed() / 3.6, towed: self.towed, aid: self.aid, latch: self.latch },
             Which::Rusty => Test::Rusty,
-            Which::Kerb => Test::Kerb(self.speed() / 3.6),
+            Which::Kerb => Test::Kerb { speed: self.speed() / 3.6, struck: self.struck },
             Which::Launch => Test::Launch { wet: self.wet },
             Which::Fold => Test::Fold(self.locks),
             Which::Lines => Test::Lines(self.torn),
@@ -159,13 +172,19 @@ impl Garage {
                     self.which = self.which.next();
                 }
             }
-            Act::Less | Act::More if matches!(self.which, Which::Lane | Which::Tow | Which::Kerb) => {
+            Act::Less | Act::More if matches!(self.which, Which::Lane | Which::Tow | Which::Kerb | Which::Flat) => {
                 let (step, least, most) = SPEEDS;
                 let by = if act == Act::More { step } else { -step };
                 self.speed = Some((libm::round(self.speed() + by)).clamp(least, most));
             }
             Act::Ground if matches!(self.which, Which::Brake | Which::Launch) => self.wet = !self.wet,
             Act::Ground if self.which == Which::Tow => self.aid = self.aid.next(),
+            Act::Ground if self.which == Which::Frost => self.frost.snow = !self.frost.snow,
+            Act::Wear if self.which == Which::Frost => self.frost.season = self.frost.season.next(),
+            Act::Wear if self.which == Which::Flat => self.run_flat = !self.run_flat,
+            Act::Wear if self.which == Which::Kerb => {
+                self.struck = if self.struck == Struck::Island { Struck::Stone } else { Struck::Island };
+            }
             Act::Wear if self.which == Which::Brake => self.worn = !self.worn,
             Act::Wear if self.which == Which::Tow => self.towed = self.towed.next(),
             Act::Puncture if self.which == Which::Fold => {
@@ -193,13 +212,16 @@ impl Garage {
     /// The test's keys.
     pub(crate) const fn keys(&self) -> &'static str {
         match self.which {
-            Which::Lane | Which::Kerb => "[ ] speed",
+            Which::Lane => "[ ] speed",
+            Which::Kerb => "[ ] speed  L an island's nose at a slant or a stone square on",
             Which::Pad | Which::Park | Which::Ferry | Which::Loose | Which::Rusty | Which::Turn => "",
+            Which::Flat => "[ ] speed  L tyres that run flat or plain ones",
             Which::Fold => "P the axle that locks",
             Which::Lines => "P the line that is torn",
             Which::Tow => "[ ] speed  L what it tows  G what steadies it  P its latch",
             Which::Brake => "G wet  L worn  P ABS",
             Which::Launch => "G wet",
+            Which::Frost => "G snow or a bare road  L summer, all-season or winter tyres",
             Which::Free => "arrows drive  B back",
         }
     }
@@ -244,7 +266,7 @@ pub(crate) fn lines(cars: &Cars) -> Vec<(String, Tone)> {
             let tone = if r.over { Tone::Bad } else { Tone::Plain };
             (format!("{:.1} m off its circle; {k}", r.off), tone)
         }
-        Test::Brake { .. } | Test::Stop(_) => {
+        Test::Brake { .. } | Test::Stop(_) | Test::Frost(_) => {
             let tone = if r.over { Tone::Good } else { Tone::Plain };
             (format!("{:.1} m in {:.1} s, {:.2} m off its line", r.distance, r.time, r.off.abs()), tone)
         }
@@ -265,7 +287,8 @@ pub(crate) fn lines(cars: &Cars) -> Vec<(String, Tone)> {
         Test::Loose => nuts(&r.nuts.unwrap_or_default()),
         Test::Tow { .. } => pulled(&r.pulled.unwrap_or_default()),
         Test::Rusty => springs(&r.springs.unwrap_or_default()),
-        Test::Kerb(_) => bent(&r.bent.unwrap_or_default()),
+        Test::Kerb { .. } => bent(&r.bent.unwrap_or_default()),
+        Test::Flat { .. } => flat(&r.flat.unwrap_or_default()),
         Test::Launch { .. } => start(&r.start.unwrap_or_default()),
         Test::Fold(_) => folding(&r.pulled.unwrap_or_default(), r.speed),
         Test::Lines(_) => {
@@ -380,18 +403,40 @@ fn springs(s: &Springs) -> (String, Tone) {
     }
 }
 
+/// What the tyre that was cut is doing.
+fn flat(f: &Flat) -> (String, Tone) {
+    let stands = format!("front left at {:.2} bar, its carcass {:.0} °C", f.gauge / 1e5, f.carcass);
+    if f.burst {
+        return (format!("{stands}: it has come apart"), Tone::Bad);
+    }
+    if f.down {
+        return (format!("{stands}: down on its rim"), Tone::Bad);
+    }
+    match f.lasts {
+        Some(left) => (format!("{stands}: {:.0} minutes left in its inserts", left / 60.0), Tone::Busy),
+        None => (stands, Tone::Plain),
+    }
+}
+
 /// What the kerb has done to the steering.
 fn bent(b: &Bent) -> (String, Tone) {
     if b.blow <= 0.0 {
         return ("a traffic island ahead, its nose between the wheels".to_owned(), Tone::Plain);
     }
     let blow = format!("the kerb struck with {:.0} kN", b.blow / 1e3);
-    if b.shorter <= 0.0 {
-        return (format!("{blow}, and the tie rod has held"), Tone::Good);
+    let [near, back] = b.leans.map(|a| a.abs().to_degrees());
+    let folded = near.max(back) > 0.1;
+    if b.shorter <= 0.0 && !folded {
+        return (format!("{blow}, and the tie rod and the lower arm have held"), Tone::Good);
     }
+    let rod = if b.shorter > 0.0 { format!(", left tie rod bent {:.0} mm out", 1e3 * b.bow) } else { String::new() };
+    let arm = if folded {
+        format!(", lower arm folded: the wheel leans {near:.1}° in and stands {back:.1}° back")
+    } else {
+        String::new()
+    };
     let words = format!(
-        "{blow}: left tie rod bent {:.0} mm out, front wheels {:.1}° apart, their tyres fighting with {:.0} N, steering wheel {:.0}° askew",
-        1e3 * b.bow,
+        "{blow}{rod}{arm}, front wheels {:.1}° apart, their tyres fighting with {:.0} N, steering wheel {:.0}° askew",
         b.toe.to_degrees(),
         b.fight,
         b.wheel.abs().to_degrees()
@@ -426,6 +471,19 @@ fn title(test: Test) -> String {
             if worn { "1.6 mm" } else { "new" },
             if abs { "ABS" } else { "wheels locked" }
         ),
+        Test::Flat { speed, run_flat } => {
+            let on = if run_flat { "tyres that run flat" } else { "plain tyres" };
+            format!("a front tyre cut at {:.0} km/h, on {on}", speed * 3.6)
+        }
+        Test::Frost(Frost { snow, season }) => format!(
+            "stop from 50 km/h at −10 °C on {}, {} tyres",
+            if snow { "packed snow" } else { "a bare road" },
+            match season {
+                Season::Summer => "summer",
+                Season::AllSeason => "all-season",
+                Season::Winter => "winter",
+            }
+        ),
         Test::Stop(stop) => format!("stop from {:.0} km/h", stop.from.value() * 3.6),
         Test::Park => "braked on a 20° slope".to_owned(),
         Test::Ferry => "over a ramp onto a pontoon afloat".to_owned(),
@@ -436,7 +494,13 @@ fn title(test: Test) -> String {
             format!("{what} {} at {:.0} km/h, with {with}, {then}, then stopped", latch.name(), speed * 3.6)
         }
         Test::Rusty => "a front spring rusted through its coat, each bump 20 000 of life's".to_owned(),
-        Test::Kerb(v) => format!("over a traffic island's nose at {:.0} km/h", v * 3.6),
+        Test::Kerb { speed, struck } => {
+            let what = match struck {
+                Struck::Island => "a traffic island's nose",
+                Struck::Stone => "a kerb stone in its lane",
+            };
+            format!("over {what} at {:.0} km/h", speed * 3.6)
+        }
         Test::Launch { wet } => format!("clutch dropped at full throttle, {}", if wet { "wet" } else { "dry" }),
         Test::Fold(axle) => {
             let locks = match axle {

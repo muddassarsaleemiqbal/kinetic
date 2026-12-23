@@ -3,9 +3,9 @@
 use kn_fire::{Exposure, yield_reduction};
 use kn_math::DVec3;
 use kn_physics::{BodyDesc, JointDesc, JointKind, Material, Member, Pose, Section, Settings, Shape, World};
-use kn_units::{Kelvin, Meters, Seconds, Watts};
+use kn_units::{Meters, Seconds, Watts};
 
-use super::SteelJoint;
+use super::HeatedJoint;
 use crate::plume::Plume;
 
 /// The steel temperature, °C, at which `k_y,θ` falls to `share`, by EN 1993-1-2 Table 3.1 read linearly.
@@ -49,17 +49,17 @@ fn imp_07_a_welded_beam_over_a_pool_fire_breaks_when_its_steel_softens_to_its_lo
     let u = world.joint_stress(joint).map_or(f64::NAN, |s| s.utilisation);
     assert!((0.2..0.6).contains(&u), "the weld's cold utilisation {u}");
     let hand = softened_at(u);
-    let steel = kn_fire::Member { section_factor: 200.0, shadow: 1.0, temperature: Kelvin::STANDARD_AMBIENT };
-    let mut heated = SteelJoint { joint, cold: weld, steel };
+    let metal = kn_fire::Member::new(kn_fire::Made::Steel, 200.0);
+    let mut heated = HeatedJoint { joint, cold: weld, metal };
     let plume = Plume { heat: Watts::new(623.25e3), diameter: 0.7979 };
     let gas = Exposure::Gas(plume.gas(2.0));
     let mut was = 20.0;
     for second in 0..3600_u32 {
         heated.heat(&mut world, gas, Seconds::new(f64::from(second)), Seconds::new(1.0));
         world.step();
-        let now = heated.steel.temperature.to_celsius();
+        let now = heated.metal.temperature.to_celsius();
         if now > 550.0 {
-            assert!(yield_reduction(heated.steel.temperature) <= 0.625 + 1e-12);
+            assert!(yield_reduction(heated.metal.temperature) <= 0.625 + 1e-12);
         }
         if world.is_broken(joint) {
             assert!(was < hand && now >= hand, "broke between {was} and {now} °C, by hand at {hand} °C");

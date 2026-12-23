@@ -78,7 +78,8 @@ Given a `JointLoad { force: (N, V_y, V_z), moment: (T, M_y, M_z) }` in the membe
    σ_max = |N| / A + |M_y| / W_el,y + |M_z| / W_el,z + σ_ω
    ```
    This reproduces why an open I-beam or C-channel ladder frame twists readily compared to a boxed rail of equal mass
-   (`docs/catalogue/structure.md`). As built (decision §810): `Section::I` and `Section::Box` in `kn-structure`'s `member/steel.rs`.
+   (`docs/catalogue/structure.md`). As built (decision §810): `Section::I` and `Section::Box` in `kn-structure`'s `member/steel.rs`;
+   `Section::Channel`, `Angle` and `Hat` (decision §1210) in `member/folded.rs`, off their plates' middle line (`thin.rs`).
 2. **Shear stress (transverse + torsional):**
    ```text
    τ_web = √( (V_y / A_vy)² + (V_z / A_vz)² ) + τ_t,web
@@ -197,6 +198,7 @@ folds in `--lab damage`'s bench 1.
 
 **As built (`decisions.md` §692).** `Unbraced` is item 2 (`C₁` 1.35 for a push at the middle), `effective_width` and `Profile::pressed` item 3 for even
 pressing (`ψ = 1`). Two beams, one braced, stand on the bench's `tip` station.
+In the world a tough member that says how far it runs unheld (`World::set_joint_unheld`, §1211) tips and turns on its rolled weak axis; seven stand on the `unheld` station.
 
 ---
 

@@ -3,12 +3,12 @@
 //! moved to where the solver has it every beat ([`Cast`]).
 
 use bevy::prelude::*;
-use kn_math::DVec3;
+use kn_math::{DQuat, DVec3};
 use kn_physics::{BodyId, Material, Pose, Shape, World};
 use kn_shell::camera::Flyer;
 use kn_shell::crawler::{Crawler, Part};
 use kn_shell::{Cast, Haze, Paint, Placed};
-use kn_stress::seen::{Crawling, Moving, Roll};
+use kn_stress::seen::{Crawling, Moving, Rod, Roll};
 use kn_stress::terrain::benches::Bench;
 use kn_terrain_soil::SoilKind;
 use kn_terrain_world::ParcelId;
@@ -29,6 +29,12 @@ const CRACK: f64 = 0.008;
 /// A drawn parcel's side, m.
 const GRAIN: f64 = 0.15;
 
+/// A root's bark.
+const BARK: [u8; 3] = [104, 78, 52];
+/// A line's wire, and a spruce's needles.
+const WIRE: [u8; 3] = [70, 72, 78];
+const NEEDLES: [u8; 3] = [30, 72, 44];
+
 /// What the bench draws.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Thing {
@@ -44,6 +50,10 @@ pub(crate) enum Thing {
     Parcel(ParcelId),
     /// A column of soil running down a hill, by its place in their list.
     Flow(usize),
+    /// A root or a line, by its place in their list.
+    Rod(usize),
+    /// A part of a tree that is no body, by its place in their list.
+    Tree(usize),
 }
 
 /// A material's paint: steel in a machine's yellow, and anything lighter than rubber (a bench's light rigs) in grey.
@@ -52,7 +62,7 @@ fn paint(material: &Material) -> Paint {
     let own = Paint::of(material);
     if d > 7000.0 {
         own.coloured([214, 168, 46])
-    } else if d <= 800.0 {
+    } else if d <= 800.0 && *material != Material::WOOD {
         own.coloured([120, 124, 132])
     } else {
         own
@@ -104,7 +114,7 @@ pub(crate) fn frame(mut lab: ResMut<Lab>, mut follow: ResMut<Follow>, mut camera
 /// Draws the bench's bodies, and the soil in flight as small cubes, the first [`PARCELS`] parcels, where they are.
 pub(crate) fn show(lab: Res<Lab>, mut cast: Cast<Thing>) {
     let world = &lab.site.world;
-    let Moving { wheels, tracks: crawling, flows } = lab.site.moving();
+    let Moving { wheels, tracks: crawling, flows, rods, trees } = lab.site.moving();
     // The sprockets are drawn as part of the tracks, and a loader by `loader`.
     let mut elsewhere: Vec<BodyId> = crawling.iter().flat_map(|c| c.sprockets.iter().copied()).collect();
     elsewhere.extend(loader::own(lab.cabs()));
@@ -142,7 +152,21 @@ pub(crate) fn show(lab: Res<Lab>, mut cast: Cast<Thing>) {
         .into_iter()
         .enumerate()
         .map(|(i, (at, size))| (Thing::Flow(i), Placed::at(at).scaled(size.as_vec3()), (unit, grain)));
-    cast.show(bodies.chain(tracks).chain(wheels).chain(flying).chain(flows), |(shape, paint), wardrobe| {
+    let rods = rods.into_iter().enumerate().map(|(i, (rod, [a, b], width))| {
+        let place = Pose::new(0.5 * (a + b), DQuat::from_rotation_arc(DVec3::X, (b - a).normalize_or(DVec3::X)));
+        let [radius, half_length] = [0.5 * width, 0.5 * (b - a).length()].map(Meters::new);
+        let paint = match rod {
+            Rod::Root => Paint { rgb: BARK, metal: false },
+            Rod::Line => Paint { rgb: WIRE, metal: true },
+        };
+        (Thing::Rod(i), Placed::of(&place), (Shape::Cylinder { radius, half_length }, paint))
+    });
+    let leaves = trees.into_iter().flatten().enumerate().map(|(i, (look, shape, pose))| {
+        let rgb = if look.is_crown() { NEEDLES } else { BARK };
+        (Thing::Tree(i), Placed::of(&pose), (shape, Paint { rgb, metal: false }))
+    });
+    let laid = flying.chain(flows).chain(rods).chain(leaves);
+    cast.show(bodies.chain(tracks).chain(wheels).chain(laid), |(shape, paint), wardrobe| {
         Some(wardrobe.plain(shape, paint))
     });
 }

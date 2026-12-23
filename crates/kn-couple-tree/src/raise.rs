@@ -37,6 +37,9 @@ pub(crate) struct Raised {
     pub still: u32,
     /// Whether it falls as a body among others.
     pub falls: bool,
+    /// Whether its roots are past their most and it goes over the edge of their plate.
+    #[serde(default)]
+    pub tips: bool,
 }
 
 /// The lengths a stem's taper is made of between two heights over its foot: each a cylinder and how high its middle is.
@@ -126,6 +129,7 @@ impl Raised {
             touches: Vec::new(),
             still: 0,
             falls: false,
+            tips: false,
         })
     }
 
@@ -148,6 +152,31 @@ impl Raised {
             world.set_contact_layers(self.body, ContactLayers::DEFAULT);
             self.let_go(world);
         }
+    }
+
+    /// From here on it goes over the far edge of its root plate, `reach` from its foot, and no longer over the foot: that comes up with the plate.
+    pub(crate) fn tip(&mut self, world: &mut World, reach: Meters) {
+        if core::mem::replace(&mut self.tips, true) {
+            return;
+        }
+        let (Some(at), Some(pose), Some(way)) = (world.pose(self.body), world.pose(self.plate), self.goes(world))
+        else {
+            return;
+        };
+        let foot = at.transform_point(self.axes.position);
+        let edge = DVec3::new(foot.x, pose.position.y + PLATE, foot.z) + way * reach.value();
+        let own = |p: Pose| p.rotation.conjugate() * (edge - p.position);
+        let joint = JointDesc::new(JointKind::Ball, own(pose), own(at), DVec3::X);
+        if let Ok(joint) = world.add_joint(self.plate, self.body, &joint) {
+            let _ = world.break_joint_now(self.ball);
+            self.ball = joint;
+        }
+    }
+
+    /// The level way it leans; none while it stands upright.
+    pub(crate) fn goes(&self, world: &World) -> Option<DVec3> {
+        let up = world.pose(self.body)?.rotation * (self.axes.rotation * DVec3::Y);
+        DVec3::new(up.x, 0.0, up.z).try_normalize()
     }
 
     /// Takes its body and all that holds it out of the world.

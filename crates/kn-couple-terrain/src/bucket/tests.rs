@@ -146,6 +146,7 @@ fn a_blunt_bucket_pulls_harder_and_blunts_on() {
     let cut_at = Tool {
         rake: Radians::new(60f64.to_radians()),
         depth: Meters::new(0.4),
+        slope: Radians::new(0.0),
         width: Meters::new(1.0),
         crescents: false,
         unit_weight: PascalsPerMeter::new(clay.bank_density.value() * 9.806_65),
@@ -304,6 +305,7 @@ fn a_bucket_takes_the_loose_soil_its_lip_goes_through() {
         cut(&Tool {
             rake: Radians::new(60f64.to_radians()),
             depth: Meters::new(0.16),
+            slope: Radians::new(0.0),
             width: Meters::new(1.0),
             crescents: false,
             unit_weight: PascalsPerMeter::new(sand.loose_density.value() * 9.806_65),

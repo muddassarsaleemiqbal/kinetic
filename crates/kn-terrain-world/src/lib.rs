@@ -16,6 +16,7 @@ mod relax;
 mod save;
 mod stow;
 mod strata;
+mod worked;
 mod world;
 
 pub use bake::{BAKE_THRESHOLD_MM, BakedLayer};
@@ -34,4 +35,5 @@ pub use relax::{SETTLE, START_MARGIN, relax_pass};
 pub use save::{REGION_PATCHES, RegionKey, SaveError};
 pub use stow::Stowed;
 pub use strata::Strata;
+pub use worked::{Design, Worked};
 pub use world::{Caster, Roof, World};

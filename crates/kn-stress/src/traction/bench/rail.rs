@@ -13,6 +13,8 @@
 //!   FRA's six classes: past its critical speed it hunts from side to side on its wheels' cones.
 //! - **Turnout** ([`Turnout`]): a wagon through a 1:9 turnout at 40 km/h, whose blades can be thrown under it: its
 //!   bogies part, one on each route. Its frog's check rails can be taken up, and a wheel then picks the nose.
+//! - **Diamond** ([`Diamond`]): the wagon over a second track that crosses its own at a right angle, 1 in 8 or 1 in 20. The flatter it is the longer nothing leads a wheel over the gap in
+//!   the rail, and at 1 in 20 its check rails no longer keep it on.
 //! - **Siding** ([`Siding`]): a loaded wagon shunted to and fro round a tight curve, part of it on rotten sleepers: its flanges push the
 //!   rails apart until a wheel drops between them.
 //! - **Weather** ([`Sunny`]): the same wagon to and fro over welded track that buckles in the heat and breaks in the frost.
@@ -24,6 +26,7 @@
 
 mod burning;
 mod climb;
+mod diamond;
 mod leaves;
 mod lone;
 mod ride;
@@ -39,6 +42,7 @@ mod welded;
 
 pub use burning::{Burning, Reading as Burnt};
 pub use climb::Climb;
+pub use diamond::{Angle, Diamond, Reading as Crosses};
 pub use leaves::Leaves;
 pub use ride::{Load, Reading as Rode, Ride, Setting as Riding};
 pub use road::{Driver, Reading as Crossed, Road};

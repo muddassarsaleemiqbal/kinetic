@@ -2,6 +2,7 @@
 
 mod air;
 mod artic;
+mod flat;
 mod kerb;
 mod start;
 mod straight;
@@ -254,4 +255,17 @@ fn a_rusted_spring_breaks_and_drops_its_corner() {
         let new = c.car.corners[1].tired.spent;
         assert!(new < 1e-3, "{new}");
     }
+}
+
+/// From 50 km/h at −10 °C. On packed snow summer tyres need half as much road again as winter ones and more, `0.40 / 0.27` and what the frost takes of their rubber's grip; Janoško, Polonec and Chrastina
+/// needed twice as much at −1.5 °C. On a bare road at −10 °C the winter tyre is ahead too, by a tenth (Pokorski, Sar and Reński: 7 and 19 % at −15 °C).
+#[test]
+fn a_car_stops_in_the_frost_on_the_tyres_it_has() {
+    use kn_tyre::season::Season;
+    let stop = |snow, season| ran(Kind::Sedan, Test::Frost(super::Frost { snow, season })).distance;
+    let seasons = [Season::Summer, Season::AllSeason, Season::Winter];
+    let (snow, bare) = (seasons.map(|s| stop(true, s)), seasons.map(|s| stop(false, s)));
+    println!("on snow {snow:.1?}, bare {bare:.1?}");
+    assert!((1.4..2.3).contains(&(snow[0] / snow[2])) && snow[1] < snow[0] && snow[2] < snow[1], "{snow:?}");
+    assert!((1.03..1.19).contains(&(bare[0] / bare[2])), "{bare:?}");
 }

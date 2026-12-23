@@ -20,7 +20,7 @@
 //!   oil, a motor winding under an insulation tester and a blower's loom behind the wrong fuse (`B` a rag in it, `P` the next fuse), each run faster than real time; `Q` the quick service, `B` stands
 //!   the brake in water, `P` fits it with the next kind of pads, `N` leaves it a night in the rain.
 //! - **Bench 5, the fire bay** (`5`): a diesel pool under a loaded steel portal frame in a closed room. `L` lights it,
-//!   `P` held sprays powder, `C` floods the room with CO₂, `F` covers the pool with foam (`C` and `F` again stop). `Tab`, the fire yard, a lorry over a
+//!   `P` held sprays powder, `C` floods the room with CO₂, `F` covers the pool with foam (`C` and `F` again stop), `G` has the frame of aluminium or of steel. `Tab`, the fire yard, a lorry over a
 //!   leaking diesel or petrol line (`P`), a chafed battery lead (`C`), water in a jet or a fog (`W`); `Tab` again, a meadow of dry grass with a pickup in it, a track and a road across it: `L` lights it, `W` drops a live wire into it and `V` one on a line that cuts out fast, `E`
 //!   leaves the pickup's engine idling, `[` `]` turn the wind down and up, `F`
 //!   soaks a strip, `H` has a damp day or a dry one, `T` plants spruces along the road.

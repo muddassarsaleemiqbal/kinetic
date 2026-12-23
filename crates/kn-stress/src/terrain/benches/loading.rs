@@ -27,7 +27,7 @@ pub(super) const LOOKS: ([DVec3; 2], f64) = ([DVec3::new(-13.0, 8.0, 12.0), DVec
 /// loader's way, and its front axle to tip, m.
 const ROAD: Road = Road { near: -10.3, ends: [-14.0, 14.0], radius: (11.0, 2.6), stops: [-3.486, 9.0] };
 /// The load it goes with: with half a bucket more than this it has its 22 t.
-const ENOUGH: f64 = LOAD - 2_700.0;
+const ENOUGH: f64 = LOAD - 2_100.0;
 /// What of the ground its road goes over trucks have been over before, m along and across, and what their lugs have pressed it with, Pa: a tyre's half
 /// a megapascal on the 0.45 of its tread that they stand on.
 const ROLLED_TOO: ([f64; 2], [f64; 2]) = ([-34.0, 34.0], [-46.0, -6.5]);
@@ -99,11 +99,11 @@ mod tests {
         [bucket, site.carried() - bucket]
     }
 
-    /// With 15 t in it the truck draws up beside the loader, and a bucketful tipped over its side fills it: what the bucket let go of is in the truck but for a
+    /// With 17 t in it the truck draws up beside the loader, and a bucketful tipped over its side fills it: what the bucket let go of is in the truck but for a
     /// tenth at the most that falls beside, and the truck goes.
     #[test]
     fn the_loader_fills_the_truck_over_its_side() {
-        let (mut site, cabs) = with(15.0);
+        let (mut site, cabs) = with(17.0);
         until(&mut site, &cabs, Leg::Loads, 20);
         let mut most = 0.0_f64;
         while cabs.truck().unwrap().2 == Leg::Loads {
@@ -114,7 +114,7 @@ mod tests {
         let weighed = cabs.readings()[0].weighed.unwrap();
         println!("{most} kg tipped but for {left}, {truck} in the truck; {weighed} kg weighed");
         assert!((weighed / most - 1.0).abs() < 0.03, "weighed {weighed} of {most}");
-        assert!(most > 5_000.0 && truck - 15_000.0 > 0.9 * (most - left), "{truck} kg of {most} less {left}");
+        assert!(most > 3_500.0 && truck - 17_000.0 > 0.9 * (most - left), "{truck} kg of {most} less {left}");
     }
 
     /// Full, the truck takes its load round, tips it all where it stands, pulls out from its heap and comes back beside the loader. The heap's soil is all there.

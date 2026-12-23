@@ -9,6 +9,7 @@ fn soil(density: f64, c: f64, depth: f64) -> Tool {
     Tool {
         rake: Radians::new(core::f64::consts::FRAC_PI_2),
         depth: Meters::new(depth),
+        slope: Radians::new(0.0),
         width: Meters::new(0.0),
         crescents: true,
         unit_weight: PascalsPerMeter::new(density * 9.81),

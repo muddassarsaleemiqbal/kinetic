@@ -12,6 +12,7 @@ fn body(speed: f64) -> PloughBody {
         share: Tool {
             rake: deg(25.0),
             depth: Meters::new(0.2),
+            slope: Radians::new(0.0),
             width: Meters::new(0.35),
             crescents: true,
             unit_weight: PascalsPerMeter::new(15_000.0),

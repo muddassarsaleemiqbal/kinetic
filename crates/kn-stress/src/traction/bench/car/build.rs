@@ -41,6 +41,8 @@ pub(super) struct Corner {
     /// Its carrier, and at the front the knuckle that turns in it.
     pub carrier: BodyId,
     pub knuckle: Option<BodyId>,
+    /// Its strut under its top, where its arm can fold, and the weld that then gives.
+    pub strut: Option<(BodyId, JointId)>,
 }
 
 /// The vehicle: its corners front left, front right, rear left, rear right.
@@ -128,7 +130,10 @@ impl Car {
         let mut world = World::new(Settings::default());
         let place = Place { tilt, speed };
         let [front, rear] = d.tyres;
-        let size = |name| Generated::from(&Designation::parse(name)?, None);
+        let size = |name| {
+            let plain = Generated::from(&Designation::parse(name)?, None)?;
+            Some(if d.run_flat { plain.run_flat() } else { plain })
+        };
         let sizes = [size(front)?, size(rear)?];
         let unsprung = 4.0 * d.corner.iter().sum::<f64>() + live::more(&d);
         let sprung = d.mass - unsprung;

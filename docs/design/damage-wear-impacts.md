@@ -281,7 +281,8 @@ real transmitted force from the crushed zone:
    `(e_r, e_a)` on the rim, oscillating the tyre's contact radius `r₀ + e_r cos(θ)` and camber `γ + e_a sin(θ)` at wheel
    rotation frequency → **real speed-dependent steering wobble**! (The rim's half is **built**, `decisions.md` §579.) Bent control arms or tie rods (`kn-structure` plastic
    hinge) physically shift static toe and camber, pulling the steering wheel off-centre and accelerating tyre scrub wear! A tie rod's
-   bend is **built** (`decisions.md` §1027): `kn_suspension::rod::Rod` on a car's `Rolled` rods; a control arm's is not.
+   bend is **built** (`decisions.md` §1027): `kn_suspension::rod::Rod` on a car's `Rolled` rods; so is a
+   strut's lower arm that folds (`kn_suspension::arm::Arm`, `decisions.md` §1204).
 
 **As built** (`decisions.md` §1230): the damage lab's car door hangs in a frame that racks as a linkage, with a side window bonded in beside it that dices
 some time after the door has jammed. The worn yard's fourth pair is two jacks, one on too thin a rod.
@@ -338,6 +339,7 @@ Heat-release rate:     Q̇   = χ · ṁ_f · ΔH_c          (W)
     at $400\,^\circ\text{C}$, $0.78$ at $500\,^\circ\text{C}$, $0.47$ at $600\,^\circ\text{C}$, $0.23$ at $700\,^\circ\text{C}$);
     aluminium softens past $150\text{–}250\,^\circ\text{C}$; tyres and pressurised hydraulic hoses burst from rising internal
     pressure/temperature; plastic/insulation melts and spreads the fire!
+    *As built* (`decisions.md` §1205): aluminium by `kn_fire::aluminium`, a tyre in flames by `kn_tyre::gas::scorch`.
 - **Extinguisher suppression (`safety.md`):**
   - **Dry powder (ABC):** Rapidly interrupts chain reaction ($f_{\text{suppress}} \to 0$ across sprayed cone), but does
     not cool hot metal — fire can **re-ignite** if hot exhaust stays above $T_{\text{AIT}}$ with leaking diesel!

@@ -7,9 +7,9 @@ use bevy::text::FontSize;
 use kn_fatigue::Stage;
 use kn_impact::Pane;
 use kn_stress::damage::{
-    Against, Called, Count, CrashRig, FatigueRig, Fighting, FireBay, FireYard, Fitted, Gauge, Hung, Instruments,
-    LoomReading, Played, Pulled, Rider, Scene, Sectioned, Sled, Snapped, Stand, Studded, TestingMachine, Tipped,
-    Tipping, Tubes, Watched, Wheel, Whipped, Workshop, WornYard, Wound, Wreck,
+    Against, Called, Count, CrashRig, Drooped, FatigueRig, Fighting, FireBay, FireYard, Fitted, Gauge, Hung,
+    Instruments, LoomReading, Made, Played, Pulled, Rider, Scene, Sectioned, Sled, Snapped, Stand, Studded,
+    TestingMachine, Tipped, Tipping, Toppled, Tubes, Watched, Wheel, Whipped, Workshop, WornYard, Wound, Wreck,
 };
 use kn_structure::Bolted;
 
@@ -277,6 +277,12 @@ fn machine_lines(machine: &TestingMachine) -> Vec<(String, Color)> {
         Gauge::Sections(beams) => {
             ("sections: six steel beams of one weight, a metre out from the wall", section_lines(&beams))
         }
+        Gauge::Unheld(beams) => {
+            ("unheld: seven steel beams three metres out from the wall, nothing beside them", unheld_lines(&beams))
+        }
+        Gauge::Giving(all) => {
+            ("giving: two ladder frames of one weight on three posts each, and a boom with 900 kg", giving_lines(&all))
+        }
         Gauge::Lashed(deck) => ("lashed: a deck that tips under three crates of a tonne", lashed_lines(&deck)),
         Gauge::Rigged(gear) => ("rigged: lifting gear for a tonne, pulled until it gives", rigged_lines(&gear)),
         Gauge::Seizing(nuts) => ("seizing: three M12 nuts done up to 56 N m and off again", seizing_lines(&nuts)),
@@ -301,6 +307,35 @@ fn section_lines(beams: &Sectioned) -> Vec<String> {
         format!("{:.0} kN at each end; I-beam on edge: {}; laid flat: {}\n", beams.load / 1e3, how(0), how(1)),
         format!("box: {}; solid bar: {}\n", how(2), how(3)),
         format!("loaded off to a side, I-beam: {}; box: {}\n", how(4), how(5)),
+    ]
+}
+
+/// What the seven long beams have done.
+fn unheld_lines(beams: &Toppled) -> Vec<String> {
+    let how = |n: usize| match (beams.off_at.get(n), beams.gave_at.get(n), beams.rolled.get(n)) {
+        (Some(Some(at)), _, _) => format!("torn off at {:.1} kN", at / 1e3),
+        (_, Some(Some(at)), Some(&roll)) if roll != 0.0 => format!("tipped over at {:.1} kN", at / 1e3),
+        (_, Some(Some(at)), _) => format!("bending since {:.1} kN", at / 1e3),
+        _ => "straight".to_owned(),
+    };
+    vec![
+        format!(
+            "{:.1} kN at each end; I-beam held all along: {}; with nothing: {}\n",
+            beams.load / 1e3,
+            how(0),
+            how(1)
+        ),
+        format!("flat bar on edge: {}; angle: {}; hat: {}\n", how(2), how(3), how(4)),
+        format!("channel, loaded behind its web: {}; at its middle: {}\n", how(5), how(6)),
+    ]
+}
+
+/// How far the frames' free corners and the boom's tip hang.
+fn giving_lines(all: &Drooped) -> Vec<String> {
+    vec![
+        format!("the corner in the air hangs {:.0} mm on open channels, ", all.open * 1e3),
+        format!("{:.0} mm on closed boxes\n", all.closed * 1e3),
+        format!("the boom's tip hangs {:.0} mm\n", all.tip * 1e3),
     ]
 }
 
@@ -689,11 +724,12 @@ fn fire_lines(lab: &Lab, bay: &FireBay) -> Vec<(String, Color)> {
         Fighting::Carbon => "room flooded with CO2",
         Fighting::Foam => "foam over the pool",
     };
+    let of = if bay.made == Made::Steel { "steel" } else { "aluminium" };
     let fire = if r.burning { format!("burning, {:.2} MW", r.heat) } else { "out".to_owned() };
     vec![
-        ("Bench 5, fire bay: 1 m2 diesel pool under a loaded portal, 120 m3 room\n".to_owned(), PLAIN),
+        (format!("Bench 5, fire bay: 1 m2 diesel pool under a loaded portal of {of}, 120 m3 room\n"), PLAIN),
         (format!("fire {fire}, {fighting}; oxygen {:.1} %\n", r.oxygen * 100.0), PLAIN),
-        (format!("hottest steel holding {:.0} C, keeps {:.0} % of its yield\n", r.steel, r.strength * 100.0), PLAIN),
+        (format!("hottest {of} holding {:.0} C, keeps {:.0} % of its yield\n", r.steel, r.strength * 100.0), PLAIN),
         (format!("welds broken {}, block dropped {:.0} mm, hose split {}\n", r.broken, r.sag, r.leaking), PLAIN),
         {
             let (ppm, taken, warned, muddled, under) = r.fighter;
@@ -716,7 +752,7 @@ fn fire_lines(lab: &Lab, bay: &FireBay) -> Vec<(String, Color)> {
             PLAIN,
         ),
         watch_line(r.watched, bay.held()),
-        ("Tab yard  L light  P powder (hold)  C CO2  F foam  J a truck's dust  H hold the panel  R rebuild  1-7 benches  F3 panel".to_owned(), PLAIN),
+        ("Tab yard  L light  P powder (hold)  C CO2  F foam  J a truck's dust  H hold the panel  G steel or aluminium frame  R rebuild  1-7 benches  F3 panel".to_owned(), PLAIN),
     ]
 }
 
@@ -768,9 +804,11 @@ fn yard_lines(lab: &Lab, yard: &FireYard) -> Vec<(String, Color)> {
         ),
         (
             format!(
-                "tyres {} burning, {} burnt out; tank {}, {:.0} kg of fuel in it\n",
+                "tyres {} burst, {} burning, {} burnt out, cords at {:.0} C in the hottest whole one; tank {}, {:.0} kg of fuel in it\n",
+                r.burst.0,
                 r.tyres.0,
                 r.tyres.1,
+                r.burst.1,
                 word(r.tank.0),
                 r.tank.1
             ),

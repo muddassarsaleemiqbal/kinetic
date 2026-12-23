@@ -2,10 +2,11 @@
 
 use kn_math::{DVec3, det};
 use kn_physics::{BodyId, ExternalKind, JointId, Pose, RowSide, World};
-use kn_tree::{Anchorage, Bed, Crown, Roots, Stem};
+use kn_tree::{Anchorage, Bed, Crown, Plate, Roots, Stem};
 use kn_units::{KilogramsPerCubicMeter, Meters, MetersPerSecond};
 
-use crate::raise::Raised;
+use crate::look::onto;
+use crate::raise::{Raised, turned};
 use crate::touch::{self, Mover};
 
 /// The wind's pull on the roots, as a share of the most they hold, from which a tree is raised to sway.
@@ -108,6 +109,14 @@ pub struct Tree {
     pub(crate) hinge: Option<JointId>,
 }
 
+impl Planted {
+    /// The plate of roots and soil it brings up if it is turned out.
+    #[must_use]
+    pub fn plate(&self) -> Plate {
+        Plate::new(self.stem.breast(), self.bed, self.deep, self.soaked)
+    }
+}
+
 impl Tree {
     /// A tree standing as it was `planted`.
     #[must_use]
@@ -144,6 +153,16 @@ impl Tree {
         }
     }
 
+    /// Whether its roots are coming out of the ground, or have: their plate ([`Planted::plate`]) turns up with it.
+    #[must_use]
+    pub const fn turns_out(&self) -> bool {
+        match &self.state {
+            State::Still => false,
+            State::Raised(r) => r.tips,
+            State::Down(d) => matches!(d.how, How::Uprooted),
+        }
+    }
+
     /// How far `body`'s front has folded on it, while that stands against it.
     #[must_use]
     pub fn folded(&self, body: BodyId) -> Meters {
@@ -158,6 +177,28 @@ impl Tree {
             State::Raised(r) => r.lean(world).unwrap_or(self.anchorage.set),
             _ => self.anchorage.set,
         }
+    }
+
+    /// Where its stem is `up` over its foot, world; none where that is gone.
+    #[must_use]
+    pub fn up(&self, world: &World, up: Meters) -> Option<DVec3> {
+        let axes = match self.body_axes() {
+            None => Pose::new(self.planted.foot, turned(self.anchorage.set)),
+            Some((body, axes, from)) if from <= up => onto(world.pose(body)?, &axes),
+            Some(_) => return None,
+        };
+        Some(axes.transform_point(DVec3::Y * up.value()))
+    }
+
+    /// Before a step, and before [`Self::before`]: a line pulls it with `force`, N, made fast `up` over its foot. It is raised for that. False where the world refused it.
+    pub fn haul(&mut self, world: &mut World, up: Meters, force: DVec3) -> bool {
+        if matches!(self.state, State::Still) {
+            let Some(raised) = Raised::new(world, self) else { return false };
+            self.state = State::Raised(raised);
+        }
+        let (Some(at), Some(body)) = (self.up(world, up), self.body()) else { return false };
+        world.apply_force(body, force, at);
+        true
     }
 
     /// Before a step: raises it where one of `movers`, the bodies that could run into it, comes near or `air` loads it, and sets what
@@ -202,6 +243,9 @@ impl Tree {
             fine &= raised.meet(world, (&planted.stem, foot), movers);
         } else {
             raised.fall(world);
+            if anchorage.roots.turned() >= 1.0 {
+                raised.tip(world, planted.plate().reach);
+            }
         }
         fine
     }

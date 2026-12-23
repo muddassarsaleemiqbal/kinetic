@@ -5,20 +5,20 @@ use std::time::Instant;
 
 use kn_couple_dust::Wheel;
 use kn_couple_machines::IntakeAir;
-use kn_couple_terrain::{Boulders, Bucket, Drainage, DrainageSaved};
+use kn_couple_terrain::{Boulders, Bucket, Drainage, DrainageSaved, Rooted};
 use kn_dust::Cloud;
 use kn_math::DVec3;
 use kn_physics::World;
 use kn_terrain::Streamed;
 use kn_terrain::{Commit, Terrain, Weather};
 use kn_terrain_soil::{Ledger, SoilKind, TICK};
-use kn_terrain_world::{CELL, CellPos, PatchKey, Shore, World as Ground};
+use kn_terrain_world::{CELL, CellPos, Design, PatchKey, Shore, World as Ground};
 use kn_units::{Coulombs, Meters, Seconds};
 use kn_weather_synoptic::Sample;
 
 use crate::Hasher;
 use crate::save::part;
-use crate::seen::Moving;
+use crate::seen::{Moving, Rod};
 
 use super::dusty::Dusty;
 use super::spade;
@@ -27,8 +27,8 @@ use super::wells::{Pump, Wells};
 /// Works' save as read back: the terrain's bytes, each machine's, the weather, the soil no machine took and the soil
 /// laid when they were built, what streaming has done, the water running over it, and the [`Rest`].
 type Kept = (Vec<u8>, Vec<Vec<u8>>, Weather, [Ledger; 2], Streamed, Option<DrainageSaved>, Rest);
-/// What only some works have: boulders, water under them, dust over them.
-type Rest = (Option<Boulders>, Option<Wells>, Option<Dusty>);
+/// What only some works have: boulders, water under them, dust over them, roots.
+type Rest = (Option<Boulders>, Option<Wells>, Option<Dusty>, Option<Rooted>);
 
 /// A measured curve beside the one its law draws by hand: a Bevameter's pressure against its sinkage, its shear against
 /// its travel.
@@ -143,10 +143,14 @@ pub struct Works {
     springs: Vec<(CellPos, u32)>,
     /// The stones in its ground, where it has any.
     boulders: Option<Boulders>,
+    /// The tree roots in it, where it has any.
+    rooted: Option<Rooted>,
     /// The water under its ground and its pumps, where it has them.
     wells: Option<Wells>,
     /// The dust its machines and the wind raise, where it is kept.
     dusty: Option<Dusty>,
+    /// The shape its ground is to be worked to, where it has one.
+    design: Option<Design>,
 }
 
 /// A terrain scene: a multibody world and the works in it.
@@ -173,8 +177,10 @@ impl Works {
             drainage: None,
             springs: Vec::new(),
             boulders: None,
+            rooted: None,
             wells: None,
             dusty: None,
+            design: None,
         }
     }
 
@@ -233,6 +239,30 @@ impl Works {
     #[must_use]
     pub const fn boulders(&self) -> Option<&Boulders> {
         self.boulders.as_ref()
+    }
+
+    /// The same works, to be worked to `design`.
+    #[must_use]
+    pub fn to_design(self, design: Option<Design>) -> Self {
+        Self { design, ..self }
+    }
+
+    /// The shape its ground is to be worked to, where it has one.
+    #[must_use]
+    pub const fn design(&self) -> Option<&Design> {
+        self.design.as_ref()
+    }
+
+    /// The same works with tree `roots` in its ground.
+    #[must_use]
+    pub fn with_roots(self, roots: Rooted) -> Self {
+        Self { rooted: Some(roots), ..self }
+    }
+
+    /// The tree roots in its ground, where it has any.
+    #[must_use]
+    pub const fn rooted(&self) -> Option<&Rooted> {
+        self.rooted.as_ref()
     }
 
     /// Moves the water on its ground for a step, where it runs, after [`Works::after`].
@@ -343,6 +373,8 @@ impl Works {
     pub fn moving(&self, world: &World) -> Moving {
         let mut out = Moving::default();
         self.machines.iter().for_each(|m| m.show(world, &mut out));
+        let roots = self.rooted.iter().flat_map(Rooted::roots);
+        out.rods.extend(roots.map(|r| (Rod::Root, r.ends, 0.5 * (r.widths[0].value() + r.widths[1].value()))));
         out
     }
 
@@ -402,6 +434,11 @@ impl Works {
         if let Some(b) = &mut self.boulders {
             self.commits.extend(b.reach(world, self.terrain.world()));
             b.prepare(world, self.terrain.world());
+        }
+        if let Some(r) = &mut self.rooted {
+            for bucket in self.machines.iter_mut().filter_map(|m| m.bucket()) {
+                r.hold(world, self.terrain.world(), bucket);
+            }
         }
         for m in &mut self.machines {
             m.prepare(world, self.terrain.world());
@@ -506,6 +543,12 @@ impl Works {
         self.machines.iter().filter_map(|m| m.trace()).collect()
     }
 
+    /// Each machine's saved state, for a test.
+    #[cfg(test)]
+    pub(crate) fn states(&self) -> Vec<Vec<u8>> {
+        self.machines.iter().filter_map(|m| m.save_state().ok()).collect()
+    }
+
     /// The soil its machines carry, kg.
     #[must_use]
     pub fn carried(&self) -> f64 {
@@ -537,7 +580,7 @@ impl Works {
             laid,
             &self.streamed,
             water,
-            (&self.boulders, &self.wells, &self.dusty),
+            (&self.boulders, &self.wells, &self.dusty, &self.rooted),
         );
         part::write(&whole, "the works")
     }
@@ -549,7 +592,7 @@ impl Works {
     ///
     /// Bytes that are not such works' save.
     pub fn load(&mut self, bytes: &[u8]) -> Result<(), String> {
-        let (terrain, machines, weather, [held, placed], streamed, water, (boulders, wells, dusty)): Kept =
+        let (terrain, machines, weather, [held, placed], streamed, water, (boulders, wells, dusty, rooted)): Kept =
             part::read(bytes, "the works")?;
         part::same("the machines", machines.len(), self.machines.len())?;
         let ground = self.terrain.world().ground().clone();
@@ -562,7 +605,7 @@ impl Works {
             None => None,
         };
         (self.weather, self.held, self.placed, self.streamed) = (weather, held, placed, streamed);
-        (self.boulders, self.wells, self.dusty) = (boulders, wells, dusty);
+        (self.boulders, self.wells, self.dusty, self.rooted) = (boulders, wells, dusty, rooted);
         Ok(())
     }
 
@@ -577,6 +620,12 @@ impl Works {
         }
         if let Some(b) = &self.boulders {
             match part::write(b, "the boulders") {
+                Ok(bytes) => h.bytes(&bytes),
+                Err(_) => h.text("unsaved"),
+            }
+        }
+        if let Some(r) = &self.rooted {
+            match part::write(r, "the roots") {
                 Ok(bytes) => h.bytes(&bytes),
                 Err(_) => h.text("unsaved"),
             }
@@ -673,6 +722,18 @@ impl Site {
     #[must_use]
     pub fn stony(self, boulders: Boulders) -> Self {
         Self { works: self.works.stony(boulders), ..self }
+    }
+
+    /// The same site, to be worked to `design` ([`Works::to_design`]).
+    #[must_use]
+    pub fn to_design(self, design: Option<Design>) -> Self {
+        Self { works: self.works.to_design(design), ..self }
+    }
+
+    /// The same site with tree `roots` in its ground ([`Works::with_roots`]).
+    #[must_use]
+    pub fn with_roots(self, roots: Rooted) -> Self {
+        Self { works: self.works.with_roots(roots), ..self }
     }
 
     /// One 240 Hz step: the machines read the ground and set their rows, the multibody world steps, the machines

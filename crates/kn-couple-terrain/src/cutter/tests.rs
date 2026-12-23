@@ -30,6 +30,7 @@ fn clay_cut(depth: f64, speed: f64) -> Option<Cut> {
     cut(&Tool {
         rake: Radians::new(60.0_f64.to_radians()),
         depth: Meters::new(depth),
+        slope: Radians::new(0.0),
         width: Meters::new(2.0),
         crescents: false,
         unit_weight: PascalsPerMeter::new(density * 9.81),

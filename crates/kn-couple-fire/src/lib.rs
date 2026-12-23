@@ -29,5 +29,5 @@ pub use fire::{Agent, Fire};
 pub use flame::Flame;
 pub use plume::{Exposed, Plume, radiant_flux};
 pub use smoke::{Billow, Smoke};
-pub use steel::SteelJoint;
+pub use steel::HeatedJoint;
 pub use timber::{Conifer, Flake, Timber};

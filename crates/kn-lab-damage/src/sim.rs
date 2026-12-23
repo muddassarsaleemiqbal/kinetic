@@ -5,10 +5,10 @@ use std::time::Instant;
 
 use bevy::prelude::*;
 use kn_math::DVec3;
-use kn_physics::{Pose, World};
+use kn_physics::{BodyId, Pose, World};
 use kn_shell::Cast;
 use kn_stress::damage::{
-    Against, Barrel, CrashRig, DRIVEN, DamageKind, DamageSplit, FatigueRig, Fighting, FireBay, FireYard, Meadow,
+    Against, Barrel, CrashRig, DRIVEN, DamageKind, DamageSplit, FatigueRig, Fighting, FireBay, FireYard, Made, Meadow,
     PoleCrash, Scene, Shutter, Sled, Stand, Station, TestingMachine, Workshop, WornYard, Wreck, Wreckers, YEAR,
     YardPart, bench,
 };
@@ -85,11 +85,10 @@ pub(crate) enum Rig {
 }
 
 /// Bench 5's stations.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Fifth {
-    /// The fire bay.
-    #[default]
-    Bay,
+    /// The fire bay, under a frame of steel or aluminium.
+    Bay(Made),
     /// The fire yard.
     Yard,
     /// The meadow.
@@ -124,6 +123,12 @@ pub(crate) enum Seventh {
 }
 
 impl Rig {
+    /// Where a body of its world is drawn: where it gives under its load, if it is one that does.
+    pub(crate) fn drawn(&self, body: BodyId) -> Option<Pose> {
+        let given = if let Self::Machine(machine) = self { machine.drawn(body) } else { None };
+        given.or_else(|| self.world().pose(body))
+    }
+
     /// Its world, to draw.
     pub(crate) fn world(&self) -> &World {
         match self {
@@ -236,7 +241,7 @@ impl Lab {
             bench: 6,
             rig: Rig::Scene(Box::new(scene(kind, 1))),
             station: Station::Bend,
-            fifth: Fifth::default(),
+            fifth: Fifth::Bay(Made::Steel),
             speed: 60.0,
             wreck: false,
             against: Against::Wall,
@@ -327,6 +332,10 @@ pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>) {
         Rig::Workshop(bay) => workshop_keys(&keys, bay),
         Rig::Fire(bay) => {
             fire_keys(&keys, bay);
+            if keys.just_pressed(KeyCode::KeyG) {
+                let made = if bay.made == Made::Steel { Made::Aluminium } else { Made::Steel };
+                (lab.fifth, lab.rebuild) = (Fifth::Bay(made), true);
+            }
             if keys.just_pressed(KeyCode::Tab) {
                 (lab.fifth, lab.rebuild) = (Fifth::Yard, true);
             }
@@ -342,7 +351,7 @@ pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>) {
                 (lab.fifth, lab.rebuild) = (Fifth::Meadow { damp, wooded }, true);
             }
             if keys.just_pressed(KeyCode::Tab) {
-                (lab.fifth, lab.rebuild) = (Fifth::Bay, true);
+                (lab.fifth, lab.rebuild) = (Fifth::Bay(Made::Steel), true);
             }
         }
         Rig::Scene(_) => scene_keys(&keys, &mut lab),
@@ -610,7 +619,7 @@ pub(crate) fn rebuild(mut lab: ResMut<Lab>, mut cast: Cast<Thing>) {
         3 => FatigueRig::new().map_or_else(|| Rig::Scene(Box::default()), |rig| Rig::Fatigue(Box::new(rig))),
         4 => Rig::Workshop(Box::new(Workshop::new(Stand::Brakes))),
         5 => match lab.fifth {
-            Fifth::Bay => Rig::Fire(Box::new(FireBay::new())),
+            Fifth::Bay(made) => Rig::Fire(Box::new(FireBay::new(made))),
             Fifth::Yard => Rig::Yard(Box::new(FireYard::new())),
             Fifth::Meadow { damp, wooded } => Rig::Meadow(Box::new(Meadow::new(damp, wooded))),
         },

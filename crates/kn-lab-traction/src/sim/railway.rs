@@ -7,8 +7,8 @@ use kn_rail::hotbox::State;
 use kn_rail::level::Lights;
 use kn_rail_network::Network;
 use kn_stress::traction::bench::rail::{
-    Burning, Climb, Driver, Ends, Leaves, Load, Ride, Riding, Road, Season, Shunt, Siding, Sleepers, Sunny, Sway,
-    Tread, Turnout,
+    Angle, Burning, Climb, Diamond, Driver, Ends, Leaves, Load, Ride, Riding, Road, Season, Shunt, Siding, Sleepers,
+    Sunny, Sway, Tread, Turnout,
 };
 
 use super::{Act, View};
@@ -32,6 +32,8 @@ pub(crate) enum Station {
     Turnout,
     /// The shunter through its points and into its stop.
     Shunt,
+    /// The wagon over a track that crosses its own.
+    Diamond,
     /// The wagon on its springs over rough track.
     Ride,
     /// The wagon round the old siding.
@@ -52,7 +54,8 @@ impl Station {
             Self::Leaves => Self::Climb,
             Self::Climb => Self::Turnout,
             Self::Turnout => Self::Shunt,
-            Self::Shunt => Self::Ride,
+            Self::Shunt => Self::Diamond,
+            Self::Diamond => Self::Ride,
             Self::Ride => Self::Siding,
             Self::Siding => Self::Weather,
             Self::Weather => Self::HotBox,
@@ -69,6 +72,7 @@ impl Station {
             Self::Climb => "[ ] push  G grease",
             Self::Turnout => "T throw the blades  G take up the check rails",
             Self::Shunt => "[ ] speed, and back  G creep control  T throw the points  L a stone in them  P brakes",
+            Self::Diamond => "L the angle they cross at  G take up the check rails",
             Self::Ride => "[ ] speed  L load  G track  P brakes  T on air: 80 get on, then a spring bursts",
             Self::Siding => "L what its sleepers are",
             Self::Weather => "L the weather  G its ballast  T welded or bolted",
@@ -86,6 +90,8 @@ pub(crate) struct Setting {
     pub(crate) sway: (f64, Tread),
     /// Whether the turnout starts set for its diverging route.
     pub(crate) diverging: bool,
+    /// The angle the crossing's tracks meet at.
+    pub(crate) angle: Angle,
     /// The wagon's speed, its load and its track.
     pub(crate) ride: Riding,
     /// What the old siding's bad stretch lies on.
@@ -104,6 +110,7 @@ impl Default for Setting {
             station: Station::Sway,
             sway: (20.0, Tread::New),
             diverging: true,
+            angle: Angle::Eighth,
             ride: Riding::default(),
             sleepers: Sleepers::Rotten,
             season: (Season::Summer, true, Ends::Welded),
@@ -119,6 +126,7 @@ enum Run {
     Climb(Climb),
     Turnout(Turnout),
     Shunt(Box<Shunt>),
+    Diamond(Diamond),
     Ride(Ride),
     Siding(Siding),
     Weather(Sunny),
@@ -133,6 +141,27 @@ pub(crate) struct Railway {
     lying: u32,
 }
 
+/// Does what a key asks at the track in the weather, `season` its weather, whether it is tamped, and how its rails are joined; returns
+/// whether it must be laid again.
+fn weather(sunny: &mut Sunny, act: Act, season: &mut (Season, bool, Ends)) -> bool {
+    match act {
+        Act::Wear => {
+            season.0 = season.0.next();
+            sunny.turn(season.0);
+            false
+        }
+        Act::Ground => {
+            season.1 = !season.1;
+            true
+        }
+        Act::Sweep => {
+            season.2 = season.2.next();
+            true
+        }
+        _ => false,
+    }
+}
+
 impl Railway {
     /// The station `setting` names. `None` if it cannot be built.
     pub(crate) fn new(setting: &Setting) -> Option<Self> {
@@ -142,6 +171,7 @@ impl Railway {
             Station::Climb => Run::Climb(Climb::new()?),
             Station::Turnout => Run::Turnout(Turnout::new(setting.diverging)?),
             Station::Shunt => Run::Shunt(Box::new(Shunt::new()?)),
+            Station::Diamond => Run::Diamond(Diamond::new(setting.angle)?),
             Station::Ride => Run::Ride(Ride::new(setting.ride)?),
             Station::Siding => Run::Siding(Siding::new(setting.sleepers)?),
             Station::Road => Run::Road(Box::new(Road::new(setting.road.0, if setting.road.1 { 0.0 } else { 0.9 })?)),
@@ -191,10 +221,6 @@ impl Railway {
                 let _ = s.turn();
                 false
             }
-            (Act::Sweep, Run::Turnout(s)) => {
-                s.throw();
-                false
-            }
             (_, Run::Shunt(s)) => {
                 drive(s, act);
                 false
@@ -221,19 +247,7 @@ impl Railway {
                 setting.sleepers = setting.sleepers.next();
                 true
             }
-            (Act::Wear, Run::Weather(s)) => {
-                setting.season.0 = setting.season.0.next();
-                s.turn(setting.season.0);
-                false
-            }
-            (Act::Ground, Run::Weather(_)) => {
-                setting.season.1 = !setting.season.1;
-                true
-            }
-            (Act::Sweep, Run::Weather(_)) => {
-                setting.season.2 = setting.season.2.next();
-                true
-            }
+            (_, Run::Weather(s)) => weather(s, act, &mut setting.season),
             (Act::Wear, Run::Road(_)) => {
                 setting.road.0 = setting.road.0.next();
                 true
@@ -246,8 +260,20 @@ impl Railway {
                 setting.broken = !setting.broken;
                 true
             }
-            (Act::Ground, Run::Turnout(s)) => {
+            (Act::Wear, Run::Diamond(_)) => {
+                setting.angle = setting.angle.next();
+                true
+            }
+            (Act::Ground, Run::Diamond(s)) => {
                 s.lift_checks();
+                false
+            }
+            (_, Run::Turnout(s)) => {
+                match act {
+                    Act::Sweep => s.throw(),
+                    Act::Ground => s.lift_checks(),
+                    _ => {}
+                }
                 false
             }
             _ => false,
@@ -267,6 +293,7 @@ impl Railway {
                 }
                 Run::Turnout(s) => s.step(),
                 Run::Shunt(s) => s.step(),
+                Run::Diamond(s) => s.step(),
                 Run::Ride(s) => s.step(),
                 Run::Siding(s) => s.step(),
                 Run::Weather(s) => s.step(),
@@ -281,6 +308,7 @@ impl Railway {
             Run::Leaves(_)
             | Run::Turnout(_)
             | Run::Shunt(_)
+            | Run::Diamond(_)
             | Run::Siding(_)
             | Run::Weather(_)
             | Run::HotBox(_)
@@ -297,6 +325,7 @@ impl Railway {
             Run::Climb(s) => s.world(),
             Run::Turnout(s) => s.world(),
             Run::Shunt(s) => s.world(),
+            Run::Diamond(s) => s.world(),
             Run::Ride(s) => s.world(),
             Run::Siding(s) => s.world(),
             Run::Weather(s) => s.world(),
@@ -318,6 +347,7 @@ impl Railway {
             Run::Climb(s) => s.network(),
             Run::Turnout(s) => s.network(),
             Run::Shunt(s) => s.network(),
+            Run::Diamond(s) => s.network(),
             Run::Ride(s) => s.network(),
             Run::Siding(s) => s.network(),
             Run::Weather(s) => s.network(),
@@ -334,6 +364,7 @@ impl Railway {
             Run::Climb(s) => s.axles(),
             Run::Turnout(s) => s.axles(),
             Run::Shunt(s) => s.axles(),
+            Run::Diamond(s) => s.axles(),
             Run::Ride(s) => s.axles(),
             Run::Siding(s) => s.axles(),
             Run::Weather(s) => s.axles(),
@@ -350,6 +381,7 @@ impl Railway {
             Run::Sway(_)
             | Run::Climb(_)
             | Run::Turnout(_)
+            | Run::Diamond(_)
             | Run::Ride(_)
             | Run::Siding(_)
             | Run::Weather(_)
@@ -394,6 +426,7 @@ impl Railway {
             Run::Climb(s) => s.front(),
             Run::Turnout(s) => s.front(),
             Run::Shunt(s) => s.front(),
+            Run::Diamond(s) => s.front(),
             Run::Ride(s) => s.front(),
             Run::Siding(s) => s.front(),
             Run::Weather(s) => s.front(),
@@ -410,6 +443,7 @@ impl Railway {
             Run::Climb(s) => climb_lines(s),
             Run::Turnout(s) => turnout_lines(s),
             Run::Shunt(s) => shunt_lines(s),
+            Run::Diamond(s) => diamond_lines(s),
             Run::Ride(s) => ride_lines(s),
             Run::Siding(s) => siding_lines(s),
             Run::Weather(s) => weather_lines(s),
@@ -535,6 +569,30 @@ fn turnout_lines(s: &Turnout) -> Vec<(String, Tone)> {
             format!("blades set {blades}, {checks}; past them {straight} wheelsets straight, {aside} diverging"),
             Tone::Plain,
         ),
+        state,
+    ]
+}
+
+fn diamond_lines(s: &Diamond) -> Vec<(String, Tone)> {
+    let r = s.reading();
+    let angle = match s.angle() {
+        Angle::Square => "at a right angle",
+        Angle::Eighth => "at 1 in 8",
+        Angle::Twentieth => "at 1 in 20",
+    };
+    let checks = if r.checked { "its check rails laid" } else { "no check rails" };
+    let state = if r.derailed > 0 {
+        (
+            format!("{} wheels took the wrong side of a nose: {} of its 4 wheelsets derailed", r.picked, r.derailed),
+            Tone::Bad,
+        )
+    } else {
+        ("every wheelset on its rails".to_owned(), Tone::Good)
+    };
+    vec![
+        (format!("bench 5, a wagon over a track that crosses its own {angle}, {:.0} km/h", r.speed * 3.6), Tone::Plain),
+        (format!("{checks}: nothing holds a wheelset for {:.0} mm of a gap", r.alone * 1e3), Tone::Plain),
+        (format!("the hardest knock {:.2} m/s", r.knock), Tone::Plain),
         state,
     ]
 }

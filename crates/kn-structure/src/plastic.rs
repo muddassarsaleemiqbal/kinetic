@@ -15,11 +15,15 @@
 //! - **The turn at rupture**: a hinge length `L_p = d / 2` at the curvature `2 ε / d` that strains the outer fibre by `ε`
 //!   turns by `ε` radians, whatever the depth. Up to it the moment climbs in a line from `W_pl f_y` to `W_pl f_u`.
 
+mod tipping;
+
 use kn_math::{DVec3, det};
 use kn_units::{NewtonMeters, NewtonMetersPerRadian, Pascals, Radians};
 
-use crate::member::steel;
+use crate::member::{folded, steel};
 use crate::{JointLoad, Member, Section, Stress};
+
+pub use tipping::{Bends, Unheld};
 
 /// EN 1993-1-1's exponent for a rectangular section bent about both axes.
 const BIAXIAL: f64 = 1.66;
@@ -59,6 +63,10 @@ impl Section {
                 let p = p.properties();
                 [p.minor.plastic.value(), p.major.plastic.value()]
             }),
+            // About its own weak axis and its strong one, where it is an angle.
+            Self::Channel { .. } | Self::Angle { .. } | Self::Hat { .. } => {
+                self.open().map_or([0.0; 2], |o| [o.weak[2], o.strong[2]])
+            }
         }
     }
 
@@ -72,10 +80,14 @@ impl Section {
             let across = DVec3::new(0.0, axis.y, axis.z).normalize_or(DVec3::Y);
             return NewtonMeters::new(steel::plastic_moment(&p, across, n, strength));
         }
+        if let Some(o) = self.open() {
+            let across = DVec3::new(0.0, axis.y, axis.z).normalize_or(DVec3::Y);
+            return NewtonMeters::new(self.ripples(strength) * folded::plastic_moment(&o, across, n, strength));
+        }
         let left = match self {
             Self::Rectangle { .. } | Self::Round { .. } => 1.0 - n * n,
             Self::Tube { .. } => det::cos(core::f64::consts::FRAC_PI_2 * n),
-            Self::I { .. } | Self::Box { .. } => 1.0,
+            _ => 1.0,
         };
         let [wy, wz] = self.plastic_moduli();
         let across = DVec3::new(0.0, axis.y, axis.z).normalize_or(DVec3::Y);
@@ -101,18 +113,25 @@ pub struct Bent {
     pub turn: DVec3,
     /// The work its bending took, J.
     pub work: f64,
+    /// How far it runs with nothing to hold it sideways; `None` for one held all along.
+    #[serde(default)]
+    pub unheld: Option<Unheld>,
+    /// How far it has rolled over about its own length, rad, once it has tipped.
+    #[serde(default)]
+    pub roll: f64,
 }
 
 impl Bent {
     /// A straight member that ruptures as `ductility` says.
     #[must_use]
     pub const fn straight(ductility: Ductility) -> Self {
-        Self { ductility, turn: DVec3::ZERO, work: 0.0 }
+        Self { ductility, turn: DVec3::ZERO, work: 0.0, unheld: None, roll: 0.0 }
     }
 
     /// The hardening about `axis`, N·m/rad: from `W_pl f_y` to `W_pl f_u` over the turn at rupture.
     #[must_use]
     pub fn hardening(&self, member: &Member, axis: DVec3) -> NewtonMetersPerRadian {
+        let axis = self.rolled(axis);
         let at = |f: Pascals| member.section.plastic_moment(axis, 0.0, f).value();
         let climb = at(member.material.ultimate_strength) - at(member.material.yield_strength);
         NewtonMetersPerRadian::new(climb.max(0.0) / self.rupture().value())
@@ -135,7 +154,7 @@ impl Bent {
     /// `axial`.
     #[must_use]
     pub fn yields_at(&self, member: &Member, axis: DVec3, axial: f64) -> NewtonMeters {
-        let fresh = member.section.plastic_moment(axis, axial, member.material.yield_strength).value();
+        let fresh = self.fresh(member, self.rolled(axis), axial);
         let back = self.hardening(member, axis).value() * self.turn.dot(axis);
         // Turned back after a long bend it still takes a little: its fibres' own yield never falls to nothing.
         NewtonMeters::new(det::max(fresh + back, 0.1 * fresh))
@@ -144,14 +163,14 @@ impl Bent {
     /// The axis `load` turns the member on about, if it passes what it takes.
     #[must_use]
     pub fn yielding(&self, member: &Member, load: &JointLoad) -> Option<DVec3> {
-        let axis = Self::turns_about(load)?;
-        (load.bending() > self.yields_at(member, axis, load.force.x)).then_some(axis)
+        self.bends(member, load).and_then(|b| (b.past > 1.0).then_some(b.axis))
     }
 
     /// The stresses `load` causes in it: the elastic ones ([`Section::stress`]), its bending no more than its outer fibre
     /// has hardened to, from its yield strength fresh to its ultimate at rupture.
     #[must_use]
     pub fn stress(&self, member: &Member, load: &JointLoad) -> Stress {
+        let load = &JointLoad { force: self.rolled(load.force), moment: self.rolled(load.moment) };
         let elastic = member.section.stress(load, &member.material);
         let (fresh, last) = (member.material.yield_strength.value(), member.material.ultimate_strength.value());
         let share = (self.turn.length() / self.rupture().value()).min(1.0);

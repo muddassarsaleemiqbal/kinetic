@@ -3,8 +3,8 @@
 
 use bevy::prelude::*;
 use bevy::text::FontSize;
-use kn_stress::terrain::TerrainKind;
-use kn_stress::terrain::benches::{Bench, Cabs, Wetness};
+use kn_stress::terrain::benches::{Bench, Cabs, Wetness, told};
+use kn_stress::terrain::{Site, TerrainKind};
 
 use crate::arrows::Arrows;
 use crate::follow::Follow;
@@ -13,7 +13,7 @@ use crate::sim::Lab;
 use crate::{dials, levers};
 
 /// Lines the panel holds.
-const LINES: usize = 21;
+const LINES: usize = 22;
 /// Machines listed at most.
 const MACHINES: usize = 10;
 const GREEN: Color = Color::srgb(0.45, 0.95, 0.45);
@@ -98,6 +98,24 @@ fn wetness(bench: Bench, wet: Wetness) -> String {
     if bench.wets() { format!("{} ground", wet.name()) } else { "its own wetness (M does not apply)".to_owned() }
 }
 
+/// What has been worked: bank cut, what of it lies loose and what is packed, and what the site's design still asks.
+fn worked(site: &Site) -> String {
+    let ground = site.terrain().world();
+    let did = ground.worked();
+    let mut out = format!(
+        "{:.1} m3 of bank cut, {:.1} t, {:.1} m3 lies loose, {:.1} m3 packed as fill",
+        did.bank.value(),
+        did.mass.value() / 1e3,
+        did.loose.value(),
+        did.fill.value()
+    );
+    if let Some(design) = site.design() {
+        let [cut, fill] = design.left(ground).map(kn_units::CubicMeters::value);
+        out.push_str(&format!("; to its design {cut:.0} m3 to cut, {fill:.1} to fill"));
+    }
+    out
+}
+
 /// Rewrites the panel from the last frames; F3 shows and hides it.
 pub(crate) fn refresh(
     keys: Res<ButtonInput<KeyCode>>,
@@ -142,11 +160,7 @@ pub(crate) fn refresh(
     out.push((format!("{}\n", follow.describe()), PLAIN));
     let balanced = lab.site.balanced();
     out.push((
-        format!(
-            "soil ledger {}, {} ticks dug\n",
-            if balanced { "balances" } else { "does not balance" },
-            lab.site.dug()
-        ),
+        format!("soil ledger {}: {}\n", if balanced { "balances" } else { "does not balance" }, worked(&lab.site)),
         if balanced { PLAIN } else { RED },
     ));
     let spare = lab.site.spare();
@@ -155,6 +169,9 @@ pub(crate) fn refresh(
     }
     if let Some((water, soil)) = lab.site.water() {
         out.push((format!("{water:.2} m3 of water on the ground, {soil:.1} kg of soil in it\n"), PLAIN));
+    }
+    if let Some(roots) = lab.site.rooted() {
+        out.push((format!("{}\n", told(roots)), PLAIN));
     }
     if let Some(wells) = lab.site.wells() {
         let flow: f64 = wells.pumps().iter().map(|p| p.flow().value()).sum();

@@ -9,6 +9,7 @@
 //! - [`centre_joint`]: the joint that carries oil through a slewing ring, its passages leaking into one another as its seals wear.
 //! - [`contact`]: a relay's contacts eroding with every switching and welding on an inrush.
 //! - [`fatigue`]: a welded body's weld toes tired by the loads the world puts on it, its frame ringing under them.
+//! - [`flex`]: a welded frame and a boom drawn as they bend and twist under what they carry.
 //! - [`nuts`]: a wheel's nuts working loose until it comes off.
 //! - [`flange`]: a bolted pipe flange weeping where its gasket is no longer pressed, and parting.
 //! - [`oil_care`]: a hydraulic tank's dirt, its strainer, its filter with a bypass, and the pumps the dirt grinds open.
@@ -26,6 +27,7 @@ pub mod contact;
 pub mod fatigue;
 pub mod fit;
 pub mod flange;
+pub mod flex;
 pub mod fuse;
 pub mod judder;
 pub mod leak;

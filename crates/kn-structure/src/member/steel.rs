@@ -22,12 +22,12 @@ use crate::profile::{Profile, Properties};
 use kn_body::Material;
 
 /// Young's modulus over the shear modulus.
-fn over_shear(material: &Material) -> f64 {
+pub(crate) fn over_shear(material: &Material) -> f64 {
     2.0 * (1.0 + material.poissons_ratio)
 }
 
 impl Section {
-    /// An I-beam's or a box's profile, its major axis the joint frame's `z`; `None` for a solid bar or a round tube.
+    /// An I-beam's or a box's profile, its major axis the joint frame's `z`; `None` for a solid bar, a round tube and an open section folded from plates ([`super::folded`]).
     #[must_use]
     pub const fn profile(&self) -> Option<Profile> {
         match *self {
@@ -35,7 +35,12 @@ impl Section {
                 Some(Profile::I { depth, width, web, flange, root: Meters::new(0.0) })
             }
             Self::Box { height, width, wall } => Some(Profile::Box { height, width, wall, corner: Meters::new(0.0) }),
-            Self::Rectangle { .. } | Self::Round { .. } | Self::Tube { .. } => None,
+            Self::Rectangle { .. }
+            | Self::Round { .. }
+            | Self::Tube { .. }
+            | Self::Channel { .. }
+            | Self::Angle { .. }
+            | Self::Hat { .. } => None,
         }
     }
 
@@ -45,7 +50,10 @@ impl Section {
         let l = length.value();
         let shear = material.youngs_modulus.value() / over_shear(material);
         let gj = shear * self.torsion_constant().value();
-        let warping = self.profile().map_or(0.0, |p| p.properties().warping.value());
+        let warping = match self.profile() {
+            Some(p) => p.properties().warping.value(),
+            None => self.open().map_or(0.0, |o| o.warping),
+        };
         let free = if warping > 0.0 && gj > 0.0 {
             let kappa = det::sqrt(gj / (material.youngs_modulus.value() * warping));
             let half = 0.5 * kappa * l;

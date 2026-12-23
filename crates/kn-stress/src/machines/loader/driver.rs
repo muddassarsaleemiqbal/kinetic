@@ -60,6 +60,8 @@ const TIPPED: f64 = -0.70;
 /// How full of the pile, kg, he has it before he lifts, and with how little he goes back from the tip.
 const BITES: f64 = 1_200.0;
 const EMPTY: f64 = 250.0;
+/// How far he rolls it back while it still goes in faster than this, m/s, of the lever's whole way.
+const EASY: (f64, f64) = (0.3, 0.5);
 /// The longest he works at one bucketful or at its tipping, s.
 const PATIENCE: f64 = 9.0;
 
@@ -302,11 +304,12 @@ impl Driver {
                 locked: true,
                 ..Hands::default()
             },
-            // He pushes on as he rolls it back and lifts, and eases his foot as it comes to a stand, so that it does not spin.
+            // He pushes on and lifts, which puts the load on his front tyres, rolls it back a little while it goes in and all the way as the pile stops
+            // it, and eases his foot as it comes to a stand, so that it does not spin.
             Leg::Fill => Hands {
                 speed: Some(if r.speed < 0.25 { 0.9 } else { PUSHES }),
                 fold: fold(&pile, 1.0),
-                levers: [0.35, 1.0],
+                levers: [1.0, if r.speed > EASY.1 { EASY.0 } else { 1.0 }],
                 group: GROUPS[0],
                 locked: true,
                 ..Hands::default()

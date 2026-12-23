@@ -4,7 +4,7 @@
 //! a bucket's ISO 7451 struck and heaped capacity; Beverloo's granular discharge; the swept-volume cut; a blade's
 //! pile and mouldboard; a plough body's share, mouldboard and landside; a ripper shank's crescent and lateral failure
 //! (Godwin and Spoor); a power harrow's rotors; what holds a tool's leg to its work and lets it over a stone; a vibratory
-//! roller's drum; a disc mower's cutter bar.
+//! roller's drum; a disc mower's cutter bar; and the root a lip has met.
 
 mod blade;
 mod bucket;
@@ -17,6 +17,7 @@ mod harrow;
 mod leg;
 mod plough;
 mod ripper;
+mod root;
 mod sweep;
 
 pub use blade::{BladeForce, Pile, blade};
@@ -30,4 +31,5 @@ pub use harrow::{Rotors, Stirred};
 pub use leg::{Bolt, Guard, Push, Strut};
 pub use plough::{PloughBody, PloughForce, plough};
 pub use ripper::{RipForce, lateral_factors, rip};
+pub use root::{Holds, RootWood, Snag};
 pub use sweep::{CellIndex, Passed, Stroke};

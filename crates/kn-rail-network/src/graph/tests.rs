@@ -194,3 +194,50 @@ fn a_slewed_track_lies_where_its_sleepers_do_and_a_broken_rail_lets_a_wheel_down
     assert_eq!(network.crossings().len(), 1);
     assert!((crossing.sag(at.1).value() - 0.06 * 0.06 / (8.0 * 0.46)).abs() < 1e-12);
 }
+
+/// Two straight tracks at 1 in 9, `α = 6.34°`: each has a common crossing `g cot(α/2) = 12.955 m` either side of the middle and an obtuse one `g tan(α/2) = 0.0397 m`, on opposite rails, each broken for
+/// `c / sin α = 0.371 m`. Its check rails are cut there too, and between the end of the first obtuse gap's hold and the second's a wheelset goes unguided. At a right angle all four are
+/// 717.5 mm from the middle and as wide as the flangeway.
+#[test]
+fn a_diamond_lies_where_the_rails_cross() {
+    let (g, c) = (0.7175, 0.041);
+    for angle in [(1.0_f64 / 9.0).atan(), PI / 2.0] {
+        let mut net = Network::new();
+        let a = net.add(straight((-50.0, 0.0), 0.0, 100.0));
+        let b = net.add(straight((-60.0 * angle.cos(), -60.0 * angle.sin()), angle, 100.0));
+        assert!(net.diamond(a, b, m(c)));
+        for (edge, middle) in [(a, 50.0), (b, 60.0)] {
+            let mut gaps: Vec<_> = net.crossings().iter().filter(|x| x.edge == edge).collect();
+            gaps.sort_by(|p, q| p.from.value().total_cmp(&q.from.value()));
+            assert_eq!(gaps.len(), 4);
+            let (far, near) = (g / (0.5 * angle).tan(), g * (0.5 * angle).tan());
+            // The noses: each gap's end that lies on the other track's rail.
+            let mut noses = vec![-far, -near, near, far];
+            noses.iter_mut().for_each(|x| *x += middle);
+            for nose in noses {
+                let met = |x: &&&Crossing| [x.from, x.to].iter().any(|e| (e.value() - nose).abs() < 1e-6);
+                let gap = gaps.iter().find(met).unwrap_or_else(|| panic!("{nose}: {gaps:?}"));
+                assert!(((gap.to - gap.from).value() - c / angle.sin()).abs() < 1e-6, "{gap:?}");
+            }
+            for side in [Side::Inner, Side::Outer] {
+                assert_eq!(gaps.iter().filter(|x| x.side == side).count(), 2);
+            }
+            // Beside the first rail that is broken for the last time there is a check rail at the common crossing's nose.
+            let last = gaps.last().unwrap();
+            let held = net.checks_at(edge, last.to).any(|k| k.side != last.side && k.gap_at(last.to) == m(c));
+            assert!(held, "{:?}", net.checks());
+        }
+    }
+    // A curved track over a straight one: every nose still lies on both rails.
+    let mut net = Network::new();
+    let turned = 0.3_f64;
+    let pose = Pose { x: m(-300.0 * turned.sin()), z: m(300.0 * (1.0 - turned.cos())), heading: Radians::new(-turned) };
+    let arc = Piece::Arc { length: m(200.0), curvature: RadiansPerMeter::new(1.0 / 300.0) };
+    let a = net.add(Edge::level(Plan::new(pose, &[arc]).unwrap(), m(0.0), 0.0, m(1.435)).unwrap());
+    let b = net.add(straight((0.0, -90.0), PI / 2.0, 180.0));
+    assert!(net.diamond(a, b, m(c)) && net.crossings().len() == 8);
+    // Side by side they never cross.
+    let mut net = Network::new();
+    let (a, b) = (net.add(straight((0.0, 0.0), 0.0, 100.0)), net.add(straight((0.0, 4.0), 0.0, 100.0)));
+    assert!(!net.diamond(a, b, m(c)) && net.crossings().is_empty());
+}

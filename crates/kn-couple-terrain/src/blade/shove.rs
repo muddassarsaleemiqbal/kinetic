@@ -34,11 +34,14 @@ use kn_units::{
 
 use super::cast::Face;
 use super::pile::{behind, drag, left, over, pile, pushed, swept};
+use crate::climb::climbs;
 use crate::cutter::{f64_of, forward, whole};
 use crate::{Cutter, Teeth};
 
-/// Below this speed the blade is taken as still.
+/// Drawn back faster than this, m/s, the blade shoves nothing. One held still by what is before it is held on by it (`crate::bucket`).
 const STILL: f64 = 1e-6;
+/// Under this speed, m/s, soil has no way along the blade to speak of.
+const CREEP: f64 = 1e-3;
 
 /// A blade on a body.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -182,7 +185,7 @@ impl Blade {
         let ahead = forward([a, b]);
         let went = v + w.cross(mid - centre);
         let speed = went.dot(ahead);
-        if speed.is_nan() || speed < STILL {
+        if speed.is_nan() || speed < -STILL {
             return None;
         }
         let g = world.settings().gravity.length();
@@ -201,9 +204,13 @@ impl Blade {
         let soil = if covered { *kind.params() } else { ground.condition(cell).soil(kind, Meters::new(depth)) };
         let density = if covered { cover.density().value() } else { soil.bank_density.value() };
         let surcharge = if pile.base.value() > 0.0 { pile.mass.value() * g / pile.base.value() } else { 0.0 };
+        let bank = |c: CellPos| {
+            f64_of(ground.solid_units(c)) * UNIT.value() + if covered { ground.snow(c).depth().value() } else { 0.0 }
+        };
         let tool = Tool {
             rake: self.rake,
             depth: Meters::new(depth.max(0.0)),
+            slope: climbs((edge, ahead), (edge.y + depth, depth), soil.friction, bank),
             width: Meters::new((b - a).length()),
             crescents: true,
             unit_weight: PascalsPerMeter::new(density * g),
@@ -226,7 +233,7 @@ impl Blade {
             }
         };
         self.push = push;
-        let along = went.dot((b - a).normalize_or_zero()).abs() / speed;
+        let along = went.dot((b - a).normalize_or_zero()).abs() / speed.max(CREEP);
         let leans = if draft > 0.0 { push / draft } else { 0.0 };
         self.rubs = along.min(leans * face + (1.0 - leans) * libm::tan(tool.tool_friction.value()));
         let plane = cut(&tool).map_or(Radians::new(0.0), |c| c.plane);

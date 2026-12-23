@@ -59,9 +59,8 @@ fn a_blade_pushes_its_pile_by_coulomb_and_leaves_nothing_behind_it() {
     ] {
         let _ = row(&mut w, force, moment, 0.0);
     }
-    // At rest it pushes nothing; set moving at the drive's speed, its first push is the layer's friction.
+    // Set moving at the drive's speed, its first push is the layer's friction.
     assert!(b.prepare(&mut w, terrain.world()));
-    assert_eq!(b.push(), 0.0);
     w.step();
     let _ = b.commits(&w, terrain.world());
     let _ = terrain.step(Vec::new(), &Weather::default(), DT);

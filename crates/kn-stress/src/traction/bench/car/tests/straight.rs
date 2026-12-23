@@ -46,6 +46,8 @@ const PICKUP: Design = Design {
     made_for: None,
     live: false,
     cab: None,
+    run_flat: false,
+    arms: false,
 };
 /// What its tyres' rolling, `C_rr`, and its turning wheels take in the case.
 const ROLLING: f64 = 0.012;

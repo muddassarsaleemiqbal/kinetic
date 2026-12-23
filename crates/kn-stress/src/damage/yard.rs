@@ -1,5 +1,5 @@
 //! The fire yard (`damage-wear.md` §8.2, bench 5's second station): a lorry stands over a leaking diesel line, its four
-//! tyres and its plastic tank round the puddle, and an electric car's pack two metres off. Lit, the leak burns on what it
+//! tyres, each at nine bar until the fire has its cords, and its plastic tank round the puddle, and an electric car's pack two metres off. Lit, the leak burns on what it
 //! brings; in a wind the flame leans on the wheels and the tank downwind and not on the others. A tank that burns lets its
 //! fuel go, and the puddle grows under everything. A pack the fire has warmed enough runs away cell by cell and burns by
 //! itself, foam or not.
@@ -9,12 +9,14 @@
 //! petrol lights at and cold diesel does not ([`kn_couple_fire::parting`]).
 
 use kn_couple_fire::{Blaze, Burning, Hosed, PackFire, Puddle, parting};
+use kn_couple_traction::{Around, Life};
 use kn_fire::{Fuel, Solid, Source, Spill, Stuff, Water};
 use kn_math::{DQuat, DVec3};
 use kn_physics::{BodyDesc, Material, Pose, Settings, Shape, World};
 use kn_storage::cell::Chemistry;
 use kn_storage::lithium::cell;
 use kn_storage::pack::{Pack, Thermal};
+use kn_tyre::size::{Designation, Generated};
 use kn_units::{
     Amps, Henries, JoulesPerKelvin, Kelvin, Kilograms, KilogramsPerSecond, KilogramsPerSquareMeterSecond, Seconds,
     SquareMeters, WattsPerKelvin,
@@ -62,6 +64,8 @@ pub struct YardReading {
     pub puddle: (f64, bool),
     /// How many tyres burn, and how many are burnt out.
     pub tyres: (usize, usize),
+    /// How many tyres have burst, and how hot the hottest whole one's cords are, °C.
+    pub burst: (usize, f64),
     /// Whether the tank burns, and the fuel left in it, kg.
     pub tank: (bool, f64),
     /// How many of the pack's cells have run away, its hottest cell, °C, and what its flame gives, MW.
@@ -152,6 +156,8 @@ pub struct FireYard {
     world: World,
     blaze: Blaze,
     packs: [Pack; 1],
+    /// The lorry's tyres: their size, and the air and the cords of each.
+    tyres: Option<(Generated, [Life; 4])>,
     /// The fuel left in the tank, kg.
     fuel: f64,
     /// Whether the cut line runs.
@@ -171,6 +177,12 @@ impl Default for FireYard {
     fn default() -> Self {
         Self::new()
     }
+}
+
+/// The lorry's tyres, blown up to their placard pressure.
+fn lorry() -> Option<(Generated, [Life; 4])> {
+    let size = Generated::from(&Designation::parse("295/80R22.5 152M")?, None)?;
+    Some((size, [Life::new(&size, size.placard, Kelvin::STANDARD_AMBIENT); 4]))
 }
 
 /// A 20 kWh pack of 96 cells at 20 °C.
@@ -211,6 +223,7 @@ impl FireYard {
             world,
             blaze,
             packs: [pack()],
+            tyres: lorry(),
             fuel: TANK.1,
             leaking: true,
             foamed: false,
@@ -299,6 +312,12 @@ impl FireYard {
             self.blaze.offer(spark, LEAD_AT.with_y(0.0), 0.3);
         }
         self.blaze.step(&mut self.packs, DT);
+        if let Some((size, lives)) = &mut self.tyres {
+            for (life, burning) in lives.iter_mut().zip(&self.blaze.things) {
+                life.set_around(Around { flame: burning.flux, ..*life.around() });
+                life.waits(size, DT);
+            }
+        }
         self.frames += 1;
     }
 
@@ -309,6 +328,8 @@ impl FireYard {
         let (tyres, tank) = b.things.split_at(WHEELS.len().min(b.things.len()));
         let burnt = |t: &&Burning| t.solid.mass.value() <= 0.0;
         let hottest = self.packs.iter().flat_map(|p| p.temperatures()).copied().fold(0.0, f64::max);
+        let lives = self.tyres.iter().flat_map(|(_, lives)| lives);
+        let cords = |l: &Life| l.scorched().unwrap_or(l.temperatures().carcass).to_celsius();
         let own = b.flames().find(|(k, _)| *k == b.puddles.len() + b.things.len());
         YardReading {
             time: f64::from(self.frames) * DT.value(),
@@ -316,6 +337,10 @@ impl FireYard {
             wind: b.wind.x,
             puddle: b.puddles.first().map_or((0.0, false), |p| (p.spill.area().value(), p.burning)),
             tyres: (tyres.iter().filter(|t| t.solid.burns()).count(), tyres.iter().filter(burnt).count()),
+            burst: (
+                lives.clone().filter(|l| l.has_burst()).count(),
+                lives.filter(|l| !l.has_burst()).map(cords).fold(0.0, f64::max),
+            ),
             tank: (tank.iter().any(|t| t.solid.burns()), self.fuel),
             pack: (
                 b.packs.iter().map(PackFire::gone).sum(),
@@ -350,7 +375,10 @@ impl FireYard {
             let burnt = t.solid.mass.value() <= 0.0;
             if k < WHEELS.len() {
                 let part = if burnt { Part::Char } else { Part::Rubber };
-                put(THINGS + k, part, true, DVec3::new(0.3, 1.0, 1.0), Pose::at(t.at));
+                // A burst one is down on its rim.
+                let flat = self.tyres.as_ref().and_then(|(_, l)| l.get(k)).is_some_and(Life::has_burst);
+                let (tall, down) = if flat { (0.75, 0.125) } else { (1.0, 0.0) };
+                put(THINGS + k, part, true, DVec3::new(0.3, tall, tall), Pose::at(t.at - DVec3::Y * down));
             } else if !burnt {
                 put(THINGS + k, Part::Plastic, false, DVec3::new(0.5, 0.6, 1.2), Pose::at(t.at));
             }

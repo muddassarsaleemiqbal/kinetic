@@ -31551,3 +31551,173 @@ its topsides and its wall-sided hull. With water in her a ship has its draft and
 **Checked.** By hand: a box barge that goes down at 10,000 t of water, and one with its weight high up that turns over at 2,274.
 
 **Left.** The free surface of the water in her, which takes stability sooner, and the water's own height in the hull.
+
+## 1200. Two tracks that cross (`kn_rail_network::Network::diamond`, rail.md §6.2; traction lab bench 5) (2026-12-23)
+
+**Context.** The plan asks for diamond crossings, and the network had only a turnout's frog.
+
+**Decision.** `diamond` finds where two edges cross and lays what each needs. Every rail of one track is broken by the flangeways beside both rails of the other: four gaps a track, each found as where the lines cross (Newton's method on the two edges' own frames), so curved tracks and any angle over 2° need nothing of their own. A check rail lies beside the
+rail opposite each gap, and the other track's flangeways break that too. A wheel sinks into a gap by the flangeway's width over the tread's cone where a wing rail carries it, or by `w² / 8r` where that is less.
+
+**What follows and is not written anywhere.** In a flat crossing the obtuse gaps lie side by side and the check rails are cut just before them, so for a stretch nothing leads the wheelset. The network does not know a flattest angle. A wagon round a 190 m curve at 40 km/h finds it: at 1 in 8, 0.25 m or so unled, it goes over; at 1 in 20, 0.79 m unled, all four
+wheelsets pick a nose. Railways lay fixed crossings to about 1 in 8 and give flatter ones rails that move.
+
+**Checked.** The noses of a straight 1 in 9 lie at `g cot(α/2)` and `g tan(α/2)` from the middle, by hand 12.955 m and 40 mm, to a micrometre, and the gaps are `c / sin α`; at a right angle all are at 717.5 mm and as wide as the flangeway. With its check rails taken up the wagon picks a nose at 1 in 8 and not at a right angle, where a gap is 41 mm.
+
+**With it** a wheelset has two broken rails at once, and is held by the nearer of two check rails: until now it looked at the first of either it found.
+
+**Left:** movable obtuse crossings, slips (a turnout inside a diamond), and the crossing's own noise.
+
+## 1201. Summer, winter and all-season tyres (`kn_tyre::season`, tyres.md §4.1; traction lab bench 2) (2026-12-23)
+
+**Context.** Every tyre stopped on packed snow like a winter tyre, and the winter compound's window was in the code and on no tyre.
+
+**Decision.** A `Season` gives a tyre its compound's window, its wear, its peak on packed snow and its share of a summer tyre's grip on a warm dry road. A class's own tyres stay as they were on a dry road: a car's are summer tyres, a van's or a lorry's all-season. `Life::suited` puts others on.
+
+| | packed snow, peak | warm dry road | window |
+| --- | --- | --- | --- |
+| summer | 0.27 | 1 | 15 to 95 °C |
+| all-season | 0.35 | 0.87 | −5 to 85 °C |
+| winter | 0.40 | 0.84 | −25 to 45 °C |
+
+**Sources.** Snow: Svendenius 2007 (0.36 to 0.41, winter); Pokorski, Sar and Reński 2019, *Transport* 34(4) (0.37 and 0.48 winter, 0.29 and 0.26 summer, −2 °C). Warm road: Janoško, Polonec and Chrastina 2013, *Acta Technologica Agriculturae* 1 (0.80), and Hjort's figures from VTI (0.88). All-season: VTI's test for *Nordic Road and Transport Research*.
+
+**Checked, and fitted to nothing:** at −15 °C the windows leave a winter tyre 1.17 of a summer tyre's grip on a dry road; Pokorski measured 1.19 and 1.07. The two are even a few degrees above freezing. Lab bench 2 has a car stop from 50 km/h at −10 °C on either road on any of them: on snow it needs 52 m on summer tyres, 33 on all-season and 29 on winter ones; on the bare road 13.7, 12.2 and 12.5.
+
+**What changes.** Cars on snow now grip as summer tyres do, 0.27 for 0.40, unless they are given winter ones; lorries, tractors and machines 0.35.
+
+**Left:** studs, a Nordic tyre's better grip on ice (VTI: up to a third shorter stops than a summer tyre's), snow packed into the tread.
+
+## 1202. The earthmoving equation on ground that slopes (`kn_terrain_tool::Tool::slope`, terrain.md §4.1) (2026-12-23)
+
+**Context.** The wedge took the ground ahead as level at the lip's depth. The design names a published form for sloping ground and asks for its derivation to be checked first; it is derived here instead.
+
+**Decision.** The surface climbs at `i`; the tool's face and the failure plane come out of it at `d / (1 + tan i cot α)` and `d / (1 − tan i cot β)` over the lip. The weight, the lengths the cohesion and the adhesion work along, the breadth under a surcharge and the soil that runs through the plane are that triangle's own, and nothing else in Reece's balance
+changes. Where the ground falls away a plane may lie level or fall. Buckets and blades read the slope off the cells ahead (`climbs`), no steeper than the soil's friction angle.
+
+**Checked.** Against a vertical wall its least is Coulomb's passive pressure under a sloping backfill to one in a million, smooth and rough, up and down 18°; level, it is what it was. A bucket at 45° in gravel is held 30 % harder where the ground climbs at half its friction angle, a blade at 60° 80 % harder; a flat lip at 15° slightly less, its wedge
+steeper.
+
+**A wheel loader at a pile** meets one that climbs at its friction angle, and came out of it with 3.1 t where it had 5.7. That is nearer to the measured: three field tests of a 15 t loader with a 3 m³ bucket in crushed rock took 2.1, 2.7 and 3.5 t (Aoshima and Servin, arXiv:2310.05765). Its driver digs better now: he lifts as he pushes,
+which loads his front tyres, and rolls the bucket back only a little until the pile stops it. That gives 4.3 t.
+
+**Left:** tines, discs, ploughs and a spade take the ground ahead as level: they work it so.
+
+## 1203. Run-flat tyres, and a plain one driven flat (`kn_tyre::gas::{runflat, folded}`, tyres.md §3.1; traction lab bench 2) (2026-12-23)
+
+**Context.** The design gives a run-flat tyre's stiffness and its rim's travel; no tyre had them. A plain tyre with its rim down rolled at four times its resistance for ever.
+
+**Decision.** `Generated::run_flat` gives any size inserts: 0.38 of its stiffness its own, its rim on its walls at 0.65 of their height, and a bead that stays seated without air. Without air it rolls 5.3 times as hard as when it is full (Saraswat, Virginia Tech 2024), and uses up its inserts' life by their heat.
+
+| 245/45R18 without air | here | published |
+| --- | --- | --- |
+| carcass at 72 km/h, full load | 134 °C | 126 °C (Saraswat, predicted) |
+| life at 80 km/h, 80 % load | 72 min | 39 min to 3 h, 71 on the mean (Liu and others 2021) |
+| life at 80 km/h, 65 % load | 2 h 29 min | 1 h asked for (UN R30) |
+
+Only the life at 125 °C is set from Liu's tests; that the network brings the carcass to that temperature there is its own result.
+
+A plain tyre with its rim down has three quarters of its rolling work made in its folded walls, a 6 mm sheet cooled on one side. They pass the 145 °C their cords let go at in 3.8 km at 80 km/h and 1.6 at 110; at 50 they last.
+
+**Lab.** Bench 2, "a front tyre cut": `L` the tyres, `[ ]` the speed.
+
+**Left:** Rhyne's straight sum cannot give both how much stiffer a run-flat tyre is blown up (1.42 here, 1.23 to 1.30 measured) and what it keeps without air (0.38 here, 0.47).
+
+## 1204. A strut's lower arm folds on a kerb (`kn_suspension::arm`, damage-wear-impacts.md §6; traction lab bench 2) (2026-12-23)
+
+**Decision.** A strut turns about its top and only the lower arm's ball stops it, so the arm is a plastic hinge there: a weld between the strut and its slide, tough (`World::set_joint_ductility`), whose fully plastic moment is what the arm holds times how far down its ball is. It gives by the solve's own load, keeps its bend, and the wheel leans, and is steered by its tie rod's other end
+having stayed.
+
+**What it holds:** five times its wheel's load, pushed back, which a maker asks for in the kerb strike test (Lee and Kim 2010: 16.2 kN for 3.19). Across the car no figure was found: 2.5 times that, so that the tie rod bends first (an estimate).
+
+**A stone square on.** The island's nose at its slant pushes a wheel mostly across the car, and there the tie rod gives and the arm holds, up to 100 km/h. So the bench has a second kerb (`L`): a 150 by 305 mm stone lying flat across the left wheels' way, whose edges a tyre strikes and climbs, until it is squeezed to its rim.
+
+**Checked.** A saloon at the stone: 29 kN at 30 km/h and the arm holds; 69 kN at 50, and it has folded a degree; 149 kN at 80, and the wheel stands nine degrees further back, half a degree toed. At the slant the tie rod holds at 20 km/h and bends from 60 on.
+
+## 1205. Fire bursts tyres and softens aluminium (`kn_tyre::gas::scorch`, `kn_fire::aluminium`; damage-wear-impacts.md §7.2; damage lab bench 5) (2026-12-23)
+
+**Tyres.** What a flame lets fall on a tyre's side (`Around::flame`) is balanced by what its skin glows back and what goes through half the wall to its cords, which let go at 145 °C under its pressure's pull as anywhere. In 60 kW/m² a car's 6 mm take 46 s and a lorry's 14 mm 196 s. The fire yard's lorry stands on four real ones: two minutes into its fire they hold, and
+six minutes in they have burst. In a published car fire a rear tyre burst seven minutes after the flames had the guard before it (Miechówka and Węgrzyński 2025).
+
+**Aluminium.** 6082-T6's strength and stiffness by its heat are Torić and others' measurements (*Metals* 7:126, 2017, CC BY), and what it keeps cold again Gkantou and others' (2026, CC BY): at 200 °C it has two thirds, at 300 a fifth, and once at 300 it has a third for good. The fire bay's frame can be of it (`G`): as strong as the steel one cold, it is down in 73 s where the steel one
+outlasts the room's air.
+
+**Left:** both sets of tests held their bars hot for half an hour; a fire's few minutes leave aluminium a little stronger. A hose is `kn_wear::Hose`'s own.
+
+## 1206. Roots hold a bucket until they part (`kn_terrain_tool::Snag`, `kn_couple_terrain::Rooted`, `kn_tree::laterals`; terrain.md §3.9; terrain lab bench 8) (2026-12-23)
+
+**Decision.** The design has roots as hard contacts. A root is thin, long and held by soil all along, so it is no body and no contact: it is a cable that the lip bows out, by Meijer and others' law for a blade pushed on to roots (*Géotechnique*, "In situ root identification through blade penetrometer testing", part 2), which their field tests bear out on spruce. The lip's
+own cutting row carries its pull with the soil's, where along the lip it lies, so that a weak machine stalls on it and a strong one tears it. The force rises evenly to its most over the way that law gives. Then the root is gone over the bucket's width and its two ends are stubs that only the soil rubs along: they draw out.
+
+**Where they are.** Eight a tree, together as wide as its stem (the pipe model), 21 stem widths long, tapering to nothing: that is Danjon and others' measured root volumes of maritime pines at three ages within a sixth for the grown ones. Their number is an estimate. Finer ones are the soil's own strength.
+
+**A fault it brought up.** A lip that the ground had stopped was given no resistance the step after, for it was not advancing; so it lurched every other step and crept at half the bank's strength. Buckets, blades and tines now are held on by what stopped them (their row only ever resists).
+
+**Checked.** By hand 30 mm of oak in 300 kPa of soil: 11.8 kN after 0.30 m. A lip meets it with that within 3 %, on half that force times that way of work, and parts it into two; one under it or wide of it it never feels; an 80 mm one stalls a drive with 20 kN to spare, still to a tenth of a millimetre, until it pushes harder. On bench 13 a digger's trench parts an oak's main root in the first minute; it held the bucket with 24 kN before it went.
+
+**Left:** roots have no branches, do not turn round stones, and nothing but a bucket meets them. A root's room in the ground is not taken from the soil's, under a hundredth of it.
+
+## 1207. A tree turned out by its roots takes its soil along (`kn_tree::Plate`, `kn_couple_terrain::Uprooted`; terrain.md §3.9; terrain lab bench 8) (2026-12-23)
+
+**How big a plate is.** Birches' measured ones (Krišāns and others 2022, Samariks and others 2021): 4.9 stem widths to either side on drained mineral soil, 6.6 on soaked, 7.3 on peat, as deep as the tree roots, half an ellipsoid. That is Samariks's 1.28 and 2.40 m³ within a twentieth, and a quarter to a third less than Krišāns's.
+
+**How it goes.** Until its roots are past their most a tree leans about its foot, as those pulled over were measured. From there it goes over the far edge of its plate and its foot comes up. The bowl leaves the ground then, to the tick, for the plate's own ledger. While the tree goes over, that soil weighs nothing more: it is in the moment those trees were measured to hold. Once down,
+the plate is a slab of that soil's own weight, fast to the butt, standing on its edge.
+
+**Checked.** A bench's pine pulled over leaves a hole 0.6 m deep: 4.8 t of soil, 2.7 m³ to the tick, stand in a plate 2.6 m square on its edge. The winch needed 13 kN at the most.
+
+**Left:** the soil stays on the roots: rain and frost wash it off a real one over years, and its hole and mound stay. The weather lab's wood stands on hard ground and shows no hole.
+
+## 1208. What has been dug, by volume, and what is left to a design (`World::worked`, `kn_terrain_world::Design`; terrain.md §4.4; terrain lab) (2026-12-23)
+
+**Decision.** Bank cut is the room the native ground gave up (ruts pressed into it are not cut), loose is what lies there now, fill what is packed, and the mass what the ground has lost, off the ground itself and not counted up as it goes, so that no counter can drift from the ledger. A design is heights on a grid with a plane on each half of a square; `cut_fill` is a cell's distance to it. As §27
+has it, only a person's view reads either: the terrain lab's panel gives them for every bench, against its trench's design where there is one.
+
+**Checked.** 2 m³ of clay cut is 2 m³ of bank, stands by its densities' ratio more once loose, and weighs what it did; what is left to floors 0.2 m under and 0.3 m over is that by the area; a ramp and a crease are planes.
+
+**Left:** the volumes of regions that were streamed away are not in it (their mass is).
+
+## 1209. Loose clay keeps no account of how it was handled (terrain.md §4.3) (2026-12-23)
+
+**Decision.** The design asked for a cohesion of its clods that goes with handling and with wet. The wet half is built: loose cohesive soil lies the flatter the wetter it is, from its skin inward (`World::lies`). The other half is left out. Dumping tables have clay at 45° and loose earth at 28° (The Engineering ToolBox, "Angles of repose"), and ours lies at 40° for clay and 35 for loam, with 2 to 5° between where a
+heap starts to run and where it stops. No measurement was found of how that angle falls as the same clay is dug, tipped and pushed again. What is left for it is some 5° on a heap's side, as much as the range it runs in already; for that every loose cell of every save would carry one more number, and each of the ways soil moves would have to mix it.
+
+**What would change it:** a measured angle of the same clay against how often it was turned.
+
+## 1210. Channels, angles and hats (`kn_structure::Section::{Channel, Angle, Hat}`; damage-wear-structure.md §2.1; damage lab bench 1) (2026-12-23)
+
+**Decision.** Each is its plates' middle line, as thick as they are, and everything it is worth comes off that line: its area, its second moments about its own two axes (an angle's are turned), its plastic moments, its torsion and, by Vlasov's sectorial coordinate, its shear centre and its warping. Root fillets and folds' roundings are left out, as an I's are (§810): a few hundredths on the safe side.
+
+**A push that misses the shear centre twists.** A channel's lies behind its web, so one loaded at its middle carries a torque of its load times some 45 mm, which its thin plates bear badly. Whoever places a load on one says where it goes.
+
+**Yield.** The shares of the axial strength and of both plastic moments add up to one (EN 1993-1-1 §6.2.1 (7)), which is on the safe side of the curved surfaces of §810, for no such curve is given for these. Sheet that ripples before it yields loses what `effective_width` says.
+
+**Checked** against the channel's own formulas (Timoshenko and Gere): the shear centre and the warping constant to a part in 10⁹, a 100 × 100 × 10 mm angle's second moment within 3 % of the rolled one's.
+
+## 1211. Beams in the world tip over sideways (`kn_structure::Unheld`, `World::set_joint_unheld`; damage-wear-structure.md §3.2 item 2; damage lab bench 1) (2026-12-23)
+
+**Decision.** A tough member may say how far it runs with nothing beside it and how the moment runs along that. Then it gives at `χ_LT` of its plastic moment, rolls until its weak axis takes its own plastic moment as its part of that, and its hinge is that weak axis, rolled: what hangs from it goes aside more than down. It goes over the way it already leans. A member that says nothing is held all along, as before.
+
+**Why the roll shows on no body.** The member's two ends are held upright, one by the weld and one by what it carries; between them it is the member that rolls, and a body is rigid. The bench draws it.
+
+**A cantilever's `C₁`** is 1.28, from Timoshenko and Gere's 4.013 √(EI GI_t) / L for a load at the end of a narrow bar; for an I it is on the safe side, for its flanges help more than that.
+
+**Checked.** An IPE 200 six metres long tips at 0.257 of its plastic moment, as §692 has it, and rolled over takes the same moment again, not less. In the world a lump hung from four metres of a narrow I, a twentieth heavier than it carries, goes further aside than down and comes to rest; the same beam held all along does not bend at all. The damage lab's bench 1 loads four metres of each by 0.5 kN a second until it gives way. An IPE 200 held all along bends down for good at 24.4 kN; not held, it leans from 14.4 kN and is over at 19.4. A flat bar on edge is over at 1.5 kN, an angle at 4.0 and a hat at 6.2. A channel hung in line with its shear centre is over at 17.03 kN and hung at its own middle at 16.95: its twist costs it little.
+
+**Left:** a load standing on the top flange tips a beam sooner than one hung from its middle, and an angle's and a hat's own lopsidedness changes theirs; neither is in it.
+
+## 1212. Frames and booms give where they are drawn, not where they move (`kn_structure::{Bow, Member::gives}`, `kn_couple_damage::flex`; damage-wear.md; damage lab bench 1) (2026-12-23)
+
+**Context.** The world's bodies are rigid. The design left it open whether a chassis that twists and a boom that sags are to be drawn or to move, and asked for a floating frame of a few modes if the latter.
+
+**Decision: drawn.** A chassis swings at 5 to 30 Hz and gives by millimetres to centimetres; a boom at 2 to 10 Hz and by centimetres. Neither changes what a wheel or a hook does by more than its tyres and its rope do, and a mode for each in the motion would cost every substep a stiffer solve. What swings slowly and widely enough to matter is already made of bodies on sprung joints (a sprayer's boom,
+a wing), and stays so.
+
+**How.** Every load is already there: the world solves each weld's, and shares it in a frame whose welds close loops by the welds' own stiffness (§144's `share_loops`). So nothing is solved again. A weld's child is drawn off its parent by the bend, twist and stretch of the member between their middles under that load, and what hangs from it goes along; since the shares are those of the same
+stiffness, a rail and a cross member agree on where they meet. A boom that is one body is drawn as a bow under its joints' loads, its weight and inertia spread along it. It is seen from what it stands on, so that its wheels or posts stay under it.
+
+**It follows a twentieth of a second late,** about the slowest frame's own quarter swing, so that a blow's peak of one step bends nothing by what no frame would have had time for.
+
+**Checked.** A welded bar's droop and a boom's tip against the textbook's within 3 % (the welds' lengths are cut off at the bodies' middles). In the lab an open frame with a loose load in one corner hangs that corner 64 mm, the same frame closed by a second cross member 4 mm, and a boom's tip with 900 kg on it 56 mm.
+
+**Left:** what only rests on a boom by contact counts with its weight, spread along it. No game machine is drawn so yet: Phase 2's drawing takes it from here. A hook hung on a sagging boom is drawn lower but its rope is not made longer.

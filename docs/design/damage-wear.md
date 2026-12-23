@@ -31,14 +31,12 @@ core by construction:
   and engine fault comes from real forces, real material strengths, real wear physics and real placed parts.
 - **Sustained load, flexibility and fatigue everywhere:** Joints and welded frames yield and fail under sustained load,
   twist/deflect visibly, buckle under compression, and accumulate fatigue on **every** member and weld (not only welds).
-  *Not yet designed:* rigid groups do not deflect and the reduced core has no flexible bodies. The design adds (a) a
-  quasi-static **rendered deflection** of each welded group from its frame displacements $\mathbf{u}$ (an influence
-  table for displacements at the render nodes), and (b) the group's **modal response** (1–3 modes,
-  `damage-wear-structure.md` §7.2) for dynamics and fatigue. Long articulated members (crane booms, jibs, excavator
-  arms) need a floating-frame flexible body with a few modes (Shabana, *Dynamics of Multibody Systems*, 4th ed., 2013):
-  either it is designed in Phase 1g, or `fidelity.md`'s "twist and deflect visibly" is narrowed to the rendered
-  quasi-static bend. Boom fatigue under hoisting (EN 13001's dynamic factor $\varphi_2 \approx 1.1\text{–}1.4$, value
-  reproduced from memory: verify against EN 13001-2) depends on it.
+  *As built* (decision §1212): the bodies stay rigid, and (a) a welded group and a one-body boom are **drawn** bent,
+  twisted and stretched by the loads the world's joints carry (`kn_couple_damage::flex`, `kn_structure::Bow`); (b) a
+  group's **modal response** (1–3 modes, `damage-wear-structure.md` §7.2) is for its stresses and fatigue alone. No
+  floating-frame flexible body (Shabana, *Dynamics of Multibody Systems*, 4th ed., 2013) is built: what swings slowly
+  and widely is made of bodies on sprung joints. A boom's fatigue under hoisting by its own swing (EN 13001-2's
+  dynamic factor) is not in it.
 - **Soft-body deformation & real holes:** Body panels and frames dent, crease and tear by their real material and
   thickness; collision shapes dent with the drawn mesh; holes are sized by the real impact force and material; full
   vertex deformation runs near the player (LOD0) while farther vehicles keep exact rigid breakage and energy absorption.

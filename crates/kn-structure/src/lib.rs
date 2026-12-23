@@ -16,6 +16,7 @@
 mod buckling;
 mod check;
 mod fastening;
+mod flex;
 mod frame;
 mod hinge;
 mod influence;
@@ -24,6 +25,7 @@ mod member;
 mod plastic;
 mod profile;
 mod shell;
+mod thin;
 mod warping;
 
 pub use buckling::{Column, Curve, Held, Stepped, Unbraced, effective_width};
@@ -32,6 +34,7 @@ pub use fastening::{
     Across, Along, Bearing, Blow, Bolt, Bolted, Bond, Clamp, Fillet, Flange, ImpactDrive, Lug, LugStrength, Nut,
     Outline, Pulls, Rivet, Seam, SpotWeld, Tempered, Throat,
 };
+pub use flex::{Bow, Gives, Pull};
 pub use frame::{
     Beam, DAMPING, End, EndLoad, Frame, Impact, Load, Mode, Node, Relief, Response, Scratch, StressHistory, Strut,
     Struts, Toe, Yielded, held_end_loads,
@@ -40,7 +43,7 @@ pub use hinge::Hinge;
 pub use influence::{Check, Coefficients, Common, CutError, GUARD, Influence, InfluenceError, PointLoad, Verdict};
 pub use lattice::{Lattice, Tube};
 pub use member::{JointLoad, Member, Section, Stress};
-pub use plastic::{Bent, Ductility};
+pub use plastic::{Bends, Bent, Ductility, Unheld};
 pub use profile::{Bending, Profile, Properties};
 pub use shell::{Folded, Shell};
 pub use warping::Twisted;

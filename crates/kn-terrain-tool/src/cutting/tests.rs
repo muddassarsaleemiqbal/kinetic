@@ -12,6 +12,7 @@ fn wall(c: f64, phi: f64, q: f64) -> Tool {
     Tool {
         rake: deg(90.0),
         depth: Meters::new(0.4),
+        slope: deg(0.0),
         width: Meters::new(1.0),
         crescents: false,
         unit_weight: PascalsPerMeter::new(18_000.0),
@@ -47,6 +48,47 @@ fn a_smooth_vertical_wall_is_rankines_passive_case() {
     }
 }
 
+/// Coulomb's passive pressure on a vertical wall whose backfill climbs at `i` (Das 2010, ch. 13): `½ γ H² K_p`,
+/// `K_p = cos² φ / (cos δ (1 − √(sin(φ + δ) sin(φ + i) / (cos δ cos i)))²)`, smooth or rough, uphill and down. By hand for
+/// φ 30° and a smooth wall: `K_p` = 3.000 level, 8.743 up 20° and 1.375 down 20°.
+#[test]
+fn ground_that_slopes_ahead_is_coulombs_backfill() {
+    for (phi, delta) in [(30.0f64, 0.0f64), (28.0, 10.0), (35.0, 5.0), (20.0, 15.0)] {
+        for i in [-18.0f64, -10.0, 0.0, 10.0, 18.0] {
+            let tool = Tool { slope: deg(i), tool_friction: deg(delta), ..wall(0.0, phi, 0.0) };
+            let (p, w, s) = (phi.to_radians(), delta.to_radians(), i.to_radians());
+            let root = ((p + w).sin() * (p + s).sin() / (w.cos() * s.cos())).sqrt();
+            let kp = p.cos().powi(2) / (w.cos() * (1.0 - root).powi(2));
+            let want = 0.5 * 18_000.0 * 0.4 * 0.4 * kp;
+            let got = cut(&tool).unwrap().force.value();
+            assert!((got / want - 1.0).abs() < 1e-6, "φ {phi} δ {delta} i {i}: {got} for {want}, K_p {kp:.3}");
+        }
+    }
+}
+
+/// A bucket's 45° face into cohesive ground climbing at 20°, its plane at 30°: by hand the triangle's own geometry. The face comes out 0.2933 m over a lip 0.4 m deep, the plane 1.0819 m, so the wedge is 0.4335 m² of ground,
+/// its plane 2.1638 m long and its face 0.4148 m.
+#[test]
+fn a_sloping_wedge_is_its_own_triangle() {
+    let tool = Tool { rake: deg(45.0), slope: deg(20.0), adhesion: Pascals::new(3e3), ..wall(10e3, 25.0, 2e3) };
+    let [n, level] = [tool, Tool { slope: deg(0.0), ..tool }].map(|t| cut_factors(&t, deg(30.0)).unwrap());
+    let t = 20f64.to_radians().tan();
+    let (face, open) = (0.4 / (1.0 + t), 0.4 / (1.0 - t * 3f64.sqrt()));
+    let corner = [(-face, face), (open * 3f64.sqrt(), open)];
+    // Both corners on the surface, and the triangle's area from them.
+    assert!(corner.iter().all(|(x, y)| (y - 0.4 - x * t).abs() < 1e-12));
+    let area = 0.5 * (corner[0].0 * corner[1].1 - corner[1].0 * corner[0].1).abs();
+    let flat = 0.5 * 0.16 * (1.0 + 3f64.sqrt());
+    assert!((n.gamma / level.gamma - area / flat).abs() < 1e-12);
+    assert!((n.cohesion / level.cohesion - open / 0.4).abs() < 1e-12);
+    assert!((n.adhesion / level.adhesion - face / 0.4).abs() < 1e-12);
+    let wide = corner[1].0 - corner[0].0;
+    assert!((n.surcharge / level.surcharge - wide / (0.4 * (1.0 + 3f64.sqrt()))).abs() < 1e-12);
+    assert!((area - 0.4335).abs() < 1e-3 && (face - 0.2933).abs() < 1e-4 && (open - 1.0819).abs() < 1e-3);
+    // Ground that falls away faster than the face leans has no wedge on it.
+    assert!(cut(&Tool { rake: deg(30.0), slope: deg(-40.0), ..tool }).is_none());
+}
+
 /// The fixed 32-point search against a 20,000-point scan, over rakes 15–100°, widths 3 cm to 2-D, depths 2–70 cm
 /// and frictions and cohesions from dry sand to wet clay (`terrain.md` §8 test 14: within 1e-4).
 #[test]
@@ -67,6 +109,7 @@ fn the_fast_plane_search_matches_a_dense_scan() {
                     let tool = Tool {
                         rake: deg(rake),
                         depth: Meters::new(depth),
+                        slope: deg(0.0),
                         width: Meters::new(width),
                         crescents,
                         unit_weight: PascalsPerMeter::new(17_000.0),

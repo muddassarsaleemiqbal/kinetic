@@ -23,7 +23,7 @@ use kn_terrain::Commit;
 use kn_terrain_soil::Ledger;
 use kn_terrain_tool::{Cut, heaped_volume};
 use kn_terrain_world::CELL;
-use kn_units::{CubicMeters, Meters, Radians, SquareMeters};
+use kn_units::{CubicMeters, Meters, Newtons, Radians, SquareMeters};
 
 use super::dig::{self, Way};
 use super::mouth::Mouth;
@@ -32,7 +32,7 @@ use crate::load::Aboard;
 use crate::scoop::Scoop;
 use crate::{Cutter, Load, Teeth};
 
-/// Below this speed the lip is taken as still: its cut has no direction to resist.
+/// Drawn back faster than this, m/s, the lip cuts nothing.
 const STILL: f64 = 1e-6;
 /// How far past full a heaped bucket goes before what is over runs off it at once.
 const SPILLS: f64 = 1.01;
@@ -59,6 +59,9 @@ pub struct Bucket {
     thick: Meters,
     /// The loose soil it holds, heaped; none for one that no soil spills from.
     holds: Option<CubicMeters>,
+    /// What the roots its lip drags hold it with, N, and where along it ([`Self::snag`]).
+    #[serde(default)]
+    snags: Option<(f64, f64)>,
 }
 
 impl Bucket {
@@ -82,7 +85,7 @@ impl Bucket {
         let side = RowSide::Body { body, force: DVec3::Y, point, moment: DVec3::ZERO };
         let under = world.add_external_row(&[side], ExternalKind::Resist { cap: 0.0, rate: 0.0 })?;
         let (scoop, thick) = (Scoop::new(id, load, ends), Meters::ZERO);
-        Ok(Self { scoop, cutter, rake, mouth: None, teeth: None, under, thick, holds: None })
+        Ok(Self { scoop, cutter, rake, mouth: None, teeth: None, under, thick, holds: None, snags: None })
     }
 
     /// The same bucket with a lip `thick`, which bears on the ground it is pressed down on, that holds `struck` level with its sides and a
@@ -114,6 +117,17 @@ impl Bucket {
         let face = world.pose(self.scoop.load.body())?.rotation * DVec3::Y;
         let on = self.scoop.lip(world)?.1.dot(ahead) > 0.0 && face.dot(ahead + DVec3::Y) > 0.0;
         on.then_some((ahead, ends))
+    }
+
+    /// Its lip's two ends and how fast it goes forward, m/s.
+    pub(crate) fn going(&self, world: &World) -> Option<([DVec3; 2], f64)> {
+        let ends = self.scoop.ends_now(world)?;
+        Some((ends, self.scoop.lip(world)?.1.dot(forward(ends))))
+    }
+
+    /// What roots hold its lip with from the next [`Self::prepare`] on, N, and where along it, 0 to 1 ([`crate::Rooted`]).
+    pub(crate) const fn snag(&mut self, held: Option<(f64, f64)>) {
+        self.snags = held;
     }
 
     /// Whether it has room for `more` m³.
@@ -212,18 +226,36 @@ impl Bucket {
     }
 
     /// The cut half a step ahead of the lip, and its forward direction; `None` where the lip is out of the ground or
-    /// not advancing.
+    /// drawn back.
     fn cut_ahead(&mut self, world: &World, ground: &kn_terrain_world::World, way: &Way) -> Option<(Cut, DVec3)> {
-        if way.speed.is_nan() || way.speed < STILL {
+        // One held still by the bank is held on by it: let go, it would lurch ahead every other step.
+        if way.speed.is_nan() || way.speed < -STILL {
             return None;
         }
-        let found = dig::dig(ground, way, |c| self.scoop.stood(ground, c))?;
+        let found = dig::dig(ground, way, |c| self.scoop.stood(ground, c));
         let [a, b] = self.scoop.ends;
-        self.cutter.hold_at(a + (b - a) * found.at);
-        let mut cut = found.cut;
-        if let (Some(teeth), Some((tool, kind, share))) = (&mut self.teeth, found.bank) {
-            cut = teeth.bite((&tool, kind, share), self.cutter.draft(world), world.settings().step, cut);
-        }
+        let (soil, place) = found.as_ref().map_or((0.0, 0.5), |f| (f.cut.draft.value(), f.at));
+        let (held, at) = self.snags.unwrap_or((0.0, 0.5));
+        let mut cut = match found {
+            Some(found) => {
+                let mut cut = found.cut;
+                if let (Some(teeth), Some((tool, kind, share))) = (&mut self.teeth, found.bank) {
+                    let own = Newtons::new((self.cutter.draft(world).value() - held).max(0.0));
+                    cut = teeth.bite((&tool, kind, share), own, world.settings().step, cut);
+                }
+                cut
+            }
+            None if held > 0.0 => Cut {
+                plane: Radians::new(0.0),
+                force: Newtons::new(held),
+                draft: Newtons::ZERO,
+                vertical: Newtons::ZERO,
+            },
+            None => return None,
+        };
+        // The roots' pull with the soil's, each where it is along the lip.
+        self.cutter.hold_at(a + (b - a) * ((soil * place + held * at) / (soil + held).max(1e-9)));
+        cut.draft += Newtons::new(held);
         Some((cut, way.ahead))
     }
 

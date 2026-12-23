@@ -157,7 +157,7 @@ impl Bench {
             Self::Slopes => "5  Outrigger and mat; sand and clay faces".to_owned(),
             Self::Monster(kind, k) => format!("6  {} at x{k}", kind.name()),
             Self::Rain => "7  Rain on heaps of sand, loam and clay".to_owned(),
-            Self::Stony => "8  Trench through stony clay, a breaker and a grapple".to_owned(),
+            Self::Stony => "8  Trench through stones and roots, a breaker, a grapple and a tree pulled over".to_owned(),
             Self::Shovel => "9  A hand shovel in loam".to_owned(),
             Self::Tipped => "0  Four soils tipped from a bucket".to_owned(),
             Self::Hillside => "-  A felled hillside and a wooded one in the rain".to_owned(),
