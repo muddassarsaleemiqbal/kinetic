@@ -21,7 +21,8 @@ Phase 1 total: **about 109–222 agent-days** (3.5 to 7 months at the current pa
 Every lab, bench and scene is built, and more besides (`decisions.md` §523 on). What is left:
 
 - **Speed, the last phase:** 1.01, 1.03, the budgets of every step with scenes, those four cases, and the terrain lab's displacement atlas.
-- **Long runs:** the four-hour soaks of F, T6, the machines, AW6, DW6, W5, P5 and L5, which want the speed first; 1.02's two hours of fuzzing do not.
+- **Long runs:** the four-hour soaks of F, T6, the machines, AW6, DW6, W5, P5 and L5, which want the speed first. 1.02's two hours of fuzzing are run (2026-12-23: 1,057 random
+  chains, piles, circuits and coupled worlds on the real ranges, none failed).
 - **The owner's Mac:** `just flicker` and the gate's own run. **The owner:** checkpoint CP-3.
 
 ---
