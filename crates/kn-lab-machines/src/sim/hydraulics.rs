@@ -124,11 +124,27 @@ fn fuel_fault(act: Act, b: &mut Backhoe) -> Option<&'static str> {
             b.lift_pump(!r.fuel_faults.1);
             Some(if r.fuel_faults.1 { "its lift pump has died" } else { "a new lift pump" })
         }
-        Act::Batteries => {
-            let dry = r.fuel.0 < 1.0;
-            b.refuel(if dry { 130.0 } else { 0.0 });
-            Some(if dry { "the tank filled, 130 L" } else { "the tank drained dry" })
-        }
+        Act::Batteries => Some(match (r.fuel.0 < 1.0, r.fuel_tank.2, r.fuel_tank.1 > 0.0) {
+            (false, false, false) => {
+                b.refuel(0.0);
+                "the tank drained dry"
+            }
+            (true, ..) => {
+                b.refuel(130.0);
+                b.cap(true);
+                "the tank filled, 130 L, but dirt has blocked its cap"
+            }
+            (_, true, _) => {
+                b.cap(false);
+                b.water(2.0);
+                "its cap is clear again, and two litres of water are under the fuel"
+            }
+            _ => {
+                b.drain_water(10.0);
+                b.refuel(130.0);
+                "the water drained off the tank, and it is full again"
+            }
+        }),
         Act::Glow => {
             let (belt, stuck, covered) = r.water_faults;
             match (belt, stuck.is_some(), covered > 0.0) {

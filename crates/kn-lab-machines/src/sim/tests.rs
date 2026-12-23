@@ -542,7 +542,11 @@ fn hydraulics(lab: &mut Lab) {
     press(lab, Act::Open, "a new lift pump");
     press(lab, Act::Batteries, "drained dry");
     assert!(text(lab).contains("TANK DRY"), "{}", text(lab));
-    press(lab, Act::Batteries, "the tank filled");
+    press(lab, Act::Batteries, "but dirt has blocked its cap");
+    assert!(text(lab).contains("CAP BLOCKED"), "{}", text(lab));
+    press(lab, Act::Batteries, "two litres of water are under the fuel");
+    assert!(text(lab).contains("mL of water under the fuel"), "{}", text(lab));
+    press(lab, Act::Batteries, "full again");
     press(lab, Act::Charge, "a cold morning");
     assert!(text(lab).contains("a cold morning"), "{}", text(lab));
     press(lab, Act::Charge, "an ordinary day");

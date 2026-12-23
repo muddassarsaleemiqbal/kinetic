@@ -204,17 +204,19 @@ fn a_clean_fuel_system_fills_its_rail_and_feeds_the_engine() {
 }
 
 /// A fuel filter holds up nothing until it is nearly shut: half and four fifths clogged it feeds the engine as before,
-/// nineteen twentieths costs it a third of its fuel and much of its speed, and at that point the rail cannot be
-/// held at its setting.
+/// nineteen twentieths costs it a third of its fuel and much of its speed, and at that point the rail cannot be held
+/// at its setting; all but shut, it stalls.
 #[test]
 fn a_filter_holds_up_nothing_until_it_is_nearly_shut() {
     let (half, most) = (worked(&|b| b.clog(0.5)), worked(&|b| b.clog(0.8)));
     assert!(half.fuel.1 > 0.99 && most.fuel.1 > 0.99, "{:.3} and {:.3} of its fuel", half.fuel.1, most.fuel.1);
-    let nearly = worked(&|b| b.clog(0.95));
-    println!("0.95 clogged: {:?} at {:.0} rpm", nearly.fuel, nearly.engine.0);
+    let nearly = worked(&|b| b.clog(0.94));
+    println!("0.94 clogged: {:?} at {:.0} rpm", nearly.fuel, nearly.engine.0);
     assert!(nearly.fuel.1 > 0.4 && nearly.fuel.1 < 0.8, "{:.3} of its fuel reached it", nearly.fuel.1);
     assert!(nearly.fuel.2 < 700.0, "the rail still stood at {:.0} bar", nearly.fuel.2);
-    assert!(nearly.engine.0 > 600.0 && nearly.engine.0 < 1_600.0, "it ran at {:.0} rpm", nearly.engine.0);
+    assert!(nearly.engine.0 > 1_000.0 && nearly.engine.0 < 1_800.0, "it ran at {:.0} rpm", nearly.engine.0);
+    let shut = worked(&|b| b.clog(0.97));
+    assert!(shut.engine.0 < 100.0, "all but shut, it ran on at {:.0} rpm", shut.engine.0);
 }
 
 /// Three ways to stop it dead at work: the tank run dry, so the pick-up draws air; a cold morning on summer diesel,
@@ -285,4 +287,51 @@ fn a_clogged_oil_filter_or_a_cut_line_drops_its_gallery() {
     println!("cut: {:.2} bar, {:.1} L", cut.oil.0, cut.oil.1);
     assert!(cut.oil.0 < 3.0, "with a cut line the gallery stood at {:.2} bar", cut.oil.0);
     assert!(cut.oil.1 < 12.0, "with a cut line {:.1} L was still in the sump", cut.oil.1);
+}
+
+/// Its fuel tank breathes through its cap: a valve lets air in as the engine draws. With the cap's valves blocked,
+/// what the engine draws leaves a vacuum over the rest of the fuel, and in ten minutes of work that vacuum is deep
+/// enough to stop it. With the cap clear, the tank sits at the little vacuum its inlet valve cracks at.
+#[test]
+fn a_blocked_cap_pulls_a_vacuum_over_the_fuel_and_stops_it() {
+    let long = |set: &dyn Fn(&mut Backhoe), seconds: f64| {
+        let mut b = machine();
+        for _ in 0..2 {
+            b.throttle(true);
+        }
+        set(&mut b);
+        b.tip(Function::Lift, 1.0);
+        b.run(seconds);
+        b.reading()
+    };
+    let shut = long(&|b| b.cap(true), 600.0);
+    println!("blocked: {:+.0} mbar, {:.2} of its fuel, {:.0} rpm", shut.fuel_tank.0, shut.fuel.1, shut.engine.0);
+    assert!(shut.fuel_tank.2, "its cap did not read as blocked");
+    assert!(shut.fuel_tank.0 < -250.0, "the tank stood at {:+.0} mbar", shut.fuel_tank.0);
+    assert!(shut.fuel.1 < 0.01 && shut.engine.0 < 100.0, "it ran on at {:.0} rpm", shut.engine.0);
+    let clear = long(&|_| (), 60.0);
+    assert!(clear.fuel_tank.0 > -60.0, "with its cap clear the tank stood at {:+.0} mbar", clear.fuel_tank.0);
+    assert!(clear.engine.0 > 2_100.0, "with its cap clear it ran at {:.0} rpm", clear.engine.0);
+}
+
+/// Water lies under the fuel, where the pick-up finds it. Two litres of it reach the filter within a minute of work
+/// and stop the engine; and the pick-up, standing 5 mm off the floor, draws air while a litre is still in the tank.
+#[test]
+fn water_under_the_fuel_stops_it_and_the_pick_up_leaves_a_litre_behind() {
+    let mut wet = machine();
+    for _ in 0..2 {
+        wet.throttle(true);
+    }
+    wet.water(2.0);
+    wet.tip(Function::Lift, 1.0);
+    wet.run(60.0);
+    let r = wet.reading();
+    println!("wet: {:.0} mL under it, {:.2} of its fuel, {:.0} rpm", r.fuel_tank.1, r.fuel.1, r.engine.0);
+    assert!((r.fuel_tank.1 - 2_000.0).abs() < 1.0, "{:.0} mL of water under the fuel", r.fuel_tank.1);
+    assert!(r.fuel.1 < 0.2, "{:.2} of its fuel still reached it", r.fuel.1);
+    assert!(r.engine.0 < 100.0, "it ran on at {:.0} rpm", r.engine.0);
+    let low = worked(&|b| b.refuel(1.0));
+    println!("low: {:.1} L left, {:.2} of its fuel, {:.0} rpm", low.fuel.0, low.fuel.1, low.engine.0);
+    assert!(low.fuel.0 > 0.9, "only {:.2} L was left in the tank", low.fuel.0);
+    assert!(low.fuel.1 < 0.01 && low.engine.0 < 100.0, "it ran on at {:.0} rpm", low.engine.0);
 }

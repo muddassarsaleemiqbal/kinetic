@@ -18,7 +18,8 @@ use core::f64::consts::PI;
 use kn_math::DVec3;
 
 use kn_couple_machines::{
-    Cooling, CoolingInputs, CoolingSpec, FuelInputs, FuelSpec, FuelSystem, LubeSpec, Lubrication, Weigher, WeigherSpec,
+    Cooling, CoolingInputs, CoolingSpec, FuelInputs, FuelSpec, FuelSystem, LubeSpec, Lubrication, Outside, TankAir,
+    Weigher, WeigherSpec,
 };
 use kn_engine::engine::{Engine, Inputs};
 use kn_engine::friction::{OilGrade, OilPump};
@@ -26,6 +27,7 @@ use kn_engine::governor::Governor;
 use kn_impact::{Breaking, Point};
 use kn_net::fluid::{AirInOil, BreakerSpec, DIESEL, Fluid, Joystick};
 use kn_net::{Network, Node, PortDrive};
+use kn_storage::tank::{Tank, TankSpec};
 use kn_units::{
     CubicMeters, CubicMetersPerRadian, CubicMetersPerSecond, JoulesPerKilogram, JoulesPerKilogramKelvin, Kelvin,
     KilogramsPerCubicMeter, KilogramsPerSecond, Meters, MetersPerSecond, Newtons, PascalSeconds, Pascals,
@@ -69,6 +71,11 @@ const G: f64 = 9.806_65;
 /// Its fuel: the tank, L, and what the engine burns at its rated speed, kg/s (4.5 L, about 55 kW at 2,200 r/min and
 /// 240 g/kWh, so 3.67 g/s).
 const FUEL: f64 = 130.0;
+/// The tank's inside, m (along, up, across: 135 L), and how far its pick-up stands off the floor, m.
+const TANK_SIZE: (f64, f64, f64) = (0.90, 0.50, 0.30);
+const PICKUP: f64 = 0.005;
+/// How damp the air round it is, 0 to 1 (an ordinary day).
+const DAMP: f64 = 0.6;
 const BURNS: f64 = 3.67e-3;
 /// The fuel's temperature on an ordinary day and on a cold morning, °C.
 const DAYS: (f64, f64) = (20.0, -12.0);
@@ -130,6 +137,9 @@ pub struct BackhoeReading {
     pub water: (f64, f64, f64),
     /// Its lubrication: the gallery's pressure, bar, the oil in the sump, L, and the share of its filter clogged.
     pub oil: (f64, f64, f64),
+    /// Its fuel tank's air: how far over the air outside it stands, mbar, the water under the fuel, mL, and whether
+    /// dirt has blocked the cap's valves.
+    pub fuel_tank: (f64, f64, bool),
     /// What is wrong with the cooling: its belt, where its thermostat is stuck if it is, and the share of its core
     /// covered.
     pub water_faults: (bool, Option<f64>, f64),
@@ -158,6 +168,27 @@ fn fuelled(net: &mut Network<f64>) -> FuelSystem {
     let rated = RadiansPerSecond::new(SPEEDS[3] * RPM);
     let spec = FuelSpec::diesel(KilogramsPerSecond::new(BURNS), rated, DIESEL, false, false);
     FuelSystem::lay(net, &spec, DIESEL)
+}
+
+/// Its fuel tank: a baffled box of 135 L with its pick-up 5 mm off the floor, and the air over the fuel, which
+/// breathes through the cap and leaves its water under the fuel.
+fn tank() -> (Tank, TankAir) {
+    let spec = TankSpec {
+        shape: kn_storage::tank::Shape::Box,
+        size: DVec3::new(TANK_SIZE.0, TANK_SIZE.1, TANK_SIZE.2),
+        density: DIESEL.density.value(),
+        baffles: 1,
+        walls: 0,
+        pickup: DVec3::new(0.0, PICKUP - 0.5 * TANK_SIZE.1, 0.0),
+    };
+    let tank = Tank::new(spec, CubicMeters::new(1e-3 * FUEL));
+    let air = TankAir::new(&tank, &outside(Kelvin::STANDARD_AMBIENT));
+    (tank, air)
+}
+
+/// The air round the machine at `day`.
+fn outside(day: Kelvin) -> Outside {
+    Outside { pressure: Pascals::new(ATMOSPHERE), temperature: day, humidity: DAMP }
 }
 
 /// Its cooling: a pump and a fan on the crank, a wax thermostat, a radiator and a closed header.
@@ -213,7 +244,8 @@ pub struct Backhoe {
     /// Its fuel system in its own circuit, the diesel left in the tank, m³, and what the engine last asked for, kg/s.
     fuel: Network<f64>,
     supply: FuelSystem,
-    diesel: f64,
+    diesel: Tank,
+    breather: TankAir,
     asked: f64,
     /// Its cooling in its own circuit, and what the engine last gave its water, W, and in gas through a gasket, kg/s.
     water: Network<f64>,
@@ -246,6 +278,7 @@ impl Backhoe {
         let engine = Engine::new(four_five(Some(governor))?, 0.3, 101_325.0, 293.15, 353.15).ok()?;
         let mut fuel_net = Network::<f64>::default();
         let supply = fuelled(&mut fuel_net);
+        let (diesel, breather) = tank();
         let mut water_net = Network::<f64>::default();
         let cooling = cooled(&mut water_net)?;
         let mut sump_net = Network::<f64>::default();
@@ -270,7 +303,8 @@ impl Backhoe {
             weigher: Weigher::new(weigher()),
             fuel: fuel_net,
             supply,
-            diesel: 1e-3 * FUEL,
+            diesel,
+            breather,
             asked: 0.0,
             water: water_net,
             cooling,
@@ -355,7 +389,25 @@ impl Backhoe {
 
     /// Fills the fuel tank to `litres`, or drains it to nothing with 0.
     pub fn refuel(&mut self, litres: f64) {
-        self.diesel = 1e-3 * litres.clamp(0.0, FUEL);
+        self.diesel.set_liquid(CubicMeters::new(1e-3 * litres.clamp(0.0, FUEL)));
+    }
+
+    /// Blocks the cap's valves with dirt, so the tank cannot breathe, or clears them.
+    pub fn cap(&mut self, blocked: bool) {
+        self.breather.blocked = blocked;
+        if !blocked {
+            self.breather.open(&self.diesel, &outside(self.cold));
+        }
+    }
+
+    /// Puts `litres` of water in the tank, which lies under the fuel where the pick-up finds it.
+    pub fn water(&mut self, litres: f64) {
+        self.breather.wet(CubicMeters::new(1e-3 * litres.max(0.0)));
+    }
+
+    /// Drains `litres` of that water off the bottom of the tank.
+    pub fn drain_water(&mut self, litres: f64) {
+        self.breather.take(CubicMeters::new(1e-3 * litres.max(0.0)));
     }
 
     /// Clogs `share` of the fuel filter's media, 0 clean and 1 shut.
@@ -563,18 +615,21 @@ impl Backhoe {
     /// Runs the fuel circuit for a step and gives the share of the fuel the engine asked for that reaches it. The
     /// pick-up draws air once the tank is dry, and what the system takes comes out of the tank.
     fn fuel_step(&mut self, omega: f64) -> f64 {
+        let air = outside(self.cold);
+        self.breather.step(&self.diesel, &air, self.cold, Seconds::new(DT));
         let inputs = FuelInputs {
             omega,
             asked: self.asked,
             key: true,
             primer: 0.0,
-            starved: self.diesel <= DREGS,
-            water: false,
-            tank: Pascals::ZERO,
+            starved: self.diesel.starved() || self.diesel.liquid().value() <= DREGS,
+            water: self.breather.drawn(&self.diesel),
+            tank: self.breather.gauge(),
             fuel: self.cold,
         };
         let took = self.supply.drive(&mut self.fuel, &inputs, Seconds::new(DT)).value();
-        self.diesel = (self.diesel - took).clamp(0.0, 1e-3 * FUEL);
+        let left = (self.diesel.liquid().value() - took).clamp(0.0, 1e-3 * FUEL);
+        self.diesel.set_liquid(CubicMeters::new(left));
         let settled = self.fuel.step(Seconds::new(DT)).is_ok_and(|r| r.converged);
         self.reading.settled &= settled;
         self.supply.supply(&self.fuel)
@@ -636,7 +691,10 @@ impl Backhoe {
         r.slab = (self.slab.depth().value(), self.broken);
         r.bucket = (self.load, self.weigher.weighed().map(|w| w.load.value()));
         let rail = self.supply.pressures(&self.fuel);
-        r.fuel = (1e3 * self.diesel, self.supply.supply(&self.fuel), 1e-5 * rail[1]);
+        let left = self.diesel.liquid().value();
+        r.fuel = (1e3 * left, self.supply.supply(&self.fuel), 1e-5 * rail[1]);
+        let water = 1e6 * self.breather.water().value();
+        r.fuel_tank = (1e-2 * self.breather.gauge().value(), water, self.breather.blocked);
         let frost = self.cold.to_celsius() < 0.0;
         r.fuel_faults = (self.supply.faults.clogged, self.supply.faults.lift, frost);
         let (block, water) = (self.cooling.block(&self.water), self.cooling.coolant(&self.water));

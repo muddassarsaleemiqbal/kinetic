@@ -27831,3 +27831,35 @@ rear axle: it is 1.7 m high now. A truck on air set down on a slope is levelled 
 front; the least the load-sensing valve lets through.
 
 **Left.** A valve that lags as real ones do, a lift axle, and a gauge in a cab.
+
+## 877. The backhoe's fuel tank: its cap, and the water under the fuel (`kn_storage::tank`, `kn_couple_machines::tank_air`; `machines-storage.md` §5.1; audit: no caller)
+
+**What.** The backhoe's 130 L of diesel now sit in a real tank, a baffled box of 135 L whose pick-up stands 5 mm off the
+floor, with the air over the fuel breathing through the cap. Three more things can go wrong, all on key `B`, which now
+walks them: the tank is drained dry, dirt blocks the cap's valves, and water gets under the fuel.
+
+**Why.** `kn_couple_machines::TankAir` had no caller, and §874's fuel system was reading three of its inputs from
+constants: `starved` from a litre count, `water` always false, and the tank's pressure always zero. The tank and its air
+are what those inputs are for.
+
+**What the checks found.**
+
+| | What happens |
+| --- | --- |
+| Cap clear, a minute at work | The tank sits at −30 mbar, the little vacuum its inlet valve cracks at, and it runs at 2,167 r/min |
+| Cap blocked, ten minutes at work | −319 mbar over the fuel, nothing reaches the engine, and it has stopped |
+| Two litres of water, a minute | 0.05 of its fuel reaches the engine, and it has stopped |
+| A litre left in the tank | The pick-up draws air with that litre still in it, and it stops |
+
+The litre left behind is the pick-up's own doing: 5 mm off the floor of a 0.9 by 0.3 m tank is 1.35 L that cannot be
+drawn, which is why a machine cuts out with fuel still showing. The blocked cap takes minutes because the engine draws
+about 4.4 mL/s against a 5 L air space: the vacuum grows as the fuel goes.
+
+**One test moved again.** The lift pump now draws against the cap's own cracking vacuum, so the nearly-shut fuel filter
+of §874 bites a little sooner: at nineteen twentieths clogged the engine stalls where it used to hold about 1,200
+r/min, and the test now reads the knee at 0.94 (0.66 of its fuel, 1,379 r/min) and the stall at 0.97. The finding is
+unchanged: a filter holds up nothing until it is nearly shut.
+
+**Left out.** The machine stands level on this bench, so nothing sloshes and the pick-up never uncovers on a slope,
+which is the common way a low tank starves an engine. No drain tap on the filter's bowl, no rain through a bad cap, and
+no roll-over ball.

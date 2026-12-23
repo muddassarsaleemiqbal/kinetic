@@ -102,6 +102,13 @@ fn fuel_line(r: &BackhoeReading) -> (String, Tone) {
     if left < 1.0 {
         why.push("TANK DRY".to_owned());
     }
+    let (gauge, water, capped) = r.fuel_tank;
+    if capped {
+        why.push(format!("CAP BLOCKED, tank {gauge:+.0} mbar"));
+    }
+    if water > 0.0 {
+        why.push(format!("{water:.0} mL of water under the fuel"));
+    }
     let note = if why.is_empty() { String::new() } else { format!("; {}", why.join(", ")) };
     let text = format!("fuel: {left:.0} L, {:.0} % of what it asks for, rail {rail:.0} bar{note}", 100.0 * share);
     (text, if share < 0.5 { Tone::Bad } else { Tone::Plain })
