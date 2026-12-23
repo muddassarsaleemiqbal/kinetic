@@ -30,7 +30,7 @@ pub fn lifted(wrap: f64, lift: f64) -> bool {
 
 /// Whether straight `span` passes inside `circle`, a rim the rope has left, on the side the rope turns round it,
 /// between its ends: the line's distance from the rim's centre (in its plane, towards where the rope would touch) under
-/// its radius by more than a grazing touch. Such a rim takes the rope back. Shared with `kn-implicit`.
+/// its radius by more than a grazing touch, and no further to one side of its plane than its radius. Such a rim takes the rope back. Shared with `kn-implicit`.
 #[must_use]
 pub fn passes_inside(circle: &Circle, span: &Span) -> bool {
     let along = span.b - span.a;
@@ -45,7 +45,10 @@ pub fn passes_inside(circle: &Circle, span: &Span) -> bool {
     let from = span.a - circle.centre;
     let distance = from.dot(radial);
     let foot = -from.dot(travel) / length;
-    distance < circle.radius * (1.0 - GRAZE) && distance > -circle.radius && foot > 0.0 && foot < 1.0
+    let within = distance < circle.radius * (1.0 - GRAZE) && distance > -circle.radius && foot > 0.0 && foot < 1.0;
+    // And in its groove, not past it to one side: a slack rope swings over a block that lies on its cheek.
+    let beside = (from + (span.b - span.a) * foot).dot(circle.axis);
+    within && beside.abs() < circle.radius
 }
 
 /// A span of free length `free` taken back onto a rim, split at its tangent points into `before` and `after`.

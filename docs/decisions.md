@@ -7335,6 +7335,8 @@ part 2. Every scene: no faults, and the same on one thread as on four. Alternate
 A-machine 0.75 to 0.90 ms a step before, 0.71 to 0.80 after; B-fleet 3.47 to 3.76 before, 3.30 to 3.56 after; G
 13.4 to 13.5 before, 11.9 to 12.8 after: no slowdown to be seen.
 
+*Added 2026-12-23 (fuzz seed 1000002891).* A span takes back a rim it left only where it passes over the rim's groove: no further to one side of the rim's plane than its radius. It was judged in that plane alone. A hoist's block fell over on its side with its rope slack, 2.5 m of the rope swung past the line of the rim's axis 8 m above it, the rim took it back, and the 18 m that made of it threw the 7 kg load at 2,000 m/s.
+
 ## 108. A split clears the kept joint impulses of both parts (#43, fuzz seed 100012) (2026-12-16)
 
 **Problem.** A fuzz chain (seed 100012; the `kn-physics` test `a_chain_freed_by_a_broken_weld_does_not_fly_apart`

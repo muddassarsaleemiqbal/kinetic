@@ -290,10 +290,10 @@ fn links_folded_onto_each_other_store_no_force() {
 }
 
 /// Hoists that were flung at 200 m/s and more (decisions §862): 62, 94 and 5436 by a rope sliding over bars, whose friction was taken a solve late and grew to 5e10 N; 180 by a sheave that spun under a rope
-/// it hardly bent; 1033 by a light drum with 358 kg on its rope's very end; 322 by a light rope snatched while it whipped; 579 by a slack span that kept its rope from a short one; 26 by a sheave of 14 mm that turned more than half a turn a step.
+/// it hardly bent; 1033 by a light drum with 358 kg on its rope's very end; 322 by a light rope snatched while it whipped; 579 by a slack span that kept its rope from a short one; 26 by a sheave of 14 mm that turned more than half a turn a step; 2891 by a block fallen on its side that took back a rope 8 m beside it (§107).
 #[test]
 fn hoists_are_not_flung() {
-    for seed in [62, 94, 180, 1033, 322, 5436, 579, 26] {
+    for seed in [62, 94, 180, 1033, 322, 5436, 579, 26, 2_891] {
         let outcome = super::run(1_000_000_000 + seed, false);
         assert!(outcome.is_ok(), "{:?}", outcome.err());
     }

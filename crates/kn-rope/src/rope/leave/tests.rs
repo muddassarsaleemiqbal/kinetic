@@ -4,6 +4,9 @@ use kn_body::Pose;
 use kn_math::DVec3;
 use kn_units::{KilogramsPerMeter, Meters, Newtons, Seconds};
 
+use super::passes_inside;
+use crate::rope::Span;
+use crate::tangent::Circle;
 use crate::{Anchor, Grip, Rope, RopeDesc, Sense, Sheave};
 
 /// A rope made fast at 0 (10 m left of a fixed 0.5 m sheave at 1, level with its top), over the sheave to a hook at 2.
@@ -68,4 +71,15 @@ fn a_hook_swung_past_its_sheaves_tangent_drops_the_sheave_and_keeps_the_rope() {
         }
     }
     assert!((rope.wrap(1) - core::f64::consts::FRAC_PI_2).abs() < 1e-9, "the sheave wraps {} rad", rope.wrap(1));
+}
+
+/// A rim takes back a rope that comes down into its groove, at a slant too, and none that passes over it 7 m to one side: a hoist's block had fallen over on its side, its
+/// slack rope swung over it, and taken back it was 18 m long where 2.5 m of it was free (fuzz seed 1000002891).
+#[test]
+fn a_rope_beside_a_rim_is_not_taken_back() {
+    let rim = Circle { centre: DVec3::ZERO, axis: DVec3::Z, radius: 0.5, sense: -1.0 };
+    let at = |a: f64, b: f64| Span { a: DVec3::new(-3.0, 0.4, a), b: DVec3::new(3.0, 0.4, b) };
+    assert!(passes_inside(&rim, &at(0.0, 0.0)));
+    assert!(passes_inside(&rim, &at(-1.0, 1.0)), "across its groove at a slant");
+    assert!(!passes_inside(&rim, &at(7.0, 7.0)) && !passes_inside(&rim, &at(-0.2, -1.5)), "beside it");
 }
