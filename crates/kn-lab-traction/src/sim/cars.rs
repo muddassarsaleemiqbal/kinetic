@@ -58,7 +58,7 @@ impl Which {
     /// Whether a vehicle can take it: the trucks have no ball, an articulated one is too heavy for the pontoon and has the truck's own
     /// wheels and springs, and only that folds.
     const fn fits(self, kind: Kind) -> bool {
-        let folds = matches!(kind, Kind::Artic);
+        let folds = kind.folds();
         match self {
             Self::Tow => !kind.truck(),
             Self::Ferry | Self::Loose | Self::Rusty | Self::Launch | Self::Kerb => !folds,
@@ -265,6 +265,19 @@ pub(crate) fn lines(cars: &Cars) -> Vec<(String, Tone)> {
     });
     let each = |xs: [f64; 4], by: f64| xs.map(|x| format!("{:.0}", x * by)).join(" ");
     out.push((format!("loads {} kN, slips {} %", each_tenth(r.loads), each(r.slips, 100.0)), Tone::Plain));
+    if let Some((p, s)) = r.pulled.and_then(|p| Some((p, p.surge?))) {
+        let [left, right] = p.loads.map(|x| x / 1e3);
+        let ([along, aside], [push, across]) = (s.gone, s.push);
+        let words = format!(
+            "its milk has gone {:.1} m {} and {:.1} to the {}, pushing {:.0} kN; its wheels carry {left:.0} kN left, {right:.0} right",
+            along.abs(),
+            if along < -0.05 { "back" } else { "ahead" },
+            aside.abs(),
+            if aside < -0.05 { "left" } else { "right" },
+            libm::hypot(push, across) / 1e3
+        );
+        out.push((words, if left.min(right) < 0.1 * left.max(right) { Tone::Bad } else { Tone::Plain }));
+    }
     if let Some((springs, main)) = r.air {
         let [left, right] = springs.map(|[bar, height]| format!("{:.1} bar at {:.0} mm", bar / 1e5, height * 1e3));
         out.push((format!("rear air springs {left}, {right}; reservoir {:.1} bar", main / 1e5), Tone::Plain));

@@ -30544,3 +30544,33 @@ The damage lab's crane carries both (bench 7, key P for the next load): a 3 t pi
 **Rejected.** Choking by friction alone in the solver, with the sling as a rope laid round the load: the rope would have to be reeved round a turning body and its wrap counted every step, which is a far heavier thing than the tables and the capstan, and no scene needs the sling's own shape.
 
 **Left.** The sling's creep is counted and told, not drawn: the rope's end stays where it was rigged until the choke comes off the end. Double chokers, a choke on a bundle, and the load turning in the sling as it creeps.
+
+
+
+## 1135. A half-full milk tanker, and liquid that ends where its tank does (`kn-storage` `tank/reach.rs`, `kn_stress::traction::bench` `car/semi.rs`; `machines-storage.md` §5; §684, §975) (2026-12-23)
+
+**Context.** `CarriedTank` stood in no machine that drives. Put on the articulated truck of §975 it found that nothing kept a mode's liquid inside its tank along it: at 0.8 g its centre went 11 m ahead in a barrel of 12.4 m, was lifted 30 m, and stood the truck on its nose. The two
+clamps that §684 had were on the modes' overshoot and on the weight's way aside, not on its lift nor on where the force would hold it.
+
+**Decision.**
+- *The liquid's centre goes along the curve a level surface leaves it on* (`Reach`). That curve is everywhere parallel to the surface, so holding it aside at `x` takes `g` times the surface's slope there. In a box all three stretches are closed forms: clear of floor and roof, a
+  wedge at one end, and an end full to the roof. The mode's own spring `ω² q` is the first; past it, the spring hardens as the liquid heaps up. A lying barrel sideways is the pendulum it is. Where no floor is bared the old exact step is kept, bit for bit.
+- *What an end wall stops of a fast flow is lost in a bore*: what still runs falls evenly while the bore crosses the tank, which is a loss of `v² / 2 (x_end − x)` on the centre's speed. A gentle wave turns round whole; between them the share is `F² / (1 + F²)` at the Froude number `F`, and all of it
+  once the floor is bared (both estimates, held to the figures below).
+- *`Kind::Tanker`*, bench 2's tenth vehicle: §975's tractor and axles under a smooth barrel, 24.3 t of milk filling half of 47 m³. Milk tankers have no baffles, since baffles cannot be washed.
+
+**Checked.**
+
+| | Here | Against |
+| --- | --- | --- |
+| A box's centre and lift at any lean | the closed forms | 6,000 slices, within 0.1 mm of 6 m |
+| Half full, braked at 0.25 g: the most it presses with, of its weight | 0.42 | 0.52, Su's flow computation (Ervin, Barnes and Wolfe, UMTRI-85-35/2, 1985, table 3) |
+| At 0.5 g | 1.01 after 0.8 s | 1.06 after about 1 s (there) |
+| Tanker round 50 m, ever faster | lifts its inner wheels at 0.37 g | 0.40 by statics with the milk at the barrel's axis; 0.48 were it made fast |
+| 100 km/h to rest | 57.2 m, straight, its milk pressing with 231 kN more than made fast | the box trailer's 58.3 |
+| Its milk after it has stopped | 4.29 s each way | 4.29, `ω² = π g / L · tanh(π h / L)` |
+
+The tank's length in Su's case was not in what was read of the report; 10 ft is taken.
+
+**Left.** Elliptical barrels, compartments filled unlike, and milk that goes forward and aside at once in a bend braked hard: each way is worked alone.
+

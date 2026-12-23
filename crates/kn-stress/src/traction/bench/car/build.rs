@@ -19,7 +19,7 @@ use super::corner::{aired, carried, corner};
 use super::design::{Design, Spring};
 use super::driver::Bicycle;
 use super::live::{self, Live};
-use super::semi::Semi;
+use super::semi::{Carries, Semi};
 use super::steered::Steered;
 use super::towed::{Aid, Latch, Towed, Trailer};
 use crate::traction::air::{Air, Kit};
@@ -84,7 +84,17 @@ pub(super) fn body(
     pose: Pose,
     motion: [DVec3; 2],
 ) -> Option<BodyId> {
-    let shape = Shape::cuboid(size);
+    shaped(w, (mass, Shape::cuboid(size)), inertia, pose, motion)
+}
+
+/// A body of a mass and a shape, in the vehicle's own group.
+pub(super) fn shaped(
+    w: &mut World,
+    (mass, shape): (f64, Shape),
+    inertia: [f64; 3],
+    pose: Pose,
+    motion: [DVec3; 2],
+) -> Option<BodyId> {
     let props = MassProperties {
         mass: Kilograms::new(mass),
         inertia: inertia.map(KilogramMetersSquared::new),
@@ -189,11 +199,11 @@ impl Car {
         self.towed.is_some()
     }
 
-    /// Sets it before its semi-trailer, the kingpin `ahead` of its rear axle, on a road leant by `tilt`, both rolling at `speed`. False
-    /// where it could not be.
-    pub fn couple(&mut self, ahead: f64, (tilt, speed): (DQuat, f64)) -> bool {
+    /// Sets it before its semi-trailer that `carries` so, the kingpin `ahead` of its rear axle, on a road leant by `tilt`, both rolling at
+    /// `speed`. False where it could not be.
+    pub fn couple(&mut self, (carries, ahead): (Carries, f64), (tilt, speed): (DQuat, f64)) -> bool {
         let place = Place { tilt, speed };
-        self.semi = Semi::new(&mut self.world, self.body, ahead - 0.5 * self.design.wheelbase, &place);
+        self.semi = Semi::new(&mut self.world, self.body, (carries, ahead - 0.5 * self.design.wheelbase), &place);
         self.semi.is_some()
     }
 

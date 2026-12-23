@@ -27,6 +27,8 @@ pub enum Kind {
     Empty,
     /// A 4 × 2 tractor and its semi-trailer, loaded to 40 t (`semi.rs`).
     Artic,
+    /// The same with its load milk, in a smooth barrel half full of it.
+    Tanker,
 }
 
 /// What a vehicle is built from, SI.
@@ -171,7 +173,8 @@ impl Kind {
             Self::Truck => Self::Air,
             Self::Air => Self::Empty,
             Self::Empty => Self::Artic,
-            Self::Artic => Self::Sedan,
+            Self::Artic => Self::Tanker,
+            Self::Tanker => Self::Sedan,
         }
     }
 
@@ -187,13 +190,20 @@ impl Kind {
             Self::Air => "18 t truck on air behind",
             Self::Empty => "same truck, empty, 8 t",
             Self::Artic => "40 t articulated truck",
+            Self::Tanker => "40 t milk tanker, half full",
         }
     }
 
     /// Whether it is a truck: its lanes are a truck's.
     #[must_use]
     pub const fn truck(self) -> bool {
-        matches!(self, Self::Truck | Self::Air | Self::Empty | Self::Artic)
+        matches!(self, Self::Truck | Self::Air | Self::Empty) || self.folds()
+    }
+
+    /// Whether it is a tractor and its semi-trailer.
+    #[must_use]
+    pub const fn folds(self) -> bool {
+        matches!(self, Self::Artic | Self::Tanker)
     }
 
     /// The speed it starts its lane change at, m/s: about the fastest it goes through without touching a cone.
@@ -204,6 +214,7 @@ impl Kind {
             Self::Coupe | Self::Truck | Self::Air => 55.0 / 3.6,
             Self::Empty => 70.0 / 3.6,
             Self::Pickup | Self::Live | Self::Artic => 45.0 / 3.6,
+            Self::Tanker => 40.0 / 3.6,
         }
     }
 
@@ -267,7 +278,7 @@ impl Kind {
                 Design { mass: 8_000.0, height: 1.15, front: 0.62, size: [9.0, 1.7, 2.5], made_for, ..truck }
             }
             // Its springs and brakes are made for the kingpin's load, 10 t, 0.6 m ahead of its rear axle.
-            Self::Artic => Design {
+            Self::Artic | Self::Tanker => Design {
                 mass: 7_600.0,
                 wheelbase: 3.7,
                 height: 1.0,

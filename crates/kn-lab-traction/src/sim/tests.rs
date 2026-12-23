@@ -105,6 +105,12 @@ fn bench_twos_articulated_truck_has_its_own_tests() {
         "yours",
     ];
     assert!(kept.iter().zip(&said).all(|(what, s)| s.contains(what)));
+    // The same truck with milk in it.
+    assert!(lab.act(Act::Next) && lab.garage.kind == Vehicle::Tanker);
+    lab.build();
+    lab.frame();
+    let Rig::Cars(cars) = &lab.rig else { unreachable!() };
+    assert!(super::cars::lines(cars).iter().any(|(line, _)| line.contains("its milk")));
 }
 
 #[test]

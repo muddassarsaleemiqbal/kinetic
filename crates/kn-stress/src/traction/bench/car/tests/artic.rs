@@ -1,7 +1,7 @@
 //! An articulated truck: 40 t on five axles.
 
 use super::super::Axle;
-use super::super::semi::{AXLES, BEHIND, MASS};
+use super::super::semi::{AXLES, BARREL, BEHIND, GRAVITY, MASS, MILK, SHELL, STANDS};
 use super::*;
 
 /// VH-03's band for a loaded 40 t truck, 58 to 68 m from 100 km/h on dry asphalt, straight.
@@ -131,4 +131,58 @@ fn it_lifts_its_inner_wheels_before_it_slides() {
     let tips = (0.5 * 2.05 - 2.0 * r.roll.abs()) / 2.0;
     println!("{:.3} g, {tips:.3} by hand; {inner:.0} N inside, {outer:.0} outside", r.lateral);
     assert!((r.lateral / tips - 1.0).abs() < 0.12 && inner < 0.05 * outer, "{r:?}");
+}
+
+/// Half full of milk it lifts its inner wheels sooner than the same milk made fast would let it, though that stands lower than the box's load.
+/// A round barrel's liquid presses through its axis, so it tips as if it all lay there.
+#[test]
+fn half_full_it_lifts_them_sooner() {
+    let r = ran(Kind::Tanker, Test::Skidpad);
+    let p = r.pulled.unwrap();
+    let [inner, outer] = p.loads;
+    let axles = 6.0 * Kind::Truck.design().corner.iter().sum::<f64>();
+    let [milk, _] = MILK;
+    let tips = |over: f64| {
+        let high = ((MASS - milk - axles) * SHELL + axles * 0.5 + milk * over) / MASS;
+        (0.5 * 2.05 - high * r.roll.abs()) / high
+    };
+    let (free, fast) = (tips(STANDS[1]), tips(STANDS[1] - 2.0 * BARREL[1] / (3.0 * core::f64::consts::PI)));
+    println!(
+        "{:.3} g, {free:.3} by hand, {fast:.3} made fast; {inner:.0} N inside, {outer:.0} outside, {p:?}",
+        r.lateral
+    );
+    assert!((r.lateral / free - 1.0).abs() < 0.12 && r.lateral < 0.95 * fast && inner < 0.05 * outer, "{r:?}");
+}
+
+/// Its milk runs forward as it stops from 100 km/h, and back and forth long after, each way once in the time a wave takes along a trough
+/// as deep as the milk is on the mean: `ω² = π g / L · tanh(π h / L)`.
+#[test]
+fn its_milk_goes_on_after_it_has_stopped() {
+    let mut c = Cars::new(Kind::Tanker, Test::Brake { wet: false, worn: false, abs: true }).unwrap();
+    let (mut most, mut stood, mut turns) = ([0.0_f64; 2], None, Vec::new());
+    let mut was = 0.0;
+    while turns.len() < 5 {
+        c.step();
+        let r = *c.reading();
+        let s = r.pulled.unwrap().surge.unwrap();
+        most = [most[0].max(s.push[0]), most[1].max(s.gone[0])];
+        if r.over {
+            stood = stood.or(Some(r));
+            if was * s.gone[0] < 0.0 {
+                turns.push(r.time);
+            }
+        }
+        was = s.gone[0];
+        assert!(r.time < 90.0, "{r:?}");
+    }
+    let r = stood.unwrap();
+    let [l, d] = BARREL;
+    let (k, deep) = (core::f64::consts::PI / l, 0.125 * core::f64::consts::PI * d);
+    let hand = core::f64::consts::PI / (k * GRAVITY * libm::tanh(k * deep)).sqrt();
+    let each = (turns[4] - turns[0]) / 4.0;
+    println!("{:.1} m; {most:.1?} N and m at most; {each:.2} s each way, {hand:.2} by hand; {turns:.2?}", r.distance);
+    let weighs = MILK[0] * GRAVITY;
+    assert!((55.0..68.0).contains(&r.distance) && r.off.abs() < 0.05, "{r:?}");
+    assert!(most[0] > 0.5 * weighs && most[0] < 2.0 * weighs && most[1] < 0.25 * l, "{most:?}");
+    assert!((each / hand - 1.0).abs() < 0.05);
 }

@@ -20,16 +20,21 @@
 //! is zero; the moment a train brakes it is `m₁ a`, and the full rigid force less it is the rigid mass's, `m₀ a`, as
 //! the model has it. Each step solves the oscillator exactly for the step's force.
 //!
+//! **It goes no further than its tank lets it** (`reach.rs`, `docs/decisions.md` §1135): once its surface bares the floor or
+//! wets the roof, the mode's spring hardens as the liquid heaps up at the end, and what runs into the heap stops there.
+//!
 //! **The liquid's weight goes with it.** A mode's displacement moves the liquid's centre by `m₁ q / m`, the higher ones'
-//! share added as at rest, and lifts it by half that times its tilt, and the tank feels the moment of the whole force at
+//! share added as at rest, and lifts it, and the tank feels the moment of the whole force at
 //! its new place about its old one (`docs/decisions.md` §684): what tips a half-full tanker over in a bend. A lying cylinder
 //! ([`Shape::Lying`], `lying.rs`) presses sideways only through its axis, so there the payload rides on the axis.
 
 mod lying;
+mod reach;
 mod surface;
 #[cfg(test)]
 mod tests;
 
+use reach::Reach;
 use surface::level;
 pub use surface::volume;
 
@@ -43,6 +48,9 @@ pub const BARE: f64 = 0.015;
 
 /// The damping ratio with one baffle or more (within the design's 0.18–0.35 for perforated baffles; §189).
 pub const BAFFLED: f64 = 0.35;
+
+/// The share of a flow that breaks under which its wave is worked as a gentle one, exactly.
+const CALM: f64 = 1e-4;
 
 /// The least vertical specific force the mode's frequency is worked from, m/s² (falling, or upside down).
 const LEAST_G: f64 = 0.5;
@@ -261,6 +269,43 @@ impl Tank {
         }
     }
 
+    /// How far its liquid can go along `axis`, in each of its compartments.
+    fn reach(&self, axis: usize) -> Reach {
+        let s = self.spec.size;
+        if axis == 1 && self.spec.shape == Shape::Lying {
+            return Reach::Round(lying::segment(self.liquid / s.x, 0.5 * s.y).0.under);
+        }
+        let baffles = if axis == 0 { self.spec.baffles } else { self.spec.walls };
+        let (breadth, h) = self.lies();
+        let span = if axis == 0 { s.x } else { breadth } / (f64::from(baffles) + 1.0);
+        // A round barrel's as a box's as deep on the mean, that holds as much more.
+        Reach::Span([span, h, h * self.spec.capacity().value() / kn_math::det::max(self.liquid, f64::MIN_POSITIVE)])
+    }
+
+    /// How far a mode's way moves the liquid's centre, the higher ones with it as at rest.
+    fn share(&self, axis: usize, mode: &Mode, g: f64) -> f64 {
+        let spring = mode.omega * mode.omega / kn_math::det::max(g, LEAST_G);
+        spring
+            * match self.reach(axis) {
+                Reach::Span([span, h, _]) => span * span / (12.0 * kn_math::det::max(h, f64::MIN_POSITIVE)),
+                Reach::Round(d) => d,
+            }
+    }
+
+    /// Where `mode`, that of `axis`, is `dt` on under `u` along it and `up`, m/s², and what it pushes with, N.
+    fn sways(&self, axis: usize, mode: &Mode, (u, up): (f64, f64), dt: f64) -> ((f64, f64), f64) {
+        let (Some(&q), Some(&v), true) = (self.q.get(axis), self.v.get(axis), mode.mass > 0.0) else {
+            return ((0.0, 0.0), 0.0);
+        };
+        let (reach, share, w) = (self.reach(axis), self.share(axis, mode, up), mode.omega);
+        let next = oscillate(q, v, -u, w, mode.damping, dt);
+        if reach.springs(share * q) && reach.springs(share * next.0) && reach.breaks(share * v, up) < CALM {
+            return (next, mode.mass * (w * w * next.0 + 2.0 * mode.damping * w * next.1 + u));
+        }
+        let next = reach.step((q, v), (u, kn_math::det::max(up, LEAST_G)), (share, 2.0 * mode.damping * w), dt);
+        (next, mode.mass * (v - next.1) / dt)
+    }
+
     /// Advances its slosh over `dt` seconds under the specific force `f` (m/s², tank frame: the tank's acceleration
     /// less gravity, `+g` up at rest) and settles its free surface. Returns what the sloshing adds to the rigid payload.
     pub fn advance(&mut self, f: DVec3, dt: f64) -> Slosh {
@@ -269,23 +314,14 @@ impl Tank {
         let mut out = [(DVec3::ZERO, DVec3::ZERO); 2];
         for (axis, slot) in out.iter_mut().enumerate() {
             let mode = self.mode(axis, f.y);
-            let (Some(q), Some(v), Some(&u)) = (self.q.get_mut(axis), self.v.get_mut(axis), forcing.get(axis)) else {
-                continue;
-            };
+            let Some(&u) = forcing.get(axis) else { continue };
+            let (next, push) = self.sways(axis, &mode, (u, f.y), dt);
+            if let (Some(q), Some(v)) = (self.q.get_mut(axis), self.v.get_mut(axis)) {
+                (*q, *v) = next;
+            }
             if mode.mass <= 0.0 {
-                (*q, *v) = (0.0, 0.0);
                 continue;
             }
-            (*q, *v) = oscillate(*q, *v, -u, mode.omega, mode.damping, dt);
-            // The wave cannot swing further than its compartment's half-span from where the steady force holds it;
-            // there it breaks on the wall (its speed is lost).
-            let w = mode.omega;
-            let (rest, limit) = (-u / (w * w), 0.5 * mode.span);
-            if (*q - rest).abs() > limit {
-                *q = rest + kn_math::det::clamp(*q - rest, -limit, limit);
-                *v = 0.0;
-            }
-            let push = mode.mass * (w * w * *q + 2.0 * mode.damping * w * *v + u);
             let along = if axis == 0 { DVec3::X } else { DVec3::Z };
             *slot = (along * push, DVec3::new(0.0, floor + mode.height, 0.0));
         }
@@ -304,15 +340,8 @@ impl Tank {
         if m <= 0.0 {
             return DVec3::ZERO;
         }
-        let g = kn_math::det::max(f.y, LEAST_G);
-        let [along, across] = [0, 1].map(|axis| {
-            let mode = self.mode(axis, f.y);
-            let q = self.q.get(axis).copied().unwrap_or(0.0);
-            let first = if axis == 1 && self.spec.shape == Shape::Lying { 1.0 } else { FIRST };
-            let half = 0.5 * mode.span;
-            let moved = kn_math::det::clamp(mode.mass * q / (first * m), -half, half);
-            (moved, 0.5 * moved * mode.omega * mode.omega * q / g)
-        });
+        let [along, across] = self.gone();
+        let [along, across] = [(0, along), (1, across)].map(|(axis, moved)| (moved, self.reach(axis).at(moved).1));
         match self.spec.shape {
             Shape::Box => DVec3::new(along.0, along.1 + across.1, across.0).cross(-m * f),
             Shape::Lying => {
@@ -327,13 +356,25 @@ impl Tank {
         }
     }
 
+    /// How far its liquid's centre has gone along and across it from where it stands level, m.
+    #[must_use]
+    pub fn gone(&self) -> [f64; 2] {
+        [0, 1].map(|axis| {
+            let share = self.share(axis, &self.mode(axis, self.force.y), self.force.y);
+            share * self.q.get(axis).copied().unwrap_or(0.0)
+        })
+    }
+
     /// Settles it at rest under the specific force `f` (m/s², tank frame): each mode where the force holds it, still,
     /// and the free surface normal to the force.
     pub fn settle(&mut self, f: DVec3) {
         self.force = f;
         let modes = [self.mode(0, f.y), self.mode(1, f.y)];
-        for ((q, u), mode) in self.q.iter_mut().zip([f.x, f.z]).zip(modes) {
-            *q = if mode.mass > 0.0 { -u / (mode.omega * mode.omega) } else { 0.0 };
+        let g = kn_math::det::max(f.y, LEAST_G);
+        let rests = [(0, f.x), (1, f.z)].map(|(axis, u)| self.reach(axis).under(-u / g));
+        let shares = [(0, &modes[0]), (1, &modes[1])].map(|(axis, mode)| self.share(axis, mode, f.y));
+        for (((q, mode), rest), share) in self.q.iter_mut().zip(&modes).zip(rests).zip(shares) {
+            *q = if mode.mass > 0.0 { rest / share } else { 0.0 };
         }
         self.v = [0.0; 2];
         if f.length_squared() > 1e-12 {
@@ -366,8 +407,8 @@ impl Tank {
 
     /// The pick-up's depth below the free surface, m (negative: it draws vapour): the steady surface's distance plus
     /// the sloshing wave's height at the pick-up. The wave is the mode's departure from where the steady force holds
-    /// it, `e = q + f / ω²` (the steady tilt is the plane's already), as the tilt that moves the liquid's centre as
-    /// the mode does, `12 m₁ e / (ρ L³ W)` across its compartment.
+    /// it (the steady tilt is the plane's already): its surface's slope there less the steady one, across its
+    /// compartment.
     #[must_use]
     pub fn pickup_depth(&self) -> f64 {
         let s = self.spec.size;
@@ -376,17 +417,16 @@ impl Tank {
         let g = self.normal.y.abs();
         let mut wave = 0.0;
         let places = [
-            (compartment(p.x, s.x, self.spec.baffles), self.lies().0, self.force.x),
-            (compartment(p.z, s.z, self.spec.walls), s.x, self.force.z),
+            (compartment(p.x, s.x, self.spec.baffles), self.force.x),
+            (compartment(p.z, s.z, self.spec.walls), self.force.z),
         ];
-        for (axis, (&q, (local, width, f))) in self.q.iter().zip(places).enumerate() {
+        for (axis, (&q, (local, f))) in self.q.iter().zip(places).enumerate() {
             let mode = self.mode(axis, self.force.y);
             if mode.mass > 0.0 {
-                let q = q + f / (mode.omega * mode.omega);
-                let l = mode.span;
-                let compartments = f64::from(if axis == 0 { self.spec.baffles } else { self.spec.walls }) + 1.0;
-                let tilt = 12.0 * mode.mass / compartments * q / (self.spec.density * l * l * l * width);
-                wave += tilt * local;
+                let first = if axis == 1 && self.spec.shape == Shape::Lying { 1.0 } else { FIRST };
+                let (slope, _) = self.reach(axis).at(self.share(axis, &mode, self.force.y) * q);
+                let tilt = first * (slope + f / kn_math::det::max(self.force.y, LEAST_G));
+                wave += kn_math::det::clamp(tilt * local, -s.y, s.y);
             }
         }
         steady + wave * g

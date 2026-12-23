@@ -18,7 +18,7 @@ use super::kerb::{Bent, Kerb};
 use super::live::{Engine, Start};
 use super::nuts::{Loose, Nuts};
 use super::rusty::{self, Bumps, Bumpy, Springs};
-use super::semi::{self, Semi};
+use super::semi::{self, Carries, Semi};
 use super::towed::{Aid, Asks, Latch, Pulled, Swings, Towed, Trailer, Watch};
 
 const G: f64 = 9.806_65;
@@ -315,12 +315,13 @@ impl Cars {
             rusty::fit(&mut car);
         }
         if let Test::Tow { speed, towed, aid, latch } = test
-            && kind != Kind::Artic
+            && !kind.folds()
             && !car.hitch((towed, aid, latch), speed)
         {
             return None;
         }
-        if kind == Kind::Artic && !car.couple(KINGPIN, (road.0, speed)) {
+        let carries = if kind == Kind::Tanker { Carries::Milk } else { Carries::Goods };
+        if kind.folds() && !car.couple((carries, KINGPIN), (road.0, speed)) {
             return None;
         }
         let learnt = car.learnt();
@@ -707,7 +708,7 @@ impl Cars {
                 self.gradient(speed);
                 // One whose inner wheel lifts first drives no faster.
                 // An articulated truck stops gaining long before: it lifts the wheel that drives it.
-                let long = if self.kind == Kind::Artic { 50.0 } else { 85.0 };
+                let long = if self.kind.folds() { 50.0 } else { 85.0 };
                 (self.reading.off.abs() > PAD.2 && self.reading.time > 2.0) || self.reading.time > long
             }
             Test::Brake { .. } | Test::Stop(_) => {

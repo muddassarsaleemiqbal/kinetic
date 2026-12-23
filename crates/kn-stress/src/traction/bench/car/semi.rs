@@ -4,18 +4,23 @@
 //! The pair is the common 40 t one: a 4 × 2 tractor of 7.6 t and a 13.6 m trailer, 22.4 t of it on three axles 1.31 m apart whose middle one is
 //! 7.7 m behind the kingpin (Council Directive 96/53/EC, annex I: 40 t, 24 t on a triaxle at 1.3 to 1.4 m, 12 m from kingpin to rear, 2.04 m
 //! round its front); what it weighs empty, its load's height and its springs are estimates of the class.
+//!
+//! A milk tanker is the same truck with a barrel in the box's place, no baffles in it, for they cannot be washed: 24.3 t of milk fill it to
+//! half, on the same axles at the same loads, and slosh (`kn_couple_machines::CarriedTank`).
 
+use kn_couple_machines::CarriedTank;
 use kn_couple_traction::{Rolled, Tyre};
 use kn_math::DVec3;
-use kn_physics::{BodyId, JointDesc, JointFriction, JointId, JointKind, World};
+use kn_physics::{BodyId, JointDesc, JointFriction, JointId, JointKind, Shape, World};
+use kn_storage::tank::{self, Tank, TankSpec};
 use kn_tyre::size::{Designation, Generated};
-use kn_units::{Meters, NewtonMeters, Newtons, Radians};
+use kn_units::{CubicMeters, Meters, NewtonMeters, Newtons, Radians, Seconds};
 
-use super::build::{AIR, Corner, Place, barred, body, lump, spun};
+use super::build::{AIR, Corner, Place, barred, body, lump, shaped, spun};
 use super::corner::corner;
 use super::design::{Design, Kind, Spring};
 use super::driver::Channel;
-use super::towed::Pulled;
+use super::towed::{Pulled, Surge};
 
 /// What it weighs loaded, kg, and its centre behind the kingpin and over the road, m.
 pub(super) const MASS: f64 = 32_400.0;
@@ -33,8 +38,26 @@ const PLATE: f64 = 150.0;
 const DECK: f64 = 1.15;
 const ROCKS: f64 = 0.26;
 const DRAGS: [f64; 2] = [0.3, 0.12];
+/// m/s².
+pub(super) const GRAVITY: f64 = 9.806_65;
+/// The milk, kg, and what a cubic metre of it weighs; its barrel's inside, along and through, m; and where its middle stands behind the
+/// kingpin and over the road, m.
+pub(super) const MILK: [f64; 2] = [24_300.0, 1_030.0];
+pub(super) const BARREL: [f64; 2] = [12.4, 2.2];
+pub(super) const STANDS: [f64; 2] = [5.2, 2.45];
+/// How high the barrel's own steel, its legs and its chassis have their centre, m.
+pub(super) const SHELL: f64 = 1.9;
 /// The room the coupling fills, m: past it the trailer can strike the cab.
 const ROOM: f64 = 0.8;
+
+/// What it carries.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Carries {
+    /// A full box.
+    Goods,
+    /// A barrel half full.
+    Milk,
+}
 
 /// The trailer on its tractor.
 pub(super) struct Semi {
@@ -48,6 +71,47 @@ pub(super) struct Semi {
     channels: Vec<Channel>,
     /// What each of its brakes holds its wheel with, N·m.
     brakes: f64,
+    /// Its milk.
+    milk: Option<CarriedTank>,
+}
+
+/// The body on its axles, which weigh `axles` at `hubs` over the road: its mass, its centre behind the kingpin and over the road, its inertia
+/// and its shape. With what it `carries` the whole stands on its axles alike.
+fn stands_on(carries: Carries, (axles, hubs): (f64, f64)) -> ([f64; 3], [f64; 3], Shape) {
+    let about = axles / 3.0 * AXLES.iter().sum::<f64>();
+    match carries {
+        Carries::Goods => {
+            let own = MASS - axles;
+            let [l, h, w] = SIZE;
+            let inertia = [h * h + w * w, l * l + w * w, l * l + h * h].map(|s| own * s / 12.0);
+            let at = [(MASS * BEHIND - about) / own, (MASS * HEIGHT - axles * hubs) / own];
+            ([own, at[0], at[1]], inertia, Shape::cuboid(DVec3::new(l, h, w)))
+        }
+        Carries::Milk => {
+            let ([milk, _], [l, d]) = (MILK, BARREL);
+            let own = MASS - milk - axles;
+            let (round, long) = (0.25 * d * d, l * l / 12.0 + 0.125 * d * d);
+            let shell = Shape::Cylinder { half_length: Meters::new(0.5 * l), radius: Meters::new(0.5 * d) };
+            let back = (MASS * BEHIND - milk * STANDS[0] - about) / own;
+            ([own, back, SHELL], [round, long, long].map(|s| own * s), shell)
+        }
+    }
+}
+
+/// The milk in its barrel on `trailer`, whose centre stands at `behind` and `over`, at rest on a road that leans by `tilt`.
+fn milk(trailer: BodyId, [behind, over]: [f64; 2], tilt: kn_math::DQuat) -> CarriedTank {
+    let ([mass, dense], [l, d]) = (MILK, BARREL);
+    let spec = TankSpec {
+        shape: tank::Shape::Lying,
+        size: DVec3::new(l, d, d),
+        density: dense,
+        baffles: 0,
+        walls: 0,
+        pickup: DVec3::new(0.0, -0.45 * d, 0.0),
+    };
+    let mut full = Tank::new(spec, CubicMeters::new(mass / dense));
+    full.settle(tilt.inverse() * DVec3::Y * GRAVITY);
+    CarriedTank::new(full, trailer, DVec3::new(behind - STANDS[0], STANDS[1] - over, 0.0))
 }
 
 /// One of its axles, as the rear axle of a vehicle whose middle is over the origin.
@@ -59,19 +123,16 @@ fn axle(x: f64) -> Design {
 
 impl Semi {
     /// It behind the tractor whose frame is `tractor`, its kingpin over `pin` along the road, both rolling as `place` has them.
-    pub fn new(world: &mut World, tractor: BodyId, pin: f64, place: &Place) -> Option<Self> {
+    pub fn new(world: &mut World, tractor: BodyId, (carries, pin): (Carries, f64), place: &Place) -> Option<Self> {
         let still = [place.tilt * DVec3::X * place.speed, DVec3::ZERO];
         let designs = AXLES.map(|x| axle(pin - x));
         let first = designs.first()?;
         let size = Generated::from(&Designation::parse(first.tyres[1])?, None)?;
         let each = 2.0 * first.corner.iter().sum::<f64>();
-        let own = MASS - 3.0 * each;
-        let back = (MASS * BEHIND - each * AXLES.iter().sum::<f64>()) / own;
-        let height = (MASS * HEIGHT - 3.0 * each * size.free.value()) / own;
-        let [l, h, w] = SIZE;
-        let inertia = [h * h + w * w, l * l + w * w, l * l + h * h].map(|s| own * s / 12.0);
+        let ([own, back, height], inertia, shape) = stands_on(carries, (3.0 * each, size.free.value()));
         let centre = DVec3::new(pin - back, height, 0.0);
-        let trailer = body(world, (own, DVec3::new(l, h, w)), inertia, place.pose(centre), still)?;
+        let trailer = shaped(world, (own, shape), inertia, place.pose(centre), still)?;
+        let milk = (carries == Carries::Milk).then(|| milk(trailer, [back, height], place.tilt));
         let deck = DVec3::new(pin, DECK, 0.0);
         let plate = body(world, (PLATE, lump(PLATE)), [8.0; 3], place.pose(deck), still)?;
         let under = world.pose(tractor)?;
@@ -93,13 +154,13 @@ impl Semi {
             bars.push(barred(world, trailer, wheels.get(from..)?, (d.track, d.bars[1]))?);
         }
         let channels = vec![Channel(1.0); wheels.len()];
-        Some(Self { body: trailer, tractor, pin, wheels, bars, channels, brakes: 0.0 })
+        Some(Self { body: trailer, tractor, pin, wheels, bars, channels, brakes: 0.0, milk })
     }
 
     /// Puts its brakes on at `share` of what holds its axles' weight, `filling` as air does and let go by its anti-lock where that works
     /// (`abs`), at `speed` for `dt`.
     pub fn brake(&mut self, world: &World, (share, filling): (f64, f64), (abs, speed): (bool, f64), dt: f64) {
-        let load = 9.806_65 * MASS * BEHIND / AXLES.iter().sum::<f64>();
+        let load = GRAVITY * MASS * BEHIND / AXLES.iter().sum::<f64>();
         self.brakes = 0.0;
         for (c, channel) in self.wheels.iter_mut().zip(&mut self.channels) {
             let full = share * 0.5 * load * c.tyre.size().free.value();
@@ -124,6 +185,9 @@ impl Semi {
         for bar in &mut self.bars {
             fine &= bar.prepare(world);
         }
+        if let Some(milk) = &mut self.milk {
+            fine &= milk.prepare(world);
+        }
         let past = (kn_units::Kelvin::STANDARD_AMBIENT, kn_units::MetersPerSecond::new(speed));
         for c in &mut self.wheels {
             let road = under(&c.tyre);
@@ -136,6 +200,9 @@ impl Semi {
     pub fn finish(&mut self, world: &World) {
         for c in &mut self.wheels {
             c.tyre.finish(world);
+        }
+        if let Some(milk) = &mut self.milk {
+            milk.finish(world, GRAVITY, Seconds::new(world.settings().step.value()));
         }
     }
 
@@ -152,7 +219,12 @@ impl Semi {
                 *sum += c.tyre.load().value();
             }
         }
-        Pulled { loads, brakes: self.brakes, ..Pulled::between(world, self.body, self.tractor) }
+        let surge = self.milk.as_ref().map(|m| {
+            let [along, across] = m.slosh().push;
+            let push = along.0 + across.0;
+            Surge { push: [push.x, push.z], gone: m.tank.gone() }
+        });
+        Pulled { loads, brakes: self.brakes, surge, ..Pulled::between(world, self.body, self.tractor) }
     }
 
     /// How near its sides come to the point `middle` of the road, m.

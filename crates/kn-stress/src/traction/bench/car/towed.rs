@@ -161,6 +161,17 @@ pub struct Pulled {
     pub calmed: bool,
     /// What it does once it is off its ball.
     pub adrift: Option<Adrift>,
+    /// What the liquid in it does.
+    pub surge: Option<Surge>,
+}
+
+/// What a liquid load does, ahead and to the right.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Surge {
+    /// What it pushes with past what the same load made fast would, N.
+    pub push: [f64; 2],
+    /// How far its centre has gone, m.
+    pub gone: [f64; 2],
 }
 
 impl Trailer {

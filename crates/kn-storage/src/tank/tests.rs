@@ -8,7 +8,7 @@ use core::f64::consts::PI;
 use kn_math::DVec3;
 use kn_units::CubicMeters;
 
-use super::{BAFFLED, BARE, Shape, Tank, TankSpec, volume};
+use super::{BAFFLED, BARE, Reach, Shape, Tank, TankSpec, volume};
 
 const G: f64 = 9.81;
 const DT: f64 = 1.0 / 240.0;
@@ -205,4 +205,60 @@ fn a_banked_box_carries_its_liquids_weight_aside() {
     let aside = -4.0 * (sin / cos) / (12.0 * 0.6);
     let hand = DVec3::new(0.0, -0.5 * aside * sin / cos, aside).cross(-4800.0 * f);
     assert!((got - hand).length() < 1e-9 * hand.length(), "{got} for {hand}");
+}
+
+/// A liquid's centre and its surface's slope as it heaps up at one end, against slices of a box at every lean, a third and two thirds full;
+/// and its lift is what the slope adds up to.
+#[test]
+fn a_box_heaps_its_liquid_up_as_slices_do() {
+    let [l, high] = [6.0, 1.5];
+    for h in [0.5, 1.0] {
+        let reach = Reach::Span([l, h, high]);
+        for slope in [0.05, 0.3, 0.6, 1.2, 5.0, 40.0] {
+            let at = |middle: f64| {
+                let (mut held, mut x, mut y) = (0.0, 0.0, 0.0);
+                for k in 0..6000 {
+                    let along = (f64::from(k) + 0.5) * 1e-3 - 0.5 * l;
+                    let deep = (middle + slope * along).clamp(0.0, high);
+                    held += deep * 1e-3;
+                    x += along * deep * 1e-3;
+                    y += 0.5 * deep * deep * 1e-3;
+                }
+                [held, x / held, y / held]
+            };
+            let (mut lo, mut hi) = (-200.0, 200.0);
+            for _ in 0..60 {
+                let mid = 0.5 * (lo + hi);
+                if at(mid)[0] < h * l { lo = mid } else { hi = mid }
+            }
+            let [_, x, y] = at(lo);
+            let (got, lift) = reach.at(reach.under(slope));
+            assert!((reach.under(slope) - x).abs() < 1e-4 && (got / slope - 1.0).abs() < 1e-6, "{h} {slope}: {x}");
+            assert!((lift - (y - 0.5 * h)).abs() < 1e-4, "{h} {slope}: {lift} for {y}");
+        }
+        assert!((reach.most() - 0.5 * l * (1.0 - h / high)).abs() < 1e-12);
+    }
+}
+
+/// A bare tank half full, 4 ft high, braked at 0.25 g and at 0.5 g from full speed: Su's flow computation has its liquid press on its front end
+/// with 0.52 and 1.06 of its weight at most, about 1 s after (in Ervin, Barnes and Wolfe, *Liquid Cargo Shifting and the Stability of Cargo Tank
+/// Trucks*, UMTRI-85-35/2, 1985, table 3 and figure 10). Its length was not in what was read of it: 10 ft is taken.
+#[test]
+fn a_braked_tank_takes_what_su_worked_out() {
+    let size = DVec3::new(3.05, 1.22, 1.5);
+    let spec =
+        TankSpec { shape: Shape::Box, size, density: 1000.0, baffles: 0, walls: 0, pickup: DVec3::new(0.0, -0.6, 0.0) };
+    for (brakes, su) in [(0.25, 0.52), (0.5, 1.06)] {
+        let mut tank = Tank::new(spec, CubicMeters::new(0.5 * spec.capacity().value()));
+        let (mut most, mut when) = (0.0, 0.0);
+        for n in 0..720 {
+            let push = tank.advance(DVec3::new(-brakes * G, G, 0.0), DT).push[0].0.x;
+            let whole = brakes + push / (1000.0 * tank.liquid().value() * G);
+            if whole > most {
+                (most, when) = (whole, f64::from(n) * DT);
+            }
+        }
+        println!("{brakes} g: {most:.3} of its weight at {when:.2} s, Su {su}");
+        assert!((most / su - 1.0).abs() < 0.2 && (0.5..1.3).contains(&when), "{most} at {when} s");
+    }
 }
