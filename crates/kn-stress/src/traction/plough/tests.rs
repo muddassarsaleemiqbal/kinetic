@@ -9,7 +9,7 @@
 use kn_units::Meters;
 
 use super::scene::determinism;
-use super::{Asks, CLAY, Fitted, Guard, Holds, Scene};
+use super::{Asks, CLAY, Fitted, Guard, Holds, Implement, Scene};
 use crate::terrain::tillage::{FURROW, SPEED};
 
 #[test]
@@ -180,4 +180,41 @@ fn a_heavy_plough_stays_in_on_worn_shares_and_pulls_harder() {
     println!("draft, lift and depth: new {new:.3?}, worn {old:.3?}");
     assert!((new[2] - FURROW).abs() < 0.005 && (old[2] - FURROW).abs() < 0.01);
     assert!((1.02..1.15).contains(&(old[0] / new[0])) && old[1] < 0.5 * new[1]);
+}
+
+/// A tandem disc harrow lies on its discs, its lift let down, and goes some 14 cm into the pressed loam by its 60 kg a disc. It pulls back within the half that ASABE D497.5 gives its row
+/// for a tandem disc harrow working unbroken ground (`D = 0.88 (309 + 16 S) W T` in medium soil, `S` km/h, `W` m, `T` cm). Its discs roll at `v cos β / R`, its gangs' pushes to the side come to
+/// nothing, and the way it goes stays straight. Every tick of soil is accounted for, and a save of it goes on bit for bit.
+#[test]
+fn a_disc_harrow_rolls_in_by_its_weight_and_pulls_as_the_standard_has_it() {
+    let harrow = Fitted { implement: Implement::Harrow, ..Fitted::default() };
+    let mut scene = Scene::fitted(&[2], &harrow).unwrap();
+    let from = scene.readings()[0].at.z;
+    (0..600).for_each(|_| {
+        let _ = scene.frame();
+    });
+    let r = scene.readings().remove(0);
+    let wide = 2.0 * 6.0 * 0.23;
+    let standard = 0.88 * (309.0 + 16.0 * 3.6 * r.speed) * wide * 100.0 * r.depth;
+    println!(
+        "{:.3} m deep at {:.2} m/s, draft {:.0} N against {standard:.0}, gangs {:?}",
+        r.depth, r.speed, r.draft, r.gangs
+    );
+    assert!((0.10..0.18).contains(&r.depth) && (r.speed - SPEED).abs() < 0.02 * SPEED);
+    assert!((r.draft / standard - 1.0).abs() < 0.25, "{} N against {standard}", r.draft);
+    let rolls = SPEED * libm::cos(18f64.to_radians()) / 0.28;
+    assert!(r.gangs.len() == 4 && r.gangs.iter().all(|g| (g.turns / rolls - 1.0).abs() < 0.01), "{:?}", r.gangs);
+    assert!((r.at.z - from).abs() < 0.05, "it went {} m aside", r.at.z - from);
+    // Its front left gang's bearing seizes: the discs stop, and are dragged through.
+    scene.ask(Asks::Seize);
+    (0..120).for_each(|_| {
+        let _ = scene.frame();
+    });
+    let stuck = scene.readings().remove(0);
+    println!("with its bearing seized {:.0} N, gangs {:?}", stuck.draft, stuck.gangs);
+    assert!(stuck.gangs[0].turns.abs() < 1e-3 && stuck.gangs[0].draft > 1.1 * r.gangs[0].draft);
+    assert!((stuck.gangs[1].turns / rolls - 1.0).abs() < 0.01 && scene.site.balanced());
+    let site = || Scene::fitted(&[0], &harrow).unwrap().site;
+    let kept = crate::save::go_on(site(), site(), 6, 6).unwrap();
+    assert_eq!(kept.after[0], kept.after[1], "{kept:?}");
 }

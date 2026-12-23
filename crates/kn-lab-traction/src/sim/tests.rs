@@ -94,7 +94,7 @@ fn bench_three_drives_its_crawlers_and_puts_a_track_back() {
 fn bench_four_pulls_on_concrete_and_loam_and_ploughs() {
     let mut lab = Lab::new();
     assert!(lab.act(Act::Bench(4)));
-    for work in [Work::Concrete, Work::Loam, Work::Plough, Work::Stony] {
+    for work in [Work::Concrete, Work::Loam, Work::Plough, Work::Stony, Work::Harrow] {
         lab.build();
         assert_eq!(lab.yard.work, work);
         lab.frame();
@@ -106,6 +106,13 @@ fn bench_four_pulls_on_concrete_and_loam_and_ploughs() {
             lab.frame();
             let Rig::Farm(farm) = &lab.rig else { panic!("no farm") };
             assert!(farm.lines(&lab.yard).iter().any(|(l, _)| l.contains("shares worn 5.0 mm")));
+        }
+        if work == Work::Harrow {
+            // A seized gang does not build it anew.
+            assert!(!lab.act(Act::Puncture));
+            lab.frame();
+            let Rig::Farm(farm) = &lab.rig else { panic!("no farm") };
+            assert!(farm.lines(&lab.yard).iter().any(|(l, _)| l.contains("24 discs")));
         }
         assert!(lab.act(Act::Next));
     }

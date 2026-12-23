@@ -5,7 +5,7 @@ use kn_math::DVec3;
 use kn_physics::BodyId;
 use kn_stress::machines::sprayer::{Lies, Sprayer};
 use kn_stress::traction::bench::drawbar::{Drawbar, Field, Mark};
-use kn_stress::traction::plough::{Asks, CLAY, Guard, Holds, Reading, Scene};
+use kn_stress::traction::plough::{Asks, CLAY, Fitted, GangReading, Guard, Holds, Implement, Reading, Scene};
 use kn_units::Meters;
 
 use super::{Act, View};
@@ -38,6 +38,8 @@ pub(crate) enum Work {
     Spray,
     /// Ploughing six furrows of a field with stones in it.
     Stony,
+    /// Pulling a tandem disc harrow.
+    Harrow,
 }
 
 impl Work {
@@ -47,7 +49,8 @@ impl Work {
             Self::Concrete => Self::Loam,
             Self::Loam => Self::Plough,
             Self::Plough => Self::Stony,
-            Self::Stony => Self::Spray,
+            Self::Stony => Self::Harrow,
+            Self::Harrow => Self::Spray,
             Self::Spray => Self::Concrete,
         }
     }
@@ -126,6 +129,10 @@ impl Yard {
                 Farm::Sprayer(Box::new(s))
             }
             Work::Stony => Farm::Plough(Box::new(Scene::stony(&LANE, Some(self.bar()), self.legs.guard())?)),
+            Work::Harrow => {
+                let harrow = Fitted { bar: Some(self.bar()), implement: Implement::Harrow, ..Fitted::default() };
+                Farm::Plough(Box::new(Scene::fitted(&LANE, &harrow)?))
+            }
         })
     }
 
@@ -141,6 +148,10 @@ impl Yard {
                 return false;
             }
             Act::Ground if self.work == Work::Stony => self.legs = self.legs.next(),
+            Act::Puncture if self.work == Work::Harrow => {
+                self.asks = Some(Asks::Seize);
+                return false;
+            }
             Act::Puncture | Act::Wear => {
                 self.asks = Some(if act == Act::Wear { Asks::Wear(Meters::new(WORN)) } else { Asks::Leak(LEAKED) });
                 return false;
@@ -283,6 +294,7 @@ impl Farm {
                 out.extend(yard.kept(field));
                 out
             }
+            Self::Plough(p) if yard.work == Work::Harrow => harrowing(p, bar),
             Self::Plough(p) => {
                 let stony = yard.work == Work::Stony;
                 let field = if stony { " of a stony field" } else { "" };
@@ -317,6 +329,27 @@ impl Farm {
             Self::Sprayer(s) => spraying(s),
         }
     }
+}
+
+/// What the tractor shows with a disc harrow behind it.
+fn harrowing(p: &Scene, bar: f64) -> Vec<(String, Tone)> {
+    let mut out = vec![(format!("bench 4, a tandem disc harrow of 24 discs, tyres at {bar:.1} bar"), Tone::Plain)];
+    let readings = p.readings();
+    let Some(r) = readings.first() else { return out };
+    let (state, tone) = if r.working { ("harrowing", Tone::Good) } else { ("turning", Tone::Plain) };
+    out.push((format!("{state} at {:.1} km/h, {:.1} kN of draft", 3.6 * r.speed, r.draft / 1e3), tone));
+    let each = |of: fn(&GangReading) -> f64, places: usize| {
+        r.gangs.iter().map(|g| format!("{:.places$}", of(g))).collect::<Vec<_>>().join(" ")
+    };
+    out.push((
+        format!("gangs {} cm deep, turning at {} rad/s", each(|g| 100.0 * g.depth, 0), each(|g| g.turns, 1)),
+        if r.speed > 1.0 && r.gangs.iter().any(|g| g.depth > 0.0 && g.turns.abs() < 0.1) {
+            Tone::Bad
+        } else {
+            Tone::Plain
+        },
+    ));
+    out
 }
 
 /// What the sprayer shows.

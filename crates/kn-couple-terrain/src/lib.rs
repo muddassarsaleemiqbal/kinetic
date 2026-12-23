@@ -8,6 +8,7 @@
 //! cuts to the terrain step as sorted commits, carries what the terrain took for it and pours it as parcels; and a
 //! ripper's shank or a plough's body breaks the ground it passes through and lays it back loose, in place or turned;
 //! the leg such a tool hangs on lets it over a stone and sets it again, or snaps its bolt ([`Leg`]);
+//! a coulter or a gang of a harrow's blades rolls through it, turned by it ([`Discs`]);
 //! a hand shovel goes in along its own face, is levered up and lifted with what it cut ([`Shovel`]);
 //! its teeth or edge wear on the way and pull harder blunt ([`Teeth`]);
 //! and sheet piles, trench boxes and walls hold faces up and carry the soil's push ([`Shoring`]);
@@ -21,6 +22,7 @@ mod blade;
 mod boulders;
 mod bucket;
 mod cutter;
+mod discs;
 mod drainage;
 mod groundwater;
 mod hopper;
@@ -42,6 +44,7 @@ pub use blade::Blade;
 pub use boulders::{Boulders, Stone, StoneKey, Stones, fragments, halving};
 pub use bucket::Bucket;
 pub use cutter::Cutter;
+pub use discs::Discs;
 pub use drainage::{Drainage, DrainageSaved, erodible};
 pub use groundwater::{Groundwater, Sump};
 pub use hopper::{Hopper, Outlet};

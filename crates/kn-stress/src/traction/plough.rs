@@ -9,6 +9,7 @@
 //! 2008, §2.5). Each tractor steers by T4's Stanley rule through its front knuckles, and works T4's laps of its strip.
 
 mod drive;
+mod gangs;
 mod hitch;
 mod legs;
 pub mod scene;
@@ -17,7 +18,8 @@ mod tractor;
 pub use hitch::Holds;
 pub use kn_terrain_tool::Guard;
 pub use scene::{
-    Asks, BUDGET, CLAY, Fitted, LegReading, Reading, STONES, Scene, determinism, measure, round_trip, scene,
+    Asks, BUDGET, CLAY, Fitted, GangReading, Implement, LegReading, Reading, STONES, Scene, determinism, measure,
+    round_trip, scene,
 };
 pub(crate) use scene::{Gauge, tractor_on};
 pub use tractor::Tractor;

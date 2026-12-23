@@ -190,6 +190,9 @@ pub(crate) fn lines(lab: &Lab) -> Vec<(String, Tone)> {
         Rig::Farm(_) if lab.yard.work == Work::Stony => {
             "Tab work  G what holds the legs  P let gas out  L wear the shares  - = tyres  F follow".to_owned()
         }
+        Rig::Farm(_) if lab.yard.work == Work::Harrow => {
+            "Tab work  P seize the front left gang's bearing  - = tyres 0.8 or 1.6 bar  F follow".to_owned()
+        }
         Rig::Farm(_) => "Tab work  - = tyres 0.8 or 1.6 bar  G plough lift by place or pull  F follow".to_owned(),
         Rig::Railway(_) => format!("Tab station  {}  F follow", lab.railway.station.keys()),
         Rig::Monster(_) | Rig::Broken => "Tab scene  [ ] size  H check  F follow".to_owned(),

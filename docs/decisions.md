@@ -28071,3 +28071,40 @@ other five plough on. The traction lab's bench 4 has it (Tab), with a key for ea
 **Rejected.** Letting stones load the soil's own row on the share: a stone's push has a place and a direction that the leg swings by.
 
 **Test.** `a_plough_goes_on_through_stones_its_legs_let_it_over`.
+
+## 983. What the soil does to a disc (`kn_terrain_tool::Disc`; `docs/catalogue/farm.md`, Soil disc) (2026-12-23)
+
+**Decision.** Three parts, on the segment of its face in the ground.
+- **The edge** bears on the soil as a strip footing as wide as it is thick, at Terzaghi's capacity with Hansen's depth factors, square to the front half of the rim in the ground: `q t d` against its way and `q t L / 2` up. So a disc
+  has to be weighed in.
+- **The dished face** of one turned by `β` pushes a wall of soil along its own normal, with Reece's passive force on a blade that leans as the dish does (R. J. Godwin, D. A. Seig and M. Allott, *Soil Use and Management* 3(3), 1987).
+- **The back** scrubs on the furrow's wall where the disc is turned by less than its dish clears.
+- Both faces rub. Rolling, only the part of the rub along the way drags, and the rest turns the disc. Seized, all of it drags.
+
+**Against ASABE D497.5**, whose rows are good to ±25 % for a coulter and for a single gang: a 500 mm coulter 0.1 m deep in clay takes 654 N against 766. A blade of a gang at 18° in loam takes 413 N against 355.
+A coulter is compared in clay and a blade in loam: the standard's three soils do not fit one soil of Kinetic's in both rows.
+
+**Left.** Notched and rippled edges, and wear of the diameter.
+
+**Tests.** `kn_terrain_tool::disc::tests`.
+
+## 984. Discs in the world (`kn_couple_terrain::Discs`) (2026-12-23)
+
+**Decision.** One disc, or a gang of them on one shaft, which turns on its own bearing.
+- **Rows.** The rolling drag and the square force act on the frame, each capped at §983's. The edge's push up is a spring that carries the discs at the depth where it is their load. The rim's grip acts on the shaft at the rim's lowest point, so the discs roll at
+  `v cos β / R` by themselves, and a seized bearing takes that grip as draft.
+- **The ground** is read a cell ahead of the last cell that the discs turned over. A gang breaks its strip to the mean depth that its furrows turn over, `A sin β` a blade over the way between them, and leaves it level and loose. A coulter's slit is thinner than a cell, and no soil is moved for it.
+
+**Tests.** `a_coulter_rolls_as_deep_as_its_weight_takes_it`: 885 N takes it 0.1 m into clay, where §983 has that push. `a_gang_of_blades_turns_the_ground_over_and_pushes_aside`.
+
+## 985. A tractor with a disc harrow (`kn-stress`'s `traction/plough/gangs`, traction lab bench 4) (2026-12-23)
+
+**Decision.** `Fitted::implement` puts a tandem disc harrow on C4's tractor in the plough's place: four gangs of six 560 mm blades 0.23 m apart, front ones turning the ground out and rear ones in, 1.5 t in all, which is 60 kg a blade. The lift is let
+right down, no faster than its valve lets it, and the harrow lies on its discs.
+
+**Effect.** It goes 14 cm into the pressed loam and pulls 18.5 kN at 9 km/h, where D497.5's row for a tandem harrow on unbroken ground has 15.9 (±50 %). The gangs' pushes to the side cancel, and the tractor keeps its line. With one gang's bearing seized the
+harrow pulls 800 N more. Bench 4 has it after the stony field (Tab), and P seizes a bearing.
+
+**Left.** The plough carries no coulters: one that stands stiffly on the beam would ride up on stones, and its sprung arm is a part of its own.
+
+**Test.** `a_disc_harrow_rolls_in_by_its_weight_and_pulls_as_the_standard_has_it`.

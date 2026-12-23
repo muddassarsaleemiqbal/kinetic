@@ -19,7 +19,7 @@ use kn_wear::Edge;
 
 use super::drive::Wheel;
 use super::hitch::{CENTRE, Hitch, PLOUGH};
-use super::scene::{Asks, Fitted, Gauge, LegReading, Reading};
+use super::scene::{Asks, Fitted, GangReading, Gauge, LegReading, Reading};
 use crate::Hasher;
 use crate::machines::field::FINAL;
 use crate::machines::powertrain::{Gears, Motor, Powertrain, loaded, saved};
@@ -175,7 +175,7 @@ impl Tractor {
             tyres.push(GroundTyre::new(world, (rim, hub, id * 100 + n), DVec3::Z, size, pressure).ok()?);
             wheels.push(Wheel { body: rim, hub, place, radius: size.free.value() });
         }
-        let (hitch, mut tines) = Hitch::new(world, (frame, pose), ground, id, fitted.guard)?;
+        let (hitch, mut tines) = Hitch::new(world, (frame, pose), ground, id, (fitted.implement, fitted.guard))?;
         if fitted.guard.is_some() {
             tines.iter_mut().for_each(|t| t.set_teeth(Some(share())));
         }
@@ -243,9 +243,12 @@ impl Machine for Tractor {
         }
         self.gauge.add(start);
         for asked in self.gauge.asked() {
-            self.told(asked);
+            self.told(world, asked);
         }
         let _ = self.hitch.set(world, ground, !self.working, &self.tines);
+        for gang in &mut self.hitch.gangs {
+            let _ = gang.discs.prepare(world, ground);
+        }
         for (tine, heel) in self.tines.iter_mut().zip(&mut self.hitch.heels) {
             let lip = tine.cutter().point(world).map_or(f64::NAN, |p| p.x);
             heel.follow(heel.place(world).and_then(|p| tine.floor(p.position)));
@@ -261,7 +264,12 @@ impl Machine for Tractor {
         if let Some(p) = &mut self.power {
             p.after(world);
         }
-        self.draft = self.tines.iter().map(|t| t.draft(world).value()).sum();
+        let ahead = world.pose(self.frame).map_or(DVec3::X, |p| p.rotation * DVec3::X);
+        let gangs = self.hitch.gangs.iter().map(|g| g.discs.draft(world, ahead)[0].value());
+        self.draft = self.tines.iter().map(|t| t.draft(world).value()).chain(gangs).sum();
+        for gang in &mut self.hitch.gangs {
+            out.extend(gang.discs.commits(world, ground));
+        }
         for tine in &mut self.tines {
             out.extend(tine.commits(world, ground));
         }
@@ -291,12 +299,12 @@ impl Machine for Tractor {
 
     fn fill(&mut self, _world: &mut World, id: u32, soil: &mut Ledger) -> bool {
         self.tines.iter_mut().find(|t| t.id() == id).is_some_and(|t| t.fill(soil))
+            || self.hitch.gangs.iter_mut().any(|g| g.discs.fill(id, soil))
     }
 
     fn carried(&self) -> Ledger {
         let mut all = Ledger::default();
-        for tine in &self.tines {
-            let mut held = *tine.held();
+        for mut held in self.tines.iter().map(|t| *t.held()).chain(self.hitch.gangs.iter().map(|g| g.discs.held())) {
             let _ = all.absorb(&mut held);
         }
         all
@@ -327,10 +335,13 @@ impl Machine for Tractor {
 
 impl Tractor {
     /// Does what is asked of it.
-    fn told(&mut self, asked: Asks) {
+    fn told(&mut self, world: &mut World, asked: Asks) {
         match asked {
             Asks::Follow(holds) => self.hitch.follow(holds),
             Asks::Leak(share) => self.hitch.legs.iter_mut().for_each(|leg| leg.leak(share)),
+            Asks::Seize => {
+                let _ = self.hitch.gangs.first().is_some_and(|g| g.seize(world));
+            }
             Asks::Wear(by) => {
                 for tine in &mut self.tines {
                     let mut teeth = tine.teeth().copied().unwrap_or_else(share);
@@ -366,6 +377,16 @@ impl Tractor {
                 .legs
                 .iter()
                 .map(|l| LegReading { swung: l.swung(world).value(), trips: l.trips(), snapped: l.snapped() })
+                .collect(),
+            gangs: self
+                .hitch
+                .gangs
+                .iter()
+                .map(|g| GangReading {
+                    depth: g.discs.depth().value(),
+                    turns: g.discs.turns(world).value(),
+                    draft: g.discs.draft(world, ahead)[0].value(),
+                })
                 .collect(),
             worn: self.tines.iter().filter_map(|t| t.teeth()).map(|t| t.edge.worn().value()).fold(0.0, f64::max),
             ..Reading::default()

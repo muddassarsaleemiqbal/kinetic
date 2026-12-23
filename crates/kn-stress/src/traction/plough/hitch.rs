@@ -29,7 +29,8 @@ use kn_terrain_tool::Guard;
 use kn_terrain_world::{CELL, CellPos, UNIT, World as Ground};
 use kn_units::{Meters, Radians};
 
-use super::legs;
+use super::scene::Implement;
+use super::{gangs, legs};
 use crate::terrain::dozer::f64_of;
 use crate::terrain::tillage::{FURROW, plough};
 use crate::traction::crawler::{body, box_inertia};
@@ -93,7 +94,7 @@ pub enum Holds {
     Pull,
 }
 
-/// The hitch and its plough.
+/// The hitch and its plough, or what stands in its place.
 #[derive(serde::Serialize, serde::Deserialize)]
 pub(super) struct Hitch {
     pub(super) plough: BodyId,
@@ -108,6 +109,8 @@ pub(super) struct Hitch {
     pub(super) heels: Vec<Shoe>,
     /// Each body's leg, where they are not welded to the frame.
     pub(super) legs: Vec<Leg>,
+    /// A harrow's gangs of discs, in the plough's place.
+    pub(super) gangs: Vec<gangs::Gang>,
     /// Where the driver has set the lift's lever for work, rad raised.
     held: f64,
     /// What the lift follows, the pull the pins feel, what has been usual, and what the driver has set, N.
@@ -124,16 +127,18 @@ pub(super) struct Hitch {
 impl Hitch {
     /// The hitch on `frame`, standing at `pose`, its rear axle's ground `ground` m under the frame's origin, the
     /// plough numbered `id`'s, and the plough's bodies on it, set at their working depth for flat ground, each on a leg held by `guard` or, without one, fast to
-    /// the frame.
+    /// the frame; or a harrow, by `implement`.
     pub(super) fn new(
         world: &mut World,
         (frame, pose): (BodyId, Pose),
         ground: f64,
         id: u32,
-        guard: Option<Guard>,
+        (implement, guard): (Implement, Option<Guard>),
     ) -> Option<(Self, Vec<Tine>)> {
         let base = DVec3::new(0.0, ground, 0.0);
+        let harrows = implement == Implement::Harrow;
         let (mass, beam, high) = match guard {
+            _ if harrows => (PLOUGH - 4.0 * gangs::GANG, gangs::FRAME, gangs::CENTRE),
             None => (PLOUGH, BEAM, CENTRE),
             Some(_) => (PLOUGH - 6.0 * legs::LEG, legs::BEAM, CENTRE.with_y(legs::HIGH)),
         };
@@ -157,7 +162,12 @@ impl Hitch {
         let lift = world.add_external_row(&side, ExternalKind::Resist { cap: 0.0, rate: 0.0 }).ok()?;
         let (mut tines, mut heels, mut legs) = (Vec::new(), Vec::new(), Vec::new());
         let heel = HEEL.map(Meters::new);
-        for (n, t) in (51u32..).zip(plough(ground)) {
+        let gangs = if harrows {
+            gangs::hang(world, (plough_body, centre, pose), ground, (id * 100 + 51, id))?
+        } else {
+            Vec::new()
+        };
+        for (n, t) in (51u32..).zip(plough(ground)).filter(|_| !harrows) {
             let (host, centre) = match guard {
                 None => (plough_body, centre),
                 Some(guard) => {
@@ -182,6 +192,7 @@ impl Hitch {
                 long,
                 heels,
                 legs,
+                gangs,
                 held: -libm::atan2(-along.y, -along.x),
                 holds: Holds::Place,
                 felt: 0.0,
@@ -280,6 +291,9 @@ impl Hitch {
             }
             if n > 0.0 {
                 self.depth = FURROW + miss / n;
+            } else if !self.gangs.is_empty() {
+                let n = u32::try_from(self.gangs.len()).map_or(1.0, f64::from);
+                self.depth = self.gangs.iter().map(|g| g.discs.depth().value()).sum::<f64>() / n;
             }
             let place = self.holds == Holds::Place;
             if n > 0.0 && place {
@@ -302,6 +316,8 @@ impl Hitch {
         // pushes up to its cap and never down, and lets the plough fall no faster than it takes up the miss.
         let held = match self.holds {
             _ if up => RAISED,
+            // Let right down: a harrow lies on its discs, and goes as deep as its weight takes it.
+            _ if !self.gangs.is_empty() => raised - FLOW / RAISING,
             Holds::Place => self.held,
             Holds::Pull => (raised + (self.felt - self.wanted) / WORTH).clamp(self.held - DEEPER, self.held + FURROW),
         };

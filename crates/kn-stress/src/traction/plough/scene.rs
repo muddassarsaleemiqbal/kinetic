@@ -108,6 +108,8 @@ pub struct Reading {
     pub power: Option<Power>,
     /// Its plough's legs, from the first, where its bodies hang on legs of their own.
     pub legs: Vec<LegReading>,
+    /// Its harrow's gangs, front left, front right, rear left and rear right, where it has one.
+    pub gangs: Vec<GangReading>,
     /// How far back the most worn of its shares has gone, m.
     pub worn: f64,
 }
@@ -123,6 +125,27 @@ pub struct LegReading {
     pub snapped: bool,
 }
 
+/// One of a harrow's gangs.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct GangReading {
+    /// How deep its discs stand, m.
+    pub depth: f64,
+    /// How fast it turns, rad/s.
+    pub turns: f64,
+    /// What it draws back with, N.
+    pub draft: f64,
+}
+
+/// What stands on a tractor's hitch.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Implement {
+    /// A six-furrow mouldboard plough.
+    #[default]
+    Plough,
+    /// A tandem disc harrow of 24 discs, 2.8 m wide.
+    Harrow,
+}
+
 /// What a tractor is built with.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Fitted {
@@ -130,6 +153,8 @@ pub struct Fitted {
     pub bar: Option<f64>,
     /// Whether its own engine drives it, or ideal drives.
     pub powered: bool,
+    /// What stands on its hitch.
+    pub implement: Implement,
     /// What holds its plough's legs; bodies fast to the frame, and shares that never wear, for none.
     pub guard: Option<Guard>,
 }
@@ -143,6 +168,8 @@ pub enum Asks {
     Leak(f64),
     /// This much worn off its shares, m.
     Wear(Meters),
+    /// The bearing of its harrow's first gang, front left, seized.
+    Seize,
 }
 
 /// What a tractor shows the scene: its tyres' time, ns, summed, and its reading.

@@ -8,6 +8,7 @@
 mod blade;
 mod bucket;
 mod cutting;
+mod disc;
 mod discharge;
 mod harrow;
 mod leg;
@@ -18,6 +19,7 @@ mod sweep;
 pub use blade::{BladeForce, Pile, blade};
 pub use bucket::{heap_volume, heaped_volume};
 pub use cutting::{Cut, CutFactors, MAX_RAKE, Tool, cut, cut_factors, tip};
+pub use disc::{Disc, DiscForce};
 pub use discharge::{BEVERLOO_C, BEVERLOO_K, arch, circular_discharge, slot_discharge};
 pub use harrow::{Rotors, Stirred};
 pub use leg::{Bolt, Guard, Push, Strut};

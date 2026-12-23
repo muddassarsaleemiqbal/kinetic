@@ -99,6 +99,9 @@ pub struct Tine {
     /// Where its lip has been over the last [`TRAIL`], every [`PACE`] of the way, world.
     #[serde(default)]
     trail: Vec<DVec3>,
+    /// Whether it only breaks the ground, for a tool whose forces are found elsewhere.
+    #[serde(default)]
+    blank: bool,
 }
 
 impl Tine {
@@ -133,6 +136,7 @@ impl Tine {
             stirs: None,
             board: Board::default(),
             trail: Vec::new(),
+            blank: false,
         })
     }
 
@@ -185,6 +189,18 @@ impl Tine {
         self
     }
 
+    /// Leaves its forces to something else: it breaks the ground where its lip goes, and levels it behind, and the ground does not hold it.
+    pub(crate) const fn that_only_breaks(mut self) -> Self {
+        self.blank = true;
+        self
+    }
+
+    /// Puts its lip between `ends` (the body's frame) from now on.
+    pub(crate) fn set_lip(&mut self, ends: [DVec3; 2]) {
+        self.ends = ends;
+        self.worn();
+    }
+
     /// Tells its rotors how fast they turn over the coming step.
     pub const fn turn(&mut self, omega: RadiansPerSecond) {
         if let Some(s) = &mut self.stirs {
@@ -234,7 +250,7 @@ impl Tine {
         if self.teeth.is_some() {
             self.worn();
         }
-        let found = self.force(world, ground);
+        let found = if self.blank { None } else { self.force(world, ground) };
         self.before = self.ends_now(world);
         let ahead = self.before.map_or(DVec3::X, forward);
         self.cutter.prepare(world, ahead, found.as_ref())
@@ -391,7 +407,7 @@ impl Tine {
         }
         let held = self.cut.take(self.cut.total());
         for &(cell, _) in &from {
-            let rest = if self.stirs.is_some() { stir::LEVELLED } else { REST };
+            let rest = if self.stirs.is_some() || self.blank { stir::LEVELLED } else { REST };
             match self.resting.binary_search_by_key(&cell, |(c, _)| *c) {
                 Ok(at) => {
                     if let Some((_, left)) = self.resting.get_mut(at) {
