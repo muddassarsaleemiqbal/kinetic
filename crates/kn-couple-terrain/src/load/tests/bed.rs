@@ -4,9 +4,10 @@ use kn_math::DVec3;
 use kn_physics::{
     BodyDesc, BodyId, Drive, JointDesc, JointId, JointKind, JointMotion, Material, Pose, Settings, Shape, World,
 };
-use kn_terrain::Edit;
-use kn_terrain_soil::{Ledger, SoilKind};
-use kn_units::{Meters, NewtonMeterSecondsPerRadian, NewtonMeters};
+use kn_terrain::{Commit, Edit, Terrain, Weather};
+use kn_terrain_soil::{Ledger, SoilKind, ticks_in};
+use kn_terrain_world::{CellPos, MacroMap, Strata};
+use kn_units::{Kilograms, Meters, MetersPerSecond, NewtonMeterSecondsPerRadian, NewtonMeters, Seconds};
 
 use crate::{BedLoad, Floor};
 
@@ -198,4 +199,61 @@ fn half_a_load_stops_on_a_bed_let_down() {
         r.step();
     }
     assert!((r.tilt().to_degrees() - 20.0).abs() < 0.2, "it goes again at {:.2}°", r.tilt().to_degrees());
+}
+
+/// Soil thrown over a bed that floats free: 200 kg that come down on it at some 6 m/s stay in it, to the tick, and it goes on with their momentum,
+/// `v = m u / (M + m)`; 100 kg thrown past its side come down on the ground; and 200 kg more than it has room for roll off its side.
+#[test]
+fn what_falls_into_a_bed_stays_in_it() {
+    let mut r = rig(SoilKind::Gravel, false, 0.0);
+    let mut terrain = Terrain::new(MacroMap::flat(0, Strata::new(&[])));
+    let ticks = |kg: f64| ticks_in(Kilograms::new(kg)).unwrap().0;
+    let own = r.world.mass(r.bed).unwrap().mass.value();
+    let carried = r.load.soil().mass().value();
+    let room = carried / SoilKind::Gravel.params().loose_density.value() + 0.25;
+    let mut thrown = 0;
+    let mut throw = |terrain: &mut Terrain, kg: f64, at: [f64; 3], up: f64| {
+        let ticks = ticks(kg);
+        thrown += ticks;
+        let velocity = [0.0, up, 0.0].map(MetersPerSecond::new);
+        let edit = Edit::Launch {
+            kind: SoilKind::Gravel,
+            ticks: u32::try_from(ticks).unwrap(),
+            position: at.map(Meters::new),
+            velocity,
+        };
+        let _ = terrain.step(vec![Commit { body: 9, sub: 0, edit }], &Weather::default(), Seconds::new(1.0 / 240.0));
+    };
+    throw(&mut terrain, 200.0, [1.0, 4.0, 0.3], -5.0);
+    throw(&mut terrain, 100.0, [1.0, 4.0, 1.6], -5.0);
+    let mut speed = 0.0;
+    let fall = |r: &mut Rig, terrain: &mut Terrain, speed: &mut f64| {
+        for _ in 0..240 {
+            if let Some(p) = terrain.world().parcels().iter().find(|p| p.position[2].value() < 1.2) {
+                *speed = p.velocity[1].value();
+            }
+            r.world.step();
+            let commits = r.load.catch(&mut r.world, terrain.world(), room);
+            let _ = terrain.step(commits, &Weather::default(), Seconds::new(1.0 / 240.0));
+        }
+    };
+    fall(&mut r, &mut terrain, &mut speed);
+    assert_eq!(r.load.soil().total(), TICKS + ticks(200.0));
+    // Carried as it is, the 15 t went in at rest and the bed never fell: it goes down with the blow alone.
+    let (v, _) = r.world.velocity(r.bed).unwrap();
+    let by_hand = 200.0 * speed / (own + carried + 200.0);
+    println!("{v:?} m/s of {by_hand}, thrown at {speed}");
+    assert!((v.y / by_hand - 1.0).abs() < 0.02);
+    // There is room for 200 kg more or so.
+    let before = r.load.soil().total();
+    throw(&mut terrain, 400.0, [0.0, 4.0, -0.4], -5.0);
+    fall(&mut r, &mut terrain, &mut speed);
+    assert_eq!(r.load.soil().total(), before, "no room for all of it");
+    let ground: u64 = (-40..40)
+        .flat_map(|x| (-40..40).map(move |z| CellPos::new(x, z)))
+        .map(|c| terrain.world().loose_ticks(c).iter().map(|&n| u64::from(n)).sum::<u64>())
+        .sum();
+    assert_eq!(ground + r.load.soil().total() - TICKS, thrown);
+    let side = terrain.world().loose_ticks(CellPos::under(Meters::new(0.0), Meters::new(-1.6))).iter().any(|&n| n > 0);
+    assert!(side, "it came down by the near side");
 }

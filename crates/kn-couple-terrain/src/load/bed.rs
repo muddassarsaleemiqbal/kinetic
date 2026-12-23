@@ -14,6 +14,8 @@
 //! and back when it stops. Of its mass a hundredth is the body's own and the rest its payload, so what has left is
 //! counted to the tick.
 //!
+//! **Filled** out of a loader's or an excavator's bucket it takes what falls on it out of the air, with its blow ([`BedLoad::catch`]).
+//!
 //! **At the tail** what stands past the edge breaks off and falls at the block's own speed. Come to rest again on a bed
 //! let down, what is left rides the bed where it stopped.
 
@@ -24,6 +26,7 @@ use kn_physics::{
 };
 use kn_terrain::{Commit, Edit};
 use kn_terrain_soil::{Ledger, SoilKind, ticks_in};
+use kn_terrain_world::{CellPos, World as Ground};
 use kn_units::{CubicMeters, KilogramMetersSquared, Kilograms, Meters, MetersPerSecond, NewtonMeters, Newtons};
 
 use super::carried::volume;
@@ -33,6 +36,11 @@ const OWN: f64 = 0.01;
 /// A load that has kept slower than this, m/s, for [`SETTLED`], s, has stopped.
 const STILL: f64 = 1e-3;
 const SETTLED: f64 = 0.25;
+/// How far under its floor a parcel that has just come through is still taken for one that fell on it, m: more than it falls in a step.
+const UNDER: f64 = 0.2;
+/// How far out from its side what rolls off it starts, m, and how fast, m/s.
+const ASIDE: f64 = 0.15;
+const ROLLS: f64 = 0.5;
 
 /// A tipping body's floor, in the body's own frame from its centre of mass.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -141,18 +149,73 @@ impl BedLoad {
     /// Takes in all of `soil`, let down on it at rest, spread over the bed from its front wall to its tail. False, and
     /// nothing moved, where it slides, a count would overflow or the bed takes no payload.
     pub fn fill(&mut self, world: &mut World, soil: &mut Ledger) -> bool {
+        self.fill_at(world, soil, DVec3::ZERO)
+    }
+
+    /// [`Self::fill`] with soil that comes at `speed`, whose blow the bed takes.
+    fn fill_at(&mut self, world: &mut World, soil: &mut Ledger, speed: DVec3) -> bool {
         let (mut next, mut from) = (self.soil, *soil);
         if self.block.is_some() || !next.absorb(&mut from) {
             return false;
         }
         let kept = (self.soil, self.front, self.length);
         (self.soil, self.front, self.length) = (next, 0.0, self.along().0);
-        if !world.set_body_payload(self.bed, self.ridden(), DVec3::ZERO) {
+        if !world.set_body_payload(self.bed, self.ridden(), speed) {
             (self.soil, self.front, self.length) = kept;
             return false;
         }
         *soil = from;
         true
+    }
+
+    /// Takes in what falls on it out of the air over `ground`, `room` m³ at most, with its blow, as the terrain's commits that take it out of the
+    /// air: the parcels down on its load, or on its bare floor. What comes past that room rolls off the nearer side. A load that slides takes
+    /// none.
+    pub fn catch(&mut self, world: &mut World, ground: &Ground, room: f64) -> Vec<Commit> {
+        let (Some(pose), Some((v, w))) = (world.pose(self.bed), world.velocity(self.bed)) else { return Vec::new() };
+        if self.block.is_some() || ground.parcels().is_empty() {
+            return Vec::new();
+        }
+        let (length, _) = self.along();
+        let (axes, half, top) = (self.axes(), 0.5 * self.floor.width.value(), self.height());
+        let (mut soil, mut blow, mut mass, mut out) = (Ledger::new(), DVec3::ZERO, 0.0, Vec::new());
+        let mut free = room - volume(&self.soil);
+        for p in ground.parcels() {
+            let at = DVec3::from_array(p.position.map(Meters::value));
+            let on = axes.transpose() * (pose.inverse().transform_point(at) - self.floor.ends[0]);
+            // Down to the load's top and not under the floor.
+            if !(0.0..=length).contains(&on.x) || on.z.abs() > half || on.y > top || on.y < -UNDER {
+                continue;
+            }
+            let mut one = Ledger::new();
+            if !one.add(p.kind, u64::from(p.ticks)) {
+                continue;
+            }
+            free -= volume(&one);
+            if free < 0.0 {
+                // Over the side, at the bed's own speed.
+                let side = if on.z < 0.0 { -1.0 } else { 1.0 };
+                let rim = self.floor.ends[0] + axes * DVec3::new(on.x, top, side * (half + ASIDE));
+                let from = pose.transform_point(rim);
+                let speed = v + w.cross(from - pose.position) + pose.rotation * (axes * DVec3::Z) * side * ROLLS;
+                out.extend(self.launch(&one, from, speed));
+            } else {
+                let m = one.mass().value();
+                if !soil.absorb(&mut one) {
+                    continue;
+                }
+                (blow, mass) = (blow + DVec3::from_array(p.velocity.map(MetersPerSecond::value)) * m, mass + m);
+            }
+            let [x, _, z] = p.position;
+            self.sub = self.sub.wrapping_add(1);
+            let edit = Edit::Catch { cell: CellPos::under(x, z), parcel: p.id };
+            out.push(Commit { body: self.id, sub: self.sub, edit });
+        }
+        if soil.total() > 0 && !self.fill_at(world, &mut soil, blow / mass) {
+            // It takes no payload: what it would have caught falls on, and nothing is lost.
+            return Vec::new();
+        }
+        out
     }
 
     /// How deep it lies, m.

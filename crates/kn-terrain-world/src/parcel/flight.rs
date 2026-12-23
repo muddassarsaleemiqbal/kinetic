@@ -43,6 +43,12 @@ impl World {
         id
     }
 
+    /// Takes the parcel numbered `id` out of the air; none where it has landed or was never thrown.
+    pub fn catch_parcel(&mut self, id: ParcelId) -> Option<Parcel> {
+        let at = self.parcels.binary_search_by_key(&id, |p| p.id).ok()?;
+        Some(self.parcels.remove(at))
+    }
+
     /// The parcels in the air, in number order.
     #[must_use]
     pub fn parcels(&self) -> &[Parcel] {

@@ -2,8 +2,8 @@
 
 use kn_terrain_soil::{Ledger, REFERENCE_WIDTH, SoilKind};
 use kn_terrain_world::{
-    Bearing, CELL, CellPos, FinePatch, MacroMap, PatchKey, Roof, SaveError, Shore, World, advance_parcels, bear_pass,
-    cave_pass, relax_pass,
+    Bearing, CELL, CellPos, FinePatch, MacroMap, ParcelId, PatchKey, Roof, SaveError, Shore, World, advance_parcels,
+    bear_pass, cave_pass, relax_pass,
 };
 use kn_units::{KilogramsPerCubicMeter, Meters, MetersPerSecond, Newtons, Pascals, Seconds};
 
@@ -170,6 +170,13 @@ pub enum Edit {
         /// How fast it goes: east, up, south.
         velocity: [MetersPerSecond; 3],
     },
+    /// Takes a parcel out of the air: what fell into a body that counts it as its own from now on.
+    Catch {
+        /// The cell under it.
+        cell: CellPos,
+        /// Its number.
+        parcel: ParcelId,
+    },
 }
 
 /// The least a contact's load has to be for a face to ask after it, N: ten kilograms.
@@ -201,7 +208,8 @@ impl Edit {
             | Self::Bear { cell, .. }
             | Self::TreadIn { cell, .. }
             | Self::Knead { cell, .. }
-            | Self::Deposit { cell, .. } => *cell,
+            | Self::Deposit { cell, .. }
+            | Self::Catch { cell, .. } => *cell,
             Self::Launch { position: [x, _, z], .. } => CellPos::under(*x, *z),
         }
     }
@@ -420,6 +428,9 @@ impl Terrain {
             Edit::Bear { .. } => {}
             Edit::Launch { kind, ticks, position, velocity } => {
                 let _ = self.world.launch(kind, ticks, position, velocity);
+            }
+            Edit::Catch { parcel, .. } => {
+                let _ = self.world.catch_parcel(parcel);
             }
         }
     }
