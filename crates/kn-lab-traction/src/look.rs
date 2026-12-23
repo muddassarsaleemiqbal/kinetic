@@ -12,6 +12,8 @@ use kn_shell::{Cast, Dress, Paint, Placed};
 use kn_stress::seen::Crawling;
 use kn_stress::traction::train::profile::RADIUS;
 
+mod arches;
+
 use crate::palette;
 use crate::props;
 use crate::sim::{Lab, Rig, Round};
@@ -24,8 +26,8 @@ const FRAME: DVec3 = DVec3::new(4.0, 7.0, 16.0);
 const NEAR: DVec3 = DVec3::new(3.2, 1.6, 3.4);
 /// How far bench 2's vehicle is framed from, m.
 const BESIDE: DVec3 = DVec3::new(-7.0, 4.5, 9.0);
-/// How far bench 7's corner is framed from, m: from the vehicle's middle and ahead, where its links are seen.
-const CLOSE: DVec3 = DVec3::new(1.5, 0.5, -0.9);
+/// How far bench 7's corner is framed from, m: from straight ahead, where its links are seen between its wheel and its frame.
+const CLOSE: DVec3 = DVec3::new(1.6, 0.4, -0.1);
 /// Worn wheel steel.
 const WHEELS: [u8; 3] = [92, 88, 86];
 /// A tyre's.
@@ -73,7 +75,7 @@ pub(crate) enum Thing {
 
 /// What something is dressed by.
 enum What<'a> {
-    Body(Option<Round>, Shape, Material),
+    Body(Option<Round>, Shape, Material, Option<[u8; 3]>, (usize, BodyId)),
     Bars(Round, Shape),
     Prop(&'a props::Prop),
     Part(Shape, Paint),
@@ -194,8 +196,9 @@ pub(crate) fn show(lab: Res<Lab>, clock: Res<Time<Virtual>>, mut cast: Cast<Thin
     let props = props::props(&lab.rig, speed);
     let views = lab.rig.views();
     let crawling = lab.rig.tracks();
+    let painted = lab.rig.painted();
     let bodies = views.iter().enumerate().flat_map(|(n, view)| {
-        let (round, crawling) = (&round, &crawling);
+        let (round, crawling, painted) = (&round, &crawling, &painted);
         view.world.bodies().filter_map(move |body| {
             let (shape, material) = (view.world.shape(body)?, view.world.material(body)?);
             let kind = round.iter().find(|(b, _)| *b == body).map(|(_, kind)| *kind);
@@ -205,9 +208,10 @@ pub(crate) fn show(lab: Res<Lab>, clock: Res<Time<Virtual>>, mut cast: Cast<Thin
             if sprocket || shape.volume().value() > DRAWN || (bare && kind.is_none()) {
                 return None;
             }
+            let paint = painted.iter().find(|(b, _)| *b == body).map(|(_, rgb)| *rgb);
             let shape = tracks.find(|c| c.hull == body).map_or(shape, |c| slim(shape, c.between()));
             let place = place(&view.world.pose(body)?, view.aside, view.world.velocity(body)?.1);
-            Some((Thing::Body(n, body), place, What::Body(kind, shape, material)))
+            Some((Thing::Body(n, body), place, What::Body(kind, shape, material, paint, (n, body))))
         })
     });
     let bars = views.iter().enumerate().flat_map(|(n, view)| {
@@ -228,7 +232,7 @@ pub(crate) fn show(lab: Res<Lab>, clock: Res<Time<Virtual>>, mut cast: Cast<Thin
     });
     let tracks = tracks.flatten().enumerate().map(|(i, (at, what))| (Thing::Track(i), at, what));
     cast.show(bodies.chain(bars).chain(tracks).chain(pieces), |what, wardrobe| {
-        let (kind, shape, material) = match what {
+        let (kind, shape, material, paint, (n, body)) = match what {
             What::Prop(prop) => return Some(prop.dress(wardrobe)),
             What::Part(shape, paint) => return Some(wardrobe.plain(shape, paint)),
             What::Bars(kind, shape) => {
@@ -239,10 +243,22 @@ pub(crate) fn show(lab: Res<Lab>, clock: Res<Time<Virtual>>, mut cast: Cast<Thin
                 let mesh = wardrobe.meshes.add(bars_mesh(size, kind.out()));
                 return Some(Dress { mesh, ..wardrobe.plain(shape, matt(kind.paint())) });
             }
-            What::Body(kind, shape, material) => (kind, shape, material),
+            What::Body(kind, shape, material, paint, at) => (kind, shape, material, paint, at),
         };
         let Some(kind) = kind else {
-            return Some(wardrobe.plain(shape, matt(palette::body(material.density.value()))));
+            let paint = matt(paint.unwrap_or_else(|| palette::body(material.density.value())));
+            let cut = views.get(n).and_then(|v| {
+                let wheels = round.iter().filter_map(|(b, kind)| match kind {
+                    Round::Tyre(size) => Some((v.world.pose(*b)?.position, *size)),
+                    Round::Wheelset => None,
+                });
+                arches::mesh(&shape, &v.world.pose(body)?, wheels)
+            });
+            let plain = wardrobe.plain(shape, paint);
+            return Some(match cut {
+                Some(mesh) => Dress { mesh: wardrobe.meshes.add(mesh), ..plain },
+                None => plain,
+            });
         };
         let mesh = match kind {
             Round::Wheelset => wheelset_mesh(),

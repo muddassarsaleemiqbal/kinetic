@@ -185,6 +185,8 @@ pub struct Corner {
     world: World,
     wheel: BodyId,
     rack: JointId,
+    /// Its frame, its two arms, its knuckle, its rack and its rod.
+    parts: [BodyId; 6],
     ball: WornStud,
     /// Its other balls.
     balls: [JointId; 3],
@@ -199,7 +201,7 @@ impl Corner {
         let mut world = World::new(Settings::default());
         // The frame's rail, between the arms' pivots and the vehicle's middle.
         let rail = BodyDesc::fixed(
-            cuboid(0.7, 0.3, 0.12),
+            cuboid(0.44, 0.3, 0.12),
             Material::STEEL,
             kn_physics::Pose::at(DVec3::new(0.0, HIGH + 0.05, 0.2)),
         );
@@ -256,7 +258,17 @@ impl Corner {
             stud.bush.turn(Newtons::new(load), Radians::new(turns * far));
         }
         let ball = WornStud::new(ball, stud, DVec3::NEG_Y);
-        Some(Self { setting, links, world, wheel, rack, ball, balls, reading: Reading::default() })
+        Some(Self {
+            setting,
+            links,
+            world,
+            wheel,
+            rack,
+            parts: [frame, lower, upper, knuckle, slid, rod],
+            ball,
+            balls,
+            reading: Reading::default(),
+        })
     }
 
     /// How it was built.
@@ -287,6 +299,20 @@ impl Corner {
     #[must_use]
     pub const fn wheel(&self) -> (BodyId, [f64; 2]) {
         (self.wheel, [HIGH, 0.265])
+    }
+
+    /// Its frame, its lower and its upper arm, its knuckle, its rack and its rod, to tell them apart when drawn.
+    #[must_use]
+    pub const fn parts(&self) -> [BodyId; 6] {
+        self.parts
+    }
+
+    /// Where the rig's pad bears on its tyre: nowhere once it has tripped.
+    #[must_use]
+    pub fn pad(&self) -> Option<DVec3> {
+        let r = &self.reading;
+        let [ahead, out] = r.stand.foot;
+        (!r.ball.2).then(|| DVec3::new(ahead, r.stand.up, out))
     }
 
     /// What it reads.

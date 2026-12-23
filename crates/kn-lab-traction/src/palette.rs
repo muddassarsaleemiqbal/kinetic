@@ -40,6 +40,10 @@ pub(crate) const fn soil(kind: SoilKind) -> [f32; 3] {
     }
 }
 
+/// Bench 7's corner: its frame, its lower and its upper arm, its knuckle, its rack and its tie rod.
+pub(crate) const LINKS: [[u8; 3]; 6] =
+    [[92, 98, 108], [58, 108, 178], [96, 158, 214], [188, 62, 48], [150, 152, 150], [84, 158, 92]];
+
 /// Bedrock's colour, sRGB.
 pub(crate) const ROCK: [f32; 3] = [0.28, 0.28, 0.3];
 

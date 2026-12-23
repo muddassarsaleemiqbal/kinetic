@@ -157,6 +157,12 @@ impl Rig {
         }
     }
 
+    /// The bodies of bench 7's corner each in a colour of its own, so that its links are told apart.
+    pub(crate) fn painted(&self) -> Vec<(BodyId, [u8; 3])> {
+        let Self::Corner(c) = self else { return Vec::new() };
+        c.parts().into_iter().zip(crate::palette::LINKS).collect()
+    }
+
     /// The bodies that are wheels, each drawn as what it is.
     pub(crate) fn round(&self) -> Vec<(BodyId, Round)> {
         let tyres =

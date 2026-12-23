@@ -155,6 +155,14 @@ pub(crate) fn props(rig: &Rig, speed: f64) -> Vec<Prop> {
     match rig {
         Rig::Tyre(rig) => tyre(rig, speed),
         Rig::Crawl(rig) => tracks::props(rig),
+        // The rig's pad under the tyre, on its post.
+        Rig::Corner(c) => c.pad().map_or_else(Vec::new, |at| {
+            let at = at.as_vec3();
+            vec![
+                block([176, 178, 172], Vec3::new(0.46, 0.04, 0.42), at - Vec3::Y * 0.02),
+                block([120, 122, 120], Vec3::new(0.12, 0.5, 0.12), at - Vec3::Y * 0.29),
+            ]
+        }),
         _ => Vec::new(),
     }
 }

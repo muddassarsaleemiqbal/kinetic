@@ -29614,3 +29614,19 @@ straight through and by no teeth, it would go on far longer. T again fits a new 
 
 **Left.** One pair's flanks speak for all the box's. A welded bearing doesn't crack its case. The axle is not told its insides
 yet, and neither are the other machines' boxes.
+
+## 1079. A vehicle's body is drawn cut out round its wheels (`kn-lab-traction` `look/arches.rs`; CK-11)
+
+**Wrong.** The lane change's car, its kerb's and its trailer's tow car were bricks that slid along the road: a body is one box to the solver, 1.8 m wide,
+and its wheels turned unseen inside it. The rule that every part that turns is seen turning (`PLAN.md` §14.2) held in name only.
+
+**Decided.** The solver's box stays, since the rollovers were checked with it. What is drawn is that box less its wheel wells: a roof over
+the tyres' tops, the full width between the axles, and a spine between the wheels, 60 mm free before and behind a wheel, 90 over it and
+40 beside it. It is worked out once, when a body is first drawn, from where its wheels stand then, so any vehicle with its wheels inside
+its body gets it and one with them outside is left as it was.
+
+**Rejected.** A narrower box, as the crawlers have (`slim`): a car 1.3 m wide with wheels outside it is a tractor. Several bodies to the
+solver: the same machine at four times the contacts.
+
+**Also.** Traction lab bench 7's corner is seen from ahead, each link in a colour of its own, on the pad that holds it up: its frame hid
+them, all in one yellow. The flicker film takes in the terrain lab's benches 9 and 10, which its list had missed.

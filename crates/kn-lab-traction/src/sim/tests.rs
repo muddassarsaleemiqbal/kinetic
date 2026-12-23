@@ -268,9 +268,9 @@ fn bench_seven_pushes_its_corner_every_way() {
         lab.build();
         lab.frame();
         assert!(!lab.rebuild && lab.rig.round().len() == 1 && lab.rig.views().len() == 1);
-        // The rod's end and the arm's tilt build it again; what is another bench's does not.
-        let keys = [Act::More, Act::Less, Act::Ground, Act::Ground, Act::Wear];
-        assert_eq!(keys.map(|a| lab.act(a)), [true, true, true, true, false]);
+        // The rod's end, the arm's tilt and the dried ball build it again; what is another bench's does not.
+        let keys = [Act::More, Act::Less, Act::Ground, Act::Ground, Act::Wear, Act::Wear, Act::Puncture];
+        assert_eq!(keys.map(|a| lab.act(a)), [true, true, true, true, true, true, false]);
         assert!(lab.act(Act::Sweep) && lab.act(Act::Next), "{n}");
         assert!(crate::panel::lines(&lab).len() > 5);
     }
