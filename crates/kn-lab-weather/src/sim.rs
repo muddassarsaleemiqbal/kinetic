@@ -7,6 +7,7 @@ use bevy::prelude::*;
 use kn_math::DVec3;
 use kn_shell::camera::Flyer;
 use kn_stress::weather::bench::determinism;
+use kn_stress::weather::tarped::{How, Tarped};
 use kn_stress::weather::woods::Woods;
 use kn_stress::weather::{
     Avalanche, Bridge, Crossing, Lanes, MastYard, Morning, Plough, Ploughing, Scenario, Snowed, Stand, Storm,
@@ -67,6 +68,8 @@ pub(crate) struct Lab {
     pub(crate) bridges: Vec<Bridge>,
     /// Bench 4's wood in a gale.
     pub(crate) woods: Option<Woods>,
+    /// Bench 4's load under a tarpaulin.
+    pub(crate) tarped: Option<Tarped>,
     /// Bench 3's snowplough and its field.
     pub(crate) plough: Option<Plough>,
     /// Bench 3's two snowed-up slopes over a road.
@@ -108,6 +111,7 @@ impl Lab {
             snowed: None,
             bridges: Vec::new(),
             woods: None,
+            tarped: None,
             masts: None,
             guarded: true,
             wired: false,
@@ -226,6 +230,9 @@ pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>) {
             lab.lanes = Some(Lanes::new(worn != other));
         }
     }
+    if keys.just_pressed(KeyCode::KeyN) {
+        lab.tarped = lab.tarped.take().map(|t| Tarped::new(t.how().next()));
+    }
     if keys.just_pressed(KeyCode::KeyB) && (lab.stand.is_some() || lab.storm.yard().is_some()) {
         lab.storm.let_fall();
     }
@@ -299,6 +306,7 @@ pub(crate) fn rebuild(mut lab: ResMut<Lab>) {
     lab.snowed = (bench == WeatherBench::Ground).then(Snowed::new).flatten();
     lab.bridges = if bench == WeatherBench::Ground { roads() } else { Vec::new() };
     lab.woods = (bench == WeatherBench::Wind).then(Woods::new).flatten();
+    lab.tarped = (bench == WeatherBench::Wind).then(|| Tarped::new(How::New));
     lab.masts = (bench == WeatherBench::Lightning).then(MastYard::default);
     lab.guarded = true;
     lab.wired = false;
@@ -363,6 +371,7 @@ pub(crate) fn step(mut lab: ResMut<Lab>, time: Res<Time<Real>>) {
     let start = Instant::now();
     let split = lab.storm.frame();
     lab.woods.iter_mut().for_each(Woods::beat);
+    lab.tarped.iter_mut().for_each(Tarped::beat);
     if lab.cranked
         && let Some(stand) = &mut lab.stand
     {

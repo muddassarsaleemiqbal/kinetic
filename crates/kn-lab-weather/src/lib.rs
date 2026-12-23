@@ -52,6 +52,7 @@ mod sim;
 mod sky;
 mod snowed;
 mod stand;
+mod tarped;
 mod wire;
 mod woods;
 mod yard;

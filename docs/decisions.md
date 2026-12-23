@@ -29551,3 +29551,17 @@ hold it at all. Twenty kilograms of snow to the square metre are more than an ar
 
 **Left.** The person who stands under it, the latch and its catch, a bonnet blown back over its screen, tailgates and cab windows on the same struts.
 
+## 1068. Coated cloth, and a load under a tarpaulin (`kn_couple_weather::{fabric, tarp}`; `docs/catalogue/body.md` `fabric_cover`) (2026-12-23)
+
+**Decision.** A sheet is a net of cells of 0.2 m, its threads met as compliant distances (XPBD) once each in steps of half a millisecond. It pulls and does not push. A cell's width of new 680 g PVC cloth bears 11 kN; beside a cut 300 N tears it on (EN ISO 1421 and DIN 53363, from a maker's sheet), so a sheet holds until it has
+a hole and then runs open.
+- **Met once, a chain of distances comes out too soft or too hard** by one corner's give, `h²/m`, because each sees what the one before has just moved. Taking half of the two ends' give off puts it right: a strip across a gap under 100, 400 and 1,600 Pa bellies within 3 % of `T = p R` with its stretch, where the
+  plain rule was half as deep again.
+- **The wind** on a covered load is suction, by EN 1991-1-4's figures for a box, with the front edge's eddies going down it; a loose part is a flag. The eddies' strength, the eyelets' 900 N and the cloth's stiffness are **estimates**.
+- **Rejected.** Cloth as bodies and joints of the engine's own solver: 375 bodies and 1,200 joints for one sheet. The sheet pulls on nothing in the world yet, so it stands beside the solver.
+
+**What it does.** Weather lab, bench 4, `N`: a load of 4 by 2 m in a wind that rises to 40 m/s. A new sheet with 38 ropes lifts 0.3 m off its load and holds, its ropes at 270 N of their 900. One side left loose, it beats, and its ropes are snatched twice as hard. Ten years old and on half its ropes its eyelets go one after the other
+at 20 to 30 m/s, and it tears and is gone.
+
+**Left.** Rain that pools in it, a truck's own curtain sides and its bows, cloth that folds on itself (its layers pass through one another), its beating wearing it out, and its ropes' pull on the load.
+

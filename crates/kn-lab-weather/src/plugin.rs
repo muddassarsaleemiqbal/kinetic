@@ -5,7 +5,7 @@ use kn_shell::{LabPlugin, Roll, camera, tip};
 
 use crate::{
     avalanche, bridge, bursts, fitted, lanes, map, marks, mast, outlook, panel, plot, plough, river, sim, sky, snowed,
-    stand, wire, woods, yard,
+    stand, tarped, wire, woods, yard,
 };
 
 /// The weather lab.
@@ -23,6 +23,7 @@ impl Plugin for WeatherLabPlugin {
             .init_resource::<Roll<bridge::Part>>()
             .init_resource::<Roll<snowed::Part>>()
             .init_resource::<Roll<woods::Drawn>>()
+            .init_resource::<Roll<tarped::Drawn>>()
             .init_resource::<Roll<bursts::Dot>>()
             .init_resource::<Roll<wire::Part>>()
             .init_resource::<Roll<fitted::Part>>()
@@ -42,6 +43,7 @@ impl Plugin for WeatherLabPlugin {
                     bridge::show,
                     snowed::show,
                     woods::show,
+                    tarped::show,
                     bursts::show,
                     wire::show,
                     fitted::show,

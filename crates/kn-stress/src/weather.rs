@@ -25,6 +25,7 @@ mod shed;
 mod snowed;
 mod stand;
 pub(crate) mod storm;
+pub mod tarped;
 mod town;
 mod traffic;
 pub mod woods;
