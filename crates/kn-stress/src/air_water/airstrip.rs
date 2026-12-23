@@ -6,6 +6,7 @@
 
 use kn_math::{DQuat, DVec3};
 use kn_physics::{BodyDesc, BodyId, Material, Pose, Shape, World};
+use kn_units::Kelvin;
 
 use super::aircraft::{Aircraft, CRANK};
 use super::airframe::Parts;
@@ -23,6 +24,10 @@ const DROPS: (f64, f64) = (1.0, 6.0);
 /// What is left of a worn-out damper.
 const WORN: f64 = 0.05;
 
+/// When its elevator's cable parts, s; and a day in the far north, °C.
+const PARTS: f64 = 1.0;
+const FREEZING: f64 = -40.0;
+
 /// How it comes down.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Arrival {
@@ -35,6 +40,10 @@ pub enum Arrival {
     Folds,
     /// Dropped on from too high, stalled: [`DROPS`].
     Dropped,
+    /// With the cable that pulls its elevator up parted on the way down.
+    Cut,
+    /// As it should, on a day so cold that its control cables hang loose.
+    Cold,
 }
 
 /// How it rolls.
@@ -54,6 +63,8 @@ pub struct Rolling {
     pub bent: [f64; 2],
     /// Its propeller's speed, rad/s.
     pub propeller: f64,
+    /// Its elevator's angle, rad, down positive, and what the cables that pull it up and down carry, N.
+    pub elevator: (f64, [f64; 2]),
     /// The blows its blades have struck, the most any twisted the crank, over what parts it, and whether it has parted.
     pub struck: (u32, f64, bool),
 }
@@ -96,6 +107,10 @@ impl Airstrip {
         if let (Arrival::Worn, Some(craft)) = (arrival, &mut craft) {
             craft.wear_damper(WORN);
         }
+        if let Some(craft) = &mut craft {
+            craft.rig();
+            craft.warm = if arrival == Arrival::Cold { Kelvin::from_celsius(FREEZING) } else { None };
+        }
         Self { arrival, world, craft, ridge, now: 0.0, most: [0.0; 2] }
     }
 
@@ -105,7 +120,9 @@ impl Airstrip {
             Arrival::Sound => Arrival::Worn,
             Arrival::Worn => Arrival::Folds,
             Arrival::Folds => Arrival::Dropped,
-            Arrival::Dropped => Arrival::Sound,
+            Arrival::Dropped => Arrival::Cut,
+            Arrival::Cut => Arrival::Cold,
+            Arrival::Cold => Arrival::Sound,
         });
     }
 
@@ -123,6 +140,9 @@ impl Airstrip {
             craft.fly(&mut self.world, (self.now, &self.ridge), &[], false);
             if self.arrival == Arrival::Folds && craft.legs[0] > 0.0 {
                 craft.fold_nose();
+            }
+            if self.arrival == Arrival::Cut && self.now > PARTS {
+                craft.cut_elevator();
             }
             self.most[0] = kn_math::det::max(self.most[0], craft.nosewheel().abs());
         }
@@ -179,6 +199,7 @@ impl Airstrip {
                 Some(kn_physics::JointMotion::Turning { rate, .. }) => rate.value(),
                 _ => 0.0,
             },
+            elevator: craft.elevator(&self.world),
             struck: (blows, twist / CRANK.parts_at().value(), parted),
         })
     }
@@ -198,6 +219,28 @@ mod tests {
             }
         }
         out
+    }
+
+    /// Its elevator's up cable parted, it noses over with nobody able to hold it and flies its propeller into the runway. On a day of −40 °C its cables hang loose
+    /// where they are not pulling, and it lands all the same.
+    #[test]
+    fn a_parted_cable_noses_it_over_and_a_cold_day_does_not() {
+        let near = |arrival: Arrival| {
+            let mut strip = Airstrip::new(arrival);
+            let (mut nose, mut slack) = (0.0_f64, 0);
+            for _ in 0..7 * 60 {
+                strip.frame();
+                let r = strip.rolling().unwrap();
+                nose = if r.load > 0.0 { nose } else { nose.min(r.nose) };
+                slack += u32::from(r.elevator.1.iter().filter(|t| **t <= 0.0).count() > 0);
+            }
+            println!("{arrival:?}: {nose:.3} {slack} {:?}", strip.rolling().unwrap());
+            (nose, slack, strip.rolling().unwrap())
+        };
+        let (nose, _, end) = near(Arrival::Cut);
+        assert!(nose < -0.2 && end.struck.0 > 0 && end.elevator.1[0] == 0.0);
+        let (nose, slack, end) = near(Arrival::Cold);
+        assert!(nose > -0.1 && end.struck.0 == 0 && end.speed > 10.0 && slack > 400, "{end:?}");
     }
 
     /// Sound, it settles on three wheels, its nosewheel never a degree off straight, and stops, its engine idling. Its damper worn out, its

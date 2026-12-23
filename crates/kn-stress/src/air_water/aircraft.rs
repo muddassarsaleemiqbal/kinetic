@@ -12,7 +12,7 @@ use kn_aero_surface::Icing;
 use kn_atmo::isa::SurfaceWeather;
 use kn_atmo::turbulence::scales;
 use kn_atmo::wake::{Over, Shedding, Trail, VortexSegment, tips};
-use kn_couple_air_water::{AeroBody, CrankNose, Governor, Hub, Jet, Medium, RotorMount};
+use kn_couple_air_water::{AeroBody, CableRun, CrankNose, Governor, Hub, Jet, Medium, RotorMount, Wire};
 use kn_math::{DVec3, det};
 use kn_physics::{BodyId, Drive, JointId, JointMotion, Material, Pose, World};
 use kn_suspension::gas::Strut as Leg;
@@ -32,6 +32,11 @@ use super::wheel::{Oleo, Strut, Wheel};
 
 /// The servos' stiffness, N·m/rad, and damping, N·m·s/rad.
 const SERVO: (f64, f64) = (6_000.0, 110.0);
+/// Cables instead of servos: how far it is from the cabin to each surface, m, in the order of [`Parts`], and the arm they pull each by; what they are rigged at, N
+/// (40 lbf, a light single's); and what a surface's hinges, its pulleys and the air about it damp, N·m·s/rad.
+const RUNS: [(f64, f64); 5] = [(5.5, 0.08), (5.5, 0.08), (3.5, 0.10), (4.8, 0.09), (4.8, 0.10)];
+const RIGGED: f64 = 178.0;
+const RUBS: f64 = 12.0;
 /// The engine's most torque, N·m: 135 kW at the governed speed.
 const ENGINE: f64 = 540.0;
 /// With its throttle shut: what its friction and pumping hold back, N·m (2 bar of mean pressure over 5.9 litres, a four-stroke's `p V / 4π`),
@@ -150,6 +155,10 @@ pub struct Aircraft {
     surfaces: Vec<(BodyId, JointId)>,
     links: Vec<(usize, usize, usize)>,
     hinge: [f64; 5],
+    /// Its control cables, where it has them in place of servos.
+    runs: Option<[CableRun; 5]>,
+    /// How warm it is, where that is not the standard air's, K.
+    pub warm: Option<Kelvin>,
     /// Its wheels: the nosewheel and the two mains.
     wheels: [Wheel; 3],
     /// The load on its nosewheel and its mains at the last step, N.
@@ -174,6 +183,8 @@ impl Aircraft {
             surfaces,
             links,
             hinge: [0.0; 5],
+            runs: None,
+            warm: None,
             wheels: [
                 Wheel::new(LEGS[0], true, Strut::AIRCRAFT).castored(NOSE).on_oleo(OLEO),
                 Wheel::new(LEGS[1], false, Strut::AIRCRAFT),
@@ -201,6 +212,30 @@ impl Aircraft {
         if let Some(leg) = self.wheels[0].leg() {
             leg.damper = NOSE.damper * left;
         }
+    }
+
+    /// Moves its surfaces by cables and no longer by servos that hold them whatever the air does.
+    pub fn rig(&mut self) {
+        let run = |(long, arm)| CableRun::new(Wire::EIGHTH, Meters::new(long), Meters::new(arm), Newtons::new(RIGGED));
+        self.runs = Some(RUNS.map(run));
+    }
+
+    /// Parts the cable that pulls its elevator up.
+    pub fn cut_elevator(&mut self) {
+        if let Some(run) = self.runs.as_mut().and_then(|r| r.get_mut(ELEVATOR)) {
+            run.parted[0] = true;
+        }
+    }
+
+    /// Its elevator's angle, rad, down positive, and what the cables that pull it up and down carry, N.
+    #[must_use]
+    pub fn elevator(&self, world: &World) -> (f64, [f64; 2]) {
+        let angle = match self.surfaces.get(ELEVATOR).and_then(|(_, j)| world.joint_motion(*j)) {
+            Some(JointMotion::Turning { angle, .. }) => angle.value(),
+            _ => 0.0,
+        };
+        let run = self.runs.as_ref().and_then(|r| r.get(ELEVATOR));
+        (angle, run.map_or([0.0; 2], |r| r.pulls().map(Newtons::value)))
     }
 
     /// Folds its nose leg away from under it.
@@ -251,7 +286,10 @@ impl Aircraft {
         let [_, port, starboard] = self.legs;
         let reading = Reading { pose, velocity, spin, wind, ground, down: port + starboard > 0.0 };
         let commands = self.pilot.command(&reading, dt);
-        // The servos, the air's hinge moments of the last step on each hinge.
+        // Sound goes at √(γ R T) in dry air.
+        let still = medium.sound.value() * medium.sound.value() / (1.4 * 287.05);
+        let warm = self.warm.or_else(|| Kelvin::new(still)).unwrap_or(Kelvin::STANDARD_AMBIENT);
+        // The servos or the cables, the air's hinge moments of the last step on each hinge.
         for (k, ((_, joint), wanted)) in self.surfaces.iter().zip(commands.surfaces).enumerate() {
             let angle = match world.joint_motion(*joint) {
                 Some(JointMotion::Turning { angle, .. }) => angle.value(),
@@ -265,9 +303,16 @@ impl Aircraft {
                 }
             }
             let air_moment = self.hinge.get(k).copied().unwrap_or(0.0);
-            let torque = SERVO.0 * (wanted - angle) + air_moment;
+            let (torque, damping) = match self.runs.as_mut().and_then(|r| r.get_mut(k)) {
+                Some(run) => {
+                    let (pull, stiff) = run.turn(Radians::new(wanted), Radians::new(angle), warm);
+                    // The spring at the step's end, so that a light surface on a firm cable stays calm.
+                    (pull.value() + air_moment, RUBS + stiff.value() * dt)
+                }
+                None => (SERVO.0 * (wanted - angle) + air_moment, SERVO.1),
+            };
             let drive =
-                Drive::Torque { torque: NewtonMeters::new(torque), damping: NewtonMeterSecondsPerRadian::new(SERVO.1) };
+                Drive::Torque { torque: NewtonMeters::new(torque), damping: NewtonMeterSecondsPerRadian::new(damping) };
             world.set_joint_drive(*joint, drive);
         }
         self.stand(world, (pose, velocity, spin), ridge, commands.ground);

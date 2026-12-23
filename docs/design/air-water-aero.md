@@ -171,6 +171,8 @@ cable lets the aileron float freely to its zero-hinge-moment angle, and an unbal
 its mass balance is omitted (`docs/catalogue/aero.md`).
 
 **As built** (`decisions.md` §752): `Tab` on a `Flap`, `b_3` in closed form from the same thin-airfoil integral.
+**As built** (`decisions.md` §1073): `CableRun`, a surface's two cables, which stretch, hang loose in the cold and part; the light aeroplane of the air and water
+lab's bench 2 is rigged with them.
 
 ### 2.4 Wing downwash on tailplanes
 

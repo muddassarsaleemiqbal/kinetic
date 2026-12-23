@@ -368,11 +368,14 @@ fn airstrip(rig: &Airstrip) -> (String, Vec<Line>) {
         Arrival::Worn => "lands with its nosewheel's shimmy damper worn out",
         Arrival::Folds => "lands on a nose leg that folds",
         Arrival::Dropped => "is dropped on the runway at 6 m/s",
+        Arrival::Cut => "lands with its elevator's up cable parted",
+        Arrival::Cold => "lands at -40 C, its control cables loose",
     };
     let title = format!("Bench 2, a light aeroplane {how} (Enter: the next)");
     let Some(r) = rig.rolling() else { return (title, Vec::new()) };
     let [now, most] = r.wheel.map(f64::to_degrees);
     let (blows, twist, parted) = r.struck;
+    let (angle, [up, down]) = r.elevator;
     let mut lines = vec![
         plain(format!(
             "{:.1} m/s, wheels {:.1} m up, nose {:+.1} degrees",
@@ -383,6 +386,7 @@ fn airstrip(rig: &Airstrip) -> (String, Vec<Line>) {
         plain(format!("nosewheel carries {:.0} N", r.load)),
         judged(format!("nosewheel {now:+.1} degrees, {most:.1} at most"), most < 3.0),
         plain(format!("propeller {:.0} rev/min", r.propeller * 9.549_3)),
+        plain(format!("elevator {:+.1} degrees, its cables pull {up:.0} N up, {down:.0} N down", angle.to_degrees())),
     ];
     let [port, starboard] = r.bent.map(|b| 100.0 * b);
     if port.max(starboard) > 0.0 {

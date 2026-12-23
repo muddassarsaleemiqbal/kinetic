@@ -5,6 +5,7 @@
 //!   of its velocity Jacobian handed to the physics as implicit damping and the rest left explicit.
 //! - [`sprung`]: a wing that bends and twists, its strips on the panels that carry them, and the lag of its lift: flutter.
 //! - [`boom`]: a lattice boom of welded members in the wind, by the crane codes' solidity and shielding.
+//! - [`cables`]: an aeroplane's control cables, which stretch, hang loose in the cold and part.
 //! - [`split`]: that split, a 6 × 6 symmetric eigendecomposition by Jacobi rotations.
 //! - [`rotor`]: a rotor on a body, stepped at its carrier's motion and loading its spinning leaf, and a freewheel
 //!   from an engine's shaft (plan 1.22).
@@ -26,6 +27,7 @@ pub mod berth;
 pub mod bilge;
 pub mod body;
 pub mod boom;
+pub mod cables;
 pub mod cooling;
 pub mod crank;
 pub mod foils;
@@ -47,6 +49,7 @@ pub use berth::{Fender, Held, Line};
 pub use bilge::BilgePump;
 pub use body::{AeroBody, Jet, Medium, Mounted};
 pub use boom::{Cut, LatticeBoom, Member};
+pub use cables::{CableRun, Wire};
 pub use cooling::CoolingPath;
 pub use crank::CrankNose;
 pub use foils::{Arm, Flown, Hydrofoil};

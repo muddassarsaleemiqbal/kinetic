@@ -29035,3 +29035,16 @@ checked what their geometry does, and the traction lab's cars slide their wheels
   presses with more than 6 kN.
 - **A limit:** at 240 Hz the block goes 28 mm in a step, and the column folds 80 mm where the energy gives 121; at 1920 Hz it folds 116.
 - The column's force and stroke are estimates of the class.
+
+## 1073. An aeroplane's control cables (Dec 23, 2026)
+
+`air-water-aero.md` §2.3: "a snapped control cable lets the aileron float freely". Every aircraft's surfaces were held by servos that knew the air's moment and cancelled it.
+
+- **`kn_couple_air_water::CableRun`**: two cables from the stick to a surface's horn, each of which only pulls, rigged at 178 N. Both tight they are a spring of
+  `2 k r²`; past the rigging one is loose and half is left. It parts past 8.9 kN.
+- **Cold:** aluminium shrinks more than steel, so the run loses 5.3 N a kelvin and is slack under some −14 °C, with 1.9° of play at −40 °C if the airframe
+  is taken as stiff. A real one gives a little and keeps more.
+- **The light aeroplane of bench 2** (air and water lab, Enter) is rigged so for every landing; two are new. With the up cable parted at 6 m it noses over to 17° down
+  and strikes the runway with its propeller: its trim had not been wound yet. On a day of −40 °C it lands with one cable or the other loose.
+- **The other aircraft keep their servos:** they stand for traffic, and their paths are checked against their sorties.
+- The pilot holds the stick where they want the surface, as if their arm were stiff. Pulley friction is one damping figure, an estimate.

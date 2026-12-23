@@ -13,7 +13,7 @@
 //!   blades drawn at their flap over the swashplate the pilot tilts; in an icing cloud (`Enter` the blades' heaters); and over a
 //!   barge in a swell (`Enter` lands on her deck, and lifts off again); and over a dry field. Last, a light aeroplane that lands: its nose
 //!   gear sound, then (`Enter`) with its shimmy damper worn out, then with a nose leg that folds and puts its
-//!   propeller in the runway, then dropped on so hard that its legs bend; and a helicopter run
+//!   propeller in the runway, then dropped on so hard that its legs bend, with its elevator's cable parted, and in a cold that slackens its cables; and a helicopter run
 //!   up on its legs, its blades' lag dampers sound and (`Enter`) worn out; and one hovering with a blade out of track and too heavy (`Enter` sets it right); and a light aeroplane on floats, off the water (`Enter` down onto it, and off again).
 //! - **Bench 3, the towing tank** (`3`): a barge's tilt test (`Enter` moves the weight), a hull on the tow line
 //!   (`Enter` the next speed), a planing boat (`Enter` head waves) a boat rocked by another's wake (`Enter` again), and a beach the sea breaks on with crates adrift in
