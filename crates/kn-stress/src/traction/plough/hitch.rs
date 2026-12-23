@@ -20,14 +20,16 @@
 //! arms on it; the top link is a rod from the tractor to the top of the plough's mast, as long as the driver has screwed it. So the plough goes up and
 //! down nearly level, and tips its tail up only as it is raised out. The driver screws the top link until the first body runs as deep as the last.
 
-use kn_couple_terrain::{Shoe, Tine};
+use kn_couple_terrain::{Leg, Shoe, Tine};
 use kn_math::{DQuat, DVec3};
 use kn_physics::{
     BodyId, ExternalKind, ExternalRowId, JointDesc, JointId, JointKind, JointMotion, Pose, RowSide, World,
 };
+use kn_terrain_tool::Guard;
 use kn_terrain_world::{CELL, CellPos, UNIT, World as Ground};
 use kn_units::{Meters, Radians};
 
+use super::legs;
 use crate::terrain::dozer::f64_of;
 use crate::terrain::tillage::{FURROW, plough};
 use crate::traction::crawler::{body, box_inertia};
@@ -104,6 +106,8 @@ pub(super) struct Hitch {
     long: f64,
     /// Each body's heel, in the bodies' order.
     pub(super) heels: Vec<Shoe>,
+    /// Each body's leg, where they are not welded to the frame.
+    pub(super) legs: Vec<Leg>,
     /// Where the driver has set the lift's lever for work, rad raised.
     held: f64,
     /// What the lift follows, the pull the pins feel, what has been usual, and what the driver has set, N.
@@ -119,12 +123,23 @@ pub(super) struct Hitch {
 
 impl Hitch {
     /// The hitch on `frame`, standing at `pose`, its rear axle's ground `ground` m under the frame's origin, the
-    /// plough numbered `id`'s, and the plough's bodies on it, set at their working depth for flat ground.
-    pub(super) fn new(world: &mut World, frame: BodyId, pose: Pose, ground: f64, id: u32) -> Option<(Self, Vec<Tine>)> {
+    /// plough numbered `id`'s, and the plough's bodies on it, set at their working depth for flat ground, each on a leg held by `guard` or, without one, fast to
+    /// the frame.
+    pub(super) fn new(
+        world: &mut World,
+        (frame, pose): (BodyId, Pose),
+        ground: f64,
+        id: u32,
+        guard: Option<Guard>,
+    ) -> Option<(Self, Vec<Tine>)> {
         let base = DVec3::new(0.0, ground, 0.0);
-        let centre = base + CENTRE;
+        let (mass, beam, high) = match guard {
+            None => (PLOUGH, BEAM, CENTRE),
+            Some(_) => (PLOUGH - 6.0 * legs::LEG, legs::BEAM, CENTRE.with_y(legs::HIGH)),
+        };
+        let centre = base + high;
         let at = Pose::new(pose.transform_point(centre), pose.rotation);
-        let plough_body = body(world, (PLOUGH, BEAM), box_inertia(PLOUGH, BEAM), at, id)?;
+        let plough_body = body(world, (mass, beam), box_inertia(mass, beam), at, id)?;
         let hinge = |a, b| JointDesc::new(JointKind::Hinge { limits: None }, a, b, DVec3::Z);
         let (lower, pins, along) = (base + LOWER, base + PINS, PINS - LOWER);
         let lies = DQuat::from_rotation_z(libm::atan2(-along.y, -along.x));
@@ -140,14 +155,22 @@ impl Hitch {
         let rod = world.add_external_row(&rod_sides, slack).ok()?;
         let side = [RowSide::Joint { joint, j: DVec3::NEG_X }];
         let lift = world.add_external_row(&side, ExternalKind::Resist { cap: 0.0, rate: 0.0 }).ok()?;
-        let (mut tines, mut heels) = (Vec::new(), Vec::new());
+        let (mut tines, mut heels, mut legs) = (Vec::new(), Vec::new(), Vec::new());
         let heel = HEEL.map(Meters::new);
         for (n, t) in (51u32..).zip(plough(ground)) {
-            heels.push(Shoe::new(world, (plough_body, id * 100 + n + 10), t.at - centre + HEEL_AT, heel).ok()?);
+            let (host, centre) = match guard {
+                None => (plough_body, centre),
+                Some(guard) => {
+                    let (made, middle, leg) = legs::hang(world, (plough_body, centre, pose), t.at, guard, id)?;
+                    legs.push(leg);
+                    (made, middle)
+                }
+            };
+            heels.push(Shoe::new(world, (host, id * 100 + n + 10), t.at - centre + HEEL_AT, heel).ok()?);
             let half = DVec3::Z * (0.5 * t.width);
             let ends = [t.at - centre - half, t.at - centre + half];
             let rake = Radians::new(t.rake.to_radians());
-            tines.push(Tine::new(world, (plough_body, id * 100 + n), ends, rake, t.throw).ok()?);
+            tines.push(Tine::new(world, (host, id * 100 + n), ends, rake, t.throw).ok()?);
         }
         Some((
             Self {
@@ -158,6 +181,7 @@ impl Hitch {
                 eyes,
                 long,
                 heels,
+                legs,
                 held: -libm::atan2(-along.y, -along.x),
                 holds: Holds::Place,
                 felt: 0.0,
@@ -282,7 +306,8 @@ impl Hitch {
             Holds::Pull => (raised + (self.felt - self.wanted) / WORTH).clamp(self.held - DEEPER, self.held + FURROW),
         };
         let rate = ((held - raised) * RAISING).clamp(-FLOW, FLOW);
-        self.brace(world) && world.set_external_row(self.lift, ExternalKind::Resist { cap: LIFT, rate })
+        let holds = self.legs.iter_mut().filter_map(|leg| (!leg.prepare(world)).then_some(())).count() == 0;
+        holds && self.brace(world) && world.set_external_row(self.lift, ExternalKind::Resist { cap: LIFT, rate })
     }
 }
 

@@ -94,12 +94,19 @@ fn bench_three_drives_its_crawlers_and_puts_a_track_back() {
 fn bench_four_pulls_on_concrete_and_loam_and_ploughs() {
     let mut lab = Lab::new();
     assert!(lab.act(Act::Bench(4)));
-    for work in [Work::Concrete, Work::Loam, Work::Plough] {
+    for work in [Work::Concrete, Work::Loam, Work::Plough, Work::Stony] {
         lab.build();
         assert_eq!(lab.yard.work, work);
         lab.frame();
         assert!(lab.rig.views().iter().all(|v| v.soil.is_some()) && lab.rig.round().len() == 4 && !lab.rebuild);
         assert!(lab.act(Act::Deflate) && !lab.act(Act::Deflate) && lab.act(Act::Inflate));
+        if work == Work::Stony {
+            // What holds the plough's legs builds it anew; a leak and worn shares do not.
+            assert!(lab.act(Act::Ground) && !lab.act(Act::Puncture) && !lab.act(Act::Wear));
+            lab.frame();
+            let Rig::Farm(farm) = &lab.rig else { panic!("no farm") };
+            assert!(farm.lines(&lab.yard).iter().any(|(l, _)| l.contains("shares worn 5.0 mm")));
+        }
         assert!(lab.act(Act::Next));
     }
     // The sprayer after them: over its ruts, then with its boom pinned, and its tip folded on a post.

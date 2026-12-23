@@ -172,7 +172,12 @@ fn pushing(world: &mut World, (map, z0, base): At, (machines, gauges): Out) -> O
 fn driving(world: &mut World, (_, z0, base): At, (machines, gauges): Out) -> Option<()> {
     for j in 0..TRACTORS {
         let middle = z0 + FIELD + STRIP * (f64::from(j) + 0.5);
-        let (t, gauge) = plough::tractor_on(world, base + 9 + j, middle, (None, true))?;
+        let (t, gauge) = plough::tractor_on(
+            world,
+            base + 9 + j,
+            middle,
+            &plough::Fitted { powered: true, ..plough::Fitted::default() },
+        )?;
         machines.push(Box::new(t));
         gauges.tractors.push(gauge);
     }

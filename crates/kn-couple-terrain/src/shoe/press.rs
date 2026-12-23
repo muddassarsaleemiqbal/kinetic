@@ -91,6 +91,9 @@ pub struct Shoe {
     /// A wheel's steering angle about the body's `y`, from the body's `x`, radians.
     steer: f64,
     sub: u32,
+    /// The floor of the furrow it runs in, m, where it runs in one.
+    #[serde(default)]
+    floor: Option<f64>,
 }
 
 impl Shoe {
@@ -180,6 +183,7 @@ impl Shoe {
             ran: 0.0,
             steer: 0.0,
             sub: 0,
+            floor: None,
         })
     }
 
@@ -369,11 +373,14 @@ impl Shoe {
         // Both are read at the lowest point along the hill, and the ways between them along its normal.
         let cells = Self::cells(&query);
         let surface = found.surface_height.value() - mean(cells.iter().map(|&c| lie.rise(middle(c) - low)));
+        let floor = self.floor.unwrap_or(f64::INFINITY);
+        let surface = surface.min(floor);
         let rock = bedrock(ground, &cells, (low, &lie)).min(surface);
         let left = low.y.min(surface) - rock;
         let (gap, stroke) = if left < 0.0 { (left * n.y, 0.0) } else { ((low.y - surface).max(0.0) * n.y, left * n.y) };
         let ahead = patch.centre + forward * (self.way * (0.5 * patch.length + 0.5 * CELL.value()));
         let onto = ground_ahead(ground, (ahead, right), Meters::new(self.width));
+        let onto = onto.map(|(c, d)| (c, d.min(Meters::new(self.floor.unwrap_or(f64::INFINITY)))));
         // Where the hill at the lowest point's height runs on to under the ground ahead.
         let under = low.y + mean(onto.iter().map(|&(c, _)| lie.rise(middle(c) - low)));
         let datum = if self.wheel {
@@ -398,6 +405,7 @@ impl Shoe {
             self.ground = Some((cells, on));
             on.y + lie.rise(low - on)
         };
+        let datum = datum.min(floor);
         self.datum = datum;
         let z = ((datum - low.y) * n.y).max(0.0);
         self.depth = z;
@@ -415,6 +423,14 @@ impl Shoe {
             -climb(over * n.y, self.length, travel).min(z - settled(needs, carried, z))
         } else {
             gap
+        };
+        // A heel that slides along its furrow does so too: over its own length it comes onto ground that it has not pressed, and rides up as much of the
+        // way to that depth as it slides of its length.
+        let bears = if self.floor.is_some() && stroke > 0.0 && load > carried {
+            let up = z - settled(|d| carried_load(&found, &face, d).0, carried, z);
+            ExternalKind::Resist { cap: load, rate: up * self.travel(world, low, lie.heading()).abs() / self.length }
+        } else {
+            ExternalKind::Crush { gap, cap: load, stroke }
         };
         // What holds it across: the soil's own strength, or on a pan its hold on steel, over the share of its plate the soil has yielded under to
         // carry it: steel only lying in its old rut touches it at its crests, by the load over the pressure they yield at (Bowden & Tabor 1950).
@@ -442,7 +458,7 @@ impl Shoe {
         // soil holds by its adhesion first: its row need not wait for the support's.
         let drag = if self.pan { strength } else { 0.0 };
         moved
-            && world.set_external_row(support, ExternalKind::Crush { gap, cap: load, stroke })
+            && world.set_external_row(support, bears)
             && world.set_external_row(sideways, hold(strength))
             && (self.pan || world.tie_friction(sideways, support, law.0, Newtons::new(law.1)))
             && world.set_external_row(along, hold(resist + drag))
@@ -460,6 +476,12 @@ impl Shoe {
         // Where the soil shears more easily than it slips on the steel, a slurry, it shears.
         let friction = steel.map_or(shear.friction, |s| s.min(shear.friction));
         (libm::tan(friction.value()), area * shear.adhesion.value())
+    }
+
+    /// Says that it runs in a furrow that a lip ahead of it cut down to `floor` where it stands now ([`crate::Tine::floor`]), until told otherwise. The
+    /// cells along a furrow's sides are cut over a part of them, and their one height stands over the furrow's floor.
+    pub fn follow(&mut self, floor: Option<Meters>) {
+        self.floor = floor.map(Meters::value).filter(|f| f.is_finite());
     }
 
     /// Lifts the contact clear of the ground for the coming step, as a plough body's heel is when its share leaves

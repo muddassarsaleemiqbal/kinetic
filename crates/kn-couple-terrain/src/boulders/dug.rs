@@ -99,6 +99,9 @@ pub struct Boulders {
     met: BTreeSet<(usize, StoneKey)>,
     /// The cells tools cut in the last step.
     cut: Vec<CellPos>,
+    /// Where lips go through the bank over the coming step ([`Boulders::feel`]).
+    #[serde(default)]
+    felt: Vec<DVec3>,
     pub(super) dug: Vec<Dug>,
     spoil: Spoil,
     never: Ledger,
@@ -118,6 +121,7 @@ impl Boulders {
             beds,
             met: BTreeSet::new(),
             cut: Vec::new(),
+            felt: Vec::new(),
             dug: Vec::new(),
             spoil: Spoil { soil: Ledger::new(), round: Vec::new(), rock: 0.0, taken: 0.0 },
             never: Ledger::new(),
@@ -200,20 +204,31 @@ impl Boulders {
         self.cut.push(cell);
     }
 
-    /// Before a step: the stones that the ground the tools have cut ([`Self::watch`]) now stands open to, each made a body
+    /// Notes that a lip that breaks the ground as it goes, a plough's or a tine's, is about to be at `at`: a stone that reaches over it there is met by the tool
+    /// itself, before the ground over it is open.
+    pub fn feel(&mut self, at: DVec3) {
+        self.felt.push(at);
+    }
+
+    /// Before a step: the stones that the ground the tools have cut ([`Self::watch`]) now stands open to and those a lip meets ([`Self::feel`]), each made a body
     /// and its pit dug round it; the bank that the ones dug before have been shoved into; and what came out of the last
     /// step's cuts laid back. The commits are the terrain's coming step's.
     pub fn reach(&mut self, world: &mut World, ground: &Ground) -> Vec<Commit> {
         let mut cut = core::mem::take(&mut self.cut);
         cut.sort_unstable();
         cut.dedup();
+        let level = |cell: CellPos| f64_of(ground.solid_units(cell)) * UNIT.value();
+        let mut at: Vec<(CellPos, f64)> = cut.into_iter().map(|cell| (cell, level(cell))).collect();
+        for p in core::mem::take(&mut self.felt) {
+            at.push((CellPos::under(Meters::new(p.x), Meters::new(p.z)), p.y));
+        }
         let mut edits = self.lay_back();
         edits.extend(self.plough(world, ground));
         for bed in 0..self.beds.len() {
             let mut open = Vec::new();
             let wide = self.beds.get(bed).map_or(0.0, |(_, s)| s.widest());
-            for &cell in &cut {
-                let (middle, level) = (centre(cell), f64_of(ground.solid_units(cell)) * UNIT.value());
+            for &(cell, level) in &at {
+                let middle = centre(cell);
                 let reach = DVec3::new(wide, 0.0, wide);
                 let (lo, hi) = (middle - reach, middle + reach);
                 let (lo, hi) = (lo.with_y(level), hi.with_y(level + wide));

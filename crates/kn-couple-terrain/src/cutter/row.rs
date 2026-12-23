@@ -76,6 +76,11 @@ impl Cutter {
         self.pull = at;
     }
 
+    /// Moves its lip to `lip` (the body's frame): worn back from where it was.
+    pub(crate) const fn move_to(&mut self, lip: DVec3) {
+        (self.lip, self.pull) = (lip, lip);
+    }
+
     /// Sets the row for the coming step: along `advance` (world; the way the lip moves through the bank), capped at
     /// the cut's draft, or at nothing where `cut` is `None` (the lip out of the ground); and applies, for the coming
     /// step, the vertical force that goes with what the row carried over the last one (see the module). Returns

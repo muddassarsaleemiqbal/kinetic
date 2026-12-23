@@ -702,6 +702,8 @@ rakes), so the tests cover edge minima.
   swelled bank at `κ = 0` shifted laterally by `w_s` (§3.7), with the furrow pattern drawn parametrically per field.
   Draft forces transmit straight through the tractor's three-point hitch links for real draft-control hydraulics
   (plan 23.2).
+- **Legs, stones and wear** (`docs/decisions.md` §909, §980 to §982): a body may stand on a leg of its own that a shear bolt, a spring or an oil
+  ram holds, and that lets it over a stone. Its share's edge wears back, and up from its landside's heel, which rides on the floor the share cut.
 
 #### E. Hand shovel (`ToolKind::Shovel`)
 - A person on foot digs tight spots with a hand shovel (player expectations from public reviews): the same swept-volume

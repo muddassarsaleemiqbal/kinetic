@@ -4,7 +4,7 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use kn_couple_terrain::Tine;
+use kn_couple_terrain::{Boulders, Teeth, Tine};
 use kn_couple_traction::GroundTyre;
 use kn_math::{DQuat, DVec3};
 use kn_net::fluid::DIESEL;
@@ -12,13 +12,14 @@ use kn_physics::{BodyId, ExternalKind, ExternalRowId, JointDesc, JointId, JointK
 use kn_storage::tank::{Shape, TankSpec};
 use kn_terrain::Commit;
 use kn_terrain_soil::Ledger;
-use kn_terrain_world::World as Ground;
+use kn_terrain_world::{CELL, World as Ground};
 use kn_tyre::size::{Designation, Generated};
-use kn_units::Pascals;
+use kn_units::{Meters, Pascals, SquareMeters};
+use kn_wear::Edge;
 
 use super::drive::Wheel;
 use super::hitch::{CENTRE, Hitch, PLOUGH};
-use super::scene::{Gauge, Reading};
+use super::scene::{Asks, Fitted, Gauge, LegReading, Reading};
 use crate::Hasher;
 use crate::machines::field::FINAL;
 use crate::machines::powertrain::{Gears, Motor, Powertrain, loaded, saved};
@@ -63,6 +64,17 @@ const NOSE: DVec3 = DVec3::new(2.5, 0.0, 0.0);
 const KNUCKLE: f64 = 60.0;
 /// The steering's torque at the knuckle, N·m: past any the tyres put back on a knuckle at rest.
 pub(super) const STEER: f64 = 3.0e4;
+
+/// How wide a share cuts, m.
+const SHARE: f64 = 0.35;
+
+/// A plough's share, 0.35 m wide with an edge 10 mm thick, of steel at 500 HBW that quartz takes two thousandths of its rubbed volume from
+/// (`kn_wear::Edge`; `docs/decisions.md` §909).
+pub(super) fn share() -> Teeth {
+    let (sharp, blunt) = (Meters::new(1.0e-3), Meters::new(5.0e-3));
+    let edge = Edge::new(SquareMeters::new(SHARE * 0.01), Edge::brinell(500.0), 2.0e-3, (sharp, blunt));
+    Teeth::new(edge, Meters::new(SHARE))
+}
 
 /// A tractor.
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -119,8 +131,8 @@ fn wheel(
 
 impl Tractor {
     /// The tractor numbered `id` on `path`, standing on its tyres' free radius on flat ground at height zero, its
-    /// readings on `gauge`, its tyres at `bar` gauge or at their placards' where none is given.
-    pub(super) fn new(world: &mut World, id: u32, (path, bar): (Path, Option<f64>), gauge: Arc<Gauge>) -> Option<Self> {
+    /// readings on `gauge`, `fitted` as it says.
+    pub(super) fn new(world: &mut World, id: u32, (path, fitted): (Path, &Fitted), gauge: Arc<Gauge>) -> Option<Self> {
         let [rear, front] = [size(SIZES[0])?, size(SIZES[1])?];
         let (x, z, heading, _, _) = path.at(0, 0.0);
         let rotation = DQuat::from_rotation_y(heading);
@@ -159,11 +171,14 @@ impl Tractor {
                 knuckles.push((pivot, row));
                 world.add_joint(knuckle, rim, &hinge(DVec3::ZERO, DVec3::Z)).ok()?
             };
-            let pressure = bar.map_or(size.placard, Pascals::from_bar);
+            let pressure = fitted.bar.map_or(size.placard, Pascals::from_bar);
             tyres.push(GroundTyre::new(world, (rim, hub, id * 100 + n), DVec3::Z, size, pressure).ok()?);
             wheels.push(Wheel { body: rim, hub, place, radius: size.free.value() });
         }
-        let (hitch, tines) = Hitch::new(world, frame, pose, ground, id)?;
+        let (hitch, mut tines) = Hitch::new(world, (frame, pose), ground, id, fitted.guard)?;
+        if fitted.guard.is_some() {
+            tines.iter_mut().for_each(|t| t.set_teeth(Some(share())));
+        }
         let lift = [RowSide::Body { body: frame, force: DVec3::Y, point: pose.position, moment: DVec3::ZERO }];
         let crane = world.add_external_row(&lift, ExternalKind::Bounded { cap: 0.0, slope: 0.0, rate: 0.0 }).ok()?;
         let round = |t: &GroundTyre| {
@@ -227,12 +242,13 @@ impl Machine for Tractor {
             let _ = tyre.prepare(world, ground);
         }
         self.gauge.add(start);
-        if let Some(holds) = self.gauge.asked() {
-            self.hitch.follow(holds);
+        for asked in self.gauge.asked() {
+            self.told(asked);
         }
         let _ = self.hitch.set(world, ground, !self.working, &self.tines);
         for (tine, heel) in self.tines.iter_mut().zip(&mut self.hitch.heels) {
             let lip = tine.cutter().point(world).map_or(f64::NAN, |p| p.x);
+            heel.follow(heel.place(world).and_then(|p| tine.floor(p.position)));
             let _ = if self.working && (WORKED[0]..=WORKED[1]).contains(&lip) {
                 tine.prepare(world, ground) && heel.prepare(world, ground)
             } else {
@@ -260,6 +276,17 @@ impl Machine for Tractor {
         self.gauge.add(start);
         let reading = self.reading(world);
         self.gauge.set(reading);
+    }
+
+    /// The stones its shares are about to meet, a cell ahead of them.
+    fn breaks(&mut self, world: &mut World, stones: &mut Boulders) {
+        let Some(turn) = world.pose(self.hitch.plough).map(|p| p.rotation).filter(|_| self.working) else { return };
+        let ahead = turn * DVec3::X * CELL.value();
+        for lip in self.tines.iter().filter_map(|t| t.cutter().point(world)) {
+            for aside in [-0.5, 0.0, 0.5] {
+                stones.feel(lip + ahead + turn * DVec3::Z * (aside * SHARE));
+            }
+        }
     }
 
     fn fill(&mut self, _world: &mut World, id: u32, soil: &mut Ledger) -> bool {
@@ -299,6 +326,21 @@ impl Machine for Tractor {
 }
 
 impl Tractor {
+    /// Does what is asked of it.
+    fn told(&mut self, asked: Asks) {
+        match asked {
+            Asks::Follow(holds) => self.hitch.follow(holds),
+            Asks::Leak(share) => self.hitch.legs.iter_mut().for_each(|leg| leg.leak(share)),
+            Asks::Wear(by) => {
+                for tine in &mut self.tines {
+                    let mut teeth = tine.teeth().copied().unwrap_or_else(share);
+                    teeth.edge.lose(by);
+                    tine.set_teeth(Some(teeth));
+                }
+            }
+        }
+    }
+
     /// What it shows after a step.
     fn reading(&self, world: &World) -> Reading {
         let pose = world.pose(self.frame).unwrap_or(Pose::IDENTITY);
@@ -319,6 +361,13 @@ impl Tractor {
             drag: self.hitch.heels.iter().filter_map(|h| h.resistance(world)).map(|f| f.value().abs()).sum(),
             pitch: libm::asin(ahead.y.clamp(-1.0, 1.0)),
             plough: world.pose(self.hitch.plough).map_or(DVec3::ZERO, |p| p.position),
+            legs: self
+                .hitch
+                .legs
+                .iter()
+                .map(|l| LegReading { swung: l.swung(world).value(), trips: l.trips(), snapped: l.snapped() })
+                .collect(),
+            worn: self.tines.iter().filter_map(|t| t.teeth()).map(|t| t.edge.worn().value()).fold(0.0, f64::max),
             ..Reading::default()
         };
         for (tyre, wheel) in self.tyres.iter().zip(&self.wheels) {

@@ -5,11 +5,14 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Instant;
 
+use kn_couple_terrain::{Boulders, Stones};
 use kn_math::DVec3;
 use kn_physics::{BodyId, Settings, World};
 use kn_terrain::{Terrain, Weather};
 use kn_terrain_soil::SoilKind;
+use kn_terrain_tool::Guard;
 use kn_terrain_world::{MacroCell, MacroMap, MacroTile, Strata};
+use kn_units::Meters;
 
 use super::tractor::inner;
 use super::{Holds, Tractor};
@@ -29,6 +32,21 @@ const PER_METER: i64 = 25_000;
 
 /// Where a band of clay lies across the field, m along it.
 pub const CLAY: [f64; 2] = [46.0, 62.0];
+
+/// The stones of a stony field: a hundredth of the ground, of 0.2 to 0.45 m; and their number in the terrain's commits, no tool's.
+pub const STONES: Stones = Stones { share: 0.01, sizes: [Meters::new(0.2), Meters::new(0.45)] };
+const TILL: u32 = 900;
+
+/// What a field is of.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Field {
+    /// Loam over clay.
+    Loam,
+    /// The same with a band of clay across it ([`CLAY`]).
+    Banded,
+    /// Loam with stones in it ([`STONES`]).
+    Stony,
+}
 
 /// Lays [`CLAY`] across the tile that the field lies in.
 fn lay_clay(map: &mut MacroMap) {
@@ -88,6 +106,43 @@ pub struct Reading {
     pub slip: Vec<f64>,
     /// What its engine and its axles were doing, where it has them.
     pub power: Option<Power>,
+    /// Its plough's legs, from the first, where its bodies hang on legs of their own.
+    pub legs: Vec<LegReading>,
+    /// How far back the most worn of its shares has gone, m.
+    pub worn: f64,
+}
+
+/// One of its plough's legs.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct LegReading {
+    /// How far it has swung back, rad.
+    pub swung: f64,
+    /// How often it has let go.
+    pub trips: u32,
+    /// Whether its bolt is in two.
+    pub snapped: bool,
+}
+
+/// What a tractor is built with.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Fitted {
+    /// Its tyres' gauge pressure, bar; their placards' where none is given.
+    pub bar: Option<f64>,
+    /// Whether its own engine drives it, or ideal drives.
+    pub powered: bool,
+    /// What holds its plough's legs; bodies fast to the frame, and shares that never wear, for none.
+    pub guard: Option<Guard>,
+}
+
+/// What is asked of a tractor from outside.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Asks {
+    /// Its lift to follow something else.
+    Follow(Holds),
+    /// This share of the gas in its legs' accumulators let out.
+    Leak(f64),
+    /// This much worn off its shares, m.
+    Wear(Meters),
 }
 
 /// What a tractor shows the scene: its tyres' time, ns, summed, and its reading.
@@ -95,8 +150,8 @@ pub struct Reading {
 pub struct Gauge {
     clock: AtomicU64,
     reading: Mutex<Reading>,
-    /// What the driver has just put the lift to follow, until the tractor has taken it.
-    lever: Mutex<Option<Holds>>,
+    /// What has been asked of it, until it has done it.
+    asks: Mutex<Vec<Asks>>,
     /// Its wheels' bodies, each with its tyre's free radius and width, m.
     wheels: OnceLock<Vec<(BodyId, [f64; 2])>>,
 }
@@ -115,14 +170,14 @@ impl Gauge {
         let _ = self.wheels.set(wheels);
     }
 
-    /// Asks the lift to follow `holds` from the next step.
-    pub(crate) fn follow(&self, holds: Holds) {
-        *self.lever.lock().unwrap_or_else(PoisonError::into_inner) = Some(holds);
+    /// Asks it for something from the next step.
+    pub(crate) fn ask(&self, asks: Asks) {
+        self.asks.lock().unwrap_or_else(PoisonError::into_inner).push(asks);
     }
 
-    /// What has been asked of the lift since the last step.
-    pub(super) fn asked(&self) -> Option<Holds> {
-        self.lever.lock().unwrap_or_else(PoisonError::into_inner).take()
+    /// What has been asked of it since the last step.
+    pub(super) fn asked(&self) -> Vec<Asks> {
+        std::mem::take(&mut *self.asks.lock().unwrap_or_else(PoisonError::into_inner))
     }
 
     pub(crate) fn reading(&self) -> Reading {
@@ -130,18 +185,12 @@ impl Gauge {
     }
 }
 
-/// The tractor numbered `id` working the strip along `middle`, its tyres at the gauge pressure given where one is,
-/// `powered` by its own engine or held by ideal drives; and its gauge.
-pub(crate) fn tractor_on(
-    world: &mut World,
-    id: u32,
-    middle: f64,
-    (bar, powered): (Option<f64>, bool),
-) -> Option<(Tractor, Arc<Gauge>)> {
+/// The tractor numbered `id` working the strip along `middle`, `fitted` as it says; and its gauge.
+pub(crate) fn tractor_on(world: &mut World, id: u32, middle: f64, fitted: &Fitted) -> Option<(Tractor, Arc<Gauge>)> {
     let gauge = Arc::new(Gauge::default());
     let path = path(&tractor(), middle, STRIP, inner());
-    let t = Tractor::new(world, id, (path, bar), Arc::clone(&gauge))?;
-    Some((if powered { t.powered(world, id)? } else { t }, gauge))
+    let t = Tractor::new(world, id, (path, fitted), Arc::clone(&gauge))?;
+    Some((if fitted.powered { t.powered(world, id)? } else { t }, gauge))
 }
 
 /// C4 at scale `k`: `k` of T4's fields, each with its four tractors.
@@ -161,38 +210,57 @@ impl Scene {
     /// `k` fields with tractors on the strips `strips` of each (T4's tractors work strips 0, 2, 3 and 5).
     #[must_use]
     pub fn with(k: u32, strips: &[u32]) -> Option<Self> {
-        Self::built(k, strips, (None, false), false)
+        Self::built(k, strips, &Fitted::default(), Field::Loam)
     }
 
     /// [`Scene::with`], each tractor driven by its own engine through its driveline (`crate::machines::powertrain`).
     #[must_use]
     pub fn powered(k: u32, strips: &[u32]) -> Option<Self> {
-        Self::built(k, strips, (None, true), false)
+        Self::built(k, strips, &Fitted { powered: true, ..Fitted::default() }, Field::Loam)
     }
 
     /// [`Scene::with`], its tractors' tyres at `bar` gauge where one is given.
     #[must_use]
     pub fn aired(k: u32, strips: &[u32], bar: Option<f64>) -> Option<Self> {
-        Self::built(k, strips, (bar, false), false)
+        Self::built(k, strips, &Fitted { bar, ..Fitted::default() }, Field::Loam)
     }
 
     /// [`Scene::aired`], with a band of clay across the field ([`CLAY`]) that is harder to plough than its loam.
     #[must_use]
     pub fn banded(k: u32, strips: &[u32], bar: Option<f64>) -> Option<Self> {
-        Self::built(k, strips, (bar, false), true)
+        Self::built(k, strips, &Fitted { bar, ..Fitted::default() }, Field::Banded)
+    }
+
+    /// [`Scene::with`] on one field, its tractors `fitted` as it says.
+    #[must_use]
+    pub fn fitted(strips: &[u32], fitted: &Fitted) -> Option<Self> {
+        Self::built(1, strips, fitted, Field::Loam)
+    }
+
+    /// [`Scene::aired`] on a field with stones in it ([`STONES`]), its ploughs' bodies on legs held by `guard`, their shares wearing.
+    #[must_use]
+    pub fn stony(strips: &[u32], bar: Option<f64>, guard: Guard) -> Option<Self> {
+        Self::built(1, strips, &Fitted { bar, guard: Some(guard), ..Fitted::default() }, Field::Stony)
     }
 
     /// Puts every tractor's lift to following `holds`.
     pub fn follow(&self, holds: Holds) {
+        self.ask(Asks::Follow(holds));
+    }
+
+    /// Asks every tractor for something.
+    pub fn ask(&self, asks: Asks) {
         for g in &self.gauges {
-            g.follow(holds);
+            g.ask(asks);
         }
     }
 
-    fn built(k: u32, strips: &[u32], (bar, powered): (Option<f64>, bool), band: bool) -> Option<Self> {
+    fn built(k: u32, strips: &[u32], fitted: &Fitted, field: Field) -> Option<Self> {
         let m = |x: i64| x * PER_METER;
-        let mut map = MacroMap::flat(0, Strata::new(&[(SoilKind::Loam, m(3) / 10), (SoilKind::Clay, m(3))]));
-        if band {
+        // A till, loam all the way down, is where the stones are.
+        let top = if field == Field::Stony { m(3) } else { m(3) / 10 };
+        let mut map = MacroMap::flat(0, Strata::new(&[(SoilKind::Loam, top), (SoilKind::Clay, m(3))]));
+        if field == Field::Banded {
             lay_clay(&mut map);
         }
         let mut world = World::new(Settings::default());
@@ -202,7 +270,7 @@ impl Scene {
         for z0 in &fields {
             for j in strips.iter().filter(|j| **j < STRIPS) {
                 let middle = z0 + STRIP * (f64::from(*j) + 0.5);
-                let (t, gauge) = tractor_on(&mut world, id, middle, (bar, powered))?;
+                let (t, gauge) = tractor_on(&mut world, id, middle, fitted)?;
                 machines.push(Box::new(t));
                 gauges.push(gauge);
                 id += 1;
@@ -211,7 +279,13 @@ impl Scene {
         let mut terrain = Terrain::new(map);
         let pressed: Vec<(f64, f64)> = fields.iter().map(|z| (*z, FIELD)).collect();
         press_fields(&mut terrain, &pressed);
-        Some(Self { site: Site::new(world, terrain, Weather::default(), machines), gauges })
+        let site = Site::new(world, terrain, Weather::default(), machines);
+        let site = if field == Field::Stony {
+            site.stony(Boulders::new(TILL, 5, vec![(SoilKind::Loam, STONES)]))
+        } else {
+            site
+        };
+        Some(Self { site, gauges })
     }
 
     /// One 60 fps frame of four steps: its wall time, ms, the whole and the tyres' share.

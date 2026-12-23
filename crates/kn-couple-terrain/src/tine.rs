@@ -8,5 +8,7 @@ mod stir;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod worn;
 
 pub use slot::{Throw, Tine};

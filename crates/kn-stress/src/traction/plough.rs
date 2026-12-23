@@ -10,11 +10,15 @@
 
 mod drive;
 mod hitch;
+mod legs;
 pub mod scene;
 mod tractor;
 
 pub use hitch::Holds;
-pub use scene::{BUDGET, CLAY, Reading, Scene, determinism, measure, round_trip, scene};
+pub use kn_terrain_tool::Guard;
+pub use scene::{
+    Asks, BUDGET, CLAY, Fitted, LegReading, Reading, STONES, Scene, determinism, measure, round_trip, scene,
+};
 pub(crate) use scene::{Gauge, tractor_on};
 pub use tractor::Tractor;
 

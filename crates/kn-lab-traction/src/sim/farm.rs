@@ -5,7 +5,8 @@ use kn_math::DVec3;
 use kn_physics::BodyId;
 use kn_stress::machines::sprayer::{Lies, Sprayer};
 use kn_stress::traction::bench::drawbar::{Drawbar, Field, Mark};
-use kn_stress::traction::plough::{CLAY, Holds, Scene};
+use kn_stress::traction::plough::{Asks, CLAY, Guard, Holds, Reading, Scene};
+use kn_units::Meters;
 
 use super::{Act, View};
 use crate::palette::Tone;
@@ -35,6 +36,8 @@ pub(crate) enum Work {
     Plough,
     /// Spraying with a 24 m boom.
     Spray,
+    /// Ploughing six furrows of a field with stones in it.
+    Stony,
 }
 
 impl Work {
@@ -43,11 +46,51 @@ impl Work {
         match self {
             Self::Concrete => Self::Loam,
             Self::Loam => Self::Plough,
-            Self::Plough => Self::Spray,
+            Self::Plough => Self::Stony,
+            Self::Stony => Self::Spray,
             Self::Spray => Self::Concrete,
         }
     }
 }
+
+/// What holds the legs of the plough in the stony field.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Legs {
+    #[default]
+    Ram,
+    Spring,
+    Bolt,
+}
+
+impl Legs {
+    const fn next(self) -> Self {
+        match self {
+            Self::Ram => Self::Spring,
+            Self::Spring => Self::Bolt,
+            Self::Bolt => Self::Ram,
+        }
+    }
+
+    const fn guard(self) -> Guard {
+        match self {
+            Self::Ram => Guard::RAM,
+            Self::Spring => Guard::SPRING,
+            Self::Bolt => Guard::BOLT,
+        }
+    }
+
+    const fn name(self) -> &'static str {
+        match self {
+            Self::Ram => "oil rams on accumulators",
+            Self::Spring => "leaf springs",
+            Self::Bolt => "shear bolts",
+        }
+    }
+}
+
+/// What a key wears off the shares, m, and lets out of the accumulators.
+const WORN: f64 = 0.005;
+const LEAKED: f64 = 0.3;
 
 /// What the bench is built with, and what its drawbar runs came to.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -57,6 +100,9 @@ pub(crate) struct Yard {
     pub(crate) down: bool,
     /// Whether the plough's lift follows the pull on its links.
     draft: bool,
+    /// What holds the legs in the stony field, and what has been asked of the tractor since the last frame.
+    legs: Legs,
+    asks: Option<Asks>,
     /// The last whole run's pull at [`COMPARED`], over its weight: on concrete and on loam, at each pressure.
     runs: [[Option<f64>; 2]; 2],
 }
@@ -79,6 +125,7 @@ impl Yard {
                 s.stop();
                 Farm::Sprayer(Box::new(s))
             }
+            Work::Stony => Farm::Plough(Box::new(Scene::stony(&LANE, Some(self.bar()), self.legs.guard())?)),
         })
     }
 
@@ -91,6 +138,11 @@ impl Yard {
             }
             Act::Ground if self.work == Work::Plough => {
                 self.draft = !self.draft;
+                return false;
+            }
+            Act::Ground if self.work == Work::Stony => self.legs = self.legs.next(),
+            Act::Puncture | Act::Wear => {
+                self.asks = Some(if act == Act::Wear { Asks::Wear(Meters::new(WORN)) } else { Asks::Leak(LEAKED) });
                 return false;
             }
             Act::Deflate => self.down = true,
@@ -165,6 +217,9 @@ impl Farm {
                 if on != yard.draft {
                     p.follow(if yard.draft { Holds::Pull } else { Holds::Place });
                 }
+                if let Some(asks) = yard.asks.take() {
+                    p.ask(asks);
+                }
                 let _ = p.frame();
                 false
             }
@@ -229,7 +284,10 @@ impl Farm {
                 out
             }
             Self::Plough(p) => {
-                let mut out = vec![(format!("bench 4, ploughing six furrows, tyres at {bar:.1} bar"), Tone::Plain)];
+                let stony = yard.work == Work::Stony;
+                let field = if stony { " of a stony field" } else { "" };
+                let mut out =
+                    vec![(format!("bench 4, ploughing six furrows{field}, tyres at {bar:.1} bar"), Tone::Plain)];
                 let readings = p.readings();
                 let Some(r) = readings.first() else { return out };
                 let four = |xs: &[f64]| <[f64; 4]>::try_from(xs).unwrap_or_default();
@@ -239,7 +297,10 @@ impl Farm {
                     format!("{state} at {:.1} km/h, {:.1} kN of draft", 3.6 * r.speed, r.draft / 1e3),
                     if r.working { Tone::Good } else { Tone::Plain },
                 ));
-                let clay = (CLAY[0]..CLAY[1]).contains(&r.plough.x);
+                if stony {
+                    out.extend(legs(yard.legs, r));
+                }
+                let clay = !stony && (CLAY[0]..CLAY[1]).contains(&r.plough.x);
                 let on = if clay { "in the clay" } else { "in loam" };
                 let lift = match r.pull.1 {
                     Some(set) => format!("draft control, set to {:.0} kN", set / 1e3),
@@ -312,6 +373,25 @@ fn spraying(s: &Sprayer) -> Vec<(String, Tone)> {
         out.push(("a tip has folded back".to_owned(), Tone::Bad));
     }
     out
+}
+
+/// How the plough's legs and shares stand.
+fn legs(held: Legs, r: &Reading) -> [(String, Tone); 2] {
+    let trips: u32 = r.legs.iter().map(|l| l.trips).sum();
+    let each: Vec<String> = r
+        .legs
+        .iter()
+        .map(|l| if l.snapped { "snapped".to_owned() } else { format!("{:.0}", l.swung.to_degrees().abs()) })
+        .collect();
+    let off = r.legs.iter().any(|l| l.snapped || l.swung > 0.1);
+    let worn = format!("shares worn {:.1} mm", 1e3 * r.worn);
+    [
+        (
+            format!("legs held by {}: {} degrees up, {trips} times off", held.name(), each.join(" ")),
+            if off { Tone::Bad } else { Tone::Good },
+        ),
+        (worn, if r.worn > 0.006 { Tone::Bad } else { Tone::Plain }),
+    ]
 }
 
 /// Each tyre's load and depth: rear left, rear right, front left, front right.

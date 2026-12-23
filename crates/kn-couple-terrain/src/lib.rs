@@ -7,6 +7,7 @@
 //! sinks rigid-plastically on Bekker's curve and leaves its rut, the ground remembering its load; and a bucket hands its
 //! cuts to the terrain step as sorted commits, carries what the terrain took for it and pours it as parcels; and a
 //! ripper's shank or a plough's body breaks the ground it passes through and lays it back loose, in place or turned;
+//! the leg such a tool hangs on lets it over a stone and sets it again, or snaps its bolt ([`Leg`]);
 //! a hand shovel goes in along its own face, is levered up and lifted with what it cut ([`Shovel`]);
 //! its teeth or edge wear on the way and pull harder blunt ([`Teeth`]);
 //! and sheet piles, trench boxes and walls hold faces up and carry the soil's push ([`Shoring`]);
@@ -24,6 +25,7 @@ mod drainage;
 mod groundwater;
 mod hopper;
 mod landslide;
+mod leg;
 mod load;
 mod pad;
 mod rest;
@@ -44,6 +46,7 @@ pub use drainage::{Drainage, DrainageSaved, erodible};
 pub use groundwater::{Groundwater, Sump};
 pub use hopper::{Hopper, Outlet};
 pub use landslide::{Going, Landslide};
+pub use leg::Leg;
 pub use load::{BedLoad, Floor, Load};
 pub use pad::{Ground, Pad};
 pub use rest::Rest;

@@ -28012,3 +28012,62 @@ Three logs over trestles in the weather lab's wood, their saws drawn with their 
 - **`Landslide::snow`** is the landslide of §952 with the snow cover in the soil's place. It clears the cover off its squares, runs as `Debris` with the friction of small to middling avalanches in SLF's table (`Runs::SNOW`, 0.27 and 1,750 m/s²) at 300 kg/m³, and is laid down as loose snow that a plough can move.
 - **Weather lab bench 3** has two slopes over a road. On one the snow of two days lies and holds, on the other the same snow falls in ten hours and goes, with a parked car. `Y` snows it again.
 - **Left:** the powder cloud over a large avalanche and its blast; snow that the avalanche takes up on its way; a person caught in one.
+
+## 909. A share that wears loses its suction, and the plough rides out (`docs/catalogue/farm.md`, Plough bodies; `kn-couple-terrain`'s `tine`, `shoe`) (2026-12-23)
+
+**Context.** The catalogue asks that a worn point lose its suction and the plough ride out of the ground. Shares did not wear, and nothing about the plough's heels
+could have shown it: a landside's heel stood on the crumbs that the ground's 0.125 m cells keep along a furrow's side, where the share cuts part of a cell and the cell's one height
+is the mean of the cut and the uncut. The heels of C4's plough so carried 4 to 8 kN that they should not, and dragged 8 kN.
+
+**Decision.**
+- **The edge goes back.** `Tine` moves its lip along its face by what its `Teeth` have lost, so up too: 8.5 mm for 20 mm at a rake of 25°. Any tine with teeth does so.
+- **A heel runs on the floor its own share cut.** `Tine::floor` keeps the lip's way over its last metre, and `Shoe::follow` has the heel meet the ground no higher than that.
+- **A heel rides up as it slides.** The soil under a shoe has yielded to where it stands. One that slides along its furrow comes onto ground that has not, so over its own length it rises
+  to where the soil carries its load, as a rolling wheel does over its front arc (issue #127).
+- **The share.** 0.35 m wide with an edge 10 mm thick, 500 HBW, `K = 2 × 10⁻³` (`kn_wear::Edge`). It wears 0.04 mm/km in loam and 0.12 in sand at the test's draft, where P. Hrab and M. Müller
+  measured 100 to 128 g a hectare on sandy loam (*Res. Agr. Eng.* 59:147, 2013), 0.12 to 0.16 mm/km. Its edge blunts from 1 to 5 mm, and what bears on it pushes it up: J. M. Fielke found the cutting
+  edge alone to turn the soil's vertical force from pulling a tool in to lifting it out (PhD thesis, University of Adelaide, 1994).
+
+**Effect.** A plough of 80 kg with a new share sinks 18.5 mm for each metre it is drawn, 17.6 by hand. With 20 mm off its share it rises 3.6 mm a metre, 3.5 by hand. A mounted plough of 250 kg a furrow stays at its depth in
+loam on such shares, because its weight presses its heels in. It pulls 4 to 10 % harder, and its lift has a third of the load. C4's plough now settles at 200 mm, all of it on the lift. Without the drag of its heels its tractor gets 92 % of
+its axles' power to the plough, as on concrete: see what is left. The clay band no longer stops it on position control. It takes all of the clay's 67 kN, where draft control keeps to 33.
+
+**Left.** The heel iron and the landside do not wear. On ground pressed harder than a tyre presses, the tyre leaves no rut and meets no motion resistance but its own rubber's, where ASABE D497 has 0.04 of the load more
+on any soil.
+
+**Tests.** `a_worn_share_loses_its_suction_and_the_plough_rides_out`, `a_heavy_plough_stays_in_on_worn_shares_and_pulls_harder`; `draft_control_eases_the_plough_through_clay` rewritten.
+
+## 980. What holds a plough's leg to its work (`kn_terrain_tool::Guard`; `docs/catalogue/farm.md`, Tine) (2026-12-23)
+
+**Decision.** A leg on a pin at its head, its point 0.75 m under it, against a stop, held by one of three things.
+- **A shear bolt**, `0.6 f_u A` a plane (EN 1993-1-8, Table 3.4): an M16 of grade 8.8 in double shear 0.17 m from the pin goes at 4,460 kgf at the point. Kverneland gives 4,500.
+- **A leaf spring** on a strut over the pin, or **an oil ram on a litre of nitrogen** at 165 bar, `p V^1.4 = const`. Both let the point go at 1,100 kgf, inside Kverneland's 640 to 1,400 for springs and 700 to 1,800 for rams (*Auto-reset* and *Shearbolt*
+  ploughs, 2012). The torque is the strut's push times how much a radian shortens it, so it falls as the strut comes nearer to pointing at the pin: at 0.8 rad to under 0.6 of the release. The eyes' places are chosen.
+- An accumulator that has lost a quarter of its gas lets go at a quarter less.
+
+**Left.** Where a reset leg is at the top of its swing it has no shear bolt behind it. All six rams have accumulators of their own.
+
+**Test.** `a_leg_is_held_as_its_makers_say`.
+
+## 981. The leg in the world (`kn_couple_terrain::Leg`) (2026-12-23)
+
+**Decision.** The leg is a body on a hinge with stops at its work and 0.9 rad up. A strut's torque is the hinge's drive, with 700 N·m·s/rad for its rubbing (an estimate); a bolt is a stiff row on the hinge, capped at what it breaks at, and
+in two once a step has asked for all of it. A bolt in two leaves the leg trailing until `Leg::mend`.
+
+**Test.** `a_leg_goes_over_a_stone_at_its_release_and_sets_itself_again`: the drive's greatest push over a fixed block, within 5 % of moments about the pin.
+
+## 982. A plough whose bodies stand on such legs, and stones it meets (`kn-stress`'s `traction/plough`, `Boulders::feel`) (2026-12-23)
+
+**Decision.**
+- **The plough.** `Scene::stony` and `Fitted::guard` hang C4's six bodies from their beam on legs of 110 kg. C4 itself keeps its bodies fast to the frame: it is a budget's bench.
+- **What meets a stone** is a share, a mouldboard and a leg as three plates, swept back 46° toward the side the slice goes to, the 40 to 45° of general purpose bodies and a little over. With plates square across the furrow a stone was pushed along in front of a
+  body for tens of metres and held the plough 2 cm up.
+- **A stone is met by the tool.** A lip that breaks the ground as it goes would be a cell into a stone before the ground over it lay open, so `Boulders::feel` takes where each lip will be a cell on, and a stone that reaches over it there is dug free then.
+- **A face stands steeper as it pitches nose down**, so a tine's rake is read from the ground, not from its body.
+
+**Effect.** In a till with a hundredth of its volume in stones of 0.2 to 0.45 m, one leg in six goes at a stone some 10 m into the field. On rams it is back at once and the plough is at its depth some metres on. On bolts it trails at 35 to 45° and the
+other five plough on. The traction lab's bench 4 has it (Tab), with a key for each of what holds the legs, a leak and worn shares.
+
+**Rejected.** Letting stones load the soil's own row on the share: a stone's push has a place and a direction that the leg swings by.
+
+**Test.** `a_plough_goes_on_through_stones_its_legs_let_it_over`.

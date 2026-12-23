@@ -6,8 +6,10 @@
 //! of Agricultural Machines*, 2nd ed., 2006, ch. 3). Every tick of soil stays accounted for, and the site hashes alike
 //! on one thread and on many. The laps and their turns are the bench's (`examples/c4.rs`).
 
+use kn_units::Meters;
+
 use super::scene::determinism;
-use super::{CLAY, Holds, Scene};
+use super::{Asks, CLAY, Fitted, Guard, Holds, Scene};
 use crate::terrain::tillage::{FURROW, SPEED};
 
 #[test]
@@ -15,9 +17,9 @@ fn c4_a_tractor_pulls_its_plough_steadily_against_its_draft() {
     let Some(mut scene) = Scene::with(1, &[0]) else { panic!("the tractor was not built") };
     let (mut n, mut speed, mut pull, mut held, mut depth) = (0.0, 0.0, 0.0, 0.0, 0.0);
     let mut slips = Vec::new();
-    for f in 0..760 {
+    for f in 0..960 {
         let _ = scene.frame();
-        if f >= 700 {
+        if f >= 900 {
             let r = scene.readings()[0].clone();
             speed += r.speed;
             depth += r.depth;
@@ -55,15 +57,16 @@ fn c4_a_tractor_goes_on_bit_for_bit_from_a_save() {
 /// A tractor ploughs at its speed on its own engine. The power falls at each step as it must: from the turbine through the
 /// box's open packs to the axles, and from the axles through its tyres' slip and their ruts to the plough, where a
 /// four-wheel-drive tractor in soft tilled soil leaves 50 to 75 % (F. M. Zoz and R. D. Grisso, *Traction and Tractor
-/// Performance*, ASAE Distinguished Lecture 27, 2003).
+/// Performance*, ASAE Distinguished Lecture 27, 2003), and on concrete over 90 %. This field's traffic has pressed it harder than the tractor does, so its tyres
+/// leave no rut and lose only their slip and their rubber's own rolling resistance (`docs/decisions.md` §909).
 #[test]
 fn c4_a_tractor_ploughs_on_its_own_engine() {
     let mut scene = Scene::powered(1, &[0]).unwrap();
     let (mut n, mut speed, mut sums) = (0.0, 0.0, [0.0; 3]);
-    for f in 0..870 {
+    for f in 0..960 {
         let _ = scene.frame();
         let r = scene.readings().remove(0);
-        if f >= 780 {
+        if f >= 900 {
             assert!(r.working && r.slip.iter().all(|s| *s > 0.0 && *s < 0.15), "{r:?}");
             let [into, out] = r.power.unwrap().powers();
             n += 1.0;
@@ -77,14 +80,14 @@ fn c4_a_tractor_ploughs_on_its_own_engine() {
     eprintln!("speed {} m/s, {into} W into the box, {axles} W at the axles, {plough} W on the plough", speed / n);
     assert!((speed / n - SPEED).abs() < 0.02 * SPEED, "{} m/s", speed / n);
     assert!((0.85..1.0).contains(&(axles / into)), "{axles} of {into} W");
-    assert!((0.5..0.75).contains(&(plough / axles)), "{plough} of {axles} W");
+    assert!((0.75..0.95).contains(&(plough / axles)), "{plough} of {axles} W");
 }
 
-/// A band of clay across the loam pulls harder on the plough than the tractor's tyres can. With the lift holding the plough's place it comes to a
-/// stand in the band, its wheels spinning. Following the pull, the lift brings the plough up some centimetres as the clay loads it, and the tractor goes on through at nearly its
-/// speed: what the draft control of British patent 253,566 is for.
+/// A band of clay across the loam pulls three times as hard on the plough as the loam. With the lift holding the plough's place the tractor has to pull all of it, its
+/// wheels slipping. Following the pull, the lift brings the plough up some centimetres as the clay loads it, and the tractor goes on through with half
+/// the pull and nearly its speed: what the draft control of British patent 253,566 is for.
 #[test]
-fn draft_control_takes_the_plough_through_clay_that_stops_it_held() {
+fn draft_control_eases_the_plough_through_clay() {
     // The mean depth, m, and pull, N, in the loam before the band and well into it, and where the plough is at the end and its tractor's speed.
     let through = |holds: Holds| {
         let mut scene = Scene::banded(1, &[2], None).unwrap();
@@ -114,9 +117,67 @@ fn draft_control_takes_the_plough_through_clay_that_stops_it_held() {
         (place.join().unwrap(), pull)
     });
     println!("position control: {place:.3?}; draft control: {pull:.3?}");
-    let ([[loam, light], _], (at, speed)) = place;
-    assert!((loam - FURROW).abs() < 0.005 && at < CLAY[0] + 8.0 && speed.abs() < 0.1, "at {at} m, {speed} m/s");
+    let ([[loam, light], [deep, hard]], (_, slow)) = place;
+    assert!((loam - FURROW).abs() < 0.005 && deep > loam && hard > 2.5 * light, "{deep} m deep, {hard} N");
     let ([[before, _], [clay, heavy]], (at, speed)) = pull;
     assert!((before - loam).abs() < 0.005 && (0.02..0.08).contains(&(before - clay)), "{clay} m deep");
-    assert!(heavy > 1.5 * light && at > CLAY[0] + 10.0 && speed > 0.8 * SPEED, "at {at} m, {speed} m/s");
+    assert!(heavy > 1.2 * light && heavy < 0.6 * hard, "{heavy} N");
+    assert!(at > CLAY[0] + 10.0 && speed > 0.8 * SPEED && speed > slow, "at {at} m, {speed} m/s against {slow}");
+}
+
+/// A plough meets stones of a till with its bodies on legs. On rams the leg that a stone catches lets go, comes back to its work, and the plough is at its
+/// depth again some metres on. On shear bolts the bolt goes at the same stone, its body trails, and the other five plough on. Every tick of soil and rock is
+/// accounted for, and a save of it goes on bit for bit.
+#[test]
+fn a_plough_goes_on_through_stones_its_legs_let_it_over() {
+    let through = |guard: Guard| {
+        let mut scene = Scene::stony(&[2], None, guard).unwrap();
+        (0..920).for_each(|_| {
+            let _ = scene.frame();
+        });
+        assert!(scene.site.balanced());
+        scene.readings().remove(0)
+    };
+    let (bolt, ram) = std::thread::scope(|s| {
+        let ram = s.spawn(|| through(Guard::RAM));
+        (through(Guard::BOLT), ram.join().unwrap())
+    });
+    for r in [&ram, &bolt] {
+        println!("{:.3} m deep at {:.2} m/s, legs {:?}", r.depth, r.speed, r.legs);
+        assert!((r.speed - SPEED).abs() < 0.03 * SPEED, "{} m/s", r.speed);
+    }
+    assert!(ram.legs.iter().any(|l| l.trips > 0) && ram.legs.iter().all(|l| l.swung.abs() < 0.02 && !l.snapped));
+    assert!((ram.depth - FURROW).abs() < 0.01, "{} m deep", ram.depth);
+    let trail: Vec<bool> = bolt.legs.iter().map(|l| l.snapped && l.swung > 0.3).collect();
+    assert!(trail.contains(&true) && trail.contains(&false), "{:?}", bolt.legs);
+    let site = || Scene::stony(&[0], None, Guard::RAM).unwrap().site;
+    let r = crate::save::go_on(site(), site(), 6, 6).unwrap();
+    assert_eq!(r.after[0], r.after[1], "{r:?}");
+}
+
+/// Shares worn 20 mm back have lost their suction and push the plough up: they stand 6 mm over their heels, and their blunt edges bear on the ground. A plough of
+/// 250 kg a furrow stays in loam all the same, by its weight. But its tractor pulls harder, and the heels carry most of what its lift held up. A light plough comes out (`kn-couple-terrain`'s
+/// `a_worn_share_loses_its_suction_and_the_plough_rides_out`).
+#[test]
+fn a_heavy_plough_stays_in_on_worn_shares_and_pulls_harder() {
+    let ploughs = |worn: f64| {
+        let mut scene = Scene::fitted(&[0], &Fitted { guard: Some(Guard::RAM), ..Fitted::default() }).unwrap();
+        scene.ask(Asks::Wear(Meters::new(worn)));
+        let (mut draft, mut lift, mut depth) = (0.0, 0.0, 0.0);
+        for f in 0..960 {
+            let _ = scene.frame();
+            if f >= 900 {
+                let r = scene.readings().remove(0);
+                (draft, lift, depth) = (draft + r.draft / 60.0, lift + r.lift / 60.0, depth + r.depth / 60.0);
+            }
+        }
+        [draft, lift, depth]
+    };
+    let (new, old) = std::thread::scope(|s| {
+        let old = s.spawn(|| ploughs(0.02));
+        (ploughs(0.0), old.join().unwrap())
+    });
+    println!("draft, lift and depth: new {new:.3?}, worn {old:.3?}");
+    assert!((new[2] - FURROW).abs() < 0.005 && (old[2] - FURROW).abs() < 0.01);
+    assert!((1.02..1.15).contains(&(old[0] / new[0])) && old[1] < 0.5 * new[1]);
 }

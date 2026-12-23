@@ -46,6 +46,11 @@ impl Edge {
         Meters::new(depth)
     }
 
+    /// Takes `depth` more off it at once: an edge as it comes back from so much work.
+    pub fn lose(&mut self, depth: Meters) {
+        self.worn += depth.value().max(0.0);
+    }
+
     /// Fits a new edge or tooth of the same kind: a service insert swapped.
     pub fn renew(&mut self) {
         self.worn = 0.0;

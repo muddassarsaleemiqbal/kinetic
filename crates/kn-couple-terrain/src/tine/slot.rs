@@ -45,6 +45,10 @@ const STILL: f64 = 1e-6;
 /// rest (`terrain.md` §4.3), and the lip far enough on not to cut what it laid.
 const REST: f64 = 1.0;
 
+/// How far back a tine knows the floor it cut, and how closely, m.
+const TRAIL: f64 = 1.0;
+const PACE: f64 = 0.01;
+
 /// Where a tine lays the ground it broke.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Throw {
@@ -92,6 +96,9 @@ pub struct Tine {
     /// Its mouldboard's rust and the soil stuck to it, where it is a plough's.
     #[serde(default)]
     board: Board,
+    /// Where its lip has been over the last [`TRAIL`], every [`PACE`] of the way, world.
+    #[serde(default)]
+    trail: Vec<DVec3>,
 }
 
 impl Tine {
@@ -125,6 +132,7 @@ impl Tine {
             teeth: None,
             stirs: None,
             board: Board::default(),
+            trail: Vec::new(),
         })
     }
 
@@ -153,8 +161,15 @@ impl Tine {
     }
 
     /// Fits it with `teeth`, or with an edge that never blunts for `None` (as built).
-    pub const fn set_teeth(&mut self, teeth: Option<Teeth>) {
+    pub fn set_teeth(&mut self, teeth: Option<Teeth>) {
         self.teeth = teeth;
+        self.worn();
+    }
+
+    /// Has its row hold it where its lip has worn back to.
+    fn worn(&mut self) {
+        let [a, b] = self.lip();
+        self.cutter.move_to((a + b) * 0.5);
     }
 
     /// Its teeth, where it has some that wear.
@@ -202,12 +217,23 @@ impl Tine {
 
     fn ends_now(&self, world: &World) -> Option<[DVec3; 2]> {
         let pose = world.pose(self.body)?;
-        Some([pose.transform_point(self.ends[0]), pose.transform_point(self.ends[1])])
+        Some(self.lip().map(|p| pose.transform_point(p)))
+    }
+
+    /// Its lip's ends now, in the body's frame: a worn edge has gone back along its face by the depth it has lost, and so up too.
+    fn lip(&self) -> [DVec3; 2] {
+        let worn = self.teeth.map_or(0.0, |t| t.edge.worn().value());
+        let (s, c) = (libm::sin(self.rake.value()), libm::cos(self.rake.value()));
+        let back = (DVec3::Y * s - forward(self.ends) * c) * worn;
+        self.ends.map(|p| p + back)
     }
 
     /// Phase 1: sets the tine's row for the coming step from the soil's failure load on it, and notes where its lip
     /// is. False where the world refused the row.
     pub fn prepare(&mut self, world: &mut World, ground: &Ground) -> bool {
+        if self.teeth.is_some() {
+            self.worn();
+        }
         let found = self.force(world, ground);
         self.before = self.ends_now(world);
         let ahead = self.before.map_or(DVec3::X, forward);
@@ -222,7 +248,8 @@ impl Tine {
         }
         let [a, b] = self.ends_now(world)?;
         let (v, w) = world.velocity(self.body)?;
-        let centre = world.pose(self.body)?.position;
+        let pose = world.pose(self.body)?;
+        let centre = pose.position;
         let mid = (a + b) * 0.5;
         let speed = (v + w.cross(mid - centre)).dot(forward([a, b]));
         if speed.is_nan() || (speed < STILL && self.stirs.is_none()) {
@@ -250,8 +277,10 @@ impl Tine {
         if depth.is_nan() {
             return None;
         }
+        // Pitched nose down, its face stands steeper to the ground.
+        let nose = (pose.rotation * forward(self.ends)).y.clamp(-1.0, 1.0);
         let tool = Tool {
-            rake: self.rake,
+            rake: Radians::new(self.rake.value() - libm::asin(nose)),
             depth: Meters::new(depth),
             width: Meters::new((b - a).length()),
             crescents: true,
@@ -290,6 +319,7 @@ impl Tine {
         let mut out = self.rested(world.settings().step.value());
         out.extend(self.lay_back());
         if let (Some(from), Some(to)) = (self.before.take(), self.ends_now(world)) {
+            self.goes_on((to[0] + to[1]) * 0.5);
             let flat = |p: DVec3| [Meters::new(p.x), Meters::new(p.z)];
             let lip = whole(0.5 * (to[0].y + to[1].y) / UNIT.value());
             let depth = |at: CellIndex| ground.solid_units(CellPos::new(at.x, at.z)) - lip;
@@ -316,6 +346,24 @@ impl Tine {
                 Commit { body: self.id, sub: self.sub, edit }
             })
             .collect()
+    }
+
+    /// Notes that its lip is at `at`.
+    fn goes_on(&mut self, at: DVec3) {
+        if self.trail.last().is_none_or(|p| (at - *p).length() >= PACE) {
+            self.trail.push(at);
+            let old = self.trail.iter().take_while(|p| (at - **p).length() > TRAIL).count();
+            self.trail.drain(..old);
+        }
+    }
+
+    /// The height of the floor its lip cut nearest to `at`, within the metre behind it: what a landside's heel in its furrow runs on. None where it has
+    /// been nowhere nearer than its own width.
+    #[must_use]
+    pub fn floor(&self, at: DVec3) -> Option<Meters> {
+        let off = |p: &DVec3| libm::hypot(p.x - at.x, p.z - at.z);
+        let nearest = self.trail.iter().min_by(|a, b| off(a).total_cmp(&off(b)))?;
+        (off(nearest) < (self.ends[1] - self.ends[0]).length()).then_some(Meters::new(nearest.y))
     }
 
     /// A step of `dt` seconds passes over the soil laid down: the cells whose soil has lain for [`REST`] are ground.
@@ -376,6 +424,7 @@ impl Tine {
     /// nothing. False where the world refused the row.
     pub fn raise(&mut self, world: &mut World) -> bool {
         self.before = None;
+        self.trail.clear();
         // A pass ends: the next one, over ground this one broke, is a stroke of its own.
         self.stroke = Stroke::new(CELL);
         let ahead = self.ends_now(world).map_or(DVec3::X, forward);
