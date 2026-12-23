@@ -38,6 +38,24 @@ fn wr_02_three_year_old_brake_fluid_boils_on_a_long_descent() {
     assert!((skipped.superheat(celsius(175.0)).value() - 20.0).abs() < 1e-6);
 }
 
+/// Twelve years in Kuwait's air, 28 °C (3.78 kPa) and 33 %, bring a fluid to 1.9 % (surveyed: 2.05 % on average, 1 to 3.5 %); one year in the
+/// tropics, 27 °C (3.57 kPa) and 85 %, to 4.86 (1 − e^(−1.81)) = 4.06 %, past its wet point, where temperate air takes three; and a year at −20 °C to 0.3 %.
+#[test]
+fn damp_heat_wets_brake_fluid_and_a_desert_does_not() {
+    let after = |years: f64, humidity: f64, kilopascals: f64| {
+        let mut f = BrakeFluid::fresh(Grade::Dot4);
+        f.soak_in(Seconds::new(years * YEAR), humidity, Pascals::new(1e3 * kilopascals));
+        100.0 * f.water
+    };
+    let [kuwait, tropics, frost] = [after(12.0, 0.33, 3.78), after(1.0, 0.85, 3.57), after(1.0, 0.8, 0.125)];
+    println!("{kuwait:.2} %, {tropics:.2} %, {frost:.2} %");
+    assert!((kuwait - 1.886).abs() < 0.01 && (tropics - 4.06).abs() < 0.03 && frost < 0.35);
+    // Dry air takes water back out of it.
+    let mut wet = BrakeFluid { water: 0.037, ..BrakeFluid::fresh(Grade::Dot4) };
+    wet.soak_in(Seconds::new(YEAR), 0.33, Pascals::new(3_780.0));
+    assert!(wet.water < 0.022);
+}
+
 /// A hose laid over a frame's edge, pressed on it with 20 N and shaken 2 mm to and fro thirty times a second, slides 432 m an hour and
 /// loses `10⁻¹² · 20 · 432 / 10⁻⁴` = 0.0864 mm of cover: its wire shows after 17.4 h, and then a tenth as fast it frays, holding
 /// less by the wire that is gone, until its own working pressure splits it.

@@ -154,6 +154,11 @@ fn reached(storm: &Storm) -> Vec<String> {
             stood.rust.0.value() * 1e6,
             stood.rust.1.value() * 1e6,
         ));
+        out.push(format!(
+            "their brake fluid holds {:.2} % water at most and boils at {:.0} °C",
+            100.0 * stood.brakes.0,
+            stood.brakes.1.to_celsius()
+        ));
         if let Some((cold, hot)) = stood.roof {
             out.push(format!("roofs from {:.0} to {:.0} °C", cold.to_celsius(), hot.to_celsius()));
         }

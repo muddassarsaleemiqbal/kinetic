@@ -26,6 +26,9 @@ fn a_shed_rusts_its_panel_as_iso_9224_has_it() {
     assert!(open >= shed, "{open:e} m in the open, {shed:e} in the shed");
     let (cold, hot) = stood.roof.unwrap();
     assert!(hot.value() > cold.value() + 20.0, "a roof from {cold:?} to {hot:?}");
+    // Five days of temperate air bring brake fluid some 0.047 % of water; these days' own damp and heat about that.
+    println!("brake fluid {:.4} % water, boils at {:.1} °C", 100.0 * stood.brakes.0, stood.brakes.1.to_celsius());
+    assert!((1e-4..2e-3).contains(&stood.brakes.0) && stood.brakes.1.to_celsius() < 230.0);
     assert!(stood.fade > 0.0 && stood.cars == (1, 2));
 }
 

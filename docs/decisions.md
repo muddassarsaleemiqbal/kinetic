@@ -27688,3 +27688,12 @@ engine's power to move air that cannot get through. That is what a blocked radia
 camera yet), no oil or EGR cooler putting heat straight into the water, and no gasket blowing gas into it, though the
 engine already gives that number and the circuit takes it. The machine stands still, so the core has only what its fan
 draws: no ram air.
+
+## 942. Brake fluid takes up water by the air's damp and heat, not by the clock alone (`BrakeFluid::soak_in`) (2026-12-23)
+
+§354's fluid tends to 4 % water with one time constant, wherever the car stands.
+
+- **What drives it** is the difference of vapour pressure across the hoses' rubber: `φ p_sat` in the air, and inside what the fluid gives off, taken as proportional to its water. So it tends to `4 % φ / 0.7` at a rate proportional to `p_sat`. In temperate air (15 °C, 70 %, **chosen** as the climate the 3.7 % in three years is quoted for) it is §354's own law, and every old number stands.
+- **Checked** against a survey that had no part in it: Kuwait's cars (PAAET, fluid never changed), in air at 30 to 36 %, held 2.05 % on average after 7 to 17 years; the law gives 1.9 %. In the tropics a year does what three do in temperate air.
+- **Used** by the weather scene's parked cars, in the hour's own air; the lab's panel gives the wettest and what it boils at. The truck's three-year-old fluid keeps `soak`.
+- **Left out:** the rubber's permeability changing with its own temperature, the hoses warmer than the air behind hot brakes, the reservoir's vent, and hoses standing in salt water (the US Army's tests found 6 to 12 % in weeks, AD-748083).
