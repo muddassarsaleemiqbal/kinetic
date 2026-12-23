@@ -31151,3 +31151,12 @@ has a residual above tolerance and is unaffected, since the test is the same res
 **What it cures.** Seeds 2000274 and 2000342, the two circuit faults on the list of what is left before the speed
 work, and it keeps 300034 and 300058 green. A step that used to be reported unconverged took short steps
 (`substep_unconverged`) for nothing, so a few scenes may run their networks in fewer substeps than before.
+## 1100. The tank wagons drawn, with the diesel's own surface in them (`left-before-speed.md` P7's second finding; `kn_stress::machines::wagon`) (2026-12-23)
+
+**Context.** §1099's walk found bench 5's two tank wagons showing nothing: the solver was rolling two half-full 95 m³ barrels, one bare and one with three baffles, braking them at a set rate and pushing the wagons back with up to 56 kN of slosh, and the bench drew two wheels on a slab.
+
+**Decision.** Each wagon is drawn as its barrel lying along the track on its chassis, with a wheelset at each end turning at the speed that wagon still has and a mark to see it turn by, and the three baffles standing across the second barrel. The diesel is drawn as its own free surface, which is what `kn_storage::tank` holds: a thin plate on the plane `n · p = d` the solver keeps, leaning as that plane leans. So the bare barrel's surface swings and goes on swinging after the brake is off, and the baffled one's hardly moves, which is the whole point of the bench. A plate keeps its size whatever the liquid does, so only its place and its lean move, as the works test asks.
+
+**Rejected.** Drawing the diesel as a filled slab under the surface: the slab would have to be a fixed size to pass the works test, and a fixed slab turned about its own middle hangs out through the bottom of the barrel as soon as the surface leans. The surface itself is both honest and the thing a person watches.
+
+**Left.** The barrel is drawn solid, so the surface is seen through it as a line on the barrel rather than as liquid inside a cutaway; the cutaways PLAN §14.2 asks for come with Phase 2's drawing work. The wagons stand still on the bench and show their speed in their wheels, as the other benches do.

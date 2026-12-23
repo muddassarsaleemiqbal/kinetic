@@ -29,6 +29,7 @@ mod helped;
 mod mowing;
 mod saw;
 mod turbine;
+mod wagons;
 mod water;
 
 /// How far behind the row they stand, and how high a crank or a shaft lies, m.
@@ -120,7 +121,8 @@ pub(crate) fn works(lab: &Lab, speed: f64) -> Vec<Bit> {
                 electric(&mut out, x, 1.0, turns.of(k));
             }
         }
-        Rig::Split(_) | Rig::Wagons(_) => {
+        Rig::Wagons(p) => wagons::show(&mut out, p),
+        Rig::Split(_) => {
             for k in 0..turns.dials.len() {
                 let x = f64::from(crate::look::place(k, turns.dials.len()));
                 wheel(&mut out, DVec3::new(x, LIES + 0.2, BEHIND), 0.46, turns.of(k));
