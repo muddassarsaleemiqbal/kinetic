@@ -58,6 +58,7 @@ pub mod loader;
 pub mod mounted;
 pub mod mower;
 pub mod mowing;
+pub mod petrol;
 pub mod plumbed;
 
 pub mod night;

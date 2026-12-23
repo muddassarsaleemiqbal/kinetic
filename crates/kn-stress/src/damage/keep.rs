@@ -100,7 +100,7 @@ mod tests {
         let mut scene = Scene::new();
         let world = scene.world_mut();
         let line = Structure::new(world, 1, DVec3::ZERO);
-        let car = PileUp::single(world, 25.0, 2.0);
+        let car = PileUp::single(world, 25.0, 2.0, None);
         let cranes = Cranes::new(world, (1, 3), DVec3::X * -600.0);
         let fleet = Fleet::new(world, (2, 4), DVec3::X * -2000.0);
         let fires = Fires::new(world, (1, 1), DVec3::X * 600.0);

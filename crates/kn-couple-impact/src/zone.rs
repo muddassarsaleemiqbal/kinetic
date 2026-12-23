@@ -13,6 +13,10 @@
 //! 240 Hz (IMP-08). The row reads the tip where the body has it, and once it leaves the barrier it is as short as it is
 //! folded.
 //!
+//! **The first fold** of each tube takes more than the rest to start (§3.1, [`Stage::peak`]): its force begins at `P_max` and falls evenly
+//! through that fold to as far under the mean, so that the fold takes the mean's work. A fold is shorter than a car at speed goes in a step, so
+//! the row's cap is the mean over the way the step will go.
+//!
 //! **Struck at an angle** (§3.1, [`Zone::along`]). A zone given its tubes' line meets a barrier `θ` off square with its tip
 //! sliding along it, so by the work it does the barrier's push `N` folds the tubes at `N = P / cos θ`, `δ / cos θ` of tube
 //! for `δ` of the barrier's normal; and it bends them at each stage's root, `l` behind the tip, by `N l sin θ`. Whichever
@@ -43,14 +47,58 @@ pub struct Stage {
     pub length: Meters,
     /// Its flow stress, `½ (f_y + f_u)`.
     pub flow: Pascals,
+    /// What starts its first fold, over the mean force it folds at: [`Stage::PLAIN`], [`Stage::BEADED`], or 1 for one that has begun to fold.
+    pub peak: f64,
+    /// How many such tubes fold side by side.
+    pub side_by_side: f64,
 }
 
 impl Stage {
+    /// The first fold's peak in a plain tube, `P_max / P_m` (Abramowicz and Jones 1984), and in one with beads pressed in it to start it.
+    pub const PLAIN: f64 = 1.65;
+    /// See [`Stage::PLAIN`].
+    pub const BEADED: f64 = 1.15;
+
+    /// One tube of `length` in steel of flow stress `flow`, its first fold at the mean force.
+    #[must_use]
+    pub const fn new(tube: Tube, length: Meters, flow: Pascals) -> Self {
+        Self { tube, length, flow, peak: 1.0, side_by_side: 1.0 }
+    }
+
+    /// The work it takes to fold it by `to`, m, over its mean force.
+    fn folds(&self, to: f64) -> f64 {
+        let first = self.tube.stroke(self.tube.fold() * 2.0).value().min(self.stroke());
+        let x = to.min(first);
+        to + if first > 0.0 { (self.peak - 1.0) * x * (1.0 - x / first) } else { 0.0 }
+    }
+
+    /// Its mean force folded at `speed`, all its tubes', N.
+    fn bears(&self, speed: f64, rate: RateLaw) -> f64 {
+        self.side_by_side * self.tube.dynamic_force(self.flow, MetersPerSecond::new(speed.max(0.0)), rate).value()
+    }
+
     /// The stroke it folds before it is solid (`kn-impact`'s `0.73 L` or `0.75 L`).
     #[must_use]
     pub fn stroke(&self) -> f64 {
         self.tube.stroke(self.length).value()
     }
+}
+
+/// What `stages`, one behind another and folded `crushed` m, bear folded on at `speed`, m/s: the mean over the next `run` m, or what is left
+/// of them; each at its mean force strengthened by the rate, its first fold as [`Stage::peak`] has it. Nothing once all are folded.
+pub(crate) fn row_of(stages: &[Stage], rate: RateLaw, crushed: f64, (speed, run): (f64, f64)) -> f64 {
+    let to = crushed + run.max(1e-6);
+    let (mut start, mut work, mut way) = (0.0, 0.0, 0.0);
+    for stage in stages {
+        let end = start + stage.stroke();
+        let (a, b) = (crushed.max(start), to.min(end));
+        if b > a {
+            work += stage.bears(speed, rate) * (stage.folds(b - start) - stage.folds(a - start));
+            way += b - a;
+        }
+        start = end;
+    }
+    if way > 0.0 { work / way } else { 0.0 }
 }
 
 /// A zone's tubes bent over at a stage's root.
@@ -151,22 +199,23 @@ impl Zone {
         self.bend.map(|b| Radians::new(b.turn))
     }
 
-    /// Sets the angle it meets `normal` at, and bends it where that takes less than folding it at closing speed `speed`.
-    fn lean(&mut self, world: &World, normal: DVec3, speed: f64) {
+    /// Sets the angle it meets `normal` at, and bends it where that takes less than folding it at closing speed `speed` over `run` m.
+    fn lean(&mut self, world: &World, normal: DVec3, (speed, run): (f64, f64)) {
         let (Some((line, modulus)), Some(pose)) = (self.line, world.pose(self.body)) else { return };
         if self.bend.is_some() {
             return;
         }
         self.square = (-(pose.rotation * line).dot(normal)).clamp(1e-3, 1.0);
         let from = libm::acos(self.square);
-        let (mut push, sine) = (self.force(speed) / self.square, libm::sin(from));
+        let (mut push, sine) = (self.force(speed, run) / self.square, libm::sin(from));
         if sine <= 0.0 || push <= 0.0 {
             return;
         }
         let mut arm = -self.crushed;
         for (stage, s) in self.stages.iter().enumerate() {
             arm += s.length.value();
-            let bends = s.tube.most_moment(s.flow, modulus).value() * self.hastened(s, speed) / (arm.max(1e-6) * sine);
+            let bends = s.side_by_side * s.tube.most_moment(s.flow, modulus).value() * self.hastened(s, speed)
+                / (arm.max(1e-6) * sine);
             if bends < push {
                 push = bends;
                 self.bend = Some(Bend { stage, arm, from, turn: 0.0 });
@@ -180,13 +229,14 @@ impl Zone {
         stage.tube.dynamic_force(stage.flow, s, self.rate).value() / stage.tube.mean_force(stage.flow).value()
     }
 
-    /// The barrier's push that gives it way at closing speed `speed`, and how far it can yet go back along its normal, m.
-    fn gives(&self, speed: f64) -> (f64, f64) {
+    /// The barrier's push that gives it way at closing speed `speed` over `run` m, and how far it can yet go back along its normal, m.
+    fn gives(&self, (speed, run): (f64, f64)) -> (f64, f64) {
         let bent = self.bend.and_then(|b| Some((b, self.stages.get(b.stage)?, self.line?.1)));
         let Some((bend, stage, modulus)) = bent else {
-            return (self.force(speed) / self.square, (self.stroke() - self.crushed).max(0.0) * self.square);
+            return (self.force(speed, run) / self.square, (self.stroke() - self.crushed).max(0.0) * self.square);
         };
-        let moment = stage.tube.folded_moment(stage.flow, modulus, Radians::new(bend.turn)).value();
+        let moment =
+            stage.side_by_side * stage.tube.folded_moment(stage.flow, modulus, Radians::new(bend.turn)).value();
         let arm = bend.arm * libm::sin(bend.from + bend.turn);
         (if bend.left() > 0.0 { moment * self.hastened(stage, speed) / arm } else { 0.0 }, bend.left())
     }
@@ -210,20 +260,10 @@ impl Zone {
         Some((pose.position + arm, v + w.cross(arm)))
     }
 
-    /// The crushing force at the depth folded and closing speed `speed`: the stage the depth is in, at its mean
-    /// force strengthened by the rate; 0 once all are folded.
+    /// The crushing force at closing speed `speed`, the mean over the next `run` m it folds; 0 once all are folded ([`row_of`]).
     #[must_use]
-    pub fn force(&self, speed: f64) -> f64 {
-        let mut start = 0.0;
-        for stage in &self.stages {
-            let end = start + stage.stroke();
-            if self.crushed < end {
-                let s = MetersPerSecond::new(speed.max(0.0));
-                return stage.tube.dynamic_force(stage.flow, s, self.rate).value();
-            }
-            start = end;
-        }
-        0.0
+    pub fn force(&self, speed: f64, run: f64) -> f64 {
+        row_of(&self.stages, self.rate, self.crushed, (speed, run))
     }
 
     /// Sets its crush row for the next step against `barrier`, adding it the first time.
@@ -236,7 +276,9 @@ impl Zone {
         let height = (tip - barrier.point).dot(barrier.normal);
         let closing = -velocity.dot(barrier.normal);
         self.before = closing;
-        self.lean(world, barrier.normal, closing);
+        // The way it will go into the barrier this step if nothing slows it.
+        let step = closing * world.settings().step.value();
+        self.lean(world, barrier.normal, (closing, step));
         if height > -self.pressed && self.last_force(world) == 0.0 {
             self.pressed = self.given();
         }
@@ -244,9 +286,9 @@ impl Zone {
         if self.bend.is_none() {
             self.crushed = self.crushed.max(self.pressed / self.square);
         }
-        (self.cap, self.left) = self.gives(closing);
+        (self.cap, self.left) = self.gives((closing, step - (height + self.pressed).max(0.0)));
         // In the step it arrives in, the tubes push only from when it touches.
-        let (gap, run) = (height + self.pressed, closing * world.settings().step.value());
+        let (gap, run) = (height + self.pressed, step);
         self.share = if gap > 0.0 && gap < run { 1.0 - gap / run } else { 1.0 };
         let kind = ExternalKind::Crush { gap, cap: self.cap * self.share, stroke: self.left };
         match self.row {

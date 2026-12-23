@@ -89,14 +89,15 @@ pub(super) fn stress(profile: &Profile, p: &Properties, load: &JointLoad, materi
     let mises = |sigma: f64, tau: f64| det::sqrt(sigma * sigma + 3.0 * tau * tau);
     let von_mises =
         mises(normal + warped, flanges).max(mises(normal, torsion)).max(mises(axial.abs(), shear + torsion));
+    let brittle = super::rankine(material, (axial, bending + warped), (torsion.max(flanges), shear + torsion));
     Stress {
         axial: Pascals::new(axial),
         bending: Pascals::new(bending),
         torsion: Pascals::new(torsion.max(flanges)),
         shear: Pascals::new(shear),
         von_mises: Pascals::new(von_mises),
-        utilisation: von_mises / material.ultimate_strength.value(),
-        yielded: von_mises > material.yield_strength.value(),
+        utilisation: brittle.unwrap_or(von_mises / material.ultimate_strength.value()),
+        yielded: brittle.is_none() && von_mises > material.yield_strength.value(),
     }
 }
 

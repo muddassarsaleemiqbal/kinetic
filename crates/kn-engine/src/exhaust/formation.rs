@@ -34,9 +34,6 @@ const NEEDS: f64 = 14.5;
 const RICH: f64 = 0.11;
 /// The exhaust temperature below which unburnt fuel shows as white smoke, K.
 pub const WHITE: f64 = 500.0;
-/// The water a kilogram of diesel fuel burns to, and one of petrol, kg: from their hydrogen, 13.1 and 13.6 % (light
-/// diesel is CH₁.₈ and petrol CH₁.₈₇: Heywood 2018, table D.4).
-pub const WATER: (f64, f64) = (1.17, 1.21);
 /// Oil mist carried with the blow-by, kg/kg.
 pub const OIL_MIST: f64 = 0.01;
 
@@ -48,6 +45,15 @@ pub fn soot_index(lambda: f64) -> f64 {
     SOOT_LEAN * (1.0 + SOOT_RISE * rich * rich / (l * l))
 }
 
+/// The same for a spark engine's, whose fuel has met its air before it burns: next to none until the mixture is so rich that some of it finds
+/// no oxygen at all, a seventh over (Heywood 2018, §11.5.1: a premixed flame soots past a carbon to oxygen ratio of about a half; its
+/// steepness and the little it makes otherwise are **estimates**).
+#[must_use]
+pub fn spark_soot_index(lambda: f64) -> f64 {
+    let rich = (0.85 - lambda).max(0.0) / 0.25;
+    1e-5 + 6e-3 * rich * rich
+}
+
 /// A flame's temperature, K, that burns its fuel with just the air it needs, from a charge at `fresh` K with the share `oxygen` of
 /// clean air's oxygen.
 #[must_use]
@@ -56,18 +62,18 @@ pub fn flame(fresh: f64, oxygen: f64) -> f64 {
     fresh + clean * (1.0 + NEEDS) / (1.0 + NEEDS / oxygen.clamp(0.05, 1.0))
 }
 
-/// NOx (as NO₂) per kilogram of a diesel's fuel: its unburned charge got to `fresh` K, `lambda` its air over what its fuel needs and
-/// `recirculated` the share of its charge that is exhaust, which has lost only the oxygen its own fuel took.
+/// NOx (as NO₂) per kilogram of a diesel's fuel: its unburned charge got to `fresh` K, `spent` the share of its charge that is
+/// exhaust with no air left in it. Its fuel meets just the air it needs, whatever `lambda` the whole charge has.
 #[must_use]
-pub fn nox_index(fresh: f64, lambda: f64, recirculated: f64) -> f64 {
-    let oxygen = 1.0 - recirculated.clamp(0.0, 1.0) / lambda.max(1.0);
+pub fn nox_index(fresh: f64, _lambda: f64, spent: f64) -> f64 {
+    let oxygen = 1.0 - spent.clamp(0.0, 1.0);
     NOX_BASE * det::exp((flame(fresh, oxygen) - 2700.0) / 214.0)
 }
 
 /// The same for a spark engine's, whose charge burns as it is mixed.
 #[must_use]
-pub fn spark_nox_index(fresh: f64, lambda: f64, recirculated: f64) -> f64 {
-    let share = (1.0 - recirculated.clamp(0.0, 1.0)) / lambda.max(1.0);
+pub fn spark_nox_index(fresh: f64, lambda: f64, spent: f64) -> f64 {
+    let share = (1.0 - spent.clamp(0.0, 1.0)) / lambda.max(1.0);
     let rich = (1.0 - lambda).max(0.0) / RICH;
     NOX_BASE * det::exp((flame(fresh, share) - 2700.0) / 214.0 - rich)
 }
@@ -81,6 +87,8 @@ pub struct Emissions {
     pub temperature: f64,
     /// Its oxygen mass fraction.
     pub oxygen: f64,
+    /// The air its engine burned over what its fuel needed: what an oxygen sensor reads.
+    pub lambda: f64,
     /// Soot.
     pub soot: f64,
     /// Unburnt fuel (hydrocarbons and CO, as fuel).

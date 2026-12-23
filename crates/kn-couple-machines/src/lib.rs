@@ -21,6 +21,7 @@
 //! - [`GearOil`]: a transmission's oil, heated by what its parts lose, thinning until its pump cannot hold its pressure.
 //! - [`Booster`]: a brake booster on the engine's vacuum, which goes hard once the engine has stopped.
 //! - [`ExhaustLine`]: a diesel's catalysts and soot filter on its machine, burnt clean on fuel from its own tank.
+//! - [`DefTank`]: the urea water its SCR catalyst is dosed with, which freezes, and without which its engine is held back.
 //! - [`EngineRoom`]: a diesel's cooling, oil, fuel, air filter and exhaust line together, carried by its machine.
 //! - [`lube`]: an engine's lubrication as a placed oil circuit, its gallery's pressure what the bearings run on.
 //!
@@ -37,6 +38,7 @@ pub mod carburettor;
 mod carried_tank;
 mod clutch;
 pub mod cooling;
+mod def_tank;
 mod drivetrain_link;
 mod engine_room;
 mod exhaust_line;
@@ -74,6 +76,7 @@ pub use carburettor::Carburettor;
 pub use carried_tank::CarriedTank;
 pub use clutch::{ClutchState, DryClutch, DryClutchSpec};
 pub use cooling::{Cooling, CoolingFaults, CoolingInputs, CoolingSpec, Ford};
+pub use def_tank::DefTank;
 pub use drivetrain_link::DrivelineLink;
 pub use engine_room::{EngineRoom, EngineWreck, Surroundings};
 pub use exhaust_line::ExhaustLine;

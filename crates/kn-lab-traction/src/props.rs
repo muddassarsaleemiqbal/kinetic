@@ -216,7 +216,8 @@ fn hot_box((at, journal, gone): (Pose, f64, bool)) -> Vec<Prop> {
         let scale = if seen { Vec3::new(radius, radius, long) } else { Vec3::ZERO };
         Placed::of(&at).scaled(scale)
     };
-    let mut out = vec![Prop { form: Form::Drum, rgb: [74, 72, 70], place: place(0.17, 0.2, true) }];
+    // Its outer end just inside the wagon's side, not in one plane with it.
+    let mut out = vec![Prop { form: Form::Drum, rgb: [74, 72, 70], place: place(0.17, 0.19, true) }];
     for ((rgb, from), to) in colours.into_iter().zip(next) {
         let seen = !gone && journal >= from && journal < to;
         out.push(Prop { form: Form::Drum, rgb, place: place(0.11, 0.3, seen) });

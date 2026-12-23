@@ -12,7 +12,7 @@
 //! struck past 0.2 m dices the side windows with the jolt. The cages dent but do not yet move the collider
 //! (`decisions.md` §423); every car keeps its crush rows.
 
-use kn_couple_impact::{Barrier, Intrusion, Pair, Stage, Zone};
+use kn_couple_impact::{Barrier, Built, Intrusion, Nose, Pair, Post, Stage, Zone};
 use kn_impact::{Cage, Character, Glazing, Kind, Panel, RateLaw, Tube};
 use kn_math::DVec3;
 use kn_net_core::{Domain, Network, Node, Settings};
@@ -47,8 +47,26 @@ const FRAME: f64 = 1.0 / 60.0;
 /// A square tube stage of side `side` and wall `wall`, mm, `length` m, flow stress 297.5 MPa.
 fn stage(side: f64, wall: f64, length: f64) -> Stage {
     let tube = Tube::Box { a: Meters::new(side / 1e3), b: Meters::new(side / 1e3), wall: Meters::new(wall / 1e3) };
-    Stage { tube, length: Meters::new(length), flow: Pascals::new(297.5e6) }
+    Stage::new(tube, Meters::new(length), Pascals::new(297.5e6))
 }
+
+/// A car's front from the bumper back: a crash box with beads that start its first fold, and the rail behind it.
+fn front(side_by_side: f64) -> Vec<Stage> {
+    let (tin, rail) = (stage(80.0, 2.0, 0.4), stage(100.0, 3.0, 0.7));
+    vec![Stage { peak: Stage::BEADED, side_by_side, ..tin }, Stage { peak: Stage::PLAIN, side_by_side, ..rail }]
+}
+
+/// How far the crash rig's car's bumper is ahead of its middle, m, half its width, and how far off the middle its two rails run.
+pub(super) const TIP: f64 = 2.92;
+pub(super) const HALF: f64 = 0.8;
+pub(super) const RAILS: f64 = 0.5;
+/// The bending moment its bumper gives at, N·m: a box of 100 by 60 by 2 mm of 900 MPa steel; and where its engine and its wheels stand behind
+/// it, m, with half the engine's width (**estimates**).
+const BUMPER: f64 = 13e3;
+const ENGINE: (f64, f64) = (0.6, 0.35);
+const WHEEL: f64 = 0.7;
+/// How hard its tyres hold it sideways, over its weight.
+const GRIPS: f64 = 0.8;
 
 /// A 0.7 mm DC04-like bonnet skin, 0.3 m to its stiffeners.
 const BONNET: Panel = Panel {
@@ -65,7 +83,8 @@ const BONNET: Panel = Panel {
 #[derive(serde::Serialize, serde::Deserialize)]
 struct Car {
     body: BodyId,
-    brake: ExternalRowId,
+    /// Its brakes' row on its lane; none on the crash rig, whose car is not braked.
+    brake: Option<ExternalRowId>,
     /// When it starts to brake, s.
     brakes_at: f64,
     windscreen: Glazing,
@@ -77,16 +96,19 @@ struct Car {
     #[serde(skip)]
     electrics: Network<f64>,
     fuse: kn_net_core::Handle<Fuse>,
+    /// Its headlamp and the lead that goes to it.
+    lamp: Node,
+    lead: Intrusion,
     bonnet: Option<Cage>,
     /// The front's crush work already laid onto the cage and the windscreen, J.
     laid: f64,
 }
 
 impl Car {
-    /// A car at `at` on a lane from `road` at `speed`, m/s, braking at `brakes_at`, with a bonnet cage when `near`.
+    /// A car at `at` on a lane from `road`, or with none on its own wheels on the flat, at `speed`, m/s, braking at `brakes_at`, with a bonnet cage when `near`.
     fn new(
         world: &mut World,
-        (road, at, speed): (BodyId, DVec3, f64),
+        (road, at, speed): (Option<BodyId>, DVec3, f64),
         brakes_at: f64,
         near: bool,
     ) -> Option<(Self, Zone, Zone)> {
@@ -96,13 +118,19 @@ impl Car {
             BodyDesc::dynamic(cuboid(size.x, size.y, size.z), Material { density, ..Material::STEEL }, Pose::at(at));
         desc.velocity = DVec3::X * speed;
         let body = world.add_body(&desc).ok()?;
-        let mut rig = Rig::new(world, 2);
-        let slide = rig.joint(JointKind::Slider { limits: None }, road, body, at, DVec3::X)?;
-        let side = RowSide::Joint { joint: slide, j: DVec3::X };
-        let brake = world.add_external_row(&[side], ExternalKind::Bounded { cap: 0.0, slope: 0.0, rate: 0.0 }).ok()?;
-        let front =
-            Zone::new(body, DVec3::X * 2.7, vec![stage(80.0, 2.0, 0.4), stage(100.0, 3.0, 0.7)], RateLaw::MILD_STEEL);
-        let rear = Zone::new(body, DVec3::X * -2.4, vec![stage(70.0, 1.5, 0.3)], RateLaw::MILD_STEEL);
+        let brake = if let Some(road) = road {
+            let mut rig = Rig::new(world, 2);
+            let slide = rig.joint(JointKind::Slider { limits: None }, road, body, at, DVec3::X)?;
+            let side = RowSide::Joint { joint: slide, j: DVec3::X };
+            Some(world.add_external_row(&[side], ExternalKind::Bounded { cap: 0.0, slope: 0.0, rate: 0.0 }).ok()?)
+        } else {
+            stands(world, body, at)?;
+            None
+        };
+        let (nose, rails) = if road.is_some() { (2.7, 1.0) } else { (TIP, 2.0) };
+        let front = Zone::new(body, DVec3::X * nose, front(rails), RateLaw::MILD_STEEL);
+        let tail = Stage { peak: Stage::BEADED, ..stage(70.0, 1.5, 0.3) };
+        let rear = Zone::new(body, DVec3::X * -2.4, vec![tail], RateLaw::MILD_STEEL);
         let mut coolant = Network::<f64>::new(Settings::default());
         let core = coolant.node(Domain::Coolant);
         coolant.add(Tank::new(
@@ -120,6 +148,10 @@ impl Car {
         let fuse = electrics.add(Fuse::blade(pos, fed, Amps::new(60.0)));
         electrics.add(Resistor::new(fed, cable_node, Ohms::new(0.01)));
         let cable = Intrusion::pinch(&mut electrics, cable_node, 0.35);
+        // A 55 W headlamp at the front, on its own lead with a hand's breadth of slack.
+        let lamp = electrics.node(Domain::Electric);
+        electrics.add(Resistor::new(lamp, Node::REFERENCE, Ohms::new(2.6)));
+        let lead = Intrusion::stretch(&mut electrics, (pos, lamp), 0.5, 0.05);
         let car = Self {
             body,
             brake,
@@ -131,11 +163,28 @@ impl Car {
             coolant,
             electrics,
             fuse,
+            lamp,
+            lead,
             bonnet: near.then(|| Cage::flat(1.4, 1.2, 14, 12, 0.2)),
             laid: 0.0,
         };
         Some((car, front, rear))
     }
+}
+
+/// Stands `body` at `at` on its four wheels on the flat: it runs on along itself and turns, neither rises nor tips, and its tyres hold it sideways.
+fn stands(world: &mut World, body: BodyId, at: DVec3) -> Option<()> {
+    let held = |cap: f64| ExternalKind::Bounded { cap, slope: 0.0, rate: 0.0 };
+    let mut row = |off: DVec3, force: DVec3, cap: f64| {
+        world.add_external_row(&[RowSide::Body { body, force, point: at + off, moment: DVec3::ZERO }], held(cap)).ok()
+    };
+    for off in [DVec3::X, DVec3::new(-0.5, 0.0, 0.8), DVec3::new(-0.5, 0.0, -0.8)] {
+        row(off, DVec3::Y, 1e7)?;
+    }
+    for axle in [1.35, -1.35] {
+        row(DVec3::X * axle, DVec3::Z, 0.5 * GRIPS * MASS * GRAVITY)?;
+    }
+    Some(())
 }
 
 /// What happened to a struck car (see [`PileUp::first`]).
@@ -146,6 +195,7 @@ pub(super) struct Struck {
     pub(super) bottomed: bool,
     pub(super) radiator: bool,
     pub(super) fuse: bool,
+    pub(super) lit: bool,
     pub(super) windscreen: kn_impact::Pane,
     pub(super) sides: usize,
     pub(super) dent: f64,
@@ -158,25 +208,31 @@ enum Front {
     Head(usize),
     /// A follower, into the car ahead (an index into the pairs).
     Pair(usize),
+    /// The crash rig's car, into a post.
+    Post,
 }
 
 /// DW2's crew.
+#[derive(Default)]
 pub struct PileUp {
     cars: Vec<Car>,
     /// Each car's front, and the pair it is the leader of, if any.
     places: Vec<(Front, Option<usize>)>,
     heads: Vec<(Zone, Barrier)>,
     pairs: Vec<Pair>,
+    /// The crash rig's car's front and the post it is driven at.
+    post: Option<(Nose, Post)>,
 }
 
 /// A pile-up's save: its cars, their networks, their places, and the zones that fold.
-type Kept = (Vec<Car>, Vec<keep::Networks>, Vec<(Front, Option<usize>)>, Vec<(Zone, Barrier)>, Vec<Pair>);
+type Kept =
+    (Vec<Car>, Vec<keep::Networks>, Vec<(Front, Option<usize>)>, Vec<(Zone, Barrier)>, Vec<Pair>, Option<(Nose, Post)>);
 
 impl PileUp {
     /// `lanes` lanes of [`IN_LANE`] cars, 4 m apart, the first lane's leader at `origin`.
     #[must_use]
     pub fn new(world: &mut World, lanes: u32, origin: DVec3) -> Self {
-        let mut out = Self { cars: Vec::new(), places: Vec::new(), heads: Vec::new(), pairs: Vec::new() };
+        let mut out = Self::default();
         let Ok(road) =
             world.add_body(&BodyDesc::fixed(cuboid(1.0, 1.0, 1.0), Material::STEEL, Pose::at(DVec3::Y * -50.0)))
         else {
@@ -188,7 +244,8 @@ impl PileUp {
             for k in 0..IN_LANE {
                 let at = origin + DVec3::new(-TRAFFIC.1 * f64::from(k), 2.0, z);
                 let near = out.cars.len() < NEAR;
-                let Some((car, front, rear)) = Car::new(world, (road, at, TRAFFIC.0), REACTION * f64::from(k), near)
+                let Some((car, front, rear)) =
+                    Car::new(world, (Some(road), at, TRAFFIC.0), REACTION * f64::from(k), near)
                 else {
                     continue;
                 };
@@ -215,39 +272,65 @@ impl PileUp {
         out
     }
 
-    /// One car with its bonnet's cage at `speed`, m/s, `gap` m short of a rigid wall, not braking: the crash rig.
-    pub(super) fn single(world: &mut World, speed: f64, gap: f64) -> Self {
-        let mut out = Self { cars: Vec::new(), places: Vec::new(), heads: Vec::new(), pairs: Vec::new() };
-        let Ok(road) =
-            world.add_body(&BodyDesc::fixed(cuboid(1.0, 1.0, 1.0), Material::STEEL, Pose::at(DVec3::Y * -50.0)))
-        else {
-            return out;
-        };
+    /// One car with its bonnet's cage at `speed`, m/s, `gap` m short of a rigid wall or, `post` m to its right, of a post, not braking: the
+    /// crash rig. Its front has two rails, side by side, and it stands on its wheels.
+    pub(super) fn single(world: &mut World, speed: f64, gap: f64, post: Option<Post>) -> Self {
+        let mut out = Self::default();
         let at = DVec3::Y * 2.0;
-        if let Some((car, front, _)) = Car::new(world, (road, at, speed), f64::INFINITY, true) {
+        if let Some((car, zone, _)) = Car::new(world, (None, at, speed), f64::INFINITY, true) {
+            if let Some(post) = post {
+                let built = Built {
+                    tip: DVec3::X * TIP,
+                    half: HALF,
+                    apart: RAILS,
+                    rail: front(1.0),
+                    bumper: BUMPER,
+                    engine: ENGINE,
+                    wheel: WHEEL,
+                };
+                out.post = Some((Nose::new(car.body, built, RateLaw::MILD_STEEL), post));
+                out.places.push((Front::Post, None));
+            } else {
+                out.heads.push((zone, Barrier { point: at + DVec3::X * (TIP + gap), normal: -DVec3::X }));
+                out.places.push((Front::Head(0), None));
+            }
             out.cars.push(car);
-            out.heads.push((front, Barrier { point: at + DVec3::X * (2.7 + gap), normal: -DVec3::X }));
-            out.places.push((Front::Head(0), None));
         }
         out
+    }
+
+    /// Where the post met the crash rig's car's front, m to its right; `None` for a wall or one that has not.
+    pub(super) fn met(&self) -> Option<f64> {
+        self.post.as_ref()?.0.met
     }
 
     /// The first car: its body, its front zone's folded depth and crush work, J, and whether it bottomed out; its
     /// radiator holed, its fuse blown, its windscreen and side windows, and its bonnet's deepest dent, m.
     pub(super) fn first(&self) -> Option<Struck> {
         let car = self.cars.first()?;
-        let (zone, _) = self.heads.first()?;
+        let front = self.places.first().map(|p| p.0)?;
+        let ((crushed, work), stopped) = (self.front(front), self.stopped(front));
         Some(Struck {
             body: car.body,
-            crushed: zone.crushed,
-            work: zone.crush_work,
-            bottomed: zone.stop_work > 0.0,
+            crushed,
+            work,
+            bottomed: stopped > 1.0,
             radiator: car.radiator.hit,
             fuse: car.electrics.get(car.fuse).is_some_and(Fuse::blown),
+            lit: car.electrics.potential(car.lamp) > 9.0,
             windscreen: car.windscreen.pane,
             sides: car.sides.iter().filter(|g| g.pane != kn_impact::Pane::Intact).count(),
             dent: car.bonnet.as_ref().map_or(0.0, |c| c.depths().iter().copied().fold(0.0, kn_math::det::max)),
         })
+    }
+
+    /// What the first car's front's stop took, J.
+    fn stopped(&self, place: Front) -> f64 {
+        match place {
+            Front::Head(h) => self.heads.get(h).map_or(0.0, |(z, _)| z.stop_work),
+            Front::Pair(p) => self.pairs.get(p).map_or(0.0, |p| p.stop_work),
+            Front::Post => self.post.as_ref().map_or(0.0, |(n, _)| n.stop_work),
+        }
     }
 
     /// A car's front zone's folded depth and the crush work at its front, J.
@@ -255,6 +338,7 @@ impl PileUp {
         match place {
             Front::Head(h) => self.heads.get(h).map_or((0.0, 0.0), |(z, _)| (z.crushed, z.crush_work)),
             Front::Pair(p) => self.pairs.get(p).map_or((0.0, 0.0), |p| (p.front.crushed, p.crush_work)),
+            Front::Post => self.post.as_ref().map_or((0.0, 0.0), |(n, _)| (n.crushed, n.crush_work)),
         }
     }
 
@@ -262,13 +346,16 @@ impl PileUp {
     /// time, ms.
     fn frame(&mut self, world: &mut World, now: f64) -> f64 {
         let mut networks = 0.0;
+        let beside = self.met();
         for k in 0..self.cars.len() {
             let Some(&(front_place, rear_pair)) = self.places.get(k) else { continue };
             let (folded, work) = self.front(front_place);
             let rear = rear_pair.and_then(|p| self.pairs.get(p)).map_or(0.0, |p| p.rear.crushed);
             let Some(car) = self.cars.get_mut(k) else { continue };
-            let cap = if now >= car.brakes_at { BRAKING * MASS * GRAVITY } else { 0.0 };
-            world.set_external_row(car.brake, ExternalKind::Bounded { cap, slope: 0.0, rate: 0.0 });
+            if let Some(brake) = car.brake {
+                let cap = if now >= car.brakes_at { BRAKING * MASS * GRAVITY } else { 0.0 };
+                world.set_external_row(brake, ExternalKind::Bounded { cap, slope: 0.0, rate: 0.0 });
+            }
             let fresh = (work - car.laid).max(0.0);
             car.laid = work;
             if let Some(cage) = &mut car.bonnet
@@ -284,8 +371,12 @@ impl PileUp {
                     side.strike(20.0);
                 }
             }
-            car.radiator.reach(folded, &mut car.coolant);
+            // A post outside the rails passes the radiator by.
+            if beside.is_none_or(|s| s.abs() < RAILS) {
+                car.radiator.reach(folded, &mut car.coolant);
+            }
             car.cable.reach(folded, &mut car.electrics);
+            car.lead.reach(folded, &mut car.electrics);
             let started = std::time::Instant::now();
             let _ = car.coolant.step(Seconds::new(FRAME));
             let _ = car.electrics.step(Seconds::new(FRAME));
@@ -304,6 +395,9 @@ impl Crew for PileUp {
         for pair in &mut self.pairs {
             let _ = pair.prepare(world);
         }
+        if let Some((nose, post)) = &mut self.post {
+            let _ = nose.prepare(world, post);
+        }
         networks
     }
 
@@ -313,6 +407,9 @@ impl Crew for PileUp {
         }
         for pair in &mut self.pairs {
             pair.account(world);
+        }
+        if let Some((nose, post)) = &mut self.post {
+            nose.account(world, post);
         }
     }
 
@@ -339,18 +436,18 @@ impl Crew for PileUp {
     fn save_state(&self) -> Result<Vec<u8>, String> {
         let nets = self.cars.iter().map(|c| keep::networks([&c.coolant, &c.electrics]));
         let nets = nets.collect::<Result<Vec<_>, _>>()?;
-        part::write(&(&self.cars, nets, &self.places, &self.heads, &self.pairs), "the cars")
+        part::write(&(&self.cars, nets, &self.places, &self.heads, &self.pairs, &self.post), "the cars")
     }
 
     fn load_state(&mut self, bytes: &[u8]) -> Result<(), String> {
-        let (cars, nets, places, heads, pairs): Kept = part::read(bytes, "the cars")?;
+        let (cars, nets, places, heads, pairs, post): Kept = part::read(bytes, "the cars")?;
         part::same("the cars", cars.len(), self.cars.len())?;
         part::same("the cars' networks", nets.len(), self.cars.len())?;
         for ((here, mut car), nets) in self.cars.iter_mut().zip(cars).zip(&nets) {
             [car.coolant, car.electrics] = keep::reload([&mut here.coolant, &mut here.electrics], nets)?;
             *here = car;
         }
-        (self.places, self.heads, self.pairs) = (places, heads, pairs);
+        (self.places, self.heads, self.pairs, self.post) = (places, heads, pairs, post);
         Ok(())
     }
 

@@ -39,6 +39,8 @@ const RELEASE: f64 = 400.0 * PI / 30.0;
 pub const MOST: f64 = 450.0;
 /// The air it draws at its rating, kg/s.
 const AIR: f64 = 0.17;
+/// Its EGR valve's opening, m², and its cooler's effectiveness (estimates: nearly a quarter of a part load's charge).
+const RETURNS: (f64, f64) = (6.0e-4, 0.8);
 /// The dust in a field behind a harvester, kg/m³ (estimate).
 const DUSTY: f64 = 1e-3;
 /// How deep the tank is filled, m³, and how steep the bench's slope is, rad.
@@ -97,6 +99,16 @@ pub struct TroubleReading {
     pub filter: [f64; 3],
     /// Whether it is being burnt clean, and whether it has cracked.
     pub burning: (bool, bool),
+    /// Its NOx: out of the engine and out of the tailpipe, mg/s.
+    pub nox: [f64; 2],
+    /// The share of its charge that is exhaust let back in, how far its valve stands open, and what its cooler has left.
+    pub egr: [f64; 3],
+    /// Its DEF: how full the tank is, how much of that is thawed, and the most of its rack the engine is allowed for it.
+    pub def: [f64; 3],
+    /// How far dust has eaten its compressor's blades, and what leaks out of its manifold, g/s.
+    pub blades: f64,
+    /// See above.
+    pub leaks: f64,
 }
 
 /// What the bench shows of its stack.
@@ -158,7 +170,8 @@ impl TroubledEngine {
         let governor = Governor::placed(SET, 0.0, INERTIA, 600.0, 6.0);
         let spec = four_five(Some(governor))?;
         let warm = Kelvin::from_celsius(85.0)?;
-        let engine = Engine::new(spec, 0.3, 101_325.0, 293.15, warm.value()).ok()?;
+        let mut engine = Engine::new(spec, 0.3, 101_325.0, 293.15, warm.value()).ok()?;
+        engine.fit_recirculation(RETURNS.0, RETURNS.1);
         let box_tank = TankSpec {
             shape: Shape::Box,
             walls: 0,
@@ -213,7 +226,10 @@ impl TroubledEngine {
                 self.room.tank.set_liquid(CubicMeters::new(0.5 * FILLED));
             }
             Trouble::Dust => (self.room.service.sound, self.dust) = (false, DUSTY),
-            Trouble::Frost => self.air = COLD,
+            Trouble::Frost => {
+                self.air = COLD;
+                self.room.exhaust.def.soak(Kelvin::new(COLD).unwrap_or(Kelvin::STANDARD_AMBIENT));
+            }
             Trouble::Snow => (self.air, self.drifts) = (BLOWING.0, BLOWING.1),
             _ => trouble.strike(&mut self.engine, &mut self.room),
         }
@@ -377,7 +393,20 @@ impl TroubledEngine {
             grille: self.grille.covered(),
             filter: [room.exhaust.load().value(), celsius(line.t_dpf), line.back_pressure / 1e5],
             burning: (room.exhaust.control.is_burning(), line.broken),
+            nox: self.reading.nox,
+            egr: [
+                self.engine.air.x_egr,
+                self.engine.recirculator.map_or(0.0, |r| r.open),
+                self.engine.recirculator.map_or(1.0, |r| r.cools()),
+            ],
+            def: [room.exhaust.def.level(), room.exhaust.def.thawed(), room.exhaust.def.allows()],
+            blades: self.engine.shaft.blades,
+            leaks: 1e3 * out.exhaust_lost,
         };
+        // The cylinders give it in puffs: a lamp shows a second's mean.
+        for (sum, now) in self.reading.nox.iter_mut().zip([e.nox, line.nox]) {
+            *sum += (1e6 * now - *sum) * DT / (1.0 + DT);
+        }
     }
 
     /// Runs `seconds` more; false if the network ever failed to settle.

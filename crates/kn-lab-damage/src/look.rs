@@ -38,6 +38,10 @@ pub(crate) enum Thing {
 const fn colour(part: Part) -> [u8; 3] {
     match part {
         Part::Diesel => [92, 74, 40],
+        Part::Petrol => [176, 150, 88],
+        Part::Water => [176, 208, 228],
+        Part::Lead => [168, 36, 30],
+        Part::Spark => [255, 246, 200],
         Part::Foam => [236, 238, 240],
         Part::Flame => [250, 138, 26],
         Part::Rubber => [40, 40, 44],

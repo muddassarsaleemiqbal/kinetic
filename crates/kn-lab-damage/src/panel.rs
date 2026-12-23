@@ -7,8 +7,9 @@ use bevy::text::FontSize;
 use kn_fatigue::Stage;
 use kn_impact::Pane;
 use kn_stress::damage::{
-    Called, Count, CrashRig, FatigueRig, Fighting, FireBay, FireYard, Gauge, Hung, Instruments, Pulled, Rider, Scene,
-    Sectioned, Sled, TestingMachine, Tipped, Tipping, Tubes, Watched, Wheel, Whipped, Workshop, WornYard, Wound, Wreck,
+    Against, Called, Count, CrashRig, FatigueRig, Fighting, FireBay, FireYard, Fitted, Gauge, Hung, Instruments,
+    LoomReading, Played, Pulled, Rider, Scene, Sectioned, Sled, Snapped, Stand, Studded, TestingMachine, Tipped,
+    Tipping, Tubes, Watched, Wheel, Whipped, Workshop, WornYard, Wound, Wreck,
 };
 use kn_structure::Bolted;
 
@@ -273,6 +274,8 @@ fn machine_lines(machine: &TestingMachine) -> Vec<(String, Color)> {
         }
         Gauge::Lashed(deck) => ("lashed: a deck that tips under three crates of a tonne", lashed_lines(&deck)),
         Gauge::Rigged(gear) => ("rigged: lifting gear for a tonne, pulled until it gives", rigged_lines(&gear)),
+        Gauge::Seizing(nuts) => ("seizing: three M12 nuts done up to 56 N m and off again", seizing_lines(&nuts)),
+        Gauge::Snapping(arms) => ("snapping: arms of one section pushed down, posts pressed", snapping_lines(&arms)),
         Gauge::Parting(ropes) => ("parting: three ropes drawn from their posts until they part", parting_lines(&ropes)),
         Gauge::Wound(two) => ("two winches with 2 t each: one rope put on under load, one by hand", wound_lines(&two)),
     };
@@ -324,6 +327,46 @@ fn rigged_lines(gear: &Pulled) -> Vec<String> {
     ]
 }
 
+/// The nuts' lines.
+fn seizing_lines(nuts: &[Studded]) -> Vec<String> {
+    let names = ["oiled 8.8 steel", "stainless, dry", "stainless, pasted"];
+    let line = |(name, s): (&str, &Studded)| {
+        if s.off {
+            return format!("{name}: galled, its stud twisted off in round {}\n", s.rounds + 1);
+        }
+        format!(
+            "{name}: round {}, {:.0} N m, clamps {:.0} kN, {:.0} MPa in its threads, {:.0} % galled\n",
+            s.rounds + 1,
+            s.torque,
+            s.clamps / 1e3,
+            s.threads.0 / 1e6,
+            100.0 * s.threads.1
+        )
+    };
+    names.into_iter().zip(nuts).map(line).collect()
+}
+
+/// The arms' and the posts' lines.
+fn snapping_lines(arms: &Snapped) -> Vec<String> {
+    let arm = |k: usize, name: &str| {
+        let (push, down) = (arms.push.get(k).copied().unwrap_or(0.0), arms.down.get(k).copied().unwrap_or(0.0));
+        match arms.broke_at.get(k) {
+            Some(Some(at)) => format!("{name} arm: snapped at {at:.0} N\n"),
+            _ => format!("{name} arm: {push:.0} N on its tip, {:.0} mm down\n", 1e3 * down),
+        }
+    };
+    let post = |k: usize| match arms.crushed_at.get(k) {
+        Some(Some(at)) => format!("crushed at {:.0} MPa", at / 1e6),
+        _ => format!("holds {:.0} MPa", arms.pressed / 1e6),
+    };
+    vec![
+        arm(0, "steel"),
+        arm(1, "cast iron"),
+        arm(2, "concrete"),
+        format!("pressed end on: cast iron {}, concrete {}\n", post(0), post(1)),
+    ]
+}
+
 /// What the ropes have done.
 fn parting_lines(ropes: &Whipped) -> Vec<String> {
     let how = |n: usize| match ropes.parted.get(n) {
@@ -355,12 +398,20 @@ fn wound_lines(two: &Wound) -> Vec<String> {
 
 /// Bench 2's lines.
 fn crash_lines(lab: &Lab, rig: &CrashRig) -> Vec<(String, Color)> {
-    let mut out =
-        vec![(format!("Bench 2, crash rig: a 1500 kg car into a rigid wall at {:.0} km/h\n", rig.speed), PLAIN)];
+    let into = match rig.against {
+        Against::Wall => "a rigid wall",
+        Against::Middle => "a post in its middle",
+        Against::Rail => "a post before its right rail",
+        Against::Corner => "a post outside its right rail",
+    };
+    let mut out = vec![(format!("Bench 2, crash rig: a 1500 kg car into {into} at {:.0} km/h\n", rig.speed), PLAIN)];
     if let Some(i) = rig.impact() {
         let stop = if i.bottomed { ", to its stop" } else { "" };
         out.push((format!("speed now {:.1} km/h\n", i.speed), PLAIN));
-        out.push((format!("front folded {:.0} mm{stop}, its tubes took {:.1} kJ\n", i.crushed * 1e3, i.work), PLAIN));
+        out.push((format!("front in {:.0} mm{stop}, it took {:.1} kJ\n", i.crushed * 1e3, i.work), PLAIN));
+        if i.turned.abs() > 1.0 {
+            out.push((format!("turned round the post by {:.0} degrees\n", i.turned), PLAIN));
+        }
         let screen = match i.windscreen {
             Pane::Intact => "whole".to_owned(),
             Pane::Diced => "diced".to_owned(),
@@ -369,13 +420,21 @@ fn crash_lines(lab: &Lab, rig: &CrashRig) -> Vec<(String, Color)> {
             Pane::Torn { hole } => format!("torn, a {:.0} cm2 breach", hole * 1e4),
         };
         let yes = |b: bool| if b { "yes" } else { "no" };
-        out.push((format!("radiator holed {}, fuse blown {}\n", yes(i.radiator), yes(i.fuse)), PLAIN));
+        out.push((
+            format!(
+                "radiator holed {}, fuse blown {}, headlamp's lead broken {}\n",
+                yes(i.radiator),
+                yes(i.fuse),
+                yes(!i.lit)
+            ),
+            PLAIN,
+        ));
         out.push((format!("windscreen {screen}; side windows diced {}\n", i.sides), PLAIN));
         out.push((format!("bonnet's deepest dent {:.0} mm\n", i.dent), PLAIN));
     }
     let [frame, _] = avg_worst(lab.frames.iter().map(|f| f.physics));
     out.push((format!("frame {frame:.3} ms\n"), PLAIN));
-    out.push(("Tab a crash sled  [ ] speed  R again  1-7 benches  F3 panel".to_owned(), PLAIN));
+    out.push(("Tab a crash sled  [ ] speed  P wall or post  R again  1-7 benches  F3 panel".to_owned(), PLAIN));
     out
 }
 
@@ -424,6 +483,8 @@ fn wreck_lines(lab: &Lab, wreck: &Wreck) -> Vec<(String, Color)> {
     let how = ["gently", "on a motorway", "up a mountain"].get(lab.driven).copied().unwrap_or("");
     let names = ["radiator", "belt", "fuel line", "oil line"];
     let broken: Vec<&str> = names.into_iter().zip(r.broken).filter_map(|(n, b)| b.then_some(n)).collect();
+    let hoses = ["fuel", "radiator", "oil"].into_iter().zip(r.hoses);
+    let hoses: Vec<&str> = hoses.filter_map(|(n, b)| b.then_some(n)).collect();
     let word = |on: bool| if on { "burning" } else { "not alight" };
     let e = r.engine;
     let state = if e.harm[1] > 0.5 {
@@ -468,7 +529,20 @@ fn wreck_lines(lab: &Lab, wreck: &Wreck) -> Vec<(String, Color)> {
             format!("{} tyres burning, front {}; all of it gives {:.2} MW\n", r.burning.0, word(r.burning.1), r.heat),
             PLAIN,
         ),
-        ("Tab crash rig  [ ] speed  L how driven  Q key  F foam  T time x8  R again  1-7 benches".to_owned(), PLAIN),
+        (
+            format!(
+                "bottom hose {}, hoses burnt through: {}{}\n",
+                match r.pinched {
+                    (_, true) => "cut".to_owned(),
+                    (open, _) if open < 1.0 => format!("squashed to {:.0} % of its bore", 100.0 * open),
+                    _ => "whole".to_owned(),
+                },
+                if hoses.is_empty() { "none".to_owned() } else { hoses.join(", ") },
+                if wreck.loose { "; the turbo's oil line is loose" } else { "" }
+            ),
+            PLAIN,
+        ),
+        ("Tab crash rig  [ ] speed  L how driven  O loosen the turbo's oil line  Q key  F foam  T time x8  R again  1-7 benches".to_owned(), PLAIN),
     ]
 }
 
@@ -483,14 +557,19 @@ fn fatigue_lines(rig: &FatigueRig) -> Vec<(String, Color)> {
     let [painted, chipped, galvanised] = r.loss;
     vec![
         ("Bench 3, fatigue rig: a boom's weld toe at 100x its duty, plates on the coast (C5)\n".to_owned(), PLAIN),
-        (format!("{} cycles live, {} years skipped\n", r.cycles, r.years), PLAIN),
+        (format!("{} cycles live, {:.1} years skipped\n", r.cycles, r.years), PLAIN),
         (format!("weld toe's Miner sum {:.4}: {crack}\n", r.damage), PLAIN),
+        if r.off {
+            ("the boom has broken off at its weld\n".to_owned(), RED)
+        } else {
+            (format!("its end hangs {:.1} mm under its load\n", r.droop), PLAIN)
+        },
         (
             format!("steel lost: painted {painted:.0} um, chipped {chipped:.0} um, galvanised {galvanised:.0} um\n"),
             PLAIN,
         ),
         (format!("galvanised plate's zinc left {:.0} um of 85\n", r.zinc), PLAIN),
-        ("T skip a year  R again  1-7 benches  F3 panel".to_owned(), PLAIN),
+        ("O a lift three times as heavy  T skip a year  N a month  R again  1-7 benches  F3 panel".to_owned(), PLAIN),
     ]
 }
 
@@ -542,6 +621,7 @@ fn workshop_lines(bay: &Workshop) -> Vec<(String, Color)> {
                 format!("leak {leak:.3} mm2 ({hours:.0} h run)\n"),
             ],
         ),
+        Instruments::Loom(r) => ("a 12 V blower on 4 m of 1 mm2 wire at 5x", loom_lines(&r)),
         Instruments::Winding { consumed, resistance, leakage, broken } => {
             let state = if broken { "broken down" } else { "sound" };
             (
@@ -555,11 +635,36 @@ fn workshop_lines(bay: &Workshop) -> Vec<(String, Color)> {
     };
     let mut out = vec![(format!("Bench 4, workshop bay; {title}\n"), PLAIN)];
     out.extend(lines.into_iter().map(|l| (l, PLAIN)));
-    if bay.turns().is_some() {
+    if bay.turns().is_some() && bay.stand != Stand::Loom {
         out.push(("drawn large, and turning a tenth as fast as it does\n".to_owned(), PLAIN));
     }
     out.push(("Tab stand  Q quick service  R new parts  1-7 benches  F3 panel".to_owned(), PLAIN));
     out
+}
+
+/// The loom's lines.
+fn loom_lines(r: &LoomReading) -> Vec<String> {
+    let fuse = match (r.fitted, r.blown) {
+        (Fitted::Nail, _) => "a nail where its 10 A fuse was",
+        (Fitted::Right, false) => "its 10 A fuse",
+        (Fitted::Right, true) => "its 10 A fuse, blown",
+        (Fitted::Big, false) => "a 30 A fuse where a 10 A one belongs",
+        (Fitted::Big, true) => "a 30 A fuse, blown",
+    };
+    let state = match (r.parted, r.shorted, r.smokes) {
+        (true, ..) => "melted through",
+        (_, true, [_, true]) => "on its return wire, the loom burning",
+        (_, true, _) => "through its insulation, on its return wire",
+        (_, _, [true, _]) => "smoking",
+        _ => "sound",
+    };
+    let wheel = if r.jammed { ", a rag in its wheel" } else { "" };
+    vec![
+        format!("{fuse}: {:.0} A from the battery\n", r.amps[0]),
+        format!("blower {:.0} rpm on {:.1} A{wheel}\n", r.rpm, r.amps[1]),
+        format!("wire {:.0} C, {state}, {:.0} % of its insulation left\n", r.wire.0, r.wire.1 * 100.0),
+        format!("B a rag in the blower  P the next fuse and a new loom ({:.0} s)\n", r.time),
+    ]
 }
 
 /// Bench 5's lines.
@@ -614,7 +719,10 @@ fn yard_lines(lab: &Lab, yard: &FireYard) -> Vec<(String, Color)> {
     let (cells, hottest, own) = r.pack;
     vec![
         (
-            format!("Bench 5, fire yard: a lorry over a cut diesel line, {:.0} s, wind {:+.0} m/s\n", r.time, r.wind),
+            format!("Bench 5, fire yard: a lorry over a cut {} line, {:.0} s, wind {:+.0} m/s\n",
+                if yard.petrol { "petrol" } else { "diesel" },
+                r.time,
+                r.wind),
             PLAIN,
         ),
         (
@@ -623,7 +731,12 @@ fn yard_lines(lab: &Lab, yard: &FireYard) -> Vec<(String, Color)> {
                 if yard.leaking { "runs" } else { "stopped" },
                 r.puddle.0,
                 word(r.puddle.1),
-                if yard.foamed { " under foam" } else { "" },
+                match (yard.foamed, yard.played) {
+                    (true, _) => " under foam",
+                    (_, Played::Jet) => ", a jet on it",
+                    (_, Played::Fog) => ", a fog on it",
+                    _ => "",
+                },
                 r.heat
             ),
             PLAIN,
@@ -647,7 +760,7 @@ fn yard_lines(lab: &Lab, yard: &FireYard) -> Vec<(String, Color)> {
         ),
         (format!("a person 4 m upwind takes {:.1} kW/m2 (2.5 is pain, 10 burns in seconds)\n", r.person), PLAIN),
         (format!("frame {frame:.3} ms, worst {worst:.3} ms\n"), PLAIN),
-        ("Tab bay  L light  [ ] wind  Q leak  F foam  R rebuild  1-7 benches  F3 panel".to_owned(), PLAIN),
+        ("Tab bay  L light  [ ] wind  Q leak  P petrol or diesel  C chafe a battery lead  W water, jet or fog  F foam  R rebuild  1-7 benches  F3 panel".to_owned(), PLAIN),
     ]
 }
 

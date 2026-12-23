@@ -39,6 +39,7 @@ const ICE: Material = Material {
     yield_strength: Pascals::new(1.0e6),
     ultimate_strength: Pascals::new(1.0e6),
     poissons_ratio: 0.33,
+    crushes: None,
     friction: 0.1,
 };
 

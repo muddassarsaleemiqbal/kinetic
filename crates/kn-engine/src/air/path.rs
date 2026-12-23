@@ -9,7 +9,7 @@
 //! manifold:    dp_m/dt = R T_m / V_m · (ṁ_thr + ṁ_egr − ṁ_cyl),   ṁ_cyl = k_cyl ω p_m / T_m
 //! exhaust:     dp₃/dt = R T₃ / V₃ · (ṁ_exh − ṁ_t − ṁ_wg − ṁ_egr)
 //! supercharger: ṁ and P off the crank's speed in the compressor's place     (`air::blower`)
-//! EGR:         dx/dt = (ṁ_egr − x (ṁ_thr + ṁ_egr)) / m_m
+//! EGR:         dx/dt = (ṁ_egr − x (ṁ_thr + ṁ_egr)) / m_m                  (boost over the exhaust's pressure goes back out)
 //! rotor:       J ω dω/dt = P_t − P_c − loss
 //! ```
 //!
@@ -98,6 +98,12 @@ pub struct AirInputs {
     pub wastegate: f64,
     /// EGR valve, 0 shut to 1 open.
     pub egr: f64,
+    /// The share of the exhaust that is spent: the air its fuel took.
+    pub spent: f64,
+    /// A hole in the exhaust manifold or its gasket, m².
+    pub gap: f64,
+    /// How far dust has eaten the compressor's blades, 0 new to 1.
+    pub erosion: f64,
     /// The coolant the EGR cooler rejects into, K.
     pub t_coolant: f64,
     /// The air filter's drag over a clean one's.
@@ -125,6 +131,9 @@ pub struct AirState {
     pub omega_tc: f64,
     /// EGR mass fraction in the manifold.
     pub x_egr: f64,
+    /// The share of what is in the manifold that is exhaust with no air left in it.
+    #[serde(default)]
+    pub x_spent: f64,
     /// Intake manifold temperature, K.
     pub t_intake: f64,
     /// Charge temperature after the cooler, K.
@@ -137,6 +146,12 @@ pub struct AirState {
     pub flow_cylinders: f64,
     /// Exhaust through turbine, wastegate or tailpipe, kg/s.
     pub flow_out: f64,
+    /// Exhaust out of a hole in the manifold, kg/s.
+    #[serde(default)]
+    pub flow_lost: f64,
+    /// The air that the exhaust's pulses draw in through that hole, over the engine's own.
+    #[serde(default)]
+    pub drawn_back: f64,
     /// Compressor or supercharger power, W.
     pub power_compressor: f64,
     /// The torque the supercharger takes from the crank, N·m.
@@ -169,12 +184,15 @@ impl AirState {
             p_exhaust: p,
             omega_tc: 0.0,
             x_egr: 0.0,
+            x_spent: 0.0,
             t_intake: t,
             t_charge: t,
             flow_in: 0.0,
             flow_egr: 0.0,
             flow_cylinders: 0.0,
             flow_out: 0.0,
+            flow_lost: 0.0,
+            drawn_back: 0.0,
             power_compressor: 0.0,
             torque_blower: 0.0,
             power_turbine: 0.0,
@@ -191,6 +209,10 @@ impl AirState {
 /// How long the duct between the air filter and the engine evens the flow through the filter out over, s (an estimate: a
 /// few litres of air at a kilopascal or two of the filter's drag).
 const DUCT: f64 = 0.02;
+
+/// How far under its mean an exhaust manifold's pressure falls between the pulses, on the mean over a cycle, Pa (estimate: pulses of 0.2 to
+/// 0.4 bar at the ports).
+const SUCKS: f64 = 4e3;
 
 /// One linearly implicit step of `dp/dt = f(p)`.
 fn implicit(p: f64, dt: f64, f: impl Fn(f64) -> f64) -> f64 {
@@ -263,13 +285,15 @@ impl AirPath {
         let p1 = i.p_ambient - s.drawn.signum() * k_f * kn_math::det::pow(s.drawn.abs().max(1e-6), 1.75);
         let t1 = i.t_ambient;
         let egr_out = |p3: f64, pm: f64, t3: f64, tm: f64| {
-            gas::orifice(self.egr * i.egr.clamp(0.0, 1.0), p3, t3, pm, tm, GAMMA_EXHAUST).max(0.0)
+            gas::orifice(self.egr * i.egr.clamp(0.0, 1.0), p3, t3, pm, tm, GAMMA_EXHAUST)
         };
         let throttle_area = self.passes(i.throttle) + if self.throttle > 0.0 { i.leak.max(0.0) } else { 0.0 };
         let t_m = s.t_intake;
         let flow_egr = egr_out(s.p_exhaust, s.p_intake, i.t_exhaust, t_m);
         match (self.turbo, self.blower) {
-            (Some(turbo), _) => self.step_boost(s, i, turbo.compressor, p1, t1, throttle_area, flow_egr, dt),
+            (Some(turbo), _) => {
+                self.step_boost(s, i, turbo.compressor.eroded(i.erosion), p1, t1, throttle_area, flow_egr, dt)
+            }
             (None, Some(blower)) => self.step_blower(s, i, &blower, (p1, t1), (throttle_area, flow_egr), dt),
             (None, None) => {
                 s.p_boost = p1;
@@ -308,13 +332,16 @@ impl AirPath {
         // EGR: its cooler, its share of the manifold, and the manifold's mixed temperature.
         let flow_egr = egr_out(s.p_exhaust, s.p_intake, i.t_exhaust, t_m);
         let t_egr = i.t_exhaust - self.egr_cooler * (i.t_exhaust - i.t_coolant);
-        s.q_egr = flow_egr * gas::CP_EXHAUST * (i.t_exhaust - t_egr);
+        // Where the boost stands over the exhaust an open valve lets it out, and nothing comes in.
+        let egr_in = flow_egr.max(0.0);
+        s.q_egr = egr_in * gas::CP_EXHAUST * (i.t_exhaust - t_egr);
         s.flow_egr = flow_egr;
         let m_m = s.p_intake * (self.intake_volume + self.boost_volume) / (R * t_m);
-        let through = (s.flow_in + flow_egr).max(0.0);
-        s.x_egr = ((s.x_egr * m_m + dt * flow_egr) / (m_m + dt * through)).clamp(0.0, 1.0);
+        let through = (s.flow_in + egr_in).max(0.0);
+        let mixes = |was: f64, comes: f64| ((was * m_m + dt * egr_in * comes) / (m_m + dt * through)).clamp(0.0, 1.0);
+        (s.x_egr, s.x_spent) = (mixes(s.x_egr, 1.0), mixes(s.x_spent, i.spent));
         s.t_intake =
-            if through > 1e-6 { (s.flow_in.max(0.0) * s.t_charge + flow_egr * t_egr) / through } else { s.t_charge };
+            if through > 1e-6 { (s.flow_in.max(0.0) * s.t_charge + egr_in * t_egr) / through } else { s.t_charge };
     }
 
     /// The boost plenum on the compressor's branch, then the charge cooler.
@@ -399,7 +426,11 @@ impl AirPath {
 
     /// The exhaust manifold, then the rotor.
     fn step_exhaust(&self, s: &mut AirState, i: &AirInputs, egr: impl Fn(f64, f64, f64, f64) -> f64, dt: f64) {
-        let (t3, pm, tm, v3, p4) = (i.t_exhaust, s.p_intake, s.t_intake, self.exhaust_volume, i.p_after);
+        let (pm, tm, v3, p4) = (s.p_intake, s.t_intake, self.exhaust_volume, i.p_after);
+        // What an open EGR valve lets out of the intake cools the gas it meets.
+        let back = (-s.flow_egr).max(0.0);
+        let own = i.exhaust_flow.max(0.0) + 1e-6;
+        let t3 = (own * i.t_exhaust + back * tm) / (own + back);
         let out = |p3: f64| match self.turbo {
             Some(t) => {
                 let pt = t.turbine.point(p3, t3, p4, s.omega_tc, i.vanes, i.wastegate);
@@ -407,9 +438,16 @@ impl AirPath {
             }
             None => gas::orifice(self.tailpipe, p3, t3, p4, t3, GAMMA_EXHAUST).max(0.0),
         };
-        s.p_exhaust = implicit(s.p_exhaust, dt, |p3| R * t3 / v3 * (i.exhaust_flow - out(p3) - egr(p3, pm, t3, tm)));
+        let lost = |p3: f64| gas::orifice(i.gap.max(0.0), p3, t3, i.p_ambient, t3, GAMMA_EXHAUST).max(0.0);
+        s.p_exhaust =
+            implicit(s.p_exhaust, dt, |p3| R * t3 / v3 * (i.exhaust_flow - out(p3) - lost(p3) - egr(p3, pm, t3, tm)));
         s.p_exhaust = s.p_exhaust.max(0.5 * p4);
         s.flow_out = out(s.p_exhaust);
+        s.flow_lost = lost(s.p_exhaust);
+        // Between its pulses the manifold stands a little under the air's pressure, where its mean does not lift it over that.
+        let under = (SUCKS - (s.p_exhaust - i.p_ambient)).max(0.0);
+        let back = i.gap.max(0.0) * kn_math::det::sqrt(2.0 * under * i.p_ambient / (R * i.t_ambient));
+        s.drawn_back = if i.gap > 0.0 { back / s.flow_cylinders.max(1e-4) } else { 0.0 };
         if let Some(t) = self.turbo {
             let pt = t.turbine.point(s.p_exhaust, t3, p4, s.omega_tc, i.vanes, i.wastegate);
             s.power_turbine = pt.power;

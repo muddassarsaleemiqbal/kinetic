@@ -11,8 +11,10 @@ use kn_shell::beat::seen;
 use kn_shell::camera::Flyer;
 use kn_stress::machines::axle::Region;
 use kn_stress::machines::cold::{ColdStart, Phase};
+use kn_stress::machines::farm::Farm;
 use kn_stress::machines::mounted::MountedEngine;
 use kn_stress::machines::mower::Mower;
+use kn_stress::machines::petrol::PetrolStand;
 use kn_stress::machines::scenes::MachineScene;
 use kn_stress::machines::split::SPUN;
 use kn_stress::machines::starter::{Insulation, Run};
@@ -48,19 +50,8 @@ pub(crate) fn dials(lab: &Lab) -> Vec<Dial> {
         Rig::Troubled(e) => out.push(troubled_dial(e)),
         Rig::Mower(m) => out.push(mower_dial(m)),
         Rig::Turbine(s) => out.extend(turbine_dials(s)),
-        Rig::Farm(f) => {
-            for (k, s) in f.sets().iter().enumerate() {
-                let r = s.reading();
-                let tone = if r.closed {
-                    Tone::Good
-                } else if f.synchronising() == Some(k) {
-                    Tone::Busy
-                } else {
-                    Tone::Plain
-                };
-                out.push(Dial { rpm: r.rpm, tone });
-            }
-        }
+        Rig::Petrol(s) => out.push(petrol_dial(s)),
+        Rig::Farm(f) => farm_dials(f, &mut out),
         Rig::Standby(s) => {
             let r = s.reading();
             out.push(Dial { rpm: r.set.rpm, tone: if r.set.closed { Tone::Good } else { Tone::Plain } });
@@ -382,6 +373,33 @@ fn mower_dial(m: &Mower) -> Dial {
         (false, false) => Tone::Plain,
     };
     Dial { rpm: r.blade.0, tone }
+}
+
+/// The generating sets on their bus.
+fn farm_dials(f: &Farm, out: &mut Vec<Dial>) {
+    for (k, s) in f.sets().iter().enumerate() {
+        let r = s.reading();
+        let tone = if r.closed {
+            Tone::Good
+        } else if f.synchronising() == Some(k) {
+            Tone::Busy
+        } else {
+            Tone::Plain
+        };
+        out.push(Dial { rpm: r.rpm, tone });
+    }
+}
+
+/// The petrol engine: running, cranked, not firing, stopped.
+fn petrol_dial(s: &PetrolStand) -> Dial {
+    let r = s.reading();
+    let tone = match (r.key, r.cranking, r.fires) {
+        (false, ..) => Tone::Plain,
+        (_, true, _) => Tone::Busy,
+        (_, _, true) if r.catalyst.is_none_or(|c| !c.2) => Tone::Good,
+        _ => Tone::Bad,
+    };
+    Dial { rpm: r.rpm, tone }
 }
 
 /// The gas turbine: harmed or shut down by itself, being started, running, stopped.

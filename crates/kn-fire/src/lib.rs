@@ -38,6 +38,7 @@ pub mod solid;
 pub mod sparks;
 pub mod spill;
 pub mod steel;
+pub mod water;
 
 pub use blast::{Blast, Headspace};
 pub use cells::Venting;
@@ -53,3 +54,4 @@ pub use solid::{Solid, Stuff};
 pub use sparks::{Metal, Spark, lights_at};
 pub use spill::Spill;
 pub use steel::{Exposure, Member, modulus_reduction, specific_heat, yield_reduction};
+pub use water::Water;

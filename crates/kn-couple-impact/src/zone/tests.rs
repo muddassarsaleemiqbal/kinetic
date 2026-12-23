@@ -10,7 +10,7 @@ use super::{Barrier, Stage, Zone};
 /// A square tube of side `side` and wall `wall`, mm, `length` m long, in steel of flow stress `flow`, MPa.
 fn stage((side, wall): (f64, f64), length: f64, flow: f64) -> Stage {
     let tube = Tube::Box { a: Meters::new(side / 1e3), b: Meters::new(side / 1e3), wall: Meters::new(wall / 1e3) };
-    Stage { tube, length: Meters::new(length), flow: Pascals::new(flow * 1e6) }
+    Stage::new(tube, Meters::new(length), Pascals::new(flow * 1e6))
 }
 
 /// What a crash gave.
@@ -198,4 +198,31 @@ fn a_crash_box_struck_well_off_square_bends_instead_of_folding() {
     let at = |k: u32| kn_units::Radians::new(turn * (f64::from(k) + 0.5) / f64::from(n));
     let took: f64 = (0..n).map(|k| tube.folded_moment(flow, steel, at(k)).value() * turn / f64::from(n)).sum();
     assert!(folded == 0.0 && (took / 1_125.0 - 1.0).abs() < 0.02, "{folded} m, {turn} rad, {took} J");
+}
+
+/// The first fold of a plain tube starts at 1.65 of its mean force and takes the mean's work by its end: at the mean at half its stroke,
+/// and as far under it at the end as it was over it at the start. Two side by side bear twice as much.
+#[test]
+fn the_first_fold_starts_hard_and_takes_the_mean_work() {
+    let plain = Stage { peak: Stage::PLAIN, ..stage((100.0, 3.0), 0.7, 297.5) };
+    let mean = plain.tube.mean_force(plain.flow).value();
+    let first = 0.73 * 2.0 * plain.tube.fold().value();
+    let at = |x: f64, run: f64| super::row_of(&[plain], RateLaw::MILD_STEEL, x, (0.0, run)) / mean;
+    assert!((at(0.0, 0.0) - 1.65).abs() < 1e-3, "{}", at(0.0, 0.0));
+    assert!((at(0.5 * first, 0.0) - 1.0).abs() < 1e-3 && (at(first - 1e-6, 0.0) - 0.35).abs() < 1e-3);
+    assert!((at(0.0, first) - 1.0).abs() < 1e-9 && (at(2.0 * first, 0.0) - 1.0).abs() < 1e-9);
+    let two = Stage { side_by_side: 2.0, ..plain };
+    assert!((super::row_of(&[two], RateLaw::MILD_STEEL, 0.0, (0.0, first)) / mean - 2.0).abs() < 1e-9);
+}
+
+/// Into a wall with plain tubes a car stops as deep as with the mean force alone, but for less than a tenth of a fold, and at 10 km/h it is
+/// thrown harder: 1.65 times as hard at first.
+#[test]
+fn a_peak_jolts_more_and_folds_as_deep() {
+    let tube = stage((80.0, 2.0), 0.6, 297.5);
+    let [mild, hard] =
+        [1.0, Stage::PLAIN].map(|peak| into_barrier(1500.0, &[Stage { peak, ..tube }], 10.0 / 3.6, 960.0));
+    assert!((hard.crush / hard.start - 1.0).abs() < 0.01, "{} of {}", hard.crush, hard.start);
+    assert!((1.4..1.7).contains(&(hard.peak / mild.peak)), "{} {}", hard.peak, mild.peak);
+    assert!(hard.folded < mild.folded, "{} {}", hard.folded, mild.folded);
 }

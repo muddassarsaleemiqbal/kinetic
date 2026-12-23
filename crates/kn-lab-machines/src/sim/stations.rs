@@ -15,9 +15,11 @@ use kn_stress::machines::farm::Sharing;
 use kn_stress::machines::hoist::Hoist;
 use kn_stress::machines::hydro::split::SplitRig;
 use kn_stress::machines::mounted::{Build, MountedEngine, Mounts};
+use kn_stress::machines::mower::Mower;
 use kn_stress::machines::mowing::Mowing;
 use kn_stress::machines::night::NightCab;
 use kn_stress::machines::offroad::{Case, Ground, Offroad};
+use kn_stress::machines::petrol::Make;
 use kn_stress::machines::pto::{Limiter, PtoRig};
 use kn_stress::machines::scooter::Scooter;
 use kn_stress::machines::split::{self, SplitAxle};
@@ -41,6 +43,7 @@ use super::hydraulics::{act_backhoe, act_splitter, act_tail_lift, tail_lift};
 use super::mowing::act_mowing;
 use super::night::act_night;
 use super::offroad::act_offroad;
+use super::petrol::act_petrol;
 use super::scooter::act_scooter;
 use super::searchlight::act_searchlight;
 use super::standby::act_standby;
@@ -50,8 +53,9 @@ use super::turbine::act_turbine;
 use super::yard::act_yard;
 use super::{Act, Lab, Rig, STEPS};
 
-/// Bench 1's stations: the cold start, the engine on its mounts, the engine with its circuits and their troubles, the mower, the gas turbine.
-pub(crate) const ENGINE_STATIONS: usize = 5;
+/// Bench 1's stations: the cold start, the engine on its mounts, the engine with its circuits and their troubles, the mower, the gas turbine, a petrol
+/// engine on a dynamometer.
+pub(crate) const ENGINE_STATIONS: usize = 6;
 /// How many times faster than time the last two of them can run: its troubles take minutes.
 pub(crate) const HURRY: u32 = 8;
 /// The mounts it can stand on, by the frequency they heave it at, Hz: soft hydraulic mounts, a vehicle's rubber, a
@@ -365,7 +369,10 @@ impl Lab {
     /// Does what a key asks on bench 1's stations; returns whether the bench must be built again.
     fn act_engine(&mut self, act: Act) -> bool {
         match (act, &mut self.rig) {
-            (Act::NextStation, Rig::Cold(_) | Rig::Mounted(_) | Rig::Troubled(_) | Rig::Mower(_) | Rig::Turbine(_)) => {
+            (
+                Act::NextStation,
+                Rig::Cold(_) | Rig::Mounted(_) | Rig::Troubled(_) | Rig::Mower(_) | Rig::Turbine(_) | Rig::Petrol(_),
+            ) => {
                 self.engine_station = (self.engine_station + 1) % ENGINE_STATIONS;
                 true
             }
@@ -373,34 +380,20 @@ impl Lab {
                 act_turbine(act, s, &mut self.note);
                 false
             }
+            (Act::Unplug, Rig::Petrol(_)) => {
+                self.make = if self.make == Make::Eight { Make::Nine } else { Make::Eight };
+                true
+            }
+            (_, Rig::Petrol(s)) => {
+                act_petrol(act, s, &mut self.note);
+                false
+            }
             (Act::Start, Rig::Mounted(m)) => {
                 m.key();
                 false
             }
-            (Act::Start, Rig::Mower(m)) => {
-                m.pull();
-                false
-            }
-            (Act::Jam, Rig::Mower(m)) => {
-                m.screen();
-                false
-            }
-            (Act::Strap, Rig::Mower(m)) => {
-                m.shroud();
-                false
-            }
-            (Act::Unplug, Rig::Mower(m)) => {
-                m.soak();
-                "hosed down, lead and all: it dries as it stands warm".clone_into(&mut self.note);
-                false
-            }
-            (Act::Weaken, Rig::Mower(m)) => {
-                let word = if m.swap_plug() { "a sooted plug, three hundred hours old" } else { "a new plug" };
-                word.clone_into(&mut self.note);
-                false
-            }
-            (Act::LoadDown | Act::LoadUp, Rig::Mower(m)) => {
-                m.meet(m.grass() + if act == Act::LoadUp { GRASS } else { -GRASS });
+            (act, Rig::Mower(m)) if act != Act::Throttle => {
+                act_mower(act, m, &mut self.note);
                 false
             }
             (Act::Start, Rig::Troubled(e)) => {
@@ -681,6 +674,7 @@ pub(crate) fn step_station(rig: &mut Rig, warp: f64) -> bool {
                 }
             }
             Rig::Turbine(s) => s.step(),
+            Rig::Petrol(s) => s.step(),
             Rig::Motor(m) => m.step(),
             Rig::Axle(a) => a.step(),
             Rig::Workshop(w) => w.step(),
@@ -738,6 +732,9 @@ fn act_workshop(act: Act, w: &mut Workshop) {
         Act::Colder | Act::Warmer => w.push(act == Act::Warmer),
         Act::Fill => w.plug(),
         Act::Reset => w.reset_drum(),
+        Act::LoadDown | Act::LoadUp => w.draw(act == Act::LoadUp),
+        Act::Nail => w.stick(),
+        Act::Gates => w.coke(),
         _ => {}
     }
 }
@@ -765,6 +762,26 @@ fn act_saw(act: Act, saw: &mut Chainsaw) {
         Act::Reset => saw.mend(),
         _ => {}
     }
+}
+
+/// Does `act` to the mower and says what there is to say of it.
+fn act_mower(act: Act, m: &mut Mower, note: &mut String) {
+    let word = match act {
+        Act::Start => return m.pull(),
+        Act::Jam => return m.screen(),
+        Act::Strap => return m.shroud(),
+        Act::LoadDown | Act::LoadUp => return m.meet(m.grass() + if act == Act::LoadUp { GRASS } else { -GRASS }),
+        Act::Nail if m.gum() => "its governor's linkage is gummed up",
+        Act::Nail => "its governor's linkage is clean",
+        Act::Unplug => {
+            m.soak();
+            "hosed down, lead and all: it dries as it stands warm"
+        }
+        Act::Weaken if m.swap_plug() => "a sooted plug, three hundred hours old",
+        Act::Weaken => "a new plug",
+        _ => return,
+    };
+    word.clone_into(note);
 }
 
 #[cfg(test)]

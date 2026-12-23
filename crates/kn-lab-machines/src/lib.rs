@@ -8,7 +8,7 @@
 //!   and one of the monster scenes M1, M3, M4 (its machines on the ground) and M5 (its wagons on rails).
 //! - **Keys:** on bench 1, `[` and `]` the day's temperature, `B` one or two batteries, `C` their charge, `G` the glow
 //!   plugs, `F` a winter more on its earth strap, `J` jump leads, and past it (`Tab`) an engine on its mounts, one with its circuits and their
-//!   troubles, a mower on an air-cooled engine and a helicopter's gas turbine on a test stand, with keys of their own on the panel; on bench 2, `-` and `=` a load block off or on, `Enter` synchronise the second set, `O` open its breaker,
+//!   troubles, a mower on an air-cooled engine, a helicopter's gas turbine on a test stand and a petrol V8 or a radial on a dynamometer with five fuels, with keys of their own on the panel; on bench 2, `-` and `=` a load block off or on, `Enter` synchronise the second set, `O` open its breaker,
 //!   `F` force it shut out of step, `K` cut its fuel, `X` fail its
 //!   exciter, `H` droop or the load-share line, `Tab` a site whose mains fail (`Enter`), its set, its transfer switch, its UPS and its pumps' controller, and a switchyard with an inrush, an arc and a resonance to try, a searchlight on slip rings with an electric jack, and an express under its contact line, their keys on the panel; on bench 3, `Tab` the next station (direct on line, star–delta, soft starter,
 //!   VFD, a workshop's single-phase motor, e-axle), `Enter` start the motor, `P` lose a phase, `J` jam its shaft, `K` take

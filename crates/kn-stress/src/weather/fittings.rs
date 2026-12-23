@@ -3,12 +3,13 @@
 //! demister on, its wipers going and its filter drawing what a motorway drive draws, driven into the weather at that speed.
 
 use kn_couple_weather::cab::Within;
+use kn_couple_weather::heated::STRIPS;
 use kn_couple_weather::screen::Meets;
-use kn_couple_weather::{Day, Screen, WetFilter, Wiper};
+use kn_couple_weather::{Day, Heated, Screen, WetFilter, Wiper};
 use kn_net::dc::{Panel, PanelSpec};
 use kn_units::{
     CubicMetersPerSecond, Kelvin, KilogramsPerSquareMeter, Meters, MetersPerSecond, NewtonMeters, Radians, Seconds,
-    Watts, WattsPerSquareMeter,
+    Volts, Watts, WattsPerSquareMeter,
 };
 use kn_weather::{Light, WeatherWorld};
 use kn_weather_synoptic::Sample;
@@ -33,6 +34,9 @@ const DEMISTS: f64 = 35.0;
 const DRIVES: (MetersPerSecond, CubicMetersPerSecond) = (MetersPerSecond::new(28.0), CubicMetersPerSecond::new(0.06));
 /// The wipers' motor on a 13.8 V harness: V·s/rad and Ω (a pickup's, as the wiper's own tests have it).
 const MOTOR: (f64, f64, f64) = (13.8, 0.028, 0.35);
+/// The parked pickup's battery behind its heated windscreen, and the branch that comes down on that: its blow, J, and where across it.
+const BATTERY: Volts = Volts::new(12.3);
+const BRANCH: (f64, f64) = (90.0, 0.35);
 /// The wipers' step, s, and the longest they are run for at the end of a stretch: some strokes there and back.
 const FINE: f64 = 1.0 / 240.0;
 const STROKES: f64 = 4.0;
@@ -56,6 +60,23 @@ pub struct Fitted {
     pub swept: f64,
     /// How many times as hard its engine pulls its air through the filter as through a dry one.
     pub filter: f64,
+    /// Its heated windscreen, if it has one.
+    pub heated: Option<Warmed>,
+}
+
+/// What a heated windscreen reads.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Warmed {
+    /// The share of the view through each strip of it that is clear, from one side.
+    pub strips: [f64; STRIPS],
+    /// Whether it is on, and what it draws, W.
+    pub on: bool,
+    /// See `on`.
+    pub power: Watts,
+    /// The charge it has taken from the battery, Ah.
+    pub drawn: f64,
+    /// The share of its wires that are whole.
+    pub whole: f64,
 }
 
 /// What the shed and its panels read.
@@ -81,6 +102,8 @@ pub struct Powered {
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 struct Car {
     glass: Screen,
+    /// Its heated windscreen in the plain one's place, on the parked one.
+    heated: Option<Heated>,
     filter: WetFilter,
     wiper: Option<Wiper>,
 }
@@ -98,11 +121,20 @@ pub struct Fittings {
 
 impl Car {
     fn new(air: Kelvin, runs: bool) -> Self {
-        Self { glass: Screen::new(RAKE, air), filter: WetFilter::pickup(), wiper: runs.then(Wiper::pickup) }
+        Self {
+            glass: Screen::new(RAKE, air),
+            heated: (!runs).then(|| Heated::new(RAKE, air)),
+            filter: WetFilter::pickup(),
+            wiper: runs.then(Wiper::pickup),
+        }
     }
 
     /// `dt` in the weather it `meets`, its parked cab as warm as `cab` has it. Where it is `live` its wipers' motion is [`Car::turn`]'s.
     fn stand(&mut self, meets: &Meets, weather: &Sample, cab: &Within, (dt, live): (Seconds, bool)) {
+        if let Some(heated) = &mut self.heated {
+            heated.step(meets, (cab.air, BATTERY), dt);
+            return;
+        }
         let Some(wiper) = &mut self.wiper else {
             self.glass.set_cab(cab.air, false);
             self.glass.step(meets, dt);
@@ -142,9 +174,20 @@ impl Car {
     }
 
     fn reads(&self) -> Fitted {
-        let [water, ice, frost, snow] = self.glass.bears().map(|m| m.value() * 1e3);
+        let bears = self.heated.as_ref().map_or_else(|| self.glass.bears(), Heated::bears);
+        let [water, ice, frost, snow] = bears.map(|m| m.value() * 1e3);
+        let heated = self.heated.as_ref().map(|h| Warmed {
+            strips: h.clear(),
+            on: h.on(),
+            power: h.power(BATTERY),
+            drawn: h.drawn(),
+            whole: h.whole(),
+        });
+        // All its strips are as wide.
+        let mean = heated.map(|h| h.strips.iter().sum::<f64>() / f64::from(u8::try_from(STRIPS).unwrap_or(1)));
         Fitted {
-            clear: self.glass.clear(),
+            clear: mean.unwrap_or_else(|| self.glass.clear()),
+            heated,
             bears: [water, ice + frost, snow],
             wipes: self.wiper.map(|w| (w.a_minute(), w.held())),
             swept: self.wiper.map_or(0.0, |w| w.swept()),
@@ -246,6 +289,14 @@ impl Fittings {
     /// Someone in the parked pickup tries its window's switch.
     pub(super) fn try_window(&mut self) {
         self.door.try_it();
+    }
+
+    /// Someone presses the switch of the parked pickup's heated windscreen; or a `branch` comes down on it.
+    pub(super) fn heat(&mut self, branch: bool) {
+        let [parked, _] = &mut self.cars;
+        if let Some(heated) = &mut parked.heated {
+            if branch { heated.strike(BRANCH.0, BRANCH.1) } else { heated.press() }
+        }
     }
 
     /// The parked pickup's bonnet's.

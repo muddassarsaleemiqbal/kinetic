@@ -12,6 +12,8 @@ const CORE: Meters = Meters::new(0.3);
 pub struct EngineWreck {
     /// The holes in the radiator.
     pub radiator: SquareMeters,
+    /// The share of the radiator's bottom hose's bore that is still open.
+    pub hose: f64,
     /// Whether the belt that turns the water pump and the fan is off.
     pub belt: bool,
     /// The hole in the fuel line after the lift pump.
@@ -22,15 +24,22 @@ pub struct EngineWreck {
 
 impl Default for EngineWreck {
     fn default() -> Self {
-        Self { radiator: SquareMeters::ZERO, belt: false, line: SquareMeters::ZERO, feed: SquareMeters::ZERO }
+        Self {
+            radiator: SquareMeters::ZERO,
+            hose: 1.0,
+            belt: false,
+            line: SquareMeters::ZERO,
+            feed: SquareMeters::ZERO,
+        }
     }
 }
 
 impl EngineRoom {
     /// Breaks what a crash reaches.
     pub fn wreck(&mut self, broken: &EngineWreck) {
-        let EngineWreck { radiator, belt, line, feed } = *broken;
+        let EngineWreck { radiator, hose, belt, line, feed } = *broken;
         (self.cooling.faults.hole, self.cooling.faults.depth) = (radiator, CORE);
+        self.cooling.faults.hose = hose;
         self.cooling.faults.belt &= !belt;
         self.fuel.faults.hole = line;
         self.lube.cut(&mut self.net, feed);

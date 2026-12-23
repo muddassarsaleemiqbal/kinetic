@@ -154,8 +154,8 @@ impl Lashed {
                 let z = run.normalize_or_zero();
                 let y = z.cross(ahead).normalize_or_zero();
                 let turn = DQuat::from_mat3(&kn_math::DMat3::from_cols(y.cross(z), y, z)).normalize();
-                // Just proud of the wood.
-                out.push((DVec3::new(0.05, 0.01, run.length()), Pose::new((*a + *b) * 0.5, turn)));
+                // Just proud of the wood, and a little past its corners, so that no end lies in the face of what it goes round.
+                out.push((DVec3::new(0.05, 0.01, run.length() + 0.006), Pose::new((*a + *b) * 0.5, turn)));
             }
         }
         out

@@ -4,16 +4,20 @@
 //! lights. So a leak under a truck lights the tyre downwind of it and not the one upwind.
 //!
 //! A puddle lights from a flame that reaches it, from a hot surface over it, or, if its vapour lights cold as petrol's does,
-//! from a flame a little way off. Nothing here moves: whoever owns the bodies sets each place.
+//! from a flame a little way off; from the spark of a live wire that touches and lets go ([`parting`]). Water played on it ([`Hosed`]) cools
+//! what it lands on: what of it goes out goes by what burns there ([`kn_fire::Water`]). Nothing here moves: whoever owns the bodies sets each place.
 
 use core::f64::consts::PI;
 
 use kn_fire::room::AIR_OXYGEN;
-use kn_fire::{Solid, Source, Spill, Venting, ignites};
+use kn_fire::{Solid, Source, Spill, Venting, Water, ignites};
 use kn_math::{DVec3, det};
 use kn_storage::lithium::reactions;
 use kn_storage::pack::Pack;
-use kn_units::{Kelvin, Kilograms, KilogramsPerSecond, MetersPerSecond, Seconds, Watts};
+use kn_units::{
+    Amps, Henries, Joules, Kelvin, Kilograms, KilogramsPerSecond, KilogramsPerSquareMeterSecond, MetersPerSecond,
+    Seconds, Watts,
+};
 
 use crate::flame::{Flame, engulfed};
 
@@ -146,6 +150,23 @@ impl PackFire {
     }
 }
 
+/// The spark as a circuit that carries `current` in a loop of `inductance` parts over a liquid at `fuel`: what its magnetic field held,
+/// `½ L I²`, all of it in the gap. A chafed battery lead gives a thousand times what lights a vapour.
+#[must_use]
+pub fn parting(current: Amps, inductance: Henries, fuel: Kelvin) -> Source {
+    let i = current.value();
+    Source::Spark { energy: Joules::new(0.5 * inductance.value() * i * i), fuel }
+}
+
+/// Water played on a fire.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Hosed {
+    /// Where it lands, and how far round that, m.
+    pub at: (DVec3, f64),
+    /// What lands.
+    pub water: Water,
+}
+
 /// What burns in one place, and the air it burns in.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Blaze {
@@ -164,6 +185,9 @@ pub struct Blaze {
     /// Flames that stand round it and are not its own, a burning field's.
     #[serde(skip)]
     pub round: Vec<Flame>,
+    /// Water played on it now.
+    #[serde(default)]
+    pub hosed: Option<Hosed>,
     /// Each fire's heat over the last step, W: the puddles', the things', the packs'.
     heats: Vec<f64>,
 }
@@ -178,6 +202,7 @@ impl Default for Blaze {
             air: Kelvin::STANDARD_AMBIENT,
             oxygen: (AIR_OXYGEN, 1.0),
             round: Vec::new(),
+            hosed: None,
             heats: Vec::new(),
         }
     }
@@ -223,6 +248,11 @@ impl Blaze {
         Kelvin::new(hottest).unwrap_or(self.air)
     }
 
+    /// The water that lands at `p`.
+    fn lands(&self, p: DVec3) -> Option<Water> {
+        self.hosed.filter(|h| (h.at.0 - p).with_y(0.0).length() <= h.at.1).map(|h| h.water)
+    }
+
     /// Offers `source` to every puddle within `reach` metres of `at`: whether one lit.
     pub fn offer(&mut self, source: Source, at: DVec3, reach: f64) -> bool {
         let oxygen = self.oxygen.0;
@@ -244,6 +274,12 @@ impl Blaze {
         let (share, factor) = self.oxygen;
         let (n, m) = (self.puddles.len(), self.things.len());
         self.heats.clear();
+        let wet: Vec<Option<Water>> = (self.puddles.iter().map(|p| p.at))
+            .chain(self.things.iter().map(|t| t.at))
+            .chain(self.packs.iter().map(|p| p.at))
+            .map(|at| self.lands(at))
+            .collect();
+        let water = |k: usize| wet.get(k).copied().flatten();
         for (k, p) in self.puddles.iter_mut().enumerate() {
             let radius = p.radius();
             let near = |f: &Flame| {
@@ -255,12 +291,18 @@ impl Blaze {
             let lies = p.spill.mass.value() > 1e-6;
             let reached = flames.iter().any(|(j, f)| *j != k && near(f));
             let hot = ignites(&p.spill.fuel, Source::Dripping(p.surface), share);
-            if !lies || p.foam >= 1.0 || factor <= 0.0 {
+            let under = water(k).map_or(1.0, |w| w.leaves(&p.spill.fuel, self.air));
+            if let Some(w) = water(k).filter(|w| !w.fog) {
+                p.spill.floats(w.rate, dt);
+            } else {
+                p.spill.floats(KilogramsPerSquareMeterSecond::ZERO, dt);
+            }
+            if !lies || p.foam >= 1.0 || factor <= 0.0 || under <= 0.0 {
                 p.burning = false;
             } else if (reached || hot) && share >= kn_fire::room::LIMITING_OXYGEN {
                 p.burning = true;
             }
-            let burns = if p.burning { factor * (1.0 - p.foam.clamp(0.0, 1.0)) } else { 0.0 };
+            let burns = if p.burning { factor * under * (1.0 - p.foam.clamp(0.0, 1.0)) } else { 0.0 };
             self.heats.push(p.spill.step(p.leak, burns, p.soaks, dt).value());
         }
         for (k, t) in self.things.iter_mut().enumerate() {
@@ -268,6 +310,12 @@ impl Blaze {
             let own = if t.solid.burns() { OWN } else { 0.0 };
             t.flux = others().map(|(_, f)| f.flux(t.at)).sum::<f64>().min(engulfed()) + own;
             let pilot = others().any(|(_, f)| f.touches(t.at, PLAYS));
+            if let Some(w) = water(n + k) {
+                t.solid.cool(w.cools(t.solid.face.value()), self.air, dt);
+                if w.puts_out(t.flux - own) {
+                    t.solid.quench();
+                }
+            }
             self.heats.push(t.solid.step(t.flux, pilot, (self.air, factor), dt).value());
         }
         for (k, (p, pack)) in self.packs.iter_mut().zip(packs).enumerate() {
@@ -275,7 +323,13 @@ impl Blaze {
             let hottest = p.watch(pack);
             let own = if p.venting.burning { OWN } else { 0.0 };
             let falls = others().map(|(_, f)| f.flux(p.at)).sum::<f64>().min(engulfed()) + own;
-            pack.set_outside(Watts::new(p.lets(falls, self.air.value(), mean(pack.temperatures()))));
+            let cells = mean(pack.temperatures());
+            // Water keeps its case at the air's own temperature, whatever falls on it.
+            let through = match water(n + m + k) {
+                Some(w) if w.takes() > falls => p.shell * p.face * (self.air.value() - cells),
+                _ => p.lets(falls, self.air.value(), cells),
+            };
+            pack.set_outside(Watts::new(through));
             let pilot = others().any(|(_, f)| f.touches(p.at, VENTS));
             let out = p.venting.step(hottest, pilot, share, dt);
             p.gas += out.gas;

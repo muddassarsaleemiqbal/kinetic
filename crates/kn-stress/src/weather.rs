@@ -37,7 +37,7 @@ pub use benches::WeatherBench;
 pub use bridge::{Bridge, Crossing, Run, Seen};
 pub use budget::{WeatherBudget, WeatherKind};
 pub use cabs::Driven;
-pub use fittings::{Door, Fitted, Fittings, Hood, Powered};
+pub use fittings::{Door, Fitted, Fittings, Hood, Powered, Warmed};
 pub use laid_up::Boom;
 pub use lanes::{Laid, Lanes};
 pub use mast::{MAST, MastYard, PEOPLE, ROTORS, SAILS, Struck, Thing};

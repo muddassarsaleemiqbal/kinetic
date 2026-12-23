@@ -2,7 +2,8 @@
 //! `kn-wear`, read into the engine's inputs, and the harm they do its rings (`machines-engines.md` §2.2, §5).
 //!
 //! - **Air element:** dust loads it, and its drag rises over a clean one's ([`kn_wear::Filter`]); water or snow in it does
-//!   the same at once. What dust it lets by, nearly all with the element torn or left out, wears the rings.
+//!   the same at once. What dust it lets by, nearly all with the element torn or left out, wears the rings
+//!   and a turbocharger's blades.
 //! - **Oil:** heat oxidises it, running shears it thin, and the soot that blows past the rings thickens it
 //!   ([`kn_wear::Oil`]); the engine's friction and its gallery's pressure go by the viscosity that is left.
 //!   Fuel that a dribbling injector washes down the bore thins it, and coolant past the rings turns it milky: the bearings' film goes with either.
@@ -41,6 +42,8 @@ pub struct Service {
     pub oil: Oil,
     /// How much of it there is.
     pub sump: Kilograms,
+    /// The dust that got past the element over the last step, kg/s.
+    past: f64,
 }
 
 impl Service {
@@ -57,7 +60,7 @@ impl Service {
             (CubicMetersPerSecond::new(air / density), PascalSeconds::new(viscosity)),
             None,
         );
-        Self { element, wet: 0.0, sound: true, oil: Oil::engine(cold, hot), sump }
+        Self { element, wet: 0.0, sound: true, oil: Oil::engine(cold, hot), sump, past: 0.0 }
     }
 
     /// The element's drag over a clean one's.
@@ -72,7 +75,7 @@ impl Service {
 
     /// Puts the items' state in the engine's inputs for the step.
     pub fn feed(&self, i: &mut Inputs) {
-        i.filter = self.drag();
+        (i.filter, i.intake_dust) = (self.drag(), self.past);
         let mut new = self.oil;
         new.renew();
         if let Some(t) = Kelvin::new(i.t_oil) {
@@ -85,7 +88,8 @@ impl Service {
     pub fn run(&mut self, e: &mut Engine, (out, t_oil): (&Outputs, Kelvin), dust: KilogramsPerCubicMeter, dt: Seconds) {
         let air = CubicMetersPerSecond::new(e.air.flow.max(0.0) / AIR.1);
         let past = if self.sound { self.element.pass(air, self.element.viscosity, dust, dt).outlet } else { dust };
-        let drawn = past.value() * air.value() * dt.value();
+        self.past = past.value() * air.value();
+        let drawn = self.past * dt.value();
         let geometry = e.spec.geometry;
         let mut open = 0.0;
         for k in 0..geometry.cylinders {

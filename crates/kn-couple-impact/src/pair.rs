@@ -86,7 +86,8 @@ impl Pair {
         let closing = (va - vb).dot(self.lane);
         let (left_f, left_r) =
             ((self.front.stroke() - self.front.crushed).max(0.0), (self.rear.stroke() - self.rear.crushed).max(0.0));
-        let (force_f, force_r) = (self.front.force(closing), self.rear.force(closing));
+        let run = closing * world.settings().step.value();
+        let (force_f, force_r) = (self.front.force(closing, run), self.rear.force(closing, run));
         self.front_folds = left_r <= 0.0 || (left_f > 0.0 && force_f <= force_r);
         self.cap = if self.front_folds { force_f } else { force_r };
         self.left = left_f + left_r;

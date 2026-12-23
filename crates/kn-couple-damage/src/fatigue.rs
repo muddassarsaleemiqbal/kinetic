@@ -7,9 +7,9 @@
 //! 25 Hz swing would be read 2.4 times a turn, up to a fifth of its range missed and its damage halved. A body asleep
 //! keeps its loads, so its stress stands still and is not read.
 
-use kn_fatigue::{Detail, HotSpot};
+use kn_fatigue::{Detail, HotSpot, Stage};
 use kn_math::{DMat3, DVec3};
-use kn_physics::{BodyId, BodyLoad, World};
+use kn_physics::{BodyId, BodyLoad, Member, World};
 use kn_structure::{
     Beam, DAMPING, Frame, Influence, JointLoad, Load, Mode, Node, PointLoad, Scratch, StressHistory, Toe,
 };
@@ -167,6 +167,19 @@ impl WeldedFrame {
             .collect();
         (statics, forces)
     }
+}
+
+/// `member` with a fatigue crack across it at `stage` (`damage-wear-structure.md` §5.3): the section it has left bears bending as its
+/// stiffness falls, and its metal gives at the share of its strength the crack leaves, so its loads break it at both. A member that has
+/// broken through keeps a thousandth, which [`World::set_joint_member`] takes and any load breaks.
+#[must_use]
+pub fn cracked(member: Member, stage: Stage) -> Member {
+    let left = (stage.stiffness() * stage.strength()).max(1e-3);
+    let mut out = member;
+    out.material.youngs_modulus = member.material.youngs_modulus * stage.stiffness().max(1e-3);
+    out.material.yield_strength = member.material.yield_strength * left;
+    out.material.ultimate_strength = member.material.ultimate_strength * left;
+    out
 }
 
 /// `a bᵀ`.

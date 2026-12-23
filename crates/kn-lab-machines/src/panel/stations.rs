@@ -11,10 +11,10 @@ use kn_stress::machines::mower::Mower;
 use kn_stress::machines::pto::{PtoReading, PtoRig};
 use kn_stress::machines::split::{self, MU, SPUN, SplitAxle};
 use kn_stress::machines::starter::{Insulation, MotorStart, Run};
-use kn_stress::machines::trouble::{StackReading, Trouble, TroubledEngine};
+use kn_stress::machines::trouble::{StackReading, Trouble, TroubleReading, TroubledEngine};
 use kn_stress::machines::wagon::Pair;
 use kn_stress::machines::water::WaterMain;
-use kn_stress::machines::workshop::{Switch, Workshop};
+use kn_stress::machines::workshop::{ShopAirReading, Switch, Workshop};
 
 use crate::palette::Tone;
 
@@ -143,16 +143,9 @@ pub(super) fn troubled_lines(e: &TroubledEngine, next: Trouble, hurry: f64) -> V
     let (share, gas, tank) = r.fuel;
     let (vacuum, bowl, injector) = r.tank;
     let ([held, hot, back], (burning, cracked)) = (r.filter, r.burning);
-    let (turned, worn, warmer) = r.belt;
-    let belt = match (worn < 1.0, turned < 0.98) {
-        (false, _) => "BELT GONE".to_owned(),
-        (true, true) => format!(
-            "belt squealing, turns the fan at {:.0} %, {warmer:.0} K hot, worn {:.0} %",
-            100.0 * turned,
-            100.0 * worn
-        ),
-        (true, false) => "belt sound".to_owned(),
-    };
+    let (turned, belt) = (r.belt.0, belted(&r));
+    let snow =
+        if r.grille > 0.0 { format!("; snow in {:.0} % of its grille", 100.0 * r.grille) } else { String::new() };
     let state = match (cracked, burning) {
         (true, _) => "; cracked by its own heat",
         (false, true) => "; to be burnt clean, keep it working",
@@ -169,12 +162,11 @@ pub(super) fn troubled_lines(e: &TroubledEngine, next: Trouble, hurry: f64) -> V
         ),
         (
             format!(
-                "coolant {water:.0} °C at the gauge, {:.1} L, {:.2} bar; block {block:.0} °C",
+                "coolant {water:.0} °C at the gauge, {:.1} L, {:.2} bar; block {block:.0} °C{snow}",
                 r.coolant.0, r.coolant.1
             ),
-            bad(block > 115.0 || r.coolant.0 < 14.0),
+            bad(block > 115.0 || r.coolant.0 < 14.0 || r.grille > 0.8),
         ),
-        (format!("snow in {:.0} % of its radiator's grille", 100.0 * r.grille), bad(r.grille > 0.8)),
         (
             format!("oil {oil:.0} °C, {:.1} bar, {:.1} L in the sump; {belt}", r.oil.0, r.oil.1),
             bad((r.oil.0 < 0.5 && r.rpm > 300.0) || turned < 0.98),
@@ -223,7 +215,52 @@ pub(super) fn troubled_lines(e: &TroubledEngine, next: Trouble, hurry: f64) -> V
             format!("soot filter {held:.1} g/L at {hot:.0} °C, exhaust backed up {back:.2} bar{state}"),
             bad(cracked || held > 10.0),
         ),
+        returned(&r),
+        dosed(&r),
     ]
+}
+
+/// Its fan's belt.
+fn belted(r: &TroubleReading) -> String {
+    let (turned, worn, warmer) = r.belt;
+    match (worn < 1.0, turned < 0.98) {
+        (false, _) => "BELT GONE".to_owned(),
+        (true, true) => format!(
+            "belt squealing, turns the fan at {:.0} %, {warmer:.0} K hot, worn {:.0} %",
+            100.0 * turned,
+            100.0 * worn
+        ),
+        (true, false) => "belt sound".to_owned(),
+    }
+}
+
+/// The exhaust let back into its intake, what leaks out of its manifold and what dust has done to its turbocharger.
+fn returned(r: &TroubleReading) -> (String, Tone) {
+    let [share, open, cooler] = r.egr;
+    let leaks = if r.leaks > 0.0 { format!("; its manifold leaks {:.0} g/s", r.leaks) } else { String::new() };
+    let blades = if r.blades > 0.01 {
+        format!("; its compressor's blades {:.0} % eaten", 100.0 * r.blades)
+    } else {
+        String::new()
+    };
+    let line = format!(
+        "{:.0} % of its charge is exhaust, the valve {:.0} % open, its cooler at {:.0} %{leaks}{blades}",
+        100.0 * share,
+        100.0 * open,
+        100.0 * cooler
+    );
+    (line, if r.leaks > 0.0 || r.blades > 0.1 { Tone::Bad } else { Tone::Plain })
+}
+
+/// Its NOx, and the DEF that takes it out.
+fn dosed(r: &TroubleReading) -> (String, Tone) {
+    let ([made, left], [full, thawed, allowed]) = (r.nox, r.def);
+    let ice = if thawed < 1.0 { format!(", {:.0} % of it thawed", 100.0 * thawed) } else { String::new() };
+    let held =
+        if allowed < 1.0 { format!("; it is HELD to {:.0} % for want of it", 100.0 * allowed) } else { String::new() };
+    let line =
+        format!("NOx {made:.0} mg/s, {left:.0} out of the stack; DEF tank {:.0} % full{ice}{held}", 100.0 * full);
+    (line, if allowed < 1.0 { Tone::Bad } else { Tone::Plain })
 }
 
 /// What leaves bench 1's stack.
@@ -340,7 +377,27 @@ pub(super) fn workshop_lines(w: &Workshop) -> Vec<(String, Tone)> {
             if r.insulation == Insulation::Normal { Tone::Plain } else { Tone::Bad },
         ),
         drum_line(r.paid, r.drum),
+        shop_air(&r.air),
+        shop_pump(&r.air),
     ]
+}
+
+/// The tank of the compressor it turns.
+fn shop_air(a: &ShopAirReading) -> (String, Tone) {
+    let switch = if a.calls { "calls for air" } else { "is content" };
+    let tap = if a.tap { format!("its tap draws {:.0} L/min", a.free[1]) } else { "its tap is shut".to_owned() };
+    (format!("24 L tank {:.1} bar, its switch {switch} (6 to 8); {tap}", a.bar[0]), Tone::Plain)
+}
+
+/// The compressor's pump.
+fn shop_pump(a: &ShopAirReading) -> (String, Tone) {
+    let coked = if a.carbon > 0.5 { "; its valves are coked" } else { "" };
+    let stuck = if a.stuck { "; its unloading valve is stuck" } else { "" };
+    let line = format!(
+        "its pump gives {:.0} L/min at {:.0} °C against {:.1} bar, its head {:.0} °C{coked}{stuck}",
+        a.free[0], a.hot[1], a.bar[1], a.hot[0]
+    );
+    (line, if a.carbon > 0.5 || a.stuck { Tone::Bad } else { Tone::Plain })
 }
 
 /// What the extension drum the workshop motor is fed through is doing, if it is fed through one.

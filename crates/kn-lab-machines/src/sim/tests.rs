@@ -74,10 +74,13 @@ fn bench_ones_engine_stands_on_its_mounts() {
     let r = m.reading();
     assert!((r.time - 8.0).abs() < 1e-6 && r.blade.0 > 2_000.0 && r.matted > 0.9 && m.is_shrouded(), "{r:?}");
     assert!((m.grass() - 0.5).abs() < 1e-9);
-    // The fifth is the gas turbine; after it comes the cold start again.
+    // The fifth is the gas turbine, the sixth a petrol engine; after it comes the cold start again.
     assert!(lab.act(Act::NextStation));
     lab.build();
     assert!(matches!(lab.rig, Rig::Turbine(_)));
+    assert!(lab.act(Act::NextStation));
+    lab.build();
+    assert!(matches!(lab.rig, Rig::Petrol(_)));
     assert!(lab.act(Act::NextStation));
     lab.build();
     assert!(matches!(lab.rig, Rig::Cold(_)));
@@ -900,4 +903,31 @@ fn bench_threes_water_main_bursts_when_its_valve_is_slammed() {
     run(&mut lab, 180);
     let Rig::Main(m) = &lab.rig else { unreachable!() };
     assert!(m.reading().vessel && !m.reading().line.burst, "{:?}", m.reading());
+}
+
+/// Bench 1's petrol engine by its keys: started, on to E85, half of it resting; the radial in its place, which has none of that; and neat
+/// ethanol on a cold morning, which will not light.
+#[test]
+fn bench_ones_petrol_engine_runs_on_what_it_is_given() {
+    let mut lab = on(1);
+    for _ in 0..5 {
+        assert!(lab.act(Act::NextStation));
+        lab.build();
+    }
+    assert!(!lab.act(Act::Start) && !lab.act(Act::Charge));
+    for _ in 0..3 {
+        assert!(!lab.act(Act::LoadDown));
+    }
+    frames(&mut lab, 480);
+    assert!(text(&lab).contains("on E85") && text(&lab).contains("running"), "{}", text(&lab));
+    assert!(text(&lab).contains("50 % of its cylinders at work") && text(&lab).contains("catalyst"), "{}", text(&lab));
+    assert!(!lab.act(Act::Colder) && !lab.act(Act::Charge) && !lab.act(Act::Start));
+    frames(&mut lab, 240);
+    assert!(text(&lab).contains("on neat ethanol") && text(&lab).contains("nothing lights"), "{}", text(&lab));
+    assert!(lab.act(Act::Unplug));
+    lab.build();
+    assert!(!lab.act(Act::Start) && !lab.act(Act::Weaken));
+    assert!(lab.note.contains("nothing to rest"), "{}", lab.note);
+    frames(&mut lab, 300);
+    assert!(text(&lab).contains("radial") && text(&lab).contains("running"), "{}", text(&lab));
 }

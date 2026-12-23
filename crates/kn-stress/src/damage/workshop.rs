@@ -16,12 +16,14 @@
 //! - **Hose**, at ten hours a frame: a 275 bar braided nitrile hose in 120 °C oil, past its elastomer's 100 °C limit,
 //!   ageing by Arrhenius (its life halving every 10 K) until its crimp weeps; its residual burst pressure falls from
 //!   four times its working pressure toward it.
+//! - **Loom**, at five times real time: a blower on a wire behind the right fuse, one three times too big or a nail ([`super::loom`]).
 //! - **Winding**, at ten hours a frame: a class F motor winding (155 °C) running at a 175 °C hot spot, ageing by IEC
 //!   60085's Arrhenius form; a 1 kV insulation tester reads its resistance and leakage, from 500 MΩ new to a breakdown.
 //!
 //! The quick service renews the pad, the filter's element and the hose; a winding is rewound, not serviced.
 
 use super::drums::{Compared, Drums};
+use super::loom::{Fitted, Loom, LoomReading};
 
 use kn_math::DVec3;
 use kn_physics::{BodyDesc, Material, Pose, Settings, Shape, World};
@@ -46,7 +48,7 @@ const MOTOR: f64 = 1_450.0 * core::f64::consts::PI / 30.0;
 /// How much slower than life the stands' parts are drawn turning: the slowest of them goes round five times a second.
 const SLOWED: f64 = 0.1;
 /// Each station's time a frame, s.
-const PACES: [f64; 5] = [10.0 * FRAME, 10.0 * FRAME, 600.0, 36_000.0, 36_000.0];
+const PACES: [f64; 6] = [10.0 * FRAME, 10.0 * FRAME, 600.0, 36_000.0, 36_000.0, 5.0 * FRAME];
 /// The filter's flow, m³/s, the oil's viscosity, Pa·s, and its dirt, kg/m³.
 const FLOW: (f64, f64, f64) = (1e-3, 0.03, 0.01);
 /// The bearing's load, N, and speed, rev/min.
@@ -70,6 +72,8 @@ pub enum Stand {
     Hose,
     /// The motor winding.
     Winding,
+    /// The blower's loom and its fuse.
+    Loom,
 }
 
 impl Stand {
@@ -81,7 +85,8 @@ impl Stand {
             Self::Drums => Self::Filter,
             Self::Filter => Self::Hose,
             Self::Hose => Self::Winding,
-            Self::Winding => Self::Brakes,
+            Self::Winding => Self::Loom,
+            Self::Loom => Self::Brakes,
         }
     }
 
@@ -94,6 +99,7 @@ impl Stand {
             Self::Filter => 2,
             Self::Hose => 3,
             Self::Winding => 4,
+            Self::Loom => 5,
         }
     }
 }
@@ -140,6 +146,8 @@ pub enum Instruments {
         /// Its leak, mm².
         leak: f64,
     },
+    /// The loom.
+    Loom(LoomReading),
     /// The winding under the tester.
     Winding {
         /// Its life consumed, 0 to 1.
@@ -174,6 +182,7 @@ pub struct Workshop {
     bearing: Bearing,
     hose: Hose,
     winding: Insulation,
+    loom: Loom,
 }
 
 /// How a kind of pad is made, of a face and a lining.
@@ -235,6 +244,7 @@ impl Workshop {
             bearing: Bearing::ball(Newtons::new(32.5e3), Newtons::new(1.37e3)),
             hose: hose(),
             winding: Insulation::class(155.0),
+            loom: Loom::new(Fitted::Right),
         }
     }
 
@@ -272,6 +282,7 @@ impl Workshop {
                 self.hose.heat(Seconds::new(step), celsius(HOT.0));
                 let _ = self.hose.check(Pascals::new(200e5));
             }
+            Stand::Loom => self.loom.frame(),
             Stand::Winding => self.winding.age(Seconds::new(step), celsius(HOT.1)),
         }
     }
@@ -281,6 +292,10 @@ impl Workshop {
     #[must_use]
     pub fn turns(&self) -> Option<[f64; 2]> {
         let rate = match self.stand {
+            Stand::Loom => {
+                let rate = self.loom.reading.rpm * core::f64::consts::PI / 30.0;
+                return Some([self.loom.angle, rate]);
+            }
             Stand::Brakes => BRAKED,
             Stand::Drums => super::drums::TURNS,
             Stand::Filter => BEARING.1 * core::f64::consts::PI / 30.0,
@@ -301,6 +316,16 @@ impl Workshop {
     pub fn next_pads(&mut self) {
         self.compound = (self.compound + 1) % COMPOUNDS.len();
         self.pad = pad(self.compound);
+    }
+
+    /// Stops the blower with a rag, or takes it out.
+    pub const fn jam(&mut self) {
+        self.loom.jam();
+    }
+
+    /// Puts the next thing in the blower's fuse holder, with a new loom.
+    pub fn next_fuse(&mut self) {
+        self.loom.swap();
     }
 
     /// Leaves the brake a night out in the rain.
@@ -330,6 +355,7 @@ impl Workshop {
         self.filter.renew();
         (self.drop, self.bypassed) = (0.0, 0.0);
         self.hose = hose();
+        self.loom = Loom::new(Fitted::Right);
     }
 
     /// The bearing's contamination factor: ISO 281's 0.6 for clean oil, falling toward 0.1, severe, with the share
@@ -356,6 +382,7 @@ impl Workshop {
                 spent: [self.iron.is_cracked(), self.iron.is_worn_out()],
             },
             Stand::Drums => Instruments::Drums(self.drums.reading()),
+            Stand::Loom => Instruments::Loom(self.loom.reading),
             Stand::Filter => {
                 let hours =
                     |e_c: f64| self.bearing.modified_life(Newtons::new(BEARING.0), 1.0, e_c) / (BEARING.1 * 60.0);

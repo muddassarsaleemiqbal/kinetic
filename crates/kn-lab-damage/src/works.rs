@@ -12,6 +12,8 @@ use kn_stress::damage::{Instruments, Shutter, Stand, Workshop, Wreck};
 
 use crate::sim::{Lab, Rig};
 
+mod loom;
+
 /// Where the workshop's stand is, before the car, and how high its shaft lies, m. Its parts are drawn five times their size.
 pub(crate) const STAND: DVec3 = DVec3::new(0.0, 0.0, 2.6);
 const LIES: f64 = 1.1;
@@ -29,7 +31,7 @@ pub(crate) struct Piece(usize, u8, u8);
 pub(crate) fn show(lab: Res<Lab>, clock: Res<Time<Virtual>>, mut cast: Cast<Piece>) {
     let speed = clock.relative_speed_f64();
     let (bits, which, hot) = match &lab.rig {
-        Rig::Workshop(bay) => (stand(bay, speed), bay.stand.number(), heat(bay)),
+        Rig::Workshop(bay) => (stand(bay, speed), bay.stand.number() + 20 * loom::state(bay), heat(bay)),
         Rig::Wreck(wreck) => {
             let belted = wreck.reading().is_some_and(|r| !r.broken[1]);
             (engine(wreck, speed), if belted { 10 } else { 11 }, 0)
@@ -61,6 +63,7 @@ fn heat(bay: &Workshop) -> u8 {
     let disc = match bay.instruments() {
         Instruments::Brakes { disc, .. } => disc,
         Instruments::Drums(all) => all.hot,
+        Instruments::Loom(l) => l.wire.0,
         _ => return 0,
     };
     (0_u8..40).take_while(|&k| f64::from(k) * 25.0 + 25.0 < disc).count().try_into().unwrap_or(0)
@@ -130,6 +133,7 @@ fn stand(bay: &Workshop, speed: f64) -> Vec<Bit> {
                 out.put(shape, RUBBER, at);
             }
         }
+        Stand::Loom => loom::show(&mut out, bay, spin),
         Stand::Winding => {
             let at = Placed::at(STAND + DVec3::Y * LIES);
             out.electric(&at, 1.6, spin);
@@ -212,7 +216,7 @@ mod tests {
 
     #[test]
     fn what_turns_on_a_stand_is_seen_to_turn() {
-        for of in [Stand::Brakes, Stand::Drums, Stand::Filter, Stand::Hose, Stand::Winding] {
+        for of in [Stand::Brakes, Stand::Drums, Stand::Filter, Stand::Hose, Stand::Winding, Stand::Loom] {
             let mut bay = Workshop::new(of);
             bay.frame();
             let before = stand(&bay, 1.0);

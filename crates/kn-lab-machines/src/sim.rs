@@ -25,6 +25,7 @@ use kn_stress::machines::hydro::split::SplitRig;
 use kn_stress::machines::mowing::Mowing;
 use kn_stress::machines::night::NightCab;
 use kn_stress::machines::offroad::Offroad;
+use kn_stress::machines::petrol::{Make, PetrolStand};
 use kn_stress::machines::pto::{Limiter, PtoRig};
 use kn_stress::machines::scenes::{MachineKind, MachineScene, Split};
 use kn_stress::machines::scooter::Scooter;
@@ -54,6 +55,7 @@ mod hydraulics;
 mod mowing;
 mod night;
 mod offroad;
+mod petrol;
 mod scooter;
 mod searchlight;
 mod standby;
@@ -155,6 +157,8 @@ pub(crate) enum Rig {
     Mower(Box<Mower>),
     /// Bench 1's gas turbine on its test stand.
     Turbine(Box<TestStand>),
+    /// Bench 1's petrol engine on its dynamometer.
+    Petrol(Box<PetrolStand>),
     /// Bench 2.
     Farm(Box<Farm>),
     /// Bench 2's site with standby power.
@@ -241,6 +245,8 @@ pub(crate) struct Lab {
     pub(crate) hurried: bool,
     /// The charge in the gas turbine's battery, an index into `CELLS`.
     pub(crate) cells: usize,
+    /// Which engine stands on bench 1's dynamometer.
+    pub(crate) make: Make,
     pub(crate) sharing: Sharing,
     /// Bench 2's station: the pair of sets, the site with standby power, the switchyard, the searchlight, then the express.
     pub(crate) power_station: usize,
@@ -312,6 +318,7 @@ impl Lab {
             trouble: Trouble::Belt,
             hurried: false,
             cells: 0,
+            make: Make::Eight,
             sharing: Sharing::Droop,
             farm_load: 0,
             dyno_load: 10,
@@ -354,6 +361,7 @@ impl Lab {
                 let charge = CELLS.get(self.cells).copied().unwrap_or(1.0);
                 Some(Rig::Turbine(Box::new(TestStand::new(charge, 0))))
             }
+            1 if self.engine_station == 5 => PetrolStand::new(self.make, 0).map(|s| Rig::Petrol(Box::new(s))),
             1 => ColdStart::new(self.cold).map(|c| Rig::Cold(Box::new(c))),
             2 if self.power_station == 1 => Standby::new().map(|s| Rig::Standby(Box::new(s))),
             2 if self.power_station == 2 => Some(Rig::Yard(Box::new(Yard::new(false)))),

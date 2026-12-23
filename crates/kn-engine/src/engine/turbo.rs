@@ -5,6 +5,9 @@
 //!   out by as much sliding as [`SECONDS`] at the wheel's full speed gives (Archard).
 //! - **Shut down hot.** With the engine stopped no oil carries the turbine's heat away from the bearings, and they get hotter than they
 //!   ran; above [`COKES`] what is left in them cokes, and wears them.
+//! - **In surge** the flow turns round five to fifteen times a second and throws the shaft against its thrust bearing each time, which ten
+//!   minutes of it at full speed wear out.
+//! - **Dusty air** past a torn filter blunts the compressor's blades: it gives less boost and heats the air more.
 //! - **Oversped.** A wheel past [`BURST`] at its rim bursts.
 //! - **Worn out,** the shaft lets its wheels touch and stands: the engine breathes through a stopped compressor. Its
 //!   seals have opened on the way there, and the oil the gallery drives through them goes half into the exhaust, where it
@@ -43,6 +46,11 @@ const SEALS: f64 = 0.7;
 /// The seals' opening once the shaft is worn out, for each metre of the wheel's diameter, m²/m: a quarter of the gap round a
 /// shaft an eighth of the wheel's that has 0.05 mm of play; the drain takes the rest.
 const GAP: f64 = 5.0e-6;
+/// How long a compressor in surge takes to wear its thrust bearing out at [`RIM`], s: the blows go by the head it loses, its rim speed's square.
+const SURGES: f64 = 600.0;
+/// The dust that eats a compressor's blades away at [`RIM`], kg for each square metre of its wheel's face: a 53 mm wheel stands 150 g, about as
+/// much as wears its engine's rings out.
+const EATS: f64 = 68.0;
 /// Engine oil's density, kg/m³.
 const OIL: f64 = 870.0;
 
@@ -53,6 +61,9 @@ pub struct Shaft {
     pub worn: f64,
     /// Its turbine casting's temperature and its bearing housing's, K (0 until it first runs).
     pub metal: [f64; 2],
+    /// How far dust has eaten its compressor's blades, 0 new to 1.
+    #[serde(default)]
+    pub blades: f64,
     /// The pressure its film stands at: the oil's, or what the oil left in the bearings still gives, Pa.
     pub film: f64,
 }
@@ -67,6 +78,10 @@ pub(super) struct Working {
     pub gas: (f64, f64),
     /// True while the crank turns.
     pub turning: bool,
+    /// True while its compressor surges.
+    pub surging: bool,
+    /// The dust in the air it draws, kg/s.
+    pub dust: f64,
 }
 
 impl Shaft {
@@ -112,6 +127,10 @@ impl Shaft {
         self.metal[1] += (soaks - self.metal[1]) * dt / (follows + dt);
         let part = rim / RIM;
         self.worn += bare * dt * (part / SECONDS + (self.metal[1] - COKES).max(0.0) / COKED);
+        self.worn += if w.surging { dt / SURGES * part * part } else { 0.0 };
+        // Hard grit wears metal by its energy.
+        let face = 0.25 * core::f64::consts::PI * diameter * diameter;
+        self.blades = (self.blades + w.dust.max(0.0) * dt * part * part / (EATS * face)).min(1.0);
         if rim > BURST {
             self.worn = 1.0;
         }

@@ -23,6 +23,7 @@
 //!   and sun on its dirt and paint.
 //! - [`sea`]: the sea the wind has raised off a coast, by how long it has blown and over how much water.
 //! - [`rivers`]: rain and melt off the land above a river, the river it raises and the land that river floods.
+//! - [`heated`]: a windscreen with wires in it that clear it, and the strip a crack leaves white.
 //! - [`screen`]: rain, snow, frost and ice on a windscreen, how much is seen through it, and a demister.
 //! - [`wiper`]: the wipers that sweep it, their motor's load, and blades frozen to the glass.
 //! - [`window`]: a door's electric window, its cable, its anti-trap controller and the ice that holds it.
@@ -53,6 +54,7 @@ pub mod grille;
 pub mod gritter;
 pub mod gusts;
 pub mod hail;
+pub mod heated;
 pub mod laden;
 pub mod lens;
 pub mod lie;
@@ -92,6 +94,7 @@ pub use grille::Grille;
 pub use gritter::Gritter;
 pub use gusts::{Gusts, GustsSaved};
 pub use hail::Battered;
+pub use heated::Heated;
 pub use laden::{Laden, Pad, Shed};
 pub use lens::{Lens, Light};
 pub use lie::{Lie, lie};

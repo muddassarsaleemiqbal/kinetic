@@ -15,7 +15,7 @@ use kn_engine::air::AirPath;
 use kn_engine::combustion::Timing;
 use kn_engine::engine::{Engine, EngineSpec, Injection, Inputs, Plug, Source, Spark, Thermal};
 use kn_engine::friction::{ChenFlynn, OilGrade, OilPump};
-use kn_engine::governor::Governor;
+use kn_engine::governor::{Flyweights, Governor};
 use kn_engine::spec::{Cycle, Fuel, Geometry, Layout};
 use kn_units::{Kelvin, KilogramsPerCubicMeter, Meters, RadiansPerSecond, Seconds, Watts};
 
@@ -26,6 +26,10 @@ const SET: f64 = 3_000.0 * PI / 30.0;
 const PULL: (f64, f64) = (700.0 * PI / 30.0, 0.5);
 /// The blade's and the flywheel's inertia, kg·m².
 const INERTIA: f64 = 0.020;
+/// How far its governor's weights let it fall from nothing to all it has, a share of its speed, and how much of it the gum in an old one's
+/// linkage swallows (estimates).
+const DROOP: f64 = 0.08;
+const GUM: f64 = 0.03;
 /// The speed its flywheel's magnet gives half of its voltage at, rad/s (an estimate: such engines start at some 350 rpm).
 const MAGNET: f64 = 800.0 * PI / 30.0;
 /// How hot its plug runs beside a car's for the same heat: a small engine that works at one speed gets a hot one, or it fouls (estimate).
@@ -80,7 +84,7 @@ fn spec() -> Option<EngineSpec> {
         spark: Spark { knock_control: false, lambda: 0.87, duration: 70.0 * PI / 180.0, ..Spark::typical(25.0) },
         boost: None,
         thermal: Thermal { capacity: 1500.0, coolant: 295.0, oil: 45.0, friction_to_coolant: 0.5 },
-        governor: Some(Governor::placed(SET, 0.08, INERTIA, 25.0, 2.0)),
+        governor: Some(Governor::mechanical(SET, DROOP)),
     })
 }
 
@@ -185,6 +189,16 @@ impl Mower {
         let (gap, soot) = if old { OLD } else { (0.8e-3, 0.0) };
         *p = Plug { soot, wet: p.wet, range: p.range, ..Plug::new(gap, p.nose) };
         old
+    }
+
+    /// Gums up the linkage of its governor's weights, or cleans it; says whether it sticks. A sticky one waits, comes late and too far, and
+    /// the engine hunts.
+    pub const fn gum(&mut self) -> bool {
+        let Some(g) = &mut self.engine.governor else { return false };
+        let Some(w) = &mut g.weights else { return false };
+        let sticks = w.sticks < GUM;
+        w.sticks = if sticks { GUM } else { Flyweights::new().sticks };
+        sticks
     }
 
     /// Whether its handle is held.

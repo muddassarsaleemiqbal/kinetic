@@ -30,8 +30,14 @@ pub struct Inputs {
     pub oil_pressure: Option<f64>,
     /// Rack (diesel) or throttle (spark), `[0, 1]`, when no governor is fitted.
     pub demand: f64,
-    /// EGR valve, `[0, 1]`.
+    /// EGR valve, `[0, 1]`, on an engine whose own controller does not work it (`Engine::fit_recirculation`).
     pub egr: f64,
+    /// The most of its rack that its controller allows, `[0, 1]`: one that has run out of DEF is held back.
+    pub fuel_limit: f64,
+    /// The hole its exhaust leaks by before the turbine or the pipe, m²: a blown manifold gasket, a crack.
+    pub exhaust_leak: f64,
+    /// The dust that gets past its air filter, kg/s.
+    pub intake_dust: f64,
     /// False cuts the fuel (the key off).
     pub fuel_on: bool,
     /// True while the glow plugs are on.
@@ -74,6 +80,9 @@ impl Inputs {
             oil_pressure: None,
             demand,
             egr: 0.0,
+            fuel_limit: 1.0,
+            exhaust_leak: 0.0,
+            intake_dust: 0.0,
             fuel_on: true,
             glow: false,
             filter: 1.0,
@@ -134,6 +143,8 @@ pub struct Outputs {
     pub locked: bool,
     /// The exhaust after the turbine.
     pub emissions: Emissions,
+    /// The exhaust that leaks out before it, kg/s, hot, sooty and with its carbon monoxide.
+    pub exhaust_lost: f64,
 }
 
 /// The engine's energy books since it was built, J (and kg of fuel).

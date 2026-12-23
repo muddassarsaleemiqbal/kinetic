@@ -450,6 +450,13 @@ impl Storm {
         }
     }
 
+    /// Someone presses the switch of the yard's parked pickup's heated windscreen, or a `branch` comes down on that; nothing without a yard.
+    pub fn heat(&mut self, branch: bool) {
+        if let Some(yard) = &mut self.yard {
+            yard.heat(branch);
+        }
+    }
+
     /// Someone lifts the yard's parked pickup's bonnet, or pulls it shut; or, `years` on, its struts are older. Nothing without a yard.
     pub fn try_hood(&mut self, years: bool) {
         if let Some(yard) = &mut self.yard {

@@ -518,7 +518,7 @@ All wear, corrosion and fault records live in flat dense `Vec`s indexed by `Part
   circuit lets the cable melt and short instead of blowing the fuse; fitting a coarse `25 µm` fuel filter on a
   common-rail diesel passes abrasive grit and erodes the injectors; fitting a Class `10.9` bolt into a `torque_limiter`
   shear-bolt slot shifts release torque upward so the gearbox breaks first — all emerge naturally with zero special-case
-  scripting!
+  scripting! **As built** (decision §1170): the wire that melts behind the wrong fuse, `kn_net_dc::Insulated`.
 
 ---
 

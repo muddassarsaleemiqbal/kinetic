@@ -242,7 +242,7 @@ Every window drawn on a body surface (`docs/catalogue/body.md`) simulates its ex
 
 *Heated glazing:* A crack crossing a printed heating element severs traces proportionally to crack length, raising the
 element's resistance (or opening the circuit) in `kn-net-dc` — visible in cold weather as an un-defrosted band on the
-rear glass!
+rear glass! **As built** (decision §1242) on a laminated windscreen with wires in it: `kn_couple_weather::Heated`.
 
 ---
 
@@ -266,6 +266,7 @@ real transmitted force from the crushed zone:
      creates a real **low-resistance short to chassis earth** (`R_fault = 5–50 mΩ`) in `kn-net-dc`/`kn-net-ac` → sparks,
      arc heat, and **blows the real upstream fuse or breaker**! Stretched past conductor ultimate strain (`~15%` copper)
      opens the circuit cleanly (`R = ∞`).
+   - **As built** (decision §1241): `kn_couple_impact::Intrusion::{pinch, squash, stretch}`.
 **As built** (decision §660): `kn_stress::damage::Wreck` holes an engine's radiator, fuel line and oil line, each at its
    depth, in `kn_couple_machines`' own circuits, and what leaks burns in `kn_couple_fire::Blaze`.
 3. **Closure binding and latch release (`closure_panel`, `latch`):**
@@ -339,6 +340,7 @@ Heat-release rate:     Q̇   = χ · ṁ_f · ΔH_c          (W)
   - **CO₂:** Displaces $Y_{O_2}$ inside enclosures (excellent for electrical & genset fires; ineffective in strong open wind).
   - **Foam / water mist:** Blankets liquid pools (cuts $\dot{m}_f$) and cools surfaces (high latent heat of vaporisation),
     but water on live Class B electrical causes earth faults!
+  - **As built** (decision §1172): `kn_fire::Water` and `Blaze::hosed`, a jet or a fog; `kn_couple_fire::parting` is the spark of a live wire let go of.
   - **Cost:** Only active fire zones allocate a `FireNode` (`64 B`); zero fires = `0.00 ms` CPU!
 
 ### 7.2a A vessel that bursts (`kn_fire::burst`, `docs/decisions.md` §1022)

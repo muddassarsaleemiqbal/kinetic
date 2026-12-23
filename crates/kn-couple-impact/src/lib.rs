@@ -6,7 +6,9 @@
 //!   one step; once they bottom out the row is rigid. It counts the work the tubes take and the work the rigid stop
 //!   takes, so a crash's energy can be audited.
 //! - [`pair`]: a follower's front zone into a leader's rear zone, the two folding in series, the weaker first.
-//! - [`intrusion`]: what the zone strikes as it folds: a cable pinched to earth, a core holed to the atmosphere, each a
+//! - [`nose`]: a car's front of two rails and a bumper across them, against a post that may stand off its middle.
+//! - [`intrusion`]: what the zone strikes as it folds: a cable pinched to earth, a core holed to the atmosphere, a hose squashed
+//!   and cut, a cable drawn out until it breaks, each a
 //!   real element of its network.
 //! - [`panel`]: a panel on a box body's face, dented by the blows the world's contacts give it, its dents and holes the
 //!   body's collision shape.
@@ -19,6 +21,7 @@
 pub mod breach;
 pub mod closure;
 pub mod intrusion;
+pub mod nose;
 pub mod pair;
 pub mod panel;
 pub mod racked;
@@ -26,7 +29,8 @@ pub mod zone;
 
 pub use breach::{Breaches, Frame, Way};
 pub use closure::Closure;
-pub use intrusion::{Intrusion, Struck};
+pub use intrusion::{Intrusion, Struck, squashed};
+pub use nose::{Built, Nose, Post};
 pub use pair::Pair;
 pub use panel::{Before, Fascia};
 pub use racked::Racked;

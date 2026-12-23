@@ -131,3 +131,17 @@ fn the_parked_pickups_bonnet_stays_up_until_its_struts_are_old() {
     storm.try_hood(true);
     assert!((storm.yard().unwrap().fittings().hood().struts.1 - 1.0).abs() < 1e-9);
 }
+
+/// Its heated windscreen clears the parked pickup's glass of what freezing rain has laid on it while it runs, but for the strip a branch has
+/// cracked, whose wires are cut.
+#[test]
+fn a_cracked_heated_windscreen_keeps_a_white_strip() {
+    let mut storm = after(Scenario::FreezingRain, 0.5);
+    storm.heat(true);
+    storm.heat(false);
+    storm.skip_by(Seconds::new(300.0));
+    let glass = storm.yard().unwrap().fittings().cars()[0].heated.unwrap();
+    println!("{glass:.2?}");
+    assert!(glass.on && glass.power.value() > 400.0 && glass.drawn > 3.0 && glass.whole < 0.7);
+    assert!(glass.strips[7] > glass.strips[2] + 0.25, "{:?}", glass.strips);
+}

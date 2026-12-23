@@ -19,7 +19,7 @@
 use kn_math::det;
 use kn_units::{
     JoulesPerCubicMeterKelvin, Kelvin, KilogramsPerSquareMeter, Meters, MetersPerSecond, Radians, Seconds,
-    WattsPerMeterKelvin, WattsPerSquareMeterKelvin,
+    WattsPerMeterKelvin, WattsPerSquareMeter, WattsPerSquareMeterKelvin,
 };
 use kn_weather_radiation::ground::{Base, Column, Layer, Skin, Surroundings};
 use kn_weather_synoptic::PrecipKind;
@@ -96,8 +96,15 @@ impl Screen {
 
     /// The cab's air at its inside, and whether the demister blows it there.
     pub fn set_cab(&mut self, air: Kelvin, demister: bool) {
-        let film = WattsPerSquareMeterKelvin::new(if demister { BLOWN } else { STILL });
-        self.glass.set_base(Base::Room { air, film });
+        self.set_cab_heated(air, demister, WattsPerSquareMeter::new(0.0));
+    }
+
+    /// As [`Screen::set_cab`], with wires in the glass that give it `heat`: what the film brings in is `h (T_air − T)`, so heat put straight in is
+    /// the same as air warmer by `q / h`.
+    pub fn set_cab_heated(&mut self, air: Kelvin, demister: bool, heat: WattsPerSquareMeter) {
+        let film = if demister { BLOWN } else { STILL };
+        let air = Kelvin::new(air.value() + heat.value() / film).unwrap_or(air);
+        self.glass.set_base(Base::Room { air, film: WattsPerSquareMeterKelvin::new(film) });
     }
 
     /// `dt` in the weather it `meets`.

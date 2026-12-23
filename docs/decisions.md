@@ -30906,3 +30906,108 @@ and O'Muircheartaigh's whitecaps, Fairall's drops off them), under the jet a rot
 **Checked.** Both rates by hand at 0.7 m/s of friction velocity. The scene's test, half a minute in the hover: over snow 5 kg hang and take a fifth of the light in 30 m; over water 0.13 kg and a 300th. A light helicopter of 600 kg is no whiteout by these laws, which I had first written down as if it were.
 
 **Left.** Flakes that the wash breaks into finer dust, which hides far more by the kilogram and is what blinds pilots of larger machines; what the blown snow and spray do to the engine's intake and the blades (salt, ice), wheels in powder, and snow taken from the ground it lies on.
+
+
+## 1165. Gas and alcohol in a petrol engine, and cylinders that rest (`machines-engines.md` §1, §2.1) (2026-12-23)
+
+`kn_engine::spec::Fuel` has propane, methane and ethanol in petrol by any share of the litres, on Heywood's table D.4; `kn_engine::engine::Resting` holds every other cylinder's valves shut at a light load.
+
+- **What a fuel costs or gives follows from three things:** the heat a kilogram of air burns with it, the room its vapour takes from the air, and how far it cools the charge as it evaporates. Natural gas takes 13.2 % off a 2.0 L four's torque wide open at 3,000 rpm; a measured four lost 11.3 to 16.6 % of its power (SAE 840234). LPG as vapour takes 5.8 %, E85 gives 5 %.
+- **Neat ethanol does not start in the cold**, by its vapour pressure (NIST) alone: under some 12 °C what stands over it is too lean to light, whatever is squirted in. The petrol in E85 lights at −5 °C, on up to four times the fuel its air needs.
+- **Four of a V8's eight resting** save 15.7 % of its fuel at 1 bar of brake mean pressure and 13.0 % at 2, by the emptier manifold. EPA's fit to an engine that can rest any number of its eight says 25.8 and 13.0 % (SAE 2018-01-0864). One that can only rest four should save less than that at 2 bar too, so this is a little kind.
+- **Estimates:** half of a liquid fuel evaporated before the valve shuts and a quarter of its heat out of the air; natural gas's burn a tenth longer; the manifold pressures cylinders rest and wake at; what the gas shut in a resting cylinder settles to.
+- **Found on the way:** a spark engine made soot by a diesel's law, 6 % of its fuel at the right mixture. A premixed flame soots only when it is rich past `λ` 0.85 or so: `spark_soot_index`. A petrol engine's oil thickens the less for it.
+
+## 1166. Exhaust that leaks out, and exhaust let back in (`machines-engines.md` §2.2, §2.3, §4; `damage-wear-wear-faults.md` §2.10) (2026-12-23)
+
+- **A leaking manifold** (`Inputs::exhaust_leak`) is an orifice before the turbine. 1 cm² on the 4.5 L diesel at 1,600 rpm takes a third of its boost. A petrol engine's draws air in between its pulses (4 kPa under their mean, an estimate), its sensor smells a lean mixture that is none, and its controller makes it rich.
+- **Recirculated exhaust** (`Recirculator`): the flow, the cooler and the valve were there and every engine had them shut. Its controller now opens it at a part load, slowly, and shuts it at once in the cold, near full load and with no load, so that a load put on at once does not stall the engine. Just under a quarter of a part load's charge takes 44 % off its NOx. It counts as lost air only what its own fuel had used (`AirState::x_spent`): at a light load most of what comes back is air.
+- **Boost that stands over the exhaust's pressure goes back out through an open valve**, which the path did not let it.
+- **It fouls**, by the soot and the heavy part of the unburnt fuel that go through it, three times as fast on a cold engine (DOE's bench tests of coolers at 40 and 90 °C, deer10_styles): the cooler down to some three fifths, the valve sticking after 450 hours cold or 1,500 warm. Stuck open, the engine gives three tenths of its torque in the first second after its pedal goes down. Every rate is an **estimate**: the published ones are plots.
+- **A compressor in surge** wears its thrust bearing out in ten minutes at full speed, and **dust** past a torn filter blunts its blades as grit wears metal, by its energy: 150 g for a 53 mm wheel (estimates).
+
+## 1167. A petrol engine's catalyst, and a diesel's DEF (`machines-engines.md` §4) (2026-12-23)
+
+- **`ThreeWay`** takes the NOx while the mixture is not lean and burns the unburnt fuel there is oxygen for, once it is hot. It ages by the EPA's bench ageing law (40 CFR 86.1823-08, `R` 17,500 K). One dead plug of four ages it out in about two hours at full load, two melt it, and a melted one chokes the pipe. Its light-off, how that moves with age and its hundred hours at 850 °C are **estimates**.
+- **`DefTank`** freezes at −11 °C, thaws from its pick-up by the engine's water, and empties. Dry, its controller holds the engine to three quarters after 36 hours, half after 100 and idling four hours later, which is what the EPA has advised for off-road machines since August 2025 (420-F-25-011). Frozen, it is let run, as the rules have it.
+
+## 1168. A radial, and weights for a governor (`machines-engines.md` §2.1, §3.5) (2026-12-23)
+
+- **`Layout::Radial`** puts an odd count of cylinders on one throw, in one row or two, each second one firing as the crank goes round. With its counterweights it does not shake. The extra swing that a real one's link rods have on their master rod is left out.
+- **`Governor::mechanical`** is two weights against a spring with dry friction: more load always costs it some speed, and a sticky linkage makes the engine hunt. The mower has one now, in place of a controller it never had. Its swing, its damping and its friction are **estimates**.
+
+## 1169. A petrol engine on a dynamometer (machines lab, bench 1, sixth station) (2026-12-23)
+
+`kn_stress::machines::petrol`: a V8 with a catalyst and resting cylinders, or a nine-cylinder radial with neither, on five fuels, with a cold night, a block heater, dead plugs and a cracked manifold to try. Its engine is drawn from its own crank angle as the others are; a radial's has its cam ring and pushrods in place of the camshaft and belt. The third station's diesel has its valve, its DEF and three more troubles: a blown manifold gasket, a stuck valve, and forty hours without DEF.
+
+## 1170. A wire that melts behind the wrong fuse (`damage-wear-wear-faults.md` §5; `PLAN.md` §17.6a) (2026-12-23)
+
+**Context.** The design says that a 30 A fuse in a 10 A slot lets the wire melt and short. A cable heated, its insulation aged and a fuse blew, each in its own file, and nothing joined them: a wire in a net could glow and its insulation was none the worse.
+
+**Decision.** `kn_net_dc::Insulated` is a wire of a loom, two halves of copper that heat by `I²R` and cool through their insulation, laid along a third node, the wire beside it. Its insulation ages by its class (3,000 h at 105 °C, ISO 6722-1) and flows out from under the copper when it is hot. Through, the wire touches its neighbour in the middle of its length, and the net has a short. At copper's melting point it takes its latent heat and parts.
+
+- **1 mm² in a loom** goes 48 °C over the air at 13 A, 77 at 16. A jammed blower's 24 to 26 A opens a 10 A blade in half a second with the wire cold. Behind a 30 A one the wire is through at 187 °C after 138 s, and the short opens the fuse in 0.04 s, too late.
+- **Behind a nail** the battery's half of the wire glows at 1,060 °C on 67 A and does not melt, which is right: 1 mm² fuses at some 100 A (Preece). A metre of the same wire, with less in its way, does.
+- **Seen** on a stand in the damage lab's bench 4: `B` a rag in the blower, `P` the next thing in its fuse holder.
+- **Estimates:** the film of still air on so thin a wire, half of it left in a loom, ten minutes at 160 °C to flow through (IEC 60724 has 160 °C as PVC's limit in a short circuit) and twice as fast every 5 K, 5 mΩ where the two touch.
+
+**Left.** A whole loom that burns from one wire to the next, and the wires of the machines' own nets, which are still `Resistor`s and `Cable`s.
+
+## 1171. A piston air compressor (`PLAN.md` §13; `docs/catalogue/pneumatics.md`) (2026-12-23)
+
+**Context.** The game had a screw compressor and, for every workshop, a `Supply` that gives its free air whatever it is asked to push against. The workshop motor turned a constant 7 N·m.
+
+**Decision.** `kn_net_fluid::PistonCompressor`, one stage or two, on a shaft: what its clearance keeps back, its valves' losses, the warm head it breathes past, its rubbing, and each piston's push at each angle of the turn, given as the mean over the step so that ten steps a turn add up to the same work as a thousand.
+
+- **Two pistons of 80 cm³ at 1,450 r/min** give 63 % of what they sweep at 8 bar for some 6.9 kW a m³/min, and their air leaves at about 230 °C, within what makers give for direct-driven ones. At 12 bar a second stage gives half as much air again for a sixth less work each.
+- **Run past its duty** its head and air are hotter, the oil bakes onto its delivery valves, they no longer seat, and it gives a third of its air. The rate is an **estimate** from makers' warnings about 180 to 200 °C.
+- **In the machines lab**, bench 3's workshop motor turns one, with a head pipe, a 24 L tank, a pressure switch from 6 to 8 bar and a tap (`-` `=`). The switch's little valve blows the pipe off when the motor stops (`N` sticks it): with the pipe full the motor just gets over it from the wall, and on its 50 m lead, with less voltage, it cannot start and hums until its protector has it. `G` cokes its valves. The pistons are drawn at the angle that the torque comes from.
+
+**Left.** The water that a warm tank leaves (the net's `Moisture` has it), and the sound of it.
+
+## 1172. Sparks, water and burning hoses (`damage-wear.md` §3.2; `damage-wear-impacts.md` §7, §7.2) (2026-12-23)
+
+**Context.** `kn_fire::ignites` knew what a spark lights and nothing ever sparked; powder, foam and CO₂ fought a fire and water did not; and an engine fire left the hoses round it alone.
+
+**Decision.**
+
+- **A spark is a circuit let go of**: `kn_couple_fire::parting` gives `½ L I²`, what the loop's magnetic field held. A lorry's 24 V through a chafed lead is 480 A in some 4 µH, half a joule, where vapour needs a quarter of a millijoule. So it lights whatever has vapour over it: petrol always, diesel only past 55 °C.
+- **Water puts out what it can cool** (`kn_fire::Water`, `Blaze::hosed`): solids at 2 g/(m² s) and the heat other flames bring (SFPE Handbook, ch. 42; Rasbash), a pool of diesel or oil under a fog of 9 L/min on a square metre (NFPA 15 asks 6 to 20), petrol not at all: it gives off its vapour however cold it is, so a fog takes at most two fifths of its burning. A jet goes under a pool, which floats on it a third as thick and burns over three times the ground (`Spill::floats`). A battery's case kept wet stays at the air's temperature and its cells do not run away.
+- **A fire under a bonnet** burns the fuel's, the radiator's and the oil's hose; one that has lost a third of its rubber lets go, and the circuits do the rest. With the turbocharger's oil line left loose on an engine that was driven hard, that is how a small flame becomes a car on fire.
+- **Seen** in the damage lab: bench 5's yard (`P` petrol or diesel, `C` a chafed lead, `W` a jet, a fog, off), bench 2's wreck (`O` the loose line).
+- **Estimates:** the loop's inductance, the share of a jet and of a fog that boils on the face it hits, how long water stands under a pool, a hose's rubber and the share it bursts at.
+
+**Left.** Water on oil that is hotter than water boils, which throws it out burning; water on live mains.
+
+## 1173. Threads that gall and what snaps (`damage-wear-structure.md` §2.2, §4.1) (2026-12-23)
+
+- **Dry stainless threads gall** (`Nut::that_galls`): past some 50 MPa between the flanks (ASTM G98) each bit of sliding welds them further, and drags what has torn out along, until the nut takes more than its stud does and twists it off. On an M12 A2-70 at its book torque that is the second or third time; with paste, never. How fast it goes is an **estimate**.
+- **What does not yield breaks where it is pulled.** `Material::crushes` marks a brittle material, and `Section::stress` judges it by its greatest principal tension over its tensile strength and its greatest principal pressure over what crushes it (Rankine). `Material::IRON` is EN-GJL-250: 250 MPa pulled, 840 pressed.
+- **Found by that:** a concrete member was judged by von Mises's stress against its 2.9 MPa of tension whichever way it was loaded, so a concrete post was crushed at a tenth of what it bears. It now takes its 30 MPa. The screen that decides which members to look at (`influence`) took a load and its opposite for the same; for a brittle member it now bounds by the worse of the two.
+- **Seen** on three stations of the damage lab's bench 1: three nuts done up and undone, and arms of steel, iron and concrete.
+
+## 1174. A crack takes its joint's strength with it (`damage-wear-structure.md` §5.3) (2026-12-23)
+
+`kn_fatigue::Stage` had the share of stiffness and strength a crack leaves and nothing used it. `kn_couple_damage::cracked` makes a weakened member of a joint's own, and the world breaks it by its own check. On the fatigue rig the boom's foot is now such a joint: a lift three times the duty's (307 MPa with its own weight), which it bears new, tears it off from a Miner's sum of about 0.9, the duty's own just before 1; its end hangs lower by what the cracked length, taken as long as the section is deep, bends more. Skips go by the month too (`N`), because a year steps right over the crack's growing.
+
+## 1240. The first fold, and a post off the car's middle (`damage-wear-impacts.md` §3.1; `damage-wear.md` §8.2) (2026-12-23)
+
+- **The first fold.** A plain tube starts at 1.65 of its mean force and one with beads at 1.15 (`Stage::peak`). The force falls evenly through the first fold to as far under the mean, so the fold takes the mean's work and every hand calculation on work still holds. A car goes further in a step than a fold is long, so the row's cap is the mean over the way ahead; the peak shows where it counts, in slow bumps. `Stage::side_by_side` is how many tubes fold together.
+- **A post** (`kn_couple_impact::Nose`) meets the front at one place, and the weakest thing there gives: the bumper between the rails on four hinges, the nearer rail by the lever of the bumper, or the bumper's end outside the rails. What stops it for good is the engine in the middle and the wheel at the side. The push is along the car, so off the middle it turns it.
+- **Rejected:** a contact shape of the bumper's finite elements (hundreds of rows for a front that three formulas give), and a second barrier plane as wide as the post, which cannot bend the bumper in.
+- **The crash rig's car** now has its two rails and stands on four wheels instead of hanging on a slider, so that it can turn; its tyres hold it sideways at 0.8 of its weight. The hundred cars of the pile-up keep their lanes and one rail each.
+- **Estimates:** where the engine and wheels stand, the bumper's moment (a box of 100 by 60 by 2 mm of 900 MPa steel), how soon a dent's walls hold the post sideways.
+
+## 1241. Hoses squashed and cut, cables drawn out (`damage-wear-impacts.md` §6.2) (2026-12-23)
+
+- A hose keeps its bore until it is pressed two fifths flat, is shut at four fifths and cut when pressed right through (`squashed`); between, its bore is `x (2 − x)` of what it was, the rim's length kept. `Intrusion::squash` puts it in a line as an orifice that narrows and a leak that opens.
+- A cable drawn out breaks at 15 % of the length that stretches (`Intrusion::stretch`): a switch that opens, where a pinch is one that closes.
+- **Seen** on bench 2: the headlamp's lead breaks an eighth of a metre in, and the radiator's bottom hose is squashed and cut before the core is holed.
+
+## 1242. A heated windscreen, and the strip a crack leaves white (`damage-wear-impacts.md` §5) (2026-12-23)
+
+`kn_couple_weather::Heated`: the glass in eight strips, each with its share of wires from top to bottom, all on one lead from the battery. A crack cuts the wires it crosses over its own width, and a cut wire is dead along its whole length, so the strip stays white from top to bottom. It is on the weather lab's black pickup (`I`, and `Shift+I` drops a branch on it). The design has it on the rear glass; a toughened rear glass does not crack but falls out whole, so a laminated screen with wires in it is where this happens. **Estimates:** 75 A whole, its lead, its relay's six minutes.
+
+## 1243. What the flicker film found (`docs/design/rendering.md`; CK-5, CK-3) (2026-12-23)
+
+Six scenes of the first eighty showed two surfaces in one plane or a jump of light: a wheel's rim flush with its tyre, cam lobes at speed, a hot axle box flush with its wagon's side, an I-beam's web as deep as its flanges, a strap's end in the plane of its crate, and the train's run-out. That last was more than flicker: the line falls at 1.5 % and the land did not, so the train ran on under the grass. The land now falls with a line that does (`kn-lab-traction` `rails.rs`). The rule the others share: what touches something ends a little inside or a little past its face, never in it.

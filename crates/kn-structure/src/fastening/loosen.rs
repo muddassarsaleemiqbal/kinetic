@@ -20,10 +20,16 @@
 //! **Turned by a wrench** ([`Nut::turn`]) it gains or loses preload by the same `P θ / (2π δ)`. Past nine tenths of nine tenths of its
 //! strength (VDI 2230's use of the yield while it is still twisted) the bolt draws out and clamps no harder, and after a
 //! twelfth of its length it parts (EN ISO 898-1 asks 9 % of a class 10.9 bolt).
+//!
+//! **Galled.** Stainless steel, aluminium and titanium have a hard skin over a soft metal. Pressed hard enough and slid, the skins tear and the two
+//! metals weld at their high spots, tear out and pile up in front of themselves (ASTM G98's galling stress: some 50 MPa for two stainless
+//! steels of one kind, over 100 for two different ones). A nut run on dry then takes more and more torque that clamps nothing, will come neither on
+//! nor off, and at last its bolt twists off under the wrench. Grease or a paste keeps the skins apart ([`Nut::that_galls`]).
 
 use core::f64::consts::PI;
 
-use kn_units::{Meters, NewtonMeters, Newtons, NewtonsPerMeter, Radians};
+use kn_math::det;
+use kn_units::{Meters, NewtonMeters, Newtons, NewtonsPerMeter, Pascals, Radians};
 
 use super::Bolt;
 
@@ -34,6 +40,15 @@ const RATTLE: f64 = 0.05;
 /// of its diameters, by which it draws before it parts (estimates).
 const DRAWS: f64 = 0.81;
 const PARTS: f64 = 0.25;
+
+/// How far a galling thread slides over one and a half times what it galls at before it is as good as welded, m; how far it slides with nothing on
+/// it, dragging what has torn out along, for that to pile up 2.7 times as high, m (**estimates**, for a dry stainless nut that will not come off
+/// again by its second or third time on); and what share of the bolt's own twist strength it then holds with.
+const GALLS: f64 = 0.004;
+const PILES: f64 = 0.010;
+const WELDED: f64 = 1.3;
+/// The depth of thread that bears, as a share of its pitch (ISO 68-1).
+const BEARS: f64 = 0.541;
 
 /// A nut on its bolt: how it was tightened and how far it has turned back since.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -53,6 +68,13 @@ pub struct Nut {
     /// How far its bolt has been drawn out for good, m.
     #[serde(default)]
     drawn: f64,
+    /// The pressure between its threads past which they gall as they slide: none for greased ones, or for plated steel. Two of one
+    /// stainless steel, run dry, take some 50 MPa.
+    #[serde(default)]
+    pub galls: Option<Pascals>,
+    /// How far its threads have galled together, 0 free to 1 welded.
+    #[serde(default)]
+    seized: f64,
 }
 
 impl Nut {
@@ -61,7 +83,17 @@ impl Nut {
     pub fn tightened(bolt: Bolt, torque: NewtonMeters, stiffness: NewtonsPerMeter, engaged: Meters) -> Self {
         let unit = bolt.torque(Newtons::new(1.0)).value();
         let tightened = Newtons::new(if unit > 0.0 { torque.value().max(0.0) / unit } else { 0.0 });
-        Self { bolt, tightened, stiffness, engaged, locked: NewtonMeters::new(0.0), turned: 0.0, drawn: 0.0 }
+        Self {
+            bolt,
+            tightened,
+            stiffness,
+            engaged,
+            locked: NewtonMeters::new(0.0),
+            turned: 0.0,
+            drawn: 0.0,
+            galls: None,
+            seized: 0.0,
+        }
     }
 
     /// The same nut with a lock that resists turning by `torque`.
@@ -69,6 +101,39 @@ impl Nut {
     pub const fn with_lock(mut self, torque: NewtonMeters) -> Self {
         self.locked = torque;
         self
+    }
+
+    /// The same nut with threads that gall past `pressure`.
+    #[must_use]
+    pub const fn that_galls(mut self, pressure: Pascals) -> Self {
+        self.galls = Some(pressure);
+        self
+    }
+
+    /// How far its threads have galled together, 0 free to 1 welded.
+    #[must_use]
+    pub const fn seized(&self) -> f64 {
+        self.seized
+    }
+
+    /// The pressure between its threads: its pull over the flanks that bear, `π d₂ H₁ m / P`.
+    #[must_use]
+    pub fn bears(&self) -> Pascals {
+        let flanks = PI * self.bolt.pitch_diameter.value() * BEARS * self.engaged.value();
+        Pascals::new(if flanks > 0.0 { self.preload().value() / flanks } else { 0.0 })
+    }
+
+    /// The torque that twists its bolt off: the whole of its core at its shear strength, `τ π d³ / 12`.
+    #[must_use]
+    pub fn twists_off(&self) -> NewtonMeters {
+        let d = det::sqrt(4.0 * self.bolt.stress_area.value() / PI);
+        NewtonMeters::new(self.bolt.ultimate.value() / det::sqrt(3.0) * PI * d * d * d / 12.0)
+    }
+
+    /// Twists its bolt off, as a wrench does that is given more than [`Nut::twists_off`].
+    pub fn snap(&mut self) {
+        self.drawn = 1.0;
+        (self.tightened, self.turned) = (Newtons::ZERO, 0.0);
     }
 
     /// How far it has turned back since it was tightened.
@@ -84,7 +149,8 @@ impl Nut {
         let pull = self.preload();
         let on = self.bolt.torque(pull).value();
         let slope = pull.value() * self.bolt.pitch.value() / PI;
-        NewtonMeters::new(self.locked.value() + if tightening { on } else { (on - slope).max(0.0) })
+        let welded = WELDED * self.seized * self.twists_off().value();
+        NewtonMeters::new(self.locked.value() + welded + if tightening { on } else { (on - slope).max(0.0) })
     }
 
     /// How fast the torque that turns it on rises with its turn, N·m/rad.
@@ -113,6 +179,11 @@ impl Nut {
         let by = by.value();
         if !by.is_finite() || self.off() || self.parted() {
             return;
+        }
+        if let Some(galls) = self.galls {
+            let over = self.bears().value() / galls.value().max(1.0) - 1.0;
+            let slides = 0.5 * self.bolt.pitch_diameter.value() * by.abs();
+            self.seized = (self.seized * (1.0 + slides / PILES) + 2.0 * over.max(0.0) * slides / GALLS).min(1.0);
         }
         self.turned -= by;
         let over = self.preload().value() - self.draws().value();

@@ -117,10 +117,22 @@ pub struct Stress {
     pub shear: Pascals,
     /// The governing von Mises equivalent stress.
     pub von_mises: Pascals,
-    /// `von_mises` over the material's ultimate strength: 1 or more breaks the member.
+    /// `von_mises` over the material's ultimate strength, or a brittle material's greatest principal stress over what it bears of it: 1 or more
+    /// breaks the member.
     pub utilisation: f64,
     /// Whether `von_mises` passes the yield strength.
     pub yielded: bool,
+}
+
+/// How much of its strength a brittle member uses, by Rankine's rule: its greatest principal tension over what pulls it apart, or its greatest
+/// principal pressure over what crushes it; `None` for a material that yields. `axial` and `bending` are the stresses along it, `outer` the shear
+/// at its outer fibre and `middle` at its middle.
+pub(crate) fn rankine(material: &Material, (axial, bending): (f64, f64), (outer, middle): (f64, f64)) -> Option<f64> {
+    let crushes = material.crushes?.value();
+    let principal = |sigma: f64, tau: f64| 0.5 * sigma + kn_math::det::sqrt(0.25 * sigma * sigma + tau * tau);
+    let pulled = principal(axial + bending, outer).max(principal(axial, middle));
+    let pressed = principal(bending - axial, outer).max(principal(-axial, middle));
+    Some((pulled / material.ultimate_strength.value()).max(pressed / crushes).max(0.0))
 }
 
 impl Section {
@@ -219,6 +231,7 @@ impl Section {
             Self::I { .. } | Self::Box { .. } => (0.0, 0.0, 0.0),
         };
         let normal = axial.abs() + bending;
+        let brittle = rankine(material, (axial, bending), (torsion, shear + torsion));
         let fibre = (normal * normal + 3.0 * torsion * torsion).sqrt();
         let web = 3.0_f64.sqrt() * (shear + torsion);
         let von_mises = fibre.max(web);
@@ -228,8 +241,8 @@ impl Section {
             torsion: Pascals::new(torsion),
             shear: Pascals::new(shear),
             von_mises: Pascals::new(von_mises),
-            utilisation: von_mises / material.ultimate_strength.value(),
-            yielded: von_mises > material.yield_strength.value(),
+            utilisation: brittle.unwrap_or(von_mises / material.ultimate_strength.value()),
+            yielded: brittle.is_none() && von_mises > material.yield_strength.value(),
         }
     }
 }

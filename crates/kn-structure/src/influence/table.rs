@@ -190,7 +190,17 @@ impl Influence {
             .rows
             .chunks_exact(modes)
             .zip(&self.members)
-            .flat_map(|(row, m)| row.iter().map(|l| m.section.stress(l, &m.material).utilisation))
+            .flat_map(|(row, m)| {
+                row.iter().map(|l| {
+                    let uses = |l: &JointLoad| m.section.stress(l, &m.material).utilisation;
+                    // A brittle member is weaker pulled than pressed, and a mode may come either way round.
+                    if m.material.crushes.is_some() {
+                        uses(l).max(uses(&JointLoad { force: -l.force, moment: -l.moment }))
+                    } else {
+                        uses(l)
+                    }
+                })
+            })
             .collect();
         let reference: Vec<f64> = self.reference.0.iter().map(|v| v.abs()).collect();
         let mut keyed: Vec<(f64, usize)> = self

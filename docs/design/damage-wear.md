@@ -334,7 +334,8 @@ kn-lab-damage          game       32
    jib progressive collapse, and a door skin struck until it tears.
 2. **Bench 2 — Crash Barrier & Glazing Rig:** Parametric pickup/car hitting a rigid wall and an offset bollard at
    selectable speeds (`15–90 km/h`) showing live crush-box folding, `DeformCage` co-deforming panels, toughened shatter
-   vs laminated spiderweb glass, punctured radiator steam, and pinched cable blowing a real fuse.
+   vs laminated spiderweb glass, punctured radiator steam, and pinched cable blowing a real fuse. The post is `P`
+   (decision §1240): in the middle, before a rail, outside it.
 3. **Bench 3 — Accelerated Fatigue & Corrosion Rig:** Excavator boom and crane jib cycling at `100×` accelerated duty
    showing live ASTM E1049 rainflow stacks, weld-toe crack propagation ($D = 0.75 \to 1.0$) and fracture; side-by-side
    painted vs chipped vs galvanised steel plates aging over 10 coastal C5 years via `T`.

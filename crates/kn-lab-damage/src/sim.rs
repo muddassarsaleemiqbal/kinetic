@@ -8,8 +8,9 @@ use kn_math::DVec3;
 use kn_physics::{Pose, World};
 use kn_shell::Cast;
 use kn_stress::damage::{
-    Barrel, CrashRig, DRIVEN, DamageKind, DamageSplit, FatigueRig, Fighting, FireBay, FireYard, Meadow, PoleCrash,
-    Scene, Shutter, Sled, Stand, Station, TestingMachine, Workshop, WornYard, Wreck, Wreckers, YEAR, YardPart, bench,
+    Against, Barrel, CrashRig, DRIVEN, DamageKind, DamageSplit, FatigueRig, Fighting, FireBay, FireYard, Meadow,
+    PoleCrash, Scene, Shutter, Sled, Stand, Station, TestingMachine, Workshop, WornYard, Wreck, Wreckers, YEAR,
+    YardPart, bench,
 };
 use kn_stress::machines::forklift::Forklift;
 use kn_stress::machines::lifter::{Lifter, Load};
@@ -188,6 +189,8 @@ pub(crate) struct Lab {
     /// place in [`DRIVEN`].
     pub(crate) speed: f64,
     pub(crate) wreck: bool,
+    /// What bench 2's crash rig drives its car into.
+    pub(crate) against: Against,
     /// Its third station, the sled; and whether its first occupant has a belt, and a bag.
     pub(crate) sled: bool,
     pub(crate) has: (bool, bool),
@@ -236,6 +239,7 @@ impl Lab {
             fifth: Fifth::default(),
             speed: 60.0,
             wreck: false,
+            against: Against::Wall,
             sled: false,
             wheel: kn_stress::damage::Wheel::Folds,
             has: (true, true),
@@ -311,7 +315,13 @@ pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>) {
         Rig::Crash(_) | Rig::Wreck(_) | Rig::Sled(_) => crash_keys(&keys, &mut lab),
         Rig::Fatigue(rig) => {
             if keys.just_pressed(KeyCode::KeyT) {
-                rig.skip_year();
+                rig.skip(12);
+            }
+            if keys.just_pressed(KeyCode::KeyN) {
+                rig.skip(1);
+            }
+            if keys.just_pressed(KeyCode::KeyO) {
+                rig.lift();
             }
         }
         Rig::Workshop(bay) => workshop_keys(&keys, bay),
@@ -449,12 +459,18 @@ fn crash_keys(keys: &ButtonInput<KeyCode>, lab: &mut Lab) {
             (lab.wheel, lab.rebuild) = (lab.wheel.next(), true);
         }
     }
+    if matches!(lab.rig, Rig::Crash(_)) && keys.just_pressed(KeyCode::KeyP) {
+        (lab.against, lab.rebuild) = (lab.against.next(), true);
+    }
     let Rig::Wreck(wreck) = &mut lab.rig else { return };
     if keys.just_pressed(KeyCode::KeyQ) {
         wreck.turn_key();
     }
     if keys.just_pressed(KeyCode::KeyF) {
         wreck.foamed = !wreck.foamed;
+    }
+    if keys.just_pressed(KeyCode::KeyO) {
+        wreck.loose = !wreck.loose;
     }
     if keys.just_pressed(KeyCode::KeyT) {
         lab.hurry = !lab.hurry;
@@ -476,6 +492,14 @@ fn workshop_keys(keys: &ButtonInput<KeyCode>, bay: &mut Workshop) {
     }
     if bay.stand == Stand::Drums && keys.just_pressed(KeyCode::KeyB) {
         bay.dunk();
+    }
+    if bay.stand == Stand::Loom {
+        if keys.just_pressed(KeyCode::KeyB) {
+            bay.jam();
+        }
+        if keys.just_pressed(KeyCode::KeyP) {
+            bay.next_fuse();
+        }
     }
     if bay.stand == Stand::Brakes {
         if keys.just_pressed(KeyCode::KeyB) {
@@ -523,6 +547,15 @@ fn yard_keys(keys: &ButtonInput<KeyCode>, yard: &mut FireYard) {
     }
     if keys.just_pressed(KeyCode::KeyF) {
         yard.foamed = !yard.foamed;
+    }
+    if keys.just_pressed(KeyCode::KeyW) {
+        yard.play();
+    }
+    if keys.just_pressed(KeyCode::KeyP) {
+        yard.change_fuel();
+    }
+    if keys.just_pressed(KeyCode::KeyC) {
+        yard.chafed = !yard.chafed;
     }
     for (key, stronger) in [(KeyCode::BracketLeft, false), (KeyCode::BracketRight, true)] {
         if keys.just_pressed(key) {
@@ -573,7 +606,7 @@ pub(crate) fn rebuild(mut lab: ResMut<Lab>, mut cast: Cast<Thing>) {
             let driven = DRIVEN.get(lab.driven).copied().unwrap_or(0.0);
             Wreck::new(lab.speed, driven).map_or_else(|| Rig::Scene(Box::default()), |w| Rig::Wreck(Box::new(w)))
         }
-        2 => Rig::Crash(Box::new(CrashRig::new(lab.speed))),
+        2 => Rig::Crash(Box::new(CrashRig::into(lab.speed, lab.against))),
         3 => FatigueRig::new().map_or_else(|| Rig::Scene(Box::default()), |rig| Rig::Fatigue(Box::new(rig))),
         4 => Rig::Workshop(Box::new(Workshop::new(Stand::Brakes))),
         5 => match lab.fifth {

@@ -202,3 +202,43 @@ fn snow_packs_the_grille_of_an_engine_that_idles() {
     assert!(works.grille < 0.7 && works.celsius[0] < 90.0, "{works:?}");
     assert!(hot.grille > 0.9 && hot.celsius[0] > works.celsius[0] + 12.0, "{hot:?} {works:?}");
 }
+
+/// A blown manifold gasket hisses the exhaust out before the turbine: less boost, and at this load still enough.
+#[test]
+fn a_blown_manifold_gasket_costs_boost() {
+    let (sound, _) = after(Trouble::None, 400.0, 30.0);
+    let (r, _) = after(Trouble::Manifold, 400.0, 30.0);
+    assert!(r.boost < sound.boost - 0.1 && r.leaks > 5.0 && sound.leaks <= 0.0, "{r:?} {sound:?}");
+}
+
+/// At a part load exhaust let back in takes a third of the NOx, and the catalyst most of the rest once it is hot. Without DEF the
+/// tailpipe gives what the engine makes, and the controller holds the engine to three quarters.
+#[test]
+fn without_def_its_nox_goes_out_and_it_is_held_back() {
+    let (sound, _) = after(Trouble::None, 300.0, 120.0);
+    let [made, left] = sound.nox;
+    assert!(made > 5.0 && left < 0.3 * made && sound.def[2] >= 1.0 && sound.def[0] < 1.0, "{sound:?}");
+    let (dry, mut e) = after(Trouble::Def, 300.0, 120.0);
+    assert!(dry.nox[1] > 0.95 * dry.nox[0] && (dry.def[2] - 0.75).abs() < 1e-9, "{dry:?}");
+    // It cannot hold 400 N·m at its set speed any more, which it can with DEF in its tank.
+    e.set_load(400.0);
+    assert!(e.run(30.0));
+    let (held, mut free) = (e.reading().rpm, after(Trouble::None, 400.0, 30.0).1);
+    assert!(free.run(1.0) && held < free.reading().rpm - 100.0, "{held} {}", free.reading().rpm);
+}
+
+/// On a morning at -20 °C its DEF is ice, and it is let run without; its warm water thaws enough of it to dose with within the time the
+/// rules give, 70 minutes, though an engine that idles never gets its catalyst hot enough to use it.
+#[test]
+fn frozen_def_thaws_as_it_works() {
+    // With nothing on it: its summer diesel waxes too, and under a load it would starve.
+    let (r, mut e) = after(Trouble::Frost, 0.0, 5.0);
+    assert!(r.def[1] <= 0.0 && r.def[2] >= 1.0, "{r:?}");
+    let mut minutes = 0;
+    while e.reading().def[1] < 0.05 && minutes < 70 {
+        assert!(e.run(60.0));
+        minutes += 1;
+    }
+    println!("liquid after {minutes} minutes: {:.2?}", e.reading().def);
+    assert!((3..70).contains(&minutes), "{:?}", e.reading());
+}

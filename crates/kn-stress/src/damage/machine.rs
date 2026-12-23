@@ -20,6 +20,8 @@
 //! - **Sections:** six steel beams of one weight and six shapes and loads ([`super::sections`]).
 //! - **Lashed:** three crates on a deck that tips, two of them strapped ([`super::lashed`]).
 //! - **Rigged:** shackles, a hook and wire slings pulled until they give ([`super::rigged`]).
+//! - **Seizing:** three nuts done up and taken off again, one of dry stainless steel ([`super::seizing`]).
+//! - **Snapping:** arms of steel, cast iron and concrete pushed down, and posts of the last two pressed ([`super::iron`]).
 //! - **Parting:** wire and nylon ropes drawn until they part and whip back ([`super::parting`]).
 //! - **Wound:** two winches, one of whose ropes was put on slack ([`super::wound`]).
 //!
@@ -32,12 +34,14 @@ use kn_units::{Meters, NewtonMeters, NewtonMetersPerRadian, Newtons, Pascals, Ra
 
 use super::beams::{Alloys, Tip, Tipping, Tubes};
 use super::doorskin::{DoorSkin, Skinned};
+use super::iron::{Snapped, Snapping};
 use super::jammed::{CarDoor, Hung};
 use super::jib::{JibPull, Standing};
 use super::lashed::{Lashed, Tipped};
 use super::parting::{Parting, Whipped};
 use super::rigged::{Pulled, Rigged};
 use super::sections::{Sectioned, Sections};
+use super::seizing::{STUDS, Seizing, Studded};
 use super::wound::{Winches, Wound};
 
 /// A frame, s.
@@ -82,6 +86,10 @@ pub enum Station {
     Parting,
     /// Two winches, one wound slack.
     Wound,
+    /// Three nuts, one of dry stainless steel.
+    Seizing,
+    /// Arms that bend and arms that snap.
+    Snapping,
 }
 
 impl Station {
@@ -102,7 +110,9 @@ impl Station {
             Self::Lashed => Self::Rigged,
             Self::Rigged => Self::Parting,
             Self::Parting => Self::Wound,
-            Self::Wound => Self::Bend,
+            Self::Wound => Self::Seizing,
+            Self::Seizing => Self::Snapping,
+            Self::Snapping => Self::Bend,
         }
     }
 }
@@ -172,6 +182,10 @@ pub enum Gauge {
     Parting(Whipped),
     /// The winches.
     Wound(Wound),
+    /// The nuts.
+    Seizing([Studded; STUDS]),
+    /// The arms.
+    Snapping(Snapped),
 }
 
 /// One station's specimen and where its test stands.
@@ -190,6 +204,8 @@ enum Test {
     Rigged(Box<Rigged>),
     Parting(Box<Parting>),
     Wound(Box<Winches>),
+    Seizing(Box<Seizing>),
+    Snapping(Box<Snapping>),
 }
 
 /// The testing machine.
@@ -261,6 +277,8 @@ impl Test {
             Station::Lashed => Lashed::new().map_or(weld, |deck| Self::Lashed(Box::new(deck))),
             Station::Rigged => Rigged::new().map_or(weld, |gear| Self::Rigged(Box::new(gear))),
             Station::Wound => Winches::new().map_or(weld, |two| Self::Wound(Box::new(two))),
+            Station::Seizing => Self::Seizing(Box::default()),
+            Station::Snapping => Snapping::new().map_or(weld, |arms| Self::Snapping(Box::new(arms))),
             Station::Parting => Parting::new().map_or(weld, |ropes| Self::Parting(Box::new(ropes))),
             Station::Skin => DoorSkin::new().map_or(weld, |skin| Self::Skin(Box::new(skin))),
             Station::Door => CarDoor::new().map_or(weld, |door| Self::Door(Box::new(door))),
@@ -319,6 +337,8 @@ impl Test {
             Self::Rigged(gear) => gear.frame(),
             Self::Parting(ropes) => ropes.frame(),
             Self::Wound(two) => two.frame(),
+            Self::Seizing(nuts) => nuts.frame(),
+            Self::Snapping(arms) => arms.frame(),
         }
     }
 
@@ -356,6 +376,8 @@ impl Test {
             Self::Rigged(gear) => Gauge::Rigged(gear.standing()),
             Self::Parting(ropes) => Gauge::Parting(ropes.standing()),
             Self::Wound(two) => Gauge::Wound(two.standing()),
+            Self::Seizing(nuts) => Gauge::Seizing(nuts.standing()),
+            Self::Snapping(arms) => Gauge::Snapping(arms.standing()),
         }
     }
 }
@@ -382,6 +404,9 @@ impl TestingMachine {
             let _ = world.add_body(&fixed(DVec3::new(0.2, 2.6, 0.2), DVec3::new(x, 1.6, 0.0)));
         }
         let _ = world.add_body(&fixed(DVec3::new(2.6, 0.3, 0.4), DVec3::Y * 3.05));
+        if station == Station::Seizing {
+            return Self { world, test, station };
+        }
         let specimen = match station {
             Station::Bend => (DVec3::new(ARM, 0.1, 0.1), DVec3::new(-0.6 + ARM / 2.0, 1.5, 0.0)),
             Station::Press => (DVec3::new(0.0603, 2.0, 0.0603), DVec3::Y * 1.3),
@@ -405,6 +430,7 @@ impl TestingMachine {
             Test::Rigged(gear) => gear.world(),
             Test::Parting(ropes) => ropes.world(),
             Test::Wound(two) => two.world(),
+            Test::Snapping(arms) => arms.world(),
             _ => &self.world,
         }
     }
@@ -420,6 +446,8 @@ impl TestingMachine {
             Test::Rigged(gear) => gear.parts(),
             Test::Parting(ropes) => ropes.parts(),
             Test::Wound(two) => two.parts(),
+            Test::Seizing(nuts) => nuts.parts(),
+            Test::Snapping(arms) => arms.parts(),
             _ => Vec::new(),
         }
     }

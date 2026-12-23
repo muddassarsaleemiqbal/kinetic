@@ -23,7 +23,7 @@ pub mod smoke;
 pub mod steel;
 pub mod timber;
 
-pub use blaze::{Blaze, Burning, PackFire, Puddle};
+pub use blaze::{Blaze, Burning, Hosed, PackFire, Puddle, parting};
 pub use field::{Alight, Field, Square};
 pub use fire::{Agent, Fire};
 pub use flame::Flame;

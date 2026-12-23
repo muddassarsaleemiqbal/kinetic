@@ -1,4 +1,5 @@
-//! Bench 3's workshop motor: a 1.5 kW single-phase motor off a 230 V socket (`kn_net::ac::SinglePhaseMotor`), turning a compressor.
+//! Bench 3's workshop motor: a 1.5 kW single-phase motor off a 230 V socket (`kn_net::ac::SinglePhaseMotor`), turning a compressor
+//! with its tank and its pressure switch ([`ShopAirReading`]).
 //!
 //! Its starting winding and capacitor bring it up, and its centrifugal switch drops them out. The capacitor can be dried out, the switch
 //! welded shut or stuck open, the shaft jammed, and the shaft given a push either way. It warms with what it loses, and a
@@ -21,12 +22,18 @@ use kn_units::{Amps, Henries, Kelvin, Meters, Ohms, Radians, RadiansPerSecond, S
 
 use super::specs::{OMEGA_50, workshop_heat, workshop_motor};
 
+mod shop_air;
+use shop_air::ShopAir;
+pub use shop_air::ShopAirReading;
+
 const DT: f64 = 1.0 / 240.0;
 /// The socket, V.
 const SOCKET: f64 = 230.0;
-/// The rotor's and the compressor's flywheel's inertia, kg·m², and the torque it takes to turn against the tank, N·m (estimates).
+/// The rotor's and the compressor's flywheel's inertia, kg·m², and the torque that starts the pair of them off dry, N·m (estimates).
 const INERTIA: f64 = 0.03;
-const AGAINST: f64 = 7.0;
+const STICKS: f64 = 0.4;
+/// What is in the compressor's tank at first, bar.
+const STORED: f64 = 5.0;
 /// What a push gives the shaft, rad/s: a hand on its pulley.
 const PUSH: f64 = 40.0;
 /// The protector opens at this winding temperature, °C, and shuts again at this one (a motor protector's usual figures).
@@ -72,6 +79,8 @@ pub struct WorkshopReading {
     pub paid: Option<f64>,
     /// The drum's hottest copper, °C, the volts it drops, and whether its cut-out has opened.
     pub drum: (f64, f64, bool),
+    /// The compressor it turns.
+    pub air: ShopAirReading,
 }
 
 /// The workshop motor.
@@ -82,6 +91,7 @@ pub struct Workshop {
     heat: MotorHeat<SinglePhaseMotor>,
     /// The extension drum it is fed through, if any.
     reel: Option<Reel>,
+    air: ShopAir,
     omega: f64,
     reading: WorkshopReading,
 }
@@ -110,6 +120,7 @@ impl Workshop {
         let motor = net.add(SinglePhaseMotor::new([l, Node::REFERENCE], circuit, starting));
         let air = Kelvin::from_celsius(AIR).unwrap_or(Kelvin::STANDARD_AMBIENT);
         let heat = MotorHeat::new(workshop_heat(air), motor, None);
+        let air = ShopAir::new(STORED, air);
         let reading = WorkshopReading {
             time: 0.0,
             rpm: 0.0,
@@ -128,8 +139,9 @@ impl Workshop {
             protected: true,
             paid: None,
             drum: (AIR, 0.0, false),
+            air: air.reading,
         };
-        Self { net, source, motor, heat, reel: None, omega: 0.0, reading }
+        Self { net, source, motor, heat, reel: None, air, omega: 0.0, reading }
     }
 
     /// The last step's reading.
@@ -200,6 +212,27 @@ impl Workshop {
         }
     }
 
+    /// Opens the tap on its compressor's tank, or shuts it.
+    pub const fn draw(&mut self, open: bool) {
+        self.air.reading.tap = open;
+    }
+
+    /// Sticks its compressor's unloading valve shut, or frees it.
+    pub const fn stick(&mut self) {
+        self.air.reading.stuck = !self.air.reading.stuck;
+    }
+
+    /// Bakes its compressor's valves full of carbon, or fits new ones.
+    pub fn coke(&mut self) {
+        self.air.coke();
+    }
+
+    /// Its shaft's angle, rad.
+    #[must_use]
+    pub const fn angle(&self) -> f64 {
+        self.air.angle
+    }
+
     /// Takes its thermal protector away, or puts it back.
     pub const fn protect(&mut self) {
         self.reading.protected = !self.reading.protected;
@@ -211,7 +244,7 @@ impl Workshop {
         let (opens, shuts) = PROTECTOR;
         r.cut = r.protected && (r.winding > opens || (r.cut && r.winding > shuts));
         // A burnt winding is open: nothing flows.
-        let live = r.on && !r.cut && r.insulation != Insulation::Failed;
+        let live = self.air.calls() && r.on && !r.cut && r.insulation != Insulation::Failed;
         let air = Kelvin::from_celsius(AIR).unwrap_or(Kelvin::STANDARD_AMBIENT);
         let drum = self.reel.as_mut().map(|reel| reel.step(Amps::new(self.reading.amps), air, DT));
         let (drop, cut) = drum.map_or((0.0, false), |d: Reeled| (d.resistance.value() * self.reading.amps, d.cut));
@@ -228,7 +261,9 @@ impl Workshop {
             Some(PortDrive::Torque { torque, damping }) => (torque.value(), damping.value()),
             _ => (0.0, 0.0),
         };
-        let next = if self.reading.jammed { 0.0 } else { self.turned(line) };
+        let pump = self.air.solve(self.omega, live, DT);
+        let next = if self.reading.jammed { 0.0 } else { self.turned(line, pump) };
+        self.air.commit(self.omega, next, DT);
         self.net.set_motion(self.motor, turning(0.5 * (self.omega + next)));
         self.net.commit();
         self.heat.step(&mut self.net, dt);
@@ -236,14 +271,16 @@ impl Workshop {
         self.read();
     }
 
-    /// The shaft's rate after a step on the motor's `line` (its torque at rest and its fall with its rate) with the compressor against it,
-    /// which holds it at a standstill up to its own torque.
-    fn turned(&self, (torque, damping): (f64, f64)) -> f64 {
+    /// The shaft's rate after a step on the motor's `line` (its torque at rest and its fall with its rate) and the compressor's, which
+    /// together hold still until they are pushed by more than sticks them.
+    fn turned(&self, line: (f64, f64), pump: (f64, f64)) -> f64 {
         // A line that rises with the rate is taken as it stands: only one that falls is stepped to its end.
-        let (now, damping) = (torque - damping * self.omega, damping.max(0.0));
+        let ends = |(torque, damping): (f64, f64)| (torque - damping * self.omega, damping.max(0.0));
+        let ((a, da), (b, db)) = (ends(line), ends(pump));
+        let (now, damping) = (a + b, da + db);
         let toward = |push: f64| (INERTIA * self.omega + DT * (push + damping * self.omega)) / (INERTIA + DT * damping);
         let free = toward(now);
-        let held = toward(now - AGAINST.copysign(free));
+        let held = toward(now - STICKS.copysign(free));
         if held * free <= 0.0 { 0.0 } else { held }
     }
 
@@ -259,6 +296,7 @@ impl Workshop {
         r.power = m.input().re;
         r.starting = m.starting();
         (r.winding, r.insulation) = (heat.winding().to_celsius(), heat.status());
+        r.air = self.air.reading;
     }
 
     /// Runs `seconds` more.

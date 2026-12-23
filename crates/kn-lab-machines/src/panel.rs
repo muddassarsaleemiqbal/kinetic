@@ -22,6 +22,7 @@ mod hydraulics;
 mod mowing;
 mod night;
 mod offroad;
+mod petrol;
 mod scooter;
 mod searchlight;
 mod standby;
@@ -318,6 +319,7 @@ fn bench_lines(lab: &Lab) -> Vec<(String, Tone)> {
         Rig::Troubled(e) => stations::troubled_lines(e, lab.trouble, lab.hurry()),
         Rig::Mower(m) => stations::mower_lines(m, lab.hurry()),
         Rig::Turbine(s) => turbine::turbine_lines(s),
+        Rig::Petrol(s) => petrol::petrol_lines(s),
         Rig::Farm(f) => farm_lines(f, lab.sharing),
         Rig::Motor(m) => stations::motor_lines(m),
         Rig::Workshop(w) => stations::workshop_lines(w),
@@ -444,11 +446,15 @@ pub(crate) fn lines(lab: &Lab) -> Vec<(String, Tone)> {
             "Tab station  Enter key  - = brake  Up Down trouble  J make it happen  F intake flap  T faster"
         }
         Rig::Mower(_) => {
-            "Tab station  Enter cord or let go  - = grass  J mat or wipe the screen  F shroud  U hose it down  K old or new plug  T faster"
+            "Tab station  Enter cord or let go  - = grass  J mat or wipe the screen  F shroud  U hose it down  K old or new plug  N gum up its governor  T faster"
         }
         Rig::Turbine(_) => {
             "Tab station  Enter start or shut its fuel  - = brake  T lever  [ ] day  C battery  G fuel early  J bird  K too much fuel  P too little  \
              U its speed's shaft  O trip  N shear its coupling"
+        }
+        Rig::Petrol(_) => {
+            "Tab station  Enter key  - = throttle  Up Down speed  C fuel  U the other engine  K rest half of it or not  N kill a plug  J crack its manifold  \
+             [ ] a cold night or a mild day  G block heater  X new catalyst"
         }
         Rig::Mounted(_) => {
             "Tab station  Enter key  T throttle  - = load  [ ] mounts  N old mounts  K tear one  Up Down engine"
@@ -475,7 +481,8 @@ pub(crate) fn lines(lab: &Lab) -> Vec<(String, Tone)> {
         }
         Rig::Hoist(_) => "Tab station  - = down or up  J burn out its resistor  N oil on its brake  Enter reset it",
         Rig::Workshop(_) => {
-            "Tab station  Enter switch  P capacitor  K its switch  J jam  U protector  D the drum  X its cut-out  [ ] push it"
+            "Tab station  Enter switch  P capacitor  K its switch  J jam  U protector  D the drum  X its cut-out  [ ] push it  \
+             - = the tap on its tank  N its unloading valve  G carbon on its valves"
         }
         Rig::Axle(_) => {
             "Tab station  - = accelerator  U unplug  Enter plug in  K spoil pre-charge  J wet the pack  N crush its cable  X mend  \

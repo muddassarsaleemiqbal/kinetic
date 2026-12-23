@@ -9,6 +9,10 @@
 //! its left partner on the shared throw (1–6 left: `1-8-5-10-3-7-6-11-2-9-4-12`). A V-twin shares one throw and so fires odd, at
 //! `0` and `360° + β`. Other counts fire evenly in cylinder order, the left and right banks taking turns.
 //!
+//! **A radial** has every cylinder of a row on one throw, an odd count of them so that every second one fires as the crank goes round:
+//! `1-3-5-7-9-2-4-6-8` for nine. A second row stands between the first's cylinders, its throw across from the first's, and fires in the
+//! first's gaps. Its rods hang on one master rod, whose small extra swing is left out: each piston moves here as if it had its own.
+//!
 //! Cylinders are numbered here left bank first (`1..m`), then right (`m+1..2m`), each bank from the front; the
 //! firing orders above are rewritten into this numbering.
 
@@ -25,6 +29,8 @@ pub enum Layout {
     Vee(f64),
     /// Two opposed banks (a boxer): a vee of 180°.
     Flat,
+    /// A star of cylinders round one throw, in as many rows one behind the other as this, each with an odd count.
+    Radial(u8),
 }
 
 /// One cylinder's place and phase.
@@ -62,13 +68,41 @@ fn standard_order(layout: Layout, n: usize) -> Option<&'static [usize]> {
     }
 }
 
+/// A radial's `n` cylinders in `rows`, one or two, numbered round the front row and then round the next.
+fn radial(n: usize, rows: usize, cycle: Cycle) -> Result<Vec<Cylinder>, SpecError> {
+    let count = |n: usize| u32::try_from(n).map(f64::from).map_err(|_| SpecError::Cylinders);
+    if n == 0 || !(1..=2).contains(&rows) || !n.is_multiple_of(rows) || (n / rows).is_multiple_of(2) || n / rows < 3 {
+        return Err(SpecError::Cylinders);
+    }
+    let (each, total) = (n / rows, count(n)?);
+    let (between, period) = (2.0 * PI / count(each)?, cycle.angle());
+    (0..n)
+        .map(|k| {
+            let (row, place) = (count(k / each)?, count(k % each)?);
+            // The next row stands in this one's gaps, on a throw across from it.
+            let bank = between * (place + 0.5 * row);
+            let throw = wrap(PI * row, 2.0 * PI);
+            // It comes to its top once a turn, and fires at that of the two that falls on the beat.
+            let top = wrap(bank - throw, 2.0 * PI);
+            let beat = period / total;
+            let off = |phase: f64| ((phase / beat - row) / count(rows).unwrap_or(1.0)).fract().abs();
+            let on = |phase: f64| off(phase) < 1e-6 || off(phase) > 1.0 - 1e-6;
+            let fire = if on(top) || top + 2.0 * PI >= period - 1e-9 { top } else { top + 2.0 * PI };
+            Ok(Cylinder { fire, bank, throw, axial: row - 0.5 * (count(rows)? - 1.0) })
+        })
+        .collect()
+}
+
 /// Every cylinder of an engine of `n` cylinders, `layout` and `cycle`.
 ///
 /// # Errors
-/// [`SpecError::Cylinders`] for a count the layout cannot hold (an odd count in two banks).
+/// [`SpecError::Cylinders`] for a count the layout cannot hold (an odd count in two banks, an even one in a radial's row).
 pub fn cylinders(layout: Layout, n: usize, cycle: Cycle) -> Result<Vec<Cylinder>, SpecError> {
+    if let Layout::Radial(rows) = layout {
+        return radial(n, usize::from(rows), cycle);
+    }
     let vee = match layout {
-        Layout::Inline => None,
+        Layout::Inline | Layout::Radial(_) => None,
         Layout::Vee(angle) => Some(angle),
         Layout::Flat => Some(PI),
     };

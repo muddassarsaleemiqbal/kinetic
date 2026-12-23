@@ -11,7 +11,7 @@ use crate::zone::{Stage, Zone};
 /// A square tube of side `side` and wall `wall`, mm, `length` m long, flow stress 297.5 MPa.
 fn stage(side: f64, wall: f64, length: f64) -> Stage {
     let tube = Tube::Box { a: Meters::new(side / 1e3), b: Meters::new(side / 1e3), wall: Meters::new(wall / 1e3) };
-    Stage { tube, length: Meters::new(length), flow: Pascals::new(297.5e6) }
+    Stage::new(tube, Meters::new(length), Pascals::new(297.5e6))
 }
 
 /// A 1500 kg follower at 15 m/s runs into a 1000 kg leader at rest, front box and rail into a weaker rear box, no

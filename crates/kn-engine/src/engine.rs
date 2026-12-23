@@ -20,6 +20,8 @@ mod condition;
 mod cylinder;
 #[cfg(test)]
 mod faults;
+#[cfg(test)]
+mod fitted;
 mod fuel;
 #[cfg(test)]
 mod genset;
@@ -29,6 +31,8 @@ mod knock;
 mod lighting;
 #[cfg(test)]
 mod lit;
+mod recirculate;
+mod resting;
 #[cfg(test)]
 pub(crate) mod rig;
 #[cfg(test)]
@@ -50,6 +54,8 @@ pub use cam_drive::CamBelt;
 pub use condition::Condition;
 pub use io::{Books, Inputs, Outputs};
 pub use lighting::{Lighting, Plug, Source};
+pub use recirculate::Recirculator;
+pub use resting::Resting;
 pub use slow::{Flap, Release, Slowing};
 pub use spec::{EngineSpec, Injection, Spark, Thermal};
 pub use step::Engine;

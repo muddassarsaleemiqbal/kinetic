@@ -41,9 +41,9 @@ pub use cylinder::Cylinder;
 pub use gas::{
     AIR, ATMOSPHERE, AirFuse, AirHammer, AirMotor, AirMotorSpec, AirSpring, BellowsSpec, BrakeChamber, Diaphragm,
     Distributor, Dryer, DuplexCheck, Escape, Gas, GasCheck, GasCylinder, Governor, Graduation, HammerSpec,
-    LevellingValve, Moisture, Overflow, PilotRelay, Pipe, PowerSpring, ProtectionValve, QuickRelease,
-    REFERENCE_DENSITY, REFERENCE_TEMPERATURE, Receiver, Relay, SafetyValve, ScrewCompressor, ScrewSpec, SpringBrake,
-    Supply, Treatment, TreatmentSpec, Valve, Walls, condensate, dew_point, mixing_ratio, saturation,
+    LevellingValve, Moisture, Overflow, PilotRelay, Pipe, PistonCompressor, PistonSpec, PowerSpring, ProtectionValve,
+    QuickRelease, REFERENCE_DENSITY, REFERENCE_TEMPERATURE, Receiver, Relay, SafetyValve, ScrewCompressor, ScrewSpec,
+    SpringBrake, Supply, Treatment, TreatmentSpec, Valve, Walls, condensate, dew_point, mixing_ratio, saturation,
 };
 pub use header::Header;
 pub use hose::Hose;

@@ -11,7 +11,7 @@ use kn_geom::Shape;
 use kn_math::{DQuat, DVec3};
 use kn_shell::tip::hit_shape;
 use kn_shell::{Cast, Dress, Leap, Placed};
-use kn_stress::weather::{Boom, Door, Driven, Fitted, Hood, Item, Powered, Storm};
+use kn_stress::weather::{Boom, Door, Driven, Fitted, Hood, Item, Powered, Storm, Warmed};
 use kn_units::Meters;
 
 use crate::sim::Lab;
@@ -49,6 +49,8 @@ pub(crate) enum Part {
     Boom(u8),
     /// A pickup's windscreen, by the tenths of it that are clear.
     Glass(u8, u8),
+    /// A strip of the parked pickup's heated windscreen, by the tenths of it that are clear.
+    Strip(u8, u8),
     /// The parked pickup's cab, dark behind its driver's window.
     Behind,
     /// That window's pane.
@@ -102,7 +104,16 @@ pub(crate) fn show(lab: Res<Lab>, mut cast: Cast<Part>) {
             let up = DVec3::new(0.0, 2.15, 1.2);
             let raked = Placed { rotation: DQuat::from_rotation_x(-0.6), ..Placed::at(at(&lab, usize::from(n)) + up) };
             let size = DVec3::new(2.1, 1.1, 0.08).as_vec3();
-            parts.push((Part::Glass(n, tenth(car.clear)), raked.scaled(size)));
+            if let Some(heated) = car.heated {
+                let wide = 2.1 / f64::from(u8::try_from(heated.strips.len()).unwrap_or(1));
+                for (k, clear) in (0_u8..).zip(heated.strips) {
+                    let aside = raked.rotation * DVec3::X * (wide * (f64::from(k) + 0.5) - 1.05);
+                    let strip = Placed { position: raked.position + aside, ..raked };
+                    parts.push((Part::Strip(k, tenth(clear)), strip.scaled(DVec3::new(wide, 1.1, 0.08).as_vec3())));
+                }
+            } else {
+                parts.push((Part::Glass(n, tenth(car.clear)), raked.scaled(size)));
+            }
             // Its blades from their pivots at the foot of the glass, over it on the side the snow falls on, flat when parked.
             let (swept, face) = (car.swept, DVec3::Z * 0.09);
             for left in [true, false] {
@@ -135,7 +146,7 @@ pub(crate) fn show(lab: Res<Lab>, mut cast: Cast<Part>) {
             Part::Snow => Color::srgb(0.95, 0.96, 1.0),
             Part::Boom(white) => blend([0.75, 0.45, 0.1], [0.93, 0.95, 1.0], white),
             Part::Blade(..) => Color::srgb(0.62, 0.64, 0.68),
-            Part::Glass(_, clear) => blend([0.95, 0.96, 1.0], [0.08, 0.14, 0.18], clear),
+            Part::Glass(_, clear) | Part::Strip(_, clear) => blend([0.95, 0.96, 1.0], [0.08, 0.14, 0.18], clear),
         };
         let material = StandardMaterial { base_color: colour, unlit: true, ..default() };
         let mesh = wardrobe.meshes.add(Cuboid::from_length(1.0));
@@ -188,6 +199,21 @@ fn hood(lab: &Lab) -> Option<[(Part, Placed); 6]> {
     let rest = core::iter::once((Part::Bay, bay.scaled(DVec3::new(2.2, 0.01, 0.97 * long).as_vec3()))).chain(stays);
     parts.iter_mut().skip(1).zip(rest).for_each(|(slot, part)| *slot = part);
     Some(parts)
+}
+
+/// How the parked pickup's heated windscreen is, in words.
+pub(crate) fn heated(glass: &Warmed) -> String {
+    let runs = if glass.on { format!("on, {:.0} W", glass.power.value()) } else { "off".to_owned() };
+    let cut = if glass.whole < 1.0 {
+        format!("; cracked, {:.0} % of its wires cut and dead from top to bottom", 100.0 * (1.0 - glass.whole))
+    } else {
+        String::new()
+    };
+    let worst = glass.strips.iter().copied().fold(1.0, f64::min) * 100.0;
+    format!(
+        "I heats its windscreen for 6 minutes (Shift+I drops a branch on it): {runs}, {:.1} Ah drawn, its worst strip {worst:.0} % clear{cut}",
+        glass.drawn
+    )
 }
 
 /// How the parked pickup's bonnet is, in words.

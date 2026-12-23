@@ -16,6 +16,7 @@ mod linear;
 mod master;
 mod motor;
 mod oil;
+mod pistons;
 mod pump;
 mod sectional;
 mod sensing;

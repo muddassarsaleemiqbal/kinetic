@@ -9,6 +9,8 @@ use super::condition::{Condition, closing, grip};
 use super::cylinder::{Cylinder, Event};
 use super::io::{Books, Inputs, Outputs};
 use super::lighting::Lighting;
+use super::recirculate::Recirculator;
+use super::resting::Resting;
 use super::slow::Slowing;
 use super::spec::EngineSpec;
 use super::turbo::{Shaft, Working};
@@ -17,7 +19,7 @@ use crate::air::{AirInputs, AirState};
 use crate::combustion::{Burn, Surroundings, Table};
 use crate::crank::{Balance, ToothSensor};
 use crate::exhaust::Emissions;
-use crate::exhaust::formation::{WATER, WHITE};
+use crate::exhaust::formation::WHITE;
 use crate::friction::{Bearings, STARVED, WARM};
 use crate::gas::{CP_EXHAUST, R};
 use crate::governor::Governor;
@@ -50,6 +52,8 @@ const LEAK_DOWN: f64 = 0.5;
 /// The oil a cylinder's valve guides pass on a bar of vacuum for each new set's leak past a new set, kg/s (estimate: seals worn to
 /// ten times theirs in every cylinder of a four cost it half a litre in an hour on the overrun).
 const GUIDES: f64 = 4e-6;
+/// The share of its unburnt fuel that is heavy enough to settle beside its soot; the rest is carbon monoxide and light gas (estimate).
+const UNBURNT: f64 = 0.1;
 /// The time constant the exhaust's mean-value flow and temperature follow the cycles with, s.
 const EXHAUST_LAG: f64 = 0.03;
 
@@ -77,6 +81,12 @@ pub struct Engine {
     /// Its coils or magneto and its plugs; without them a petrol engine's every spark jumps ([`Engine::fit_ignition`]).
     #[serde(default)]
     pub lighting: Option<Lighting>,
+    /// What rests half its cylinders at a light load; none unless fitted ([`Engine::fit_resting`]).
+    #[serde(default)]
+    pub resting: Option<Resting>,
+    /// The valve that lets exhaust back into its intake; none unless fitted ([`Engine::fit_recirculation`]).
+    #[serde(default)]
+    pub recirculator: Option<Recirculator>,
     pub(super) cylinders: Vec<Cylinder>,
     /// The pistons' inertia and the block's balance.
     pub balance: Balance,
@@ -115,6 +125,9 @@ pub struct Engine {
     pub(super) leaked: [f64; 2],
     /// Smoke, smoothed.
     smoke: Emissions,
+    /// The soot and the unburnt fuel that its cylinders give, smoothed, kg/s.
+    #[serde(default)]
+    pub(super) dirt: f64,
     fuel_rate: f64,
     time: f64,
     last_theta: f64,
@@ -158,6 +171,8 @@ impl Engine {
             cams: None,
             slowing: None,
             lighting: None,
+            resting: None,
+            recirculator: None,
             governor: spec.governor,
             sensor: ToothSensor::new(table.period / n, theta),
             air: AirState::ambient(p, t),
@@ -180,6 +195,7 @@ impl Engine {
             grip: 0.0,
             leaked: [0.0; 2],
             smoke: Emissions::default(),
+            dirt: 0.0,
             fuel_rate: 0.0,
             time: 0.0,
             last_theta: theta,
@@ -253,10 +269,10 @@ impl Engine {
         let (dt, w, theta) = (i.dt, i.omega, i.theta);
         self.sensor.read(self.last_theta, theta, self.time - dt, dt);
         self.last_theta = theta;
-        let command = match self.governor.as_mut() {
+        let command = i.fuel_limit.clamp(0.0, 1.0).min(match self.governor.as_mut() {
             Some(g) => g.update(self.sensor.speed, dt),
             None => i.demand.clamp(0.0, 1.0),
-        };
+        });
         let lag = if self.spec.fuel.is_diesel() { self.spec.injection.lag } else { 0.0 };
         self.rack += (command - self.rack) * dt / (lag + dt);
         let mu = self.viscosity(i.t_oil) * i.oil_age.max(0.0);
@@ -264,6 +280,7 @@ impl Engine {
         let oil_lost = self.step_shaft(i, oil_pressure);
         let i = &self.turn_cams(Inputs { oil_mist: i.oil_mist + 0.5 * oil_lost, ..*i });
         self.step_cams(w, oil_pressure, dt);
+        self.step_resting(i);
         self.step_air(i, mu);
         let ahead = theta + 1.5 * w.max(0.0) * dt + 1e-9;
         self.made = Emissions::default();
@@ -295,7 +312,8 @@ impl Engine {
         self.time += dt;
         let ex = 1.0 - det::exp(-dt / EXHAUST_LAG);
         self.t_exhaust += (self.t_cycle - self.t_exhaust) * ex;
-        let rate = self.spec.geometry.count() * self.last_fuel * w.max(0.0) / self.table.period;
+        let working = self.spec.geometry.count() * self.working();
+        let rate = working * self.last_fuel * w.max(0.0) / self.table.period;
         self.fuel_rate += (rate - self.fuel_rate) * ex;
         self.made.blue += 0.5 * oil_lost * dt + self.guides(i.p_ambient, w) * dt;
         let emissions = self.emissions(dt, ex);
@@ -315,12 +333,13 @@ impl Engine {
             knock,
             gas_to_coolant: gone[1],
             blowby: gone[0],
-            fuel_asked: self.spec.geometry.count() * self.asked * w.max(0.0) / self.table.period,
+            fuel_asked: working * self.asked * w.max(0.0) / self.table.period,
             oil_lost,
             coolant: wet.coolant,
             fuel_to_oil: self.washed(w),
             locked: wet.locked.is_some(),
             emissions,
+            exhaust_lost: self.air.flow_lost,
         };
         match wet.locked {
             // A piston on water stops the crank within the step, whatever else turns it.
@@ -358,6 +377,7 @@ impl Engine {
         let hot = (self.t_exhaust - drop).max(200.0);
         let temperature = hot - Self::quenched(self.smoke.steam, (flow, CP_EXHAUST, hot));
         let white = if temperature < WHITE { rate(m.unburnt) } else { 0.0 };
+        self.dirt += (rate(m.soot + UNBURNT * m.unburnt) - self.dirt) * ex;
         self.smoke.black += (rate(m.soot) - self.smoke.black) * ex;
         self.smoke.white += (white - self.smoke.white) * ex;
         self.smoke.blue += (rate(m.blue) - self.smoke.blue) * ex;
@@ -368,7 +388,8 @@ impl Engine {
             soot: rate(m.soot),
             unburnt: rate(m.unburnt),
             nox: rate(m.nox),
-            water: (if self.spec.fuel.is_diesel() { WATER.0 } else { WATER.1 }) * self.fuel_rate,
+            water: self.spec.fuel.water * self.fuel_rate,
+            lambda: self.lambda,
             black: self.smoke.black,
             white: self.smoke.white,
             blue: self.smoke.blue,
@@ -424,12 +445,13 @@ impl Engine {
             }
             _ => (1.0, 0.0),
         };
+        let egr = self.recirculates(i);
         let p_after = self.dam(i.p_ambient + i.back_pressure, i.dt);
         let inputs = AirInputs {
             p_ambient: i.p_ambient,
             t_ambient: i.t_ambient,
             omega: i.omega,
-            breathing: self.breathing(i) * if i.shut { SHUT } else { 1.0 },
+            breathing: self.breathing(i) * self.working() * if i.shut { SHUT } else { 1.0 },
             exhaust_flow: self.air.flow_cylinders.max(0.0) + self.fuel_rate,
             t_exhaust: self.t_exhaust,
             p_after,
@@ -437,7 +459,10 @@ impl Engine {
             leak: i.intake_leak,
             vanes,
             wastegate,
-            egr: i.egr,
+            egr,
+            spent: 1.0 / self.lambda.max(1.0),
+            gap: i.exhaust_leak,
+            erosion: self.shaft.blades,
             t_coolant: i.t_coolant,
             t_sink: i.t_ambient,
             filter: i.filter,
@@ -458,6 +483,8 @@ impl Engine {
             oil: (oil_pressure, i.t_oil),
             gas: (self.t_exhaust, i.t_ambient),
             turning: i.omega.abs() > REST,
+            surging: self.air.surging,
+            dust: i.intake_dust,
         };
         self.shaft.wear(&working, i.dt);
         self.shaft.seeps(oil_pressure, diameter)
@@ -472,16 +499,26 @@ impl Engine {
             for _ in 0..4 {
                 match c.due(&self.table, ahead, self.decide_angle) {
                     Some(Event::Trap) => {
+                        c.rests = self.goes_to_rest(k);
+                        if c.rests {
+                            let env = self.surroundings(i.omega, (c.wall, &c.condition), i.p_ambient);
+                            let (mass, t) = self.shut_in(c, i.p_ambient);
+                            c.trap(&self.table, mass, t, self.decide, &env, false);
+                            continue;
+                        }
                         let env = self.surroundings(i.omega, (c.wall, &c.condition), i.p_ambient);
                         let mass = self.breathing(i) * self.table.period / self.spec.geometry.count()
                             * self.air.p_intake
                             / self.air.t_intake
                             * closing(i.omega, self.spec.float_speed())
                             * if i.shut { SHUT } else { 1.0 };
+                        // What its fuel takes out of the charge as it evaporates draws the more of it in.
+                        let cools = self.spec.fuel.cools(self.spec.spark.lambda);
+                        let mass = mass * self.air.t_intake / (self.air.t_intake - cools);
                         // The charge fills the IVC volume at the manifold's pressure: what η_v takes from the
                         // manifold's density is the residual gas's and the ports' heating, so it sets the temperature.
                         let v = self.table.volume.first().copied().unwrap_or(0.0);
-                        let t = (self.air.p_intake * v / (mass.max(1e-12) * R)).max(self.air.t_intake);
+                        let t = (self.air.p_intake * v / (mass.max(1e-12) * R)).max(self.air.t_intake) - cools;
                         c.trap(&self.table, mass, t, self.decide, &env, false);
                     }
                     Some(Event::Fuel) => {

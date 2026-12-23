@@ -130,6 +130,7 @@ optional cooled EGR) → cylinder intake valves.
    EGR cooler (`ε`-NTU to coolant network, fouling with soot). High EGR dilutes charge oxygen `Y_O2 = 0.232 (1 − x_egr)`,
    lowering peak combustion temperature (reducing NOx and knock propensity) while limiting available fresh air if the
    valve sticks open.
+   **As built** (decision §1166): `kn_engine::engine::Recirculator`, its valve, its cooler and what soots them up.
 
 ### 2.3 Turbocharger, intercooler and supercharger
 
@@ -338,7 +339,7 @@ past λ 1.45.
 
 Fuel rack / injection quantity `u_fuel ∈ [0, 1]` comes strictly from either a mechanical flyweight governor (inside
 `injection_pump`), a driver pedal / hand throttle (via min-max governor), or a placed `controller` / `power_controller`
-ECU running a governor law.
+ECU running a governor law. **As built** (decision §1168): `Governor::mechanical` is the flyweights.
 
 **The governor's speed and the fuel's delay are real** (pre-validation 2026-12-12):
 - The governor reads a **tooth-period speed sensor averaged per firing event** (a tone ring, as §17.6a requires), not
@@ -408,6 +409,7 @@ Every engine outputs an `ExhaustState` struct every 240 Hz step, propagated thro
     **As built (`decisions.md` §626):** `Regenerator`.
 - **SCR:** Reduces NOx above `200 °C` by dosing 32.5% urea DEF (ISO 22241-1) at `2–5%` of diesel mass flow; DEF freezes
   below `−11 °C` until thawed by tank/line heaters.
+- **As built** (decision §1167): `kn_engine::exhaust::ThreeWay` for a petrol engine and `kn_couple_machines::DefTank`.
 
 ---
 

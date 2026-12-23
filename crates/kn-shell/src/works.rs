@@ -11,7 +11,7 @@ pub mod hauler;
 pub use body::{Held, across, rod, six};
 
 use kn_engine::engine::Engine;
-use kn_engine::spec::cylinders;
+use kn_engine::spec::{Layout, cylinders};
 use kn_geom::Shape;
 use kn_math::{DQuat, DVec3, det};
 use kn_units::Meters;
@@ -101,7 +101,10 @@ impl Crank {
         let ends = set.iter().fold((0.0_f64, 0.0_f64), |(a, b), c| (a.min(c.axial), b.max(c.axial)));
         let whole = (ends.1 - ends.0 + 2.0) * g.spacing();
         let [long, tall] = most;
-        let k = (long / whole).min(tall / (g.stroke + g.rod + 2.0 * g.bore));
+        // A radial's cylinders hang below its crank as far as they stand over it.
+        let star = matches!(engine.spec.layout, Layout::Radial(_));
+        let high = if star { 0.5 * g.stroke + g.rod + 0.6 * g.bore } else { g.stroke + g.rod + 2.0 * g.bore };
+        let k = (long / whole).min(if star { 0.46 * tall } else { tall } / high);
         let throws = set
             .iter()
             .map(|c| Throw { along: c.axial * g.spacing() * k, bank: c.bank, turn: c.throw, fires: c.fire })
@@ -199,23 +202,59 @@ impl Works {
 
     /// An engine's crank, rods, pistons and camshaft, `frame`'s x along the crank and y up, turned by `spin`.
     pub fn engine(&mut self, crank: &Crank, frame: &Placed, spin: Spin) {
+        if self.pistons(crank, frame, spin) {
+            self.ring((crank.bore, 0.5 * crank.stroke, crank.rod), &crank.throws, frame, spin);
+        } else {
+            self.cams(crank, frame, spin);
+        }
+    }
+
+    /// Its crank, rods and pistons alone, as a pump's: whether its cylinders stand in a star.
+    pub fn pistons(&mut self, crank: &Crank, frame: &Placed, spin: Spin) -> bool {
         let Crank { bore, stroke, rod, ref throws } = *crank;
         let (r, thick) = (0.5 * stroke, 0.16 * bore);
         let axis = frame.rotation * DVec3::X;
         let (there, swept) = self.split(spin.rate);
+        let star =
+            throws.iter().filter(|t| (t.along - throws.first().map_or(0.0, |f| f.along)).abs() < 1e-9).count() > 2;
         let mut last = None;
         for t in throws {
             let turned = DQuat::from_rotation_x(spin.angle + t.turn);
             let pin = turned * (DVec3::Y * r);
             // Two banks' rods sit side by side on one throw.
-            let aside = if t.bank.abs() < 1e-9 { 0.0 } else { 0.12 * bore * t.bank.signum() };
+            let aside = if star {
+                // A radial's stand one behind the other, a little apart, to be told from each other.
+                bore * (0.03 * t.bank - 0.09)
+            } else if t.bank.abs() < 1e-9 {
+                0.0
+            } else {
+                0.12 * bore * t.bank.signum()
+            };
             if last != Some(t.along.to_bits()) && !throws.iter().take_while(|o| *o != t).any(|o| shares(o, t)) {
                 last = Some(t.along.to_bits());
                 self.throw((t.along, bore, r, thick), frame, (turned, axis * spin.rate), (there, swept));
             }
             self.piston((bore, r, rod), frame, (t, pin, aside), (there, swept));
         }
-        self.cams(crank, frame, spin);
+        star
+    }
+
+    /// A radial's cam ring before its crank, half as fast as it, and each cylinder's pushrod from it.
+    fn ring(&mut self, (bore, r, rod): (f64, f64, f64), throws: &[Throw], frame: &Placed, spin: Spin) {
+        let front = throws.iter().fold(f64::MAX, |a, t| a.min(t.along)) - 0.75 * bore;
+        let radius = 0.9 * r;
+        let at = Placed::at(within(frame, DVec3::X * front)).turned(frame.rotation);
+        self.shaft((0.14 * bore, radius), STEEL, &at, spin.geared(-0.5));
+        for t in throws.iter().filter(|t| t.along - front < bore) {
+            // The cam lifts it as its cylinder breathes, once in two turns.
+            let up = 0.5 - 0.5 * det::cos(spin.angle - t.fires);
+            let lift = 0.12 * bore * up * up;
+            let lean = DQuat::from_rotation_x(t.bank);
+            let (from, to) = (1.05 * radius + 0.02 * bore, rod + r);
+            let middle = lean * (DVec3::Y * (0.5 * (from + to) + lift)) + DVec3::X * front;
+            let bar = Shape::cuboid(DVec3::new(0.05 * bore, to - from, 0.05 * bore));
+            self.put(bar, STEEL, Placed::at(within(frame, middle)).turned(frame.rotation * lean));
+        }
     }
 
     /// One throw of a crank `r` long at `along` it: two webs and the pin between them, and the disc they sweep.
@@ -296,7 +335,7 @@ impl Works {
             let place = |along: f64| within(frame, DVec3::X * along) + lean * (DVec3::Y * over);
             let cam = Placed::at(place(0.5 * (front + back))).turned(lean);
             self.shaft((back - front, 0.09 * bore), STEEL, &cam, half);
-            let (there, _) = self.split(half.rate);
+            let (there, swept) = self.split(half.rate);
             for t in throws.iter().filter(|t| t.bank.to_bits() == bank.to_bits()) {
                 // Its nose is down on its valve a quarter turn of the cam after the cylinder fires.
                 let nose = lean * DQuat::from_rotation_x(half.angle - 0.5 * t.fires + 0.75 * core::f64::consts::PI);
@@ -304,7 +343,10 @@ impl Works {
                 let at = place(t.along) + nose * (DVec3::Y * (0.1 * bore));
                 let lobe = Shape::cuboid(DVec3::new(0.2 * bore, 0.24 * bore, 0.15 * bore));
                 let placed = Placed::at(at).turned(nose).whirling_about(whirl, place(t.along));
-                self.put(lobe, IRON, placed.scaled([1.0, there.max(0.3), there.max(0.3)].into()));
+                self.put(lobe, IRON, placed.scaled([1.0, there, there].into()));
+                // Too fast to follow, a lobe leaves the disc its nose sweeps: a little of it left would flash from side to side.
+                let disc = Placed::at(place(t.along)).turned(lean);
+                self.put(rod_of(0.18 * bore, 0.21 * bore), VEIL, disc.scaled([1.0, swept, swept].into()));
             }
             // The belt runs in a plane across the crank: its x to the side, its y up the bank.
             let across = lean * DQuat::from_rotation_y(-core::f64::consts::FRAC_PI_2);

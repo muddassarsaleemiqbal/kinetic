@@ -51,11 +51,11 @@ fn every_moving_part_moves_and_a_fast_one_gives_way() {
     assert!(a.len() == b.len() && a.iter().zip(&b).all(|(a, b)| a.shape == b.shape && a.paint == b.paint));
     let still =
         a.iter().zip(&b).filter(|(a, b)| a.at.position == b.at.position && a.at.rotation == b.at.rotation).count();
-    // A disc, a journal, a column and a wall for each cylinder, and the belt's 18 straight pieces.
-    assert_eq!(still, 4 * 4 + 18, "of {}", a.len());
+    // Two discs, a journal, a column and a wall for each cylinder, and the belt's 18 straight pieces.
+    assert_eq!(still, 5 * 4 + 18, "of {}", a.len());
     let fast = drawn(1.0, 209.0);
     let seen = |bits: &[Bit], paint: Paint| bits.iter().filter(|b| b.paint == paint && b.at.scale.y > 0.5).count();
-    assert_eq!((seen(&a, VEIL), seen(&fast, VEIL)), (0, 8));
+    assert_eq!((seen(&a, VEIL), seen(&fast, VEIL)), (0, 12));
 }
 
 /// Two equal pulleys 1 m apart: the belt is 2 + 2 π 0.1 long, less what the arcs' straight pieces cut off it, and a mark goes as far
@@ -89,4 +89,25 @@ fn a_ram_s_rod_follows_its_eye() {
     };
     let (shut, open) = (ram(0.7), ram(1.2));
     assert!(shut[0] == open[0] && open[3].at.position == DVec3::Y * 1.2 && (open[1].at.scale.x - 1.2).abs() < 1e-6);
+}
+
+/// A nine-cylinder radial: a cam ring and nine pushrods stand in the camshaft's and its belt's place, its pistons lie as far apart as they
+/// should, and no two rods share a place on the pin.
+#[test]
+fn a_radial_has_a_ring_and_pushrods() {
+    let throws = (0..9)
+        .map(|k| Throw { along: 0.0, bank: TAU * f64::from(k) / 9.0, turn: 0.0, fires: 2.0 * TAU * f64::from(k) / 9.0 })
+        .collect();
+    let mut works = Works::new(1.0);
+    let crank = Crank { bore: 0.1, stroke: 0.1, rod: 0.2, throws };
+    works.engine(&crank, &Placed::at(DVec3::ZERO), Spin { angle: 0.4, rate: 5.0 });
+    // The pushrods before them are as long, and thinner.
+    let long = |b: &&Bit| b.shape.local_half_extents().y > 0.09 && b.shape.local_half_extents().x > 0.006;
+    let rods: Vec<_> = works.bits.iter().filter(|b| b.paint == STEEL).filter(long).collect();
+    assert_eq!(rods.len(), 9);
+    let mut places: Vec<f64> = rods.iter().map(|b| b.at.position.x).collect();
+    places.sort_by(f64::total_cmp);
+    assert!(places.array_windows().all(|[a, b]| b - a > 1e-3), "{places:?}");
+    // No belt: nothing of it is drawn.
+    assert!(works.bits.iter().filter(|b| b.paint == MARK).count() <= 1);
 }

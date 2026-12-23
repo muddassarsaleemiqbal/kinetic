@@ -318,6 +318,11 @@ impl Yard {
         self.fittings.try_window();
     }
 
+    /// Someone presses the switch of the parked pickup's heated windscreen, or a `branch` comes down on that.
+    pub fn heat(&mut self, branch: bool) {
+        self.fittings.heat(branch);
+    }
+
     /// Someone lifts the parked pickup's bonnet, or pulls it shut; or, `years` on, its struts are older.
     pub fn try_hood(&mut self, years: bool) {
         self.fittings.try_hood(years);

@@ -10,7 +10,7 @@ use super::lighting::Due;
 use super::step::{EARLIEST, Engine};
 use crate::combustion::{Burn, SPRAY, TDC, diesel_delay};
 use crate::exhaust::formation::OIL_MIST;
-use crate::exhaust::{nox_index, soot_index, spark_nox_index};
+use crate::exhaust::{nox_index, soot_index, spark_nox_index, spark_soot_index};
 use crate::gas::{self, CP_AIR, CP_EXHAUST};
 use crate::spec::Ignition;
 
@@ -40,14 +40,18 @@ impl Engine {
         let mut lighting = self.lighting.take();
         let s = &self.spec;
         // The dry air in the charge: water vapour displaces its own share of the pressure and burns nothing.
-        let air = c.closed.m_ivc * (1.0 - self.air.x_egr) * (1.0 - i.vapour.clamp(0.0, 1.0));
+        let room = s.fuel.leaves(s.spark.lambda);
+        // Exhaust let back in has lost only the air its own fuel took.
+        let air = c.closed.m_ivc * (1.0 - self.air.x_spent) * (1.0 - i.vapour.clamp(0.0, 1.0)) * room;
         let spray = c.condition.spray.clamp(0.0, 1.0);
         let (injector, supply) = (c.condition.injector.max(0.0), i.fuel_supply.clamp(0.0, 1.0));
         // The oil mist one cylinder draws in a cycle.
         let mist = i.oil_mist.max(0.0) * self.table.period / (s.geometry.count() * i.omega.max(CRANKING));
         // The ECU injects only once the crank turns at cranking speed and the cam is read.
         let slowed = self.slowing.is_some_and(|s| s.releasing());
-        let on = i.fuel_on && i.omega > CRANKING && !slowed;
+        let on = i.fuel_on && i.omega > CRANKING && !slowed && !c.rests;
+        // The share of what goes in that is vapour when it is to burn.
+        let mut wet = 1.0;
         let (asked, mass, burn) = match s.fuel.ignition {
             Ignition::Compression { .. } => {
                 let limit = air / (s.fuel.stoich * s.injection.smoke_lambda);
@@ -65,10 +69,16 @@ impl Engine {
             }
             Ignition::Spark { ron } => {
                 let metered = self.metered(i.intake_leak);
+                let ports = (self.air.p_intake, i.t_coolant.max(self.air.t_intake));
                 let asked = if on { metered * air / (s.fuel.stoich * s.spark.lambda) * injector } else { 0.0 };
+                let asked = asked * s.fuel.feeds(ports);
                 let m = asked * supply;
-                let fires = m > 0.0 && c.condition.spark && air < m * s.fuel.stoich * LEANEST;
-                let spark = -(s.spark.advance - self.retard);
+                let phi = m * s.fuel.stoich / air.max(1e-12);
+                wet = s.fuel.evaporates(ports, phi) / phi.max(1e-12);
+                let fires = m > 0.0 && c.condition.spark && 1.0 < phi * wet * LEANEST;
+                let duration = s.spark.duration * s.fuel.slow;
+                // A slower flame is lit the sooner, to have half its charge burnt where the other had.
+                let spark = -(s.spark.advance + 0.5 * (duration - s.spark.duration) - self.retard);
                 let volume = self.table.volume.first().copied().unwrap_or(1.0);
                 let charge = [c.closed.p_ivc, c.closed.t_ivc, volume, spark];
                 let due = Due { spec: s, omega: i.omega, charge };
@@ -77,27 +87,33 @@ impl Engine {
                     _ => (fires, 0.0),
                 };
                 let (fires, spark) = (fires && jumps, spark - early);
-                (asked, m, if fires { Burn::Spark { spark, duration: s.spark.duration, ron } } else { Burn::None })
+                (asked, m, if fires { Burn::Spark { spark, duration, ron } } else { Burn::None })
             }
         };
         let lambda = if mass > 0.0 { air / (mass * s.fuel.stoich) } else { 100.0 };
         let chemical = mass * s.fuel.lhv;
         let burns = !matches!(burn, Burn::None);
-        let available =
-            if burns { chemical * COMBUSTION * lambda.min(1.0) * (1.0 - DRIBBLE[1] * (1.0 - spray)) } else { 0.0 };
+        let available = if burns {
+            chemical * COMBUSTION * lambda.min(1.0).min(wet) * (1.0 - DRIBBLE[1] * (1.0 - spray))
+        } else {
+            0.0
+        };
         let env = self.surroundings(i.omega, (c.wall, &c.condition), i.p_ambient);
         let cycle = s.geometry.cycle;
-        let mut f =
-            c.fuel(&self.table, cycle, burn, (mass, chemical, available), &env, self.air.p_exhaust, self.air.p_intake);
+        // A resting cylinder's valves stay shut: it breathes against the crankcase alone.
+        let (out, back) = if c.rests { (i.p_ambient, i.p_ambient) } else { (self.air.p_exhaust, self.air.p_intake) };
+        let mut f = c.fuel(&self.table, cycle, burn, (mass, chemical, available), &env, out, back);
         f.leaked = c.condition.shares(s.leak * s.geometry.bore);
         if let Some(l) = &mut lighting {
             let lasted = self.table.period / i.omega.max(CRANKING);
             l.worked(k, &f, (lambda, lasted), (c.wall, i.t_coolant - i.t_ambient), self.spec.geometry.bore);
         }
         self.lighting = lighting;
-        self.lambda = lambda;
-        self.last_fuel = mass;
-        self.asked = asked;
+        if !c.rests {
+            self.lambda = lambda;
+            self.last_fuel = mass;
+            self.asked = asked;
+        }
         f
     }
 
@@ -105,11 +121,13 @@ impl Engine {
     /// throttle, where its jet or its meter sees it. An engine with an ECU smells the oxygen left over and gives up to a quarter more.
     fn metered(&self, leak: f64) -> f64 {
         let (leak, by) = (leak.max(0.0), self.spec.air.passes(self.rack));
-        if leak <= 0.0 {
-            return 1.0;
+        let share = if leak > 0.0 { by / (by + leak) } else { 1.0 };
+        if !self.spec.spark.knock_control {
+            return share;
         }
-        let share = by / (by + leak);
-        if self.spec.spark.knock_control { (share * (1.0 + TRIMS)).min(1.0) } else { share }
+        // What air a leak before its sensor lets in smells of a lean charge that is none, and it feeds that too.
+        let smells = share / (1.0 + self.air.drawn_back);
+        share * (1.0 / smells).min(1.0 + TRIMS)
     }
 
     /// The ECU's start of injection: its aimed start of combustion less the delay it estimates at the motored TDC
@@ -140,7 +158,9 @@ impl Engine {
         let n = self.spec.geometry.count();
         self.p_max += (f.p_max - self.p_max) / n;
         let charge = f.air * CP_AIR * self.air.t_intake;
-        self.t_cycle = ((charge + f.exhaust) / (f.exhaust_mass.max(1e-12) * CP_EXHAUST)).max(200.0);
+        if f.fuel > 0.0 || self.resting.is_none() {
+            self.t_cycle = ((charge + f.exhaust) / (f.exhaust_mass.max(1e-12) * CP_EXHAUST)).max(200.0);
+        }
         c.wall += f.wall / self.wall_capacity();
         let lhv = self.spec.fuel.lhv;
         c.condition.knocked(f);
@@ -151,11 +171,13 @@ impl Engine {
         }
         let made = &mut self.made;
         let spray = c.condition.spray.clamp(0.0, 1.0);
-        made.soot += f.fuel * soot_index(self.lambda) * (1.0 + DRIBBLE[2] * (1.0 - spray));
+        let diesel = self.spec.fuel.is_diesel();
+        let soot = if diesel { soot_index } else { spark_soot_index };
+        let nox = if diesel { nox_index } else { spark_nox_index };
+        made.soot += f.fuel * soot(self.lambda) * (1.0 + DRIBBLE[2] * (1.0 - spray));
         made.unburnt += (f.chemical - f.released) / lhv;
-        let nox = if self.spec.fuel.is_diesel() { nox_index } else { spark_nox_index };
         made.nox +=
-            if f.fuel > 0.0 && f.released > 0.0 { f.fuel * nox(f.t_fresh, self.lambda, self.air.x_egr) } else { 0.0 };
+            if f.fuel > 0.0 && f.released > 0.0 { f.fuel * nox(f.t_fresh, self.lambda, self.air.x_spent) } else { 0.0 };
         made.blue += OIL_MIST * past[0];
         let s = self.spec.spark;
         if !self.spec.fuel.is_diesel() && s.knock_control {

@@ -9,12 +9,19 @@
 use core::f64::consts::PI;
 
 use kn_engine::engine::{Inputs, Outputs};
-use kn_engine::exhaust::{Aftertreatment, Emissions, Regenerator, Runner, Treated};
+use kn_engine::exhaust::{Aftertreatment, DEF_FREEZES, Emissions, Regenerator, Runner, Treated};
 use kn_math::det;
-use kn_units::{CubicMetersPerSecond, Kelvin, KilogramsPerCubicMeter, KilogramsPerSecond, Seconds};
+use kn_units::{
+    CubicMeters, CubicMetersPerSecond, Kelvin, KilogramsPerCubicMeter, KilogramsPerSecond, Seconds, SquareMeters,
+};
+
+use crate::DefTank;
 
 /// The pipe's gas speed at its rating, m/s, its length and its wall, m (estimates of usual practice).
 const PIPE: [f64; 3] = [70.0, 1.2, 0.0015];
+
+/// The DEF tank's size for each cubic metre a second of exhaust, m³ (a tenth of the fuel tank's: some 16 litres on a 4.5 L engine).
+const DEF: f64 = 0.027;
 
 /// An engine's exhaust line.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -27,33 +34,44 @@ pub struct ExhaustLine {
     pub state: Treated,
     /// The controller that keeps the filter clean.
     pub control: Regenerator,
+    /// The DEF its last catalyst is dosed from.
+    pub def: DefTank,
+    /// The hole it leaks by before the turbine: a blown manifold gasket, a crack.
+    pub gap: SquareMeters,
 }
 
 impl ExhaustLine {
     /// A line for a diesel whose exhaust at its rating is `rated` at 700 K, clean and at `t`.
     #[must_use]
     pub fn diesel(rated: CubicMetersPerSecond, t: Kelvin) -> Self {
-        let [speed, length, wall] = PIPE;
+        let ([speed, length, wall], still) = (PIPE, Kelvin::STANDARD_AMBIENT);
         let bore = det::sqrt(4.0 * rated.value() / (PI * speed));
         Self {
             pipe: Runner::pipe(bore, length, wall, t.value()),
             parts: Aftertreatment::diesel(rated.value()),
             state: Treated::at(t.value()),
             control: Regenerator::default(),
+            def: DefTank::full(CubicMeters::new(DEF * rated.value()), if t < still { t } else { still }),
+            gap: SquareMeters::ZERO,
         }
     }
 
-    /// Puts its back pressure on the engine for the step.
-    pub const fn feed(&self, i: &mut Inputs) {
+    /// Puts its back pressure and its leak on the engine for the step, and what its controller allows it for its DEF.
+    pub fn feed(&self, i: &mut Inputs) {
         i.back_pressure = self.state.back_pressure;
+        (i.exhaust_leak, i.fuel_limit) = (self.gap.value(), self.def.allows());
     }
 
     /// Steps it over `dt` behind an engine that gave `out` with `i` working on it; the late fuel it has injected.
     pub fn run(&mut self, i: &Inputs, out: &Outputs, dt: Seconds) -> KilogramsPerSecond {
-        let at = (i.p_ambient, i.t_ambient);
+        // It doses while its pump gets any that has thawed.
+        let at = (i.p_ambient, if self.def.draws() { self.def.temperature().max(DEF_FREEZES + 1.0) } else { 0.0 });
         let e = &out.emissions;
         let temperature = self.pipe.step(e.flow, e.temperature, (i.t_ambient, 0.0), dt.value());
         let late = self.control.step(&self.parts, &mut self.state, &Emissions { temperature, ..*e }, at, dt.value());
+        let warmth = |k: f64| Kelvin::new(k).unwrap_or(Kelvin::STANDARD_AMBIENT);
+        let engine = (i.omega > 0.0, warmth(i.t_coolant));
+        self.def.step(KilogramsPerSecond::new(self.state.def), engine, warmth(i.t_ambient), dt);
         KilogramsPerSecond::new(late)
     }
 

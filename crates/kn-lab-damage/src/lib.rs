@@ -7,21 +7,21 @@
 //!   door's skin struck by a ball, twice as hard each time, that lies in each dent until one tears it, two steel beams pushed
 //!   down of which the one nothing holds sideways rolls over, and three aluminium tubes, two of them welded,
 //!   three crates on a deck that tips, two of them strapped, lifting gear pulled until it gives,
-//!   and ropes that part and whip back.
+//!   ropes that part and whip back, nuts that gall and twist off, and arms of steel, iron and concrete that bend or snap.
 //! - **Bench 2, the crash rig** (`2`): a 1500 kg car with its crush zones, glass, radiator, starter cable and bonnet
 //!   driven unbraked into a rigid wall; `[` and `]` its speed, 15 to 90 km/h, and it is driven in again. `Tab`, a crash sled
 //!   with somebody in it, their belt (`B`) and airbag (`G`) as asked, beside somebody with neither, both behind a steering wheel on a column that folds, a solid one or
 //!   none (`C`). `Tab` again, what comes after:
 //!   the car with its diesel running on, which boils dry past a holed radiator, dies past a cut fuel line and, driven hard
-//!   before (`L`), sets its own oil and diesel alight; `Q` its key, `F` foam, `T` time eight times as fast.
+//!   before (`L`), sets its own oil and diesel alight; `Q` its key, `O` its turbocharger's oil line loose, `F` foam, `T` time eight times as fast.
 //! - **Bench 3, the fatigue rig** (`3`): an excavator boom's weld toe cycled at a hundred times its duty, and three
 //!   steel plates on the coast, painted, chipped and galvanised; `T` skips a year for both.
 //! - **Bench 4, the workshop bay** (`4`): `Tab` the next stand, a brake dyno, a disc and two drum brakes on one hill, a filter feeding a bearing, a hose in hot
-//!   oil and a motor winding under an insulation tester, each run faster than real time; `Q` the quick service, `B` stands
+//!   oil, a motor winding under an insulation tester and a blower's loom behind the wrong fuse (`B` a rag in it, `P` the next fuse), each run faster than real time; `Q` the quick service, `B` stands
 //!   the brake in water, `P` fits it with the next kind of pads, `N` leaves it a night in the rain.
 //! - **Bench 5, the fire bay** (`5`): a diesel pool under a loaded steel portal frame in a closed room. `L` lights it,
 //!   `P` held sprays powder, `C` floods the room with CO₂, `F` covers the pool with foam (`C` and `F` again stop). `Tab`, the fire yard, a lorry over a
-//!   leaking diesel line; `Tab` again, a meadow of dry grass with a pickup in it, a track and a road across it: `L` lights it, `W` drops a live wire into it and `V` one on a line that cuts out fast, `E`
+//!   leaking diesel or petrol line (`P`), a chafed battery lead (`C`), water in a jet or a fog (`W`); `Tab` again, a meadow of dry grass with a pickup in it, a track and a road across it: `L` lights it, `W` drops a live wire into it and `V` one on a line that cuts out fast, `E`
 //!   leaves the pickup's engine idling, `[` `]` turn the wind down and up, `F`
 //!   soaks a strip, `H` has a damp day or a dry one, `T` plants spruces along the road.
 //! - **Bench 6, the monster preview** (`6`, where the lab opens): `Tab` the next scene (DW1 the collapse, DW2 the

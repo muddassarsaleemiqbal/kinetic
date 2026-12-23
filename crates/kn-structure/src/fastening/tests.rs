@@ -198,3 +198,50 @@ fn blows_tighten_to_the_hammers_torque_and_no_further() {
     println!("undone in {blows} blows");
     assert!((60..200).contains(&blows), "{blows}");
 }
+
+/// An M12 of stainless A2-70, its nut run on dry to the 56 N·m of a greased one, taken back and run on again: its threads gall at some 50 MPa, and
+/// by the third time at the latest neither way goes under what twists the bolt off, 117 N·m by hand. Greased, it goes on and off for ever.
+#[test]
+fn dry_stainless_galls_and_twists_off() {
+    let bolt = |friction: f64| Bolt {
+        pitch: Meters::new(1.75e-3),
+        pitch_diameter: Meters::new(10.863e-3),
+        stress_area: SquareMeters::new(84.3e-6),
+        head_radius: Meters::new(7.75e-3),
+        thread_friction: friction,
+        head_friction: friction,
+        ultimate: Pascals::new(700e6),
+        shear_factor: 0.6,
+    };
+    let rounds = |mut nut: Nut| {
+        let step = Radians::new(0.01);
+        for round in 1..=5 {
+            for (on, way) in [(true, 1.0), (false, -1.0)] {
+                loop {
+                    let needs = nut.resists(on).value();
+                    if needs >= nut.twists_off().value() {
+                        return (round, on, nut);
+                    }
+                    // A wrench that clicks before the nut is down has more put on it.
+                    if (on && needs >= 56.0 && nut.gap() <= Meters::ZERO) || (!on && nut.gap().value() > 1e-3) {
+                        break;
+                    }
+                    nut.turn(step * way);
+                }
+            }
+        }
+        (0, true, nut)
+    };
+    let fresh = |friction: f64| {
+        Nut::tightened(bolt(friction), NewtonMeters::new(0.0), NewtonsPerMeter::new(2.5e8), Meters::new(10e-3))
+    };
+    let dry = fresh(0.30).that_galls(Pascals::new(50e6));
+    assert!((dry.twists_off().value() - 117.0).abs() < 2.0, "{:?}", dry.twists_off());
+    let (round, on, mut gone) = rounds(dry);
+    println!("dry: twists off in round {round}, {}", if on { "going on" } else { "coming off" });
+    assert!((1..=3).contains(&round));
+    gone.snap();
+    assert!(gone.parted() && gone.preload() == Newtons::ZERO);
+    let (none, _, greased) = rounds(fresh(0.12));
+    assert!(none == 0 && greased.seized() == 0.0);
+}

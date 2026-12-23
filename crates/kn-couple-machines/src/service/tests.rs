@@ -46,13 +46,14 @@ fn dust_fills_the_filter_or_wears_the_rings() {
 }
 
 /// Oil at 105 °C is spent in three hundred hours. Its soot and its oxidation thicken it by
-/// half, more than its shearing thins it; new oil puts it back.
+/// a third, more than its shearing thins it; new oil puts it back.
 #[test]
 fn oil_ages_with_its_hours() {
     let (mut e, mut s) = bench();
     let hundred = run(&mut e, &mut s, 0.0, (10, 36_000.0)).oil_age;
     let old = run(&mut e, &mut s, 0.0, (20, 36_000.0)).oil_age;
-    assert!((1.2..1.5).contains(&hundred) && old > hundred && (s.oil.oxidation() - 1.0).abs() < 1e-3);
+    println!("{hundred:.3} of new after a hundred hours, {old:.3} after three");
+    assert!((1.05..1.25).contains(&hundred) && old > hundred + 0.1 && (s.oil.oxidation() - 1.0).abs() < 1e-3);
     s.change_oil();
     let mut i = Inputs::warm(0.0, 100.0, DT, 0.0);
     s.feed(&mut i);

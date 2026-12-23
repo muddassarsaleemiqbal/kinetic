@@ -22,6 +22,10 @@ const BED: f64 = 1.6;
 /// A check rail's width, and between two cross-sections along it, m.
 const CHECK: f64 = 0.04;
 const CHECKED: f64 = 0.25;
+/// How far a line falls before the land falls with it, m, and between two cross-sections of that land, m: a vertical curve of 20 km bends 4 mm
+/// between two, and the bed lies 10 over it.
+const DROPS: f64 = 0.5;
+const LANDS: f64 = 25.0;
 /// The level land's side, m.
 const LAND: f32 = 14e3;
 
@@ -98,6 +102,23 @@ pub(crate) fn strips(network: &Network) -> Vec<(bool, Vec<[f32; 3]>, Vec<u32>)> 
     out
 }
 
+/// The land beside the lines of `network` that fall from its level, as wide as the level land and as far under them, and where along `x` the
+/// first of them starts to, where the level land ends. Such a line runs along `x` (the train's run-out).
+fn falling(network: &Network) -> (Vec<Mesh>, f32) {
+    let (mut out, mut ends) = (Vec::new(), f32::INFINITY);
+    let half = 0.5 * f64::from(LAND);
+    for edge in (0..).map_while(|n| network.edge(EdgeId(n))) {
+        let last = edge.frame(edge.length()).position;
+        if last.map(Meters::value)[1] < -DROPS {
+            let far = ([0.0, edge.length().value()], LANDS);
+            let (points, triangles) = strip((edge, |_| 0.0), far, -RAIL.1 - 0.01, |_| [-half, half]);
+            out.push(flat_mesh(points, triangles));
+            ends = ends.min(f32_of(edge.frame(Meters::ZERO).position.map(Meters::value)[0]));
+        }
+    }
+    (out, ends)
+}
+
 /// A strip of track, laid again as it moves.
 #[derive(Component)]
 pub(crate) struct Strip;
@@ -149,11 +170,18 @@ pub(crate) fn draw(mut commands: Commands, lab: Res<Lab>, mut wardrobe: Wardrobe
     let Some(network) = lab.rig.rails() else { return };
     lay(&mut commands, network, &mut wardrobe);
     let land = wardrobe.paint(matt([112, 128, 84]));
+    // Where a line falls away the land falls with it, or the track would run on under the ground.
+    let (falls, ends) = falling(network);
+    for mesh in falls {
+        let mesh = Mesh3d(wardrobe.meshes.add(mesh));
+        commands.spawn((Laid, mesh, MeshMaterial3d(land.clone()), Placed::at(DVec3::ZERO)));
+    }
+    let long = 0.5 * LAND + ends.min(0.5 * LAND);
     commands.spawn((
         Laid,
-        Mesh3d(wardrobe.meshes.add(Cuboid::new(LAND, 0.02, LAND))),
+        Mesh3d(wardrobe.meshes.add(Cuboid::new(long, 0.02, LAND))),
         MeshMaterial3d(land),
-        Placed::at(DVec3::new(0.0, -RAIL.1 - 0.02, 0.0)),
+        Placed::at(DVec3::new(f64::from(0.5 * (long - LAND)), -RAIL.1 - 0.02, 0.0)),
     ));
     let Rig::Railway(railway) = &lab.rig else { return };
     let Some([from, to]) = railway.leaves() else { return };

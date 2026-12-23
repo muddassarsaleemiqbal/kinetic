@@ -41,7 +41,7 @@ pub mod vapour;
 
 pub use centre_joint::{CentreJoint, CentreJointSpec};
 pub use contact::RelayWear;
-pub use fatigue::{Hold, Port, WeldFatigue, WeldedFrame};
+pub use fatigue::{Hold, Port, WeldFatigue, WeldedFrame, cracked};
 pub use flange::FlangeLeak;
 pub use fuse::FuseSlot;
 pub use judder::DiscBrake;

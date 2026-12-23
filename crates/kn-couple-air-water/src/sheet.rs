@@ -44,6 +44,7 @@ const FROZEN: Material = Material {
     yield_strength: STRENGTH,
     ultimate_strength: STRENGTH,
     poissons_ratio: 0.33,
+    crushes: None,
     friction: 0.1,
 };
 

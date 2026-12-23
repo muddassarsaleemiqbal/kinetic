@@ -92,6 +92,7 @@ Given a `JointLoad { force: (N, V_y, V_z), moment: (T, M_y, M_z) }` in the membe
 4. **Principal stress for brittle materials** (`CONCRETE`, grey cast iron `EN-GJL-250`, glass, ceramics):
    Rankine maximum principal tensile stress $\sigma_1 = \frac{1}{2}\sigma_x + \sqrt{(\frac{1}{2}\sigma_x)^2 + \tau^2}$
    governs tensile cracking (compression strength $f_{c} \gg f_{t}$ is tracked separately on `Material`).
+   **As built** (decision §1173): `Material::crushes`, and `kn_structure::Section::stress` for both.
 
 ---
 
@@ -217,7 +218,7 @@ the builder's torque spec or the player's `wrench_set` torque wrench in the work
    where $\mu_G$ is thread friction (`0.12–0.16` steel oiled/dry; `0.25–0.40` unlubricated stainless — risking thread
    galling/seizure if $M_A$ exceeds the galling torque!), $\mu_K$ is under-head friction, and $r_{km} = (d_w + d_h)/4$
    is the mean bearing radius. Exceeding 90% proof stress combined with thread torsion yields/stretches the bolt permanently
-   (reducing $F_M$ on re-use) or snaps it off during tightening.
+   (reducing $F_M$ on re-use) or snaps it off during tightening. **As built** (decision §1173): `Nut::that_galls`, `Nut::twists_off`.
 2. **Load sharing & joint separation (VDI 2230 §5.2):**
    With bolt resilience $\delta_S$ and clamped-plate resilience $\delta_P$, load factor $\Phi_n = \delta_P / (\delta_S + \delta_P)$
    (typically `0.15–0.35`). Under external axial tension $F_A$ per bolt:
@@ -385,6 +386,7 @@ Instead of an invisible counter snapping suddenly at $D = 1.0$:
   2. Effective section modulus and stiffness scale by $(1 - 0.5 (a/a_c))$ and residual static strength falls to
      $f_{u,\text{res}} = f_u (1 - 0.65 (a/a_c))$ — so a cracked crane boom creaks audibly, deflects more, and can now
      snap under a normal working lift!
+     **As built** (decision §1174): `kn_couple_damage::cracked`.
 - **$D \ge 1.0$:** Fatigue fracture triggers immediate member/weld separation.
 
 **As built (plan 1.26, `decisions.md` §351).** `kn-fatigue` (damage, rank 12) holds the S–N curves (`Curve::steel`,

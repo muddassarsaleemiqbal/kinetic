@@ -76,6 +76,19 @@ impl Compressor {
         }
     }
 
+    /// The same stage with its blades eaten by dust, 0 new to 1: their leading edges blunt and their tips' gap wide, it gives a fifth less
+    /// head and wastes a quarter of what it did well (estimates).
+    #[must_use]
+    pub fn eroded(self, worn: f64) -> Self {
+        let [head, best] = [1.0 - 0.2 * worn.clamp(0.0, 1.0), 1.0 - 0.25 * worn.clamp(0.0, 1.0)];
+        Self {
+            psi_peak: self.psi_peak * head,
+            psi_shutoff: self.psi_shutoff * head,
+            eta_max: self.eta_max * best,
+            ..self
+        }
+    }
+
     /// `Ψ(Φ)` and `dΨ/dΦ`.
     fn head(&self, phi: f64) -> (f64, f64) {
         let h = 0.5 * (self.psi_peak - self.psi_shutoff);

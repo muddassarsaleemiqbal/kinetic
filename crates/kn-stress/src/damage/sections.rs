@@ -165,12 +165,14 @@ impl Sections {
 /// A steel beam of `section` at `pose`: its body an I's web, or the whole of any other, weighing what its section does.
 fn beam(section: &Section, pose: Pose) -> BodyDesc {
     let across = match *section {
-        Section::I { depth, web, .. } => [depth.value(), web.value()],
+        // The web ends inside its flanges, so that no face of theirs lies in one plane.
+        Section::I { depth, web, flange, .. } => [depth.value() - flange.value(), web.value()],
         Section::Box { height, width, .. } => [height.value(), width.value()],
         _ => [BAR; 2],
     };
     let [y, z] = across;
-    let shape = Shape::cuboid(DVec3::new(LONG, y, z));
+    // Its end stands 2 mm behind its flanges' and its arm's, for the same reason.
+    let shape = Shape::cuboid(DVec3::new(LONG - 0.004, y, z));
     let area = section.area().value();
     let line = Material::STEEL.density.value() * LONG;
     let [iy, iz] = section.second_moments().map(|i| i.value());

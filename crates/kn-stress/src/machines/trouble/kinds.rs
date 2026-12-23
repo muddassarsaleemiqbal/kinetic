@@ -7,6 +7,9 @@ use kn_units::{CubicMeters, KilogramsPerCubicMeter, SquareMeters};
 /// What water gets into the tank, m³, and the soot a full filter holds, g/L.
 const WATER: f64 = 5.5e-3;
 const FULL: f64 = 16.0;
+/// What a blown manifold gasket opens, m², and how long it has run without DEF, h.
+const BLOWN: f64 = 1.0e-4;
+const DRY: f64 = 40.0;
 /// The share of its tension a slack belt has left.
 const SLACK: f64 = 0.12;
 
@@ -49,11 +52,17 @@ pub enum Trouble {
     Frost,
     /// It idles facing a ground blizzard, which packs its grille.
     Snow,
+    /// The gasket of its exhaust manifold is blown.
+    Manifold,
+    /// The valve that lets exhaust back into its intake is stuck open.
+    Recirculation,
+    /// It has run forty hours without DEF.
+    Def,
 }
 
 impl Trouble {
     /// Every trouble, in the bench's order.
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 21] = [
         Self::None,
         Self::Belt,
         Self::Slack,
@@ -72,6 +81,9 @@ impl Trouble {
         Self::SootFilter,
         Self::Frost,
         Self::Snow,
+        Self::Manifold,
+        Self::Recirculation,
+        Self::Def,
     ];
 
     /// Its name.
@@ -96,21 +108,23 @@ impl Trouble {
             Self::SootFilter => "a full soot filter",
             Self::Frost => "a morning at -20 C",
             Self::Snow => "a ground blizzard in its grille",
+            Self::Manifold => "a blown exhaust manifold gasket",
+            Self::Recirculation => "its EGR valve stuck open",
+            Self::Def => "forty hours without DEF",
         }
     }
 
     /// Makes it go wrong with an engine and its circuits; a slope, a dusty field, a cold morning and a blizzard are the place's to make.
     pub fn strike(self, engine: &mut Engine, room: &mut EngineRoom) {
-        let one = engine.condition_mut(1);
         match self {
             Self::None | Self::Slope | Self::Frost | Self::Snow => {}
             Self::Belt => room.cooling.faults.belt = false,
             Self::Slack => room.belt.tightened = SLACK,
             Self::Chaff => room.cooling.faults.covered = 0.9,
             Self::Hose => room.cooling.faults.hole = SquareMeters::new(2e-5),
-            Self::Injector => _ = one.map(|c| c.injector = 0.0),
-            Self::Rings => _ = one.map(|c| c.rings = 15.0),
-            Self::Gasket => _ = one.map(|c| c.gasket = 2e-6),
+            Self::Injector => _ = engine.condition_mut(1).map(|c| c.injector = 0.0),
+            Self::Rings => _ = engine.condition_mut(1).map(|c| c.rings = 15.0),
+            Self::Gasket => _ = engine.condition_mut(1).map(|c| c.gasket = 2e-6),
             Self::Oil => room.lube.cut(&mut room.net, SquareMeters::new(5e-5)),
             Self::Turbo => engine.shaft.worn = 1.0,
             Self::FuelFilter => room.fuel.faults.clogged = 0.97,
@@ -118,6 +132,14 @@ impl Trouble {
             Self::Cap => room.block_cap(),
             Self::Water => room.tank_air.wet(CubicMeters::new(WATER)),
             Self::SootFilter => room.exhaust.fill(KilogramsPerCubicMeter::new(FULL)),
+            Self::Manifold => room.exhaust.gap = SquareMeters::new(BLOWN),
+            Self::Recirculation => {
+                if let Some(r) = &mut engine.recirculator {
+                    r.open = 1.0;
+                    r.stick();
+                }
+            }
+            Self::Def => room.exhaust.def.go_without(DRY),
         }
     }
 }

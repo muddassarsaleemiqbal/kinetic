@@ -168,12 +168,20 @@ pub struct CoolingFaults {
     pub covered: f64,
     /// A hole in the top hose, or lower.
     pub hole: SquareMeters,
+    /// The share of the bottom hose's bore that is open: 1 but where something presses on it.
+    #[serde(default = "whole")]
+    pub hose: f64,
     /// How far below the top hose that hole is: what stands over it runs out of it by its own weight.
     pub depth: Meters,
     /// False with the cap off or its spring broken.
     pub cap: bool,
     /// False once the fan has lost its blades.
     pub fan: bool,
+}
+
+/// A hose nothing presses on.
+const fn whole() -> f64 {
+    1.0
 }
 
 impl Default for CoolingFaults {
@@ -183,6 +191,7 @@ impl Default for CoolingFaults {
             thermostat: None,
             covered: 0.0,
             hole: SquareMeters::ZERO,
+            hose: 1.0,
             depth: Meters::ZERO,
             cap: true,
             fan: true,
@@ -327,6 +336,9 @@ impl Cooling {
         // The thermostat's foot shuts the bypass as its head opens the way to the core.
         if let Some(round) = net.get_mut(p.bypass) {
             round.set_area(SquareMeters::new(self.spec.passages[1].value() * (1.0 - 0.9 * open)));
+        }
+        if let Some(core) = net.get_mut(p.core) {
+            core.set_area(self.spec.passages[0] * f.hose.clamp(1e-3, 1.0));
         }
         // A hole at the top hose runs until the coolant is below it.
         let below = net.get(p.header).map_or(0.0, |h| (h.liquid().value() / (0.2 * circuit)).min(1.0));

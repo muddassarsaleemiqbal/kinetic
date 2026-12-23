@@ -23,6 +23,7 @@ use kn_units::Meters;
 use crate::look::{Dial, dials};
 use crate::sim::{Lab, Rig};
 
+mod compressor;
 mod helped;
 mod mowing;
 mod saw;
@@ -86,6 +87,7 @@ pub(crate) fn works(lab: &Lab, speed: f64) -> Vec<Bit> {
         Rig::Troubled(e) => motor(&mut out, e.engine(), &turns, &[]),
         Rig::Mower(m) => motor(&mut out, m.engine(), &turns, &[]),
         Rig::Turbine(s) => turbine::turbine(&mut out, s),
+        Rig::Petrol(s) => motor(&mut out, s.engine(), &turns, &[]),
         Rig::Tractor(t) => motor(&mut out, t.engine(), &turns, &[1]),
         Rig::Truck(t) => {
             motor(&mut out, t.engine(), &turns, &[1, 2]);
@@ -109,7 +111,8 @@ pub(crate) fn works(lab: &Lab, speed: f64) -> Vec<Bit> {
                 out.shaft((0.34, 0.2), Paint { rgb: [150, 92, 52], metal: true }, &rotor, spin);
             }
         }
-        Rig::Motor(_) | Rig::Workshop(_) | Rig::Axle(_) | Rig::Standby(_) | Rig::Express(_) | Rig::Night(_) => {
+        Rig::Workshop(w) => compressor::show(&mut out, w),
+        Rig::Motor(_) | Rig::Axle(_) | Rig::Standby(_) | Rig::Express(_) | Rig::Night(_) => {
             for k in 0..turns.dials.len() {
                 let x = f64::from(crate::look::place(k, turns.dials.len()));
                 electric(&mut out, x, 1.0, turns.of(k));
@@ -200,7 +203,7 @@ fn wheel(out: &mut Works, at: DVec3, radius: f64, spin: Spin) {
     // As the dials turn: with the clock.
     let spin = spin.geared(-1.0);
     out.shaft((0.18, radius), RUBBER, &faces, spin);
-    let rim = Placed { position: at + DVec3::Z * 0.02, ..faces };
+    let rim = Placed { position: at + DVec3::Z * 0.035, ..faces };
     out.shaft((0.2, 0.6 * radius), STEEL, &rim, spin);
 }
 

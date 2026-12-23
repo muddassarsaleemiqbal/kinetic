@@ -109,3 +109,56 @@ fn a_wound_extension_drum_cooks_and_cuts_it_out() {
     println!("paid out again: {:.0} rev/min, drum {:.0} C", again.rpm, again.drum.0);
     assert!(again.rpm > bare - 40.0 && !again.drum.2);
 }
+
+/// Its tap shut it fills its tank to 8 bar, stops, and blows its head pipe off within a few seconds; opened again the tank falls to 6 and it starts,
+/// against nothing. With the unloading valve stuck the pipe stays full: from the wall the motor just gets over
+/// it, and on a long lead, with less voltage, it hums against it until its protector has it.
+#[test]
+fn its_compressor_fills_a_tank_and_starts_unloaded() {
+    let mut w = on();
+    w.draw(false);
+    let fills = |w: &mut Workshop| {
+        let from = w.reading().time;
+        while w.reading().air.calls && w.reading().time < from + 600.0 {
+            w.step();
+        }
+        w.reading().time - from
+    };
+    let took = fills(&mut w);
+    let r = w.reading().air;
+    println!("5 to 8 bar in {took:.0} s; {r:.2?}");
+    // 24 L up by 3 bar is 71 L of free air, at some 160 L/min 27 s, less what it had pumped before its tap was shut.
+    assert!(!r.calls && (r.bar[0] - 8.0).abs() < 0.1 && (15.0..40.0).contains(&took), "{r:?}");
+    assert!(r.bar[1] > 7.0);
+    w.run(5.0);
+    let r = w.reading();
+    println!("five seconds on: {:.2} bar in its pipe, {:.0} rpm", r.air.bar[1], r.rpm);
+    assert!(r.air.bar[1] < 0.5 && (r.air.bar[0] - 8.0).abs() < 0.2);
+    w.draw(true);
+    while !w.reading().air.calls && w.reading().time < 200.0 {
+        w.step();
+    }
+    w.run(3.0);
+    assert!(w.reading().rpm > 1_400.0 && w.reading().air.bar[0] > 5.5, "{:?}", w.reading());
+    // The same with its unloading valve stuck.
+    w.stick();
+    w.draw(false);
+    fills(&mut w);
+    w.run(20.0);
+    assert!(w.reading().air.bar[1] > 7.0, "{:?}", w.reading().air);
+    // On its 50 m lead, all of it paid out.
+    (0..3).for_each(|_| w.plug());
+    w.draw(true);
+    while !w.reading().air.calls && w.reading().time < 400.0 {
+        w.step();
+    }
+    w.draw(false);
+    w.run(3.0);
+    let r = w.reading();
+    println!("against a full pipe: {:.0} rpm, {:.0} A", r.rpm, r.amps);
+    assert!(r.rpm.abs() < 300.0 && r.amps > 30.0, "{r:?}");
+    while !w.reading().cut && w.reading().time < 900.0 {
+        w.step();
+    }
+    assert!(w.reading().cut);
+}

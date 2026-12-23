@@ -68,6 +68,9 @@ pub(super) struct Cylinder {
     pub rest: f64,
     /// What faults and wear have left of it.
     pub condition: Condition,
+    /// Whether its valves are held shut over the cycle it is in (`resting`).
+    #[serde(default)]
+    pub rests: bool,
 }
 
 impl Cylinder {
@@ -82,6 +85,7 @@ impl Cylinder {
             wall,
             rest: 0.0,
             condition: Condition::default(),
+            rests: false,
         }
     }
 
