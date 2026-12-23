@@ -4,6 +4,7 @@
 //! wakes by a ridge, and AW6, all of them at once on a storm coast. Each is crews of craft in one shared world
 //! ([`Scene`]).
 
+mod adrift;
 mod aero;
 mod aground;
 mod aircraft;
@@ -29,6 +30,7 @@ mod floatplane;
 mod flutter;
 mod ford;
 mod frozen;
+mod gale;
 mod heaving;
 mod heli;
 mod helipad;
@@ -48,6 +50,7 @@ mod shell;
 mod ship;
 mod skiff;
 mod slipway;
+mod snatch;
 mod steering;
 mod sterndrive;
 mod tank;
@@ -59,6 +62,7 @@ mod washout;
 mod weldment;
 mod wheel;
 
+pub use adrift::{Adrift, Drifting};
 pub use aground::{Aground, Lying};
 pub use aircraft::Aircraft;
 pub use airfield::{Airfield, aw5};
@@ -99,6 +103,7 @@ pub use shell::{compartments, compartments_at, shell, shell_cut};
 pub use ship::{Ships, aw2};
 pub use skiff::Skiff;
 pub use slipway::{Slipping, Slipway};
+pub use snatch::{Rode, Snatch};
 pub use sterndrive::{Does, Driven, SternDrive};
 pub use tank::{Resistance, Rocked, Tow, Wakes};
 pub(crate) use truck::skin;

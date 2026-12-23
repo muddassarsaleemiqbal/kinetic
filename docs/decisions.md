@@ -29788,3 +29788,42 @@ long as the wave and a twentieth as deep as it is long by 1.37 times what it sho
 **Checked.** A thin rod as heavy as water under a wave turns with the water along it within 0.4 %. The barge above is pitched by linear theory's pressure on its bottom within 0.1 %.
 
 **Left.** A hull fine at its ends has the change along it by its displacement's own spread, and its carried water's by its added inertia, not section by section.
+
+## 1132. What a sea does to a taut chain, and what breaks an anchor out (`docs/catalogue/marine.md`, `anchor`, `mooring_fitting`; §765's "Left") (2026-12-23)
+
+**Context.** §1090's windlass weighs an anchor. It had its own second law for a chain up and down, broke every anchor out at a seventh of the most it could ever hold, and nothing stood between a boat and
+her chain in a sea.
+
+**Decision.**
+- *It breaks out for a share of what it was pulled in with* (`Mooring::breaks_out`): a quarter in sand and 85 % in mud, inside the 20 to 30 % and the 80 to 90 % of Vryhof's *Anchor manual 2000*, and its own
+  weight in the water. Off the bed it hangs, swings and sinks on its chain, and touching down on slack chain it has to dig in anew.
+- *One law for the chain at any angle.* Taut, it stretches by its whole pull along the line between its ends. It went by the level part alone, which straight up and down is none of it, and so needed the
+  second law, which is gone with its switch at 19° from upright.
+- *A snubber is length in the line* (`kn_hydro::Snubber`): nylon by the same parabola as the mooring lines, beside a loop of slack chain. It gives until the loop is taut, and the chain takes over.
+
+**Rejected.** A windlass of this session's own: §1090's came to main first, and does as much.
+
+**Checked.** 8 t brought up on 30 m of taut chain at 0.5 m/s: 19.1 kN, `v √(m EA / L)`. At 1 m/s it parts; on 8 m of nylon it takes 9.0 kN by hand and here. Break-out within 1 % in sand and in mud.
+
+**Shown** on air-water bench 4's eighth station: two 8 t boats on 40 m of chain in a 1.2 m sea and 15 m/s of wind. The anchor of the one on her chain is plucked a metre and a half further every minute; the other's, on
+nylon, stays. `Enter` hooks nylon on the first's too.
+
+**Left.** The chain's own drag and weight as it whips, an anchor fouled by its own chain, and the anchor's turning as the wind goes round.
+
+## 1133. Sea anchors and drogues hold by the water in them (`docs/catalogue/marine.md`, `anchor`) (2026-12-23)
+
+**Context.** A boat with no engine and no ground under her lay as the wind put her, and nothing in the catalogue's list of what she can stream was there.
+
+**Decision.** `kn_hydro::drogue`: a canopy, a cone or a string of cones, as a drag area and a mass of water at the end of a nylon rode.
+- *Drag*: 0.75 on a flat canopy's cloth (Knacke's table gives 0.75 to 0.80), 1.4 on a cone's mouth (Hoerner's open cup).
+- *The water in it is a mass of its own.* A maker's three sizes (12, 15 and 18 ft: 22,400, 43,800 and 75,700 lb) all give `0.203 ρ D³`. A canopy that only dragged would let a boat that is thrown back start
+  as if nothing held her; with its ten tonnes the rode has to take the blow.
+- *The rode* is the snubber's nylon, `T = P (ε / 0.283)²`.
+- It opens at once, stays under and never fouls or turns over. Those are the crew's troubles and not modelled.
+
+**Checked.** Drawn at a steady 2 kN it gives way at `√(2 F / ρ C_D A)` within 0.1 %. 8 t thrown back at 3 m/s: 8.4 kN here, 8.0 kN by hand with nothing dragging.
+
+**Shown** on air-water bench 4's ninth station: 20 m/s of wind and 2 m of sea. With nothing out an 8 t boat falls off to 117° from it, heels 10° and is blown away at 2.0 m/s. On a 12 ft canopy the other lies within 5° of it and
+drifts at 0.3 m/s, 0.6 knots; the drag device data base has boats of 3 to 80 tonnes on 24 ft ones at 0.2 to 0.6 knots.
+
+**Left.** A canopy that collapses, surfaces or spins, and the trip line.

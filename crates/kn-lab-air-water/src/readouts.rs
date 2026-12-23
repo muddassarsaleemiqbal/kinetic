@@ -2,14 +2,17 @@
 
 use bevy::prelude::Color;
 use kn_stress::air_water::{
-    Against, Aground, Airstrip, Alongside, Anchorage, Arrival, Balance, Beach, Berthing, BlindFlight, Dive, DiveWing,
-    Does, FloatPlane, Ford, Frozen, HURRY, Heaving, Held, Helipad, Inclining, JetBoat, Lane, Leaded, Phase, Rigged,
-    RunUp, Runabout, Running, Scan, ScrewStand, SeaWater, Slipway, SternDrive, Tow, Trouble, Tunnel, Twins, Wakes,
-    Washout,
+    Aground, Airstrip, Alongside, Arrival, Balance, Beach, Berthing, BlindFlight, Dive, DiveWing, Does, FloatPlane,
+    Ford, Frozen, HURRY, Held, Helipad, Inclining, JetBoat, Lane, Leaded, Phase, Rigged, RunUp, Runabout, Running,
+    Scan, ScrewStand, SeaWater, Slipway, SternDrive, Tow, Trouble, Tunnel, Twins, Wakes, Washout,
 };
 
 use crate::panel::{GREEN, PLAIN, RED};
 use crate::rig::Rig;
+
+mod moored;
+
+use moored::{adrift, anchorage, heaving, snatch};
 
 /// A panel line and its colour.
 type Line = (String, Color);
@@ -39,6 +42,8 @@ pub(crate) fn lines(rig: &Rig, wind: f64) -> Vec<Line> {
         Rig::Barges(rig) => barges(rig),
         Rig::Anchorage(rig) => anchorage(rig),
         Rig::Heaving(rig) => heaving(rig),
+        Rig::Snatch(rig) => snatch(rig),
+        Rig::Adrift(rig) => adrift(rig),
         Rig::Ford(rig) => ford(rig),
         Rig::Frozen(rig) => frozen(rig),
         Rig::Washout(rig) => washout(rig),
@@ -658,69 +663,6 @@ fn barges(rig: &Twins) -> (String, Vec<Line>) {
         out.push(plain(format!("bilge pump {:.1} L/s, battery {:.0} % charged", flow * 1e3, 100.0 * charge)));
     }
     ("Bench 4, three 40 t barges with a 10 cm hole in the bottom (Enter opens the shut one's hatches)".to_owned(), out)
-}
-
-/// Bench 4's boats at anchor.
-fn anchorage(rig: &Anchorage) -> (String, Vec<Line>) {
-    let title =
-        format!("Bench 4, two 8 t boats at anchor in 8 m, {:.0} m/s of wind (Enter: pay out chain)", rig.wind());
-    let lines = rig.lies().map(|l| {
-        let ([out, dragged], h) = (l.out, l.holds);
-        let does = if h.drags { "DRAGGING" } else { "held" };
-        judged(
-            format!(
-                "{out:.0} m out, {:.0} m on the bed: {:.2} of {:.2} kN at the anchor, chain {:.0} degrees up, {does}, {dragged:.0} m so far",
-                h.chain.lies.value(),
-                h.pull.value() / 1e3,
-                h.most.value() / 1e3,
-                h.chain.lifts.value().to_degrees(),
-            ),
-            !h.drags,
-        )
-    });
-    (title, lines.collect())
-}
-
-/// Bench 4's boat that weighs her anchor.
-fn heaving(rig: &Heaving) -> (String, Vec<Line>) {
-    let against = match rig.against {
-        Against::Breeze => "in a breeze",
-        Against::Gale => "in a gale",
-        Against::Rock => "with her anchor under a rock",
-    };
-    let title = format!("Bench 4, a boat weighs her anchor {against} (Enter: the next)");
-    let r = rig.reading();
-    let anchor = match (r.home, r.aweigh) {
-        (true, _) => "home on its roller",
-        (_, true) => "AWEIGH, coming up",
-        _ => "holds the bed",
-    };
-    let w = r.windlass;
-    let lines = vec![
-        plain(format!("{:.0} m/s of wind; the anchor {anchor}", r.wind)),
-        plain(format!(
-            "{:.1} m of chain out, it pulls {:.2} kN, her bow {:.1} degrees down",
-            r.out,
-            1e-3 * r.pulls,
-            r.dips.to_degrees()
-        )),
-        judged(
-            format!(
-                "the windlass brings in {:.1} m/min; its motor turns at {:.0} rev/min on {:.0} A",
-                60.0 * w.comes.value(),
-                w.motor.value() * 9.549_3,
-                w.draws.value()
-            ),
-            w.draws.value() < 150.0,
-        ),
-        judged(
-            (if r.tripped { "its breaker has TRIPPED: the stopper holds the chain" } else { "its breaker is in" })
-                .to_owned(),
-            !r.tripped,
-        ),
-        judged(format!("batteries {:.1} V", r.volts), r.volts > 11.5),
-    ];
-    (title, lines)
 }
 
 /// Bench 5's lines at its two bridges in a flood.

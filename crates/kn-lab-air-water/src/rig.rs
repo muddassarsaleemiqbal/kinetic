@@ -6,13 +6,13 @@ use kn_dust::Cloud;
 use kn_math::DVec3;
 use kn_physics::{BodyId, Pose, Shape, World};
 use kn_stress::air_water::{
-    Aground, AirWaterKind, Airstrip, Alongside, Anchorage, Beach, BlindFlight, Dive, FORD, FloatPlane, Ford, Frozen,
-    Heaving, Helipad, Inclining, JetBoat, Lane, Model, RunUp, Runabout, Scene, ScrewStand, SeaWater, Seen, Slipway,
-    SternDrive, Tow, Tunnel, Twins, Wakes, Washout, riverbed,
+    Adrift, Aground, AirWaterKind, Airstrip, Alongside, Anchorage, Beach, BlindFlight, Dive, FORD, FloatPlane, Ford,
+    Frozen, Heaving, Helipad, Inclining, JetBoat, Lane, Model, RunUp, Runabout, Scene, ScrewStand, SeaWater, Seen,
+    Slipway, Snatch, SternDrive, Tow, Tunnel, Twins, Wakes, Washout, riverbed,
 };
 
 /// How many stations each bench has; the sixth's are the monster scenes.
-pub(crate) const STATIONS: [u8; 6] = [6, 14, 9, 7, 3, 6];
+pub(crate) const STATIONS: [u8; 6] = [6, 14, 9, 9, 3, 6];
 
 /// The bench on show.
 pub(crate) enum Rig {
@@ -60,6 +60,10 @@ pub(crate) enum Rig {
     Anchorage(Box<Anchorage>),
     /// Bench 4, a boat weighing her anchor.
     Heaving(Box<Heaving>),
+    /// Bench 4, two boats at anchor in a short sea.
+    Snatch(Box<Snatch>),
+    /// Bench 4, two boats adrift in a gale.
+    Adrift(Box<Adrift>),
     /// Bench 5, the ford.
     Ford(Box<Ford>),
     /// Bench 5, the frozen lake.
@@ -116,7 +120,9 @@ impl Rig {
             (4, 3) => Self::Anchorage(Box::default()),
             (4, 4) => Self::SeaWater(Box::default()),
             (4, 5) => Self::Alongside(Box::default()),
-            (4, _) => Self::Heaving(Box::default()),
+            (4, 6) => Self::Heaving(Box::default()),
+            (4, 7) => Self::Snatch(Box::default()),
+            (4, _) => Self::Adrift(Box::default()),
             (5, 0) => Self::Ford(Box::default()),
             (5, 1) => Self::Frozen(Box::default()),
             (5, _) => Self::Washout(Box::default()),
@@ -149,6 +155,8 @@ impl Rig {
             Self::Barges(rig) => rig.vent(),
             Self::Anchorage(rig) => rig.act(),
             Self::Heaving(rig) => rig.act(),
+            Self::Snatch(rig) => rig.act(),
+            Self::Adrift(rig) => rig.act(),
             Self::Ford(_) | Self::Frozen(_) | Self::Washout(_) | Self::Scene(_) => {}
         }
     }
@@ -161,6 +169,8 @@ impl Rig {
                 | Self::Wakes(_)
                 | Self::Anchorage(_)
                 | Self::Heaving(_)
+                | Self::Snatch(_)
+                | Self::Adrift(_)
                 | Self::Airstrip(_)
                 | Self::RunUp(_)
                 | Self::Dive(_)
@@ -193,6 +203,8 @@ impl Rig {
             Self::Barges(rig) => rig.frame(),
             Self::Anchorage(rig) => rig.frame(),
             Self::Heaving(rig) => rig.frame(),
+            Self::Snatch(rig) => rig.frame(),
+            Self::Adrift(rig) => rig.frame(),
             Self::Ford(rig) => rig.frame(),
             Self::Frozen(rig) => rig.frame(),
             Self::Washout(rig) => rig.frame(),
@@ -220,6 +232,8 @@ impl Rig {
             Self::Jet(rig) => Some(rig.world()),
             Self::Anchorage(rig) => Some(rig.world()),
             Self::Heaving(rig) => Some(rig.world()),
+            Self::Snatch(rig) => Some(rig.world()),
+            Self::Adrift(rig) => Some(rig.world()),
             Self::Ford(rig) => Some(rig.world()),
             Self::Frozen(rig) => Some(rig.world()),
             Self::Washout(rig) => Some(rig.world()),
@@ -238,6 +252,8 @@ impl Rig {
             Self::Barges(rig) => rig.parts(),
             Self::Anchorage(rig) => rig.parts(),
             Self::Heaving(rig) => rig.parts(),
+            Self::Snatch(rig) => rig.parts(),
+            Self::Adrift(rig) => rig.parts(),
             Self::Slipway(rig) => rig.painter().into_iter().collect(),
             Self::Plane(rig) => rig.parts(),
             Self::Washout(rig) => rig.columns(),
@@ -299,6 +315,8 @@ impl Rig {
             Self::Jet(rig) => rig.hull(),
             Self::Anchorage(rig) => rig.hull(),
             Self::Heaving(rig) => rig.hull(),
+            Self::Snatch(rig) => rig.hull(),
+            Self::Adrift(rig) => rig.hull(),
             _ => Vec::new(),
         }
     }
@@ -307,6 +325,8 @@ impl Rig {
     pub(crate) fn water(&self, x: f64, z: f64) -> Option<f64> {
         match self {
             Self::Plane(rig) => Some(rig.surface(x)),
+            Self::Snatch(rig) => Some(rig.surface(x)),
+            Self::Adrift(rig) => Some(rig.surface(x)),
             Self::Wakes(rig) => Some(rig.rise(x, z)),
             Self::Beach(rig) => Some(rig.water(x, z)),
             Self::Aground(rig) => Some(rig.surface(x, z)),
@@ -354,6 +374,8 @@ impl Rig {
             Self::Alongside(rig) => rig.body() == Some(body),
             Self::Jet(rig) => rig.body() == Some(body),
             Self::Anchorage(rig) => rig.is_boat(body),
+            Self::Snatch(rig) => rig.is_boat(body),
+            Self::Adrift(rig) => rig.is_boat(body),
             Self::Heaving(rig) => rig.body() == Some(body),
             _ => false,
         }
@@ -403,7 +425,8 @@ impl Rig {
             Self::Screw(_) => (DVec3::new(-0.2, -0.8, 0.0), 4.0),
             Self::Jet(_) => (at, 18.0),
             Self::Barges(_) => (DVec3::ZERO, 22.0),
-            Self::Anchorage(_) => (DVec3::new(16.0, -2.0, 0.0), 52.0),
+            Self::Anchorage(_) | Self::Snatch(_) => (DVec3::new(16.0, -2.0, 0.0), 52.0),
+            Self::Adrift(rig) => (rig.place() + DVec3::X * 20.0, 62.0),
             Self::Heaving(_) => (DVec3::new(14.0, -2.0, 0.0), 30.0),
             Self::Ford(_) => (DVec3::new(0.5 * far, 0.0, 0.0), 46.0),
             Self::Frozen(_) => (DVec3::new(34.0, 0.0, 0.0), 58.0),

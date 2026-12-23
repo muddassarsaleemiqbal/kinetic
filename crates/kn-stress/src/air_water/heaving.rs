@@ -13,6 +13,7 @@ use kn_units::{Kilograms, Meters, Newtons, Seconds, Volts};
 use super::boat::{Boat, Class};
 use super::crew::Scene;
 use super::fleet::{PER_FRAME, STEPS};
+use super::gale::blow;
 
 /// The water's depth and the chain that is out, m.
 const DEPTH: f64 = 8.0;
@@ -26,11 +27,8 @@ const GUSTS: (f64, f64) = (0.25, 11.0);
 const LIES: f64 = 8.0;
 /// How long her skipper leaves a tripped breaker, s.
 const COOLS: f64 = 60.0;
-/// Her windage from ahead and abeam, m² of plate, and its middle, and where her chain comes aboard, from her middle, m.
-const WINDAGE: [f64; 2] = [6.0, 17.0];
-const WHEELHOUSE: DVec3 = DVec3::new(0.7, 1.1, 0.0);
+/// Where her chain comes aboard, from her middle, m.
 const BOW: DVec3 = DVec3::new(5.6, 0.7, 0.0);
-const AIR: f64 = 1.225;
 /// Her batteries at rest, V, and their and their leads' resistance, Ω.
 const BOARD: (f64, f64) = (12.7, 0.006);
 /// The chain that is left out with her anchor on its roller, m.
@@ -156,15 +154,8 @@ impl Heaving {
         if let Some(boat) = &mut self.boat {
             let _ = boat.load(world, &|_| Meters::new(0.0), Swell::CALM, dt);
             let body = boat.body();
-            if let (Some(pose), Some((v, _))) = (world.pose(body), world.velocity(body)) {
-                let past = pose.rotation.inverse() * (DVec3::X * -wind - v);
-                let [ahead, abeam] = WINDAGE;
-                let blows = DVec3::new(ahead * past.x.abs() * past.x, 0.0, abeam * past.z.abs() * past.z);
-                world.apply_force(
-                    body,
-                    pose.rotation * blows * (0.5 * AIR),
-                    pose.position + pose.rotation * WHEELHOUSE,
-                );
+            blow(world, body, wind);
+            if let Some(pose) = world.pose(body) {
                 let bow = pose.position + pose.rotation * BOW;
                 self.bow = bow;
                 let held = self.mooring.step(bow, dt);

@@ -26,7 +26,8 @@
 //!   air, in still water, stopping a ship, held still), a boat on a waterjet (`Enter` its bucket), three barges holed alike, two boats at anchor (`Enter` more chain), and one
 //!   cooled by the sea (`Enter` its shaft's gland nipped dry, then backed off, a bag over its strainer, its seacock shut, opened again, its brass fitting broken off), and one coming alongside a quay
 //!   on fenders (`Enter` made fast as a ship goes by, the same on slack lines, coming in too fast), and one weighing her anchor by her windlass
-//!   (`Enter` in a gale, then with the anchor under a rock).
+//!   (`Enter` in a gale, then with the anchor under a rock), two at anchor in a short sea, one of them on nylon (`Enter` the other too), and two adrift in a gale, one to a sea anchor
+//!   (`Enter` the other streams hers).
 //! - **Bench 5, the ford** (`5`): a 4×4 with its stock intake and one with a snorkel, driven into a river; and (`Tab`) four over a frozen
 //!   lake: over thick ice, slowly over thin, and through it at the speed of the wave they raise under it; and two bridges
 //!   in a flood, which digs the ground from under the one with the shallow footing.

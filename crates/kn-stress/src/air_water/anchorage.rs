@@ -10,6 +10,7 @@ use kn_units::{Kilograms, Meters, Seconds};
 use super::boat::{Boat, Class};
 use super::crew::Scene;
 use super::fleet::{PER_FRAME, STEPS};
+use super::gale::blow;
 
 /// The water's depth, m, and how far the boats lie apart.
 const DEPTH: f64 = 8.0;
@@ -21,13 +22,8 @@ const PAID: [f64; 2] = [26.0, 63.0];
 const PAYS: f64 = 10.0;
 /// The gale, m/s, how long it takes to get up, s, and its gusts' share and period, s.
 const GALE: [f64; 4] = [18.0, 40.0, 0.2, 11.0];
-/// A workboat's windage from ahead and abeam, m² of plate, and its middle from her own, m: her wheelhouse is forward.
-const WINDAGE: [f64; 2] = [6.0, 17.0];
-const WHEELHOUSE: DVec3 = DVec3::new(0.7, 1.1, 0.0);
 /// Where her chain comes aboard, from her middle, m.
 const BOW: DVec3 = DVec3::new(5.6, 0.7, 0.0);
-/// Air's density, kg/m³.
-const AIR: f64 = 1.225;
 /// How many boxes a chain is drawn as.
 const LINKS: u32 = 12;
 
@@ -97,17 +93,13 @@ impl Anchorage {
     pub fn frame(&mut self) {
         let dt = Seconds::new(1.0 / f64::from(STEPS));
         for _ in 0..PER_FRAME {
-            let wind = DVec3::X * -self.wind();
+            let wind = self.wind();
             let world = self.scene.world_mut();
             for (boat, mooring, holds) in &mut self.moored {
                 let _ = boat.load(world, &|_| Meters::new(0.0), Swell::CALM, dt);
                 let body = boat.body();
-                let (Some(pose), Some((v, _))) = (world.pose(body), world.velocity(body)) else { continue };
-                let past = pose.rotation.inverse() * (wind - v);
-                let [ahead, abeam] = WINDAGE;
-                let blows = DVec3::new(ahead * past.x.abs() * past.x, 0.0, abeam * past.z.abs() * past.z);
-                let from = pose.position + pose.rotation * WHEELHOUSE;
-                world.apply_force(body, pose.rotation * blows * (0.5 * AIR), from);
+                blow(world, body, wind);
+                let Some(pose) = world.pose(body) else { continue };
                 let bow = pose.position + pose.rotation * BOW;
                 let held = mooring.step(bow, dt);
                 world.apply_force(body, held.force, bow);
