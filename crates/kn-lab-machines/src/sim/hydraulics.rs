@@ -152,6 +152,19 @@ fn fuel_fault(act: Act, b: &mut Backhoe) -> Option<&'static str> {
                 }
             }
         }
+        Act::Soak => {
+            if r.oil.2 > 0.0 {
+                b.oil_filter(0.0);
+                b.oil_line(0.0);
+                Some("a new oil filter, and its oil line mended")
+            } else if r.oil.1 > 13.0 {
+                b.oil_filter(0.98);
+                Some("its oil filter is all but shut")
+            } else {
+                b.oil_line(2e-5);
+                Some("its oil line is cut at the gallery")
+            }
+        }
         Act::Charge => {
             b.morning(!r.fuel_faults.2);
             Some(if r.fuel_faults.2 {

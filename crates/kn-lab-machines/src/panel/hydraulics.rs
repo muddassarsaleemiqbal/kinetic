@@ -107,6 +107,14 @@ fn fuel_line(r: &BackhoeReading) -> (String, Tone) {
     (text, if share < 0.5 { Tone::Bad } else { Tone::Plain })
 }
 
+/// What its oil shows: the gallery, what is in the sump, and its filter.
+fn oil_line(r: &BackhoeReading) -> (String, Tone) {
+    let (gallery, sump, clogged) = r.oil;
+    let note = if clogged > 0.0 { format!("; oil filter {:.0} % clogged", 100.0 * clogged) } else { String::new() };
+    let text = format!("oil: gallery {gallery:.1} bar, sump {sump:.1} L{note}");
+    (text, if gallery < 1.5 { Tone::Bad } else { Tone::Plain })
+}
+
 /// What its cooling shows: the block, the water leaving it, the fan, and what is wrong with it.
 fn water_line(r: &BackhoeReading) -> (String, Tone) {
     let (block, water, fan) = r.water;
@@ -186,6 +194,7 @@ pub(super) fn backhoe_lines(b: &Backhoe) -> Vec<(String, Tone)> {
         ),
         fuel_line(&r),
         water_line(&r),
+        oil_line(&r),
         (
             match r.bucket {
                 (kg, Some(read)) => format!("bucket: {kg:.0} kg in it, weighed at {read:.0} kg"),

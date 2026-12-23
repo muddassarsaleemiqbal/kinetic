@@ -27736,3 +27736,38 @@ The films of the benches nobody had filmed found three faults.
   rope, wire and hose is now drawn on its edge (`kn_shell::line`), an eighth of a turn round, so that no width puts a side of it in the plane of a plate or a beam that stands square to it.
 - **The machines lab's belts (CK-5, 7 cm²).** A mark's end could come to lie on the joint of two pieces of its belt. The marks lean 3° on the belt.
 - CK-5 now tells how large the two things are, since a place alone does not say which bodies they are.
+
+## 876. The backhoe's oil circuit (`kn_couple_machines::lube`; `machines-engines.md` §5, issue #151; audit: no caller)
+
+**What.** The third of the engine's circuits that nothing used is now on the backhoe loader: a gear pump on the crank
+draws from a 16 L sump and delivers through the filter to the gallery, the bearings leak back, and a relief at 5 bar
+spills. The gallery's pressure is what the engine runs its bearings on, in place of the formula it carries for an engine
+without a circuit. Key `L` on bench 4 shuts the oil filter, cuts the line at the gallery, and puts both right.
+
+**Why.** With §874's fuel and §875's cooling, the backhoe's engine now has all three of its own circuits, and each can
+go wrong where the player can see it. `Inputs::oil_pressure` has always taken a circuit's reading; nothing gave it one.
+
+**How it is sized.** To the engine's own numbers (`four_five`): a pump law of 4 bar at 2,200 r/min relieving at 5 bar,
+and SAE 15W-40. The oil's thickness comes from the block's temperature through the grade's own viscosity curve, against
+the 90 °C that the engine's friction takes as warm, so the water and the oil agree with each other.
+
+**What the checks found.** Twelve seconds at work, the throttle wide and the lift on its relief:
+
+| | The gallery | In the sump |
+| --- | --- | --- |
+| Clean | 4.5 bar | 14.0 L |
+| Oil filter 98 % clogged | 1.1 bar | 14.0 L |
+| A 20 mm² hole at the gallery | 2.4 bar | 10.5 L and falling |
+| 10 L drained out | 4.4 bar | 4.0 L |
+
+Draining 10 L costs almost nothing while the pick-up is still under oil, which is how an engine hides a low sump until
+it is too late. The clogged filter drops the gallery because this filter has no bypass: the model's media is a laminar
+path whose open share falls, and nothing lifts off its seat.
+
+**One test moved.** The engine now feels its real gallery pressure, so its friction at a stressed working point is a
+little different: the nearly-shut fuel filter of §874 leaves it at 793 r/min where the circuit-less engine held about
+1,200. The test's band is widened to 600 to 1,600 r/min; the finding, that it loses a third of its fuel and much of its
+speed, is unchanged.
+
+**Left out.** No cold start, so no thick oil at the bearings: the bench starts warm, at 85 °C, as its engine's own warm
+start says. No oil cooler, no filter bypass, and no warning lamp.

@@ -554,6 +554,11 @@ fn hydraulics(lab: &mut Lab) {
     press(lab, Act::Glow, "packed with chaff");
     assert!(text(lab).contains("core 95 % covered"), "{}", text(lab));
     press(lab, Act::Glow, "cleaned out");
+    // Its oil: the filter shuts, the line is cut, and both are put right.
+    press(lab, Act::Soak, "oil filter is all but shut");
+    assert!(text(lab).contains("oil filter 98 % clogged"), "{}", text(lab));
+    press(lab, Act::Soak, "oil filter, and its oil line mended");
+    assert!(text(lab).contains("oil: gallery"), "{}", text(lab));
 }
 
 /// Bench 4's tail lift lifts its load, holds it, is locked up by a night's silt, and is pumped up by hand on a flat battery, by its keys.

@@ -17,15 +17,19 @@ use core::f64::consts::PI;
 
 use kn_math::DVec3;
 
-use kn_couple_machines::{Cooling, CoolingInputs, CoolingSpec, FuelInputs, FuelSpec, FuelSystem, Weigher, WeigherSpec};
+use kn_couple_machines::{
+    Cooling, CoolingInputs, CoolingSpec, FuelInputs, FuelSpec, FuelSystem, LubeSpec, Lubrication, Weigher, WeigherSpec,
+};
 use kn_engine::engine::{Engine, Inputs};
+use kn_engine::friction::{OilGrade, OilPump};
 use kn_engine::governor::Governor;
 use kn_impact::{Breaking, Point};
-use kn_net::fluid::{AirInOil, BreakerSpec, DIESEL, Joystick};
+use kn_net::fluid::{AirInOil, BreakerSpec, DIESEL, Fluid, Joystick};
 use kn_net::{Network, Node, PortDrive};
 use kn_units::{
-    CubicMeters, CubicMetersPerSecond, Kelvin, KilogramsPerCubicMeter, KilogramsPerSecond, Meters, MetersPerSecond,
-    Newtons, Pascals, RadiansPerSecond, Seconds, SquareMeters, Watts,
+    CubicMeters, CubicMetersPerRadian, CubicMetersPerSecond, JoulesPerKilogram, JoulesPerKilogramKelvin, Kelvin,
+    KilogramsPerCubicMeter, KilogramsPerSecond, Meters, MetersPerSecond, Newtons, PascalSeconds, Pascals,
+    RadiansPerSecond, Seconds, SquareMeters, Watts,
 };
 
 use super::specs::four_five;
@@ -74,6 +78,13 @@ const DREGS: f64 = 5e-5;
 const WARM: f64 = 85.0;
 /// The air round it, Pa.
 const ATMOSPHERE: f64 = 101_325.0;
+/// Warm oil, K: the temperature its engine's friction takes as its reference.
+const WARM_OIL: f64 = 363.15;
+/// Its lubrication: the pump's displacement per crank radian, cc/rev; the clean filter's drop, Pa, at the speed its
+/// engine's own pump law is given at; the gallery's oil, m³; and the sump's floor, m², its capacity and what is in
+/// it, m³ (a 4.5 L diesel's, in the shape of `kn_couple_machines::lube`'s own example).
+const LUBE: (f64, f64, f64) = (18.0, 0.3e5, 0.6e-3);
+const SUMP: (f64, f64, f64) = (0.12, 16e-3, 14e-3);
 /// What its engine gives its water at full load, W: a 4.5 L diesel of about 55 kW gives its coolant about as much
 /// again (Heywood, section 12.2: a third of the fuel's energy each to the shaft, the exhaust and the coolant).
 const HEAT: f64 = 50e3;
@@ -117,6 +128,8 @@ pub struct BackhoeReading {
     pub fuel_faults: (f64, bool, bool),
     /// Its cooling: the block's metal and the water leaving it, °C, and the fan's speed, r/min.
     pub water: (f64, f64, f64),
+    /// Its lubrication: the gallery's pressure, bar, the oil in the sump, L, and the share of its filter clogged.
+    pub oil: (f64, f64, f64),
     /// What is wrong with the cooling: its belt, where its thermostat is stuck if it is, and the share of its core
     /// covered.
     pub water_faults: (bool, Option<f64>, f64),
@@ -154,6 +167,29 @@ fn cooled(net: &mut Network<f64>) -> Option<Cooling> {
     Some(Cooling::lay(net, &spec, Kelvin::from_celsius(WARM)?))
 }
 
+/// Its lubrication: a gear pump on the crank through a filter to the gallery, the bearings leaking back to the sump,
+/// laid to its engine's own pump law (`four_five`: 4 bar at 2,200 r/min, relieving at 5 bar) and its 15W-40.
+fn lubricated(net: &mut Network<f64>) -> Lubrication {
+    let rated = SPEEDS[3] * RPM;
+    let pump = OilPump::sized(4.0e5, rated, 5.0e5);
+    let grade = OilGrade::sae_15w40();
+    let oil = Fluid {
+        density: KilogramsPerCubicMeter::new(845.0),
+        viscosity: PascalSeconds::new(grade.dynamic(WARM_OIL)),
+        bulk_modulus: Pascals::new(1.5e9),
+        specific_heat: JoulesPerKilogramKelvin::new(1_900.0),
+        heating_value: JoulesPerKilogram::new(0.0),
+    };
+    let spec = LubeSpec {
+        displacement: CubicMetersPerRadian::from_cc_per_rev(LUBE.0),
+        filter_drop: Pascals::new(LUBE.1),
+        rated_speed: rated,
+        gallery: CubicMeters::new(LUBE.2),
+        sump: (SquareMeters::new(SUMP.0), CubicMeters::new(SUMP.1), CubicMeters::new(SUMP.2)),
+    };
+    Lubrication::lay(net, &pump, &spec, oil)
+}
+
 /// The backhoe loader.
 pub struct Backhoe {
     engine: Engine,
@@ -183,6 +219,12 @@ pub struct Backhoe {
     water: Network<f64>,
     cooling: Cooling,
     heat: (f64, f64),
+    /// Its lubrication in its own circuit, its oil's grade, and what is wrong with it: the share of the oil filter
+    /// clogged and the hole at the gallery, m².
+    sump: Network<f64>,
+    lube: Lubrication,
+    grade: OilGrade,
+    oiling: (f64, f64),
     /// The fuel's temperature.
     cold: Kelvin,
     reading: BackhoeReading,
@@ -206,6 +248,8 @@ impl Backhoe {
         let supply = fuelled(&mut fuel_net);
         let mut water_net = Network::<f64>::default();
         let cooling = cooled(&mut water_net)?;
+        let mut sump_net = Network::<f64>::default();
+        let lube = lubricated(&mut sump_net);
         let point = Point::moil(BreakerSpec::LIGHT.tool);
         let slab = Breaking::new(point, Pascals::new(SLAB.0), Meters::new(SLAB.1), Meters::new(SLAB.2));
         Some(Self {
@@ -231,6 +275,10 @@ impl Backhoe {
             water: water_net,
             cooling,
             heat: (0.0, 0.0),
+            sump: sump_net,
+            lube,
+            grade: OilGrade::sae_15w40(),
+            oiling: (0.0, 0.0),
             cold: Kelvin::from_celsius(DAYS.0)?,
             reading: BackhoeReading { settled: true, ..BackhoeReading::default() },
         })
@@ -327,6 +375,23 @@ impl Backhoe {
         Some(())
     }
 
+    /// Clogs `share` of the oil filter's media, 0 clean and 1 shut, past which it goes on its bypass.
+    pub fn oil_filter(&mut self, share: f64) {
+        self.oiling.0 = share.clamp(0.0, 1.0);
+        self.lube.clog(&mut self.sump, self.oiling.0);
+    }
+
+    /// Opens a hole of `area` m² at the gallery: a cut oil line.
+    pub fn oil_line(&mut self, area: f64) {
+        self.oiling.1 = area.max(0.0);
+        self.lube.cut(&mut self.sump, SquareMeters::new(self.oiling.1));
+    }
+
+    /// Takes `litres` of oil out of the sump.
+    pub fn drain_oil(&mut self, litres: f64) {
+        self.lube.lose(&mut self.sump, CubicMeters::new(1e-3 * litres.max(0.0)));
+    }
+
     /// Takes the belt that turns its pump and fan, or fits a new one.
     pub fn fan_belt(&mut self, works: bool) {
         self.cooling.faults.belt = works;
@@ -382,9 +447,12 @@ impl Backhoe {
         }
         let share = self.fuel_step(omega);
         let (block, drag) = self.water_step(omega);
+        let gallery = self.oil_step((omega, theta), block);
         let mut inputs = Inputs::warm(theta, omega, DT, 0.0);
         inputs.fuel_supply = share;
         inputs.t_coolant = block;
+        inputs.t_oil = block;
+        inputs.oil_pressure = Some(gallery);
         load -= drag;
         let out = self.engine.step(&inputs);
         self.asked = out.fuel_asked;
@@ -529,6 +597,16 @@ impl Backhoe {
         (self.cooling.block(&self.water), self.cooling.fan(omega).1)
     }
 
+    /// Runs the lubrication for a step and gives the gallery's pressure, Pa, which is what the engine runs its
+    /// bearings on. The oil in the sump is taken at the block's temperature, which sets how thick it is.
+    fn oil_step(&mut self, (omega, theta): (f64, f64), block: f64) -> f64 {
+        let thickness = self.grade.dynamic(block) / self.grade.dynamic(WARM_OIL);
+        self.lube.drive(&mut self.sump, (omega, theta), thickness);
+        let settled = self.sump.step(Seconds::new(DT)).is_ok_and(|r| r.converged);
+        self.reading.settled &= settled;
+        self.lube.pressure(&self.sump)
+    }
+
     /// Shows the weigher the lift's pressures and how its rod stands, its tap being on that cylinder.
     fn weigh(&mut self, dt: Seconds) {
         let [_, lift, _, _] = self.oil.rams;
@@ -566,6 +644,7 @@ impl Backhoe {
         r.water = (block - 273.15, water - 273.15, fan);
         let faults = self.cooling.faults;
         r.water_faults = (faults.belt, faults.thermostat, faults.covered);
+        r.oil = (1e-5 * self.lube.pressure(&self.sump), 1e3 * self.lube.sump(&self.sump).value(), self.oiling.0);
     }
 
     /// Runs `seconds` more.
