@@ -39,6 +39,7 @@
 pub mod air;
 pub mod anemometer;
 pub mod boards;
+pub mod bonnet;
 pub mod cab;
 pub mod decks;
 pub mod drift;
@@ -75,6 +76,7 @@ mod testing;
 pub use air::{AirWeather, air_weather, under_decks};
 pub use anemometer::cup_wind;
 pub use boards::Board;
+pub use bonnet::Bonnet;
 pub use cab::cooler::{Cooler, Cooling};
 pub use cab::{Cab, CabSpec, Controls, Within};
 pub use decks::{Deck, Decks, Spans};

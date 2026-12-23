@@ -19,6 +19,7 @@ kn-physics.workspace = true
 kn-rail-network.workspace = true
 kn-refrigeration.workspace = true
 kn-save.workspace = true
+kn-suspension.workspace = true
 kn-terrain.workspace = true
 kn-terrain-world.workspace = true
 kn-units.workspace = true

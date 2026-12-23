@@ -8,6 +8,7 @@
 //! - [`stop`]: a bump stop of foamed polyurethane.
 //! - [`gas`]: a hydropneumatic strut on its accumulator.
 //! - [`axlebox`]: a freight bogie's nested coils and the friction its load gives it.
+//! - [`stay`]: a gas strut that holds a lid up.
 //! - [`steel`]: how a spring sets, sags, tires and breaks.
 //! - [`wound`]: a coil that is wound up, a door's.
 //! - [`steer`]: a rack on its column, what helps it, and what the driver feels.
@@ -22,6 +23,7 @@ pub mod hands;
 pub mod leaf;
 pub mod rod;
 pub mod spring;
+pub mod stay;
 pub mod steel;
 pub mod steer;
 pub mod stop;

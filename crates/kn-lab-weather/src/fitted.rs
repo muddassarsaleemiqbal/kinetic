@@ -1,15 +1,17 @@
 //! What bench 2's yard has fitted: the shed west of the row under its solar panels, which darken the more light they take and
 //! whiten under the snow lying on them, its window lit while its inverter runs; and the windscreens of the two pickups in the
 //! open, dark where they are clear and white with the ice and the snow; and a crane's boom laid up west of the shed, whitening with its ice.
+//! The black pickup's bonnet goes up on its two struts and stays there or comes down.
 //! The black pickup's driver's window goes down into its door and up again as its motor winds it, while its ice lets it.
 //! The pointer on the shed or the boom reads it.
 
 use bevy::prelude::*;
+use kn_couple_weather::bonnet::Lies;
 use kn_geom::Shape;
 use kn_math::{DQuat, DVec3};
 use kn_shell::tip::hit_shape;
 use kn_shell::{Cast, Dress, Leap, Placed};
-use kn_stress::weather::{Boom, Door, Driven, Fitted, Item, Powered, Storm};
+use kn_stress::weather::{Boom, Door, Driven, Fitted, Hood, Item, Powered, Storm};
 use kn_units::Meters;
 
 use crate::sim::Lab;
@@ -53,6 +55,12 @@ pub(crate) enum Part {
     Pane,
     /// One of a pickup's two wiper blades.
     Blade(u8, bool),
+    /// The parked pickup's bonnet, the dark bay under it, and its two gas struts: the tube or the rod of the left one or the other.
+    Hood,
+    /// See [`Part::Hood`].
+    Bay,
+    /// See [`Part::Hood`].
+    Stay(bool, bool),
 }
 
 /// Where the shed stands.
@@ -107,6 +115,7 @@ pub(crate) fn show(lab: Res<Lab>, mut cast: Cast<Part>) {
         }
     }
     parts.extend(window(&lab).into_iter().flatten());
+    parts.extend(hood(&lab).into_iter().flatten());
     cast.show(parts.into_iter().map(|(part, place)| (part, place, part)), |part, wardrobe| {
         let blend = |a: [f32; 3], b: [f32; 3], tenths: u8| {
             let [r, g, b] = crate::overlay::mix(a, b, f32::from(tenths) / 10.0);
@@ -119,6 +128,10 @@ pub(crate) fn show(lab: Res<Lab>, mut cast: Cast<Part>) {
             Part::Panels(light) => blend([0.03, 0.05, 0.15], [0.15, 0.35, 0.85], light),
             Part::Behind => Color::srgb(0.16, 0.13, 0.1),
             Part::Pane => Color::srgb(0.45, 0.6, 0.66),
+            Part::Hood => Color::srgb(0.13, 0.13, 0.15),
+            Part::Bay => Color::srgb(0.24, 0.22, 0.2),
+            Part::Stay(_, true) => Color::srgb(0.75, 0.77, 0.8),
+            Part::Stay(_, false) => Color::srgb(0.3, 0.3, 0.33),
             Part::Snow => Color::srgb(0.95, 0.96, 1.0),
             Part::Boom(white) => blend([0.75, 0.45, 0.1], [0.93, 0.95, 1.0], white),
             Part::Blade(..) => Color::srgb(0.62, 0.64, 0.68),
@@ -140,6 +153,65 @@ fn window(lab: &Lab) -> Option<[(Part, Placed); 2]> {
     // The door is wider than the cab, so the pane sinks into it.
     let pane = side(1.2, sill + tall * (0.5 - open / travel), DVec3::new(0.04, tall, 1.6));
     Some([(Part::Behind, hole), (Part::Pane, pane)])
+}
+
+/// The parked pickup's bonnet on its hinge under the windscreen, the bay it opens, and its struts from the wings to it.
+fn hood(lab: &Lab) -> Option<[(Part, Placed); 6]> {
+    /// Lab units a metre here, the hinge from the pickup's middle, and where a strut stands from it, m forward and up: its foot, and its ball on the bonnet.
+    const DRAWN: f64 = 1.45;
+    const HINGE: DVec3 = DVec3::new(0.0, 1.63, 1.45);
+    let (foot, ball) = (DVec3::new(0.0, -0.06, 0.74) * DRAWN, DVec3::Z * 0.42 * DRAWN);
+    let hood = lab.storm.yard()?.fittings().hood();
+    let up = DQuat::from_rotation_x(-hood.angle.value());
+    let hinge = at(lab, 0) + HINGE;
+    let long = 1.25 * DRAWN;
+    let lid = Placed::at(hinge + up * DVec3::new(0.0, 0.03, 0.5 * long)).turned(up);
+    let bay = Placed::at(hinge + DVec3::new(0.0, -0.025, 0.5 * long));
+    let mut parts = [(Part::Hood, lid.scaled(DVec3::new(2.3, 0.05, long).as_vec3())); 6];
+    let stays = [-1.0, 1.0].into_iter().flat_map(|side| {
+        let aside = DVec3::X * 0.98 * side;
+        let (from, to) = (hinge + foot + aside, hinge + up * ball + aside * 0.99);
+        let way = to - from;
+        let turned = DQuat::from_rotation_arc(DVec3::X, way.normalize_or(DVec3::X));
+        let bar = |reach: f64, thick: f64, end: f64| {
+            let middle =
+                from + way * end - way.normalize_or(DVec3::X) * (0.5 * reach * if end > 0.5 { 1.0 } else { -1.0 });
+            Placed::at(middle).turned(turned).scaled(DVec3::new(reach, thick, thick).as_vec3())
+        };
+        // Its tube is as long as it is with the rod all the way in; the rod starts inside it.
+        let tube = 0.3 * DRAWN;
+        [
+            (Part::Stay(side > 0.0, false), bar(tube, 0.05, 0.0)),
+            (Part::Stay(side > 0.0, true), bar(0.9 * way.length(), 0.025, 1.0)),
+        ]
+    });
+    let rest = core::iter::once((Part::Bay, bay.scaled(DVec3::new(2.2, 0.01, 0.97 * long).as_vec3()))).chain(stays);
+    parts.iter_mut().skip(1).zip(rest).for_each(|(slot, part)| *slot = part);
+    Some(parts)
+}
+
+/// How the parked pickup's bonnet is, in words.
+pub(crate) fn bonnet(hood: &Hood) -> String {
+    let degrees = hood.angle.value().to_degrees();
+    let stands = match hood.lies {
+        Lies::Shut if hood.slammed.value() > 0.5 => format!("shut; it came down at {:.1} m/s", hood.slammed.value()),
+        Lies::Shut => "shut".to_owned(),
+        Lies::Up => "up on its struts".to_owned(),
+        Lies::Between => format!("standing {degrees:.0}° open"),
+        Lies::Rising => format!("going up, {degrees:.0}°"),
+        Lies::Falling => format!("COMING DOWN, {degrees:.0}°"),
+    };
+    let (years, left, force) = hood.struts;
+    let snow = if hood.snow.value() > 0.1 {
+        format!(", {:.1} kg/m² of snow on it", hood.snow.value())
+    } else {
+        String::new()
+    };
+    format!(
+        "J lifts or shuts its bonnet: {stands}{snow}; struts {years:.0} years old (Shift+J ages them), {:.0} % of their gas, {:.0} N each in this air",
+        100.0 * left,
+        force.value()
+    )
 }
 
 /// How the parked pickup's window is, in words.

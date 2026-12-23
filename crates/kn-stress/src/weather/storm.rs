@@ -450,6 +450,13 @@ impl Storm {
         }
     }
 
+    /// Someone lifts the yard's parked pickup's bonnet, or pulls it shut; or, `years` on, its struts are older. Nothing without a yard.
+    pub fn try_hood(&mut self, years: bool) {
+        if let Some(yard) = &mut self.yard {
+            yard.try_hood(years);
+        }
+    }
+
     /// Puts new arresters on the town's guarded feeders, or takes every arrester off; nothing without a town.
     pub fn guard_town(&mut self, on: bool) {
         if let Some(town) = &mut self.town {

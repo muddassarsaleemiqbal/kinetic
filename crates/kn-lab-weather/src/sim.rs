@@ -232,6 +232,9 @@ pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>) {
     if keys.just_pressed(KeyCode::KeyU) {
         lab.storm.try_window();
     }
+    if keys.just_pressed(KeyCode::KeyJ) {
+        lab.storm.try_hood(shift);
+    }
     if keys.just_pressed(KeyCode::KeyP) && lab.plough.is_some() {
         lab.plough = Plough::new();
     }

@@ -29538,3 +29538,16 @@ A rail broken slowly gapes by what the statics give, to 0.3 %; one that lets go 
   worse at that, which nothing here has measured.
 - **Its test** holds the heat it makes to never less than nothing over the shafts' speeds both ways, which the old one failed.
 - **The air conditioner's belt** held the crank back by the same torque whichever way it turned; now it holds back against its turning, and does nothing at rest.
+
+## 1067. Gas struts, and a bonnet that stays up on them or does not (`kn_suspension::stay`, `kn_couple_weather::bonnet`; `docs/catalogue/body.md` `gas_strut_stay`) (2026-12-23)
+
+**Decision.** A gas strut is a rod in a tube of nitrogen: it pushes with the gas's pressure on the rod's own section, more as the rod takes room in the tube, less in the cold as the gas's temperature goes, and its seals grip, more once it has stood. The bonnet is one turning body
+on two of them, with its steel's and its snow's weight, the wind on its underside or its back and a hand at its edge. Whether it stays up is the sum of those.
+- **Checked:** 150 N out and 200 in, 33 % more, where ACE print 24 to 35 % for that size; 3.5 % less for 10 K, where makers say 3.3.
+- **Estimates:** a twentieth of the gas lost a year (twice as fast for 13 K, and for a rod that has run ACE's 10,000 m), the seals' grip of 6 % of the force, an arm of 130 N, and the bonnet's own weight and points.
+
+**What it does.** Weather lab, bench 2: `J` lifts the parked pickup's bonnet, `Shift+J` ages its struts by five years. They take over from the hand at 23 degrees and carry it to 47. With seven tenths of their gas they hold it on a mild day and drop it at 2 m/s at −20 °C; after fifteen years they do not
+hold it at all. Twenty kilograms of snow to the square metre are more than an arm lifts, and five slide off on the way up. A wind of 16 m/s from behind shuts it.
+
+**Left.** The person who stands under it, the latch and its catch, a bonnet blown back over its screen, tailgates and cab windows on the same struts.
+

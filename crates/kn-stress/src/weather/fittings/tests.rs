@@ -1,5 +1,7 @@
 //! The yard's glass, filters and solar shed under the lab's weathers.
 
+use kn_couple_weather::bonnet::Lies;
+
 use super::*;
 use crate::weather::{Scenario, Storm};
 
@@ -100,4 +102,32 @@ fn freezing_rain_holds_the_parked_pickups_window() {
     let mut fresh = super::super::Yard::new(&world, yard.place(), Scenario::FreezingRain.start());
     fresh.load(&yard.save().unwrap()).unwrap();
     assert_eq!(fresh.fittings().door(), second);
+}
+
+/// The parked pickup's bonnet, lifted on a mild day, stays up on its struts and is pulled shut again. Ten years older they are weaker, and at last they let it fall. Saved and read back it stands as it did.
+#[test]
+fn the_parked_pickups_bonnet_stays_up_until_its_struts_are_old() {
+    let mut storm = after(Scenario::Clear, 0.0);
+    let tried = |storm: &mut Storm, seconds: u32| {
+        storm.try_hood(false);
+        for _ in 0..seconds * 240 {
+            storm.step();
+        }
+        storm.yard().unwrap().fittings().hood()
+    };
+    let up = tried(&mut storm, 10);
+    println!("{up:?}");
+    assert!(up.lies == Lies::Up && up.angle.value() > 0.75);
+    let yard = storm.yard().unwrap();
+    let world = Scenario::Clear.world(32, 7);
+    let mut fresh = super::super::Yard::new(&world, yard.place(), Scenario::Clear.start());
+    fresh.load(&yard.save().unwrap()).unwrap();
+    assert_eq!(fresh.fittings().hood(), up);
+    assert_eq!(tried(&mut storm, 6).lies, Lies::Shut);
+    (0..3).for_each(|_| storm.try_hood(true));
+    let old = tried(&mut storm, 12);
+    println!("{old:?}");
+    assert!(old.lies == Lies::Shut && old.slammed.value() > 1.0 && old.struts.1 < 0.7);
+    storm.try_hood(true);
+    assert!((storm.yard().unwrap().fittings().hood().struts.1 - 1.0).abs() < 1e-9);
 }

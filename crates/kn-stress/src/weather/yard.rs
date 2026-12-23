@@ -318,6 +318,11 @@ impl Yard {
         self.fittings.try_window();
     }
 
+    /// Someone lifts the parked pickup's bonnet, or pulls it shut; or, `years` on, its struts are older.
+    pub fn try_hood(&mut self, years: bool) {
+        self.fittings.try_hood(years);
+    }
+
     /// Its power's boards.
     #[must_use]
     pub const fn post(&self) -> &Post {

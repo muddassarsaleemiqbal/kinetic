@@ -7,20 +7,24 @@ use kn_couple_weather::screen::Meets;
 use kn_couple_weather::{Day, Screen, WetFilter, Wiper};
 use kn_net::dc::{Panel, PanelSpec};
 use kn_units::{
-    CubicMetersPerSecond, Kelvin, Meters, MetersPerSecond, NewtonMeters, Radians, Seconds, Watts, WattsPerSquareMeter,
+    CubicMetersPerSecond, Kelvin, KilogramsPerSquareMeter, Meters, MetersPerSecond, NewtonMeters, Radians, Seconds,
+    Watts, WattsPerSquareMeter,
 };
 use kn_weather::{Light, WeatherWorld};
 use kn_weather_synoptic::Sample;
 
 use door::Leaf;
+use hood::Lid;
 
 use super::laid_up::{Boom, LaidUp};
 use super::shed::{Shed, load};
 use crate::save::part;
 
 pub mod door;
+pub mod hood;
 
 pub use door::Door;
+pub use hood::Hood;
 
 /// How steep a pickup's windscreen is, rad from level (55°).
 const RAKE: Radians = Radians::new(0.96);
@@ -88,6 +92,7 @@ pub struct Fittings {
     load: Watts,
     cars: [Car; 2],
     door: Leaf,
+    hood: Lid,
     boom: LaidUp,
 }
 
@@ -175,6 +180,7 @@ impl Fittings {
             load: Watts::ZERO,
             cars: [Car::new(air, false), Car::new(air, true)],
             door: Leaf::new(air),
+            hood: Lid::new(air),
             boom: LaidUp::new(),
         }
     }
@@ -197,7 +203,9 @@ impl Fittings {
         let still = MetersPerSecond::new(0.0);
         self.door.stand(&Meets { around, falls: (sample.kind, sample.rate), speed: still }, cab, (dt, live));
         self.boom.stand(&sample, dt);
-        let snowy = weather.cover(at.0, at.1).is_some_and(|c| c.snow.water.value() > 0.0);
+        let lies = weather.cover(at.0, at.1).map_or(KilogramsPerSquareMeter::new(0.0), |c| c.snow.water);
+        let snowy = lies.value() > 0.0;
+        self.hood.stand(&sample, lies, (dt, live));
         let light = seen(weather, now, dt, at, Meters::new(0.0));
         self.light = light.map_or(WattsPerSquareMeter::new(0.0), |l| self.shed.roof.falls(&l, snowy));
         self.shed.roof.stand(&sample, self.light, dt);
@@ -219,6 +227,7 @@ impl Fittings {
     pub(super) fn turn(&mut self, dt: Seconds) {
         self.cars.iter_mut().for_each(|car| car.turn(dt));
         self.door.turn(dt);
+        self.hood.turn(dt);
     }
 
     /// The parked pickup's and the running one's.
@@ -237,6 +246,17 @@ impl Fittings {
     /// Someone in the parked pickup tries its window's switch.
     pub(super) fn try_window(&mut self) {
         self.door.try_it();
+    }
+
+    /// The parked pickup's bonnet's.
+    #[must_use]
+    pub fn hood(&self) -> Hood {
+        self.hood.reads()
+    }
+
+    /// Someone lifts the parked pickup's bonnet, or pulls it shut; or, `years` on, its struts are older.
+    pub(super) fn try_hood(&mut self, years: bool) {
+        if years { self.hood.age() } else { self.hood.try_it() }
     }
 
     /// The laid-up crane's boom's.
@@ -262,20 +282,21 @@ impl Fittings {
 
     pub(super) fn save(&self) -> Result<Vec<u8>, String> {
         part::write(
-            &(self.shed.save()?, self.light, self.load, &self.cars, &self.door, self.boom()),
+            &(self.shed.save()?, self.light, self.load, &self.cars, &self.door, &self.hood, self.boom()),
             "the yard's fittings",
         )
     }
 
     pub(super) fn load(&mut self, bytes: &[u8]) -> Result<(), String> {
         let (shed, boom): (Vec<u8>, Boom);
-        (shed, self.light, self.load, self.cars, self.door, boom) = part::read(bytes, "the yard's fittings")?;
+        (shed, self.light, self.load, self.cars, self.door, self.hood, boom) =
+            part::read(bytes, "the yard's fittings")?;
         self.boom.restore(boom);
         self.shed.load(&shed)
     }
 
     /// What it reads, for the scene's hash.
-    pub(super) fn reads(&self) -> [f64; 11] {
+    pub(super) fn reads(&self) -> [f64; 12] {
         let ([a, b], shed) = (self.cars(), self.shed());
         [
             a.clear,
@@ -289,6 +310,7 @@ impl Fittings {
             self.boom().glaze.value(),
             self.door().open[0].value(),
             self.door().draws.value(),
+            self.hood().angle.value(),
         ]
     }
 }
