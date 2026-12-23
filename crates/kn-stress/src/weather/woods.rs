@@ -53,7 +53,7 @@ const RISES: f64 = 60.0;
 const OVER: f64 = 110.0;
 /// The wind 10 m over open ground before the gale and at its height, m/s, square across the road; the ground's roughness, m
 /// (a clearing's scrub, Wieringa 1992's 0.25); and its gusts' scale, m, as the weather's gauges have it.
-const WINDS: [f64; 2] = [3.0, 40.0];
+const WINDS: [f64; 2] = [3.0, 34.5];
 const ROUGH: Meters = Meters::new(0.25);
 const SCALE: Meters = Meters::new(116.0);
 const GUSTY: MetersPerSecond = MetersPerSecond::new(6.0);
