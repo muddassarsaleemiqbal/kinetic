@@ -239,7 +239,7 @@ impl Machine for Pecker {
     fn breaks(&mut self, world: &mut World, stones: &mut Boulders) {
         let Some((point, _)) = self.tool.point(world) else { return };
         for _ in 0..self.job.blow.0 {
-            let (on, pieces) = stones.peck(world, point, Joules::new(self.job.blow.1));
+            let (on, pieces) = stones.peck(world, point, (Joules::new(self.job.blow.1), SPEC.tool));
             let [hit, missed, broken] = &mut self.job.tally;
             *hit += u32::from(on);
             *missed += u32::from(!on);

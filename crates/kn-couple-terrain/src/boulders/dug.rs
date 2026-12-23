@@ -19,6 +19,7 @@ use kn_terrain_world::{CELL, CellPos, UNIT, World as Ground};
 use kn_units::{KilogramsPerCubicMeter, Meters};
 
 use super::latent::{Stone, StoneKey, Stones};
+use super::paving::Slab;
 use crate::Rest;
 use crate::cutter::{centre, f64_of, share, whole};
 
@@ -44,6 +45,9 @@ pub(super) struct Dug {
     /// What blows have put into it since it was last whole, J (`super::broken`).
     #[serde(default)]
     pub(super) struck: f64,
+    /// What it is where it is no stone but paving (`super::paving`).
+    #[serde(default)]
+    pub(super) slab: Option<Slab>,
 }
 
 /// What a stone is made of.
@@ -52,6 +56,11 @@ pub(super) fn rock() -> Material {
 }
 
 impl Dug {
+    /// What it is made of.
+    pub(super) fn material(&self) -> Material {
+        if self.slab.is_some() { Slab::material() } else { rock() }
+    }
+
     /// Its size: the side of the cube it would make, m.
     pub(super) fn size(&self) -> f64 {
         2.0 * libm::cbrt(self.half.x * self.half.y * self.half.z)
@@ -263,6 +272,7 @@ impl Boulders {
                 half: stone.half,
                 floor: stone.span()[0],
                 struck: 0.0,
+                slab: None,
             });
         }
         let (out, taken) = self.open(ground, stone, 0.0, stone.span()[0]);

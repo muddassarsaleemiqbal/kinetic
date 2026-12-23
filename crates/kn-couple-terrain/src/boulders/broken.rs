@@ -18,7 +18,8 @@ use kn_math::noise::uniform;
 use kn_physics::{BodyDesc, BodyId, Pose, Shape, World};
 use kn_units::{Joules, Kilograms, Meters};
 
-use super::dug::{Boulders, Dug, ROCK, rock};
+use super::dug::{Boulders, Dug, ROCK};
+use super::paving::Slab;
 use crate::Rest;
 
 /// Granite's work index, kWh a short ton, and those in J/kg.
@@ -89,11 +90,8 @@ impl Boulders {
         done
     }
 
-    /// `whole` split across its longest side in two, each going on as that part of it went.
+    /// `whole` split across its longest side in two, near its middle.
     fn halve(&mut self, world: &mut World, whole: Dug) -> Vec<BodyId> {
-        let (Some(pose), Some((v, w))) = (world.pose(whole.body), world.velocity(whole.body)) else {
-            return Vec::new();
-        };
         let h = whole.half;
         let axis = if h.x >= h.y && h.x >= h.z {
             DVec3::X
@@ -105,6 +103,16 @@ impl Boulders {
         let long = h.dot(axis);
         self.breaks = self.breaks.wrapping_add(1);
         let seam = long * 2.0 * ASIDE * (2.0 * uniform(self.seed, self.breaks, 0, 7) - 1.0);
+        self.part(world, whole, axis, seam)
+    }
+
+    /// `whole` in two, across its own `axis` `seam` metres along it from its middle, each piece going on as that part of it went.
+    pub(super) fn part(&mut self, world: &mut World, whole: Dug, axis: DVec3, seam: f64) -> Vec<BodyId> {
+        let (Some(pose), Some((v, w))) = (world.pose(whole.body), world.velocity(whole.body)) else {
+            return Vec::new();
+        };
+        let (h, made) = (whole.half, whole.material());
+        let long = h.dot(axis);
         world.remove_body(whole.body);
         let mut out = Vec::new();
         for (from, to) in [(-long, seam), (seam, long)] {
@@ -114,10 +122,11 @@ impl Boulders {
             let shape = Shape::cuboid(half * 2.0);
             let going = (v + w.cross(arm), w);
             let desc =
-                BodyDesc { velocity: going.0, angular_velocity: going.1, ..BodyDesc::dynamic(shape, rock(), place) };
+                BodyDesc { velocity: going.0, angular_velocity: going.1, ..BodyDesc::dynamic(shape, made, place) };
             let Ok(body) = world.add_body(&desc) else { continue };
-            if let Some(rest) = Rest::new(body, shape, rock().friction) {
-                self.dug.push(Dug { body, rest: rest.through_loose(), half, floor: whole.floor, struck: 0.0 });
+            if let Some(rest) = Rest::new(body, shape, made.friction) {
+                let slab = whole.slab.map(Slab::piece);
+                self.dug.push(Dug { body, rest: rest.through_loose(), half, floor: whole.floor, struck: 0.0, slab });
                 out.push(body);
             }
         }

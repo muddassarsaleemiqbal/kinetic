@@ -30808,3 +30808,21 @@ The lash is not only reported, it is felt. Both machines' slew drives send their
 **Rejected.** Giving the house a second freedom so the ring's tilt is drawn: the tilting play is the one effect a player would see, as the boom's head wandering, but the slew joint is a hinge and a rocking house needs a joint with a small free band about a horizontal axis. That is a change to `kn_physics`'s joints, not to a machine, and the measurement a fitter takes is what the scenes want first. `wanders()` holds the geometry for whoever makes that change.
 
 **Left.** The bolts break in count only; a ring that has lost bolts is condemned but still carries its load, where a real one would start to open at the joint. The teeth's own strength is not checked, so a ring cannot be stripped by a hard slew into a bank.
+
+## 1262. A concrete yard comes up under a breaker, or by its own weight as it is lifted (`boulders/paving.rs`; `terrain.md` §10.2; terrain lab bench 18) (2026-12-23)
+
+**The gap.** §10.2 has paving at work sites torn up, and a breaker had one loose slab on the backhoe's bench to break, whose pieces were a number.
+
+**Decision.** A bay of paving is a slab of concrete that lies on the ground as a stone does, and its pieces are stones: they lie, are shoved, held by a grapple and carried in a bucket, at concrete's 2,400 kg/m³.
+- **Blows** drive the steel down through it and wedge a crack open (`kn_impact::Breaking`). When that has run to both long edges the slab is two, across its longer way through the hole. A point set down elsewhere begins a hole of its own.
+- **Lifted**, by an edge or whole, it carries its own weight over its length, `w L² / 8`, and breaks in its middle past `0.62 √f_c` of bending (ACI 318-19, 19.2.3.1): 6.2 m of 200 mm paving, 4.4 of 100.
+
+A bay is one body and not a layer of the ground's strata. Paving is laid in bays between joints, a digger takes it up bay by bay, and a rigid layer in the ground would still have needed bodies for what comes off it.
+
+**Effect.** 17 blows of 3.0 kJ take a bay of 3 × 2.4 m, 200 mm of C30, apart, as a hand sum has it. The digger with the breaker goes on by itself, eight pieces in some 40 seconds, and the volume stays to the last digit.
+
+**In the lab.** Terrain lab, `8` twice: that digger on two bays, and the one with the grapple laying a third's plates in a row. Either can be taken in hand, as on bench 8.
+
+**Left.** Bars, which hold the pieces together. Asphalt, which is soft in the heat. A ripper's shank feels the soil under a slab and not the slab. Wheels and tracks stand on the ground under it, so machines keep off it.
+
+**Tests.** `a_breaker_breaks_a_slab_across`, `a_long_strip_breaks_as_it_is_lifted`, `a_breaker_takes_a_yard_apart`.

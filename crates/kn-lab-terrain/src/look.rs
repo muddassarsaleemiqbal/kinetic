@@ -24,6 +24,8 @@ use crate::sim::Lab;
 const REACH: f64 = 13.0;
 /// Parcels drawn at most.
 const PARCELS: usize = 400;
+/// Half how wide a crack between two pieces of paving is drawn, m.
+const CRACK: f64 = 0.008;
 /// A drawn parcel's side, m.
 const GRAIN: f64 = 0.15;
 
@@ -113,6 +115,10 @@ pub(crate) fn show(lab: Res<Lab>, mut cast: Cast<Thing>) {
         if let Some(tracks) = crawling.iter().find(|c| c.hull == b) {
             parts.iter_mut().for_each(|(.., (shape, _))| *shape = slim(*shape, tracks.between()));
         }
+        // Paving's pieces lie as they broke, face to face: each is drawn a crack's width smaller, so that it shows.
+        if world.material(b).is_some_and(|m| m.density == Material::CONCRETE.density) {
+            parts.iter_mut().for_each(|(.., (shape, _))| *shape = cracked(*shape));
+        }
         parts
     });
     let cube = Shape::cuboid(DVec3::splat(GRAIN));
@@ -145,6 +151,16 @@ pub(crate) fn show(lab: Res<Lab>, mut cast: Cast<Thing>) {
 fn slim(shape: Shape, wide: f64) -> Shape {
     match shape {
         Shape::Box { half_extents: h } => Shape::cuboid(DVec3::new(2.0 * h.x, 2.0 * h.y, wide)),
+        other => other,
+    }
+}
+
+/// A piece of paving's `shape`, less [`CRACK`] on each of its sides.
+fn cracked(shape: Shape) -> Shape {
+    match shape {
+        Shape::Box { half_extents: h } if h.min_element() > CRACK => {
+            Shape::Box { half_extents: h - DVec3::splat(CRACK) }
+        }
         other => other,
     }
 }

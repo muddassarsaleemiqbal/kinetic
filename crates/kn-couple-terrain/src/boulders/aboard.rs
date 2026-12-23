@@ -12,6 +12,7 @@ use kn_math::DVec3;
 use kn_physics::{BodyDesc, Pose, Shape, World};
 
 use super::dug::{Boulders, Dug, rock};
+use super::paving::Slab;
 use crate::load::Aboard;
 use crate::{Bucket, Rest};
 
@@ -60,7 +61,7 @@ impl Boulders {
     fn board(&mut self, world: &mut World, i: usize, bucket: &mut Bucket) -> bool {
         let Some(stone) = self.dug.get(i) else { return false };
         let Some((v, _)) = world.velocity(stone.body) else { return false };
-        let kept = Aboard { half: stone.half, floor: stone.floor, struck: stone.struck, over: 0.0 };
+        let kept = Aboard { half: stone.half, floor: stone.floor, struck: stone.struck, slab: stone.slab, over: 0.0 };
         if !bucket.take_stone(world, kept, v) {
             return false;
         }
@@ -79,11 +80,12 @@ impl Boulders {
             return;
         }
         let shape = Shape::cuboid(next.half * 2.0);
-        let desc = BodyDesc { velocity: speed, ..BodyDesc::dynamic(shape, rock(), Pose::at(place)) };
+        let made = if next.slab.is_some() { Slab::material() } else { rock() };
+        let desc = BodyDesc { velocity: speed, ..BodyDesc::dynamic(shape, made, Pose::at(place)) };
         let Ok(body) = world.add_body(&desc) else { return };
-        if let Some(rest) = Rest::new(body, shape, rock().friction) {
-            let Aboard { half, floor, struck, .. } = next;
-            self.dug.push(Dug { body, rest: rest.through_loose(), half, floor, struck });
+        if let Some(rest) = Rest::new(body, shape, made.friction) {
+            let Aboard { half, floor, struck, slab, .. } = next;
+            self.dug.push(Dug { body, rest: rest.through_loose(), half, floor, struck, slab });
             bucket.went_over();
         }
     }

@@ -1256,6 +1256,7 @@ sunken ruts and lateral berms; realistic repose-angle spoil heaps; no sinking th
    concrete slabs over a compacted base) for the work sites, where broken material becomes rubble or loose soil
    parcels. (The owner's first answer said anywhere; their later answer, given with the other three, says work sites,
    and that is the one recorded.)
+   Built for concrete laid in bays, which a breaker or its own weight breaks up (`docs/decisions.md` §1262).
 5. **Rut healing: decided (owner, 2026-12-11): shallow ruts heal slowly with weather.** Unpaved ruts under 5 cm
    smooth over simulated weeks of rain and freeze-thaw. Healing moves soil within the cell's neighbourhood (a slow
    diffusion driven by rain and frost cycles), so the mass ledger stays exact; deeper ruts and dug ground stay until

@@ -441,6 +441,7 @@ impl Works {
             for m in &mut self.machines {
                 m.breaks(world, b);
             }
+            let _ = b.sag(world);
         }
         if let Some(d) = &mut self.dusty {
             d.step(&self.terrain, &self.machines, world, (self.weather.rain, dt));

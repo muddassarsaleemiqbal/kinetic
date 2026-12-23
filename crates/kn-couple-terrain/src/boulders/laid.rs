@@ -19,7 +19,7 @@ impl Boulders {
         let rest = Rest::new(body, shape, rock().friction)?.through_loose();
         // What it stands on it presses no deeper than it lies.
         let floor = pose.position.y - (pose.rotation.inverse() * DVec3::Y).abs().dot(half);
-        self.dug.push(Dug { body, rest, half, floor, struck: 0.0 });
+        self.dug.push(Dug { body, rest, half, floor, struck: 0.0, slab: None });
         Some(body)
     }
 
@@ -46,9 +46,13 @@ impl Boulders {
         self.dug.iter().find(on).map(|d| d.body)
     }
 
-    /// A blow of `energy` by a tool whose point is at `point`: whether it stood on a stone, and the pieces that broke into ([`Self::strike`]).
-    pub fn peck(&mut self, world: &mut World, point: DVec3, energy: Joules) -> (bool, Vec<BodyId>) {
+    /// A blow of `energy` by a tool `steel` across whose point is at `point`: whether it stood on a stone or a slab, and the pieces that broke into
+    /// ([`Self::strike`], and `super::paving` for a slab).
+    pub fn peck(&mut self, world: &mut World, point: DVec3, (energy, steel): (Joules, Meters)) -> (bool, Vec<BodyId>) {
         let Some(body) = self.under(world, point) else { return (false, Vec::new()) };
+        if let Some(i) = self.dug.iter().position(|d| d.body == body && d.slab.is_some()) {
+            return (true, self.drive_in(world, i, (point, energy, steel)));
+        }
         (true, self.strike(world, body, energy))
     }
 }

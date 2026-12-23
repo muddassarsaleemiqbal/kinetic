@@ -6,6 +6,7 @@ mod broken;
 mod dug;
 mod laid;
 mod latent;
+mod paving;
 
 #[cfg(test)]
 mod tests;
@@ -14,3 +15,4 @@ pub use broken::{fragments, halving};
 pub use dug::Boulders;
 pub(crate) use dug::ROCK;
 pub use latent::{Stone, StoneKey, Stones};
+pub(crate) use paving::Slab;

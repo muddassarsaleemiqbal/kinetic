@@ -6,7 +6,7 @@ use kn_terrain_soil::Ledger;
 use super::super::{Site, TerrainKind};
 use super::tester::Dials;
 use super::{
-    banks, blades, dammed, gate, hillside, lifts, loading, plates, rain, shovel, slopes, stony, tester, tipped,
+    banks, blades, dammed, gate, hillside, lifts, loading, paved, plates, rain, shovel, slopes, stony, tester, tipped,
 };
 use crate::machines::{digger, loader};
 use crate::traction::dozer;
@@ -104,6 +104,8 @@ pub enum Bench {
     Loading,
     /// Bench 17: that loader filling an articulated hauler over its side, which takes each load round, tips it and comes back.
     Quarry,
+    /// Bench 18: a concrete yard that a digger's breaker takes apart, and its plates carried off by a grapple.
+    Paved,
 }
 
 /// The cabs of a bench's machines whose levers a person can take.
@@ -139,6 +141,7 @@ impl Bench {
             15 => Some(Self::Loading),
             16 => Some(Self::Gate),
             17 => Some(Self::Quarry),
+            18 => Some(Self::Paved),
             _ => None,
         }
     }
@@ -161,6 +164,7 @@ impl Bench {
             Self::Lifts => "=  A shaking roller and a still one on loose lifts".to_owned(),
             Self::Dammed => "<-  A hillside that dams a stream".to_owned(),
             Self::Loading => ";  A wheel loader and its stockpile".to_owned(),
+            Self::Paved => "88  A concrete yard broken up".to_owned(),
             Self::Quarry => ";;  A wheel loader fills a hauler".to_owned(),
             Self::Banks => "\\  A bare clay bank and one with a berm".to_owned(),
             Self::Gate => "'  Mud from a field's gate on a road".to_owned(),
@@ -168,7 +172,7 @@ impl Bench {
     }
 
     /// Whether [`Self::build`] wets its ground as asked: benches 1, 2, 5, 7, 11, 13 and 14 build their own ground at that wetness;
-    /// benches 3, 4, 8 to 10, 12 and 15 to 17 and the monster scenes build theirs as their scenes set it, and take no wetness.
+    /// benches 3, 4, 8 to 10, 12 and 15 to 18 and the monster scenes build theirs as their scenes set it, and take no wetness.
     #[must_use]
     pub const fn wets(self) -> bool {
         match self {
@@ -184,6 +188,7 @@ impl Bench {
             | Self::Lifts
             | Self::Loading
             | Self::Quarry
+            | Self::Paved
             | Self::Gate => false,
         }
     }
@@ -197,11 +202,12 @@ impl Bench {
             Self::Gate => Some(gate::LOOKS),
             Self::Loading => Some(loading::LOOKS),
             Self::Quarry => Some(loading::QUARRY),
+            Self::Paved => Some(paved::LOOKS),
             _ => None,
         }
     }
 
-    /// Its site as [`Self::build`] has it, and what a person can work on it by hand: the levers of bench 3's digger, of bench 8's
+    /// Its site as [`Self::build`] has it, and what a person can work on it by hand: the levers of bench 3's digger, of benches 8's and 18's
     /// with the breaker and the grapple, of the monster scene's and of bench 4's dozer, bench 15's and 17's loader, and the dials of bench 2's testers.
     #[must_use]
     pub fn open(self, wet: Wetness) -> (Site, Option<Hold>) {
@@ -212,6 +218,10 @@ impl Bench {
             }
             Self::Stony => {
                 let (site, cabs) = stony::bench();
+                return (site, cabs.map(|c| Hold::Cabs(Cabs::Diggers(c))));
+            }
+            Self::Paved => {
+                let (site, cabs) = paved::bench().map_or_else(stony::bench, |(s, c)| (s, Some(c)));
                 return (site, cabs.map(|c| Hold::Cabs(Cabs::Diggers(c))));
             }
             Self::Blades => {
@@ -255,6 +265,7 @@ impl Bench {
             Self::Gate => gate::bench(),
             Self::Loading => loading::bench().0,
             Self::Quarry => loading::quarry(Ledger::new()).unwrap_or_else(loading::bench).0,
+            Self::Paved => paved::bench().map_or_else(|| stony::bench().0, |b| b.0),
         }
     }
 }

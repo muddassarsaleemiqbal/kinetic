@@ -13,7 +13,7 @@ use kn_physics::{BodyId, Payload, World};
 use kn_terrain_soil::{Ledger, SoilKind};
 use kn_units::{Kilograms, Meters};
 
-use crate::boulders::ROCK;
+use crate::boulders::{ROCK, Slab};
 
 /// A stone in a load (`crate::boulders`).
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -23,6 +23,9 @@ pub(crate) struct Aboard {
     /// The bottom of the pit it lay in, m, and what blows have put into it, J, as it had them on the ground.
     pub(crate) floor: f64,
     pub(crate) struck: f64,
+    /// What it is where it is a piece of paving.
+    #[serde(default)]
+    pub(crate) slab: Option<Slab>,
     /// The loose volume of the soil under it, m³.
     pub(crate) over: f64,
 }
@@ -31,6 +34,11 @@ impl Aboard {
     /// Its volume, m³.
     pub(crate) fn volume(&self) -> f64 {
         8.0 * self.half.x * self.half.y * self.half.z
+    }
+
+    /// Its mass, kg.
+    fn mass(&self) -> f64 {
+        self.volume() * if self.slab.is_some() { Slab::material().density.value() } else { ROCK.value() }
     }
 }
 
@@ -123,7 +131,7 @@ impl Load {
     /// The stones it carries: how many, and their mass.
     #[must_use]
     pub fn stones(&self) -> (usize, Kilograms) {
-        (self.stones.len(), Kilograms::new(rock(&self.stones) * ROCK.value()))
+        (self.stones.len(), Kilograms::new(self.stones.iter().map(Aboard::mass).sum()))
     }
 
     /// The next stone that has gone over its edge, still to be made a body.
@@ -161,7 +169,7 @@ impl Load {
     }
 
     fn payload_of(&self, soil: &Ledger, stones: &[Aboard]) -> Payload {
-        let mass = soil.mass().value() + rock(stones) * ROCK.value();
+        let mass = soil.mass().value() + stones.iter().map(Aboard::mass).sum::<f64>();
         if mass <= 0.0 {
             return Payload::NONE;
         }
