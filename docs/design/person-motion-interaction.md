@@ -165,6 +165,8 @@ There is **no teleporting through closed doors or walls into seats**:
    `latch`, and swings `closure_panel` open on `closure_hinge`. If the door is locked, jammed by crash deformation
    (`damage-wear-impacts.md`), or blocked by a wall/tree outside, it physically stops — the player must use the other
    door, a roof hatch, or break/unbolt the obstacle!
+   *As built (`decisions.md` §1263):* the handle, its lock and the latch it lifts, `kn_impact::Handle` and
+   `kn_couple_impact::closure::Lever`; the door is drawn open past the worker's side, and nobody climbs in through it yet.
 2. **Clearance check (player-built cabs!):** Before stepping through a door opening, `kn-person-interact` sweeps a
    crouched ISO 7250 bounding capsule (`width = 0.48 m`, `depth = 0.34 m`, `height = 1.05 m` crouched / `0.88 m` tight
    crawl) through the actual opening geometry. If a player builds a cab door too tiny for a real human body, the builder
@@ -194,6 +196,7 @@ There is **no teleporting through closed doors or walls into seats**:
    - **The visible arms and legs** are drawn by IK onto the controls' solved poses.
    - **Promotion to the full body** on getting up, on a belt-lock event above 0.45 g, or on cab deceleration above 4 g
      (the unbelted criterion), conserving the CoM state.
+     *As built (`decisions.md` §1264):* `kn_couple_person::occupant`; without a belt also once they slide 0.1 m off their place.
    - **Cost** about 4.5 µs a step instead of 31 (research estimate).
 
 ### 3.2 Climbing onto machines with three points of contact (`structure.md`)

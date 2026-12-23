@@ -12,6 +12,7 @@ mod hands;
 mod jump;
 mod lean;
 mod mantle;
+mod occupant;
 mod probe;
 mod push;
 mod stairs;

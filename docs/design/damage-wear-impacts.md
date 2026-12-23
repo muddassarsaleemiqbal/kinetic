@@ -275,6 +275,7 @@ real transmitted force from the crushed zone:
    UN ECE R11 rating (`11 kN` longitudinal / `9 kN` transverse for car doors), the latch pops open in the crash.
    *As built (`decisions.md` §668):* `kn_impact::{Latch, Opening}` and `kn_couple_impact::Closure`. The 6 mm is what a gap of 2 mm
    round a car's door leaves its diagonal; past it the frame pinches the door, which drags until its edge is out.
+   Its handle, its lock and the seals it shuts against are `kn_impact::{Handle, Seal}` and `closure::Lever` (§1263).
 4. **Wheel rim bend & suspension alignment shift:**
    A kerb impact exceeding `wheel_rim` flange yield (`wheels-brakes.md`) stores a permanent radial & axial runout vector
    `(e_r, e_a)` on the rim, oscillating the tyre's contact radius `r₀ + e_r cos(θ)` and camber `γ + e_a sin(θ)` at wheel

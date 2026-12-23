@@ -14,6 +14,7 @@
 //!   floor's 0.7. The capsule itself slides without friction: the ground's grip on the feet is that force.
 
 use kn_math::{DQuat, DVec3, det};
+use kn_person_body::skeleton::SegmentBody;
 use kn_person_body::{Build, Layout};
 use kn_physics::{BodyDesc, BodyId, ExternalKind, ExternalRowId, MassProperties, Pose, RowSide, Shape, World};
 use kn_units::{CubicMeters, KilogramMetersSquared, Meters};
@@ -40,18 +41,24 @@ const TURN_DAMPING: f64 = 200.0;
 /// (facing +x): the full body's.
 #[must_use]
 pub fn whole(layout: &Layout) -> (f64, DVec3, [f64; 3]) {
+    lumped(layout, |s| Some(Pose { position: s.centre, rotation: s.rotation }))
+}
+
+/// The segments' whole mass, their centre of mass and their inertia about it along the axes that `at` gives their poses in.
+pub(crate) fn lumped(layout: &Layout, at: impl Fn(&SegmentBody) -> Option<Pose>) -> (f64, DVec3, [f64; 3]) {
+    let placed = || layout.segments.iter().filter_map(|s| Some((s, at(s)?)));
     let mut m = 0.0;
     let mut c = DVec3::ZERO;
-    for s in &layout.segments {
+    for (s, pose) in placed() {
         m += s.mass.value();
-        c += s.centre * s.mass.value();
+        c += pose.position * s.mass.value();
     }
     let c = if m > 0.0 { c / m } else { DVec3::ZERO };
     let mut i = [0.0; 3];
-    for s in &layout.segments {
-        let r = kn_math::DMat3::from_quat(s.rotation);
+    for (s, pose) in placed() {
+        let r = kn_math::DMat3::from_quat(pose.rotation);
         let local = s.inertia.map(KilogramMetersSquared::value);
-        let d = s.centre - c;
+        let d = pose.position - c;
         let mass = s.mass.value();
         let parallel = [d.y * d.y + d.z * d.z, d.x * d.x + d.z * d.z, d.x * d.x + d.y * d.y];
         for (axis, (slot, p)) in i.iter_mut().zip(parallel).enumerate() {

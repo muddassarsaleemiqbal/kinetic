@@ -1,6 +1,7 @@
 //! The fifteen segments as one `kn-physics` tree, rooted at the pelvis, spawned at rest.
 
 mod gains;
+mod start;
 
 use kn_math::{DQuat, DVec3, det};
 use kn_person_balance::lipm::Stance;
@@ -13,6 +14,7 @@ use kn_units::{CubicMeters, Radians};
 
 pub use gains::Gain;
 pub(crate) use gains::is_arm;
+pub(crate) use start::{Start, anchor};
 
 use crate::fall::Senses;
 use crate::step::{Gait, Landing};
@@ -137,6 +139,33 @@ fn placed(at: &Pose, centre: DVec3, rotation: DQuat) -> Pose {
     Pose { position: at.transform_point(centre), rotation: at.rotation * rotation }
 }
 
+/// Where every segment of `layout` stands in quiet stance at `at` on a ground of normal `ground_normal`, as [`Person::spawn`] has
+/// it; and `at` with the lean about the ankles and their height.
+pub(crate) fn stands(layout: &Layout, at: Pose, ground_normal: DVec3) -> ([Pose; 15], (Pose, DQuat, DVec3)) {
+    let tilt = DQuat::from_rotation_arc(at.rotation * DVec3::Y, ground_normal.normalize_or(DVec3::Y));
+    // Leaned forward about the ankles into quiet stance, so the body spawns at rest where it will stand.
+    let stance = Stance::of(layout);
+    let lean = DQuat::from_axis_angle(DVec3::Z, -det::atan2(stance.lead.value(), stance.height.value()));
+    let pivot = layout.joint(Joint::AnkleLeft).map_or(DVec3::ZERO, |p| DVec3::new(0.0, p.anchor.y, 0.0));
+    let mut poses = [Pose::at(DVec3::ZERO); 15];
+    for (pose, s) in poses.iter_mut().zip(layout.segments) {
+        let (centre, rotation) = if s.segment.is_foot() {
+            (s.centre, s.rotation)
+        } else {
+            (pivot + lean * (s.centre - pivot), lean * s.rotation)
+        };
+        *pose = placed(&at, centre, rotation);
+    }
+    for joint in [Joint::AnkleLeft, Joint::AnkleRight] {
+        let (Some(place), Some(pose)) = (layout.joint(joint), poses.get_mut(joint.child().index())) else {
+            continue;
+        };
+        let ankle = at.transform_point(place.anchor);
+        *pose = Pose { position: ankle + tilt * (pose.position - ankle), rotation: tilt * pose.rotation };
+    }
+    (poses, (at, lean, pivot))
+}
+
 impl Person {
     /// Puts `layout` in `world` standing at rest in quiet stance (leaned forward about the ankles so its centre of
     /// mass stands 4 cm ahead of them, `docs/decisions.md` §341), its ground point between the ankles at `at`'s
@@ -154,33 +183,29 @@ impl Person {
         ground_normal: DVec3,
         group: u32,
     ) -> Result<Self, SpawnError> {
-        let tilt = DQuat::from_rotation_arc(at.rotation * DVec3::Y, ground_normal.normalize_or(DVec3::Y));
-        // Leaned forward about the ankles into quiet stance, so the body spawns at rest where it will stand.
-        let stance = Stance::of(&layout);
-        let lean = DQuat::from_axis_angle(DVec3::Z, -det::atan2(stance.lead.value(), stance.height.value()));
-        let pivot = layout.joint(Joint::AnkleLeft).map_or(DVec3::ZERO, |p| DVec3::new(0.0, p.anchor.y, 0.0));
-        let mut poses = [Pose::at(DVec3::ZERO); 15];
-        for (pose, s) in poses.iter_mut().zip(&layout.segments) {
-            let (centre, rotation) = if s.segment.is_foot() {
-                (s.centre, s.rotation)
-            } else {
-                (pivot + lean * (s.centre - pivot), lean * s.rotation)
-            };
-            *pose = placed(&at, centre, rotation);
-        }
-        for joint in [Joint::AnkleLeft, Joint::AnkleRight] {
-            let (Some(place), Some(pose)) = (layout.joint(joint), poses.get_mut(joint.child().index())) else {
-                continue;
-            };
-            let ankle = at.transform_point(place.anchor);
-            *pose = Pose { position: ankle + tilt * (pose.position - ankle), rotation: tilt * pose.rotation };
-        }
+        Self::spawn_from(world, layout, (at, ground_normal), group, None)
+    }
+
+    /// [`Self::spawn`], begun from `start` where one is given: the same body, its joints' rests and its upright where it
+    /// would have stood, its segments where `start` has them.
+    pub(crate) fn spawn_from(
+        world: &mut World,
+        layout: Layout,
+        (at, ground_normal): (Pose, DVec3),
+        group: u32,
+        start: Option<&Start>,
+    ) -> Result<Self, SpawnError> {
+        let (poses, (_, lean, pivot)) = stands(&layout, at, ground_normal);
+        let now = start.map_or(poses, |s| s.poses(&layout, &(at, lean, pivot), &poses));
         let mut bodies = Vec::with_capacity(15);
-        for (s, pose) in layout.segments.iter().zip(&poses) {
+        for (s, pose) in layout.segments.iter().zip(&now) {
             let material = if s.segment.is_foot() { BOOT } else { CLOTHED };
             let mass =
                 MassProperties { mass: s.mass, inertia: s.inertia, volume: CubicMeters::new(s.shape.volume().value()) };
-            let desc = BodyDesc::dynamic(s.shape, material, *pose).with_mass(mass);
+            let mut desc = BodyDesc::dynamic(s.shape, material, *pose).with_mass(mass);
+            if let Some(start) = start {
+                (desc.velocity, desc.angular_velocity) = start.velocity_at(pose.position);
+            }
             let id = world.add_body(&desc).map_err(|_| SpawnError::Body)?;
             world.set_group(id, group);
             bodies.push(id);

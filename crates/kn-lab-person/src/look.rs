@@ -2,10 +2,14 @@
 //! material, and moved to where the solver has it every beat ([`Cast`]).
 
 use bevy::prelude::*;
+use kn_couple_person::occupant::Occupant;
+use kn_couple_person::{BOOT, CLOTHED};
 use kn_math::DVec3;
-use kn_physics::{BodyId, Material};
+use kn_person::body::Segment;
+use kn_physics::{BodyId, Material, Shape};
 use kn_shell::camera::Flyer;
 use kn_shell::{Cast, Moment, Paint, Placed, Stage};
+use kn_stress::person::Site;
 
 use crate::sim::{LabRes, Overlay};
 
@@ -42,11 +46,50 @@ pub(crate) fn frame(mut lab: ResMut<LabRes>, mut camera: Query<&mut Flyer>) {
 
 /// Draws the scene's bodies where the solver has them: those put in since (a fallen worker's replacement, a crowd
 /// person promoted) too, and none it no longer holds.
-pub(crate) fn show(lab: Res<LabRes>, mut cast: Cast<BodyId>) {
-    let world = lab.0.site.world();
-    let bodies =
-        world.bodies().filter_map(|b| Some((b, Placed::of(&world.pose(b)?), (world.shape(b)?, world.material(b)?))));
-    cast.show(bodies, |(shape, material), wardrobe| Some(wardrobe.plain(shape, paint(&material))));
+pub(crate) fn show(lab: Res<LabRes>, mut cast: Cast<Thing>) {
+    let site = &lab.0.site;
+    let world = site.world();
+    let sit = seated(site);
+    let own: Vec<BodyId> = site.cabs().flat_map(|c| bodies_of(&c.operator)).collect();
+    let rest = world
+        .bodies()
+        .filter(|b| !own.contains(b))
+        .filter_map(|b| Some((Thing::Body(b), Placed::of(&world.pose(b)?), (world.shape(b)?, world.material(b)?))));
+    cast.show(rest.chain(sit), |(shape, material), wardrobe| Some(wardrobe.plain(shape, paint(&material))));
+}
+
+/// What the lab draws.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum Thing {
+    /// A body of the world.
+    Body(BodyId),
+    /// A segment of the operator of the cab of that number, whether they are a block or whole just now.
+    Seated(usize, usize),
+}
+
+/// An operator's bodies in the world: their block, or their segments.
+fn bodies_of(operator: &Occupant) -> Vec<BodyId> {
+    let whole = operator.whole().into_iter().flat_map(|p| Segment::ALL.into_iter().filter_map(|s| p.body(s)));
+    operator.block().into_iter().chain(whole).collect()
+}
+
+/// The cabs' operators, segment by segment.
+fn seated(site: &Site) -> Vec<(Thing, Placed, (Shape, Material))> {
+    let world = site.world();
+    let mut out = Vec::new();
+    for (i, cab) in site.cabs().enumerate() {
+        let figure = cab.operator.figure(world);
+        for (k, s) in Segment::ALL.into_iter().enumerate() {
+            let material = if s.is_foot() { BOOT } else { CLOTHED };
+            let part = match (&figure, cab.operator.whole()) {
+                (Some(all), _) => all.get(s.index()).copied(),
+                (None, Some(p)) => p.body(s).and_then(|b| Some((world.shape(b)?, world.pose(b)?))),
+                (None, None) => None,
+            };
+            out.extend(part.map(|(shape, pose)| (Thing::Seated(i, k), Placed::of(&pose), (shape, material))));
+        }
+    }
+    out
 }
 
 /// A river's water.
@@ -106,7 +149,7 @@ pub(crate) struct Marks {
 /// (`x + v / ω`, ω = √(g / h), a yellow ring) joined by a line; on reach, a line from each worker's shoulders to their
 /// hands.
 pub(crate) fn mark(lab: Res<LabRes>, mut marks: ResMut<Marks>) {
-    use kn_person::body::{Joint, Segment};
+    use kn_person::body::Joint;
     let marks = &mut *marks;
     core::mem::swap(&mut marks.before, &mut marks.now);
     marks.now.clear();
@@ -118,7 +161,8 @@ pub(crate) fn mark(lab: Res<LabRes>, mut marks: ResMut<Marks>) {
         .map(|w| &w.person)
         .chain(lab.site.riders().map(|r| &r.person))
         .chain(lab.site.drivers().map(|d| &d.person))
-        .chain(lab.site.climbers().map(|c| &c.person));
+        .chain(lab.site.climbers().map(|c| &c.person))
+        .chain(lab.site.doorman().map(|d| &d.person));
     let (white, yellow, cyan) = (Color::WHITE, Color::srgb(1.0, 0.85, 0.1), Color::srgb(0.3, 0.9, 1.0));
     for p in people {
         let (c, v) = p.centre_of_mass(world);

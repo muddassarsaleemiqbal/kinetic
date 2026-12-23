@@ -19,8 +19,16 @@ impl Party {
     pub fn save(&self) -> Result<Vec<u8>, String> {
         let tasks = (&self.walkers, &self.decks, &self.riders, &self.cabs, &self.drivers, &self.climbers);
         let heated = self.heated.as_ref().map(Heated::save).transpose()?;
-        let live = self.live.as_ref().map(Live::save).transpose()?;
-        let kept = (&self.climate, &self.push, &self.near, &self.observer, &self.changes, self.changed, self.steps);
+        let live = (self.live.as_ref().map(Live::save).transpose()?, &self.doorman);
+        let kept = (
+            &self.climate,
+            (&self.push, self.unbuckles),
+            &self.near,
+            &self.observer,
+            &self.changes,
+            self.changed,
+            self.steps,
+        );
         write(&(&self.people, tasks, kept, heated, live), "the people")
     }
 
@@ -30,12 +38,16 @@ impl Party {
     ///
     /// Bytes that are not a party's save.
     pub fn load(&mut self, bytes: &[u8]) -> Result<(), String> {
-        let (people, tasks, kept, heated, live): (_, _, _, Option<Vec<u8>>, Option<Saved>) = read(bytes, "the people")?;
+        let (people, tasks, kept, heated, live): (_, _, _, Option<Vec<u8>>, (Option<Saved>, _)) =
+            read(bytes, "the people")?;
+        let (live, doorman) = live;
         self.live = live.as_ref().map(Live::load).transpose()?;
+        self.doorman = doorman;
         self.heated = heated.as_deref().map(Heated::load).transpose()?;
         self.people = people;
         (self.walkers, self.decks, self.riders, self.cabs, self.drivers, self.climbers) = tasks;
-        (self.climate, self.push, self.near, self.observer, self.changes, self.changed, self.steps) = kept;
+        (self.climate, (self.push, self.unbuckles), self.near, self.observer, self.changes, self.changed, self.steps) =
+            kept;
         Ok(())
     }
 }
@@ -95,7 +107,9 @@ mod tests {
     use kn_person::crowd::routes::scatter;
     use kn_person::crowd::{Crowd, LodPolicy, Route};
 
-    use crate::person::{Cab, Climber, Deck, Driver, Lane, LaneKind, Live, Motion, Observer, Rider, Site, Walker};
+    use crate::person::{
+        Cab, Climber, Deck, Doorman, Driver, Lane, LaneKind, Live, Motion, Observer, Rider, Site, Walker,
+    };
     use crate::save::go_on;
 
     /// One at each task on one site, 20 m apart: a worker carrying a crate, a rider on a braking truck bed, a cab and
@@ -133,6 +147,9 @@ mod tests {
             group
         });
         site.add_live(live.unwrap());
+        lane(LaneKind::Level, 120.0).build(site.world_mut()).unwrap();
+        let doorman = Doorman::new(site.world_mut(), DVec3::new(2.0, 0.0, 120.0), [20, 21]).unwrap();
+        site.add_doorman(doorman);
         site
     }
 

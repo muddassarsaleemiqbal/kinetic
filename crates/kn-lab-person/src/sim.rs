@@ -7,7 +7,6 @@ use kn_math::DVec3;
 use kn_stress::person::bench::determinism;
 use kn_stress::person::{PersonBench, PersonKind, Site, SiteSplit};
 
-use kn_physics::BodyId;
 use kn_shell::Cast;
 
 #[cfg(test)]
@@ -66,11 +65,13 @@ pub(crate) enum Act {
     Strike,
     /// Bench 3's wheel turned by this many rad.
     Steer(f64),
+    /// Bench 3's operator's belt taken off or put on.
+    Belt,
     /// Bench 4's rungs wet or dry, and the climb again.
     Wet,
     /// Bench 6's determinism check.
     Check,
-    /// Bench 7's supply switched off.
+    /// Bench 7's supply switched off; bench 3's door locked or unlocked.
     Off,
     /// The first person's eyes, or the flying camera.
     View,
@@ -179,6 +180,10 @@ impl Lab {
                 self.site.steer(by);
                 false
             }
+            Act::Belt if self.bench == 3 => {
+                self.site.unbuckle();
+                false
+            }
             Act::Wet if self.bench == 4 => {
                 self.wet = !self.wet;
                 true
@@ -189,6 +194,10 @@ impl Lab {
             }
             Act::Off if self.bench == 7 => {
                 self.site.switch_off();
+                false
+            }
+            Act::Off if self.bench == 3 => {
+                self.site.lock();
                 false
             }
             Act::View => {
@@ -267,6 +276,7 @@ pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<LabRes>) {
         (KeyCode::KeyL, Act::Strike),
         (KeyCode::ArrowLeft, Act::Steer(Lab::STEER)),
         (KeyCode::ArrowRight, Act::Steer(-Lab::STEER)),
+        (KeyCode::KeyU, Act::Belt),
         (KeyCode::KeyI, Act::Wet),
         (KeyCode::KeyH, Act::Check),
         (KeyCode::KeyK, Act::Off),
@@ -281,7 +291,7 @@ pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<LabRes>) {
 }
 
 /// Builds the bench again when asked, clearing what was drawn.
-pub(crate) fn rebuild(mut lab: ResMut<LabRes>, mut cast: Cast<BodyId>) {
+pub(crate) fn rebuild(mut lab: ResMut<LabRes>, mut cast: Cast<crate::look::Thing>) {
     if !lab.0.rebuild {
         return;
     }

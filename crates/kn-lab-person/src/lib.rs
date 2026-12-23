@@ -7,7 +7,8 @@
 //!   swaying, a boat deck heaving, a walker wading into a river 0.6 m deep, one standing in it, and one who swims a pool 1.7 m deep
 //!   to its bank and walks out, lap after lap.
 //! - **Bench 3, the cab** (`3`): a worker sits down onto a cab's seat and takes the wheel with both hands; `←` and `→`
-//!   turn it a tenth of a turn, the hands following on the rim; beside it a belted operator in a cab stopping hard.
+//!   turn it a tenth of a turn, the hands following on the rim; beside it a belted operator in a cab stopping hard (`U` takes the belt off), and
+//!   behind it a worker who opens a cab's door by its handle and swings it shut; `K` locks it, and then they give up at it.
 //! - **Bench 4, the ladder and the trench** (`4`): a worker climbs a 4 m ladder, three points always holding; `I` makes the rungs wet
 //!   and climbs again; beside it a worker carries a 20 kg crate, and one climbs out of a 1 m trench and
 //!   walks on, lap after lap.

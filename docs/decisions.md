@@ -31367,3 +31367,35 @@ with four M10 and a fibre gasket, and its bolts shake loose. The mobile crane's 
 folds 1.000 m out, where the stepped column's critical load found outside the engine has 0.997. One phase on the frame of an unearthed motor changes its current by nothing and lifts its star point to 230 V, called out; earthed it trips at once, and so does the unearthed one on a second phase.
 
 **Left.** The trench box's own struts do not bend.
+
+## 1263. A door opens by its handle and shuts against its seals (`kn_impact::handle`, `kn_couple_impact::closure::Lever`, `kn-stress`'s `person/doorman.rs`; `damage-wear-impacts.md` §6, `person-motion-interaction.md` §2.2, §3.1) (2026-12-23)
+
+**The gap.** A latch let go when a flag was set, a test's door had a stiff spring for its lock, and no door in a scene had a handle. A door pushed shut stayed shut however gently it came.
+
+**Decision.** The handle is a bar on its own pivot in the door, with its spring, and the latch lets go where it is turned far enough, whoever or whatever turns it. The spring is what crash rules ask: the bar's own weight at 30 g may not turn it (FMVSS 206; UN Regulation No. 11), so ours holds to 35 g and starts at 46 N at the fingers. The pawl drags on the claw in proportion to what the striker carries: 2 N more with the seals on it, 84 with 9 kN. Locked, the handle turns and lifts nothing.
+
+The seals are a one-sided spring over the last 10 mm that pushes with 239 N shut. That is the mean of what three cars' doors were measured to need at the latch, 213, 249 and 256 N (*PLOS One*, 2025, doi 10.1371/journal.pone.0336802, table 6), and the strips' own curves there give the 10 mm. A closing door passes the safety catch and then the full one, and one without the speed to beat its seals stays on the first, 6 mm ajar.
+
+**The worker.** In the person lab's bench 3 one stands at a cab's door, takes the handle, opens the door 27 degrees and swings it shut, again and again. Only the grasp moves the door, 150 N an axis at the most. At a door that does not give they mean to pull 85 N and no more, for 94 N at a metre's height tips 80 kg over its toes.
+
+**Tests.** `a_handle_holds_past_thirty_g_and_takes_a_hand_to_pull`, `a_door_opens_by_its_handle_unless_it_is_locked`, `a_door_shut_too_gently_stays_ajar` (0.48 m/s by hand: 0.44 stays ajar, 0.53 shuts), `a_worker_opens_and_shuts_a_door_until_it_is_locked`.
+
+**In the lab.** Person lab, `3`, behind the driver's seat; `K` locks the door.
+
+**Left.** The bar's size and the pawl's drag are estimates. Not built: the air a shut car squeezes out past a closing door, which makes real doors want more speed, inside handles, keys, and stepping aside to open a door wide or climb in through it.
+
+## 1264. A seated operator is made whole in a hard stop (`kn_couple_person::occupant`, `rig/start.rs`; `person-motion-interaction.md` §3.1, step 6) (2026-12-23)
+
+**The gap.** Whoever sat in a moving cab was a box of 80 kg and stayed one, in an emergency stop and out of the seat, while §3.1 has them become a whole body there.
+
+**Decision.** The block is made from the body: the fifteen segments are seated, and their mass, centre and inertia lumped where they sit. They are made whole when their belt's reel locks (§1322: 0.45 g, or the webbing snatched at 2 g), once they are a hand's breadth off their place, or over 4 g with no belt on. The belt goes over with its webbing, its reel and its pretensioner as they are; back in the block it is one with a free reel. The whole body starts in the seated posture, its hands where they were, with the block's own motion at every segment, and each webbing goes over from the block to the pelvis or the chest as far drawn out as it was. After two calm seconds in the seat they are a block again; thrown out of it they stay whole.
+
+**Effect.** Centre of mass and momentum carry over to the last digit into the whole body. Back into the block the centre moves 13 mm, down to where the block lies on the cushion. In the person lab's cab, which stops at 0.8 g, the operator is whole from 6.4 to 9.8 s of the trip and slides 18 mm, the slack its reel leaves and what a locked one lets out. A crash at 15 g throws one without a belt into the dash.
+
+**Found with it.** Seated arms swung back instead of forward: the hands of everyone who sat down hung behind them, through the backrest, which carried some of their weight (§449). Now they lie in the lap. Seated test people lean 5 degrees past the backrest so that they rest on it, and the cushion carries 85.1 % of their weight, inside the 75 to 85 the design gave, where it was 86.8.
+
+**In the lab.** Person lab, `3`: `U` takes the operator's belt off. A block is drawn by the segments it stands for, so the change is not seen.
+
+**Left.** The belt pulls along the way the cab faced when it was put on; the crash sled of the damage lab keeps its block; P4's fifty operators are whole through each stop too, which is a cost for the speed phase to weigh.
+
+**Tests.** `a_hard_stop_makes_the_driver_whole_and_a_calm_ride_a_block`, `a_crash_throws_a_driver_without_a_belt_into_the_dash`, `rides_a_hard_stop_belted`, PER-11 (a).

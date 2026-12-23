@@ -301,6 +301,7 @@ physiology never rebuilds balance, crowds, `kn-physics`, `kn-terrain`, or `kn-ne
    with 20 m/s wind blower, pitching boat deck, and deep-water river/pool wading & life-jacket swim lane.
 3. **Bench 3 — Cab Entry, Real Controls & Seat Belts:** Pickup cab and crane cab with real hinged doors, boarding steps,
    suspension `seat`, ECE R16 `seat_belt`, `steering_wheel`, `lever`s, `pedal`s, switches and crash-sled stop test.
+   (The hinged door with its handle and lock is built, `decisions.md` §1263.)
 4. **Bench 4 — 3-Point Climbing, Carrying & Hand Tools:** 4 m vertical `ladder` (dry/icy/broken-rail toggles), `5 / 20 /
    35 / 60 kg` test loads, concrete-vs-ice rolling truck push lane, and live `12 V` + `150 bar` test bench probed by
    on-foot `multimeter`, `test_gauge_kit` and torque `wrench_set`.

@@ -16,8 +16,8 @@ const FRONT: f64 = 0.12;
 const DEPTH: f64 = 0.45;
 /// The backrest's recline from vertical, rad (10°).
 const BACK_RECLINE: f64 = 0.1745;
-/// The trunk's recline asked once seated, rad: the backrest's.
-const RECLINE: f64 = 0.1745;
+/// The trunk's recline asked once seated, rad: 5° past the backrest's, so that they lean on it.
+const RECLINE: f64 = BACK_RECLINE + 0.0873;
 
 /// A stand-in seat behind a person standing with their ankles' middle over `at` on the floor, facing `heading`: a fixed
 /// cushion box and a backrest plate reclined [`BACK_RECLINE`], both stand-ins for `cab.md`'s `seat` (no catalogue seat
@@ -72,7 +72,7 @@ pub(super) struct Seated {
 
 impl Seated {
     /// PER-11 (a)'s seat load: the three carry the weight within 1 %, and the cushion 75–88 % of it: the design's
-    /// 75–85, from memory there, and what the hands' and the back's friction leaves open (86.8 at one substep, 86.2 at two).
+    /// 75–85, from memory there, and what the back's friction leaves open (85.1 on the seat alone, 86.2 in the cab).
     pub(super) fn check(&self) {
         let weight = 80.0 * 9.806_65;
         let all = self.seat + self.back + self.floor;
@@ -108,7 +108,7 @@ pub(super) fn sit(world: &mut World, person: &mut Person, (cushion, back): (Body
 /// PER-11 (a)'s seat load: from standing in front of the seat, the person sits down over 2 s and then sits 3 s with
 /// relaxed legs, the trunk on the backrest. Over the last second the cushion, the backrest and the floor carry the
 /// weight within 1 %, and the cushion carries 75–88 % of it with the feet on the floor ([`Seated::check`]).
-/// Measured: 680.6 N on the cushion (86.8 %), 36.6 N on the backrest, 67.3 N on the floor, 784.5 N in all; the hips 0.49 m over the floor, the knees' 0.50.
+/// Measured: 667.5 N on the cushion (85.1 %), 19.5 N on the backrest, 97.6 N on the floor, 784.5 N in all.
 #[test]
 fn per11a_seat_load() {
     let (mut world, mut person) = standing_on(DVec3::Y);

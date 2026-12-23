@@ -23,8 +23,9 @@ use super::walker::SiteError;
 const CUSHION_TOP: f64 = 0.42;
 const FRONT: f64 = 0.12;
 const DEPTH: f64 = 0.45;
-/// The backrest's recline and the trunk's, rad (10°).
-const RECLINE: f64 = 0.1745;
+/// The backrest's recline, rad (10°), and the trunk's: 5° more, so that they lean on it.
+const BACK: f64 = 0.1745;
+const RECLINE: f64 = BACK + 0.0873;
 /// The wheel's centre from the ground point between the ankles, m (estimate: a truck's wheel over the knees).
 const WHEEL_AT: DVec3 = DVec3::new(0.10, 1.00, 0.0);
 /// The wheel's radius and mass.
@@ -78,7 +79,7 @@ impl Driver {
         world
             .add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::new(DEPTH, 0.1, 0.5)), material, Pose::at(cushion)))
             .map_err(|_| SiteError)?;
-        let rotation = DQuat::from_rotation_z(RECLINE);
+        let rotation = DQuat::from_rotation_z(BACK);
         let half = DVec3::new(0.03, 0.35, 0.25);
         let foot = DVec3::new(at.x - FRONT - DEPTH, top, at.z);
         let back = foot + rotation * DVec3::new(-half.x, half.y, 0.0);

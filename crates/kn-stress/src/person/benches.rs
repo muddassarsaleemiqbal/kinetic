@@ -9,6 +9,7 @@ use kn_units::{Kelvin, MetersPerSecond};
 use super::cab::Cab;
 use super::climber::Climber;
 use super::deck::{Deck, Motion, Rider};
+use super::doorman::Doorman;
 use super::driver::Driver;
 use super::lane::{Lane, LaneKind};
 use super::live::Live;
@@ -23,7 +24,8 @@ pub enum PersonBench {
     /// Bench 2: moving ground and water: riders on truck beds at ±2 and ±3 m/s², a swaying crane walkway and a
     /// heaving boat deck, a walker wading into a river, one standing in it, and a swimmer who leaves a pool by its bank.
     Platforms,
-    /// Bench 3: the cab: a worker sitting down and taking the wheel, and a belted operator in a cab stopping hard.
+    /// Bench 3: the cab: a worker sitting down and taking the wheel, a belted operator in a cab stopping hard, and a
+    /// worker opening and shutting a cab's door by its handle, or trying it locked.
     Cab,
     /// Bench 4: climbing and carrying: a worker climbing a 4 m ladder (dry, or wet with `wet`), one carrying a 20 kg
     /// crate, and one climbing out of a 1 m trench.
@@ -65,7 +67,7 @@ impl PersonBench {
         match self {
             Self::Balance => "balance, push, stairs and soft ground",
             Self::Platforms => "moving ground and water",
-            Self::Cab => "cab seat, wheel and belt",
+            Self::Cab => "cab seat, wheel, belt and door",
             Self::Climb => "ladder, carrying and a trench",
             Self::Comfort => "comfort chamber",
             Self::Shock => "live machines",
@@ -124,6 +126,9 @@ impl PersonBench {
                 site.add_driver(d);
                 let c = Cab::new(site.world_mut(), DVec3::new(0.0, 0.0, 8.0), group())?;
                 site.add_cab(c);
+                let groups = [group(), group()];
+                let d = Doorman::new(site.world_mut(), DVec3::new(0.0, 0.0, -4.0), groups)?;
+                site.add_doorman(d);
             }
             Self::Climb => {
                 // Clear of the lanes beside it: two faces on one level flicker.

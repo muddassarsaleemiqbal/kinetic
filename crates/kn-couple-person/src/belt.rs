@@ -74,17 +74,33 @@ pub fn buckle(
     (lap, chest): (DVec3, DVec3),
     forward: DVec3,
 ) -> Result<Belt, SpawnError> {
+    pass(world, cab, [(occupant, lap), (occupant, chest)], forward, [0.0; 2])
+}
+
+/// Passes a belt round whoever sits in `cab`: the lap belt's body and point on it and the diagonal's, `forward` as
+/// [`buckle`]'s, each webbing already drawn out by `drawn` m.
+///
+/// # Errors
+///
+/// A body the world does not have.
+pub fn pass(
+    world: &mut World,
+    cab: BodyId,
+    across: [(BodyId, DVec3); 2],
+    forward: DVec3,
+    drawn: [f64; 2],
+) -> Result<Belt, SpawnError> {
     let forward = forward.normalize_or(DVec3::X);
     let stiffness = LIMITER.value() / (STRETCH * WEBBING.value());
     let mut rows = Vec::with_capacity(2);
-    for at in [lap, chest] {
+    for ((occupant, at), position) in across.into_iter().zip(drawn) {
         let sides = [
             RowSide::Body { body: occupant, force: forward, point: at, moment: DVec3::ZERO },
             RowSide::Body { body: cab, force: -forward, point: at, moment: DVec3::ZERO },
         ];
         // Pulling back only: the force within [−limiter, 0] along the forward axis.
         let kind =
-            ExternalKind::Compliant { stiffness, damping: DAMPING, position: 0.0, least: -LIMITER.value(), most: 0.0 };
+            ExternalKind::Compliant { stiffness, damping: DAMPING, position, least: -LIMITER.value(), most: 0.0 };
         rows.push(world.add_external_row(&sides, kind).map_err(|_| SpawnError::Joint)?);
     }
     let rows: [ExternalRowId; 2] = rows.try_into().map_err(|_| SpawnError::Joint)?;
@@ -92,6 +108,37 @@ pub fn buckle(
 }
 
 impl Belt {
+    /// How far each webbing is drawn out from where it was buckled, m.
+    #[must_use]
+    pub fn drawn(&self, world: &World) -> [f64; 2] {
+        self.rows.map(|r| world.external_row_position(r).unwrap_or(0.0))
+    }
+
+    /// Takes it off.
+    pub fn unbuckle(&self, world: &mut World) {
+        for r in self.rows {
+            world.remove_external_row(r);
+        }
+    }
+
+    /// The same belt round other bodies (`across`, `forward` as [`pass`]'s), its webbing, its reel and its pretensioner as
+    /// they are.
+    ///
+    /// # Errors
+    ///
+    /// A body the world does not have.
+    pub fn over(
+        self,
+        world: &mut World,
+        cab: BodyId,
+        across: [(BodyId, DVec3); 2],
+        forward: DVec3,
+    ) -> Result<Self, SpawnError> {
+        let Self { rows, .. } = pass(world, cab, across, forward, self.drawn(world))?;
+        self.unbuckle(world);
+        Ok(Self { rows, ..self })
+    }
+
     /// The webbing's forces, lap then diagonal, N (negative pulling back).
     #[must_use]
     pub fn forces(&self, world: &World) -> [f64; 2] {

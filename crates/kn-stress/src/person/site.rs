@@ -26,6 +26,7 @@ use self::heated::Heated;
 use super::cab::Cab;
 use super::climber::Climber;
 use super::deck::{Deck, Rider};
+use super::doorman::Doorman;
 use super::driver::Driver;
 use super::lane::LaneKind;
 use super::live::Live;
@@ -96,9 +97,13 @@ pub struct Party {
     climate: Vec<(usize, Surroundings)>,
     /// The cab the seated ones sit in, where it has a climate of its own.
     heated: Option<Heated>,
+    /// A worker at a cab's door, where there is one.
+    doorman: Option<(Doorman, PersonId)>,
     /// The workers at live machines, where there are any.
     live: Option<Live>,
     push: Option<(usize, DVec3)>,
+    /// The cabs' operators are asked to take their belts off, or put them on.
+    unbuckles: bool,
     /// The worker a block is asked for over.
     block: Option<usize>,
     near: Near,
@@ -160,8 +165,10 @@ impl Party {
             climbers: Vec::new(),
             climate: Vec::new(),
             heated: None,
+            doorman: None,
             live: None,
             push: None,
+            unbuckles: false,
             block: None,
             near: Near::new(),
             observer: Observer::At(DVec3::ZERO),
@@ -234,6 +241,30 @@ impl Party {
     /// Stands the seated ones' cabs in a winter gale, cold, with the heater on.
     pub fn freeze_cabs(&mut self) {
         self.heated = Some(Heated::new());
+    }
+
+    /// Adds a worker at a cab's door.
+    pub fn add_doorman(&mut self, doorman: Doorman) {
+        let id = self.people.add(doorman.person.layout().build);
+        self.doorman = Some((doorman, id));
+    }
+
+    /// That worker.
+    #[must_use]
+    pub fn doorman(&self) -> Option<&Doorman> {
+        self.doorman.as_ref().map(|(d, _)| d)
+    }
+
+    /// Has every cab's operator take their belt off at the next step, or put it on.
+    pub fn unbuckle(&mut self) {
+        self.unbuckles = true;
+    }
+
+    /// Locks their door, or unlocks it.
+    pub fn lock(&mut self) {
+        if let Some((d, _)) = &mut self.doorman {
+            d.lock();
+        }
     }
 
     /// Adds the workers who take hold of live machines.
@@ -362,7 +393,11 @@ impl Party {
         for d in &self.decks {
             d.drive(world, t);
         }
+        let unbuckles = core::mem::take(&mut self.unbuckles);
         for (c, _) in &mut self.cabs {
+            if unbuckles {
+                c.unbuckle(world);
+            }
             c.control(world, t, self.steps);
         }
         for (w, _) in &mut self.walkers {
@@ -376,6 +411,9 @@ impl Party {
         }
         for (c, _) in &mut self.climbers {
             c.control(world);
+        }
+        if let Some((d, _)) = &mut self.doorman {
+            d.control(world);
         }
         self.let_go(world);
         if let Some(live) = &mut self.live {
@@ -454,6 +492,7 @@ impl Party {
             self.people.expose(*id, activity, around);
         }
         let standing = self.riders.iter().map(|(_, id)| *id).chain(self.climbers.iter().map(|(_, id)| *id));
+        let standing = standing.chain(self.doorman.iter().map(|(_, id)| *id));
         let seated = self.cabs.iter().map(|(_, id)| *id).chain(self.drivers.iter().map(|(_, id)| *id));
         let still = Surroundings::still_air(air);
         if let Some(cab) = &mut self.heated {
@@ -503,7 +542,7 @@ impl Party {
             for c in self.cabs() {
                 belt = belt.max(-c.belt_forces(world).iter().sum::<f64>());
                 slide = slide.max(c.slide(world).abs());
-                arms += c.arms.iter().flatten().count();
+                arms += c.hands.iter().filter(|h| **h).count();
             }
             out.push_str(&format!("cabs: belts to {belt:.0} N, slid to {:.0} mm, {arms} hands on rims; ", 1e3 * slide));
         }

@@ -4,7 +4,7 @@
 
 use bevy::prelude::*;
 use bevy::text::FontSize;
-use kn_stress::person::{Guarded, PersonBench, Shocked, Site};
+use kn_stress::person::{Catch, Guarded, PersonBench, Shocked, Site, Task};
 
 use crate::sim::{Lab, LabRes, Overlay, WINDOW};
 
@@ -63,11 +63,44 @@ fn people(site: &Site) -> String {
         let seat = if d.seated() { "seated" } else { "sitting down" };
         parts.push(format!("driver {seat}, {hands} hands on the rim, wheel {:.2} rad", d.wheel_angle(site.world())));
     }
+    for c in site.cabs().take(1) {
+        let on = if c.operator.seat.belted { "belted" } else { "no belt on" };
+        let whole = if c.operator.whole().is_some() { "their whole body" } else { "one block" };
+        let belt = -c.belt_forces(site.world()).iter().sum::<f64>();
+        parts.push(format!("operator {on}, {whole}, belt {belt:.0} N, {:.0} mm forward", 1e3 * c.slide(site.world())));
+    }
     for c in site.climbers() {
         let rung = c.rung().map_or_else(|| "reaching".to_owned(), |r| format!("feet on rung {r}"));
         parts.push(format!("climber {rung}, {} limbs holding{}", c.holding(), if c.wet { ", wet" } else { "" }));
     }
     parts.join("; ")
+}
+
+/// The door a worker opens by its handle: where it and the handle stand, and what the hand pulls with.
+fn door(site: &Site) -> Option<(String, Tone)> {
+    let d = site.doorman()?.read(site.world());
+    let task = match d.task {
+        Task::Rest => "resting",
+        Task::Reach => "reaching",
+        Task::Pull => "pulling the handle",
+        Task::Open => "opening",
+        Task::Hold => "holding it",
+        Task::Shut => "shutting",
+    };
+    let on = match d.on {
+        Catch::Full => "shut",
+        Catch::Safety => "ajar on its safety catch",
+        Catch::Open => "open",
+    };
+    let [open, handle] = d.open.map(f64::to_degrees);
+    let [opened, _, refused] = d.count;
+    let line = format!(
+        "door {}: {task}, {on} {open:.1}°, handle {handle:.1}°, hand {:.0} N (most {:.0}), opened {opened}, refused {refused}",
+        if d.locked { "locked" } else { "unlocked" },
+        d.pull[0],
+        d.pull[1]
+    );
+    Some((line, Tone::Plain))
 }
 
 /// The comfort lines: each person's core and skin, metabolic rate, reserve and the seat's comfort value.
@@ -170,6 +203,7 @@ pub(crate) fn lines(lab: &Lab) -> Vec<(String, Tone)> {
     }
     out.push((format!("controllers {control:.3}, bodies' step {physics:.3}, crowd {crowd:.3} ms"), Tone::Plain));
     out.push((people(site), Tone::Plain));
+    out.extend(door(site));
     if !site.people().crowd().is_empty() {
         let [f, r, k, s] = site.people().crowd().counts();
         let seam = site.near().seam();
@@ -194,7 +228,7 @@ pub(crate) fn lines(lab: &Lab) -> Vec<(String, Tone)> {
     }
     out.truncate(LINES - 1);
     out.push((
-        "keys: 1-7 bench, R reset, P push, B block on the head, L lightning, arrows steer, I wet rungs, K supply off, Tab scene, [ ] scale, H hash, V eyes, O overlay, \
+        "keys: 1-7 bench, R reset, P push, B block on the head, L lightning, arrows steer, U belt, I wet rungs, K supply off, or bench 3's door locked, Tab scene, [ ] scale, H hash, V eyes, O overlay, \
          F3 panel"
             .to_owned(),
         Tone::Plain,

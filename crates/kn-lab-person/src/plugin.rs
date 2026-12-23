@@ -1,7 +1,6 @@
 //! The person lab's plugin: its bench, camera, light and panel, and the order its systems run in.
 
 use bevy::prelude::*;
-use kn_physics::BodyId;
 use kn_shell::{LabPlugin, Roll, camera};
 
 use crate::{look, panel, sim, view};
@@ -13,7 +12,7 @@ impl Plugin for PersonLabPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(LabPlugin)
             .insert_resource(sim::LabRes(sim::Lab::new()))
-            .init_resource::<Roll<BodyId>>()
+            .init_resource::<Roll<look::Thing>>()
             .init_resource::<look::Marks>()
             .add_systems(Startup, (camera::spawn, panel::spawn, kn_shell::daylight::day))
             .add_systems(FixedUpdate, (sim::step, look::show, look::mark, view::first_person).chain())

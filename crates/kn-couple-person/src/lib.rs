@@ -17,6 +17,7 @@
 //! - [`fall`]: falling braced and lying still, the fall machine fed from the bodies (§4.1, §4.2).
 //! - [`live`]: a hand on something live, drawn away from it or held shut by its current.
 //! - [`lunge`]: the body carried over one foot and up onto it: a high step's mount, the rise from the ground.
+//! - [`occupant`]: whoever sits in a cab, one block while the ride is calm and the whole body in a hard stop.
 //! - [`seat`]: sitting down onto a seat, and sitting with relaxed legs, the trunk on the backrest.
 //! - `support`: the support under the feet as it moves, its velocity and its gated acceleration (§2.2).
 //! - [`statics`]: each joint's static torque against gravity and the feet's support, fed forward to the drives.
@@ -50,6 +51,7 @@ pub mod live;
 pub mod lod;
 pub mod lunge;
 pub mod mantle;
+pub mod occupant;
 pub mod rail;
 pub mod reduced;
 pub mod rig;

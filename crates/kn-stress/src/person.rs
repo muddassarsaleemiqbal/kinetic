@@ -8,6 +8,7 @@
 //! - [`Rider`]: a worker standing on a moving [`Deck`]: a braking truck bed, a swaying crane walkway, a heaving boat.
 //! - [`Cab`]: a vehicle with its seated, belted operator steering it.
 //! - [`Driver`] and [`Climber`]: a worker sitting down and taking a wheel, and one climbing a ladder (the lab's).
+//! - [`Doorman`]: a worker opening and shutting a cab's door by its handle (the lab's).
 //! - [`PersonBench`]: the person lab's benches 1–5, built here so the lab and the forge share them.
 //! - [`bench`]: a scene measured, and its hashes on one thread and ten.
 
@@ -18,6 +19,7 @@ mod build;
 mod cab;
 mod climber;
 mod deck;
+mod doorman;
 mod driver;
 mod lane;
 mod live;
@@ -31,7 +33,9 @@ pub use budget::{PersonBudget, PersonKind};
 pub use cab::Cab;
 pub use climber::Climber;
 pub use deck::{Deck, Motion, Rider};
+pub use doorman::{Doorman, Doorway, Task};
 pub use driver::Driver;
+pub use kn_impact::Catch;
 pub use lane::{Lane, LaneKind};
 pub use live::{Guarded, Live, Shocked};
 pub use site::{Observer, Party, STEPS_PER_FRAME, Site, SiteSplit, Tally, round_trip};

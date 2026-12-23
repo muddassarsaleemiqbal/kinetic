@@ -82,6 +82,28 @@ pub(crate) fn arm_of(side: Side) -> ([Joint; 3], [Segment; 4]) {
     }
 }
 
+/// Sets the `side` arm's joint `offsets` to `reached`, each segment's rotation standing upright facing +x from `facing`.
+pub(crate) fn put_arm(
+    side: Side,
+    reached: &Reached,
+    facing: impl Fn(Segment) -> Option<DQuat>,
+    offsets: &mut [DQuat; 14],
+) {
+    let (joints, segments) = arm_of(side);
+    let rotations = [DQuat::IDENTITY, reached.arm.upper, reached.arm.lower, reached.arm.end_rotation];
+    for (k, joint) in joints.iter().enumerate() {
+        let (Some(parent), Some(p), Some(c)) =
+            (segments.get(k), rotations.get(k).copied(), rotations.get(k + 1).copied())
+        else {
+            continue;
+        };
+        let Some(spawn) = facing(*parent) else { continue };
+        if let Some(o) = offsets.get_mut(joint.index()) {
+            *o = spawn.inverse() * (p.inverse() * c) * spawn;
+        }
+    }
+}
+
 impl Person {
     /// `segment`'s rotation with the body standing upright facing +x, the pose the arms' angles are measured from: its
     /// rest where the person faces, turned back (`docs/decisions.md` §635).
@@ -212,19 +234,7 @@ impl Person {
 
     /// Sets the `side` arm's joints, and the lumbar's lean, in `posture` to `reached`.
     pub(crate) fn set_arm(&self, side: Side, reached: &Reached, posture: &mut Posture) {
-        let (joints, segments) = arm_of(side);
-        let rotations = [DQuat::IDENTITY, reached.arm.upper, reached.arm.lower, reached.arm.end_rotation];
-        for (k, joint) in joints.iter().enumerate() {
-            let (Some(parent), Some(p), Some(c)) =
-                (segments.get(k), rotations.get(k).copied(), rotations.get(k + 1).copied())
-            else {
-                continue;
-            };
-            let Some(spawn) = self.facing_x(*parent) else { continue };
-            if let Some(o) = posture.offsets.get_mut(joint.index()) {
-                *o = spawn.inverse() * (p.inverse() * c) * spawn;
-            }
-        }
+        put_arm(side, reached, |s| self.facing_x(s), &mut posture.offsets);
         if reached.lean != DQuat::IDENTITY
             && let (Some(spawn), Some(o)) =
                 (self.spawned.get(Segment::Pelvis.index()).copied(), posture.offsets.get_mut(Joint::Lumbar.index()))

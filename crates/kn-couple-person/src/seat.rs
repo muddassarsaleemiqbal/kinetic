@@ -118,7 +118,7 @@ impl Person {
         ] {
             let parent = self.spawned.get(joint.parent().index()).copied().unwrap_or(DQuat::IDENTITY);
             if let Some(o) = posture.offsets.get_mut(joint.index()) {
-                *o = parent.inverse() * DQuat::from_axis_angle(right, -share * angle) * parent;
+                *o = parent.inverse() * DQuat::from_axis_angle(right, share * angle) * parent;
             }
         }
         posture

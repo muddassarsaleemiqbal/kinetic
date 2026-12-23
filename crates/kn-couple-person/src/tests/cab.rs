@@ -103,7 +103,7 @@ fn step_to(
 /// PER-11 (a): from standing beside the cab the person draws its door open, stands off clear of it, walks up onto the
 /// cab's 0.38 m floor, turns to its front, steps back to the seat and sits, and seat, backrest and floor then carry the
 /// weight, the seat 75–85 % of it. Measured: the door drawn to 49° and swung on to its stop, 5.7 s to stand before it,
-/// 5.3 s up, 9.5 s round to the seat; 82.6 % on the seat.
+/// 5.3 s up, 9.5 s round to the seat; 86.2 % on the seat.
 #[test]
 fn per11a_into_the_cab() {
     let (mut world, mut person) = standing_on(DVec3::Y);
