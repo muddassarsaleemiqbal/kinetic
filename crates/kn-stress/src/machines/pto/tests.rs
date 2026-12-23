@@ -162,3 +162,31 @@ fn a_cam_clutch_cuts_out_and_comes_back_when_the_shaft_is_slowed() {
     });
     assert!(p.reading().rotor_rpm > 540.0 && drives, "{:?}", p.reading());
 }
+
+/// Bent 25° at the tractor, a plain joint turns the shaft 0.049 rad ahead of its stub and behind it twice a turn, and through the tube's 12.9 kN·m a radian its bolt feels hundreds of
+/// newton metres more than the baler asks; on a wide-angle joint it feels no more than it does straight.
+#[test]
+fn a_shaft_bent_in_a_turn_hammers_its_bolt_unless_its_joint_is_wide_angled() {
+    let run = |limiter: Limiter| {
+        let mut p = PtoRig::with(limiter).unwrap();
+        p.run(1.0);
+        p.toggle();
+        p.run(11.0);
+        let started = p.reading();
+        // Running, over a second.
+        let (mut least, mut most) = (f64::MAX, 0.0_f64);
+        for _ in 0..240 {
+            p.step();
+            let r = p.reading();
+            (least, most) = (least.min(r.rotor_rpm), most.max(r.rotor_rpm));
+        }
+        println!(
+            "{limiter:?}: {:.0} N·m at most, sheared {}, rotor {least:.1} to {most:.1} rpm",
+            started.bolt_peak, started.sheared
+        );
+        started
+    };
+    let (straight, bent, wide) = (run(Limiter::Bolt), run(Limiter::Bent), run(Limiter::Wide));
+    assert!(!straight.sheared && !wide.sheared && wide.bolt_peak < 1.1 * straight.bolt_peak);
+    assert!(bent.sheared || bent.bolt_peak > straight.bolt_peak + 200.0);
+}

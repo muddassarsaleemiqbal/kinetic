@@ -4652,6 +4652,7 @@ dependencies = [
  "kn-electric-machine",
  "kn-engine",
  "kn-fatigue",
+ "kn-fault",
  "kn-fire",
  "kn-flood",
  "kn-geom",

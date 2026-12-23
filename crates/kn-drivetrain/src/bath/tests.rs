@@ -58,6 +58,7 @@ fn nasa() -> Inners {
             pinion: m(0.04445),
             width: m(0.00635),
             teeth: (28.0, 1.0),
+            meets: Meets::PLAIN,
             bearings: (m(0.050), 1.0),
             span: (m(0.2), m(1.0)),
             stiffness: NewtonsPerMeter::new(1e8),

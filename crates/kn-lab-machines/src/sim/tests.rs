@@ -475,7 +475,7 @@ fn bench_fours_truck_goes_by_its_keys() {
     run(&mut lab, 1_200);
     let Rig::Air(s) = &lab.rig else { panic!("the seventh station is the compressor") };
     let r = s.reading();
-    assert!(r.engine.0 > 1_800.0 && r.breakers.0 == 8 && r.line < 6.5 && r.nut.1 > 500.0, "{r:?}");
+    assert!(r.engine.0 > 1_800.0 && r.breakers.0 == 8 && r.line < 6.5 && r.nut.holds[0] > 500.0, "{r:?}");
     let text: String = crate::panel::lines(&lab).into_iter().map(|(l, _)| l + "\n").collect();
     assert!(text.contains("8 breakers at"), "{text}");
     hydraulics(&mut lab);

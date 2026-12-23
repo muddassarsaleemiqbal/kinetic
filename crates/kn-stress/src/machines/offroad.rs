@@ -4,7 +4,8 @@
 //! - **Part-time** ([`TransferCase`]): the rear axle always, the front one locked to it on asking, and a low range of 2.64. Locked, the two
 //!   axles turn together whatever their ways are. On snow the tyres slip the difference off. On a dry road in a tight turn the front has
 //!   further to go than the rear, the shafts wind up against each other until a tyre gives, and the engine pays for it.
-//! - **Full-time**: a differential between the axles with a viscous coupling across it, which a lever can lock.
+//! - **Full-time**: a differential between the axles with a viscous coupling across it, which a lever can lock. A bevel one gives each axle half; a planetary
+//!   one gives the rear, which has more of the weight up a hill, 60 % by its teeth.
 //! - **The rear axle** has a locker. Over humps that hang one wheel at each end, an open axle's torque runs out through the wheel in the air,
 //!   both ends at once, and it takes the locker to go on.
 //!
@@ -39,6 +40,8 @@ const LOW: f64 = 2.64;
 const DOG: f64 = 1.5;
 /// The viscous coupling's drag, N·m a rad/s (estimate: some 300 N·m with one axle spinning at 10 rad/s).
 const VISCOUS: f64 = 30.0;
+/// The planetary centre differential's share to the rear.
+const REAR: f64 = 0.6;
 /// The clutch, N·m, the engine's idle, rad/s, what it stalls under, and the starter's torque, N·m, up to a speed.
 const GRIPS: f64 = 320.0;
 const IDLE: f64 = 850.0 * RPM;
@@ -93,6 +96,8 @@ pub enum Case {
     PartTime,
     /// The full-time one.
     FullTime,
+    /// A full-time one with a planetary differential: 60 % to the rear.
+    Uneven,
 }
 
 /// The hill it is to climb.
@@ -211,6 +216,10 @@ impl Offroad {
             Case::PartTime => {
                 let made = TransferCase::new(&mut line, [centre, rear, front], LOW, RadiansPerSecond::new(DOG));
                 Between::Part(line.add(made))
+            }
+            Case::Uneven => {
+                let made = Differential::planetary(&mut line, centre, (rear, front), REAR, Bias::Open);
+                Between::Full(line.add(made))
             }
             Case::FullTime => {
                 let made = Differential::new(&mut line, centre, (rear, front), Bias::Viscous { damping: VISCOUS });

@@ -53,6 +53,9 @@ pub struct SoftStarter {
     /// Each line's series reactance, Ω.
     reactance: [f64; 3],
     bypassed: bool,
+    /// Whether its bypass contactor does not close any more: its thyristors carry the motor for good.
+    #[serde(default)]
+    pub bypass_dead: bool,
     currents: [Complex; 3],
     ratio: f64,
     loss: f64,
@@ -75,6 +78,7 @@ impl SoftStarter {
             alpha: 0.0,
             reactance: [0.0; 3],
             bypassed: false,
+            bypass_dead: false,
             currents: [Complex::ZERO; 3],
             ratio: 0.0,
             loss: 0.0,
@@ -121,6 +125,11 @@ impl SoftStarter {
             self.running = false;
         }
         self.bypassed = false;
+    }
+
+    /// Blocks at once, soft stop or not: its own trip.
+    pub const fn cut(&mut self) {
+        (self.running, self.bypassed) = (false, false);
     }
 
     /// Whether its thyristors fire or its bypass is closed.
@@ -247,7 +256,7 @@ impl Element<Complex> for SoftStarter {
             }
         }
         self.alpha = self.command(worst);
-        if self.alpha >= 1.0 && self.stopping.is_none() {
+        if self.alpha >= 1.0 && self.stopping.is_none() && !self.bypass_dead {
             self.bypassed = true;
             return;
         }

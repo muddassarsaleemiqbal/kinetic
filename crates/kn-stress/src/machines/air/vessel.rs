@@ -1,9 +1,11 @@
 //! The starting bottle's shell and the line's safety valve: what stands between a regulator that sticks and a burst.
 
+use kn_corrosion::{Class, Finish, Metal, Surface};
+use kn_couple_damage::RustedFit;
 use kn_fire::burst::{Burst, FIRST_EARDRUM, Shell, WINDOWS};
 use kn_net::fluid::{Receiver, SafetyValve, Valve};
 use kn_net::{Handle, Network, Node};
-use kn_units::{CubicMeters, CubicMetersPerSecondPascal, KilogramsPerSecond, Meters, Pascals};
+use kn_units::{CubicMeters, CubicMetersPerSecondPascal, KilogramsPerSecond, Meters, Pascals, Seconds};
 
 /// The bottle's outside diameter and wall, m, and its S235's tensile strength, Pa (EN 286-1's sizes for 100 l at 11 bar).
 const SHELL: (f64, f64, f64) = (0.37, 3e-3, 360e6);
@@ -12,6 +14,10 @@ const SHELL: (f64, f64, f64) = (0.37, 3e-3, 360e6);
 const RUSTS: f64 = 0.2e-3;
 /// What the line's safety valve is set to, bar, and what it lets out, kg/s: all that the air end gives.
 const SAFETY: (f64, f64) = (10.0, 0.21);
+/// Its spindle, m across, the length of it in its guide, and its clearance there; its seat's area, m²; and how long no one tries it, s (five years).
+const SPINDLE: [f64; 3] = [8e-3, 10e-3, 50e-6];
+const SEAT: f64 = 3.1e-4;
+const UNTRIED: f64 = 5.0 * 3.156e7;
 
 /// What it shows.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -31,10 +37,20 @@ pub struct Bottled {
     pub burst: Option<([f64; 3], [f64; 2])>,
 }
 
+/// The safety valve's spindle, new.
+const fn spindle() -> RustedFit {
+    let [across, wet, play] = SPINDLE;
+    let m = Meters::new;
+    let surface = Surface::new(Metal::CarbonSteel, Finish::Bare);
+    RustedFit { across: m(across), wet: m(wet), play: m(play), surface }
+}
+
 /// The bottle's shell, the hole it leaves, and the valve.
 pub(super) struct Vessel {
     shell: Shell,
     valve: Handle<SafetyValve>,
+    line: Node,
+    spindle: RustedFit,
     hole: Handle<Valve>,
     burst: Option<Burst>,
     years: f64,
@@ -59,7 +75,7 @@ impl Vessel {
             strength: Pascals::new(strength),
             lost: Meters::new(0.0),
         };
-        Self { shell, valve, hole, burst: None, years: 0.0 }
+        Self { shell, valve, line, spindle: spindle(), hole, burst: None, years: 0.0 }
     }
 
     /// `years` more with no one draining it.
@@ -68,16 +84,29 @@ impl Vessel {
         self.shell.lost = Meters::new((RUSTS * self.years).min(self.shell.wall.value()));
     }
 
-    /// Paints the safety valve's disc onto its seat, or frees it; says whether it is stuck.
-    pub(super) fn seize(&self, net: &mut Network<f64>) -> bool {
-        net.get_mut(self.valve).is_some_and(|v| {
-            v.seized = !v.seized;
-            v.seized
-        })
+    /// Five years in which no one lifts the safety valve by its ring, its spindle rusting in the line's damp; or a new one. Says whether it is stuck now.
+    pub(super) fn seize(&mut self, net: &mut Network<f64>) -> bool {
+        if self.spindle.filled() > 0.0 {
+            self.spindle = spindle();
+        } else {
+            self.spindle.stand(Seconds::new(UNTRIED), Class::C3);
+        }
+        self.sticks(net)
+    }
+
+    /// Whether its spindle's rust holds the valve shut against the pressure over what it is set to.
+    fn sticks(&self, net: &mut Network<f64>) -> bool {
+        let over = net.potential(self.line) - Pascals::from_bar(SAFETY.0).value();
+        let stuck = self.spindle.holds().value() > SEAT * over.max(0.0);
+        if let Some(v) = net.get_mut(self.valve) {
+            v.seized = stuck;
+        }
+        stuck
     }
 
     /// After each step: whether the bottle has just burst.
     pub(super) fn step(&mut self, net: &mut Network<f64>, bottle: Handle<Receiver>) -> bool {
+        let _ = self.sticks(net);
         if self.burst.is_some() {
             return false;
         }

@@ -81,6 +81,22 @@ pub(super) fn splitter_lines(s: &Splitter) -> Vec<(String, Tone)> {
             format!("{}: its oil is at {:.0} °C and {:.0} mm²/s", s.site().name(), r.warm.0, r.warm.1),
             if r.warm.0 > 82.0 || r.warm.1 > 860.0 { Tone::Bad } else { Tone::Plain },
         ),
+        (
+            format!(
+                "pressure flange: {:.1} kN a bolt, {}",
+                r.flange.0,
+                if r.flange.1 > 0.01 { format!("SPRAYS {:.1} L/min", r.flange.1) } else { "dry".to_owned() }
+            ),
+            if r.flange.1 > 0.01 { Tone::Bad } else { Tone::Plain },
+        ),
+        (
+            format!(
+                "hose: would burst at {:.0} bar{}",
+                r.hose.0,
+                if r.burst { format!(", SPLIT, loses {:.0} L/min", r.hose.3) } else { String::new() }
+            ),
+            if r.burst { Tone::Bad } else { Tone::Plain },
+        ),
         (format!("{} logs split", r.done), Tone::Plain),
     ]
 }

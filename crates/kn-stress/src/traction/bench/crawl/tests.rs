@@ -130,3 +130,34 @@ fn a_cut_belt_snaps_when_it_is_pulled() {
     torn.step();
     assert!(!torn.reading().sides[1].snapped);
 }
+
+/// An excavator's outer track run 100 km on dry pins and on a front roller that has stuck: its chain is longer, its teeth hollowed and the roller flat, each by its law's hand figure at the
+/// tension and the load it ran with, and it goes on at its operator's pace on that much more thrust on that side.
+#[test]
+fn a_neglected_track_drags() {
+    let mut c = Crawl::new(Machine::Excavator, Lie::Loam, Move::Straight).unwrap();
+    run(&mut c, 8);
+    let before = c.reading().clone();
+    assert!(before.sides[1].drag < 1.0);
+    (0..4).for_each(|_| assert!(c.neglect(25.0)));
+    run(&mut c, 4);
+    let r = c.reading();
+    let [longer, hook, flat] = r.sides[1].worn;
+    let load: f64 = r.loads.iter().sum::<f64>() / 14.0;
+    // `a = (3 r k N s / 2 w)^⅓`: the roller's radius is 90 mm at a pitch of 190, its rails 80 wide.
+    let hand = 2.0 * f64::cbrt(1.5 * 0.09 * 1.2e-13 * load * 100e3 / 0.08);
+    println!(
+        "{longer:.4} longer, {hook:.5} m hooked, flat {flat:.4} m of {hand:.4}, {:?}\n{before:?}\n{r:?}",
+        r.sides[1].drag
+    );
+    assert!((flat / hand - 1.0).abs() < 0.15 && longer > 1e-3 && hook > 1e-4);
+    // Its roller's 0.35 of its load at its shaft's leverage, the dry joints' and the teeth's.
+    let roller = 0.35 * load * 0.37 / 0.95;
+    assert!(r.sides[1].drag > roller && r.sides[1].drag < 3.0 * roller, "{} of {roller}", r.sides[1].drag);
+    let [left, right] = [0, 1].map(|k| r.sides[k].thrust - before.sides[k].thrust);
+    assert!((r.speed / before.speed - 1.0).abs() < 0.05, "{left} {right}");
+    assert!(c.refit());
+    c.step();
+    assert!(c.reading().sides[1].drag < 1.0);
+    assert!(!Crawl::new(Machine::Tractor, Lie::Loam, Move::Straight).unwrap().neglect(1.0));
+}

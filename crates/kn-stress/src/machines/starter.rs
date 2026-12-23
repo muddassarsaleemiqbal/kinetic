@@ -26,6 +26,7 @@ use core::f64::consts::PI;
 
 use kn_couple::Search;
 use kn_couple_machines::MotorHeat;
+use kn_electric_machine::drive::heatsink::HeatSink;
 use kn_electric_machine::drive::limit::CurrentLimit;
 pub use kn_electric_machine::thermal::Status as Insulation;
 use kn_math::Complex;
@@ -35,9 +36,13 @@ use kn_units::{Amps, Henries, Kelvin, Ohms, Radians, RadiansPerSecond, Seconds, 
 
 use super::specs::OMEGA_50;
 
+mod devices;
 mod drive;
+mod earthing;
 mod model;
 use drive::Vfd;
+pub use earthing::EarthReading;
+use earthing::Earthing;
 pub use model::Model;
 use model::Rated;
 
@@ -142,6 +147,10 @@ pub struct StarterReading {
     pub insulation: Insulation,
     /// Whether its shaft is jammed.
     pub jammed: bool,
+    /// The soft starter's or the drive's devices' temperature and their heat sink's, °C.
+    pub devices: Option<(f64, f64)>,
+    /// How its supply stands to earth: `None` behind a drive, whose output has no star point.
+    pub earth: Option<EarthReading>,
 }
 
 /// What wires the motor to its supply.
@@ -164,6 +173,9 @@ pub struct MotorStart {
     motor: Handle<InductionMotor>,
     heat: MotorHeat,
     wiring: Wiring,
+    /// The heat sink of its starter's devices, if it has any.
+    sink: Option<HeatSink>,
+    earthing: Option<Earthing>,
     omega: f64,
     time: f64,
     from: Option<f64>,
@@ -183,10 +195,10 @@ impl MotorStart {
         let rated = Rated::new(model, air)?;
         let mut net = Network::<Complex>::default();
         let mut node = || net.node(Domain::Electric);
-        let lines = [node(), node(), node()];
+        let (lines, point) = ([node(), node(), node()], node());
         let [l1, l2, l3] = lines;
         let source = Source::balanced(
-            [l1, l2, l3, Node::REFERENCE],
+            [l1, l2, l3, if method == Method::Drive { Node::REFERENCE } else { point }],
             Volts::new(PHASE),
             0.0,
             Ohms::new(1e-6),
@@ -235,6 +247,7 @@ impl MotorStart {
         };
         let [a, b, c] = net.get(motor).map_or([Node::REFERENCE; 3], InductionMotor::starts);
         let burns = net.add(Fault::new([a, b, c, Node::REFERENCE]).through(rated.burnt()));
+        let earthing = (method != Method::Drive).then(|| Earthing::new(&mut net, point, lines, [a, b, c]));
         let heat = MotorHeat::new(rated.heat.clone(), motor, Some(burns));
         let reading = StarterReading {
             time: 0.0,
@@ -255,9 +268,27 @@ impl MotorStart {
             frame: AIR,
             insulation: Insulation::Normal,
             jammed: false,
+            devices: None,
+            earth: None,
         };
-        let (omega, time) = (0.0, 0.0);
-        Some(Self { method, model, rated, net, source, supply, motor, heat, wiring, omega, time, from: None, reading })
+        let sink = devices::sink(&wiring);
+        Some(Self {
+            method,
+            model,
+            rated,
+            net,
+            source,
+            supply,
+            motor,
+            heat,
+            wiring,
+            sink,
+            earthing,
+            omega: 0.0,
+            time: 0.0,
+            from: None,
+            reading,
+        })
     }
 
     /// Which motor it starts.
@@ -287,6 +318,10 @@ impl MotorStart {
     /// Starts it (nothing once started, or burnt out, its fuses blown).
     pub fn start(&mut self) {
         if self.from.is_some() || self.reading.run == Run::Burnt {
+            return;
+        }
+        // Its devices must have cooled first.
+        if self.sink.as_mut().is_some_and(|s| !s.reset()) {
             return;
         }
         self.from = Some(self.time);
@@ -423,6 +458,16 @@ impl MotorStart {
         }
     }
 
+    /// Lifts its supply's star point off earth, or joins it again; and says whether it is earthed. `None` behind a drive.
+    pub fn earth(&mut self) -> Option<bool> {
+        Some(self.earthing.as_ref()?.switch(&mut self.net))
+    }
+
+    /// One more phase of the motor's cable chafes through to its frame, or, with two through, it has a new cable; and says how many touch. `None` behind a drive.
+    pub fn chafe(&mut self) -> Option<u32> {
+        Some(self.earthing.as_ref()?.chafe(&mut self.net))
+    }
+
     /// One 240 Hz step.
     pub fn step(&mut self) {
         let hertz = self.drive_output();
@@ -450,7 +495,20 @@ impl MotorStart {
         // A step of the short, and the fuses before the contactor clear it, or the drive's own earth fault trip does.
         let shorted = self.reading.run == Run::Burnt && self.from.is_some();
         self.read(hertz);
-        if shorted {
+        let hot = self.heat_devices() && self.from.is_some();
+        if hot {
+            self.reading.run = Run::Tripped;
+            if let Wiring::Soft(s) = self.wiring
+                && let Some(s) = self.net.get_mut(s)
+            {
+                s.cut();
+            }
+        }
+        let earthed = self.earthing.as_ref().is_some_and(|e| e.releases(&self.net, self.rated.amps));
+        if earthed && self.from.is_some() {
+            self.reading.run = Run::Tripped;
+        }
+        if shorted || hot || earthed {
             self.from = None;
             if let Some(k) = self.supply.and_then(|k| self.net.get_mut(k)) {
                 k.open();
@@ -502,7 +560,7 @@ impl MotorStart {
             None => motor.map_or(0.0, |m| m.currents().iter().fold(0.0_f64, |a, i| a.max(i.value()))),
         };
         let (line, line_amps) = match &mut self.wiring {
-            Wiring::Drive(d) => d.feed(power),
+            Wiring::Drive(d) => d.feed(power, devices::lost(&self.rated, amps)),
             _ => (power, amps),
         };
         let r = &mut self.reading;
@@ -520,6 +578,7 @@ impl MotorStart {
         if self.from.is_some() {
             r.peak = r.peak.max(amps);
         }
+        r.earth = self.earthing.as_ref().map(|e| e.reading(&self.net));
         let heat = self.heat.heat();
         (r.winding, r.frame) = (heat.winding().to_celsius(), heat.frame().to_celsius());
         r.insulation = heat.status();

@@ -30,7 +30,7 @@ use kn_net_core::{Branch, Ctx, Element, Node, PortKind};
 
 mod brushes;
 
-use brushes::Wear;
+pub(crate) use brushes::Wear;
 
 /// Annealed copper's resistance coefficient at 20 °C, 1/K (IEC 60028).
 const COPPER: f64 = 0.003_93;

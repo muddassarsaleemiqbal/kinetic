@@ -101,6 +101,10 @@ pub(crate) fn lines(crane: &Lifter) -> Vec<(String, bool)> {
             },
             r.ring.3,
         ),
+        (
+            format!("rope: {:.1} kN on the winch's side of the head's sheave, {:.1} on the load's", r.rope.0, r.rope.1),
+            false,
+        ),
         ("held: arrows slew and boom up or down  [ ] boom in or out  - = hoist down or up".to_owned(), false),
         (
             "L limiter's key  V wind  P other load  O the magnet  W 10,000 turns on its slewing ring  Tab the forklift  R again  1-7 benches  F3 panel"

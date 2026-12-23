@@ -1,5 +1,5 @@
-//! What a synchromesh box's gears and rings stand (`machines-drivetrain.md` §4.1): each gear's teeth in bending, the
-//! clash of a sleeve driven home out of step, and the rings' linings.
+//! What a synchromesh box's gears and rings stand (`machines-drivetrain.md` §4.1): each gear's teeth in bending and
+//! the pits in their faces, the clash of a sleeve driven home out of step, and the rings' linings.
 //!
 //! A sleeve pushed past its blocker ring meets its gear at `Δω`: the input side's inertia `J` winds up the shafts between
 //! it and the vehicle, of stiffness `k`, to `T = Δω √(k J)` before it is turned to the gear's speed (its kinetic energy
@@ -10,7 +10,7 @@
 
 use kn_units::{Joules, KilogramMetersSquared, NewtonMeters, NewtonMetersPerRadian, RadiansPerSecond};
 
-use super::tooth::Tooth;
+use super::tooth::{PITTED, Tooth};
 
 /// A gear's weaker pinion and what turns it.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -42,13 +42,16 @@ pub(super) struct Condition {
     make: BoxStrength,
     /// The share of each gear's teeth's life gone; a tooth is off at 1.
     spent: Vec<f64>,
+    /// The share of each gear's faces that is pits.
+    #[serde(default)]
+    pitted: Vec<f64>,
     /// Each ring's slip work, J.
     rubbed: Vec<f64>,
 }
 
 impl Condition {
     pub(super) fn new(make: BoxStrength, gears: usize) -> Self {
-        Self { make, spent: vec![0.0; gears], rubbed: vec![0.0; gears] }
+        Self { make, spent: vec![0.0; gears], pitted: vec![0.0; gears], rubbed: vec![0.0; gears] }
     }
 
     /// The box's input torque that snaps gear `g`'s teeth, if it has any.
@@ -58,7 +61,13 @@ impl Condition {
     }
 
     fn teeth(&self, g: usize) -> Option<GearTeeth> {
-        self.make.gears.get(g).copied().flatten()
+        let new = self.make.gears.get(g).copied().flatten()?;
+        Some(GearTeeth { tooth: new.tooth.worn(self.pitted(g)), ..new })
+    }
+
+    /// The share of gear `g`'s faces that is pits.
+    pub(super) fn pitted(&self, g: usize) -> f64 {
+        self.pitted.get(g).copied().unwrap_or(0.0)
     }
 
     /// The share of gear `g`'s life gone.
@@ -74,9 +83,13 @@ impl Condition {
     /// Loads gear `g`'s teeth `loads` times with `torque` N·m on the box's input.
     pub(super) fn load(&mut self, g: usize, torque: f64, loads: f64) {
         let Some(teeth) = self.teeth(g) else { return };
-        let share = loads * teeth.tooth.spends(NewtonMeters::new(torque * teeth.step));
+        let on = NewtonMeters::new(torque * teeth.step);
+        let (share, pits) = (loads * teeth.tooth.spends(on), PITTED * loads * teeth.tooth.pits(on));
         if let Some(s) = self.spent.get_mut(g) {
             *s = (*s + share).min(1.0);
+        }
+        if let Some(p) = self.pitted.get_mut(g) {
+            *p = (*p + pits).min(1.0);
         }
     }
 
@@ -115,6 +128,7 @@ impl Condition {
     /// New gears and rings.
     pub(super) fn renew(&mut self) {
         self.spent.fill(0.0);
+        self.pitted.fill(0.0);
         self.rubbed.fill(0.0);
     }
 }

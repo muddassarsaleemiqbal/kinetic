@@ -33,3 +33,22 @@ fn the_worn_one_of_each_pair_gives_out() {
     let r = run(&mut new, 1);
     assert!(r.rams[1].0 > 897.0 && !r.wheels[1].2 && !r.bars[1].2, "{r:?}");
 }
+
+/// Both jacks go up on the bottle's oil. The thin rod, 28 mm of 500 MPa steel, stands two tonnes to 0.997 m out (curve c on
+/// its stepped column's critical load, found outside the engine) and folds there; its load comes down on it, and the sound jack goes on to its stop.
+#[test]
+fn a_jack_with_a_thin_rod_folds_a_metre_out() {
+    let mut yard = WornYard::new(false).unwrap();
+    let mut folded = None;
+    for _ in 0..60 * 60 {
+        yard.frame();
+        let r = yard.reading();
+        if r.jacks[1].1 && folded.is_none() {
+            folded = Some(r.jacks[1].0);
+        }
+    }
+    let r = yard.reading();
+    println!("folded {folded:?} mm out, {:?}", r.jacks);
+    assert!(folded.is_some_and(|f| (f / 997.0 - 1.0).abs() < 0.02), "{folded:?}");
+    assert!(r.jacks[1].0 < 20.0 && r.jacks[0].0 > 1_390.0 && !r.jacks[0].1, "{r:?}");
+}

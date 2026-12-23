@@ -2,7 +2,7 @@
 //! an all-speed governor drives `kn-couple-machines`' DT-04 18F/6R powershift on a stand; its output turns a 13 kg·m²
 //! inertia against a dyno's absorbing torque, the tractor's drawbar load at the box's output (`docs/decisions.md`
 //! §211's estimates). A group step under load is the box's own clutch-to-clutch shift (§208), the engine's torque fed
-//! to its controller each step ([`super::unit`]). On ground through tyres it waits for plan 1.14.
+//! to its controller each step ([`super::unit`]). The left of its two final drives stands on the output with its own oil ([`FinalReading`]). On ground through tyres it waits for plan 1.14.
 
 use core::f64::consts::PI;
 
@@ -11,6 +11,12 @@ use kn_drivetrain::gearbox::{Powershift, PowershiftSpec};
 use kn_units::{KilogramMetersSquared, Meters, NewtonMeters, Newtons, PascalSeconds, Seconds, SquareMeters};
 
 use super::stand::Stand;
+mod finals;
+
+pub use finals::FinalReading;
+
+use finals::FinalDrive;
+
 use super::unit::{TransmissionReading, Unit, UnitSpec};
 
 const DT: f64 = 1.0 / 240.0;
@@ -83,12 +89,15 @@ pub struct TractorReading {
     pub taken: f64,
     /// The transmission: its oil, and the loader's converter.
     pub transmission: Option<TransmissionReading>,
+    /// Its left final drive.
+    pub finals: FinalReading,
 }
 
 /// The powershift dyno.
 pub struct Tractor {
     stand: Stand,
     unit: Unit,
+    finals: FinalDrive,
     time: f64,
     reading: TractorReading,
 }
@@ -111,7 +120,9 @@ impl Tractor {
     fn on(spec: UnitSpec) -> Option<Self> {
         let mut stand = Stand::new(DT)?;
         let unit = Unit::new(&mut stand, spec)?;
-        Some(Self { stand, unit, time: 0.0, reading: TractorReading::default() })
+        let (_, output) = unit.ends();
+        let finals = FinalDrive::new(&mut stand, output)?;
+        Some(Self { stand, unit, finals, time: 0.0, reading: TractorReading::default() })
     }
 
     /// The step, s.
@@ -168,14 +179,26 @@ impl Tractor {
         self.unit.warm(celsius);
     }
 
+    /// Tears its left final drive's axle seal, or fits a new one; and says whether it is torn.
+    pub fn tear_seal(&mut self) -> bool {
+        self.finals.tear(&mut self.stand)
+    }
+
+    /// Lets the oil out of its left final drive by its drain plug, or puts it right; and says whether the plug is out.
+    pub fn unplug(&mut self) -> bool {
+        self.finals.unplug(&mut self.stand)
+    }
+
     /// One 240 Hz step.
     pub fn step(&mut self) {
+        self.finals.settle(&mut self.stand, self.reading.output_torque);
         self.unit.drive(&mut self.stand, DT);
         self.stand.step();
         self.time += DT;
         let (crank, output) = self.unit.ends();
         let (_, w_out) = self.stand.motion(output);
         let (_, w_eng) = self.stand.motion(crank);
+        self.finals.step(&mut self.stand, w_out, DT);
         let b = self.unit.gearbox(&self.stand);
         let [_, g, r] = b.map_or([0, 0, 0], Powershift::gear);
         let engine = self.unit.engine();
@@ -193,6 +216,7 @@ impl Tractor {
             rack: engine.rack,
             taken: b.map_or(0.0, Powershift::taken),
             transmission: self.unit.transmission(&self.stand),
+            finals: self.finals.reading(&self.stand),
         };
     }
 

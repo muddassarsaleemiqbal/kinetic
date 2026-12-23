@@ -4,26 +4,35 @@
 //! - **The rings** drop two or three tenths of a volt between them. Dirt on them puts the lamp out at the same places every turn, and the jack stops there.
 //! - **The plug** under the turntable, pushed not quite home, stays in on a good road and walks out of its socket on a bad one: the light goes, first
 //!   now and then and then for good.
+//! - **The lamp's relay** closes on a cold filament's rush of five times what the lamp burns, and each closing and opening takes a little of its contacts ([`RelayWear`]). One rated
+//!   for the lamp and no more welds at the first, and the lamp won't go out by its switch.
+//! - **A blown fuse** says so to a look, and a spare goes in ([`FuseSlot`]).
 //! - **The jack** holds the light's weight on its screw with no power. Its limit switches stop it at its ends; without them its motor stalls there and blows
 //!   its fuse, or cooks behind too big a one. Frozen in, a weak battery does not tear it out.
 
 use core::f64::consts::{PI, TAU};
 
+use kn_couple_damage::{FuseSlot, RelayWear};
 use kn_couple_machines::MotorHeat;
 use kn_drivetrain::screw::{Jack, Screw};
 use kn_electric_machine::thermal::{Bodies, Cooling, InsulationClass, MachineHeat};
-use kn_net::dc::{Battery, DcMachine, Fuse, Lamp, Plug, PlugSpec, SlipRing, Switch};
+use kn_fault::{Inspect, Service};
+use kn_net::dc::{Battery, DcMachine, Fuse, Lamp, Plug, PlugSpec, Relay, SlipRing, Switch};
 use kn_net::{Domain, Handle, Network, Node, PortDrive, PortMotion};
 use kn_units::{
     Amps, Coulombs, Henries, JoulesPerKelvin, Kelvin, KilogramMetersSquared, Meters, MetersPerSecondSquared,
     NewtonMeters, Newtons, Ohms, Radians, RadiansPerSecond, Seconds, VoltSecondsPerRadian, Volts, Watts,
     WattsPerKelvin,
 };
+use kn_wear::{Contact, Load};
 
 const DT: f64 = 1.0 / 240.0;
 /// The lamp's power, W, on the lorry's 24 V; and the fuses of the whole and of the jack, A.
 const LAMP: f64 = 250.0;
 const FUSES: (f64, f64) = (40.0, 15.0);
+/// The lamp's relay, by what its contacts are rated for, A: its own, and one too small for a cold filament's rush; and the resistor that gives its 12 V coil half of the bus, Ω.
+const RELAYS: [f64; 2] = [40.0, 10.0];
+const HALVES: f64 = 85.0;
 /// A ring's drop, V, the current that comes in at, A, how much of a turn its brush covers, and the turning that wears it out, rad: some 300,000 turns.
 const RING: (f64, f64, f64, f64) = (0.12, 5.0, 0.05, 2e6);
 /// The jack's gear and that's efficiency, its rod's stroke, m, its motor's inertia, kg·m², and its seals' drag, N·m.
@@ -49,6 +58,8 @@ pub struct SearchlightReading {
     pub time: f64,
     /// The lamp's power, W, and its glow, a share of its rated.
     pub lamp: (f64, f64),
+    /// The lamp's relay: whether it is told to close, whether its contacts have welded, how much of their life is gone, and what they drop, V.
+    pub relay: (bool, bool, f64, f64),
     /// The turntable's angle, °, and speed, r/min.
     pub table: (f64, f64),
     /// The rings: what the two drop, V, how much of them is dirty, and how many times they have lost their brushes.
@@ -61,6 +72,8 @@ pub struct SearchlightReading {
     pub motor: (f64, f64, f64),
     /// Whether each fuse has blown: the whole's and the jack's.
     pub fuses: [bool; 2],
+    /// What a look at them finds, in plain words.
+    pub found: Option<&'static str>,
     /// The bond the rod is frozen in by, N.
     pub ice: f64,
     /// Whether every step's network has settled.
@@ -73,6 +86,11 @@ struct Parts {
     plug: Handle<Plug>,
     fuses: [Handle<Fuse>; 2],
     lamp: Handle<Lamp>,
+    /// What tells the lamp's relay to close, the relay's terminals, and its contacts.
+    told: Handle<Switch>,
+    pins: [Node; 4],
+    relay: Handle<Relay>,
+    wear: RelayWear,
     /// The jack's bridge: out by the first pair, in by the second.
     bridge: [Handle<Switch>; 4],
     motor: Handle<DcMachine>,
@@ -97,7 +115,7 @@ pub struct Searchlight {
 
 fn wire(net: &mut Network<f64>) -> Parts {
     let t = Node::REFERENCE;
-    let [post, fused, ring, up, live, back, tool, a, b] = [(); 9].map(|()| net.node(Domain::Electric));
+    let [post, fused, ring, up, live, back, tool, a, b, fed, coil, lit] = [(); 12].map(|()| net.node(Domain::Electric));
     net.add(Battery::lead_acid(post, t, 12, Ohms::new(0.012), Coulombs::from_amp_hours(110.0)));
     let whole = net.add(Fuse::blade(post, fused, Amps::new(FUSES.0)));
     let (drop, comes, width, life) = RING;
@@ -105,12 +123,20 @@ fn wire(net: &mut Network<f64>) -> Parts {
     let plug = net.add(Plug::new([fused, ring], PlugSpec::LOOM, Ohms::new(0.004)));
     let rings = [net.add(brush([ring, up])), net.add(brush([back, t]))];
     net.add(kn_net::dc::Resistor::new(up, live, Ohms::new(0.01)));
-    let lamp = net.add(Lamp::new(live, back, Volts::new(24.0), Watts::new(LAMP)));
+    let told = net.add(Switch::new(live, fed));
+    net.add(kn_net::dc::Resistor::new(fed, coil, Ohms::new(HALVES)));
+    let pins = [coil, back, live, lit];
+    let relay = net.add(Relay::automotive(pins));
+    if let Some(s) = net.get_mut(told) {
+        s.closed = true;
+    }
+    let wear = RelayWear::new(Contact::relay(Amps::new(RELAYS[0])), Load::Resistive, relay);
+    let lamp = net.add(Lamp::new(lit, back, Volts::new(24.0), Watts::new(LAMP)));
     let own = net.add(Fuse::blade(live, tool, Amps::new(FUSES.1)));
     let bridge = [(tool, a), (b, back), (tool, b), (a, back)].map(|(from, to)| net.add(Switch::new(from, to)));
     let k = VoltSecondsPerRadian::new(0.065);
     let motor = net.add(DcMachine::permanent(a, b, k, Ohms::new(0.45), Henries::new(4e-4)));
-    Parts { rings, plug, fuses: [whole, own], lamp, bridge, motor }
+    Parts { rings, plug, fuses: [whole, own], lamp, told, pins, relay, wear, bridge, motor }
 }
 
 /// The jack's motor's heat: 0.6 kg with no fan (estimates of its class, rated for a quarter of the time).
@@ -247,11 +273,48 @@ impl Searchlight {
         self.jack.freeze(Newtons::new(ICE));
     }
 
+    /// Tells the lamp's relay to close, or to open; and says which.
+    pub fn switch(&mut self) -> bool {
+        self.net.get_mut(self.parts.told).is_some_and(|s| {
+            s.closed = !s.closed;
+            s.closed
+        })
+    }
+
+    /// Puts a new relay in for its lamp: one too small for the lamp's cold filament, or its own again; says whether it is the small one.
+    pub fn swap_relay(&mut self) -> bool {
+        let [own, small] = RELAYS;
+        let to = if self.parts.wear.contact.rating.value() > small { small } else { own };
+        self.parts.wear = RelayWear::new(Contact::relay(Amps::new(to)), Load::Resistive, self.parts.relay);
+        if let Some(r) = self.net.get_mut(self.parts.relay) {
+            *r = Relay::automotive(self.parts.pins);
+        }
+        to < own
+    }
+
+    /// Its lamp switched on and off `nights` more, each onto a cold filament's rush of `rush` A.
+    pub fn nights(&mut self, nights: u32, rush: f64) {
+        for _ in 0..nights {
+            let _ = self.parts.wear.contact.close(Amps::new(rush), Load::Resistive);
+        }
+    }
+
+    /// What a look at its fuses finds, in plain words.
+    fn look(&mut self) -> Option<&'static str> {
+        let mut found = Vec::new();
+        for f in self.parts.fuses {
+            if let Some(f) = self.net.get_mut(f) {
+                FuseSlot(f).faults(&mut found);
+            }
+        }
+        found.first().map(|f| f.plain)
+    }
+
     /// New fuses, and the plug home.
     pub fn mend(&mut self) {
         for f in self.parts.fuses {
             if let Some(f) = self.net.get_mut(f) {
-                f.replace();
+                FuseSlot(f).service();
             }
         }
         if let Some(p) = self.net.get_mut(self.parts.plug) {
@@ -302,6 +365,7 @@ impl Searchlight {
         }
         self.net.set_motion(self.parts.motor, turning(self.jack.turns()));
         self.net.commit();
+        let _ = self.parts.wear.sample(&mut self.net);
         self.heat.step(&mut self.net, dt);
         self.reading.settled &= settled;
         self.reading.time += DT;
@@ -312,6 +376,11 @@ impl Searchlight {
         let net = &self.net;
         let r = &mut self.reading;
         r.lamp = net.get(self.parts.lamp).map_or((0.0, 0.0), |l| (l.power().value(), l.glow()));
+        r.relay = net.get(self.parts.relay).map_or_else(Default::default, |k| {
+            let told = net.get(self.parts.told).is_some_and(|s| s.closed);
+            let drop = k.contact_current().value() * k.contact().value();
+            (told, k.welded(), self.parts.wear.contact.eroded(), drop)
+        });
         r.table = (self.angle.to_degrees(), TURNS.get(self.turns).copied().unwrap_or(0.0));
         let rings = self.parts.rings.map(|h| net.get(h));
         let drop =
@@ -332,6 +401,8 @@ impl Searchlight {
         r.motor = (amps, self.jack.turns().value() * 30.0 / PI, self.heat.heat().winding().to_celsius());
         r.fuses = self.parts.fuses.map(|f| net.get(f).is_some_and(Fuse::blown));
         r.ice = self.jack.frozen().value();
+        let blown = r.fuses.contains(&true);
+        self.reading.found = if blown { self.look() } else { None };
     }
 
     /// Runs `seconds` more.

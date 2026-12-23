@@ -5,6 +5,7 @@
 //!   turns slower on the same current instead of pulling out, and gives it back as the current falls.
 //! - **The hard limit.** A step of load outruns that, and its transistors stand no more than twice the rating: past it
 //!   the voltage goes down at once.
+//! - **Hot devices.** Its rating goes down with what they are allowed (`heatsink`), and it trips with them.
 //! - **The overload trip.** Its count of the current warms and cools as the motor does, `τ θ' = (I / I_r)² − θ`, and
 //!   trips at the heat of 1.15 times the rating held for good. From rated running, 1.5 times trips in 60 s.
 
@@ -33,13 +34,27 @@ pub struct CurrentLimit {
     share: f64,
     heat: f64,
     tripped: bool,
+    /// The share of its limits its devices' heat leaves it.
+    #[serde(default = "whole")]
+    allowed: f64,
+}
+
+/// All of them.
+const fn whole() -> f64 {
+    1.0
 }
 
 impl CurrentLimit {
     /// A drive rated at `rated`, cold.
     #[must_use]
     pub const fn new(rated: Amps) -> Self {
-        Self { rated, guards: true, taken: 0.0, share: 1.0, heat: 0.0, tripped: false }
+        Self { rated, guards: true, taken: 0.0, share: 1.0, heat: 0.0, tripped: false, allowed: 1.0 }
+    }
+
+    /// Has its limits be the share `allowed` of what they were: none at all trips it.
+    pub const fn allow(&mut self, allowed: f64) {
+        self.allowed = allowed.clamp(0.0, 1.0);
+        self.tripped |= self.allowed <= 0.0;
     }
 
     /// The frequency to put out for `set`, no lower than `least`, and the share of its law's voltage, the motor having
@@ -52,10 +67,10 @@ impl CurrentLimit {
             return (least, 0.0);
         }
         let room = kn_math::det::max(set.value() - least.value(), 0.0);
-        let by = kn_math::det::max((i - HOLDS) * FOLDS, -GIVES) * h;
+        let by = kn_math::det::max((i - HOLDS * self.allowed) * FOLDS, -GIVES) * h;
         self.taken = kn_math::det::clamp(self.taken + by, 0.0, room);
         // Current goes nearly as the voltage: down at once, back up over some steps.
-        let wants = if i > 0.0 { kn_math::det::min(self.share * HARD / i, 1.0) } else { 1.0 };
+        let wants = if i > 0.0 { kn_math::det::min(self.share * HARD * self.allowed / i, 1.0) } else { 1.0 };
         self.share = if wants < self.share { wants } else { self.share + 0.1 * (wants - self.share) };
         (Hertz::new(set.value() - self.taken), self.share)
     }

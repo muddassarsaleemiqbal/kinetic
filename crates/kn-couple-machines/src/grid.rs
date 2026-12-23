@@ -21,7 +21,7 @@ use kn_electric_machine::synchronous::machine::{forward, phase};
 use kn_math::Complex;
 use kn_net_core::{Handle, Network, Node, Norton, NortonEquivalent};
 use kn_storage::pack::Pack;
-use kn_units::{Amps, Seconds, Volts};
+use kn_units::{Amps, Ohms, Seconds, Volts};
 
 /// A pack on a DC network between two nodes.
 #[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
@@ -54,8 +54,12 @@ impl PackLink {
 
     /// Before the network's step: stamps the pack's Thevenin line over `dt`, or nothing while it is open.
     pub fn before(&self, net: &mut Network<f64>, pack: &Pack, dt: Seconds) {
-        let equivalent = pack
-            .companion(dt)
+        self.stamp(net, pack.companion(dt));
+    }
+
+    /// Before the network's step: stamps any store's Thevenin line there in a pack's place, a string of supercapacitors' for one, or nothing.
+    pub fn stamp(&self, net: &mut Network<f64>, line: Option<(Volts, Ohms)>) {
+        let equivalent = line
             .and_then(|(e, r)| NortonEquivalent::thevenin(e.value(), r.value()))
             .unwrap_or_else(|| NortonEquivalent::open(2));
         if let Some(n) = net.get_mut(self.handle) {
@@ -66,14 +70,20 @@ impl PackLink {
     /// After the network's step: advances the pack over `dt` with the current the network gave it.
     pub fn after(&self, net: &Network<f64>, pack: &mut Pack, dt: Seconds) -> PackReading {
         let element = net.get(self.handle);
-        let current = element.and_then(|n| n.currents().first().copied()).unwrap_or(0.0);
-        let current = if current.is_finite() { current } else { 0.0 };
+        let current = self.current(net);
         let network = element.map_or(0.0, |n| {
             let v = n.potentials();
             v.first().copied().unwrap_or(0.0) - v.get(1).copied().unwrap_or(0.0)
         });
-        let voltage = pack.advance(Amps::new(current), dt);
-        PackReading { current: Amps::new(current), voltage, network: Volts::new(network) }
+        let voltage = pack.advance(current, dt);
+        PackReading { current, voltage, network: Volts::new(network) }
+    }
+
+    /// The current out of its positive terminal over the last step.
+    #[must_use]
+    pub fn current(&self, net: &Network<f64>) -> Amps {
+        let current = net.get(self.handle).and_then(|n| n.currents().first().copied()).unwrap_or(0.0);
+        Amps::new(if current.is_finite() { current } else { 0.0 })
     }
 }
 

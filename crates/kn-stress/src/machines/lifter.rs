@@ -5,6 +5,9 @@
 //! Four levers slew, luff, telescope and hoist it. Its limiter ([`Limiter`]) works its load chart out from its own weights and steel, feels its load in the
 //! moment that its luffing rams hold, and stops what makes things worse past the rated load. With its key turned the crane goes over. A switch at the head stops the hook before it is drawn into it.
 //!
+//! The sheave at its head is a wheel of its own that the rope turns, and bending over it costs the rope 2 % of its pull ([`SheaveLoss`]): the winch hoists with
+//! that much more than the load and lowers with that much less.
+//!
 //! For scrap and plate it hangs a [`magnet`](MagnetReading) on its hook, which holds its load by its pull alone and drops it a second or so after its current goes.
 //!
 //! The wind pushes its load and its boom. A steel block hardly feels it; a wall panel of the same weight has five times less wind in its chart.
@@ -13,7 +16,7 @@
 
 pub use kn_couple_machines::Ruled;
 use kn_couple_machines::{Asks, Limiter, Rating, Stance};
-use kn_couple_rigging::choker;
+use kn_couple_rigging::{SheaveLoss, choker, sheave::ROLLING};
 use kn_math::{DQuat, DVec3};
 use kn_physics::{
     Anchor, BodyDesc, BodyId, Drum, ExternalKind, ExternalRowId, Grip, JointDesc, JointId, JointKind, JointMotion,
@@ -45,7 +48,9 @@ const COUNTER: (DVec3, f64, DVec3) = (DVec3::new(0.9, 1.2, 2.4), 9_000.0, DVec3:
 /// The boom's foot pin, its base section and the one that slides out of it: size, m, and mass, kg.
 const FOOT: DVec3 = DVec3::new(-1.0, 3.0, 0.0);
 const BASE: (DVec3, f64) = (DVec3::new(11.0, 0.75, 0.55), 4_200.0);
-const INNER: (DVec3, f64) = (DVec3::new(11.0, 0.6, 0.45), 2_800.0);
+const INNER: (DVec3, f64) = (DVec3::new(11.0, 0.6, 0.45), 2_700.0);
+/// The head sheave's width, m, and mass, kg.
+const WHEEL: (f64, f64) = (0.08, 100.0);
 const OUT: f64 = 9.0;
 /// The moment its root may carry: 5.7 × 10⁻³ m³ of box, 10 mm thick, at two thirds of S690's yield.
 const ROOT: f64 = 2.6e6;
@@ -159,6 +164,8 @@ pub struct LifterReading {
     pub wind: (f64, f64),
     /// How far the load hangs from under the head, m.
     pub swing: f64,
+    /// What the rope pulls on its winch's side of the head and on its load's, kN.
+    pub rope: (f64, f64),
     /// How many of its pads have left the ground, and how far it leans, degrees.
     pub stands: (usize, f64),
     /// A choked sling: how far from the load's middle it lies, m, whether it is creeping, and whether it has come
@@ -188,6 +195,7 @@ pub struct Lifter {
     through: f64,
     magnet: Option<Magnet>,
     rope: RopeId,
+    sheave: SheaveLoss,
     /// The slewing, luffing, telescoping and hoisting drives.
     drives: [ExternalRowId; 4],
     rates: [f64; 4],
@@ -228,10 +236,10 @@ fn steel() -> f64 {
     0.58 * core::f64::consts::FRAC_PI_4 * ROPE * ROPE
 }
 
-/// The rope from `drum` over the sheave at the head of `boom` down to `load`, fast `top` over its middle, tight with its `mass`.
+/// The rope from `drum` over the head's `wheel` down to `load`, fast `top` over its middle, tight with its `mass`.
 fn reeve(
     world: &mut World,
-    (drum, boom, load): (BodyId, BodyId, BodyId),
+    (drum, wheel, load): (BodyId, BodyId, BodyId),
     (top, aside): (f64, f64),
     mass: f64,
 ) -> Option<RopeId> {
@@ -244,17 +252,17 @@ fn reeve(
         sense: Sense::Negative,
     };
     let sheave = Sheave {
-        centre: DVec3::X * (0.5 * INNER.0.x),
-        axis: DVec3::Z,
+        centre: DVec3::ZERO,
+        axis: DVec3::X,
         radius: Meters::new(HEAD + 0.5 * ROPE),
         sense: Sense::Negative,
-        grip: Grip::Slides { friction: 0.006 },
+        grip: Grip::Turns,
         turns: 0,
     };
     world
         .add_rope(&RopeDesc {
             start: (drum, Anchor::Drum(wound)),
-            sheaves: vec![(boom, sheave)],
+            sheaves: vec![(wheel, sheave)],
             end: (load, DVec3::new(aside, top, 0.0)),
             diameter: Meters::new(ROPE),
             mass: KilogramsPerMeter::new(steel() * Material::STEEL.density.value()),
@@ -296,6 +304,8 @@ impl Lifter {
         let barrel = Shape::Cylinder { half_length: Meters::new(0.5 * DRUM.1), radius: Meters::new(DRUM.0) };
         let drum = part(&mut world, barrel, 600.0, WINCH, across)?;
         let head = inner_at + along * (0.5 * INNER.0.x);
+        let rim = Shape::Cylinder { half_length: Meters::new(0.5 * WHEEL.0), radius: Meters::new(HEAD) };
+        let wheel = part(&mut world, rim, WHEEL.1, head, across)?;
         let (size, mass, _) = hung.make();
         let hook = head + DVec3::new(HEAD + 0.5 * ROPE, -HANGS, 0.0);
         let load = part(&mut world, Shape::cuboid(size), mass, hook - DVec3::Y * (0.5 * size.y), still)?;
@@ -308,19 +318,22 @@ impl Lifter {
         } else {
             None
         };
-        let own = [carrier, house, counter, base, inner, drum];
+        let own = [carrier, house, counter, base, inner, drum, wheel];
         for (n, a) in own.iter().enumerate() {
             for b in own.iter().skip(n + 1).chain(&pads) {
                 world.ignore_contacts(*a, *b);
             }
         }
         world.ignore_contacts(inner, load);
+        world.ignore_contacts(wheel, load);
         let slews = joint(&mut world, (carrier, house), hinge, DVec3::Y * 1.75, DVec3::Y)?;
         let luffs = joint(&mut world, (house, base), hinge, FOOT, DVec3::Z)?;
         let travel = JointKind::Slider { limits: Some([Meters::new(0.0), Meters::new(OUT)]) };
         let slides = joint(&mut world, (base, inner), travel, inner_at, along)?;
         let winds = joint(&mut world, (house, drum), hinge, WINCH, DVec3::Z)?;
-        let rope = reeve(&mut world, (drum, inner, load), (0.5 * size.y, hung.choked()), mass)?;
+        let turns = joint(&mut world, (inner, wheel), hinge, head, DVec3::Z)?;
+        let rope = reeve(&mut world, (drum, wheel, load), (0.5 * size.y, hung.choked()), mass)?;
+        let sheave = SheaveLoss::new(rope, 0, turns, Meters::new(HEAD + 0.5 * ROPE), ROLLING);
         let mut drive = |joint: JointId, (_, cap): (f64, f64)| {
             let side = RowSide::Joint { joint, j: DVec3::X };
             world.add_external_row(&[side], ExternalKind::Bounded { cap, slope: 0.0, rate: 0.0 }).ok()
@@ -348,6 +361,7 @@ impl Lifter {
             through: 0.0,
             magnet,
             rope,
+            sheave,
             drives,
             rates: [0.0; 4],
             luffs,
@@ -435,9 +449,10 @@ impl Lifter {
             (Kilograms::new(COUNTER.1), level(at(self.counter))),
             (Kilograms::new(BASE.1), level(base)),
             (Kilograms::new(INNER.1), level(inner)),
+            (Kilograms::new(WHEEL.1), level(self.head().0)),
         ];
         let arm = |p: DVec3| (level(p) - level(foot)).length();
-        let boom = NewtonMeters::new(G * (BASE.1 * arm(base) + INNER.1 * arm(inner)));
+        let boom = NewtonMeters::new(G * (BASE.1 * arm(base) + INNER.1 * arm(inner) + WHEEL.1 * arm(self.head().0)));
         let line = self
             .world
             .rope_span(self.rope, 0)
@@ -504,6 +519,7 @@ impl Lifter {
             magnet.pull(&mut self.world, self.load);
         }
         self.creep();
+        self.sheave.step(&mut self.world);
         self.world.step();
         self.time += DT;
     }
@@ -620,6 +636,12 @@ impl Lifter {
             })
         };
         let up = self.world.pose(self.carrier).map_or(DVec3::Y, |p| p.rotation * DVec3::Y);
+        // The span from the drum ends on the sheave, the one to the load starts there.
+        let at_sheave = |n: usize| {
+            self.world
+                .rope_end_tensions(self.rope, n)
+                .map_or(0.0, |[from, to]| 1e-3 * (if n == 0 { to } else { from }).value())
+        };
         LifterReading {
             time: self.time,
             boom: (
@@ -632,6 +654,7 @@ impl Lifter {
             limiter: (self.limiter.stops(), self.limiter.overridden),
             wind: (self.wind, self.rating.allows(Kilograms::new(mass), sail).value()),
             swing: libm::hypot(hangs.x - drops.x, hangs.z - drops.z),
+            rope: (at_sheave(0), at_sheave(1)),
             stands: (self.pads.iter().filter(lifted).count(), libm::acos(up.y.clamp(-1.0, 1.0)).to_degrees()),
             choke: self.choking(),
             choker: self.choker_rating(),

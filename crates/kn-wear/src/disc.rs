@@ -16,6 +16,8 @@ use kn_math::det;
 use kn_units::{CubicMeters, Joules, JoulesPerKelvin, Kelvin, Meters, Seconds, SquareMeters};
 
 /// EN-GJL-250: Young's modulus, Pa, expansion, 1/K, Poisson's ratio, tensile strength, Pa, conductivity hot, W/(m·K), and
+/// The most of its thickness that wears away.
+const GONE: f64 = 0.95;
 /// heat held, J/(m³·K).
 const MODULUS: f64 = 110e9;
 const EXPANSION: f64 = 11.7e-6;
@@ -91,9 +93,9 @@ impl Disc {
         JoulesPerKelvin::new(HOLDS * self.swept.value() * self.thickness().value())
     }
 
-    /// Wears both its faces by `share` of the lining its pads lost.
+    /// Wears both its faces by `share` of the lining its pads lost, down to the twentieth of it that nothing is left to rub on past.
     pub fn wear(&mut self, lining: CubicMeters, share: f64) {
-        self.worn += share * lining.value() / self.swept.value();
+        self.worn = det::min(self.worn + share * lining.value() / self.swept.value(), GONE * self.new.value());
     }
 
     /// Stands wet for `time`.

@@ -197,6 +197,11 @@ fn racked(door: &Hung) -> (&'static str, Vec<String>) {
             door.pull,
             door.open.to_degrees()
         ),
+        format!(
+            "side window: its frame leans {:.1} mrad, {}\n",
+            door.window.0 * 1e3,
+            if door.window.1 { "whole" } else { "DICED" }
+        ),
     ];
     ("door: a car door in a frame racked 5 mm at a time", lines)
 }
@@ -797,9 +802,10 @@ fn worn_lines(yard: &WornYard) -> Vec<(String, Color)> {
     };
     let [rams, wheels, bars] =
         [r.rams.map(|(out, bar)| format!("{out:.0} mm out at {bar:.1} bar")), r.wheels.map(wheel), r.bars.map(bar)];
+    let jacks = r.jacks.map(|(out, folded)| format!("{out:.0} mm out{}", if folded { ", its rod folded" } else { "" }));
     let mut out =
         vec![("Bench 7, the worn yard: of each pair the left one is sound, the right one worn\n".to_owned(), PLAIN)];
-    for (what, [sound, worn]) in [("rams", rams), ("flywheels", wheels), ("bars", bars)] {
+    for (what, [sound, worn]) in [("rams", rams), ("flywheels", wheels), ("bars", bars), ("jacks", jacks)] {
         out.push((format!("{what}: {sound}\n"), PLAIN));
         out.push((format!("   worn: {worn}\n"), PLAIN));
     }

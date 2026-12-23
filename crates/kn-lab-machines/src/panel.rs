@@ -111,7 +111,13 @@ fn cold_lines(c: &ColdStart) -> Vec<(String, Tone)> {
                 s.batteries,
                 if s.batteries == 1 { "y" } else { "ies" },
                 100.0 * s.charge,
-                if s.glow { "on" } else { "off" }
+                match (s.glow, s.after_glow) {
+                    (false, _) => "off".to_owned(),
+                    (true, after) if after > 0.0 => {
+                        format!("on, and {after:.0} s after it runs{}", if c.glows() { ": GLOWING" } else { "" })
+                    }
+                    _ => "on".to_owned(),
+                }
             ),
             Tone::Plain,
         ),
@@ -164,15 +170,19 @@ fn leads_line(j: Jumping) -> (String, Tone) {
         Help::Stout => "25 mm² jump leads",
         Help::Thin => "10 mm² jump leads",
         Help::Crossed => "jump leads CROSSED",
+        Help::Module => "a start module of supercapacitors",
     };
     let mut line = format!(
-        "{which}: {:.0} A from a battery at {:.1} V, {:.1} V lost in them, {:.0} °C{}",
+        "{which}: {:.0} A from what stands at {:.1} V, {:.1} V lost in them, {:.0} °C{}",
         j.amps,
         j.donor,
         j.lost,
         j.celsius,
         if j.ran { ", their jackets RUN OFF" } else { "" }
     );
+    if j.help == Help::Module {
+        line.push_str(&format!(", its cells {:.2} to {:.2} V", j.cells.0, j.cells.1));
+    }
     if j.blown {
         line.push_str("; the alternator's main fuse is blown");
     }
@@ -224,6 +234,23 @@ fn farm_lines(f: &Farm, sharing: Sharing) -> Vec<(String, Tone)> {
                 (Some(_), _) => Tone::Bad,
                 (None, true) => Tone::Good,
                 (None, false) => Tone::Plain,
+            },
+        ));
+        let w = s.warmth;
+        let [winding, frame, bearing] = w.celsius;
+        out.push((
+            format!(
+                "set {}'s alternator: winding {winding:.0} °C{}, frame {frame:.0}, bearing {bearing:.0}{}",
+                k + 1,
+                if w.burnt { " BURNT THROUGH" } else { "" },
+                if w.seized { " SEIZED" } else { "" }
+            ),
+            if w.burnt || w.seized {
+                Tone::Bad
+            } else if winding > 150.0 || bearing > 100.0 {
+                Tone::Busy
+            } else {
+                Tone::Plain
             },
         ));
     }
@@ -279,6 +306,30 @@ fn tractor_lines(t: &Tractor, dyno_load: u8) -> Vec<(String, Tone)> {
     if let Some(g) = r.transmission {
         out.extend(transmission_lines(&g, r.taken));
     }
+    let f = r.finals;
+    let state = match (f.seized, f.scuffed > 0.0, f.open) {
+        (true, ..) => "SEIZED".to_owned(),
+        (_, true, _) => format!("its teeth {:.0} % SCUFFED", 100.0 * f.scuffed),
+        (.., (_, true)) => "its drain plug is out".to_owned(),
+        (.., (true, _)) => "its seal is torn".to_owned(),
+        _ => "sound".to_owned(),
+    };
+    out.push((
+        format!(
+            "left final drive: {:.0} % full at {:.0} °C, loses {:.2} L/min, gears {:.0} °C; {state}",
+            100.0 * f.oil.1,
+            f.oil.0,
+            f.loses,
+            f.gears.0
+        ),
+        if f.seized || f.scuffed > 0.0 {
+            Tone::Bad
+        } else if f.open == (false, false) {
+            Tone::Plain
+        } else {
+            Tone::Busy
+        },
+    ));
     out
 }
 
@@ -467,49 +518,50 @@ pub(crate) fn lines(lab: &Lab) -> Vec<(String, Tone)> {
         }
         Rig::Searchlight(_) => {
             "Tab station  - = the jack  Up Down the turntable  N dirt on its rings  U its plug  H a bad road  \
-             Enter another weight  J its limit switches  K ice on its rod  X mend"
+             Enter another weight  J its limit switches  K ice on its rod  C its lamp's switch  L a small relay  B its nights  X mend"
         }
         Rig::Yard(_) => {
             "Tab station  Enter the yard's breaker  O the board's  - = the drive  N drop a spanner  J the relay's setting  \
              H maintenance switch  U the other bank  K lightning near the feeder  F a lead off the relay  X new cans"
         }
         Rig::Farm(_) => {
-            "Tab station  - = load  Enter synchronise  F force it on  K its fuel  X its field  N its sensing lead  O open  H sharing  U cut the line"
+            "Tab station  - = load  Enter synchronise  F force it on  K its fuel  X its field  N its sensing lead  P its air  J its bearing's grease  O open  H sharing  U cut the line"
         }
         Rig::Motor(_) => {
-            "Tab station  Enter start or stop  P lose a phase  J jam  K no overload trip  H slip  N another motor"
+            "Tab station  Enter start or stop  P lose a phase  J jam  K no overload trip  O dust in its heat sink  H slip  N another motor  U unearth its supply  D chafe its cable"
         }
         Rig::Hoist(_) => "Tab station  - = down or up  J burn out its resistor  N oil on its brake  Enter reset it",
         Rig::Workshop(_) => {
-            "Tab station  Enter switch  P capacitor  K its switch  J jam  U protector  D the drum  X its cut-out  [ ] push it  \
+            "Tab station  Enter switch  P capacitor  C run capacitor  K its switch  J jam  U protector  D the drum  X its cut-out  [ ] push it  \
              - = the tap on its tank  N its unloading valve  G carbon on its valves"
         }
         Rig::Axle(_) => {
             "Tab station  - = accelerator  U unplug  Enter plug in  K spoil pre-charge  J wet the pack  N crush its cable  X mend  \
-             G inverter  T tow  H hotter  O a truck's fuse"
+             G inverter  P its coolant pump  T tow  H hotter  O a truck's fuse"
         }
         Rig::Tractor(_) => {
-            "Tab station  Enter tractor or loader  - = load  Up Down shift  K lock-up, inching pedal  P cooler"
+            "Tab station  Enter tractor or loader  - = load  Up Down shift  K lock-up, inching pedal  P cooler  N its final drive's seal  D its drain plug"
         }
         Rig::Split(_) => "Tab station  Up Down differential",
         Rig::Pto(_) => "Tab station  Enter engage or brake the PTO  J jam  Up Down limiter  N a winter's rust",
         Rig::Truck(_) => {
             "Tab station  Up Down gear  F ram it  - = accelerator  J brakes  K ride the clutch  [ ] hill  \
-             H hold the speed  P retarder  U brakes anew  O oil  N wear  B prop bearing  G heavy clutch  C its air  L a frosty night  T its gearbox's oil out  M mirror's clamps  X mend  Enter starter"
+             H hold the speed  P retarder  U brakes anew  O its crank's seal  N wear  D 20 hours of this pull  B prop bearing  G heavy clutch  C its air  L a frosty night  T its gearbox's seal, then its oil out  M mirror's clamps  Z flat batteries  X mend  Enter starter"
         }
         Rig::Car(_) => {
             "Tab station  Up Down gearbox  Enter park or drive  - = accelerator  [ ] hill  J brakes  B key  O cooler  \
-             G hole its condenser  N part its timing belt  U a puddle  K worn plugs  L a perished hose  X mend  \
-             H hold this speed on the pedal  D old brake fluid  Z salted winters on its brake pipe"
+             G hole its condenser  N part its timing belt  U a puddle  K worn plugs  F soft valve seats  L a perished hose  X mend  \
+             H hold this speed on the pedal  D old brake fluid  Z salted winters on its brake pipe  C its caliper's torn boot  P its gearbox's valves"
         }
         Rig::Air(_) => {
-            "Tab station  Enter start or stop  - = breakers  P do the nut up  J undo it  U the wrench's other hose  \
+            "Tab station  Enter start or stop  - = breakers  P do the nut up  J undo it  B rust it  C oil it  U the wrench's other hose  \
              N its air's unit  X drain its bowl  H a frosty night  G stick its regulator  O its safety valve  \
              K three years undrained"
         }
         Rig::Splitter(_) => {
             "Tab station  Enter motor  - = the ram back or out  Up Down another log  J stick the unloading valve  \
-             N dust in the tank  U a rag on the strainer  X service it  H a solenoid valve  [ ] a frost, a hot day"
+             N dust in the tank  U a rag on the strainer  X service it  H a solenoid valve  [ ] a frost, a hot day  \
+             K shake its flange's bolts slack, then tight  L a year for its hose, then a new one"
         }
         Rig::Offroad(_) => {
             "Tab station  - = speed  [ ] steer  P four wheels  H low range  J lock the rear  Up Down hill  N ground  U other case  Enter starter"

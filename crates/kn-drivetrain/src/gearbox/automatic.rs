@@ -27,8 +27,11 @@
 //! inertia phase. Going down, the offgoing pack slips first and lets the engine rise, and the oncoming one shuts when its own two
 //! sides turn together. Let go too soon the engine flares, too late the two packs fight, and both can be had by `release`.
 
+mod faults;
+
 use kn_units::{NewtonMeters, PascalSeconds, Pascals, Seconds};
 
+use self::faults::Faults;
 use super::mesh::MeshLoss;
 use crate::clutch::{WetClutch, WetSpec};
 use crate::line::{Driveline, Motion, Part, Plan, Shaft, Solved};
@@ -183,6 +186,7 @@ pub struct Automatic {
     torque: f64,
     supply: f64,
     carried: f64,
+    faults: Faults,
 }
 
 impl Automatic {
@@ -211,6 +215,7 @@ impl Automatic {
             torque: 0.0,
             supply: f64::MAX,
             carried: 0.0,
+            faults: Faults::default(),
         }
     }
 
@@ -235,7 +240,9 @@ impl Automatic {
 
     /// Asks for `gear`: one that shares a pack with the gear it is in is shifted to under load, any other at once. While a shift
     /// is under way it asks in vain.
+    /// With a pack it knows to have failed it takes the nearest gear it still has.
     pub fn select(&mut self, gear: Ratio) {
+        let gear = self.faults.nearest(gear);
         if gear == self.gear || self.shift.is_some() {
             return;
         }
@@ -329,14 +336,18 @@ impl Part for Automatic {
     fn prepare(&mut self, motion: &Motion<'_>, plan: &mut Plan<'_>) {
         let wanted = self.wanted(motion);
         let most = self.spec.line.value().min(self.supply);
-        for (p, capacity) in self.packs.iter_mut().zip(wanted) {
+        for (k, (p, capacity)) in self.packs.iter_mut().zip(wanted).enumerate() {
             let pressure = match capacity {
                 None => most,
                 Some(t) if t > 0.0 => p.pressure_for(NewtonMeters::new(t)).value().min(most),
                 Some(_) => 0.0,
             };
-            p.set_pressure(Pascals::new(pressure));
+            p.set_pressure(Pascals::new(self.faults.gives(k, pressure, most, motion.step())));
             p.prepare(motion, plan);
+        }
+        // A pack that turns out to have failed: out of the gear it was in, into one it still has.
+        if self.limps() && self.faults.nearest(self.gear) != self.gear {
+            (self.shift, self.gear) = (None, self.faults.nearest(self.gear));
         }
         self.loss.prepare(plan, -self.carried, motion.rate(self.input));
     }

@@ -211,6 +211,13 @@ impl Undercarriage {
         }
     }
 
+    /// What worn running gear drags on track `side`'s chain from the next step on, over a sound one's.
+    pub fn drag(&mut self, side: usize, extra: Newtons) {
+        if let Some(track) = self.tracks.get_mut(side) {
+            track.track_mut().set_drag(extra);
+        }
+    }
+
     /// Phase 1: the hand let go a little more, and the tracks' rows set from the ground.
     pub fn prepare(&mut self, world: &mut World, ground: &Ground) {
         if let Some(hand) = self.hand {

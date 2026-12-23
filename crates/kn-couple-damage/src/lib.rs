@@ -17,12 +17,14 @@
 //! - [`roller`]: a hinge's rolling bearing spending its life, dragging as it spalls and seizing at the end.
 //! - [`rust`]: a joint's member and a steel pipe losing wall to the air, until they break or burst.
 //! - [`seal`]: a cylinder's worn seals as the gaps its oil passes them by, so that a load it holds sinks.
+//! - [`fit`]: a sliding fit that rust has closed: a caliper's piston, a valve's spindle.
 //! - [`seized`]: a bolt rusted fast in its threads: the torque that undoes it, or twists it off.
 //! - [`fuse`]: a fuse in its holder as a workshop service insert ([`kn_fault`]).
 
 pub mod centre_joint;
 pub mod contact;
 pub mod fatigue;
+pub mod fit;
 pub mod flange;
 pub mod fuse;
 pub mod judder;
@@ -42,6 +44,7 @@ pub mod vapour;
 pub use centre_joint::{CentreJoint, CentreJointSpec};
 pub use contact::RelayWear;
 pub use fatigue::{Hold, Port, WeldFatigue, WeldedFrame, cracked};
+pub use fit::RustedFit;
 pub use flange::FlangeLeak;
 pub use fuse::FuseSlot;
 pub use judder::DiscBrake;

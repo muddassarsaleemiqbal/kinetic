@@ -35,7 +35,7 @@ fn linked(links: f64) -> Guides {
     };
     let guide = Guide { angle: Radians::new(FRAC_PI_3), height: m(0.04), friction: 0.3 };
     let joint = Joint { pitch: m(0.19), pin: m(0.036), bush: m(0.12) };
-    let wearing = Wearing { joint, seal: Seal::Greased, roller: [m(0.07), m(0.18)], rollers: 7 };
+    let wearing = Wearing { joint, seal: Seal::Greased, roller: [m(0.07), m(0.18)], rollers: 7, rails: m(0.08) };
     Guides::new(gear, guide, m(0.045)).unwrap().wearing(wearing)
 }
 

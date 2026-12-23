@@ -213,3 +213,66 @@ fn a_cut_load_share_line_walks_the_load_onto_one_set() {
     assert_eq!(sets[1].trip, Some(Trip::ReversePower));
     assert!(sets[0].closed && (farm.reading().hertz - 50.0).abs() < 0.5);
 }
+
+/// A set at full load runs within its insulation's rise for as long as it likes; with its louvres stopped up its winding warms on until it burns through, a short at its own
+/// terminals that opens its breaker and leaves the bus dead. What it is over the air by at rest in its heat, by hand: its losses through its cooling and its slots.
+#[test]
+fn an_alternator_that_cannot_breathe_burns() {
+    let run = |stifled: bool| {
+        let mut f = Farm::single().unwrap();
+        for load in [0.3, 0.6, 0.8, 1.0] {
+            f.set_load(load);
+            f.run(10.0);
+        }
+        if stifled {
+            assert!(f.sets_mut()[0].stifle());
+        }
+        let mut burnt = None;
+        for minute in 1..=80 {
+            f.run(60.0);
+            let r = f.sets()[0].reading();
+            if minute % 5 == 0 || r.warmth.burnt {
+                println!(
+                    "stifled {stifled}, {minute} min: {:.1} kW, field {:.2}, {:.1?}, closed {}",
+                    r.power / 1e3,
+                    r.field,
+                    r.warmth,
+                    r.closed
+                );
+            }
+            if r.warmth.burnt {
+                burnt = Some(minute);
+                break;
+            }
+        }
+        f.run(2.0);
+        (burnt, f)
+    };
+    let (none, sound) = run(false);
+    let r = sound.sets()[0].reading();
+    assert!(none.is_none() && (110.0..150.0).contains(&r.warmth.celsius[0]), "{r:?}");
+    let (burnt, dead) = run(true);
+    assert!(burnt.is_some_and(|m| (40..80).contains(&m)));
+    assert!(dead.reading().volts < 0.2, "{:?}", dead.reading());
+}
+
+/// Its bearing dry, it warms by its own rubbing, seizes, and stops the engine with it; greased it stands a few degrees over its shield.
+#[test]
+fn a_dry_bearing_seizes_and_stops_its_set() {
+    let run = |dry: bool| {
+        let mut f = Farm::single().unwrap();
+        f.set_load(0.5);
+        if dry {
+            assert!(f.sets_mut()[0].starve_bearing());
+        }
+        for _ in 0..10 {
+            f.run(60.0);
+            let r = f.sets()[0].reading();
+            println!("dry {dry}: {:.0} s {:.0} rpm, {:.1?}", f.reading().time, r.rpm, r.warmth);
+        }
+        f.sets()[0].reading()
+    };
+    let (greased, dry) = (run(false), run(true));
+    assert!(greased.rpm > 1_490.0 && greased.warmth.celsius[2] - greased.warmth.celsius[1] < 6.0);
+    assert!(dry.warmth.seized && dry.rpm < 1.0, "{dry:?}");
+}

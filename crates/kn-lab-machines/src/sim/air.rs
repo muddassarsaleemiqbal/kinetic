@@ -29,6 +29,20 @@ pub(super) fn act_air(act: Act, s: &mut SiteAir, note: &mut String) {
             turn(s, Wrenching::Off);
             if s.wrenching() == Wrenching::Off { "the wrench undoes the wheel nut" } else { "the wrench is let go" }
         }
+        Act::Batteries => {
+            if s.rust_nut() {
+                "ten salted years: the wheel nut has rusted fast"
+            } else {
+                "a new stud and nut"
+            }
+        }
+        Act::Charge => {
+            if s.soak_nut() {
+                "penetrating oil has soaked into the wheel nut"
+            } else {
+                "the wheel nut has no rust to soak"
+            }
+        }
         Act::Unplug => {
             s.swap_lead();
             if s.thin() { "the wrench is on 30 m of 6 mm hose" } else { "the wrench is on 10 m of 13 mm hose" }
@@ -55,9 +69,9 @@ pub(super) fn act_air(act: Act, s: &mut SiteAir, note: &mut String) {
         }
         Act::Open => {
             if s.seize() {
-                "its safety valve is painted SHUT"
+                "five years untried in damp air: its safety valve has rusted SHUT"
             } else {
-                "its safety valve is free"
+                "its safety valve is new"
             }
         }
         Act::Weaken => {

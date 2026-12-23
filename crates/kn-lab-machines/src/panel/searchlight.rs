@@ -13,10 +13,21 @@ pub(super) fn searchlight_lines(s: &Searchlight) -> Vec<(String, Tone)> {
     let (at, speed) = r.rod;
     let (amps, turns, hot) = r.motor;
     let [whole, own] = r.fuses;
+    let (told, welded, gone, burns) = r.relay;
     vec![
         (
             format!("bench 2, a searchlight on a lorry: {watts:.0} W, {:.0} % of its light", 100.0 * glow),
             if glow > 0.7 { Tone::Good } else { Tone::Bad },
+        ),
+        (
+            format!(
+                "its relay {}, {:.0} % of its contacts gone, drops {:.2} V{}",
+                if told { "is told to close" } else { "is let go" },
+                100.0 * gone,
+                burns,
+                if welded { ", WELDED SHUT" } else { "" }
+            ),
+            if welded || burns > 0.5 { Tone::Bad } else { Tone::Plain },
         ),
         (format!("turntable at {angle:.0}°, {rpm:.0} rpm"), Tone::Plain),
         (
@@ -45,8 +56,8 @@ pub(super) fn searchlight_lines(s: &Searchlight) -> Vec<(String, Tone)> {
         ),
         (
             match (whole, own) {
-                (true, _) => "the main fuse HAS BLOWN".to_owned(),
-                (_, true) => "the jack's fuse HAS BLOWN".to_owned(),
+                (true, _) => format!("the main fuse: {}", r.found.unwrap_or("blown")),
+                (_, true) => format!("the jack's fuse: {}", r.found.unwrap_or("blown")),
                 _ => "both fuses whole".to_owned(),
             },
             if whole || own { Tone::Bad } else { Tone::Plain },

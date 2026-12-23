@@ -182,6 +182,10 @@ Every starter is a real placed circuit or power-electronic module — no motor s
      checks). Braking energy flows into the DC link; without a braking resistor or regenerative front end, DC-link
      overvoltage trips the VFD (`OV trip`).
 
+**As built** (`decisions.md` §1148): soft starters, drives and the e-axle's inverter have chips on a heat sink that dust or a dead pump leaves hot; they let
+go of current and then trip. A single-phase motor has a run capacitor, the farm's generator burns behind stopped louvres or seizes a dry bearing, and
+alternators wear their brushes. The starter's supply can stand unearthed, with a monitor on it (§1230).
+
 ---
 
 ## 4. Synchronous generators, AVR, synchronising and parallel load sharing

@@ -9,6 +9,9 @@
 //! no-load speed is DT-07's, 8 % over 2,000 rpm, on a 7.5 % droop, so the light rotor runs at about 583 rpm. Set
 //! lower, to run it at 540, the soft start's lock-up shears the bolt now and then: the clutch has ramped to about
 //! 1,290 N·m at the stub when it locks, and the engine's firing pulses add up to 210 N·m more there (decision §395). The clutch's pressure is ramped toward its 900 N·m over 12 s (DT-07's soft start, an **estimate**).
+//!
+//! In a tight headland turn the shaft is bent at the tractor alone. A plain joint there ([`HookeJoint`]) turns the tube ahead of its stub and behind it, by `(1 − cos β) / (1 + cos β)` rad
+//! twice a turn, and the tube's spring hammers the baler's drive by that. A wide-angle one ([`CvJoint`]) turns it evenly.
 
 use core::f64::consts::PI;
 
@@ -17,12 +20,13 @@ use kn_couple_machines::{PtoEnd, PtoShaft, PtoShaftSpec};
 use kn_drivetrain::clutch::{CamClutch, CamClutchSpec, SlipClutch, SlipClutchSpec};
 use kn_drivetrain::clutch::{Clutch, ClutchSpec, Freewheel, ShearBolt, Stribeck, WetSpec};
 use kn_drivetrain::pto::TractorPto;
-use kn_drivetrain::shaft::ShaftTube;
+use kn_drivetrain::shaft::{CvJoint, HookeJoint, ShaftTube, Torsion, TorsionSpec};
 use kn_drivetrain::{Handle, Shaft};
 use kn_engine::engine::{Engine, Inputs};
 use kn_engine::governor::Governor;
 use kn_math::DVec3;
 use kn_physics::World;
+use kn_units::Radians;
 use kn_units::{JoulesPerKelvin, Kelvin, KilogramMetersSquared, Meters, NewtonMeters, Newtons, PascalSeconds, Pascals};
 use kn_units::{RadiansPerSecond, Seconds, SquareMeters, WattsPerKelvin};
 
@@ -74,11 +78,15 @@ pub enum Limiter {
     Slip,
     /// A cam clutch that cuts out.
     Cam,
+    /// The bolt, and the shaft bent at the tractor by [`BENT`] in a headland turn, on a plain universal joint.
+    Bent,
+    /// The same on a wide-angle joint.
+    Wide,
 }
 
 impl Limiter {
     /// Each, in the order the lab steps round them.
-    pub const ALL: [Self; 3] = [Self::Bolt, Self::Slip, Self::Cam];
+    pub const ALL: [Self; 5] = [Self::Bolt, Self::Slip, Self::Cam, Self::Bent, Self::Wide];
 
     /// Its name on a panel.
     #[must_use]
@@ -87,12 +95,17 @@ impl Limiter {
             Self::Bolt => "a shear bolt",
             Self::Slip => "a slip clutch",
             Self::Cam => "a cam clutch",
+            Self::Bent => "a shear bolt, its shaft bent 25° in a turn on a plain joint",
+            Self::Wide => "a shear bolt, its shaft bent 25° in a turn on a wide-angle joint",
         }
     }
 }
 
 /// What every limiter is set for, N·m.
 const SETTING: f64 = 1500.0;
+/// How far the shaft is bent at the tractor in a headland turn, rad: 25°, a plain joint's most at work; and the tube's damping, a share of critical (an estimate).
+const BENT: f64 = 25.0 * PI / 180.0;
+const RINGS: f64 = 0.05;
 /// How many times its setting a winter's rust adds to a slip clutch.
 const WINTER: f64 = 3.0;
 
@@ -276,7 +289,8 @@ impl PtoRig {
             Seconds::new(SOFT),
         );
         let pto = stand.line.add(pto);
-        let (limiter, bent) = fit(&mut stand, limiter, (stub, line), held)?;
+        let from = turned(&mut stand, limiter, stub)?;
+        let (limiter, bent) = fit(&mut stand, limiter, (from, line), held)?;
         let free = Freewheel::new(&mut stand.line, line, Some(rotor));
         let free = stand.line.add(free);
         let spec = ClutchSpec {
@@ -440,6 +454,27 @@ impl PtoRig {
     }
 }
 
+/// In a headland turn, the joint that the shaft is bent at behind `stub`, and its tube: what the limiter is then turned by. Otherwise the stub itself.
+fn turned(stand: &mut Stand, limiter: Limiter, stub: Shaft) -> Option<Shaft> {
+    if !matches!(limiter, Limiter::Bent | Limiter::Wide) {
+        return Some(stub);
+    }
+    let (yoke, end) = (stand.shaft(0.02, 0.0)?, stand.shaft(0.03, 0.0)?);
+    if limiter == Limiter::Bent {
+        let joint = HookeJoint::new(&mut stand.line, stub, yoke, Radians::new(BENT));
+        stand.line.add(joint);
+    } else {
+        let _ = CvJoint::new(&mut stand.line, stub, yoke);
+    }
+    let made = tube();
+    let stiffness = TorsionSpec::tube(81e9, made.diameters.0.value(), made.diameters.1.value(), made.length.value());
+    let damping = TorsionSpec::damping_for(RINGS, stiffness, 0.05);
+    let spec = TorsionSpec { stiffness: Some(stiffness), damping, lash: Radians::ZERO };
+    let twists = Torsion::new(&mut stand.line, (yoke, 1.0), (end, -1.0), spec);
+    stand.line.add(twists);
+    Some(end)
+}
+
 /// Fits `limiter` from the PTO's stub to the implement's shaft, behind a stiff PTO shaft or one that two bodies hold.
 fn fit(
     stand: &mut Stand,
@@ -447,7 +482,7 @@ fn fit(
     (stub, line): (Shaft, Shaft),
     held: Option<(&mut World, [PtoEnd; 2])>,
 ) -> Option<(Fitted, Option<Bent>)> {
-    if limiter == Limiter::Bolt {
+    if matches!(limiter, Limiter::Bolt | Limiter::Bent | Limiter::Wide) {
         // One M8 class 8.8 bolt in double shear: `A_s` = 36.6 mm² (ISO 898-1), `τ_u = α_v R_m` = 0.6 × 800 MPa
         // (EN 1993-1-8 Table 3.4), at the radius that rates it 1,500 N·m.
         let (area, shear) = (36.6e-6, 0.6 * 800e6);

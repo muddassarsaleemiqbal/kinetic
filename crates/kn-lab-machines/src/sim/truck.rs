@@ -11,6 +11,8 @@ const LEVER: [Option<usize>; 7] = [Some(5), None, Some(0), Some(1), Some(2), Som
 /// The hill's step under the truck, and what a press wears its clutch by, launches.
 const HILL: f64 = 0.04;
 const LAUNCHES: f64 = 10_000.0;
+/// The hours of the pull it has now that a press works its gear for.
+const HAUL: f64 = 20.0;
 /// The speed the driver holds it to down a hill when it stands or crawls, km/h.
 const HELD: f64 = 20.0;
 
@@ -75,8 +77,20 @@ pub(super) fn act_car(act: Act, c: &mut CarRig, note: &mut String) {
             *note = format!("five more salted winters on its brake pipe: {:.2} mm of wall left", 1e3 * c.rust_pipe());
             return;
         }
+        Act::Charge if c.tear_boot() => {
+            "its front left caliper's boot has torn, and two salted winters have rusted its piston"
+        }
+        Act::Charge => "its front left caliper is overhauled",
+        Act::Force => {
+            *note = format!(
+                "an old head of soft iron, 6 000 km more on petrol without lead: its valves' seats are {:.2} mm back",
+                1e3 * c.soften_seats()
+            );
+            return;
+        }
         Act::Weaken if c.wear_plugs() => "its plugs are 60 000 km past their change",
         Act::Weaken => "new plugs",
+        Act::Pump => c.spoil_valve(),
         Act::Soak if c.perish() => "a hose behind its throttle has perished",
         Act::Soak => "a new hose",
         _ => return,
@@ -106,6 +120,15 @@ pub(super) fn act_artic(act: Act, a: &mut Artic, note: &mut String) {
         _ => return,
     };
     word.clone_into(note);
+}
+
+/// Tears the truck's crankshaft seal or fits a new one, and says it.
+fn crank_oil(t: &mut TruckRig) -> &'static str {
+    if t.oil() {
+        "its crankshaft's rear seal is torn: its oil gets on the clutch when that opens"
+    } else {
+        "a new crankshaft seal, and the clutch washed"
+    }
 }
 
 /// Does what a key asks of the truck, and says it.
@@ -140,10 +163,14 @@ pub(super) fn act_truck(act: Act, t: &mut TruckRig, note: &mut String) {
             word.clone_into(note);
         }
         Act::Weaken => t.ride(),
-        Act::Open => t.oil(),
+        Act::Open => crank_oil(t).clone_into(note),
         Act::Nail => {
             t.wear(LAUNCHES);
             "ten thousand launches on".clone_into(note);
+        }
+        Act::Fill => {
+            t.haul(HAUL);
+            "twenty hours more of this pull on this gear".clone_into(note);
         }
         Act::Batteries => {
             let held = t.unhang();
@@ -187,7 +214,10 @@ pub(super) fn act_truck(act: Act, t: &mut TruckRig, note: &mut String) {
             word.clone_into(note);
         }
         Act::Warp => {
-            let word = if t.drain() { "its gearbox's oil is let out" } else { "its gearbox's oil is filled again" };
+            next_oil(t).clone_into(note);
+        }
+        Act::Gates => {
+            let word = if t.flatten() { "its batteries are nearly flat" } else { "its batteries are charged" };
             word.clone_into(note);
         }
         Act::Unplug => {
@@ -200,4 +230,21 @@ pub(super) fn act_truck(act: Act, t: &mut TruckRig, note: &mut String) {
         }
         _ => {}
     }
+}
+
+/// The next state of its gearbox's oil: its seal torn, then out, then a new seal and full.
+fn next_oil(t: &mut TruckRig) -> &'static str {
+    let full = t.reading().oils.2 > 0.5;
+    if full && t.sealed() {
+        t.tear_seal();
+        return "the lip of its gearbox's output seal is torn: it loses its oil on the road, sooner hot";
+    }
+    t.drain();
+    if full {
+        return "its gearbox's oil is let out";
+    }
+    if !t.sealed() {
+        t.tear_seal();
+    }
+    "its gearbox has a new seal and its oil again"
 }

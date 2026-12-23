@@ -38,6 +38,25 @@ fn its_hook_goes_with_its_drum() {
     }
 }
 
+/// The head's sheave turns with its rope and takes 2 % of its pull (DIN 15020-1, rolling bearings): hoisting 12 t at an even speed the winch pulls 1/0.98
+/// of what hangs, and lowering 0.98 of it.
+#[test]
+fn its_winch_pulls_more_up_than_down() {
+    for (way, share) in [(1.0, 1.0 / 0.98), (-1.0, 0.98)] {
+        let mut c = Lifter::new(Load::Block).unwrap();
+        c.hold(Levers { hoist: way, ..Levers::default() });
+        c.run(3.0);
+        let (mut winch, mut hangs) = (0.0, 0.0);
+        for _ in 0..480 {
+            c.step();
+            let (w, h) = c.reading().rope;
+            (winch, hangs) = (winch + w, hangs + h);
+        }
+        eprintln!("{way}: {:.2} kN on the winch's side, {:.2} on the load's", winch / 480.0, hangs / 480.0);
+        assert!((winch / hangs / share - 1.0).abs() < 2e-3 && (hangs / 480.0 / 117.7 - 1.0).abs() < 0.02);
+    }
+}
+
 /// Its load hanging still, the rams tell its limiter the 12 t to a few per cent. Slewed over its side and let down, the limiter stops the boom at its rated load with every pad on the ground,
 /// and lets it back up.
 #[test]

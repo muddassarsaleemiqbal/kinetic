@@ -289,6 +289,8 @@ pub(crate) struct Lab {
 const BRUSHES: f64 = 10_000.0;
 
 /// The charges bench 1 steps round.
+/// How long its glow plugs burn on after it runs, s, where they do.
+const AFTER_GLOW: f64 = 60.0;
 const CHARGES: [f64; 4] = [1.0, 0.75, 0.5, 0.3];
 
 /// The charges the gas turbine's battery steps round: full, nearly empty, and too little to start it on.
@@ -419,7 +421,12 @@ impl Lab {
                 true
             }
             (Act::Glow, Rig::Cold(_)) => {
-                self.cold.glow = !self.cold.glow;
+                // On until it runs, off, and on for a minute after it runs.
+                (self.cold.glow, self.cold.after_glow) = match (self.cold.glow, self.cold.after_glow > 0.0) {
+                    (true, false) => (false, 0.0),
+                    (false, _) => (true, AFTER_GLOW),
+                    (true, true) => (true, 0.0),
+                };
                 true
             }
             (Act::Strap, Rig::Cold(_)) => {

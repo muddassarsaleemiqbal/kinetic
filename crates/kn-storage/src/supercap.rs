@@ -16,7 +16,15 @@
 //! string held at 2.95 V a cell goes nearly six times as fast. Twice that far on, its electrolyte has gassed off
 //! through its vent and it is open.
 //!
+//! Its resistance rises in the cold with its electrolyte's (Kötz, Hahn and Gallay, "Temperature behavior and impedance fundamentals of supercapacitors", *J. Power Sources* 154,
+//! 2006: a cell in acetonitrile hardly notices 20 °C, and has some half as much again at −40): half of it is the electrolyte's, which thickens by an Arrhenius law.
+//! [`Supercap::set_temperature`] sets it. A string whose cells differ is a [`SupercapString`].
+//!
 //! The design's slow redistribution branch is not modelled (`docs/decisions.md` §188).
+
+mod string;
+
+pub use string::{Balancer, SupercapString};
 
 use kn_units::{Amps, Farads, Joules, Kelvin, Ohms, Seconds, Volts};
 
@@ -28,6 +36,8 @@ const TWICE: (f64, f64) = (0.1, 10.0);
 const COST: (f64, f64) = (0.2, 1.0);
 /// A vented cell's resistance, Ω.
 const OPEN: f64 = 1e9;
+/// The electrolyte's share of the resistance at 20 °C, that temperature, K, and its Arrhenius slope, K (an **estimate**: 1.6 times the whole at −40 °C).
+const THICKENS: (f64, f64, f64) = (0.5, 293.15, 900.0);
 /// The lives at which it vents.
 const VENTS: f64 = 2.0;
 
@@ -96,13 +106,20 @@ pub struct Supercap {
     volts: f64,
     /// Lives spent.
     aged: f64,
+    /// How many times its resistance at 20 °C its cold makes it.
+    #[serde(default = "one")]
+    cold: f64,
+}
+
+const fn one() -> f64 {
+    1.0
 }
 
 impl Supercap {
     /// A string of `spec` with each cell charged to `volts`.
     #[must_use]
     pub const fn new(spec: SupercapSpec, volts: Volts) -> Self {
-        Self { new: spec, spec, volts: volts.value(), aged: 0.0 }
+        Self { new: spec, spec, volts: volts.value(), aged: 0.0, cold: 1.0 }
     }
 
     /// Its spec, as it has aged.
@@ -157,17 +174,29 @@ impl Supercap {
         Joules::new(f64::from(self.spec.series) * self.spec.energy(self.volts))
     }
 
-    /// Ages it `dt` at its voltage and `temperature`, its charge kept: a step of a drive or a year on a shelf.
+    /// Sets its temperature, which its resistance goes by.
+    pub fn set_temperature(&mut self, temperature: Kelvin) {
+        let (share, at, slope) = THICKENS;
+        let thick = kn_math::det::exp(slope * (1.0 / temperature.value() - 1.0 / at));
+        self.cold = 1.0 - share + share * thick;
+        self.resist();
+    }
+
+    /// Its resistance, by its age and its cold.
+    fn resist(&mut self) {
+        let grown = self.new.esr.value() * (1.0 + COST.1 * self.aged) * self.cold;
+        self.spec.esr = Ohms::new(if self.vented() { OPEN } else { grown });
+    }
+
+    /// Ages it `dt` at its voltage and `temperature`: a step of a drive or a year on a shelf. Its voltage stays, since the reactions that close a pore spend the charge that stood in
+    /// it; with the charge kept instead, the voltage would climb as the pores close, and the ageing with it, without end.
     pub fn age(&mut self, temperature: Kelvin, dt: Seconds) {
         let over = (self.volts - self.new.rated.value()) / TWICE.0 + (temperature.value() - LIFE.1) / TWICE.1;
         self.aged += dt.value() / 3600.0 / LIFE.0 * kn_math::det::pow(2.0, over);
         let kept = kn_math::det::max(1.0 - COST.0 * self.aged, 0.1);
-        let charge = self.spec.charge(self.volts);
         self.spec.c0 = Farads::new(self.new.c0.value() * kept);
         self.spec.kv = self.new.kv * kept;
-        let grown = 1.0 + COST.1 * self.aged;
-        self.spec.esr = Ohms::new(if self.vented() { OPEN } else { self.new.esr.value() * grown });
-        self.volts = self.spec.volts(charge);
+        self.resist();
     }
 
     /// How much of its life it has spent: 1 with a fifth of its capacitance gone and its resistance doubled.

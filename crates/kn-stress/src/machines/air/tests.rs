@@ -72,16 +72,21 @@ fn a_thin_hose_makes_a_weak_wrench() {
     };
     let (weak, _) = goes(true, Wrenching::On, 20.0);
     let (still, _) = goes(true, Wrenching::On, 20.0);
-    assert!((550.0..820.0).contains(&weak.nut.1) && still.nut.1 / weak.nut.1 < 1.08, "{weak:?} {still:?}");
+    assert!(
+        (550.0..820.0).contains(&weak.nut.holds[0]) && still.nut.holds[0] / weak.nut.holds[0] < 1.08,
+        "{weak:?} {still:?}"
+    );
     let (first, cold) = goes(false, Wrenching::On, 6.0);
     let (strong, _) = goes(false, Wrenching::On, 20.0);
     assert!(
-        first.nut.1 > 1.12 * still.nut.1 && strong.nut.1 / first.nut.1 < 1.10 && !strong.nut.2,
+        first.nut.holds[0] > 1.12 * still.nut.holds[0]
+            && strong.nut.holds[0] / first.nut.holds[0] < 1.10
+            && !strong.nut.parted,
         "{first:?} {strong:?}"
     );
     assert!(cold < -10.0, "its exhaust is cold: {cold}, {first:?}");
     let (undone, _) = goes(false, Wrenching::Off, 15.0);
-    assert!(undone.nut.0 <= 0.0, "{undone:?}");
+    assert!(undone.nut.clamps <= 0.0, "{undone:?}");
 }
 
 /// Behind a unit of its own size the wrench has its 6.3 bar less a little; behind an airbrush's it starves and does the nut up to less. Its bowl
@@ -104,7 +109,7 @@ fn a_small_regulator_starves_it() {
     };
     let ((bare, _), (large, mut kept), (small, _)) = (does(Unit::None), does(Unit::Large), does(Unit::Small));
     assert!(large.wrench.0 > 5.0 && large.wrench.0 < 6.3 && small.wrench.0 < 0.8 * large.wrench.0);
-    assert!(small.nut.1 < 0.87 * large.nut.1 && large.nut.1 < bare.nut.1);
+    assert!(small.nut.holds[0] < 0.87 * large.nut.holds[0] && large.nut.holds[0] < bare.nut.holds[0]);
     assert!(bare.film.0 < 0.95 && large.film.0 > 0.99 && small.bowl.0 > large.bowl.0);
     kept.run(300.0);
     let wet = kept.reading().bowl.0;
@@ -185,4 +190,39 @@ fn a_frosty_night_ices_the_breakers_up() {
     let thawed = air.reading();
     assert!(thawed.frost < 0.1, "they are still {:.0} % iced after six mild minutes", 100.0 * thawed.frost);
     assert!(thawed.breakers.3 > 0.9 * warm.3, "they strike {:.0} J of their {:.0}", thawed.breakers.3, warm.3);
+}
+
+/// Ten salted years fill a wheel nut's threads with rust, which binds them by `30 MPa × π d₂² L / 2` = 500 N·m more. Done up by the wrench, it takes its preload's
+/// torque and that to undo, more than the wrench's hammer has, and the hammer rattles on it; soaked in oil, half of that is left, and it comes.
+#[test]
+fn a_rusted_wheel_nut_holds_until_it_is_soaked() {
+    let mut s = running();
+    let spell = |s: &mut SiteAir, way: Wrenching, time: f64| {
+        s.wrench(way);
+        s.run(time);
+        s.wrench(Wrenching::Idle);
+        s.run(5.0);
+        let r = s.reading();
+        println!("{way:?}: {:?}, last blow {:.0} N·m", r.nut, r.wrench.3);
+        r
+    };
+    assert!(!s.soak_nut());
+    // Done up as a lorry's is, to some 600 N·m.
+    s.wrench(Wrenching::On);
+    while s.reading().nut.holds[0] < 600.0 {
+        s.step();
+    }
+    s.wrench(Wrenching::Idle);
+    s.run(5.0);
+    let before = s.reading().nut;
+    assert!(s.rust_nut());
+    s.step();
+    let after = s.reading().nut;
+    let bond = 30e6 * core::f64::consts::PI * 0.021_03 * 0.021_03 * 0.024 / 2.0;
+    assert!((after.holds[1] - before.holds[1] - bond).abs() < 1e-6 * bond && after.rust >= 1.0, "{after:?} {bond}");
+    let stuck = spell(&mut s, Wrenching::Off, 20.0);
+    assert!(stuck.nut.clamps > 0.99 * before.clamps && stuck.wrench.3 < stuck.nut.holds[1]);
+    assert!(s.soak_nut());
+    let loose = spell(&mut s, Wrenching::Off, 20.0);
+    assert!(loose.nut.clamps <= 0.0 && !loose.nut.parted && loose.nut.rust <= 0.0, "{loose:?}");
 }

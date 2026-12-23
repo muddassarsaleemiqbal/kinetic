@@ -201,5 +201,40 @@ fn an_inching_pedal_holds_a_creep_and_heats_the_sump() {
         least = least.min(t.reading().engine_rpm);
     }
     println!("away after {:.2} s, the engine down to {least:.0} rpm", t.reading().time - let_up);
-    assert!(t.reading().time - let_up < 2.5 && least > 0.8 * 2200.0);
+    // Its final drive's gears and hub come up to speed with the box's output too.
+    assert!(t.reading().time - let_up < 2.5 && least > 0.78 * 2200.0);
+}
+
+/// The left final drive of a tractor that ploughs at 88 kW. With its axle's seal torn its oil runs down to the seal, 50 mm under the axle's middle of the 234 mm it stands high, a share of 0.786, and
+/// no further, its planets still go through it, and nothing is hurt. With its drain plug out it is empty in a minute or so; then the sun's teeth lose six times what they did, scuff, and
+/// a planet welds within some twenty minutes, while its case is hardly warm: NASA's gears took 2 to 10 without oil, at many times the speed. That holds the wheel, and the engine with it.
+#[test]
+fn a_final_drive_outlives_a_torn_seal_and_not_a_lost_plug() {
+    let mut t = Tractor::new(380.0 * 1.51 * 2.4).unwrap();
+    t.run(30.0);
+    assert!(t.tear_seal());
+    t.run(1_500.0);
+    let torn = t.reading();
+    println!("torn: {:.0} rpm out, {:?}", torn.output_rpm, torn.finals);
+    let left = 1.0 - 0.050 / (1.3 * 0.180);
+    assert!((torn.finals.oil.1 - left).abs() < 0.02 && torn.finals.scuffed <= 0.0 && !torn.finals.seized);
+    assert!(torn.finals.gears.0 - torn.finals.oil.0 < 15.0);
+    assert!(t.unplug());
+    let (from, mut scuffs) = (t.reading().time, None);
+    while !t.reading().finals.seized && t.reading().time < from + 1_500.0 {
+        t.run(1.0);
+        if t.reading().finals.scuffed >= 1.0 {
+            scuffs.get_or_insert(t.reading().time - from);
+        }
+    }
+    let dry = t.reading();
+    println!("dry: scuffed by {scuffs:?} s, seized at {:.0} s, {:?}", dry.time - from, dry.finals);
+    assert!(scuffs.is_some() && (600.0..1_500.0).contains(&(dry.time - from)) && dry.finals.oil.0 < 100.0);
+    t.run(5.0);
+    let held = t.reading();
+    println!("then {:.0} rpm out", held.output_rpm);
+    assert!(held.output_rpm.abs() < 1.0);
+    assert!(!t.unplug() && t.reading().finals.seized);
+    t.step();
+    assert!(!t.reading().finals.seized && t.reading().finals.oil.1 > 0.99);
 }

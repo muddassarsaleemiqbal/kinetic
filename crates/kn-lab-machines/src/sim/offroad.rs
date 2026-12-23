@@ -70,7 +70,10 @@ pub(super) fn act_offroad(act: Act, o: &mut Offroad, note: &mut String) {
         Act::Unplug => {
             let (to, name) = match case {
                 Case::PartTime => (Case::FullTime, "a full-time case: a differential with a viscous coupling"),
-                Case::FullTime => (Case::PartTime, "a part-time case with a low range"),
+                Case::FullTime => {
+                    (Case::Uneven, "a full-time case: a planetary differential, 60 % to the rear, with a lock")
+                }
+                Case::Uneven => (Case::PartTime, "a part-time case with a low range"),
             };
             anew(o, to, ground, slope);
             name.to_owned()

@@ -18,6 +18,7 @@ mod plates;
 mod press;
 mod rain;
 mod shear;
+mod shored;
 mod shovel;
 mod slopes;
 mod stony;

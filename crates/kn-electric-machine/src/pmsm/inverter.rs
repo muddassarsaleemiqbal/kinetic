@@ -17,7 +17,7 @@
 use kn_units::{Amps, Hertz, Joules, NewtonMeters, Ohms, RadiansPerSecond, Seconds, Volts, Watts};
 
 use super::coasting::{BRIDGE, Behind};
-use super::{Foc, Magnet, Point};
+use super::{Foc, Magnet, PmsmParams, Point};
 use crate::drive::dc_link::DcLink;
 
 /// A traction inverter's loss data.
@@ -88,6 +88,16 @@ pub struct TractionDrive {
     iron: f64,
     #[serde(default)]
     core: f64,
+    /// Its devices' own loss last step, W, and the share of its current its controller allows it (`drive::heatsink`).
+    #[serde(default)]
+    devices: f64,
+    #[serde(default = "whole")]
+    allowed: f64,
+}
+
+/// All of it.
+const fn whole() -> f64 {
+    1.0
 }
 
 impl TractionDrive {
@@ -111,6 +121,8 @@ impl TractionDrive {
             copper: 0.0,
             iron: 0.0,
             core: 0.0,
+            devices: 0.0,
+            allowed: 1.0,
         }
     }
 
@@ -138,6 +150,17 @@ impl TractionDrive {
     /// Sets the stator's resistance as a multiple of its resistance at 20 °C (`thermal::copper_factor`).
     pub fn set_resistance(&mut self, hot: f64) {
         self.hot = hot;
+    }
+
+    /// Allows it the share `allowed` of its rated current, its devices being too hot for more.
+    pub const fn allow(&mut self, allowed: f64) {
+        self.allowed = allowed.clamp(0.0, 1.0);
+    }
+
+    /// What its devices alone lost last step.
+    #[must_use]
+    pub const fn device_loss(&self) -> Watts {
+        Watts::new(self.devices)
     }
 
     /// Sets what its devices do. Its link tripped, a driven one is off.
@@ -225,6 +248,7 @@ impl TractionDrive {
         if gates != Gates::Off {
             self.rectifying = false;
         }
+        self.devices = 0.0;
         let peak = match gates {
             // What it is asked for at its shaft, its iron's drag on top.
             Gates::Driven => {
@@ -257,10 +281,15 @@ impl TractionDrive {
         let vmax = vdc / kn_math::det::sqrt(3.0);
         let psi = self.flux();
         let we = f64::from(params.pole_pairs) * speed;
-        self.point = self.foc.command(demand, we, vmax, psi);
+        self.point = if self.allowed < 1.0 {
+            Foc::new(PmsmParams { current: params.current * self.allowed, ..params }).command(demand, we, vmax, psi)
+        } else {
+            self.foc.command(demand, we, vmax, psi)
+        };
         self.torque = params.torque(self.point, psi);
         self.copper = params.copper(self.point) * self.hot;
-        self.loss = self.copper + self.inverter.losses(self.point, vdc);
+        self.devices = self.inverter.losses(self.point, vdc);
+        self.loss = self.copper + self.devices;
         self.power = self.torque * speed + self.loss;
         link.step(Watts::new(self.power), dt);
         // On the step the link trips, the inverter ran for the share of the step that brought the link there.
@@ -268,6 +297,7 @@ impl TractionDrive {
         self.torque *= share;
         self.power *= share;
         self.loss *= share;
+        self.devices *= share;
         self.copper *= share;
         self.point.id
     }
@@ -288,6 +318,7 @@ impl TractionDrive {
         self.torque = -machine.shaft(vdc, i) / speed;
         self.loss = machine.lost(i);
         self.copper = self.foc.params().copper(self.point) * self.hot;
+        self.devices = (self.loss - self.copper).max(0.0);
         self.power = -took * vdc;
         self.point.id
     }
@@ -302,6 +333,7 @@ impl TractionDrive {
         self.power = 0.0;
         self.loss = -self.torque * speed;
         self.copper = params.copper(self.point) * self.hot;
+        self.devices = (self.loss - self.copper).max(0.0);
         if self.settled || speed.abs() < 1e-9 { self.point.id } else { -(self.flux() + before) / params.ld.value() }
     }
 

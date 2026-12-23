@@ -5,9 +5,14 @@
 //! taken as the design gives it). The input pulley's pitch radius follows the ratio with the two radii's sum held,
 //! `r_in = S / (1 + i)`, which is the belt's length to first order (an **estimate** of the geometry: the exact length
 //! adds the wrap's change, `docs/decisions.md` §212).
+//!
+//! **Slip scores its pulleys.** A push belt creeps by a per cent or two and does no harm; past that its elements weld to the sheaves and tear out (van Drogen and van der
+//! Laan, *Determination of Variator Robustness Under Macro Slip Conditions for a Push Belt CVT*, SAE 2004-01-0480). The score's depth is Archard's, `K / H · F s / A`, on the faces' track at
+//! this radius, with the severe-wear constant of steel on steel in poor oil. As it grows to the depth of the elements' own profile it carries the oil that should be squeezed out, and the belt holds less.
 
 use kn_units::{Meters, NewtonMeters, Newtons, Radians};
 
+use super::Solenoid;
 use super::mesh::MeshLoss;
 use crate::clutch::stuck;
 use crate::line::{Driveline, Motion, Part, Plan, RowId, RowKind, Shaft, Solved};
@@ -23,6 +28,8 @@ pub struct CvtSpec {
     pub friction: f64,
     /// The sheaves' half-angle.
     pub sheave: Radians,
+    /// The width of the track its belt's elements touch on each sheave face.
+    pub track: Meters,
     /// The share of its input's torque it passes on: the belt's bending and creeping, and its pump, take the rest.
     pub efficiency: f64,
 }
@@ -39,7 +46,18 @@ pub struct Cvt {
     clamp: f64,
     torque: f64,
     slipping: bool,
+    /// What feeds its pulleys' cylinders, and how deep its faces are scored, m.
+    valve: Solenoid,
+    scored: f64,
 }
+
+/// The slide past which a belt's elements weld, a share of the pulley's speed; the severe wear, `K / H`, m²/N (`K` 2e-4 on 7 GPa, an
+/// **estimate** from Rabinowicz's table for like metals, poorly oiled); the depth that spoils a face and the share of its friction that is then gone.
+const CREEPS: f64 = 0.03;
+/// The slide under which it only creeps, whatever its speed, m/s.
+const SLIDES: f64 = 0.1;
+const TEARS: f64 = 3e-14;
+const SPOILT: (f64, f64) = (10e-6, 0.4);
 
 impl Cvt {
     /// A CVT from `input` to `output` at its greatest ratio, unclamped.
@@ -47,7 +65,19 @@ impl Cvt {
         let ratio = spec.range[1];
         let row = line.row((input, 1.0), Some((output, -ratio)), RowKind::OPEN);
         let loss = MeshLoss::new(line, input, spec.efficiency);
-        Self { spec, input, output, row, loss, ratio, clamp: 0.0, torque: 0.0, slipping: false }
+        Self {
+            spec,
+            input,
+            output,
+            row,
+            loss,
+            ratio,
+            clamp: 0.0,
+            torque: 0.0,
+            slipping: false,
+            valve: Solenoid::Sound,
+            scored: 0.0,
+        }
     }
 
     /// Asks for a ratio, held within the range.
@@ -64,9 +94,45 @@ impl Cvt {
         self.ratio
     }
 
-    /// Sets the sheaves' clamping force.
+    /// Sets the sheaves' clamping force, as its controller asks for it.
     pub fn set_clamp(&mut self, force: Newtons) {
-        self.clamp = force.value().max(0.0);
+        let asked = force.value().max(0.0);
+        self.clamp = self.valve.gives(asked, asked);
+    }
+
+    /// The clamping force that holds `torque` on the input pulley with sound faces.
+    #[must_use]
+    pub fn clamp_for(&self, torque: NewtonMeters) -> Newtons {
+        let grip = 2.0 * self.spec.friction * self.pitch().value();
+        Newtons::new(torque.value().max(0.0) * libm::cos(self.spec.sheave.value()) / grip)
+    }
+
+    /// Has the cylinders that clamp it fed by a valve in this state.
+    pub const fn set_valve(&mut self, valve: Solenoid) {
+        self.valve = valve;
+    }
+
+    /// How its cylinders are fed.
+    #[must_use]
+    pub const fn valve(&self) -> Solenoid {
+        self.valve
+    }
+
+    /// How deep its sheaves' faces are scored.
+    #[must_use]
+    pub const fn scored(&self) -> Meters {
+        Meters::new(self.scored)
+    }
+
+    /// New pulleys and a new belt.
+    pub const fn renew(&mut self) {
+        self.scored = 0.0;
+    }
+
+    /// The belt's friction on its faces as they are.
+    fn friction(&self) -> f64 {
+        let (deep, gone) = SPOILT;
+        self.spec.friction * (1.0 - gone * (self.scored / deep).min(1.0))
     }
 
     /// The input pulley's pitch radius at the ratio, `S / (1 + i)`.
@@ -79,7 +145,7 @@ impl Cvt {
     #[must_use]
     pub fn capacity(&self) -> NewtonMeters {
         let c = libm::cos(self.spec.sheave.value());
-        let t = if c > 0.0 { 2.0 * self.spec.friction * self.clamp * self.pitch().value() / c } else { 0.0 };
+        let t = if c > 0.0 { 2.0 * self.friction() * self.clamp * self.pitch().value() / c } else { 0.0 };
         NewtonMeters::new(t)
     }
 
@@ -107,5 +173,10 @@ impl Part for Cvt {
         self.torque = solved.force(self.row);
         let slip = motion.rate(self.input) - self.ratio * motion.rate(self.output);
         self.slipping = !stuck(slip, motion.fastest());
+        let slides = slip.abs() * self.pitch().value();
+        if slip.abs() > CREEPS * motion.rate(self.input).abs() && slides > SLIDES {
+            let area = core::f64::consts::TAU * self.pitch().value() * self.spec.track.value();
+            self.scored += TEARS * self.clamp * slides * motion.step() / area.max(f64::MIN_POSITIVE);
+        }
     }
 }

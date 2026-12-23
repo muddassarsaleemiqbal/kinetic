@@ -10,6 +10,7 @@ use super::rig::Rig;
 
 fn cvt_spec() -> CvtSpec {
     CvtSpec {
+        track: Meters::new(0.008),
         range: [0.5, 2.5],
         radii: Meters::new(0.2),
         friction: 0.1,
@@ -48,7 +49,10 @@ fn a_cvt_follows_its_ratio_and_slips_at_its_clamp() {
     }
     let c = rig.line.get(cvt).unwrap();
     eprintln!("slipping {}: torque {} against {cap}", c.slipping(), c.torque().value());
-    assert!(c.slipping() && (c.torque().value().abs() / cap - 1.0).abs() < 1e-9);
+    // It slips at what it can carry, which a tenth of a second's slip has already scored a little off.
+    let now = c.capacity().value();
+    assert!(c.slipping() && (c.torque().value().abs() / now - 1.0).abs() < 1e-4, "{} of {now}", c.torque().value());
+    assert!(now < cap && now > 0.999 * cap, "{now} of {cap}");
 }
 
 /// Of 100 N·m in, a belt of 0.87 passes on 87: at 2.5 to 1 on 5 kg·m², with the input's own 0.2 seen through the ratio squared,

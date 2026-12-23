@@ -7,16 +7,19 @@
 //! 19 kg of steel, keep their own heat ([`Inners`]): with its oil out they glow in a case that is hardly warm, until their
 //! teeth scuff and a bearing welds. The wheels' sizes, dips and bearings, the irons' heat and what the wind takes are
 //! **estimates** of the class.
+//!
+//! The box's oil gets out by its output shaft's lip seal once that is worn past its squeeze or torn ([`Seal::seeps`]): under what its wheels throw up over the
+//! shaft as they turn, and not at all where it stands, since its oil lies lower than the shaft.
 
 use kn_couple_machines::{GearOil, GearOilSpec};
-use kn_drivetrain::bath::{Dipped, Inners, InnersSpec, OilBath, Rolling};
+use kn_drivetrain::bath::{Dipped, Inners, InnersSpec, Meets, OilBath, Rolling};
 use kn_drivetrain::gearbox::{Synchro, SynchroBox};
 use kn_drivetrain::{Handle, Shaft};
 use kn_units::{
-    CubicMeters, JoulesPerKelvin, Kelvin, Meters, NewtonMeters, NewtonsPerMeter, Seconds, SquareMetersPerSecond,
-    WattsPerKelvin,
+    CubicMeters, JoulesPerKelvin, Kelvin, Meters, NewtonMeters, NewtonsPerMeter, Pascals, Seconds,
+    SquareMetersPerSecond, WattsPerKelvin,
 };
-use kn_wear::Oil;
+use kn_wear::{Oil, Seal};
 
 use super::super::stand::Stand;
 use super::{GEARS, TRUCK};
@@ -28,6 +31,13 @@ const TEETH: (f64, f64) = (0.975, 0.965);
 /// The oils' volumes, m³, their cases' heat with them, J/K, and what the air takes from each standing and for each m/s of road, W/K.
 const BOX: (f64, f64, [f64; 2]) = (6e-3, 48e3, [9.0, 1.6]);
 const AXLE: (f64, f64, [f64; 2]) = (9e-3, 90e3, [11.0, 2.4]);
+/// The box's output seal: its shaft and its squeeze, m, what it presses with, Pa, and its wear rate, m²/N, an estimate that has it last some 800,000 km; its lip along the
+/// shaft, and what stands on it of what the wheels throw up, m; and what a spline tears off it as it is fitted, m.
+const SEAL: (f64, f64, f64, f64) = (0.060, 0.5e-3, 60e3, 1.5e-17);
+const LIP: (f64, f64) = (3e-3, 0.010);
+/// The output shaft's speed past which the wheels throw oil that high, rad/s (an estimate).
+const THROWS: f64 = 10.0;
+const TORN: f64 = 1.3e-3;
 /// The oil's life ends quickly past here, °C.
 const WARNS: f64 = 120.0;
 
@@ -55,6 +65,7 @@ fn inside() -> InnersSpec {
         pinion: m(0.0389),
         width: m(0.030),
         teeth: (22.0, PAIR),
+        meets: Meets::PLAIN,
         bearings: (m(0.055), 1.0 / PAIR),
         span: (m(0.34), m(0.15e-3)),
         stiffness: NewtonsPerMeter::new(80e6),
@@ -79,6 +90,9 @@ pub struct Inside {
 pub(super) struct Oils {
     baths: [Handle<OilBath>; 2],
     oils: [GearOil; 2],
+    seal: Seal,
+    /// What gets by it, m³/s.
+    seeps: f64,
     /// The air's temperature, K.
     air: f64,
 }
@@ -112,7 +126,9 @@ impl Oils {
             );
             Some(GearOil::new(spec, start))
         };
-        Some(Self { baths, oils: [oil(BOX)?, oil(AXLE)?], air: start.value() })
+        let (shaft, squeeze, preload, wear) = SEAL;
+        let seal = Seal::new(Meters::new(shaft), Meters::new(squeeze), Pascals::new(preload), wear);
+        Some(Self { baths, oils: [oil(BOX)?, oil(AXLE)?], seal, seeps: 0.0, air: start.value() })
     }
 
     /// Before the step: tells each case what its teeth carried, those of the box `gears` and of the axle, which `prop` N·m drives, and how thick its oil is.
@@ -129,6 +145,41 @@ impl Oils {
                 b.cased(oil.temperature());
             }
         }
+    }
+
+    /// After the step of `dt`, its output shaft turning at `rate` rad/s: its seal wears, and the oil that gets by it is gone.
+    pub(super) fn leak(&mut self, stand: &mut Stand, rate: f64, dt: f64) {
+        let along = Meters::new(0.5 * SEAL.0 * rate * dt);
+        let _ = self.seal.slide(Pascals::ZERO, along);
+        let (Some(b), [oil, _]) = (stand.line.get_mut(self.baths[0]), &self.oils) else { return };
+        let (lip, thrown) = LIP;
+        let head = if b.dry() || rate.abs() < THROWS { 0.0 } else { thrown };
+        self.seeps =
+            self.seal.seeps(Meters::new(head), oil.oil().viscosity(oil.temperature()), Meters::new(lip)).value();
+        if self.seeps > 0.0 {
+            b.fill(b.filled() - self.seeps * dt / BOX.0);
+        }
+    }
+
+    /// Tears the box's output seal, or fits a new one; and says whether it is torn.
+    pub(super) fn tear(&mut self) -> bool {
+        let sound = self.sealed();
+        if sound {
+            self.seal.tear(Meters::new(TORN))
+        } else {
+            self.seal.renew()
+        }
+        sound
+    }
+
+    /// Whether the box's output seal has no gap.
+    pub(super) fn sealed(&self) -> bool {
+        self.seal.gap().value() <= 0.0
+    }
+
+    /// What gets by the box's output seal, L/min.
+    pub(super) const fn seeps(&self) -> f64 {
+        self.seeps * 6e4
     }
 
     /// After the step of `dt` at `road` m/s: each oil warms by what its case lost, and cools in the wind.

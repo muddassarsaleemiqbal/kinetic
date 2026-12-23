@@ -233,6 +233,41 @@ fn the_alternator_cuts_in_regulates_and_limits_itself() {
     println!("alternator: 14.4 V regulated at 3000 rpm ({bus:.3} V), {hot:.3} V at 50 °C; {most:.0} A at 18 000 rpm");
 }
 
+/// An alternator's brushes: at 3,000 rpm and its field's current they go by `i / Q + ω / Θ` a second. In their last tenth its field weakens, and off their rings it dies: the bus falls from its
+/// regulator's 14.4 V to the battery's own.
+#[test]
+fn an_alternators_brushes_wear_out_and_its_field_dies() {
+    let mut net = Network::<f64>::default();
+    let pos = net.node(Domain::Electric);
+    net.add(Battery::lead_acid(pos, Node::REFERENCE, 6, Ohms::new(0.05), Coulombs::from_amp_hours(60.0)));
+    net.add(Resistor::new(pos, Node::REFERENCE, Ohms::new(1.0)));
+    let field = Saturation { saturated: 1.0, knee: Amps::new(3.0), residual: 0.02 };
+    let a = net.add(Alternator::new(
+        (pos, Node::REFERENCE),
+        VoltSecondsPerRadian::new(0.164),
+        (Ohms::new(0.05), Henries::new(2.8e-4), 6),
+        (Ohms::new(3.0), Henries::new(0.3), field),
+    ));
+    let rate = RadiansPerSecond::new(314.159);
+    net.set_motion(a, PortMotion::Turning { angle: Radians::ZERO, rate });
+    let mut run = |wear: f64| {
+        let hours = Seconds::new(3_600.0 * wear);
+        net.get_mut(a).unwrap().wear_brushes(rate, hours);
+        for _ in 0..240 * 5 {
+            net.step(DT).unwrap();
+        }
+        let alt = net.get(a).unwrap();
+        (alt.brushes_worn(), alt.current().value(), net.potential(pos), alt.field_current().value())
+    };
+    let (_, given, bus, _) = run(0.0);
+    let (worn, _, _, amps) = run(1_000.0);
+    let hand = 3.6e6 * (amps / 2.5e8 + 314.159 / 1.5e10);
+    assert!((worn / hand - 1.0).abs() < 0.02, "{worn} of {hand}");
+    let (worn, _, low, none) = run(20_000.0);
+    println!("{given:.1} A at {bus:.2} V, then {none:.1e} A of field at {low:.2} V");
+    assert!((worn - 1.0).abs() < 1e-12 && none < 0.05 && low < 12.9 && bus > 14.2);
+}
+
 /// What M5's pack networks might cost (printed, not gated): a hundred packs, each a Thevenin line (the `Battery`
 /// standing for the pack's `(E_eq, R_eq)`) driving a permanent-magnet machine on a turning shaft, in one network,
 /// a 240 Hz step with every port linearised.

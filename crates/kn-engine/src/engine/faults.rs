@@ -247,3 +247,23 @@ fn a_leak_behind_the_throttle_leans_the_idle_out() {
     let (full, holed) = (on(false, 1.0, 0.0), on(false, 1.0, 2e-5));
     assert!((holed.1 / full.1 - 1.0).abs() < 0.03, "{holed:?} {full:?}");
 }
+
+/// Soft seats beaten at 3,000 rpm in an engine that floats at 7,670: each landing takes `4.5 × 10⁻¹⁰ × 0.153` = 69 pm, so 16,000 km of it, 14.4 million landings, a millimetre. Their 0.3 mm
+/// of clearance is gone after 4,800, and from there that cylinder leaks and costs its engine torque; hard seats stand two hundred times as long.
+#[test]
+fn soft_seats_without_lead_go_back_into_the_head() {
+    let gone = |soft: bool, cycles: f64| {
+        let mut c = Condition { soft, ..Condition::default() };
+        c.land(3_000.0 * PI / 30.0, 7_670.0 * PI / 30.0, cycles);
+        c
+    };
+    let whole = gone(true, 14.4e6);
+    assert!((whole.seats / 1e-3 - 1.0).abs() < 0.02, "{whole:?}");
+    assert!((gone(false, 14.4e6).seats / whole.seats - 2.3e-12 / 4.5e-10).abs() < 1e-9);
+    assert!(gone(true, 4.2e6).stands_off() <= 0.0 && gone(true, 4.6e6).stands_off() > 0.0);
+    let run = |seats: f64| {
+        held(petrol(95.0, 25.0, true, 1.6e5), 3000.0, 1.0, move |e, _| e.condition_mut(1).unwrap().seats = seats).0
+    };
+    let (good, worn) = (run(0.29e-3), run(1.0e-3));
+    assert!(worn.torque < 0.95 * good.torque, "{worn:?} {good:?}");
+}

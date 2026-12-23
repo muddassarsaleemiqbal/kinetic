@@ -17,6 +17,9 @@
 //! (`kn_electric_machine::thermal`), and its magnets, too hot for the current against them, lose strength for good; its coolant can be
 //! made hot to show it.
 //!
+//! The inverter's own devices sit on a cold plate on a loop of its own ([`HeatSink`]). With its pump stopped they warm in half a minute of hard driving, and its
+//! controller gives the car less and less, until it has let go of all of it.
+//!
 //! The cable from the pack can be crushed ([`Axle::crush`]): a dead short across the link. The pack's BMS opens on the current, which is
 //! past what its contactors can break, so they weld and the main fuse ends it. If someone has put a truck's fuse in for it ([`Axle::misfuse`]), made for
 //! 58 V, that melts as fast and burns on, and the short goes on until its cells cook.
@@ -25,11 +28,14 @@ use core::f64::consts::PI;
 
 use kn_couple_machines::{PackMeter, PackReading, PowerBalance};
 use kn_electric_machine::drive::dc_link::{DcLink, Feed};
+use kn_electric_machine::drive::heatsink::{HeatSink, HeatSinkSpec};
 pub use kn_electric_machine::pmsm::Gates;
 use kn_electric_machine::pmsm::{Foc, Point, TractionDrive};
 use kn_electric_machine::thermal::{Losses, MachineHeat, copper_factor};
 use kn_storage::pack::{Contactors, Fuse, Pack};
-use kn_units::{Amps, Farads, Kelvin, NewtonMeters, Ohms, RadiansPerSecond, Seconds, Volts, Watts};
+use kn_units::{
+    Amps, Farads, JoulesPerKelvin, Kelvin, NewtonMeters, Ohms, RadiansPerSecond, Seconds, Volts, Watts, WattsPerKelvin,
+};
 
 use super::specs::{EM05_IRON, em05, em05_heat, em05_magnet, ev_pack, traction_inverter};
 
@@ -67,6 +73,9 @@ const ROPE: f64 = 0.1;
 const PULL: f64 = 5_000.0;
 /// Its coolant at the start, °C, where its figures stand as given.
 const COOLANT: f64 = 20.0;
+/// The inverter's cold plate: from its six devices to the plate and from that to its coolant, W/K, what each holds, J/K, the devices' temperatures at which it holds back
+/// and lets go, °C, and what is left of its cooling with the pump stopped (estimates of a 100 kW inverter's).
+const PLATE: ([f64; 2], [f64; 2], [f64; 2], f64) = ([40.0, 45.0], [12.0, 1_500.0], [125.0, 150.0], 0.05);
 /// The pack's state of charge at the start (an estimate: room to regenerate).
 const CHARGE: f64 = 0.8;
 
@@ -144,6 +153,8 @@ pub struct AxleReading {
     pub magnets: f64,
     /// The share of their strength its magnets have left.
     pub strength: f64,
+    /// The inverter's devices' temperature, °C, and the share of its current its controller allows it.
+    pub devices: (f64, f64),
 }
 
 /// The e-axle bench.
@@ -156,6 +167,7 @@ pub struct Axle {
     balance: PowerBalance,
     share: f64,
     heat: MachineHeat,
+    plate: HeatSink,
     gates: Gates,
     towed: bool,
     /// Whether the pack's insulation is wet, and whether the inverter's high-voltage plug is out.
@@ -180,6 +192,17 @@ fn road(omega: f64) -> f64 {
     let v = omega * WHEEL / REDUCTION;
     let force = MASS * 9.81 * ROLLING + 0.5 * RHO * DRAG_AREA * v * v;
     if omega.abs() < 1e-9 { 0.0 } else { force.copysign(v) * WHEEL / REDUCTION }
+}
+
+/// The inverter's cold plate, at `at`.
+fn plate(at: Kelvin) -> Option<HeatSink> {
+    let ([over, out], [chips, sink], [begins, stops], _) = PLATE;
+    let spec = HeatSinkSpec {
+        chips: (WattsPerKelvin::new(over), JoulesPerKelvin::new(chips)),
+        sink: (WattsPerKelvin::new(out), JoulesPerKelvin::new(sink)),
+        holds: [Kelvin::from_celsius(begins)?, Kelvin::from_celsius(stops)?],
+    };
+    Some(HeatSink::new(spec, at))
 }
 
 impl Axle {
@@ -212,6 +235,7 @@ impl Axle {
             winding: COOLANT,
             magnets: COOLANT,
             strength: 1.0,
+            devices: (COOLANT, 1.0),
         };
         let coolant = Kelvin::from_celsius(COOLANT).unwrap_or(Kelvin::STANDARD_AMBIENT);
         Some(Self {
@@ -225,6 +249,7 @@ impl Axle {
             balance: PowerBalance::default(),
             share: 0.0,
             heat: em05_heat(coolant),
+            plate: plate(coolant)?,
             gates: Gates::Driven,
             towed: false,
             wet: false,
@@ -348,6 +373,19 @@ impl Axle {
         }
     }
 
+    /// Stops the inverter's coolant pump, or starts it again; and says whether it is stopped.
+    pub fn stop_pump(&mut self) -> bool {
+        let stops = self.plate.cooled >= 1.0;
+        self.plate.cooled = if stops { PLATE.3 } else { 1.0 };
+        stops
+    }
+
+    /// Whether the inverter's coolant pump turns.
+    #[must_use]
+    pub fn pumped(&self) -> bool {
+        self.plate.cooled >= 1.0
+    }
+
     /// Its coolant, °C.
     #[must_use]
     pub const fn coolant(&self) -> f64 {
@@ -408,7 +446,11 @@ impl Axle {
         self.drive.set_gates(if self.ready || self.gates == Gates::Shorted { self.gates } else { Gates::Off });
         self.drive.set_magnet(self.heat.rotor().to_celsius());
         self.drive.set_resistance(copper_factor(self.heat.winding()));
+        let _ = self.plate.reset();
+        self.drive.allow(self.plate.allows());
         let torque = self.drive.step(NewtonMeters::new(demand), speed, &mut self.link, dt).value();
+        let coolant = Kelvin::from_celsius(COOLANT).unwrap_or(Kelvin::STANDARD_AMBIENT);
+        self.plate.step(self.drive.device_loss(), coolant, dt);
         self.heat.step(&Losses { copper: self.drive.copper(), core: self.drive.core(), rotor: Watts::ZERO }, speed, dt);
         let v = self.link.voltage().value();
         let amps = line.map_or(0.0, |(e, r)| (e.value() - v) / r.value().max(1e-12));
@@ -478,6 +520,7 @@ impl Axle {
         r.gates = self.gates;
         (r.winding, r.magnets) = (self.heat.winding().to_celsius(), self.heat.rotor().to_celsius());
         r.strength = self.drive.strength();
+        r.devices = (self.plate.chips().to_celsius(), self.plate.allows());
         r.connected = self.pack.companion(Seconds::new(DT)).is_some();
     }
 

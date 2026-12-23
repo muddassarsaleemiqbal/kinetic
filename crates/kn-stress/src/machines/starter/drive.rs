@@ -16,9 +16,7 @@ use crate::machines::specs::OMEGA_50;
 /// Its boost: this many times what the motor's stator drops at its rated current (an estimate, under the drive's 1.5 times rated
 /// current, which a stator without its field would else draw at once and never leave).
 const BOOST: f64 = 1.4;
-/// Its efficiency from its DC link to the motor (an estimate for a 15 kW drive), its link's capacitance and its
-/// rectifier's commutation resistance (estimates).
-const EFFICIENCY: f64 = 0.97;
+/// Its link's capacitance and its rectifier's commutation resistance (estimates).
 const LINK: f64 = 2e-3;
 const RECTIFIER: f64 = 0.05;
 /// The filter on the torque by which it knows its motor's slip, s.
@@ -86,9 +84,9 @@ impl Vfd {
         (out.value(), share * self.law.voltage(out).value())
     }
 
-    /// Steps its supply side, its motor having taken `power` W; the power and the largest line current it drew.
-    pub(super) fn feed(&mut self, power: f64) -> (f64, f64) {
-        self.front.step(&mut self.link, power / EFFICIENCY)
+    /// Steps its supply side, its motor having taken `power` W and its own devices `lost`; the power and the largest line current it drew.
+    pub(super) fn feed(&mut self, power: f64, lost: f64) -> (f64, f64) {
+        self.front.step(&mut self.link, power + lost)
     }
 }
 

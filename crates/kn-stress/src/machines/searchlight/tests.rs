@@ -90,3 +90,49 @@ fn its_jack_holds_stalls_and_freezes() {
     s.run(2.0);
     assert!(s.reading().ice == 0.0 && s.reading().rod.1 < -5.0, "{:?}", s.reading());
 }
+
+/// Its lamp's own relay stands the cold filament's rush, near five times the 10 A it burns, and lets go again; one of 10 A, which makes no more than 40, welds at the first closing, and the lamp
+/// burns on with its switch off. Ten thousand nights and more take a relay's contacts down, until they drop some of the lamp's volts.
+#[test]
+fn a_small_relay_welds_and_a_worn_one_dims_it() {
+    let mut s = lit();
+    assert!(!s.switch());
+    s.run(5.0);
+    assert!(s.reading().lamp.1 < 0.01, "{:?}", s.reading());
+    assert!(s.switch());
+    let mut rush = 0.0_f64;
+    for _ in 0..48 {
+        s.step();
+        rush = rush.max(s.reading().lamp.0 / 24.0);
+    }
+    s.run(2.0);
+    let whole = s.reading();
+    println!("rush over {rush:.0} A, {whole:?}");
+    assert!(whole.lamp.1 > 0.7 && !whole.relay.1);
+    s.nights(40_000, 80.0);
+    s.run(2.0);
+    let worn = s.reading();
+    assert!(worn.relay.2 > 0.9 && worn.lamp.1 < 0.97 * whole.lamp.1 && worn.relay.3 > 0.5, "{worn:?}");
+    assert!(!s.switch());
+    s.run(5.0);
+    assert!(s.swap_relay() && s.switch());
+    s.run(2.0);
+    assert!(!s.switch());
+    s.run(5.0);
+    let stuck = s.reading();
+    assert!(stuck.relay.1 && stuck.lamp.1 > 0.7, "{stuck:?}");
+}
+
+/// Its jack stalled at its end without limit switches blows its fuse: a look finds it, and a spare from the service goes in.
+#[test]
+fn a_blown_fuse_is_found_and_swapped() {
+    let mut s = lit();
+    assert!(!s.bridge() && s.reading().found.is_none());
+    s.tilt(1.0);
+    s.run(60.0);
+    assert!(s.reading().found.is_some_and(|f| f.contains("blown")), "{:?}", s.reading());
+    s.tilt(0.0);
+    s.mend();
+    s.run(1.0);
+    assert!(s.reading().found.is_none());
+}

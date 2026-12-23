@@ -6,6 +6,8 @@
 //! thermal protector in its windings cuts it out when they are hot and lets it back in when they have cooled, until it is taken
 //! away: then it burns out.
 //!
+//! A run capacitor can be fitted across the starting one ([`Workshop::fit_run`]), as the dearer motor of the same frame has: it does the same work on less current, and cooler.
+//!
 //! It can also be fed through a 50 m extension drum ([`Reel`]), paid out or left wound. Wound, the drum's own resistance takes volts off its start, and the drum cooks: its middle passes where PVC softens and its thermal cut-out
 //! opens, which stops the motor as surely as its own protector does (`docs/decisions.md` §1091).
 
@@ -18,7 +20,7 @@ pub use kn_net::ac::Switch;
 use kn_net::ac::{SinglePhaseMotor, Source};
 use kn_net::dc::{Reel, ReelSpec, Reeled};
 use kn_net::{Domain, Handle, Network, Node, PortDrive, PortMotion};
-use kn_units::{Amps, Henries, Kelvin, Meters, Ohms, Radians, RadiansPerSecond, Seconds, Volts};
+use kn_units::{Amps, Farads, Henries, Kelvin, Meters, Ohms, Radians, RadiansPerSecond, Seconds, Volts};
 
 use super::specs::{OMEGA_50, workshop_heat, workshop_motor};
 
@@ -39,6 +41,8 @@ const PUSH: f64 = 40.0;
 /// The protector opens at this winding temperature, °C, and shuts again at this one (a motor protector's usual figures).
 const PROTECTOR: (f64, f64) = (140.0, 90.0);
 const AIR: f64 = 20.0;
+/// The run capacitor, F (an estimate of what a motor of this size is sold with).
+const RUNS: f64 = 35e-6;
 /// The drum paid out a third and in full, m.
 const DRUM: (f64, f64) = (17.0, 50.0);
 
@@ -71,6 +75,8 @@ pub struct WorkshopReading {
     pub jammed: bool,
     /// Whether its capacitor is good.
     pub capacitor: bool,
+    /// Whether it has a run capacitor.
+    pub run: bool,
     /// How its centrifugal switch is.
     pub switch: Switch,
     /// Whether it still has its protector.
@@ -135,6 +141,7 @@ impl Workshop {
             starting: true,
             jammed: false,
             capacitor: true,
+            run: false,
             switch: Switch::Works,
             protected: true,
             paid: None,
@@ -197,6 +204,14 @@ impl Workshop {
         self.reading.capacitor = !self.reading.capacitor;
         if let Some(m) = self.net.get_mut(self.motor) {
             m.set_capacitor(self.reading.capacitor);
+        }
+    }
+
+    /// Fits a run capacitor, or takes it off.
+    pub fn fit_run(&mut self) {
+        self.reading.run = !self.reading.run;
+        if let Some(m) = self.net.get_mut(self.motor) {
+            m.set_run(self.reading.run.then_some(Farads::new(RUNS)));
         }
     }
 

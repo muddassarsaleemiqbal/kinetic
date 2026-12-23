@@ -18,6 +18,10 @@
 //!   them, until the engine stands; cooled down they let go.
 //! - **Over-revving.** Past the valve gear's float speed the valves no longer follow their cams and close late: the charge
 //!   trapped falls. A quarter past it they meet the pistons, and bend.
+//! - **Its valves' seats.** Every closing beats a valve into its seat, by the square of the speed it lands at, and at a red heat an iron seat welds to it and is torn: lead in the petrol, or a hard ring
+//!   pressed in, keeps them apart. A soft seat run hard without either goes back into the head by a millimetre in 16,000 km (the order that road tests of unleaded petrol found;
+//!   McGeehan, Gilmore and Thompson, SAE 881688, 1988), a hard one by a two-hundredth of that (estimate). Past the clearance in its valve gear ([`LASH`]) the valve
+//!   no longer shuts, and its cylinder leaks round it.
 //! - **Knock.** Above an intensity of a half (the knock integral less one) it breaks the ring lands.
 
 use core::f64::consts::PI;
@@ -49,6 +53,10 @@ const MEET: f64 = 0.25;
 /// What a bent valve leaves open, m² (a tenth of a millimetre round a 32 mm seat), for each cycle it is struck, and the
 /// most it can.
 const BENT: (f64, f64) = (1e-5, 1e-4);
+/// How far each closing at its float speed beats a soft seat back, and a hard one, m, the valve gear's clearance, m, and a seat's girth, m.
+const BEATS: [f64; 2] = [4.5e-10, 2.3e-12];
+const LASH: f64 = 0.3e-3;
+const GIRTH: f64 = 0.1;
 /// The knock intensity that breaks nothing.
 const HARMLESS: f64 = 0.5;
 /// The knocking cycles at an intensity of one past [`HARMLESS`] that break the ring lands (estimate: a minute of a
@@ -78,6 +86,12 @@ pub struct Condition {
     pub seals: f64,
     /// The coolant that stands on its piston, kg.
     pub pool: f64,
+    /// How far its valves' seats have been beaten back into the head since their clearance was last set, m, and whether they are of soft iron.
+    #[serde(default)]
+    pub seats: f64,
+    /// See above.
+    #[serde(default)]
+    pub soft: bool,
     /// How much shorter its connecting rod is than it was built, bent, m.
     pub rod: f64,
 }
@@ -94,6 +108,8 @@ impl Default for Condition {
             lands: 0.0,
             seals: 1.0,
             pool: 0.0,
+            seats: 0.0,
+            soft: false,
             rod: 0.0,
         }
     }
@@ -111,13 +127,26 @@ pub(super) struct Shares {
 impl Condition {
     /// The whole area its gas leaks by, m², with `new` the area past a new set of rings.
     pub(super) fn leak(&self, new: f64) -> f64 {
-        new * self.rings.max(0.0) + self.valves.max(0.0) + self.gasket.max(0.0)
+        new * self.rings.max(0.0) + self.valves.max(0.0) + self.stands_off() + self.gasket.max(0.0)
     }
 
     /// Where what leaks by [`Self::leak`] goes.
     pub(super) fn shares(&self, new: f64) -> Shares {
         let all = self.leak(new).max(1e-18);
         Shares { rings: new * self.rings.max(0.0) / all, gasket: self.gasket.max(0.0) / all }
+    }
+
+    /// What its seats have been beaten back past the clearance leaves open, m²: no more than a valve burnt through does.
+    #[must_use]
+    pub fn stands_off(&self) -> f64 {
+        (GIRTH * (self.seats - LASH)).clamp(0.0, BENT.1)
+    }
+
+    /// `cycles` of its valves landing at `omega`, whose gear floats from `float`.
+    pub fn land(&mut self, omega: f64, float: f64, cycles: f64) {
+        let [soft, hard] = BEATS;
+        let share = omega / float.max(1e-9);
+        self.seats += if self.soft { soft } else { hard } * share * share * cycles;
     }
 
     /// A finished cycle's knock on its ring lands.
@@ -137,6 +166,7 @@ impl Condition {
 
     /// A cycle at `omega` of a valve gear that floats from `float`: bent past [`MEET`] beyond it.
     pub(super) fn revved(&mut self, omega: f64, float: f64) {
+        self.land(omega, float, 1.0);
         if omega > (1.0 + MEET) * float {
             self.valves = (self.valves + BENT.0).min(BENT.1).max(self.valves);
         }

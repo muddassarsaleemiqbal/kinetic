@@ -116,9 +116,7 @@ fn it_ages_by_its_voltage_and_its_warmth() {
     let hold = |volts: f64, celsius: f64, hours: f64| {
         let mut cap = Supercap::new(s, Volts::new(volts));
         for _ in 0..1000 {
-            // A charger holds it: its charge topped up as its capacitance goes.
             cap.age(Kelvin::from_celsius(celsius).unwrap(), Seconds::new(3.6 * hours));
-            cap.volts = volts;
         }
         cap
     };

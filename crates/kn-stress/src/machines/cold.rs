@@ -26,7 +26,8 @@ use kn_couple_machines::{IntakeAir, IntakeMouth, MotorHeat, PackLink, intake_air
 use kn_engine::engine::{Engine, Inputs};
 use kn_engine::governor::Governor;
 use kn_math::DVec3;
-use kn_net::dc::{DcMachine, Resistor, Solenoid, SolenoidSpec, Switch};
+use kn_net::control::Kind;
+use kn_net::dc::{DcMachine, Resistor, Solenoid, SolenoidSpec, Switch, TimeRelay};
 use kn_net::{Domain, Handle, Network, Node, PortDrive, PortMotion};
 use kn_storage::pack::Pack;
 use kn_units::{
@@ -44,6 +45,8 @@ const RELEASE: f64 = 500.0 * PI / 30.0;
 /// The longest crank before the starter is let go (a starter's 15 s duty limit; an estimate of a common rating), unless
 /// the key is held ([`ColdStart::hold`]).
 const CRANK_LIMIT: f64 = 15.0;
+/// The voltage the plugs' relay is made for: it works from four fifths of that, 6.8 V, which the batteries keep while they crank.
+const GLOW_RELAY: Volts = Volts::new(8.5);
 /// Four glow plugs' resistance in parallel, Ω: about 12 A each at 11 V (an estimate of a sheathed plug's hot current).
 const GLOW_PLUGS: f64 = 0.23;
 
@@ -58,6 +61,8 @@ pub struct ColdSettings {
     pub glow: bool,
     /// The pre-glow's length, s.
     pub pre_glow: f64,
+    /// How long the plugs' time relay ([`TimeRelay`]) keeps them on once the starter has let go, s. An engine that already fires on every cylinder gains nothing by them.
+    pub after_glow: f64,
     /// The block's and the coolant's temperature with a jacket heater on it, °C; `None` without one, soaked at the day's. Its
     /// oil films, on that metal, are as warm.
     pub jacket: Option<f64>,
@@ -70,7 +75,16 @@ pub struct ColdSettings {
 impl Default for ColdSettings {
     /// −18 °C (SAE J537's cranking temperature), two full batteries, 5 s of pre-glow.
     fn default() -> Self {
-        Self { celsius: -18.0, charge: 1.0, glow: true, pre_glow: 5.0, jacket: None, batteries: 2, strap_years: 0.0 }
+        Self {
+            celsius: -18.0,
+            charge: 1.0,
+            glow: true,
+            pre_glow: 5.0,
+            after_glow: 0.0,
+            jacket: None,
+            batteries: 2,
+            strap_years: 0.0,
+        }
     }
 }
 
@@ -134,6 +148,7 @@ pub struct ColdStart {
     solenoid: Handle<Solenoid>,
     step: f64,
     glow: Handle<Switch>,
+    plugs: Handle<TimeRelay>,
     strap: Terminal,
     starter: Handle<DcMachine>,
     heat: MotorHeat<DcMachine>,
@@ -216,7 +231,12 @@ impl ColdStart {
         let solenoid = net.add(Solenoid::new([live, turned, motor, Node::REFERENCE], SolenoidSpec::heavy()));
         let starter = net.add(starter(motor));
         let heat = MotorHeat::new(starter_heat(Kelvin::from_celsius(settings.celsius)?), starter, None);
-        let glow = net.add(Switch::new(live, plugs));
+        let asks = net.node(Domain::Electric);
+        let glow = net.add(Switch::new(live, asks));
+        let holds = Seconds::new(settings.after_glow.max(0.0));
+        // It is wired between the batteries and the plugs, its coil on what asks for them.
+        let relay = TimeRelay::new([asks, Node::REFERENCE, live, plugs], GLOW_RELAY, Kind::OffDelay, holds);
+        let relay = net.add(relay);
         net.add(Resistor::new(plugs, Node::REFERENCE, Ohms::new(GLOW_PLUGS)));
         let phase = if settings.glow && settings.pre_glow > 0.0 { Phase::Glowing } else { Phase::Cranking };
         let reading = ColdReading {
@@ -247,6 +267,7 @@ impl ColdStart {
             solenoid,
             step,
             glow,
+            plugs: relay,
             strap,
             starter,
             heat,
@@ -366,6 +387,12 @@ impl ColdStart {
         self.phase == Phase::Cranking
     }
 
+    /// Whether its glow plugs are on.
+    #[must_use]
+    pub fn glows(&self) -> bool {
+        self.net.get(self.plugs).is_some_and(TimeRelay::closed)
+    }
+
     /// One 240 Hz step.
     pub fn step(&mut self) {
         let h = self.step;
@@ -381,6 +408,7 @@ impl ColdStart {
         if let Some(s) = self.net.get_mut(self.glow) {
             s.closed = glowing;
         }
+        let glowing = self.glows();
         for (pack, link) in &self.packs {
             link.before(&mut self.net, pack, dt);
         }

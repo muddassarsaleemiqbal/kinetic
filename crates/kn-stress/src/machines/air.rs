@@ -24,16 +24,18 @@ use kn_net::fluid::{
     ScrewCompressor, ScrewSpec, Treatment, TreatmentSpec, Valve, Walls,
 };
 use kn_net::{Domain, Handle, Network, Node, PortDrive, PortMotion};
-use kn_structure::{Bolt, Nut};
 use kn_units::{
-    CubicMeters, CubicMetersPerSecond, CubicMetersPerSecondPascal, Kelvin, Meters, NewtonMeters, NewtonsPerMeter,
-    Pascals, Radians, RadiansPerSecond, Seconds, SquareMeters, Watts,
+    CubicMeters, CubicMetersPerSecond, CubicMetersPerSecondPascal, Kelvin, Meters, Pascals, Radians, RadiansPerSecond,
+    Seconds, Watts,
 };
 
 use super::specs::four_five;
 
+mod nut;
 mod treated;
 mod vessel;
+pub use nut::NutReading;
+use nut::WheelNut;
 use treated::Treated;
 pub use treated::Unit;
 pub use vessel::Bottled;
@@ -68,8 +70,6 @@ const HELD: f64 = 2e-3;
 /// the port, kg, and how long a mild day takes to thaw it, s. All three are **estimates**: makers sell antifreeze
 /// for the line and say only that wet air in the cold ices a tool up.
 const ICING: (f64, f64, f64) = (0.5, 3e-3, 300.0);
-/// What the wheel nut is done up to at first, N·m.
-const NUT: f64 = 300.0;
 
 /// Which way the wrench runs.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -110,8 +110,8 @@ pub struct AirReading {
     pub bowl: (f64, f64, bool),
     /// The film of oil on the wrench's vanes, 0 to 1, and whether it freezes.
     pub film: (f64, bool),
-    /// The wheel nut's preload, kN, the torque on it, N·m, and whether its stud has parted.
-    pub nut: (f64, f64, bool),
+    /// The wheel nut.
+    pub nut: NutReading,
     /// The starting bottle's shell and the line's safety valve.
     pub vessel: Bottled,
     /// Whether every step's network has settled.
@@ -137,7 +137,7 @@ pub struct SiteAir {
     treated: Treated,
     vessel: Vessel,
     wrenching: Wrenching,
-    nut: Nut,
+    nut: WheelNut,
     /// The crank's angle and speed.
     shaft: (f64, f64),
     /// The speed its governor is set to.
@@ -146,21 +146,6 @@ pub struct SiteAir {
     key: bool,
     torque: f64,
     reading: AirReading,
-}
-
-/// The nut: M22 × 1.5 of class 10.9 with 90 mm of stud in it, as a lorry's ten are.
-fn wheel_nut() -> Nut {
-    let bolt = Bolt {
-        pitch: Meters::new(1.5e-3),
-        pitch_diameter: Meters::new(21.03e-3),
-        stress_area: SquareMeters::new(333e-6),
-        head_radius: Meters::new(14e-3),
-        thread_friction: 0.12,
-        head_friction: 0.12,
-        ultimate: Pascals::new(1_040e6),
-        shear_factor: 0.5,
-    };
-    Nut::tightened(bolt, NewtonMeters::new(NUT), NewtonsPerMeter::new(4e8), Meters::new(24e-3))
 }
 
 impl SiteAir {
@@ -241,7 +226,7 @@ impl SiteAir {
             treated,
             vessel,
             wrenching: Wrenching::Idle,
-            nut: wheel_nut(),
+            nut: WheelNut::new(),
             shaft: (0.3, 0.0),
             set: idle,
             cranking: false,
@@ -292,6 +277,16 @@ impl SiteAir {
     #[must_use]
     pub const fn breakers(&self) -> usize {
         self.at_work
+    }
+
+    /// Ten years on salted roads for the wheel nut as it stands, or a new stud and nut; says whether it is rusted now.
+    pub fn rust_nut(&mut self) -> bool {
+        self.nut.rust()
+    }
+
+    /// Penetrating oil on the nut, left to soak. False where there is no rust.
+    pub fn soak_nut(&mut self) -> bool {
+        self.nut.soak()
     }
 
     /// Runs the wrench one way or lets it stop.
@@ -410,8 +405,12 @@ impl SiteAir {
             Wrenching::On => 1.0,
             Wrenching::Off => -1.0,
         };
-        let nut = (way.abs() > 0.0).then_some(&mut self.nut);
+        let blows = self.wrench.struck().0;
+        let nut = if way.abs() > 0.0 { self.nut.turns() } else { None };
         self.wrench.step(&mut self.net, nut, way, dt);
+        if way < 0.0 && self.wrench.struck().0 > blows {
+            self.nut.struck(self.wrench.struck().1);
+        }
         self.net.commit();
         let _ = self.vessel.step(&mut self.net, self.bottle);
         let line = self.net.get(self.separator).map_or(Pascals::ZERO, |r| r.pressure());
@@ -478,7 +477,7 @@ impl SiteAir {
             bowl: self.treated.bowls(&self.net),
             film: (self.treated.film(), self.treated.cold()),
             vessel: self.vessel.reading(&self.net),
-            nut: (1e-3 * self.nut.preload().value(), self.nut.resists(true).value(), self.nut.parted()),
+            nut: self.nut.reading(),
             ..self.reading
         };
     }

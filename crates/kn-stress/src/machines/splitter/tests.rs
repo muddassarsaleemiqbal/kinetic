@@ -226,3 +226,31 @@ fn held_on_the_relief_valve_in_the_sun_it_cooks_its_oil() {
     println!("in the sun {parked:.1} °C, then {r:.2?}");
     assert!((45.0..58.0).contains(&parked) && (90.0..110.0).contains(&r.warm.0) && r.warm.1 < 9.0 && r.settled);
 }
+
+/// Its pressure line's flange on slack bolts. At 4 kN each its gasket has 16 kN, which by ASME's Appendix 2 with four fifths of the end force
+/// off it is tight to 71 % of 200 bar: ¼π·30²·0.8 + π·30·3·2 mm² = 2 262 mm² a bolt load of 16 kN holds 71 bar. So it is dry while the
+/// motor idles, and with the ram held on a fork at the relief valve's 200 bar it sprays. Tightened, it is dry again.
+#[test]
+fn a_slack_flange_leaks_only_when_the_ram_pushes() {
+    let mut s = Splitter::new().expect("a circuit for its motor");
+    s.switch();
+    s.run(2.0);
+    let left = (0..2).map(|_| s.shake()).last().unwrap();
+    s.run(1.0);
+    let idles = s.reading();
+    s.lay(Wooden::Fork);
+    s.push_lever(1.0);
+    s.run(4.0);
+    let hard = s.reading();
+    println!(
+        "{left:.1} kN a bolt: idles at {:.1} bar {:?}, pushes at {:.0} {:?}",
+        idles.oil.0, idles.flange, hard.oil.0, hard.flange
+    );
+    assert!((left - 4.0).abs() < 1e-9 && idles.oil.0 < 60.0 && idles.flange.1.abs() < 1e-9);
+    assert!(hard.oil.0 > 71.0 && hard.flange.1 > 0.1 && hard.settled);
+    s.tighten();
+    s.run(1.0);
+    let mended = s.reading();
+    println!("tight: {:.0} bar {:?}", mended.oil.0, mended.flange);
+    assert!(mended.flange.1.abs() < 1e-9 && mended.oil.0 > 150.0);
+}

@@ -300,7 +300,24 @@ pub(super) fn motor_lines(m: &MotorStart) -> Vec<(String, Tone)> {
         Insulation::Failed => ("its winding shorted to its frame", Tone::Bad),
     };
     let up = r.started.map_or_else(String::new, |t| format!(", up in {t:.2} s"));
-    vec![
+    let devices =
+        r.devices.map_or_else(String::new, |(d, s)| format!("; its starter's devices {d:.0} °C on a sink at {s:.0}"));
+    let earth = r.earth.map(|e| {
+        let (volts, calls) = e.star;
+        (
+            format!(
+                "supply {}, its star point at {volts:.0} V{}; {}",
+                if e.earthed { "earthed" } else { "UNEARTHED" },
+                if calls { ", ITS MONITOR CALLS OUT" } else { "" },
+                match e.touching {
+                    0 => "no phase touches the frame".to_owned(),
+                    n => format!("{n} OF ITS PHASES ON THE FRAME"),
+                }
+            ),
+            if calls || e.touching > 0 { Tone::Bad } else { Tone::Plain },
+        )
+    });
+    let mut out = vec![
         (
             format!(
                 "bench 3, {} of 15 kW on its fan, {}: {word} at {:.1} s{up}",
@@ -331,14 +348,16 @@ pub(super) fn motor_lines(m: &MotorStart) -> Vec<(String, Tone)> {
         ),
         (
             format!(
-                "winding {:.0} °C, frame {:.0} °C: {warmth}{}",
+                "winding {:.0} °C, frame {:.0} °C: {warmth}{devices}{}",
                 r.winding,
                 r.frame,
                 if r.jammed { "; its shaft is jammed" } else { "" }
             ),
             heat,
         ),
-    ]
+    ];
+    out.extend(earth);
+    out
 }
 
 /// Bench 3's workshop motor.
@@ -365,8 +384,9 @@ pub(super) fn workshop_lines(w: &Workshop) -> Vec<(String, Tone)> {
         (format!("main winding {main:.1} A, starting winding {starting:.1} A"), Tone::Plain),
         (
             format!(
-                "capacitor {}, {switch}{}{}",
+                "capacitor {}{}, {switch}{}{}",
                 if r.capacitor { "good" } else { "dried out" },
+                if r.run { ", and one to run on" } else { "" },
                 if r.jammed { ", shaft jammed" } else { "" },
                 if r.protected { "" } else { ", no protector" }
             ),
@@ -573,6 +593,15 @@ pub(super) fn axle_lines(a: &Axle) -> Vec<(String, Tone)> {
                 100.0 * r.strength
             ),
             if r.strength < 1.0 { Tone::Bad } else { Tone::Plain },
+        ),
+        (
+            format!(
+                "inverter's devices {:.0} °C{}, allowed {:.0} % of its current",
+                r.devices.0,
+                if a.pumped() { "" } else { ", its coolant pump STOPPED" },
+                100.0 * r.devices.1
+            ),
+            if r.devices.1 < 1.0 { Tone::Bad } else { Tone::Plain },
         ),
     ]
 }

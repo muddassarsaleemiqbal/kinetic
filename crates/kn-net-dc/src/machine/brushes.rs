@@ -16,22 +16,22 @@ const LEAST: f64 = 1e-3;
 
 /// A brushed machine's wear, and what it stands.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
-pub(super) struct Wear {
+pub(crate) struct Wear {
     /// The charge, C, and the armature's turning, rad, that each alone wear the brushes out.
-    pub(super) life: Option<(f64, f64)>,
+    pub(crate) life: Option<(f64, f64)>,
     /// The share of the brushes gone.
-    pub(super) worn: f64,
+    pub(crate) worn: f64,
     /// The speed its armature flies apart at, rad/s.
-    pub(super) bursts: f64,
+    pub(crate) bursts: f64,
     /// Whether the armature's winding is open: flown apart, or burnt.
-    pub(super) open: bool,
+    pub(crate) open: bool,
 }
 
 impl Wear {
-    pub(super) const NONE: Self = Self { life: None, worn: 0.0, bursts: f64::INFINITY, open: false };
+    pub(crate) const NONE: Self = Self { life: None, worn: 0.0, bursts: f64::INFINITY, open: false };
 
     /// The brushes' contact, 1 whole to 0 off.
-    pub(super) fn contact(&self) -> f64 {
+    pub(crate) fn contact(&self) -> f64 {
         if self.open {
             return 0.0;
         }
@@ -40,7 +40,7 @@ impl Wear {
     }
 
     /// Its brushes' wear from `crossed` C over `turned` rad.
-    pub(super) fn wear(&mut self, crossed: f64, turned: f64) {
+    pub(crate) fn wear(&mut self, crossed: f64, turned: f64) {
         if let Some((charge, turning)) = self.life {
             self.worn += crossed.abs() / charge.max(1e-9) + turned.abs() / turning.max(1e-9);
             self.worn = self.worn.min(1.0);
@@ -48,7 +48,7 @@ impl Wear {
     }
 
     /// A step of `dt` s carrying `current` A at `rate` rad/s.
-    pub(super) fn step(&mut self, current: f64, rate: f64, dt: f64) {
+    pub(crate) fn step(&mut self, current: f64, rate: f64, dt: f64) {
         self.wear(current * dt, rate * dt);
         self.open |= rate.abs() > self.bursts;
     }

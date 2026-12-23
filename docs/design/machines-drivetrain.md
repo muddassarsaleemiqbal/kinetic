@@ -215,6 +215,9 @@ its teeth (Blok's flash temperature) and welds a bearing while its case stays co
   `CouplingDesc` ahead of time; shifting ramps `τ_cap,off → 0` while ramping `τ_cap,on → τ_full` over `100–250 ms` for
   seamless torque hand-off with zero power interruption.
 
+**As built** (`decisions.md` §1147): teeth pit by ISO 6336-2 before they break, the truck's box leaks past its output seal as its wheels throw the oil,
+and each of the car's packs has a solenoid that can jam and a cylinder that can leak.
+
 ### 4.2 `gearbox_planetary_auto` (Road automatic transmissions)
 
 Built from 2 to 4 coupled Ravigneaux / Simpson / Lepelletier planetary gearsets (Naunheimer et al. ch. 5):
@@ -279,6 +282,8 @@ converter):
     through zero, dipping (`~82–86%`) mid-range where hydrostatic power circulates; provides **active standstill** on a
     hill by holding zero output speed with opposing hydrostatic torque (`Q_leak` heats oil if held long on steep slopes).
 
+**As built** (`decisions.md` §1147): a belt that slips past 2 % scores its pulleys, which then hold less.
+
 ---
 
 ## 5. Shafts, universal/CV joints, differentials, transfer cases and PTOs
@@ -314,6 +319,8 @@ converter):
   pulsation and accelerate needle-bearing wear! `cv_joint` is a unit-ratio row, maintaining exact `ω_2 / ω_1 = 1` up to
   `47°` articulation.
 
+**As built** (`decisions.md` §1176): the PTO station's shaft bends 25° at the tractor, on a plain joint or on a wide-angle one.
+
 ### 5.2 Differentials, transfer cases and final drives
 
 - **Open differential (`differential`):** Exact 3-term `CouplingDesc` `[(left, 1), (right, 1), (carrier, −2)]` with
@@ -335,6 +342,9 @@ converter):
     coupling.
 - **Final drives (`gearbox_fixed`, `gearbox_planetary`):** Single- to three-stage planetary hub reductions (`3:1` to
   `200:1`) with integrated wet brakes (`brake_multidisc`) and real oil-temperature/seal-leak failure modes.
+
+**As built** (`decisions.md` §1147): a planetary centre splits 60:40 by its teeth; the tractor's left final drive is a planetary set in 3.5 L of oil that
+a torn seal or a lost plug lets out.
 
 ### 5.3 Power take-offs (PTOs)
 

@@ -12,11 +12,14 @@
 //! home at whatever slip there is; a gear's row holds no more than its teeth do; and a gear whose teeth are off drives
 //! nothing.
 
-use kn_units::{Joules, Meters, NewtonMeters, Newtons, Radians, RadiansPerSecond};
+use kn_units::{Joules, Meters, NewtonMeters, Newtons, Radians, RadiansPerSecond, Seconds};
 
 use super::strength::{BoxStrength, Condition};
 use crate::clutch::stuck;
 use crate::line::{Driveline, Motion, Part, Plan, RIGID, RowId, RowKind, Shaft, Solved};
+
+/// The spells that long work is counted in.
+const SPELLS: u32 = 200;
 
 /// A synchromesh box's make.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -138,6 +141,22 @@ impl SynchroBox {
     #[must_use]
     pub fn spent(&self, gear: usize) -> f64 {
         self.condition.as_ref().map_or(0.0, |c| c.spent(gear))
+    }
+
+    /// The share of a gear's faces that is pits: failed by the usual measure at [`PITTED`](super::PITTED), and heard as a whine.
+    #[must_use]
+    pub fn pitted(&self, gear: usize) -> f64 {
+        self.condition.as_ref().map_or(0.0, |c| c.pitted(gear))
+    }
+
+    /// Works the gear that is in for `time` more, with `torque` on the box's input at `rate`.
+    pub fn work(&mut self, torque: NewtonMeters, rate: RadiansPerSecond, time: Seconds) {
+        let (Synchro::Engaged(g), Some(c)) = (self.state, &mut self.condition) else { return };
+        // In spells, since each spell's pits leave the next less face.
+        for _ in 0..SPELLS {
+            let turns = c.turns(g, rate.value(), time.value() / f64::from(SPELLS));
+            c.load(g, torque.value(), turns);
+        }
     }
 
     /// The input torque that snaps a gear's teeth, if it was given their strength.

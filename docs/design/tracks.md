@@ -139,6 +139,9 @@ R_in = R_pin(T_mean, seal_state, ε_wear) + R_roller(N_load, bearing_health) + R
 - **Sprocket tooth meshing & mud packing:** Speed-dependent viscous/churning loss matching Bekker's `+3 V` N/t/(km/h)
   baseline and rising when sticky clay packs the sprocket root.
 
+**As built** (`decisions.md` §1175): dry joints, rollers that stick and wear flat, and sprocket teeth worn to hooks add up to a drag on the chain, which the
+track's motor gives.
+
 ---
 
 ## 4. Ground pressure, multi-pass compaction and grouser shear

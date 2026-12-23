@@ -1,10 +1,11 @@
 //! The panel's lines for bench 4's truck.
 
 use kn_couple_machines::ClutchState;
+use kn_drivetrain::gearbox::Solenoid;
 use kn_drivetrain::gearbox::Synchro;
 use kn_drivetrain::shaft::Whirling;
 use kn_stress::machines::artic::{Artic, Phase, place};
-use kn_stress::machines::car::{BrakeReading, CarRig, ClimateReading, Lever, Misfires};
+use kn_stress::machines::car::{BrakeReading, CarRig, ClimateReading, Gearing, Lever, Misfires, ValveReading};
 use kn_stress::machines::truck::{NAMES, Slower, TruckReading, TruckRig};
 
 use crate::palette::Tone;
@@ -17,6 +18,9 @@ pub(super) fn truck_lines(t: &TruckRig) -> Vec<(String, Tone)> {
         Synchro::Neutral => "neutral".to_owned(),
         Synchro::Syncing(g) => format!("going into {}", name(g)),
         Synchro::Engaged(g) if r.broken => format!("in {}, its teeth gone", name(g)),
+        Synchro::Engaged(g) if r.pitted > 1e-3 => {
+            format!("in {}, whining, {:.1} % of its teeth's faces pitted", name(g), 100.0 * r.pitted)
+        }
         Synchro::Engaged(g) => format!("in {}", name(g)),
     };
     let (state, tone) = match r.state {
@@ -25,7 +29,11 @@ pub(super) fn truck_lines(t: &TruckRig) -> Vec<(String, Tone)> {
         ClutchState::Glazed => ("glazed", Tone::Busy),
         ClutchState::Spent => ("worn to its rivets", Tone::Bad),
     };
-    let oil = if t.dry().facing().oil > 0.0 { ", oil on it" } else { "" };
+    let oil = match r.crank_seal {
+        (_, lost, wet) if wet > 0.0 => format!(", OIL on it from the crank's seal, {lost:.2} L lost"),
+        (true, lost, _) => format!(", the crank's seal beside it torn, {lost:.2} L lost"),
+        _ => String::new(),
+    };
     let clash = if r.clash > 0.0 { format!("; last clash {:.0} N·m at its input", r.clash) } else { String::new() };
     let prop = match r.prop {
         Whirling::Straight => "straight".to_owned(),
@@ -103,6 +111,39 @@ pub(super) fn truck_lines(t: &TruckRig) -> Vec<(String, Tone)> {
     ]
 }
 
+/// Its gearbox's valves, and what comes of a bad one.
+fn valve_line(gearing: Gearing, v: &ValveReading) -> (String, Tone) {
+    let fed = |s: Solenoid| match s {
+        Solenoid::Sound => "sound",
+        Solenoid::Shut => "JAMMED SHUT",
+        Solenoid::Open => "JAMMED OPEN",
+        Solenoid::Leaks(_) => "its cylinder LEAKS",
+    };
+    let [first, second] = v.fed;
+    let sound = v.fed == [Solenoid::Sound; 2];
+    let line = match gearing {
+        Gearing::Automatic => {
+            let limps = if v.limps { "; LIMPING on the gears it has left" } else { "" };
+            format!(
+                "solenoids: clutch A {}, brake C {}; its packs burn {:.1} kW{limps}",
+                fed(first),
+                fed(second),
+                v.burns.iter().sum::<f64>() / 1e3
+            )
+        }
+        Gearing::Belt => {
+            let [slides, deep] = v.belt;
+            format!(
+                "pulleys' cylinders {}; the belt slides {slides:.1} m/s, has scored them {:.1} µm",
+                fed(first),
+                1e6 * deep
+            )
+        }
+        Gearing::Twin => "two dry clutches, no valves to jam".to_owned(),
+    };
+    (line, if sound { Tone::Plain } else { Tone::Bad })
+}
+
 /// Bench 4's car and its box.
 pub(super) fn car_lines(c: &CarRig) -> Vec<(String, Tone)> {
     let r = c.reading();
@@ -148,6 +189,7 @@ pub(super) fn car_lines(c: &CarRig) -> Vec<(String, Tone)> {
                 Tone::Plain
             },
         ),
+        valve_line(c.gearing(), &r.valves),
         (
             format!("pushed with {:.0} N, tyres {:.0} % faster than the road", r.push, 100.0 * r.spin.max(0.0)),
             if r.spin > 0.2 { Tone::Bad } else { Tone::Plain },
@@ -177,24 +219,34 @@ fn fluid_line(b: &BrakeReading) -> (String, Tone) {
     let pipe =
         if b.burst.0 { format!("; its REAR PIPE HAS BURST, {:.0} cm³ lost", 1e6 * b.burst.1) } else { String::new() };
     let warp = if b.warp > 0.0 { format!("; a disc WARPED {:.2} mm", 1e3 * b.warp) } else { String::new() };
+    let stuck = if b.stuck > 0.0 {
+        let [left, right] = b.sides.map(|n| 1e-3 * n);
+        format!("; its front left piston has RUSTED FAST: {left:.1} kN on the left, {right:.1} on the right")
+    } else {
+        String::new()
+    };
     let line = format!(
-        "pedal {:.0} mm down{floor}; discs {front:.0} °C in front, {rear:.0} behind; fluid {fluid:.0} °C, boils at {boils:.0}{pipe}{warp}",
+        "pedal {:.0} mm down{floor}; discs {front:.0} °C in front, {rear:.0} behind; fluid {fluid:.0} °C, boils at {boils:.0}{pipe}{warp}{stuck}",
         1e3 * b.pedal.0
     );
-    (line, if b.pedal.1 || b.burst.0 || b.warp > 0.0 || fluid > boils { Tone::Bad } else { Tone::Plain })
+    (
+        line,
+        if b.pedal.1 || b.burst.0 || b.stuck > 0.0 || b.warp > 0.0 || fluid > boils { Tone::Bad } else { Tone::Plain },
+    )
 }
 
 /// What the car's plugs ask and have, and the air it sucks in past its throttle.
 fn sparks_line(m: &Misfires) -> (String, Tone) {
     let [needs, has] = m.spark;
+    let seats = if m.seats > 1e-4 { format!("; valve seats {:.2} mm back", 1e3 * m.seats) } else { String::new() };
     let line = format!(
-        "sparks: {:.0} % miss, {needs:.0} kV asked of {has:.0}, gap {:.2} mm; charge at λ {:.2}{}",
+        "sparks: {:.0} % miss, {needs:.0} kV asked of {has:.0}, gap {:.2} mm; charge at λ {:.2}{}{seats}",
         100.0 * m.share,
         1e3 * m.gap,
         m.lambda,
         if m.leak > 0.0 { ", FALSE AIR in" } else { "" }
     );
-    (line, if m.share > 0.01 || m.leak > 0.0 { Tone::Bad } else { Tone::Plain })
+    (line, if m.share > 0.01 || m.leak > 0.0 || m.seats > 3e-4 { Tone::Bad } else { Tone::Plain })
 }
 
 /// The car's cab, and what cools it.
@@ -277,11 +329,12 @@ fn oil_line(r: &TruckReading) -> (String, Tone) {
     let level = match (inside.seized, full < 0.5) {
         (true, _) => ", a bearing WELDED: T fits a new box".to_owned(),
         (_, true) => format!(", its oil OUT: shafts {:.0} °C, flanks {:.0}{teeth}", inside.shafts, inside.flanks),
+        _ if r.seeps > 0.0 => format!(", {:.0} % full, LOSES {:.2} L/min by its seal", 100.0 * full, r.seeps),
         _ => teeth,
     };
     let line =
         format!("gearbox {gears:.0} °C, drags {box_drag:.1} N·m{level}; axle {axle:.0} °C, drags {axle_drag:.1} N·m");
-    let tone = if full < 0.5 || gears > 120.0 || inside.scuffed > 0.0 {
+    let tone = if full < 0.5 || gears > 120.0 || inside.scuffed > 0.0 || r.seeps > 0.0 {
         Tone::Bad
     } else if gears < 0.0 {
         Tone::Busy
@@ -304,9 +357,21 @@ fn brake_line(r: &TruckReading) -> (String, Tone) {
             let (torque, bar) = (-r.engine_torque, r.exhaust / 1e5);
             format!("{what}: engine holds back {torque:.0} N·m, exhaust {bar:.1} bar; engine water {:.0} °C", r.water)
         }
-        _ => format!("retarder {:.0} N·m, {rotors:.0} °C; engine water {:.0} °C", r.retarded, r.water),
+        _ => {
+            let w = r.wiring;
+            format!(
+                "retarder {:.0} N·m, {rotors:.0} °C, coils {:.0} A at {:.0} °C off {:.1} V, batteries {:.0} %; engine water {:.0} °C",
+                r.retarded,
+                w.coils,
+                w.hot,
+                w.bus,
+                100.0 * w.left,
+                r.water
+            )
+        }
     };
-    let line = format!("brakes {held}discs {discs:.0} °C, fluid {fluid:.0} °C{boiled}; {retarder}");
+    let charging = if r.wiring.brushes > 0.9 { "; its alternator's BRUSHES are worn out" } else { "" };
+    let line = format!("brakes {held}discs {discs:.0} °C, fluid {fluid:.0} °C{boiled}; {retarder}{charging}");
     let tone = if r.boiled || r.water > 108.0 {
         Tone::Bad
     } else if discs > 300.0 {

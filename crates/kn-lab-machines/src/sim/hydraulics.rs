@@ -50,6 +50,25 @@ pub(super) fn act_splitter(act: Act, s: &mut Splitter, note: &mut String) {
                 "the strainer is clear"
             }
         }
+        Act::Weaken => {
+            let tight = s.reading().flange.0 < 2.0;
+            if tight {
+                s.tighten();
+                "its pressure flange's bolts are tight again"
+            } else {
+                s.shake();
+                "a week's shaking: its pressure flange's bolts are slacker"
+            }
+        }
+        Act::Soak => {
+            if s.reading().burst {
+                s.rehose();
+                "a new hose"
+            } else {
+                s.season();
+                "a year of sun and rubbing for its hose"
+            }
+        }
         Act::Sharing => {
             if s.swap_valve() {
                 "a small solenoid valve in place of its lever"

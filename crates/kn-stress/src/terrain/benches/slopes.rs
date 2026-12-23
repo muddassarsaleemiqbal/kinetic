@@ -4,6 +4,8 @@
 //! Beyond them two pits 2 m deep are cut with sheer sides, one in dry sand and one in clay: the sand's faces cave to
 //! its angle of repose, the clay's cohesion holds its faces up (Culmann's wedge, `kn_terrain_world::stable_height`).
 //!
+//! Beside the sand's pit a trench box holds the faces of a trench up until a crane draws it out ([`super::shored`]).
+//!
 //! The design's clay bank that caves once rain soaks it waits for the soaked-in water to raise the ground's
 //! saturation, which needs cited porosities and wetting depths (#109); the faces here differ by soil, not by rain.
 
@@ -17,6 +19,7 @@ use super::super::{Machine, Site};
 use super::ground::{Band, banded};
 use super::pick::Wetness;
 use super::press::{Control, Spec, press};
+use super::shored::{TRENCH, TrenchBox};
 
 /// 40 µm units in a metre.
 const PER_METER: i64 = 25_000;
@@ -28,10 +31,9 @@ const PAD: f64 = 0.5;
 const MAT: f64 = 2.4;
 const PAD_AT: [f64; 2] = [6.0, 4.0];
 const MAT_AT: [f64; 2] = [6.0, 12.0];
-/// The pits: their corner cells (x, z) and their side and depth, in cells and units; the cut soil is laid this many
+/// The pits: their corner cells (x, z) and how many they are across and along, and their depth, in units; the cut soil is laid this many
 /// cells past each along x.
-const PITS: [(i64, i64); 2] = [(16, 192), (16, 320)];
-const SIDE: i64 = 32;
+const PITS: [[(i64, i64); 2]; 3] = [[(16, 192), (32, 32)], [(16, 320), (32, 32)], TRENCH];
 const DEPTH: i64 = 2 * PER_METER;
 const AWAY: i64 = 48;
 /// The bands: soft clay under the pads, dry sand and clay under the pits, along z, m.
@@ -62,6 +64,11 @@ pub(super) fn bench(wet: Wetness) -> Site {
         }
     }
     let mut terrain = Terrain::new(map);
+    let held = TrenchBox::new(&mut world);
+    if let Some(held) = held {
+        terrain.set_shores(held.shores(&world));
+        machines.push(Box::new(held));
+    }
     pits(&mut terrain);
     Site::new(world, terrain, Weather::default(), machines)
 }
@@ -70,9 +77,9 @@ pub(super) fn bench(wet: Wetness) -> Site {
 fn pits(terrain: &mut Terrain) {
     let dt = Seconds::new(1.0 / 240.0);
     let mut cuts = Vec::new();
-    for (body, &(x0, z0)) in (0u32..).zip(&PITS) {
-        for z in z0..z0 + SIDE {
-            for x in x0..x0 + SIDE {
+    for (body, &[(x0, z0), (across, along)]) in (0u32..).zip(&PITS) {
+        for z in z0..z0 + along {
+            for x in x0..x0 + across {
                 let sub = u32::try_from(cuts.len()).unwrap_or(u32::MAX);
                 cuts.push(Commit { body, sub, edit: Edit::Cut { cell: CellPos::new(x, z), units: DEPTH } });
             }
@@ -81,9 +88,11 @@ fn pits(terrain: &mut Terrain) {
     let _ = terrain.step(cuts, &Weather::default(), dt);
     let mut drops = Vec::new();
     for (body, mut soil) in terrain.take_cut() {
-        let Some(&(x0, z0)) = PITS.get(usize::try_from(body).unwrap_or(usize::MAX)) else { continue };
+        let Some(&[(x0, z0), (across, along)]) = PITS.get(usize::try_from(body).unwrap_or(usize::MAX)) else {
+            continue;
+        };
         let cells: Vec<CellPos> =
-            (z0..z0 + SIDE).flat_map(|z| (x0 + AWAY..x0 + AWAY + SIDE).map(move |x| CellPos::new(x, z))).collect();
+            (z0..z0 + along).flat_map(|z| (x0 + AWAY..x0 + AWAY + across).map(move |x| CellPos::new(x, z))).collect();
         let mut left = u64::try_from(cells.len()).unwrap_or(1);
         for c in cells {
             let part = soil.take(soil.total() / left.max(1));

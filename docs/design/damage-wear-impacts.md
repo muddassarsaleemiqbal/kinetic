@@ -282,6 +282,9 @@ real transmitted force from the crushed zone:
    hinge) physically shift static toe and camber, pulling the steering wheel off-centre and accelerating tyre scrub wear! A tie rod's
    bend is **built** (`decisions.md` §1027): `kn_suspension::rod::Rod` on a car's `Rolled` rods; a control arm's is not.
 
+**As built** (`decisions.md` §1230): the damage lab's car door hangs in a frame that racks as a linkage, with a side window bonded in beside it that dices
+some time after the door has jammed. The worn yard's fourth pair is two jacks, one on too thin a rod.
+
 ---
 
 ## 7. Fire: ignition, heat-release rate, spread and suppression (`kn-fire`)

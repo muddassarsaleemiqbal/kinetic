@@ -19,4 +19,4 @@ pub use mesh::{Meeting, Sprocket, Tread};
 pub use path::{Circle, link_pins};
 pub use resistance::{bekker_internal, pin_articulation, roller_bearing};
 pub use spans::{Spans, spans};
-pub use worn::{Joint, Seal, WORN_OUT, seized_roller};
+pub use worn::{Flank, Flat, Joint, Seal, WORN_OUT, hooked, seized_roller};

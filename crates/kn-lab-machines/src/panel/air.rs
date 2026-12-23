@@ -15,7 +15,7 @@ pub(super) fn air_lines(s: &SiteAir) -> Vec<(String, Tone)> {
     let (free, open, power) = r.delivery;
     let (count, reaches, rate, energy) = r.breakers;
     let (at_wrench, cold, blows, last) = r.wrench;
-    let (preload, holds, parted) = r.nut;
+    let nut = r.nut;
     let hose = if s.thin() { "30 m of 6 mm hose" } else { "10 m of 13 mm hose" };
     let way = match s.wrenching() {
         Wrenching::Idle => "let go",
@@ -48,12 +48,18 @@ pub(super) fn air_lines(s: &SiteAir) -> Vec<(String, Tone)> {
         treated(s),
         bottle(&r.vessel),
         (
-            if parted {
+            if nut.parted {
                 "the wheel nut's stud HAS PARTED".to_owned()
+            } else if nut.rust > 0.0 {
+                let soaked = if nut.oiled { ", soaked in oil," } else { "" };
+                format!(
+                    "wheel nut RUSTED fast{soaked} takes {:.0} N·m to undo, clamps {:.0} kN",
+                    nut.holds[1], nut.clamps
+                )
             } else {
-                format!("wheel nut clamps {preload:.0} kN and holds {holds:.0} N·m")
+                format!("wheel nut clamps {:.0} kN and holds {:.0} N·m", nut.clamps, nut.holds[0])
             },
-            if parted || preload <= 0.0 { Tone::Bad } else { Tone::Plain },
+            if nut.parted || nut.clamps <= 0.0 { Tone::Bad } else { Tone::Plain },
         ),
     ]
 }

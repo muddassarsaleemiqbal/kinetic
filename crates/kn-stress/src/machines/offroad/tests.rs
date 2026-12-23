@@ -59,6 +59,24 @@ fn it_winds_up_round_a_dry_turn() {
     assert!(heavy > 1.3 * light && easy < 1.2 * light, "{light} {heavy} {easy}");
 }
 
+/// The planetary centre gives the rear axle its 60 % by its teeth, up a hill and round a turn alike, and does not wind up; locked, the shares are whatever the tyres make of them.
+#[test]
+fn a_planetary_centre_splits_by_its_teeth() {
+    let share = |steer: f64, locked: bool| {
+        let mut o = Offroad::new(Case::Uneven, Ground::Dry, if steer == 0.0 { 0.2 } else { 0.0 }).unwrap();
+        o.run(1.0);
+        o.four(locked);
+        o.steer(steer);
+        o.go(2.0);
+        o.run(10.0);
+        let [rear, front] = o.reading().axles;
+        println!("steer {steer} locked {locked}: {rear:.0} and {front:.0} N·m, {:.2}", rear / (rear + front));
+        rear / (rear + front)
+    };
+    assert!((share(0.0, false) - 0.6).abs() < 1e-3 && (share(1.0, false) - 0.6).abs() < 1e-3);
+    assert!(share(1.0, true) > 1.0);
+}
+
 /// Over crossed humps two of its wheels hang, one at each end, and take all the torque there is; with its rear axle locked it goes on.
 #[test]
 fn a_locker_takes_it_over_crossed_humps() {

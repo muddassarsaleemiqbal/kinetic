@@ -25,7 +25,7 @@ use kn_stress::machines::scooter::Scooter;
 use kn_stress::machines::split::{self, SplitAxle};
 use kn_stress::machines::splitter::Splitter;
 use kn_stress::machines::starter::{Method, Model, MotorStart};
-use kn_stress::machines::tractor::CREEP;
+use kn_stress::machines::tractor::{CREEP, Tractor};
 use kn_stress::machines::trouble::Trouble;
 use kn_stress::machines::truck::TruckRig;
 use kn_stress::machines::wagon::Pair;
@@ -160,6 +160,52 @@ fn next_rate(load: Load, up: bool) -> Load {
     to.and_then(|k| RATES.get(k)).map_or(Load::Rest, |a| Load::Draw(*a))
 }
 
+/// Does what a key asks of the motor-start bench.
+fn act_motor(act: Act, m: &mut MotorStart, note: &mut String) {
+    let word = match act {
+        Act::Start => {
+            if m.started() {
+                m.stop();
+            } else {
+                m.start();
+            }
+            return;
+        }
+        Act::Jam => {
+            m.jam();
+            return;
+        }
+        Act::Soak => match m.compensate() {
+            Some(true) => "the drive makes up the motor's slip",
+            Some(false) => "the drive leaves the motor its slip",
+            None => "only a drive can make up a motor's slip",
+        },
+        Act::Open => match m.clog() {
+            Some(true) => "its heat sink and its contacts are full of dust",
+            Some(false) => "it is blown out",
+            None => "only the soft starter and the drive have a heat sink",
+        },
+        Act::Weaken => {
+            m.block_relay();
+            "its overload protection is gone"
+        }
+        Act::Unplug => match m.earth() {
+            Some(true) => "its supply's star point is earthed, as nearly every works' is",
+            Some(false) => "its supply's star point hangs free, as a ship's or a theatre's does",
+            None => "a drive's output has no star point to earth",
+        },
+        Act::Fill => match m.chafe() {
+            Some(1) => "one phase of its cable touches its frame",
+            Some(2) => "a second phase touches its frame",
+            Some(_) => "a new cable",
+            None => "only without a drive",
+        },
+        Act::LosePhase if !m.lose_phase() => "the drive's rectifier runs on two phases: nothing to show",
+        _ => return,
+    };
+    word.clone_into(note);
+}
+
 impl Lab {
     /// Does what a key asks on benches 1, 3, 4 and 5; returns whether the bench must be built again.
     pub(crate) fn act_station(&mut self, act: Act) -> bool {
@@ -171,40 +217,12 @@ impl Lab {
                 self.motor_station = (self.motor_station + 1) % MOTOR_STATIONS;
                 true
             }
-            (Act::Start, Rig::Motor(m)) => {
-                if m.started() {
-                    m.stop();
-                } else {
-                    m.start();
-                }
-                false
-            }
-            (Act::Soak, Rig::Motor(m)) => {
-                let word = match m.compensate() {
-                    Some(true) => "the drive makes up the motor's slip",
-                    Some(false) => "the drive leaves the motor its slip",
-                    None => "only a drive can make up a motor's slip",
-                };
-                word.clone_into(&mut self.note);
-                false
-            }
-            (Act::Jam, Rig::Motor(m)) => {
-                m.jam();
-                false
-            }
-            (Act::Weaken, Rig::Motor(m)) => {
-                m.block_relay();
-                "its overload protection is gone".clone_into(&mut self.note);
-                false
-            }
             (Act::Nail, Rig::Motor(_)) => {
                 self.model = if self.model == Model::Textbook { Model::Catalogue } else { Model::Textbook };
                 true
             }
-            (Act::LosePhase, Rig::Motor(m)) => {
-                if !m.lose_phase() {
-                    "the drive's rectifier runs on two phases: nothing to show".clone_into(&mut self.note);
-                }
+            (_, Rig::Motor(m)) => {
+                act_motor(act, m, &mut self.note);
                 false
             }
             (Act::LoadDown | Act::LoadUp, Rig::Axle(a)) => {
@@ -234,6 +252,12 @@ impl Lab {
                     Gates::Off => Gates::Shorted,
                     Gates::Shorted => Gates::Driven,
                 });
+                false
+            }
+            (Act::LosePhase, Rig::Axle(a)) => {
+                let word =
+                    if a.stop_pump() { "the inverter's coolant pump has stopped" } else { "its pump turns again" };
+                word.clone_into(&mut self.note);
                 false
             }
             (Act::Tow, Rig::Axle(a)) => {
@@ -521,6 +545,17 @@ impl Lab {
                     word.clone_into(&mut self.note);
                 }
             }
+            Act::Pump | Act::Jam => {
+                if let Some(s) = f.sets_mut().first_mut() {
+                    let word = match (act, if act == Act::Pump { s.stifle() } else { s.starve_bearing() }) {
+                        (Act::Pump, true) => "a tarpaulin has been sucked onto the first set's louvres",
+                        (Act::Pump, false) => "the first set breathes again",
+                        (_, true) => "the first set's bearing has lost its grease",
+                        (_, false) => "the first set's bearing is greased",
+                    };
+                    word.clone_into(&mut self.note);
+                }
+            }
             Act::Unplug => {
                 let cut = f.line_cut().is_none();
                 f.cut_line(cut.then_some(1));
@@ -554,29 +589,8 @@ impl Lab {
                 self.dyno_load = if self.loader { 2 } else { 10 };
                 true
             }
-            (Act::Weaken, Rig::Tractor(t)) => {
-                let word = match t.switch_lock() {
-                    Some(true) => "the converter may lock up",
-                    Some(false) => "the converter's lock-up clutch is switched off",
-                    None if t.creeps() => {
-                        t.creep(None);
-                        "the inching pedal is let up: its pack takes it away"
-                    }
-                    None => {
-                        t.creep(Some(CREEP));
-                        "the inching pedal holds it to 0.2 km/h, its engine fast"
-                    }
-                };
-                word.clone_into(&mut self.note);
-                false
-            }
-            (Act::Pump, Rig::Tractor(t)) => {
-                let word = match t.block_cooler() {
-                    Some(true) => "the oil cooler is blocked with chaff",
-                    Some(false) => "the oil cooler is blown clear",
-                    None => "it has no oil cooler here",
-                };
-                word.clone_into(&mut self.note);
+            (Act::Weaken | Act::Nail | Act::Fill | Act::Pump, Rig::Tractor(t)) => {
+                act_tractor(act, t, &mut self.note);
                 false
             }
             (Act::ShiftUp | Act::ShiftDown, Rig::Split(_)) => {
@@ -633,6 +647,35 @@ impl Lab {
     pub(crate) fn warp(&self) -> f64 {
         WARPS.get(self.warp).copied().unwrap_or(1.0)
     }
+}
+
+/// Does `act` to the powershift on its dyno: its lock-up, its cooler and its left final drive.
+fn act_tractor(act: Act, t: &mut Tractor, note: &mut String) {
+    let word = match act {
+        Act::Weaken => match t.switch_lock() {
+            Some(true) => "the converter may lock up",
+            Some(false) => "the converter's lock-up clutch is switched off",
+            None if t.creeps() => {
+                t.creep(None);
+                "the inching pedal is let up: its pack takes it away"
+            }
+            None => {
+                t.creep(Some(CREEP));
+                "the inching pedal holds it to 0.2 km/h, its engine fast"
+            }
+        },
+        Act::Nail if t.tear_seal() => "a stone tears its left final drive's seal",
+        Act::Nail => "a new seal, and topped up",
+        Act::Fill if t.unplug() => "its left final drive's drain plug is lost",
+        Act::Fill => "a new plug and new oil",
+        Act::Pump => match t.block_cooler() {
+            Some(true) => "the oil cooler is blocked with chaff",
+            Some(false) => "the oil cooler is blown clear",
+            None => "it has no oil cooler here",
+        },
+        _ => return,
+    };
+    word.clone_into(note);
 }
 
 /// Does `act` to bench 4's air and oil, its compressor, its splitter, its backhoe loader, its tail lift, its elevator, its scooter, its disc mower, its cab at night, its steering or its stepless box, or to its cars and trucks; `false` for a rig that is none of these.
@@ -728,6 +771,7 @@ fn act_workshop(act: Act, w: &mut Workshop) {
         Act::Jam => w.jam(),
         Act::LosePhase => w.dry(),
         Act::Weaken => w.spoil_switch(),
+        Act::Charge => w.fit_run(),
         Act::Unplug => w.protect(),
         Act::Colder | Act::Warmer => w.push(act == Act::Warmer),
         Act::Fill => w.plug(),

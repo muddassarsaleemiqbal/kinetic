@@ -10,6 +10,8 @@
 //!   ram on the relief valve.
 //! - **Its working hose** from the pump's line to the valve perishes in the sun and rubs on the frame, until it splits at the relief valve's pressure and the
 //!   oil goes to the tank instead of the ram ([`kn_net_fluid::Hose`]).
+//! - **The flange** its pressure line is bolted to the pump with has a fibre gasket and four M10 bolts. Shaken loose it is still dry while the line only idles,
+//!   and weeps when the ram pushes hard, for the pressure then lifts what the bolts still press ([`kn_couple_damage::FlangeLeak`]).
 //! - **Its oil** (40 L) is drawn through a strainer and comes back through a 10 µm filter with a bypass valve at 1.7 bar
 //!   ([`kn_couple_damage::OilCare`]). A pinch of dust in the tank costs the pump a little if it is at work, and nothing if it idles until
 //!   the filter has it; a handful fills the filter, goes round it, and grinds the gears until they push no more. A rag over the strainer starves them, and they rattle.
@@ -19,7 +21,7 @@
 
 use core::f64::consts::PI;
 
-use kn_couple_damage::OilCare;
+use kn_couple_damage::{FlangeLeak, OilCare};
 use kn_couple_machines::{Grade, HydraulicOilSpec};
 use kn_impact::{Log, Wood};
 use kn_math::{Complex, DQuat, DVec3};
@@ -28,15 +30,18 @@ use kn_net::fluid::{
     Check, Cylinder, HYDRAULIC_OIL as OIL, Hose, Pump, Relief, SectionalValve, SpoolSolenoid, Unloader, Volume,
 };
 use kn_net::{Domain, Handle, Network, Node, PortDrive, PortMotion};
+use kn_structure::{Bolt, Clamp, Flange, Pulls};
 use kn_units::{
-    Amps, CubicMeters, CubicMetersPerRadian, CubicMetersPerSecond, Henries, Hertz, Kelvin, Kilograms, Meters, Ohms,
-    PascalSeconds, Pascals, Radians, RadiansPerSecond, Seconds, SquareMeters, Volts, Watts,
+    Amps, CubicMeters, CubicMetersPerRadian, CubicMetersPerSecond, Henries, Hertz, Kelvin, Kilograms, Meters, Newtons,
+    NewtonsPerMeter, Ohms, PascalSeconds, Pascals, Radians, RadiansPerSecond, Seconds, SquareMeters, Volts, Watts,
 };
 use kn_wear::{Dirt, Filter};
 
 use super::oil_tank::{OilTank, Site};
 use super::ram::Ram;
 use super::specs::OMEGA_50;
+
+mod circuit;
 
 const DT: f64 = 1.0 / 240.0;
 const LPM: f64 = 1.0 / 6e4;
@@ -66,6 +71,10 @@ const PINCH: f64 = 0.003;
 const TANK: DVec3 = DVec3::new(0.50, 0.40, 0.25);
 const WORKED: f64 = 50.0;
 const NIGHT: u32 = 12;
+/// The bore of its working hose, m; a bolt's pull of its pressure line's flange as it is fitted, N, and what is left of it after a week's shaking.
+const BORE: f64 = 0.019;
+const TIGHT: f64 = 25e3;
+const SHAKEN: f64 = 0.4;
 /// How much of the strainer a rag covers.
 const RAG: f64 = 0.985;
 
@@ -133,6 +142,8 @@ pub struct SplitterReading {
     /// Its working hose: what it would burst at now, bar, how far its rubber has perished, how much of its cover is worn through, and what
     /// its split loses, L/min.
     pub hose: (f64, f64, f64, f64),
+    /// Its pressure line's flange: how hard each of its bolts pulls, kN, and what it leaks, L/min.
+    pub flange: (f64, f64),
     /// Whether that hose has split.
     pub burst: bool,
     /// The most push the log has taken, kN, and whether it is split.
@@ -160,6 +171,7 @@ pub struct Splitter {
     unloader: Handle<Unloader>,
     valve: Handle<SectionalValve>,
     hose: Handle<Hose>,
+    flange: FlangeLeak,
     ram: Ram,
     speed: f64,
     drag: f64,
@@ -202,12 +214,12 @@ impl Splitter {
         let switch = Contactor::new([l1, l2, l3, a, b, c]).with_overload(Amps::new(plate.current().value()), CLASS_10);
         let switch = line.add(switch);
         let motor = line.add(InductionMotor::star([a, b, c, n], fitted.circuit));
-        let (mut oil, parts) = circuit();
+        let (mut oil, parts) = circuit::circuit();
         let spec = HydraulicOilSpec::vg46(CubicMeters::new(OILED), None);
         let site = Site::Shop;
         let tank = OilTank::new(&spec, TANK, Kelvin::from_celsius(WORKED)?, site.day());
         tank.oil.fill(&mut oil);
-        let (pumps, care, ends, unloader, valve, cylinder, hose) = parts;
+        let (pumps, care, ends, unloader, valve, cylinder, hose, flange) = parts;
         let ram = Ram { cylinder, mass: WEDGE, stroke: RAM[2], at: 0.0, speed: 0.0 };
         Some(Self {
             line,
@@ -223,6 +235,7 @@ impl Splitter {
             unloader,
             valve,
             hose,
+            flange,
             ram,
             speed: 0.0,
             drag: fitted.drag.value(),
@@ -346,6 +359,18 @@ impl Splitter {
         }
     }
 
+    /// A week of its shaking on four bolts that nobody marked: each pulls with two fifths of what it did. Gives how hard, kN.
+    pub fn shake(&mut self) -> f64 {
+        let clamp = &mut self.flange.flange.clamp;
+        clamp.preload *= SHAKEN;
+        1e-3 * clamp.preload.value()
+    }
+
+    /// Tightens that flange's bolts with a torque wrench.
+    pub fn tighten(&mut self) {
+        self.flange.flange.clamp.preload = Newtons::new(TIGHT);
+    }
+
     /// Lays a rag over the strainer, or takes it off; says whether one lies there.
     pub fn rag(&mut self) -> bool {
         let covered = if self.care.covered() > 0.0 { 0.0 } else { RAG };
@@ -418,6 +443,7 @@ impl Splitter {
         self.line.commit();
         self.oil.commit();
         self.care.sample(&mut self.oil, dt);
+        self.flange.sample(&mut self.oil, &Pulls::default());
         let settled = self.tank.step(&mut self.oil, dt) && settled;
         self.reading.time += DT;
         self.reading.settled &= settled;
@@ -449,6 +475,7 @@ impl Splitter {
             r.hose = (1e-5 * h.strength().value(), age, chafe, 6e4 * h.lost().value());
             r.burst = h.split();
         }
+        r.flange = (1e-3 * self.flange.flange.clamp.preload.value(), 6e4 * self.flange.flow(&self.oil).value());
         r.ram = (self.ram.at, self.ram.speed, 1e-3 * wood);
         r.log = (self.log.travel().value(), self.log.crack().value());
     }
@@ -460,49 +487,6 @@ impl Splitter {
             self.step();
         }
     }
-}
-
-type Parts =
-    ([Handle<Pump>; 2], OilCare, [Node; 2], Handle<Unloader>, Handle<SectionalValve>, Handle<Cylinder>, Handle<Hose>);
-
-/// The oil's circuit, its tank the reference.
-fn circuit() -> (Network<f64>, Parts) {
-    let mut oil = Network::<f64>::default();
-    let t = Node::REFERENCE;
-    let [large, line, feed, cap, rod, suction, back] = [(); 7].map(|()| oil.node(Domain::Hydraulic));
-    for (n, litres) in [(large, 0.2), (line, 0.5), (feed, 0.15), (cap, 0.3), (rod, 0.3), (suction, 0.3), (back, 0.3)] {
-        oil.add(Volume::new(n, CubicMeters::new(1e-3 * litres), OIL));
-    }
-    let mut pump = |to: Node, lpm: f64| {
-        let d = CubicMetersPerRadian::new(lpm * LPM / SPEED / 0.95);
-        oil.add(Pump::new(suction, to, d, 0.9, 0.05, Pascals::from_bar(RELIEF), SPEED).drawing())
-    };
-    let pumps = [pump(large, GEARS[0]), pump(line, GEARS[1])];
-    let rated = CubicMetersPerSecond::new((GEARS[0] + GEARS[1]) * LPM);
-    oil.add(Check::new(large, line, Pascals::from_bar(0.3), rated));
-    oil.add(Relief::new(line, back, Pascals::from_bar(RELIEF), rated));
-    let mm2 = |a: f64| SquareMeters::new(1e-6 * a);
-    let [opens, shuts] = UNLOADS.map(Pascals::from_bar);
-    let unloader = oil.add(Unloader::new([large, back, line], opens, shuts, mm2(60.0), OIL));
-    // Its working hose, 3/4 in and 1.2 m from the pump's line to the valve, rated to work at 100 bar.
-    let hose = Hose::new(line, feed, Meters::new(0.019), Meters::new(1.2), OIL).rated(Pascals::from_bar(100.0), t);
-    let hose = oil.add(hose);
-    let valve = oil.add(SectionalValve::new([feed, back, feed, back, cap, rod], mm2(PORTS.0), mm2(90.0), OIL));
-    let [bore, d, stroke] = RAM.map(Meters::new);
-    let ram = oil.add(Cylinder::new(cap, rod, bore, d, stroke, OIL));
-    // A spin-on element of its class: β10 = 200, 12 g to 3.5 bar, 0.35 bar clean.
-    let element = Filter::new(
-        200.0,
-        Kilograms::new(0.012),
-        (Pascals::from_bar(0.35), Pascals::from_bar(3.5)),
-        (rated, PascalSeconds::new(0.04)),
-        Some(Pascals::from_bar(1.7)),
-    );
-    let mut care = OilCare::new(&mut oil, [t, suction, back], element, (CubicMeters::new(OILED), Dirt::CLEAN));
-    for (pump, lpm) in pumps.into_iter().zip(GEARS) {
-        care.watch(pump, CubicMeters::new(lpm * LPM / SPEED / 0.95 * 2.0 * PI));
-    }
-    (oil, (pumps, care, [large, line], unloader, valve, ram, hose))
 }
 
 #[cfg(test)]

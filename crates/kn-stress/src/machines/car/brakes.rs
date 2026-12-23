@@ -5,12 +5,13 @@
 //! goes wrong is what goes wrong in them: fluid three years old boils there on a long hill, and the pedal goes to the
 //! floor on its steam ([`VapourLock`]); the steel pipe to the back rusts through in salt and bursts at the hardest stop
 //! ([`RustedPipe`]), and half the brakes go with it; water on a hot disc warps it, and the pedal pulses under the foot
-//! ([`Disc`]); hot pads fade ([`Pad`]).
+//! ([`Disc`]); hot pads fade ([`Pad`]). A front caliper's boot tears, and its piston rusts fast in its bore ([`RustedFit`]): it presses
+//! late and light, the car pulls to the other side, and off the pedal it goes on dragging until its disc glows.
 
 use core::f64::consts::PI;
 
 use kn_corrosion::{Class, Finish, Metal, Segment, Surface};
-use kn_couple_damage::{RustedPipe, VapourLock};
+use kn_couple_damage::{RustedFit, RustedPipe, VapourLock};
 use kn_couple_machines::{Booster, BoosterSpec};
 use kn_net::fluid::{Cylinder, Fluid, Leak, Master, Volume};
 use kn_net::{Domain, Handle, Network, Node, PortMotion, Settings};
@@ -43,6 +44,13 @@ const AIR: f64 = 293.15;
 /// How long its fluid has been in it where it is old, s (three years, past its change), and one of its pipes' winters.
 const OLD: f64 = 3.0 * 3.156e7;
 const WINTER: f64 = 5.0 * 3.156e7;
+/// The length of a caliper's piston that gets wet behind a torn boot, and the clearance round it, m; and how long it has been torn, s
+/// (two winters). Estimates: they leave a front one stuck by 11 of the 17 kN that a hard stop pushes it with.
+const PISTON: (f64, f64) = (2e-3, 50e-6);
+const TORN: f64 = 2.0 * 3.156e7;
+/// How stiff a caliper and its pads are, N/m (an estimate: a quarter of a millimetre at the 25 kN of 100 bar), and what cast iron swells by, 1/K.
+const STIFF: f64 = 1.0e8;
+const SWELLS: f64 = 11e-6;
 
 /// How its foot brake stands.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -69,12 +77,21 @@ pub struct BrakeReading {
     pub burst: (bool, f64),
     /// How thick and thin its worst disc is round it, m.
     pub warp: f64,
+    /// What its left and its right wheels hold it back with, N, and what its front left piston's rust holds, N.
+    pub sides: [f64; 2],
+    /// See above.
+    pub stuck: f64,
 }
 
 /// One wheel's brake.
 struct Corner {
     caliper: Handle<Cylinder>,
     steam: VapourLock,
+    piston: RustedFit,
+    /// What its piston presses its pads with, N.
+    clamp: Newtons,
+    /// What a piston that does not follow gains on them over a step as the disc swells, and loses as they wear, N.
+    squeeze: Newtons,
     disc: Disc,
     pad: Pad,
     /// How far out its pads rub, m, and what the air takes from it standing and for each m/s, W/K.
@@ -82,6 +99,14 @@ struct Corner {
     cools: (f64, f64),
     /// Its disc's temperature, K, and that of the caliper and the fluid behind its piston.
     heat: [f64; 2],
+}
+
+/// A caliper's new piston of `bore`.
+const fn piston(bore: f64) -> RustedFit {
+    let (wet, play) = PISTON;
+    let m = Meters::new;
+    let surface = Surface::new(Metal::CarbonSteel, Finish::Bare);
+    RustedFit { across: m(bore), wet: m(wet), play: m(play), surface }
 }
 
 /// What a caliper and its piston hold, J/K; what comes to them through the pads, W/K; what the air takes from them standing and for each m/s; and what a disc's faces
@@ -106,6 +131,9 @@ impl Corner {
         let volume = net.add(Volume::new(at, CubicMeters::new(1e-6), FLUID));
         Self {
             caliper,
+            piston: piston(bore),
+            clamp: Newtons::ZERO,
+            squeeze: Newtons::ZERO,
             steam: VapourLock::new(BrakeFluid::fresh(Grade::Dot4), volume, CubicMeters::new(BEHIND)),
             disc: Disc::new(m(thick), m(0.9 * thick), SquareMeters::new(swept)),
             pad: Pad::semi_metallic(SquareMeters::new(if front { 1e-2 } else { 6e-3 }), m(0.011)),
@@ -129,14 +157,18 @@ impl Corner {
     /// After it: what it holds the wheel with, N·m, turning at `rate` under a car at `speed`; its disc and its caliper warm
     /// and cool, and its pads wear.
     fn rub(&mut self, net: &Network<f64>, (rate, speed): (f64, f64), dt: f64) -> f64 {
-        let clamp = net.get(self.caliper).map_or(0.0, |c| c.force().value()).max(0.0);
+        let push = net.get(self.caliper).map_or(0.0, |c| c.force().value()).max(0.0);
+        self.clamp = self.piston.passes(Newtons::new(push), self.clamp + self.squeeze).max(Newtons::ZERO);
+        let clamp = self.clamp.value();
         let [disc, fluid] = self.heat;
         let at = Kelvin::new(disc).unwrap_or(Kelvin::STANDARD_AMBIENT);
         let torque = 2.0 * self.pad.friction_at(at) * self.disc.grabs() * clamp * self.rubs;
         let work = torque * rate.abs();
         let spent = Joules::new(work * dt);
         let worn = self.pad.absorb(spent, at);
+        let thick = self.disc.thickness().value();
         self.disc.wear(CubicMeters::new(2.0 * worn.value() * self.pad.area.value()), self.pad.scrapes());
+        let thinner = thick - self.disc.thickness().value();
         self.disc.scrape(spent);
         let (holds, through, (still, moving)) = CALIPER;
         let across = through * (disc - fluid);
@@ -146,6 +178,8 @@ impl Corner {
             disc + (work - across - gives) * dt / self.disc.holds().value(),
             fluid + (across - (still + moving * speed) * (fluid - AIR)) * dt / holds,
         ];
+        let swells = SWELLS * self.disc.thickness().value() * (self.heat[0] - disc);
+        self.squeeze = Newtons::new(STIFF * (swells - 2.0 * worn.value() - thinner));
         torque
     }
 }
@@ -240,6 +274,17 @@ impl Brakes {
         self.pipe.wall_now().value()
     }
 
+    /// Its front left caliper's boot tears and two salted winters get in behind it, or the caliper is overhauled; and says whether its piston is stuck now.
+    pub(super) fn tear_boot(&mut self) -> bool {
+        let [first, ..] = &mut self.corners;
+        if first.piston.filled() > 0.0 {
+            first.piston.surface = Surface::new(Metal::CarbonSteel, Finish::Bare);
+        } else {
+            first.piston.stand(Seconds::new(TORN), Class::C5);
+        }
+        first.piston.filled() > 0.0
+    }
+
     /// Water on its discs; and says whether it cracked one now.
     pub(super) fn splash(&mut self) -> bool {
         let mut cracked = false;
@@ -276,7 +321,10 @@ impl Brakes {
         let _ = self.net.step(Seconds::new(dt));
         self.pipe.sample(&mut self.net);
         let Self { net, corners, .. } = self;
-        let torque: f64 = corners.iter_mut().map(|c| c.rub(net, (rate, speed.abs()), dt)).sum();
+        // Front left, rear right, front right, rear left.
+        let [a, b, c, d] = corners.each_mut().map(|c| c.rub(net, (rate, speed.abs()), dt));
+        let (left, right) = (a + d, b + c);
+        let torque = left + right;
         let circuits = self.lines.map(|n| self.net.potential(n));
         let [front, _] = self.booster.pressures();
         let master = self.net.get(self.master);
@@ -295,6 +343,8 @@ impl Brakes {
             discs: [0, 1].map(|k| hottest(|c| c.heat[0], k)),
             fluid: [hottest(fluid, 0).max(hottest(fluid, 1)), self.boils()],
             burst: (self.pipe.burst(), master.map_or(0.0, |m| m.taken()[0].value())),
+            sides: [left / WHEEL, right / WHEEL],
+            stuck: self.corners[0].piston.holds().value(),
             warp: self.corners.iter().map(|c| c.disc.warp().value()).fold(0.0, f64::max),
         };
         self.reading.holds

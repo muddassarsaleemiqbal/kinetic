@@ -1209,6 +1209,8 @@ stress → live tool force vectors (`H`, `V`, McKyes failure wedge `β*`, Terzag
 sunken ruts and lateral berms; realistic repose-angle spoil heaps; no sinking through bedrock; green F3 budget bars and
 `Δmass = 0` across all ten benches.
 
+**As built** (`decisions.md` §1230): bench 5 has a trench that stands while its box is in it.
+
 ---
 
 ## 10. Risks and open questions

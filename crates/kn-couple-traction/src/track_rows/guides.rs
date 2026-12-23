@@ -12,30 +12,31 @@
 //! ([`Guides::catch`]) rides round it between a link and the wheel for half a turn and drops out behind; sticky clay
 //! cakes on both wheels as the chain runs through it ([`Guides::stand_in`]) and stays until it is dug out
 //! ([`Guides::clean`]). A chain given its joints ([`Guides::wearing`]) wears longer in them as it runs and hangs slacker,
-//! and dry joints and seized rollers drag ([`Guides::drag`]). A rubber band's own stretch is its tension, which its drum
+//! its sprocket's teeth hook and a stuck roller wears flat, and dry joints, stuck rollers and hooked teeth drag ([`Guides::drag`]). A rubber band's own stretch is its tension, which its drum
 //! drives by ([`banded`]). The chain tightens over them, and past the recoil spring's preload drives the idler back.
 
 use kn_math::DVec3;
 use kn_physics::World;
 use kn_terrain_soil::{SoilKind, sticks};
 use kn_track::detrack::{Climb, Guide, held_on, wrap_load};
-use kn_track::running::{Joint, Seal, Settled, Sprocket, Undercarriage, WORN_OUT, bridged, caked, sag, seized_roller};
+use kn_track::running::{Settled, Sprocket, Undercarriage, bridged, caked, sag};
 use kn_units::{CubicMeters, Meters, MetersPerSecond, NewtonMeters, Newtons, Radians};
 
 use super::Track;
 
 mod banded;
 mod teeth;
+mod worn;
 
 use banded::Belt;
+pub use worn::Wearing;
+use worn::Worn;
 
 /// The shoes at an end whose sideways push the end's flange takes.
 const SHOES: f64 = 3.0;
 /// The friction a wedged chain drags on the rollers with: dry steel on steel, 0.6 (Meriam & Kraige, *Statics*, 7th ed.,
 /// 2012, Table D/1, static).
 const WEDGED: f64 = 0.6;
-/// The stretch the adjuster is set anew for: a thousandth of a chain's life.
-const STRETCHED: f64 = 1e-3 * WORN_OUT;
 /// How thick clay cakes on the sprocket and the idler, m, and the runs of the whole chain in which all but `1/e` of it
 /// does: choices of this design, half a centimetre in a day's few runs to and fro.
 const CAKED: f64 = 0.005;
@@ -61,32 +62,6 @@ pub struct Held {
     pub most: Newtons,
     /// The share of the flange it has climbed: one is over it.
     pub climbed: f64,
-}
-
-/// What of a track's running gear wears and seizes ([`Guides::wearing`]).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Wearing {
-    /// The chain's joints.
-    pub joint: Joint,
-    /// What keeps the grit out of them.
-    pub seal: Seal,
-    /// The bottom rollers' shaft and tread diameters.
-    pub roller: [Meters; 2],
-    /// How many there are.
-    pub rollers: usize,
-}
-
-/// A track's wear.
-#[derive(Clone, Debug, PartialEq)]
-struct Worn {
-    gear: Wearing,
-    /// The chain's length when new.
-    new: Meters,
-    /// How much longer it is for its length, and how much of that the adjuster has been set for.
-    stretch: f64,
-    set: f64,
-    /// Which rollers' bearings have run dry, front first.
-    seized: Vec<bool>,
 }
 
 /// A stone riding round between the chain and a wheel.
@@ -213,76 +188,6 @@ impl Guides {
         Meters::new(self.mud)
     }
 
-    /// The same guides on running gear that wears: its chain lengthens in its joints as it runs, and hangs slacker until
-    /// grease is pumped in ([`Guides::bleed`] of less than nothing).
-    #[must_use]
-    pub fn wearing(mut self, gear: Wearing) -> Self {
-        let seized = vec![false; gear.rollers];
-        self.worn = Some(Worn { gear, new: self.gear.chain, stretch: 0.0, set: 0.0, seized });
-        self
-    }
-
-    /// How much longer its chain is than new, as a share: worn out at [`WORN_OUT`].
-    #[must_use]
-    pub fn stretch(&self) -> f64 {
-        self.worn.as_ref().map_or(0.0, |w| w.stretch)
-    }
-
-    /// Wears its chain to `stretch` and its joints' seals to `seal`: a used machine.
-    pub fn wear_to(&mut self, stretch: f64, seal: Seal) {
-        if let Some(worn) = &mut self.worn {
-            worn.gear.seal = seal;
-            worn.stretch = stretch.max(0.0);
-        }
-        self.lengthen();
-    }
-
-    /// The bearing of bottom roller `roller`, front first, runs dry. False where there is no such roller.
-    pub fn seize(&mut self, roller: usize) -> bool {
-        let found = self.worn.as_mut().and_then(|w| w.seized.get_mut(roller));
-        if let Some(seized) = found {
-            *seized = true;
-            return true;
-        }
-        false
-    }
-
-    /// Gives the running gear the length its chain has worn to.
-    fn lengthen(&mut self) {
-        if let Some(worn) = &mut self.worn {
-            worn.set = worn.stretch;
-            self.gear.chain = worn.new * (1.0 + worn.stretch);
-            let _ = self.resettle();
-        }
-    }
-
-    /// The chain wears in its joints as `travel` metres of it run at `tension`.
-    fn wear(&mut self, tension: Newtons, travel: f64) {
-        let Some(worn) = &mut self.worn else { return };
-        let wheels = [self.gear.sprocket, self.gear.idler];
-        worn.stretch += worn.gear.joint.stretch((worn.new, wheels), (tension, Meters::new(travel)), worn.gear.seal);
-        if worn.stretch - worn.set > STRETCHED {
-            self.lengthen();
-        }
-    }
-
-    /// What `track`'s dry joints and seized rollers drag on its chain, over what Bekker's law gives a sound one: for
-    /// [`Track::set_drag`].
-    #[must_use]
-    pub fn drag(&self, track: &Track) -> Newtons {
-        let Some(worn) = &self.worn else { return Newtons::new(0.0) };
-        let run = self.runs();
-        let mean = Newtons::new(0.5 * (run.top.value() + run.ground.value()));
-        let joints = worn.gear.joint.drag([self.gear.sprocket, self.gear.idler], mean, worn.gear.seal);
-        // Each roller bears its share of the stations nearest it, front first.
-        let loads = track.loads();
-        let load: f64 = loads.iter().map(|n| n.value()).sum();
-        let count = u32::try_from(worn.seized.len()).map_or(1.0, f64::from);
-        let [shaft, tread] = worn.gear.roller;
-        let each = Newtons::new(load / count.max(1.0));
-        worn.seized.iter().filter(|s| **s).fold(joints, |sum, _| sum + seized_roller(each, shaft, tread))
-    }
-
     /// The chain runs `travel` metres on: the stone rides round and drops out, and clay cakes on.
     fn ride(&mut self, travel: f64) {
         let mut changed = false;
@@ -321,7 +226,7 @@ impl Guides {
         let travel = track.belt_speed().value() * h.value();
         self.ride(travel);
         let run = self.runs();
-        self.wear(Newtons::new(0.5 * (run.top.value() + run.ground.value())), travel);
+        self.wear(track, travel);
         if self.belt.breaks(self.gear.cords, &run) {
             self.off = Some(End::Sprocket);
             return self.off;

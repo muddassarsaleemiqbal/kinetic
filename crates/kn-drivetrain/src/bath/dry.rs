@@ -39,6 +39,36 @@ const STEEL: (f64, f64, f64, f64) = (206e9, 0.3, 13_600.0, 11.7e-6);
 /// The pressure angle's cosine and sine: 20°.
 const ANGLE: (f64, f64) = (0.939_692_620_785_908_4, 0.342_020_143_325_668_7);
 
+/// How the hottest mesh in a gear case is turned by the case's shaft.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Meets {
+    /// Its pinion's torque on one tooth's mesh, for each part of what the shaft's teeth carry.
+    pub torque: f64,
+    /// Its pinion's turns past its wheel's line of centres for each of the shaft's.
+    pub turns: f64,
+    /// How often a tooth of it meets one of a wheel's in each turn of the shaft.
+    pub times: f64,
+}
+
+impl Meets {
+    /// A pinion on the case's own shaft.
+    pub const PLAIN: Self = Self { torque: 1.0, turns: 1.0, times: 1.0 };
+
+    /// A sun of `teeth` in a planetary set whose ring of `ring` teeth stands and whose carrier is driven through `planets` planets: it turns `geared` times for
+    /// each of the shaft's, and past its planets by its carrier's turning less.
+    #[must_use]
+    pub fn sun((teeth, ring): (f64, f64), planets: f64, geared: f64) -> Self {
+        let past = geared * ring / (teeth + ring);
+        Self { torque: 1.0 / (geared * planets), turns: past, times: past * planets }
+    }
+}
+
+impl Default for Meets {
+    fn default() -> Self {
+        Self::PLAIN
+    }
+}
+
 /// What stands inside a gear case.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct InnersSpec {
@@ -46,12 +76,15 @@ pub struct InnersSpec {
     pub heat: JoulesPerKelvin,
     /// What they give the case a kelvin, washed in oil and dry.
     pub gives: [WattsPerKelvin; 2],
-    /// The pitch radius of the pinion on the case's shaft, whose teeth are the fastest.
+    /// The pitch radius of the pinion whose teeth are the fastest: the one on the case's shaft, or a planetary set's sun ([`Meets`]).
     pub pinion: Meters,
     /// The width of its teeth.
     pub width: Meters,
     /// How many it has, and its wheel's for each of them.
     pub teeth: (f64, f64),
+    /// How they are turned.
+    #[serde(default)]
+    pub meets: Meets,
     /// The mean diameter of the two tapered bearings on the shaft that dips, and its turns for each of the case's shaft's.
     pub bearings: (Meters, f64),
     /// How far apart they are, and their end play cold.
@@ -134,7 +167,7 @@ impl Inners {
     pub fn flash(&self, torque: f64, rate: f64) -> f64 {
         let (r, b) = (self.spec.pinion.value(), self.spec.width.value());
         let (teeth, u) = self.spec.teeth;
-        let (torque, rate) = (torque.abs(), rate.abs());
+        let (torque, rate) = (torque.abs() * self.spec.meets.torque, rate.abs() * self.spec.meets.turns);
         if !(r > 0.0 && b > 0.0 && teeth > 0.0 && u > 0.0 && torque > 0.0 && rate > 0.0) {
             return 0.0;
         }
@@ -181,7 +214,7 @@ impl Inners {
         self.contact = self.temperature + self.flash(torque, rate);
         let [bare, oiled] = STANDS;
         if self.contact > bare + (oiled - bare) * self.film {
-            self.scuffed = (self.scuffed + turns / SCUFFS).min(1.0);
+            self.scuffed = (self.scuffed + self.spec.meets.times * turns / SCUFFS).min(1.0);
         }
         // Toward what the case would hold it at under this power.
         let [washed, still] = self.spec.gives.map(WattsPerKelvin::value);

@@ -21,6 +21,7 @@ kn-couple-damage.workspace = true
 kn-couple-dust.workspace = true
 kn-couple-fire.workspace = true
 kn-couple-impact.workspace = true
+kn-fault.workspace = true
 kn-fire.workspace = true
 kn-impact.workspace = true
 kn-wear.workspace = true

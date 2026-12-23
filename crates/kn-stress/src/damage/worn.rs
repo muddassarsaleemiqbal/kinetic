@@ -1,4 +1,4 @@
-//! The worn yard (bench 7 of the damage lab): three pairs side by side, a sound part and a worn one doing the same
+//! The worn yard (bench 7 of the damage lab): four pairs side by side, a sound part and a worn one doing the same
 //! work, in one world.
 //!
 //! - **Two rams** hold two tonnes each on 100/56 mm cylinders, their rod ends open to tank. The worn one's piston seal
@@ -7,6 +7,8 @@
 //!   with half a per cent of its life left, spalled and dragging three times as hard, and seizes a quarter of a minute on ([`WornBearing`]).
 //! - **Two bars** 20 mm square carry 57 kg a metre out on the coast (C5), one painted and one bare: at nine tenths of
 //!   their strength new. The bare one breaks in its fifth year ([`RustedMember`]); years go by when skipped.
+//! - **Two jacks** lift two tonnes each on the oil of one bottle. Somebody has put a 28 mm rod in the second, where the
+//!   first has the 56 it was built with: at a metre out it folds ([`jacks`]).
 
 use kn_corrosion::{Class, Finish, Metal, Segment, Surface};
 use kn_couple_damage::{RustedMember, WornBearing, WornSeals};
@@ -17,9 +19,12 @@ use kn_physics::{BodyDesc, BodyId, JointDesc, JointKind, Material, Member, Pose,
 use kn_units::{Meters, NewtonMeters, Newtons, Pascals, Seconds, SquareMeters};
 use kn_wear::{Bearing, BearingStage, Seal};
 
+use self::jacks::Jacks;
 use super::cranes::YEAR;
 use super::crew::{GRAVITY, PER_FRAME};
 use crate::{Coupled, DT_COUPLED, Stage};
+
+mod jacks;
 
 /// The rams' bore, rod and stroke, m, how far out they start, and what each holds up, kg.
 const RAM: [f64; 3] = [0.1, 0.056, 1.0];
@@ -64,6 +69,8 @@ pub struct Worn {
     pub wheels: [(f64, f64, bool); 2],
     /// Each bar's side, mm, the share of its strength in use, and whether it has broken.
     pub bars: [(f64, f64, bool); 2],
+    /// How far out each jack stands, mm, and whether its rod has folded.
+    pub jacks: [(f64, bool); 2],
     /// Years skipped.
     pub years: u32,
 }
@@ -74,6 +81,7 @@ pub struct WornYard {
     rams: [Ram; 2],
     wheels: [Wheel; 2],
     bars: [Bar; 2],
+    jacks: Jacks,
     years: u32,
 }
 
@@ -163,16 +171,17 @@ impl WornYard {
         let step = Seconds::new(DT_COUPLED);
         let mut world = World::new(Settings { gravity: DVec3::Y * -GRAVITY, step, substeps: 1, ..Settings::default() });
         let floor =
-            BodyDesc::fixed(Shape::cuboid(DVec3::new(14.0, 0.4, 6.0)), Material::CONCRETE, Pose::at(DVec3::Y * -0.2));
+            BodyDesc::fixed(Shape::cuboid(DVec3::new(18.0, 0.4, 6.0)), Material::CONCRETE, Pose::at(DVec3::Y * -0.2));
         world.add_body(&floor).ok()?;
         let mut c = Coupled::new(Network::<f64>::default());
         let worn = !serviced;
         let rams = [ram(&mut world, &mut c, -4.5, false)?, ram(&mut world, &mut c, -3.0, worn)?];
         let wheels = [wheel(&mut world, -1.0, false)?, wheel(&mut world, 0.5, worn)?];
         let bars = [bar(&mut world, 2.5, false)?, bar(&mut world, 4.0, worn)?];
+        let jacks = Jacks::new(&mut world, &mut c, 5.4, worn)?;
         let mut stage = Stage::new(world);
         stage.nets.push(c);
-        Some(Self { stage, rams, wheels, bars, years: 0 })
+        Some(Self { stage, rams, wheels, bars, jacks, years: 0 })
     }
 
     /// The world, to draw.
@@ -181,7 +190,7 @@ impl WornYard {
         &self.stage.world
     }
 
-    /// What the world holds no body for, as boxes: each ram's barrel and rod, and each bar.
+    /// What the world holds no body for, as boxes: each ram's and jack's barrel and rod, and each bar.
     #[must_use]
     pub fn parts(&self) -> Vec<(DVec3, Pose)> {
         let world = &self.stage.world;
@@ -203,6 +212,7 @@ impl WornYard {
             let at = load.transform_point(DVec3::Z * -0.5 * length);
             out.push((DVec3::new(side, side, length), Pose::new(at, load.rotation)));
         }
+        out.extend(self.jacks.parts(world));
         out
     }
 
@@ -214,6 +224,7 @@ impl WornYard {
                 for r in &mut self.rams {
                     r.seals.sample(&mut c.net);
                 }
+                self.jacks.step(&mut c.net, &mut self.stage.world);
             }
             for w in &mut self.wheels {
                 w.bearing.step(&mut self.stage.world);
@@ -252,6 +263,7 @@ impl WornYard {
             rams: self.rams.each_ref().map(ram),
             wheels: self.wheels.each_ref().map(wheel),
             bars: self.bars.each_ref().map(bar),
+            jacks: self.jacks.reading(world),
             years: self.years,
         }
     }

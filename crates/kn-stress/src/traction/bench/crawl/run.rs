@@ -8,6 +8,7 @@ use kn_physics::{BodyId, Pose, Settings, World};
 use kn_terrain::{Terrain, Weather};
 use kn_terrain_soil::SoilKind;
 use kn_terrain_world::{GRAVITY, MACRO_CELLS_PER_TILE, MacroCell, MacroMap, MacroTile, Strata, World as Ground};
+use kn_track::running::Seal;
 use kn_track::steer::pivot_moment;
 use kn_units::{CubicMeters, Meters, NewtonMeters, Newtons, Seconds};
 
@@ -91,6 +92,10 @@ pub struct Side {
     pub tension: f64,
     /// How far its top run hangs, m.
     pub sag: f64,
+    /// How much longer its chain is than new, a share, how deep its sprocket's teeth are hollowed, m, and how long the flat is on its stuck roller, m.
+    pub worn: [f64; 3],
+    /// What its worn running gear drags on it, N.
+    pub drag: f64,
     /// Whether its band slips on its drum.
     pub slips: bool,
     /// Whether its band has snapped.
@@ -206,6 +211,8 @@ impl Crawl {
         for (k, g) in self.guides.iter().enumerate() {
             self.tracks.drum(k, g.drum());
             self.tracks.teeth(k, g.teeth());
+            let drag = self.tracks.tracks().get(k).map(|t| g.drag(t.track()));
+            self.tracks.drag(k, drag.unwrap_or_default());
         }
         self.tracks.prepare(&mut self.world, self.terrain.world());
         self.world.step();
@@ -279,6 +286,8 @@ impl Crawl {
             side.tension = guides.settled().tension.value();
             side.sag = guides.sag().value();
             side.ends = *guides.held();
+            side.worn = [guides.stretch(), guides.hook().value(), guides.flat()[0].value()];
+            side.drag = guides.drag(track.track()).value();
             side.off = guides.off();
             side.slips = track.track().slips();
             side.snapped = guides.snapped();
@@ -297,6 +306,18 @@ impl Crawl {
     /// Opens or shuts the outer track's grease valve: the left's on the slope, where it turns to its right.
     pub const fn leak(&mut self) {
         self.leaking = !self.leaking;
+    }
+
+    /// Runs the outer track `kilometres` more on joints that have lost their grease, and on a front roller whose bearing has run dry and stuck. False for a belt, which has neither.
+    pub fn neglect(&mut self, kilometres: f64) -> bool {
+        let outer = self.outer();
+        let (Some(g), Some(t)) = (self.guides.get_mut(outer), self.tracks.tracks().get(outer)) else { return false };
+        if !g.seize(0) {
+            return false;
+        }
+        g.wear_to(g.stretch(), Seal::Dry);
+        g.run_on(t.track(), Meters::new(1e3 * kilometres));
+        true
     }
 
     /// A sharp rock cuts through a quarter of the outer track's cords. False for a steel chain, which has none.

@@ -4,6 +4,10 @@ use kn_stress::machines::searchlight::Searchlight;
 
 use super::Act;
 
+/// What a press puts its lamp's relay through: nights, and the rush of each, A.
+const NIGHTS: u32 = 10_000;
+const RUSH: f64 = 80.0;
+
 /// Does `act` to the searchlight and says what it did.
 pub(super) fn act_searchlight(act: Act, s: &mut Searchlight, note: &mut String) {
     let word = match act {
@@ -29,6 +33,24 @@ pub(super) fn act_searchlight(act: Act, s: &mut Searchlight, note: &mut String) 
                 "clean rings and new brushes".to_owned()
             };
             return;
+        }
+        Act::Charge => {
+            if s.switch() {
+                "the lamp's switch is on"
+            } else {
+                "the lamp's switch is off"
+            }
+        }
+        Act::Soak => {
+            if s.swap_relay() {
+                "a relay of 10 A for its lamp: a cold filament takes five times that"
+            } else {
+                "a relay of 40 A for its lamp"
+            }
+        }
+        Act::Batteries => {
+            s.nights(NIGHTS, RUSH);
+            "ten thousand nights more on its relay's contacts"
         }
         Act::Unplug => {
             if s.plug() {

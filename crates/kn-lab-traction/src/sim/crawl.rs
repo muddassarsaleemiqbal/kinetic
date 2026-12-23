@@ -9,6 +9,9 @@ use crate::palette::Tone;
 /// Steps a 60 fps frame.
 const STEPS: u32 = 4;
 
+/// How far a press runs its outer track on dry joints and a stuck roller, km.
+const NEGLECT: f64 = 25.0;
+
 /// What the bench is built with.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Site {
@@ -52,6 +55,9 @@ impl Site {
             Act::Deflate => {
                 let _ = rig.cut();
             }
+            Act::Check => {
+                let _ = rig.neglect(NEGLECT);
+            }
             Act::Wear => {
                 let _ = rig.refit();
             }
@@ -93,6 +99,7 @@ pub(crate) fn lines(rig: &Crawl) -> Vec<(String, Tone)> {
         (sunk(r.sinkage, rig.belly()), if rig.belly() > 0.0 { Tone::Busy } else { Tone::Plain }),
     ];
     out.extend(["left", "right"].iter().zip(&r.sides).map(|(name, side)| track(name, side)));
+    out.extend(["left", "right"].iter().zip(&r.sides).filter_map(|(name, side)| worn(name, side)));
     if leaking {
         out.push(("the outer track's grease is running out".to_owned(), Tone::Busy));
     }
@@ -109,6 +116,23 @@ fn turning(moment: f64, formula: f64, lie: Lie) -> String {
 fn sunk(depth: f64, belly: f64) -> String {
     let on = if belly > 0.0 { format!(", {:.0} kN on its belly", 1e-3 * belly) } else { String::new() };
     format!("tracks {:.0} mm deep{on}", 1e3 * depth)
+}
+
+/// What a track's running gear has worn to; none while it is new.
+fn worn(name: &str, side: &Side) -> Option<(String, Tone)> {
+    let [longer, hook, flat] = side.worn;
+    (flat > 0.0).then(|| {
+        (
+            format!(
+                "{name} track run on dry pins: {:.1} % longer, its sprocket's teeth hooked {:.1} mm, its front roller stuck with a flat of {:.0} mm; it drags {:.1} kN more",
+                100.0 * longer,
+                1e3 * hook,
+                1e3 * flat,
+                1e-3 * side.drag
+            ),
+            if longer > 0.03 { Tone::Bad } else { Tone::Busy },
+        )
+    })
 }
 
 /// A track's line: its thrust, its tension and sag, and the most its flanges are pushed to of what they hold.

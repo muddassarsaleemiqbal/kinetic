@@ -18,11 +18,11 @@ use kn_structure::Bolt;
 use kn_units::{Meters, NewtonMeters, Newtons, Pascals, Seconds};
 
 /// The rust's volume over the iron's, less one.
-const SWELLS: f64 = 1.1;
+pub(crate) const SWELLS: f64 = 1.1;
 /// A thread's play between its flanks over its pitch.
 const PLAY: f64 = 0.06;
 /// The rust's hold on the threads it fills, and what penetrating oil leaves of it.
-const BOND: Pascals = Pascals::new(30e6);
+pub(crate) const BOND: Pascals = Pascals::new(30e6);
 const OILED: f64 = 0.5;
 /// The share filled at which a workshop would call it seized.
 const SEIZED: f64 = 0.5;
@@ -78,15 +78,23 @@ impl RustedBolt {
         (2.0 * SWELLS * self.surface.loss().value() / (PLAY * self.bolt.pitch.value())).min(1.0)
     }
 
+    /// The torque its rust adds to its threads'.
+    #[must_use]
+    pub fn bond(&self) -> NewtonMeters {
+        let d = self.bolt.pitch_diameter.value();
+        let oil = if self.oiled { OILED } else { 1.0 };
+        NewtonMeters::new(
+            oil * BOND.value() * self.filled() * core::f64::consts::PI * d * self.engaged.value() * d / 2.0,
+        )
+    }
+
     /// The torque its threads resist undoing with, and its head's besides.
     fn resists(&self) -> (f64, f64) {
         let (bolt, preload) = (&self.bolt, self.preload.value());
         let d = bolt.pitch_diameter.value();
         let lead = bolt.pitch.value() / core::f64::consts::TAU;
         let thread = d * bolt.thread_friction / (2.0 * det::cos(core::f64::consts::FRAC_PI_6));
-        let oil = if self.oiled { OILED } else { 1.0 };
-        let bond = oil * BOND.value() * self.filled() * core::f64::consts::PI * d * self.engaged.value() * d / 2.0;
-        (preload * (thread - lead) + bond, preload * bolt.head_radius.value() * bolt.head_friction)
+        (preload * (thread - lead) + self.bond().value(), preload * bolt.head_radius.value() * bolt.head_friction)
     }
 
     /// The torque that undoes it, if its shank holds.

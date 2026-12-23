@@ -43,17 +43,22 @@ use kn_wear::Clutch as Facing;
 use super::specs::four_five;
 use super::stand::Stand;
 
+mod crank_seal;
 mod descent;
 mod driver;
 mod oils;
 mod release;
+mod wiring;
 
+use crank_seal::CrankSeal;
 use descent::Descent;
 pub use descent::Slower;
 use driver::Driver;
 pub use oils::Inside;
 use oils::Oils;
 use release::{ClutchRelease, heavy};
+use wiring::Wiring;
+pub use wiring::WiringReading;
 
 const DT: f64 = 1.0 / 240.0;
 /// The gears' ratios, reverse last.
@@ -73,6 +78,8 @@ const RATING: (f64, f64) = (0.17, 230.0);
 const FUEL: f64 = 0.09;
 /// The bell housing's air, °C.
 const HOUSING: f64 = 40.0;
+/// How long it runs from one launch to the next, h (a town delivery's five minutes).
+const BETWEEN: f64 = 0.08;
 /// The gearbox's and the axle's oils as it is found, warm from the road, and after a night of hard frost, °C.
 const OILS: f64 = 60.0;
 const FROST: f64 = -25.0;
@@ -200,6 +207,8 @@ pub struct TruckReading {
     pub gear: Synchro,
     /// Whether that gear's teeth are off.
     pub broken: bool,
+    /// The share of that gear's faces that is pits, 0 to 1: a failed one's is [`kn_drivetrain::gearbox::PITTED`].
+    pub pitted: f64,
     /// The input torque of the last sleeve to clash home, N·m.
     pub clash: f64,
     /// Whether the driver is riding the clutch.
@@ -234,8 +243,14 @@ pub struct TruckReading {
     pub exhaust: f64,
     /// The water.
     pub water: f64,
+    /// Whether its crankshaft's rear seal is torn, what has got by it, L, and how wet the clutch's facings are, 0 to 1.
+    pub crank_seal: (bool, f64, f64),
     /// The gearbox's and the axle's oils, °C, what each drags its shaft by, N·m, and how full the box is.
     pub oils: ([f64; 2], [f64; 2], f64),
+    /// What gets by the gearbox's output seal, L/min.
+    pub seeps: f64,
+    /// Its 24 V wiring.
+    pub wiring: WiringReading,
     /// How its gearbox is inside.
     pub inside: Inside,
     /// How far its mirror's image is smeared, mrad, how far the glass has turned back, rad, and whether its clamps are loose.
@@ -263,8 +278,10 @@ pub struct TruckRig {
     brakes: Handle<Clutch>,
     retarder: Handle<Retarder>,
     descent: Descent,
+    wiring: Wiring,
     release: ClutchRelease,
     oils: Oils,
+    crank_seal: CrankSeal,
     driver: Driver,
     hill: f64,
     braked: bool,
@@ -352,8 +369,10 @@ impl TruckRig {
             brakes,
             retarder,
             descent,
+            wiring: Wiring::new()?,
             release: ClutchRelease::new(),
             oils,
+            crank_seal: CrankSeal::new(),
             driver: Driver::new(),
             hill: 0.0,
             braked: true,
@@ -450,10 +469,20 @@ impl TruckRig {
         self.descent.renew();
     }
 
-    /// Spills oil on the clutch's facings (a leaking crankshaft seal), or cleans them.
-    pub fn oil(&mut self) {
-        let facing = self.dry.facing_mut();
-        facing.oil = if facing.oil > 0.0 { 0.0 } else { 0.5 };
+    /// Leaves its batteries nearly flat, or charges them; and says whether they are flat.
+    pub fn flatten(&mut self) -> bool {
+        let flat = self.wiring.reading().left > 0.3;
+        self.wiring.flatten(if flat { 0.1 } else { 0.95 });
+        flat
+    }
+
+    /// Tears the crankshaft's rear seal, whose oil gets on the clutch each time it opens; or fits a new one, and washes the facings. Says whether it is torn now.
+    pub fn oil(&mut self) -> bool {
+        let torn = self.crank_seal.tear();
+        if !torn {
+            self.dry.facing_mut().oil = 0.0;
+        }
+        torn
     }
 
     /// Leaves its gearbox and its axle out in a night of frost, or finds them warm from the road again; and says whether they are frosty.
@@ -467,6 +496,17 @@ impl TruckRig {
         frosty
     }
 
+    /// Whether its gearbox's output seal is sound.
+    #[must_use]
+    pub fn sealed(&self) -> bool {
+        self.oils.sealed()
+    }
+
+    /// Tears the lip of its gearbox's output seal, or fits a new one; and says whether it is torn.
+    pub fn tear_seal(&mut self) -> bool {
+        self.oils.tear()
+    }
+
     /// Lets the gearbox's oil out, but for a tenth, or fills it again (a seized box is a new one); and says whether it is out.
     pub fn drain(&mut self) -> bool {
         let out = self.reading().oils.2 > 0.5;
@@ -474,10 +514,20 @@ impl TruckRig {
         out
     }
 
-    /// Wears the clutch as `launches` of 40 kJ would, cool.
+    /// Wears the clutch as `launches` of 40 kJ would, cool, and the alternator's brushes by the road between them.
     pub fn wear(&mut self, launches: f64) {
         let cool = Kelvin::from_celsius(HOUSING).unwrap_or(Kelvin::STANDARD_AMBIENT);
         self.dry.facing_mut().slip(Joules::new(launches * 40e3), cool);
+        self.wiring.wear(launches * BETWEEN);
+    }
+
+    /// Works the gear that is in for `hours` more of the pull it has now, for its teeth and their faces.
+    pub fn haul(&mut self, hours: f64) {
+        let rate = RadiansPerSecond::new(self.stand.motion(self.disc).1);
+        let pull = NewtonMeters::new(self.carried);
+        if let Some(b) = self.stand.line.get_mut(self.gears) {
+            b.work(pull, rate, Seconds::new(3_600.0 * hours));
+        }
     }
 
     /// Tears the prop shaft's centre bearing out of its bracket, or puts it back; and says whether it holds.
@@ -539,6 +589,10 @@ impl TruckRig {
             let clamp = b.clamp_for(NewtonMeters::new(rolling + pads));
             b.set_clamp(clamp);
         }
+        let turning = (self.stand.motion(self.crank).1, self.stand.motion(self.output).1);
+        let coils = self.descent.retarder == Some(Slower::Eddies);
+        let field = self.wiring.step(turning, if coils { excited } else { 0.0 }, DT);
+        let excited = if coils { field } else { excited };
         let law = self.descent.law();
         if let Some(r) = self.stand.line.get_mut(self.retarder) {
             r.set_law(law);
@@ -593,7 +647,7 @@ impl TruckRig {
         self.cranking &= omega < STARTER.2;
         let out = self.run_engine((theta, omega));
         let (stall, slope) = if self.cranking { (STARTER.0, STARTER.0 / STARTER.1) } else { (0.0, 0.0) };
-        self.stand.line.apply(self.crank, out.torque + stall, out.damping + slope);
+        self.stand.line.apply(self.crank, out.torque + stall + self.wiring.drags(), out.damping + slope);
         let going = self.stand.motion(self.wheels).1;
         let road = self.road(going);
         self.stand.line.apply(self.wheels, -road, 0.0);
@@ -608,11 +662,15 @@ impl TruckRig {
         let (next, metres) = (self.stand.motion(self.wheels).1, TRUCK.1 / TRUCK.2);
         let gains = MetersPerSecondSquared::new((next - going) * metres / DT);
         self.mirror.step(MetersPerSecond::new(next * metres), gains, Seconds::new(DT));
+        let turns = self.stand.motion(self.wheels).1;
+        self.oils.leak(&mut self.stand, turns, DT);
         self.oils.warm(&self.stand, self.stand.motion(self.wheels).1 * TRUCK.1 / TRUCK.2, DT);
         self.heat_brakes(pads);
         let housing = Kelvin::from_celsius(HOUSING).unwrap_or(Kelvin::STANDARD_AMBIENT);
         let speed = RadiansPerSecond::new(self.stand.motion(self.crank).1);
         self.dry.settle(&self.stand.line, speed, housing, Seconds::new(DT));
+        let open = self.dry.clamp().value() <= 0.0;
+        self.crank_seal.step(self.dry.facing_mut(), speed, open, Seconds::new(DT));
         self.prop = self.whirl.step(RadiansPerSecond::new(self.stand.motion(self.output).1), Seconds::new(DT));
         if let Some(j) = self.stand.line.get_mut(self.joint) {
             if self.prop == Whirling::Gone {
@@ -638,6 +696,10 @@ impl TruckRig {
             Synchro::Engaged(g) => b.is_some_and(|b| b.broken(g)),
             _ => false,
         };
+        let pitted = match gear {
+            Synchro::Engaged(g) => b.map_or(0.0, |b| b.pitted(g)),
+            _ => 0.0,
+        };
         let rpm = 30.0 / PI;
         TruckReading {
             time: self.time,
@@ -656,6 +718,7 @@ impl TruckRig {
             state: self.dry.state(),
             gear,
             broken,
+            pitted,
             clash: b.map_or(0.0, |b| b.clash().value()),
             riding: self.driver.riding(),
             hub: self.stand.line.get(self.hub).map_or(0.0, |h| h.twist().value()),
@@ -673,7 +736,10 @@ impl TruckRig {
             slower: self.descent.retarder,
             exhaust: self.engine.air.p_exhaust,
             water: self.room.cooling.coolant(&self.room.net) - 273.15,
+            crank_seal: (self.crank_seal.torn(), 1e3 * self.crank_seal.lost().value(), self.dry.facing().oil),
             oils: self.oils.reading(&self.stand),
+            seeps: self.oils.seeps(),
+            wiring: self.wiring.reading(),
             inside: self.oils.inside(&self.stand),
             mirror: (1e3 * self.mirror.blur().value(), 0.5 * self.mirror.image()[0].value(), self.mirror.tight < 1.0),
         }

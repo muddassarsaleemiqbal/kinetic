@@ -15,6 +15,7 @@
 //!   phase by hand ([`Farm::force`]).
 
 mod set;
+mod warmth;
 
 pub use kn_electric_machine::synchronous::protection::Trip;
 use kn_electric_machine::synchronous::sharing::{Rotor, reference};
@@ -26,6 +27,7 @@ use kn_units::{Hertz, KilogramMetersSquared, Radians, RadiansPerSecond, Seconds,
 
 use set::NOMINAL;
 pub use set::{Set, SetReading};
+pub use warmth::WarmthReading;
 
 use crate::machines::specs::{Genset, SET_SPEED};
 use crate::save::part;
@@ -307,7 +309,7 @@ impl Farm {
         }
         self.solving += solve.elapsed().as_secs_f64();
         for (s, &f) in self.sets.iter_mut().zip(&frames) {
-            s.advance(&self.net, f, DT);
+            s.advance(&mut self.net, f, DT);
         }
         for k in 0..self.sets.len() {
             if self.sets.get(k).is_some_and(|s| s.trip().is_some()) {

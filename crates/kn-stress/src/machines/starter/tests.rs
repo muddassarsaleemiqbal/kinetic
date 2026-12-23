@@ -258,3 +258,97 @@ fn every_method_starts_the_catalogue_motor() {
         assert_eq!(r.run, Run::Running, "{}", method.name());
     }
 }
+
+/// Full of dust a soft starter's bypass does not close, so its thyristors carry the motor for good, on a sink that no longer cools: they trip it within some minutes, and it will not
+/// start again before they have cooled. Clean, they are at rest once it runs.
+#[test]
+fn a_soft_starter_whose_bypass_stays_open_trips() {
+    let run = |dusty: bool| {
+        let mut b = MotorStart::new(Method::Soft, Model::Textbook).unwrap();
+        if dusty {
+            assert_eq!(b.clog(), Some(true));
+        }
+        b.start();
+        for n in 1..=100 {
+            b.run(30.0);
+            let r = b.reading();
+            if n % 4 == 0 || r.run == Run::Tripped {
+                println!("dusty {dusty}, {:.0} s: {:?} {:.0} rpm, {:.0?} °C", r.time, r.run, r.rpm, r.devices);
+            }
+            if r.run == Run::Tripped {
+                b.start();
+                assert!(!b.started());
+                b.clog();
+                b.run(600.0);
+                b.start();
+                b.run(10.0);
+                assert_eq!(b.reading().run, Run::Running);
+                return Some(n);
+            }
+        }
+        assert!(b.reading().devices.unwrap().0 < 25.0);
+        None
+    };
+    assert!(run(true).is_some_and(|n| n > 4));
+    assert_eq!(run(false), None);
+}
+
+/// With dust in its fins a drive at full load warms past where its transistors are held: it lets the motor have less, so it turns slower, and by its trip at the latest it has
+/// stopped. The heat by hand: its loss at the rated current through both resistances.
+#[test]
+fn a_drive_full_of_dust_holds_its_motor_back() {
+    let run = |dusty: bool| {
+        let mut b = MotorStart::new(Method::Drive, Model::Textbook).unwrap();
+        if dusty {
+            assert_eq!(b.clog(), Some(true));
+        }
+        b.start();
+        let mut least = f64::MAX;
+        for _ in 0..30 {
+            b.run(60.0);
+            let r = b.reading();
+            least = if r.time > 100.0 { least.min(r.rpm) } else { least };
+            println!(
+                "dusty {dusty}: {:.0} s {:?} {:.0} rpm {:.1} A, {:.0?} °C, held {}",
+                r.time, r.run, r.rpm, r.amps, r.devices, r.limiting
+            );
+        }
+        (b.reading(), least)
+    };
+    let ((clean, ran), (dusty, slowed)) = (run(false), run(true));
+    let (devices, _) = clean.devices.unwrap();
+    assert!(ran > 1_300.0 && devices < 110.0, "{clean:?}");
+    assert!(slowed < 0.9 * ran && dusty.devices.unwrap().0 <= 150.0 + 1.0, "{dusty:?}");
+}
+
+/// A phase of its cable on the motor's frame. Earthed, that is 230 V over 0.4 Ω, 575 A, and the release has it stopped in the step it comes. Unearthed, the motor runs on as if nothing had
+/// happened, its star point risen to 230 V and called out; the second phase to touch is 400 V over twice 0.4 Ω, 500 A, and stops it.
+#[test]
+fn an_unearthed_supply_runs_on_with_one_phase_on_the_frame() {
+    let run = |earthed: bool| {
+        let mut m = MotorStart::new(Method::Direct, Model::ALL[0]).unwrap();
+        if !earthed {
+            assert_eq!(m.earth(), Some(false));
+        }
+        m.start();
+        m.run(8.0);
+        assert_eq!(m.reading().run, Run::Running, "{:?}", m.reading());
+        let before = m.reading();
+        assert!(before.earth.unwrap().star.0 < 1.0, "{before:?}");
+        assert_eq!(m.chafe(), Some(1));
+        m.run(0.5);
+        (before, m)
+    };
+    let (_, stopped) = run(true);
+    assert_eq!(stopped.reading().run, Run::Tripped);
+    let (before, mut m) = run(false);
+    let after = m.reading();
+    let (star, called) = after.earth.unwrap().star;
+    println!("{:.2} A before and {:.2} after, star point at {star:.1} V", before.amps, after.amps);
+    assert!(after.run == Run::Running && (after.amps / before.amps - 1.0).abs() < 0.02 && called);
+    assert!((star / (400.0 / 3.0_f64.sqrt()) - 1.0).abs() < 0.01);
+    assert_eq!(m.chafe(), Some(2));
+    m.run(0.1);
+    assert_eq!(m.reading().run, Run::Tripped);
+    assert_eq!(m.chafe(), Some(0));
+}

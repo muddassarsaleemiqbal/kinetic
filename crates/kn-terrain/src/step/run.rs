@@ -2,8 +2,8 @@
 
 use kn_terrain_soil::{Ledger, REFERENCE_WIDTH, SoilKind};
 use kn_terrain_world::{
-    Bearing, CELL, Caster, CellPos, FinePatch, MacroMap, ParcelId, PatchKey, Roof, SaveError, Shore, World, advance_parcels,
-    bear_pass, cave_pass, relax_pass,
+    Bearing, CELL, Caster, CellPos, FinePatch, MacroMap, ParcelId, PatchKey, Roof, SaveError, Shore, World,
+    advance_parcels, bear_pass, cave_pass, relax_pass,
 };
 use kn_units::{KilogramsPerCubicMeter, Meters, MetersPerSecond, Newtons, Pascals, Seconds};
 

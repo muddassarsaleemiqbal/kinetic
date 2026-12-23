@@ -78,13 +78,15 @@ fn what_is_watched_is_held_whole() {
     yard.show_flow(None);
     // With no crane on the site the gauge's first visit is to a set, 12 s in.
     let mut yard = Yard::new(YardSize { cranes: 0, ..YardSize::SMALL }).unwrap();
+    yard.steps = 11 * 240;
     while yard.reading().gauge.is_none() {
         assert!(yard.time() < 13.0);
         let _ = yard.frame();
     }
     let _ = yard.frame();
     let pins = yard.reading().pins;
-    assert!(pins[1] == 1 && pins[7] + pins[4] >= 1, "{pins:?}");
+    // The other set goes with it: by their bus, or by standing 6 m off.
+    assert!(pins[1] == 1 && pins.iter().sum::<usize>() >= 2, "{pins:?}");
 }
 
 /// The foreman's gauge goes on a crane or a set at 12 s and every 20 s after, for 10 s each, and in time on every one of

@@ -194,7 +194,7 @@ pub(crate) fn lines(lab: &Lab) -> Vec<(String, Tone)> {
     let keys = match &lab.rig {
         Rig::Tyre(_) => "Tab tyre  G ground  T sweep  [ ] speed  - = air  P nail  L tread".to_owned(),
         Rig::Cars(_) => format!("Tab vehicle  T test  {}  F follow", lab.garage.keys()),
-        Rig::Crawl(_) => "Tab machine  G ground  T move  P grease out  L track back  F follow".to_owned(),
+        Rig::Crawl(_) => "Tab machine  G ground  T move  P grease out  H 25 km on dry pins and a stuck roller  L track back  F follow".to_owned(),
         Rig::Farm(Farm::Sprayer(_)) => {
             "Tab work  G ground  P a post at its right tip  L pin the boom  H nozzles  T stop  F follow".to_owned()
         }

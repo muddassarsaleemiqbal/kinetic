@@ -24,7 +24,7 @@ use crate::line::{Driveline, Motion, Part, Plan, RowId, RowKind, Shaft, Solved};
 
 mod dry;
 
-pub use dry::{Inners, InnersSpec};
+pub use dry::{Inners, InnersSpec, Meets};
 
 /// A mineral gear oil's density, kg/m³, and gravity, m/s².
 const OIL: (f64, f64) = (880.0, 9.81);
@@ -229,10 +229,16 @@ impl OilBath {
         self.wheels.iter().all(|w| self.depth(w) <= 0.0)
     }
 
+    /// Where its level stands over a full bath's: at most nothing.
+    #[must_use]
+    pub fn level(&self) -> Meters {
+        let deepest = self.wheels.iter().fold(0.0, |d: f64, w| d.max(w.depth.value()));
+        Meters::new((self.fill - 1.0) * (1.0 + UNDER) * deepest)
+    }
+
     /// How deep a wheel dips now, m.
     fn depth(&self, wheel: &Dipped) -> f64 {
-        let deepest = self.wheels.iter().fold(0.0, |d: f64, w| d.max(w.depth.value()));
-        wheel.depth.value() - (1.0 - self.fill) * (1.0 + UNDER) * deepest
+        wheel.depth.value() + self.level().value()
     }
 
     /// The torque its oil and its bearings would take from the shaft at `rate` rad/s either way, N·m; the teeth's loss is besides.

@@ -132,6 +132,7 @@ pub(super) fn belt() -> CvtSpec {
         radii: Meters::new(0.11),
         friction: 0.09,
         sheave: Radians::new(11.0 * PI / 180.0),
+        track: Meters::new(0.008),
         efficiency: 0.87,
     }
 }

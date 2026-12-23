@@ -204,3 +204,64 @@ fn jump_leads_start_it_thin_ones_struggle_and_crossed_ones_blow_its_fuse() {
     assert!(crossed.1.ran && !crossed.1.blown && crossed.0.phase != Phase::Running);
     assert!(cold.1.blown && cold.1.diodes > 300.0 && cold.0.phase != Phase::Running);
 }
+
+/// A start module of supercapacitors on the same battery starts it too. At −20 °C a cold diesel wants more than the module has: it turns
+/// it until it is down to a third. What it gave is what each cell's voltage fell by, `Q = C₀ ΔV + ½ k_V Δ(V²)`, the most on the one
+/// that holds a tenth less than its fellows.
+#[test]
+fn a_module_of_supercapacitors_starts_it_until_it_is_empty() {
+    let run = |help: Help, celsius: f64| {
+        let settings = ColdSettings { celsius, charge: 0.1, batteries: 1, ..ColdSettings::default() };
+        let mut bench = ColdStart::new(settings).unwrap();
+        bench.jump(help);
+        let (mut gave, mut turns, mut open) = (0.0, 0.0_f64, (0.0, 0.0));
+        for _ in 0..240 * 20 {
+            bench.step();
+            let j = bench.jumping().unwrap();
+            gave += j.amps / 240.0;
+            open = j.cells;
+            if bench.reading().phase == Phase::Cranking {
+                turns = turns.max(bench.reading().rpm);
+            }
+        }
+        println!(
+            "{help:?} at {celsius}: gave {gave:.0} A s, {open:.3?} V left on its cells, {turns:.0} rpm, {:?}",
+            bench.reading().phase
+        );
+        (bench.reading().phase == Phase::Running, gave, open)
+    };
+    for (celsius, wanted) in [(-5.0, true), (-20.0, false)] {
+        let (starts, gave, open) = run(Help::Module, celsius);
+        for (share, each) in [(0.90, open.0), (1.02, open.1)] {
+            let hand = share * (2000.0 * (2.5 - each) + 200.0 * (2.5 * 2.5 - each * each));
+            assert!((gave / hand - 1.0).abs() < 0.01, "{gave} A s against {hand}");
+        }
+        assert_eq!(starts, wanted);
+    }
+    assert!(!run(Help::None, -5.0).0);
+}
+
+/// With its time relay set to half a minute the plugs burn on after the starter lets go, take their 40 A from the batteries for as long, and go out by themselves; set to nothing they go
+/// with the starter. Once it fires on every cylinder this engine no longer needs them: it leaves as much of its fuel unburnt with them as without.
+#[test]
+fn its_plugs_glow_on_after_it_runs() {
+    let run = |after: f64| {
+        let mut c = ColdStart::new(ColdSettings { after_glow: after, ..ColdSettings::default() }).unwrap();
+        while c.reading().phase != Phase::Running {
+            c.step();
+        }
+        let (from, unburnt) = (c.reading().time, c.engine.books.unburnt());
+        let mut out = None;
+        while c.reading().time < from + 40.0 {
+            c.step();
+            if !c.glows() && out.is_none() {
+                out = Some(c.reading().time - from);
+            }
+        }
+        (out.unwrap(), c.engine.books.unburnt() - unburnt)
+    };
+    let (none, half) = (run(0.0), run(30.0));
+    println!("out after {:.3} and {:.3} s; unburnt {:.2e} and {:.2e} J", none.0, half.0, none.1, half.1);
+    assert!(none.0 < 0.05 && (half.0 - 30.0).abs() < 0.05);
+    assert!((half.1 / none.1 - 1.0).abs() < 0.05);
+}

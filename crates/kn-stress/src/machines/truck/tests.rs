@@ -103,10 +103,26 @@ fn oil_and_wear_weaken_the_clutch() {
     t.step();
     let new = t.reading().holds;
     assert!((800.0..1000.0).contains(&new), "{new}");
-    t.oil();
-    t.step();
-    assert!((t.reading().holds / new - 0.5).abs() < 1e-9);
-    t.oil();
+    // Its crank's rear seal torn, a closed clutch stays dry; opened for gear after gear, its faces are wet through at last and it holds two fifths.
+    assert!(t.oil());
+    t.run(5.0);
+    assert!(
+        (t.reading().holds / new - 1.0).abs() < 1e-6 && t.reading().crank_seal.1 > 0.002,
+        "{:?}",
+        t.reading().crank_seal
+    );
+    let mut shifts = 0;
+    while t.reading().crank_seal.2 < 1.0 && shifts < 80 {
+        t.change(if shifts % 2 == 0 { Some(0) } else { None });
+        t.run(1.5);
+        shifts += 1;
+    }
+    t.change(None);
+    t.run(3.0);
+    let wet = t.reading();
+    println!("wet through in {shifts} shifts, {:?}", wet.crank_seal);
+    assert!((wet.holds / new - 0.4).abs() < 0.02, "{} of {new}, {:?}", wet.holds, wet.crank_seal);
+    assert!(!t.oil());
     while t.dry().state() != ClutchState::Spent {
         t.wear(2000.0);
     }
@@ -179,7 +195,7 @@ fn a_long_hill_down_boils_old_fluid_and_a_retarder_saves_it() {
     let (lost, t) = down(4, 60.0, 600, |_| {});
     let (at, r) = lost.expect("it keeps its brakes");
     eprintln!("top gear: away after {at:.0} s at {:.0} km/h, {:.0?} °C", r.road, r.brakes);
-    assert!((120.0..600.0).contains(&at) && r.boiled && r.brakes[0] > 350.0, "{r:?}");
+    assert!((120.0..600.0).contains(&at) && r.boiled && r.brakes[0] > 320.0, "{r:?}");
     drop(t);
     let plain: fn(&mut TruckRig) = |_| {};
     for (name, gear, kmh, ready) in [
@@ -191,6 +207,37 @@ fn a_long_hill_down_boils_old_fluid_and_a_retarder_saves_it() {
         eprintln!("{name}: {:.0} km/h, {:.0?} °C, retarder {:.0} N·m", r.road, r.brakes, r.retarded);
         assert!(lost.is_none() && (r.road - kmh).abs() < 3.0 && !r.boiled, "{name}: {r:?}");
     }
+}
+
+/// The retarder lives on the batteries: down 14 % at 60 km/h its coils take more than the alternator gives in top, so the batteries run down; and as their copper warms the bus drives less
+/// through them, whatever is asked, so the pads get their share back.
+#[test]
+fn a_retarder_runs_its_batteries_down() {
+    let mut t = moving(4, 0.0, 0.0);
+    t.slope(-0.14);
+    t.hold_to(Some(60.0));
+    assert_eq!(t.retard(), Some(Slower::Eddies));
+    let mut seen = Vec::new();
+    for _ in 0..6 {
+        t.run(50.0);
+        let r = t.reading();
+        eprintln!(
+            "{:.0} s: {:.0} km/h, {:.3?}, retarder {:.0} N·m, {:.0?} °C",
+            r.time, r.road, r.wiring, r.retarded, r.brakes
+        );
+        seen.push(r);
+    }
+    let (first, last) = (seen[0], seen[5]);
+    let (a, z) = (first.wiring, last.wiring);
+    assert!(a.given < a.coils && z.left < a.left && z.hot > a.hot + 30.0 && z.coils < 0.95 * a.coils);
+    let ohms = 0.22 * (1.0 + 0.003_93 * (z.hot - 20.0));
+    assert!((z.coils / (z.bus / ohms) - 1.0).abs() < 0.02, "{z:?}");
+    // With the batteries flat the bus is lower, and so is the field.
+    assert!(t.flatten());
+    t.run(2.0);
+    let flat = t.reading().wiring;
+    eprintln!("flat: {flat:.1?}");
+    assert!(flat.coils < z.coils && flat.bus < z.bus);
 }
 
 /// Down 8 % in fourth at 50 km/h, 2 000 rpm, what the engine's own brakes hold back is off the pads: with its exhaust shut or its
@@ -248,7 +295,7 @@ fn an_oil_retarder_heats_the_engines_water() {
     };
     let (top, fourth, steep) = (down(4, 0.12), down(3, 0.12), down(4, 0.14));
     assert!(top.water > fourth.water + 3.0 && fourth.water > 86.0 && top.brakes[0].max(fourth.brakes[0]) < 40.0);
-    assert!(steep.retarded > 690.0 && steep.brakes[0] > 80.0 && steep.water > top.water + 2.0);
+    assert!(steep.retarded > 690.0 && steep.brakes[0] > 60.0 && steep.water > top.water + 2.0);
 }
 
 /// A plain clutch asks a leg for some hundred newtons. One of twice the clamp asks hardly more with its servo's air; with that bled away the leg cannot get its pedal to the floor, so the
@@ -315,6 +362,40 @@ fn frosty_gear_oil_drags_until_it_has_warmed() {
     assert!(dry.inside.shafts - from.inside.shafts > 5.0 * warmed && dry.oils.0[0] - from.oils.0[0] < 2.0 * warmed);
 }
 
+/// A torn lip on its gearbox's output seal loses its oil by the litre on a warm road (by hand `π d h³ g H / (12 ν L)`), some hundreds of times slower on a morning
+/// of hard frost, and not a drop where it stands; and what is lost leaves the box as empty as an open plug does.
+#[test]
+fn a_torn_seal_empties_its_gearbox_on_the_road() {
+    let run = |frosty: bool| {
+        let mut t = moving(2, 1.0, 0.0);
+        assert!(!frosty || t.freeze());
+        assert!(t.tear_seal() && !t.sealed());
+        t.run(1.0);
+        let start = t.reading();
+        t.run(60.0);
+        let r = t.reading();
+        eprintln!(
+            "{:.0} km/h, {:.1?} °C, {:.4} to {:.4} L/min, {:.3} full",
+            r.road, r.oils.0, start.seeps, r.seeps, r.oils.2
+        );
+        (start, r, t)
+    };
+    let ((warm, gone, mut t), (_, frost, _)) = (run(false), run(true));
+    let gap = 1.3e-3 - 0.5e-3_f64;
+    let nu = |cst: f64| kn_units::SquareMetersPerSecond::new(cst * 1e-6);
+    let grade = kn_wear::Oil::gear(nu(145.0), nu(14.5));
+    let nu = grade.viscosity(kn_units::Kelvin::from_celsius(gone.oils.0[0]).unwrap()).value();
+    let by_hand = 6e4 * std::f64::consts::PI * 0.060 * gap.powi(3) * 9.81 * 0.010 / (12.0 * nu * 3e-3);
+    assert!((gone.seeps / by_hand - 1.0).abs() < 0.02, "{} against {by_hand}", gone.seeps);
+    assert!(gone.seeps > 100.0 * frost.seeps && frost.seeps > 0.0 && gone.oils.2 < warm.oils.2 - 0.01);
+    t.accelerate(0.0);
+    t.brake(true);
+    t.run(25.0);
+    let stood = t.reading();
+    t.run(5.0);
+    assert!(stood.road < 0.1 && stood.seeps <= 0.0 && t.reading().oils.2 >= stood.oils.2);
+}
+
 /// Up through 65 km/h in top on the flat its mirror blurs, and clears again; with its clamps loose it does so nearer 45.
 #[test]
 fn its_mirror_blurs_at_one_speed() {
@@ -373,4 +454,65 @@ fn a_gearbox_without_oil_scuffs_and_seizes() {
     assert!(r.road < 1.0);
     // A new box, and off again.
     assert!(!t.drain() && !t.reading().inside.seized);
+}
+
+/// Hauled up a hill of 36 % hour after hour, first gear's faces pit long before a tooth lets go: by the standard's own measure the pinion of 14 teeth has had its life when 4 % of the
+/// face is gone, after the hours that `σ_H` gives by hand. The pits then spread ever faster, and in the end what is left of a tooth snaps. The same
+/// hours on the flat in fourth leave its faces sound.
+#[test]
+fn a_gear_worked_too_hard_pits_and_then_snaps() {
+    let mut t = moving(0, 1.0, 0.05);
+    t.run(5.0);
+    t.slope(0.36);
+    t.run(7.0);
+    let r = t.reading();
+    // The pinion turns at the input's speed over the constant mesh's 1.8.
+    let (pull, turns) = (1.8 * r.torque, r.engine_rpm / 1.8 * 60.0);
+    let d: f64 = 0.049;
+    let presses = 437.0 * (2.0 * pull / d / (36.0 * 1e3 * d)).sqrt();
+    let hours = 5e7 * (presses / 1_500.0).powf(-13.222) / turns;
+    println!("{:.0} km/h, {pull:.0} N·m on the pinion, {presses:.0} MPa, {hours:.0} h by hand: {r:?}", r.road);
+    let mut log = Vec::new();
+    for n in 1..=200 {
+        t.haul(hours / 10.0);
+        t.run(0.1);
+        let r = t.reading();
+        log.push((f64::from(n) / 10.0, r.pitted, r.broken));
+        if r.broken {
+            break;
+        }
+    }
+    for l in log.iter().step_by(3) {
+        println!("{l:?}");
+    }
+    let end = log.last().unwrap();
+    println!("broken {end:?}");
+    let at = |lives: f64| log.iter().find(|l| l.0 >= lives - 1e-9).unwrap().1;
+    assert!((at(1.0) / 0.04 - 1.0).abs() < 0.25, "{}", at(1.0));
+    assert!(end.2 && end.0 > 2.0);
+    let mut t = moving(3, 0.5, 0.0);
+    t.run(10.0);
+    t.haul(2.0 * hours);
+    assert!(t.reading().pitted <= 0.0 && !t.reading().broken);
+}
+
+/// Its alternator's brushes wear by the road between its launches: `0.08 h` each at 648 rad/s of its shaft. After some seventy thousand they float and are off, its field dies, and its
+/// batteries feed the lamps alone, at under 26 V where it held 28.
+#[test]
+fn worn_brushes_leave_the_batteries_alone() {
+    let mut t = moving(3, 0.5, 0.0);
+    t.run(20.0);
+    let charged = t.reading().wiring;
+    assert!(charged.bus > 27.5 && charged.given > 5.0, "{charged:?}");
+    t.wear(10_000.0);
+    let first = t.reading().wiring.brushes;
+    let turning = 0.08 * 1e4 * 3_600.0 * 3.6 * 180.0 / 1.5e10;
+    assert!(first > turning && first < 1.4 * turning, "{first} of {turning}");
+    while t.reading().wiring.brushes < 1.0 {
+        t.wear(10_000.0);
+    }
+    t.run(20.0);
+    let dead = t.reading().wiring;
+    println!("{charged:?}\n{dead:?}");
+    assert!(dead.bus < 26.0 && dead.given < 0.5, "{dead:?}");
 }

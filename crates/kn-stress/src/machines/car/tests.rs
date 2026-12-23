@@ -308,3 +308,51 @@ fn a_rusted_brake_pipe_takes_half_the_brakes_with_it() {
     c.run(10.0);
     assert!(c.reading().brakes.burst.1 > 2e-6, "what it lost is made up from the reservoir");
 }
+
+/// Two salted winters behind a torn boot fill the clearance of its front left piston with rust over 2 mm of its length, which holds `30 MPa × π 57 × 2 mm²` = 10.7 kN. Stopping
+/// hard, that wheel's pads come on by so much less than the other's, and the car pulls to the right; let go, they stay on. The disc heats, swells and is pressed harder,
+/// until it is past 500 °C, dark red, the car held back from 80 to some 50 km/h on the same pedal; and then its pads, that waste away at that heat, have worn themselves loose.
+#[test]
+fn a_caliper_rusted_fast_pulls_and_drags() {
+    let mut c = car(Gearing::Twin);
+    c.shift(Lever::Drive);
+    c.accelerate(1.0);
+    while c.reading().road < 100.0 {
+        c.run(0.1);
+    }
+    assert!(c.tear_boot());
+    c.step();
+    let holds = c.reading().brakes.stuck;
+    assert!((holds / (30e6 * core::f64::consts::PI * 0.057 * 0.002) - 1.0).abs() < 1e-9, "{holds}");
+    c.accelerate(0.0);
+    c.brake();
+    c.run(0.7);
+    let on = c.reading().brakes;
+    c.brake();
+    c.run(0.5);
+    let (off, from) = (c.reading().brakes, c.reading().time);
+    println!("on {on:?}\noff {off:?}");
+    assert!(on.sides[0] < 0.75 * on.sides[1] && on.sides[0] > 0.0, "{on:?}");
+    assert!(off.sides[1] < 50.0 && off.sides[0] > 1_000.0, "{off:?}");
+    let (mut hottest, mut slowest, mut lets_go) = (0.0_f64, f64::INFINITY, None);
+    for _ in 0..3_000 {
+        let road = c.reading().road;
+        c.accelerate((0.03 * (80.0 - road) + 0.12).clamp(0.0, 0.7));
+        c.run(0.1);
+        let r = c.reading();
+        (hottest, slowest) = (hottest.max(r.brakes.discs[0]), slowest.min(r.road));
+        if r.brakes.sides[0] < 50.0 && lets_go.is_none() {
+            lets_go = Some(r.time - from);
+        }
+    }
+    let r = c.reading();
+    println!("{hottest:.0} °C at most, {slowest:.0} km/h at least, let go after {lets_go:.0?} s, {:?}", r.brakes);
+    assert!((450.0..750.0).contains(&hottest) && r.brakes.discs[1] < 60.0, "{hottest} {:?}", r.brakes);
+    assert!(
+        slowest < 65.0 && r.road > 75.0 && lets_go.is_some_and(|t| (20.0..120.0).contains(&t)),
+        "{slowest} {lets_go:?}"
+    );
+    assert!(!c.tear_boot());
+    c.run(1.0);
+    assert!(c.reading().brakes.sides[0] < 50.0);
+}

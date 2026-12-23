@@ -52,6 +52,13 @@ impl Accumulator {
         self
     }
 
+    /// The same accumulator already pumped up to the gauge pressure `to`.
+    #[must_use]
+    pub fn charged(mut self, to: Pascals) -> Self {
+        self.held = self.oil(to.value()).0;
+        self
+    }
+
     /// The oil it holds at gauge pressure `p`, and its derivative in `p`.
     fn oil(&self, p: f64) -> (f64, f64) {
         // The gas's pressure is the oil's once it is above the precharge: a smooth max(p_abs, p₀).

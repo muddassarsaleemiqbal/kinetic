@@ -17,6 +17,7 @@ pub(super) fn lines(o: &Offroad) -> Vec<(String, Tone)> {
     let name = match case {
         Case::PartTime => "part-time",
         Case::FullTime => "full-time",
+        Case::Uneven => "full-time 60:40",
     };
     let range = match range {
         Some(true) => "low",

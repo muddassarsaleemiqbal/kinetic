@@ -266,3 +266,35 @@ fn a_worn_chain_climbs_its_sprockets_teeth() {
     assert!(worn < 0.6 * hand && worn > 0.3 * hand, "{worn} of {hand}");
     assert!(s.passes(s.tip() / s.radius - 1.0, 5).abs() < 1e-12);
 }
+
+/// A sprocket of 11.5 pitches under 50 kN for 100 km, dry: a 60 mm bush turns 31.3° against a flank 80 mm wide, 16.4 mm on it, each of its 45,767 turns; it bears on 15.7 mm of
+/// it, so `1.2 × 10⁻¹³ × 50 kN × 0.0164 × 45,767 / (0.08 × 0.0157)` = 3.58 mm. On a chain 3 % longer it scrubs 32.8 mm further each time and cuts three times as deep. Each
+/// bush then costs the run's tension over that depth: at 20 kN, 20 × 3.58 / 190 = 377 N.
+#[test]
+fn a_dry_sprockets_teeth_hook() {
+    let m = Meters::new;
+    let flank = Flank { pitch: m(0.19), bush: m(0.06), round: 11.5, width: m(0.08) };
+    let on = (Newtons::new(50e3), m(100e3));
+    let new = flank.cuts(on, 0.0, Seal::Dry);
+    assert!((new.value() - 3.58e-3).abs() < 1e-5, "{new:?}");
+    let long = flank.cuts(on, 0.03, Seal::Dry);
+    assert!(
+        close(long.value() / new.value(), 1.0 + 0.5 * 11.5 * 0.19 * 0.03 / (0.03 * 2.0 * PI / 11.5), 1e-9),
+        "{long:?}"
+    );
+    assert!((hooked(Newtons::new(20e3), new, m(0.19)).value() - 377.0).abs() < 1.0);
+}
+
+/// A stuck roller 180 mm across under 14 kN on 80 mm of rail, dragged 10 km: it loses 16.8 cm³, a flat of half-chord `(3 × 0.09 × 1.68 × 10⁻⁵ / 0.16)^⅓` = 30.5 mm, 5.2 mm deep. The flat
+/// grows as the cube root of the way.
+#[test]
+fn a_stuck_roller_wears_flat() {
+    let mut flat = Flat::default();
+    let size = |f: &Flat| f.size(Meters::new(0.09), Meters::new(0.08)).map(|m| m.value());
+    flat.drag(Newtons::new(14e3), Meters::new(1.25e3));
+    let first = size(&flat);
+    flat.drag(Newtons::new(14e3), Meters::new(8.75e3));
+    let [long, deep] = size(&flat);
+    assert!((long - 0.0610).abs() < 1e-4 && (deep - 5.16e-3).abs() < 3e-5, "{long} {deep}");
+    assert!(close(long, 2.0 * first[0], 1e-9));
+}

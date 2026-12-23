@@ -22,18 +22,20 @@ use kn_drivetrain::pawl::ParkingPawl;
 use kn_drivetrain::{Handle, Shaft};
 use kn_engine::engine::{CamBelt, Engine, Inputs, Lighting, Source};
 use kn_engine::governor::Governor;
-use kn_units::{NewtonMeters, Newtons, RadiansPerSecond};
+use kn_units::{NewtonMeters, RadiansPerSecond};
 
 use super::stand::Stand;
 
 mod brakes;
 mod climate;
+mod faults;
 pub(super) mod make;
 
 pub use brakes::BrakeReading;
 use brakes::Brakes;
 use climate::Climate;
 pub use climate::ClimateReading;
+pub use faults::ValveReading;
 
 const DT: f64 = 1.0 / 240.0;
 const RPM: f64 = PI / 30.0;
@@ -54,6 +56,8 @@ const BATTERY: [f64; 2] = [14.0, 10.0];
 /// The gap of plugs 60 000 km past their time, m, and the hole a perished hose leaves behind the throttle, m².
 const WORN_OUT: f64 = 1.8e-3;
 const PERISHED: f64 = 25e-6;
+/// 6 000 km at 100 km/h: the engine's speed, rpm, and how often each valve lands.
+const LANDS: (f64, f64) = (3_000.0, 5.4e6);
 /// How fast the belt's ratio is let change, a share a second.
 const SWEEPS: f64 = 0.9;
 
@@ -142,6 +146,8 @@ pub struct CarReading {
     pub brakes: BrakeReading,
     /// Its cab.
     pub climate: ClimateReading,
+    /// Its gearbox's valves.
+    pub valves: ValveReading,
 }
 
 /// Why its engine misses.
@@ -159,6 +165,8 @@ pub struct Misfires {
     pub leak: f64,
     /// See above.
     pub lambda: f64,
+    /// How far its valves' seats have been beaten back, m.
+    pub seats: f64,
 }
 
 /// The car.
@@ -348,6 +356,11 @@ impl CarRig {
         self.pedal.rust()
     }
 
+    /// The dust boot of its front left caliper tears and two salted winters rust its piston fast, or it is overhauled; and says whether it sticks now.
+    pub fn tear_boot(&mut self) -> bool {
+        self.pedal.tear_boot()
+    }
+
     /// Turns its key off, or on, when its starter turns the engine until it runs; and says which.
     pub const fn turn_key(&mut self) -> bool {
         self.key = !self.key;
@@ -445,11 +458,7 @@ impl CarRig {
                     let by = SWEEPS * DT * b.ratio();
                     b.set_ratio(to.clamp(b.ratio() - by, b.ratio() + by));
                     let holds = if driving { 1.4 * 2.0 * self.torque.abs() + 60.0 } else { 0.0 };
-                    let a_newton = {
-                        b.set_clamp(Newtons::new(1.0));
-                        b.capacity().value()
-                    };
-                    b.set_clamp(Newtons::new(holds / a_newton.max(1e-9)));
+                    b.set_clamp(b.clamp_for(NewtonMeters::new(holds)));
                 }
                 self.lock(lock, true);
             }
@@ -548,6 +557,7 @@ impl CarRig {
             misfires: self.misfires(),
             brakes: self.pedal.reading(),
             climate: self.climate.reading(),
+            valves: self.valves(),
         }
     }
 
@@ -574,6 +584,7 @@ impl CarRig {
             wet: plug.map_or(0.0, |p| p.wet),
             leak: self.leak,
             lambda: self.engine.lambda,
+            seats: self.engine.condition(0).map_or(0.0, |c| c.seats),
         }
     }
 
@@ -596,6 +607,20 @@ impl CarRig {
         worn
     }
 
+    /// Puts an old head of soft iron on it and drives it 6 000 km at 3,000 rpm on petrol without lead, or that much more on that head; and says how far its seats have gone back, m.
+    pub fn soften_seats(&mut self) -> f64 {
+        let float = self.engine.spec.float_speed();
+        let mut gone = 0.0;
+        for k in 0..self.engine.spec.geometry.cylinders {
+            if let Some(c) = self.engine.condition_mut(k) {
+                c.soft = true;
+                c.land(LANDS.0 * RPM, float, LANDS.1);
+                gone = c.seats;
+            }
+        }
+        gone
+    }
+
     /// Lets a hose behind its throttle perish, or puts on a new one; says whether it leaks.
     pub fn perish(&mut self) -> bool {
         self.leak = if self.leak > 0.0 { 0.0 } else { PERISHED };
@@ -616,7 +641,7 @@ impl CarRig {
         }
         for k in 0..self.engine.spec.geometry.cylinders {
             if let Some(c) = self.engine.condition_mut(k).filter(|_| head) {
-                c.valves = 0.0;
+                (c.valves, c.seats, c.soft) = (0.0, 0.0, false);
             }
         }
     }

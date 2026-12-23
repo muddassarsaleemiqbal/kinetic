@@ -162,3 +162,20 @@ fn its_compressor_fills_a_tank_and_starts_unloaded() {
     }
     assert!(w.reading().cut);
 }
+
+/// With a run capacitor it turns its compressor on less current, at a better power factor, and an hour on its winding is cooler.
+#[test]
+fn a_run_capacitor_spares_it() {
+    let hour = |fitted: bool| {
+        let mut w = on();
+        if fitted {
+            w.fit_run();
+        }
+        w.run(3_600.0);
+        let r = w.reading();
+        println!("run capacitor {fitted}: {r:?}");
+        (r.amps, r.power / (230.0 * r.amps), r.winding, r.rpm)
+    };
+    let (plain, run) = (hour(false), hour(true));
+    assert!(run.0 < 0.8 * plain.0 && run.1 > plain.1 + 0.1 && run.2 < plain.2 - 10.0 && run.3 > plain.3);
+}

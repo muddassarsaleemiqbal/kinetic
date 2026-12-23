@@ -167,3 +167,56 @@ fn without_its_capacitor_it_hums_until_it_is_pushed() {
         assert!((0.96 * full..full).contains(&went), "pushed {way}: {went} rad/s");
     }
 }
+
+/// Two windings alike a quarter turn apart, the second behind a run capacitor of the reactance `2 R`, at the slip where each phase's impedance has its reactance equal
+/// its resistance: the second's current then leads the first's by a right angle and matches it, so no field turns backwards. By hand: `Z = Z₁ + 2 Z_f = R (1 + j)`, each winding has `V / |Z|`,
+/// the line `V / R` in step with its voltage, and the torque is `(p / ω) (2 I)² Re Z_f`.
+#[test]
+fn a_run_capacitor_does_away_with_the_backward_field() {
+    let circuit = MotorCircuit {
+        r1: Ohms::new(2.0),
+        x1: Ohms::new(2.5),
+        r2: Ohms::new(3.0),
+        x2: Ohms::new(2.0),
+        outer: None,
+        xm: Ohms::new(60.0),
+        rc: None,
+        poles: 4,
+        rated: RadiansPerSecond::new(314.159_265),
+    };
+    let phase = |slip: f64| {
+        let rotor = Complex::new(3.0 / slip, 2.0);
+        let magnetising = Complex::new(0.0, 60.0);
+        let field = magnetising * rotor / (magnetising + rotor);
+        (Complex::new(2.0, 2.5) + field, field)
+    };
+    // The lower of the slips where its reactance is its resistance.
+    let (mut lo, mut hi) = (0.01, 0.2);
+    for _ in 0..60 {
+        let mid = 0.5 * (lo + hi);
+        let (z, _) = phase(mid);
+        if z.im > z.re { lo = mid } else { hi = mid }
+    }
+    let ((z, field), slip) = (phase(lo), lo);
+    let starting = Starting {
+        turns: 1.0,
+        resistance: circuit.r1,
+        reactance: circuit.x1,
+        capacitor: Farads::new(100e-6),
+        loss: Ohms::ZERO,
+        switch: (0.75, 0.5),
+    };
+    let mut rig = Rig::new(230.0, 314.159_265, circuit, starting);
+    rig.net.get_mut(rig.motor).unwrap().set_run(Some(Farads::new(1.0 / (314.159_265 * 2.0 * z.re))));
+    let m = rig.at(slip);
+    let each = 230.0 / z.abs();
+    let [main, second] = m.currents().map(|i| i.value());
+    let torque = 2.0 / 314.159_265 * 4.0 * each * each * 0.5 * field.re;
+    println!(
+        "slip {slip:.4}: {main:.4} and {second:.4} A, {each:.4} by hand; {:.4} N m, {torque:.4}",
+        m.torque().value()
+    );
+    assert!((main / each - 1.0).abs() < 1e-6 && (second / each - 1.0).abs() < 1e-6);
+    assert!((m.current().value() * z.re / 230.0 - 1.0).abs() < 1e-6 && m.input().im.abs() < 1e-6 * m.input().re);
+    assert!((m.torque().value() / torque - 1.0).abs() < 1e-6);
+}

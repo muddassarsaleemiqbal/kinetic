@@ -25,21 +25,29 @@
 //!   bus takes. Stopped, the battery feeds the field back through it (the bridge's field diodes and the regulator),
 //!   a few amperes that flatten it overnight.
 //!
+//! **Its brushes** wear down on their slip rings as a starter's do on its commutator, by how far these turn and by the field's charge (`machine/brushes.rs`): over their last tenth
+//! they float, the field's current falls with their contact, and the bus with it, until the battery feeds everything alone.
+//!
 //! The bridge's current is not smooth ([`Alternator::ripple`]): sound, it dips a seventh six times a turn of the field,
 //! which the battery swallows. With a diode open it stops and starts once a turn, from as deep as the whole output at
 //! idle to over half as much again at speed (`1.7 − 0.8 e^(−(e − 1)/2.6)` of the sound bridge's), and shorted by half
 //! the sound output: across the battery's resistance, the volts that a tester finds and that whine in a radio.
 //! DC-14 of `tools/validate` holds both to ngspice.
 
-use kn_units::{Amps, Henries, Hertz, Kelvin, NewtonMeters, Ohms, RadiansPerSecond, VoltSecondsPerRadian, Volts};
+use kn_units::{
+    Amps, Henries, Hertz, Kelvin, NewtonMeters, Ohms, RadiansPerSecond, Seconds, VoltSecondsPerRadian, Volts,
+};
 
 use kn_net_core::stamp::{at, between, soft_positive};
 use kn_net_core::{Branch, Ctx, Element, Node, PortKind};
 
-use crate::machine::{Saturation, zoh};
+use crate::machine::{Saturation, Wear, zoh};
 
 /// The smoothing of the bridge's cut-off, A.
 const SMOOTH: f64 = 0.01;
+
+/// The charge through its slip rings, C, and their turning, rad, that each alone would wear its brushes out: some 5,000 hours at 6,000 rpm together (an estimate of the class).
+const BRUSHES: (f64, f64) = (2.5e8, 1.5e10);
 
 /// What is left of the output with a diode shorted.
 const SHORTED: f64 = 0.15;
@@ -95,6 +103,14 @@ pub struct Alternator {
     given: f64,
     /// What it takes from the battery through a shorted diode, stopped, A.
     drain: f64,
+    /// Its brushes.
+    #[serde(default = "brushes")]
+    brushes: Wear,
+}
+
+/// New brushes.
+const fn brushes() -> Wear {
+    Wear { life: Some(BRUSHES), ..Wear::NONE }
 }
 
 impl Alternator {
@@ -128,6 +144,22 @@ impl Alternator {
             bus: 14.4,
             given: 0.0,
             drain: 0.0,
+            brushes: brushes(),
+        }
+    }
+
+    /// The share of its brushes gone.
+    #[must_use]
+    pub const fn brushes_worn(&self) -> f64 {
+        self.brushes.worn
+    }
+
+    /// Wears its brushes as `time` more at `rate` and the field's present current would, or, with no time, fits new ones.
+    pub fn wear_brushes(&mut self, rate: RadiansPerSecond, time: Seconds) {
+        if time.value() > 0.0 {
+            self.brushes.wear(self.field_current * time.value(), rate.value() * time.value());
+        } else {
+            self.brushes = brushes();
         }
     }
 
@@ -287,7 +319,11 @@ impl Element<f64> for Alternator {
         self.duty = kn_math::det::clamp(kp * error + self.integral, 0.0, 1.0);
         let (r, l, _) = self.field;
         let volts = self.duty * kn_math::det::max(bus, 0.0);
-        self.field_current = zoh(self.field_current, r.value(), l.value(), ctx.dt.value(), volts).0;
+        self.brushes.step(self.field_current, self.rate, ctx.dt.value());
+        let contact = self.brushes.contact();
+        // Off its rings, the field has only the diode across it.
+        let (volts, r) = if contact > 0.0 { (volts, r.value() / contact) } else { (0.0, r.value()) };
+        self.field_current = zoh(self.field_current, r, l.value(), ctx.dt.value(), volts).0;
         let stopped = self.rectified().value() < bus;
         self.drain = if self.fault == Some(DiodeFault::Shorted) && stopped { self.field_current } else { 0.0 };
     }

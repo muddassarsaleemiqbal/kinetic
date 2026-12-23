@@ -5,10 +5,11 @@ use kn_electric_machine::synchronous::protection::{Bounds, Limits, Protection, S
 use kn_electric_machine::synchronous::{Avr, SyncMachine};
 use kn_engine::engine::{Engine, Inputs};
 use kn_math::Complex;
-use kn_net::ac::Breaker;
+use kn_net::ac::{Breaker, Fault};
 use kn_net::{Domain, Handle, Network, Node};
-use kn_units::{Amps, Radians, RadiansPerSecond, Seconds};
+use kn_units::{Amps, Kelvin, Ohms, Radians, RadiansPerSecond, Seconds};
 
+use super::warmth::{Warmth, WarmthReading};
 use crate::machines::specs::{Genset, OMEGA_50, SET_SPEED, regulator};
 
 /// Its starter's torque at the crank from rest, N·m, the speed it runs out at, rad/s, and the speed it is let go at.
@@ -19,6 +20,10 @@ const FIRES: f64 = 38.0;
 /// under which it matters.
 const RESIDUAL: f64 = 0.04;
 const BUILDS: f64 = 0.2;
+/// What is left between its phases where its winding has burnt through, per unit of its base impedance (an estimate).
+const CHARRED: f64 = 0.02;
+/// The air round it, °C.
+const AIR: f64 = 25.0;
 /// The balance's window, s.
 const WINDOW: f64 = 1.0;
 
@@ -51,6 +56,9 @@ pub struct SetReading {
     pub trip: Option<Trip>,
     /// Whether its engine has fuel.
     pub fuelled: bool,
+    /// Its alternator's heat.
+    #[serde(default)]
+    pub warmth: WarmthReading,
 }
 
 /// One genset on a farm.
@@ -84,6 +92,7 @@ pub struct Set {
     excited: bool,
     /// Whether its regulator's sensing lead is whole.
     sensed: bool,
+    warmth: Warmth,
     pub(super) reading: SetReading,
 }
 
@@ -117,10 +126,14 @@ impl Set {
         }
         let breaker = net.add(breaker);
         let books = engine.books;
+        let machine = SyncMachine::new(make.alternator(), 1.0);
+        let charred = Ohms::new(CHARRED * machine.params().base_impedance());
+        let burns = net.add(Fault::new([own[0], own[1], own[2], Node::REFERENCE]).through(charred));
+        let warmth = Warmth::new(&machine, Kelvin::from_celsius(AIR)?, burns);
         Some(Self {
             make,
             engine,
-            machine: SyncMachine::new(make.alternator(), 1.0),
+            machine,
             avr: Avr::new(regulator(0.0), 1.0),
             link,
             breaker,
@@ -142,6 +155,7 @@ impl Set {
             dry: false,
             excited: true,
             sensed: true,
+            warmth,
             reading: SetReading::default(),
         })
     }
@@ -170,14 +184,14 @@ impl Set {
     }
 
     /// After the network's step: the machine, the AVR, the engine and the shaft over `dt`, against `frame`.
-    pub(crate) fn advance(&mut self, net: &Network<Complex>, frame: (f64, f64), dt: f64) {
+    pub(crate) fn advance(&mut self, net: &mut Network<Complex>, frame: (f64, f64), dt: f64) {
         let p = *self.machine.params();
         // Too high a voltage opens its field's breaker with its own: nothing else would bring it down.
         let shut = self.trip() == Some(Trip::OverVoltage);
         // Its regulator feeds the field from its own terminals: on a dead machine it is the iron's residual flux that begins it.
         let still = self.reading.volts < BUILDS;
         let begins = if still { RESIDUAL * self.electrical() / p.rated.value() } else { 0.0 };
-        let efd = if self.excited && !shut { self.avr.efd().max(begins) } else { 0.0 };
+        let efd = if self.excited && !shut && !self.warmth.burnt() { self.avr.efd().max(begins) } else { 0.0 };
         let h = Seconds::new(dt);
         self.terminal = self.link.after(net, &mut self.machine, efd, h);
         let (active, reactive) = self.terminal.power();
@@ -194,9 +208,11 @@ impl Set {
         let j = self.make.inertia();
         self.cranked &= self.omega < FIRES;
         let starter = if self.cranked { STARTER * (1.0 - self.omega / CRANKS) } else { 0.0 };
-        let w = (j * self.omega + dt * (out.torque + drive.torque.value() + starter))
+        let rubs = self.warmth.rubs();
+        let w = (j * self.omega + dt * (out.torque + drive.torque.value() + starter - rubs))
             / (j + dt * (out.damping + drive.damping.value()));
         self.omega = if w.is_finite() { w.max(0.0) } else { 0.0 };
+        self.warmth.step(net, &self.machine, (efd, v, self.omega), h);
         self.theta += self.omega * dt;
         if self.engine_meter.time().value() >= WINDOW - 0.5 * dt {
             let books = self.engine.books;
@@ -223,6 +239,7 @@ impl Set {
             closed,
             trip: self.trip(),
             fuelled: self.fuelled,
+            warmth: self.warmth.reading(),
         };
     }
 
@@ -269,6 +286,18 @@ impl Set {
     /// Fails its exciter (a blown rotating diode), or mends it.
     pub const fn excite(&mut self, on: bool) {
         self.excited = on;
+    }
+
+    /// Stops up its alternator's louvres, or clears them; and says whether they are stopped up.
+    pub const fn stifle(&mut self) -> bool {
+        self.warmth.stifled = !self.warmth.stifled;
+        self.warmth.stifled
+    }
+
+    /// Lets its alternator's drive-end bearing run out of grease, or greases it; and says whether it is dry.
+    pub const fn starve_bearing(&mut self) -> bool {
+        self.warmth.greased = !self.warmth.greased;
+        !self.warmth.greased
     }
 
     /// Breaks its regulator's voltage-sensing lead, or mends it: broken, it reads no volts and drives its field to the

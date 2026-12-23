@@ -286,3 +286,35 @@ fn it_is_as_efficient_as_a_measured_motor() {
     let (_, _, iron, _) = run(7_000.0, 20.0);
     assert!(iron > 0.6, "{iron}");
 }
+
+/// With its inverter's pump stopped, driven hard up to speed and braked again and again, its devices pass 125 °C and their controller lets the car have less; with the pump turning they never do.
+#[test]
+fn an_inverter_without_its_pump_holds_the_car_back() {
+    let hard = |pumped: bool| {
+        let mut a = Axle::new().unwrap();
+        if !pumped {
+            assert!(a.stop_pump());
+        }
+        a.run(0.5);
+        let (mut hottest, mut least) = (0.0_f64, 1.0_f64);
+        for round in 0..9 {
+            for share in [1.0, -1.0] {
+                a.set_demand(share);
+                for _ in 0..9 {
+                    a.run(1.0);
+                    let r = a.reading();
+                    (hottest, least) = (hottest.max(r.devices.0), least.min(r.devices.1));
+                }
+            }
+            let r = a.reading();
+            println!(
+                "pumped {pumped}, round {round}: {:.0} km/h, devices {:.0?}, charge {:.2?}",
+                r.kmh, r.devices, r.charge
+            );
+        }
+        (hottest, least)
+    };
+    let (cool, all) = hard(true);
+    let (hot, held) = hard(false);
+    assert!(cool < 110.0 && all >= 1.0 && hot > 125.0 && hot < 151.0 && held < 0.8, "{cool} {all} {hot} {held}");
+}

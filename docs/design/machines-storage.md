@@ -175,6 +175,9 @@ Used for high-power pulse buffering, regenerative capture and engine start-assis
   over-voltage past `2.85 V/cell` rapidly accelerates ESR growth and electrolyte venting.
 - **Stamping:** Exact companion conductance `G = C(V_prev) / Δt` in series with `R_esr` in `kn-net-dc`.
 
+**As built** (`decisions.md` §1146): `SupercapString` holds cells that differ, with nothing, resistors or clamps across them, and a truck's start module of
+six cells is on the cold start's jump leads. A cell keeps its voltage as it ages, not its charge.
+
 ---
 
 ## 5. Fuel and liquid tanks with dynamic slosh hand-off (`tank_liquid`)

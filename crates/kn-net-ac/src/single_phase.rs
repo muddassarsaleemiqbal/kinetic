@@ -11,6 +11,8 @@
 //!   times its turns. With `F = I_m − j a I_a` and `B = I_m + j a I_a` what drives each field,
 //!   `V = Z₁ I_m + Z_f F + Z_b B` and `V = (Z_a + Z_C) I_a + j a (Z_f F − Z_b B)`.
 //! - **Torque:** `(p / ω) (|F|² Re Z_f − |B|² Re Z_b)`, its mean over a cycle: a real one also shakes at twice the supply's frequency.
+//! - **A run capacitor** ([`SinglePhaseMotor::with_run`]): a small one across the starting capacitor and its switch, in for good. The second winding then works all the time, and at the load its
+//!   maker sized it for, the backward field is all but gone: less heat in the cage, less current for the same work, and next to no hum.
 //! - **Faults:** the capacitor open (dried out) and the switch stuck shut or stuck open.
 //!
 //! The core's loss is a resistance across the terminals.
@@ -76,6 +78,9 @@ pub struct SinglePhaseMotor {
     switch: Switch,
     shut: bool,
     capacitor_open: bool,
+    /// Its run capacitor, if it has one.
+    #[serde(default)]
+    run: Option<Farads>,
     hot: f64,
     hot_cage: f64,
     rate: f64,
@@ -97,6 +102,7 @@ impl SinglePhaseMotor {
             switch: Switch::Works,
             shut: true,
             capacitor_open: false,
+            run: None,
             hot: 1.0,
             hot_cage: 1.0,
             rate: 0.0,
@@ -106,6 +112,18 @@ impl SinglePhaseMotor {
             torque: 0.0,
             losses: [0.0; 3],
         }
+    }
+
+    /// The same with a run capacitor of `run` in its second winding for good.
+    #[must_use]
+    pub const fn with_run(mut self, run: Farads) -> Self {
+        self.run = Some(run);
+        self
+    }
+
+    /// Fits a run capacitor, or takes it off.
+    pub const fn set_run(&mut self, run: Option<Farads>) {
+        self.run = run;
     }
 
     /// Sets how its centrifugal switch is.
@@ -197,14 +215,18 @@ impl SinglePhaseMotor {
         let fields = Fields { forward: field(slip), backward: field(2.0 - slip) };
         let both = fields.forward + fields.backward;
         let main = Complex::new(c.r1.value() * self.hot, k * c.x1.value()) + both;
-        if !self.starting() {
-            return Carried { main: Complex::ONE / main, starting: Complex::ZERO, fields };
-        }
         let s = &self.starting;
-        let across = Complex::new(
-            s.resistance.value() * self.hot + s.loss.value(),
-            k * s.reactance.value() - 1.0 / (w * kn_math::det::max(s.capacitor.value(), 1e-12)),
-        ) + both.scale(s.turns * s.turns);
+        let winding = Complex::new(s.resistance.value() * self.hot, k * s.reactance.value());
+        let start = Complex::new(s.loss.value(), -1.0 / (w * kn_math::det::max(s.capacitor.value(), 1e-12)));
+        // What the run capacitor passes for each volt.
+        let run = self.run.map(|c| Complex::new(0.0, w * c.value()));
+        let behind = match (self.starting(), run) {
+            (false, None) => return Carried { main: Complex::ONE / main, starting: Complex::ZERO, fields },
+            (true, None) => start,
+            (false, Some(y)) => Complex::ONE / y,
+            (true, Some(y)) => Complex::ONE / (Complex::ONE / start + y),
+        };
+        let across = winding + behind + both.scale(s.turns * s.turns);
         // V = Z_m I_m − M I_a and V = M I_m + Z_a I_a, with M = j a (Z_f − Z_b).
         let m = Complex::new(0.0, s.turns) * (fields.forward - fields.backward);
         let det = main * across + m * m;

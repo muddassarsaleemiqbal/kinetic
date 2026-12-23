@@ -1,7 +1,9 @@
 //! Differentials (`differential`, `machines-drivetrain.md` §5.2): an open bevel differential as one ratio coupling
 //! `ω_l + ω_r − 2 ω_c = 0`, splitting the carrier's torque equally whatever the wheels' speeds (Gillespie,
 //! *Fundamentals of Vehicle Dynamics*, 1992, ch. 2; Naunheimer et al., *Automotive Transmissions*, 2nd ed. 2011, ch.
-//! 7), and its bias, one row across the half-shafts `ω_l − ω_r`:
+//! 7). A planetary one between two axles splits it unevenly by its teeth ([`Differential::planetary`]): its input on the
+//! carrier, the ring to the one that has more, the sun to the other, `z_r ω_r + z_s ω_s = (z_r + z_s) ω_c`, so each has its own share of
+//! the teeth, `T_r / T_s = z_r / z_s`, whatever their speeds. Either has its bias, one row across the half-shafts `ω_l − ω_r`:
 //!
 //! - **locked**: a rigid row, the wheels at one speed;
 //! - **helical (Torsen)**: a friction row holding the wheels' torque difference to `(TBR − 1) / (TBR + 1) |τ_c|`, so the
@@ -48,6 +50,8 @@ pub struct Differential {
     bias: Bias,
     locked: bool,
     coupling: CouplingId,
+    /// The coupling's terms on the left and the right shaft.
+    terms: [f64; 2],
     row: RowId,
     split: f64,
     across: f64,
@@ -58,7 +62,32 @@ impl Differential {
     pub fn new(line: &mut Driveline, carrier: Shaft, (left, right): (Shaft, Shaft), bias: Bias) -> Self {
         let coupling = line.couple(&[(left, 1.0), (right, 1.0), (carrier, -2.0)]);
         let row = line.row((left, 1.0), Some((right, -1.0)), RowKind::OPEN);
-        Self { shafts: [carrier, left, right], bias, locked: false, coupling, row, split: 0.0, across: 0.0 }
+        Self {
+            shafts: [carrier, left, right],
+            bias,
+            locked: false,
+            coupling,
+            terms: [1.0; 2],
+            row,
+            split: 0.0,
+            across: 0.0,
+        }
+    }
+
+    /// A planetary differential, for between two axles: `first` has the share `share` of the carrier's torque, 0 to 1, and `second` the
+    /// rest. A helical one's bias is of the carrier's torque, about that split.
+    pub fn planetary(
+        line: &mut Driveline,
+        carrier: Shaft,
+        (first, second): (Shaft, Shaft),
+        share: f64,
+        bias: Bias,
+    ) -> Self {
+        let share = if share.is_nan() { 0.5 } else { share.clamp(0.0, 1.0) };
+        let terms = [2.0 * share, 2.0 * (1.0 - share)];
+        let coupling = line.couple(&[(first, terms[0]), (second, terms[1]), (carrier, -2.0)]);
+        let row = line.row((first, 1.0), Some((second, -1.0)), RowKind::OPEN);
+        Self { shafts: [carrier, first, second], bias, locked: false, coupling, terms, row, split: 0.0, across: 0.0 }
     }
 
     /// Locks or unlocks it (a locker's dog, air, electric or by cable).
@@ -81,7 +110,8 @@ impl Differential {
     /// The torques it put on its left and right half-shafts over the last step.
     #[must_use]
     pub fn wheel_torques(&self) -> [NewtonMeters; 2] {
-        [NewtonMeters::new(self.split + self.across), NewtonMeters::new(self.split - self.across)]
+        let [left, right] = self.terms.map(|t| t * self.split);
+        [NewtonMeters::new(left + self.across), NewtonMeters::new(right - self.across)]
     }
 
     /// The carrier, left and right shafts.

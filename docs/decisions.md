@@ -31264,3 +31264,106 @@ stands on the same mast yard as the boat on the lake.
 
 **Ruled out.** `Ward`, a far circuit's equivalent, changes no answer and only makes a solve smaller. Whether it is worth its upkeep is a measurement, so it waits for the speed phase, where the road train's harness at 30 Hz is the place for it. `Timing::two_stroke` stays without
 an engine: the gas exchange knows no crankcase and no charge lost through the ports, and an engine that ran on it would count as burnt what blows out through its ports, and look right. The chainsaw goes by its measured curve, which is honest.
+## 1146. A start module of supercapacitors, whose cells are not alike (`kn_stress::machines` `cold/jump.rs`; `kn_storage::supercap`; `machines-storage.md` §4; after §188)
+
+**Missing.** `Supercap` was checked against its closed forms and nothing ran on one; and it had neither a cell's resistance in the cold nor the balance of a string.
+
+**Decided.** On bench 1's cold start the jump leads' fifth choice is a truck's start module: six 3,000 F cells in a row, 500 F and 2 mΩ, charged to 15 V, on the
+25 mm² leads. `PackLink` takes any store's Thevenin line now (`stamp`), a pack's or a string's. `SupercapString` holds cells that each have their own share of the
+capacitance, their own voltage and their own age, with one current through all, and with nothing, a resistor or a clamp across each. The module's are 4 % apart either way and clamped.
+Half a cell's resistance is its electrolyte's, which thickens in the cold (Kötz, Hahn and Gallay 2006: some half as much again at −40 °C).
+
+**Found.** With the diesel's own battery a tenth charged at −5 °C, too flat to turn it over, the module starts it; at −20 °C the engine wants more than it has, and it is empty first. What it gave is
+`C₀ ΔV + ½ k_V Δ(V²)` a cell, to 1 %, where a battery's voltage would have told nothing. A string charged as one to 16.2 V with one cell a tenth under puts 2.946 V on that cell and 2.651 on the rest.
+A cell that aged with its charge kept climbed in voltage as its pores closed, and so aged ever faster, without end (a winter gave it 10⁷⁷ lives); its voltage stays now, for the reactions that close a pore spend the charge in it.
+A winter's float so spends the weak cell's life nearly eight times as fast; with a resistor or a clamp across each they go alike.
+
+**Left.** The module's own charger, which draws a flat battery's last amperes for some minutes.
+
+## 1147. What wears a gearbox out, and what its valves and its oil do to it (`kn_drivetrain::gearbox` `tooth.rs`, `solenoid.rs`, `cvt.rs`, `automatic/valves.rs`; `bath/dry.rs`; `machines-drivetrain.md` §2.3, §4.1, §4.5, §5.1, §5.2)
+
+**Missing.** Teeth broke at the root and never pitted; no box had a valve that could fail; a slipping belt hurt nothing; a case could only be emptied by hand; the centre differential split evenly
+or not at all; and no final drive had oil.
+
+**Decided.**
+- **Pits.** ISO 6336-2's contact stress `Z √(F_t / (b d))` against 1,500 MPa for 5 × 10⁷ loads, each load taking its share of a life that goes as the torque to the −6.61. At its end 4 % of the face is pits, the usual
+  measure. A pitted gear goes on, on less width, so the pits spread ever faster until a tooth snaps (§4.1's bending).
+- **Valves.** Each pack has a solenoid that can jam shut or open, and a cylinder that can leak, at `p / (1 + r²)`. The controller knows a pack only by its pressure switch, and then keeps to the gears that pack does not
+  spoil. A small leak closes the switch all the same: nobody is told, and the pack burns.
+- **A belt that slips** past 2 % scores its pulleys by Archard's law, and a scored pulley holds less.
+- **Oil.** The truck gearbox's output seal is a real lip whose gap lets the oil by as the wheels throw it. The tractor's left final drive is a planetary set in 3.5 L: a torn seal lets out only the fifth that stands over it; a lost drain
+  plug lets out all, and the sun's teeth run dry. `Meets` says how a planetary set's sun is turned past its planets, so that Blok's flash is each mesh's own.
+- **The centre differential** can be a planetary one, 60 % to the rear by its teeth (`Differential::planetary`).
+
+**Found.** The truck's pinion worked at 1,680 MPa up a 36 % hill has 4.7 % of its face in pits at the 144 h that the hand sum gives it, 32 % after three times that, and snaps soon after. The gearbox's torn seal lets out 0.29 L a minute at
+60 °C and next to nothing at −23. Clutch A's valve jammed shut in third flares the engine to 5,889 rpm, and then the box finds fifth, which needs no A; a leaking first pack puts 92 kJ into its plates on a start where a sound one takes 1.2. The slipping belt leaves the car at 28 km/h where a sound one
+reaches 99. The tractor's torn final drive still has 90 % of its oil after fifteen minutes and is whole; without its plug it scuffs after 13 and seizes later.
+
+**Left.** The pits are heard by nobody: the whine waits for the sound of Phase 3.
+
+## 1148. Electric machines that heat, wear and weld (`kn_electric_machine::drive` `heatsink.rs`; `kn_stress::machines` `farm/warmth.rs`, `starter/devices.rs`, `searchlight.rs`; `kn_net_ac::single_phase`; `kn_net_dc::alternator`; `machines-electric.md` §3.2, §5; `machines-drivetrain.md` §2.6)
+
+**Missing.** No inverter, drive or soft starter had devices that heat. The farm's generator could not burn its winding or its bearing. A single-phase motor had no run capacitor, an alternator no brushes, the
+truck's eddy retarder a current from nowhere. `RelayWear`, `FuseSlot` and `TimeRelay` were tested laws in no scene.
+
+**Decided.**
+- **Devices on a heat sink**: two lumps, the chips' temperature solved exactly over a step. The controller lets go of current between two temperatures and trips at the second. The e-axle's pump can stop, and dust can fill a starter's fins and hold its bypass open.
+- **The generator's** louvres stop up: its winding cooks to a short in the network. Its drive-end bearing without grease rubs seventy times as hard, warms and seizes with the shaft.
+- **A run capacitor** of 35 µF on the workshop's motor. **Brushes** on every alternator's rings, by charge and by turning. **The retarder** draws its field from the truck's own 24 V wiring, with batteries and an alternator, which it runs down.
+- **The searchlight's lamp** has a relay whose contacts wear and weld, and its fuses can be looked at and swapped. **The cold start's** glow plugs have a time relay that keeps them on once the engine runs.
+
+**Found.** A soft starter with its fins full of dust and its bypass stuck open trips within some minutes, and a clean one runs on with cold chips. The e-axle without its pump, driven hard up to speed and braked again and again, passes 125 °C at its ninth round and gives less; with its pump it never passes 110. The dry bearing seizes the generator inside eight minutes, when the bearing
+is some 30 K over its housing. The run capacitor takes the workshop's motor from 11.9 to 7.3 A at 7 N·m and its winding from 94 to 62 °C; at the slip where it balances the two windings, both carry 5.26 A by hand and by the net. The retarder's coils ask 57 A more than the alternator can give at that speed, and its torque falls from 695 to 502 N·m in five minutes as its coils
+warm. The searchlight's cold lamp takes 46 A through a relay made for 10 A, and the relay welds.
+
+**Left.** A generator's rotor and its exciter keep their heat to themselves.
+
+## 1149. Rust that holds what should slide, and three wears of the road (`kn_couple_damage` `fit.rs`; `kn_stress::machines` `car/brakes.rs`, `air/vessel.rs`, `air/nut.rs`, `truck/crank_seal.rs`; `kn_engine` `condition.rs`; `kn_couple_weather::wiper`; `damage-wear-wear-faults.md` §2.3, §3.2)
+
+**Missing.** `RustedBolt` held a bolt in no machine. A caliper's piston and a safety valve's spindle never stuck, valve seats never went back, wiper blades never wore, and oil came on a clutch by a key.
+
+**Decided.** `RustedFit`: rust fills a sliding fit's clearance at 1.1 times the steel it eats, and what is filled holds by the bond a rusted thread has. What comes through it follows the push no nearer than that. So a caliper stuck
+by a torn boot comes on late and light and stays on; its clamp then goes with the disc's swelling, which presses it harder, and with the wear, which eases it. A safety valve that nobody has lifted for five years does not open.
+The site's wrench finds a wheel nut that ten winters have bound: it rattles on it until oil has soaked in. Soft valve seats run without lead go back by the square of the speed they land at. A blade lasts half a million wet strokes (SAE J903), and a dry one takes
+as much as many of those. The crankshaft's rear seal leaks past its own gap, and only a clutch that stands open takes the oil.
+
+**Found.** A front caliper stuck by two winters pulls the car to the other side under the brake and stays on after it. Its disc passes 580 °C and holds the car to 51 km/h on a pedal that gave 80, until its pads have worn themselves loose, 55 s on. The site's wrench rattles on a nut that ten winters have bound by 500 N·m, and oil takes half of that away and then it comes.
+
+A disc that is ground away kept no heat at the end and its temperature ran off to nothing a number can hold. It wears to a twentieth of itself now and no further.
+
+**Left.** A stuck caliper's fluid does not yet boil by the pad's heat soaking in at a stand.
+
+## 1175. A track that nobody looks after (`kn_track::running::worn`; `kn_couple_traction` `guides/worn.rs`; `tracks.md` §3.1, §3.3)
+
+**Missing.** Sprocket teeth never hooked, and a seized roller stood still and wore nothing.
+
+**Decided.** The bushes wear a hollow in the sprocket's teeth by Archard's law under the pull that turns them, and a hollowed flank lifts the chain by a share of its pull, which is lost. A roller whose bearing is dry is dragged: its tread wears
+flat where the rail slides on it, by the load of the station over it. Dry joints, stuck rollers and hooked teeth add up to a drag on the chain, that the track's motor has to give (`Track::set_drag`). Traction lab bench 3, key H, runs the outer track 25 km so.
+
+**Found.** The crawler that coasts at 0.23 m/s² by its own rolling is slowed at 0.82 by worn gear, 11.9 kN of drag, and 11.4 of it are the stuck rollers'.
+
+**Left.** A flat roller's knock, once a turn, when it frees itself.
+
+## 1176. Four parts that were laws in no machine: a wide-angle joint, a flange, a sheave, a spare fuse (`kn_stress::machines` `pto.rs`, `splitter.rs`, `lifter.rs`)
+
+**Missing.** `CvJoint`, `FlangeLeak` and `SheaveLoss` were built and checked and no scene had one.
+
+**Decided.** The PTO station's shaft can be bent 25° at the tractor alone, as in a headland turn: on a plain joint the tube is turned ahead of its stub and behind it twice a turn, on a wide-angle one evenly. The log splitter's pressure line is bolted on
+with four M10 and a fibre gasket, and its bolts shake loose. The mobile crane's head sheave, which the rope slid over at a friction made to match, is a wheel of its own that the rope turns, with the 2 % that DIN 15020 gives it.
+
+**Found.** The bent plain joint puts 1,500 N·m on a shear bolt that carries 1,208 at most in line, and shears it; the wide-angle joint puts 1,178. The slack flange drips only at 204 bar, 2.3 L/min, and not at its idle's 1.6. The crane's rope leaves the winch at 120.3 kN where the load's side has 117.9 going up, and at 115.6 for 118.0 coming down.
+
+## 1230. Four things that hold until they don't: a trench box, a window in a racked frame, a jack's rod, an unearthed supply (`kn_stress` `terrain/benches/shored.rs`, `damage/jammed.rs`, `damage/worn/jacks.rs`, `machines/starter/earthing.rs`)
+
+**Missing.** `Shoring`, `Racked`, `RodColumn` and `InsulationMonitor` were built and checked and no scene had one.
+
+**Decided.**
+- **Terrain lab bench 5** has a third pit, a trench cut upright in sand with a box standing in it. Its plates carry the faces' push by Rankine's wedge, as it stands there from step to step; lifted out, the faces come down into the trench.
+- **Damage lab bench 7's car door** hangs in a frame that is a real linkage now: posts on pins, a head on their tops, a ram that racks it. A side window is bonded in beside the door. It lets the frame lean a bead's millimetre at each edge and then carries it all in shear.
+- **The worn yard** has a fourth pair: two jacks lift two tonnes each on the oil of one gas bottle, the second with a 28 mm rod in place of its 56. Its gland is where the column starts, so what it stands falls as it goes out.
+- **The machines lab's motor starter** can be fed from a transformer whose star point is earthed or is not, and a cable can chafe through to the frame. Unearthed, a monitor measures the leak to earth and rings.
+
+**Found.** The trench's faces push 50 and 46 kN on the box, 18 kPa at the bottom, where the sand at rest would push 54. The car's door is pinched at 10 mm of racking and takes a bar's 0.56 kN. Its side window leans by 9.7 mrad then and stands, more than the posts' 8.3, since it is bonded inside their middles; at 15 mm it dices. The thin rod
+folds 1.000 m out, where the stepped column's critical load found outside the engine has 0.997. One phase on the frame of an unearthed motor changes its current by nothing and lifts its star point to 230 V, called out; earthed it trips at once, and so does the unearthed one on a second phase.
+
+**Left.** The trench box's own struts do not bend.
