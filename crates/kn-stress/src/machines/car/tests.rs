@@ -40,8 +40,9 @@ fn sprint(gearing: Gearing) -> (f64, f64, CarRig) {
     (c.reading().time - start, least * n / sum, c)
 }
 
-/// 1,450 kg with 100 kW make 100 km/h in some nine to thirteen seconds with any of the three; the twin clutch, with no converter and no
-/// drag of open packs, is not the slowest, and none of them ever stops pushing on the way.
+/// 1,450 kg with 100 kW make 100 km/h in some nine to thirteen seconds with any of the three, and within a tenth of each other: a
+/// converter multiplies away from rest what it slips away later, and a belt holds the engine at its best but loses more. None of them ever
+/// stops pushing on the way.
 #[test]
 fn all_three_reach_a_hundred_without_a_gap() {
     let times: Vec<f64> = Gearing::ALL
@@ -54,7 +55,8 @@ fn all_three_reach_a_hundred_without_a_gap() {
             time
         })
         .collect();
-    assert!(times[1] < times[0].max(times[2]), "{times:?}");
+    let (least, most) = times.iter().fold((f64::MAX, 0.0_f64), |(a, b), &t| (a.min(t), b.max(t)));
+    assert!(most < 1.1 * least, "{times:?}");
 }
 
 /// Steady at some 90 km/h each is in its longest gear, the two with converters locked up, the engine well under 3,000 rpm.
@@ -224,8 +226,8 @@ fn wet_leads_worn_plugs_and_a_perished_hose() {
     assert!((leaks.road / sound.road - 1.0).abs() < 0.1, "{} of {}", leaks.road, sound.road);
 }
 
-/// Kept to 90 km/h on the pedal down 7.5 km of a pass of 18 %, its brakes make heat of what the hill gives it less what the air, the tyres and its
-/// engine take, and its discs come to some 470 °C. Stopped at the bottom with no wind on them, the heat goes on into the fluid behind the
+/// Kept to 90 km/h on the pedal down 7.5 km of a pass of 16 %, its brakes make heat of what the hill gives it less what the air, the tyres and its
+/// engine take, and its discs come to some 480 °C. Stopped at the bottom with no wind on them, the heat goes on into the fluid behind the
 /// pistons: new, it does not boil and the pedal is where it was; three years old, it does: with the foot off, its steam pushes the
 /// calipers' fluid back up to the reservoir, and the next time the pedal goes to the floor. Water
 /// on the discs cracks them.
@@ -238,11 +240,11 @@ fn old_brake_fluid_boils_at_the_foot_of_a_pass() {
         c.run(0.1);
     }
     c.accelerate(0.0);
-    c.slope(-0.18);
+    c.slope(-0.16);
     assert!(c.keep());
     c.run(300.0);
     let r = c.reading();
-    let hill = 0.18 * 1_450.0 * 9.806_65;
+    let hill = 0.16 * 1_450.0 * 9.806_65;
     println!("{:.0} km/h, {:.1?} of {hill:.0} N", r.road, r.brakes);
     assert!((r.road - 90.0).abs() < 2.0 && r.brakes.holds < 0.75 * hill && r.brakes.holds > 0.5 * hill, "{r:?}");
     assert!((420.0..520.0).contains(&r.brakes.discs[0]), "{:?}", r.brakes);

@@ -21,6 +21,7 @@ use kn_stress::machines::chainsaw::Chainsaw;
 use kn_stress::machines::elevator::Elevator;
 use kn_stress::machines::express::Express;
 use kn_stress::machines::helped::Helped;
+use kn_stress::machines::hydro::split::SplitRig;
 use kn_stress::machines::mowing::Mowing;
 use kn_stress::machines::night::NightCab;
 use kn_stress::machines::offroad::Offroad;
@@ -57,6 +58,7 @@ mod scooter;
 mod searchlight;
 mod standby;
 mod stations;
+mod stepless;
 mod truck;
 mod turbine;
 mod yard;
@@ -205,6 +207,8 @@ pub(crate) enum Rig {
     Night(Box<NightCab>),
     /// Bench 4's power steering.
     Helped(Box<Helped>),
+    /// Bench 4's stepless tractor box.
+    Stepless(Box<SplitRig>),
     /// Bench 4's scooter.
     Scooter(Box<Scooter>),
     /// Bench 5's cell lab.

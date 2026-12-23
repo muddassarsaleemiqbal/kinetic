@@ -76,7 +76,12 @@ impl Part for GearStage {
         self.loss.prepare(plan, self.teeth[0] * self.force, motion.rate(self.input));
     }
 
-    fn settle(&mut self, _motion: &Motion<'_>, solved: &Solved<'_>) {
+    fn settle(&mut self, motion: &Motion<'_>, solved: &Solved<'_>) {
         self.force = solved.coupling(self.coupling);
+        self.loss.settle(motion, solved);
+    }
+
+    fn heat(&self) -> f64 {
+        self.loss.heat()
     }
 }

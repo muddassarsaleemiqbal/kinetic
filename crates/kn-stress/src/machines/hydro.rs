@@ -26,6 +26,7 @@ use kn_units::{
     CubicMeters, CubicMetersPerRadian, KilogramMetersSquared, Meters, NewtonMeters, Pascals, Seconds, SquareMeters,
 };
 
+mod ranges;
 pub mod split;
 
 use super::specs::four_five;

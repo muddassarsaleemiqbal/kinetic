@@ -91,6 +91,7 @@ pub(crate) fn works(lab: &Lab, speed: f64) -> Vec<Bit> {
             motor(&mut out, t.engine(), &turns, &[1, 2]);
             mirror(&mut out, t.reading().mirror.1);
         }
+        Rig::Stepless(s) => motor(&mut out, s.engine(), &turns, &[1, 2]),
         Rig::Artic(a) => motor(&mut out, a.engine(), &turns, &[1, 2]),
         Rig::Car(c) => motor(&mut out, c.engine(), &turns, &[1, 2]),
         Rig::Pto(p) => motor(&mut out, p.engine(), &turns, &[1]),

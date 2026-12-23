@@ -129,6 +129,8 @@ fn powershift(release: f64) -> PowershiftSpec {
         inertia_phase: Seconds::new(0.15),
         margin: 1.3,
         release,
+        // Its hand sums are of the packs alone.
+        mesh: 1.0,
         engage: Seconds::new(0.0),
     }
 }

@@ -9,13 +9,15 @@
 //! mesh torque, a step late; the friction itself is solved in the step's block, so it never drives the shaft and
 //! sticks when it stops.
 
-use crate::line::{Driveline, Plan, RowId, RowKind, Shaft, Solved};
+use crate::line::{Driveline, Motion, Plan, RowId, RowKind, Shaft, Solved};
 
 /// A mesh's loss row on one shaft.
 #[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct MeshLoss {
     row: Option<RowId>,
+    shaft: Shaft,
     efficiency: f64,
+    heat: f64,
 }
 
 impl MeshLoss {
@@ -23,7 +25,7 @@ impl MeshLoss {
     pub fn new(line: &mut Driveline, shaft: Shaft, efficiency: f64) -> Self {
         let efficiency = if efficiency.is_finite() { efficiency.clamp(0.05, 1.0) } else { 1.0 };
         let row = (efficiency < 1.0).then(|| line.row((shaft, 1.0), None, RowKind::OPEN));
-        Self { row, efficiency }
+        Self { row, shaft, efficiency, heat: 0.0 }
     }
 
     /// The efficiency.
@@ -38,6 +40,17 @@ impl MeshLoss {
         let Some(row) = self.row else { return };
         let share = if torque * rate < 0.0 { 1.0 / self.efficiency - 1.0 } else { 1.0 - self.efficiency };
         plan.set(row, RowKind::friction(share * torque.abs()));
+    }
+
+    /// After a step: counts what it rubbed away.
+    pub fn settle(&mut self, motion: &Motion<'_>, solved: &Solved<'_>) {
+        self.heat += (-self.force(solved) * motion.rate(self.shaft) * motion.step()).max(0.0);
+    }
+
+    /// The heat it has made since it was built, J, for a part that settles it.
+    #[must_use]
+    pub const fn heat(&self) -> f64 {
+        self.heat
     }
 
     /// The torque it put on its shaft over the last step.

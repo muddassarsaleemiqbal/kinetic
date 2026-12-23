@@ -30834,9 +30834,40 @@ A bay is one body and not a layer of the ground's strata. Paving is laid in bays
 **Decision.** The pack's capacity comes up over a time of the box's make (`engage`) as it is taken up from neutral or from the other way, and falls at once. An inching pedal holds it at a share of that. Bench 4's tractor takes two seconds; a box behind a converter needs none, for the
 converter slips instead. The pedal is worked by a driver who watches his speed, since a pack passes a torque and not a speed. The tractor's 60 L of transmission oil take what the pack rubs, as the loader's do.
 
-**Effect.** At 0.2 km/h under a plough's 1,376 N·m the engine keeps its 2,200 rpm and 87 kW go into the oil, where a hand sum gives 85 for the pack alone; the oil warms 3.6 K in ten seconds, as its heat capacity says, so that the light comes on after some two minutes. Let up, the
+**Effect.** At 0.2 km/h under a plough's 1,376 N·m the engine keeps its 2,200 rpm and 89 kW go into the oil, where a hand sum gives 85 for the pack alone and the gears take the rest (§1260); the oil warms 3.7 K in ten seconds, as its heat capacity says, so that the light comes on after some two minutes. Let up, the
 tractor is away in 0.7 s and its engine keeps four fifths of its speed.
 
 **In the lab.** Bench 4's first station, `K`.
 
 **Test.** `an_inching_pedal_holds_a_creep_and_heats_the_sump`.
+
+## 1260. An open wet pack flings its oil out, so its drag falls away at speed (`clutch::WetSpec::drag`; `machines-drivetrain.md` §2.3) (2026-12-23)
+
+**The gap.** An open pack dragged by Petroff's full film at any speed. The two range packs of a stepless box (§1261), whose plates pass each other at thousands of rev/min, took more than its engine gave.
+
+**Decision.** A film whose speed grows across the gap from nothing to `ω r` flows out at `π ρ ω² r² h³ / (20 μ)`; the same term stands in a 2019 study of aeration in open packs (*Chinese Journal of Mechanical Engineering* 32, doi 10.1186/s10033-019-0343-9), whose tests show the drag rising in line with the speed and then
+falling to next to nothing. A pack is fed 0.2 L/min a gap (estimate). Out to the radius where that is enough the film is whole; past it, it wets the share that its oil can. Cold oil is thicker and flings out later, so a cold pack still drags hard.
+
+**Effect.** A tractor's pack drags 0.3 N·m at the most, at some 140 rev/min, and 0.02 at 2,900. The open packs of bench 4's boxes take 30 W where they took 4.4 kW. The car
+with the automatic no longer lags the other two to 100 km/h, and its engine and box hold it back less down a pass: the pass that brings its brakes to 470 °C (§1075) is one of 16 % now and not of 18. Their two tests had been set by the old drag.
+
+**Found with it.** The powershift lost nothing in its gears, which the drag had hidden: a ploughing tractor's axles gave all that went into its box. Each of the three meshes that carry now keeps 98.5 % (`machines-drivetrain.md` §4), 95.6 % together, and what they lose warms the oil.
+
+**Left.** Grooves in the lining, the oil's surface tension, and what air and mist drag at the highest speeds.
+
+**Test.** `an_open_pack_flings_its_oil_out`.
+
+## 1261. A tractor's power split has two ranges on wet packs (`kn-stress`'s `machines/hydro/ranges.rs`, machines lab bench 4, station 17; `machines-drivetrain.md` §4.5) (2026-12-23)
+
+**The gap.** The split with its leg of oil had one range and stood in no lab, where §4.5 asks for two to four on wet clutches.
+
+**Decision.** Two sums share one leg of oil. In the first range the output is the ring of a set whose carrier is the engine's and whose sun is the leg's; it stands with the pump's stroke full one way and is fastest with it full the other way. There the carrier of a second set comes to the output's speed as well. Its ring is
+geared to the engine and its sun is the same leg's, so the output goes on faster as the pump swings all the way back. The packs change over with both sides at one speed. For 0.3 s both hold and the gears alone carry the load, while the stroke moves to what the other range needs. The motor turns the sun at 3.4 times the engine's speed with
+the pump full, though 3 would do, for what its leaks take. Two ranges are a tractor's usual field and road; more would add packs and no other physics.
+
+**Effect.** Under 50 kW the output runs from a stand to 2.9 times the engine's speed on one lever. No pack slips, the output never changes by more than 8 rev/min in a step, and the engine keeps its speed. The leg carries nothing at half the engine's speed and at twice it, and the box keeps 83 and 86 % there, 72 % at a crawl and 82 % at the top. Makers
+give 90 to 93 at such points for units sized to larger engines.
+
+**In the lab.** Bench 4, Tab to the last station: `Up` and `Down` the lever, `Enter` a stand or away, `-` and `=` the load.
+
+**Test.** `a_split_changes_range_with_nothing_slipping`.

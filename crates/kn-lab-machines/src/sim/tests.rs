@@ -483,6 +483,7 @@ fn bench_fours_truck_goes_by_its_keys() {
     mowing(&mut lab);
     night(&mut lab);
     helped(&mut lab);
+    stepless(&mut lab);
     assert!(lab.act(Act::NextStation));
     assert_eq!(lab.drive_station, 0, "round to the dyno");
 }
@@ -516,6 +517,23 @@ fn helped(lab: &mut Lab) {
     run(lab, 900);
     let Rig::Helped(h) = &lab.rig else { panic!("the sixteenth station is the steering") };
     assert!(h.reading().lap.1 > 15.0, "{:.1?}", h.reading());
+}
+
+/// Bench 4's stepless box: it stands on its oil, and one lever takes it through both ranges.
+fn stepless(lab: &mut Lab) {
+    let run = |lab: &mut Lab, frames: usize| (0..frames).for_each(|_| lab.frame());
+    assert!(lab.act(Act::NextStation));
+    lab.build();
+    run(lab, 120);
+    assert!(text(lab).contains("range 1") && text(lab).contains("0.0 km/h"), "{}", text(lab));
+    lab.act(Act::Start);
+    lab.act(Act::ShiftUp);
+    assert!(lab.note.contains("1.75"), "{}", lab.note);
+    lab.act(Act::LoadDown);
+    run(lab, 900);
+    let Rig::Stepless(s) = &lab.rig else { panic!("the seventeenth station is the stepless box") };
+    let r = s.reading();
+    assert!((r.ratio - 1.75).abs() < 0.02 && r.range == (2, false) && r.holds, "{r:?}");
 }
 
 /// The panel's text.

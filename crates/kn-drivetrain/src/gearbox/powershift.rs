@@ -16,6 +16,7 @@
 
 use kn_units::{NewtonMeters, PascalSeconds, Pascals, Seconds};
 
+use super::mesh::MeshLoss;
 use crate::clutch::{WetClutch, WetSpec};
 use crate::line::{Driveline, Motion, Part, Plan, Shaft, Solved};
 
@@ -41,6 +42,8 @@ pub struct PowershiftSpec {
     pub margin: f64,
     /// The share of the input torque the oncoming pack holds when the offgoing lets go: 1 for a right overlap.
     pub release: f64,
+    /// The efficiency of the gear mesh behind each of the three packs that carry (`machines-drivetrain.md` §4: 98.5 to 99.2 %).
+    pub mesh: f64,
     /// How long a shuttle pack takes to its full capacity as it is taken up: 0 for at once.
     pub engage: Seconds,
 }
@@ -60,6 +63,9 @@ pub struct Powershift {
     shuttle: Vec<WetClutch>,
     groups: Vec<WetClutch>,
     ranges: Vec<WetClutch>,
+    /// What the meshes rub away, on the shafts behind the shuttle, the groups and the ranges.
+    meshes: [MeshLoss; 3],
+    after: [Shaft; 3],
     gear: [usize; 3],
     step: Option<Step>,
     input_torque: f64,
@@ -81,11 +87,15 @@ impl Powershift {
         let shuttle = make(line, engine, input, &spec.shuttle);
         let groups = make(line, input, middle, &spec.group);
         let ranges = make(line, middle, output, &spec.range);
+        let meshes = [input, middle, output].map(|s| MeshLoss::new(line, s, spec.mesh));
+        let after = [input, middle, output];
         Self {
             spec,
             shuttle,
             groups,
             ranges,
+            meshes,
+            after,
             gear: [0, 0, 0],
             step: None,
             input_torque: 0.0,
@@ -248,11 +258,26 @@ impl Part for Powershift {
         for p in self.shuttle.iter_mut().chain(&mut self.groups).chain(&mut self.ranges) {
             p.prepare(motion, plan);
         }
+        // What came through each stage's packs onto the shaft behind it.
+        let came = |packs: &[WetClutch], ratios: &[f64]| -> f64 {
+            packs.iter().zip(ratios).map(|(p, i)| -i * p.torque().value()).sum()
+        };
+        let through = [
+            came(&self.shuttle, &self.spec.shuttle),
+            came(&self.groups, &self.spec.group),
+            came(&self.ranges, &self.spec.range),
+        ];
+        for ((mesh, torque), shaft) in self.meshes.iter().zip(through).zip(self.after) {
+            mesh.prepare(plan, torque, motion.rate(shaft));
+        }
     }
 
     fn settle(&mut self, motion: &Motion<'_>, solved: &Solved<'_>) {
         for p in self.shuttle.iter_mut().chain(&mut self.groups).chain(&mut self.ranges) {
             p.settle(motion, solved);
+        }
+        for mesh in &mut self.meshes {
+            mesh.settle(motion, solved);
         }
         let on = self.groups.get(self.gear[1]).is_some_and(|p| p.plates().sticking());
         if let Some(s) = &mut self.step {
@@ -265,6 +290,7 @@ impl Part for Powershift {
     }
 
     fn heat(&self) -> f64 {
-        self.shuttle.iter().chain(&self.groups).chain(&self.ranges).map(Part::heat).sum()
+        let packs: f64 = self.shuttle.iter().chain(&self.groups).chain(&self.ranges).map(Part::heat).sum();
+        packs + self.meshes.iter().map(MeshLoss::heat).sum::<f64>()
     }
 }

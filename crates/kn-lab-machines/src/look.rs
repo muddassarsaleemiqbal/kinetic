@@ -124,24 +124,9 @@ pub(crate) fn dials(lab: &Lab) -> Vec<Dial> {
                 out.push(Dial { rpm, tone: if w.speed() > 0.0 { Tone::Busy } else { Tone::Good } });
             }
         }
-        Rig::Tractor(_)
-        | Rig::Split(_)
-        | Rig::Pto(_)
-        | Rig::Truck(_)
-        | Rig::Artic(_)
-        | Rig::Car(_)
-        | Rig::Air(_)
-        | Rig::Splitter(_)
-        | Rig::Backhoe(_)
-        | Rig::Offroad(_)
-        | Rig::TailLift(_)
-        | Rig::Elevator(_)
-        | Rig::Mowing(_)
-        | Rig::Night(_)
-        | Rig::Helped(_)
-        | Rig::Scooter(_) => drive_dials(&lab.rig, &mut out),
         Rig::Scene(s) => scene_dials(s, &mut out),
         Rig::Broken => {}
+        rig => drive_dials(rig, &mut out),
     }
     out
 }
@@ -285,6 +270,14 @@ fn drive_dials(rig: &Rig, out: &mut Vec<Dial>) {
 /// Bench 4's dials from the cab at night on.
 fn later_dials(rig: &Rig, out: &mut Vec<Dial>) {
     match rig {
+        Rig::Stepless(s) => {
+            // The engine, the sun that its oil turns, and the output.
+            let r = s.reading();
+            out.push(Dial { rpm: r.engine, tone: Tone::Good });
+            let [sun, turned] = s.turns().map(|w| w * 9.549_3);
+            out.push(Dial { rpm: sun, tone: Tone::Plain });
+            out.push(Dial { rpm: turned, tone: if r.holds { Tone::Plain } else { Tone::Bad } });
+        }
         Rig::Helped(h) => {
             // Its pump, red where its belt slips or it draws air, and its front wheels.
             let r = h.reading();

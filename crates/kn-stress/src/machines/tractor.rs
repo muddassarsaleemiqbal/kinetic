@@ -49,6 +49,7 @@ pub fn box_spec() -> PowershiftSpec {
         inertia_phase: Seconds::new(0.15),
         margin: 1.3,
         release: 1.0,
+        mesh: 0.985,
         engage: Seconds::new(ENGAGES),
     }
 }

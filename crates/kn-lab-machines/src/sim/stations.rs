@@ -13,6 +13,7 @@ use kn_stress::machines::crank::{CHARGERS, CrankRig, Lid, Load, RATES};
 use kn_stress::machines::elevator::Elevator;
 use kn_stress::machines::farm::Sharing;
 use kn_stress::machines::hoist::Hoist;
+use kn_stress::machines::hydro::split::SplitRig;
 use kn_stress::machines::mounted::{Build, MountedEngine, Mounts};
 use kn_stress::machines::mowing::Mowing;
 use kn_stress::machines::night::NightCab;
@@ -43,6 +44,7 @@ use super::offroad::act_offroad;
 use super::scooter::act_scooter;
 use super::searchlight::act_searchlight;
 use super::standby::act_standby;
+use super::stepless::act_stepless;
 use super::truck::{act_artic, act_car, act_truck};
 use super::turbine::act_turbine;
 use super::yard::act_yard;
@@ -73,7 +75,7 @@ pub(crate) const MOTOR_STATIONS: usize = Method::ALL.len() + 5;
 /// Bench 2's stations: the pair of sets, the site with standby power.
 const POWER_STATIONS: usize = 5;
 /// Bench 4's stations: the powershift dyno, the split-μ axle, the PTO, the truck.
-pub(crate) const DRIVE_STATIONS: usize = 16;
+pub(crate) const DRIVE_STATIONS: usize = 17;
 /// Bench 5's stations: the cell lab, the crank rig, the wagons.
 pub(crate) const STORAGE_STATIONS: usize = 3;
 /// The time warps of the cell lab and the crank rig: real time, a minute a second, ten minutes a second.
@@ -108,7 +110,7 @@ pub(crate) fn build_motor(station: usize, demand: i8, model: Model) -> Option<Ri
 }
 
 /// Bench 4's station `k` past the dyno: the split-μ axle with differential `diff`, the PTO, the truck, the articulated one, the car on `gearing`, the
-/// towed compressor, the log splitter, the backhoe loader, the four-wheel drive, the tail lift, the bucket elevator, the scooter, the disc mower, the cab at night or the power steering.
+/// towed compressor, the log splitter, the backhoe loader, the four-wheel drive, the tail lift, the bucket elevator, the scooter, the disc mower, the cab at night, the power steering or the stepless box.
 pub(crate) fn build_drive(station: usize, diff: usize, limiter: Limiter, gearing: Gearing) -> Option<Rig> {
     match station {
         1 => SplitAxle::station(diff).map(|a| Rig::Split(Box::new(a))),
@@ -119,6 +121,7 @@ pub(crate) fn build_drive(station: usize, diff: usize, limiter: Limiter, gearing
         7 => Splitter::new().map(|s| Rig::Splitter(Box::new(s))),
         8 => Backhoe::new().map(|b| Rig::Backhoe(Box::new(b))),
         9 => Offroad::new(Case::PartTime, Ground::Snow, 0.18).map(|o| Rig::Offroad(Box::new(o))),
+        16 => SplitRig::ranged(200.0).map(|s| Rig::Stepless(Box::new(s))),
         15 => Some(Rig::Helped(Box::default())),
         14 => NightCab::new().map(|c| Rig::Night(Box::new(c))),
         13 => Mowing::new(false).map(|m| Rig::Mowing(Box::new(m))),
@@ -619,35 +622,12 @@ impl Lab {
                 self.gearing.name().clone_into(&mut self.note);
                 true
             }
-            (
-                _,
-                rig @ (Rig::Air(_)
-                | Rig::Splitter(_)
-                | Rig::Backhoe(_)
-                | Rig::Offroad(_)
-                | Rig::TailLift(_)
-                | Rig::Elevator(_)
-                | Rig::Scooter(_)
-                | Rig::Night(_)
-                | Rig::Helped(_)
-                | Rig::Mowing(_)),
-            ) => {
-                act_power(act, rig, &mut self.note);
-                false
+            (_, rig) => {
+                if act_power(act, rig, &mut self.note) {
+                    return false;
+                }
+                self.act_engine(act)
             }
-            (_, Rig::Car(c)) => {
-                act_car(act, c, &mut self.note);
-                false
-            }
-            (_, Rig::Artic(a)) => {
-                act_artic(act, a, &mut self.note);
-                false
-            }
-            (_, Rig::Truck(t)) => {
-                act_truck(act, t, &mut self.note);
-                false
-            }
-            _ => self.act_engine(act),
         }
     }
 
@@ -662,8 +642,8 @@ impl Lab {
     }
 }
 
-/// Does `act` to bench 4's air and oil, its compressor, its splitter, its backhoe loader, its tail lift, its elevator, its scooter, its disc mower or its cab at night, or to its four-wheel drive.
-fn act_power(act: Act, rig: &mut Rig, note: &mut String) {
+/// Does `act` to bench 4's air and oil, its compressor, its splitter, its backhoe loader, its tail lift, its elevator, its scooter, its disc mower, its cab at night, its steering or its stepless box, or to its cars and trucks; `false` for a rig that is none of these.
+fn act_power(act: Act, rig: &mut Rig, note: &mut String) -> bool {
     match rig {
         Rig::Air(s) => act_air(act, s, note),
         Rig::Splitter(s) => act_splitter(act, s, note),
@@ -675,8 +655,13 @@ fn act_power(act: Act, rig: &mut Rig, note: &mut String) {
         Rig::Mowing(m) => act_mowing(act, m, note),
         Rig::Night(c) => act_night(act, c, note),
         Rig::Helped(h) => act_helped(act, h, note),
-        _ => {}
+        Rig::Stepless(s) => act_stepless(act, s, note),
+        Rig::Car(c) => act_car(act, c, note),
+        Rig::Artic(a) => act_artic(act, a, note),
+        Rig::Truck(t) => act_truck(act, t, note),
+        _ => return false,
     }
+    true
 }
 
 /// One frame's four steps of a station; `false` if the rig is not one.
@@ -733,6 +718,7 @@ pub(crate) fn step_station(rig: &mut Rig, warp: f64) -> bool {
             Rig::Scooter(s) => s.step(),
             Rig::Mowing(m) => m.step(),
             Rig::Helped(h) => h.step(),
+            Rig::Stepless(s) => s.step(),
             // Twenty times as fast as time.
             Rig::Night(c) => c.step(Seconds::new(20.0 * cells::DT)),
             _ => return false,

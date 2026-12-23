@@ -26,6 +26,7 @@ mod scooter;
 mod searchlight;
 mod standby;
 mod stations;
+mod stepless;
 #[cfg(test)]
 mod tests;
 mod truck;
@@ -343,6 +344,7 @@ fn bench_lines(lab: &Lab) -> Vec<(String, Tone)> {
         Rig::Mowing(m) => mowing::mowing_lines(m),
         Rig::Night(c) => night::night_lines(c),
         Rig::Helped(h) => helped::helped_lines(h),
+        Rig::Stepless(s) => stepless::stepless_lines(s),
         Rig::Scooter(s) => scooter::scooter_lines(s),
         Rig::Cells(c) => stations::cell_lines(c, lab.warp()),
         Rig::Crank(c) => stations::crank_lines(c, lab.warp()),
@@ -521,6 +523,7 @@ pub(crate) fn lines(lab: &Lab) -> Vec<(String, Tone)> {
 /// The keys of bench 4's later stations and of benches 5 and 6.
 fn later_keys(rig: &Rig) -> &'static str {
     match rig {
+        Rig::Stepless(_) => "Tab station  Up Down its lever  Enter stand or go  - = load",
         Rig::Helped(_) => {
             "Tab station  Enter engine  - = its speed  Up Down how fast they turn  H hold it at its stop  J a wet belt  N the next leak  L ice  P creep  X mend it"
         }

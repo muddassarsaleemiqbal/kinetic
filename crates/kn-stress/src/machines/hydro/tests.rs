@@ -124,3 +124,46 @@ fn a_split_with_a_leg_of_oil_peaks_where_the_leg_stands_and_holds_a_hill() {
     assert!((low - 0.736).abs() < 0.02 && high < past, "{found:?}");
     assert_eq!(r.faults(), (0, 0));
 }
+
+/// The split with its two ranges, 50 kW at its output: up from a crawl to 2.9 times the engine's speed and back on one lever. By Willis its leg is
+/// swung to `(3 - 6 r) / 3.4` in the first range and `(3 r - 6) / 3.4` in the second, less what its leaks take, and stands at a half and at two,
+/// where all the power goes through the gears and the box keeps the most in each range (83 and 86 %; §4.5's makers 90 to 93). Where the ranges meet
+/// the packs change over at one speed: neither slips, the output never jumps, and the engine hears nothing of it.
+#[test]
+fn a_split_changes_range_with_nothing_slipping() {
+    let mut r = split::SplitRig::ranged(200.0).unwrap();
+    r.run(4.0);
+    let s = r.reading();
+    assert!(s.ratio.abs() < 0.005 && s.engine > 2200.0, "standing: {s:?}");
+    let (mut kept, mut jump) = (Vec::new(), 0.0_f64);
+    for (ratio, range) in [(0.25, 1), (0.5, 1), (0.75, 1), (1.25, 2), (2.0, 2), (2.9, 2), (0.75, 1)] {
+        r.ask(ratio);
+        if ratio > r.reading().ratio {
+            r.set_load(50e3 / (ratio * SET));
+        }
+        for _ in 0..240 * 16 {
+            let was = r.reading();
+            r.step();
+            let s = r.reading();
+            jump = jump.max((s.ratio * s.engine - was.ratio * was.engine).abs());
+            assert!(s.holds && s.engine > 2100.0, "{s:?}");
+        }
+        let (mut given, mut out) = (0.0, 0.0);
+        for _ in 0..480 {
+            r.step();
+            let p = r.reading().power;
+            (given, out) = (given + p.0, out + p.1);
+        }
+        let s = r.reading();
+        let swung = if range == 1 { 3.0 - 6.0 * ratio } else { 3.0 * ratio - 6.0 } / split::RANGED;
+        eprintln!("{ratio}: {:.4}, its leg at {:.3} of {swung:.3}, {:.0} W", out / given, s.stroke, s.leg);
+        assert!((s.ratio / ratio - 1.0).abs() < 0.01 && s.range == (range, false) && (s.stroke - swung).abs() < 0.08);
+        kept.push(out / given);
+    }
+    let [crawl, half, over, second, two, most, _] = kept[..] else { panic!("{kept:?}") };
+    assert!(half > crawl + 0.05 && half >= over - 0.005 && two > second + 0.02 && two > most + 0.02, "{kept:?}");
+    eprintln!("the output's speed never changed by more than {jump:.1} rpm in a step");
+    assert!(jump < 10.0);
+    assert!((half - 0.828).abs() < 0.01 && (two - 0.861).abs() < 0.01, "{kept:?}");
+    assert_eq!(r.faults(), (0, 0));
+}
