@@ -63,9 +63,17 @@ pub(super) fn act_car(act: Act, c: &mut CarRig, note: &mut String) {
         Act::Open => "the air conditioning is off",
         Act::Glow if c.hole() => "a stone has holed its condenser",
         Act::Glow => "a new condenser and a fresh charge",
-        Act::Unplug => {
-            c.puddle();
-            "through a deep puddle: two of its plugs' leads are wet"
+        Act::Unplug if c.puddle() => {
+            "through a deep puddle: two plugs' leads are wet, and a HOT BRAKE DISC HAS CRACKED and warped"
+        }
+        Act::Unplug => "through a deep puddle: two of its plugs' leads are wet",
+        Act::Sharing if c.keep() => "the driver keeps it to this speed on the brake pedal alone: put it on a hill",
+        Act::Sharing => "the driver is off the brake pedal",
+        Act::Fill if c.change_fluid() => "its brake fluid has been in it three years",
+        Act::Fill => "new brake fluid",
+        Act::Gates => {
+            *note = format!("five more salted winters on its brake pipe: {:.2} mm of wall left", 1e3 * c.rust_pipe());
+            return;
         }
         Act::Weaken if c.wear_plugs() => "its plugs are 60 000 km past their change",
         Act::Weaken => "new plugs",

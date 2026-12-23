@@ -13,6 +13,7 @@ mod hydrostat;
 mod invariants;
 mod latency;
 mod linear;
+mod master;
 mod motor;
 mod oil;
 mod pump;

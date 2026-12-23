@@ -475,7 +475,8 @@ pub(crate) fn lines(lab: &Lab) -> Vec<(String, Tone)> {
         }
         Rig::Car(_) => {
             "Tab station  Up Down gearbox  Enter park or drive  - = accelerator  [ ] hill  J brakes  B key  O cooler  \
-             G hole its condenser  N part its timing belt  U a puddle  K worn plugs  L a perished hose  X mend"
+             G hole its condenser  N part its timing belt  U a puddle  K worn plugs  L a perished hose  X mend  \
+             H hold this speed on the pedal  D old brake fluid  Z salted winters on its brake pipe"
         }
         Rig::Air(_) => {
             "Tab station  Enter start or stop  - = breakers  P do the nut up  J undo it  U the wrench's other hose  \

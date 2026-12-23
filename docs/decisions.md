@@ -29496,3 +29496,24 @@ A rail broken slowly gapes by what the statics give, to 0.3 %; one that lets go 
   oil ahead and not back, and the machine pulls to the left. Asked for full speed the pump has no more to give, and
   both tracks are slower.
 - **Rejected:** one leak for the whole joint. Which passage leaks into which is what a fitter finds it by.
+## 1075. The car's brakes are pipes of fluid, and the faults in them are the ones brakes have (damage-wear-wear-faults.md §2.2; machines lab bench 4's car) (2026-12-23)
+
+- **What:** the car's pedal pushed on a formula for its line. It now pushes a tandem master cylinder
+  (`kn_net::fluid::Master`) on two circuits, each to a front caliper and the rear one across from it, every pipe, caliper, pad (`Pad`) and disc
+  (`Disc`) its own. Four laws that nothing called now act in a machine: `VapourLock`, `RustedPipe`, a disc's warp and fade.
+- **The master:** two pistons in one bore, so both circuits stand at `F / A`; one open, its piston goes on until it stands on
+  the other or on the bore's end, and the other circuit still has all of `F / A`, from a lower pedal (Limpert, *Brake Design and Safety*, ch. 5).
+  At rest each circuit is open to its half of the reservoir through a port, which takes what the hot fluid swells by; a
+  burst line empties its half and no more.
+- **A long pass:** 90 km/h held on the pedal down 18 % for 7.5 km brings the front discs to 471 °C, with 1.6 kN of the
+  hill's 2.6 on the brakes, the rest on the air, the tyres and the engine. The caliper is slower: its fluid is at 138 °C there, and three
+  minutes after it stops, with no wind on it, at 213. New DOT 4 boils at 230; three years old, at 155.
+- **Steam** forms with the foot off, when nothing holds the pressure up, and pushes the caliper's fluid back to the
+  reservoir, so the driver finds it at the next press. `VapourLock` gave the pocket all the room its boiled water would
+  fill, 0.8 L from a 30 mL caliper; the caliper's own room is now its most.
+- **A rusted pipe:** `150 µm t^0.523` a side by the sea or in road salt (ISO 9224, C5) leaves 0.08 mm of 0.7 after fifteen years, which still holds 136 bar, and none after
+  twenty. It goes with half the brakes, the pedal 40 mm lower.
+- **Estimates:** the caliper's heat capacity (1.6 kJ/K), what comes through the pads (3 W/K) and its cooling (0.7 W/K standing, 3.7 at 90
+  km/h) are chosen for a fluid some minutes behind its disc, as drivers find it after a pass, not from a test.
+- **Left:** its wheels are one shaft on this bench, so half the brakes do not pull it to a side: they are a pair across,
+  which hardly does.

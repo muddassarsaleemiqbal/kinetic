@@ -211,7 +211,9 @@ fn wet_leads_worn_plugs_and_a_perished_hose() {
     };
     let (idle, sound, steady) = floored(|_| ());
     assert!(idle.misfires.share < 1e-3 && sound.misfires.share < 1e-3 && (700.0..1_000.0).contains(&idle.rpm.0));
-    let (idle, wet, _) = floored(CarRig::puddle);
+    let (idle, wet, _) = floored(|c| {
+        c.puddle();
+    });
     assert!(idle.misfires.share < 0.05 && (0.35..0.55).contains(&wet.misfires.share), "{wet:?}");
     assert!(wet.road < 0.8 * sound.road, "{} of {}", wet.road, sound.road);
     let (_, worn, _) = floored(|c| assert!(c.wear_plugs()));
@@ -220,4 +222,87 @@ fn wet_leads_worn_plugs_and_a_perished_hose() {
     let (_, leaks, hunting) = floored(|c| assert!(c.perish()));
     assert!(steady[0] == 0.0 && (0.1..0.9).contains(&hunting[0]) && hunting[1] > 500.0, "{steady:?} {hunting:?}");
     assert!((leaks.road / sound.road - 1.0).abs() < 0.1, "{} of {}", leaks.road, sound.road);
+}
+
+/// Kept to 90 km/h on the pedal down 7.5 km of a pass of 18 %, its brakes make heat of what the hill gives it less what the air, the tyres and its
+/// engine take, and its discs come to some 470 °C. Stopped at the bottom with no wind on them, the heat goes on into the fluid behind the
+/// pistons: new, it does not boil and the pedal is where it was; three years old, it does: with the foot off, its steam pushes the
+/// calipers' fluid back up to the reservoir, and the next time the pedal goes to the floor. Water
+/// on the discs cracks them.
+#[test]
+fn old_brake_fluid_boils_at_the_foot_of_a_pass() {
+    let mut c = car(Gearing::Automatic);
+    c.shift(Lever::Drive);
+    c.accelerate(1.0);
+    while c.reading().road < 90.0 {
+        c.run(0.1);
+    }
+    c.accelerate(0.0);
+    c.slope(-0.18);
+    assert!(c.keep());
+    c.run(300.0);
+    let r = c.reading();
+    let hill = 0.18 * 1_450.0 * 9.806_65;
+    println!("{:.0} km/h, {:.1?} of {hill:.0} N", r.road, r.brakes);
+    assert!((r.road - 90.0).abs() < 2.0 && r.brakes.holds < 0.75 * hill && r.brakes.holds > 0.5 * hill, "{r:?}");
+    assert!((420.0..520.0).contains(&r.brakes.discs[0]), "{:?}", r.brakes);
+    c.slope(0.0);
+    c.brake();
+    c.run(6.0);
+    c.shift(Lever::Park);
+    let stood = c.reading().brakes;
+    println!("{stood:.2?}");
+    assert!(c.puddle() && c.reading().brakes.warp == 0.0, "{stood:?}");
+    c.run(180.0);
+    let soaked = c.reading().brakes;
+    println!("{soaked:.2?}");
+    assert!(
+        c.reading().brakes.warp > 0.0 && soaked.fluid[0] > stood.fluid[0] + 20.0 && soaked.fluid[0] < soaked.fluid[1]
+    );
+    assert!(!soaked.pedal.1 && soaked.line > 60e5, "{soaked:?}");
+    c.brake();
+    c.run(1.0);
+    assert!(c.change_fluid());
+    c.run(4.0);
+    c.brake();
+    c.run(1.0);
+    let steam = c.reading().brakes;
+    println!("{steam:.2?}");
+    assert!(steam.pedal.1 && steam.line < 5e5 && steam.holds < 0.1 * soaked.holds, "{steam:?}");
+}
+
+/// The bare pipe to its back in fifteen salted winters: `150 µm t^0.523` a side has 0.08 mm of its 0.7 left, and holds `2 σ t / d`, 136 bar. In twenty it is through, and
+/// goes at the next stop with one front brake and the rear one across from it: half the force is left, from a pedal lower by the stroke
+/// that circuit's piston no longer meets anything in.
+#[test]
+fn a_rusted_brake_pipe_takes_half_the_brakes_with_it() {
+    let mut c = car(Gearing::Twin);
+    c.shift(Lever::Drive);
+    c.accelerate(1.0);
+    while c.reading().road < 100.0 {
+        c.run(0.1);
+    }
+    c.accelerate(0.0);
+    let stops = |c: &mut CarRig| {
+        c.brake();
+        c.run(0.5);
+        let r = c.reading().brakes;
+        c.brake();
+        c.run(0.5);
+        r
+    };
+    let whole = stops(&mut c);
+    let walls = [0; 3].map(|_| c.rust_pipe());
+    let by_hand = 0.7e-3 - 150e-6 * libm::pow(15.0, 0.523);
+    assert!((walls[2] - by_hand).abs() < 0.02e-3, "{walls:?}, {by_hand}");
+    let held = stops(&mut c);
+    assert!(!held.burst.0 && (held.holds / whole.holds - 1.0).abs() < 0.02, "{held:?}");
+    c.rust_pipe();
+    let half = stops(&mut c);
+    println!("{whole:.3?}\n{half:.3?}");
+    assert!(half.burst.0 && (half.holds / whole.holds - 0.5).abs() < 0.02, "{half:?}");
+    assert!(half.circuits[0] < 1e5 && half.pedal.0 > whole.pedal.0 + 0.03 && !half.pedal.1, "{half:?}");
+    // 0.2 µL/s a pascal of its hole for the 1.5 kPa the fluid stands over it.
+    c.run(10.0);
+    assert!(c.reading().brakes.burst.1 > 2e-6, "what it lost is made up from the reservoir");
 }

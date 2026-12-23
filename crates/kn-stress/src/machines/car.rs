@@ -329,6 +329,24 @@ impl CarRig {
         self.braked
     }
 
+    /// Has the driver keep it to the speed it is at, down a hill on the pedal alone, or leave off; and says whether they do.
+    pub fn keep(&mut self) -> bool {
+        self.braked = false;
+        let speed = self.stand.motion(self.car).1 * self.arm();
+        self.pedal.keep((!self.pedal.is_keeping()).then_some(speed));
+        self.pedal.is_keeping()
+    }
+
+    /// Leaves its brake fluid in for three years, or changes it; and says whether it is old.
+    pub fn change_fluid(&mut self) -> bool {
+        self.pedal.change_fluid()
+    }
+
+    /// Five more winters of salted roads on the bare steel of the brake pipe to its back; and says how much is left of the wall, m.
+    pub fn rust_pipe(&mut self) -> f64 {
+        self.pedal.rust()
+    }
+
     /// Turns its key off, or on, when its starter turns the engine until it runs; and says which.
     pub const fn turn_key(&mut self) -> bool {
         self.key = !self.key;
@@ -459,11 +477,15 @@ impl CarRig {
             }
         };
         hold(&mut self.stand, self.tyres, GRIP * arm);
-        let drags = rolls * mass * 9.806_65 + self.pedal.step(self.engine.air.p_intake, DT);
+        let drags = rolls * mass * 9.806_65 + self.pedal.step(self.engine.air.p_intake, car * arm, DT);
         hold(&mut self.stand, self.brakes, drags * arm);
         // The driver's foot, less what the spinning tyres have taken off it, over the idle's own.
         let spin = (output - car).max(0.0) / car.abs().max(8.0);
-        let foot = if self.braked { 0.0 } else { self.foot * (1.0 - 8.0 * (spin - 0.05)).clamp(0.0, 1.0) };
+        let foot = if self.braked || self.pedal.is_keeping() {
+            0.0
+        } else {
+            self.foot * (1.0 - 8.0 * (spin - 0.05)).clamp(0.0, 1.0)
+        };
         // Its key off, its throttle falls shut, and the wheels that turn it still suck its manifold empty.
         let idles = self.idle.update(engine, DT);
         let demand = if self.key { idles.max(foot) } else { 0.0 };
@@ -554,12 +576,13 @@ impl CarRig {
         }
     }
 
-    /// Drives it through a deep puddle: half its plugs' leads are wet through.
-    pub fn puddle(&mut self) {
+    /// Drives it through a deep puddle: half its plugs' leads are wet through, and its brake discs, however hot; says whether one cracked.
+    pub fn puddle(&mut self) -> bool {
         let plugs = self.engine.lighting.iter_mut().flat_map(|l: &mut Lighting| &mut l.plugs);
         for p in plugs.take(2) {
             p.wet = 1.0;
         }
+        self.pedal.splash()
     }
 
     /// Leaves its plugs in for 60 000 km too long, or puts in new ones; says whether they are worn.

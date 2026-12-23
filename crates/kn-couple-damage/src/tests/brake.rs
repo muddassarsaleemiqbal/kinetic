@@ -55,7 +55,7 @@ fn press(water: f64) -> (f64, f64, f64) {
 
 /// Dry DOT 4 (230 °C) stays liquid at 175 °C, and 0.2 mL into 30 mL at 1 GPa builds 0.2/30 × 1 GPa = 66.7 bar,
 /// within 1 %. At 3.7 % water it boils at 155 °C: the 20 K superheat boils 0.669 g of water into a pocket of
-/// 0.820 L at its Clausius–Clapeyron pressure of 0.674 bar gauge; the pedal's 0.2 mL condenses a share f of it, so
+/// 0.820 L at its Clausius–Clapeyron pressure of 0.674 bar gauge, which empties the 30 mL caliper; the pedal's 0.2 mL condenses a share f of that room, so
 /// the clamp pressure stands at p_sat + 1 kPa × ln(f / (1 − f)), within 1 % of p_sat: a vapour lock that loses all
 /// but about 0.6 bar of the clamp.
 #[test]
@@ -66,7 +66,7 @@ fn wr_02_wet_brake_fluid_vapour_locks_a_hot_caliper() {
     let (wet, pocket, saturation) = press(0.037);
     assert!(close(saturation, 67_365.0, 1e-2), "saturation {saturation} Pa");
     assert!(close(pocket, 0.820e-3, 1e-2), "pocket {pocket} m³");
-    let share = 0.2e-6 / pocket;
+    let share = 0.2e-6 / 30e-6;
     let hand = saturation + 1000.0 * libm::log(share / (1.0 - share));
     assert!((wet - hand).abs() < 0.01 * saturation, "wet clamp {wet} Pa against {hand}");
     assert!(dry - wet > 65e5);

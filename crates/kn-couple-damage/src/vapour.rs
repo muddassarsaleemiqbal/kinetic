@@ -74,11 +74,12 @@ impl VapourLock {
         CubicMeters::new(boiled / vapour_density)
     }
 
-    /// Sets the caliper's vapour pocket for its fluid at this temperature, before a network step.
+    /// Sets the caliper's vapour pocket for its fluid at this temperature, before a network step: at most the room its
+    /// liquid had, past which the steam goes up the pipe as bubbles.
     pub fn sample(&self, net: &mut Network<f64>, temperature: Kelvin) {
         let (pocket, saturation) = (self.pocket(temperature), self.saturation(temperature));
         if let Some(volume) = net.get_mut(self.volume) {
-            volume.set_vapour(pocket, saturation);
+            volume.set_vapour(CubicMeters::new(pocket.value().min(self.liquid.value())), saturation);
         }
     }
 }

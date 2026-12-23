@@ -4,7 +4,7 @@ use kn_couple_machines::ClutchState;
 use kn_drivetrain::gearbox::Synchro;
 use kn_drivetrain::shaft::Whirling;
 use kn_stress::machines::artic::{Artic, Phase, place};
-use kn_stress::machines::car::{CarRig, ClimateReading, Lever, Misfires};
+use kn_stress::machines::car::{BrakeReading, CarRig, ClimateReading, Lever, Misfires};
 use kn_stress::machines::truck::{NAMES, Slower, TruckReading, TruckRig};
 
 use crate::palette::Tone;
@@ -161,11 +161,27 @@ pub(super) fn car_lines(c: &CarRig) -> Vec<(String, Tone)> {
                 r.brakes.line / 1e5,
                 r.brakes.holds / 1e3
             ),
-            if r.brakes.foot > 0.0 && r.brakes.holds < 6e3 { Tone::Bad } else { Tone::Plain },
+            if r.brakes.foot > 0.0 && r.brakes.holds < 20.0 * r.brakes.foot { Tone::Bad } else { Tone::Plain },
         ),
+        fluid_line(&r.brakes),
         sparks_line(&r.misfires),
         cab_line(&r.climate),
     ]
+}
+
+/// The car's brakes past the pedal: its discs, its fluid and its lines.
+fn fluid_line(b: &BrakeReading) -> (String, Tone) {
+    let [front, rear] = b.discs;
+    let [fluid, boils] = b.fluid;
+    let floor = if b.pedal.1 { ", ON THE FLOOR" } else { "" };
+    let pipe =
+        if b.burst.0 { format!("; its REAR PIPE HAS BURST, {:.0} cm³ lost", 1e6 * b.burst.1) } else { String::new() };
+    let warp = if b.warp > 0.0 { format!("; a disc WARPED {:.2} mm", 1e3 * b.warp) } else { String::new() };
+    let line = format!(
+        "pedal {:.0} mm down{floor}; discs {front:.0} °C in front, {rear:.0} behind; fluid {fluid:.0} °C, boils at {boils:.0}{pipe}{warp}",
+        1e3 * b.pedal.0
+    );
+    (line, if b.pedal.1 || b.burst.0 || b.warp > 0.0 || fluid > boils { Tone::Bad } else { Tone::Plain })
 }
 
 /// What the car's plugs ask and have, and the air it sucks in past its throttle.

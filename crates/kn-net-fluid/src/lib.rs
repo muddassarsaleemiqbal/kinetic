@@ -17,6 +17,7 @@ mod hydrostat;
 mod impeller;
 mod leak;
 mod liquid;
+mod master;
 mod motor;
 mod oil;
 mod orifice;
@@ -49,6 +50,7 @@ pub use hydrostat::{Hydrostat, HydrostatSpec};
 pub use impeller::Impeller;
 pub use leak::Leak;
 pub use liquid::{COOLANT, DIESEL, Fluid, HYDRAULIC_OIL};
+pub use master::Master;
 pub use motor::HydraulicMotor;
 pub use oil::{
     AirInOil, BreakerSpec, BurstValve, Cushion, DividerSpool, HydraulicHammer, Joystick, PilotCheck, PriorityValve,

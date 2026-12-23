@@ -89,6 +89,9 @@ inspection, service-insert, and save ledger via read/write trait adapters:
    $T_{\text{boil}}(w_{\text{H}_2\text{O}})$, a vapour pocket volume $V_{\text{vap}}$ forms inside `kn-net-fluid`'s
    caliper `Volume` element — massively increasing compliance so **the brake pedal goes spongy and hits the floor**
    until cooled and bled!
+   > **As built (`decisions.md` §1075).** `kn_couple_damage::VapourLock` in the four calipers of machines bench 4's car, on
+   > `kn_net::fluid::Master`'s two circuits: after a long pass old fluid boils with the car standing, and the next press
+   > finds the floor. A `RustedPipe` bursts there with half the brakes.
 5. **Rail brake blocks (UIC 541-4):** Cast-iron (`P10`, high speed-dependent $\mu(v)$ rising at low speed → strong
    stopping grab), composite `K`-blocks and `LL`-blocks (`brake_rigging` service inserts) share the exact same Archard
    wear & thermal kernel, feeding wheel-tread thermal stress in `kn-rail`.
