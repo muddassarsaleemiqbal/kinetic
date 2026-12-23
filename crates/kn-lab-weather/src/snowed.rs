@@ -106,7 +106,9 @@ pub(crate) fn words(yard: &Snowed) -> String {
         {
             return format!("carport: DOWN after {down:.1} h");
         }
-        if lies.off { format!("{name}: off") } else { format!("{name}: {:.0} kg", lies.on.value()) }
+        let blind = (lies.sees < 0.5).then(|| format!(", {:.0} % of the road to be seen", 100.0 * lies.sees));
+        let blind = blind.unwrap_or_default();
+        if lies.off { format!("{name}: off{blind}") } else { format!("{name}: {:.0} kg{blind}", lies.on.value()) }
     };
     let each: Vec<String> = names.into_iter().zip(&lies).map(read).collect();
     let now = match yard.doing() {

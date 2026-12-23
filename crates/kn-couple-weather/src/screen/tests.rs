@@ -81,3 +81,26 @@ fn snow_lies_until_it_is_wiped_or_melts() {
     let [water, ice, _, snow] = glass.bears().map(KilogramsPerSquareMeter::value);
     assert!(water > 0.01 && ice + snow < 0.01, "{water} {ice} {snow}");
 }
+
+/// Snow off a cab's roof lands on the glass and shuts the view out, and a blade cannot shift it: 20 kg/m² of it leaves nothing to see
+/// through and stays through twenty passes, where a centimetre of fresh snow, 1 kg/m², goes with the first.
+#[test]
+fn snow_off_a_roof_covers_it_and_a_blade_cannot_shift_it() {
+    let mut glass = pickup(-6.0);
+    glass.covers(KilogramsPerSquareMeter::new(20.0));
+    assert!(glass.clear() < 1e-6, "{}", glass.clear());
+    for _ in 0..20 {
+        glass.wipe(KilogramsPerSquareMeter::new(0.0));
+    }
+    let heaped = glass.bears()[3].value();
+    println!("{heaped:.1} kg/m2 still on it, {:.4} of the view clear", glass.clear());
+    assert!((heaped - 20.0).abs() < 1e-9 && glass.clear() < 1e-6);
+    glass.scrape();
+    assert!(glass.clear() > 0.95, "{}", glass.clear());
+    glass.covers(SWEEPS);
+    assert!(glass.clear() < 0.01);
+    glass.wipe(KilogramsPerSquareMeter::new(0.0));
+    assert!(glass.bears()[3].value().abs() < 1e-12 && glass.clear() > 0.95);
+    glass.covers(KilogramsPerSquareMeter::new(-5.0));
+    assert!(glass.bears()[3].value().abs() < 1e-12);
+}

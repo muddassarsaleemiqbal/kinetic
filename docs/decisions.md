@@ -30149,3 +30149,18 @@ The weather lab's two slopes went on standing once the storm's had come down. No
 **Rejected.** A rigid column with a lumped stiffness: it gives Michaud's slow-closing rise but not the wave, so it cannot show why a long main is no worse than a short one when the valve is slammed, nor the parting of the column.
 
 **Left.** Pump trip and reverse flow through a check valve, surge towers, several pipes meeting, and the main's own movement in its trench.
+## 1154. Snow that comes off a cab's roof onto the windscreen (`weather-precip.md` §4) (2026-12-23)
+
+§1005's snow slides off a cab when the brakes go on, and §1006's windscreen takes what falls from the sky. The two now meet: `Screen::covers` lays snow on the glass from somewhere other than the weather, which is how a driver is blinded in the real world.
+
+- **A heap leaves nothing to see through.** 20 kg of it on a square metre of glass is 20 cm deep, which the scattering already in §1006 puts at none of the view.
+- **A blade cannot shift it.** It sweeps off up to a centimetre of fresh snow, 1 kg/m², and rides over or stalls in more: a scraper is the only way. The centimetre is an estimate, from what a blade's own spring force can push; which way it fails is what real blades do.
+- **Left:** a blade's motor stalling as a load of its own, and the heap that slides down to the wipers' park and freezes there.
+
+## 1155. The lab's snowed-up pickups clear their glass, and one is blinded again (`weather.md` §8.3, bench 3) (2026-12-23)
+
+Each of the three pickups now has a windscreen that the night's snow falls on, and each driver scrapes it before pulling away; the third's demister has been blowing on it for the quarter of an hour its heater ran.
+
+- **The one that brakes hard** sends its cab's snow forward over the bonnet, and that lands on its own glass: its driver has none of the road to see, with the pickup still rolling.
+- **The other two see out:** the first's snow stays on its cab, and the third's floats off behind on the water its heater melted.
+- **The panel** says how much of the road each driver can see, once it is under half.

@@ -3,6 +3,10 @@
 //! hour: the snow floats on what that melted, and stays behind as it pulls away. On the shed's steel roof the evening's wet snow froze on, so all that falls on it stays there, at 25°, until the
 //! sun at noon thaws it. Then 1.2 t come down on the pickup that is parked under the eaves.
 //!
+//! Each of the three has its windscreen cleared before it pulls away. The second's roof snow comes over the bonnet onto that glass
+//! ([`kn_couple_weather::Screen::covers`]) and leaves the driver nothing to see through: a blade cannot shift a heap like that, and it has
+//! to be scraped off.
+//!
 //! Two light carports stand by the shed ([`carport`]). One is swept in the night. The other's post bends under the snow before morning, and it comes down on the car under it.
 //!
 //! Five minutes go by in a beat while nothing drives or falls.
@@ -11,16 +15,20 @@ mod carport;
 
 use core::f64::consts::FRAC_PI_2;
 
-use kn_couple_weather::{Laden, Pad, Shed};
+use kn_couple_weather::screen::Meets;
+use kn_couple_weather::{Laden, Pad, Screen, Shed};
+use kn_math::det;
 use kn_math::{DQuat, DVec3};
 use kn_physics::{BodyDesc, BodyId, JointDesc, JointKind, Material, Pose, Settings, Shape, World};
 use kn_terrain::{Terrain, Weather};
 use kn_terrain_world::{CellPos, MacroMap, PATCH_CELLS, PatchKey, Strata};
 use kn_units::{
-    Kelvin, Kilograms, KilogramsPerCubicMeter, KilogramsPerSquareMeterSecond, Meters, MetersPerSecond, Seconds,
-    WattsPerSquareMeter,
+    Kelvin, Kilograms, KilogramsPerCubicMeter, KilogramsPerSquareMeterSecond, Meters, MetersPerSecond, Pascals,
+    Radians, Seconds, WattsPerSquareMeter,
 };
+use kn_weather_radiation::ground::Surroundings;
 use kn_weather_surface::Blanket;
+use kn_weather_synoptic::PrecipKind;
 
 use super::bridge::{Asked, CAB, GROUP, Seen, drive_on};
 use crate::traction::mixed::PICKUP;
@@ -62,6 +70,14 @@ const POSTS: [[f64; 2]; 2] = [[16.0, 26.6], [30.0, 26.6]];
 const SWEPT: f64 = 5.0;
 /// A carport that leans further than this is coming down, rad.
 const DOWN: f64 = 0.1;
+/// How far a pickup's windscreen leans back from upright, rad, as bench 2's.
+const RAKE: Radians = Radians::new(0.96);
+/// The Stefan-Boltzmann constant, W/(m²·K⁴), what a clear night's sky sends back of what the air at its temperature would, and the air's
+/// vapour pressure at −8 °C and nine tenths saturated, Pa.
+const STEFAN: f64 = 5.670_374_419e-8;
+const SKY: f64 = 0.75;
+const VAPOUR: f64 = 0.9 * 310.0;
+
 /// Its cab stands so far forward of its middle, m.
 const FORWARD: f64 = 0.3;
 /// What a cab weighs for its size, kg/m³: 120 kg of sheet and glass.
@@ -98,6 +114,8 @@ pub struct Snowed {
     rigs: Vec<Rolling>,
     /// The snow on each one's cab, and on the shed.
     cabs: Vec<Laden>,
+    /// The windscreen of each one that drives.
+    glass: Vec<Screen>,
     roof: Laden,
     ports: Vec<Carport>,
     /// When the first carport came down, h.
@@ -115,6 +133,8 @@ pub struct Snowed {
 pub struct Lies {
     /// What is still on it.
     pub on: Kilograms,
+    /// How much of the road its driver can see through the windscreen, 0 to 1; 1 where it has none.
+    pub sees: f64,
     /// Whether some of it came off.
     pub off: bool,
     /// How hard it may be braked before it slides, m/s².
@@ -166,7 +186,9 @@ impl Snowed {
         let mut roof = Laden::new(sheet.ok()?, pad);
         roof.snow.frozen = true;
         let (fallen, doing) = (Vec::new(), Morning::Snowing);
-        Some(Self { world, terrain, rigs, cabs, roof, ports, down: None, fallen, doing, hours: 0.0, beats: 0 })
+        let air = Kelvin::new(COLD).unwrap_or(Kelvin::STANDARD_AMBIENT);
+        let glass = LANES.iter().map(|_| Screen::new(RAKE, air)).collect();
+        Some(Self { world, terrain, rigs, cabs, glass, roof, ports, down: None, fallen, doing, hours: 0.0, beats: 0 })
     }
 
     /// The world, to draw what fell.
@@ -211,6 +233,7 @@ impl Snowed {
             on: on.mass(),
             off: self.fallen.iter().any(|(_, from, _)| *from == n),
             bears: on.snow.bears().value(),
+            sees: self.glass.get(n).map_or(1.0, Screen::clear),
         };
         self.sheets().enumerate().map(read).collect()
     }
@@ -258,6 +281,13 @@ impl Snowed {
                     if let Some(third) = self.cabs.get_mut(2) {
                         third.snow.step(WattsPerSquareMeter::new(HEATER), floats);
                     }
+                    // Each driver clears the glass before pulling away, and the third's demister has been blowing on it.
+                    let cold = Kelvin::new(COLD).unwrap_or(Kelvin::STANDARD_AMBIENT);
+                    let warm = Kelvin::new(COLD + 25.0).unwrap_or(Kelvin::STANDARD_AMBIENT);
+                    for (n, glass) in self.glass.iter_mut().enumerate() {
+                        glass.scrape();
+                        glass.set_cab(if n == 2 { warm } else { cold }, n == 2);
+                    }
                     self.doing = Morning::Driving;
                 }
             }
@@ -299,6 +329,10 @@ impl Snowed {
             cab.snow.fall(rate, air, dt);
             cab.snow.step(WattsPerSquareMeter::new(0.0), dt);
         }
+        for glass in &mut self.glass {
+            glass.set_cab(air, false);
+            glass.step(&under(rate, air, 0.0), dt);
+        }
         let swept = self.hours < SWEPT && self.hours + TICK / 3_600.0 >= SWEPT;
         for (n, port) in self.ports.iter_mut().enumerate() {
             port.roof.snow.fall(rate, air, dt);
@@ -334,10 +368,24 @@ impl Snowed {
             let past = if n < last { self.rigs.get(n) } else { None };
             let past = past.and_then(|rig| self.world.velocity(rig.body)).map_or(0.0, |(v, _)| v.length());
             laden.blows(MetersPerSecond::new(past), air, AIR, h);
-            if let Some(shed) = laden.ride(&mut self.world) {
+            let lying = laden.snow.pack.water;
+            // How far it had slid before this step: letting go wipes the sheet's own record of it.
+            let slid = laden.slid().x;
+            let shed = laden.ride(&mut self.world);
+            // Snow that goes forward off a cab passes over that pickup's windscreen and lies on it.
+            let over = shed.is_some() && n < last && slid > 0.0;
+            if let Some(glass) = self.glass.get_mut(n).filter(|_| over) {
+                glass.covers(lying);
+            }
+            if let Some(shed) = shed {
                 let body = self.world.add_body(&lets_go(&shed));
                 self.fallen.extend(body.ok().map(|body| (body, n, shed.size)));
             }
+        }
+        let still = KilogramsPerSquareMeterSecond::new(0.0);
+        for (n, glass) in self.glass.iter_mut().enumerate() {
+            let speed = self.rigs.get(n).and_then(|rig| self.world.velocity(rig.body));
+            glass.step(&under(still, air, speed.map_or(0.0, |(v, _)| v.length())), h);
         }
         self.world.step();
         let mut commits = Vec::new();
@@ -359,6 +407,20 @@ fn top(world: &mut World, rig: &Rolling) -> Option<()> {
     let cab = world.add_body(&BodyDesc::dynamic(Shape::cuboid(CAB), made, at)).ok()?;
     world.set_group(cab, GROUP);
     world.add_joint(rig.body, cab, &JointDesc::new(JointKind::Fixed, on, DVec3::ZERO, DVec3::X)).ok().map(|_| ())
+}
+
+/// The night's weather at a windscreen: dry snow at `rate` falling out of a clear sky at `air`, met at `speed`.
+fn under(rate: KilogramsPerSquareMeterSecond, air: Kelvin, speed: f64) -> Meets {
+    let around = Surroundings {
+        sunlight: WattsPerSquareMeter::new(0.0),
+        longwave: WattsPerSquareMeter::new(STEFAN * det::pow(air.value(), 4.0) * SKY),
+        air,
+        vapour: Pascals::new(VAPOUR),
+        pressure: Pascals::new(101_325.0),
+        wind: MetersPerSecond::new(2.0),
+        rain: KilogramsPerSquareMeterSecond::new(0.0),
+    };
+    Meets { around, falls: (PrecipKind::DrySnow, rate), speed: MetersPerSecond::new(speed) }
 }
 
 /// The line across the yard that pickup `n` keeps to, m.
@@ -397,6 +459,11 @@ mod tests {
                 if now == Morning::Thawing {
                     let off: Vec<bool> = yard.lies().iter().map(|l| l.off).collect();
                     assert_eq!(off[..6], [false, true, true, false, false, false]);
+                    // The second's roof snow came over its bonnet onto the glass, and the driver can see nothing through it;
+                    // the first's snow stayed on its cab and the third's slid off behind, so both still see out.
+                    let sees: Vec<f64> = yard.lies().iter().take(3).map(|l| l.sees).collect();
+                    println!("through the glass: {sees:.3?}");
+                    assert!(sees[1] < 0.01 && sees[0] > 0.9 && sees[2] > 0.9, "{sees:?}");
                     // Over the bonnet from the one, and left behind by the other.
                     for (body, n, _) in yard.fallen.iter().filter(|(_, n, _)| *n < 3) {
                         let rig = yard.world.pose(yard.rigs[*n].body).unwrap();

@@ -9,7 +9,8 @@
 //!   Of snow only the share `1 / v_n` stays, `v_n` its speed in m/s square on to the glass: the rest bounces and blows off (the sticking
 //!   efficiency of ISO 12494:2001's and Makkonen's wet snow, *Phil. Trans. R. Soc. A* 358, 2000; dry snow sticks less still).
 //! - **What stays:** beads hold to clean glass up to [`BEADS`]; what is over them runs off within a second or so, sooner
-//!   with speed. Snow lies loose until the glass is warm under it.
+//!   with speed. Snow lies loose until the glass is warm under it, and snow that comes off a cab's roof over the bonnet
+//!   lands on it in its turn ([`Screen::covers`]). A blade sweeps off up to [`SWEEPS`] of loose snow and cannot shift more.
 //! - **What is seen through it:** a bead bends the light that goes through it out of its way, so only the glass between
 //!   beads shows the road. Half-spheres `D` across cover `3 m / (ρ D)` of the glass for a film `m`, and beads strewn at
 //!   random leave `exp(−that)` of it bare. Frost and snow scatter as their grains do, `Q = 2` of the area their mass spreads
@@ -40,6 +41,10 @@ const STREAMS: f64 = 15.0;
 /// How fast rain and snow fall, m/s: a 2 mm drop's 6.5 (Gunn & Kinzer 1949) and a flake's 1.2.
 const RAIN_FALLS: f64 = 6.5;
 const SNOW_FALLS: f64 = 1.2;
+/// What a blade can still sweep off, kg/m²: about a centimetre of fresh snow. More than that it cannot shift, and a real blade
+/// rides over it or stalls. The figure is an estimate, from what a blade's own spring force can push.
+pub const SWEEPS: KilogramsPerSquareMeter = KilogramsPerSquareMeter::new(1.0);
+
 /// A bead's width and a frost or snow grain's, m, and the densities of water and ice, kg/m³.
 const BEAD: f64 = 1.5e-3;
 const GRAIN: f64 = 0.2e-3;
@@ -150,10 +155,18 @@ impl Screen {
         det::exp(-beads - grains)
     }
 
-    /// A blade passes: the water and the loose snow go, all but `leaves` of the water, kg/m²; ice and frost stay, for a
-    /// blade slides over them.
+    /// Snow that comes onto it from somewhere else: off a cab's roof as that slides forward over the bonnet, or thrown up by
+    /// another vehicle.
+    pub fn covers(&mut self, snow: KilogramsPerSquareMeter) {
+        self.snow += KilogramsPerSquareMeter::new(det::max(snow.value(), 0.0));
+    }
+
+    /// A blade passes: the water and up to [`SWEEPS`] of loose snow go, all but `leaves` of the water, kg/m²; ice, frost and a
+    /// heap of snow deeper than a blade can push stay, for a blade slides over them.
     pub fn wipe(&mut self, leaves: KilogramsPerSquareMeter) {
-        self.snow = KilogramsPerSquareMeter::new(0.0);
+        if self.snow.value() <= SWEEPS.value() {
+            self.snow = KilogramsPerSquareMeter::new(0.0);
+        }
         if self.glass.wet.water.value() > leaves.value() {
             self.glass.wet.water = leaves;
         }
