@@ -28,7 +28,9 @@ pub(crate) fn keys(keys: &ButtonInput<KeyCode>, crane: &mut Lifter) -> Option<Lo
     keys.just_pressed(KeyCode::KeyP).then(|| match crane.hung() {
         Load::Block => Load::Wall,
         Load::Wall => Load::Magnet,
-        Load::Magnet => Load::Block,
+        Load::Magnet => Load::Pipe,
+        Load::Pipe => Load::PipeOff,
+        Load::PipeOff => Load::Block,
     })
 }
 
@@ -66,6 +68,21 @@ pub(crate) fn lines(crane: &Lifter) -> Vec<(String, bool)> {
                 r.wind.0, r.wind.1, r.swing
             ),
             r.wind.0 > r.wind.1,
+        ),
+        (
+            {
+                let (off, creeping, gone) = r.choke;
+                if gone {
+                    format!("its choker has come off the end: the sling ran {off:.1} m along it")
+                } else if creeping {
+                    format!("its choker is CREEPING along the load, {off:.1} m from its middle")
+                } else if off > 0.0 {
+                    format!("choked {off:.1} m from the load's middle; the sling lifts {:.1} t choked", r.choker)
+                } else {
+                    format!("its 10 t sling lifts {:.1} t choked at this angle", r.choker)
+                }
+            },
+            r.choke.1 || r.choke.2,
         ),
         ("held: arrows slew and boom up or down  [ ] boom in or out  - = hoist down or up".to_owned(), false),
         (

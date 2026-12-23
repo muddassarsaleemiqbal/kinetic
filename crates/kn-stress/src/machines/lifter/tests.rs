@@ -171,3 +171,29 @@ fn its_magnet_lifts_two_of_three_plates_and_drops_them_from_the_bottom() {
     eprintln!("fell after {fell:.2?} s, {:.1?}", c.magnet());
     assert!(fell[0] > 0.1 && fell[0] < fell[1] && fell[1] < 4.0);
 }
+
+/// A pipe choked at its middle hangs level and stays in its sling; the same pipe choked 1.2 m off its middle hangs
+/// nose down, creeps through the choke and comes out of it, and the sling is worth three quarters of its rating
+/// either way.
+#[test]
+fn a_pipe_choked_off_its_middle_runs_out_of_the_sling() {
+    let mut level = Lifter::new(Load::Pipe).unwrap();
+    level.run(10.0);
+    let r = show("choked at the middle", &level);
+    assert!((r.choker - 7.5).abs() < 0.05, "its choked sling is worth {:.2} t", r.choker);
+    assert!(!r.choke.1 && !r.choke.2, "it is creeping: {:?}", r.choke);
+    let tilt = |c: &Lifter| {
+        let pose = c.world().pose(c.load).unwrap();
+        (pose.rotation * kn_math::DVec3::X).y.abs().to_degrees()
+    };
+    assert!(tilt(&level) < 10.0, "it hangs {:.0} degrees off level", tilt(&level));
+    let mut off = Lifter::new(Load::PipeOff).unwrap();
+    off.run(1.0);
+    let early = off.reading();
+    assert!(early.choke.1, "the choke is not giving: {:?}", early.choke);
+    assert!(tilt(&off) > tilt(&level), "it hangs as level as the one choked at its middle");
+    off.run(20.0);
+    let late = show("choked 1.2 m off", &off);
+    assert!(late.choke.2, "the sling is still on it at {:.2} m", late.choke.0);
+    assert!((late.choke.0 - 3.0).abs() < 0.1, "the choke stopped at {:.2} m", late.choke.0);
+}

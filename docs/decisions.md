@@ -30533,3 +30533,14 @@ the hedge catches comes from the open country upwind, which is where the wind's 
 The hedge is drawn as a dark green row 0.4 m thick across the whole field, at its own height and not the field's stretched one, so
 that the drift has a cause the player can see, and the bench's panel now reads out how deep the snow lies against it and how full it
 is. The thickness is a drawing choice, not a thing the physics knows: the law goes by height and openness alone.
+## 1097. The choker hitch (`kn_couple_rigging::choker`; `docs/catalogue/lifting.md`, `sling`; PLAN's "slings into slings"; §835's "Left out") (2026-12-23)
+
+**Context.** §835 built what lifting gear loses by how it is used and left the choker out, saying a rope's own friction would give it. Nothing gave it, and the plan asks for slings into slings.
+
+**Decision.** `kn_couple_rigging::choker` is the hitch itself, and it is two things. What it is worth: the riggers' tables hold a choked wire sling to 75 % of what it lifts hanging straight, 80 % for web and chain, and that is for a choke standing at 120° or wider; drawn in, ASME B30.9's own table takes it to 87 % of that at 90°, 74 % at 60° and 62 % at 30°. What holds it: the capstan's `e^(μ β)`, so a wire sling once round a load, some 270°, lets one side pull 2.1 times the other before it slides, and a web sling 4.1. A load whose weight leans further to one side of the choke than that runs out of it.
+
+The damage lab's crane carries both (bench 7, key P for the next load): a 3 t pipe 6 m long choked at its middle hangs level and stays; the same pipe choked 1.2 m off its middle hangs nose down, the sling creeps along it at a quarter of a metre a second, and twenty seconds later it comes off the end and the pipe falls.
+
+**Rejected.** Choking by friction alone in the solver, with the sling as a rope laid round the load: the rope would have to be reeved round a turning body and its wrap counted every step, which is a far heavier thing than the tables and the capstan, and no scene needs the sling's own shape.
+
+**Left.** The sling's creep is counted and told, not drawn: the rope's end stays where it was rigged until the choke comes off the end. Double chokers, a choke on a bundle, and the load turning in the sling as it creeps.

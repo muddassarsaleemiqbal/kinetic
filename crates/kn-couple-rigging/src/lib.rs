@@ -16,6 +16,7 @@
 
 pub mod cable;
 pub mod chain;
+pub mod choker;
 pub mod coupling;
 pub mod gear;
 pub mod grade;

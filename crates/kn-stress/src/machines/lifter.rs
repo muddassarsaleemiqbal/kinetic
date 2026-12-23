@@ -13,13 +13,15 @@
 
 pub use kn_couple_machines::Ruled;
 use kn_couple_machines::{Asks, Limiter, Rating, Stance};
+use kn_couple_rigging::choker;
 use kn_math::{DQuat, DVec3};
 use kn_physics::{
     Anchor, BodyDesc, BodyId, Drum, ExternalKind, ExternalRowId, Grip, JointDesc, JointId, JointKind, JointMotion,
     Material, Pose, RopeDesc, RopeId, RowSide, Sense, Settings, Shape, Sheave, World,
 };
 use kn_units::{
-    Kilograms, KilogramsPerCubicMeter, KilogramsPerMeter, Meters, MetersPerSecond, NewtonMeters, Newtons, Seconds,
+    Kilograms, KilogramsPerCubicMeter, KilogramsPerMeter, Meters, MetersPerSecond, NewtonMeters, Newtons, Radians,
+    Seconds,
 };
 
 mod magnet;
@@ -58,6 +60,15 @@ const HOOK: f64 = 20_000.0;
 const WIND: f64 = 9.8;
 /// How far the load hangs under the head as built, m.
 const HANGS: f64 = 7.0;
+/// The pipe: its size, m, and its mass, kg.
+const PIPE: (DVec3, f64) = (DVec3::new(6.0, 0.55, 0.55), 3_000.0);
+/// Its choke: how far the sling goes round it, degrees, and how far off its middle the bad lift is laid, m.
+const CHOKE: (f64, f64) = (270.0, 1.2);
+/// How fast the sling creeps along a pipe it cannot hold, m/s (an estimate: a choke gives by inches, not at once).
+const CREEPS: f64 = 0.25;
+/// What the sling is rated at, t, before it is choked.
+const SLING: f64 = 10.0;
+
 /// The slewing, luffing, telescoping and hoisting drives: their speeds, rad/s and m/s, and their greatest torques and force.
 const DRIVES: [(f64, f64); 4] = [(0.10, 2.5e5), (0.035, 4.0e6), (0.25, 9.0e5), (1.2, 1.2e5)];
 /// How near the head the hook may come before a switch stops whatever brings it nearer, m.
@@ -78,6 +89,10 @@ pub enum Load {
     Wall,
     /// A 1.35 t magnet, three steel plates on the ground under it.
     Magnet,
+    /// A 3 t pipe, 6 m long, in a wire choker at its middle.
+    Pipe,
+    /// The same pipe choked 1.2 m off its middle, which is more than the wrap will hold.
+    PipeOff,
 }
 
 impl Load {
@@ -87,6 +102,15 @@ impl Load {
             Self::Block => (DVec3::new(1.15, 1.15, 1.15), 12_000.0, 1.6),
             Self::Wall => (DVec3::new(8.0, 3.5, 0.12), 8_000.0, 1.4 * 28.0),
             Self::Magnet => (SIZE, MASS, 0.4),
+            Self::Pipe | Self::PipeOff => (PIPE.0, PIPE.1, 0.4 * PIPE.0.x),
+        }
+    }
+
+    /// How far from its middle the choke is laid, m.
+    const fn choked(self) -> f64 {
+        match self {
+            Self::PipeOff => CHOKE.1,
+            _ => 0.0,
         }
     }
 
@@ -97,6 +121,8 @@ impl Load {
             Self::Block => "12 t of steel",
             Self::Wall => "an 8 t wall panel, 28 m²",
             Self::Magnet => "a 1.35 t magnet",
+            Self::Pipe => "a 3 t pipe in a choker at its middle",
+            Self::PipeOff => "a 3 t pipe choked 1.2 m off its middle",
         }
     }
 }
@@ -133,6 +159,11 @@ pub struct LifterReading {
     pub swing: f64,
     /// How many of its pads have left the ground, and how far it leans, degrees.
     pub stands: (usize, f64),
+    /// A choked sling: how far from the load's middle it lies, m, whether it is creeping, and whether it has come
+    /// off the end. Zero and false where nothing is choked.
+    pub choke: (f64, bool, bool),
+    /// What the sling may lift choked as it lies, t.
+    pub choker: f64,
 }
 
 /// The crane.
@@ -145,6 +176,8 @@ pub struct Lifter {
     sections: [BodyId; 2],
     load: BodyId,
     hung: Load,
+    /// Where the choke lies from the load's middle, m, and whether it has come off the end.
+    choke: (f64, bool),
     magnet: Option<Magnet>,
     rope: RopeId,
     /// The slewing, luffing, telescoping and hoisting drives.
@@ -188,7 +221,12 @@ fn steel() -> f64 {
 }
 
 /// The rope from `drum` over the sheave at the head of `boom` down to `load`, fast `top` over its middle, tight with its `mass`.
-fn reeve(world: &mut World, (drum, boom, load): (BodyId, BodyId, BodyId), top: f64, mass: f64) -> Option<RopeId> {
+fn reeve(
+    world: &mut World,
+    (drum, boom, load): (BodyId, BodyId, BodyId),
+    (top, aside): (f64, f64),
+    mass: f64,
+) -> Option<RopeId> {
     let wound = Drum {
         centre: DVec3::ZERO,
         axis: DVec3::X,
@@ -209,7 +247,7 @@ fn reeve(world: &mut World, (drum, boom, load): (BodyId, BodyId, BodyId), top: f
         .add_rope(&RopeDesc {
             start: (drum, Anchor::Drum(wound)),
             sheaves: vec![(boom, sheave)],
-            end: (load, DVec3::Y * top),
+            end: (load, DVec3::new(aside, top, 0.0)),
             diameter: Meters::new(ROPE),
             mass: KilogramsPerMeter::new(steel() * Material::STEEL.density.value()),
             stiffness: Newtons::new(steel() * 1.0e11),
@@ -274,7 +312,7 @@ impl Lifter {
         let travel = JointKind::Slider { limits: Some([Meters::new(0.0), Meters::new(OUT)]) };
         let slides = joint(&mut world, (base, inner), travel, inner_at, along)?;
         let winds = joint(&mut world, (house, drum), hinge, WINCH, DVec3::Z)?;
-        let rope = reeve(&mut world, (drum, inner, load), 0.5 * size.y, mass)?;
+        let rope = reeve(&mut world, (drum, inner, load), (0.5 * size.y, hung.choked()), mass)?;
         let mut drive = |joint: JointId, (_, cap): (f64, f64)| {
             let side = RowSide::Joint { joint, j: DVec3::X };
             world.add_external_row(&[side], ExternalKind::Bounded { cap, slope: 0.0, rate: 0.0 }).ok()
@@ -297,6 +335,7 @@ impl Lifter {
             sections: [base, inner],
             load,
             hung,
+            choke: (hung.choked(), false),
             magnet,
             rope,
             drives,
@@ -442,8 +481,54 @@ impl Lifter {
         if let Some(magnet) = &mut self.magnet {
             magnet.pull(&mut self.world, self.load);
         }
+        self.creep();
         self.world.step();
         self.time += DT;
+    }
+
+    /// Where the choke lies, whether it is creeping and whether it has come off the end.
+    fn choking(&self) -> (f64, bool, bool) {
+        if !matches!(self.hung, Load::Pipe | Load::PipeOff) {
+            return (0.0, false, false);
+        }
+        let (size, mass, _) = self.hung.make();
+        let gives = choker::slides(
+            choker::Sling::Wire,
+            Radians::new(CHOKE.0.to_radians()),
+            Newtons::new(mass * G),
+            (Meters::new(self.choke.0), Meters::new(0.5 * size.x)),
+        );
+        (self.choke.0, gives && !self.choke.1, self.choke.1)
+    }
+
+    /// What the sling may lift as it is choked, t: the riggers' table for the choke's own angle.
+    fn choker_rating(&self) -> f64 {
+        if matches!(self.hung, Load::Pipe | Load::PipeOff) {
+            SLING * choker::rating(choker::Sling::Wire, Radians::new(CHOKE.0.to_radians()))
+        } else {
+            SLING
+        }
+    }
+
+    /// A choked sling that cannot hold its load creeps along it, and comes off its end.
+    fn creep(&mut self) {
+        if !matches!(self.hung, Load::Pipe | Load::PipeOff) || self.choke.1 {
+            return;
+        }
+        let (size, mass, _) = self.hung.make();
+        let half = 0.5 * size.x;
+        let weight = Newtons::new(mass * G);
+        let wrap = Radians::new(CHOKE.0.to_radians());
+        let off = Meters::new(self.choke.0);
+        // It only creeps while it hangs clear of the ground and the rope has it.
+        let hangs = self.hangs() > 0.1;
+        if hangs && choker::slides(choker::Sling::Wire, wrap, weight, (off, Meters::new(half))) {
+            self.choke.0 += CREEPS * DT;
+            if self.choke.0 >= half {
+                self.choke = (half, true);
+                self.world.part_rope(self.rope);
+            }
+        }
     }
 
     /// One 60 fps frame of four steps.
@@ -503,6 +588,8 @@ impl Lifter {
             wind: (self.wind, self.rating.allows(Kilograms::new(mass), sail).value()),
             swing: libm::hypot(hangs.x - drops.x, hangs.z - drops.z),
             stands: (self.pads.iter().filter(lifted).count(), libm::acos(up.y.clamp(-1.0, 1.0)).to_degrees()),
+            choke: self.choking(),
+            choker: self.choker_rating(),
         }
     }
 }
