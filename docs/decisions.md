@@ -30122,3 +30122,20 @@ cut-out in its spindle opens; at 3.1 A wound it stays at 37, which is the quarte
 **Rejected.** A capacity that rises straight with the speed: it takes up too softly and never shows why a worn spring makes a saw creep at idle.
 
 **Left.** The shoes' own wear, a spring that has lost its set, and the drum turning blue.
+## 1152. Rain on snow takes a slope down that the snow alone would not (`weather-precip.md` §2.3) (2026-12-23)
+
+`kn_weather_surface::Slab::rains`, beside §990's snow. Rain is the other way a slope goes, and it works from both ends at once.
+
+- **Its water stays in the snow**, so the pull rises the moment it falls: under 10 mm an hour on a 30° slope that is 42 Pa an hour by hand, where H. Conway and C. F. Raymond measured some 50 (*Journal of Glaciology* 39, 1993).
+- **The snow holds the first of it**, three hundredths of its own weight, which is snow's own irreducible water. What passes that reaches the layer, so a deep pack takes hours to wet and a thin one minutes: Conway and Raymond's slopes went within minutes of the rain starting and up to 13 hours into it, and were quiet once it had rained 15 hours or more.
+- **Water takes the layer's strength out:** its hardness falls by `e^(−0.18 W)` for water `W` by weight in per cent (K. Takeuchi and others 2007, as Y. Ito and others give it in *Annals of Glaciology* 53, 2012) and its strength follows hardness as `H^1.18` (K. Yamanoi and others 2004). At 13 % water that leaves a tenth of the hardness, which is the order of magnitude Ito and others measured after three and a half hours of rain, and a sixteenth of the strength.
+- **The layer takes 23 % of its own weight in water at most**, which is what Ito and others found where an ice layer held the water up.
+- **Estimates:** that the layer which would go is 2 cm thick, a typical one; and that what reaches it stays there rather than draining on, which is why a thin slab wets in minutes.
+
+## 1153. Rain on the lab's slope that held (`weather.md` §8.3, bench 3) (2026-12-23)
+
+The weather lab's two slopes went on standing once the storm's had come down. Now the bench plays on: rain falls on the slope that held two days of snow, which has its own slide.
+
+- **It goes too.** Twenty minutes of 5 mm/h rain puts 6 % water in its layer and it lets go, inside the 13 hours Conway and Raymond's slopes went in, and lies 1.5 m deep over the far half of the road.
+- **The storm's slope stays bare** once it has gone: laying the weather's snow again leaves alone a slope whose snow has already run.
+- **The panel** gives the hours of rain and the water in the layer, and the bench is over when both slopes lie.

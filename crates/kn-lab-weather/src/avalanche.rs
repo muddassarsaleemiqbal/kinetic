@@ -122,6 +122,21 @@ pub(crate) fn words(snow: &Avalanche) -> String {
     let [deep, old] = [deep, old].map(|d| 100.0 * d.value());
     let still = format!("the other's {old:.0} cm fell in two days and hold {quiet:.1} times over");
     let hours = snow.hours();
+    if let Some(rained) = snow.rain() {
+        let wet = snow.wet();
+        return match snow.goings()[1] {
+            Going::Stands => format!(
+                "snowed-up slopes: the storm's went after {hours:.0} h; {rained:.1} h of rain on the other has put {wet:.0} % water in the layer under it, and it holds {quiet:.2} times over"
+            ),
+            Going::Runs => format!(
+                "snowed-up slopes: {rained:.1} h of rain took the slope that held, and {:.0} t of it runs",
+                snow.runs()
+            ),
+            Going::Lies => format!(
+                "snowed-up slopes: the storm's went after {hours:.0} h, and {rained:.1} h of rain took the other; both lie over the road (Y snows again)"
+            ),
+        };
+    }
     match snow.going() {
         Going::Stands => {
             format!(

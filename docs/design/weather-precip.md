@@ -125,6 +125,9 @@ Meltwater drains into `kn-terrain` moisture (trapped above still-frozen subsoil 
 "mud season"!) and feeds river catchment quickflow!
 - **Snow on a slope lets go** (decisions §990, §991): `kn_weather_surface::Slab` weighs a storm's snow against the strength of the layer under it, which grows as it settles. What goes runs and
   lies as `kn_couple_terrain::Landslide::snow` has it.
+- **Rain on that snow takes it down** (decision §1152): its water stays in the snow and pulls at once, some 42 Pa an hour under 10 mm/h on a
+  30° slope, and what the snow cannot hold, three hundredths of its own weight, reaches the layer and takes its strength out, hardness by
+  `e^(−0.18 W)` for water `W` by weight in per cent and strength as `H^1.18`.
 
 **Snow on what stands and drives in it** (decisions §1005 to §1007). Each flat sheet, a cab, a truck's box or a roof, carries its own snow (`kn_couple_weather::Laden`), which weighs on it and holds on by its underside
 (`kn_weather_surface::Blanket`): dry by friction, hardly at all on water that a warm sheet melted, and frozen on past any slope. So it slides forward when the brakes go on hard, backward off a warm cab that pulls away, and off
