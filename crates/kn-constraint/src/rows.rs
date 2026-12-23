@@ -619,6 +619,7 @@ impl Scene<'_> {
             }
             if let Some(error) = self.coupling_error(ci) {
                 let owner = Owner::Coupling(ci);
+                let held = c.lambda * (1.0 - c.let_go);
                 rows.push(Row {
                     sides,
                     kind: Kind::Equality,
@@ -627,8 +628,8 @@ impl Scene<'_> {
                     mass: 0.0,
                     share: 1.0,
                     fast: NO_FAST,
-                    lambda: c.lambda,
-                    held: c.lambda,
+                    lambda: held,
+                    held,
                 });
             }
         }

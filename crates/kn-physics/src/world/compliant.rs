@@ -41,6 +41,7 @@ impl World {
         self.lone.resident = false;
         self.edits += 1;
         self.couplings.push(CouplingEntry {
+            let_go: 0.0,
             terms: joints.iter().map(|j| (self.joint_at(*j), 1.0)).collect(),
             rest: 0.0,
             lambda: 0.0,

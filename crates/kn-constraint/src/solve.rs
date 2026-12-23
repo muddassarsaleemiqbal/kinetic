@@ -8,6 +8,7 @@ use kn_math::det::max;
 use super::block::Block;
 use super::rows::{CONTACT_DAMPING, Kind, NO_FAST, Owner, Row, Side, contact_hertz, row_trees, sources};
 use crate::Scene;
+use crate::held::persisted;
 use crate::part::Part;
 use crate::view::View;
 use kn_articulation::{JointPlace, Source, Tree};
@@ -491,7 +492,7 @@ impl Scene<'_> {
     pub(crate) fn store_impulses(&mut self, rows: &[Vec<Row>]) {
         let h = View::substep(self);
         for island in rows {
-            // Stops kept with a loop joint's rows are held only as far as they persisted (`held.rs`).
+            // Stops, couplings and external rows kept with a loop joint's rows are held only as far as they persisted (`held.rs`).
             let looped = island.iter().any(|r| matches!(r.owner, Owner::Loop { .. } | Owner::Loose { .. }));
             for row in island {
                 self.store_impulse(row, h, looped);
@@ -576,11 +577,15 @@ impl Scene<'_> {
                                 *slot = row.lambda;
                             }
                         }
-                        _ => c.lambda = row.lambda,
+                        _ => {
+                            let kept = persisted(row.lambda * c.lambda, row.lambda * row.lambda);
+                            c.let_go = if looped { 1.0 - kept } else { 0.0 };
+                            c.lambda = row.lambda;
+                        }
                     }
                 }
             }
-            Owner::External(ei) => self.store_external(ei, row, h),
+            Owner::External(ei) => self.store_external(ei, row, h, looped),
         }
     }
 }

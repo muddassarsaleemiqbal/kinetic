@@ -16,6 +16,7 @@
 
 pub(crate) mod circuits;
 mod linkages;
+mod loops;
 mod oil;
 mod physics;
 mod ropes;
@@ -38,6 +39,9 @@ pub const DRIVES: u64 = 3_000_000_000;
 /// Seeds from here on run linkages.
 pub const LINKAGES: u64 = 4_000_000_000;
 
+/// Seeds from here on run closed linkages.
+pub const LOOPS: u64 = 5_000_000_000;
+
 /// A case's kind.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Case {
@@ -57,12 +61,23 @@ pub enum Case {
     Drive,
     /// Members on joints that rub, with springs, stops, dampers and gears on them (seeds from [`LINKAGES`]).
     Linkage,
+    /// Four-bars and cylinders pinned in loops, with the same on them (seeds from [`LOOPS`]).
+    Loops,
 }
 
 impl Case {
     /// Every case.
-    pub const ALL: [Self; 8] =
-        [Self::Chain, Self::Pile, Self::Circuit, Self::Coupled, Self::Hoist, Self::Oil, Self::Drive, Self::Linkage];
+    pub const ALL: [Self; 9] = [
+        Self::Chain,
+        Self::Pile,
+        Self::Circuit,
+        Self::Coupled,
+        Self::Hoist,
+        Self::Oil,
+        Self::Drive,
+        Self::Linkage,
+        Self::Loops,
+    ];
 
     /// Its name.
     #[must_use]
@@ -76,12 +91,16 @@ impl Case {
             Self::Oil => "oil",
             Self::Drive => "drive",
             Self::Linkage => "linkage",
+            Self::Loops => "loops",
         }
     }
 
     /// The case a seed runs.
     #[must_use]
     pub fn of(seed: u64) -> Self {
+        if seed >= LOOPS {
+            return Self::Loops;
+        }
         if seed >= LINKAGES {
             return Self::Linkage;
         }
@@ -131,6 +150,7 @@ fn trial(seed: u64) -> Result<Box<dyn Trial>, String> {
         Case::Hoist => Box::new(ropes::hoist(&mut rng)?),
         Case::Oil => Box::new(physics::oil(&mut rng)?),
         Case::Linkage => Box::new(linkages::linkage(&mut rng)?),
+        Case::Loops => Box::new(loops::closed(&mut rng)?),
         Case::Drive => Box::new(crate::traction::bench::car::wild(&mut rng)?),
     })
 }

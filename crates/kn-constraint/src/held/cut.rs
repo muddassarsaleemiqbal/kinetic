@@ -12,15 +12,17 @@
 //! those trees is cut to what is needed of it, all together: the shares `0 ≤ s ≤ 1` of the forces kept with `s ⟂ (what each still lacks)`, a linear complementarity problem with bounds
 //! (Cottle, Pang and Stone, *The Linear Complementarity Problem*, 1992), by projected Gauss-Seidel on the responses the
 //! articulated-body passes give exactly. Loops and stops go together because an impact's impulses on them balance each
-//! other on the links between: a stop's alone cut (§541) opened scene A's steering by 6 mm. The rows give back what is
-//! let go, as an impulse.
+//! other on the links between: a stop's alone cut (§541) opened scene A's steering by 6 mm. So do a gear, an external row
+//! that binds and a spring that turns its joint round within the substep (decisions §866): 27 MN held whole on a
+//! cylinder's slide, the pins at its ends cut to half, turned a 1.1 t rod by 30 rad/s in one free motion. The rows give
+//! back what is let go, as an impulse.
 //!
 //! Elsewhere nothing changes, to the bit: a machine's held forces, a truck's suspension carrying it or a sling its load,
 //! part their loops far slower.
 
 use std::collections::BTreeMap;
 
-use kn_articulation::{Held, JointPlace, Tree, drives};
+use kn_articulation::{Held, HeldRow, JointPlace, Tree, drives};
 use kn_body::Pose;
 use kn_math::DVec3;
 
@@ -35,7 +37,16 @@ const PARTED: f64 = 1e3;
 const TURNS: usize = 200;
 const SETTLED: f64 = 1e-6;
 
-/// A loop's or a stop's force among the held ones: on which trees, at which places in their `held`, and as it was kept.
+/// Whose a held force is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Of {
+    /// A joint's: its loop's or its stop's.
+    Joint(usize),
+    /// A gear's, or an external row's that binds.
+    Row(HeldRow),
+}
+
+/// A loop's, a stop's or such a row's force among the held ones: on which trees, at which places in their `held`, and as it was kept.
 struct Force {
     parts: Vec<(usize, usize, Held)>,
     /// Its size, N or N·m.
@@ -111,7 +122,7 @@ impl Scene<'_> {
         if on.is_empty() {
             return;
         }
-        let (joints, forces): (Vec<usize>, Vec<Force>) = self.forces_on(&on).into_iter().unzip();
+        let (owners, forces): (Vec<Of>, Vec<Force>) = self.forces_on(&on).into_iter().unzip();
         self.ready_passes(&on);
         let with = (self.statics, self.settings.gravity, h);
         let whole = partings(self.trees, &on, &forces, with);
@@ -129,8 +140,21 @@ impl Scene<'_> {
             f.hold(self.trees, 0.0);
             answers.push(added.iter().zip(&free).map(|(a, b)| a - b).collect::<Vec<f64>>());
         }
-        for ((share, f), joint) in needed(&free, &answers).into_iter().zip(&forces).zip(joints) {
+        for ((share, f), of) in needed(&free, &answers).into_iter().zip(&forces).zip(owners) {
             f.hold(self.trees, share);
+            let joint = match of {
+                Of::Joint(joint) => joint,
+                Of::Row(row) => {
+                    let let_go = match row {
+                        HeldRow::Coupling(c) => self.couplings.get_mut(c).map(|c| &mut c.let_go),
+                        HeldRow::External(e) => self.externals.get_mut(e).map(|e| &mut e.let_go),
+                    };
+                    if let Some(let_go) = let_go {
+                        *let_go = 1.0 - (1.0 - *let_go) * share;
+                    }
+                    continue;
+                }
+            };
             let Some(j) = self.joints.get_mut(joint) else { continue };
             if j.place == JointPlace::Loop {
                 j.let_go = 1.0 - share;
@@ -146,15 +170,16 @@ impl Scene<'_> {
         }
     }
 
-    /// The loops' and stops' forces held on the trees `on`, by joint.
-    fn forces_on(&self, on: &[usize]) -> BTreeMap<usize, Force> {
-        let mut forces: BTreeMap<usize, Force> = BTreeMap::new();
+    /// The loops', stops' and binding rows' forces held on the trees `on`, by whose they are.
+    fn forces_on(&self, on: &[usize]) -> BTreeMap<Of, Force> {
+        let mut forces: BTreeMap<Of, Force> = BTreeMap::new();
         for &tree in on {
             let held = self.trees.get(tree).map_or(&[][..], |t| &t.held);
             for (at, k) in held.iter().enumerate() {
-                let Some(joint) = k.joint else { continue };
+                let Some(of) = k.joint.map(Of::Joint).or(k.row.map(Of::Row)) else { continue };
                 let size = k.force.length() + k.tau.length();
-                let f = forces.entry(joint).or_insert(Force { parts: Vec::new(), size });
+                let f = forces.entry(of).or_insert(Force { parts: Vec::new(), size });
+                f.size = kn_math::det::max(f.size, size);
                 f.parts.push((tree, at, *k));
             }
         }

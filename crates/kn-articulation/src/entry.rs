@@ -91,6 +91,9 @@ pub struct CouplingEntry {
     pub rest: f64,
     /// Its accumulated impulse, kept across substeps.
     pub lambda: f64,
+    /// The share of `lambda` that the next free motion does not hold, as an external row's ([`crate::ExternalEntry`]).
+    #[serde(default)]
+    pub let_go: f64,
     /// Its generalized force over the last step.
     pub load: f64,
     /// A compliant coupling's rows, set each step; `None` for a rigid one.
@@ -103,6 +106,9 @@ impl core::fmt::Debug for CouplingEntry {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         let mut d = f.debug_struct("CouplingEntry");
         d.field("terms", &self.terms).field("rest", &self.rest).field("lambda", &self.lambda).field("load", &self.load);
+        if self.let_go != 0.0 {
+            d.field("let_go", &self.let_go);
+        }
         if let Some(c) = &self.compliant {
             d.field("compliant", c);
         }

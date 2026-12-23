@@ -32,7 +32,10 @@
 //! A stop kept in an island with a loop joint's rows is held the same way: an impact's impulses on a stop and on a
 //! loop balance each other on the links between them (the steering cylinder's 4.1 kN·s on its stop against its ball's
 //! 4.2 kN·s), and holding one whole while the other is held only as far as it persisted threw the cylinder's rod, 20 kg
-//! as the stop then saw it, at 254 m/s. A stop in an island without loops, and a coupling, are still held whole: an
+//! as the stop then saw it, at 254 m/s. So are a coupling and an external row kept in one (decisions §866): a four-bar whose
+//! crank and rocker are geared, let go from rest, took 0.5 MN on its gear in the first substep, and in the second had it
+//! held on its crank with nothing yet held on the pin it had been balanced by. A stop and a coupling in an island without
+//! loops are still held whole: an
 //! impact's excess there drives only its own coordinate back off the stop, at about the speed it struck, and its row
 //! takes it back. Held only as far as it persisted, a hinge striking its stop at four substeps lost three times the
 //! angular momentum (8.2e-5 of it against 2.7e-5, `kn-physics` test
@@ -57,7 +60,7 @@
 //! a contact's hold still carried, a welded box sticking on a 20° slope, is held by its friction cancelling the free
 //! motion's drift in its biased pass instead, as the packed solver's does (`solve.rs`, `drift.rs`).
 
-use kn_articulation::{Held, JointEntry, JointPlace, Tree};
+use kn_articulation::{Held, HeldRow, JointEntry, JointPlace, Tree};
 use kn_body::Place;
 use kn_math::DVec3;
 
@@ -100,7 +103,7 @@ impl Scene<'_> {
             }
             let Some(t) = self.trees.get_mut(tree) else { continue };
             let (moment, tau) = (DVec3::ZERO, DVec3::ZERO);
-            t.held.push(Held { link, local, force, moment, tau, joint: Some(joint), stop: false });
+            t.held.push(Held { link, local, force, moment, tau, joint: Some(joint), stop: false, row: None });
         }
         // A composite link's riders' applied forces, each at its own centre of mass with its moment (`Rider::torque`
         // in `kn-articulation`).
@@ -120,6 +123,7 @@ impl Scene<'_> {
                         tau: DVec3::ZERO,
                         joint: None,
                         stop: false,
+                        row: None,
                     });
                 }
             }
@@ -151,9 +155,9 @@ impl Scene<'_> {
             // Both at once (a joint with no travel) hold it from either side: neither is let go of. Nor is one solved with
             // a loop, already held only as far as it persisted, as the loop is.
             let stop = (lower == 0.0 || upper == 0.0) && !j.persist;
-            held.push((tree, link, DVec3::new(push, 0.0, 0.0), Some(joint), stop));
+            held.push((tree, link, DVec3::new(push, 0.0, 0.0), Some(joint), stop, None));
         }
-        for c in self.couplings.iter() {
+        for (ci, c) in self.couplings.iter().enumerate() {
             let place = |joint: usize| self.joints.get(joint).and_then(crate::rows::moving);
             match c.compliant.as_deref() {
                 // A compliant coupling's rows each push their joints by their coefficients (`rows.rs`): its nodes'
@@ -164,7 +168,14 @@ impl Scene<'_> {
                     for (row, &lambda) in compliant.rows.iter().zip(&compliant.lambda) {
                         for &(k, coefficient) in row {
                             if let Some((tree, link)) = c.terms.get(k).and_then(|t| place(t.0)) {
-                                held.push((tree, link, DVec3::new(coefficient * lambda / h, 0.0, 0.0), None, false));
+                                held.push((
+                                    tree,
+                                    link,
+                                    DVec3::new(coefficient * lambda / h, 0.0, 0.0),
+                                    None,
+                                    false,
+                                    None,
+                                ));
                             }
                         }
                     }
@@ -172,7 +183,8 @@ impl Scene<'_> {
                 None => {
                     for &(joint, ratio) in &c.terms {
                         if let Some((tree, link)) = place(joint) {
-                            held.push((tree, link, DVec3::new(ratio * c.lambda / h, 0.0, 0.0), None, false));
+                            let tau = DVec3::new(ratio * c.lambda * (1.0 - c.let_go) / h, 0.0, 0.0);
+                            held.push((tree, link, tau, None, false, Some(HeldRow::Coupling(ci))));
                         }
                     }
                 }
@@ -185,13 +197,17 @@ impl Scene<'_> {
             if lambda == 0.0 {
                 continue;
             }
+            let binds = self
+                .externals
+                .get(ei)
+                .is_some_and(|e| e.stiff || !matches!(e.kind, kn_articulation::ExternalKind::Compliant { .. }));
             for side in sides {
                 if let Side::Dof { tree, link, j } = side {
-                    held.push((tree, link, j * (lambda / h), None, false));
+                    held.push((tree, link, j * (lambda / h), None, false, binds.then_some(HeldRow::External(ei))));
                 }
             }
         }
-        for (tree, link, tau, joint, stop) in held {
+        for (tree, link, tau, joint, stop, row) in held {
             if tau == DVec3::ZERO || !tau.is_finite() || !self.holds(tree) {
                 continue;
             }
@@ -204,6 +220,7 @@ impl Scene<'_> {
                     tau,
                     joint,
                     stop,
+                    row,
                 });
             }
         }
@@ -248,7 +265,7 @@ impl Scene<'_> {
 
 /// The share of the last force `f` that the force before, `f₀`, also carried: `clamp(f · f₀ / |f|², 0, 1)` from the
 /// two products, none if the last force is none or either is not finite.
-fn persisted(dot: f64, squared: f64) -> f64 {
+pub(crate) fn persisted(dot: f64, squared: f64) -> f64 {
     if squared > 0.0 && dot.is_finite() && squared.is_finite() {
         kn_math::det::clamp(dot / squared, 0.0, 1.0)
     } else {

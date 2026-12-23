@@ -50,6 +50,7 @@ mod spring;
 
 use crate::Scene;
 use crate::block::Terms;
+use crate::held::persisted;
 use crate::lone::STILL;
 use crate::part::Part;
 use crate::rows::{Kind, NO_FAST, Owner, Row, Side};
@@ -228,7 +229,7 @@ impl Scene<'_> {
             ExternalKind::Compliant { least, most, .. } => (h * least, h * most),
             ExternalKind::Crush { .. } | ExternalKind::Series { .. } => return 0.0,
         };
-        let held = kn_math::det::clamp(kept, lo, hi);
+        let held = kn_math::det::clamp(kept, lo, hi) * (1.0 - e.let_go);
         if held.is_finite() { held } else { 0.0 }
     }
 
@@ -306,7 +307,7 @@ impl Scene<'_> {
     }
 
     /// Keeps an external row's impulse, its force and its rate, `J v` at the velocities kept (`store_impulses`).
-    pub(crate) fn store_external(&mut self, ei: usize, row: &Row, h: f64) {
+    pub(crate) fn store_external(&mut self, ei: usize, row: &Row, h: f64, looped: bool) {
         let rate = self.external_rate(row, None);
         // A Coulomb row's cap is its normal's push (`block/coulomb.rs`), as its normal's impulse stands kept.
         let coulomb = self.externals.get(ei).and_then(|e| e.coulomb).map(|c| {
@@ -317,6 +318,9 @@ impl Scene<'_> {
             h * c.cohesion + c.mu * kn_math::det::max(push, 0.0)
         });
         if let Some(e) = self.externals.get_mut(ei) {
+            let was = if e.lambda_step > 0.0 { e.lambda * h / e.lambda_step } else { 0.0 };
+            e.let_go = if looped { 1.0 - persisted(row.lambda * was, row.lambda * row.lambda) } else { 0.0 };
+            e.stiff = is_stiff(&row.kind, h);
             e.lambda = row.lambda;
             e.lambda_step = h;
             e.load = if h > 0.0 { row.lambda / h } else { 0.0 };

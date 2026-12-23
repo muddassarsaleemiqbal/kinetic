@@ -184,8 +184,16 @@ impl Reduced {
     }
 
     /// The projection's displacements for the block's active rows: `A y = r` over every equality row and the other
-    /// rows in `active` (by place in `ineq`, with `r` by place in the block), the rest none; `false` if not finite.
-    pub(crate) fn project(&self, a: &[f64], r: &[f64], active: &[bool], alone: &[f64], y_out: &mut [f64]) -> bool {
+    /// rows in `active` (by place in `ineq`, with `r` and each row's give, `soft`, by place in the block), the rest none;
+    /// `false` if not finite.
+    pub(crate) fn project(
+        &self,
+        a: &[f64],
+        (r, soft): (&[f64], &[f64]),
+        active: &[bool],
+        alone: &[f64],
+        y_out: &mut [f64],
+    ) -> bool {
         let n = r.len();
         let (y, reduced) = self.eliminate(a, n, r);
         let picked: Vec<usize> = (0..self.ineq.len()).filter(|&k| active.get(k).copied().unwrap_or(false)).collect();
@@ -196,8 +204,9 @@ impl Reduced {
             let mut sub = vec![0.0; f * f];
             for (rr, &p) in picked.iter().enumerate() {
                 for (cc, &q) in picked.iter().enumerate() {
+                    let give = |p: usize| self.ineq.get(p).and_then(|&i| soft.get(i)).copied().unwrap_or(0.0);
                     if let Some(slot) = sub.get_mut(rr * f + cc) {
-                        *slot = at(&self.s, m, p, q);
+                        *slot = at(&self.s, m, p, q) + if rr == cc { give(p) } else { 0.0 };
                     }
                 }
             }

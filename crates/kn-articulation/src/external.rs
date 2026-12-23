@@ -176,6 +176,14 @@ pub struct ExternalEntry {
     /// nothing bears on its trees from outside that is not (`kn-constraint`, `Scene::carry_externals`).
     #[serde(default)]
     pub carried: bool,
+    /// The share of its last impulse that the next free motion does not hold: solved with a loop joint's rows, what it
+    /// did not carry the substep before too (`kn-constraint`, `held.rs`).
+    #[serde(default)]
+    pub let_go: f64,
+    /// Whether, a compliant row, its spring turned what it stands on round within the last substep: the free motion then
+    /// holds its force as it holds a rigid row's (`kn-constraint`, `held/cut.rs`).
+    #[serde(default)]
+    pub stiff: bool,
 }
 
 impl ExternalEntry {
@@ -195,6 +203,8 @@ impl ExternalEntry {
             coulomb: None,
             mean: false,
             carried: false,
+            let_go: 0.0,
+            stiff: false,
         }
     }
 }

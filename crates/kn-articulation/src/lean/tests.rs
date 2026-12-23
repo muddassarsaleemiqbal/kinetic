@@ -39,6 +39,7 @@ fn sliders(pushes: [f64; 2]) -> Tree {
         .into_iter()
         .enumerate()
         .map(|(link, push)| Held {
+            row: None,
             link,
             local: DVec3::ZERO,
             force: DVec3::ZERO,
@@ -114,6 +115,7 @@ fn a_bob_leaning_on_its_stop_swings_as_a_rigid_pendulum() {
     for _ in 0..240 {
         let tau = DVec3::X * -1.0;
         jointed.held = vec![Held {
+            row: None,
             link: 1,
             local: DVec3::ZERO,
             force: DVec3::ZERO,

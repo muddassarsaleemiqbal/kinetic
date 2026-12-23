@@ -32,7 +32,7 @@
 //! where no bound is met by accident). Every step lowers `f`, so what holds of the sweeps' answer holds of this one.
 
 use super::Terms;
-use crate::dense::{at, solve_symmetric};
+use crate::dense::{DEPENDENT, at, solve_symmetric};
 
 /// The most rounds of sweeps and a subspace step over an unsettled block.
 const ROUNDS: usize = 64;
@@ -99,7 +99,7 @@ impl Tried {
         for _ in 0..ROUNDS {
             let start = x.clone();
             for _ in 0..SWEEPS {
-                sweep(m, base, terms, &mut x, n);
+                sweep((m, base), (terms, alone), &mut x, n);
             }
             subspace((m, base), (terms, alone), &mut x, n);
             let size = x.iter().fold(0.0, |s, v| kn_math::det::max(s, v.abs()));
@@ -120,11 +120,16 @@ fn residual((m, base): (&[f64], &[f64]), x: &[f64], i: usize, n: usize) -> f64 {
 }
 
 /// One projected Gauss-Seidel sweep of `x`: each row in turn moved to the least `f` along it within its bounds.
-fn sweep(m: &[f64], base: &[f64], terms: &[Terms], x: &mut [f64], n: usize) {
+///
+/// A row that its trees' own joints hold already (a pin's out of the plane of the linkage it closes) moves nothing, its
+/// diagonal rounding: it is passed over, as [`solve_symmetric`] drops it. Moved, its impulse was one rounding over
+/// another: a nested four-bar at rest on five of its stops was given 1e30 N·s across its plane, and flung (decisions
+/// §866).
+fn sweep((m, base): (&[f64], &[f64]), (terms, alone): (&[Terms], &[f64]), x: &mut [f64], n: usize) {
     for i in 0..n {
         let (Some(t), Some(xi)) = (terms.get(i), x.get(i).copied()) else { continue };
         let d = at(m, n, i, i);
-        if d <= 0.0 {
+        if d <= DEPENDENT * kn_math::det::max(alone.get(i).copied().unwrap_or(0.0), 0.0) {
             continue;
         }
         let new = kn_math::det::clamp(xi - residual((m, base), x, i, n) / d, t.lo, t.hi);
@@ -163,5 +168,20 @@ fn subspace((m, base): (&[f64], &[f64]), (terms, alone): (&[Terms], &[f64]), x: 
             return;
         }
         share *= 0.5;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Terms, Tried};
+
+    /// By hand: a row that its trees' joints hold already, its diagonal and its rate rounding, is given no impulse, and the
+    /// row beside it what stops it, 2 N·s.
+    #[test]
+    fn a_row_held_already_is_given_nothing() {
+        let free = Terms { r: 0.0, lo: f64::NEG_INFINITY, hi: f64::INFINITY, soft: 0.0 };
+        let (m, base) = ([0.5, 1e-17, 1e-17, 1e-33], [-1.0, 1e-16]);
+        let x = Tried::new(&[free; 2], &[0.0; 2]).best((&m, &base), (&[free; 2], &[1.0; 2]), 2);
+        assert!((x[0] - 2.0).abs() < 1e-12 && x[1].abs() < 1e-9, "{x:?}");
     }
 }

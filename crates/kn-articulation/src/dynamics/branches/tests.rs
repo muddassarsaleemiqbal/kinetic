@@ -93,6 +93,7 @@ fn crane() -> Tree {
     let held = [0, 5, 5, 130, 400, 576]
         .into_iter()
         .map(|link| Held {
+            row: None,
             link,
             local: DVec3::new(0.1, 0.0, -0.05),
             force: DVec3::new(3.0, 1.0, -2.0),

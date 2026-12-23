@@ -14,6 +14,11 @@ use crate::hash::Hasher;
 use crate::rig::cuboid;
 use crate::rng::Rng;
 
+/// A member and its far end.
+type Member = (BodyId, DVec3);
+/// A joint, the member it carries and how much of its turning that feels.
+pub(super) type Turns = (JointId, BodyId, f64);
+
 /// The share of its energy a linkage may gain: its rows and its joints only take. The substep's own error is in it: a few
 /// in a thousand gain 5 to 10 % over tens of steps, turning fast on springs with no damper (decisions §865). One that is
 /// flung gains many times what it had.
@@ -30,7 +35,7 @@ enum On {
 
 /// A spring, a stop or a damper: `F = −k (x − rest) − c ẋ` within its bounds.
 #[derive(Clone, Copy, Debug)]
-struct Part {
+pub(super) struct Part {
     on: On,
     stiffness: f64,
     damping: f64,
@@ -194,7 +199,6 @@ pub(super) fn linkage(rng: &mut Rng) -> Result<Linkage, String> {
     let frame = built(&mut world, &BodyDesc::fixed(cuboid(0.1, 0.1, 0.1), Material::STEEL, Pose::at(high)))?;
     let mut members: Vec<(BodyId, DVec3)> = vec![(frame, high)];
     let (mut bodies, mut joints, mut made) = (Vec::new(), Vec::new(), String::new());
-    let step = world.settings().step.value();
     for _ in 0..=rng.below(6) {
         let onto = members.get(rng.below(members.len())).copied().unwrap_or((frame, high));
         let (body, joint, end, feels, what) = member(rng, &mut world, onto)?;
@@ -207,18 +211,33 @@ pub(super) fn linkage(rng: &mut Rng) -> Result<Linkage, String> {
         bodies.push(body);
         joints.push((joint, body, feels));
     }
+    let parts = hung(rng, &mut world, (&members, &joints), &mut made)?;
+    geared(rng, &mut world, &joints, &mut made);
+    Ok(finished(world, bodies, joints, parts, made))
+}
+
+/// Springs, stops and dampers on some of its joints and between some of its members, let go near where they rest; what
+/// each is goes into `made`.
+pub(super) fn hung(
+    rng: &mut Rng,
+    world: &mut World,
+    (members, joints): (&[Member], &[Turns]),
+    made: &mut String,
+) -> Result<Vec<(Part, ExternalRowId)>, String> {
+    let step = world.settings().step.value();
+    let first = members.first().copied().ok_or("no member")?;
     let mut parts = Vec::new();
     for drawn in 0..=rng.below(5) {
         let (joint, body, _) = joints.get(rng.below(joints.len())).copied().ok_or("no member")?;
         let (on, weight) = if rng.chance(0.65) || members.len() < 3 || off("BETWEEN") {
-            (On::Joint(joint), weighs(&world, body, joint))
+            (On::Joint(joint), weighs(world, body, joint))
         } else {
-            let two = [(); 2].map(|()| members.get(rng.below(members.len())).copied().unwrap_or((frame, high)));
+            let two = [(); 2].map(|()| members.get(rng.below(members.len())).copied().unwrap_or(first));
             if two[0].0 == two[1].0 {
                 continue;
             }
             let ends = two.map(|(b, end)| (b, world.pose(b).map_or(DVec3::ZERO, |p| p.inverse().transform_point(end))));
-            if way(&world, ends).is_none_or(|(_, length, _)| length < 0.05) {
+            if way(world, ends).is_none_or(|(_, length, _)| length < 0.05) {
                 continue;
             }
             // The lighter of the two says how fast it beats.
@@ -233,7 +252,7 @@ pub(super) fn linkage(rng: &mut Rng) -> Result<Linkage, String> {
         let damping = if rng.chance(0.5) { 0.0 } else { 2.0 * rng.range(0.0, 1.0) * (stiffness * weight).sqrt() };
         let ways = rng.one([true, true], &[[true, false], [false, true]]);
         let part = Part { on, stiffness, damping, rest: 0.0, ways };
-        let Some((at, sides)) = part.read(&world) else { continue };
+        let Some((at, sides)) = part.read(world) else { continue };
         // A stop stands off a little; a spring is let go up to a few millimetres from its rest, and the stiffer the less.
         let stretch = 0.02 / beats.max(1.0);
         let gap = if ways == [true, true] { rng.range(-stretch, stretch) } else { rng.range(0.0, 0.1) };
@@ -246,12 +265,17 @@ pub(super) fn linkage(rng: &mut Rng) -> Result<Linkage, String> {
         }
         let row = world.add_external_row(&sides, part.kind(at - rest)).map_err(|e| format!("no row: {e:?}"))?;
         world.average_external_row(row, mean);
-        made += &format!(
+        *made += &format!(
             "\n  row {on:?}: k {stiffness:.2e} ({beats:.2} rad a step), c {damping:.2e}, {ways:?}, mean {mean}, off by {:.4}",
             at - rest
         );
         parts.push((part, row));
     }
+    Ok(parts)
+}
+
+/// Gears two of its joints together, sometimes.
+pub(super) fn geared(rng: &mut Rng, world: &mut World, joints: &[Turns], made: &mut String) {
     if joints.len() > 1 && rng.chance(0.3) && !off("GEARS") {
         let (a, b) = (rng.below(joints.len()), rng.below(joints.len()));
         if let (true, Some(&(a, _, light)), Some(&(b, _, heavy))) = (a != b, joints.get(a), joints.get(b)) {
@@ -261,10 +285,20 @@ pub(super) fn linkage(rng: &mut Rng) -> Result<Linkage, String> {
                 && apart * GEARED > 1.0
                 && world.add_coupling(&CouplingDesc { terms: vec![(a, 1.0), (b, ratio)] }).is_ok()
             {
-                made += &format!("\n  gear {ratio:.2}");
+                *made += &format!("\n  gear {ratio:.2}");
             }
         }
     }
+}
+
+/// The linkage ready to run, from where it stands.
+pub(super) fn finished(
+    world: World,
+    bodies: Vec<BodyId>,
+    joints: Vec<Turns>,
+    parts: Vec<(Part, ExternalRowId)>,
+    made: String,
+) -> Linkage {
     let mut of = WorldTrial::new(world, bodies);
     of.driven = true;
     of.any_speed();
@@ -272,7 +306,7 @@ pub(super) fn linkage(rng: &mut Rng) -> Result<Linkage, String> {
     let mut l = Linkage { of, parts, joints, most: 0.0, scale: 0.0, made };
     l.most = l.has();
     l.scale = l.of.scale() + l.holds();
-    Ok(l)
+    l
 }
 
 impl Linkage {

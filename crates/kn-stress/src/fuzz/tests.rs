@@ -300,3 +300,13 @@ fn linkages_gain_nothing() {
         assert!(outcome.is_ok(), "{seed}: {:?}", outcome.err());
     }
 }
+
+/// Closed linkages that were flung, or gained: at rest on several stops at once, the solve's fallback working out what the
+/// pins across their plane carry as one rounding over another; let go with a gear between two four-bars; and drawn
+/// straight by their load (decisions §866).
+#[test]
+fn closed_linkages_gain_nothing() {
+    for seed in [8, 34, 21, 271, 583].map(|k| super::LOOPS + k) {
+        assert_eq!(super::run(seed, false), Ok(()), "{seed}");
+    }
+}

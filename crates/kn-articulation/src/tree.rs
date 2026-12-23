@@ -356,6 +356,18 @@ pub struct Held {
     /// Whether it is a joint stop's: the tree finds in its place, through the free motion, what the joint leans on the stop
     /// with (`lean.rs`).
     pub stop: bool,
+    /// The coupling or the external row whose it is, if it is a rigid one's.
+    #[serde(default)]
+    pub row: Option<HeldRow>,
+}
+
+/// A row across joints' coordinates whose force is held ([`Held::row`]), by its index in the world.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
+pub enum HeldRow {
+    /// A ratio coupling.
+    Coupling(usize),
+    /// An external row that binds, or whose spring is too stiff for the substep to follow.
+    External(usize),
 }
 
 /// The free root's Runge-Kutta bookkeeping for one substep (centre-of-mass position and velocity, rotation and
