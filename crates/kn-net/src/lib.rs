@@ -4,7 +4,7 @@
 //! The solver itself, its elements' interface and the mechanical ports are `kn-net-core`'s, re-exported here at
 //! the root. Each flow domain is its own crate, re-exported as a module: [`dc`] (battery, resistor, switch, cable,
 //! lamp, fuse, chopper, DC motor), [`ac`] (generator, line, transformer, loads, fault, breaker), [`fluid`] (pump,
-//! tank, hose, orifice, relief, check and directional valves, cylinder, volume, burner) and [`heat`] (heat
+//! tank, hose, orifice, relief, check and directional valves, cylinder, telescopic ram, volume, burner) and [`heat`] (heat
 //! capacity, conductance, convection, source, coolant transport), with what control panels decide in [`control`] and [`protection`]'s time-current laws shared
 //! by fuses and breakers. A change inside one domain rebuilds that domain, this facade and their dependants only.
 //!

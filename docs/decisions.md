@@ -28698,3 +28698,17 @@ order rather than wandering as a player does. A wandering check belongs with the
   engine beats on its snubber with sixteen times as much.
 - **The bench is built again for each**: a joint's mounts are not changed under a body that hangs on them, so none tears as you watch. The hours
   of a year, the hardening and the flaw are estimates of the size published.
+
+## 1026. A tipper's bed on a telescopic ram (Dec 23, 2026)
+
+`hydraulics.md`, `cylinder_hydraulic`, lists a "tipper 4-stage"; `BedLoad` (terrain.md §6.5) had only been tilted by a drive in its tests.
+
+- **`kn_net::fluid::Telescopic`** has one oil room under all its plungers. Its area is the moving stage's, blended over 4 mm where one takes over from another,
+  and its room is that area's integral, so no oil is made or lost at a change. The order of the stages is not chosen: the widest needs least pressure.
+- **Two tippers in terrain lab bench 10**, to the east of the buckets. The bed hangs on a hinge at its tail; the ram is a force between two points that turns
+  the hinge by its arm, with no body of its own (its 200 kg beside 17 t).
+- **15 t of sand** lets go at its friction on steel, 20°, and lies in a heap behind. The stages go at the pump's flow over their areas, 87 to 250 mm/s.
+- **27 t of sticky clay on a worn relief valve**, 80 bar for 150: the first stage takes 72 and goes, the second needs a third more, and the bed stands at
+  11°. The driver waits three seconds and lets it down full. On a sound valve the clay goes at 25°: its cling counts for less under a deep load.
+- **A saved network has its parts apart** (`Network::save`): a tipper read back by `serde` alone had oil and no ram in it, which the bench's own round trip found.
+- **Not yet:** the ram's bending when a load hangs on one side, and a lorry on its wheels that rolls over with it.

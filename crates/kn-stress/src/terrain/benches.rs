@@ -5,6 +5,7 @@
 mod blades;
 mod ground;
 mod hillside;
+mod hoist;
 mod hoppers;
 mod lifts;
 mod pick;

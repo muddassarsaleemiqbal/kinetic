@@ -663,7 +663,7 @@ rakes), so the tests cover edge minima.
   for a bucket mouth). Its load slides out **as a mass** once the body angle passes the load–steel friction angle (`δ`
   and `c_a` of §3.5), and the moving CoM of the sliding load drives the real rollover hazard of tipping on a slope. The
   sliding load is a body payload (`set_body_payload`, §6.3) moving along the body floor, breaking into parcels at the
-  tailgate.
+  tailgate. **Built:** `BedLoad`; and lab bench 10's two tippers, their beds raised by a four-stage ram on a pump (`decisions.md` §1026).
 
 #### B. Dozer and grader blades (`ToolKind::Blade`)
 - **The carried pile is real terrain** (pre-validation 2026-12-12): the soil ahead of the mouldboard stays loose cells
