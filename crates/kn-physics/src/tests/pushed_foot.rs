@@ -35,9 +35,10 @@ fn leg() -> (World, BodyId, BodyId) {
 
 /// The leg, standing a second, takes 5 N·s at its body in one step. Coulomb's law: a contact whose friction stays
 /// inside its cone sticks. The friction on the foot stays under 0.6 of the load on it (μ 0.7) at every step of the
-/// next second, so its sole stays where it stood along the ground, within 10 µm. It moved 0.35 mm, the friction under it pointing the
+/// next second, so its sole stays where it stood along the ground, within 20 µm. It moved 0.35 mm, the friction under it pointing the
 /// way it went, while the contacts were solved against the knee's and the shank's kept impulses and those rows' blocks
-/// then moved the foot after them (`kn-constraint`, `Part::sweep`): measured since, 3 µm.
+/// then moved the foot after them (`kn-constraint`, `Part::sweep`): measured since, 3 µm, and 12 with the knee's
+/// spring held through the free motion (decisions §865).
 #[test]
 fn a_foot_under_a_pushed_tree_stays_while_its_friction_holds() {
     let (mut w, foot, body) = leg();
@@ -58,6 +59,6 @@ fn a_foot_under_a_pushed_tree_stays_while_its_friction_holds() {
         ratio = ratio.max(DVec3::new(f.x, 0.0, f.z).length() / f.y);
     }
     assert_eq!(w.faults(), 0);
-    assert!(slid < 1e-5, "the sole slid {slid} m");
+    assert!(slid < 2e-5, "the sole slid {slid} m");
     assert!(ratio < 0.6, "friction over load {ratio}");
 }

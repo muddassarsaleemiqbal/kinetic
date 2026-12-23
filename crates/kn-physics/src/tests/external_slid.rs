@@ -72,3 +72,44 @@ fn a_push_beside_friction_moves_by_what_is_left() {
         assert!((x - want * 0.005).abs() < 1e-9 + 5e-5 * want, "{f}: {x}");
     }
 }
+
+/// A 2.5 kg weight on a slider met by a stop as stiff as 5.3e8 N/m, 244 radians a substep, that only pushes: whichever
+/// way its spring's force is read, over the substep's end or its mean, it leaves no faster than it came (decisions
+/// §865). Read at its end after the solve it left at 109 m/s; averaged and solved once, with 12 kJ in its spring.
+#[test]
+fn a_stiff_stop_gives_a_weight_back_no_more_than_it_brought() {
+    for (speed, mean) in [(9.7, false), (9.7, true), (1.0, false), (1.0, true)] {
+        let mut w =
+            World::new(Settings { step: kn_units::Seconds::new(1.0 / 60.0), substeps: 4, ..Settings::default() });
+        let shape = Shape::cuboid(DVec3::splat(0.1));
+        let post = w.add_body(&BodyDesc::fixed(shape, Material::STEEL, Pose::at(DVec3::Y))).unwrap();
+        let mass = MassProperties {
+            mass: Kilograms::new(2.5),
+            inertia: [KilogramMetersSquared::new(0.01); 3],
+            volume: CubicMeters::new(shape.volume().value()),
+        };
+        let block = BodyDesc::dynamic(shape, Material::STEEL, Pose::at(DVec3::ZERO)).with_mass(mass);
+        let block = w.add_body(&BodyDesc { velocity: DVec3::NEG_Y * speed, ..block }).unwrap();
+        let slider = JointDesc::new(JointKind::Slider { limits: None }, DVec3::NEG_Y, DVec3::ZERO, DVec3::Y);
+        let joint = w.add_joint(post, block, &slider).unwrap();
+        let stop = ExternalKind::Compliant {
+            stiffness: 5.32e8,
+            damping: 0.0,
+            position: 0.0965,
+            least: 0.0,
+            most: f64::INFINITY,
+        };
+        let row = w.add_external_row(&[RowSide::Joint { joint, j: DVec3::X }], stop).unwrap();
+        w.average_external_row(row, mean);
+        let mut met = false;
+        for _ in 0..12 {
+            w.step();
+            let (x, v) = at(&w, joint);
+            met |= v > 0.0;
+            // It falls 0.1 m on its way, which gives it 1.4 m/s from rest.
+            assert!(v.abs() <= (speed * speed + 2.0 * 9.81 * 0.1).sqrt() * 1.001, "{speed}, {mean}: {v} at {x}");
+            assert!(x > -0.0965 - 2e-3, "{speed}, {mean}: {x} past the stop");
+        }
+        assert!(met || speed < 5.0, "never met its stop");
+    }
+}

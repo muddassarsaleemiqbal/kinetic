@@ -321,6 +321,8 @@ impl Part<'_> {
     fn projection(&mut self, rows: &[Row], block: &Block, h: f64) -> Option<Projection> {
         self.refresh_block(rows, block);
         let n = block.rows.len();
+        // A joint that sticks beside a stiff spring was held by its place, not its rate (`Part::block_terms`).
+        let placed = h > 0.0 && block.has_stiff(rows, h);
         let active: Vec<(usize, Row, f64)> = block
             .rows
             .iter()
@@ -332,7 +334,8 @@ impl Part<'_> {
                     return None;
                 }
                 let target = self.row_target(&row, h)?;
-                Some((k, row, target))
+                let sticks = matches!(row.owner, Owner::JointFriction { .. });
+                Some((k, row, if placed && sticks { 0.0 } else { target }))
             })
             .collect();
         // Held external rows alone stand where the biased pass left them already: nothing to project.

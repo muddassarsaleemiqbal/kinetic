@@ -16,16 +16,22 @@
 //! the chassis, and solved apart it left the chassis a steady false rate at rest (#125). A branch such a row stands on
 //! stays in its tree's whole block.
 //!
+//! A stiff spring among the rows (`external.rs`, `STIFF`) keeps its whole tree in one block too: what the split leaves of one
+//! branch's push on another is a small speed, and to such a spring a large force. A weight met its stop while a
+//! geared arm beside it rang on a spring of 893 radians a substep: the stop's push, solved after, left the spring
+//! 4.2 mm off its rest, with 266 kJ in it where the whole linkage had held 33 (decisions §865).
+//!
 //! The split depends only on the model (the tree's topology, its links' masses and the rows on them), and the blocks
 //! are solved in the order of their first rows, so the result is the same on one thread or many. It differs from one
 //! exact block by what the branches' coupling through the root leaves after a pass; `kn-physics`'s tests bound it.
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use kn_articulation::{Parent, Tree};
+use kn_articulation::{ExternalKind, Parent, Tree};
 
+use crate::external::STIFF;
 use crate::part::Part;
-use crate::rows::{Owner, Row, Side};
+use crate::rows::{Kind, Owner, Row, Side};
 
 /// A branch has blocks of its own when its mass is at most this share of the rest of its tree's: an impulse on it
 /// then moves the rest, and so the other branches, by at most about a fifth of the velocity it gives the branch.
@@ -95,8 +101,16 @@ impl Part<'_> {
         keys.get(link).copied().unwrap_or(WHOLE)
     }
 
-    /// The branches a row of `rows` pushes on from outside their tree ([`from_outside`]), which stay in their trees'
-    /// whole blocks.
+    /// Whether a row is an external spring too stiff for the substep to follow on what it moves ([`STIFF`]): one block's leftover speed
+    /// `δ` on another branch's spring moves it `h δ` in the projection, and leaves `(ω h)²` times that speed's energy in it.
+    fn is_stiff(&self, row: &Row) -> bool {
+        let Kind::External { kind: ExternalKind::Compliant { stiffness, .. }, .. } = row.kind else { return false };
+        let gives = self.immutable_matrix(core::slice::from_ref(row), vec![0]).a.first().copied().unwrap_or(0.0);
+        self.h * self.h * stiffness * gives > STIFF
+    }
+
+    /// The branches a row of `rows` pushes on from outside their tree ([`from_outside`]), and those of a tree that a
+    /// stiff spring stands on ([`Part::is_stiff`]), which stay in their trees' whole blocks.
     pub(super) fn loaded_branches<'r>(
         &self,
         rows: impl Iterator<Item = &'r Row>,
@@ -108,6 +122,13 @@ impl Part<'_> {
             return out;
         }
         for row in rows {
+            if self.is_stiff(row) {
+                for tree in crate::rows::row_trees(row).into_iter().flatten() {
+                    let keys =
+                        cache.entry(tree).or_insert_with(|| self.trees.get(tree).map_or_else(Vec::new, branch_keys));
+                    out.extend(keys.iter().filter(|&&k| k != WHOLE).map(|&k| (tree, k)));
+                }
+            }
             for s in &row.sides {
                 let (Side::Body { tree, link, .. } | Side::Dof { tree, link, .. }) = *s else { continue };
                 let parent_of = |link: usize| self.trees.get(tree).and_then(|t| t.links.get(link)).map(|l| l.parent);

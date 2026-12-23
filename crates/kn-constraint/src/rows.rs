@@ -115,6 +115,14 @@ pub(crate) enum Kind {
         /// own move in the projection ([`crate::part::Part::external_moves`]): the position a
         /// spring's force is read at while relaxing; `None` until the move.
         end: Option<f64>,
+        /// What the biased pass's answer took a compliant row's spring to push with (`external.rs`, `spring_force`); `None`
+        /// until the move.
+        spring: Option<f64>,
+        /// How fast an impulse along it alone sets its sides going, with their trees behind them, `J M⁻¹ Jᵀ`, as its block has it.
+        gives: f64,
+        /// Whether its rate turned round as the biased pass moved it, as a stiff spring's does that rings (`external.rs`,
+        /// `ringing`).
+        turns: bool,
         /// A bounded row held at its cap over the last substep (its load then its cap's), and so taken to be a steady
         /// force through this one (`external.rs`, `external_terms`).
         saturated: bool,

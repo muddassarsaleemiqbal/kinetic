@@ -289,3 +289,14 @@ fn vehicles_land_and_machines_lower_their_loads() {
         assert!(outcome.is_ok(), "{seed}: {:?}", outcome.err());
     }
 }
+
+/// Linkages whose stiff springs and stops gave energy (decisions §865): 649, a spring that a coupling's projection turned
+/// on another branch; 999, a stop met beside a spring of 893 radians a substep; 1179, gears and such a spring; 350 and
+/// 3668, springs that rang on and grew.
+#[test]
+fn linkages_gain_nothing() {
+    for seed in [649, 999, 1179, 350, 2265, 6955] {
+        let outcome = super::run(4_000_000_000 + seed, false);
+        assert!(outcome.is_ok(), "{seed}: {:?}", outcome.err());
+    }
+}

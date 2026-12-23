@@ -15,6 +15,7 @@
 //! 2026-12-11; `docs/decisions.md` §19). A case's seed reproduces it exactly: `just fuzz-seed <seed>`.
 
 pub(crate) mod circuits;
+mod linkages;
 mod oil;
 mod physics;
 mod ropes;
@@ -34,6 +35,9 @@ pub const OILS: u64 = 2_000_000_000;
 /// Seeds from here on run vehicles.
 pub const DRIVES: u64 = 3_000_000_000;
 
+/// Seeds from here on run linkages.
+pub const LINKAGES: u64 = 4_000_000_000;
+
 /// A case's kind.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Case {
@@ -51,12 +55,14 @@ pub enum Case {
     Oil,
     /// A car, a pickup or a truck of random make on rolling, patchy ground, driven at random (seeds from [`DRIVES`]).
     Drive,
+    /// Members on joints that rub, with springs, stops, dampers and gears on them (seeds from [`LINKAGES`]).
+    Linkage,
 }
 
 impl Case {
     /// Every case.
-    pub const ALL: [Self; 7] =
-        [Self::Chain, Self::Pile, Self::Circuit, Self::Coupled, Self::Hoist, Self::Oil, Self::Drive];
+    pub const ALL: [Self; 8] =
+        [Self::Chain, Self::Pile, Self::Circuit, Self::Coupled, Self::Hoist, Self::Oil, Self::Drive, Self::Linkage];
 
     /// Its name.
     #[must_use]
@@ -69,12 +75,16 @@ impl Case {
             Self::Hoist => "hoist",
             Self::Oil => "oil",
             Self::Drive => "drive",
+            Self::Linkage => "linkage",
         }
     }
 
     /// The case a seed runs.
     #[must_use]
     pub fn of(seed: u64) -> Self {
+        if seed >= LINKAGES {
+            return Self::Linkage;
+        }
         if seed >= DRIVES {
             return Self::Drive;
         }
@@ -120,6 +130,7 @@ fn trial(seed: u64) -> Result<Box<dyn Trial>, String> {
         Case::Coupled => Box::new(physics::coupled(&mut rng)?),
         Case::Hoist => Box::new(ropes::hoist(&mut rng)?),
         Case::Oil => Box::new(physics::oil(&mut rng)?),
+        Case::Linkage => Box::new(linkages::linkage(&mut rng)?),
         Case::Drive => Box::new(crate::traction::bench::car::wild(&mut rng)?),
     })
 }

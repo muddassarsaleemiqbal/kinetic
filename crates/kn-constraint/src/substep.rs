@@ -163,12 +163,12 @@ impl Scene<'_> {
                 let places = p.external_places(rows);
                 p.project_blocks(rows, blocks, h);
                 p.rope_moves(rows, &ends);
-                p.external_moves(rows, &places);
+                p.external_moves(rows, &places, h);
                 p.project_contacts(rows, h);
             });
         });
         if !self.externals.is_empty() {
-            self.measure_externals(&mut islands.rows);
+            self.measure_externals(&mut islands.rows, h);
         }
         self.lone_take_back(false);
         self.lone_settle();

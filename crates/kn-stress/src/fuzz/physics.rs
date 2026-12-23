@@ -73,17 +73,28 @@ impl WorldTrial {
     }
 
     /// Kinetic energy and potential energy over the dynamic bodies, J.
-    fn energy(&self) -> f64 {
+    pub(crate) fn energy(&self) -> f64 {
         let g = self.world.settings().g().value();
         let pe: f64 =
             self.bodies.iter().filter_map(|&b| Some(mass(&self.world, b) * g * self.world.pose(b)?.position.y)).sum();
         self.world.kinetic_energy().value() + pe
     }
 
+    /// Lets its bodies go as fast as they will: a trial that weighs its energy itself (a slide with no stops on a turning
+    /// arm runs out to 200 m/s on what the others give up).
+    pub(super) fn any_speed(&mut self) {
+        self.fastest = f64::INFINITY;
+    }
+
     /// Its bodies' fastest points, m/s, for a report.
     pub(crate) fn speeds(&self) -> String {
         let all: Vec<f64> = self.bodies.iter().map(|&b| point_speed(&self.world, b)).collect();
         format!("{all:.2?} m/s")
+    }
+
+    /// Its energy's scale, J: what moves and how high it all stands.
+    pub(crate) const fn scale(&self) -> f64 {
+        self.scale
     }
 
     /// Takes the present state as the baseline: energy, its scale and the fastest body.

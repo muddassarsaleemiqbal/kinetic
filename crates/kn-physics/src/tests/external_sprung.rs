@@ -2,10 +2,13 @@
 //! sprung, damped suspension), against their hand calculation.
 
 use kn_math::DVec3;
-use kn_units::{CubicMeters, KilogramMetersSquared, Kilograms, Meters, NewtonSecondsPerMeter, NewtonsPerMeter};
+use kn_units::{
+    CubicMeters, KilogramMetersSquared, Kilograms, Meters, NewtonMeterSecondsPerRadian, NewtonMetersPerRadian,
+    NewtonSecondsPerMeter, NewtonsPerMeter,
+};
 
 use crate::{
-    BodyDesc, BodyId, Compliance, ExternalKind, ExternalRowId, JointDesc, JointId, JointKind, JointMotion,
+    BodyDesc, BodyId, Bushing, Compliance, ExternalKind, ExternalRowId, JointDesc, JointId, JointKind, JointMotion,
     MassProperties, Material, Pose, RowSide, Settings, Shape, World,
 };
 
@@ -140,4 +143,56 @@ fn a_series_row_on_a_damped_sprung_slider_holds_without_creep() {
     let bend = w.external_row_position(row).unwrap();
     assert!((bend - travel).abs() < 1e-7, "the carcass bent {bend}, the block moved {travel}");
     assert!((w.external_row_force(row).unwrap() + K_R * bend).abs() < 1e-6, "{:?}", w.external_row_force(row));
+}
+
+/// A 60 kg carriage on a vertical slider, carried by a spring's row on it, with two pieces of 65 kg out of it on stiff
+/// bushings, standing still: the first bushing reads the weight beyond it, 130 g and its couple. The row's force was
+/// not held through the free motion, so that every substep dropped the carriage and took it back through the bushings'
+/// springs, and this read 1,337 N of 1,275 with nothing moving (decisions §865).
+#[test]
+fn a_bushing_beside_a_spring_row_reads_what_hangs_on_it() {
+    let mut w = World::new(Settings::default());
+    let piece = |w: &mut World, mass: f64, z: f64| {
+        let shape = Shape::cuboid(DVec3::new(0.5, 0.8, 2.5));
+        let mass = MassProperties {
+            mass: Kilograms::new(mass),
+            inertia: [KilogramMetersSquared::new(mass * 0.57); 3],
+            volume: shape.volume(),
+        };
+        let body = BodyDesc::dynamic(shape, Material::STEEL, Pose::at(DVec3::Z * z)).with_mass(mass);
+        let body = w.add_body(&body).unwrap();
+        w.set_group(body, 1);
+        body
+    };
+    let post = w
+        .add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::splat(0.1)), Material::STEEL, Pose::at(DVec3::Z * -2.0)))
+        .unwrap();
+    let carriage = piece(&mut w, 60.0, 0.0);
+    let slider = JointDesc::new(JointKind::Slider { limits: None }, DVec3::Z * 2.0, DVec3::ZERO, DVec3::Y);
+    let slide = w.add_joint(post, carriage, &slider).unwrap();
+    let bushing = Bushing {
+        linear: [NewtonsPerMeter::new(4e7); 3],
+        linear_damping: [NewtonSecondsPerMeter::new(1e4); 3],
+        angular: [NewtonMetersPerRadian::new(4e6); 3],
+        angular_damping: [NewtonMeterSecondsPerRadian::new(1.2e4); 3],
+        ..Bushing::default()
+    };
+    let hang = |w: &mut World, onto: BodyId, z: f64| {
+        let body = piece(w, 65.0, z);
+        let joint = JointDesc::new(JointKind::Bushing(bushing), DVec3::Z * 1.25, DVec3::Z * -1.25, DVec3::Z);
+        (body, w.add_joint(onto, body, &joint).unwrap())
+    };
+    let (first, root) = hang(&mut w, carriage, 2.5);
+    hang(&mut w, first, 5.0);
+    let g = -w.settings().gravity.y;
+    let (stiffness, damping) = (23e3, 2.2e3);
+    let position = -190.0 * g / stiffness;
+    let spring =
+        ExternalKind::Compliant { stiffness, damping, position, least: f64::NEG_INFINITY, most: f64::INFINITY };
+    w.add_external_row(&[RowSide::Joint { joint: slide, j: DVec3::X }], spring).unwrap();
+    run(&mut w, carriage, 2400);
+    let load = w.joint_load(root).unwrap();
+    let (shear, bending) = (load.shear().value(), load.bending().value());
+    assert!((shear - 130.0 * g).abs() < 2e-3 * 130.0 * g, "{shear} N of {}", 130.0 * g);
+    assert!((bending - 130.0 * g * 2.5).abs() < 2e-3 * 130.0 * g * 2.5, "{bending} N·m of {}", 325.0 * g);
 }

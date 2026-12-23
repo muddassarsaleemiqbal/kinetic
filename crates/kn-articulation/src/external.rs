@@ -172,6 +172,10 @@ pub struct ExternalEntry {
     /// in place of the one at its end, which damps it (`kn-constraint`, `external.rs`).
     #[serde(default)]
     pub mean: bool,
+    /// Whether, a compliant row on joints' coordinates, its force is held through this substep's free motion: where
+    /// nothing bears on its trees from outside that is not (`kn-constraint`, `Scene::carry_externals`).
+    #[serde(default)]
+    pub carried: bool,
 }
 
 impl ExternalEntry {
@@ -190,6 +194,7 @@ impl ExternalEntry {
             partner: None,
             coulomb: None,
             mean: false,
+            carried: false,
         }
     }
 }

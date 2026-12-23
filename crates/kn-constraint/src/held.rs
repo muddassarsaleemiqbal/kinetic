@@ -85,6 +85,7 @@ impl Scene<'_> {
             held.push((j.child, j.desc.anchor_child, force, joint));
             held.push((j.parent, j.desc.anchor_parent, -force, joint));
         }
+        self.carry_externals();
         self.hold_joint_forces(h);
         for (body, local, force, joint) in held {
             if force == DVec3::ZERO || !force.is_finite() {
@@ -177,7 +178,7 @@ impl Scene<'_> {
                 }
             }
         }
-        // A rigid external row on joints' coordinates holds its impulse as a stop does (`external.rs`, `held_external`).
+        // An external row on joints' coordinates holds its impulse as a stop does (`external.rs`, `held_external`).
         for ei in 0..self.externals.len() {
             let sides = self.external_sides(ei);
             let lambda = self.held_external(ei, &sides, h);

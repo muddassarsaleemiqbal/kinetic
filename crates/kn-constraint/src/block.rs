@@ -31,6 +31,10 @@ const MAX_CHANGES: usize = 32;
 /// last answer in place of the impulses the substep began with. The problem has one answer either way; a small block
 /// finds it at once from both, and keeps the rounding it always had.
 const LARGE: usize = 64;
+/// The most times a block is solved again for its averaged rows' bends (`Part::means_off`), and how near the straight line
+/// a rate has to stand, over itself.
+const MEANS: usize = 16;
+const STRAIGHT: f64 = 1e-6;
 /// Added to each diagonal, relative to it, so redundant rows (a closed loop of gears) stay solvable.
 pub(super) const REGULARISE: f64 = 1e-10;
 
@@ -54,6 +58,10 @@ pub struct Block {
     pub(super) parts: Vec<Block>,
 }
 
+/// Two rows all but repeat one another where the square of the cosine between them, in the bodies' inverse mass, is over
+/// this.
+const REPEATS: f64 = 1.0 - 1e-4;
+
 /// Where a row stands in the active set.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum State {
@@ -70,6 +78,20 @@ pub(crate) struct Terms {
     pub(crate) hi: f64,
     /// A rope span's or a compliant external row's compliance `γ`, added to its diagonal (0 for a rigid row).
     pub(crate) soft: f64,
+}
+
+impl Block {
+    /// Whether an external row is among its rows: its terms are then read where the positions will be
+    /// (`Part::block_terms`), and it holds its joints there.
+    pub(crate) fn has_external(&self, rows: &[Row]) -> bool {
+        self.rows.iter().any(|&i| rows.get(i).is_some_and(|r| matches!(r.kind, Kind::External { .. })))
+    }
+
+    /// Whether a spring too stiff for the substep to follow is among its rows: its joints' stops and their
+    /// friction are then met where the positions will be too, and held there in the projection.
+    pub(crate) fn has_stiff(&self, rows: &[Row], h: f64) -> bool {
+        self.rows.iter().any(|&i| rows.get(i).is_some_and(|r| crate::external::is_stiff(&r.kind, h)))
+    }
 }
 
 impl Part<'_> {
@@ -191,6 +213,17 @@ impl Part<'_> {
         }
     }
 
+    /// A row's rate along its joints' coordinates at the free motion's end.
+    fn free_rate(&self, row: &Row) -> f64 {
+        let rate = |side: &Side| match *side {
+            Side::Dof { tree, link, j } => {
+                self.trees.get(tree).and_then(|t| t.links.get(link)).map_or(0.0, |l| l.rk.qd_free.dot(j))
+            }
+            _ => 0.0,
+        };
+        row.sides.iter().map(rate).sum()
+    }
+
     /// A row's terms for this solve at its velocity now, `v`.
     fn terms_at(&self, row: &Row, h: f64, v: f64, relaxing: bool) -> Terms {
         let rigid = |r: f64, lo: f64, hi: f64| Terms { r, lo, hi, soft: 0.0 };
@@ -220,9 +253,22 @@ impl Part<'_> {
                 Some(pull) => rigid(v, pull, pull),
                 None => Terms { r: v + self.rope_target(row, beta) / h, lo: 0.0, hi: f64::INFINITY, soft: gamma },
             },
-            Kind::External { kind, start, was, curve, end, saturated, mean, whole, .. } => {
-                let end = end.filter(|_| relaxing);
-                let at = crate::external::At { c: row.c, start, was, curve, end, saturated, mean, whole };
+            Kind::External { kind, start, was, curve, spring, gives, turns, saturated, mean, whole, .. } => {
+                let spring = spring.filter(|_| relaxing);
+                let held = if h > 0.0 { row.held / h } else { 0.0 };
+                let at = crate::external::At {
+                    c: row.c,
+                    start,
+                    was,
+                    curve,
+                    spring,
+                    held,
+                    gives,
+                    turns,
+                    saturated,
+                    mean,
+                    whole,
+                };
                 crate::external::external_terms(kind, at, row.lambda, h, v, relaxing)
             }
             // A damper about its target rate, the same in both passes; its compliance across the coupling's rows is
@@ -240,7 +286,9 @@ impl Part<'_> {
     /// was taken back from bodies whose springs, clutches and tyres had been solved without it, a steady push every
     /// substep: the wheels of an axle driven against stuck tyres kept a rate of 0.03 rad/s standing still, and their
     /// rolling resistance pushed against that. Such a block is always solved again while relaxing, which takes the rate
-    /// back; a block of loops alone keeps its biased answer there, and its rows in their rates.
+    /// back; a block of loops alone keeps its biased answer there, and its rows in their rates. A joint's stop and its
+    /// friction are read so too, for the same reason: a spring pressing a joint onto its stop solved for a place some
+    /// millimetres off it, where the projection then did not leave it, and a stiff one threw it (decisions §865).
     fn block_terms(&mut self, rows: &[Row], block: &Block, h: f64, relaxing: bool) -> Vec<Terms> {
         let mut terms = if block.spans.is_empty() {
             let none = Terms { r: 0.0, lo: 0.0, hi: 0.0, soft: 0.0 };
@@ -249,15 +297,26 @@ impl Part<'_> {
             self.span_terms(rows, block, h, relaxing)
         };
         let n = block.rows.len();
-        let external = |&i: &usize| rows.get(i).is_some_and(|r| matches!(r.kind, Kind::External { .. }));
-        let closes = !relaxing && h > 0.0 && block.rows.iter().any(external);
+        let closes = !relaxing && h > 0.0 && block.has_external(rows);
+        let places = closes && block.has_stiff(rows, h);
         for ((k, &ri), t) in block.rows.iter().enumerate().zip(terms.iter_mut()) {
             let Some(row) = rows.get(ri) else { continue };
             if is_tied(row) {
                 t.soft *= at(&block.a, n, k, k);
             }
-            if closes && row.kind == Kind::Equality {
-                t.r += row.c / h;
+            if !closes {
+                continue;
+            }
+            // How far the free motion has taken its joint, beside the `h J v` it left it with.
+            let strayed = || self.coordinate_travel(row).map_or(0.0, |went| went - h * self.free_rate(row));
+            match (row.kind, row.owner) {
+                (Kind::Equality, _) => t.r += row.c / h,
+                // A stop's gap closed where the positions will be, a real overlap alone left to the projection.
+                (Kind::Limit, _) if places && row.c < 0.0 => {
+                    t.r += kn_math::det::min(kn_math::det::max(row.c, strayed()), 0.0) / h
+                }
+                (Kind::Bounded { .. }, Owner::JointFriction { .. }) if places => t.r += strayed() / h,
+                _ => {}
             }
         }
         terms
@@ -310,13 +369,46 @@ impl Part<'_> {
                 x = self.block_answer(rows, block, h, relaxing);
             }
             changed = kn_math::det::max(changed, self.apply_block(rows, block, &x, touched.as_deref_mut()));
+            for _ in 0..MEANS {
+                if relaxing || !self.means_off(rows, block, h) {
+                    break;
+                }
+                x = self.block_answer(rows, block, h, relaxing);
+                changed = kn_math::det::max(changed, self.apply_block(rows, block, &x, touched.as_deref_mut()));
+            }
         }
         changed
+    }
+
+    /// Whether a compliant row whose force is its mean over the substep (`external.rs`, `averaged`) has another force at the
+    /// rate the block's answer left it than the straight line the answer was found on: one that meets its bound within the
+    /// substep bends there, and the block is solved again about where it stands, Newton's method.
+    ///
+    /// Solved once, a stop 244 radians a step stiff that a 2.5 kg block met at 9.5 m/s let it 7 mm in, with 12 kJ in its
+    /// spring where the block had brought 113 J (decisions §865).
+    fn means_off(&mut self, rows: &[Row], block: &Block, h: f64) -> bool {
+        let n = block.rows.len();
+        block.rows.iter().enumerate().any(|(k, &ri)| {
+            let Some(row) = rows.get(ri).copied().filter(|r| matches!(r.kind, Kind::External { mean: true, .. }))
+            else {
+                return false;
+            };
+            let v = self.row_velocity(&row);
+            let t = self.terms_at(&row, h, v, false);
+            let a = at(&block.a, n, k, k);
+            let asked = kn_math::det::clamp(row.lambda - (t.r + t.soft * row.lambda) / (a + t.soft), t.lo, t.hi);
+            a > 0.0 && (asked - row.lambda).abs() * a > STRAIGHT * (v.abs() + 1e-3)
+        })
     }
 
     /// A block's exact answer: its rows' new impulses.
     fn block_answer(&mut self, rows: &mut [Row], block: &Block, h: f64, relaxing: bool) -> Vec<f64> {
         let n = block.rows.len();
+        for (k, &ri) in block.rows.iter().enumerate() {
+            if let Some(Kind::External { gives, .. }) = rows.get_mut(ri).map(|r| &mut r.kind) {
+                *gives = at(&block.a, n, k, k);
+            }
+        }
         let mut terms = kn_body::profile::phase("blk.terms", || self.block_terms(rows, block, h, relaxing));
         let previous: Vec<f64> = block.rows.iter().map(|&i| rows.get(i).map_or(0.0, |r| r.lambda)).collect();
         // With x the new impulses: w = r + A (x − previous) = (r − A previous) + M x, M = A regularised (not
@@ -328,7 +420,13 @@ impl Part<'_> {
         let mut m = block.a.clone();
         // A compliant coupling's compliance across its rows (none where the block has none, and then the reduction
         // may solve it: `Reduced::new`), and its rows marked soft for the dense solves (`dense.rs`, `SOFT`).
-        let across = self.compliance_across(rows, block, h);
+        let mut across = self.compliance_across(rows, block, h);
+        // A spring too stiff for the substep to follow is marked soft too: its compliance is all that tells it from a rigid
+        // row, and beside one on the far side of a light part it was judged to repeat it (`dense.rs`, `DEPENDENT`) and
+        // dropped: 0.8 kg between a frame and 670 kg, each on a spring, met neither, and 32 MJ went into one of them in the
+        // first substep (decisions §865).
+        let stiff = |r: usize| rows.get(r).is_some_and(|row| crate::external::is_stiff(&row.kind, h));
+        across.soft.extend((0..n).filter(|&k| block.rows.get(k).is_some_and(|&r| stiff(r))));
         let alone: std::borrow::Cow<'_, [f64]> = if across.soft.is_empty() {
             std::borrow::Cow::Borrowed(&block.free)
         } else {
@@ -630,7 +728,8 @@ fn pivot(
 /// `w = 0`, so the pair can have no solution with both free, and the row that is unmet goes to the bound it pushes
 /// towards: its upper where it wants more impulse (`w < 0`), its lower where less (Cottle, Pang and Stone, *The Linear
 /// Complementarity Problem*, Academic Press 1992, §4.1: a principal pivot on a singular block moves the dependent
-/// variable to a bound). A row with no finite bound that way stays free, as before. Returns whether any row moved.
+/// variable to a bound). For a row with no finite bound that way, an equality, the row it all but repeats goes instead
+/// ([`parallel_bound`]); with none it stays free. Returns whether any row moved.
 fn bound_unmet(m: &[f64], base: &[f64], terms: &[Terms], x: &[f64], free: &[usize], state: &mut [State]) -> bool {
     let n = terms.len();
     let mut changed = false;
@@ -645,12 +744,36 @@ fn bound_unmet(m: &[f64], base: &[f64], terms: &[Terms], x: &[f64], free: &[usiz
             continue;
         }
         let to = if w < 0.0 { t.hi } else { t.lo };
-        if to.is_finite()
-            && let Some(s) = state.get_mut(i)
-        {
+        let (row, to) = if to.is_finite() {
+            (i, to)
+        } else if let Some(other) = parallel_bound(m, terms, free, (i, w)) {
+            other
+        } else {
+            continue;
+        };
+        if let Some(s) = state.get_mut(row) {
             *s = State::Bound(to);
             changed = true;
         }
     }
     changed
+}
+
+/// The free row that a dependent equality row `i`, left at `w`, all but repeats, and the bound it goes to: the one it
+/// pushes towards once the equality is met in its stead. `None` where no such row has a bound that way.
+///
+/// The solve keeps one row of such a set and drops the rest, and kept the bounded one: a 0.6 kg arm geared to 65 kg, its
+/// stop 0.4 rad off but free since the last substep, was put on that stop with its gear left unmet by 95 rad/s, into
+/// springs that held 69 MJ there (decisions §865).
+fn parallel_bound(m: &[f64], terms: &[Terms], free: &[usize], (i, w): (usize, f64)) -> Option<(usize, f64)> {
+    let n = terms.len();
+    let size = at(m, n, i, i);
+    free.iter().filter(|&&k| k != i).find_map(|&k| {
+        let (across, other) = (at(m, n, i, k), at(m, n, k, k));
+        let t = terms.get(k)?;
+        // Met by the equality, the row is left at `−w` along what they share.
+        let to = if w * across > 0.0 { t.hi } else { t.lo };
+        let repeats = across * across > REPEATS * size * other;
+        (repeats && to.is_finite()).then_some((k, to))
+    })
 }

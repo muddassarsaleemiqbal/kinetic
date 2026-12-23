@@ -15,7 +15,8 @@
 //!   resistance, Reece's `P_max` held as an impulse bound, `terrain.md` §6.2, as a joint's dry friction is).
 //! - **Unilateral**: `λ ≥ 0`, `J v ≥ −gap / h` (a speculative contact: Catto, "Solver2D", 2024), an overlap pushed out
 //!   while biased at no more than the contacts' `MAX_PUSH`.
-//! - **Compliant**: an implicit spring-damper, its force read at the substep's end, `F = −k C₁ − c u₁`, as a soft
+//! - **Compliant**: an implicit spring-damper, its force read at the substep's end, `F = −k C₁ − c u₁` (its damper by the
+//!   mean rate where it moves the positions), as a soft
 //!   constraint (constraint force mixing and error reduction: Erleben, "Stable, robust and versatile multibody dynamics
 //!   animation", PhD thesis, Copenhagen 2005, chapter 6; Catto, "Soft constraints", GDC 2011), and its position moved
 //!   as the free motion moves the bodies under a steady force, by the mean of the start and end rates,
@@ -45,6 +46,8 @@
 //! beyond `h J v`, which is what moves the positions (a body held still under gravity reads still), and `J v` alone
 //! while relaxing, the velocity kept.
 
+mod spring;
+
 use crate::Scene;
 use crate::block::Terms;
 use crate::lone::STILL;
@@ -52,8 +55,10 @@ use crate::part::Part;
 use crate::rows::{Kind, NO_FAST, Owner, Row, Side};
 use crate::solve::MAX_PUSH;
 use crate::view::View;
-use kn_articulation::{ExternalKind, ExternalSide, JointPlace, JointPos};
+use kn_articulation::{ExternalKind, ExternalSide, JointPlace, JointPos, Parent};
 use kn_body::Pose;
+pub(crate) use spring::{STIFF, is_stiff};
+use spring::{averaged, damped_at, moved_on, ringing, spring_force};
 
 impl Scene<'_> {
     /// External row `ei`'s row, its kept impulse rescaled to this substep.
@@ -80,6 +85,9 @@ impl Scene<'_> {
                 was: 0.0,
                 curve: 0.0,
                 end: None,
+                spring: None,
+                gives: 0.0,
+                turns: false,
                 saturated,
                 mean: e.mean,
                 whole,
@@ -195,8 +203,14 @@ impl Scene<'_> {
     /// the coupling's impulse is held, so the free motion pushed the shaft into the stop with the coupling's whole load
     /// and nothing against it, and the solve's correction of that push moved the shaft by its free motion's curvature
     /// the other way (`h (q̇ − q̇_free)`, `Tree::integrate_positions`): 0.47 rad off the stop in one step on a 27:1 pair,
-    /// where only the coupling's projection put it back, into the stop. A spring, a crush zone and a row held at its cap
-    /// are not held: their impulses are split between the passes by their integration (`external_terms`).
+    /// where only the coupling's projection put it back, into the stop.
+    ///
+    /// A spring holds its last force too, where it may ([`Scene::carry_externals`]), and its row then solves what has
+    /// changed of it: with a force the same through the substep that comes to the same thing, and the joint is not flung
+    /// about in between. Unheld, a 1.6 kg arm on a spring that beat at 108 radians a step, geared to a slide, was turned
+    /// 1.2 rad by the gear's held push alone in every free motion, and its rows were solved for where that had put it
+    /// (decisions §865). A crush zone and a row held at its cap are not held: their impulses are split between the
+    /// passes by their integration (`external_terms`).
     pub(crate) fn held_external(&self, ei: usize, sides: &[Side; 3], h: f64) -> f64 {
         let Some(e) = self.externals.get(ei) else { return 0.0 };
         if e.lambda_step <= 0.0 || e.saturated || h <= 0.0 || !self.on_coordinates(sides) {
@@ -210,10 +224,59 @@ impl Scene<'_> {
             }
             ExternalKind::OneWay { .. } | ExternalKind::Unilateral { .. } => (0.0, f64::INFINITY),
             ExternalKind::Resist { cap, .. } => (0.0, h * kn_math::det::max(cap, 0.0)),
-            ExternalKind::Compliant { .. } | ExternalKind::Crush { .. } | ExternalKind::Series { .. } => return 0.0,
+            ExternalKind::Compliant { .. } if !e.carried => return 0.0,
+            ExternalKind::Compliant { least, most, .. } => (h * least, h * most),
+            ExternalKind::Crush { .. } | ExternalKind::Series { .. } => return 0.0,
         };
         let held = kn_math::det::clamp(kept, lo, hi);
         if held.is_finite() { held } else { 0.0 }
+    }
+
+    /// Says which compliant rows hold their force through the free motion: those on joints' coordinates whose trees hang
+    /// from the world by a joint and bear on nothing else outside but through joints, whose forces the free motion has.
+    /// A contact's push, a rope's and a row's on a body itself (a tyre's) are not in it. A muscle's held alone drove a
+    /// standing foot into the floor in every free motion, for the floor to push back after, and a walker fell within
+    /// three seconds (decisions §865). One on a joint that a gear turns holds its force wherever its tree stands: the
+    /// gear's push is held, and flung such a joint off alone.
+    pub(crate) fn carry_externals(&mut self) {
+        let soft = |e: &kn_articulation::ExternalEntry| matches!(e.kind, ExternalKind::Compliant { .. });
+        if !self.externals.iter().any(soft) {
+            return;
+        }
+        let geared: std::collections::BTreeSet<usize> =
+            self.couplings.iter().flat_map(|c| c.terms.iter().map(|t| t.0)).collect();
+        let hangs = |t: &kn_articulation::Tree| t.links.first().is_some_and(|l| matches!(l.parent, Parent::World(_)));
+        let mut bears: Vec<bool> = self.trees.iter().map(|t| !hangs(t)).collect();
+        let mut mark = |body: usize| {
+            if let Some(kn_body::Place::Link { tree, .. }) = self.bodies.get(body).map(|b| b.place)
+                && let Some(b) = bears.get_mut(tree)
+            {
+                *b = true;
+            }
+        };
+        for pair in self.contacts.pairs().iter().filter(|p| !self.contacts.points_of(p).is_empty()) {
+            mark(pair.a);
+            mark(pair.b);
+        }
+        for node in self.ropes.iter().flat_map(|r| &r.nodes) {
+            mark(node.body);
+        }
+        for side in self.externals.iter().flat_map(|e| e.sides.iter().flatten()) {
+            if let ExternalSide::Body { body, .. } = *side {
+                mark(body);
+            }
+        }
+        for e in self.externals.iter_mut().filter(|e| soft(e)) {
+            e.carried = e.sides.iter().flatten().all(|s| match *s {
+                ExternalSide::Body { .. } => false,
+                ExternalSide::Dof { joint, .. } => match self.joints.get(joint).map(|j| j.place) {
+                    Some(JointPlace::Tree { tree, .. }) => {
+                        !bears.get(tree).copied().unwrap_or(true) || geared.contains(&joint)
+                    }
+                    _ => false,
+                },
+            });
+        }
     }
 
     /// Whether a row's sides are joints' coordinates alone, on trees that hold forces (at least one): a row whose
@@ -299,8 +362,21 @@ impl Scene<'_> {
                         });
                     }
                     let at_end = base(e.kind) + e.moved;
-                    if let Kind::External { kind, start, was, curve, end, saturated, mean, whole, hold, .. } =
-                        &mut row.kind
+                    if let Kind::External {
+                        kind,
+                        start,
+                        was,
+                        curve,
+                        end,
+                        spring,
+                        gives,
+                        turns,
+                        saturated,
+                        mean,
+                        whole,
+                        hold,
+                        ..
+                    } = &mut row.kind
                     {
                         *end = Some(at_end);
                         let at = At {
@@ -308,11 +384,18 @@ impl Scene<'_> {
                             start: *start,
                             was: *was,
                             curve: *curve,
-                            end: None,
+                            spring: None,
+                            held: if h > 0.0 { row.held / h } else { 0.0 },
+                            gives: *gives,
+                            turns: false,
                             saturated: *saturated,
                             mean: *mean,
                             whole: *whole,
                         };
+                        *spring = spring_force(*kind, at, row.lambda, h, (rate, at_end));
+                        // It goes on at `2 u − u₀` where the positions went at the mean rate `u`; and one whose force is its
+                        // mean may ring in its place too, its force turning about as its rate does.
+                        *turns = *was * (2.0 * rate - *was) < 0.0 || *mean && *start * (*start + h * rate) < 0.0;
                         let v = if h > 0.0 { rate - (row.c - *start) / h } else { rate };
                         *hold = on_coordinates && holds_in_projection(*kind, at, row.lambda, h, v);
                     }
@@ -336,7 +419,7 @@ impl Scene<'_> {
     /// no coordinate to read its travel from: where the loops' and couplings' projection moved its bodies, its end was
     /// read again after it ([`Part::external_moves`]), and the difference goes to its move and, while its tread holds,
     /// to its carcass.
-    pub(crate) fn measure_externals(&mut self, rows: &mut [Vec<Row>]) {
+    pub(crate) fn measure_externals(&mut self, rows: &mut [Vec<Row>], h: f64) {
         for row in rows.iter_mut().flatten() {
             let Owner::External(ei) = row.owner else { continue };
             let Some(travel) = self.coordinate_travel(row) else {
@@ -349,9 +432,15 @@ impl Scene<'_> {
                 }
                 continue;
             };
-            if let (Some(e), Kind::External { start, end, .. }) = (self.externals.get_mut(ei), &mut row.kind) {
+            if let (Some(e), Kind::External { kind, start, curve, end, spring, gives, mean, .. }) =
+                (self.externals.get_mut(ei), &mut row.kind)
+            {
                 let at = *start + travel;
                 e.moved = at - base(e.kind);
+                *curve += end.map_or(0.0, |end| at - end);
+                if let (Some(force), Some(was)) = (spring.as_mut(), *end) {
+                    *force = moved_on(*force, *kind, (*mean, *gives, h), *start, (was, at));
+                }
                 *end = Some(at);
             }
         }
@@ -464,17 +553,17 @@ pub(crate) fn external_terms(kind: ExternalKind, at: At, lambda: f64, h: f64, v:
             if at.mean {
                 return averaged((stiffness, damping), (least, most), at, h, (v, true_rate));
             }
-            if let Some(end) = at.end {
-                // Relaxing, where the move left it: `F = −k C₁ − c J v`, the spring's part known.
+            if let Some(spring) = at.spring {
+                // Relaxing, the move done: `F = −k C₁ − c J v`, the spring's part known.
+                // What stills its ringing reads the rate beside the free motion's curvature: a body at rest under it keeps
+                // the rate `−curve / h`, which the curvature takes back each substep.
+                let within = least < spring && spring < most;
+                let rings = if at.turns && within { ringing(stiffness, at.gives, h) } else { 0.0 };
+                let (spring, damping) = (spring - rings * at.curve / h, damping + rings);
                 if damping > 0.0 {
-                    return Terms {
-                        r: v + stiffness * end / damping,
-                        lo: h * least,
-                        hi: h * most,
-                        soft: 1.0 / (h * damping),
-                    };
+                    return Terms { r: v - spring / damping, lo: h * least, hi: h * most, soft: 1.0 / (h * damping) };
                 }
-                let push = (-h * stiffness * end).clamp(h * least, h * most);
+                let push = (h * spring).clamp(h * least, h * most);
                 return rigid(v, push, push);
             }
             if at.whole {
@@ -488,69 +577,27 @@ pub(crate) fn external_terms(kind: ExternalKind, at: At, lambda: f64, h: f64, v:
             }
             // Biased, moving the positions as the free motion moves them under a steady force, by the mean of the start
             // and end rates (`At`): `C₁ = C₀ + h u`, `u = (u₀ + u₁) / 2` the true rate, and half the substep's impulse
-            // of `F = −k C₁ − c u₁`, the other half the relaxing pass's. So `λ = −(h / 2)(k C₀ − c u₀ + (h k + 2 c) u)`.
-            let s = h * stiffness + 2.0 * damping;
+            // of `F = −k C₁ − c u`, the other half the relaxing pass's, whose damper then reads the rate it leaves. So
+            // `λ = −(h / 2)(k C₀ + (h k + c) u)`, whose work on the row, `F h u`, is never more than its spring gives up,
+            // whatever the stiffness: `ΔE = −(½ k h + c) h u²`. With the damper at `u₁` here too it is `−c h u₁ u`, a gain
+            // where a stiff spring turns the row round within the substep: 1.4 t met at once by 85 radians a step at half
+            // of critical left 3 times its energy in the spring (decisions §865). Where the substep follows the spring the
+            // damper does read `u₁ = 2 u − u₀`, the rate the relaxing pass leaves, so the positions go by the rates kept: a
+            // car let fall on its shock absorbers went 5.9 mm off its own law by the mean rate, and 3.3 by this. Between
+            // the two, `damped_at` says how much of each.
+            let (of_mean, of_start) = damped_at(stiffness, at.gives, h);
+            let s = h * stiffness + of_mean * damping;
+            if s <= 0.0 {
+                return rigid(true_rate, 0.0, 0.0);
+            }
             Terms {
-                r: true_rate + (stiffness * at.start - damping * at.was) / s,
-                lo: 0.5 * h * least,
-                hi: 0.5 * h * most,
+                r: true_rate + (stiffness * at.start + of_start * damping * at.was - at.held) / s,
+                lo: 0.5 * h * (least + at.held),
+                hi: 0.5 * h * (most + at.held),
                 soft: 2.0 / (h * s),
             }
         }
     }
-}
-
-/// A compliant row's terms where its force is the mean over the substep, so its spring takes no energy from what it
-/// moves and gives it none: `λ = h (F̄ − c u)`, `F̄` its force `F(C) = −k C` within its bounds averaged over the path from
-/// `C₀` to `C₁ = C₀ + h u`, the discrete gradient of its energy, `F̄ (C₁ − C₀) = V(C₀) − V(C₁)` (Gonzalez, "Time
-/// integration and discrete Hamiltonian systems", *Journal of Nonlinear Science* 6, 1996). On a spring that stays
-/// within its bounds it is the mean of its ends' forces, Newmark's average acceleration (`β = 1/4`, `γ = 1/2`; Hughes,
-/// *The Finite Element Method*, 1987, §9.1); on one that comes free within the substep, the mean of the ends' would
-/// push it off with up to its force's half over the whole of it, and gain.
-///
-/// The biased pass moves the positions with half the impulse as before, `F̄` taken linear about the rate `rate` it stands
-/// at; the relaxing pass gives the rest over the path the move took.
-fn averaged((k, c): (f64, f64), (least, most): (f64, f64), at: At, h: f64, (v, rate): (f64, f64)) -> Terms {
-    if let Some(end) = at.end {
-        let (force, _) = path_mean((-k * at.start, -k * end), (least, most));
-        if c > 0.0 && at.whole {
-            return Terms { r: v - force / c, lo: h * least, hi: h * most, soft: 1.0 / (h * c) };
-        }
-        if c > 0.0 {
-            return Terms { r: v + at.was - 2.0 * force / c, lo: h * least, hi: h * most, soft: 2.0 / (h * c) };
-        }
-        return Terms { r: v, lo: h * force, hi: h * force, soft: 0.0 };
-    }
-    let (force, share) = path_mean((-k * at.start, -k * (at.start + h * rate)), (least, most));
-    let s = h * k * share + c;
-    // The whole substep's impulse on sides that move by their end rates, whose mean rate that is; else half.
-    let part = if at.whole { 1.0 } else { 0.5 };
-    if s <= 0.0 {
-        return Terms { r: rate, lo: part * h * force, hi: part * h * force, soft: 0.0 };
-    }
-    Terms { r: (c * rate - force) / s, lo: part * h * least, hi: part * h * most, soft: 1.0 / (part * h * s) }
-}
-
-/// The mean of a force held within `least` and `most` as its unheld value goes evenly from `a` to `b`, and that mean's
-/// rate of change with `b`.
-fn path_mean((a, b): (f64, f64), (least, most): (f64, f64)) -> (f64, f64) {
-    let held = |f: f64| kn_math::det::clamp(f, least, most);
-    let (low, high) = if a <= b { (a, b) } else { (b, a) };
-    let span = high - low;
-    if span <= f64::EPSILON * (a.abs() + b.abs()) {
-        let inside = least < a && a < most;
-        return (held(a), if inside { 0.5 } else { 0.0 });
-    }
-    let (from, to) = (held(low), held(high));
-    let mut sum = 0.5 * (from + to) * (kn_math::det::clamp(to, low, high) - kn_math::det::clamp(from, low, high));
-    if from > low {
-        sum += least * (kn_math::det::clamp(least, low, high) - low);
-    }
-    if to < high {
-        sum += most * (high - kn_math::det::clamp(most, low, high));
-    }
-    let mean = sum / span;
-    (mean, kn_math::det::clamp((held(b) - mean) / (b - a), 0.0, 1.0))
 }
 
 /// Whether an external row of kind `kind`, standing `at`, with impulse `lambda` after the biased pass at the velocity
@@ -578,7 +625,14 @@ pub(crate) struct At {
     pub(crate) start: f64,
     pub(crate) was: f64,
     pub(crate) curve: f64,
-    pub(crate) end: Option<f64>,
+    /// A compliant row's spring's force as the biased pass took it (`external/spring.rs`), once it has moved the positions.
+    pub(crate) spring: Option<f64>,
+    /// The force a compliant row held through the free motion (`Scene::held_external`).
+    pub(crate) held: f64,
+    /// How fast an impulse along it alone sets its sides going (`Kind::External`).
+    pub(crate) gives: f64,
+    /// Whether its rate turned round within the substep's move (`Kind::External`).
+    pub(crate) turns: bool,
     pub(crate) saturated: bool,
     /// Whether a compliant row's force is its mean over the substep (`averaged`).
     pub(crate) mean: bool,
@@ -652,7 +706,7 @@ impl Part<'_> {
     /// what each has moved and turned since. A row on a body that stands still then reads where it stands: summed from
     /// the free motion, the solve and the projection, each to first order in its own turn, a loop's row read 2 µm a
     /// substep that its body never moved. A row with a joint's side adds what each body moved in the projection.
-    pub(crate) fn external_moves(&mut self, rows: &mut [Row], before: &[(usize, [Option<Pose>; 3])]) {
+    pub(crate) fn external_moves(&mut self, rows: &mut [Row], before: &[(usize, [Option<Pose>; 3])], h: f64) {
         for (i, poses) in before {
             let Some(row) = rows.get_mut(*i) else { continue };
             let (mut shift, mut taken) = (0.0, false);
@@ -681,11 +735,14 @@ impl Part<'_> {
                     shift += along(j, was, l.pose);
                 }
             }
-            if let Kind::External { start, end: Some(end), curve, .. } = &mut row.kind
+            if let Kind::External { kind, start, end: Some(end), curve, spring, gives, mean, .. } = &mut row.kind
                 && taken
             {
                 if whole {
                     shift = *start + travel - *end;
+                }
+                if let Some(force) = spring.as_mut() {
+                    *force = moved_on(*force, *kind, (*mean, *gives, h), *start, (*end, *end + shift));
                 }
                 *end += shift;
                 *curve += shift;
