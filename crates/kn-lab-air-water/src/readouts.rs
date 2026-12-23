@@ -206,13 +206,14 @@ fn beach(rig: &Beach) -> (String, Vec<Line>) {
     let title = "Bench 3, a 1 in 20 beach in a 12 m/s wind (Enter: the tide out, and in)".to_owned();
     let surf = rig.surf();
     let [open, most] = surf.height;
-    let out = surf.crates.map(|x| format!("{x:.0}")).join(", ");
+    let [out, gone] = [surf.crates, surf.gone].map(|places| places.map(|m| format!("{m:.0}")).join(", "));
     (
         title,
         vec![
             plain(format!("waves {open:.2} m offshore, {most:.2} m at most on the beach")),
             plain(format!("break where it is {:.2} m deep, pile the water {:.2} m up", surf.breaking, surf.setup)),
-            plain(format!("crates {out} m past the waterline")),
+            plain(format!("the water runs along the beach at up to {:.2} m/s", surf.along)),
+            plain(format!("crates {out} m past the waterline, {gone} m along")),
         ],
     )
 }

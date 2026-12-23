@@ -17,10 +17,12 @@
 mod band;
 mod frame;
 mod shoal;
+mod shore;
 
 pub use band::{Band, Frame, Wave};
 pub use frame::{OceanFrame, Surface};
 pub use shoal::Mean;
+pub use shore::{Bed, Fan};
 
 use kn_math::Complex;
 use kn_units::{Meters, Seconds};

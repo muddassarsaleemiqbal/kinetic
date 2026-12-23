@@ -28961,6 +28961,29 @@ without them, the flutter speed of the section below moves by 0.1 %.
 Left free it shivers at 20 m/s and breaks the wing off at 35; lead ahead of its hinge puts that off to 45; a taut cable, 40 N·m a radian, holds it and
 the wing at 60. A balanced aileron that is free still flutters in the end in Theodorsen's equations too, which is why real ones have both.
 
+## 869. Waves turn to face the shore, and drive a current along it (`kn-water-surface` `ocean/shore.rs`, `kn-stress` `air_water/beach.rs`; plan 1.20, `air-water-hydro.md` §1.2) (2026-12-23)
+
+**Context.** §665 left waves running up a beach the way they ran at sea, however slantwise, and their water went straight up it. So nothing adrift ever went
+along a beach, which is most of what the sea does with it.
+
+**Decision.** A point is given its bed (`Bed`): the depth, and the way the ground rises over a wave's length or so. Snell's law for straight contours turns
+the waves there and takes `√(cos θ₀ / cos θ)` off their height, whichever way they run. A band is turned as nine waves of equal energy fanned out as wide as
+the sea's spread, not as one: one wave along the shore would leave no sea at all, where a real one still sends half of itself in. The set-up and the breaking
+depth go by what energy is left. The breakers drive a current along the shore: Komar's (1979) half way across the surf, which needs neither the bed's slope nor
+its roughness, spread over it by Longuet-Higgins's profile (1970) with mixing 0.2, which is chosen.
+
+**Not done.** *Turning the pattern itself.* The two patches are periodic, so what is drawn keeps its crests' lie and spacing; the heights, the slopes, the water's
+run and the current are the turned sea's. Real crests that wrap round a headland need the arrival times solved over the coast, once there is a coast.
+*Undertow*: the surface goes in, and nothing yet asks what the water under it does.
+
+**Checked.** A wave 40° off in deep water, by hand from the *Shore Protection Manual*'s table: 19.95° and 0.9028 of its height. A 1.26 m swell 10 s long,
+30° off, solved apart from the code: breaks 2.045 m deep and drives 0.545 m/s; the code gives that within 0.5 %. From the other side it is the mirror
+image, straight in there is none, and out deep a sea along the shore is just as it was.
+
+**To watch:** the air-water lab's beach (bench 3) has its sea 30° off: the crates go ashore and 50 m along it in a minute and a half.
+
+**Left.** The bed's rise is the caller's to give: `WaterQuery::rises`. The two beaches give theirs; a level or unknown bed has the sea as §665 left it.
+
 ## 1049. What the Woschni exponent is worth, measured (follows §1046)
 
 **What I did.** §1046 left one number open: our wall heat uses Woschni's coefficient with a temperature exponent of

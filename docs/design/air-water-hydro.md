@@ -82,8 +82,10 @@ desync floating boats from the drawn surface. Kinetic solves this with a **two-b
   *As built (`decisions.md` §665):* `OceanFrame::over(x, z, depth)`, which `sample_water` reads. Each band shoals as its
   energy wave (`√(c_g₀ / c_g)`, slopes by `k` and sideways motions by `coth kh` besides), the sea is held to `0.78 d`, the
   mean level rises shoreward of the breaking depth (Longuet-Higgins and Stewart 1964), the breaking share is Battjes and
-  Janssen's (1978, `WaterSample::broken`) and its rollers drift the surface ahead (Svendsen 1984). The crests keep their
-  spacing and heading: the patch is periodic.
+  Janssen's (1978, `WaterSample::broken`) and its rollers drift the surface ahead (Svendsen 1984). Over a `Bed`
+  whose rise is known (§869) the sea turns to the shore by Snell's law, which spreads its crests out, and drives a current
+  along it by Komar's constant (1979) and Longuet-Higgins's profile (1970). The drawn crests keep their spacing and
+  heading: the patch is periodic.
 - **Tides & regional currents (plan §17.6a):**
   - Astronomical tide adds a deterministic harmonic sea-level offset
     $y_{\text{tide}}(t) = A_{M2} \cos(\omega_{M2} t + \phi_{M2}) + A_{S2} \cos(\omega_{S2} t + \phi_{S2})$

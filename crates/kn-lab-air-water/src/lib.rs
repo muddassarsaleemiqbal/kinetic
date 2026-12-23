@@ -18,7 +18,7 @@
 //!   And a light aeroplane in cloud, whose pilot flies by gyroscope instruments: its vacuum pump sound,
 //!   then (`Enter`) dead for eleven minutes, the horizon leaning and the pilot trusting it, then the same with the pilot on the turn needle.
 //! - **Bench 3, the towing tank** (`3`): a barge's tilt test (`Enter` moves the weight), a hull on the tow line
-//!   (`Enter` the next speed), a planing boat (`Enter` head waves) a boat rocked by another's wake (`Enter` again), and a beach the sea breaks on with crates adrift in
+//!   (`Enter` the next speed), a planing boat (`Enter` head waves) a boat rocked by another's wake (`Enter` again), and a beach a slanting sea breaks on and runs along, with crates adrift in
 //!   its surf (`Enter` drops the tide and brings it back), a boat the tide leaves on the sand (`Enter` turns the tide), one hauled out on a
 //!   slip (`Enter` lets her down, hauls her out), the planing boat on hydrofoils (`Enter` the carriage's next speed), and the same boat on a stern
 //!   drive (`Enter` trims its leg out, too far, then a boulder, then thrown into gear at full revs).

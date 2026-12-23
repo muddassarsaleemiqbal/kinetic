@@ -7,6 +7,7 @@ pub use motion::Frame;
 use kn_math::Complex;
 use kn_units::{Meters, RadiansPerMeter, RadiansPerSecond, Seconds};
 
+use super::shore::{Fan, fan};
 use super::{Mean, evolve};
 use crate::dispersion::{frequency, group_speed};
 use crate::spectrum::{SeaState, spreading};
@@ -26,6 +27,8 @@ pub struct Band {
     depth: Option<f64>,
     /// The way the sea runs, along x and z.
     heading: [f64; 2],
+    /// The ways its energy runs, in equal shares.
+    fan: Fan,
 }
 
 /// One bin's wave as the renderer's graphics card takes it ([`Band::waves`]).
@@ -87,6 +90,7 @@ impl Band {
             power: Vec::new(),
             depth: water,
             heading,
+            fan: fan(sea.heading.value(), sea.spreading),
         };
         let mut bin = 0_u64;
         for j in 0..n {
@@ -127,6 +131,7 @@ impl Band {
             power: (0..cells * cells).map(|b| if b == bin { 2.0 * h0.norm_sqr() } else { 0.0 }).collect(),
             depth,
             heading: [-1.0, 0.0],
+            fan: [[-1.0, 0.0]; super::shore::RAYS],
         }
     }
 
@@ -155,7 +160,7 @@ impl Band {
         let slow: f64 = self.power.iter().zip(&self.omega).filter(|(_, w)| **w > 0.0).map(|(p, w)| p / w).sum();
         let variance = self.expected_variance();
         let omega = if slow > 0.0 { variance / slow } else { 0.0 };
-        Mean { omega, variance, heading: self.heading, depth: self.depth }
+        Mean { omega, variance, heading: self.heading, fan: self.fan, depth: self.depth }
     }
 
     /// Scales every amplitude (and the expected variance by its square).

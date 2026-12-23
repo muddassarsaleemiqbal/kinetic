@@ -6,6 +6,7 @@ use kn_math::DVec3;
 use kn_units::Meters;
 
 use super::shoal::{Local, Shoaled, shoaled};
+use super::shore::{Bed, turn};
 use super::{Frame, Mean};
 
 /// Half the span of the central differences that give the surface's slope, m: half the chop band's cell.
@@ -20,7 +21,7 @@ pub struct OceanFrame {
     pub bands: [Frame; 2],
     /// Each band's mean wave, which its shoaling goes by.
     pub means: [Mean; 2],
-    /// The still water's depth where the sea starts to break as it runs in, m.
+    /// The still water's depth where the sea starts to break as it runs straight in, m.
     pub breaking: f64,
 }
 
@@ -44,30 +45,37 @@ impl OceanFrame {
         self.surface_in(&Shoaled::OPEN, (x, z))
     }
 
-    /// The surface over world point `(x, z)` where the still water is `depth` deep: the waves shoaled, broken and their
-    /// water piled up as they are there ([`super::shoal`]). Less than no depth is the beach above the still water, which
-    /// the set-up may yet cover.
+    /// The surface over world point `(x, z)` over `bed`, a depth or a [`Bed`]: the waves shoaled, turned to the shore, broken
+    /// and their water piled up as they are there ([`super::shoal`], [`super::shore`]). Less than no depth is the beach above
+    /// the still water, which the set-up may yet cover.
     #[must_use]
-    pub fn over(&self, x: f64, z: f64, depth: Meters) -> Surface {
-        self.surface_in(&self.shoaled(depth), (x, z))
+    pub fn over(&self, x: f64, z: f64, bed: impl Into<Bed>) -> Surface {
+        self.surface_in(&self.shoaled(&bed.into()), (x, z))
     }
 
-    /// How far the mean level stands over the still water's where that is `depth` deep.
+    /// How far the mean level stands over the still water's over `bed`.
     #[must_use]
-    pub fn setup(&self, depth: Meters) -> Meters {
-        Meters::new(self.shoaled(depth).setup)
+    pub fn setup(&self, bed: impl Into<Bed>) -> Meters {
+        Meters::new(self.shoaled(&bed.into()).setup)
     }
 
-    /// The sea's significant height where the still water is `depth` deep.
+    /// The sea's significant height over `bed`.
     #[must_use]
-    pub fn height(&self, depth: Meters) -> Meters {
-        let local = self.shoaled(depth).bands;
+    pub fn height(&self, bed: impl Into<Bed>) -> Meters {
+        let local = self.shoaled(&bed.into()).bands;
         let variance: f64 = self.means.iter().zip(local).map(|(m, l)| m.variance * l.height * l.height).sum();
         Meters::new(4.0 * kn_math::det::sqrt(variance))
     }
 
-    fn shoaled(&self, depth: Meters) -> Shoaled {
-        shoaled(&self.means, self.breaking, depth.value())
+    /// How the water at the surface over `bed` runs on the whole, its waves apart: the breakers' rollers and the current they
+    /// drive along the shore, m/s.
+    #[must_use]
+    pub fn drift(&self, bed: impl Into<Bed>) -> DVec3 {
+        self.shoaled(&bed.into()).drift
+    }
+
+    fn shoaled(&self, bed: &Bed) -> Shoaled {
+        shoaled(&self.means, self.breaking, bed)
     }
 
     /// Where the water over `(x, z)` started from.
@@ -83,7 +91,13 @@ impl OceanFrame {
     fn surface_in(&self, sea: &Shoaled, at: (f64, f64)) -> Surface {
         let origin = self.origin(sea, at);
         let [height, rise, lift] = self.read(sea, |l| l.height, origin, |f| [&f.height, &f.rise, &f.lift]);
-        let [ux, uz] = self.read(sea, |l| l.tilt, origin, |f| [&f.flow[0], &f.flow[1]]);
+        let mut flow = [0.0; 2];
+        for (band, local) in self.bands.iter().zip(&sea.bands) {
+            let cells = Cells::locate(band, origin);
+            let along = band.flow.each_ref().map(|field| cells.blend(field) * local.tilt);
+            flow.iter_mut().zip(turn(along, local.by)).for_each(|(sum, v)| *sum += v);
+        }
+        let [ux, uz] = flow;
         let velocity = DVec3::new(ux, rise, uz) + sea.drift;
         Surface { height: height + sea.setup, velocity, lift, broken: sea.broken }
     }
@@ -95,20 +109,24 @@ impl OceanFrame {
         self.normal_in(&Shoaled::OPEN, (x, z))
     }
 
-    /// [`OceanFrame::normal`] where the still water is `depth` deep.
+    /// [`OceanFrame::normal`] over `bed`.
     #[must_use]
-    pub fn normal_over(&self, x: f64, z: f64, depth: Meters) -> DVec3 {
-        self.normal_in(&self.shoaled(depth), (x, z))
+    pub fn normal_over(&self, x: f64, z: f64, bed: impl Into<Bed>) -> DVec3 {
+        self.normal_in(&self.shoaled(&bed.into()), (x, z))
     }
 
     fn normal_in(&self, sea: &Shoaled, (x, z): (f64, f64)) -> DVec3 {
-        let h = |dx: f64, dz: f64| {
-            let [height] = self.read(sea, |l| l.steep, self.origin(sea, (x + dx, z + dz)), |f| [&f.height]);
-            height
-        };
-        let span = 2.0 * SLOPE_STEP;
-        let sx = (h(SLOPE_STEP, 0.0) - h(-SLOPE_STEP, 0.0)) / span;
-        let sz = (h(0.0, SLOPE_STEP) - h(0.0, -SLOPE_STEP)) / span;
+        let ends = |dx: f64, dz: f64| [1.0, -1.0].map(|way| self.origin(sea, (x + way * dx, z + way * dz)));
+        let (across, along) = (ends(SLOPE_STEP, 0.0), ends(0.0, SLOPE_STEP));
+        let mut slope = [0.0; 2];
+        for (band, local) in self.bands.iter().zip(&sea.bands) {
+            let fall = |[ahead, behind]: [(f64, f64); 2]| {
+                let height = |at| Cells::locate(band, at).blend(&band.height);
+                (height(ahead) - height(behind)) * local.steep / (2.0 * SLOPE_STEP)
+            };
+            slope.iter_mut().zip(turn([fall(across), fall(along)], local.by)).for_each(|(sum, v)| *sum += v);
+        }
+        let [sx, sz] = slope;
         DVec3::new(-sx, 1.0, -sz).normalize_or(DVec3::Y)
     }
 

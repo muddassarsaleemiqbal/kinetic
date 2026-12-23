@@ -1,5 +1,6 @@
-//! A beach in a blow (`air-water-hydro.md` §1.2): a 1 m sea running in up a 1 in 20 beach, rising as it shoals, breaking a
-//! metre and a half deep and piling the water up at the waterline, with crates adrift in it for the surf to bring ashore.
+//! A beach in a blow (`air-water-hydro.md` §1.2): a 1 m sea running in up a 1 in 20 beach, 30° off it, turning
+//! to face it and rising as it shoals, breaking a metre and a half deep and piling the water up at the waterline, with crates
+//! adrift in it for the surf to bring ashore and carry along the beach.
 //! `act` drops the tide and brings it back.
 
 use kn_couple_air_water::{HullBody, Swell};
@@ -9,7 +10,7 @@ use kn_physics::{BodyDesc, BodyId, Material, Pose, Settings, Shape, World};
 use kn_units::{
     CubicMeters, KilogramsPerCubicMeter, Meters, MetersPerSecond, MetersPerSecondSquared, Radians, Seconds,
 };
-use kn_water_surface::{SeaState, Surface};
+use kn_water_surface::{Bed, SeaState, Surface};
 
 use super::boat::{GRAVITY, SEA, water};
 use super::crew::Sea;
@@ -18,11 +19,14 @@ use super::fleet::PER_FRAME;
 /// The beach's slope, the still waterline at x 0 and the land ahead, and how far it reaches out and up, m.
 const SLOPE: f64 = 0.05;
 const REACH: [f64; 2] = [-120.0, 40.0];
+/// How broad the beach is, m, and how far off straight in the sea comes, from x toward z, rad.
+const BROAD: f64 = 240.0;
+const SLANT: f64 = core::f64::consts::FRAC_PI_6;
 /// The crates' size, m, and density, kg/m³.
 const CRATE: DVec3 = DVec3::new(1.2, 0.8, 1.0);
 const LADEN: f64 = 400.0;
 /// Where they are cast adrift, m.
-const ADRIFT: [(f64, f64); 3] = [(-36.0, -4.0), (-34.0, 0.0), (-38.0, 4.0)];
+const ADRIFT: [(f64, f64); 3] = [(-30.0, -24.0), (-28.0, -20.0), (-32.0, -16.0)];
 /// How far the tide drops, m, and how fast it is shown to, m/s.
 const EBB: (f64, f64) = (0.8, 0.05);
 
@@ -42,18 +46,23 @@ struct Shore {
 }
 
 impl Shore {
+    /// The bed at `x`.
+    fn bed(&self, x: f64) -> Bed {
+        Bed { depth: Meters::new(self.level.0 - Beach::ground(x)), rises: [SLOPE, 0.0] }
+    }
+
     /// The sea over `(x, z)` as the beach has made it.
     fn over(&self, x: f64, z: f64) -> Surface {
-        self.sea.frame.over(x, z, Meters::new(self.level.0 - Beach::ground(x)))
+        self.sea.frame.over(x, z, self.bed(x))
     }
 
     /// The water's height at `(x, z)`, m, as it is where the beach is as high as at `middle`: under the sand where that is
     /// dry. A crate's is read by its own middle, for the set-up's slope is held up by the breaking waves' thrust on the
     /// water and is no push on what floats in it.
     fn water(&self, x: f64, z: f64, middle: f64) -> f64 {
-        let depth = Meters::new(self.level.0 - Beach::ground(middle));
-        let wet = depth.value() + self.sea.frame.setup(depth).value() > 0.0;
-        if wet { self.level.0 + self.sea.frame.over(x, z, depth).height } else { Beach::ground(middle) - 1.0 }
+        let bed = self.bed(middle);
+        let wet = bed.depth.value() + self.sea.frame.setup(bed).value() > 0.0;
+        if wet { self.level.0 + self.sea.frame.over(x, z, bed).height } else { Beach::ground(middle) - 1.0 }
     }
 }
 
@@ -66,8 +75,12 @@ pub struct Surf {
     pub breaking: f64,
     /// How far the mean water stands over the still water at the waterline, m.
     pub setup: f64,
+    /// How fast the water runs along the beach where that is fastest, m/s.
+    pub along: f64,
     /// How far each crate is from the still waterline, m: less than nothing is still out.
     pub crates: [f64; 3],
+    /// How far each has gone along the beach, m.
+    pub gone: [f64; 3],
 }
 
 impl Default for Beach {
@@ -85,14 +98,14 @@ impl Beach {
         let long = (REACH[1] - REACH[0]) * det::hypot(1.0, SLOPE);
         let middle = 0.5 * (REACH[0] + REACH[1]);
         let at = DVec3::new(middle, SLOPE * middle, 0.0) - turn * DVec3::Y;
-        let slab = Shape::cuboid(DVec3::new(long, 2.0, 60.0));
+        let slab = Shape::cuboid(DVec3::new(long, 2.0, BROAD));
         let _ = world.add_body(&BodyDesc::fixed(slab, Material::CONCRETE, Pose::new(at, turn)));
         let state = SeaState {
             wind: MetersPerSecond::new(wind),
             fetch: Meters::new(30_000.0),
             peakedness: 3.3,
             spreading: 8.0,
-            heading: Radians::new(0.0),
+            heading: Radians::new(SLANT),
         };
         let floating = CubicMeters::new(LADEN * CRATE.x * CRATE.y * CRATE.z / SEA);
         let fluid = (KilogramsPerCubicMeter::new(SEA), MetersPerSecondSquared::new(GRAVITY));
@@ -163,19 +176,26 @@ impl Beach {
     /// What the surf is doing.
     #[must_use]
     pub fn surf(&self) -> Surf {
-        let frame = &self.shore.sea.frame;
-        let height = |depth: f64| frame.height(Meters::new(depth)).value();
-        let highest = (0..60_u32).map(|i| height(0.1 * f64::from(i))).fold(0.0, det::max);
-        let line = self.shore.level.0 / SLOPE;
-        let mut crates = [f64::NAN; 3];
-        for (slot, id) in crates.iter_mut().zip(self.crates()) {
-            *slot = self.world.pose(id).map_or(f64::NAN, |p| p.position.x - line);
+        let (shore, frame) = (&self.shore, &self.shore.sea.frame);
+        let line = shore.level.0 / SLOPE;
+        // The bed every 0.1 m of depth down to 6 m.
+        let down = || (0..60_u32).map(|i| shore.bed(line - 0.1 / SLOPE * f64::from(i)));
+        let (mut crates, mut gone) = ([f64::NAN; 3], [f64::NAN; 3]);
+        for ((out, gone), (id, (_, from))) in crates.iter_mut().zip(&mut gone).zip(self.crates().zip(ADRIFT)) {
+            if let Some(p) = self.world.pose(id).map(|p| p.position) {
+                (*out, *gone) = (p.x - line, p.z - from);
+            }
         }
         Surf {
-            height: [self.shore.sea.significant_height().value(), highest],
+            height: [
+                shore.sea.significant_height().value(),
+                down().map(|bed| frame.height(bed).value()).fold(0.0, det::max),
+            ],
             breaking: frame.breaking,
-            setup: frame.setup(Meters::new(0.0)).value(),
+            setup: frame.setup(shore.bed(line)).value(),
+            along: down().map(|bed| frame.drift(bed).z).fold(0.0, det::max),
             crates,
+            gone,
         }
     }
 }
@@ -184,9 +204,9 @@ impl Beach {
 mod tests {
     use super::{ADRIFT, Beach};
 
-    /// Crates adrift 35 m out, just outside the break, go in with the water: a minute and a half on each is over 10 m nearer the shore,
-    /// where every wave has broken, and within 7 m of a cork let go beside it, which goes just as the surface does. On a calm day they
-    /// lie where they were.
+    /// Crates adrift 30 m out, just outside the break, go in with the water: a minute and a half on each is over 10 m nearer the
+    /// shore, where every wave has broken, and within 7 m as near as a cork let go beside it, which goes just as the surface does.
+    /// The slanting sea has carried both over 30 m along the beach. On a calm day they lie where they were.
     #[test]
     fn the_surf_brings_crates_in() {
         let mut calm = Beach::new(0.0);
@@ -212,6 +232,8 @@ mod tests {
         let [open, most] = surf.height;
         assert!((1.2..1.7).contains(&surf.breaking) && most < open * 1.05 && surf.setup > 0.2);
         assert!(surf.crates.iter().zip(ADRIFT).all(|(x, (from, _))| x - from > 10.0 && *x < 0.0), "{surf:?}");
+        let went = corks.iter().zip(ADRIFT).map(|((_, z), (_, from))| z - from).chain(surf.gone);
+        assert!(went.into_iter().all(|z| (30.0..80.0).contains(&z)) && (0.5..0.9).contains(&surf.along));
         assert!(surf.crates.iter().zip(corks).all(|(x, (cork, _))| (x - cork).abs() < 7.0), "{surf:?} {corks:?}");
     }
 }

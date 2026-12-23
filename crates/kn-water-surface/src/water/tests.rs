@@ -75,7 +75,12 @@ fn the_query_merges_water_by_precedence() {
         rivers: &rivers,
     };
     let ask = |x: f64, z: f64, ground: f64, puddle: f64| {
-        let q = WaterQuery { pos: DVec3::new(x, 0.0, z), ground_y: Meters::new(ground), puddle: Meters::new(puddle) };
+        let q = WaterQuery {
+            pos: DVec3::new(x, 0.0, z),
+            ground_y: Meters::new(ground),
+            rises: [0.0; 2],
+            puddle: Meters::new(puddle),
+        };
         sample_water(&water, &q, Seconds::new(0.0))
     };
     let l = ask(20.0, 80.0, 8.0, 0.0);
@@ -113,7 +118,12 @@ fn the_tide_streams_through_a_harbours_mouth() {
         rivers: &[],
     };
     let at = |x: f64, z: f64, share: f64| {
-        let q = WaterQuery { pos: DVec3::new(x, 0.0, z), ground_y: Meters::new(-8.0), puddle: Meters::ZERO };
+        let q = WaterQuery {
+            pos: DVec3::new(x, 0.0, z),
+            ground_y: Meters::new(-8.0),
+            rises: [0.0; 2],
+            puddle: Meters::ZERO,
+        };
         sample_water(&water, &q, Seconds::new(share * M2_PERIOD)).velocity
     };
     let (flood, ebb) = (at(0.0, 0.0, 0.75), at(0.0, 50.0, 0.25));

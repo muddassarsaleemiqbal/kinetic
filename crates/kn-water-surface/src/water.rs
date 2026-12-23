@@ -16,7 +16,7 @@ pub use tide::Tide;
 use kn_math::DVec3;
 use kn_units::{KilogramsPerCubicMeter, Meters, Seconds};
 
-use crate::ocean::{OceanFrame, Surface};
+use crate::ocean::{Bed, OceanFrame, Surface};
 
 /// Sea water's density, kg/m³ (§2.3).
 pub const SEA_WATER: f64 = 1025.0;
@@ -64,6 +64,9 @@ pub struct WaterQuery {
     pub pos: DVec3,
     /// Ground or sea-bed elevation under the point.
     pub ground_y: Meters,
+    /// The way the ground rises there, along x and z, over a wave's length or so, which the sea turns to; none where that is
+    /// not known.
+    pub rises: [f64; 2],
     /// The terrain's puddle depth there.
     pub puddle: Meters,
 }
@@ -127,7 +130,7 @@ pub fn sample_water(water: &Water<'_>, query: &WaterQuery, now: Seconds) -> Wate
         return fresh(surface, velocity, WaterKind::River);
     }
     let mean = water.sea_level.value() + water.tide.level(now).value();
-    let still = Meters::new(mean - ground);
+    let still = Bed { depth: Meters::new(mean - ground), rises: query.rises };
     if mean + water.ocean.map_or(0.0, |o| o.setup(still).value()) > ground {
         let calm = Surface { height: 0.0, velocity: DVec3::ZERO, lift: 0.0, broken: 0.0 };
         let wave = water.ocean.map_or(calm, |o| o.over(x, z, still));

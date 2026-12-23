@@ -64,8 +64,12 @@ fn a_storm_raises_the_river_and_floods_its_banks() {
             inlets: &[],
             rivers,
         };
-        let query =
-            WaterQuery { pos: DVec3::new(500.0, ground, z), ground_y: Meters::new(ground), puddle: Meters::new(0.0) };
+        let query = WaterQuery {
+            pos: DVec3::new(500.0, ground, z),
+            ground_y: Meters::new(ground),
+            rises: [0.0; 2],
+            puddle: Meters::new(0.0),
+        };
         sample_water(&water, &query, Seconds::new(0.0))
     };
     let (ford, field) = (ask(&river, 0.0), ask(&river, 20.0));

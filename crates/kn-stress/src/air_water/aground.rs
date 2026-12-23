@@ -15,7 +15,7 @@ use kn_terrain::{Terrain, Weather};
 use kn_terrain_soil::SoilKind;
 use kn_terrain_world::{CellPos, MacroCell, MacroMap, MacroTile, PatchKey, Strata};
 use kn_units::{Meters, MetersPerSecond, Radians, Seconds};
-use kn_water_surface::{SeaState, Tide, Water};
+use kn_water_surface::{Bed, SeaState, Tide, Water};
 
 use super::boat::{Boat, Class, GRAVITY};
 use super::crew::{Scene, Sea};
@@ -150,7 +150,7 @@ impl Aground {
         let over = |p: DVec3| Meters::new(tide + wave(sea.as_ref(), (p.x, p.z), depth));
         let swell = sea.as_ref().filter(|_| depth > 0.0).map_or(Swell::CALM, |sea| {
             Swell::under(&boat.hull, world, sea.wavenumber(), |p| {
-                let here = sea.frame.over(p.x, p.z, Meters::new(depth));
+                let here = sea.frame.over(p.x, p.z, bed(depth));
                 (here.lift, here.velocity)
             })
         });
@@ -211,7 +211,12 @@ impl Aground {
 
 /// How far the sea stands over its still level at `(x, z)` where that is `depth` deep, m.
 fn wave(sea: Option<&Sea>, (x, z): (f64, f64), depth: f64) -> f64 {
-    sea.filter(|_| depth > 0.0).map_or(0.0, |sea| sea.frame.over(x, z, Meters::new(depth)).height)
+    sea.filter(|_| depth > 0.0).map_or(0.0, |sea| sea.frame.over(x, z, bed(depth)).height)
+}
+
+/// The bed of her beach where the still water is `depth` deep.
+const fn bed(depth: f64) -> Bed {
+    Bed { depth: Meters::new(depth), rises: [SLOPE, 0.0] }
 }
 
 /// The strips of her bottom that take the ground, from her keel out to both chines.

@@ -21,8 +21,10 @@
 //!   `0.9 H²` of water on its front, `0.9 H² / T` a second over a layer `H` thick, so the surface drifts by
 //!   `0.9 Q H / T` the way the sea heads.
 //!
-//! The waves do not turn to face the shore, and their crests stay as far apart as at the reference depth: the grid is one
-//! periodic patch. Their slopes and speeds are the crowded ones.
+//! - **Turning, and the current along the shore**: where the bed's rise is known ([`super::shore`]).
+//!
+//! The pattern itself is the reference's: its crests stay as far apart and lie as they did, for the grid is one periodic
+//! patch. Its heights, its slopes and the way its water runs are the crowded and turned ones.
 
 #[cfg(test)]
 mod tests;
@@ -31,6 +33,7 @@ use kn_math::{DVec3, det};
 use kn_units::{Meters, RadiansPerMeter, RadiansPerSecond};
 
 use super::BREAKING;
+use super::shore::{Bed, Fan, Turned, current, turn, turned};
 use crate::dispersion::{group_speed, wavenumber};
 
 /// The set-up's slope over the bed's, `K`.
@@ -49,6 +52,8 @@ pub struct Mean {
     pub variance: f64,
     /// The way it runs, along x and z.
     pub heading: [f64; 2],
+    /// The ways its energy runs, in equal shares.
+    pub fan: Fan,
     /// The depth the band was made for, `None` for deep.
     pub depth: Option<f64>,
 }
@@ -62,11 +67,13 @@ pub(super) struct Local {
     pub steep: f64,
     /// Sideways motions.
     pub tilt: f64,
+    /// The cosine and sine of the angle the waves have turned by toward the shore, from x toward z.
+    pub by: [f64; 2],
 }
 
 impl Local {
     /// The reference's own.
-    pub const SAME: Self = Self { height: 1.0, steep: 1.0, tilt: 1.0 };
+    pub const SAME: Self = Self { height: 1.0, steep: 1.0, tilt: 1.0, by: [1.0, 0.0] };
 }
 
 /// What a depth makes of the sea.
@@ -77,7 +84,7 @@ pub(super) struct Shoaled {
     pub setup: f64,
     /// The share of the waves breaking, 0 to 1.
     pub broken: f64,
-    /// The rollers' drift at the surface, m/s.
+    /// The rollers' drift at the surface and the current along the shore, m/s.
     pub drift: DVec3,
 }
 
@@ -100,7 +107,16 @@ impl Mean {
         };
         let ((k0, c0, t0), (k, c, t)) = (read(self.depth), read(Some(depth)));
         let height = det::sqrt(c0 / c);
-        Local { height, steep: height * k / k0, tilt: height * t / t0 }
+        Local { height, steep: height * k / k0, tilt: height * t / t0, by: [1.0, 0.0] }
+    }
+
+    /// [`Mean::over`] a bed that rises toward `shore`, if any, and what that has made of its fan.
+    fn running_in(&self, depth: f64, shore: Option<[f64; 2]>) -> (Local, Turned) {
+        let l = self.over(depth);
+        let Some(shore) = shore.filter(|_| l.height > 0.0) else { return (l, Turned::NONE) };
+        let turned = turned(&self.fan, shore, l.steep / l.height);
+        let kept = det::sqrt(turned.energy);
+        (Local { height: l.height * kept, steep: l.steep * kept, tilt: l.tilt * kept, by: turned.by }, turned)
     }
 }
 
@@ -152,23 +168,48 @@ pub(super) fn breaking_depth(means: &[Mean; 2]) -> f64 {
     high
 }
 
-/// The sea of `means`, which breaks at `breaking` deep, over still water `depth` deep (less than none up the beach).
-pub(super) fn shoaled(means: &[Mean; 2], breaking: f64, depth: f64) -> Shoaled {
+/// The share a slant takes off the depth a sea of `means` breaks in, and the momentum it brings along the shore as it
+/// does ([`Turned::along`]). In shallow water `h² √h` goes by the energy it brings in, and `sin θ` by `√h`.
+fn slanted(means: &[Mean; 2], breaking: f64, shore: [f64; 2]) -> (f64, f64) {
+    let (mut whole, mut kept, mut along) = (0.0, 0.0, 0.0);
+    for m in means {
+        let (local, turned) = m.running_in(breaking, Some(shore));
+        let energy = m.variance * local.height * local.height;
+        if turned.energy > 0.0 {
+            whole += energy / turned.energy;
+            kept += energy;
+            along += energy / turned.energy * turned.along;
+        }
+    }
+    if kept <= 0.0 {
+        return (0.0, 0.0);
+    }
+    let less = det::pow(kept / whole, 0.4);
+    (less, along / kept * det::sqrt(less))
+}
+
+/// The sea of `means`, which breaks at `breaking` deep where it runs straight in, over `bed`.
+pub(super) fn shoaled(means: &[Mean; 2], breaking: f64, bed: &Bed) -> Shoaled {
+    let (depth, shore) = (bed.depth.value(), bed.ashore());
+    let (less, along) = shore.map_or((1.0, 0.0), |shore| slanted(means, breaking, shore));
+    let breaking = breaking * less;
     let piled = PILE * (breaking - depth) - BREAKING * BREAKING / 16.0 * breaking;
     let setup = if depth < breaking { det::max(piled, 0.0) } else { 0.0 };
     let deep = det::max(depth + setup, 0.0);
     if deep <= LEAST {
-        let none = Local { height: 0.0, steep: 0.0, tilt: 0.0 };
+        let none = Local { height: 0.0, steep: 0.0, tilt: 0.0, by: [1.0, 0.0] };
         return Shoaled { bands: [none; 2], setup, broken: 1.0, drift: DVec3::ZERO };
     }
-    let grown = means.map(|m| m.over(deep));
+    let grown = means.map(|m| m.running_in(deep, shore).0);
     let brought: f64 = means.iter().zip(&grown).map(|(m, l)| m.variance * l.height * l.height).sum();
     let (height, limit) = (4.0 * det::sqrt(brought), BREAKING * deep);
     let kept = if height > limit { limit / height } else { 1.0 };
-    let bands = grown.map(|l| Local { height: l.height * kept, steep: l.steep * kept, tilt: l.tilt * kept });
+    let bands = grown.map(|l| Local { height: l.height * kept, steep: l.steep * kept, tilt: l.tilt * kept, ..l });
     let broken = breaking_share(height / limit);
-    let [swell, chop] = means;
-    let led = if swell.variance >= chop.variance { swell } else { chop };
+    let ([swell, chop], [long, short]) = (means, &bands);
+    let (led, by) = if swell.variance >= chop.variance { (swell, long.by) } else { (chop, short.by) };
     let speed = broken * ROLLER * height * kept * led.omega / core::f64::consts::TAU;
-    Shoaled { bands, setup, broken, drift: DVec3::new(led.heading[0], 0.0, led.heading[1]) * speed }
+    let [x, z] = turn(led.heading, by);
+    let runs = shore.map_or(DVec3::ZERO, |shore| current(deep, (breaking, BREAKING * breaking), along, shore));
+    Shoaled { bands, setup, broken, drift: DVec3::new(x, 0.0, z) * speed + runs }
 }

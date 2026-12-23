@@ -14,7 +14,7 @@ use crate::{Tide, Water, WaterKind, WaterQuery, sample_water};
 fn a_wave_shoals_as_the_tables_say() {
     let omega = 0.8;
     let length = 2.0 * core::f64::consts::PI * crate::dispersion::GRAVITY / (omega * omega);
-    let wave = Mean { omega, variance: 1.0, heading: [1.0, 0.0], depth: None };
+    let wave = Mean { omega, variance: 1.0, heading: [1.0, 0.0], fan: [[1.0, 0.0]; 9], depth: None };
     for (share, height) in [(0.01, 1.435), (0.05, 1.023), (0.1, 0.9327), (0.157, 0.913)] {
         let got = wave.over(share * length).height;
         assert!((got - height).abs() < 1e-3, "{share}: {got} against {height}");
@@ -53,8 +53,12 @@ fn a_storm_sea_breaks_and_piles_up_on_a_beach() {
         rivers: &[],
     };
     let at = |ground: f64| {
-        let query =
-            WaterQuery { pos: DVec3::new(31.0, 0.0, 17.0), ground_y: Meters::new(ground), puddle: Meters::ZERO };
+        let query = WaterQuery {
+            pos: DVec3::new(31.0, 0.0, 17.0),
+            ground_y: Meters::new(ground),
+            rises: [0.0; 2],
+            puddle: Meters::ZERO,
+        };
         sample_water(&water, &query, Seconds::new(20.0))
     };
     let deep = at(-500.0);
