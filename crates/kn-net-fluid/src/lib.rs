@@ -55,7 +55,7 @@ pub use master::Master;
 pub use motor::HydraulicMotor;
 pub use oil::{
     AirInOil, BreakerSpec, BurstValve, Cushion, DividerSpool, HydraulicHammer, Joystick, PilotCheck, PriorityValve,
-    QuickCoupling, Reducer, SpoolCaps, Unloader,
+    QuickCoupling, Reducer, SpoolCaps, SteeringSpec, SteeringUnit, Unloader,
 };
 pub use orifice::Orifice;
 pub use pump::Pump;

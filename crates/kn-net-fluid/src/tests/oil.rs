@@ -17,6 +17,7 @@ use crate::{
 };
 
 mod ends;
+mod steering;
 
 const DT: f64 = 1.0 / 240.0;
 /// Litres a minute, m³/s.

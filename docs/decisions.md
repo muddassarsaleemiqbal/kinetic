@@ -30250,3 +30250,15 @@ And what counts as a packed lip is asked at 1.5 times that pressure, as the tyre
 lip. Asked at the pressure on the flat, where such a rut gives nothing, every rut was one: a tyre bounced on its edge and dug the next hole in landing.
 
 **Effect.** Let down the tractor stands 19 mm deep and pulls 13 % more at 15 % slip.
+
+## 1051. A steering unit that meters oil by the wheel, and steers by hand with the pump dead (`kn_net::fluid::SteeringUnit`) (2026-12-23)
+
+**Decision.** A hydrostatic steering unit is one element of the network on five nodes: its pump, its tank, the two sides of the steering rams, and its load signal.
+- **Its spool** opens as the wheel leads the metering gerotor against the centring springs, so what goes to the rams is what the gerotor lets through: one turn of the wheel is one displacement of oil, whatever the load, but for the gerotor's leak.
+- **With no pressure behind it** the wheel comes to the spool's stop and turns the gerotor itself as a hand pump, at the torque `p V / 2π`.
+- **Its amplifier** passes a fixed share beside the gerotor, open only while the pump feeds it, as loaders' units do: with the engine dead the wheel turns more often for the same way.
+- **Its signal** is the rams' pressure, and a priority valve gives it the load-sensing pump's oil before the arms' bank gets any.
+
+**Effect.** A loader's 4.5 turns from lock to lock; the arms wait while the frames fold.
+
+**Tests.** `kn-net-fluid`'s `tests/oil/steering.rs`.
