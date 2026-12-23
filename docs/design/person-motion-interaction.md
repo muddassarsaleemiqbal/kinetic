@@ -178,6 +178,9 @@ There is **no teleporting through closed doors or walls into seats**:
    While buckled, **two bounded unilateral `ExternalRow` webbing constraints** (lap belt across `Pelvis`, diagonal
    shoulder belt across `Torso`) lock on emergency deceleration ($> 0.45\text{ g}$ per UN ECE R16) with real webbing
    elongation (`~8–12%` at load-limiter force `2–6 kN`) and pretensioner firing if wired to `airbag_module`.
+   As built (decisions §421, §1322): `kn_couple_person::belt`, whose reel pays out and winds in while it is free, locks at
+   the regulation's 0.45 g or at 2 g of webbing, lets out no more than its 25 mm after that, and whose pretensioner pulls
+   100 mm in over 12 ms at 2.5 kN when the airbag's controller fires it (crash sled, damage lab bench 7).
 5. **Exiting:** Unbuckle → open door → pivot out onto step/ladder → step down to ground (never jumping blind if a ladder
    is present, though the player can jump off a low pickup sill!).
 6. **The seated operator is a reduced seated body.** A seat cushion's suspended mass (about 15–30 kg) is lighter than

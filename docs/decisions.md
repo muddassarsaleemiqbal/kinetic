@@ -31058,3 +31058,26 @@ windows open changes its air some twenty times an hour, an estimate out of the m
 minutes of it is foul and not dangerous: 52 ppm, a thirtieth of a per cent of their blood taken and 52 m still in sight. It
 is a shut room's air, or hours of smoke, that hurts somebody, and the bench now shows both ends of that. Neither person is
 drawn.
+
+## 1322. A belt's retractor and its pretensioner (`person-motion-interaction.md` §3.1, step 4) (2026-12-23)
+
+The belt (§421) was two webbing rows with a load limiter, and the module said what it left out: "the retractor's lock above
+0.45 g is taken as locked from the buckle on". So the webbing never paid out, a leaning occupant was held by a belt that a
+real one would let them lean into, and the pretensioner the design asks for was not there at all.
+
+`kn_couple_person::belt::Belt::step`, called before the world's own step, is the reel. Free, it pays out as the occupant
+leans forward and winds in behind them at 0.2 m/s, leaving 10 mm of comfort slack, and the webbing neither pulls nor damps
+while that slack is in it. It locks when the vehicle slows at 0.45 g or when the webbing itself is snatched out at 2 g,
+which are UN ECE R16's own two marks, and after that no more than the 25 mm the regulation allows pays out. The comfort
+slack and the winding speed are estimates; the locking marks and the 25 mm are the regulation's.
+
+`fire` lets the pretensioner go, where one is wired to the airbag module as §3.1 step 4 has it. It pulls 100 mm of webbing
+in over 12 ms and stalls at 2.5 kN, which are the middles of the published tear-down and sled-test figures for belt
+pretensioners, and firing locks the reel as a real one does. Pulling takes the slack out first and then pre-loads the
+webbing: on a leaning occupant it went from 5 mm of slack to none and 760 N in the webbing.
+
+The crash sled (damage lab bench 7) now steps the reel with the cab's own slowing and fires the pretensioner with the bag.
+At 50 km/h and 22 g this changes what the bench shows, and truthfully: the belt alone, with its slack and the 25 mm, lets
+the occupant 0.438 m forward, just brushing the dash, where a belt with no reel at all held them at less; with the bag's
+pretensioner taking 100 mm in they stop at 0.327 m, short of the dash, with a tenth of the head injury. That is what
+pretensioners are for, and the bench's own figures now say so.

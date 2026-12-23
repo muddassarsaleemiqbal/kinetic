@@ -6,7 +6,7 @@ use kn_physics::{BodyDesc, BodyId, JointDesc, JointKind, MassProperties, Materia
 use kn_units::{CubicMeters, KilogramMetersSquared, Kilograms, Seconds};
 
 use crate::airbag::{Airbag, AirbagSpec, CrashSensor, cushion};
-use crate::belt::buckle;
+use crate::belt::{LIMITER, PRETENSION, PULLS, SLIP, buckle};
 
 /// A box body of `size` and mass `m`, moving at `speed` along +x.
 fn body(world: &mut World, size: DVec3, centre: DVec3, m: f64, material: Material, speed: f64) -> BodyId {
@@ -155,4 +155,113 @@ fn an_airbag_catches_who_the_belt_does_not() {
     show("both", &both);
     assert!(caught.hic < 0.4 * bare.hic && caught.peak < 0.6 * bare.peak);
     assert!(!both.struck && both.hic < 300.0);
+}
+
+/// A cab with a belted occupant and nothing else: the cab fixed to the world so that its own motion is whatever the
+/// test gives the occupant, which is what a reel's own tests do on a sled.
+fn reel() -> (World, BodyId, crate::belt::Belt) {
+    let mut world = World::new(Settings::default());
+    // The seat's pan is slick here, so that what holds the occupant back is the belt and nothing else.
+    let slick = Material { friction: 0.0, ..Material::STEEL };
+    let cab = world
+        .add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::new(2.0, 0.3, 1.0)), slick, Pose::at(DVec3::Y * 0.15)))
+        .expect("cab");
+    let m = Layout::standing(Build::REFERENCE).mass().value();
+    let size = DVec3::new(0.35, 0.8, 0.45);
+    let seated = DVec3::new(-0.06, 0.3 + 0.5 * size.y + 0.002, 0.0);
+    let occupant = body(&mut world, size, seated, m, slick, 0.0);
+    let belt = buckle(
+        &mut world,
+        occupant,
+        cab,
+        (seated + DVec3::new(0.1, -0.3, 0.0), seated + DVec3::new(0.1, 0.25, 0.0)),
+        DVec3::X,
+    )
+    .expect("belt");
+    (world, occupant, belt)
+}
+
+/// The reel pays out while they lean forward and holds nothing, and locks the moment the cab slows at the
+/// regulation's 0.45 g, after which the webbing takes the load.
+#[test]
+fn the_reel_pays_out_when_they_lean_and_locks_when_the_cab_brakes() {
+    let (mut world, occupant, mut belt) = reel();
+    let dt = Seconds::new(world.settings().step.value());
+    let lean = |world: &mut World| {
+        let at = world.pose(occupant).expect("o").position;
+        world.apply_force(occupant, DVec3::X * 200.0, at);
+    };
+    for _ in 0..120 {
+        lean(&mut world);
+        belt.step(&mut world, 0.0, dt);
+        world.step();
+    }
+    let leaning = (belt.slack(&world), belt.forces(&world), belt.locked);
+    println!("leaning: slack {:.3?} m, webbing {:.0?} N, locked {}", leaning.0, leaning.1, leaning.2);
+    assert!(!belt.locked && leaning.0.iter().all(|s| *s > 0.0) && leaning.1.iter().all(|f| f.abs() < 1.0));
+    for _ in 0..60 {
+        lean(&mut world);
+        belt.step(&mut world, 1.0 * 9.806_65, dt);
+        world.step();
+    }
+    println!("the occupant leaned out to {:.3} m while the reel paid out", world.pose(occupant).expect("o").position.x);
+    let held = (belt.slack(&world), belt.forces(&world), belt.slipped);
+    println!(
+        "braking: slack {:.3?} m, webbing {:.0?} N, slipped {:.3} m, locked {}",
+        held.0, held.1, held.2, belt.locked
+    );
+    // Locked, the two webbings carry the lean between them, about half each, and the 25 mm the regulation allows has
+    // paid out and no more.
+    assert!(belt.locked && held.1.iter().all(|f| f.abs() > 50.0) && held.2 <= SLIP.value() + 1e-9);
+}
+
+/// Snatched out fast with the cab steady, the webbing's own acceleration locks it, which is the other half of the
+/// regulation's test.
+#[test]
+fn the_webbing_snatched_out_locks_the_reel_with_the_cab_steady() {
+    let (mut world, occupant, mut belt) = reel();
+    let dt = Seconds::new(world.settings().step.value());
+    for k in 0..60 {
+        let at = world.pose(occupant).expect("o").position;
+        world.apply_force(occupant, DVec3::X * 20_000.0 * f64::from(k), at);
+        belt.step(&mut world, 0.0, dt);
+        world.step();
+        if belt.locked {
+            println!("locked after {} steps, {:.3?} m of slack", k, belt.slack(&world));
+            break;
+        }
+    }
+    assert!(belt.locked);
+}
+
+/// The pretensioner pulls the slack a leaning occupant left out of the webbing, in the 12 ms it is given, and stops
+/// where it stalls at its own 2.5 kN.
+#[test]
+fn the_pretensioner_pulls_the_slack_out() {
+    let (mut world, occupant, mut belt) = reel();
+    let dt = Seconds::new(world.settings().step.value());
+    for _ in 0..120 {
+        let at = world.pose(occupant).expect("o").position;
+        world.apply_force(occupant, DVec3::X * 200.0, at);
+        belt.step(&mut world, 0.0, dt);
+        world.step();
+    }
+    let before = belt.slack(&world);
+    belt.fire();
+    for _ in 0..12 {
+        belt.step(&mut world, 0.0, dt);
+        world.step();
+    }
+    let after = belt.slack(&world);
+    println!(
+        "slack {:.3?} m before, {:.3?} after; pulled {:.3} m of its {:.3}, webbing {:.0?} N",
+        before,
+        after,
+        belt.pulled,
+        PULLS.value(),
+        belt.forces(&world)
+    );
+    assert!(belt.fired && belt.pulled > 0.0);
+    assert!(after.iter().zip(before).all(|(now, was)| *now < was + 1e-9));
+    assert!(belt.forces(&world).iter().all(|f| f.abs() <= PRETENSION.value() + LIMITER.value()));
 }

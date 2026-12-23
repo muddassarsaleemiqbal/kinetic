@@ -445,7 +445,7 @@ fn sled_lines(lab: &Lab, sled: &Sled) -> Vec<(String, Color)> {
         format!("Bench 2, a crash sled at {:.0} km/h, {:+.2} s from its stop\n", lab.speed, time - stops),
         PLAIN,
     )];
-    for (Rider { has: (belt, bag), forward, struck, hic, peak, webbing, bag: (over, spent), folded }, who) in
+    for (Rider { has: (belt, bag), forward, struck, hic, peak, webbing, bag: (over, spent), folded, reel }, who) in
         sled.riders().zip(["nearer", "farther"])
     {
         let has = match (belt, bag) {
@@ -461,9 +461,16 @@ fn sled_lines(lab: &Lab, sled: &Sled) -> Vec<(String, Color)> {
             Wheel::Solid => ", column solid".to_owned(),
         };
         let gas = if *spent { format!(", bag fired, {over:.0} kPa") } else { String::new() };
+        let (locked, slipped, fired) = *reel;
+        let webbing_reel = match (belt, locked, fired) {
+            (true, true, true) => format!(", reel locked and {slipped:.0} mm out, pretensioner fired"),
+            (true, true, false) => format!(", reel locked and {slipped:.0} mm out"),
+            (true, false, _) => ", reel still free".to_owned(),
+            (false, _, _) => String::new(),
+        };
         out.push((
             format!(
-                "the {who}, {has}: thrown {:.2} m{hit}, {peak:.0} g, HIC {hic:.0} of 700, webbing {webbing:.1} kN{gas}{column}\n",
+                "the {who}, {has}: thrown {:.2} m{hit}, {peak:.0} g, HIC {hic:.0} of 700, webbing {webbing:.1} kN{webbing_reel}{gas}{column}\n",
                 forward
             ),
             if *hic > 700.0 { RED } else { PLAIN },

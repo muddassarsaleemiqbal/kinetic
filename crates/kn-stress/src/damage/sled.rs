@@ -1,6 +1,9 @@
 //! A crash sled (UN ECE R16's and R94's test): two cabs side by side on rails, driven off and stopped as a car's front stops it against a wall, each with
 //! somebody on its seat. One has a belt and an airbag as asked; the other has nothing.
 //!
+//! Since §1322 the belt runs off its own reel: free before the crash, locked on the cab's 0.45 g, and with the
+//! pretensioner fired by the bag's own controller where there is a bag.
+//!
 //! The stop is a half sine of 100 ms at any speed, as a front that crushes like a spring gives (22 g at 50 km/h). The occupant is one rigid body
 //! (`person-motion-interaction.md` §3.1, step 6), their belt PER-06's ([`belt`](kn_couple_person::belt)), the bag's controller on the cab's own deceleration
 //! ([`airbag`](kn_couple_person::airbag)). What each of them went through is read off their own body.
@@ -74,6 +77,8 @@ pub struct Rider {
     pub hic: f64,
     /// The hardest deceleration, g.
     pub peak: f64,
+    /// The reel: whether it locked, the webbing that paid out after it did, mm, and whether the pretensioner fired.
+    pub reel: (bool, f64, bool),
     /// The belt's most force in either webbing, kN.
     pub webbing: f64,
     /// The bag's pressure now, kPa, and whether it is spent.
@@ -151,13 +156,21 @@ impl Seat {
         x(self.occupant) - x(self.cab) - SEATED.2.x
     }
 
-    /// Before the world's step: its brakes at `slows`, m/s², and its bag.
+    /// Before the world's step: its brakes at `slows`, m/s², its belt's reel and its bag.
     fn stop(&mut self, world: &mut World, slows: f64) {
         let at = world.pose(self.cab).map_or(DVec3::ZERO, |p| p.position);
         world.apply_force(self.cab, DVec3::NEG_X * ((CAB + 3.0 * TRIMS) * slows), at);
         let now = world.velocity(self.cab).map_or(0.0, |v| v.0.x);
         let [was, _] = self.last;
         let dt = Seconds::new(DT);
+        // The reel sees the cab's own slowing, and the pretensioner is wired to the bag's own controller.
+        let firing = self.bag.is_some_and(|(_, sensor)| sensor.fired());
+        if let Some(belt) = &mut self.belt {
+            if firing {
+                belt.fire();
+            }
+            belt.step(world, (was - now) / DT, dt);
+        }
         if let Some((bag, sensor)) = &mut self.bag {
             if sensor.feel((was - now) / DT, dt) {
                 bag.fire();
@@ -189,6 +202,7 @@ impl Seat {
         r.hic = hic15(&self.felt, Seconds::new(DT));
         r.folded = self.column.map_or(0.0, |c| c.folded(world).value());
         r.bag = self.bag.map_or((0.0, false), |(b, _)| (1e-3 * b.over(), b.spent()));
+        r.reel = self.belt.map_or((false, 0.0, false), |b| (b.locked, 1e3 * b.slipped, b.fired));
     }
 }
 
@@ -284,8 +298,10 @@ impl Sled {
 mod tests {
     use super::*;
 
-    /// At 50 km/h, 22 g: whoever has nothing strikes the dash past what a test allows (HIC 700); a belt alone keeps them off it; an airbag alone lets them down on it under
-    /// a quarter of that; and with both they stop short of the dash and are thrown no farther than with the belt.
+    /// At 50 km/h, 22 g: whoever has nothing strikes the dash past what a test allows (HIC 700); a belt alone brings them
+    /// down to a tenth of that head injury, though its reel's own slack and the 25 mm the regulation lets it pay out leave
+    /// them just brushing the dash; an airbag alone lets them down on it under a quarter of bare; and with both, the
+    /// pretensioner firing with the bag takes 100 mm of webbing in, and they stop short of the dash.
     #[test]
     fn a_belt_and_a_bag_at_fifty() {
         let run = |has| {
@@ -302,6 +318,11 @@ mod tests {
         assert!(bare.struck && bare.hic > 700.0);
         assert!(bag.hic < 0.25 * bare.hic && bag.bag.1);
         assert!(!both.struck && both.forward <= belt.forward && both.hic < 300.0);
+        // The reel locks on the cab's own slowing, lets out no more than the 25 mm the regulation allows, and with a bag
+        // wired to it the pretensioner fires with the bag and takes the slack out before the webbing is loaded.
+        println!("belt alone: reel {:?}; with a bag: {:?}", belt.reel, both.reel);
+        assert!(belt.reel.0 && belt.reel.1 <= 25.0 + 1e-9 && !belt.reel.2);
+        assert!(both.reel.0 && both.reel.2 && both.forward <= belt.forward);
     }
 
     /// On a wheel, with no bag: at 30 km/h without a belt, and at 50 with one, whose limiter lets the chest reach it, a column that folds costs well under half the head
