@@ -28726,3 +28726,16 @@ order rather than wandering as a player does. A wandering check belongs with the
   them, and they hold 75 kN pulled: the first try, a kerb on the right, tore the wheel out of the driver's hands and bent nothing.
 - **The driver** slows to 20 km/h after the blow, or the model of a driver that follows a line weaves at 60 without end.
 - Traction lab, bench 2, T round to it, [ and ] its speed. The kerb's stiffness against tyre and rim is an estimate.
+## 1028. A live axle on its leaf springs (Dec 23, 2026)
+
+`PLAN.md` §8 asks for axle wind-up; `suspension-steering.md` lists the live axle on leaves. The pickup's rear wheels hung each by itself.
+
+- **One more vehicle, not a change to the pickup:** the pickup's understeer and lane change are checked against published ranges with an anti-roll bar that
+  stands in for its axle. "Pickup on a live axle" has none: one body holds both hubs, 0.64 of the track apart at the springs.
+- **The leaves locate it.** A bushing holds it along, across and in yaw at the springs' eyes; up and down and in roll only the leaves do. In pitch each
+  spring is a beam clamped in its middle, `k L² / 4`, 35 kN·m/rad for the pair. The wheels' torque goes to the axle and through that to the body.
+- **`Test::Launch`:** an engine with its inertia, shafts that twist, a clutch that slips past 1.8 times the engine's torque, an open differential. Implicit on the
+  hubs, as the network's drives are.
+- **Seen:** under steady pull the nose stands at the tyres' push times their radius over that stiffness, 0.105 rad by hand and 0.112 measured on a dry road, the wheels spinning; the clutch throws it to 0.34 first.
+  The axle does not tramp: the tyre's grip falls too little with slip, and equal halves of a spring do not lift as they wind. Unequal halves are not modelled.
+- Traction lab, bench 2: Tab to it, T round to the start, G a wet road. Its engine, shafts and clutch are estimates of a pickup's in first gear.

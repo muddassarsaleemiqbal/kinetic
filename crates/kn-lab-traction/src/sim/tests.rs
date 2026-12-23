@@ -55,7 +55,8 @@ fn bench_two_takes_its_vehicles_through_their_tests() {
     let none = [false; 4];
     let tow = [true, false, true, false];
     let speed = [true, false, false, false];
-    let round = [speed, none, [false, true, true, true], none, none, none, none, speed, tow];
+    let wet = [false, true, false, false];
+    let round = [speed, none, [false, true, true, true], none, none, none, none, wet, speed, tow];
     for (n, keys) in round.into_iter().enumerate() {
         lab.build();
         lab.frame();

@@ -17,6 +17,8 @@ pub enum Kind {
     Coupe,
     /// A pickup on all-terrain tyres.
     Pickup,
+    /// The same with a live rear axle under its leaf springs.
+    Live,
     /// A two-axle rigid truck, loaded.
     Truck,
     /// The same truck with its drive axle on air, which keeps its height and tells its brakes what it carries.
@@ -64,6 +66,8 @@ pub(super) struct Design {
     /// What it weighs loaded as its springs and brakes are made for, kg, and the front axle's share of that; none where it weighs
     /// that now.
     pub made_for: Option<[f64; 2]>,
+    /// Whether its rear wheels are on one axle under its springs (`live.rs`), which then have to be leaves.
+    pub live: bool,
 }
 
 impl Design {
@@ -124,7 +128,8 @@ impl Kind {
         match self {
             Self::Sedan => Self::Coupe,
             Self::Coupe => Self::Pickup,
-            Self::Pickup => Self::Truck,
+            Self::Pickup => Self::Live,
+            Self::Live => Self::Truck,
             Self::Truck => Self::Air,
             Self::Air => Self::Empty,
             Self::Empty => Self::Sedan,
@@ -138,6 +143,7 @@ impl Kind {
             Self::Sedan => "sedan",
             Self::Coupe => "sports coupe",
             Self::Pickup => "pickup",
+            Self::Live => "pickup on a live axle",
             Self::Truck => "18 t truck",
             Self::Air => "18 t truck on air behind",
             Self::Empty => "same truck, empty, 8 t",
@@ -157,7 +163,7 @@ impl Kind {
             Self::Sedan => 50.0 / 3.6,
             Self::Coupe | Self::Truck | Self::Air => 55.0 / 3.6,
             Self::Empty => 70.0 / 3.6,
-            Self::Pickup => 45.0 / 3.6,
+            Self::Pickup | Self::Live => 45.0 / 3.6,
         }
     }
 
@@ -182,6 +188,7 @@ impl Kind {
                 power: 110e3,
                 drag: 0.64,
                 made_for: None,
+                live: false,
             },
             Self::Coupe => Design {
                 mass: 1_550.0,
@@ -202,27 +209,10 @@ impl Kind {
                 power: 400e3,
                 drag: 0.68,
                 made_for: None,
+                live: false,
             },
-            Self::Pickup => Design {
-                mass: 2_500.0,
-                wheelbase: 3.7,
-                track: 1.72,
-                height: 0.72,
-                front: 0.57,
-                size: [5.9, 1.2, 2.03],
-                tyres: ["LT275/65R18 123S", "LT275/65R18 123S"],
-                corner: [35.0, 40.0],
-                springs: [Spring::Coil([0.015, 0.115, 6.9]), Spring::Leaf([1.4, 0.06, 0.0075, 0.0, 7.0])],
-                dampers: [[0.046, 4.0e5, 1.8e5], [0.040, 4.0e5, 1.8e5]],
-                bars: [0.019, 0.013],
-                steering: Steers { trail: 0.03, rods: 710e3, most: 12e3, ..CAR },
-                brakes: 0.68,
-                filling: 0.0,
-                driven: [0.0, 1.0],
-                power: 250e3,
-                drag: 1.28,
-                made_for: None,
-            },
+            Self::Pickup => pickup(),
+            Self::Live => Design { live: true, bars: [0.019, 0.0], ..pickup() },
             Self::Air => {
                 let truck = Self::Truck.design();
                 let [front, _] = truck.springs;
@@ -262,7 +252,32 @@ impl Kind {
                 power: 240e3,
                 drag: 5.2,
                 made_for: None,
+                live: false,
             },
         }
+    }
+}
+
+const fn pickup() -> Design {
+    Design {
+        mass: 2_500.0,
+        wheelbase: 3.7,
+        track: 1.72,
+        height: 0.72,
+        front: 0.57,
+        size: [5.9, 1.2, 2.03],
+        tyres: ["LT275/65R18 123S", "LT275/65R18 123S"],
+        corner: [35.0, 40.0],
+        springs: [Spring::Coil([0.015, 0.115, 6.9]), Spring::Leaf([1.4, 0.06, 0.0075, 0.0, 7.0])],
+        dampers: [[0.046, 4.0e5, 1.8e5], [0.040, 4.0e5, 1.8e5]],
+        bars: [0.019, 0.013],
+        steering: Steers { trail: 0.03, rods: 710e3, most: 12e3, ..CAR },
+        brakes: 0.68,
+        filling: 0.0,
+        driven: [0.0, 1.0],
+        power: 250e3,
+        drag: 1.28,
+        made_for: None,
+        live: false,
     }
 }

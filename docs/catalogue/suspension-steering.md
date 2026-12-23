@@ -113,7 +113,7 @@ where the parts are placed, not from a table. Every family here moves with the w
 - **Options:** breather; diff lock actuator mount.
 - **Interfaces:** `M-CLAMP` U-bolts to leaf springs or `M-PIN` link brackets; `M-BEARING` hub seats; carrier flange.
 - **Simulation:** a body (or two for steer axles with knuckles); wind-up and tramp from real geometry; housing bends
-  when overloaded.
+  when overloaded. **Built:** a rear axle on two leaf springs that winds up under its wheels' torque, traction lab bench 2 (`decisions.md` §1028).
 - **Look:** cast centre, welded tubes, breather hose, oily seals.
 - **Use:** oil level checked at the filler plug.
 - **Vehicles:** PU (rear), CR (all five axles), TL, FT, FI, BH, WL, AD, TH, CP, MK.

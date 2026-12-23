@@ -17,6 +17,7 @@ use kn_units::{
 use super::corner::{aired, carried, corner};
 use super::design::{Design, Spring};
 use super::driver::Bicycle;
+use super::live::{self, Live};
 use super::steered::Steered;
 use super::towed::{Towed, Trailer};
 use crate::traction::air::{Air, Kit};
@@ -51,6 +52,8 @@ pub(super) struct Car {
     pub air: Option<Air>,
     /// What it tows.
     pub towed: Option<Trailer>,
+    /// Its live rear axle, where it has one.
+    pub live: Option<Live>,
     /// Its anti-roll bars.
     bars: Vec<Rolled>,
     /// Where the whole vehicle's centre is in its body's frame, on its centre line under the body's centre.
@@ -111,7 +114,7 @@ impl Car {
         let [front, rear] = d.tyres;
         let size = |name| Generated::from(&Designation::parse(name)?, None);
         let sizes = [size(front)?, size(rear)?];
-        let unsprung = 4.0 * d.corner.iter().sum::<f64>();
+        let unsprung = 4.0 * d.corner.iter().sum::<f64>() + live::more(&d);
         let sprung = d.mass - unsprung;
         // The whole vehicle's centre where the design has it: the corners sit at their hubs, their two axles as far
         // ahead as behind, and the body makes up the rest.
@@ -125,14 +128,21 @@ impl Car {
         ground(&mut world, &place, edge)?;
         let chassis =
             body(&mut world, (sprung, DVec3::new(l, h, w)), inertia, place.pose(centre), [ahead, DVec3::ZERO])?;
+        let live = if d.live {
+            Some(Live::new(&mut world, (chassis, centre), (&d, sizes[1].free.value()), &place)?)
+        } else {
+            None
+        };
         let mut corners = Vec::new();
         for (axle, side) in [(0, -1.0), (0, 1.0), (1, -1.0), (1, 1.0)] {
             let size = sizes.get(axle)?;
-            corners.push(corner(&mut world, (chassis, centre), (&d, size), (axle == 0, side), &place)?);
+            let live = live.as_ref().filter(|_| axle == 1);
+            corners.push(corner(&mut world, (chassis, centre), (&d, size), (axle == 0, side), (&place, live))?);
         }
         let bars = corners
             .chunks(2)
             .zip(d.bars)
+            .filter(|(_, bar)| *bar > 0.0)
             .map(|(pair, bar)| barred(&mut world, chassis, pair, (d.track, bar)))
             .collect::<Option<Vec<_>>>()?;
         let air = match d.springs {
@@ -141,7 +151,7 @@ impl Car {
         };
         let steered = Steered::new(&mut world, (chassis, centre), &corners, &d, &place)?;
         let drop = DVec3::new((d.front - 0.5) * d.wheelbase - forward, d.height - height, 0.0);
-        Some(Self { world, body: chassis, corners, design, steered, air, towed: None, bars, drop })
+        Some(Self { world, body: chassis, corners, design, steered, air, towed: None, live, bars, drop })
     }
 
     /// Puts `towed` on its ball, rolling behind it at `speed`. False where it could not be.

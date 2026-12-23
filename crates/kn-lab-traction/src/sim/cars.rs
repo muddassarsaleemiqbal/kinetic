@@ -1,6 +1,6 @@
 //! Bench 2's vehicles and tests: what a key does to each, its frame, and what it shows.
 
-use kn_stress::traction::bench::car::{Bent, Cars, Hands, Kind, Nuts, Pulled, Springs, Test, Towed};
+use kn_stress::traction::bench::car::{Bent, Cars, Hands, Kind, Nuts, Pulled, Springs, Start, Test, Towed};
 
 use super::Act;
 use crate::palette::Tone;
@@ -27,6 +27,7 @@ enum Which {
     Loose,
     Tow,
     Rusty,
+    Launch,
     Kerb,
     Free,
 }
@@ -79,6 +80,7 @@ impl Garage {
             Which::Tow => Test::Tow { speed: self.speed() / 3.6, towed: self.towed },
             Which::Rusty => Test::Rusty,
             Which::Kerb => Test::Kerb(self.speed() / 3.6),
+            Which::Launch => Test::Launch { wet: self.wet },
             Which::Free => Test::Free,
         }
     }
@@ -109,7 +111,8 @@ impl Garage {
                     Which::Park => Which::Ferry,
                     Which::Ferry => Which::Loose,
                     Which::Loose => Which::Rusty,
-                    Which::Rusty => Which::Kerb,
+                    Which::Rusty => Which::Launch,
+                    Which::Launch => Which::Kerb,
                     Which::Kerb if self.kind.truck() => Which::Free,
                     Which::Kerb => Which::Tow,
                     Which::Tow => Which::Free,
@@ -121,7 +124,7 @@ impl Garage {
                 let by = if act == Act::More { step } else { -step };
                 self.speed = Some((libm::round(self.speed() + by)).clamp(least, most));
             }
-            Act::Ground if self.which == Which::Brake => self.wet = !self.wet,
+            Act::Ground if matches!(self.which, Which::Brake | Which::Launch) => self.wet = !self.wet,
             Act::Wear if self.which == Which::Brake => self.worn = !self.worn,
             Act::Wear if self.which == Which::Tow => self.towed = self.towed.next(),
             Act::Puncture if self.which == Which::Brake => self.abs = !self.abs,
@@ -137,6 +140,7 @@ impl Garage {
             Which::Pad | Which::Park | Which::Ferry | Which::Loose | Which::Rusty => "",
             Which::Tow => "[ ] speed  L what it tows",
             Which::Brake => "G wet  L worn  P ABS",
+            Which::Launch => "G wet",
             Which::Free => "arrows drive  B back",
         }
     }
@@ -203,6 +207,7 @@ pub(crate) fn lines(cars: &Cars) -> Vec<(String, Tone)> {
         Test::Tow { .. } => pulled(&r.pulled.unwrap_or_default()),
         Test::Rusty => springs(&r.springs.unwrap_or_default()),
         Test::Kerb(_) => bent(&r.bent.unwrap_or_default()),
+        Test::Launch { .. } => start(&r.start.unwrap_or_default()),
         Test::Free => (format!("wheels turned {:.0}°", r.steer.to_degrees()), Tone::Plain),
     });
     let each = |xs: [f64; 4], by: f64| xs.map(|x| format!("{:.0}", x * by)).join(" ");
@@ -270,6 +275,16 @@ fn bent(b: &Bent) -> (String, Tone) {
     (words, Tone::Bad)
 }
 
+/// How a hard start goes.
+fn start(s: &Start) -> (String, Tone) {
+    let took = s.took.map_or_else(|| "on its way to 30 km/h".to_owned(), |t| format!("30 km/h after {t:.1} s"));
+    let [now, most] = s.wound.map(f64::to_degrees);
+    if most < 0.05 {
+        return (format!("{took}; its body takes the wheels' torque"), Tone::Plain);
+    }
+    (format!("{took}; the axle's nose {now:.1}° up in its springs, {most:.1}° at most"), Tone::Plain)
+}
+
 /// The loads in kN, a decimal each.
 fn each_tenth(loads: [f64; 4]) -> String {
     loads.map(|x| format!("{:.1}", x / 1e3)).join(" ")
@@ -296,6 +311,7 @@ fn title(test: Test) -> String {
         }
         Test::Rusty => "a front spring rusted through its coat, each bump 20 000 of life's".to_owned(),
         Test::Kerb(v) => format!("over a traffic island's nose at {:.0} km/h", v * 3.6),
+        Test::Launch { wet } => format!("clutch dropped at full throttle, {}", if wet { "wet" } else { "dry" }),
         Test::Free => "yours to drive".to_owned(),
     }
 }

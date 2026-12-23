@@ -2,6 +2,7 @@
 
 mod air;
 mod kerb;
+mod start;
 mod straight;
 mod tow;
 
@@ -10,7 +11,7 @@ use kn_physics::{Settings, World};
 use super::ferry::Ferry;
 use super::{Cars, Kind, Reading, Test};
 
-const ALL: [Kind; 6] = [Kind::Sedan, Kind::Coupe, Kind::Pickup, Kind::Truck, Kind::Air, Kind::Empty];
+const ALL: [Kind; 7] = [Kind::Sedan, Kind::Coupe, Kind::Pickup, Kind::Live, Kind::Truck, Kind::Air, Kind::Empty];
 /// The physics steps a second.
 const RATE: u32 = 240;
 

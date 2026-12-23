@@ -11,6 +11,7 @@
 //! - **A wheel left loose** (`nuts.rs`): its nuts work off and it comes off.
 //! - **A rusted spring** (`rusty.rs`): over speed bumps until it breaks and its corner drops.
 //! - **A kerb** (`kerb.rs`): struck at a slant with the left wheels, which bends the tie rod.
+//! - **A hard start** (`live.rs`): the clutch dropped at full throttle, on a wet road.
 //! - **Free driving**: the pedals and the wheel are whoever's holding the keys.
 
 mod build;
@@ -20,6 +21,7 @@ mod design;
 mod driver;
 mod ferry;
 mod kerb;
+mod live;
 mod nuts;
 mod run;
 mod rusty;
@@ -32,6 +34,7 @@ mod wild;
 pub use course::{Lane, lanes};
 pub use design::Kind;
 pub use kerb::Bent;
+pub use live::Start;
 pub use nuts::Nuts;
 pub use run::{Cars, Hands, Reading, Stop, Test};
 pub use rusty::Springs;

@@ -12,6 +12,7 @@ use kn_units::{CubicMeters, Kelvin, Meters, MetersPerSecond, Pascals, Radians, S
 
 use super::build::{Corner, Place, body, lump};
 use super::design::{Design, Spring};
+use super::live::Live;
 
 /// How far a front wheel turns on its kingpin before its carrier stops it, degrees: past any its rack asks of it (34° at the most).
 const LOCK: f64 = 50.0;
@@ -90,13 +91,27 @@ pub(super) fn parts(spring: Spring, shock: [f64; 3], load: f64) -> Parts {
     }
 }
 
+/// What holds a wheel that hangs by itself, of `weight`, kg, at `hub`: it slides up and down on the body.
+fn slid(
+    world: &mut World,
+    (chassis, centre): (BodyId, DVec3),
+    (hub, weight): (DVec3, f64),
+    (place, ahead): (&Place, DVec3),
+) -> Option<BodyId> {
+    let carrier = body(world, (weight, lump(weight)), [weight * 0.01; 3], place.pose(hub), [ahead, DVec3::ZERO])?;
+    let limits = Some([Meters::new(-TRAVEL), Meters::new(TRAVEL)]);
+    let joint = JointDesc::new(JointKind::Slider { limits }, hub - centre, DVec3::ZERO, DVec3::Y);
+    world.add_joint(chassis, carrier, &joint).ok()?;
+    Some(carrier)
+}
+
 /// One corner under the body, whose centre is `centre` from the vehicle's middle on the road.
 pub(super) fn corner(
     world: &mut World,
     (chassis, centre): (BodyId, DVec3),
     (d, size): (&Design, &Generated),
     (front, side): (bool, f64),
-    place: &Place,
+    (place, live): (&Place, Option<&Live>),
 ) -> Option<Corner> {
     let x = if front { 0.5 } else { -0.5 };
     let r0 = size.free.value();
@@ -105,11 +120,16 @@ pub(super) fn corner(
     let [knuckle, wheel] = d.corner;
     let still = |m: f64| [m * 0.01; 3];
     let weight = if front { 0.5 * knuckle } else { knuckle };
-    let carrier = body(world, (weight, lump(weight)), still(weight), place.pose(hub), [ahead, DVec3::ZERO])?;
-    let limits = Some([Meters::new(-TRAVEL), Meters::new(TRAVEL)]);
-    let joint = JointDesc::new(JointKind::Slider { limits }, hub - centre, DVec3::ZERO, DVec3::Y);
-    world.add_joint(chassis, carrier, &joint).ok()?;
-    let ends = [(chassis, hub - centre + DVec3::Y * MOUNT), (carrier, DVec3::ZERO)];
+    // A live axle holds both its wheels: its springs stand further in, and its hubs at its ends.
+    let (carrier, spring, end) = match live {
+        Some(live) => {
+            let spring = DVec3::Z * (side * live.springs);
+            (live.axle, spring, DVec3::Z * (0.5 * side * d.track))
+        }
+        None => (slid(world, (chassis, centre), (hub, weight), (place, ahead))?, DVec3::ZERO, DVec3::ZERO),
+    };
+    let foot = hub - centre - end + spring;
+    let ends = [(chassis, foot + DVec3::Y * MOUNT), (carrier, spring)];
     let axle = usize::from(!front);
     // Made for what it weighs loaded, it stands higher empty.
     let parts = parts(*d.springs.get(axle)?, *d.dampers.get(axle)?, carried(d, axle, d.loaded()));
@@ -131,7 +151,9 @@ pub(super) fn corner(
     let rolling = [ahead, place.tilt * DVec3::Z * (-place.speed / r0)];
     let shape = DVec3::new(2.0 * rim, 2.0 * rim, wide);
     let turning = body(world, (wheel, shape), turn, place.pose(hub), rolling)?;
-    let hub = world.add_joint(holder, turning, &hinge(DVec3::Z)).ok()?;
+    let mut pin = hinge(DVec3::Z);
+    pin.anchor_parent = end;
+    let hub = world.add_joint(holder, turning, &pin).ok()?;
     let tyre = Tyre::new(world, (turning, hub), DVec3::Z, *size, size.placard).ok()?;
     Some(Corner { tyre, hub, sprung, tired: Tired::new(0.0), carrier, knuckle })
 }

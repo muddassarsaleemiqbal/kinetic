@@ -15,6 +15,7 @@ use super::design::Kind;
 use super::driver::{Bicycle, Channel, turned};
 use super::ferry::{EDGE, Ferry, Quay};
 use super::kerb::{Bent, Kerb};
+use super::live::{Engine, Start};
 use super::nuts::{Loose, Nuts};
 use super::rusty::{self, Bumpy, Springs};
 use super::towed::{Pulled, Swings, Towed, Trailer};
@@ -49,6 +50,9 @@ const HOLD: f64 = 1.5;
 const OVER: f64 = 0.8;
 /// The park's slope, rad.
 const SLOPE: f64 = 20.0 * core::f64::consts::PI / 180.0;
+/// A hard start is timed to this speed, m/s, and the beat of its rear tyres' load read over this long, s.
+const QUICK: f64 = 30.0 / 3.6;
+const BEAT: f64 = 0.5;
 /// The speed onto the ferry, m/s, and how hard its driver stops on it, m/s².
 const ABOARD: (f64, f64) = (2.5, 1.0);
 
@@ -88,6 +92,11 @@ pub enum Test {
     Rusty,
     /// Straight on at a speed, m/s, over a traffic island's nose, whose kerb the left wheels strike from inside, at a slant.
     Kerb(f64),
+    /// From a stand at full throttle, its clutch dropped, on a dry road or a wet one.
+    Launch {
+        /// Whether it is wet.
+        wet: bool,
+    },
     /// Driven by hand.
     Free,
 }
@@ -123,6 +132,7 @@ impl Test {
             | Self::Loose
             | Self::Rusty
             | Self::Kerb(_)
+            | Self::Launch { .. }
             | Self::Tow { .. }
             | Self::Free => None,
         }
@@ -187,6 +197,8 @@ pub struct Reading {
     pub springs: Option<Springs>,
     /// What the kerb has done.
     pub bent: Option<Bent>,
+    /// What a hard start does.
+    pub start: Option<Start>,
     /// A rear axle on air: its left and its right spring's gauge pressure, Pa, and height, m, and the main reservoir's pressure.
     pub air: Option<([[f64; 2]; 2], f64)>,
     /// Whether its test is over.
@@ -201,6 +213,9 @@ pub struct Cars {
     ferry: Option<Ferry>,
     nuts: Option<Loose>,
     kerb: Option<Kerb>,
+    engine: Option<Engine>,
+    /// The rear tyres' least and most load over the half second under way, N, and how long that has been.
+    swing: [f64; 3],
     swings: Swings,
     clock: f64,
     steer: f64,
@@ -232,7 +247,7 @@ impl Cars {
             Test::Ferry => ABOARD.0,
             Test::Loose | Test::Rusty => TOWN,
             Test::Tow { speed, .. } => speed,
-            Test::Park | Test::Free => 0.0,
+            Test::Park | Test::Launch { .. } | Test::Free => 0.0,
         };
         let design = kind.design();
         let aboard = test == Test::Ferry;
@@ -258,6 +273,8 @@ impl Cars {
             ferry,
             nuts,
             kerb,
+            engine: matches!(test, Test::Launch { .. }).then(Engine::default),
+            swing: [f64::INFINITY, 0.0, 0.0],
             swings: Swings::default(),
             clock: 0.0,
             steer: 0.0,
@@ -320,7 +337,8 @@ impl Cars {
                 self.car.world.apply_force(t.body, DVec3::Z * (share * mass * G), at.position);
             }
         }
-        let stop = self.test.stop();
+        let wetted = Stop { from: MetersPerSecond::new(0.0), water: WATER, ice: Meters::new(0.0), worn: false };
+        let stop = self.test.stop().or((self.test == Test::Launch { wet: true }).then_some(wetted));
         let slope = if self.test == Test::Park { SLOPE } else { 0.0 };
         let laid = self.ferry.as_ref().map_or_else(Laid::default, |f| f.decks.look(&self.car.world));
         let edge = self.ferry.as_ref().map(|_| EDGE);
@@ -332,6 +350,9 @@ impl Cars {
             let road = Bumpy { plane: road(t, stop, speed, slope), bumps };
             laid.over(Quay { road, edge }, Shoe::Rubber)
         });
+        if begun && let Some(engine) = self.engine.as_mut() {
+            engine.finish(&self.car, dt);
+        }
         if let Some(nuts) = self.nuts.as_mut() {
             nuts.step(&mut self.car);
         }
@@ -350,7 +371,7 @@ impl Cars {
                 return;
             }
             // It is held straight: what the trailer does is its own.
-            Test::Park | Test::Tow { .. } => 0.0,
+            Test::Park | Test::Tow { .. } | Test::Launch { .. } => 0.0,
             Test::LaneChange(_)
             | Test::Skidpad
             | Test::Brake { .. }
@@ -429,6 +450,8 @@ impl Cars {
                     (0.0, slowing * mass / (STRONG * G * made_for))
                 }
             }
+            // The engine turns the wheels by its own shafts once the clutch is in; before that and at the end its brakes are on.
+            Test::Launch { .. } => (0.0, if begun && self.ended.is_none() { 0.0 } else { 1.0 }),
             Test::Brake { .. } | Test::Stop(_) | Test::Park => (0.0, 1.0),
             Test::Free => {
                 let way = if self.hands.back { -0.3 } else { 1.0 };
@@ -446,7 +469,10 @@ impl Cars {
         // No more than its engine gives, and no more than half its weight.
         let push = push.clamp(-power, power).clamp(-0.5 * mass * G, 0.5 * mass * G);
         let radius = self.car.corners.get(2).map_or(0.3, |c| c.tyre.size().free.value());
-        self.car.drive(push * radius);
+        match &self.engine {
+            Some(engine) if begun && self.ended.is_none() => engine.prepare(&mut self.car, dt),
+            _ => self.car.drive(push * radius),
+        }
         let abs = !matches!(self.test, Test::Brake { abs: false, .. } | Test::Park);
         for n in 0..self.car.corners.len() {
             let rim = self.car.rim(n);
@@ -499,6 +525,10 @@ impl Cars {
             }
             p.damping = self.swings.damping();
         }
+        if self.engine.is_some() && begun && self.ended.is_none() {
+            self.start_reads(speed, dt);
+        }
+        let r = &mut self.reading;
         if let Some(kerb) = self.kerb.as_mut() {
             // Once it is slowing, what it reads is its stop's.
             if speed > 1.0 {
@@ -516,6 +546,28 @@ impl Cars {
         if begun && self.ended.is_none() {
             self.follow(&pose, speed);
         }
+    }
+
+    /// Reads a hard start: the axle's nose, the beat of the rear tyres' load, and the time it takes.
+    fn start_reads(&mut self, speed: f64, dt: f64) {
+        let mut s = self.reading.start.unwrap_or_default();
+        let wound = self.car.live.map_or(0.0, |l| l.wound(&self.car.world, self.car.body));
+        s.wound = [wound, s.wound[1].max(wound.abs())];
+        let [_, _, left, right] = self.reading.loads;
+        let [least, most, lasted] = &mut self.swing;
+        (*least, *most, *lasted) = (least.min(left.min(right)), most.max(left.max(right)), *lasted + dt);
+        if *lasted >= BEAT {
+            let half = 0.5 * (*most - *least);
+            s.beats = [half, s.beats[1].max(half)];
+            self.swing = [f64::INFINITY, 0.0, 0.0];
+        }
+        if left.min(right) <= 0.0 {
+            s.light += dt;
+        }
+        if s.took.is_none() && speed > QUICK {
+            s.took = Some(self.reading.time);
+        }
+        self.reading.start = Some(s);
     }
 
     /// Follows the test: how far, how near its line, and whether it is over.
@@ -555,6 +607,11 @@ impl Cars {
                 self.reading.distance = gone.length();
                 self.reading.off = pose.position.z;
                 speed < 0.05 && self.reading.springs.is_some_and(|s| s.broken > 0)
+            }
+            Test::Launch { .. } => {
+                self.reading.distance = gone.length();
+                self.reading.off = pose.position.z;
+                self.reading.start.is_some_and(|s| s.took.is_some())
             }
             Test::Kerb(_) => {
                 self.reading.distance = gone.length();
