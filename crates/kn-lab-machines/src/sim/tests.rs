@@ -530,6 +530,22 @@ fn hydraulics(lab: &mut Lab) {
     press(lab, Act::Pump, "lets down");
     press(lab, Act::Pump, "let go");
     press(lab, Act::Reset, "coupled on again");
+    // Its fuel: a new filter clogs in three steps, the lift pump dies and is renewed, the tank is drained and filled,
+    // and a cold morning comes and goes. Each shows on the panel.
+    press(lab, Act::Force, "nine tenths clogged");
+    press(lab, Act::Force, "nineteen twentieths");
+    press(lab, Act::Force, "all but shut");
+    assert!(text(lab).contains("% clogged"), "{}", text(lab));
+    press(lab, Act::Force, "a new fuel filter");
+    press(lab, Act::Open, "lift pump has died");
+    assert!(text(lab).contains("LIFT PUMP DEAD"), "{}", text(lab));
+    press(lab, Act::Open, "a new lift pump");
+    press(lab, Act::Batteries, "drained dry");
+    assert!(text(lab).contains("TANK DRY"), "{}", text(lab));
+    press(lab, Act::Batteries, "the tank filled");
+    press(lab, Act::Charge, "a cold morning");
+    assert!(text(lab).contains("a cold morning"), "{}", text(lab));
+    press(lab, Act::Charge, "an ordinary day");
 }
 
 /// Bench 4's tail lift lifts its load, holds it, is locked up by a night's silt, and is pumped up by hand on a flat battery, by its keys.

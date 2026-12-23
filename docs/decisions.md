@@ -27586,3 +27586,41 @@ Rivers and lakes never froze. `kn_weather_surface::LakeIce` is one lake's water,
 ## 947. Spruces by the meadow's road (`damage-wear.md` §8.2, bench 5) (2026-12-22)
 
 `T` in the damage lab's meadow plants five spruces along the near side of its road. The road that stops the grass fire does not stop theirs: they take fire and their flakes light the grass on its far side.
+
+## 874. The backhoe's fuel system (`kn_couple_machines::fuel`; `machines-engines.md` §3.1; audit: no caller)
+
+**What.** The backhoe loader on bench 4 now runs on a real fuel circuit: a pick-up with a strainer, a lift pump on the
+crank, a filter into a 1,200 bar common rail, and a bleed back to the tank. Its 130 L tank empties as the engine burns,
+and four things can go wrong, each on a key: the filter clogs (`F`), the lift pump dies (`O`), the tank is drained or
+filled (`B`), and a cold morning comes with summer diesel in it (`C`). The engine's `fuel_supply` is what the system
+can give it.
+
+**Why.** `kn_couple_machines::FuelSystem` was built with all of this in it and no machine used it: nothing in the game
+had a fuel system at all, so an engine never ran out of fuel, never lost power to a filter and never waxed up in the
+cold. The backhoe is the machine of mine with an engine, a tank and a bench, so it got it first.
+
+**What it does.** Each step the machine drives the circuit from the crank's speed and what the engine last asked for,
+takes what it drew out of the tank, and hands the engine the share that reached it. The pick-up draws air once the tank
+is down to its last 50 mL (`DREGS`), which is what lies under a pick-up and cannot be drawn.
+
+**What the checks found.** With the hand throttle wide and the lift held on its stop, so the pump sits on its relief:
+
+| | The rail | What reaches the engine | It runs at |
+| --- | --- | --- | --- |
+| Clean and full | 1,200 bar | all of it | 2,167 r/min, 257 N·m |
+| Filter half clogged | 1,200 bar | all of it | 2,167 r/min |
+| Four fifths clogged | 1,200 bar | all of it | 2,167 r/min |
+| Nineteen twentieths | 474 bar | 0.63 | 1,209 r/min |
+| Ninety-seven hundredths | 227 bar | 0.43 | stalls |
+| Tank run dry | 199 bar | nothing | stalls |
+| Cold morning, −12 °C | 200 bar | nothing | stalls |
+| Dead lift pump | 196 bar | nothing | stalls |
+
+A filter holding nothing up until it is nearly shut is what a filter does: it is fine, and then it is not. The cold
+morning plugs it because the tank holds summer diesel, whose wax starts at −5 °C (EN 116), which is the `FuelSpec`'s own
+number, not one of mine.
+
+**Left out.** No water in the fuel on this machine (the system models it, but the backhoe has no water trap to drain),
+no hand primer on the bench (with the engine stopped and the lift pump on the crank, priming shows nothing until it is
+cranked, and this machine has no starter), and no fuel heater. A stalled engine stays stalled: rebuilding the bench
+(`R`) is how to start again.

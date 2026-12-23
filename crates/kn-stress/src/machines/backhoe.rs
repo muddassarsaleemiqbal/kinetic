@@ -15,13 +15,16 @@
 
 use core::f64::consts::PI;
 
-use kn_couple_machines::{Weigher, WeigherSpec};
+use kn_couple_machines::{FuelInputs, FuelSpec, FuelSystem, Weigher, WeigherSpec};
 use kn_engine::engine::{Engine, Inputs};
 use kn_engine::governor::Governor;
 use kn_impact::{Breaking, Point};
-use kn_net::fluid::{AirInOil, BreakerSpec, Joystick};
-use kn_net::{Node, PortDrive};
-use kn_units::{CubicMeters, CubicMetersPerSecond, Meters, MetersPerSecond, Newtons, Pascals, Seconds, SquareMeters};
+use kn_net::fluid::{AirInOil, BreakerSpec, DIESEL, Joystick};
+use kn_net::{Network, Node, PortDrive};
+use kn_units::{
+    CubicMeters, CubicMetersPerSecond, Kelvin, KilogramsPerSecond, Meters, MetersPerSecond, Newtons, Pascals,
+    RadiansPerSecond, Seconds, SquareMeters,
+};
 
 use super::specs::four_five;
 
@@ -57,6 +60,14 @@ const RESET: f64 = 4.0;
 const ARMS: f64 = 400.0;
 /// Gravity, m/s².
 const G: f64 = 9.806_65;
+/// Its fuel: the tank, L, and what the engine burns at its rated speed, kg/s (4.5 L, about 55 kW at 2,200 r/min and
+/// 240 g/kWh, so 3.67 g/s).
+const FUEL: f64 = 130.0;
+const BURNS: f64 = 3.67e-3;
+/// The fuel's temperature on an ordinary day and on a cold morning, °C.
+const DAYS: (f64, f64) = (20.0, -12.0);
+/// What lies under the pick-up and cannot be drawn, m³: the last 50 mL of the tank.
+const DREGS: f64 = 5e-5;
 /// Its weigher: the rod speeds it weighs between, m/s, and the travel it weighs over, m (this machine's set-up).
 const WEIGHS: (f64, f64) = (0.140, 0.185);
 const OVER: (f64, f64) = (0.25, 0.55);
@@ -90,6 +101,11 @@ pub struct BackhoeReading {
     pub slab: (f64, f64),
     /// What is in the loader's bucket, kg, and what the weigher last made of it.
     pub bucket: (f64, Option<f64>),
+    /// The diesel left in the tank, L, the share of it reaching the engine, and the rail's pressure, bar.
+    pub fuel: (f64, f64, f64),
+    /// What is wrong with the fuel: the share of the filter clogged, whether its lift pump works, and whether it stands
+    /// out on a cold morning with summer diesel in it.
+    pub fuel_faults: (f64, bool, bool),
     /// Whether every step's network has settled.
     pub settled: bool,
 }
@@ -108,6 +124,13 @@ fn weigher() -> WeigherSpec {
         over: (Meters::new(OVER.0), Meters::new(OVER.1)),
         lever: G,
     }
+}
+
+/// Its fuel system: a common-rail diesel's, its lift pump on the crank, filled with summer diesel.
+fn fuelled(net: &mut Network<f64>) -> FuelSystem {
+    let rated = RadiansPerSecond::new(SPEEDS[3] * RPM);
+    let spec = FuelSpec::diesel(KilogramsPerSecond::new(BURNS), rated, DIESEL, false, false);
+    FuelSystem::lay(net, &spec, DIESEL)
 }
 
 /// The backhoe loader.
@@ -130,6 +153,13 @@ pub struct Backhoe {
     /// What is in the loader's bucket, kg, and the weigher watching its arms.
     load: f64,
     weigher: Weigher,
+    /// Its fuel system in its own circuit, the diesel left in the tank, m³, and what the engine last asked for, kg/s.
+    fuel: Network<f64>,
+    supply: FuelSystem,
+    diesel: f64,
+    asked: f64,
+    /// The fuel's temperature.
+    cold: Kelvin,
     reading: BackhoeReading,
 }
 
@@ -141,6 +171,8 @@ impl Backhoe {
         let rate = SPEEDS.get(speed).copied()? * RPM;
         let governor = Governor::placed(rate, 0.04, INERTIA, 500.0, 6.0);
         let engine = Engine::new(four_five(Some(governor))?, 0.3, 101_325.0, 293.15, 353.15).ok()?;
+        let mut fuel_net = Network::<f64>::default();
+        let supply = fuelled(&mut fuel_net);
         let point = Point::moil(BreakerSpec::LIGHT.tool);
         let slab = Breaking::new(point, Pascals::new(SLAB.0), Meters::new(SLAB.1), Meters::new(SLAB.2));
         Some(Self {
@@ -159,6 +191,11 @@ impl Backhoe {
             torque: 0.0,
             load: 0.0,
             weigher: Weigher::new(weigher()),
+            fuel: fuel_net,
+            supply,
+            diesel: 1e-3 * FUEL,
+            asked: 0.0,
+            cold: Kelvin::from_celsius(DAYS.0)?,
             reading: BackhoeReading { settled: true, ..BackhoeReading::default() },
         })
     }
@@ -232,6 +269,28 @@ impl Backhoe {
         c.join(Newtons::new(ARMS))
     }
 
+    /// Fills the fuel tank to `litres`, or drains it to nothing with 0.
+    pub fn refuel(&mut self, litres: f64) {
+        self.diesel = 1e-3 * litres.clamp(0.0, FUEL);
+    }
+
+    /// Clogs `share` of the fuel filter's media, 0 clean and 1 shut.
+    pub fn clog(&mut self, share: f64) {
+        self.supply.faults.clogged = share.clamp(0.0, 1.0);
+    }
+
+    /// Kills the lift pump, or mends it.
+    pub fn lift_pump(&mut self, works: bool) {
+        self.supply.faults.lift = works;
+    }
+
+    /// A cold morning, or an ordinary day: summer diesel waxes at −5 °C (EN 116), so on the cold morning its filter
+    /// plugs. `None` if the day is no temperature.
+    pub fn morning(&mut self, cold: bool) -> Option<()> {
+        self.cold = Kelvin::from_celsius(if cold { DAYS.1 } else { DAYS.0 })?;
+        Some(())
+    }
+
     /// Puts `kg` in the loader's bucket, and forgets what the weigher last made of it.
     pub fn fill(&mut self, kg: f64) {
         self.load = kg.max(0.0);
@@ -270,7 +329,11 @@ impl Backhoe {
                 eases += damping.value();
             }
         }
-        let out = self.engine.step(&Inputs::warm(theta, omega, DT, 0.0));
+        let share = self.fuel_step(omega);
+        let mut inputs = Inputs::warm(theta, omega, DT, 0.0);
+        inputs.fuel_supply = share;
+        let out = self.engine.step(&inputs);
+        self.asked = out.fuel_asked;
         let next = (INERTIA * omega + DT * (out.torque + load)) / (INERTIA + DT * (out.damping + eases));
         self.shaft = (theta + next.max(0.0) * DT, next.max(0.0));
         self.torque += (out.torque - out.damping * next - self.torque) * DT / 0.25;
@@ -374,6 +437,26 @@ impl Backhoe {
         }
     }
 
+    /// Runs the fuel circuit for a step and gives the share of the fuel the engine asked for that reaches it. The
+    /// pick-up draws air once the tank is dry, and what the system takes comes out of the tank.
+    fn fuel_step(&mut self, omega: f64) -> f64 {
+        let inputs = FuelInputs {
+            omega,
+            asked: self.asked,
+            key: true,
+            primer: 0.0,
+            starved: self.diesel <= DREGS,
+            water: false,
+            tank: Pascals::ZERO,
+            fuel: self.cold,
+        };
+        let took = self.supply.drive(&mut self.fuel, &inputs, Seconds::new(DT)).value();
+        self.diesel = (self.diesel - took).clamp(0.0, 1e-3 * FUEL);
+        let settled = self.fuel.step(Seconds::new(DT)).is_ok_and(|r| r.converged);
+        self.reading.settled &= settled;
+        self.supply.supply(&self.fuel)
+    }
+
     /// Shows the weigher the lift's pressures and how its rod stands, its tap being on that cylinder.
     fn weigh(&mut self, dt: Seconds) {
         let [_, lift, _, _] = self.oil.rams;
@@ -402,6 +485,10 @@ impl Backhoe {
         r.coupling = net.get(self.oil.coupling).map_or((true, 0.0), |c| (c.joined(), c.takes().value()));
         r.slab = (self.slab.depth().value(), self.broken);
         r.bucket = (self.load, self.weigher.weighed().map(|w| w.load.value()));
+        let rail = self.supply.pressures(&self.fuel);
+        r.fuel = (1e3 * self.diesel, self.supply.supply(&self.fuel), 1e-5 * rail[1]);
+        let frost = self.cold.to_celsius() < 0.0;
+        r.fuel_faults = (self.supply.faults.clogged, self.supply.faults.lift, frost);
     }
 
     /// Runs `seconds` more.

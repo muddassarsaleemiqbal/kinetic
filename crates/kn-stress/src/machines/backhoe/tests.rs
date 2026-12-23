@@ -177,3 +177,61 @@ fn it_weighs_nothing_when_the_arms_rise_at_another_speed() {
     let Some(read) = again.reading().bucket.1 else { panic!("it weighed nothing at the lever it is set up for") };
     assert!((read - 900.0).abs() < 10.0, "it read {read:.0} kg of 900");
 }
+
+/// The fuel system under load: the hand throttle wide, the lift held against its stop so the pump sits on its relief.
+fn worked(set: impl Fn(&mut Backhoe)) -> super::BackhoeReading {
+    let mut b = machine();
+    for _ in 0..2 {
+        b.throttle(true);
+    }
+    set(&mut b);
+    b.tip(Function::Lift, 1.0);
+    b.run(8.0);
+    b.reading()
+}
+
+/// The fuel reaches the engine through a strainer, a lift pump on the crank and a filter into the rail. Clean and full,
+/// with the throttle wide and the lift on its stop, the rail stands at its 1,200 bar setting and the engine has all it
+/// asks for.
+#[test]
+fn a_clean_fuel_system_fills_its_rail_and_feeds_the_engine() {
+    let r = worked(|_| ());
+    println!("clean: {:?} at {:.0} rpm, {:.0} N·m", r.fuel, r.engine.0, r.engine.1);
+    assert!(r.fuel.1 > 0.99, "only {:.3} of the fuel asked for reached it", r.fuel.1);
+    assert!((r.fuel.2 - 1_200.0).abs() < 12.0, "the rail stood at {:.0} bar", r.fuel.2);
+    assert!(r.engine.0 > 2_100.0 && r.engine.1 > 200.0, "it ran at {:.0} rpm, {:.0} N·m", r.engine.0, r.engine.1);
+    assert!(r.fuel.0 > 129.0, "{:.1} L left in the tank", r.fuel.0);
+}
+
+/// A fuel filter holds up nothing until it is nearly shut: half and four fifths clogged it feeds the engine as before,
+/// nineteen twentieths costs it a third of its fuel and a thousand revolutions, and at that point the rail cannot be
+/// held at its setting.
+#[test]
+fn a_filter_holds_up_nothing_until_it_is_nearly_shut() {
+    let (half, most) = (worked(|b| b.clog(0.5)), worked(|b| b.clog(0.8)));
+    assert!(half.fuel.1 > 0.99 && most.fuel.1 > 0.99, "{:.3} and {:.3} of its fuel", half.fuel.1, most.fuel.1);
+    let nearly = worked(|b| b.clog(0.95));
+    println!("0.95 clogged: {:?} at {:.0} rpm", nearly.fuel, nearly.engine.0);
+    assert!(nearly.fuel.1 > 0.4 && nearly.fuel.1 < 0.8, "{:.3} of its fuel reached it", nearly.fuel.1);
+    assert!(nearly.fuel.2 < 700.0, "the rail still stood at {:.0} bar", nearly.fuel.2);
+    assert!(nearly.engine.0 > 800.0 && nearly.engine.0 < 1_600.0, "it ran at {:.0} rpm", nearly.engine.0);
+}
+
+/// Three ways to stop it dead at work: the tank run dry, so the pick-up draws air; a cold morning on summer diesel,
+/// whose wax plugs the filter (EN 116 puts its cloud at −5 °C); and a dead lift pump, which leaves the injection pump
+/// nothing to fill the rail with.
+#[test]
+fn an_empty_tank_a_cold_morning_or_a_dead_lift_pump_stops_it() {
+    let dry = worked(|b| b.refuel(0.0));
+    println!("dry: {:?} at {:.0} rpm", dry.fuel, dry.engine.0);
+    assert!(dry.fuel.0 < 0.1, "{:.2} L left in the tank", dry.fuel.0);
+    let cold = worked(|b| {
+        b.morning(true);
+    });
+    let dead = worked(|b| b.lift_pump(false));
+    for (name, r) in [("dry", dry), ("cold", cold), ("dead pump", dead)] {
+        assert!(r.fuel.1 < 0.01, "{name}: {:.3} of its fuel still reached it", r.fuel.1);
+        assert!(r.engine.0 < 1.0, "{name}: it still ran at {:.0} rpm", r.engine.0);
+        assert!(r.fuel.2 < 300.0, "{name}: its rail still stood at {:.0} bar", r.fuel.2);
+    }
+}

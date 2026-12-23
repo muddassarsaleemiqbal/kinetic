@@ -99,8 +99,53 @@ fn work_breaker(b: &mut Backhoe) -> &'static str {
     word
 }
 
+/// Its fuel faults on their keys: the filter clogs in three steps and is renewed, the lift pump dies and is renewed,
+/// the tank is drained or filled, and a cold morning comes and goes. `None` for any other key.
+fn fuel_fault(act: Act, b: &mut Backhoe) -> Option<&'static str> {
+    let r = b.reading();
+    match act {
+        Act::Force => {
+            let to = match r.fuel_faults.0 {
+                c if c < 0.5 => 0.9,
+                c if c < 0.92 => 0.95,
+                c if c < 0.96 => 0.97,
+                _ => 0.0,
+            };
+            b.clog(to);
+            Some(match to {
+                t if t > 0.96 => "its fuel filter is all but shut",
+                t if t > 0.9 => "its fuel filter is nineteen twentieths clogged",
+                t if t > 0.0 => "its fuel filter is nine tenths clogged",
+                _ => "a new fuel filter",
+            })
+        }
+        Act::Open => {
+            b.lift_pump(!r.fuel_faults.1);
+            Some(if r.fuel_faults.1 { "its lift pump has died" } else { "a new lift pump" })
+        }
+        Act::Batteries => {
+            let dry = r.fuel.0 < 1.0;
+            b.refuel(if dry { 130.0 } else { 0.0 });
+            Some(if dry { "the tank filled, 130 L" } else { "the tank drained dry" })
+        }
+        Act::Charge => {
+            b.morning(!r.fuel_faults.2);
+            Some(if r.fuel_faults.2 {
+                "an ordinary day, 20 °C"
+            } else {
+                "a cold morning, −12 °C, with summer diesel in it"
+            })
+        }
+        _ => None,
+    }
+}
+
 /// Does `act` to the backhoe loader and says what it did.
 pub(super) fn act_backhoe(act: Act, b: &mut Backhoe, note: &mut String) {
+    if let Some(word) = fuel_fault(act, b) {
+        word.clone_into(note);
+        return;
+    }
     let push = |b: &mut Backhoe, f: Function, way: f64, detent: f64| {
         let to = pushed(b.lever(f), way, detent);
         b.tip(f, to);
