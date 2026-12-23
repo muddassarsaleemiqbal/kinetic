@@ -163,7 +163,7 @@ pub(crate) fn props(rig: &Rig, speed: f64) -> Vec<Prop> {
                 block([120, 122, 120], Vec3::new(0.12, 0.5, 0.12), at - Vec3::Y * 0.29),
             ]
         }),
-        Rig::Railway(rig) => rig.hot().map_or_else(Vec::new, hot_box),
+        Rig::Railway(rig) => rig.hot().map(hot_box).or_else(|| rig.lamps().map(lamps)).unwrap_or_default(),
         _ => Vec::new(),
     }
 }
@@ -181,6 +181,30 @@ fn hot_box((at, journal, gone): (Pose, f64, bool)) -> Vec<Prop> {
     for ((rgb, from), to) in colours.into_iter().zip(next) {
         let seen = !gone && journal >= from && journal < to;
         out.push(Prop { form: Form::Drum, rgb, place: place(0.11, 0.3, seen) });
+    }
+    out
+}
+
+/// A level crossing's lights: on each post a board, and on it an amber lamp over two reds, bright where lit and dark where not; both are always there, and the one that is
+/// not so has no size.
+fn lamps(posts: [(DVec3, [bool; 3]); 2]) -> Vec<Prop> {
+    let mut out = Vec::new();
+    for ((at, lit), way) in posts.into_iter().zip([-1.0, 1.0]) {
+        let put =
+            |rgb, size: Vec3, off: DVec3| Prop { form: Form::Block, rgb, place: Placed::at(at + off).scaled(size) };
+        out.push(put([60, 60, 62], Vec3::new(0.08, 2.0, 0.08), DVec3::new(way * 0.3, 0.9, 0.0)));
+        out.push(put([24, 24, 26], Vec3::new(0.06, 0.6, 0.9), DVec3::new(way * 0.36, 1.9, 0.0)));
+        let lamps = [
+            ([255, 176, 32], [70, 48, 16], 0.14, 0.0),
+            ([255, 40, 28], [70, 16, 12], -0.1, -0.25),
+            ([255, 40, 28], [70, 16, 12], -0.1, 0.25),
+        ];
+        for ((bright, dark, up, aside), lit) in lamps.into_iter().zip(lit) {
+            let off = DVec3::new(way * 0.4, 1.9 + up, aside);
+            let size = |seen: bool| if seen { Vec3::new(0.05, 0.2, 0.2) } else { Vec3::ZERO };
+            out.push(put(bright, size(lit), off));
+            out.push(put(dark, size(!lit), off));
+        }
     }
     out
 }

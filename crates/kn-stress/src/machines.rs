@@ -20,6 +20,7 @@
 //! - [`yard`]: a switchyard: a transformer's inrush under its relay, an arc on the board, and a bank that resonates with a drive.
 //! - [`searchlight`]: a light on a turntable, its slip rings, its plug and its electric jack.
 //! - [`tail_lift`]: a truck's tail lift on a 12 V hydraulic power pack.
+//! - [`barrier`]: a level crossing's barrier: pumped up, held by a coil, let down by its own weight.
 //! - [`hoist`]: bench 3's hoist on a variable-frequency drive, its braking resistor and its brake.
 //! - [`offroad`]: a pickup through a part-time or a full-time transfer case, on snow, crossed humps and hills.
 //! - [`powertrain`]: an engine, converter, box and two axles to put in a vehicle in place of motors in its hubs.
@@ -33,6 +34,7 @@ pub mod artic;
 pub mod axle;
 pub mod backhoe;
 pub mod bank;
+pub mod barrier;
 pub mod car;
 pub mod cells;
 pub mod cold;

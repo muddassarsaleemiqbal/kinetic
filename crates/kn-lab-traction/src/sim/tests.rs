@@ -185,6 +185,7 @@ fn bench_five_steps_through_its_stations_and_starts_a_finished_run_again() {
         Station::Siding,
         Station::Weather,
         Station::HotBox,
+        Station::Road,
     ];
     for station in stations {
         lab.build();
@@ -197,8 +198,8 @@ fn bench_five_steps_through_its_stations_and_starts_a_finished_run_again() {
         let built = [Act::More, Act::Ground, Act::Sweep, Act::Wear].map(|a| lab.act(a));
         let (lone, rides) = (station == Station::Sway, station == Station::Ride);
         let hot = station == Station::Weather;
-        let worn = lone || rides || matches!(station, Station::Siding | Station::HotBox);
-        assert_eq!(built, [lone || rides, rides || hot, hot, worn]);
+        let worn = lone || rides || matches!(station, Station::Siding | Station::HotBox | Station::Road);
+        assert_eq!(built, [lone || rides, rides || hot || station == Station::Road, hot, worn]);
         assert!(lab.act(Act::Next));
     }
     // Eighty get on a coach on air, and then a spring of its splits: each shows.

@@ -840,6 +840,11 @@ impl Cars {
         &self.reading
     }
 
+    /// The road's slab and its world, for what else is to stand in it.
+    pub(in crate::traction::bench) const fn rig(&mut self) -> (BodyId, &mut World) {
+        (self.car.road, &mut self.car.world)
+    }
+
     /// The world, to draw.
     #[must_use]
     pub const fn world(&self) -> &World {

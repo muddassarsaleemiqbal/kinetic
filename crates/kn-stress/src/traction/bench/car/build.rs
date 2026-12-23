@@ -46,6 +46,8 @@ pub(super) struct Corner {
 /// The vehicle: its corners front left, front right, rear left, rear right.
 pub(super) struct Car {
     pub world: World,
+    /// The road's slab.
+    pub road: BodyId,
     pub body: BodyId,
     pub corners: Vec<Corner>,
     pub design: Design,
@@ -97,10 +99,10 @@ pub(super) fn body(
 
 /// The road as a slab the body lands on if it rolls over; the tyres stand on the road by their own rows.
 /// It ends just short of `edge` along `x`, where there is one, clear of what hangs there.
-fn ground(world: &mut World, place: &Place, edge: Option<f64>) -> Option<()> {
+fn ground(world: &mut World, place: &Place, edge: Option<f64>) -> Option<BodyId> {
     let shape = Shape::cuboid(DVec3::new(4e3, 1.0, 4e3));
     let pose = place.pose(DVec3::new(edge.map_or(0.0, |x| x - 0.1 - 2e3), -0.5, 0.0));
-    world.add_body(&BodyDesc::fixed(shape, Material::STEEL, pose)).ok().map(|_| ())
+    world.add_body(&BodyDesc::fixed(shape, Material::STEEL, pose)).ok()
 }
 
 /// A cube whose steel would weigh `mass`, its side at least 40 mm.
@@ -128,7 +130,7 @@ impl Car {
         let [l, h, w] = d.size;
         let ahead = place.tilt * DVec3::X * speed;
         let centre = DVec3::new(forward, height, 0.0);
-        ground(&mut world, &place, edge)?;
+        let road = ground(&mut world, &place, edge)?;
         let (own, centre) = d.cab.map_or((sprung, centre), |([cab, ahead, high], _)| {
             let own = sprung - cab;
             (own, (centre * sprung - DVec3::new(0.5 * d.wheelbase + ahead, high, 0.0) * cab) / own)
@@ -164,7 +166,20 @@ impl Car {
         // One made to pull a semi-trailer is steered with the kingpin's load on it: its centre is that whole's.
         let front = if d.cab.is_some() { d.loaded()[1] } else { d.front };
         let drop = DVec3::new((front - 0.5) * d.wheelbase, d.height, 0.0) - centre;
-        Some(Self { world, body: chassis, corners, design, steered, air, towed: None, semi: None, live, bars, drop })
+        Some(Self {
+            world,
+            road,
+            body: chassis,
+            corners,
+            design,
+            steered,
+            air,
+            towed: None,
+            semi: None,
+            live,
+            bars,
+            drop,
+        })
     }
 
     /// Puts `towed` on its ball, rolling behind it at `speed`. False where it could not be.

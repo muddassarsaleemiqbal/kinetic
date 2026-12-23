@@ -172,7 +172,7 @@ impl Rig {
             Self::Cars(c) => tyres(c.wheels()),
             Self::Crawl(c) => tyres(c.sprockets()),
             Self::Farm(f) => tyres(f.wheels()),
-            Self::Railway(r) => sets(r.axles()),
+            Self::Railway(r) => [sets(r.axles()), tyres(r.wheels())].concat(),
             Self::Monster(m) => [sets(m.axles()), tyres(m.wheels())].concat(),
             Self::Corner(c) => tyres(vec![c.wheel()]),
             Self::Tipper(t) => tyres(t.wheels()),

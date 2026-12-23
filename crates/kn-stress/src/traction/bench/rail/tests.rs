@@ -2,12 +2,14 @@
 //! bogies.
 
 use super::{
-    Burning, Climb, Ends, Leaves, Load, Ride, Riding, Rode, Season, Siding, Sleepers, Sunny, Sway, Tread, Turnout,
+    Burning, Climb, Driver, Ends, Leaves, Load, Ride, Riding, Road, Rode, Season, Siding, Sleepers, Sunny, Sway, Tread,
+    Turnout,
 };
 use crate::traction::train::profile::RADIUS;
 use kn_rail::buckle::{Ballast, Track, gape};
 use kn_rail::creep::Railhead;
 use kn_rail::hotbox::State;
+use kn_rail::level::Lights;
 use kn_units::{DeltaKelvin, NewtonsPerMeter};
 
 /// The physics steps a second.
@@ -484,4 +486,68 @@ fn a_july_day_drags_the_track_aside_by_its_noon() {
     println!("{r:?}");
     let (hour, [_, rail]) = r.day.unwrap();
     assert!(r.derailed > 0 && (10.0..14.0).contains(&hour) && r.aside > 0.1 && rail > 310.0, "{r:?}");
+}
+
+/// Runs a crossing to its end; what it read as each thing happened.
+fn crosses(driver: Driver) -> impl Fn(&str) -> Option<super::Crossed> {
+    let mut s = Road::new(driver, 0.9).unwrap();
+    let mut out: Vec<(&str, super::Crossed)> = Vec::new();
+    loop {
+        let over = s.step();
+        let r = s.reading();
+        let now = [
+            ("amber", r.lights == Lights::Amber),
+            ("red", r.lights == Lights::Red),
+            ("down", r.booms.iter().all(|b| b.0 < 0.02)),
+            ("train", r.train.1 <= 0.0),
+            ("struck", r.struck.is_some()),
+            ("snapped", r.booms[0].1),
+            ("through", r.booms[0].1 && r.car.1 > 0.0),
+            ("open", r.lights == Lights::Dark && r.train.1 < 0.0),
+            ("over", over),
+        ];
+        for (name, met) in now {
+            if met && out.iter().all(|(was, _)| *was != name) {
+                println!("{driver:?} {name}: {r:.2?}");
+                out.push((name, r));
+            }
+        }
+        if over {
+            return move |name| out.iter().find(|(n, _)| *n == name).map(|(_, r)| *r);
+        }
+    }
+}
+
+/// Amber for 5 s, red, the booms down some 15 s after, and the train there 37 s after the first amber. A car that stops for it stands its nose 7 m short of the
+/// track, and goes on once the pumps have the barriers up again.
+#[test]
+fn a_crossing_shuts_for_its_train_and_a_car_waits() {
+    let at = crosses(Driver::Waits);
+    let time = |name: &str| at(name).unwrap().time;
+    let first = time("amber");
+    assert!((time("red") - first - 5.0).abs() < 0.02 && (13.0..16.0).contains(&(time("down") - time("red"))));
+    assert!((time("train") - first - 37.0).abs() < 0.2, "{}", time("train") - first);
+    let (stood, over) = (at("train").unwrap().car, at("over").unwrap());
+    assert!(stood.0 < 0.01 && (-10.5..-9.0).contains(&stood.1), "{stood:?}");
+    assert!(over.car.1 > 30.0 && over.struck.is_none() && !over.booms[0].1 && over.derailed == 0, "{over:?}");
+}
+
+/// Its driver sees the car 300 m off and has 405 t brought from 100 km/h to 64 when they strike it, for `v² = 27.8² − 2 · 0.9 · (300 − 1.5 · 27.8)`; the car goes on before
+/// the locomotive at its own speed, and the train stays on its rails.
+#[test]
+fn a_train_strikes_a_car_stuck_on_its_crossing() {
+    let at = crosses(Driver::Stuck);
+    let (struck, over) = (at("struck").unwrap(), at("over").unwrap());
+    let hand = (27.78_f64 * 27.78 - 2.0 * 0.9 * (300.0 - 1.5 * 27.78)).sqrt();
+    assert!((struck.struck.unwrap() / hand - 1.0).abs() < 0.05, "{struck:?} against {hand}");
+    assert!(over.derailed == 0 && over.train.1 < -50.0, "{over:?}");
+}
+
+/// The boom's clamp lets it go, and slows the car by little; the ram throws the stump's counterweight up. The car is across before the train.
+#[test]
+fn a_car_that_drives_through_a_barrier_breaks_it_off() {
+    let at = crosses(Driver::Ignores);
+    let (snapped, through, over) = (at("snapped").unwrap(), at("through").unwrap(), at("over").unwrap());
+    assert!(through.car.0 > 0.8 * 50.0 / 3.6, "{snapped:?} {through:?}");
+    assert!(over.struck.is_none() && !over.booms[1].1, "{over:?}");
 }

@@ -257,6 +257,9 @@ pub struct WorldValidationIssue {
 - **Unpowered level-crossing fail-safe:** Real railway level crossings fail safe — if AC mains fail, the crossing's local
   24 V battery bank (`kn-net-dc`) keeps barriers and flashing red lamps working for ~12 hours; if that battery drains,
   barriers lower under gravity and rail signals drop to red caution!
+  - **As built** (`decisions.md` §1105 to §1107): `kn_rail::level::Crossing` is the sequence, amber 5 s, red, the barriers down 7 s on, the train there 37 s after the first amber, and up again once
+    it has gone. It fails shut. `kn_stress::machines::Barrier` is one barrier on its own 24 V power pack: down by its weight through a throttle, held up by a coil, up by a pump. The traction
+    lab's bench 5 has a car, a train and both. The mains, the rail signals and the world's own crossings are not wired to it yet.
 
 ---
 

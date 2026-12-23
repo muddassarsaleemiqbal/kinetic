@@ -30039,3 +30039,38 @@ gets, so the pack's books close as before. The share, the conductivity, the 500 
 The water stands 73 mm up behind them.
 
 **Left.** The river going faster under and beside the jam and digging there, logs that break, branches and roots, and a jam that lifts or shoves the deck: this one's stands fixed.
+
+## 1105. When a level crossing shuts and opens (`kn_rail::level::Crossing`, world-places-validator.md §7.1) (2026-12-23)
+
+**Context.** Railways and roads meet in the plan, and nothing said when the lights change, when the barriers go down or how far off a train must set them off.
+
+**Decision.** A small sequence that is told whether a train is between its strike-in and the far side, how soon the next one strikes in, whether the barriers are right up and whether the lamps are whole. It answers what the lights show and whether the barriers are to stand up. Amber for 5 s, then red; the barriers start down 7 s into the red;
+the fastest train is there 37 s after the first amber, a second more for each 3 m that the crossing is longer than 15 m. The lights stay red until the barriers are right up. If the next train strikes in within 9 s it stays shut, and one that strikes in while they rise sends them down again.
+
+**It fails shut.** A lamp that is out, or a battery too flat to light one, shuts it until it is mended.
+
+**Source.** The Irish Commission for Railway Regulation's guideline RSC-G-006-B, §5.6 (free), for an automatic half barrier crossing: it has the barriers start 6 to 8 s into the red, of which 7 is taken.
+
+**Left:** full barriers with a signaller, bells that ring, the approach's own signals, and trains slower than the fastest, for which the road waits longer than it must (as real ones do that have no predictor).
+
+## 1106. A barrier that falls when its power fails (`kn_stress::machines::Barrier`) (2026-12-23)
+
+**Decision.** The boom's counterweight carries 70 % of it, so it comes down by itself. Oil under a ram holds it up, shut in by a valve that a coil on the 24 V battery holds closed. Cut the coil's current, by the crossing's order, a broken wire or a flat battery, and it falls at the pace of its throttle onto the ram's cushion. To lift it a permanent-magnet
+motor turns a 1 cm³ pump for as long as the arm is short of its stop. Battery, motor, coil, lamps, pump, valve and cushion are the networks' own parts; nothing in it is timed.
+
+**Checked.** It comes down in 7.6 s and lands at 0.09 rad/s; the guideline has a boom take 6 to 8 s. The pump lifts it in 6.4 s. The 100 Ah battery holds it up past the twelve hours that the guideline asks of a crossing with no mains, 85 % of its charge left, and lets go when it is flat, 84 hours after the mains went, and the boom comes down.
+
+**Estimates:** the boom's 40 kg and 4.6 m, the ram, the pump, the motor, the throttle and what the pivot rubs. No maker's sheet with all of them was found free.
+
+**Left:** its rectifier and the mains (the crossing runs on its battery alone), wind on the boom, a pump that wears, and a crank to lift it by hand.
+
+## 1107. A road over a railway, with a car and a train on it (`kn_stress::traction::bench::rail::Road`, traction lab bench 5) (2026-12-23)
+
+**Decision.** A new station has the traction bench's saloon on a road, a locomotive with three full wagons at 100 km/h, and both barriers at a track that crosses at a right angle. The booms are bodies, turned by their machines, and clamped at the root by a hinge that slips at 3 kN m and lets the boom go once it has turned 0.2 rad. A rigid boom stopped the car dead, which
+none does. The train's driver sees a car on the track from 300 m off, brakes after 1.5 s, and the train slows by 0.9 m/s². Its locomotive has a pilot plate.
+
+**The car's driver** waits for the lights, or breaks down on the track, or drives through (key L). Key G runs the batteries flat, and the crossing shuts itself.
+
+**Checked.** The car that waits stops its nose 7 m short of the track and goes on when the lights are out. The train that finds a car there strikes it at 17.9 m/s; by hand it is 17.5. It throws the car down the line and stays on its rails. The car that drives through goes on at 13.2 m/s from 13.4, and is across twelve seconds before the train.
+
+**Left:** the car is rigid, so the blow bends nothing in it (the damage lab's cars have that); a second train; people and trucks on the crossing; the flangeways that wheels cross.

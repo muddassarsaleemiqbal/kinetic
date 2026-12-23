@@ -11,6 +11,7 @@
 //! - [`derail`]: Nadal's limit and the flange's climb past it, and the fastening's set that widens the gauge.
 //! - [`flat`]: wheel flats worn by locked slides, and the dip they put in the contact.
 //! - [`hotbox`]: an axle box's bearing that fails, runs hot and burns its axle off.
+//! - [`level`]: a level crossing's lights and barriers, by when its train is due.
 //! - [`worn`]: the profile a wheel wears to as it rolls, and the lathe that turns it again.
 //! - [`coupler`]: buffers, screw couplings and AAR knuckles with their draft gear, as force laws.
 //! - [`overhead`]: the contact line over an electric railway, and [`pantograph`]: what runs along it.
@@ -25,6 +26,7 @@ pub mod derail;
 pub mod flat;
 pub mod hertz;
 pub mod hotbox;
+pub mod level;
 pub mod overhead;
 pub mod pantograph;
 pub mod profile;
