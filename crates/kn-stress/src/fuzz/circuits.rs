@@ -14,6 +14,14 @@ use kn_units::{
 #[cfg(test)]
 mod reduce;
 
+/// The smallest resistance the fuzzer draws, Ω, as the owner's rule that the core simulates only what can be built
+/// has it (`docs/decisions.md` §19): a tenth of a milliohm is a 500 A shunt, the smallest real part of its kind
+/// (a 50 mV shunt at 500 A is 0.1 mΩ). Below that nothing buildable lies, and a millionth of an ohm beside an
+/// ordinary lamp spans eleven decades of conductance, which is more than one linear solve of the matrix can carry:
+/// seed 2000274 drew 1.75 µΩ across a shorted battery and left 70 A unbalanced after its solve (`decisions.md`
+/// §1113).
+const LEAST_OHMS: f64 = 1e-4;
+
 use super::Trial;
 use super::physics::{bounded, built, real_density, real_size};
 use crate::hash::Hasher;
@@ -87,7 +95,7 @@ pub(crate) fn draw(rng: &mut Rng) -> Drawn {
             continue;
         }
         parts.push(match rng.below(8) {
-            0 | 1 => Part::Resistor([a, b], rng.log_range(1e-6, 1e9)),
+            0 | 1 => Part::Resistor([a, b], rng.log_range(LEAST_OHMS, 1e9)),
             2 => {
                 let cells = u8::try_from(1 + rng.below(48)).unwrap_or(6);
                 let ah = rng.log_range(1.0, 500.0);

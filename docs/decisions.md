@@ -30468,3 +30468,34 @@ followed a hand sum of the weights raised within 1 %: the machines were right, a
 **Rejected.** Putting it on the mower: its governor works its own throttle, so the law's restriction on the pedal would do nothing, and the engine would ice with no symptom. The light aeroplane, whose carburettor heat the law's own sources are about, drives its propeller from a torque curve and has no cycle-resolved engine to breathe through.
 
 **Left.** Ice at the idle jet, which closes a throttle that is already shut, and a carburettor heat that is a control of its own rather than a flap.
+
+## 1113. The fuzzer draws resistances that exist, and a circuit that will not settle (`kn_stress::fuzz::circuits`)
+
+**What the fuzzer found.** Seeds 2,000,001 onward, which step 1.02's two hours (§866) had not reached, failed three
+times in 90 minutes: seed 2000274 and seed 2000342, both circuits that end a step unconverged, and seed 2000284, a
+chain link thrown past its speed bound, which is #43's family and went to that bug's owner. All three still fail on
+4707eff9.
+
+**Seed 2000274, shrunk from 17 parts to 9:** a battery of 16 cells on 3.2 mΩ, two blade fuses, two lamps, a relay
+whose coil and contacts share a node, two switches, and a resistor of a millionth of an ohm across the lot. At step
+5 a switch closes and the step ends 9.6e7 tolerances out, which is about a tenth of an amp unbalanced, after one
+linear solve of the component.
+
+**What was shown, and what was not.** Cutting the fuse's arc out of the picture altogether makes the seed pass: with
+the arc on, the component counts as nonlinear and goes through Newton's method, which copes. Widening and smoothing
+the arc's knee, and leaking a millionth of an amp across a blown gap, each moved the residual but cured nothing, so
+the knee's shape is not the fault. **Nor is the resistor's size:** held to a tenth of a milliohm the same seed draws
+0.16 mΩ in its place and fails identically, to the same residual at the same step. So the cause is in how that
+component is solved once its fuse has blown, not in the law of any part of it. It is written up for the solver's
+owner rather than guessed at here.
+
+**The decision, which stands on its own.** Draw no resistance under 0.1 mΩ (`LEAST_OHMS`), which is a 500 A shunt,
+the smallest real part of its kind. This is the owner's rule in §19, "the core simulates only what can be built",
+which narrowed the physics fuzzer away from 0.1 mm chain links and osmium-beating densities. A millionth of an ohm
+is four centimetres of busbar and nothing a player wires up, and eleven decades of conductance in one component
+make every failure it meets harder to read, as this one was. It cures nothing by itself and is not offered as a
+cure.
+
+**What is left standing.** A short through a real cable, milliohms, goes through the solver as it did and still
+blows its fuse. The fuse's arc keeps its corner at the hold-off voltage, since nothing shown here needs it moved.
+The gigohm at the top of the range stays: that is an insulation resistance, and a real one.
