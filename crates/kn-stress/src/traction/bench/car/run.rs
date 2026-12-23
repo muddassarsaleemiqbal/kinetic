@@ -19,7 +19,7 @@ use super::live::{Engine, Start};
 use super::nuts::{Loose, Nuts};
 use super::rusty::{self, Bumpy, Springs};
 use super::semi::{self, Semi};
-use super::towed::{Pulled, Swings, Towed, Trailer};
+use super::towed::{Aid, Asks, Pulled, Swings, Towed, Trailer, Watch};
 
 const G: f64 = 9.806_65;
 /// How long a test rolls or stands before it begins, s: a vehicle set down has settled on its springs.
@@ -41,6 +41,8 @@ const STRONG: f64 = 1.6;
 const GUST: (f64, f64) = (0.08, 0.5);
 const SWINGS: f64 = 15.0;
 const FOLDED: f64 = 0.7;
+/// How fast a driver goes on whose car has braked against its trailer's swing, a share of the speed before.
+const EASED: f64 = 0.8;
 /// How hard a car with something behind it then stops, m/s² of its own weight.
 const STOPS: f64 = 5.0;
 /// The bend an articulated truck brakes on, m: where one that breaks away can go; and the angle past which it has folded, rad.
@@ -96,6 +98,8 @@ pub enum Test {
         speed: f64,
         /// What is towed.
         towed: Towed,
+        /// What is there against its snaking.
+        aid: Aid,
     },
     /// Over speed bumps with a front spring rusted through its coat, until it breaks.
     Rusty,
@@ -249,6 +253,8 @@ pub struct Cars {
     /// The rear tyres' least and most load over the half second under way, N, and how long that has been.
     swing: [f64; 3],
     swings: Swings,
+    /// A car's watch for a trailer that swings.
+    watch: Watch,
     clock: f64,
     steer: f64,
     channels: [Channel; 4],
@@ -293,9 +299,9 @@ impl Cars {
         if test == Test::Rusty {
             rusty::fit(&mut car);
         }
-        if let Test::Tow { speed, towed } = test
+        if let Test::Tow { speed, towed, aid } = test
             && kind != Kind::Artic
-            && !car.hitch(towed, speed)
+            && !car.hitch((towed, aid), speed)
         {
             return None;
         }
@@ -314,6 +320,7 @@ impl Cars {
             engine: matches!(test, Test::Launch { .. }).then(Engine::default),
             swing: [f64::INFINITY, 0.0, 0.0],
             swings: Swings::default(),
+            watch: Watch::default(),
             clock: 0.0,
             steer: 0.0,
             channels: [Channel(1.0); 4],
@@ -483,7 +490,10 @@ impl Cars {
             Test::Brake { .. } | Test::Stop(_) | Test::Fold(_) if !begun => {
                 (hold(self.test.stop().map_or(0.0, |s| s.from.value())), 0.0)
             }
-            Test::Tow { speed, .. } if self.clock - SETTLE < SWINGS && self.ended.is_none() => (hold(speed), 0.0),
+            Test::Tow { speed, .. } if self.clock - SETTLE < SWINGS && self.ended.is_none() => {
+                // Once the car has had to brake against its trailer, its driver goes on slower.
+                (hold(if self.watch.warned { EASED * speed } else { speed }), 0.0)
+            }
             // Then the driver stops, unless it has folded up.
             Test::Tow { .. } => (0.0, if self.ended.is_some() { 0.0 } else { STOPS / (STRONG * G) }),
             // The driver lifts off once the wheel has gone.
@@ -519,6 +529,8 @@ impl Cars {
                 (throttle * way * mass * G, brake)
             }
         };
+        let asks = self.calms(speed, dt);
+        let (push, brake) = if asks.cut { (0.0, brake.max(asks.all)) } else { (push, brake) };
         let filling = self.car.design.filling;
         self.filled += (brake - self.filled) * if filling > 0.0 { -libm::expm1(-dt / filling) } else { 1.0 };
         let brake = self.filled;
@@ -540,6 +552,7 @@ impl Cars {
             let share = STRONG * brake;
             semi.brake(&self.car.world, (share, filling), (works(Axle::Trailer), speed), dt);
         }
+        let track = self.car.design.track;
         for n in 0..self.car.corners.len() {
             let rim = self.car.rim(n);
             let front = self.car.design.brakes;
@@ -548,9 +561,22 @@ impl Cars {
             let (Some(c), Some(channel)) = (self.car.corners.get_mut(n), self.channels.get_mut(n)) else { continue };
             let full = STRONG * 0.5 * share * made_for * G * c.tyre.size().free.value();
             let abs = !dead.get(n / 2).copied().unwrap_or(false);
-            let pass = if abs && brake > 0.0 { channel.pass((n < 2, filling), [rim, speed], dt) } else { 1.0 };
-            c.tyre.set_brake(NewtonMeters::new(full * brake * pass));
+            // Its controller brakes the left wheels to turn it left, by the arm of half its track.
+            let side = asks.yaw * if n % 2 == 0 { 1.0 } else { -1.0 };
+            let against = side.max(0.0) * share * 2.0 / track * c.tyre.size().free.value();
+            let pass =
+                if abs && brake + against > 0.0 { channel.pass((n < 2, filling), [rim, speed], dt) } else { 1.0 };
+            c.tyre.set_brake(NewtonMeters::new((full * brake + against) * pass));
         }
+    }
+
+    /// What its controller asks against a swinging trailer, where it has one.
+    fn calms(&mut self, speed: f64, dt: f64) -> Asks {
+        if !matches!(self.test, Test::Tow { aid: Aid::Car, .. }) || self.ended.is_some() {
+            return Asks::default();
+        }
+        let [_, turns] = self.car.motion();
+        self.watch.car(turns.y, speed, dt)
     }
 
     /// Reads the vehicle after its step.
@@ -596,6 +622,8 @@ impl Cars {
                 self.swings.add(p.angle, p.rate);
             }
             p.damping = self.swings.damping();
+            p.wide = self.swings.wide();
+            p.calmed |= self.watch.on.is_some();
         }
         if self.engine.is_some() && begun && self.ended.is_none() {
             self.start_reads(speed, dt);

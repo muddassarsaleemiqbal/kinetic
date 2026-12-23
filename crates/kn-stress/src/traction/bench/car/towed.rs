@@ -7,14 +7,18 @@
 //! longer drawbar (estimates of the class), and the third is that caravan loaded behind its axle. The last two are the trailer again with electric brakes
 //! ([`Electric`]), as they should be and on too thin a wire.
 
+mod aid;
 mod electric;
+
+pub use aid::Aid;
+pub(super) use aid::{Asks, Watch};
 
 use kn_couple_rigging::Overrun;
 use kn_couple_traction::{Hitch, Sprung, Tyre};
 use kn_math::DVec3;
-use kn_physics::{BodyId, JointDesc, JointId, JointKind, JointMotion, World};
+use kn_physics::{BodyId, JointDesc, JointFriction, JointId, JointKind, JointMotion, World};
 use kn_tyre::size::{Designation, Generated};
-use kn_units::{Kilograms, Meters, Radians};
+use kn_units::{Kilograms, Meters, NewtonMeters, Radians};
 
 use super::build::{AIR, Place, body, lump};
 use electric::Electric;
@@ -122,6 +126,9 @@ pub(super) struct Trailer {
     electric: Option<Electric>,
     pub lit: bool,
     towed: Towed,
+    /// What it has against snaking, and its own watch for it.
+    aid: Aid,
+    watch: Watch,
     /// How far its wheels had turned at the last step, rad.
     turned: f64,
     /// Its brakes' torque in the last step, on the mean of its wheels, N·m.
@@ -144,11 +151,21 @@ pub struct Pulled {
     /// How well it is damped once it has swung a few times: the share of critical that takes each swing down to the next, below
     /// nothing where they grow.
     pub damping: Option<f64>,
+    /// How wide its last swing was from side to side, rad.
+    pub wide: f64,
+    /// Whether something brakes against its swing now.
+    pub calmed: bool,
 }
 
 impl Trailer {
     /// `towed` behind the vehicle of `design` whose body is `chassis`, both straight and rolling as `place` has them.
-    pub fn new(world: &mut World, chassis: BodyId, design: &Design, towed: Towed, place: &Place) -> Option<Self> {
+    pub fn new(
+        world: &mut World,
+        chassis: BodyId,
+        design: &Design,
+        (towed, aid): (Towed, Aid),
+        place: &Place,
+    ) -> Option<Self> {
         let [mass, yaw, behind, axle] = towed.weighs();
         let ball = DVec3::new(-0.5 * design.wheelbase - OVERHANG, BALL, 0.0);
         let size = Generated::from(&Designation::parse(TYRE)?, None)?;
@@ -178,7 +195,9 @@ impl Trailer {
         let slide = world.add_joint(chassis_of, head, &slide).ok()?;
         let car = world.pose(chassis)?;
         let on_car = car.rotation.inverse() * (place.tilt * ball - car.position);
-        world.add_joint(chassis, head, &JointDesc::new(JointKind::Ball, on_car, DVec3::ZERO, DVec3::X)).ok()?;
+        let grips = JointFriction { torque: NewtonMeters::new(aid.grips()), ..JointFriction::default() };
+        let ball_joint = JointDesc::new(JointKind::Ball, on_car, DVec3::ZERO, DVec3::X).with_friction(grips);
+        world.add_joint(chassis, head, &ball_joint).ok()?;
         let hub = |side: f64| DVec3::new(ball.x - axle, r0, side * 0.5 * TRACK);
         // The ball takes what the axle does not.
         let load = 9.806_65 * (0.5 * mass * behind / axle - knuckle - wheel);
@@ -193,6 +212,8 @@ impl Trailer {
             electric,
             lit: false,
             towed,
+            aid,
+            watch: Watch::default(),
             turned: 0.0,
             brakes: 0.0,
         })
@@ -213,6 +234,8 @@ impl Trailer {
             [self.overrun.step(world, Radians::new(turned[0] - self.turned)); 2]
         };
         self.turned = turned[0];
+        let own = if self.aid == Aid::Own { self.calms(world) } else { 0.0 };
+        let brakes = brakes.map(|b| NewtonMeters::new(b.value().max(own)));
         self.brakes = 0.5 * brakes.iter().map(|b| b.value()).sum::<f64>();
         let calm = kn_units::MetersPerSecond::new(0.0);
         self.wheels.iter_mut().zip(brakes).all(|(w, brake)| {
@@ -220,6 +243,14 @@ impl Trailer {
             let road = under(&w.tyre);
             w.tyre.prepare(world, &road) && w.sprung.prepare(world, (kn_units::Kelvin::STANDARD_AMBIENT, calm))
         })
+    }
+
+    /// What it holds each of its wheels with against its own swing, N·m.
+    fn calms(&mut self, world: &World) -> f64 {
+        let Some((v, turns)) = world.velocity(self.body) else { return 0.0 };
+        let radius = self.tyres().next().map_or(0.0, |t| t.size().free.value());
+        let weight = 9.806_65 * self.towed.weighs()[0];
+        self.watch.caravan(turns.y, v.length(), [weight, radius], world.settings().step.value())
     }
 
     /// Reads its tyres after the world's step.
@@ -241,7 +272,8 @@ impl Trailer {
             [left, right].map(|w| w.tyre.load().value())
         };
         let magnets = self.electric.as_ref().map(|e| [e.duty, e.amps()]);
-        Pulled { loads, brakes: self.brakes, magnets, ..Pulled::between(world, self.body, self.car) }
+        let calmed = self.watch.on.is_some();
+        Pulled { loads, brakes: self.brakes, magnets, calmed, ..Pulled::between(world, self.body, self.car) }
     }
 }
 
@@ -272,6 +304,14 @@ impl Swings {
             self.peaks.push(angle);
         }
         self.rate = rate;
+    }
+
+    /// How wide its last one was from side to side, rad.
+    pub fn wide(&self) -> f64 {
+        match self.peaks.as_slice() {
+            [.., a, b] => (b - a).abs(),
+            _ => 0.0,
+        }
     }
 
     /// The share of critical damping its swings show: the mean fall of their logarithm over half a turn, `δ / √(π² + δ²)`, each from

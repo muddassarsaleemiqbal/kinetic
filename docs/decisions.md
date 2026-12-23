@@ -29630,3 +29630,32 @@ solver: the same machine at four times the contacts.
 
 **Also.** Traction lab bench 7's corner is seen from ahead, each link in a colour of its own, on the pad that holds it up: its frame hid
 them, all in one yellow. The flicker film takes in the terrain lab's benches 9 and 10, which its list had missed.
+
+## 1140. What stops a caravan that snakes: pads on the ball, a car that brakes one side at a time, a caravan that brakes itself (`kn_stress::traction::bench` `car/towed/aid.rs`; `docs/catalogue/towing.md`, `trailer_coupling`; §973's Left)
+
+**Missing.** A caravan loaded at its back snaked at 100 km/h and nothing could be done about it.
+
+**Decided.** On bench 2's tow test, G chooses what stands against it. The bodies, tyres and gust are §973's.
+
+- **Friction pads on the ball**: the ball joint's own dry friction, 250 N·m, and 60 on a greased ball. No maker publishes the torque, so both are estimates; that grease takes most of
+  it is every maker's warning (AL-KO's chassis handbook, Knott's KS manual). Dry friction takes as much off a wide swing as off a narrow one, so it needs no law of its own to
+  stop a small snake dead and to be overrun by a large one.
+- **The car**: no sensor on its ball, as production cars have none. Three swings of its own yaw one after another, over 0.015 rad/s and each within 1.5 s, while it is steered
+  straight above 65 km/h, are its trailer's. It brakes the wheels of one side by `K ω`, with the gains Zanchetta and others drove with (27.5 kN·m·s/rad at 60 km/h to 23.1 at 100, 5 kN·m at most;
+  *Mechatronics*, 2019, table 2; they had a sensor on the ball besides, and turned the wheels by motors), lets the engine go, and after a second brakes all four.
+  Its driver, warned, goes on at 80 % of the speed.
+- **The caravan** brakes itself at a fifth of its weight for as long as it swings.
+
+**Found.** The caravan with its load behind at 100 km/h, struck by the same gust, its swings from side to side:
+
+| | first | widest | after 14 s |
+| --- | --- | --- | --- |
+| nothing | 2.1° | 10.9°, growing by 13 % each | 10.9° |
+| pads | 0.6° | 0.6° | still |
+| pads, greased ball | 1.7° | 1.7° | 0.3° |
+| the car | 2.1° | 2.3° | 0.4°, at 78 km/h |
+| the caravan | 2.1° | 2.3° | 0.7° |
+
+Held to 100 km/h by its driver, the car's braking alone only kept it at 2°: each time it let go the swing grew again. It is the lost speed that ends it, as every driver is taught.
+
+**Left.** Pads that wear or glaze, a gust strong enough to overrun them, and a driver who steers against the swing, which makes it worse.

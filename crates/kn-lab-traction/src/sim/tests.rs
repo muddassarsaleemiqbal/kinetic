@@ -52,9 +52,9 @@ fn bench_six_steps_through_its_scenes_and_sizes() {
 fn bench_two_takes_its_vehicles_through_their_tests() {
     let mut lab = Lab::new();
     assert!(lab.act(Act::Bench(2)));
-    // Each test's own keys build it again, the others leave it: speed, wet, worn or what is towed, ABS.
+    // Each test's own keys build it again, the others leave it: speed, wet or what steadies it, worn or what is towed, ABS.
     let none = [false; 4];
-    let tow = [true, false, true, false];
+    let tow = [true, true, true, false];
     let speed = [true, false, false, false];
     let wet = [false, true, false, false];
     let round = [speed, none, [false, true, true, true], none, none, none, none, wet, speed, tow];

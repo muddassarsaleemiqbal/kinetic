@@ -1,12 +1,12 @@
 //! A car with something on its ball.
 
 use super::super::design::Design;
-use super::super::towed::{Swings, Towed};
+use super::super::towed::{Aid, Swings, Towed};
 use super::*;
 
 /// Held at `kmh` with `towed` behind and set swinging: its damping, and the reading it ended with.
 fn towing(towed: Towed, kmh: f64, steps: u32) -> (Option<f64>, Reading) {
-    let mut c = Cars::new(Kind::Sedan, Test::Tow { speed: kmh / 3.6, towed }).unwrap();
+    let mut c = Cars::new(Kind::Sedan, Test::Tow { speed: kmh / 3.6, towed, aid: Aid::None }).unwrap();
     for _ in 0..steps {
         c.step();
         if c.reading().over {
@@ -66,7 +66,7 @@ fn by_hand(d: &Design, [mass, yaw, behind, axle]: [f64; 4], stiff: [f64; 3], kmh
 #[test]
 fn a_trailer_swings_as_the_hand_sum_says_and_snakes_with_its_load_behind() {
     let d = Kind::Sedan.design();
-    let c = Cars::new(Kind::Sedan, Test::Tow { speed: 20.0, towed: Towed::Trailer }).unwrap();
+    let c = Cars::new(Kind::Sedan, Test::Tow { speed: 20.0, towed: Towed::Trailer, aid: Aid::None }).unwrap();
     let [front, rear] = c.car.learnt().stiff;
     let t = c.car.towed.as_ref().unwrap().tyres().next().unwrap().size();
     let load = kn_units::Newtons::new(0.5 * 1_400.0 * 9.806_65 * 0.952);
@@ -98,7 +98,7 @@ fn a_trailer_swings_as_the_hand_sum_says_and_snakes_with_its_load_behind() {
 #[test]
 fn its_magnets_brake_it_and_thin_wire_starves_them() {
     let own = |towed: Towed| {
-        let mut c = Cars::new(Kind::Sedan, Test::Tow { speed: 60.0 / 3.6, towed }).unwrap();
+        let mut c = Cars::new(Kind::Sedan, Test::Tow { speed: 60.0 / 3.6, towed, aid: Aid::None }).unwrap();
         let mut slowed = Vec::new();
         for _ in 0..25 * RATE {
             c.step();
@@ -127,7 +127,7 @@ fn its_magnets_brake_it_and_thin_wire_starves_them() {
 /// brakes give at least half its weight at a push of a tenth), and the two stay in line.
 #[test]
 fn it_brakes_by_its_own_push() {
-    let mut c = Cars::new(Kind::Sedan, Test::Tow { speed: 60.0 / 3.6, towed: Towed::Trailer }).unwrap();
+    let mut c = Cars::new(Kind::Sedan, Test::Tow { speed: 60.0 / 3.6, towed: Towed::Trailer, aid: Aid::None }).unwrap();
     let (mut most, mut slowed) = (0.0_f64, Vec::new());
     for _ in 0..25 * RATE {
         c.step();
@@ -147,4 +147,32 @@ fn it_brakes_by_its_own_push() {
     let own = 2.0 * brakes / radius / (1_400.0 * slows);
     println!("slows at {slows:.2} m/s2, the trailer's own brakes {own:.2} of its share, {most:.4} rad bent");
     assert!(c.reading().over && slows > 3.0 && (0.6..1.05).contains(&own) && most < 0.02);
+}
+
+/// The caravan loaded at its back snakes at 100 km/h, each swing wider than the last. Pads on the ball take the same off every swing, so the
+/// gust's dies at once; on a greased ball they still win, slowly. The car's brakes, and the caravan's own, turn its growing into falling.
+#[test]
+fn what_stops_a_caravan_that_snakes() {
+    let run = |aid: Aid| {
+        let mut c = Cars::new(Kind::Sedan, Test::Tow { speed: 100.0 / 3.6, towed: Towed::Tail, aid }).unwrap();
+        let mut wide = Vec::new();
+        for _ in 0..15 * RATE {
+            c.step();
+            let p = c.reading().pulled.unwrap();
+            if p.wide > 0.0 && wide.last().is_none_or(|w: &f64| *w != p.wide.to_degrees()) {
+                wide.push(p.wide.to_degrees());
+            }
+            if c.reading().over {
+                break;
+            }
+        }
+        println!("{aid:?}: {wide:.2?} degrees, {:.0} km/h at the end", c.reading().speed * 3.6);
+        (wide[0], *wide.last().unwrap(), wide.iter().copied().fold(0.0, f64::max))
+    };
+    let jobs = [Aid::None, Aid::Pads, Aid::Greased, Aid::Car, Aid::Own].map(|a| std::thread::spawn(move || run(a)));
+    let [none, pads, greased, car, own] = jobs.map(|j| j.join().unwrap());
+    assert!(none.1 > 3.0 * none.0);
+    assert!(pads.2 < 0.4 * none.0 && greased.1 < 0.5 * greased.0 && greased.0 > 2.0 * pads.0);
+    assert!(car.1 < 0.6 * car.2 && car.2 < 0.6 * none.2, "{car:?}");
+    assert!(own.1 < 0.5 * own.2 && own.2 < 0.4 * none.2, "{own:?}");
 }

@@ -21,7 +21,7 @@ use super::driver::Bicycle;
 use super::live::{self, Live};
 use super::semi::Semi;
 use super::steered::Steered;
-use super::towed::{Towed, Trailer};
+use super::towed::{Aid, Towed, Trailer};
 use crate::traction::air::{Air, Kit};
 
 /// The air's density at 15 °C and sea level, kg/m³ (ISO 2533).
@@ -168,9 +168,9 @@ impl Car {
     }
 
     /// Puts `towed` on its ball, rolling behind it at `speed`. False where it could not be.
-    pub fn hitch(&mut self, towed: Towed, speed: f64) -> bool {
+    pub fn hitch(&mut self, (towed, aid): (Towed, Aid), speed: f64) -> bool {
         let place = Place { tilt: DQuat::IDENTITY, speed };
-        self.towed = Trailer::new(&mut self.world, self.body, &self.design, towed, &place);
+        self.towed = Trailer::new(&mut self.world, self.body, &self.design, (towed, aid), &place);
         self.towed.is_some()
     }
 
