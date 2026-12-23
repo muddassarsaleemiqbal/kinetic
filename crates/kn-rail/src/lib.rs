@@ -17,6 +17,7 @@
 //! Every model cites its published source; nothing is taken from any game. The `rail.md` §8 cases are tests beside
 //! the models they check.
 
+pub mod buckle;
 pub mod coupler;
 pub mod creep;
 pub mod derail;

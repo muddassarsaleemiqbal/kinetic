@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use super::network::{EdgeId, Side};
 
 /// The sleepers' spacing, m: 600 mm (EN 13230-1's main-line track).
-const SLEEPERS: f64 = 0.6;
+pub(super) const SLEEPERS: f64 = 0.6;
 
 /// An edge's fastenings: how stiffly each rail is held sideways under a wheel, and the load past which it gives.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

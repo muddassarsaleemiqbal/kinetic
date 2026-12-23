@@ -24,6 +24,7 @@ impl Plugin for TractionLabPlugin {
                     sim::drive,
                     sim::rebuild,
                     (land::clear, cars::draw, rails::draw, look::frame, look::show).chain().run_if(sim::fresh),
+                    rails::follow,
                     look::hold,
                     ground::draw,
                     panel::refresh,

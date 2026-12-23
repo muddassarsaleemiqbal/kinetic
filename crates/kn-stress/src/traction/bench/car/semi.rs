@@ -88,7 +88,7 @@ impl Semi {
         for d in &designs {
             let from = wheels.len();
             for side in [-1.0, 1.0] {
-                wheels.push(corner(world, (trailer, centre), (d, &size), (false, side), place)?);
+                wheels.push(corner(world, (trailer, centre), (d, &size), (false, side), (place, None))?);
             }
             bars.push(barred(world, trailer, wheels.get(from..)?, (d.track, d.bars[1]))?);
         }

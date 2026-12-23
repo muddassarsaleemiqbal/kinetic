@@ -174,3 +174,23 @@ fn a_frog_lies_where_its_routes_stand_a_gauge_apart() {
     let close = net.turnout(at(approach, End::Finish), at(normal, End::Start), at(long, End::Start));
     assert!(!net.frog(close, m(0.041)) && net.crossings().len() == 2);
 }
+
+#[test]
+fn a_slewed_track_lies_where_its_sleepers_do_and_a_broken_rail_lets_a_wheel_down() {
+    let mut network = Network::new();
+    let edge = network.add(straight((0.0, 0.0), 0.0, 60.0));
+    assert!(network.lie(edge, Side::Inner, Meters::new(6.0)).is_none());
+    let bow = |s: f64| 0.3 * libm::sin(s / 6.0);
+    assert!(network.slew(edge, (0..=100).map(|n| Meters::new(bow(0.6 * f64::from(n))))));
+    for s in [6.0, 7.7, 30.1, 41.95] {
+        let lies = network.lie(edge, Side::Outer, Meters::new(s)).unwrap();
+        assert!((lies.aside.value() - bow(s)).abs() < 2e-4 && lies.down == Meters::ZERO, "{s}: {lies:?}");
+    }
+    let at = (Side::Inner, Meters::new(20.0));
+    for gap in [0.03, 0.06] {
+        network.part(edge, at, Meters::new(gap), Meters::new(0.46));
+    }
+    let crossing = network.crossings()[0];
+    assert_eq!(network.crossings().len(), 1);
+    assert!((crossing.sag(at.1).value() - 0.06 * 0.06 / (8.0 * 0.46)).abs() < 1e-12);
+}

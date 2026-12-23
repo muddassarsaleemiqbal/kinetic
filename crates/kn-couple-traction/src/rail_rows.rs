@@ -32,6 +32,8 @@
 //! - **What it does to the track:** a rail pushed past what its fastenings hold stays pushed out, and a switch run
 //!   through against its blades is bent; [`Wheelset::wear_track`], called after [`Wheelset::finish`], leaves both on
 //!   the network (`spread.rs`, `blades.rs`; `rail.md` §4.2, §6.2). Without that call the track takes no harm.
+//! - **Hot and cold rails:** a [`Welded`] edge buckles sideways in the heat, sooner under a train, and a rail of it breaks in the
+//!   frost (`welded.rs`; `rail.md` §4.3).
 
 mod blades;
 mod crossing;
@@ -47,9 +49,11 @@ mod profile;
 mod spread;
 #[cfg(test)]
 mod tests;
+mod welded;
 mod wheelset;
 
 pub use heads::{Lubricator, Sander};
 pub use motored::{Motored, SlipControl};
 pub use points::PointMachine;
+pub use welded::Welded;
 pub use wheelset::{Axle, Rails, Wheelset};

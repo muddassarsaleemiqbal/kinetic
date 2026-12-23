@@ -1,5 +1,5 @@
 //! The rails a scene runs on, drawn along the network's own centrelines: two rail heads and a ballast bed under them,
-//! laid once when the bench is built, with the level land about them, and on bench 5 the leaves on their heads.
+//! laid when the bench is built and again wherever a hot track moves, with the level land about them, and on bench 5 the leaves on their heads.
 
 use bevy::prelude::*;
 use kn_math::DVec3;
@@ -13,6 +13,9 @@ use crate::sim::{Lab, Rig};
 
 /// Between two cross-sections along the track, m.
 const PITCH: f64 = 4.0;
+/// The same where the track has gone off its line, and how far it goes before it is drawn again, m.
+const SLEWED: f64 = 0.6;
+const MOVED: f64 = 2e-3;
 /// A rail head's width and height, and half the bed's width, m.
 const RAIL: (f64, f64) = (0.07, 0.16);
 const BED: f64 = 1.6;
@@ -25,7 +28,7 @@ const LAND: f32 = 14e3;
 /// A strip's points between two stations of `edge`: at each cross-section, a `pitch` apart, the pair of sides across the
 /// track that `sides` gives there, `height` over the rails' top.
 fn strip(
-    edge: &Edge,
+    (edge, off): (&Edge, impl Fn(f64) -> f64),
     ([from, to], pitch): ([f64; 2], f64),
     height: f64,
     sides: impl Fn(f64) -> [f64; 2],
@@ -35,8 +38,9 @@ fn strip(
         let f = edge.frame(Meters::new(at));
         let origin = DVec3::from(f.position.map(Meters::value));
         let (across, up) = (DVec3::from(f.lateral), DVec3::from(f.up));
+        let gone = off(at);
         for side in sides(at) {
-            points.push((origin + across * side + up * height).as_vec3().to_array());
+            points.push((origin + across * (side + gone) + up * height).as_vec3().to_array());
         }
         if n > 0 {
             let a = 2 * (n - 1);
@@ -59,11 +63,13 @@ const fn sign(side: Side) -> f64 {
     }
 }
 
-/// Every strip of `network`: whether it is a rail (or the bed), its points and its triangles. A rail breaks across a
+/// Every strip of `network`, where the track has gone: whether it is a rail (or the bed), its points and its triangles. A rail breaks across a
 /// frog's gap, and the check rails lie inside theirs.
 pub(crate) fn strips(network: &Network) -> Vec<(bool, Vec<[f32; 3]>, Vec<u32>)> {
     let mut out = Vec::new();
     for (id, edge) in (0..).map_while(|n| Some((EdgeId(n), network.edge(EdgeId(n))?))) {
+        let off = |at: f64| network.slewed(id, Meters::new(at)).map_or(0.0, Meters::value);
+        let pitch = if network.slewed(id, Meters::ZERO).is_some() { SLEWED } else { PITCH };
         let (length, half) = (edge.length().value(), 0.5 * edge.frame(Meters::new(0.0)).gauge.value());
         for side in [Side::Inner, Side::Outer] {
             let mut from = 0.0;
@@ -71,8 +77,9 @@ pub(crate) fn strips(network: &Network) -> Vec<(bool, Vec<[f32; 3]>, Vec<u32>)> 
             for to in gaps.flat_map(|c| [c.from, c.to]).map(Meters::value).chain([length]).collect::<Vec<_>>().chunks(2)
             {
                 let [until, ..] = to else { continue };
-                let (p, t) =
-                    strip(edge, ([from, *until], PITCH), 0.0, |_| [sign(side) * half, sign(side) * (half + RAIL.0)]);
+                let (p, t) = strip((edge, off), ([from, *until], pitch), 0.0, |_| {
+                    [sign(side) * half, sign(side) * (half + RAIL.0)]
+                });
                 out.push((true, p, t));
                 from = to.get(1).copied().unwrap_or(length);
             }
@@ -82,18 +89,39 @@ pub(crate) fn strips(network: &Network) -> Vec<(bool, Vec<[f32; 3]>, Vec<u32>)> 
                 let face = half - check.gap_at(Meters::new(at)).value();
                 [sign(check.side) * face, sign(check.side) * (face - CHECK)]
             };
-            let (p, t) = strip(edge, ([check.from.value(), check.to.value()], CHECKED), 0.0, sides);
+            let (p, t) = strip((edge, off), ([check.from.value(), check.to.value()], CHECKED), 0.0, sides);
             out.push((true, p, t));
         }
-        let (p, t) = strip(edge, ([0.0, length], PITCH), -RAIL.1, |_| [-BED, BED]);
+        let (p, t) = strip((edge, off), ([0.0, length], pitch), -RAIL.1, |_| [-BED, BED]);
         out.push((false, p, t));
     }
     out
 }
 
-/// Lays the rails of a bench just built.
-pub(crate) fn draw(mut commands: Commands, lab: Res<Lab>, mut wardrobe: Wardrobe) {
-    let Some(network) = lab.rig.rails() else { return };
+/// A strip of track, laid again as it moves.
+#[derive(Component)]
+pub(crate) struct Strip;
+
+/// Lays a hot track again where it has gone since it was last laid.
+pub(crate) fn follow(
+    (mut commands, lab, mut wardrobe): (Commands, Res<Lab>, Wardrobe),
+    laid: Query<Entity, With<Strip>>,
+    mut drawn: Local<f64>,
+) {
+    let Rig::Railway(railway) = &lab.rig else { return };
+    let Some(gone) = railway.slewed() else { return };
+    if (gone - *drawn).abs() < MOVED {
+        return;
+    }
+    *drawn = gone;
+    for strip in &laid {
+        commands.entity(strip).despawn();
+    }
+    lay(&mut commands, railway.rails(), &mut wardrobe);
+}
+
+/// Lays `network`'s strips.
+fn lay(commands: &mut Commands, network: &Network, wardrobe: &mut Wardrobe) {
     // Both faces are drawn: a strip has no thickness.
     let mut both = |rgb: [u8; 3]| {
         let h = wardrobe.paint(matt(rgb));
@@ -108,12 +136,18 @@ pub(crate) fn draw(mut commands: Commands, lab: Res<Lab>, mut wardrobe: Wardrobe
     for (rail, points, triangles) in strips(network) {
         let material = if rail { steel.clone() } else { stone.clone() };
         commands.spawn((
-            Laid,
+            (Laid, Strip),
             Mesh3d(wardrobe.meshes.add(flat_mesh(points, triangles))),
             MeshMaterial3d(material),
             level,
         ));
     }
+}
+
+/// Lays the rails of a bench just built.
+pub(crate) fn draw(mut commands: Commands, lab: Res<Lab>, mut wardrobe: Wardrobe) {
+    let Some(network) = lab.rig.rails() else { return };
+    lay(&mut commands, network, &mut wardrobe);
     let land = wardrobe.paint(matt([112, 128, 84]));
     commands.spawn((
         Laid,

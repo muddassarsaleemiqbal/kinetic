@@ -11,6 +11,7 @@ mod heads;
 mod joints;
 mod network;
 mod rough;
+mod slew;
 #[cfg(test)]
 pub(crate) mod tests;
 

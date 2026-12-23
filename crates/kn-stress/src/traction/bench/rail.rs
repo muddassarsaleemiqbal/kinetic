@@ -1,4 +1,4 @@
-//! Bench 5, rail wheels (`tyres-tracks-rail.md` §8.2; `rail.md` §2–§6), six stations on the profiles the freight train
+//! Bench 5, rail wheels (`tyres-tracks-rail.md` §8.2; `rail.md` §2–§6), seven stations on the profiles the freight train
 //! C3 runs on ([`crate::traction::train::profile`]):
 //!
 //! - **Sway** ([`Sway`]): a lone wheelset under its axle boxes, set rolling 3 mm off its centre on straight track. Its
@@ -15,6 +15,7 @@
 //!   bogies part, one on each route. Its frog's check rails can be taken up, and a wheel then picks the nose.
 //! - **Siding** ([`Siding`]): a loaded wagon shunted to and fro round a tight curve, part of it on rotten sleepers: its flanges push the
 //!   rails apart until a wheel drops between them.
+//! - **Weather** ([`Sunny`]): the same wagon to and fro over welded track that buckles in the heat and breaks in the frost.
 
 mod climb;
 mod leaves;
@@ -26,6 +27,7 @@ mod sway;
 #[cfg(test)]
 mod tests;
 mod turnout;
+mod welded;
 
 pub use climb::Climb;
 pub use leaves::Leaves;
@@ -33,3 +35,4 @@ pub use ride::{Load, Reading as Rode, Ride, Setting as Riding};
 pub use siding::{Siding, Sleepers};
 pub use sway::{Sway, Tread};
 pub use turnout::Turnout;
+pub use welded::{Reading as Warmed, Season, Sunny};

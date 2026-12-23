@@ -8,6 +8,7 @@ use super::edge::{Edge, Frame};
 use super::heads::Heads;
 use super::joints::{Jointed, Joints};
 use super::rough::{Lie, Rough, Roughness};
+use super::slew::Slewed;
 
 /// An edge's number in its network.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -201,7 +202,10 @@ pub struct Network {
     switches: Vec<Switch>,
     checks: Vec<CheckRail>,
     #[serde(default)]
-    crossings: Vec<Crossing>,
+    pub(super) crossings: Vec<Crossing>,
+    /// Track pushed off its line (`slew.rs`).
+    #[serde(default)]
+    pub(super) slewed: Vec<Slewed>,
     #[serde(default)]
     beds: Vec<Bed>,
     #[serde(default)]
@@ -386,8 +390,11 @@ impl Network {
     /// How `side`'s rail of edge `edge` lies off its line at `station`; `None` on an edge that lies true.
     #[must_use]
     pub fn lie(&self, edge: EdgeId, side: Side, station: Meters) -> Option<Lie> {
-        let rough = self.rough.iter().find(|r| r.edge == edge)?;
-        Some(rough.roughness.lie(side, station, self.edge(edge)?.length()))
+        let length = self.edge(edge)?.length();
+        let settled = self.rough.iter().find(|r| r.edge == edge).map(|r| r.roughness.lie(side, station, length));
+        let Some(slewed) = self.slewed.iter().find(|s| s.edge == edge) else { return settled };
+        let lie = settled.unwrap_or_default();
+        Some(Lie { aside: lie.aside + slewed.aside(station), ..lie })
     }
 
     /// Keeps what lies on edge `edge`'s rail heads from now on, clean and dry, in place of what lay there. The heads of an

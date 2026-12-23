@@ -659,7 +659,9 @@ impl Cars {
                 self.reading.distance += speed * self.car.world.settings().step.value();
                 self.gradient(speed);
                 // One whose inner wheel lifts first drives no faster.
-                (self.reading.off.abs() > PAD.2 && self.reading.time > 2.0) || self.reading.time > 90.0
+                // An articulated truck stops gaining long before: it lifts the wheel that drives it.
+                let long = if self.kind == Kind::Artic { 50.0 } else { 85.0 };
+                (self.reading.off.abs() > PAD.2 && self.reading.time > 2.0) || self.reading.time > long
             }
             Test::Brake { .. } | Test::Stop(_) => {
                 self.reading.distance = gone.length();

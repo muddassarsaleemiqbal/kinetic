@@ -1,10 +1,12 @@
-//! Bench 5's six stations: what a key does to each, its frame, and what it shows.
+//! Bench 5's seven stations: what a key does to each, its frame, and what it shows.
 
 use kn_math::DVec3;
 use kn_physics::{BodyId, World};
 use kn_rail::creep::Railhead;
 use kn_rail_network::Network;
-use kn_stress::traction::bench::rail::{Climb, Leaves, Load, Ride, Riding, Siding, Sleepers, Sway, Tread, Turnout};
+use kn_stress::traction::bench::rail::{
+    Climb, Leaves, Load, Ride, Riding, Season, Siding, Sleepers, Sunny, Sway, Tread, Turnout,
+};
 
 use super::{Act, View};
 use crate::palette::Tone;
@@ -29,6 +31,8 @@ pub(crate) enum Station {
     Ride,
     /// The wagon round the old siding.
     Siding,
+    /// The wagon over welded track in the heat and the frost.
+    Weather,
 }
 
 impl Station {
@@ -40,7 +44,8 @@ impl Station {
             Self::Climb => Self::Turnout,
             Self::Turnout => Self::Ride,
             Self::Ride => Self::Siding,
-            Self::Siding => Self::Sway,
+            Self::Siding => Self::Weather,
+            Self::Weather => Self::Sway,
         }
     }
 
@@ -53,6 +58,7 @@ impl Station {
             Self::Turnout => "T throw the blades  G take up the check rails",
             Self::Ride => "[ ] speed  L load  G track  P brakes  T on air: 80 get on, then a spring bursts",
             Self::Siding => "L what its sleepers are",
+            Self::Weather => "L the weather  G its ballast",
         }
     }
 }
@@ -69,6 +75,8 @@ pub(crate) struct Setting {
     pub(crate) ride: Riding,
     /// What the old siding's bad stretch lies on.
     pub(crate) sleepers: Sleepers,
+    /// The weather the welded track stands in, and whether its ballast was tamped lately.
+    pub(crate) season: (Season, bool),
 }
 
 impl Default for Setting {
@@ -79,6 +87,7 @@ impl Default for Setting {
             diverging: true,
             ride: Riding::default(),
             sleepers: Sleepers::Rotten,
+            season: (Season::Summer, true),
         }
     }
 }
@@ -90,6 +99,7 @@ enum Run {
     Turnout(Turnout),
     Ride(Ride),
     Siding(Siding),
+    Weather(Sunny),
 }
 
 /// A station on bench 5.
@@ -109,6 +119,7 @@ impl Railway {
             Station::Turnout => Run::Turnout(Turnout::new(setting.diverging)?),
             Station::Ride => Run::Ride(Ride::new(setting.ride)?),
             Station::Siding => Run::Siding(Siding::new(setting.sleepers)?),
+            Station::Weather => Run::Weather(Sunny::new(setting.season.0, setting.season.1)?),
         };
         Some(Self { run, lying: 0 })
     }
@@ -176,6 +187,15 @@ impl Railway {
                 setting.sleepers = setting.sleepers.next();
                 true
             }
+            (Act::Wear, Run::Weather(s)) => {
+                setting.season.0 = setting.season.0.next();
+                s.turn(setting.season.0);
+                false
+            }
+            (Act::Ground, Run::Weather(_)) => {
+                setting.season.1 = !setting.season.1;
+                true
+            }
             (Act::Ground, Run::Turnout(s)) => {
                 s.lift_checks();
                 false
@@ -198,13 +218,14 @@ impl Railway {
                 Run::Turnout(s) => s.step(),
                 Run::Ride(s) => s.step(),
                 Run::Siding(s) => s.step(),
+                Run::Weather(s) => s.step(),
             };
         }
         let lying = match &self.run {
             Run::Sway(s) => s.reading().derailed,
             Run::Climb(s) => s.reading().derailed,
             Run::Ride(s) => s.reading().derailed > 0,
-            Run::Leaves(_) | Run::Turnout(_) | Run::Siding(_) => false,
+            Run::Leaves(_) | Run::Turnout(_) | Run::Siding(_) | Run::Weather(_) => false,
         };
         self.lying += u32::from(lying);
         over || self.lying > DERAILED
@@ -218,6 +239,7 @@ impl Railway {
             Run::Turnout(s) => s.world(),
             Run::Ride(s) => s.world(),
             Run::Siding(s) => s.world(),
+            Run::Weather(s) => s.world(),
         }
     }
 
@@ -227,7 +249,7 @@ impl Railway {
     }
 
     /// The rails it runs on, to draw.
-    pub(super) fn rails(&self) -> &Network {
+    pub(crate) fn rails(&self) -> &Network {
         match &self.run {
             Run::Sway(s) => s.network(),
             Run::Leaves(s) => s.network(),
@@ -235,6 +257,7 @@ impl Railway {
             Run::Turnout(s) => s.network(),
             Run::Ride(s) => s.network(),
             Run::Siding(s) => s.network(),
+            Run::Weather(s) => s.network(),
         }
     }
 
@@ -247,6 +270,7 @@ impl Railway {
             Run::Turnout(s) => s.axles(),
             Run::Ride(s) => s.axles(),
             Run::Siding(s) => s.axles(),
+            Run::Weather(s) => s.axles(),
         }
     }
 
@@ -254,8 +278,15 @@ impl Railway {
     pub(crate) const fn leaves(&self) -> Option<[f64; 2]> {
         match &self.run {
             Run::Leaves(_) => Some(Leaves::lying()),
-            Run::Sway(_) | Run::Climb(_) | Run::Turnout(_) | Run::Ride(_) | Run::Siding(_) => None,
+            Run::Sway(_) | Run::Climb(_) | Run::Turnout(_) | Run::Ride(_) | Run::Siding(_) | Run::Weather(_) => None,
         }
+    }
+
+    /// How far its track has gone off its line, m, and its rails apart, where it can.
+    pub(crate) fn slewed(&self) -> Option<f64> {
+        let Run::Weather(s) = &self.run else { return None };
+        let r = s.reading();
+        Some(r.aside + r.gap)
     }
 
     /// Where its first vehicle is.
@@ -267,6 +298,7 @@ impl Railway {
             Run::Turnout(s) => s.front(),
             Run::Ride(s) => s.front(),
             Run::Siding(s) => s.front(),
+            Run::Weather(s) => s.front(),
         }
     }
 
@@ -279,6 +311,7 @@ impl Railway {
             Run::Turnout(s) => turnout_lines(s),
             Run::Ride(s) => ride_lines(s),
             Run::Siding(s) => siding_lines(s),
+            Run::Weather(s) => weather_lines(s),
         }
     }
 }
@@ -412,6 +445,46 @@ fn siding_lines(s: &Siding) -> Vec<(String, Tone)> {
         (format!("the rails stand {:.1} mm wide of their gauge at the worst", r.wide * 1e3), tone),
         state,
     ]
+}
+
+fn weather_lines(s: &Sunny) -> Vec<(String, Tone)> {
+    let r = s.reading();
+    let season = match s.season() {
+        Season::Mild => "a mild day",
+        Season::Summer => "a summer's noon",
+        Season::Heat => "a summer's noon on rails laid in winter",
+        Season::Frost => "a hard frost",
+    };
+    let than = if r.warmer < 0.0 { "colder" } else { "warmer" };
+    let [now, straight] = r.push;
+    let along = if straight < 0.0 { "pull" } else { "push" };
+    let lies = if r.aside > 0.05 {
+        (format!("the track has buckled {:.2} m aside", r.aside), Tone::Bad)
+    } else {
+        (format!("the track has gone {:.1} mm aside", r.aside * 1e3), Tone::Plain)
+    };
+    let ballast = if s.tamped() { "loose, tamped lately" } else { "settled by trains" };
+    let mut out = vec![
+        (format!("bench 5, a full wagon of 90 t at {:.0} km/h, {season}", r.speed.abs() * 3.6), Tone::Plain),
+        (
+            format!("its rails are {:.0} K {than} than they were laid, the ballast {ballast}", r.warmer.abs()),
+            Tone::Plain,
+        ),
+        (
+            format!("they {along} along with {:.0} kN of {:.0} laid straight", now.abs() / 1e3, straight.abs() / 1e3),
+            Tone::Plain,
+        ),
+        lies,
+    ];
+    if r.gap > 0.0 {
+        out.push((format!("a weld has broken: the rail gapes {:.0} mm", r.gap * 1e3), Tone::Bad));
+    }
+    out.push(if r.derailed > 0 {
+        (format!("{} of its 4 wheelsets derailed", r.derailed), Tone::Bad)
+    } else {
+        (format!("every wheelset on its rails, been over {} times", r.passes), Tone::Good)
+    });
+    out
 }
 
 /// An air spring under this pressure carries nothing, Pa.

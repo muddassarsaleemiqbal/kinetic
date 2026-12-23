@@ -237,6 +237,21 @@ the next, which slows a derailed wheelset at about a tenth of its weight; the ba
     track what each wheel pushed past the yield load. An edge with no fastenings holds its rails rigidly.
     Bench 5's old siding runs a wagon over such a stretch until a wheel drops (§978).
 
+### 4.3 Welded track in the heat and the frost
+
+Long welded rails cannot grow. Warmer by `ΔT` than they were laid (their stress-free temperature), they push along themselves
+with `P = E A α ΔT` each, and colder they pull. A push past what the ballast's sideways hold keeps straight throws the
+track aside, half a metre over some fifteen, in a fraction of a second: a sun kink. A train sets it off earlier, because it
+lifts the track between its bogies. A pull past what a flawed weld bears breaks the rail, and its ends draw apart until the
+ballast along the track holds them, `g = N² / (E A r)`, `r` one rail's hold a metre.
+
+- **Law** (`kn_rail::buckle::Panel`, §979): both rails a beam sideways and each a rod along itself, sleeper by sleeper, in
+  ballast that slips past a peak and holds less the further it is dragged, with the track's mass: the model of Kish and
+  Samavedam (2013), walked in time.
+- **On the network** (`kn_couple_traction::Welded`): an edge's wheelsets weigh on the panel and push it; `Network::slew` puts its
+  rails where the track has gone, for every wheel that comes after, and `Network::part` opens a broken one.
+- **Its warmth** is what the owner says: `kn_couple_weather::Rails::at` has the rail's own temperature in the weather.
+
 ---
 
 ## 5. Couplers and buffers
@@ -418,11 +433,14 @@ Carbody (root rigid body, 6 DOF)
 - Johnson, K. L. (1985). *Contact Mechanics*. Cambridge University Press. ISBN `978-0-521-34796-9`.
 - Kalker, J. J. (1982). A fast algorithm for the simplified theory of rolling contact. *Vehicle System Dynamics*, 11(1), 1–13. DOI `10.1080/00423118208968684`.
 - Kalker, J. J. (1990). *Three-Dimensional Elastic Bodies in Rolling Contact*. Kluwer Academic Publishers. ISBN `978-0-7923-0712-9`.
+- Kerr, A. D. (1978). *Thermal Buckling of Straight Tracks: Fundamentals, Analyses, and Preventive Measures*. FRA/ORD-78/49, US DOT.
+- Kish, A., & Samavedam, G. (2013). *Track Buckling Prevention: Theory, Safety Concepts, and Applications*. DOT/FRA/ORD-13/16.
 - Klingel, J. (1883). Über den Lauf der Eisenbahnwagen auf gerader Bahn. *Organ für die Fortschritte des Eisenbahnwesens*, 20, 113–123.
 - Lewis, S. R., Lewis, R., & Olofsson, U. (2011). An alternative method for the assessment of railhead traction. *Wear*, 271(1–2), 62–70. DOI `10.1016/j.wear.2010.10.035`.
 - Nadal, M.-J. (1908). *Locomotives à Vapeur*. Collection Encyclopédie Scientifique, Bibliothèque de Mécanique Appliquée et Génie, Vol. 186, Paris.
 - Polach, O. (1999). A fast wheel–rail forces calculation computer code. *Vehicle System Dynamics*, 33(suppl. 1), 728–739. DOI `10.1080/00423114.1999.12063125`.
 - Polach, O. (2005). Creep forces in simulations of traction vehicles running on adhesion limit. *Wear*, 258(7–8), 992–1000. DOI `10.1016/j.wear.2004.03.046`.
+- Samavedam, G., Kish, A., Purple, A., & Schoengart, J. (1993). *Parametric Analysis and Safety Concepts of CWR Track Buckling*. DOT/FRA/ORD-93/26.
 - UIC 541-4 (2010). *Brakes — Brakes with composite brake blocks — General conditions for certification*. International Union of Railways.
 - Wickens, A. H. (2003). *Fundamentals of Rail Vehicle Dynamics: Guidance and Stability*. Swets & Zeitlinger / CRC Press. ISBN `978-90-265-1946-8`.
 

@@ -81,10 +81,9 @@ fn bench_twos_articulated_truck_has_its_own_tests() {
     let mut lab = Lab::new();
     assert!(lab.act(Act::Bench(2)));
     lab.build();
-    for _ in 0..6 {
+    while lab.garage.kind != Vehicle::Artic {
         assert!(lab.act(Act::Next));
     }
-    assert_eq!(lab.garage.kind, Vehicle::Artic);
     let mut said = Vec::new();
     for _ in 0..7 {
         lab.build();
@@ -177,7 +176,16 @@ fn bench_four_pulls_on_concrete_and_loam_and_ploughs() {
 fn bench_five_steps_through_its_stations_and_starts_a_finished_run_again() {
     let mut lab = Lab::new();
     assert!(lab.act(Act::Bench(5)));
-    for station in [Station::Sway, Station::Leaves, Station::Climb, Station::Turnout, Station::Ride, Station::Siding] {
+    let stations = [
+        Station::Sway,
+        Station::Leaves,
+        Station::Climb,
+        Station::Turnout,
+        Station::Ride,
+        Station::Siding,
+        Station::Weather,
+    ];
+    for station in stations {
         lab.build();
         assert_eq!(lab.railway.station, station);
         lab.frame();
@@ -187,7 +195,8 @@ fn bench_five_steps_through_its_stations_and_starts_a_finished_run_again() {
         // track; the others take their keys as they run.
         let built = [Act::More, Act::Ground, Act::Sweep, Act::Wear].map(|a| lab.act(a));
         let (lone, rides) = (station == Station::Sway, station == Station::Ride);
-        assert_eq!(built, [lone || rides, rides, false, lone || rides || station == Station::Siding]);
+        let hot = station == Station::Weather;
+        assert_eq!(built, [lone || rides, rides || hot, false, lone || rides || station == Station::Siding]);
         assert!(lab.act(Act::Next));
     }
     // Eighty get on a coach on air, and then a spring of its splits: each shows.

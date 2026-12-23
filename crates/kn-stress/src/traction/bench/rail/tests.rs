@@ -1,9 +1,11 @@
 //! The four stations against hand figures: Klingel's wavelength, the films' friction, Nadal's limit and the parted
 //! bogies.
 
-use super::{Climb, Leaves, Load, Ride, Riding, Rode, Siding, Sleepers, Sway, Tread, Turnout};
+use super::{Climb, Leaves, Load, Ride, Riding, Rode, Season, Siding, Sleepers, Sunny, Sway, Tread, Turnout};
 use crate::traction::train::profile::RADIUS;
+use kn_rail::buckle::{Ballast, Track, gape};
 use kn_rail::creep::Railhead;
+use kn_units::{DeltaKelvin, NewtonsPerMeter};
 
 /// The physics steps a second.
 const RATE: u32 = 240;
@@ -342,16 +344,18 @@ fn rotten_sleepers_let_the_rails_spread_until_a_wheel_drops() {
     let runs = [Sleepers::Aged, Sleepers::Loose, Sleepers::Rotten].map(|sleepers| {
         std::thread::spawn(move || {
             let mut s = Siding::new(sleepers).unwrap();
-            let (mut first, mut push) = (0.0, 0.0_f64);
+            let (mut first, mut push) = (0.0, Vec::new());
             loop {
                 let over = s.step();
                 let r = s.reading();
-                if r.derailed == 0 {
-                    push = push.max(r.push);
+                // A flange that presses, not one that strikes or only rubs.
+                if r.derailed == 0 && r.push > 30e3 {
+                    push.push(r.push);
                 }
                 first = if r.passes == 0 { r.wide } else { first };
                 if over || r.passes > 2 {
-                    return (r, first, push);
+                    push.sort_by(f64::total_cmp);
+                    return (r, first, push[push.len() / 2]);
                 }
             }
         })
@@ -363,4 +367,39 @@ fn rotten_sleepers_let_the_rails_spread_until_a_wheel_drops() {
     assert!(holds.derailed == 0 && holds.wide < 1e-3, "{holds:?}");
     assert!((3e-3..15e-3).contains(&first) && gives.derailed > 0 && gives.passes == 1, "{first} {gives:?}");
     assert!(falls.derailed > 0 && falls.passes == 0 && falls.wide > 0.035, "{falls:?}");
+}
+
+/// A full wagon to and fro over welded track 25 mm out of line at its middle, on rails 32 K warmer than they were laid, a common summer's noon. On
+/// settled ballast the track stays. Lately tamped, it goes further at every pass, as FRA's 34 lb/in curve at Pueblo did past 22 K and gave way at 34 K
+/// after ten, until a wheel comes off. At 52 K it jumps. At 45 K colder a bad weld lets go and the wagon runs on over the gap.
+#[test]
+fn a_hot_track_kinks_under_a_wagon_and_a_cold_one_breaks() {
+    let cases =
+        [(Season::Summer, false, 3), (Season::Summer, true, 4), (Season::Heat, true, 4), (Season::Frost, false, 2)];
+    let runs = cases.map(|(season, tamped, passes)| {
+        std::thread::spawn(move || {
+            let mut s = Sunny::new(season, tamped).unwrap();
+            let mut gone = vec![0.0];
+            loop {
+                let over = s.step();
+                let r = s.reading();
+                if r.derailed == 0 && usize::try_from(r.passes) == Ok(gone.len()) {
+                    gone.push(r.aside);
+                }
+                if over || r.passes == passes {
+                    return (r, gone);
+                }
+            }
+        })
+    });
+    let [(holds, _), (drags, gone), (jumps, _), (breaks, _)] = runs.map(|r| r.join().unwrap());
+    println!("{holds:?}\n{drags:?} {gone:?}\n{jumps:?}\n{breaks:?}");
+    assert!(holds.derailed == 0 && holds.aside < 0.01, "{holds:?}");
+    assert!(gone.windows(2).all(|w| w[1] > 1.2 * w[0]) && drags.derailed > 0 && drags.passes > 0, "{gone:?} {drags:?}");
+    assert!(jumps.derailed > 0 && jumps.aside > 0.2 && jumps.push[0] < 0.5 * jumps.push[1], "{jumps:?}");
+    // By hand each side draws back until its ballast holds it: N² / (E A r), the jerk of the break on top.
+    let track = Track::concrete(Ballast::granite(NewtonsPerMeter::new(17.5e3)));
+    let hand = gape(&track, DeltaKelvin::new(45.0)).value();
+    println!("{hand}");
+    assert!(breaks.derailed == 0 && (1.0..1.4).contains(&(breaks.gap / hand)), "{breaks:?}, {hand} by hand");
 }
