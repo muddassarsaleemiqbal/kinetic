@@ -73,9 +73,9 @@ const SHIFT_LEAST: f64 = 0.2;
 const SHIFTED: f64 = 0.02;
 /// The longest the weight may take to shift before the rear foot closes up anyway, s (estimate, §361).
 const LONGEST_SHIFT: f64 = 1.0;
-/// How near the front foot's toe the capture point may still be once the weight has had [`SHIFT_LEAST`] to settle, m (estimate, §1198): nearer, the foot can hardly turn it back, and
-/// the rear foot steps on past.
-const TIPS: f64 = 0.03;
+/// How far past the front ankle the capture point may be once a walk that stops has landed, m: farther, the foot can hardly turn it back, and the walk takes a step more (tried with
+/// nothing and with 5, 12, 20 and 35 kg in the hands, §1198).
+const CARRIED_ON: f64 = 0.115;
 /// The capture point's tracking gain about the stance foot's quiet-stance point while the other foot closes up
 /// (§2.1).
 const GAIN: f64 = 2.0;
@@ -130,20 +130,21 @@ impl Person {
         }
         if sw.phase == Phase::Shift {
             let (xi, _) = self.whole_capture(world, sw.ground);
+            let past = (xi - flat(st)).dot(heading);
             if sw.t < SETTLE
                 && sw.t + dt >= SETTLE
                 && let Some(landing) = self.landing.as_mut()
             {
                 landing.capture = xi;
             }
-            let along = (xi - flat(st)).dot(heading) - stance.lead.value();
+            if (SETTLE..SHIFT_LEAST).contains(&sw.t) && past > CARRIED_ON {
+                self.walk_more();
+            }
+            let along = past - stance.lead.value();
             // The stance leg back up from the landing's dip and the body no longer rising or sinking, so the rear foot
             // never lifts while the body is carried up off the stance foot (§375).
             let risen = self.rise.is_none_or(|r| r.t >= RISE) && self.centre_of_mass(world).1.y.abs() < SETTLED_RISE;
-            let tips = along + stance.lead.value() > stance.foot.ahead.value() - TIPS;
-            if sw.t >= SHIFT_LEAST && tips {
-                self.lift(world, sw.side, heading, None);
-            } else if (sw.t >= SHIFT_LEAST && along.abs() < SHIFTED && risen) || sw.t > LONGEST_SHIFT {
+            if (sw.t >= SHIFT_LEAST && along.abs() < SHIFTED && risen) || sw.t > LONGEST_SHIFT {
                 self.lift(world, sw.side, heading, Some((sw.aside, sw.sole)));
             } else {
                 self.gait = Gait::Swinging(Swing { t: sw.t + dt, ..sw });
@@ -330,7 +331,7 @@ impl Person {
         if self.sink > 0.0 {
             set(other.knee, self.knee_offset(other, self.bend_for(other, self.sink)));
         }
-        let weight = stance.mass.value() * G;
+        let weight = (stance.mass.value() + self.carried_mass()) * G;
         let at = cop + DVec3::Y * st.y;
         let asked = (at - st).cross(DVec3::Y * weight);
         let k = 1.0 - det::exp(-core::f64::consts::TAU * crate::stand::SMOOTHING * world.settings().step.value());

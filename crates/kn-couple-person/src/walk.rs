@@ -127,6 +127,8 @@ pub(crate) struct Walk {
     pub(crate) footfalls: u32,
     /// Whether the speed is still commanded: off, no step is planned and the walk ends once the feet close up.
     pub(crate) going: bool,
+    /// The pace of the step more that a walk that is stopping takes, m/s, if it does.
+    more: Option<f64>,
     /// The swing's footfall as the capture point last placed it, on the ground plane, world ([`swing`]).
     pub(crate) placed: Option<DVec3>,
     /// Whether the step planned last turned from the one before it ([`turn`]).
@@ -153,6 +155,7 @@ impl Walk {
             refused: None,
             footfalls: 0,
             going,
+            more: None,
             placed: None,
             turned: false,
             lift: None,
@@ -163,6 +166,9 @@ impl Walk {
         }
     }
 }
+
+/// The share of its last pace at which a walk that is stopping takes a step more (an estimate).
+const SLOWER: f64 = 0.7;
 
 impl Person {
     /// The posture that walks the person along `heading` (horizontal unit vector, world) at `speed` over `ground`
@@ -202,6 +208,17 @@ impl Person {
         let speed = self.turning_speed(toward, speed);
         let heading = self.step_heading(world, toward);
         let asked = speed.value() > 0.0;
+        // Commanded to stop, but carried on past the foot that landed, or with the next step's weight on its way already.
+        if let (false, Gait::Swinging(sw), Some(w)) = (asked, self.gait, self.walk.as_mut())
+            && w.going
+            && sw.phase == crate::step::Phase::Shift
+            && w.next.is_some()
+        {
+            w.more = w.more.or(Some(w.cadence.speed.value()));
+        }
+        let more = self.walk.and_then(|w| w.more).filter(|_| !asked).map(MetersPerSecond::new);
+        let speed = more.unwrap_or(speed);
+        let asked = asked || more.is_some();
         // A refused step holds the walk stopped until the command is let go.
         let going = asked && self.walk.is_none_or(|w| w.refused.is_none());
         let speed = self.before_a_step(world, heading, speed, ground);
@@ -457,10 +474,18 @@ impl Person {
         true
     }
 
+    /// Has a walk that is stopping take one step more, a slower one, where the one that landed cannot stop the body.
+    pub(crate) fn walk_more(&mut self) {
+        if let Some(w) = self.walk.as_mut().filter(|w| !w.going) {
+            w.more = w.more.or(Some(w.cadence.speed.value() * SLOWER));
+        }
+    }
+
     /// Counts a walking step's touchdown.
     pub(crate) fn walk_landed(&mut self) {
         if let Some(w) = self.walk.as_mut() {
             w.footfalls = w.footfalls.saturating_add(1);
+            w.more = None;
         }
     }
 
