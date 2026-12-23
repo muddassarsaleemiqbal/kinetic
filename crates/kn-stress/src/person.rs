@@ -14,6 +14,7 @@
 
 pub mod bench;
 mod benches;
+mod boots;
 mod budget;
 mod build;
 mod cab;
@@ -21,6 +22,7 @@ mod climber;
 mod deck;
 mod doorman;
 mod driver;
+mod gale;
 mod lane;
 mod live;
 mod rail;
@@ -29,12 +31,14 @@ pub(crate) mod town;
 mod walker;
 
 pub use benches::PersonBench;
+pub use boots::Boots;
 pub use budget::{PersonBudget, PersonKind};
 pub use cab::Cab;
 pub use climber::Climber;
 pub use deck::{Deck, Motion, Rider};
 pub use doorman::{Doorman, Doorway, Task};
 pub use driver::Driver;
+pub use gale::Gale;
 pub use kn_impact::Catch;
 pub use lane::{Lane, LaneKind};
 pub use live::{Guarded, Live, Shocked};

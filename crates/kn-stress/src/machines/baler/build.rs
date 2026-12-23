@@ -221,6 +221,7 @@ impl Baler {
             stage: Stage::Baling,
             stops: false,
             turn: 0,
+            refit: false,
             lump: 0.0,
             left: 0.0,
             goes: 0.0,

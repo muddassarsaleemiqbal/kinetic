@@ -1,5 +1,6 @@
 //! The statistical tier against hand calculations, and its long time-skip against its live 10 Hz run.
 
+mod blown;
 mod soft;
 mod view;
 mod ways;
@@ -11,8 +12,8 @@ use kn_units::{
 };
 
 use crate::{
-    Against, Archetype, Breach, Drive, Driver, EngineMap, Limits, Puff, Ring, Rubbed, Soft, StatAgent, StatWorld,
-    Stranded, Treads,
+    Against, Archetype, Breach, Built, Drive, Driver, EngineMap, Limits, Puff, Ring, Rubbed, Soft, StatAgent,
+    StatWorld, Stranded, Treads,
 };
 
 const G: f64 = 9.806_65;
@@ -58,6 +59,7 @@ fn vehicle(heavy: bool) -> Archetype {
             presses: Pascals::new(if heavy { 800e3 } else { 300e3 }),
         }),
         drag_area: SquareMeters::new(if heavy { 6.0 } else { 1.0 }),
+        built: Built::default(),
         radius: Meters::new(if heavy { 0.5 } else { 0.38 }),
         gears: [4.17, 2.34, 1.52, 1.14, 0.87, 0.69].iter().map(|g| g * axle).collect(),
         efficiency: 0.92,

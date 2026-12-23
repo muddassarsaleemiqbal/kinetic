@@ -224,6 +224,7 @@ impl Farm {
                 Act::More => {
                     let _ = b.turn();
                 }
+                Act::Less => b.toil(500.0),
                 _ => {}
             }
             return false;
@@ -400,8 +401,13 @@ fn baling(b: &Baler) -> Vec<(String, Tone)> {
             PtoState::Whole => {
                 let hard = s.bent.iter().any(|b| *b > 0.6);
                 (
-                    format!("bent {a:.0} and {z:.0} degrees, {:.0} N m", s.torque.0),
-                    if hard { Tone::Bad } else { Tone::Plain },
+                    format!(
+                        "bent {a:.0} and {z:.0} degrees, {:.0} N m, its joints {:.0} % worn with {:.0} % of their grease",
+                        s.torque.0,
+                        100.0 * s.worn[0],
+                        100.0 * s.worn[1]
+                    ),
+                    if hard || s.worn[0] > 0.8 { Tone::Bad } else { Tone::Plain },
                 )
             }
             PtoState::Apart => ("PULLED APART".to_owned(), Tone::Bad),

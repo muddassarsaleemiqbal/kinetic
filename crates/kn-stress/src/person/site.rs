@@ -30,7 +30,7 @@ use super::doorman::Doorman;
 use super::driver::Driver;
 use super::lane::LaneKind;
 use super::live::Live;
-use super::walker::{CRATE, Walker};
+use super::walker::Walker;
 use crate::Hasher;
 
 /// The steps in a 60 fps frame: four of 240 Hz.
@@ -104,6 +104,9 @@ pub struct Party {
     push: Option<(usize, DVec3)>,
     /// The cabs' operators are asked to take their belts off, or put them on.
     unbuckles: bool,
+    /// The wind blower, and whether P2's storm blows.
+    gale: super::Gale,
+    storm: bool,
     /// The worker a block is asked for over.
     block: Option<usize>,
     near: Near,
@@ -169,6 +172,8 @@ impl Party {
             live: None,
             push: None,
             unbuckles: false,
+            gale: super::Gale::default(),
+            storm: false,
             block: None,
             near: Near::new(),
             observer: Observer::At(DVec3::ZERO),
@@ -297,6 +302,22 @@ impl Party {
         self.heated.as_ref().map(Heated::around)
     }
 
+    /// Turns the wind blower to its next speed.
+    pub fn blow(&mut self) {
+        self.gale.turn();
+    }
+
+    /// Has P2's storm blow over the decks from now on.
+    pub const fn storm(&mut self) {
+        self.storm = true;
+    }
+
+    /// The wind blower.
+    #[must_use]
+    pub const fn gale(&self) -> &super::Gale {
+        &self.gale
+    }
+
     /// Pushes worker `walker`'s pelvis with `impulse` (N·s, world) over the next step (PER-02's push).
     pub fn push(&mut self, walker: usize, impulse: DVec3) {
         self.push = Some((walker, impulse));
@@ -400,6 +421,11 @@ impl Party {
             }
             c.control(world, t, self.steps);
         }
+        let walking = self.walkers.iter_mut().map(|(w, _)| &mut w.person);
+        self.gale.drive(world, walking.chain(self.riders.iter_mut().map(|(r, _)| &mut r.person)));
+        if self.storm {
+            super::gale::storm(world, self.riders.iter_mut().map(|(r, _)| r), t);
+        }
         for (w, _) in &mut self.walkers {
             w.control(world);
         }
@@ -473,6 +499,9 @@ impl Party {
         for (i, (w, id)) in self.walkers.iter().enumerate() {
             let around =
                 self.climate.iter().find(|(k, _)| *k == i).map_or_else(|| Surroundings::still_air(air), |(_, a)| *a);
+            let blows = self.gale.blows().0;
+            let around =
+                Surroundings { air_speed: MetersPerSecond::new(around.air_speed.value().max(blows.value())), ..around };
             let speed = w.speed();
             let surface = match w.lane.kind {
                 LaneKind::Mud => Surface::Bog,
@@ -483,7 +512,7 @@ impl Party {
                 LaneKind::Ramp(deg) => kn_math::det::tan(deg.to_radians()),
                 _ => 0.0,
             };
-            let load = if w.lane.kind == LaneKind::Carrying { CRATE } else { 0.0 };
+            let load = if w.lane.kind == LaneKind::Carrying { w.load.value() } else { 0.0 };
             let activity = if speed > 0.0 {
                 Activity { surface, grade, load: Kilograms::new(load), ..Activity::moving(MetersPerSecond::new(speed)) }
             } else {

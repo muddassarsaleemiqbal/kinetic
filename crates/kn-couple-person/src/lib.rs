@@ -30,6 +30,7 @@
 //! - [`walk`]: walking at a commanded speed over the ground's footfalls (`kn-person-motion`'s plan), each step a
 //!   capture-point step aimed at its planned footfall.
 //! - [`water`]: each segment's buoyancy and the current's drag in a level body of water, and a life jacket (§3).
+//! - [`wind`]: the wind's drag on each segment, and the lean into it (§7.2).
 //!
 //! The balance laws are `kn-person-balance`'s; this crate senses the bodies, asks the laws, and sets the rows.
 
@@ -66,6 +67,7 @@ mod swim;
 pub mod uneven;
 pub mod walk;
 pub mod water;
+pub mod wind;
 
 pub use hold::Posture;
 pub use rig::{BOOT, CLOTHED, Gain, Person, SpawnError};

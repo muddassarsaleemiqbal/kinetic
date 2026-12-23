@@ -63,6 +63,8 @@ pub(crate) enum Act {
     Drop,
     /// Bench 1's lightning beside them.
     Strike,
+    /// The wind blower to its next speed.
+    Blow,
     /// Bench 3's wheel turned by this many rad.
     Steer(f64),
     /// Bench 3's operator's belt taken off or put on.
@@ -176,6 +178,10 @@ impl Lab {
                 self.site.strike(0);
                 false
             }
+            Act::Blow => {
+                self.site.blow();
+                false
+            }
             Act::Steer(by) if self.bench == 3 => {
                 self.site.steer(by);
                 false
@@ -274,6 +280,7 @@ pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<LabRes>) {
         (KeyCode::KeyP, Act::Push),
         (KeyCode::KeyB, Act::Drop),
         (KeyCode::KeyL, Act::Strike),
+        (KeyCode::KeyN, Act::Blow),
         (KeyCode::ArrowLeft, Act::Steer(Lab::STEER)),
         (KeyCode::ArrowRight, Act::Steer(-Lab::STEER)),
         (KeyCode::KeyU, Act::Belt),

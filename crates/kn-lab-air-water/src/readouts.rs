@@ -81,8 +81,12 @@ fn tunnel(rig: &Tunnel, wind: f64) -> (String, Vec<Line>) {
         Balance::Cube { drag, coefficient } => {
             ("a sharp 1 m cube", vec![plain(format!("drag {drag:.0} N, Cd {coefficient:.2}"))])
         }
-        Balance::Pole { drag, coefficient, reynolds } => (
-            "a smooth round pole, 0.2 m across",
+        Balance::Pole { drag, coefficient, reynolds, rough } => (
+            if rough > 0.0 {
+                "a rusted round pole, 0.2 m across (Enter: smooth)"
+            } else {
+                "a smooth round pole, 0.2 m across (Enter: rusted)"
+            },
             vec![
                 plain(format!("drag {drag:.1} N, Cd {coefficient:.2} at Re {:.2} million", reynolds / 1e6)),
                 judged(
@@ -206,7 +210,7 @@ fn tow(rig: &Tow) -> (String, Vec<Line>) {
 
 /// Bench 3's planing boat.
 fn plane(rig: &Runabout) -> (String, Vec<Line>) {
-    let title = "Bench 3, an 8 m planing boat, 20 degrees of deadrise (Enter: head waves)".to_owned();
+    let title = "Bench 3, an 8 m planing boat, 20 degrees of deadrise (Enter: head waves, then on in them until a plate cracks)".to_owned();
     let Some(r) = rig.running() else { return (title, Vec::new()) };
     if let Some(f) = rig.flying() {
         let title =
@@ -251,6 +255,14 @@ fn plane(rig: &Runabout) -> (String, Vec<Line>) {
         )));
     }
     lines.push(judged(format!("hardest slam {:.0} kPa (Wagner)", r.slam / 1e3), r.slam < 1e5));
+    if let Some((stress, hours, _, cracked, water)) = rig.plated() {
+        let text = if cracked > 0 {
+            format!("{cracked} of its bottom's plates CRACKED at their frames, {water:.0} kg of water in it")
+        } else {
+            format!("its plates' welds stressed to {:.0} MPa: {hours:.0} h of this crack one", stress / 1e6)
+        };
+        lines.push(judged(text, cracked == 0));
+    }
     (title, lines)
 }
 

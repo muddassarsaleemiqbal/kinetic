@@ -5,6 +5,8 @@
 //! `M_eff dv/dt = τ_e r_g η / r_e − F_brake − M g sin θ − C_rr M g cos θ − ½ ρ C_D A v²`,
 //! `M_eff = M + I_w / r_e² + I_e r_g² / r_e²`,
 //!
+//! the drag by the air that meets it in the wind there ([`Blows`]), a ship's and an aircraft's drive and driver by the speed through the water or air that carries it,
+//!
 //! and its fuel, charge, heat and wear follow from the same books (issue #150): the alternator's output is shaft
 //! power the engine burns fuel for, its regulator gives no more than the load and what the battery takes, the engine's
 //! heat comes from its fuel and leaves by its cooling, and the room to the vehicle ahead caps the force before the
@@ -15,9 +17,11 @@ use kn_units::{
     Radians, RadiansPerSecond, Seconds, Watts,
 };
 
+use super::blows::through;
+use super::built::laden;
 use super::drive::{self, Given, Need};
 use super::ring::Ring;
-use super::{Archetype, Gives, Puff, Rubbed, Soft, StatAgent, Stranded};
+use super::{Against, Archetype, Blows, Gives, Puff, Rubbed, Soft, StatAgent, Stranded};
 
 /// Standard gravity, m/s² (ISO 80000-3).
 const G: f64 = 9.806_65;
@@ -35,6 +39,8 @@ pub(crate) struct Around<'a> {
     pub(crate) block: Option<f64>,
     /// Its stretches of soft ground.
     pub(crate) soft: &'a [Soft],
+    /// Its winds and currents.
+    pub(crate) blows: &'a [Blows],
 }
 
 /// What a vehicle's driver, engine and brakes give it over a step.
@@ -79,8 +85,11 @@ impl Asked {
 pub(crate) fn asks(a: &StatAgent, kind: &Archetype, around: Around<'_>, ahead: Option<(f64, f64)>, h: f64) -> Asked {
     let v = a.speed.value();
     let running = runs(a);
+    let past = Blows::at(around.blows, a.at.value());
+    let carries = kind.against.carries(past);
+    let through = through(v, carries);
     let wants = if running {
-        driver(a, kind, around, ahead, h).max(kind.against.least(v, h))
+        driver(a, kind, around, (through, ahead), h).max(kind.against.least(v, carries, h))
     } else {
         -kind.driver.brake.value()
     };
@@ -89,9 +98,11 @@ pub(crate) fn asks(a: &StatAgent, kind: &Archetype, around: Around<'_>, ahead: O
     let sin = kn_math::det::clamp(climb / run_guess, -0.999, 0.999);
     let cos = libm::sqrt(1.0 - sin * sin);
     let m = kind.weighs(a);
-    let q = 0.5 * around.air * v * v.abs();
-    let drag = kind.drag_area.value() * q;
-    let more = kind.against.more(v, m * G * cos, q);
+    let q = 0.5 * around.air * through * through.abs();
+    let aloft = matches!(kind.against, Against::Air { .. });
+    let (met, breathed) = (if aloft { through } else { v }, kind.against.breathes(around.air));
+    let drag = kind.built.drag(kind.drag_area, met, kind.against.meets(past), breathed);
+    let more = kind.against.more(through, (m * G * cos, laden(m, kind.mass)), q);
     let rolls = m * G * kind.rolling * cos;
     let gives = under(a, kind, around, m * G * cos);
     let resist = m * G * sin + rolls + drag + more + gives.map_or(0.0, |g| g.holds);
@@ -99,7 +110,7 @@ pub(crate) fn asks(a: &StatAgent, kind: &Archetype, around: Around<'_>, ahead: O
     let room = room(ahead, h);
     let capped = |eff: f64| (eff * ((2.0 * room / h - v).max(0.0) - v) / h + resist).max(-m * kind.braking.value());
     let (into, alternator) = electrics(a, kind, running, h);
-    let need = Need { v, density: around.air, air: kind.against.breathes(around.air), alternator, running };
+    let need = Need { v: through, density: around.air, air: breathed, alternator, running, gear: a.gear };
     let given = drive::given(kind, (need, m), |eff| eff * wants + resist, capped);
     let force =
         kn_math::det::clamp(given.eff * wants + resist, -m * kind.braking.value(), given.most).min(capped(given.eff));
@@ -133,10 +144,18 @@ fn runs(a: &StatAgent) -> bool {
     a.fuel.value() > 0.0 && a.stranded == Stranded::No
 }
 
-/// The acceleration a vehicle's driver asks for, m/s²: by the vehicle ahead, or on a signalled way by its signals.
-fn driver(a: &StatAgent, kind: &Archetype, around: Around<'_>, ahead: Option<(f64, f64)>, h: f64) -> f64 {
+/// The acceleration a vehicle's driver asks for, m/s², one that is carried by its speed `through` what carries it: by the vehicle ahead, or on a signalled way by its signals.
+fn driver(
+    a: &StatAgent,
+    kind: &Archetype,
+    around: Around<'_>,
+    (through, ahead): (f64, Option<(f64, f64)>),
+    h: f64,
+) -> f64 {
     let v = a.speed.value();
-    let Some(block) = around.block else { return kind.driver.wants(v, ahead.map(|(gap, u)| (gap, v - u))) };
+    let Some(block) = around.block else {
+        return kind.driver.carried((through, v), ahead.map(|(gap, u)| (gap, v - u)));
+    };
     let clear = ahead.map(|(gap, _)| {
         // The signal at the start of the block its leader's tail stands in stops it.
         let tail = around.ring.wrap(a.at.value() + gap);
@@ -152,7 +171,7 @@ fn room(ahead: Option<(f64, f64)>, h: f64) -> f64 {
 
 /// Vehicle `a`'s books after a step of `h` seconds in which it gave itself `asked`: its fuel, charge, heat, engine
 /// hours and gear, where it is and how fast left as they were.
-pub(crate) fn booked(a: &StatAgent, kind: &Archetype, ambient: f64, asked: &Asked, h: f64) -> StatAgent {
+pub(crate) fn booked(a: &StatAgent, kind: &Archetype, around: Around<'_>, asked: &Asked, h: f64) -> StatAgent {
     let running = runs(a);
     let torque = if running { asked.at_crank() } else { 0.0 };
     let flow = if running {
@@ -165,11 +184,12 @@ pub(crate) fn booked(a: &StatAgent, kind: &Archetype, ambient: f64, asked: &Aske
     let puff = kind.smoke.as_ref().filter(|_| running).map_or(Puff::default(), |s| {
         a.puff.after(s, &kind.engine, at, (KilogramsPerSecond::new(flow), Seconds::new(h)))
     });
-    let engine = heat(a.engine.value(), kind, kind.to_coolant * flow * kind.heat_value.value(), (ambient, h));
+    let engine = heat(a.engine.value(), kind, kind.to_coolant * flow * kind.heat_value.value(), (around.ambient, h));
     let charge = a.charge.value() + asked.into * h;
     let pumped = if running { kind.limits.pumps.value() } else { 0.0 };
     let flooded = (a.flooded.value() + (a.breach.floods().value() - pumped) * h).max(0.0);
-    let why = if flooded > kind.limits.reserve.value() {
+    let under = flooded > 0.0 && kind.built.founders(kind.weighs(a), around.air);
+    let why = if under || flooded > kind.limits.reserve.value() {
         Some(Stranded::Foundered)
     } else if !running {
         None
@@ -233,7 +253,7 @@ pub(crate) fn advance(
         run = room;
         v1 = v1.min(run / h);
     }
-    let b = StatAgent { rubbed: rubs(a, kind, &asked, run), ..booked(a, kind, around.ambient, &asked, h) };
+    let b = StatAgent { rubbed: rubs(a, kind, &asked, run), ..booked(a, kind, around, &asked, h) };
     moved(&b, around.ring, kind.radius.value(), (run, v1))
 }
 

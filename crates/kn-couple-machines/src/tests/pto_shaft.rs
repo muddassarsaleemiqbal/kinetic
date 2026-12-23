@@ -21,6 +21,7 @@ fn spec() -> PtoShaftSpec {
         friction: 0.1,
         strength: NewtonMeters::new(2700.0),
         most: Radians::new(75.0_f64.to_radians()),
+        rating: kn_wear::JointRating::farm(),
     }
 }
 

@@ -181,7 +181,7 @@ fn a_car_changes_gear_through_its_clutch_and_box() {
     }
     let (mut changes, mut was) = (Vec::new(), None);
     let (mut least, mut most) = (f64::INFINITY, 0.0_f64);
-    for step in 0..24 * SECOND {
+    for step in 0..32 * SECOND {
         let now = u64::try_from(step + 1).unwrap();
         near.step(&road, &kind, now, true);
         far.step(&road, &kind, now, false);
@@ -194,6 +194,18 @@ fn a_car_changes_gear_through_its_clutch_and_box() {
         }
         (least, most) = (least.min(crank), most.max(crank));
         let v = near.world.agents()[0].speed.value();
+        if step % 240 == 0 {
+            let (a, b) = (near.world.agents()[0], far.world.agents()[0]);
+            println!(
+                "{} s: {:.2} m/s at {:.0} m in {gear}, {:.2} at {:.0} in {}",
+                step / 240,
+                v,
+                a.at.value(),
+                b.speed.value(),
+                b.at.value(),
+                b.gear
+            );
+        }
         if held && step % 60 == 0 {
             let turns = v * kind.gears[gear] / kind.radius.value();
             // Read at one instant, 2 to 5 % over: the crank swings between its firings at 850 rpm.

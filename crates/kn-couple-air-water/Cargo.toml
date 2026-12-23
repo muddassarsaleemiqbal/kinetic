@@ -12,6 +12,7 @@ kn-aero-duct.workspace = true
 kn-aero-rotor.workspace = true
 kn-aero-surface.workspace = true
 kn-atmo.workspace = true
+kn-fatigue.workspace = true
 kn-flood.workspace = true
 kn-hydro.workspace = true
 kn-math.workspace = true

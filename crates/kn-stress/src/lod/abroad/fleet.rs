@@ -1,10 +1,11 @@
 //! What travels abroad: each kind's figures, its screw and hull compiled from the near models.
 
 use kn_aero_rotor::{Axial, Blade, Twist};
-use kn_aero_surface::Section;
-use kn_couple_lod::{hull_drag, marine_screw, propeller};
-use kn_hydro::{BSeries, Hull, Water};
-use kn_lod_systems::{Against, Archetype, Drive, Driver, EngineMap, Limits};
+use kn_aero_surface::{Panel, Section, Shape};
+use kn_couple_lod::{aero_polar, hull_drag, hull_table, marine_screw, propeller};
+use kn_hydro::{BSeries, Hull, HydroMesh, Water};
+use kn_lod_systems::{AeroPolar, Against, Archetype, Built, Drive, Driver, EngineMap, Limits};
+use kn_math::DVec3;
 use kn_units::{
     Amps, Coulombs, CubicMeters, JoulesPerKelvin, JoulesPerKilogram, Kelvin, KilogramMetersSquared, Kilograms,
     KilogramsPerCubicMeter, KilogramsPerSecond, Meters, MetersPerSecond, MetersPerSecondSquared, NewtonMeters, Newtons,
@@ -68,6 +69,7 @@ fn craft(
         slip: None,
         treads: None,
         drag_area: SquareMeters::new(0.0),
+        built: Built::default(),
         radius: Meters::new(0.5),
         gears: Vec::new(),
         efficiency: 1.0,
@@ -144,8 +146,46 @@ fn ship() -> Option<Archetype> {
         efficiency: 0.98,
         length: Meters::new(length),
         braking: MetersPerSecondSquared::new(0.05),
+        built: Built {
+            shape: Some(topsides(length, beam)?),
+            hull: Some((hull_table(&walls(length, beam)?, 13)?, Meters::new(7.6))),
+        },
         ..craft(mass, 30.0, engine((3.0, 13.0), 600e3, 0.5)?, driver(7.0, (0.02, 0.02), (120.0, 500.0)), ways)?
     })
+}
+
+/// The ship's hull, for its hydrostatics: wall-sided to its deck 12 m over its keel, 24 m wide for the middle 36 % of its length and drawn to a point at either end, which fills 0.68 of its box.
+fn walls(length: f64, beam: f64) -> Option<HydroMesh> {
+    let deck = 12.0;
+    let plan = [(0.5, 0.0), (0.18, 0.5), (-0.18, 0.5), (-0.5, 0.0), (-0.18, -0.5), (0.18, -0.5)];
+    let at = |y: f64| plan.map(|(x, z)| DVec3::new(length * x, y, beam * z));
+    let vertices = [at(0.0), at(deck)].concat();
+    let n = plan.len();
+    let mut triangles = Vec::new();
+    for k in 0..n {
+        let (a, b) = (k, (k + 1) % n);
+        triangles.extend([[a, b + n, b], [a, a + n, b + n]]);
+    }
+    for k in 1..n - 1 {
+        triangles.extend([[0, k, k + 1], [n, n + k + 1, n + k]]);
+    }
+    let turned = triangles.iter().map(|&[a, b, c]| [a, c, b]).collect();
+    HydroMesh::new(vertices.clone(), triangles).or_else(|_| HydroMesh::new(vertices, turned)).ok()
+}
+
+/// What of the ship stands over the water: its side 4 m high, and its house aft 18 × 16 × 22 m, their edges as good as sharp.
+fn topsides(length: f64, beam: f64) -> Option<AeroPolar> {
+    let boxes = [
+        (DVec3::new(0.0, 2.0, 0.0), DVec3::new(0.87 * length, 4.0, beam)),
+        (DVec3::new(-0.35 * length, 12.0, 0.0), DVec3::new(18.0, 16.0, 22.0)),
+    ];
+    let placed = |(at, size): (DVec3, DVec3)| {
+        let panels = Shape::cuboid(size, Meters::new(0.05)).panels;
+        panels.into_iter().map(move |p| Panel { centroid: p.centroid + at, ..p })
+    };
+    let shape = Shape { panels: boxes.into_iter().flat_map(placed).collect(), ..Shape::default() };
+    let air = (KilogramsPerCubicMeter::new(1.225), PascalSeconds::new(1.789e-5));
+    aero_polar(&shape, (72, &[0.0]), (MetersPerSecond::new(10.0), air.0, air.1))
 }
 
 /// A 1,100 kg light aircraft, 0.5 m² of drag area and wings of 11 m at 0.8 of an ellipse's efficiency, at 55 m/s through

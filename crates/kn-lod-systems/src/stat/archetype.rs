@@ -7,7 +7,7 @@ use kn_units::{
     KilogramMetersSquared, Kilograms, Meters, MetersPerSecondSquared, Newtons, SquareMeters, Volts, WattsPerKelvin,
 };
 
-use super::{Against, Drive, Driver, EngineMap, SmokeMap, StatAgent, Treads};
+use super::{Against, Built, Drive, Driver, EngineMap, SmokeMap, StatAgent, Treads};
 
 /// What a statistical vehicle is.
 #[derive(Clone, Debug, PartialEq)]
@@ -32,8 +32,10 @@ pub struct Archetype {
     pub slip: Option<[Newtons; 2]>,
     /// The wheels it stands on, for the soft ground it crosses. `None` on rails, water and air.
     pub treads: Option<Treads>,
-    /// Its drag coefficient times frontal area, from its built shape.
+    /// Its drag coefficient times frontal area, from its built shape; a ship's over the water. Read where `built` has no polar.
     pub drag_area: SquareMeters,
+    /// Its shape's and its hull's own tables.
+    pub built: Built,
     /// Its driven wheels' rolling radius.
     pub radius: Meters,
     /// Its overall ratios, engine to wheel, lowest gear first, where it drives through gears.

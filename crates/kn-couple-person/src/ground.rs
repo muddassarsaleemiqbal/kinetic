@@ -89,7 +89,7 @@ impl crate::Person {
             self.body(kn_person_body::Segment::Pelvis).and_then(|b| Some((b, world.pose(b)?.position)))
         {
             world.apply_force(pelvis, -along * drag.value(), at);
-            self.support.drag = along * (drag.value() / (self.layout.build.mass().value() + self.carried_mass()));
+            self.support.drag += along * (drag.value() / (self.layout.build.mass().value() + self.carried_mass()));
         }
         drag
     }

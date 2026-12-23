@@ -17,6 +17,7 @@
 //! - [`clutch`]: dry clutches wearing from slip energy, their bite point moving.
 //! - [`lot`]: how the parts of a lot spread about their rated lives, each by its own number.
 //! - [`oil_discs`]: brake discs in oil that heat it on a long hill, fade and glaze.
+//! - [`universal`]: a universal joint's needles and a constant-velocity joint's balls, and the boot that keeps their grease in.
 //! - [`oil`]: sump oil oxidising, shearing thin and carrying soot.
 
 mod ageing;
@@ -40,6 +41,7 @@ pub mod oil_discs;
 pub mod seal;
 pub mod silt;
 pub mod slew;
+pub mod universal;
 
 pub use bearing::{Bearing, BearingStage, Rolling};
 pub use brake::Pad;
@@ -59,6 +61,7 @@ pub use oil::Oil;
 pub use oil_discs::{OilDiscSpec, OilDiscs};
 pub use seal::Seal;
 pub use silt::Silt;
+pub use universal::{JointRating, WornJoint};
 
 #[cfg(test)]
 mod tests;

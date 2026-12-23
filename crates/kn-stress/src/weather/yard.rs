@@ -13,9 +13,10 @@
 //!
 //! A shed is a weathered galvanised sheet roof over a concrete slab, 20 m by 15 m and 5 m to its eaves, its walls at the
 //! air's temperature outside. A roof under it sees no sun and no sky, but the sheet, whose heat it takes, and the slab's
-//! reflected in it. With the doors open the air inside is the air outside; shut, and taken to be tight, it stands where
+//! reflected in it. With the doors open the air inside is the air outside, and the wind blows in as far as they look into it; shut, and taken to be tight, it stands where
 //! the sheet, the walls and the slab hold it, by the surface resistances of ISO 6946:2017, table 7.
 
+use kn_atmo::wind::ShelterBox;
 use kn_couple_weather::{
     Battered, Beside, Cab, CabSpec, Conductor, Controls, Day, Fall, Overhead, Pole, Row, Stretch, Surface,
 };
@@ -61,6 +62,17 @@ const WALLS: f64 = 2.0 * (20.0 + 15.0) * 5.0;
 const UP: f64 = 0.10;
 const ACROSS: f64 = 0.13;
 const DOWN: f64 = 0.17;
+/// The open shed as the wind meets it, its doors a gable wide, looking south, out of the prevailing wind's way.
+const OPEN_SHED: ShelterBox = ShelterBox {
+    base: DVec3::ZERO,
+    half_length: Meters::new(10.0),
+    half_width: Meters::new(7.5),
+    height: Meters::new(5.0),
+    yaw: core::f64::consts::FRAC_PI_2,
+    eta: 0.15,
+    open: 0.8,
+    doors: Some(0.0),
+};
 /// The 2 m wind's share of the 10 m wind (FAO-56 eq. 47), and the ground's share of sunlight thrown back.
 const TWO_METRE: f64 = 0.748;
 const GROUND: f64 = 0.2;
@@ -185,6 +197,8 @@ pub struct Yard {
     cabs: [Cab; 2],
     /// The air's temperature and wind at the line.
     air: (Kelvin, MetersPerSecond),
+    /// The way the wind blows, x east and z south, m/s.
+    blows: DVec3,
     fittings: Fittings,
 }
 
@@ -235,6 +249,11 @@ pub(super) fn day(weather: &WeatherWorld, at: (Meters, Meters), (now, dt): (Seco
     Some(Day::of(&light, (sample.temperature, DVec3::X * wind.value()), vapour, (sample.temperature, GROUND)))
 }
 
+/// The way the wind blows at `at` on the map, x east and z south, m/s.
+fn blows(weather: &WeatherWorld, at: (Meters, Meters)) -> DVec3 {
+    weather.weather(at.0, at.1).map_or(DVec3::ZERO, |s| DVec3::new(s.wind.east.value(), 0.0, -s.wind.north.value()))
+}
+
 impl Yard {
     /// The yard at `at` on the map, soaked for two days under `weather` as it stands at `now`, its sun going round.
     #[must_use]
@@ -264,6 +283,7 @@ impl Yard {
             tops: [Battered::new((SKIN, TOP), SCREEN); 2],
             cabs: [BLACK, WHITE].map(|paint| cab(paint, air)),
             air: (air, MetersPerSecond::new(0.0)),
+            blows: blows(weather, at),
             fittings: Fittings::new(air),
         };
         let mut before = SOAKED;
@@ -282,6 +302,7 @@ impl Yard {
     /// to [`Yard::turn`].
     pub(super) fn stand(&mut self, weather: &WeatherWorld, now: Seconds, (dt, live): (Seconds, bool)) {
         let Some(out) = weather.around(now, self.at.0, self.at.1) else { return };
+        self.blows = blows(weather, self.at);
         self.ways.step(weather, now, dt, self.at, &Road::default());
         self.walled.step(weather, (now, dt), self.at, &Road::default());
         self.pass(&out, dt);
@@ -396,7 +417,10 @@ impl Yard {
         self.slab.step(dt, &shut);
         for (item, column) in Item::ALL.iter().zip(&mut self.roofs) {
             match item {
-                Item::OpenShed => column.step(dt, &inside(out.air)),
+                Item::OpenShed => {
+                    let lets = OPEN_SHED.factor(DVec3::Y, Meters::new(1.0), self.blows);
+                    column.step(dt, &Surroundings { wind: out.wind * lets, ..inside(out.air) });
+                }
                 Item::ShutShed => column.step(dt, &shut),
                 Item::BlackOut | Item::WhiteOut | Item::Road | Item::Bridge | Item::Canopied | Item::Walled => {
                     column.step(dt, out);

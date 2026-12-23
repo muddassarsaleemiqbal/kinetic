@@ -245,3 +245,48 @@ fn a_wait_leaves_the_water_where_it_would_have_run() {
     let (a, b) = (in_pit(&ran), in_pit(&waited));
     assert!(b > 50.0 && (a / b - 1.0).abs() < 0.1, "{a} {b}");
 }
+
+/// A site at the foot of a clay hillside that falls one in ten to it from the north. By hand: 256 m of hill above its 52 m of edge is 13,312 m²; its water takes `0.6 · 0.0195 · L^0.77 ·
+/// 0.1^−0.385` minutes, 2.0 of them; and in two hours of 20 mm/h on wet clay all but the 0.3 mm/h that it takes in runs onto the site, but for what is still on its way.
+#[test]
+fn a_hillsides_rain_runs_onto_the_site_below_it() {
+    let mut map = MacroMap::flat(0, Strata::new(&[(SoilKind::Clay, 100_000)])).with_moisture(255);
+    for (tx, tz) in (-2..2).flat_map(|x| (-2..2).map(move |z| (x, z))) {
+        let mut tile = kn_terrain_world::MacroTile::filled(map.node(0, 0));
+        for (i, j) in (0..128).flat_map(|i| (0..128).map(move |j| (i, j))) {
+            let cell = tile.cell_mut(i, j).unwrap();
+            // Nodes 2 m apart, 200 mm up for each.
+            cell.elevation_mm = i32::try_from(100_000 - 200 * (tz * 128 + j)).unwrap();
+        }
+        map.set_tile(tx, tz, tile);
+    }
+    let mut terrain = Terrain::new(map);
+    let mut site = Drainage::new(Meters::new(2.0), Meters::new(2.0));
+    let weather = Weather { rain: MetersPerSecond::new(0.02 / 3_600.0), ..Weather::default() };
+    for _ in 0..120 {
+        site.wait(&mut terrain, &weather, Seconds::new(60.0));
+    }
+    let slow = super::above::takes(Meters::new(256.0), 0.1);
+    assert!((slow - 122.0).abs() < 3.0, "{slow} s");
+    assert!((site.drains().value() - 13_312.0).abs() < 1.0, "{}", site.drains().value());
+    let came = kn_math::det::max(crate::landslide::float(site.came()), 0.0) * 1e-9 * CELL.value() * CELL.value();
+    let should = 13_312.0 * 0.0197 / 3_600.0 * (7_200.0 - slow);
+    assert!((came / should - 1.0).abs() < 0.03, "{came} m³ of {should}");
+}
+
+/// A creek of 50 L/s let in at a pit in the open: in a minute its 3 m³ are on the site, all of them, and it stops when it is told to.
+#[test]
+fn a_creek_fills_the_pit_it_runs_into() {
+    let mut site = Site::dug();
+    let calm = Weather::default();
+    let cell = CellPos::new(PIT.0 + 4, PIT.1 + 4);
+    site.drainage.stream(&site.terrain, cell, kn_units::CubicMetersPerSecond::new(0.05));
+    site.drainage.wait(&mut site.terrain, &calm, Seconds::new(60.0));
+    let cubic = |nm: u64| crate::landslide::float(nm) * 1e-9 * CELL.value() * CELL.value();
+    assert!((cubic(site.drainage.came()) - 3.0).abs() < 1e-4, "{}", cubic(site.drainage.came()));
+    assert!((cubic(site.standing() + site.drainage.left().water) - 3.0).abs() < 0.2, "{}", cubic(site.standing()));
+    site.drainage.stream(&site.terrain, cell, kn_units::CubicMetersPerSecond::new(0.0));
+    let came = site.drainage.came();
+    site.drainage.wait(&mut site.terrain, &calm, Seconds::new(60.0));
+    assert_eq!(site.drainage.came(), came);
+}

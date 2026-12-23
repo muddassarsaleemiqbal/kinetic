@@ -67,6 +67,7 @@ fn walls_and_buildings_shelter_their_lee() {
         yaw: 0.0,
         eta: 0.15,
         open: 0.0,
+        doors: None,
     };
     let at = |x: f64, z: f64, h: f64, b: &ShelterBox| b.factor(DVec3::new(x, h, z), Meters::new(h), wind);
     assert!(close(at(6.25, 0.0, 1.0, &wall), 0.643_069, 1e-5), "{}", at(6.25, 0.0, 1.0, &wall));
@@ -84,6 +85,11 @@ fn walls_and_buildings_shelter_their_lee() {
         ShelterBox { half_length: Meters::new(20.0), half_width: Meters::new(15.0), height: Meters::new(10.0), ..wall };
     assert!(at(0.0, 0.0, 2.0, &hangar) == 0.0);
     assert!(at(0.0, 0.0, 2.0, &ShelterBox { open: 0.5, ..hangar }) == 0.5);
+    // Its doors 60° off the wind let in half of what they would in the wind's eye, and none on its lee side.
+    let doors = |looks: f64| at(0.0, 0.0, 2.0, &ShelterBox { open: 0.5, doors: Some(looks.to_radians()), ..hangar });
+    assert!(
+        [(180.0, 0.5), (120.0, 0.25), (0.0, 0.0)].into_iter().all(|(looks, lets)| (doors(looks) - lets).abs() < 1e-9)
+    );
     let both = shelter(&[wall, hangar], DVec3::new(6.25, 1.0, 0.0), Meters::new(1.0), wind);
     assert!(both == 0.0, "inside the hangar wins: {both}");
 }
@@ -150,6 +156,7 @@ fn the_air_is_rough_in_a_lee() {
         yaw: 0.0,
         eta: 0.25,
         open: 0.0,
+        doors: None,
     };
     let gusts = |x: f64| churned(&[wall], DVec3::new(x, 2.0, 0.0), Meters::new(2.0), DVec3::X * 10.0);
     assert!((gusts(50.25) - at(50.0, 2.0)).abs() < 1e-12 && gusts(-50.0) == 0.0 && gusts(0.0) == 0.0);

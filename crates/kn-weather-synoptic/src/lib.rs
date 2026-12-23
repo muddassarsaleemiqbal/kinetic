@@ -22,6 +22,7 @@ pub mod moisture;
 pub mod orographic;
 pub mod phase;
 pub mod pool;
+pub mod tower;
 pub mod visibility;
 pub mod wind;
 

@@ -464,6 +464,8 @@ pub struct BalanceState {
 - **High-wind gusts (`kn-atmo`):** Body segments present real frontal/lateral area ($\approx 0.65\text{ m}^2$ front,
   $0.35\text{ m}^2$ side, $C_D \approx 1.1$, Hoerner 1965). In a $25\text{ m/s}$ storm gust, wind force reaches
   $\frac{1}{2}(1.225)(1.1)(0.65)(625) \approx 274\text{ N}$ — the LIPM controller leans $\sim 19^\circ$ into the wind!
+  As built (2026-12-23, `kn_couple_person::Person::in_wind`, decision §1198): each segment drags as its own cylinder does, with
+  loose clothes' 1.14 of it; the lean goes to the balance law as a deck's acceleration does, 0.3 s behind the wind.
 - **Teleport (`World::teleport`):** Moving the person (fast travel, reset, extricate) moves all 15 rigid bodies by the
   exact rigid transform in one call, resets `plat_accel_ff` and its gate, clears contact warm starts and `HIC_15` history buffers, so
   a teleport never registers as a crash (`PLAN.md` R6).

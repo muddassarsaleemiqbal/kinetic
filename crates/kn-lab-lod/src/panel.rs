@@ -180,7 +180,11 @@ fn living(town: &LivingTown) -> Vec<String> {
     vec![
         format!("{cars} cars in the town: LOD0 {a}, LOD1 {b}, LOD2 {c}, LOD3 {d}; {beyond} beyond it"),
         format!("came nearer across LOD0/1, 1/2, 2/3: {nearer}, {mid}, {far}; went farther: {off}, {less}, {gone}"),
-        format!("{} work units held; least room between two cars {room:.1} m", r.cost),
+        format!(
+            "{} work units held; least room between two cars {room:.1} m; a west wind of {:.0} m/s (G)",
+            r.cost,
+            town.wind().0
+        ),
         format!(
             "a change moved a car {:.1e} m, {:.1e} m/s at most; {} failed",
             r.jump.place,

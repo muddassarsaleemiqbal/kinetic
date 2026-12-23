@@ -59,3 +59,27 @@ fn a_living_town_goes_on_bit_for_bit_from_a_save() {
     let r = go_on(build(), build(), 31, 30).unwrap();
     assert_eq!(r.after[0], r.after[1]);
 }
+
+/// A west wind of 15 m/s over the town: the statistical cars of the streets going east burn less than those of the streets going west, which meet it, and the ones across it more than in still air. The cars near by are
+/// pushed as their books say, so they run on beside the rest.
+#[test]
+fn a_wind_blows_along_some_streets_and_against_others() {
+    let burnt = |wind: f64| {
+        let mut town = LivingTown::sized(LivingSize { beyond: 200, ..SMALL }, 2).unwrap();
+        town.blow((wind, 0.0));
+        let fuel = |t: &LivingTown, east: bool| -> f64 {
+            let of = |s: &&super::streets::Street| s.way().1.abs() < 0.5 && (s.way().0 > 0.0) == east;
+            let streets: Vec<_> = t.streets.iter().filter(of).collect();
+            let all: f64 = streets.iter().flat_map(|s| s.traffic.agents()).map(|a| a.fuel.value()).sum();
+            all / super::streets::count(streets.len())
+        };
+        let before = [true, false].map(|e| fuel(&town, e));
+        (0..5 * 240).for_each(|_| town.step());
+        assert_eq!(town.faults(), 0, "{:?}", town.reading());
+        let after = [true, false].map(|e| fuel(&town, e));
+        [before[0] - after[0], before[1] - after[1]]
+    };
+    let (still, windy) = (burnt(0.0), burnt(15.0));
+    println!("east and west: {still:.4?} kg a street in still air, {windy:.4?} in the wind");
+    assert!(windy[0] < 0.97 * still[0] && windy[1] > 1.03 * still[1], "{still:?} {windy:?}");
+}

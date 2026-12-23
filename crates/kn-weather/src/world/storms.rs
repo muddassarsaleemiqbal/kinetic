@@ -1,6 +1,5 @@
 //! Thunderstorms in the grid (`weather.md` §6, phase D). A cell whose convective energy passes 400 J/kg while rain
-//! falls is part of a storm. Its cloud top rises from 6 km at 400 J/kg to 12 km at 2400 J/kg and above (the tropopause
-//! of the mid-latitudes), and its cold cloud is what stands above the 0 °C level, found from the ground's temperature
+//! falls is part of a storm. Its cloud top is its towers' ([`kn_weather_synoptic::tower`]), 6 km at 400 J/kg and 12 at 2400 and above, and its cold cloud is what stands above the 0 °C level, found from the ground's temperature
 //! at 6.5 K/km (ISO 2533). Price & Rind give the rate of one storm cell; a grid cell takes its share by area of a 100
 //! km² single-cell storm (Byers & Braham 1949 put such cells at 5 to 10 km across). The leader starts 1.5 km above the
 //! ground, the base of a summer cumulonimbus.
@@ -25,7 +24,7 @@ pub fn storm(weather: &Sample) -> Option<Cell> {
     if energy <= THRESHOLD || weather.rate.value() <= 0.0 {
         return None;
     }
-    let top = 6_000.0 + 6_000.0 * ((energy - THRESHOLD) / 2_000.0).min(1.0);
+    let top = kn_weather_synoptic::tower::top(energy).value();
     let freezing = ((weather.temperature.value() - 273.15) / 0.0065).max(0.0);
     Some(Cell { top: Meters::new(top), cold_depth: Meters::new((top - freezing).max(0.0)) })
 }

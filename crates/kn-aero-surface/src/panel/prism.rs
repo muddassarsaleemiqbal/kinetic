@@ -28,7 +28,7 @@ use core::f64::consts::{FRAC_PI_2, FRAC_PI_4, PI};
 use kn_math::{DVec3, det};
 use kn_units::{Meters, Radians};
 
-use super::{Flow, Wrench, skin_friction};
+use super::{Flow, Wrench, rough_friction};
 use crate::Coefficients;
 
 /// Parkinson & Smith's cross-force coefficients `A₁, A₃, A₅, A₇`.
@@ -72,7 +72,7 @@ impl Prism {
     }
 
     /// The air's force and moment on the prism.
-    pub(super) fn loads(&self, flow: &Flow) -> Wrench {
+    pub(super) fn loads(&self, flow: &Flow, rough: Meters) -> Wrench {
         let v = flow.air - flow.spin.cross(self.centre);
         let axial = self.axis * v.dot(self.axis);
         let across = v - axial;
@@ -90,7 +90,7 @@ impl Prism {
         let a2 = axial.length_squared();
         if a2 > STILL {
             let speed = det::sqrt(a2);
-            let friction = skin_friction(rho * speed * l / flow.viscosity.value().max(1e-12));
+            let friction = rough_friction(rho * speed * l / flow.viscosity.value().max(1e-12), rough.value() / l);
             force += axial * (0.5 * rho * speed * 4.0 * h * l * friction);
         }
         Wrench { force, moment: self.centre.cross(force) }

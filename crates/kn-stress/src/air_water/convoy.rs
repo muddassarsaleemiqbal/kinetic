@@ -94,6 +94,7 @@ impl Convoy {
                     yaw: 0.0,
                     eta: 0.15,
                     open: 0.0,
+                    doors: None,
                 });
             }
         }

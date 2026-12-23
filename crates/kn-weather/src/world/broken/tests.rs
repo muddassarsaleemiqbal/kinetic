@@ -85,3 +85,39 @@ fn a_normal_variables_ranks() {
     assert!((normal_rank(-2.0) - 0.022_750_1).abs() < 2e-7);
     assert!((normal_rank(0.0) - 0.5).abs() < 2e-7);
 }
+
+/// In air of 2,400 J/kg two fifths of a sky of heaps stand up to 12 km, and the ten kilometres of them hold 2 kg/m² of water. The sun 45° up
+/// casts such a tower's shadow some 7 km from under it, on land that a flat deck there would leave in the sun.
+#[test]
+fn thunder_stands_up_out_of_the_heaps() {
+    let mut world = world();
+    let noon = Seconds::new(0.5 * DAY);
+    world.skip(noon, 1);
+    let mut cells = world.grid.cells().to_vec();
+    let mut one = cells[0];
+    (one.cloud, one.energy) = ([0.6, 0.0, 0.0], kn_units::JoulesPerKilogram::new(2_400.0));
+    cells.fill(one);
+    assert!(world.grid.set_cells(cells.clone()));
+    let place = |n: u32| [n % 60, n / 60].map(|k| Meters::new(2_000.0 + 2_000.0 * f64::from(k)));
+    let tall = |n: &u32| {
+        let [east, north] = place(*n);
+        world.overhead(east, north)[0].is_some_and(|d| d.top.value() == 12_000.0 && d.path > 1.9)
+    };
+    let share = f64::from(u32::try_from((0..3_600).filter(tall).count()).unwrap()) / 3_600.0;
+    assert!((share - 0.24).abs() < 0.05, "{share}");
+    let beams = |world: &WeatherWorld| -> f64 {
+        let beam = |n| {
+            let [east, north] = place(n);
+            world.sunlit(noon, east, north, Meters::ZERO).unwrap().sunlight.direct.value()
+        };
+        (0..3_600).map(beam).sum::<f64>() / 3_600.0
+    };
+    let towering = beams(&world);
+    one.energy = kn_units::JoulesPerKilogram::new(0.0);
+    cells.fill(one);
+    assert!(world.grid.set_cells(cells));
+    let flat = beams(&world);
+    // Their shadows take up to 24 % of what the heaps leave.
+    println!("{towering} {flat}");
+    assert!((0.7..0.95).contains(&(towering / flat)), "{towering} {flat}");
+}

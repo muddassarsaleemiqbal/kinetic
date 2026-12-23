@@ -23,8 +23,13 @@ impl Driver {
     /// `closing`: `a [1 − (v/v₀)⁴ − (s*/s)²]`, `s* = s₀ + v T + v Δv / (2 √(a b))`.
     #[must_use]
     pub fn wants(&self, v: f64, ahead: Option<(f64, f64)>) -> f64 {
+        self.carried((v, v), ahead)
+    }
+
+    /// The same of one that a stream carries, going `through` it at one speed and at `v` over the ground: it wants its speed through the stream, and its time to the one ahead over the ground.
+    pub(crate) fn carried(&self, (through, v): (f64, f64), ahead: Option<(f64, f64)>) -> f64 {
         let (a, b, v0) = (self.accel.value(), self.brake.value(), self.desired.value().max(1e-3));
-        let free = 1.0 - libm::pow(v / v0, 4.0);
+        let free = 1.0 - libm::pow(through / v0, 4.0);
         let Some((gap, closing)) = ahead else { return a * free };
         let wanted =
             self.standstill.value() + (v * self.headway.value() + v * closing / (2.0 * libm::sqrt(a * b))).max(0.0);

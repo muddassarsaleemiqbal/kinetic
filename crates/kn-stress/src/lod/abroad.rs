@@ -3,6 +3,7 @@
 //! thousand at any size and as far apart.
 
 mod fleet;
+mod sky;
 
 use kn_lod_systems::{Breach, Puff, Ring, Route, Rubbed, StatAgent, StatWorld, Stranded};
 use kn_math::det;
@@ -11,6 +12,8 @@ use kn_units::{
 };
 
 use fleet::{AIRCRAFT, Craft, PICKUP, SHIP, TRAIN, TRUCK};
+
+pub use sky::weathered;
 
 #[cfg(test)]
 mod tests;
@@ -56,7 +59,7 @@ pub fn abroad(hundreds: u32) -> Option<StatWorld> {
         (way(10 * AIRCRAFTS * hundreds, (0.0, 100.0))?, aloft.density, aloft.temperature, None),
     ];
     for (lane, (ring, medium, ambient, block)) in (LANES..).zip(laid) {
-        let route = Route { ring, medium, ambient, block: block.map(Meters::new), soft: Vec::new() };
+        let route = Route { ring, medium, ambient, block: block.map(Meters::new), soft: Vec::new(), blows: Vec::new() };
         if !world.lay(route, lane..lane + 1) {
             return None;
         }

@@ -19,6 +19,7 @@ use kn_couple_lod::Levels;
 use kn_lod_core::{PinMask, SIM_BUDGET_WU, SimEntityId, SimLod, TierCosts, WorkUnits};
 use kn_lod_manager::{Inputs, PrepKind, Seen};
 use kn_lod_systems::{Archetype, Drawn, Ring, StatAgent, StatWorld};
+use kn_math::DVec3;
 use kn_units::{Meters, MetersPerSecond};
 use rayon::prelude::*;
 
@@ -107,6 +108,8 @@ pub struct LivingTown {
     /// A player led by another scene or a camera, in place of the tour. Set again before each frame, and no part of a
     /// save.
     led: Option<Player>,
+    /// The wind over the town, east and north, m/s, set as `led` is.
+    wind: (f64, f64),
     reading: LivingReading,
 }
 
@@ -219,7 +222,20 @@ impl LivingTown {
         let reading = LivingReading { tiers: [0, 0, 0, 5 * size.streets * size.each], ..LivingReading::default() };
         let kinds = kinds.into_iter().map(Arc::new).collect();
         let tour = Some(Tour::new(size.streets));
-        Some(Self { streets, beyond, kinds, standing, levels, near, built, asked, tour, led: None, reading })
+        Some(Self {
+            streets,
+            beyond,
+            kinds,
+            standing,
+            levels,
+            near,
+            built,
+            asked,
+            tour,
+            led: None,
+            wind: (0.0, 0.0),
+            reading,
+        })
     }
 
     /// Sends the player away: every car goes on as a statistical one.
@@ -238,6 +254,20 @@ impl LivingTown {
     /// Has the player be `led`, or drive their own way through the town.
     pub const fn stand(&mut self, led: Option<Player>) {
         self.led = led;
+    }
+
+    /// Blows `wind`, east and north, m/s, over the town: each street's cars, near and far, meet it as their way has it. The road beyond, which goes round the town, meets it all ways in turn.
+    pub fn blow(&mut self, wind: (f64, f64)) {
+        self.wind = wind;
+        self.streets.iter_mut().for_each(|s| s.blow(wind));
+        let length = Meters::new(ROAD);
+        self.beyond.blow(0, kn_couple_lod::ringed(length, 64, |_| (DVec3::new(wind.0, 0.0, -wind.1), DVec3::ZERO)));
+    }
+
+    /// The wind over the town, east and north, m/s.
+    #[must_use]
+    pub const fn wind(&self) -> (f64, f64) {
+        self.wind
     }
 
     /// What there is of it to draw.

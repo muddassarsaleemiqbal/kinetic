@@ -1,5 +1,5 @@
 //! Moving ground: a deck servoed along a slider through a motion that repeats (a truck bed driving off and braking,
-//! a crane walkway swaying, a boat's deck heaving), and a worker standing on it, kept up by the fall machine and the
+//! a crane walkway swaying, a boat's deck heaving or pitching), and a worker standing on it, kept up by the fall machine and the
 //! balance law (`person-body-balance.md` §2.2, PER-03).
 //!
 //! The deck is a 20 t steel slab on a slider to a fixed anchor, its speed servoed by the slider's drive
@@ -12,7 +12,9 @@ use kn_person::body::{Build, Layout, Segment};
 use kn_physics::{
     BodyDesc, BodyId, Drive, JointDesc, JointId, JointKind, MassProperties, Material, Pose, Shape, World,
 };
-use kn_units::{KilogramMetersSquared, Kilograms, Meters, NewtonSecondsPerMeter, Newtons};
+use kn_units::{
+    KilogramMetersSquared, Kilograms, Meters, NewtonMeterSecondsPerRadian, NewtonMeters, NewtonSecondsPerMeter, Newtons,
+};
 
 use super::rail::Rail;
 use super::walker::SiteError;
@@ -36,6 +38,11 @@ const TRUCK_TOP: f64 = 6.0;
 const SWAY: (f64, f64) = (0.1, 0.4);
 /// The boat's heave: ±0.75 m over 6 s, a Force 6 sea's swell (estimate).
 const HEAVE: (f64, f64) = (0.75, 1.0 / 6.0);
+/// The boat's pitch: ±5° over 6 s in the same sea (estimate), and how long it takes to get going, s.
+const PITCH: (f64, f64) = (0.087_266, 1.0 / 6.0);
+const GATHERS: f64 = 3.0;
+/// Its servo's damping, N·m·s.
+const TURNS: f64 = 1.0e10;
 /// Steps a fallen rider lies before being replaced: 5 s.
 const LIE: u32 = 1_200;
 /// The pelvis below this share of its standing height over the deck counts as a fall.
@@ -53,22 +60,24 @@ pub enum Motion {
     Sway,
     /// A boat's deck heaving.
     Heave,
+    /// A boat's deck pitching about its middle.
+    Pitch,
     /// A vehicle driving off at 2.5 m/s² to 10 m/s and braking hard at 8 m/s² (an emergency stop, about 0.8 g) to rest, then back the same way.
     Braking,
 }
 
 impl Motion {
-    /// The slider's axis, world.
+    /// The slider's axis, or the hinge's of a pitching deck, world.
     #[must_use]
     pub fn axis(self) -> DVec3 {
         match self {
             Self::Truck | Self::TruckCalm | Self::Braking => DVec3::X,
-            Self::Sway => DVec3::Z,
+            Self::Sway | Self::Pitch => DVec3::Z,
             Self::Heave => DVec3::Y,
         }
     }
 
-    /// The speed along the axis at time `t`, m/s.
+    /// The speed along the axis at time `t`, m/s, or about it, rad/s.
     #[must_use]
     pub fn speed(self, t: f64) -> f64 {
         match self {
@@ -82,6 +91,11 @@ impl Motion {
             Self::Heave => {
                 let w = core::f64::consts::TAU * HEAVE.1;
                 HEAVE.0 * w * det::sin(w * t)
+            }
+            Self::Pitch => {
+                let (sin, cos) = det::sin_cos(core::f64::consts::TAU * PITCH.1 * t);
+                let left = det::exp(-t / GATHERS);
+                PITCH.0 * ((1.0 - left) * core::f64::consts::TAU * PITCH.1 * cos + left / GATHERS * sin)
             }
         }
     }
@@ -175,7 +189,12 @@ impl Deck {
             .map_err(|_| SiteError)?;
         world.ignore_contacts(anchor, body);
         let axis = motion.axis();
-        let mut desc = JointDesc::new(JointKind::Slider { limits: None }, DVec3::Y, DVec3::ZERO, axis);
+        let kind = if motion == Motion::Pitch {
+            JointKind::Hinge { limits: None }
+        } else {
+            JointKind::Slider { limits: None }
+        };
+        let mut desc = JointDesc::new(kind, DVec3::Y, DVec3::ZERO, axis);
         desc.anchor_parent = DVec3::Y;
         let slider = world.add_joint(anchor, body, &desc).map_err(|_| SiteError)?;
         Ok(Self { body, slider, motion, top })
@@ -184,7 +203,11 @@ impl Deck {
     /// Servoes the deck to its motion's speed at time `t` for the next step.
     pub fn drive(&self, world: &mut World, t: f64) {
         let v = self.motion.speed(t);
-        let drive = Drive::Force { force: Newtons::new(SERVO * v), damping: NewtonSecondsPerMeter::new(SERVO) };
+        let drive = if self.motion == Motion::Pitch {
+            Drive::Torque { torque: NewtonMeters::new(TURNS * v), damping: NewtonMeterSecondsPerRadian::new(TURNS) }
+        } else {
+            Drive::Force { force: Newtons::new(SERVO * v), damping: NewtonSecondsPerMeter::new(SERVO) }
+        };
         world.set_joint_drive(self.slider, drive);
     }
 

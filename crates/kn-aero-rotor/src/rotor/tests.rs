@@ -25,6 +25,7 @@ fn naca_0012() -> Section {
         moment: 0.0,
         thickness: 0.12,
         aspect: 1.0e3,
+        reynolds: 0.0,
     }
 }
 

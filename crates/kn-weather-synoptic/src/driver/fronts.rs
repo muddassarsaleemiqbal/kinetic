@@ -1,7 +1,8 @@
 //! The fronts a deep low carries (`weather-synoptic.md` §2.2; Bjerknes & Solberg 1922): a broad warm front running
 //! ahead of the low 30° to the right of its track and a sharp cold front trailing 20° behind the right-hand normal,
 //! with the warm sector between them. Each weight crosses its front along ½(1 + tanh(s / w)) and fades with distance
-//! from the low as exp(−r² / 2(2R)²). Fronts start on lows deeper than 10 hPa and reach full strength at 30 hPa.
+//! from the low as exp(−r² / 2(2R)²). Late in a low's life the cold front has run up on the warm one, from the centre out ([`Placed::occluded`]):
+//! over that stretch no warm air is left at the ground, the two fronts' rain falls along one line, and the warm air rides over it aloft. Fronts start on lows deeper than 10 hPa and reach full strength at 30 hPa.
 
 use kn_math::det;
 
@@ -79,7 +80,7 @@ pub fn weights(system: &PressureSystem, placed: &Placed, east: f64, north: f64) 
     if strength <= 0.0 {
         return FrontWeights::default();
     }
-    let (ue, un) = (system.speed_east.value(), system.speed_north.value());
+    let [ue, un] = placed.moves;
     let length = det::hypot(ue, un);
     let track = if length > 0.0 { (ue / length, un / length) } else { (1.0, 0.0) };
     let warm = turn(track, WARM_ANGLE);
@@ -89,17 +90,25 @@ pub fn weights(system: &PressureSystem, placed: &Placed, east: f64, north: f64) 
     let (dx, dy) = (east - placed.east, north - placed.north);
     let radius = system.radius.value().max(1.0);
     let behind_warm = dx * warm_normal.0 + dy * warm_normal.1;
-    let ahead_cold = dx * cold_normal.0 + dy * cold_normal.1;
+    // The cold front trails from where it has caught the warm one.
+    let (cx, cy) = (dx - placed.occluded * warm.0, dy - placed.occluded * warm.1);
+    let ahead_cold = cx * cold_normal.0 + cy * cold_normal.1;
     let reach_warm = step((dx * warm.0 + dy * warm.1 + 0.3 * radius) / (0.2 * radius));
-    let reach_cold = step((dx * cold.0 + dy * cold.1 + 0.3 * radius) / (0.2 * radius));
+    let reach_cold = step((cx * cold.0 + cy * cold.1 + 0.3 * radius) / (0.2 * radius));
+    // The occluded stretch: behind it lies the cold air that has come round, before it the cool air the warm front was lifted off.
+    let along = dx * warm.0 + dy * warm.1;
+    let grown = det::min(placed.occluded / WARM_WIDTH, 1.0);
+    let joined = grown * step(along / COLD_WIDTH) * step((placed.occluded - along) / COLD_WIDTH);
+    let come_round = joined * step(behind_warm / COLD_WIDTH);
     let r2 = dx * dx + dy * dy;
     let near = strength * det::exp(-r2 / (8.0 * radius * radius));
     let far = strength * det::exp(-r2 / (18.0 * radius * radius));
     FrontWeights {
         warm_sector: near * step(behind_warm / WARM_WIDTH) * step(ahead_cold / COLD_WIDTH),
-        cold_sector: near * step(-ahead_cold / COLD_WIDTH) * reach_cold,
+        cold_sector: near * det::max(step(-ahead_cold / COLD_WIDTH) * reach_cold * (1.0 - joined), come_round),
         warm_rain: near * bell((behind_warm + 1.5 * WARM_WIDTH) / (1.5 * WARM_WIDTH)) * reach_warm,
-        cold_rain: near * bell(ahead_cold / COLD_WIDTH) * reach_cold,
+        cold_rain: near
+            * det::max(bell(ahead_cold / COLD_WIDTH) * reach_cold, 0.5 * joined * bell(behind_warm / COLD_WIDTH)),
         shield: far * bell((behind_warm + 4.0 * WARM_WIDTH) / (3.0 * WARM_WIDTH)) * reach_warm,
         nose: near * bell((behind_warm + 2.0 * WARM_WIDTH) / (2.0 * WARM_WIDTH)) * reach_warm,
         centre: strength * bell(det::sqrt(r2) / (0.5 * radius)),

@@ -5,8 +5,8 @@ use kn_physics::World;
 
 use super::heated::Heated;
 use super::{Party, Site};
-use crate::person::PersonKind;
 use crate::person::live::{Live, Saved};
+use crate::person::{Gale, PersonKind};
 use crate::save::part::{read, write};
 use crate::save::{RoundTrip, Whole, go_on};
 
@@ -29,7 +29,7 @@ impl Party {
             self.changed,
             self.steps,
         );
-        write(&(&self.people, tasks, kept, heated, live), "the people")
+        write(&(&self.people, tasks, kept, heated, live, (self.gale, self.storm)), "the people")
     }
 
     /// Reads [`Party::save`]'s bytes back, over any party: nothing of this one is left.
@@ -38,9 +38,10 @@ impl Party {
     ///
     /// Bytes that are not a party's save.
     pub fn load(&mut self, bytes: &[u8]) -> Result<(), String> {
-        let (people, tasks, kept, heated, live): (_, _, _, Option<Vec<u8>>, (Option<Saved>, _)) =
-            read(bytes, "the people")?;
-        let (live, doorman) = live;
+        type Parts = (Option<Vec<u8>>, Option<Saved>, (Gale, bool));
+        let (people, tasks, kept, heated, (live, doorman), winds) = read(bytes, "the people")?;
+        let (heated, live, winds): Parts = (heated, live, winds);
+        (self.gale, self.storm) = winds;
         self.live = live.as_ref().map(Live::load).transpose()?;
         self.doorman = doorman;
         self.heated = heated.as_deref().map(Heated::load).transpose()?;

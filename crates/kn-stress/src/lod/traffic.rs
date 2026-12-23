@@ -1,15 +1,17 @@
 //! The car far away and come near (`docs/design/lod-systems.md` §3, LOD-16; plan 1.40): what it is to the statistical
 //! world, worked out from the car itself, and the car set down whole where its statistical twin is.
 
-use kn_couple_lod::{EngineSweep, arrive, engine_map, engine_smoke};
+use kn_aero_surface::{Panel, Shape};
+use kn_couple_lod::{EngineSweep, aero_polar, arrive, engine_map, engine_smoke};
 use kn_couple_traction::{Road, RoadPoint};
-use kn_lod_systems::{Against, Archetype, Drive, Driver, Ring, Treads};
+use kn_lod_systems::{AeroPolar, Against, Archetype, Built, Drive, Driver, Ring, Treads};
 use kn_math::DVec3;
 use kn_physics::Pose;
 use kn_tyre::size::{Designation, Generated};
 use kn_units::{
-    Amps, Coulombs, JoulesPerKelvin, JoulesPerKilogram, Kelvin, KilogramMetersSquared, Kilograms, Meters,
-    MetersPerSecond, MetersPerSecondSquared, Newtons, RadiansPerSecond, Seconds, SquareMeters, Volts, WattsPerKelvin,
+    Amps, Coulombs, JoulesPerKelvin, JoulesPerKilogram, Kelvin, KilogramMetersSquared, Kilograms,
+    KilogramsPerCubicMeter, Meters, MetersPerSecond, MetersPerSecondSquared, Newtons, PascalSeconds, RadiansPerSecond,
+    Seconds, SquareMeters, Volts, WattsPerKelvin,
 };
 
 use super::car::{Car, TYRE, dry};
@@ -29,6 +31,25 @@ pub struct Standing {
     car: Car,
     /// Its frame over the road's point under it.
     frame: Pose,
+}
+
+/// A mid-size pickup's body: its bonnet, sides and bed 5.4 × 0.8 × 1.9 m, its cabin 1.8 × 0.65 × 1.65 m on it, their edges rounded to 170 mm.
+fn body() -> Shape {
+    let boxes = [
+        (DVec3::new(0.0, 0.75, 0.0), DVec3::new(5.4, 0.8, 1.9)),
+        (DVec3::new(0.3, 1.475, 0.0), DVec3::new(1.8, 0.65, 1.65)),
+    ];
+    let placed = |(at, size): (DVec3, DVec3)| {
+        let panels = Shape::cuboid(size, Meters::new(0.17)).panels;
+        panels.into_iter().map(move |p| Panel { centroid: p.centroid + at, ..p })
+    };
+    Shape { panels: boxes.into_iter().flat_map(placed).collect(), ..Shape::default() }
+}
+
+/// Its polar over the wind's yaw, swept at [`CRUISE`] in standard air.
+fn polar() -> Option<AeroPolar> {
+    let air = (KilogramsPerCubicMeter::new(1.225), PascalSeconds::new(1.789e-5));
+    aero_polar(&body(), (72, &[0.0]), (MetersPerSecond::new(CRUISE), air.0, air.1))
 }
 
 impl Car {
@@ -66,7 +87,9 @@ impl Car {
             // All its wheels are driven.
             slip: Some([4.0; 2].map(|n| size.load.slip_stiffness(load, size.placard) * n)),
             treads: Some(Treads { wheels: [4.0; 2], size: [size.width, size.free * 2.0], presses: size.placard }),
-            drag_area: SquareMeters::new(1.0),
+            // Its shape's polar has what its drag area would say.
+            drag_area: SquareMeters::new(0.0),
+            built: Built { shape: Some(polar()?), hull: None },
             radius: self.vehicle.wheels.first()?.radius,
             gears: [4.17, 2.34, 1.52, 1.14, 0.87, 0.69].iter().map(|g| g * 3.0).collect(),
             efficiency: 0.92,

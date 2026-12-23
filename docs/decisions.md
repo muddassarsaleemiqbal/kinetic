@@ -31454,3 +31454,93 @@ test holds every machine of benches 1 to 4 to at most four shapes a part, whatev
 - **The crash into a post is three benches more for the flicker film**: middle, rail and corner.
 - **The weather lab's benches 2 to 4** are looked at from near by: the yard, the site and the stands lay behind the readings, a
   thumb's width across. The readings' letters are smaller where there are more than sixteen lines of them.
+
+
+**Left.** What the blown snow and spray do to the engine's intake and the blades (salt, ice), wheels in powder, and snow taken from the ground it lies on.
+
+## 1192. Small and slow wings, and rough poles and plates (`kn_aero_surface::{Section, Shape}`; `air-water-aero.md` §2, §3; the shared list's W15) (2026-12-23)
+
+**Decision.**
+- *A section knows the Reynolds number it was measured at* (`Section::reynolds`), and each strip of a wing is read at its own, by its chord, its stream and the air's viscosity (`Wing::meets`): its greatest lift goes up or down by 0.3 for each tenfold, its friction drag by the turbulent plate's power of −1/6. A NACA 0012 measured at 6 million loses a fifth of its greatest lift at a tenth of
+  the speed. A section of no number is read as it stands, so the published cases keep theirs. Rotor blades read theirs too.
+- *A panel knows how rough it is* (`Shape::rough`): a round one's drag past its crisis is EN 1991-1-4's figure 7.28, `1.2 + 0.18 log₁₀(10 k/b) / (1 + 0.4 log₁₀(Re/10⁶))`, a flat one's friction the fully rough plate's where that is more. The tunnel's pole has a rusted side to turn to.
+- *Rods cast no shelter.* A thin rod's wake takes from what stands behind it about what the rod itself is dragged by, a per cent or two of a machine's, and a lattice's members already shield each other by the crane codes' law. The list's line asked for it, and it isn't worth a search at every panel.
+
+**Checked.** The greatest lift and the drag of a section at two speeds, and a rusted pole at a million, by hand; the aeroplane, the helicopter and the rudders fly and steer as before within their tests.
+
+**Left.** The bubble a very small wing (a model's, under 200,000) grows on its nose.
+
+## 1193. A drive shaft's joints wear, and wear fast with their boots torn (`kn_wear::WornJoint`, `kn_couple_machines::PtoShaft`; `machines-drivetrain.md` §5.1, `damage-wear-wear-faults.md` §2.4; the shared list's M10) (2026-12-23)
+
+**Decision.** A bent joint rocks its needles through four times its angle in each turn, so a joint's life goes as `1 / (β T^(10/3))`, which is how makers of drive shafts rate them; I work the bearings' rating back from such a rating (a farm shaft of size four: 460 N·m at 540 rpm and 25° for 1,000 hours, from memory of makers' tables). A torn boot lets the grease out in some
+hours and dust in, and then the design's 0.05 and 0.1 hold. The same law with balls is a constant-velocity joint's. The round baler's PTO shaft has it on both its joints: worn through, the shaft breaks. In the lab `[` has it work five hundred hours at once with its boots torn, as hard as it has in the last ten seconds.
+
+**Checked.** By hand: its rated hours, at half the angle and at a tenth more torque; and the baler's shaft, straight at work, lasts thousands of hours even without grease.
+
+**Left.** The clunk of its lash in the drive line (it is read, and not yet played by a tooth's gap), and cars' own half shafts, whose joints no scene bends.
+
+## 1194. A hull's plates tire from slamming and let the sea in (`kn_couple_air_water::Plating`; `damage-wear.md` §3.3; the shared list's D16) (2026-12-23)
+
+**Decision.** Each panel's weld at its frame is stressed `p s² / (2 t²)` by the mean pressure of a slam on it, one cycle a slam, into Miner's sum by aluminium's fillet weld class (EN 1999-1-3's 28 of slope 3.4). Cracked through, it opens a slit a tenth of its plate wide along the frame, and the hull's bilge floods through it. The planing boat of the air-water lab's bench 3 has 6 mm plates on frames 200 mm apart:
+Enter starts the waves, Enter again runs it on in them until the first plate cracks and stops it, when the slits at its bow come under and fill it, and again gives a new boat.
+
+**Checked.** By hand: 62.5 MPa under 50 kPa, 130,400 slams.
+
+**Left.** The peak that runs over a bay as it slams, the plate's ringing after it, and the crack growing along the frame once it is through.
+
+## 1195. Barns that take the wind off a road, and doors that let it in (`kn_atmo::wind::ShelterBox::doors`, `kn_stress::weather` `yard.rs`, `traffic.rs`; `air-water-atmosphere.md` §3.3, §7.2; the shared list's W21) (2026-12-23)
+
+**Decision.** A building's doors look one way, and the wind blows in by how squarely they face it, none on the lee side; one open all round, as a canopy is, takes it from anywhere. The weather lab's shed with its doors open has them south, and the pickup in it feels what comes in. The storm's ninety pickups drive past three barns where a tenth lane would be: they are solid, and
+the wind comes to the lanes behind them weaker and rougher.
+
+**Checked.** By hand: doors 60° off the wind let in half, and lane nine has under half the wind behind a barn and all of it between two.
+
+**Left.** Suction on a lee wall and what an open door does to the pressure on a roof (EN 1991-1-4 §7.2.9).
+
+## 1196. Fronts that close up, lows that sway, and clouds that tower (`kn_weather_synoptic::{driver, tower}`, `kn_weather` `broken.rs`; `weather-synoptic.md` §2.2, §3.2; the shared list's W2 and W18) (2026-12-23)
+
+**Decision.**
+- *Occlusion.* From half its life on a low's cold front runs up on its warm one, from the centre out, at a third of the speed the low is steered at (a cold front goes with the air behind it, a warm one at two thirds of its air's). Over that stretch no warm air is left at the ground, cold air has come round behind it, the rain of both falls on one line, and the warm air rides over it aloft.
+- *The jet meanders.* A wave of it goes by in four days and carries each system north or south of its line by up to 4 m/s; each is on its line when it is deepest, so where a low is meant to cross the map it still does.
+- *Towers.* The convective energy the grid already has says how high the low deck's heaps go: 6 km at 400 J/kg, where thunder begins, 12 at 2,400. The thick middles of its clumps stand up so, over up to two fifths of the deck. A thing under one is in its shadow, which falls as far off as it is tall, what flies through one ices, and reports tell of `CB` and `TCU`.
+
+**Checked.** By hand: how far a cold front has run after 30,000 s, and the sway; the tops; and over a map of 2,400 J/kg, 24 % of the sky under towers of 2 kg/m² of water.
+
+**Left.** Highs that hold a low up, and an anvil spreading from a storm's top.
+
+## 1197. Hillsides and creeks that run onto the ground being worked (`kn_couple_terrain::Drainage`; `air-water-hydro.md` §2.4 item 6; the shared list's W13) (2026-12-23)
+
+**Decision.** The site whose water runs knows the land above it: every 4 m of the ground within 256 m, as it was before anyone dug, sends its water down its steepest side, and what comes to each piece of the site's edge comes on there. The rain that the soil out there cannot take in at the time waits in one store, six tenths of Kirpich's time of concentration, and then runs in. A river or a ditch
+brings its own flow in where it crosses (`Drainage::stream`).
+
+**Checked.** By hand: a clay hillside of one in ten above a site gives 13,312 m² and, in two hours of 20 mm/h, all but what the clay takes and what is still on its way; a creek of 50 L/s gives its 3 m³ in a minute.
+
+**Left.** Rivers of the world's own that find the site by themselves (Phase 4's), and hollows outside that fill and spill.
+
+## 1198. Wind on a person who stands or walks (`kn_couple_person::Person::in_wind`; `person-body-balance.md` §7.2; person lab key `N`; the shared list's H6) (2026-12-23)
+
+**Decision.** Each segment is dragged by the air that passes it as the cylinder that water already meets it as, times 1.14 for loose clothes, which puts a person's drag area facing the wind at the design's 0.72 m². The steady lean is asked of the balance law as an acceleration of the ground would be, `−F / m`, through the same gate as a moving deck's and then 0.3 s late (an estimate),
+since a person feels a wind through their ankles. The person lab has the design's blower on every bench: `N` turns it from still to 10, 15 and 20 m/s in their faces.
+
+**Checked.** By hand: 99 N and 7.2° at 15 m/s, 275 N and 19° at 25, on both feet; the body gives 98 N and 9.6°, 240 N and 18.8° (it turns some of its front away as it leans). In 12 m/s from any side they walk as far as in still air within a tenth. A gust that comes out of calm air in a second they take on both feet at 15 m/s, and at 25 it puts them down, where people are
+known to be blown over past 20 (Murakami and Deguchi, 1981).
+
+**Left.** Holding on to something, turning a shoulder into it, and leaning on a gusting wind that they see coming.
+
+## 1199. Wind and currents on the far world's traffic (`kn_lod_systems::Blows`, `kn_couple_lod::ringed`, `kn_stress::lod::{weathered, LivingTown::blow}`; `lod-systems.md` §1, §3.1; the shared list's L1) (2026-12-23)
+
+**Decision.** A route has stretches, each with the wind along its vehicles' way and across it and, at sea, the current. The weather's own pressure map fills them every ten seconds. On a road or a railway the drag is that of the air that meets the vehicle, side wind and all, and its wheels push at the speed over the ground. A ship and an aircraft are carried: their driver holds a speed
+through the water or the air, their screw meets that, the nose is turned into what comes across, and what they make over the ground follows. A ship's topsides meet the wind too. A car brought near keeps the same drag on its body. In the level-of-detail lab's bench 6, `G` blows a wind from the west over the town, 10 and 20 m/s.
+
+**Checked.** By hand to 1e-4 or better: a train's fuel into 10 m/s, with it and across 15; an aircraft and a ship that burn the same an hour in any stream and make its speed more, less, or the root of the difference of squares over the ground. The mixed world in an autumn gale, an hour skipped against an hour lived, agrees within LOD-18's 0.5 %.
+
+**Left.** The side force on a near car's body and what it does to the steering, lorries blown over, and waves that slow a ship.
+
+## 1290. The far tier reads the shapes and hulls that were swept for it (`kn_lod_systems::Built`; `lod-systems.md` §2.2; the shared list's L3) (2026-12-23)
+
+**Decision.** The polar and the hydrostatic table were built, tested and read by nothing: every far vehicle had a typed drag area, and a ship a typed volume at which it sank. A vehicle's description now holds its polar and its hull's table where it was swept for them, and the typed figures serve only where it was not. The lab's pickup is swept from its own body; the far cargo ship from
+its topsides and its wall-sided hull. With water in her a ship has its draft and metacentric height, more resistance by the two thirds power of what she displaces, and founders when her deck is under or she loses her stability, whichever is first.
+
+**Checked.** By hand: a box barge that goes down at 10,000 t of water, and one with its weight high up that turns over at 2,274.
+
+**Left.** The free surface of the water in her, which takes stability sooner, and the water's own height in the hull.

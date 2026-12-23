@@ -106,4 +106,19 @@ fn turned_sharply_with_the_pto_on_its_clutch_cuts_out() {
     runs(&mut b, 12.0, |b| b.pto().stub_rpm < 1.0);
     b.clear();
     runs(&mut b, 60.0, |b| b.reading().along.1 > 1.4);
+    // Straight at work its joints hardly rock, and last thousands of hours even dry: with its boots torn from here on it is some seasons.
+    let mass = |b: &Baler| b.reading().bale.0;
+    runs(&mut b, 200.0, |b| mass(b) > 200.0);
+    let mut hundreds = 0;
+    while b.shaft().unwrap().state == kn_couple_machines::PtoState::Whole && hundreds < 200 {
+        b.toil(100.0);
+        b.step();
+        hundreds += 1;
+    }
+    let s = b.shaft().unwrap();
+    println!("{hundreds} hundred hours: {s:?}");
+    assert!((3..100).contains(&hundreds) && s.worn[0] >= 1.0 && s.worn[1] < 0.05, "{hundreds} {s:?}");
+    // A new one goes on as soon as it stands straight.
+    b.clear();
+    runs(&mut b, 5.0, |b| b.shaft().unwrap().state == kn_couple_machines::PtoState::Whole);
 }

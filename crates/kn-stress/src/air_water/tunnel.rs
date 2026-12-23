@@ -24,6 +24,8 @@ use core::f64::consts::TAU;
 const AIR: (f64, f64, f64) = (1.225, 1.789_4e-5, 340.3);
 /// The pole's length and diameter, m.
 const POLE: (f64, f64) = (4.0, 0.2);
+/// How rough it is rusted, m.
+const RUST: f64 = 1e-3;
 /// The wing's span and chord, m, its angle to the wind, rad (5°), its flap's share of the chord and its deflection,
 /// rad (15°), and the height over the floor it is lowered to, m.
 const WING: (f64, f64, f64, (f64, f64), f64) = (6.0, 0.8, 0.087_266_46, (0.25, 0.261_799_4), 0.6);
@@ -96,6 +98,8 @@ pub enum Balance {
         coefficient: f64,
         /// Its Reynolds number on its diameter.
         reynolds: f64,
+        /// How rough it is, m.
+        rough: f64,
     },
     /// The pickup.
     Pickup {
@@ -202,6 +206,7 @@ fn wing(rigged: Rigged) -> Wing {
         moment: 0.0,
         thickness: 0.12,
         aspect: WING.0 / WING.1,
+        reynolds: 3.0e6,
     };
     let plain = Wing::rectangular(Meters::new(WING.0), Meters::new(WING.1), 12, section);
     let flapped = rigged == Rigged::Flapped;
@@ -318,7 +323,7 @@ impl Tunnel {
         }
     }
 
-    /// The stand's one act: the bonnet up or down, the wing clean, flapped or low, the engine harder, the air conditioner
+    /// The stand's one act: the bonnet up or down, the wing clean, flapped or low, the pole rusted or smooth, the engine harder, the air conditioner
     /// on as well or neither, the
     /// sprung wing stood again balanced another way.
     pub fn act(&mut self) {
@@ -395,9 +400,11 @@ impl Tunnel {
                     length: Meters::new(length),
                     diameter: Meters::new(diameter),
                 };
-                let drag = Skin { cylinders: vec![rod], ..Skin::default() }.loads(&flow, None).force.x;
+                let rough = if self.acts % 2 == 1 { RUST } else { 0.0 };
+                let skin = Skin { cylinders: vec![rod], rough: Meters::new(rough), ..Skin::default() };
+                let drag = skin.loads(&flow, None).force.x;
                 let reynolds = AIR.0 * self.wind * diameter / AIR.1;
-                Balance::Pole { drag, coefficient: drag / (pressure * length * diameter), reynolds }
+                Balance::Pole { drag, coefficient: drag / (pressure * length * diameter), reynolds, rough }
             }
             Model::Pickup => {
                 let skin = pickup(self.open());

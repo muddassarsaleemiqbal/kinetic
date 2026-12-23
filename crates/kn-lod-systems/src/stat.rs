@@ -3,6 +3,8 @@
 mod against;
 mod agent;
 mod archetype;
+mod blows;
+mod built;
 mod drive;
 mod driver;
 mod map;
@@ -17,6 +19,8 @@ mod world;
 pub use against::{Against, HullDrag};
 pub use agent::{Breach, Rubbed, StatAgent, Stranded};
 pub use archetype::{Archetype, Limits};
+pub use blows::Blows;
+pub use built::Built;
 pub use drive::{Drive, Screw};
 pub use driver::Driver;
 pub use map::EngineMap;

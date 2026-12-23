@@ -40,6 +40,8 @@ pub(super) struct Need {
     pub(super) alternator: f64,
     /// Whether its engine runs.
     pub(super) running: bool,
+    /// The gear it is in, from 0.
+    pub(super) gear: u8,
 }
 
 impl Need {

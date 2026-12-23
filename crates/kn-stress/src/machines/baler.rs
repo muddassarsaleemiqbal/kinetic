@@ -148,6 +148,8 @@ pub struct Baler {
     stops: bool,
     /// Which way of [`TURNED`] the driver has the tractor.
     turn: usize,
+    /// Whether a new PTO shaft goes on, in place of a broken one, once it stands straight.
+    refit: bool,
     lump: f64,
     left: f64,
     goes: f64,
@@ -216,6 +218,7 @@ impl Baler {
     /// Turns the tractor sharper against the baler, its PTO running on, or from the sharpest back straight, with a new PTO shaft if the last one broke; how far it now turns it, rad.
     pub fn turn(&mut self) -> f64 {
         self.turn = (self.turn + 1) % TURNED.len();
+        self.refit = self.turn == 0;
         self.wants()
     }
 
@@ -227,6 +230,11 @@ impl Baler {
     #[must_use]
     pub fn shaft(&self) -> Option<BentReading> {
         self.pto.bent(&self.world)
+    }
+
+    /// Has it work on for `hours` as it now does, the boots of its PTO shaft's joints torn.
+    pub fn toil(&mut self, hours: f64) {
+        self.pto.toil(hours);
     }
 
     /// How far the tractor is turned against its way, rad.
@@ -248,6 +256,7 @@ impl Baler {
 
     /// Drops the floor of its channel and stops the PTO, or, with it stopped, starts it again; the floor comes up once the channel is clear.
     pub fn clear(&mut self) {
+        self.refit = true;
         if self.pto.reading().engaged {
             self.channel.dropped = Meters::new(DROPS);
         }
@@ -282,8 +291,11 @@ impl Baler {
         let rate = (2.0 * (self.wants() - self.heading())).clamp(-TURNS, TURNS);
         let rate = if self.goes > 0.0 { 0.0 } else { rate };
         let _ = self.world.set_external_row(self.parts.steers, ExternalKind::Bounded { cap: 1.0e8, slope: 0.0, rate });
-        if self.turn == 0 && self.heading().abs() < STRAIGHT && self.pto.reading().shaft.is_some_and(|s| s.1) {
-            let _ = self.pto.renew();
+        if self.refit && self.heading().abs() < STRAIGHT {
+            self.refit = false;
+            if self.pto.reading().shaft.is_some_and(|s| s.1) {
+                let _ = self.pto.renew();
+            }
         }
         let (flow, power) = self.presses(rpm);
         self.stage = self.goes_on(rpm);

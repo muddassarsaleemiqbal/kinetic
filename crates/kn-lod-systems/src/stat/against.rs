@@ -5,6 +5,7 @@
 use kn_units::{Kilograms, Meters, MetersPerSecond, Newtons, SquareMeters};
 
 use super::Stranded;
+use super::blows::{Past, over_ground};
 use super::ring::{count, index};
 
 /// Standard air at sea level, kg/m³ (ISO 2533).
@@ -69,18 +70,32 @@ impl HullDrag {
 }
 
 impl Against {
-    /// The force against a vehicle's way at speed `v` beside rolling resistance and drag, N, its weight across its way
-    /// `weight` N, the dynamic pressure `q`.
-    pub(crate) fn more(&self, v: f64, weight: f64, q: f64) -> f64 {
+    /// What a vehicle moves through and is carried by, of what goes `past` it: a hull the current, wings the wind. Nothing carries one on the ground.
+    pub(crate) fn carries(&self, past: Past) -> [f64; 2] {
+        match self {
+            Self::Road | Self::Track { .. } => [0.0; 2],
+            Self::Water { .. } => past.current,
+            Self::Air { .. } => past.wind,
+        }
+    }
+
+    /// The wind that its shape meets, once it has turned its nose into what carries it: none more for wings, whose way is through it.
+    pub(crate) fn meets(&self, past: Past) -> [f64; 2] {
+        if let Self::Air { .. } = self { [0.0; 2] } else { past.wind }
+    }
+
+    /// The force against a vehicle's way at speed `v` through what it moves through beside rolling resistance and drag, N, its weight across its way
+    /// `weight` N, the dynamic pressure `q`, a hull's resistance `laden` times what it was built with.
+    pub(crate) fn more(&self, v: f64, (weight, laden): (f64, f64), q: f64) -> f64 {
         match self {
             Self::Road => 0.0,
             Self::Track { rising } => weight * rising * v,
-            Self::Water { hull, .. } => hull.at(MetersPerSecond::new(v)).value(),
+            Self::Water { hull, .. } => laden * hull.at(MetersPerSecond::new(v)).value(),
             Self::Air { span, .. } => weight * weight / (q.max(1.0) * core::f64::consts::PI * span.value()),
         }
     }
 
-    /// The density of the air its engine breathes in a `medium` it moves through, kg/m³: a hull's is sea-level air.
+    /// The density of the air its engine breathes and its shape meets in a `medium` it moves through, kg/m³: a hull's is sea-level air.
     pub(crate) fn breathes(&self, medium: f64) -> f64 {
         if let Self::Water { .. } = self { SEA_AIR } else { medium }
     }
@@ -100,8 +115,12 @@ impl Against {
         if let Self::Air { .. } = self { Stranded::Aloft } else { why }
     }
 
-    /// The least acceleration that keeps it at the slowest it may go over a step of `h` from `v`, m/s².
-    pub(crate) fn least(&self, v: f64, h: f64) -> f64 {
-        if let Self::Air { slowest, .. } = self { (slowest.value() - v) / h } else { f64::NEG_INFINITY }
+    /// The least acceleration that keeps it at the slowest it may go through air that moves `carries` over a step of `h` from `v` over the ground, m/s².
+    pub(crate) fn least(&self, v: f64, carries: [f64; 2], h: f64) -> f64 {
+        if let Self::Air { slowest, .. } = self {
+            (over_ground(slowest.value(), carries) - v) / h
+        } else {
+            f64::NEG_INFINITY
+        }
     }
 }

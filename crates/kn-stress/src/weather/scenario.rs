@@ -131,6 +131,7 @@ impl Scenario {
             radius: Meters::new(radius),
             speed_east: MetersPerSecond::new(speed),
             speed_north: MetersPerSecond::new(0.0),
+            sways: Default::default(),
         }
     }
 

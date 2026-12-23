@@ -159,6 +159,8 @@ pub struct BentReading {
     pub turned: (f64, f64),
     /// Its torque now and the most it has been, N·m.
     pub torque: (f64, f64),
+    /// The share of its worse joint's life that is spent, of its grease that is left, and its lash, rad.
+    pub worn: [f64; 3],
     /// What has become of it.
     pub state: PtoState,
 }
@@ -172,6 +174,7 @@ fn telescopes() -> PtoShaftSpec {
         friction: 0.1,
         strength: tube().breaks(),
         most: kn_units::Radians::new(75.0_f64.to_radians()),
+        rating: kn_wear::JointRating::farm(),
     }
 }
 
@@ -379,6 +382,11 @@ impl PtoRig {
             long: (shaft.length().value(), shaft.thrust().value()),
             turned: self.stand.motion(b.tube),
             torque: (shaft.torque().value(), b.peak),
+            worn: shaft
+                .worn()
+                .map(|w| [w.spent().0, w.spent().1, w.lash().value()])
+                .into_iter()
+                .fold([0.0, 1.0, 0.0], |a, b| if b[0] > a[0] { b } else { a }),
             state: shaft.state(),
         })
     }
@@ -391,6 +399,14 @@ impl PtoRig {
             }
             b.shaft.renew()
         })
+    }
+
+    /// Tears the boots of the shaft that two bodies hold, and works it on for `hours` as it now turns.
+    pub fn toil(&mut self, hours: f64) {
+        if let Some(b) = &mut self.bent {
+            b.shaft.tear();
+            b.shaft.toil(hours);
+        }
     }
 
     /// One step with its shaft held by the bodies of `world`, before the world's own.

@@ -2,7 +2,7 @@
 //! protection by model fences in a simulated atmospheric boundary layer", J. Industrial Aerodynamics 2, 1977) in
 //! §3.3's form: `S = 1 − (1 − η) e^(−x / 3.5 H) max(0, 1 − z / 1.3 H)`, up to `8 H` downwind; `η` ≈ 0.15 for a solid
 //! wall and 0.40 for a porous hedge. Inside a closed building the air is still, and an open door lets the wind in in
-//! proportion.
+//! proportion, as far as it looks into the wind (§7.2): through doors on its lee side none blows.
 
 use kn_math::DVec3;
 use kn_units::Meters;
@@ -53,6 +53,8 @@ pub struct ShelterBox {
     pub eta: f64,
     /// The share of its wall area open to the wind (doors): 0 closed, 1 open; inside, the wind is this share.
     pub open: f64,
+    /// The way those doors look, radians from its own x toward its own z; `None` where it is open all round, as a canopy is.
+    pub doors: Option<f64>,
 }
 
 impl ShelterBox {
@@ -78,6 +80,14 @@ impl ShelterBox {
         lx.abs() <= self.half_length.value() && lz.abs() <= self.half_width.value() && d.y <= self.height.value()
     }
 
+    /// The share of `wind` that its doors look into.
+    fn lets_in(&self, wind: DVec3) -> f64 {
+        let speed = kn_math::det::hypot(wind.x, wind.z);
+        let Some(doors) = self.doors.filter(|_| speed > 0.0) else { return 1.0 };
+        let (s, c) = kn_math::det::sin_cos(self.yaw + doors);
+        kn_math::det::max(-(wind.x * c + wind.z * s) / speed, 0.0)
+    }
+
     /// What `of` makes of how far downwind of it `point` is, `None` where it is not behind it; the share of it that is open for a point inside.
     fn over(&self, point: DVec3, wind: DVec3, of: impl Fn(Option<Meters>) -> f64) -> f64 {
         let speed = kn_math::det::hypot(wind.x, wind.z);
@@ -86,7 +96,7 @@ impl ShelterBox {
         let d = point - self.base;
         let (hl, hw) = (self.half_length.value(), self.half_width.value());
         if self.holds(point) {
-            return kn_math::det::clamp(self.open, 0.0, 1.0);
+            return kn_math::det::clamp(self.open, 0.0, 1.0) * self.lets_in(wind);
         }
         if speed <= 0.0 {
             return of(None);

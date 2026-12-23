@@ -100,6 +100,9 @@ Obeying `PLAN.md` §16.2 ("no aerodynamic coefficient is typed in; drag, lift an
   to tabulate $(\nabla(T), A_{\text{wp}}(T), KB(T), BM_T(T), BM_L(T))$ (`192 B`). At LOD2, a distant ship floats at the
   **exact same waterline, trim and heel** (including live `kn-flood` compartment water mass!) using a single `10 ns`
   table lookup plus Band-0 long-wave heave/pitch forcing, instead of clipping `512` triangles at `240 Hz`.
+- **As built (2026-12-23, `kn_lod_systems::Built`, decision §1290):** the far tier reads both. A vehicle swept for its polar is
+  dragged by it in whatever wind meets it; a ship swept for its hull has its draft and metacentric height with the water that is in
+  her, and goes down when her deck is under or her metacentre falls to her centre of mass, in place of at a set volume.
 
 ### 2.3 Damage & wear: frozen rainflow histories and dormant `DeformCage` (`damage-wear.md`)
 

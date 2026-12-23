@@ -118,6 +118,9 @@ desync floating boats from the drawn surface. Kinetic solves this with a **two-b
   leaves by a different edge than the reach's downstream path (a player's dam or cut), the reach is **re-traced on the
   macro DEM** from that outlet and re-baked locally. The re-trace is a Phase-4 world feature; the solver supports it
   from the start.
+- **What runs onto a site from above it** (as built 2026-12-23, `kn_couple_terrain::Drainage`, decision §1197): the ground
+  within 256 m sends its rain down its steepest sides to the site's edge, late by its own time of concentration, and a river
+  or a ditch hands over its flow where it crosses.
 
 ### 2.2 Surface water and puddles (resolving `terrain.md` §10.2 Open Question 3)
 

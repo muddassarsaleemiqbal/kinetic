@@ -9,7 +9,7 @@
 
 use core::f64::consts::PI;
 
-use kn_units::{NewtonMeters, Radians};
+use kn_units::{NewtonMeters, Radians, RadiansPerSecond};
 
 use crate::line::{Driveline, Motion, Part, Plan, RIGID, RowId, RowKind, Shaft, Solved};
 
@@ -23,6 +23,9 @@ pub struct HookeJoint {
     phase: f64,
     rest: Option<f64>,
     torque: f64,
+    /// The output's rate at the last step's end, rad/s.
+    #[serde(default)]
+    rate: f64,
     /// Whether it drives: a joint broken, or pulled off its splines, turns nothing.
     parted: bool,
 }
@@ -31,7 +34,7 @@ impl HookeJoint {
     /// A joint at articulation `angle`, the input's yoke at `θ₁ = 0` where the shafts stand at the first step.
     pub fn new(line: &mut Driveline, input: Shaft, output: Shaft, angle: Radians) -> Self {
         let row = line.row((output, 1.0), Some((input, -1.0)), RowKind::friction(RIGID));
-        Self { input, output, row, angle: angle.value(), phase: 0.0, rest: None, torque: 0.0, parted: false }
+        Self { input, output, row, angle: angle.value(), phase: 0.0, rest: None, torque: 0.0, rate: 0.0, parted: false }
     }
 
     /// The same joint with its input yoke `phase` ahead of where it stands at the first step (a second joint on a
@@ -74,6 +77,12 @@ impl HookeJoint {
         NewtonMeters::new(self.torque)
     }
 
+    /// How fast its output turned at the end of the last step.
+    #[must_use]
+    pub const fn rate(&self) -> RadiansPerSecond {
+        RadiansPerSecond::new(self.rate)
+    }
+
     /// The output's angle less the input's for input angle `theta`: `atan2(cos β sin t, cos t) − t`, wrapped, `t` the
     /// yoke's angle `θ + phase`.
     fn lag(&self, theta: f64) -> f64 {
@@ -102,7 +111,8 @@ impl Part for HookeJoint {
         plan.set(self.row, RowKind::Bounded { cap: RIGID, slope: 0.0, rate });
     }
 
-    fn settle(&mut self, _motion: &Motion<'_>, solved: &Solved<'_>) {
+    fn settle(&mut self, motion: &Motion<'_>, solved: &Solved<'_>) {
+        self.rate = motion.rate(self.output);
         self.torque = solved.force(self.row);
     }
 }

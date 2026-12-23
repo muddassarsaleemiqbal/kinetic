@@ -125,7 +125,7 @@ pub struct LightHelicopter {
     medium: Medium,
 }
 
-/// NACA 0012 with Bailey's drag polar over `c_l = 5.73 α`.
+/// NACA 0012 with Bailey's drag polar over `c_l = 5.73 α`, for a small helicopter's blade at three quarters of its span: 160 m/s over 0.18 m, 2 million.
 const fn naca_0012() -> Section {
     Section {
         lift_slope: 5.73,
@@ -137,6 +137,7 @@ const fn naca_0012() -> Section {
         moment: 0.0,
         thickness: 0.12,
         aspect: 1.0e3,
+        reynolds: 2.0e6,
     }
 }
 

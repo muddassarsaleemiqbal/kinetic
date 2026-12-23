@@ -56,3 +56,12 @@ fn round_the_circle_nothing_jumps() {
     }
     assert!((top - 1.5).abs() < 0.015, "highest lift {top}");
 }
+
+/// A NACA 0012's 1.6 and 0.0058 at 6 million are 1.6 · (1 − 0.3 · 1.255) = 0.998 and 0.0058 · 18^(1/6) = 0.0094 at a third of a million; one with no number of its own is the same at any.
+#[test]
+fn it_lifts_less_and_drags_more_slowly_blown() {
+    let at_six = Section { lift_max: 1.6, lift_min: -1.6, reynolds: 6.0e6, ..Section::thin(0.005_8) };
+    let slow = at_six.at(6.0e6 / 18.0);
+    assert!((slow.lift_max - 0.997).abs() < 2e-3 && (slow.drag_min - 0.009_39).abs() < 5e-5, "{slow:?}");
+    assert!(at_six.at(6.0e6) == at_six && Section::thin(0.01).at(1e5) == Section::thin(0.01));
+}

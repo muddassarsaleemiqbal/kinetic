@@ -13,6 +13,9 @@
 //!   `20 (M − M_dd)⁴` rises past Korn's drag-divergence Mach number `M_dd = 0.87 − t/c − c_l/10` (Mason, *Analytic
 //!   models for technology integration in aircraft design*, AIAA 90-3262, 1990).
 //!
+//! - **Reynolds number** ([`Section::at`]): away from the one its numbers are for, the greatest lift goes by 0.3 of itself for a tenfold change and the least drag as its `−1/6` power, which join the NACA 0012's 1.6 and 0.0058 at 6 million (Abbott & von
+//!   Doenhoff) with some 1.0 and 0.0093 at a third of a million (Jacobs & Sherman, NACA TR-586, 1937).
+//!
 //! The section's numbers are given by whoever builds it (a catalogue of published sections is content); a thin
 //! airfoil, [`Section::thin`], is the inviscid check.
 
@@ -33,6 +36,9 @@ const REVERSED: f64 = 0.7;
 const MACH_HOLD: f64 = 0.82;
 /// Korn's technology factor for a conventional section (Mason 1990).
 const KORN: f64 = 0.87;
+/// How the greatest lift goes with the Reynolds number, of itself for a tenfold change, the power that the least drag goes by, and the numbers that either is taken between.
+const SCALES: (f64, f64) = (0.3, -1.0 / 6.0);
+const BETWEEN: (f64, f64) = (1.0e5, 2.0e7);
 /// Wave drag's coefficient past drag divergence (§2.2).
 const WAVE: f64 = 20.0;
 
@@ -57,6 +63,9 @@ pub struct Section {
     pub thickness: f64,
     /// The aspect ratio the post-stall drag sees (Viterna–Corrigan's `C_D,max`); 2D sections use a large one.
     pub aspect: f64,
+    /// The Reynolds number that these are for; zero for a section that is taken as the same at any.
+    #[serde(default)]
+    pub reynolds: f64,
 }
 
 /// A section's coefficients at one angle.
@@ -85,6 +94,23 @@ impl Section {
             moment: 0.0,
             thickness: 0.12,
             aspect: 1.0e3,
+            reynolds: 0.0,
+        }
+    }
+
+    /// It at Reynolds number `reynolds`, on its chord.
+    #[must_use]
+    pub fn at(&self, reynolds: f64) -> Self {
+        if self.reynolds <= 0.0 || reynolds.is_nan() {
+            return *self;
+        }
+        let over = det::clamp(reynolds, BETWEEN.0, BETWEEN.1) / self.reynolds;
+        let lift = det::max(1.0 + SCALES.0 * det::log10(over), 0.3);
+        Self {
+            lift_max: self.lift_max * lift,
+            lift_min: self.lift_min * lift,
+            drag_min: self.drag_min * det::pow(over, SCALES.1),
+            ..*self
         }
     }
 

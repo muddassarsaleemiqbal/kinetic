@@ -14,7 +14,7 @@ use crate::{
 
 /// A Willans-line engine with `most` N·m between two speeds (rad/s) and `friction` N·m; its flow, by hand, is
 /// `ω (τ + friction) / (0.42 × 42.8 MJ/kg)`.
-fn engine((low, high): (f64, f64), most: f64, friction: f64) -> EngineMap {
+pub(super) fn engine((low, high): (f64, f64), most: f64, friction: f64) -> EngineMap {
     let flow = |w: f64, t: f64| KilogramsPerSecond::new(w * (t + friction) / (INDICATED * LHV));
     let fuel = [flow(low, 0.0), flow(low, most), flow(high, 0.0), flow(high, most)];
     EngineMap::new(&[low, high].map(RadiansPerSecond::new), &[NewtonMeters::new(most); 2], 2, &fuel).unwrap()
@@ -22,7 +22,7 @@ fn engine((low, high): (f64, f64), most: f64, friction: f64) -> EngineMap {
 
 /// A vehicle of `mass`, wanting `speed` with these comfortable accelerations, with nothing electrical and nothing but
 /// what `against` says to hold it back.
-fn mover(
+pub(super) fn mover(
     mass: f64,
     (speed, accel, brake): (f64, f64, f64),
     against: Against,
@@ -60,7 +60,7 @@ fn mover(
 /// for a mile an hour squared, comes to 0.000 664 of its weight, 1.118e-5 of it for each m/s, and 2.54 m² of drag area
 /// a car. Its engines give 60 kN·m between them, governed at 40 to 110 rad/s in eight notches, 85 % of it at the rail,
 /// where its wheels grip 800 kN.
-fn train() -> Archetype {
+pub(super) fn train() -> Archetype {
     let notches = (0..8).map(|k| RadiansPerSecond::new(40.0 + 10.0 * f64::from(k))).collect();
     let map = engine((30.0, 110.0), 60e3, 2e3);
     let against = Against::Track { rising: 1.118e-5 };
@@ -81,7 +81,7 @@ fn parabola([a, b, c]: [f64; 3], j: f64) -> f64 {
 }
 
 /// A screw of `diameter` m whose `K_T` and `K_Q` are these parabolas, kept at a thousand places up to its thrust's end.
-fn screw(diameter: f64, thrust: [f64; 3], torque: [f64; 3]) -> Screw {
+pub(super) fn screw(diameter: f64, thrust: [f64; 3], torque: [f64; 3]) -> Screw {
     let [a, b, c] = thrust;
     let step = (-b - libm::sqrt(b * b - 4.0 * a * c)) / (2.0 * c) / 1_000.0;
     let at = |k: i32| (parabola(thrust, step * f64::from(k)), parabola(torque, step * f64::from(k)));
@@ -89,7 +89,7 @@ fn screw(diameter: f64, thrust: [f64; 3], torque: [f64; 3]) -> Screw {
 }
 
 /// A world of `kind` alone on `ring`, in `medium` kg/m³, its signals' blocks `block` m long.
-fn alone(kind: Archetype, ring: Ring, medium: f64, block: Option<f64>) -> StatWorld {
+pub(super) fn alone(kind: Archetype, ring: Ring, medium: f64, block: Option<f64>) -> StatWorld {
     let cool = Kelvin::new(288.15).unwrap();
     let mut w = StatWorld::new(flat(1), vec![vehicle(false), kind], KilogramsPerCubicMeter::new(AIR), cool);
     let route = Route {
@@ -98,6 +98,7 @@ fn alone(kind: Archetype, ring: Ring, medium: f64, block: Option<f64>) -> StatWo
         ambient: cool,
         block: block.map(Meters::new),
         soft: Vec::new(),
+        blows: Vec::new(),
     };
     assert!(w.lay(route, 7..9), "lanes 7 and 8 were free");
     w

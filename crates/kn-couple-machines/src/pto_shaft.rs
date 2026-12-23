@@ -18,13 +18,15 @@
 //!   pulls its implement by hundreds of kilograms as the hitch works.
 //!
 //! **It breaks** where its torque passes what its tube carries, or where a joint is bent past where its yokes strike each
-//! other. Its weight, and the wear of a joint run past its continuous angle, are left out.
+//! other. **It wears** at its crosses' needles, the faster the more it is bent and the harder it is worked, and many times as
+//! fast with its boots torn ([`WornJoint`]); with them gone it breaks. Its weight is left out.
 
 use kn_drivetrain::shaft::HookeJoint;
 use kn_drivetrain::{Driveline, Handle, Shaft};
-use kn_math::DVec3;
+use kn_math::{DVec3, det};
 use kn_physics::{BodyId, ExternalKind, ExternalRowId, JointError, RowSide, World};
-use kn_units::{Meters, NewtonMeters, Newtons, Radians};
+use kn_units::{Meters, NewtonMeters, Newtons, Radians, Seconds};
+use kn_wear::{JointRating, WornJoint};
 
 /// One end of the shaft: the joint's centre and the axis of the shaft it stands on, in its body's own frame, the axis
 /// pointing along the drive (out of the tractor, into the implement).
@@ -53,6 +55,8 @@ pub struct PtoShaftSpec {
     pub strength: NewtonMeters,
     /// The angle at which a joint's yokes strike each other.
     pub most: Radians,
+    /// What its joints' bearings are rated at.
+    pub rating: JointRating,
 }
 
 /// What has become of a drive shaft.
@@ -79,7 +83,16 @@ pub struct PtoShaft {
     angles: [f64; 2],
     torque: f64,
     thrust: f64,
+    /// Its joints' bearings.
+    worn: [WornJoint; 2],
+    /// How fast it turns, rad/s, and the mean of its torque's power 10/3 over its last [`SMOOTHS`], as its needles count it.
+    rate: f64,
+    works: f64,
 }
+
+/// The power of the torque that wears needles, and how long a shaft's work is averaged over, s.
+const WEARS: f64 = 10.0 / 3.0;
+const SMOOTHS: f64 = 10.0;
 
 /// The shaft as the bodies hold it: its length, its direction, its ends in the world and its joints' axes there.
 struct Held {
@@ -121,6 +134,9 @@ impl PtoShaft {
             angles: [0.0; 2],
             torque: 0.0,
             thrust: 0.0,
+            worn: [WornJoint::new(spec.rating); 2],
+            rate: 0.0,
+            works: 0.0,
         };
         shaft.bend(line, &held);
         Ok(shaft)
@@ -200,6 +216,41 @@ impl PtoShaft {
         if self.torque.abs() > self.spec.strength.value() {
             self.fail(line);
         }
+        self.rate = line.get(self.joints[0]).map_or(0.0, |j| j.rate().value());
+        let dt = world.settings().step;
+        self.works += (det::pow(self.torque.abs(), WEARS) - self.works) * (dt.value() / SMOOTHS);
+        self.wear(NewtonMeters::new(self.torque), dt);
+        if self.worn.iter().any(WornJoint::gone) && self.state != PtoState::Broken {
+            self.fail(line);
+        }
+    }
+
+    /// Wears its joints for `dt` as it now turns, under `torque`.
+    fn wear(&mut self, torque: NewtonMeters, dt: Seconds) {
+        for (worn, angle) in self.worn.iter_mut().zip(self.angles) {
+            worn.turn(torque, Radians::new(angle), self.rate, dt);
+        }
+    }
+
+    /// Works it on for `hours` as it has worked in the last ten seconds, all at once, for its joints' sake; it breaks at the next step if that was the end of one.
+    pub fn toil(&mut self, hours: f64) {
+        let torque = NewtonMeters::new(det::pow(self.works, 1.0 / WEARS));
+        for _ in 0..100 {
+            self.wear(torque, Seconds::new(36.0 * hours));
+        }
+    }
+
+    /// Tears its joints' boots.
+    pub fn tear(&mut self) {
+        for worn in &mut self.worn {
+            worn.torn = true;
+        }
+    }
+
+    /// Its two joints' bearings.
+    #[must_use]
+    pub const fn worn(&self) -> &[WornJoint; 2] {
+        &self.worn
     }
 
     /// Breaks it.
@@ -225,6 +276,7 @@ impl PtoShaft {
     pub fn renew(&mut self) -> bool {
         if self.state == PtoState::Broken {
             (self.state, self.torque) = (PtoState::Apart, 0.0);
+            self.worn = [WornJoint::new(self.spec.rating); 2];
         }
         self.put_on()
     }

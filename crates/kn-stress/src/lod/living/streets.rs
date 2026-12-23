@@ -1,7 +1,7 @@
 //! The living town's streets: straight one-way carriageways across its 4 km, east and west on the ground, north and south
 //! over bridges at every crossing, each a statistical route whose traffic leaves at one edge and comes in at the other.
 
-use kn_lod_systems::{Archetype, Breach, Puff, Ring, Rubbed, StatAgent, StatWorld, Stranded};
+use kn_lod_systems::{Archetype, Blows, Breach, Puff, Ring, Rubbed, StatAgent, StatWorld, Stranded};
 use kn_units::{Kelvin, Kilograms, KilogramsPerCubicMeter, Meters, MetersPerSecond, Radians, Seconds};
 
 use crate::lod::Hills;
@@ -114,6 +114,16 @@ impl Street {
         let (s, left) = (at.value(), LANE * (f64::from(lane) + 0.5));
         let (x, y) = self.way;
         [self.from.0 + x * s - y * left, self.from.1 + y * s + x * left, self.road.0.height(at).value()]
+    }
+
+    /// Blows `wind`, east and north, m/s, over it.
+    pub(super) fn blow(&mut self, (east, north): (f64, f64)) {
+        let (x, y) = self.way;
+        // Its right-hand side is a quarter turn clockwise from its way.
+        let wind = [east * x + north * y, east * y - north * x].map(MetersPerSecond::new);
+        let along = 0.0..self.road.0.length().value();
+        let blows = Blows { along, wind, current: [MetersPerSecond::new(0.0); 2] };
+        self.traffic.blow(0, vec![blows]);
     }
 
     /// Its middle `share` of the way along it, east and north, m.

@@ -152,3 +152,15 @@ fn aero_02_the_sloping_tail() {
     assert!((steep.1 - 0.28).abs() < 0.04, "{steep:?}");
     assert!(most.0 > 0.28 && gone.0 < 0.225 && gentle.0 < 0.195, "{drags:?}");
 }
+
+/// By hand from EN 1991-1-4's figure 7.28: a pole at a Reynolds number of 4e5 and a thousandth rough drags with `1.2 − 0.36 / 0.841` = 0.772, a smooth one with 0.35; both with 1.17 at 1e5. A 5 m plate with a millimetre of grain at 1e7 rubs with `(1.89 + 1.62 · 3.70)^−2.5` = 5.73e-3, twice a
+/// smooth one's 2.9e-3, and grain that lies in its sublayer does nothing.
+#[test]
+fn roughness_drags() {
+    let pole = |re: f64, rough: f64| super::Cylinder::rough_drag(re, rough);
+    assert!((pole(4e5, 1e-3) - 0.772).abs() < 1e-3 && (pole(4e5, 0.0) - 0.35).abs() < 1e-12, "{}", pole(4e5, 1e-3));
+    assert!((pole(1e5, 1e-3) - 1.17).abs() < 1e-9 && pole(1e5, 0.0) == pole(1e5, 1e-3));
+    let plate = |rough: f64| super::rough_friction(1e7, rough);
+    assert!((plate(2e-4) / 5.733e-3 - 1.0).abs() < 0.01, "{}", plate(2e-4));
+    assert!((plate(0.0) / 2.83e-3 - 1.0).abs() < 0.03 && plate(5e-6) == plate(0.0), "{}", plate(0.0));
+}

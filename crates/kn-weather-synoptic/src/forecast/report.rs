@@ -8,6 +8,7 @@ use crate::climate::{Calendar, DAY};
 use crate::grid::Sample;
 use crate::moisture::condensation;
 use crate::phase::PrecipKind;
+use crate::tower::towers;
 
 /// Knots in one m/s, and feet in one metre.
 const KNOTS: f64 = 1.943_844;
@@ -100,6 +101,12 @@ pub fn cloud(weather: &Sample) -> String {
             _ => "OVC",
         };
         groups.push(format!("{amount}{:03.0}", (base.value() * FEET / 100.0).floor()));
+    }
+    // Towers are told of by themselves: thunderclouds, or towering cumulus.
+    if let Some(t) = towers(weather, base).filter(|t| t.top.value() > 4_000.0) {
+        let amount = if t.cover * 8.0 < 3.0 { "FEW" } else { "SCT" };
+        let kind = if t.top.value() > 6_000.0 { "CB" } else { "TCU" };
+        groups.push(format!("{amount}{:03.0}{kind}", (base.value() * FEET / 100.0).floor()));
     }
     if groups.is_empty() { "NSC".to_owned() } else { groups.join(" ") }
 }

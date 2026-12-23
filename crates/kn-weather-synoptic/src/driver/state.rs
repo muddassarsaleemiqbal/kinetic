@@ -179,7 +179,9 @@ impl SynopticDriver {
             for value in [s.east.value(), s.north.value(), s.born.value(), s.life.value(), s.peak.value()] {
                 hash.add(value.to_bits());
             }
-            for value in [s.radius.value(), s.speed_east.value(), s.speed_north.value()] {
+            for value in
+                [s.radius.value(), s.speed_east.value(), s.speed_north.value(), s.sways.0.value(), s.sways.1.value()]
+            {
                 hash.add(value.to_bits());
             }
         }

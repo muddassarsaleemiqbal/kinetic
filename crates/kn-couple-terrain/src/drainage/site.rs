@@ -3,9 +3,10 @@
 use kn_terrain::{Terrain, Weather};
 use kn_terrain_soil::{SoilKind, TICK};
 use kn_terrain_world::{CELL, CellPos, PATCH_CELLS, PatchKey};
-use kn_units::{Meters, Seconds};
+use kn_units::{CubicMetersPerSecond, Meters, Seconds, SquareMeters};
 use kn_water_surface::runoff::{Erodible, FILM, Ground, KINDS, Left, Moved, OPEN, Runoff, RunoffSaved, Top};
 
+use super::above::Above;
 use super::soils::{every, stands};
 
 /// The site's side, patches: 52 m, the design's 50 m round what is worked, in whole patches.
@@ -14,6 +15,7 @@ const SIDE: i64 = 13;
 const STRAYS: i64 = 2;
 /// Physics steps between two of the water's ticks: 240 Hz to 30 Hz.
 pub(super) const EVERY: u64 = 8;
+const BETWEEN: f64 = 1.0 / 30.0;
 /// Bare ground's roughness, s/m^(1/3): the top of Chow's 0.020 to 0.040 for ground worked and without a crop (*Open-Channel
 /// Hydraulics*, 1959, Table 5-6 D-2b), which gives a rill the shear Elliot et al. measured in WEPP's (RO-5).
 const ROUGH: f64 = 0.04;
@@ -28,6 +30,9 @@ pub struct Drainage {
     steps: u64,
     run: Runoff,
     kinds: [Erodible; KINDS],
+    /// The land that drains onto it, once it has been looked at, and the water that has come from there, nm on one cell.
+    above: Option<Above>,
+    came: u64,
 }
 
 /// A drainage's state, for a save. The water standing on the ground is the terrain's to keep.
@@ -36,6 +41,10 @@ pub struct DrainageSaved {
     corner: [i64; 2],
     steps: u64,
     run: RunoffSaved,
+    #[serde(default)]
+    above: Option<Above>,
+    #[serde(default)]
+    came: u64,
 }
 
 impl Drainage {
@@ -44,13 +53,39 @@ impl Drainage {
     pub fn new(x: Meters, z: Meters) -> Self {
         let side = usize::try_from(SIDE * PATCH_CELLS).unwrap_or(0);
         let run = Runoff::new([side; 2], CELL.value(), TICK.value(), OPEN);
-        Self { corner: corner(middle(x, z)), steps: 0, run, kinds: every() }
+        Self { corner: corner(middle(x, z)), steps: 0, run, kinds: every(), above: None, came: 0 }
     }
 
     /// What has run off the site over its edges.
     #[must_use]
     pub const fn left(&self) -> &Left {
         self.run.left()
+    }
+
+    /// The water that has run onto the site from the land above it, nm on one cell.
+    #[must_use]
+    pub const fn came(&self) -> u64 {
+        self.came
+    }
+
+    /// How much land outside the site drains onto it: none until its first step.
+    #[must_use]
+    pub fn drains(&self) -> SquareMeters {
+        SquareMeters::new(self.above.as_ref().map_or(0.0, Above::area))
+    }
+
+    /// Has a river or a ditch bring `flow` onto the site at `cell`'s patch from now on, whatever its flow at the time is; none stops it.
+    pub fn stream(&mut self, terrain: &Terrain, cell: CellPos, flow: CubicMetersPerSecond) {
+        let corner = self.corner;
+        let above = self.above.get_or_insert_with(|| Above::round(terrain, corner, SIDE, &Above::default()));
+        above.stream(PatchKey::of(cell).origin(), flow.value());
+    }
+
+    /// Takes on over the site's edge what the land above sheds under `weather` in `dt`, s.
+    fn run_on(&mut self, terrain: &mut Terrain, weather: &Weather, dt: f64) {
+        let corner = self.corner;
+        let above = self.above.get_or_insert_with(|| Above::round(terrain, corner, SIDE, &Above::default()));
+        self.came += above.comes(terrain, weather, dt);
     }
 
     /// The soil hanging in the site's water, ticks by kind in the ledger's order.
@@ -83,6 +118,7 @@ impl Drainage {
         self.settle(terrain, &behind);
         self.run = run;
         self.corner = [px, pz];
+        self.above = self.above.as_ref().map(|above| Above::round(terrain, [px, pz], SIDE, above));
         // What stands on the ground it came over is not rain that fell just now.
         let _ = self.read(terrain);
         self.run.found();
@@ -95,6 +131,7 @@ impl Drainage {
         if !self.steps.is_multiple_of(EVERY) {
             return false;
         }
+        self.run_on(terrain, weather, BETWEEN);
         let wet = self.read(terrain);
         if self.steps == EVERY || !wet.iter().any(|&w| w) {
             self.run.found();
@@ -118,6 +155,7 @@ impl Drainage {
         let mut left = dt.value();
         while left > 0.0 {
             terrain.wait(weather, Seconds::new(left.min(MINUTE)));
+            self.run_on(terrain, weather, left.min(MINUTE));
             left -= MINUTE;
             if self.read(terrain).iter().any(|&w| w) {
                 let ground = terrain.world();
@@ -132,7 +170,8 @@ impl Drainage {
     /// Its state.
     #[must_use]
     pub fn save(&self) -> DrainageSaved {
-        DrainageSaved { corner: self.corner, steps: self.steps, run: self.run.save() }
+        let above = self.above.clone();
+        DrainageSaved { corner: self.corner, steps: self.steps, run: self.run.save(), above, came: self.came }
     }
 
     /// The drainage [`Self::save`] kept; `None` for a save that is not one's.
@@ -140,7 +179,14 @@ impl Drainage {
     pub fn restore(saved: &DrainageSaved) -> Option<Self> {
         let run = Runoff::restore(&saved.run)?;
         let side = usize::try_from(SIDE * PATCH_CELLS).ok()?;
-        (run.size() == [side; 2]).then(|| Self { corner: saved.corner, steps: saved.steps, run, kinds: every() })
+        (run.size() == [side; 2]).then(|| Self {
+            corner: saved.corner,
+            steps: saved.steps,
+            run,
+            kinds: every(),
+            above: saved.above.clone(),
+            came: saved.came,
+        })
     }
 
     /// The site's patches, row by row.

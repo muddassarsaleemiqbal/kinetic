@@ -6,12 +6,13 @@
 
 use std::time::Instant;
 
+use kn_atmo::wind::ShelterBox;
 use kn_atmo::{Air, Cloud, SurfaceWeather};
 use kn_couple_weather::drift::{Blow, EVERY, drift};
 use kn_couple_weather::{Feed, Gusts, Lie, River, air_weather, cup_wind, ground_weather, outdoors};
-use kn_math::DVec3;
+use kn_math::{DQuat, DVec3};
 use kn_person::physio::thermal::Surroundings;
-use kn_physics::BodyId;
+use kn_physics::{BodyDesc, BodyId, Material, Pose, Shape};
 use kn_units::{Meters, MetersPerSecond, Seconds};
 use kn_weather::{Burst, WeatherWorld};
 use kn_weather_lightning::{LightningStrikeEvent, Point, Source, Target, TargetKind, strike};
@@ -75,6 +76,8 @@ pub struct Grounded {
     gusts: Gusts,
     rain_at: (Meters, Meters),
     cabs: Option<Cabs>,
+    /// The buildings on it that its vehicles pass, over its own ground.
+    buildings: Vec<ShelterBox>,
 }
 
 impl Grounded {
@@ -83,7 +86,7 @@ impl Grounded {
     #[must_use]
     pub fn new(site: Site, corner: (Meters, Meters), rain_at: (Meters, Meters)) -> Self {
         let feed = Feed::new(corner.0, corner.1, kn_weather_surface::Road::default());
-        Self { site, feed, gusts: Gusts::new(BLOWS, corner.0, corner.1), rain_at, cabs: None }
+        Self { site, feed, gusts: Gusts::new(BLOWS, corner.0, corner.1), rain_at, cabs: None, buildings: Vec::new() }
     }
 
     /// The same, the wind on `vehicles`' panels, each its body and its outline, m, and `drivers` drivers working their own
@@ -91,6 +94,18 @@ impl Grounded {
     #[must_use]
     pub fn with_vehicles(self, vehicles: &[(BodyId, DVec3)], drivers: usize) -> Self {
         Self { cabs: Some(Cabs::new(vehicles, drivers)), ..self }
+    }
+
+    /// The same with these buildings on it, that take the wind off what stands or drives behind them and that nothing drives through.
+    #[must_use]
+    pub fn built(mut self, buildings: Vec<ShelterBox>) -> Self {
+        for b in &buildings {
+            let size = DVec3::new(2.0 * b.half_length.value(), b.height.value(), 2.0 * b.half_width.value());
+            let place = Pose::new(b.base + DVec3::Y * (0.5 * size.y), DQuat::from_rotation_y(-b.yaw));
+            let _ = self.site.world.add_body(&BodyDesc::fixed(Shape::cuboid(size), Material::CONCRETE, place));
+        }
+        self.buildings = buildings;
+        self
     }
 }
 
@@ -132,7 +147,10 @@ impl Grounded {
         let Some(cabs) = &mut self.cabs else { return (0.0, 0.0) };
         let started = Instant::now();
         let ground = ground_at(weather, self.rain_at);
-        let mut air = still_air();
+        // The air's heights are over the sea, the buildings' over their own ground.
+        let raised = |b: &ShelterBox| ShelterBox { base: b.base + DVec3::Y * ground.value(), ..*b };
+        let shelters: Vec<ShelterBox> = self.buildings.iter().map(raised).collect();
+        let mut air = Air { shelters: &shelters, ..still_air() };
         if let Some(sample) = weather.weather(self.rain_at.0, self.rain_at.1) {
             air_weather(&sample, ground).apply(&mut air);
         }

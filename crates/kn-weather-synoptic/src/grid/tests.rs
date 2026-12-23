@@ -23,6 +23,7 @@ fn wind_turns_round_a_low() {
         radius: Meters::new(150_000.0),
         speed_east: MetersPerSecond::new(10.0),
         speed_north: MetersPerSecond::new(0.0),
+        sways: Default::default(),
     };
     let driver = SynopticDriver::with_systems(Settings::default(), vec![system]);
     let east =

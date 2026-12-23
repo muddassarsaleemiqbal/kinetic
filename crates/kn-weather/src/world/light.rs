@@ -11,7 +11,13 @@ use kn_weather_radiation::moist::vapour;
 use kn_weather_radiation::sky::{clear_emissivity, cloud_share, emissivity, longwave};
 use kn_weather_radiation::{CloudLayer, Irradiance, Moon, Place, Sun};
 use kn_weather_synoptic::climate::DAY;
+use kn_weather_synoptic::tower::{Towers, towers};
 use kn_weather_synoptic::{Calendar, Sample};
+
+/// The low deck's top, m over the ground (`weather-synoptic.md` §3.2), the lowest its base is, and the least it is thick.
+pub(super) const LOW_TOP: f64 = 2_000.0;
+const LOWEST: f64 = 150.0;
+const THINNEST: f64 = 300.0;
 
 /// A deck's water path when it covers the whole sky, kg/m²: the middle of each deck's range in
 /// `weather-synoptic.md` §3.2 (low 50 to 800, middle 30 to 350, high 5 to 60 g/m²).
@@ -48,6 +54,13 @@ pub(super) fn decks(weather: &Sample) -> [CloudLayer; 3] {
     [layer(0), layer(1), layer(2)]
 }
 
+/// The towers in `weather`'s low deck, and the height over the ground its base is at: no lower than 150 m, nor less than 300 m under the deck's top.
+pub(super) fn towering(weather: &Sample) -> (Meters, Option<Towers>) {
+    let lifts = kn_weather_synoptic::moisture::condensation(weather.temperature, weather.humidity);
+    let base = Meters::new(lifts.height.value().clamp(LOWEST, LOW_TOP - THINNEST));
+    (base, towers(weather, base))
+}
+
 /// The light at `time` over a place at `latitude`, `longitude` and `height`, under `weather`.
 #[must_use]
 pub fn light(
@@ -67,7 +80,10 @@ pub fn light(
     let haze = haze_of(calendar.season(time));
     let hazy = linke(weather.pressure, weather.temperature, weather.humidity, haze);
     let clear = clear_sky(sun.zenith, mass, height, hazy, extraterrestrial(sun.day_of_year()));
-    let sunlight = through(clear, sun.zenith, &layers);
+    // The towers over the low deck stand in the sun's way as well.
+    let tower = towering(weather).1.map(|t| CloudLayer { cover: t.cover, water: t.water });
+    let all: Vec<CloudLayer> = layers.into_iter().chain(tower).collect();
+    let sunlight = through(clear, sun.zenith, &all);
     let unit = Irradiance {
         global: WattsPerSquareMeter::new(1.0),
         direct: WattsPerSquareMeter::new(1.0),

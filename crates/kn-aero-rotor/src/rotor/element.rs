@@ -31,6 +31,9 @@ pub(super) struct Air<'a> {
     pub wind: f64,
 }
 
+/// The air's viscosity, Pa·s: a warm day's and a cold day's are within a tenth of it.
+const VISCOSITY: f64 = 1.789_4e-5;
+
 /// One blade's loads.
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct Loads {
@@ -98,6 +101,7 @@ impl Air<'_> {
             }
             let speed = det::sqrt(speed2);
             let alpha = blade.pitch(Radians::new(pitch), r) - det::atan2(up, ut);
+            let section = section.at(self.density * speed * blade.chord.value() / VISCOSITY);
             let coefficients = section.coefficients(Radians::new(alpha), speed / self.sound);
             let q = 0.5 * self.density * speed * blade.chord.value() * radius * weight;
             let damping = FRAC_PI_8 * blade.chord.value() * turning / speed;

@@ -204,6 +204,11 @@ pub(crate) fn lines(lab: &Lab) -> Vec<(String, Tone)> {
     out.push((format!("controllers {control:.3}, bodies' step {physics:.3}, crowd {crowd:.3} ms"), Tone::Plain));
     out.push((people(site), Tone::Plain));
     out.extend(door(site));
+    if site.gale().on() {
+        let (wind, push) = site.gale().blows();
+        let line = format!("the blower: {:.1} m/s in their faces, {:.0} N on the first", wind.value(), push.value());
+        out.push((line, Tone::Plain));
+    }
     if !site.people().crowd().is_empty() {
         let [f, r, k, s] = site.people().crowd().counts();
         let seam = site.near().seam();
@@ -228,7 +233,7 @@ pub(crate) fn lines(lab: &Lab) -> Vec<(String, Tone)> {
     }
     out.truncate(LINES - 1);
     out.push((
-        "keys: 1-7 bench, R reset, P push, B block on the head, L lightning, arrows steer, U belt, I wet rungs, K supply off, or bench 3's door locked, Tab scene, [ ] scale, H hash, V eyes, O overlay, \
+        "keys: 1-7 bench, R reset, P push, B block on the head, L lightning, N wind blower, arrows steer, U belt, I wet rungs, K supply off, or bench 3's door locked, Tab scene, [ ] scale, H hash, V eyes, O overlay, \
          F3 panel"
             .to_owned(),
         Tone::Plain,

@@ -5,7 +5,8 @@
 //! equilibrium ([`kn_hydro::planing::equilibrium`]) puts it, which the test holds. The same boat on a pair of surface-piercing foils
 //! ([`Runabout::on_foils`], `kn_couple_air_water::Hydrofoil`) climbs out of the water on them as the carriage draws it faster.
 
-use kn_couple_air_water::{Flown, HullBody, Hydrofoil, Swell};
+use kn_couple_air_water::{Flown, Hold, HullBody, Hydrofoil, Plating, PlatingSpec, Swell};
+use kn_flood::{Compartment, Flooding};
 use kn_hydro::{Equilibrium, Foil, Planing, Sheet, Slamming};
 use kn_math::{DQuat, DVec3, det};
 use kn_physics::{BodyDesc, MassProperties, Material, Pose, Shape, World};
@@ -30,6 +31,9 @@ const RUN: (f64, f64) = (15.0, 5.0);
 /// The head waves' height, m, and length, m.
 const WAVES: (f64, f64) = (0.4, 30.0);
 
+/// Its bottom's aluminium plates' thickness and its frames' spacing, m.
+const PLATED: (f64, f64) = (0.006, 0.20);
+
 /// Its foils: each V's middle and its port tip from the centre of mass, m, its chord, m, and its incidence, rad; and their thickness over their
 /// chord. Forward they carry two thirds of it.
 const FOILS: [(DVec3, DVec3, f64, f64); 2] = [
@@ -46,6 +50,11 @@ pub struct Runabout {
     scene: Scene,
     hull: Option<HullBody>,
     slamming: Slamming,
+    /// Its bottom's plating, and its bilge once that has cracked.
+    plating: Option<Plating>,
+    hold: Option<Hold>,
+    /// The most its plates' welds have been stressed, Pa.
+    stressed: f64,
     clock: u64,
     /// Whether the tank makes head waves.
     pub waves: bool,
@@ -107,10 +116,16 @@ impl Runabout {
         let place = Pose::new(DVec3::Y * (-line * det::sin(trim) - stern.y), turn);
         let hull = afloat(scene.world_mut(), place, RUN.0);
         let speed = [RUN.0; 2];
+        let plating = hull
+            .as_ref()
+            .map(|h| Plating::new(PlatingSpec::aluminium(Meters::new(PLATED.0), Meters::new(PLATED.1)), &h.shell));
         Self {
             scene,
             hull,
             slamming: Slamming::default(),
+            plating,
+            hold: None,
+            stressed: 0.0,
             clock: 0,
             waves: false,
             slam: 0.0,
@@ -134,14 +149,39 @@ impl Runabout {
         out
     }
 
-    /// Starts or stops the tank's head waves; on foils, has the carriage go to its next speed.
+    /// Starts the tank's head waves; then runs on in them, all at once, until the first plate of its bottom cracks, and slows to a stop with its slits in the water; then a new boat on calm water. On
+    /// foils, has the carriage go to its next speed.
     pub fn act(&mut self) {
         if self.foils.is_empty() {
-            self.waves = !self.waves;
+            self.runs_on();
         } else {
             let next = SPEEDS.into_iter().find(|s| *s > self.speed[1] + 0.1);
             self.speed[1] = next.unwrap_or(SPEEDS[0]);
         }
+    }
+
+    fn runs_on(&mut self) {
+        let lasts = self.plating.as_ref().and_then(Plating::lasts);
+        match (lasts, &self.hold, &mut self.plating, &self.hull) {
+            (_, Some(_), ..) => *self = Self::new(),
+            (Some(long), None, Some(plating), Some(hull)) if self.waves => {
+                plating.go_on(long * 1.001);
+                let room = Compartment::new(hull.shell.clone(), CubicMeters::new(0.0));
+                self.hold = Some(Hold::new(Flooding::new(vec![room], plating.slits(&hull.shell))));
+                self.speed[1] = 0.0;
+            }
+            _ => self.waves = !self.waves,
+        }
+    }
+
+    /// Its plating: the most its welds were stressed, Pa, how long it lasts in such a sea, h, its most tired weld's Miner sum, how many have cracked, and
+    /// the water in it, kg. Nothing until it has slammed.
+    #[must_use]
+    pub fn plated(&self) -> Option<(f64, f64, f64, usize, f64)> {
+        let plating = self.plating.as_ref()?;
+        let (tired, cracked) = plating.tired();
+        let water = self.hold.as_ref().map_or(0.0, |h| h.flooding.water().value() * SEA);
+        Some((self.stressed, plating.lasts()?.value() / 3_600.0, tired, cracked, water))
     }
 
     /// The water's height at `x`, m, now.
@@ -182,6 +222,13 @@ impl Runabout {
         let density = KilogramsPerCubicMeter::new(SEA);
         let past = v - felt.orbit;
         let hits = self.slamming.step(&hull.shell, placed, (past, w), (density, &surface), MetersPerSecond::new(0.5));
+        if let Some(plating) = &mut self.plating {
+            self.stressed = det::max(self.stressed, plating.slam(&hits, world.settings().step).value());
+        }
+        if let Some(hold) = &mut self.hold {
+            // The sea by the boat's middle: its waves are longer than it is by far.
+            let _ = hold.load(world, hull.body, (density, surface(pose.position)), world.settings().step);
+        }
         let hardest = hits.iter().map(|h| h.pressure.value()).fold(0.0, f64::max);
         // The gauge falls away over about a second.
         self.slam = det::max(self.slam * det::exp(-1.0 / f64::from(STEPS)), hardest);
@@ -408,5 +455,17 @@ mod tests {
         }
         println!("hardest {hardest}");
         assert!(hardest > 50_000.0 && hardest < 500_000.0, "{hardest} Pa");
+        // Every wave stresses its bottom's welds; run on so, a plate cracks where its bow slams, clear of the water while it planes, and the sea comes in by its slit once it has stopped.
+        let (stress, hours, ..) = boat.plated().unwrap();
+        println!("{:.1} MPa, {hours:.0} h", stress / 1e6);
+        assert!((10.0e6..200.0e6).contains(&stress) && (1.0..3_000.0).contains(&hours), "{stress} {hours}");
+        boat.act();
+        for _ in 0..60 * 40 {
+            boat.frame();
+        }
+        println!("{:?}", boat.running());
+        let (.., cracked, water) = boat.plated().unwrap();
+        println!("{cracked} cracked, {water:.1} kg in it");
+        assert!(cracked >= 1 && water > 1.0, "{cracked} {water}");
     }
 }

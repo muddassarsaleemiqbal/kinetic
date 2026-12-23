@@ -9,7 +9,7 @@ use kn_math::{DQuat, DVec3};
 use kn_person::balance::fall::State;
 use kn_person::body::skeleton::Side;
 use kn_person::body::{Build, Layout, Segment};
-use kn_person::interact::carry::foot_load;
+use kn_person::interact::carry::{Carry, foot_load};
 use kn_person::interact::reach::Grip;
 use kn_physics::{BodyDesc, BodyId, MassProperties, Material, Pose, Shape, World};
 use kn_units::{CubicMeters, KilogramMetersSquared, Kilograms, MetersPerSecond, Radians};
@@ -67,6 +67,8 @@ pub struct Walker {
     group: u32,
     phase: Phase,
     carried: Option<Carried>,
+    /// What the crate weighs, on a carrying lane.
+    pub load: Kilograms,
     standing: f64,
     /// The laps walked to the end of the run.
     pub laps: u32,
@@ -86,6 +88,15 @@ impl Walker {
     ///
     /// A body the world refuses.
     pub fn new(world: &mut World, lane: Lane, group: u32, wait: u32) -> Result<Self, SiteError> {
+        Self::laden(world, lane, (group, wait), Kilograms::new(CRATE))
+    }
+
+    /// The same, whose crate on a carrying lane weighs `load`: they walk as fast as that lets them (`kn_person::interact::carry`).
+    ///
+    /// # Errors
+    ///
+    /// A body the world refuses.
+    pub fn laden(world: &mut World, lane: Lane, (group, wait): (u32, u32), load: Kilograms) -> Result<Self, SiteError> {
         let ground = lane.height_at(lane.start);
         let at = Pose::at(DVec3::new(lane.start, ground, lane.z));
         let layout = Layout::standing(Build::REFERENCE);
@@ -97,6 +108,7 @@ impl Walker {
             group,
             phase: Phase::Waiting(WAIT + wait),
             carried: None,
+            load,
             standing: pelvis.y - ground,
             laps: 0,
             falls: 0,
@@ -123,7 +135,7 @@ impl Walker {
         let grips = self.grips(world).ok_or(SiteError)?;
         let centre = grips.iter().fold(DVec3::ZERO, |s, (_, g)| s + 0.5 * g.point);
         let material = Material { friction: 0.6, ..Material::WOOD };
-        let m = CRATE;
+        let m = self.load.value();
         let i = |a: f64, b: f64| KilogramMetersSquared::new(m * (a * a + b * b) / 12.0);
         let s = CRATE_SIZE;
         let mass = MassProperties {
@@ -156,7 +168,7 @@ impl Walker {
     /// The speed walked now, m/s (zero standing or down).
     #[must_use]
     pub fn speed(&self) -> f64 {
-        if self.is_walking() { self.lane.kind.speed() } else { 0.0 }
+        if self.is_walking() { self.pace().value() } else { 0.0 }
     }
 
     /// How deep the boots sink in the lane's soil under the whole weight, m (none on hard ground).
@@ -191,13 +203,19 @@ impl Walker {
         })
     }
 
+    /// How fast they walk, m/s: as their lane lets them, and their load.
+    fn pace(&self) -> MetersPerSecond {
+        let own = MetersPerSecond::new(self.lane.kind.speed());
+        if self.lane.kind == LaneKind::Carrying { Carry::of(self.load).speed(own) } else { own }
+    }
+
     /// Sets the drives for the next step of the world.
     pub fn control(&mut self, world: &mut World) {
         let mut posture: Posture = match self.phase {
             Phase::Waiting(_) | Phase::Fallen(_) => self.person.balance_posture(world, DVec3::X),
             Phase::Climbing(_) => self.climbing_posture(world),
             Phase::Walking(_) => {
-                let speed = MetersPerSecond::new(self.lane.kind.speed());
+                let speed = self.pace();
                 self.person.walking_posture(world, DVec3::X, speed, &self.lane)
             }
             Phase::Stopping(_) => self.person.walking_posture(world, DVec3::X, MetersPerSecond::new(0.0), &self.lane),
@@ -212,7 +230,7 @@ impl Walker {
             for (side, grip) in &grips {
                 let _ = self.person.reach_posture(world, *side, grip, Radians::new(0.3), &mut posture);
             }
-            let share = 0.5 * foot_load(Kilograms::new(CRATE)).value();
+            let share = 0.5 * foot_load(self.load).value();
             posture.hands = c.grasps.map(|g| g.and_then(|g| g.load(world, share)));
         }
         self.person.hold(world, &posture);
@@ -254,7 +272,7 @@ impl Walker {
             self.phase = Phase::Fallen(0);
             return Ok(());
         }
-        let run = self.lane.run() / self.lane.kind.speed();
+        let run = self.lane.run() / self.pace().value().max(0.1);
         // In water the way takes longer than the speed asked.
         let longest = steps(run + if self.lane.water().is_some() { 40.0 } else { 8.0 });
         self.phase = match self.phase {
@@ -317,7 +335,7 @@ impl Walker {
         if let Some(c) = self.carried.take() {
             world.remove_body(c.body);
         }
-        let fresh = Self::new(world, self.lane, self.group, 0)?;
+        let fresh = Self::laden(world, self.lane, (self.group, 0), self.load)?;
         *self = Self { laps: self.laps, falls: self.falls, ..fresh };
         Ok(())
     }

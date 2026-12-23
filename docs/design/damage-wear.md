@@ -122,7 +122,7 @@ therefore runs four deterministic cadences driven strictly by integer `step_inde
   resistance growth and thermal runaway ignition into `kn-fire`.
 - **Air & water (`air-water*.md`):** `kn-impact` torn-panel hole area $A_{\text{hole}}$ opens real watertight breaches
   in `kn-flood` (`air-water-hydro.md`) and vent holes in `kn-aero-surface`; wave slamming impulses feed hull-plate
-  fatigue and denting; `kn-water-surface` seawater immersion and `kn-weather` salt/humidity drive `kn-corrosion` C4/C5.
+  fatigue (`kn_couple_air_water::Plating`, `decisions.md` §1194) and denting; `kn-water-surface` seawater immersion and `kn-weather` salt/humidity drive `kn-corrosion` C4/C5.
 
 ### 3.4 Renderer seam (`PLAN.md` §14.4a, §21)
 

@@ -69,7 +69,7 @@ pub struct Parts {
     pub propeller: RotorMount,
 }
 
-/// A light single's section, NACA 2412-like: `a₀` 6.0, zero lift at −2°, stall at 1.6 and −1.2.
+/// A light single's section, NACA 2412-like at a Reynolds number of 3.1 million (NACA TR-824): `a₀` 6.0, zero lift at −2°, stall at 1.6 and −1.2.
 fn cambered() -> Section {
     Section {
         lift_slope: 6.0,
@@ -81,12 +81,21 @@ fn cambered() -> Section {
         moment: -0.05,
         thickness: 0.12,
         aspect: 7.3,
+        reynolds: 3.1e6,
     }
 }
 
-/// The tail's symmetric section, NACA 0012-like.
+/// The tail's symmetric section, NACA 0012-like at half of that, a tail's chord.
 fn symmetric() -> Section {
-    Section { zero_lift: Radians::new(0.0), lift_max: 1.3, lift_min: -1.3, moment: 0.0, aspect: 3.6, ..cambered() }
+    Section {
+        zero_lift: Radians::new(0.0),
+        lift_max: 1.3,
+        lift_min: -1.3,
+        moment: 0.0,
+        aspect: 3.6,
+        reynolds: 1.5e6,
+        ..cambered()
+    }
 }
 
 /// A rectangular wing of `(span, chord, strips)` with its strips' incidence `twist` and a flap of `ratio` on the
@@ -201,8 +210,15 @@ pub(super) fn hinges() -> [(DVec3, DVec3, DVec3); 5] {
 /// The propeller: two blades of a light single's, NACA 4412-like, twisted −0.6 rad over the radius.
 fn propeller() -> Rotor {
     let (radius, chord, count, ..) = PROPELLER;
-    let section =
-        Section { lift_slope: 5.7, zero_lift: Radians::new(-0.07), lift_max: 1.3, aspect: 1.0e3, ..cambered() };
+    // Measured at what its blades meet at three quarters of their length.
+    let section = Section {
+        lift_slope: 5.7,
+        zero_lift: Radians::new(-0.07),
+        lift_max: 1.3,
+        aspect: 1.0e3,
+        reynolds: 1.8e6,
+        ..cambered()
+    };
     let blade = Blade {
         radius: Meters::new(radius),
         chord: Meters::new(chord),

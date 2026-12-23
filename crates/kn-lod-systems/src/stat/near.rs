@@ -71,7 +71,7 @@ impl StatWorld {
             ratio: asked.ratio(),
             alternator: NewtonMeters::new(asked.shaft),
         };
-        let b = StatAgent { last: now, ..booked(&a, kind, around.ambient, &asked, h) };
+        let b = StatAgent { last: now, ..booked(&a, kind, around, &asked, h) };
         self.set(k, b, true);
         Some(drawn)
     }

@@ -136,6 +136,8 @@ fn under(p: DVec3) -> (f64, f64) {
     (p.x / SCALE, -p.z / SCALE)
 }
 
+/// The living town's winds, m/s.
+const GALES: [f64; 2] = [10.0, 20.0];
 /// The benches' keys.
 const KEYS: [(KeyCode, LodBench); 7] = [
     (KeyCode::Digit1, LodBench::Twin),
@@ -180,6 +182,7 @@ pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>, camera
     let at = under(eye);
     let bolted = keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]);
     let brings_down = keys.just_pressed(KeyCode::KeyF);
+    let blows = keys.just_pressed(KeyCode::KeyG);
     let stands = (!lab.rides).then_some(at);
     let off = (!lab.rides).then(|| eye.length());
     match &mut lab.shown {
@@ -201,6 +204,11 @@ pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>, camera
         }
         Some(Shown::Cars(two)) => two.fly(off),
         Some(Shown::Living(town)) => {
+            if blows {
+                // From the west: calm, a fresh wind, a gale, and calm again.
+                let next = GALES.iter().copied().find(|g| *g > town.wind().0).unwrap_or(0.0);
+                town.blow((next, 0.0));
+            }
             let was = town.player().map_or(at, |p| p.place);
             let velocity = (60.0 * (at.0 - was.0), 60.0 * (at.1 - was.1));
             // They see all round: the camera's own way is not asked for.

@@ -178,6 +178,7 @@ impl SprungWing {
             let across = ride.lag.follow(behind + late, travelled) - at_once;
             airs.push(air + axes.normal * (across - air.dot(axes.normal)));
         }
+        self.wing.meets(medium.viscosity);
         self.wing.solve(&airs, medium.density, medium.sound);
         let mut given = vec![Given::default(); self.panels.len()];
         for (i, ride) in self.rides.iter().enumerate() {

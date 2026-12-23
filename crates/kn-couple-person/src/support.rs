@@ -32,6 +32,9 @@ pub(crate) struct Support {
     /// What the ground's drag on the walk asks of the body's lean, as an acceleration of the support would, world
     /// ([`crate::Person::drag_underfoot`]): fed once, by the next step's reading.
     pub(crate) drag: DVec3,
+    /// The wind it leans into ([`crate::wind`]).
+    #[serde(default)]
+    pub(crate) braced: crate::wind::Braced,
     gate: Gate,
 }
 

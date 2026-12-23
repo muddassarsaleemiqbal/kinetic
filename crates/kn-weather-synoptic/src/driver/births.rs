@@ -5,7 +5,7 @@
 //! order or the threads that ask.
 
 use kn_math::{det, noise};
-use kn_units::{Meters, MetersPerSecond, Pascals, Seconds};
+use kn_units::{Meters, MetersPerSecond, Pascals, Radians, Seconds};
 
 use super::system::PressureSystem;
 use crate::climate::DAY;
@@ -91,6 +91,7 @@ pub fn born(place: &Birthplace) -> Vec<PressureSystem> {
             radius: Meters::new(radius),
             speed_east: MetersPerSecond::new(speed),
             speed_north: MetersPerSecond::new(drift),
+            sways: (MetersPerSecond::new(4.0 * draw(6)), Radians::new(core::f64::consts::TAU * draw(7))),
         });
     }
     systems

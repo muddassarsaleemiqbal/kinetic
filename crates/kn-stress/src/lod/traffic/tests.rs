@@ -159,3 +159,17 @@ fn a_far_car_wears_its_treads_as_a_near_one_does() {
     assert!((1.0..1.12).contains(&(near / far)), "{near} J a metre near, {far} far");
     assert!((0.5e-3..5e-3).contains(&(a_joule * 6e7)));
 }
+
+/// The pickup's own shape gives it an ordinary pickup's drag area ahead, `C_D A` of 1.0 to 1.5 m² (a drag coefficient of 0.4 to 0.55 on 2.6 m²), and in a wind from its bow's quarter more.
+#[test]
+fn a_pickups_shape_drags_as_pickups_do() {
+    let polar = super::polar().unwrap();
+    let area = |yaw: f64| {
+        let (s, c) = yaw.to_radians().sin_cos();
+        let air = DVec3::new(-20.0 * c, 0.0, -20.0 * s);
+        -polar.loads(air, KilogramsPerCubicMeter::new(1.225)).0.x / (0.5 * 1.225 * 400.0)
+    };
+    let all: Vec<f64> = [0.0, 10.0, 20.0, 30.0, 60.0, 90.0, 180.0].map(area).to_vec();
+    println!("{all:.3?} m²");
+    assert!((1.0..1.5).contains(&all[0]) && all[2] > all[0] && all[6] < 0.0, "{all:?}");
+}

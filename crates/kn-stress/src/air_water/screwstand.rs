@@ -10,11 +10,11 @@ use kn_hydro::{BSeries, Immersion, Loads, Pitting};
 use kn_math::{DQuat, DVec3, det};
 use kn_physics::Pose;
 use kn_units::{
-    KilogramsPerCubicMeter, Meters, MetersPerSecond, MetersPerSecondSquared, Pascals, Radians, RadiansPerSecond,
-    Seconds,
+    KilogramsPerCubicMeter, Meters, MetersPerSecond, MetersPerSecondSquared, PascalSeconds, Pascals, Radians,
+    RadiansPerSecond, Seconds,
 };
 
-use super::boat::{GRAVITY, SEA};
+use super::boat::{GRAVITY, SEA, VISCOSITY};
 use super::steering::stock_torque;
 
 /// The screw: 0.6 m across, three blades, square pitch.
@@ -219,15 +219,16 @@ fn rudder((wash, radius): (f64, f64), stream: f64, angle: f64) -> (f64, f64) {
         moment: 0.0,
         thickness: 0.15,
         aspect: span / chord,
+        reynolds: 3.0e6,
     };
-    let rudder = Wing::rectangular(Meters::new(span), Meters::new(chord), 16, section);
+    let mut rudder = Wing::rectangular(Meters::new(span), Meters::new(chord), 16, section);
+    rudder.meets(PascalSeconds::new(VISCOSITY));
     let (sin, cos) = (det::sin(angle), det::cos(angle));
     // The rudder's own axes: x with the water, y along its span, z its lift.
     let water: Vec<DVec3> = rudder
         .control_points()
         .map(|p| DVec3::new(cos, 0.0, sin) * if p.y.abs() <= radius { wash } else { stream })
         .collect();
-    let mut rudder = rudder;
     // A greater angle here turns the blade about its own y, the other way from a boat's.
     let load = rudder.solve(&water, KilogramsPerCubicMeter::new(SEA), MetersPerSecond::new(SOUND));
     (load.force.z * cos - load.force.x * sin, -stock_torque(&load, chord))

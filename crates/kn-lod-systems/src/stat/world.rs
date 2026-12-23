@@ -8,7 +8,7 @@ use kn_units::{Kelvin, KilogramsPerCubicMeter};
 
 use super::ring::count;
 use super::step::{Around, advance};
-use super::{Archetype, Ring, Route, Soft, StatAgent};
+use super::{Archetype, Blows, Ring, Route, Soft, StatAgent};
 
 /// The master clock's ticks in a statistical step (240 Hz to 10 Hz).
 const GROUPS: u64 = 24;
@@ -41,7 +41,7 @@ impl StatWorld {
     #[must_use]
     pub fn new(ring: Ring, kinds: Vec<Archetype>, air: KilogramsPerCubicMeter, ambient: Kelvin) -> Self {
         Self {
-            first: Route { ring, medium: air, ambient, block: None, soft: Vec::new() },
+            first: Route { ring, medium: air, ambient, block: None, soft: Vec::new(), blows: Vec::new() },
             others: Vec::new(),
             kinds,
             agents: Vec::new(),
@@ -77,9 +77,25 @@ impl StatWorld {
 
     /// Lays `soft` ground along the route that lane `lane` is on, in place of what was there: a field after rain, a track through sand.
     pub fn soften(&mut self, lane: u32, soft: Vec<Soft>) {
+        self.route_mut(lane).soft = soft;
+    }
+
+    /// Blows `blows` along the route that lane `lane` is on, in place of what did: the wind and the current that the weather now has there.
+    pub fn blow(&mut self, lane: u32, blows: Vec<Blows>) {
+        self.route_mut(lane).blows = blows;
+    }
+
+    fn route_mut(&mut self, lane: u32) -> &mut Route {
         let on = usize::try_from(lane).ok().and_then(|lane| self.on.get(lane)).copied().unwrap_or(0);
-        let route = on.checked_sub(1).and_then(|k| self.others.get_mut(k)).unwrap_or(&mut self.first);
-        route.soft = soft;
+        on.checked_sub(1).and_then(|k| self.others.get_mut(k)).unwrap_or(&mut self.first)
+    }
+
+    /// How vehicle `k`'s hull floats, with the water in it: its draft, and its metacentric heights. `None` for one with no hull swept, or gone down.
+    #[must_use]
+    pub fn afloat(&self, k: usize) -> Option<crate::Afloat> {
+        let a = self.agents.get(k).filter(|a| !a.stranded.gone())?;
+        let kind = self.kind(a)?;
+        kind.built.afloat(kn_units::Kilograms::new(kind.weighs(a)), self.route(a.lane).medium)
     }
 
     /// The route lane `lane` is on.

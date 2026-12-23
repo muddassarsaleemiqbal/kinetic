@@ -94,6 +94,8 @@ peaks in autumn/winter and weakens in summer (Wallace & Hobbs 2006, §8.1):
    sweeping counterclockwise around the low until occlusion when the faster cold front catches the warm front). Across a
    front of signed normal distance $s_f$ and half-width $w_f$, air-mass temperature anomaly $\Delta T_{\text{air}}$,
    moisture convergence, vertical uplift $w_{\text{syn}}$, and wind veer shift smoothly via $\frac{1}{2}(1 + \tanh(s_f / w_f))$.
+   As built (2026-12-23, `driver/fronts.rs`, `driver/system.rs`, decision §1196): from half its life on a low's cold front runs up its
+   warm one from the centre out, at a third of the steering speed; and the jet's meander carries each system up to 4 m/s north or south.
 
 ### 2.3 Geostrophic and boundary-layer surface wind (feeding `kn-atmo`)
 
@@ -141,7 +143,8 @@ condenses into cloud liquid/ice water content or ground-level fog.
 
 To feed both physically accurate radiative transfer (`weather-radiation.md`) and raymarched volumetric clouds (`PLAN.md`
 §21.2) without a 3D CFD grid, every coarse cell stores **three physical cloud layers** plus a convective tower channel
-(WMO *International Cloud Atlas* definitions):
+(WMO *International Cloud Atlas* definitions). As built (2026-12-23, `tower.rs`, decision §1196) the towers' tops come from the
+convective energy, 6 km at 400 J/kg to 12 km at 2,400, over up to two fifths of the low deck:
 
 | Layer | Typical base–top AGL | Synoptic driver | Cloud cover $c_k \in [0, 1]$ | Liquid/Ice Water Path ($\text{g/m}^2$) | Optical & physics role |
 | --- | --- | --- | --- | --- | --- |

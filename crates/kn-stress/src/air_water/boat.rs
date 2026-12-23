@@ -29,7 +29,7 @@ use crate::machines::specs::{four_five, ten_four};
 /// Sea water's density, kg/m³ (ITTC 2011, 15 °C).
 pub const SEA: f64 = 1025.0;
 /// Sea water's dynamic viscosity at 15 °C, Pa·s (ITTC 2011).
-const VISCOSITY: f64 = 1.188_3e-3;
+pub(super) const VISCOSITY: f64 = 1.188_3e-3;
 /// Standard gravity, m/s².
 pub const GRAVITY: f64 = 9.806_65;
 /// The workboat's deadrise, rad (15°).

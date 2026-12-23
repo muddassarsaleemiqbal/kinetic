@@ -43,7 +43,10 @@ impl PersonKind {
         let mut site = Site::new();
         match self {
             Self::Site => walkers(&mut site, &SITE_LANES, 100 * k, 0.0)?,
-            Self::Platforms => riders(&mut site, k, 0.0, Motion::Truck)?,
+            Self::Platforms => {
+                riders(&mut site, k, 0.0, Motion::Truck)?;
+                site.storm();
+            }
             Self::Cabs => cabs(&mut site, 50 * k, 0.0)?,
             Self::Crowd => {
                 let floor = BodyDesc::fixed(
@@ -62,6 +65,7 @@ impl PersonKind {
                 walkers(&mut site, &SITE_LANES, 50 * k, 0.0)?;
                 waders(&mut site, 10 * k, -200.0)?;
                 riders(&mut site, k, 400.0, Motion::TruckCalm)?;
+                site.storm();
                 cabs(&mut site, 20 * k, 600.0)?;
             }
         }
@@ -105,11 +109,11 @@ fn group(site: &Site) -> u32 {
 
 /// P2's riders at scale `k`, from `z0` across: 8 on truck beds driven by `truck` (those facing along hold a rail; half
 /// side-on with the feet 0.30 m apart, or on the beds driven at ±3 m/s² facing back), 6 on crane walkways swaying across
-/// (half facing along, half side-on), 6 on heaving boat decks; each on a deck of their own.
+/// (half facing along, half side-on), 3 on heaving boat decks and 3 on pitching ones; each on a deck of their own.
 fn riders(site: &mut Site, k: u32, z0: f64, truck: Motion) -> Result<(), SiteError> {
     let mut row = 0_u32;
     for _ in 0..k {
-        for (motion, count) in [(truck, 8_u32), (Motion::Sway, 6), (Motion::Heave, 6)] {
+        for (motion, count) in [(truck, 8_u32), (Motion::Sway, 6), (Motion::Heave, 3), (Motion::Pitch, 3)] {
             for i in 0..count {
                 let centre = DVec3::new(0.0, 0.0, z0 + DECK_PITCH * f64::from(row));
                 row += 1;

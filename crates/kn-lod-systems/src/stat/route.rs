@@ -4,7 +4,7 @@
 use kn_units::{Kelvin, KilogramsPerCubicMeter, Meters};
 
 use super::step::Around;
-use super::{Ring, Soft};
+use super::{Blows, Ring, Soft};
 
 /// A route and what surrounds it.
 #[derive(Clone, Debug, PartialEq)]
@@ -21,6 +21,8 @@ pub struct Route {
     pub block: Option<Meters>,
     /// Where it runs over soft ground.
     pub soft: Vec<Soft>,
+    /// The wind along it and the current in it: calm and slack where nothing says.
+    pub blows: Vec<Blows>,
 }
 
 impl Route {
@@ -32,6 +34,7 @@ impl Route {
             ambient: self.ambient.value(),
             block: self.block.map(|b| b.value().max(1.0)),
             soft: &self.soft,
+            blows: &self.blows,
         }
     }
 }

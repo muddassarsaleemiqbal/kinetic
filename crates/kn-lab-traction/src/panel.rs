@@ -199,7 +199,7 @@ pub(crate) fn lines(lab: &Lab) -> Vec<(String, Tone)> {
             "Tab work  G ground  P a post at its right tip  L pin the boom  H nozzles  T stop  F follow".to_owned()
         }
         Rig::Farm(Farm::Baler(_)) => {
-            "Tab work  G a hill  P a lump in the swath  H floor and PTO  L net or none  T stop  ] turn the tractor on the spot  F follow".to_owned()
+            "Tab work  G a hill  P a lump in the swath  H floor and PTO  L net or none  T stop ] turn the tractor on the spot  [ 500 hours with its shaft's boots torn  F follow".to_owned()
         }
         Rig::Farm(_) if lab.yard.work == Work::Stony => {
             "Tab work  G what holds the legs  P let gas out  L wear the shares  - = tyres  F follow".to_owned()

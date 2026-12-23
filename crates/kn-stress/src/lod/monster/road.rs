@@ -6,7 +6,8 @@
 
 use kn_couple_lod::{EngineSweep, engine_map};
 use kn_lod_systems::{
-    Against, Archetype, Breach, Drive, Driver, EngineMap, Limits, Puff, Ring, Rubbed, StatAgent, StatWorld, Stranded,
+    Against, Archetype, Breach, Built, Drive, Driver, EngineMap, Limits, Puff, Ring, Rubbed, StatAgent, StatWorld,
+    Stranded,
 };
 use kn_units::{
     Amps, Coulombs, CubicMeters, JoulesPerKelvin, JoulesPerKilogram, Kelvin, KilogramMetersSquared, Kilograms,
@@ -102,6 +103,7 @@ impl Road {
             slip: None,
             treads: None,
             drag_area: SquareMeters::new(DRAG),
+            built: Built::default(),
             radius: Meters::new(WHEEL.0),
             gears: vec![60.0, 40.0, 27.0, 18.0],
             efficiency: 0.92,

@@ -4,7 +4,7 @@
 use kn_math::DVec3;
 use kn_person::physio::thermal::{Medium, Surroundings};
 use kn_physics::{BodyDesc, Material, Pose, Shape};
-use kn_units::{Kelvin, MetersPerSecond};
+use kn_units::{Kelvin, Kilograms, MetersPerSecond};
 
 use super::cab::Cab;
 use super::climber::Climber;
@@ -22,12 +22,12 @@ pub enum PersonBench {
     /// through mud and snow and up a 10° ramp.
     Balance,
     /// Bench 2: moving ground and water: riders on truck beds at ±2 and ±3 m/s², a swaying crane walkway and a
-    /// heaving boat deck, a walker wading into a river, one standing in it, and a swimmer who leaves a pool by its bank.
+    /// heaving boat deck and a pitching one, a walker wading into a river, one standing in it, and a swimmer who leaves a pool by its bank.
     Platforms,
     /// Bench 3: the cab: a worker sitting down and taking the wheel, a belted operator in a cab stopping hard, and a
     /// worker opening and shutting a cab's door by its handle, or trying it locked.
     Cab,
-    /// Bench 4: climbing and carrying: a worker climbing a 4 m ladder (dry, or wet with `wet`), one carrying a 20 kg
+    /// Bench 4: climbing and carrying: a worker climbing a 4 m ladder (dry, or wet with `wet`), one each carrying a 20, a 5 and a 35 kg
     /// crate, and one climbing out of a 1 m trench.
     Climb,
     /// Bench 5: comfort: a worker in a −10 °C, 10 m/s gale, one in a +20 °C cab's air, one walking up a 10° ramp
@@ -102,8 +102,9 @@ impl PersonBench {
                 }
             }
             Self::Platforms => {
-                for (i, motion) in
-                    [Motion::TruckCalm, Motion::Truck, Motion::Sway, Motion::Heave].into_iter().enumerate()
+                for (i, motion) in [Motion::TruckCalm, Motion::Truck, Motion::Sway, Motion::Heave, Motion::Pitch]
+                    .into_iter()
+                    .enumerate()
                 {
                     let centre = DVec3::new(0.0, 0.0, 8.0 * f64::from(u32::try_from(i).unwrap_or(0)));
                     let deck = Deck::new(site.world_mut(), centre, 1.0, motion)?;
@@ -135,10 +136,15 @@ impl PersonBench {
                 floor(&mut site, DVec3::ZERO, 2.9)?;
                 let c = Climber::new(site.world_mut(), DVec3::ZERO, wet, group())?;
                 site.add_climber(c);
-                for (kind, start, z) in [(LaneKind::Carrying, -2.0, 4.0), (LaneKind::Trench, -5.0, -4.2)] {
+                for (kind, start, z, load) in [
+                    (LaneKind::Carrying, -2.0, 4.0, 20.0),
+                    (LaneKind::Carrying, -2.0, 6.0, 5.0),
+                    (LaneKind::Carrying, -2.0, 8.0, 35.0),
+                    (LaneKind::Trench, -5.0, -4.2, 0.0),
+                ] {
                     let lane = Lane { kind, start, z, floor: 0.0 };
                     lane.build(site.world_mut()).map_err(|_| SiteError)?;
-                    let w = Walker::new(site.world_mut(), lane, group(), 0)?;
+                    let w = Walker::laden(site.world_mut(), lane, (group(), 0), Kilograms::new(load))?;
                     site.add_walker(w);
                 }
             }
@@ -239,5 +245,18 @@ mod tests {
         let c = site.climbers().next().expect("climber");
         eprintln!("feet on rung {:?}, holding at least {least}", c.rung());
         assert!(c.rung().is_some_and(|r| r >= 4) && least >= 3, "{:?} {least}", c.rung());
+    }
+
+    /// Bench 4: a lap each with 5, 20 and 35 kg in their hands, the heaviest braced and slower.
+    #[test]
+    fn bench4_carries_its_loads() {
+        let mut site = PersonBench::Climb.build(false).expect("built");
+        for _ in 0..60 * 22 {
+            let _ = site.frame();
+        }
+        for w in site.walkers().filter(|w| w.lane.kind == super::LaneKind::Carrying) {
+            println!("{:.0} kg: {} laps, {} falls", w.load.value(), w.laps, w.falls);
+            assert!(w.laps >= 1 && w.falls == 0, "{:.0} kg: {} laps, {} falls", w.load.value(), w.laps, w.falls);
+        }
     }
 }

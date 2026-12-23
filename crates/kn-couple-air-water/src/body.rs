@@ -269,6 +269,7 @@ impl AeroBody {
                 })
                 .collect();
             if let Some(l) = loads.get_mut(k) {
+                m.wing.meets(medium.viscosity);
                 *l = m.wing.solve(&local, medium.density, medium.sound);
             }
         });

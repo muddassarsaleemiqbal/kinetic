@@ -9,8 +9,8 @@
 use kn_lod_core::{PinMask, SIM_BUDGET_WU, SimEntityId, SimLod, TierCosts, WorkUnits};
 use kn_lod_manager::{Inputs, Kept, Manager, Seen};
 use kn_lod_systems::{
-    Against, Archetype, Breach, Drive, Driver, EngineMap, Limits, Puff, Ring, Rubbed, StatAgent, StatWorld, Stranded,
-    Treads,
+    Against, Archetype, Breach, Built, Drive, Driver, EngineMap, Limits, Puff, Ring, Rubbed, StatAgent, StatWorld,
+    Stranded, Treads,
 };
 use kn_math::{DVec3, det};
 use kn_physics::World;
@@ -96,6 +96,7 @@ pub(crate) fn kind(heavy: bool) -> Option<Archetype> {
             presses: Pascals::new(pick(300e3, 850e3)),
         }),
         drag_area: SquareMeters::new(pick(1.0, 6.0)),
+        built: Built::default(),
         radius: Meters::new(pick(0.38, 0.5)),
         gears: [4.17, 2.34, 1.52, 1.14, 0.87, 0.69].iter().map(|g| g * axle).collect(),
         efficiency: 0.92,

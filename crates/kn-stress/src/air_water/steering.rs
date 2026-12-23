@@ -10,9 +10,9 @@ use kn_aero_surface::{Section, Wing, WingLoads};
 use kn_couple_air_water::Jet;
 use kn_math::{DQuat, DVec3, det};
 use kn_physics::{BodyId, Pose, World};
-use kn_units::{KilogramsPerCubicMeter, Meters, MetersPerSecond, Radians};
+use kn_units::{KilogramsPerCubicMeter, Meters, MetersPerSecond, PascalSeconds, Radians};
 
-use super::boat::SEA;
+use super::boat::{SEA, VISCOSITY};
 
 /// Sound's speed in the sea, m/s.
 const SOUND: f64 = 1_500.0;
@@ -73,8 +73,10 @@ impl Rudders {
             moment: 0.0,
             thickness: 0.18,
             aspect: span / chord,
+            reynolds: 3.0e6,
         };
-        let wing = Wing::rectangular(Meters::new(span), Meters::new(chord), 8, section);
+        let mut wing = Wing::rectangular(Meters::new(span), Meters::new(chord), 8, section);
+        wing.meets(PascalSeconds::new(VISCOSITY));
         Self {
             craft,
             blades: stocks.iter().map(|&at| (wing.clone(), at)).collect(),
@@ -209,9 +211,11 @@ mod tests {
             moment: 0.0,
             thickness: 0.18,
             aspect: 2.0,
+            reynolds: 3.0e6,
         };
         let load = |speed: f64| {
             let mut wing = Wing::rectangular(Meters::new(1.0), Meters::new(chord), 8, section);
+            wing.meets(PascalSeconds::new(VISCOSITY));
             let (sin, cos) = det::sin_cos(5.0_f64.to_radians());
             let water = vec![DVec3::new(cos, 0.0, sin) * speed; 8];
             stock_torque(&wing.solve(&water, KilogramsPerCubicMeter::new(SEA), MetersPerSecond::new(SOUND)), chord)

@@ -135,6 +135,9 @@ pub struct Shape {
     /// The lattice booms and masts, a length at a time.
     #[serde(default)]
     pub lattices: Vec<Lattice>,
+    /// How rough the skin, the rods and the bars are: the sand grain that would be as rough. None is smooth paint; rust, frost and dried mud are a millimetre or so.
+    #[serde(default)]
+    pub rough: Meters,
 }
 
 impl Shape {
@@ -181,7 +184,7 @@ impl Shape {
             total += over.loads(flow, base);
         }
         let reynolds = flow.density.value() * det::sqrt(speed2) * length / flow.viscosity.value().max(1e-12);
-        let friction = skin_friction(reynolds);
+        let friction = rough_friction(reynolds, self.rough.value() / length.max(1e-9));
         for (i, (p, extra)) in self.panels.iter().zip(&local).enumerate() {
             let v = flow.air + (*extra - mean / area) - flow.spin.cross(p.centroid);
             let v2 = v.length_squared();
@@ -248,8 +251,8 @@ impl Shape {
     /// The rods', square bars' and lattices' share.
     fn rod_loads(&self, flow: &Flow, field: &dyn Fn(DVec3) -> DVec3) -> Wrench {
         let at = |centre: DVec3| Flow { air: flow.air + field(centre), ..*flow };
-        let rods = self.cylinders.iter().map(|c| c.loads(&at(c.centre)));
-        rods.chain(self.prisms.iter().map(|p| p.loads(&at(p.centre))))
+        let rods = self.cylinders.iter().map(|c| c.loads(&at(c.centre), self.rough));
+        rods.chain(self.prisms.iter().map(|p| p.loads(&at(p.centre), self.rough)))
             .chain(self.lattices.iter().map(|l| l.loads(&at(l.centre))))
             .fold(Wrench::default(), |mut sum, w| {
                 sum += w;
@@ -313,6 +316,16 @@ pub(crate) fn skin_friction(re: f64) -> f64 {
     let laminar = 1.328 / det::sqrt(re);
     let turbulent = 0.455 / det::pow(det::log10(re), 2.58) - 1700.0 / re;
     det::max(laminar, turbulent)
+}
+
+/// [`skin_friction`] of a plate whose roughness is `rough` of its length: never less than a wholly rough one's, `(1.89 + 1.62 lg(l/k))^−2.5` (Prandtl & Schlichting; Schlichting, *Boundary-Layer Theory*, 7th ed., eq. 21.41).
+pub(crate) fn rough_friction(re: f64, rough: f64) -> f64 {
+    let smooth = skin_friction(re);
+    // Roughness that stays in the smooth plate's sublayer, `Re k / l` under 100, does nothing.
+    if rough <= 0.0 || re * rough < 100.0 {
+        return smooth;
+    }
+    det::max(smooth, det::pow(1.89 - 1.62 * det::log10(det::min(rough, 0.1)), -2.5))
 }
 
 #[cfg(test)]

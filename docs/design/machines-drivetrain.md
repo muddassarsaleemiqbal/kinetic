@@ -316,7 +316,7 @@ converter):
   ```
   Two properly phased U-joints at equal angles `β_1 = β_2` cancel exactly; out-of-phase or unequal angles (e.g., lifted
   suspension without pinion-angle correction, or tight tractor turn on a standard PTO shaft) transmit real `2×` torque
-  pulsation and accelerate needle-bearing wear! `cv_joint` is a unit-ratio row, maintaining exact `ω_2 / ω_1 = 1` up to
+  pulsation and accelerate needle-bearing wear (as built, `kn_wear::WornJoint`, `decisions.md` §1193)! `cv_joint` is a unit-ratio row, maintaining exact `ω_2 / ω_1 = 1` up to
   `47°` articulation.
 
 **As built** (`decisions.md` §1176): the PTO station's shaft bends 25° at the tractor, on a plain joint or on a wide-angle one.

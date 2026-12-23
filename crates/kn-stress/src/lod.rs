@@ -34,7 +34,7 @@ mod traffic;
 mod twin;
 mod yard;
 
-pub use abroad::abroad;
+pub use abroad::{abroad, weathered};
 pub use car::{Car, Waves};
 pub use everything::{Everything, EverythingReading, EverythingSize};
 pub use living::{Jump, LivingMap, LivingReading, LivingSize, LivingTown, Player};

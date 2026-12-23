@@ -28,7 +28,7 @@ mod wash;
 pub use ground::wieselsberger;
 
 use kn_math::{DVec3, det};
-use kn_units::{KilogramsPerCubicMeter, Meters, MetersPerSecond, NewtonMeters, Radians};
+use kn_units::{KilogramsPerCubicMeter, Meters, MetersPerSecond, NewtonMeters, PascalSeconds, Radians};
 
 use crate::{Flap, Ice, Section, Tab};
 
@@ -102,6 +102,12 @@ pub struct Wing {
     /// The way its wake trails from the chord line at the last solve: 1 to its trailing edge, −1 where the air comes from behind it.
     #[serde(default = "aft")]
     trails: f64,
+    /// The viscosity of what it moves through, Pa·s.
+    #[serde(default = "thin")]
+    viscosity: f64,
+    /// Its sections as they were in the last solve's air, flaps set and ice on.
+    #[serde(default, skip)]
+    sections: Vec<Section>,
 }
 
 /// A strip's control point and section axes, in the wing's.
@@ -145,7 +151,19 @@ impl Wing {
             slender,
             ground: 1.0,
             trails: aft(),
+            viscosity: thin(),
+            sections: Vec::new(),
         }
+    }
+
+    /// Has it move through something of `viscosity` from now on, by which its sections' Reynolds numbers go: sea-level air's till then.
+    pub const fn meets(&mut self, viscosity: PascalSeconds) {
+        self.viscosity = viscosity.value();
+    }
+
+    /// Strip `i`'s section, as it was in the last solve's air.
+    fn section(&self, i: usize) -> Option<Section> {
+        self.sections.get(i).copied().or_else(|| self.strips.get(i).map(Strip::section))
     }
 
     /// The same strips, each in two-dimensional air of its own: no wake reaches another strip or its own. Strip theory, for a wing between walls or one
@@ -187,6 +205,8 @@ impl Wing {
             speeds: self.speeds.split_off(at),
             ground: self.ground,
             trails: self.trails,
+            viscosity: self.viscosity,
+            sections: Vec::new(),
         }
     }
 
@@ -304,7 +324,7 @@ impl Wing {
         let (strip, frame, force) = (self.strips.get(i)?, self.frames.get(i)?, self.forces.get(i)?);
         let &(alpha, q) = self.flow.get(i)?;
         let (speed, mach) = self.speeds.get(i).copied()?;
-        let (section, area) = (strip.section(), strip.chord.value() * frame.length);
+        let (section, area) = (self.section(i)?, strip.chord.value() * frame.length);
         let at = |a: f64| section.coefficients(Radians::new(a), mach);
         let slope = (at(alpha + SLOPE_STEP).lift - at(alpha - SLOPE_STEP).lift) / (2.0 * SLOPE_STEP);
         // What its own wake leaves of it, as Prandtl's elliptic wing has it.
@@ -342,6 +362,9 @@ impl Wing {
             return WingLoads::default();
         }
         let sound = sound.value().max(1.0);
+        let thick = density.value() / self.viscosity.max(1e-9);
+        let each = self.strips.iter().zip(air).map(|(s, v)| s.section().at(thick * v.length() * s.chord.value()));
+        self.sections = each.collect();
         self.trails = self.wake(air);
         let most = self.most(air);
         let mut matrix = vec![0.0; n * n];
@@ -394,8 +417,11 @@ impl Wing {
         let shares: Vec<f64> = (0..n)
             .map(|i| {
                 let own = self.influence.get(i * n + i).map_or(0.0, |u| (*u * self.ground).length());
-                let (chord, slope) =
-                    self.strips.get(i).map_or((0.0, 0.0), |s| (s.chord.value(), s.section().lift_slope));
+                let (chord, slope) = self
+                    .strips
+                    .get(i)
+                    .zip(self.section(i))
+                    .map_or((0.0, 0.0), |(s, c)| (s.chord.value(), c.lift_slope));
                 0.5 / (1.0 + 0.5 * chord * slope * own)
             })
             .collect();
@@ -413,7 +439,8 @@ impl Wing {
         let v = self.local(i, air);
         let (vn, vc) = (v.dot(frame.normal), v.dot(frame.chord));
         let speed = det::sqrt((vn * vn + vc * vc).max(STILL));
-        let lift = strip.section().coefficients(Radians::new(det::atan2(vn, vc)), speed / sound).lift;
+        let Some(section) = self.section(i) else { return 0.0 };
+        let lift = section.coefficients(Radians::new(det::atan2(vn, vc)), speed / sound).lift;
         0.5 * strip.chord.value() * speed * lift
     }
 
@@ -423,8 +450,8 @@ impl Wing {
     /// where the wing lifts itself without end.
     fn most(&self, air: &[DVec3]) -> Vec<f64> {
         let fastest = det::sqrt(air.iter().map(|v| v.length_squared()).fold(0.0, det::max));
-        let each = self.strips.iter().map(|s| {
-            let section = s.section();
+        let each = self.strips.iter().enumerate().map(|(i, s)| {
+            let section = self.section(i).unwrap_or(s.section);
             let peak = det::max(det::max(section.lift_max, -section.lift_min), 1.2);
             s.chord.value() * fastest * peak
         });
@@ -448,7 +475,7 @@ impl Wing {
         let speed = det::sqrt(speed2);
         let alpha = det::atan2(vn, vc);
         let mach = speed / sound;
-        let section = strip.section();
+        let Some(section) = self.section(i) else { return 0.0 };
         let lift = section.coefficients(Radians::new(alpha), mach).lift;
         let ahead = section.coefficients(Radians::new(alpha + SLOPE_STEP), mach).lift;
         let behind = section.coefficients(Radians::new(alpha - SLOPE_STEP), mach).lift;
@@ -502,7 +529,7 @@ impl Wing {
         }
         let speed = det::sqrt(speed2);
         let alpha = det::atan2(vn, vc);
-        let c = strip.section().coefficients(Radians::new(alpha), speed / sound);
+        let c = self.section(i).unwrap_or(strip.section).coefficients(Radians::new(alpha), speed / sound);
         let gamma = self.circulation.get(i).copied().unwrap_or(0.0);
         let dl = strip.end - strip.start;
         let q_area = 0.5 * density * speed2 * strip.chord.value() * frame.length;
@@ -533,6 +560,11 @@ fn slender(strips: &[Strip], frames: &[Axes]) -> f64 {
 /// The aspect ratio of a wing whose own is not known: its wake takes nothing.
 const fn endless() -> f64 {
     f64::MAX
+}
+
+/// Sea-level air's viscosity, Pa·s.
+const fn thin() -> f64 {
+    1.789_4e-5
 }
 
 /// A wake off the trailing edge.

@@ -197,6 +197,7 @@ query over a 128 km map:
    S_shelter = 1 - (1 - η_min) · exp(-x_lee / (3.5 H_b)) · max(0, 1 - z_agl / (1.3 H_b))
    ```
    where $\eta_{\text{min}} \approx 0.15$ for solid walls and $0.40$ for porous hedges/tree belts.
+   **As built** (`decisions.md` §1195): the storm's road has three barns beside it, and the weather lab's open shed its doors to the south.
 
 ---
 

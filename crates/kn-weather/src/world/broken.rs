@@ -8,6 +8,9 @@
 //! are, two to three times its depth apart (R. B. Stull, *An Introduction to Boundary Layer Meteorology*, 1988, §11.2), and wider the
 //! higher the deck: 2 to 6 km, 4 to 12 and 8 to 24, estimates. They keep their shape while they drift.
 //!
+//! Where the air is unstable the thick middles of the low deck's clumps stand up as towers ([`kn_weather_synoptic::tower`]), kilometres high: over
+//! them the deck reaches to their top, and their shadow falls that much further from under them.
+//!
 //! They go with the wind of their deck, taken as the surface wind over the map's middle times 1.8 (the share of the wind aloft that open land
 //! leaves at 10 m, 0.55) for the low deck, and 2.5 and 4 for those over it, estimates.
 
@@ -16,7 +19,7 @@ use kn_units::{Meters, Seconds, WattsPerSquareMeter};
 use kn_weather_radiation::Irradiance;
 use kn_weather_synoptic::Sample;
 
-use super::light::{Light, decks};
+use super::light::{LOW_TOP, Light, decks, towering};
 use super::state::WeatherWorld;
 
 /// The waves a deck's clumps are summed of.
@@ -25,14 +28,10 @@ const WAVES: u64 = 12;
 const LENGTHS: [(f64, f64); 3] = [(2_000.0, 6_000.0), (4_000.0, 12_000.0), (8_000.0, 24_000.0)];
 /// Each deck's drift over the surface wind.
 const DRIFTS: [f64; 3] = [1.8, 2.5, 4.0];
-/// The low and the middle deck's tops, and the middle deck's base, m over the ground (`weather-synoptic.md` §3.2).
-const LOW_TOP: f64 = 2_000.0;
+/// The middle deck's base and top, m over the ground (`weather-synoptic.md` §3.2).
 const MIDDLE: (f64, f64) = (2_500.0, 6_000.0);
 /// The high deck's middle, m.
 const HIGH: f64 = 9_000.0;
-/// The lowest a low deck's base is, m, and the least it is thick.
-const LOWEST: f64 = 150.0;
-const THINNEST: f64 = 300.0;
 /// The sun's lowest stand that a cloud's shadow is followed at, radians from straight up.
 const LOW_SUN: f64 = 1.45;
 
@@ -90,9 +89,8 @@ fn normal_rank(x: f64) -> f64 {
 
 /// The decks over ground under `weather`, low, middle and high.
 fn layers(weather: &Sample) -> [Deck; 3] {
-    let lifts = kn_weather_synoptic::moisture::condensation(weather.temperature, weather.humidity);
-    let base = lifts.height.value().clamp(LOWEST, LOW_TOP - THINNEST);
-    let spans = [(base, LOW_TOP), MIDDLE, (HIGH, HIGH)];
+    let base = towering(weather).0;
+    let spans = [(base.value(), LOW_TOP), MIDDLE, (HIGH, HIGH)];
     let mut out = [Deck::default(); 3];
     for ((deck, layer), (base, top)) in out.iter_mut().zip(decks(weather)).zip(spans) {
         *deck = Deck { base: Meters::new(base), top: Meters::new(top), path: layer.water.value() };
@@ -127,6 +125,11 @@ impl WeatherWorld {
         for (k, (out, (deck, cover))) in out.iter_mut().zip(layers.into_iter().zip(sample.cloud)).enumerate() {
             *out = self.stands(k, (east.value(), north.value()), cover).then_some(deck);
         }
+        if let (base, Some(t)) = towering(&sample)
+            && self.stands(0, (east.value(), north.value()), t.cover)
+        {
+            out[0] = Some(Deck { base, top: t.top, path: t.water.value() });
+        }
         out
     }
 
@@ -143,7 +146,10 @@ impl WeatherWorld {
         let (up, toward) = (det::cos(zenith), light.sun.azimuth.value());
         let slope = det::sin(zenith) / up;
         let (mut beam, mut mean) = (1.0, 1.0);
-        for (k, (deck, cover)) in layers(&sample).into_iter().zip(sample.cloud).enumerate() {
+        let (base, towers) = towering(&sample);
+        let tower = towers.map(|t| (0, Deck { base, top: t.top, path: t.water.value() }, t.cover));
+        let decks = (0..).zip(layers(&sample)).zip(sample.cloud).map(|((k, deck), cover)| (k, deck, cover));
+        for (k, deck, cover) in decks.chain(tower) {
             let cover = cover.clamp(0.0, 1.0);
             let passes = det::exp(
                 -kn_weather_radiation::CloudLayer { cover, water: kn_units::KilogramsPerSquareMeter::new(deck.path) }

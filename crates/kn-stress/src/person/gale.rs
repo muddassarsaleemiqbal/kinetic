@@ -1,0 +1,118 @@
+//! The person lab's wind blower (`person.md` §8.2, bench 2's; it blows on any bench): a wind against everyone who stands or walks, that rises to what is asked and dies away.
+
+use kn_couple_person::Person;
+use kn_math::{DVec3, det};
+use kn_physics::World;
+use kn_units::{KilogramsPerCubicMeter, MetersPerSecond, Newtons};
+
+use super::deck::{Motion, Rider};
+
+/// What it can be set to, m/s: still, a fresh breeze, a near gale, a gale.
+const SPEEDS: [f64; 4] = [0.0, 10.0, 15.0, 20.0];
+/// How fast it rises and dies away, m/s².
+const RISES: f64 = 2.5;
+/// P2's storm: the crane's gusts, from this to this every so many seconds (`person.md` §5.1's 20 m/s), and a Force 6's wind over the boats, m/s (12 on the Beaufort scale's 10.8 to 13.8).
+const CRANE: (f64, f64, f64) = (8.0, 20.0, 12.0);
+const SEA: f64 = 12.0;
+/// Air at 15 °C at the sea.
+const AIR: KilogramsPerCubicMeter = KilogramsPerCubicMeter::new(1.225);
+
+/// The blower.
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Gale {
+    set: usize,
+    now: f64,
+    /// How hard it pushed the first of them at the last step, N.
+    push: f64,
+}
+
+impl Gale {
+    /// Sets it to the next of its speeds, round to still.
+    pub const fn turn(&mut self) {
+        self.set = (self.set + 1) % SPEEDS.len();
+    }
+
+    /// The wind now, and how hard it pushes the first of those it blows on.
+    #[must_use]
+    pub const fn blows(&self) -> (MetersPerSecond, Newtons) {
+        (MetersPerSecond::new(self.now), Newtons::new(self.push))
+    }
+
+    /// Whether it blows, or is about to.
+    #[must_use]
+    pub const fn on(&self) -> bool {
+        self.set > 0 || self.now > 0.0
+    }
+
+    /// Blows on `people`, who face `x` and it, for the next step of `world`: before their postures are asked for.
+    pub(super) fn drive<'a>(&mut self, world: &mut World, people: impl Iterator<Item = &'a mut Person>) {
+        if !self.on() {
+            return;
+        }
+        let most = RISES * world.settings().step.value();
+        let asked = SPEEDS.get(self.set).copied().unwrap_or(0.0);
+        self.now += det::clamp(asked - self.now, -most, most);
+        let wind = -DVec3::X * self.now;
+        for (k, person) in people.enumerate() {
+            let push = person.in_wind(world, |_| wind, AIR);
+            if k == 0 {
+                self.push = push.length();
+            }
+        }
+    }
+}
+
+/// P2's storm on `riders` at time `t`, s, all of it along `−x`: gusts over the crane's walkways, a Force 6 over the boats, and on the truck beds the air they drive through.
+pub(super) fn storm<'a>(world: &mut World, riders: impl Iterator<Item = &'a mut Rider>, t: f64) {
+    let (low, high, every) = CRANE;
+    let gust = low + (high - low) * 0.5 * (1.0 - det::cos(core::f64::consts::TAU * t / every));
+    // It gets up in the first seconds.
+    let up = det::clamp(t / 4.0, 0.0, 1.0);
+    for rider in riders {
+        let blows = match rider.deck.motion {
+            Motion::Sway => gust,
+            Motion::Heave | Motion::Pitch => SEA,
+            Motion::Truck | Motion::TruckCalm | Motion::Braking => 0.0,
+        };
+        let wind = -DVec3::X * (blows * up);
+        let _ = rider.person.in_wind(world, |_| wind, AIR);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::person::PersonBench;
+
+    /// Ten seconds in a fresh breeze of 10 m/s and in a near gale of 15: the breeze takes nobody down who keeps their feet in still air, and the gale only walkers in mud or deep snow, whose ground already holds them back by as
+    /// much; those who stand, on the ground or on a moving deck, and those who walk on hard ground lean into some 90 N.
+    #[test]
+    fn a_near_gale_leaves_them_on_their_feet() {
+        for bench in [PersonBench::Balance, PersonBench::Platforms] {
+            for turns in [0, 1, 2] {
+                let mut site = bench.build(false).unwrap();
+                (0..60).for_each(|_| _ = site.frame());
+                (0..turns).for_each(|_| site.blow());
+                (0..600).for_each(|_| _ = site.frame());
+                println!("{} {:?}: {:?}, {}", bench.name(), site.gale().blows(), site.tally(), site.status());
+                let soft = |w: &&crate::person::Walker| w.lane.kind.soil().is_some();
+                let mired: u32 = site.walkers().filter(soft).map(|w| w.falls).sum();
+                let falls = site.tally().falls - if turns == 2 { mired } else { 0 };
+                assert_eq!(falls, 0, "{} at {turns}: {}", bench.name(), site.status());
+            }
+        }
+    }
+
+    /// P2 in its storm, through two of the crane's gusts to 20 m/s and a truck bed's whole trip: everyone on the walkways and the boats' decks, heaving or pitching by 5°, keeps their feet.
+    #[test]
+    fn they_ride_out_the_storm() {
+        let mut site = crate::person::PersonKind::Platforms.build(1).unwrap();
+        for second in 0..26 {
+            (0..60).for_each(|_| _ = site.frame());
+            let fell: Vec<_> = site.riders().filter(|r| r.falls > 0).map(|r| r.deck.motion).collect();
+            if second % 5 == 4 || !fell.is_empty() {
+                println!("{} s: fell on {fell:?}; {}", second + 1, site.status());
+            }
+        }
+        assert_eq!(site.tally().falls, 0);
+    }
+}
