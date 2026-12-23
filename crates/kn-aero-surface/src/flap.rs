@@ -70,7 +70,49 @@ fn attack(theta: f64) -> f64 {
     4.0 * ((PI - theta) * (det::cos(theta) - 0.5) + det::sin(theta) * (1.0 - 0.5 * det::cos(theta)))
 }
 
+/// What a flap's turning, and a section's, does to the air beyond its angles' own lift and hinge moment, in Theodorsen's coefficients for a hinge
+/// `c = −cos θ_f` half chords behind the middle (NACA Report 496, 1935, the `T` of its appendix), for the half chord `b`, the airspeed `V` and a metre of
+/// span; the lift upward, the moments nose up and trailing edge down.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Rates {
+    /// The air's speed square to the chord that a flap turning at `β̇` is worth to the lift, a share of `b β̇`: `T₁₁/2π`.
+    pub wash: f64,
+    /// The lift of the air it moves, a share of `ρ b² V β̇`: `−T₄`.
+    pub lift: f64,
+    /// Its moment about the middle of the chord, a share of `ρ b³ V β̇`: `T₈ − T₁ + c T₄ − ½ T₁₁`.
+    pub moment: f64,
+    /// The hinge moment of the section's own pitching at `α̇`, a share of `ρ b³ V α̇`: `T₁ + ½ T₄ + ⅓ (1 − c²)^{3/2}`.
+    pub pitched: f64,
+    /// The hinge moment of the flap's turning, a share of `ρ b³ V β̇`: `T₄ T₁₁/2π`.
+    pub turned: f64,
+    /// The inertia of the air it turns with it about its hinge, a share of `ρ b⁴`: `−T₃/π`.
+    pub inertia: f64,
+}
+
 impl Flap {
+    /// [`Rates`] for this flap.
+    #[must_use]
+    pub fn rates(&self) -> Rates {
+        let theta = self.hinge();
+        let c = -det::cos(theta);
+        // `√(1 − c²)` and `arccos c`.
+        let (s, turn) = (det::sin(theta), PI - theta);
+        let t1 = -(2.0 + c * c) * s / 3.0 + c * turn;
+        let t3 = -(0.125 + c * c) * turn * turn + 0.25 * c * s * turn * (7.0 + 2.0 * c * c)
+            - 0.125 * (1.0 - c * c) * (5.0 * c * c + 4.0);
+        let t4 = c * s - turn;
+        let t8 = -(2.0 * c * c + 1.0) * s / 3.0 + c * turn;
+        let t11 = turn * (1.0 - 2.0 * c) + s * (2.0 - c);
+        Rates {
+            wash: t11 / (2.0 * PI),
+            lift: -t4,
+            moment: t8 - t1 + c * t4 - 0.5 * t11,
+            pitched: t1 + 0.5 * t4 + s * s * s / 3.0,
+            turned: t4 * t11 / (2.0 * PI),
+            inertia: -t3 / PI,
+        }
+    }
+
     /// A flap of chord ratio `chord_ratio`, undeflected, with thin-airfoil effectiveness.
     #[must_use]
     pub const fn new(chord_ratio: f64) -> Self {

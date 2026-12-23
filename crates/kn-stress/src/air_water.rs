@@ -72,6 +72,7 @@ pub use cooling::Cooling;
 pub use crew::{Count, Crew, Scene, Sea, Step};
 pub use fleet::{Fleet, aw1, storm};
 pub use floatplane::{FloatPlane, Skimming};
+pub use flutter::Leaded;
 pub use ford::{FORD, Ford, Wading, riverbed};
 pub use frozen::{Crossing, Frozen, SHORES};
 pub use heli::{Helicopter, Role};

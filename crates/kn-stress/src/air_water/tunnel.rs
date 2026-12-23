@@ -4,7 +4,7 @@
 //!
 //! The models stand still in the world to be seen; the balance reads `kn_aero_surface`'s and [`super::cooling`]'s loads
 //! at the wind's speed; the sprung wing alone moves. A hand does one thing on each stand ([`Tunnel::act`]): lift the bonnet, set the wing clean,
-//! flapped or near the floor, work the engine harder, or put lead in the sprung wing's nose.
+//! flapped or near the floor, work the engine harder, or balance the sprung wing.
 
 use kn_aero_surface::{
     Cylinder, Flap, Flow, Occlusion, Panel, Section, Shape as Skin, Strip, Wing, wing::wieselsberger,
@@ -15,7 +15,7 @@ use kn_units::{KilogramsPerCubicMeter, Meters, MetersPerSecond, PascalSeconds, R
 
 use super::cooling::{AMBIENT, Cooling};
 use super::fleet::{PER_FRAME, STEPS};
-use super::flutter::Sprung;
+use super::flutter::{Leaded, Sprung};
 use super::seen::Sweep;
 use core::f64::consts::TAU;
 
@@ -137,8 +137,8 @@ pub enum Balance {
         twist: Option<f64>,
         /// The most its spar is loaded, a share of what breaks it.
         loaded: f64,
-        /// Whether its nose is leaded.
-        leaded: bool,
+        /// How it is balanced.
+        leaded: Leaded,
     },
 }
 
@@ -242,7 +242,7 @@ impl Tunnel {
         if self.model == Model::Sprung {
             let desc = BodyDesc::fixed(floor, Material::CONCRETE, Pose::at(DVec3::Y * -0.1));
             let floor = world.add_body(&desc).ok();
-            self.sprung = floor.and_then(|floor| Sprung::new(world, floor, self.acts % 2 == 1)).map(Box::new);
+            self.sprung = floor.and_then(|floor| Sprung::new(world, floor, Leaded::nth(self.acts))).map(Box::new);
             return;
         }
         fix(floor, Material::CONCRETE, Pose::at(DVec3::new(2.0, -0.1, 0.0)));
@@ -310,7 +310,7 @@ impl Tunnel {
     }
 
     /// The stand's one act: the bonnet up or down, the wing clean, flapped or low, the engine harder or easier, the
-    /// sprung wing stood again with lead in its nose or without.
+    /// sprung wing stood again balanced another way.
     pub fn act(&mut self) {
         self.acts += 1;
         if matches!(self.model, Model::Pickup | Model::Wing | Model::Sprung) {
@@ -415,12 +415,12 @@ impl Tunnel {
                 Balance::Radiator { coolant: coolant - 273.15, fan, taken: self.taken, given: self.heat() }
             }
             Model::Sprung => self.sprung.as_ref().map_or(
-                Balance::Sprung { sway: 0.0, twist: None, loaded: 0.0, leaded: false },
+                Balance::Sprung { sway: 0.0, twist: None, loaded: 0.0, leaded: Leaded::Bare },
                 |s| Balance::Sprung {
                     sway: s.sway(),
                     twist: s.tip().map(|(_, twist)| twist),
                     loaded: s.loaded(),
-                    leaded: self.acts % 2 == 1,
+                    leaded: Leaded::nth(self.acts),
                 },
             ),
         }

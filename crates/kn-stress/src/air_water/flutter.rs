@@ -3,9 +3,10 @@
 //!
 //! Its spar is 28 % of the chord behind the nose and its weight 45 %, so a twist swings the weight and the weight twists it: past some wind the two feed
 //! each other, it flutters, and the spar breaks. A lead rod in its nose brings the weight up to the spar, as every aileron and many a wing carries,
-//! and it stands in any wind the tunnel has.
+//! and it stands in any wind the tunnel has. Then an aileron on its outer panels, left free, whose weight is behind its hinge, sets the leaded wing going
+//! again at a lower wind yet; lead ahead of its hinge puts that off, and a taut cable stops it (§868).
 
-use kn_aero_surface::{Section, Strip, Wing};
+use kn_aero_surface::{Flap, Section, Strip, Wing};
 use kn_couple_air_water::{Medium, SprungWing};
 use kn_math::{DQuat, DVec3, det};
 use kn_physics::{
@@ -26,6 +27,43 @@ const SPAR: ([f64; 2], f64) = ([0.08, 0.008], 0.28);
 const FOAM: (f64, f64) = (1.5, 0.45);
 /// The lead rod: kg/m, and where it lies, a share of the chord.
 const LEAD: (f64, f64) = (1.8, 0.02);
+/// The aileron: the panels it spans, its share of the chord, its mass, kg, where that is behind its hinge, m, and its lead, kg, on an arm ahead of it, m.
+const AILERON: (core::ops::Range<usize>, f64, (f64, f64), (f64, f64)) = (5..8, 0.25, (0.4, 0.045), (0.36, 0.05));
+
+/// How far the aileron's stops let it turn, rad, and how stiffly its cable holds it, N·m/rad and N·m·s/rad.
+const STOPS: f64 = 0.45;
+const CABLE: (f64, f64) = (40.0, 0.01);
+
+/// How the wing is balanced.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Leaded {
+    /// Nowhere: its weight is behind its spar.
+    #[default]
+    Bare,
+    /// In its nose.
+    Nose,
+    /// In its nose, with a free aileron that has none.
+    Loose,
+    /// In its nose and ahead of the aileron's hinge.
+    Both,
+    /// In its nose, the aileron without lead held by its cable.
+    Held,
+}
+
+impl Leaded {
+    /// The `n`th, round and round.
+    #[must_use]
+    pub const fn nth(n: u32) -> Self {
+        match n % 5 {
+            0 => Self::Bare,
+            1 => Self::Nose,
+            2 => Self::Loose,
+            3 => Self::Both,
+            _ => Self::Held,
+        }
+    }
+}
+
 /// The share of critical its spar and skin damp it by, at the rate it flutters at, rad/s.
 const DAMPED: (f64, f64) = (0.01, 36.0);
 /// How much the tunnel's wind wanders from side to side, a share of it, and how fast, rad/s.
@@ -67,20 +105,65 @@ fn stiffness() -> [f64; 3] {
     [0.94 * flat / 3.0 * e / (2.0 * (1.0 + nu)), e * flat / 12.0, e * thick * wide * wide * wide / 12.0]
 }
 
+/// Hangs the aileron on the middle one of the `pieces` it spans, its hinge `behind` the wing's quarter chord, m.
+fn hang_aileron(
+    world: &mut World,
+    wing: &mut SprungWing,
+    pieces: &[BodyId],
+    behind: f64,
+    leaded: Leaded,
+) -> Option<()> {
+    let (spans, share, (mass, middle), (lead, arm)) = AILERON;
+    let on = *pieces.get((spans.start + spans.end) / 2)?;
+    let pose = world.pose(on)?;
+    let (deep, long) = (share * WING.1, WING.0 / f64::from(WING.3) * f64::from(u32::try_from(spans.len()).ok()?));
+    let lead = if leaded == Leaded::Both { lead } else { 0.0 };
+    let all = mass + lead;
+    let at = (mass * middle - lead * arm) / all;
+    let about = |m: f64, x: f64| m * (x - at) * (x - at);
+    let pitch = mass * deep * deep / 18.0 + about(mass, middle) + about(lead, -arm);
+    let thin = all * long * long / 12.0;
+    let shape = Shape::cuboid(DVec3::new(2.0 * (deep - at), long, 0.4 * WING.2));
+    let props = MassProperties {
+        mass: Kilograms::new(all),
+        inertia: [thin, pitch, thin + pitch].map(KilogramMetersSquared::new),
+        volume: shape.volume(),
+    };
+    let hinge = behind - pose.position.x;
+    let place = Pose::at(DVec3::new(behind + at, pose.position.y, 0.0));
+    let body = world.add_body(&BodyDesc::dynamic(shape, Material::ALUMINIUM, place).with_mass(props)).ok()?;
+    world.set_group(body, 7);
+    let stops = Some([-STOPS, STOPS].map(Radians::new));
+    let mut desc = JointDesc::new(JointKind::Hinge { limits: stops }, DVec3::X * hinge, DVec3::X * -at, DVec3::Y);
+    if leaded == Leaded::Held {
+        desc.compliance.angular_stiffness = NewtonMetersPerRadian::new(CABLE.0);
+        desc.compliance.angular_damping = NewtonMeterSecondsPerRadian::new(CABLE.1);
+    }
+    world.add_joint(on, body, &desc).ok()?;
+    spans.for_each(|i| {
+        wing.hinge(world, i, body);
+    });
+    Some(())
+}
+
 impl Sprung {
-    /// The wing on the tunnel's `floor`, its nose leaded or not.
-    pub(super) fn new(mut world: World, floor: BodyId, leaded: bool) -> Option<Self> {
+    /// The wing on the tunnel's `floor`.
+    pub(super) fn new(mut world: World, floor: BodyId, leaded: Leaded) -> Option<Self> {
         let (high, chord, thick, count) = WING;
         let long = high / f64::from(count);
         let foot = world.pose(floor)?.position;
-        let (mass, middle, pitch) = weight(leaded);
+        let (mass, middle, pitch) = weight(leaded != Leaded::Bare);
         let behind = |share: f64| (share - 0.25) * chord;
         let place = Pose::at(DVec3::Y * 0.05);
         let (mut last, mut from) = (floor, place.transform_point(DVec3::X * behind(SPAR.1)) - foot);
         let (mut pieces, mut joints, mut strips) = (Vec::new(), Vec::new(), Vec::new());
+        let flapped = !matches!(leaded, Leaded::Bare | Leaded::Nose);
         for i in 0..count {
             let at = long * f64::from(i);
-            let shape = Shape::cuboid(DVec3::new(chord, long, thick));
+            let flap = (flapped && AILERON.0.contains(&pieces.len())).then_some(Flap::new(AILERON.1));
+            // As far as the aileron's hinge where there is one.
+            let deep = if flap.is_some() { 2.0 * (1.0 - AILERON.1 - middle) * chord } else { chord };
+            let shape = Shape::cuboid(DVec3::new(deep, long, thick));
             let (m, thin) = (mass * long, mass * long * long * long / 12.0);
             let props = MassProperties {
                 mass: Kilograms::new(m),
@@ -116,13 +199,16 @@ impl Sprung {
                 chord: Meters::new(chord),
                 twist: Radians::new(0.0),
                 section: section(),
-                flap: None,
+                flap,
                 ice: kn_aero_surface::Ice::default(),
             });
             pieces.push(piece);
             (last, from) = (piece, DVec3::new(to.x, 0.5 * long, 0.0));
         }
-        let wing = SprungWing::new(&world, Wing::new(strips, DVec3::X), place, &pieces)?;
+        let mut wing = SprungWing::new(&world, Wing::new(strips, DVec3::X), place, &pieces)?;
+        if flapped {
+            hang_aileron(&mut world, &mut wing, &pieces, behind(1.0 - AILERON.1), leaded)?;
+        }
         Some(Self { world, wings: vec![(0, wing)], pieces, joints, steps: 0, sways: [0.0; 2] })
     }
 

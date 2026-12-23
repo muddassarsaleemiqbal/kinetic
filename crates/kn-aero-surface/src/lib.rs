@@ -26,7 +26,7 @@ pub mod section;
 pub mod underbody;
 pub mod wing;
 
-pub use flap::{Flap, Tab};
+pub use flap::{Flap, Rates, Tab};
 pub use ice::{Ice, Icing, LeadingEdge};
 pub use lag::Lag;
 pub use occlusion::Occlusion;

@@ -16,13 +16,19 @@
 //!   speed by as much as the wake's lag raises it. The panels' motion is taken on by half a step (their velocities at the rate they last changed), and
 //!   the stiff part of the force is the physics's damping about that ([`crate::Split`]).
 //!
+//! A flap that is a body on its own hinge ([`SprungWing::hinge`]), an aileron or a rudder, is part of it: its angle and its turning lift the section, late
+//! as the rest does, and the air turns it about its hinge (Theodorsen's third equation, but for the pulls of the flap's and the section's accelerations on
+//! each other through the air, small beside a flap's own weight). With its weight behind its hinge it flutters long before the wing does.
+//!
 //! A swing too fast for that, more than about a radian a step, gains a little from the air instead of losing to it, 0.7 of itself a second at most: far
 //! less than a riveted or a welded wing loses in its own metal, a hundredth or two of critical (Fung, *An Introduction to the Theory of Aeroelasticity*,
 //! 1955, §6.11's `g`), which whoever hangs the panels gives their joints.
 
-use kn_aero_surface::{Axes, Lag, Wing};
+use kn_aero_surface::{Axes, Lag, Rates, Wing};
 use kn_math::{DMat3, DQuat, DVec3, det};
 use kn_physics::{AddedInertia, BodyDamping, BodyId, Pose, World};
+
+use kn_units::{NewtonMeters, Radians};
 
 use crate::{Medium, Split};
 
@@ -49,14 +55,24 @@ struct Motion {
     wind: DVec3,
 }
 
+/// What a strip of the wing rides.
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
+struct Ride {
+    /// Its panel, and its wake.
+    panel: usize,
+    lag: Lag,
+    /// The body that is its flap, among the panels, and that body's turn from the panel's with the flap set at nothing.
+    #[serde(default)]
+    flap: Option<(usize, DQuat)>,
+}
+
 /// A wing whose strips ride several bodies.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct SprungWing {
     /// The wing as it is rigged.
     pub wing: Wing,
     panels: Vec<Panel>,
-    /// The panel each strip rides, and its wake.
-    rides: Vec<(usize, Lag)>,
+    rides: Vec<Ride>,
     /// The density the panels' added inertia was last set for.
     density: f64,
 }
@@ -91,9 +107,23 @@ impl SprungWing {
                     panels.len() - 1
                 }
             };
-            rides.push((at, Lag::default()));
+            rides.push(Ride { panel: at, lag: Lag::default(), flap: None });
         }
         Some(Self { wing, panels, rides, density: 0.0 })
+    }
+
+    /// Makes `body`, on a hinge of its own along strip `i`'s flap's, that flap: as it stands now, the flap is set at nothing. Returns `false`, changing
+    /// nothing, for a strip without a flap or bodies that are not in the world.
+    pub fn hinge(&mut self, world: &World, i: usize, body: BodyId) -> bool {
+        let hinged = self.wing.strips().get(i).is_some_and(|s| s.flap.is_some());
+        let Some((ride, pose)) = self.rides.get_mut(i).filter(|_| hinged).zip(world.pose(body)) else { return false };
+        let Some(on) = self.panels.get(ride.panel).and_then(|p| world.pose(p.body)) else { return false };
+        let at = self.panels.iter().position(|p| p.body == body).unwrap_or(self.panels.len());
+        if at == self.panels.len() {
+            self.panels.push(Panel { body, origin: DVec3::ZERO, turn: DQuat::IDENTITY, last: None });
+        }
+        ride.flap = Some((at, on.rotation.inverse() * pose.rotation));
+        true
     }
 
     /// Parts the wing at strip `at`, where its spar has broken: it keeps the strips before it, and the rest are given back as a wing of their own.
@@ -113,9 +143,11 @@ impl SprungWing {
         let density = medium.density.value();
         let set = (density - self.density).abs() > DENSER * self.density;
         let mut airs = Vec::with_capacity(self.rides.len());
-        for (i, (panel, lag)) in self.rides.iter_mut().enumerate() {
-            let strip = self.wing.axes(i).zip(self.panels.get(*panel)).zip(motions.get(*panel).copied().flatten());
-            let Some(((axes, p), mut motion)) = strip else {
+        let mut turns = vec![0.0; self.rides.len()];
+        for (i, ride) in self.rides.iter_mut().enumerate() {
+            let motion = motions.get(ride.panel).copied().flatten();
+            let (Some(axes), Some(p), Some(mut motion)) = (self.wing.axes(i), self.panels.get(ride.panel), motion)
+            else {
                 airs.push(DVec3::ZERO);
                 continue;
             };
@@ -126,19 +158,51 @@ impl SprungWing {
             let back = p.turn.inverse();
             let at = |q: DVec3| back * motion.air(p.origin + p.turn * q);
             let (air, behind) = (at(axes.point), at(axes.point + axes.chord * (0.5 * chord)).dot(axes.normal));
-            let travelled = 2.0 * h * air.dot(axes.chord).abs() / det::max(chord, 1e-6);
-            airs.push(air + axes.normal * (lag.follow(behind, travelled) - air.dot(axes.normal)));
+            let along = air.dot(axes.chord);
+            // A flap's angle is worth `τ β` of the section's, which the section gives it at once, and its turning some more.
+            let (mut late, mut at_once) = (0.0, 0.0);
+            if let Some((f, rest)) = ride.flap
+                && let Some(flap) = motions.get(f).copied().flatten()
+            {
+                let (angle, rate) = motion.flapped(&flap, rest, p.turn * axes.span);
+                self.wing.set_flap(i, Radians::new(angle));
+                if let Some(slot) = turns.get_mut(i) {
+                    *slot = rate;
+                }
+                if let Some(flap) = self.wing.strips().get(i).and_then(|s| s.flap) {
+                    at_once = flap.tau() * flap.effectiveness * angle * along;
+                    late = at_once + flap.rates().wash * 0.5 * chord * rate;
+                }
+            }
+            let travelled = 2.0 * h * along.abs() / det::max(chord, 1e-6);
+            let across = ride.lag.follow(behind + late, travelled) - at_once;
+            airs.push(air + axes.normal * (across - air.dot(axes.normal)));
         }
         self.wing.solve(&airs, medium.density, medium.sound);
         let mut given = vec![Given::default(); self.panels.len()];
-        for (i, &(panel, _)) in self.rides.iter().enumerate() {
+        for (i, ride) in self.rides.iter().enumerate() {
             let strip = self.wing.axes(i).zip(self.wing.strips().get(i));
-            let on = self.panels.get(panel).zip(motions.get(panel).copied().flatten()).zip(given.get_mut(panel));
+            let motion = motions.get(ride.panel).copied().flatten();
+            let on = self.panels.get(ride.panel).zip(motion).zip(given.get_mut(ride.panel));
             if let (Some((axes, strip)), Some(((p, motion), g))) = (strip, on) {
                 let force = self.wing.strip_forces().get(i).copied().unwrap_or(DVec3::ZERO);
                 let loads = (p.turn * force, p.turn * self.wing.strip_moment(i));
                 let section = (strip.chord.value(), strip.section.lift_slope);
-                g.strip(&p.places(axes), section, loads, &motion, density);
+                let places = p.places(axes);
+                g.strip(&places, section, loads, &motion, density);
+                let still = self.wing.hinge_moment(i).map_or(0.0, NewtonMeters::value);
+                let turning = turns.get(i).copied().unwrap_or(0.0);
+                if let Some((f, flap)) = ride.flap.zip(strip.flap)
+                    && let Some(turned) = motions.get(f.0).copied().flatten()
+                {
+                    let hinged =
+                        g.flap(&places, (strip.chord.value(), flap.rates()), (still, turning), &motion, density);
+                    // The flap's own axes.
+                    let span = turned.turn.inverse() * (motion.turn * places.span);
+                    if let Some(own) = given.get_mut(f.0) {
+                        own.hinged(span, hinged);
+                    }
+                }
             }
         }
         for ((p, motion), g) in self.panels.iter().zip(&motions).zip(&given) {
@@ -198,6 +262,16 @@ impl Panel {
 }
 
 impl Motion {
+    /// How far `flap` is turned about `span` (the panel's axes) from its `rest`, trailing edge down, rad, and how fast, rad/s.
+    fn flapped(&self, flap: &Self, rest: DQuat, span: DVec3) -> (f64, f64) {
+        let back = self.turn.inverse();
+        let mut off = (back * flap.turn * rest.inverse()).normalize();
+        if off.w < 0.0 {
+            off = -off;
+        }
+        (off.to_scaled_axis().dot(span), (back * (flap.turn * flap.spin) - self.spin).dot(span))
+    }
+
     /// The air's velocity past the point `at`, both in the panel's axes.
     fn air(&self, at: DVec3) -> DVec3 {
         self.wind - self.velocity - self.spin.cross(at)
@@ -230,6 +304,36 @@ impl Given {
             coupling: was.coupling + outer(a.normal, arm, m),
             inertia: was.inertia + outer(arm, arm, m) + outer(a.span, a.span, m * b * b / 8.0),
         });
+    }
+
+    /// Adds what the strip's flap does to it as it turns at `turning`, `still` the air's moment about its hinge at its angles alone, and gives that moment
+    /// whole, its damping and the air that turns with the flap.
+    fn flap(
+        &mut self,
+        a: &Axes,
+        (chord, rates): (f64, Rates),
+        (still, turning): (f64, f64),
+        motion: &Motion,
+        density: f64,
+    ) -> (f64, f64, f64) {
+        let b = 0.5 * chord;
+        let middle = a.point + a.chord * (0.5 * b);
+        let along = motion.air(middle).dot(a.chord).abs();
+        let moved = density * b * b * along * a.length;
+        self.put(a.normal * (moved * rates.lift * turning), middle);
+        let turned = moved * b * rates.turned;
+        let hinge = still + moved * b * rates.pitched * motion.spin.dot(a.span) + turned * turning;
+        self.moment += a.span * (moved * b * rates.moment * turning - hinge);
+        (hinge, det::max(-turned, 0.0), density * b * b * b * b * rates.inertia * a.length)
+    }
+
+    /// Adds the air's moment about a flap's hinge along `span` to the flap: that, its damping and the inertia of the air it turns.
+    fn hinged(&mut self, span: DVec3, (moment, damping, inertia): (f64, f64, f64)) {
+        self.moment += span * moment;
+        self.slope.add(damping, (DVec3::ZERO, span), (DVec3::ZERO, span));
+        let was = self.added.unwrap_or(AddedInertia::NONE);
+        let own = DMat3::from_cols(span * span.x, span * span.y, span * span.z) * inertia;
+        self.added = Some(AddedInertia { inertia: was.inertia + own, ..was });
     }
 
     fn put(&mut self, force: DVec3, at: DVec3) {

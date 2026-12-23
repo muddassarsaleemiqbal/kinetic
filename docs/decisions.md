@@ -28941,3 +28941,19 @@ lag is that of two-dimensional flow; a short wing's is shorter (Jones), which pu
 
 **To watch:** the air-water lab's bench 1, sixth station: a foam wing on a flat spar. At 40 m/s it hardly stirs, at 45 it swings as far as its stall lets it, at
 50 it breaks off; `Enter` puts lead in its nose, and it stands at 60.
+
+## 868. A flap that flutters on its hinge (`kn-aero-surface` `flap.rs`, `kn-couple-air-water` `sprung.rs`, `kn-stress` `air_water/flutter.rs`) (2026-12-23)
+
+`docs/catalogue/aero.md` gives a `control_surface` a "mass balance weight" and "flutter if unbalanced". `SprungWing::hinge` makes a body on a hinge of its
+own the flap of a strip: its angle lifts the section with the wake's lag, its turning adds Theodorsen's rates (`Flap::rates`, his `T` coefficients), and
+the air's moment about its hinge goes on it and, turned round, on the panel.
+
+**Left out:** the pulls that the flap's and the section's accelerations have on each other through the air (`T₁`, `T₇` and `T₁₃`): worked out with and
+without them, the flutter speed of the section below moves by 0.1 %.
+
+**Against the published case,** the section of Conner, Tang, Dowell and Virgin (1997) that heaves, pitches and has a flap on a spring: 23.6 m/s and
+6.15 Hz, where they worked out 23.9 and 6.11 from Theodorsen's equations, and measured 20.6 and 5.47.
+
+**To watch:** the tunnel's sprung wing (§867), its nose leaded: `Enter` hangs an aileron on its outer panels, 0.4 kg whose weight is 45 mm behind its hinge.
+Left free it shivers at 20 m/s and breaks the wing off at 35; lead ahead of its hinge puts that off to 45; a taut cable, 40 N·m a radian, holds it and
+the wing at 60. A balanced aileron that is free still flutters in the end in Theodorsen's equations too, which is why real ones have both.

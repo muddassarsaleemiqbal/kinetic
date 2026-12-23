@@ -3,8 +3,8 @@
 use bevy::prelude::Color;
 use kn_stress::air_water::{
     Aground, Airstrip, Alongside, Anchorage, Arrival, Balance, Beach, Berthing, Does, FloatPlane, Ford, Frozen, HURRY,
-    Held, Helipad, Inclining, JetBoat, Lane, Phase, Rigged, RunUp, Runabout, Running, ScrewStand, SeaWater, Slipway,
-    SternDrive, Tow, Trouble, Tunnel, Twins, Wakes, Washout,
+    Held, Helipad, Inclining, JetBoat, Lane, Leaded, Phase, Rigged, RunUp, Runabout, Running, ScrewStand, SeaWater,
+    Slipway, SternDrive, Tow, Trouble, Tunnel, Twins, Wakes, Washout,
 };
 
 use crate::panel::{GREEN, PLAIN, RED};
@@ -105,9 +105,18 @@ fn tunnel(rig: &Tunnel, wind: f64) -> (String, Vec<Line>) {
             ],
         ),
         Balance::Sprung { sway, twist, loaded, leaded } => (
-            "a 2 m wing on a flat spar that gives (Enter: lead in its nose, or none)",
+            "a 2 m wing on a flat spar that gives (Enter: lead, a free aileron, lead in that, a cable to it)",
             vec![
-                plain(if leaded { "lead in its nose" } else { "its weight behind its spar" }.to_owned()),
+                plain(
+                    match leaded {
+                        Leaded::Bare => "its weight behind its spar",
+                        Leaded::Nose => "lead in its nose",
+                        Leaded::Loose => "lead in its nose, a free aileron with none",
+                        Leaded::Both => "lead in its nose and in its free aileron's",
+                        Leaded::Held => "lead in its nose, its aileron held by a cable",
+                    }
+                    .to_owned(),
+                ),
                 plain(format!("its tip sways {:.0} mm", 1e3 * sway)),
                 twist.map_or_else(
                     || judged("its spar has broken (R stands it again)".to_owned(), false),

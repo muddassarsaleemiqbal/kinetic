@@ -4,7 +4,8 @@
 //!
 //! - **Bench 1, the wind tunnel** (`1`): a sharp cube, a round pole through its drag crisis, a pickup (`Enter` its
 //!   bonnet), a wing (`Enter` its flap, then down over the floor) and a radiator with its fan (`Enter` works the engine
-//!   harder) and a wing on a spar that gives, which flutters past some wind until it breaks (`Enter` lead in its nose);
+//!   harder) and a wing on a spar that gives, which flutters past some wind until it breaks (`Enter` lead in its
+//!   nose, then a free aileron, lead in that, and a cable to it);
 //!   `[` and `]` the wind, 5 to 60 m/s.
 //! - **Bench 2, the helicopter** (`2`): the light two-bladed helicopter in the hover (`Enter` near the ground and up),
 //!   sinking into its own wake (`Enter` flies out of it), cruising (`Enter` stops its engine), cruising until its nose
