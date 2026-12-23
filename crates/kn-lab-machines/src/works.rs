@@ -307,6 +307,8 @@ fn splitter(out: &mut Works, s: &Splitter, turns: &Turns) {
 /// The loader's engine and its four rams, each out as far as it is: the steering's, the lift's, the bucket's and the leg's.
 fn backhoe(out: &mut Works, b: &Backhoe, turns: &Turns) {
     motor(out, b.engine(), turns, &[1]);
+    let (_, long) = Crank::of(b.engine(), [LONG, TALL]);
+    accessories(out, b, long, Spin { angle: b.engine().angle(), rate: turns.of(0).rate });
     let mut z = BEHIND + 0.7;
     for (travel, _) in b.reading().rams {
         let foot = DVec3::new(-0.9, 0.16, z);
@@ -336,6 +338,49 @@ fn tail_lift(out: &mut Works, t: &TailLift, turns: &Turns) {
     out.put(Shape::cuboid(DVec3::new(1.5, 0.05, 1.0)), STEEL, Placed::at(tip + DVec3::new(0.75, 0.0, 0.0)));
     let lies = Shape::Sphere { radius: Meters::new(0.05) };
     out.put(lies, STEEL, Placed::at(tip));
+}
+
+/// The backhoe's fan and alternator on the crank's belt at its nose, and its starter's pinion while it cranks. The
+/// fan has its own turning, so its viscous clutch shows: it lags the belt cold and catches up as the water heats.
+/// With the belt off there is no belt to see and the fan coasts to a stop.
+fn accessories(out: &mut Works, b: &Backhoe, long: f64, drive: Spin) {
+    let [fan, alternator, pinion] = b.spins();
+    let (hub, blades, small) = (0.09, 0.075, 0.0375);
+    let across = DQuat::from_rotation_y(-core::f64::consts::FRAC_PI_2);
+    let nose = DVec3::new(-0.5 * (long + 0.5) - 0.12, LIES, BEHIND);
+    let plane = Placed::at(nose).turned(across);
+    let turning = |(angle, rate): (f64, f64)| Spin { angle: -angle, rate: -rate };
+    let wheels = [
+        Pulley::new((0.0, 0.0), hub),
+        Pulley { at: (0.0, 0.3), radius: blades, rim: None, spin: Some(turning(fan)) },
+        Pulley { at: (0.21, 0.17), radius: small, rim: None, spin: Some(turning(alternator)) },
+    ];
+    let wide = 0.028;
+    if b.reading().water_faults.0 {
+        out.belt(&wheels, &plane, (-drive.angle * hub, -drive.rate * hub), wide);
+    } else {
+        for wheel in wheels {
+            let at = nose + across * DVec3::new(wheel.at.0, wheel.at.1, 0.0);
+            let face = Placed::at(at).turned(across);
+            let spin = wheel.spin.unwrap_or(Spin { angle: -drive.angle, rate: -drive.rate });
+            out.shaft((0.86 * wide, wheel.radius), IRON, &face, spin);
+        }
+    }
+    // Four blades on the fan, so that its speed is plain to see.
+    let middle = nose + across * DVec3::new(0.0, 0.3, 0.0);
+    let whirl = DVec3::X * -fan.1;
+    for k in 0..4 {
+        let turned = DQuat::from_rotation_x(-fan.0 + core::f64::consts::FRAC_PI_2 * f64::from(k));
+        let at = middle + turned * (DVec3::Y * 0.12);
+        let blade = Shape::cuboid(DVec3::new(0.012, 0.11, 0.05));
+        out.put(blade, STEEL, Placed::at(at).turned(turned).whirling_about(whirl, middle));
+    }
+    // Its starter, bolted on by the flywheel, and the pinion that turns only while the key is turned.
+    let at = DVec3::new(-0.5 * (long + 0.5) + long + 0.06, LIES - 0.14, BEHIND);
+    let body = Placed::at(at - DVec3::X * 0.12).turned(across);
+    out.shaft((0.2, 0.055), IRON, &body, Spin { angle: 0.0, rate: 0.0 });
+    let spin = Spin { angle: pinion.0, rate: pinion.1 };
+    out.shaft((0.07, 0.035), STEEL, &Placed::at(at).turned(across), spin);
 }
 
 #[cfg(test)]

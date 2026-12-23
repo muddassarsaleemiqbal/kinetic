@@ -313,6 +313,8 @@ pub struct Backhoe {
     wires: Electrics,
     cranking: bool,
     turned: (f64, f64),
+    /// How far its fan has turned, rad, which its viscous clutch keeps behind its belt.
+    fanned: f64,
     /// How hard a hand works the fuel primer, 0 to 1.
     primer: f64,
     /// Its lubrication in its own circuit, its oil's grade, and what is wrong with it: the share of the oil filter
@@ -376,6 +378,7 @@ impl Backhoe {
             wires: electrics(),
             cranking: false,
             turned: (0.0, 0.0),
+            fanned: 0.0,
             primer: 0.0,
             sump: sump_net,
             lube,
@@ -737,6 +740,18 @@ impl Backhoe {
         self.supply.supply(&self.fuel)
     }
 
+    /// How far its fan, its alternator and its starter have turned, rad, and how fast each is turning now, rad/s.
+    /// The bench draws them from this: the fan lags its belt by its clutch, and the starter stands still once the
+    /// engine has fired.
+    #[must_use]
+    pub fn spins(&self) -> [(f64, f64); 3] {
+        let omega = self.shaft.1;
+        let belt = self.cooling.faults.belt;
+        let spin = if belt { PULLEY } else { 0.0 };
+        let cranks = if self.cranking && omega < FIRES { RING * omega } else { 0.0 };
+        [(self.fanned, self.cooling.fan(omega).0), (self.turned.1, spin * omega), (self.turned.0, cranks)]
+    }
+
     /// Runs the electrics for a step: the starter turns the crank while the key is turned and the engine has not
     /// fired, and the alternator turns on the fan belt's pulley. Gives the torque they put on the crank, N·m, and
     /// whether the circuit settled.
@@ -785,7 +800,9 @@ impl Backhoe {
         self.cooling.drive(&mut self.water, &inputs, Seconds::new(DT));
         let settled = self.water.step(Seconds::new(DT)).is_ok_and(|r| r.converged);
         self.reading.settled &= settled;
-        (self.cooling.block(&self.water), self.cooling.fan(omega).1)
+        let (fan, drag) = self.cooling.fan(omega);
+        self.fanned += fan * DT;
+        (self.cooling.block(&self.water), drag)
     }
 
     /// Runs the lubrication for a step and gives the gallery's pressure, Pa, which is what the engine runs its

@@ -402,3 +402,29 @@ fn an_open_diode_shows_in_the_alternators_ripple() {
     assert!(open.electric.3 > 10.0 * sound.electric.3, "its ripple was {:.2} A", open.electric.3);
     assert!((open.electric.0 - sound.electric.0).abs() < 0.3, "the bus moved to {:.2} V", open.electric.0);
 }
+
+/// What its belt drives, as the bench draws it. Warm and running, the fan turns, and behind its viscous clutch it
+/// turns slower than its belt would have it; the alternator turns at its pulley's 2.4 times the crank. The starter
+/// stands still, since the engine is running. With the belt off, both stop, and the fan's own drag brings it down.
+#[test]
+fn its_fan_and_its_alternator_turn_on_their_belt() {
+    let mut b = machine();
+    for _ in 0..2 {
+        b.throttle(true);
+    }
+    b.run(12.0);
+    let omega = b.reading().engine.0 * core::f64::consts::PI / 30.0;
+    let [fan, alternator, starter] = b.spins();
+    assert!(fan.1 > 20.0, "the fan stands at {:.1} rad/s", fan.1);
+    assert!(fan.1 < 1.1 * 1.1 * omega, "the fan outruns its belt at {:.1} rad/s", fan.1);
+    assert!((alternator.1 - 2.4 * omega).abs() < 1e-9, "the alternator turns at {:.1} rad/s", alternator.1);
+    assert!(starter.1.abs() < 1e-9, "the starter turns at {:.1} rad/s with the engine running", starter.1);
+    let turned = fan.0;
+    assert!(turned > 0.0, "the fan has not turned");
+    b.fan_belt(false);
+    b.run(12.0);
+    let [stopped, idle, _] = b.spins();
+    assert!(stopped.1 < 0.1 * fan.1, "the fan still turns at {:.1} rad/s with its belt off", stopped.1);
+    assert!(idle.1.abs() < 1e-9, "the alternator still turns at {:.1} rad/s", idle.1);
+    assert!(stopped.0 > turned, "the fan's angle went backwards");
+}

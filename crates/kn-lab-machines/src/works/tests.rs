@@ -61,3 +61,32 @@ fn the_load_hangs_where_the_hoist_has_it() {
     let up = h.reading().load.0;
     assert!(up > 0.2 && (height(&lab) - floor - HOIST * up).abs() < 1e-9, "{up}");
 }
+
+/// Bench 4's backhoe shows what its belt drives: the belt itself, the fan it turns and the alternator's pulley. The
+/// works move while it runs, and with the belt off the belt is gone from them.
+#[test]
+fn the_backhoes_belt_shows_what_it_drives() {
+    let mut lab = Lab::new();
+    let _ = lab.act(Act::Bench(4));
+    lab.build();
+    while !matches!(lab.rig, Rig::Backhoe(_)) {
+        assert!(lab.act(Act::NextStation), "bench 4 has no backhoe");
+        lab.build();
+    }
+    let _ = lab.act(Act::Start);
+    for _ in 0..240 {
+        lab.frame();
+    }
+    let before = works(&lab, 1e-3);
+    lab.frame();
+    let after = works(&lab, 1e-3);
+    let moved = before.iter().zip(&after).filter(|(a, b)| a.at.position != b.at.position).count();
+    assert!(moved > 0, "nothing moves on a running backhoe");
+    let _ = lab.act(Act::Glow);
+    assert!(lab.note.contains("fan belt has gone"), "{}", lab.note);
+    for _ in 0..240 {
+        lab.frame();
+    }
+    let off = works(&lab, 1e-3);
+    assert!(off.len() < before.len(), "its belt is still drawn: {} pieces against {}", off.len(), before.len());
+}

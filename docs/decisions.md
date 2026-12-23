@@ -28326,3 +28326,25 @@ A tyre that came off loam onto the lip of a packed lift, a face 5 to 14 cm high 
 - **What it gives:** loose loam 0.3 m thick goes to 90 % of Proctor's in one shaken pass and 92 % in four, 0.22 m thick; by weight alone 85 % and then 87 %. Loads on the drum 65 kN, blows 110 kN.
 - **Chosen:** the masses, 7.9 kg·m and 30 Hz are makers' figures for the class; the reliefs, the driver's gains and the mass's lie are estimates. The drum drives with half the soil's grip.
 - **Left out:** padfoot and oscillating drums, the packed soil a double jump breaks up again, and the ground's shaking felt by what stands beside it.
+
+## 1040. Drawing what the backhoe's belt drives (`kn_lab_machines::works`; the player sees every turning thing)
+
+**What.** Bench 4's backhoe now shows its accessory drive: a belt at the engine's nose round the crank's pulley, a
+four-bladed fan and the alternator's small pulley, with the starter bolted on by the flywheel and its pinion turning
+while the key is turned. Each part turns at its own speed, taken from the machine (`Backhoe::spins`), not from the
+crank.
+
+**Why.** §875 and §878 gave the machine a fan, a belt and an alternator, and the bench drew none of them. The rule is
+that anything turning the player can see must be working and animated, so a fan that stops when its belt goes should
+be visible stopping.
+
+**Taking each part's own angle.** The fan sits behind a viscous clutch, so it lags its belt: at 2,192 r/min of crank
+the fan turns at 112 rad/s where its belt would have it at 126. Were it drawn from the belt, the clutch would be
+invisible and the picture would lie. The alternator turns at its pulley's 2.4 times the crank, and both stop when the
+belt goes, while the crank keeps turning. The starter's pinion turns only while it is engaged, but the starter's body
+is always drawn, so the pieces on the bench do not come and go as the engine fires.
+
+**Checks.** `its_fan_and_its_alternator_turn_on_their_belt` holds the three speeds against the machine, and
+`the_backhoes_belt_shows_what_it_drives` takes the belt off on the bench and finds the belt gone from the drawing.
+
+**Left out.** No belt tension or squeal, no fan shroud, and the blades are plain plates rather than a moulded fan.
