@@ -143,6 +143,12 @@ impl Mire {
         (self.terrain, self.prints) = (before.terrain, before.prints);
     }
 
+    /// What the boots come to rest on, inside the ground that is seen.
+    #[must_use]
+    pub const fn rest(&self) -> BodyId {
+        self.rest
+    }
+
     /// How far a boot sinks under a step's greatest load, m.
     #[must_use]
     pub const fn sinks(&self) -> f64 {

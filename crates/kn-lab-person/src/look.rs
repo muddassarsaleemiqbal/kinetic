@@ -9,7 +9,7 @@ use kn_person::body::Segment;
 use kn_physics::{BodyId, Material, Pose, Shape};
 use kn_shell::camera::Flyer;
 use kn_shell::{Cast, Moment, Paint, Placed, Stage};
-use kn_stress::person::{LaneKind, Print, Site, ToolPart};
+use kn_stress::person::{ICE, LaneKind, Print, Site, ToolPart};
 use std::collections::{HashMap, HashSet};
 
 use crate::sim::{LabRes, Overlay};
@@ -19,13 +19,22 @@ const SOLE: (f64, f64) = (0.30, 0.11);
 /// The largest body framed when a scene opens, m³: the grounds and roads are left out.
 const FRAMED: f64 = 2000.0;
 
-/// A material's paint; a person's clothed limbs and boots (rubber's density) in a work jacket's orange.
+/// A material's paint; a person's clothed limbs and boots (rubber's density) in a work jacket's orange, and mud, snow and ice as they look, by how heavy they are.
 fn paint(material: &Material) -> Paint {
     let own = Paint::of(material);
-    if (material.density.value() - 1100.0).abs() < 200.0 && material.friction <= 0.7 {
-        return own.coloured([226, 120, 40]);
+    let weighs = |density: f64| (material.density.value() - density).abs() < 1.0;
+    let heavy = |lane: LaneKind| weighs(lane.ground().density.value());
+    if weighs(ICE.density.value()) {
+        own.coloured([176, 205, 222])
+    } else if heavy(LaneKind::Snow) {
+        own.coloured([232, 238, 245])
+    } else if heavy(LaneKind::Mud) {
+        own.coloured([104, 78, 54])
+    } else if (material.density.value() - 1100.0).abs() < 200.0 && material.friction <= 0.7 {
+        own.coloured([226, 120, 40])
+    } else {
+        own
     }
-    own
 }
 
 /// Frames a scene just built: the camera back and above the box its bodies span (the grounds and roads left out),
@@ -64,7 +73,9 @@ pub(crate) fn show(lab: Res<LabRes>, mut cast: Cast<Thing>) {
     let site = &lab.0.site;
     let world = site.world();
     let sit = seated(site);
-    let own: Vec<BodyId> = site.cabs().flat_map(|c| bodies_of(&c.operator)).collect();
+    // What boots come to rest on in soft ground lies inside the ground that is seen.
+    let under = site.walkers().filter_map(|w| w.mire()).map(|m| m.rest());
+    let own: Vec<BodyId> = site.cabs().flat_map(|c| bodies_of(&c.operator)).chain(under).collect();
     let rest = world.bodies().filter(|b| !own.contains(b)).filter_map(|b| {
         Some((Thing::Body(b), Placed::of(&world.pose(b)?), (world.shape(b)?, paint(&world.material(b)?))))
     });

@@ -45,7 +45,7 @@ pub use gale::Gale;
 pub use kn_impact::Catch;
 pub use lane::{Lane, LaneKind};
 pub use live::{Guarded, Live, Shocked};
-pub use pusher::Pusher;
+pub use pusher::{ICE, Pusher};
 pub use site::{Observer, Party, STEPS_PER_FRAME, Site, SiteSplit, Tally, round_trip};
 pub use tools::{
     Clamping, Doused, Douser, Filled, Filler, Filling, Jacked, Jacking, Jumped, Jumper, Tightened, Tightening,

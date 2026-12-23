@@ -34,7 +34,7 @@ const HANDS: f64 = 1.0;
 const FACE: f64 = 0.45;
 const APART: f64 = 0.2;
 /// Ice, by its density.
-const ICE: Material = Material { density: KilogramsPerCubicMeter::new(917.0), ..Material::CONCRETE };
+pub const ICE: Material = Material { density: KilogramsPerCubicMeter::new(917.0), ..Material::CONCRETE };
 /// Steps stood before the hands come up, reached before they push, over which the push comes, and in all, before a fresh worker stands behind a truck put back.
 const STOOD: u32 = 240;
 const REACHED: u32 = 480;

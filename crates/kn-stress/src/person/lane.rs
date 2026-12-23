@@ -81,6 +81,17 @@ impl LaneKind {
         }
     }
 
+    /// What its strip is of: concrete, or its soil as heavy as that lies.
+    #[must_use]
+    pub fn ground(self) -> Material {
+        let soil = match self {
+            Self::Mud => SoilKind::Clay,
+            Self::Snow => SoilKind::Snow,
+            _ => return FLOOR,
+        };
+        Material { density: soil.params().bank_density, ..FLOOR }
+    }
+
     /// Its soil's pressure–sinkage law, for soft ground.
     #[must_use]
     pub fn soil(self) -> Option<Bekker> {
@@ -219,7 +230,7 @@ impl Lane {
         if self.kind == LaneKind::Trench {
             return self.build_trench(world, length);
         }
-        world.add_body(&BodyDesc::fixed(self.shape(), FLOOR, self.strip()))?;
+        world.add_body(&BodyDesc::fixed(self.shape(), self.kind.ground(), self.strip()))?;
         if let LaneKind::Step(high) = self.kind {
             let x = self.start + LEAD_IN;
             let size = DVec3::new(self.start - 2.0 + length - x, high, 2.0 * HALF_WIDTH);
