@@ -12,6 +12,7 @@
 pub mod brush;
 #[cfg(test)]
 mod cases;
+pub mod castor;
 pub mod envelope;
 pub mod gas;
 pub mod load;

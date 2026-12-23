@@ -17,6 +17,7 @@ mod flap;
 pub mod ground;
 mod hover;
 mod inflow;
+pub mod lag;
 mod rotor;
 pub mod wake;
 
@@ -24,4 +25,4 @@ pub use blade::{Blade, MEASURED_INDUCED, Twist, measured_slope};
 pub use flap::Propagator;
 pub use hover::{Axial, Hover};
 pub use inflow::{Inflow, MASS_HARMONIC, MASS_MEAN};
-pub use rotor::{Controls, Flap, Hub, Links, Motion, Rotor, Shed, State, bond, tip_factor};
+pub use rotor::{BladeSet, Controls, Flap, Hub, Links, Motion, Rotor, Shed, State, bond, tip_factor};

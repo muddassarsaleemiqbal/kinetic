@@ -6,7 +6,7 @@ use kn_aero_surface::{Ice, Section};
 use kn_math::{DVec3, det};
 use kn_units::Radians;
 
-use super::{Controls, Rotor, ice};
+use super::{BladeSet, Controls, Rotor, ice};
 use crate::Inflow;
 use crate::blade::{GAUSS_2, GAUSS_8, span};
 
@@ -17,6 +17,8 @@ pub(super) struct Air<'a> {
     pub section: Section,
     /// The ice on each blade; empty while they are clean.
     pub ice: &'a [[Ice; ice::STATIONS]],
+    /// How the blades are set apart; empty while they are all alike.
+    pub sets: &'a [BladeSet],
     /// The hub's air and angular velocity, and the shaft's speed.
     pub air: DVec3,
     pub rate: DVec3,
@@ -57,7 +59,8 @@ impl Air<'_> {
         let along = radial * cos_beta + DVec3::Z * sin_beta;
         let normal = DVec3::Z * cos_beta - radial * sin_beta;
         let c = self.controls;
-        let pitch = c.collective.value() + c.cosine.value() * cos_psi + c.sine.value() * sin_psi
+        let set = self.sets.get(index).map_or(0.0, |s| s.pitch.value());
+        let pitch = c.collective.value() + set + c.cosine.value() * cos_psi + c.sine.value() * sin_psi
             - self.rotor.pitch_flap * (beta - self.rotor.precone.value());
         let (sin_wind, cos_wind) = det::sin_cos(psi - self.wind);
         // The blade's turning about its own length: the swashplate's, and the hub's and shaft's along it.

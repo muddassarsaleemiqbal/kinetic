@@ -27,6 +27,8 @@
 //! - **Broken blades:** a blade may end short of the tip ([`State::cut`]). What is left lifts out to its end, flaps
 //!   with the inertia left to it, and no longer balances the blades across the hub ([`broken`]).
 //! - **The pitch links:** the moments that twist the blades, which the controls hold ([`State::links`], [`links`]).
+//! - **Track and balance:** a blade set with more pitch than the others flies above them and one that is heavier pulls harder, and either
+//!   shakes the hub once a turn ([`State::set_blade`], [`track`]).
 //! - **Ice:** what grows on the blades, spoils their sections and is thrown off ([`State::accrete`]).
 //! - **Sub-intervals:** a step is cut into `⌈Ω h / 0.22⌉` pieces, each read at its midpoint: the azimuth, each flap
 //!   carried half a piece at its rate, and the inflow carried half a piece under the last piece's forcing. The blades'
@@ -41,6 +43,7 @@ mod ice;
 mod links;
 mod rough;
 mod step;
+mod track;
 
 use kn_aero_surface::Ice;
 use kn_math::DVec3;
@@ -52,6 +55,7 @@ use crate::{Blade, Inflow};
 
 pub use ice::{Shed, bond};
 pub use links::Links;
+pub use track::BladeSet;
 
 /// How the blades are held on the shaft.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -194,6 +198,9 @@ pub struct State {
     bump: f64,
     /// The ice on each blade's lifting stations; empty while the blades are clean.
     ice: Vec<[Ice; ice::STATIONS]>,
+    /// How each blade is set apart from the others; empty while they are all alike.
+    #[serde(default)]
+    sets: Vec<BladeSet>,
     /// What the pitch links held over the last step: Σ L, Σ L cos ψ and Σ L sin ψ, N·m.
     #[serde(default)]
     links: [f64; 3],
@@ -218,6 +225,7 @@ impl State {
             left: Vec::new(),
             bump: 0.0,
             ice: Vec::new(),
+            sets: Vec::new(),
             links: [0.0; 3],
         }
     }

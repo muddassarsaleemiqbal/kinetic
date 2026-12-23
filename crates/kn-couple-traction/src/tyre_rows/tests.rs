@@ -10,5 +10,6 @@ mod heat;
 mod hold;
 mod life;
 mod seat;
+mod shimmy;
 mod soil;
 mod turn;

@@ -1,9 +1,10 @@
 //! Hydropneumatic struts: a cylinder standing on oil, its spring the gas in an accumulator and its damper the orifice between
-//! them, as under a mobile crane's axles (`catalogue/suspension-steering.md`, `hydropneumatic_strut`).
+//! them, as under a mobile crane's axles (`catalogue/suspension-steering.md`, `hydropneumatic_strut`) and, as an oleo leg, under an
+//! aeroplane's nose (`catalogue/aero.md`, `landing_gear`).
 
 use core::f64::consts::PI;
 
-use kn_units::{CubicMeters, Meters, MetersPerSecond, Pascals, SquareMeters};
+use kn_units::{CubicMeters, Meters, MetersPerSecond, Newtons, Pascals, Seconds, SquareMeters};
 
 use crate::Push;
 
@@ -73,6 +74,24 @@ impl Strut {
         Push { force: (pressure - AIR + held) * area, stiffness: rises * area, damping }
     }
 
+    /// Settles it on a tyre of `tyre`, N/m, that `pressed` of squeeze is shared with, `was` how far in it stood a step of `step` before: how far
+    /// in it stands now, and what the two carry. All the way in or out, the tyre has the rest to itself.
+    #[must_use]
+    pub fn settles(&self, was: Meters, pressed: Meters, tyre: f64, step: Seconds) -> (Meters, Newtons) {
+        let (was, pressed, dt) = (was.value(), pressed.value(), step.value().max(1e-9));
+        let on = |x: f64| tyre * (pressed - x).max(0.0);
+        let (mut low, mut high) = (0.0, self.stroke.value());
+        for _ in 0..40 {
+            let mid = 0.5 * (low + high);
+            if self.push(Meters::new(mid), MetersPerSecond::new((mid - was) / dt)).force < on(mid) {
+                low = mid;
+            } else {
+                high = mid;
+            }
+        }
+        (Meters::new(low), Newtons::new(on(low)))
+    }
+
     /// Locks it where it stands, `squeezed` from all the way out, or lets it go.
     pub fn lock(&mut self, at: Option<Meters>) {
         self.locked = at;
@@ -118,5 +137,57 @@ mod tests {
         // Pulled out faster than its oil follows, it pulls no harder than a vacuum.
         s.lock(None);
         assert!((s.push(half, MetersPerSecond::new(-5.0)).force + 101_325.0 * 7.854e-3).abs() < 1.0);
+    }
+
+    /// An oleo leg of 64 mm at 3.1 bar over a tyre of 120 kN/m, 250 kg dropped on it at 2 m/s. With an orifice too wide to hold it back it is a
+    /// spring: at its deepest the gas's work and the tyre's hold all the fall's, by hand from `p V^1.4`. With its own it stops far short of
+    /// that, bounces a third as high at most, and stands where its gas carries the 250 kg.
+    #[test]
+    fn an_oleo_leg_takes_a_landing_in_its_gas_and_its_orifice() {
+        let leg = Strut {
+            bore: Meters::new(0.064),
+            stroke: Meters::new(0.2),
+            precharge: Pascals::new(4.1e5),
+            gas: CubicMeters::new(8.5e-4),
+            orifice: SquareMeters::new(6.7e-5),
+            oil: CubicMeters::new(0.0),
+            locked: None,
+        };
+        let (mass, tyre, dt) = (250.0, 1.2e5, 1.0 / 2400.0);
+        let drop = |leg: &Strut, seconds: f64| {
+            let (mut x, mut v, mut inside, mut out) = (0.0_f64, 2.0_f64, Meters::new(0.0), Vec::new());
+            let mut t = 0.0;
+            while t < seconds {
+                let (now, force) = leg.settles(inside, Meters::new(x.max(0.0)), tyre, Seconds::new(dt));
+                inside = now;
+                v += (9.806_65 - force.value() / mass) * dt;
+                x += v * dt;
+                t += dt;
+                out.push((x, inside.value(), force.value()));
+            }
+            out
+        };
+        let deepest = |run: &[(f64, f64, f64)]| run.iter().fold((0.0, 0.0, 0.0), |a, b| if b.0 > a.0 { *b } else { a });
+        let open = drop(&Strut { orifice: SquareMeters::new(1.0), ..leg }, 0.5);
+        let (x, inside, force) = deepest(&open);
+        let left = 1.0 - leg.area() * inside / 8.5e-4;
+        let gas = 4.1e5 * 8.5e-4 / 0.4 * (libm::pow(left, -0.4) - 1.0) - AIR * leg.area() * inside;
+        let (held, fallen) = (gas + 0.5 * force * force / tyre, 0.5 * mass * 4.0 + mass * 9.806_65 * x);
+        println!("{x} m, {inside} of it the leg's, {force} N: {held} J of {fallen}");
+        assert!((held / fallen - 1.0).abs() < 0.02, "{held} J of {fallen}");
+
+        let run = drop(&leg, 3.0);
+        let (damped, ..) = deepest(&run);
+        let low = run.iter().position(|r| r.0 >= damped).unwrap_or(0);
+        let up = run.iter().skip(low).map(|r| r.0).fold(f64::INFINITY, f64::min);
+        let (rests, stands, force) = run.last().copied().unwrap_or_default();
+        println!("{damped} m deep, back to {up}, rests at {rests}, {stands} the leg's, on {force} N");
+        assert!(damped < 0.9 * x && up > -0.07, "{damped} m deep, back to {up}");
+        let carries = leg.push(Meters::new(stands), MetersPerSecond::new(0.0)).force;
+        // The last of its swing dies slowly, its orifice holding by the square of its speed.
+        assert!(
+            (carries - mass * 9.806_65).abs() < 100.0 && (force - carries).abs() < 100.0,
+            "{carries} and {force} N"
+        );
     }
 }

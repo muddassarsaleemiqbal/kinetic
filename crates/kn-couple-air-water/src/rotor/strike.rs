@@ -124,7 +124,8 @@ impl RotorMount {
     /// Blade `blade`'s direction, its normal and its flap hinge's axis `time` s from now, world axes.
     fn axes(&self, riding: &Riding, blade: u32, time: f64) -> [DVec3; 3] {
         let spacing = TAU / f64::from(self.rotor.blade.count.max(1));
-        let (sin, cos) = det::sin_cos(riding.azimuth + spacing * f64::from(blade) + riding.spin * time);
+        let (sin, cos) =
+            det::sin_cos(riding.azimuth + spacing * f64::from(blade) + self.ahead(blade) + riding.spin * time);
         let (rise, flat) = det::sin_cos(self.state.flap(&self.rotor, blade));
         let radial = DVec3::new(cos, sin, 0.0);
         [radial * flat + DVec3::Z * rise, DVec3::Z * flat - radial * rise, DVec3::new(sin, -cos, 0.0)]

@@ -115,7 +115,8 @@ impl State {
         let pieces = det::max(1.0, (spin * dt.value() / PIECE).ceil());
         let h = dt.value() / pieces;
         let flapping = flapping(rotor, motion, h);
-        let unbalance = self.unbalance(rotor, spin, self.azimuth.value(), dt.value());
+        let from = (self.azimuth.value(), dt.value());
+        let unbalance = self.unbalance(rotor, spin, from.0, from.1) + self.weighed(rotor, spin, from);
         let mut total = Wrench::default();
         self.bump = 0.0;
         self.links = [0.0; 3];
@@ -168,6 +169,7 @@ impl State {
             controls,
             section: rotor.blade.effective(),
             ice: &self.ice,
+            sets: &self.sets,
             air: motion.air,
             rate: motion.rate,
             spin: flapping.spin,

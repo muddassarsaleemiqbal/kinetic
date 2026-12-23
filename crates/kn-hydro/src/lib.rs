@@ -24,6 +24,7 @@
 //! validation cases are tests beside the models they check.
 
 pub mod drag;
+pub mod foil;
 pub mod mesh;
 pub mod mooring;
 pub mod planing;
@@ -38,6 +39,7 @@ pub mod waterjet;
 pub mod wet;
 
 pub use drag::{Drag, drag};
+pub use foil::{Carries, Foil, Run};
 pub use mesh::{HydroMesh, MeshError};
 pub use mooring::{Hangs, Holds, Kind, Mooring, Seabed, Tackle, hangs};
 pub use planing::{Bottom, Equilibrium, Planing};

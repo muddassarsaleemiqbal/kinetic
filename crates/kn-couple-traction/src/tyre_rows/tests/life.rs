@@ -39,7 +39,7 @@ pub struct Rig {
     road: Plane,
 }
 
-fn body(w: &mut World, mass: f64, pose: Pose) -> BodyId {
+pub fn body(w: &mut World, mass: f64, pose: Pose) -> BodyId {
     let shape = Shape::cuboid(DVec3::splat(0.4));
     let props = MassProperties {
         mass: Kilograms::new(mass),

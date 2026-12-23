@@ -25,14 +25,18 @@
 //! trades the blow with what stands in their way, breaking a blade that meets more than it can bend through
 //! ([`strike`]).
 //!
+//! An articulated rotor's blades may lag on drag hinges too ([`RotorMount::on_drag_hinges`], `kn_aero_rotor::lag`): the hub's own acceleration
+//! over the last step swings them, and what they put on it beyond the leaf's straight blades goes on the leaf.
+//!
 //! A freewheel ([`freewheel`]) joins an engine's shaft to the rotor's as one row on the two hinges' rates, which
 //! reads neither's angle: the engine drives the rotor, and the rotor overruns it once the engine slows or stops.
 
+use kn_aero_rotor::lag::{Lag, LagHinge, Swayed};
 use kn_aero_rotor::{Controls, Hub, Motion, Rotor, State};
 use kn_aero_surface::Wrench;
 use kn_math::DVec3;
 use kn_physics::{BodyId, ExternalKind, ExternalRowId, JointError, JointId, JointMotion, Pose, RowSide, World};
-use kn_units::{Meters, Radians};
+use kn_units::{Meters, NewtonMeters, Radians};
 
 use crate::Medium;
 use crate::body::apply;
@@ -55,7 +59,13 @@ pub struct RotorMount {
     pub hub: Pose,
     /// The first blade's azimuth at the shaft's angle 0.
     pub phase: Radians,
+    /// Its blades on their drag hinges, if they have them.
+    #[serde(default)]
+    pub lag: Option<Lag>,
     last_rate: Option<DVec3>,
+    /// The hub's velocity at the last step, world axes.
+    #[serde(default)]
+    last_moving: Option<DVec3>,
     last: Wrench,
     ring: f64,
 }
@@ -65,7 +75,33 @@ impl RotorMount {
     #[must_use]
     pub fn new(rotor: Rotor, carrier: BodyId, leaf: BodyId, shaft: JointId, hub: Pose, phase: Radians) -> Self {
         let state = State::new(&rotor);
-        Self { rotor, state, carrier, leaf, shaft, hub, phase, last_rate: None, last: Wrench::default(), ring: 0.0 }
+        Self {
+            rotor,
+            state,
+            carrier,
+            leaf,
+            shaft,
+            hub,
+            phase,
+            lag: None,
+            last_rate: None,
+            last_moving: None,
+            last: Wrench::default(),
+            ring: 0.0,
+        }
+    }
+
+    /// The same with its blades free to lag on `hinge`s where they flap.
+    #[must_use]
+    pub fn on_drag_hinges(mut self, hinge: LagHinge) -> Self {
+        self.lag = Some(Lag::new(&self.rotor, hinge));
+        self
+    }
+
+    /// How far blade `blade` stands ahead of its place round the shaft, rad.
+    #[must_use]
+    pub fn ahead(&self, blade: u32) -> f64 {
+        self.lag.as_ref().map_or(0.0, |lag| lag.angle(blade).value())
     }
 
     /// The wrench put on at the last step, hub axes about the hub's centre.
@@ -121,11 +157,32 @@ impl RotorMount {
         let middle = turning + motion.acceleration * (0.5 * dt.value());
         let precession = middle.cross(DVec3::Z * (hinged * motion.spin.value()));
         let weight = world.settings().gravity * self.state.ice(&self.rotor).value();
-        let force = hub.rotation * wrench.force + weight;
-        apply(world, self.leaf, hub.position, force, hub.rotation * (wrench.moment + precession));
+        let lagging = self.lagging(world, (&motion, hub, azimuth), wrench.moment.z);
+        let force = hub.rotation * (wrench.force + lagging.force) + weight;
+        apply(world, self.leaf, hub.position, force, hub.rotation * (wrench.moment + precession + lagging.moment));
         self.last = wrench;
         self.ring = self.state.ring(&motion);
         true
+    }
+
+    /// Swings the blades on their drag hinges over the coming step, the air turning them with `torque`: what they put on the leaf beyond what
+    /// it has, hub axes.
+    fn lagging(&mut self, world: &World, (motion, hub, azimuth): (&Motion, Pose, f64), torque: f64) -> Wrench {
+        let (Some(carrier), Some((v, w))) = (world.pose(self.carrier), world.velocity(self.carrier)) else {
+            return Wrench::default();
+        };
+        let dt = world.settings().step;
+        let moving = v + w.cross(hub.position - carrier.position);
+        let quickens = self.last_moving.map_or(DVec3::ZERO, |before| (moving - before) / dt.value());
+        self.last_moving = Some(moving);
+        let swayed = Swayed {
+            azimuth: Radians::new(azimuth),
+            spin: motion.spin,
+            hub: hub.rotation.inverse() * quickens,
+            torque: NewtonMeters::new(torque),
+        };
+        let Self { lag, rotor, .. } = self;
+        lag.as_mut().map_or_else(Wrench::default, |lag| lag.step(rotor, &swayed, dt))
     }
 }
 
