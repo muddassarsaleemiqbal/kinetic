@@ -54,5 +54,17 @@ pub(super) fn scooter_lines(s: &Scooter) -> Vec<(String, Tone)> {
             ),
             warn(r.cables.2),
         ),
+        (
+            format!(
+                "{:.0} °C at {:.0} % humidity, its winter flap {}; {:.2} g of ice at its throttle, {:.0} % of the throat clear, its plate at {:.0} °C",
+                r.day.0,
+                100.0 * r.day.1,
+                if r.day.2 { "open" } else { "shut" },
+                r.ice.0,
+                100.0 * r.ice.1,
+                r.ice.2
+            ),
+            warn(r.ice.1 < 0.7),
+        ),
     ]
 }

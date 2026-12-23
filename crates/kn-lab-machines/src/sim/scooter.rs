@@ -50,6 +50,16 @@ pub(super) fn act_scooter(act: Act, s: &mut Scooter, note: &mut String) {
             s.renew();
             "a new belt"
         }
+        Act::Glow => {
+            s.damp_day();
+            let (celsius, humidity, _) = s.reading().day;
+            *note = format!("the day is {celsius:.0} °C at {:.0} % humidity", 100.0 * humidity);
+            return;
+        }
+        Act::Charge => {
+            s.winter_flap();
+            either(s.reading().day.2, "its winter flap is open: warm air off the cylinder", "its winter flap is shut")
+        }
         _ => return,
     };
     word.clone_into(note);

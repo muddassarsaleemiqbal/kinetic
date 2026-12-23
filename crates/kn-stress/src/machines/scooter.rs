@@ -7,9 +7,14 @@
 //! - **What goes wrong:** heavy rollers shift up too soon and it is slow off the line; a tired spring lets its belt slip and burn; water in its case makes it slip
 //!   until it has run dry; a worn belt never reaches its top gear; and one worn through parts, with the engine running free. A rusted throttle cable
 //!   ([`kn_drivetrain::cable`]) does not come back when it is let go; a frozen brake cable takes nobody's hand; a frayed one parts at the first hard stop.
+//! - **Ice in its carburettor** ([`Carburettor`]): the petrol that evaporates at its throttle plate chills it 24 K below the air, so on a cool damp day,
+//!   cruising at a part throttle, the air's moisture freezes there and closes the throat. The engine then loses its speed, the rider opens the grip to
+//!   hold it, and that only lets more air through a smaller gap until it dies. The winter flap, which takes its air off the cylinder's shroud 50 K warmer,
+//!   is what stops it, and that is what such a flap is for.
 
 use core::f64::consts::PI;
 
+use kn_couple_machines::{Carburettor, IntakeAir};
 use kn_drivetrain::cable::{CableSpec, ControlCable, Returns};
 use kn_drivetrain::chain::Loaded;
 use kn_drivetrain::variator::{Shoes, Variator, VariatorSpec};
@@ -18,7 +23,8 @@ use kn_engine::combustion::Timing;
 use kn_engine::engine::{Engine, EngineSpec, Injection, Inputs, Spark, Thermal};
 use kn_engine::friction::{ChenFlynn, OilGrade, OilPump};
 use kn_engine::spec::{Cycle, Fuel, Geometry, Layout};
-use kn_units::{Kelvin, KilogramMetersSquared, Kilograms, Meters, NewtonMeters, Newtons, RadiansPerSecond, Seconds};
+use kn_units::{Kelvin, KilogramMetersSquared, Kilograms, KilogramsPerCubicMeter, Meters, NewtonMeters, Newtons};
+use kn_units::{Pascals, RadiansPerSecond, Seconds};
 
 const DT: f64 = 1.0 / 240.0;
 const G: f64 = 9.806_65;
@@ -93,6 +99,12 @@ fn spec() -> Option<EngineSpec> {
     })
 }
 
+/// Its carburettor's throat, m, and the day it is ridden on: the air's temperature, °C, and its humidity.
+const THROAT: f64 = 0.024;
+const DAY: (f64, f64) = (25.0, 0.2);
+/// The day the ice comes on: cool and damp, which is the worst of it.
+const DAMP: (f64, f64) = (12.0, 0.95);
+
 /// What the bench shows.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct ScooterReading {
@@ -110,11 +122,19 @@ pub struct ScooterReading {
     pub cables: (f64, f64, bool),
     /// Its speed, m/s, and how far it has gone, m.
     pub road: (f64, f64),
+    /// The ice in its carburettor, g, the share of its throat still clear, and the throttle plate's own temperature, °C.
+    pub ice: (f64, f64, f64),
+    /// The day: the air's temperature, °C, its humidity, and whether the winter flap is open.
+    pub day: (f64, f64, bool),
 }
 
 /// The scooter.
 pub struct Scooter {
     engine: Engine,
+    /// Its carburettor, the day's air, and whether the winter flap feeds it warm air off the cylinder.
+    carb: Carburettor,
+    day: (f64, f64),
+    flap: bool,
     belt: Variator,
     shoes: Shoes,
     /// How far its belt has gone round, m.
@@ -154,6 +174,9 @@ impl Scooter {
     pub fn new() -> Option<Self> {
         Some(Self {
             engine: Engine::new(spec()?, 0.4, 101_325.0, AIR, 380.0).ok()?,
+            carb: Carburettor::new(Meters::new(THROAT)),
+            day: DAY,
+            flap: false,
             belt: Variator::new(VariatorSpec::SCOOTER, Kelvin::new(AIR)?),
             shoes: Shoes::SCOOTER,
             gone: 0.0,
@@ -171,6 +194,35 @@ impl Scooter {
             tired: false,
             reading: ScooterReading::default(),
         })
+    }
+
+    /// Rides it on a cool damp day, the worst for ice, or back on the fair one.
+    pub fn damp_day(&mut self) {
+        self.day = if self.day == DAY { DAMP } else { DAY };
+        self.carb = Carburettor::new(Meters::new(THROAT));
+    }
+
+    /// Opens the winter flap, which feeds it air off the cylinder's shroud, or shuts it.
+    pub fn winter_flap(&mut self) {
+        self.flap = !self.flap;
+    }
+
+    /// The air the day gives its carburettor.
+    fn air(&self) -> IntakeAir {
+        let (celsius, humidity) = self.day;
+        let temperature = Kelvin::from_celsius(celsius).unwrap_or(Kelvin::STANDARD_AMBIENT);
+        let pressure = Pascals::new(101_325.0);
+        let moist = kn_atmo::moist_air(temperature, pressure, humidity);
+        IntakeAir {
+            static_pressure: pressure,
+            pressure,
+            temperature,
+            density: moist.density,
+            humidity,
+            vapour: moist.vapour_pressure.value() / pressure.value(),
+            inflow: 0.0,
+            water: KilogramsPerCubicMeter::new(0.0),
+        }
     }
 
     /// The last reading.
@@ -290,11 +342,15 @@ impl Scooter {
     pub fn step(&mut self) {
         self.handle();
         let crank = self.rates[0];
-        let i = Inputs {
+        let mut i = Inputs {
             t_ambient: AIR,
             fuel_on: self.lit && crank < LIMIT,
             ..Inputs::warm(self.angle, crank, DT, self.reading.cables.0)
         };
+        // Its carburettor takes the day's air, ices or clears, and closes its own throat as it does.
+        let air = self.air();
+        let heat = if self.flap { 1.0 } else { 0.0 };
+        self.carb.breathe(&air, &self.engine, heat, &mut i);
         let out = self.engine.step(&i);
         let starts = if self.starts > 0.0 && crank < STARTER.0 { STARTER.1 } else { 0.0 };
         self.starts -= DT;
@@ -345,6 +401,8 @@ impl Scooter {
     }
 
     fn read(&mut self, torque: f64) {
+        let ice = self.iced();
+        let day = (self.day.0, self.day.1, self.flap);
         let (pull, share) = self.belt.pull();
         let (worn, glazed, celsius) = self.belt.belt();
         let r = &mut self.reading;
@@ -363,6 +421,24 @@ impl Scooter {
         r.shoes = (rpm(self.rates[1]), rpm(self.speed / WHEEL), self.holds);
         self.gone += DT * self.rates[1] * self.belt.radii()[1].value();
         r.road = (self.speed, r.road.1 + DT * self.speed);
+        r.ice = (ice.0, self.carb.clear(r.cables.0), ice.1);
+        r.day = day;
+    }
+
+    /// The ice in its carburettor, g, and the throttle plate's own temperature, °C.
+    fn iced(&self) -> (f64, f64) {
+        let air = self.air();
+        let warmed = Kelvin::new(air.temperature.value() + if self.flap { 50.0 } else { 0.0 });
+        let plate = warmed.map_or(air.temperature, |w| {
+            Carburettor::plate(
+                w,
+                air.pressure,
+                Pascals::new(self.engine.air.p_intake),
+                self.engine.lambda,
+                self.engine.spec.fuel.stoich,
+            )
+        });
+        (1e3 * self.carb.ice.value(), plate.to_celsius())
     }
 
     /// Runs `seconds` more.

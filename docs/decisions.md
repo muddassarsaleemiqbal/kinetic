@@ -30459,3 +30459,12 @@ followed a hand sum of the weights raised within 1 %: the machines were right, a
 **Left.** Neither knows how its frame leans, so on a slope they read wrong, as a real one without a tilt sensor does. The greased pins' rub is left in the reading, about half a per cent.
 
 **Tests.** `the_loader_fills_the_truck_over_its_side`, `it_tips_its_gravel_and_wet_clay_hangs_on_longer`.
+## 1096. The carburettor's ice, on the scooter (`docs/design/air-water-aero.md` §2.6; §1094's list of laws no scene uses) (2026-12-23)
+
+**Context.** `kn_couple_machines::Carburettor` was built and checked against flight-test limits, and then stood in no scene: nothing in the game had a carburettor whose throttle a person works. The scooter's 150 cm³ single is exactly that, and it is on the machines lab's bench 4 already.
+
+**Decision.** The scooter breathes through it. The day is its own control (key G: 25 °C at 20 % humidity, or 12 °C at 95 %), and so is the winter flap (key C), which takes the engine's air off the cylinder's shroud 50 K warmer, as such a flap is for. Cruising at a fifth of its throttle on the damp day, the plate sits at −23 °C, ice closes its throat to a quarter in a quarter of an hour, and the scooter falls from 53 km/h to 28. With the flap open the plate stands at +29 °C and it makes no ice at all, holding 58 km/h. On the fair day it ices a little and loses nothing worth feeling, which is what the icing charts say of 25 °C at 20 %.
+
+**Rejected.** Putting it on the mower: its governor works its own throttle, so the law's restriction on the pedal would do nothing, and the engine would ice with no symptom. The light aeroplane, whose carburettor heat the law's own sources are about, drives its propeller from a torque curve and has no cycle-resolved engine to breathe through.
+
+**Left.** Ice at the idle jet, which closes a throttle that is already shut, and a carburettor heat that is a control of its own rather than a flap.

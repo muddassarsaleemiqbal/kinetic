@@ -499,7 +499,7 @@ pub(crate) fn lines(lab: &Lab) -> Vec<(String, Tone)> {
              N burst a hose  U drain"
         }
         Rig::Scooter(_) => {
-            "Tab station  Enter engine  - = throttle  Up Down hill  J brakes  H rollers  K tired spring  P a ford  N worn belt  X new belt  U rusted cables  O frozen brake  B frayed brake"
+            "Tab station  Enter engine  - = throttle  Up Down hill  J brakes  H rollers  K tired spring  P a ford  N worn belt  X new belt  U rusted cables  O frozen brake  B frayed brake  G a damp day  C the winter flap"
         }
         rig => later_keys(rig),
     };

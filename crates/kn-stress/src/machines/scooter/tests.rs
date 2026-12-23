@@ -130,3 +130,39 @@ fn its_cables_bring_or_do_not_bring_its_hands() {
     let stuck = stops(|s| _ = s.rust());
     assert!(stuck.reading().cables.0 > 0.8 && stuck.reading().cables.1 < 0.6 * sound.reading().cables.1);
 }
+
+/// Cruising at a part throttle on a cool damp day, ice closes its throat and the engine dies; the winter flap, or
+/// a fair day, keeps it running.
+#[test]
+fn ice_closes_its_carburettor_on_a_damp_day_and_the_winter_flap_keeps_it_clear() {
+    let cruise = |damp: bool, flap: bool| {
+        let mut s = Scooter::new().expect("its engine is built");
+        if damp {
+            s.damp_day();
+        }
+        if flap {
+            s.winter_flap();
+        }
+        s.start();
+        s.run(4.0);
+        s.open(0.2);
+        s.run(900.0);
+        show(&s, if damp { "damp" } else { "fair" });
+        println!("ice {:?} day {:?}", s.reading().ice, s.reading().day);
+        s.reading()
+    };
+    let fair = cruise(false, false);
+    let damp = cruise(true, false);
+    assert!(damp.ice.0 > 2.0 * fair.ice.0, "the damp day made {:.2} g of ice against {:.2}", damp.ice.0, fair.ice.0);
+    assert!(damp.ice.1 < 0.4, "its throat is still {:.0} % clear", 100.0 * damp.ice.1);
+    assert!(
+        damp.road.0 < 0.65 * fair.road.0,
+        "it still held {:.0} km/h of {:.0}",
+        3.6 * damp.road.0,
+        3.6 * fair.road.0
+    );
+    let helped = cruise(true, true);
+    assert!(helped.ice.0 <= fair.ice.0, "with the flap it still made {:.2} g of ice", helped.ice.0);
+    assert!(helped.road.0 > 0.9 * fair.road.0, "with the flap it held {:.0} km/h", 3.6 * helped.road.0);
+    assert!(helped.ice.2 > damp.ice.2 + 30.0, "the flap left its plate at {:.0} °C", helped.ice.2);
+}
