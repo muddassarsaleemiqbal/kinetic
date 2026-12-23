@@ -320,6 +320,13 @@ At each 240 Hz step (`Δt = 1/240 s`), the crankshaft advances from `θ₀` to `
    `4 m_recip r (r/L) ω² cos 2θ` unless balance shafts are fitted) apply directly to the engine block body, producing
    authentic cold-start shudder, throttle-blip roll rock and genset block-load kick (§21.2a).
 
+### 3.4a Engine brakes (`engine::Slowing`, `docs/decisions.md` §1021)
+
+A flap in the exhaust dams the manifold up to what its relief valve holds, so the pistons pump against it: `Δp V_d / 4π` of torque. Compression
+release opens an exhaust valve a little near the top of compression, so the work of squeezing each charge isn't given back. Both
+work with the fuel cut, on the cycle and the air path above. On the 4.5 l four at 2 200 rpm: 18 kW of friction, 46 kW with
+the flap, 53 kW with the valves.
+
 ### 3.5 Governors & ISO 8528-5 genset control
 
 Fuel rack / injection quantity `u_fuel ∈ [0, 1]` comes strictly from either a mechanical flyweight governor (inside

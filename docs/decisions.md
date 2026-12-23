@@ -28547,3 +28547,25 @@ nothing asked.
 - **Traction lab, bench 2, T** round to "a front spring rusted through its coat": over speed bumps 50 mm high at 50 km/h, each counting
   for 20 000 of life's, until it breaks; its driver then brakes and it stands with that corner down. A car, a pickup and a truck do it in
   the test. Every other vehicle of the bench now carries the same count at life's own pace.
+
+## 1021. An engine that holds a truck back (Dec 23, 2026)
+
+The catalogue gives truck engines a compression-release brake and an exhaust flap (`engines.md`, `coverage-heavy.md`), and the truck
+on its long hill had two retarders and neither of these.
+
+- **Both are parts of the engine** (`kn_engine::engine::Slowing`), fitted with `Engine::fit_brakes` as a cam belt is: an
+  engine without them steps as it did.
+- **The flap** is a small volume of pipe behind the turbine with a hole in it, stepped as the air path's other volumes are, and a relief
+  valve that holds 3.5 bar. The manifold follows it through the turbine, the pistons' pumping work comes out of the gas exchange that was
+  there already, and what is left over the pistons at that pressure swells into the next stroke. Only that last is new in the
+  breathing, and only with a flap shut.
+- **Compression release** is a valve area in the closed part of the cycle, from 50° before the top to 70° past it, by the same orifice
+  law as the blow-by, both ways. It empties toward the exhaust's pressure by `1 − exp(−x)` over a table step, since near the top a step
+  would let out more than is there. No fuel goes in while it works.
+- **What came out**, on MECH-05's 4.5 l at 2 200 rpm: 18 kW by friction alone, 46 with the flap, 53 with the valves, 63 with both, where it
+  makes 104 of its own. The flap's share is `Δp V_d / 4π` to 2 %, and release throws away two thirds of the work its charges
+  take. No maker's measured curve could be read here (they are drawn, not tabled), so the check is those hand sums.
+- **The truck's driver** has them on the key that turns the retarders on: neither goes on by halves, so it comes on as the
+  truck runs ahead of the speed held and off as it falls behind or the engine nears its idle, and the pads take the rest. Down 8 % at 50 km/h
+  in fourth the discs stand at 240 °C without, 115 with the flap and 92 with the valves; in third at 35 the engine alone holds
+  7.5 t.

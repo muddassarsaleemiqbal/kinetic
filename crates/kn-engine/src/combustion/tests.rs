@@ -21,6 +21,7 @@ fn env(g: &Geometry, rpm: f64, woschni: bool, leak: f64) -> Surroundings {
         leak,
         woschni: if woschni { 3.26 * det::pow(g.bore, -0.2) } else { 0.0 },
         swept: g.swept(),
+        vent: None,
     }
 }
 

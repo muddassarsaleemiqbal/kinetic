@@ -8,6 +8,7 @@ use super::cam_drive::CamBelt;
 use super::condition::{Condition, closing, grip};
 use super::cylinder::{Cylinder, Event};
 use super::io::{Books, Inputs, Outputs};
+use super::slow::Slowing;
 use super::spec::EngineSpec;
 use super::turbo::{Shaft, Working};
 use crate::air::runners::{Map, Set};
@@ -69,6 +70,9 @@ pub struct Engine {
     /// The belt that turns its camshaft; none where gears or a chain do.
     #[serde(default)]
     pub cams: Option<CamBelt>,
+    /// The brakes on its exhaust and its valves; none unless fitted ([`Engine::fit_brakes`]).
+    #[serde(default)]
+    pub slowing: Option<Slowing>,
     pub(super) cylinders: Vec<Cylinder>,
     /// The pistons' inertia and the block's balance.
     pub balance: Balance,
@@ -148,6 +152,7 @@ impl Engine {
             fill,
             set: Set::default(),
             cams: None,
+            slowing: None,
             governor: spec.governor,
             sensor: ToothSensor::new(table.period / n, theta),
             air: AirState::ambient(p, t),
@@ -203,6 +208,7 @@ impl Engine {
             leak: condition.leak(self.spec.leak * g.bore) + self.stood_open(),
             woschni: 3.26 * det::pow(g.bore, -0.2),
             swept: g.swept(),
+            vent: self.vent(),
         }
     }
 
@@ -215,7 +221,8 @@ impl Engine {
         let ports = heated(T_RATED, WARM) / heated(i.t_ambient, i.t_coolant);
         let warm = ((i.t_coolant - i.t_ambient) / HOT_PORTS).clamp(0.0, 1.0);
         let filled = self.filled(i.omega) * (1.0 + warm * (ports - 1.0));
-        filled * self.spec.breathing * self.spec.geometry.swept() * self.spec.geometry.count() / (R * self.table.period)
+        filled * self.swells() * self.spec.breathing * self.spec.geometry.swept() * self.spec.geometry.count()
+            / (R * self.table.period)
     }
 
     /// Puts every cylinder's walls where the coolant and the oil, at `t_coolant` and `t_oil` (K), carry off as much as
@@ -412,6 +419,7 @@ impl Engine {
             }
             _ => (1.0, 0.0),
         };
+        let p_after = self.dam(i.p_ambient + i.back_pressure, i.dt);
         let inputs = AirInputs {
             p_ambient: i.p_ambient,
             t_ambient: i.t_ambient,
@@ -419,7 +427,7 @@ impl Engine {
             breathing: self.breathing(i) * if i.shut { SHUT } else { 1.0 },
             exhaust_flow: self.air.flow_cylinders.max(0.0) + self.fuel_rate,
             t_exhaust: self.t_exhaust,
-            p_after: i.p_ambient + i.back_pressure,
+            p_after,
             throttle: if self.spec.fuel.is_diesel() { 1.0 } else { self.rack },
             vanes,
             wastegate,

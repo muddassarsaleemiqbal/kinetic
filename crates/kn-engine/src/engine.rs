@@ -28,6 +28,9 @@ mod knock;
 pub(crate) mod rig;
 #[cfg(test)]
 mod scaling;
+mod slow;
+#[cfg(test)]
+mod slowed;
 mod spec;
 mod step;
 #[cfg(test)]
@@ -41,6 +44,7 @@ pub use boost::Boost;
 pub use cam_drive::CamBelt;
 pub use condition::Condition;
 pub use io::{Books, Inputs, Outputs};
+pub use slow::{Flap, Release, Slowing};
 pub use spec::{EngineSpec, Injection, Spark, Thermal};
 pub use step::Engine;
 pub use turbo::Shaft;

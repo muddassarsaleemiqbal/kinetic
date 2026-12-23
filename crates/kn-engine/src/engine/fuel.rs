@@ -42,7 +42,8 @@ impl Engine {
         // The oil mist one cylinder draws in a cycle.
         let mist = i.oil_mist.max(0.0) * self.table.period / (s.geometry.count() * i.omega.max(CRANKING));
         // The ECU injects only once the crank turns at cranking speed and the cam is read.
-        let on = i.fuel_on && i.omega > CRANKING;
+        let slowed = self.slowing.is_some_and(|s| s.releasing());
+        let on = i.fuel_on && i.omega > CRANKING && !slowed;
         let (asked, mass, burn) = match s.fuel.ignition {
             Ignition::Compression { .. } => {
                 let limit = air / (s.fuel.stoich * s.injection.smoke_lambda);

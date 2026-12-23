@@ -193,6 +193,39 @@ fn a_long_hill_down_boils_old_fluid_and_a_retarder_saves_it() {
     }
 }
 
+/// Down 8 % in fourth at 50 km/h, 2 000 rpm, what the engine's own brakes hold back is off the pads: with its exhaust shut or its
+/// valves letting its charges out the discs stay near 100 °C where they otherwise reach 240, and in third at 35 the engine alone
+/// holds the truck.
+#[test]
+fn an_engine_that_holds_back_saves_the_pads() {
+    let down = |gear: usize, kmh: f64, which: Option<Slower>| {
+        let mut t = moving(gear, 0.0, 0.0);
+        t.slope(-0.08);
+        t.hold_to(Some(kmh));
+        while t.reading().slower != which {
+            t.retard();
+        }
+        t.run(300.0);
+        let r = t.reading();
+        eprintln!(
+            "{which:?} {gear} {:.0} rpm: {:.0} km/h, {:.0} N·m, exhaust {:.2} bar, {:.0?} °C, foot {:.2}",
+            r.engine_rpm,
+            r.road,
+            r.engine_torque,
+            r.exhaust / 1e5,
+            r.brakes,
+            r.foot
+        );
+        assert!((r.road - kmh).abs() < 3.0, "{r:?}");
+        r
+    };
+    let [alone, flap, valves] = [None, Some(Slower::Flap), Some(Slower::Valves)].map(|which| down(3, 50.0, which));
+    let third = down(2, 35.0, Some(Slower::Valves));
+    assert!(alone.brakes[0] > flap.brakes[0] + 50.0 && flap.brakes[0] > valves.brakes[0]);
+    assert!(flap.exhaust > 4e5 && valves.engine_torque < alone.engine_torque - 100.0);
+    assert!(third.brakes[0] < 60.0, "{third:?}");
+}
+
 /// Down 12 % at 60 km/h the oil retarder holds the truck with its pads cold, and its 110 kW go into the engine's water, which runs hotter in top than
 /// in fourth, where the fan and the pump turn half as fast again. Down 14 % it gives all it has, and the pads work again.
 #[test]

@@ -151,7 +151,9 @@ pub(super) fn act_truck(act: Act, t: &mut TruckRig, note: &mut String) {
             match t.retard() {
                 Some(Slower::Eddies) => "the eddy-current retarder is on",
                 Some(Slower::Oil) => "the oil retarder is on, its heat in the engine's water",
-                None => "the retarder is off",
+                Some(Slower::Flap) => "the engine's exhaust is shut by its flap as it holds back",
+                Some(Slower::Valves) => "the engine's valves let each charge out as it is squeezed",
+                None => "the pads are alone",
             }
             .clone_into(note);
         }

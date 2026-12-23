@@ -252,6 +252,11 @@ fn brake_line(r: &TruckReading) -> (String, Tone) {
     let boiled = if r.boiled { " BOILED, no pedal" } else { "" };
     let retarder = match r.slower {
         Some(Slower::Oil) => format!("oil retarder {:.0} N·m, engine water {:.0} °C", r.retarded, r.water),
+        Some(by @ (Slower::Flap | Slower::Valves)) => {
+            let what = if by == Slower::Flap { "exhaust flap" } else { "compression release" };
+            let (torque, bar) = (-r.engine_torque, r.exhaust / 1e5);
+            format!("{what}: engine holds back {torque:.0} N·m, exhaust {bar:.1} bar; engine water {:.0} °C", r.water)
+        }
         _ => format!("retarder {:.0} N·m, {rotors:.0} °C; engine water {:.0} °C", r.retarded, r.water),
     };
     let line = format!("brakes {held}discs {discs:.0} °C, fluid {fluid:.0} °C{boiled}; {retarder}");

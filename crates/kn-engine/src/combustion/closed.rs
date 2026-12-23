@@ -74,6 +74,30 @@ pub struct Surroundings {
     pub woschni: f64,
     /// Swept volume, m³.
     pub swept: f64,
+    /// The valve that lets the charge out at the top of its stroke, where an engine brake holds one open.
+    pub vent: Option<Vent>,
+}
+
+/// A valve open a little into the exhaust in the closed part of a cycle.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Vent {
+    /// Its effective area wide open, m².
+    pub area: f64,
+    /// Where it begins to open and is shut again, rad from firing TDC; it lifts and falls over a quarter of that each.
+    pub open: [f64; 2],
+    /// The exhaust's pressure, Pa, and its temperature, K.
+    pub pressure: f64,
+    /// See above.
+    pub temperature: f64,
+}
+
+impl Vent {
+    /// How wide it stands at `theta`, m².
+    fn area(&self, theta: f64) -> f64 {
+        let [from, to] = self.open;
+        let ramp = 0.25 * (to - from);
+        self.area * ((theta - from).min(to - theta) / ramp).clamp(0.0, 1.0)
+    }
 }
 
 /// How the charge burns.
@@ -144,6 +168,20 @@ pub struct Closed {
     pub p_max: f64,
     /// Peak temperature, K.
     pub t_max: f64,
+}
+
+/// What goes out through `v` from `m` kg at `t` K and `p` Pa over `dt` with the crank at `theta`, kg, and its enthalpy, J: back in
+/// where the exhaust stands higher.
+fn vented(v: &Vent, (m, t, p): (f64, f64, f64), theta: f64, dt: f64) -> (f64, f64) {
+    let rate = gas::orifice(v.area(theta), p, t, v.pressure, v.temperature, gas::gamma(t));
+    // What evens the pressures out is the most a step may take: past it the flow would have turned.
+    let evens = m * ((p - v.pressure) / (p * gas::gamma(t))).abs();
+    if evens <= 0.0 {
+        return (0.0, 0.0);
+    }
+    let kg = (evens * (1.0 - det::exp(-rate.abs() * dt / evens))).copysign(rate);
+    let from = if rate > 0.0 { t } else { v.temperature };
+    (kg, kg * (gas::energy(from) + gas::R * from))
 }
 
 impl Closed {
@@ -219,13 +257,16 @@ impl Closed {
         let leak = gas::orifice(env.leak, p0, t, env.crankcase, t, gas::gamma(t)) * dt;
         let dm = leak.clamp(0.0, 0.2 * m);
         let h_leak = dm * (gas::energy(t) + gas::R * t);
+        // What an engine brake's valve lets out, or back in, over the step: as a tank empties through a hole, so that none of a long
+        // step's flow is more than what would even the pressures out.
+        let (out, h_out) = env.vent.map_or((0.0, 0.0), |v| vented(&v, (m, t, p0), 0.5 * (th0 + th1), dt));
         // The energy-exact update.
-        let m1 = m - dm;
+        let m1 = m - dm - out;
         let dv = v1 - v0;
         // The trapezoid's error on a polytrope `p ∝ V^-γ`, `−γ(γ+1) p ΔV³ / (12 V²)`, taken out (fourth order).
         let g = gas::gamma(t);
         let curve = -g * (g + 1.0) * p0 * dv * dv * dv / (12.0 * v0 * v1);
-        let e = m * gas::energy(t) + dq - q_wall - h_leak - 0.5 * p0 * dv - curve;
+        let e = m * gas::energy(t) + dq - q_wall - h_leak - h_out - 0.5 * p0 * dv - curve;
         let a = 0.5 * 0.20 * m1;
         let b = m1 * (gas::cv(0.0) + 0.5 * gas::R * dv / v1);
         let t1 = 2.0 * e.max(0.0) / (b + det::sqrt((b * b + 4.0 * a * e.max(0.0)).max(0.0)));

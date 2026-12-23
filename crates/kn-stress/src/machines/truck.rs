@@ -10,7 +10,7 @@
 //! in its middle, whose critical speed the truck meets at some 80 km/h: it shakes, and then it tears itself off.
 //!
 //! Down a hill its driver can hold a speed on the brakes, which heat, fade and boil their fluid (`descent`), or leave
-//! that to a retarder, an eddy-current one or an oil one that heats the engine's water. The engine lives on its own circuits ([`EngineRoom`]).
+//! that to a retarder, an eddy-current one or an oil one that heats the engine's water, or to the engine's own brakes. The engine lives on its own circuits ([`EngineRoom`]).
 //!
 //! Its gearbox and its axle turn in oil that drags by its speed and by how cold it is (`oils`).
 //!
@@ -223,6 +223,8 @@ pub struct TruckReading {
     pub retarded: f64,
     /// The retarder switched on, if any, and the engine's water, °C.
     pub slower: Option<Slower>,
+    /// The pressure in its engine's exhaust manifold, Pa.
+    pub exhaust: f64,
     /// The water.
     pub water: f64,
     /// The gearbox's and the axle's oils, °C, what each drags its shaft by, N·m, and how full the box is.
@@ -274,7 +276,8 @@ impl TruckRig {
         let mut stand = Stand::new(DT)?;
         let idle = SPEEDS.0 * PI / 30.0;
         let governor = Governor::placed(idle, 0.05, 3.0, 600.0, 6.0);
-        let engine = Engine::new(four_five(Some(governor))?, 0.0, 101_325.0, 293.15, 363.15).ok()?;
+        let mut engine = Engine::new(four_five(Some(governor))?, 0.0, 101_325.0, 293.15, 363.15).ok()?;
+        engine.fit_brakes();
         let room = room(&engine, idle)?;
         let (mass, wheel, axle) = TRUCK;
         let crank = stand.shaft(3.0, idle)?;
@@ -416,12 +419,15 @@ impl TruckRig {
         self.descent.held = kmh.map(|v| v / 3.6);
     }
 
-    /// Switches the eddy-current retarder on, the oil one in its place, or both off, in turn; and says which.
+    /// Switches the eddy-current retarder on, the oil one in its place, the engine's flap, its valves, or all off, in turn; and says
+    /// which.
     pub const fn retard(&mut self) -> Option<Slower> {
         self.descent.retarder = match self.descent.retarder {
             None => Some(Slower::Eddies),
             Some(Slower::Eddies) => Some(Slower::Oil),
-            Some(Slower::Oil) => None,
+            Some(Slower::Oil) => Some(Slower::Flap),
+            Some(Slower::Flap) => Some(Slower::Valves),
+            Some(Slower::Valves) => None,
         };
         self.descent.retarder
     }
@@ -544,14 +550,18 @@ impl TruckRig {
     fn run_engine(&mut self, (theta, omega): (f64, f64)) -> Outputs {
         let mut i = Inputs::warm(theta, omega, DT, 1.0);
         self.room.feed(&mut i);
+        let (_, wheel, axle) = TRUCK;
+        let ahead = self.stand.motion(self.wheels).1 * wheel / axle;
+        let on = self.descent.engine(ahead, omega);
+        if let Some(s) = &mut self.engine.slowing {
+            s.on = on;
+        }
         let out = self.engine.step(&i);
         let oil = match self.descent.retarder {
             Some(Slower::Oil) => self.stand.line.get(self.retarder).map_or(0.0, |r| r.heat_rate().value()),
             _ => 0.0,
         };
         let heated = Outputs { q_coolant: out.q_coolant + oil, ..out };
-        let (_, wheel, axle) = TRUCK;
-        let ahead = self.stand.motion(self.wheels).1 * wheel / axle;
         let around = Surroundings { wind: DVec3::NEG_X * ahead, ..Surroundings::still() };
         self.room.run(&mut self.engine, (&i, &heated), omega, &around, Seconds::new(DT));
         out
@@ -644,6 +654,7 @@ impl TruckRig {
             boiled: self.descent.boiled(),
             retarded: self.stand.line.get(self.retarder).map_or(0.0, |r| r.torque().value().abs()),
             slower: self.descent.retarder,
+            exhaust: self.engine.air.p_exhaust,
             water: self.room.cooling.coolant(&self.room.net) - 273.15,
             oils: self.oils.reading(&self.stand),
         }

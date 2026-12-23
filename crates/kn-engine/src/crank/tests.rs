@@ -23,6 +23,7 @@ fn fired(g: &Geometry, table: &Table, trace: &mut Trace) {
         leak: 0.0,
         woschni: 3.26 * det::pow(g.bore, -0.2),
         swept: g.swept(),
+        vent: None,
     };
     let m = 2.0e5 * table.volume[0] / (gas::R * 330.0);
     let mut c = Closed::trap(table, m, 330.0, &mut trace.p, &mut trace.work);

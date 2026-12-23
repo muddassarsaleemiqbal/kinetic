@@ -9,6 +9,9 @@
 //!   resists more, which moves its peak to a higher speed.
 //! - **Or an oil one** in the same place, whose heat goes into the engine's water: as much as the engine's own at full power, with the fan and
 //!   the pump at whatever speed the gear gives them. Its control lets go of it as the water nears its boil, and the pads have the rest.
+//! - **Or the engine itself** (`kn_engine::engine::Slowing`): a flap that shuts its exhaust, or its exhaust valves let each charge out
+//!   as it is squeezed. Neither is let on by halves: it comes on once the truck runs ahead of the speed wanted, and goes off as
+//!   it has fallen behind or the engine nears its idle. What it holds goes by the gear.
 
 use kn_drivetrain::retarder::RetarderLaw;
 use kn_units::{Joules, Kelvin, Meters, NewtonMeters, RadiansPerSecond, Seconds, SquareMeters};
@@ -36,6 +39,9 @@ const LETS_GO: [f64; 2] = [373.15, 381.15];
 const RESISTS: f64 = 6e-3;
 /// How hard the driver goes for the speed wanted: the share of the brakes for each m/s over it, and its build-up, 1/s.
 const FOOT: (f64, f64) = (0.12, 0.25);
+/// The engine's brakes: how much of the brakes the driver must ask for before they come on, how far under the speed held they go off,
+/// m/s, and the engine's speed they go off at, rad/s (estimates).
+const ENGINE: [f64; 3] = [0.03, 0.8, 105.0];
 /// The air's temperature, K.
 const AIR: f64 = 293.15;
 
@@ -46,6 +52,10 @@ pub enum Slower {
     Eddies,
     /// A hydrodynamic one, which heats the engine's water.
     Oil,
+    /// A flap in the engine's exhaust.
+    Flap,
+    /// Its exhaust valves, opened at the top of compression.
+    Valves,
 }
 
 /// The brakes and the retarder.
@@ -65,6 +75,8 @@ pub(super) struct Descent {
     built: f64,
     foot: f64,
     share: f64,
+    /// Whether the engine's own brake is on now.
+    engine: bool,
 }
 
 fn kelvin(t: f64) -> Kelvin {
@@ -87,6 +99,7 @@ impl Descent {
             built: 0.0,
             foot: 0.0,
             share: 0.0,
+            engine: false,
         }
     }
 
@@ -122,13 +135,22 @@ impl Descent {
         let (peak, lets) = match self.retarder {
             Some(Slower::Eddies) => (RETARDER.0, 1.0),
             Some(Slower::Oil) => (HYDRAULIC.0, ((gone - water) / (gone - begins)).clamp(0.0, 1.0)),
-            None => (RETARDER.0, 0.0),
+            Some(Slower::Flap | Slower::Valves) | None => (RETARDER.0, 0.0),
         };
         self.share = (self.foot * most / peak).min(lets);
         let rest = self.foot - self.share * peak / most;
         // An eddy-current one's torque goes as the square of its excitation, an oil one's as its fill.
         let control = if self.retarder == Some(Slower::Oil) { self.share } else { kn_math::det::sqrt(self.share) };
         (if floored { 1.0 } else { rest.max(0.0) }, control)
+    }
+
+    /// Which of the engine's own brakes is on, its valves or its flap, at `speed`, m/s, with the engine at `turning`, rad/s.
+    pub(super) fn engine(&mut self, speed: f64, turning: f64) -> [bool; 2] {
+        let [asks, under, idle] = ENGINE;
+        let which = [Slower::Valves, Slower::Flap].map(|s| self.retarder == Some(s));
+        let behind = self.held.is_none_or(|held| speed < held - under);
+        self.engine = which.contains(&true) && !behind && turning > idle && (self.engine || self.foot > asks);
+        which.map(|w| w && self.engine)
     }
 
     /// Heats and cools it all over a step of `dt`: the pads gave the discs `brakes` watts and the retarder made `eddies`, at
