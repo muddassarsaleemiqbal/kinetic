@@ -30,6 +30,7 @@ impl Plugin for LabPlugin {
             .add_systems(
                 PostUpdate,
                 (beat::stand, stage::place, haze::draw.run_if(haze::drawn)).chain().before(TransformSystems::Propagate),
-            );
+            )
+            .add_systems(PostUpdate, cast::fade);
     }
 }

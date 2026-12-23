@@ -77,8 +77,38 @@ impl Paint {
 const LIGHTER: f32 = 6.0;
 const DARKER: f32 = 0.3;
 
-/// A mesh wanted: its shape, and for a marked cylinder whether its mark is lighter than its paint.
-type Cut = (Shape, Option<bool>);
+/// The steps a mark fades in.
+const FADES: u8 = 3;
+
+/// A mesh wanted: its shape, and for a marked cylinder whether its mark is lighter than its paint, and how many of [`FADES`] of it are left.
+type Cut = (Shape, Option<(bool, u8)>);
+
+/// A marked cylinder's meshes, its mark whole and [`FADES`] steps fainter down to none.
+#[derive(Component, Clone, Debug)]
+pub(crate) struct Marks([Handle<Mesh>; 4]);
+
+/// How many of [`FADES`] steps of its mark are left on a drum that turns by `turn` rad from one picture to the next. Its mark is a sixth of a radian either
+/// way of its middle: past a radian a picture it no longer moves but shows here and there, a flash where an eye sees a ring, and by two it is gone.
+fn left(turn: f64) -> u8 {
+    let share = f32_of(2.0 - turn).clamp(0.0, 1.0) * f32::from(FADES);
+    (0..FADES).filter(|k| share > f32::from(*k) + 0.5).map(|k| k + 1).max().unwrap_or(0)
+}
+
+/// A drum whose mark fades: where it is and was, its meshes and the one it wears.
+type Fading = (&'static Placed, &'static Before, &'static Marks, &'static mut Mesh3d);
+
+/// Marks go as fast as an eye loses them. A drum that says no rate goes by how far it turned in the last beat.
+pub(crate) fn fade(clock: Res<Time<Virtual>>, mut drums: Query<Fading, Changed<Placed>>) {
+    let speed = clock.relative_speed_f64();
+    for (placed, before, marks, mut mesh) in &mut drums {
+        let said = placed.whirl.rate.length() * crate::beat::BEAT.as_secs_f64();
+        let went = before.0.map_or(0.0, |b| b.rotation.angle_between(placed.rotation));
+        let left = left(said.max(went) * speed);
+        if let Some(worn) = marks.0.get(usize::from(FADES.saturating_sub(left))) {
+            mesh.set_if_neq(Mesh3d(worn.clone()));
+        }
+    }
+}
 
 /// The meshes and paints made so far, each shared by every body that wears it, so that Bevy draws them together.
 #[derive(Resource, Default)]
@@ -102,8 +132,15 @@ impl Wardrobe<'_> {
     pub fn plain(&mut self, shape: Shape, paint: Paint) -> Dress {
         let round = matches!(shape, Shape::Cylinder { .. });
         let dark = paint.rgb.iter().all(|c| *c < 90);
-        let mesh = self.made((shape, round.then_some(dark)));
+        let mesh = self.made((shape, round.then_some((dark, FADES))));
         Dress { mesh, paint: self.paint(paint), mark: None, leap: Leap::default() }
+    }
+
+    /// The meshes a marked cylinder that wears `mesh` fades by, if it is one of those.
+    fn marks(&mut self, mesh: &Handle<Mesh>) -> Option<Marks> {
+        let &((shape, mark), _) = self.made.shapes.iter().find(|(_, h)| h == mesh)?;
+        let (dark, FADES) = mark? else { return None };
+        Some(Marks([3, 2, 1, 0].map(|left| self.made((shape, Some((dark, left)))))))
     }
 
     /// The mesh of a solver's shape, unmarked.
@@ -117,8 +154,10 @@ impl Wardrobe<'_> {
             return h.clone();
         }
         let mesh = match wanted {
-            (Shape::Cylinder { half_length, radius }, Some(dark)) => {
-                drum([f32_of(half_length.value()), f32_of(radius.value())], if dark { LIGHTER } else { DARKER })
+            (Shape::Cylinder { half_length, radius }, Some((dark, left))) => {
+                let mark = if dark { LIGHTER } else { DARKER };
+                let faded = 1.0 + (mark - 1.0) * f32::from(left) / f32::from(FADES);
+                drum([f32_of(half_length.value()), f32_of(radius.value())], faded)
             }
             (shape, _) => shape_mesh(shape),
         };
@@ -203,10 +242,13 @@ impl<K: Copy + Eq + Hash + Send + Sync + 'static> Cast<'_, '_, K> {
                 continue;
             }
             let Some(d) = dress(what, &mut self.wardrobe) else { continue };
-            let slim = self.wardrobe.slim(&d.mesh);
+            let (slim, marks) = (self.wardrobe.slim(&d.mesh), self.wardrobe.marks(&d.mesh));
             let mut body = self.commands.spawn((Actor(key), Mesh3d(d.mesh), MeshMaterial3d(d.paint), d.leap, place));
             if let Some(slim) = slim {
                 body.insert(slim);
+            }
+            if let Some(marks) = marks {
+                body.insert(marks);
             }
             if let Some((mesh, paint)) = d.mark {
                 body.with_child((Mesh3d(mesh), MeshMaterial3d(paint)));
@@ -232,6 +274,7 @@ impl<K: Copy + Eq + Hash + Send + Sync + 'static> Cast<'_, '_, K> {
             return;
         }
         let made = self.wardrobe.meshes.add(mesh);
+        self.commands.entity(on.entity).remove::<Marks>();
         if let Ok((_, _, mut worn, _)) = self.worn.get_mut(on.entity) {
             worn.0 = made.clone();
         } else {
@@ -284,6 +327,56 @@ impl<K: Copy + Eq + Hash + Send + Sync + 'static> Cast<'_, '_, K> {
     pub fn clear(&mut self) {
         for (_, on) in self.roll.on.drain() {
             self.commands.entity(on.entity).despawn();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use kn_math::DVec3;
+    use kn_units::Meters;
+
+    #[derive(Resource)]
+    struct Spin(f64);
+
+    fn draws(spin: Res<Spin>, mut cast: Cast<u8>) {
+        let drum = Shape::Cylinder { radius: Meters::new(0.3), half_length: Meters::new(0.05) };
+        let placed = Placed::at(DVec3::X * spin.0).whirling(DVec3::X * spin.0);
+        let paint = Paint { rgb: [214, 92, 64], metal: false };
+        cast.show([(0, placed, ())], |(), wardrobe| Some(wardrobe.plain(drum, paint)));
+    }
+
+    /// The least and the greatest shade of the drum that is on.
+    fn shades(app: &mut App) -> (f32, f32) {
+        let worn = app.world_mut().query::<&Mesh3d>().single(app.world()).unwrap().0.clone();
+        let mesh = app.world().resource::<Assets<Mesh>>().get(&worn).unwrap();
+        let Some(bevy::mesh::VertexAttributeValues::Float32x4(colours)) = mesh.attribute(Mesh::ATTRIBUTE_COLOR) else {
+            panic!("no colours")
+        };
+        colours.iter().fold((f32::MAX, f32::MIN), |(lo, hi), c| (lo.min(c[0]), hi.max(c[0])))
+    }
+
+    /// A wheel's mark at 30 rad/s, half a radian a picture, is whole; at 84 a third of it has gone, at 100 two thirds; a propeller's hub at 250 has none, and has it back as it slows. In its
+    /// very first picture too: it comes on as it turns.
+    #[test]
+    fn a_mark_fades_as_its_drum_goes_too_fast_to_follow() {
+        let mut app = App::new();
+        app.insert_resource(Time::<Virtual>::default())
+            .init_resource::<Assets<Mesh>>()
+            .init_resource::<Assets<StandardMaterial>>()
+            .init_resource::<Made>()
+            .init_resource::<Roll<u8>>()
+            .insert_resource(Spin(250.0))
+            .add_systems(Update, draws)
+            .add_systems(PostUpdate, fade);
+        for (rate, darkest) in
+            [(250.0, 1.0), (30.0, DARKER), (84.0, 0.533), (100.0, 0.767), (130.0, 1.0), (0.0, DARKER)]
+        {
+            app.insert_resource(Spin(rate));
+            app.update();
+            let (lo, hi) = shades(&mut app);
+            assert!((lo - darkest).abs() < 0.05 && (hi - 1.0).abs() < 1e-6, "{rate}: {lo} to {hi}");
         }
     }
 }

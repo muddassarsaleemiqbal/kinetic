@@ -22,8 +22,6 @@ use crate::sim::Lab;
 pub(crate) enum Thing {
     /// A solver's body.
     Body(BodyId),
-    /// A rotor's hub while its blades are seen as a disc.
-    Hub(BodyId),
     /// One of the shapes a body is made of.
     Piece(BodyId, usize),
     /// A loose part, by its place in the bench's list.
@@ -65,8 +63,6 @@ const SHOWS: f32 = 6.0;
 /// What a thing is drawn from.
 enum Look {
     Solid(Shape, Paint),
-    /// A solid without the mark by which a cylinder's turning shows.
-    Bare(Shape, Paint),
     /// A disc that lets this share of what is behind it be covered, and its colour.
     Disc(f32, [u8; 3]),
     Shell,
@@ -124,24 +120,13 @@ fn rotor(n: usize, sweep: &Sweep, iced: bool, speed: f64) -> Vec<(Thing, Placed,
     out
 }
 
-/// How near a rotor's middle a body has to be to be its hub, m.
-const HUB: f64 = 0.5;
-
-/// A body in `paint`: its shape, or each of those it is made of. In the middle of one of the `discs` it goes without its mark, which at such a
-/// rate would show in one picture and not in the next: the disc says that it turns.
-fn solid(world: &World, body: BodyId, paint: Paint, discs: &[DVec3]) -> Vec<(Thing, Placed, Look)> {
+/// A body in `paint`: its shape, or each of those it is made of.
+fn solid(world: &World, body: BodyId, paint: Paint) -> Vec<(Thing, Placed, Look)> {
     let (Some(pose), Some(shape), Some((_, rate))) = (world.pose(body), world.shape(body), world.velocity(body)) else {
         return Vec::new();
     };
     let Some(parts) = world.parts(body) else {
-        let placed = Placed::of(&pose).whirling(rate);
-        let hub =
-            matches!(shape, Shape::Cylinder { .. }) && discs.iter().any(|at| (*at - pose.position).length() < HUB);
-        return vec![if hub {
-            (Thing::Hub(body), placed, Look::Bare(shape, paint))
-        } else {
-            (Thing::Body(body), placed, Look::Solid(shape, paint))
-        }];
+        return vec![(Thing::Body(body), Placed::of(&pose).whirling(rate), Look::Solid(shape, paint))];
     };
     let piece = |(i, p): (usize, &Part)| {
         let placed = Placed::of(&pose.compose(&Pose::new(p.at, p.turn))).whirling_about(rate, pose.position);
@@ -152,10 +137,6 @@ fn solid(world: &World, body: BodyId, paint: Paint, discs: &[DVec3]) -> Vec<(Thi
 
 /// Draws the bench's bodies, its loose parts as boxes, its hull and its water, where it has them.
 pub(crate) fn show(lab: Res<Lab>, clock: Res<Time<Virtual>>, mut cast: Cast<Thing>) {
-    let speed = clock.relative_speed_f64();
-    let Seen { sweeps, plates, wheels } = lab.rig.seen();
-    let discs: Vec<DVec3> = sweeps.iter().filter(|s| seen(s.rate, speed) <= 0.0).map(|s| s.disc.position).collect();
-    let discs = &discs;
     let bodies = lab.rig.world().into_iter().flat_map(|world| {
         world.bodies().filter(|b| !lab.rig.shelled(*b)).filter_map(move |b| {
             let material = world.material(b)?;
@@ -164,7 +145,7 @@ pub(crate) fn show(lab: Res<Lab>, clock: Res<Time<Virtual>>, mut cast: Cast<Thin
             let paint = if material.friction < 0.2 { paint.coloured(ICE) } else { paint };
             // Aluminium, the craft's, in a red that shows against the water.
             let paint = if paint.rgb == Paint::ALUMINIUM { paint.coloured([214, 92, 64]) } else { paint };
-            Some(solid(world, b, paint, discs))
+            Some(solid(world, b, paint))
         })
     });
     let bodies = bodies.flatten();
@@ -182,6 +163,8 @@ pub(crate) fn show(lab: Res<Lab>, clock: Res<Time<Virtual>>, mut cast: Cast<Thin
         let pieces = line::pieces(&points, ROPE).into_iter().enumerate();
         pieces.map(move |(k, (at, shape))| (Thing::Rope(n, k), at, Look::Solid(shape, line::WIRE)))
     });
+    let speed = clock.relative_speed_f64();
+    let Seen { sweeps, plates, wheels } = lab.rig.seen();
     let white = Paint { rgb: ICE, metal: false };
     // The blades' ice is seen once they are slow enough to be; a lake's always.
     let ice =
@@ -208,7 +191,6 @@ pub(crate) fn show(lab: Res<Lab>, clock: Res<Time<Virtual>>, mut cast: Cast<Thin
     cast.show(things, |look, wardrobe| {
         Some(match look {
             Look::Solid(shape, paint) => wardrobe.plain(shape, paint),
-            Look::Bare(shape, paint) => props::bare(wardrobe, shape, paint),
             Look::Disc(covers, rgb) => props::disc(wardrobe, covers, rgb),
             Look::Shell => props::hull(wardrobe),
         })

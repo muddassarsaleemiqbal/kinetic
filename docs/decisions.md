@@ -29118,7 +29118,14 @@ the air and Theodorsen's apparent mass. Nothing knows a flutter speed. Every air
 **What it does.** Air and water lab, bench 2, thirteenth station: a dive that goes a metre a second faster each second. Sound, the wing is quiet to 78 m/s. With a fifth of its twisting stiffness it is wrung off at 64 m/s with hardly a swing
 (divergence, the ailerons twisting it the wrong way). With 3 kg/m of rain water in its trailing edge and 0.3 of its stiffness it swings harder and harder from 58 m/s and goes at 61. The half flies loose, and its strips lift no more.
 
-Its ailerons and flaps are drawn where the bending takes them, a loose half has its aileron in it, and a stub stays on the fuselage. A propeller's hub drawn beside its blades' disc no longer carries a
-cylinder's painted mark: at 40 turns a second that was a flash in one picture and gone in the next, which the flicker film found.
+Its ailerons and flaps are drawn where the bending takes them, a loose half has its aileron in it, and a stub stays on the fuselage.
 
 **Left.** Higher shapes, tapered wings, tails and fins that bend, an unbalanced aileron on its hinge (session 4), buffet.
+
+## 1065. The mark on a fast drum fades (`kn_shell::cast`, `look-stability.md`) (2026-12-23)
+
+**Context.** Every cylinder drawn has a painted wedge by which its turning shows (`PLAN.md` §14.2). On a propeller's hub at 40 turns a second the wedge stood somewhere else in every picture: across the hub's bright side it was a flash one picture
+long, which the flicker film found (air-water bench 2, station 13). Belts' marks and wheels' bars already go when they turn too fast to follow; drums' did not.
+
+**Decision.** A marked drum wears one of four shared meshes, its mark whole, two thirds, a third and none, by how far it turns between two pictures: whole to a radian, gone by two (60 and 120 rad/s, a car's wheel at 75 and 150 km/h). A slowed
+clock brings it back. Swapping between shared meshes keeps the drums drawn together and in their places, and a drum that says no rate goes by how far it turned in the last beat.
