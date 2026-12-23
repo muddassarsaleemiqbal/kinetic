@@ -4,6 +4,7 @@
 //! - `geometry`: the arms' and the Z-bar's pins.
 //! - `build`: its bodies, its joints and its rams.
 //! - `oil`: one pump for the steering first, then the arms and the bucket; ride control.
+//! - `scale`: its payload weigher.
 //! - `driver`: the man who loads with it, on a Y between a pile and where he tips.
 //! - `cab`: the loader at work on a site, by its driver or by a person.
 //! - `yard`: the ground it works on, and the pile.
@@ -15,6 +16,7 @@ mod driver;
 mod geometry;
 mod machine;
 mod oil;
+mod scale;
 #[cfg(test)]
 mod tests;
 pub(crate) mod yard;

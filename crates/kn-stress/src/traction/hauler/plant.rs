@@ -16,7 +16,7 @@ use kn_math::DVec3;
 use kn_net::fluid::{SensingPump, SteeringSpec, Unloader};
 use kn_net::{Handle, Network, Settings};
 use kn_physics::{BodyId, ExternalKind, ExternalRowId, JointId, JointKind, RowSide, World};
-use kn_units::{Joules, JoulesPerKelvin, Kelvin, NewtonMeters, Seconds, WattsPerKelvin};
+use kn_units::{Joules, JoulesPerKelvin, Kelvin, NewtonMeters, Pascals, Seconds, WattsPerKelvin};
 use kn_wear::{OilDiscSpec, OilDiscs};
 
 use super::bed::Bed;
@@ -122,6 +122,8 @@ pub struct Panel {
     pub braked: f64,
     /// How far its body is up, degrees, and the pressure under its rams, bar.
     pub body: (f64, f64),
+    /// What its load weighed when the body last went up, t.
+    pub weighed: Option<f64>,
     /// How hard his hand turns the wheel, N·m.
     pub hand: f64,
     /// Whether the second pump has to steer it.
@@ -351,6 +353,11 @@ impl Plant {
         }
     }
 
+    /// The tipping rams' pressures: their caps', then their rod ends'.
+    pub(super) fn hoists(&self) -> [Pascals; 2] {
+        self.tips.pressures(&self.oil)
+    }
+
     /// What it shows.
     pub(super) fn read(&self, world: &World, bed: Option<&Bed>) -> Panel {
         let nets = [&self.oil, &self.brakes.coupled];
@@ -368,6 +375,7 @@ impl Plant {
                 bed.map_or(0.0, |bed| bed.up(world).0.to_degrees()),
                 self.oil.net.potential(self.tips.ports[0]) / 1e5,
             ),
+            weighed: bed.and_then(Bed::weighed).map(|kg| 1e-3 * kg),
             hand: world.external_row_force(self.helm.1).unwrap_or(0.0).abs(),
             second: self.oil.net.get(self.pumps.1).is_some_and(|v| !v.unloads()),
             unsolved: nets.iter().map(|c| c.failures + c.unconverged).sum(),

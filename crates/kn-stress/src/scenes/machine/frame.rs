@@ -23,7 +23,7 @@ pub(super) struct Frame {
 
 /// A slider cylinder's seal friction: about 300 N for a 40 mm bore, in proportion to the bore's circumference
 /// (Parker *O-Ring Handbook* ORD 5700, section 5).
-pub(super) fn seal_friction(bore: f64) -> JointFriction {
+pub(crate) fn seal_friction(bore: f64) -> JointFriction {
     JointFriction { force: Newtons::new(300.0 * bore / 0.04), ..JointFriction::default() }
 }
 
@@ -268,6 +268,12 @@ pub(crate) fn pinned(
     ram_at(rig, acts, (barrel, rod_body), (p + u * 0.5 * length, u), (bore, rod, stroke, hose), travel)?;
     rig.joint(JointKind::Ball, rod_body, child, q, u)?;
     Some(())
+}
+
+/// What [`pinned`]'s barrel and rod weigh together, kg, for a cylinder of this bore and rod `length` from eye to eye.
+pub(crate) fn pinned_mass(bore: f64, rod: f64, length: f64) -> f64 {
+    let (barrel, rod) = (0.5 * bore + 0.01, 0.5 * rod);
+    Material::STEEL.density.value() * core::f64::consts::PI * (barrel * barrel + rod * rod) * 0.55 * length
 }
 
 /// A cylinder's base eye at `p`: its barrel swinging on `parent` both ways across its axis `u` but not turning about

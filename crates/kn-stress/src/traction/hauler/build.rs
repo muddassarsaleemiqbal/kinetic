@@ -386,7 +386,11 @@ impl Machine for Hauler {
             out.extend(bed.load.catch(world, ground, HEAPED));
         }
         if let Some(plant) = &mut self.plant {
-            plant.after(world, &self.tyres, world.settings().step.value());
+            let h = world.settings().step.value();
+            plant.after(world, &self.tyres, h);
+            if let Some(bed) = &mut self.bed {
+                bed.weigh(world, plant.hoists(), h);
+            }
         }
     }
 

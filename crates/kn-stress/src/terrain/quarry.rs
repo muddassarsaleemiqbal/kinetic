@@ -42,6 +42,9 @@ impl Machine for Quarry {
         self.rounds.drive(world, &mut self.truck, (clear, leg != Leg::Done), h);
         self.loader.truck(self.rounds.waits(world, &self.truck).map(|at| down_to(at.z)));
         self.loader.prepare(world, ground);
+        if leg == Leg::Tip && self.loader.driver.leg != leg {
+            self.rounds.told(self.loader.loader.read(world).weighed.unwrap_or_default());
+        }
         self.truck.prepare(world, ground);
     }
 

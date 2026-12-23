@@ -27,6 +27,8 @@ const STILL: f64 = 0.03;
 const UP: f64 = 1.20;
 const DOWN: f64 = 0.02;
 const NONE: f64 = 50.0;
+/// What he sees is heaped over its sides, kg, whatever anyone's scale says.
+const HEAPS: f64 = 25_000.0;
 /// How far he pulls out from under his heap before he lets the body down, m, and the longest he waits for the last of it, s.
 const CLEARS: f64 = 5.0;
 const PATIENCE: f64 = 8.0;
@@ -93,12 +95,19 @@ pub(crate) struct Rounds {
     road: Road,
     /// The load he goes with, kg, less half of what the loader's next bucket would add.
     enough: f64,
+    /// What he has by the loader's scale, kg: its bucketfuls since he came back empty.
+    told: f64,
 }
 
 impl Rounds {
-    /// On his way to the loader round `road`, to go once he has `enough`, kg.
-    pub(crate) fn new(road: Road, enough: f64) -> Self {
-        Self { leg: Leg::Comes, since: 0.0, tipped: 0, road, enough }
+    /// On his way to the loader round `road` with `has` in it already, to go once he has `enough`, kg.
+    pub(crate) fn new(road: Road, (has, enough): (f64, f64)) -> Self {
+        Self { leg: Leg::Comes, since: 0.0, tipped: 0, road, enough, told: has }
+    }
+
+    /// The loader's driver has tipped another `bucketful` into it, kg by his scale.
+    pub(crate) fn told(&mut self, bucketful: f64) {
+        self.told += bucketful;
     }
 
     /// Where the body's middle is once he stands to be loaded, m, for the loader's driver.
@@ -123,12 +132,15 @@ impl Rounds {
         let there = left < NEAR && going < STILL;
         let next = match self.leg {
             Leg::Comes if there => Some(Leg::Loads),
-            Leg::Loads if clear && (load > self.enough || !more && load > NONE) => Some(Leg::Hauls),
+            Leg::Loads if clear && (self.told > self.enough || load > HEAPS || !more && load > NONE) => {
+                Some(Leg::Hauls)
+            }
             Leg::Loads if clear && !more => Some(Leg::Done),
             Leg::Hauls if there => Some(Leg::Tips),
             Leg::Tips if up > UP && (load < NONE || self.since > PATIENCE + 10.0) => Some(Leg::Clears),
             Leg::Clears if self.since > CLEARS / PULLS && up < DOWN => {
                 self.tipped += 1;
+                self.told = 0.0;
                 Some(Leg::Comes)
             }
             _ => None,

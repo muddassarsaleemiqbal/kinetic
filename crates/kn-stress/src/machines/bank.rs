@@ -275,6 +275,15 @@ impl Bank {
 }
 
 impl Section {
+    /// The pressures in its rams' own chambers, their caps' and their rod ends', the mean of those side by side: past the hoses, which take some of what
+    /// its ports show while the oil flows.
+    #[must_use]
+    pub fn pressures(&self, c: &Coupled<f64>) -> [Pascals; 2] {
+        let each = || self.rams.iter().filter_map(|&r| c.net.get(r)).map(Cylinder::pressures);
+        let count = each().fold(0.0, |n, _| n + 1.0_f64).max(1.0);
+        [0, 1].map(|k| Pascals::new(each().filter_map(|p| p.get(k).map(|p| p.value())).sum::<f64>() / count))
+    }
+
     /// Opens its spool for a flow `q`, m³/s, into its A line (a ram pushed out, a motor turned forward) or, negative, its B
     /// line.
     pub fn ask(&self, c: &mut Coupled<f64>, q: f64) {

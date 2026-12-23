@@ -4,14 +4,16 @@
 //! Its load lies on its floor by its own weight and friction, for its tail is open: it slides out once the floor is steep enough, or hangs on
 //! where it sticks ([`BedLoad`]). It is what the rear axles and the rear frame feel, high up over them while it hangs on.
 
+use kn_couple_machines::{Weigher, WeigherSpec};
 use kn_couple_terrain::{BedLoad, Floor};
 use kn_math::{DQuat, DVec3};
 use kn_physics::{Assembly, BodyDesc, BodyId, JointId, JointKind, JointMotion, Material, Part, Pose, Shape, World};
 use kn_terrain_soil::Ledger;
-use kn_units::{Meters, Radians};
+use kn_terrain_world::GRAVITY;
+use kn_units::{Kilograms, Meters, MetersPerSecond, Newtons, Pascals, Radians, Seconds};
 
 use crate::rig::Rig;
-use crate::scenes::machine::{Act, pinned};
+use crate::scenes::machine::{Act, pinned, seal_friction};
 use crate::traction::bench::haul::Tray;
 
 /// Its length, its sides' height, its width, and its plate with its ribs: the floor's and the walls', m.
@@ -28,6 +30,11 @@ const SHUT: f64 = 2.60;
 const FOOT: [f64; 2] = [4.2, -0.4];
 const EYE: [f64; 2] = [1.6, 0.2];
 const OUT: f64 = 0.62;
+/// How far up it is while it is weighed, rad: from where the frame has stopped nodding at the start to where gravel begins to slide.
+const BAND: [f64; 2] = [0.10, 0.32];
+/// Where a load that lies level in it has its middle from the hinge, ahead and up, down, m: as far ahead as its floor's, and as high as a full
+/// load's.
+const LOAD: [f64; 2] = [FRONT[0] - 0.5 * SHELL[0] - HINGE[0], 0.62];
 /// Steel's density, kg/m³.
 const STEEL: f64 = 7_850.0;
 
@@ -46,6 +53,40 @@ pub(crate) struct Bed {
     pub(super) load: BedLoad,
     /// Its floor's front edge in the body's own frame, m.
     edge: DVec3,
+    /// What weighs its load by its rams' oil as it goes up.
+    weigher: Weigher,
+}
+
+/// How far out its rams are at `up`, rad, from pin to pin, m.
+pub(super) fn ram(up: f64) -> f64 {
+    let (s, c) = (libm::sin(up), libm::cos(up));
+    // It goes up as its front does, about a hinge at its tail.
+    let [x, y] = [EYE[0] * c - EYE[1] * s, EYE[0] * s + EYE[1] * c];
+    libm::hypot(x - FOOT[0], y - FOOT[1])
+}
+
+/// Its weigher, set up by work alone: what the rams' force puts in along their rods over the band is what the body and its load gain in height
+/// (decision §1128).
+fn weigher() -> Weigher {
+    let [low, high] = BAND;
+    let gain = |[x, y]: [f64; 2]| x * (libm::sin(high) - libm::sin(low)) + y * (libm::cos(high) - libm::cos(low));
+    let (from, to) = (ram(low), ram(high));
+    let per = GRAVITY / (to - from);
+    // Its own middle by its plates', the walls' halfway up it and the front wall's at its front; and half of its rams rides on its eyes.
+    let [long, deep, wide, floor, wall] = SHELL;
+    let (front, whole) = (deep * wide * wall, EMPTY / STEEL);
+    let own =
+        [LOAD[0] + 0.5 * long * front / whole, FRONT[1] - HINGE[1] + 0.5 * deep * (1.0 - long * wide * floor / whole)];
+    Weigher::new(WeigherSpec {
+        bore: Meters::new(RAMS.0),
+        rod: Meters::new(RAMS.1),
+        rams: 2.0,
+        empty: Newtons::new(per * (EMPTY * gain(own) + 0.5 * HOISTS * gain(EYE))),
+        friction: Newtons::new(2.0 * seal_friction(RAMS.0).force.value()),
+        band: (MetersPerSecond::new(0.03), MetersPerSecond::new(0.4)),
+        over: (Meters::new(from), Meters::new(to)),
+        lever: per * gain(LOAD),
+    })
 }
 
 impl Bed {
@@ -96,7 +137,7 @@ impl Bed {
         if soil.total() > 0 && !load.fill(world, &mut soil) {
             return None;
         }
-        Some((Self { body, hinge, load, edge: ends[0] }, rams))
+        Some((Self { body, hinge, load, edge: ends[0], weigher: weigher() }, rams))
     }
 
     /// Its mass with its load, kg, and where its middle is along the machine from the steering joint, down, m.
@@ -115,6 +156,18 @@ impl Bed {
             Some(JointMotion::Turning { angle, rate }) => (angle.value(), rate.value()),
             _ => (0.0, 0.0),
         }
+    }
+
+    /// Shows its weigher the rams' `pressures`, their caps' and their rod ends', `h` seconds on.
+    pub(super) fn weigh(&mut self, world: &World, pressures: [Pascals; 2], h: f64) {
+        let (up, rate) = self.up(world);
+        let speed = (ram(up + 1e-4) - ram(up - 1e-4)) / 2e-4 * rate;
+        self.weigher.watch(pressures, Meters::new(ram(up)), MetersPerSecond::new(speed), Seconds::new(h));
+    }
+
+    /// What the weigher made of its load when it last went up, kg.
+    pub(super) fn weighed(&self) -> Option<f64> {
+        self.weigher.raised().map(Kilograms::value)
     }
 
     /// Itself, for a drawing.

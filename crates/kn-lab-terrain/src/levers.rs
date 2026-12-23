@@ -193,9 +193,10 @@ fn board(r: &loader::Reading) -> String {
     let [a, b, c, d] = r.tyres.map(|t| t / 1e3);
     let brakes = r.brakes;
     let held = if brakes.parks > 100.0 { "the parking brake on" } else { "the parking brake off" };
+    let weighed = r.weighed.map_or_else(String::new, |kg| format!(" ({:.1} t by its scale)", kg / 1e3));
     let low = if brakes.warns { "; LOW BRAKE PRESSURE" } else { "" };
     format!(
-        "engine {:.0} rpm, {:+.1} km/h; pump {:.0} bar {:.0} L/min, the steering {:.0} L/min of it; folded {:+.0} deg; {:.1} t in the bucket, its pin \
+        "engine {:.0} rpm, {:+.1} km/h; pump {:.0} bar {:.0} L/min, the steering {:.0} L/min of it; folded {:+.0} deg; {:.1} t in the bucket{weighed}, its pin \
          {:.1} m up; rear axle {:.0} kN, front {:.0} kN\nbrakes: {:.0} and {:.0} bar stored{}, {:.0} bar on the discs, {held}{low}\n",
         r.rpm,
         r.speed * 3.6,
@@ -225,8 +226,9 @@ fn aboard(p: &Parts, r: &Panel, leg: Leg) -> String {
         Leg::Done => "has done",
     };
     let deep = p.bed.and_then(|b| b.load).map_or(0.0, |[_, size]| size.y);
+    let weighed = r.weighed.map_or_else(String::new, |t| format!(", {t:.1} t when it last went up"));
     format!(
-        "the truck {does}: engine {:.0} rpm, its load {deep:.2} m deep, its body {:.0} deg up on {:.0} bar\n",
+        "the truck {does}: engine {:.0} rpm, its load {deep:.2} m deep, its body {:.0} deg up on {:.0} bar{weighed}\n",
         r.rpm, r.body.0, r.body.1
     )
 }

@@ -44,10 +44,11 @@ pub(crate) fn quarry(soil: Ledger) -> Option<(Site, Cabs)> {
     let _ = placed.absorb(&mut soil.clone());
     let loader = Worker::new(Loader::new(&mut world, (1, Pose::at(DVec3::X * STANDS)), HELD)?, &world);
     let start = (ROAD.lane(0), ROAD.loads(ROAD.lane(0)) - 14.0);
+    let has = soil.mass().value();
     let truck = Hauler::whole(&mut world, 2, start, 2.0, (soil, Kelvin::STANDARD_AMBIENT))?;
     let shows = Arc::new(Truck::default());
     let cabs = Cabs::of([&loader]).beside(Arc::clone(&shows));
-    let both = Quarry::new(loader, truck, Rounds::new(ROAD, ENOUGH), shows);
+    let both = Quarry::new(loader, truck, Rounds::new(ROAD, (has, ENOUGH)), shows);
     Some((Site::new(world, terrain, Weather::default(), vec![Box::new(both)]).with_placed(placed), cabs))
 }
 
@@ -110,7 +111,9 @@ mod tests {
             most = most.max(loads(&site, &cabs)[0]);
         }
         let [left, truck] = loads(&site, &cabs);
-        println!("{most} kg tipped but for {left}, {truck} in the truck");
+        let weighed = cabs.readings()[0].weighed.unwrap();
+        println!("{most} kg tipped but for {left}, {truck} in the truck; {weighed} kg weighed");
+        assert!((weighed / most - 1.0).abs() < 0.03, "weighed {weighed} of {most}");
         assert!(most > 5_000.0 && truck - 15_000.0 > 0.9 * (most - left), "{truck} kg of {most} less {left}");
     }
 

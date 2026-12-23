@@ -116,6 +116,12 @@ impl Oil {
         [one(&self.sections[0]), one(&self.sections[1])]
     }
 
+    /// The lift rams' pressures: their caps', then their rod ends'.
+    #[must_use]
+    pub fn lifts(&self) -> [Pascals; 2] {
+        self.sections[0].pressures(&self.coupled)
+    }
+
     /// The pressure under the arms, Pa, and the oil in ride control's accumulator, m³.
     #[must_use]
     pub fn hung(&self) -> (f64, f64) {

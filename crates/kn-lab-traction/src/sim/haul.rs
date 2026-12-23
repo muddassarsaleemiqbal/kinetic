@@ -100,7 +100,8 @@ fn body(r: &Panel, tips: f64) -> String {
         t if t < 0.0 => "lets it down",
         _ => "holds it",
     };
-    format!("body {:.0} degrees up, {:.0} bar under its rams; the lever {lever}", r.body.0, r.body.1)
+    let weighed = r.weighed.map_or_else(String::new, |t| format!("; its scale read {t:.1} t going up"));
+    format!("body {:.0} degrees up, {:.0} bar under its rams; the lever {lever}{weighed}", r.body.0, r.body.1)
 }
 
 /// What steers it.

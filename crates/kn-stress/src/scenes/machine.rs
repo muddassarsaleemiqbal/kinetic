@@ -31,7 +31,7 @@ mod steering;
 mod superstructure;
 mod winches;
 
-pub(crate) use frame::pinned;
+pub(crate) use frame::{pinned, pinned_mass, seal_friction};
 pub(crate) use oil::supply;
 pub(crate) use run::{Machine, Worked, coupled_world, coupled_world_with, single};
 pub(crate) use spec::{Act, Drive};

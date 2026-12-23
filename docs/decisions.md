@@ -30439,3 +30439,23 @@ and its blow goes into the body as an impulse. Past the room that the body has h
 **In the lab.** `;` twice. The loader is taken as on bench 15. The panel says what the truck is at, how deep its load is and how far its body is up.
 
 **Tests.** `the_loader_fills_the_truck_over_its_side`, `the_truck_hauls_tips_and_comes_back`.
+
+## 1128. A loader and a truck weigh what they carry by their rams' oil (`kn-couple-machines`'s `Weigher`; `machines/loader/scale.rs`, `traction/hauler/bed.rs`) (2026-12-23)
+
+**The gap.** Drivers load by scales in the machine. Only the backhoe on its bench had one, and the truck's driver knew his load as nobody could.
+
+**Decision.** The weigher that the backhoe has reads the pressures inside the lift rams, past what their hoses take. It now takes the oil's force by the metre the rods go and not by the second, for the arms pick up speed over the band; and a moment's shake on the tyres is left out
+of a weighing and no longer ends it.
+- **Set up by work.** Over the band the rams put in what everything on them gains in height. The loader's weigher takes off its arms, its Z-bar, its bucket, half of each ram (the other half stands on the frame) and the seals' rub, and reads its load at the bucket's own middle, which
+  goes up 2 % further than the pin as the bucket rolls back on its way. The truck's takes off its body by its plates, its rams and their seals.
+- **Where.** The loader weighs as its arms come up from 14° under level to 9° over it. The truck weighs between 6° and 18°: under that its frame still nods from the start, over it gravel begins to slide.
+- **The truck's driver** adds up the loader's bucketfuls and goes when half another would be too much, or when he sees it heaped over its sides.
+
+**Effect.** 5.66 t read for 5.75 t in the bucket. 22.4 t (gravel) and 21.9 t (wet clay) read for 22 t in the body. Before the rams' own mass, their seals and the plates' true middle were taken off they read 8 and 12 % high, while the rams' work
+followed a hand sum of the weights raised within 1 %: the machines were right, and the set-up was not.
+
+**In the lab.** Terrain bench 15 and 17 and traction bench 9: the panel shows the scale's reading beside the load.
+
+**Left.** Neither knows how its frame leans, so on a slope they read wrong, as a real one without a tilt sensor does. The greased pins' rub is left in the reading, about half a per cent.
+
+**Tests.** `the_loader_fills_the_truck_over_its_side`, `it_tips_its_gravel_and_wet_clay_hangs_on_longer`.

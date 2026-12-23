@@ -39,20 +39,18 @@ const SWING: f64 = 0.21;
 pub const WHEEL: f64 = 520.0;
 /// The arms, kg, and their size; the crank and the link of the Z-bar.
 pub const ARMS: (f64, DVec3) = (1_150.0, DVec3::new(ARM, 0.4, 1.4));
-const BELL: (f64, DVec3) = (250.0, DVec3::new(1.75, 0.22, 0.16));
-const ROD: (f64, DVec3) = (60.0, DVec3::new(0.74, 0.12, 0.12));
-/// Those two together, kg.
-pub const ZBAR: f64 = BELL.0 + ROD.0;
+pub const BELL: (f64, DVec3) = (250.0, DVec3::new(1.75, 0.22, 0.16));
+pub const ROD: (f64, DVec3) = (60.0, DVec3::new(0.74, 0.12, 0.12));
 /// The bucket, kg, its size inside, m, and the arms' pin in it from its middle.
 pub const BUCKET_MASS: f64 = 1_350.0;
 pub const BUCKET: DVec3 = DVec3::new(1.15, 0.95, 2.7);
 pub const BUCKET_PIN: DVec3 = DVec3::new(-0.50, -0.20, 0.0);
 /// The rams, m: bore, rod, stroke, and their hoses. Two lift, one tilts, two steer.
-const LIFT: (f64, f64, f64, f64) = (0.115, 0.075, 1.02, 3.0);
-const TILT: (f64, f64, f64, f64) = (0.150, 0.085, 0.436, 4.0);
+pub const LIFT: (f64, f64, f64, f64) = (0.115, 0.075, 1.02, 3.0);
+pub const TILT: (f64, f64, f64, f64) = (0.150, 0.085, 0.436, 4.0);
 const STEER: (f64, f64, f64, f64) = (0.085, 0.050, 0.60, 2.0);
 /// The rams' lengths shut, m.
-const SHUT: [f64; 3] = [1.34, 1.40, 0.72];
+pub const SHUT: [f64; 3] = [1.34, 1.40, 0.72];
 /// The steering rams' pins either side: on the rear frame and on the front one from the pin between them, and their height, m.
 const STEER_AT: ([f64; 2], [f64; 2], f64) = ([-0.75, 0.38], [0.33, 0.42], 0.80);
 /// The radii of the arms' and the Z-bar's pins, m, and a greased one's friction (the digger's).

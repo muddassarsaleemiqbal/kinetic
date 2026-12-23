@@ -1,6 +1,7 @@
 //! The loader as its driver has it: his feet on the throttle and the brake, one hand on the steering wheel and one on the arms' and the
 //! bucket's levers. Nothing else moves it.
 
+use kn_couple_machines::Weigher;
 use kn_couple_terrain::{Bucket, Shoe};
 use kn_couple_traction::GroundTyre;
 use kn_math::DVec3;
@@ -8,11 +9,12 @@ use kn_physics::{BodyId, ExternalKind, ExternalRowId, Pose, RowSide, World};
 use kn_terrain::Commit;
 use kn_terrain_tool::heap_volume;
 use kn_terrain_world::{GRAVITY, World as Ground};
-use kn_units::{CubicMeters, Meters, NewtonMeters, Pascals, Radians, SquareMeters};
+use kn_units::{CubicMeters, Kilograms, Meters, NewtonMeters, Pascals, Radians, SquareMeters};
 
 use super::build::{self, BUCKET, BUCKET_MASS, FOLD, Frame, PRESSURE};
 use super::geometry::ARM_RANGE;
 use super::oil::Oil;
+use super::scale;
 use crate::machines::hydrostat::turning;
 use crate::machines::powertrain::{Gears, Motor, Powertrain};
 use crate::machines::wet_brakes::{BrakeGauge, BrakeSpec, Brakes, BrakesKept};
@@ -87,8 +89,10 @@ pub struct Reading {
     pub tilt: f64,
     /// The pin's height.
     pub height: f64,
-    /// The soil in the bucket, kg.
+    /// The soil in the bucket, kg, and what its weigher made of it when the arms last came up, if they have.
     pub load: f64,
+    /// The weigher's.
+    pub weighed: Option<f64>,
     /// The tyres' loads, N: rear left, rear right, front left, front right.
     pub tyres: [f64; 4],
     /// The pump's pressure, bar, and flow, L/min, the steering unit's flow, L/min, and the lift rams' cap's pressure, bar.
@@ -122,6 +126,7 @@ struct Kept {
     hands: Hands,
     /// The speed asked of its engine now, m/s.
     asked: f64,
+    weigher: Weigher,
 }
 
 /// A save's parts: its own, its oil's, its brakes' and its powertrain's.
@@ -172,7 +177,17 @@ impl Loader {
         let crane = [held(b.rear, build::REAR.0 * GRAVITY)?, held(b.front, 5_000.0 * GRAVITY)?];
         let turn = [RowSide::Joint { joint: frame.helm, j: DVec3::X }];
         let helm = world.add_external_row(&turn, ExternalKind::Bounded { cap: HAND, slope: 0.0, rate: 0.0 }).ok()?;
-        let kept = Kept { tyres, bucket, floor, crane, lowered: 0, helm, hands: Hands::default(), asked: 0.0 };
+        let kept = Kept {
+            tyres,
+            bucket,
+            floor,
+            crane,
+            lowered: 0,
+            helm,
+            hands: Hands::default(),
+            asked: 0.0,
+            weigher: scale::weigher()?,
+        };
         Some(Self { frame, oil, brakes, power, kept })
     }
 
@@ -232,6 +247,7 @@ impl Loader {
             tilt: libm::atan2(floor.y, libm::hypot(floor.x, floor.z)),
             height: bucket.transform_point(build::BUCKET_PIN).y,
             load: self.kept.bucket.load().soil().mass().value(),
+            weighed: self.kept.weigher.raised().map(Kilograms::value),
             tyres,
             bar: pump.map_or(0.0, |p| p.rise().value() / 1e5),
             flow: pump.map_or(0.0, |p| p.flow().value() * 6e4),
@@ -340,6 +356,8 @@ impl Loader {
             c.commit();
         }
         self.oil.heat(h);
+        let (turned, rate) = turning(world, self.frame.lift);
+        scale::watch(&mut self.kept.weigher, self.oil.lifts(), (self.frame.built + turned, rate), h);
         self.power.after(world);
         for t in &mut self.kept.tyres {
             t.finish(world);
@@ -391,5 +409,11 @@ impl Loader {
 }
 
 /// What it weighs without its rams, kg.
-pub const MASS: f64 =
-    build::REAR.0 + build::FRONT.0 + build::AXLE.0 + 4.0 * build::WHEEL + build::ARMS.0 + build::ZBAR + BUCKET_MASS;
+pub const MASS: f64 = build::REAR.0
+    + build::FRONT.0
+    + build::AXLE.0
+    + 4.0 * build::WHEEL
+    + build::ARMS.0
+    + build::BELL.0
+    + build::ROD.0
+    + BUCKET_MASS;

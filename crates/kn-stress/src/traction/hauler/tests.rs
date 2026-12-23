@@ -287,8 +287,10 @@ fn it_tips_its_gravel_and_wet_clay_hangs_on_longer() {
         assert!((up - stood).abs() < 0.25 && (after - down).abs() < 0.02, "{stood}, {up}, {down}, {after} m along");
         let r = site.2.panel(&site.0).unwrap();
         println!(
-            "{kind:?}: up in {rose:.1} s, sliding from {slides:.1?}, {mid:.0?} bar at 14, {left} kg left, down in {fell:.1} s"
+            "{kind:?}: up in {rose:.1} s, sliding from {slides:.1?}, {mid:.0?} bar at 14, {left} kg left, down in {fell:.1} s, {:.2?} t",
+            r.weighed
         );
+        assert!(r.weighed.is_some_and(|t| (t / 22.0 - 1.0).abs() < 0.03), "{:?} t weighed", r.weighed);
         assert!((7.0..14.0).contains(&rose) && fell < 15.0 && left == 0.0 && r.unsolved == 0);
         (slides.unwrap(), mid.unwrap())
     };
