@@ -128,11 +128,28 @@ fn ice_costs_power_and_shakes_until_the_heaters_clear_it() {
     }
     assert!(shaken > 300.0 && craft.cloud.as_ref().is_some_and(|c| c.thrown > 0.1), "{shaken} N");
     if let Some(cloud) = &mut craft.cloud {
-        cloud.heated = true;
+        cloud.heats = super::Heats::On;
     }
-    let after = fly(&mut craft, 25, 5, |r| r.power);
+    // The cloud lays on 0.1 mm a second and they take off 0.17, so the 6 mm on it goes in a minute and a half.
+    let after = fly(&mut craft, 120, 5, |r| r.power);
     let left = craft.main.state.ice(&craft.main.rotor).value();
-    assert!(left == 0.0 && (after / clean - 1.0).abs() < 0.03, "{left} kg left, {after} W of {clean} W");
+    let [volts, amps, _] = craft.cloud.as_ref().unwrap().bus();
+    println!("{left} kg left, {after} W of {clean} W, {volts} V, {amps} A");
+    assert!(left < 0.02 && (after / clean - 1.0).abs() < 0.03, "{left} kg left, {after} W of {clean} W");
+    assert!((26.0..28.5).contains(&volts) && amps > 140.0, "{volts} V, {amps} A");
+    // The generator gone, the battery has them alone: 126 A out of 17 A h, by hand 0.54 of it gone in the next 270 s, and at 22.5 V they give two thirds of their heat, so ice begins to stay.
+    if let Some(cloud) = &mut craft.cloud {
+        cloud.heats = super::Heats::Battery;
+    }
+    let _ = fly(&mut craft, 30, 5, |r| r.power);
+    let soon = (craft.main.state.ice(&craft.main.rotor).value(), craft.cloud.as_ref().unwrap().bus());
+    let _ = fly(&mut craft, 270, 5, |r| r.power);
+    let late = (craft.main.state.ice(&craft.main.rotor).value(), craft.cloud.as_ref().unwrap().bus());
+    println!("{soon:?} {late:?}");
+    assert!(
+        soon.0 < 0.05 && late.0 > 2.0 * soon.0 && late.1[0] < 23.0 && (0.3..0.5).contains(&late.1[2]),
+        "{soon:?} {late:?}"
+    );
 }
 
 /// With no boost, the pilot of a light helicopter holds the blades flat against their flattening: two blades of

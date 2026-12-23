@@ -30679,3 +30679,34 @@ edge and a thinner jet. It leaves along the bottom as fast as it came, turned ab
 **Checked.** By hand for 2.2 m of beam, 20° of deadrise and 4° of trim at 15 m/s: 191 L/s a side off 3.65 m of edge, out at 8.2 m/s and up at 3.0.
 
 **Left.** The sheet's break-up into drops and their drag; the spray of a chine that is wet, and of a bow in a sea.
+
+## 1187. Boots and mats that take ice off on a machine's own power (`kn_couple_air_water::{Boots, Mats}`, `kn_stress::air_water` `climb.rs`, `light/cloud.rs`; `air-water-aero.md` §2.6; the shared list's W16) (2026-12-23)
+
+**Context.** Heaters cleared the light helicopter's blades by a wish: ice went at a fixed rate with nothing drawn for it. An aeroplane's wings could not be cleared at all.
+
+**Decision.**
+- *Boots* are filled by the air pump on the engine's shaft for six seconds in every minute, to 124 kPa at most. Ice cracks off once they are at three quarters of that: none of it under 1.5 mm thick, 88 % from 6 mm on. An engine at a slow idle does not fill them, and what they leave stays, as the FAA's AC 23.1419-2D says of real
+  ones. The two thicknesses and the share are estimates.
+- *Mats* are resistors on the ship's own 28 V bus, a zone at a time. What reaches the ice is `V²/R` less what goes out through it, and it goes at the pace at which a fifth of its thickness melts (an estimate). The helicopter has 4.2 kW of them, a generator turned by its engine, and a 17 A h battery. With the generator's drive
+  sheared the battery has them alone, and what they give falls with the square of its voltage.
+- *Where to see it*: the air-water lab's bench 2, the climbing aeroplane (Enter: its wings iced, its boots on) and the helicopter in the cloud (Enter: mats off, on, on the battery).
+
+**Checked.** The pump's 28.8 L of free air in six seconds fill 20 L to the relief valve at 2,400 rev/min and to 54.7 kPa at 900. Mats take off 0.205 mm/s of 3 mm of ice at 28 V by hand, and a third of that at two thirds of the voltage. After twenty minutes in cloud the aeroplane climbs at 1.9 m/s in place of 2.9, and at 2.7 with its boots
+on. In cloud that lays on 0.1 mm/s the helicopter's blades come clean in two minutes, its power within 3 % of what it was; on the battery they have three fifths of its charge used in five minutes, and ice begins to stay as its voltage falls.
+
+**Left.** Fluid that weeps from a wing's leading edge, hot air bled from a turbine, ice that runs back and freezes behind the boots.
+
+## 1188. A fire boat, pushed about by its own monitor (`kn_stress::air_water` `fireboat.rs`; `air-water-hydro.md` §7; `kn_couple_machines::WaterJet`) (2026-12-23)
+
+**Decision.** `WaterJet` had no machine. An 8 t workboat in the air-water lab (bench 4, last station) throws 7,200 L a minute from a 60 mm nozzle on her wheelhouse at a launch adrift 30 m off. The jet is drawn along the way that it is followed (`WaterJet::path`), wider as it goes. Enter: over her bow with her screws stopped; with her screws
+holding her; over her side.
+
+**Checked.** By hand the push is `ρ Q² / A` = 5.22 kN. Her screws stopped she goes astern and ends over a hundred metres off in half a minute; holding, she lies 2.6 m from her place, where a pull of 2 kN a metre balances it; over her side it heels her by 13°. The launch is pushed off until the jet falls short of it.
+
+**Left.** The jet's break-up into drops, and the wind on it.
+
+## 1189. An air conditioner's condenser ahead of the radiator (`kn_stress::air_water` `stacked.rs`; `air-water-aero.md` §5.2; `kn_couple_air_water::CoolingPath`) (2026-12-23)
+
+**Decision.** `CoolingPath` had no machine either. The wind tunnel's radiator (air-water lab, bench 1) now is one: a condenser ahead of the radiator and a fan on a viscous clutch behind both, in the heat network. Enter: the engine hard; the cooler on too; neither. The truck that fords keeps its one core with water on it, which the path does not know.
+
+**Checked.** 9 kW from the condenser warm the air between the cores by 5.0 K, which is `Q / (ṁ c)`, and the coolant by 4.6 K: the rest is made up by the fan, whose clutch grips a little more.

@@ -6,13 +6,14 @@ use kn_dust::Cloud;
 use kn_math::DVec3;
 use kn_physics::{BodyId, Pose, Shape, World};
 use kn_stress::air_water::{
-    Adrift, Aground, AirWaterKind, Airstrip, Alongside, Anchorage, Beach, BlindFlight, Climb, Dive, FORD, Firth,
-    FloatPlane, Ford, Frozen, Heaving, Helipad, Inclining, JetBoat, Lane, Logjam, Model, Roadstead, RunUp, Runabout,
-    Scene, ScrewStand, SeaWater, Seen, Slipway, Snatch, SternDrive, Tow, Tunnel, Twins, Wakes, Washout, riverbed,
+    Adrift, Aground, AirWaterKind, Airstrip, Alongside, Anchorage, Beach, BlindFlight, Climb, Dive, FORD, Fireboat,
+    Firth, FloatPlane, Ford, Frozen, Heaving, Helipad, Inclining, JetBoat, Lane, Logjam, Model, Roadstead, RunUp,
+    Runabout, Scene, ScrewStand, SeaWater, Seen, Slipway, Snatch, SternDrive, Tow, Tunnel, Twins, Wakes, Washout,
+    riverbed,
 };
 
 /// How many stations each bench has; the sixth's are the monster scenes.
-pub(crate) const STATIONS: [u8; 6] = [6, 15, 10, 10, 4, 6];
+pub(crate) const STATIONS: [u8; 6] = [6, 15, 10, 11, 4, 6];
 
 /// The bench on show.
 pub(crate) enum Rig {
@@ -70,6 +71,8 @@ pub(crate) enum Rig {
     Adrift(Box<Adrift>),
     /// Bench 4, two boats at anchor in a swell.
     Roadstead(Box<Roadstead>),
+    /// Bench 4, a fire boat and a launch.
+    Fireboat(Box<Fireboat>),
     /// Bench 5, the ford.
     Ford(Box<Ford>),
     /// Bench 5, the frozen lake.
@@ -133,7 +136,8 @@ impl Rig {
             (4, 6) => Self::Heaving(Box::default()),
             (4, 7) => Self::Snatch(Box::default()),
             (4, 8) => Self::Adrift(Box::default()),
-            (4, _) => Self::Roadstead(Box::default()),
+            (4, 9) => Self::Roadstead(Box::default()),
+            (4, _) => Self::Fireboat(Box::default()),
             (5, 0) => Self::Ford(Box::default()),
             (5, 1) => Self::Frozen(Box::default()),
             (5, 2) => Self::Washout(Box::default()),
@@ -173,6 +177,7 @@ impl Rig {
             Self::Logjam(rig) => rig.act(),
             Self::Adrift(rig) => rig.act(),
             Self::Roadstead(rig) => rig.act(),
+            Self::Fireboat(rig) => rig.act(),
             Self::Ford(_) | Self::Frozen(_) | Self::Washout(_) | Self::Scene(_) => {}
         }
     }
@@ -188,6 +193,7 @@ impl Rig {
                 | Self::Snatch(_)
                 | Self::Adrift(_)
                 | Self::Roadstead(_)
+                | Self::Fireboat(_)
                 | Self::Logjam(_)
                 | Self::Airstrip(_)
                 | Self::RunUp(_)
@@ -227,6 +233,7 @@ impl Rig {
             Self::Snatch(rig) => rig.frame(),
             Self::Adrift(rig) => rig.frame(),
             Self::Roadstead(rig) => rig.frame(),
+            Self::Fireboat(rig) => rig.frame(),
             Self::Ford(rig) => rig.frame(),
             Self::Frozen(rig) => rig.frame(),
             Self::Washout(rig) => rig.frame(),
@@ -259,6 +266,7 @@ impl Rig {
             Self::Snatch(rig) => Some(rig.world()),
             Self::Adrift(rig) => Some(rig.world()),
             Self::Roadstead(rig) => Some(rig.world()),
+            Self::Fireboat(rig) => Some(rig.world()),
             Self::Ford(rig) => Some(rig.world()),
             Self::Frozen(rig) => Some(rig.world()),
             Self::Washout(rig) => Some(rig.world()),
@@ -287,6 +295,7 @@ impl Rig {
             Self::Snatch(rig) => rig.parts(),
             Self::Adrift(rig) => rig.parts(),
             Self::Roadstead(rig) => rig.parts(),
+            Self::Fireboat(rig) => rig.parts(),
             Self::Slipway(rig) => rig.painter().into_iter().collect(),
             Self::Plane(rig) => rig.parts(),
             Self::Washout(rig) => rig.columns(),
@@ -352,6 +361,7 @@ impl Rig {
             Self::Snatch(rig) => rig.hull(),
             Self::Adrift(rig) => rig.hull(),
             Self::Roadstead(rig) => rig.hull(),
+            Self::Fireboat(rig) => rig.hull(),
             _ => Vec::new(),
         }
     }
@@ -374,6 +384,7 @@ impl Rig {
             | Self::Jet(_)
             | Self::Barges(_)
             | Self::Anchorage(_)
+            | Self::Fireboat(_)
             | Self::Heaving(_) => Some(0.0),
             Self::Ford(_) => {
                 let under = riverbed(DVec3::new(x, 0.0, z));
@@ -419,6 +430,7 @@ impl Rig {
             Self::Snatch(rig) => rig.is_boat(body),
             Self::Adrift(rig) => rig.is_boat(body),
             Self::Roadstead(rig) => rig.is_boat(body),
+            Self::Fireboat(rig) => rig.is_boat(body),
             Self::Heaving(rig) => rig.body() == Some(body),
             _ => false,
         }
@@ -472,6 +484,7 @@ impl Rig {
             Self::Barges(_) => (DVec3::ZERO, 22.0),
             Self::Anchorage(_) | Self::Snatch(_) => (DVec3::new(16.0, -2.0, 0.0), 52.0),
             Self::Adrift(rig) => (rig.place() + DVec3::X * 20.0, 62.0),
+            Self::Fireboat(_) => (DVec3::new(10.0, 1.0, 8.0), 46.0),
             Self::Roadstead(_) => (DVec3::new(6.0, 0.0, 0.0), 58.0),
             Self::Heaving(_) => (DVec3::new(14.0, -2.0, 0.0), 30.0),
             Self::Ford(_) => (DVec3::new(0.5 * far, 0.0, 0.0), 46.0),

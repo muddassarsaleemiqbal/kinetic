@@ -21,7 +21,7 @@ use super::boat::GRAVITY;
 use super::fleet::{PER_FRAME, STEPS};
 use field::DryField;
 
-use super::light::{LightHelicopter, Phase, Reading, SPEED, airframe};
+use super::light::{Heats, LightHelicopter, Phase, Reading, SPEED, airframe};
 use super::seen::{Sweep, along, tips, whole};
 
 /// The bench's lanes.
@@ -137,11 +137,25 @@ pub struct Instruments {
     pub phase: Phase,
     /// How many blows its blades have struck, and whether its mast has broken.
     pub damage: (usize, bool),
-    /// In the icing cloud: the ice on the main rotor's blades, kg, what the rotors have thrown off, kg, the sideways
-    /// pull on the hub, N, and whether the heaters are on.
-    pub ice: Option<(f64, f64, f64, bool)>,
+    /// In the icing cloud.
+    pub ice: Option<Iced>,
     /// How hard the cabin shakes, up and down and to its sides, over gravity.
     pub shakes: [f64; 2],
+}
+
+/// How it does in the icing cloud.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Iced {
+    /// The ice on the main rotor's blades, kg.
+    pub on: f64,
+    /// What the rotors have thrown off, kg.
+    pub thrown: f64,
+    /// The sideways pull on the hub, N.
+    pub pull: f64,
+    /// How the blades' mats are run.
+    pub heats: Heats,
+    /// The bus's voltage, V, the generator's current, A, and the battery's charge, 0 to 1.
+    pub bus: [f64; 3],
 }
 
 impl Helipad {
@@ -202,7 +216,11 @@ impl Helipad {
             Lane::Deck => craft.pilot.hold(DECK.0, 0.0),
             Lane::Icing => {
                 if let Some(cloud) = &mut craft.cloud {
-                    cloud.heated = self.acted;
+                    cloud.heats = match cloud.heats {
+                        Heats::Off => Heats::On,
+                        Heats::On => Heats::Battery,
+                        Heats::Battery => Heats::Off,
+                    };
                 }
             }
         }
@@ -245,7 +263,13 @@ impl Helipad {
             damage: (craft.struck().len(), craft.beheaded()),
             ice: craft.cloud.as_ref().map(|cloud| {
                 let pull = craft.main.last().force;
-                (state.ice(&craft.main.rotor).value(), cloud.thrown, det::hypot(pull.x, pull.y), cloud.heated)
+                Iced {
+                    on: state.ice(&craft.main.rotor).value(),
+                    thrown: cloud.thrown,
+                    pull: det::hypot(pull.x, pull.y),
+                    heats: cloud.heats,
+                    bus: cloud.bus(),
+                }
             }),
         })
     }

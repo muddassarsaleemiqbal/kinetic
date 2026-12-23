@@ -32,7 +32,7 @@ use kn_units::{
     NewtonMeters, NewtonMetersPerRadian, PascalSeconds, Radians, RadiansPerSecond,
 };
 
-pub use cloud::Cloud;
+pub use cloud::{Cloud, Heats};
 pub use deck::Deck;
 pub use pilot::{Phase, Pilot};
 
@@ -426,7 +426,7 @@ impl LightHelicopter {
         let (wash, pad) = (&self.wash, Meters::new(self.under(pose.position).0));
         let field = |at: DVec3| wash.at(at, pad);
         if let Some(cloud) = &mut self.cloud {
-            cloud.step(&mut self.world, &self.medium, [&mut self.main, &mut self.tail]);
+            cloud.step(&mut self.world, &self.medium, [&mut self.main, &mut self.tail], now.engine);
         }
         let air = (self.medium.wind, self.medium.density, self.medium.viscosity);
         blow_through(&mut self.world, self.main.carrier, &self.skin, air, &field);

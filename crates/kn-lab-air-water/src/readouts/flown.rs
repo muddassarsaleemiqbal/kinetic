@@ -41,6 +41,8 @@ pub(super) fn climb(rig: &Climb) -> (String, Vec<Line>) {
         Climber::Heated => "its speed tube heated",
         Climber::Trusts => "its speed tube iced over, its pilot on the needle",
         Climber::Attitude => "its speed tube iced over, its pilot on the nose's attitude",
+        Climber::Wings => "its wings iced for twenty minutes",
+        Climber::Boots => "its wings iced for twenty minutes, their boots now on",
     };
     let r = rig.reading();
     let [speed, sound, needle] = r.speed;
@@ -63,6 +65,13 @@ pub(super) fn climb(rig: &Climb) -> (String, Vec<Line>) {
             !r.ice.1,
         ),
     ];
+    if matches!(rig.way, Climber::Wings | Climber::Boots) {
+        let [thick, pressure] = r.wings;
+        lines.push(judged(
+            format!("{:.1} mm of ice on the wing's edge, boots at {:.0} kPa", 1e3 * thick, 1e-3 * pressure),
+            thick < 0.003,
+        ));
+    }
     if let Some(at) = r.stalled {
         lines.push(judged(format!("STALLED at {at:.0} m"), false));
     }

@@ -59,7 +59,7 @@ impl WaterJet {
         let push = carried * speed;
         world.apply_force(self.body, way * -push, at);
         let own = v + spin.cross(at - pose.position);
-        let lands = self.follow(world, at, own + way * speed).map(|(place, body, arrives)| {
+        let lands = self.follow(world, at, own + way * speed, &mut |_| {}).map(|(place, body, arrives)| {
             let struck = world
                 .velocity(body)
                 .zip(world.pose(body))
@@ -72,8 +72,27 @@ impl WaterJet {
         Thrown { speed: MetersPerSecond::new(speed), push: Newtons::new(push), lands }
     }
 
+    /// The places that a jet of `flow` goes through, from its mouth to where it lands, one every twentieth of a second, to draw.
+    #[must_use]
+    pub fn path(&self, world: &World, flow: CubicMetersPerSecond) -> Vec<DVec3> {
+        let speed = flow.value().max(0.0) / self.section.value().max(1e-9);
+        let (Some(pose), Some((v, spin))) = (world.pose(self.body), world.velocity(self.body)) else {
+            return Vec::new();
+        };
+        let (at, way) = (pose.transform_point(self.mouth.0), pose.rotation * self.mouth.1);
+        let mut out = vec![at];
+        let _ = self.follow(world, at, v + spin.cross(at - pose.position) + way * speed, &mut |p| out.push(p));
+        out
+    }
+
     /// Follows the jet from `at`, leaving at `v`, to the first body it meets: where, which, and how fast it is there.
-    fn follow(&self, world: &World, mut at: DVec3, mut v: DVec3) -> Option<(DVec3, BodyId, DVec3)> {
+    fn follow(
+        &self,
+        world: &World,
+        mut at: DVec3,
+        mut v: DVec3,
+        by: &mut dyn FnMut(DVec3),
+    ) -> Option<(DVec3, BodyId, DVec3)> {
         let across = det::sqrt(4.0 * self.section.value() / core::f64::consts::PI);
         let gravity = world.settings().gravity;
         let mut time = 0.0;
@@ -85,9 +104,11 @@ impl WaterJet {
             if let Some((body, share)) =
                 world.first_between(self.body, (at, to), Meters::new(across / 2.0), &[self.body])
             {
+                by(at.lerp(to, share));
                 return Some((at.lerp(to, share), body, v.lerp(after, share)));
             }
             (at, v) = (to, after);
+            by(at);
             time += STRETCH;
         }
         None

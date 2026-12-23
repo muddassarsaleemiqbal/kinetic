@@ -1,6 +1,6 @@
 //! Bench 4's boats that lie to something: at anchor, weighing, in a sea and adrift.
 
-use kn_stress::air_water::{Adrift, Against, Anchorage, Heaving, Roadstead, Snatch};
+use kn_stress::air_water::{Adrift, Against, Anchorage, Fireboat, Heaving, Plays, Roadstead, Snatch};
 
 use super::{Line, judged, plain};
 
@@ -121,4 +121,24 @@ pub(super) fn roadstead(rig: &Roadstead) -> (String, Vec<Line>) {
         "no swell".to_owned()
     };
     (format!("Bench 4, two 8 t boats at anchor in a breeze, {swell} (Enter: with it or without)"), lines)
+}
+
+/// Bench 4's fire boat.
+pub(super) fn fireboat(rig: &Fireboat) -> (String, Vec<Line>) {
+    let how = match rig.plays {
+        Plays::Adrift => "over her bow, her screws stopped",
+        Plays::Held => "over her bow, her screws holding her",
+        Plays::Abeam => "over her side, her screws stopped",
+    };
+    let title = format!("Bench 4, an 8 t fire boat plays on a launch adrift, {how} (Enter: the next)");
+    let Some(p) = rig.playing() else { return (title, Vec::new()) };
+    let ([flow, speed, push], [gone, goes], [struck, moved]) = (p.jet, p.gone, p.launch);
+    let heel = p.heel.to_degrees().abs();
+    let lines = vec![
+        plain(format!("{:.0} L/min at {speed:.0} m/s, pushing back {:.1} kN", 6e4 * flow, push / 1e3)),
+        judged(format!("she has gone {gone:.1} m, now at {goes:.2} m/s"), gone < 5.0),
+        judged(format!("heeled {heel:.1} degrees"), heel < 5.0),
+        plain(format!("the jet pushes the launch with {:.1} kN; it has gone {moved:.1} m", struck / 1e3)),
+    ];
+    (title, lines)
 }

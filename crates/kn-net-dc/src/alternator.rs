@@ -131,6 +131,14 @@ impl Alternator {
         }
     }
 
+    /// The same with its regulator set to hold `volts` at 25 °C, as a 24 V machine's is to 28.
+    #[must_use]
+    pub fn holding(mut self, volts: Volts) -> Self {
+        self.slope *= volts.value() / self.set.value();
+        (self.set, self.bus) = (volts, volts.value());
+        self
+    }
+
     /// Fails one of its bridge's diodes, or puts in a sound bridge.
     pub fn set_diode_fault(&mut self, fault: Option<DiodeFault>) {
         self.fault = fault;

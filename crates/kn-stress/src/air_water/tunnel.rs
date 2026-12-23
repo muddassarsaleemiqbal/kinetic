@@ -2,7 +2,7 @@
 //! stands on: a sharp cube, a round pole through its drag crisis, a pickup with its bonnet shut or up, a wing with a
 //! flap over a floor, a radiator with its fan, and a wing on a spar that gives (`flutter.rs`).
 //!
-//! The models stand still in the world to be seen; the balance reads `kn_aero_surface`'s and [`super::cooling`]'s loads
+//! The models stand still in the world to be seen; the balance reads `kn_aero_surface`'s and [`super::stacked`]'s loads
 //! at the wind's speed; the sprung wing alone moves. A hand does one thing on each stand ([`Tunnel::act`]): lift the bonnet, set the wing clean,
 //! flapped or near the floor, work the engine harder, or balance the sprung wing.
 
@@ -13,10 +13,11 @@ use kn_math::{DQuat, DVec3, det};
 use kn_physics::{BodyDesc, Material, Pose, Settings, Shape, World};
 use kn_units::{KilogramsPerCubicMeter, Meters, MetersPerSecond, PascalSeconds, Radians};
 
-use super::cooling::{AMBIENT, Cooling};
+use super::cooling::AMBIENT;
 use super::fleet::{PER_FRAME, STEPS};
 use super::flutter::{Leaded, Sprung};
 use super::seen::Sweep;
+use super::stacked::Stacked;
 use core::f64::consts::TAU;
 
 /// Sea-level air: density, kg/m³, viscosity, Pa·s, and the speed of sound, m/s (ISO 2533).
@@ -26,9 +27,9 @@ const POLE: (f64, f64) = (4.0, 0.2);
 /// The wing's span and chord, m, its angle to the wind, rad (5°), its flap's share of the chord and its deflection,
 /// rad (15°), and the height over the floor it is lowered to, m.
 const WING: (f64, f64, f64, (f64, f64), f64) = (6.0, 0.8, 0.087_266_46, (0.25, 0.261_799_4), 0.6);
-/// The radiator stand's fan pulley, rad/s, the engine's heat at a cruise and working hard, W, and how much faster than
-/// real time it runs.
-const RADIATOR: (f64, [f64; 2], u32) = (230.0, [25_000.0, 60_000.0], 10);
+/// The radiator stand's heats, W, the engine's at a cruise and working hard with none from the air conditioner, then hard with it on, and how much
+/// faster than real time it runs.
+const RADIATOR: ([[f64; 2]; 3], u32) = ([[25_000.0, 0.0], [60_000.0, 0.0], [60_000.0, 9_000.0]], 10);
 
 /// Its fan as drawn: its blades, their radius and their chord, m.
 const FAN: (f64, f64, f64) = (7.0, 0.27, 0.075);
@@ -128,6 +129,8 @@ pub enum Balance {
         taken: f64,
         /// The heat the engine gives, W.
         given: f64,
+        /// The refrigerant's temperature in the condenser ahead of it, and that of the air between them, °C, and the heat the condenser gives, W.
+        cooler: [f64; 3],
     },
     /// The sprung wing.
     Sprung {
@@ -151,8 +154,7 @@ pub struct Tunnel {
     pub wind: f64,
     /// How many times the hand has acted.
     acts: u32,
-    cooling: Option<Cooling>,
-    taken: f64,
+    cooling: Option<Box<Stacked>>,
     /// How far the radiator's fan has turned, rad.
     turned: f64,
     /// The wing that gives, in a world of its own.
@@ -220,7 +222,7 @@ impl Tunnel {
     #[must_use]
     pub fn new(model: Model, wind: f64) -> Self {
         let world = World::new(Settings::default());
-        let mut out = Self { world, model, wind, acts: 0, cooling: None, taken: 0.0, turned: 0.0, sprung: None };
+        let mut out = Self { world, model, wind, acts: 0, cooling: None, turned: 0.0, sprung: None };
         out.stand();
         out
     }
@@ -282,7 +284,10 @@ impl Tunnel {
             }
             Model::Radiator => {
                 fix(Shape::cuboid(DVec3::new(0.06, 0.6, 0.6)), Material::ALUMINIUM, Pose::at(DVec3::Y * 1.0));
-                self.cooling = Cooling::new(AMBIENT + 40.0);
+                // The condenser ahead of it, thinner.
+                let ahead = Pose::at(DVec3::new(-0.07, 1.0, 0.0));
+                fix(Shape::cuboid(DVec3::new(0.02, 0.5, 0.6)), Material::ALUMINIUM, ahead);
+                self.cooling = Stacked::new(AMBIENT + 40.0).map(Box::new);
             }
             Model::Sprung => {}
         }
@@ -303,13 +308,18 @@ impl Tunnel {
         }
     }
 
-    /// The engine's heat into the coolant, W.
-    fn heat(&self) -> f64 {
-        let [cruise, hard] = RADIATOR.1;
-        if self.acts % 2 == 1 { hard } else { cruise }
+    /// The engine's heat into the coolant and the refrigerant's into the condenser, W.
+    fn heats(&self) -> [f64; 2] {
+        let [cruise, hard, both] = RADIATOR.0;
+        match self.acts % 3 {
+            0 => cruise,
+            1 => hard,
+            _ => both,
+        }
     }
 
-    /// The stand's one act: the bonnet up or down, the wing clean, flapped or low, the engine harder or easier, the
+    /// The stand's one act: the bonnet up or down, the wing clean, flapped or low, the engine harder, the air conditioner
+    /// on as well or neither, the
     /// sprung wing stood again balanced another way.
     pub fn act(&mut self) {
         self.acts += 1;
@@ -324,13 +334,13 @@ impl Tunnel {
         if let Some(sprung) = &mut self.sprung {
             sprung.frame(self.wind, AIR);
         }
-        let (wind, heat) = (self.wind, self.heat());
+        let (wind, heat) = (self.wind, self.heats());
         let density = KilogramsPerCubicMeter::new(AIR.0);
         if let Some(cooling) = &mut self.cooling
             && self.model == Model::Radiator
         {
-            for _ in 0..PER_FRAME * RADIATOR.2 {
-                self.taken = cooling.step((-DVec3::X * wind, density), None, RADIATOR.0, heat, 1.0 / f64::from(STEPS));
+            for _ in 0..PER_FRAME * RADIATOR.1 {
+                cooling.step((wind, density), heat, 1.0 / f64::from(STEPS));
             }
             // The loop runs faster than real time, and the fan is seen at its own speed.
             self.turned = (self.turned + cooling.fan_speed * f64::from(PER_FRAME) / f64::from(STEPS)).rem_euclid(TAU);
@@ -340,7 +350,7 @@ impl Tunnel {
     /// The radiator's fan behind it, which draws the air on; none on the other stands.
     #[must_use]
     pub fn fan(&self) -> Option<Sweep> {
-        let cooling = self.cooling.filter(|_| self.model == Model::Radiator)?;
+        let cooling = self.cooling.as_ref().filter(|_| self.model == Model::Radiator)?;
         let (count, radius, chord) = FAN;
         let middle = DVec3::new(0.14, 1.0, 0.0);
         let blades = core::iter::successors(Some(0.0), |b| Some(b + 1.0)).take_while(|b| *b < count).map(|b| {
@@ -411,8 +421,15 @@ impl Tunnel {
                 Balance::Wing { lift, drag, coefficient: lift / (pressure * WING.0 * WING.1), rigged, downwash }
             }
             Model::Radiator => {
-                let (coolant, fan) = self.cooling.map_or((AMBIENT, 0.0), |c| (c.coolant, c.fan_speed));
-                Balance::Radiator { coolant: coolant - 273.15, fan, taken: self.taken, given: self.heat() }
+                let fan = self.cooling.as_ref().map_or(0.0, |c| c.fan_speed);
+                let (warm, air, given) = self
+                    .cooling
+                    .as_ref()
+                    .map(|c| c.cores())
+                    .map_or(([AMBIENT; 2], AMBIENT, [0.0; 2]), |c| (c.warm, c.air, c.given));
+                let [coolant, cold] = warm.map(|t| t - 273.15);
+                let ([taken, by], [heat, _]) = (given, self.heats());
+                Balance::Radiator { coolant, fan, taken, given: heat, cooler: [cold, air - 273.15, by] }
             }
             Model::Sprung => self.sprung.as_ref().map_or(
                 Balance::Sprung { sway: 0.0, twist: None, loaded: 0.0, leaded: Leaded::Bare },
@@ -473,5 +490,25 @@ mod tests {
         }
         let Balance::Radiator { coolant, taken, given, .. } = tunnel.balance() else { panic!("not the radiator") };
         assert!((taken / given - 1.0).abs() < 0.01 && (30.0..110.0).contains(&coolant), "{:?}", tunnel.balance());
+    }
+
+    /// By hand, what the condenser gives warms the air the radiator gets by `Q / (ṁ c)`, and an engine working hard runs hotter by as much, less what a
+    /// faster fan makes up.
+    #[test]
+    fn an_air_conditioner_ahead_of_it_warms_the_engine() {
+        let [without, with] = [1, 2].map(|acts| {
+            let mut tunnel = Tunnel::new(Model::Radiator, 15.0);
+            (0..acts).for_each(|_| tunnel.act());
+            (0..60 * 60).for_each(|_| tunnel.frame());
+            println!("{:?}", tunnel.balance());
+            let Balance::Radiator { coolant, cooler, .. } = tunnel.balance() else { panic!("not the radiator") };
+            (coolant, cooler)
+        });
+        let (hotter, warmed) = (with.0 - without.0, with.1[1] - without.1[1]);
+        assert!(
+            warmed > 3.0 && (0.6..1.02).contains(&(hotter / warmed)),
+            "{hotter} K hotter for air {warmed} K warmer"
+        );
+        assert!((with.1[2] / 9_000.0 - 1.0).abs() < 0.01 && with.1[0] > with.1[1], "{with:?}");
     }
 }

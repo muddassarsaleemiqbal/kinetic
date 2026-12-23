@@ -3,8 +3,8 @@
 use bevy::prelude::Color;
 use kn_stress::air_water::{
     Aground, Airstrip, Alongside, Arrival, Balance, Beach, Berthing, Dive, DiveWing, Does, FloatPlane, Ford, Frozen,
-    HURRY, Held, Helipad, Inclining, JetBoat, Lane, Leaded, Logjam, Phase, Rigged, RunUp, Runabout, Running,
-    ScrewStand, SeaWater, Slipway, SternDrive, Tow, Trouble, Tunnel, Twins, Wakes, Washout,
+    HURRY, Heats, Held, Helipad, Iced, Inclining, JetBoat, Lane, Leaded, Logjam, Phase, Rigged, RunUp, Runabout,
+    Running, ScrewStand, SeaWater, Slipway, SternDrive, Tow, Trouble, Tunnel, Twins, Wakes, Washout,
 };
 
 use crate::panel::{GREEN, PLAIN, RED};
@@ -16,7 +16,7 @@ mod moored;
 
 use coast::firth;
 use flown::{blind, climb};
-use moored::{adrift, anchorage, heaving, roadstead, snatch};
+use moored::{adrift, anchorage, fireboat, heaving, roadstead, snatch};
 
 /// A panel line and its colour.
 type Line = (String, Color);
@@ -51,6 +51,7 @@ pub(crate) fn lines(rig: &Rig, wind: f64) -> Vec<Line> {
         Rig::Snatch(rig) => snatch(rig),
         Rig::Adrift(rig) => adrift(rig),
         Rig::Roadstead(rig) => roadstead(rig),
+        Rig::Fireboat(rig) => fireboat(rig),
         Rig::Ford(rig) => ford(rig),
         Rig::Frozen(rig) => frozen(rig),
         Rig::Washout(rig) => washout(rig),
@@ -114,11 +115,15 @@ fn tunnel(rig: &Tunnel, wind: f64) -> (String, Vec<Line>) {
                 ],
             )
         }
-        Balance::Radiator { coolant, fan, taken, given } => (
-            "a radiator and its fan, ten times faster than real time (Enter works the engine)",
+        Balance::Radiator { coolant, fan, taken, given, cooler: [cold, between, by] } => (
+            "a radiator behind an air conditioner's condenser, ten times faster than real time (Enter: the engine hard, the cooler on too, neither)",
             vec![
                 judged(format!("coolant {coolant:.1} C, fan {:.0} rev/min", fan * 9.549_3), coolant < 110.0),
                 plain(format!("engine gives {:.0} kW, air takes {:.1} kW", given / 1e3, taken / 1e3)),
+                plain(format!(
+                    "the condenser ahead at {cold:.0} C gives {:.1} kW, so the radiator gets air at {between:.0} C",
+                    by / 1e3
+                )),
             ],
         ),
         Balance::Sprung { sway, twist, loaded, leaded } => (
@@ -157,7 +162,7 @@ fn helipad(rig: &Helipad) -> (String, Vec<Line>) {
         Lane::EngineOut => "cruise at 150 m (Enter stops the engine)",
         Lane::PushOver => "cruise at 150 m (Enter pushes the nose over until the blades hit the mast)",
         Lane::Post => "hover short of a post (Enter flies its blades into it)",
-        Lane::Icing => "cruise in a cloud at -15 C (Enter switches the blades' heaters)",
+        Lane::Icing => "cruise in a cloud at -15 C (Enter: the blades' heaters on; on without the generator; off)",
         Lane::Deck => "over a barge in a 1.5 m swell (Enter lands on her deck, lifts off again)",
         Lane::Dusty => "hover over a dry field (Enter: up out of the dust, down again)",
         Lane::Uneven => {
@@ -202,9 +207,15 @@ fn helipad(rig: &Helipad) -> (String, Vec<Line>) {
     }
     let [up, aside] = i.shakes;
     lines.push(judged(format!("the cabin shakes {up:.2} g up and down, {aside:.2} g sideways"), up.max(aside) < 0.1));
-    if let Some((on, thrown, pull, heated)) = i.ice {
-        let heaters = if heated { "on" } else { "off" };
+    if let Some(Iced { on, thrown, pull, heats, bus: [volts, amps, charge] }) = i.ice {
+        let heaters = match heats {
+            Heats::Off => "off",
+            Heats::On => "on",
+            Heats::Battery => "on, the generator's drive sheared",
+        };
         lines.push(plain(format!("ice on the blades {on:.1} kg, thrown off {thrown:.1} kg, heaters {heaters}")));
+        let bus = format!("bus {volts:.1} V, generator {amps:.0} A, battery {:.0} % charged", 100.0 * charge);
+        lines.push(judged(bus, volts > 24.0));
         lines.push(judged(format!("sideways pull on the hub {pull:.0} N"), pull < 250.0));
     }
     if let Some([seen, breathed]) = rig.browned(30.0) {

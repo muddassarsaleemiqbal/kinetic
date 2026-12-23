@@ -1,10 +1,10 @@
-//! What bench 3 draws of its own: a planing boat's spray, and the chart of a coast: its land, the streams as arrows, the floats that go with them, and the moon and the sun going round it, the moon with as much of it lit as there is.
+//! Water in the air, and bench 3's chart of a coast: its land, the streams as arrows, the floats that go with them, and the moon and the sun going round it, the moon with as much of it lit as there is.
 
 use kn_math::{DQuat, DVec3, det};
 use kn_physics::{Pose, Shape};
 use kn_shell::works::{Bit, MARK, Works};
 use kn_shell::{Paint, Placed};
-use kn_stress::air_water::{Firth, Runabout};
+use kn_stress::air_water::Firth;
 use kn_units::Meters;
 
 const LAND: Paint = Paint { rgb: [104, 128, 74], metal: false };
@@ -42,11 +42,11 @@ pub(crate) fn pieces(rig: &Firth, speed: f64) -> Vec<Bit> {
     works.bits
 }
 
-/// The spray that a planing boat throws.
-pub(crate) fn spray(rig: &Runabout, speed: f64) -> Vec<Bit> {
+/// Water in the air, as streaks: a planing boat's spray, a fire boat's jet.
+pub(crate) fn streaks(water: Vec<(DVec3, Pose)>, speed: f64) -> Vec<Bit> {
     let mut works = Works::new(speed);
     let cube = Shape::cuboid(DVec3::ONE);
-    for (size, pose) in rig.spray() {
+    for (size, pose) in water {
         works.put(cube, MARK, Placed::of(&pose).scaled(size.as_vec3()));
     }
     works.bits
