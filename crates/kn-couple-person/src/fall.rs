@@ -58,6 +58,9 @@ impl Person {
     #[must_use]
     pub fn balance_posture(&mut self, world: &World, heading: DVec3) -> Posture {
         self.read_blows(world);
+        if let Some(posture) = self.climbing_over(world, heading) {
+            return posture;
+        }
         let heading = self.faced(world, heading);
         let sense = self.sense(world, heading);
         let mode = self.fall.step(&sense);

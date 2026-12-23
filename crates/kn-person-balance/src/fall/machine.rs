@@ -164,6 +164,11 @@ impl Fall {
         }
     }
 
+    /// The body goes down where it is, having let go of what it held on by: it lies still, then gets up.
+    pub fn goes_down(&mut self) {
+        self.enter(State::Falling);
+    }
+
     /// Whether the person is out.
     #[must_use]
     pub const fn is_out(&self) -> bool {

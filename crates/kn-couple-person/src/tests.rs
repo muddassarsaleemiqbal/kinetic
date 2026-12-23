@@ -11,6 +11,7 @@ mod fall;
 mod hands;
 mod jump;
 mod lean;
+mod mantle;
 mod probe;
 mod push;
 mod stairs;

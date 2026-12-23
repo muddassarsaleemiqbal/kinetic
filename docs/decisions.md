@@ -28637,3 +28637,35 @@ right, and with §878's primer the whole chain works: fill it, prime it, turn th
 
 **Left out.** No fuel card, no dispenser or hose, no measured litres on a pump's display, and no wrong fuel: the
 mouth takes a diesel spout and nothing else is offered.
+
+## 957. The climb out of a 1 m trench (`person-motion-interaction.md` §3.2a, §5.1, PER-21 (a)) (2026-12-23)
+
+**Context.** A person in a 1 m trench was there for good: they step up 0.38 m and climb ladders, and nothing between.
+
+**Decision.** `Person::climb_over` takes an `Edge`: hands on it, the haul, both legs drawn up beside the hands into a frog's crouch, then a
+shuffle on, hands first and a kick of the legs, until the feet too are over the ground above. There the climb is over: the body is let go
+down, lies still and gets up as after any fall (§955). Twelve poses, the same left and right, each held by the joints' drives in their
+strength; the hands hold by their weight and friction alone, up to 473 N on one. `Person::climbing_place` and `placing_posture` bring them
+before the wall.
+
+**How the poses were found.** By search (CMA-ES), in two halves, each judged by whole climbs on several walls, frictions, distances and
+facings at once. Judged on one start they fitted that start alone: a first set that rolled over the edge sideways stood up from every
+height it was searched on, and from 6 of 32 others. What scattered was the roll, so it went.
+
+**The hands steer.** As the hips bump the edge the body is knocked aside, and a row of poses played by the clock never brings it back. The
+hands now reach 1 m aside for each metre the body has drifted there, 0.3 m at most. 33 of 48 climbs became 47; with the sign turned
+round, 17.
+
+**What it does.** From 0.45 to 0.70 m off, up to 6° askew, walls of 0.885 to 1.035 m, friction 0.55 to 0.85: of 144, five fell as they
+stepped up to the wall, before any climb (left, below); of the 139 climbs begun 136 ended standing above within 15 s. Two stood and then went back over the
+edge, and one lay still.
+
+**Refused:** over 1.04 m, so a 2 m trench takes its ladder; under 0.88 m; from anywhere but before the wall. The design's 1.15 m is not
+reached: from 1.05 m the chest does not come over the edge, and the design now says 1.04.
+
+**An edge that crumbles.** `Edge::bears` is the most it takes under each hand. `edge_bears` gives it for soil by Coulomb's wedge under the
+hand, `2 c b l tan(45° + φ/2)`: under 150 N in damp sand of 2 kPa, over 1 kN in clay of 40 kPa. Past it, or when both hands have felt nothing for
+0.15 s while they should carry the body, the climb is over where it is, and the person goes down into the trench and gets up there.
+
+**Left.** Walls between 0.4 and 0.88 m. A person who steps up to a place and turns 4° or more to the right on the way falls some of the time, 5 in 144. `edge_bears` is not yet fed by
+the terrain's own soil: whoever builds the trench gives it.

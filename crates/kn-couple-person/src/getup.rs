@@ -121,7 +121,7 @@ impl Person {
 
     /// The offset of `wrist` that lays its hand flat on the ground, the palm down and the fingers `ahead`, on the left
     /// (`side` +1) or the right (−1).
-    fn palm_flat(&self, world: &World, wrist: Joint, ahead: DVec3, side: f64) -> Option<DQuat> {
+    pub(crate) fn palm_flat(&self, world: &World, wrist: Joint, ahead: DVec3, side: f64) -> Option<DQuat> {
         let forearm = world.pose(self.body(wrist.parent())?)?.rotation;
         // The hand hangs with its long axis (local x) down, its thumb (y) forward and its palm (∓z) toward the body.
         let palm = DVec3::NEG_Y * side;

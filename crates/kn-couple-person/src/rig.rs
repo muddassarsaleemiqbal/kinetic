@@ -95,6 +95,8 @@ pub struct Person {
     pub(crate) stops: [Option<(ExternalRowId, DVec3)>; 2],
     /// The time since the push-up began, s ([`crate::getup`]).
     pub(crate) getup: Option<f64>,
+    /// A climb over an edge under way ([`crate::mantle`]).
+    pub(crate) mantle: Option<crate::mantle::Mantle>,
     /// The roll from face up to face down under way, or gone through ([`crate::roll`]).
     pub(crate) roll: Option<crate::roll::Roll>,
     /// A drop's landing under way ([`crate::land`]).
@@ -230,6 +232,7 @@ impl Person {
             sink: 0.0,
             stops: [None; 2],
             getup: None,
+            mantle: None,
             roll: None,
             drop: None,
             walk: None,

@@ -48,6 +48,7 @@ mod leg;
 pub mod live;
 pub mod lod;
 pub mod lunge;
+pub mod mantle;
 pub mod rail;
 pub mod reduced;
 pub mod rig;

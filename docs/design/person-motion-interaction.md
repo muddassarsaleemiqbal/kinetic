@@ -237,7 +237,7 @@ Scrambling above $\arctan\mu$ (`person-body-balance.md` §2.4) is modelled from 
 2. **Ledge holds from the heightfield.** Where the slope is over about 60° and the top edge is within reach, the edge
    is a `ClimbHold`. Its strength comes from the soil's bearing capacity (`terrain.md`), so a crumbling trench lip
    breaks away.
-3. **Mantle** up to 1.15 m, as already designed.
+3. **Mantle** up to 1.04 m (`docs/decisions.md` §957; 1.15 m was the aim, and the haul fails from 1.05 m).
 4. **Real site rules follow.** A 2 m trench cannot be climbed out of without a ladder, a step-cut or a ramp, which is
    real (OSHA 29 CFR 1926.651(c)(2) requires a means of egress in trenches 1.22 m deep and more) and rewards placing
    a ladder.
