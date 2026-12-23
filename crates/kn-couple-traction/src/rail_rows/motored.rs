@@ -3,7 +3,8 @@
 //!
 //! The motor is any of an electrical network's with a shaft: nose-hung on the axle, it turns `ratio` times for each turn
 //! of the wheelset and `ratio` times as hard. Its torque goes on the wheelset's own hinge with its fall in speed, so the
-//! world solves it in its substeps as it does every motor on a joint.
+//! world solves it in its substeps as it does every motor on a joint. A sprung wheelset's hinge is in its loose axle boxes, which
+//! would only spin: there the motor's nose hangs on the bogie's frame ([`Motored::nose`]), which takes the torque back.
 //!
 //! A wheel that slips past the creep where its rail gives the most finds less the faster it turns, and a motor that is
 //! only fed runs it up until its rim screams ([`kn_rail::creep`]). [`SlipControl`] watches each axle against its radar's
@@ -11,7 +12,7 @@
 //! axle that breaks away less, then lets it have its share back. With no radar it can't see all its axles slip together.
 
 use kn_net_core::{Element, Handle, Network as Circuits, PortDrive, PortMotion};
-use kn_physics::{Drive, JointMotion, World};
+use kn_physics::{BodyId, Drive, ExternalKind, ExternalRowId, JointMotion, World};
 use kn_units::{
     KilogramMetersSquared, MetersPerSecond, NewtonMeterSecondsPerRadian, NewtonMeters, Radians, RadiansPerSecond,
     Seconds,
@@ -29,13 +30,19 @@ pub struct Motored<M> {
     passes: f64,
     /// Where the hinge stood as the step began.
     at: f64,
+    /// The frame its nose hangs on and the row of its torque between the wheelset and that, where the hinge's own body cannot take it.
+    #[serde(default)]
+    nose: Option<(BodyId, ExternalRowId)>,
 }
+
+/// A torque's row turns towards a rate no wheel reaches, rad/s, with no more than the torque.
+const PAST: f64 = 1e6;
 
 impl<M: Element<f64>> Motored<M> {
     /// `motor` geared `ratio` to one, the gear passing on `passes` of its work.
     #[must_use]
     pub const fn new(motor: Handle<M>, ratio: f64, passes: f64) -> Self {
-        Self { motor, ratio, passes, at: 0.0 }
+        Self { motor, ratio, passes, at: 0.0, nose: None }
     }
 
     /// Hangs the motor's `rotor` on `set`'s axle: turning with it `ratio` times as fast, it is `ratio²` times its own moment of
@@ -47,6 +54,19 @@ impl<M: Element<f64>> Motored<M> {
             *inertia = KilogramMetersSquared::new(inertia.value() + adds * along * along);
         }
         world.set_mass(set.axle.body, mass)
+    }
+
+    /// Hangs its nose on `frame`, a bogie's. Once, as the locomotive is built; false where the world has not both or refused the row.
+    pub fn nose(&mut self, world: &mut World, set: &Wheelset, frame: BodyId) -> bool {
+        let Some(sides) = set.axle.turned_from(world, frame) else { return false };
+        let still = ExternalKind::Bounded { cap: 0.0, slope: 0.0, rate: 0.0 };
+        self.nose = world.add_external_row(&sides, still).ok().map(|row| (frame, row));
+        self.nose.is_some()
+    }
+
+    /// The same motor with its field turned about: it turns the other way at the same current, as if its gear did.
+    pub const fn reverse(&mut self) {
+        self.ratio = -self.ratio;
     }
 
     /// The hinge's angle and rate.
@@ -79,14 +99,21 @@ impl<M: Element<f64>> Motored<M> {
     pub fn drive(&self, world: &mut World, circuits: &Circuits<f64>, set: &Wheelset) -> bool {
         let Some(PortDrive::Torque { torque, damping }) = circuits.drive(self.motor) else { return false };
         let turned = self.ratio * self.passes;
-        world.set_joint_drive(
-            set.axle.hinge,
-            Drive::Torque {
-                torque: NewtonMeters::new(torque.value() * turned),
-                damping: NewtonMeterSecondsPerRadian::new(damping.value() * turned * self.ratio),
-            },
-        );
-        true
+        let (torque, falls) = (torque.value() * turned, damping.value() * turned * self.ratio);
+        let Some((frame, row)) = self.nose else {
+            world.set_joint_drive(
+                set.axle.hinge,
+                Drive::Torque { torque: NewtonMeters::new(torque), damping: NewtonMeterSecondsPerRadian::new(falls) },
+            );
+            return true;
+        };
+        // `torque − falls ω` as a cap that falls with the rate where the wheelset turns its way, and grows where it is turned back.
+        let rate = Self::turning(world, set).map_or(0.0, |(_, rate)| rate);
+        let now = torque - falls * rate;
+        let slope = if now * rate < 0.0 { falls } else { -falls };
+        let kind = ExternalKind::Bounded { cap: torque * now.signum(), slope, rate: PAST * now.signum() };
+        set.axle.turned_from(world, frame).is_some_and(|sides| world.set_external_row_sides(row, &sides))
+            && world.set_external_row(row, kind)
     }
 
     /// After the world's step and before the circuits' commit: gives the motor how its wheelset turned over it.

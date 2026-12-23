@@ -30722,3 +30722,30 @@ a crumb on a wall's top does not go over its edge.
 
 **Rejected.** Adding up what lands in a step and laying one cone for each cell: clods of the next step fell on the cone's top again, and two
 neighbouring cells' cones added up to twice the slope.
+## 1144. A locomotive that drives itself, points that a machine throws, and a buffer stop that slides (`kn_stress::traction::bench` `rail/shunt.rs`; `rail.md` §5.1, §6.1, §6.2, §7)
+
+**Missing.** `Motored`, `SlipControl`, `PointMachine`, `BufferStop` and `Buffered` were built and tested, and no scene had any of them: bench 5's locomotive is
+turned by torques from nowhere, its turnout's blades jump, and its trains run off the track's end to start again.
+
+**Decided.** Bench 5's eighth station. A battery shunter of 80 t with a loaded wagon of 90 t behind it, on a screw coupling between side buffers, stands on
+fallen leaves. 250 lead-acid cells feed a series motor on each axle through a chopper, geared 4 to 1; its controller asks for up to 400 A for each m/s it
+is short of the speed asked for. G takes its creep control away. The reverser goes over only at a stand and with no current. The turnout is thrown by its
+machine from the signal box's own 60 cells, in 4.5 s; L lays a stone in its blades. The straight track ends at a stop clamped to the rails with 200 kN, the
+siding at one built into the ground. The driver shuts off as the buffers strike and brakes once the train has come to a stand. The motors' pinions and
+armatures, the axles' gears, the points' bar, the drum of their machine and every buffer are drawn from the solver's own angles and closures, the gears
+outside the wheels, where they are seen.
+
+**Found.**
+
+| | |
+| --- | --- |
+| Eight seconds on the leaves | 2.03 m/s with creep control, 1.0 m/s of slip at most; 1.29 without, its rims 12 m/s ahead of it |
+| Into the sliding stop at 3.97 m/s | pushed 6.91 m along; 6.94 by hand, `½ (m + ΣJ / r²) v² / F`, 6 t of the 176 the turning of wheels and motors |
+| Thrown as it comes | the first bogie derails at the half-open blades |
+
+**Two faults on sprung bogies.** On Y25 springs the shunter did not move: a sprung wheelset's hinge is in its loose axle boxes, and the motors spun those round
+instead of the wheels. A nose-hung motor's torque is taken by the bogie's frame, so `Motored::nose` hangs it there, a row between frame and wheelset whose cap
+is the motor's own line, `T − c ω`. Sprung, it now draws away as it does with none (1.248 m/s after 5 s against 1.243). And a brake hung on a bogie kept the
+direction it was hung in: past a curve it held the wheelset about a line across its axle. Both turn with the wheelset now.
+
+**Left.** Electric braking, and the battery's charge read; a derailer, and a point machine's detection in an interlocking.

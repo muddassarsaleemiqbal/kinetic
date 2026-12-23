@@ -91,7 +91,8 @@ impl<M: Element<f64>> PointMachine<M> {
     }
 
     /// How far the blades stand from normal, a share of their stroke.
-    fn across(&self) -> f64 {
+    #[must_use]
+    pub fn across(&self) -> f64 {
         let [x, _] = self.bar;
         ((x - LOCKING) / STROKE).clamp(0.0, 1.0)
     }
@@ -144,8 +145,15 @@ impl<M: Element<f64>> PointMachine<M> {
 
     /// Its motor's shaft.
     fn motion(&self) -> PortMotion {
+        let (angle, rate) = self.shaft();
+        PortMotion::Turning { angle, rate }
+    }
+
+    /// How far its motor's shaft has turned and how fast it turns.
+    #[must_use]
+    pub fn shaft(&self) -> (Radians, RadiansPerSecond) {
         let [turned, u] = self.motor_at;
-        PortMotion::Turning { angle: Radians::new(turned / LEAD), rate: RadiansPerSecond::new(u / LEAD) }
+        (Radians::new(turned / LEAD), RadiansPerSecond::new(u / LEAD))
     }
 
     /// Its bar's place from where it holds the switch normal.

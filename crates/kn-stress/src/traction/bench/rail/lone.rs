@@ -67,6 +67,7 @@ pub(super) fn lone(
     Some(Vehicle {
         body: load,
         sets: vec![wheelset],
+        frames: Vec::new(),
         boxes: Vec::new(),
         slung: Vec::new(),
         air: None,

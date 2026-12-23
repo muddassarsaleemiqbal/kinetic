@@ -217,6 +217,9 @@ pub struct Vehicle {
     pub body: BodyId,
     /// Its wheelsets, leading first, the first bogie's before the second's.
     pub sets: Vec<Wheelset>,
+    /// Its bogies' frames, front first.
+    #[serde(default)]
+    pub frames: Vec<BodyId>,
     /// Its axle boxes on their springs, two to a wheelset in the wheelsets' order.
     #[serde(default)]
     pub boxes: Vec<Boxed>,
@@ -325,13 +328,14 @@ pub fn add(world: &mut World, design: &Design, laid: &Laid<'_>) -> Option<Vehicl
     let place = Pose { position: origin + up * design.deck, rotation: tilt };
     let carbody = body(world, (design.body, design.size), place, (v, DVec3::ZERO))?;
     let (mut sets, mut boxes, mut slung, mut under) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
-    let (mut bars, mut rods) = (Vec::new(), Vec::new());
+    let (mut bars, mut rods, mut frames) = (Vec::new(), Vec::new(), Vec::new());
     let mut air = matches!(design.springs, Some(Springs::Air { .. }))
         .then(|| Air::new(Kit::COACH, Newtons::new(0.25 * design.body * 9.806_65)));
     for pivot in [design.pivot, -design.pivot] {
         let centre = origin + tangent * pivot + up * (laid.lift + FRAME);
         let size = [design.spacing * f64::from(design.axles), 0.6, 2.2];
         let frame = body(world, (design.frame, size), Pose { position: centre, rotation: tilt }, (v, DVec3::ZERO))?;
+        frames.push(frame);
         if let Some(Springs::Coach { secondary, .. }) = design.springs {
             under.extend(slings(world, (carbody, frame), (design, pivot, laid.lift), secondary)?);
         } else if let (Some(Springs::Air { secondary, bar, .. }), Some(air)) = (design.springs, &mut air) {
@@ -361,7 +365,7 @@ pub fn add(world: &mut World, design: &Design, laid: &Laid<'_>) -> Option<Vehicl
         }
     }
     slung.extend(under);
-    Some(Vehicle { body: carbody, sets, boxes, slung, air, bars, rods, hot: None })
+    Some(Vehicle { body: carbody, sets, frames, boxes, slung, air, bars, rods, hot: None })
 }
 
 /// A bogie's `frame` turning on its pin `at` under the body, against its centre bowl's friction where it is sprung.

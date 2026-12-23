@@ -37,6 +37,17 @@ pub struct Axle {
     pub axis: DVec3,
 }
 
+impl Axle {
+    /// The sides of a couple between the wheelset and `frame`, a bogie's, about the axle as it lies now: what a brake's or a motor's
+    /// torque on the wheelset takes hold of. `None` where the world has not both.
+    pub(super) fn turned_from(&self, world: &World, frame: BodyId) -> Option<[RowSide; 2]> {
+        let (set, _) = (world.pose(self.body)?, world.pose(frame)?);
+        let about = set.rotation * self.axis;
+        let side = |body, moment| RowSide::Body { body, force: DVec3::ZERO, point: set.position, moment };
+        Some([side(self.body, about), side(frame, -about)])
+    }
+}
+
 /// What one step's solve left a wheel with, for the next.
 #[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(super) struct State {
@@ -92,6 +103,9 @@ pub struct Wheelset {
     pub(super) wheels: [Wheel; 2],
     /// The brake's bounded row, on the hinge or between the wheelset and what the brake hangs on.
     pub(super) hinge: ExternalRowId,
+    /// What the brake hangs on, where that is not the hinge's own.
+    #[serde(default)]
+    pub(super) frame: Option<BodyId>,
     /// The brake's torque.
     pub(super) brake: f64,
     /// The heat the brake made over the last step, slipping, W.
@@ -164,6 +178,7 @@ impl Wheelset {
             cursor,
             wheels,
             hinge,
+            frame: None,
             brake: 0.0,
             heat: 0.0,
             speed: 0.0,
@@ -183,15 +198,11 @@ impl Wheelset {
     /// Hangs its brake on `frame`, a bogie's, whose blocks or callipers then take the torque: a sprung wheelset's hinge is in its boxes, which would
     /// only turn round with it. False where a body is gone or the world refused its row.
     pub fn hang_brake(&mut self, world: &mut World, frame: BodyId) -> bool {
-        let (Some(set), Some(_)) = (world.pose(self.axle.body), world.pose(frame)) else { return false };
-        let about = set.rotation * self.axle.axis;
-        let side = |body, moment| RowSide::Body { body, force: DVec3::ZERO, point: set.position, moment };
+        let Some(sides) = self.axle.turned_from(world, frame) else { return false };
         let held = ExternalKind::Bounded { cap: self.brake, slope: 0.0, rate: 0.0 };
-        let Ok(row) = world.add_external_row(&[side(self.axle.body, about), side(frame, -about)], held) else {
-            return false;
-        };
+        let Ok(row) = world.add_external_row(&sides, held) else { return false };
         let _ = world.remove_external_row(self.hinge);
-        self.hinge = row;
+        (self.hinge, self.frame) = (row, Some(frame));
         true
     }
 

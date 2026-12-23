@@ -1,7 +1,7 @@
 //! What every station runs: vehicles on a rail network in a world, a step of them, and what their wheels show.
 
 use kn_align::{Piece, Plan, Pose};
-use kn_couple_traction::{Coupler, Rails, Wheelset};
+use kn_couple_traction::{Buffered, Coupler, Rails, Wheelset};
 use kn_math::DVec3;
 use kn_physics::{BodyId, World};
 use kn_rail::creep::{Adhesion, Railhead};
@@ -21,6 +21,8 @@ pub(super) struct Stock {
     pub table: ContactTable,
     pub vehicles: Vec<Vehicle>,
     pub couplers: Vec<Coupler>,
+    /// Its screw couplings between side buffers.
+    pub screws: Vec<Buffered>,
     /// The gauge face's friction.
     pub flange: Adhesion,
 }
@@ -44,7 +46,7 @@ impl Stock {
     /// The vehicles on `network` in `world`, on dry gauge faces.
     pub fn new(world: World, network: Network, table: ContactTable, vehicles: Vec<Vehicle>) -> Self {
         let flange = Railhead::FlangeDry.adhesion();
-        Self { world, network, table, vehicles, couplers: Vec::new(), flange }
+        Self { world, network, table, vehicles, couplers: Vec::new(), screws: Vec::new(), flange }
     }
 
     /// One step, the rail head under each wheelset as `head` says. False where a row could not be set.
@@ -59,6 +61,9 @@ impl Stock {
         for c in &mut self.couplers {
             fine &= c.prepare(&mut self.world);
         }
+        for c in &mut self.screws {
+            fine &= c.prepare(&mut self.world);
+        }
         self.world.step();
         for s in self.vehicles.iter_mut().flat_map(|v| v.sets.iter_mut()) {
             s.finish(&self.world);
@@ -68,6 +73,9 @@ impl Stock {
             v.finish(&self.world);
         }
         for c in &mut self.couplers {
+            c.finish(&self.world);
+        }
+        for c in &mut self.screws {
             c.finish(&self.world);
         }
         fine

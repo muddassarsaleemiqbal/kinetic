@@ -204,6 +204,13 @@ impl Wheelset {
         if !world.set_external_row(self.hinge, held) {
             return false;
         }
+        // A brake hung on a bogie turns with it round a curve.
+        if let Some(frame) = self.frame {
+            let Some(sides) = self.axle.turned_from(world, frame) else { return false };
+            if !world.set_external_row_sides(self.hinge, &sides) {
+                return false;
+            }
+        }
         let Some(pose) = world.pose(self.axle.body) else { return false };
         let Some(under) = self.under(rails, pose.position) else { return false };
         let motion = world.velocity(self.axle.body).unwrap_or((DVec3::ZERO, DVec3::ZERO));

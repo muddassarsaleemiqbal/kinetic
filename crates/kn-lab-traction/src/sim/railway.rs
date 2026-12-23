@@ -1,4 +1,4 @@
-//! Bench 5's nine stations: what a key does to each, its frame, and what it shows.
+//! Bench 5's ten stations: what a key does to each, its frame, and what it shows.
 
 use kn_math::DVec3;
 use kn_physics::{BodyId, Pose, World};
@@ -7,8 +7,8 @@ use kn_rail::hotbox::State;
 use kn_rail::level::Lights;
 use kn_rail_network::Network;
 use kn_stress::traction::bench::rail::{
-    Burning, Climb, Driver, Ends, Leaves, Load, Ride, Riding, Road, Season, Siding, Sleepers, Sunny, Sway, Tread,
-    Turnout,
+    Burning, Climb, Driver, Ends, Leaves, Load, Ride, Riding, Road, Season, Shunt, Siding, Sleepers, Sunny, Sway,
+    Tread, Turnout,
 };
 
 use super::{Act, View};
@@ -30,6 +30,8 @@ pub(crate) enum Station {
     Climb,
     /// The wagon through the turnout.
     Turnout,
+    /// The shunter through its points and into its stop.
+    Shunt,
     /// The wagon on its springs over rough track.
     Ride,
     /// The wagon round the old siding.
@@ -49,7 +51,8 @@ impl Station {
             Self::Sway => Self::Leaves,
             Self::Leaves => Self::Climb,
             Self::Climb => Self::Turnout,
-            Self::Turnout => Self::Ride,
+            Self::Turnout => Self::Shunt,
+            Self::Shunt => Self::Ride,
             Self::Ride => Self::Siding,
             Self::Siding => Self::Weather,
             Self::Weather => Self::HotBox,
@@ -65,6 +68,7 @@ impl Station {
             Self::Leaves => "[ ] notch  G sand",
             Self::Climb => "[ ] push  G grease",
             Self::Turnout => "T throw the blades  G take up the check rails",
+            Self::Shunt => "[ ] speed, and back  G creep control  T throw the points  L a stone in them  P brakes",
             Self::Ride => "[ ] speed  L load  G track  P brakes  T on air: 80 get on, then a spring bursts",
             Self::Siding => "L what its sleepers are",
             Self::Weather => "L the weather  G its ballast  T welded or bolted",
@@ -114,6 +118,7 @@ enum Run {
     Leaves(Leaves),
     Climb(Climb),
     Turnout(Turnout),
+    Shunt(Box<Shunt>),
     Ride(Ride),
     Siding(Siding),
     Weather(Sunny),
@@ -136,6 +141,7 @@ impl Railway {
             Station::Leaves => Run::Leaves(Leaves::new()?),
             Station::Climb => Run::Climb(Climb::new()?),
             Station::Turnout => Run::Turnout(Turnout::new(setting.diverging)?),
+            Station::Shunt => Run::Shunt(Box::new(Shunt::new()?)),
             Station::Ride => Run::Ride(Ride::new(setting.ride)?),
             Station::Siding => Run::Siding(Siding::new(setting.sleepers)?),
             Station::Road => Run::Road(Box::new(Road::new(setting.road.0, if setting.road.1 { 0.0 } else { 0.9 })?)),
@@ -187,6 +193,10 @@ impl Railway {
             }
             (Act::Sweep, Run::Turnout(s)) => {
                 s.throw();
+                false
+            }
+            (_, Run::Shunt(s)) => {
+                drive(s, act);
                 false
             }
             (Act::Sweep, Run::Ride(s)) => {
@@ -256,6 +266,7 @@ impl Railway {
                     false
                 }
                 Run::Turnout(s) => s.step(),
+                Run::Shunt(s) => s.step(),
                 Run::Ride(s) => s.step(),
                 Run::Siding(s) => s.step(),
                 Run::Weather(s) => s.step(),
@@ -267,9 +278,13 @@ impl Railway {
             Run::Sway(s) => s.reading().derailed,
             Run::Climb(s) => s.reading().derailed,
             Run::Ride(s) => s.reading().derailed > 0,
-            Run::Leaves(_) | Run::Turnout(_) | Run::Siding(_) | Run::Weather(_) | Run::HotBox(_) | Run::Road(_) => {
-                false
-            }
+            Run::Leaves(_)
+            | Run::Turnout(_)
+            | Run::Shunt(_)
+            | Run::Siding(_)
+            | Run::Weather(_)
+            | Run::HotBox(_)
+            | Run::Road(_) => false,
         };
         self.lying += u32::from(lying);
         over || self.lying > DERAILED
@@ -281,6 +296,7 @@ impl Railway {
             Run::Leaves(s) => s.world(),
             Run::Climb(s) => s.world(),
             Run::Turnout(s) => s.world(),
+            Run::Shunt(s) => s.world(),
             Run::Ride(s) => s.world(),
             Run::Siding(s) => s.world(),
             Run::Weather(s) => s.world(),
@@ -301,6 +317,7 @@ impl Railway {
             Run::Leaves(s) => s.network(),
             Run::Climb(s) => s.network(),
             Run::Turnout(s) => s.network(),
+            Run::Shunt(s) => s.network(),
             Run::Ride(s) => s.network(),
             Run::Siding(s) => s.network(),
             Run::Weather(s) => s.network(),
@@ -316,6 +333,7 @@ impl Railway {
             Run::Leaves(s) => s.axles(),
             Run::Climb(s) => s.axles(),
             Run::Turnout(s) => s.axles(),
+            Run::Shunt(s) => s.axles(),
             Run::Ride(s) => s.axles(),
             Run::Siding(s) => s.axles(),
             Run::Weather(s) => s.axles(),
@@ -328,6 +346,7 @@ impl Railway {
     pub(crate) const fn leaves(&self) -> Option<[f64; 2]> {
         match &self.run {
             Run::Leaves(_) => Some(Leaves::lying()),
+            Run::Shunt(_) => Some(Shunt::lying()),
             Run::Sway(_)
             | Run::Climb(_)
             | Run::Turnout(_)
@@ -337,6 +356,11 @@ impl Railway {
             | Run::HotBox(_)
             | Run::Road(_) => None,
         }
+    }
+
+    /// The shunter, whose motors, points and stops are drawn.
+    pub(crate) fn shunt(&self) -> Option<&Shunt> {
+        if let Run::Shunt(s) = &self.run { Some(s) } else { None }
     }
 
     /// How far its track has gone off its line, m, and its rails apart, where it can.
@@ -369,6 +393,7 @@ impl Railway {
             Run::Leaves(s) => s.front(),
             Run::Climb(s) => s.front(),
             Run::Turnout(s) => s.front(),
+            Run::Shunt(s) => s.front(),
             Run::Ride(s) => s.front(),
             Run::Siding(s) => s.front(),
             Run::Weather(s) => s.front(),
@@ -384,12 +409,25 @@ impl Railway {
             Run::Leaves(s) => leaves_lines(s),
             Run::Climb(s) => climb_lines(s),
             Run::Turnout(s) => turnout_lines(s),
+            Run::Shunt(s) => shunt_lines(s),
             Run::Ride(s) => ride_lines(s),
             Run::Siding(s) => siding_lines(s),
             Run::Weather(s) => weather_lines(s),
             Run::HotBox(s) => hot_lines(s),
             Run::Road(s) => road_lines(s),
         }
+    }
+}
+
+/// What a key does to the shunter: its driver's controller, creep control and brakes, and the points before it.
+fn drive(s: &mut Shunt, act: Act) {
+    match act {
+        Act::Less | Act::More => s.ask(act == Act::More),
+        Act::Ground => s.heed(),
+        Act::Sweep => s.throw(),
+        Act::Wear => s.stone(),
+        Act::Puncture => s.brake(!s.braked()),
+        _ => {}
     }
 }
 
@@ -654,6 +692,35 @@ fn road_lines(s: &Road) -> Vec<(String, Tone)> {
 
 /// An air spring under this pressure carries nothing, Pa.
 const BURST: f64 = 0.5e5;
+
+fn shunt_lines(s: &Shunt) -> Vec<(String, Tone)> {
+    let r = s.reading();
+    let control = if r.controlled { "creep control on" } else { "no creep control" };
+    let brakes = if r.braked { ", brakes on" } else { "" };
+    let points = match r.proved {
+        Some(true) => ("points locked for the siding".to_owned(), Tone::Good),
+        Some(false) => ("points locked straight on".to_owned(), Tone::Good),
+        None => (format!("points {:.0} % over, their machine draws {:.1} A", r.bar * 100.0, r.draws), Tone::Busy),
+    };
+    let state = if r.derailed > 0 {
+        (format!("{} of its and its wagon's 8 wheelsets derailed", r.derailed), Tone::Bad)
+    } else if r.pushed > 0.0 {
+        (format!("a stop holds it with {:.0} kN", r.pushed / 1e3), Tone::Busy)
+    } else {
+        ("every wheelset on its rails".to_owned(), Tone::Good)
+    };
+    vec![
+        (format!("bench 5, a battery shunter and a loaded wagon at {:.1} km/h", r.speed * 3.6), Tone::Plain),
+        (format!("asked for {:.1} km/h: {:.0} A in each motor{brakes}", r.asked * 3.6, r.amps), Tone::Plain),
+        (
+            format!("fastest wheel's rim {:.1} m/s over the train, {control}", r.slip),
+            if r.slip > 1.0 { Tone::Bad } else { Tone::Good },
+        ),
+        points,
+        (format!("the sliding stop pushed {:.2} m along", r.slid), Tone::Plain),
+        state,
+    ]
+}
 
 fn ride_lines(s: &Ride) -> Vec<(String, Tone)> {
     let (r, asked) = (s.reading(), s.setting());

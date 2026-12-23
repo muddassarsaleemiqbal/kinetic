@@ -24,6 +24,8 @@ const DRAWN: f64 = 1e5;
 const FRAME: DVec3 = DVec3::new(4.0, 7.0, 16.0);
 /// How far bench 5's lone wheelset is framed from, m.
 const NEAR: DVec3 = DVec3::new(3.2, 1.6, 3.4);
+/// How far bench 5's shunter is framed from, m: low beside it, where its motors and gears are seen.
+const LOW: DVec3 = DVec3::new(6.0, 3.0, 11.0);
 /// How far bench 2's vehicle is framed from, m.
 const BESIDE: DVec3 = DVec3::new(-7.0, 4.5, 9.0);
 /// How far bench 7's corner is framed from, m: from straight ahead, where its links are seen between its wheel and its frame.
@@ -160,6 +162,7 @@ pub(crate) fn frame(mut lab: ResMut<Lab>, mut follow: ResMut<Follow>, mut camera
                 Rig::Cars(_) | Rig::Crawl(_) => BESIDE,
                 Rig::Corner(_) => CLOSE,
                 Rig::Haul(_) => ALONG,
+                Rig::Railway(ref r) if r.shunt().is_some() => LOW,
                 _ if alone(&lab.rig.round()) => NEAR,
                 _ => FRAME,
             };

@@ -197,6 +197,7 @@ fn bench_five_steps_through_its_stations_and_starts_a_finished_run_again() {
         Station::Leaves,
         Station::Climb,
         Station::Turnout,
+        Station::Shunt,
         Station::Ride,
         Station::Siding,
         Station::Weather,

@@ -1,4 +1,4 @@
-//! What has no body of its own to draw: bench 3's tracks ([`tracks`]), and bench 1: the belt with its marks and its
+//! What has no body of its own to draw: bench 3's tracks ([`tracks`]), the shunter's motors, points and stops ([`shunt`]), and bench 1: the belt with its marks and its
 //! kerb, the wheel on its fork, and on the belt the friction ellipse and the ground's force in it. Each is a unit box or cylinder stretched to its size ([`Prop`], a plain function of
 //! the rig), so a frame only moves them; one with no size is not seen.
 
@@ -13,6 +13,7 @@ use kn_stress::traction::bench::flat::{FlatTrack, Ground};
 use crate::look::{LEFT, matt};
 use crate::sim::Rig;
 
+mod shunt;
 mod tracks;
 
 /// The belt's length and width, m, and a mark's.
@@ -163,7 +164,10 @@ pub(crate) fn props(rig: &Rig, speed: f64) -> Vec<Prop> {
                 block([120, 122, 120], Vec3::new(0.12, 0.5, 0.12), at - Vec3::Y * 0.29),
             ]
         }),
-        Rig::Railway(rig) => rig.hot().map(hot_box).or_else(|| rig.lamps().map(lamps)).unwrap_or_default(),
+        Rig::Railway(rig) => {
+            let shunter = || rig.shunt().map(shunt::props);
+            rig.hot().map(hot_box).or_else(|| rig.lamps().map(lamps)).or_else(shunter).unwrap_or_default()
+        }
         _ => Vec::new(),
     }
 }

@@ -1,4 +1,4 @@
-//! Bench 5, rail wheels (`tyres-tracks-rail.md` §8.2; `rail.md` §2–§6), nine stations on the profiles the freight train
+//! Bench 5, rail wheels (`tyres-tracks-rail.md` §8.2; `rail.md` §2–§6), ten stations on the profiles the freight train
 //! C3 runs on ([`crate::traction::train::profile`]):
 //!
 //! - **Sway** ([`Sway`]): a lone wheelset under its axle boxes, set rolling 3 mm off its centre on straight track. Its
@@ -19,6 +19,8 @@
 //! - **Hot box** ([`Burning`]): a full wagon with a broken axle bearing: it warms for the better part of an hour, seizes, and in two minutes more its axle has
 //!   burnt off and the bogie comes down.
 //! - **Road** ([`Road`]): a level crossing with half barriers, a train that sets it off, and a car that waits, breaks down on the track or drives through.
+//! - **Shunt** ([`Shunt`]): a battery locomotive with a motor geared to each axle draws a wagon off fallen leaves, through
+//!   points that a machine throws and into a buffer stop that slides along its rails.
 
 mod burning;
 mod climb;
@@ -26,6 +28,7 @@ mod leaves;
 mod lone;
 mod ride;
 mod road;
+mod shunt;
 mod siding;
 mod stock;
 mod sway;
@@ -39,6 +42,7 @@ pub use climb::Climb;
 pub use leaves::Leaves;
 pub use ride::{Load, Reading as Rode, Ride, Setting as Riding};
 pub use road::{Driver, Reading as Crossed, Road};
+pub use shunt::{Geared, SHUNTER, Shunt};
 pub use siding::{Siding, Sleepers};
 pub use sway::{Sway, Tread};
 pub use turnout::Turnout;

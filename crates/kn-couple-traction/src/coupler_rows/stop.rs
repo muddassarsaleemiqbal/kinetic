@@ -146,6 +146,12 @@ impl BufferStop {
         self.gears.map(|g| Newtons::new(g.force()))
     }
 
+    /// How far each buffer is pressed in.
+    #[must_use]
+    pub fn closures(&self) -> [Meters; 2] {
+        self.gears.map(|g| Meters::new(g.closure()))
+    }
+
     /// How far it has been pushed along its rails.
     #[must_use]
     pub const fn slid(&self) -> Meters {

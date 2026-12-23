@@ -108,6 +108,7 @@ kn-person-crowd person 13
 kn-person person 14
 
 kn-tree world 10
+kn-crop world 10
 
 kn-lod-core lod 15
 kn-lod-mech lod 16
