@@ -1,4 +1,4 @@
-//! The four vehicles, each what its axles, springs and tyres are.
+//! The vehicles, each what its axles, springs and tyres are.
 //!
 //! Its springs, dampers, bars and steering are parts with sizes (`kn-suspension`), whose rates follow from their wire, chosen
 //! for those figures.
@@ -25,6 +25,8 @@ pub enum Kind {
     Air,
     /// That one, empty.
     Empty,
+    /// A 4 × 2 tractor and its semi-trailer, loaded to 40 t (`semi.rs`).
+    Artic,
 }
 
 /// What a vehicle is built from, SI.
@@ -68,6 +70,9 @@ pub(super) struct Design {
     pub made_for: Option<[f64; 2]>,
     /// Whether its rear wheels are on one axle under its springs (`live.rs`), which then have to be leaves.
     pub live: bool,
+    /// A cab on its frame: its mass, kg, how far its middle is ahead of the front axle and over the road, m, and its length, height and
+    /// width, m. The body is then the frame alone.
+    pub cab: Option<([f64; 3], [f64; 3])>,
 }
 
 impl Design {
@@ -121,6 +126,39 @@ const CAR: Steers = Steers {
     most: 9e3,
 };
 
+/// The loaded truck.
+const TRUCK: Design = Design {
+    mass: 18_000.0,
+    wheelbase: 5.6,
+    track: 2.1,
+    height: 1.6,
+    front: 0.45,
+    size: [9.0, 2.6, 2.5],
+    tyres: ["385/65R22.5 160K", "385/65R22.5 160K"],
+    corner: [200.0, 110.0],
+    springs: [Spring::Leaf([1.6, 0.09, 0.018, 1.0, 5.0]), Spring::Leaf([1.6, 0.09, 0.018, 2.0, 5.0])],
+    dampers: [[0.075, 1.2e6, 6e5], [0.075, 1.2e6, 6e5]],
+    bars: [0.036, 0.0415],
+    steering: Steers {
+        rack: [0.078, 0.14],
+        arm: 0.25,
+        trail: 0.05,
+        rods: 1.9e6,
+        shank: 0.036,
+        friction: 800.0,
+        oil: true,
+        most: 26e3,
+    },
+    brakes: 0.55,
+    filling: 0.433,
+    driven: [0.0, 1.0],
+    power: 240e3,
+    drag: 5.2,
+    made_for: None,
+    live: false,
+    cab: None,
+};
+
 impl Kind {
     /// The next one round.
     #[must_use]
@@ -132,7 +170,8 @@ impl Kind {
             Self::Live => Self::Truck,
             Self::Truck => Self::Air,
             Self::Air => Self::Empty,
-            Self::Empty => Self::Sedan,
+            Self::Empty => Self::Artic,
+            Self::Artic => Self::Sedan,
         }
     }
 
@@ -147,13 +186,14 @@ impl Kind {
             Self::Truck => "18 t truck",
             Self::Air => "18 t truck on air behind",
             Self::Empty => "same truck, empty, 8 t",
+            Self::Artic => "40 t articulated truck",
         }
     }
 
     /// Whether it is a truck: its lanes are a truck's.
     #[must_use]
     pub const fn truck(self) -> bool {
-        matches!(self, Self::Truck | Self::Air | Self::Empty)
+        matches!(self, Self::Truck | Self::Air | Self::Empty | Self::Artic)
     }
 
     /// The speed it starts its lane change at, m/s: about the fastest it goes through without touching a cone.
@@ -163,7 +203,7 @@ impl Kind {
             Self::Sedan => 50.0 / 3.6,
             Self::Coupe | Self::Truck | Self::Air => 55.0 / 3.6,
             Self::Empty => 70.0 / 3.6,
-            Self::Pickup | Self::Live => 45.0 / 3.6,
+            Self::Pickup | Self::Live | Self::Artic => 45.0 / 3.6,
         }
     }
 
@@ -189,6 +229,7 @@ impl Kind {
                 drag: 0.64,
                 made_for: None,
                 live: false,
+                cab: None,
             },
             Self::Coupe => Design {
                 mass: 1_550.0,
@@ -210,11 +251,12 @@ impl Kind {
                 drag: 0.68,
                 made_for: None,
                 live: false,
+                cab: None,
             },
             Self::Pickup => pickup(),
             Self::Live => Design { live: true, bars: [0.019, 0.0], ..pickup() },
             Self::Air => {
-                let truck = Self::Truck.design();
+                let truck = TRUCK;
                 let [front, _] = truck.springs;
                 Design { springs: [front, Spring::Air], ..truck }
             }
@@ -224,36 +266,19 @@ impl Kind {
                 let made_for = Some([truck.mass, truck.front]);
                 Design { mass: 8_000.0, height: 1.15, front: 0.62, size: [9.0, 1.7, 2.5], made_for, ..truck }
             }
-            Self::Truck => Design {
-                mass: 18_000.0,
-                wheelbase: 5.6,
-                track: 2.1,
-                height: 1.6,
-                front: 0.45,
-                size: [9.0, 2.6, 2.5],
-                tyres: ["385/65R22.5 160K", "385/65R22.5 160K"],
-                corner: [200.0, 110.0],
-                springs: [Spring::Leaf([1.6, 0.09, 0.018, 1.0, 5.0]), Spring::Leaf([1.6, 0.09, 0.018, 2.0, 5.0])],
-                dampers: [[0.075, 1.2e6, 6e5], [0.075, 1.2e6, 6e5]],
-                bars: [0.036, 0.0415],
-                steering: Steers {
-                    rack: [0.078, 0.14],
-                    arm: 0.25,
-                    trail: 0.05,
-                    rods: 1.9e6,
-                    shank: 0.036,
-                    friction: 800.0,
-                    oil: true,
-                    most: 26e3,
-                },
-                brakes: 0.55,
-                filling: 0.433,
-                driven: [0.0, 1.0],
-                power: 240e3,
-                drag: 5.2,
-                made_for: None,
-                live: false,
+            // Its springs and brakes are made for the kingpin's load, 10 t, 0.6 m ahead of its rear axle.
+            Self::Artic => Design {
+                mass: 7_600.0,
+                wheelbase: 3.7,
+                height: 1.0,
+                front: 0.697,
+                size: [5.4, 0.5, 0.9],
+                power: 330e3,
+                made_for: Some([17_617.0, 0.393]),
+                cab: Some(([1_200.0, 0.3, 2.2], [2.2, 2.0, 2.5])),
+                ..TRUCK
             },
+            Self::Truck => TRUCK,
         }
     }
 }
@@ -279,5 +304,6 @@ const fn pickup() -> Design {
         drag: 1.28,
         made_for: None,
         live: false,
+        cab: None,
     }
 }

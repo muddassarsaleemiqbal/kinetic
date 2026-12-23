@@ -236,21 +236,25 @@ impl Trailer {
 
     /// What it shows.
     pub fn reading(&self, world: &World) -> Pulled {
+        let loads = {
+            let [left, right] = &self.wheels;
+            [left, right].map(|w| w.tyre.load().value())
+        };
+        let magnets = self.electric.as_ref().map(|e| [e.duty, e.amps()]);
+        Pulled { loads, brakes: self.brakes, magnets, ..Pulled::between(world, self.body, self.car) }
+    }
+}
+
+impl Pulled {
+    /// How the body `behind` stands to the one `ahead` that pulls it.
+    pub(super) fn between(world: &World, behind: BodyId, ahead: BodyId) -> Self {
         let heads = |b: BodyId| world.pose(b).map_or(DVec3::X, |p| p.rotation * DVec3::X);
         let spin = |b: BodyId| world.velocity(b).map_or(0.0, |v| v.1.y);
-        let (own, car) = (heads(self.body), heads(self.car));
+        let (own, car) = (heads(behind), heads(ahead));
         let turn = |d: DVec3| libm::atan2(-d.z, d.x);
         let whole = 2.0 * core::f64::consts::PI;
         let angle = libm::remainder(turn(own) - turn(car), whole);
-        let [left, right] = &self.wheels;
-        Pulled {
-            angle,
-            rate: spin(self.body) - spin(self.car),
-            loads: [left, right].map(|w| w.tyre.load().value()),
-            brakes: self.brakes,
-            magnets: self.electric.as_ref().map(|e| [e.duty, e.amps()]),
-            damping: None,
-        }
+        Self { angle, rate: spin(behind) - spin(ahead), ..Self::default() }
     }
 }
 

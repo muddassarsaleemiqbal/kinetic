@@ -5,7 +5,8 @@
 use kn_couple_traction::{Hitch, Rates, Road, Rolled, Sprung, Tired, Tyre};
 use kn_math::{DQuat, DVec3};
 use kn_physics::{
-    BodyDesc, BodyId, Drive, JointId, JointMotion, MassProperties, Material, Pose, Settings, Shape, World,
+    BodyDesc, BodyId, Drive, JointDesc, JointId, JointKind, JointMotion, MassProperties, Material, Pose, Settings,
+    Shape, World,
 };
 use kn_suspension::spring::{AntiRoll, Bar};
 use kn_tyre::size::{Designation, Generated};
@@ -18,6 +19,7 @@ use super::corner::{aired, carried, corner};
 use super::design::{Design, Spring};
 use super::driver::Bicycle;
 use super::live::{self, Live};
+use super::semi::Semi;
 use super::steered::Steered;
 use super::towed::{Towed, Trailer};
 use crate::traction::air::{Air, Kit};
@@ -54,6 +56,8 @@ pub(super) struct Car {
     pub towed: Option<Trailer>,
     /// Its live rear axle, where it has one.
     pub live: Option<Live>,
+    /// Its semi-trailer.
+    pub semi: Option<Semi>,
     /// Its anti-roll bars.
     bars: Vec<Rolled>,
     /// Where the whole vehicle's centre is in its body's frame, on its centre line under the body's centre.
@@ -122,12 +126,19 @@ impl Car {
         let height = (d.mass * d.height - unsprung * hubs) / sprung;
         let forward = (d.front - 0.5) * d.wheelbase * d.mass / sprung;
         let [l, h, w] = d.size;
-        let inertia = [h * h + w * w, l * l + w * w, l * l + h * h].map(|s| sprung * s / 12.0);
         let ahead = place.tilt * DVec3::X * speed;
         let centre = DVec3::new(forward, height, 0.0);
         ground(&mut world, &place, edge)?;
-        let chassis =
-            body(&mut world, (sprung, DVec3::new(l, h, w)), inertia, place.pose(centre), [ahead, DVec3::ZERO])?;
+        let (own, centre) = d.cab.map_or((sprung, centre), |([cab, ahead, high], _)| {
+            let own = sprung - cab;
+            (own, (centre * sprung - DVec3::new(0.5 * d.wheelbase + ahead, high, 0.0) * cab) / own)
+        });
+        let inertia = [h * h + w * w, l * l + w * w, l * l + h * h].map(|s| own * s / 12.0);
+        let still = [ahead, DVec3::ZERO];
+        let chassis = body(&mut world, (own, DVec3::new(l, h, w)), inertia, place.pose(centre), still)?;
+        if let Some((cab, size)) = d.cab {
+            caged(&mut world, (chassis, centre), (cab, size), 0.5 * d.wheelbase, &place)?;
+        }
         let live = if d.live {
             Some(Live::new(&mut world, (chassis, centre), (&d, sizes[1].free.value()), &place)?)
         } else {
@@ -150,8 +161,10 @@ impl Car {
             _ => None,
         };
         let steered = Steered::new(&mut world, (chassis, centre), &corners, &d, &place)?;
-        let drop = DVec3::new((d.front - 0.5) * d.wheelbase - forward, d.height - height, 0.0);
-        Some(Self { world, body: chassis, corners, design, steered, air, towed: None, live, bars, drop })
+        // One made to pull a semi-trailer is steered with the kingpin's load on it: its centre is that whole's.
+        let front = if d.cab.is_some() { d.loaded()[1] } else { d.front };
+        let drop = DVec3::new((front - 0.5) * d.wheelbase, d.height, 0.0) - centre;
+        Some(Self { world, body: chassis, corners, design, steered, air, towed: None, semi: None, live, bars, drop })
     }
 
     /// Puts `towed` on its ball, rolling behind it at `speed`. False where it could not be.
@@ -159,6 +172,14 @@ impl Car {
         let place = Place { tilt: DQuat::IDENTITY, speed };
         self.towed = Trailer::new(&mut self.world, self.body, &self.design, towed, &place);
         self.towed.is_some()
+    }
+
+    /// Sets it before its semi-trailer, the kingpin `ahead` of its rear axle, on a road rising at `slope`, both rolling at `speed`. False
+    /// where it could not be.
+    pub fn couple(&mut self, ahead: f64, (slope, speed): (f64, f64)) -> bool {
+        let place = Place { tilt: DQuat::from_rotation_z(slope), speed };
+        self.semi = Semi::new(&mut self.world, self.body, ahead - 0.5 * self.design.wheelbase, &place);
+        self.semi.is_some()
     }
 
     /// The driven axles turned with `torque` between them, N·m, each wheel with half its axle's: open differentials.
@@ -196,6 +217,9 @@ impl Car {
         if let Some(towed) = &mut self.towed {
             fine &= towed.prepare(&mut self.world, &road);
         }
+        if let Some(semi) = &mut self.semi {
+            fine &= semi.prepare(&mut self.world, &road);
+        }
         if let Some(air) = &mut self.air {
             fine &= air.prepare(&mut self.world);
         }
@@ -211,6 +235,9 @@ impl Car {
         if let Some(towed) = &mut self.towed {
             towed.finish(&self.world);
         }
+        if let Some(semi) = &mut self.semi {
+            semi.finish(&self.world);
+        }
         fine
     }
 
@@ -223,22 +250,37 @@ impl Car {
         (bar.value() / full).clamp(EASED, 1.0)
     }
 
+    /// The furthest its cab's front corners are from the point `middle` of the road, m.
+    pub fn reaches(&self, middle: DVec3) -> f64 {
+        let (pose, d) = (self.pose(), &self.design);
+        let Some(([_, ahead, _], [l, _, w])) = d.cab else { return 0.0 };
+        let nose = (1.0 - d.loaded()[1]) * d.wheelbase + ahead + 0.5 * l;
+        let corner = |side: f64| pose.position + pose.rotation * DVec3::new(nose, 0.0, side * 0.5 * w) - middle;
+        [-1.0, 1.0].map(corner).iter().map(|c| libm::hypot(c.x, c.z)).fold(0.0, f64::max)
+    }
+
     /// It as its driver has learnt it: each axle's tyres at the load they stand under.
     pub fn learnt(&self) -> Bicycle {
         let d = &self.design;
+        // One that pulls a semi-trailer has the kingpin's load on it.
+        let [mass, front] = if self.semi.is_some() { d.loaded() } else { [d.mass, d.front] };
         let stiff = |n: usize, share: f64| {
             self.corners.get(n).map_or(0.0, |c| {
                 let size = c.tyre.size();
-                let load = Newtons::new(0.5 * share * d.mass * 9.806_65);
+                let load = Newtons::new(0.5 * share * mass * 9.806_65);
                 2.0 * size.load.cornering_stiffness(load, Pascals::new(size.placard.value())).value()
             })
         };
         Bicycle {
-            mass: d.mass,
-            // About a uniform body of its wheelbase's length between its axles (Gillespie 1992: `m a b`).
-            yaw: d.mass * d.front * (1.0 - d.front) * d.wheelbase * d.wheelbase,
-            arms: [(1.0 - d.front) * d.wheelbase, d.front * d.wheelbase],
-            stiff: [stiff(0, d.front), stiff(2, 1.0 - d.front)],
+            mass,
+            // About a uniform body of its wheelbase's length between its axles (Gillespie 1992: `m a b`), and the kingpin's load where it is.
+            yaw: d.wheelbase * d.wheelbase * {
+                let pin = if mass > d.mass { (mass * front - d.mass * d.front) / (mass - d.mass) } else { front };
+                let own = d.mass * (d.front * (1.0 - d.front) + (d.front - front) * (d.front - front));
+                own + (mass - d.mass) * (pin - front) * (pin - front)
+            },
+            arms: [(1.0 - front) * d.wheelbase, front * d.wheelbase],
+            stiff: [stiff(0, front), stiff(2, 1.0 - front)],
         }
     }
 
@@ -258,19 +300,41 @@ impl Car {
 
     /// The rim speed of corner `n`'s wheel at its loaded rolling radius, m/s.
     pub fn rim(&self, n: usize) -> f64 {
-        let Some(c) = self.corners.get(n) else { return 0.0 };
-        let spin = match self.world.joint_motion(c.hub) {
-            Some(JointMotion::Turning { rate, .. }) => -rate.value(),
-            _ => 0.0,
-        };
-        let [down, _] = c.tyre.deflection();
-        // A tyre rolls at about its free radius less a third of its deflection (Clark 1981; Pacejka 2012, §1.2.1).
-        spin * (c.tyre.size().free.value() - down.value() / 3.0)
+        self.corners.get(n).map_or(0.0, |c| spun(&self.world, c))
     }
 }
 
+/// The rim speed of a corner's wheel at its loaded rolling radius, m/s.
+pub(super) fn spun(world: &World, c: &Corner) -> f64 {
+    let spin = match world.joint_motion(c.hub) {
+        Some(JointMotion::Turning { rate, .. }) => -rate.value(),
+        _ => 0.0,
+    };
+    let [down, _] = c.tyre.deflection();
+    // A tyre rolls at about its free radius less a third of its deflection (Clark 1981; Pacejka 2012, §1.2.1).
+    spin * (c.tyre.size().free.value() - down.value() / 3.0)
+}
+
+/// A cab welded to the frame, the front axle `x` ahead of the vehicle's middle. It is in no group, so that what folds up against it
+/// strikes it.
+fn caged(
+    world: &mut World,
+    (chassis, centre): (BodyId, DVec3),
+    ([mass, ahead, high], [l, h, w]): ([f64; 3], [f64; 3]),
+    x: f64,
+    place: &Place,
+) -> Option<()> {
+    let at = DVec3::new(x + ahead, high, 0.0);
+    let inertia = [h * h + w * w, l * l + w * w, l * l + h * h].map(|s| mass * s / 12.0);
+    let still = [place.tilt * DVec3::X * place.speed, DVec3::ZERO];
+    let cab = body(world, (mass, DVec3::new(l, h, w)), inertia, place.pose(at), still)?;
+    world.set_group(cab, 2);
+    let weld = JointDesc::new(JointKind::Fixed, at - centre, DVec3::ZERO, DVec3::X);
+    world.add_joint(chassis, cab, &weld).ok().map(|_| ())
+}
+
 /// An anti-roll bar of a diameter between the carriers of a `pair` of corners `track` apart.
-fn barred(world: &mut World, chassis: BodyId, pair: &[Corner], (track, bar): (f64, f64)) -> Option<Rolled> {
+pub(super) fn barred(world: &mut World, chassis: BodyId, pair: &[Corner], (track, bar): (f64, f64)) -> Option<Rolled> {
     let [left, right] = pair else { return None };
     let bar = AntiRoll { bar: Bar::solid(Meters::new(bar)), span: Meters::new(track - 0.45), arm: Meters::new(0.25) };
     let ends = [left, right].map(|c| Hitch { body: c.carrier, point: DVec3::ZERO });

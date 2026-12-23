@@ -1,0 +1,165 @@
+//! A semi-trailer on its tractor's fifth wheel: three axles on their own springs and tyres, its kingpin in a plate that rocks on the
+//! tractor and drags as it turns, its brakes the tractor's pedal's.
+//!
+//! The pair is the common 40 t one: a 4 × 2 tractor of 7.6 t and a 13.6 m trailer, 22.4 t of it on three axles 1.31 m apart whose middle one is
+//! 7.7 m behind the kingpin (Council Directive 96/53/EC, annex I: 40 t, 24 t on a triaxle at 1.3 to 1.4 m, 12 m from kingpin to rear, 2.04 m
+//! round its front); what it weighs empty, its load's height and its springs are estimates of the class.
+
+use kn_couple_traction::{Rolled, Tyre};
+use kn_math::DVec3;
+use kn_physics::{BodyId, JointDesc, JointFriction, JointId, JointKind, World};
+use kn_tyre::size::{Designation, Generated};
+use kn_units::{Meters, NewtonMeters, Newtons, Radians};
+
+use super::build::{AIR, Corner, Place, barred, body, lump, spun};
+use super::corner::corner;
+use super::design::{Design, Kind, Spring};
+use super::driver::Channel;
+use super::towed::Pulled;
+
+/// What it weighs loaded, kg, and its centre behind the kingpin and over the road, m.
+pub(super) const MASS: f64 = 32_400.0;
+pub(super) const BEHIND: f64 = 5.32;
+const HEIGHT: f64 = 2.0;
+/// Its axles behind the kingpin, m.
+pub(super) const AXLES: [f64; 3] = [6.39, 7.7, 9.01];
+/// Its body's length, height and width, m: its nose is 1.61 m ahead of the kingpin, 2.04 m round it to a corner.
+const SIZE: [f64; 3] = [13.57, 1.7, 2.5];
+/// Its drag beside its tractor's, m²: the rest of the 6 m² or so of a whole artic.
+const DRAG: f64 = 1.0;
+/// The plate the kingpin sits in: its mass, kg, its height over the road, how far it rocks either way, rad, and the mean radius
+/// its load drags at, m, greased steel on steel.
+const PLATE: f64 = 150.0;
+const DECK: f64 = 1.15;
+const ROCKS: f64 = 0.26;
+const DRAGS: [f64; 2] = [0.3, 0.12];
+/// The room the coupling fills, m: past it the trailer can strike the cab.
+const ROOM: f64 = 0.8;
+
+/// The trailer on its tractor.
+pub(super) struct Semi {
+    pub body: BodyId,
+    tractor: BodyId,
+    /// The kingpin in its plate.
+    pin: JointId,
+    /// Its wheels, left and right, axle by axle.
+    wheels: Vec<Corner>,
+    bars: Vec<Rolled>,
+    channels: Vec<Channel>,
+    /// What each of its brakes holds its wheel with, N·m.
+    brakes: f64,
+}
+
+/// One of its axles, as the rear axle of a vehicle whose middle is over the origin.
+fn axle(x: f64) -> Design {
+    let load = MASS * BEHIND / AXLES.iter().sum::<f64>();
+    let springs = [Spring::Leaf([1.6, 0.09, 0.018, 1.0, 5.0]); 2];
+    Design { mass: load, front: 0.0, wheelbase: -2.0 * x, track: 2.05, springs, ..Kind::Truck.design() }
+}
+
+impl Semi {
+    /// It behind the tractor whose frame is `tractor`, its kingpin over `pin` along the road, both rolling as `place` has them.
+    pub fn new(world: &mut World, tractor: BodyId, pin: f64, place: &Place) -> Option<Self> {
+        let still = [place.tilt * DVec3::X * place.speed, DVec3::ZERO];
+        let designs = AXLES.map(|x| axle(pin - x));
+        let first = designs.first()?;
+        let size = Generated::from(&Designation::parse(first.tyres[1])?, None)?;
+        let each = 2.0 * first.corner.iter().sum::<f64>();
+        let own = MASS - 3.0 * each;
+        let back = (MASS * BEHIND - each * AXLES.iter().sum::<f64>()) / own;
+        let height = (MASS * HEIGHT - 3.0 * each * size.free.value()) / own;
+        let [l, h, w] = SIZE;
+        let inertia = [h * h + w * w, l * l + w * w, l * l + h * h].map(|s| own * s / 12.0);
+        let centre = DVec3::new(pin - back, height, 0.0);
+        let trailer = body(world, (own, DVec3::new(l, h, w)), inertia, place.pose(centre), still)?;
+        let deck = DVec3::new(pin, DECK, 0.0);
+        let plate = body(world, (PLATE, lump(PLATE)), [8.0; 3], place.pose(deck), still)?;
+        let under = world.pose(tractor)?;
+        let on = under.rotation.inverse() * (place.tilt * deck - under.position);
+        let limits = Some([Radians::new(-ROCKS), Radians::new(ROCKS)]);
+        world
+            .add_joint(tractor, plate, &JointDesc::new(JointKind::Hinge { limits }, on, DVec3::ZERO, DVec3::Z))
+            .ok()?;
+        let turns = JointDesc::new(JointKind::Hinge { limits: None }, DVec3::ZERO, deck - centre, DVec3::Y);
+        let pin = world.add_joint(plate, trailer, &turns).ok()?;
+        world.set_joint_folding(pin, Some(Meters::new(ROOM)));
+        let mut wheels = Vec::new();
+        let mut bars = Vec::new();
+        for d in &designs {
+            let from = wheels.len();
+            for side in [-1.0, 1.0] {
+                wheels.push(corner(world, (trailer, centre), (d, &size), (false, side), place)?);
+            }
+            bars.push(barred(world, trailer, wheels.get(from..)?, (d.track, d.bars[1]))?);
+        }
+        let channels = vec![Channel(1.0); wheels.len()];
+        Some(Self { body: trailer, tractor, pin, wheels, bars, channels, brakes: 0.0 })
+    }
+
+    /// Puts its brakes on at `share` of what holds its axles' weight, `filling` as air does and let go by its anti-lock where that works
+    /// (`abs`), at `speed` for `dt`.
+    pub fn brake(&mut self, world: &World, (share, filling): (f64, f64), (abs, speed): (bool, f64), dt: f64) {
+        let load = 9.806_65 * MASS * BEHIND / AXLES.iter().sum::<f64>();
+        self.brakes = 0.0;
+        for (c, channel) in self.wheels.iter_mut().zip(&mut self.channels) {
+            let full = share * 0.5 * load * c.tyre.size().free.value();
+            let pass =
+                if abs && share > 0.0 { channel.pass((false, filling), [spun(world, c), speed], dt) } else { 1.0 };
+            c.tyre.set_brake(NewtonMeters::new(full * pass));
+            self.brakes += full * pass / 6.0;
+        }
+    }
+
+    /// Sets its rows for a coming step on the road `under` each tyre. False where one could not be.
+    pub fn prepare<R: kn_couple_traction::Road>(&mut self, world: &mut World, under: impl Fn(&Tyre) -> R) -> bool {
+        let speed = world.velocity(self.body).map_or(0.0, |v| v.0.length());
+        if let (Some((v, _)), Some(pose)) = (world.velocity(self.body), world.pose(self.body)) {
+            world.apply_force(self.body, v * (-0.5 * AIR * DRAG * v.length()), pose.position);
+        }
+        // The plate drags by what lies on it, all but what the pin itself takes.
+        let [radius, mu] = DRAGS;
+        let lies = world.joint_load(self.pin).map_or(0.0, |l| l.force.x.abs());
+        let friction = JointFriction { torque: NewtonMeters::new(mu * radius * lies), force: Newtons::new(0.0) };
+        let mut fine = world.set_joint_friction(self.pin, friction);
+        for bar in &mut self.bars {
+            fine &= bar.prepare(world);
+        }
+        let past = (kn_units::Kelvin::STANDARD_AMBIENT, kn_units::MetersPerSecond::new(speed));
+        for c in &mut self.wheels {
+            let road = under(&c.tyre);
+            fine &= c.tyre.prepare(world, &road) && c.sprung.prepare(world, past);
+        }
+        fine
+    }
+
+    /// Reads its tyres after the world's step.
+    pub fn finish(&mut self, world: &World) {
+        for c in &mut self.wheels {
+            c.tyre.finish(world);
+        }
+    }
+
+    /// Its tyres.
+    pub fn tyres(&self) -> impl Iterator<Item = &Tyre> {
+        self.wheels.iter().map(|w| &w.tyre)
+    }
+
+    /// How it stands to its tractor, and what each side's tyres carry.
+    pub fn reading(&self, world: &World) -> Pulled {
+        let mut loads = [0.0; 2];
+        for pair in self.wheels.chunks(2) {
+            for (sum, c) in loads.iter_mut().zip(pair) {
+                *sum += c.tyre.load().value();
+            }
+        }
+        Pulled { loads, brakes: self.brakes, ..Pulled::between(world, self.body, self.tractor) }
+    }
+
+    /// How near its sides come to the point `middle` of the road, m.
+    pub fn clears(&self, world: &World, middle: DVec3) -> f64 {
+        let Some(pose) = world.pose(self.body) else { return 0.0 };
+        let at = pose.rotation.inverse() * (middle - pose.position);
+        let [l, _, w] = SIZE;
+        libm::hypot((at.x.abs() - 0.5 * l).max(0.0), (at.z.abs() - 0.5 * w).max(0.0))
+    }
+}

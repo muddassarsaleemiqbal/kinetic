@@ -12,6 +12,8 @@
 //! - **A rusted spring** (`rusty.rs`): over speed bumps until it breaks and its corner drops.
 //! - **A kerb** (`kerb.rs`): struck at a slant with the left wheels, which bends the tie rod.
 //! - **A hard start** (`live.rs`): the clutch dropped at full throttle, on a wet road.
+//! - **Fold**: a full stop on a wet road with one of an articulated truck's axles locked.
+//! - **Turn**: an articulated truck round the turning circle it must fit in.
 //! - **Free driving**: the pedals and the wheel are whoever's holding the keys.
 
 mod build;
@@ -25,6 +27,7 @@ mod live;
 mod nuts;
 mod run;
 mod rusty;
+mod semi;
 mod steered;
 #[cfg(test)]
 mod tests;
@@ -37,7 +40,7 @@ pub use design::Kind;
 pub use kerb::Bent;
 pub use live::Start;
 pub use nuts::Nuts;
-pub use run::{Cars, Hands, Reading, Stop, Test};
+pub use run::{Axle, Cars, Hands, Reading, Stop, Test};
 pub use rusty::Springs;
 pub use tipping::{Parked, Tipped, Tipper};
 pub use towed::{Pulled, Towed};

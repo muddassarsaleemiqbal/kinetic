@@ -18,6 +18,7 @@ use super::kerb::{Bent, Kerb};
 use super::live::{Engine, Start};
 use super::nuts::{Loose, Nuts};
 use super::rusty::{self, Bumpy, Springs};
+use super::semi::{self, Semi};
 use super::towed::{Pulled, Swings, Towed, Trailer};
 
 const G: f64 = 9.806_65;
@@ -42,6 +43,14 @@ const SWINGS: f64 = 15.0;
 const FOLDED: f64 = 0.7;
 /// How hard a car with something behind it then stops, m/s² of its own weight.
 const STOPS: f64 = 5.0;
+/// The bend an articulated truck brakes on, m: where one that breaks away can go; and the angle past which it has folded, rad.
+const BEND: f64 = 400.0;
+const JACKED: f64 = 1.0;
+/// How far ahead of its rear axle an articulated truck's kingpin stands, m.
+const KINGPIN: f64 = 0.6;
+/// A walk, m/s, and the circle its centre takes round Directive 96/53/EC's of 12.5 m: that brings its outer front corner to 12.5.
+const WALK: f64 = 2.5;
+const NARROW: f64 = 10.23;
 /// A drive through town, m/s.
 const TOWN: f64 = 50.0 / 3.6;
 /// A held speed's pull, N a kg for each m/s off it.
@@ -97,8 +106,24 @@ pub enum Test {
         /// Whether it is wet.
         wet: bool,
     },
+    /// An articulated truck's full stop from 80 km/h on a wet bend of 400 m, its wheel held where it was and one axle's anti-lock out, or
+    /// none.
+    Fold(Option<Axle>),
+    /// An articulated truck at a walk round a circle of 12.5 m to its outer front corner.
+    Turn,
     /// Driven by hand.
     Free,
+}
+
+/// Which of an articulated truck's axles lock.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Axle {
+    /// The tractor's front axle.
+    Steer,
+    /// The tractor's rear axle.
+    Drive,
+    /// The trailer's three.
+    Trailer,
 }
 
 /// A stop's start and its road.
@@ -125,6 +150,10 @@ impl Test {
                 worn,
             }),
             Self::Stop(stop) => Some(stop),
+            Self::Fold(_) => {
+                let (from, ice) = (MetersPerSecond::new(80.0 / 3.6), Meters::new(0.0));
+                Some(Stop { from, water: WATER, ice, worn: false })
+            }
             Self::LaneChange(_)
             | Self::Skidpad
             | Self::Park
@@ -134,6 +163,7 @@ impl Test {
             | Self::Kerb(_)
             | Self::Launch { .. }
             | Self::Tow { .. }
+            | Self::Turn
             | Self::Free => None,
         }
     }
@@ -189,6 +219,8 @@ pub struct Reading {
     /// The ferry's pontoon: how far down it stands, m, how far it is pitched, its far end down, rad, and how far off its
     /// moorings it is, m.
     pub afloat: Option<[f64; 3]>,
+    /// An articulated truck's circle: the outermost and the innermost its sides have come from its centre in the last quarter of a round, m.
+    pub swept: Option<[f64; 2]>,
     /// What it tows.
     pub pulled: Option<Pulled>,
     /// The front right wheel's nuts, where they were left loose.
@@ -243,7 +275,8 @@ impl Cars {
         let speed = match test {
             Test::LaneChange(v) | Test::Kerb(v) => v,
             Test::Skidpad => PAD.0,
-            Test::Brake { .. } | Test::Stop(_) => test.stop().map_or(0.0, |s| s.from.value()),
+            Test::Brake { .. } | Test::Stop(_) | Test::Fold(_) => test.stop().map_or(0.0, |s| s.from.value()),
+            Test::Turn => WALK,
             Test::Ferry => ABOARD.0,
             Test::Loose | Test::Rusty => TOWN,
             Test::Tow { speed, .. } => speed,
@@ -261,8 +294,12 @@ impl Cars {
             rusty::fit(&mut car);
         }
         if let Test::Tow { speed, towed } = test
+            && kind != Kind::Artic
             && !car.hitch(towed, speed)
         {
+            return None;
+        }
+        if kind == Kind::Artic && !car.couple(KINGPIN, (road.0, speed)) {
             return None;
         }
         let learnt = car.learnt();
@@ -304,7 +341,9 @@ impl Cars {
     pub fn run_up(&self) -> f64 {
         match self.test {
             Test::LaneChange(v) => v * SETTLE,
-            Test::Brake { .. } | Test::Stop(_) => self.test.stop().map_or(0.0, |s| s.from.value() * SETTLE),
+            Test::Brake { .. } | Test::Stop(_) | Test::Fold(_) => {
+                self.test.stop().map_or(0.0, |s| s.from.value() * SETTLE)
+            }
             _ => 0.0,
         }
     }
@@ -373,6 +412,8 @@ impl Cars {
             }
             // It is held straight: what the trailer does is its own.
             Test::Park | Test::Tow { .. } | Test::Launch { .. } => 0.0,
+            Test::Fold(_) => self.car.design.wheelbase / BEND,
+            Test::Turn => self.round(pose),
             Test::LaneChange(_)
             | Test::Skidpad
             | Test::Brake { .. }
@@ -386,6 +427,20 @@ impl Cars {
         // A driver who knows the course is as quick at speed as parked.
         self.car.steered.calm = Some(MetersPerSecond::new(0.0));
         self.car.steered.ask = Ask::Hold(self.car.steered.wheel(self.steer));
+    }
+
+    /// The steer that keeps it on its narrow circle at a walk: what the circle asks of its wheelbase, more where it is outside it or its nose
+    /// points out of it.
+    fn round(&self, pose: &Pose) -> f64 {
+        let [_, front] = self.car.design.loaded();
+        let long = self.car.design.wheelbase;
+        // Its centre goes round outside its rear axle, whose own circle is smaller.
+        let behind = front * long;
+        let rear = libm::sqrt(NARROW * NARROW - behind * behind);
+        let out = pose.position + DVec3::new(0.0, 0.0, NARROW);
+        let far = libm::hypot(out.x, out.z);
+        let nose = (pose.rotation * DVec3::X).dot(DVec3::new(out.x, 0.0, out.z)) / far - behind / far;
+        libm::atan(long / rear) + 0.3 * (far - NARROW) + nose
     }
 
     /// The steer that follows the test's line.
@@ -417,14 +472,15 @@ impl Cars {
 
     /// Works the pedals.
     fn pedals(&mut self, speed: f64, begun: bool, dt: f64) {
-        let mass = self.car.design.mass;
+        let mass = self.car.design.mass + if self.car.semi.is_some() { semi::MASS } else { 0.0 };
         let [made_for, _] = self.car.design.loaded();
         let hold = |asked: f64| HOLD * mass * (asked - speed);
         let (push, brake) = match self.test {
             Test::LaneChange(v) => (if begun { 0.0 } else { hold(v) }, 0.0),
             Test::Skidpad if self.ended.is_some() => (0.0, 0.0),
             Test::Skidpad => (hold(PAD.0 + PAD.1 * (self.clock - SETTLE).max(0.0)), 0.0),
-            Test::Brake { .. } | Test::Stop(_) if !begun => {
+            Test::Turn => (hold(WALK), 0.0),
+            Test::Brake { .. } | Test::Stop(_) | Test::Fold(_) if !begun => {
                 (hold(self.test.stop().map_or(0.0, |s| s.from.value())), 0.0)
             }
             Test::Tow { speed, .. } if self.clock - SETTLE < SWINGS && self.ended.is_none() => (hold(speed), 0.0),
@@ -453,7 +509,7 @@ impl Cars {
             }
             // The engine turns the wheels by its own shafts once the clutch is in; before that and at the end its brakes are on.
             Test::Launch { .. } => (0.0, if begun && self.ended.is_none() { 0.0 } else { 1.0 }),
-            Test::Brake { .. } | Test::Stop(_) | Test::Park => (0.0, 1.0),
+            Test::Brake { .. } | Test::Stop(_) | Test::Fold(_) | Test::Park => (0.0, 1.0),
             Test::Free => {
                 let way = if self.hands.back { -0.3 } else { 1.0 };
                 for (foot, asked) in self.feet.iter_mut().zip([self.hands.throttle, self.hands.brake]) {
@@ -478,6 +534,12 @@ impl Cars {
             _ => self.car.drive(push * radius),
         }
         let abs = !matches!(self.test, Test::Brake { abs: false, .. } | Test::Park);
+        let works = |axle: Axle| abs && self.test != Test::Fold(Some(axle));
+        let dead = [Axle::Steer, Axle::Drive].map(|axle| !works(axle));
+        if let Some(semi) = &mut self.car.semi {
+            let share = STRONG * brake;
+            semi.brake(&self.car.world, (share, filling), (works(Axle::Trailer), speed), dt);
+        }
         for n in 0..self.car.corners.len() {
             let rim = self.car.rim(n);
             let front = self.car.design.brakes;
@@ -485,6 +547,7 @@ impl Cars {
             let share = share * self.car.eased(n);
             let (Some(c), Some(channel)) = (self.car.corners.get_mut(n), self.channels.get_mut(n)) else { continue };
             let full = STRONG * 0.5 * share * made_for * G * c.tyre.size().free.value();
+            let abs = !dead.get(n / 2).copied().unwrap_or(false);
             let pass = if abs && brake > 0.0 { channel.pass((n < 2, filling), [rim, speed], dt) } else { 1.0 };
             c.tyre.set_brake(NewtonMeters::new(full * brake * pass));
         }
@@ -502,7 +565,9 @@ impl Cars {
             *side = across(&c.tyre, &self.car.world, left);
         }
         let force: f64 = sides.iter().sum();
-        let lateral = force / (self.car.design.mass * G);
+        // An articulated truck's tractor carries the kingpin's load round too.
+        let carries = if self.car.semi.is_some() { self.car.design.loaded()[0] } else { self.car.design.mass };
+        let lateral = force / (carries * G);
         let r = &mut self.reading;
         r.time = (self.clock - SETTLE).max(0.0);
         r.speed = speed;
@@ -523,6 +588,9 @@ impl Cars {
             }
         }
         r.pulled = self.car.towed.as_ref().map(|t| t.reading(&self.car.world));
+        if let Some(semi) = &self.car.semi {
+            r.pulled = Some(semi.reading(&self.car.world));
+        }
         if let Some(p) = r.pulled.as_mut() {
             if r.time > GUST.1 && r.time < SWINGS && self.ended.is_none() {
                 self.swings.add(p.angle, p.rate);
@@ -590,7 +658,8 @@ impl Cars {
                 self.reading.off = libm::hypot(out.x, out.z) - RADIUS;
                 self.reading.distance += speed * self.car.world.settings().step.value();
                 self.gradient(speed);
-                self.reading.off.abs() > PAD.2 && self.reading.time > 2.0
+                // One whose inner wheel lifts first drives no faster.
+                (self.reading.off.abs() > PAD.2 && self.reading.time > 2.0) || self.reading.time > 90.0
             }
             Test::Brake { .. } | Test::Stop(_) => {
                 self.reading.distance = gone.length();
@@ -626,6 +695,12 @@ impl Cars {
                 self.reading.distance = gone.length();
                 false
             }
+            Test::Fold(_) => {
+                self.reading.distance = gone.length();
+                self.reading.off = pose.position.z;
+                speed.abs() < 0.05 || self.reading.pulled.is_some_and(|p| p.angle.abs() > JACKED)
+            }
+            Test::Turn => self.sweep(speed),
             Test::Tow { .. } => {
                 self.reading.distance = gone.length();
                 self.reading.off = pose.position.z;
@@ -641,6 +716,22 @@ impl Cars {
             self.ended = Some(self.clock);
         }
         self.reading.over = over;
+    }
+
+    /// Takes how far out and in its sides are on its circle, over a quarter of a round after its first. True once that is done.
+    fn sweep(&mut self, speed: f64) -> bool {
+        self.reading.distance += speed * self.car.world.settings().step.value();
+        let rounds = self.reading.distance / (2.0 * core::f64::consts::PI * NARROW);
+        let middle = DVec3::new(0.0, 0.0, -NARROW);
+        if rounds > 1.0
+            && let Some(semi) = &self.car.semi
+        {
+            let inner = semi.clears(&self.car.world, middle);
+            let outer = self.car.reaches(middle);
+            let [out, inside] = self.reading.swept.unwrap_or([outer, inner]);
+            self.reading.swept = Some([out.max(outer), inside.min(inner)]);
+        }
+        rounds > 1.25
     }
 
     /// Adds this step to the circle's line of steer beyond Ackermann against side acceleration, and reads its slope.
@@ -708,6 +799,7 @@ impl Cars {
     pub fn wheels(&self) -> Vec<(BodyId, [f64; 2])> {
         let size = |t: &Tyre| [t.size().free.value(), t.size().width.value()];
         let towed = self.car.towed.iter().flat_map(Trailer::tyres);
+        let towed = towed.chain(self.car.semi.iter().flat_map(Semi::tyres));
         self.car.corners.iter().map(|c| &c.tyre).chain(towed).map(|t| (t.wheel(), size(t))).collect()
     }
 

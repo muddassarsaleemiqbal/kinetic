@@ -1,5 +1,6 @@
 //! What the keys do to the bench, that a frame steps it, and that what is drawn stands where it should.
 
+use kn_stress::traction::bench::car::Kind as Vehicle;
 use kn_stress::traction::bench::flat::Specimen;
 use kn_stress::traction::bench::rail::{Load, Tread};
 
@@ -72,6 +73,37 @@ fn bench_two_takes_its_vehicles_through_their_tests() {
     }
     let kind = lab.garage.kind;
     assert!(lab.act(Act::Next) && lab.garage.kind != kind);
+}
+
+/// The articulated truck goes through its own tests, the axle that locks on a key.
+#[test]
+fn bench_twos_articulated_truck_has_its_own_tests() {
+    let mut lab = Lab::new();
+    assert!(lab.act(Act::Bench(2)));
+    while lab.garage.kind != Vehicle::Artic {
+        assert!(lab.act(Act::Next));
+    }
+    let mut said = Vec::new();
+    for _ in 0..7 {
+        lab.build();
+        lab.frame();
+        let Rig::Cars(cars) = &lab.rig else { unreachable!() };
+        assert!(!lab.rebuild && lab.rig.round().len() == 10);
+        said.push(super::cars::lines(cars)[0].0.clone());
+        lab.act(Act::Puncture);
+        lab.act(Act::Sweep);
+    }
+    println!("{said:#?}");
+    let kept = [
+        "lane change",
+        "round 50 m",
+        "stop from 100",
+        "20° slope",
+        "wet bend, its drive axle",
+        "12.5 m circle",
+        "yours",
+    ];
+    assert!(kept.iter().zip(&said).all(|(what, s)| s.contains(what)));
 }
 
 #[test]

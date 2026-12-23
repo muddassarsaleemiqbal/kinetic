@@ -1,6 +1,7 @@
 //! The six tests against `tyres-tracks-rail.md` §5.1's bands and hand figures.
 
 mod air;
+mod artic;
 mod kerb;
 mod start;
 mod straight;

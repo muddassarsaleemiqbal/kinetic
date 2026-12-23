@@ -55,6 +55,10 @@ mod tests;
 /// before its answer is kept.
 const MAX_SLIDES: usize = 64;
 
+/// How many of those are tried before the block is taken whole (`block/slides.rs`), where it can be: each solves the block afresh, and pairs on
+/// one body that have not settled by then seldom do soon.
+const TURNS: usize = 8;
+
 /// A sliding pair's force is settled once no pair's force moves by more than this share of its ellipse in a pass.
 const SLIDE_SETTLED: f64 = 1e-12;
 
@@ -189,14 +193,14 @@ pub(crate) fn pairs(rows: &[Row], block_rows: &[usize]) -> Vec<(usize, usize)> {
 /// slip is zero, so Coulomb's law puts its force on the ellipse in the stuck force's direction, the limit of both, and
 /// it is held there for the rest of the solve.
 ///
-/// **Where turning them does not settle** the block's rows and pairs are taken together by `whole` (`block/slides.rs`), given the pairs with
-/// their ellipses and the impulses so far, or where that is not to be had by [`stepped`].
+/// **Where turning them does not settle** in [`TURNS`] passes the block's rows and pairs are taken together by `whole` (`block/slides.rs`), given the pairs with
+/// their ellipses and the impulses so far. Where that is not to be had they are turned on, and then taken on by [`stepped`].
 pub(crate) fn within_ellipses(
     terms: &[Terms],
     pairs: &[(usize, usize)],
     mut solve: impl FnMut(&[Terms]) -> Vec<f64>,
     (residual, diag): (impl Fn(&[f64]) -> Vec<f64>, &[f64]),
-    whole: impl FnOnce(&[Pair], &[f64]) -> Option<Vec<f64>>,
+    whole: impl Fn(&[Pair], &[f64]) -> Option<Vec<f64>>,
 ) -> Vec<f64> {
     let axis = |k: usize| terms.get(k).map_or(0.0, |t| t.hi);
     let round: Vec<Pair> =
@@ -226,7 +230,12 @@ pub(crate) fn within_ellipses(
     // again and so stands at the limit, held on its stuck trial's ray.
     let mut released = vec![false; round.len()];
     let mut limit = vec![false; round.len()];
-    for _ in 0..MAX_SLIDES {
+    for n in 0..MAX_SLIDES {
+        if n == TURNS
+            && let Some(x) = whole(&round, &x)
+        {
+            return x;
+        }
         kn_body::profile::count("slides: rounds", 1);
         let w = if round.iter().any(|&(i, ..)| held(&trial, i)) { residual(&x) } else { Vec::new() };
         let at = |v: &[f64], k: usize| v.get(k).copied().unwrap_or(0.0);
@@ -283,7 +292,7 @@ pub(crate) fn within_ellipses(
         }
         x = solve(&trial);
     }
-    whole(&round, &x).unwrap_or_else(|| stepped(&round, (terms, x), solve, (residual, diag)))
+    stepped(&round, (terms, x), solve, (residual, diag))
 }
 
 /// How many proximal steps [`stepped`] takes at most.

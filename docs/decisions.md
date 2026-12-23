@@ -29405,6 +29405,7 @@ the rest at once, a sliding pair having one unknown, how far its force turns rou
 **Two tests that swing.** The dozer of C2 climbs the toe of its heap with one track and sinks 0.316 to 0.332 m in five of seven runs and 0.391 and 0.397 in the others, whether its pairs are taken together after 6, 8, 10, 14, 20 or 30 passes or never: the soil it cuts makes two outcomes of the solve's last bits. A plough in stony till
 meets another stone, sooner or later. Their bars now ask what every run gives.
 
+
 ## 975. An articulated truck that folds (`kn_stress::traction::bench` `car/semi.rs`; `tyres-tracks-rail.md` §5.1 VH-03 and VH-05; `docs/catalogue/towing.md` `fifth_wheel`) (2026-12-23)
 
 **Context.** The bench's heaviest vehicle was an 18 t rigid truck, and its stop was held against a band the design gives for a 40 t one. `kn_couple_rigging`'s fifth wheel had a tug and a 1 t trailer on no tyres. Nothing on the road could jackknife.
@@ -29478,3 +29479,5 @@ A rail broken slowly gapes by what the statics give, to 0.3 %; one that lets go 
 52 K it jumps a quarter of a metre and the wagon leaves the rails at the kink. In the frost a cracked weld lets go at 37 K colder and gapes 55 mm, 49 by hand and the jerk on top; the wagon runs on over it.
 
 **Left.** The ballast's hold comes from FRA's fit for granite, and how fast it takes hold (2 mm) is an estimate. The rail's break is of a weld given a strength, not of a crack that grows. Rail joints with fishplates that close up in the heat are not in it.
+
+

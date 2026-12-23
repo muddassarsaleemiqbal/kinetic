@@ -1,6 +1,6 @@
 //! Bench 2's vehicles and tests: what a key does to each, its frame, and what it shows.
 
-use kn_stress::traction::bench::car::{Bent, Cars, Hands, Kind, Nuts, Pulled, Springs, Start, Test, Towed};
+use kn_stress::traction::bench::car::{Axle, Bent, Cars, Hands, Kind, Nuts, Pulled, Springs, Start, Test, Towed};
 
 use super::Act;
 use crate::palette::Tone;
@@ -29,7 +29,41 @@ enum Which {
     Rusty,
     Launch,
     Kerb,
+    Fold,
+    Turn,
     Free,
+}
+
+impl Which {
+    const fn next(self) -> Self {
+        match self {
+            Self::Lane => Self::Pad,
+            Self::Pad => Self::Brake,
+            Self::Brake => Self::Park,
+            Self::Park => Self::Ferry,
+            Self::Ferry => Self::Loose,
+            Self::Loose => Self::Rusty,
+            Self::Rusty => Self::Launch,
+            Self::Launch => Self::Kerb,
+            Self::Kerb => Self::Tow,
+            Self::Tow => Self::Fold,
+            Self::Fold => Self::Turn,
+            Self::Turn => Self::Free,
+            Self::Free => Self::Lane,
+        }
+    }
+
+    /// Whether a vehicle can take it: the trucks have no ball, an articulated one is too heavy for the pontoon and has the truck's own
+    /// wheels and springs, and only that folds.
+    const fn fits(self, kind: Kind) -> bool {
+        let folds = matches!(kind, Kind::Artic);
+        match self {
+            Self::Tow => !kind.truck(),
+            Self::Ferry | Self::Loose | Self::Rusty | Self::Launch | Self::Kerb => !folds,
+            Self::Fold | Self::Turn => folds,
+            Self::Lane | Self::Pad | Self::Brake | Self::Park | Self::Free => true,
+        }
+    }
 }
 
 /// What the bench is built with.
@@ -43,6 +77,8 @@ pub(crate) struct Garage {
     worn: bool,
     abs: bool,
     towed: Towed,
+    /// The articulated truck's axle that locks.
+    locks: Option<Axle>,
 }
 
 impl Default for Garage {
@@ -55,6 +91,7 @@ impl Default for Garage {
             worn: false,
             abs: true,
             towed: Towed::Trailer,
+            locks: Some(Axle::Drive),
         }
     }
 }
@@ -81,6 +118,8 @@ impl Garage {
             Which::Rusty => Test::Rusty,
             Which::Kerb => Test::Kerb(self.speed() / 3.6),
             Which::Launch => Test::Launch { wet: self.wet },
+            Which::Fold => Test::Fold(self.locks),
+            Which::Turn => Test::Turn,
             Which::Free => Test::Free,
         }
     }
@@ -96,28 +135,17 @@ impl Garage {
         match act {
             Act::Next => {
                 self.kind = self.kind.next();
-                // The trucks have no ball.
-                if self.which == Which::Tow && self.kind.truck() {
+                if !self.which.fits(self.kind) {
                     self.which = Which::Lane;
                 }
                 self.speed = None;
             }
             Act::Sweep => {
                 self.speed = None;
-                self.which = match self.which {
-                    Which::Lane => Which::Pad,
-                    Which::Pad => Which::Brake,
-                    Which::Brake => Which::Park,
-                    Which::Park => Which::Ferry,
-                    Which::Ferry => Which::Loose,
-                    Which::Loose => Which::Rusty,
-                    Which::Rusty => Which::Launch,
-                    Which::Launch => Which::Kerb,
-                    Which::Kerb if self.kind.truck() => Which::Free,
-                    Which::Kerb => Which::Tow,
-                    Which::Tow => Which::Free,
-                    Which::Free => Which::Lane,
-                };
+                self.which = self.which.next();
+                while !self.which.fits(self.kind) {
+                    self.which = self.which.next();
+                }
             }
             Act::Less | Act::More if matches!(self.which, Which::Lane | Which::Tow | Which::Kerb) => {
                 let (step, least, most) = SPEEDS;
@@ -127,6 +155,14 @@ impl Garage {
             Act::Ground if matches!(self.which, Which::Brake | Which::Launch) => self.wet = !self.wet,
             Act::Wear if self.which == Which::Brake => self.worn = !self.worn,
             Act::Wear if self.which == Which::Tow => self.towed = self.towed.next(),
+            Act::Puncture if self.which == Which::Fold => {
+                self.locks = match self.locks {
+                    None => Some(Axle::Steer),
+                    Some(Axle::Steer) => Some(Axle::Drive),
+                    Some(Axle::Drive) => Some(Axle::Trailer),
+                    Some(Axle::Trailer) => None,
+                };
+            }
             Act::Puncture if self.which == Which::Brake => self.abs = !self.abs,
             _ => {}
         }
@@ -137,7 +173,8 @@ impl Garage {
     pub(crate) const fn keys(&self) -> &'static str {
         match self.which {
             Which::Lane | Which::Kerb => "[ ] speed",
-            Which::Pad | Which::Park | Which::Ferry | Which::Loose | Which::Rusty => "",
+            Which::Pad | Which::Park | Which::Ferry | Which::Loose | Which::Rusty | Which::Turn => "",
+            Which::Fold => "P the axle that locks",
             Which::Tow => "[ ] speed  L what it tows",
             Which::Brake => "G wet  L worn  P ABS",
             Which::Launch => "G wet",
@@ -208,6 +245,14 @@ pub(crate) fn lines(cars: &Cars) -> Vec<(String, Tone)> {
         Test::Rusty => springs(&r.springs.unwrap_or_default()),
         Test::Kerb(_) => bent(&r.bent.unwrap_or_default()),
         Test::Launch { .. } => start(&r.start.unwrap_or_default()),
+        Test::Fold(_) => folding(&r.pulled.unwrap_or_default(), r.speed),
+        Test::Turn => r.swept.map_or_else(
+            || (format!("{:.0} m along its circle", r.distance), Tone::Plain),
+            |[out, inside]| {
+                let words = format!("its corner {out:.1} m out, its side {inside:.1} m in: 12.5 and 5.3 allowed");
+                (words, if out < 12.6 && inside > 5.3 { Tone::Good } else { Tone::Bad })
+            },
+        ),
         Test::Free => (format!("wheels turned {:.0}°", r.steer.to_degrees()), Tone::Plain),
     });
     let each = |xs: [f64; 4], by: f64| xs.map(|x| format!("{:.0}", x * by)).join(" ");
@@ -240,6 +285,19 @@ fn pulled(p: &Pulled) -> (String, Tone) {
         None => (format!("{stands}, just set swinging"), Tone::Plain),
         Some(d) if d < 0.0 => (format!("{stands}: it snakes, each swing wider than the last"), Tone::Bad),
         Some(d) => (format!("{stands}, its swings damped at {:.0} % of critical", d * 100.0), Tone::Good),
+    }
+}
+
+/// How an articulated truck stands to its trailer as it brakes, at `speed`, m/s.
+fn folding(p: &Pulled, speed: f64) -> (String, Tone) {
+    let angle = p.angle.to_degrees();
+    let words = format!("bent {:.0}° at the fifth wheel", angle.abs());
+    if angle < -40.0 {
+        (format!("{words}: it has jackknifed"), Tone::Bad)
+    } else if angle > 10.0 {
+        (format!("{words}: its trailer swings out"), Tone::Bad)
+    } else {
+        (words, if speed < 0.1 { Tone::Good } else { Tone::Plain })
     }
 }
 
@@ -322,6 +380,16 @@ fn title(test: Test) -> String {
         Test::Rusty => "a front spring rusted through its coat, each bump 20 000 of life's".to_owned(),
         Test::Kerb(v) => format!("over a traffic island's nose at {:.0} km/h", v * 3.6),
         Test::Launch { wet } => format!("clutch dropped at full throttle, {}", if wet { "wet" } else { "dry" }),
+        Test::Fold(axle) => {
+            let locks = match axle {
+                None => "every axle's anti-lock working",
+                Some(Axle::Steer) => "its front axle locked",
+                Some(Axle::Drive) => "its drive axle locked",
+                Some(Axle::Trailer) => "its trailer's axles locked",
+            };
+            format!("stop from 80 km/h on a wet bend, {locks}")
+        }
+        Test::Turn => "round the 12.5 m circle it must fit in (96/53/EC)".to_owned(),
         Test::Free => "yours to drive".to_owned(),
     }
 }

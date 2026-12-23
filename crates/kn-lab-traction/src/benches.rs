@@ -37,5 +37,12 @@ pub fn benches() -> Vec<Bench> {
         let keys: Vec<&str> = core::iter::once("Digit2").chain(core::iter::repeat_n("KeyT", presses)).collect();
         out.push(Bench::new(format!("2-{name}"), &keys));
     }
+    // Its articulated truck's own two.
+    for (presses, name) in [(4, "fold"), (5, "turn")] {
+        let tab = core::iter::repeat_n("Tab", 6);
+        let keys: Vec<&str> =
+            core::iter::once("Digit2").chain(tab).chain(core::iter::repeat_n("KeyT", presses)).collect();
+        out.push(Bench::new(format!("2-{name}"), &keys));
+    }
     out
 }
