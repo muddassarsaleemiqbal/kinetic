@@ -2,12 +2,12 @@
 //! level and the temperature near the ground; `kn-atmo` takes offsets at sea level and runs its own lapse up from
 //! there (ISO 2533 with the offset tapering to the tropopause, `air-water-atmosphere.md` §1.2). So the sea-level
 //! temperature is solved from the ground's, and the air reads back the weather's own temperature at the ground's
-//! height. Rain and drizzle carry liquid water: Best's rain water content, `W = 67 R^0.846` mg/m³, with the median
+//! height. Cold air pooled in a valley is an inversion: the column over it is the open land's, and only the air in it is colder. Rain and drizzle carry liquid water: Best's rain water content, `W = 67 R^0.846` mg/m³, with the median
 //! volume diameter of the Marshall–Palmer drop spectrum, `D₀ = 3.67 / Λ`, `Λ = 4.1 R^−0.21` mm⁻¹, for `R` in mm/h
 //! (Best 1950, *Q. J. R. Meteorol. Soc.* 76; Marshall & Palmer 1948, *J. Meteorol.* 5). `kn-atmo` lets it ice only
 //! between −40 and 0 °C, so it is handed on whatever the temperature.
 
-use kn_atmo::{Air, Cloud, CloudDeck, SurfaceWeather, geopotential};
+use kn_atmo::{Air, Cloud, CloudDeck, Inversion, SurfaceWeather, geopotential};
 use kn_math::DVec3;
 use kn_math::det;
 use kn_units::{DeltaKelvin, KilogramsPerCubicMeter, Meters, Pascals};
@@ -59,11 +59,13 @@ impl AirWeather {
 pub fn air_weather(sample: &Sample, ground: Meters) -> AirWeather {
     let h = geopotential(Meters::new(det::clamp(ground.value(), 0.0, HIGHEST))).value();
     // kn-atmo's lapse is −0.0065 + (T0 − T_sl) / 11 000 K/m, so T(h) = T_sl + lapse · h solves for T_sl.
-    let sea = (sample.temperature.value() + LAPSE * h - T0 * h / TROPOPAUSE) / (1.0 - h / TROPOPAUSE);
+    let (colder, deep) = sample.pooled;
+    let sea = (sample.temperature.value() - colder.value() + LAPSE * h - T0 * h / TROPOPAUSE) / (1.0 - h / TROPOPAUSE);
     AirWeather {
         weather: SurfaceWeather {
             pressure_offset: Pascals::new(sample.pressure.value() - P0),
             temperature_offset: DeltaKelvin::new(sea - T0),
+            inversion: Inversion { span: [Meters::new(h), Meters::new(h) + deep], colder },
         },
         humidity: det::clamp(sample.humidity, 0.0, 1.0),
         wind10: DVec3::new(sample.wind.east.value(), 0.0, -sample.wind.north.value()),

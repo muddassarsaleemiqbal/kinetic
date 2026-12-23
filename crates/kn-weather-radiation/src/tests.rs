@@ -165,3 +165,26 @@ fn the_sun_crosses_the_meridian_at_solar_noon() {
     assert!((noon.zenith.value().to_degrees() - expected).abs() < 0.02, "zenith {}", noon.zenith.value().to_degrees());
     assert!(noon.direction()[2] > 0.0 && noon.direction()[1] > 0.8, "up and to the south: {:?}", noon.direction());
 }
+
+/// Haze by Ineichen's (2008) conversion against Kasten's (1996), `T = −(9.4 + 0.9 m) ln e^(−m (δ_cda + δ_w + δ_a)) / m` with `δ_cda = 0.235 m^−0.16 − 0.101` and `δ_w = 0.112 m^−0.55 w^0.34` at an air mass of 2: within an eighth on three
+/// days. A dry winter day has the design's 2.2 to 2.6, a humid summer one over 4.
+#[test]
+fn damp_summer_air_is_hazy() {
+    use crate::clear::{haze_of, linke};
+    let at = |celsius: f64, humidity: f64, season: f64| {
+        let t = Kelvin::from_celsius(celsius).unwrap();
+        let dense = crate::moist::vapour(t, humidity).value() / (461.5 * t.value()) * 1e3;
+        let r = t.value() / 273.15;
+        let water = 0.1 * dense * (0.4976 + 1.5265 * r + (13.6897 * r - 14.9188 * r.powi(3)).exp());
+        let kasten = |m: f64| {
+            let thick =
+                0.235 * m.powf(-0.16) - 0.101 + 0.112 * m.powf(-0.55) * water.powf(0.34) + haze_of(season) * 0.78;
+            (9.4 + 0.9 * m) * thick
+        };
+        (linke(Pascals::new(101_325.0), t, humidity, haze_of(season)), kasten(2.0), water)
+    };
+    let days = [at(0.0, 0.7, -1.0), at(12.0, 0.7, 0.0), at(28.0, 0.75, 1.0)];
+    println!("{days:.2?}");
+    assert!(days.iter().all(|(a, b, _)| (a / b - 1.0).abs() < 0.125), "{days:?}");
+    assert!((2.2..2.6).contains(&days[0].0) && days[2].0 > 4.0, "{days:?}");
+}

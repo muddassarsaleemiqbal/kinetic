@@ -2,9 +2,10 @@
 //! raises there and in its air. The sea starts as the wind at the start has it full grown, then grows, falls and turns
 //! with the wind each second (`kn_couple_weather::WindSea`), its waves the same ones all along.
 
+use kn_atmo::wind::sea_roughness;
 use kn_couple_weather::{Gusts, GustsSaved, WindSea, air_weather, fetch, under_decks};
 use kn_math::DVec3;
-use kn_units::{Meters, Seconds};
+use kn_units::{Meters, MetersPerSecond, Seconds};
 use kn_water_surface::SeaState;
 use kn_weather::WeatherWorld;
 
@@ -16,8 +17,6 @@ use crate::save::{Whole, part};
 /// Whole seconds between two states of the sea handed to its waves: a gale's sea grows by under a part in a thousand
 /// meanwhile.
 const EVERY: u64 = 10;
-/// The open sea's roughness, m (EN 1991-1-4:2005, Table 4.1, terrain category 0).
-const ROUGHNESS: Meters = Meters::new(0.003);
 
 /// The craft, where they are on the map and the sea under them.
 pub struct Offshore {
@@ -59,12 +58,12 @@ impl Offshore {
     /// One 240 Hz step in the air of `weather`.
     pub(super) fn step(&mut self, weather: &WeatherWorld, now: Seconds) {
         let mut air = still_air();
-        air.roughness = ROUGHNESS;
         if let Some(sample) = weather.weather(self.at.0, self.at.1) {
             under_decks(air_weather(&sample, Meters::new(0.0)), weather, self.at, Meters::new(0.0)).apply(&mut air);
         }
         self.gusts.step(weather, now, self.at);
         self.gusts.apply(&mut air);
+        air.roughness = sea_roughness(MetersPerSecond::new(air.wind10.length()));
         let _ = self.scene.step_in(Some(&air));
     }
 

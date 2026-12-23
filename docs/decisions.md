@@ -30871,3 +30871,38 @@ give 90 to 93 at such points for units sized to larger engines.
 **In the lab.** Bench 4, Tab to the last station: `Up` and `Down` the lever, `Enter` a stand or away, `-` and `=` the load.
 
 **Test.** `a_split_changes_range_with_nothing_slipping`.
+
+
+
+## 1136. The baler's PTO shaft, bent by the tractor that turns (`kn_couple_machines::PtoShaft`, `kn_stress::machines` `pto.rs`, `baler.rs`; `machines-drivetrain.md` §5.3) (2026-12-23)
+
+**Decision.** `PtoShaft`, two Hooke joints and telescoping tubes between two bodies, had no machine. The round baler's PTO rig now can have one in place of its stiff shaft (`PtoRig::between`), from the tractor's stub half a metre ahead of the hitch to the baler's gearbox 0.6 m behind it. The driver can turn the tractor on the
+spot against the baler, PTO on (traction lab bench 4, `]`): 23°, 63°, back straight. The lab draws the shaft and its yokes turning, and reads how far each joint is bent.
+
+**Checked.** At 23° its joints are bent by 23° and 19° and its tubes run from 56 to 66 rad/s twice a turn, the `1 / cos²` of the joint; at 63° by 53° and 42°, from 37 to 100, and the shaking carries 1.5 kN·m, at which the baler's cam clutch cuts out. It bales as before when it runs straight.
+
+**Left.** The shaft's guard and a person caught by it (M11), and the wear of its needle bearings (M10).
+
+## 1190. The air over the sea, behind hills, on cold valley floors, and its haze (`kn_atmo`, `kn_weather_radiation::clear`, `kn_couple_weather::air_weather`; `air-water-atmosphere.md` §1.2, §3.1, §3.3, `weather-radiation.md` §2.2; the shared list's W3, W7, W8, W9) (2026-12-23)
+
+**Decision.**
+- *Roughness drags on the same wind aloft.* The wind's profile now has EN 1991-1-4's terrain factor `(z₀ / 0.03)^0.07`. Without it a sea of 3 mm gave 1.40 of the open country's wind at 10 m, and it gives 1.19 now; a wood gives 0.51 in place of 0.40.
+- *The sea's roughness is the wind's own doing*: Charnock's `0.018 u*² / g` and smooth water's `0.11 ν / u*`, solved each step for the craft offshore, in place of 3 mm in any wind.
+- *The wind turns with height*, clockwise from above, by 10° over a calm sea to 20° over a wood at 600 m.
+- *A lee is rough.* The edge of a wake rolls up into eddies of 0.17 of the difference in speed (a plane mixing layer's), so behind a hill, a wall or a building the turbulence field is laid on that much stronger, up to twice as high as the wake. The frozen field's eddies keep their size.
+- *A pool of cold air is an inversion*: the air over a valley is the open land's, and only what lies in it is colder, in one straight step down to the floor, with the pressure integrated through it. Before, a cold valley floor made its whole column cold.
+- *Haze comes from the air's water and the season*: Ineichen's (2008) Linke turbidity from the water in the column (Gueymard 1994, from the humidity at the ground) and an aerosol depth of 0.08 in midwinter to 0.2 in midsummer (estimates), in place of 3.0 always.
+
+**Checked.** By hand: the sea's and the wood's factors, Charnock's law at 15 m/s, 0.079 of the wind in eddies 50 m behind a 30 m rise, 8 K of cold air 150 m deep and the 2.5e-4 of pressure that it adds. Ineichen's turbidity stands within an eighth of Kasten's (1996) on three days from winter to a humid summer's. I recalled these formulas and could
+not read their papers; the two that stand for the same thing agree.
+
+**Left.** The low jet over an inversion, eddies as small as the lee that sheds them, haze that comes and goes with the wind's quarter.
+
+## 1191. A helicopter over loose snow and over water (`kn_dust::skim`, `kn_couple_dust::Skim`, `kn_stress::air_water` `helipad/field.rs`; `air-water-atmosphere.md` §5.1; the shared list's W12) (2026-12-23)
+
+**Decision.** The dust's cloud of puffs carries any grain now: mineral dust, blown snow of 100 µm, drops of 150 µm, each with its own fall and veil. Loose snow goes up by how far the air's drag passes what starts it drifting (Anderson and Haff's entrainment as Doorschot and Lehning have it for snow), water off its breaking crests (Monahan
+and O'Muircheartaigh's whitecaps, Fairall's drops off them), under the jet a rotor makes along the ground. The air-water lab's bench 2 has two more stations: the light helicopter let down over snow, and over water, whose surface its wash presses down (`Wash::dimple`, which no scene used).
+
+**Checked.** Both rates by hand at 0.7 m/s of friction velocity. The scene's test: over snow the ground 30 m ahead is lost within ten seconds, over water it is dimmed.
+
+**Left.** What the blown snow and spray do to the engine's intake and the blades (salt, ice), wheels in powder, and snow taken from the ground it lies on.

@@ -2,7 +2,9 @@
 
 use kn_units::{DeltaKelvin, Kelvin, Meters, Pascals};
 
-use super::{EARTH_RADIUS, R_DRY, SurfaceWeather, at_geopotential, density_altitude, geopotential, standard};
+use super::{
+    EARTH_RADIUS, Inversion, R_DRY, SurfaceWeather, at_geopotential, density_altitude, geopotential, standard,
+};
 
 /// ATMO-01: the standard atmosphere at geopotential 0, 5 000, 11 000 and 15 000 m against ISO 2533's Table 5
 /// (temperature, pressure, density; the speed of sound at sea level), within 0.01 %.
@@ -82,4 +84,20 @@ fn density_altitude_is_where_standard_air_is_as_thin() {
     let found = density_altitude(air.density).value();
     println!("density altitude {found:.0} m, the NWS's {nws:.0} m");
     assert!((found - nws).abs() < 15.0 && (2_500.0..2_700.0).contains(&nws), "{found} against {nws}");
+}
+
+/// Air 8 K colder on a valley's floor at 200 m, up to 350 m: at the floor it is that much under the open land's, half of it half way up, and none from the top on, where the pressure too is the open land's. Under it the
+/// cold air weighs more: by hand `Δp / p = (g / R) ∫ ΔT / T² dH` = 0.034163 · 8 · 75 / 284.8² = 2.53e-4.
+#[test]
+fn cold_air_lies_under_warmer() {
+    let open = SurfaceWeather::STANDARD;
+    let inversion = Inversion { span: [200.0, 350.0].map(Meters::new), colder: DeltaKelvin::new(-8.0) };
+    let night = SurfaceWeather { inversion, ..open };
+    let apart = |h: f64| at_geopotential(h, night).temperature.value() - at_geopotential(h, open).temperature.value();
+    assert!(
+        (apart(200.0) + 8.0).abs() < 1e-9 && (apart(275.0) + 4.0).abs() < 1e-9 && (apart(100.0) + 8.0).abs() < 1e-9
+    );
+    assert!(at_geopotential(400.0, night) == at_geopotential(400.0, open));
+    let [cold, warm] = [night, open].map(|w| at_geopotential(200.0, w).pressure.value());
+    assert!(((cold / warm - 1.0) / 2.53e-4 - 1.0).abs() < 0.03, "{cold} against {warm}");
 }

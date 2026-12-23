@@ -1,7 +1,7 @@
 //! Raising the dust and carrying it off.
 
 use kn_atmo::wake::DownwashEmitter;
-use kn_dust::{Cloud, Puff, over_ground, under_a_jet, wheels};
+use kn_dust::{Cloud, Puff, Skin, over_ground, under_a_jet, wheels};
 use kn_math::{DVec3, det};
 use kn_terrain_world::{CELL, CellPos, PATCH_CELLS, World};
 use kn_units::{Kilograms, KilogramsPerCubicMeter, Meters, MetersPerSecond, Seconds};
@@ -86,13 +86,7 @@ impl Dust {
         } else {
             self.lift(world, blows, rolling, dt);
         }
-        let air = |at: DVec3| {
-            let floor = ground(world, at);
-            let up = (at.y - floor.value()).max(0.1);
-            let washed: DVec3 = blows.rotors.iter().map(|r| r.velocity_at(at, floor)).sum();
-            blows.wind * det::pow(up / 10.0, PROFILE) + washed
-        };
-        self.cloud.step(dt, air, |at| ground(world, at));
+        self.cloud.step(dt, |at| over(blows, at, ground(world, at)), |at| ground(world, at));
     }
 
     /// What `rolling` and `blows` lift in `dt`.
@@ -132,35 +126,8 @@ impl Dust {
 
     /// What the wash of `rotor` lifts off the ground round its foot in `dt`.
     fn wash(&mut self, world: &World, (rotor, density): (&DownwashEmitter, KilogramsPerCubicMeter), dt: Seconds) {
-        let r = rotor.radius.value();
-        let drop = rotor.hub.y - ground(world, rotor.hub).value();
-        if r <= 0.0 || rotor.wake.y >= 0.0 {
-            return;
-        }
-        let foot = rotor.hub + rotor.wake * (drop / -rotor.wake.y);
-        for ring in RINGS {
-            let out = ring * r;
-            // A ring reaches half way to its neighbours, which stand 1.4 times as far out.
-            let deep = out * (1.18 - 0.84);
-            let area = core::f64::consts::TAU * out * deep / f64::from(POINTS);
-            for k in 0..POINTS {
-                let turn = core::f64::consts::TAU * (f64::from(k) + 0.5) / f64::from(POINTS);
-                let at = foot + DVec3::new(det::cos(turn), 0.0, det::sin(turn)) * out;
-                let floor = ground(world, at);
-                let up = Meters::new(FASTEST * out);
-                let blows = rotor.velocity_at(at.with_y(floor.value() + up.value()), floor);
-                let peak = MetersPerSecond::new(SWEPT * det::hypot(blows.x, blows.z));
-                let Some(bed) = bed(world, under(at)) else { continue };
-                let lifted = bed.lifts(under_a_jet(peak, up), density).value() * area * dt.value();
-                let thick = Meters::new((0.08 * out).max(0.3));
-                self.cloud.raise(Puff {
-                    at: at.with_y(floor.value() + thick.value()),
-                    wide: [Meters::new(0.5 * deep), thick],
-                    mass: Kilograms::new(lifted),
-                    goes: DVec3::ZERO,
-                });
-            }
-        }
+        let lifts = |at: DVec3, star: MetersPerSecond| bed(world, under(at)).map(|b| b.lifts(star, density).value());
+        ring(&mut self.cloud, rotor, |at| ground(world, at), lifts, dt);
     }
 
     /// What the wind lifts off the made ground in `dt`, patch by patch.
@@ -184,6 +151,104 @@ impl Dust {
             });
         }
     }
+}
+
+/// What the wash of `rotor` lifts in `dt` into `cloud` off the ground round its foot, as high as `ground` has it, where a square metre gives what `lifts` says at a friction velocity, kg/(m² s).
+fn ring(
+    cloud: &mut Cloud,
+    rotor: &DownwashEmitter,
+    ground: impl Fn(DVec3) -> Meters,
+    lifts: impl Fn(DVec3, MetersPerSecond) -> Option<f64>,
+    dt: Seconds,
+) {
+    let r = rotor.radius.value();
+    let drop = rotor.hub.y - ground(rotor.hub).value();
+    if r <= 0.0 || rotor.wake.y >= 0.0 {
+        return;
+    }
+    let foot = rotor.hub + rotor.wake * (drop / -rotor.wake.y);
+    for ring in RINGS {
+        let out = ring * r;
+        // A ring reaches half way to its neighbours, which stand 1.4 times as far out.
+        let deep = out * (1.18 - 0.84);
+        let area = core::f64::consts::TAU * out * deep / f64::from(POINTS);
+        for k in 0..POINTS {
+            let turn = core::f64::consts::TAU * (f64::from(k) + 0.5) / f64::from(POINTS);
+            let at = foot + DVec3::new(det::cos(turn), 0.0, det::sin(turn)) * out;
+            let floor = ground(at);
+            let up = Meters::new(FASTEST * out);
+            let blows = rotor.velocity_at(at.with_y(floor.value() + up.value()), floor);
+            let peak = MetersPerSecond::new(SWEPT * det::hypot(blows.x, blows.z));
+            let Some(lifted) = lifts(at, under_a_jet(peak, up)) else { continue };
+            let lifted = lifted * area * dt.value();
+            let thick = Meters::new((0.08 * out).max(0.3));
+            cloud.raise(Puff {
+                at: at.with_y(floor.value() + thick.value()),
+                wide: [Meters::new(0.5 * deep), thick],
+                mass: Kilograms::new(lifted),
+                goes: DVec3::ZERO,
+            });
+        }
+    }
+}
+
+/// What rotors and the wind raise off level snow or water: a [`Dust`] with no terrain under it.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Skim {
+    cloud: Cloud,
+    skin: Skin,
+    level: Meters,
+    since: f64,
+}
+
+impl Skim {
+    /// Clear air over `skin` at `level`.
+    #[must_use]
+    pub const fn new(skin: Skin, level: Meters) -> Self {
+        Self { cloud: Cloud::of(skin.grain()), skin, level, since: 0.0 }
+    }
+
+    /// The cloud, to draw.
+    #[must_use]
+    pub const fn cloud(&self) -> &Cloud {
+        &self.cloud
+    }
+
+    /// What hangs in the air at `point`.
+    #[must_use]
+    pub fn at(&self, point: DVec3) -> KilogramsPerCubicMeter {
+        self.cloud.at(point, self.level)
+    }
+
+    /// How much of the light from `from` comes through to `to`.
+    #[must_use]
+    pub fn lets_through(&self, from: DVec3, to: DVec3) -> f64 {
+        self.cloud.lets_through(from, to)
+    }
+
+    /// `dt` passes while `blows` blows.
+    pub fn step(&mut self, blows: &Blows, dt: Seconds) {
+        let level = self.level;
+        self.since += dt.value();
+        if self.since >= JETS {
+            let over = Seconds::new(core::mem::take(&mut self.since));
+            for rotor in blows.rotors {
+                let lifts = |_: DVec3, star| Some(self.skin.lifts(star, blows.density).value());
+                ring(&mut self.cloud, rotor, |_| level, lifts, over);
+            }
+        }
+        if blows.rain.value() > 0.0 {
+            self.cloud.washed(blows.rain, dt);
+        }
+        self.cloud.step(dt, |at| over(blows, at, level), |_| level);
+    }
+}
+
+/// The air at `at` over ground `floor` high.
+fn over(blows: &Blows, at: DVec3, floor: Meters) -> DVec3 {
+    let up = (at.y - floor.value()).max(0.1);
+    let washed: DVec3 = blows.rotors.iter().map(|r| r.velocity_at(at, floor)).sum();
+    blows.wind * det::pow(up / 10.0, PROFILE) + washed
 }
 
 /// The cell under `at`.

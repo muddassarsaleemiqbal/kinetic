@@ -56,11 +56,29 @@ pub struct SurfaceWeather {
     pub pressure_offset: Pascals,
     /// The sea-level temperature less 288.15 K.
     pub temperature_offset: DeltaKelvin,
+    /// Cold air lying on the ground.
+    pub inversion: Inversion,
+}
+
+/// Cold air under warmer (§1.2): `colder` at its `base` than the column above would have it, and less so up to its `top`, where it is none. The pressure under it is the hydrostatic law's in
+/// its own lapse.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Inversion {
+    /// The geopotential heights of its bottom and its top.
+    pub span: [Meters; 2],
+    /// How much colder it is at its base, a negative step.
+    pub colder: DeltaKelvin,
+}
+
+impl Inversion {
+    /// None.
+    pub const NONE: Self = Self { span: [Meters::ZERO; 2], colder: DeltaKelvin::ZERO };
 }
 
 impl SurfaceWeather {
     /// The standard day: no offsets.
-    pub const STANDARD: Self = Self { pressure_offset: Pascals::ZERO, temperature_offset: DeltaKelvin::ZERO };
+    pub const STANDARD: Self =
+        Self { pressure_offset: Pascals::ZERO, temperature_offset: DeltaKelvin::ZERO, inversion: Inversion::NONE };
 }
 
 /// Geopotential height from geometric height above mean sea level, `H = r_E h / (r_E + h)` (ISO 2533 §2.4).
@@ -84,6 +102,16 @@ pub fn at_geopotential(big_h: f64, weather: SurfaceWeather) -> Isa {
     // The troposphere's temperature runs from the weather's sea level to the standard tropopause, linear in `H`, so
     // its pressure is the gradient layer's law exactly with that lapse rate.
     let lapse = TROPOSPHERE_LAPSE + (T0 - t_sl) / TROPOPAUSE;
+    let [base, top] = weather.inversion.span.map(Meters::value);
+    let (colder, deep) = (weather.inversion.colder.value(), top - base);
+    if colder != 0.0 && deep > 0.0 && big_h < top && top < TROPOPAUSE {
+        // Down through it from its top, and under its base in the open air's lapse.
+        let inside = lapse - colder / deep;
+        let (t, p) = layer(t_sl, p_sl, lapse, top);
+        let (t, p) = layer(t, p, inside, kn_math::det::max(big_h, base) - top);
+        let (t, p) = layer(t, p, lapse, kn_math::det::min(big_h - base, 0.0));
+        return state(t, p);
+    }
     let (mut t_b, mut p_b, mut h_b, mut l) = (t_sl, p_sl, 0.0, lapse);
     for (base, next) in LAYERS {
         if big_h < base {

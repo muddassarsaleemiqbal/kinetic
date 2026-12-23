@@ -4,7 +4,10 @@
 use kn_math::DVec3;
 use kn_units::{Meters, MetersPerSecond, Seconds};
 
-use super::{GustPacket, Orography, ShelterBox, crest_speedup, lee_shelter, mean_wind, shelter, slope_updraft};
+use super::{
+    GustPacket, Orography, ShelterBox, churned, crest_speedup, height_factor, lee_shelter, mean_wind, sea_roughness,
+    shelter, slope_updraft, veer,
+};
 
 const OPEN: f64 = 0.03;
 
@@ -104,4 +107,49 @@ fn gusts_rise_and_fall_as_one_minus_cosine_and_travel_with_the_wind() {
     assert!((at(60.0, 8.0) - 3.75).abs() < 1e-12, "{}", at(60.0, 8.0));
     let short = GustPacket { gradient: Meters::new(5.0), ..gust };
     assert!((short.at(DVec3::new(50.0, 0.0, 0.0), Seconds::new(5.9)).y - 5.0).abs() < 1e-12);
+}
+
+/// Over a sea of 0.003 m (EN 1991-1-4's category 0) the wind 10 m up is `(0.003 / 0.03)^0.07 ln(10 / 0.003) / ln(10 / 0.03)` = 1.188 of the open country's by hand, over a wood of 1 m `1.2782 · 2.3026 / 5.8091` = 0.507. The sea's own
+/// roughness under 15 m/s of that wind answers Charnock's law, by hand 0.98 mm; in a breath of air it is smooth water's `0.11 ν / u*`. Aloft the wind is turned to the right, by 20° at most over a wood.
+#[test]
+fn the_sea_is_smooth_until_the_wind_roughens_it() {
+    let at = |z: f64, z0: f64| height_factor(Meters::new(z), Meters::new(z0));
+    assert!(
+        close(at(10.0, 0.003), 1.188, 1e-3) && close(at(10.0, 1.0), 0.506_6, 1e-3),
+        "{} {}",
+        at(10.0, 0.003),
+        at(10.0, 1.0)
+    );
+    let z0 = sea_roughness(MetersPerSecond::new(15.0)).value();
+    let drags = 0.4 * 15.0 * at(10.0, z0) / (10.0 / z0).ln();
+    println!("{z0} m, u* {drags} m/s");
+    assert!(close(z0, 0.018 * drags * drags / 9.806_65 + 0.11 * 1.48e-5 / drags, 1e-6) && (6e-4..2e-3).contains(&z0));
+    assert!((1e-5..1e-4).contains(&sea_roughness(MetersPerSecond::new(1.0)).value()));
+    let turned = |z: f64, z0: f64| veer(Meters::new(z), Meters::new(z0)).value().to_degrees();
+    assert!(
+        turned(10.0, 1.0) == 0.0 && close(turned(700.0, 1.0), 20.0, 1e-5) && close(turned(700.0, 2e-4), 10.0, 1e-5)
+    );
+    let aloft = mean_wind(DVec3::X * 10.0, Meters::new(700.0), Meters::new(1.0), &Orography::FLAT, 1.0);
+    assert!(aloft.z > 0.0 && close((aloft.z / aloft.x).atan().to_degrees(), 20.0, 1e-5), "{aloft}");
+}
+
+/// 50 m behind a 30 m rise the wind loses `0.75 e^(−50 / 105)` = 0.466 of itself on the ground, so its wake shakes by 0.17 of that, 0.079 of the wind, up to 39 m and half that at `1.25 · 39`; past 8 heights, in front of it and over it there is none; and a
+/// wall's wake is the same law.
+#[test]
+fn the_air_is_rough_in_a_lee() {
+    let behind = |d: f64| Orography { lee_rise: Meters::new(30.0), lee_distance: Meters::new(d), ..Orography::FLAT };
+    let at = |d: f64, z: f64| behind(d).churns(Meters::new(z));
+    assert!(close(at(50.0, 2.0), 0.079_19, 1e-3) && close(at(50.0, 48.75), 0.039_6, 1e-3), "{}", at(50.0, 2.0));
+    assert!(at(250.0, 2.0) == 0.0 && at(50.0, 60.0) == 0.0 && Orography::FLAT.churns(Meters::new(2.0)) == 0.0);
+    let wall = ShelterBox {
+        base: DVec3::ZERO,
+        half_length: Meters::new(0.25),
+        half_width: Meters::new(40.0),
+        height: Meters::new(30.0),
+        yaw: 0.0,
+        eta: 0.25,
+        open: 0.0,
+    };
+    let gusts = |x: f64| churned(&[wall], DVec3::new(x, 2.0, 0.0), Meters::new(2.0), DVec3::X * 10.0);
+    assert!((gusts(50.25) - at(50.0, 2.0)).abs() < 1e-12 && gusts(-50.0) == 0.0 && gusts(0.0) == 0.0);
 }

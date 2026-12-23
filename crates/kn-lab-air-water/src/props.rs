@@ -8,7 +8,7 @@ use kn_math::DVec3;
 use kn_physics::Shape;
 use kn_shell::draw::{f32_of, flat_mesh};
 use kn_shell::{Dress, Leap, Placed, Wardrobe};
-use kn_stress::air_water::{Logjam, Washout};
+use kn_stress::air_water::{Lane, Logjam, Washout};
 use kn_units::Meters;
 
 use crate::rig::Rig;
@@ -52,7 +52,12 @@ pub(crate) fn lay(
     {
         spawn_mesh(&mut commands, (&mut meshes, &mut materials), DVec2::ZERO, fields());
         if rig.dust().is_some() {
-            spawn_mesh(&mut commands, (&mut meshes, &mut materials), DVec2::splat(-FIELD), silt());
+            spawn_mesh(
+                &mut commands,
+                (&mut meshes, &mut materials),
+                DVec2::splat(-FIELD),
+                field(rig.lane == Lane::Snow),
+            );
         }
     }
     if lab.rig.followed().is_some() {
@@ -66,11 +71,11 @@ pub(crate) fn lay(
     }
 }
 
-/// The dry field the helicopter settles over, of silt.
-fn silt() -> (Vec<[f32; 3]>, Vec<u32>, Vec<[f32; 4]>) {
+/// The dry field the helicopter settles over, of silt, or the one under snow.
+fn field(snowed: bool) -> (Vec<[f32; 3]>, Vec<u32>, Vec<[f32; 4]>) {
     let wide = f32_of(2.0 * FIELD);
     let at = [[0.0, 0.0], [0.0, wide], [wide, wide], [wide, 0.0]].map(|[x, z]| [x, HIGH, z]);
-    (at.to_vec(), vec![0, 1, 2, 0, 2, 3], vec![[0.62, 0.53, 0.4, 1.0]; 4])
+    (at.to_vec(), vec![0, 1, 2, 0, 2, 3], vec![if snowed { [0.9, 0.92, 0.95, 1.0] } else { [0.62, 0.53, 0.4, 1.0] }; 4])
 }
 
 /// The country round the helicopter's strip as its pilot sees it from 150 m, by which it is seen to fly on and to sink: fields a

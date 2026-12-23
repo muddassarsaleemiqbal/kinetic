@@ -1,14 +1,16 @@
-//! The field of dry, loose silt the light helicopter settles over, and the dust its wash raises off it (`kn_couple_dust`).
+//! Snow lying loose and open water ([`Skimmed`]), and the field of dry, loose silt the light helicopter settles over, and the dust its wash raises off it (`kn_couple_dust`).
 
 use kn_atmo::wake::DownwashEmitter;
-use kn_couple_dust::{Blows, Dust};
-use kn_dust::Cloud;
+use kn_couple_air_water::Wash;
+use kn_couple_dust::{Blows, Dust, Skim};
+use kn_dust::{Cloud, Skin};
 use kn_math::DVec3;
 use kn_terrain_soil::SoilKind;
 use kn_terrain_world::{CellPos, MacroMap, PATCH_CELLS, PatchKey, Strata, World as Ground};
-use kn_units::{MetersPerSecond, Seconds};
+use kn_units::{Kelvin, KilogramsPerCubicMeter, Meters, MetersPerSecond, Seconds};
+use kn_weather_surface::drift;
 
-use super::LightHelicopter;
+use super::{GRAVITY, LightHelicopter};
 
 /// The field, 48 m square: patches of 4 m either side of the middle.
 const PATCHES: i64 = 6;
@@ -20,6 +22,56 @@ const METRE: i64 = 25_000;
 const EYES: f64 = 0.3;
 /// A picture's time, s.
 const FRAME: Seconds = Seconds::new(1.0 / 60.0);
+
+/// The snow and the water stand this high over the ground that the helicopter's world has, m.
+const LEVEL: f64 = 0.06;
+/// The air over the snow, K, and salt water, kg/m³.
+const COLD: f64 = 263.15;
+const SEA: f64 = 1_025.0;
+
+/// Loose snow or open water under the helicopter, and what its wash tears off.
+pub(super) struct Skimmed {
+    skim: Skim,
+    wet: bool,
+}
+
+impl Skimmed {
+    pub(super) fn new(wet: bool) -> Self {
+        let starts = drift::friction(drift::threshold(Kelvin::new(COLD).unwrap_or(Kelvin::STANDARD_AMBIENT)));
+        let skin = if wet { Skin::Water } else { Skin::Powder(starts) };
+        Self { skim: Skim::new(skin, Meters::new(LEVEL)), wet }
+    }
+
+    /// A picture's time under `craft`.
+    pub(super) fn frame(&mut self, craft: &LightHelicopter) {
+        let (rotors, medium) = craft.blowing();
+        let rotors: Vec<DownwashEmitter> = rotors.collect();
+        let blows =
+            Blows { wind: medium.wind, density: medium.density, rain: MetersPerSecond::new(0.0), rotors: &rotors };
+        self.skim.step(&blows, FRAME);
+    }
+
+    pub(super) const fn cloud(&self) -> &Cloud {
+        self.skim.cloud()
+    }
+
+    /// The water's height under `craft` at `(x, z)`, m, pressed down by its wash; none over snow.
+    pub(super) fn water(&self, craft: &LightHelicopter, (x, z): (f64, f64)) -> Option<f64> {
+        let mut wash = Wash::default();
+        wash.read(&craft.world, [(&craft.main, craft.blowing().1)]);
+        let weights = (craft.blowing().1.density, KilogramsPerCubicMeter::new(SEA));
+        let level = Meters::new(LEVEL);
+        let down = wash.dimple(DVec3::new(x, LEVEL, z), level, weights, GRAVITY);
+        self.wet.then(|| LEVEL - down.value())
+    }
+
+    /// How much of the light from the surface `off` metres ahead of the fuselage at `at` reaches its pilot's eyes, and what hangs in the air there, g/m³.
+    pub(super) fn hides(&self, at: DVec3, off: f64) -> [f64; 2] {
+        let eyes = at + DVec3::Y * EYES;
+        let ahead = DVec3::new(at.x + off, LEVEL, at.z);
+        [self.skim.lets_through(ahead, eyes), 1e3 * self.skim.at(eyes).value()]
+    }
+}
 
 /// The field and the dust over it.
 pub(super) struct DryField {

@@ -150,6 +150,7 @@ mod tests {
             kind: if mm_an_hour > 0.0 { PrecipKind::Rain } else { PrecipKind::None },
             visibility: Meters::new(5_000.0),
             energy: JoulesPerKilogram::new(0.0),
+            ..Sample::default()
         }
     }
 

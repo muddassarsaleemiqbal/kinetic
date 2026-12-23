@@ -5,16 +5,13 @@
 
 use kn_units::{KilogramsPerSquareMeter, Lux, Meters, Radians, Seconds, WattsPerSquareMeter};
 use kn_weather_radiation::air::{air_mass, extraterrestrial};
-use kn_weather_radiation::clear::clear_sky;
+use kn_weather_radiation::clear::{clear_sky, haze_of, linke};
 use kn_weather_radiation::cloud::through;
 use kn_weather_radiation::moist::vapour;
 use kn_weather_radiation::sky::{clear_emissivity, cloud_share, emissivity, longwave};
 use kn_weather_radiation::{CloudLayer, Irradiance, Moon, Place, Sun};
 use kn_weather_synoptic::climate::DAY;
 use kn_weather_synoptic::{Calendar, Sample};
-
-/// The Linke turbidity of a clean temperate air (Ineichen & Perez 2002 give 2 to 4 for such air).
-const LINKE: f64 = 3.0;
 
 /// A deck's water path when it covers the whole sky, kg/m²: the middle of each deck's range in
 /// `weather-synoptic.md` §3.2 (low 50 to 800, middle 30 to 350, high 5 to 60 g/m²).
@@ -66,7 +63,10 @@ pub fn light(
     let moon = Moon::at(time, &place);
     let layers = decks(weather);
     let mass = air_mass(sun.zenith, weather.pressure);
-    let clear = clear_sky(sun.zenith, mass, height, LINKE, extraterrestrial(sun.day_of_year()));
+    // Damp summer air is hazy, dry winter air clear (`weather-radiation.md` §2.2).
+    let haze = haze_of(calendar.season(time));
+    let hazy = linke(weather.pressure, weather.temperature, weather.humidity, haze);
+    let clear = clear_sky(sun.zenith, mass, height, hazy, extraterrestrial(sun.day_of_year()));
     let sunlight = through(clear, sun.zenith, &layers);
     let unit = Irradiance {
         global: WattsPerSquareMeter::new(1.0),

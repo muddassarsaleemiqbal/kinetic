@@ -13,6 +13,8 @@ const REACH: f64 = 8.0;
 const DECAY: f64 = 3.5;
 /// How high the shelter reaches, in wall heights.
 const TOP: f64 = 1.3;
+/// The eddies between two streams, over the difference in their speed.
+const EDDIES: f64 = 0.17;
 
 /// The windbreak factor `x_lee` downwind of a wall `height` high, at `z_agl`, for a wall passing `eta` of the wind.
 #[must_use]
@@ -23,6 +25,15 @@ pub fn windbreak(x_lee: Meters, z_agl: Meters, height: Meters, eta: f64) -> f64 
     }
     let depth = kn_math::det::max(0.0, 1.0 - kn_math::det::max(z_agl.value(), 0.0) / (TOP * h));
     1.0 - (1.0 - kn_math::det::clamp(eta, 0.0, 1.0)) * kn_math::det::exp(-x / (DECAY * h)) * depth
+}
+
+/// How much rougher the air is `x_lee` downwind of a wall `height` high, at `z_agl`: what its wake adds to the wind's own gusts, as the standard deviation of each of their parts over the wind that comes at the
+/// wall. A wake's edge, fast air sliding over slow, rolls up into eddies of 0.17 of the difference in speed (a plane mixing layer's), and they fill the wake and half as high again.
+#[must_use]
+pub fn windbreak_gusts(x_lee: Meters, z_agl: Meters, height: Meters, eta: f64) -> f64 {
+    let lost = 1.0 - windbreak(x_lee, Meters::ZERO, height, eta);
+    let up = kn_math::det::max(z_agl.value(), 0.0) / (TOP * height.value().max(1e-9));
+    EDDIES * lost * kn_math::det::clamp(3.0 - 2.0 * up, 0.0, 1.0)
 }
 
 /// A building, wall or hedge standing on the ground: a box turned `yaw` about the vertical (§3.3).
@@ -48,26 +59,44 @@ impl ShelterBox {
     /// The shelter factor at `point` (height `z_agl` above its ground) in a wind blowing along `wind` (horizontal).
     #[must_use]
     pub fn factor(&self, point: DVec3, z_agl: Meters, wind: DVec3) -> f64 {
+        self.over(point, wind, |lee| lee.map_or(1.0, |x| windbreak(x, z_agl, self.height, self.eta)))
+    }
+
+    /// How much rougher the air is at `point` for it ([`windbreak_gusts`]).
+    #[must_use]
+    pub fn gusts(&self, point: DVec3, z_agl: Meters, wind: DVec3) -> f64 {
+        let lee = self.over(point, wind, |lee| lee.map_or(-1.0, Meters::value));
+        // Inside it there is no wake.
+        if self.holds(point) { 0.0 } else { windbreak_gusts(Meters::new(lee), z_agl, self.height, self.eta) }
+    }
+
+    /// Whether `point` is inside it.
+    fn holds(&self, point: DVec3) -> bool {
+        let (s, c) = kn_math::det::sin_cos(self.yaw);
+        let d = point - self.base;
+        let (lx, lz) = (d.x * c + d.z * s, d.z * c - d.x * s);
+        lx.abs() <= self.half_length.value() && lz.abs() <= self.half_width.value() && d.y <= self.height.value()
+    }
+
+    /// What `of` makes of how far downwind of it `point` is, `None` where it is not behind it; the share of it that is open for a point inside.
+    fn over(&self, point: DVec3, wind: DVec3, of: impl Fn(Option<Meters>) -> f64) -> f64 {
         let speed = kn_math::det::hypot(wind.x, wind.z);
         let (s, c) = kn_math::det::sin_cos(self.yaw);
         let (ax, az) = (DVec3::new(c, 0.0, s), DVec3::new(-s, 0.0, c));
         let d = point - self.base;
-        let (lx, lz) = (d.dot(ax), d.dot(az));
-        let (hl, hw, h) = (self.half_length.value(), self.half_width.value(), self.height.value());
-        if lx.abs() <= hl && lz.abs() <= hw && d.y <= h {
+        let (hl, hw) = (self.half_length.value(), self.half_width.value());
+        if self.holds(point) {
             return kn_math::det::clamp(self.open, 0.0, 1.0);
         }
         if speed <= 0.0 {
-            return 1.0;
+            return of(None);
         }
         let (along, across) =
             (DVec3::new(wind.x / speed, 0.0, wind.z / speed), DVec3::new(-wind.z / speed, 0.0, wind.x / speed));
         // The footprint's reach along and across the wind: the corners' projections.
         let reach = |dir: DVec3| hl * ax.dot(dir).abs() + hw * az.dot(dir).abs();
-        if d.dot(across).abs() > reach(across) {
-            return 1.0;
-        }
-        windbreak(Meters::new(d.dot(along) - reach(along)), z_agl, self.height, self.eta)
+        let behind = d.dot(across).abs() <= reach(across);
+        of(behind.then(|| Meters::new(d.dot(along) - reach(along))))
     }
 }
 
@@ -75,4 +104,10 @@ impl ShelterBox {
 #[must_use]
 pub fn shelter(boxes: &[ShelterBox], point: DVec3, z_agl: Meters, wind: DVec3) -> f64 {
     boxes.iter().fold(1.0, |s, b| kn_math::det::min(s, b.factor(point, z_agl, wind)))
+}
+
+/// How much rougher the air is at `point` for every box: the roughest one's.
+#[must_use]
+pub fn churned(boxes: &[ShelterBox], point: DVec3, z_agl: Meters, wind: DVec3) -> f64 {
+    boxes.iter().fold(0.0, |s, b| kn_math::det::max(s, b.gusts(point, z_agl, wind)))
 }

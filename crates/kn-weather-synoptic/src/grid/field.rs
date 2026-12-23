@@ -185,6 +185,8 @@ impl Grid {
             for value in [cell.cloud[0], cell.cloud[1], cell.cloud[2], cell.visibility.value(), cell.energy.value()] {
                 hash.add(value.to_bits());
             }
+            hash.add(cell.pooled.0.value().to_bits());
+            hash.add(cell.pooled.1.value().to_bits());
         }
         hash.0
     }
@@ -204,6 +206,7 @@ impl Default for Sample {
             kind: crate::PrecipKind::None,
             visibility: Meters::new(0.0),
             energy: kn_units::JoulesPerKilogram::new(0.0),
+            pooled: (DeltaKelvin::ZERO, Meters::ZERO),
         }
     }
 }
@@ -236,5 +239,9 @@ fn blend(a: Sample, b: Sample, share: f64) -> Sample {
         kind: if share < 0.5 { a.kind } else { b.kind },
         visibility: Meters::new(mix(a.visibility.value(), b.visibility.value())),
         energy: kn_units::JoulesPerKilogram::new(mix(a.energy.value(), b.energy.value())),
+        pooled: (
+            DeltaKelvin::new(mix(a.pooled.0.value(), b.pooled.0.value())),
+            Meters::new(mix(a.pooled.1.value(), b.pooled.1.value())),
+        ),
     }
 }

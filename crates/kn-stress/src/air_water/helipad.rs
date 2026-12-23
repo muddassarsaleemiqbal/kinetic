@@ -19,7 +19,7 @@ use kn_units::{Kilograms, Radians};
 
 use super::boat::GRAVITY;
 use super::fleet::{PER_FRAME, STEPS};
-use field::DryField;
+use field::{DryField, Skimmed};
 
 use super::light::{Heats, LightHelicopter, Phase, Reading, SPEED, airframe};
 use super::seen::{Sweep, along, tips, whole};
@@ -44,6 +44,10 @@ pub enum Lane {
     Deck,
     /// Hovering over a field of dry, loose silt, whose dust its wash raises.
     Dusty,
+    /// Hovering over loose snow, which its wash blows up.
+    Snow,
+    /// Hovering over open water, which its wash tears spray off.
+    Spray,
     /// Hovering with one blade out of track and too heavy.
     Uneven,
 }
@@ -60,7 +64,9 @@ impl Lane {
             Self::Post => Self::Icing,
             Self::Icing => Self::Deck,
             Self::Deck => Self::Dusty,
-            Self::Dusty => Self::Uneven,
+            Self::Dusty => Self::Snow,
+            Self::Snow => Self::Spray,
+            Self::Spray => Self::Uneven,
             Self::Uneven => Self::Hover,
         }
     }
@@ -92,6 +98,7 @@ pub struct Helipad {
     /// Where each rotor's first blade pointed a step before now ([`tips`]).
     swept: [Option<DVec3>; 2],
     field: Option<DryField>,
+    skimmed: Option<Skimmed>,
     shake: Shake,
 }
 
@@ -168,11 +175,12 @@ impl Helipad {
             Lane::EngineOut | Lane::PushOver | Lane::Icing => LightHelicopter::new(150.0, SPEED),
             Lane::Post => LightHelicopter::new(POST.1.0, 0.0),
             Lane::Deck => LightHelicopter::over_deck(DECK.0),
-            Lane::Dusty => LightHelicopter::new(DUSTY[1], 0.0),
+            Lane::Dusty | Lane::Snow | Lane::Spray => LightHelicopter::new(DUSTY[1], 0.0),
             Lane::Uneven => LightHelicopter::new(HOVERS[1], 0.0),
         };
         let field = matches!(lane, Lane::Dusty).then(DryField::new);
-        let mut out = Self { lane, craft, acted: false, swept: [None; 2], field, shake: Shake::default() };
+        let skimmed = matches!(lane, Lane::Snow | Lane::Spray).then(|| Skimmed::new(lane == Lane::Spray));
+        let mut out = Self { lane, craft, acted: false, swept: [None; 2], field, skimmed, shake: Shake::default() };
         match (lane, &mut out.craft) {
             (Lane::Descent, Some(craft)) => craft.pilot.sink(SINK.0),
             (Lane::Post, Some(craft)) => {
@@ -180,7 +188,7 @@ impl Helipad {
             }
             (Lane::Icing, Some(craft)) => craft.enter_cloud(),
             (Lane::Uneven, Some(craft)) => craft.main.state.set_blade(&craft.main.rotor, 0, APART),
-            (Lane::Dusty, Some(craft)) => craft.pilot.hold(DUSTY[0], 0.0),
+            (Lane::Dusty | Lane::Snow | Lane::Spray, Some(craft)) => craft.pilot.hold(DUSTY[0], 0.0),
             _ => {}
         }
         out
@@ -199,7 +207,9 @@ impl Helipad {
         self.acted = !self.acted;
         match self.lane {
             Lane::Hover => craft.pilot.hold(if self.acted { HOVERS[1] } else { HOVERS[0] }, 0.0),
-            Lane::Dusty => craft.pilot.hold(if self.acted { DUSTY[1] } else { DUSTY[0] }, 0.0),
+            Lane::Dusty | Lane::Snow | Lane::Spray => {
+                craft.pilot.hold(if self.acted { DUSTY[1] } else { DUSTY[0] }, 0.0)
+            }
             Lane::Descent if self.acted => {
                 let height = craft.reading().map_or(0.0, |r| r.height);
                 craft.pilot.hold(height, SINK.1);
@@ -243,6 +253,9 @@ impl Helipad {
         if let Some(field) = &mut self.field {
             field.frame(craft);
         }
+        if let Some(skimmed) = &mut self.skimmed {
+            skimmed.frame(craft);
+        }
     }
 
     /// What the readouts show.
@@ -274,17 +287,18 @@ impl Helipad {
         })
     }
 
-    /// The dust in the air over the dry field.
+    /// The dust in the air over the dry field, or the snow or spray over those.
     #[must_use]
     pub fn dust(&self) -> Option<&Cloud> {
-        self.field.as_ref().map(DryField::cloud)
+        self.field.as_ref().map(DryField::cloud).or_else(|| self.skimmed.as_ref().map(Skimmed::cloud))
     }
 
     /// How much of the light from the ground `off` metres ahead reaches the pilot's eyes, and the dust they breathe, g/m³, over
     /// the dry field.
     #[must_use]
     pub fn browned(&self, off: f64) -> Option<[f64; 2]> {
-        self.field.as_ref()?.browned(self.place()?, off)
+        let at = self.place()?;
+        self.field.as_ref().and_then(|f| f.browned(at, off)).or_else(|| self.skimmed.as_ref().map(|s| s.hides(at, off)))
     }
 
     /// Where the helicopter is, for the camera to follow.
@@ -297,7 +311,9 @@ impl Helipad {
     /// The sea's height at `(x, z)`, m, where there is one under it.
     #[must_use]
     pub fn sea(&self, x: f64, z: f64) -> Option<f64> {
-        Some(self.craft.as_ref()?.deck.as_ref()?.sea(DVec3::new(x, 0.0, z)))
+        let craft = self.craft.as_ref()?;
+        let deck = craft.deck.as_ref().map(|d| d.sea(DVec3::new(x, 0.0, z)));
+        deck.or_else(|| self.skimmed.as_ref()?.water(craft, (x, z)))
     }
 
     /// The ice on the blades' leading edges, as boxes (size, m, and place), ten times as thick as it is.
@@ -382,6 +398,25 @@ mod tests {
         let height = pad.instruments().map_or(0.0, |i| i.reading.height);
         println!("at {height:.2} m sees {:.2} breathes {:.3} g/m³", low[0], low[1]);
         assert!(low[0] < 0.8 && low[1] > 0.001, "{low:?} at {height}");
+    }
+
+    /// The same over loose snow at −10 °C and over open water: it hides the ground in the snow it blows up, wholly within ten seconds, and the water in its spray only in part; and the water under it
+    /// is pressed down by its wash's `½ ρ v² / ρ_w g`, some millimetres.
+    #[test]
+    fn it_hovers_in_blown_snow_and_in_spray() {
+        let [snow, spray] = [Lane::Snow, Lane::Spray].map(|lane| {
+            let mut pad = Helipad::new(lane);
+            (0..900).for_each(|_| pad.frame());
+            println!("{lane:?} {:?} {:?}", pad.browned(30.0), pad.dust().map(|d| d.hangs()));
+            (pad.browned(30.0).unwrap(), pad)
+        });
+        assert!(snow.0[0] < 0.05 && (0.05..0.98).contains(&spray.0[0]), "{:?} {:?}", snow.0, spray.0);
+        let at = spray.1.place().unwrap();
+        let level = |off: f64| spray.1.sea(at.x + off, at.z).unwrap();
+        let down = (0..8).map(|k| 0.06 - level(0.5 * f64::from(k))).fold(0.0, f64::max);
+        println!("dimple {down} m");
+        assert!((5e-4..1e-2).contains(&down) && (level(60.0) - 0.06).abs() < 1e-9, "{down}");
+        assert!(snow.1.sea(0.0, 0.0).is_none());
     }
 
     /// With its blades alike the hovering cabin is still to within a fiftieth of gravity; one of them two thirds of a degree out of track and

@@ -63,7 +63,11 @@ fn the_mouth_reads_iso_2533_at_sea_level_at_altitude_and_on_a_cold_day() {
     }
     // −18 °C at sea level: the weather's offset of −33 K, the pressure the standard QNH; the troposphere's lapse then
     // runs from 255.15 K to the standard tropopause (`kn-atmo`, §1.2), 0.0035 K/m.
-    let cold = SurfaceWeather { pressure_offset: Pascals::ZERO, temperature_offset: DeltaKelvin::new(-33.0) };
+    let cold = SurfaceWeather {
+        pressure_offset: Pascals::ZERO,
+        temperature_offset: DeltaKelvin::new(-33.0),
+        ..SurfaceWeather::STANDARD
+    };
     let a =
         intake_air(&calm(cold, 0.6), &IntakeMouth::still(DVec3::new(0.0, 1.5, 0.0), up, Meters::ZERO), Seconds::ZERO);
     println!(

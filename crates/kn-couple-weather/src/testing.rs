@@ -17,6 +17,7 @@ pub(crate) fn sample(celsius: f64, kind: PrecipKind, mm_per_hour: f64) -> Sample
         kind,
         visibility: Meters::new(5000.0),
         energy: JoulesPerKilogram::new(0.0),
+        pooled: (kn_units::DeltaKelvin::ZERO, Meters::ZERO),
     }
 }
 

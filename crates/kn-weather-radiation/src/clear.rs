@@ -1,7 +1,9 @@
 //! Clear-sky sunlight (`weather-radiation.md` §2.2): Ineichen & Perez (2002), *Solar Energy* 73(3), 151–157.
 
 use kn_math::det;
-use kn_units::{Meters, Radians, WattsPerSquareMeter};
+use kn_units::{Kelvin, Meters, Pascals, Radians, WattsPerSquareMeter};
+
+use crate::moist::vapour;
 
 /// Sunlight at a point: global on the horizontal, direct on a surface facing the sun, and diffuse from the sky on the
 /// horizontal.
@@ -13,6 +15,28 @@ pub struct Irradiance {
     pub direct: WattsPerSquareMeter,
     /// Diffuse horizontal irradiance.
     pub diffuse: WattsPerSquareMeter,
+}
+
+/// The Linke turbidity of clear air at `pressure`, `temperature` and `humidity` (0 to 1), whose haze takes `haze` of green light on its way straight down (the optical depth of its
+/// aerosol at 550 nm): Ineichen, "Conversion function between the Linke turbidity and the atmospheric water vapor and aerosol content", *Solar Energy* 82, 2008. The water in the
+/// whole column goes by that at the ground (Gueymard, *Solar Energy* 53, 1994).
+#[must_use]
+pub fn linke(pressure: Pascals, temperature: Kelvin, humidity: f64, haze: f64) -> f64 {
+    let t = temperature.value().max(150.0) / 273.15;
+    // Gueymard's: how high the water would stand were it all as at the ground, km, and its density there, g/m³.
+    let high = 0.497_6 + 1.526_5 * t + det::exp(13.689_7 * t - 14.918_8 * t * t * t);
+    let dense = vapour(temperature, humidity).value() / (461.5 * temperature.value().max(150.0)) * 1e3;
+    // In cm of water.
+    let water = (0.1 * high * dense).max(0.2);
+    let p = 101_325.0 / pressure.value().max(1e4);
+    3.91 * det::exp(0.689 * p) * haze.max(0.0) + 0.376 * det::ln(water) + 2.0 + 0.54 * p - 0.5 * p * p
+        + 0.16 * p * p * p
+}
+
+/// The haze over temperate farmland (the aerosol's optical depth at 550 nm) at `season`, from −1 in midwinter to 1 in midsummer: 0.08 to 0.2 (estimates, for what Europe's sun photometers give).
+#[must_use]
+pub fn haze_of(season: f64) -> f64 {
+    0.14 + 0.06 * season.clamp(-1.0, 1.0)
 }
 
 /// The clear-sky sunlight at zenith angle `zenith` through air mass `air_mass` (pressure-corrected), at `elevation`

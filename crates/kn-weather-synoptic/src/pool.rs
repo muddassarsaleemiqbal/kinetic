@@ -36,6 +36,8 @@ pub struct Pool {
     pub wind: f64,
     /// How whole the pool is, 0 to 1.
     pub whole: f64,
+    /// How deep it is.
+    pub deep: Meters,
 }
 
 /// A straight step from 0 at `from` to 1 at `to`.
@@ -55,6 +57,7 @@ pub fn pool(sunk: Meters, hour: f64, cover: f64, wind: f64) -> Pool {
         colder: DeltaKelvin::new(-(RISES - DRY_LAPSE + LAPSE) * deep * whole),
         wind: 1.0 - (1.0 - LEFT) * whole * (deep / SHUTS).min(1.0),
         whole: if deep > 0.0 { whole } else { 0.0 },
+        deep: Meters::new(deep),
     }
 }
 

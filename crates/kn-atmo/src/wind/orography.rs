@@ -7,11 +7,11 @@
 //!   `S = 1 + 2 min(Φ, 0.45) e^(−3 z / L)`.
 //! - **Slope updraft** (§3.3): `v_y = |v_h| clamp(φ, ±0.6) e^(−z / 150 m)`, the wind following the ground's slope.
 //! - **Lee shelter** behind a rise upwind of the point: the windbreak law of [`windbreak`](super::windbreak) with the
-//!   rise as the wall and `η` = 0.25, the floor §3.3 gives.
+//!   rise as the wall and `η` = 0.25, the floor §3.3 gives; and the air is as much rougher there as in a wall's wake ([`Orography::churns`]).
 
 use kn_units::Meters;
 
-use super::shelter::windbreak;
+use super::shelter::{windbreak, windbreak_gusts};
 
 /// Taylor and Lee's speedup coefficient for a two-dimensional ridge.
 const RIDGE_B: f64 = 2.0;
@@ -50,6 +50,15 @@ impl Orography {
     #[must_use]
     pub fn factor(&self, z_agl: Meters) -> f64 {
         crest_speedup(z_agl, self.hill, self.half_length) * lee_shelter(self.lee_rise, self.lee_distance, z_agl)
+    }
+
+    /// What the lee of the ground upwind adds to the wind's gusts at `z_agl`, over the wind that comes at it ([`windbreak_gusts`]).
+    #[must_use]
+    pub fn churns(&self, z_agl: Meters) -> f64 {
+        if self.lee_rise.value() <= 0.0 {
+            return 0.0;
+        }
+        windbreak_gusts(self.lee_distance, z_agl, self.lee_rise, LEE_FLOOR)
     }
 }
 

@@ -14,11 +14,51 @@ const ACROSS: f64 = 0.08;
 const UP: f64 = 0.06;
 /// How fast it spreads where no wind blows, m/s.
 const STILL: f64 = 0.1;
-/// The dust's middling grain, m, and a mineral's density, kg/m³: under 30 µm, half of it over 12.
-const GRAIN: f64 = 12e-6;
-const MINERAL: f64 = 2_650.0;
-/// The speed a grain of it falls at, m/s: Stokes' `ρ g d² / 18 μ`.
-pub const FALLS: MetersPerSecond = MetersPerSecond::new(0.0115);
+
+/// What a cloud is made of.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Grain {
+    /// How wide a middling one is.
+    pub wide: Meters,
+    /// Its own density.
+    pub density: KilogramsPerCubicMeter,
+    /// How fast it falls through still air.
+    pub falls: MetersPerSecond,
+}
+
+impl Grain {
+    /// Mineral dust: under 30 µm, half of it over 12, which falls as Stokes has it, `ρ g d² / 18 μ`.
+    pub const DUST: Self = Self {
+        wide: Meters::new(12e-6),
+        density: KilogramsPerCubicMeter::new(2_650.0),
+        falls: MetersPerSecond::new(0.0115),
+    };
+    /// Powder snow blown off the ground: broken crystals of 100 µm (Pomeroy & Male, *Journal of Glaciology* 34(116), 1988, have 200 at the ground and 80 at 2 m), at a drag for spheres' 0.25 m/s.
+    pub const POWDER: Self = Self {
+        wide: Meters::new(100e-6),
+        density: KilogramsPerCubicMeter::new(917.0),
+        falls: MetersPerSecond::new(0.25),
+    };
+    /// Spray torn off water: drops of 150 µm, at a drag for spheres' 0.5 m/s (an estimate of what hangs, not of what falls straight back).
+    pub const SPRAY: Self = Self {
+        wide: Meters::new(150e-6),
+        density: KilogramsPerCubicMeter::new(1_000.0),
+        falls: MetersPerSecond::new(0.5),
+    };
+
+    /// How much of the light a metre of air with `hangs` of it hides: grains far wider than light is long hide twice their shadows, `3 C / (ρ d)`.
+    #[must_use]
+    pub fn veil(&self, hangs: KilogramsPerCubicMeter) -> PerMeter {
+        PerMeter::new(3.0 * hangs.value() / (self.density.value() * self.wide.value()))
+    }
+}
+
+impl Default for Grain {
+    fn default() -> Self {
+        Self::DUST
+    }
+}
+
 /// The share of the grains in a raindrop's way it catches, and a middling drop's width, m.
 const CATCHES: f64 = 0.5;
 const DROP: f64 = 1.5e-3;
@@ -46,9 +86,22 @@ pub struct Puff {
 pub struct Cloud {
     puffs: Vec<Puff>,
     fallen: f64,
+    grain: Grain,
 }
 
 impl Cloud {
+    /// An empty one of `grain`.
+    #[must_use]
+    pub const fn of(grain: Grain) -> Self {
+        Self { puffs: Vec::new(), fallen: 0.0, grain }
+    }
+
+    /// What it is made of.
+    #[must_use]
+    pub const fn grain(&self) -> &Grain {
+        &self.grain
+    }
+
     /// Its puffs, oldest first.
     #[must_use]
     pub fn puffs(&self) -> &[Puff] {
@@ -103,6 +156,7 @@ impl Cloud {
     /// `dt` passes: each puff goes with the air at its middle, `wind`, over the ground at the height `ground` has there.
     pub fn step(&mut self, dt: Seconds, wind: impl Fn(DVec3) -> DVec3, ground: impl Fn(DVec3) -> Meters) {
         let dt = dt.value();
+        let falls = self.grain.falls.value();
         for p in &mut self.puffs {
             let air = wind(p.at);
             let floor = ground(p.at).value();
@@ -110,7 +164,7 @@ impl Cloud {
             let [side, high] = p.wide.map(Meters::value);
             p.goes = air;
             p.at += air * dt;
-            p.at.y = (p.at.y - FALLS.value() * dt).max(floor);
+            p.at.y = (p.at.y - falls * dt).max(floor);
             p.wide = [
                 Meters::new(side + (ACROSS * blows).max(STILL) * dt),
                 Meters::new(high + (UP * blows).max(0.5 * STILL) * dt),
@@ -118,7 +172,7 @@ impl Cloud {
             // What lies on the ground, twice the Gaussian's there for its mirror, comes down as fast as its grains fall.
             let up = (p.at.y - floor) / high.max(1e-3);
             let lies = 2.0 * det::exp(-0.5 * up * up) / (det::sqrt(core::f64::consts::TAU) * high.max(1e-3));
-            let kept = det::exp(-FALLS.value() * lies * dt);
+            let kept = det::exp(-falls * lies * dt);
             self.fallen += p.mass.value() * (1.0 - kept);
             p.mass = Kilograms::new(p.mass.value() * kept);
         }
@@ -149,16 +203,15 @@ impl Cloud {
     /// How much of the light from `from` comes through to `to`: 1 in clear air, 0 behind a wall of dust.
     #[must_use]
     pub fn lets_through(&self, from: DVec3, to: DVec3) -> f64 {
-        let hides = veil(KilogramsPerCubicMeter::new(1.0)).value();
+        let hides = self.grain.veil(KilogramsPerCubicMeter::new(1.0)).value();
         det::exp(-hides * self.puffs.iter().map(|p| p.along(from, to)).sum::<f64>())
     }
 }
 
-/// How much of the light a metre of air with `dust` hanging in it hides: grains far wider than light is long hide twice their
-/// shadows, `3 C / (ρ d)`. A thing is lost to sight where a fiftieth of its light is left (Koschmieder).
+/// How much of the light a metre of air with `dust` hanging in it hides ([`Grain::veil`]). A thing is lost to sight where a fiftieth of its light is left (Koschmieder).
 #[must_use]
 pub fn veil(dust: KilogramsPerCubicMeter) -> PerMeter {
-    PerMeter::new(3.0 * dust.value() / (MINERAL * GRAIN))
+    Grain::DUST.veil(dust)
 }
 
 /// How far one sees through `dust`: `ln 50 / σ`.
@@ -168,12 +221,12 @@ pub fn sight(dust: KilogramsPerCubicMeter) -> Meters {
 }
 
 impl Puff {
-    /// How much of the light a metre of its middle hides.
+    /// How much of the light a metre of its middle hides, made of `grain`.
     #[must_use]
-    pub fn veil(&self) -> PerMeter {
+    pub fn veil(&self, grain: &Grain) -> PerMeter {
         let [s, h] = self.wide.map(|w| w.value().max(1e-3));
         let tau = core::f64::consts::TAU;
-        veil(KilogramsPerCubicMeter::new(self.mass.value() / (tau * det::sqrt(tau) * s * s * h)))
+        grain.veil(KilogramsPerCubicMeter::new(self.mass.value() / (tau * det::sqrt(tau) * s * s * h)))
     }
 
     /// Takes `new` in, middle and spread as the two have together.

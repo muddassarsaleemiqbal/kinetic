@@ -11,7 +11,7 @@ use bevy::light::{NotShadowCaster, NotShadowReceiver};
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
-use kn_dust::Cloud;
+use kn_dust::{Cloud, Grain};
 use kn_math::DVec3;
 use kn_units::Meters;
 
@@ -30,6 +30,8 @@ const TEXELS: u32 = 64;
 const FAINT: f64 = 0.002;
 /// Dry dust in daylight, sRGB.
 pub const DUST: Color = Color::srgb(0.76, 0.67, 0.53);
+/// Blown snow and spray.
+pub const WHITE: Color = Color::srgb(0.93, 0.95, 0.97);
 /// Smoke off grass and wood, sRGB.
 pub const SMOKE: Color = Color::srgb(0.66, 0.65, 0.64);
 
@@ -56,13 +58,13 @@ impl Haze {
     /// The puffs of `clouds`, in place of what was there.
     pub fn show<'a>(&mut self, clouds: impl IntoIterator<Item = &'a Cloud>) {
         self.0.clear();
-        let puffs = clouds.into_iter().flat_map(Cloud::puffs);
-        self.0.extend(puffs.map(|p| Wisp {
+        let puffs = clouds.into_iter().flat_map(|c| c.puffs().iter().map(move |p| (p, c.grain())));
+        self.0.extend(puffs.map(|(p, grain)| Wisp {
             at: p.at,
             goes: p.goes,
             wide: p.wide.map(Meters::value),
-            hides: p.veil().value(),
-            paint: DUST,
+            hides: p.veil(grain).value(),
+            paint: if *grain == Grain::DUST { DUST } else { WHITE },
         }));
     }
 }

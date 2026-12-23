@@ -73,6 +73,8 @@ pub struct Sample {
     pub visibility: Meters,
     /// The convective available potential energy, a proxy.
     pub energy: JoulesPerKilogram,
+    /// The cold air that lies in its valley: how much colder it is at the floor than the open land's, which `temperature` has in it, and how deep.
+    pub pooled: (DeltaKelvin, Meters),
 }
 
 /// The fronts of every low at a place, each weight the strongest of any low's, and how much high there is (0 to 1).
@@ -178,6 +180,7 @@ pub fn sample(
         kind,
         visibility,
         energy: JoulesPerKilogram::new(energy),
+        pooled: (pool.colder, pool.deep),
     }
 }
 

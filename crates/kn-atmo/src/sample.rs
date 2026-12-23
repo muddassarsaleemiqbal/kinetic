@@ -11,7 +11,7 @@ use kn_units::{
 
 use crate::turbulence::{Drifting, scales, turbulence};
 use crate::wake::{DownwashEmitter, VortexSegment};
-use crate::wind::{Downburst, GustPacket, Orography, ShelterBox, height_factor, mean_wind, shelter};
+use crate::wind::{Downburst, GustPacket, Orography, ShelterBox, churned, height_factor, mean_wind, shelter};
 use crate::{SurfaceWeather, dynamic_viscosity, moist_air, speed_of_sound, standard};
 
 /// MIL-F-8785C's reference height for the turbulence intensities' wind `W₂₀`, 20 ft, m.
@@ -162,7 +162,13 @@ fn wind(air: &Air<'_>, q: &AtmoQuery, now: Seconds) -> (DVec3, [RadiansPerSecond
     if let Some(field) = &air.field {
         let w20 =
             kn_math::det::hypot(air.wind10.x, air.wind10.z) * height_factor(Meters::new(W20_HEIGHT), air.roughness);
-        let s = scales(z_agl, MetersPerSecond::new(w20), air.high_sigma);
+        let mut s = scales(z_agl, MetersPerSecond::new(w20), air.high_sigma);
+        // The eddies in a lee are their own, so their spread adds to the wind's as squares do.
+        let churns = kn_math::det::max(q.orography.churns(z_agl), churned(air.shelters, p, z_agl, air.wind10));
+        if churns > 0.0 {
+            let lee = churns * kn_math::det::hypot(air.wind10.x, air.wind10.z) * height_factor(z_agl, air.roughness);
+            s.sigma = s.sigma.map(|sigma| MetersPerSecond::new(kn_math::det::hypot(sigma.value(), lee)));
+        }
         let gust = |at: DVec3| turbulence(field, at, &s);
         v += gust(p);
         rate = curl(gust, p, q.char_span.value());
