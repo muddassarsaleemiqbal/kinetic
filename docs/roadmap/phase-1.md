@@ -477,7 +477,8 @@ player's side and a new tool, and no core crate, so they can run beside any step
 
 - **Builds:** one way to place, blend, rebuild and remove a drawn mesh, used by every lab; the mesh, pose, coplanar,
   life and culling checks.
-- **Status:** built (`decisions.md` §540); on the cloud machine's software renderer `just flicker` has gone through the
-  flicker and terrain labs, near and far; the other labs' benches are being filmed, and the owner's M4 is to come.
+- **Status:** built (`decisions.md` §540); on the cloud machine's software renderer `just flicker` has gone through every
+  lab's benches and the faults it found are cured (§540, §826, §885, §888) or are #158; a bench built since is filmed by whoever builds
+  it. The owner's M4 is to come.
 - **Implements:** `look-stability.md` §3. **Done when:** a held scene gives identical frames on every lab, near and far,
   on the owner's M4. **Size:** M, **2–4 agent-days**. **Owner can try:** any lab.

@@ -10,8 +10,12 @@ use crate::{Paint, Placed};
 /// A steel wire rope's paint.
 pub const WIRE: Paint = Paint { rgb: [70, 72, 76], metal: false };
 
+/// How far a piece is turned about the line, rad: an eighth of a turn.
+const ON_EDGE: f64 = core::f64::consts::FRAC_PI_4;
+
 /// The pieces of a line `wide` across along `points`: each where it is, and the shape it stretches, one for all of them, so
-/// that a line that pays out changes no mesh. Two points in one place have no piece between them.
+/// that a line that pays out changes no mesh. A piece stands on its edge: a rope runs between plates and over beams, and with a
+/// flat side to them it would lie in one plane with them at some distance, a thin thing being drawn wider from afar. Two points in one place have no piece between them.
 #[must_use]
 pub fn pieces(points: &[DVec3], wide: f64) -> Vec<(Placed, Shape)> {
     let shape = Shape::cuboid(DVec3::new(1.0, wide, wide));
@@ -21,7 +25,8 @@ pub fn pieces(points: &[DVec3], wide: f64) -> Vec<(Placed, Shape)> {
             let long = (b - a).length();
             let along = (b - a).normalize_or_zero();
             (long > 1e-6).then(|| {
-                let at = Placed::at((a + b) * 0.5).turned(DQuat::from_rotation_arc(DVec3::X, along));
+                let at = Placed::at((a + b) * 0.5)
+                    .turned(DQuat::from_rotation_arc(DVec3::X, along) * DQuat::from_rotation_x(ON_EDGE));
                 (at.scaled(Vec3::new(f32_of(long), 1.0, 1.0)), shape)
             })
         })

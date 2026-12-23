@@ -7,9 +7,8 @@
 
 use bevy::prelude::*;
 use kn_couple_terrain::Drainage;
-use kn_math::DVec3;
 use kn_shell::draw::f32_of;
-use kn_shell::land::{Land, Look, Point, Window};
+use kn_shell::land::Point;
 use kn_terrain_soil::TICK;
 use kn_terrain_world::{CELL, CellPos, PATCH_CELLS, PatchKey, World as Ground};
 use kn_units::Meters;
@@ -35,8 +34,6 @@ const DARK: f64 = 0.4;
 const CLEAR: [f32; 3] = [0.36, 0.52, 0.58];
 const DEEP: [f32; 3] = [0.12, 0.26, 0.36];
 const MUD: [f32; 3] = [0.5, 0.37, 0.23];
-/// The number the water goes by among the lab's drawn grounds.
-const NUMBER: usize = 1;
 
 /// The ground and the water at a point: the ground's height and the water's depth, m, and the soil in it, kg/m³.
 #[derive(Clone, Copy, Debug, Default)]
@@ -85,37 +82,34 @@ fn depth(ground: &Ground, cell: CellPos) -> f64 {
     f64::from(nm) * 1e-9
 }
 
-/// Brings the water on `ground` up to date over `window`, with the ground under it.
-pub(crate) fn show(land: &mut Land, ground: &Ground, run: &Drainage, window: Window, look: Look) {
+/// Where water runs on `ground`, and how far from there it is brought up to date with the ground under it.
+pub(crate) fn running(ground: &Ground) -> impl Iterator<Item = ([f64; 2], f64)> {
     // Half a patch's diagonal, and the points beside it.
     let reach = 0.75 * metres(PATCH_CELLS);
-    let near: Vec<([f64; 2], f64)> = ground
-        .patch_keys()
-        .into_iter()
-        .filter(|&key| ground.patch(key).is_some_and(|p| p.puddles().iter().any(|&nm| f64::from(nm) * 1e-9 > RUNS)))
-        .map(|key| {
-            let o = key.origin();
-            ([metres(o.x) + 0.5 * metres(PATCH_CELLS), metres(o.z) + 0.5 * metres(PATCH_CELLS)], reach)
-        })
-        .collect();
+    let runs = |key| ground.patch(key).is_some_and(|p| p.puddles().iter().any(|&nm| f64::from(nm) * 1e-9 > RUNS));
+    ground.patch_keys().into_iter().filter(move |&key| runs(key)).map(move |key| {
+        let o = key.origin();
+        ([metres(o.x) + 0.5 * metres(PATCH_CELLS), metres(o.z) + 0.5 * metres(PATCH_CELLS)], reach)
+    })
+}
+
+/// The water on `ground` at a point's x and z, drawn in quads `q` across, m.
+pub(crate) fn at(ground: &Ground, run: &Drainage, q: f64, [x, z]: [f64; 2]) -> Point {
     let spot = |x: f64, z: f64| Spot::at(ground, run, CellPos::under(Meters::new(x), Meters::new(z)));
-    land.flood(NUMBER, (window, DVec3::ZERO), &near, look, |x, z| {
-        let here = spot(x, z);
-        if here.wet() {
-            return point(here, None);
-        }
-        let q = window.quad;
-        let dry = |dx: f64, dz: f64| {
-            let cell = CellPos::under(Meters::new(x + dx), Meters::new(z + dz));
-            depth(ground, cell) <= FILM
-        };
-        if [-q, 0.0, q].into_iter().all(|dz| [-q, 0.0, q].into_iter().all(|dx| dry(dx, dz))) {
-            return point(here, None);
-        }
-        let beside = [-q, 0.0, q].into_iter().flat_map(|dz| [-q, 0.0, q].map(|dx| spot(x + dx, z + dz)));
-        // The lowest: water stands level against a wall, and must not show over the ground at its foot.
-        point(here, beside.filter(|s| s.wet()).min_by(|a, b| a.top().total_cmp(&b.top())))
-    });
+    let here = spot(x, z);
+    if here.wet() {
+        return point(here, None);
+    }
+    let dry = |dx: f64, dz: f64| {
+        let cell = CellPos::under(Meters::new(x + dx), Meters::new(z + dz));
+        depth(ground, cell) <= FILM
+    };
+    if [-q, 0.0, q].into_iter().all(|dz| [-q, 0.0, q].into_iter().all(|dx| dry(dx, dz))) {
+        return point(here, None);
+    }
+    let beside = [-q, 0.0, q].into_iter().flat_map(|dz| [-q, 0.0, q].map(|dx| spot(x + dx, z + dz)));
+    // The lowest: water stands level against a wall, and must not show over the ground at its foot.
+    point(here, beside.filter(|s| s.wet()).min_by(|a, b| a.top().total_cmp(&b.top())))
 }
 
 /// The water at a point: its own top and colour where it is `here`; where it is not, under the ground, and level with the

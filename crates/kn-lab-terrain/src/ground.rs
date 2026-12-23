@@ -106,7 +106,9 @@ fn show(lab: &Lab, mut look: ResMut<GroundLook>, mut land: Land, what: Look) {
         let [x, _, z] = p.position.map(Meters::value);
         ([x, z], BESIDE)
     });
-    let near: Vec<([f64; 2], f64)> = bodies.chain(flying).collect();
+    let run = lab.site.drainage();
+    let running = run.into_iter().flat_map(|_| water::running(ground));
+    let near: Vec<([f64; 2], f64)> = bodies.chain(flying).chain(running).collect();
     let cell = |x: f64, z: f64| CellPos::under(Meters::new(x), Meters::new(z));
     if look.shade != Shade::Height || what == Look::All {
         look.range = None;
@@ -118,7 +120,8 @@ fn show(lab: &Lab, mut look: ResMut<GroundLook>, mut land: Land, what: Look) {
     }
     let (low, high) = look.range.unwrap_or_default();
     let shade = look.shade;
-    land.show(0, (window, DVec3::ZERO), &near, what, |x, z| {
+    let place = (window, DVec3::ZERO);
+    let soil = |x: f64, z: f64| {
         let cell = cell(x, z);
         let y = ground.surface(cell);
         let colour = palette::vertex(match shade {
@@ -128,9 +131,12 @@ fn show(lab: &Lab, mut look: ResMut<GroundLook>, mut land: Land, what: Look) {
             Shade::Pressed => palette::pressed(ground.preconsolidation(cell).value()),
         });
         Point { high: y, colour }
-    });
-    if let Some(run) = lab.site.drainage() {
-        water::show(&mut land, ground, run, window, what);
+    };
+    match run {
+        Some(run) => {
+            land.show_wet(0, place, &near, what, (soil, |x, z| water::at(ground, run, window.quad, [x, z])));
+        }
+        None => land.show(0, place, &near, what, soil),
     }
 }
 

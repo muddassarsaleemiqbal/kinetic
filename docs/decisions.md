@@ -27723,3 +27723,16 @@ and fails one whose dial turns while no piece of its works moves; another holds 
 
 **Left.** Gearboxes are a disc and a shaft for each side, not their gears; valves, injectors and turbochargers are not drawn; a pantograph, a searchlight's table and the
 fleets of bench 6 have their dials only. All of it is Phase 2's (steps 2.08 to 2.13).
+
+## 888. Water and the ground under it are brought up to date together, and a bolt goes with its bench (`kn_shell::land`, #113's kind) (2026-12-23)
+
+The films of the benches nobody had filmed found three faults.
+
+- **Rain, terrain bench 7 (CK-5, 0.54 m²).** The lab drew the ground and the water as two grounds, each brought up to date in its own way: the water wherever it ran, the ground near a machine and the rest once in
+  `TURN` beats. Running water takes and drops soil, so the water of now stood over the ground of some beats ago, and where that had been a millimetre or two higher the two lay in one plane. `Land::show_wet` draws a
+  tile's ground and its water in one step, and a change in either brings their neighbours up to date. Drawing the ground every beat instead would hide the same fault, at the price of every tile.
+- **Lightning, weather bench 6 (CK-7, 115 meshes became 113).** A bolt lives half a second and outlived the bench it struck in. Building a bench takes its bolts away.
+- **The crane fleet, stress scene B (CK-5, 0.1 m²).** The hoist ropes run between the hook block's plates, and from 160 m a rope is drawn a pixel wide (MS-19), 0.21 m: its flat side then lay in the plate's face. Every
+  rope, wire and hose is now drawn on its edge (`kn_shell::line`), an eighth of a turn round, so that no width puts a side of it in the plane of a plate or a beam that stands square to it.
+- **The machines lab's belts (CK-5, 7 cm²).** A mark's end could come to lie on the joint of two pieces of its belt. The marks lean 3° on the belt.
+- CK-5 now tells how large the two things are, since a place alone does not say which bodies they are.

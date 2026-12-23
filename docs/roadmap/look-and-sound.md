@@ -57,8 +57,9 @@ Sizes are first estimates in the roadmap's relative agent-days, not calendar tim
   and camera (MS-2, MS-3), swap-in for rebuilt meshes (MS-11), and one owner of drawn bodies (MS-12); every lab moved
   onto them; in `kn-visual-check`, CK-3, CK-4, CK-5, CK-7 and CK-8; `kn-guard`'s refusal of stray `as_vec3()` on world
   poses.
-- **Status:** built (`decisions.md` §540); on the cloud machine's software renderer `just flicker` has gone through the
-  flicker and terrain labs, near and far; the other labs' benches are being filmed, and the owner's M4 is to come.
+- **Status:** built (`decisions.md` §540); on the cloud machine's software renderer `just flicker` has gone through every
+  lab's benches and the faults it found are cured (§540, §826, §885, §888) or are #158; a bench built since is filmed by whoever builds
+  it. The owner's M4 is to come.
 - **Implements:** `look-stability.md` §3.1 to 3.4. **Needs:** 1.43.
 - **Done when:** **`just flicker` is clean on every lab at the origin and 60 km out: a held scene gives identical
   frames, bit for bit, on the owner's M4**; CK-3 to CK-8 clean; a truck driven at 100 km/h moves evenly at 60 and at

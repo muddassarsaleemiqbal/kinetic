@@ -133,7 +133,7 @@ pub(crate) fn lines(
     }
 }
 
-/// A bolt for each strike of the last frame; each bolt gone after its half second.
+/// A bolt for each strike of the last frame; each bolt gone after its half second, or when the bench is built again.
 pub(crate) fn flashes(
     mut commands: Commands,
     lab: Res<Lab>,
@@ -143,8 +143,9 @@ pub(crate) fn flashes(
     mut bolts: Query<(Entity, &mut Bolt)>,
 ) {
     let mut live = 0;
+    let anew = kit.build.replace(lab.build) != Some(lab.build);
     for (entity, mut bolt) in &mut bolts {
-        bolt.0 = bolt.0.saturating_sub(1);
+        bolt.0 = if anew { 0 } else { bolt.0.saturating_sub(1) };
         if bolt.0 == 0 {
             commands.entity(entity).despawn();
         } else {
@@ -158,7 +159,7 @@ pub(crate) fn flashes(
         })
         .clone();
     let now = (lab.storm.now().value(), lab.storm.struck().len());
-    if kit.seen == Some(now) {
+    if kit.seen == Some(now) && !anew {
         return;
     }
     kit.seen = Some(now);

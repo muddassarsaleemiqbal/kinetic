@@ -4,7 +4,7 @@ use bevy::mesh::VertexAttributeValues;
 use bevy::prelude::*;
 use kn_math::DVec3;
 
-use super::{Land, Lands, Look, Point, TURN, Window};
+use super::{Land, Lands, Look, Point, Skin, TURN, Window};
 use crate::Placed;
 
 const WINDOW: Window = Window { middle: [0.0, 0.0], side: 40.0, quad: 0.25 };
@@ -118,6 +118,38 @@ fn each_of_two_grounds_has_its_turn() {
         app.update();
     }
     assert!(corners(&mut app).iter().all(|(_, high)| *high < -0.2));
+}
+
+/// Ground that sinks every beat with a film of water on it: whichever tiles are brought up to date, in their turn or
+/// for something near, each has the water's own depth between the two.
+#[test]
+fn water_is_drawn_over_the_ground_as_it_is_now() {
+    #[derive(Resource, Default)]
+    struct Sunk(f64);
+    fn sink(mut sunk: ResMut<Sunk>, mut land: Land) {
+        sunk.0 += 0.01;
+        let high = -sunk.0;
+        let at = |up: f64| move |_, _| Point { high: high + up, colour: [1.0; 4] };
+        let window = Window { middle: [0.0, 0.0], side: 40.0, quad: 0.25 };
+        let look = if sunk.0 < 0.015 { Look::Missing } else { Look::Beat };
+        land.show_wet(0, (window, DVec3::ZERO), &[([3.0, 3.0], 0.5)], look, (at(0.0), at(0.002)));
+    }
+    let mut app = App::new();
+    app.init_resource::<Assets<Mesh>>().init_resource::<Assets<StandardMaterial>>().init_resource::<Lands>();
+    app.init_resource::<Sunk>().add_systems(Update, sink);
+    for _ in 0..5 {
+        app.update();
+        let lands = app.world().resource::<Lands>();
+        let grounds = lands.on.iter().filter(|((_, skin, _), _)| *skin == Skin::Ground);
+        let mut n = 0;
+        for (&(k, _, tile), soil) in grounds {
+            let water = &lands.on[&(k, Skin::Water, tile)];
+            let deep = water.points[0].high - soil.points[0].high;
+            assert!((deep - 0.002).abs() < 1e-9, "{tile:?} {deep}");
+            n += 1;
+        }
+        assert!(n > 100, "{n}");
+    }
 }
 
 #[test]

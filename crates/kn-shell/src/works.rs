@@ -306,7 +306,9 @@ impl Works {
         while k < count {
             let (at, along) = on(&path, (k * pitch + gone).rem_euclid(whole));
             let turned = facing(frame.rotation * DVec3::new(along.0, along.1, 0.0), frame.rotation * DVec3::Z);
-            let place = Placed::at(within(frame, DVec3::new(at.0, at.1, 0.0))).turned(turned);
+            // Leaning a little on the belt, so that its ends never lie in one plane with those of the belt's pieces.
+            let leans = turned * DQuat::from_rotation_z(0.05);
+            let place = Placed::at(within(frame, DVec3::new(at.0, at.1, 0.0))).turned(leans);
             self.put(mark, MARK, place.scaled([there, there, 1.0].into()));
             k += 1.0;
         }

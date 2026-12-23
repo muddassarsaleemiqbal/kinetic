@@ -89,7 +89,7 @@ pub(crate) fn works(lab: &Lab, speed: f64) -> Vec<Bit> {
                 let (crank, long) = crank_of(set.engine(), 0.45 * LONG);
                 let spin = Spin { angle: set.engine().angle(), rate: turns.of(k).rate };
                 out.engine(&crank, &Placed::at(DVec3::new(x - 0.3, LIES, BEHIND)), spin);
-                stands(&mut out, x - 0.28 - 0.5 * long, x - 0.3 + 0.5 * long);
+                stands(&mut out, x - 0.37 - 0.5 * long, x - 0.3 + 0.5 * long);
                 // The alternator's rotor on its end.
                 let rotor = Placed::at(DVec3::new(x - 0.3 + 0.5 * long + 0.28, LIES, BEHIND));
                 out.shaft((0.34, 0.2), Paint { rgb: [150, 92, 52], metal: true }, &rotor, spin);
@@ -160,7 +160,7 @@ fn motor(out: &mut Works, engine: &Engine, turns: &Turns, behind: &[usize]) {
     out.engine(&crank, &Placed::at(DVec3::new(left + 0.5 * long, LIES, BEHIND)), spin);
     let mut x = left + long + 0.02;
     let radius = 1.7 * crank.stroke.min(0.24);
-    stands(out, left + 0.02, x + 0.14);
+    stands(out, left - 0.07, x + 0.14);
     out.shaft((0.07, radius), IRON, &Placed::at(DVec3::new(x, LIES, BEHIND)), spin);
     for &k in behind {
         let on = turns.of(k);

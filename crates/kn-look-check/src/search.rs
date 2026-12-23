@@ -110,7 +110,11 @@ pub(crate) fn planes(
                 }
             }
             if let Some(at) = at {
-                book.fault("CK-5", format!("two surfaces lie in one plane over {shared:.4} m², about {at:.3}"));
+                let [one, other] = [a, b].map(|s| s.round[1] - s.round[0]);
+                let what = format!(
+                    "two surfaces lie in one plane over {shared:.4} m², about {at:.3}, of things {one:.2} and {other:.2}"
+                );
+                book.fault("CK-5", what);
             }
         }
     }

@@ -103,10 +103,16 @@ struct Tile {
     points: Vec<Point>,
 }
 
-/// The tiles drawn, by their ground's number and their place.
+/// What is drawn at a point's x and z, m.
+type At<'a> = &'a dyn Fn(f64, f64) -> Point;
+
+/// A tile's ground, by its number, what of it the tile is of, and its place.
+type Key = (usize, Skin, [i32; 2]);
+
+/// The tiles drawn.
 #[derive(Resource, Default)]
 pub struct Lands {
-    on: HashMap<(usize, [i32; 2]), Tile>,
+    on: HashMap<Key, Tile>,
     quads: HashMap<usize, f64>,
     /// The tiles something was near in the last beat: what fell there is no longer near anything.
     worked: HashMap<usize, Vec<[i32; 2]>>,
@@ -131,41 +137,44 @@ impl Land<'_, '_> {
     pub fn show(
         &mut self,
         n: usize,
-        (window, aside): (Window, DVec3),
-        near: &[([f64; 2], f64)],
-        look: Look,
-        at: impl Fn(f64, f64) -> Point,
-    ) {
-        self.lay((n, Skin::Ground), (window, aside), near, look, at);
-    }
-
-    /// The same of water standing or running on a ground, as a ground of its own.
-    pub fn flood(
-        &mut self,
-        n: usize,
         place: (Window, DVec3),
         near: &[([f64; 2], f64)],
         look: Look,
         at: impl Fn(f64, f64) -> Point,
     ) {
-        self.lay((n, Skin::Water), place, near, look, at);
+        self.lay(n, place, near, look, &[(Skin::Ground, &at)]);
+    }
+
+    /// The same with the water standing or running on it. A tile of the ground and the water over it are brought up to
+    /// date together: water drawn over the ground of some beats ago lies in one plane with it here and there, where the
+    /// ground has gone up or down by as much as the water is deep.
+    pub fn show_wet(
+        &mut self,
+        n: usize,
+        place: (Window, DVec3),
+        near: &[([f64; 2], f64)],
+        look: Look,
+        (at, water): (impl Fn(f64, f64) -> Point, impl Fn(f64, f64) -> Point),
+    ) {
+        self.lay(n, place, near, look, &[(Skin::Ground, &at), (Skin::Water, &water)]);
     }
 
     fn lay(
         &mut self,
-        (n, skin): (usize, Skin),
+        n: usize,
         (window, aside): (Window, DVec3),
         near: &[([f64; 2], f64)],
         look: Look,
-        at: impl Fn(f64, f64) -> Point,
+        skins: &[(Skin, At)],
     ) {
         if self.lands.quads.insert(n, window.quad).is_some_and(|q| q.to_bits() != window.quad.to_bits()) {
-            self.take(|(k, _), _| *k == n);
+            self.take(|(k, _, _), _| *k == n);
             self.lands.worked.remove(&n);
         }
-        self.take(|(k, tile), _| *k == n && !window.keeps(*tile));
+        self.take(|(k, _, tile), _| *k == n && !window.keeps(*tile));
         let wanted: HashSet<[i32; 2]> = window.tiles().collect();
-        let mut due: Vec<[i32; 2]> = wanted.iter().copied().filter(|t| !self.lands.on.contains_key(&(n, *t))).collect();
+        let on = |lands: &Lands, t: [i32; 2]| skins.iter().all(|&(skin, _)| lands.on.contains_key(&(n, skin, t)));
+        let mut due: Vec<[i32; 2]> = wanted.iter().copied().filter(|&t| !on(&self.lands, t)).collect();
         if look == Look::Beat {
             let beats = self.lands.beats.entry(n).or_default();
             *beats = beats.wrapping_add(1);
@@ -175,13 +184,21 @@ impl Land<'_, '_> {
         }
         if look != Look::Missing {
             let turn = self.lands.beats.get(&n).map_or(0, |b| b % TURN);
-            let drawn = self.lands.on.keys().filter(|(k, _)| *k == n).map(|(_, t)| *t);
+            let drawn =
+                self.lands.on.keys().filter(|(k, skin, _)| *k == n && *skin == Skin::Ground).map(|(_, _, t)| *t);
             due.extend(drawn.filter(|t| look == Look::All || turned(*t) == turn));
         }
         let mut seen: HashSet<[i32; 2]> = HashSet::default();
         while let Some(tile) = due.pop() {
-            let within = wanted.contains(&tile) || self.lands.on.contains_key(&(n, tile));
-            if within && seen.insert(tile) && self.tile(((n, tile), skin), (&window, aside), &at) {
+            let within = wanted.contains(&tile) || on(&self.lands, tile);
+            if !within || !seen.insert(tile) {
+                continue;
+            }
+            let mut changed = false;
+            for &(skin, at) in skins {
+                changed |= self.tile((n, skin, tile), (&window, aside), at);
+            }
+            if changed {
                 // Its edges are its neighbours' too: brought up to date alone, it would gape at them.
                 let [x, z] = tile;
                 due.extend((-1..=1).flat_map(|i| (-1..=1).map(move |j| [x + i, z + j])));
@@ -190,13 +207,9 @@ impl Land<'_, '_> {
     }
 
     /// Brings a tile up to date; whether one already drawn had changed.
-    fn tile(
-        &mut self,
-        (key, skin): ((usize, [i32; 2]), Skin),
-        (window, aside): (&Window, DVec3),
-        at: &impl Fn(f64, f64) -> Point,
-    ) -> bool {
-        let [west, north] = key.1.map(|t| f64::from(t) * window.tile());
+    fn tile(&mut self, key: Key, (window, aside): (&Window, DVec3), at: &dyn Fn(f64, f64) -> Point) -> bool {
+        let (_, skin, place) = key;
+        let [west, north] = place.map(|t| f64::from(t) * window.tile());
         let side = 0..=SIDE;
         let points: Vec<Point> = side
             .clone()
@@ -223,7 +236,7 @@ impl Land<'_, '_> {
     }
 
     /// Takes away the tiles `gone` says.
-    fn take(&mut self, gone: impl Fn(&(usize, [i32; 2]), &Tile) -> bool) {
+    fn take(&mut self, gone: impl Fn(&Key, &Tile) -> bool) {
         let commands = &mut self.commands;
         self.lands.on.retain(|key, tile| {
             let goes = gone(key, tile);
