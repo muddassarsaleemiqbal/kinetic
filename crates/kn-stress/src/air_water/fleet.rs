@@ -131,6 +131,7 @@ impl Crew for Fleet {
                 (here.lift, here.velocity)
             });
             swell.orbit += felt.orbit;
+            swell.turns += felt.turns;
             let _ = boat.load(world, &surface, swell, dt);
         }
         self.emit(world, step.now);

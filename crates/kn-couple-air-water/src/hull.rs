@@ -30,7 +30,7 @@
 //! coefficients; [`kn_hydro::ends`]).
 //!
 //! The water it carries goes with the water round it, not with the ground: under waves and in a stream the added inertia
-//! answers to the hull's motion past them, and the water's own acceleration carries both along (`hull/swept.rs`).
+//! answers to the hull's motion past them, and the water's own acceleration carries both along and turns them (`hull/swept.rs`).
 //!
 //! The water it moves through drags on it ([`HullBody::dragged`], [`HullBody::keeled`]): the form drag and friction of
 //! its own wetted faces, and for a hull its resistance along the keel (`hull/drag.rs`).
@@ -85,6 +85,11 @@ pub struct HullBody {
     /// The velocity of the water round it at the last step, unknown until it is first loaded.
     #[serde(default)]
     flow: Option<DVec3>,
+    /// How that water turned.
+    #[serde(default)]
+    spin: DVec3,
+    /// The mean square distance along it of what it displaces from the middle of that ([`kn_hydro::spread`]).
+    spread: f64,
     heave: Memory,
     pitch: Memory,
     /// Its sway's, yaw's and roll's.
@@ -97,6 +102,7 @@ impl HullBody {
     /// `body` with `shell`, carrying `added` when it displaces `floating`.
     #[must_use]
     pub fn new(body: BodyId, shell: HydroMesh, added: AddedInertia, floating: CubicMeters) -> Self {
+        let spread = kn_hydro::spread(&shell, kn_hydro::waterline(&shell, floating), STATIONS);
         Self {
             body,
             shell,
@@ -110,6 +116,8 @@ impl HullBody {
             set: AddedInertia::NONE,
             share: None,
             flow: None,
+            spin: DVec3::ZERO,
+            spread,
             heave: Memory::default(),
             pitch: Memory::default(),
             sideways: [Memory::default(); 3],
@@ -222,22 +230,22 @@ impl HullBody {
         let (position, rotation) = (pose.position + v * half, DQuat::from_scaled_axis(w * half) * pose.rotation);
         let gravity = MetersPerSecondSquared::new(world.settings().gravity.length());
         let mut wetted = wet(&self.shell, (position, rotation), (density, gravity), surface, position);
-        let push = swell.push(&wetted, density, surface);
+        let (push, couple) = swell.push(&wetted, (position, self.spread), density, surface);
         wetted.force += push;
-        wetted.moment += (wetted.centre - position).cross(push);
+        wetted.moment += couple;
         let share =
             kn_math::det::clamp(wetted.volume.value() / (HELD_FROM * self.floating.value().max(1e-12)), 0.0, 1.0);
-        let (speed, turn) = (pose.rotation.inverse() * v, pose.rotation.inverse() * w);
+        let speed = pose.rotation.inverse() * v;
         let added = AddedInertia {
             mass: self.added.mass * share,
             coupling: self.added.coupling * share,
             inertia: self.added.inertia * share,
         };
-        let flow = swell.flow_at(&wetted, surface);
+        let (flow, spin) = swell.flow_at(&wetted, surface);
         let past = v - flow;
-        // How the hull moves past the water, body axes.
-        let by = pose.rotation.inverse() * past;
-        let motion = Motion { past, speed: v, turn: w, added };
+        // How the hull moves past the water and turns in it, body axes.
+        let (by, turn) = (pose.rotation.inverse() * past, pose.rotation.inverse() * (w - spin));
+        let motion = Motion { past, speed: v, turn: w, round: w - spin, added };
         let plane = self.dragged.as_ref().map(|d| {
             let placed = (position, rotation);
             d.plane(placed, &motion, (density, gravity), surface, (&wetted, self.ends[0].sway, self.floating.value()))
@@ -264,9 +272,9 @@ impl HullBody {
             * left
             * afloat;
         // How fast the water round it gathers speed, followed along the hull's own way.
-        let sway = self.flow.map_or(DVec3::ZERO, |was| (flow - was) / step);
-        self.flow = Some(flow);
-        let (carried, turned) = swept::swept(&added, pose.rotation, (v, w), (flow, sway));
+        let gathers = self.flow.map_or([DVec3::ZERO; 2], |was| [(flow - was) / step, (spin - self.spin) / step]);
+        (self.flow, self.spin) = (Some(flow), spin);
+        let (carried, turned) = swept::swept(&added, pose.rotation, [v, w], [flow, spin], gathers);
         wetted.force += pose.rotation * drag + carried * afloat;
         wetted.moment += pose.rotation * (DVec3::X * end.at).cross(drag) + turned * afloat;
         if added != self.set && !world.set_added_inertia(self.body, added) {

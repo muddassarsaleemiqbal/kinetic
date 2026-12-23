@@ -447,6 +447,74 @@ fn a_body_as_heavy_as_water_goes_just_as_the_water_does() {
     assert!((yaw.z + 0.5_f64.sin()).abs() < 1e-3, "{yaw:?}");
 }
 
+/// A thin rod as heavy as the water it displaces, wholly under a wave along it: the water at one end goes up as that at the other goes
+/// down, and the rod turns just as the water along it does (`(I + A₅₅) θ̈ = (ρ V L²/12 + A₅₅) ω̇`, both sides one by strip theory).
+/// Answering to its middle's water alone it would not turn at all.
+#[test]
+fn a_rod_as_heavy_as_water_turns_as_the_water_along_it() {
+    let size = DVec3::new(8.0, 0.2, 0.2);
+    let volume = size.x * size.y * size.z;
+    let water = (KilogramsPerCubicMeter::new(SEA), MetersPerSecondSquared::new(G));
+    let mut world = World::new(Settings { gravity: DVec3::Y * -G, ..Settings::default() });
+    let material = Material { density: water.0, ..Material::WOOD };
+    let body = world.add_body(&BodyDesc::dynamic(Shape::cuboid(size), material, Pose::IDENTITY)).unwrap();
+    let mut hull = HullBody::estimated(body, HydroMesh::cuboid(size), CubicMeters::new(0.5 * volume), water);
+    hull.radiation = kn_hydro::Radiation::NONE;
+    // The water's vertical acceleration differs by `g cos ωt` a metre along it.
+    let (gathers, omega) = (0.12, 1.5);
+    let dt = world.settings().step.value();
+    let mut t = 0.0;
+    while t < core::f64::consts::PI / omega {
+        let phase = omega * (t + 0.5 * dt);
+        let swell = Swell {
+            lifts: DVec3::X * (gathers * phase.cos()),
+            turns: DVec3::Z * (gathers / omega * phase.sin()),
+            ..Swell::CALM
+        };
+        assert!(hull.load_in(&mut world, water.0, &|_| Meters::new(50.0), swell));
+        world.step();
+        t += dt;
+    }
+    let turned = gathers / (omega * omega) * (1.0 - (omega * t).cos());
+    let ahead = world.pose(body).unwrap().rotation * DVec3::X;
+    println!("{ahead:?} against {turned}");
+    assert!((ahead.y.asin() / turned - 1.0).abs() < 0.01, "{ahead:?}");
+}
+
+/// Under a wave as long as itself, 0.2 m up and down, its middle where the wave crosses still water, a barge 20 m long and 1 m deep is
+/// pitched by linear theory's pressure on its bottom and its ends, worked out by hand: `ρ g a e^{−kT} B ∫ x sin kx dx`, and
+/// nothing on its ends, where the wave crosses still water too. The surface's height alone would give it 1.37 times that.
+#[test]
+fn a_wave_as_long_as_a_barge_pitches_it_by_its_pressure_down_there() {
+    let (length, beam, draft) = (20.0, 4.0, 1.0);
+    let volume = length * beam * draft;
+    let (mut world, hull) = afloat(DVec3::new(length, 2.0, beam), SEA * volume, (DVec3::ZERO, 0.0));
+    // Its sides and its bottom in forty lengths, to lie in the wave.
+    let ring = |i: usize| {
+        let x = length * (f64::from(u32::try_from(i).unwrap()) / 40.0 - 0.5);
+        [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)].map(|(y, z)| DVec3::new(x, y, 0.5 * beam * z))
+    };
+    let vertices = (0..=40).flat_map(ring).collect();
+    let mut triangles = vec![[0, 2, 1], [0, 3, 2], [160, 161, 162], [160, 162, 163]];
+    for i in 0..40 {
+        for (j, k) in [(0, 1), (1, 2), (2, 3), (3, 0)].map(|(j, k)| (4 * i + j, 4 * i + k)) {
+            triangles.extend([[j, k + 4, j + 4], [j, k, k + 4]]);
+        }
+    }
+    let shell = HydroMesh::new(vertices, triangles).unwrap();
+    assert!((shell.volume().value() / (2.0 * volume) - 1.0).abs() < 1e-9, "{:?}", shell.volume());
+    let mut hull = HullBody::new(hull.body, shell, AddedInertia::NONE, CubicMeters::new(volume));
+    let (k, a) = (2.0 * core::f64::consts::PI / length, 0.1);
+    let swell = Swell::under(&hull, &world, k, |p| (-G * k * a * (k * p.x).sin(), DVec3::ZERO));
+    let rho = KilogramsPerCubicMeter::new(SEA);
+    assert!(hull.load_in(&mut world, rho, &|p| Meters::new(a * (k * p.x).sin()), swell));
+    let pitch = hull.last().moment.z;
+    // `∫ x sin kx dx` over one wave is `L²/2π`.
+    let by_hand = SEA * G * a * (-k * draft).exp() * beam * length * length / (2.0 * core::f64::consts::PI);
+    println!("{pitch:.0} against {by_hand:.0} N·m");
+    assert!((pitch / by_hand - 1.0).abs() < 0.05, "{pitch} against {by_hand}");
+}
+
 /// The mean of a wave over a hull: one as long as the hull itself carries it nowhere, one ten times as long as at its middle.
 #[test]
 fn waves_shorter_than_a_hull_carry_it_nowhere() {

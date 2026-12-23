@@ -29769,3 +29769,22 @@ mass from its damping alone, 0.41 of the slow, against `4/π²` = 0.405. A 40 t 
 
 **Found on the way.** `fidelity.md` still said a slam's work is not taken out of the hull's fall. The hull has given up the momentum of the water it strikes since its added mass comes in with
 its draft (`hull.rs`), so the line is gone.
+
+## 1131. Waves turn a hull by their own motion along it (`kn-couple-air-water` `hull/swept.rs`; `air-water-hydro.md` §3.2, §4.1) (2026-12-23)
+
+**Context.** §841 had the water round a hull carry it, as one motion for the whole hull. In a sea from ahead the water at the bow goes up as that at the stern goes
+down. The pressure's fall with depth, the water the hull carries and the waves it makes all missed that, so the surface's height alone pitched it: a barge as
+long as the wave and a twentieth as deep as it is long by 1.37 times what it should.
+
+**Decision.**
+- *A straight line along the hull.* Strip theory has each section answer to the water at its own place (Salvesen, Tuck and Faltinsen 1970). For a hull of even sections that sum
+  has two parts, the waves' mean and the slope of the straight line nearest them, which is a turn of the water. So `Swell` gives the lift's change along the hull and the
+  water's turn, and the hull pitches and yaws past the water as it already heaved and swayed past it. No step reads more than before.
+- *Five probes along, two across* (Gauss), for three by three: ten in place of nine. Three along would give waves of two thirds of the hull's length a turn the wrong way.
+- *Nothing for roll.* The water's own roll does not turn a section: what a wave does to a section's roll it does by the same waves that its roll makes (Haskind 1957), and §1130 gives
+  those their place over the keel, where the water's sway already acts.
+- *Yaw from the level pressure* loses the same share with depth as the push sideways does.
+
+**Checked.** A thin rod as heavy as water under a wave turns with the water along it within 0.4 %. The barge above is pitched by linear theory's pressure on its bottom within 0.1 %.
+
+**Left.** A hull fine at its ends has the change along it by its displacement's own spread, and its carried water's by its added inertia, not section by section.

@@ -154,6 +154,8 @@ pub struct Felt {
     slope: DVec3,
     /// The water's velocity there, m/s.
     pub orbit: DVec3,
+    /// How it turns along the hull, rad/s.
+    pub turns: DVec3,
 }
 
 impl Felt {
@@ -169,6 +171,9 @@ impl Felt {
             out.rise += 0.25 * (up + down);
             out.orbit += 0.25 * (on + off);
             out.slope += axis * ((up - down) / (2.0 * reach));
+            if axis == ahead {
+                out.turns = axis.cross(on - off) / (2.0 * reach);
+            }
         }
         out
     }

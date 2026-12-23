@@ -305,7 +305,8 @@ moment agree with the hand values to 1e-9.
 centre of buoyancy, `a` the water's vertical acceleration sampled under the hull and `k` the ocean's peak wavenumber,
 on top of the pressure under the local surface; together they are linear theory's crest force to second order in `kT`.
 The horizontal term's fall with depth, the water the hull carries going with the waves and the stream, and the waves' mean over
-the hull's 9 probes are §841's (`kn_couple_air_water` hull/swept.rs).
+the hull's probes are §841's, and the waves' change along it, which pitches and yaws it, §1131's: 10 probes, five along by two across
+(`kn_couple_air_water` hull/swept.rs).
 
 ---
 

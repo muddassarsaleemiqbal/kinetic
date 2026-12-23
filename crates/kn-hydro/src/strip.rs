@@ -188,6 +188,20 @@ pub fn ends(shell: &HydroMesh, level: Meters, density: KilogramsPerCubicMeter) -
     })
 }
 
+/// The mean square distance along `shell` of what it displaces from the middle of that, m², upright with its waterline at height
+/// `level` in its own axes: how much of a wave's change along it turns it.
+#[must_use]
+pub fn spread(shell: &HydroMesh, level: Meters, stations: u32) -> f64 {
+    let (mut volume, mut first, mut second) = (0.0, 0.0, 0.0);
+    for (x, width) in spaced(shell, stations) {
+        let holds = Section::cut(shell, x, level.value()).area * width;
+        (volume, first) = (volume + holds, first + holds * x);
+        // Each station's own length counts too.
+        second += holds * (x * x + width * width / 12.0);
+    }
+    if volume > 0.0 { det::max(second / volume - (first / volume) * (first / volume), 0.0) } else { 0.0 }
+}
+
 /// The midpoints of `count` stations spaced evenly over `shell`'s length (body `x`), each with its width; none for a
 /// shell with no length.
 pub(crate) fn spaced(shell: &HydroMesh, count: u32) -> impl Iterator<Item = (f64, f64)> {

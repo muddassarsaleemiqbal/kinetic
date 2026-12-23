@@ -258,10 +258,9 @@ impl Wakes {
             let wake = &self.wake;
             let world = self.scene.world_mut();
             let surface = |p: DVec3| wake.at(p, now, gravity).height;
-            let at = world.pose(still.body()).map_or(DVec3::ZERO, |p| p.position);
             // A wake's waves keep pace with the boat that made them: `k = g/U²`.
-            let orbit = wake.at(at, now, gravity).velocity;
-            let swell = Swell { orbit, wavenumber: GRAVITY / (PASS.0 * PASS.0), ..Swell::CALM };
+            let k = GRAVITY / (PASS.0 * PASS.0);
+            let swell = Swell::under(&still.hull, world, k, |p| (0.0, wake.at(p, now, gravity).velocity));
             let _ = still.load(world, &surface, swell, dt);
             let _ = runner.load(world, &|_| Meters::new(0.0), Swell::CALM, dt);
             if let (Some(pose), Some((v, _))) = (world.pose(runner.body()), world.velocity(runner.body())) {

@@ -165,8 +165,9 @@ impl Runabout {
         let world = self.scene.world_mut();
         let Some(hull) = &mut self.hull else { return };
         let surface = |p: DVec3| Meters::new(level(waves, clock, p.x));
-        let at = world.pose(hull.body).map_or(0.0, |p| p.position.x);
-        let _ = hull.load_in(world, KilogramsPerCubicMeter::new(SEA), &surface, swell(waves, clock, at));
+        let k = phase(clock, 0.0).1;
+        let felt = if waves { Swell::under(hull, world, k, |p| swell(clock, p.x)) } else { Swell::CALM };
+        let _ = hull.load_in(world, KilogramsPerCubicMeter::new(SEA), &surface, felt);
         let (Some(pose), Some((v, w))) = (world.pose(hull.body), world.velocity(hull.body)) else { return };
         let dt = world.settings().step.value();
         let [now, goal] = self.speed;
@@ -179,7 +180,7 @@ impl Runabout {
         }
         let placed = (pose.position, pose.rotation);
         let density = KilogramsPerCubicMeter::new(SEA);
-        let past = v - swell(waves, clock, pose.position.x).orbit;
+        let past = v - felt.orbit;
         let hits = self.slamming.step(&hull.shell, placed, (past, w), (density, &surface), MetersPerSecond::new(0.5));
         let hardest = hits.iter().map(|h| h.pressure.value()).fold(0.0, f64::max);
         // The gauge falls away over about a second.
@@ -309,15 +310,12 @@ fn phase(clock: u64, x: f64) -> (f64, f64, f64) {
     (k * x + omega * time, k, omega)
 }
 
-/// How the water moves in them there.
-fn swell(waves: bool, clock: u64, x: f64) -> Swell {
-    if !waves {
-        return Swell::CALM;
-    }
-    let (phase, wavenumber, omega) = phase(clock, x);
+/// How fast the water gathers speed upward in them there, and its velocity.
+fn swell(clock: u64, x: f64) -> (f64, DVec3) {
+    let (phase, _, omega) = phase(clock, x);
     let (rise, fall) = (0.5 * WAVES.0 * det::sin(phase), 0.5 * WAVES.0 * det::cos(phase));
     let orbit = DVec3::new(-omega * rise, omega * fall, 0.0);
-    Swell { lift: -omega * omega * rise, wavenumber, orbit, ..Swell::CALM }
+    (-omega * omega * rise, orbit)
 }
 
 #[cfg(test)]

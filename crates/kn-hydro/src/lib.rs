@@ -50,6 +50,6 @@ pub use radiation::{Kernel, Memory, Radiation, radiation};
 pub use resist::{Behind, Fouling, Hull, Water, behind};
 pub use slam::{Impact, Slamming};
 pub use squat::Squat;
-pub use strip::{AddedMass, End, added_mass, ends, waterline};
+pub use strip::{AddedMass, End, added_mass, ends, spread, waterline};
 pub use wake::{Wake, WakeSample};
 pub use wet::{Wetted, wet};

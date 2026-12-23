@@ -73,6 +73,8 @@ pub(super) struct Motion {
     pub speed: DVec3,
     /// Its turning.
     pub turn: DVec3,
+    /// Its turning against the water's, which waves turn.
+    pub round: DVec3,
     /// The added inertia it carries now.
     pub added: AddedInertia,
 }
@@ -120,12 +122,12 @@ pub(super) fn plane(
     let forward = -bottom.keel.x;
     // Sinking and pitching. The water falls away from a bottom that rises faster than it can follow, so it never pulls
     // down harder than the steady lift holds up.
-    let (more, couple) = moving(stance.carried(full), (forward, speed), (motion.past.y, motion.turn.dot(across)));
+    let (more, couple) = moving(stance.carried(full), (forward, speed), (motion.past.y, motion.round.dot(across)));
     let held = if more < -steady { steady / -more } else { 1.0 };
     // Slipping and yawing, on the keel's own wedge: its section's water goes by the square of its draught.
     let left = det::min(depth / draught.value(), 1.0);
     let wedge = Stance { dry: stance.keel, ..stance };
-    let slip = (motion.past.dot(level), -motion.turn.y);
+    let slip = (motion.past.dot(level), -motion.round.y);
     let (side, yaw) = moving(wedge.carried(sway * left * left), (forward, speed), slip);
     let push = level * side;
     // What it displaces beyond Savitsky's wedge, a bow or sides in the water, is lifted as at rest.
