@@ -5,6 +5,7 @@
 //! - [`wing`]: a lifting surface as spanwise strips solved by the nonlinear lifting line each step.
 //! - [`lag`]: how long a section's lift takes to follow its angle (Wagner), which flutter turns on.
 //! - [`flap`]: a hinged flap's lift and moment increments and its hinge moment, by thin-airfoil theory.
+//! - [`flex`]: a wing that bends and twists on its spar, and flutters past the speed where the two feed each other.
 //! - [`ice`]: leading-edge ice, how fast it grows and what it does to the section.
 //! - [`panel`]: a built shape's skin panels, rods and square bars, loaded by pressure, base suction, skin friction and
 //!   the square bar's galloping cross force.
@@ -18,6 +19,7 @@
 //! validation cases are tests beside the models they check.
 
 pub mod flap;
+pub mod flex;
 pub mod ice;
 pub mod lag;
 pub mod occlusion;
@@ -27,6 +29,7 @@ pub mod underbody;
 pub mod wing;
 
 pub use flap::{Flap, Rates, Tab};
+pub use flex::{Flex, Root, Spar};
 pub use ice::{Ice, Icing, LeadingEdge};
 pub use lag::Lag;
 pub use occlusion::Occlusion;

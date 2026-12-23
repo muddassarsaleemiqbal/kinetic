@@ -9,7 +9,7 @@
 //! tailplane turn by `(−x, z, y)` and the fin by `(−x, y, −z)`.
 
 use kn_aero_rotor::{Blade, Hub, MEASURED_INDUCED, Rotor, Twist, measured_slope, tip_factor};
-use kn_aero_surface::{Flap, Section, Strip, Wing};
+use kn_aero_surface::{Flap, Section, Spar, Strip, Wing};
 use kn_couple_air_water::{Mounted, RotorMount};
 use kn_math::{DMat3, DQuat, DVec3};
 use kn_physics::{BodyDesc, BodyId, JointId, MassProperties, Material, Pose, Shape, World};
@@ -23,6 +23,21 @@ pub const FUSELAGE: (DVec3, f64) = (DVec3::new(8.0, 1.4, 1.2), 1_100.0);
 const MOMENTS: [f64; 3] = [1_300.0, 2_700.0, 1_850.0];
 /// The main wing: span, chord, m, strips, its quarter-chord's centre and its rigging incidence, rad.
 pub const WING: (f64, f64, u32, DVec3, f64) = (11.0, 1.5, 12, DVec3::new(-0.25, -0.4, 0.0), 0.035);
+/// The main wing's spar, each half built in where it leaves the fuselage: 8 kg a metre, bending at 7 Hz and twisting at 25 as a cantilever single's do
+/// (estimates: its stiffness is set by those rates), about a line at 0.35 of the chord with its mass at 0.42. It breaks some 0.8 m or 11° out at the tip.
+pub const SPAR: (Spar, Meters) = (
+    Spar {
+        mass: 8.0,
+        inertia: 0.98,
+        axis: 0.35,
+        heavy: 0.42,
+        bends: 7.2e5,
+        twists: 2.35e5,
+        damping: 0.01,
+        breaks: [0.8, 0.2],
+    },
+    Meters::new(FUSELAGE.0.z / 2.0),
+);
 /// The tailplane: span, chord, m, strips, its quarter-chord's centre and its incidence, rad.
 const TAIL: (f64, f64, u32, DVec3, f64) = (3.6, 0.9, 6, DVec3::new(-4.6, 0.2, 0.0), -0.02);
 /// The fin: height, chord, m, strips and its quarter-chord's centre.
@@ -135,7 +150,7 @@ fn wings() -> (Vec<Mounted>, Vec<(usize, usize, usize)>) {
 
 /// A dynamic body of `shape` at `pose` with `mass` and principal moments `moments`, moving at `velocity` and
 /// turning at `spin`, in collision group `group`.
-fn part(
+pub(super) fn part(
     world: &mut World,
     (shape, pose): (Shape, Pose),
     (mass, moments): (f64, [f64; 3]),
@@ -156,7 +171,7 @@ fn part(
 }
 
 /// The surfaces' hinge lines (a point and an axis, body axes) and their boxes' sizes, in the order of [`Parts`].
-fn hinges() -> [(DVec3, DVec3, DVec3); 5] {
+pub(super) fn hinges() -> [(DVec3, DVec3, DVec3); 5] {
     let (span, chord, _, at, _) = WING;
     let flap = RATIOS.0 * chord;
     let line = at.x + 0.25 * chord - chord + flap;

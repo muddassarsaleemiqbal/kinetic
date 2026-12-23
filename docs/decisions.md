@@ -29103,3 +29103,22 @@ Neither is the network fuzzer, which works at the solver's own level.
 - **Two tractors come out of wet clay onto a dry road,** each with some 500 kg of mud on its tyres, and leave two thirds of it on the next 150 m. Three pickups pull out behind them and brake at one line from 50 km/h: 12.0 m on the clean road, 19.7 m on the mud, and 33.9 m on the mud with tyres worn to the legal 1.6 mm.
 - **By hand** those go as 1 to 1.6 to 2.8, from TRL's figures.
 - **Left:** rain that washes it off, traffic that carries it on and dries it to dust, a driver who loses the car on it in a bend, and a sweeper.
+
+
+## 1064. A wing bends and twists, and past some speed is wrung or fluttered off (`kn_aero_surface::flex`, `aero.md` wing) (2026-12-23)
+
+**Decision.** Each half of a wing is a uniform beam in its first bending and its first twisting shape (Ritz), pushed by its own strips' lift, with §867's lag on what its bending adds to
+the air and Theodorsen's apparent mass. Nothing knows a flutter speed. Every aircraft of the air scenes has such a wing (`AeroBody::bend`): 8 kg/m, 7 Hz bending, 25 Hz twisting (estimates).
+- **Its own small step.** At the game's 240 Hz its own damping came a step late, which fed the swing: a wing full of water fluttered at 75 m/s where the eigenvalues of the same equations say 136. It goes in half millisecond
+  steps now, its strips' lift following its upwash between the solves by their slopes. Goland's wing (1945) then flutters at 136.9 m/s and 69.1 rad/s at 240 Hz, published 137.2 and 70.7.
+- **The body gives.** The engine's body is the whole aeroplane about its middle, so what the halves throw it with is taken off their own mass, in heave for both together and in roll for one against the other. A free
+  wing then rings 1.606 times as fast as a clamped one, 1.591 for a free beam. Put back on the body a step late instead, it drove the two apart. The body's own small heave from it is not shown.
+- **Wing mass.** 15 kg/m gave the wing more roll inertia than the whole aeroplane has (1,300 kg m²); 8 does not.
+
+**What it does.** Air and water lab, bench 2, thirteenth station: a dive that goes a metre a second faster each second. Sound, the wing is quiet to 78 m/s. With a fifth of its twisting stiffness it is wrung off at 64 m/s with hardly a swing
+(divergence, the ailerons twisting it the wrong way). With 3 kg/m of rain water in its trailing edge and 0.3 of its stiffness it swings harder and harder from 58 m/s and goes at 61. The half flies loose, and its strips lift no more.
+
+Its ailerons and flaps are drawn where the bending takes them, a loose half has its aileron in it, and a stub stays on the fuselage. A propeller's hub drawn beside its blades' disc no longer carries a
+cylinder's painted mark: at 40 turns a second that was a flash in one picture and gone in the next, which the flicker film found.
+
+**Left.** Higher shapes, tapered wings, tails and fins that bend, an unbalanced aileron on its hinge (session 4), buffet.

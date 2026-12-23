@@ -7,7 +7,7 @@ use bevy::prelude::*;
 use kn_math::DVec3;
 use kn_physics::Shape;
 use kn_shell::draw::{f32_of, flat_mesh};
-use kn_shell::{Dress, Leap, Placed, Wardrobe};
+use kn_shell::{Dress, Leap, Paint, Placed, Wardrobe};
 use kn_stress::air_water::Washout;
 use kn_units::Meters;
 
@@ -119,6 +119,11 @@ pub(crate) fn disc(wardrobe: &mut Wardrobe, covers: f32, rgb: [u8; 3]) -> Dress 
         ..default()
     });
     Dress { mesh, paint, mark: None, leap: Leap::default() }
+}
+
+/// A solid's, unmarked.
+pub(crate) fn bare(wardrobe: &mut Wardrobe, shape: Shape, paint: Paint) -> Dress {
+    Dress { mesh: wardrobe.shape(shape), paint: wardrobe.paint(paint), mark: None, leap: Leap::default() }
 }
 
 /// The sand's.

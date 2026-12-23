@@ -16,8 +16,10 @@ use kn_units::{KilogramsPerCubicMeter, Meters, MetersPerSecond, PascalSeconds};
 
 use crate::Split;
 
+mod bends;
 mod wash;
 
+use bends::Bends;
 use wash::Wash;
 
 /// The velocity step of the central differences, as a fraction of the air's speed (at least 1 mm/s).
@@ -89,6 +91,9 @@ pub struct AeroBody {
     gaps: Vec<f64>,
     length: f64,
     last: Wrench,
+    /// Its wings that bend.
+    #[serde(default)]
+    bends: Vec<Bends>,
 }
 
 impl AeroBody {
@@ -104,6 +109,7 @@ impl AeroBody {
             gaps: Vec::new(),
             length: 1.0,
             last: Wrench::default(),
+            bends: Vec::new(),
         };
         out.reshape(shape);
         out
@@ -179,7 +185,7 @@ impl AeroBody {
         let (wind, v, w) = (back * medium.wind, back * v, back * w);
         let jets: Vec<Jet> =
             jets.iter().map(|j| Jet { start: back * (j.start - pose.position), axis: back * j.axis, ..*j }).collect();
-        let extra: Vec<Vec<DVec3>> = self
+        let mut extra: Vec<Vec<DVec3>> = self
             .wings
             .iter()
             .map(|m| {
@@ -187,6 +193,9 @@ impl AeroBody {
                 points.map(|at| back * field(pose.transform_point(at))).collect()
             })
             .collect();
+        for b in &self.bends {
+            b.blow(&self.wings, &mut extra);
+        }
         // The shape's middles, each beside what the field adds there: it is read once.
         let skin: Vec<(DVec3, DVec3)> = self
             .shape
@@ -213,6 +222,12 @@ impl AeroBody {
         }
         // The solve at the body's own motion warms the wings' circulation for the next step.
         self.wings = wings;
+        let moves = (pose, world.velocity(self.body).unwrap_or_default(), world.settings().gravity);
+        if let Some(own) = world.mass(self.body) {
+            for b in &mut self.bends {
+                b.step(&mut self.wings, moves, &own, medium.medium.density, world.settings().step);
+            }
+        }
         let p = c.positive_part(self.length);
         let damping = BodyDamping { linear: p.block(0, 0), coupling: p.block(0, 3), angular: p.block(3, 3) };
         let (force, moment) = if world.set_body_damping(self.body, damping) {

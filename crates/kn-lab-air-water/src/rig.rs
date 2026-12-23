@@ -6,13 +6,13 @@ use kn_dust::Cloud;
 use kn_math::DVec3;
 use kn_physics::{BodyId, Pose, Shape, World};
 use kn_stress::air_water::{
-    Aground, AirWaterKind, Airstrip, Alongside, Anchorage, Beach, FORD, FloatPlane, Ford, Frozen, Helipad, Inclining,
-    JetBoat, Lane, Model, RunUp, Runabout, Scene, ScrewStand, SeaWater, Seen, Slipway, SternDrive, Tow, Tunnel, Twins,
-    Wakes, Washout, riverbed,
+    Aground, AirWaterKind, Airstrip, Alongside, Anchorage, Beach, Dive, FORD, FloatPlane, Ford, Frozen, Helipad,
+    Inclining, JetBoat, Lane, Model, RunUp, Runabout, Scene, ScrewStand, SeaWater, Seen, Slipway, SternDrive, Tow,
+    Tunnel, Twins, Wakes, Washout, riverbed,
 };
 
 /// How many stations each bench has; the sixth's are the monster scenes.
-pub(crate) const STATIONS: [u8; 6] = [6, 12, 9, 6, 3, 6];
+pub(crate) const STATIONS: [u8; 6] = [6, 13, 9, 6, 3, 6];
 
 /// The bench on show.
 pub(crate) enum Rig {
@@ -30,6 +30,8 @@ pub(crate) enum Rig {
     SeaWater(Box<SeaWater>),
     /// Bench 2, the aeroplane on floats.
     Floats(Box<FloatPlane>),
+    /// Bench 2, the aeroplane in a dive.
+    Dive(Box<Dive>),
     /// Bench 2, the helicopter run up on its legs.
     RunUp(Box<RunUp>),
     /// Bench 3, the tilt test.
@@ -92,7 +94,8 @@ impl Rig {
             (2, 8) => Self::Airstrip(Box::default()),
             (2, 9) => Self::RunUp(Box::default()),
             (2, 10) => Self::Helipad(Box::new(Helipad::new(Lane::Uneven))),
-            (2, _) => Self::Floats(Box::default()),
+            (2, 11) => Self::Floats(Box::default()),
+            (2, _) => Self::Dive(Box::default()),
             (3, 0) => Self::Tilt(Box::default()),
             (3, 1) => Self::Tow(Box::default()),
             (3, 2) => Self::Plane(Box::default()),
@@ -126,6 +129,7 @@ impl Rig {
             Self::SeaWater(rig) => rig.act(),
             Self::Alongside(rig) => rig.act(),
             Self::Floats(rig) => rig.act(),
+            Self::Dive(rig) => rig.act(),
             Self::Tilt(rig) => rig.act(),
             Self::Tow(rig) => rig.act(),
             Self::Plane(rig) => rig.act(),
@@ -143,7 +147,10 @@ impl Rig {
 
     /// Whether its act changes what stands in its world, so that it is drawn again.
     pub(crate) const fn restands(&self) -> bool {
-        matches!(self, Self::Tunnel(_) | Self::Wakes(_) | Self::Anchorage(_) | Self::Airstrip(_) | Self::RunUp(_))
+        matches!(
+            self,
+            Self::Tunnel(_) | Self::Wakes(_) | Self::Anchorage(_) | Self::Airstrip(_) | Self::RunUp(_) | Self::Dive(_)
+        )
     }
 
     /// One 60 fps frame of a bench; the monster scenes are stepped by the lab, which keeps their times.
@@ -157,6 +164,7 @@ impl Rig {
             Self::SeaWater(rig) => rig.frame(),
             Self::Alongside(rig) => rig.frame(),
             Self::Floats(rig) => rig.frame(),
+            Self::Dive(rig) => rig.frame(),
             Self::Tilt(rig) => rig.frame(),
             Self::Tow(rig) => rig.frame(),
             Self::Plane(rig) => rig.frame(),
@@ -187,6 +195,7 @@ impl Rig {
             Self::SeaWater(rig) => Some(rig.world()),
             Self::Alongside(rig) => Some(rig.world()),
             Self::Floats(rig) => Some(rig.world()),
+            Self::Dive(rig) => Some(rig.world()),
             Self::Wakes(rig) => Some(rig.world()),
             Self::Beach(rig) => Some(rig.world()),
             Self::Slipway(rig) => Some(rig.world()),
@@ -235,6 +244,7 @@ impl Rig {
             Self::SeaWater(rig) => rig.seen(),
             Self::Alongside(rig) => rig.seen(),
             Self::Floats(rig) => rig.seen(),
+            Self::Dive(rig) => rig.seen(),
             Self::Scene(rig) => rig.seen(),
             _ => Seen::default(),
         }
@@ -291,7 +301,7 @@ impl Rig {
             Self::Frozen(rig) => Some(if Frozen::ground(x) < 0.0 { rig.level() } else { -0.1 }),
             Self::Washout(rig) => Some(rig.water(x)),
             Self::Helipad(rig) => rig.sea(x, z),
-            Self::Tunnel(_) | Self::Airstrip(_) | Self::RunUp(_) | Self::Scene(_) => None,
+            Self::Tunnel(_) | Self::Airstrip(_) | Self::RunUp(_) | Self::Dive(_) | Self::Scene(_) => None,
         }
     }
 
@@ -310,6 +320,7 @@ impl Rig {
         match self {
             Self::Slipway(rig) => rig.boat() == Some(body),
             Self::Floats(rig) => rig.is_float(body),
+            Self::Dive(rig) => rig.on_wing(body),
             Self::Drive(rig) => rig.boat() == Some(body),
             Self::SeaWater(rig) => rig.body() == Some(body),
             Self::Alongside(rig) => rig.body() == Some(body),
@@ -330,6 +341,7 @@ impl Rig {
             Self::Helipad(rig) => rig.place(),
             Self::Airstrip(rig) => rig.place(),
             Self::Floats(rig) => rig.place(),
+            Self::Dive(rig) => rig.place(),
             Self::Drive(rig) => rig.place(),
             Self::SeaWater(rig) => rig.place(),
             Self::Tow(rig) => rig.place(),
@@ -346,7 +358,7 @@ impl Rig {
         let ([_, far], ..) = FORD;
         Some(match self {
             Self::Tunnel(_) => (DVec3::new(1.0, 1.5, 0.0), 9.0),
-            Self::Helipad(_) | Self::Airstrip(_) | Self::Floats(_) => (at, 16.0),
+            Self::Helipad(_) | Self::Airstrip(_) | Self::Floats(_) | Self::Dive(_) => (at, 16.0),
             Self::RunUp(_) => (DVec3::Y * 1.5, 15.0),
             Self::Tilt(_) => (DVec3::new(0.0, 0.5, 0.0), 11.0),
             Self::Tow(_) => (at, 30.0),

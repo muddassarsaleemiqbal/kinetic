@@ -13,8 +13,8 @@ use kn_atmo::isa::SurfaceWeather;
 use kn_atmo::turbulence::scales;
 use kn_atmo::wake::{Over, Shedding, Trail, VortexSegment, tips};
 use kn_couple_air_water::{AeroBody, CableRun, CrankNose, Governor, Hub, Jet, Medium, RotorMount, Wire};
-use kn_math::{DVec3, det};
-use kn_physics::{BodyId, Drive, JointId, JointMotion, Material, Pose, World};
+use kn_math::{DQuat, DVec3, det};
+use kn_physics::{BodyId, Drive, JointId, JointMotion, Material, Pose, Shape, World};
 use kn_suspension::gas::Strut as Leg;
 use kn_tyre::castor::Castor;
 use kn_units::{
@@ -23,7 +23,7 @@ use kn_units::{
     RadiansPerSecond, Seconds, SquareMeters,
 };
 
-use super::airframe::{FUSELAGE, PROPELLER, Parts, WING, planes};
+use super::airframe::{FUSELAGE, PROPELLER, Parts, SPAR, WING, hinges, part, planes};
 use super::pilot::{Pilot, Reading, Sortie};
 use super::ridge::Ridge;
 use super::seen::{Seen, rotor};
@@ -43,6 +43,12 @@ const ENGINE: f64 = 540.0;
 /// the speed it idles at and the one it stops under, rad/s; and how hard its idle jet catches it, N·m per rad/s.
 const SHUT: (f64, f64, f64) = (94.0, 70.0, 25.0);
 const CATCHES: f64 = 15.0;
+/// Which of its surfaces the ailerons and the flaps are.
+const PORT: usize = 0;
+/// See [`PORT`].
+const STARBOARD: usize = 1;
+/// See [`PORT`].
+const FLAPS: usize = 2;
 /// Which of its surfaces the elevator is.
 const ELEVATOR: usize = 3;
 /// The slowest its engine turns its oil pumps at, rad/s.
@@ -193,6 +199,7 @@ impl Aircraft {
             legs: [0.0; 3],
             struck: (0, 0.0, false),
         };
+        out.aero.bend(0, SPAR.0, SPAR.1);
         if matches!(pilot.sortie, Sortie::Icing { .. }) {
             for _ in 0..ICED {
                 out.ice(world, 1.0);
@@ -260,9 +267,97 @@ impl Aircraft {
         out.sweeps.extend(rotor(world, &self.propeller));
         if let Some(pose) = world.pose(self.body()) {
             out.wheels.extend(self.wheels.iter().map(|w| w.seen(&pose)));
-            out.plates.extend(planes().map(|(size, at)| (size, pose.compose(&Pose::at(at)))));
+            let [(wing, at), tail @ ..] = planes();
+            out.plates.extend(self.halves(wing, at).map(|(size, place)| (size, pose.compose(&place))));
+            out.plates.extend(tail.map(|(size, at)| (size, pose.compose(&Pose::at(at)))));
             out.plates.extend(self.wheels.iter().map(|w| w.hung(&pose, LEG)));
         }
+    }
+
+    /// How the starboard half of its wing (0) or the port one (1) lies on the airframe about the wing's middle: raised and twisted as it is bent.
+    fn turned(&self, half: usize) -> Option<DQuat> {
+        let flex = self.aero.bent(0)?;
+        let [(size, _), ..] = planes();
+        let side = if half == 0 { 1.0 } else { -1.0 };
+        let rise = 2.0 * flex.rises().get(half)?.value() / size.z;
+        // Its middle has some two thirds of its tip's twist.
+        Some(DQuat::from_rotation_x(-side * rise) * DQuat::from_rotation_z(0.7 * flex.twists().get(half)?.value()))
+    }
+
+    /// The ailerons and the flaps as plates that go with the wing's bending, half by half, and which bodies those are: to draw in the bodies' place
+    /// where a wing bends far. What is on a half that has come off is gone with it.
+    pub fn on_wing(&self, world: &World) -> (Vec<(DVec3, Pose)>, [Option<BodyId>; 3]) {
+        let bodies = [PORT, STARBOARD, FLAPS].map(|k| self.surfaces.get(k).map(|(body, _)| *body));
+        let Some(pose) = world.pose(self.body()) else { return (Vec::new(), bodies) };
+        let [(_, at), ..] = planes();
+        let lines = hinges();
+        let mut out = Vec::new();
+        for (half, off) in self.broken().into_iter().enumerate().filter(|(_, off)| !off) {
+            let (Some(turn), false) = (self.turned(half), off) else { continue };
+            let (side, aileron) = if half == 0 { (1.0, STARBOARD) } else { (-1.0, PORT) };
+            for k in [aileron, FLAPS] {
+                let (Some((line, _, size)), Some((_, joint))) = (lines.get(k), self.surfaces.get(k)) else { continue };
+                let angle = match world.joint_motion(*joint) {
+                    Some(JointMotion::Turning { angle, .. }) => angle.value(),
+                    _ => 0.0,
+                };
+                // Its own half of the flaps, which go across.
+                let (line, size) = if k == FLAPS {
+                    (*line + DVec3::Z * (side * 0.25 * size.z), DVec3::new(size.x, size.y, 0.5 * size.z))
+                } else {
+                    (*line, *size)
+                };
+                let set = DQuat::from_rotation_z(angle);
+                let middle = line - at - set * DVec3::X * (0.5 * size.x);
+                out.push((size, pose.compose(&Pose::new(at + turn * middle, turn * set))));
+            }
+        }
+        (out, bodies)
+    }
+
+    /// The two halves of its wing, a plate of `size` with its middle `at`, each bent up and twisted as it is, or the stub that is left where one has come off.
+    fn halves(&self, size: DVec3, at: DVec3) -> impl Iterator<Item = (DVec3, Pose)> + '_ {
+        let long = 0.5 * size.z;
+        [1.0, -1.0].into_iter().enumerate().filter_map(move |(k, side)| {
+            let turn = self.turned(k)?;
+            let middle = at + turn * DVec3::Z * (side * 0.5 * long);
+            if self.broken().get(k) != Some(&false) {
+                let stub = SPAR.1.value();
+                return Some((DVec3::new(size.x, size.y, stub), Pose::at(at + DVec3::Z * (side * 0.5 * stub))));
+            }
+            Some((DVec3::new(size.x, size.y, long), Pose::new(middle, turn)))
+        })
+    }
+
+    /// Its wing's halves that broke at the last step fly loose, each one's aileron a part of it from then on, and the flaps with the last.
+    fn shed_halves(&mut self, world: &mut World, before: [bool; 2]) {
+        let (Some(pose), Some((v, w))) = (world.pose(self.body()), world.velocity(self.body())) else { return };
+        let now = self.broken();
+        for (k, side) in [1.0, -1.0].into_iter().enumerate() {
+            if now.get(k) == before.get(k) {
+                continue;
+            }
+            let [(size, at), ..] = planes();
+            let long = 0.5 * size.z - SPAR.1.value();
+            let size = DVec3::new(WING.1, size.y, long);
+            let out = pose.rotation * (at + DVec3::Z * (side * (SPAR.1.value() + 0.5 * long)));
+            let mass = SPAR.0.mass * long;
+            let moments = [mass * long * long / 12.0, mass * long * long / 12.0, mass * WING.1 * WING.1 / 12.0];
+            let place = Pose::new(pose.position + out, pose.rotation);
+            let _ = part(world, (Shape::cuboid(size), place), (mass, moments), (v + w.cross(out), w), 0);
+            let aileron = if k == 0 { STARBOARD } else { PORT };
+            for gone in [aileron, FLAPS].into_iter().take(if now == [true; 2] { 2 } else { 1 }) {
+                if let Some((body, _)) = self.surfaces.get(gone) {
+                    world.remove_body(*body);
+                }
+            }
+        }
+    }
+
+    /// Which halves of its wing have come off, the starboard one first.
+    #[must_use]
+    pub fn broken(&self) -> [bool; 2] {
+        self.aero.bent(0).map_or([false; 2], kn_aero_surface::Flex::broken)
     }
 
     /// Grows ice on the wings and the propeller for `dt` s at the speed it flies.
@@ -326,7 +421,9 @@ impl Aircraft {
         self.strike(world, ridge);
         let field = |at: DVec3| induced(wakes, at, now);
         let jets: Vec<Jet> = jet.into_iter().collect();
+        let whole = self.broken();
         let _ = self.aero.load_with(world, &medium, &jets, &field);
+        self.shed_halves(world, whole);
         self.read_hinges();
         self.wind_trim(dt);
         let speed = (wind - velocity).length();

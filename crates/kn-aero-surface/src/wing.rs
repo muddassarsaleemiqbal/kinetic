@@ -89,6 +89,12 @@ pub struct Wing {
     moments: Vec<DVec3>,
     /// Each strip's angle of attack and dynamic pressure at the last solve.
     flow: Vec<(f64, f64)>,
+    /// The air's speed along each strip's chord at the last solve, m/s, and its Mach number.
+    #[serde(default)]
+    speeds: Vec<(f64, f64)>,
+    /// Its span over its mean chord, as it was built.
+    #[serde(default = "endless")]
+    slender: f64,
     /// What the ground leaves of the wing's induced velocity: 1 in free air, `1 − σ` in ground effect.
     ground: f64,
 }
@@ -121,6 +127,7 @@ impl Wing {
             }
         }
         let n = strips.len();
+        let slender = slender(&strips, &frames);
         Self {
             strips,
             frames,
@@ -129,6 +136,8 @@ impl Wing {
             forces: vec![DVec3::ZERO; n],
             moments: vec![DVec3::ZERO; n],
             flow: vec![(0.0, 0.0); n],
+            speeds: vec![(0.0, 0.0); n],
+            slender,
             ground: 1.0,
         }
     }
@@ -139,6 +148,7 @@ impl Wing {
     pub fn by_strips(strips: Vec<Strip>, downstream: DVec3) -> Self {
         let mut wing = Self::new(strips, downstream);
         wing.influence.fill(DVec3::ZERO);
+        wing.slender = endless();
         wing
     }
 
@@ -154,14 +164,21 @@ impl Wing {
         };
         let (kept, parted) = (block(0, at), block(at, n));
         self.influence = kept;
+        let (strips, frames) = (self.strips.split_off(at), self.frames.split_off(at));
+        // A wing without a wake has none in two either.
+        let whole = self.slender;
+        let of = |strips: &[Strip], frames: &[Axes]| if whole < endless() { slender(strips, frames) } else { whole };
+        self.slender = of(&self.strips, &self.frames);
         Self {
-            strips: self.strips.split_off(at),
-            frames: self.frames.split_off(at),
+            slender: of(&strips, &frames),
+            strips,
+            frames,
             influence: parted,
             circulation: self.circulation.split_off(at),
             forces: self.forces.split_off(at),
             moments: self.moments.split_off(at),
             flow: self.flow.split_off(at),
+            speeds: self.speeds.split_off(at),
             ground: self.ground,
         }
     }
@@ -273,6 +290,40 @@ impl Wing {
     /// Each strip's control point, where it reads its air and its force acts.
     pub fn control_points(&self) -> impl Iterator<Item = DVec3> + '_ {
         self.frames.iter().map(|f| f.point)
+    }
+
+    /// What strip `i` pushes with at the last solve.
+    pub(crate) fn pushes(&self, i: usize) -> Option<Push> {
+        let (strip, frame, force) = (self.strips.get(i)?, self.frames.get(i)?, self.forces.get(i)?);
+        let &(alpha, q) = self.flow.get(i)?;
+        let (speed, mach) = self.speeds.get(i).copied()?;
+        let (section, area) = (strip.section(), strip.chord.value() * frame.length);
+        let at = |a: f64| section.coefficients(Radians::new(a), mach);
+        let slope = (at(alpha + SLOPE_STEP).lift - at(alpha - SLOPE_STEP).lift) / (2.0 * SLOPE_STEP);
+        // What its own wake leaves of it, as Prandtl's elliptic wing has it.
+        let share = 1.0 + det::max(slope, 0.0) * self.ground / (core::f64::consts::PI * self.slender);
+        Some(Push {
+            lift: force.dot(frame.normal),
+            moment: q * area * strip.chord.value() * at(alpha).moment,
+            speed,
+            gains: q * area * slope / (share * det::max(speed.abs(), 1.0)),
+        })
+    }
+
+    /// The way strip `i` lifts: its section's normal, a unit vector.
+    #[must_use]
+    pub fn normal(&self, i: usize) -> DVec3 {
+        self.frames.get(i).map_or(DVec3::ZERO, |f| f.normal)
+    }
+
+    /// Strip `i` comes off: from now on nothing is there.
+    pub fn tear(&mut self, i: usize) {
+        if let Some(s) = self.strips.get_mut(i) {
+            (s.chord, s.flap, s.ice) = (Meters::new(0.0), None, Ice::default());
+        }
+        if let Some(g) = self.circulation.get_mut(i) {
+            *g = 0.0;
+        }
     }
 
     /// Solves the circulation for `air`, the velocity of the air relative to each strip at its control point (wing
@@ -403,6 +454,7 @@ impl Wing {
     /// Each strip's force and the wing's net loads at the solved circulation.
     fn loads(&mut self, air: &[DVec3], density: f64, sound: f64) -> WingLoads {
         let mut total = WingLoads::default();
+        self.speeds = air.iter().zip(&self.frames).map(|(v, f)| (v.dot(f.chord), v.length() / sound)).collect();
         for i in 0..self.strips.len() {
             let force_moment = self.strip_load(i, air, density, sound);
             if let Some(f) = self.forces.get_mut(i) {
@@ -443,6 +495,28 @@ impl Wing {
         let moment = frame.span * (q_area * strip.chord.value() * c.moment);
         (force, moment, (alpha, 0.5 * density * speed2))
     }
+}
+
+/// A strip's push at the last solve: its lift along its own normal, N, its section's own moment about the quarter chord, nose up, N·m, the air's speed
+/// along its chord, m/s, and how much more it lifts for each metre a second more of upwash, N·s/m.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Push {
+    pub lift: f64,
+    pub moment: f64,
+    pub speed: f64,
+    pub gains: f64,
+}
+
+/// The span over the mean chord of a wing of `strips`.
+fn slender(strips: &[Strip], frames: &[Axes]) -> f64 {
+    let area: f64 = strips.iter().zip(frames).map(|(s, f)| s.chord.value() * f.length).sum();
+    let span: f64 = frames.iter().map(|f| f.length).sum();
+    span * span / area.max(1e-9)
+}
+
+/// The aspect ratio of a wing whose own is not known: its wake takes nothing.
+const fn endless() -> f64 {
+    f64::MAX
 }
 
 impl Strip {

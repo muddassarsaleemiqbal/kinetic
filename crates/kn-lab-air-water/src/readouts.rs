@@ -2,9 +2,9 @@
 
 use bevy::prelude::Color;
 use kn_stress::air_water::{
-    Aground, Airstrip, Alongside, Anchorage, Arrival, Balance, Beach, Berthing, Does, FloatPlane, Ford, Frozen, HURRY,
-    Held, Helipad, Inclining, JetBoat, Lane, Leaded, Phase, Rigged, RunUp, Runabout, Running, ScrewStand, SeaWater,
-    Slipway, SternDrive, Tow, Trouble, Tunnel, Twins, Wakes, Washout,
+    Aground, Airstrip, Alongside, Anchorage, Arrival, Balance, Beach, Berthing, Dive, DiveWing, Does, FloatPlane, Ford,
+    Frozen, HURRY, Held, Helipad, Inclining, JetBoat, Lane, Leaded, Phase, Rigged, RunUp, Runabout, Running,
+    ScrewStand, SeaWater, Slipway, SternDrive, Tow, Trouble, Tunnel, Twins, Wakes, Washout,
 };
 
 use crate::panel::{GREEN, PLAIN, RED};
@@ -29,6 +29,7 @@ pub(crate) fn lines(rig: &Rig, wind: f64) -> Vec<Line> {
         Rig::SeaWater(rig) => seawater(rig),
         Rig::Alongside(rig) => alongside(rig),
         Rig::Floats(rig) => floats(rig),
+        Rig::Dive(rig) => dive(rig),
         Rig::Aground(rig) => aground(rig),
         Rig::Slipway(rig) => slipway(rig),
         Rig::Screw(rig) => screw(rig),
@@ -417,6 +418,34 @@ fn floats(rig: &FloatPlane) -> (String, Vec<Line>) {
         plain(format!("its floats' step is {:+.2} m over the water", s.keel)),
         plain(format!("they carry {:.0} % of it, {:.0} % of that by planing", 100.0 * s.floats, 100.0 * s.planes)),
         plain(format!("propeller {:.0} rev/min", s.propeller * 9.549_3)),
+    ];
+    (title, lines)
+}
+
+/// Bench 2's aeroplane in a dive.
+fn dive(rig: &Dive) -> (String, Vec<Line>) {
+    let wing = match rig.wing {
+        DiveWing::Sound => "its wing sound",
+        DiveWing::Loose => "the skin round its spar loose",
+        DiveWing::Wet => "its wing's skin loose and rain water in it",
+    };
+    let title = format!("Bench 2, a light aeroplane in a dive, {wing} (Enter: the next)");
+    let Some(d) = rig.diving() else { return (title, Vec::new()) };
+    let tip = |side: &str, off: bool, (rise, twist): (f64, f64)| {
+        if off {
+            return judged(format!("{side} half of its wing: OFF"), false);
+        }
+        judged(
+            format!("{side} tip {:+.0} mm up, twisted {:+.2} degrees", 1e3 * rise, twist.to_degrees()),
+            twist.abs() < 0.03 && rise.abs() < 0.3,
+        )
+    };
+    let ([right, left], [right_off, left_off]) = (d.tips, d.off);
+    let lines = vec![
+        plain(format!("{:.1} m/s, {:.0} m up", d.speed, d.height.max(0.0))),
+        tip("right", right_off, right),
+        tip("left", left_off, left),
+        judged(format!("it swings {:.2} degrees from side to side", d.swings.to_degrees()), d.swings < 0.01),
     ];
     (title, lines)
 }

@@ -24,6 +24,8 @@ const STEPS: (f64, f64) = (0.25, 0.3);
 const FOLLOWS: [(f64, f64); 2] = [(0.02, 0.01), (0.06, 0.05)];
 /// The nose's attitude held rolling, rad, the share of the wheels' load braked with, and the brakes' speed, m/s, below which only half is.
 const ROLLS: (f64, f64) = (0.02, 0.3);
+/// How fast it dives for each metre a second it is slower than it should be.
+const DIVES: f64 = 3.0;
 /// The distance a course or circle is closed over, m.
 const CLOSE: f64 = 250.0;
 
@@ -44,6 +46,8 @@ pub enum Sortie {
     Ridge { course: Course, height: f64 },
     /// Straight and level along `course` in the icing cloud.
     Icing { course: Course, height: f64 },
+    /// Straight along `course` at airspeed `speed`, diving for what its engine cannot give.
+    Dive { course: Course, speed: f64 },
 }
 
 /// A straight course over the ground: a point on it and its direction (unit, level).
@@ -124,6 +128,7 @@ impl Pilot {
             Sortie::Landing { .. } | Sortie::Floats { .. } => 34.0,
             Sortie::Ridge { .. } => 45.0,
             Sortie::Icing { .. } => 50.0,
+            Sortie::Dive { speed, .. } => speed,
             _ => 55.0,
         }
     }
@@ -152,6 +157,10 @@ impl Pilot {
             | Sortie::Trail { course, height }
             | Sortie::Ridge { course, height }
             | Sortie::Icing { course, height } => (hold(height), 0.0, course.steer(position).0),
+            Sortie::Dive { course, speed: to } => {
+                // As steep as its own weight must make up, over what it flies level.
+                (det::clamp(-DIVES * (to - speed), -45.0, 2.0), 0.0, course.steer(position).0)
+            }
             Sortie::Floats { course, height, away } => {
                 let floats = position.y - ground - AFLOAT;
                 let sinks = -det::min(FLARE.1 * det::max(floats, 0.0) + 0.5 * FLARE.2, speed * GLIDE);
