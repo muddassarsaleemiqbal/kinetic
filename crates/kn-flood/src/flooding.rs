@@ -9,6 +9,7 @@ use kn_math::{DQuat, DVec3};
 use kn_units::{CubicMeters, KilogramsPerCubicMeter, Meters, MetersPerSecondSquared, Pascals, Seconds};
 
 use crate::air::{Outside, pockets};
+use crate::bulkhead::Bulkhead;
 use crate::opening::{Opening, Room};
 use crate::sounding::Compartment;
 use crate::transfer::{Pocket, Side, transfer};
@@ -18,6 +19,9 @@ use crate::transfer::{Pocket, Side, transfer};
 pub struct Flooding {
     compartments: Vec<Compartment>,
     openings: Vec<Opening>,
+    /// The bulkheads between them that a flood can break.
+    #[serde(default)]
+    walls: Vec<Bulkhead>,
     /// The water's density and the air's pressure on it, which only rooms that shut their air in feel.
     #[serde(default = "sea_water")]
     outside: (KilogramsPerCubicMeter, Pascals),
@@ -32,7 +36,20 @@ impl Flooding {
     /// The hull's `compartments` and `openings`; an opening naming a compartment the hull lacks passes nothing.
     #[must_use]
     pub fn new(compartments: Vec<Compartment>, openings: Vec<Opening>) -> Self {
-        Self { compartments, openings, outside: sea_water() }
+        Self { compartments, openings, walls: Vec::new(), outside: sea_water() }
+    }
+
+    /// The same with bulkheads that can give way between its compartments.
+    #[must_use]
+    pub fn walled(mut self, walls: Vec<Bulkhead>) -> Self {
+        self.walls = walls;
+        self
+    }
+
+    /// The bulkheads that a flood can break, and those it has.
+    #[must_use]
+    pub fn bulkheads(&self) -> &[Bulkhead] {
+        &self.walls
     }
 
     /// The same in water of `density` under air at `atmosphere`, in place of the sea's at 15 °C and a standard
@@ -101,7 +118,8 @@ impl Flooding {
         let mut flows = Vec::with_capacity(self.openings.len());
         let (density, atmosphere) = self.outside;
         let outside = Outside::new(atmosphere, density, gravity, sea);
-        let pockets = pockets(&mut self.compartments, &self.openings, pose, &outside);
+        let pockets = pockets(&mut self.compartments, &self.openings, pose, &outside, dt);
+        self.breaks(&pockets, pose, outside.weight);
         let compartments = &mut self.compartments;
         for opening in &self.openings {
             let [first, second] = opening.between;
@@ -116,6 +134,22 @@ impl Flooding {
             flows.push(moved);
         }
         flows
+    }
+
+    /// Breaks the bulkheads that the water and the air on their two sides fold, each an opening from then on.
+    fn breaks(&mut self, pockets: &[Pocket], pose: (DVec3, DQuat), weight: f64) {
+        for wall in self.walls.iter_mut().filter(|w| !w.gone) {
+            let side = |room: usize| {
+                let level = self.compartments.get(room)?.sound(pose).level.value();
+                Some((level, pockets.get(room).copied().unwrap_or_default()))
+            };
+            let [a, b] = wall.between;
+            let (Some(a), Some(b)) = (side(a), side(b)) else { continue };
+            if wall.load([a, b], weight, pose) >= 1.0 {
+                wall.gone = true;
+                self.openings.push(wall.torn());
+            }
+        }
     }
 }
 

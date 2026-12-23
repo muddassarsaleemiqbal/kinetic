@@ -11,6 +11,10 @@ use super::shore::{Fan, fan};
 use super::{Mean, evolve};
 use crate::dispersion::{frequency, group_speed};
 use crate::spectrum::{SeaState, spreading};
+use crate::swell::Swell;
+
+/// The key a swell's own waves are drawn by, where no wind sea has drawn one.
+const SWELLS: u64 = 0x5E_11;
 
 /// One band: a periodic `cells × cells` patch `size` across.
 #[derive(Clone, Debug, PartialEq)]
@@ -109,6 +113,49 @@ impl Band {
             }
         }
         band
+    }
+
+    /// Lays `swell` over the sea in its bins: each keeps the wave it drew, made as much higher as its share of the two together asks. The patch has few ways
+    /// for a long wave to run, so the bins' shares are held to the swell's own variance.
+    pub(super) fn cross(&mut self, swell: &Swell) {
+        let (n, depth) = (self.cells, self.depth.map(Meters::new));
+        let dk = 2.0 * core::f64::consts::PI / self.size;
+        let narrow = SeaState { spreading: swell.spreading(), ..swell.storm };
+        let laid = |density: &dyn Fn(RadiansPerSecond) -> f64| -> Vec<f64> {
+            (0..n * n)
+                .map(|b| match (wave(b % n, n), wave(b / n, n)) {
+                    (Some(i), Some(j)) => share(&narrow, density, depth, (i * dk, j * dk), dk),
+                    _ => 0.0,
+                })
+                .collect()
+        };
+        let mut adds = laid(&|w| swell.density(w));
+        if adds.iter().sum::<f64>() <= 0.0 {
+            // Longer than the patch: it runs as the longest waves that fit there.
+            let longest = frequency(RadiansPerMeter::new(1.5 * dk), depth);
+            adds = laid(&|w| if w <= longest { 1.0 } else { 0.0 });
+        }
+        let (whole, wanted) = (adds.iter().sum::<f64>(), swell.variance());
+        if whole <= 0.0 || wanted <= 0.0 {
+            return;
+        }
+        let was = self.expected_variance();
+        let bins = self.amplitude.iter_mut().zip(&mut self.power).zip(adds);
+        for (bin, ((amplitude, power), add)) in (0_u64..).zip(bins) {
+            let both = *power + add * wanted / whole;
+            // A bin the wind sea leaves empty draws its own wave.
+            let draw = |c: u64| kn_math::noise::gaussian(SWELLS, 0, bin, c);
+            *amplitude = if *power > 1e-300 {
+                amplitude.scale(kn_math::det::sqrt(both / *power))
+            } else {
+                Complex::new(draw(0), draw(1)).scale(kn_math::det::sqrt(both / 4.0))
+            };
+            *power = both;
+        }
+        if wanted > was {
+            let (sin, cos) = kn_math::det::sin_cos(swell.storm.heading.value());
+            (self.heading, self.fan) = ([cos, sin], fan(swell.storm.heading.value(), swell.spreading()));
+        }
     }
 
     /// A test band holding one wave: bin `bin`'s `h₀` and nothing else.
@@ -214,11 +261,27 @@ fn bin_power(sea: &SeaState, depth: Option<Meters>, kx: f64, kz: f64, dk: f64, k
     if k <= keep.0 || k > keep.1 || k <= 0.0 {
         return (0.0, omega.value());
     }
-    let slope = group_speed(RadiansPerMeter::new(k), depth).value();
+    (share(sea, &|w| sea.density(w), depth, (kx, kz), dk), omega.value())
+}
+
+/// `P Δk²` for wavevector `(kx, kz)` of a sea with the spectrum `density`, spread as `sea` is.
+fn share(
+    sea: &SeaState,
+    density: &dyn Fn(RadiansPerSecond) -> f64,
+    depth: Option<Meters>,
+    (kx, kz): (f64, f64),
+    dk: f64,
+) -> f64 {
+    let k = kn_math::det::hypot(kx, kz);
+    if k <= 0.0 {
+        return 0.0;
+    }
+    let at = RadiansPerMeter::new(k);
+    let (omega, slope) = (frequency(at, depth), group_speed(at, depth).value());
     // `h₀(k) e^(iωt)` runs along `−k̂`, so that is the way its share of the spreading is read.
     let angle = kn_math::det::atan2(-kz, -kx) - sea.heading.value();
-    let density = sea.density(RadiansPerSecond::new(omega.value())) * slope * spreading(angle, sea.spreading) / k;
-    (density * dk * dk, omega.value())
+    let density = density(RadiansPerSecond::new(omega.value())) * slope * spreading(angle, sea.spreading) / k;
+    density * dk * dk
 }
 
 /// `n` as a float, exactly below 2⁵³.

@@ -13,7 +13,16 @@ const DT: Seconds = Seconds::new(1.0 / 240.0);
 const METRE: i64 = 25_000;
 
 fn water<'a>(tide: Tide, sea: f64, lakes: &'a [Lake]) -> Water<'a> {
-    Water { sea_level: Meters::new(sea), tide, ocean: None, current: DVec3::ZERO, inlets: &[], lakes, rivers: &[] }
+    Water {
+        sea_level: Meters::new(sea),
+        tide,
+        ocean: None,
+        current: DVec3::ZERO,
+        coast: None,
+        inlets: &[],
+        lakes,
+        rivers: &[],
+    }
 }
 
 /// Runs `seconds` of dry weather with `water` over the ground.

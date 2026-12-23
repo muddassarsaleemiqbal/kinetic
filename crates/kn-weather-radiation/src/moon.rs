@@ -68,6 +68,40 @@ pub fn ecliptic(julian: f64) -> (f64, f64, f64) {
     (longitude.to_radians(), latitude.to_radians(), EARTH_RADIUS / det::sin(parallax.to_radians()))
 }
 
+/// The moon on the celestial sphere, seen from the Earth's middle.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Equatorial {
+    /// Its right ascension.
+    pub right_ascension: Radians,
+    /// Its declination.
+    pub declination: Radians,
+    /// Its distance, km.
+    pub distance: f64,
+}
+
+/// The moon on Julian day `julian` (Meeus eq. 13.3 and 13.4).
+#[must_use]
+pub fn equatorial(julian: f64) -> Equatorial {
+    let (longitude, latitude, distance) = ecliptic(julian);
+    let t = (julian - J2000) / CENTURY;
+    let obliquity = (23.439_291 - 0.013_004_2 * t).to_radians();
+    let (sin_l, cos_l) = det::sin_cos(longitude);
+    let (sin_b, cos_b) = det::sin_cos(latitude);
+    let (sin_e, cos_e) = det::sin_cos(obliquity);
+    let right_ascension = det::atan2(sin_l * cos_e - sin_b / cos_b.max(1e-12) * sin_e, cos_l);
+    let declination = det::asin(sin_b * cos_e + cos_b * sin_e * sin_l);
+    Equatorial { right_ascension: Radians::new(right_ascension), declination: Radians::new(declination), distance }
+}
+
+/// The hour angle at `longitude` on Julian day `julian` of what stands at `right_ascension` (Meeus eq. 12.4).
+#[must_use]
+pub fn hour_angle(julian: f64, longitude: Radians, right_ascension: Radians) -> Radians {
+    let days = julian - J2000;
+    let t = days / CENTURY;
+    let sidereal = (280.460_618_37 + 360.985_647_366_29 * days + 0.000_387_933 * t * t).to_radians();
+    Radians::new(sidereal + longitude.value() - right_ascension.value())
+}
+
 /// Where the moon stands seen from a place, and how bright it is.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Moon {
@@ -90,18 +124,11 @@ impl Moon {
     #[must_use]
     pub fn at(clock: Seconds, place: &Place) -> Self {
         let julian = julian_day(clock);
-        let (longitude, latitude, distance) = ecliptic(julian);
-        let t = (julian - J2000) / CENTURY;
-        let obliquity = (23.439_291 - 0.013_004_2 * t).to_radians();
-        let (sin_l, cos_l) = det::sin_cos(longitude);
-        let (sin_b, cos_b) = det::sin_cos(latitude);
-        let (sin_e, cos_e) = det::sin_cos(obliquity);
-        let right_ascension = det::atan2(sin_l * cos_e - sin_b / cos_b.max(1e-12) * sin_e, cos_l);
-        let declination = det::asin(sin_b * cos_e + cos_b * sin_e * sin_l);
-        let days = julian - J2000;
-        let sidereal = (280.460_618_37 + 360.985_647_366_29 * days + 0.000_387_933 * t * t).to_radians();
-        let hour_angle = sidereal + place.longitude.value() - right_ascension;
-        let (true_zenith, azimuth) = geometric(place.latitude, Radians::new(declination), Radians::new(hour_angle));
+        let (longitude, latitude, _) = ecliptic(julian);
+        let cos_b = det::cos(latitude);
+        let Equatorial { right_ascension, declination, distance } = equatorial(julian);
+        let hour_angle = hour_angle(julian, place.longitude, right_ascension);
+        let (true_zenith, azimuth) = geometric(place.latitude, declination, hour_angle);
         let geocentric = 90.0 - true_zenith.value().to_degrees();
         let parallax = det::asin(EARTH_RADIUS / distance).to_degrees() * det::cos(geocentric.to_radians());
         let altitude = geocentric - parallax;

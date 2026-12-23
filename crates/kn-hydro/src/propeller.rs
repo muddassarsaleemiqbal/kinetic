@@ -16,6 +16,7 @@ mod angles;
 pub mod cavitation;
 pub mod duct;
 mod nozzle;
+pub mod pitting;
 mod quadrant;
 mod screw;
 pub mod series;
@@ -26,6 +27,7 @@ pub mod ventilation;
 
 pub use cavitation::{Immersion, back_cavitation, cavitation_number, thrust_kept};
 pub use duct::Ducted;
+pub use pitting::Pitting;
 pub use screw::Screw;
 pub use series::{BSeries, Loads, MOST_ADVANCE};
 pub use slipstream::{Slipstream, slipstream};

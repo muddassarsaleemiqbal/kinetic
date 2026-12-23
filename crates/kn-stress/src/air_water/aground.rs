@@ -139,6 +139,7 @@ impl Aground {
             tide: Tide::default(),
             ocean: self.scene.sea().map(|s| &s.frame),
             current: DVec3::ZERO,
+            coast: None,
             inlets: &[],
             lakes: &[],
             rivers: &[],

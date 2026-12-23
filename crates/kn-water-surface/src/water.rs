@@ -2,16 +2,18 @@
 //! current, and the terrain's puddles, merged in that order of precedence. The caller's coupler fills the ground
 //! elevation and the terrain's puddle depth under the point; this crate never reads the terrain.
 
+mod coast;
 mod flood;
 mod inlet;
 mod lake;
 mod river;
 mod tide;
 
+pub use coast::{Coast, drift};
 pub use inlet::Inlet;
 pub use lake::Lake;
 pub use river::{Plain, Reach, Station, manning};
-pub use tide::Tide;
+pub use tide::{M2_PERIOD, S2_PERIOD, Tide};
 
 use kn_math::DVec3;
 use kn_units::{KilogramsPerCubicMeter, Meters, Seconds};
@@ -47,8 +49,10 @@ pub struct Water<'a> {
     pub tide: Tide,
     /// The ocean's surface fields at the query's time, if the region has sea.
     pub ocean: Option<&'a OceanFrame>,
-    /// The regional current, m/s (horizontal).
+    /// The regional current, m/s (horizontal): the open sea's, where a coast shapes it.
     pub current: DVec3,
+    /// The coast that shapes its currents, if they change along it.
+    pub coast: Option<&'a Coast>,
     /// The mouths of its harbours and estuaries, the tide streaming through them.
     pub inlets: &'a [Inlet],
     /// Lakes and reservoirs.
@@ -139,7 +143,7 @@ pub fn sample_water(water: &Water<'_>, query: &WaterQuery, now: Seconds) -> Wate
             surface_y: Meters::new(surface),
             depth: Meters::new(kn_math::det::max(surface - ground, 0.0)),
             normal: water.ocean.map_or(DVec3::Y, |o| o.normal_over(x, z, still)),
-            velocity: wave.velocity + water.current + stream(water, (x, z), now),
+            velocity: wave.velocity + regional(water, (x, z), now) + stream(water, (x, z), now),
             lift: wave.lift,
             density: KilogramsPerCubicMeter::new(SEA_WATER),
             kind: WaterKind::Ocean,
@@ -150,6 +154,11 @@ pub fn sample_water(water: &Water<'_>, query: &WaterQuery, now: Seconds) -> Wate
         return fresh(ground + query.puddle.value(), DVec3::ZERO, WaterKind::Puddle);
     }
     WaterSample { density: KilogramsPerCubicMeter::ZERO, ..fresh(ground, DVec3::ZERO, WaterKind::Dry) }
+}
+
+/// The region's own current at (`x`, `z`): the coast's, with the tide running along it, or an even one.
+fn regional(water: &Water<'_>, at: (f64, f64), now: Seconds) -> DVec3 {
+    water.coast.map_or(water.current, |coast| coast.current(at, water.tide.rate(now), water.current))
 }
 
 /// The tide's stream at (`x`, `z`): the strongest of the region's mouths there.

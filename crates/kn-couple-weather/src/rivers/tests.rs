@@ -61,6 +61,7 @@ fn a_storm_raises_the_river_and_floods_its_banks() {
             ocean: None,
             current: DVec3::ZERO,
             lakes: &[],
+            coast: None,
             inlets: &[],
             rivers,
         };

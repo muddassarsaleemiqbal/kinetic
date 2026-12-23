@@ -1,6 +1,7 @@
 //! Free-surface water (`air-water-hydro.md` §1 and §2, plan 1.20).
 //!
 //! - [`spectrum`]: the JONSWAP and Pierson–Moskowitz wave spectra and the cos-2s directional spreading.
+//! - [`swell`]: a far storm's waves as they come in, the long ones first.
 //! - [`dispersion`]: linear (Airy) dispersion at any depth, both ways.
 //! - [`ocean`]: the deterministic two-band FFT ocean, its amplitudes drawn from a counter noise so the simulation
 //!   and the renderer derive the same waves from the same seed, advanced by the simulation's own time, with the
@@ -20,6 +21,7 @@ pub mod riprap;
 pub mod runoff;
 pub mod scour;
 pub mod spectrum;
+pub mod swell;
 pub mod water;
 
 pub use aquifer::{Aquifer, Layer, Over};
@@ -28,4 +30,7 @@ pub use ocean::{Band, Bed, Fan, Frame, Mean, Ocean, OceanFrame, Surface, Wave};
 pub use riprap::Apron;
 pub use scour::{Hole, Nose, Pier, Raft, Stream};
 pub use spectrum::{SeaState, pierson_moskowitz, pierson_moskowitz_peak, spreading};
-pub use water::{Lake, Plain, Reach, Station, Tide, Water, WaterKind, WaterQuery, WaterSample, manning, sample_water};
+pub use swell::Swell;
+pub use water::{
+    Coast, Lake, Plain, Reach, Station, Tide, Water, WaterKind, WaterQuery, WaterSample, manning, sample_water,
+};

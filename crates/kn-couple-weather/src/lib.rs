@@ -69,6 +69,7 @@ pub mod soak;
 pub mod solar;
 pub mod tarp;
 pub mod terrain;
+pub mod tides;
 pub mod window;
 pub mod wiper;
 
@@ -106,5 +107,6 @@ pub use sea::{WindSea, fetch};
 pub use soak::{Day, Panel, Soaked};
 pub use solar::Tilted;
 pub use terrain::{ground_weather, road_film, terrain_weather};
+pub use tides::Harbour;
 pub use window::{Asks, Between, Lifts, Window};
 pub use wiper::{Wash, Wiper};

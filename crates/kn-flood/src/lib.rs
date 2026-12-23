@@ -8,6 +8,7 @@
 //! - [`transfer`]: the exact pairwise square-root step, which moves water through one opening over a step and stops
 //!   at equal levels, with no reversal.
 //! - [`air`]: the air a room without a vent shuts in over its water, which holds the sea out and bubbles away.
+//! - [`bulkhead`]: a wall between two rooms, that folds under the water on one side of it.
 //! - [`flooding`]: a hull's compartments and openings stepped together against the sea.
 //! - [`hydrolock`]: water drawn in through an engine's air intake, and the cylinder it locks: the piston's stop and
 //!   the rod's load against Euler's.
@@ -22,6 +23,7 @@
 //! published source in its module's doc comment; nothing is taken from any game.
 
 pub mod air;
+pub mod bulkhead;
 pub mod flooding;
 pub mod hydrolock;
 pub mod opening;
@@ -30,6 +32,7 @@ pub mod sounding;
 pub mod stability;
 pub mod transfer;
 
+pub use bulkhead::Bulkhead;
 pub use flooding::Flooding;
 pub use hydrolock::{Cylinder, Induction, Intake};
 pub use opening::{Opening, Room};

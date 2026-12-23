@@ -138,6 +138,9 @@ pub struct Compartment {
     /// room open to the air above.
     #[serde(default)]
     pub(crate) air: Option<Joules>,
+    /// What that air's pressure times its volume is over that, warmed by being squeezed faster than it can give the heat up; and the room it had when that was last reckoned.
+    #[serde(default)]
+    pub(crate) warmth: (Joules, CubicMeters),
 }
 
 /// How many halvings the level's bisection takes at most: `2⁻⁶⁰` of the compartment's height is below `f64`'s
@@ -149,13 +152,20 @@ impl Compartment {
     #[must_use]
     pub fn new(shell: HydroMesh, water: CubicMeters) -> Self {
         let capacity = shell.volume();
-        Self { shell, water: CubicMeters::new(water.value().clamp(0.0, capacity.value())), capacity, air: None }
+        Self {
+            shell,
+            water: CubicMeters::new(water.value().clamp(0.0, capacity.value())),
+            capacity,
+            air: None,
+            warmth: Default::default(),
+        }
     }
 
     /// The compartment with its hatches shut and no vent, full of air at `pressure` over its water ([`crate::air`]).
     #[must_use]
     pub fn sealed(mut self, pressure: Pascals) -> Self {
         self.air = Some(Joules::new(pressure.value() * self.space().value()));
+        self.warmth = (Joules::new(0.0), self.space());
         self
     }
 

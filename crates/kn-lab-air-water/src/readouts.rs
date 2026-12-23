@@ -2,17 +2,21 @@
 
 use bevy::prelude::Color;
 use kn_stress::air_water::{
-    Aground, Airstrip, Alongside, Arrival, Balance, Beach, Berthing, BlindFlight, Dive, DiveWing, Does, FloatPlane,
-    Ford, Frozen, HURRY, Held, Helipad, Inclining, JetBoat, Lane, Leaded, Logjam, Phase, Rigged, RunUp, Runabout,
-    Running, Scan, ScrewStand, SeaWater, Slipway, SternDrive, Tow, Trouble, Tunnel, Twins, Wakes, Washout,
+    Aground, Airstrip, Alongside, Arrival, Balance, Beach, Berthing, Dive, DiveWing, Does, FloatPlane, Ford, Frozen,
+    HURRY, Held, Helipad, Inclining, JetBoat, Lane, Leaded, Logjam, Phase, Rigged, RunUp, Runabout, Running,
+    ScrewStand, SeaWater, Slipway, SternDrive, Tow, Trouble, Tunnel, Twins, Wakes, Washout,
 };
 
 use crate::panel::{GREEN, PLAIN, RED};
 use crate::rig::Rig;
 
+mod coast;
+mod flown;
 mod moored;
 
-use moored::{adrift, anchorage, heaving, snatch};
+use coast::firth;
+use flown::{blind, climb};
+use moored::{adrift, anchorage, heaving, roadstead, snatch};
 
 /// A panel line and its colour.
 type Line = (String, Color);
@@ -30,6 +34,8 @@ pub(crate) fn lines(rig: &Rig, wind: f64) -> Vec<Line> {
         Rig::Airstrip(rig) => airstrip(rig),
         Rig::RunUp(rig) => runup(rig),
         Rig::Blind(rig) => blind(rig),
+        Rig::Climb(rig) => climb(rig),
+        Rig::Firth(rig) => firth(rig),
         Rig::Drive(rig) => drive(rig),
         Rig::SeaWater(rig) => seawater(rig),
         Rig::Alongside(rig) => alongside(rig),
@@ -44,6 +50,7 @@ pub(crate) fn lines(rig: &Rig, wind: f64) -> Vec<Line> {
         Rig::Heaving(rig) => heaving(rig),
         Rig::Snatch(rig) => snatch(rig),
         Rig::Adrift(rig) => adrift(rig),
+        Rig::Roadstead(rig) => roadstead(rig),
         Rig::Ford(rig) => ford(rig),
         Rig::Frozen(rig) => frozen(rig),
         Rig::Washout(rig) => washout(rig),
@@ -326,10 +333,12 @@ fn screw(rig: &ScrewStand) -> (String, Vec<Line>) {
         Running::Bollard => "in still water",
         Running::Stopping => "turned astern in the stream, stopping a ship",
         Running::Held => "held still in the stream",
+        Running::Backing => "backing a boat at 6 m/s",
     };
     let (depth, revs, stream) = rig.running.setting();
     let r = rig.reading();
     let [washed, bare] = r.rudder;
+    let [torque, pull] = r.helm;
     (
         format!("Bench 4, a 0.6 m B-series screw: {how} (Enter: next)"),
         vec![
@@ -345,8 +354,25 @@ fn screw(rig: &ScrewStand) -> (String, Vec<Line>) {
                 format!("back cavitation {:.0} %, thrust kept {:.0} %", r.loads.cavitation, 100.0 * r.loads.kept),
                 r.loads.kept > 0.99,
             ),
-            plain(format!("wash {:.1} m/s; the rudder at 20 degrees pushes {:.2} kN", r.wash, washed / 1e3)),
+            plain(format!("wash {:.1} m/s; the rudder pushes {:.2} kN", r.wash, washed / 1e3)),
             plain(format!("without the screw it would push {:.2} kN", bare / 1e3)),
+            judged(
+                format!(
+                    "at {:.0} degrees its stock turns with {torque:+.0} N m, {pull:.0} N at the wheel's rim{}",
+                    rig.angle.to_degrees(),
+                    if pull > 120.0 { ", TORN FROM THE HELMSMAN" } else { "" }
+                ),
+                pull < 120.0,
+            ),
+            judged(
+                format!(
+                    "blades pitted {:.2} mm in {:.0} hours cavitating{}",
+                    1e3 * rig.pitting.depth().value(),
+                    rig.hours,
+                    if rig.is_eaten_through() { ", EATEN THROUGH" } else { "" }
+                ),
+                rig.pitting.depth().value() < 1e-4,
+            ),
         ],
     )
 }
@@ -485,37 +511,6 @@ fn runup(rig: &RunUp) -> (String, Vec<Line>) {
     (title, lines)
 }
 
-/// Bench 2's aeroplane in cloud.
-fn blind(rig: &BlindFlight) -> (String, Vec<Line>) {
-    let how = match rig.scan {
-        Scan::Sound => "its instruments' vacuum pump sound",
-        Scan::Trusts => "its vacuum pump dead for 11 minutes, its pilot on the horizon",
-        Scan::Checks => "its vacuum pump dead for 11 minutes, its pilot on the turn needle",
-    };
-    let title = format!("Bench 2, an aeroplane in cloud, {how} (Enter: the next)");
-    let r = rig.reading();
-    let deg = f64::to_degrees;
-    let [nose, shows] = r.nose.map(deg);
-    let [heading, gyro, compass] = r.heading.map(deg);
-    let lines = vec![
-        judged(
-            format!("vacuum {:.1} kPa, the horizon's wheel {:.0} rev/min", 1e-3 * r.suction, r.wheel),
-            r.suction > 0.0,
-        ),
-        judged(format!("banked {:+.0} degrees", deg(r.bank[0])), r.bank[0].abs() < 0.1),
-        judged(format!("the horizon shows {:+.0} degrees", deg(r.bank[1])), (r.bank[0] - r.bank[1]).abs() < 0.1),
-        plain(format!("nose {nose:+.0} degrees, shown {shows:+.0}")),
-        plain(format!("heading {heading:03.0}, the gyro shows {gyro:03.0}, the compass {compass:03.0}")),
-        plain(format!("turn needle {:+.1} marks, ball {:+.0} degrees", r.needle.0, deg(r.needle.1))),
-        plain(format!("{:.0} m/s, {:.0} m high, {:.1} g", r.speed, r.height, r.load)),
-        judged(
-            format!("gone round {:+.0} degrees{}", deg(r.round), if r.down { ", FLOWN INTO THE GROUND" } else { "" }),
-            !r.down,
-        ),
-    ];
-    (title, lines)
-}
-
 /// Bench 3's boat on its stern drive.
 fn drive(rig: &SternDrive) -> (String, Vec<Line>) {
     let does = match rig.does {
@@ -649,7 +644,12 @@ fn slipway(rig: &Slipway) -> (String, Vec<Line>) {
 
 /// Bench 4's barges.
 fn barges(rig: &Twins) -> (String, Vec<Line>) {
-    let names = ["undivided", "five rooms and a 60 m3/h pump", "undivided, cargo low, hatches shut"];
+    let names = [
+        "undivided",
+        "five rooms and a 60 m3/h pump",
+        "undivided, cargo low, hatches shut",
+        "five rooms, bulkheads rusted thin",
+    ];
     let lines = rig.afloat().into_iter().zip(names).filter_map(|(a, name)| {
         let a = a?;
         let state = if a.over() { "CAPSIZED" } else { "afloat" };
@@ -663,7 +663,11 @@ fn barges(rig: &Twins) -> (String, Vec<Line>) {
     if let Some((flow, charge)) = rig.barges.iter().flatten().find_map(kn_stress::air_water::Barge::bilge) {
         out.push(plain(format!("bilge pump {:.1} L/s, battery {:.0} % charged", flow * 1e3, 100.0 * charge)));
     }
-    ("Bench 4, three 40 t barges with a 10 cm hole in the bottom (Enter opens the shut one's hatches)".to_owned(), out)
+    if let Some(rusted) = rig.barges.last().and_then(Option::as_ref) {
+        let folded = rusted.folded();
+        out.push(judged(format!("{folded} of the rusted one's 4 bulkheads have folded"), folded == 0));
+    }
+    ("Bench 4, four 40 t barges with a 10 cm hole in the bottom (Enter opens the shut one's hatches)".to_owned(), out)
 }
 
 /// Bench 5's lines at its low bridge.

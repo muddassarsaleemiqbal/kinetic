@@ -70,8 +70,13 @@ const HOLD: [f64; 2] = [80.0, 400.0];
 /// Its rudders: 1 % of the length times the draught, more for a beamy ship, `T L / 100 (1 + 25 (B / L)²)` (DNV's rule for the least
 /// rudder area), is 9.9 m² on 120 m by 20 m drawing 4.9 m, 4.95 m² a blade; turned from 35° one side to 30° the other in 28 s, SOLAS's
 /// least (chapter II-1, regulation 29.3.2). The helm's gains are estimates.
-const STEERING: Gear =
-    Gear { blade: (2.6, 1.9), hard: 0.610_865, speed: 65.0 * core::f64::consts::PI / 180.0 / 28.0, helm: [1.5, 20.0] };
+const STEERING: Gear = Gear {
+    blade: (2.6, 1.9),
+    hard: 0.610_865,
+    speed: 65.0 * core::f64::consts::PI / 180.0 / 28.0,
+    most: 2.0e5,
+    helm: [1.5, 20.0],
+};
 /// The deck cranes' feet along the ship, m from amidships, and what each is into its minute's work, s.
 const CRANES: [(f64, f64); 4] = [(44.0, 0.0), (22.0, 15.0), (0.0, 30.0), (-22.0, 45.0)];
 /// Where the bilge pumps' hoses go out through the hull's side, m aft of amidships and over its middle.

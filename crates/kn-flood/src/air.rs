@@ -5,18 +5,41 @@
 //! presses as hard as the sea does at the hole (Ruponen, *Progressive Flooding of a Damaged Passenger Ship*, 2007). That
 //! is how a holed hull with its hatches battened floats on, and why opening one sinks it.
 //!
+//! - **Squeezed fast it warms**, and presses harder: what the water does on it stays in it, `d(pV) = −(γ − 1) p dV`, and goes into the walls and the water over a
+//!   minute or so. So a flood that comes in a few seconds meets air at `p V^1.4`, one that takes minutes air at `p V`.
 //! - **Rooms share their air** through any opening whose top stands above the water on both sides, and share the
 //!   atmosphere's through one to the sea or to a vented room.
 //! - **Air bubbles out** of an opening that the water inside does not cover, once it presses harder than the water
 //!   outside at the opening's top. So a hole in a side lets water in and air out past each other until the water inside
 //!   covers it, and only then does the air left hold.
 
-use kn_math::{DQuat, DVec3};
-use kn_units::{Joules, KilogramsPerCubicMeter, Meters, MetersPerSecondSquared, Pascals};
+use kn_math::{DQuat, DVec3, det};
+use kn_units::{Joules, KilogramsPerCubicMeter, Meters, MetersPerSecondSquared, Pascals, Seconds};
 
 use crate::opening::{Opening, Room};
 use crate::sounding::Compartment;
 use crate::transfer::Pocket;
+
+/// Air's ratio of specific heats.
+const SQUEEZED: f64 = 1.4;
+/// The heat a cubic metre of it holds for each kelvin at the pressure of one atmosphere, J/(m³ K), and what each square metre round it takes for each, W/(m² K): still air
+/// against walls and water (an estimate).
+const HOLDS: f64 = 880.0;
+const TAKES: f64 = 6.0;
+
+/// Warms the shut-in air of a room by what its water has squeezed it since the last step, `dt` ago, and lets it cool into what stands round it.
+fn warm(room: &mut Compartment, dt: Seconds) {
+    let Some(air) = room.air else { return };
+    let (warmth, before) = room.warmth;
+    let now = room.space();
+    let (was, is) = (before.value(), now.value().max(1e-9));
+    // By the exact law for no heat lost, `p V^γ` the same.
+    let whole = air.value() + warmth.value();
+    let gained = if was > 0.0 { whole * (det::pow(was / is, SQUEEZED - 1.0) - 1.0) } else { 0.0 };
+    // A room's walls and water are about those of a cube of its air.
+    let cools = det::exp(-dt.value() * TAKES * 6.0 / (HOLDS * det::pow(is, 1.0 / 3.0)));
+    room.warmth = (Joules::new((warmth.value() + gained) * cools), now);
+}
 
 /// The pressures the rooms' air stands at.
 pub(crate) struct Outside {
@@ -45,18 +68,20 @@ pub(crate) fn pockets(
     openings: &[Opening],
     pose: (DVec3, DQuat),
     outside: &Outside,
+    dt: Seconds,
 ) -> Vec<Pocket> {
     if compartments.iter().all(|c| c.air.is_none()) {
         return compartments.iter().map(|_| Pocket::default()).collect();
     }
     let atmosphere = outside.atmosphere.value();
+    compartments.iter_mut().for_each(|c| warm(c, dt));
     let levels: Vec<f64> = compartments.iter().map(|c| c.sound(pose).level.value()).collect();
     let vented: Vec<bool> = compartments.iter().map(|c| c.air.is_none()).collect();
     let mut airs = groups(&levels, &vented, openings, pose, outside.sea);
     for air in &mut airs {
         let (mut held, mut volume) = (0.0, 0.0);
         for room in air.rooms.iter().filter_map(|&r| compartments.get(r)) {
-            held += room.air.map_or(0.0, Joules::value);
+            held += room.air.map_or(0.0, |air| air.value() + room.warmth.0.value());
             volume += room.space().value();
         }
         air.volume = volume.max(1e-9);
@@ -88,12 +113,12 @@ pub(crate) fn pockets(
         for &r in &air.rooms {
             let Some(room) = compartments.get_mut(r) else { continue };
             if room.air.is_some() {
-                room.air = Some(Joules::new(air.pressure * room.space().value()));
+                room.air = Some(Joules::new(air.pressure * room.space().value() - room.warmth.0.value()));
             }
             if let Some(pocket) = out.get_mut(r).filter(|_| !air.open) {
                 *pocket = Pocket {
                     head: Meters::new((air.pressure - atmosphere) / outside.weight),
-                    stiffness: air.pressure / (outside.weight * air.volume),
+                    stiffness: SQUEEZED * air.pressure / (outside.weight * air.volume),
                 };
             }
         }

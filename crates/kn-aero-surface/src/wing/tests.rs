@@ -140,3 +140,19 @@ fn a_short_wing_in_any_stream_is_pushed_no_harder_than_a_plate() {
     println!("hardest {worst}");
     assert!(worst > 1.1 && worst < 1.35, "{worst}");
 }
+
+/// A wing met from behind loses by its ends as one met from ahead does: its section has 0.7 of the slope backwards, and with Glauert's 4.772 of the
+/// `2π` forwards the wing has 3.60 backwards, 0.754 of it. A wake trailing the wrong way gave more than an endless wing's 4.40.
+#[test]
+fn a_stream_from_behind_turns_the_wake_round() {
+    let mut wing = aero_01();
+    let (sin, cos) = kn_math::det::sin_cos(4.0_f64.to_radians());
+    let n = wing.control_points().count();
+    let mut lift = |speed: f64| {
+        let air = vec![DVec3::new(cos, 0.0, sin) * speed; n];
+        wing.solve(&air, KilogramsPerCubicMeter::new(1.225), MetersPerSecond::new(340.0)).force.z
+    };
+    let [ahead, behind] = [lift(30.0), lift(-30.0)];
+    println!("{ahead} {behind}");
+    assert!(ahead * behind < 0.0 && (-behind / ahead - 0.754).abs() < 0.01, "{ahead} {behind}");
+}

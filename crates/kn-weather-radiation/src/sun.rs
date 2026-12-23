@@ -79,6 +79,17 @@ pub fn coordinates(julian: f64) -> Coordinates {
     }
 }
 
+/// The sun's distance on Julian day `julian`, in its mean one (Meeus eq. 25.5).
+#[must_use]
+pub fn distance(julian: f64) -> f64 {
+    let t = (julian - J2000) / CENTURY;
+    let anomaly = (357.529_11 + t * (35_999.050_29 - 0.000_153_7 * t)).to_radians();
+    let e = 0.016_708_634 - t * (0.000_042_037 + 0.000_000_126_7 * t);
+    // The equation of the centre to its first two terms, in radians.
+    let true_anomaly = anomaly + 2.0 * e * det::sin(anomaly) + 1.25 * e * e * det::sin(2.0 * anomaly);
+    (1.0 - e * e) / (1.0 + e * det::cos(true_anomaly))
+}
+
 /// The true (unrefracted) zenith angle and the azimuth clockwise from north, from latitude, declination and hour angle
 /// (Meeus eq. 13.5–13.6).
 #[must_use]

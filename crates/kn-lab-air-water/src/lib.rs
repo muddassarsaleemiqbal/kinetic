@@ -54,6 +54,7 @@
 //! `kn-math`, `kn-units` and, for the ocean's own amplitudes, `kn-water-surface`.
 
 mod benches;
+mod chart;
 mod gpu;
 mod gyro;
 mod look;

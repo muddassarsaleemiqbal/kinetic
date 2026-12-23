@@ -1,6 +1,6 @@
 //! Bench 4's boats that lie to something: at anchor, weighing, in a sea and adrift.
 
-use kn_stress::air_water::{Adrift, Against, Anchorage, Heaving, Snatch};
+use kn_stress::air_water::{Adrift, Against, Anchorage, Heaving, Roadstead, Snatch};
 
 use super::{Line, judged, plain};
 
@@ -102,4 +102,23 @@ pub(super) fn adrift(rig: &Adrift) -> (String, Vec<Line>) {
         )
     });
     ("Bench 4, two 8 t boats adrift in a gale (Enter: stream a sea anchor)".to_owned(), lines.collect())
+}
+
+/// Bench 4's boats at anchor in a swell.
+pub(super) fn roadstead(rig: &Roadstead) -> (String, Vec<Line>) {
+    let [high, period] = rig.swell();
+    let mut lines = Vec::new();
+    for (l, how) in rig.lies().zip(["one anchor, lying to the wind", "a second anchor astern, lying to the swell"]) {
+        let [now, most] = l.roll.map(f64::to_degrees);
+        lines.push(judged(
+            format!("{how}: rolling {now:+.0} degrees, {most:.1} in the mean, {:.1} kN on the chain", l.pull / 1e3),
+            most < 4.0,
+        ));
+    }
+    let swell = if rig.comes {
+        format!("a {high:.1} m swell every {period:.0} s from a gale 250 km off")
+    } else {
+        "no swell".to_owned()
+    };
+    (format!("Bench 4, two 8 t boats at anchor in a breeze, {swell} (Enter: with it or without)"), lines)
 }

@@ -52,6 +52,17 @@ pub enum Sortie {
     Dive { course: Course, speed: f64 },
     /// In cloud at `height`, its wings kept level by its instruments.
     Blind { height: f64 },
+    /// Up through cloud with its throttle open, its nose set `by` what it goes by.
+    Climb { by: Climbs },
+}
+
+/// What a climb's nose is set by.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub enum Climbs {
+    /// The attitude it is known to climb at.
+    Nose,
+    /// The airspeed its needle shows and the one to hold, m/s.
+    Speed([f64; 2]),
 }
 
 /// A straight course over the ground: a point on it and its direction (unit, level).
@@ -102,6 +113,9 @@ pub struct Sight {
     pub height: bool,
 }
 
+/// The nose a climb is known to be flown at, rad, and what the needle's error moves it by, rad/m and rad·s/m.
+const CLIMBS: (f64, f64, f64) = (0.09, 1.5e-3, 8.0e-3);
+
 /// The autopilot of one aircraft.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Pilot {
@@ -147,6 +161,7 @@ impl Pilot {
             Sortie::Landing { .. } | Sortie::Floats { .. } => 34.0,
             Sortie::Ridge { .. } => 45.0,
             Sortie::Icing { .. } => 50.0,
+            Sortie::Climb { .. } => 45.0,
             Sortie::Dive { speed, .. } => speed,
             _ => 55.0,
         }
@@ -181,6 +196,7 @@ impl Pilot {
                 (det::clamp(-DIVES * (to - speed), -45.0, 2.0), 0.0, course.steer(position).0)
             }
             Sortie::Blind { height } => (hold(height), 0.0, 0.0),
+            Sortie::Climb { .. } => (0.0, 0.0, 0.0),
             Sortie::Floats { course, height, away } => {
                 let floats = position.y - ground - AFLOAT;
                 let sinks = -det::min(FLARE.1 * det::max(floats, 0.0) + 0.5 * FLARE.2, speed * GLIDE);
@@ -253,12 +269,23 @@ impl Pilot {
         let flares = self.feet(now.pose.position.y - now.ground).filter(|h| *h < FLARE.0);
         let [flying, flaring] = FOLLOWS;
         let (follows, trims) = if flares.is_some() { flaring } else { flying };
-        self.trim = det::clamp(self.trim + trims * climb_error * dt, -0.15, 0.3);
+        if !matches!(self.sortie, Sortie::Climb { .. }) {
+            self.trim = det::clamp(self.trim + trims * climb_error * dt, -0.15, 0.3);
+        }
         let pitch = self.sight.map_or_else(|| det::asin(det::clamp(forward.y, -1.0, 1.0)), |s| s.pitch);
         let wanted = if self.sight.is_some_and(|s| !s.height) {
             LEVEL
         } else {
             det::clamp(self.trim + follows * climb_error, -0.25, 0.35)
+        };
+        let wanted = match self.sortie {
+            Sortie::Climb { by: Climbs::Nose } => CLIMBS.0,
+            Sortie::Climb { by: Climbs::Speed([shown, held]) } => {
+                // Too fast, and the nose comes up.
+                self.trim = det::clamp(self.trim + CLIMBS.1 * (shown - held) * dt, -0.2, 0.5);
+                det::clamp(self.trim + CLIMBS.2 * (shown - held), -0.25, 0.6)
+            }
+            _ => wanted,
         };
         let elevator = det::clamp(-1.2 * (wanted - pitch) + 0.4 * spin.z, -0.35, 0.35);
         let speed_error = self.speed() - speed;
@@ -266,6 +293,7 @@ impl Pilot {
         // Eased shut through the flare, since the engine it shuts holds the aeroplane back.
         let shut = flares.map_or(1.0, |h| det::clamp(h / FLARE.0, 0.0, 1.0));
         let throttle = shut * det::clamp(self.power + 0.08 * speed_error, 0.0, 1.0);
+        let throttle = if matches!(self.sortie, Sortie::Climb { .. }) { 1.0 } else { throttle };
         // Lateral: bank on the course over the ground, ailerons on the bank, rudder on the slip and the yaw rate.
         let track = det::atan2(now.velocity.z, now.velocity.x);
         let off = det::atan2(det::sin(course - track), det::cos(course - track));

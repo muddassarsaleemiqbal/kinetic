@@ -30574,3 +30574,97 @@ The tank's length in Su's case was not in what was read of the report; 10 ft is 
 
 **Left.** Elliptical barrels, compartments filled unlike, and milk that goes forward and aside at once in a bend braked hard: each way is worked alone.
 
+
+## 1137. An aeroplane that climbs by an iced needle (`kn_stress::air_water` `climb.rs`; `air-water-aero.md` §2.6; §674) (2026-12-23)
+
+**Context.** `Pitot` had its ice, its blocked drain and its needle, and flew in nothing.
+
+**Decision.** The air-water lab's bench 2, station 15: a light aeroplane climbs from 900 m through icing cloud (0.5 g/m³, 20 µm, −6 °C). Its pilot holds 38 m/s on the needle by raising and lowering the nose. The bench begins 3.5 minutes after it went into the cloud, so that the tube's
+mouth is nearly shut. Enter: the heater on; the heater forgotten and the pilot on the needle; forgotten and the pilot on the nose's attitude. Over it a dial shows the needle, with a green one where a sound tube would hold it, and the tube with its ice.
+
+**Checked.** Heated, it settles at 37.9 m/s and climbs 3 m/s. Iced, its line keeps the pressure it had while the static port's falls: the needle rises to 60 m/s as the true speed falls to 27, the pilot pulls up to 27 degrees, and it stalls half a minute in at 1,065 m, the needle still far over its climb speed (Northwest
+Orient 6231, 1974, did the same). On the attitude it goes on up at 1 m/s, its needle 8 m/s too high after a minute.
+
+**Left.** The static port's own ice, and a stall warning beside the needle.
+
+## 1180. A trailer's own air brakes (`kn_stress::traction::bench` `car/lines.rs`; `docs/catalogue/pneumatics.md`; UN ECE Regulation 13 §5.2.2) (2026-12-23)
+
+**Context.** The articulated truck of §975 braked its trailer's wheels as if they were its tractor's.
+
+**Decision.**
+- The semi-trailer has a tank of 80 L, filled through the red line, and six type 24 chambers on 16.5 inch S-cam drums, fed by an emergency relay valve up to what the yellow line asks. It is one more air network (`kn-net`), solved with the truck's step.
+- *The red line torn*: under 3.5 bar the relay gives the chambers all the tank holds. The trailer stops itself, its driver touching nothing.
+- *The yellow line torn*: with the pedal down the tractor's valve lets the red line's air out, so the driver has the trailer's brakes still, all of them and a little later.
+- The traction lab's articulated truck: key P, *a trailer's red line torn*, with the two lines, the tank and the chambers on the panel. Its lines, couplings and valve openings are estimates (a 10 mm hose of 12 m).
+
+**Checked**, from 80 km/h: both whole, 37.9 m; the yellow one torn, 39.9 m; the red one torn and no pedal, 77.0 m, which is 40 % of the trailer's weight where Regulation 13 asks 13.5 % at the least. It stands straight behind its tractor in all three.
+
+**Left.** Its spring brakes and its anti-lock valves; a trailer that parts at its kingpin in the lab.
+
+## 1181. Swell: what is left of a storm far off (`kn_water_surface::Swell`, `kn_stress::air_water` `roadstead.rs`; `air-water-hydro.md` §1.1; the shared list's W1) (2026-12-23)
+
+**Context.** A sea was one wind's. The design asks for a second one crossing it, "so realistic confused seas occur after storms".
+
+**Decision.**
+- *A swell is told by its storm* rather than by a height and a period: the sea it raised, how far off and how broad it was, when it began and how long it lasted. Waves travel at their own group speed, so only the frequencies between `g (t − T) / 2R` and `g t / 2R` are here (Barber and
+  Ursell 1948): it comes in long and low, grows, and its period falls until it is over. Of its spread only the angle the storm is seen under comes this way. No loss on the way is taken, as Snodgrass and others (1966) measured next to none.
+- *It is laid over the wind sea in the ocean's own bins* (`Ocean::crossed`), each keeping the wave it drew, so a sea with no swell is what it was, bit for bit. A 256 m patch has few ways for a 200 m wave to run, so the bins' shares are held to the swell's own variance; a longer swell than the
+  patch holds runs as the longest waves that fit.
+- *The air-water lab's bench 4, station 10*: two workboats in a light breeze as the swell of yesterday's gale (17 m/s, 250 km off) comes in across it. One lies to her anchor and the wind, and rolls; one has a second anchor astern that holds her end on to it. Enter takes the swell away.
+
+**Checked.** After a short storm 3,000 km off the period is `4π R / g t` within 0.5 %, on days 2.5, 3.5 and 4.5. The ocean's variance is the two seas' together within 1 %. The roadstead's swell is 2.6 m at 7.5 s; its boat to the wind rolls 2.1 degrees in the root mean square and the slope of that swell is 2.7, the
+one held to it 0.8, and with no swell 0.1.
+
+**Left.** The weather's own storms do not send swell yet (`kn-couple-weather` keeps one sea); a swell's groups are the patch's, which repeat; refraction round islands.
+
+## 1182. The rudder's load at the helm (`kn_stress::air_water` `steering.rs`, `screwstand.rs`; `air-water-hydro.md` §5.2; the shared list's W14) (2026-12-23)
+
+**Context.** The boats' steering gears turned their rudders at one speed whatever the water did to them, and the design's stock torque was nowhere.
+
+**Decision.**
+- *Stock torque*: the blade's own strips give its force and its moment about the quarter chord; its stock stands 18 % of the chord from the leading edge, where semi-balanced rudders have it.
+- *A gear has a most torque.* Asked for more it slows over the last tenth and stops, and past its relief valve's setting the water turns the blade. Sized as yards size them, to hold hard over at full speed ahead: 600 N·m for the workboat's pair, 15 kN·m for the trawler, 200 kN·m for the ship
+  (estimates).
+- *The screw stand's rudder is held by a helmsman* with a 0.4 m wheel, 3.5 turns from stop to stop, who holds 120 N at the rim. Its new last way of running backs the boat at 6 m/s: the stream comes at the after edge, 57 % of the chord from the stock, and tears the wheel out of his hands, hard over.
+- *A wing met from behind trails its wake over its leading edge* (`kn_aero_surface::Wing`). Found by this: the wake stayed at the trailing edge whichever way the stream came, so a finite wing backwards had more lift than an endless one. What the wake induces now turns round with the stream, and fades
+  across within 10 degrees of square on. A wing met from ahead is what it was, bit for bit.
+
+**Checked.** A blade 1 m by 0.5 m at 5 degrees in 5 m/s: 59 N·m back amidships, 61 by hand. A wing of aspect 7.5 at 4 degrees backwards: 0.750 of its lift forwards, 0.754 by hand (the section's own share backwards is 0.7).
+
+**Left.** The bearing's friction in the stock, and a player's hands on the wheel (Phase 2's helm).
+
+## 1183. A screw that cavitation eats (`kn_hydro::Pitting`, `kn_stress::air_water` `screwstand.rs`; `air-water-hydro.md` §5.1; the shared list's W11) (2026-12-23)
+
+**Context.** Cavitation took a screw's thrust and left its blades as they were; the design has it "accelerate blade erosion".
+
+**Decision.** Metal goes at a rate that rises as the sixth power of the blade's speed at 0.7 R (Knapp 1955) and with how far the sheet goes past Burrill's 10 per cent (up to 50, where the flow has broken down), after a first dose that only tires the surface. The rate itself, 6 µm an hour at 35 m/s and 20 per cent, is an estimate: published ones run from
+nothing to millimetres in tens of hours. The pits roughen the blade, and what that costs is the ITTC's 1978 method: less `K_T`, more `K_Q`. Eaten 2 % of its chord deep a blade is through where the sheet ends. The screw stand's cavitating run passes five hours a second, and what it has eaten stays as the stand is run in the other ways.
+
+**Checked.** Twice the speed eats 64 times as fast. By hand, pits of 0.5 mm on the 0.6 m screw take 0.0040 of `K_T` and ask 0.0033 of `K_Q`: 0.00395 and 0.00330.
+
+**Left.** The fleets' screws do not wear; the blade's lost edge does not change its lift; other metals than nickel aluminium bronze.
+
+## 1184. Tides by the moon, and currents that change along a coast (`kn_couple_weather::Harbour`, `kn_water_surface::Coast`, `kn_stress::air_water` `firth.rs`; `air-water-hydro.md` §1.2, `weather-radiation.md` §1.1; the shared list's W10 and W17) (2026-12-23)
+
+**Context.** `Tide` was two waves with phases someone typed in, and the regional current one vector for the whole region.
+
+**Decision.**
+- *A harbour holds how its coast answers the moon and the sun*: the mean height either raises there and how long after its passage of the meridian. At any time the tide is then those two waves, each as much higher as the body's pull is at its distance and declination (`(d̄/d)³ cos² δ`, Laplace's second species) and
+  in phase with its hour angle. The moon is the one in the sky (`kn_weather_radiation::moon`). Springs, neaps, the moon's nearness and the equinoxes come of themselves.
+- *A coast's streams are solved once on a grid* (500 m cells in the design's world). Over tens of kilometres the sea rises as one, so the tide's stream has to fill what lies past each section, and water set going by a level surface has no spin: `∇·(h ∇φ) = −1`, `φ = 0` along the open sea, by conjugate gradients.
+  At run time it is scaled by how fast the tide rises. The drift past the coast is the same equation with nothing to fill, for a stream each way. A wind's drift is its drag against the sea bed's, 2.5 % of the wind along the shore.
+- *The air-water lab's bench 3, last station*, is a chart of 24 km of such a coast, an hour to the second: arrows for the streams, floats that go with them, the moon and the sun going round. Enter: springs; neaps; neaps with a wind along the coast.
+
+**Checked.** The highest tides at Brest by two waves come within half a day of the dates that the IMCCE lists for coefficients of 119 and 120 (March 10, 1997; March 21, 2015; March 3, 2033; March 14, 2051; March 25, 2073), and 6.96 m from high water to low in 2015, put at about 7.5. Over 18.6 years the two waves' means are the
+harbour's own within 0.1 %. In an inlet shut at its head the stream is `r L / h` within 10⁻⁶; round a headland the same water goes through every section, 2.7 times as fast at the point. Brest's two heights and lags are figures I recalled, not read.
+
+**Left.** The tide wave's own stream along an open shelf (the level is taken the same all over the chart), the daily tides `K1` and `O1`, the smaller waves (the 6 % above), friction, eddies behind a point.
+
+## 1185. Bulkheads that fold, and shut-in air squeezed fast (`kn-flood` `bulkhead.rs`, `air.rs`; `air-water-hydro.md` §6.2; the shared list's W20) (2026-12-23)
+
+**Decision.**
+- *A bulkhead's stiffeners* carry the difference of the water and the air on its two sides, as beams fixed at both ends, and fold once the load would bend them, were their ends free, by twice their plastic moment. Then the wall is an opening as large as itself. Bulkheads that nobody gave to `Flooding::walled` hold whatever comes, as before.
+- *Shut-in air warms as it is squeezed*, by the exact law for no heat lost over each step, and gives that heat up to what stands round it over a minute or so (6 W/(m² K), an estimate). So a slow flood meets `p V` and a quick one `p V^1.4`, which is what the design asks for, with no exponent to choose.
+- *The barges' station* (bench 4) has a fourth, its bulkheads rusted thin and no pump: the first folds as the water stands up against it, and with two rooms one the barge goes over where the pumped one, its bulkheads sound, floats on.
+
+**Checked.** A bulkhead 2 m high full on one side folds between 0.98 and 1.02 of `ρ g s h³ / 18√3` = 1,289 N·m. Air squeezed to half in 0.1 s stands at `2^1.4` within 0.2 %, and an hour later at twice.

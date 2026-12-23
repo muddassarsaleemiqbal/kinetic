@@ -28,6 +28,7 @@ use kn_math::Complex;
 use kn_units::{Meters, Seconds};
 
 use crate::spectrum::SeaState;
+use crate::swell::Swell;
 
 /// The swell band's patch size and the chop band's, m (§1.2).
 const SIZES: [f64; 2] = [256.0, 32.0];
@@ -49,11 +50,21 @@ impl Ocean {
     /// The ocean for `sea` in water `depth` deep (`None`: deep), its amplitudes keyed by `seed`.
     #[must_use]
     pub fn new(seed: u64, sea: &SeaState, depth: Option<Meters>) -> Self {
-        let [swell, chop] = SIZES;
+        Self::crossed(seed, sea, None, depth)
+    }
+
+    /// The same with a far storm's `swell` under the wind's own sea.
+    #[must_use]
+    pub fn crossed(seed: u64, sea: &SeaState, swell: Option<&Swell>, depth: Option<Meters>) -> Self {
+        let [long, short] = SIZES;
         let mut bands = [
-            Band::new(seed, 0, Meters::new(swell), CELLS, sea, depth, (0.0, SPLIT)),
-            Band::new(seed, 1, Meters::new(chop), CELLS, sea, depth, (SPLIT, f64::INFINITY)),
+            Band::new(seed, 0, Meters::new(long), CELLS, sea, depth, (0.0, SPLIT)),
+            Band::new(seed, 1, Meters::new(short), CELLS, sea, depth, (SPLIT, f64::INFINITY)),
         ];
+        if let (Some(swell), [long, _]) = (swell, &mut bands) {
+            // Its short waves are the first the storm's own sea loses: the long band has all that is left of it.
+            long.cross(swell);
+        }
         if let Some(h) = depth {
             let height = 4.0 * kn_math::det::sqrt(bands.iter().map(Band::expected_variance).sum::<f64>());
             let limit = BREAKING * kn_math::det::max(h.value(), 0.0);

@@ -1,5 +1,5 @@
 //! Bench 2's horizon, drawn large over its aeroplane and turned to the eye: its wheel in its two gimbals, as the solver has its axis,
-//! and beside it the face that the pilot sees.
+//! and beside it the face that the pilot sees. And its climb's speed dial, with its tube.
 
 use core::f64::consts::{FRAC_PI_2, TAU};
 
@@ -7,7 +7,7 @@ use kn_math::{DQuat, DVec3, det};
 use kn_physics::{Pose, Shape};
 use kn_shell::works::{Bit, MARK, STEEL, Spin, Works};
 use kn_shell::{Paint, Placed};
-use kn_stress::air_water::BlindFlight;
+use kn_stress::air_water::{BlindFlight, Climb};
 use kn_units::Radians;
 
 /// How high over the aeroplane they stand, and how far to either side of its middle, m.
@@ -75,4 +75,56 @@ fn face(works: &mut Works, at: DVec3, [pitch, roll]: [Radians; 2]) {
         works.put(wing, MARK, Placed::at(at + DVec3::new(x, 0.0, 0.08)));
     }
     works.put(Shape::cuboid(DVec3::new(0.1, 0.1, 0.05)), MARK, Placed::at(at + DVec3::Z * 0.08));
+}
+
+/// The most the speed dial shows, m/s, and the turn it shows it over, rad.
+const DIAL: (f64, f64) = (80.0, 5.2);
+/// Its back, the needle a sound tube would give, and ice.
+const BACK: Paint = Paint { rgb: [24, 26, 30], metal: false };
+const SOUND: Paint = Paint { rgb: [70, 190, 90], metal: false };
+const ICE: Paint = Paint { rgb: [226, 240, 250], metal: false };
+
+/// The climbing aeroplane's speed dial, its needle white and where a sound one would stand green, and beside it its tube with the ice it wears, large.
+pub(crate) fn needle(rig: &Climb, speed: f64) -> Vec<Bit> {
+    let mut works = Works::new(speed);
+    let Some(pose) = rig.pose() else { return Vec::new() };
+    let r = rig.reading();
+    let middle = pose.position + DVec3::Y * STANDS.0;
+    let at = middle - DVec3::X * STANDS.1;
+    let disc = |r: f64| Shape::Cylinder { radius: kn_units::Meters::new(r), half_length: kn_units::Meters::new(0.02) };
+    let square = DQuat::from_rotation_arc(DVec3::X, DVec3::Z);
+    works.put(disc(FACE), BACK, Placed::of(&Pose::new(at, square)));
+    // Nothing stands at the top, and it goes round with the clock.
+    let way = |v: f64| {
+        let round = det::clamp(v / DIAL.0, 0.0, 1.0) * DIAL.1;
+        DQuat::from_rotation_z(-round)
+    };
+    for n in 0..=8_u32 {
+        let turn = way(10.0 * f64::from(n));
+        works.put(
+            Shape::cuboid(DVec3::new(0.05, 0.2, 0.03)),
+            MARK,
+            Placed::of(&Pose::new(at + turn * (DVec3::Y * 1.05) + DVec3::Z * 0.04, turn)),
+        );
+    }
+    let [_, sound, shown] = r.speed;
+    for (v, long, paint, out) in [(sound, 0.8, SOUND, 0.07), (shown, 0.95, STEEL, 0.11)] {
+        let turn = way(v);
+        works.put(
+            Shape::cuboid(DVec3::new(0.07, long, 0.03)),
+            paint,
+            Placed::of(&Pose::new(at + turn * (DVec3::Y * (0.5 * long)) + DVec3::Z * out, turn)),
+        );
+    }
+    let tube = middle + DVec3::X * STANDS.1;
+    works.put(Shape::cuboid(DVec3::new(1.6, 0.22, 0.22)), STEEL, Placed::at(tube));
+    works.put(Shape::cuboid(DVec3::new(0.12, 0.9, 0.12)), STEEL, Placed::at(tube + DVec3::new(-0.6, 0.45, 0.0)));
+    // A tube 12 mm across drawn 0.22 m has its ice drawn 18 times as thick.
+    let thick = 18.0 * r.ice.0;
+    if thick > 0.01 {
+        let mut placed = Placed::at(tube + DVec3::X * (0.8 + 0.5 * thick));
+        placed.scale = DVec3::new(thick, 0.24 + thick, 0.24 + thick).as_vec3();
+        works.put(Shape::cuboid(DVec3::ONE), ICE, placed);
+    }
+    works.bits
 }

@@ -47,7 +47,7 @@ pub use foil::{Carries, Foil, Run};
 pub use mesh::{HydroMesh, MeshError};
 pub use mooring::{Hangs, Holds, Kind, Mooring, Seabed, Snubber, Tackle, hangs};
 pub use planing::{Bottom, Equilibrium, Planing};
-pub use propeller::{BSeries, Ducted, Immersion, Loads, Screw};
+pub use propeller::{BSeries, Ducted, Immersion, Loads, Pitting, Screw};
 pub use radiation::{Kernel, Memory, Radiation, radiation};
 pub use resist::{Behind, Fouling, Hull, Water, behind};
 pub use slam::{Impact, Slamming};

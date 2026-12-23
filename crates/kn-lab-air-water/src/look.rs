@@ -187,6 +187,8 @@ pub(crate) fn show(lab: Res<Lab>, clock: Res<Time<Virtual>>, mut cast: Cast<Thin
     });
     let gyro = match &lab.rig {
         Rig::Blind(rig) => crate::gyro::horizon(rig, speed),
+        Rig::Firth(rig) => crate::chart::pieces(rig, speed),
+        Rig::Climb(rig) => crate::gyro::needle(rig, speed),
         Rig::Heaving(rig) => crate::windlass::pieces(rig, speed),
         _ => Vec::new(),
     };

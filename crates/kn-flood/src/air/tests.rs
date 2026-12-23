@@ -22,7 +22,7 @@ fn depths(hold: &mut Flooding, minutes: u32) -> Vec<f64> {
     hold.compartments().iter().map(|c| c.sound(POSE).level.value() + 1.0).collect()
 }
 
-/// Holed at its floor, the water rises until the air, squeezed at one temperature, holds the sea:
+/// Holed at its floor, the water rises until the air, squeezed and cooled again to its walls' temperature, holds the sea:
 /// `2 / (2 − h) = 1 + (ρ g / p)(1 − h)`, `h` = 0.1547 m. Its hatches opened, it fills to the sea's level. Holed in its side
 /// instead, it bubbles its air out until its water covers the hole, half a metre up.
 #[test]
@@ -32,7 +32,7 @@ fn shut_in_air_holds_the_sea_out_until_a_hatch_opens() {
     let k = 1025.0 * 9.806_65 / 101_325.0;
     let (b, c) = (1.0 + 3.0 * k, 2.0 * k);
     let by_hand = (b - f64::sqrt(b * b - 4.0 * k * c)) / (2.0 * k);
-    let held = depths(&mut low, 3)[0];
+    let held = depths(&mut low, 8)[0];
     assert!((held - by_hand).abs() < 1e-3 && (by_hand - 0.1547).abs() < 1e-3, "{held} against {by_hand}");
     low.vent();
     assert!((depths(&mut low, 15)[0] - 1.0).abs() < 1e-3);
@@ -58,4 +58,24 @@ fn rooms_joined_by_a_door_share_their_air() {
     let (b, c) = (1.0 + 5.0 * k, 4.0 * k);
     let by_hand = (b - f64::sqrt(b * b - 4.0 * k * c)) / (2.0 * k);
     assert!((depth[0] - by_hand).abs() < 1e-3 && depth[1] < 1e-6, "{depth:?} against {by_hand}");
+}
+
+/// Half its air's room taken in a tenth of a second, its pressure is `2^1.4` of what it was; an hour on it has given the heat up and stands at twice.
+#[test]
+fn squeezed_fast_it_presses_harder_until_it_cools() {
+    let mut hold = Flooding::new(vec![room(0.0).sealed(Pascals::new(101_325.0))], Vec::new());
+    let half = 0.5 * hold.compartments()[0].space().value();
+    let pose = (DVec3::ZERO, DQuat::IDENTITY);
+    let mut pressure = |pours: f64, dt: f64, steps: u32| {
+        for _ in 0..steps {
+            let _ = hold.pour(0, CubicMeters::new(pours));
+            let _ = hold.step(pose, Meters::new(-9.0), Seconds::new(dt), MetersPerSecondSquared::new(9.81));
+        }
+        let c = &hold.compartments()[0];
+        (c.air.unwrap().value() + c.warmth.0.value()) / c.space().value() / 101_325.0
+    };
+    let fast = pressure(half / 24.0, 1.0 / 240.0, 24);
+    let slow = pressure(0.0, 1.0, 3600);
+    assert!((fast / 2.0_f64.powf(1.4) - 1.0).abs() < 0.002, "{fast}");
+    assert!((slow - 2.0).abs() < 1e-6, "{slow}");
 }

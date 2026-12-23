@@ -128,8 +128,10 @@ impl Class {
     /// SOLAS asks, the workboat's 15° a second (an estimate, as the helms' gains are).
     const fn gear(self) -> Gear {
         match self {
-            Self::Workboat => Gear { blade: (0.4, 0.27), hard: 0.610_865, speed: 0.262, helm: [1.5, 1.0] },
-            Self::Trawler => Gear { blade: (1.4, 0.93), hard: 0.610_865, speed: 0.040_5, helm: [1.5, 5.0] },
+            Self::Workboat => Gear { blade: (0.4, 0.27), hard: 0.610_865, speed: 0.262, most: 600.0, helm: [1.5, 1.0] },
+            Self::Trawler => {
+                Gear { blade: (1.4, 0.93), hard: 0.610_865, speed: 0.040_5, most: 1.5e4, helm: [1.5, 5.0] }
+            }
         }
     }
 

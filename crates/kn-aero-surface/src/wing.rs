@@ -42,6 +42,8 @@ const ASTRAY: f64 = 1e-3;
 const CREEPS: usize = 60;
 /// The smallest squared speed a strip divides by, (m/s)².
 const STILL: f64 = 1e-12;
+/// The share of the stream along the chords, either way, under which a wake no longer trails wholly from one edge (10° from square on).
+const BROADSIDE: f64 = 0.173_648;
 /// The angle step for a section's lift slope, rad.
 const SLOPE_STEP: f64 = 1e-6;
 
@@ -97,6 +99,9 @@ pub struct Wing {
     slender: f64,
     /// What the ground leaves of the wing's induced velocity: 1 in free air, `1 − σ` in ground effect.
     ground: f64,
+    /// The way its wake trails from the chord line at the last solve: 1 to its trailing edge, −1 where the air comes from behind it.
+    #[serde(default = "aft")]
+    trails: f64,
 }
 
 /// A strip's control point and section axes, in the wing's.
@@ -139,6 +144,7 @@ impl Wing {
             speeds: vec![(0.0, 0.0); n],
             slender,
             ground: 1.0,
+            trails: aft(),
         }
     }
 
@@ -180,6 +186,7 @@ impl Wing {
             flow: self.flow.split_off(at),
             speeds: self.speeds.split_off(at),
             ground: self.ground,
+            trails: self.trails,
         }
     }
 
@@ -335,6 +342,7 @@ impl Wing {
             return WingLoads::default();
         }
         let sound = sound.value().max(1.0);
+        self.trails = self.wake(air);
         let most = self.most(air);
         let mut matrix = vec![0.0; n * n];
         let mut step = vec![0.0; n];
@@ -368,6 +376,14 @@ impl Wing {
             self.creep(air, sound, &most);
         }
         self.loads(air, density.value(), sound)
+    }
+
+    /// Which way its wake goes in `air`. A stream from behind carries it over the leading edge, and what it induces at the bound vortex turns round with
+    /// it, so that a wing holds as much less than its section backwards as forwards. Between the two, over the [`BROADSIDE`] either way of square on, it fades across.
+    fn wake(&self, air: &[DVec3]) -> f64 {
+        let (along, whole) =
+            air.iter().zip(&self.frames).fold((0.0, 0.0), |(a, w), (v, f)| (a + v.dot(f.chord), w + v.length()));
+        if whole > 0.0 { det::clamp(along / (BROADSIDE * whole), -1.0, 1.0) } else { 1.0 }
     }
 
     /// Finds the circulation by small steps from none where Newton's do not settle, as past the stall on a short wing: each strip goes half
@@ -420,7 +436,7 @@ impl Wing {
         let n = self.strips.len();
         let row = self.influence.get(i * n..(i + 1) * n).unwrap_or(&[]);
         let induced = row.iter().zip(&self.circulation).fold(DVec3::ZERO, |sum, (u, g)| sum + *u * *g);
-        air.get(i).copied().unwrap_or(DVec3::ZERO) + induced * self.ground
+        air.get(i).copied().unwrap_or(DVec3::ZERO) + induced * (self.ground * self.trails)
     }
 
     /// Fills `row` with strip i's row of the Newton Jacobian and returns its residual `Γ_i − ½ |V_⊥| c c_l`.
@@ -441,7 +457,7 @@ impl Wing {
         let n = self.strips.len();
         let influence = self.influence.get(i * n..(i + 1) * n).unwrap_or(&[]);
         for (j, (cell, u)) in row.iter_mut().zip(influence).enumerate() {
-            let u = *u * self.ground;
+            let u = *u * (self.ground * self.trails);
             let (un, uc) = (u.dot(frame.normal), u.dot(frame.chord));
             let d_alpha = (un * vc - uc * vn) / speed2;
             let d_speed = (vn * un + vc * uc) / speed;
@@ -517,6 +533,11 @@ fn slender(strips: &[Strip], frames: &[Axes]) -> f64 {
 /// The aspect ratio of a wing whose own is not known: its wake takes nothing.
 const fn endless() -> f64 {
     f64::MAX
+}
+
+/// A wake off the trailing edge.
+const fn aft() -> f64 {
+    1.0
 }
 
 impl Strip {
