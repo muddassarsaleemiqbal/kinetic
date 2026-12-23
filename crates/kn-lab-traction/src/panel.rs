@@ -197,7 +197,9 @@ pub(crate) fn lines(lab: &Lab) -> Vec<(String, Tone)> {
         }
         Rig::Farm(_) => "Tab work  - = tyres 0.8 or 1.6 bar  G plough lift by place or pull  F follow".to_owned(),
         Rig::Tipper(_) => "Tab load  [ ] slope  F follow".to_owned(),
-        Rig::Corner(_) => "Tab bushes  T push  [ ] rod's end  G tilt the upper arm".to_owned(),
+        Rig::Corner(_) => {
+            "Tab bushes  T push  [ ] rod's end  G tilt the upper arm  L a torn ball joint boot".to_owned()
+        }
         Rig::Railway(_) => format!("Tab station  {}  F follow", lab.railway.station.keys()),
         Rig::Monster(_) | Rig::Broken => "Tab scene  [ ] size  H check  F follow".to_owned(),
     };

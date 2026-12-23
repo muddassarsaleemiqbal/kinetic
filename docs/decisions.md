@@ -29517,3 +29517,13 @@ A rail broken slowly gapes by what the statics give, to 0.3 %; one that lets go 
   km/h) are chosen for a fluid some minutes behind its disc, as drivers find it after a pass, not from a test.
 - **Left:** its wheels are one shaft on this bench, so half the brakes do not pull it to a side: they are a pair across,
   which hardly does.
+## 1076. A ball joint run dry lets the wheel fold, on the corner's own links (damage-wear-wear-faults.md §2.4; traction lab bench 7, L) (2026-12-23)
+
+- **What:** the ball under bench 7's knuckle is a `kn_couple_damage::WornStud`, which no machine had. `L` tears its boot 36,000
+  km ago: dry and gritty it has worn 15 times as fast, 0.6 mm of the 0.8 its socket's lip stands over it, and 6.3 kN pull it out where 25 did.
+- **What it does:** it still stands under the wheel's 5.1 kN with half a millimetre of knock. As the rig lifts the wheel into its spring, the
+  pull passes what is left and the stud goes: the wheel folds on the upper arm and the tie rod.
+- **The rig trips** as the wheel lets go, and leaves it to hang: a pad that went on pushing 5 kN would throw it over the frame. The
+  other balls keep a sound one's preload, 12 N·m, so that it comes to rest.
+- **Estimates:** 6 kN on the ball and 20 rad of turning a kilometre are the class's, not a measurement; 36,000 km is what they give for that wear.
+- **Left:** the bench's cars and trucks stand on simpler suspensions; theirs has no ball to lose.

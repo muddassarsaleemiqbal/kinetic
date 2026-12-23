@@ -5,12 +5,18 @@
 //! Two arms, a knuckle on a ball at each arm's end, a tie rod to a rack, a coil-over to the lower arm, and the wheel locked to the knuckle. Nothing says how it
 //! leans or steers itself: that is where the links lie. Raise the rod's end on the rack, and the wheel steers at every bump; tilt the upper
 //! arm's axis, and braking no longer dips the nose as far. The arms hang on hard pivots or in rubber bushes, two to an arm, and one of those can be
-//! torn ([`Bushes`]): then a push at the foot steers the wheel too.
+//! torn ([`Bushes`]): then a push at the foot steers the wheel too. The ball under the knuckle wears in its socket ([`WornStud`]), and one that has run
+//! dry behind a torn boot knocks, then lets its stud go, and the wheel folds.
 
+use kn_couple_damage::WornStud;
 use kn_math::DVec3;
-use kn_physics::{BodyDesc, BodyId, Compliance, Drive, JointId, JointKind, Material, Mount, Mounting, Settings, World};
-use kn_units::{CubicMeters, Kelvin, Meters, NewtonSecondsPerMeter, Newtons, NewtonsPerMeter, Seconds};
-use kn_wear::RubberMount;
+use kn_physics::{
+    BodyDesc, BodyId, Compliance, Drive, JointFriction, JointId, JointKind, Material, Mount, Mounting, Settings, World,
+};
+use kn_units::{
+    CubicMeters, Kelvin, Meters, NewtonMeters, NewtonSecondsPerMeter, Newtons, NewtonsPerMeter, Radians, Seconds,
+};
+use kn_wear::{BallStud, RubberMount};
 
 use crate::rig::{Rig, along, cuboid, cylinder};
 
@@ -35,6 +41,10 @@ const BUSH: [f64; 3] = [12e6, 0.1, 0.15];
 const EYE: [f64; 2] = [3e-3, 40e6];
 /// Its rubber, m³ and m thick, how warm it is, °C, and what a year works it, h.
 const RUBBER: [f64; 4] = [4e-5, 0.01, 40.0, 700.0];
+/// What stands on the lower ball on the road, N, how far it turns in a kilometre, rad (both estimates), and how far it has gone with its boot torn, km.
+const ROAD: [f64; 3] = [6e3, 20.0, 36_000.0];
+/// What a ball joint's preload takes to turn, N·m (a car's sound one; of its class): what stills the wheel once it hangs. The rig's own pushes are hundreds of times that.
+const TURNS: f64 = 12.0;
 /// How far the foot is moved either way, m; pushed to the side, and back as a brake pushes it, N.
 const TRAVEL: f64 = 0.06;
 const SIDE: f64 = 4e3;
@@ -126,6 +136,8 @@ pub struct Setting {
     pub push: Push,
     /// What its arms turn in.
     pub bushes: Bushes,
+    /// Whether its lower ball's boot tore 36 000 km ago.
+    pub dry: bool,
     /// How far the rod's end on the rack is raised over its best place, m.
     pub raised: f64,
     /// How far the upper arm's axis is tilted, its front end up, rad.
@@ -162,6 +174,8 @@ pub struct Reading {
     pub push: [f64; 3],
     /// The upward push it stands under at its own height, N.
     pub load: f64,
+    /// Its lower ball's play, m, what holds it in its socket, N, and whether it is out.
+    pub ball: (f64, f64, bool),
 }
 
 /// The corner on its rig.
@@ -171,6 +185,9 @@ pub struct Corner {
     world: World,
     wheel: BodyId,
     rack: JointId,
+    ball: WornStud,
+    /// Its other balls.
+    balls: [JointId; 3],
     reading: Reading,
 }
 
@@ -208,8 +225,8 @@ impl Corner {
         let upper = arm(&mut rig, links.upper, false)?;
         let ([.., low], [.., high]) = (links.lower, links.upper);
         let knuckle = bar(&mut rig, low, high, 0.08)?;
-        rig.joint(JointKind::Ball, lower, knuckle, low, DVec3::X)?;
-        rig.joint(JointKind::Ball, knuckle, upper, high, DVec3::X)?;
+        let ball = rig.joint(JointKind::Ball, lower, knuckle, low, DVec3::X)?;
+        let above = rig.joint(JointKind::Ball, knuckle, upper, high, DVec3::X)?;
         let [inner, outer] = links.rod;
         let [stroke, held, damped] = RACK;
         let at = DVec3::new(inner.x, inner.y, inner.z - 0.2);
@@ -223,12 +240,23 @@ impl Corner {
         };
         let rack = rig.add(frame, slid, &desc)?;
         let rod = bar(&mut rig, inner, outer, 0.03)?;
-        rig.joint(JointKind::Ball, slid, rod, inner, DVec3::X)?;
-        rig.joint(JointKind::Ball, rod, knuckle, outer, DVec3::X)?;
+        let balls = [
+            above,
+            rig.joint(JointKind::Ball, slid, rod, inner, DVec3::X)?,
+            rig.joint(JointKind::Ball, rod, knuckle, outer, DVec3::X)?,
+        ];
         strut(&mut rig, (frame, lower), [DVec3::new(0.0, HIGH + 0.42, 0.46), DVec3::new(0.0, HIGH - 0.09, 0.60)])?;
         let wheel = rig.part(cylinder(0.6 * HIGH, 0.2), Material::ALUMINIUM, links.wheel, along(DVec3::Z))?;
         rig.joint(JointKind::Fixed, knuckle, wheel, links.wheel, DVec3::X)?;
-        Some(Self { setting, links, world, wheel, rack, reading: Reading::default() })
+        // The arm's socket holds the knuckle down on the spring, so the way out is up.
+        let mut stud = BallStud::car();
+        if setting.dry {
+            let [load, turns, far] = ROAD;
+            stud.bush.grease = 0.0;
+            stud.bush.turn(Newtons::new(load), Radians::new(turns * far));
+        }
+        let ball = WornStud::new(ball, stud, DVec3::NEG_Y);
+        Some(Self { setting, links, world, wheel, rack, ball, balls, reading: Reading::default() })
     }
 
     /// How it was built.
@@ -302,8 +330,18 @@ impl Corner {
             r.load += (up - r.load) * (dt / 0.05).min(1.0);
         }
         let foot = DVec3::new(r.stand.foot[0], pose.position.y - HIGH, r.stand.foot[1]);
+        // The rig trips when the wheel lets go, and leaves it to hang.
+        let [back, up, out] = if r.ball.2 { [0.0; 3] } else { [back, up, out] };
         self.world.apply_force(self.wheel, DVec3::new(-back, up, out), foot);
         self.world.step();
+        let parted = self.ball.step(&mut self.world);
+        if parted {
+            let friction = JointFriction { torque: NewtonMeters::new(TURNS), ..JointFriction::default() };
+            for joint in self.balls {
+                self.world.set_joint_friction(joint, friction);
+            }
+        }
+        r.ball = (self.ball.stud.bush.clearance_now().value(), self.ball.stud.holds().value(), r.ball.2 || parted);
         r.push = [back, up, out];
         r.time += dt;
         if let Some(pose) = self.world.pose(self.wheel) {

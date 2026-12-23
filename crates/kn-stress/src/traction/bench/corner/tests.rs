@@ -74,3 +74,34 @@ fn soft_and_torn_bushes_steer_the_wheel() {
     assert!((rubber / -0.10 - 1.0).abs() < 0.15 && torn > 1.0, "{rubber} {torn}");
     assert!(toe(Push::Brake, Bushes::Rubber).abs() < 0.1);
 }
+
+/// Its boot torn, the lower ball turned dry for 36 000 km under 6 kN has worn `15 · 5 × 10⁻¹⁶ · F s / d²`, 0.6 mm of its lip's 0.8: a quarter of
+/// its 25 kN holds it. It stands under the wheel's 5.1 kN, and as the rig raises the wheel into its spring and the pull passes 6.25, it lets go and the
+/// wheel folds.
+#[test]
+fn a_dry_ball_joint_lets_the_wheel_fold() {
+    let sound = read(Setting::default()).0.reading().ball;
+    assert!(!sound.2 && sound.1 > 0.999 * 25e3, "{sound:?}");
+    let mut c = Corner::new(Setting { dry: true, ..Setting::default() }).unwrap();
+    while c.reading().time < SETTLES {
+        c.step();
+    }
+    let by_hand = 25e3 * (1.0 - 15.0 * 5e-16 * 6e3 / (0.027 * 0.027) * 0.0135 * 20.0 * 36e3 / 8e-4);
+    let (play, holds, out) = c.reading().ball;
+    assert!((holds / by_hand - 1.0).abs() < 1e-3 && play > 6e-4 && !out, "{holds} N, {by_hand}");
+    let mut last = c.reading();
+    while !c.reading().ball.2 {
+        last = c.reading();
+        assert!(!c.step(), "it held");
+    }
+    println!("{last:.3?}");
+    assert!((last.push[1] / holds - 1.0).abs() < 0.12 && last.stand.up > 0.02, "{last:?}");
+    let mut leans = 0.0_f64;
+    while !c.step() {
+        leans = leans.max(c.reading().stand.camber.abs());
+    }
+    let hangs = c.reading();
+    println!("leans {leans:.2}, hangs {hangs:.3?}");
+    assert!(leans > 0.5 && c.world().faults() == 0);
+    assert!(c.world().velocity(c.wheel().0).unwrap().0.length() < 0.2, "it hangs still");
+}

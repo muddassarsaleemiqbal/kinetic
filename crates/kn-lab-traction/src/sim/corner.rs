@@ -20,6 +20,7 @@ pub(super) fn act(act: Act, s: &mut Setting) -> bool {
         Act::Sweep => s.push = s.push.next(),
         Act::Less => s.raised = (s.raised - by).max(-most),
         Act::More => s.raised = (s.raised + by).min(most),
+        Act::Wear => s.dry = !s.dry,
         Act::Ground => s.tilt = TILT - s.tilt,
         _ => {}
     }
@@ -55,6 +56,17 @@ pub(crate) fn lines(corner: &Corner) -> Vec<(String, Tone)> {
         ),
         Tone::Plain,
     ));
+    let (play, holds, parted) = r.ball;
+    if parted {
+        out.push(("its LOWER BALL JOINT HAS LET GO: the rig has tripped".to_owned(), Tone::Bad));
+    } else if s.dry {
+        let words = format!(
+            "its lower ball's boot tore 36 000 km ago: {:.1} mm of play, and {:.1} kN pull it out",
+            1e3 * play,
+            holds / 1e3
+        );
+        out.push((words, Tone::Busy));
+    }
     let angles = |s: &kn_stress::traction::bench::corner::Stand| {
         let side = |x: f64, plus, minus| format!("{:.2}° {}", x.abs().to_degrees(), if x < 0.0 { minus } else { plus });
         format!("leans {}, toes {}", side(s.camber, "out", "in"), side(s.toe, "in", "out"))

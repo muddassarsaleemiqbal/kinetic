@@ -163,7 +163,7 @@ inspection, service-insert, and save ledger via read/write trait adapters:
      if a ball joint wears past its socket retention lip, the stud separates!). **Built** (`docs/decisions.md` §534):
      `kn_couple_damage::WornPin` wears a hinge's `Bush` by its own load and turning and gives the joint its play
      (`World::set_joint_clearance`) once it is twice the new one. `WornStud` does the same for a ball joint and parts it where its lip
-     no longer holds the pull (§693).
+     no longer holds the pull (§693); traction bench 7's corner has one under its knuckle (§1076).
      A pin rubs by its load, `μ ½ D F_r`, three times as hard dry as greased (`World::set_joint_bearing`, §812).
 
 3. **Rubber mounts and bushes (`mount_isolator`, `bushing_elastomer`):** **Built** for mounts (`docs/decisions.md` §1025):
