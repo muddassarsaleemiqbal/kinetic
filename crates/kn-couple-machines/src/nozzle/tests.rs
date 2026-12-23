@@ -104,3 +104,38 @@ fn it_pours_what_its_trigger_is_given() {
     let half = n.pour(&neck, Meters::new(0.1), Seconds::new(DT));
     assert!((6e4 * half.into.value() - 30.0).abs() < 0.5, "it poured {:.1} L/min", 6e4 * half.into.value());
 }
+
+/// The column in the neck is `A dh/dt = Q − Cd·A·√(2g(h + fall))`, and the step the machines run at has to follow
+/// it. Stepped at 240 Hz against the same law integrated twenty times finer, the column after a fifth of a second
+/// and after a second and a half agree within a tenth of a millimetre, so the stepping has not drifted.
+#[test]
+fn its_column_follows_the_law_it_is_stepped_from() {
+    let bore = core::f64::consts::PI * 0.025 * 0.025;
+    let neck = Neck { mouth: Meters::new(0.04), bore: SquareMeters::new(bore), rise: Meters::new(0.25) };
+    let fall = 0.02;
+    let flow = 60.0 / 60_000.0;
+    // The same spec as a station's diesel nozzle, its port put out of reach so that the latch does not stop it.
+    let spec = NozzleSpec { port: Meters::new(0.25), ..NozzleSpec::diesel() };
+    let mut n = Nozzle::new(spec);
+    n.squeeze(1.0);
+    let law = |h: f64| (flow - 0.62 * bore * (2.0 * 9.806_65 * (h + fall)).sqrt()) / bore;
+    let mut fine = 0.0;
+    let fine_dt = DT / 20.0;
+    for step in 1..=(240 * 3 / 2) {
+        n.pour(&neck, Meters::new(fall), Seconds::new(DT));
+        for _ in 0..20 {
+            // Fourth-order Runge-Kutta, which at this step is the law itself to far more than we need.
+            let (k1, h) = (law(fine), fine_dt);
+            let k2 = law(fine + 0.5 * h * k1);
+            let k3 = law(fine + 0.5 * h * k2);
+            let k4 = law(fine + h * k3);
+            fine += h * (k1 + 2.0 * k2 + 2.0 * k3 + k4) / 6.0;
+        }
+        if step == 48 || step == 360 {
+            let off = (n.standing().value() - fine).abs();
+            assert!(off < 1e-4, "at {:.2} s the column is off by {:.2} mm", f64::from(step) * DT, 1e3 * off);
+        }
+    }
+    assert!(!n.tripped(), "the latch dropped, so the column stopped rising");
+    assert!((1e3 * n.standing().value() - 14.4).abs() < 0.2, "it settled at {:.1} mm", 1e3 * n.standing().value());
+}
