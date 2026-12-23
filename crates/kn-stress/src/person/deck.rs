@@ -232,7 +232,7 @@ pub struct Rider {
     group: u32,
     standing: f64,
     fallen: Option<u32>,
-    /// The rail they hold, on a truck's bed facing along it.
+    /// The rail they hold, on a truck's bed or a crane's walkway facing along it.
     rail: Option<Rail>,
     /// The falls.
     pub falls: u32,
@@ -241,7 +241,7 @@ pub struct Rider {
 impl Rider {
     /// A worker standing on `deck` at `spot` from its centre, facing `facing` (a horizontal unit vector; side-on to
     /// a truck's motion with the feet 0.30 m apart when `wide`), in collision group `group`. Facing along
-    /// a truck bed they hold on to a rail across it.
+    /// a truck bed or a crane's walkway they hold on to a rail across it.
     ///
     /// # Errors
     ///
@@ -258,7 +258,8 @@ impl Rider {
         let pelvis = person.pelvis(world).ok_or(SiteError)?;
         let top = deck.top(world);
         let standing = pelvis.y - top;
-        let along = matches!(deck.motion, Motion::Truck | Motion::TruckCalm) && facing.dot(DVec3::X).abs() > 0.9;
+        let along =
+            matches!(deck.motion, Motion::Truck | Motion::TruckCalm | Motion::Sway) && facing.dot(DVec3::X).abs() > 0.9;
         let at = person.ankles(world).ok_or(SiteError)?;
         let rail = if along { Some(Rail::new(world, (deck.body, top), (at, facing), group)?) } else { None };
         Ok(Self { person, deck, facing, spot, wide, group, standing, fallen: None, rail, falls: 0 })

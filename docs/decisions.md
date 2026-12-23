@@ -31481,8 +31481,8 @@ hours and dust in, and then the design's 0.05 and 0.1 hold. The same law with ba
 
 ## 1194. A hull's plates tire from slamming and let the sea in (`kn_couple_air_water::Plating`; `damage-wear.md` §3.3; the shared list's D16) (2026-12-23)
 
-**Decision.** Each panel's weld at its frame is stressed `p s² / (2 t²)` by the mean pressure of a slam on it, one cycle a slam, into Miner's sum by aluminium's fillet weld class (EN 1999-1-3's 28 of slope 3.4). Cracked through, it opens a slit a tenth of its plate wide along the frame, and the hull's bilge floods through it. The planing boat of the air-water lab's bench 3 has 6 mm plates on frames 200 mm apart:
-Enter starts the waves, Enter again runs it on in them until the first plate cracks and stops it, when the slits at its bow come under and fill it, and again gives a new boat.
+**Decision.** Each panel's weld at its frame is stressed `p s² / (2 t²)` by the mean pressure of a slam on it, one cycle a slam, into Miner's sum by aluminium's fillet weld class (EN 1999-1-3's 28 of slope 3.4). Cracked through, it opens a slit a tenth of its plate wide along the frame, and the hull's bilge floods through it: under the sea's level by its head, and over it by each slam's own pressure, `C_d A √(2 p / ρ)` while it lasts. The planing boat of the air-water lab's bench 3 has 6 mm plates on frames 200 mm apart:
+Enter starts the waves, Enter again runs it on in them until the first plates crack, up at the bow, clear of the water at rest but where it slams, and every slam then squirts the sea in, and again gives a new boat.
 
 **Checked.** By hand: 62.5 MPa under 50 kPa, 130,400 slams.
 
@@ -31525,7 +31525,12 @@ since a person feels a wind through their ankles. The person lab has the design'
 **Checked.** By hand: 99 N and 7.2° at 15 m/s, 275 N and 19° at 25, on both feet; the body gives 98 N and 9.6°, 240 N and 18.8° (it turns some of its front away as it leans). In 12 m/s from any side they walk as far as in still air within a tenth. A gust that comes out of calm air in a second they take on both feet at 15 m/s, and at 25 it puts them down, where people are
 known to be blown over past 20 (Murakami and Deguchi, 1981).
 
-**Left.** Holding on to something, turning a shoulder into it, and leaning on a gusting wind that they see coming.
+**P2's storm.** Gusts from 8 to 20 m/s every 12 s blow over its crane walkways and a steady 12 m/s over its boats, three of whose decks now pitch by 5° in 6 s. Standing free on the walkways three of six went down at the first gust's peak, so all six hold the rail that the truck beds have, half of them with the wind at their backs; then all twenty keep their feet.
+On a bed that drives into 10 m/s at 6 m/s, off and to a stop at 3 m/s², two hands on a rail are not always enough.
+
+**Found by it.** A walker who stopped with the capture point almost over the front foot's toe waited a second for it to come back, lifting the rear foot where it was, and now and then went over. Once the weight has had 0.2 s to settle and is still within 3 cm of the toe, the rear foot steps on past instead (`step/swing.rs`, `TIPS`).
+
+**Left.** Turning a shoulder into it, and leaning on a gusting wind that they see coming.
 
 ## 1199. Wind and currents on the far world's traffic (`kn_lod_systems::Blows`, `kn_couple_lod::ringed`, `kn_stress::lod::{weathered, LivingTown::blow}`; `lod-systems.md` §1, §3.1; the shared list's L1) (2026-12-23)
 
@@ -31533,6 +31538,8 @@ known to be blown over past 20 (Murakami and Deguchi, 1981).
 through the water or the air, their screw meets that, the nose is turned into what comes across, and what they make over the ground follows. A ship's topsides meet the wind too. A car brought near keeps the same drag on its body. In the level-of-detail lab's bench 6, `G` blows a wind from the west over the town, 10 and 20 m/s.
 
 **Checked.** By hand to 1e-4 or better: a train's fuel into 10 m/s, with it and across 15; an aircraft and a ship that burn the same an hour in any stream and make its speed more, less, or the root of the difference of squares over the ground. The mixed world in an autumn gale, an hour skipped against an hour lived, agrees within LOD-18's 0.5 %.
+
+**Found by it.** A far-away car held at speed on a hill changed up where the lower gear had just enough and down again a second later. It now changes down only where the lower gear would turn its engine at no more than nine tenths of its top speed (`stat/drive/gears.rs`, `BACKS`).
 
 **Left.** The side force on a near car's body and what it does to the steering, lorries blown over, and waves that slow a ship.
 

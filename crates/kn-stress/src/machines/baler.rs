@@ -293,7 +293,7 @@ impl Baler {
         let _ = self.world.set_external_row(self.parts.steers, ExternalKind::Bounded { cap: 1.0e8, slope: 0.0, rate });
         if self.refit && self.heading().abs() < STRAIGHT {
             self.refit = false;
-            if self.pto.reading().shaft.is_some_and(|s| s.1) {
+            if self.shaft().is_some_and(|s| s.state != kn_couple_machines::PtoState::Whole) {
                 let _ = self.pto.renew();
             }
         }

@@ -109,7 +109,7 @@ fn group(site: &Site) -> u32 {
 
 /// P2's riders at scale `k`, from `z0` across: 8 on truck beds driven by `truck` (those facing along hold a rail; half
 /// side-on with the feet 0.30 m apart, or on the beds driven at ±3 m/s² facing back), 6 on crane walkways swaying across
-/// (half facing along, half side-on), 3 on heaving boat decks and 3 on pitching ones; each on a deck of their own.
+/// them (at a rail, half facing back), 3 on heaving boat decks and 3 on pitching ones; each on a deck of their own.
 fn riders(site: &mut Site, k: u32, z0: f64, truck: Motion) -> Result<(), SiteError> {
     let mut row = 0_u32;
     for _ in 0..k {
@@ -120,7 +120,8 @@ fn riders(site: &mut Site, k: u32, z0: f64, truck: Motion) -> Result<(), SiteErr
                 let deck = Deck::new(site.world_mut(), centre, 1.0, motion)?;
                 site.add_deck(deck);
                 // On the hard-driven beds the other half face back: side-on nobody stands 3 m/s² (§636).
-                let back = i % 2 == 1 && motion == Motion::Truck;
+                // On the walkways all hold the rail, into the wind or with it at their backs: nobody stands free in gusts of 20 m/s (§1198).
+                let back = i % 2 == 1 && matches!(motion, Motion::Truck | Motion::Sway);
                 let side_on = i % 2 == 1 && !back;
                 let facing = if back {
                     DVec3::NEG_X

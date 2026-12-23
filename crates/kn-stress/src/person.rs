@@ -14,7 +14,6 @@
 
 pub mod bench;
 mod benches;
-mod boots;
 mod budget;
 mod build;
 mod cab;
@@ -31,7 +30,6 @@ pub(crate) mod town;
 mod walker;
 
 pub use benches::PersonBench;
-pub use boots::Boots;
 pub use budget::{PersonBudget, PersonKind};
 pub use cab::Cab;
 pub use climber::Climber;

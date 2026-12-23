@@ -5,15 +5,18 @@
 //!   `σ = p s² / (2 t²)` there (Timoshenko and Woinowsky-Krieger, *Theory of Plates and Shells*, 1959, art. 2), by the mean pressure over
 //!   what the slam wets. The slam's peak runs over a bay in milliseconds and is left out, as is the plate's ringing after it.
 //! - **The count.** A slam presses it once and lets it go, one cycle of that range by its weld's curve into Miner's sum ([`HotSpot`]).
-//! - **Cracked through,** it lets the sea in by a slit along its frame, as wide as the plate is bowed open: a tenth of its thickness (an estimate).
+//! - **Cracked through,** it lets the sea in by a slit along its frame, as wide as the plate is bowed open: a tenth of its thickness (an estimate). Under the
+//!   sea's level it floods; over it, where a bow slams, each slam's own pressure drives a squirt through, `C_d A √(2 p / ρ)` for as long as it lasts.
 
 use kn_fatigue::hotspot::{HotSpot, Segment};
 use kn_fatigue::{Curve, Detail, Mean};
 use kn_flood::{Opening, Room};
 use kn_hydro::{HydroMesh, Impact};
 use kn_math::det;
-use kn_units::{Meters, Pascals, Seconds, SquareMeters};
+use kn_units::{CubicMeters, KilogramsPerCubicMeter, Meters, Pascals, Seconds, SquareMeters};
 
+/// A slit's share of the ideal jet, as a sharp-edged hole's.
+const PASSES: f64 = 0.62;
 /// A crack's slit, in the plate's thickness.
 const GAPES: f64 = 0.1;
 
@@ -104,10 +107,24 @@ impl Plating {
         (worst, self.welds.iter().filter(|w| w.damage() >= 1.0).count())
     }
 
+    /// What `hits` of `dt` squirt through its cracked panels, in water of `density`.
+    #[must_use]
+    pub fn squirts(&self, hits: &[Impact], density: KilogramsPerCubicMeter, dt: Seconds) -> CubicMeters {
+        let cracked = |hit: &&Impact| self.welds.get(hit.triangle).is_some_and(|w| w.damage() >= 1.0);
+        let jets =
+            hits.iter().filter(cracked).map(|h| det::sqrt(2.0 * det::max(h.mean.value(), 0.0) / density.value()));
+        CubicMeters::new(PASSES * self.slit().value() * jets.sum::<f64>() * dt.value())
+    }
+
+    /// A cracked panel's slit.
+    fn slit(&self) -> SquareMeters {
+        SquareMeters::new(self.spec.spacing.value() * GAPES * self.spec.thickness.value())
+    }
+
     /// The slits its cracked panels let the sea into room 0 by, on `shell`'s axes.
     #[must_use]
     pub fn slits(&self, shell: &HydroMesh) -> Vec<Opening> {
-        let area = SquareMeters::new(self.spec.spacing.value() * GAPES * self.spec.thickness.value());
+        let area = self.slit();
         let cracked = self.welds.iter().zip(shell.triangles()).filter(|(w, _)| w.damage() >= 1.0);
         let slit = |[a, b, c]: [kn_math::DVec3; 3]| {
             let across = Meters::new(det::sqrt(4.0 * area.value() / core::f64::consts::PI));
@@ -122,7 +139,7 @@ impl Plating {
 mod tests {
     use kn_hydro::{HydroMesh, Impact};
     use kn_math::DVec3;
-    use kn_units::{Meters, MetersPerSecond, Pascals, Radians, Seconds, SquareMeters};
+    use kn_units::{KilogramsPerCubicMeter, Meters, MetersPerSecond, Pascals, Radians, Seconds, SquareMeters};
 
     use super::{Plating, PlatingSpec};
 
@@ -142,7 +159,8 @@ mod tests {
             centre: DVec3::ZERO,
             normal: -DVec3::Y,
         };
-        assert!(plating.lasts().is_none());
+        let sea = KilogramsPerCubicMeter::new(1_000.0);
+        assert!(plating.lasts().is_none() && plating.squirts(&[hit], sea, Seconds::new(1.0)).value() == 0.0);
         for _ in 0..50 {
             let stress = plating.slam(&[hit], Seconds::new(2.0));
             assert!((stress.value() / 62.5e6 - 1.0).abs() < 1e-12, "{stress:?}");
@@ -155,5 +173,7 @@ mod tests {
         let slits = plating.slits(&shell);
         assert!(plating.tired() == (1.0, 1) && slits.len() == 1, "{:?} {slits:?}", plating.tired());
         assert!((slits[0].area.value() - 1.25e-4).abs() < 1e-9, "{slits:?}");
+        // 50 kPa drives a 10 m/s jet through it.
+        assert!((plating.squirts(&[hit], sea, Seconds::new(1.0)).value() - 0.62 * 1.25e-3).abs() < 1e-9);
     }
 }

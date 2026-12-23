@@ -149,7 +149,7 @@ impl Runabout {
         out
     }
 
-    /// Starts the tank's head waves; then runs on in them, all at once, until the first plate of its bottom cracks, and slows to a stop with its slits in the water; then a new boat on calm water. On
+    /// Starts the tank's head waves; then runs on in them, all at once, until the first plate of its bottom cracks and every slam squirts the sea through it; then a new boat on calm water. On
     /// foils, has the carriage go to its next speed.
     pub fn act(&mut self) {
         if self.foils.is_empty() {
@@ -168,7 +168,6 @@ impl Runabout {
                 plating.go_on(long * 1.001);
                 let room = Compartment::new(hull.shell.clone(), CubicMeters::new(0.0));
                 self.hold = Some(Hold::new(Flooding::new(vec![room], plating.slits(&hull.shell))));
-                self.speed[1] = 0.0;
             }
             _ => self.waves = !self.waves,
         }
@@ -227,6 +226,9 @@ impl Runabout {
         }
         if let Some(hold) = &mut self.hold {
             // The sea by the boat's middle: its waves are longer than it is by far.
+            if let Some(plating) = &self.plating {
+                let _ = hold.flooding.pour(0, plating.squirts(&hits, density, world.settings().step));
+            }
             let _ = hold.load(world, hull.body, (density, surface(pose.position)), world.settings().step);
         }
         let hardest = hits.iter().map(|h| h.pressure.value()).fold(0.0, f64::max);
@@ -455,17 +457,17 @@ mod tests {
         }
         println!("hardest {hardest}");
         assert!(hardest > 50_000.0 && hardest < 500_000.0, "{hardest} Pa");
-        // Every wave stresses its bottom's welds; run on so, a plate cracks where its bow slams, clear of the water while it planes, and the sea comes in by its slit once it has stopped.
+        // Every wave stresses its bottom's welds; run on so, a plate cracks where its bow slams, clear of the water but for that, and each slam squirts through its slit.
         let (stress, hours, ..) = boat.plated().unwrap();
         println!("{:.1} MPa, {hours:.0} h", stress / 1e6);
         assert!((10.0e6..200.0e6).contains(&stress) && (1.0..3_000.0).contains(&hours), "{stress} {hours}");
         boat.act();
-        for _ in 0..60 * 40 {
+        for _ in 0..60 * 30 {
             boat.frame();
         }
         println!("{:?}", boat.running());
         let (.., cracked, water) = boat.plated().unwrap();
         println!("{cracked} cracked, {water:.1} kg in it");
-        assert!(cracked >= 1 && water > 1.0, "{cracked} {water}");
+        assert!(cracked >= 1 && water > 0.1, "{cracked} {water}");
     }
 }
