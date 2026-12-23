@@ -27624,3 +27624,16 @@ number, not one of mine.
 no hand primer on the bench (with the engine stopped and the lift pump on the crank, priming shows nothing until it is
 cranked, and this machine has no starter), and no fuel heater. A stalled engine stays stalled: rebuilding the bench
 (`R`) is how to start again.
+
+## 899. A 24 m spray boom is ten pieces on their bending springs, hung from a pendulum, and what it whips shows in the dose (`farm.md`, `spray_boom`) (2026-12-23)
+
+The catalogue asks for a boom that is "a flexible member in the solver, so its tips whip in yaw and roll as the sprayer crosses ruts", with a breakaway tip and a pendulum. Nothing built one.
+
+- **Pieces and springs.** Each half is four rigid pieces of truss and a tip. The bend between two pieces' middles is lumped where they meet, `1/k = l₁/2EI₁ + l₂/2EI₂`, in a bushing that is stiff along and across. A uniform cantilever cut in five this way swings within 3 % of `3.516 √(EI/mL⁴)`, sags within 5 % of `mgL⁴/8EI`, and carries `mgL²/2` at its root to 0.1 %. More pieces cost rows and gain little; the solver's flexible bodies wait for damage-wear's reduced members.
+- **The chords' sizes** (40 × 40 × 3 inside, 30 × 30 × 2 outside) and 2 % damping are estimates of the class.
+- **The pendulum** hangs the boom's middle 0.5 m under a pivot on centring springs worth 0.3 of its own weight's righting, on a carriage sprung at 1 Hz. So on a bank it leans 0.3/1.3 of what the sprayer does, and swings with a period of 14 s, by hand and in the solver. Over 5 m ruts at 8 km/h its ends go 0.26 m; pinned to the sprayer, 2.1 m, into the ground.
+- **The springs that carry it are the joints' own** (`Compliance`), not external rows: with rows, the loads read on the stiff bushings were up to 6 % too high while the motion was right (a row's kept velocity is not the one the positions move by; noted for the readout).
+- **The dose** is each nozzle's seconds over patches of 0.5 × 0.25 m. The boom's fore-and-aft whip leaves 78 to 141 % of it at the ends, where the height hardly changes a flat fan's flow on the ground. Drift by wind and droplet size waits for spray tips.
+- **The tip** folds on a hinge that a cam holds with 150 N·m, and that much swings it out again.
+- **Shown** in the traction lab, bench 4, after the plough: the ruts and the bank are boards at the height the tyres' own ground has.
+- **Not taken:** the hydraulic fold and lift, active levelling by ultrasonic sensors, the sections' valves, the pump's drive, and the boom's own air drag.

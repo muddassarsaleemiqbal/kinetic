@@ -101,6 +101,23 @@ fn bench_four_pulls_on_concrete_and_loam_and_ploughs() {
         assert!(lab.act(Act::Deflate) && !lab.act(Act::Deflate) && lab.act(Act::Inflate));
         assert!(lab.act(Act::Next));
     }
+    // The sprayer after them: over its ruts, then with its boom pinned, and its tip folded on a post.
+    lab.build();
+    assert_eq!((lab.yard.work, lab.rig.round().len()), (Work::Spray, 2));
+    (0..60 * 15).for_each(|_| lab.frame());
+    let said = |lab: &Lab| match &lab.rig {
+        Rig::Farm(farm) => farm.lines(&lab.yard).into_iter().map(|(l, _)| l).collect::<Vec<_>>().join("; "),
+        _ => String::new(),
+    };
+    assert!(said(&lab).contains("over ruts: spraying at 8.0 km/h"), "{}", said(&lab));
+    assert!([Act::Wear, Act::Ground, Act::Puncture].iter().all(|&a| !lab.act(a)));
+    let mut folded = false;
+    for _ in 0..60 * 5 {
+        lab.frame();
+        folded |= said(&lab).contains("a tip has folded back");
+    }
+    assert!(folded && said(&lab).contains("PINNED"), "{}", said(&lab));
+    assert!(lab.act(Act::Next) && lab.yard.work == Work::Concrete);
 }
 
 #[test]

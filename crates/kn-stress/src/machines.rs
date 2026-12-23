@@ -63,6 +63,7 @@ pub mod searchlight;
 pub mod specs;
 pub mod split;
 pub mod splitter;
+pub mod sprayer;
 pub mod stand;
 pub mod standby;
 pub mod starter;

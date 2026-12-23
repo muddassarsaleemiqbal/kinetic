@@ -263,7 +263,7 @@ impl Lab {
             }
             (_, Rig::Cars(_)) => self.garage.act(act),
             (_, Rig::Crawl(rig)) => self.site.act(act, rig),
-            (_, Rig::Farm(_)) => self.yard.act(act),
+            (_, Rig::Farm(farm)) => farm.act(act, &mut self.yard),
             (_, Rig::Railway(rig)) => rig.act(act, &mut self.railway),
             (Act::Next, Rig::Monster(_)) => {
                 self.scene = (self.scene.0.next(), 0);

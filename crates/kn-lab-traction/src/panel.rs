@@ -6,7 +6,7 @@ use bevy::text::FontSize;
 use kn_stress::traction::bench::flat::FlatTrack;
 
 use crate::palette::{self, Tone};
-use crate::sim::{Lab, Limits, Monster, Rig, car_lines, crawl_lines};
+use crate::sim::{Farm, Lab, Limits, Monster, Rig, car_lines, crawl_lines};
 
 #[cfg(test)]
 mod tests;
@@ -184,6 +184,9 @@ pub(crate) fn lines(lab: &Lab) -> Vec<(String, Tone)> {
         Rig::Tyre(_) => "Tab tyre  G ground  T sweep  [ ] speed  - = air  P nail  L tread".to_owned(),
         Rig::Cars(_) => format!("Tab vehicle  T test  {}  F follow", lab.garage.keys()),
         Rig::Crawl(_) => "Tab machine  G ground  T move  P grease out  L track back  F follow".to_owned(),
+        Rig::Farm(Farm::Sprayer(_)) => {
+            "Tab work  G ground  P a post at its right tip  L pin the boom  H nozzles  T stop  F follow".to_owned()
+        }
         Rig::Farm(_) => "Tab work  - = tyres 0.8 or 1.6 bar  G plough lift by place or pull  F follow".to_owned(),
         Rig::Railway(_) => format!("Tab station  {}  F follow", lab.railway.station.keys()),
         Rig::Monster(_) | Rig::Broken => "Tab scene  [ ] size  H check  F follow".to_owned(),

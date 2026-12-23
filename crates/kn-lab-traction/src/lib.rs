@@ -19,7 +19,9 @@
 //!   belts slip on their drums, and `-` cuts a quarter of its outer belt's cords: with three quarters gone it snaps.
 //! - **Bench 4, the tractor** (`4`): `Tab` its next work, a drawbar test as OECD Code 2 runs it on concrete and on
 //!   loam, the pull behind it growing until its wheels spin, and a strip ploughed with six furrows; `-` lets its tyres
-//!   down to 0.8 bar and `=` pumps them to 1.6. A test that has spun out starts again, its pull at 15 % slip kept.
+//!   down to 0.8 bar and `=` pumps them to 1.6. A test that has spun out starts again, its pull at 15 % slip kept. After
+//!   them a sprayer whose 24 m boom hangs as a pendulum, bends and whips: `G` ruts, a bank or level ground ahead of it,
+//!   `L` its boom pinned to it or hanging, `P` a post that folds its right tip, `H` its nozzles, `T` stop or drive.
 //! - **Bench 5, the railway** (`5`): `Tab` the next station. A lone wheelset swaying on its cones at Klingel's
 //!   wavelength, `[` `]` its speed and `L` its treads worn or new; a locomotive and four wagons through 600 m of
 //!   crushed leaves, `[` `]` the driver's notch and `G` the sand; a wagon's leading wheelset round a 150 m curve,

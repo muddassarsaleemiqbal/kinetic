@@ -1,8 +1,9 @@
-//! Bench 4's tractor: its drawbar test on concrete or loam and its plough lane, on tyres at 1.6 bar or let down to 0.8;
-//! what a key does to each, its frame, and what it shows.
+//! Bench 4's tractor: its drawbar test on concrete or loam and its plough lane, on tyres at 1.6 bar or let down to 0.8,
+//! and a sprayer with a 24 m boom behind it; what a key does to each, its frame, and what it shows.
 
 use kn_math::DVec3;
 use kn_physics::BodyId;
+use kn_stress::machines::sprayer::{Lies, Sprayer};
 use kn_stress::traction::bench::drawbar::{Drawbar, Field, Mark};
 use kn_stress::traction::plough::{CLAY, Holds, Scene};
 
@@ -15,8 +16,12 @@ const STEPS: u32 = 4;
 const BARS: [f64; 2] = [1.6, 0.8];
 /// The slip the runs are compared at.
 const COMPARED: f64 = 0.15;
+/// Where the sprayer turns back, m.
+const FIELD: f64 = 1_900.0;
 /// C4's strip the plough lane works.
 const LANE: [u32; 1] = [2];
+/// What the sprayer starts with, L.
+const FULL: f64 = 3_000.0;
 
 /// What the tractor does.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -28,6 +33,8 @@ pub(crate) enum Work {
     Loam,
     /// Ploughing six furrows.
     Plough,
+    /// Spraying with a 24 m boom.
+    Spray,
 }
 
 impl Work {
@@ -36,7 +43,8 @@ impl Work {
         match self {
             Self::Concrete => Self::Loam,
             Self::Loam => Self::Plough,
-            Self::Plough => Self::Concrete,
+            Self::Plough => Self::Spray,
+            Self::Spray => Self::Concrete,
         }
     }
 }
@@ -64,6 +72,13 @@ impl Yard {
             Work::Concrete => Farm::Drawbar(Box::new(Drawbar::new(Field::Concrete, self.bar())?)),
             Work::Loam => Farm::Drawbar(Box::new(Drawbar::new(Field::Loam, self.bar())?)),
             Work::Plough => Farm::Plough(Box::new(Scene::banded(1, &LANE, Some(self.bar()))?)),
+            Work::Spray => {
+                let mut s = Sprayer::new(FULL)?;
+                s.lay(Lies::Ruts);
+                s.spray();
+                s.stop();
+                Farm::Sprayer(Box::new(s))
+            }
         })
     }
 
@@ -113,9 +128,28 @@ pub(crate) enum Farm {
     Drawbar(Box<Drawbar>),
     /// The plough lane.
     Plough(Box<Scene>),
+    /// The sprayer.
+    Sprayer(Box<Sprayer>),
 }
 
 impl Farm {
+    /// Does what a key asks of the bench, or of the sprayer on it; returns whether the bench must be built again.
+    pub(super) fn act(&mut self, act: Act, yard: &mut Yard) -> bool {
+        let Self::Sprayer(s) = self else { return yard.act(act) };
+        match act {
+            Act::Next => return yard.act(act),
+            Act::Ground => s.lay(s.lies().next()),
+            Act::Puncture => {
+                let _ = s.post();
+            }
+            Act::Wear => s.pin(),
+            Act::Check => s.spray(),
+            Act::Sweep => s.stop(),
+            _ => {}
+        }
+        false
+    }
+
     /// One 60 fps frame. True once a run is over and must start again.
     pub(super) fn frame(&mut self, yard: &mut Yard) -> bool {
         match self {
@@ -134,16 +168,22 @@ impl Farm {
                 let _ = p.frame();
                 false
             }
+            Self::Sprayer(s) => {
+                (0..STEPS).for_each(|_| s.step());
+                // The field is 2 km long.
+                s.at().x > FIELD
+            }
         }
     }
 
     /// Its world and its ground, to draw.
     pub(super) fn view(&self) -> View<'_> {
         let (world, soil) = match self {
-            Self::Drawbar(d) => (d.world(), d.ground()),
-            Self::Plough(p) => (&p.site.world, p.site.terrain().world()),
+            Self::Drawbar(d) => (d.world(), Some(d.ground())),
+            Self::Plough(p) => (&p.site.world, Some(p.site.terrain().world())),
+            Self::Sprayer(s) => (&s.world, None),
         };
-        View { world, aside: DVec3::ZERO, soil: Some(soil) }
+        View { world, aside: DVec3::ZERO, soil }
     }
 
     /// Where the tractor is.
@@ -151,6 +191,7 @@ impl Farm {
         match self {
             Self::Drawbar(d) => Some(d.at()),
             Self::Plough(p) => p.readings().first().map(|r| r.at),
+            Self::Sprayer(s) => Some(s.at()),
         }
     }
 
@@ -159,6 +200,7 @@ impl Farm {
         match self {
             Self::Drawbar(d) => d.wheels(),
             Self::Plough(p) => p.wheels(),
+            Self::Sprayer(s) => s.wheels(),
         }
     }
 
@@ -211,8 +253,65 @@ impl Farm {
                 out.push((each(four(&r.loads), four(&r.sinkage)), Tone::Plain));
                 out
             }
+            Self::Sprayer(s) => spraying(s),
         }
     }
+}
+
+/// What the sprayer shows.
+fn spraying(s: &Sprayer) -> Vec<(String, Tone)> {
+    let r = s.reading();
+    let [pinned, sprays, stopped] = s.set();
+    let warn = |bad: bool| if bad { Tone::Bad } else { Tone::Plain };
+    let hung = if pinned { "PINNED to it" } else { "hanging" };
+    let state = match (sprays, stopped) {
+        (_, true) => "standing",
+        (true, _) => "spraying",
+        _ => "driving",
+    };
+    let cm = |x: [f64; 2]| x.map(|x| format!("{:+.0}", 100.0 * x)).join(" and ");
+    let ends = r.ends.map(|y| format!("{:.0}", 100.0 * y)).join(" and ");
+    let (least, most, spread) = r.dose;
+    let mut out = vec![
+        (
+            format!(
+                "bench 4, a sprayer with a 24 m boom over {}: {state} at {:.1} km/h",
+                s.lies().name(),
+                3.6 * r.along.1
+            ),
+            Tone::Plain,
+        ),
+        (
+            format!("it leans {:.1}°, its boom, {hung}, {:.1}°", r.leans.0.to_degrees(), r.leans.1.to_degrees()),
+            warn(pinned),
+        ),
+        (
+            format!("the boom's ends {ends} cm high, {} cm ahead of its middle", cm(r.ahead)),
+            warn(r.ends.iter().any(|y| *y < 0.3)),
+        ),
+        (
+            format!(
+                "the crop has {:.0} to {:.0} % of its dose, spread {:.0} %",
+                100.0 * least,
+                100.0 * most,
+                100.0 * spread
+            ),
+            warn(least < 0.5 || most > 1.5),
+        ),
+        (
+            format!(
+                "{:.0} L in its tank, {:.1} and {:.1} kN·m at the boom's roots",
+                r.tank.0,
+                1e-3 * r.root[0],
+                1e-3 * r.root[1]
+            ),
+            Tone::Plain,
+        ),
+    ];
+    if r.swung.iter().any(|a| a.abs() > 0.1) {
+        out.push(("a tip has folded back".to_owned(), Tone::Bad));
+    }
+    out
 }
 
 /// Each tyre's load and depth: rear left, rear right, front left, front right.
