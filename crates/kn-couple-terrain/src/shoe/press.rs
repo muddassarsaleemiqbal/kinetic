@@ -431,7 +431,7 @@ impl Shoe {
         // load the wheel last put on it, and lifts it only while the soil carries more.
         // It gathers way upward by no more than the soil bears past its load, and by no more than its own weight again: asked for the whole
         // climb at once it would be thrown.
-        let lift = (self.wheel && stroke > 0.0 && gap <= UNIT.value() && load > carried).then(|| {
+        let lift = (self.wheel && stroke > 0.0 && load > carried).then(|| {
             let needs = |d: f64| carried_load(&found, &face, d).0 / self.pounds;
             let dt = world.settings().step.value();
             let travel = self.travel(world, low, lie.heading()) * dt;
@@ -454,7 +454,8 @@ impl Shoe {
         let presses =
             |up: f64| compaction_ahead(ground, &onto, width, |cell, d| Meters::new(to(cell, d).value() + up)).value();
         // Climbing, it is held back by its load up the slope of its arc there and by what it still presses once it is up, where that is
-        // less than pressing its way through: a drum before the hard steps of its own packed ramp pushed against a megapascal.
+        // less than pressing its way through: a drum before the hard steps of its own packed ramp pushed against a megapascal. So also while
+        // it hops clear of its floor by a hair, as it does every other step on hard ground: held then by all it would press, it stood there.
         let climbs = lift.map_or(f64::INFINITY, |(_, least, slope)| presses(least) + carried * slope);
         let resist = presses(0.0).min(climbs) + snow_ahead(ground, onto.map(|(cell, _)| cell), width).value();
         self.found = Some((found, patch));
@@ -472,7 +473,7 @@ impl Shoe {
         // soil holds by its adhesion first: its row need not wait for the support's.
         let drag = if self.pan { strength } else { 0.0 };
         let bears = match lift {
-            Some((rate, ..)) if rate > 0.0 => ExternalKind::Resist { cap: load, rate },
+            Some((rate, ..)) if rate > 0.0 && gap <= UNIT.value() => ExternalKind::Resist { cap: load, rate },
             // A heel that slides along its furrow rides up so too: over its own length it comes onto ground that it has not pressed, and
             // rides up as much of the way to the depth its load needs as it slides of its length.
             _ if self.floor.is_some() && stroke > 0.0 && load > carried => {

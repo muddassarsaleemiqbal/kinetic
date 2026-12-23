@@ -21,7 +21,7 @@ fn site(shakes: f64) -> (World, Terrain, Roller) {
 }
 
 /// Its passes over the lift until it has begun the one after the `last`: the density at the lift's middle, over Proctor's
-/// greatest, and how thick it stands, m.
+/// greatest, and how thick it stands, m, as means along 3.5 m of it.
 fn passes(shakes: f64, last: usize) -> Vec<(f64, f64)> {
     let greatest = Proctor::of(SoilKind::Loam).unwrap().greatest().value();
     let (mut world, mut terrain, mut r) = site(shakes);
@@ -35,7 +35,10 @@ fn passes(shakes: f64, last: usize) -> Vec<(f64, f64)> {
         let rear = world.pose(r.rear).unwrap().position;
         (off, highest) = (off.max((rear.z - 2.5).abs()), highest.max(rear.y));
         if r.reading().passes > u32::try_from(out.len() + 1).unwrap() {
-            let (density, thick) = packed(terrain.world(), [12.0, 2.5]).unwrap();
+            // Over eight places, for one cell where a pass bounced is packed as by two more.
+            let read =
+                [10.5, 11.0, 11.5, 12.0, 12.5, 13.0, 13.5, 14.0].map(|x| packed(terrain.world(), [x, 2.5]).unwrap());
+            let (density, thick) = read.iter().fold((0.0, 0.0), |s, p| (s.0 + p.0 / 8.0, s.1 + p.1 / 8.0));
             out.push((density / greatest, thick));
         }
         if out.len() == last {

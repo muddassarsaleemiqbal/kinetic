@@ -30365,3 +30365,20 @@ day's 110 °C the cab warns some twenty seconds down the hill.
 parking brake's disc, the steering wheel and the rams stand where the solver has them (`PLAN.md` §14.2).
 
 **Test.** `a_long_hill_heats_the_brakes_or_the_retarder_spares_them`: the two powers agree within 5 %, and the oil's warming with the heat put in within 2 %.
+
+## 1123. Fill lay as high as it was laid, and a hopping drum is not held as if it ploughed (`kn_terrain::ground_points`, `kn_couple_terrain::Shoe`) (2026-12-23)
+
+**Context.** With the lugs' drag (§986) and §1057, the vibratory roller's scene (§944) stood still for six seconds on the third pass at the foot of its own ramp, dug itself in there, and then ran 0.21 m off its lane; and its rear tyres jumped 25 cm where they rolled off an edge 9 cm deep at the ramp's head.
+
+**Two causes.**
+
+- *The drum.* On hard ground a rigid drum hops clear of its floor by 40 to 100 µm on every other step. The limit on its rolling resistance, the climb of its load up its own arc (§944), was worked out only while it touched, so in each hop it was held by all that pressing its way through the step ahead would take, 94 kN against 68 kN of drive. The limit now holds in the hop too; the ground still lifts it only where it touches.
+- *The tyres.* A tyre reads the ground's slope from how each cell lay before it was pressed: its bank and the depth its memory stands for, but no higher than it stood before any wheel (§661). Fill kept no such height. A lift squeezed 20 mm at 800 kPa reads as having stood 1.2 m higher, since that pressure in soil laid so loose is a metre's depth. So the pressed ground under the edge read as a rise of 33° ahead of the tyre and threw it up.
+
+**Decision.** A patch keeps how thick each cell's fill stood when it was last laid, tilled or cut (`World::laid_units`), beside how low its native bank was last left (§663), and saves it with the region. Fill lay that high, whatever a contact has packed of it or pushed out of it since. Taken from its mass at its loose density instead, with nothing kept, a rut whose soil had gone to its berms read as ground that had always lain low: a light truck's tyre on a loose lift rode over a step at every cell, its load swinging from 2.8 to 4.9 kN where 3.8 stand on it, and two of its own tests failed by it.
+
+**Now** the roller keeps its lane to the millimetre, its rear no higher than 1.41 m. The scene's density is read as a mean along 3.5 m of the lift: one cell where the drum lands from a bounce is packed as by two passes more (0.898 of Proctor's among 0.857 to 0.871), and the scene had read one cell. By weight alone 85 % and then 87 %, shaken 90 % to 91 %.
+
+**Test.** `fill_lay_as_high_as_it_was_laid`.
+
+**Left.** The depth such a cell's memory stands for is still far too great itself: soil that has been packed is read back on the curve of the soil it is now, from the pressure it took loose. Its slope no longer follows from it, and its sinkage is held by the floor.

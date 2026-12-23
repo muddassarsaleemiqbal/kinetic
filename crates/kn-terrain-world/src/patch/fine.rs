@@ -28,6 +28,9 @@ pub struct FinePatch {
     /// How far under the macro ground each cell's native bank stood when something last cut or laid it, in 40 µm units, by
     /// the cell's place, where it stood under it: what lies lower was pressed there (`docs/decisions.md` §663).
     pub(crate) dug: Vec<(u16, i32)>,
+    /// How thick each cell's fill stood when it was last laid, tilled or cut, in 40 µm units, by the cell's place: what a contact has since packed
+    /// of it or pushed out of it leaves this as it is (`docs/decisions.md` §1123).
+    pub(crate) laid: Vec<(u16, i32)>,
     /// Pre-consolidation state, on the log scale of `terrain.md` §2.4.
     pub(crate) compaction: Vec<u32>,
     /// Moisture in the high byte, frozen depth in centimetres in the low byte.
@@ -80,6 +83,7 @@ impl FinePatch {
             original,
             fill: Fill::default(),
             dug: Vec::new(),
+            laid: Vec::new(),
             compaction: vec![0; PATCH_AREA],
             moisture_frost,
             depths: Vec::new(),
@@ -117,26 +121,23 @@ impl FinePatch {
     /// How far under the macro ground the native bank at `cell` stood when it was last cut or laid, in 40 µm units.
     #[must_use]
     pub fn dug(&self, cell: CellPos) -> i32 {
-        let place = u16::try_from(cell.in_patch()).unwrap_or(u16::MAX);
-        let at = self.dug.binary_search_by_key(&place, |(c, _)| *c);
-        at.ok().and_then(|k| self.dug.get(k)).map_or(0, |(_, units)| *units)
+        read(&self.dug, cell)
+    }
+
+    /// How thick the fill at `cell` stood when it was last laid, tilled or cut, in 40 µm units.
+    #[must_use]
+    pub fn laid(&self, cell: CellPos) -> i32 {
+        read(&self.laid, cell)
     }
 
     /// Records that the native bank at `cell` stands `units` under the macro ground, unpressed.
     pub(crate) fn set_dug(&mut self, cell: CellPos, units: i32) {
-        let Ok(place) = u16::try_from(cell.in_patch()) else { return };
-        match self.dug.binary_search_by_key(&place, |(c, _)| *c) {
-            Ok(k) if units <= 0 => {
-                self.dug.remove(k);
-            }
-            Ok(k) => {
-                if let Some(d) = self.dug.get_mut(k) {
-                    d.1 = units;
-                }
-            }
-            Err(k) if units > 0 => self.dug.insert(k, (place, units)),
-            Err(_) => {}
-        }
+        keep(&mut self.dug, cell, units);
+    }
+
+    /// Records that the fill at `cell` stands `units` thick, unpressed.
+    pub(crate) fn set_laid(&mut self, cell: CellPos, units: i32) {
+        keep(&mut self.laid, cell, units);
     }
 
     /// The macro ground's height at `cell`, in 40 µm units.
@@ -151,6 +152,7 @@ impl FinePatch {
         self.bank == self.original
             && self.fill.is_empty()
             && self.dug.is_empty()
+            && self.laid.is_empty()
             && self.strata == made.strata
             && self.moisture_frost == made.moisture_frost
             && self.depths.iter().all(|&d| d == Depths::default())
@@ -303,5 +305,29 @@ impl FinePatch {
     #[must_use]
     pub fn originals(&self) -> &[i32] {
         &self.original
+    }
+}
+
+/// The units kept for `cell` in `kept`, which is in order of the cells' places: none kept is nought.
+fn read(kept: &[(u16, i32)], cell: CellPos) -> i32 {
+    let place = u16::try_from(cell.in_patch()).unwrap_or(u16::MAX);
+    let at = kept.binary_search_by_key(&place, |(c, _)| *c);
+    at.ok().and_then(|k| kept.get(k)).map_or(0, |(_, units)| *units)
+}
+
+/// Keeps `units` for `cell` in `kept`: nothing where they are none.
+fn keep(kept: &mut Vec<(u16, i32)>, cell: CellPos, units: i32) {
+    let Ok(place) = u16::try_from(cell.in_patch()) else { return };
+    match kept.binary_search_by_key(&place, |(c, _)| *c) {
+        Ok(k) if units <= 0 => {
+            kept.remove(k);
+        }
+        Ok(k) => {
+            if let Some(d) = kept.get_mut(k) {
+                d.1 = units;
+            }
+        }
+        Err(k) if units > 0 => kept.insert(k, (place, units)),
+        Err(_) => {}
     }
 }

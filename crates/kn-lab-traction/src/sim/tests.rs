@@ -26,7 +26,7 @@ fn bench_one_takes_its_keys_and_draws_the_same_things_whatever_it_shows() {
     assert!(lab.act(Act::Next));
     lab.build();
     assert_eq!(lab.tyre.0, Specimen::Truck);
-    assert!(lab.frames.is_empty() && !lab.act(Act::Bench(9)));
+    assert!(lab.frames.is_empty() && !lab.act(Act::Bench(10)));
 }
 
 #[test]

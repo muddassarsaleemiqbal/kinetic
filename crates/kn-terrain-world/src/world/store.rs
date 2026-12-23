@@ -229,11 +229,26 @@ impl World {
             let same = self.kind_at(cell, i64::from(units)) == kind;
             self.bare(cell, same.then_some(stood - i64::from(units)));
         }
-        let native = i64::from(units) - self.fill_units(cell);
+        self.stands(cell);
+    }
+
+    /// Records that the ground at `cell` stands where a tool or its own soil left it, unpressed: its native bank ([`Self::dug_units`]) and the
+    /// fill on it ([`Self::laid_units`]).
+    pub(crate) fn stands(&mut self, cell: CellPos) {
+        let fill = self.fill_units(cell);
+        let native = self.solid_units(cell) - fill;
         let dug = i32::try_from((self.original_units(cell) - native).max(0)).unwrap_or(i32::MAX);
         if let Some(p) = self.patches.get_mut(PatchKey::of(cell)) {
             p.set_dug(cell, dug);
+            p.set_laid(cell, i32::try_from(fill).unwrap_or(i32::MAX));
         }
+    }
+
+    /// How thick the fill at `cell` stood when it was last laid, tilled or cut, in 40 µm units: a contact has packed it since where it stands
+    /// thinner, or pushed some of it out.
+    #[must_use]
+    pub fn laid_units(&self, cell: CellPos) -> i64 {
+        self.patches.get(PatchKey::of(cell)).map_or(0, |p| i64::from(p.laid(cell)))
     }
 
     /// How far under the macro ground the native bank at `cell` stood when it was last cut, or caved, or laid, in 40 µm units:

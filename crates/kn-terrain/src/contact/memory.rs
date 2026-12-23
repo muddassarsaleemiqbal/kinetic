@@ -121,12 +121,17 @@ pub struct GroundPoint {
     /// virgin curve reaches at the contact's width under the pressure that cell remembers ([`pressed_depth`]).
     pub datum: Meters,
     /// Where the bank lay there before it was pressed: up by the depth its memory holds, but no higher than it stood
-    /// before any wheel, as laid or as a tool left it ([`World::dug_units`]). A roller that left a road's surface level leaves its datum over it, the pressure's
+    /// before any wheel, as laid or as a tool left it ([`World::dug_units`], [`World::laid_units`]). A roller that left a road's surface level leaves its datum over it, the pressure's
     /// depth on the virgin curve, and no slope up to it: a contact that took that step for a slope dug itself in at a
-    /// rolled road's edge (`docs/decisions.md` §661). Soil laid since has no such height kept, and lies at its datum.
+    /// rolled road's edge (`docs/decisions.md` §661).
     pub lay: Meters,
     /// The cell the point was read from.
     pub cell: CellPos,
+}
+
+/// Where the bank at `cell` stood before any wheel, m: its own soil as laid or as a tool left it, and its fill as thick as it was laid.
+fn first(world: &World, cell: CellPos) -> f64 {
+    units_m(world.original_units(cell) - world.dug_units(cell) + world.laid_units(cell))
 }
 
 /// The ground under the patch `q` that `found` answered, at each of its sample points, each placed at the centre of
@@ -148,12 +153,7 @@ pub fn ground_points(world: &World, q: &PatchQuery, found: &PatchSample, width: 
             let cell = CellPos::under(Meters::new(p.x), Meters::new(p.z));
             let bank = h.value() - l.value();
             let datum = bank + pressed_depth(world, cell, width).value();
-            let first = if world.fill(cell).is_empty() {
-                units_m(world.original_units(cell) - world.dug_units(cell))
-            } else {
-                f64::INFINITY
-            };
-            let lay = Meters::new(datum.min(first.max(bank)));
+            let lay = Meters::new(datum.min(first(world, cell).max(bank)));
             GroundPoint { at: cell_middle(cell) - centre, surface: *h, datum: Meters::new(datum), lay, cell }
         })
         .collect()

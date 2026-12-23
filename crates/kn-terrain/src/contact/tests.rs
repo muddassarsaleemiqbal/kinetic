@@ -8,9 +8,9 @@ use kn_units::{Meters, MetersPerSecond, Pascals, Seconds};
 use kn_math::DVec3;
 
 use crate::{
-    Commit, Edit, Springing, Terrain, Weather, compaction_ahead, compaction_springing, crossed, ground_ahead, lean,
-    plane_rut_edits, pressed_depth, remembered_each, remembered_on, rut_edits, sample, virgin, virgin_pressure,
-    within_capacity, yields_to,
+    Commit, Edit, Springing, Terrain, Weather, compaction_ahead, compaction_springing, crossed, ground_ahead,
+    ground_points, lean, plane_rut_edits, pressed_depth, remembered_each, remembered_on, rut_edits, sample, virgin,
+    virgin_pressure, within_capacity, yields_to,
 };
 
 /// Units in a metre: 1 m / 40 µm.
@@ -221,6 +221,35 @@ fn a_patch_on_a_hillside_reads_the_hill_and_its_rut_lies_along_it() {
         assert!(floor >= bank - 1, "cell {cell:?} pressed from {bank} to {floor}");
         assert!(pressure.value() <= most, "cell {cell:?} remembers {pressure:?}");
     }
+}
+
+/// A lift tilled 0.2 m thick whose one half a wheel has pressed 60 mm down at 800 kPa, packing some of its soil and pushing the rest out: that half
+/// remembers a depth that would have it stand far over where it was laid, but it lay level with the other half, and the ground a contact rests on
+/// across the step does not rise onto the part pressed down (decisions §1123).
+#[test]
+fn fill_lay_as_high_as_it_was_laid() {
+    let mut world = World::new(loam());
+    let ticks = 5_000 * 1_400;
+    for z in 0..8 {
+        for x in 0..8 {
+            let cell = CellPos::new(x, z);
+            world.deposit_wide(cell, SoilKind::Loam, ticks);
+            world.till(cell);
+            assert_eq!(world.solid_units(cell), 5_000);
+            if x >= 4 {
+                let out = world.press(cell, 3_500, (Pascals::new(800e3), Meters::new(0.5)));
+                assert!(world.solid_units(cell) == 3_500 && out.iter().sum::<u64>() > 0, "{out:?}");
+            }
+        }
+    }
+    let (q, width) = (query(0.18), Meters::new(0.5));
+    let found = sample(&world, &q);
+    for g in ground_points(&world, &q, &found, width) {
+        let over = if g.at.x > 0.0 { g.datum.value() - 0.2 } else { 0.0 };
+        assert!((g.lay.value() - 0.2).abs() < 80e-6 && over >= 0.0, "{g:?}");
+    }
+    let [along, up, across] = virgin(&world, &q, &found, width).normal;
+    assert!(along.abs() < 1e-3 && up > 0.999 && across.abs() < 1e-3, "{along} {up} {across}");
 }
 
 /// A footing stood in a rut 0.1 m deep carries more than one on the surface: the soil beside it is a surcharge

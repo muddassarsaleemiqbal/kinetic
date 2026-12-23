@@ -211,6 +211,7 @@ impl World {
         if let Some(p) = self.patches.get_mut(PatchKey::of(cell)) {
             p.set_bank(cell, top);
         }
+        self.stands(cell);
         self.forget(cell);
         self.shaken(cell);
     }
