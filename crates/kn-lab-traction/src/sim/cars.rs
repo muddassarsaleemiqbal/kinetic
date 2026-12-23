@@ -1,7 +1,7 @@
 //! Bench 2's vehicles and tests: what a key does to each, its frame, and what it shows.
 
 use kn_stress::traction::bench::car::{
-    Adrift, Aid, Axle, Bent, Cars, Hands, Kind, Latch, Nuts, Pulled, Springs, Start, Test, Towed,
+    Adrift, Aid, Axle, Bent, Cars, Hands, Hoses, Kind, Latch, Nuts, Pulled, Springs, Start, Test, Towed,
 };
 
 use super::Act;
@@ -32,6 +32,7 @@ enum Which {
     Launch,
     Kerb,
     Fold,
+    Lines,
     Turn,
     Free,
 }
@@ -49,7 +50,8 @@ impl Which {
             Self::Launch => Self::Kerb,
             Self::Kerb => Self::Tow,
             Self::Tow => Self::Fold,
-            Self::Fold => Self::Turn,
+            Self::Fold => Self::Lines,
+            Self::Lines => Self::Turn,
             Self::Turn => Self::Free,
             Self::Free => Self::Lane,
         }
@@ -62,7 +64,7 @@ impl Which {
         match self {
             Self::Tow => !kind.truck(),
             Self::Ferry | Self::Loose | Self::Rusty | Self::Launch | Self::Kerb => !folds,
-            Self::Fold | Self::Turn => folds,
+            Self::Fold | Self::Lines | Self::Turn => folds,
             Self::Lane | Self::Pad | Self::Brake | Self::Park | Self::Free => true,
         }
     }
@@ -83,6 +85,8 @@ pub(crate) struct Garage {
     latch: Latch,
     /// The articulated truck's axle that locks.
     locks: Option<Axle>,
+    /// Which of its trailer's air lines is torn.
+    torn: Hoses,
 }
 
 impl Default for Garage {
@@ -98,6 +102,7 @@ impl Default for Garage {
             aid: Aid::None,
             latch: Latch::Shut,
             locks: Some(Axle::Drive),
+            torn: Hoses::Supply,
         }
     }
 }
@@ -125,6 +130,7 @@ impl Garage {
             Which::Kerb => Test::Kerb(self.speed() / 3.6),
             Which::Launch => Test::Launch { wet: self.wet },
             Which::Fold => Test::Fold(self.locks),
+            Which::Lines => Test::Lines(self.torn),
             Which::Turn => Test::Turn,
             Which::Free => Test::Free,
         }
@@ -171,6 +177,13 @@ impl Garage {
                 };
             }
             Act::Puncture if self.which == Which::Tow => self.latch = self.latch.next(),
+            Act::Puncture if self.which == Which::Lines => {
+                self.torn = match self.torn {
+                    Hoses::Whole => Hoses::Supply,
+                    Hoses::Supply => Hoses::Control,
+                    Hoses::Control => Hoses::Whole,
+                };
+            }
             Act::Puncture if self.which == Which::Brake => self.abs = !self.abs,
             _ => {}
         }
@@ -183,6 +196,7 @@ impl Garage {
             Which::Lane | Which::Kerb => "[ ] speed",
             Which::Pad | Which::Park | Which::Ferry | Which::Loose | Which::Rusty | Which::Turn => "",
             Which::Fold => "P the axle that locks",
+            Which::Lines => "P the line that is torn",
             Which::Tow => "[ ] speed  L what it tows  G what steadies it  P its latch",
             Which::Brake => "G wet  L worn  P ABS",
             Which::Launch => "G wet",
@@ -254,6 +268,10 @@ pub(crate) fn lines(cars: &Cars) -> Vec<(String, Tone)> {
         Test::Kerb(_) => bent(&r.bent.unwrap_or_default()),
         Test::Launch { .. } => start(&r.start.unwrap_or_default()),
         Test::Fold(_) => folding(&r.pulled.unwrap_or_default(), r.speed),
+        Test::Lines(_) => {
+            let tone = if r.over { Tone::Good } else { Tone::Plain };
+            (format!("{:.1} m in {:.1} s", r.distance, r.time), tone)
+        }
         Test::Turn => r.swept.map_or_else(
             || (format!("{:.0} m along its circle", r.distance), Tone::Plain),
             |[out, inside]| {
@@ -277,6 +295,15 @@ pub(crate) fn lines(cars: &Cars) -> Vec<(String, Tone)> {
             libm::hypot(push, across) / 1e3
         );
         out.push((words, if left.min(right) < 0.1 * left.max(right) { Tone::Bad } else { Tone::Plain }));
+    }
+    if let Some(a) = r.pulled.and_then(|p| p.air) {
+        let [red, yellow] = a.lines;
+        let alone = if a.alone { ", braking by itself" } else { "" };
+        let words = format!(
+            "trailer's tank {:.1} bar, red line {red:.1}, yellow {yellow:.1}, its brakes {:.1}{alone}",
+            a.tank, a.brakes
+        );
+        out.push((words, if a.alone { Tone::Busy } else { Tone::Plain }));
     }
     if let Some((springs, main)) = r.air {
         let [left, right] = springs.map(|[bar, height]| format!("{:.1} bar at {:.0} mm", bar / 1e5, height * 1e3));
@@ -420,6 +447,12 @@ fn title(test: Test) -> String {
             };
             format!("stop from 80 km/h on a wet bend, {locks}")
         }
+        Test::Lines(hoses) => match hoses {
+            Hoses::Whole => "stop from 80 km/h, its trailer's lines whole",
+            Hoses::Supply => "80 km/h, its trailer's red line torn, no foot on the pedal",
+            Hoses::Control => "stop from 80 km/h, its trailer's yellow line torn",
+        }
+        .to_owned(),
         Test::Turn => "round the 12.5 m circle it must fit in (96/53/EC)".to_owned(),
         Test::Free => "yours to drive".to_owned(),
     }

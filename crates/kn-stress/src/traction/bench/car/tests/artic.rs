@@ -1,7 +1,7 @@
 //! An articulated truck: 40 t on five axles.
 
-use super::super::Axle;
 use super::super::semi::{AXLES, BARREL, BEHIND, GRAVITY, MASS, MILK, SHELL, STANDS};
+use super::super::{Axle, Hoses};
 use super::*;
 
 /// VH-03's band for a loaded 40 t truck, 58 to 68 m from 100 km/h on dry asphalt, straight.
@@ -185,4 +185,21 @@ fn its_milk_goes_on_after_it_has_stopped() {
     assert!((55.0..68.0).contains(&r.distance) && r.off.abs() < 0.05, "{r:?}");
     assert!(most[0] > 0.5 * weighs && most[0] < 2.0 * weighs && most[1] < 0.25 * l, "{most:?}");
     assert!((each / hand - 1.0).abs() < 0.05);
+}
+
+/// Regulation 13, §5.2.2: with its red line torn the trailer brakes by itself, with 13.5 % of its weight at the least, and its driver has
+/// touched nothing; with the yellow one torn the pedal still has all its brakes, by letting the red one's air out, a little later.
+#[test]
+fn it_stops_with_a_line_torn() {
+    let [whole, supply, control] = [Hoses::Whole, Hoses::Supply, Hoses::Control]
+        .map(|torn| std::thread::spawn(move || ran(Kind::Artic, Test::Lines(torn))))
+        .map(|run| run.join().unwrap());
+    for r in [whole, supply, control] {
+        println!("{:.1} m in {:.2} s, {:?}", r.distance, r.time, r.pulled.unwrap().air);
+        assert!(r.off.abs() < 0.3 && r.pulled.unwrap().angle.abs() < 0.03, "{r:?}");
+    }
+    let slowed = 0.5 * (80.0_f64 / 3.6).powi(2) / supply.distance * 40_000.0 / (MASS * GRAVITY);
+    println!("{slowed:.3} of the trailer's weight");
+    assert!(slowed > 0.135 && supply.pulled.unwrap().air.unwrap().alone);
+    assert!(control.distance > whole.distance && control.distance < 1.25 * whole.distance);
 }

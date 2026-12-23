@@ -23,6 +23,7 @@ use kn_tyre::size::{Designation, Generated};
 use kn_units::{Kilograms, Meters, NewtonMeters, Radians};
 
 use super::build::{AIR, Place, body, lump};
+use super::lines::TrailerAir;
 use electric::Electric;
 use latch::Coupling;
 
@@ -163,6 +164,8 @@ pub struct Pulled {
     pub adrift: Option<Adrift>,
     /// What the liquid in it does.
     pub surge: Option<Surge>,
+    /// What its brakes' air does, where air works them.
+    pub air: Option<TrailerAir>,
 }
 
 /// What a liquid load does, ahead and to the right.

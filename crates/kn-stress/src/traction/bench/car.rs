@@ -14,6 +14,7 @@
 //! - **A kerb** (`kerb.rs`): struck at a slant with the left wheels, which bends the tie rod.
 //! - **A hard start** (`live.rs`): the clutch dropped at full throttle, on a wet road.
 //! - **Fold**: a full stop on a wet road with one of an articulated truck's axles locked.
+//! - **Lines**: the same truck with one of its trailer's air lines torn.
 //! - **Turn**: an articulated truck round the turning circle it must fit in.
 //! - **Free driving**: the pedals and the wheel are whoever's holding the keys.
 
@@ -24,6 +25,7 @@ mod design;
 mod driver;
 mod ferry;
 mod kerb;
+mod lines;
 mod live;
 mod nuts;
 mod run;
@@ -39,6 +41,7 @@ mod wild;
 pub use course::{Lane, lanes};
 pub use design::Kind;
 pub use kerb::Bent;
+pub use lines::{Hoses, TrailerAir};
 pub use live::Start;
 pub use nuts::Nuts;
 pub use run::{Axle, Cars, Hands, Reading, Stop, Test};

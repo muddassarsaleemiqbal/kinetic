@@ -15,6 +15,7 @@ use super::design::Kind;
 use super::driver::{Bicycle, Channel, turned};
 use super::ferry::{EDGE, Ferry, Quay};
 use super::kerb::{Bent, Kerb};
+use super::lines::Hoses;
 use super::live::{Engine, Start};
 use super::nuts::{Loose, Nuts};
 use super::rusty::{self, Bumps, Bumpy, Springs};
@@ -117,6 +118,9 @@ pub enum Test {
     /// An articulated truck's full stop from 80 km/h on a wet bend of 400 m, its wheel held where it was and one axle's anti-lock out, or
     /// none.
     Fold(Option<Axle>),
+    /// An articulated truck's run from 80 km/h with one of its trailer's air lines torn: its foot off the pedal where that is the supply, else hard
+    /// down.
+    Lines(Hoses),
     /// An articulated truck at a walk round a circle of 12.5 m to its outer front corner.
     Turn,
     /// Driven by hand.
@@ -170,6 +174,10 @@ impl Test {
             Self::Fold(_) => {
                 let (from, ice) = (MetersPerSecond::new(80.0 / 3.6), Meters::new(0.0));
                 Some(Stop { from, water: WATER, ice, worn: false })
+            }
+            Self::Lines(_) => {
+                let (from, dry) = (MetersPerSecond::new(80.0 / 3.6), Meters::new(0.0));
+                Some(Stop { from, water: dry, ice: dry, worn: false })
             }
             Self::LaneChange(_)
             | Self::Skidpad
@@ -296,7 +304,9 @@ impl Cars {
         let speed = match test {
             Test::LaneChange(v) | Test::Kerb(v) => v,
             Test::Skidpad => PAD.0,
-            Test::Brake { .. } | Test::Stop(_) | Test::Fold(_) => test.stop().map_or(0.0, |s| s.from.value()),
+            Test::Brake { .. } | Test::Stop(_) | Test::Fold(_) | Test::Lines(_) => {
+                test.stop().map_or(0.0, |s| s.from.value())
+            }
             Test::Turn => WALK,
             Test::Ferry => ABOARD.0,
             Test::Loose | Test::Rusty => TOWN,
@@ -365,7 +375,7 @@ impl Cars {
     pub fn run_up(&self) -> f64 {
         match self.test {
             Test::LaneChange(v) => v * SETTLE,
-            Test::Brake { .. } | Test::Stop(_) | Test::Fold(_) => {
+            Test::Brake { .. } | Test::Stop(_) | Test::Fold(_) | Test::Lines(_) => {
                 self.test.stop().map_or(0.0, |s| s.from.value() * SETTLE)
             }
             _ => 0.0,
@@ -442,6 +452,7 @@ impl Cars {
             | Test::Skidpad
             | Test::Brake { .. }
             | Test::Stop(_)
+            | Test::Lines(_)
             | Test::Ferry
             | Test::Loose
             | Test::Rusty
@@ -504,7 +515,7 @@ impl Cars {
             Test::Skidpad if self.ended.is_some() => (0.0, 0.0),
             Test::Skidpad => (hold(PAD.0 + PAD.1 * (self.clock - SETTLE).max(0.0)), 0.0),
             Test::Turn => (hold(WALK), 0.0),
-            Test::Brake { .. } | Test::Stop(_) | Test::Fold(_) if !begun => {
+            Test::Brake { .. } | Test::Stop(_) | Test::Fold(_) | Test::Lines(_) if !begun => {
                 (hold(self.test.stop().map_or(0.0, |s| s.from.value())), 0.0)
             }
             // The driver sees that it is gone, and stops.
@@ -538,7 +549,8 @@ impl Cars {
             }
             // The engine turns the wheels by its own shafts once the clutch is in; before that and at the end its brakes are on.
             Test::Launch { .. } => (0.0, if begun && self.ended.is_none() { 0.0 } else { 1.0 }),
-            Test::Brake { .. } | Test::Stop(_) | Test::Fold(_) | Test::Park => (0.0, 1.0),
+            Test::Lines(Hoses::Supply) => (0.0, 0.0),
+            Test::Brake { .. } | Test::Stop(_) | Test::Fold(_) | Test::Lines(_) | Test::Park => (0.0, 1.0),
             Test::Free => {
                 let way = if self.hands.back { -0.3 } else { 1.0 };
                 for (foot, asked) in self.feet.iter_mut().zip([self.hands.throttle, self.hands.brake]) {
@@ -551,6 +563,7 @@ impl Cars {
         let asks = self.calms(speed, dt);
         let (push, brake) = if asks.cut { (0.0, brake.max(asks.all)) } else { (push, brake) };
         let filling = self.car.design.filling;
+        let pedal = brake;
         self.filled += (brake - self.filled) * if filling > 0.0 { -libm::expm1(-dt / filling) } else { 1.0 };
         let brake = self.filled;
         if let Some(towed) = &mut self.car.towed {
@@ -568,8 +581,10 @@ impl Cars {
         let works = |axle: Axle| abs && self.test != Test::Fold(Some(axle));
         let dead = [Axle::Steer, Axle::Drive].map(|axle| !works(axle));
         if let Some(semi) = &mut self.car.semi {
-            let share = STRONG * brake;
-            semi.brake(&self.car.world, (share, filling), (works(Axle::Trailer), speed), dt);
+            if let (Test::Lines(hoses), true) = (self.test, begun) {
+                semi.lines.tear(hoses);
+            }
+            semi.brake(&self.car.world, (pedal, filling), (works(Axle::Trailer), speed), dt);
         }
         let track = self.car.design.track;
         for n in 0..self.car.corners.len() {
@@ -711,7 +726,7 @@ impl Cars {
                 let long = if self.kind.folds() { 50.0 } else { 85.0 };
                 (self.reading.off.abs() > PAD.2 && self.reading.time > 2.0) || self.reading.time > long
             }
-            Test::Brake { .. } | Test::Stop(_) => {
+            Test::Brake { .. } | Test::Stop(_) | Test::Lines(_) => {
                 self.reading.distance = gone.length();
                 self.reading.off = pose.position.z;
                 speed < 0.05

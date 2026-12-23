@@ -1,5 +1,5 @@
 //! A semi-trailer on its tractor's fifth wheel: three axles on their own springs and tyres, its kingpin in a plate that rocks on the
-//! tractor and drags as it turns, its brakes the tractor's pedal's.
+//! tractor and drags as it turns, its brakes worked by air from the tractor (`lines.rs`).
 //!
 //! The pair is the common 40 t one: a 4 × 2 tractor of 7.6 t and a 13.6 m trailer, 22.4 t of it on three axles 1.31 m apart whose middle one is
 //! 7.7 m behind the kingpin (Council Directive 96/53/EC, annex I: 40 t, 24 t on a triaxle at 1.3 to 1.4 m, 12 m from kingpin to rear, 2.04 m
@@ -20,6 +20,7 @@ use super::build::{AIR, Corner, Place, barred, body, lump, shaped, spun};
 use super::corner::corner;
 use super::design::{Design, Kind, Spring};
 use super::driver::Channel;
+use super::lines::Lines;
 use super::towed::{Pulled, Surge};
 
 /// What it weighs loaded, kg, and its centre behind the kingpin and over the road, m.
@@ -73,6 +74,8 @@ pub(super) struct Semi {
     brakes: f64,
     /// Its milk.
     milk: Option<CarriedTank>,
+    /// The air that works its brakes.
+    pub lines: Lines,
 }
 
 /// The body on its axles, which weigh `axles` at `hubs` over the road: its mass, its centre behind the kingpin and over the road, its inertia
@@ -153,19 +156,20 @@ impl Semi {
             }
             bars.push(barred(world, trailer, wheels.get(from..)?, (d.track, d.bars[1]))?);
         }
+        let lines = Lines::new(wheels.len());
         let channels = vec![Channel(1.0); wheels.len()];
-        Some(Self { body: trailer, tractor, pin, wheels, bars, channels, brakes: 0.0, milk })
+        Some(Self { body: trailer, tractor, pin, wheels, bars, channels, brakes: 0.0, milk, lines })
     }
 
-    /// Puts its brakes on at `share` of what holds its axles' weight, `filling` as air does and let go by its anti-lock where that works
-    /// (`abs`), at `speed` for `dt`.
+    /// Works its brakes by the air in its lines with the pedal `share` of the way down, and lets each go by its anti-lock where that works
+    /// (`abs`), its valves as slow to fill it again as `filling` has them, at `speed` for `dt`.
     pub fn brake(&mut self, world: &World, (share, filling): (f64, f64), (abs, speed): (bool, f64), dt: f64) {
-        let load = GRAVITY * MASS * BEHIND / AXLES.iter().sum::<f64>();
+        let _ = self.lines.step(share, dt);
         self.brakes = 0.0;
-        for (c, channel) in self.wheels.iter_mut().zip(&mut self.channels) {
-            let full = share * 0.5 * load * c.tyre.size().free.value();
+        for (n, (c, channel)) in self.wheels.iter_mut().zip(&mut self.channels).enumerate() {
+            let full = self.lines.torque(n).value();
             let pass =
-                if abs && share > 0.0 { channel.pass((false, filling), [spun(world, c), speed], dt) } else { 1.0 };
+                if abs && full > 0.0 { channel.pass((false, filling), [spun(world, c), speed], dt) } else { 1.0 };
             c.tyre.set_brake(NewtonMeters::new(full * pass));
             self.brakes += full * pass / 6.0;
         }
@@ -224,7 +228,13 @@ impl Semi {
             let push = along.0 + across.0;
             Surge { push: [push.x, push.z], gone: m.tank.gone() }
         });
-        Pulled { loads, brakes: self.brakes, surge, ..Pulled::between(world, self.body, self.tractor) }
+        Pulled {
+            loads,
+            brakes: self.brakes,
+            surge,
+            air: Some(self.lines.reading()),
+            ..Pulled::between(world, self.body, self.tractor)
+        }
     }
 
     /// How near its sides come to the point `middle` of the road, m.

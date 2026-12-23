@@ -85,7 +85,7 @@ fn bench_twos_articulated_truck_has_its_own_tests() {
         assert!(lab.act(Act::Next));
     }
     let mut said = Vec::new();
-    for _ in 0..7 {
+    for _ in 0..8 {
         lab.build();
         lab.frame();
         let Rig::Cars(cars) = &lab.rig else { unreachable!() };
@@ -101,6 +101,7 @@ fn bench_twos_articulated_truck_has_its_own_tests() {
         "stop from 100",
         "20° slope",
         "wet bend, its drive axle",
+        "trailer's red line torn",
         "12.5 m circle",
         "yours",
     ];
