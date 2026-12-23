@@ -8,6 +8,8 @@
 //! - **Park** (VH-05): braked on a 20° slope.
 //! - **Ferry**: over a ramp onto a pontoon afloat, and stop on it ([`kn_couple_traction::Decks`]).
 //! - **Tow**: at a held speed with a trailer or a caravan on its ball, which a gust sets swinging.
+//! - **A wheel left loose** (`nuts.rs`): its nuts work off and it comes off.
+//! - **A rusted spring** (`rusty.rs`): over speed bumps until it breaks and its corner drops.
 //! - **Free driving**: the pedals and the wheel are whoever's holding the keys.
 
 mod build;
@@ -18,6 +20,7 @@ mod driver;
 mod ferry;
 mod nuts;
 mod run;
+mod rusty;
 mod steered;
 #[cfg(test)]
 mod tests;
@@ -28,5 +31,6 @@ pub use course::{Lane, lanes};
 pub use design::Kind;
 pub use nuts::Nuts;
 pub use run::{Cars, Hands, Reading, Stop, Test};
+pub use rusty::Springs;
 pub use towed::{Pulled, Towed};
 pub(crate) use wild::wild;

@@ -28517,3 +28517,33 @@ since they are what those standards are commonly quoted for rather than read off
 
 **Left out.** No vapour recovery, no hose or dispenser, no static bonding, and nothing yet pours the wrong fuel into
 a mouth that takes it.
+
+## 1020. A spring sags, tires and breaks (Dec 23, 2026)
+
+`suspension-steering.md` has coil springs that sag with age and break of fatigue ("a dropped corner"), leaves that break at
+their limit, and drop links that break. `kn-suspension` could say what stress a coil and a stack of leaves were under, and
+nothing asked.
+
+- **Two crates.** What the steel stands is `kn_suspension::steel`: laws with no state. What a spring has been through is
+  `kn_couple_traction::Tired`, beside its `Sprung`, because the rainflow count it needs is `kn-fatigue`'s and the `traction`
+  group may not use the `damage` one. It is one call after each step and reads only how long the spring stood.
+- **Set.** A bar twisted, or a leaf bent, past its yield keeps an elastic core; what it bore springs back and the rest stays.
+  A closed form of how far it was ever pressed, so nothing is integrated. A coil never breaks by one blow: its coils bind
+  first, as a presetting press binds them at the maker's, without breaking them.
+- **Creep** by the logarithm of time and the square of the stress. No published figure for a car's spring in service could be
+  read (the SAE's papers on sag are sold), so its size is an estimate: 4 % of its travel in ten years. A parked
+  vehicle's springs take it 0.02 mm at a time, so that it sleeps on.
+- **Life of a coil.** New and under its coat, Zimmerli's peened wire: it outlasts the car. Its coat gone, an unpeened oil-tempered
+  wire's endurance, since the pits go deeper than the peening did. At ±250 MPa on 640 that is 50 000 turns, one pothole in two
+  kilometres for 100 000 km, about when old cars' springs do break. In between, a share of rust stands between the two on
+  logarithms: an estimate.
+- **Life of a leaf** from 51CrV4's own bending tests (Gomes and others 2025), by their Walker line. A turn those tests say would
+  outlast their 5 × 10⁶ does nothing: carried further, their line would have a leaf under a steady load broken by its engine's
+  trembling. The leaves are taken as nipped, so that all bear alike.
+- **Broken.** A coil loses one turn and one pitch closes to a wire: for a saloon's front spring 23 mm under its load, less on the
+  car, since the other three corners take some of it. A stack loses its next leaf. Its first leaf, with the eyes, goes last:
+  what it would do to an axle that hangs on it is the axle's joint's to say, and is not built here.
+- **Links.** `Rolled::holds` is what an anti-roll bar's drop links bear before one breaks; then the bar ties nothing.
+- **Traction lab, bench 2, T** round to "a front spring rusted through its coat": over speed bumps 50 mm high at 50 km/h, each counting
+  for 20 000 of life's, until it breaks; its driver then brakes and it stands with that corner down. A car, a pickup and a truck do it in
+  the test. Every other vehicle of the bench now carries the same count at life's own pace.

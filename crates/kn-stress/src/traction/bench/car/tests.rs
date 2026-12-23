@@ -222,3 +222,32 @@ fn a_wheel_left_loose_comes_off() {
     let wheel = c.world().pose(c.wheels()[1].0).unwrap().position;
     assert!(wheel.x > c.at().x + 5.0, "{wheel:?} {:?}", c.at());
 }
+
+/// A front spring whose coat is gone breaks on the bumps, its corner drops and the body leans to it; the new one beside
+/// it has next to nothing taken out of it by as many. A coil's turn lies on the next (`kn_suspension::steel`), a stack loses one leaf.
+#[test]
+fn a_rusted_spring_breaks_and_drops_its_corner() {
+    for kind in [Kind::Sedan, Kind::Pickup, Kind::Truck] {
+        let mut c = Cars::new(kind, Test::Rusty).unwrap();
+        for _ in 0..RATE {
+            c.step();
+        }
+        let (stood, leant) = (c.reading().springs.unwrap().stands, c.reading().roll);
+        for _ in 0..80 * RATE {
+            if c.step() {
+                break;
+            }
+        }
+        let r = c.reading();
+        let s = r.springs.unwrap();
+        let [left, right] = [0, 1].map(|n| 1e3 * (stood[n] - s.stands[n]));
+        let lean = (leant - r.roll).to_degrees();
+        println!(
+            "{kind:?}: {s:?}, down {left:.1} and {right:.1} mm, leaning {lean:.2}° over after {:.0} m",
+            r.distance
+        );
+        assert!(r.over && s.broken == 1 && left > right + 5.0 && lean > 0.1, "{kind:?}: {r:?}");
+        let new = c.car.corners[1].tired.spent;
+        assert!(new < 1e-3, "{new}");
+    }
+}

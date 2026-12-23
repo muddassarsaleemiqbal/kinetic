@@ -3,6 +3,7 @@
 //!
 //! - [`Sprung`]: what stands between two points on two bodies: coils, leaves, a damper, its stops, a gas strut
 //!   (`sprung.rs`).
+//! - [`Tired`]: what the years and the road take out of its spring, until it breaks (`tired.rs`).
 //! - [`Boxed`]: a freight bogie's frame on an axle box (`boxed.rs`).
 //! - [`Slung`]: a coach's bogie on its boxes, and its body on its bogies (`slung.rs`).
 //! - [`Aired`]: a body on an air spring of an air network, its levelling valve's lever with it (`aired.rs`).
@@ -18,6 +19,7 @@ mod sprung;
 mod steering;
 #[cfg(test)]
 mod tests;
+mod tired;
 
 pub use aired::Aired;
 pub use boxed::Boxed;
@@ -25,6 +27,7 @@ pub use rolled::{Rolled, TieRod};
 pub use slung::{Rates, Slung};
 pub use sprung::{Parts, Shock, Sprung};
 pub use steering::{Felt, Steering, Supply};
+pub use tired::Tired;
 
 use kn_math::DVec3;
 use kn_physics::{ExternalKind, RowSide, World};

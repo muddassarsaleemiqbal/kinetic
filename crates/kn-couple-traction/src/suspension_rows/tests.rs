@@ -71,7 +71,8 @@ fn damper() -> Damper {
 
 /// A quarter of a car: a coil of 25 kN/m or so, its damper and its stops, 0.5 m between their ends as it stands.
 fn quarter(mass: f64) -> Parts {
-    let coil = Coil { wire: Meters::new(0.012), coil: Meters::new(0.11), active: 6.0, free: Meters::new(0.0) };
+    let [wire, coil, free] = [0.012, 0.11, 0.0].map(Meters::new);
+    let coil = Coil { wire, coil, active: 6.0, free, dead: 0.0 };
     let sag = mass * G / coil.rate().value();
     let stop = Stop::foam(SquareMeters::new(1.6e-3), Meters::new(0.05));
     Parts {
@@ -168,7 +169,7 @@ fn a_leaf_sprung_corner_stops_on_its_leaves() {
 #[test]
 fn an_anti_roll_bar_holds_its_wheels_together() {
     let bar = AntiRoll { bar: Bar::solid(Meters::new(0.024)), span: Meters::new(1.1), arm: Meters::new(0.25) };
-    let swing = |apart: bool| {
+    let swing = |apart: bool, holds| {
         let mut w = World::new(Settings { gravity: DVec3::ZERO, ..Settings::default() });
         let hull = body(&mut w, 0.0, 0.0, DVec3::Y);
         let spring = Compliance {
@@ -186,6 +187,7 @@ fn an_anti_roll_bar_holds_its_wheels_together() {
         });
         let ends = wheels.map(|body| Hitch { body, point: DVec3::ZERO });
         let mut roll = Rolled::bar(&mut w, (hull, DVec3::Y), ends, (bar, 40.0)).unwrap();
+        roll.holds = holds;
         let (mut most, mut crossed, mut was) = (0.0_f64, Vec::new(), 0.0);
         for k in 0..240_u32 {
             assert!(roll.prepare(&mut w));
@@ -200,12 +202,15 @@ fn an_anti_roll_bar_holds_its_wheels_together() {
         let halves = f64::from(u32::try_from(crossed.len() - 1).unwrap());
         (most, 120.0 * halves / (crossed.last().unwrap() - crossed[0]))
     };
-    let ((none, together), (held, apart)) = (swing(false), swing(true));
+    let ((none, together), (held, apart)) = (swing(false, None), swing(true, None));
     println!("together {together:.3} Hz and {none:.1} N, apart {apart:.3} Hz and {held:.0} N");
     let hand = libm::sqrt(20e3 / 40.0) / core::f64::consts::TAU;
     assert!(none < 1e-6 && (together / hand - 1.0).abs() < 0.03, "{together} {hand}");
     let stiff = libm::sqrt(1.0 + 2.0 * bar.rate().value() / 20e3);
     assert!((apart / (hand * stiff) - 1.0).abs() < 0.05, "{apart} {}", hand * stiff);
+    // A link that breaks at half of that lets each go its own way.
+    let (last, alone) = swing(true, Some(0.5 * held));
+    assert!(last < 0.8 * held && (alone / hand - 1.0).abs() < 0.03, "{last} {alone}");
 }
 
 /// A rack against a spring on a fixed beam, and its column turned by a torque.

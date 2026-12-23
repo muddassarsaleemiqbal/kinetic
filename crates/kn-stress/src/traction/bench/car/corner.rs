@@ -1,6 +1,6 @@
 //! One corner: its carrier on its spring, damper and stops, its knuckle and its wheel.
 
-use kn_couple_traction::{Hitch, Parts, Shock, Sprung, Tyre};
+use kn_couple_traction::{Hitch, Parts, Shock, Sprung, Tired, Tyre};
 use kn_math::DVec3;
 use kn_physics::{BodyId, JointDesc, JointKind, World};
 use kn_suspension::damper::{Damper, Oil, Valve};
@@ -76,7 +76,7 @@ pub(super) fn parts(spring: Spring, shock: [f64; 3], load: f64) -> Parts {
     match spring {
         Spring::Coil([wire, coil, active]) => {
             let [wire, coil, seated] = [wire, coil, MOUNT - SEATS].map(Meters::new);
-            let mut c = Coil { wire, coil, active, free: seated };
+            let mut c = Coil { wire, coil, active, free: seated, dead: 0.0 };
             c.free = seated + Meters::new((load - gas) / c.rate().value());
             Parts { coil: Some((c, Meters::new(SEATS))), ..all }
         }
@@ -133,5 +133,5 @@ pub(super) fn corner(
     let turning = body(world, (wheel, shape), turn, place.pose(hub), rolling)?;
     let hub = world.add_joint(holder, turning, &hinge(DVec3::Z)).ok()?;
     let tyre = Tyre::new(world, (turning, hub), DVec3::Z, *size, size.placard).ok()?;
-    Some(Corner { tyre, hub, sprung, carrier, knuckle })
+    Some(Corner { tyre, hub, sprung, tired: Tired::new(0.0), carrier, knuckle })
 }

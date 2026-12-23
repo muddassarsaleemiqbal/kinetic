@@ -5,12 +5,14 @@
 //! The water is a box barge's hydrostatics while its deck stays dry: `ρ g A` for each metre down and `ρ g I` for each
 //! radian over, `I` its waterplane's second moment (its weight's own lever, a few per cent of that, left out).
 
-use kn_couple_traction::{Decks, Plane, Road, RoadPoint};
+use kn_couple_traction::{Decks, Road, RoadPoint};
 use kn_math::DVec3;
 use kn_physics::{BodyDesc, BodyId, Bushing, JointDesc, JointKind, MassProperties, Material, Pose, Shape, World};
 use kn_units::{
     Kilograms, NewtonMeterSecondsPerRadian, NewtonMetersPerRadian, NewtonSecondsPerMeter, NewtonsPerMeter, Radians,
 };
+
+use super::rusty::Bumpy;
 
 const G: f64 = 9.806_65;
 /// Water's density, kg/m³.
@@ -36,16 +38,16 @@ pub(super) struct Ferry {
     rest: Pose,
 }
 
-/// The quay's asphalt, ending at `edge` along `x`; without one, a road without end.
+/// The quay's asphalt, or a road's bumps on it, ending at `edge` along `x`; without one, a road without end.
 #[derive(Clone, Copy)]
 pub(super) struct Quay {
-    pub plane: Plane,
+    pub road: Bumpy,
     pub edge: Option<f64>,
 }
 
 impl Road for Quay {
     fn under(&self, at: DVec3) -> Option<RoadPoint> {
-        if self.edge.is_some_and(|x| at.x > x) { None } else { self.plane.under(at) }
+        if self.edge.is_some_and(|x| at.x > x) { None } else { self.road.under(at) }
     }
 }
 

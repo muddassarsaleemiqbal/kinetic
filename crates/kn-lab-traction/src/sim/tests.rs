@@ -54,7 +54,7 @@ fn bench_two_takes_its_vehicles_through_their_tests() {
     // Each test's own keys build it again, the others leave it: speed, wet, worn or what is towed, ABS.
     let none = [false; 4];
     let tow = [true, false, true, false];
-    for keys in [[true, false, false, false], none, [false, true, true, true], none, none, none, tow] {
+    for keys in [[true, false, false, false], none, [false, true, true, true], none, none, none, none, tow] {
         lab.build();
         lab.frame();
         assert!(!lab.rebuild && lab.rig.round().len() == if keys == tow { 6 } else { 4 } && lab.rig.rails().is_none());

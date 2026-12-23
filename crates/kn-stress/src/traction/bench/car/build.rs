@@ -2,7 +2,7 @@
 //! damper and stops between it and the body (`corner.rs`); a front corner's knuckle turns in it about a kingpin, held by a
 //! tie rod to the rack the driver's hands turn (`steered.rs`); and the wheel turns on its hub.
 
-use kn_couple_traction::{Hitch, Rates, Road, Rolled, Sprung, Tyre};
+use kn_couple_traction::{Hitch, Rates, Road, Rolled, Sprung, Tired, Tyre};
 use kn_math::{DQuat, DVec3};
 use kn_physics::{
     BodyDesc, BodyId, Drive, JointId, JointMotion, MassProperties, Material, Pose, Settings, Shape, World,
@@ -11,7 +11,7 @@ use kn_suspension::spring::{AntiRoll, Bar};
 use kn_tyre::size::{Designation, Generated};
 use kn_units::{
     Kelvin, KilogramMetersSquared, Kilograms, Meters, MetersPerSecond, NewtonMeterSecondsPerRadian, NewtonMeters,
-    Newtons, Pascals,
+    Newtons, Pascals, Seconds,
 };
 
 use super::corner::{aired, carried, corner};
@@ -33,6 +33,8 @@ pub(super) struct Corner {
     pub hub: JointId,
     /// Its spring, damper and stops, from the body to its carrier.
     pub sprung: Sprung,
+    /// What the road and the years take out of its spring.
+    pub tired: Tired,
     /// Its carrier, and at the front the knuckle that turns in it.
     pub carrier: BodyId,
     pub knuckle: Option<BodyId>,
@@ -188,11 +190,13 @@ impl Car {
             fine &= air.prepare(&mut self.world);
         }
         self.world.step();
+        let step = Seconds::new(self.world.settings().step.value());
         if let Some(air) = &mut self.air {
             air.finish(&self.world);
         }
         for c in &mut self.corners {
             c.tyre.finish(&self.world);
+            let _ = c.tired.finish(&mut c.sprung, step);
         }
         if let Some(towed) = &mut self.towed {
             towed.finish(&self.world);
@@ -260,7 +264,11 @@ fn barred(world: &mut World, chassis: BodyId, pair: &[Corner], (track, bar): (f6
     let [left, right] = pair else { return None };
     let bar = AntiRoll { bar: Bar::solid(Meters::new(bar)), span: Meters::new(track - 0.45), arm: Meters::new(0.25) };
     let ends = [left, right].map(|c| Hitch { body: c.carrier, point: DVec3::ZERO });
-    Rolled::bar(world, (chassis, DVec3::Y), ends, (bar, 40.0)).ok()
+    let mut rolled = Rolled::bar(world, (chassis, DVec3::Y), ends, (bar, 40.0)).ok()?;
+    // Its links hang on studs half as thick as it is, of 8.8 steel: 480 MPa in shear.
+    let stud = 0.5 * bar.bar.diameter.value();
+    rolled.holds = Some(480e6 * core::f64::consts::FRAC_PI_4 * stud * stud);
+    Some(rolled)
 }
 
 /// The rear `pair` of corners' air springs, each from the chassis to its carrier, on a slide that takes all but its push.

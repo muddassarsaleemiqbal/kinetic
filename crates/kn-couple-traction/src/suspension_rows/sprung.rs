@@ -138,6 +138,11 @@ impl Sprung {
             && world.set_external_row(self.row, about(push.force, (push.stiffness, push.damping), rate))
     }
 
+    /// Its parts are not what they were: it is set anew even if it has not moved.
+    pub(super) const fn changed(&mut self) {
+        self.set = None;
+    }
+
     /// The force that pushed its ends apart over the last step, N.
     #[must_use]
     pub fn force(&self, world: &World) -> f64 {

@@ -3842,6 +3842,7 @@ name = "kn-couple-traction"
 version = "0.1.0"
 dependencies = [
  "kn-align",
+ "kn-fatigue",
  "kn-math",
  "kn-net-core",
  "kn-net-dc",

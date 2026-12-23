@@ -23,6 +23,10 @@ pub struct Rolled {
     /// How much further along the first end stands than the second with nothing on it, m: a rod's adjuster sets it.
     pub rest: f64,
     kind: (f64, f64),
+    /// The most it holds, N, before what ties an end to it breaks; none where nothing breaks it.
+    #[serde(default)]
+    pub holds: Option<f64>,
+    broken: bool,
 }
 
 impl Rolled {
@@ -54,7 +58,7 @@ impl Rolled {
         let (sides, apart) = Self::sides(world, (body, axis), ends).ok_or(JointError::NoSuchBody)?;
         let row = world.add_external_row(&sides, IDLE)?;
         let kind = (stiffness, 2.0 * DAMPED * libm::sqrt(stiffness * mass));
-        Ok(Self { body, axis, ends, row, rest: apart, kind })
+        Ok(Self { body, axis, ends, row, rest: apart, kind, holds: None, broken: false })
     }
 
     /// The row's sides, along the axis on the first end and against it on the second with the body bearing the couple, and how
@@ -73,6 +77,13 @@ impl Rolled {
 
     /// Sets it for a coming step. False where a body is gone or the world refused it.
     pub fn prepare(&mut self, world: &mut World) -> bool {
+        if self.broken {
+            return true;
+        }
+        if self.holds.is_some_and(|most| self.force(world).abs() > most) {
+            self.broken = true;
+            return world.set_external_row(self.row, IDLE);
+        }
         let Some((sides, apart)) = Self::sides(world, (self.body, self.axis), self.ends) else { return false };
         let (stiffness, damping) = self.kind;
         let kind = ExternalKind::Compliant {
@@ -83,6 +94,12 @@ impl Rolled {
             most: f64::INFINITY,
         };
         world.set_external_row_sides(self.row, &sides) && world.set_external_row(self.row, kind)
+    }
+
+    /// Whether a link of it has broken: it ties nothing any more.
+    #[must_use]
+    pub const fn broken(&self) -> bool {
+        self.broken
     }
 
     /// The force it held its ends together with over the last step, N, positive pushing the first along the axis.

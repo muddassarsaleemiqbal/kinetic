@@ -55,6 +55,9 @@ pub struct Coil {
     pub active: f64,
     /// Its length with nothing on it.
     pub free: Meters,
+    /// The turns that lie dead on the next one besides its ends', where it has broken.
+    #[serde(default)]
+    pub dead: f64,
 }
 
 impl Coil {
@@ -68,7 +71,7 @@ impl Coil {
     /// How long it is with every coil on the next.
     #[must_use]
     pub fn solid(&self) -> Meters {
-        self.wire * (self.active + 2.0)
+        self.wire * (self.active + 2.0 + self.dead)
     }
 
     /// Its push at `length` between its seats: nothing where they are further apart than it is long, and the wire's own
@@ -152,7 +155,8 @@ mod tests {
     #[test]
     fn a_coils_rate_and_its_binding() {
         // 14 mm wire on a 120 mm coil, 6 active: 78.5e9 × 0.014⁴ / (8 × 0.12³ × 6) = 36.4 kN/m by hand.
-        let c = Coil { wire: Meters::new(0.014), coil: Meters::new(0.12), active: 6.0, free: Meters::new(0.36) };
+        let [wire, coil, free] = [0.014, 0.12, 0.36].map(Meters::new);
+        let c = Coil { wire, coil, active: 6.0, free, dead: 0.0 };
         assert!((c.rate().value() - 36_358.0).abs() < 40.0, "{}", c.rate().value());
         assert!(c.push(Meters::new(0.37)) == Push::default());
         assert!((c.push(Meters::new(0.26)).force - 3_635.8).abs() < 5.0);

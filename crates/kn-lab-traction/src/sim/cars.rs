@@ -1,6 +1,6 @@
 //! Bench 2's vehicles and tests: what a key does to each, its frame, and what it shows.
 
-use kn_stress::traction::bench::car::{Cars, Hands, Kind, Nuts, Pulled, Test, Towed};
+use kn_stress::traction::bench::car::{Cars, Hands, Kind, Nuts, Pulled, Springs, Test, Towed};
 
 use super::Act;
 use crate::palette::Tone;
@@ -24,6 +24,7 @@ enum Which {
     Ferry,
     Loose,
     Tow,
+    Rusty,
     Free,
 }
 
@@ -69,6 +70,7 @@ impl Garage {
             Which::Ferry => Test::Ferry,
             Which::Loose => Test::Loose,
             Which::Tow => Test::Tow { speed: self.speed() / 3.6, towed: self.towed },
+            Which::Rusty => Test::Rusty,
             Which::Free => Test::Free,
         }
     }
@@ -98,8 +100,9 @@ impl Garage {
                     Which::Brake => Which::Park,
                     Which::Park => Which::Ferry,
                     Which::Ferry => Which::Loose,
-                    Which::Loose if self.kind.truck() => Which::Free,
-                    Which::Loose => Which::Tow,
+                    Which::Loose => Which::Rusty,
+                    Which::Rusty if self.kind.truck() => Which::Free,
+                    Which::Rusty => Which::Tow,
                     Which::Tow => Which::Free,
                     Which::Free => Which::Lane,
                 };
@@ -122,7 +125,7 @@ impl Garage {
     pub(crate) const fn keys(&self) -> &'static str {
         match self.which {
             Which::Lane => "[ ] speed",
-            Which::Pad | Which::Park | Which::Ferry | Which::Loose => "",
+            Which::Pad | Which::Park | Which::Ferry | Which::Loose | Which::Rusty => "",
             Which::Tow => "[ ] speed  L what it tows",
             Which::Brake => "G wet  L worn  P ABS",
             Which::Free => "arrows drive  B back",
@@ -189,6 +192,7 @@ pub(crate) fn lines(cars: &Cars) -> Vec<(String, Tone)> {
         }
         Test::Loose => nuts(&r.nuts.unwrap_or_default()),
         Test::Tow { .. } => pulled(&r.pulled.unwrap_or_default()),
+        Test::Rusty => springs(&r.springs.unwrap_or_default()),
         Test::Free => (format!("wheels turned {:.0}°", r.steer.to_degrees()), Tone::Plain),
     });
     let each = |xs: [f64; 4], by: f64| xs.map(|x| format!("{:.0}", x * by)).join(" ");
@@ -226,6 +230,17 @@ fn nuts(n: &Nuts) -> (String, Tone) {
     }
 }
 
+/// What the front springs are doing.
+fn springs(s: &Springs) -> (String, Tone) {
+    let [left, right] = s.stands.map(|x| x * 1e3);
+    let stand = format!("its ends {left:.0} mm apart, the right one's {right:.0}");
+    if s.broken > 0 {
+        (format!("the front left spring has broken: {stand}"), Tone::Bad)
+    } else {
+        (format!("{:.0} % of the front left spring's life gone, {stand}", 100.0 * s.spent), Tone::Plain)
+    }
+}
+
 /// The loads in kN, a decimal each.
 fn each_tenth(loads: [f64; 4]) -> String {
     loads.map(|x| format!("{:.1}", x / 1e3)).join(" ")
@@ -250,6 +265,7 @@ fn title(test: Test) -> String {
         Test::Tow { speed, towed } => {
             format!("{} on its ball at {:.0} km/h, struck by a gust, then stopped", towed.name(), speed * 3.6)
         }
+        Test::Rusty => "a front spring rusted through its coat, each bump 20 000 of life's".to_owned(),
         Test::Free => "yours to drive".to_owned(),
     }
 }

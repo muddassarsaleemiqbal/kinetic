@@ -15,6 +15,7 @@ use super::design::Kind;
 use super::driver::{Bicycle, Channel, turned};
 use super::ferry::{EDGE, Ferry, Quay};
 use super::nuts::{Loose, Nuts};
+use super::rusty::{self, Bumpy, Springs};
 use super::towed::{Pulled, Swings, Towed, Trailer};
 
 const G: f64 = 9.806_65;
@@ -82,6 +83,8 @@ pub enum Test {
         /// What is towed.
         towed: Towed,
     },
+    /// Over speed bumps with a front spring rusted through its coat, until it breaks.
+    Rusty,
     /// Driven by hand.
     Free,
 }
@@ -115,6 +118,7 @@ impl Test {
             | Self::Park
             | Self::Ferry
             | Self::Loose
+            | Self::Rusty
             | Self::Tow { .. }
             | Self::Free => None,
         }
@@ -175,6 +179,8 @@ pub struct Reading {
     pub pulled: Option<Pulled>,
     /// The front right wheel's nuts, where they were left loose.
     pub nuts: Option<Nuts>,
+    /// The front springs, where the left one is rusted.
+    pub springs: Option<Springs>,
     /// A rear axle on air: its left and its right spring's gauge pressure, Pa, and height, m, and the main reservoir's pressure.
     pub air: Option<([[f64; 2]; 2], f64)>,
     /// Whether its test is over.
@@ -217,7 +223,7 @@ impl Cars {
             Test::Skidpad => PAD.0,
             Test::Brake { .. } | Test::Stop(_) => test.stop().map_or(0.0, |s| s.from.value()),
             Test::Ferry => ABOARD.0,
-            Test::Loose => TOWN,
+            Test::Loose | Test::Rusty => TOWN,
             Test::Tow { speed, .. } => speed,
             Test::Park | Test::Free => 0.0,
         };
@@ -227,6 +233,9 @@ impl Cars {
         let mut car = Car::new(design, road, speed)?;
         let ferry = if aboard { Some(Ferry::new(&mut car.world)?) } else { None };
         let nuts = if test == Test::Loose { Some(Loose::new(&car)?) } else { None };
+        if test == Test::Rusty {
+            rusty::fit(&mut car);
+        }
         if let Test::Tow { speed, towed } = test
             && !car.hitch(towed, speed)
         {
@@ -306,9 +315,10 @@ impl Cars {
         let slope = if self.test == Test::Park { SLOPE } else { 0.0 };
         let laid = self.ferry.as_ref().map_or_else(Laid::default, |f| f.decks.look(&self.car.world));
         let edge = self.ferry.as_ref().map(|_| EDGE);
+        let bumps = self.test == Test::Rusty;
         let _ = self.car.step(|t| {
-            let quay = Quay { plane: road(t, stop, speed, slope), edge };
-            laid.over(quay, Shoe::Rubber)
+            let road = Bumpy { plane: road(t, stop, speed, slope), bumps };
+            laid.over(Quay { road, edge }, Shoe::Rubber)
         });
         if let Some(nuts) = self.nuts.as_mut() {
             nuts.step(&mut self.car);
@@ -329,9 +339,13 @@ impl Cars {
             }
             // It is held straight: what the trailer does is its own.
             Test::Park | Test::Tow { .. } => 0.0,
-            Test::LaneChange(_) | Test::Skidpad | Test::Brake { .. } | Test::Stop(_) | Test::Ferry | Test::Loose => {
-                self.preview(pose, speed)
-            }
+            Test::LaneChange(_)
+            | Test::Skidpad
+            | Test::Brake { .. }
+            | Test::Stop(_)
+            | Test::Ferry
+            | Test::Loose
+            | Test::Rusty => self.preview(pose, speed),
         };
         self.steer = turned(self.steer, asked, dt);
         // A driver who knows the course is as quick at speed as parked.
@@ -383,6 +397,9 @@ impl Cars {
             Test::Tow { .. } => (0.0, if self.ended.is_some() { 0.0 } else { STOPS / (STRONG * G) }),
             // The driver lifts off once the wheel has gone.
             Test::Loose => (if self.reading.nuts.is_some_and(|n| n.off) { 0.0 } else { hold(TOWN) }, 0.0),
+            // And brakes gently once the spring has.
+            Test::Rusty if self.reading.springs.is_some_and(|s| s.broken > 0) => (0.0, 0.2),
+            Test::Rusty => (hold(TOWN), 0.0),
             Test::Ferry => {
                 let left = self.ferry.as_ref().map_or(0.0, Ferry::stop) - self.car.pose().position.x;
                 let (cruise, slowing) = ABOARD;
@@ -459,6 +476,7 @@ impl Cars {
             p.damping = self.swings.damping();
         }
         r.nuts = self.nuts.as_ref().map(Loose::reading);
+        r.springs = if self.test == Test::Rusty { rusty::reading(&self.car) } else { None };
         r.air = self.car.air.as_ref().map(|air| {
             let mut bags = air.bags(&self.car.world).map(|(bar, height)| [bar.value(), height.value()]);
             ([(); 2].map(|()| bags.next().unwrap_or_default()), air.main().value())
@@ -501,6 +519,11 @@ impl Cars {
                 self.reading.distance = gone.length();
                 self.reading.off = pose.position.z;
                 speed < 0.2 && self.reading.nuts.is_some_and(|n| n.off)
+            }
+            Test::Rusty => {
+                self.reading.distance = gone.length();
+                self.reading.off = pose.position.z;
+                speed < 0.05 && self.reading.springs.is_some_and(|s| s.broken > 0)
             }
             Test::Park => {
                 self.reading.distance = gone.length();
@@ -601,6 +624,12 @@ impl Cars {
     #[must_use]
     pub fn circle(&self) -> Option<f64> {
         (self.test == Test::Skidpad).then_some(RADIUS)
+    }
+
+    /// Where each speed bump begins along `x`, m, and their height, length and back's radius, m; none in another test.
+    #[must_use]
+    pub fn bumps(&self) -> Option<(Vec<f64>, [f64; 3])> {
+        (self.test == Test::Rusty).then(|| (rusty::bumps().collect(), rusty::bump()))
     }
 
     /// Where the road ends along `x`, m, at a quay; nothing in another test.

@@ -18,6 +18,8 @@ const WATER: f32 = -0.75;
 const EVERY: f64 = 6.0;
 const MARKS: u32 = 120;
 const MARK: Vec3 = Vec3::new(2.0, 0.01, 0.12);
+/// How wide a speed bump is, m.
+const BUMP: f32 = 7.0;
 /// A cone's height and foot, m (ISO 3888-2: at least 500 mm high).
 const CONE: (f32, f32) = (0.5, 0.14);
 
@@ -76,6 +78,16 @@ pub(crate) fn draw(mut commands: Commands, lab: Res<Lab>, mut wardrobe: Wardrobe
             MeshMaterial3d(water),
             Placed::from(Transform::from_xyz(edge + 0.5 * ROAD, WATER, 0.0)),
         ));
+    }
+    if let Some((at, [high, long, round])) = cars.bumps() {
+        // Each bump is the back of a cylinder sunk into the road.
+        let [high, long, round] = [high, long, round].map(f32_of);
+        let shape = Extrusion::new(CircularSegment::from_radians(round, 2.0 * libm::asinf(0.5 * long / round)), BUMP);
+        let (back, paint) = (wardrobe.meshes.add(shape), wardrobe.paint(matt([214, 176, 46])));
+        for x in at {
+            let place = Transform::from_xyz(f32_of(x) + 0.5 * long, high - round, 0.0);
+            commands.spawn((Laid, Mesh3d(back.clone()), MeshMaterial3d(paint.clone()), Placed::from(place)));
+        }
     }
     let (marks, cones) = layout(cars);
     let (white, orange) = (wardrobe.paint(matt([225, 225, 215])), wardrobe.paint(matt([236, 96, 28])));

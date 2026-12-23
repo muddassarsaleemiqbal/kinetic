@@ -28,7 +28,9 @@ pub use brake_rows::{
 pub use coupler_rows::{BufferStop, Buffered, Buffers, Coupler, Hitch};
 pub use decks::{Decks, Laid, Over, Tread};
 pub use rail_rows::{Axle, Lubricator, Motored, PointMachine, Rails, Sander, SlipControl, Wheelset};
-pub use suspension_rows::{Aired, Boxed, Felt, Parts, Rates, Rolled, Shock, Slung, Sprung, Steering, Supply, TieRod};
+pub use suspension_rows::{
+    Aired, Boxed, Felt, Parts, Rates, Rolled, Shock, Slung, Sprung, Steering, Supply, TieRod, Tired,
+};
 pub use track_rows::{
     Chain, Drum, End, Gear, GroundTrack, Guides, Held, Link, LinkTrack, Mount, Roller, Run, Track, Wearing, pin_drag,
 };
