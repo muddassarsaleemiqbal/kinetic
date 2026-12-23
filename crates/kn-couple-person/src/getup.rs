@@ -28,6 +28,8 @@ use crate::step::flat;
 /// How long the hands are given to come beside the chest before the arms push, s (estimate: §4.4 gives the whole
 /// push-up 0.5–0.7 s).
 pub const PLACING: f64 = 0.4;
+/// How long into the push-up a push that has brought the body no higher for §4.4's 3 s is begun again, s (estimate).
+pub const PUSHED: f64 = PLACING + 1.5;
 /// The last part of [`PLACING`], s, which runs only once both hands are down and the body lies still, but for this share of
 /// its speed: a hand that cannot get down holds the push up for about a second (estimates, §711).
 const SETTLES: f64 = 0.06;

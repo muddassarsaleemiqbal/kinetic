@@ -71,6 +71,10 @@ impl Person {
         if let Some(posture) = self.landing_posture(world, heading, mode.state) {
             return posture;
         }
+        // A roll that has not brought them onto their front, nor the pushing after it, is begun again.
+        if mode.state == State::GettingUp(Stage::Roll) {
+            self.roll = self.roll.filter(|r| !r.failed()).map(|r| r.waits(world.settings().step.value()));
+        }
         match mode.state {
             State::Standing | State::Airborne | State::Landing => self.standing_posture(world, heading),
             State::Falling | State::Lying { .. } => {
@@ -105,7 +109,9 @@ impl Person {
                 if self.getup.is_none_or(|t| t < crate::getup::PLACING) {
                     self.face(between(self.facing(), ahead));
                 }
-                let t = self.getup.map_or(0.0, |t| self.push_up_time(world, t, ahead, left));
+                // A push that brings them up no farther is begun again, the hands placed anew, as is a roll.
+                let t = self.getup.filter(|t| !(mode.stuck && *t > crate::getup::PUSHED));
+                let t = t.map_or(0.0, |t| self.push_up_time(world, t, ahead, left));
                 self.getup = Some(t);
                 self.pushing_up(world, t, ahead, left)
             }

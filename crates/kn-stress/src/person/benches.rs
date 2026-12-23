@@ -4,7 +4,7 @@
 use kn_math::DVec3;
 use kn_person::physio::thermal::{Medium, Surroundings};
 use kn_physics::{BodyDesc, Material, Pose, Shape};
-use kn_units::{Kelvin, Kilograms, MetersPerSecond};
+use kn_units::{Kelvin, Kilograms, Meters, MetersPerSecond, Radians};
 
 use super::cab::Cab;
 use super::climber::Climber;
@@ -14,6 +14,7 @@ use super::driver::Driver;
 use super::lane::{Lane, LaneKind};
 use super::live::Live;
 use super::pusher::Pusher;
+use super::slopes::Sloper;
 use super::tools::Tools;
 use super::{Site, SiteError, Walker};
 
@@ -40,12 +41,14 @@ pub enum PersonBench {
     Shock,
     /// Bench 8: tools in the hands: a jack pumped up under a trailer and a nut tightened to its torque.
     Tools,
+    /// Bench 9: slopes too steep to walk: a worker sliding down a smooth one of 38° sitting, one scrambling up 18° and over the top, one up 33° of rough rock.
+    Slopes,
 }
 
 impl PersonBench {
     /// Every bench, in order.
-    pub const ALL: [Self; 7] =
-        [Self::Balance, Self::Platforms, Self::Cab, Self::Climb, Self::Comfort, Self::Shock, Self::Tools];
+    pub const ALL: [Self; 8] =
+        [Self::Balance, Self::Platforms, Self::Cab, Self::Climb, Self::Comfort, Self::Shock, Self::Tools, Self::Slopes];
 
     /// Its number in the lab, and its key; 6 is the monster scenes'.
     #[must_use]
@@ -58,6 +61,7 @@ impl PersonBench {
             Self::Comfort => 5,
             Self::Shock => 7,
             Self::Tools => 8,
+            Self::Slopes => 9,
         }
     }
 
@@ -78,6 +82,7 @@ impl PersonBench {
             Self::Comfort => "comfort chamber",
             Self::Shock => "live machines",
             Self::Tools => "tools in the hands",
+            Self::Slopes => "slopes too steep to walk",
         }
     }
 
@@ -157,10 +162,21 @@ impl PersonBench {
                 let tools = Tools::new(site.world_mut(), DVec3::ZERO, group)?;
                 site.add_tools(tools);
             }
+            Self::Slopes => {
+                for (i, (steep, far, friction)) in SLOPES.into_iter().enumerate() {
+                    let from = DVec3::new(0.0, 0.0, 8.0 * f64::from(u32::try_from(i).unwrap_or(0)));
+                    let how = (Radians::from_degrees(steep), Meters::new(far), friction);
+                    let sloper = Sloper::new(site.world_mut(), from, how, group())?;
+                    site.add_sloper(sloper);
+                }
+            }
         }
         Ok(site)
     }
 }
+
+/// Bench 9's slopes: how steep, °, how long, m level, and their friction: smooth wet clay or steel, dry rock, and rough rock (estimates).
+const SLOPES: [(f64, f64, f64); 3] = [(-38.0, 6.5, 0.45), (18.0, 2.0, 0.9), (33.0, 6.0, 1.5)];
 
 /// The comfort chamber: one in a gale at −10 °C, one in still warm air, one walking up a ramp, and one in a frozen cab.
 fn comfort(site: &mut Site, mut group: impl FnMut() -> u32) -> Result<(), SiteError> {

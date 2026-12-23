@@ -31,6 +31,7 @@ use super::driver::Driver;
 use super::lane::LaneKind;
 use super::live::Live;
 use super::pusher::Pusher;
+use super::slopes::Sloper;
 use super::tools::Tools;
 use super::walker::Walker;
 use crate::Hasher;
@@ -104,6 +105,8 @@ pub struct Party {
     doorman: Option<(Doorman, PersonId)>,
     /// The workers at live machines, where there are any.
     live: Option<Live>,
+    /// The workers on slopes too steep to walk.
+    slopers: Vec<(Sloper, PersonId)>,
     /// The workers with tools in their hands, where there are any.
     tools: Option<Tools>,
     push: Option<(usize, DVec3)>,
@@ -176,6 +179,7 @@ impl Party {
             heated: None,
             doorman: None,
             live: None,
+            slopers: Vec::new(),
             tools: None,
             push: None,
             unbuckles: false,
@@ -304,6 +308,17 @@ impl Party {
     #[must_use]
     pub const fn live(&self) -> Option<&Live> {
         self.live.as_ref()
+    }
+
+    /// Adds a worker on a slope too steep to walk.
+    pub fn add_sloper(&mut self, sloper: Sloper) {
+        let id = self.people.add(sloper.person.layout().build);
+        self.slopers.push((sloper, id));
+    }
+
+    /// Those workers.
+    pub fn slopers(&self) -> impl Iterator<Item = &Sloper> {
+        self.slopers.iter().map(|(s, _)| s)
     }
 
     /// Adds the workers with tools in their hands.
@@ -487,6 +502,9 @@ impl Party {
         if let Some(live) = &mut self.live {
             live.control(world);
         }
+        for (s, _) in &mut self.slopers {
+            s.control(world);
+        }
         if let Some(tools) = &mut self.tools {
             tools.control(world);
         }
@@ -571,6 +589,7 @@ impl Party {
         let standing = self.riders.iter().map(|(_, id)| *id).chain(self.climbers.iter().map(|(_, id)| *id));
         let standing = standing.chain(self.doorman.iter().map(|(_, id)| *id));
         let standing = standing.chain(self.pushers.iter().map(|(_, id)| *id));
+        let standing = standing.chain(self.slopers.iter().map(|(_, id)| *id));
         let seated = self.cabs.iter().map(|(_, id)| *id).chain(self.drivers.iter().map(|(_, id)| *id));
         let still = Surroundings::still_air(air);
         if let Some(cab) = &mut self.heated {

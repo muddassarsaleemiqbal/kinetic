@@ -4,7 +4,8 @@
 
 use bevy::prelude::*;
 use bevy::text::FontSize;
-use kn_stress::person::{Catch, Clamping, Filling, Guarded, PersonBench, Shocked, Site, Task, Tools};
+use kn_person::balance::fall::State;
+use kn_stress::person::{Catch, Clamping, Filling, Guarded, OnSlope, PersonBench, Shocked, Site, Task, Tools};
 
 use crate::sim::{Lab, LabRes, Overlay, WINDOW};
 
@@ -116,6 +117,22 @@ fn door(site: &Site) -> Option<(String, Tone)> {
         d.pull[1]
     );
     Some((line, Tone::Plain))
+}
+
+/// The workers on slopes too steep to walk: what each does, how high over the slope's foot (or under its top), and how fast.
+fn slopes(site: &Site) -> impl Iterator<Item = (String, Tone)> {
+    site.slopers().map(|s| {
+        let (high, speed, fastest) = s.read(site.world());
+        let does = match s.does {
+            OnSlope::Waits(_) => "waits",
+            OnSlope::Slides(..) => "slides down sitting",
+            OnSlope::Scrambles(_) => "scrambles up on hands and feet",
+            OnSlope::Up if s.person.fall_state() == State::Standing => "stands",
+            OnSlope::Up => "gets up",
+        };
+        let most = if fastest.value() > 0.0 { format!(", at most {:.1}", fastest.value()) } else { String::new() };
+        (format!("a worker {does}: feet {:+.2} m, {:.2} m/s{most}", high.value(), speed.value()), Tone::Plain)
+    })
 }
 
 /// The comfort lines: each person's core and skin, metabolic rate, reserve and the seat's comfort value.
@@ -287,6 +304,7 @@ pub(crate) fn lines(lab: &Lab) -> Vec<(String, Tone)> {
     out.push((format!("controllers {control:.3}, bodies' step {physics:.3}, crowd {crowd:.3} ms"), Tone::Plain));
     out.push((people(site), Tone::Plain));
     out.extend(door(site));
+    out.extend(slopes(site));
     if site.gale().on() {
         let (wind, push) = site.gale().blows();
         let line = format!("the blower: {:.1} m/s in their faces, {:.0} N on the first", wind.value(), push.value());
@@ -317,7 +335,7 @@ pub(crate) fn lines(lab: &Lab) -> Vec<(String, Tone)> {
     }
     out.truncate(LINES - 1);
     out.push((
-        "keys: 1-8 bench, R reset, P push, B block on the head, L lightning, N wind blower, arrows steer, U belt, I wet rungs, X breaks a rung, K supply off, bench 3's door locked, or bench 8's jack down, Tab scene, [ ] scale, H hash, V eyes, O overlay, \
+        "keys: 1-9 bench, R reset, P push, B block on the head, L lightning, N wind blower, arrows steer, U belt, I wet rungs, X breaks a rung, K supply off, bench 3's door locked, or bench 8's jack down, Tab scene, [ ] scale, H hash, V eyes, O overlay, \
          F3 panel"
             .to_owned(),
         Tone::Plain,

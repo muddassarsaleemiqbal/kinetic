@@ -74,4 +74,6 @@ pub(crate) fn stand(world: &mut World, person: &mut Person, n: u32) {
     }
 }
 mod door;
+mod scramble;
 mod seat;
+mod slide;

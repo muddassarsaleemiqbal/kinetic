@@ -1,11 +1,13 @@
 //! A person scene saved part way through and read back into one never stepped goes on bit for bit (`person.md` §6.7):
 //! its world's own save, and the people, their tasks, the near bodies and the crowd, all plain data written whole.
 
+use kn_person::PersonId;
 use kn_physics::World;
 
 use super::heated::Heated;
 use super::{Party, Site};
 use crate::person::live::{Live, Saved};
+use crate::person::slopes::Sloper;
 use crate::person::tools::Tools;
 use crate::person::{Gale, PersonKind};
 use crate::save::part::{read, write};
@@ -32,7 +34,7 @@ impl Party {
             self.changed,
             self.steps,
         );
-        write(&(&self.people, tasks, kept, heated, live, (self.gale, self.storm, tools)), "the people")
+        write(&(&self.people, tasks, kept, heated, live, (self.gale, self.storm, tools, &self.slopers)), "the people")
     }
 
     /// Reads [`Party::save`]'s bytes back, over any party: nothing of this one is left.
@@ -41,10 +43,10 @@ impl Party {
     ///
     /// Bytes that are not a party's save.
     pub fn load(&mut self, bytes: &[u8]) -> Result<(), String> {
-        type Parts = (Option<Vec<u8>>, Option<Saved>, (Gale, bool, Option<Vec<u8>>));
+        type Parts = (Option<Vec<u8>>, Option<Saved>, (Gale, bool, Option<Vec<u8>>, Vec<(Sloper, PersonId)>));
         let (people, tasks, kept, heated, (live, doorman), rest) = read(bytes, "the people")?;
-        let (heated, live, (gale, storm, tools)): Parts = (heated, live, rest);
-        (self.gale, self.storm) = (gale, storm);
+        let (heated, live, (gale, storm, tools, slopers)): Parts = (heated, live, rest);
+        (self.gale, self.storm, self.slopers) = (gale, storm, slopers);
         self.tools = tools.as_deref().map(Tools::load).transpose()?;
         self.live = live.as_ref().map(Live::load).transpose()?;
         self.doorman = doorman;

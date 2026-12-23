@@ -266,6 +266,7 @@ vehicle decks, metal `step`s, stairs, and concrete floors):
 - **Slopes:** Up to $\arctan(\mu_{\text{boot}})$ (typically $32^\circ\text{–}38^\circ$ dry rock/earth, $20^\circ\text{–}25^\circ$
   loose gravel/scree, $6^\circ\text{–}10^\circ$ wet ice). Above sustainable walk slope, the balance controller leans into
   the slope and transitions to scrambling/hand-bracing or slides realistically downslope.
+  Built: sliding down sitting and scrambling up on hands and feet, on the person lab's bench 9 (`docs/decisions.md` §1218); which of them, whoever drives the person says.
 - **Stairs and vehicle steps (`structure.md` `step`):** Steps up to the anatomical limit $h_{\text{step,max}} = 0.400\text{ m}$
   are cleared smoothly by the swing-foot trajectory (`person-motion-interaction.md` §2.1) without needing special
   "stair ramp" hacks — the foot physically lands on each tread! Rises $> 0.400\text{ m}$ require climbing (`ladder` /

@@ -9,6 +9,7 @@
 //! - [`Cab`]: a vehicle with its seated, belted operator steering it.
 //! - [`Driver`] and [`Climber`]: a worker sitting down and taking a wheel, and one climbing a ladder (the lab's).
 //! - [`Doorman`]: a worker opening and shutting a cab's door by its handle (the lab's).
+//! - [`Sloper`]: workers on slopes too steep to walk: sliding down one, scrambling up another.
 //! - [`Tools`]: workers with tools in their hands.
 //! - [`PersonBench`]: the person lab's benches 1–5, built here so the lab and the forge share them.
 //! - [`bench`]: a scene measured, and its hashes on one thread and ten.
@@ -29,6 +30,7 @@ mod live;
 mod pusher;
 mod rail;
 mod site;
+mod slopes;
 mod tools;
 pub(crate) mod town;
 mod walker;
@@ -47,6 +49,7 @@ pub use lane::{Lane, LaneKind};
 pub use live::{Guarded, Live, Shocked};
 pub use pusher::{ICE, Pusher};
 pub use site::{Observer, Party, STEPS_PER_FRAME, Site, SiteSplit, Tally, round_trip};
+pub use slopes::{OnSlope, Slope, Sloper};
 pub use tools::{
     Clamping, Doused, Douser, Filled, Filler, Filling, Jacked, Jacking, Jumped, Jumper, Tightened, Tightening,
     ToolPart, Tools, Work,

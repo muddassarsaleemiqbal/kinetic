@@ -31778,6 +31778,26 @@ the wrist will not go further, and an arm that the work is out of reach of goes 
 
 **Left:** a person who digs with it. One stroke goes well; at the second the shaft comes back too steep and they tip over it. It takes knees that bend with the trunk, or a lower hand that slides on the shaft.
 
+## 1218. Slopes too steep to walk: sitting down them, and up them on hands and feet (`kn_couple_person::{slide, scramble}`; person-body-balance.md §2.4; person lab bench 9) (2026-12-23)
+
+**Context.** People walked up what a stride can climb and stood on what their boots hold. On anything steeper they fell.
+
+**Decision: down, they sit.** The hips go down and back onto the slope behind them, knees bent over feet flat ahead, both hands beside and behind. Nothing holds or pushes them but the contacts of boots, seat and hands, each with its own friction, so a slide gains `g (sin θ − μ cos θ)`: on 38° at a friction of 0.45, 2.3 m/s², between what the clothes' friction and the boots' give alone. On 20° of dry rock whoever sits
+down stays. At rest on the level they lie down and get up as after a fall.
+
+**Decision: up, four limbs, one at a time.** A foot, the hand on its side, the other foot, the other hand, each for a fifth of a two-second cycle; three hold while one moves. Hips and trunk have one place over the holds and every limb is solved from it, as on a ladder; the weight is shared straight up between the limbs that hold, by the least pushes that turn nothing about the centre of mass. A limb holds where it came
+down and not where it was sent, for a boot slips. They gain 50 mm of height a second at most: at 80 mm the stance feet slipped a little further back with each step and they tipped over sideways after 15 s on 25° to 30°, though 20° and 33° went well.
+
+**Over the top** they crawl on until the edge is a step behind their feet, lie down and get up. The feet's way goes over what lies between, or they catch on the edge.
+
+**A roll that fails is tried again.** Whoever lay on their back and had gone through the roll's poses without coming onto their front lay there for good, for the poses are gone through once: now they are begun again. The same with the push-up: on a slope it can stop short of hands and knees and stood so for good. After §4.4's 3 s without coming up any farther the hands are placed anew and it is begun again.
+
+**The edge.** The body leans from side to side over the foot that stays, and that sway grew as the ground flattened, from 66 to 144 mm in four cycles: of 25 edges (12° to 23°, reached at five points of the stride) 9 tipped them over. The hips now go 0.4 m against each m/s of sway, at most 0.15 m, where they went 0.15 m and at most 0.06 m; and the pace stays the slope's until they are clear of the edge.
+Now 22 of the 25 are got over, all of them up to 18°. Leaning less (0.06 m for 0.09 m), and correcting the lean on its own, tipped over twice as many.
+
+**Left:** the edge itself above about 20°. One in five tips over at 20°, two in five at 23°, and from 25° up most of them, sideways, as they bend over it: the feet are still far below when the hands are on the level. A person would lie on the edge and pull. `Person::has_tipped` says so, and they then lie down and get up where they are, or slide, and may try again. Nobody chooses yet by themselves between walking, scrambling and sliding: whoever drives them says so. All the figures of
+the gait are estimates, chosen by what goes on for half a minute.
+
 ## 1108. The inertia lent to light links takes no energy from nothing (`kn-articulation` `stiff.rs`, `momentum.rs`; issue #43) (2026-12-23)
 
 **Context.** Seed 2000284, found by 400 fresh worlds: a closed chain of 33 links from 3 mg to 100 kg, fallen with 26 kJ, whips a 7 g link round at 2,000 rad/s and gains about 1 kJ in every substep until one link goes at 768 m/s. Substeps four and thirty times finer slow it down and do not stop it.

@@ -93,6 +93,9 @@ impl Pose {
     }
 }
 
+/// How long after its last pose the body has to come onto its front, still or by pushing itself round, before the roll is begun again, s (estimate).
+const AGAIN: f64 = 1.5;
+
 /// A roll under way.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Roll {
@@ -106,6 +109,16 @@ impl Roll {
     /// Whether the body has gone through the poses.
     pub(crate) fn over(&self) -> bool {
         self.t > TIMES.last().copied().unwrap_or(0.0) + RESTS
+    }
+
+    /// Whether it was over so long ago that nothing more comes of it ([`AGAIN`]).
+    pub(crate) fn failed(&self) -> bool {
+        self.t > TIMES.last().copied().unwrap_or(0.0) + RESTS + AGAIN
+    }
+
+    /// Itself with `dt` s more gone by since it was over.
+    pub(crate) fn waits(self, dt: f64) -> Self {
+        if self.over() { Self { t: self.t + dt, ..self } } else { self }
     }
 }
 
