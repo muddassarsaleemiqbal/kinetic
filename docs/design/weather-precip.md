@@ -123,6 +123,8 @@ $0\,^\circ\text{C}$, then melts snow at rate (Hock 2003, *J. Hydrology* 282):
 At $Q_{\text{net}} = 200\text{ W/m}^2$, melt rate is $2.156\text{ mm SWE/h}$ ($\approx 1\text{–}2\text{ cm/h}$ depth).
 Meltwater drains into `kn-terrain` moisture (trapped above still-frozen subsoil per `terrain.md` §3.6 → authentic spring
 "mud season"!) and feeds river catchment quickflow!
+- **Snow on a slope lets go** (decisions §990, §991): `kn_weather_surface::Slab` weighs a storm's snow against the strength of the layer under it, which grows as it settles. What goes runs and
+  lies as `kn_couple_terrain::Landslide::snow` has it.
 
 ### 2.4 Black ice, freezing rain (glaze) and salt/grit
 

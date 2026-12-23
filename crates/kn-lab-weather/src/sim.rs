@@ -9,7 +9,8 @@ use kn_shell::camera::Flyer;
 use kn_stress::weather::bench::determinism;
 use kn_stress::weather::woods::Woods;
 use kn_stress::weather::{
-    Bridge, Crossing, Lanes, MastYard, Plough, Ploughing, Scenario, Stand, Storm, StormSplit, WeatherBench, WeatherKind,
+    Avalanche, Bridge, Crossing, Lanes, MastYard, Plough, Ploughing, Scenario, Stand, Storm, StormSplit, WeatherBench,
+    WeatherKind,
 };
 use kn_units::{Meters, Seconds};
 use kn_weather_lightning::{LightningStrikeEvent, Target, TargetKind};
@@ -68,6 +69,8 @@ pub(crate) struct Lab {
     pub(crate) woods: Option<Woods>,
     /// Bench 3's snowplough and its field.
     pub(crate) plough: Option<Plough>,
+    /// Bench 3's two snowed-up slopes over a road.
+    pub(crate) avalanche: Option<Avalanche>,
     /// Bench 5's mast yard, and whether the town's arresters are on.
     pub(crate) masts: Option<MastYard>,
     pub(crate) guarded: bool,
@@ -99,6 +102,7 @@ impl Lab {
             cranked: false,
             lanes: None,
             plough: None,
+            avalanche: None,
             bridges: Vec::new(),
             woods: None,
             masts: None,
@@ -225,6 +229,9 @@ pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>) {
     if keys.just_pressed(KeyCode::KeyP) && lab.plough.is_some() {
         lab.plough = Plough::new();
     }
+    if keys.just_pressed(KeyCode::KeyY) && lab.avalanche.is_some() {
+        lab.avalanche = Avalanche::new();
+    }
     if keys.just_pressed(KeyCode::KeyF) && lab.bench == WeatherBench::Ground {
         lab.bridges = roads();
     }
@@ -276,6 +283,7 @@ pub(crate) fn rebuild(mut lab: ResMut<Lab>) {
     lab.live = 0;
     lab.lanes = (bench == WeatherBench::Ground).then(|| Lanes::new(false));
     lab.plough = (bench == WeatherBench::Ground).then(Plough::new).flatten();
+    lab.avalanche = (bench == WeatherBench::Ground).then(Avalanche::new).flatten();
     lab.bridges = if bench == WeatherBench::Ground { roads() } else { Vec::new() };
     lab.woods = (bench == WeatherBench::Wind).then(Woods::new).flatten();
     lab.masts = (bench == WeatherBench::Lightning).then(MastYard::default);
@@ -326,9 +334,11 @@ pub(crate) fn step(mut lab: ResMut<Lab>, time: Res<Time<Real>>) {
     let lanes = lab.lanes.as_mut().filter(|lanes| lanes.busy());
     let plough = lab.plough.as_mut().filter(|p| p.doing() != Ploughing::Shut);
     let busy = lab.bridges.iter().any(|road| road.doing() != Crossing::Stood);
-    if lanes.is_some() || plough.is_some() || busy {
+    let avalanche = lab.avalanche.as_mut().filter(|snow| !snow.over());
+    if lanes.is_some() || plough.is_some() || avalanche.is_some() || busy {
         lanes.into_iter().for_each(Lanes::beat);
         plough.into_iter().for_each(Plough::beat);
+        avalanche.into_iter().for_each(Avalanche::beat);
         lab.bridges.iter_mut().for_each(Bridge::beat);
         return;
     }

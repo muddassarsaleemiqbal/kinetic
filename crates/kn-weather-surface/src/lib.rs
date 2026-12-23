@@ -18,6 +18,7 @@ pub mod film;
 pub mod ice;
 pub mod lake;
 pub mod runoff;
+pub mod slab;
 pub mod snow;
 
 pub use bearing::{Load, Sheet};
@@ -25,4 +26,5 @@ pub use evaporation::{Drying, penman};
 pub use film::{Film, Road};
 pub use lake::LakeIce;
 pub use runoff::{Basin, Reservoir};
+pub use slab::{Grains, Slab};
 pub use snow::Snowpack;

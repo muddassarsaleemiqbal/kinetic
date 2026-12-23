@@ -1,7 +1,8 @@
-//! A hillside whose soil slides once rain has filled it, runs down as a debris flow and lies where it stops (`terrain.md` §3.10): on a road, against a house, round a car.
+//! A hillside whose soil slides once rain has filled it, runs down as a debris flow and lies where it stops (`terrain.md` §3.10): on a road, against a house, round a car. Or one whose snow
+//! does, as an avalanche ([`Landslide::snow`]): it lets go when its caller says so ([`Landslide::release`]).
 //!
 //! - **Until it goes** the ground is as it was, and only the water in it rises ([`Hillside`]).
-//! - **As it goes** all its soil is cut out of the bank down to the firm ground, to the tick, and becomes a flow over squares half a metre wide ([`Debris`]); what stands in its way it pushes and
+//! - **As it goes** all its soil, or its whole snow cover, is cut out of the bank down to the firm ground, to the tick, and becomes a flow over squares half a metre wide ([`Debris`]); what stands in its way it pushes and
 //!   lifts ([`Landslide::push`]).
 //! - **Once it lies still** the same soil is laid down loose where it came to lie, each square its share by how deep it is there, and is ground like any other: it slumps to its own slope, bears
 //!   wheels badly, and has to be dug away.
@@ -26,6 +27,8 @@ const SPRAY: f64 = 0.02;
 const DRAG: f64 = 2.0;
 /// How long it has to get going before it can be found lying still.
 const STARTS: Seconds = Seconds::new(2.0);
+/// How dense snow is that runs as an avalanche's core, kg/m³ (SLF's RAMMS reckons with 300).
+const RUNNING: f64 = 300.0;
 /// Gravity, m/s².
 const G: f64 = 9.806_65;
 
@@ -59,8 +62,10 @@ pub enum Going {
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Landslide {
     id: u32,
-    /// The hillside's soil and water.
-    pub hill: Hillside,
+    /// The hillside's soil and water; none where it is its snow that goes.
+    pub hill: Option<Hillside>,
+    /// Whether it has been told to go.
+    loosed: bool,
     /// What it runs like.
     runs: Runs,
     /// The low corner's cell of all the ground it may reach, and how many squares that is along x and z.
@@ -86,11 +91,27 @@ impl Landslide {
         hill: Hillside,
         slides: impl Fn(f64, f64) -> bool,
     ) -> Self {
+        Self::of((id, Some(hill), Runs::DEBRIS), corner, count, slides)
+    }
+
+    /// The same for the snow cover of those squares, which goes when it is told to.
+    #[must_use]
+    pub fn snow(id: u32, corner: (Meters, Meters), count: [usize; 2], slides: impl Fn(f64, f64) -> bool) -> Self {
+        Self::of((id, None, Runs::SNOW), corner, count, slides)
+    }
+
+    fn of(
+        (id, hill, runs): (u32, Option<Hillside>, Runs),
+        corner: (Meters, Meters),
+        count: [usize; 2],
+        slides: impl Fn(f64, f64) -> bool,
+    ) -> Self {
         let from = CellPos::under(corner.0, corner.1);
         let mut out = Self {
             id,
             hill,
-            runs: Runs::DEBRIS,
+            loosed: false,
+            runs,
             corner: [from.x, from.z],
             count,
             goes: Vec::new(),
@@ -154,6 +175,13 @@ impl Landslide {
         }
     }
 
+    /// How deep what runs lies over the point `(x, z)`, m.
+    #[must_use]
+    pub fn deep(&self, x: f64, z: f64) -> Meters {
+        let flow = self.flow().zip(self.under(x, z));
+        flow.map_or(Meters::new(0.0), |(flow, (i, j))| flow.depth(i, j))
+    }
+
     /// What runs, to draw: an upright column to each square metre of it, its middle and its size, each let into the ground a little.
     #[must_use]
     pub fn columns(&self) -> Vec<(DVec3, DVec3)> {
@@ -181,7 +209,12 @@ impl Landslide {
 
     /// `dt` of `rain` on the hillside: what runs off it.
     pub fn rains(&mut self, rain: MetersPerSecond, dt: Seconds) -> MetersPerSecond {
-        self.hill.rains(rain, dt)
+        self.hill.as_mut().map_or(rain, |hill| hill.rains(rain, dt))
+    }
+
+    /// Tells it to go with its next commits, whether it still holds or not.
+    pub const fn release(&mut self) {
+        self.loosed = true;
     }
 
     /// `dt` of its running.
@@ -207,7 +240,7 @@ impl Landslide {
     /// Its own changes to the ground: the soil cut out as it goes, and laid down once it lies still.
     pub fn commits(&mut self, ground: &Ground) -> Vec<Commit> {
         match core::mem::take(&mut self.stage) {
-            Stage::Stands if self.hill.holds() < 1.0 => {
+            Stage::Stands if self.loosed || self.hill.is_some_and(|hill| hill.holds() < 1.0) => {
                 let (flow, cuts) = self.lets_go(ground);
                 self.stage = Stage::Runs(flow);
                 cuts
@@ -234,11 +267,20 @@ impl Landslide {
         let top = |cell: CellPos| f64_of(ground.solid_units(cell)) * UNIT.value() + ground.loose_deep(cell).value();
         let high = |i: usize, j: usize| self.cells(i, j).map(top).sum::<f64>() / square;
         let mut flow = Debris::new(SQUARE, self.count, self.runs, high);
-        let deep = whole(self.hill.deep.value() / UNIT.value());
+        let bank = self.hill.map(|hill| whole(hill.deep.value() / UNIT.value()));
         let mut cuts = Vec::new();
         for ((i, j), _) in self.squares().zip(&self.goes).filter(|(_, goes)| **goes) {
             let mut taken = 0.0;
             for cell in self.cells(i, j) {
+                let Some(deep) = bank else {
+                    let cover = ground.snow(cell);
+                    if cover.mm > 0 {
+                        taken += cover.mass().value() / RUNNING;
+                        cuts.push(Edit::Clear { cell, leave: Meters::new(0.0), to: cell });
+                        cuts.push(Edit::Scoop { cell, floor: ground.solid_units(cell), part: u16::MAX });
+                    }
+                    continue;
+                };
                 // No deeper than the rock.
                 let units = ground.cut_ticks(cell, deep).map_or(0, |(units, _)| units);
                 if units > 0 {

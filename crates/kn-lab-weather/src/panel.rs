@@ -72,7 +72,7 @@ fn title(lab: &Lab) -> String {
 const fn own_keys(bench: WeatherBench) -> &'static str {
     match bench {
         WeatherBench::Map | WeatherBench::Sky => "C weather  ",
-        WeatherBench::Ground => "C weather  B brake  N treads  P plough  F frost  ",
+        WeatherBench::Ground => "C weather  B brake  N treads  P plough  F frost  Y avalanche  ",
         WeatherBench::Wind => "C weather  K crank  B downburst  F trees  ",
         WeatherBench::Lightning => "C weather  L strike  G arresters  O earthed wire  M masts  ",
         WeatherBench::Monster(..) => "Tab W1-W5  [ ] scale  L strike  H hashes  ",

@@ -27998,3 +27998,17 @@ forebody leaves, and a transom's drag of their own held the aeroplane at 5.6 m/s
 ## 954. The logs at the wood's edge (`weather.md` §8.2, bench 4) (2026-12-23)
 
 Three logs over trestles in the weather lab's wood, their saws drawn with their chains going round the bar. The first closes on its bar and stops the chain, and a cut from below frees it. The second is cut from both sides. The third hangs over its trestle and drops its end.
+
+## 990. Snow that lets go of a slope (`weather-precip.md` §2.3) (2026-12-23)
+
+- **`kn_weather_surface::Slab`** is the snow of a storm on the layer it would slide on. The layer bears in shear what its density gives it: `14.5 kPa (ρ/ρ_ice)^1.73` for new and rounded grains and `18.5 kPa (ρ/ρ_ice)^2.11` for facets (Jamieson and Johnston 2001). The snow on it pulls it down the slope, and presses it denser and so stronger by the snowpack's own viscosity.
+- **So it is the pace of the snow that counts** (Conway and Wilbour 1999). On 38° at −8 °C a storm of 5 mm of water an hour brings the slope down after 10 hours, with 50 kg/m² of snow. At 1.5 mm an hour half as much again lies there and still holds 1.7 times over.
+- **By hand:** new snow of 70.3 kg/m³ bears 170 Pa, and 30 kg/m² pull at it with 143.
+- **Somebody on skis** adds Föhn's stress (1987): a slab 0.34 m thick that held 1.2 times over holds 0.34 with them on it.
+- **Left:** warming, and rain on snow, which weaken a layer from above; how far a crack runs; a wind's own loading of the lee, though drift moves snow on the terrain already.
+
+## 991. The avalanche (`terrain.md` §3.10, `weather.md` §8.2, bench 3) (2026-12-23)
+
+- **`Landslide::snow`** is the landslide of §952 with the snow cover in the soil's place. It clears the cover off its squares, runs as `Debris` with the friction of small to middling avalanches in SLF's table (`Runs::SNOW`, 0.27 and 1,750 m/s²) at 300 kg/m³, and is laid down as loose snow that a plough can move.
+- **Weather lab bench 3** has two slopes over a road. On one the snow of two days lies and holds, on the other the same snow falls in ten hours and goes, with a parked car. `Y` snows it again.
+- **Left:** the powder cloud over a large avalanche and its blast; snow that the avalanche takes up on its way; a person caught in one.

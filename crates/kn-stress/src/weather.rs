@@ -3,6 +3,7 @@
 //! under lightning, cranes' anemometers and a year skipped, each timed against its weather budget (§5.2). The lab's
 //! (`--lab weather`) weathers are [`Scenario`]s and its benches [`WeatherBench`]es.
 
+mod avalanche;
 pub mod bench;
 mod benches;
 mod bridge;
@@ -27,6 +28,7 @@ mod traffic;
 pub mod woods;
 mod yard;
 
+pub use avalanche::Avalanche;
 pub use benches::WeatherBench;
 pub use bridge::{Bridge, Crossing, Run, Seen};
 pub use budget::{WeatherBudget, WeatherKind};

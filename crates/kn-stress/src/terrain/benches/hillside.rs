@@ -198,7 +198,7 @@ impl Machine for Slopes {
 
     fn describe(&self) -> String {
         let one = |s: &Landslide| {
-            let (holds, water) = (s.hill.holds(), s.hill.water.value());
+            let (holds, water) = s.hill.map_or((0.0, 0.0), |hill| (hill.holds(), hill.water.value()));
             match s.going() {
                 Going::Stands => format!("holds {holds:.2} times over with {water:.2} m of water in it"),
                 Going::Runs => format!("runs, {:.0} t of it", s.carried().mass().value() / 1e3),
@@ -222,7 +222,7 @@ impl Machine for Slopes {
     fn hash(&self, h: &mut Hasher) {
         h.f64(self.hours);
         for slide in &self.slides {
-            h.f64(slide.hill.water.value());
+            h.f64(slide.hill.map_or(0.0, |hill| hill.water.value()));
             h.f64(slide.flow().map_or(0.0, kn_terrain_soil::Debris::volume));
         }
     }

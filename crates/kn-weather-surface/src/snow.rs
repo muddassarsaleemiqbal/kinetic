@@ -18,10 +18,10 @@ const ICE_HEAT: f64 = 2_100.0;
 const WATER_HEAT: f64 = 4_186.0;
 
 /// Standard gravity, m/s².
-const GRAVITY: f64 = 9.806_65;
+pub(crate) const GRAVITY: f64 = 9.806_65;
 
 /// The longest step compaction is integrated over, s.
-const SETTLE_STEP: f64 = 600.0;
+pub(crate) const SETTLE_STEP: f64 = 600.0;
 
 /// The density of snow falling in air at `air`: Hedstrom & Pomeroy (1998), warm wet snow capped at 250 kg/m³.
 #[must_use]
@@ -30,6 +30,11 @@ pub fn fresh_density(air: Kelvin) -> KilogramsPerCubicMeter {
     let density =
         if celsius <= 0.0 { 67.92 + 51.25 * det::exp(celsius / 2.59) } else { (119.2 + 45.0 * celsius).min(250.0) };
     KilogramsPerCubicMeter::new(density)
+}
+
+/// How stiffly snow at `temperature` and `density` settles, Pa·s (Anderson 1976).
+pub(crate) fn viscosity(temperature: Kelvin, density: KilogramsPerCubicMeter) -> f64 {
+    3.7e6 * det::exp(0.081 * (FREEZING - temperature.value()) + 0.018 * density.value())
 }
 
 /// The heat rain of `rate` at `temperature` brings to snow it falls on: ρ_w c_w R (T − 273.15).
@@ -85,14 +90,13 @@ impl Snowpack {
     /// The pack settling under its own weight for `dt` (Anderson 1976).
     pub fn settle(&mut self, dt: Seconds) {
         let stress = GRAVITY * self.water.value() / 2.0;
-        let cold = FREEZING - self.temperature.value();
         let mut left = dt.value().max(0.0);
         while left > 0.0 && stress > 0.0 {
             let step = left.min(SETTLE_STEP);
             left -= step;
             let density = self.density.value();
-            let viscosity = 3.7e6 * det::exp(0.081 * cold + 0.018 * density);
-            self.density = KilogramsPerCubicMeter::new(density * det::exp(stress / viscosity * step));
+            let stiff = viscosity(self.temperature, self.density);
+            self.density = KilogramsPerCubicMeter::new(density * det::exp(stress / stiff * step));
         }
     }
 

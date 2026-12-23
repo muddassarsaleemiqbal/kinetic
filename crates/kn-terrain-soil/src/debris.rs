@@ -31,6 +31,8 @@ pub struct Runs {
 impl Runs {
     /// Wet debris off a hillside.
     pub const DEBRIS: Self = Self { friction: 0.2, turbulent: 500.0 };
+    /// A small to middling snow avalanche on an open slope: SLF's table for them (RAMMS) runs from 0.24 to 0.3 and from 1,350 to 2,000 m/s².
+    pub const SNOW: Self = Self { friction: 0.27, turbulent: 1_750.0 };
 }
 
 /// A flow over ground in squares, in rows along x.

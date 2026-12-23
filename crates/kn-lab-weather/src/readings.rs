@@ -112,6 +112,7 @@ pub(crate) fn bench(lab: &Lab) -> Vec<String> {
             let mut out = ground(storm);
             out.extend(lab.lanes.iter().flat_map(stops));
             out.extend(lab.plough.iter().map(crate::plough::words));
+            out.extend(lab.avalanche.iter().map(crate::avalanche::words));
             out.extend(lab.bridges.iter().map(crate::bridge::words));
             out
         }

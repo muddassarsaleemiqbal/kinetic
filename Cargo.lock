@@ -4217,6 +4217,7 @@ version = "0.1.0"
 dependencies = [
  "bevy",
  "kn-atmo",
+ "kn-couple-terrain",
  "kn-couple-tree",
  "kn-couple-weather",
  "kn-geom",

@@ -48,7 +48,7 @@ fn it_comes_down_lies_on_the_flat_and_carries_a_hut() {
     let hut = world.add_body(&BodyDesc::dynamic(hut, light, Pose::at(DVec3::new(44.0, 1.21, 20.0)))).unwrap();
     let calm = Weather::default();
     let mut hours = 0;
-    while slide.hill.holds() >= 1.0 {
+    while slide.hill.unwrap().holds() >= 1.0 {
         assert!(slide.commits(terrain.world()).is_empty() && hours < 400);
         slide.rains(MetersPerSecond::new(0.05 / 86_400.0), Seconds::new(3_600.0));
         hours += 1;
