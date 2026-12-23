@@ -3,11 +3,13 @@
 //! shear thrust (Janosi–Hanamoto), lugs, bulldozing, slip-sinkage, and the commit back to terrain.
 
 mod contact;
+mod lugs;
 mod mud;
 mod shear;
 #[cfg(test)]
 mod tests;
 
 pub use contact::{Mode, SoftTyre, Sunk, compaction, memory};
+pub use lugs::Lugs;
 pub use mud::Mud;
 pub use shear::{commit, sunk_layout, thrust, trail};

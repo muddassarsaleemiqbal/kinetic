@@ -28032,8 +28032,7 @@ is the mean of the cut and the uncut. The heels of C4's plough so carried 4 to 8
 loam on such shares, because its weight presses its heels in. It pulls 4 to 10 % harder, and its lift has a third of the load. C4's plough now settles at 200 mm, all of it on the lift. Without the drag of its heels its tractor gets 92 % of
 its axles' power to the plough, as on concrete: see what is left. The clay band no longer stops it on position control. It takes all of the clay's 67 kN, where draft control keeps to 33.
 
-**Left.** The heel iron and the landside do not wear. On ground pressed harder than a tyre presses, the tyre leaves no rut and meets no motion resistance but its own rubber's, where ASABE D497 has 0.04 of the load more
-on any soil.
+**Left.** The heel iron and the landside do not wear. On ground pressed harder than a tyre presses, the tyre leaves no rut and met no motion resistance but its own rubber's: §986 mends that.
 
 **Tests.** `a_worn_share_loses_its_suction_and_the_plough_rides_out`, `a_heavy_plough_stays_in_on_worn_shares_and_pulls_harder`; `draft_control_eases_the_plough_through_clay` rewritten.
 
@@ -30176,3 +30175,23 @@ The saw is where it is seen (machines lab bench 3, keys N an old seal, X mend it
 **Rejected.** A seal that is either good or gone: then nothing says when it will go, and the hours and the heat that decide it are exactly what the game is for.
 
 **Left.** The dust lip and what it keeps out, a seal fitted the wrong way round, a spring that has come off, and the gear case's own oil level once something passes.
+
+## 986. A tyre's lugs dent firm ground, and that is most of its drag there (`kn_tyre::soft::Lugs`, `GroundTyre::dents`; `tyres.md` §5.2) (2026-12-23)
+
+**Context.** C4's field has been pressed harder than its tractors press it, so they leave no rut and met no compaction resistance. They lost only their rubber's 0.016 of the load, as on concrete, where ASABE D497.5 has
+a motion resistance of `1 / B_n + 0.04` on any soil, 0.0525 on a hard one.
+
+**Decision.** The tread and its lugs are two plates on the same Bekker soil. The lugs stand on a share `f` of the tread and go in first. With the tread `z` deep and the lugs `u` under it, `f p_l(z + u) + (1 − f) p_b(z)` is the tyre's ground
+pressure. The lugs' work over a smooth tread's, from where the ground had yielded to, is added to the compaction resistance. Soil yields again only past the pressure it has yielded to, whatever plate presses it, so the lugs
+start up their own curve from where that has the pressure the ground remembers. Started at the tread's depth instead, on a curve as soft as so narrow a plate's, they went in again on ground rolled far harder than they press, and a
+six-wheel hauler on such a road met 0.14 of its weight. The rut's floor stays the smooth tread's, because the mean of the lugged one, dents and all, lies within some millimetres of it.
+`f` is 0.21 for a tractor's tyre (the net-to-gross ratio of an 18.4R42, US patent 5,901,765, 1999), and an estimate of 0.45 to 0.65 for other lugged ones. Mud packed between the lugs takes from their height.
+
+**Effect.** A rear tyre at 180 kPa on loam pressed at 200 kPa loses 0.034 of its load to its lugs, 0.050 with its rubber, and nothing on a road rolled harder than its lugs press, 857 kPa. On loam that no wheel has pressed the lugs cost 0.014 more, since a smooth tread has most of that work to do too.
+C4's plough settles 6 mm deeper than asked in its loam, where it was within 5, so that bound is 10 mm now. A dump truck on fresh fill takes a second longer to set off.
+
+**Left.** A rear tyre's lugs do not find the front one's dents, and a track driven again and again does not get as hard as the lugs press: a scene that has such a road rolls it as hard first. A lug's own bearing capacity is not looked at: the soil that the tread presses beside it confines it.
+
+**Rejected.** Adding D497's 0.04 as it stands: it is a fit over soils that has no work behind it, and would hold back a smooth tyre and one on hard clay alike.
+
+**Tests.** `lugs_make_up_a_tractors_drag_on_firm_soil`; the light truck's tyres in `kn-couple-traction` have their 10 mm lugs' dents in their sums.

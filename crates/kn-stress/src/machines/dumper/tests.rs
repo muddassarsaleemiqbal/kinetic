@@ -160,7 +160,7 @@ fn a_truck_backing_saves_and_goes_on_bit_for_bit() {
     let [(a, to), (b, too)] = [site(), site()];
     to.lock().unwrap().0 = 30.0;
     too.lock().unwrap().0 = 30.0;
-    let r = go_on(a, b, 240, 30).unwrap();
+    let r = go_on(a, b, 300, 30).unwrap();
     let s = to.lock().unwrap().1;
     assert!(s.east > 0.4, "it is not backing: {s:?}");
     assert_eq!(r.after[0], r.after[1]);

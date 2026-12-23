@@ -171,9 +171,15 @@ fn compaction(b: f64, z: f64) -> f64 {
     b * law.modulus(Meters::new(b)) * libm::pow(z, law.n + 1.0) / (law.n + 1.0)
 }
 
+/// What the lugs of `tyre` add to that in fresh dry loam, pressing it at `pressure`: [`kn_tyre::soft::Lugs`], which its own test holds to a hand sum.
+fn dents(tyre: &GroundTyre, pressure: Pascals) -> f64 {
+    let lugs = tyre.lugs().unwrap();
+    lugs.tread.value() * lugs.work(&wetted(SoilKind::Loam, 0.0), Meters::new(0.0), pressure)
+}
+
 /// At its 3.5 bar placard pressure the tyre is stiffer than the loam (`p_g` 387 kPa past the loam's pressure at its
 /// sinkage) and sinks round, as Bekker's rigid wheel of its free radius: to `z = (3 W / ((3 − n) b k √(2 r₀)))^(2 / (2n
-/// + 1))` (Wong 2008, eq. 2.54), within TY-06's 3 %, and meets the compaction resistance at that depth, within 2 %.
+/// + 1))` (Wong 2008, eq. 2.54), within TY-06's 3 %, and meets the compaction resistance at that depth and its lugs' dents, within 2 %.
 #[test]
 fn ty06_at_its_placard_pressure_a_tyre_sinks_in_loam_as_a_rigid_wheel() {
     let (sunk, drag, tyre) = rolled(3.5, 720);
@@ -187,7 +193,7 @@ fn ty06_at_its_placard_pressure_a_tyre_sinks_in_loam_as_a_rigid_wheel() {
     let pressure = law.pressure(Meters::new(b), Meters::new(want)).value();
     assert!(pressure < 3.5e5, "not in the rigid mode: {pressure} Pa at {want} m");
     assert!((sunk - want).abs() < 0.03 * want, "sank {sunk} against {want}");
-    let resist = compaction(b, sunk);
+    let resist = compaction(b, sunk) + dents(&tyre, law.pressure(Meters::new(b), Meters::new(sunk)));
     assert!((drag - resist).abs() < 0.02 * resist, "compaction {drag} against {resist}");
     // The ground ahead of it stands over its rut's floor by as much, which its tread wraps.
     let climb = tyre.found.unwrap().plane.road.soil.unwrap().climb.value();
@@ -207,7 +213,7 @@ fn ty06_aired_down_a_tyre_flattens_on_loam_and_sinks_less() {
     let ground = super::support::soft(size, Pascals::from_bar(0.8)).ground.value();
     let want = libm::pow(ground / law.modulus(Meters::new(b)), 1.0 / law.n);
     assert!((sunk - want).abs() < 0.03 * want, "sank {sunk} against {want}");
-    let resist = compaction(b, sunk);
+    let resist = compaction(b, sunk) + dents(&tyre, Pascals::new(ground));
     assert!((drag - resist).abs() < 0.02 * resist, "compaction {drag} against {resist}");
     let (placard, _, _) = rolled(3.5, 720);
     assert!(sunk < 0.9 * placard, "aired down it sank {sunk}, at its placard {placard}");

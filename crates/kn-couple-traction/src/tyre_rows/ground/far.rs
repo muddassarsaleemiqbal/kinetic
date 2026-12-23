@@ -100,7 +100,10 @@ impl GroundTyre {
         self.found =
             Some(Found { sample: found, query, plane, datum, over: 0.0, cap: f64::INFINITY, ledge: false, lip: None });
         let work = if on_soil {
-            compaction(&found.bekker.law, size.tread, Meters::new(depth), Meters::new(held)).value()
+            let law = &found.bekker.law;
+            let bears = law.pressure(size.tread, Meters::new(depth)).value().min(soft(&size, pressure).ground.value());
+            let dents = self.lugs().map_or(0.0, |l| l.work(law, Meters::new(held), Pascals::new(bears)));
+            compaction(law, size.tread, Meters::new(depth), Meters::new(held)).value() + size.tread.value() * dents
         } else {
             0.0
         };

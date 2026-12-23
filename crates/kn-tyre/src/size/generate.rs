@@ -142,13 +142,15 @@ pub struct Generated {
     pub rolling: RollingResistance,
     /// The lugs' height `h_g`.
     pub lugs: Meters,
+    /// The share of the tread that they stand on.
+    pub land: f64,
     /// The new tread's depth.
     pub tread_depth: Meters,
     /// The effective tread width `b_eff`.
     pub tread: Meters,
 }
 
-/// The class's constants: `(c_α, k_κ, void, μ, f_rr0, λ_μ, c_α2, lugs mm, tread mm, rim N/m, f_tread)`.
+/// The class's constants: `(c_α, k_κ, void, μ, f_rr0, λ_μ, c_α2, lugs mm, land, tread mm, rim N/m, f_tread)`.
 #[derive(Clone, Copy)]
 struct Constants {
     cornering: f64,
@@ -159,6 +161,7 @@ struct Constants {
     fall: f64,
     peak: f64,
     lugs: f64,
+    land: f64,
     tread: f64,
     rim: f64,
     band: f64,
@@ -175,6 +178,7 @@ fn constants(class: Class, d: &Designation) -> Constants {
         fall: 0.105,
         peak: 2.0,
         lugs: 0.0,
+        land: 1.0,
         tread: 8.0,
         rim: 2.5e6,
         band: 0.82,
@@ -188,6 +192,7 @@ fn constants(class: Class, d: &Designation) -> Constants {
             rolling: 0.014,
             fall: 0.10,
             lugs: 10.0,
+            land: 0.65,
             tread: 12.0,
             rim: 4.0e6,
             ..base
@@ -210,6 +215,7 @@ fn constants(class: Class, d: &Designation) -> Constants {
             rolling: 0.019,
             fall: 0.08,
             lugs: 35.0,
+            land: 0.45,
             tread: 35.0,
             rim: 12.0e6,
             band: 0.90,
@@ -221,11 +227,13 @@ fn constants(class: Class, d: &Designation) -> Constants {
             friction: 0.80,
             fall: 0.08,
             lugs: 15.0,
+            land: 0.65,
             tread: 20.0,
             rim: 12.0e6,
             band: 0.90,
             ..base
         },
+        // The lugs' share of the tread is the net-to-gross ratio of an 18.4R42's (US patent 5,901,765, 1999); other classes' are estimates.
         // The slip stiffness and the friction from four tractors' drawbar tests on concrete (`tests.rs`, §515).
         Class::Agricultural => Constants {
             cornering: 8.7,
@@ -235,6 +243,7 @@ fn constants(class: Class, d: &Designation) -> Constants {
             rolling: 0.016,
             fall: 0.07,
             lugs: 55.0,
+            land: 0.21,
             tread: 55.0,
             rim: 6.0e6,
             band: 0.90,
@@ -380,6 +389,7 @@ impl Generated {
             load,
             rolling,
             lugs: Meters::new(c.lugs * 1e-3),
+            land: c.land,
             tread_depth: Meters::new(c.tread * 1e-3),
             tread: Meters::new(c.band * w),
         })

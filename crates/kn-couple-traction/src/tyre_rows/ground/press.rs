@@ -4,8 +4,8 @@
 use kn_math::DVec3;
 use kn_physics::{BodyId, ExternalKind, ExternalRowId, JointError, JointId, RowSide, World};
 use kn_terrain::{
-    GroundPoint, Virgin, cell_middle, compaction_ahead, crossed, ground_ahead, ground_points, plane_height, sample,
-    virgin,
+    GroundPoint, Virgin, cell_middle, compaction_ahead, crossed, ground_ahead, ground_points, plane_height,
+    pressed_depth, sample, virgin,
 };
 use kn_terrain_contact::{ContactOwner, MAX_SAMPLES, PatchQuery, PatchSample, SurfaceClass};
 use kn_terrain_world::{CELL, CellPos, GRAVITY, UNIT, World as Ground};
@@ -14,6 +14,7 @@ use kn_tyre::gas::Edge;
 use kn_tyre::patch::half_length;
 use kn_tyre::road::{mud_grip, road_grip};
 use kn_tyre::size::Generated;
+use kn_tyre::soft::Lugs;
 use kn_tyre::thermal::Tread;
 use kn_tyre::wet::{drag, drainage, grip, hydroplaning_speed};
 use kn_units::{Meters, MetersPerSecond, Newtons, Pascals};
@@ -197,6 +198,31 @@ impl GroundTyre {
         world.external_row_force(self.resist).map(Newtons::new)
     }
 
+    /// Its lugs as they stand out of the mud between them; none for a road tyre.
+    pub(super) fn lugs(&self) -> Option<Lugs> {
+        let size = &self.tyre.size;
+        let high = Meters::new(size.lugs.value() * self.tyre.mud.open());
+        (high.value() > 0.0).then_some(Lugs { tread: size.tread, high, share: size.land })
+    }
+
+    /// What its lugs' dents in the soil `onto` which it comes hold it back with, at its `pressure` on the ground: their work over a smooth tread's on each of the points, `floor` the tread's
+    /// there (`kn_tyre::soft::Lugs`).
+    fn dents(
+        &self,
+        ground: &Ground,
+        onto: &[(CellPos, Meters); 4],
+        (pressure, floor): (Pascals, impl Fn(CellPos) -> f64),
+    ) -> f64 {
+        let Some(lugs) = self.lugs() else { return 0.0 };
+        let each = onto.iter().filter_map(|&(cell, datum)| {
+            let bank = crossed(ground, cell, datum.value(), floor(cell)).last()?;
+            let held = (pressed_depth(ground, cell, lugs.tread).value() - bank.top) * bank.lean;
+            let bears = Pascals::new(pressure.value().min(bank.pressure(lugs.tread).value()));
+            Some(lugs.work(&bank.law, Meters::new(held.max(0.0)), bears))
+        });
+        lugs.tread.value() * each.sum::<f64>() / 4.0
+    }
+
     /// The drag of what lies on the ground: the snow at `at`, its lanes laid along `right` ([`super::snow::drag`]), and
     /// water `depth` deep at `speed` ([`kn_tyre::wet::drag`]).
     pub(super) fn cover(&self, ground: &Ground, (at, right): (DVec3, DVec3), (depth, speed): (Meters, f64)) -> f64 {
@@ -326,8 +352,8 @@ impl GroundTyre {
         let beside = Plane { road: RoadPoint { point: level.0, normal: level.1, ..road } };
         let lip = ledge.is_some_and(|(.., rock)| !rock).then_some((beside, presses));
         let (cap, resist) = if let Some(onto) = &onto {
-            let resist = compaction_ahead(ground, onto, tread, |cell, _| Meters::new(under(cell))).value();
-            (carried(layers(depth), &soft, most), resist)
+            let presses = compaction_ahead(ground, onto, tread, |cell, _| Meters::new(under(cell))).value();
+            (carried(layers(depth), &soft, most), presses + self.dents(ground, onto, (soft.ground, under)))
         } else {
             (f64::INFINITY, 0.0)
         };

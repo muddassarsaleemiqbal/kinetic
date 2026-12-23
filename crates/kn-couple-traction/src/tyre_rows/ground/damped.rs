@@ -214,7 +214,7 @@ fn a_light_truck_tyre_settles_in_sand_at_wongs_sinkage() {
 /// The same light truck's tyre rolled over 15 cm of snow lying on loam presses the snow out from under it and stands
 /// in the loam at the depth where the two layers carry its load: each bears on the arc of the rim that lies in it,
 /// Bekker's rigid wheel (Wong 2008, eq. 2.54) laid over the layers, the loam met from its own top (Wong 2008, §2.4),
-/// within 3 %; and it pays the work of pressing each layer (Bekker 1956; Wong 2008, eq. 2.49), within 5 %. Read
+/// within 3 %; and it pays the work of pressing each layer (Bekker 1956; Wong 2008, eq. 2.49) and of its lugs' dents, within 5 %. Read
 /// through the loam's law from the snow's surface, the ground ahead held C1's pickups back as a wall of loam
 /// (`docs/decisions.md` §518).
 #[test]
@@ -239,7 +239,9 @@ fn a_light_truck_tyre_rolls_through_snow_onto_the_loam_under_it() {
         if carries(z) < load { lo = z } else { hi = z }
     }
     let work = |k: f64, n: f64, z: f64| b * k * libm::pow(z, n + 1.0) / (n + 1.0);
-    let resist = work(k1, top.n, snow) + work(k2, under.n, lo - snow);
+    let bears = under.pressure(Meters::new(b), Meters::new(lo - snow));
+    let dents = b * tyre.lugs().unwrap().work(&under, Meters::new(0.0), bears);
+    let resist = work(k1, top.n, snow) + work(k2, under.n, lo - snow) + dents;
     eprintln!("sank {fourth} m against {lo} m, carrying {carried} N, drag {drag} N against {resist} N");
     assert!((carried - load).abs() < 0.03 * load, "carried {carried} N");
     assert!((fourth - lo).abs() < 0.03 * lo, "sank {fourth} against {lo}");
