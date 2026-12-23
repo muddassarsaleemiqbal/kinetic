@@ -308,7 +308,7 @@ fn made() -> Option<Assembly> {
 }
 
 /// Her hull as it touches the cradle, weighing what it did: her keel, both sides of her bottom, and her topsides.
-fn hull(world: &World, body: BodyId) -> Option<Assembly> {
+pub(super) fn hull(world: &World, body: BodyId) -> Option<Assembly> {
     let (size, own) = (Class::Workboat.size(), world.mass(body)?);
     let long = 6.5;
     let half = 0.5 * size.z / det::cos(DEADRISE);

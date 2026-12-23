@@ -5,6 +5,7 @@
 //! - [`wet`]: the shell clipped at the free surface each step, its hydrostatic pressure integrated exactly over the
 //!   wetted triangles: buoyancy, the righting moment, the displaced volume and its centre, and the wetted area.
 //! - [`drag`]: any shell's form drag and friction in moving water, a drifting hull's cross-flow drag with them.
+//! - [`gland`]: a packed gland round a screw's shaft: its drip, its rubbing, and what nipping it dry does.
 //! - [`planing`]: Savitsky's lift, centre of pressure, trim and resistance of a planing bottom.
 //! - [`propeller`]: a Wageningen B-series screw's thrust and torque, with back cavitation and ventilation.
 //! - [`radiation`]: the hull's wave radiation damping in heave and pitch from its own sections, and its Cummins memory
@@ -25,6 +26,7 @@
 
 pub mod drag;
 pub mod foil;
+pub mod gland;
 pub mod mesh;
 pub mod mooring;
 pub mod planing;

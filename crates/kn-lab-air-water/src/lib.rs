@@ -16,9 +16,12 @@
 //! - **Bench 3, the towing tank** (`3`): a barge's tilt test (`Enter` moves the weight), a hull on the tow line
 //!   (`Enter` the next speed), a planing boat (`Enter` head waves) a boat rocked by another's wake (`Enter` again), and a beach the sea breaks on with crates adrift in
 //!   its surf (`Enter` drops the tide and brings it back), a boat the tide leaves on the sand (`Enter` turns the tide), one hauled out on a
-//!   slip (`Enter` lets her down, hauls her out) and the planing boat on hydrofoils (`Enter` the carriage's next speed).
+//!   slip (`Enter` lets her down, hauls her out), the planing boat on hydrofoils (`Enter` the carriage's next speed), and the same boat on a stern
+//!   drive (`Enter` trims its leg out, too far, then a boulder, then thrown into gear at full revs).
 //! - **Bench 4, propulsion and damage** (`4`): a screw and the rudder in its wash (`Enter` clean, cavitating, drawing
-//!   air, in still water, stopping a ship, held still), a boat on a waterjet (`Enter` its bucket), and two barges holed alike.
+//!   air, in still water, stopping a ship, held still), a boat on a waterjet (`Enter` its bucket), three barges holed alike, two boats at anchor (`Enter` more chain), and one
+//!   cooled by the sea (`Enter` its shaft's gland nipped dry, then backed off, a bag over its strainer, its seacock shut, opened again, its brass fitting broken off), and one coming alongside a quay
+//!   on fenders (`Enter` made fast as a ship goes by, the same on slack lines, coming in too fast).
 //! - **Bench 5, the ford** (`5`): a 4×4 with its stock intake and one with a snorkel, driven into a river; and (`Tab`) three over a frozen
 //!   lake: over thick ice, slowly over thin, and through it at the speed of the wave they raise under it; and two bridges
 //!   in a flood, which digs the ground from under the one with the shallow footing.

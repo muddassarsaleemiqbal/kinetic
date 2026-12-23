@@ -17,6 +17,7 @@ pub mod clutch;
 pub mod converter;
 pub mod differential;
 pub mod gearbox;
+pub mod leg;
 pub mod line;
 pub mod pawl;
 pub mod pto;

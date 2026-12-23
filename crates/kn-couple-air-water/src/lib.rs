@@ -14,12 +14,14 @@
 //!   as added inertia (plan 1.23).
 //! - [`hold`]: the water in a hull's rooms, flooding, swinging and carried as the hull's payload.
 //! - [`sheet`]: ice on a lake that bears vehicles, and breaks into floes under them.
+//! - [`berth`]: a boat alongside: her fenders, her lines and her cleats.
 //! - [`bilge`]: a bilge pump on its boat's battery, its float switch, hose and outlet.
 //! - [`wading`]: an engine's intake on a wading machine, the water it breathes drawn into its cylinders and a locked
 //!   cylinder stopping its crank (plan 1.23).
 //! - [`wiring`]: a wading machine's battery, fuse box and connectors, and the current the water takes from them.
 //! - [`cooling`]: a cooling path's air fed through its stacked radiator cores in the heat network.
 
+pub mod berth;
 pub mod bilge;
 pub mod body;
 pub mod boom;
@@ -39,6 +41,7 @@ pub mod wading;
 pub mod wash;
 pub mod wiring;
 
+pub use berth::{Fender, Held, Line};
 pub use bilge::BilgePump;
 pub use body::{AeroBody, Jet, Medium, Mounted};
 pub use boom::{Cut, LatticeBoom, Member};

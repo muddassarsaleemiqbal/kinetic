@@ -2,8 +2,9 @@
 
 use bevy::prelude::Color;
 use kn_stress::air_water::{
-    Aground, Airstrip, Anchorage, Arrival, Balance, Beach, FloatPlane, Ford, Frozen, HURRY, Helipad, Inclining,
-    JetBoat, Lane, Phase, Rigged, RunUp, Runabout, Running, ScrewStand, Slipway, Tow, Tunnel, Twins, Wakes, Washout,
+    Aground, Airstrip, Alongside, Anchorage, Arrival, Balance, Beach, Berthing, Does, FloatPlane, Ford, Frozen, HURRY,
+    Held, Helipad, Inclining, JetBoat, Lane, Phase, Rigged, RunUp, Runabout, Running, ScrewStand, SeaWater, Slipway,
+    SternDrive, Tow, Trouble, Tunnel, Twins, Wakes, Washout,
 };
 
 use crate::panel::{GREEN, PLAIN, RED};
@@ -24,6 +25,9 @@ pub(crate) fn lines(rig: &Rig, wind: f64) -> Vec<Line> {
         Rig::Beach(rig) => beach(rig),
         Rig::Airstrip(rig) => airstrip(rig),
         Rig::RunUp(rig) => runup(rig),
+        Rig::Drive(rig) => drive(rig),
+        Rig::SeaWater(rig) => seawater(rig),
+        Rig::Alongside(rig) => alongside(rig),
         Rig::Floats(rig) => floats(rig),
         Rig::Aground(rig) => aground(rig),
         Rig::Slipway(rig) => slipway(rig),
@@ -411,6 +415,104 @@ fn runup(rig: &RunUp) -> (String, Vec<Line>) {
     if s.struck > 0 {
         lines.push(judged(format!("{} lengths of blade broken off, the engine cut", s.struck), false));
     }
+    (title, lines)
+}
+
+/// Bench 3's boat on its stern drive.
+fn drive(rig: &SternDrive) -> (String, Vec<Line>) {
+    let does = match rig.does {
+        Does::Tucked => "sets off with its leg tucked in",
+        Does::Trimmed => "with its leg trimmed out",
+        Does::Lifted => "with its leg out too far",
+        Does::Strikes => "meets a boulder",
+        Does::Slams => "stops, revs, and is thrown into gear",
+    };
+    let title = format!("Bench 3, a 3 t boat on a stern drive {does} (Enter: the next)");
+    let Some(d) = rig.driven() else { return (title, Vec::new()) };
+    let [engine, screw] = d.turning.map(|w| w * 9.549_3);
+    let lines = vec![
+        plain(format!(
+            "{:.1} m/s, bow up {:.1} degrees, leg {:+.0} degrees out",
+            d.speed,
+            d.trim.to_degrees(),
+            d.leg.to_degrees()
+        )),
+        plain(format!("engine {engine:.0} rev/min, {:?}, screw {screw:.0}", rig.leg.gear)),
+        judged(
+            format!("thrust {:.1} kN, {:.0} % of it kept near the surface", 1e-3 * d.thrust, 100.0 * d.kept),
+            d.kept > 0.8,
+        ),
+        judged(
+            format!("{:.0} N m through its hub, {:.0} % of its grip left", d.torque, 100.0 * rig.leg.grip),
+            rig.leg.grip > 0.95,
+        ),
+        judged(
+            format!("skeg {}, screw struck {} times", if rig.skeg { "on" } else { "gone" }, rig.struck),
+            rig.skeg && rig.struck == 0,
+        ),
+    ];
+    (title, lines)
+}
+
+/// Bench 4's boat at a quay.
+fn alongside(rig: &Alongside) -> (String, Vec<Line>) {
+    let how = match rig.berthing {
+        Berthing::Gently => "comes alongside as she should",
+        Berthing::Passed => "is made fast as a ship goes by",
+        Berthing::Slack => "is made fast on lines left slack as a ship goes by",
+        Berthing::Fast => "comes alongside too fast",
+    };
+    let title = format!("Bench 4, an 8 t boat {how} (Enter: the next)");
+    let Some(b) = rig.lies() else { return (title, Vec::new()) };
+    let [off, closes] = b.off;
+    let [aft, middle, fore] = b.squeezed.map(|s| 100.0 * s);
+    let mut lines = vec![
+        plain(format!("{off:.2} m off the quay, closing at {closes:.2} m/s")),
+        plain(format!("fenders squeezed {aft:.0}, {middle:.0} and {fore:.0} cm of 20")),
+        judged(format!("her side has struck the quay with {:.0} kN", 1e-3 * b.struck), b.struck <= 0.0),
+    ];
+    if matches!(rig.berthing, Berthing::Passed | Berthing::Slack) {
+        lines.push(plain(format!("surged {:+.2} m along it", b.surged)));
+        for (name, ([pull, most], state)) in ["bow", "stern"].into_iter().zip(b.lines) {
+            let (is, sound) = match state {
+                Held::Whole => (format!("pulls {:.1} kN, {:.1} at most", 1e-3 * pull, 1e-3 * most), true),
+                Held::Parted => ("has parted".to_owned(), false),
+                Held::TornOut => ("has torn its cleat out of her deck".to_owned(), false),
+            };
+            lines.push(judged(format!("{name} line {is}"), sound));
+        }
+    }
+    (title, lines)
+}
+
+/// Bench 4's boat cooled by the sea.
+fn seawater(rig: &SeaWater) -> (String, Vec<Line>) {
+    let trouble = match rig.trouble {
+        Trouble::Sound => "",
+        Trouble::Nipped => ", her shaft's gland nipped up dry",
+        Trouble::Slack => ", her shaft's gland backed off",
+        Trouble::Bagged => ", a bag over her strainer",
+        Trouble::Shut => ", her seacock shut",
+        Trouble::Opened => ", her seacock opened again",
+        Trouble::Parted => ", her brass fitting broken off after a thousand days",
+    };
+    let title = format!("Bench 4, an 8 t boat cooled by the sea{trouble} (Enter: the next)");
+    let Some(c) = rig.cooled() else { return (title, Vec::new()) };
+    let ([block, coolant], (rubber, vanes), [water, out]) = (c.block, c.rubber, c.bilge);
+    let lines = vec![
+        plain(format!("{:.1} m/s, engine {:.0} rev/min", c.speed, c.engine * 9.549_3)),
+        judged(format!("block {block:.0} C, coolant {coolant:.0} C"), block < 110.0),
+        plain(format!("sea water {:.2} kg/s through its exchanger", c.flow)),
+        judged(
+            format!(
+                "her shaft's gland drips {:.0} times a minute, {:.0} C, its shaft scored {:.2} mm",
+                c.gland[0], c.gland[1], c.gland[2]
+            ),
+            (1.0..60.0).contains(&c.gland[0]) && c.gland[1] < 60.0,
+        ),
+        judged(format!("its pump's rubber {rubber:.0} C, {:.0} % of its vanes left", 100.0 * vanes), vanes > 0.99),
+        judged(format!("{:.0} L in her, bilge pump {:.1} L/s", 1e3 * water, 1e3 * out), water < 0.05),
+    ];
     (title, lines)
 }
 

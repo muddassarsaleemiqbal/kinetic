@@ -213,6 +213,7 @@ pub struct Cooling {
     parts: Parts,
     gases: Gases,
     ford: Option<Ford>,
+    sea: Option<(KilogramsPerSecond, Kelvin)>,
     fan: f64,
     /// The air as it leaves the core, K, and how fast it comes at its grille, m/s.
     leaving: f64,
@@ -295,6 +296,7 @@ impl Cooling {
             parts,
             gases: Gases::air(room - spec.fill.clamp(0.0, 0.95) * room),
             ford: None,
+            sea: None,
             fan: 0.0,
             leaving: t,
             drawn: 0.0,
@@ -368,8 +370,25 @@ impl Cooling {
         self.ford = ford;
     }
 
+    /// Its core is an exchanger with sea water on its other side from now on, a boat's (`crate::RawWater`), so much of it at a temperature; or air
+    /// again with none. The core's conductance is then that exchanger's.
+    pub const fn sea(&mut self, water: Option<(KilogramsPerSecond, Kelvin)>) {
+        self.sea = water;
+    }
+
     /// Turns the fan and draws the air, and the water it stands in, through the core.
     fn blow(&mut self, net: &mut Network<f64>, i: &CoolingInputs, turning: f64, dt: f64) {
+        if let Some((flow, temperature)) = self.sea {
+            self.drawn = 0.0;
+            if let Some(core) = net.get_mut(self.parts.radiator) {
+                // As so much air of the same heat capacity, as a ford's water is.
+                core.air_flow = KilogramsPerSecond::new(flow.value() * WATER_HEAT / AIR_HEAT);
+                core.air_in = temperature;
+                core.ua = self.spec.core;
+                self.leaving = core.air_out().value();
+            }
+            return;
+        }
         let (mut duct, fan, clutch) = self.spec.air;
         let (inertia, ratio) = self.spec.fan;
         duct.shutter = 1.0 - self.faults.covered.clamp(0.0, 1.0);

@@ -20,9 +20,9 @@ use super::fleet::{PER_FRAME, STEPS};
 use super::shell::vee;
 
 /// Its length, depth and chine beam, m.
-const SIZE: DVec3 = DVec3::new(8.0, 1.2, 2.2);
+pub(super) const SIZE: DVec3 = DVec3::new(8.0, 1.2, 2.2);
 /// Its deadrise, rad (20°), mass, kg, and centre of mass forward of the transom, m.
-const HULL: (f64, f64, f64) = (0.349_065_85, 3_000.0, 3.0);
+pub(super) const HULL: (f64, f64, f64) = (0.349_065_85, 3_000.0, 3.0);
 /// Its radius of gyration in pitch over its length.
 const GYRATION: f64 = 0.25;
 /// The carriage's speed, m/s, and how hard it holds it, 1/s.
@@ -92,36 +92,20 @@ impl Default for Runabout {
 }
 
 /// Its centre of mass over the keel, m.
-const HEIGHT: f64 = 0.6;
+pub(super) const HEIGHT: f64 = 0.6;
 
 impl Runabout {
     /// The boat at speed on calm water.
     #[must_use]
     pub fn new() -> Self {
         let mut scene = Scene::new(None);
-        let mass = HULL.1;
-        let across = mass * (SIZE.y * SIZE.y + SIZE.z * SIZE.z) / 12.0;
-        let along = mass * (GYRATION * SIZE.x) * (GYRATION * SIZE.x);
-        let properties = MassProperties {
-            mass: Kilograms::new(mass),
-            inertia: [across, along, along].map(KilogramMetersSquared::new),
-            volume: CubicMeters::new(SIZE.x * SIZE.y * SIZE.z),
-        };
         // Placed as Savitsky's equilibrium has it: the transom as deep as the keel's wetted length at the trim makes it.
         let (trim, wetted) = steady(RUN.0).map_or((0.07, 2.0), |e| (e.trim.value(), e.wetted));
         let line = wetted * SIZE.z + 0.5 * dry(trim);
         let turn = DQuat::from_rotation_z(trim);
         let stern = turn * DVec3::new(-HULL.2, -HEIGHT, 0.0);
         let place = Pose::new(DVec3::Y * (-line * det::sin(trim) - stern.y), turn);
-        let fits = DVec3::new(2.0 * HULL.2, 0.6, SIZE.z);
-        let mut desc = BodyDesc::dynamic(Shape::cuboid(fits), Material::ALUMINIUM, place).with_mass(properties);
-        desc.velocity = DVec3::X * RUN.0;
-        let body = scene.world_mut().add_body(&desc).ok();
-        let afloat = CubicMeters::new(mass / SEA);
-        let hull = body.map(|b| {
-            HullBody::estimated(b, vee(SIZE, HULL.0, 16, DVec3::new(HULL.2, HEIGHT, 0.0)), afloat, water_of())
-                .planing(water().viscosity)
-        });
+        let hull = afloat(scene.world_mut(), place, RUN.0);
         let speed = [RUN.0; 2];
         Self {
             scene,
@@ -268,6 +252,25 @@ impl Runabout {
         let Some(pose) = self.world().pose(hull.body) else { return Vec::new() };
         hull.shell.triangles().map(|t| t.map(|v| pose.transform_point(v))).collect()
     }
+}
+
+/// The boat's hull at `place`, running at `speed` m/s; none if the world does not take it.
+pub(super) fn afloat(world: &mut World, place: Pose, speed: f64) -> Option<HullBody> {
+    let mass = HULL.1;
+    let across = mass * (SIZE.y * SIZE.y + SIZE.z * SIZE.z) / 12.0;
+    let along = mass * (GYRATION * SIZE.x) * (GYRATION * SIZE.x);
+    let properties = MassProperties {
+        mass: Kilograms::new(mass),
+        inertia: [across, along, along].map(KilogramMetersSquared::new),
+        volume: CubicMeters::new(SIZE.x * SIZE.y * SIZE.z),
+    };
+    let fits = DVec3::new(2.0 * HULL.2, 0.6, SIZE.z);
+    let mut desc = BodyDesc::dynamic(Shape::cuboid(fits), Material::ALUMINIUM, place).with_mass(properties);
+    desc.velocity = DVec3::X * speed;
+    let body = world.add_body(&desc).ok()?;
+    let shell = vee(SIZE, HULL.0, 16, DVec3::new(HULL.2, HEIGHT, 0.0));
+    let hull = HullBody::estimated(body, shell, CubicMeters::new(mass / SEA), water_of());
+    Some(hull.planing(water().viscosity))
 }
 
 /// Savitsky's equilibrium for the boat at `speed` m/s on calm water.

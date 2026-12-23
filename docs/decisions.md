@@ -28369,3 +28369,67 @@ The same car with the same tonnage behind is safe at any speed it may drive, or 
 and no springs. Darling, Tilley and Gao (2009) measured the same order on a trailer whose load and axle they could move: yaw inertia, the load on the nose and the axle's place matter most, the mass alone little.
 
 **Left.** No stabiliser (friction at the ball) and no electronic braking of the car against the swing, no breakaway cable on this one, and no driver who steers against it. The trucks have no ball: a truck and its semi-trailer is the monster scenes'.
+## 1002. A boat's drive leg (`docs/catalogue/marine.md`, `drive_leg`) (2026-12-23)
+
+**Decision.** `kn_drivetrain::leg` holds what puts a leg in gear and what lets it slip. Its dogs have the time their gap takes to pass to drop in (Bóka et al. 2010): at an idle they go in at the first try, and at speed they go in with a blow of
+`Δ √(k I)` on the hub or are thrown back with their corners chipped, and rounded corners make them jump out under load. A loaded leg does not come out of gear by hand. The screw rides on a rubber bush that lets go at its press fit's torque and
+burns its grip as it slides. The planing boat runs on one (air-water bench 3's ninth station), hung on a hinge that a trim cylinder holds: swung in and out it runs at 4.7° and 5.1° where Savitsky with the leg's push has 4.4° and 5.0°, and a boulder at 12 m/s
+lifts it 45° past its relief valve, takes its skeg and stops the screw on its hub, and leaves the gears whole.
+
+**Rejected.** A trim that sets the boat's own: the push along the leg is what moves the bow, and this boat, heavy for its power, is fastest tucked in.
+
+**Left.** Water past a failed seal in the leg's oil, and a boat's steering by its leg other than on a straight course. The share of a knock that chips a dog is this project's.
+
+## 1003. An engine cooled by the sea, and the fitting it comes in by (`docs/catalogue/marine.md`, `through_hull`) (2026-12-23)
+
+**Decision.** `kn_couple_machines::RawWater` is a rubber impeller behind a seacock and a strainer: it gives what the crank asks until what the way in loses passes the suction its vanes hold. The radiator's place in `Cooling` is taken by an exchanger with
+that water on its other side (`Cooling::sea`). Dry, the rubber heats by its own friction and sheds its vanes in under three minutes. `SkinFitting` is a brass fitting that sea water eats at the 0.56 mm a year the MAIB measured on *Random Harvest*'s, so
+its thread's 1.7 mm bears a hand's lean for two and a half years and then does not. Air-water bench 4's fifth station cools an 8 t boat's engine so: a bag over the strainer warms it, a shut seacock boils it and burns the pump, opening it again does not
+help, and the fitting broken off lets in 2 L/s against her bilge pump.
+
+**Left.** The exhaust that the sea water cools after the exchanger, whose hose burns without it. Fittings of better alloys, and what an anode or a stray current does to one.
+
+## 1004. A boat alongside (`docs/catalogue/marine.md`, `mooring_fitting`) (2026-12-23)
+
+**Decision.** `kn_couple_air_water::berth` has the three things that stand between a boat and a quay. A fender is a tube of air that bends and does not stretch, so squeezed it is a stadium of its own girth, and its air pushes over the flat; a line is nylon, a
+parabola through its maker's 20 % at half its strength; a cleat holds what the deck under it does.
+
+Air-water bench 4's sixth station brings the 8 t workboat of the bench onto a quay by a breeze. At 0.25 m/s her three fenders take her way and she lies quietly; made fast on lines hauled in by hand, she surges as a ship's drawdown runs along the quay and
+they hold; the same lines left slack by a metre and a half let her gather way, and the snatch at their end tears a cleat out of her deck; at 2.2 m/s the fenders go flat and her side strikes the concrete.
+
+**Left.** Chafe where a line leads over the quay's edge, a line's hysteresis and heat under long surging, and a tide that leaves her hanging on lines that are too short. The cleat's hold is an estimate for a thin deck with no pad under it.
+
+## 1010. A trailer's electric brakes (`docs/catalogue/towing.md`, `brake_controller_electric`) (2026-12-23)
+
+**Decision.** `kn_couple_traction::Magnet` is a coil that pulls itself onto the drum's face by the square of its flux and is dragged round with it; what drags it turns the lever of the drum's `Shoes`. A thesis at Delft measured eight times the brake at 5 A as at 1 A, which sets where
+its core is half full (4.2 A). So a wheel that stands still is not braked, and rolls some 3 cm before it is. `Controller` feels the car slow by a weight on a spring, which takes a hill for a stop; `BrakeLead` is the thin wire, whose lost volts cost more than their share of the
+brake, and the trailer's own battery behind a pin that the car pulls out as it leaves.
+
+**Left.** A car that tows a trailer braked so, in the traction lab, once the car with a caravan is on main.
+
+## 1011. Jump leads (`docs/catalogue/tools.md`, `jump_leads`) (2026-12-23)
+
+**Decision.** `kn_couple_machines::Leads` is two copper cables with their clamps between two batteries on one network, which lose volts, warm, and lose their jackets at 160 °C. The machines lab's cold diesel (bench 1, `J`) gets another car's battery on them: at −5 °C with a
+tenth of its charge it turns at 20 rpm by itself, starts on 25 mm² leads, and on 10 mm² ones just does, with half as much again lost on the way. Crossed, a thousand amperes go round through both batteries and burn the leads.
+
+The last clamp sparks where the two batteries stand more than copper's melting voltage apart (Holm's 0.43 V), and what a battery gasses reaches so far as it spreads by itself (`reach`): 8 cm from one on a hard charge, so the last clamp goes to the block.
+
+**Rejected.** That crossed leads always turn the flat car's supply under its earth. By the circuit they do so only where the flat battery's own resistance is more than the donor's and the leads' together, as in deep cold: at −30 °C the alternator's diodes take a thousand amperes and its main fuse goes.
+
+**Left.** The donor's engine running and its alternator with it, and a car's electronics that a wrong voltage kills.
+
+## 1013. What finds a fire (`docs/catalogue/safety.md`, `fire_detection`) (2026-12-23)
+
+**Decision.** `kn_fire::detector` has a heat head and a cable that warm by their response time index, a smoke head that air must first get into and that sees what is thrown aside, an eye that looks for a flicker, and a panel that rings on one and lets the bottles go on two, half
+a minute later. Alpert's ceiling jet says what passes them. The false alarms follow from the same laws: dust throws light aside as soot does, and a fan before a hot manifold chops it as a flame flickers. The damage lab's fire bay (bench 5) is fitted with one of each: lit, its CO₂
+goes in 30 s after the second call and puts the pool out; a truck's dust (`J`) only rings the bell, and `H` holds the bottles back.
+
+**Left.** Smoke that fills a room from its ceiling down and finds a head beyond a wall, gas detectors, and the same panel on a crane's and a generator's engine bay.
+
+## 1014. A shaft's packed gland (`docs/catalogue/marine.md`, `stern_gear`) (2026-12-23)
+
+**Decision.** `kn_hydro::gland::Gland` leaks through the film its packing leaves on the shaft, which its nut closes, and rubs, which the drip carries off. The boat of air-water bench 4's fifth station has one on her starboard shaft: nipped up until it is dry it warms, runs its
+grease and scores the shaft; backed right off it lets in some 25 L an hour. A shaft's whirl over too long a span is `kn_drivetrain::Whirl` already.
+
+**Left.** A cutless bearing that wears and lets the shaft knock, face seals, and the packing's figures, which are estimates set to the trade's few drops a minute.
+

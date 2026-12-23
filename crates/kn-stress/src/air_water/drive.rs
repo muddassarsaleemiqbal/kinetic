@@ -20,6 +20,12 @@ pub struct Drive {
     inertia: f64,
     theta: f64,
     omega: f64,
+    /// The water round its cylinders, K, warm unless its cooling is run, and the heat it gives it, W.
+    pub coolant: f64,
+    /// See `coolant`.
+    pub heat: f64,
+    /// The heat its oil's cooler gives it, W.
+    pub oil: f64,
 }
 
 impl Drive {
@@ -29,7 +35,7 @@ impl Drive {
     pub fn new(spec: EngineSpec, screw: Screw, gear: f64, inertia: f64) -> Option<Self> {
         let omega = spec.governor?.setpoint;
         let engine = Engine::new(spec, 0.0, 101_325.0, 288.15, 363.15).ok()?;
-        Some(Self { engine, screw, gear, inertia, theta: 0.0, omega })
+        Some(Self { engine, screw, gear, inertia, theta: 0.0, omega, coolant: 363.15, heat: 0.0, oil: 0.0 })
     }
 
     /// Its crank's speed, rad/s.
@@ -63,7 +69,9 @@ impl Drive {
         let resists = now.map_or(0.0, |l| l.torque.value() / self.gear);
         let nudge = det::max(1e-3 * self.omega, 1e-3);
         let slope = det::max((at_crank(self.omega + nudge) - resists) / nudge, 0.0);
-        let out = self.engine.step(&Inputs::warm(self.theta, self.omega, dt, 0.0));
+        let inputs = Inputs { t_coolant: self.coolant, ..Inputs::warm(self.theta, self.omega, dt, 0.0) };
+        let out = self.engine.step(&inputs);
+        (self.heat, self.oil) = (out.q_coolant, out.q_oil);
         let turned = (self.inertia * self.omega + dt * (out.torque - resists + slope * self.omega))
             / (self.inertia + dt * (out.damping + slope));
         self.omega = if turned.is_finite() { det::max(turned, 0.0) } else { 0.0 };

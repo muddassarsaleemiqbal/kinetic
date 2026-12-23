@@ -6,12 +6,13 @@ use kn_dust::Cloud;
 use kn_math::DVec3;
 use kn_physics::{BodyId, Pose, World};
 use kn_stress::air_water::{
-    Aground, AirWaterKind, Airstrip, Anchorage, Beach, FORD, FloatPlane, Ford, Frozen, Helipad, Inclining, JetBoat,
-    Lane, Model, RunUp, Runabout, Scene, ScrewStand, Seen, Slipway, Tow, Tunnel, Twins, Wakes, Washout, riverbed,
+    Aground, AirWaterKind, Airstrip, Alongside, Anchorage, Beach, FORD, FloatPlane, Ford, Frozen, Helipad, Inclining,
+    JetBoat, Lane, Model, RunUp, Runabout, Scene, ScrewStand, SeaWater, Seen, Slipway, SternDrive, Tow, Tunnel, Twins,
+    Wakes, Washout, riverbed,
 };
 
 /// How many stations each bench has; the sixth's are the monster scenes.
-pub(crate) const STATIONS: [u8; 6] = [5, 12, 8, 4, 3, 6];
+pub(crate) const STATIONS: [u8; 6] = [5, 12, 9, 6, 3, 6];
 
 /// The bench on show.
 pub(crate) enum Rig {
@@ -21,6 +22,12 @@ pub(crate) enum Rig {
     Helipad(Box<Helipad>),
     /// Bench 2, the aeroplane that lands.
     Airstrip(Box<Airstrip>),
+    /// Bench 3, the boat on its stern drive.
+    Drive(Box<SternDrive>),
+    /// Bench 4, the boat at a quay.
+    Alongside(Box<Alongside>),
+    /// Bench 4, the boat cooled by the sea.
+    SeaWater(Box<SeaWater>),
     /// Bench 2, the aeroplane on floats.
     Floats(Box<FloatPlane>),
     /// Bench 2, the helicopter run up on its legs.
@@ -92,11 +99,14 @@ impl Rig {
             (3, 4) => Self::Beach(Box::default()),
             (3, 5) => Self::Aground(Box::default()),
             (3, 6) => Self::Slipway(Box::default()),
-            (3, _) => Self::Plane(Box::new(Runabout::on_foils())),
+            (3, 7) => Self::Plane(Box::new(Runabout::on_foils())),
+            (3, _) => Self::Drive(Box::default()),
             (4, 0) => Self::Screw(Box::default()),
             (4, 1) => Self::Jet(Box::default()),
             (4, 2) => Self::Barges(Box::default()),
-            (4, _) => Self::Anchorage(Box::default()),
+            (4, 3) => Self::Anchorage(Box::default()),
+            (4, 4) => Self::SeaWater(Box::default()),
+            (4, _) => Self::Alongside(Box::default()),
             (5, 0) => Self::Ford(Box::default()),
             (5, 1) => Self::Frozen(Box::default()),
             (5, _) => Self::Washout(Box::default()),
@@ -111,6 +121,9 @@ impl Rig {
             Self::Helipad(rig) => rig.act(),
             Self::Airstrip(rig) => rig.act(),
             Self::RunUp(rig) => rig.act(),
+            Self::Drive(rig) => rig.act(),
+            Self::SeaWater(rig) => rig.act(),
+            Self::Alongside(rig) => rig.act(),
             Self::Floats(rig) => rig.act(),
             Self::Tilt(rig) => rig.act(),
             Self::Tow(rig) => rig.act(),
@@ -139,6 +152,9 @@ impl Rig {
             Self::Helipad(rig) => rig.frame(),
             Self::Airstrip(rig) => rig.frame(),
             Self::RunUp(rig) => rig.frame(),
+            Self::Drive(rig) => rig.frame(),
+            Self::SeaWater(rig) => rig.frame(),
+            Self::Alongside(rig) => rig.frame(),
             Self::Floats(rig) => rig.frame(),
             Self::Tilt(rig) => rig.frame(),
             Self::Tow(rig) => rig.frame(),
@@ -166,6 +182,9 @@ impl Rig {
             Self::Helipad(rig) => rig.world(),
             Self::Airstrip(rig) => Some(rig.world()),
             Self::RunUp(rig) => Some(rig.world()),
+            Self::Drive(rig) => Some(rig.world()),
+            Self::SeaWater(rig) => Some(rig.world()),
+            Self::Alongside(rig) => Some(rig.world()),
             Self::Floats(rig) => Some(rig.world()),
             Self::Wakes(rig) => Some(rig.world()),
             Self::Beach(rig) => Some(rig.world()),
@@ -206,6 +225,9 @@ impl Rig {
             Self::Frozen(rig) => Seen { wheels: rig.wheels(), ..Seen::default() },
             Self::Airstrip(rig) => rig.seen(),
             Self::RunUp(rig) => rig.seen(),
+            Self::Drive(rig) => rig.seen(),
+            Self::SeaWater(rig) => rig.seen(),
+            Self::Alongside(rig) => rig.seen(),
             Self::Floats(rig) => rig.seen(),
             Self::Scene(rig) => rig.seen(),
             _ => Seen::default(),
@@ -234,6 +256,11 @@ impl Rig {
             Self::Aground(rig) => rig.hull(),
             Self::Slipway(rig) => rig.hull(),
             Self::Floats(rig) => rig.floats(),
+            Self::Drive(rig) => rig.hull(),
+            Self::SeaWater(rig) => rig.hull(),
+            Self::Alongside(rig) => rig.hull(),
+            Self::Jet(rig) => rig.hull(),
+            Self::Anchorage(rig) => rig.hull(),
             _ => Vec::new(),
         }
     }
@@ -245,7 +272,7 @@ impl Rig {
             Self::Wakes(rig) => Some(rig.rise(x, z)),
             Self::Beach(rig) => Some(rig.water(x, z)),
             Self::Aground(rig) => Some(rig.surface(x, z)),
-            Self::Slipway(_) | Self::Floats(_) => Some(0.0),
+            Self::Slipway(_) | Self::Floats(_) | Self::Drive(_) | Self::SeaWater(_) | Self::Alongside(_) => Some(0.0),
             Self::Tilt(_) | Self::Tow(_) | Self::Screw(_) | Self::Jet(_) | Self::Barges(_) | Self::Anchorage(_) => {
                 Some(0.0)
             }
@@ -277,6 +304,11 @@ impl Rig {
         match self {
             Self::Slipway(rig) => rig.boat() == Some(body),
             Self::Floats(rig) => rig.is_float(body),
+            Self::Drive(rig) => rig.boat() == Some(body),
+            Self::SeaWater(rig) => rig.body() == Some(body),
+            Self::Alongside(rig) => rig.body() == Some(body),
+            Self::Jet(rig) => rig.body() == Some(body),
+            Self::Anchorage(rig) => rig.is_boat(body),
             _ => false,
         }
     }
@@ -292,6 +324,8 @@ impl Rig {
             Self::Helipad(rig) => rig.place(),
             Self::Airstrip(rig) => rig.place(),
             Self::Floats(rig) => rig.place(),
+            Self::Drive(rig) => rig.place(),
+            Self::SeaWater(rig) => rig.place(),
             Self::Tow(rig) => rig.place(),
             Self::Plane(rig) => rig.place(),
             Self::Jet(rig) => rig.place(),
@@ -310,7 +344,9 @@ impl Rig {
             Self::RunUp(_) => (DVec3::Y * 1.5, 15.0),
             Self::Tilt(_) => (DVec3::new(0.0, 0.5, 0.0), 11.0),
             Self::Tow(_) => (at, 30.0),
-            Self::Plane(_) => (at, 13.0),
+            Self::Plane(_) | Self::Drive(_) => (at, 13.0),
+            Self::SeaWater(_) => (at, 18.0),
+            Self::Alongside(_) => (DVec3::Z * 4.0, 17.0),
             Self::Wakes(_) => (DVec3::new(0.0, 0.0, 6.0), 34.0),
             Self::Beach(_) => (DVec3::new(-16.0, 0.0, 0.0), 40.0),
             Self::Aground(_) => (DVec3::new(-13.0, -0.4, 0.0), 13.0),
