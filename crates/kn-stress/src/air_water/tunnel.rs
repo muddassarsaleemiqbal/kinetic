@@ -1,10 +1,10 @@
-//! The wind tunnel (`air-water.md` §8.2, bench 1): five models in a steady wind along x, each read by the balance it
+//! The wind tunnel (`air-water.md` §8.2, bench 1): six models in a steady wind along x, each read by the balance it
 //! stands on: a sharp cube, a round pole through its drag crisis, a pickup with its bonnet shut or up, a wing with a
-//! flap over a floor, and a radiator with its fan.
+//! flap over a floor, a radiator with its fan, and a wing on a spar that gives (`flutter.rs`).
 //!
 //! The models stand still in the world to be seen; the balance reads `kn_aero_surface`'s and [`super::cooling`]'s loads
-//! at the wind's speed. A hand does one thing on each stand ([`Tunnel::act`]): lift the bonnet, set the wing clean,
-//! flapped or near the floor, or work the engine harder.
+//! at the wind's speed; the sprung wing alone moves. A hand does one thing on each stand ([`Tunnel::act`]): lift the bonnet, set the wing clean,
+//! flapped or near the floor, work the engine harder, or put lead in the sprung wing's nose.
 
 use kn_aero_surface::{
     Cylinder, Flap, Flow, Occlusion, Panel, Section, Shape as Skin, Strip, Wing, wing::wieselsberger,
@@ -15,6 +15,7 @@ use kn_units::{KilogramsPerCubicMeter, Meters, MetersPerSecond, PascalSeconds, R
 
 use super::cooling::{AMBIENT, Cooling};
 use super::fleet::{PER_FRAME, STEPS};
+use super::flutter::Sprung;
 use super::seen::Sweep;
 use core::f64::consts::TAU;
 
@@ -46,6 +47,8 @@ pub enum Model {
     Wing,
     /// A radiator behind a grille with its fan on a viscous clutch.
     Radiator,
+    /// A foam wing 2 m high on a flat spar, which bends and twists until it flutters.
+    Sprung,
 }
 
 impl Model {
@@ -57,7 +60,8 @@ impl Model {
             Self::Pole => Self::Pickup,
             Self::Pickup => Self::Wing,
             Self::Wing => Self::Radiator,
-            Self::Radiator => Self::Cube,
+            Self::Radiator => Self::Sprung,
+            Self::Sprung => Self::Cube,
         }
     }
 }
@@ -125,6 +129,17 @@ pub enum Balance {
         /// The heat the engine gives, W.
         given: f64,
     },
+    /// The sprung wing.
+    Sprung {
+        /// How far its tip sways, m, over the last second or so.
+        sway: f64,
+        /// How far its tip is twisted, rad; `None` once its spar has broken.
+        twist: Option<f64>,
+        /// The most its spar is loaded, a share of what breaks it.
+        loaded: f64,
+        /// Whether its nose is leaded.
+        leaded: bool,
+    },
 }
 
 /// The wind tunnel.
@@ -140,6 +155,8 @@ pub struct Tunnel {
     taken: f64,
     /// How far the radiator's fan has turned, rad.
     turned: f64,
+    /// The wing that gives, in a world of its own.
+    sprung: Option<Box<Sprung>>,
 }
 
 /// The pickup: its bay's shell (the bonnet its last panel), the engine in it, then the cab and bed behind.
@@ -203,15 +220,15 @@ impl Tunnel {
     #[must_use]
     pub fn new(model: Model, wind: f64) -> Self {
         let world = World::new(Settings::default());
-        let mut out = Self { world, model, wind, acts: 0, cooling: None, taken: 0.0, turned: 0.0 };
+        let mut out = Self { world, model, wind, acts: 0, cooling: None, taken: 0.0, turned: 0.0, sprung: None };
         out.stand();
         out
     }
 
     /// The world, to draw.
     #[must_use]
-    pub const fn world(&self) -> &World {
-        &self.world
+    pub fn world(&self) -> &World {
+        self.sprung.as_deref().map_or(&self.world, |s| &s.world)
     }
 
     /// Sets the model up in a new world, over the tunnel's floor.
@@ -221,6 +238,13 @@ impl Tunnel {
             let _ = world.add_body(&BodyDesc::fixed(shape, material, pose));
         };
         let floor = Shape::cuboid(DVec3::new(14.0, 0.2, 8.0));
+        self.sprung = None;
+        if self.model == Model::Sprung {
+            let desc = BodyDesc::fixed(floor, Material::CONCRETE, Pose::at(DVec3::Y * -0.1));
+            let floor = world.add_body(&desc).ok();
+            self.sprung = floor.and_then(|floor| Sprung::new(world, floor, self.acts % 2 == 1)).map(Box::new);
+            return;
+        }
         fix(floor, Material::CONCRETE, Pose::at(DVec3::new(2.0, -0.1, 0.0)));
         match self.model {
             Model::Cube => fix(Shape::cuboid(DVec3::ONE), Material::STEEL, Pose::at(DVec3::Y * 1.5)),
@@ -260,6 +284,7 @@ impl Tunnel {
                 fix(Shape::cuboid(DVec3::new(0.06, 0.6, 0.6)), Material::ALUMINIUM, Pose::at(DVec3::Y * 1.0));
                 self.cooling = Cooling::new(AMBIENT + 40.0);
             }
+            Model::Sprung => {}
         }
         self.world = world;
     }
@@ -284,16 +309,21 @@ impl Tunnel {
         if self.acts % 2 == 1 { hard } else { cruise }
     }
 
-    /// The stand's one act: the bonnet up or down, the wing clean, flapped or low, the engine harder or easier.
+    /// The stand's one act: the bonnet up or down, the wing clean, flapped or low, the engine harder or easier, the
+    /// sprung wing stood again with lead in its nose or without.
     pub fn act(&mut self) {
         self.acts += 1;
-        if matches!(self.model, Model::Pickup | Model::Wing) {
+        if matches!(self.model, Model::Pickup | Model::Wing | Model::Sprung) {
             self.stand();
         }
     }
 
-    /// One 60 fps frame: the radiator's loop, ten times faster than real time; the other models stand still.
+    /// One 60 fps frame: the radiator's loop, ten times faster than real time, and the sprung wing; the other
+    /// models stand still.
     pub fn frame(&mut self) {
+        if let Some(sprung) = &mut self.sprung {
+            sprung.frame(self.wind, AIR);
+        }
         let (wind, heat) = (self.wind, self.heat());
         let density = KilogramsPerCubicMeter::new(AIR.0);
         if let Some(cooling) = &mut self.cooling
@@ -384,6 +414,15 @@ impl Tunnel {
                 let (coolant, fan) = self.cooling.map_or((AMBIENT, 0.0), |c| (c.coolant, c.fan_speed));
                 Balance::Radiator { coolant: coolant - 273.15, fan, taken: self.taken, given: self.heat() }
             }
+            Model::Sprung => self.sprung.as_ref().map_or(
+                Balance::Sprung { sway: 0.0, twist: None, loaded: 0.0, leaded: false },
+                |s| Balance::Sprung {
+                    sway: s.sway(),
+                    twist: s.tip().map(|(_, twist)| twist),
+                    loaded: s.loaded(),
+                    leaded: self.acts % 2 == 1,
+                },
+            ),
         }
     }
 }

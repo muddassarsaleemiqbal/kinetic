@@ -28915,3 +28915,29 @@ they took another step for it, at a moment nobody could foresee. One who already
 
 **Left.** 8 of 450 still fall: a long step ahead straight after a turn, begun with the body a little too far out. Why standing feet creep at all: the
 contacts let a constant twist through, a little each step.
+
+## 867. A wing that bends and twists, and its flutter (`kn-aero-surface` `lag.rs`, `kn-couple-air-water` `sprung.rs`, `kn-stress` `air_water/flutter.rs`) (2026-12-23)
+
+`docs/catalogue/aero.md` asks a `wing` for "bending and torsion of the structure; flutter checked by the validator". Every wing so far was as stiff as the
+body it is on, so none could diverge, flutter or be shaken off.
+
+**What.** The panels are bodies, each hung on the one before by the spar's stiffness (a bushing joint that carries a member, so it breaks), and
+`SprungWing` lets each strip of the lifting line ride its panel. Three laws decide flutter and are new here: Wagner's lag of the lift behind the angle
+(Jones's two exponentials, NACA 681) of the air at the three-quarter chord; the air a section has to move with it, as added inertia, with the rest of
+Theodorsen's non-circulatory part (NACA 496) put in place of what Kirchhoff's equations make of it; and the forces worked out for the middle of the step.
+
+**Why bodies and joints,** not the wing's modes as inner states: a panel can be struck, iced, carry an engine or an aileron on its hinge, yield and break
+off, with nothing more to write, and eight panels are already within 0.5 % of the continuous wing.
+
+**Against the published case,** Goland's uniform cantilever wing (1945, 1948: 137.2 m/s and 70.7 rad/s): 137.6 m/s and 69.3 rad/s with four substeps, and
+135.0 and 68.4 with one, whose springs are met a whole step late. Without the lag Theodorsen's equations have it flutter at 65 m/s. Its twist under lift is within 0.5 %
+of the closed form (Bisplinghoff, Ashley and Halfman). Flying through still air, where the physics adds a Munk moment that has to be taken back out, it
+flutters within 2.5 % of the same speed.
+
+**Left as it is.** A swing faster than about a radian a step (Goland's second bending, 290 rad/s) gains up to 0.7 of itself a second where it should lose.
+The middle of the step stays all the same: with the motion at the step's start the wing flutters under 130 m/s. A riveted wing's own damping, 1 % of critical, takes four times as much, and
+whoever hangs the panels gives it. The wake between strips stays as the wing was rigged, which is good to a bend of about a fifth of the span. The
+lag is that of two-dimensional flow; a short wing's is shorter (Jones), which puts its flutter a little higher than here.
+
+**To watch:** the air-water lab's bench 1, sixth station: a foam wing on a flat spar. At 40 m/s it hardly stirs, at 45 it swings as far as its stall lets it, at
+50 it breaks off; `Enter` puts lead in its nose, and it stands at 60.

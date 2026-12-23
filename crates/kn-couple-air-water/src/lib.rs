@@ -3,6 +3,7 @@
 //!
 //! - [`body`]: a body's built shape and wings in the air, their wrench applied each step, the symmetric positive part
 //!   of its velocity Jacobian handed to the physics as implicit damping and the rest left explicit.
+//! - [`sprung`]: a wing that bends and twists, its strips on the panels that carry them, and the lag of its lift: flutter.
 //! - [`boom`]: a lattice boom of welded members in the wind, by the crane codes' solidity and shielding.
 //! - [`split`]: that split, a 6 × 6 symmetric eigendecomposition by Jacobi rotations.
 //! - [`rotor`]: a rotor on a body, stepped at its carrier's motion and loading its spinning leaf, and a freewheel
@@ -36,6 +37,7 @@ pub mod pitot;
 pub mod rotor;
 pub mod sheet;
 pub mod split;
+pub mod sprung;
 pub mod swash;
 pub mod wading;
 pub mod wash;
@@ -56,6 +58,7 @@ pub use pitot::Pitot;
 pub use rotor::{Piece, RotorMount, Strike, freewheel};
 pub use sheet::IceSheet;
 pub use split::Split;
+pub use sprung::SprungWing;
 pub use swash::ControlRun;
 pub use wading::{EngineIntake, Lock};
 pub use wash::Wash;

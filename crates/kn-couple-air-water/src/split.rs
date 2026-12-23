@@ -46,6 +46,16 @@ impl Split {
         }
     }
 
+    /// Adds `k` times the outer product of a wrench (force, moment) and a motion (velocity, spin): a force along the one for a rate along the other.
+    pub fn add(&mut self, k: f64, wrench: (DVec3, DVec3), motion: (DVec3, DVec3)) {
+        let six = |(a, b): (DVec3, DVec3)| [a.x, a.y, a.z, b.x, b.y, b.z];
+        for (i, f) in six(wrench).into_iter().enumerate() {
+            for (j, r) in six(motion).into_iter().enumerate() {
+                self.set(i, j, self.at(i, j) + k * f * r);
+            }
+        }
+    }
+
     /// `self · x` for `x = (v, ω)`: the force and the moment.
     #[must_use]
     pub fn apply(&self, v: DVec3, w: DVec3) -> (DVec3, DVec3) {

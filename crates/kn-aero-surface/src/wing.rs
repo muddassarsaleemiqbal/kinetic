@@ -79,25 +79,33 @@ pub struct WingLoads {
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Wing {
     strips: Vec<Strip>,
-    frames: Vec<Frame>,
+    frames: Vec<Axes>,
     /// `u_ij`: the velocity at strip i's control point per unit circulation on strip j, row-major.
     influence: Vec<DVec3>,
     circulation: Vec<f64>,
     forces: Vec<DVec3>,
+    /// Each strip's own pitching moment, N·m, at the last solve.
+    #[serde(default)]
+    moments: Vec<DVec3>,
     /// Each strip's angle of attack and dynamic pressure at the last solve.
     flow: Vec<(f64, f64)>,
     /// What the ground leaves of the wing's induced velocity: 1 in free air, `1 − σ` in ground effect.
     ground: f64,
 }
 
-/// A strip's control point and section axes.
+/// A strip's control point and section axes, in the wing's.
 #[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
-struct Frame {
-    point: DVec3,
-    span: DVec3,
-    chord: DVec3,
-    normal: DVec3,
-    length: f64,
+pub struct Axes {
+    /// Its control point, on the quarter-chord line.
+    pub point: DVec3,
+    /// Along the span, back along the chord and to the lift's side, unit vectors.
+    pub span: DVec3,
+    /// Back along the chord.
+    pub chord: DVec3,
+    /// To the lift's side.
+    pub normal: DVec3,
+    /// The strip's length, m.
+    pub length: f64,
 }
 
 impl Wing {
@@ -105,7 +113,7 @@ impl Wing {
     #[must_use]
     pub fn new(strips: Vec<Strip>, downstream: DVec3) -> Self {
         let d = downstream.normalize_or_zero();
-        let frames: Vec<Frame> = strips.iter().map(|s| Frame::new(s, d)).collect();
+        let frames: Vec<Axes> = strips.iter().map(|s| Axes::new(s, d)).collect();
         let mut influence = Vec::with_capacity(strips.len() * strips.len());
         for f in &frames {
             for s in &strips {
@@ -119,8 +127,42 @@ impl Wing {
             influence,
             circulation: vec![0.0; n],
             forces: vec![DVec3::ZERO; n],
+            moments: vec![DVec3::ZERO; n],
             flow: vec![(0.0, 0.0); n],
             ground: 1.0,
+        }
+    }
+
+    /// The same strips, each in two-dimensional air of its own: no wake reaches another strip or its own. Strip theory, for a wing between walls or one
+    /// many times as long as its chord.
+    #[must_use]
+    pub fn by_strips(strips: Vec<Strip>, downstream: DVec3) -> Self {
+        let mut wing = Self::new(strips, downstream);
+        wing.influence.fill(DVec3::ZERO);
+        wing
+    }
+
+    /// Parts the wing at strip `at`: it keeps the strips before it and the rest are given back, each part in its own wake alone.
+    #[must_use]
+    pub fn split_off(&mut self, at: usize) -> Self {
+        let n = self.strips.len();
+        let at = at.min(n);
+        let block = |from: usize, to: usize| -> Vec<DVec3> {
+            (from..to)
+                .flat_map(|i| self.influence.get(i * n + from..i * n + to).unwrap_or(&[]).iter().copied())
+                .collect()
+        };
+        let (kept, parted) = (block(0, at), block(at, n));
+        self.influence = kept;
+        Self {
+            strips: self.strips.split_off(at),
+            frames: self.frames.split_off(at),
+            influence: parted,
+            circulation: self.circulation.split_off(at),
+            forces: self.forces.split_off(at),
+            moments: self.moments.split_off(at),
+            flow: self.flow.split_off(at),
+            ground: self.ground,
         }
     }
 
@@ -166,6 +208,18 @@ impl Wing {
     #[must_use]
     pub fn strip_forces(&self) -> &[DVec3] {
         &self.forces
+    }
+
+    /// Strip `i`'s own moment at the last solve, N·m, about its control point, in the wing's axes.
+    #[must_use]
+    pub fn strip_moment(&self, i: usize) -> DVec3 {
+        self.moments.get(i).copied().unwrap_or(DVec3::ZERO)
+    }
+
+    /// Strip `i`'s control point and axes, in the wing's.
+    #[must_use]
+    pub fn axes(&self, i: usize) -> Option<Axes> {
+        self.frames.get(i).copied()
     }
 
     /// Sets strip `i`'s flap deflection (trailing edge down positive), as its hinge joint reads it; nothing if it has
@@ -354,6 +408,9 @@ impl Wing {
             if let Some(f) = self.forces.get_mut(i) {
                 *f = force_moment.0;
             }
+            if let Some(m) = self.moments.get_mut(i) {
+                *m = force_moment.1;
+            }
             if let Some(f) = self.flow.get_mut(i) {
                 *f = force_moment.2;
             }
@@ -397,7 +454,7 @@ impl Strip {
     }
 }
 
-impl Frame {
+impl Axes {
     /// A strip's control point and axes for a wake trailing along `d`.
     fn new(s: &Strip, d: DVec3) -> Self {
         let line = s.end - s.start;

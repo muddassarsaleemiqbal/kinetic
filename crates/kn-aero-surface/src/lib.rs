@@ -3,6 +3,7 @@
 //!
 //! - [`section`]: an airfoil section's lift, drag and moment at any angle, attached flow to 360° (Viterna–Corrigan).
 //! - [`wing`]: a lifting surface as spanwise strips solved by the nonlinear lifting line each step.
+//! - [`lag`]: how long a section's lift takes to follow its angle (Wagner), which flutter turns on.
 //! - [`flap`]: a hinged flap's lift and moment increments and its hinge moment, by thin-airfoil theory.
 //! - [`ice`]: leading-edge ice, how fast it grows and what it does to the section.
 //! - [`panel`]: a built shape's skin panels, rods and square bars, loaded by pressure, base suction, skin friction and
@@ -18,6 +19,7 @@
 
 pub mod flap;
 pub mod ice;
+pub mod lag;
 pub mod occlusion;
 pub mod panel;
 pub mod section;
@@ -26,8 +28,9 @@ pub mod wing;
 
 pub use flap::{Flap, Tab};
 pub use ice::{Ice, Icing, LeadingEdge};
+pub use lag::Lag;
 pub use occlusion::Occlusion;
 pub use panel::{Cylinder, Flow, Lattice, Panel, Prism, Shape, Wrench};
 pub use section::{Coefficients, Section};
 pub use underbody::{Floor, Over};
-pub use wing::{Strip, Wing, WingLoads};
+pub use wing::{Axes, Strip, Wing, WingLoads};

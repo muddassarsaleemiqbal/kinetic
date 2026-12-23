@@ -104,6 +104,21 @@ fn tunnel(rig: &Tunnel, wind: f64) -> (String, Vec<Line>) {
                 plain(format!("engine gives {:.0} kW, air takes {:.1} kW", given / 1e3, taken / 1e3)),
             ],
         ),
+        Balance::Sprung { sway, twist, loaded, leaded } => (
+            "a 2 m wing on a flat spar that gives (Enter: lead in its nose, or none)",
+            vec![
+                plain(if leaded { "lead in its nose" } else { "its weight behind its spar" }.to_owned()),
+                plain(format!("its tip sways {:.0} mm", 1e3 * sway)),
+                twist.map_or_else(
+                    || judged("its spar has broken (R stands it again)".to_owned(), false),
+                    |twist| {
+                        let says =
+                            format!("twisted {:.1} degrees, its spar at {:.0} %", twist.to_degrees(), 100.0 * loaded);
+                        judged(says, loaded < 0.5)
+                    },
+                ),
+            ],
+        ),
     };
     (format!("Bench 1, wind tunnel at {wind:.0} m/s: {what}"), lines)
 }

@@ -24,6 +24,7 @@ mod crew;
 mod drive;
 mod fleet;
 mod floatplane;
+mod flutter;
 mod ford;
 mod frozen;
 mod heli;

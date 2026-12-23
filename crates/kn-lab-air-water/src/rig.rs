@@ -12,7 +12,7 @@ use kn_stress::air_water::{
 };
 
 /// How many stations each bench has; the sixth's are the monster scenes.
-pub(crate) const STATIONS: [u8; 6] = [5, 12, 9, 6, 3, 6];
+pub(crate) const STATIONS: [u8; 6] = [6, 12, 9, 6, 3, 6];
 
 /// The bench on show.
 pub(crate) enum Rig {
@@ -71,7 +71,8 @@ const fn model(station: u8) -> Model {
         1 => Model::Pole,
         2 => Model::Pickup,
         3 => Model::Wing,
-        _ => Model::Radiator,
+        4 => Model::Radiator,
+        _ => Model::Sprung,
     }
 }
 
