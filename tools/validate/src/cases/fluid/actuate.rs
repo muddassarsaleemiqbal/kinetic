@@ -369,3 +369,48 @@ end PNE06;
 "
     )
 }
+
+/// The same five readings from the published formulas alone: Magnus as Alduchov and Eskridge fitted it, its
+/// inverse for a dew point, and the mixing ratio of a vapour pressure against the air it is in.
+pub(super) fn condensate_model() -> String {
+    "\
+model PNE05 \"What squeezed air drops\"
+  parameter Real a = 17.625;
+  parameter Real b = 243.04;
+  parameter Real e0 = 610.94 \"Pa at 0 °C\";
+  parameter Real atm = 101325.0;
+  parameter Real hot = 25.0 \"the air drawn in, °C\";
+  parameter Real cool = 20.0 \"the receiver, °C\";
+  parameter Real damp = 0.70 \"its relative humidity\";
+  parameter Real line = 8.0e5 \"the line, Pa absolute\";
+  parameter Real drawn = 0.25 / 60.0 \"free air, m3/s\";
+  parameter Real rair = 287.05;
+  parameter Real ratio = 0.621945 \"water over dry air, by molar mass\";
+  Real es_hot \"saturation at 25 °C, Pa\";
+  Real es_cool \"saturation at 20 °C, Pa\";
+  Real vapour \"what it carries in, Pa\";
+  Real dry \"the dry air's own pressure, Pa\";
+  Real mdot \"dry air, kg/s\";
+  Real squeezed \"the vapour once the air is in the line, Pa\";
+  Real dew_point;
+  Real pressure_dew_point;
+  Real brought \"g/kg\";
+  Real left \"g/kg\";
+  Real condensate \"g/h\";
+equation
+  es_hot = e0 * exp(a * hot / (b + hot));
+  es_cool = e0 * exp(a * cool / (b + cool));
+  vapour = damp * es_hot;
+  dry = atm - vapour;
+  mdot = dry * drawn / (rair * (hot + 273.15));
+  squeezed = vapour * line / atm;
+  dew_point = b * log(vapour / e0) / (a - log(vapour / e0));
+  pressure_dew_point = b * log(squeezed / e0) / (a - log(squeezed / e0));
+  brought = 1000.0 * ratio * vapour / dry;
+  left = 1000.0 * ratio * es_cool / (line - es_cool);
+  condensate = 3600.0 * mdot * (brought - left);
+  annotation(experiment(StopTime = 1.0));
+end PNE05;
+"
+    .to_owned()
+}

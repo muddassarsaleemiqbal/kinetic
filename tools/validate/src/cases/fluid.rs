@@ -103,7 +103,7 @@ pub(super) const CASES: &[Case] = &[
         source: "Alduchov & Eskridge, J. Appl. Meteor. 35(4), 1996; ASHRAE Fundamentals, ch. 1; ISO 8573-1",
         tier: Tier::Ci,
         run: actuate::condensate,
-        outside: &[],
+        outside: &[Outside::Modelica("PNE05", actuate::condensate_model)],
     },
     Case {
         id: "PNE-06",

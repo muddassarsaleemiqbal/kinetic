@@ -24,7 +24,7 @@ pub(super) const CASES: &[Case] = &[
         source: "Incropera & DeWitt, sections 3.1.2 and 5.1",
         tier: Tier::Ci,
         run: wall,
-        outside: &[],
+        outside: &[Outside::Modelica("THM02", wall_model)],
     },
     Case {
         id: "THM-03",
@@ -112,6 +112,31 @@ fn wall() -> Run {
         near("ten_minutes", ten, 68.52, 5e-3, "°C"),
         near("twenty_minutes", twenty, 49.43, 5e-3, "°C"),
     ])
+}
+
+/// The same wall and the same block, solved and integrated on their own.
+fn wall_model() -> String {
+    "\
+model THM02 \"A composite wall, and a block cooling in still air\"
+  parameter Real h_in = 25.0 \"inside film, W/K\";
+  parameter Real steel = 50.0 / 0.01 \"10 mm of steel, W/K\";
+  parameter Real wool_k = 0.04 / 0.05 \"50 mm of wool, W/K\";
+  parameter Real h_out = 10.0 \"outside film, W/K\";
+  parameter Real hot = 100.0;
+  parameter Real cold = 20.0;
+  parameter Real heat = 1800.0 \"the block, J/K\";
+  parameter Real ua = 1.5 \"what it loses, W/K\";
+  Real wall \"through the wool, W\";
+  Real twenty_minutes(start = 100.0, fixed = true) \"the block, °C\";
+  Real ten_minutes(start = 100.0, fixed = true) \"the block at ten minutes, °C\";
+equation
+  wall = (hot - cold) / (1.0 / h_in + 1.0 / steel + 1.0 / wool_k + 1.0 / h_out);
+  der(twenty_minutes) = -ua * (twenty_minutes - cold) / heat;
+  der(ten_minutes) = if time < 600.0 then -ua * (ten_minutes - cold) / heat else 0.0;
+  annotation(experiment(StopTime = 1200.0));
+end THM02;
+"
+    .to_owned()
 }
 
 /// 10 m of 6 mm² copper (28.735 mΩ at 20 °C) losing 2 W/K to 20 °C air and holding 600 J/K, at 50 A: it settles

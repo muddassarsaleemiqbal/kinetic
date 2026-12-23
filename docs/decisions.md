@@ -28977,3 +28977,22 @@ it, at all nine points, and the case cannot tell them apart. The engines are not
 
 **So.** The number stays at Heywood's −0.55, the uncertainty is half a point of efficiency rather than the 12 % of
 wall heat it looks like, and anyone who reads SAE 670931 should still write the answer into §1046.
+
+## 1050. Two more cases read against an outside solver (`tools/validate`; plan 1.04)
+
+**What.** THM-02 and PNE-05 had no outside model, so they were checked only against arithmetic written beside them
+in the same file. Both now have one, and SciPy agrees on all eight readings.
+
+- **THM-02**, a composite wall and a block cooling in still air. The wall is a chain of conductances, which the
+  model solves as resistances in series; the block is a first-order cooling, which the model integrates on its own
+  with an adaptive step where ours takes 1,200 steps of a second. 57.55 W through the wool, 68.52 °C at ten minutes
+  and 49.43 °C at twenty, all within a part in a thousand.
+- **PNE-05**, the water squeezed air drops. The model carries Magnus as Alduchov and Eskridge fitted it, its
+  inverse for a dew point, and the mixing ratio of a vapour pressure against the air it is in, and nothing else:
+  19.15 °C dew point, 57.1 °C once the air is at 8 bar, 13.89 g/kg brought in, 1.82 g/kg left, 210 g of water an
+  hour.
+
+**Why not the others.** HYD-01, HYD-03, HYD-05 and HYD-07 are left without a model. The first three are a line of
+arithmetic that is already written out beside the case; the fourth is a load-sensing pump with two compensators,
+where a model would have to copy our own design decisions rather than a published law, and would agree with us for
+the wrong reason.
