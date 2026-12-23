@@ -27637,3 +27637,13 @@ The catalogue asks for a boom that is "a flexible member in the solver, so its t
 - **The tip** folds on a hinge that a cam holds with 150 N·m, and that much swings it out again.
 - **Shown** in the traction lab, bench 4, after the plough: the ruts and the bank are boards at the height the tyres' own ground has.
 - **Not taken:** the hydraulic fold and lift, active levelling by ultrasonic sensors, the sections' valves, the pump's drive, and the boom's own air drag.
+
+## 940. A roller without scrapers packs with wet clay to its frame, and is dragged (`farm.md`, `packer_roller`) (2026-12-23)
+
+The catalogue's packer "clogs in wet clay", and ours (§893) rolled over everything.
+
+- **The same mud as a tyre's.** The clay that sticks to steel harder than to itself, from 65 to 85 % full of water (`kn_terrain_soil::sticks`), fills the gaps between the teeth as it does a tread's between its lugs (`kn_tyre::soft::Mud`): all but `e^(-turns/4)` of them. At a harrow's speed nothing is thrown out.
+- **At 95 % it reaches the frame** and holds the roller. That is 12 turns, some 21 m. The roller then stands still and is dragged over the clay by its load times `tan φ`, soil on soil. The harrow goes on at its depth, on a roller that smears where it should firm.
+- **Scrapers** keep it clean, and are on unless they are taken off. Terrain bench 4's harrow has them off, and 20 m of clay at 75 % across its lane.
+- **Left out:** the clay's weight on the roller and its place in the soil's account, as for a tyre's lugs; a full roller here would carry a few hundred kilograms.
+- **Estimates:** teeth of 60 mm, the 95 %, and the torque that holds it.

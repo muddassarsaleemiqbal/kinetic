@@ -10,8 +10,12 @@ use super::super::tillage;
 use super::*;
 
 fn field(works: Works) -> (World, Terrain, Harrow) {
+    on(works, (SoilKind::Loam, 0))
+}
+
+fn on(works: Works, (kind, moisture): (SoilKind, u8)) -> (World, Terrain, Harrow) {
     let mut world = World::new(Settings::default());
-    let mut terrain = Terrain::new(MacroMap::flat(0, Strata::new(&[(SoilKind::Loam, 50_000)])));
+    let mut terrain = Terrain::new(MacroMap::flat(0, Strata::new(&[(kind, 50_000)])).with_moisture(moisture));
     tillage::press_grounds(&mut terrain, &[([0.0, 16.0], [0.0, 5.0])], 100e3);
     let harrow = Harrow::new(&mut world, 1, works, (2.5, 5.0, 13.0)).unwrap();
     (world, terrain, harrow)
@@ -72,4 +76,30 @@ fn a_stone_makes_its_clutch_slip() {
     run(&mut world, &mut terrain, &mut h, 0.5);
     let r = h.reading();
     assert!(!r.slips && (r.rotors.0 / Works::default().rotors - 1.0).abs() < 0.02);
+}
+
+/// In clay with three quarters of its pores full a roller with no scrapers packs its teeth, all but `e^(-turns / 4)` of them, as a tractor's tyre does its lugs: 95 % in
+/// 12 turns, 21 m. Two turns behind that, it stands still in its frame and is dragged over the clay with its load times `tan φ`. One with scrapers rolls on clean.
+#[test]
+fn a_roller_without_scrapers_clogs_in_wet_clay() {
+    let mut ends = [true, false].map(|scraped| {
+        let works = Works { scraped, speed: 3.0, ..Works::default() };
+        let (mut world, mut terrain, mut h) = on(works, (SoilKind::Clay, 191));
+        h.ends = 100.0;
+        // The first ten turns by hand.
+        let turns = core::f64::consts::TAU * 10.0;
+        if !scraped {
+            h.mud.turn((Meters::new(TEETH), Meters::new(ROLLER.1)), Some((SoilKind::Clay, 0.75)), (1.0, turns));
+        }
+        let before = h.mud.packed();
+        run(&mut world, &mut terrain, &mut h, 5.0);
+        println!("{before:.3} {:?}\n{}", h.reading(), h.describe());
+        (h.angle(&world, h.axle).1.abs() * ROLLER.1, h.reading(), before)
+    });
+    let [(rolls, clean, _), (drags, clogged, before)] = &mut ends;
+    assert!((*before - (1.0 - libm::exp(-2.5))).abs() < 1e-9);
+    assert!((*rolls / clean.along.1 - 1.0).abs() < 0.03 && clean.clay == (0.0, 0.0));
+    assert!(*drags < 0.02 && clogged.clay.0 > FULL);
+    let grips = libm::tan(SoilKind::Clay.params().friction.value());
+    assert!((clogged.clay.1 / (grips * clogged.roller) - 1.0).abs() < 0.1);
 }

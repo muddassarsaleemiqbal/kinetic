@@ -5,6 +5,9 @@
 //! roller turns by the ground's grip on it; and each rotor is a holder and its two knives on a bearing of its own, geared to the next, the first turned by the
 //! PTO through a slip clutch. A stone between two tines stops them, and the clutch slips until it is out.
 //!
+//! The roller's teeth pack with sticky clay as a tyre's lugs do ([`Mud`], §940). Its scrapers keep it clean; with them off it packs to its frame, stops
+//! turning and drags, and the ground behind it is smeared, not firmed.
+//!
 //! The masses are a 3 m harrow's with its roller (Balsari and others, 2021: 1,323 kg, 550 mm); the clutch's setting and the gears' ratio are **estimates** of its class.
 
 use kn_couple_terrain::{Shoe, Throw, Tine};
@@ -16,7 +19,8 @@ use kn_physics::{
 use kn_terrain::Commit;
 use kn_terrain_soil::Ledger;
 use kn_terrain_tool::Rotors;
-use kn_terrain_world::World as Ground;
+use kn_terrain_world::{CellPos, World as Ground};
+use kn_tyre::soft::Mud;
 use kn_units::{Meters, Radians, RadiansPerSecond};
 
 use super::Machine;
@@ -46,6 +50,10 @@ const JAMMED: f64 = 1.0e6;
 /// The soil's grip on the roller's steel, and the pull that holds a drive to its speed, N.
 const GRIPS: f64 = 0.4;
 const PULLS: f64 = 6.0e4;
+/// The roller's teeth, m; how full they are when the clay reaches the frame and holds the roller, and what it holds with, N·m.
+const TEETH: f64 = 0.06;
+const FULL: f64 = 0.95;
+const HELD: f64 = 3.0e4;
 /// How fast the drives come up, 1/s.
 const COMES: f64 = 1.0;
 
@@ -58,12 +66,14 @@ pub struct Works {
     pub rotors: f64,
     /// The tractor's speed, m/s.
     pub speed: f64,
+    /// Whether the scrapers behind its roller are on.
+    pub scraped: bool,
 }
 
 impl Default for Works {
-    /// 10 cm deep at 285 rpm and 6 km/h.
+    /// 10 cm deep at 285 rpm and 6 km/h, its scrapers on.
     fn default() -> Self {
-        Self { depth: 0.10, rotors: 285.0 * core::f64::consts::TAU / 60.0, speed: 6.0 / 3.6 }
+        Self { depth: 0.10, rotors: 285.0 * core::f64::consts::TAU / 60.0, speed: 6.0 / 3.6, scraped: true }
     }
 }
 
@@ -82,6 +92,8 @@ pub struct HarrowReading {
     pub roller: f64,
     /// Whether its clutch slips.
     pub slips: bool,
+    /// How full of clay its roller's teeth are, 0 to 1, and what the roller drags with, N.
+    pub clay: (f64, f64),
 }
 
 /// Twelve rotors under the trough at `middle`, each on a bearing of its own and geared to turn against the one before it; the first one's bearing. A quarter turn apart, each
@@ -132,10 +144,11 @@ pub struct Harrow {
     /// The first rotor's bearing; the others go with it by their gears.
     shaft: JointId,
     axle: JointId,
-    /// The tractor's drive, the PTO's clutch, the soil on the rotors and the roller's grip.
-    rows: [ExternalRowId; 4],
+    /// The tractor's drive, the PTO's clutch, the soil on the rotors, the roller's grip, the clay that holds it, and the ground it then drags over.
+    rows: [ExternalRowId; 6],
     tine: Tine,
     shoe: Shoe,
+    mud: Mud,
     from: f64,
     ends: f64,
     goes: f64,
@@ -187,8 +200,16 @@ impl Harrow {
         let still = ExternalKind::Bounded { cap: 0.0, slope: 0.0, rate: 0.0 };
         let turning = |joint| RowSide::Joint { joint, j: DVec3::X };
         let ahead = RowSide::Body { body: tractor, force: DVec3::X, point: at.position, moment: DVec3::ZERO };
-        let mut row = |side| world.add_external_row(&[side], still).ok();
-        let rows = [row(ahead)?, row(turning(shaft))?, row(turning(shaft))?, row(turning(axle))?];
+        let over = RowSide::Body {
+            body: roller,
+            force: DVec3::X,
+            point: middle + on_arms - DVec3::Y * r,
+            moment: DVec3::ZERO,
+        };
+        let rows = [ahead, turning(shaft), turning(shaft), turning(axle), turning(axle), over]
+            .map(|side| world.add_external_row(&[side], still).ok());
+        let [Some(drive), Some(clutch), Some(soil), Some(grip), Some(clay), Some(drag)] = rows else { return None };
+        let rows = [drive, clutch, soil, grip, clay, drag];
         Some(Self {
             works,
             tractor,
@@ -199,6 +220,7 @@ impl Harrow {
             rows,
             tine: tine.that_stirs(Rotors::THREE_METRES),
             shoe,
+            mud: Mud::default(),
             from,
             ends,
             goes: 0.0,
@@ -219,6 +241,22 @@ impl Harrow {
     #[must_use]
     pub const fn reading(&self) -> HarrowReading {
         self.reading
+    }
+
+    /// Packs the roller's teeth with the clay it rolls on over the coming step; the ground's grip on it, `tan φ`, once that holds it.
+    fn packs(&mut self, world: &World, ground: &Ground) -> Option<f64> {
+        if self.works.scraped {
+            self.mud = Mud::default();
+            return None;
+        }
+        let at = world.pose(self.roller)?.position;
+        let cell = CellPos::under(Meters::new(at.x), Meters::new(at.z));
+        let kind = ground.kind_at(cell, ground.solid_units(cell))?;
+        let (_, spin) = self.angle(world, self.axle);
+        let on = Some((kind, f64::from(ground.moisture(cell)) / 255.0));
+        let size = (Meters::new(TEETH), Meters::new(ROLLER.1));
+        self.mud.turn(size, on, (spin, world.settings().step.value()));
+        (self.mud.packed() > FULL).then(|| libm::tan(kind.params().friction.value()))
     }
 
     fn angle(&self, world: &World, joint: JointId) -> (f64, f64) {
@@ -247,12 +285,15 @@ impl Machine for Harrow {
         let soil = if self.jam { JAMMED } else { self.tine.stirred().torque.value() + LOSS };
         let load = self.shoe.force(world).map_or(0.0, |f| f.value());
         let rolls = world.velocity(self.trough).map_or(0.0, |(v, _)| -v.x / ROLLER.1);
+        let drags = self.packs(world, ground);
         let bounded = |cap: f64, rate: f64| ExternalKind::Bounded { cap, slope: 0.0, rate };
         let kinds = [
             bounded(PULLS, self.goes),
             bounded(SLIPS, self.turns),
             bounded(soil, 0.0),
-            bounded(GRIPS * load.max(0.0) * ROLLER.1, rolls),
+            bounded(if drags.is_some() { 0.0 } else { GRIPS * load.max(0.0) * ROLLER.1 }, rolls),
+            bounded(if drags.is_some() { HELD } else { 0.0 }, 0.0),
+            bounded(drags.unwrap_or(0.0) * load.max(0.0), 0.0),
         ];
         for (row, kind) in self.rows.into_iter().zip(kinds) {
             world.set_external_row(row, kind);
@@ -276,6 +317,7 @@ impl Machine for Harrow {
             draft: self.tine.draft(world).value(),
             roller: self.shoe.force(world).map_or(0.0, |f| f.value()),
             slips: omega < 0.9 * self.turns && torque.abs() > 0.99 * SLIPS,
+            clay: (self.mud.packed(), world.external_row_force(self.rows[5]).unwrap_or(0.0).abs()),
         };
     }
 
@@ -290,8 +332,13 @@ impl Machine for Harrow {
     fn describe(&self) -> String {
         let r = &self.reading;
         let clutch = if r.slips { ", its clutch slipping on a stone" } else { "" };
+        let clay = match r.clay {
+            (full, drag) if full > FULL => format!(", CLOGGED with clay and dragging with {:.1} kN", 1e-3 * drag),
+            (full, _) if full > 0.01 => format!(", its teeth {:.0} % full of clay", 100.0 * full),
+            _ => String::new(),
+        };
         format!(
-            "power harrow: {:.1} cm deep, rotors {:.0} rpm at {:.1} kW, {:.1} kN on its roller{clutch}",
+            "power harrow: {:.1} cm deep, rotors {:.0} rpm at {:.1} kW, {:.1} kN on its roller{clay}{clutch}",
             100.0 * r.depth,
             r.rotors.0 * 60.0 / core::f64::consts::TAU,
             1e-3 * r.rotors.2,
@@ -311,6 +358,7 @@ impl Machine for Harrow {
     fn hash(&self, h: &mut Hasher) {
         h.f64(self.goes);
         h.f64(self.turns);
+        h.f64(self.mud.packed());
     }
 }
 
