@@ -3,6 +3,9 @@
 //! dynamometer that stands on the floor. The block leans by the torque it gives the dynamometer, shudders on its mounts
 //! as it is cranked and as it stops, and at speed passes the floor what its mounts let through of its shaking.
 //!
+//! Its mounts can have hardened with age and one of them torn ([`Mounts`]; `kn_wear::RubberMount`): the block then hangs on three and stands on the
+//! fourth's snubber.
+//!
 //! Each step: the engine reads the crank's angle and speed in the block; its torque, with the starter's while that
 //! turns it, drives the hinge, so the block takes the opposite; its pistons' unbalanced forces and couples push the
 //! block ([`EngineBlock::shake`]); and the dynamometer's torque holds the crank from outside.
@@ -18,8 +21,10 @@ use kn_physics::{
     Pose, Settings, Shape, World,
 };
 use kn_units::{
-    KilogramMetersSquared, Kilograms, Meters, NewtonMeterSecondsPerRadian, NewtonMeters, NewtonsPerMeter, Seconds,
+    CubicMeters, Kelvin, KilogramMetersSquared, Kilograms, Meters, NewtonMeterSecondsPerRadian, NewtonMeters,
+    NewtonsPerMeter, Seconds,
 };
+use kn_wear::RubberMount;
 
 use super::specs::four_five;
 
@@ -40,6 +45,9 @@ const LOSS: f64 = 0.15;
 const SHEAR: f64 = 0.4;
 /// Their snubbers: the travel, m, and how many times the mount's stiffness.
 const SNUB: (f64, f64) = (8e-3, 20.0);
+/// A mount's rubber, m³, and its thickness, m; how warm it stands in an engine's room, °C, and what a year works it, h (estimates).
+const RUBBER: (f64, f64) = (1.5e-4, 0.04);
+const ROOM: (f64, f64) = (70.0, 600.0);
 /// The starter at the crank: its stall torque, N·m a cylinder, and its free speed, rad/s; it lets go at 400 rpm.
 const STARTER: (f64, f64) = (180.0, 32.0);
 const RELEASE: f64 = 400.0 * PI / 30.0;
@@ -108,6 +116,15 @@ impl Build {
     }
 }
 
+/// What state its mounts are in.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Mounts {
+    /// How many years they have been in.
+    pub years: f64,
+    /// Whether the first of them, at the front on the right, has torn.
+    pub torn: bool,
+}
+
 /// What the bench shows.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct MountedReading {
@@ -168,6 +185,7 @@ impl Span {
 pub struct MountedEngine {
     build: Build,
     heave: f64,
+    mounts: Mounts,
     world: World,
     engine: Engine,
     block: EngineBlock,
@@ -207,6 +225,12 @@ impl MountedEngine {
     /// `build` on mounts that heave it at `heave` Hz, warm and at rest. `None` if a part cannot be built.
     #[must_use]
     pub fn new(build: Build, heave: f64) -> Option<Self> {
+        Self::on(build, heave, Mounts::default())
+    }
+
+    /// The same on mounts in the state `state`.
+    #[must_use]
+    pub fn on(build: Build, heave: f64, state: Mounts) -> Option<Self> {
         let spec = build.spec()?;
         let n = f64::from(build.cylinders());
         let (each, [breadth, height], ends) = BLOCK;
@@ -225,7 +249,15 @@ impl MountedEngine {
         let mounts: Vec<Mount> = [(1.0, z), (1.0, -z), (-1.0, z), (-1.0, -z)]
             .map(|(end, z)| {
                 let at = DVec3::new(end * 0.4 * length, y + 1.0, z);
-                Mount::rubber(at, NewtonsPerMeter::new(k), NewtonsPerMeter::new(SHEAR * k), LOSS, omega)
+                let mut rubber =
+                    RubberMount::new(NewtonsPerMeter::new(k), CubicMeters::new(RUBBER.0), Meters::new(RUBBER.1));
+                let hours = Seconds::new(state.years * ROOM.1 * 3600.0);
+                rubber.heat(hours, Kelvin::from_celsius(ROOM.0).unwrap_or(Kelvin::STANDARD_AMBIENT));
+                if state.torn && end > 0.0 && z > 0.0 {
+                    rubber.tear();
+                }
+                let now = rubber.stiffness();
+                Mount::rubber(at, now, now * SHEAR, LOSS, omega)
                     .with_snubber(Meters::new(SNUB.0), NewtonsPerMeter::new(SNUB.1 * k))
             })
             .to_vec();
@@ -238,6 +270,7 @@ impl MountedEngine {
         Some(Self {
             build,
             heave,
+            mounts: state,
             engine: Engine::new(spec, 0.3, 101_325.0, 293.15, 363.15).ok()?,
             world,
             block: EngineBlock { body, crank: Pose::at(at) },
@@ -266,7 +299,13 @@ impl MountedEngine {
         self.heave
     }
 
-    /// The mounts' stiffness in roll about their own centre, level with them, N·m/rad.
+    /// The state its mounts are in.
+    #[must_use]
+    pub const fn mounts(&self) -> Mounts {
+        self.mounts
+    }
+
+    /// The mounts' stiffness in roll, new, about their own centre, level with them, N·m/rad.
     #[must_use]
     pub const fn roll_stiffness(&self) -> f64 {
         self.stiffness

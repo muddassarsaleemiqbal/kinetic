@@ -77,3 +77,22 @@ fn every_build_idles_on_its_mounts() {
         assert!((r.rpm / IDLE - 1.0).abs() < 0.1 && r.snubbed == 0, "{}: {r:?}", build.name());
     }
 }
+
+/// On mounts twelve years old, 1.8 times as stiff, it passes the floor more than half as much again at 2 200 rpm. With one torn it leans a quarter of a degree onto that corner's
+/// snubber, which it beats at every shake: that lets sixteen times as much through.
+#[test]
+fn old_and_torn_mounts_let_its_shaking_out() {
+    let at = |years: f64, torn: bool| {
+        let mut e = MountedEngine::on(Build::FourBare, 9.0, Mounts { years, torn }).unwrap();
+        e.run(0.5);
+        e.key();
+        e.run(6.0);
+        e.throttle(true);
+        e.run(6.0);
+        println!("{years} years, torn {torn}: {:.3?}, {:.1} mm down", e.reading(), -1e3 * e.pose().position.y);
+        e.reading()
+    };
+    let (new, old, torn) = (at(0.0, false), at(12.0, false), at(0.0, true));
+    assert!(old.passed > 1.5 * new.passed && old.snubbed == 0);
+    assert!(torn.passed > 10.0 * new.passed && torn.mean_roll.abs() > 3e-3 && new.mean_roll.abs() < 1e-4);
+}

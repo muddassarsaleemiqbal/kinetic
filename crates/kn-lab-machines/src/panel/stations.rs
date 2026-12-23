@@ -40,9 +40,15 @@ pub(super) fn mounted_lines(m: &MountedEngine) -> Vec<(String, Tone)> {
     } else {
         ("stopped", Tone::Plain)
     };
+    let state = m.mounts();
+    let old = if state.years > 0.0 { format!(", {:.0} years old", state.years) } else { String::new() };
+    let torn = if state.torn { ", ONE TORN" } else { "" };
     let stops = if r.snubbed > 0 { format!("; {} stops met", r.snubbed) } else { String::new() };
     vec![
-        (format!("bench 1, {} on mounts of {:.0} Hz", m.build().name(), m.heave()), Tone::Plain),
+        (
+            format!("bench 1, {} on mounts of {:.0} Hz{old}{torn}", m.build().name(), m.heave()),
+            if state.torn { Tone::Bad } else { Tone::Plain },
+        ),
         (format!("{word}: {:.0} rpm, {:.0} N·m on the dyno", r.rpm, r.load), tone),
         (
             format!(

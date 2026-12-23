@@ -163,6 +163,10 @@ inspection, service-insert, and save ledger via read/write trait adapters:
      no longer holds the pull (§693).
      A pin rubs by its load, `μ ½ D F_r`, three times as hard dry as greased (`World::set_joint_bearing`, §812).
 
+3. **Rubber mounts and bushes (`mount_isolator`, `bushing_elastomer`):** **Built** for mounts (`docs/decisions.md` §1025):
+   `kn_wear::RubberMount` hardens on the elastomer clock of §2.5, its stiffness by Gent's modulus of its hardness, and tears by a crack that grows
+   `B T²` a cycle over a least tearing energy.
+
 ### 2.5 Seals, gaskets and hose ageing (real leaks in `kn-net-fluid`)
 
 Every elastomer seal (`O-ring`, shaft lip seal, cylinder rod/piston seal, door `seal_profile`, head gasket) and

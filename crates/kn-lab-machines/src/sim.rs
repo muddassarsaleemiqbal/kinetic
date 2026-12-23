@@ -14,7 +14,7 @@ use kn_stress::machines::cold::{ColdSettings, ColdStart, Help};
 use kn_stress::machines::crank::CrankRig;
 use kn_stress::machines::farm::{Farm, Sharing};
 use kn_stress::machines::hoist::Hoist;
-use kn_stress::machines::mounted::{Build, MountedEngine};
+use kn_stress::machines::mounted::{Build, MountedEngine, Mounts};
 use kn_stress::machines::mower::Mower;
 
 use kn_stress::machines::elevator::Elevator;
@@ -207,6 +207,8 @@ pub(crate) struct Lab {
     /// into `stations::HEAVES`.
     pub(crate) engine_station: usize,
     pub(crate) mounted: Build,
+    /// The state of its mounts.
+    pub(crate) rubbers: Mounts,
     pub(crate) mounts: usize,
     /// The trouble picked for bench 1's third station, and whether that runs faster than time.
     pub(crate) trouble: Trouble,
@@ -274,6 +276,7 @@ impl Lab {
             engine_station: 0,
             power_station: 0,
             mounted: Build::FourBare,
+            rubbers: Mounts::default(),
             mounts: 1,
             trouble: Trouble::Belt,
             hurried: false,
@@ -312,7 +315,7 @@ impl Lab {
     /// Builds the bench afresh from its settings.
     pub(crate) fn build(&mut self) {
         self.rig = match self.bench {
-            1 if self.engine_station == 1 => stations::build_mounted(self.mounted, self.mounts),
+            1 if self.engine_station == 1 => stations::build_mounted(self.mounted, self.mounts, self.rubbers),
             1 if self.engine_station == 2 => TroubledEngine::new().map(|e| Rig::Troubled(Box::new(e))),
             1 if self.engine_station == 3 => Mower::new().map(|m| Rig::Mower(Box::new(m))),
             1 => ColdStart::new(self.cold).map(|c| Rig::Cold(Box::new(c))),

@@ -12,7 +12,7 @@ use kn_stress::machines::crank::{CHARGERS, CrankRig, Lid, Load, RATES};
 use kn_stress::machines::elevator::Elevator;
 use kn_stress::machines::farm::Sharing;
 use kn_stress::machines::hoist::Hoist;
-use kn_stress::machines::mounted::{Build, MountedEngine};
+use kn_stress::machines::mounted::{Build, MountedEngine, Mounts};
 use kn_stress::machines::offroad::{Case, Ground, Offroad};
 use kn_stress::machines::pto::{Limiter, PtoRig};
 use kn_stress::machines::scooter::Scooter;
@@ -50,6 +50,8 @@ pub(crate) const HELD: f64 = 100.0;
 const BRAKE: f64 = 50.0;
 /// The grass's step before the mower, a share of the thickest.
 const GRASS: f64 = 0.25;
+/// How old its mounts can be, years.
+const OLD: f64 = 12.0;
 /// The mounted engine's most, N·m.
 const HELD_MOST: f64 = 400.0;
 /// What the hoist is given to lift, kg: its rating.
@@ -74,8 +76,8 @@ const DEMAND_STEP: i8 = 2;
 const BRAKING_MOST: u8 = 8;
 
 /// Bench 1's engine on its mounts, at rest.
-pub(crate) fn build_mounted(build: Build, mounts: usize) -> Option<Rig> {
-    MountedEngine::new(build, HEAVES.get(mounts).copied()?).map(|m| Rig::Mounted(Box::new(m)))
+pub(crate) fn build_mounted(build: Build, mounts: usize, state: Mounts) -> Option<Rig> {
+    MountedEngine::on(build, HEAVES.get(mounts).copied()?, state).map(|m| Rig::Mounted(Box::new(m)))
 }
 
 /// Bench 3's station `k`, its starts with the motor `model`.
@@ -417,6 +419,14 @@ impl Lab {
                 let was = self.mounts;
                 self.mounts = if act == Act::Warmer { (was + 1).min(HEAVES.len() - 1) } else { was.saturating_sub(1) };
                 was != self.mounts
+            }
+            (Act::Nail, Rig::Mounted(_)) => {
+                self.rubbers.years = if self.rubbers.years > 0.0 { 0.0 } else { OLD };
+                true
+            }
+            (Act::Weaken, Rig::Mounted(_)) => {
+                self.rubbers.torn = !self.rubbers.torn;
+                true
             }
             (Act::ShiftUp | Act::ShiftDown, Rig::Mounted(_)) => {
                 let n = Build::ALL.len();

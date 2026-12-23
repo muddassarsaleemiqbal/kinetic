@@ -425,7 +425,9 @@ pub(crate) fn lines(lab: &Lab) -> Vec<(String, Tone)> {
         Rig::Mower(_) => {
             "Tab station  Enter cord or let go  - = grass  J mat or wipe the screen  F shroud  U hose it down  K old or new plug  T faster"
         }
-        Rig::Mounted(_) => "Tab station  Enter key  T throttle  - = load  [ ] mounts  Up Down engine",
+        Rig::Mounted(_) => {
+            "Tab station  Enter key  T throttle  - = load  [ ] mounts  N old mounts  K tear one  Up Down engine"
+        }
         Rig::Standby(_) => {
             "Tab station  Enter the mains out or back  - = what runs into the pit  U the panel off the UPS  K the set's tank dry"
         }

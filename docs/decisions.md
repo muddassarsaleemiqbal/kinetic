@@ -28686,3 +28686,15 @@ of its own to keep the panel's builder short. The last line, which carries the k
 
 **What it leaves.** It does not read the lines for sense, only for shape, and it presses each key once in a fixed
 order rather than wandering as a player does. A wandering check belongs with the fuzzer.
+
+## 1025. Rubber mounts harden, crack and tear (Dec 23, 2026)
+
+`joints.md`, `mount_isolator`: "rubber fatigue tears it, and the engine drops onto its snubber"; `bushing_elastomer`: "ageing hardens and cracks it".
+
+- **`kn_wear::RubberMount`** ages on the hoses' Arrhenius clock, natural rubber's 10 000 h at 70 °C, and stands 20 degrees harder by its end: 2.4 times as stiff by
+  Gent's modulus. A crack grows from a natural flaw by Gent, Lindley and Thomas' `B T²`, and not at all under a least tearing energy: a mount
+  worked inside its snubbers never tears new, and does once age has taken most of that energy.
+- **In the lab**, bench 1's engine on its mounts: N puts in mounts twelve years old, which pass the floor 1.8 times as much, K tears one, and the
+  engine beats on its snubber with sixteen times as much.
+- **The bench is built again for each**: a joint's mounts are not changed under a body that hangs on them, so none tears as you watch. The hours
+  of a year, the hardening and the flaw are estimates of the size published.

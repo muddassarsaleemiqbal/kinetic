@@ -12,6 +12,7 @@
 //! - [`filter`]: liquid and air filters loading with dirt until they restrict or bypass.
 //! - [`seal`]: a cylinder's seals wearing through their squeeze until oil passes them.
 //! - [`silt`]: fines packing round a spool that stands still, until it sticks.
+//! - [`mount`]: rubber mounts hardening with age, cracking as they work, and tearing.
 //! - [`contact`]: switching contacts eroding by Holm's arc law and welding on inrush.
 //! - [`clutch`]: dry clutches wearing from slip energy, their bite point moving.
 //! - [`lot`]: how the parts of a lot spread about their rated lives, each by its own number.
@@ -31,6 +32,7 @@ pub mod filter;
 pub mod hose;
 pub mod insulation;
 pub mod lot;
+pub mod mount;
 pub mod oil;
 pub mod seal;
 pub mod silt;
@@ -48,6 +50,7 @@ pub use filter::{Filter, Pass};
 pub use hose::{Elastomer, Hose};
 pub use insulation::Insulation;
 pub use lot::Lot;
+pub use mount::RubberMount;
 pub use oil::Oil;
 pub use seal::Seal;
 pub use silt::Silt;
