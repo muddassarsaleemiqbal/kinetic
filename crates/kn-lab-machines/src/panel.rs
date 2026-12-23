@@ -312,6 +312,7 @@ fn bench_lines(lab: &Lab) -> Vec<(String, Tone)> {
         Rig::Motor(m) => stations::motor_lines(m),
         Rig::Workshop(w) => stations::workshop_lines(w),
         Rig::Saw(s) => stations::saw_lines(s),
+        Rig::Main(m) => stations::main_lines(m),
         Rig::Hoist(h) => hoist::lines(h),
         Rig::Axle(a) => stations::axle_lines(a),
         Rig::Tractor(t) => tractor_lines(t, lab.dyno_load),

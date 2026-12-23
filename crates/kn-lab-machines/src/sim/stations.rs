@@ -25,6 +25,7 @@ use kn_stress::machines::starter::{Method, Model, MotorStart};
 use kn_stress::machines::trouble::Trouble;
 use kn_stress::machines::truck::TruckRig;
 use kn_stress::machines::wagon::Pair;
+use kn_stress::machines::water::WaterMain;
 use kn_stress::machines::workshop::Workshop;
 
 use kn_units::Seconds;
@@ -65,8 +66,9 @@ const OLD: f64 = 12.0;
 const HELD_MOST: f64 = 400.0;
 /// What the hoist is given to lift, kg: its rating.
 const HOISTED: f64 = 2_500.0;
-/// Bench 3's stations: the four starts, the workshop's single-phase motor, the e-axle, the hoist, then the chainsaw.
-pub(crate) const MOTOR_STATIONS: usize = Method::ALL.len() + 4;
+/// Bench 3's stations: the four starts, the workshop's single-phase motor, the e-axle, the hoist, the chainsaw,
+/// then the water main.
+pub(crate) const MOTOR_STATIONS: usize = Method::ALL.len() + 5;
 /// Bench 2's stations: the pair of sets, the site with standby power.
 const POWER_STATIONS: usize = 5;
 /// Bench 4's stations: the powershift dyno, the split-μ axle, the PTO, the truck.
@@ -95,7 +97,8 @@ pub(crate) fn build_motor(station: usize, demand: i8, model: Model) -> Option<Ri
         Some(m) => MotorStart::new(*m, model).map(|m| Rig::Motor(Box::new(m))),
         None if station == Method::ALL.len() => Some(Rig::Workshop(Box::new(Workshop::new()))),
         None if station == Method::ALL.len() + 2 => Hoist::new(HOISTED).map(|h| Rig::Hoist(Box::new(h))),
-        None if station > Method::ALL.len() + 2 => Chainsaw::new().map(|c| Rig::Saw(Box::new(c))),
+        None if station == Method::ALL.len() + 3 => Chainsaw::new().map(|c| Rig::Saw(Box::new(c))),
+        None if station > Method::ALL.len() + 3 => WaterMain::new().map(|m| Rig::Main(Box::new(m))),
         None => Axle::new().map(|mut a| {
             a.set_demand(f64::from(demand) / 10.0);
             Rig::Axle(Box::new(a))
@@ -153,7 +156,10 @@ impl Lab {
     /// Does what a key asks on benches 1, 3, 4 and 5; returns whether the bench must be built again.
     pub(crate) fn act_station(&mut self, act: Act) -> bool {
         match (act, &mut self.rig) {
-            (Act::NextStation, Rig::Motor(_) | Rig::Workshop(_) | Rig::Axle(_) | Rig::Hoist(_) | Rig::Saw(_)) => {
+            (
+                Act::NextStation,
+                Rig::Motor(_) | Rig::Workshop(_) | Rig::Axle(_) | Rig::Hoist(_) | Rig::Saw(_) | Rig::Main(_),
+            ) => {
                 self.motor_station = (self.motor_station + 1) % MOTOR_STATIONS;
                 true
             }
@@ -237,6 +243,10 @@ impl Lab {
             }
             (_, Rig::Saw(s)) => {
                 act_saw(act, s);
+                false
+            }
+            (_, Rig::Main(m)) => {
+                act_main(act, m);
                 false
             }
             (_, Rig::Workshop(w)) => {
@@ -682,6 +692,17 @@ pub(crate) fn step_station(rig: &mut Rig, warp: f64) -> bool {
             Rig::Axle(a) => a.step(),
             Rig::Workshop(w) => w.step(),
             Rig::Saw(s) => s.step(),
+            // Its reaches set its own step, far shorter than a frame's, so it takes as many as the frame holds.
+            Rig::Main(m) => {
+                let mut left = 1.0 / 60.0;
+                for _ in 0..64u8 {
+                    m.step();
+                    left -= m.dt();
+                    if left <= 0.0 {
+                        break;
+                    }
+                }
+            }
             Rig::Hoist(h) => h.step(),
             Rig::Cells(c) => c.step(dt),
             Rig::Crank(r) => r.step(dt),
@@ -723,6 +744,17 @@ fn act_workshop(act: Act, w: &mut Workshop) {
         Act::Colder | Act::Warmer => w.push(act == Act::Warmer),
         Act::Fill => w.plug(),
         Act::Reset => w.reset_drum(),
+        _ => {}
+    }
+}
+
+/// Does what a key asks of the water main.
+fn act_main(act: Act, main: &mut WaterMain) {
+    match act {
+        Act::Start => main.slam(),
+        Act::Jam => main.ease(),
+        Act::Weaken => main.air_vessel(),
+        Act::Unplug => main.again(),
         _ => {}
     }
 }

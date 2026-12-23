@@ -30139,3 +30139,13 @@ The weather lab's two slopes went on standing once the storm's had come down. No
 - **It goes too.** Twenty minutes of 5 mm/h rain puts 6 % water in its layer and it lets go, inside the 13 hours Conway and Raymond's slopes went in, and lies 1.5 m deep over the far half of the road.
 - **The storm's slope stays bare** once it has gone: laying the weather's snow again leaves alone a slope whose snow has already run.
 - **The panel** gives the hours of rain and the water in the layer, and the bench is over when both slopes lie.
+
+## 1094. Water hammer in a main, and the bench that shows it (`docs/catalogue/fluids.md`, `tube`, `valve_line`) (2026-12-23)
+
+**Context.** Shutting a valve on moving water is one of the commonest ways a line bursts, and the game had nothing for it: its fluid networks are quasi-steady, so a valve could be slammed on a full main and nothing happened.
+
+**Decision.** `kn_net::fluid::Surge` solves one line by the method of characteristics on sixteen reaches, at the step the reaches set, with a reservoir at the head and a valve at the foot. The wave speed is the textbook's `a = sqrt(K/ρ) / sqrt(1 + K D / (E e))`, which gives 1,355 m/s in a 100 mm steel main of 6 mm wall, so the wave is there and back in 0.30 s over 200 m. Slammed on 2 m/s that main takes Joukowsky's `ρ a v`, 27 bar over its running pressure, which bursts a PN 16 main; eased shut over ten times the wave's own time it takes under a third of that; where the head would fall below the water's vapour pressure the column parts, and an air vessel at the valve, its gas taken as perfect at `pV^1.2`, halves the surge. The machines lab's bench 3 has it as its ninth station (keys Enter slam, J ease, K the air vessel, U start again), drawn as the tank on its stand, the main, the valve with its lever, a gauge and the vessel.
+
+**Rejected.** A rigid column with a lumped stiffness: it gives Michaud's slow-closing rise but not the wave, so it cannot show why a long main is no worse than a short one when the valve is slammed, nor the parting of the column.
+
+**Left.** Pump trip and reverse flow through a check valve, surge towers, several pipes meeting, and the main's own movement in its trench.

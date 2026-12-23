@@ -87,7 +87,7 @@ fn bench_ones_engine_stands_on_its_mounts() {
 #[test]
 fn bench_threes_hoist_lifts_and_trips() {
     let mut lab = on(3);
-    for _ in 1..MOTOR_STATIONS - 1 {
+    for _ in 1..MOTOR_STATIONS - 2 {
         assert!(lab.act(Act::NextStation));
         lab.build();
     }
@@ -119,13 +119,14 @@ fn bench_three_starts_the_motor_four_ways_then_drives_the_axle() {
             Rig::Axle(_) => names.push("e-axle"),
             Rig::Hoist(_) => names.push("hoist"),
             Rig::Saw(_) => names.push("chainsaw"),
+            Rig::Main(_) => names.push("water main"),
             _ => panic!("bench 3 holds a motor or the axle"),
         }
         assert!(lab.act(Act::NextStation));
         lab.build();
     }
-    assert_eq!(names.len(), 8);
-    assert_eq!(names.last(), Some(&"chainsaw"));
+    assert_eq!(names.len(), 9);
+    assert_eq!(names.last(), Some(&"water main"));
     assert!(matches!(lab.rig, Rig::Motor(_)), "round to the first start");
     // Started direct on line, the motor is up in well under a second (120 frames, 2 s).
     assert!(!lab.act(Act::Start));
@@ -838,11 +839,11 @@ fn the_gas_turbine_says_how_it_starts_and_surges() {
 #[test]
 fn bench_threes_chainsaw_cuts_and_its_brake_stops_the_chain() {
     let mut lab = on(3);
-    for _ in 1..MOTOR_STATIONS {
+    for _ in 1..MOTOR_STATIONS - 1 {
         assert!(lab.act(Act::NextStation));
         lab.build();
     }
-    let Rig::Saw(_) = &lab.rig else { panic!("the last station is the saw") };
+    let Rig::Saw(_) = &lab.rig else { panic!("the saw comes before the water main") };
     let run = |lab: &mut Lab, frames: usize| (0..frames).for_each(|_| lab.frame());
     run(&mut lab, 120);
     let Rig::Saw(s) = &lab.rig else { unreachable!() };
@@ -858,4 +859,27 @@ fn bench_threes_chainsaw_cuts_and_its_brake_stops_the_chain() {
     run(&mut lab, 60);
     let Rig::Saw(s) = &lab.rig else { unreachable!() };
     assert!(s.reading().braked && s.reading().chain < 0.1, "{:?}", s.reading());
+}
+
+/// Bench 3's water main: slammed shut it bursts, and the air vessel saves it.
+#[test]
+fn bench_threes_water_main_bursts_when_its_valve_is_slammed() {
+    let mut lab = on(3);
+    for _ in 1..MOTOR_STATIONS {
+        assert!(lab.act(Act::NextStation));
+        lab.build();
+    }
+    let Rig::Main(_) = &lab.rig else { panic!("the last station is the water main") };
+    let run = |lab: &mut Lab, frames: usize| (0..frames).for_each(|_| lab.frame());
+    run(&mut lab, 30);
+    lab.act(Act::Start);
+    run(&mut lab, 180);
+    assert!(text(&lab).contains("BURST"), "{}", text(&lab));
+    // With the air vessel on the line it holds.
+    lab.act(Act::Weaken);
+    run(&mut lab, 30);
+    lab.act(Act::Start);
+    run(&mut lab, 180);
+    let Rig::Main(m) = &lab.rig else { unreachable!() };
+    assert!(m.reading().vessel && !m.reading().line.burst, "{:?}", m.reading());
 }

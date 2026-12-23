@@ -93,7 +93,7 @@ pub(crate) fn dials(lab: &Lab) -> Vec<Dial> {
             }
             out.push(Dial { rpm: 0.0, tone: if r.arc.0 { Tone::Bad } else { Tone::Plain } });
         }
-        Rig::Motor(_) | Rig::Workshop(_) | Rig::Axle(_) | Rig::Hoist(_) | Rig::Saw(_) => {
+        Rig::Motor(_) | Rig::Workshop(_) | Rig::Axle(_) | Rig::Hoist(_) | Rig::Saw(_) | Rig::Main(_) => {
             motor_dials(&lab.rig, &mut out);
         }
         Rig::Cells(c) => {
@@ -165,6 +165,12 @@ fn motor_dials(rig: &Rig, out: &mut Vec<Dial>) {
             let chain = r.chain * 30.0 / (core::f64::consts::PI * 0.010_6);
             out.push(Dial { rpm: chain, tone: if r.braked { Tone::Bad } else { Tone::Good } });
             out.push(Dial { rpm: r.engine.0, tone: if r.clutch.2 > 250.0 { Tone::Bad } else { Tone::Good } });
+        }
+        Rig::Main(m) => {
+            // The water's own speed, as a dial: the main runs at 2 m/s and the needle falls to nothing as it shuts.
+            let r = m.reading();
+            let tone = if r.line.burst { Tone::Bad } else { Tone::Good };
+            out.push(Dial { rpm: 600.0 * r.line.speed, tone });
         }
         Rig::Hoist(h) => {
             let r = h.reading();

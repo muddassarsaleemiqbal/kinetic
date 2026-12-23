@@ -82,6 +82,7 @@ pub mod truck;
 pub mod turbine;
 pub mod unit;
 pub mod wagon;
+pub mod water;
 pub mod whip;
 pub mod workshop;
 pub mod worksite;

@@ -38,6 +38,7 @@ use kn_stress::machines::trouble::{Trouble, TroubledEngine};
 use kn_stress::machines::truck::TruckRig;
 use kn_stress::machines::turbine::TestStand;
 use kn_stress::machines::wagon::Pair;
+use kn_stress::machines::water::WaterMain;
 use kn_stress::machines::workshop::Workshop;
 use kn_stress::machines::yard::Yard;
 
@@ -198,6 +199,8 @@ pub(crate) enum Rig {
     Mowing(Box<Mowing>),
     /// Bench 3's chainsaw.
     Saw(Box<Chainsaw>),
+    /// Bench 3's water main.
+    Main(Box<WaterMain>),
     /// Bench 4's cab on a winter night.
     Night(Box<NightCab>),
     /// Bench 4's power steering.

@@ -13,6 +13,7 @@ use kn_stress::machines::split::{self, MU, SPUN, SplitAxle};
 use kn_stress::machines::starter::{Insulation, MotorStart, Run};
 use kn_stress::machines::trouble::{StackReading, Trouble, TroubledEngine};
 use kn_stress::machines::wagon::Pair;
+use kn_stress::machines::water::WaterMain;
 use kn_stress::machines::workshop::{Switch, Workshop};
 
 use crate::palette::Tone;
@@ -398,6 +399,57 @@ pub(super) fn saw_lines(saw: &Chainsaw) -> Vec<(String, Tone)> {
         (
             format!("the bar is {:.0} degrees up, going {:.0} a second", r.kick.0, r.kick.1),
             if r.kick.0 > 20.0 { Tone::Bad } else { Tone::Plain },
+        ),
+    ]
+}
+
+/// Bench 3's water main.
+pub(super) fn main_lines(main: &WaterMain) -> Vec<(String, Tone)> {
+    let r = main.reading();
+    let (word, tone) = if r.line.burst {
+        ("BURST", Tone::Bad)
+    } else if r.line.parted {
+        ("the column has parted", Tone::Bad)
+    } else if r.line.open > 0.99 {
+        ("running, its valve open", Tone::Plain)
+    } else if r.line.open > 0.0 {
+        ("its valve shutting", Tone::Busy)
+    } else {
+        ("its valve shut", Tone::Good)
+    };
+    let shut = match r.shut {
+        None => "its valve has not been touched".to_owned(),
+        Some(over) if over <= 0.0 => "it was slammed shut".to_owned(),
+        Some(over) => format!("it was eased shut over {over:.0} s"),
+    };
+    vec![
+        (format!("bench 3, a 100 mm water main, 200 m from the tank: {word}"), tone),
+        (
+            format!(
+                "{:.2} m/s, {:.1} bar at the valve; it ran at {:.1}",
+                r.line.speed,
+                1e-5 * r.line.pressure,
+                1e-5 * r.running
+            ),
+            Tone::Plain,
+        ),
+        (
+            format!(
+                "it has stood {:.1} bar at most and {:.1} at least, of {:.0} it is rated for",
+                1e-5 * r.line.highest,
+                1e-5 * r.line.lowest,
+                1e-5 * r.rating
+            ),
+            if r.line.burst { Tone::Bad } else { Tone::Plain },
+        ),
+        (shut, Tone::Plain),
+        (
+            if r.vessel {
+                format!("an air vessel on the line, its gas down to {:.0} L", 1e3 * r.line.vessel)
+            } else {
+                "no air vessel on the line".to_owned()
+            },
+            if r.vessel { Tone::Good } else { Tone::Plain },
         ),
     ]
 }
