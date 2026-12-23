@@ -4,8 +4,8 @@ use kn_terrain_soil::SoilKind;
 use kn_units::{Meters, MetersPerSecond, Seconds};
 
 use crate::cave::GRAVITY;
-use crate::coord::{CellPos, UNIT};
-use crate::relax::loose_units;
+use crate::coord::{CELL, CellPos, UNIT};
+use crate::relax::{floor_u64, loose_units};
 use crate::world::World;
 
 /// A parcel's number: parcels advance and land in this order.
@@ -76,12 +76,49 @@ pub fn advance_parcels(world: &mut World, dt: Seconds) -> usize {
     world.parcels = flying;
     let count = landed.len();
     for (cell, kind, ticks) in landed {
-        world.deposit_wide(cell, kind, u64::from(ticks));
+        world.mound(cell, kind, ticks);
     }
     count
 }
 
+/// How steep the mound is that more than a clod lands as: 35°, dry soil's repose, from which each kind slides on to its own.
+const MOUND: f64 = 0.7;
+
 impl World {
+    /// Lands `ticks` of `kind` on `cell`: a clod no higher than the cell is wide on it alone, and a load as the mound it falls into, a cone about the
+    /// cell. On the one cell 800 kg of clay would stand 30 m high until it had slid down. No soil lands on what stands over the mound's own reach.
+    fn mound(&mut self, cell: CellPos, kind: SoilKind, ticks: u32) {
+        let mut held = [0; SoilKind::ALL.len()];
+        if let Some(slot) = held.get_mut(kind.index()) {
+            *slot = ticks;
+        }
+        let (side, high) = (CELL.value(), loose_units(held) * UNIT.value());
+        if high <= side {
+            return self.deposit_wide(cell, kind, u64::from(ticks));
+        }
+        let reach = libm::cbrt(3.0 * high * side * side / (core::f64::consts::PI * MOUND));
+        let ground = self.surface(cell);
+        let across = floor_u64(reach / side).and_then(|n| i32::try_from(n).ok()).unwrap_or(0);
+        let mut places = Vec::new();
+        for dz in -across..=across {
+            for dx in -across..=across {
+                let at = CellPos::new(cell.x + i64::from(dx), cell.z + i64::from(dz));
+                let share = reach - libm::hypot(f64::from(dx), f64::from(dz)) * side;
+                if share > 0.0 && self.surface(at) <= ground + reach {
+                    places.push((at, share));
+                }
+            }
+        }
+        let whole: f64 = places.iter().map(|(_, share)| share).sum();
+        let mut left = u64::from(ticks);
+        for (at, share) in places {
+            let n = floor_u64(f64::from(ticks) * share / whole).unwrap_or(0).min(left);
+            left -= n;
+            self.deposit_wide(at, kind, n);
+        }
+        self.deposit_wide(cell, kind, left);
+    }
+
     /// The surface at `cell`, solid and loose, in metres.
     #[must_use]
     pub fn surface(&self, cell: CellPos) -> f64 {

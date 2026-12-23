@@ -29827,3 +29827,16 @@ nylon, stays. `Enter` hooks nylon on the first's too.
 drifts at 0.3 m/s, 0.6 knots; the drag device data base has boats of 3 to 80 tonnes on 24 ft ones at 0.2 to 0.6 knots.
 
 **Left.** A canopy that collapses, surfaces or spins, and the trip line.
+## 1142. A load of soil lands as the mound it falls into (`kn-terrain-world` `parcel/flight.rs`; `terrain.md` §6.5)
+
+**Wrong.** Soil let go at once flies as one parcel, and a parcel landed whole on one cell of 0.125 m. The 800 kg of clay that terrain lab bench 10 shakes out of a bucket
+stood there as a spire 30 m high for two frames, until relaxation had pulled it down. It was seen the first time that bench was filmed (§1079 put it on the list), as a flash of
+10,000 pixels.
+
+**Decided.** What would stand higher on its cell than the cell is wide lands as a cone of 35° about it, `R = (3 V / (π tan θ))^⅓`, share by share of its height in each cell, the
+rounding's rest in the middle, so no tick is lost. Each soil then slides on to its own angle as before. None of it lands where the ground stands higher over the landing than the
+cone is wide, so a load that falls into a trench does not lie on the bank. A clod lands as it did.
+
+**Checked.** 800 kg of clay, 0.54 m³, stands 0.633 m high against the cone's 0.632.
+
+**Rejected.** Letting the bucket pour from its whole mouth: every hopper, bed, blade and slump that lets go of soil at once would have needed the same.
