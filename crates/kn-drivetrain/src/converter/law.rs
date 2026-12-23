@@ -1,6 +1,6 @@
 //! A converter's torques (Kotwicki, "Dynamic models for torque converter equipped vehicles", SAE 820393, 1982;
 //! Naunheimer, Bertsche, Ryborz and Novak, *Automotive Transmissions*, 2nd ed. 2011, ch. 4): with the speed ratio
-//! `SR = ω_t / max(|ω_p|, ω_floor)`, the pump takes `τ_p = −ρ λ(SR) D⁵ ω_p |ω_p|` from its shaft and the turbine gets
+//! `SR = ω_t / ω_p` (against no less than `ω_floor`), the pump takes `τ_p = −ρ λ(SR) D⁵ ω_p |ω_p|` from its shaft and the turbine gets
 //! `τ_t = TR(SR) (−τ_p)`; the stator, on its freewheel, puts `−(τ_p + τ_t)` on the housing.
 //!
 //! Geometric similarity gives the `D⁵` (§3.1). The curves are dimensionless and set by the design's two parameters,
@@ -77,7 +77,8 @@ impl ConverterLaw {
     /// The pump's and turbine's torques at pump speed `p` and turbine speed `t`, N·m.
     #[must_use]
     pub fn torques(&self, p: f64, t: f64) -> (f64, f64) {
-        let sr = t / p.abs().max(self.floor);
+        // The turbine's speed the pump's own way round: against a pump turned backward it runs the other way, however fast.
+        let sr = t / p.abs().max(self.floor) * if p < 0.0 { -1.0 } else { 1.0 };
         let tau_p = -self.density * self.lambda(sr) * self.diameter.powi(5) * p * p.abs().max(self.floor);
         (tau_p, -self.torque_ratio(sr) * tau_p)
     }
@@ -93,5 +94,24 @@ impl ConverterLaw {
         let (pn, tn) = self.torques(p, t - d);
         let w = 0.5 / d;
         [[(pp - pm) * w, (pt - pn) * w], [(tp - tm) * w, (tt - tn) * w]]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Whichever way its pump and its turbine turn, and however much faster the one than the other, it makes heat and never work; and a pump
+    /// turned backward under a turbine going forward (a car rolling on with its engine off) is held back, not driven on.
+    #[test]
+    fn it_never_makes_work_whichever_way_its_shafts_turn() {
+        let law = ConverterLaw::new(0.25, 830.0, 2e-3, 2.0, 0.85).unwrap();
+        for p in [-300.0, -40.0, -3.0, 3.0, 40.0, 300.0] {
+            for t in [-900.0, -290.0, -35.0, -2.0, 0.0, 2.0, 35.0, 290.0, 900.0] {
+                let (pump, turbine) = law.torques(p, t);
+                assert!(-(pump * p + turbine * t) >= 0.0, "{p} and {t} rad/s: {pump} and {turbine} N·m");
+                assert!(p * t > 0.0 || pump * p < 0.0, "{p} and {t} rad/s: {pump} N·m");
+            }
+        }
     }
 }

@@ -29527,3 +29527,14 @@ A rail broken slowly gapes by what the statics give, to 0.3 %; one that lets go 
   other balls keep a sound one's preload, 12 N·m, so that it comes to rest.
 - **Estimates:** 6 kN on the ball and 20 rad of turning a kilometre are the class's, not a measurement; 36,000 km is what they give for that wear.
 - **Left:** the bench's cars and trucks stand on simpler suspensions; theirs has no ball to lose.
+## 1077. A torque converter's speed ratio goes by which way its pump turns (kn_drivetrain::converter; found by the machines lab's random keys) (2026-12-23)
+
+- **What was wrong:** the speed ratio was `ω_t / |ω_p|`. With the pump turning backward under a turbine going forward faster than it, the ratio
+  read past 1, the capacity went below zero, and the pump was pushed on the way it turned, by the square of its speed. A car with its
+  key off, rolling down a hill in drive, spun its engine backward at 117,000 rpm in a second or two, and the lab stood still
+  counting its crank sensor's teeth.
+- **Now** it is `ω_t / ω_p`, signed: against a pump turned backward the turbine runs the other way, and the law is a converter's at
+  stall or worse, which only brakes. Both turning backward it is the forward law mirrored; the blades of a real one do
+  worse at that, which nothing here has measured.
+- **Its test** holds the heat it makes to never less than nothing over the shafts' speeds both ways, which the old one failed.
+- **The air conditioner's belt** held the crank back by the same torque whichever way it turned; now it holds back against its turning, and does nothing at rest.

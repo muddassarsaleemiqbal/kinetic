@@ -86,7 +86,7 @@ impl Climate {
         self.since += dt;
         if self.since >= EVERY {
             let draught = KilogramsPerSecond::new(FAN + RAM * speed.abs());
-            let cooling = Cooling { speed: RadiansPerSecond::new(BELT * engine), draught };
+            let cooling = Cooling { speed: RadiansPerSecond::new(BELT * engine.abs()), draught };
             self.cab.adjust(Controls {
                 blower: CubicMetersPerSecond::new(if self.on { BLOWS } else { 0.0 }),
                 cooling: self.on.then_some(cooling),
@@ -98,6 +98,7 @@ impl Climate {
             self.since = 0.0;
             self.torque = self.cab.cooler().map_or(0.0, |c| BELT * c.torque().value());
         }
-        self.torque
+        // Its pistons hold the crank back whichever way that turns, and nothing at rest.
+        self.torque * engine.clamp(-1.0, 1.0)
     }
 }
