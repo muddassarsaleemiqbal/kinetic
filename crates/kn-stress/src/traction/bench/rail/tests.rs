@@ -1,7 +1,7 @@
 //! The four stations against hand figures: Klingel's wavelength, the films' friction, Nadal's limit and the parted
 //! bogies.
 
-use super::{Climb, Leaves, Load, Ride, Riding, Rode, Sway, Tread, Turnout};
+use super::{Climb, Leaves, Load, Ride, Riding, Rode, Siding, Sleepers, Sway, Tread, Turnout};
 use crate::traction::train::profile::RADIUS;
 use kn_rail::creep::Railhead;
 
@@ -39,7 +39,8 @@ fn a_worn_wheelset_derails_at_speed_and_runs_on_the_bed() {
     // another, never back up to the rails.
     let speed = s.reading().speed;
     println!("on the sleepers at {low:.3} to {high:.3} m, down to {speed:.1} m/s");
-    assert!(low > 0.27 && low < 0.33 && high < RADIUS, "{low} to {high}");
+    // Up to its flange's height over the rail's head, a hop's, it is not back on it.
+    assert!(low > 0.27 && low < 0.33 && high < RADIUS + 0.01, "{low} to {high}");
     assert!((30.0..38.5).contains(&speed), "{speed}");
 }
 
@@ -292,4 +293,74 @@ fn a_coachs_air_is_saved_with_it() {
         |a: &crate::traction::air::Air| a.bags(s.world()).map(|(p, h)| [p.value(), h.value()]).collect::<Vec<_>>();
     assert_eq!(shown(&other), s.reading().air.unwrap().0.to_vec());
     assert_eq!(kn_save::to_bytes(&other).unwrap(), bytes);
+}
+
+/// Its traction rods brake a coach's body by its bogies, low down: each holds half the body's weight times how hard it slows, less what the
+/// springs' shear takes, and the body goes 3 mm on them where on its springs alone it would go 50. By statics each axle's load changes by
+/// what the body's own moment about the rods puts on its bogie, and what its bogie's about the rails puts on its axles.
+#[test]
+fn a_coachs_rods_brake_it_low_down() {
+    let mut coach = Ride::new(Riding { speed: 60.0 / 3.6, load: Load::Damped, class: None }).unwrap();
+    let run = |coach: &mut Ride, steps: usize| {
+        let (mut loads, mut gone, mut held) = ([0.0; 4], 0.0, 0.0);
+        for n in 0..steps {
+            coach.step();
+            if n + 240 >= steps {
+                let (now, far) = coach.stands();
+                loads.iter_mut().zip(now).for_each(|(sum, l)| *sum += l / 240.0);
+                gone += far / 240.0;
+                held += coach.rods().iter().sum::<f64>() / 240.0;
+            }
+        }
+        (loads, gone, held)
+    };
+    let (still, ..) = run(&mut coach, 2_400);
+    let from = coach.reading().speed;
+    coach.brake();
+    let (loads, gone, held) = run(&mut coach, 1_440);
+    let slows = (from - coach.reading().speed) / 6.0;
+    let changes: Vec<f64> = loads.iter().zip(still).map(|(l, s)| (l - s) / 1e3).collect();
+    // The body: 32 t, its centre at 1.8 m, on bogies 9.5 m either side of it; a bogie: its frame of 2.6 t and its wheelsets and boxes of 2 t.
+    let (rod, lift) = (0.6, 0.46);
+    // Its two wheelsets of 1.8 t stop turning too, half a disc's worth each.
+    let bogie = 16.0 * rod + 2.6 * (lift + 0.3) + 2.0 * 2.0 * lift + 2.0 * 0.5 * 1.8 * lift;
+    let (within, between) = (slows * bogie / 2.5, slows * 32.0 * (1.8 - rod) / 19.0 / 2.0);
+    let hand = [between + within, between - within, within - between, -within - between];
+    println!(
+        "slows at {slows:.3}, {changes:.2?} kN, by hand {hand:.2?}; gone {:.2} mm, rods hold {held:.0} N",
+        gone * 1e3
+    );
+    assert!(changes.iter().zip(hand).all(|(c, h)| (c - h).abs() < 0.08 * within), "{changes:?} {hand:?}");
+    assert!((held.abs() / (32e3 * slows) - 0.94).abs() < 0.04 && (2e-3..5e-3).contains(&gone.abs()), "{held} {gone}");
+}
+
+/// A full wagon's flanges push the rails of a 150 m curve apart with some 60 kN each: its wheels' friction turns it against the curve, two wheels'
+/// worth, `2 μ Q`. Old timber that gives at 70 kN holds it for good; where the spikes give at 58 the rails go a few millimetres the first time
+/// and a wheel drops between them the second; and rotten timber lets it down at once.
+#[test]
+fn rotten_sleepers_let_the_rails_spread_until_a_wheel_drops() {
+    let runs = [Sleepers::Aged, Sleepers::Loose, Sleepers::Rotten].map(|sleepers| {
+        std::thread::spawn(move || {
+            let mut s = Siding::new(sleepers).unwrap();
+            let (mut first, mut push) = (0.0, 0.0_f64);
+            loop {
+                let over = s.step();
+                let r = s.reading();
+                if r.derailed == 0 {
+                    push = push.max(r.push);
+                }
+                first = if r.passes == 0 { r.wide } else { first };
+                if over || r.passes > 2 {
+                    return (r, first, push);
+                }
+            }
+        })
+    });
+    let [(holds, _, push), (gives, first, _), (falls, _, _)] = runs.map(|r| r.join().unwrap());
+    println!("{:.0} kN; {holds:?}\n{first:.4} m, then {gives:?}\n{falls:?}", push / 1e3);
+    let hand = 2.0 * 0.3 * 90e3 * 9.806_65 / 8.0;
+    assert!((push / hand - 1.0).abs() < 0.25, "{push} N, {hand} by hand");
+    assert!(holds.derailed == 0 && holds.wide < 1e-3, "{holds:?}");
+    assert!((3e-3..15e-3).contains(&first) && gives.derailed > 0 && gives.passes == 1, "{first} {gives:?}");
+    assert!(falls.derailed > 0 && falls.passes == 0 && falls.wide > 0.035, "{falls:?}");
 }

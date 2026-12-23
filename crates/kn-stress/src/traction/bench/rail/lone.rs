@@ -71,5 +71,6 @@ pub(super) fn lone(
         slung: Vec::new(),
         air: None,
         bars: Vec::new(),
+        rods: Vec::new(),
     })
 }

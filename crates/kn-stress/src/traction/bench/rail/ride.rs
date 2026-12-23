@@ -5,10 +5,10 @@ use kn_math::DVec3;
 use kn_physics::{BodyId, MassProperties, Settings, World};
 use kn_rail::creep::Railhead;
 use kn_rail_network::{EdgeEnd, End, Network, Roughness};
-use kn_units::{KilogramMetersSquared, Kilograms, Meters};
+use kn_units::{KilogramMetersSquared, Kilograms, Meters, NewtonMeters};
 
 use super::stock::{Stock, level};
-use crate::traction::train::profile::table;
+use crate::traction::train::profile::{RADIUS, table};
 use crate::traction::train::vehicle::{COACH, COACH_AIR, COACH_DAMPED, Design, Laid, Vehicle, Y25, Y25_EMPTY, add};
 
 /// The track's length, the true track before it and where on that the wagon starts, m.
@@ -25,6 +25,9 @@ const HAUL: f64 = 1.0e5;
 const CLASSES: (u8, u8) = (1, 6);
 /// The time its readings are taken over, s.
 const OVER: f64 = 2.0;
+/// How hard its brakes slow it, m/s²: a coach's in service; and what counts as stopped, m/s.
+const SLOWS: f64 = 1.0;
+const HALT: f64 = 0.05;
 /// A person with what they carry, kg.
 const PERSON: f64 = 80.0;
 /// How many a coach seats.
@@ -148,6 +151,8 @@ pub struct Ride {
     was: DVec3,
     /// Whether its people have got on.
     boarded: bool,
+    /// Whether its brakes are on.
+    braked: bool,
 }
 
 impl Ride {
@@ -173,7 +178,7 @@ impl Ride {
         let wagon = add(&mut world, &design, &laid)?;
         let was = DVec3::X * setting.speed;
         let stock = Stock::new(world, network, table, vec![wagon]);
-        Some(Self { stock, setting, past: Vec::new(), was, boarded: false })
+        Some(Self { stock, setting, past: Vec::new(), was, boarded: false, braked: false })
     }
 
     /// What it was built with.
@@ -191,7 +196,8 @@ impl Ride {
             };
             let (shove, steps) = SHOVE;
             let gust = if self.past.len() < steps { shove * self.setting.design().mass() * 9.806_65 } else { 0.0 };
-            let hauled = DVec3::X * (HAUL * (self.setting.speed - v.x));
+            let pull = if self.braked { 0.0 } else { HAUL * (self.setting.speed - v.x) };
+            let hauled = DVec3::X * pull;
             self.stock.world.apply_force(body, hauled + DVec3::Z * gust, pose.position);
         }
         let _ = self.stock.step(|_| Railhead::Dry.adhesion());
@@ -216,7 +222,7 @@ impl Ride {
         if count(self.past.len()) > OVER / dt {
             self.past.remove(0);
         }
-        self.stock.front().0.x > BEFORE + TRACK - START
+        self.stock.front().0.x > BEFORE + TRACK - START || (self.braked && v.x < HALT)
     }
 
     /// What it shows.
@@ -246,6 +252,37 @@ impl Ride {
             *shown = [bar.value(), height.value()];
         }
         Some((springs, air.main().value()))
+    }
+
+    /// Puts its brakes on: every wheelset's, for [`SLOWS`] of its whole weight; it is hauled no more.
+    pub fn brake(&mut self) {
+        self.braked = true;
+        let mass = self.setting.design().mass();
+        for vehicle in &mut self.stock.vehicles {
+            let each = SLOWS * mass * RADIUS / count(vehicle.sets.len()).max(1.0);
+            for set in &mut vehicle.sets {
+                set.set_brake(NewtonMeters::new(each));
+            }
+        }
+    }
+
+    /// What each of a coach's traction rods holds its body back with, front first, N.
+    #[must_use]
+    pub fn rods(&self) -> Vec<f64> {
+        let vehicles = self.stock.vehicles.iter();
+        vehicles.flat_map(|v| &v.rods).map(|r| r.along(&self.stock.world).value()).collect()
+    }
+
+    /// What each of its wheelsets stands on the rails with, front first, N, and how far each bogie has gone from its place under the body, m.
+    #[cfg(test)]
+    pub(super) fn stands(&self) -> ([f64; 4], f64) {
+        let mut loads = [0.0; 4];
+        let vehicle = self.stock.vehicles.first();
+        for (load, set) in loads.iter_mut().zip(vehicle.iter().flat_map(|v| &v.sets)) {
+            *load = set.loads().iter().map(|l| l.value()).sum();
+        }
+        let gone = vehicle.and_then(|v| v.rods.first()).map_or(0.0, |r| r.gone().value());
+        (loads, gone)
     }
 
     /// Its air as it is saved.

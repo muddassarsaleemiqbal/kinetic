@@ -40,6 +40,9 @@ const BOXES: f64 = 200.0;
 /// An anti-roll bar's stiffness between a bogie and a coach's body, N·m/rad: a coach's of 36 t (J. Martins, *Multi-body Dynamic
 /// Analysis of a Railway Passenger Car*, Porto, 2023, table 14, from its maker's papers).
 const BAR: f64 = 2.88e6;
+/// A traction rod's rate from a coach's body to its bogie, two rubber bushes one after the other, N/m, its damping, N·s/m, in series with its
+/// steel, and its height over the rails, m: estimates of the class.
+const ROD: ([f64; 3], f64) = ([5.0e6, 3.0e4, 1.0e8], 0.6);
 /// The friction of a centre bowl's liner and the arm it rubs at, m: estimates, on a bowl of 190 mm radius.
 const BOWL: (f64, f64) = (0.2, 0.13);
 
@@ -224,6 +227,9 @@ pub struct Vehicle {
     pub air: Option<Air>,
     /// Its anti-roll bars, front first.
     pub bars: Vec<Rolled>,
+    /// A coach's traction rods, front first: what hauls and brakes its body by its bogies.
+    #[serde(default)]
+    pub rods: Vec<Slung>,
 }
 
 impl Vehicle {
@@ -232,6 +238,7 @@ impl Vehicle {
         self.boxes.iter_mut().all(|b| b.prepare(world))
             && self.slung.iter_mut().all(|s| s.prepare(world))
             && self.bars.iter_mut().all(|b| b.prepare(world))
+            && self.rods.iter_mut().all(|r| r.prepare(world))
             && self.air.as_mut().is_none_or(|a| a.prepare(world))
     }
 
@@ -301,7 +308,7 @@ pub fn add(world: &mut World, design: &Design, laid: &Laid<'_>) -> Option<Vehicl
     let place = Pose { position: origin + up * design.deck, rotation: tilt };
     let carbody = body(world, (design.body, design.size), place, (v, DVec3::ZERO))?;
     let (mut sets, mut boxes, mut slung, mut under) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
-    let mut bars = Vec::new();
+    let (mut bars, mut rods) = (Vec::new(), Vec::new());
     let mut air = matches!(design.springs, Some(Springs::Air { .. }))
         .then(|| Air::new(Kit::COACH, Newtons::new(0.25 * design.body * 9.806_65)));
     for pivot in [design.pivot, -design.pivot] {
@@ -324,6 +331,9 @@ pub fn add(world: &mut World, design: &Design, laid: &Laid<'_>) -> Option<Vehicl
         } else {
             pin(world, (carbody, frame), design, DVec3::new(pivot, laid.lift + FRAME - design.deck, 0.0))?;
         }
+        if matches!(design.springs, Some(Springs::Coach { .. } | Springs::Air { .. })) {
+            rods.push(rod(world, (carbody, frame), (design, pivot, laid.lift))?);
+        }
         let first = 0.5 * design.spacing * f64::from(design.axles.saturating_sub(1));
         for k in 0..design.axles {
             let x = first - design.spacing * f64::from(k);
@@ -334,7 +344,7 @@ pub fn add(world: &mut World, design: &Design, laid: &Laid<'_>) -> Option<Vehicl
         }
     }
     slung.extend(under);
-    Some(Vehicle { body: carbody, sets, boxes, slung, air, bars })
+    Some(Vehicle { body: carbody, sets, boxes, slung, air, bars, rods })
 }
 
 /// A bogie's `frame` turning on its pin `at` under the body, against its centre bowl's friction where it is sprung.
@@ -363,6 +373,19 @@ fn slings(
         Slung::new(world, over, Hitch { body: frame, point: DVec3::new(0.0, TOP, side) }, rates).ok()
     };
     [JOURNAL, -JOURNAL].into_iter().map(sling).collect()
+}
+
+/// The traction rod of the bogie `pivot` from a coach's middle: low down between them, and stiff along the coach alone.
+fn rod(
+    world: &mut World,
+    (carbody, frame): (BodyId, BodyId),
+    (design, pivot, lift): (&Design, f64, f64),
+) -> Option<Slung> {
+    let ([rate, damping, steel], height) = ROD;
+    let rates = Rates { springs: [rate, 0.0, 0.0], dampers: [damping, 0.0, 0.0], mounts: [steel, 0.0, 0.0] };
+    let over = Hitch { body: carbody, point: DVec3::new(pivot, height - design.deck, 0.0) };
+    let under = Hitch { body: frame, point: DVec3::new(0.0, height - lift - FRAME, 0.0) };
+    Slung::new(world, over, under, rates).ok()
 }
 
 /// The springs over a wheelset's boxes: a freight bogie's or a coach's.
@@ -408,6 +431,9 @@ fn wheelset(
         world.add_joint(frame, set, &hinge(DVec3::new(x, -FRAME, 0.0))).ok()?
     };
     let cursor = Cursor { edge: laid.edge, station: Meters::new(station), heading: Heading::Up };
-    let set = Wheelset::new(world, Axle { body: set, hinge, axis: DVec3::Z }, cursor).ok()?;
+    let mut set = Wheelset::new(world, Axle { body: set, hinge, axis: DVec3::Z }, cursor).ok()?;
+    if design.springs.is_some() && !set.hang_brake(world, frame) {
+        return None;
+    }
     Some((set, sprung))
 }

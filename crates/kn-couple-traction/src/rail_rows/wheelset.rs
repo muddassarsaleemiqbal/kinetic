@@ -90,7 +90,7 @@ pub struct Wheelset {
     pub(super) cursor: Cursor,
     /// The wheel on the track's left (the side its lateral points to), then the right.
     pub(super) wheels: [Wheel; 2],
-    /// The hinge's bounded row: the brake.
+    /// The brake's bounded row, on the hinge or between the wheelset and what the brake hangs on.
     pub(super) hinge: ExternalRowId,
     /// The brake's torque.
     pub(super) brake: f64,
@@ -178,6 +178,21 @@ impl Wheelset {
             forced: None,
             grease: [0.0; 2],
         })
+    }
+
+    /// Hangs its brake on `frame`, a bogie's, whose blocks or callipers then take the torque: a sprung wheelset's hinge is in its boxes, which would
+    /// only turn round with it. False where a body is gone or the world refused its row.
+    pub fn hang_brake(&mut self, world: &mut World, frame: BodyId) -> bool {
+        let (Some(set), Some(_)) = (world.pose(self.axle.body), world.pose(frame)) else { return false };
+        let about = set.rotation * self.axle.axis;
+        let side = |body, moment| RowSide::Body { body, force: DVec3::ZERO, point: set.position, moment };
+        let held = ExternalKind::Bounded { cap: self.brake, slope: 0.0, rate: 0.0 };
+        let Ok(row) = world.add_external_row(&[side(self.axle.body, about), side(frame, -about)], held) else {
+            return false;
+        };
+        let _ = world.remove_external_row(self.hinge);
+        self.hinge = row;
+        true
     }
 
     /// Sets the brake's torque on the wheelset from the next step on: it holds the wheelset on its hinge up to it, and

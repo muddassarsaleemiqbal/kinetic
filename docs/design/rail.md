@@ -235,6 +235,7 @@ the next, which slows a derailed wheelset at about a tenth of its weight; the ba
   - **As built** (`decisions.md` §640): `Network::fasten` puts an edge's rails on such fastenings, their sets kept at each
     sleeper. The contact's row takes the rail's give in series with Hertz's, and `Wheelset::wear_track` leaves on the
     track what each wheel pushed past the yield load. An edge with no fastenings holds its rails rigidly.
+    Bench 5's old siding runs a wagon over such a stretch until a wheel drops (§978).
 
 ---
 
@@ -348,7 +349,7 @@ keeps a locomotive's axles near the slip where the rail gives the most.
 
 *As built* (`decisions.md` §858, §859, §971): `Boxed` is a freight bogie's springs and rubbing faces, `Slung` a coach's two
 sets of springs with their dampers and yaw dampers, `Aired` its air springs with their levelling valves, and `Rolled` its
-anti-roll bars. The traction rod is not built.
+anti-roll bars. A coach's traction rods are `Slung` along it alone (§977).
 
 ```text
 Carbody (root rigid body, 6 DOF)

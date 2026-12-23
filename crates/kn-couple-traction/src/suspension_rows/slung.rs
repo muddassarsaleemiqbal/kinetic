@@ -97,6 +97,19 @@ impl Slung {
         Meters::new(self.set.map_or(0.0, |s| s.at.y))
     }
 
+    /// How far the lower body has gone along the upper one from where the springs stand, as last set.
+    #[must_use]
+    pub fn gone(&self) -> Meters {
+        Meters::new(self.set.map_or(0.0, |s| s.at.x))
+    }
+
+    /// What it held along the upper body over the last step, pushing it back the way it moved on its springs positive.
+    #[must_use]
+    pub fn along(&self, world: &World) -> Newtons {
+        let [along, _, _] = self.rows;
+        Newtons::new(world.external_row_force(along).unwrap_or(0.0))
+    }
+
     /// What it carried upright over the last step.
     #[must_use]
     pub fn load(&self, world: &World) -> Newtons {

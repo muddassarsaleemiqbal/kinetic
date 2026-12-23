@@ -1,10 +1,10 @@
-//! Bench 5's five stations: what a key does to each, its frame, and what it shows.
+//! Bench 5's six stations: what a key does to each, its frame, and what it shows.
 
 use kn_math::DVec3;
 use kn_physics::{BodyId, World};
 use kn_rail::creep::Railhead;
 use kn_rail_network::Network;
-use kn_stress::traction::bench::rail::{Climb, Leaves, Load, Ride, Riding, Sway, Tread, Turnout};
+use kn_stress::traction::bench::rail::{Climb, Leaves, Load, Ride, Riding, Siding, Sleepers, Sway, Tread, Turnout};
 
 use super::{Act, View};
 use crate::palette::Tone;
@@ -27,6 +27,8 @@ pub(crate) enum Station {
     Turnout,
     /// The wagon on its springs over rough track.
     Ride,
+    /// The wagon round the old siding.
+    Siding,
 }
 
 impl Station {
@@ -37,7 +39,8 @@ impl Station {
             Self::Leaves => Self::Climb,
             Self::Climb => Self::Turnout,
             Self::Turnout => Self::Ride,
-            Self::Ride => Self::Sway,
+            Self::Ride => Self::Siding,
+            Self::Siding => Self::Sway,
         }
     }
 
@@ -48,7 +51,8 @@ impl Station {
             Self::Leaves => "[ ] notch  G sand",
             Self::Climb => "[ ] push  G grease",
             Self::Turnout => "T throw the blades  G take up the check rails",
-            Self::Ride => "[ ] speed  L load  G track  T on air: 80 get on, then a spring bursts",
+            Self::Ride => "[ ] speed  L load  G track  P brakes  T on air: 80 get on, then a spring bursts",
+            Self::Siding => "L what its sleepers are",
         }
     }
 }
@@ -63,11 +67,19 @@ pub(crate) struct Setting {
     pub(crate) diverging: bool,
     /// The wagon's speed, its load and its track.
     pub(crate) ride: Riding,
+    /// What the old siding's bad stretch lies on.
+    pub(crate) sleepers: Sleepers,
 }
 
 impl Default for Setting {
     fn default() -> Self {
-        Self { station: Station::Sway, sway: (20.0, Tread::New), diverging: true, ride: Riding::default() }
+        Self {
+            station: Station::Sway,
+            sway: (20.0, Tread::New),
+            diverging: true,
+            ride: Riding::default(),
+            sleepers: Sleepers::Rotten,
+        }
     }
 }
 
@@ -77,6 +89,7 @@ enum Run {
     Climb(Climb),
     Turnout(Turnout),
     Ride(Ride),
+    Siding(Siding),
 }
 
 /// A station on bench 5.
@@ -95,6 +108,7 @@ impl Railway {
             Station::Climb => Run::Climb(Climb::new()?),
             Station::Turnout => Run::Turnout(Turnout::new(setting.diverging)?),
             Station::Ride => Run::Ride(Ride::new(setting.ride)?),
+            Station::Siding => Run::Siding(Siding::new(setting.sleepers)?),
         };
         Some(Self { run, lying: 0 })
     }
@@ -144,6 +158,10 @@ impl Railway {
                 s.next_event();
                 false
             }
+            (Act::Puncture, Run::Ride(s)) => {
+                s.brake();
+                false
+            }
             (_, Run::Ride(_)) => {
                 let asked = setting.ride;
                 setting.ride = match act {
@@ -153,6 +171,10 @@ impl Railway {
                     _ => asked,
                 };
                 setting.ride != asked
+            }
+            (Act::Wear, Run::Siding(_)) => {
+                setting.sleepers = setting.sleepers.next();
+                true
             }
             (Act::Ground, Run::Turnout(s)) => {
                 s.lift_checks();
@@ -175,13 +197,14 @@ impl Railway {
                 }
                 Run::Turnout(s) => s.step(),
                 Run::Ride(s) => s.step(),
+                Run::Siding(s) => s.step(),
             };
         }
         let lying = match &self.run {
             Run::Sway(s) => s.reading().derailed,
             Run::Climb(s) => s.reading().derailed,
             Run::Ride(s) => s.reading().derailed > 0,
-            Run::Leaves(_) | Run::Turnout(_) => false,
+            Run::Leaves(_) | Run::Turnout(_) | Run::Siding(_) => false,
         };
         self.lying += u32::from(lying);
         over || self.lying > DERAILED
@@ -194,6 +217,7 @@ impl Railway {
             Run::Climb(s) => s.world(),
             Run::Turnout(s) => s.world(),
             Run::Ride(s) => s.world(),
+            Run::Siding(s) => s.world(),
         }
     }
 
@@ -210,6 +234,7 @@ impl Railway {
             Run::Climb(s) => s.network(),
             Run::Turnout(s) => s.network(),
             Run::Ride(s) => s.network(),
+            Run::Siding(s) => s.network(),
         }
     }
 
@@ -221,6 +246,7 @@ impl Railway {
             Run::Climb(s) => s.axles(),
             Run::Turnout(s) => s.axles(),
             Run::Ride(s) => s.axles(),
+            Run::Siding(s) => s.axles(),
         }
     }
 
@@ -228,7 +254,7 @@ impl Railway {
     pub(crate) const fn leaves(&self) -> Option<[f64; 2]> {
         match &self.run {
             Run::Leaves(_) => Some(Leaves::lying()),
-            Run::Sway(_) | Run::Climb(_) | Run::Turnout(_) | Run::Ride(_) => None,
+            Run::Sway(_) | Run::Climb(_) | Run::Turnout(_) | Run::Ride(_) | Run::Siding(_) => None,
         }
     }
 
@@ -240,6 +266,7 @@ impl Railway {
             Run::Climb(s) => s.front(),
             Run::Turnout(s) => s.front(),
             Run::Ride(s) => s.front(),
+            Run::Siding(s) => s.front(),
         }
     }
 
@@ -251,6 +278,7 @@ impl Railway {
             Run::Climb(s) => climb_lines(s),
             Run::Turnout(s) => turnout_lines(s),
             Run::Ride(s) => ride_lines(s),
+            Run::Siding(s) => siding_lines(s),
         }
     }
 }
@@ -363,6 +391,29 @@ fn turnout_lines(s: &Turnout) -> Vec<(String, Tone)> {
     ]
 }
 
+fn siding_lines(s: &Siding) -> Vec<(String, Tone)> {
+    let r = s.reading();
+    let lies = match s.sleepers() {
+        Sleepers::Sound => "concrete sleepers",
+        Sleepers::Aged => "old timber",
+        Sleepers::Loose => "old timber, its spikes loose",
+        Sleepers::Rotten => "rotten timber",
+    };
+    let state = if r.derailed > 0 {
+        (format!("a wheel has dropped between the rails: {} of its 4 wheelsets derailed", r.derailed), Tone::Bad)
+    } else {
+        ("every wheelset on its rails".to_owned(), Tone::Good)
+    };
+    let tone = if r.wide > 1e-3 { Tone::Busy } else { Tone::Plain };
+    vec![
+        (format!("bench 5, a full wagon of 90 t round a 150 m curve, 12 m of it on {lies}"), Tone::Plain),
+        (format!("{:.0} km/h, been through {} times", r.speed.abs() * 3.6, r.passes), Tone::Plain),
+        (format!("its wheels push the rails apart with {:.0} kN at most", r.push / 1e3), Tone::Plain),
+        (format!("the rails stand {:.1} mm wide of their gauge at the worst", r.wide * 1e3), tone),
+        state,
+    ]
+}
+
 /// An air spring under this pressure carries nothing, Pa.
 const BURST: f64 = 0.5e5;
 
@@ -397,6 +448,14 @@ fn ride_lines(s: &Ride) -> Vec<(String, Tone)> {
         ),
         state,
     ];
+    let pull: f64 = s.rods().iter().sum();
+    if pull.abs() > 1e3 {
+        let words = if pull > 0.0 { "haul" } else { "hold" };
+        out.push((
+            format!("its traction rods {words} its bogies by its body with {:.0} kN", pull.abs() / 1e3),
+            Tone::Plain,
+        ));
+    }
     if let Some((springs, main)) = r.air {
         let [front, back] = [[0, 1], [2, 3]].map(|k| k.map(|k| springs.get(k).copied().unwrap_or_default()));
         for (name, [left, right]) in [("front", front), ("rear", back)] {

@@ -29398,7 +29398,7 @@ not settle them, by up to 256 proximal steps, each a whole solve of the block, i
 the rest at once, a sliding pair having one unknown, how far its force turns round its ellipse. It ends when a round's change does no work, not when the forces are still. The captured block settles in four rounds where it took thousands of solves, to the same slips within
 0.03 mm/s. A block whose ties are held outside its matrix keeps the proximal steps.
 
-**Checked.** A plate on eighteen feet, pushed and turned: every foot that sticks stands still and every one that slides pushes against its own slip, both to 1e-9 m/s. @DIG@
+**Checked.** A plate on eighteen feet, pushed and turned: every foot that sticks stands still and every one that slides pushes against its own slip, both to 1e-9 m/s. The digger's test, which had not ended after 50 minutes on this machine, ends in 24 with the machine shared; a belted tractor's on muddy drums takes 120 s where it took 473.
 
 **Checked.** A plate on eighteen feet, pushed and turned: every foot that sticks stands still and every one that slides pushes against its own slip, both to 1e-9 m/s. The digger's test, which had not ended after 50 minutes on this machine, ends in 24 with the machine shared; a belted tractor's on muddy drums takes 120 s where it took 473.
 
