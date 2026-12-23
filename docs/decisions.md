@@ -30710,3 +30710,15 @@ holding her; over her side.
 **Decision.** `CoolingPath` had no machine either. The wind tunnel's radiator (air-water lab, bench 1) now is one: a condenser ahead of the radiator and a fan on a viscous clutch behind both, in the heat network. Enter: the engine hard; the cooler on too; neither. The truck that fords keeps its one core with water on it, which the path does not know.
 
 **Checked.** 9 kW from the condenser warm the air between the cores by 5.0 K, which is `Q / (ṁ c)`, and the coolant by 4.6 K: the rest is made up by the fan, whose clutch grips a little more.
+## 1143. Clods that land together roll down the heap (`kn_terrain_world::parcel`; after §1142)
+
+**Found.** §1142 lands one large load as a cone. The flicker film of terrain lab bench 10 still caught a column of clay for two frames: a
+bucket's 128 parcels, each no higher than a cell is wide, came down on the one cell in one step and stood 10 m high until they slid.
+
+**Decided.** One rule for both. A load lands clod by clod, each a quarter of a cell's width high at most, and a clod that would stand on loose soil steeper than
+35° over a cell beside it rolls down the steepest way until it would not. So 800 kg of clay stand 0.656 m high let go at once and 0.634 m
+in 200 clods, against a cone's 0.632 m by hand, whether they come together or one after another. Soil a clod thin lies where it fell, so
+a crumb on a wall's top does not go over its edge.
+
+**Rejected.** Adding up what lands in a step and laying one cone for each cell: clods of the next step fell on the cone's top again, and two
+neighbouring cells' cones added up to twice the slope.

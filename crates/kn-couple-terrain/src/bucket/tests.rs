@@ -331,14 +331,14 @@ fn a_bucket_takes_the_loose_soil_its_lip_goes_through() {
 }
 
 /// A bucket that holds 0.2 m³ level and a heap over its half square metre, `0.5² (3 − 0.5) / 12` = 0.052, runs over once it is that full, onto the ground ahead
-/// where it takes it up again: it carries hardly more, and the soil it dug is all there, in it, in the air and on the ground.
+/// where it takes it up again: it carries not a quarter more, and the soil it dug is all there, in it, in the air and on the ground.
 #[test]
 fn a_full_bucket_runs_over() {
     let mut rig = rig();
     rig.bucket = rig.bucket.clone().of(Meters::ZERO, CubicMeters::new(0.2));
     rig.drive(720);
     let full = rig.bucket.full().unwrap();
-    assert!((0.98..=1.15).contains(&full), "{full}");
+    assert!((0.98..=1.25).contains(&full), "{full}");
     assert!((rig.bucket.load().volume() - 0.252 * full).abs() < 1e-3);
     let mut there = rig.terrain.world().total();
     assert!(there.absorb(&mut rig.bucket.load().soil().clone()));

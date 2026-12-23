@@ -28,20 +28,32 @@ fn a_parcel_thrown_level_lands_where_its_flight_time_says_with_every_tick() {
 }
 
 /// 800 kg of clay let go at once stands as a mound, a cone of 35° no higher than its volume asks, `h = (3 V tan² θ / π)^⅓`, and not as a 30 m
-/// spire on one cell; and none of it lands on a wall beside it.
+/// spire on one cell; the same in 200 clods that land together, or one after another.
 #[test]
 fn a_load_lands_as_a_mound() {
+    for (clods, apart) in [(1, 0.0), (200, 0.0), (200, 0.05)] {
+        lands(clods, apart);
+    }
+}
+
+/// 800 kg of clay in `clods`, each `apart` over the last, m.
+fn lands(clods: u32, apart: f64) {
     let mut w = World::new(MacroMap::flat(0, Strata::new(&[(SoilKind::Loam, 50_000)])));
     let m = Meters::new;
-    let ticks = u32::try_from(kn_terrain_soil::ticks_in(kn_units::Kilograms::new(800.0)).unwrap().0).unwrap();
+    let each = u32::try_from(kn_terrain_soil::ticks_in(kn_units::Kilograms::new(800.0)).unwrap().0).unwrap() / clods;
     let ground = w.surface(CellPos::new(0, 0));
-    w.launch(SoilKind::Clay, ticks, [m(0.06), m(ground + 0.01), m(0.06)], [0.0; 3].map(MetersPerSecond::new));
-    while advance_parcels(&mut w, Seconds::new(1.0 / 240.0)) == 0 {}
+    for k in 0..clods {
+        let up = m(ground + 0.01 + apart * f64::from(k));
+        w.launch(SoilKind::Clay, each, [m(0.06), up, m(0.06)], [0.0; 3].map(MetersPerSecond::new));
+    }
+    while !w.parcels().is_empty() {
+        let _ = advance_parcels(&mut w, Seconds::new(1.0 / 240.0));
+    }
     let high = |w: &World, x: i64| w.surface(CellPos::new(x, 0)) - ground;
     let cells = || (-20..=20).flat_map(|x| (-20..=20).map(move |z| CellPos::new(x, z)));
     let volume: f64 = cells().map(|c| (w.surface(c) - ground) * 0.125 * 0.125).sum();
     let cone = libm::cbrt(3.0 * volume * 0.49 / core::f64::consts::PI);
-    println!("{volume:.3} m3 stands {:.3} m high, a cone {cone:.3} m", high(&w, 0));
+    println!("{clods} clods: {volume:.3} m3 stands {:.3} m high, a cone {cone:.3} m", high(&w, 0));
     assert!((high(&w, 0) / cone - 1.0).abs() < 0.1 && high(&w, 12) <= 0.0);
-    assert_eq!(w.total().total(), u64::from(ticks));
+    assert_eq!(w.total().total(), u64::from(each) * u64::from(clods));
 }

@@ -87,42 +87,56 @@ pub fn advance_parcels(world: &mut World, dt: Seconds) -> usize {
     count
 }
 
-/// How steep the mound is that more than a clod lands as: 35°, dry soil's repose, from which each kind slides on to its own.
+/// How steep landed soil may stand to a cell beside it: 35°, dry soil's repose, from which each kind slides on to its own.
 const MOUND: f64 = 0.7;
+/// How high on its cell a clod of a larger load is, a share of the cell's width.
+const CLOD: f64 = 0.25;
+/// The cells round one, and the most of them a clod rolls over.
+const ROUND: [(i64, i64); 8] = [(1, 0), (0, 1), (-1, 0), (0, -1), (1, 1), (-1, 1), (-1, -1), (1, -1)];
+const ROLLS: usize = 64;
 
 impl World {
-    /// Lands `ticks` of `kind` on `cell`: a clod no higher than the cell is wide on it alone, and a load as the mound it falls into, a cone about the
-    /// cell. On the one cell 800 kg of clay would stand 30 m high until it had slid down. No soil lands on what stands over the mound's own reach.
+    /// Lands `ticks` of `kind` on `cell`, clod by clod: each lies where it fell unless it would stand on loose soil too steep over a cell beside
+    /// it, and then rolls down that heap to where it lies. On the one cell 800 kg of clay would stand 30 m high until it had slid down.
     fn mound(&mut self, cell: CellPos, kind: SoilKind, ticks: u32) {
         let mut held = [0; SoilKind::ALL.len()];
         if let Some(slot) = held.get_mut(kind.index()) {
             *slot = ticks;
         }
-        let (side, high) = (CELL.value(), loose_units(held) * UNIT.value());
-        if high <= side {
-            return self.deposit_wide(cell, kind, u64::from(ticks));
+        let high = loose_units(held) * UNIT.value();
+        let clods = floor_u64(high / (CLOD * CELL.value())).and_then(|n| u32::try_from(n).ok()).unwrap_or(0) + 1;
+        let (each, more) = (ticks / clods, ticks % clods);
+        let rise = high / f64::from(clods);
+        for (k, from) in (0..clods).zip((0..ROUND.len()).cycle()) {
+            let at = self.come_to_rest(cell, rise, from);
+            self.deposit_wide(at, kind, u64::from(each + u32::from(k < more)));
         }
-        let reach = libm::cbrt(3.0 * high * side * side / (core::f64::consts::PI * MOUND));
-        let ground = self.surface(cell);
-        let across = floor_u64(reach / side).and_then(|n| i32::try_from(n).ok()).unwrap_or(0);
-        let mut places = Vec::new();
-        for dz in -across..=across {
-            for dx in -across..=across {
-                let at = CellPos::new(cell.x + i64::from(dx), cell.z + i64::from(dz));
-                let share = reach - libm::hypot(f64::from(dx), f64::from(dz)) * side;
-                if share > 0.0 && self.surface(at) <= ground + reach {
-                    places.push((at, share));
+    }
+
+    /// Where a clod `rise` high that falls on `cell` comes to lie, looking for the steepest way down `from` one of the cells round it on, by
+    /// turns, so that a heap grows evenly to every side.
+    fn come_to_rest(&self, cell: CellPos, rise: f64, from: usize) -> CellPos {
+        let mut at = cell;
+        for _ in 0..ROLLS {
+            // What lies thin on a ledge stays there: only a heap sheds.
+            if loose_units(self.loose_ticks(at)) * UNIT.value() + rise <= CLOD * CELL.value() {
+                break;
+            }
+            // From its middle, so that the heap stands at the angle on the whole.
+            let top = self.surface(at) + 0.5 * rise;
+            let mut steepest = (MOUND, None);
+            for (dx, dz) in ROUND.into_iter().cycle().skip(from).take(ROUND.len()) {
+                let beside = CellPos::new(at.x + dx, at.z + dz);
+                let away = if dx != 0 && dz != 0 { core::f64::consts::SQRT_2 } else { 1.0 } * CELL.value();
+                let slope = (top - self.surface(beside)) / away;
+                if slope > steepest.0 {
+                    steepest = (slope, Some(beside));
                 }
             }
+            let Some(next) = steepest.1 else { break };
+            at = next;
         }
-        let whole: f64 = places.iter().map(|(_, share)| share).sum();
-        let mut left = u64::from(ticks);
-        for (at, share) in places {
-            let n = floor_u64(f64::from(ticks) * share / whole).unwrap_or(0).min(left);
-            left -= n;
-            self.deposit_wide(at, kind, n);
-        }
-        self.deposit_wide(cell, kind, left);
+        at
     }
 
     /// The surface at `cell`, solid and loose, in metres.
