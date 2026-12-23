@@ -546,6 +546,14 @@ fn hydraulics(lab: &mut Lab) {
     press(lab, Act::Charge, "a cold morning");
     assert!(text(lab).contains("a cold morning"), "{}", text(lab));
     press(lab, Act::Charge, "an ordinary day");
+    // Its cooling goes wrong a step at a time, and each shows on the panel.
+    press(lab, Act::Glow, "fan belt has gone");
+    assert!(text(lab).contains("FAN BELT GONE"), "{}", text(lab));
+    press(lab, Act::Glow, "thermostat is stuck shut");
+    assert!(text(lab).contains("thermostat stuck"), "{}", text(lab));
+    press(lab, Act::Glow, "packed with chaff");
+    assert!(text(lab).contains("core 95 % covered"), "{}", text(lab));
+    press(lab, Act::Glow, "cleaned out");
 }
 
 /// Bench 4's tail lift lifts its load, holds it, is locked up by a night's silt, and is pumped up by hand on a flat battery, by its keys.

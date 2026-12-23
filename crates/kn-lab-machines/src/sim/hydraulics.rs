@@ -99,8 +99,9 @@ fn work_breaker(b: &mut Backhoe) -> &'static str {
     word
 }
 
-/// Its fuel faults on their keys: the filter clogs in three steps and is renewed, the lift pump dies and is renewed,
-/// the tank is drained or filled, and a cold morning comes and goes. `None` for any other key.
+/// Its fuel and cooling faults on their keys: the filter clogs in three steps and is renewed, the lift pump dies and
+/// is renewed, the tank is drained or filled, a cold morning comes and goes, and the cooling goes wrong a step at a
+/// time: the fan belt, the thermostat, the core. `None` for any other key.
 fn fuel_fault(act: Act, b: &mut Backhoe) -> Option<&'static str> {
     let r = b.reading();
     match act {
@@ -127,6 +128,29 @@ fn fuel_fault(act: Act, b: &mut Backhoe) -> Option<&'static str> {
             let dry = r.fuel.0 < 1.0;
             b.refuel(if dry { 130.0 } else { 0.0 });
             Some(if dry { "the tank filled, 130 L" } else { "the tank drained dry" })
+        }
+        Act::Glow => {
+            let (belt, stuck, covered) = r.water_faults;
+            match (belt, stuck.is_some(), covered > 0.0) {
+                (true, false, false) => {
+                    b.fan_belt(false);
+                    Some("its fan belt has gone")
+                }
+                (false, ..) => {
+                    b.fan_belt(true);
+                    b.thermostat(Some(0.0));
+                    Some("a new belt, but its thermostat is stuck shut")
+                }
+                (_, true, _) => {
+                    b.thermostat(None);
+                    b.cover(0.95);
+                    Some("a free thermostat, and its radiator packed with chaff")
+                }
+                _ => {
+                    b.cover(0.0);
+                    Some("the radiator cleaned out")
+                }
+            }
         }
         Act::Charge => {
             b.morning(!r.fuel_faults.2);

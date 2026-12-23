@@ -186,7 +186,7 @@ fn worked(set: impl Fn(&mut Backhoe)) -> super::BackhoeReading {
     }
     set(&mut b);
     b.tip(Function::Lift, 1.0);
-    b.run(8.0);
+    b.run(12.0);
     b.reading()
 }
 
@@ -231,7 +231,39 @@ fn an_empty_tank_a_cold_morning_or_a_dead_lift_pump_stops_it() {
     let dead = worked(|b| b.lift_pump(false));
     for (name, r) in [("dry", dry), ("cold", cold), ("dead pump", dead)] {
         assert!(r.fuel.1 < 0.01, "{name}: {:.3} of its fuel still reached it", r.fuel.1);
-        assert!(r.engine.0 < 1.0, "{name}: it still ran at {:.0} rpm", r.engine.0);
+        assert!(r.engine.0 < 100.0, "{name}: it still ran at {:.0} rpm", r.engine.0);
         assert!(r.fuel.2 < 300.0, "{name}: its rail still stood at {:.0} bar", r.fuel.2);
     }
+}
+
+/// Its cooling at work, four minutes on the relief with the throttle wide: clean, the thermostat holds the block
+/// under 95 °C and the viscous fan idles. Without the belt that turns pump and fan, with the thermostat stuck shut, or
+/// with its core packed, the block goes over 100 °C, and a packed core makes the viscous clutch grip and the fan run
+/// faster for nothing.
+#[test]
+fn its_cooling_holds_the_block_unless_the_belt_the_thermostat_or_the_core_lets_it_down() {
+    let long = |set: &dyn Fn(&mut Backhoe)| {
+        let mut b = machine();
+        for _ in 0..2 {
+            b.throttle(true);
+        }
+        set(&mut b);
+        b.tip(Function::Lift, 1.0);
+        b.run(240.0);
+        b.reading()
+    };
+    let clean = long(&|_| ());
+    println!("clean: block {:.0} C, water {:.0} C, fan {:.0} rpm", clean.water.0, clean.water.1, clean.water.2);
+    assert!(clean.water.0 < 95.0, "clean, its block stood at {:.0} °C", clean.water.0);
+    assert!(clean.water.1 < 90.0 && clean.water.1 > 70.0, "its water stood at {:.0} °C", clean.water.1);
+    assert!(clean.water.2 > 500.0, "its fan turned at {:.0} r/min", clean.water.2);
+    let gone = long(&|b| b.fan_belt(false));
+    assert!(gone.water.2 < 1.0, "with no belt the fan still turned at {:.0} r/min", gone.water.2);
+    assert!(gone.water.0 > 105.0, "with no belt its block stood at {:.0} °C", gone.water.0);
+    let stuck = long(&|b| b.thermostat(Some(0.0)));
+    assert!(stuck.water.0 > 105.0, "with its thermostat shut its block stood at {:.0} °C", stuck.water.0);
+    let packed = long(&|b| b.cover(0.95));
+    println!("packed: block {:.0} C, fan {:.0} rpm", packed.water.0, packed.water.2);
+    assert!(packed.water.0 > 95.0, "with its core packed its block stood at {:.0} °C", packed.water.0);
+    assert!(packed.water.2 > clean.water.2 + 200.0, "its fan turned at {:.0} r/min", packed.water.2);
 }

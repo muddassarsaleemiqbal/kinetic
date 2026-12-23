@@ -1,6 +1,6 @@
 //! Bench 4's log splitter, its backhoe loader and its tail lift on the panel.
 
-use kn_stress::machines::backhoe::{Backhoe, Function};
+use kn_stress::machines::backhoe::{Backhoe, BackhoeReading, Function};
 use kn_stress::machines::splitter::Splitter;
 use kn_stress::machines::tail_lift::TailLift;
 
@@ -85,6 +85,47 @@ pub(super) fn splitter_lines(s: &Splitter) -> Vec<(String, Tone)> {
     ]
 }
 
+/// What its fuel system shows: what is left, what reaches the engine, the rail, and what is wrong with it.
+fn fuel_line(r: &BackhoeReading) -> (String, Tone) {
+    let (left, share, rail) = r.fuel;
+    let (clogged, pump, cold) = r.fuel_faults;
+    let mut why = Vec::new();
+    if clogged > 0.0 {
+        why.push(format!("filter {:.0} % clogged", 100.0 * clogged));
+    }
+    if !pump {
+        why.push("LIFT PUMP DEAD".to_owned());
+    }
+    if cold {
+        why.push("a cold morning".to_owned());
+    }
+    if left < 1.0 {
+        why.push("TANK DRY".to_owned());
+    }
+    let note = if why.is_empty() { String::new() } else { format!("; {}", why.join(", ")) };
+    let text = format!("fuel: {left:.0} L, {:.0} % of what it asks for, rail {rail:.0} bar{note}", 100.0 * share);
+    (text, if share < 0.5 { Tone::Bad } else { Tone::Plain })
+}
+
+/// What its cooling shows: the block, the water leaving it, the fan, and what is wrong with it.
+fn water_line(r: &BackhoeReading) -> (String, Tone) {
+    let (block, water, fan) = r.water;
+    let (belt, stuck, covered) = r.water_faults;
+    let mut why = Vec::new();
+    if !belt {
+        why.push("FAN BELT GONE".to_owned());
+    }
+    if let Some(at) = stuck {
+        why.push(format!("thermostat stuck {:.0} % open", 100.0 * at));
+    }
+    if covered > 0.0 {
+        why.push(format!("core {:.0} % covered", 100.0 * covered));
+    }
+    let note = if why.is_empty() { String::new() } else { format!("; {}", why.join(", ")) };
+    let text = format!("cooling: block {block:.0} °C, water {water:.0} °C, fan {fan:.0} rpm{note}");
+    (text, if block > 100.0 { Tone::Bad } else { Tone::Plain })
+}
+
 pub(super) fn backhoe_lines(b: &Backhoe) -> Vec<(String, Tone)> {
     let r = b.reading();
     let (flow, line, bank) = r.pump;
@@ -143,6 +184,8 @@ pub(super) fn backhoe_lines(b: &Backhoe) -> Vec<(String, Tone)> {
             },
             if r.fuel.1 < 0.5 { Tone::Bad } else { Tone::Plain },
         ),
+        fuel_line(&r),
+        water_line(&r),
         (
             match r.bucket {
                 (kg, Some(read)) => format!("bucket: {kg:.0} kg in it, weighed at {read:.0} kg"),

@@ -27659,3 +27659,32 @@ The catalogue's packer "clogs in wet clay", and ours (§893) rolled over everyth
 - **The truck** (bench 4) has both: 6 L in its box, 9 L in its axle, 80W-90, each warmed by its own losses and cooled by the wind (`GearOil`, without its pump: `GearOilSpec::splash`). In neutral the countershaft still turns. Warm, both take 2 N·m; after a night at −25 °C 39 N·m, 19 N·m more of the engine, and a minute and a half's work warms them only 2 to 5 K. `L` gives the frost and `T` lets the box's oil out, which heats it five times as fast on a hill.
 - **Estimates:** the wheels' sizes and dips, the bearings' sizes, the cases' heat and what the wind takes.
 - **Left out:** the synchro cones' and free wheels' oil films between the input and the output, scuffed teeth and seized bearings in a dry box, the engine's own start in the same frost (a block heater keeps it warm), and the bath of the car, the artic and the tractor.
+
+## 875. The backhoe's cooling (`kn_couple_machines::cooling`; `machines-engines.md` §5; audit: no caller)
+
+**What.** The backhoe loader's engine is now cooled by a real circuit: a pump and a viscous fan on the crank, a wax
+thermostat with its bypass, a radiator, and a closed header with its cap. The block's metal is what the engine feels as
+its water, and the fan takes its torque off the crank. Key `G` on bench 4 walks the three faults: the belt goes, the
+thermostat sticks shut, the core packs with chaff, and then it is clean again.
+
+**Why.** `kn_couple_machines::Cooling` had no caller either (§874 found its neighbour, the fuel system, in the same
+state). Nothing in the game could overheat, so a machine worked as well with its radiator blocked as without.
+
+**What the checks found.** Four minutes at work, the throttle wide and the lift held on its relief, from a warm start
+at 85 °C:
+
+| | The block | The water | The fan |
+| --- | --- | --- | --- |
+| Clean | 88 °C | 82 °C | 999 r/min |
+| Its fan belt gone | 110 °C | 105 °C | stopped |
+| Thermostat stuck shut | 109 °C | 108 °C | 999 r/min |
+| Core 95 % covered | 101 °C | 99 °C | 1,546 r/min |
+
+The last line is the one worth reading twice: nobody wrote it. With its core packed, the air leaving the radiator is
+hot, the viscous clutch grips on that heat, and the fan runs half as fast again as it does clean, taking more of the
+engine's power to move air that cannot get through. That is what a blocked radiator does on a real machine.
+
+**Left out.** No hole in a hose or cap off on this bench (the model has both; the backhoe has no coolant to lose on
+camera yet), no oil or EGR cooler putting heat straight into the water, and no gasket blowing gas into it, though the
+engine already gives that number and the circuit takes it. The machine stands still, so the core has only what its fan
+draws: no ram air.

@@ -15,15 +15,17 @@
 
 use core::f64::consts::PI;
 
-use kn_couple_machines::{FuelInputs, FuelSpec, FuelSystem, Weigher, WeigherSpec};
+use kn_math::DVec3;
+
+use kn_couple_machines::{Cooling, CoolingInputs, CoolingSpec, FuelInputs, FuelSpec, FuelSystem, Weigher, WeigherSpec};
 use kn_engine::engine::{Engine, Inputs};
 use kn_engine::governor::Governor;
 use kn_impact::{Breaking, Point};
 use kn_net::fluid::{AirInOil, BreakerSpec, DIESEL, Joystick};
 use kn_net::{Network, Node, PortDrive};
 use kn_units::{
-    CubicMeters, CubicMetersPerSecond, Kelvin, KilogramsPerSecond, Meters, MetersPerSecond, Newtons, Pascals,
-    RadiansPerSecond, Seconds, SquareMeters,
+    CubicMeters, CubicMetersPerSecond, Kelvin, KilogramsPerCubicMeter, KilogramsPerSecond, Meters, MetersPerSecond,
+    Newtons, Pascals, RadiansPerSecond, Seconds, SquareMeters, Watts,
 };
 
 use super::specs::four_five;
@@ -68,6 +70,13 @@ const BURNS: f64 = 3.67e-3;
 const DAYS: (f64, f64) = (20.0, -12.0);
 /// What lies under the pick-up and cannot be drawn, m³: the last 50 mL of the tank.
 const DREGS: f64 = 5e-5;
+/// The water it starts at, °C: a machine already at work, as its engine's own warm start says.
+const WARM: f64 = 85.0;
+/// The air round it, Pa.
+const ATMOSPHERE: f64 = 101_325.0;
+/// What its engine gives its water at full load, W: a 4.5 L diesel of about 55 kW gives its coolant about as much
+/// again (Heywood, section 12.2: a third of the fuel's energy each to the shaft, the exhaust and the coolant).
+const HEAT: f64 = 50e3;
 /// Its weigher: the rod speeds it weighs between, m/s, and the travel it weighs over, m (this machine's set-up).
 const WEIGHS: (f64, f64) = (0.140, 0.185);
 const OVER: (f64, f64) = (0.25, 0.55);
@@ -106,6 +115,11 @@ pub struct BackhoeReading {
     /// What is wrong with the fuel: the share of the filter clogged, whether its lift pump works, and whether it stands
     /// out on a cold morning with summer diesel in it.
     pub fuel_faults: (f64, bool, bool),
+    /// Its cooling: the block's metal and the water leaving it, °C, and the fan's speed, r/min.
+    pub water: (f64, f64, f64),
+    /// What is wrong with the cooling: its belt, where its thermostat is stuck if it is, and the share of its core
+    /// covered.
+    pub water_faults: (bool, Option<f64>, f64),
     /// Whether every step's network has settled.
     pub settled: bool,
 }
@@ -133,6 +147,13 @@ fn fuelled(net: &mut Network<f64>) -> FuelSystem {
     FuelSystem::lay(net, &spec, DIESEL)
 }
 
+/// Its cooling: a pump and a fan on the crank, a wax thermostat, a radiator and a closed header.
+fn cooled(net: &mut Network<f64>) -> Option<Cooling> {
+    let rated = RadiansPerSecond::new(SPEEDS[3] * RPM);
+    let spec = CoolingSpec::diesel(Watts::new(HEAT), rated)?;
+    Some(Cooling::lay(net, &spec, Kelvin::from_celsius(WARM)?))
+}
+
 /// The backhoe loader.
 pub struct Backhoe {
     engine: Engine,
@@ -158,6 +179,10 @@ pub struct Backhoe {
     supply: FuelSystem,
     diesel: f64,
     asked: f64,
+    /// Its cooling in its own circuit, and what the engine last gave its water, W, and in gas through a gasket, kg/s.
+    water: Network<f64>,
+    cooling: Cooling,
+    heat: (f64, f64),
     /// The fuel's temperature.
     cold: Kelvin,
     reading: BackhoeReading,
@@ -173,6 +198,8 @@ impl Backhoe {
         let engine = Engine::new(four_five(Some(governor))?, 0.3, 101_325.0, 293.15, 353.15).ok()?;
         let mut fuel_net = Network::<f64>::default();
         let supply = fuelled(&mut fuel_net);
+        let mut water_net = Network::<f64>::default();
+        let cooling = cooled(&mut water_net)?;
         let point = Point::moil(BreakerSpec::LIGHT.tool);
         let slab = Breaking::new(point, Pascals::new(SLAB.0), Meters::new(SLAB.1), Meters::new(SLAB.2));
         Some(Self {
@@ -195,6 +222,9 @@ impl Backhoe {
             supply,
             diesel: 1e-3 * FUEL,
             asked: 0.0,
+            water: water_net,
+            cooling,
+            heat: (0.0, 0.0),
             cold: Kelvin::from_celsius(DAYS.0)?,
             reading: BackhoeReading { settled: true, ..BackhoeReading::default() },
         })
@@ -291,6 +321,21 @@ impl Backhoe {
         Some(())
     }
 
+    /// Takes the belt that turns its pump and fan, or fits a new one.
+    pub fn fan_belt(&mut self, works: bool) {
+        self.cooling.faults.belt = works;
+    }
+
+    /// Sticks its thermostat where `at` says, 0 shut and 1 open, or frees it with `None`.
+    pub fn thermostat(&mut self, at: Option<f64>) {
+        self.cooling.faults.thermostat = at.map(|a| a.clamp(0.0, 1.0));
+    }
+
+    /// Covers `share` of the radiator's face with chaff, mud or a sheet of cardboard.
+    pub fn cover(&mut self, share: f64) {
+        self.cooling.faults.covered = share.clamp(0.0, 1.0);
+    }
+
     /// Puts `kg` in the loader's bucket, and forgets what the weigher last made of it.
     pub fn fill(&mut self, kg: f64) {
         self.load = kg.max(0.0);
@@ -330,10 +375,14 @@ impl Backhoe {
             }
         }
         let share = self.fuel_step(omega);
+        let (block, drag) = self.water_step(omega);
         let mut inputs = Inputs::warm(theta, omega, DT, 0.0);
         inputs.fuel_supply = share;
+        inputs.t_coolant = block;
+        load -= drag;
         let out = self.engine.step(&inputs);
         self.asked = out.fuel_asked;
+        self.heat = (out.q_coolant, out.gas_to_coolant);
         let next = (INERTIA * omega + DT * (out.torque + load)) / (INERTIA + DT * (out.damping + eases));
         self.shaft = (theta + next.max(0.0) * DT, next.max(0.0));
         self.torque += (out.torque - out.damping * next - self.torque) * DT / 0.25;
@@ -457,6 +506,23 @@ impl Backhoe {
         self.supply.supply(&self.fuel)
     }
 
+    /// Runs the cooling for a step and gives the block's temperature, K, which is what the engine feels as its water,
+    /// and the torque its fan takes at the crank. The machine stands still, so its core has only what its fan draws
+    /// through it.
+    fn water_step(&mut self, omega: f64) -> (f64, f64) {
+        let inputs = CoolingInputs {
+            omega,
+            heat: self.heat.0,
+            cooler: 0.0,
+            gas: self.heat.1,
+            air: (DVec3::ZERO, KilogramsPerCubicMeter::new(ATMOSPHERE / (287.05 * self.cold.value())), self.cold),
+        };
+        self.cooling.drive(&mut self.water, &inputs, Seconds::new(DT));
+        let settled = self.water.step(Seconds::new(DT)).is_ok_and(|r| r.converged);
+        self.reading.settled &= settled;
+        (self.cooling.block(&self.water), self.cooling.fan(omega).1)
+    }
+
     /// Shows the weigher the lift's pressures and how its rod stands, its tap being on that cylinder.
     fn weigh(&mut self, dt: Seconds) {
         let [_, lift, _, _] = self.oil.rams;
@@ -489,6 +555,11 @@ impl Backhoe {
         r.fuel = (1e3 * self.diesel, self.supply.supply(&self.fuel), 1e-5 * rail[1]);
         let frost = self.cold.to_celsius() < 0.0;
         r.fuel_faults = (self.supply.faults.clogged, self.supply.faults.lift, frost);
+        let (block, water) = (self.cooling.block(&self.water), self.cooling.coolant(&self.water));
+        let fan = self.cooling.fan(self.shaft.1).0 / RPM;
+        r.water = (block - 273.15, water - 273.15, fan);
+        let faults = self.cooling.faults;
+        r.water_faults = (faults.belt, faults.thermostat, faults.covered);
     }
 
     /// Runs `seconds` more.
