@@ -28751,3 +28751,29 @@ so it runs four frames after each key where the machines lab runs twenty. A line
 
 **Not done here.** The damage, networks, weather, terrain, person and stress labs have panels of their own and no
 such sweep. Their sessions own them; the pattern is two dozen lines and worth copying.
+
+## 1046. Checking four numbers that were recalled, not read (issue #113)
+
+**Why.** Issue #113 lists values that were written from memory and attributed to a named standard or paper. A wrong
+one is worse than an honest estimate, because the citation beside it says it was read. These four could be checked
+against free public sources, so I checked them.
+
+**Confirmed.**
+
+| Number | Where it is used | What the check found |
+| --- | --- | --- |
+| M8 stress area 36.6 mm² | the PTO's shear bolt (`kn_stress::machines::pto`) | 36.6 mm² for M8 coarse thread, in a published fastener table |
+| Class 8.8 at 800 MPa | the same | its minimum ultimate load of 29.2 kN over that area is 798 MPa |
+| `α_v` 0.6 through the thread | the same | 0.6 for classes 4.6, 5.6 and 8.8, and 0.5 for 4.8, 5.8, 6.8 and 10.9, from Eurocode 3's table 3.4 |
+| Woschni's 6.18 in gas exchange | `kn_engine::combustion::closed` | a university course page gives the same 6.18 on mean piston speed |
+
+The sources are a fastener table, a published bolt-design tool's manual and a Colorado State course page: public, and
+all three agree with what the code already had. Nothing changes.
+
+**One is still open, and it matters.** Our wall heat uses Woschni's coefficient with a temperature exponent of
+−0.55, which is the form Heywood prints and which the code cites. A public implementation of the same correlation
+(libICEpost) uses −0.53. Between 400 K and 1,500 K the two differ by 11 to 14 % in the heat transfer coefficient,
+which lands straight on ENG-01's brake efficiencies. Woschni's own paper, SAE 670931, is behind a paywall, so I
+cannot settle it here; whoever buys or borrows that paper should settle it and say so in this decision. Until then
+the figure is what Heywood prints, and the uncertainty is worth remembering when an engine's efficiency is a point
+or two off.
