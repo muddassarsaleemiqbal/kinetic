@@ -53,6 +53,7 @@ pub mod hoist;
 pub mod hydro;
 pub mod hydrostat;
 pub mod lifter;
+pub mod loader;
 pub mod mounted;
 pub mod mower;
 pub mod mowing;

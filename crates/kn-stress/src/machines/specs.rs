@@ -103,6 +103,13 @@ pub fn ten_four(governor: Option<Governor>) -> Option<EngineSpec> {
     })
 }
 
+/// A 6.7 L six, 150 kW at 2,000 rpm: MECH-05's four with half as many cylinders again (`grown`, at its own size), and its air with them.
+#[must_use]
+pub fn six_seven(governor: Option<Governor>) -> Option<EngineSpec> {
+    let six = grown(four_five(governor)?, 1.0, 6, 1.5)?;
+    Some(EngineSpec { pump: OilPump::sized(4.0e5, 2000.0 * PI / 30.0, 5.0e5), ..six })
+}
+
 /// A four like `four` made larger by similarity (Heywood, §2.13): every length `length` times the four's, with `cylinders`, and taking
 /// `air` times its air. Its oil pump, its injection and its governor stay the four's.
 fn grown(four: EngineSpec, length: f64, cylinders: usize, air: f64) -> Option<EngineSpec> {

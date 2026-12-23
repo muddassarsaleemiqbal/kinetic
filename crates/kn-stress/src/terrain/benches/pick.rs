@@ -4,8 +4,10 @@ use kn_math::DVec3;
 
 use super::super::{Site, TerrainKind};
 use super::tester::Dials;
-use super::{banks, blades, dammed, gate, hillside, lifts, plates, rain, shovel, slopes, stony, tester, tipped};
-use crate::machines::digger;
+use super::{
+    banks, blades, dammed, gate, hillside, lifts, loading, plates, rain, shovel, slopes, stony, tester, tipped,
+};
+use crate::machines::{digger, loader};
 use crate::traction::dozer;
 
 /// How wet a bench's own ground is (`terrain.md` §9.2, the lab's `M` key): its saturation before weather.
@@ -97,6 +99,8 @@ pub enum Bench {
     Banks,
     /// Bench 16: a field's gate, the mud that tractors bring through it onto a road, and pickups that brake on that.
     Gate,
+    /// Bench 15: a wheel loader taking a stockpile of gravel to a heap beside, by its driver or in a person's hands.
+    Loading,
 }
 
 /// The cabs of a bench's machines whose levers a person can take.
@@ -106,6 +110,8 @@ pub enum Cabs {
     Diggers(digger::Cabs),
     /// Bulldozers'.
     Dozers(dozer::Cabs),
+    /// Wheel loaders'.
+    Loaders(loader::Cabs),
 }
 
 impl Bench {
@@ -127,6 +133,7 @@ impl Bench {
             12 => Some(Self::Lifts),
             13 => Some(Self::Dammed),
             14 => Some(Self::Banks),
+            15 => Some(Self::Loading),
             16 => Some(Self::Gate),
             _ => None,
         }
@@ -149,13 +156,14 @@ impl Bench {
             Self::Hillside => "-  A felled hillside and a wooded one in the rain".to_owned(),
             Self::Lifts => "=  A shaking roller and a still one on loose lifts".to_owned(),
             Self::Dammed => "<-  A hillside that dams a stream".to_owned(),
+            Self::Loading => ";  A wheel loader and its stockpile".to_owned(),
             Self::Banks => "\\  A bare clay bank and one with a berm".to_owned(),
             Self::Gate => "'  Mud from a field's gate on a road".to_owned(),
         }
     }
 
     /// Whether [`Self::build`] wets its ground as asked: benches 1, 2, 5, 7, 11, 13 and 14 build their own ground at that wetness;
-    /// benches 3, 4, 8 to 10, 12 and 16 and the monster scenes build theirs as their scenes set it, and take no wetness.
+    /// benches 3, 4, 8 to 10, 12, 15 and 16 and the monster scenes build theirs as their scenes set it, and take no wetness.
     #[must_use]
     pub const fn wets(self) -> bool {
         match self {
@@ -169,6 +177,7 @@ impl Bench {
             | Self::Shovel
             | Self::Tipped
             | Self::Lifts
+            | Self::Loading
             | Self::Gate => false,
         }
     }
@@ -180,12 +189,13 @@ impl Bench {
             Self::Dammed => Some(dammed::LOOKS),
             Self::Banks => Some(banks::LOOKS),
             Self::Gate => Some(gate::LOOKS),
+            Self::Loading => Some(loading::LOOKS),
             _ => None,
         }
     }
 
     /// Its site as [`Self::build`] has it, and what a person can work on it by hand: the levers of bench 3's digger, of bench 8's
-    /// with the breaker and the grapple, of the monster scene's and of bench 4's dozer, and the dials of bench 2's testers.
+    /// with the breaker and the grapple, of the monster scene's and of bench 4's dozer, bench 15's loader, and the dials of bench 2's testers.
     #[must_use]
     pub fn open(self, wet: Wetness) -> (Site, Option<Hold>) {
         let k = match self {
@@ -200,6 +210,10 @@ impl Bench {
             Self::Blades => {
                 let (site, cabs) = blades::bench();
                 return (site, Some(Hold::Cabs(Cabs::Dozers(cabs))));
+            }
+            Self::Loading => {
+                let (site, cabs) = loading::bench();
+                return (site, Some(Hold::Cabs(Cabs::Loaders(cabs))));
             }
             Self::Trench => 1,
             Self::Monster(TerrainKind::Digger, k) => k,
@@ -228,6 +242,7 @@ impl Bench {
             Self::Dammed => dammed::bench(wet),
             Self::Banks => banks::bench(wet),
             Self::Gate => gate::bench(),
+            Self::Loading => loading::bench().0,
         }
     }
 }

@@ -5,7 +5,7 @@
 
 use kn_net::fluid::{
     BreakerSpec, Check, Compensator, Counterbalance, Cylinder, HYDRAULIC_OIL, HydraulicHammer, HydraulicMotor, Orifice,
-    Relief, SectionalValve, Sensing, SensingPump, Tank, Volume,
+    PriorityValve, Relief, SectionalValve, Sensing, SensingPump, SteeringSpec, SteeringUnit, Tank, Volume,
 };
 use kn_net::{Domain, Handle, Network, Node, Store};
 use kn_physics::JointId;
@@ -56,6 +56,17 @@ pub struct Section {
     pub lines: [Node; 2],
     /// Its rams.
     pub rams: Vec<Handle<Cylinder>>,
+    /// Its work's two ports, past the valves that hold its load: a ram's cap and its rod end.
+    pub ports: [Node; 2],
+}
+
+/// A bank's steering, served before its sections ([`Bank::steered`]).
+#[derive(Clone, Copy, Debug)]
+pub struct Steering {
+    /// Its unit, to be linked to the steering wheel.
+    pub unit: Handle<SteeringUnit>,
+    /// The valve that serves it first.
+    pub first: Handle<PriorityValve>,
 }
 
 /// What a section drives.
@@ -71,9 +82,57 @@ pub(crate) enum Work<'a> {
 impl Bank {
     /// A bank on `c`, its pump of `size` on `crank` drawing from `tank`.
     pub fn new(c: &mut Coupled<f64>, crank: JointId, tank: Store, size: &Size) -> Self {
+        Self::on(c, crank, tank, size, None)
+    }
+
+    /// The same whose pump serves a steering unit of `spec` first, which works the rams `acts`: a positive turn of the wheel pushes the second one
+    /// out and pulls the first one in. `None` for a ram that is not one.
+    pub(crate) fn steered(
+        c: &mut Coupled<f64>,
+        crank: JointId,
+        tank: Store,
+        size: &Size,
+        (spec, acts): (SteeringSpec, &[Act; 2]),
+    ) -> Option<(Self, Steering)> {
+        let oil = HYDRAULIC_OIL;
+        let [main, supply, signal, a, b] = [(); 5].map(|()| c.net.node(Domain::Hydraulic));
+        let bank = Self::on(c, crank, tank, size, Some(main));
+        let gallery = bank.gallery;
+        let area = SectionalValve::centre_for(lpm(size.relief), Pascals::from_bar(2.0), oil);
+        let first = c.net.add(PriorityValve::new([main, supply, gallery, signal], Pascals::from_bar(DROP), area, oil));
+        for node in [gallery, supply, signal] {
+            c.net.add(Volume::new(node, CubicMeters::new(1e-4), oil));
+        }
+        c.net.add(Check::new(signal, bank.sensed, Pascals::from_bar(0.2), lpm(20.0)));
+        // With no pump the wheel draws its oil from the tank.
+        c.net.add(Check::new(bank.returns, supply, Pascals::from_bar(0.1), spec.rated));
+        let unit = c.net.add(SteeringUnit::new([supply, bank.returns, a, b, signal], spec, oil));
+        let highest = 0.84 * size.highest;
+        let mut ends = Vec::new();
+        for (port, act) in [(b, acts.first()?), (a, acts.get(1)?)] {
+            let line = c.net.node(Domain::Hydraulic);
+            hose(&mut c.net, (port, line), (0.019, act.hose, 1), oil);
+            // Its shock valves: what a wheel's blow makes over the setting goes to the tank, and the other side fills from it.
+            c.net.add(Relief::new(line, bank.returns, Pascals::from_bar(highest), spec.rated));
+            c.net.add(Check::new(bank.returns, line, Pascals::from_bar(0.2), spec.rated));
+            ends.push(line);
+        }
+        let (other, port) = (*ends.first()?, *ends.get(1)?);
+        for (act, (cap, rod_end)) in acts.iter().zip([(other, port), (port, other)]) {
+            let Drive::Cylinder { bore, rod, stroke } = act.drive else { return None };
+            let [bore, rod, stroke] = [bore, rod, stroke].map(Meters::new);
+            let ram = c.net.add(Cylinder::new(cap, rod_end, bore, rod, stroke, oil));
+            c.link(act.joint, ram);
+        }
+        Some((bank, Steering { unit, first }))
+    }
+
+    /// A bank whose pump fills `main` where one is given, and the gallery itself where not.
+    fn on(c: &mut Coupled<f64>, crank: JointId, tank: Store, size: &Size, main: Option<Node>) -> Self {
         let oil = HYDRAULIC_OIL;
         let node = |c: &mut Coupled<f64>| c.net.node(Domain::Hydraulic);
         let (inlet, gallery, sensed) = (node(c), node(c), node(c));
+        let main = main.unwrap_or(gallery);
         let (suction, returns) = (fitting(&mut c.net, tank), node(c));
         hose(&mut c.net, (suction, inlet), (0.08, 0.8, 1), oil);
         let back = fitting(&mut c.net, tank);
@@ -81,11 +140,11 @@ impl Bank {
         let highest = size.highest;
         let sensing = Sensing { margin: Pascals::from_bar(size.margin), cut_off: Pascals::from_bar(highest) };
         let d = CubicMetersPerRadian::from_cc_per_rev(size.pump);
-        let pump = SensingPump::new([inlet, gallery, sensed], d, 0.9, 0.04, size.rated, sensing);
+        let pump = SensingPump::new([inlet, main, sensed], d, 0.9, 0.04, size.rated, sensing);
         let pump = c.net.add(pump.limited(NewtonMeters::new(size.torque)));
         c.link(crank, pump);
-        c.net.add(Relief::new(gallery, returns, Pascals::from_bar(highest + 25.0), lpm(size.relief)));
-        c.net.add(Volume::new(gallery, CubicMeters::new(1e-3), oil));
+        c.net.add(Relief::new(main, returns, Pascals::from_bar(highest + 25.0), lpm(size.relief)));
+        c.net.add(Volume::new(main, CubicMeters::new(1e-3), oil));
         c.net.add(Volume::new(sensed, CubicMeters::new(5e-5), oil));
         c.net.add(Orifice::new(sensed, returns, SquareMeters::new(3e-7), oil));
         Self { gallery, returns, sensed, highest, pump }
@@ -150,7 +209,7 @@ impl Bank {
                 }
             }
         }
-        Some(Section { spool, full: full.value(), lines: [va, vb], rams: cylinders })
+        Some(Section { spool, full: full.value(), lines: [va, vb], rams: cylinders, ports: [ca, cb] })
     }
 
     /// Adds a section for a breaker of `spec` on `c`, and the breaker: one way, set to the middle of what the breaker is meant for, its hoses along an arm.

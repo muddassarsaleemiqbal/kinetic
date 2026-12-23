@@ -11,6 +11,7 @@ mod hillside;
 mod hoist;
 mod hoppers;
 mod lifts;
+pub(crate) mod loading;
 mod pick;
 mod plates;
 mod press;

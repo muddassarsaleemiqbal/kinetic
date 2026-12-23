@@ -59,6 +59,8 @@ pub struct Powershift {
     input_torque: f64,
     /// The most its oil can press its packs with, Pa.
     supply: f64,
+    /// Whether both shuttle packs are let go.
+    neutral: bool,
 }
 
 impl Powershift {
@@ -70,7 +72,17 @@ impl Powershift {
         let shuttle = make(line, engine, input, &spec.shuttle);
         let groups = make(line, input, middle, &spec.group);
         let ranges = make(line, middle, output, &spec.range);
-        Self { spec, shuttle, groups, ranges, gear: [0, 0, 0], step: None, input_torque: 0.0, supply: f64::MAX }
+        Self {
+            spec,
+            shuttle,
+            groups,
+            ranges,
+            gear: [0, 0, 0],
+            step: None,
+            input_torque: 0.0,
+            supply: f64::MAX,
+            neutral: false,
+        }
     }
 
     /// The oil its packs live on: the most pressure it can give them and its viscosity now. Without this they get what they
@@ -108,6 +120,11 @@ impl Powershift {
         if reverse {
             self.gear[2] = 0;
         }
+    }
+
+    /// Lets go both shuttle packs (`true`), so that nothing drives the output however fast its engine turns, or takes the one of its way up again.
+    pub const fn set_neutral(&mut self, neutral: bool) {
+        self.neutral = neutral;
     }
 
     /// The shuttle, group and range engaged (the group being shifted to, during a step).
@@ -188,7 +205,7 @@ impl Part for Powershift {
         }
         let [sh, _, r] = self.gear;
         for (k, p) in self.shuttle.iter_mut().enumerate() {
-            hold(p, if k == sh { full } else { 0.0 }, supply);
+            hold(p, if k == sh && !self.neutral { full } else { 0.0 }, supply);
         }
         for (p, c) in self.groups.iter_mut().zip(caps) {
             hold(p, c, supply);

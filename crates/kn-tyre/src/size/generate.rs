@@ -103,12 +103,14 @@ impl Class {
     /// in Wong, *Theory of Ground Vehicles*, 4th ed., Wiley 2008, Table 1.9 (after Matthews and Talamo, *J. Agric.
     /// Eng. Res.* 10(2), 1965): 2.1–3.4 kN·s/m on 379–438 kN/m of non-rolling dynamic stiffness, `ζ` 0.06–0.09. It is
     /// a bias-ply tyre's figure carried to the radials of the class by its ratio, an estimate (`docs/decisions.md`
-    /// §388). Every other class: 0, no published figure (the suspension's damper carries the wheel hop).
+    /// §388). An earthmover's: the same ratio, its carcass being the same soft, lugged kind, an estimate too: no source gives one, and with none a
+    /// loader, which has no springs but its tyres, rocks for ever (§1052). Every other class: 0, no published figure (the suspension's damper
+    /// carries the wheel hop).
     #[must_use]
     pub const fn radial_damping_ratio(self) -> f64 {
         match self {
-            Self::Agricultural => 0.07,
-            Self::Passenger | Self::LightTruck | Self::Truck | Self::EarthMover | Self::Aircraft => 0.0,
+            Self::Agricultural | Self::EarthMover => 0.07,
+            Self::Passenger | Self::LightTruck | Self::Truck | Self::Aircraft => 0.0,
         }
     }
 }

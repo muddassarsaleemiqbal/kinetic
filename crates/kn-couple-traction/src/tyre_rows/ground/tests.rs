@@ -414,7 +414,10 @@ fn a_wheel_presses_no_cell_lower_than_its_round() {
         let Edit::Press { floor, .. } = edit else { panic!("{edit:?}") };
         let off = 0.125 * (f64::from(x) + 0.5);
         let by_hand = (hub.y - libm::sqrt(round * round - off * off)).max(f64::from(wall(x)) * 4e-5);
-        assert!((floor as f64 * 4e-5 - by_hand).abs() < 5e-5, "{floor} at {x}: {by_hand} m");
+        assert!(
+            (f64::from(i32::try_from(floor).unwrap()) * 4e-5 - by_hand).abs() < 5e-5,
+            "{floor} at {x}: {by_hand} m"
+        );
     }
 }
 

@@ -16,6 +16,7 @@ use kn_units::Meters;
 
 use crate::extent;
 use crate::follow::{FRAME, Follow, eye};
+use crate::loader;
 use crate::palette;
 use crate::sim::Lab;
 
@@ -102,9 +103,10 @@ pub(crate) fn frame(mut lab: ResMut<Lab>, mut follow: ResMut<Follow>, mut camera
 pub(crate) fn show(lab: Res<Lab>, mut cast: Cast<Thing>) {
     let world = &lab.site.world;
     let Moving { wheels, tracks: crawling, flows } = lab.site.moving();
-    // The sprockets are drawn as part of the tracks.
-    let sprockets: Vec<BodyId> = crawling.iter().flat_map(|c| c.sprockets.iter().copied()).collect();
-    let bodies = world.bodies().filter(|b| !sprockets.contains(b)).flat_map(|b| {
+    // The sprockets are drawn as part of the tracks, and a loader by `loader`.
+    let mut elsewhere: Vec<BodyId> = crawling.iter().flat_map(|c| c.sprockets.iter().copied()).collect();
+    elsewhere.extend(loader::own(lab.cabs()));
+    let bodies = world.bodies().filter(|b| !elsewhere.contains(b)).flat_map(|b| {
         let mut parts = drawn(world, b);
         // The solver's hull stands over the tracks as the whole undercarriage does, and would hide them: it is drawn
         // between them.

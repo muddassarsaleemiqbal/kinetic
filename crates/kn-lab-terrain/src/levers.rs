@@ -7,9 +7,11 @@
 //!
 //! The dozer's are the same two hands: `Y` and `H` its tracks ahead and back, `B` and `N` its turning, `I` and `K` its blade up and
 //! down, and `G` gives them back. `L` has its blade follow the laser on its tripod, whoever drives, and `O` kicks the tripod or sets it up again.
+//! The wheel loader's are too: `Y` and `H` its throttle ahead and back, `B` and `N` its steering wheel, `I`
+//! and `K` its arms up and down and `J` and `L` its bucket rolled back and tipped.
 
 use bevy::prelude::*;
-use kn_stress::machines::digger;
+use kn_stress::machines::{digger, loader};
 use kn_stress::terrain::benches::{Cabs, Hold};
 use kn_stress::traction::dozer::{self, Beam};
 
@@ -30,6 +32,8 @@ const BLADE: [KeyCode; 2] = [KeyCode::KeyI, KeyCode::KeyK];
 const HELP: &str = "arrows slew, stick  I K boom  J L bucket  Y H drive  B N turn  U a frosty weekend (Shift: a hot one)  Enter a season's sand in its centre joint";
 const BLADE_HELP: &str =
     "Y H drive  B N turn  I K blade up, down  L blade on the laser  O kick its tripod or set it up";
+const BUCKET: [KeyCode; 2] = [KeyCode::KeyJ, KeyCode::KeyL];
+const LOADER_HELP: &str = "Y H drive  B N steer  I K arms up, down  J L bucket back, tipped";
 
 /// Where the held keys put a lever.
 fn over(keys: &ButtonInput<KeyCode>, [plus, minus]: [KeyCode; 2]) -> f64 {
@@ -76,6 +80,13 @@ pub(crate) fn pull(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>) {
                 cabs.take(0, held.then_some(hands));
             }
         }
+        Lab { hold: Some(Hold::Cabs(Cabs::Loaders(cabs))), .. } => {
+            if let Some(held) = grip(&keys, cabs.taken(0), TRACKS.into_iter().chain([BLADE, BUCKET])) {
+                let [drive, turn] = TRACKS.map(|k| over(&keys, k));
+                let hands = loader::Grip { drive, turn, arms: over(&keys, BLADE), bucket: over(&keys, BUCKET) };
+                cabs.take(0, held.then_some(hands));
+            }
+        }
         _ => {}
     }
 }
@@ -112,6 +123,7 @@ pub(crate) fn lines(cabs: &Cabs, cab: usize) -> Vec<String> {
                 .flatten()
                 .collect(),
         ),
+        Cabs::Loaders(c) => (c.taken(0), LOADER_HELP.to_owned(), c.readings().first().map(board).into_iter().collect()),
     };
     let whose = if taken { "in your hands (G gives them back)" } else { "in its operator's (any key takes them)" };
     let mut out = vec![format!("levers {whose}: {help}\n")];
@@ -158,6 +170,25 @@ fn joint(passes: &[f64]) -> String {
         return String::new();
     }
     format!("; its centre joint weeps {ground:.1} L/min on the ground and passes {within:.1} between its lines")
+}
+
+/// A loader's instruments: its engine, its pump and what the steering takes of it first, its load, and what stands on its axles.
+fn board(r: &loader::Reading) -> String {
+    let [a, b, c, d] = r.tyres.map(|t| t / 1e3);
+    format!(
+        "engine {:.0} rpm, {:+.1} km/h; pump {:.0} bar {:.0} L/min, the steering {:.0} L/min of it; folded {:+.0} deg; {:.1} t in the bucket, its pin \
+         {:.1} m up; rear axle {:.0} kN, front {:.0} kN\n",
+        r.rpm,
+        r.speed * 3.6,
+        r.bar,
+        r.flow,
+        r.steers,
+        r.fold.to_degrees(),
+        r.load / 1e3,
+        r.height,
+        a + b,
+        c + d
+    )
 }
 
 /// A digger's instruments: its engine and its pump, what its rams push and what stands on its bucket.

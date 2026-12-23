@@ -13,7 +13,7 @@
 
 mod breaker;
 mod build;
-mod geometry;
+pub(super) mod geometry;
 mod grapple;
 mod hung;
 mod machine;

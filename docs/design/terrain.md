@@ -1198,6 +1198,8 @@ point-and-read on every cell/tool):
     where it starts saturated (`M`). The bed below falls dry and a lake rises above until it runs over; the spade (`X`) digs it a channel.
 14. **Bench 14 — Clay Banks (§3.13, `\`):** two pieces of a clay bank over a gravel road, a hut on each, in days of rain, an hour of it a second. The bare one slips on a round surface deep in the clay and takes its
     hut down with it; the one with a berm of gravel on its foot, as wet, stands.
+15. **Bench 15 — Wheel loader (decisions §1052 to §1056):** a 16 t loader on a rolled gravel yard takes a stockpile away bucket by bucket and tips it on a heap
+    beside, on its own engine and oil; its driver loads on a Y, or a person has it (`Y` `H` drive, `B` `N` steer, `I` `K` arms, `J` `L` bucket, `G` back to its driver).
 16. **Bench 16 — A Field's Gate (§3.14, `'`):** tractors bring wet clay out onto a dry road, and three pickups behind them brake from 50 km/h at one line: on the clean lane, on the mud, and on the mud with worn tyres.
 
 **Visual overlays (`V`):** PBR surface → soil kind & loose depth → moisture & frost depth → compaction/pre-consolidation

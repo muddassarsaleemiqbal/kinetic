@@ -88,10 +88,16 @@ impl Bucket {
     /// The same bucket with a lip `thick`, which bears on the ground it is pressed down on, that holds `struck` level with its sides and a
     /// heap over that ([`heaped_volume`], ISO 7451): what is more runs over its lip.
     #[must_use]
-    pub fn of(mut self, thick: Meters, struck: CubicMeters) -> Self {
+    pub fn of(self, thick: Meters, struck: CubicMeters) -> Self {
         let [across, back] = self.scoop.load.floor().map(Meters::new);
+        self.holding(thick, heaped_volume(struck, across, back))
+    }
+
+    /// The same bucket with a lip `thick` that holds `heaped`: a loader's, whose heap ISO 7546 has half as steep as a digger's.
+    #[must_use]
+    pub const fn holding(mut self, thick: Meters, heaped: CubicMeters) -> Self {
         self.thick = thick;
-        self.holds = Some(heaped_volume(struck, across, back));
+        self.holds = Some(heaped);
         self
     }
 

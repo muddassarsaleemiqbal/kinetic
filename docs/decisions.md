@@ -30263,7 +30263,7 @@ lip. Asked at the pressure on the flat, where such a rut gives nothing, every ru
 
 **Tests.** `kn-net-fluid`'s `tests/oil/steering.rs`.
 
-## 1053. A wheel presses the ground no lower than its own round (`tyres.md` §5.2) (2026-12-23)
+## 1053. A wheel presses the ground no lower than its own round (`tyres.md` §5.1) (2026-12-23)
 
 **The fault.** A tyre's rut is pressed as a plane through its patch, which leans as the ground under it does. Where a loader's front wheels spun at the foot of a gravel pile that plane stood nearly on end beside the hole they had dug, and pressed as it
 stood it put cells metres below the tyre. The wheels fell in after them.
@@ -30271,3 +30271,43 @@ stood it put cells metres below the tyre. The wheels fell in after them.
 **Decision.** No cell is pressed below the wheel's own circle over it, `h − √(r² − x²)`, let down at the shoulder where the wheel leans.
 
 **Test.** `a_wheel_presses_no_cell_lower_than_its_round`.
+
+## 1052. A 16 t wheel loader (`kn-stress`'s `machines/loader`; `docs/catalogue/coverage-machines.md`, WL) (2026-12-23)
+
+**Decision.** The whole machine is solved. A 6.7 L six of 150 kW drives it through a torque converter and a powershift box to both axles; two rams beside a pin half-way between the axles fold it by 40°; the rear axle swings; a Z-bar of five pins works a
+bucket of 3 m³ heaped (ISO 7546's slope of one in two); one load-sensing pump on the engine's crank feeds the steering first and then the arms and the bucket. Nothing but its driver's hands and feet moves it.
+- **The linkage's** lengths are estimates of the class. A search over them found arms that keep the bucket level within 4° all the way up, roll it back 42° at the ground and tip it 47° at the top.
+- **Its tyres** (23.5R25) are its only springs, and no figure for their damping turned up. With none it rocked for ever. They have the agricultural tyre's 0.07 of critical (§388), an estimate.
+- **Standing** with its foot on the brake, a loader's left pedal also lets the box go into neutral, so that the engine can run up for the pump (`Powershift::set_neutral`).
+
+**Effect.** It tips at 12.2 t straight and 10.6 t folded, by hand 12.6 and 10.7 from its bodies' moments; the catalogue has about 11 t at full turn (ISO 14397-1). It turns on a radius of 4.26 m at its front axle's middle.
+
+**Left.** Its axles' brakes are a torque on its wheels and not the discs in oil of the catalogue; its cooling fan turns with the crank; its cab has no springs.
+
+**Tests.** `it_tips_at_its_moments`, `it_turns_on_its_circle`, `a_person_lifts_its_arms`, `the_bucket_stays_level_all_the_way_up`.
+
+## 1054. Ride control: the arms hang on gas (`machines/loader/oil`) (2026-12-23)
+
+**Decision.** Going along with a load, a valve joins the lift rams' caps to an accumulator of 7.6 L precharged to 20 bar and their rod ends to the tank, each through an opening of 1.2 cm² that damps it. The arms' lever, the pile and the tip shut it.
+Lifted, the arms let oil through a twentieth of that opening into the gas, so that it has the load's pressure when they come to hang on it; empty, it dropped them by 6°. In a person's hands it opens from 5 km/h.
+
+**Effect.** Five tonnes in the bucket hang on it at about 1 Hz.
+
+**Test.** `ride_control_hangs_the_arms_on_gas`, against the gas's `p V^1.4`.
+
+## 1055. The man who loads with it (`machines/loader/driver`) (2026-12-23)
+
+**Decision.** He works on the Y that loaders work in: into the pile in his lowest group with the differentials locked, the bucket rolled back and the arms lifted a little as it fills, out backwards folding, over to the tip with the arms coming up, tipping,
+back, and into the pile again.
+- **He holds** the leading axle on his way as a dump truck's driver holds his lane, and begins to fold for a turn as long before it as the frames take. Backing, the rear axle leads: held by the front one, the machine swung out at every fold.
+- **At the tip** he looks for the heap's toe and stops short of it, so the heap grows toward him until there is no room left; at the pile he ends when it is gone.
+- **From elsewhere,** when a person hands the machine back, he drives to the Y along a tangent to one of two circles beside its line and round it, whichever way is shorter.
+
+**Effect.** 5.7 t a round, 34 s from the pile and back to it.
+
+**Tests.** `the_y_joins_its_arcs_and_lines`, `he_comes_back_to_the_y_from_anywhere`, `its_driver_fills_it_and_a_save_goes_on`, `its_driver_loads_round_after_round`.
+
+## 1056. The loader in the terrain lab (bench 15, `;`) (2026-12-23)
+
+**Decision.** A stockpile of gravel 3 m high on a rolled yard. Its driver loads until a person takes it: Y and H drive, B and N turn the steering wheel, I and K lift and lower the arms, J and L roll the bucket back and tip it, G gives it back. It is drawn open: the
+crank, the rods and the pistons, the fan, the flywheel, the pump, the shafts to both axles, the steering wheel, the rams and the lugs on the tyres all stand where the solver has them (`PLAN.md` §14.2).

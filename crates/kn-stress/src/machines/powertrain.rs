@@ -22,7 +22,7 @@ use kn_storage::tank::TankSpec;
 use kn_units::{KilogramMetersSquared, Kilograms, Meters, NewtonMeters, SquareMeters};
 
 use super::plumbed::Plumbed;
-use super::specs::{four_five, ten_four};
+use super::specs::{four_five, six_seven, ten_four};
 use super::tractor::box_spec;
 use crate::save::part;
 
@@ -47,6 +47,8 @@ const KNOWN: f64 = 0.1;
 pub enum Motor {
     /// MECH-05's 4.5 L diesel, rated at 2,200 rpm.
     Four,
+    /// A 6.7 L six (`specs::six_seven`), rated at 2,000 rpm: a wheel loader's.
+    Middle,
     /// The 10.4 L six (`specs::ten_four`), rated at 1,900 rpm.
     Six,
 }
@@ -57,6 +59,7 @@ impl Motor {
     pub const fn rated(self) -> f64 {
         match self {
             Self::Four => RATED,
+            Self::Middle => 2000.0 * core::f64::consts::PI / 30.0,
             Self::Six => 1900.0 * core::f64::consts::PI / 30.0,
         }
     }
@@ -66,6 +69,7 @@ impl Motor {
     const fn air(self) -> f64 {
         match self {
             Self::Four => 0.17,
+            Self::Middle => 0.23,
             Self::Six => 0.34,
         }
     }
@@ -75,6 +79,7 @@ impl Motor {
     const fn sizes(self) -> (f64, f64) {
         match self {
             Self::Four => (CRANK, 0.3),
+            Self::Middle => (1.3 * CRANK, 0.335),
             Self::Six => (2.0 * CRANK, 0.38),
         }
     }
@@ -85,7 +90,7 @@ impl Motor {
         let small = box_spec();
         match self {
             Self::Four => small,
-            Self::Six => PowershiftSpec {
+            Self::Middle | Self::Six => PowershiftSpec {
                 pack: WetSpec {
                     plates: ClutchSpec {
                         faces: 14.0,
@@ -107,6 +112,7 @@ impl Motor {
         let (crank, _) = self.sizes();
         let spec = match self {
             Self::Four => four_five(Some(Governor::placed(IDLE, 0.0, crank, 600.0, 6.0))),
+            Self::Middle => six_seven(Some(Governor::placed(IDLE, 0.0, crank, 900.0, 6.0))),
             Self::Six => ten_four(Some(Governor::placed(IDLE, 0.0, crank, 1400.0, 6.0))),
         };
         Engine::new(spec?, 0.0, 101_325.0, 293.15, 363.15).ok()
@@ -159,6 +165,8 @@ pub struct Powertrain {
     /// The engine's crank, the converter's turbine and the axles' carriers.
     crank: Shaft,
     turbine: Shaft,
+    /// The box's output, which the shafts to both axles turn with.
+    output: Shaft,
     carriers: [Shaft; 2],
     gearbox: Handle<Powershift>,
     converter: Handle<Converter>,
@@ -167,6 +175,11 @@ pub struct Powertrain {
     known: f64,
     /// What the driver's hand has added to the lever for the speed missed so far, m/s.
     trim: f64,
+    /// What the pumps on its crank take from it: a torque along its turning and its fall with speed, N·m and N·m·s.
+    #[serde(default)]
+    pumps: (f64, f64),
+    /// The least speed asked of its engine, rad/s ([`Self::rev`]).
+    revs: f64,
     chassis: BodyId,
     /// The engine's circuits and its tank, where it carries them ([`Powertrain::plumbed`]), saved on their own.
     #[serde(skip)]
@@ -240,6 +253,7 @@ impl Powertrain {
             engine,
             crank,
             turbine: input,
+            output,
             carriers,
             gearbox,
             converter,
@@ -247,6 +261,8 @@ impl Powertrain {
             gears,
             known,
             trim,
+            pumps: (0.0, 0.0),
+            revs: 0.0,
             chassis,
             room: None,
         })
@@ -309,7 +325,7 @@ impl Powertrain {
             self.trim = 0.0;
         }
         if let Some(g) = self.engine.governor.as_mut() {
-            g.setpoint = lever.clamp(IDLE, 1.05 * self.gears.motor.rated());
+            g.setpoint = lever.max(self.revs).clamp(IDLE, 1.05 * self.gears.motor.rated());
         }
         let (theta, omega) = self.motion(world, self.crank);
         let out = self.burn(world, (theta, omega), h);
@@ -317,7 +333,7 @@ impl Powertrain {
         if torque.is_finite() {
             self.known += (torque - self.known) * h / KNOWN;
         }
-        self.line.apply(self.crank, out.torque, out.damping);
+        self.line.apply(self.crank, out.torque + self.pumps.0, out.damping + self.pumps.1);
         if let Some(b) = self.line.get_mut(self.gearbox) {
             b.set_input_torque(NewtonMeters::new(self.known));
         }
@@ -326,11 +342,41 @@ impl Powertrain {
         }
     }
 
+    /// The crank's hinge, for the pumps on it ([`Self::pumping`]).
+    #[must_use]
+    pub fn shaft(&self) -> Option<JointId> {
+        self.joints.get(self.crank.index()).copied()
+    }
+
+    /// What the pumps on its crank put on it from the next step on: `effort − damping ω`, N·m.
+    pub const fn pumping(&mut self, effort: f64, damping: f64) {
+        self.pumps = (effort, damping);
+    }
+
+    /// Puts the box in its group `group`, from 0, under power.
+    pub fn shift(&mut self, group: usize) {
+        if let Some(b) = self.line.get_mut(self.gearbox) {
+            b.shift_group(group);
+        }
+    }
+
     /// Puts the box in reverse or ahead; it stays in its lowest range either way once it has reversed.
     pub fn reverse(&mut self, reverse: bool) {
         if let Some(b) = self.line.get_mut(self.gearbox) {
             b.set_reverse(reverse);
         }
+    }
+
+    /// Lets the box go into neutral (`true`) or takes it up again.
+    pub fn declutch(&mut self, open: bool) {
+        if let Some(b) = self.line.get_mut(self.gearbox) {
+            b.set_neutral(open);
+        }
+    }
+
+    /// Asks at least this `share` of its rated speed of the engine, whatever the speed wanted on the ground: for the pumps on its crank.
+    pub const fn rev(&mut self, share: f64) {
+        self.revs = share * self.gears.motor.rated();
     }
 
     /// Whether the box is in reverse.
@@ -353,6 +399,19 @@ impl Powertrain {
         if let Some(l) = &mut self.link {
             l.after(world, &mut self.line);
         }
+    }
+
+    /// The bodies of its shafts, crank to carriers, which turn inside the chassis.
+    #[must_use]
+    pub fn shafts(&self, world: &World) -> Vec<BodyId> {
+        let own = self.joints.len().saturating_sub(4);
+        self.joints.iter().take(own).filter_map(|&j| Some(world.joint_bodies(j)?.1)).collect()
+    }
+
+    /// How far its crank and its shafts to the axles have turned, rad, and how fast they do, rad/s, for a drawing.
+    #[must_use]
+    pub fn turns(&self, world: &World) -> [(f64, f64); 2] {
+        [self.crank, self.output].map(|s| self.motion(world, s))
     }
 
     /// What it is doing.
