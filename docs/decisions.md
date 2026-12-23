@@ -28587,3 +28587,18 @@ and neither.
   bottle undrained for three more years. New, the bottle holds 58 bar, and the engine stalls long before; after
   twelve years it parts at 11.7 bar with 163 kJ, and there is no air left to start on.
 - **Not yet:** the shell's flight and its blast are figures on the panel, not bodies in the lab, which draws dials.
+
+## 1023. A fuse or a breaker past what it can break (Dec 23, 2026)
+
+`electrical-protection.md`: "the gap may arc at DC", "a fault above the breaking capacity damages it". Until now each opened whatever it met.
+
+- **DC fuses.** The arc over a melted element stands at about the voltage the fuse is made for and passes what the circuit gives it beyond
+  that. So `Fuse::holds` (32 V for a blade, 250 for a cartridge) and the pack fuse's `made_for` are the arc's voltage as well. Under it
+  the gap opens within the step, as it did.
+- **AC breakers** are given by the current they can break, `I_cn` or `I_cu`: 6 kA for a miniature one and 36 for a moulded case unless set.
+  Past it the contacts part and the arc burns on at some 30 V a pole, which takes three parts in a hundred off a short on 400 V. The breaker is burnt
+  out and its handle closes nothing.
+- **Arc voltages and roots are estimates**; how long a fuse's holder lasts under one is not modelled, so only the supply or its
+  contactors end it.
+- **In the lab**, bench 3's e-axle: O puts a truck's 58 V strip fuse in for the pack's own, then N crushes the cable. The right fuse ends it in
+  a step; the truck's melts as fast and the pack feeds the short through it until its cells burn by themselves.

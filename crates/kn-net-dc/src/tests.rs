@@ -447,3 +447,39 @@ fn a_resistor_changed_in_place_carries_its_new_current() {
     assert!(close(net.get(leak).unwrap().current().value(), volts / 100.0, 1e-9));
     assert!((net.get(leak).unwrap().resistance().value() - 100.0).abs() < 1e-12);
 }
+
+/// A 5 A blade on a short behind 0.5 Ω: at 12 V it opens and that is all. At 400 V, a battery car's, the arc over its melted element stands at
+/// some 32 V and passes `(400 − 32) / (0.5 + 0.02)` = 708 A, 22 kW in its holder, until the supply itself opens. A cartridge made for 250 V burns
+/// on there too, and one of 500 V goes out.
+#[test]
+fn a_cars_fuse_burns_on_behind_four_hundred_volts() {
+    let run = |cells: u8, fuse: fn(Node, Node) -> Fuse| {
+        let mut net = Network::<f64>::default();
+        let (pos, a) = (net.node(Domain::Electric), net.node(Domain::Electric));
+        let charge = Coulombs::from_amp_hours(600.0);
+        let battery = net.add(Battery::lead_acid(pos, Node::REFERENCE, cells, Ohms::new(0.25), charge));
+        let fuse = net.add(fuse(pos, a));
+        let load = net.add(Resistor::new(a, Node::REFERENCE, Ohms::new(0.25)));
+        for _ in 0..180 {
+            net.step(DT).unwrap();
+        }
+        let (burning, heat) = net.get(fuse).unwrap().arcing();
+        assert!(net.get(fuse).unwrap().blown());
+        let emf = net.get(battery).unwrap().emf().value();
+        (burning, heat.value(), net.get(load).unwrap().current().value(), emf)
+    };
+    let blade = |a, b| Fuse::blade(a, b, Amps::new(5.0));
+    let (burning, _, left, _) = run(6, blade);
+    assert!(!burning && left.abs() < 1e-9, "{left}");
+    let (burning, heat, left, emf) = run(189, blade);
+    println!("{left:.0} A, {heat:.0} J");
+    assert!(burning && close(left, (emf - 32.0) / 0.52, 1e-3) && heat > 5e4, "{left} {heat}");
+    let cartridge = |a, b| Fuse::cartridge(a, b, Amps::new(16.0));
+    assert!(run(189, cartridge).0);
+    let long = |a, b| {
+        let mut f = Fuse::cartridge(a, b, Amps::new(16.0));
+        f.holds = Volts::new(500.0);
+        f
+    };
+    assert!(!run(189, long).0);
+}

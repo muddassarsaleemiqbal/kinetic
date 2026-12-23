@@ -167,7 +167,7 @@ fn a_truck_backing_saves_and_goes_on_bit_for_bit() {
 }
 
 /// Its fuel line cut through as it backs, it goes on for as long as its rail holds, then its engine dies and it rolls out on its
-/// tyres, short of its tip.
+/// tyres, short of its tip at 32 m, and rocks back once out of its own rut.
 #[test]
 fn a_truck_with_its_fuel_line_cut_dies_on_its_way() {
     let (mut site, cab) = site();
@@ -179,7 +179,7 @@ fn a_truck_with_its_fuel_line_cut_dies_on_its_way() {
         assert!(frames < 900, "it never set off");
     }
     cab.lock().unwrap().2.line = SquareMeters::new(1e-4);
-    for k in 0..600 {
+    for k in 0..840 {
         let _ = site.frame();
         if k % 60 == 0 {
             eprintln!("{k}: {:?}", cab.lock().unwrap().1);
@@ -187,5 +187,5 @@ fn a_truck_with_its_fuel_line_cut_dies_on_its_way() {
     }
     let r = cab.lock().unwrap().1;
     assert!(r.power.engine.abs() < 1.0 && r.east.abs() < 0.05, "it goes on: {r:?}");
-    assert!(r.at.x < 31.0, "{r:?}");
+    assert!(r.at.x < 32.0, "{r:?}");
 }

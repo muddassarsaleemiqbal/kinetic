@@ -39,8 +39,9 @@ fn c2_dozer_takes_a_slice_of_its_heap_within_its_grousers_shear() {
     assert!(held > 0.35 * shear && held < shear, "pushed {held} N against the grousers' {shear} N");
     assert!(r.at.x > 9.0 && r.at.y > 1.0 && r.at.y < 1.9, "{r:?}");
     // Its inner track goes over the loose toe of the heap beside its slice and presses that down by up to 0.6 m; its outer one runs
-    // on loam, 0.1 m deep.
-    assert!(sunk > 1e-2 && sunk < 0.3, "{sunk} m");
+    // on loam, 0.1 m deep. Under a strip as narrow as a shoe the load goes deeper than the 2:1 spread had it (`docs/decisions.md` §944), and packs the
+    // toe a tenth further.
+    assert!(sunk > 1e-2 && sunk < 0.36, "{sunk} m");
     let (wide, one) = determinism(1, 8);
     assert!(wide.is_some() && wide == one, "{wide:?} against {one:?}");
 }

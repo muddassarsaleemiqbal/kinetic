@@ -4,8 +4,8 @@
 //! Over a step each cell's chemistry gives `E_oc i` (its equilibrium voltage, Bernardi et al. 1985's `U`, times the
 //! current through it, a short's and a bleed's included), and its stored energy falls by that, plus the charge lost to
 //! side reactions and self-discharge at `E_oc`, plus its reversible heat `−i T dU/dT` (the reaction's entropy) and its
-//! decomposition reactions' heat. That energy leaves as the terminals' `V I`, the cells' heat, their gas, the bleed resistors'
-//! and the pre-charge resistor's. The books keep each; `kn-couple-machines` meters them against the network's own
+//! decomposition reactions' heat. That energy leaves as the terminals' `V I`, the cells' heat, their gas, the bleed resistors',
+//! the pre-charge resistor's and that of a main fuse that burns on. The books keep each; `kn-couple-machines` meters them against the network's own
 //! terminal reading.
 
 use kn_units::{CubicMetersPerSecond, Kelvin};
@@ -36,6 +36,9 @@ pub struct Power {
     pub bleed: f64,
     /// The pre-charge resistor's heat, `R_pc I²`, while the contactors pre-charge.
     pub precharge: f64,
+    /// What a main fuse that burns on gives off.
+    #[serde(default)]
+    pub arc: f64,
     /// At its terminals, `V I`.
     pub terminal: f64,
 }

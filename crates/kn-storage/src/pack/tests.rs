@@ -406,6 +406,38 @@ fn a_dead_short_past_the_contactors_is_the_fuses() {
     assert!(passed < fuse.melts_on() * 1.35 + 1.1 * most * most * dt.value(), "{passed}");
 }
 
+/// The same short behind a truck's fuse, made for 58 V: it melts as soon as the right one and the short goes on, through its arc, with 58 V and what the
+/// arc's roots take off the pack's. Its books close with the arc's heat in them, and the arc dies once the short is taken off.
+#[test]
+fn a_fuse_made_for_a_truck_burns_on() {
+    let dt = Seconds::new(1.0 / 960.0);
+    let mut pack = Pack::new(cell(Chemistry::Nmc, 150.0), 96, thermal(3.0));
+    pack.put_fuse(Fuse::new(Amps::new(350.0)).made_for(Volts::new(58.0)));
+    let mut last = [0.0; 2];
+    for step in 0..480 {
+        let (e, r) = pack.companion(dt).unwrap();
+        let amps = e.value() / (r.value() + 1e-3);
+        let volts = pack.advance(Amps::new(amps), dt).value();
+        let p = pack.power();
+        let closes = p.chemical + p.reversible + p.reactions - p.terminal - p.heat - p.arc;
+        assert!(closes.abs() < 1e-6 * p.chemical, "{closes} W of {}", p.chemical);
+        if step == 0 || step == 479 {
+            last[usize::from(step > 0)] = amps;
+            assert!((volts / (amps * 1e-3) - 1.0).abs() < 1e-6, "{volts} V at {amps} A");
+        }
+    }
+    let (burning, heat) = pack.fuse().unwrap().arcing();
+    println!(
+        "{:.0} A, then {:.0} A half a second on; the arc has given {:.0} kJ",
+        last[0],
+        last[1],
+        heat.value() / 1e3
+    );
+    assert!(burning && last[1] > 0.5 * last[0] && heat.value() > 0.4 * 58.0 * last[1]);
+    pack.advance(Amps::ZERO, dt);
+    assert!(pack.companion(dt).is_none());
+}
+
 /// It carries its rating for good and twice that for some twenty seconds, as such fuses' curves have it.
 #[test]
 fn a_fuse_holds_its_rating_and_melts_on_an_overload() {

@@ -1,7 +1,9 @@
 //! Three-phase AC: short circuits against IEC 60909-0 by hand, and a breaker's trips by its curves.
 
 use kn_math::Complex;
-use kn_units::{Amps, Henries, JoulesPerKelvin, Kelvin, Ohms, Radians, RadiansPerSecond, Seconds, VoltAmperes, Volts};
+use kn_units::{
+    Amps, Henries, Joules, JoulesPerKelvin, Kelvin, Ohms, Radians, RadiansPerSecond, Seconds, VoltAmperes, Volts,
+};
 use kn_units::{Watts, WattsPerKelvin};
 
 use crate::{Breaker, Fault, FaultKind, Generator, Line, Load, Transformer, Trip};
@@ -195,4 +197,39 @@ fn a_loaded_cable_settles_where_its_i_squared_r_meets_its_loss_to_the_air() {
     let rise = heat.potential(nodes[0]) - air.value();
     assert!(close(rise, want, 0.005), "{rise} K, expected {want} K at {i} A");
     assert!((heat.potential(nodes[3]) - air.value()).abs() < 0.01, "the neutral warmed");
+}
+
+/// The same bolted fault of 2.35 kA through a breaker that can break 1.5: it trips, burns on between its contacts at 30 V a pole, and
+/// that takes a thirtieth off the current; a second later it is burnt out with `3 × 30 V × I × 1 s`, its handle closes nothing, and once
+/// what feeds it opens the arc dies. One that can break 6 kA is closed again when the fault is gone.
+#[test]
+fn a_breaker_past_what_it_can_break_burns_out() {
+    let run = |breaks: f64| {
+        let mut rig = rig(PLAIN);
+        rig.net.get_mut(rig.breaker).unwrap().breaks = Amps::new(breaks);
+        rig.net.step(DT).unwrap();
+        rig.net.get_mut(rig.fault).unwrap().kind = FaultKind::ThreePhase;
+        rig.net.step(DT).unwrap();
+        let bolted = rig.net.get(rig.breaker).unwrap().currents()[0].value();
+        for _ in 0..60 {
+            rig.net.step(DT).unwrap();
+        }
+        let b = rig.net.get(rig.breaker).unwrap();
+        (bolted, b.currents()[0].value(), b.burnt(), rig)
+    };
+    let (_, after, burnt, mut sound) = run(6e3);
+    assert!(after < 1e-3 && !burnt.0 && burnt.1 == Joules::ZERO);
+    sound.net.get_mut(sound.breaker).unwrap().close();
+    assert!(sound.net.get(sound.breaker).unwrap().closed());
+    let (bolted, after, (burning, heat), mut rig) = run(1.5e3);
+    println!("{bolted:.0} A bolted, {after:.0} A through its arc, {heat}");
+    assert!(burning && (0.80..0.98).contains(&(after / bolted)));
+    assert!(close(heat.value(), 90.0 * after, 0.05), "{heat}");
+    rig.net.get_mut(rig.breaker).unwrap().close();
+    assert!(!rig.net.get(rig.breaker).unwrap().closed());
+    rig.net.get_mut(rig.fault).unwrap().kind = FaultKind::None;
+    for _ in 0..3 {
+        rig.net.step(DT).unwrap();
+    }
+    assert!(!rig.net.get(rig.breaker).unwrap().burnt().0, "the arc dies with its current");
 }

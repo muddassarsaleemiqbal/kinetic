@@ -97,6 +97,11 @@ impl Pack {
         self.fuse = Some(Fuse::new(rated));
     }
 
+    /// Fits `fuse` for its main one.
+    pub const fn put_fuse(&mut self, fuse: Fuse) {
+        self.fuse = Some(fuse);
+    }
+
     /// Its main fuse, if fitted.
     #[must_use]
     pub const fn fuse(&self) -> Option<&Fuse> {
@@ -117,9 +122,6 @@ impl Pack {
     /// `E_eq − R_eq I` (discharge positive). `None` while its contactors are open, its fuse has blown or a cell is frozen.
     #[must_use]
     pub fn companion(&self, dt: Seconds) -> Option<(Volts, Ohms)> {
-        if self.fuse.is_some_and(|f| f.is_blown()) {
-            return None;
-        }
         let mut r_extra = 0.0;
         if let Some(b) = &self.bms {
             r_extra = b.path()?;
@@ -135,7 +137,8 @@ impl Pack {
             e += ei - ri * b;
             r += ri;
         }
-        Some((Volts::new(e), Ohms::new(r)))
+        let (drop, roots) = self.fuse.map_or(Some((0.0, 0.0)), |f| f.path(e))?;
+        Some((Volts::new(e - drop), Ohms::new(r + roots)))
     }
 
     /// Advances it over `dt` carrying `current` at its terminals (discharge positive; nothing flows while it is
@@ -151,6 +154,13 @@ impl Pack {
             b.make(line.unwrap_or((0.0, f64::INFINITY)));
         }
         let i = if open { 0.0 } else { current.value() };
+        // What a fuse that burns on takes off its voltage.
+        let emf: f64 = self.volts.iter().sum();
+        let arc = if open {
+            0.0
+        } else {
+            self.fuse.and_then(|f| f.path(emf)).map_or(0.0, |(v, r)| if v > 0.0 { v + r * i } else { 0.0 })
+        };
         let bleed = self.bms.as_ref().map_or(f64::INFINITY, |b| b.bleed);
         let lithium = self.spec.chemistry != Chemistry::LeadAcid;
         let burning = reactions(self.spec.chemistry);
@@ -208,8 +218,8 @@ impl Pack {
             b.balance(&self.volts, i, &mut self.bleeding);
         }
         self.current = i;
-        let terminal = total - extra * i;
-        power.precharge = extra * i * i;
+        let terminal = total - extra * i - arc;
+        (power.precharge, power.arc) = (extra * i * i, arc * i);
         power.terminal = terminal * i;
         self.power = power;
         Volts::new(terminal)

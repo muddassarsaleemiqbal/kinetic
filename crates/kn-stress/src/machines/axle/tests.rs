@@ -224,6 +224,34 @@ fn a_crushed_cable_welds_the_contactors_and_blows_the_fuse() {
     assert!(a.reading().connected && a.reading().torque > 50.0, "{:?}", a.reading());
 }
 
+/// The same with a truck's fuse in it: the contactors weld, the fuse melts, and thousands of amps go on through its arc until the cells pass the hundred
+/// and some degrees they burn by themselves from. The right fuse leaves them as warm as they were.
+#[test]
+fn a_trucks_fuse_lets_the_pack_cook() {
+    let hottest = |a: &Axle| a.pack().temperatures().iter().fold(0.0_f64, |m, t| m.max(*t)) - 273.15;
+    let run = |wrong: bool| {
+        let mut a = Axle::new().unwrap();
+        a.run(1.0);
+        if wrong {
+            a.misfuse();
+        }
+        a.crush();
+        a.run(1.0);
+        let (amps, early) = (a.reading().amps, hottest(&a));
+        a.run(60.0);
+        println!(
+            "{amps:.0} A a second on, {early:.0} °C, a minute later {:.0} °C, {:?}",
+            hottest(&a),
+            a.pack().fuse().unwrap().arcing()
+        );
+        (amps, hottest(&a))
+    };
+    let (amps, warm) = run(false);
+    assert!(amps.abs() < 1.0 && warm < 40.0);
+    let (amps, hot) = run(true);
+    assert!(amps > 1_500.0 && hot > 130.0, "{amps} {hot}");
+}
+
 /// EM-05's machine against one of its size on a dynamometer, a 2012 Nissan Leaf's (80 kW, 280 N·m, 375 V; Burress, Oak Ridge National
 /// Laboratory, *Benchmarking State-of-the-Art Technologies*, 2013): its best efficiency over 97 % and between 5,000 and 9,000 rpm,
 /// its inverter's over 99 % and the two together over 96 %. Most of what is lost at a cruise is its iron's.

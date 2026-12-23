@@ -18,7 +18,8 @@
 //! made hot to show it.
 //!
 //! The cable from the pack can be crushed ([`Axle::crush`]): a dead short across the link. The pack's BMS opens on the current, which is
-//! past what its contactors can break, so they weld and the main fuse ends it.
+//! past what its contactors can break, so they weld and the main fuse ends it. If someone has put a truck's fuse in for it ([`Axle::misfuse`]), made for
+//! 58 V, that melts as fast and burns on, and the short goes on until its cells cook.
 
 use core::f64::consts::PI;
 
@@ -27,7 +28,7 @@ use kn_electric_machine::drive::dc_link::{DcLink, Feed};
 pub use kn_electric_machine::pmsm::Gates;
 use kn_electric_machine::pmsm::{Foc, Point, TractionDrive};
 use kn_electric_machine::thermal::{Losses, MachineHeat, copper_factor};
-use kn_storage::pack::{Contactors, Pack};
+use kn_storage::pack::{Contactors, Fuse, Pack};
 use kn_units::{Amps, Farads, Kelvin, NewtonMeters, Ohms, RadiansPerSecond, Seconds, Volts, Watts};
 
 use super::specs::{EM05_IRON, em05, em05_heat, em05_magnet, ev_pack, traction_inverter};
@@ -57,6 +58,8 @@ const WET: f64 = 20e3;
 const TRIP: f64 = 500.0;
 /// The pack's main fuse, A (an estimate: the step under the BMS's own 400 A limit), and a crushed cable's resistance, Ω (an **estimate**).
 const FUSE: f64 = 350.0;
+/// What a truck's strip fuse is made for, V (ISO 8820-5).
+const TRUCKS: f64 = 58.0;
 const CRUSHED: f64 = 2e-3;
 /// The tow: its speed, km/h, the time its rope takes to bring the car to it, s, and the most it pulls, N.
 pub const TOWED: f64 = 110.0;
@@ -295,6 +298,11 @@ impl Axle {
     /// Crushes the cable between the pack and the inverter: a dead short.
     pub const fn crush(&mut self) {
         self.crushed = true;
+    }
+
+    /// Puts a truck's fuse of the same rating in for its main one, which looks much the same.
+    pub fn misfuse(&mut self) {
+        self.pack.put_fuse(Fuse::new(Amps::new(FUSE)).made_for(Volts::new(TRUCKS)));
     }
 
     /// Whether that cable is crushed.

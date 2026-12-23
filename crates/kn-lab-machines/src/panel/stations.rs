@@ -376,8 +376,13 @@ pub(super) fn axle_lines(a: &Axle) -> Vec<(String, Tone)> {
 /// Its main fuse, and the cable it guards.
 fn fuse_line(a: &Axle) -> (String, Tone) {
     let Some(f) = a.pack().fuse() else { return ("no main fuse".into(), Tone::Bad) };
-    let state =
-        if f.is_blown() { "blown".into() } else { format!("{:.0} % of the way to melting", 100.0 * f.heated()) };
+    let state = if f.arcing().0 {
+        format!("MELTED AND BURNING ON, {:.0} kJ so far", f.arcing().1.value() / 1e3)
+    } else if f.is_blown() {
+        "blown".into()
+    } else {
+        format!("{:.0} % of the way to melting", 100.0 * f.heated())
+    };
     let cable = if a.crushed() { "crushed: a dead short" } else { "sound" };
     (format!("main fuse {state}; cable {cable}"), if f.is_blown() || a.crushed() { Tone::Bad } else { Tone::Plain })
 }

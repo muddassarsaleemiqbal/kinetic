@@ -448,7 +448,7 @@ pub(crate) fn lines(lab: &Lab) -> Vec<(String, Tone)> {
         Rig::Workshop(_) => "Tab station  Enter switch  P capacitor  K its switch  J jam  U protector  [ ] push it",
         Rig::Axle(_) => {
             "Tab station  - = accelerator  U unplug  Enter plug in  K spoil pre-charge  J wet the pack  N crush its cable  X mend  \
-             G inverter  T tow  H hotter"
+             G inverter  T tow  H hotter  O a truck's fuse"
         }
         Rig::Tractor(_) => "Tab station  Enter tractor or loader  - = load  Up Down shift  K lock-up  P cooler",
         Rig::Split(_) => "Tab station  Up Down differential",

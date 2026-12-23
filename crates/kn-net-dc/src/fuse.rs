@@ -1,6 +1,11 @@
 //! A fuse: its element heats by its time-current law and opens when it melts.
+//!
+//! A direct current has no zero to go out at, so what opens is an arc, and it goes out only if the fuse's gap can hold its supply's voltage
+//! off: a car's blade is made for 32 V (ISO 8820-3) and a cartridge of the kind houses have for 250 (IEC 60269-1). Behind more than that the
+//! melted element burns on at about that voltage, and takes its holder with it ([`Fuse::arcing`]): why a battery car's fuses are long tubes of
+//! sand.
 
-use kn_units::{Amps, Ohms, Seconds};
+use kn_units::{Amps, Joules, Ohms, Seconds, Volts};
 
 use kn_net_core::stamp::{at, between};
 use kn_net_core::{Branch, Ctx, Element, Node};
@@ -15,12 +20,29 @@ pub struct Fuse {
     law: InverseTime,
     theta: f64,
     blown: bool,
+    /// The most volts its gap holds off.
+    #[serde(default = "any")]
+    pub holds: Volts,
+    #[serde(default)]
+    arcing: bool,
+    /// What its arc has given off.
+    #[serde(default)]
+    burnt: Joules,
     current: Amps,
     /// Time since the current last rose past its law's operating multiple.
     over: Seconds,
     blew_after: Option<Seconds>,
     /// The step its law's decay was found for, and the decay ([`InverseTime::decay`]): an `exp` a step otherwise.
     decay: (Seconds, f64),
+}
+
+/// What each kind holds off, V, and what an arc over its own voltage meets in the wires and its roots, Ω (estimate); the current it dies at, A.
+const HOLDS: [f64; 2] = [32.0, 250.0];
+const ROOTS: f64 = 0.02;
+const DIES: f64 = 0.5;
+
+const fn any() -> Volts {
+    Volts::new(f64::INFINITY)
 }
 
 impl Fuse {
@@ -34,6 +56,9 @@ impl Fuse {
             law: BLADE_FUSE,
             theta: 0.0,
             blown: false,
+            holds: Volts::new(HOLDS[0]),
+            arcing: false,
+            burnt: Joules::ZERO,
             current: Amps::ZERO,
             over: Seconds::ZERO,
             blew_after: None,
@@ -44,7 +69,8 @@ impl Fuse {
     /// An industrial gG cartridge fuse of `rating` (IEC 60269-1, 16 to 100 A): about 80 mV dropped at its rating.
     #[must_use]
     pub fn cartridge(a: Node, b: Node, rating: Amps) -> Self {
-        Self { resistance: Ohms::new(0.08 / rating.value()), law: GG_FUSE, ..Self::blade(a, b, rating) }
+        let (resistance, holds) = (Ohms::new(0.08 / rating.value()), Volts::new(HOLDS[1]));
+        Self { resistance, holds, law: GG_FUSE, ..Self::blade(a, b, rating) }
     }
 
     /// Its rating.
@@ -63,6 +89,12 @@ impl Fuse {
     #[must_use]
     pub fn blown(&self) -> bool {
         self.blown
+    }
+
+    /// Whether it burns on, blown, on a voltage it can't hold off, and what that has given off.
+    #[must_use]
+    pub const fn arcing(&self) -> (bool, Joules) {
+        (self.arcing, self.burnt)
     }
 
     /// How far its element is toward melting, 0 to 1.
@@ -89,6 +121,13 @@ impl Fuse {
         self.theta = 0.0;
         self.over = Seconds::ZERO;
         self.blew_after = None;
+        (self.arcing, self.burnt) = (false, Joules::ZERO);
+    }
+
+    /// The current its arc passes with `dv` across it, and its slope.
+    fn arc(&self, dv: f64) -> (f64, f64) {
+        let over = dv.abs() - self.holds.value();
+        if self.arcing && over > 0.0 { ((over / ROOTS).copysign(dv), 1.0 / ROOTS) } else { (0.0, 0.0) }
     }
 
     fn conductance(&self) -> f64 {
@@ -105,14 +144,26 @@ impl Element<f64> for Fuse {
         &[Branch::Pair(0, 1)]
     }
 
+    fn nonlinear(&self) -> bool {
+        self.arcing
+    }
+
     fn eval(&self, _: &Ctx, v: &[f64], flows: &mut [f64], jac: &mut [f64]) {
+        if self.arcing {
+            let (i, slope) = self.arc(at(v, 0) - at(v, 1));
+            between(flows, jac, 2, (0, 1), i, slope);
+            return;
+        }
         let g = self.conductance();
         between(flows, jac, 2, (0, 1), g * (at(v, 0) - at(v, 1)), g);
     }
 
     fn commit(&mut self, ctx: &Ctx, v: &[f64]) {
         if self.blown {
-            self.current = Amps::ZERO;
+            let dv = at(v, 0) - at(v, 1);
+            self.current = Amps::new(self.arc(dv).0);
+            self.burnt += Joules::new((self.current.value() * dv).max(0.0) * ctx.dt.value());
+            self.arcing &= self.current.value().abs() > DIES;
             return;
         }
         let dv = at(v, 0) - at(v, 1);
@@ -129,6 +180,7 @@ impl Element<f64> for Fuse {
         }
         if self.law.advance(&mut self.theta, multiple, self.decay.1) {
             self.blown = true;
+            self.arcing = true;
             self.blew_after = Some(self.over);
         }
     }

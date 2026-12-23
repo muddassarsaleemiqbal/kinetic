@@ -8,9 +8,13 @@
 //! which a thermal-magnetic MCCB makes adjustable over about 5 to 10 times its rating. (IEC 60898-1's B, C and D
 //! curves are for miniature breakers up to 125 A, not these.) A miniature breaker ([`Breaker::miniature`],
 //! IEC 60898-1) has [`MCB_THERMAL`] and its curve's magnetic release ([`Curve::magnetic`]).
+//!
+//! **What it can break** is its plate's `I_cn` or `I_cu` ([`Breaker::breaks`]). A fault past that burns on between its open contacts, some
+//! 30 V a pole, which hardly slows a short, until something ahead of it opens; and that is the end of it. Its handle closes nothing
+//! any more. So a small breaker on a board near a large transformer needs a fuse or a larger one ahead of it (IEC 60364-4-43 §434.5.1).
 
 use kn_math::Complex;
-use kn_units::{Amps, Ohms, Seconds};
+use kn_units::{Amps, Joules, Ohms, Seconds};
 
 use kn_net_core::stamp::{at, between};
 use kn_net_core::{Ctx, Element, Node};
@@ -38,6 +42,25 @@ pub struct Breaker {
     currents: [Complex; 3],
     over: Seconds,
     trip: Option<(Trip, Seconds)>,
+    /// The most it can break (RMS).
+    #[serde(default = "unlimited")]
+    pub breaks: Amps,
+    /// Whether it burns, open, on what it could not break; what that has given off, J; and whether it is burnt out.
+    #[serde(default)]
+    burning: bool,
+    #[serde(default)]
+    burnt: Joules,
+}
+
+/// What an arc between a pole's open contacts stands at, V, in a miniature or a moulded case's chutes past what they can stretch (estimate).
+const ARC: f64 = 30.0;
+/// The current an arc goes out at, A (estimate).
+const DIES: f64 = 50.0;
+/// What a miniature breaker's `I_cn` commonly is, and a moulded case's `I_cu`, A.
+const BREAKS: [f64; 2] = [6e3, 36e3];
+
+const fn unlimited() -> Amps {
+    Amps::new(f64::INFINITY)
 }
 
 impl Breaker {
@@ -56,6 +79,9 @@ impl Breaker {
             currents: [Complex::ZERO; 3],
             over: Seconds::ZERO,
             trip: None,
+            breaks: Amps::new(BREAKS[1]),
+            burning: false,
+            burnt: Joules::ZERO,
         }
     }
 
@@ -64,7 +90,7 @@ impl Breaker {
     #[must_use]
     pub fn miniature(terminals: [Node; 6], rating: Amps, curve: Curve) -> Self {
         let instantaneous = Amps::new(curve.magnetic() * rating.value());
-        Self { law: MCB_THERMAL, ..Self::moulded_case(terminals, rating, instantaneous) }
+        Self { law: MCB_THERMAL, breaks: Amps::new(BREAKS[0]), ..Self::moulded_case(terminals, rating, instantaneous) }
     }
 
     /// Whether it is closed.
@@ -78,8 +104,11 @@ impl Breaker {
         self.closed = false;
     }
 
-    /// Closes it (resetting a trip); its bimetals keep their heat.
+    /// Closes it (resetting a trip); its bimetals keep their heat. One that has burnt out stays open.
     pub fn close(&mut self) {
+        if self.burnt.value() > 0.0 {
+            return;
+        }
         self.closed = true;
         self.trip = None;
         self.over = Seconds::ZERO;
@@ -114,6 +143,12 @@ impl Breaker {
         self.trip
     }
 
+    /// Whether a fault it could not break burns in it now, and the energy that has given off: any at all, and it is burnt out.
+    #[must_use]
+    pub const fn burnt(&self) -> (bool, Joules) {
+        (self.burning, self.burnt)
+    }
+
     /// The current in each pole (RMS).
     #[must_use]
     pub fn currents(&self) -> [Amps; 3] {
@@ -129,6 +164,12 @@ impl Breaker {
     fn admittance(&self) -> Complex {
         if self.closed { Complex::real(1.0 / self.contact.value()) } else { Complex::ZERO }
     }
+
+    /// Pole `k`'s: an arc's is what lets by the current it had at the arc's voltage.
+    fn pole(&self, k: usize) -> Complex {
+        let was = self.currents.get(k).map_or(0.0, |c| c.abs());
+        if self.burning && was > DIES { Complex::real(was / ARC) } else { self.admittance() }
+    }
 }
 
 impl Element<Complex> for Breaker {
@@ -137,24 +178,23 @@ impl Element<Complex> for Breaker {
     }
 
     fn eval(&self, _: &Ctx, v: &[Complex], flows: &mut [Complex], jac: &mut [Complex]) {
-        let y = self.admittance();
         for k in 0..3 {
+            let y = self.pole(k);
             between(flows, jac, 6, (k, k + 3), (at(v, k) - at(v, k + 3)) * y, y);
         }
     }
 
     // Exact latency: its stamp reads whether it is closed; its contact is fixed.
     fn stamp_key(&self) -> Option<u64> {
-        Some(u64::from(self.closed))
+        (!self.burning).then_some(u64::from(self.closed))
     }
 
     fn commit(&mut self, ctx: &Ctx, v: &[Complex]) {
-        let y = self.admittance();
         let mut worst = 0.0_f64;
         let mut peak = 0.0_f64;
         let mut thermal = false;
         for k in 0..3 {
-            let i = (at(v, k) - at(v, k + 3)) * y;
+            let i = (at(v, k) - at(v, k + 3)) * self.pole(k);
             let m = i.abs() / self.rating.value();
             worst = kn_math::det::max(worst, m);
             peak = kn_math::det::max(peak, i.abs());
@@ -164,6 +204,11 @@ impl Element<Complex> for Breaker {
             if let Some(c) = self.currents.get_mut(k) {
                 *c = i;
             }
+        }
+        if self.burning {
+            let through: f64 = self.currents.iter().map(|c| c.abs()).sum();
+            self.burnt += Joules::new(ARC * through * ctx.dt.value());
+            self.burning = peak > DIES;
         }
         if !self.closed {
             return;
@@ -179,6 +224,7 @@ impl Element<Complex> for Breaker {
         if let Some(t) = trip {
             self.closed = false;
             self.trip = Some((t, self.over));
+            self.burning = peak > self.breaks.value();
         }
     }
 }
