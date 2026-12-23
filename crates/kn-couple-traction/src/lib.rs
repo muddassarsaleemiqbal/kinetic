@@ -22,7 +22,9 @@ pub mod suspension_rows;
 pub mod track_rows;
 pub mod tyre_rows;
 
-pub use brake_rows::{Hose, Lining, Rigging, Rubbed, SCam, Shoe, Shoes, Stands};
+pub use brake_rows::{
+    BrakeLead, Controller, Hose, Lining, Magnet, MagnetSpec, Rigging, Rubbed, SCam, Shoe, Shoes, Stands,
+};
 pub use coupler_rows::{BufferStop, Buffered, Buffers, Coupler, Hitch};
 pub use decks::{Decks, Laid, Over, Tread};
 pub use rail_rows::{Axle, Lubricator, Motored, PointMachine, Rails, Sander, SlipControl, Wheelset};

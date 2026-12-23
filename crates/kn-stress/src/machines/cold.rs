@@ -8,6 +8,12 @@
 //! the shaft's motion and hands the starter's drive; the engine steps on the intake's air; the shaft takes both
 //! drives implicitly (with the engine's breakaway hold at rest, as `kn-engine`'s rig); the network commits at the new
 //! motion and the battery advances with the current it carried.
+//!
+//! On a flat battery somebody may bring another car's, on jump leads ([`ColdStart::jump`]).
+
+mod jump;
+
+pub use jump::{Help, Jumping};
 
 use core::f64::consts::PI;
 
@@ -24,8 +30,11 @@ use kn_net::dc::{DcMachine, Resistor, Solenoid, SolenoidSpec, Switch};
 use kn_net::{Domain, Handle, Network, Node, PortDrive, PortMotion};
 use kn_storage::pack::Pack;
 use kn_units::{
-    Coulombs, DeltaKelvin, Kelvin, Meters, MetersPerSecond, Ohms, Pascals, Radians, RadiansPerSecond, Seconds,
+    Coulombs, CubicMetersPerSecond, DeltaKelvin, Kelvin, Meters, MetersPerSecond, Ohms, Pascals, Radians,
+    RadiansPerSecond, Seconds, Volts,
 };
+
+use jump::Donor;
 
 use super::specs::{STARTER_INERTIA, STARTER_RATIO, four_five, starter, starter_heat, starting_battery};
 
@@ -118,6 +127,8 @@ pub struct ColdStart {
     settings: ColdSettings,
     engine: Engine,
     packs: Vec<(Pack, PackLink)>,
+    donor: Option<Donor>,
+    live: Node,
     net: Network<f64>,
     key: Handle<Switch>,
     solenoid: Handle<Solenoid>,
@@ -228,6 +239,8 @@ impl ColdStart {
             settings,
             engine,
             packs,
+            donor: None,
+            live,
             net,
             key,
             solenoid,
@@ -277,6 +290,26 @@ impl ColdStart {
             self.phase = Phase::Cranking;
             self.crank_from = self.time;
         }
+    }
+
+    /// Brings another car's battery on `help`, its last clamp on the block, or takes the leads off.
+    pub fn jump(&mut self, help: Help) {
+        if self.donor.is_none() {
+            let air = Kelvin::from_celsius(self.settings.celsius).unwrap_or(Kelvin::STANDARD_AMBIENT);
+            self.donor = Donor::new(&mut self.net, self.live, air);
+        }
+        let air = Kelvin::STANDARD_AMBIENT;
+        let gas = self.packs.first().map_or(0.0, |(p, _)| p.power().hydrogen(air).value());
+        let flat = self.packs.first().and_then(|(p, _)| p.companion(Seconds::new(1.0))).map_or(Volts::ZERO, |(e, _)| e);
+        if let Some(donor) = &mut self.donor {
+            donor.clip(&mut self.net, help, flat, CubicMetersPerSecond::new(gas));
+        }
+    }
+
+    /// What the leads do, once somebody has brought any.
+    #[must_use]
+    pub fn jumping(&self) -> Option<Jumping> {
+        self.donor.as_ref().map(Donor::now)
     }
 
     /// Wears the starter's brushes as `starts` one-second starts at 700 A would, or fits new ones on brushes already gone.
@@ -350,6 +383,9 @@ impl ColdStart {
         for (pack, link) in &self.packs {
             link.before(&mut self.net, pack, dt);
         }
+        if let Some(donor) = &self.donor {
+            donor.before(&mut self.net, dt);
+        }
         let n = if engaged { STARTER_RATIO } else { 0.0 };
         self.move_starter(n * self.theta, n * self.omega);
         let solved = self.net.solve(dt).is_ok();
@@ -388,6 +424,9 @@ impl ColdStart {
         for (pack, link) in &mut self.packs {
             let b = link.after(&self.net, pack, dt);
             (volts, amps) = (b.voltage.value(), amps + b.current.value());
+        }
+        if let Some(donor) = &mut self.donor {
+            donor.after(&mut self.net, dt);
         }
         self.time += h;
         if engaged {

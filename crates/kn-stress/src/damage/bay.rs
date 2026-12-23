@@ -7,8 +7,16 @@
 //! sprayed, and a surface still past the fuel's autoignition lights it again once it stops: three 6 kg extinguishers hang there, a
 //! quarter of a minute each; CO₂ floods the room, at
 //! the rate that leaves it two thirds air after a minute; foam covers the pool. The same physics as DW5's sites.
+//!
+//! Its detectors ([`Watched`]) ring on one of them, and on two let the CO₂ go by themselves, half a minute later.
+
+mod watch;
+
+use watch::Watch;
+pub use watch::Watched;
 
 use kn_couple_fire::{Agent, Fire};
+pub use kn_fire::detector::Called;
 use kn_fire::{Extinguisher, Fuel, Pool, Room, Source};
 use kn_math::DVec3;
 use kn_physics::{BodyDesc, BodyId, Material, Pose, Settings, Shape, World};
@@ -53,6 +61,8 @@ pub struct Reading {
     pub leaking: bool,
     /// The powder left in all the extinguishers, kg, and the gauge of the one in hand, bar.
     pub powder: (f64, f64),
+    /// What its detectors say.
+    pub watched: Watched,
 }
 
 /// The fire bay.
@@ -63,6 +73,7 @@ pub struct FireBay {
     block: Option<(BodyId, f64)>,
     steps: u64,
     bottles: [Extinguisher; 3],
+    watch: Watch,
     /// How the pool is fought now.
     pub fighting: Fighting,
 }
@@ -94,7 +105,15 @@ impl FireBay {
             hose: (hose, 1.5),
             heat: 0.0,
         };
-        Self { world, site, block, steps: 0, bottles: [Extinguisher::powder(); 3], fighting: Fighting::None }
+        Self {
+            world,
+            site,
+            block,
+            steps: 0,
+            bottles: [Extinguisher::powder(); 3],
+            watch: Watch::default(),
+            fighting: Fighting::None,
+        }
     }
 
     /// The world, to draw.
@@ -113,6 +132,22 @@ impl FireBay {
         self.site.fire.offer(Source::Surface(flame), oxygen);
     }
 
+    /// Holds the panel's button, which keeps the CO₂ back, or lets it go.
+    pub const fn hold(&mut self) {
+        self.watch.hold = !self.watch.hold;
+    }
+
+    /// Whether somebody holds it.
+    #[must_use]
+    pub const fn held(&self) -> bool {
+        self.watch.hold
+    }
+
+    /// A truck goes by its open door on a dry yard, and its dust drifts in.
+    pub const fn dust(&mut self) {
+        self.watch.dust();
+    }
+
     /// One 60 fps frame: the fire's frame and the world's four steps.
     pub fn frame(&mut self) {
         let now = crate::time_of(self.steps, 1.0 / f64::from(STEPS));
@@ -122,6 +157,12 @@ impl FireBay {
             Fighting::None | Fighting::Carbon => None,
         };
         self.site.frame(&mut self.world, now, (agent, self.fighting == Fighting::Carbon));
+        let wide = 2.0 * libm::sqrt(self.site.fire.pool.area.value() / core::f64::consts::PI);
+        let dt = Seconds::new(f64::from(PER_FRAME) / f64::from(STEPS));
+        let before = self.watch.now().called;
+        if self.watch.frame(self.site.heat, wide, dt) && before != Called::Released {
+            self.fighting = Fighting::Carbon;
+        }
         for _ in 0..PER_FRAME {
             self.world.step();
             self.steps += 1;
@@ -156,6 +197,44 @@ impl FireBay {
                 self.bottles.iter().map(|b| b.left().value()).sum(),
                 self.bottles.iter().map(|b| b.gauge().value() / 1e5).find(|&bar| bar > 5.0).unwrap_or(0.0),
             ),
+            watched: self.watch.now(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Lit, its smoke head calls first and two of them within seconds; the CO₂ goes in half a minute after and puts it out. A truck's dust alone rings the bell and lets
+    /// nothing go.
+    #[test]
+    fn its_panel_floods_a_fire_and_not_a_dust_cloud() {
+        let mut bay = FireBay::new();
+        bay.dust();
+        (0..60 * 40).for_each(|_| bay.frame());
+        let dusty = bay.reading();
+        assert_eq!((dusty.watched.called, bay.fighting), (Called::Alarm, Fighting::None), "{dusty:?}");
+        assert_eq!(dusty.watched.calls, [true, false, false, false]);
+        let mut bay = FireBay::new();
+        bay.light();
+        let mut at = [f64::INFINITY; 3];
+        for k in 0..60 * 120 {
+            bay.frame();
+            let r = bay.reading();
+            let now = f64::from(k) / 60.0;
+            for (slot, on) in at.iter_mut().zip([
+                r.watched.called != Called::Quiet,
+                matches!(r.watched.called, Called::Leave(_) | Called::Released),
+                bay.fighting == Fighting::Carbon,
+            ]) {
+                if on {
+                    *slot = slot.min(now);
+                }
+            }
+        }
+        let r = bay.reading();
+        println!("{at:?} {r:?}");
+        assert!(at[1] < 10.0 && (at[2] - at[1] - 30.0).abs() < 0.1 && !r.burning, "{at:?} {r:?}");
     }
 }

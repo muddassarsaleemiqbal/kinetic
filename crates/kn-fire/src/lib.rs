@@ -1,6 +1,7 @@
 //! Fire (`damage-wear-impacts.md` §7; plan 1.27), with no Bevy and no physics of its own: the world says what is
 //! burning and where, and this says how hard, what it uses up, what puts it out and what it does to steel.
 //!
+//! - [`detector`]: heads, eyes and cables that find a fire, what they take for one, and the panel that lets the bottles go.
 //! - [`extinguisher`]: a bottle of powder, how long it lasts and how large a fire it puts out.
 //! - [`kindling`]: how long a live wire's arc or a hot exhaust takes to light dry grass.
 //! - [`crown`]: when a tree's crown takes fire, and the burning flakes it throws ahead.
@@ -21,6 +22,7 @@
 pub mod blast;
 pub mod cells;
 pub mod crown;
+pub mod detector;
 pub mod extinguisher;
 pub mod grass;
 pub mod ignition;

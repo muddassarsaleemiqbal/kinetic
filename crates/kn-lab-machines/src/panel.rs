@@ -4,7 +4,7 @@
 use bevy::prelude::*;
 use bevy::text::FontSize;
 use kn_stress::bench::resident_mb;
-use kn_stress::machines::cold::{ColdStart, Phase};
+use kn_stress::machines::cold::{ColdStart, Help, Jumping, Phase};
 use kn_stress::machines::farm::{Farm, Sharing, Trip};
 use kn_stress::machines::scenes::{MachineKind, MachineScene};
 use kn_stress::machines::tractor::Tractor;
@@ -97,7 +97,7 @@ fn cold_lines(c: &ColdStart) -> Vec<(String, Tone)> {
         Phase::Running => ("running", Tone::Good),
         Phase::Failed => ("failed to start", Tone::Bad),
     };
-    vec![
+    let mut out = vec![
         (
             format!(
                 "bench 1, cold start: {:.0} °C, {} batter{} at {:.0} %, glow plugs {}",
@@ -146,7 +146,31 @@ fn cold_lines(c: &ColdStart) -> Vec<(String, Tone)> {
             if r.strap.0 > 5e-3 { Tone::Bad } else { Tone::Plain },
         ),
         (format!("intake air {:.1} K from the atmosphere", r.intake), Tone::Plain),
-    ]
+    ];
+    out.extend(c.jumping().filter(|j| j.help != Help::None || j.blown).map(leads_line));
+    out
+}
+
+/// What jump leads do.
+fn leads_line(j: Jumping) -> (String, Tone) {
+    let which = match j.help {
+        Help::None => "jump leads off",
+        Help::Stout => "25 mm² jump leads",
+        Help::Thin => "10 mm² jump leads",
+        Help::Crossed => "jump leads CROSSED",
+    };
+    let mut line = format!(
+        "{which}: {:.0} A from a battery at {:.1} V, {:.1} V lost in them, {:.0} °C{}",
+        j.amps,
+        j.donor,
+        j.lost,
+        j.celsius,
+        if j.ran { ", their jackets RUN OFF" } else { "" }
+    );
+    if j.blown {
+        line.push_str("; the alternator's main fuse is blown");
+    }
+    (line, if j.blown || j.ran { Tone::Bad } else { Tone::Plain })
 }
 
 /// Bench 2's lines.
@@ -393,7 +417,7 @@ pub(crate) fn lines(lab: &Lab) -> Vec<(String, Tone)> {
     }
     let keys = match &lab.rig {
         Rig::Cold(_) => {
-            "Tab station  [ ] temperature  B batteries  C charge  G glow  F earth strap  Enter key  K hold it  U fuel  N brushes"
+            "Tab station  [ ] temperature  B batteries  C charge  G glow  F earth strap  J jump leads  Enter key  K hold it  U fuel  N brushes"
         }
         Rig::Troubled(_) => {
             "Tab station  Enter key  - = brake  Up Down trouble  J make it happen  F intake flap  T faster"

@@ -388,6 +388,12 @@ fn fire_keys(keys: &ButtonInput<KeyCode>, bay: &mut FireBay) {
     if keys.just_pressed(KeyCode::KeyL) {
         bay.light();
     }
+    if keys.just_pressed(KeyCode::KeyH) {
+        bay.hold();
+    }
+    if keys.just_pressed(KeyCode::KeyJ) {
+        bay.dust();
+    }
     for (key, fighting) in [(KeyCode::KeyC, Fighting::Carbon), (KeyCode::KeyF, Fighting::Foam)] {
         if keys.just_pressed(key) {
             bay.fighting = if bay.fighting == fighting { Fighting::None } else { fighting };

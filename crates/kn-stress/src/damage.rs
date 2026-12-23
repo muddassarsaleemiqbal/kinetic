@@ -47,7 +47,7 @@ mod wound;
 mod wreck;
 mod yard;
 
-pub use bay::{Fighting, FireBay, Reading};
+pub use bay::{Called, Fighting, FireBay, Reading, Watched};
 pub use beams::{Tipping, Tubes};
 pub use budget::{DamageBudget, DamageKind};
 pub use collapse::{Structure, dw1};

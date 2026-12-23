@@ -7,8 +7,8 @@ use bevy::text::FontSize;
 use kn_fatigue::Stage;
 use kn_impact::Pane;
 use kn_stress::damage::{
-    Count, CrashRig, FatigueRig, Fighting, FireBay, FireYard, Gauge, Hung, Instruments, Pulled, Rider, Scene,
-    Sectioned, Sled, TestingMachine, Tipped, Tipping, Tubes, Whipped, Workshop, WornYard, Wound, Wreck,
+    Called, Count, CrashRig, FatigueRig, Fighting, FireBay, FireYard, Gauge, Hung, Instruments, Pulled, Rider, Scene,
+    Sectioned, Sled, TestingMachine, Tipped, Tipping, Tubes, Watched, Whipped, Workshop, WornYard, Wound, Wreck,
 };
 use kn_structure::Bolted;
 
@@ -574,8 +574,25 @@ fn fire_lines(lab: &Lab, bay: &FireBay) -> Vec<(String, Color)> {
             ),
             PLAIN,
         ),
-        ("Tab yard  L light  P powder (hold)  C CO2  F foam  R rebuild  1-7 benches  F3 panel".to_owned(), PLAIN),
+        watch_line(r.watched, bay.held()),
+        ("Tab yard  L light  P powder (hold)  C CO2  F foam  J a truck's dust  H hold the panel  R rebuild  1-7 benches  F3 panel".to_owned(), PLAIN),
     ]
+}
+
+/// What the fire bay's detectors and their panel say.
+fn watch_line(w: Watched, held: bool) -> (String, Color) {
+    let names = ["smoke", "heat", "flame eye", "cable"];
+    let on: Vec<&str> = names.into_iter().zip(w.calls).filter(|(_, c)| *c).map(|(n, _)| n).collect();
+    let calls = if on.is_empty() { "nothing calls".to_owned() } else { format!("{} call", on.join(", ")) };
+    let panel = match w.called {
+        Called::Quiet => "quiet".to_owned(),
+        Called::Alarm => "ALARM".to_owned(),
+        Called::Leave(s) => format!("LEAVE, CO2 in {s:.0} s{}", if held { ", held" } else { "" }),
+        Called::Released => "CO2 let go".to_owned(),
+    };
+    let line =
+        format!("panel {panel}: {calls}; smoke head {:.0} % there, heat head {:.0} C\n", 100.0 * w.smoke, w.warm);
+    (line, if w.called == Called::Quiet { PLAIN } else { RED })
 }
 
 /// The fire yard's lines.

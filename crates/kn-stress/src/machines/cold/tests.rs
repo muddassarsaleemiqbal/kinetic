@@ -171,3 +171,36 @@ fn a_rotten_earth_strap_leaves_the_starter_short_of_volts() {
         last = r.least_volts;
     }
 }
+
+/// Jump leads on a battery a tenth charged at −5 °C, too flat to turn the diesel over fast enough: 25 mm² ones start it; 10 mm² ones lose half as much again on the way, turn it
+/// slower. Crossed, a thousand amperes go round through both batteries and run the jackets off the leads; and at −30 °C, where the flat battery's
+/// own resistance is the most of it, its supply is turned under its earth, its alternator's diodes conduct and the main fuse goes.
+#[test]
+fn jump_leads_start_it_thin_ones_struggle_and_crossed_ones_blow_its_fuse() {
+    let settings = ColdSettings { celsius: -5.0, charge: 0.1, batteries: 1, ..ColdSettings::default() };
+    let run = |help: Help, celsius: f64| {
+        let mut bench = ColdStart::new(ColdSettings { celsius, ..settings }).unwrap();
+        bench.jump(help);
+        let (mut lost, mut turns) = (0.0_f64, 0.0_f64);
+        for _ in 0..240 * 20 {
+            bench.step();
+            let r = bench.reading();
+            if r.phase == Phase::Cranking {
+                lost = lost.max(bench.jumping().unwrap().lost);
+                turns = turns.max(r.rpm);
+            }
+        }
+        println!("{help:?} lost {lost:.2} rpm {turns:.0} {:?} {:?}", bench.reading(), bench.jumping());
+        (bench.reading(), bench.jumping().unwrap(), lost)
+    };
+    let alone = run(Help::None, -5.0);
+    let stout = run(Help::Stout, -5.0);
+    let thin = run(Help::Thin, -5.0);
+    let crossed = run(Help::Crossed, -5.0);
+    let cold = run(Help::Crossed, -30.0);
+    assert!(alone.0.phase != Phase::Running && stout.0.phase == Phase::Running);
+    assert!(stout.1.sparked && stout.1.lights == [false; 2]);
+    assert!(thin.2 > 1.3 * stout.2 && !stout.1.blown && !thin.1.blown);
+    assert!(crossed.1.ran && !crossed.1.blown && crossed.0.phase != Phase::Running);
+    assert!(cold.1.blown && cold.1.diodes > 300.0 && cold.0.phase != Phase::Running);
+}

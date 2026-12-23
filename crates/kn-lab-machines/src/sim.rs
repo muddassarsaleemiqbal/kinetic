@@ -10,7 +10,7 @@ use kn_stress::machines::axle::Axle;
 use kn_stress::machines::backhoe::Backhoe;
 use kn_stress::machines::car::{CarRig, Gearing};
 use kn_stress::machines::cells::CellLab;
-use kn_stress::machines::cold::{ColdSettings, ColdStart};
+use kn_stress::machines::cold::{ColdSettings, ColdStart, Help};
 use kn_stress::machines::crank::CrankRig;
 use kn_stress::machines::farm::{Farm, Sharing};
 use kn_stress::machines::hoist::Hoist;
@@ -373,9 +373,10 @@ impl Lab {
                 self.cold.strap_years = if self.cold.strap_years < 4.0 { self.cold.strap_years + 1.0 } else { 0.0 };
                 true
             }
-            (Act::Start | Act::Weaken | Act::Nail | Act::Unplug, Rig::Cold(c)) => {
+            (Act::Start | Act::Weaken | Act::Nail | Act::Unplug | Act::Jam, Rig::Cold(c)) => {
                 match act {
                     Act::Start => c.again(),
+                    Act::Jam => c.jump(c.jumping().map_or(Help::None, |j| j.help).next()),
                     Act::Weaken => c.hold(),
                     Act::Unplug => c.fuel(!c.fuelled()),
                     _ => c.wear_brushes(BRUSHES),

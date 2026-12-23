@@ -10,6 +10,7 @@ publish.workspace = true
 [dependencies]
 kn-math.workspace = true
 kn-net-core.workspace = true
+kn-net-dc.workspace = true
 kn-net-fluid.workspace = true
 kn-net-heat.workspace = true
 kn-physics.workspace = true
@@ -28,7 +29,6 @@ serde.workspace = true
 
 [dev-dependencies]
 kn-align.workspace = true
-kn-net-dc.workspace = true
 
 [lints]
 workspace = true
