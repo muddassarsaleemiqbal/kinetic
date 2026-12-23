@@ -30,7 +30,7 @@ use crate::terrain::{road_film, roofed};
 pub(crate) const STRETCH: f64 = 600.0;
 
 /// How deep a road's column goes: 5 cm of asphalt, 25 cm of base and 1.2 m of subgrade ([`Column::road`]).
-const SUBGRADE: Meters = Meters::new(1.5);
+pub(crate) const SUBGRADE: Meters = Meters::new(1.5);
 
 /// How long a road first entered has stood under the weather as it is, s.
 const SOAKED: f64 = 2.0 * 86_400.0;
@@ -121,14 +121,15 @@ impl Surface {
         (east, north): (Meters, Meters),
         film: &Film,
         road: &Road,
-        stands: impl Fn(Surroundings) -> Surroundings,
+        stands: impl Fn(Seconds, Surroundings) -> Surroundings,
     ) {
         let none = KilogramsPerSquareMeterSecond::new(0.0);
         let mut before = SOAKED;
         while before > 0.0 {
             before -= STRETCH;
-            if let Some(around) = weather.around(Seconds::new(now.value() - before), east, north) {
-                let around = stands(Surroundings { rain: none, ..around });
+            let then = Seconds::new(now.value() - before);
+            if let Some(around) = weather.around(then, east, north) {
+                let around = stands(then, Surroundings { rain: none, ..around });
                 self.step(road, Seconds::new(STRETCH), &around, none);
             }
         }
@@ -170,9 +171,9 @@ impl Stretch {
             roofed: Surface::new(Column::road(deep), Film::default()),
         };
         for surface in [&mut stretch.road, &mut stretch.bridge] {
-            surface.soak(weather, now, (east, north), &film, road, |around| around);
+            surface.soak(weather, now, (east, north), &film, road, |_, around| around);
         }
-        stretch.roofed.soak(weather, now, (east, north), &Film::default(), road, under);
+        stretch.roofed.soak(weather, now, (east, north), &Film::default(), road, |_, around| under(around));
         stretch
     }
 

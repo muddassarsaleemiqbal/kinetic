@@ -157,6 +157,9 @@ skies.
   ($\exp(-0.08\,d_{\text{snow,mm}})$), matching `docs/catalogue/power-electronics.md` (`pv_module`: "dirt and snow cover").
   **Built** (`docs/decisions.md` §697): `kn_couple_weather::Tilted` on `kn_net::dc::Panel`.
 
+**As built** (`decisions.md` §1231): walls, trees and hills take the beam from ground and panels (`kn_terrain_world::Caster`, `kn_couple_weather::shade`);
+the weather lab's yard has an oak that takes the solar shed's afternoon.
+
 ---
 
 ## 3. Longwave atmospheric radiation and surface energy balance

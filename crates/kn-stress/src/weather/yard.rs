@@ -1,5 +1,5 @@
 //! The weather lab's yard (`weather.md` §8.2, bench 2): steel roofs of parked pickups, black and white in the open and
-//! black in a shed with its doors open and in one shut, and a road beside a bridge deck and one under a canopy, all under one place's sun, sky
+//! black in a shed with its doors open and in one shut, and a road beside a bridge deck, one under a canopy and one behind a wall that keeps the morning's sun off it ([`Beside`]), all under one place's sun, sky
 //! and air. Each is a column of `kn_weather_radiation::ground` with its own dew and frost, so what a clear night does
 //! to them (WTH-11a) shows here as it does on every road: the road and the bridge are the very ones the terrain's roads
 //! stand on (`kn_couple_weather::roads`), rained and snowed on, draining and salted.
@@ -17,11 +17,12 @@
 //! the sheet, the walls and the slab hold it, by the surface resistances of ISO 6946:2017, table 7.
 
 use kn_couple_weather::{
-    Battered, Cab, CabSpec, Conductor, Controls, Day, Fall, Overhead, Pole, Row, Stretch, Surface,
+    Battered, Beside, Cab, CabSpec, Conductor, Controls, Day, Fall, Overhead, Pole, Row, Stretch, Surface,
 };
 use kn_impact::glazing::{Glazing, Kind};
 use kn_impact::{Character, Panel};
 use kn_math::{DQuat, DVec3};
+use kn_terrain_world::Caster;
 use kn_units::{
     Amps, JoulesPerCubicMeterKelvin, Kelvin, KilogramsPerSquareMeterSecond, Meters, MetersPerSecond, Pascals, Seconds,
     SquareMeters, WattsPerMeterKelvin, WattsPerSquareMeter,
@@ -63,6 +64,8 @@ const DOWN: f64 = 0.17;
 /// The 2 m wind's share of the 10 m wind (FAO-56 eq. 47), and the ground's share of sunlight thrown back.
 const TWO_METRE: f64 = 0.748;
 const GROUND: f64 = 0.2;
+/// How far the wall's face stands from the middle of the road behind it, and how high it is, m.
+const WALL: [f64; 2] = [2.4, 3.0];
 /// How deep the ground is held at the season's temperature under a shed's slab, m.
 const DEEP: Meters = Meters::new(1.4);
 
@@ -116,12 +119,22 @@ pub enum Item {
     Bridge,
     /// The road where a canopy stands over it.
     Canopied,
+    /// The road along the west side of a wall, in its shade until the sun is high.
+    Walled,
 }
 
 impl Item {
     /// Everything in the yard, in the order it stands.
-    pub const ALL: [Self; 7] =
-        [Self::BlackOut, Self::WhiteOut, Self::OpenShed, Self::ShutShed, Self::Road, Self::Bridge, Self::Canopied];
+    pub const ALL: [Self; 8] = [
+        Self::BlackOut,
+        Self::WhiteOut,
+        Self::OpenShed,
+        Self::ShutShed,
+        Self::Road,
+        Self::Bridge,
+        Self::Canopied,
+        Self::Walled,
+    ];
 
     /// Its name.
     #[must_use]
@@ -134,6 +147,7 @@ impl Item {
             Self::Road => "road",
             Self::Bridge => "bridge deck",
             Self::Canopied => "road under a canopy",
+            Self::Walled => "road behind a wall",
         }
     }
 }
@@ -157,6 +171,8 @@ pub struct Yard {
     /// The four pickups' roofs, in [`Item`]'s order, and the road, the bridge and the road under a canopy; and the sheds' sheet roof and slab.
     roofs: Vec<Column>,
     ways: Stretch,
+    /// The road behind its wall.
+    walled: Beside,
     sheet: Column,
     slab: Column,
     /// The power line and its poles.
@@ -196,6 +212,14 @@ fn shut_air(sheet: f64, slab: f64, out: f64) -> f64 {
     air(if sheet > guess { DOWN } else { UP }, if slab > guess { UP } else { DOWN })
 }
 
+/// The wall along the walled road's east side, 3 m high with its face 2.4 m from the road's middle, and the share of the sky that it leaves that: all but
+/// half of `1 − d / √(d² + h²)`.
+fn wall() -> (Caster, f64) {
+    let ([away, high], thick) = (WALL, 0.1);
+    let hides = 0.5 * (1.0 - away / kn_math::det::hypot(away, high));
+    (Caster::wall([away + thick, 0.0], [thick, 15.0], 0.0, Meters::new(high)), 1.0 - hides)
+}
+
 /// A shut double cab of `(absorbs, emits)` paint, as warm as the air at `start`.
 fn cab((absorbs, emits): (f64, f64), start: Kelvin) -> Cab {
     let [area, ..] = CabSpec::PICKUP.roof;
@@ -231,6 +255,7 @@ impl Yard {
             at,
             roofs: vec![roof(BLACK), roof(WHITE), roof(BLACK), roof(BLACK)],
             ways: Stretch::new(weather, now, at, &Road::default()),
+            walled: Beside::new(weather, now, at, &Road::default(), wall()),
             sheet: sheet(ROOFING, SHEET, Base::Open { emissivity: SHEET.1 }, air),
             slab: Column::new(&[concrete, soil], slab, Base::Deep(deep), deep),
             line: (0..SPANS).map(|_| Overhead::new(Conductor::RABBIT, SPAN)).collect(),
@@ -258,6 +283,7 @@ impl Yard {
     pub(super) fn stand(&mut self, weather: &WeatherWorld, now: Seconds, (dt, live): (Seconds, bool)) {
         let Some(out) = weather.around(now, self.at.0, self.at.1) else { return };
         self.ways.step(weather, now, dt, self.at, &Road::default());
+        self.walled.step(weather, (now, dt), self.at, &Road::default());
         self.pass(&out, dt);
         self.bake(weather, now, dt);
         self.hail(weather, now, dt);
@@ -372,7 +398,7 @@ impl Yard {
             match item {
                 Item::OpenShed => column.step(dt, &inside(out.air)),
                 Item::ShutShed => column.step(dt, &shut),
-                Item::BlackOut | Item::WhiteOut | Item::Road | Item::Bridge | Item::Canopied => {
+                Item::BlackOut | Item::WhiteOut | Item::Road | Item::Bridge | Item::Canopied | Item::Walled => {
                     column.step(dt, out);
                 }
             }
@@ -383,7 +409,11 @@ impl Yard {
     pub fn readings(&self) -> impl Iterator<Item = Stands> + '_ {
         let roof = |c: &Column| (c.surface(), [c.wet.water, c.wet.ice, c.wet.frost]);
         let way = |s: &Surface| (s.temperature(), [s.film().water, s.film().ice, s.frost()]);
-        let read = self.roofs.iter().map(roof).chain([&self.ways.road, &self.ways.bridge, &self.ways.roofed].map(way));
+        let read = self
+            .roofs
+            .iter()
+            .map(roof)
+            .chain([&self.ways.road, &self.ways.bridge, &self.ways.roofed, &self.walled.surface].map(way));
         Item::ALL.iter().zip(read).map(|(&item, (surface, wet))| Stands {
             item,
             surface,
@@ -402,12 +432,12 @@ impl Yard {
         let [black, white] = &self.cabs;
         let cabs = [black.save()?, white.save()?];
         let line = (spans, poles, self.air, self.tops, self.fittings.save()?, self.post.save()?, cabs);
-        part::write(&(&self.roofs, &self.ways, &self.sheet, &self.slab, line), "the yard")
+        part::write(&(&self.roofs, (&self.ways, &self.walled), &self.sheet, &self.slab, line), "the yard")
     }
 
     pub(super) fn load(&mut self, bytes: &[u8]) -> Result<(), String> {
         let line;
-        (self.roofs, self.ways, self.sheet, self.slab, line) = part::read(bytes, "the yard")?;
+        (self.roofs, (self.ways, self.walled), self.sheet, self.slab, line) = part::read(bytes, "the yard")?;
         let post: Vec<u8>;
         let fittings: Vec<u8>;
         let cabs: [Vec<u8>; 2];

@@ -54,14 +54,19 @@ impl World {
         &self.roofs
     }
 
+    /// The middle of `cell` on the ground: its x, height and z, m.
+    pub(super) fn middle(&self, cell: CellPos) -> [f64; 3] {
+        let middle = |k: i64| (i32::try_from(k).map_or(f64::MAX, f64::from) + 0.5) * CELL.value();
+        [middle(cell.x), self.surface(cell), middle(cell.z)]
+    }
+
     /// Whether a roof stands between the middle of `cell` and what comes down to it drifting `lean` ([`Roof::over`]).
     #[must_use]
     pub fn sheltered(&self, cell: CellPos, lean: [f64; 2]) -> bool {
         if self.roofs.is_empty() {
             return false;
         }
-        let middle = |k: i64| (i32::try_from(k).map_or(f64::MAX, f64::from) + 0.5) * CELL.value();
-        let at = [middle(cell.x), self.surface(cell), middle(cell.z)];
+        let at = self.middle(cell);
         self.roofs.iter().any(|r| r.over(at, lean))
     }
 }

@@ -2,7 +2,7 @@
 
 use kn_terrain_soil::{Ledger, REFERENCE_WIDTH, SoilKind};
 use kn_terrain_world::{
-    Bearing, CELL, CellPos, FinePatch, MacroMap, ParcelId, PatchKey, Roof, SaveError, Shore, World, advance_parcels,
+    Bearing, CELL, Caster, CellPos, FinePatch, MacroMap, ParcelId, PatchKey, Roof, SaveError, Shore, World, advance_parcels,
     bear_pass, cave_pass, relax_pass,
 };
 use kn_units::{KilogramsPerCubicMeter, Meters, MetersPerSecond, Newtons, Pascals, Seconds};
@@ -291,6 +291,11 @@ impl Terrain {
     /// Sets what stands over the ground and keeps the weather off it from now on ([`World::set_roofs`]).
     pub fn set_roofs(&mut self, roofs: Vec<Roof>) {
         self.world.set_roofs(roofs);
+    }
+
+    /// Sets what throws its shadow on the ground from now on ([`World::set_casters`]).
+    pub fn set_casters(&mut self, casters: Vec<Caster>) {
+        self.world.set_casters(casters);
     }
 
     /// Sets the height of the water table under each patch from now on ([`World::set_tables`]).

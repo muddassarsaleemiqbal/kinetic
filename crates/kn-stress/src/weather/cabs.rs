@@ -2,10 +2,10 @@
 //! lamps, air filters, sheet and glass ([`Front`]) as they drive through it; their cabs' own air; and their drivers' switches, all
 //! on each one's own harness and battery.
 //!
-//! Every other pickup has filament lamps, the rest diodes. The drivers light them when it rains or snows, in haze and in the dark, and keep their
+//! Every other pickup has filament lamps, the rest diodes. The drivers light them when it rains or snows, in haze and in the dark, on the beam they see farther by ([`Beam::best`]: in fog the dipped one), and keep their
 //! heaters blowing on the glass. These pickups are driven by a motor in each hub, so a wet filter is read and starves no engine.
 
-use kn_couple_weather::{Cab, CabSpec, Controls, Drives, Feed, Front, Light, Wired};
+use kn_couple_weather::{Beam, Cab, CabSpec, Controls, Drives, Feed, Front, Lens, Light, Wired};
 use kn_math::DVec3;
 use kn_physics::{BodyId, Settings, World};
 use kn_units::{CubicMetersPerSecond, Kelvin, Meters, MetersPerSecond, Seconds, SquareMeters, WattsPerKelvin};
@@ -42,6 +42,8 @@ struct One {
     cab: Cab,
     net: usize,
     lamps: bool,
+    /// Which beam its driver sees farther by on a dark night, and how far that shows them someone on the road.
+    beam: (Beam, Meters),
 }
 
 /// The vehicles, their electrics and what the weather has put on them.
@@ -64,6 +66,8 @@ pub struct Driven {
     pub throws: f64,
     /// Whether its lamps are filaments, and lit.
     pub lamps: (bool, bool),
+    /// The beam that its driver sees farther by in the dark, and how far off that shows someone on the road.
+    pub beam: (Beam, Meters),
     /// How many times as hard its engine would pull its air through the filter as through a dry one.
     pub filter: f64,
     /// Its cab's air.
@@ -73,7 +77,7 @@ pub struct Driven {
 }
 
 /// What a save keeps of one: its front, its cab's heat, its lamps' switch.
-type Kept = (Front, Vec<u8>, bool);
+type Kept = (Front, Vec<u8>, (bool, (Beam, Meters)));
 
 impl Cabs {
     /// `vehicles`, each its body and its outline, m, and `drivers` drivers working their own pickups' switches.
@@ -88,7 +92,7 @@ impl Cabs {
             let wired = Wired::lay(&mut net.net, bus, &front);
             let mut cab = Cab::new(CabSpec::PICKUP, start);
             cab.adjust(heated());
-            ones.push(One { front, wired, cab, net: n, lamps: false });
+            ones.push(One { front, wired, cab, net: n, lamps: false, beam: (Beam::Full, Meters::ZERO) });
         }
         Self { windage: Windage::new(vehicles.iter().copied()), vehicles: vehicles.to_vec(), electrics, stage, ones }
     }
@@ -131,6 +135,9 @@ impl Cabs {
                 sample.kind != PrecipKind::None || sample.visibility.value() < HAZE || around.sunlight.value() < DUSK;
             let lit = self.stage.nets.get(one.net).map_or_else(Default::default, |net| one.wired.draws(&net.net));
             let hail = weather.hail(at, now).map(|fall| (fall, (HAIL, k, whole(now.value()))));
+            let throws = one.front.lamps.iter().map(Lens::throws).sum::<f64>() / 2.0;
+            let (beam, [full, dipped]) = Beam::best(sample.visibility, throws);
+            one.beam = (beam, if beam == Beam::Full { full.far } else { dipped.far });
             let _ = one.front.stand((&sample, &around), hail, (&drives, lit), second);
         }
     }
@@ -149,6 +156,7 @@ impl Cabs {
                 ),
                 throws: 0.5 * (lens.throws() + other.throws()),
                 lamps: (lens.light() == Light::Filament, one.lamps),
+                beam: one.beam,
                 filter: one.front.filter.restricts(),
                 cab: within.air,
                 hail: (one.front.top.dents, one.front.top.deepest, one.front.top.broken()),
@@ -170,7 +178,7 @@ impl Cabs {
     pub(super) fn save(&self) -> Result<Vec<u8>, String> {
         let mut nets = Vec::new();
         save_stage(&self.stage, &mut nets)?;
-        let keep = |one: &One| Ok::<Kept, String>((one.front.clone(), one.cab.save()?, one.lamps));
+        let keep = |one: &One| Ok::<Kept, String>((one.front.clone(), one.cab.save()?, (one.lamps, one.beam)));
         let ones = self.ones.iter().map(keep).collect::<Result<Vec<_>, _>>()?;
         part::write(&(&self.windage, nets, ones), "the storm's vehicles")
     }
@@ -182,9 +190,9 @@ impl Cabs {
         }
         self.windage = windage;
         load_stage(&mut self.stage, &mut nets.iter())?;
-        for (one, (front, cab, lamps)) in self.ones.iter_mut().zip(ones) {
+        for (one, (front, cab, (lamps, beam))) in self.ones.iter_mut().zip(ones) {
             one.cab.load(&cab, heated())?;
-            (one.front, one.lamps) = (front, lamps);
+            (one.front, one.lamps, one.beam) = (front, lamps, beam);
         }
         Ok(())
     }

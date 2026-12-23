@@ -6,12 +6,13 @@
 //! The pointer on the shed or the boom reads it.
 
 use bevy::prelude::*;
+use kn_couple_weather::Beam;
 use kn_couple_weather::bonnet::Lies;
 use kn_geom::Shape;
-use kn_math::{DQuat, DVec3};
+use kn_math::{DQuat, DVec3, det};
 use kn_shell::tip::hit_shape;
 use kn_shell::{Cast, Dress, Leap, Placed};
-use kn_stress::weather::{Boom, Door, Driven, Fitted, Hood, Item, Powered, Storm, Warmed};
+use kn_stress::weather::{Boom, Door, Driven, Fitted, Headlamps, Hood, Item, Powered, Storm, Warmed};
 use kn_units::Meters;
 
 use crate::sim::Lab;
@@ -22,6 +23,9 @@ const WEST: f64 = 8.0;
 const SHED: DVec3 = DVec3::new(6.0, 3.0, 5.0);
 /// The panels' slope, rad: the shed's own 40°.
 const SLOPE: f64 = 0.698;
+/// The oak that shades it: how far east and south of its middle and how tall it is, m, and lab units a metre here.
+const OAK: DVec3 = DVec3::new(-6.0, 10.0, 3.5);
+const METRE: f64 = 1.1;
 /// How many times over the snow on the panels is drawn, lab units a metre, and the light a panel is drawn brightest at, W/m².
 const SNOW: f64 = 6.0;
 const NOON: f64 = 900.0;
@@ -43,8 +47,16 @@ pub(crate) enum Part {
     Window(bool),
     /// The panels, by the tenths of a noon's light on them.
     Panels(u8),
+    /// The running pickup's headlamps, and the air lit ahead of them, dipped or not, by the tenths of a white wall the fog makes it.
+    Lamp,
+    /// See [`Part::Lamp`].
+    Lit(bool, u8),
     /// The snow on them.
     Snow,
+    /// The oak beside the shed: its trunk, and its crown, in leaf or bare.
+    Trunk,
+    /// See [`Part::Trunk`].
+    Crown(bool),
     /// The crane's boom, by the tenths of white the ice makes it.
     Boom(u8),
     /// A pickup's windscreen, by the tenths of it that are clear.
@@ -87,6 +99,11 @@ pub(crate) fn show(lab: Res<Lab>, mut cast: Cast<Part>) {
         let sloped = Placed { rotation: DQuat::from_rotation_x(SLOPE), ..Placed::at(foot + DVec3::Y * (SHED.y + 1.8)) };
         let panels = DVec3::new(5.4, 0.12, 4.6);
         parts.push((Part::Panels(tenth(shed.light.value() / NOON)), sloped.scaled(panels.as_vec3())));
+        let oak = foot + DVec3::new(OAK.x, 0.0, OAK.z) * METRE;
+        let third = OAK.y * METRE / 3.0;
+        let up = |high: f64, size: DVec3| Placed::at(oak + DVec3::Y * high).scaled(size.as_vec3());
+        parts.push((Part::Trunk, up(0.75 * third, DVec3::new(0.7, 1.5 * third, 0.7))));
+        parts.push((Part::Crown(shed.oak.1), up(2.0 * third, DVec3::splat(2.0 * third))));
         let deep = shed.snow.value() * SNOW;
         if deep > 0.0 {
             let over = sloped.position + sloped.rotation * DVec3::Y * (0.06 + 0.5 * deep);
@@ -125,6 +142,7 @@ pub(crate) fn show(lab: Res<Lab>, mut cast: Cast<Part>) {
             }
         }
     }
+    parts.extend(beams(&lab));
     parts.extend(window(&lab).into_iter().flatten());
     parts.extend(hood(&lab).into_iter().flatten());
     cast.show(parts.into_iter().map(|(part, place)| (part, place, part)), |part, wardrobe| {
@@ -143,15 +161,59 @@ pub(crate) fn show(lab: Res<Lab>, mut cast: Cast<Part>) {
             Part::Bay => Color::srgb(0.24, 0.22, 0.2),
             Part::Stay(_, true) => Color::srgb(0.75, 0.77, 0.8),
             Part::Stay(_, false) => Color::srgb(0.3, 0.3, 0.33),
+            Part::Lamp => Color::srgb(1.0, 0.98, 0.85),
+            Part::Lit(_, tenths) => Color::srgba(1.0, 0.98, 0.88, 0.04 + 0.06 * f32::from(tenths)),
+            Part::Trunk => Color::srgb(0.3, 0.22, 0.15),
+            Part::Crown(true) => Color::srgb(0.2, 0.36, 0.14),
+            Part::Crown(false) => Color::srgba(0.42, 0.34, 0.27, 0.45),
             Part::Snow => Color::srgb(0.95, 0.96, 1.0),
             Part::Boom(white) => blend([0.75, 0.45, 0.1], [0.93, 0.95, 1.0], white),
             Part::Blade(..) => Color::srgb(0.62, 0.64, 0.68),
             Part::Glass(_, clear) | Part::Strip(_, clear) => blend([0.95, 0.96, 1.0], [0.08, 0.14, 0.18], clear),
         };
-        let material = StandardMaterial { base_color: colour, unlit: true, ..default() };
-        let mesh = wardrobe.meshes.add(Cuboid::from_length(1.0));
+        let alpha_mode = if colour.alpha() < 1.0 { AlphaMode::Blend } else { AlphaMode::Opaque };
+        let material = StandardMaterial { base_color: colour, unlit: true, alpha_mode, ..default() };
+        let mesh = match part {
+            Part::Crown(_) => wardrobe.meshes.add(Sphere::new(0.5)),
+            _ => wardrobe.meshes.add(Cuboid::from_length(1.0)),
+        };
         Some(Dress { mesh, paint: wardrobe.materials.add(material), mark: None, leap: Leap::default() })
     });
+}
+
+/// The running pickup's headlamps in the dark and the air they light: under its flat cut-off on the dipped beam.
+fn beams(lab: &Lab) -> Vec<(Part, Placed)> {
+    /// The veil that is drawn whitest, cd/m²: what a full beam makes of a fog one sees 50 m in.
+    const WALL: f64 = 3.0;
+    let Some(lamps) = lab.storm.yard().map(|y| y.fittings().headlamps()).filter(|l| l.dark) else { return Vec::new() };
+    let dipped = lamps.beam == Beam::Dipped;
+    let [full, low] = lamps.shows;
+    let veil = if dipped { low.veil } else { full.veil };
+    let nose = at(lab, 1) + DVec3::new(0.0, 1.1, 3.35);
+    let high = if dipped { 0.5 } else { 1.5 };
+    let drop = if dipped { -0.25 } else { 0.0 };
+    let mut out = vec![(
+        Part::Lit(dipped, tenth(det::sqrt(veil / WALL).min(1.0))),
+        Placed::at(nose + DVec3::new(0.0, drop, 4.5)).scaled(DVec3::new(2.4, high, 9.0).as_vec3()),
+    )];
+    for x in [-0.9, 0.9] {
+        out.push((Part::Lamp, Placed::at(nose + DVec3::X * x).scaled(DVec3::new(0.4, 0.3, 0.12).as_vec3())));
+    }
+    out
+}
+
+/// How the running pickup's headlamps do, in words.
+pub(crate) fn headlamps(lamps: &Headlamps) -> String {
+    let [full, dipped] = lamps.shows.map(|s| s.far.value());
+    let on = match (lamps.dark, lamps.beam) {
+        (false, _) => "by day off",
+        (true, Beam::Full) => "on full beam",
+        (true, Beam::Dipped) => "dipped",
+    };
+    format!(
+        "white pickup's headlamps {on}: on a dark road here a full beam shows someone {full:.0} m off and a dipped one {dipped:.0} m, through {:.2} and {:.2} cd/m² of glare",
+        lamps.shows[0].veil, lamps.shows[1].veil
+    )
 }
 
 /// The parked pickup's driver's window: its opening, and the pane that slides down into the door.
@@ -269,8 +331,15 @@ pub(crate) fn power(shed: &Powered) -> String {
         (true, true) => ", too cold to charge",
         _ => "",
     };
+    let shade = match shed.oak {
+        (lit, leaves) if lit < 0.995 => {
+            let what = if leaves { "the oak" } else { "the bare oak" };
+            format!(", {what} keeping {:.0} % of the sun off", 100.0 * (1.0 - lit))
+        }
+        _ => String::new(),
+    };
     format!(
-        "solar shed: {:.0} W/m² on its panels{white}, making {:.0} W and using {:.0}; battery {:.0} % at {:.0} °C in its box{runs}",
+        "solar shed: {:.0} W/m² on its panels{shade}{white}, making {:.0} W and using {:.0}; battery {:.0} % at {:.0} °C in its box{runs}",
         shed.light.value(),
         makes.value(),
         uses.value(),
@@ -300,14 +369,16 @@ pub(crate) fn driven(storm: &Storm) -> Option<String> {
     let all: Vec<Driven> = storm.driven().collect();
     let least = |of: fn(&Driven) -> f64| all.iter().map(of).fold(1.0, f64::min) * 100.0;
     let most = all.iter().map(|d| d.filter).fold(1.0, f64::max);
+    let shortest = all.iter().map(|d| d.beam.1.value()).fold(f64::INFINITY, f64::min);
     let count = |of: fn(&Driven) -> bool| all.iter().filter(|d| of(d)).count();
     (!all.is_empty()).then(|| {
         format!(
-            "{} pickups drive in it: the worst sees {:.0} % through its glass and throws {:.0} % of its beam; {} wipe, {} with that fuse blown; \
+            "{} pickups drive in it: the worst sees {:.0} % through its glass and throws {:.0} % of its beam, which in the dark would show someone {shortest:.0} m off, {} of them dipped for the fog; {} wipe, {} with that fuse blown; \
              air filters up to {most:.1} times as hard to breathe through; hail has dented {} and cracked {} windscreens",
             all.len(),
             least(|d| d.sees),
             least(|d| d.throws),
+            count(|d| d.beam.0 == Beam::Dipped),
             count(|d| d.wipes.0 > 1.0),
             count(|d| d.wipes.2),
             count(|d| d.hail.0 > 0),

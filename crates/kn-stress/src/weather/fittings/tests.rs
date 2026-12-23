@@ -45,6 +45,12 @@ fn the_shed_lives_off_the_sun() {
     for (h, shed) in &hours {
         println!("{h:.1}: {shed:?}");
     }
+    // The oak to its west and south takes the afternoon's sun and leaves the morning's.
+    let oak = |from: f64, to: f64| {
+        let within = hours.iter().filter(|(h, _)| (from..to).contains(h)).map(|(_, s)| s.oak.0);
+        within.fold([1.0_f64, 0.0], |[least, most], o| [least.min(o), most.max(o)])
+    };
+    assert!(oak(7.0, 11.0)[0] == 1.0 && oak(14.0, 19.0)[0] < 0.9, "{hours:?}");
     let most = hours.iter().map(|(_, s)| s.power[0].value()).fold(0.0, f64::max);
     let shed = hours.last().unwrap().1;
     let [makes, uses] = shed.power;

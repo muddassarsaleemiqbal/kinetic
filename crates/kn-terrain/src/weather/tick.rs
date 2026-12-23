@@ -48,7 +48,7 @@ pub struct Shades {
     pub light: Option<[f64; 2]>,
     /// Ground a roof stands straight over, which sees the roof for a sky.
     pub roofed: Shade,
-    /// Ground in a roof's shadow under the open sky.
+    /// Ground in the shadow of a roof, a caster ([`World::set_casters`]) or a hill under the open sky.
     pub shaded: Shade,
 }
 
@@ -113,7 +113,8 @@ pub(crate) fn weather_tick(world: &mut World, weather: &Weather, dt: Seconds) ->
 }
 
 /// Runs the weather over the patches `keys`, in their order, for a tick of `dt`. Each cell's tick reads only that
-/// cell, so a patch ticked alone, later, gets what it would have got with the rest (streaming's catch-up, §2.5).
+/// cell, so a patch ticked alone, later, gets what it would have got with the rest (streaming's catch-up, §2.5), but for the hills' shadows, which
+/// go by the ground round it as it stands then.
 ///
 /// Gives back the patches a thaw has slumped the ruts of and how far, as the exponent of the ground at their middle ([`heave`]).
 pub(crate) fn weather_over(
@@ -132,13 +133,15 @@ pub(crate) fn weather_over(
         let middle = CellPos::new(origin.x + PATCH_CELLS / 2, origin.z + PATCH_CELLS / 2);
         let mut cells = Vec::with_capacity(1024);
         let mut lay = None;
+        let behind = weather.shades.light.map(|light| hidden(world, origin, light));
         for z in 0..PATCH_CELLS {
             for x in 0..PATCH_CELLS {
                 let cell = CellPos::new(origin.x + x, origin.z + z);
                 let rain = if weather.front.is_some_and(|f| f.covers(cell)) { under } else { base };
                 let mut falls = Falls { rain, evaporation, skin: weather.skin, dt };
-                if !world.roofs().is_empty() {
-                    falls = kept_off(world, &weather.shades, cell, falls);
+                if !world.roofs().is_empty() || !world.casters().is_empty() || behind.is_some_and(|b| b != 0) {
+                    let hill = behind.is_some_and(|b| b & bit(x, z) != 0);
+                    falls = kept_off(world, weather, (cell, hill), falls);
                 }
                 if surface_kind(world, cell).is_none() {
                     cells.extend(on_paving(world, &mut lay, cell, &falls));
@@ -173,19 +176,52 @@ fn thawed(world: &World, cell: CellPos, (moisture, now): (u8, Depths)) -> Option
     heave(surface_kind(world, cell)?, f64::from(moisture) / 255.0, (was, now))
 }
 
-/// `falls` on `cell` as the roofs over the world let it through.
-fn kept_off(world: &World, shades: &Shades, cell: CellPos, mut falls: Falls) -> Falls {
+/// How many cells across the squares are that a hill's shadow is found for: a metre.
+const SQUARE: i64 = 8;
+
+/// The bit of [`hidden`] for the cell `x` and `z` into its patch.
+const fn bit(x: i64, z: i64) -> u16 {
+    1 << (z / SQUARE * (PATCH_CELLS / SQUARE) + x / SQUARE)
+}
+
+/// Which squares of the patch whose first cell is `origin` the ground itself hides from the sun, a bit each, each by its middle.
+fn hidden(world: &World, origin: CellPos, light: [f64; 2]) -> u16 {
+    let mut out = 0;
+    for z in (0..PATCH_CELLS).step_by(8) {
+        for x in (0..PATCH_CELLS).step_by(8) {
+            let middle = CellPos::new(origin.x + x + SQUARE / 2, origin.z + z + SQUARE / 2);
+            if world.behind_ground(middle, light) {
+                out |= bit(x, z);
+            }
+        }
+    }
+    out
+}
+
+/// `falls` on `cell` as the roofs over the world let it through, and what the beam gets past, `hill` saying whether the ground itself is in its way.
+fn kept_off(world: &World, weather: &Weather, (cell, hill): (CellPos, bool), mut falls: Falls) -> Falls {
+    let shades = &weather.shades;
     if world.sheltered(cell, shades.rain) {
         falls.rain = 0;
     }
-    let shade = if world.sheltered(cell, [0.0; 2]) {
-        shades.roofed
-    } else if shades.light.is_some_and(|l| world.sheltered(cell, l)) {
-        shades.shaded
-    } else {
+    if world.sheltered(cell, [0.0; 2]) {
+        let Shade { evaporation, skin } = shades.roofed;
+        return Falls { evaporation: nanometres(evaporation, falls.dt), skin, ..falls };
+    }
+    let Some(light) = shades.light else { return falls };
+    let lit = if hill || world.sheltered(cell, light) { 0.0 } else { world.passes(cell, light) };
+    if lit >= 1.0 {
         return falls;
+    }
+    // In part of the beam it is part of the way between the two.
+    let Shade { evaporation, skin } = shades.shaded;
+    let dries = evaporation.value() + lit * (weather.evaporation.value() - evaporation.value());
+    let evaporation = nanometres(MetersPerSecond::new(dries), falls.dt);
+    let skin = match (skin, falls.skin) {
+        (Some(dark), Some(sun)) => Kelvin::new(dark.value() + lit * (sun.value() - dark.value())),
+        (dark, _) => dark,
     };
-    Falls { evaporation: nanometres(shade.evaporation, falls.dt), skin: shade.skin, ..falls }
+    Falls { evaporation, skin, ..falls }
 }
 
 /// The ground of `cell` after `falls`, its moisture byte and the rest of it, and the water standing on it; none where nothing soaks, on bare rock.

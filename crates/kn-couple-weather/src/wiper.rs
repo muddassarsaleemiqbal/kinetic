@@ -10,6 +10,8 @@
 //!   Imperial College London, 2019).
 //! - **Frozen.** Ice under a parked blade holds it by its shear strength over the rubber's width; it breaks loose where
 //!   the crank can pull harder than that, or when the ice has melted.
+//! - **What wears it.** SAE J903 asks half a million wet strokes of a blade ([`STROKES`]). On dry glass it drags five times as hard and has no water to carry off the heat, and a stroke
+//!   there takes as much of it as [`SCRAPES`] wet ones, on ice or grit more (estimates).
 //! - **What it clears.** Each stroke takes the water and the loose snow off the glass; a worn blade leaves more. The view
 //!   counts over the whole stroke, as the rain goes on landing behind the blade.
 
@@ -36,6 +38,9 @@ const HOLDS: Pascals = Pascals::new(1e5);
 const GIVES: f64 = 0.1;
 /// The least ice that holds a blade, kg/m²: a tenth of a millimetre.
 const FROZEN: f64 = 0.1;
+/// The wet strokes a blade lasts, and how many of them one on dry glass, or over ice, takes.
+const STROKES: f64 = 5e5;
+const SCRAPES: [f64; 2] = [10.0, 50.0];
 /// What a new blade leaves of the water, and a worn-out one, kg/m²: estimates.
 const NEW: f64 = 0.003;
 const WORN: f64 = 0.04;
@@ -143,8 +148,18 @@ impl Wiper {
 
     /// The blades pass over `screen` once, unless ice holds them: what a time skip has them do every few seconds, their turning
     /// left out.
-    pub fn sweep(&self, screen: &mut Screen) {
+    pub fn sweep(&mut self, screen: &mut Screen) {
         if !self.held {
+            let [water, ice, frost, _] = screen.bears().map(KilogramsPerSquareMeter::value);
+            let [dry, rough] = SCRAPES;
+            let takes = if ice + frost > 0.0 {
+                rough
+            } else if water < DAMP {
+                dry
+            } else {
+                1.0
+            };
+            self.worn = (self.worn + takes / STROKES).min(1.0);
             screen.wipe(KilogramsPerSquareMeter::new(NEW + (WORN - NEW) * det::clamp(self.worn, 0.0, 1.0)));
         }
     }

@@ -51,6 +51,13 @@ impl Tilted {
     /// The light on their glass under `light`, over ground that is `snowy` or not.
     #[must_use]
     pub fn falls(&self, light: &Light, snowy: bool) -> WattsPerSquareMeter {
+        self.falls_past(light, snowy, 1.0)
+    }
+
+    /// The same where the beam reaches only `lit` of them, past a tree, a wall or a chimney ([`kn_terrain_world::Caster`]): all are taken to
+    /// have the same mean light. Cells in series would lose more than their share.
+    #[must_use]
+    pub fn falls_past(&self, light: &Light, snowy: bool, lit: f64) -> WattsPerSquareMeter {
         let [x, y, z] = light.sun.direction();
         let (sin_t, cos_t) = det::sin_cos(self.tilt.value());
         let (sin_f, cos_f) = det::sin_cos(self.faces.value());
@@ -60,7 +67,7 @@ impl Tilted {
             tilt: self.tilt,
             incidence: if up > 0.0 { incidence } else { 0.0 },
             albedo: if snowy { WHITE } else { GREEN },
-            lit: 1.0,
+            lit,
         };
         plane.hdkr(light.sunlight, up, extraterrestrial(light.sun.day_of_year()))
     }

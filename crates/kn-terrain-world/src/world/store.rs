@@ -45,6 +45,8 @@ pub struct World {
     pub(crate) tables: Vec<(PatchKey, Meters)>,
     /// What stands over the ground and keeps the weather off it, as what built it sets it.
     pub(crate) roofs: Vec<super::Roof>,
+    /// What throws its shadow on the ground.
+    pub(crate) casters: Vec<super::Caster>,
 }
 
 impl World {
@@ -66,6 +68,7 @@ impl World {
             shores: Vec::new(),
             tables: Vec::new(),
             roofs: Vec::new(),
+            casters: Vec::new(),
         }
     }
 

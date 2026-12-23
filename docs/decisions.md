@@ -31231,3 +31231,22 @@ clearance, in just over a season. The stick's and the bucket's hinges lose their
 **Left.** The boom's foot, which keeps its stops, and the rams' eyes, which are balls; a pin that walks out once its keeper is gone.
 
 **Ruled out.** Letting the pins' dry friction give way after a refused step shut the digger's loops as well, but opened one by 1.1 mm in the ten-second machine test.
+## 1231. A stroke's surge in a harness, shade from walls, trees and hills, and the glare of one's own headlamps in fog (`kn_weather_lightning::loom`; `kn_terrain_world::Caster`, `kn_couple_weather` `shade.rs`, `beam.rs`; `weather-precip.md` §3.3, §4; `weather-radiation.md` §2.4)
+
+**Missing.** W6, W19 and W23 of the list before speed.
+
+**Decided.**
+- **The surge** is IEC 62305-4 annex A's: a loop of wire beside a stroke has μ₀ b l dH/dt across its open ends, and shorted carries μ₀ b l H / L whatever the stroke's shape. A unit stands what ISO 7637-2's strongest 50 µs pulse
+  is, 112 V. A diode across it takes the current at its own voltage for the stroke's tail. Two lorries stand 21 m from the open ground's stroke in the weather lab's mast yard, one with diodes; the other's lamps go out for good.
+- **Shade.** A `Caster` is a wall or a building, a block with four corners, or a tree's crown, an ellipsoid that lets 3 % of the beam through in leaf and 46 % bare (Konarska and others 2014). Hills are the terrain itself, looked at toward the sun for each square metre
+  once a second. Ground in shade dries and freezes at the shade's own rate, as under a roof's shadow before. The yard on bench 2 has an oak that takes the solar shed's afternoon, and a road behind a wall.
+- **Headlamps.** Koschmieder's law run out and back along the beam: what each metre of fog sends back lies as a veil on what stands behind it. The veil is integrated along the line of sight past the lamps' own height, which is why the
+  dipped beam's flat cut-off keeps it thin. Drivers take the beam they see farther by. UN Regulation 112's lux at 25 m give the beams.
+
+**Found.** The two lorries' leads stand 20.9 m from the stroke: 10 kA puts 44 V across one, 31 kA 137 V and 100 kA 443 V, by the standard's sum and by hand; the one with a diode is alive after all three. The oak takes 8 % of a clear day from the solar shed. The full beam shows someone at 299 m in clear air and the dipped one at 37;
+where one can see 100 m by day they show 45 and 30 m, and at 40 m the dipped one shows as far through a veil a tenth as bright. A lens half iced over costs three tenths of the sight in clear air and nothing in fog, where the veil is halved with it.
+
+**Ruled out.** `DiscBrake`'s judder needs no bench of its own: the car on the proving ground has a warped disc already, whose thickness runs under the pads in `car/brakes.rs` and shakes the pedal, by the same law. `Laminate`, the plastic hull a stroke goes through,
+stands on the same mast yard as the boat on the lake.
+
+**Left.** Cells in series behind a shaded one lose more than their share of the light; street lamps and oncoming beams make no veil.

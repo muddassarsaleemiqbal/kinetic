@@ -34,4 +34,4 @@ pub use relax::{SETTLE, START_MARGIN, relax_pass};
 pub use save::{REGION_PATCHES, RegionKey, SaveError};
 pub use stow::Stowed;
 pub use strata::Strata;
-pub use world::{Roof, World};
+pub use world::{Caster, Roof, World};

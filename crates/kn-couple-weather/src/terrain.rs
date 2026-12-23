@@ -3,7 +3,7 @@
 //! sleet and hail reach it through the snowpack's depth instead ([`crate::feed`]), and its melt runs over the roads.
 //! A road's surface ([`crate::roads`]) reaches the tyres as the per-patch [`RoadFilm`]: the water standing above the
 //! road's texture (Gallaway's film depth, `weather-precip.md` §1), the ice by its density, 917 kg/m³ (Hobbs, *Ice
-//! Physics*, 1974), and the skin's own temperature. Under a roof ([`kn_terrain_world::Roof`]) and in its shadow the ground
+//! Physics*, 1974), and the skin's own temperature. Under a roof ([`kn_terrain_world::Roof`]) and in its shadow, or a wall's, a tree's or a hill's, the ground
 //! gets what gets past it ([`ground_weather`]).
 
 use kn_math::det;
@@ -27,9 +27,6 @@ const RAIN_FALLS: f64 = 6.5;
 pub(crate) const SNOW_FALLS: f64 = 1.2;
 /// The Stefan–Boltzmann constant, W/(m²·K⁴).
 const STEFAN: f64 = 5.670_374_419e-8;
-/// The sun's lowest stand that a roof's shadow is followed at, radians from straight up: 5.7° over the horizon, its shadow
-/// ten times as long as it is high.
-const LOWEST: f64 = 1.47;
 
 /// The least a road falls by: what stands on it still finds a way off (`weather-precip.md` §9).
 const LEVEL: f64 = 0.001;
@@ -52,7 +49,7 @@ pub fn terrain_weather(sample: &Sample, sky: &Sky) -> Weather {
     }
 }
 
-/// [`terrain_weather`] at (`east`, `north`) under `weather` at `now`, and what it is under and beside a roof there: rain
+/// [`terrain_weather`] at (`east`, `north`) under `weather` at `now`, and what it is under and beside a roof there, or behind anything else that keeps the sun off: rain
 /// driven by the wind at the drops' own fall, no sun and no open sky under it, and the sky's own light in its shadow.
 #[must_use]
 pub fn ground_weather(weather: &WeatherWorld, now: Seconds, (east, north): (Meters, Meters)) -> Option<Weather> {
@@ -66,12 +63,9 @@ pub fn ground_weather(weather: &WeatherWorld, now: Seconds, (east, north): (Mete
             skin: Some(bare_skin(&sample, &sky)),
         }
     };
-    let zenith = light.sun.zenith.value();
-    let slope = det::sin(zenith) / det::cos(zenith);
-    let toward = light.sun.azimuth.value();
     let shades = Shades {
         rain: drift(&sample, RAIN_FALLS),
-        light: (zenith < LOWEST).then(|| [-slope * det::sin(toward), slope * det::cos(toward)]),
+        light: crate::shade::slope(&light),
         roofed: shade(WattsPerSquareMeter::new(0.0), roofed(sample.temperature)),
         shaded: shade(light.sunlight.diffuse, light.longwave),
     };

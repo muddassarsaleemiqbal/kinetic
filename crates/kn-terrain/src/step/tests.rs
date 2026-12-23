@@ -1,5 +1,5 @@
 use kn_terrain_soil::{SoilKind, ticks_in};
-use kn_terrain_world::{CellPos, MacroMap, PatchKey, Roof, Strata};
+use kn_terrain_world::{Caster, CellPos, MacroMap, PatchKey, Roof, Strata};
 use kn_units::{Kilograms, KilogramsPerSquareMeter, Meters, MetersPerSecond, Seconds};
 
 use crate::{Commit, Edit, Front, Shades, Terrain, Weather};
@@ -294,6 +294,29 @@ fn a_roof_keeps_the_rain_and_the_sun_off() {
     }
     let [a, b, c] = stands(&terrain);
     assert!(a < b && c == 0, "{a} {b} {c}");
+}
+
+/// A wall 1 m high beside a puddle on drowned clay, the sun 45° up over it: 0.5 m behind it the water dries at the shade's rate, half the sun's, and 1.5 m behind it at the sun's own: a second of rain and one after it leave 8 and 6 µm of its 10.
+#[test]
+fn a_wall_s_shadow_dries_slower() {
+    let mut terrain = Terrain::new(ground(SoilKind::Clay));
+    terrain.make(PatchKey::of(CellPos::new(5, 5)));
+    terrain.set_casters(vec![Caster::wall([1.0, 2.0], [0.05, 5.0], 0.0, Meters::new(1.0))]);
+    let shaded = crate::Shade { evaporation: MetersPerSecond::new(1e-6), skin: None };
+    let shades = Shades { light: Some([1.0, 0.0]), shaded, ..Shades::default() };
+    let evaporation = MetersPerSecond::new(2e-6);
+    let dry = Weather { water_table: Some(Meters::new(1.0)), evaporation, shades, ..Weather::default() };
+    let days = [Weather { rain: MetersPerSecond::new(1e-5), ..dry }, dry];
+    for day in days {
+        for _ in 0..240 {
+            let _ = terrain.step(Vec::new(), &day, DT);
+        }
+    }
+    let of = |x: i64| {
+        terrain.world().patch(PatchKey::of(CellPos::new(5, 5))).unwrap().puddle_nm(CellPos::new(x, 8)).unwrap()
+    };
+    // Cells of 0.125 m: 1.56 m and 2.56 m along, and one before the wall.
+    assert_eq!([of(12), of(20), of(4)], [8_000, 6_000, 6_000]);
 }
 
 /// An hour's wait in 9 mm/h of rain and an hour's drying after it, a minute at a time, against the same hours second by second: what soaked in, to one part in a hundred

@@ -50,3 +50,30 @@ fn snow_shuts_a_panel_until_it_slides_or_melts() {
     (0..12 * 6).for_each(|_| low.stand(&thaws, day, Seconds::new(600.0)));
     assert!(low.passes() == 1.0, "{}", low.passes());
 }
+
+/// On a clear midsummer day a tree 10 m tall, 7 m to the west and south of panels 4 m up, takes the late afternoon's sun off them and leaves the morning's: a
+/// twelfth of the day's light, and half of that bare.
+#[test]
+fn a_tree_takes_the_afternoon() {
+    use kn_terrain_world::Caster;
+    let calendar = Calendar::default();
+    let clear = kn_weather_synoptic::Sample { cloud: [0.0; 3], ..sample(20.0, PrecipKind::None, 0.0) };
+    let panels = Tilted::new(degrees(40.0), degrees(180.0));
+    let over = |hours: core::ops::Range<u32>, tree: Option<Caster>| -> f64 {
+        let light = |n: u32| {
+            let now = Seconds::new(52.0 * 86_400.0 + 600.0 * f64::from(n));
+            let sky = light(&calendar, now, degrees(50.0), degrees(0.0), Meters::new(0.0), &clear);
+            let lit = crate::slope(&sky).zip(tree).map_or(1.0, |(s, t)| t.passes([0.0, 4.0, 0.0], s));
+            panels.falls_past(&sky, false, lit).value() / 6_000.0
+        };
+        (6 * hours.start..6 * hours.end).map(light).sum()
+    };
+    let tree = |leaves| Some(Caster::tree([-6.0, 0.0, 3.5], Meters::new(10.0), leaves));
+    assert_eq!(over(0..12, None), over(0..12, tree(true)));
+    let [open, leafy, bare] = [None, tree(true), tree(false)].map(|t| over(0..24, t));
+    println!("{open:.2} {bare:.2} {leafy:.2} kWh/m²");
+    assert!(
+        (leafy / open - 0.92).abs() < 0.02 && (open - bare) / (open - leafy) < 0.6 && bare < open,
+        "{open} {bare} {leafy}"
+    );
+}

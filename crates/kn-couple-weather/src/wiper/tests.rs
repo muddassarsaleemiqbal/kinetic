@@ -106,3 +106,20 @@ fn a_washer_freezes_unless_its_fluid_is_mixed_for_it() {
     assert!(press(&mut plain) == 0.0 && (press(&mut mixed) - 2.0 / 60.0).abs() < 1e-12);
     assert!((press(&mut mixed) - (0.05 - 2.0 / 60.0)).abs() < 1e-12 && press(&mut mixed) == 0.0);
 }
+
+/// A blade lasts half a million strokes on wet glass and a tenth of that on dry, and leaves more water as it goes: 3 g/m² new and 40 worn out.
+#[test]
+fn a_blade_wears_out_on_dry_glass() {
+    let strokes = |wet: bool, count: u32| {
+        let mut rig = Rig::new(15.0);
+        for _ in 0..count {
+            if wet {
+                rig.glass.spray(KilogramsPerSquareMeter::new(0.05));
+            }
+            rig.wiper.sweep(&mut rig.glass);
+        }
+        rig.wiper.worn
+    };
+    assert!((strokes(true, 5_000) - 0.01).abs() < 1e-9);
+    assert!((strokes(false, 5_000) - 0.1).abs() < 1e-9);
+}

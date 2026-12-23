@@ -1,12 +1,13 @@
-//! What the weather lab's yard has fitted (`weather.md` §8.2, bench 2): the off-grid [`Shed`] under solar panels, and the glass and
+//! What the weather lab's yard has fitted (`weather.md` §8.2, bench 2): the off-grid [`Shed`] under solar panels, which an oak beside it shades in the afternoon ([`Caster`]), and the glass and
 //! the air filters of its two pickups in the open, and a crane's boom laid up beside them ([`LaidUp`]). The black one stands parked and cold; the white one has its engine running, its
 //! demister on, its wipers going and its filter drawing what a motorway drive draws, driven into the weather at that speed.
 
 use kn_couple_weather::cab::Within;
 use kn_couple_weather::heated::STRIPS;
 use kn_couple_weather::screen::Meets;
-use kn_couple_weather::{Day, Heated, Screen, WetFilter, Wiper};
+use kn_couple_weather::{Beam, Day, Heated, Screen, Sight, WetFilter, Wiper, slope};
 use kn_net::dc::{Panel, PanelSpec};
+use kn_terrain_world::Caster;
 use kn_units::{
     CubicMetersPerSecond, Kelvin, KilogramsPerSquareMeter, Meters, MetersPerSecond, NewtonMeters, Radians, Seconds,
     Volts, Watts, WattsPerSquareMeter,
@@ -44,6 +45,11 @@ const STROKES: f64 = 4.0;
 const PASSES: f64 = 4.0;
 /// The shed's longest step, s: its controller hunts for the panels' best point step by step, and must keep up with the sun.
 const SHED: f64 = 1.0;
+/// The oak by the shed: how far east and south of it, m, and how tall it is; the days of the year it is in leaf; and where the panels' corners are from the shed's
+/// middle, m east, up and south, half their width and half their slope's run and rise.
+const OAK: ([f64; 2], Meters) = ([-6.0, 3.5], Meters::new(10.0));
+const LEAFY: core::ops::Range<f64> = 120.0..305.0;
+const PANELS: (f64, [f64; 3]) = (4.0, [2.4, 1.5, 1.8]);
 /// The shed's battery at the start, 0 to 1.
 const CHARGE: f64 = 0.6;
 
@@ -79,11 +85,27 @@ pub struct Warmed {
     pub whole: f64,
 }
 
+/// The running pickup's headlamps.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Headlamps {
+    /// Whether it is dark enough for them.
+    pub dark: bool,
+    /// The beam its driver sees farther by, and what the full beam and the dipped one show.
+    pub beam: Beam,
+    /// See [`Headlamps::beam`].
+    pub shows: [Sight; 2],
+}
+
+/// The daylight under which it is dark for a driver, W/m²: civil dusk's few lux and less.
+const DARK: f64 = 0.05;
+
 /// What the shed and its panels read.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Powered {
     /// The light on the panels' glass.
     pub light: WattsPerSquareMeter,
+    /// The share of the sun's beam that the oak beside them lets on to them, and whether that is in leaf.
+    pub oak: (f64, bool),
     /// The panels' power, and the load on the sockets.
     pub power: [Watts; 2],
     /// The snow lying on the panels, m.
@@ -112,8 +134,10 @@ struct Car {
 pub struct Fittings {
     shed: Shed,
     light: WattsPerSquareMeter,
+    oak: (f64, bool),
     load: Watts,
     cars: [Car; 2],
+    lamps: Headlamps,
     door: Leaf,
     hood: Lid,
     boom: LaidUp,
@@ -214,14 +238,35 @@ pub(super) fn seen(
     }
 }
 
+/// The headlamps' two beams where one can see `visibility` by day, clean, on a night as `dark` as that.
+fn headlamps(visibility: Meters, dark: bool) -> Headlamps {
+    let (beam, shows) = Beam::best(visibility, 1.0);
+    Headlamps { dark, beam, shows }
+}
+
+/// The share of `light`'s beam that the oak lets on to the panels, the mean of nine places on them, and whether it is in leaf.
+fn lit(light: &Light) -> (f64, bool) {
+    let leaves = LEAFY.contains(&light.sun.day_of_year());
+    let Some(slope) = slope(light) else { return (1.0, leaves) };
+    let ([east, south], tall) = OAK;
+    let oak = Caster::tree([east, 0.0, south], tall, leaves);
+    let (up, [wide, rise, run]) = PANELS;
+    // They face south, so their south edge is the low one.
+    let place = |a: f64, b: f64| oak.passes([a * wide, up - b * rise, b * run], slope);
+    let all: f64 = [-1.0, 0.0, 1.0].iter().flat_map(|&a| [-1.0, 0.0, 1.0].map(|b| place(a, b))).sum();
+    (all / 9.0, leaves)
+}
+
 impl Fittings {
     /// The fittings in air at `air`.
     pub(super) fn new(air: Kelvin) -> Self {
         Self {
             shed: Shed::new(CHARGE).outside(air),
             light: WattsPerSquareMeter::new(0.0),
+            oak: (1.0, false),
             load: Watts::ZERO,
             cars: [Car::new(air, false), Car::new(air, true)],
+            lamps: headlamps(Meters::new(f64::INFINITY), false),
             door: Leaf::new(air),
             hood: Lid::new(air),
             boom: LaidUp::new(),
@@ -243,6 +288,7 @@ impl Fittings {
         for (car, speed) in self.cars.iter_mut().zip([MetersPerSecond::new(0.0), DRIVES.0]) {
             car.stand(&Meets { around, falls: (sample.kind, sample.rate), speed }, &sample, cab, (dt, live));
         }
+        self.lamps = headlamps(sample.visibility, around.sunlight.value() < DARK);
         let still = MetersPerSecond::new(0.0);
         self.door.stand(&Meets { around, falls: (sample.kind, sample.rate), speed: still }, cab, (dt, live));
         self.boom.stand(&sample, dt);
@@ -250,7 +296,8 @@ impl Fittings {
         let snowy = lies.value() > 0.0;
         self.hood.stand(&sample, lies, (dt, live));
         let light = seen(weather, now, dt, at, Meters::new(0.0));
-        self.light = light.map_or(WattsPerSquareMeter::new(0.0), |l| self.shed.roof.falls(&l, snowy));
+        self.oak = light.map_or((1.0, false), |l| lit(&l));
+        self.light = light.map_or(WattsPerSquareMeter::new(0.0), |l| self.shed.roof.falls_past(&l, snowy, self.oak.0));
         self.shed.roof.stand(&sample, self.light, dt);
         let through = WattsPerSquareMeter::new(self.light.value() * self.shed.roof.passes());
         let cells = Panel::cells_at(&PanelSpec::mono_400(), through, sample.temperature);
@@ -278,6 +325,12 @@ impl Fittings {
     pub fn cars(&self) -> [Fitted; 2] {
         let [parked, runs] = &self.cars;
         [parked.reads(), runs.reads()]
+    }
+
+    /// The running one's headlamps.
+    #[must_use]
+    pub const fn headlamps(&self) -> Headlamps {
+        self.lamps
     }
 
     /// The parked pickup's door's.
@@ -322,6 +375,7 @@ impl Fittings {
         let (_, cells, cold) = self.shed.cells();
         Powered {
             light: self.light,
+            oak: self.oak,
             power: [self.shed.makes(), self.load],
             snow: self.shed.roof.snow.depth(),
             charge: self.shed.charge(),
@@ -333,14 +387,22 @@ impl Fittings {
 
     pub(super) fn save(&self) -> Result<Vec<u8>, String> {
         part::write(
-            &(self.shed.save()?, self.light, self.load, &self.cars, &self.door, &self.hood, self.boom()),
+            &(
+                self.shed.save()?,
+                (self.light, self.oak),
+                self.load,
+                (&self.cars, self.lamps),
+                &self.door,
+                &self.hood,
+                self.boom(),
+            ),
             "the yard's fittings",
         )
     }
 
     pub(super) fn load(&mut self, bytes: &[u8]) -> Result<(), String> {
         let (shed, boom): (Vec<u8>, Boom);
-        (shed, self.light, self.load, self.cars, self.door, self.hood, boom) =
+        (shed, (self.light, self.oak), self.load, (self.cars, self.lamps), self.door, self.hood, boom) =
             part::read(bytes, "the yard's fittings")?;
         self.boom.restore(boom);
         self.shed.load(&shed)

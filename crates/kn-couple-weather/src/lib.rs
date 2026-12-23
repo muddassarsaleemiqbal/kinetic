@@ -27,6 +27,8 @@
 //! - [`screen`]: rain, snow, frost and ice on a windscreen, how much is seen through it, and a demister.
 //! - [`wiper`]: the wipers that sweep it, their motor's load, and blades frozen to the glass.
 //! - [`window`]: a door's electric window, its cable, its anti-trap controller and the ice that holds it.
+//! - [`beam`]: how far a driver sees by full and dipped beams, and the glare fog throws back.
+//! - [`shade`]: the shadow of a wall, a tree or a building, and a road beside one.
 //! - [`solar`]: the light a solar panel gets on its slope, past the snow on it, and how warm its cells run.
 //! - [`filter`]: rain and snow drawn into an engine's air filter, and what they do to its breathing.
 //! - [`cab`]: a cab's own climate, its sun, its open door and its heater off the engine's coolant.
@@ -39,6 +41,7 @@
 
 pub mod air;
 pub mod anemometer;
+pub mod beam;
 pub mod boards;
 pub mod bonnet;
 pub mod cab;
@@ -67,6 +70,7 @@ pub mod roads;
 pub mod rusting;
 pub mod screen;
 pub mod sea;
+pub mod shade;
 pub mod soak;
 pub mod solar;
 pub mod tarp;
@@ -80,6 +84,7 @@ mod testing;
 
 pub use air::{AirWeather, air_weather, under_decks};
 pub use anemometer::cup_wind;
+pub use beam::{Beam, Sight};
 pub use boards::Board;
 pub use bonnet::Bonnet;
 pub use cab::cooler::{Cooler, Cooling};
@@ -107,6 +112,7 @@ pub use roads::{Roads, Stretch, Surface};
 pub use rusting::{open_air, road_spray, sea_salt, weathered};
 pub use screen::Screen;
 pub use sea::{WindSea, fetch};
+pub use shade::{Beside, slope};
 pub use soak::{Day, Panel, Soaked};
 pub use solar::Tilted;
 pub use terrain::{ground_weather, road_film, terrain_weather};

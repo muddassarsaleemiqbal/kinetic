@@ -6,14 +6,14 @@
 //! (`kn_weather_lightning::attach`) says what each goes to, the rod what it does to the mast it goes down, and the flash's
 //! charge what it burns through (`kn_weather_lightning::harm`), and `kn_weather_lightning::craft` what it does to the boats, to a
 //! blade and to the balls of the crane's slewing ring, whose spalling stays until the ring is renewed. Two people stand on the open ground, 5 m and 20 m from where
-//! the stroke enters it.
+//! the stroke enters it, and two lorries are parked 20 m the other way ([`TRUCKS`]), one of them with suppressors on its trailer's lead ([`Loom`]).
 
 use kn_fire::{Fuel, Source, ignites};
-use kn_units::{Amps, Coulombs, Henries, Meters, Newtons, Ohms, SquareMeters, Volts};
+use kn_units::{Amps, Coulombs, Henries, Joules, Meters, Newtons, Ohms, SquareMeters, Volts};
 use kn_wear::{Bearing, Rolling};
 use kn_weather_lightning::{
-    Attachment, Boat, Earth, Earthed, GroundRise, Metal, Rod, Shock, Strip, Stroke, Target, TargetKind, Water, attach,
-    cratered, ground_rise,
+    Attachment, Boat, Driven, Earth, Earthed, GroundRise, Loom, Metal, Rod, Shock, Strip, Stroke, Suppressor, Target,
+    TargetKind, Water, attach, cratered, ground_rise,
 };
 
 use super::town::BOOM;
@@ -47,6 +47,20 @@ const RING: Bearing = Bearing::ball(Newtons::new(200.0e3), Newtons::new(12.0e3))
 const LOADED: u32 = 33;
 /// How far from the stroke on the open ground the two people stand, m.
 pub const PEOPLE: [f64; 2] = [5.0, 20.0];
+/// Where the two lorries stand from that stroke, along the yard and to either side of it, m.
+pub const TRUCKS: (f64, f64) = (-20.0, 6.0);
+/// The lead from a lorry's brake unit to its trailer's: 12 m, a hand off the frame, 1 mm wire, outside the steel. The unit is tested to
+/// ISO 7637-2's pulse 2a at its highest level, 112 V for 50 µs.
+const LEAD: Loom = Loom {
+    long: Meters::new(12.0),
+    wide: Meters::new(0.1),
+    wire: Meters::new(1.0e-3),
+    open: 1.0,
+    stands: Volts::new(112.0),
+    guard: None,
+};
+/// The suppressor on the second's: a 5 kW diode of 50 V, which takes about 5 J of so short a pulse.
+const DIODE: Suppressor = Suppressor { clamps: Volts::new(50.0), rated: Joules::new(5.0) };
 /// The air's share of oxygen.
 const OXYGEN: f64 = 0.209;
 /// The rounds' currents, A (WTH-15a), the last a positive flash's, whose charge is ten times a negative one's.
@@ -158,6 +172,8 @@ pub struct Struck {
     pub burnt: Option<(Option<SquareMeters>, bool)>,
     /// On the open ground, the shock to each of the people on it.
     pub shocks: Option<[Shock; 2]>,
+    /// On the open ground, what it drove round the lead of each of the lorries there, the unguarded one's first.
+    pub leads: Option<[Driven; 2]>,
     /// On the crane, how deep it cratered its slewing ring's track under each ball.
     pub cratered: Option<Meters>,
     /// On a boat, what it did to that.
@@ -173,11 +189,13 @@ pub struct MastYard {
     struck: Vec<Struck>,
     ring: Bearing,
     turned: [f64; 2],
+    /// Whether each lorry's brake unit is dead.
+    dead: [bool; 2],
 }
 
 impl Default for MastYard {
     fn default() -> Self {
-        Self { rounds: 0, struck: Vec::new(), ring: RING, turned: [0.0; 2] }
+        Self { rounds: 0, struck: Vec::new(), ring: RING, turned: [0.0; 2], dead: [false; 2] }
     }
 }
 
@@ -236,15 +254,25 @@ impl MastYard {
             };
             let shocks =
                 (went == Thing::Open).then(|| PEOPLE.map(|away| Shock::step(&stroke, Earth::Moist, Meters::new(away))));
+            let leads = (went == Thing::Open).then(|| {
+                let (along, aside) = TRUCKS;
+                let away = Meters::new(kn_math::det::hypot(along, aside));
+                [LEAD, Loom { guard: Some(DIODE), ..LEAD }].map(|lead| lead.near(&stroke, away))
+            });
             let cratered = (went == Thing::Crane).then(|| cratered(&Metal::STEEL, charge, LOADED));
             let boat =
                 if let Thing::Boat(water) = went { Some(Earthed::SMALL.struck(&stroke, charge, water)) } else { None };
             let blade = (went == Thing::Helicopter).then(|| Strip::BRASS.carries(&stroke));
-            Struck { over, went, rise, burnt, shocks, cratered, boat, blade }
+            Struck { over, went, rise, burnt, shocks, leads, cratered, boat, blade }
         };
         self.struck = Thing::UNDER.map(one).to_vec();
         for deep in self.struck.iter().filter_map(|s| s.cratered) {
             self.ring.crater(deep);
+        }
+        for leads in self.struck.iter().filter_map(|s| s.leads) {
+            for (dead, lead) in self.dead.iter_mut().zip(leads) {
+                *dead |= lead.dead;
+            }
         }
         &self.struck
     }
@@ -266,6 +294,12 @@ impl MastYard {
     #[must_use]
     pub fn tipped(&self) -> bool {
         self.struck.iter().any(|s| s.blade == Some(false))
+    }
+
+    /// Whether each lorry's brake unit is dead, the one whose lead has no suppressor first: its lamps stay out.
+    #[must_use]
+    pub const fn dead(&self) -> [bool; 2] {
+        self.dead
     }
 
     /// The crane's slewing ring.
@@ -347,5 +381,18 @@ mod tests {
         assert_eq!(of(&yard), ([true, false], true));
         let _ = yard.round();
         assert_eq!(of(&yard), ([true, false], false));
+    }
+
+    /// The two lorries stand 20.88 m from the stroke on the open ground. By hand its lead has 1.2 m² × 2e-7 / 20.88 = 11.49 nH: 10 kA, 3.86 kA/µs, put 44 V across it, 31 kA 137 V, past the
+    /// 112 its unit was tested to, and 100 kA 443 V. The one with a diode is alive after all three.
+    #[test]
+    fn a_near_stroke_kills_the_lorry_s_unit_that_has_no_suppressor() {
+        let mut yard = MastYard::default();
+        for (volts, dead) in [(44.4, false), (137.5, true), (443.5, true)] {
+            let _ = yard.round();
+            let [bare, kept] = yard.struck()[3].leads.unwrap();
+            assert!((bare.volts.value() / volts - 1.0).abs() < 0.01, "{bare:?}");
+            assert!(kept.took.is_some() == dead && yard.dead() == [dead, false], "{kept:?}");
+        }
     }
 }

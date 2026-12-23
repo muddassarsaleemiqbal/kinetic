@@ -9,6 +9,7 @@ fn celsius(t: f64) -> Kelvin {
 fn after(out: &Surroundings) -> [f64; 4] {
     let air = out.air;
     let roof = |paint| sheet(PANEL, paint, Base::Shut, air);
+    let weather = crate::weather::Scenario::Clear.world(32, 7);
     let mut yard = Yard {
         at: (Meters::new(0.0), Meters::new(0.0)),
         roofs: vec![roof(BLACK), roof((0.85, 0.90)), roof(BLACK), roof(BLACK)],
@@ -17,6 +18,13 @@ fn after(out: &Surroundings) -> [f64; 4] {
             bridge: Surface::new(Column::bridge(air), Film::default()),
             roofed: Surface::new(Column::road(air), Film::default()),
         },
+        walled: Beside::new(
+            &weather,
+            Seconds::new(0.0),
+            (Meters::new(4_000.0), Meters::new(4_000.0)),
+            &Road::default(),
+            wall(),
+        ),
         sheet: sheet(ROOFING, SHEET, Base::Open { emissivity: SHEET.1 }, air),
         slab: Column::road(air),
         line: Vec::new(),
@@ -97,4 +105,27 @@ fn a_hailstorm_dents_the_pickups_in_the_open() {
     let tops = storm.yard().unwrap().tops();
     assert!(tops.iter().all(|t| t.dents > 20 && t.deepest.value() > 1.0e-3), "{tops:?}");
     assert!(tops[0] != tops[1], "each its own stones");
+}
+
+/// Through a clear morning the road behind the wall to its east stays cooler than the open one until the sun stands over it, and at night warmer, when the wall takes some of the cold sky off it.
+#[test]
+fn a_road_behind_a_wall_stays_in_its_shade() {
+    let at = (Meters::new(4_000.0), Meters::new(4_000.0));
+    let scenario = crate::weather::Scenario::Clear;
+    let mut storm = crate::weather::Storm::new(scenario.world(32, 7), scenario.start()).with_yard(at);
+    let of = |storm: &crate::weather::Storm, item: Item| {
+        storm.yard().unwrap().readings().find(|s| s.item == item).unwrap().surface.to_celsius()
+    };
+    let mut cooler = Vec::new();
+    for _ in 0..24 {
+        storm.skip_by(Seconds::new(3_600.0));
+        let hour = storm.now().value().rem_euclid(86_400.0) / 3_600.0;
+        cooler.push((hour, of(&storm, Item::Road), of(&storm, Item::Walled)));
+    }
+    cooler.iter().for_each(|(h, open, wall)| println!("{h:.1} h: {open:.1} °C and {wall:.1} behind the wall"));
+    let gap = |from: f64, to: f64| {
+        let within = cooler.iter().filter(|(h, ..)| (from..to).contains(h)).map(|(_, open, wall)| open - wall);
+        within.fold([f64::INFINITY, f64::NEG_INFINITY], |[least, most], g| [least.min(g), most.max(g)])
+    };
+    assert!(gap(7.0, 11.0)[1] > 3.0 && gap(2.0, 4.0)[1] < -0.2, "{cooler:?}");
 }

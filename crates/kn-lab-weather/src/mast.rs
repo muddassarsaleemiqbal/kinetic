@@ -1,6 +1,6 @@
 //! Bench 5's mast yard, drawn south of the town, clear of the panel, at a seventh of a map unit a metre: the two masts, each with its shed,
 //! the crane between them, the two petrol tanks, which burn once a flash lights them, two sailing boats on their water, a helicopter
-//! whose rotors turn, the two people, and, once a round of strokes has come down, each stroke as a yellow bar from where its
+//! whose rotors turn, the two people, two lorries whose hazard lamps go out with their electronics, and, once a round of strokes has come down, each stroke as a yellow bar from where its
 //! leader hung to what it went to, with the edge of the shelter the rolling sphere leaves each mast as a row of dots.
 //! The pointer on a thing reads what the last round did to it.
 
@@ -11,7 +11,7 @@ use kn_shell::Placed;
 use kn_shell::beat::seen;
 use kn_shell::draw::f32_of;
 use kn_shell::tip::hit_shape;
-use kn_stress::weather::{MastYard, PEOPLE, ROTORS, SAILS, Struck, Thing};
+use kn_stress::weather::{MastYard, PEOPLE, ROTORS, SAILS, Struck, TRUCKS, Thing};
 use kn_weather_lightning::{Harm, Water};
 
 use crate::map::{ground, place, real};
@@ -198,6 +198,20 @@ pub(crate) fn draw(
             commands.spawn((Prop, person, Placed::at(at(&lab, along, 0.9))));
         }
     }
+    let (ahead, aside) = TRUCKS;
+    for (side, dead) in [-1.0, 1.0].into_iter().zip(yard.dead()) {
+        let across = DVec3::Z * (side * aside * SCALE);
+        let along = Thing::Open.stands().0 + ahead;
+        let lamp = if dead { [0.12, 0.1, 0.08] } else { [1.0, 0.62, 0.1] };
+        for (size, (off, up), colour) in [
+            (DVec3::new(2.4, 3.2, 2.5), (6.6, 1.9), [0.2, 0.35, 0.6]),
+            (DVec3::new(12.0, 2.8, 2.5), (-1.0, 2.4), [0.8, 0.8, 0.78]),
+            (DVec3::new(0.4, 0.8, 2.6), (7.9, 1.2), lamp),
+            (DVec3::new(0.4, 0.8, 2.6), (-7.1, 1.2), lamp),
+        ] {
+            commands.spawn((Mark, block(size, colour), Placed::at(at(&lab, along + off, up) + across)));
+        }
+    }
     if yard.struck().is_empty() {
         return;
     }
@@ -240,8 +254,16 @@ pub(crate) fn words(s: &Struck) -> String {
             Harm::Heart => "may die",
         };
         let [close, off] = PEOPLE;
+        let lorries = s.leads.map_or_else(String::new, |[bare, kept]| {
+            let unit = if bare.dead { "which kills its brake unit" } else { "which its brake unit stands" };
+            let took = kept.took.map_or("nothing".to_owned(), |w| format!("{:.2} J", w.value()));
+            format!(
+                "; {:.0} V round a lorry's trailer lead, {unit}; the other's diode takes {took}",
+                bare.volts.value()
+            )
+        });
         return format!(
-            "open ground: {close:.0} m off a pace takes {:.1} kV and a person {}, {off:.0} m off {:.1} kV and one {}",
+            "open ground: {close:.0} m off a pace takes {:.1} kV and a person {}, {off:.0} m off {:.1} kV and one {}{lorries}",
             near.across.value() * 1e-3,
             of(near.harm()),
             far.across.value() * 1e-3,
