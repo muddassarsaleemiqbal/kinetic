@@ -33,9 +33,11 @@ pub(super) fn air_lines(s: &SiteAir) -> Vec<(String, Tone)> {
             if count == 0 {
                 "no breaker at work".to_owned()
             } else {
-                format!("{count} breakers at {reaches:.1} bar: {rate:.0} blows/s of {energy:.0} J each")
+                let iced =
+                    if r.frost > 0.02 { format!(", EXHAUSTS {:.0} % ICED", 100.0 * r.frost) } else { String::new() };
+                format!("{count} breakers at {reaches:.1} bar: {rate:.0} blows/s of {energy:.0} J each{iced}")
             },
-            if count > 0 && reaches < 5.5 { Tone::Bad } else { Tone::Plain },
+            if count > 0 && (reaches < 5.5 || r.frost > 0.02) { Tone::Bad } else { Tone::Plain },
         ),
         (
             format!(

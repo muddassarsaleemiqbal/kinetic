@@ -64,6 +64,10 @@ const HOSE: (f64, f64) = (0.019, 20.0);
 const LEADS: [(f64, f64); 2] = [(0.013, 10.0), (0.006, 30.0)];
 /// The air that a hose and what hangs on it hold, m³.
 const HELD: f64 = 2e-3;
+/// What ices a breaker's exhaust: the share of the water through it that freezes at the port, the ice that shuts
+/// the port, kg, and how long a mild day takes to thaw it, s. All three are **estimates**: makers sell antifreeze
+/// for the line and say only that wet air in the cold ices a tool up.
+const ICING: (f64, f64, f64) = (0.5, 3e-3, 300.0);
 /// What the wheel nut is done up to at first, N·m.
 const NUT: f64 = 300.0;
 
@@ -98,6 +102,8 @@ pub struct AirReading {
     pub delivery: (f64, f64, f64),
     /// The breakers at work, the pressure that reaches them, bar, their blows a second and what each blow gives, J.
     pub breakers: (usize, f64, f64, f64),
+    /// How far the worst breaker's exhaust is iced over, 0 clear to 1 shut.
+    pub frost: f64,
     /// The pressure that reaches the wrench, bar, its exhaust, °C, its blows and its last one's torque, N·m.
     pub wrench: (f64, f64, u64, f64),
     /// The wrench's unit's bowl of water and its oil, 0 to 1, and whether the bowl is ice.
@@ -122,6 +128,8 @@ pub struct SiteAir {
     starter: AirStarter,
     breakers: Vec<(Handle<AirHammer>, Node)>,
     at_work: usize,
+    /// The ice at each breaker's exhaust, kg.
+    frost: Vec<f64>,
     wrench: AirWrench,
     lead: Node,
     leads: [Handle<Valve>; 2],
@@ -225,6 +233,7 @@ impl SiteAir {
             starter,
             breakers,
             at_work: 0,
+            frost: vec![0.0; MOST],
             wrench: AirWrench::new(motor, impact),
             lead,
             leads,
@@ -407,9 +416,28 @@ impl SiteAir {
         let _ = self.vessel.step(&mut self.net, self.bottle);
         let line = self.net.get(self.separator).map_or(Pascals::ZERO, |r| r.pressure());
         self.treated.step(&mut self.net, line, self.wrench.motor(), dt);
+        self.ice();
         self.reading.time += DT;
         self.reading.settled &= solved;
         self.read();
+    }
+
+    /// Ices the breakers' exhausts. What leaves a tool has expanded from the line to the air and is far below
+    /// freezing, so the water the line's air drops freezes at the port rather than blowing away with it. The ice
+    /// grows with the water each tool passes and thaws on a mild day; what it does to the tool is the hammer's own
+    /// (`kn_net_fluid::AirHammer::set_ice`).
+    fn ice(&mut self) {
+        let (wet, celsius) = self.treated.wet();
+        let (catches, shuts, thaws) = ICING;
+        for (k, (hammer, _)) in self.breakers.iter().enumerate() {
+            let Some(ice) = self.frost.get_mut(k) else { break };
+            let flow = self.net.get(*hammer).map_or(0.0, |h| h.flow().value());
+            *ice += if celsius < 0.0 { catches * flow * wet * DT } else { -shuts / thaws * DT };
+            *ice = ice.clamp(0.0, shuts);
+            if let Some(h) = self.net.get_mut(*hammer) {
+                h.set_ice(*ice / shuts);
+            }
+        }
     }
 
     /// The regulator lets the engine down as it shuts the inlet.
@@ -430,6 +458,7 @@ impl SiteAir {
         let screw = self.net.get(self.screw);
         let delivery = screw
             .map_or((0.0, 0.0, 0.0), |s| (60.0 * s.free_air().value(), s.opening(), 1e-3 * s.torque().value() * omega));
+        let worst = self.frost.iter().copied().fold(0.0_f64, f64::max) / ICING.1;
         let first = self.breakers.first().filter(|_| self.at_work > 0);
         let breakers = first.map_or((0, 0.0, 0.0, 0.0), |(h, at)| {
             let (rate, energy) = self.net.get(*h).map_or((0.0, 0.0), |h| (h.rate().value(), h.struck().1.value()));
@@ -444,6 +473,7 @@ impl SiteAir {
             line: held(self.separator),
             delivery,
             breakers,
+            frost: worst,
             wrench: (bar(self.lead), cold, blows, torque.value()),
             bowl: self.treated.bowls(&self.net),
             film: (self.treated.film(), self.treated.cold()),

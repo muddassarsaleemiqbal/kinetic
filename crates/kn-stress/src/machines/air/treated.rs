@@ -54,12 +54,14 @@ pub(super) struct Treated {
     plain: Handle<Valve>,
     cold: bool,
     film: f64,
+    /// The water the line's air last dropped, kg for each kg of air, and the day, °C.
+    wet: (f64, f64),
 }
 
 impl Treated {
     /// `treatment` and the pipe `plain` that goes round it, no unit fitted.
     pub(super) fn new(net: &mut Network<f64>, treatment: Handle<Treatment>, plain: Handle<Valve>) -> Self {
-        let mut t = Self { unit: Unit::None, treatment, plain, cold: false, film: 1.0 };
+        let mut t = Self { unit: Unit::None, treatment, plain, cold: false, film: 1.0, wet: (0.0, DAYS.0) };
         t.fit(net, Unit::None);
         t
     }
@@ -75,6 +77,12 @@ impl Treated {
 
     pub(super) const fn cold(&self) -> bool {
         self.cold
+    }
+
+    /// The water the line's air drops, kg for each kg of air, and the day it is dropping it on, °C. What a tool's
+    /// exhaust ices over with is this water and this cold.
+    pub(super) const fn wet(&self) -> (f64, f64) {
+        self.wet
     }
 
     pub(super) const fn film(&self) -> f64 {
@@ -114,6 +122,7 @@ impl Treated {
         let air = Kelvin::from_celsius(celsius).unwrap_or(Kelvin::STANDARD_AMBIENT);
         let ratio = mixing_ratio(Pascals::new(HUMID * saturation(air).value()), ATMOSPHERE);
         let wet = condensate(ratio, Pascals::new(line.value().max(0.0) + ATMOSPHERE.value()), air).value();
+        self.wet = (wet, celsius);
         let mut slug = wet > 1e-3;
         let mut oiled = false;
         if let Some(t) = net.get_mut(self.treatment) {

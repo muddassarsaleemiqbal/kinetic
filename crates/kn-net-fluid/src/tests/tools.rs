@@ -236,3 +236,37 @@ fn an_air_spring_bounces_alike_empty_and_full_and_is_kept_level() {
         slopes_hold("a levelling valve", &valve, &[[8e5, 3e5], [2e5, 3e5]]);
     }
 }
+
+/// A breaker whose exhaust has iced over. What the port cannot pass stands under the piston, so with the port half
+/// shut the blow has half the pressure behind it: it gives half the work, strikes about a third slower (the stroke
+/// goes with the root of the push), and takes less air for doing less. Iced over altogether it stops.
+#[test]
+fn an_iced_exhaust_softens_and_slows_a_breaker() {
+    let iced = |share: f64| {
+        let mut net = Network::<f64>::default();
+        let node = net.node(Domain::Pneumatic);
+        net.add(charged(node, 1e5, 6.0));
+        let mut h = AirHammer::new(node, HammerSpec::PAVING, AIR, AMBIENT);
+        h.set_trigger(true);
+        h.set_ice(share);
+        let h = net.add(h);
+        run(&mut net, 10.0);
+        let h = net.get(h).unwrap();
+        (h.total() as f64 / 10.0, h.struck().1.value(), 1e3 * h.flow().value() / REFERENCE_DENSITY.value())
+    };
+    let (rate, energy, litres) = iced(0.0);
+    let (slow, soft, less) = iced(0.5);
+    println!("clear {rate:.1} Hz {energy:.1} J {litres:.1} L/s; half iced {slow:.1} Hz {soft:.1} J {less:.1} L/s");
+    close(soft / energy, 0.5, 0.02);
+    close(slow / rate, 1.0 / core::f64::consts::SQRT_2, 0.03);
+    assert!(less < 0.8 * litres, "it still takes {less:.1} L/s of its {litres:.1}");
+    let (stopped, _, dry) = iced(1.0);
+    assert!(stopped == 0.0 && dry < 1e-9, "it still runs iced over: {stopped} Hz on {dry:.3} L/s");
+    // Four fifths iced it still runs, on the fifth of its pressure that is left: a fifth of the work at half the
+    // rate. Only when the ice leaves it under the pressure its valve comes in at does it stop.
+    let (crawl, feeble, _) = iced(0.8);
+    close(feeble / energy, 0.2, 0.02);
+    close(crawl / rate, 0.447, 0.03);
+    let (last, _, drip) = iced(0.95);
+    assert!(last == 0.0 && drip < 1e-9, "it still runs under its valve's own pressure: {last} Hz on {drip:.3} L/s");
+}

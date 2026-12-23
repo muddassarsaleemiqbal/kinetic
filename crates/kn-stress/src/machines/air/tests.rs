@@ -163,3 +163,26 @@ fn a_stuck_regulator_meets_the_safety_valve_or_the_bottle() {
     s.run(5.0);
     assert!(s.reading().engine.0 < 300.0, "{:?}", s.reading());
 }
+
+/// A frosty night ices the breakers' exhausts over. The line's air drops its water as it is compressed, and what
+/// leaves a tool has expanded back to the air and is far below freezing, so that water freezes at the port. Four
+/// breakers at work on a −6 °C night lose a good part of their blow within a few minutes; a mild day thaws them.
+#[test]
+fn a_frosty_night_ices_the_breakers_up() {
+    let mut air = running();
+    air.set_breakers(4);
+    air.run(20.0);
+    let warm = air.reading().breakers;
+    assert!(warm.3 > 20.0, "they strike {:.0} J on a mild day", warm.3);
+    assert!(air.reading().frost < 1e-6, "they are iced on a mild day");
+    assert!(air.weather(), "the night did not come");
+    air.run(240.0);
+    let iced = air.reading();
+    assert!(iced.frost > 0.5, "their exhausts are {:.0} % iced after four minutes", 100.0 * iced.frost);
+    assert!(iced.breakers.3 < 0.7 * warm.3, "they still strike {:.0} J of their {:.0}", iced.breakers.3, warm.3);
+    assert!(!air.weather(), "the day did not come back");
+    air.run(400.0);
+    let thawed = air.reading();
+    assert!(thawed.frost < 0.1, "they are still {:.0} % iced after six mild minutes", 100.0 * thawed.frost);
+    assert!(thawed.breakers.3 > 0.9 * warm.3, "they strike {:.0} J of their {:.0}", thawed.breakers.3, warm.3);
+}

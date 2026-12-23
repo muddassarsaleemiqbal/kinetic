@@ -29303,3 +29303,27 @@ leans, and so turns; its axis stays put in space, so after a quarter turn the wr
 **Rejected.** The chain as a rope of bodies: a catenary has it exactly while the boat is slow, at none of the cost.
 
 **Left.** The boat's own engine helping her up to the anchor, chain that piles up under the gypsy and jams, and worms' heat and wear.
+
+## 1111. A breaker's exhaust ices up in the cold (`kn_net_fluid::AirHammer`, `kn_stress::machines::air`)
+
+**What the catalogue asks for.** `pneumatics.md`'s percussive air tool says "the exhaust freezes in winter". Nothing
+did it, though every part needed was already built: the line's air drops its water as the compressor squeezes it
+(the bench works that out for the filter's bowl), and a tool's exhaust has expanded back to the air, which leaves it
+far below freezing. That water freezes at the port rather than blowing away with the air.
+
+**The hammer's side.** `AirHammer` takes a share of ice, 0 clear to 1 shut. What the port cannot pass stands under
+the piston on its return, so the piston has that much less pressure to be thrown with: `set_ice(0.5)` leaves half
+the push, which is half the blow and, since the stroke goes with the root of the push, about a third less rate, and
+less air taken for doing less. Iced far enough that what is left is under the pressure its valve comes in at, the
+tool stops: that is four fifths for a paving breaker on a 6 bar line.
+
+**The bench's side.** Each breaker's ice grows with the water its own air carries and thaws on a mild day. Four
+breakers on a −6 °C night: within four minutes their ports are more than half iced and they strike under 70 % of
+what they did, and six mild minutes bring them back over 90 %. The panel says `EXHAUSTS n % ICED` beside them.
+
+**Estimates**, since makers sell antifreeze for the line and publish no figures: half the water through a tool
+freezes at its port, three grams of ice shuts it, and a mild day thaws it in five minutes.
+
+**Left out.** No antifreeze in the line and no dryer, which are how it is really cured; the ice is the same at
+every tool on the line rather than worse at the far one; and the wrench, whose exhaust is already drawn cold, does
+not ice.
