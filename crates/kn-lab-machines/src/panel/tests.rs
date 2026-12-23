@@ -152,7 +152,8 @@ fn every_station_takes_every_key_and_still_reads() {
                 let l = lines(&lab);
                 assert!(l.len() <= LINES, "bench {bench} station {station} on {act:?}: {} lines", l.len());
                 for (text, _) in &l {
-                    let bad = text.contains("NaN") || text.contains("inf") || text.contains("-inf");
+                    // By word, so that a line about inflating or information is not taken for an infinity.
+                    let bad = text.split_whitespace().any(|w| matches!(w.trim_matches(','), "NaN" | "inf" | "-inf"));
                     assert!(!bad, "bench {bench} station {station} on {act:?}: {text}");
                 }
                 assert!(!lab.note.contains("NaN"), "bench {bench} station {station} on {act:?}: {}", lab.note);

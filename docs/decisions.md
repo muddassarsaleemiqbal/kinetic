@@ -28739,3 +28739,15 @@ order rather than wandering as a player does. A wandering check belongs with the
 - **Seen:** under steady pull the nose stands at the tyres' push times their radius over that stiffness, 0.105 rad by hand and 0.112 measured on a dry road, the wheels spinning; the clutch throws it to 0.34 first.
   The axle does not tramp: the tyre's grip falls too little with slip, and equal halves of a spring do not lift as they wind. Unequal halves are not modelled.
 - Traction lab, bench 2: Tab to it, T round to the start, G a wet road. Its engine, shafts and clutch are estimates of a pickup's in first gear.
+
+## 1045. The same sweep for the traction lab (`kn_lab_traction::panel`; plan 1.14's gate)
+
+**What.** §1044's sweep, in the traction lab: every bench, every station, every key, and after each the panel must
+still fit, hold no number that is not a number, and end on its key list. It found nothing, which is the answer I
+wanted; the machines lab's own sweep found a duplicated line in its first run, so the check is not free of value.
+
+**Cost.** A hundred seconds, nearly all of it rebuilding each station's ground and tyres rather than stepping them,
+so it runs four frames after each key where the machines lab runs twenty. A line that is wrong is wrong at once.
+
+**Not done here.** The damage, networks, weather, terrain, person and stress labs have panels of their own and no
+such sweep. Their sessions own them; the pattern is two dozen lines and worth copying.
