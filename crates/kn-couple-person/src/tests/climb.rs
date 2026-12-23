@@ -156,6 +156,7 @@ fn climb_on(conditions: Conditions, seconds: f64, breaks: Option<f64>, sway: Opt
             && let Some(rung) = climbing.law.holds[0]
         {
             climbing.break_rung(rung);
+            assert!(climbing.law.holds[0].is_none(), "let go at once");
             out.broke = Some(t);
         }
         let posture = person.climbing_posture(&mut world, &mut climbing);
@@ -269,7 +270,7 @@ fn per12b_climbs_icy_in_a_gust() {
 }
 
 /// PER-12 (c) in the world: mid-climb, the rung the right hand holds breaks. Its rows go at once, the other limbs hold
-/// on (the climb waits on three), and every body stays finite for the 3 s after.
+/// on, the hand takes hold of a whole rung beside it and the climb goes on, and every body stays finite for the 3 s after.
 #[test]
 fn per12c_broken_rung_releases_cleanly() {
     let (c, climbing) = climb(dry(), 9.0, Some(6.0));
@@ -282,8 +283,9 @@ fn per12c_broken_rung_releases_cleanly() {
         c.finite
     );
     assert!(c.finite && c.broke.is_some());
-    assert!(climbing.holds[0].is_none() && climbing.law.holds[0].is_none());
-    assert_eq!(climbing.holding(), 3);
+    let gone = climbing.law.rungs.iter().position(|whole| !whole).and_then(|k| u32::try_from(k).ok());
+    assert!(gone.is_some() && !climbing.law.holds.contains(&gone), "{:?}", climbing.law.holds);
+    assert!(climbing.law.holds[0] > gone && climbing.holding() >= 3, "{gone:?}: {:?}", climbing.law.holds);
     assert!(c.slip < 0.05);
 }
 
