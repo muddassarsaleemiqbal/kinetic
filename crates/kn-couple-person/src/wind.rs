@@ -62,7 +62,7 @@ impl Person {
     }
 
     /// The speed walked along `heading` into the wind there is, of `speed` asked for: a body that leans carries its hips ahead of its feet, and the leg behind reaches less far.
-    pub(crate) fn into_wind(&self, heading: DVec3, speed: MetersPerSecond) -> MetersPerSecond {
+    pub(crate) fn upwind(&self, heading: DVec3, speed: MetersPerSecond) -> MetersPerSecond {
         let lean = det::max(self.support.braced.leans.dot(heading), 0.0) / G;
         MetersPerSecond::new(speed.value() * det::max(1.0 - SLOWS * lean, LEAST))
     }
