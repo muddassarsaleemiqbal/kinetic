@@ -253,15 +253,16 @@ impl Yard {
         yard
     }
 
-    /// `dt` passes under `weather` as it stands, the sun and the sky as they are at `now`.
-    pub(super) fn stand(&mut self, weather: &WeatherWorld, now: Seconds, dt: Seconds) {
+    /// `dt` passes under `weather` as it stands, the sun and the sky as they are at `now`; where it is `live`, what a motor moves is left
+    /// to [`Yard::turn`].
+    pub(super) fn stand(&mut self, weather: &WeatherWorld, now: Seconds, (dt, live): (Seconds, bool)) {
         let Some(out) = weather.around(now, self.at.0, self.at.1) else { return };
         self.ways.step(weather, now, dt, self.at, &Road::default());
         self.pass(&out, dt);
         self.bake(weather, now, dt);
         self.hail(weather, now, dt);
         let day = day(weather, self.at, (now, dt));
-        self.fittings.stand(weather, now, dt, (self.at, &self.cabs[0].within(), day.as_ref()));
+        self.fittings.stand(weather, now, (dt, live), (self.at, &self.cabs[0].within(), day.as_ref()));
         if let Some(sample) = weather.weather(self.at.0, self.at.1) {
             for (n, span) in (0..).zip(&mut self.line) {
                 let _ = span.stand(n, &sample, Amps::ZERO, dt);
@@ -305,6 +306,16 @@ impl Yard {
     #[must_use]
     pub const fn fittings(&self) -> &Fittings {
         &self.fittings
+    }
+
+    /// The motors of what is fitted turn for `dt`, some milliseconds.
+    pub(super) fn turn(&mut self, dt: Seconds) {
+        self.fittings.turn(dt);
+    }
+
+    /// Someone in the parked pickup in the open tries its window's switch.
+    pub fn try_window(&mut self) {
+        self.fittings.try_window();
     }
 
     /// Its power's boards.

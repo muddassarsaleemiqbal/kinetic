@@ -90,6 +90,16 @@ pub(super) fn truck_lines(t: &TruckRig) -> Vec<(String, Tone)> {
         ),
         oil_line(&r),
         brake_line(&r),
+        {
+            let (smeared, _, loose) = r.mirror;
+            let clamps = if loose { ", its clamps LOOSE" } else { "" };
+            // An eye tells 0.3 mrad, a minute of arc.
+            let sees = if smeared > 1.0 { "a BLUR" } else { "clear" };
+            (
+                format!("mirror {sees}, its image shaken {smeared:.1} mrad{clamps}"),
+                if smeared > 1.0 { Tone::Busy } else { Tone::Plain },
+            )
+        },
     ]
 }
 

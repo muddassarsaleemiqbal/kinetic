@@ -16,6 +16,7 @@
 //! - [`service`]: its air filter and its oil wearing out, and the harm that does its rings.
 //! - [`PtoShaft`]: a tractor's drive shaft to its implement, bent, telescoped and pulled apart by the hitch between them.
 //! - [`WaterJet`]: a jet's push back on its nozzle's body, and on what it lands on.
+//! - [`Mirror`]: a mirror's head that shakes on its arm, in the wind's eddies and on a shaken cab.
 //! - [`TankAir`]: the air over a tank's fuel, how it breathes, and the water it leaves.
 //! - [`GearOil`]: a transmission's oil, heated by what its parts lose, thinning until its pump cannot hold its pressure.
 //! - [`Booster`]: a brake booster on the engine's vacuum, which goes hard once the engine has stopped.
@@ -49,6 +50,7 @@ pub mod intake;
 mod jump;
 mod load_limiter;
 pub mod lube;
+pub mod mirror;
 mod nozzle;
 mod pack_box;
 mod pto_shaft;
@@ -82,6 +84,8 @@ pub use intake::{IntakeAir, IntakeMouth, intake_air};
 pub use jump::{Clipped, LeadSpec, Leads, reach, strikes};
 pub use load_limiter::{Asks, Limiter, Rating, Ruled, Stance};
 pub use lube::{LubeSpec, Lubrication};
+pub use mirror::Mirror;
+pub use nozzle::{Neck, Nozzle, NozzleSpec, Pouring};
 pub use pack_box::PackBox;
 pub use pto_shaft::{PtoEnd, PtoShaft, PtoShaftSpec, PtoState};
 pub use raw_water::{RawWater, RawWaterSpec, SkinFitting};
@@ -89,7 +93,6 @@ pub use service::Service;
 pub use tank_air::{Outside, TankAir};
 pub use water_jet::{Thrown, WaterJet};
 
-pub use nozzle::{Neck, Nozzle, NozzleSpec, Pouring};
 pub use ups::{Ups, UpsReading, UpsSpec, UpsState};
 pub use weigher::{Weigher, WeigherSpec, Weighing};
 pub use wet_air::{Crossed, WetAir};

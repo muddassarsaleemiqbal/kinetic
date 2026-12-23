@@ -28823,3 +28823,43 @@ and runs over it, and WEPP's erosion cuts it.
 - **In the flood of bench 5** it lodges at the deep bridge, whose hole goes 2.9 m down and not 2.2. Its footing lies 4 m down, and it stands.
 - **Estimates:** when the wood comes and how much of it; a raft is as wide as its longest log is long, 8 m, which is what the same authors saw on real bridges.
 - **Left:** logs that float down the river as bodies and catch on each other; a raft that shuts a low bridge's opening.
+
+
+
+
+## 995. An electric window, its cable, its anti-trap controller and the ice that holds it (`kn_couple_weather::window`, `body.md` `window_regulator`) (2026-12-23)
+
+**Decision.** A `Window` is a motor on the vehicle's harness, a 73 to 1 worm that is never driven from its far end, a drum, a cable that stretches and parts, and a glass in
+channels that drag, stiffer in the cold. `Lifts` lays its motor, fuse and two changeover relays on a harness. A pickup's shuts in 3.3 s at 6 A, stalls at 27 A, and leaves its cable taut.
+- **Ice** holds its seals with the shear strength the wiper's rubber has: under half a millimetre of freezing rain it does not move. The motor's own thermal cut-out opens after 8 s and closes 20 s on
+  (estimates); the 25 A fuse holds, as real ones are chosen to.
+- **Anti-trap** reads the motor's pull against what it learnt on a mild day and sends the glass back 150 mm. A rod of 10 N/mm is squeezed with 71 N, under the 100 N of UN ECE R21 and FMVSS 118. In hard frost the stiff
+  channels alone fool it, and the window will not shut, as owners know it.
+- **Where.** Weather lab, bench 2, `U`: the parked black pickup's. The pane is drawn sliding into its door.
+
+**Found on the way.** The yard's wipers were given the motor's torque less its back-EMF and that back-EMF again as damping, so they went at half their speed; and they moved once a second. They now go at 66 strokes a minute and move every step.
+A post of the yard's canopy had its foot in one plane with the road's underside (CK-5); and after a change of station the machines lab drew one picture without its works (`sim::fresh`).
+
+**Left.** No spring-lifted glass, no scissor lift, no pinch strip.
+
+## 996. A tyre's sidewall is cut on a sharp edge (`kn_tyre::gas::{Edge, Sidewall}`, `wheels-brakes.md` `tyre`) (2026-12-23)
+
+**Decision.** An edge pushed into the sidewall scores it until its face carries the push at the rubber's hardness, `N = π H (ρ + d tan α)²`. Through, the slit gapes by `π ε L² / 2` and lets the air out; past its rubber's tear energy
+(`π σ ε L / 2`, 30 kJ/m²) it runs and the tyre bursts. The outer half of the wall is rubber alone; a long score in the cords runs too.
+- A cast kerb's 16 mm edge never cuts. A split rock's or a broken slab's cuts a car's 6 mm wall through at some 4 kN.
+- **Which edge** a tyre meets nobody need say: where the hard ground beside a kerb lies lower than it was laid, something broke it out and the edge is split. `GroundTyre::set_edge` says otherwise.
+- The hardness, the wall's thickness and stretch are estimates, marked.
+
+**Left.** Cuts in the tread; the edges of bodies (a sheet pile, a wreck's torn sill), which push a tyre as contacts and not as its ground.
+
+## 997. Not used
+
+It held a second fuel nozzle, built at the same time as §1042's, which stays.
+
+## 998. A mirror shakes on its arm (`kn_couple_machines::Mirror`, `body.md` `mirror`) (2026-12-23)
+
+**Decision.** The head is a mass on a cantilever tube, swinging back (`F L³ / 3EI`) and twisting it (`T L / GJ`), each stepped exactly. The wind's drag swings at twice the rate the head sheds its eddies (Strouhal 0.15), so the image blurs
+at one speed, 64 km/h for a truck's 27 Hz, 5 mrad against the 0.3 an eye tells, and clears past it; loose clamps bring that down to 47 km/h. The truck's own jerks shake its foot.
+- **Where.** Machines lab, bench 4, the truck, `M` for its clamps; drawn 20 times over, as an engine on its mounts is.
+
+**Left.** The engine's and the propeller shaft's shake of the cab, which no cab here has; the mirror folding when it is struck.

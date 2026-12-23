@@ -18,11 +18,14 @@
 //! - **Burst** ([`burst_pressure`]): past what its cords hold, less as they heat, the tyre rents open, throws its tread and
 //!   comes off its bead: overfilled, or run hot on too little air, past its critical speed or behind a glowing brake.
 //!
+//! - **Cut** ([`kn_tyre::gas::Sidewall`]): its side pushed along a sharp edge is scored; scored through, the slit lets the air out by its
+//!   length. A long one runs, which bursts it, and so does a long score deep in its cords.
+//!
 //! A tyre whose rim is down on its sidewalls keeps half its grip and rolls at four times its resistance (`tyres.md`
 //! §3.1).
 
 use kn_physics::World;
-use kn_tyre::gas::{AirLine, Bead, Cavity, RENT, SEATS, bleed, burst_pressure};
+use kn_tyre::gas::{AirLine, Bead, Cavity, RENT, SEATS, Sidewall, bleed, burst_pressure};
 use kn_tyre::patch::half_length;
 use kn_tyre::size::Generated;
 use kn_tyre::thermal::{AIR_HEAT, GripWindow, Heat, Surroundings, Temperatures, ThermalNetwork, Tread};
@@ -111,6 +114,13 @@ pub struct Life {
     /// The heat its rim makes rubbing in its bead, W.
     #[serde(default)]
     rubs: f64,
+    /// The deepest score in its sidewalls, how long one is that has reached their cords, and how long a slit goes through them, m.
+    #[serde(default)]
+    scored: f64,
+    #[serde(default)]
+    corded: f64,
+    #[serde(default)]
+    slit: f64,
 }
 
 impl Life {
@@ -138,6 +148,9 @@ impl Life {
             done: Done::default(),
             line: None,
             rubs: 0.0,
+            scored: 0.0,
+            corded: 0.0,
+            slit: 0.0,
         }
     }
 
@@ -188,19 +201,41 @@ impl Life {
         }
     }
 
+    /// Its side goes `along` an edge that is `bite` deep in it, or is pushed onto one: scored that deep, or slit as far.
+    pub(super) fn score(&mut self, size: &Generated, bite: Meters, along: Meters, half: f64) {
+        let side = Sidewall::of(size);
+        let thick = side.thick.value();
+        if side.cords(bite) > 0.0 {
+            self.corded += along.value();
+        }
+        let through = bite.value() - thick;
+        self.scored = self.scored.max(bite.value().min(thick));
+        if through > 0.0 {
+            // As long as the edge is wide where it comes out inside, and as far as it is drawn.
+            self.slit = self.slit.max(2.0 * half * through) + along.value();
+        }
+    }
+
+    /// How deep its sidewalls are scored, and how long the slit through them is.
+    #[must_use]
+    pub const fn cuts(&self) -> [Meters; 2] {
+        [Meters::new(self.scored), Meters::new(self.slit)]
+    }
+
     /// Puts an air line on it, or takes it off: from the next tick on it fills, and seats a loose bead if it blows the air in faster
     /// than the gap lets it out. A burst tyre holds none.
     pub const fn connect(&mut self, line: Option<AirLine>) {
         self.line = line;
     }
 
-    /// Mends it: its holes plugged, its bead seated, and filled again to `gauge` at its gas's temperature. A burst one is
+    /// Mends it: its holes plugged, its cuts vulcanised, its bead seated, and filled again to `gauge` at its gas's temperature. A burst one is
     /// past mending.
     pub fn mend(&mut self, gauge: Pascals) {
         if self.burst {
             return;
         }
         self.hole = SquareMeters::new(0.0);
+        (self.scored, self.corded, self.slit) = (0.0, 0.0, 0.0);
         self.unseated = false;
         let volume = self.cavity.gas_volume(Meters::new(0.0), Meters::new(0.0), Meters::new(0.0));
         self.air = Cavity::fill(gauge, self.heat.gas, volume);
@@ -311,8 +346,11 @@ impl Life {
         let heat = Heat::of(Watts::new(slid / seconds), Watts::new((flexed + 0.5 * rubbed) / seconds));
         self.heat = self.network.step(self.heat, heat, &around, step);
         let gauge = Cavity::gauge(Cavity::pressure(self.air, self.heat.gas, volume));
+        let side = Sidewall::of(size);
         let held = burst_pressure(size.placard, self.heat.carcass).value();
-        if !self.burst && (gauge.value() > held || held <= 0.0) {
+        let scored = self.corded * side.cords(Meters::new(self.scored));
+        let runs = side.runs(Meters::new(scored.max(self.slit)), gauge);
+        if !self.burst && (gauge.value() > held || held <= 0.0 || runs) {
             (self.burst, self.unseated) = (true, true);
             self.tread.depth = Meters::new(0.0);
             self.puncture(RENT);
@@ -325,7 +363,8 @@ impl Life {
         }
         let gauge = Cavity::gauge(Cavity::pressure(self.air, self.heat.gas, volume));
         let gap = if self.unseated { Bead::gap(gauge).value() } else { 0.0 };
-        self.air = bleed(self.air, SquareMeters::new(self.hole.value() + gap), inside, step);
+        let slit = side.gapes(Meters::new(self.slit), gauge).value();
+        self.air = bleed(self.air, SquareMeters::new(self.hole.value() + gap + slit), inside, step);
     }
 }
 

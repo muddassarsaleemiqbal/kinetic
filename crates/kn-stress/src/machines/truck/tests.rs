@@ -312,3 +312,32 @@ fn frosty_gear_oil_drags_until_it_has_warmed() {
     assert!(frosty[1].engine_torque > warm.engine_torque + 5.0);
     assert!(dry.oils.0[0] - from.oils.0[0] > 3.0 * (wet.oils.0[0] - at.oils.0[0]));
 }
+
+/// Up through 65 km/h in top on the flat its mirror blurs, and clears again; with its clamps loose it does so nearer 45.
+#[test]
+fn its_mirror_blurs_at_one_speed() {
+    let run = |loose: bool| {
+        let mut t = moving(3, 1.0, -0.06);
+        if loose {
+            assert!(t.loosen_mirror());
+        }
+        t.change(Some(4));
+        let (mut most, mut at) = (0.0, 0.0);
+        let end = t.reading().time + 60.0;
+        while t.reading().time < end && t.reading().road < 80.0 {
+            t.step();
+            let r = t.reading();
+            if r.road > 40.0 && r.mirror.0 > most {
+                (most, at) = (r.mirror.0, r.road);
+            }
+        }
+        println!(
+            "loose {loose}: {most:.2} mrad at {at:.0} km/h, {:.2} at {:.0}",
+            t.reading().mirror.0,
+            t.reading().road
+        );
+        assert!(most > 1.0 && t.reading().mirror.0 < 0.6 * most);
+        at
+    };
+    assert!((60.0..72.0).contains(&run(false)) && (41.0..55.0).contains(&run(true)));
+}

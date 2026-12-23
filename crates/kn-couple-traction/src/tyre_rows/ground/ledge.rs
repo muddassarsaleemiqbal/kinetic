@@ -21,6 +21,9 @@
 //! tyre rolled up onto: it has slid against a kerb's side. The kerb bears on the sidewall there and pushes the wheel back
 //! square to its heading, low down, which is what trips a car over.
 //!
+//! **Sharp or not.** Hard ground broken out under a tyre leaves a split edge standing beside it, which cuts its side; one that stands as it was laid
+//! is a kerb's, rounded (`kn_tyre::gas::Edge`).
+//!
 //! **Walls.** A face up to four fifths of the wheel's radius over its lowest point is climbed. One higher stops it: it pushes
 //! the wheel back as far as the wheel's outline is into it.
 
@@ -108,6 +111,8 @@ pub(super) struct Felt {
     pub rock: bool,
     /// How far a kerb is into its side, positive on its right, m, and how high the middle of what it bears on stands.
     pub side: (f64, f64),
+    /// Whether the hard ground under its middle was broken out, which leaves such a kerb's edge sharp.
+    pub split: bool,
 }
 
 /// A stretch of a lane over one cell: from and to where along it, m from under the wheel's centre, and how high it stands
@@ -132,6 +137,7 @@ pub(super) fn felt(
     let lowest = wheel.centre.y - wheel.free;
     let (mut rock, mut lip, mut wall) = (false, false, 0.0_f64);
     let side = beside(ground, wheel, slopes);
+    let split = side.0 != 0.0 && broken(ground, wheel);
     let mut rows = Vec::with_capacity(lanes.len());
     for lane in lanes {
         // What it has slid against carries none of it.
@@ -162,7 +168,7 @@ pub(super) fn felt(
     let heights = || rows.iter().flatten().map(|s| s.height);
     let (low, high) = (heights().fold(f64::INFINITY, f64::min), heights().fold(f64::NEG_INFINITY, f64::max));
     if !(rock || lip) || high - low <= EVEN {
-        return Felt { road: None, wall, rock, side };
+        return Felt { road: None, wall, rock, side, split };
     }
     let (mut push, mut climb, mut count) = (0.0, 0.0, 0.0);
     for (height, slope) in rows.iter().filter_map(|row| cams.row(&profile(row))) {
@@ -171,10 +177,10 @@ pub(super) fn felt(
     }
     // A lip it does not reach yet changes nothing.
     if !rock && (push <= 0.0 || lowest + push / count <= floor + EVEN) {
-        return Felt { road: None, wall, rock, side };
+        return Felt { road: None, wall, rock, side, split };
     }
     let road = if push > 0.0 { (lowest + push / count, climb / push) } else { (lowest - wheel.free, 0.0) };
-    Felt { road: Some(road), wall, rock, side }
+    Felt { road: Some(road), wall, rock, side, split }
 }
 
 /// Stands the packed soil of a lane as high as it lies where it has a face to the ground beside it, and says whether it has.
@@ -207,6 +213,13 @@ fn rock(ground: &Ground, wheel: &Wheel, lane: f64, across: f64) -> Option<f64> {
     let cell = CellPos::under(Meters::new(at.x), Meters::new(at.z));
     let height = i32::try_from(ground.solid_units(cell)).map_or(0.0, f64::from) * UNIT.value();
     (soil_left(ground, cell).value() <= 0.0).then_some(height - across * lane)
+}
+
+/// Whether the hard ground under `wheel`'s middle lies lower than it was laid: something has broken it out.
+fn broken(ground: &Ground, wheel: &Wheel) -> bool {
+    let cell = CellPos::under(Meters::new(wheel.centre.x), Meters::new(wheel.centre.z));
+    let gone = i32::try_from(ground.original_units(cell) - ground.solid_units(cell)).map_or(0.0, f64::from);
+    soil_left(ground, cell).value() <= 0.0 && gone * UNIT.value() > FACE
 }
 
 /// Whether the ground `lane` to the right of `wheel`'s middle is hard and too high for the wheel to have rolled onto it.

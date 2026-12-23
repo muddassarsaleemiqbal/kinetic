@@ -459,7 +459,7 @@ pub(crate) fn lines(lab: &Lab) -> Vec<(String, Tone)> {
         Rig::Pto(_) => "Tab station  Enter engage or brake the PTO  J jam  Up Down limiter  N a winter's rust",
         Rig::Truck(_) => {
             "Tab station  Up Down gear  F ram it  - = accelerator  J brakes  K ride the clutch  [ ] hill  \
-             H hold the speed  P retarder  U brakes anew  O oil  N wear  B prop bearing  G heavy clutch  C its air  L a frosty night  T its gearbox's oil out  X mend  Enter starter"
+             H hold the speed  P retarder  U brakes anew  O oil  N wear  B prop bearing  G heavy clutch  C its air  L a frosty night  T its gearbox's oil out  M mirror's clamps  X mend  Enter starter"
         }
         Rig::Car(_) => {
             "Tab station  Up Down gearbox  Enter park or drive  - = accelerator  [ ] hill  J brakes  B key  O cooler  \

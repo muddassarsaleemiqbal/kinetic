@@ -16,6 +16,10 @@ impl Plugin for MachinesLabPlugin {
             .init_resource::<kn_shell::Roll<works::Piece>>()
             .add_systems(Startup, (camera::spawn, panel::spawn, kn_shell::daylight::day))
             .add_systems(FixedUpdate, (sim::step, look::sync, works::show).chain())
-            .add_systems(Update, (camera::fly, sim::keys, sim::rebuild, look::draw, panel::refresh).chain());
+            .add_systems(
+                Update,
+                (camera::fly, sim::keys, sim::rebuild, works::show.run_if(sim::fresh), look::draw, panel::refresh)
+                    .chain(),
+            );
     }
 }

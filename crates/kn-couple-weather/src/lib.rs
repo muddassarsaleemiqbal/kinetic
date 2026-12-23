@@ -25,6 +25,7 @@
 //! - [`rivers`]: rain and melt off the land above a river, the river it raises and the land that river floods.
 //! - [`screen`]: rain, snow, frost and ice on a windscreen, how much is seen through it, and a demister.
 //! - [`wiper`]: the wipers that sweep it, their motor's load, and blades frozen to the glass.
+//! - [`window`]: a door's electric window, its cable, its anti-trap controller and the ice that holds it.
 //! - [`solar`]: the light a solar panel gets on its slope, past the snow on it, and how warm its cells run.
 //! - [`filter`]: rain and snow drawn into an engine's air filter, and what they do to its breathing.
 //! - [`cab`]: a cab's own climate, its sun, its open door and its heater off the engine's coolant.
@@ -65,6 +66,7 @@ pub mod sea;
 pub mod soak;
 pub mod solar;
 pub mod terrain;
+pub mod window;
 pub mod wiper;
 
 #[cfg(test)]
@@ -100,4 +102,5 @@ pub use sea::{WindSea, fetch};
 pub use soak::{Day, Panel, Soaked};
 pub use solar::Tilted;
 pub use terrain::{ground_weather, road_film, terrain_weather};
+pub use window::{Asks, Between, Lifts, Window};
 pub use wiper::{Wash, Wiper};

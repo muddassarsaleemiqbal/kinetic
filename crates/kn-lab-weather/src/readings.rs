@@ -201,6 +201,7 @@ fn sky(storm: &Storm) -> Vec<String> {
         out.push(crate::fitted::boom(&yard.fittings().boom()));
         let cars = [Item::BlackOut, Item::WhiteOut].into_iter().zip(yard.fittings().cars());
         out.extend(cars.map(|(item, car)| crate::fitted::glass(item, &car)));
+        out.push(crate::fitted::door(&yard.fittings().door()));
         let [black, white] = yard.tops().map(|top| crate::yard::battered(&top));
         out.push(crate::yard::boards(yard.post()));
         out.push(format!("B lets hail fall; black pickup {black}; white {white}"));

@@ -12,6 +12,9 @@
 //! Down a hill its driver can hold a speed on the brakes, which heat, fade and boil their fluid (`descent`), or leave
 //! that to a retarder, an eddy-current one or an oil one that heats the engine's water, or to the engine's own brakes. The engine lives on its own circuits ([`EngineRoom`]).
 //!
+//! Its mirror shakes on its arm in the wind and by what the driveline does to the truck: at some 65 km/h one can hardly see in it, and with its clamps
+//! loose at some 45 ([`kn_couple_machines::Mirror`]).
+//!
 //! Its gearbox and its axle turn in oil that drags by its speed and by how cold it is (`oils`).
 //!
 //! A driver works it: a gear change is the pedal down, the lever through neutral, the ring's work, and the pedal up
@@ -19,7 +22,7 @@
 
 use core::f64::consts::PI;
 
-use kn_couple_machines::{ClutchState, DryClutch, DryClutchSpec, EngineRoom, Surroundings};
+use kn_couple_machines::{ClutchState, DryClutch, DryClutchSpec, EngineRoom, Mirror, Surroundings};
 use kn_drivetrain::clutch::{Clutch, ClutchSpec, Cover, Cushion, Diaphragm, Release, ShearBolt, Stribeck};
 use kn_drivetrain::gearbox::{BoxStrength, GearTeeth, Synchro, SynchroBox, SynchroSpec, Tooth};
 use kn_drivetrain::retarder::Retarder;
@@ -30,7 +33,10 @@ use kn_engine::governor::Governor;
 use kn_math::DVec3;
 use kn_net_fluid::DIESEL;
 use kn_storage::tank::{Shape, Tank, TankSpec};
-use kn_units::{CubicMeters, KilogramsPerSecond, Pascals, Radians, RadiansPerSecond, Seconds};
+use kn_units::{
+    CubicMeters, KilogramsPerSecond, MetersPerSecond, MetersPerSecondSquared, Pascals, Radians, RadiansPerSecond,
+    Seconds,
+};
 use kn_units::{Joules, Kelvin, KilogramMetersSquared, Meters, NewtonMeters, NewtonMetersPerRadian, Newtons};
 use kn_wear::Clutch as Facing;
 
@@ -229,6 +235,8 @@ pub struct TruckReading {
     pub water: f64,
     /// The gearbox's and the axle's oils, °C, what each drags its shaft by, N·m, and how full the box is.
     pub oils: ([f64; 2], [f64; 2], f64),
+    /// How far its mirror's image is smeared, mrad, how far the glass has turned back, rad, and whether its clamps are loose.
+    pub mirror: (f64, f64, bool),
 }
 
 /// The truck station.
@@ -261,6 +269,7 @@ pub struct TruckRig {
     time: f64,
     torque: f64,
     carried: f64,
+    mirror: Mirror,
 }
 
 impl TruckRig {
@@ -349,6 +358,7 @@ impl TruckRig {
             time: 0.0,
             torque: 0.0,
             carried: 0.0,
+            mirror: Mirror::truck(),
         })
     }
 
@@ -581,7 +591,8 @@ impl TruckRig {
         let out = self.run_engine((theta, omega));
         let (stall, slope) = if self.cranking { (STARTER.0, STARTER.0 / STARTER.1) } else { (0.0, 0.0) };
         self.stand.line.apply(self.crank, out.torque + stall, out.damping + slope);
-        let road = self.road(self.stand.motion(self.wheels).1);
+        let going = self.stand.motion(self.wheels).1;
+        let road = self.road(going);
         self.stand.line.apply(self.wheels, -road, 0.0);
         let pads = self.hold();
         let (travel, floor) = (self.driver.travel(), self.driver.floor());
@@ -591,6 +602,9 @@ impl TruckRig {
         let prop = self.stand.line.get(self.joint).map_or(0.0, |j| j.torque().value());
         self.oils.settle(&mut self.stand, self.gears, prop);
         self.stand.step();
+        let (next, metres) = (self.stand.motion(self.wheels).1, TRUCK.1 / TRUCK.2);
+        let gains = MetersPerSecondSquared::new((next - going) * metres / DT);
+        self.mirror.step(MetersPerSecond::new(next * metres), gains, Seconds::new(DT));
         self.oils.warm(&self.stand, self.stand.motion(self.wheels).1 * TRUCK.1 / TRUCK.2, DT);
         self.heat_brakes(pads);
         let housing = Kelvin::from_celsius(HOUSING).unwrap_or(Kelvin::STANDARD_AMBIENT);
@@ -657,7 +671,15 @@ impl TruckRig {
             exhaust: self.engine.air.p_exhaust,
             water: self.room.cooling.coolant(&self.room.net) - 273.15,
             oils: self.oils.reading(&self.stand),
+            mirror: (1e3 * self.mirror.blur().value(), 0.5 * self.mirror.image()[0].value(), self.mirror.tight < 1.0),
         }
+    }
+
+    /// Loosens its mirror's clamps, or does them up; says whether they are loose.
+    pub const fn loosen_mirror(&mut self) -> bool {
+        let loose = self.mirror.tight >= 1.0;
+        self.mirror.tight = if loose { 0.5 } else { 1.0 };
+        loose
     }
 
     /// Runs `seconds` more.

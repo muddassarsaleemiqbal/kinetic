@@ -553,6 +553,11 @@ pub(crate) fn rebuild(
     lab.rebuild = false;
 }
 
+/// Whether the bench was built since it was last drawn: its works are drawn in the picture it is built in, not in the one after.
+pub(crate) fn fresh(lab: Res<Lab>) -> bool {
+    !lab.drawn
+}
+
 /// One beat's four steps, once the bench is drawn.
 pub(crate) fn step(mut lab: ResMut<Lab>) {
     if lab.drawn {

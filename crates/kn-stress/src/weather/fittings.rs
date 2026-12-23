@@ -12,9 +12,15 @@ use kn_units::{
 use kn_weather::{Light, WeatherWorld};
 use kn_weather_synoptic::Sample;
 
+use door::Leaf;
+
 use super::laid_up::{Boom, LaidUp};
 use super::shed::{Shed, load};
 use crate::save::part;
+
+pub mod door;
+
+pub use door::Door;
 
 /// How steep a pickup's windscreen is, rad from level (55°).
 const RAKE: Radians = Radians::new(0.96);
@@ -81,6 +87,7 @@ pub struct Fittings {
     light: WattsPerSquareMeter,
     load: Watts,
     cars: [Car; 2],
+    door: Leaf,
     boom: LaidUp,
 }
 
@@ -89,8 +96,8 @@ impl Car {
         Self { glass: Screen::new(RAKE, air), filter: WetFilter::pickup(), wiper: runs.then(Wiper::pickup) }
     }
 
-    /// `dt` in the weather it `meets`, its parked cab as warm as `cab` has it.
-    fn stand(&mut self, meets: &Meets, weather: &Sample, cab: &Within, dt: Seconds) {
+    /// `dt` in the weather it `meets`, its parked cab as warm as `cab` has it. Where it is `live` its wipers' motion is [`Car::turn`]'s.
+    fn stand(&mut self, meets: &Meets, weather: &Sample, cab: &Within, (dt, live): (Seconds, bool)) {
         let Some(wiper) = &mut self.wiper else {
             self.glass.set_cab(cab.air, false);
             self.glass.step(meets, dt);
@@ -99,6 +106,10 @@ impl Car {
         let warm = Kelvin::from_celsius(DEMISTS).unwrap_or(meets.around.air);
         self.glass.set_cab(warm, true);
         let _ = self.filter.step(weather, DRIVES.1, DRIVES.0, dt);
+        if live {
+            self.glass.step(meets, dt);
+            return;
+        }
         let wiped = dt.value().min(STROKES);
         let mut skipped = dt.value() - wiped;
         while skipped > 1e-9 {
@@ -107,14 +118,21 @@ impl Car {
             self.glass.step(meets, Seconds::new(step));
             wiper.sweep(&mut self.glass);
         }
-        let (volts, k, ohms) = MOTOR;
         let mut left = wiped;
         while left > 1e-9 {
             let step = left.min(FINE);
             left -= step;
             self.glass.step(meets, Seconds::new(step));
-            let torque = NewtonMeters::new(k * (volts - k * wiper.motor().value()) / ohms);
-            wiper.turn((torque, k * k / ohms), &mut self.glass, Seconds::new(step));
+            self.turn(Seconds::new(step));
+        }
+    }
+
+    /// Its wipers' motor turns for `dt`, some milliseconds.
+    fn turn(&mut self, dt: Seconds) {
+        if let Some(wiper) = &mut self.wiper {
+            let (volts, k, ohms) = MOTOR;
+            // Standing: what turning takes off it is its damping's.
+            wiper.turn((NewtonMeters::new(k * volts / ohms), k * k / ohms), &mut self.glass, dt);
         }
     }
 
@@ -156,24 +174,28 @@ impl Fittings {
             light: WattsPerSquareMeter::new(0.0),
             load: Watts::ZERO,
             cars: [Car::new(air, false), Car::new(air, true)],
+            door: Leaf::new(air),
             boom: LaidUp::new(),
         }
     }
 
-    /// `dt` up to `now` under `weather` at `at` on the map, the parked pickup's cab as `cab` has it.
+    /// `dt` up to `now` under `weather` at `at` on the map, the parked pickup's cab as `cab` has it. Where it is `live`, what a motor moves
+    /// is left to [`Fittings::turn`].
     pub(super) fn stand(
         &mut self,
         weather: &WeatherWorld,
         now: Seconds,
-        dt: Seconds,
+        (dt, live): (Seconds, bool),
         (at, cab, day): ((Meters, Meters), &Within, Option<&Day>),
     ) {
         let (Some(sample), Some(around)) = (weather.weather(at.0, at.1), weather.around(now, at.0, at.1)) else {
             return;
         };
         for (car, speed) in self.cars.iter_mut().zip([MetersPerSecond::new(0.0), DRIVES.0]) {
-            car.stand(&Meets { around, falls: (sample.kind, sample.rate), speed }, &sample, cab, dt);
+            car.stand(&Meets { around, falls: (sample.kind, sample.rate), speed }, &sample, cab, (dt, live));
         }
+        let still = MetersPerSecond::new(0.0);
+        self.door.stand(&Meets { around, falls: (sample.kind, sample.rate), speed: still }, cab, (dt, live));
         self.boom.stand(&sample, dt);
         let snowy = weather.cover(at.0, at.1).is_some_and(|c| c.snow.water.value() > 0.0);
         let light = seen(weather, now, dt, at, Meters::new(0.0));
@@ -193,11 +215,28 @@ impl Fittings {
         }
     }
 
+    /// The motors of what is fitted turn for `dt`, some milliseconds.
+    pub(super) fn turn(&mut self, dt: Seconds) {
+        self.cars.iter_mut().for_each(|car| car.turn(dt));
+        self.door.turn(dt);
+    }
+
     /// The parked pickup's and the running one's.
     #[must_use]
     pub fn cars(&self) -> [Fitted; 2] {
         let [parked, runs] = &self.cars;
         [parked.reads(), runs.reads()]
+    }
+
+    /// The parked pickup's door's.
+    #[must_use]
+    pub const fn door(&self) -> Door {
+        self.door.reads()
+    }
+
+    /// Someone in the parked pickup tries its window's switch.
+    pub(super) fn try_window(&mut self) {
+        self.door.try_it();
     }
 
     /// The laid-up crane's boom's.
@@ -222,18 +261,21 @@ impl Fittings {
     }
 
     pub(super) fn save(&self) -> Result<Vec<u8>, String> {
-        part::write(&(self.shed.save()?, self.light, self.load, &self.cars, self.boom()), "the yard's fittings")
+        part::write(
+            &(self.shed.save()?, self.light, self.load, &self.cars, &self.door, self.boom()),
+            "the yard's fittings",
+        )
     }
 
     pub(super) fn load(&mut self, bytes: &[u8]) -> Result<(), String> {
         let (shed, boom): (Vec<u8>, Boom);
-        (shed, self.light, self.load, self.cars, boom) = part::read(bytes, "the yard's fittings")?;
+        (shed, self.light, self.load, self.cars, self.door, boom) = part::read(bytes, "the yard's fittings")?;
         self.boom.restore(boom);
         self.shed.load(&shed)
     }
 
     /// What it reads, for the scene's hash.
-    pub(super) fn reads(&self) -> [f64; 9] {
+    pub(super) fn reads(&self) -> [f64; 11] {
         let ([a, b], shed) = (self.cars(), self.shed());
         [
             a.clear,
@@ -245,6 +287,8 @@ impl Fittings {
             shed.snow.value(),
             shed.charge,
             self.boom().glaze.value(),
+            self.door().open[0].value(),
+            self.door().draws.value(),
         ]
     }
 }

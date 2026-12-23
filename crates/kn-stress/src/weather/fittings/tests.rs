@@ -72,3 +72,32 @@ fn the_battery_box_bakes_by_day_and_cools_by_night() {
     println!("{over:.1} K over the air, {under:.1} K under it");
     assert!((8.0..22.0).contains(&over) && (0.5..3.0).contains(&under));
 }
+
+/// A dry day's parked pickup lets its window down in three seconds and up again. After an hour of freezing rain the switch does nothing: the
+/// glass is frozen to its seals, its motor stalls, and tried again and again it cuts out. Saved and read back it stands as it did.
+#[test]
+fn freezing_rain_holds_the_parked_pickups_window() {
+    let tried = |storm: &mut Storm, seconds: u32| {
+        storm.try_window();
+        let mut most = 0.0_f64;
+        for _ in 0..seconds * 240 {
+            storm.step();
+            most = most.max(storm.yard().unwrap().fittings().door().draws.value());
+        }
+        (storm.yard().unwrap().fittings().door(), most)
+    };
+    let mut dry = after(Scenario::Clear, 0.0);
+    let ((down, a), (up, b)) = (tried(&mut dry, 5), tried(&mut dry, 5));
+    println!("{down:?} {a} A\n{up:?} {b} A");
+    assert!(down.open[0] == down.open[1] && up.open[0].value() <= 0.0 && down.draws.value() == 0.0);
+    let mut iced = after(Scenario::FreezingRain, 1.0);
+    let (first, most) = tried(&mut iced, 7);
+    let (second, _) = tried(&mut iced, 5);
+    println!("{first:?} {most} A\n{second:?}");
+    assert!(first.held && first.open[0].value() <= 0.0 && most > 24.0 && !first.cut && second.cut);
+    let yard = iced.yard().unwrap();
+    let world = Scenario::FreezingRain.world(32, 7);
+    let mut fresh = super::super::Yard::new(&world, yard.place(), Scenario::FreezingRain.start());
+    fresh.load(&yard.save().unwrap()).unwrap();
+    assert_eq!(fresh.fittings().door(), second);
+}

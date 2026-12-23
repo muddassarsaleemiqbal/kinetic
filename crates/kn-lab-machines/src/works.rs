@@ -34,6 +34,7 @@ const HOIST: f64 = 0.6;
 const MAGNIFIED: f64 = 20.0;
 /// A sack's, a log's and a load's paints.
 const LOAD: Paint = Paint { rgb: [196, 120, 44], metal: false };
+const GLASS: Paint = Paint { rgb: [150, 178, 190], metal: true };
 const WOOD: Paint = Paint { rgb: [150, 108, 66], metal: false };
 
 /// A piece of the works, by its place in their list.
@@ -78,7 +79,10 @@ pub(crate) fn works(lab: &Lab, speed: f64) -> Vec<Bit> {
         Rig::Troubled(e) => motor(&mut out, e.engine(), &turns, &[]),
         Rig::Mower(m) => motor(&mut out, m.engine(), &turns, &[]),
         Rig::Tractor(t) => motor(&mut out, t.engine(), &turns, &[1]),
-        Rig::Truck(t) => motor(&mut out, t.engine(), &turns, &[1, 2]),
+        Rig::Truck(t) => {
+            motor(&mut out, t.engine(), &turns, &[1, 2]);
+            mirror(&mut out, t.reading().mirror.1);
+        }
         Rig::Artic(a) => motor(&mut out, a.engine(), &turns, &[1, 2]),
         Rig::Car(c) => motor(&mut out, c.engine(), &turns, &[1, 2]),
         Rig::Pto(p) => motor(&mut out, p.engine(), &turns, &[1]),
@@ -304,6 +308,19 @@ fn splitter(out: &mut Works, s: &Splitter, turns: &Turns) {
         out.put(half, WOOD, Placed::at(place));
     }
     electric(out, start - 0.75, 0.9, turns.of(0));
+}
+
+/// The truck's mirror on its arm, its glass turned back by `turned`, [`MAGNIFIED`] times.
+fn mirror(out: &mut Works, turned: f64) {
+    let foot = DVec3::new(-2.1, 0.95, BEHIND);
+    let turn = DQuat::from_rotation_y(turned * MAGNIFIED);
+    let arm = Shape::cuboid(DVec3::new(0.35, 0.028, 0.028));
+    out.put(Shape::cuboid(DVec3::new(0.06, 0.5, 0.12)), STEEL, Placed::at(foot));
+    out.put(arm, IRON, Placed::at(foot + turn * DVec3::X * 0.2).turned(turn));
+    let head = foot + turn * DVec3::X * 0.47;
+    out.put(Shape::cuboid(DVec3::new(0.2, 0.4, 0.07)), IRON, Placed::at(head).turned(turn));
+    let glass = head + turn * DVec3::Z * 0.04;
+    out.put(Shape::cuboid(DVec3::new(0.18, 0.38, 0.03)), GLASS, Placed::at(glass).turned(turn));
 }
 
 /// The loader's engine and its four rams, each out as far as it is: the steering's, the lift's, the bucket's and the leg's.

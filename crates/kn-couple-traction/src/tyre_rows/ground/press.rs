@@ -10,6 +10,7 @@ use kn_terrain::{
 use kn_terrain_contact::{ContactOwner, MAX_SAMPLES, PatchQuery, PatchSample, SurfaceClass};
 use kn_terrain_world::{CELL, CellPos, GRAVITY, UNIT, World as Ground};
 use kn_tyre::brush::Savkoor;
+use kn_tyre::gas::Edge;
 use kn_tyre::patch::half_length;
 use kn_tyre::road::road_grip;
 use kn_tyre::size::Generated;
@@ -94,6 +95,14 @@ pub struct GroundTyre {
     /// of a second, N.
     #[serde(default)]
     pub(super) far: Option<f64>,
+    /// How sharp the edges of the hard ground it meets are, where the scene says so, and that of the one it met last.
+    #[serde(default)]
+    told: Option<Edge>,
+    #[serde(default)]
+    edge: Edge,
+    /// Where a kerb bears on its side, from its middle, and which way that is, where one does.
+    #[serde(default)]
+    bears: Option<(DVec3, DVec3)>,
 }
 
 /// A road that is nowhere: the tyre's rows idle on it.
@@ -138,6 +147,9 @@ impl GroundTyre {
             upright,
             walls: None,
             far: None,
+            told: None,
+            edge: Edge::KERB,
+            bears: None,
         })
     }
 
@@ -374,7 +386,26 @@ impl GroundTyre {
         let soft = self.tyre.stiffness.spring[1];
         let kerb = (soft + if past > 0.0 { spring.rim } else { 0.0 }, soft * beside.abs() + spring.rim * past.max(0.0));
         let low = DVec3::Y * (bears - rides.centre.y);
+        self.edge = self.told.unwrap_or(if felt.split { Edge::SPLIT } else { Edge::KERB });
+        self.bears = (beside != 0.0).then_some((low, rides.right));
         wall && self.leans(world, 1, (rides.right * -beside.signum(), low), (beside != 0.0).then_some(kerb))
+    }
+
+    /// How sharp the kerbs and the ledges it meets are. Untold, a cast kerb's, or a split one's where the ground beside it was broken out.
+    pub const fn set_edge(&mut self, edge: Edge) {
+        self.told = Some(edge);
+    }
+
+    /// After the step: the kerb against its side scores it as deep as it was pushed onto it, as far as its side went along it as it rolled or was dragged (`kn_tyre::gas`).
+    pub(super) fn rubbed(&mut self, world: &World) {
+        let (Some((low, right)), [_, Some(row)]) = (self.bears, self.upright) else { return };
+        let (wheel, size) = (self.tyre.wheel, self.tyre.size);
+        let bite = self.edge.bites(Newtons::new(world.external_row_force(row).unwrap_or(0.0)));
+        let (Some((v, w)), true) = (world.velocity(wheel), bite.value() > 0.0) else { return };
+        let went = (v + w.cross(low)).dot(right.cross(DVec3::Y)).abs() * world.settings().step.value();
+        if let Some(life) = self.tyre.life_mut() {
+            life.score(&size, bite, Meters::new(went), self.edge.half);
+        }
     }
 
     /// Sets the wheel's row `k` against something upright, made where it first meets one: pushed along `way` at `low` from its
@@ -456,6 +487,7 @@ impl GroundTyre {
 
     /// After the step: the tyre's own state read back ([`Tyre::finish`]).
     pub fn finish(&mut self, world: &World) {
+        self.rubbed(world);
         self.tyre.finish(world);
     }
 

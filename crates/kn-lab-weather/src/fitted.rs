@@ -1,6 +1,7 @@
 //! What bench 2's yard has fitted: the shed west of the row under its solar panels, which darken the more light they take and
 //! whiten under the snow lying on them, its window lit while its inverter runs; and the windscreens of the two pickups in the
 //! open, dark where they are clear and white with the ice and the snow; and a crane's boom laid up west of the shed, whitening with its ice.
+//! The black pickup's driver's window goes down into its door and up again as its motor winds it, while its ice lets it.
 //! The pointer on the shed or the boom reads it.
 
 use bevy::prelude::*;
@@ -8,7 +9,8 @@ use kn_geom::Shape;
 use kn_math::{DQuat, DVec3};
 use kn_shell::tip::hit_shape;
 use kn_shell::{Cast, Dress, Leap, Placed};
-use kn_stress::weather::{Boom, Driven, Fitted, Item, Powered, Storm};
+use kn_stress::weather::{Boom, Door, Driven, Fitted, Item, Powered, Storm};
+use kn_units::Meters;
 
 use crate::sim::Lab;
 use crate::yard::at;
@@ -45,6 +47,10 @@ pub(crate) enum Part {
     Boom(u8),
     /// A pickup's windscreen, by the tenths of it that are clear.
     Glass(u8, u8),
+    /// The parked pickup's cab, dark behind its driver's window.
+    Behind,
+    /// That window's pane.
+    Pane,
     /// One of a pickup's two wiper blades.
     Blade(u8, bool),
 }
@@ -100,6 +106,7 @@ pub(crate) fn show(lab: Res<Lab>, mut cast: Cast<Part>) {
             }
         }
     }
+    parts.extend(window(&lab).into_iter().flatten());
     cast.show(parts.into_iter().map(|(part, place)| (part, place, part)), |part, wardrobe| {
         let blend = |a: [f32; 3], b: [f32; 3], tenths: u8| {
             let [r, g, b] = crate::overlay::mix(a, b, f32::from(tenths) / 10.0);
@@ -110,6 +117,8 @@ pub(crate) fn show(lab: Res<Lab>, mut cast: Cast<Part>) {
             Part::Window(true) => Color::srgb(1.0, 0.85, 0.45),
             Part::Window(false) => Color::srgb(0.1, 0.1, 0.12),
             Part::Panels(light) => blend([0.03, 0.05, 0.15], [0.15, 0.35, 0.85], light),
+            Part::Behind => Color::srgb(0.16, 0.13, 0.1),
+            Part::Pane => Color::srgb(0.45, 0.6, 0.66),
             Part::Snow => Color::srgb(0.95, 0.96, 1.0),
             Part::Boom(white) => blend([0.75, 0.45, 0.1], [0.93, 0.95, 1.0], white),
             Part::Blade(..) => Color::srgb(0.62, 0.64, 0.68),
@@ -119,6 +128,37 @@ pub(crate) fn show(lab: Res<Lab>, mut cast: Cast<Part>) {
         let mesh = wardrobe.meshes.add(Cuboid::from_length(1.0));
         Some(Dress { mesh, paint: wardrobe.materials.add(material), mark: None, leap: Leap::default() })
     });
+}
+
+/// The parked pickup's driver's window: its opening, and the pane that slides down into the door.
+fn window(lab: &Lab) -> Option<[(Part, Placed); 2]> {
+    let [open, travel] = lab.storm.yard()?.fittings().door().open.map(Meters::value);
+    let side =
+        |out: f64, up: f64, size: DVec3| Placed::at(at(lab, 0) + DVec3::new(out, up, -0.2)).scaled(size.as_vec3());
+    let (sill, tall) = (1.62, 0.8);
+    let hole = side(1.14, sill + 0.5 * tall, DVec3::new(0.06, tall, 1.6));
+    // The door is wider than the cab, so the pane sinks into it.
+    let pane = side(1.2, sill + tall * (0.5 - open / travel), DVec3::new(0.04, tall, 1.6));
+    Some([(Part::Behind, hole), (Part::Pane, pane)])
+}
+
+/// How the parked pickup's window is, in words.
+pub(crate) fn door(door: &Door) -> String {
+    let [open, travel] = door.open.map(Meters::value);
+    let stands = match (open <= 1e-3, open >= travel - 1e-3) {
+        (true, _) => "shut".to_owned(),
+        (_, true) => "down".to_owned(),
+        _ => format!("{:.0} mm open", open * 1e3),
+    };
+    let amps = door.draws.value();
+    let motor = match (door.cut, amps > 20.0, amps > 0.1) {
+        (true, ..) => ", its motor cut out until it cools".to_owned(),
+        (_, true, _) => format!(", its motor stalled at {amps:.0} A"),
+        (_, _, true) => format!(", its motor winding it at {amps:.0} A"),
+        _ => String::new(),
+    };
+    let ice = if door.held { ", frozen to its seals" } else { "" };
+    format!("U tries the black pickup's window: {stands}{ice}{motor}")
 }
 
 /// How the shed does, in words.

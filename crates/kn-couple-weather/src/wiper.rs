@@ -149,7 +149,7 @@ impl Wiper {
         }
     }
 
-    /// `dt` with the motor giving `torque` less `damping` for each rad/s it gains (what its element's drive gives), over
+    /// `dt` with the motor giving `torque` less `damping` for each rad/s it turns at (what its element's drive gives), over
     /// `screen`. Each time the blades come to an end of their sweep the screen is wiped.
     pub fn turn(&mut self, (torque, damping): (NewtonMeters, f64), screen: &mut Screen, dt: Seconds) {
         let [_, ice, frost, _] = screen.bears().map(KilogramsPerSquareMeter::value);

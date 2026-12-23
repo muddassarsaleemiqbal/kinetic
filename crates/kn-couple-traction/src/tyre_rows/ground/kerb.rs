@@ -8,11 +8,14 @@ use kn_physics::{
 use kn_terrain::{Commit, Edit, Terrain, Weather};
 use kn_terrain_world::{CellPos, MacroMap, Strata};
 use kn_tyre::envelope::TandemCam;
+use kn_tyre::gas::Edge;
 use kn_tyre::patch::half_length;
 use kn_tyre::size::{Designation, Generated};
-use kn_units::{KilogramMetersSquared, Kilograms, Meters, NewtonSecondsPerMeter, Newtons, NewtonsPerMeter, Seconds};
+use kn_units::{
+    Kelvin, KilogramMetersSquared, Kilograms, Meters, NewtonSecondsPerMeter, Newtons, NewtonsPerMeter, Seconds,
+};
 
-use crate::GroundTyre;
+use crate::{GroundTyre, Life};
 
 const STEP: f64 = 1.0 / 240.0;
 
@@ -201,4 +204,57 @@ fn a_kerb_stops_a_tyre_sliding_into_it_sideways() {
     assert!(on.x > 3.5 && on.y > 0.33, "{on}");
     let gap = 3.0 - stopped.x - 0.5 * size.width.value();
     assert!((-0.03..0.0).contains(&gap) && speed < 1e-3 && stopped.y < 0.305, "{gap} {stopped} {speed}");
+}
+
+/// Shoved sideways at 0.3 m/s and leant on by 9 kN against a cast kerb, a car's tyre keeps its air and its whole side. A slab broken off as high
+/// goes through the side, whose short slit lets it down in half a minute; scored part of the way by half that it still holds its air. Dragged 0.2 m
+/// along the same edge the slit runs, and the tyre bursts.
+#[test]
+fn a_broken_slab_slits_a_tyre_a_kerb_only_scuffs() {
+    let warm = Kelvin::from_celsius(20.0).unwrap();
+    let shoved = |edge: Edge, by: f64| {
+        let mut q = quarter(0.3, &[(3.0, 9.5, 3_750)], DVec3::X);
+        let size = *q.tyre.tyre().size();
+        q.tyre.tyre_mut().live(Life::new(&size, size.placard, warm));
+        q.tyre.set_edge(edge);
+        assert!(q.world.set_external_row(q.drawn, ExternalKind::Bounded { cap: by, slope: 0.0, rate: 0.3 }));
+        let mut left = Vec::new();
+        for n in 0..3_600 {
+            q.step();
+            if n % 720 == 719 {
+                left.push(q.tyre.tyre().pressure().value() / size.placard.value());
+            }
+        }
+        let life = *q.tyre.tyre().life().unwrap();
+        println!("{edge:?} by {by} N: {:?}, burst {}, pressure {left:.2?}", life.cuts(), life.has_burst());
+        if life.cuts()[1].value() > 0.0 {
+            let size = *q.tyre.tyre().size();
+            q.tyre.tyre_mut().life_mut().unwrap().score(&size, Meters::new(7e-3), Meters::new(0.2), 0.7);
+            (0..10).for_each(|_| q.step());
+            assert!(q.tyre.tyre().life().unwrap().has_burst());
+        }
+        (life, left)
+    };
+    let (kerb, _) = shoved(Edge::KERB, 9e3);
+    assert_eq!(kerb.cuts().map(Meters::value), [0.0; 2]);
+    let (scored, held) = shoved(Edge::SPLIT, 4.6e3);
+    assert!(scored.cuts()[0].value() > 2e-3 && scored.cuts()[1].value() <= 0.0 && held.iter().all(|p| *p > 0.95));
+    let (slit, left) = shoved(Edge::SPLIT, 9e3);
+    assert!(
+        slit.cuts()[1].value() > 1e-3 && !slit.has_burst() && left.last().is_some_and(|p| (0.3..0.95).contains(p)),
+        "{left:?}"
+    );
+}
+
+/// Where the paving itself was broken out, the edge left standing beside the hole is split: nobody need say so, and a tyre shoved against it is cut.
+#[test]
+fn paving_broken_out_leaves_a_sharp_edge() {
+    let mut q = quarter(0.3, &[(-9.0, 3.0, -3_750)], DVec3::X);
+    let size = *q.tyre.tyre().size();
+    q.tyre.tyre_mut().live(Life::new(&size, size.placard, Kelvin::from_celsius(20.0).unwrap()));
+    assert!(q.world.set_external_row(q.drawn, ExternalKind::Bounded { cap: 9e3, slope: 0.0, rate: 0.3 }));
+    (0..3_600).for_each(|_| q.step());
+    let life = q.tyre.tyre().life().unwrap();
+    println!("{:.3}: {:?}", q.at(), life.cuts());
+    assert!(life.cuts()[0].value() > 3e-3 && q.at().x < 3.0);
 }

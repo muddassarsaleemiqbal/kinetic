@@ -126,6 +126,11 @@ pub(super) fn act_truck(act: Act, t: &mut TruckRig, note: &mut String) {
         }
         Act::Start => t.start(),
         Act::Jam => t.brake(!t.reading().braked),
+        Act::Excite => {
+            let loose = t.loosen_mirror();
+            let word = if loose { "its mirror's clamps are loose" } else { "its mirror's clamps done up" };
+            word.clone_into(note);
+        }
         Act::Weaken => t.ride(),
         Act::Open => t.oil(),
         Act::Nail => {

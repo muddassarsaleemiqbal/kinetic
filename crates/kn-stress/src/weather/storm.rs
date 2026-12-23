@@ -443,6 +443,13 @@ impl Storm {
         });
     }
 
+    /// Someone in the yard's parked pickup tries its window's switch; nothing without a yard.
+    pub fn try_window(&mut self) {
+        if let Some(yard) = &mut self.yard {
+            yard.try_window();
+        }
+    }
+
     /// Puts new arresters on the town's guarded feeders, or takes every arrester off; nothing without a town.
     pub fn guard_town(&mut self, on: bool) {
         if let Some(town) = &mut self.town {
@@ -476,7 +483,7 @@ impl Storm {
                 parked.stand(&self.weather, Seconds::new(next), Seconds::new(next - at));
             }
             if let Some(yard) = &mut self.yard {
-                yard.stand(&self.weather, Seconds::new(next), Seconds::new(next - at));
+                yard.stand(&self.weather, Seconds::new(next), (Seconds::new(next - at), false));
             }
             if let Some(river) = &mut self.river {
                 river.step(&self.weather, Seconds::new(next), Seconds::new(next - at));
@@ -533,6 +540,9 @@ impl Storm {
             split.terrain = s.terrain + wind;
             split.grid = networks;
         }
+        if let Some(yard) = &mut self.yard {
+            yard.turn(Seconds::new(1.0 / f64::from(STEPS)));
+        }
         if let Some(town) = &mut self.town {
             split.grid += town.step();
         }
@@ -568,7 +578,7 @@ impl Storm {
             self.aim();
         }
         if let Some(yard) = &mut self.yard {
-            yard.stand(&self.weather, now, Seconds::new(1.0));
+            yard.stand(&self.weather, now, (Seconds::new(1.0), true));
         }
         if let Some(river) = &mut self.river
             && self.steps.is_multiple_of(u64::from(STEPS) * 60)
