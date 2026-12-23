@@ -19,6 +19,7 @@
 //!
 //! Beside them stand the traction lab's benches ([`bench`], §8.2).
 
+pub mod air;
 pub mod bench;
 pub mod c2;
 pub mod crawler;

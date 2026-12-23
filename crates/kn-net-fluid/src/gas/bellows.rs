@@ -67,6 +67,18 @@ impl BellowsSpec {
         stop: (Meters::new(0.175), NewtonsPerMeter::new(4.0e6)),
     };
 
+    /// `count` of these side by side on one line of air, as one.
+    #[must_use]
+    pub const fn beside(self, count: f64) -> Self {
+        let (from, stiffness) = self.stop;
+        Self {
+            area: SquareMeters::new(count * self.area.value()),
+            volume: CubicMeters::new(count * self.volume.value()),
+            stop: (from, NewtonsPerMeter::new(count * stiffness.value())),
+            ..self
+        }
+    }
+
     /// Its effective area at height `h`, m².
     fn area_at(&self, h: f64) -> f64 {
         self.area.value() * kn_math::det::max(1.0 - self.taper * (h - self.height.value()), 0.05)

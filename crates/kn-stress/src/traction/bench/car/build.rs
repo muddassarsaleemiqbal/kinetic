@@ -2,7 +2,7 @@
 //! damper and stops between it and the body (`corner.rs`); a front corner's knuckle turns in it about a kingpin, held by a
 //! tie rod to the rack the driver's hands turn (`steered.rs`); and the wheel turns on its hub.
 
-use kn_couple_traction::{Hitch, Road, Rolled, Sprung, Tyre};
+use kn_couple_traction::{Hitch, Rates, Road, Rolled, Sprung, Tyre};
 use kn_math::{DQuat, DVec3};
 use kn_physics::{
     BodyDesc, BodyId, Drive, JointId, JointMotion, MassProperties, Material, Pose, Settings, Shape, World,
@@ -14,13 +14,16 @@ use kn_units::{
     Newtons, Pascals,
 };
 
-use super::corner::corner;
-use super::design::Design;
+use super::corner::{aired, carried, corner};
+use super::design::{Design, Spring};
 use super::driver::Bicycle;
 use super::steered::Steered;
+use crate::traction::air::{Air, Kit};
 
 /// The air's density at 15 °C and sea level, kg/m³ (ISO 2533).
 const AIR: f64 = 1.225;
+/// The least a load-sensing valve lets through, of what the pedal asks: a broken spring must not leave an axle without brakes.
+const EASED: f64 = 0.2;
 
 /// One corner.
 pub(super) struct Corner {
@@ -41,6 +44,8 @@ pub(super) struct Car {
     pub corners: Vec<Corner>,
     pub design: Design,
     pub steered: Steered,
+    /// The air its rear axle rides on, left spring first.
+    pub air: Option<Air>,
     /// Its anti-roll bars.
     bars: Vec<Rolled>,
     /// Where the whole vehicle's centre is in its body's frame, on its centre line under the body's centre.
@@ -125,9 +130,13 @@ impl Car {
             .zip(d.bars)
             .map(|(pair, bar)| barred(&mut world, chassis, pair, (d.track, bar)))
             .collect::<Option<Vec<_>>>()?;
+        let air = match d.springs {
+            [_, Spring::Air] => Some(on_air(&mut world, chassis, &d, corners.get(2..)?)?),
+            _ => None,
+        };
         let steered = Steered::new(&mut world, (chassis, centre), &corners, &d, &place)?;
         let drop = DVec3::new((d.front - 0.5) * d.wheelbase - forward, d.height - height, 0.0);
-        Some(Self { world, body: chassis, corners, design, steered, bars, drop })
+        Some(Self { world, body: chassis, corners, design, steered, air, bars, drop })
     }
 
     /// The driven axles turned with `torque` between them, N·m, each wheel with half its axle's: open differentials.
@@ -162,11 +171,26 @@ impl Car {
             fine &= c.tyre.prepare(&mut self.world, &under);
             fine &= c.sprung.prepare(&mut self.world, (Kelvin::STANDARD_AMBIENT, MetersPerSecond::new(speed)));
         }
+        if let Some(air) = &mut self.air {
+            fine &= air.prepare(&mut self.world);
+        }
         self.world.step();
+        if let Some(air) = &mut self.air {
+            air.finish(&self.world);
+        }
         for c in &mut self.corners {
             c.tyre.finish(&self.world);
         }
         fine
+    }
+
+    /// The share of what its pedal asks that corner `n`'s brake is let have: behind, where an air spring tells a load-sensing valve
+    /// what stands on it, as much as that is of what the brakes are made for.
+    pub fn eased(&self, n: usize) -> f64 {
+        let (Some(air), Some(side)) = (&self.air, n.checked_sub(2)) else { return 1.0 };
+        let Some((bar, _)) = air.bags(&self.world).nth(side) else { return 1.0 };
+        let full = carried(&self.design, 1, self.design.loaded()) / air.kit().spring.area.value();
+        (bar.value() / full).clamp(EASED, 1.0)
     }
 
     /// It as its driver has learnt it: each axle's tyres at the load they stand under.
@@ -221,4 +245,18 @@ fn barred(world: &mut World, chassis: BodyId, pair: &[Corner], (track, bar): (f6
     let bar = AntiRoll { bar: Bar::solid(Meters::new(bar)), span: Meters::new(track - 0.45), arm: Meters::new(0.25) };
     let ends = [left, right].map(|c| Hitch { body: c.carrier, point: DVec3::ZERO });
     Rolled::bar(world, (chassis, DVec3::Y), ends, (bar, 40.0)).ok()
+}
+
+/// The rear `pair` of corners' air springs, each from the chassis to its carrier, on a slide that takes all but its push.
+fn on_air(world: &mut World, chassis: BodyId, d: &Design, pair: &[Corner]) -> Option<Air> {
+    let [_, shock] = d.dampers;
+    let mut air = Air::new(Kit::LORRY, Newtons::new(aired(shock, carried(d, 1, [d.mass, d.front]))));
+    let over = world.pose(chassis)?;
+    for c in pair {
+        let hub = over.rotation.inverse() * (world.pose(c.carrier)?.position - over.position);
+        let top = Hitch { body: chassis, point: hub + DVec3::Y * Kit::LORRY.spring.height.value() };
+        let none = Rates { springs: [0.0; 3], dampers: [0.0; 3], mounts: [0.0; 3] };
+        air.hang(world, (top, Hitch { body: c.carrier, point: DVec3::ZERO }), none)?;
+    }
+    Some(air)
 }

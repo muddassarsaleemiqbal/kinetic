@@ -1,5 +1,6 @@
 //! The six tests against `tyres-tracks-rail.md` §5.1's bands and hand figures.
 
+mod air;
 mod straight;
 
 use kn_physics::{Settings, World};
@@ -7,7 +8,7 @@ use kn_physics::{Settings, World};
 use super::ferry::Ferry;
 use super::{Cars, Kind, Reading, Test};
 
-const ALL: [Kind; 4] = [Kind::Sedan, Kind::Coupe, Kind::Pickup, Kind::Truck];
+const ALL: [Kind; 6] = [Kind::Sedan, Kind::Coupe, Kind::Pickup, Kind::Truck, Kind::Air, Kind::Empty];
 /// The physics steps a second.
 const RATE: u32 = 240;
 
@@ -72,7 +73,8 @@ fn every_stop_is_straight_and_abs_shortens_it() {
 fn every_vehicle_stands_on_its_slope() {
     for kind in ALL {
         let mut c = Cars::new(kind, Test::Park).unwrap();
-        for _ in 0..66 * RATE {
+        let from = c.stands_after();
+        while c.reading().time < from + 60.0 {
             c.step();
         }
         println!("{kind:?}: {:.4} mm", c.reading().distance * 1e3);

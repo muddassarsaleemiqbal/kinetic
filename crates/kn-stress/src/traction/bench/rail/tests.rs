@@ -287,10 +287,9 @@ fn a_coachs_air_is_saved_with_it() {
         s.step();
     }
     let bytes = s.air_saved().unwrap();
-    let other = kn_save::from_bytes::<crate::traction::train::air::Air>(&bytes).unwrap();
-    let shown = |a: &crate::traction::train::air::Air| {
-        a.bags(s.world()).map(|(p, h)| [p.value(), h.value()]).collect::<Vec<_>>()
-    };
+    let other = kn_save::from_bytes::<crate::traction::air::Air>(&bytes).unwrap();
+    let shown =
+        |a: &crate::traction::air::Air| a.bags(s.world()).map(|(p, h)| [p.value(), h.value()]).collect::<Vec<_>>();
     assert_eq!(shown(&other), s.reading().air.unwrap().0.to_vec());
     assert_eq!(kn_save::to_bytes(&other).unwrap(), bytes);
 }

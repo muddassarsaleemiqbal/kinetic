@@ -27808,3 +27808,26 @@ Porto, 2023, table 14: a coach of 36 t, from its maker's papers).
 
 **Left.** The traction rod between body and bogie, whose pull the bellows' rubber carries here; three-point levelling; and air under a
 lorry's axles, for which `Aired` and `BellowsSpec::TRAILER` are ready and the traction lab has no lorry on springs yet.
+
+## 972. A truck's drive axle rides on air, and its air tells its brakes what it carries (`tyres-tracks-rail.md` §8.2, bench 2) (2026-12-23)
+
+**What.** Bench 2 (**Tab** round the vehicles) has the 18 t truck with its rear leaves changed for four bellows, two a side as one, each side on
+a levelling valve from a 60 L reservoir, and the same truck empty, 8 t. The coach's air (decision 971) is now `traction::air::Air`, built from
+a `Kit`: springs, tanks, valves and checks as the vehicle has them.
+
+**What the truck shows.**
+
+- It stands at its height loaded and empty, where its front leaves, made for its load, stand it nose up when empty.
+- Its springs' pressure times their area, with its dampers' gas and what is under them, is what its tyres stand on the road with, to 1 %:
+  the axle-load gauge in a cab.
+- Its rear brakes are let have the share of the pedal that its springs carry of their full load, and never under a fifth. They are the
+  loaded truck's brakes, over twice too strong for it empty.
+
+**Two things came out of it.** An empty truck's body box, 2.6 m high round its lower centre, stood on the road slab and carried most of the
+rear axle: it is 1.7 m high now. A truck on air set down on a slope is levelled by its valves for half a minute, which moves its centre by
+2 mm; its test on the slope starts once that is over, and it then creeps no more than the others.
+
+**Estimates.** The bellows (25 kN at 4.5 bar, a common size), the reservoir, the valves; the empty truck's weight, centre and share in
+front; the least the load-sensing valve lets through.
+
+**Left.** A valve that lags as real ones do, a lift axle, and a gauge in a cab.

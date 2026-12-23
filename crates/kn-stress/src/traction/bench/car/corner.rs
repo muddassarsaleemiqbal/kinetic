@@ -46,6 +46,18 @@ fn damper([bore, rebound, bump]: [f64; 3]) -> Damper {
     }
 }
 
+/// What an air spring carries beside a damper of size `shock` on a wheel that carries `load`, N: the rest of it.
+pub(super) fn aired(shock: [f64; 3], load: f64) -> f64 {
+    let oil = Oil::full(Kelvin::STANDARD_AMBIENT);
+    load - damper(shock).push(Meters::new(0.0), MetersPerSecond::new(0.0), oil).0.force
+}
+
+/// What each of an axle's springs carries where the vehicle weighs `mass`, kg, and that axle has a `share` of it.
+pub(super) fn carried(d: &Design, axle: usize, [mass, front]: [f64; 2]) -> f64 {
+    let share = if axle == 0 { front } else { 1.0 - front };
+    9.806_65 * (0.5 * mass * share - d.corner.iter().sum::<f64>())
+}
+
 /// What stands on a wheel that carries `load`, N, its body at its own height.
 fn parts(spring: Spring, shock: [f64; 3], load: f64) -> Parts {
     let shock = Shock { damper: damper(shock), oil: Oil::full(Kelvin::STANDARD_AMBIENT), middle: Meters::new(MOUNT) };
@@ -70,6 +82,8 @@ fn parts(spring: Spring, shock: [f64; 3], load: f64) -> Parts {
             let l = Leaf { length, width, thickness, full, graded, friction: DRY, held: 0.0 };
             Parts { leaf: Some((l, Meters::new(MOUNT + (load - gas) / l.rate().value()))), ..all }
         }
+        // Its own stop is inside the bellows.
+        Spring::Air => Parts { bump: None, ..all },
     }
 }
 
@@ -81,11 +95,10 @@ pub(super) fn corner(
     (front, side): (bool, f64),
     place: &Place,
 ) -> Option<Corner> {
-    let (share, x) = if front { (d.front, 0.5) } else { (1.0 - d.front, -0.5) };
+    let x = if front { 0.5 } else { -0.5 };
     let r0 = size.free.value();
     let hub = DVec3::new(x * d.wheelbase, r0, side * 0.5 * d.track);
     let ahead = place.tilt * DVec3::X * place.speed;
-    let on = 0.5 * d.mass * share;
     let [knuckle, wheel] = d.corner;
     let still = |m: f64| [m * 0.01; 3];
     let weight = if front { 0.5 * knuckle } else { knuckle };
@@ -95,8 +108,8 @@ pub(super) fn corner(
     world.add_joint(chassis, carrier, &joint).ok()?;
     let ends = [(chassis, hub - centre + DVec3::Y * MOUNT), (carrier, DVec3::ZERO)];
     let axle = usize::from(!front);
-    let load = 9.806_65 * (on - knuckle - wheel);
-    let parts = parts(*d.springs.get(axle)?, *d.dampers.get(axle)?, load);
+    // Made for what it weighs loaded, it stands higher empty.
+    let parts = parts(*d.springs.get(axle)?, *d.dampers.get(axle)?, carried(d, axle, d.loaded()));
     let sprung = Sprung::new(world, ends.map(|(body, point)| Hitch { body, point }), parts).ok()?;
     let hinge = |axis| JointDesc::new(JointKind::Hinge { limits: None }, DVec3::ZERO, DVec3::ZERO, axis);
     let (knuckle, holder) = if front {

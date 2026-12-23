@@ -19,6 +19,10 @@ pub enum Kind {
     Pickup,
     /// A two-axle rigid truck, loaded.
     Truck,
+    /// The same truck with its drive axle on air, which keeps its height and tells its brakes what it carries.
+    Air,
+    /// That one, empty.
+    Empty,
 }
 
 /// What a vehicle is built from, SI.
@@ -57,6 +61,16 @@ pub(super) struct Design {
     /// Its drag coefficient times its frontal area, m² (Hucho, *Aerodynamics of Road Vehicles*, 4th ed., SAE, 1998: 0.29
     /// on 2.2 m² for a saloon, 0.34 on 2.0 for a coupe, 0.40 on 3.2 for a pickup, 0.65 on 8.0 for a rigid truck).
     pub drag: f64,
+    /// What it weighs loaded as its springs and brakes are made for, kg, and the front axle's share of that; none where it weighs
+    /// that now.
+    pub made_for: Option<[f64; 2]>,
+}
+
+impl Design {
+    /// The weight its springs and brakes are made for, kg, and the front axle's share of it.
+    pub fn loaded(&self) -> [f64; 2] {
+        self.made_for.unwrap_or([self.mass, self.front])
+    }
 }
 
 /// A wheel's spring.
@@ -66,6 +80,8 @@ pub(super) enum Spring {
     Coil([f64; 3]),
     /// Leaves: length, width and thickness, m, and how many are full and stepped.
     Leaf([f64; 5]),
+    /// Air ([`crate::traction::air::Kit::LORRY`]).
+    Air,
 }
 
 /// A steering.
@@ -99,7 +115,9 @@ impl Kind {
             Self::Sedan => Self::Coupe,
             Self::Coupe => Self::Pickup,
             Self::Pickup => Self::Truck,
-            Self::Truck => Self::Sedan,
+            Self::Truck => Self::Air,
+            Self::Air => Self::Empty,
+            Self::Empty => Self::Sedan,
         }
     }
 
@@ -111,7 +129,15 @@ impl Kind {
             Self::Coupe => "sports coupe",
             Self::Pickup => "pickup",
             Self::Truck => "18 t truck",
+            Self::Air => "18 t truck on air behind",
+            Self::Empty => "same truck, empty, 8 t",
         }
+    }
+
+    /// Whether it is a truck: its lanes are a truck's.
+    #[must_use]
+    pub const fn truck(self) -> bool {
+        matches!(self, Self::Truck | Self::Air | Self::Empty)
     }
 
     /// The speed it starts its lane change at, m/s: about the fastest it goes through without touching a cone.
@@ -119,7 +145,8 @@ impl Kind {
     pub const fn lane_speed(self) -> f64 {
         match self {
             Self::Sedan => 50.0 / 3.6,
-            Self::Coupe | Self::Truck => 55.0 / 3.6,
+            Self::Coupe | Self::Truck | Self::Air => 55.0 / 3.6,
+            Self::Empty => 70.0 / 3.6,
             Self::Pickup => 45.0 / 3.6,
         }
     }
@@ -144,6 +171,7 @@ impl Kind {
                 driven: [1.0, 0.0],
                 power: 110e3,
                 drag: 0.64,
+                made_for: None,
             },
             Self::Coupe => Design {
                 mass: 1_550.0,
@@ -163,6 +191,7 @@ impl Kind {
                 driven: [0.0, 1.0],
                 power: 400e3,
                 drag: 0.68,
+                made_for: None,
             },
             Self::Pickup => Design {
                 mass: 2_500.0,
@@ -182,7 +211,19 @@ impl Kind {
                 driven: [0.0, 1.0],
                 power: 250e3,
                 drag: 1.28,
+                made_for: None,
             },
+            Self::Air => {
+                let truck = Self::Truck.design();
+                let [front, _] = truck.springs;
+                Design { springs: [front, Spring::Air], ..truck }
+            }
+            // An 18 t rigid with a box body, unladen: an estimate of the class.
+            Self::Empty => {
+                let truck = Self::Air.design();
+                let made_for = Some([truck.mass, truck.front]);
+                Design { mass: 8_000.0, height: 1.15, front: 0.62, size: [9.0, 1.7, 2.5], made_for, ..truck }
+            }
             Self::Truck => Design {
                 mass: 18_000.0,
                 wheelbase: 5.6,
@@ -209,6 +250,7 @@ impl Kind {
                 driven: [0.0, 1.0],
                 power: 240e3,
                 drag: 5.2,
+                made_for: None,
             },
         }
     }

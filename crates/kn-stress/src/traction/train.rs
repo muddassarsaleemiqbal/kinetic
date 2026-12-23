@@ -7,7 +7,6 @@
 //! starts at 60 km/h before the ladder; once its last wheelset is on the grade, the driver's emergency valve vents the
 //! pipe at the front, every distributor applies, and the train stops and stands on its brakes.
 
-pub mod air;
 pub mod brake;
 pub mod consist;
 pub mod measure;

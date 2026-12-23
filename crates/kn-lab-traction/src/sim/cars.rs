@@ -169,6 +169,10 @@ pub(crate) fn lines(cars: &Cars) -> Vec<(String, Tone)> {
     });
     let each = |xs: [f64; 4], by: f64| xs.map(|x| format!("{:.0}", x * by)).join(" ");
     out.push((format!("loads {} kN, slips {} %", each_tenth(r.loads), each(r.slips, 100.0)), Tone::Plain));
+    if let Some((springs, main)) = r.air {
+        let [left, right] = springs.map(|[bar, height]| format!("{:.1} bar at {:.0} mm", bar / 1e5, height * 1e3));
+        out.push((format!("rear air springs {left}, {right}; reservoir {:.1} bar", main / 1e5), Tone::Plain));
+    }
     out
 }
 

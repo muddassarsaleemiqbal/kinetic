@@ -22,8 +22,8 @@ use kn_rail_network::{Cursor, EdgeId, Heading, Network};
 use kn_suspension::axlebox::AxleBox;
 use kn_units::{KilogramMetersSquared, Kilograms, Meters, Newtons};
 
-use super::air::{self, Air};
 use super::profile::RADIUS;
+use crate::traction::air::{Air, Kit};
 use kn_couple_traction::{Axle, Boxed, Hitch, Rates, Rolled, Slung, Wheelset};
 
 /// The wheels' taping lines either side of a wheelset's middle.
@@ -55,7 +55,7 @@ pub enum Springs {
         /// Each side's.
         secondary: Rates,
     },
-    /// A coach's with air under its body ([`super::air`]): each axle box's own, each side's rubber and dampers beside its air, and
+    /// A coach's with air under its body ([`crate::traction::air`]): each axle box's own, each side's rubber and dampers beside its air, and
     /// each bogie's anti-roll bar.
     Air {
         /// Each axle box's.
@@ -303,7 +303,7 @@ pub fn add(world: &mut World, design: &Design, laid: &Laid<'_>) -> Option<Vehicl
     let (mut sets, mut boxes, mut slung, mut under) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     let mut bars = Vec::new();
     let mut air = matches!(design.springs, Some(Springs::Air { .. }))
-        .then(|| Air::new(Newtons::new(0.25 * design.body * 9.806_65)));
+        .then(|| Air::new(Kit::COACH, Newtons::new(0.25 * design.body * 9.806_65)));
     for pivot in [design.pivot, -design.pivot] {
         let centre = origin + tangent * pivot + up * (laid.lift + FRAME);
         let size = [design.spacing * f64::from(design.axles), 0.6, 2.2];
@@ -312,7 +312,7 @@ pub fn add(world: &mut World, design: &Design, laid: &Laid<'_>) -> Option<Vehicl
             under.extend(slings(world, (carbody, frame), (design, pivot, laid.lift), secondary)?);
         } else if let (Some(Springs::Air { secondary, bar, .. }), Some(air)) = (design.springs, &mut air) {
             // The top plate stands over the frame's by the spring's height.
-            let top = laid.lift + FRAME + TOP + air::height().value() - design.deck;
+            let top = laid.lift + FRAME + TOP + Kit::COACH.spring.height.value() - design.deck;
             for side in [JOURNAL, -JOURNAL] {
                 let over = Hitch { body: carbody, point: DVec3::new(pivot, top, side) };
                 air.hang(world, (over, Hitch { body: frame, point: DVec3::new(0.0, TOP, side) }), secondary)?;

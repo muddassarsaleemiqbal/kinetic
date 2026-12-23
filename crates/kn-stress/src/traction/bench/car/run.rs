@@ -19,6 +19,8 @@ use super::nuts::{Loose, Nuts};
 const G: f64 = 9.806_65;
 /// How long a test rolls or stands before it begins, s: a vehicle set down has settled on its springs.
 const SETTLE: f64 = 1.5;
+/// How long an air spring's valves may take to level a truck, s.
+const LEVELS: f64 = 45.0;
 /// The skidpad: its speed at the start, m/s, how fast that rises, m/s², and how far off the circle ends it, m.
 const PAD: (f64, f64, f64) = (6.0, 0.25, 1.5);
 /// The band of side acceleration its understeer gradient is read over, g: the straight part of ISO 4138's curve.
@@ -150,6 +152,8 @@ pub struct Reading {
     pub afloat: Option<[f64; 3]>,
     /// The front right wheel's nuts, where they were left loose.
     pub nuts: Option<Nuts>,
+    /// A rear axle on air: its left and its right spring's gauge pressure, Pa, and height, m, and the main reservoir's pressure.
+    pub air: Option<([[f64; 2]; 2], f64)>,
     /// Whether its test is over.
     pub over: bool,
 }
@@ -158,7 +162,7 @@ pub struct Reading {
 pub struct Cars {
     kind: Kind,
     test: Test,
-    car: Car,
+    pub(super) car: Car,
     ferry: Option<Ferry>,
     nuts: Option<Loose>,
     clock: f64,
@@ -211,7 +215,7 @@ impl Cars {
             channels: [Channel(1.0); 4],
             filled: 0.0,
             learnt,
-            lanes: lanes(design.size[2], kind == Kind::Truck),
+            lanes: lanes(design.size[2], kind.truck()),
             struck: Vec::new(),
             hands: Hands::default(),
             feet: [Foot::default(); 2],
@@ -238,13 +242,19 @@ impl Cars {
         }
     }
 
+    /// How long after it is set down on a slope a vehicle stands where it is to stay, s: it rocks on its springs, and on air its
+    /// valves level it.
+    #[must_use]
+    pub fn stands_after(&self) -> f64 {
+        if self.car.air.is_some() { LEVELS } else { 2.0 * SETTLE + AFTER }
+    }
+
     /// One 240 Hz step. True once its test has been over long enough to be started again.
     pub fn step(&mut self) -> bool {
         let dt = self.car.world.settings().step.value();
         let begun = self.clock >= SETTLE;
         self.clock += dt;
-        // Set down on a slope, a vehicle rocks on its springs for longer before it stands where it is to stay.
-        let stood = self.test == Test::Park && self.clock < 2.0 * SETTLE + AFTER;
+        let stood = self.test == Test::Park && self.clock < self.stands_after();
         if (self.clock >= SETTLE && !begun) || stood {
             self.start = self.car.pose().position;
         }
@@ -293,7 +303,7 @@ impl Cars {
         let (ahead, left) = (pose.rotation * DVec3::X, pose.rotation * -DVec3::Z);
         let [v, w] = self.car.motion();
         let at = pose.position;
-        let width = (self.car.design.size[2], self.kind == Kind::Truck);
+        let width = (self.car.design.size[2], self.kind.truck());
         // The line's point about `d` on, seen from the vehicle: how far to its left.
         let line = |d: f64| {
             let to = match self.test {
@@ -318,6 +328,7 @@ impl Cars {
     /// Works the pedals.
     fn pedals(&mut self, speed: f64, begun: bool, dt: f64) {
         let mass = self.car.design.mass;
+        let [made_for, _] = self.car.design.loaded();
         let hold = |asked: f64| HOLD * mass * (asked - speed);
         let (push, brake) = match self.test {
             Test::LaneChange(v) => (if begun { 0.0 } else { hold(v) }, 0.0),
@@ -331,7 +342,11 @@ impl Cars {
             Test::Ferry => {
                 let left = self.ferry.as_ref().map_or(0.0, Ferry::stop) - self.car.pose().position.x;
                 let (cruise, slowing) = ABOARD;
-                if left > 0.5 * cruise * cruise / slowing { (hold(cruise), 0.0) } else { (0.0, slowing / (STRONG * G)) }
+                if left > 0.5 * cruise * cruise / slowing {
+                    (hold(cruise), 0.0)
+                } else {
+                    (0.0, slowing * mass / (STRONG * G * made_for))
+                }
             }
             Test::Brake { .. } | Test::Stop(_) | Test::Park => (0.0, 1.0),
             Test::Free => {
@@ -356,8 +371,9 @@ impl Cars {
             let rim = self.car.rim(n);
             let front = self.car.design.brakes;
             let share = if n < 2 { front } else { 1.0 - front };
+            let share = share * self.car.eased(n);
             let (Some(c), Some(channel)) = (self.car.corners.get_mut(n), self.channels.get_mut(n)) else { continue };
-            let full = STRONG * 0.5 * share * mass * G * c.tyre.size().free.value();
+            let full = STRONG * 0.5 * share * made_for * G * c.tyre.size().free.value();
             let pass = if abs && brake > 0.0 { channel.pass((n < 2, filling), [rim, speed], dt) } else { 1.0 };
             c.tyre.set_brake(NewtonMeters::new(full * brake * pass));
         }
@@ -392,6 +408,10 @@ impl Cars {
             }
         }
         r.nuts = self.nuts.as_ref().map(Loose::reading);
+        r.air = self.car.air.as_ref().map(|air| {
+            let mut bags = air.bags(&self.car.world).map(|(bar, height)| [bar.value(), height.value()]);
+            ([(); 2].map(|()| bags.next().unwrap_or_default()), air.main().value())
+        });
         r.afloat = self.ferry.as_ref().map(|f| f.sits(&self.car.world));
         if begun && self.ended.is_none() {
             self.follow(&pose, speed);
@@ -405,8 +425,7 @@ impl Cars {
             Test::LaneChange(_) => {
                 self.cones(pose);
                 let x = pose.position.x - self.run_up();
-                self.reading.off =
-                    pose.position.z - line(&self.lanes, (self.car.design.size[2], self.kind == Kind::Truck), x);
+                self.reading.off = pose.position.z - line(&self.lanes, (self.car.design.size[2], self.kind.truck()), x);
                 self.reading.distance = x;
                 self.lanes.last().is_some_and(|l| x > l.along[1] + self.car.design.size[0])
             }
