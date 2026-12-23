@@ -8,7 +8,8 @@
 //! The dozer's are the same two hands: `Y` and `H` its tracks ahead and back, `B` and `N` its turning, `I` and `K` its blade up and
 //! down, and `G` gives them back. `L` has its blade follow the laser on its tripod, whoever drives, and `O` kicks the tripod or sets it up again.
 //! The wheel loader's are too: `Y` and `H` its throttle ahead and back, `B` and `N` its steering wheel, `I`
-//! and `K` its arms up and down and `J` and `L` its bucket rolled back and tipped.
+//! and `K` its arms up and down and `J` and `L` its bucket rolled back and tipped; `Z` puts its parking brake on or off and `O` turns its
+//! engine's key off or on.
 
 use bevy::prelude::*;
 use kn_stress::machines::{digger, loader};
@@ -33,7 +34,8 @@ const HELP: &str = "arrows slew, stick  I K boom  J L bucket  Y H drive  B N tur
 const BLADE_HELP: &str =
     "Y H drive  B N turn  I K blade up, down  L blade on the laser  O kick its tripod or set it up";
 const BUCKET: [KeyCode; 2] = [KeyCode::KeyJ, KeyCode::KeyL];
-const LOADER_HELP: &str = "Y H drive  B N steer  I K arms up, down  J L bucket back, tipped";
+const LOADER_HELP: &str =
+    "Y H drive  B N steer  I K arms up, down  J L bucket back, tipped  Z parking brake  O engine off, on";
 
 /// Where the held keys put a lever.
 fn over(keys: &ButtonInput<KeyCode>, [plus, minus]: [KeyCode; 2]) -> f64 {
@@ -81,9 +83,19 @@ pub(crate) fn pull(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>) {
             }
         }
         Lab { hold: Some(Hold::Cabs(Cabs::Loaders(cabs))), .. } => {
-            if let Some(held) = grip(&keys, cabs.taken(0), TRACKS.into_iter().chain([BLADE, BUCKET])) {
+            if let Some(held) =
+                grip(&keys, cabs.taken(0), TRACKS.into_iter().chain([BLADE, BUCKET, [PEDAL, KeyCode::KeyO]]))
+            {
                 let [drive, turn] = TRACKS.map(|k| over(&keys, k));
-                let hands = loader::Grip { drive, turn, arms: over(&keys, BLADE), bucket: over(&keys, BUCKET) };
+                let before = cabs.grip(0).unwrap_or_default();
+                let hands = loader::Grip {
+                    drive,
+                    turn,
+                    arms: over(&keys, BLADE),
+                    bucket: over(&keys, BUCKET),
+                    parks: before.parks != keys.just_pressed(PEDAL),
+                    off: before.off != keys.just_pressed(KeyCode::KeyO),
+                };
                 cabs.take(0, held.then_some(hands));
             }
         }
@@ -172,12 +184,15 @@ fn joint(passes: &[f64]) -> String {
     format!("; its centre joint weeps {ground:.1} L/min on the ground and passes {within:.1} between its lines")
 }
 
-/// A loader's instruments: its engine, its pump and what the steering takes of it first, its load, and what stands on its axles.
+/// A loader's instruments: its engine, its pump and what the steering takes of it first, its load, what stands on its axles, and its brakes.
 fn board(r: &loader::Reading) -> String {
     let [a, b, c, d] = r.tyres.map(|t| t / 1e3);
+    let brakes = r.brakes;
+    let held = if brakes.parks > 100.0 { "the parking brake on" } else { "the parking brake off" };
+    let low = if brakes.warns { "; LOW BRAKE PRESSURE" } else { "" };
     format!(
         "engine {:.0} rpm, {:+.1} km/h; pump {:.0} bar {:.0} L/min, the steering {:.0} L/min of it; folded {:+.0} deg; {:.1} t in the bucket, its pin \
-         {:.1} m up; rear axle {:.0} kN, front {:.0} kN\n",
+         {:.1} m up; rear axle {:.0} kN, front {:.0} kN\nbrakes: {:.0} and {:.0} bar stored{}, {:.0} bar on the discs, {held}{low}\n",
         r.rpm,
         r.speed * 3.6,
         r.bar,
@@ -187,7 +202,11 @@ fn board(r: &loader::Reading) -> String {
         r.load / 1e3,
         r.height,
         a + b,
-        c + d
+        c + d,
+        brakes.stored[0],
+        brakes.stored[1],
+        if brakes.charging { ", charging" } else { "" },
+        brakes.pressed[0]
     )
 }
 

@@ -16,6 +16,7 @@ use crate::{
     Orifice, PilotCheck, PriorityValve, Pump, Reducer, Relief, SectionalValve, SpoolCaps, Unloader, Volume,
 };
 
+mod discs;
 mod ends;
 mod steering;
 

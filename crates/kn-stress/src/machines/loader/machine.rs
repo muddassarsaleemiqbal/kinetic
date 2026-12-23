@@ -11,6 +11,7 @@ use kn_terrain_tool::heap_volume;
 use kn_terrain_world::{GRAVITY, World as Ground};
 use kn_units::{CubicMeters, Meters, NewtonMeters, Pascals, Radians, SquareMeters};
 
+use super::brakes::{BrakeGauge, Brakes, BrakesKept};
 use super::build::{self, BUCKET, BUCKET_MASS, FOLD, Frame, PRESSURE};
 use super::geometry::ARM_RANGE;
 use super::oil::Oil;
@@ -64,6 +65,10 @@ pub struct Hands {
     pub ride: bool,
     /// The locks.
     pub locked: bool,
+    /// Whether the parking brake is on, and whether the engine's key is off.
+    pub parks: bool,
+    /// The key.
+    pub off: bool,
 }
 
 /// What it is doing.
@@ -99,6 +104,8 @@ pub struct Reading {
     pub rams: [f64; 2],
     /// How far its crank and its shafts to the axles have turned, rad, and how fast, rad/s.
     pub turns: [(f64, f64); 2],
+    /// Its brakes.
+    pub brakes: BrakeGauge,
     /// Network steps that failed or did not converge.
     pub unsolved: u32,
 }
@@ -118,11 +125,15 @@ struct Kept {
     asked: f64,
 }
 
+/// A save's parts: its own, its oil's, its brakes' and its powertrain's.
+type Saved = (Kept, (Vec<u8>, Vec<u8>, Vec<u8>), (BrakesKept, Vec<u8>, Vec<u8>), Vec<u8>);
+
 /// A wheel loader.
 pub struct Loader {
     /// Its bodies and joints.
     pub frame: Frame,
     oil: Oil,
+    brakes: Brakes,
     power: Powertrain,
     kept: Kept,
 }
@@ -144,6 +155,7 @@ impl Loader {
         let gears = Gears { motor: Motor::Middle, gear: (0, 0), finals: [FINAL; 2], radii: [r; 2], locked: false };
         let power = Powertrain::new(world, (b.rear, id), frame.hubs, gears, 0.0)?;
         let oil = Oil::new(&frame, power.shaft()?)?;
+        let brakes = Brakes::new(world, power.shaft()?, power.drives()?)?;
         let lip = DVec3::new(0.5 * BUCKET.x, -0.5 * BUCKET.y, 0.0);
         let ends = [lip - DVec3::Z * (0.5 * BUCKET.z), lip + DVec3::Z * (0.5 * BUCKET.z)];
         let floor = (DVec3::Y * (-0.5 * BUCKET.y), Meters::new(BUCKET.x), Meters::new(BUCKET.z));
@@ -162,7 +174,7 @@ impl Loader {
         let turn = [RowSide::Joint { joint: frame.helm, j: DVec3::X }];
         let helm = world.add_external_row(&turn, ExternalKind::Bounded { cap: HAND, slope: 0.0, rate: 0.0 }).ok()?;
         let kept = Kept { tyres, bucket, floor, crane, lowered: 0, helm, hands: Hands::default(), asked: 0.0 };
-        Some(Self { frame, oil, power, kept })
+        Some(Self { frame, oil, brakes, power, kept })
     }
 
     /// Its bucket.
@@ -211,7 +223,7 @@ impl Loader {
         for (load, t) in tyres.iter_mut().zip(&self.kept.tyres) {
             *load = t.tyre().load().value();
         }
-        let c = &self.oil.coupled;
+        let (c, b) = (&self.oil.coupled, &self.brakes.coupled);
         Reading {
             rpm: self.power.read(world).engine * 30.0 / core::f64::consts::PI,
             speed: v.dot(front.rotation * DVec3::X),
@@ -228,7 +240,8 @@ impl Loader {
             under: self.oil.hung().0 / 1e5,
             rams: self.oil.forces(),
             turns: self.power.turns(world),
-            unsolved: c.failures + c.unconverged,
+            brakes: self.brakes.read(),
+            unsolved: c.failures + c.unconverged + b.failures + b.unconverged,
         }
     }
 
@@ -280,8 +293,12 @@ impl Loader {
         };
         let load = self.kept.bucket.load().soil().mass().value();
         let mass = MASS + load;
-        for t in &mut self.kept.tyres {
-            t.tyre_mut().set_brake(NewtonMeters::new(0.25 * mass * brakes * 0.8));
+        self.power.key(!hands.off);
+        if let Some(output) = self.power.drives() {
+            let [front, rear] = self.brakes.before(world, output, (mass * brakes * 0.8, hands.parks), h);
+            for (t, torque) in self.kept.tyres.iter_mut().zip([rear, rear, front, front]) {
+                t.tyre_mut().set_brake(NewtonMeters::new(torque));
+            }
         }
         self.power.before(world, want.filter(|_| !changing).map(f64::abs), along, h);
     }
@@ -296,19 +313,22 @@ impl Loader {
             lift = 0.0;
         }
         self.oil.levers([lift, tilt], hands.ride);
-        let c = &mut self.oil.coupled;
-        c.prepare(world);
-        c.sense(world);
-        let mut lines = Vec::new();
-        if c.solve(h) {
-            c.drive(&mut lines);
-            c.couple(world, &mut lines);
+        let (crank, mut pumps) = (self.power.shaft(), (0.0, 0.0));
+        for c in [&mut self.oil.coupled, &mut self.brakes.coupled] {
+            c.prepare(world);
+            c.sense(world);
+            let mut lines = Vec::new();
+            if c.solve(h) {
+                c.drive(&mut lines);
+                c.couple(world, &mut lines);
+            }
+            for l in lines.iter().filter(|l| Some(l.joint) == crank) {
+                pumps = (pumps.0 + l.effort, pumps.1 + l.damping);
+            }
+            lines.retain(|l| Some(l.joint) != crank);
+            apply(world, &lines);
         }
-        let crank = self.power.shaft();
-        let pumps = lines.iter().find(|l| Some(l.joint) == crank).map_or((0.0, 0.0), |l| (l.effort, l.damping));
         self.power.pumping(pumps.0, pumps.1);
-        lines.retain(|l| Some(l.joint) != crank);
-        apply(world, &lines);
     }
 
     /// Phase 1: its driver's hands and feet, its oil, its engine, and its tyres' and its bucket's rows from the ground.
@@ -331,8 +351,10 @@ impl Loader {
     /// Phase 3: its ruts, its cuts and what runs out of its bucket.
     pub fn commits(&mut self, world: &mut World, ground: &Ground, out: &mut Vec<Commit>) {
         let h = world.settings().step.value();
-        self.oil.coupled.settle(world, h);
-        self.oil.coupled.commit();
+        for c in [&mut self.oil.coupled, &mut self.brakes.coupled] {
+            c.settle(world, h);
+            c.commit();
+        }
         self.oil.heat(h);
         self.power.after(world);
         for t in &mut self.kept.tyres {
@@ -354,7 +376,13 @@ impl Loader {
         let net = c.net.save().map_err(|e| format!("saving a loader's network: {e}"))?;
         let groups = c.save_groups().map_err(|e| format!("saving a loader's port groups: {e}"))?;
         let oil = self.oil.warm.oil.save().map_err(|e| format!("saving a loader's oil: {e}"))?;
-        part::write(&(&self.kept, net, groups, oil, self.power.save()?), "a loader")
+        let b = &self.brakes.coupled;
+        let pressed = b.net.save().map_err(|e| format!("saving a loader's brakes: {e}"))?;
+        let on = b.save_groups().map_err(|e| format!("saving their port groups: {e}"))?;
+        part::write(
+            &(&self.kept, (net, groups, oil), (self.brakes.kept(), pressed, on), self.power.save()?),
+            "a loader",
+        )
     }
 
     /// Reads [`Self::save`]'s bytes back into a loader built the same way.
@@ -363,8 +391,11 @@ impl Loader {
     ///
     /// Bytes that are not such a save.
     pub fn load(&mut self, bytes: &[u8]) -> Result<(), String> {
-        let (kept, net, groups, oil, power): (Kept, Vec<u8>, Vec<u8>, Vec<u8>, Vec<u8>) =
-            part::read(bytes, "a loader")?;
+        let (kept, (net, groups, oil), (feet, pressed, on), power): Saved = part::read(bytes, "a loader")?;
+        let b = &mut self.brakes.coupled;
+        b.net.load(&pressed).map_err(|e| format!("reading a loader's brakes: {e}"))?;
+        b.load_groups(&on).map_err(|e| format!("reading their port groups: {e}"))?;
+        self.brakes.take_up(feet);
         self.power.load(&power)?;
         let c = &mut self.oil.coupled;
         c.net.load(&net).map_err(|e| format!("reading a loader's network: {e}"))?;

@@ -252,3 +252,65 @@ fn its_driver_loads_round_after_round() {
         .fold(0.0, f64::max);
     assert!(done && most > 5_000.0 && heap > 0.6, "{most} kg, a heap of {heap} m");
 }
+
+/// Its brakes with the engine dead. The gauges fall as the gas's law has it: each press takes both pistons of an axle through their clearance and
+/// squeezes the pack, 24 cm³ and 1.8 cm³ at the 42 bar that he asks, out of half a litre of gas at 55 bar. ISO 3450's five full
+/// stops leave more than its secondary brake asks for, and when the oil is gone the parking brake's springs hold a pull of 1.92 N a kilogram,
+/// the standard's own stand-in for a 20 % slope.
+#[test]
+fn it_stops_with_its_engine_dead() {
+    let mut y = Yard::new(-0.6);
+    let stands = Hands::default();
+    let r = y.run(Hands { revs: 0.6, ..stands }, 5.0);
+    let [low, high] = [r.brakes.stored[0].min(r.brakes.stored[1]), r.brakes.stored[0].max(r.brakes.stored[1])];
+    println!("charged to {low:.0} and {high:.0} bar at {:.0} rpm", r.rpm);
+    assert!(low > 112.0 && high < 152.0 && !r.brakes.warns && r.brakes.parks < 1.0, "{:?}", r.brakes);
+    // Its key off, and it stands on nothing but what is stored.
+    let dead = Hands { speed: Some(0.0), off: true, ..stands };
+    let r = y.run(dead, 3.0);
+    assert!(r.rpm < 5.0 && r.brakes.parks < 1.0, "{} rpm", r.rpm);
+    let gas = |bar: f64| 0.5e-3 * (1.0 - 56.013 / (bar + 1.013));
+    let mut held = r.brakes.stored.map(gas);
+    for k in 1..=5 {
+        let on = y.run(Hands { speed: None, ..dead }, 0.4);
+        let off = y.run(dead, 0.4);
+        println!(
+            "{k}: {:.1} bar on, {:.1} left, torque {:.0} N m",
+            on.brakes.pressed[0], off.brakes.stored[0], on.brakes.torque[0]
+        );
+        for (held, bar) in held.iter_mut().zip(off.brakes.stored) {
+            let now = gas(bar);
+            let taken = 1e6 * (*held - now);
+            assert!((20.0..32.0).contains(&taken), "press {k} took {taken} cm³");
+            *held = now;
+        }
+    }
+    let r = y.loader.read(&y.world);
+    assert!(!r.brakes.warns || r.brakes.stored[0] > 65.0, "{:?}", r.brakes);
+    // He presses on until it is gone: the springs come on by themselves.
+    let mut presses = 5;
+    while y.loader.read(&y.world).brakes.parks < 3_000.0 && presses < 40 {
+        y.run(Hands { speed: None, ..dead }, 0.3);
+        y.run(dead, 0.3);
+        let b = y.loader.read(&y.world).brakes;
+        println!("{presses}: {:.1?} bar stored, parks {:.0}", b.stored, b.parks);
+        presses += 1;
+    }
+    println!("parked after {presses} presses");
+    assert!((8..20).contains(&presses), "{presses}");
+    let from = y.world.pose(y.loader.frame.bodies.rear).unwrap().position;
+    let pulled = |y: &mut Yard, seconds: f64| {
+        let mut left = seconds;
+        while left > 0.5 * H {
+            left -= H;
+            let rear = y.loader.frame.bodies.rear;
+            let at = y.world.pose(rear).unwrap().position;
+            y.world.apply_force(rear, DVec3::X * 1.92 * MASS, at);
+            y.run(dead, H);
+        }
+        y.world.pose(y.loader.frame.bodies.rear).unwrap().position.x - from.x
+    };
+    let went = pulled(&mut y, 3.0);
+    println!("pulled as by a 20 % slope it goes {:.0} mm", 1e3 * went);
+    assert!(went.abs() < 0.05, "{went} m");
+}

@@ -42,6 +42,11 @@ const TRIMS: f64 = 0.2;
 /// How long the box's controller takes to know the torque it is given, s (as `field`'s).
 const KNOWN: f64 = 0.1;
 
+/// A 24 V starter as the crank has it, geared down to it: its stall torque, N·m, and the speed it turns at with no load, rad/s (some 6 kW at
+/// its best); and the share of the idle speed from which the engine runs by itself.
+const STARTER: (f64, f64) = (900.0, 27.0);
+const CAUGHT: f64 = 0.75;
+
 /// Which engine turns it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Motor {
@@ -178,6 +183,11 @@ pub struct Powertrain {
     /// What the pumps on its crank take from it: a torque along its turning and its fall with speed, N·m and N·m·s.
     #[serde(default)]
     pumps: (f64, f64),
+    /// Whether its fuel is shut off, and whether its starter turns it ([`Self::key`]).
+    #[serde(default)]
+    off: bool,
+    #[serde(default)]
+    starting: bool,
     /// The least speed asked of its engine, rad/s ([`Self::rev`]).
     revs: f64,
     chassis: BodyId,
@@ -262,6 +272,8 @@ impl Powertrain {
             known,
             trim,
             pumps: (0.0, 0.0),
+            off: false,
+            starting: false,
             revs: 0.0,
             chassis,
             room: None,
@@ -293,8 +305,27 @@ impl Powertrain {
     fn burn(&mut self, world: &World, (theta, omega): (f64, f64), h: f64) -> Outputs {
         match &mut self.room {
             Some(room) => room.step(world, &mut self.engine, (theta, omega), h),
-            None => self.engine.step(&Inputs::warm(theta, omega, h, 1.0)),
+            None => {
+                let i = Inputs { fuel_on: !self.off, ..Inputs::warm(theta, omega, h, 1.0) };
+                self.engine.step(&i)
+            }
         }
+    }
+
+    /// Shuts its fuel off, or turns the key again: its starter then turns it until it runs by itself. An engine on circuits of its own
+    /// ([`Self::plumbed`]) has its own ways of stopping, and only its starter is this one's.
+    pub const fn key(&mut self, on: bool) {
+        if on && self.off {
+            self.starting = true;
+        }
+        self.off = !on;
+    }
+
+    /// What its starter gives its crank at `omega`: a torque and its fall with speed, N·m and N·m·s.
+    fn starter(&mut self, omega: f64) -> (f64, f64) {
+        self.starting &= !self.off && omega < CAUGHT * IDLE;
+        let (stall, free) = STARTER;
+        if self.starting && omega < free { (stall, stall / free) } else { (0.0, 0.0) }
     }
 
     /// A shaft's angle and rate about its hinge.
@@ -333,7 +364,8 @@ impl Powertrain {
         if torque.is_finite() {
             self.known += (torque - self.known) * h / KNOWN;
         }
-        self.line.apply(self.crank, out.torque + self.pumps.0, out.damping + self.pumps.1);
+        let starter = self.starter(omega);
+        self.line.apply(self.crank, out.torque + self.pumps.0 + starter.0, out.damping + self.pumps.1 + starter.1);
         if let Some(b) = self.line.get_mut(self.gearbox) {
             b.set_input_torque(NewtonMeters::new(self.known));
         }
@@ -346,6 +378,12 @@ impl Powertrain {
     #[must_use]
     pub fn shaft(&self) -> Option<JointId> {
         self.joints.get(self.crank.index()).copied()
+    }
+
+    /// The gearbox's output's hinge, for a brake on it.
+    #[must_use]
+    pub fn drives(&self) -> Option<JointId> {
+        self.joints.get(self.output.index()).copied()
     }
 
     /// What the pumps on its crank put on it from the next step on: `effort − damping ω`, N·m.

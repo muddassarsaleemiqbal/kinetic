@@ -41,6 +41,10 @@ pub struct Grip {
     pub arms: f64,
     /// The bucket rolled back (+) or tipped.
     pub bucket: f64,
+    /// Whether he has the parking brake on, and the engine's key off.
+    pub parks: bool,
+    /// The key.
+    pub off: bool,
 }
 
 impl Grip {
@@ -58,6 +62,8 @@ impl Grip {
             group: if digs { 0 } else { 3 },
             ride: self.arms.abs() < 0.05 && !digs && r.speed.abs() > RIDES,
             locked: digs,
+            parks: self.parks,
+            off: self.off,
         }
     }
 }
@@ -94,10 +100,16 @@ impl Cabs {
         }
     }
 
+    /// What a person who has loader `k` does with it.
+    #[must_use]
+    pub fn grip(&self, k: usize) -> Option<Grip> {
+        self.0.get(k).and_then(|g| *g.grip.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+
     /// Whether a person has loader `k`.
     #[must_use]
     pub fn taken(&self, k: usize) -> bool {
-        self.0.get(k).is_some_and(|g| g.grip.lock().unwrap_or_else(PoisonError::into_inner).is_some())
+        self.grip(k).is_some()
     }
 
     /// Each loader's bodies and those of the shafts inside it, for a drawing.

@@ -108,6 +108,12 @@ fn rear(out: &mut Works, f: &Frame, [crank, output]: [Spin; 2]) {
     out.put(Shape::cuboid(DVec3::new(0.02, 0.5, 0.5)), VEIL, along(0.38, height));
     out.put(Shape::cuboid(DVec3::new(0.02, 0.5, 0.5)), VEIL, along(0.82, height));
     out.shaft((0.4, 0.08), STEEL, &along(0.60, height - 0.20), output);
+    // The parking brake's disc on the box's output, in its housing; and the brakes' two accumulators on the rail.
+    out.shaft((0.03, 0.17), STEEL, &along(0.32, height - 0.27), output);
+    f.block(out, [0.12, 0.12, 0.16], [0.32, height - 0.12, 0.0], IRON);
+    for x in [0.75, 1.0] {
+        out.put(Shape::Sphere { radius: Meters::new(0.075) }, IRON, f.at(DVec3::new(x, -0.40, 0.55), DQuat::IDENTITY));
+    }
     // Back under the engine to the rear axle, and ahead to the pin between the frames.
     out.shaft((0.62, 0.045), STEEL, &along(0.10, height - 0.27), output);
     out.shaft((1.25, 0.045), STEEL, &along(1.45, height - 0.27), output);

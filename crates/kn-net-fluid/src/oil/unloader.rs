@@ -17,10 +17,10 @@ use crate::Fluid;
 /// Its spool's whole stroke, s.
 const STROKE: f64 = 0.02;
 
-/// An unloading valve. Terminals: the pump, the tank, the watched line (which passes no flow).
+/// An unloading valve. Terminals: the pump, the tank, and the watched line, which passes no flow; or two of them.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Unloader {
-    terminals: [Node; 3],
+    terminals: Vec<Node>,
     opens: f64,
     shuts: f64,
     area: SquareMeters,
@@ -41,8 +41,16 @@ impl Unloader {
         area: SquareMeters,
         fluid: Fluid,
     ) -> Self {
-        let (terminals, opens, shuts) = ([pump, tank, watched], opens.value(), shuts.value());
+        let (terminals, opens, shuts) = (vec![pump, tank, watched], opens.value(), shuts.value());
         Self { terminals, opens, shuts, area, fluid, lets: false, stuck: false, open: 0.0, flow: 0.0 }
+    }
+
+    /// The same watching `other` too, through an inverse shuttle: it goes by whichever is lower, as a charging valve does with the two
+    /// accumulators of a brake.
+    #[must_use]
+    pub fn and(mut self, other: Node) -> Self {
+        self.terminals.push(other);
+        self
     }
 
     /// Sticks it where a spring left it, shut, or frees it.
@@ -74,12 +82,12 @@ impl Element<f64> for Unloader {
 
     fn eval(&self, _: &Ctx, v: &[f64], flows: &mut [f64], jac: &mut [f64]) {
         let (q, g, _) = land(self.area.value(), self.open, at(v, 0), at(v, 1), &self.fluid);
-        between(flows, jac, 3, (0, 1), q, g);
+        between(flows, jac, self.terminals.len(), (0, 1), q, g);
     }
 
     fn commit(&mut self, ctx: &Ctx, v: &[f64]) {
         self.flow = land(self.area.value(), self.open, at(v, 0), at(v, 1), &self.fluid).0;
-        let watched = drop(v, 2, 1);
+        let watched = (2..self.terminals.len()).map(|k| drop(v, k, 1)).fold(f64::INFINITY, f64::min);
         let reached = if self.lets { watched > self.shuts } else { watched >= self.opens };
         self.lets = reached && !self.stuck;
         self.open = travel(self.open, if self.lets { 1.0 } else { 0.0 }, ctx.dt.value(), STROKE);

@@ -30269,6 +30269,7 @@ lip. Asked at the pressure on the flat, where such a rut gives nothing, every ru
 stood it put cells metres below the tyre. The wheels fell in after them.
 
 **Decision.** No cell is pressed below the wheel's own circle over it, `h − √(r² − x²)`, let down at the shoulder where the wheel leans.
+Beside a packed lip that the wheel climbs (§1057) its own ground pressure bounds the rut instead: held to its round there, the ground stood up beside the lip and the wheel came down on it with three times its load.
 
 **Test.** `a_wheel_presses_no_cell_lower_than_its_round`.
 
@@ -30282,7 +30283,7 @@ bucket of 3 m³ heaped (ISO 7546's slope of one in two); one load-sensing pump o
 
 **Effect.** It tips at 12.2 t straight and 10.6 t folded, by hand 12.6 and 10.7 from its bodies' moments; the catalogue has about 11 t at full turn (ISO 14397-1). It turns on a radius of 4.26 m at its front axle's middle.
 
-**Left.** Its axles' brakes are a torque on its wheels and not the discs in oil of the catalogue; its cooling fan turns with the crank; its cab has no springs.
+**Left.** Its cooling fan turns with the crank; its cab has no springs. (Its brakes: §1058.)
 
 **Tests.** `it_tips_at_its_moments`, `it_turns_on_its_circle`, `a_person_lifts_its_arms`, `the_bucket_stays_level_all_the_way_up`.
 
@@ -30311,3 +30312,19 @@ back, and into the pile again.
 
 **Decision.** A stockpile of gravel 3 m high on a rolled yard. Its driver loads until a person takes it: Y and H drive, B and N turn the steering wheel, I and K lift and lower the arms, J and L roll the bucket back and tip it, G gives it back. It is drawn open: the
 crank, the rods and the pistons, the fan, the flywheel, the pump, the shafts to both axles, the steering wheel, the rams and the lugs on the tyres all stand where the solver has them (`PLAN.md` §14.2).
+
+## 1058. Brakes that work on stored oil, and a parking brake that springs put on (`kn_net::fluid::{DiscPiston, Shuttle}`, `machines/loader/brakes`) (2026-12-23)
+
+**Decision.** The loader's brakes are its catalogue's, in a network of their own on the crank. A gear pump fills two accumulators of half a litre through a charging valve, 115 to 145 bar, that goes by the lower of the two. Under the pedal a pressure
+reducer for each axle presses its discs in oil from its own accumulator. Springs hold a disc on the gearbox's output; oil from whichever accumulator has more, through a shuttle valve, takes it off.
+- **A disc brake's piston** (`DiscPiston`) swallows its clearance before it presses anything, 24 cm³ an axle here, and more as the discs wear. So it is the pistons, not the pressure, that say how many stops the accumulators hold.
+- **Figures.** Caterpillar's 966G and 972G charge to 14,500 ± 345 kPa, warn at 9,000 and want more than five stops with the engine off (their testing and adjusting manual). ISO 3450:1996 asks for the secondary brake's stop after five full
+applications (7.3) and for a parking brake that holds the machine on 20 % (7.5). The discs' sizes and clearances are estimates of the class.
+- **The engine's key** (`Powertrain::key`) shuts its fuel off, and turned on again has a 6 kW starter turn it.
+
+**Effect.** With the engine dead it has some fifteen stops: five leave 85 of 145 bar, as the gas's law has it. Then the pressure falls away at once and the springs park it, which hold a pull as on a 20 % slope within 10 mm.
+In the terrain lab's bench 15 `Z` puts the parking brake on or off and `O` turns the engine off or on.
+
+**Left.** The discs' heat and the axles' oil; a burst brake line to press; the secondary brake pedal's own valve.
+
+**Tests.** `it_stops_with_its_engine_dead`; `kn-net-fluid`'s `tests/oil/discs.rs`.
