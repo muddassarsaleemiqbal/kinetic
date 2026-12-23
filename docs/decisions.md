@@ -27892,3 +27892,75 @@ the other body, by a tenth of a millimetre, than the straight line between the c
 
 AW3's helicopters took their ground effect from a sea at height nought while the boats beside them rode a sea of 5.3 m. Each now reads the sea's own surface under its disc, the mean of its middle and four points two thirds of the way out, since the
 cushion goes with the water under all of it and not with a ripple.
+
+## 915. A nosewheel that shimmies, and its damper (`docs/catalogue/aero.md`, landing gear; `tyres.md` §2.4) (2026-12-23)
+
+**Context.** The catalogue asks for a nose gear that shimmies. The full tyre already did: on a free castor, a 205/55R16 with a trail under its relaxation length swings by itself at 58 rad/s where the cubic of Pacejka's ch. 8 has 61, a
+damper of Routh's rule stops it, and nothing in the code says "shimmy" (`kn-couple-traction` `tyre_rows/tests/shimmy.rs`). The aeroplanes' wheels have no body to swing, and their nosewheel stood wherever the pilot asked at once.
+
+**Decision.** `kn_tyre::castor` is the same castor as two equations, the tyre's lag and the leg's turning, stepped in half milliseconds inside the 240 Hz step (at the step itself the integrator's own error is as large as the growth).
+A tenth more damper than Routh's rule asks stops it and a tenth less does not, and so for the trail against the relaxation length. AW5's nosewheels hang on one, steered through a spring as a pedal's rods do, with a damper of 25 N·m·s/rad.
+The aeroplane takes the side force at the leg and the moment of the damper, spring and stop. Air-water bench 2's ninth station lands one, and `Enter` wears its damper out.
+
+**Rejected.** A body and a hinge for every nosewheel: another tree link per aircraft for a thing of 5 kg, when the two-equation castor answers the same rule.
+
+**Left.** The leg does not bend sideways, so the shimmy of a soft leg with a long trail (the other root of Pacejka's ch. 8) is not there. The relaxation length is read from Smiley and Horne's charts by eye, not worked out from size and pressure.
+
+## 916. A propeller that strikes the ground jolts its crank (`docs/catalogue/aero.md`, piston engine and propeller) (2026-12-23)
+
+**Decision.** AW5's propellers sweep for what is in their way below 10 m, as the light helicopter's blades do (`RotorMount::strike`), and lose a length of blade to each blow of more than 4 kJ, this project's figure. Each blow takes its
+angular impulse off the propeller at once while the crank behind runs on, so the crank's nose is twisted to `δ √(k I)`, `I` the two in series (`kn_couple_air_water::CrankNose`, tested against two flywheels stepped by hand); past `π d³ τ / 16` it parts and
+the engine drives nothing. The third way to land on bench 2's ninth station has the nose leg fold as the nose comes down.
+
+**Left.** An aluminium blade curls back rather than parting, and a crank jolted short of parting is cracked and should be found so later: neither is kept.
+
+## 917. Oleo legs, and legs that a hard landing bends (`docs/catalogue/aero.md`, landing gear) (2026-12-23)
+
+**Decision.** The gas-over-oil strut that stands under a crane's axles (`kn_suspension::gas::Strut`) is an oleo as it is; `settles` puts it in series with a tyre, solving how far in it stands each step, so a leg with some
+1 kN of gas behind it takes up its load through the tyre and not at a stroke. AW5's nosewheels stand on one. Their main legs are spring steel, and past what the steel bears (17 kN, a little over what the 3.05 m/s of CS 23.473 puts on them) they
+give: the leg's spring and damping are in series with a plastic hinge, so a hard landing leaves them bent and the wing low. Air-water bench 2's ninth station drops the aeroplane on at 6 m/s as its fourth landing.
+
+**Rejected.** Yielding on the spring's own load alone: a leg landed on at 6 m/s then stood on its damper with 27 kN and never bent.
+
+**Left.** A leg bends shorter and does not splay, and never breaks off.
+
+## 918. Blades that lag, and a helicopter that shakes itself apart on the ground (`air-water-aero.md` §4.4; `docs/catalogue/aero.md`, rotor hub) (2026-12-23)
+
+**Decision.** `kn_aero_rotor::lag` gives an articulated rotor's blades their drag hinges and dampers. Each is a rod swung in the hub's plane by the hub's own acceleration over the last step; what it puts on the hub beyond a blade straight out goes
+on the spinning leaf, which has the straight blades' mass already. A blade alone swings at `√(3e/2(R − e)) Ω`. A hub that sways at the rate the blades' middle goes round it at grows at 3.25 /s where the averaged equations give 3.59, and Deutsch's
+product of the two dampings parts what dies away from what grows within a fifth either side. AW3's helicopters have them, and air-water bench 2's tenth station runs one up on its oleo legs: with its lag dampers it passes through the resonance,
+and with them worn out it does not.
+
+**Rejected.** The blades' lag inside `State::step` with their flap: the two trade Coriolis moments, but ground resonance is the hub's plane alone, and the flap's step has been checked against its cases as it is.
+
+**Left.** Nothing breaks at the drag stops, nor the mast that 40 kN drags round. That Coriolis coupling, so a coning blade does not lag twice a turn. The hub's acceleration is a step old, which takes some 0.3 % of critical damping off the hub's sway.
+
+## 919. Blades out of track and balance (`docs/catalogue/aero.md`, rotor blade) (2026-12-23)
+
+**Decision.** A blade may be set apart from the others by its pitch (its link and tab) and a weight in its tip (`State::set_blade`). With more pitch it flies above them by `γ δ B⁴ / 8`, and a heavier tip pulls the hub round by `w R Ω²`; both are
+the rotor's own forces, so the cabin's shaking once a turn is what the airframe makes of them. Air-water bench 2's eleventh station hovers with one blade 0.7° and 150 g apart, and `Enter` sets it right. The bench's readouts give the cabin's
+shaking up and down and sideways on every station.
+
+**Left.** The catalogue's flutter of an unbalanced control surface: it needs a wing that bends, and the wings are rigid.
+
+## 1000. A boat that flies on hydrofoils (`docs/catalogue/aero.md`, wing, the marine variant) (2026-12-23)
+
+**Decision.** `kn_hydro::Foil` is a foil's section in water: a wing whose lift the surface over it halves at the least (Hough and Moran), that cavitates once its own suction passes what the water stands over its vapour, and that carries as Rayleigh's
+plate once its back is in vapour or in air. `kn_couple_air_water::Hydrofoil` cuts a V of them into strips on a body and takes what is in the water of each. So nothing holds a boat at its height: it rises until what is left in the water
+carries it, and a tonne on two Vs rides a quarter of a metre higher at 14 m/s than at 10. Air goes down from the tip strip by strip past 12° and comes back up under 4°. Air-water bench 3's eighth station puts the 3 t planing boat on two:
+the foils have all of it at 17 m/s for 2.1 kN, where its hull alone would plane with 4.8 kN (Savitsky), and at 30 m/s they cavitate.
+
+**Rejected.** `kn_aero_surface::Wing` with the water's density: its lifting line is right deep down, but its strips do not come out of the water, and its ground effect is the wrong way round for a free surface.
+
+**Left.** The forward foils' downwash and wake on the after ones, and a foil's own added mass. The angles that air goes down and comes back at are this project's.
+
+## 1001. An aeroplane on floats (`docs/catalogue/aero.md`, landing gear's float pair) (2026-12-23)
+
+**Decision.** AW5's light single stands on two floats in place of its wheels, each two hulls on struts: a forebody that planes on its own bottom (`HullBody::planing`) back to its step, 0.35 m behind the aeroplane's weight, and an afterbody that
+rises away behind it. Nothing says when it climbs onto its step or leaves the water. It rides over its own bow wave at 10 m/s with its nose highest, planes on the forebodies alone from 14 m/s, and flies off at 23 to 26 m/s within 310 m. Air-water
+bench 2's twelfth station flies it, and `Enter` brings it down onto the water and takes it off again. Its nose has to be held up as it touches: let go flat, its bows dig in at 28 m/s and it goes over.
+
+**Rejected.** One hull a float: Savitsky's bottom ends at one transom, and a float without a step stays down, because its nose cannot come up round its stern. Holtrop's resistance on the afterbodies: past the hump each lies in the hollow its
+forebody leaves, and a transom's drag of their own held the aeroplane at 5.6 m/s.
+
+**Left.** The afterbody's rubbing where the forebody's wake climbs back up to it, spray through the propeller, and the air drag of the floats.

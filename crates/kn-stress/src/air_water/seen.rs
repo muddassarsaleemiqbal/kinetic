@@ -98,7 +98,7 @@ fn tip(world: &World, mount: &RotorMount, b: u32) -> Option<DVec3> {
 pub(super) fn along(world: &World, mount: &RotorMount, b: u32, at: DVec3) -> Option<Pose> {
     let hub = world.pose(mount.carrier)?.compose(&mount.hub);
     let share = f64::from(b) / f64::from(mount.rotor.blade.count.max(1));
-    let psi = mount.state.azimuth.value() + TAU * share;
+    let psi = mount.state.azimuth.value() + TAU * share + mount.ahead(b);
     // Out along the blade, up by its flap about the axis −e_T.
     let turn = DQuat::from_rotation_z(psi) * DQuat::from_rotation_y(-mount.state.flap(&mount.rotor, b));
     Some(hub.compose(&Pose::new(turn * at, turn)))

@@ -211,6 +211,22 @@ fn propeller() -> Rotor {
     }
 }
 
+/// The wing, the tailplane and the fin as far back as their surfaces' hinges, as boxes (size, m, and place on the airframe), to draw.
+#[must_use]
+pub fn planes() -> [(DVec3, DVec3); 3] {
+    let fixed = |span: f64, chord: f64, ratio: f64, at: DVec3| {
+        let kept = chord * (1.0 - ratio);
+        (DVec3::new(kept, 0.1 * chord, span), DVec3::new(at.x + 0.25 * chord - 0.5 * kept, at.y, at.z))
+    };
+    let (height, chord, _, at) = FIN;
+    let (fin, place) = fixed(height, chord, RATIOS.1, at);
+    [
+        fixed(WING.0, WING.1, RATIOS.0, WING.3),
+        fixed(TAIL.0, TAIL.1, RATIOS.1, TAIL.3),
+        (DVec3::new(fin.x, fin.z, fin.y), place),
+    ]
+}
+
 impl Parts {
     /// An aircraft at `pose` moving at `velocity`, its propeller at speed, in collision group `group`.
     #[must_use]

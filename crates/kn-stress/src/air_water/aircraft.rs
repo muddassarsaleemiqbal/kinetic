@@ -3,33 +3,41 @@
 //! surface feels it and the airframe the rest of the wing's load); a constant-speed propeller whose governor turns
 //! the blades' pitch to hold the shaft's speed while the engine's torque follows the throttle; Wieselsberger's ground
 //! effect on the wing and tailplane; the ridge's wind, the propeller's slipstream over the tail and other aircraft's
-//! wakes on every strip; ice on the wings and the propeller in the icing cloud; its own wake shed behind it; and three sprung wheels to
-//! come down on. The air is the standard atmosphere's at its height ([`kn_atmo::isa`]), and its engine makes less of thinner air.
+//! wakes on every strip; ice on the wings and the propeller in the icing cloud; its own wake shed behind it; three sprung wheels to
+//! come down on, the nosewheel on an oleo and a castor's leg with its shimmy damper, the mains on steel legs that bend for good; and blades that strike what is in their way near the ground, and
+//! jolt the crank behind them. The air is the standard atmosphere's at its height ([`kn_atmo::isa`]), and its engine makes less of thinner air.
 
 use kn_aero_rotor::Controls;
 use kn_aero_surface::Icing;
 use kn_atmo::isa::SurfaceWeather;
 use kn_atmo::turbulence::scales;
 use kn_atmo::wake::{Over, Shedding, Trail, VortexSegment, tips};
-use kn_couple_air_water::{AeroBody, Governor, Hub, Jet, Medium, RotorMount};
+use kn_couple_air_water::{AeroBody, CrankNose, Governor, Hub, Jet, Medium, RotorMount};
 use kn_math::{DVec3, det};
-use kn_physics::{BodyId, Drive, JointId, JointMotion, Pose, World};
+use kn_physics::{BodyId, Drive, JointId, JointMotion, Material, Pose, World};
+use kn_suspension::gas::Strut as Leg;
+use kn_tyre::castor::Castor;
 use kn_units::{
-    Kelvin, KilogramsPerCubicMeter, Meters, MetersPerSecond, NewtonMeterSecondsPerRadian, NewtonMeters, Newtons,
-    PascalSeconds, Pascals, Radians, RadiansPerSecond, Seconds,
+    CubicMeters, Joules, Kelvin, KilogramMetersSquared, KilogramsPerCubicMeter, Meters, MetersPerSecond,
+    NewtonMeterSecondsPerRadian, NewtonMeters, NewtonMetersPerRadian, Newtons, PascalSeconds, Pascals, Radians,
+    RadiansPerSecond, Seconds, SquareMeters,
 };
 
-use super::airframe::{FUSELAGE, PROPELLER, Parts, WING};
+use super::airframe::{FUSELAGE, PROPELLER, Parts, WING, planes};
 use super::pilot::{Pilot, Reading, Sortie};
 use super::ridge::Ridge;
 use super::seen::{Seen, rotor};
 use super::wake::induced;
-use super::wheel::{Strut, Wheel};
+use super::wheel::{Oleo, Strut, Wheel};
 
 /// The servos' stiffness, N·m/rad, and damping, N·m·s/rad.
 const SERVO: (f64, f64) = (6_000.0, 110.0);
 /// The engine's most torque, N·m: 135 kW at the governed speed.
 const ENGINE: f64 = 540.0;
+/// With its throttle shut: what its friction and pumping hold back, N·m (2 bar of mean pressure over 5.9 litres, a four-stroke's `p V / 4π`),
+/// the speed it idles at and the one it stops under, rad/s; and how hard its idle jet catches it, N·m per rad/s.
+const SHUT: (f64, f64, f64) = (94.0, 70.0, 25.0);
+const CATCHES: f64 = 15.0;
 /// Which of its surfaces the elevator is.
 const ELEVATOR: usize = 3;
 /// The slowest its engine turns its oil pumps at, rad/s.
@@ -42,6 +50,49 @@ const SEA_LEVEL: f64 = 1.225;
 /// runway holds.
 const LEGS: [DVec3; 3] = [DVec3::new(1.9, -0.7, 0.0), DVec3::new(-0.4, -0.7, -1.3), DVec3::new(-0.4, -0.7, 1.3)];
 const RUNWAY: f64 = 0.8;
+/// The nosewheel's leg: a light single's, its tyre 5 cm behind it with a relaxation length of about twice its width (as R. F. Smiley and
+/// W. B. Horne chart for aircraft tyres, NACA TN 4110, 1958), a hydraulic shimmy damper of about twice what it asks for at touchdown, and
+/// the pedals' spring; estimates for a generic machine but the relaxation length.
+pub const NOSE: Castor = Castor {
+    trail: Meters::new(0.05),
+    relaxation: Meters::new(0.28),
+    inertia: KilogramMetersSquared::new(0.12),
+    damper: NewtonMeterSecondsPerRadian::new(25.0),
+    spring: NewtonMetersPerRadian::new(2_000.0),
+    stop: Radians::new(0.5),
+};
+/// The nosewheel's oleo: 64 mm of bore at 3.1 bar with nothing on it, 0.2 m of stroke, its orifice about 9 mm across (estimates about a
+/// light single's), over a tyre of 120 kN/m.
+const OLEO: Oleo = Oleo {
+    strut: Leg {
+        bore: Meters::new(0.064),
+        stroke: Meters::new(0.2),
+        precharge: Pascals::new(4.1e5),
+        gas: CubicMeters::new(8.5e-4),
+        orifice: SquareMeters::new(6.7e-5),
+        oil: CubicMeters::new(0.0),
+        locked: None,
+    },
+    tyre: 1.2e5,
+};
+/// Its crank's nose: 60 mm of steel 0.3 m long that shears at 800 MPa, between the propeller's two blades and the rest of its spinning
+/// parts.
+pub const CRANK: CrankNose = CrankNose {
+    diameter: Meters::new(0.06),
+    length: Meters::new(0.3),
+    rigidity: Pascals::new(8.0e10),
+    strength: Pascals::new(8.0e8),
+    propeller: KilogramMetersSquared::new(2.0),
+    crank: KilogramMetersSquared::new(PROPELLER.5 - 2.0),
+};
+/// The work that takes a length of propeller blade off, J, and the height its blades are watched under, m.
+const SHEARS: (f64, f64) = (4_000.0, 10.0);
+/// How thick its legs are drawn, m.
+const LEG: f64 = 0.06;
+/// How far under its mount a folded leg leaves its wheel, m.
+const FOLDED: f64 = 0.05;
+/// The speed a blow takes off the propeller under which it only scrapes, rad/s.
+const SCRAPES: f64 = 1.0;
 /// The speed its brakes let go under, m/s.
 const CREEP: f64 = 0.5;
 /// The icing cloud: its base and top, m, liquid water, kg/m³, droplets' median diameter, m, and temperature, K
@@ -103,6 +154,8 @@ pub struct Aircraft {
     wheels: [Wheel; 3],
     /// The load on its nosewheel and its mains at the last step, N.
     pub legs: [f64; 3],
+    /// The blows its propeller has struck, the most any twisted the crank, N·m, and whether that parted it.
+    pub struck: (u32, f64, bool),
 }
 
 impl Aircraft {
@@ -121,9 +174,13 @@ impl Aircraft {
             surfaces,
             links,
             hinge: [0.0; 5],
-            wheels: [0, 1, 2]
-                .map(|k: usize| Wheel::new(LEGS.get(k).copied().unwrap_or(DVec3::ZERO), k == 0, Strut::AIRCRAFT)),
+            wheels: [
+                Wheel::new(LEGS[0], true, Strut::AIRCRAFT).castored(NOSE).on_oleo(OLEO),
+                Wheel::new(LEGS[1], false, Strut::AIRCRAFT),
+                Wheel::new(LEGS[2], false, Strut::AIRCRAFT),
+            ],
             legs: [0.0; 3],
+            struck: (0, 0.0, false),
         };
         if matches!(pilot.sortie, Sortie::Icing { .. }) {
             for _ in 0..ICED {
@@ -139,11 +196,37 @@ impl Aircraft {
         self.aero.body
     }
 
-    /// Its propeller turning and its wheels.
+    /// Leaves its shimmy damper `left` of what it was.
+    pub fn wear_damper(&mut self, left: f64) {
+        if let Some(leg) = self.wheels[0].leg() {
+            leg.damper = NOSE.damper * left;
+        }
+    }
+
+    /// Folds its nose leg away from under it.
+    pub const fn fold_nose(&mut self) {
+        self.wheels[0].fold(FOLDED);
+    }
+
+    /// How far its main legs have been bent for good, m.
+    #[must_use]
+    pub const fn bent(&self) -> [f64; 2] {
+        [self.wheels[1].bent(), self.wheels[2].bent()]
+    }
+
+    /// How far its nosewheel is turned to port, rad.
+    #[must_use]
+    pub const fn nosewheel(&self) -> f64 {
+        self.wheels[0].turned()
+    }
+
+    /// Its propeller turning, its wing and its tail, and its wheels on their legs.
     pub fn show(&self, world: &World, out: &mut Seen) {
         out.sweeps.extend(rotor(world, &self.propeller));
         if let Some(pose) = world.pose(self.body()) {
             out.wheels.extend(self.wheels.iter().map(|w| w.seen(&pose)));
+            out.plates.extend(planes().map(|(size, at)| (size, pose.compose(&Pose::at(at)))));
+            out.plates.extend(self.wheels.iter().map(|w| w.hung(&pose, LEG)));
         }
     }
 
@@ -195,6 +278,7 @@ impl Aircraft {
         }
         let ahead = pose.rotation * DVec3::X;
         let jet = self.engine(world, &medium, commands.throttle, ahead);
+        self.strike(world, ridge);
         let field = |at: DVec3| induced(wakes, at, now);
         let jets: Vec<Jet> = jet.into_iter().collect();
         let _ = self.aero.load_with(world, &medium, &jets, &field);
@@ -244,11 +328,7 @@ impl Aircraft {
         let oil = if rate > PUMPS { Governor::PUMPED } else { Pascals::new(0.0) };
         let links = self.propeller.state.links();
         let pitch = self.governor.step(RadiansPerSecond::new(rate), &links, oil, world.settings().step);
-        let drive = Drive::Torque {
-            torque: NewtonMeters::new(ENGINE * breathed(medium.density) * det::clamp(throttle, 0.0, 1.0)),
-            damping: NewtonMeterSecondsPerRadian::new(0.0),
-        };
-        world.set_joint_drive(self.propeller.shaft, drive);
+        world.set_joint_drive(self.propeller.shaft, self.turns(rate, breathed(medium.density), throttle));
         let controls = Controls { collective: pitch, ..Controls::default() };
         let _ = self.propeller.load(world, medium, &controls, None);
         // Momentum theory's far slipstream, `√(V² + 2T/ρA) − V`, along the shaft behind the disc.
@@ -258,6 +338,48 @@ impl Aircraft {
         let area = core::f64::consts::PI * radius * radius;
         let gain = det::sqrt(flow * flow + 2.0 * thrust / (medium.density.value() * area)) - flow;
         Some(Jet { start: pose.transform_point(place), axis: -ahead, radius, gain })
+    }
+
+    /// What its engine puts on the propeller's shaft at `rate`, rad/s, in air that lets it make `breathes` of its sea-level torque: nothing once
+    /// the crank has parted, and only its friction once it has stopped.
+    fn turns(&self, rate: f64, breathes: f64, throttle: f64) -> Drive {
+        let (drags, idle, stops) = SHUT;
+        let throttle = det::clamp(throttle, 0.0, 1.0);
+        let (torque, damping) = if self.struck.2 {
+            (0.0, 0.0)
+        } else if rate < stops {
+            (0.0, drags / stops)
+        } else {
+            let fed = det::clamp(CATCHES * (idle - rate), 0.0, 2.0 * drags);
+            (ENGINE * breathes * throttle - drags * (1.0 - throttle) + fed, 0.0)
+        };
+        Drive::Torque { torque: NewtonMeters::new(torque), damping: NewtonMeterSecondsPerRadian::new(damping) }
+    }
+
+    /// Its propeller's blades swept over the coming step near the ground of `ridge`: what breaks off them flies loose, and each blow twists the
+    /// crank behind them.
+    fn strike(&mut self, world: &mut World, ridge: &Ridge) {
+        let (through, under) = SHEARS;
+        let Some(pose) = world.pose(self.body()) else { return };
+        let (hub, axis) = (pose.transform_point(PROPELLER.4), pose.rotation * DVec3::X);
+        if hub.y > ridge.ground(hub.x) + under {
+            return;
+        }
+        let ground = |at: DVec3| ridge.ground(at.x);
+        for blow in self.propeller.strike(world, Joules::new(through), Some(&ground), &[]) {
+            let lost = (blow.at - hub).cross(blow.impulse).dot(axis) / CRANK.propeller.value();
+            let twist = CRANK.jolted(RadiansPerSecond::new(lost)).value();
+            let (blows, most, parted) = self.struck;
+            // Blades that only scrape round on the ground are not counted.
+            self.struck = (
+                blows + u32::from(lost.abs() > SCRAPES),
+                det::max(most, twist),
+                parted || twist > CRANK.parts_at().value(),
+            );
+            if let Some(piece) = blow.thrown {
+                let _ = world.add_body(&piece.body(Material::ALUMINIUM));
+            }
+        }
     }
 
     /// The air's hinge moment on each surface at the last solve.

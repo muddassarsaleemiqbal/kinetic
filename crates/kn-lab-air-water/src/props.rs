@@ -43,6 +43,9 @@ pub(crate) fn lay(
         let colours = shades(&positions, ([0.36, 0.31, 0.24], [0.45, 0.45, 0.43]), (-1.2, 0.0));
         spawn_mesh(&mut commands, (&mut meshes, &mut materials), corner, (positions, indices, colours));
     }
+    if matches!(lab.rig, Rig::Airstrip(_)) {
+        spawn_mesh(&mut commands, (&mut meshes, &mut materials), DVec2::ZERO, fields());
+    }
     if let Rig::Helipad(rig) = &lab.rig
         && lab.rig.water(0.0, 0.0).is_none()
     {

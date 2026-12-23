@@ -9,10 +9,14 @@
 //!   sinking into its own wake (`Enter` flies out of it), cruising (`Enter` stops its engine), cruising until its nose
 //!   is pushed over and its blades knock its mast off (`Enter`), and short of a post its blades break on (`Enter`), its
 //!   blades drawn at their flap over the swashplate the pilot tilts; in an icing cloud (`Enter` the blades' heaters); and over a
-//!   barge in a swell (`Enter` lands on her deck, and lifts off again).
+//!   barge in a swell (`Enter` lands on her deck, and lifts off again); and over a dry field. Last, a light aeroplane that lands: its nose
+//!   gear sound, then (`Enter`) with its shimmy damper worn out, then with a nose leg that folds and puts its
+//!   propeller in the runway, then dropped on so hard that its legs bend; and a helicopter run
+//!   up on its legs, its blades' lag dampers sound and (`Enter`) worn out; and one hovering with a blade out of track and too heavy (`Enter` sets it right); and a light aeroplane on floats, off the water (`Enter` down onto it, and off again).
 //! - **Bench 3, the towing tank** (`3`): a barge's tilt test (`Enter` moves the weight), a hull on the tow line
-//!   (`Enter` the next speed), a planing boat (`Enter` head waves) and a boat rocked by another's wake (`Enter` again), and a beach the sea breaks on with crates adrift in
-//!   its surf (`Enter` drops the tide and brings it back).
+//!   (`Enter` the next speed), a planing boat (`Enter` head waves) a boat rocked by another's wake (`Enter` again), and a beach the sea breaks on with crates adrift in
+//!   its surf (`Enter` drops the tide and brings it back), a boat the tide leaves on the sand (`Enter` turns the tide), one hauled out on a
+//!   slip (`Enter` lets her down, hauls her out) and the planing boat on hydrofoils (`Enter` the carriage's next speed).
 //! - **Bench 4, propulsion and damage** (`4`): a screw and the rudder in its wash (`Enter` clean, cavitating, drawing
 //!   air, in still water, stopping a ship, held still), a boat on a waterjet (`Enter` its bucket), and two barges holed alike.
 //! - **Bench 5, the ford** (`5`): a 4×4 with its stock intake and one with a snorkel, driven into a river; and (`Tab`) three over a frozen

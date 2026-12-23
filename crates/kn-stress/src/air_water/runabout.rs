@@ -2,10 +2,11 @@
 //! rise and trim, on the planing lift its own hull has at the moment ([`HullBody::planing`]: Savitsky's lift, Martin's
 //! unsteady strips, the added inertia it carries), over calm water or head waves; every bottom panel that strikes the
 //! water is read for Wagner's slam pressure ([`kn_hydro::Slamming`]). On calm water the boat settles where Savitsky's
-//! equilibrium ([`kn_hydro::planing::equilibrium`]) puts it, which the test holds.
+//! equilibrium ([`kn_hydro::planing::equilibrium`]) puts it, which the test holds. The same boat on a pair of surface-piercing foils
+//! ([`Runabout::on_foils`], `kn_couple_air_water::Hydrofoil`) climbs out of the water on them as the carriage draws it faster.
 
-use kn_couple_air_water::{HullBody, Swell};
-use kn_hydro::{Equilibrium, Planing, Slamming};
+use kn_couple_air_water::{Flown, HullBody, Hydrofoil, Swell};
+use kn_hydro::{Equilibrium, Foil, Planing, Slamming};
 use kn_math::{DQuat, DVec3, det};
 use kn_physics::{BodyDesc, MassProperties, Material, Pose, Shape, World};
 use kn_units::{
@@ -29,6 +30,17 @@ const RUN: (f64, f64) = (15.0, 5.0);
 /// The head waves' height, m, and length, m.
 const WAVES: (f64, f64) = (0.4, 30.0);
 
+/// Its foils: each V's middle and its port tip from the centre of mass, m, its chord, m, and its incidence, rad; and their thickness over their
+/// chord. Forward they carry two thirds of it.
+const FOILS: [(DVec3, DVec3, f64, f64); 2] = [
+    (DVec3::new(1.4, -1.7, 0.0), DVec3::new(1.4, -0.45, 1.75), 0.32, 0.07),
+    (DVec3::new(-2.8, -1.7, 0.0), DVec3::new(-2.8, -0.45, 1.75), 0.20, 0.055),
+];
+const THICK: f64 = 0.08;
+/// The speeds the carriage draws it on them at, m/s, and how fast it changes between them, m/s².
+const SPEEDS: [f64; 4] = [5.0, 11.0, 17.0, 30.0];
+const GATHERS: f64 = 2.0;
+
 /// The boat in the tank.
 pub struct Runabout {
     scene: Scene,
@@ -38,6 +50,24 @@ pub struct Runabout {
     /// Whether the tank makes head waves.
     pub waves: bool,
     slam: f64,
+    /// Its foils, if it has them, and what each did last.
+    foils: Vec<(Hydrofoil, Flown)>,
+    /// The speed the carriage is at, m/s, the one it goes to, and how hard it pulls, N.
+    speed: [f64; 2],
+    pull: f64,
+}
+
+/// How it does on its foils.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Flying {
+    /// How far its keel is over the still water, m.
+    pub keel: f64,
+    /// How hard the carriage pulls, N.
+    pub pull: f64,
+    /// What the foils carry of its weight.
+    pub carried: f64,
+    /// Their area in the water, m², the share of it that cavitates, and that air has got down to.
+    pub foils: [f64; 3],
 }
 
 /// What the tank shows.
@@ -92,12 +122,42 @@ impl Runabout {
             HullBody::estimated(b, vee(SIZE, HULL.0, 16, DVec3::new(HULL.2, HEIGHT, 0.0)), afloat, water_of())
                 .planing(water().viscosity)
         });
-        Self { scene, hull, slamming: Slamming::default(), clock: 0, waves: false, slam: 0.0 }
+        let speed = [RUN.0; 2];
+        Self {
+            scene,
+            hull,
+            slamming: Slamming::default(),
+            clock: 0,
+            waves: false,
+            slam: 0.0,
+            foils: Vec::new(),
+            speed,
+            pull: 0.0,
+        }
     }
 
-    /// Starts or stops the tank's head waves.
-    pub const fn act(&mut self) {
-        self.waves = !self.waves;
+    /// The same boat on its foils, drawn slowly at first.
+    #[must_use]
+    pub fn on_foils() -> Self {
+        let mut out = Self::new();
+        out.speed = [SPEEDS[0]; 2];
+        out.foils = FOILS
+            .map(|(root, tip, chord, incidence)| {
+                let foil = Foil { chord: Meters::new(chord), thick: THICK, idle: Radians::new(-0.035) };
+                (Hydrofoil::vee(root, tip, foil, Radians::new(incidence), 10), Flown::default())
+            })
+            .into();
+        out
+    }
+
+    /// Starts or stops the tank's head waves; on foils, has the carriage go to its next speed.
+    pub fn act(&mut self) {
+        if self.foils.is_empty() {
+            self.waves = !self.waves;
+        } else {
+            let next = SPEEDS.into_iter().find(|s| *s > self.speed[1] + 0.1);
+            self.speed[1] = next.unwrap_or(SPEEDS[0]);
+        }
     }
 
     /// The water's height at `x`, m, now.
@@ -124,7 +184,15 @@ impl Runabout {
         let at = world.pose(hull.body).map_or(0.0, |p| p.position.x);
         let _ = hull.load_in(world, KilogramsPerCubicMeter::new(SEA), &surface, swell(waves, clock, at));
         let (Some(pose), Some((v, w))) = (world.pose(hull.body), world.velocity(hull.body)) else { return };
-        world.apply_force(hull.body, DVec3::X * ((RUN.0 - v.x) * RUN.1 * HULL.1), pose.position);
+        let dt = world.settings().step.value();
+        let [now, goal] = self.speed;
+        self.speed[0] = now + det::clamp(goal - now, -GATHERS * dt, GATHERS * dt);
+        self.pull = (self.speed[0] - v.x) * RUN.1 * HULL.1;
+        world.apply_force(hull.body, DVec3::X * self.pull, pose.position);
+        let still = |_: DVec3| DVec3::ZERO;
+        for (foil, flown) in &mut self.foils {
+            *flown = foil.load(world, hull.body, &water(), &surface, &still);
+        }
         let placed = (pose.position, pose.rotation);
         let density = KilogramsPerCubicMeter::new(SEA);
         let past = v - swell(waves, clock, pose.position.x).orbit;
@@ -156,6 +224,41 @@ impl Runabout {
         let steady = steady(v.x);
         let trim = det::atan2(ahead.y, ahead.x);
         Some(Running { speed: v.x, trim, wetted: hull.on_plane().1, slam: self.slam, steady })
+    }
+
+    /// How it does on its foils; nothing with none.
+    #[must_use]
+    pub fn flying(&self) -> Option<Flying> {
+        let _ = self.foils.first()?;
+        let pose = self.world().pose(self.hull.as_ref()?.body)?;
+        let sum = |of: fn(&Flown) -> f64| self.foils.iter().map(|(_, f)| of(f)).sum::<f64>();
+        let wetted = det::max(sum(|f| f.wetted), 1e-9);
+        Some(Flying {
+            keel: pose.transform_point(DVec3::NEG_Y * HEIGHT).y,
+            pull: self.pull,
+            carried: sum(|f| f.lift.value()) / (HULL.1 * GRAVITY),
+            foils: [wetted, sum(|f| f.cavitates * f.wetted) / wetted, sum(|f| f.aired * f.wetted) / wetted],
+        })
+    }
+
+    /// Its foils' arms and the struts they hang on, as boxes (size, m, and place), to draw.
+    #[must_use]
+    pub fn parts(&self) -> Vec<(DVec3, Pose)> {
+        let Some(pose) = self.hull.as_ref().and_then(|h| self.world().pose(h.body)) else { return Vec::new() };
+        let mut out = Vec::new();
+        for arm in self.foils.iter().flat_map(|(f, _)| &f.arms) {
+            let ([root, tip], chord) = (arm.ends, arm.foil.chord.value());
+            let along = (tip - root).normalize_or(DVec3::Z);
+            let turn = DQuat::from_rotation_arc(DVec3::Z, along) * DQuat::from_rotation_z(arm.incidence.value());
+            let size = DVec3::new(chord, arm.foil.thick * chord, (tip - root).length());
+            out.push((size, pose.compose(&Pose::new(0.5 * (root + tip), turn))));
+        }
+        for (root, ..) in FOILS.into_iter().filter(|_| !self.foils.is_empty()) {
+            let long = -HEIGHT - root.y;
+            let at = Pose::at(root + DVec3::Y * (0.5 * long));
+            out.push((DVec3::new(0.18, long, 0.03), pose.compose(&at)));
+        }
+        out
     }
 
     /// The hull's shell where it is, as triangles, to draw.
@@ -217,6 +320,30 @@ fn swell(waves: bool, clock: u64, x: f64) -> Swell {
 #[cfg(test)]
 mod tests {
     use super::Runabout;
+
+    /// On its foils it leaves the water: at 5 m/s its hull still carries half of it, at 17 m/s the foils have all of it with its keel over half a
+    /// metre up, on less than half their area, and it takes less than half the pull that the hull alone would plane with (Savitsky). At 30 m/s
+    /// they cavitate.
+    #[test]
+    fn it_flies_on_its_foils() {
+        let mut boat = Runabout::on_foils();
+        let mut goes = |acts: u32| {
+            (0..acts).for_each(|_| boat.act());
+            (0..60 * 11).for_each(|_| boat.frame());
+            (boat.running().unwrap(), boat.flying().unwrap())
+        };
+        let (_, slow) = goes(0);
+        println!("{slow:?}");
+        assert!(slow.keel < -0.3 && slow.carried < 0.7, "{slow:?}");
+        let (run, fast) = goes(2);
+        println!("{run:?} {fast:?}");
+        assert!(fast.keel > 0.5 && fast.carried > 0.99 && fast.foils[0] < 0.5 * slow.foils[0], "{fast:?}");
+        let alone = run.steady.unwrap().resistance.value();
+        assert!(fast.pull < 0.5 * alone && fast.foils[1] == 0.0, "{} N against {alone}", fast.pull);
+        let (_, most) = goes(1);
+        println!("{most:?}");
+        assert!(most.foils[1] > 0.9, "{most:?}");
+    }
 
     /// Free to rise and trim on calm water, the boat settles at Savitsky's equilibrium; head waves make it slam.
     #[test]

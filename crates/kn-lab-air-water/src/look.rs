@@ -133,8 +133,7 @@ fn solid(world: &World, body: BodyId, paint: Paint) -> Vec<(Thing, Placed, Look)
 /// Draws the bench's bodies, its loose parts as boxes, its hull and its water, where it has them.
 pub(crate) fn show(lab: Res<Lab>, clock: Res<Time<Virtual>>, mut cast: Cast<Thing>) {
     let bodies = lab.rig.world().into_iter().flat_map(|world| {
-        let shelled = lab.rig.shelled();
-        world.bodies().filter(move |b| Some(*b) != shelled).filter_map(move |b| {
+        world.bodies().filter(|b| !lab.rig.shelled(*b)).filter_map(move |b| {
             let material = world.material(b)?;
             let paint = Paint::of(&material);
             // Ice thrown off a blade, the one thing here so slippery.

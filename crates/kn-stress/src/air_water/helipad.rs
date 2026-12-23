@@ -11,10 +11,13 @@
 
 mod field;
 
+use kn_aero_rotor::BladeSet;
 use kn_dust::Cloud;
 use kn_math::{DQuat, DVec3, det};
 use kn_physics::{Pose, World};
+use kn_units::{Kilograms, Radians};
 
+use super::boat::GRAVITY;
 use super::fleet::{PER_FRAME, STEPS};
 use field::DryField;
 
@@ -41,6 +44,8 @@ pub enum Lane {
     Deck,
     /// Hovering over a field of dry, loose silt, whose dust its wash raises.
     Dusty,
+    /// Hovering with one blade out of track and too heavy.
+    Uneven,
 }
 
 impl Lane {
@@ -55,7 +60,8 @@ impl Lane {
             Self::Post => Self::Icing,
             Self::Icing => Self::Deck,
             Self::Deck => Self::Dusty,
-            Self::Dusty => Self::Hover,
+            Self::Dusty => Self::Uneven,
+            Self::Uneven => Self::Hover,
         }
     }
 }
@@ -66,6 +72,9 @@ const HOVERS: [f64; 2] = [1.0, 30.0];
 const DUSTY: [f64; 2] = [1.0, 12.0];
 /// The rate the descent sinks at and the speed ahead it flies out at, m/s.
 const SINK: (f64, f64) = (7.0, 12.0);
+
+/// How its first blade is set apart on the uneven lane: two thirds of a degree of pitch and 150 g in its tip.
+const APART: BladeSet = BladeSet { pitch: Radians::new(0.012), weight: Kilograms::new(0.15) };
 
 /// The height it waits over the deck at, m, and how fast it comes down on it, m/s.
 const DECK: (f64, f64) = (5.0, 0.6);
@@ -83,6 +92,30 @@ pub struct Helipad {
     /// Where each rotor's first blade pointed a step before now ([`tips`]).
     swept: [Option<DVec3>; 2],
     field: Option<DryField>,
+    shake: Shake,
+}
+
+/// How hard the cabin has shaken up and down and to its sides: the least and most acceleration this second, and half of what was between them
+/// in the last, m/s².
+#[derive(Clone, Copy, Debug, Default)]
+struct Shake {
+    now: [[f64; 2]; 2],
+    last: [f64; 2],
+    steps: u32,
+}
+
+impl Shake {
+    /// Takes in a step's accelerations.
+    fn read(&mut self, accelerations: [f64; 2]) {
+        for ([low, high], a) in self.now.iter_mut().zip(accelerations) {
+            (*low, *high) = if self.steps == 0 { (a, a) } else { (det::min(*low, a), det::max(*high, a)) };
+        }
+        self.steps += 1;
+        if self.steps >= STEPS {
+            self.last = self.now.map(|[low, high]| 0.5 * (high - low));
+            self.steps = 0;
+        }
+    }
 }
 
 /// What the bench's readouts show.
@@ -107,6 +140,8 @@ pub struct Instruments {
     /// In the icing cloud: the ice on the main rotor's blades, kg, what the rotors have thrown off, kg, the sideways
     /// pull on the hub, N, and whether the heaters are on.
     pub ice: Option<(f64, f64, f64, bool)>,
+    /// How hard the cabin shakes, up and down and to its sides, over gravity.
+    pub shakes: [f64; 2],
 }
 
 impl Helipad {
@@ -120,15 +155,17 @@ impl Helipad {
             Lane::Post => LightHelicopter::new(POST.1.0, 0.0),
             Lane::Deck => LightHelicopter::over_deck(DECK.0),
             Lane::Dusty => LightHelicopter::new(DUSTY[1], 0.0),
+            Lane::Uneven => LightHelicopter::new(HOVERS[1], 0.0),
         };
         let field = matches!(lane, Lane::Dusty).then(DryField::new);
-        let mut out = Self { lane, craft, acted: false, swept: [None; 2], field };
+        let mut out = Self { lane, craft, acted: false, swept: [None; 2], field, shake: Shake::default() };
         match (lane, &mut out.craft) {
             (Lane::Descent, Some(craft)) => craft.pilot.sink(SINK.0),
             (Lane::Post, Some(craft)) => {
                 let _ = craft.post(POST.0);
             }
             (Lane::Icing, Some(craft)) => craft.enter_cloud(),
+            (Lane::Uneven, Some(craft)) => craft.main.state.set_blade(&craft.main.rotor, 0, APART),
             (Lane::Dusty, Some(craft)) => craft.pilot.hold(DUSTY[0], 0.0),
             _ => {}
         }
@@ -157,6 +194,10 @@ impl Helipad {
             Lane::EngineOut => craft.pilot.cut(),
             Lane::PushOver => craft.pilot.push_over(),
             Lane::Post => craft.pilot.hold(POST.1.0, POST.1.1),
+            Lane::Uneven => {
+                let set = if self.acted { BladeSet::default() } else { APART };
+                craft.main.state.set_blade(&craft.main.rotor, 0, set);
+            }
             Lane::Deck if self.acted => craft.pilot.settle(DECK.1),
             Lane::Deck => craft.pilot.hold(DECK.0, 0.0),
             Lane::Icing => {
@@ -172,7 +213,14 @@ impl Helipad {
         let Some(craft) = &mut self.craft else { return };
         for _ in 0..PER_FRAME {
             self.swept = [&craft.main, &craft.tail].map(|m| tips(&craft.world, m).map(|(_, out)| out));
+            let before = craft.world.velocity(craft.main.carrier);
             let _ = craft.step();
+            if let (Some((v, _)), Some((now, _)), Some(pose)) =
+                (before, craft.world.velocity(craft.main.carrier), craft.world.pose(craft.main.carrier))
+            {
+                let quickens = pose.rotation.inverse() * (now - v) * f64::from(STEPS);
+                self.shake.read([quickens.y, quickens.z]);
+            }
         }
         if let Some(field) = &mut self.field {
             field.frame(craft);
@@ -193,6 +241,7 @@ impl Helipad {
             swashplate: [set.collective.value(), set.sine.value(), set.cosine.value()],
             hands: craft.run.hands().map(kn_units::Newtons::value),
             phase: craft.pilot.phase(),
+            shakes: self.shake.last.map(|a| a / GRAVITY),
             damage: (craft.struck().len(), craft.beheaded()),
             ice: craft.cloud.as_ref().map(|cloud| {
                 let pull = craft.main.last().force;
@@ -309,6 +358,24 @@ mod tests {
         let height = pad.instruments().map_or(0.0, |i| i.reading.height);
         println!("at {height:.2} m sees {:.2} breathes {:.3} g/m³", low[0], low[1]);
         assert!(low[0] < 0.8 && low[1] > 0.001, "{low:?} at {height}");
+    }
+
+    /// With its blades alike the hovering cabin is still to within a fiftieth of gravity; one of them two thirds of a degree out of track and
+    /// 150 g heavy shakes it, sideways by more than half of `w R Ω² / M`, 1.78 kN on 620 kg, by hand 0.29 of gravity. Set right, it is still.
+    #[test]
+    fn a_blade_out_of_track_and_balance_shakes_the_cabin() {
+        let shakes = |pad: &mut Helipad| {
+            (0..360).for_each(|_| pad.frame());
+            pad.instruments().map_or([0.0; 2], |i| i.shakes)
+        };
+        let still = shakes(&mut Helipad::new(Lane::Hover));
+        let mut pad = Helipad::new(Lane::Uneven);
+        let uneven = shakes(&mut pad);
+        pad.act();
+        let mended = shakes(&mut pad);
+        println!("still {still:?}, uneven {uneven:?}, mended {mended:?}");
+        assert!(still.iter().chain(&mended).all(|s| *s < 0.05), "still {still:?}, mended {mended:?}");
+        assert!((0.14..0.6).contains(&uneven[1]) && uneven[0] > 2.0 * still[0], "{uneven:?}");
     }
 
     /// In the hover the two-bladed rotor turns 0.9 of a radian a picture; its disc lies in the plane its tips go round in, so it

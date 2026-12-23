@@ -1,6 +1,6 @@
 //! One helicopter of AW3 (`air-water.md` §5.1): a fuselage box carrying a three-bladed articulated main rotor and a
 //! two-bladed rigid tail rotor, each a spinning leaf on a hinge stepped by `kn_couple_air_water::RotorMount`
-//! (blade-element loads with Pitt–Peters inflow and the blades' flap, `kn_aero_rotor`), the main shaft held at its speed by
+//! (blade-element loads with Pitt–Peters inflow and the blades' flap and lag, `kn_aero_rotor`), the main shaft held at its speed by
 //! a governor's torque and the tail's geared to it, so that with the engine cut the air that turns the main rotor turns the
 //! tail; the fuselage's six panels in the wind, and a simple autopilot on the swashplate and the pedals.
 //!
@@ -8,6 +8,7 @@
 //! (*Principles of Helicopter Aerodynamics*, 2nd ed., 2006: `R` 5 m, three blades, NACA 0012, −8° twist, Lock number
 //! 8, tip speed 210 m/s), and its autopilot only keeps it flying long enough to be timed.
 
+use kn_aero_rotor::lag::LagHinge;
 use kn_aero_rotor::{Blade, Controls, Hub, MEASURED_INDUCED, Rotor, Twist, measured_slope, tip_factor};
 use kn_aero_surface::{Section, Shape as AeroShape};
 use kn_couple_air_water::{Medium, RotorMount, Wash};
@@ -27,6 +28,12 @@ use super::aero::blow_through;
 const FUSELAGE: (DVec3, f64) = (DVec3::new(8.0, 2.0, 2.0), 1_700.0);
 /// The main rotor: radius, chord, m, blades, shaft speed, rad/s, and the hub's place on the fuselage.
 pub(super) const MAIN: (f64, f64, u32, f64, DVec3) = (5.0, 0.3, 3, 42.0, DVec3::new(0.0, 1.5, 0.0));
+/// The main blades' drag hinges and their dampers: a sixth of the blades' own critical damping, this project's figure for a generic one.
+pub(super) const DRAGS: LagHinge = LagHinge {
+    damper: NewtonMeterSecondsPerRadian::new(2_500.0),
+    spring: NewtonMetersPerRadian::new(0.0),
+    stop: Radians::new(0.35),
+};
 /// The tail rotor: radius, chord, m, blades, shaft speed, rad/s, and the hub's place on the fuselage.
 const TAIL: (f64, f64, u32, f64, DVec3) = (0.9, 0.15, 2, 210.0, DVec3::new(-6.5, 0.6, 0.0));
 /// The governor: N·m per rad/s of droop, and the most torque, N·m, on the main shaft, which drives the tail's too.
@@ -47,6 +54,8 @@ pub enum Role {
     Descent,
     /// Its engine cut, autorotating.
     Autorotation,
+    /// On the ground with its rotors turning, its controls held still.
+    Parked,
 }
 
 /// One helicopter.
@@ -63,6 +72,8 @@ pub struct Helicopter {
     hold: (f64, f64),
     /// Whether its engine still runs.
     pub engine: bool,
+    /// The speed its governor holds the main shaft at, rad/s.
+    pub governed: f64,
 }
 
 /// NACA 0012 with a stall at ±14°, for both rotors.
@@ -173,6 +184,11 @@ impl Helicopter {
     /// `group`.
     #[must_use]
     pub fn add(world: &mut World, role: Role, at: DVec3, group: u32) -> Option<Self> {
+        Self::turning(world, role, at, group, 1.0)
+    }
+
+    /// [`Helicopter::add`]'s, its rotors turning at `share` of their speed and its governor set to hold them there.
+    pub(super) fn turning(world: &mut World, role: Role, at: DVec3, group: u32, share: f64) -> Option<Self> {
         let (size, mass) = FUSELAGE;
         let i = |a: f64, b: f64| mass * (a * a + b * b) / 12.0;
         let moments = [i(size.y, size.z), i(size.x, size.z), i(size.x, size.y)];
@@ -182,15 +198,18 @@ impl Helicopter {
         // Its flap hinges are a twenty-fifth of the radius out, as articulated heads have them.
         main_rotor.hinge = Meters::new(0.04 * radius);
         let polar = f64::from(count) * main_rotor.inertia.value();
-        let (main_leaf, main_shaft) = leaf(world, fuselage, (at + place, DVec3::Y), (90.0, polar), (speed, group))?;
+        let (main_leaf, main_shaft) =
+            leaf(world, fuselage, (at + place, DVec3::Y), (90.0, polar), (share * speed, group))?;
         // Hub axes: x aft (the fuselage's −x), z up the mast (its +y).
         let up = DQuat::from_mat3(&DMat3::from_cols(-DVec3::X, DVec3::Z, DVec3::Y));
         let main =
-            RotorMount::new(main_rotor, fuselage, main_leaf, main_shaft, Pose::new(place, up), Radians::new(0.0));
+            RotorMount::new(main_rotor, fuselage, main_leaf, main_shaft, Pose::new(place, up), Radians::new(0.0))
+                .on_drag_hinges(DRAGS);
         let (radius, chord, count, speed, place) = TAIL;
         let tail_rotor = rotor((radius, chord, count), 0.0, Hub::Rigid);
         let polar = f64::from(count) * tail_rotor.inertia.value();
-        let (tail_leaf, tail_shaft) = leaf(world, fuselage, (at + place, DVec3::Z), (8.0, polar), (speed, group))?;
+        let (tail_leaf, tail_shaft) =
+            leaf(world, fuselage, (at + place, DVec3::Z), (8.0, polar), (share * speed, group))?;
         if !gear(world, main_shaft, tail_shaft, speed / MAIN.3) {
             return None;
         }
@@ -199,7 +218,7 @@ impl Helicopter {
         let tail =
             RotorMount::new(tail_rotor, fuselage, tail_leaf, tail_shaft, Pose::new(place, side), Radians::new(0.0));
         let body = AeroShape::cuboid(size, Meters::new(0.3));
-        Some(Self { role, main, tail, body, hold: (at.y, 0.0), engine: true })
+        Some(Self { role, main, tail, body, hold: (at.y, 0.0), engine: true, governed: share * MAIN.3 })
     }
 
     /// Its fuselage's body.
@@ -232,7 +251,7 @@ impl Helicopter {
             Some(kn_physics::JointMotion::Turning { rate, .. }) => rate.value(),
             _ => MAIN.3,
         };
-        let torque = if self.engine { det::clamp(droop * (MAIN.3 - rate), 0.0, most) } else { 0.0 };
+        let torque = if self.engine { det::clamp(droop * (self.governed - rate), 0.0, most) } else { 0.0 };
         let drive = Drive::Torque { torque: NewtonMeters::new(torque), damping: NewtonMeterSecondsPerRadian::new(0.0) };
         world.set_joint_drive(self.main.shaft, drive);
         let hub = pose.position.y + MAIN.4.y - ground;
@@ -253,6 +272,9 @@ impl Helicopter {
     /// The cyclic's and the pedal's signs were found by flying it (2026-12-18): with the hub turned as `add` turns it,
     /// positive sine pitches the nose up and positive cosine rolls to port.
     fn autopilot(&self, pose: Pose, (v, w): (DVec3, DVec3)) -> (Controls, Controls) {
+        if self.role == Role::Parked {
+            return (Controls::default(), Controls::default());
+        }
         let back = pose.rotation.inverse();
         let (body_v, body_w) = (back * v, back * w);
         let (height, heading) = self.hold;
@@ -260,7 +282,7 @@ impl Helicopter {
             Role::Formation => (det::clamp(0.5 * (height - pose.position.y), -3.0, 3.0), 20.0),
             Role::Hover => (det::clamp(0.5 * (height - pose.position.y), -2.0, 2.0), 0.0),
             Role::Descent => (-7.0, 0.0),
-            Role::Autorotation => (-12.0, 15.0),
+            Role::Autorotation | Role::Parked => (-12.0, 15.0),
         };
         let lowest = if self.engine { 0.0 } else { 0.02 };
         let collective = det::clamp(TRIM[0] + 0.05 * (climb - v.y), lowest, 0.30);

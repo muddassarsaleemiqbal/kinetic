@@ -2,8 +2,8 @@
 
 use bevy::prelude::Color;
 use kn_stress::air_water::{
-    Aground, Anchorage, Balance, Beach, Ford, Frozen, HURRY, Helipad, Inclining, JetBoat, Lane, Phase, Rigged,
-    Runabout, Running, ScrewStand, Slipway, Tow, Tunnel, Twins, Wakes,
+    Aground, Airstrip, Anchorage, Arrival, Balance, Beach, FloatPlane, Ford, Frozen, HURRY, Helipad, Inclining,
+    JetBoat, Lane, Phase, Rigged, RunUp, Runabout, Running, ScrewStand, Slipway, Tow, Tunnel, Twins, Wakes,
 };
 
 use crate::panel::{GREEN, PLAIN, RED};
@@ -22,6 +22,9 @@ pub(crate) fn lines(rig: &Rig, wind: f64) -> Vec<Line> {
         Rig::Plane(rig) => plane(rig),
         Rig::Wakes(rig) => wakes(rig),
         Rig::Beach(rig) => beach(rig),
+        Rig::Airstrip(rig) => airstrip(rig),
+        Rig::RunUp(rig) => runup(rig),
+        Rig::Floats(rig) => floats(rig),
         Rig::Aground(rig) => aground(rig),
         Rig::Slipway(rig) => slipway(rig),
         Rig::Screw(rig) => screw(rig),
@@ -111,6 +114,9 @@ fn helipad(rig: &Helipad) -> (String, Vec<Line>) {
         Lane::Icing => "cruise in a cloud at -15 C (Enter switches the blades' heaters)",
         Lane::Deck => "over a barge in a 1.5 m swell (Enter lands on her deck, lifts off again)",
         Lane::Dusty => "hover over a dry field (Enter: up out of the dust, down again)",
+        Lane::Uneven => {
+            "hover with one blade 0.7 degrees and 150 g apart from the other (Enter sets it right, and back)"
+        }
     };
     let title = format!("Bench 2, 1.1 t two-bladed helicopter: {title}");
     let Some(i) = rig.instruments() else { return (title, Vec::new()) };
@@ -148,6 +154,8 @@ fn helipad(rig: &Helipad) -> (String, Vec<Line>) {
         let mast = if gone { "BROKEN" } else { "whole" };
         lines.push(judged(format!("blades struck {blows} times, mast {mast}"), false));
     }
+    let [up, aside] = i.shakes;
+    lines.push(judged(format!("the cabin shakes {up:.2} g up and down, {aside:.2} g sideways"), up.max(aside) < 0.1));
     if let Some((on, thrown, pull, heated)) = i.ice {
         let heaters = if heated { "on" } else { "off" };
         lines.push(plain(format!("ice on the blades {on:.1} kg, thrown off {thrown:.1} kg, heaters {heaters}")));
@@ -211,6 +219,24 @@ fn tow(rig: &Tow) -> (String, Vec<Line>) {
 fn plane(rig: &Runabout) -> (String, Vec<Line>) {
     let title = "Bench 3, an 8 m planing boat, 20 degrees of deadrise (Enter: head waves)".to_owned();
     let Some(r) = rig.running() else { return (title, Vec::new()) };
+    if let Some(f) = rig.flying() {
+        let title =
+            "Bench 3, the same boat on foils that cut the surface (Enter: the carriage's next speed)".to_owned();
+        let [area, cavitates, aired] = f.foils;
+        let flies = f.keel > 0.0;
+        let hull = if flies { "clear of the water" } else { "in the water" };
+        let lines = vec![
+            plain(format!("speed {:.1} m/s, trim {:.1} degrees", r.speed, r.trim.to_degrees())),
+            judged(format!("keel {:+.2} m, {hull}", f.keel), flies),
+            plain(format!("its foils carry {:.0} % of it on {area:.2} m2", 100.0 * f.carried)),
+            plain(format!("the carriage pulls {:.1} kN", f.pull / 1e3)),
+            judged(
+                format!("{:.0} % of them cavitates, air is down {:.0} %", 100.0 * cavitates, 100.0 * aired),
+                cavitates + aired < 0.05,
+            ),
+        ];
+        return (title, lines);
+    }
     let mut lines = vec![
         plain(format!(
             "speed {:.1} m/s, trim {:.2} degrees, wetted length {:.2} beams",
@@ -304,6 +330,87 @@ fn jet(rig: &JetBoat) -> (String, Vec<Line>) {
             judged(format!("suction {:.0} % of what it needs", 100.0 * r.pump.margin.min(9.99)), r.pump.margin >= 1.0),
         ],
     )
+}
+
+/// Bench 2's aeroplane.
+fn airstrip(rig: &Airstrip) -> (String, Vec<Line>) {
+    let how = match rig.arrival {
+        Arrival::Sound => "lands",
+        Arrival::Worn => "lands with its nosewheel's shimmy damper worn out",
+        Arrival::Folds => "lands on a nose leg that folds",
+        Arrival::Dropped => "is dropped on the runway at 6 m/s",
+    };
+    let title = format!("Bench 2, a light aeroplane {how} (Enter: the next)");
+    let Some(r) = rig.rolling() else { return (title, Vec::new()) };
+    let [now, most] = r.wheel.map(f64::to_degrees);
+    let (blows, twist, parted) = r.struck;
+    let mut lines = vec![
+        plain(format!(
+            "{:.1} m/s, wheels {:.1} m up, nose {:+.1} degrees",
+            r.speed,
+            r.height.max(0.0),
+            r.nose.to_degrees()
+        )),
+        plain(format!("nosewheel carries {:.0} N", r.load)),
+        judged(format!("nosewheel {now:+.1} degrees, {most:.1} at most"), most < 3.0),
+        plain(format!("propeller {:.0} rev/min", r.propeller * 9.549_3)),
+    ];
+    let [port, starboard] = r.bent.map(|b| 100.0 * b);
+    if port.max(starboard) > 0.0 {
+        lines.push(judged(format!("its main legs are bent {port:.0} and {starboard:.0} cm for good"), false));
+    }
+    if blows > 0 {
+        lines.push(judged(
+            format!("{blows} blows on the runway, the crank twisted to {:.0} % of what parts it", 100.0 * twist),
+            !parted,
+        ));
+    }
+    (title, lines)
+}
+
+/// Bench 2's aeroplane on floats.
+fn floats(rig: &FloatPlane) -> (String, Vec<Line>) {
+    let title = "Bench 2, a light aeroplane on floats (Enter: down onto the water, and off it again)".to_owned();
+    let Some(s) = rig.skimming() else { return (title, Vec::new()) };
+    let how = if s.floats < 0.01 {
+        "it flies"
+    } else if s.planes > 0.5 {
+        "it is up on its step"
+    } else {
+        "it floats"
+    };
+    let lines = vec![
+        plain(format!("{:.1} m/s, nose {:+.1} degrees: {how}", s.speed, s.nose.to_degrees())),
+        plain(format!("its floats' step is {:+.2} m over the water", s.keel)),
+        plain(format!("they carry {:.0} % of it, {:.0} % of that by planing", 100.0 * s.floats, 100.0 * s.planes)),
+        plain(format!("propeller {:.0} rev/min", s.propeller * 9.549_3)),
+    ];
+    (title, lines)
+}
+
+/// Bench 2's helicopter on its legs.
+fn runup(rig: &RunUp) -> (String, Vec<Line>) {
+    let dampers = if rig.worn { "worn out" } else { "sound" };
+    let title =
+        format!("Bench 2, a helicopter run up on its legs, its blades' lag dampers {dampers} (Enter: the other)");
+    let Some(s) = rig.shaking() else { return (title, Vec::new()) };
+    let mut lines = vec![
+        plain(format!("rotor at {:.0} % of its speed", 100.0 * s.rotor)),
+        judged(
+            format!(
+                "a blade is {:.1} degrees out of place, their middle {:.0} mm off the shaft",
+                s.lag.to_degrees(),
+                1e3 * s.off
+            ),
+            s.off < 0.02,
+        ),
+        judged(format!("its mast sways {:.0} mm to either side", 1e3 * s.sways), s.sways < 0.05),
+        plain(format!("it leans {:.1} degrees", s.leans.to_degrees())),
+    ];
+    if s.struck > 0 {
+        lines.push(judged(format!("{} lengths of blade broken off, the engine cut", s.struck), false));
+    }
+    (title, lines)
 }
 
 /// Bench 3's boat on the sand.
