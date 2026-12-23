@@ -29049,7 +29049,7 @@ checked what their geometry does, and the traction lab's cars slide their wheels
 - **The other aircraft keep their servos:** they stand for traffic, and their paths are checked against their sorties.
 - The pilot holds the stick where they want the surface, as if their arm were stiff. Pulley friction is one damping figure, an estimate.
 
-## 1051. The same keys in an order nobody chose (`kn_lab_machines::panel`; plan 1.19's fuzz)
+## 1110. The same keys in an order nobody chose (`kn_lab_machines::panel`; plan 1.19's fuzz)
 
 **What.** Beside §1044's sweep, which presses every key once in a fixed order, each station now takes 150 presses
 picked by a seeded counter, three frames apart. Faults then pile on each other the way a player's do: a belt off, a
