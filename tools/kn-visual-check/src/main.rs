@@ -42,11 +42,16 @@ fn run() -> Result<bool, String> {
             _ => only.push(arg),
         }
     }
-    let wanted = |b: &kn_agent::Bench| {
-        only.first().is_none_or(|lab| *lab == b.lab)
-            && only.get(1).is_none_or(|bench| b.name.starts_with(bench.as_str()))
+    let all = kn_play::benches(&s.game)?;
+    let inside = |b: &kn_agent::Bench| only.first().is_none_or(|lab| *lab == b.lab);
+    // A bench's whole name is that bench alone, though another's starts with it; the start of one is every bench it starts.
+    let whole = |name: &String| all.iter().any(|b| inside(b) && b.name == *name);
+    let named = only.get(1).is_some_and(whole);
+    let wanted = |b: &&kn_agent::Bench| {
+        let fits = |name: &String| if named { b.name == *name } else { b.name.starts_with(name.as_str()) };
+        inside(b) && only.get(1).is_none_or(fits)
     };
-    let benches: Vec<_> = kn_play::benches(&s.game)?.into_iter().filter(wanted).collect();
+    let benches: Vec<_> = all.iter().filter(wanted).cloned().collect();
     if benches.is_empty() {
         return Err(format!("no bench is called {}", only.join(" ")));
     }

@@ -113,6 +113,21 @@ pub enum Rod {
     Line,
 }
 
+/// What a part of a machine is that the solver has only the ends of.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Piece {
+    /// A block in the machine's paint.
+    Painted,
+    /// A block of bare steel.
+    Steel,
+    /// A pane.
+    Glass,
+    /// A ram's barrel, round about its `x`.
+    Barrel,
+    /// Its plunger, round about its `x`.
+    Plunger,
+}
+
 /// What machines move that is no body.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Moving {
@@ -128,6 +143,8 @@ pub struct Moving {
     pub trees: Vec<Vec<(Look, Shape, Pose)>>,
     /// Flat panels: each one's size, m, where it is, and what hides its paint.
     pub panels: Vec<(DVec3, Pose, Looks)>,
+    /// The parts of a machine whose solver has only what they join: what each is, its size, m, and where it is.
+    pub pieces: Vec<(Piece, DVec3, Pose)>,
 }
 
 impl Moving {

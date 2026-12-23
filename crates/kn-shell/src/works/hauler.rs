@@ -110,13 +110,15 @@ fn tray(out: &mut Works, f: &Held, t: &Tray) {
         out.block(f, [long, deep + 0.02, 0.05], at(-0.5 * long, 0.5 * deep - 0.01, z), ORANGE);
         out.block(f, [long, 0.12, 0.14], at(-0.5 * long, deep, z), ORANGE);
     }
-    out.block(f, [0.06, 1.3 * deep + 0.02, wide - 0.02], at(0.0, 0.65 * deep - 0.01, 0.0), ORANGE);
+    out.block(f, [0.06, 1.3 * deep + 0.02, wide - 0.01], at(0.0, 0.65 * deep - 0.01, 0.0), ORANGE);
     out.block(f, [0.8, 0.06, wide], at(0.4, 1.3 * deep, 0.0), ORANGE);
     // Heaped, a layer on a layer: together as much as lies there.
     let Some([middle, size]) = t.load else { return };
     for (low, high, share) in [(0.0, 0.7, 1.0), (0.7, 1.05, 0.72), (1.05, 1.25, 0.36)] {
         let y = middle.y + size.y * (0.5 * (low + high) - 0.5);
-        out.block(f, [size.x * share, size.y * (high - low), (size.z + 0.02) * share], [middle.x, y, 0.0], ROCK);
+        // Its rear face ahead of the sides' ends.
+        let long = size.x * share - 0.04;
+        out.block(f, [long, size.y * (high - low), (size.z + 0.02) * share], [middle.x + 0.015, y, 0.0], ROCK);
     }
 }
 

@@ -38,8 +38,9 @@ const CROP: Paint = matt([92, 142, 66]);
 const RED: Paint = matt([186, 52, 40]);
 const HAY: [u8; 3] = [206, 184, 104];
 const SPRAY: Paint = matt([208, 226, 236]);
-/// How far down a nozzle's fan is seen, m, and how wide it is there.
-const FAN: [f64; 2] = [0.62, 0.2];
+/// How far down a nozzle's fan is seen, m, and how wide it is there: half a metre apart as they are, they meet in one sheet, a
+/// centimetre into one another. Narrower, they stood behind the boom's lattice as a fence that flickered from afar.
+const FAN: [f64; 2] = [0.62, 0.52];
 /// The least a truss of the boom is high, m: its tips are a tube.
 const TRUSS: f64 = 0.2;
 
@@ -204,9 +205,11 @@ fn sprayer(s: &Sprayer, works: &mut Works) -> Option<()> {
     }
     let open = if s.set()[1] { 1.0 } else { 0.0 };
     let [far, wide] = FAN;
-    for at in s.nozzles() {
+    for (k, at) in s.nozzles().into_iter().enumerate() {
         let place = Placed::at(at - DVec3::Y * (0.5 * far)).scaled(Vec3::splat(f32_of(open)));
-        works.put(Shape::cuboid(DVec3::new(0.012, far, wide)), SPRAY, place);
+        // Every second one is thicker and longer, so that no two have a face in one plane where they meet.
+        let more = if k % 2 == 0 { 0.0 } else { 0.006 };
+        works.put(Shape::cuboid(DVec3::new(0.012 + more, far + more, wide)), SPRAY, place);
     }
     Some(())
 }

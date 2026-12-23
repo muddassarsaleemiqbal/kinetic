@@ -31946,7 +31946,6 @@ dials; the traction lab's tipper was two boxes.
   car's: the pack knows only that it runs.
 - **The haze has no place of its own** (CK-4): it is made anew for each picture where the stage has its puffs, and the check for things that nobody placed lets it be.
 
->>>>>>> a25cc2c2 (People slow down as they walk into a strong wind (§1291))
 
 ## 1116. Where a part that moves could go undrawn, and the tests that now watch those places (`left-before-speed.md` P7; PLAN §14.2; §1099) (2026-12-23)
 
@@ -31959,3 +31958,32 @@ So the check goes where the risk is, as a test, not as a picture. The machines l
 **Rejected.** Reading every bench of every lab in pictures: it is slow, it is a check of one moment, and nobody would run it again. A test is run by everyone, for ever, and it fails where a picture only looks odd.
 
 **Left.** Four synthesised drawers still have no test of their own: the terrain lab's loader and pumps and its sweeping laser, and the air and water lab's gyro. They are written up in `bug-claims.md` for the sessions that hold those labs. The machines lab's bench 6 and the fleet scenes stay plain until Phase 2 (#159).
+
+---
+
+## 1248. The ideal excavator has an arm, a house and tracks to be seen (`PLAN.md` §14.2) (2026-12-23)
+
+Scenes T1 and T6 have an excavator whose bucket ideal rows move and whose machine is a box beside the trench, as plan 1.10 has it. The lab drew that: a bucket that
+dug by itself, and a block.
+
+**The decision.** The arm is drawn as such a machine's must stand for its bucket to be where it is (`terrain/trench/drawn.rs`): a boom of 5.7 m and a stick of 2.9 m from a
+house slewed to face the bucket, their three rams as long as that takes, over tracks that have gone as far as the box has. The scene is what it was: nothing of it is in the
+solver, and its hash and its cost are the same. `Moving::pieces` carries such parts to the lab. A test holds the stick's end to the bucket's pin over the whole pass.
+
+Not taken: giving T1 the real excavator of the traction rigs. T6's engines scene has them, and T1 is there to measure the ground alone.
+
+---
+
+## 1249. The flicker test knows a rotor that runs up (`look-stability.md` §4.1) (2026-12-23)
+
+The helicopter that runs up on its legs turns 0.22 rad a picture before its blades give way to a disc (§659), a metre at their tips. The film saw each blade and each
+blade's shadow in one place for one frame, which is what a mesh that flickers looks like, and called it a boil.
+
+**The decision.** The bench says that something wide sweeps over it (`Bench::sweeps`), and its running clip is not searched for flashes. Its still clip, its glide, its
+twins 60 km off and with nothing culled, and the checks from inside all stay. Tried first: letting a patch go when the frames beside it have one as large as far on. That took 3 of the 21 away; a shadow that
+goes from the ground up a wall and over a roof has no way that a film shows.
+
+**Found by the same films.** A lugged tyre's lugs were 4 mm short of its radius, so that a tyre that gives by 4 mm laid one flat on the ground: they go 6 mm past it now and
+always stand in the ground. The dump truck's load ended level with its sides behind and with its front wall at the sides. The sprayer's fans stood as a fence of 20 cm strips behind the
+boom's lattice, which no film could follow: half a metre apart as the nozzles are, they are one sheet. `kn-visual-check LAB BENCH` with a bench's whole name films that bench
+alone; `2-station-1` had filmed the eight others whose names begin so.

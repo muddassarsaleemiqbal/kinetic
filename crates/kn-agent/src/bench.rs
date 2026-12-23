@@ -16,6 +16,10 @@ pub struct Bench {
     /// itself tested by finding this one, and nothing else, here.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub plant: Option<String>,
+    /// Whether something wide on it turns farther between two pictures than it is wide, slowly enough to be seen as the bars or
+    /// blades it has: while it runs, each place they pass shows them for one frame, as a mesh that flickers would.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub sweeps: bool,
 }
 
 impl Bench {
@@ -40,6 +44,13 @@ impl Bench {
     #[must_use]
     pub fn planted(mut self, fault: &str) -> Self {
         self.plant = Some(fault.to_owned());
+        self
+    }
+
+    /// The same bench, which [`Self::sweeps`].
+    #[must_use]
+    pub fn sweeping(mut self) -> Self {
+        self.sweeps = true;
         self
     }
 }

@@ -94,8 +94,9 @@ impl Works {
             let turn = DQuat::from_rotation_z(step * f64::from(k));
             // Slanted, one from either side.
             let side = if k % 2 == 0 { 1.0 } else { -1.0 };
-            // A hair short of the tyre's radius, so that a foot of it does not lie in one plane with the ground.
-            let p = turn * DVec3::new(0.0, radius - 0.5 * TALL - 0.004, side * 0.24 * wide);
+            // A little past the tyre's radius, so that a foot of it stands in the ground: short of it, a tyre that gives by as much would
+            // lay it in one plane with the ground.
+            let p = turn * DVec3::new(0.0, radius - 0.5 * TALL + 0.006, side * 0.24 * wide);
             let slant = turn * DQuat::from_rotation_y(side * 0.5);
             self.put(Shape::cuboid(DVec3::new(0.09, TALL, 0.52 * wide)), RUBBER, on.at(p, slant));
             if k % 3 == 0 {

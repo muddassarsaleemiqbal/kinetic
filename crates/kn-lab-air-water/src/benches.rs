@@ -5,6 +5,9 @@ use kn_stress::air_water::AirWaterKind;
 
 use crate::rig::STATIONS;
 
+/// The helicopter that runs up on its legs: its blades go a metre a picture at their tips before they are a disc.
+const RUN_UP: &str = "2-station-10";
+
 /// Every bench, its stations and its scenes.
 #[must_use]
 pub fn benches() -> Vec<Bench> {
@@ -13,5 +16,5 @@ pub fn benches() -> Vec<Bench> {
         out.extend(Bench::stations(&format!("Digit{n}"), (1..=stations).map(|k| format!("{n}-station-{k}"))));
     }
     out.extend(Bench::stations("Digit6", AirWaterKind::ALL.iter().map(|kind| format!("6-{kind:?}"))));
-    out
+    out.into_iter().map(|b| if b.name == RUN_UP { b.sweeping() } else { b }).collect()
 }

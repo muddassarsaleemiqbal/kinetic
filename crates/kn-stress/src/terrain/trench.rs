@@ -24,6 +24,8 @@ use kn_terrain_tool::circular_discharge;
 use kn_terrain_world::{CellPos, Design, MacroMap, Strata, World as Ground};
 use kn_units::{CubicMeters, KilogramMetersSquared, Kilograms, Meters, MetersPerSecondSquared, Radians, SquareMeters};
 
+mod drawn;
+
 use super::{Machine, Site};
 use crate::Hasher;
 use crate::save::part;
@@ -324,6 +326,11 @@ impl Machine for Excavator {
 
     fn show(&self, world: &World, out: &mut Moving) {
         self.carrier.show(world, out);
+        if let Some((body, stand, bucket)) =
+            self.carrier.stands().and_then(|c| Some((c, world.pose(c)?, world.pose(self.body)?)))
+        {
+            drawn::show(body, &stand, &bucket, out);
+        }
     }
 
     fn hash(&self, h: &mut Hasher) {
@@ -497,6 +504,11 @@ pub(crate) trait Carrier: Send + Sync {
     }
     /// Adds its tracks that are no bodies to `out`, for a drawing.
     fn show(&self, _world: &World, _out: &mut Moving) {}
+    /// The box that stands beside the trench with nothing between it and its bucket, so that a drawing has to give it an
+    /// arm.
+    fn stands(&self) -> Option<BodyId> {
+        None
+    }
     /// What it is doing, for a person reading the bench.
     fn describe(&self) -> String {
         String::new()
@@ -578,6 +590,10 @@ impl Carrier for Ideal {
     }
 
     fn commits(&mut self, _world: &mut World, _ground: &Ground, _out: &mut Vec<Commit>) {}
+
+    fn stands(&self) -> Option<BodyId> {
+        Some(self.body)
+    }
 
     fn holds(&self) -> Option<BodyId> {
         None

@@ -66,7 +66,7 @@ pub(crate) fn check(s: &Settings, bench: &Bench) -> Outcome {
     match clips.and_then(|clips| Ok((clips, inside::read(&book, bench)?))) {
         Ok((clips, inside)) => {
             outcome.inside = inside;
-            look(s, &folder, &clips, &mut outcome);
+            look(s, bench, (&folder, &clips), &mut outcome);
         }
         Err(e) => outcome.error = Some(e),
     }
@@ -94,12 +94,16 @@ fn search(n: usize, frames: &[Frame]) -> Vec<Fault> {
     }
 }
 
-/// Looks through the clips and cuts out the worst of what is found.
-fn look(s: &Settings, folder: &Path, [near, far, all]: &[Clips; 3], outcome: &mut Outcome) {
+/// Looks through the clips and cuts out the worst of what is found. A bench something sweeps over is not searched for flashes as
+/// it runs, for the film cannot tell the two apart; its clips are held against each other all the same.
+fn look(s: &Settings, bench: &Bench, (folder, [near, far, all]): (&Path, &[Clips; 3]), outcome: &mut Outcome) {
     let mut found: Vec<(&str, usize, Fault, &[Frame])> = Vec::new();
     for (place, clips) in [("near", near), ("far", far)] {
         for (n, frames) in clips.0.iter().enumerate() {
             // A far clip that is the near one bit for bit has nothing new to look for.
+            if bench.sweeps && CLIPS.get(n) == Some(&"running") {
+                continue;
+            }
             if place == "near" || near.0.get(n) != Some(frames) {
                 found.extend(search(n, frames).into_iter().map(|f| (place, n, f, frames.as_slice())));
             }

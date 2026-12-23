@@ -184,7 +184,7 @@ fault planted each. `just flicker` fails if a planted fault is missed or anythin
 | Name | What it is | How it is seen | Planted as |
 | --- | --- | --- | --- |
 | *unsteady* | A held scene changes | Two frames of the still clip differ in any pixel | — |
-| *flash* | There, or gone, for one frame | A pixel outside the range of the nine round the place it moved from, in the frame before and in the frame after; or the same of the two frames round it. On a running bench the picture must be as it was before | A mesh taken away a frame before its next is there; a body drawn half a metre aside for one frame |
+| *flash* | There, or gone, for one frame | A pixel outside the range of the nine round the place it moved from, in the frame before and in the frame after; or the same of the two frames round it. On a running bench the picture must be as it was before; one marked as sweeping (`Bench::sweeps`), whose blades go past in steps wider than themselves, is not searched as it runs | A mesh taken away a frame before its next is there; a body drawn half a metre aside for one frame |
 | *boil* | A surface that shows something else every frame | Flashes in one place on four frames; or a block that fits neither neighbour and is not on the way from the one to the other, as the view through a narrow slot is | Two boxes with their tops in one plane |
 | *step* | A change that stays, though only the camera moved | What a frame has and the one before had not, or the other way round, filling a square wider than the most any two things moved apart: a moving edge can uncover no more | — |
 | *hole* | A value that is not a number | A speck of pure black with bright pixels all round | A lamp of 2 cm whose light is not a number |
