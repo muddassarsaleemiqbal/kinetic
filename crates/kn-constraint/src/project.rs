@@ -43,6 +43,8 @@ const SURE: usize = 3;
 const EASED: f64 = 1e-4;
 const EASIER: f64 = 30.0;
 const EASIEST: f64 = 10.0;
+/// How far open a loop must stand after all that for its block's matrix to be found anew (`Part::shut_anew`), m or rad.
+const GAPES: f64 = 1e-4;
 /// The most a step may turn a hinge by, rad, before it is taken back as one that opens the loops is: past half a turn the same place is nearer the
 /// other way round, and a step that is right to first order in so small a gap turns nothing so far.
 const ROUND: f64 = core::f64::consts::PI;
@@ -274,6 +276,80 @@ impl Part<'_> {
             }
             if loops.iter().all(|(_, s)| s.done) {
                 break;
+            }
+        }
+        for (block, _) in loops {
+            self.shut_anew(rows, block, h);
+        }
+    }
+
+    /// Shuts a block's loops that the passes over the substep's own matrix left open by more than [`GAPES`]: from its trees as they stand now, their inertias, their loops'
+    /// arms and its matrix found again for every step. A crane's sling whose twenty links come taut within a substep is thrown 20 mm by its free motion and stands
+    /// nearly straight, its links turned since the matrix was made: each step on that one opened it wider than the last, and it stood 5 mm open for two substeps.
+    fn shut_anew(&mut self, rows: &[Row], block: &Block, h: f64) {
+        self.refresh_block(rows, block);
+        let mut worst = self.opening(rows, block);
+        if worst <= GAPES {
+            return;
+        }
+        let trees: std::collections::BTreeSet<usize> =
+            block.rows.iter().filter_map(|&r| rows.get(r)).flat_map(row_trees).flatten().collect();
+        let copies = |part: &Self| -> Vec<(usize, kn_articulation::Tree)> {
+            trees.iter().filter_map(|&t| part.trees.get(t).map(|tree| (t, tree.clone()))).collect()
+        };
+        let own = copies(self);
+        let places: Vec<usize> = (0..block.rows.len()).collect();
+        let statics = self.statics;
+        let mut ease = 0.0;
+        for _ in 0..REPEATS {
+            let before = copies(self);
+            let found = trees.iter().all(|&t| self.trees.get_mut(t).is_some_and(|tree| tree.found_anew(statics, h)));
+            let mut fresh: Vec<Row> = block.rows.iter().filter_map(|&r| rows.get(r).copied()).collect();
+            for row in &mut fresh {
+                self.turn_arms(row);
+                self.prepare_row(row);
+            }
+            let matrix = self.immutable_matrix(&fresh, places.clone());
+            if let Some(step) = self.projection(&fresh, &matrix, h, ease).filter(|_| found) {
+                self.displace_block(&step.solved(&step.y), None);
+            }
+            self.refresh_block(&fresh, &matrix);
+            let now = self.opening(&fresh, &matrix);
+            if now < worst {
+                (worst, ease) = (now, ease / EASIER);
+            } else {
+                for (t, tree) in before {
+                    if let Some(slot) = self.trees.get_mut(t) {
+                        *slot = tree;
+                    }
+                }
+                ease = kn_math::det::max(ease * EASIER, EASED);
+            }
+            if worst <= OPEN || ease > EASIEST {
+                break;
+            }
+        }
+        for (t, mut tree) in own {
+            if let Some(slot) = self.trees.get_mut(t) {
+                tree.stand_as(slot);
+                *slot = tree;
+            }
+        }
+    }
+
+    /// Turns a loop joint's row's arms to where its anchors are now.
+    fn turn_arms(&self, row: &mut Row) {
+        let Owner::Loop { joint, row: 0..=2 } = row.owner else { return };
+        let Some(j) = self.joints.get(joint) else { return };
+        let anchors = [
+            self.pose_of(j.parent).transform_point(j.desc.anchor_parent),
+            self.pose_of(j.child).transform_point(j.desc.anchor_child),
+        ];
+        for (side, anchor) in row.sides.iter_mut().zip(anchors) {
+            if let Side::Body { tree, link, j, .. } = side
+                && let Some(l) = self.trees.get(*tree).and_then(|t| t.links.get(*link))
+            {
+                *j = Sv::force_at(j.lin, anchor - l.dyn_.at);
             }
         }
     }

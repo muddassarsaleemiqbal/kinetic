@@ -31653,7 +31653,7 @@ own cutting row carries its pull with the soil's, where along the lip it lies, s
 
 **A fault it brought up.** A lip that the ground had stopped was given no resistance the step after, for it was not advancing; so it lurched every other step and crept at half the bank's strength. Buckets, blades and tines now are held on by what stopped them (their row only ever resists).
 
-**Checked.** By hand 30 mm of oak in 300 kPa of soil: 11.8 kN after 0.30 m. A lip meets it with that within 3 %, on half that force times that way of work, and parts it into two; one under it or wide of it it never feels; an 80 mm one stalls a drive with 20 kN to spare, still to a tenth of a millimetre, until it pushes harder. On bench 13 a digger's trench parts an oak's main root in the first minute; it held the bucket with 24 kN before it went.
+**Checked.** By hand 30 mm of oak in 300 kPa of soil: 11.8 kN after 0.30 m. A lip meets it with that within 3 %, on half that force times that way of work, and parts it into two; one under it or wide of it it never feels; an 80 mm one stalls a drive with 20 kN to spare, still to a tenth of a millimetre, until it pushes harder. On bench 8 a digger's trench parts an oak's main root in the first minute; it held the bucket with 24 kN before it went.
 
 **Left:** roots have no branches, do not turn round stones, and nothing but a bucket meets them. A root's room in the ground is not taken from the soil's, under a hundredth of it.
 
@@ -31721,3 +31721,24 @@ stiffness, a rail and a cross member agree on where they meet. A boom that is on
 **Checked.** A welded bar's droop and a boom's tip against the textbook's within 3 % (the welds' lengths are cut off at the bodies' middles). In the lab an open frame with a loose load in one corner hangs that corner 64 mm, the same frame closed by a second cross member 4 mm, and a boom's tip with 900 kg on it 56 mm.
 
 **Left:** what only rests on a boom by contact counts with its weight, spread along it. No game machine is drawn so yet: Phase 2's drawing takes it from here. A hook hung on a sagging boom is drawn lower but its rope is not made longer.
+
+## 1108. The inertia lent to light links takes no energy from nothing (`kn-articulation` `stiff.rs`, `momentum.rs`; issue #43) (2026-12-23)
+
+**Context.** Seed 2000284, found by 400 fresh worlds: a closed chain of 33 links from 3 mg to 100 kg, fallen with 26 kJ, whips a 7 g link round at 2,000 rad/s and gains about 1 kJ in every substep until one link goes at 768 m/s. Substeps four and thirty times finer slow it down and do not stop it.
+
+**Cause.** A light link between heavy ones is lent an armature, so that its swing is slow enough to be stepped (`h² K − I`, issue #42). The armature turns with the joint and holds `½ A q̇²`, and no body has that energy. This chain's armatures held 1.08 MJ. It came from nothing in three places:
+- *Each substep.* The rates are set again after the positions move, from the links' momenta and the bodies' mass alone; the armature got whatever rate came out. The springs' armature had the same fault and its own mend (the momenta's move holds it); the geometric one was left out.
+- *When it is raised.* A loop's share of the weight grows as the machine moves, and its armature with it: on a joint at 620 rad/s an armature of 0.37 kg m² came up already turning, 71 kJ.
+- *When a joint is put in another's place.* A tree that breaks is joined again through one of its loops. The link that hung from the broken joint kept that one's armature, and the joining set the rates in the bodies' mass alone: 500 kJ.
+
+The free motion then handed it to the links, rightly, as it conserves the two together.
+
+**Decision.** The armature's momentum is held wherever the bodies' is: in the move after each substep and where trees are joined (`Tree::keep_momenta`, `take_momenta`). One that is raised comes up at rest and is caught by its joint, inelastically: the links' momenta and what the armature had are kept, and no energy is made. It is caught right after the substep's free motion and not before it, so that the rows that hold the loops shut answer the catch in the same substep. A ball's share is held in the axes its turn carries it to. A link hung from a new joint has none until it is given one. The first armature a joint is ever given turns
+with it, for the rates are then its builder's.
+
+**What it costs.** A raise takes speed from a light joint that turns fast. It is what the loan means: the joint now carries more. A machine at rest or slow, as machines are when their armatures are set, loses nothing to speak of.
+
+**A sling that comes taut.** With it a crane's sling of twenty links, thrown 20 mm by its free motion in the substep in which it came taut, stood 5 mm open for two substeps in one run of four (none of seven had before, by luck of the timing: another change to the projection met the same). The projection steps on the matrix, the inertias and the anchors' arms that the substep began with. Those of a chain that has gone from slack to
+straight are wrong, and each step opened it wider than the last. A block still open by more than 0.1 mm after its rounds now finds all three anew where it stands, for each step (`Part::shut_anew`): 3.5 mm, 0.85, 0.14, 0.006, 10⁻⁵.
+
+**Checked.** The seed holds and is a test. The whole suite of 3,574 tests was run with it: seven failed, none of them by it, and are put right.

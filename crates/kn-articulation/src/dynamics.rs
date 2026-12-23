@@ -304,8 +304,9 @@ fn velocity(
             let (tau, armature) = compliance(&desc, link.q, damped, (h, spring), pf);
             // A drive's damping, like a damper's, is moved onto the left-hand side: one-axis joints only.
             let c = if desc.dofs() == 1 { link.dyn_.drive_damping } else { 0.0 };
-            // The geometric stiffness's armature, constant (`stiff.rs`), in any stepped pass.
-            let geometric = if h > 0.0 { link.dyn_.geometric } else { 0.0 };
+            // The geometric stiffness's armature, constant (`stiff.rs`), wherever the springs' is counted: in the free motion and in what moves its
+            // rates on from there (`momentum.rs`).
+            let geometric = if spring > 0.0 { link.dyn_.geometric } else { 0.0 };
             // The damper is backward Euler: `F − c (q̇₀ + h q̈)`, the step's start rate `q̇₀` read at every
             // Runge-Kutta stage, `c h q̈` taken implicitly by the armature `h c`. Read at each stage's own rate, the
             // stages' growth, `½ h q̈` on average, was taken a second time: a slider held on a wall by a 2 kN line at

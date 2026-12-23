@@ -65,13 +65,14 @@
 //! the bare metric, the solve was free to change that rate at no cost, and a 0.25 g pin on a ball sprung at 4e8 N·m/rad
 //! under a tumbling plate had its rate set afresh each substep, its spin pumped from 7e3 to 1e7 rad/s in four substeps
 //! until the tree faulted. So the solve is of `(M + A) q̇ = Jᵀ p + A q̇₀` ([`Tree::move_to`]): the momenta held in the
-//! mass the free motion moved them with, the springs' share too; a joint with no spring is as before.
+//! mass the free motion moved them with, the springs' share too; a joint with no spring is as before. The armature lent to a light link (`stiff.rs`) is held with them.
 
 use kn_body::{Pose, Si, Sv};
 use kn_math::{DVec3, det};
 
 use super::response::Source;
 use super::{Link, Parent, Tree};
+use crate::joint::JointKind;
 
 impl Tree {
     /// Sets the rates and the free root's velocity to keep the links' momenta, read from their velocities as the
@@ -104,14 +105,17 @@ impl Tree {
             .collect();
         // A closed tree's centre and totals, from the substep's start (`closed.rs`).
         self.close_momenta(&mut momenta, g, h);
-        // Each sprung joint's armature and its rates before the move: the free motion's mass carries it (`¼ h² k`,
-        // `dynamics.rs`, `compliance`), so its share of the momenta is held too.
+        // Each joint's armature and its rates before the move: the free motion's mass carries it (a spring's `¼ h² k`,
+        // `dynamics.rs`, `compliance`, and the geometric stiffness's, `stiff.rs`), so its share of the momenta is held too.
         let held: Vec<(f64, DVec3)> = self
             .links
             .iter()
-            .map(|l| (l.joint.map_or(0.0, |(_, desc)| super::dynamics::spring_armature(&desc, h)), l.qd))
+            .map(|l| {
+                let spring = l.joint.map_or(0.0, |(_, desc)| super::dynamics::spring_armature(&desc, h));
+                (spring + l.dyn_.geometric, carried(l))
+            })
             .collect();
-        // The articulated inertias of the new configuration with the springs' armature and nothing else: with no step
+        // The articulated inertias of the new configuration with those armatures and nothing else: with no step
         // the dampers and drives add no implicit armature (`h c`), which would take their damping out of the motion
         // again (its bias terms are not used). Its pass also reads the links' velocities there at the rates as they
         // stand.
@@ -126,13 +130,15 @@ impl Tree {
     /// `q̇ = M⁻¹ Jᵀ p`, the tree's response to the momenta applied as impulses at rest (Featherstone, *Rigid Body
     /// Dynamics Algorithms*, 2008, section 7.3). It is a perfectly inelastic impact through its joints: their impulses
     /// are internal, so a free tree's linear and angular momentum are kept, and its kinetic energy is no more than the
-    /// links' own.
+    /// links' own and their joints' armatures' together.
     pub fn take_momenta(&mut self, statics: &[Pose], p: &[Sv]) {
         if self.is_lone() || self.links.is_empty() {
             return;
         }
-        if self.articulated_body_with(statics, DVec3::ZERO, (0.0, 0.0), Some(0.0)) {
-            self.move_to(p, &[]);
+        // The geometric stiffness's armature goes on turning as it did (`stiff.rs`): with the springs' step next to nothing, theirs is not in it.
+        let held: Vec<(f64, DVec3)> = self.links.iter().map(|l| (l.dyn_.geometric, l.qd)).collect();
+        if self.articulated_body_with(statics, DVec3::ZERO, (0.0, f64::MIN_POSITIVE), Some(0.0)) {
+            self.move_to(p, &held);
         }
     }
 
@@ -152,7 +158,7 @@ impl Tree {
     /// `held` gives each joint's armature `A` and its rates `q̇₀` before the move, or is empty: the solve is then of
     /// `(M + A) q̇ = Jᵀ p + A q̇₀`, the momenta held in the mass the free motion moved them with, each spring's share
     /// of its joint's rate kept.
-    fn move_to(&mut self, p: &[Sv], held: &[(f64, DVec3)]) {
+    pub(super) fn move_to(&mut self, p: &[Sv], held: &[(f64, DVec3)]) {
         let mut last = f64::INFINITY;
         // The rates before the last solve: the joints', the free root's, and the bushings' slides' in link order.
         let mut kept: (Vec<DVec3>, Sv, Vec<DVec3>) = (Vec::new(), Sv::ZERO, Vec::new());
@@ -265,6 +271,21 @@ impl Link {
         let v = self.v.point_velocity(self.pose.position - self.dyn_.at);
         self.central_inertia(self.pose.rotation).mul_motion(Sv::new(self.v.ang, v))
     }
+}
+
+/// The rates its joint's armature is held at through the turn. A ball's are a relative angular velocity in world axes, and its armature the same about every
+/// axis: held in those axes it keeps its momentum. A round link's part along its own axis turns with it as its own momentum does (module documentation): held
+/// where the axis was, a spin of `ω` lost `ω δ² / 2` of itself in a turn `δ` of it.
+fn carried(l: &Link) -> DVec3 {
+    if !matches!(l.joint, Some((_, desc)) if matches!(desc.kind, JointKind::Ball)) {
+        return l.qd;
+    }
+    let mut held = l.qd;
+    if let Some(axis) = round_axis(l) {
+        let (free, moved) = (l.rk.rot_free * axis, l.rk.rot_moved * axis);
+        held += moved * (l.qd.dot(free) - held.dot(moved));
+    }
+    l.pose.rotation * l.rk.rot_moved.inverse() * held
 }
 
 /// The axis of a round link in its own axes, the principal axis whose other two moments are the same (not all three):

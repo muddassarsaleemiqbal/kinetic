@@ -100,6 +100,53 @@ fn a_free_chain_pulled_from_both_sides_keeps_its_armature() {
     assert!((middle - (h * h * 1e5 * 9.806_65 * 0.26 - own)).abs() < 1e-5, "middle link's armature {middle}");
 }
 
+/// What a tree's links and their joints' armatures move with, J.
+fn moves_with(t: &Tree) -> f64 {
+    let lent: f64 = t.links.iter().map(|l| 0.5 * l.dyn_.geometric * l.qd.length_squared()).sum();
+    t.kinetic_energy() + lent
+}
+
+/// Issue #43: an armature that comes up on a joint that turns is caught by it. A 1 g rod at 100 rad/s on its ball, given `A = 4.426 59 kg·m²` for the 100 t beyond it, has
+/// `½ A q̇² = 22 kJ` if it turns with it at once. Caught, the joint keeps its momentum, `I q̇ = 2.25e-5 kg·m² × 100 rad/s`, and all but stops. Given it as it is built,
+/// it turns with it as its builder has it.
+#[test]
+fn an_armature_raised_on_a_turning_joint_is_caught() {
+    let statics = [Pose::IDENTITY];
+    let g = DVec3::new(0.0, -9.806_65, 0.0);
+    let h = 1.0 / 240.0;
+    let turning = || {
+        let mut t = chain(&[1e-3, 1e-3, 1e5]);
+        // The middle link folds under the first, so that the load stands still.
+        let spun = DVec3::Z * 100.0;
+        for (l, qd) in t.links.iter_mut().zip([spun, spun * -2.0, spun]) {
+            l.qd = qd;
+            // Rods as thick as a twentieth of their length: a ball turns them about their own axes too.
+            l.inertia.x = 0.01 * l.inertia.y;
+        }
+        t.forward_kinematics(&statics);
+        t.sync_velocities(&statics);
+        t
+    };
+    let mut built = turning();
+    built.set_stiffness_armature(g, h);
+    assert!(built.links.iter().all(|l| l.qd.length() >= 100.0) && moves_with(&built) > 2e4);
+    let mut t = turning();
+    t.set_stiffness_armature(DVec3::ZERO, h);
+    let before = moves_with(&t);
+    t.set_stiffness_armature(g, h);
+    assert!(t.lags());
+    let rates: Vec<DVec3> = t.links.iter().map(|l| l.qd).collect();
+    t.catch(&rates, &statics, DVec3::ZERO, h);
+    let after = moves_with(&t);
+    assert!(t.links.first().is_some_and(|l| l.dyn_.geometric > 4.0));
+    assert!(after <= before * (1.0 + 1e-9), "{before} J, then {after}");
+    assert!(
+        t.links.iter().take(2).all(|l| l.qd.length() < 0.1),
+        "{:?}",
+        t.links.iter().map(|l| l.qd).collect::<Vec<_>>()
+    );
+}
+
 fn geometric(t: &Tree) -> Vec<f64> {
     t.links.iter().map(|l| l.dyn_.geometric).collect()
 }

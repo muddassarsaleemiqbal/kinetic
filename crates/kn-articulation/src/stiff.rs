@@ -25,6 +25,14 @@
 //!   swing is fastest: each rise lent the armature `½ ΔA q̇²` of energy the bodies then took back, a parametric pump
 //!   that gained 1 % of a 100 t pendulum's fall in 2.3 s.
 //!
+//! **What it takes it gives back, and no more** (#43, decisions §1108). The armature holds `½ A q̇²` that no body has: 1 MJ of it on the grams at the end of a
+//! closed chain that had fallen with 26 kJ. It is no fault while it is only lent, but it was made from nothing in three places, and the bodies then drew
+//! on it, 1 kJ a substep. The momenta's move (`momentum.rs`), after each substep and where trees are joined, set the joints' rates in the bodies' mass alone, and so gave the armature
+//! whatever rate that left it: it now holds the armature's momentum too. A link hung from another joint kept the armature of the one before: it now has none. And an armature raised
+//! on a joint that turned came up turning with it: it now comes up at rest, and the joint has to carry it along (`Tree::catch`), once the next free motion has ended, so that the rows
+//! straight after it shut the loops that this wrenches: caught before it, a machine that slammed its steering into its stop opened a ball by 3.6 mm. One that a joint is given first, as its tree is
+//! built, turns with it: the rates are its builder's.
+//!
 //! **A free tree hangs from nothing.** Hung from the world, a tree's joints carry what is beyond them. A free tree
 //! rests on whatever touches it, and its root is only where its coordinates start: taking the root to carry the rest
 //! gave seed 100756's 1 g capsule, as root, a ball to a 79 g cylinder with an armature 20 times its own inertia, for
@@ -51,11 +59,14 @@
 //! `A = h² K_design / MAX_TURN²`. A design from the rows' measured tension fed back on itself (see
 //! `World::loop_weight_shares`).
 
+use kn_body::{Pose, Sv};
 use kn_math::DVec3;
 
 use crate::joint::JointKind;
 use crate::{Parent, Tree};
 
+/// How much an armature may grow by the order its sums are taken in, and count as the same.
+const SAME: f64 = 1.0 + 1e-9;
 /// The most a joint may turn in one substep, in radians, and so the most a loop's tension may swing a link in one,
 /// as `h ω`.
 pub const MAX_TURN: f64 = 0.25;
@@ -63,7 +74,7 @@ pub const MAX_TURN: f64 = 0.25;
 impl Tree {
     /// Sets each link's armature for its joint's geometric stiffness (see the module), for gravity `g` and a free
     /// motion of the world's set substep `h`. Depends only on the tree's masses and joints, so it is the same for a
-    /// tree from step to step.
+    /// tree from step to step. One raised on a joint comes up at rest, and catches its motion in the next free motion ([`Self::catch`]).
     pub fn set_stiffness_armature(&mut self, g: DVec3, h: f64) {
         let n = self.links.len();
         let weight = g.length();
@@ -85,6 +96,7 @@ impl Tree {
         }
         for (l, k) in self.links.iter_mut().zip(stiffness) {
             let loops = l.dyn_.loop_design / (MAX_TURN * MAX_TURN);
+            let was = l.dyn_.geometric;
             l.dyn_.geometric = match l.joint {
                 Some((_, desc)) if matches!(desc.kind, JointKind::Hinge { .. } | JointKind::Ball) => {
                     let wanted = h * h * (k + loops);
@@ -93,11 +105,52 @@ impl Tree {
                 }
                 _ => 0.0,
             };
+            // One given its first is as it was built, its rates its builder's.
+            let whole = !l.dyn_.armed || l.dyn_.geometric <= was * SAME;
+            l.dyn_.armed = true;
+            l.dyn_.still = if whole {
+                kn_math::det::min(l.dyn_.still, l.dyn_.geometric)
+            } else {
+                l.dyn_.still + l.dyn_.geometric - was
+            };
         }
     }
 }
 
 impl Tree {
+    /// Whether any joint has more armature than turns with it ([`Self::catch`]).
+    #[must_use]
+    pub fn lags(&self) -> bool {
+        self.links.iter().any(|l| l.dyn_.still > 0.0)
+    }
+
+    /// The joints' rates once the armatures raised on them have come up to them, from the free motion's step `h` on in which they had `before`: an inelastic catch, the links' momenta and
+    /// the armatures' kept (`Tree::move_to`; module documentation).
+    pub fn catch(&mut self, before: &[DVec3], statics: &[Pose], g: DVec3, h: f64) {
+        // Its first pass reads the links' velocities at the rates as they stand.
+        if !self.articulated_body_with(statics, DVec3::ZERO, (0.0, h), Some(0.0)) {
+            return;
+        }
+        let momenta: Vec<Sv> = self.links.iter().map(crate::Link::momentum).collect();
+        let held: Vec<(f64, DVec3)> = self
+            .links
+            .iter()
+            .zip(before)
+            .map(|(l, &was)| {
+                let spring = l.joint.map_or(0.0, |(_, desc)| crate::dynamics::spring_armature(&desc, h));
+                let all = spring + l.dyn_.geometric;
+                // What came up at rest has only what the free motion gave it.
+                (all, if all > 0.0 { l.qd - was * (l.dyn_.still / all) } else { l.qd })
+            })
+            .collect();
+        self.links.iter_mut().for_each(|l| l.dyn_.still = 0.0);
+        self.move_to(&momenta, &held);
+        // The rows that come next are solved with the answer the free motion leaves, dampers and all.
+        if self.articulated_body(statics, g, h) {
+            self.refresh_velocities();
+        }
+    }
+
     /// Each link's mass with all its descendants'.
     fn subtree_masses(&self) -> Vec<f64> {
         let mut subtree: Vec<f64> = self.links.iter().map(|l| l.mass).collect();

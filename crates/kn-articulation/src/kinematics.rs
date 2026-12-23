@@ -104,6 +104,23 @@ impl Tree {
         self.stale.clone_from(&placed.stale);
     }
 
+    /// Finds its articulated inertias and its links' answers again where it stands now, through a substep `h`, for a projection that has moved it far from where they were
+    /// found. Its velocities and accelerations are then not the substep's: for a copy ([`Tree::stand_as`]). `false` if they are singular.
+    pub fn found_anew(&mut self, statics: &[Pose], h: f64) -> bool {
+        self.refresh_poses(statics);
+        let found = self.articulated_body_with(statics, DVec3::ZERO, (0.0, h), Some(crate::dynamics::BALL_CONDITION));
+        self.compute_omega();
+        found
+    }
+
+    /// Stands its links as `other`'s stand, the same tree moved, all else its own.
+    pub fn stand_as(&mut self, other: &Self) {
+        for (l, o) in self.links.iter_mut().zip(&other.links) {
+            (l.q, l.pose) = (o.q, o.pose);
+        }
+        self.stale.clone_from(&other.stale);
+    }
+
     /// Brings every link's pose up to its joint positions if any lags them ([`Tree::displace_joints`]).
     pub fn refresh_poses(&mut self, statics: &[Pose]) {
         if !self.stale.is_empty() {

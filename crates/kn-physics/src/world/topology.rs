@@ -240,6 +240,8 @@ impl World {
             root.slide =
                 matches!(desc.kind, JointKind::Bushing(_)).then(|| Box::new(kn_articulation::Slide::moving(rel_v)));
             root.joint = Some((id, *desc));
+            // What it was lent for the joint it hung from before is no part of this one (`kn-articulation`, `stiff.rs`).
+            (root.dyn_.geometric, root.dyn_.still, root.dyn_.loop_design) = (0.0, 0.0, 0.0);
             root.parent = match (target, self.bodies.get(parent).map(|b| b.place)) {
                 (Some((_, link)), _) => Parent::Link(link),
                 (None, Some(Place::Static(s))) => Parent::World(s),
@@ -483,8 +485,9 @@ impl World {
                     l.torque = DVec3::ZERO;
                     // The armature and the loops' design it came from belong to the machine, not to where it stands:
                     // kept, as every other edit keeps them (the safety audit, R7: a teleport alone reset them).
-                    let (geometric, loop_design) = (l.dyn_.geometric, l.dyn_.loop_design);
-                    l.dyn_ = kn_articulation::LinkDynamics { geometric, loop_design, ..Default::default() };
+                    let kn_articulation::LinkDynamics { geometric, armed, still, loop_design, .. } = l.dyn_;
+                    l.dyn_ =
+                        kn_articulation::LinkDynamics { geometric, armed, still, loop_design, ..Default::default() };
                 }
                 t.forward_kinematics(&self.statics);
                 t.sync_velocities(&self.statics);

@@ -92,7 +92,12 @@ impl Scene<'_> {
             if !t.is_lone() {
                 t.set_stiffness_armature(g, base);
             }
-            if !t.integrate_free(statics, g, h) {
+            let lagging: Option<Vec<kn_math::DVec3>> = t.lags().then(|| t.links.iter().map(|l| l.qd).collect());
+            if t.integrate_free(statics, g, h) {
+                if let Some(before) = lagging {
+                    t.catch(&before, statics, g, h);
+                }
+            } else {
                 // A singular inertia or a state no longer finite: the tree stops where it started, counted.
                 t.restore_start(statics);
                 sleep(t);

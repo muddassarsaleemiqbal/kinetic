@@ -263,6 +263,13 @@ fn a_jammed_contact_stores_no_force() {
     assert!(outcome.is_ok(), "{:?}", outcome.err());
 }
 
+/// A closed chain of 33 links from 3 mg to 100 kg whose light end whips round: the armatures lent to its light joints (`kn-articulation`, `stiff.rs`) had 1 MJ made from nothing, and
+/// gave it to the links at 1 kJ a substep, until one went at 768 m/s (#43, decision §1108).
+#[test]
+fn a_chain_draws_no_energy_from_its_armatures() {
+    assert_eq!(super::run(2_000_284, false), Ok(()));
+}
+
 /// Two chains closed into loops, whose loops' last forces, held through the next free motion, threw the gram bars between
 /// them (`kn-constraint`, `held/cut.rs`; #43): 100380 ended in a fault at step 31, 100484 at 317 m/s at step 76.
 #[test]
