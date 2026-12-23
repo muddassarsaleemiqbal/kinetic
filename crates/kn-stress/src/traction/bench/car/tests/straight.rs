@@ -33,6 +33,7 @@ const PICKUP: Design = Design {
         arm: 0.14,
         trail: 0.03,
         rods: 610e3,
+        shank: 0.014,
         friction: 200.0,
         oil: false,
         most: 12e3,

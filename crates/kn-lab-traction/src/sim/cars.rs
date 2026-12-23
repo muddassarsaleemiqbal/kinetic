@@ -1,6 +1,6 @@
 //! Bench 2's vehicles and tests: what a key does to each, its frame, and what it shows.
 
-use kn_stress::traction::bench::car::{Cars, Hands, Kind, Nuts, Pulled, Springs, Test, Towed};
+use kn_stress::traction::bench::car::{Bent, Cars, Hands, Kind, Nuts, Pulled, Springs, Test, Towed};
 
 use super::Act;
 use crate::palette::Tone;
@@ -11,6 +11,8 @@ const STEPS: u32 = 4;
 const SPEEDS: (f64, f64, f64) = (5.0, 30.0, 110.0);
 /// The speed a car first tows at, km/h.
 const TOWING: f64 = 80.0;
+/// The speed it first strikes the kerb at, km/h.
+const STRIKES: f64 = 60.0;
 
 /// The test on the bench, by its place in the round of them.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -25,6 +27,7 @@ enum Which {
     Loose,
     Tow,
     Rusty,
+    Kerb,
     Free,
 }
 
@@ -33,7 +36,7 @@ enum Which {
 pub(crate) struct Garage {
     pub(crate) kind: Kind,
     which: Which,
-    /// The lane change's speed or the tow's, km/h, where a key has set it.
+    /// The lane change's speed, the tow's or the kerb's, km/h, where a key has set it.
     speed: Option<f64>,
     wet: bool,
     worn: bool,
@@ -57,7 +60,11 @@ impl Default for Garage {
 
 impl Garage {
     fn speed(&self) -> f64 {
-        let first = if self.which == Which::Tow { TOWING } else { self.kind.lane_speed() * 3.6 };
+        let first = match self.which {
+            Which::Tow => TOWING,
+            Which::Kerb => STRIKES,
+            _ => self.kind.lane_speed() * 3.6,
+        };
         self.speed.unwrap_or(first)
     }
 
@@ -71,6 +78,7 @@ impl Garage {
             Which::Loose => Test::Loose,
             Which::Tow => Test::Tow { speed: self.speed() / 3.6, towed: self.towed },
             Which::Rusty => Test::Rusty,
+            Which::Kerb => Test::Kerb(self.speed() / 3.6),
             Which::Free => Test::Free,
         }
     }
@@ -101,13 +109,14 @@ impl Garage {
                     Which::Park => Which::Ferry,
                     Which::Ferry => Which::Loose,
                     Which::Loose => Which::Rusty,
-                    Which::Rusty if self.kind.truck() => Which::Free,
-                    Which::Rusty => Which::Tow,
+                    Which::Rusty => Which::Kerb,
+                    Which::Kerb if self.kind.truck() => Which::Free,
+                    Which::Kerb => Which::Tow,
                     Which::Tow => Which::Free,
                     Which::Free => Which::Lane,
                 };
             }
-            Act::Less | Act::More if matches!(self.which, Which::Lane | Which::Tow) => {
+            Act::Less | Act::More if matches!(self.which, Which::Lane | Which::Tow | Which::Kerb) => {
                 let (step, least, most) = SPEEDS;
                 let by = if act == Act::More { step } else { -step };
                 self.speed = Some((libm::round(self.speed() + by)).clamp(least, most));
@@ -124,7 +133,7 @@ impl Garage {
     /// The test's keys.
     pub(crate) const fn keys(&self) -> &'static str {
         match self.which {
-            Which::Lane => "[ ] speed",
+            Which::Lane | Which::Kerb => "[ ] speed",
             Which::Pad | Which::Park | Which::Ferry | Which::Loose | Which::Rusty => "",
             Which::Tow => "[ ] speed  L what it tows",
             Which::Brake => "G wet  L worn  P ABS",
@@ -193,6 +202,7 @@ pub(crate) fn lines(cars: &Cars) -> Vec<(String, Tone)> {
         Test::Loose => nuts(&r.nuts.unwrap_or_default()),
         Test::Tow { .. } => pulled(&r.pulled.unwrap_or_default()),
         Test::Rusty => springs(&r.springs.unwrap_or_default()),
+        Test::Kerb(_) => bent(&r.bent.unwrap_or_default()),
         Test::Free => (format!("wheels turned {:.0}°", r.steer.to_degrees()), Tone::Plain),
     });
     let each = |xs: [f64; 4], by: f64| xs.map(|x| format!("{:.0}", x * by)).join(" ");
@@ -241,6 +251,25 @@ fn springs(s: &Springs) -> (String, Tone) {
     }
 }
 
+/// What the kerb has done to the steering.
+fn bent(b: &Bent) -> (String, Tone) {
+    if b.blow <= 0.0 {
+        return ("a traffic island ahead, its nose between the wheels".to_owned(), Tone::Plain);
+    }
+    let blow = format!("the kerb struck with {:.0} kN", b.blow / 1e3);
+    if b.shorter <= 0.0 {
+        return (format!("{blow}, and the tie rod has held"), Tone::Good);
+    }
+    let words = format!(
+        "{blow}: left tie rod bent {:.0} mm out, front wheels {:.1}° apart, their tyres fighting with {:.0} N, steering wheel {:.0}° askew",
+        1e3 * b.bow,
+        b.toe.to_degrees(),
+        b.fight,
+        b.wheel.abs().to_degrees()
+    );
+    (words, Tone::Bad)
+}
+
 /// The loads in kN, a decimal each.
 fn each_tenth(loads: [f64; 4]) -> String {
     loads.map(|x| format!("{:.1}", x / 1e3)).join(" ")
@@ -266,6 +295,7 @@ fn title(test: Test) -> String {
             format!("{} on its ball at {:.0} km/h, struck by a gust, then stopped", towed.name(), speed * 3.6)
         }
         Test::Rusty => "a front spring rusted through its coat, each bump 20 000 of life's".to_owned(),
+        Test::Kerb(v) => format!("over a traffic island's nose at {:.0} km/h", v * 3.6),
         Test::Free => "yours to drive".to_owned(),
     }
 }

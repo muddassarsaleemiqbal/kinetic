@@ -95,6 +95,8 @@ pub(super) struct Steers {
     pub trail: f64,
     /// What a tie rod gives with its balls, the rack's mounts and the arm it pulls, N/m.
     pub rods: f64,
+    /// Its tie rods' shanks' diameter, m.
+    pub shank: f64,
     /// Its rack's friction, N.
     pub friction: f64,
     /// Whether oil helps it rather than a motor, and the most it is helped by, N.
@@ -104,8 +106,16 @@ pub(super) struct Steers {
 }
 
 /// A car's steering: a motor on a rack of 50 mm a turn with 140 mm arms, 17.6 to 1.
-const CAR: Steers =
-    Steers { rack: [0.05, 0.075], arm: 0.14, trail: 0.025, rods: 410e3, friction: 200.0, oil: false, most: 9e3 };
+const CAR: Steers = Steers {
+    rack: [0.05, 0.075],
+    arm: 0.14,
+    trail: 0.025,
+    rods: 410e3,
+    shank: 0.014,
+    friction: 200.0,
+    oil: false,
+    most: 9e3,
+};
 
 impl Kind {
     /// The next one round.
@@ -241,6 +251,7 @@ impl Kind {
                     arm: 0.25,
                     trail: 0.05,
                     rods: 1.9e6,
+                    shank: 0.036,
                     friction: 800.0,
                     oil: true,
                     most: 26e3,

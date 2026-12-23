@@ -14,6 +14,7 @@ use super::course::{Lane, RADIUS, lanes, line};
 use super::design::Kind;
 use super::driver::{Bicycle, Channel, turned};
 use super::ferry::{EDGE, Ferry, Quay};
+use super::kerb::{Bent, Kerb};
 use super::nuts::{Loose, Nuts};
 use super::rusty::{self, Bumpy, Springs};
 use super::towed::{Pulled, Swings, Towed, Trailer};
@@ -85,6 +86,8 @@ pub enum Test {
     },
     /// Over speed bumps with a front spring rusted through its coat, until it breaks.
     Rusty,
+    /// Straight on at a speed, m/s, over a traffic island's nose, whose kerb the left wheels strike from inside, at a slant.
+    Kerb(f64),
     /// Driven by hand.
     Free,
 }
@@ -119,6 +122,7 @@ impl Test {
             | Self::Ferry
             | Self::Loose
             | Self::Rusty
+            | Self::Kerb(_)
             | Self::Tow { .. }
             | Self::Free => None,
         }
@@ -181,6 +185,8 @@ pub struct Reading {
     pub nuts: Option<Nuts>,
     /// The front springs, where the left one is rusted.
     pub springs: Option<Springs>,
+    /// What the kerb has done.
+    pub bent: Option<Bent>,
     /// A rear axle on air: its left and its right spring's gauge pressure, Pa, and height, m, and the main reservoir's pressure.
     pub air: Option<([[f64; 2]; 2], f64)>,
     /// Whether its test is over.
@@ -194,6 +200,7 @@ pub struct Cars {
     pub(super) car: Car,
     ferry: Option<Ferry>,
     nuts: Option<Loose>,
+    kerb: Option<Kerb>,
     swings: Swings,
     clock: f64,
     steer: f64,
@@ -219,7 +226,7 @@ impl Cars {
     #[must_use]
     pub fn new(kind: Kind, test: Test) -> Option<Self> {
         let speed = match test {
-            Test::LaneChange(v) => v,
+            Test::LaneChange(v) | Test::Kerb(v) => v,
             Test::Skidpad => PAD.0,
             Test::Brake { .. } | Test::Stop(_) => test.stop().map_or(0.0, |s| s.from.value()),
             Test::Ferry => ABOARD.0,
@@ -233,6 +240,7 @@ impl Cars {
         let mut car = Car::new(design, road, speed)?;
         let ferry = if aboard { Some(Ferry::new(&mut car.world)?) } else { None };
         let nuts = if test == Test::Loose { Some(Loose::new(&car)?) } else { None };
+        let kerb = if matches!(test, Test::Kerb(_)) { Some(Kerb::new(&mut car)?) } else { None };
         if test == Test::Rusty {
             rusty::fit(&mut car);
         }
@@ -249,6 +257,7 @@ impl Cars {
             car,
             ferry,
             nuts,
+            kerb,
             swings: Swings::default(),
             clock: 0.0,
             steer: 0.0,
@@ -316,6 +325,9 @@ impl Cars {
         let laid = self.ferry.as_ref().map_or_else(Laid::default, |f| f.decks.look(&self.car.world));
         let edge = self.ferry.as_ref().map(|_| EDGE);
         let bumps = self.test == Test::Rusty;
+        if let Some(kerb) = &self.kerb {
+            kerb.prepare(&mut self.car);
+        }
         let _ = self.car.step(|t| {
             let road = Bumpy { plane: road(t, stop, speed, slope), bumps };
             laid.over(Quay { road, edge }, Shoe::Rubber)
@@ -345,7 +357,8 @@ impl Cars {
             | Test::Stop(_)
             | Test::Ferry
             | Test::Loose
-            | Test::Rusty => self.preview(pose, speed),
+            | Test::Rusty
+            | Test::Kerb(_) => self.preview(pose, speed),
         };
         self.steer = turned(self.steer, asked, dt);
         // A driver who knows the course is as quick at speed as parked.
@@ -400,6 +413,13 @@ impl Cars {
             // And brakes gently once the spring has.
             Test::Rusty if self.reading.springs.is_some_and(|s| s.broken > 0) => (0.0, 0.2),
             Test::Rusty => (hold(TOWN), 0.0),
+            Test::Kerb(v) => {
+                let x = self.car.pose().position.x;
+                match self.kerb.as_ref().and_then(|k| k.holds(x, v)) {
+                    Some(v) => (hold(v), if speed > v + 1.0 { 0.4 } else { 0.0 }),
+                    None => (0.0, 0.3),
+                }
+            }
             Test::Ferry => {
                 let left = self.ferry.as_ref().map_or(0.0, Ferry::stop) - self.car.pose().position.x;
                 let (cruise, slowing) = ABOARD;
@@ -447,7 +467,11 @@ impl Cars {
         let left = pose.rotation * -DVec3::Z;
         let speed = v.length();
         let yaw = w.dot(DVec3::Y);
-        let force: f64 = self.car.corners.iter().map(|c| across(&c.tyre, &self.car.world, left)).sum();
+        let mut sides = [0.0; 4];
+        for (side, c) in sides.iter_mut().zip(&self.car.corners) {
+            *side = across(&c.tyre, &self.car.world, left);
+        }
+        let force: f64 = sides.iter().sum();
         let lateral = force / (self.car.design.mass * G);
         let r = &mut self.reading;
         r.time = (self.clock - SETTLE).max(0.0);
@@ -474,6 +498,13 @@ impl Cars {
                 self.swings.add(p.angle, p.rate);
             }
             p.damping = self.swings.damping();
+        }
+        if let Some(kerb) = self.kerb.as_mut() {
+            // Once it is slowing, what it reads is its stop's.
+            if speed > 1.0 {
+                kerb.read(&self.car, [sides[0], sides[1]], dt);
+            }
+            r.bent = Some(kerb.done);
         }
         r.nuts = self.nuts.as_ref().map(Loose::reading);
         r.springs = if self.test == Test::Rusty { rusty::reading(&self.car) } else { None };
@@ -524,6 +555,11 @@ impl Cars {
                 self.reading.distance = gone.length();
                 self.reading.off = pose.position.z;
                 speed < 0.05 && self.reading.springs.is_some_and(|s| s.broken > 0)
+            }
+            Test::Kerb(_) => {
+                self.reading.distance = gone.length();
+                self.reading.off = pose.position.z;
+                speed < 0.05
             }
             Test::Park => {
                 self.reading.distance = gone.length();
@@ -630,6 +666,12 @@ impl Cars {
     #[must_use]
     pub fn bumps(&self) -> Option<(Vec<f64>, [f64; 3])> {
         (self.test == Test::Rusty).then(|| (rusty::bumps().collect(), rusty::bump()))
+    }
+
+    /// The kerb's face from end to end, m, and how high it stands; none in another test.
+    #[must_use]
+    pub fn kerb(&self) -> Option<([DVec3; 2], f64)> {
+        self.kerb.as_ref().map(Kerb::ends)
     }
 
     /// Where the road ends along `x`, m, at a quay; nothing in another test.

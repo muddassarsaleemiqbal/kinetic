@@ -3,7 +3,9 @@
 
 use kn_math::DVec3;
 use kn_physics::{BodyId, ExternalKind, ExternalRowId, JointError, RowSide, World};
+use kn_suspension::rod::Rod;
 use kn_suspension::spring::AntiRoll;
+use kn_units::Meters;
 
 use super::{IDLE, about, line, point};
 use crate::coupler_rows::Hitch;
@@ -26,6 +28,9 @@ pub struct Rolled {
     /// The most it holds, N, before what ties an end to it breaks; none where nothing breaks it.
     #[serde(default)]
     pub holds: Option<f64>,
+    /// The steel of one that bends as it is pushed too hard; none where it doesn't.
+    #[serde(default)]
+    pub rod: Option<Rod>,
     broken: bool,
 }
 
@@ -58,7 +63,7 @@ impl Rolled {
         let (sides, apart) = Self::sides(world, (body, axis), ends).ok_or(JointError::NoSuchBody)?;
         let row = world.add_external_row(&sides, IDLE)?;
         let kind = (stiffness, 2.0 * DAMPED * libm::sqrt(stiffness * mass));
-        Ok(Self { body, axis, ends, row, rest: apart, kind, holds: None, broken: false })
+        Ok(Self { body, axis, ends, row, rest: apart, kind, holds: None, rod: None, broken: false })
     }
 
     /// The row's sides, along the axis on the first end and against it on the second with the body bearing the couple, and how
@@ -86,14 +91,27 @@ impl Rolled {
         }
         let Some((sides, apart)) = Self::sides(world, (self.body, self.axis), self.ends) else { return false };
         let (stiffness, damping) = self.kind;
-        let kind = ExternalKind::Compliant {
-            stiffness,
-            damping,
-            position: apart - self.rest,
-            least: f64::NEG_INFINITY,
-            most: f64::INFINITY,
-        };
+        let [least, most] = self.bends(apart);
+        let kind = ExternalKind::Compliant { stiffness, damping, position: apart - self.rest, least, most };
         world.set_external_row_sides(self.row, &sides) && world.set_external_row(self.row, kind)
+    }
+
+    /// The least and the most it pushes its first end along the axis with, its ends `apart`; what it has been squeezed or stretched past what it
+    /// holds stays in it.
+    fn bends(&mut self, apart: f64) -> [f64; 2] {
+        let Some(rod) = &mut self.rod else { return [f64::NEG_INFINITY, f64::INFINITY] };
+        let way = 1.0_f64.copysign(self.rest);
+        // How much nearer its ends stand than at rest.
+        let nearer = way * (self.rest - apart);
+        let [pushed, pulled] = rod.holds().map(|n| n.value());
+        let past = (nearer - pushed / self.kind.0).max(0.0) + (nearer + pulled / self.kind.0).min(0.0);
+        if past != 0.0 {
+            let was = rod.shorter;
+            rod.squeezed(Meters::new(past));
+            self.rest -= way * (rod.shorter - was).value();
+        }
+        let [pushed, pulled] = rod.holds().map(|n| n.value());
+        if way > 0.0 { [-pulled, pushed] } else { [-pushed, pulled] }
     }
 
     /// Whether a link of it has broken: it ties nothing any more.

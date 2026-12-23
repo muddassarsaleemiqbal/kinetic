@@ -5,6 +5,7 @@ use kn_couple_traction::{Hitch, Rolled, Steering, Supply};
 use kn_math::DVec3;
 use kn_physics::{BodyId, JointDesc, JointKind, World};
 use kn_suspension::hands::{Ask, Hands};
+use kn_suspension::rod::Rod;
 use kn_suspension::steer::{Electric, Helper, Hydraulic, Rack};
 use kn_units::{
     CubicMetersPerSecond, KilogramMetersSquared, Kilograms, Meters, MetersPerSecond, NewtonMeters,
@@ -16,6 +17,10 @@ use super::design::{Design, Steers};
 
 /// How far a rack's ends stand in from its arms', m.
 const RODS: f64 = 0.3;
+/// Its tie rods' steel, C45E quenched and tempered (EN 10083-2), yields at, Pa.
+const YIELDS: f64 = 490e6;
+/// How far their outer ends are cranked, in shanks (an estimate: 5 mm on a car's).
+const CRANKED: f64 = 0.35;
 
 /// The steering and the hands on it.
 pub(super) struct Steered {
@@ -101,7 +106,10 @@ impl Steered {
             let ball = ball(side);
             let end = DVec3::Z * (side * (half - RODS) + ball.z);
             let ends = [Hitch { body: bar, point: end }, Hitch { body: c.knuckle?, point: ball }];
-            rods.push(Rolled::new(world, (chassis, DVec3::Z), ends, (s.rods, 30.0)).ok()?);
+            let mut rod = Rolled::new(world, (chassis, DVec3::Z), ends, (s.rods, 30.0)).ok()?;
+            let steel = Rod::new(Meters::new(rod.rest.abs()), Meters::new(s.shank), Pascals::new(YIELDS));
+            rod.rod = Some(Rod { cranked: Meters::new(CRANKED * s.shank), ..steel });
+            rods.push(rod);
         }
         Some(Self {
             steering,

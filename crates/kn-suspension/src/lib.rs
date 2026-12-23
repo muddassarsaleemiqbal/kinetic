@@ -19,6 +19,7 @@ pub mod damper;
 pub mod gas;
 pub mod hands;
 pub mod leaf;
+pub mod rod;
 pub mod spring;
 pub mod steel;
 pub mod steer;

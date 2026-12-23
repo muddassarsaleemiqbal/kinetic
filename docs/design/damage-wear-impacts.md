@@ -278,7 +278,8 @@ real transmitted force from the crushed zone:
    A kerb impact exceeding `wheel_rim` flange yield (`wheels-brakes.md`) stores a permanent radial & axial runout vector
    `(e_r, e_a)` on the rim, oscillating the tyre's contact radius `r₀ + e_r cos(θ)` and camber `γ + e_a sin(θ)` at wheel
    rotation frequency → **real speed-dependent steering wobble**! (The rim's half is **built**, `decisions.md` §579.) Bent control arms or tie rods (`kn-structure` plastic
-   hinge) physically shift static toe and camber, pulling the steering wheel off-centre and accelerating tyre scrub wear!
+   hinge) physically shift static toe and camber, pulling the steering wheel off-centre and accelerating tyre scrub wear! A tie rod's
+   bend is **built** (`decisions.md` §1027): `kn_suspension::rod::Rod` on a car's `Rolled` rods; a control arm's is not.
 
 ---
 

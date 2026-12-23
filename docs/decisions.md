@@ -28712,3 +28712,17 @@ order rather than wandering as a player does. A wandering check belongs with the
   11°. The driver waits three seconds and lets it down full. On a sound valve the clay goes at 25°: its cling counts for less under a deep load.
 - **A saved network has its parts apart** (`Network::save`): a tipper read back by `serde` alone had oil and no ram in it, which the bench's own round trip found.
 - **Not yet:** the ram's bending when a load hangs on one side, and a lorry on its wheels that rolls over with it.
+
+## 1027. A tie rod that bends on a kerb (Dec 23, 2026)
+
+`damage-wear-impacts.md` §6 wants bent tie rods that shift a wheel's toe, pull the steering wheel off its middle and scrub the tyres.
+
+- **`kn_suspension::rod::Rod`** is a round bar cranked at its outer end, as tie rods are round their wheels: that offset grows under a push by
+  `1 / (1 − P / P_E)` until a plastic hinge forms, and from then on the bar holds `M_p / (bow + M_p / P_E)`. One formula has it before and after;
+  Johnson's parabola caps it where it would be straight. A car's rod of 14 mm holds some 26 kN new and 8 once it is 20 mm out.
+- **What stays is a length.** `Rolled::rod` moves its rest by what the rod was squeezed or pulled past its hold, and the toe, the tyres' fight and the wheel
+  askew come from the car's own bodies.
+- **The kerb is a traffic island's**, met from inside by the left wheels. Struck from outside, a car whose rods lie behind its axle only pulls
+  them, and they hold 75 kN pulled: the first try, a kerb on the right, tore the wheel out of the driver's hands and bent nothing.
+- **The driver** slows to 20 km/h after the blow, or the model of a driver that follows a line weaves at 60 without end.
+- Traction lab, bench 2, T round to it, [ and ] its speed. The kerb's stiffness against tyre and rim is an estimate.

@@ -54,7 +54,9 @@ fn bench_two_takes_its_vehicles_through_their_tests() {
     // Each test's own keys build it again, the others leave it: speed, wet, worn or what is towed, ABS.
     let none = [false; 4];
     let tow = [true, false, true, false];
-    for keys in [[true, false, false, false], none, [false, true, true, true], none, none, none, none, tow] {
+    let speed = [true, false, false, false];
+    let round = [speed, none, [false, true, true, true], none, none, none, none, speed, tow];
+    for (n, keys) in round.into_iter().enumerate() {
         lab.build();
         lab.frame();
         assert!(!lab.rebuild && lab.rig.round().len() == if keys == tow { 6 } else { 4 } && lab.rig.rails().is_none());
@@ -63,7 +65,7 @@ fn bench_two_takes_its_vehicles_through_their_tests() {
         // The ferry's quay ends after two.
         assert!(marks.len() > if cars.edge().is_some() { 1 } else { 40 });
         // ISO 3888-2's lanes of 12, 11 and 12 m have a cone every 3 m or so on either side.
-        assert_eq!(cones.len(), if keys[0] && keys != tow { 2 * (5 + 5 + 5) } else { 0 });
+        assert_eq!(cones.len(), if n == 0 { 2 * (5 + 5 + 5) } else { 0 });
         assert_eq!([Act::More, Act::Ground, Act::Wear, Act::Puncture].map(|a| lab.act(a)), keys);
         assert!(lab.act(Act::Sweep));
     }
