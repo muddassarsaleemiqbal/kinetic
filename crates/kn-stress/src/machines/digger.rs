@@ -19,6 +19,7 @@ mod hung;
 mod machine;
 mod oil;
 mod operator;
+mod pins;
 #[cfg(test)]
 mod tests;
 
@@ -124,7 +125,7 @@ impl Cabs {
         }
     }
 
-    /// Works digger `k`'s centre joint, the one its tracks' oil goes down through, a season of 2,500 h with sand on it.
+    /// Works digger `k` a season of 2,500 h with sand on its centre joint, the one its tracks' oil goes down through, and no grease in its arm's pins.
     pub fn season(&self, k: usize) {
         if let Some(g) = self.gauges.get(k) {
             g.lock().unwrap_or_else(PoisonError::into_inner).season = true;

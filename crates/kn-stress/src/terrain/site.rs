@@ -12,7 +12,7 @@ use kn_physics::World;
 use kn_terrain::Streamed;
 use kn_terrain::{Commit, Terrain, Weather};
 use kn_terrain_soil::{Ledger, SoilKind, TICK};
-use kn_terrain_world::{CELL, CellPos, PatchKey, World as Ground};
+use kn_terrain_world::{CELL, CellPos, PatchKey, Shore, World as Ground};
 use kn_units::{Coulombs, Meters, Seconds};
 use kn_weather_synoptic::Sample;
 
@@ -49,6 +49,10 @@ pub struct Trace {
 pub trait Machine: Send + Sync {
     /// Phase 1: its controls for the coming step, and its rows set from the ground.
     fn prepare(&mut self, world: &mut World, ground: &Ground);
+    /// The plates it holds in the ground, that its faces do not cave across: none for most.
+    fn shores(&self, _: &World) -> Vec<Shore> {
+        Vec::new()
+    }
     /// Phase 3: what it did to the ground over the step, as the terrain's commits.
     fn commits(&mut self, world: &mut World, ground: &Ground, out: &mut Vec<Commit>);
     /// Phase 4: takes in the soil the terrain cut for its tool numbered `id`; false, and nothing taken, where it has
@@ -401,6 +405,15 @@ impl Works {
         }
         for m in &mut self.machines {
             m.prepare(world, self.terrain.world());
+        }
+        self.shore(world);
+    }
+
+    /// Tells the ground of every plate its machines hold in it.
+    pub fn shore(&mut self, world: &World) {
+        let shores: Vec<Shore> = self.machines.iter().flat_map(|m| m.shores(world)).collect();
+        if !(shores.is_empty() && self.terrain.world().shores().is_empty()) {
+            self.terrain.set_shores(shores);
         }
     }
 

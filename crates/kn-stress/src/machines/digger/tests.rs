@@ -235,3 +235,67 @@ fn its_slewing_ring_wears_as_it_digs_and_is_condemned_by_the_gauge() {
     let gone = scene.cabs.readings().remove(0).ring;
     assert!(gone.2 > 0, "worked on past that, no bolt has broken yet");
 }
+
+/// A season with no grease wears its pins by Archard's law, `15 k · p · ½ D θ`: 2.2 mm at the bucket's, and they stand loose; greased every day
+/// they stay under twice the clearance they had new, and tight. Its bucket lifted and let down by hand then wags by its pin's whole play and
+/// more, where a tight one gives by its oil alone; and the arm hangs on its worn pins without a fault.
+#[test]
+fn a_season_without_grease_leaves_its_bucket_wagging() {
+    let wag = |seasons: u32| {
+        let mut scene = Scene::new(1).unwrap();
+        for _ in 0..seasons {
+            scene.cabs.season(0);
+            let _ = scene.site.step();
+        }
+        let bucket = scene.cabs.frames()[0].bodies.bucket;
+        let mut at = [0.0; 2];
+        for (push, at) in [40e3, 0.0].into_iter().zip(&mut at) {
+            for _ in 0..480 {
+                let p = scene.site.world.pose(bucket).unwrap().position;
+                scene.site.world.apply_force(bucket, DVec3::Y * push, p);
+                let _ = hold(&mut scene, [0.0; 4], [0.0; 2], 1);
+            }
+            *at = scene.site.world.pose(bucket).unwrap().position.y;
+        }
+        let r = scene.cabs.readings().remove(0);
+        println!("{seasons}: wags {} m, {:?}, {} faults", at[0] - at[1], r.plays, scene.site.world.faults());
+        (at[0] - at[1], r.plays, scene.site.world.faults())
+    };
+    let (tight, plays, _) = wag(0);
+    assert!(plays.iter().all(|p| *p == 0.0), "{plays:?}");
+    let (loose, plays, faults) = wag(1);
+    let hand = 15.0 * 3e-16 * 80e3 / (0.08 * 0.1) * 0.04 * 2.0 * 2.0 * 300e3 + 1.5e-4;
+    assert!((plays[1] / hand - 1.0).abs() < 0.01, "{plays:?} against {hand}");
+    assert!(loose - tight > 2.0 * plays[1] && faults == 0, "{loose} against {tight}, {plays:?}");
+    let mut pins = super::pins::new(Scene::new(1).unwrap().cabs.frames()[0].wears);
+    super::pins::season(&mut pins, true);
+    assert!(pins.iter().all(|p| p.bush.clearance_now().value() < 3e-4));
+}
+
+/// Two and more of its four pins 2 mm loose and rubbing, its bucket pushed up by 40 kN for a second: every pin stays within its play to 1 mm, and nothing is thrown. Two loose pins that hold one light part
+/// were each taken aside by the other's push, and with one step refused and only half taken back its bucket was thrown 300 m.
+#[test]
+fn loose_pins_hold_a_bucket_that_is_pushed() {
+    for mask in [12_u32, 14, 15] {
+        let mut scene = Scene::new(1).unwrap();
+        let f = scene.cabs.frames()[0].clone();
+        let _ = hold(&mut scene, [0.0; 4], [0.0; 2], 60);
+        for (_, j) in f.wears.into_iter().enumerate().filter(|(k, _)| mask >> k & 1 == 1) {
+            let world = &mut scene.site.world;
+            assert!(world.set_joint_clearance(j, kn_units::Meters::new(2e-3)));
+            let rubs = kn_physics::PlainBearing { radius: kn_units::Meters::new(0.04), friction: 0.1 };
+            world.set_joint_bearing(j, Some(rubs));
+        }
+        let (mut widest, mut fastest) = (0.0_f64, 0.0_f64);
+        for _ in 0..240 {
+            let at = scene.site.world.pose(f.bodies.bucket).unwrap().position;
+            scene.site.world.apply_force(f.bodies.bucket, DVec3::Y * 40e3, at);
+            let _ = hold(&mut scene, [0.0; 4], [0.0; 2], 1);
+            let world = &scene.site.world;
+            widest = widest.max(world.worst_loop_gap().map_or(0.0, |(_, gap)| gap.value()));
+            fastest = fastest.max(world.velocity(f.bodies.bucket).unwrap().0.length());
+        }
+        println!("pins {mask:04b}: open by {:.3} mm at most, the bucket at {fastest:.2} m/s", 1e3 * widest);
+        assert!(widest < 1e-3 && fastest < 5.0, "pins {mask:04b}: {widest} m, {fastest} m/s");
+    }
+}

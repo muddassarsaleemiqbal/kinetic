@@ -42,6 +42,7 @@ pub use dynamics::{u_mul, ut};
 pub use entry::{Compliant, CouplingEntry, JointEntry, JointPlace, drives};
 pub use external::{Coulomb, ExternalEntry, ExternalKind, ExternalSide};
 pub use joint::{Bushing, Compliance, Drive, Effort, JointDesc, JointFriction, JointKind, JointMotion, Snubber};
+pub use kinematics::Placed;
 pub use kn_structure::Member;
 pub use mounts::{Mount, MountLoad, Mounting, loads as mount_loads};
 pub use reshape::Stance;

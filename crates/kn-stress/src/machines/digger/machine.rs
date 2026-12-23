@@ -3,7 +3,7 @@
 
 use std::sync::{Arc, Mutex, PoisonError};
 
-use kn_couple_damage::CentreJoint;
+use kn_couple_damage::{CentreJoint, WornPin};
 use kn_couple_terrain::Shoe;
 use kn_engine::engine::Engine;
 use kn_engine::governor::Governor;
@@ -20,6 +20,7 @@ use super::super::oil_tank::Site;
 use super::build::{self, BUCKET_MASS, Frame};
 use super::oil::{Oil, RATED, slew_flow, travel_flow};
 use super::operator::{Asked, Leg, Operator, Seen, wrapped};
+use super::pins;
 use crate::Hasher;
 use crate::machines::hydrostat::{turning, work};
 use crate::machines::plumbed::Plumbed;
@@ -96,6 +97,8 @@ pub struct Reading {
     pub floor: f64,
     /// What gets by its centre joint's seals, the top one's first, L/min; that one's, less than nought, is on the ground.
     pub passes: Vec<f64>,
+    /// How loose its stick's, its bucket's, its rocker's and its link's pins are in their bushes, m: none until they knock.
+    pub plays: Vec<f64>,
     /// Its breaker, where it has one: its blows a second, the energy of each that its chisel gets, J, and all it has struck.
     pub breaker: Option<(f64, f64, u64)>,
     /// Network steps that failed or did not converge.
@@ -130,6 +133,8 @@ struct Kept {
     travels: bool,
     /// The bucket's floor on the ground: the arm can press it down and lift the machine on it.
     floor: Shoe,
+    /// Its arm's pins.
+    pins: Vec<WornPin>,
 }
 
 /// A 20 t excavator's slewing ring: a metre across its raceway, rated for 0.9 MN m, new at 0.25 mm of play and
@@ -180,7 +185,7 @@ pub(crate) struct Cab {
     pub hands: Option<Hands>,
     /// Where it has just been left over a weekend, its operator not yet back.
     pub left: Option<Site>,
-    /// Where its centre joint has just been worked a season.
+    /// Where it has just been worked a season, with sand on its centre joint and no grease in its pins.
     pub season: bool,
     /// How many turns its slewing ring has just been worked, to set a used machine up.
     pub worn: f64,
@@ -228,7 +233,8 @@ impl Digger {
         // Its floor behind its teeth, clear of the cells they are still cutting.
         let beneath = DVec3::new(-0.5 * (BUCKET.x - BEARING[0]), -0.5 * BUCKET.y, 0.0);
         let floor = Shoe::pan(world, (bucket, FLOOR_ID + id), beneath, BEARING.map(Meters::new)).ok()?;
-        let kept = Kept { engine, tracks, operator: Operator::default(), target, travels: false, floor };
+        let pins = pins::new(frame.wears);
+        let kept = Kept { engine, tracks, operator: Operator::default(), target, travels: false, floor, pins };
         let ring = SlewRing::new(DIGGER_RING);
         Some((
             Self { frame, oil, line, room, kept, gauge: Gauge::default(), felt: None, ring, through: 0.0, turned: 0.0 },
@@ -304,6 +310,7 @@ impl Digger {
                 .try_into()
                 .unwrap_or([0.0; 2]),
             floor: self.kept.floor.force(world).map_or(0.0, |n| n.value()),
+            plays: self.kept.pins.iter().map(|p| p.play().value()).collect(),
             passes: self.oil.passes(),
             breaker: self.oil.hammer().map(|b| (b.rate().value(), b.struck().1.value(), b.total())),
             unsolved: c.failures + c.unconverged,
@@ -448,10 +455,12 @@ impl Carrier for Digger {
         };
         if season {
             self.oil.season();
+            pins::season(&mut self.kept.pins, false);
         }
         if worn > 0.0 {
             self.wear_ring(worn);
         }
+        pins::step(&mut self.kept.pins, world);
         if let Some(site) = left {
             self.oil.warm.stand(DQuat::IDENTITY, DVec3::ZERO, site.day());
             self.oil.warm.soak(&mut self.oil.coupled.net, WEEKEND);

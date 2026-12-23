@@ -31,7 +31,7 @@ const TRACKS: [[KeyCode; 2]; 2] = [[KeyCode::KeyY, KeyCode::KeyH], [KeyCode::Key
 const PEDAL: KeyCode = KeyCode::KeyZ;
 const BLADE: [KeyCode; 2] = [KeyCode::KeyI, KeyCode::KeyK];
 /// The keys, for the panel.
-const HELP: &str = "arrows slew, stick  I K boom  J L bucket  Y H drive  B N turn  U a frosty weekend (Shift: a hot one)  Enter a season's sand in its centre joint (Shift: 12,000 turns on its slewing ring)";
+const HELP: &str = "arrows slew, stick  I K boom  J L bucket  Y H drive  B N turn  U a frosty weekend (Shift: a hot one)  Enter a season, sand in its centre joint, its pins ungreased (Shift: 12,000 turns on its slewing ring)";
 const BLADE_HELP: &str =
     "Y H drive  B N turn  I K blade up, down  L blade on the laser  O kick its tripod or set it up";
 const BUCKET: [KeyCode; 2] = [KeyCode::KeyJ, KeyCode::KeyL];
@@ -44,7 +44,7 @@ fn over(keys: &ButtonInput<KeyCode>, [plus, minus]: [KeyCode; 2]) -> f64 {
 }
 
 /// Puts the levers of the bench's dozer, or of the digger in hand, the bench's first until `O` goes to the next, where the keys have them.
-/// `Enter` works a digger's centre joint a season with sand on it, and with Shift works its slewing ring 12,000 turns; `U` leaves a digger out over a frosty weekend, and with Shift over a hot one.
+/// `Enter` works a digger a season with sand on its centre joint and no grease in its pins, and with Shift works its slewing ring 12,000 turns; `U` leaves a digger out over a frosty weekend, and with Shift over a hot one.
 pub(crate) fn pull(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>) {
     let shift = keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]);
     match &mut *lab {
@@ -237,12 +237,28 @@ fn aboard(p: &Parts, r: &Panel, leg: Leg) -> String {
     )
 }
 
+/// How loose a digger's pins are, where any knocks.
+fn pins(plays: &[f64]) -> String {
+    let [stick, bucket, rocker, link] = plays else { return String::new() };
+    if plays.iter().all(|p| *p <= 0.0) {
+        return String::new();
+    }
+    let mm = |p: &f64| p * 1e3;
+    format!(
+        "; its pins knock: {:.1} mm loose at the stick, {:.1} at the bucket, {:.1} and {:.1} at its rocker",
+        mm(stick),
+        mm(bucket),
+        mm(rocker),
+        mm(link)
+    )
+}
+
 /// A digger's instruments: its engine and its pump, what its rams push and what stands on its bucket.
 fn gauges(r: &digger::Reading) -> String {
     let push = |k: usize| r.rams.get(k).copied().unwrap_or(0.0) / 1e3;
     format!(
         "engine {:.0} rpm, pump {:.0} bar {:.0} L/min, its oil at {:.0} °C; boom {:.0}, stick {:.0}, bucket {:.0} kN; ground under the bucket {:.0} \
-         kN; leaning {:.1} deg{}\n",
+         kN; leaning {:.1} deg{}{}\n",
         r.rpm,
         r.bar,
         r.flow,
@@ -252,6 +268,7 @@ fn gauges(r: &digger::Reading) -> String {
         push(3),
         r.floor / 1e3,
         r.tilt.to_degrees(),
-        joint(&r.passes)
+        joint(&r.passes),
+        pins(&r.plays)
     )
 }

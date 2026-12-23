@@ -24,6 +24,7 @@ use crate::view::View;
 use kn_articulation::JointKind;
 use kn_articulation::JointPlace;
 use kn_articulation::JointPos;
+use kn_articulation::Placed;
 use kn_articulation::Source;
 use kn_body::Pose;
 use kn_body::Sv;
@@ -123,6 +124,9 @@ impl Part<'_> {
                 self.coordinate_travel(row).and(end)
             }
             (Kind::Normal { .. }, _) if row.lambda > 0.0 => Some(row.c + h * self.row_velocity(row)),
+            (Kind::Limit, Owner::Loose { joint, .. }) if self.loose_excess(joint) > 0.0 => {
+                self.loose_target(joint, row)
+            }
             // A hard stop also gives back any overlap, pushing this substep or not: the biased pass can leave a stop
             // that overlaps without impulse while a loop's soft rows pull its joint in, and unprojected the joint
             // then sank through the stop a little more every substep (issue #14).
@@ -207,7 +211,7 @@ impl Part<'_> {
         };
         let blocks = &*blocks;
         // What each block with loops was moved by, and how far its loops had stood open.
-        let mut firsts: Vec<Option<(Shutting, Vec<f64>)>> = Vec::with_capacity(blocks.len());
+        let mut firsts: Vec<Option<Shutting>> = Vec::with_capacity(blocks.len());
         kn_body::profile::phase("proj.blocks", || {
             // A large free tree's blocks are replayed branch by branch (`project/replay.rs`), bit for bit.
             let mut replay = Replay::plan(self, blocks);
@@ -253,15 +257,15 @@ impl Part<'_> {
     ///
     /// So is one that turns a hinge by more than half a turn ([`ROUND`]), though it shuts them: from its dead point that four-bar's shut place is as near
     /// a whole turn round as where it stood, and a spring on its 0.5 kg rocker was wound up by 6.9 rad so, 0.2 MJ of it (decisions §1100).
-    fn shut_loops(&mut self, rows: &[Row], blocks: &[Block], firsts: Vec<Option<(Shutting, Vec<f64>)>>, h: f64) {
+    fn shut_loops(&mut self, rows: &[Row], blocks: &[Block], firsts: Vec<Option<Shutting>>, h: f64) {
         let looped = |b: &Block| b.rows.iter().any(|&r| rows.get(r).is_some_and(is_loop));
         let mut loops: Vec<(&Block, Shut)> = blocks
             .iter()
             .zip(firsts)
             .filter(|(b, _)| looped(b))
-            .map(|(b, first)| {
-                let (last, stood) = first.unzip();
-                (b, Shut { last, stood: stood.unwrap_or_default(), ease: 0.0, done: false })
+            .map(|(b, last)| {
+                let stood = last.as_ref().map(|l| l.from.clone());
+                (b, Shut { last, stood, ease: 0.0, done: false })
             })
             .collect();
         for round in 0..REPEATS {
@@ -285,8 +289,7 @@ impl Part<'_> {
         }
         if let Some(l) = last.take_if(|l| worst > l.was || l.round) {
             // Back to where it stood, for a shorter step from there.
-            let back: Vec<f64> = l.moves.iter().map(|m| -m).collect();
-            self.displace_block(&l.step.solved(&back), None);
+            self.take_back(&l);
             self.refresh_block(rows, block);
             shut.ease = kn_math::det::max(shut.ease * EASIER, EASED);
             if shut.ease > EASIEST || round + 1 == REPEATS {
@@ -296,6 +299,12 @@ impl Part<'_> {
         } else if round >= SURE && last.as_ref().is_some_and(|l| worst >= l.was) || round + 1 == REPEATS {
             shut.done = true;
             return;
+        } else if last.is_some() && shut.ease > 0.0 {
+            // It went through: the next may go farther.
+            shut.ease /= EASIER;
+            if shut.ease < 0.5 * EASED {
+                shut.ease = 0.0;
+            }
         }
         let was = self.opening(rows, block);
         let Some(step) = self.projection(rows, block, h, shut.ease) else {
@@ -303,31 +312,49 @@ impl Part<'_> {
             return;
         };
         let moves = if shut.ease > 0.0 { step.y.clone() } else { step.moves(last) };
-        if shut.stood.is_empty() {
-            shut.stood = self.angles(rows, block);
-        }
+        let from = self.stands(rows, block);
         self.displace_block(&step.solved(&moves), None);
-        let round = self.goes_round(rows, block, &shut.stood);
-        shut.last = Some(Shutting { step, moves, was, round });
+        let to = self.stands(rows, block);
+        let round = goes_round(shut.stood.get_or_insert_with(|| from.clone()), &to);
+        shut.last = Some(Shutting { step, moves, was, round, from, to });
     }
 
     /// How far a block's loops stand open, the widest of them, m (its misalignment, rad).
     fn opening(&self, rows: &[Row], block: &Block) -> f64 {
-        let gap = |r: &usize| rows.get(*r).filter(|r| is_loop(r)).and_then(|r| self.row_position(r));
+        let gap = |r: &usize| {
+            let row = rows.get(*r).filter(|r| is_loop(r))?;
+            match (row.kind, row.owner) {
+                (Kind::Limit, Owner::Loose { joint, .. }) => Some(self.loose_excess(joint)),
+                _ => self.row_position(row),
+            }
+        };
         block.rows.iter().filter_map(gap).fold(0.0, |w, g| kn_math::det::max(w, g.abs()))
     }
 
-    /// The angles of every hinge on the trees a block's rows are on.
-    fn angles(&self, rows: &[Row], block: &Block) -> Vec<f64> {
+    /// Where the trees that a block's rows are on stand.
+    fn stands(&self, rows: &[Row], block: &Block) -> Vec<(usize, Placed)> {
         let on = block.rows.iter().filter_map(|&r| rows.get(r)).flat_map(row_trees).flatten();
         let on: std::collections::BTreeSet<usize> = on.collect();
-        let links = on.into_iter().filter_map(|t| self.trees.get(t)).flat_map(|t| &t.links);
-        links.filter_map(|l| if let JointPos::Angle(q) = l.q { Some(q) } else { None }).collect()
+        on.into_iter().filter_map(|t| Some((t, self.trees.get(t)?.placed()))).collect()
     }
 
-    /// Whether a hinge has turned by more than [`ROUND`] from where it `stood`.
-    fn goes_round(&self, rows: &[Row], block: &Block, stood: &[f64]) -> bool {
-        self.angles(rows, block).iter().zip(stood).any(|(now, was)| (now - was).abs() > ROUND)
+    /// Takes back what `last` moved: its trees are put where they stood before it. One that another block has moved since is moved back by as much, which is as good while
+    /// the move was small.
+    ///
+    /// Moved back by as much alone, a digger's bucket link that a refused step had turned by radians came to rest half a metre from where it stood, since each part of a tree
+    /// is turned about where its parents stand when it is, and the shorter step then set out from there (decisions §1145).
+    fn take_back(&mut self, last: &Shutting) {
+        let same = last.to.iter().all(|(t, p)| self.trees.get(*t).is_some_and(|tree| tree.stands(p)));
+        if !same {
+            let back: Vec<f64> = last.moves.iter().map(|m| -m).collect();
+            self.displace_block(&last.step.solved(&back), None);
+            return;
+        }
+        for (t, p) in &last.from {
+            if let Some(tree) = self.trees.get_mut(*t) {
+                tree.put_back(p);
+            }
+        }
     }
 
     /// Brings the poses a block's rows read up to the last block's displacement.
@@ -386,19 +413,16 @@ impl Part<'_> {
     }
 
     /// Projects a block's active rows exactly: `A y = −(position − target)`. For one with loops, what it was moved by.
-    fn project_block(
-        &mut self,
-        rows: &[Row],
-        block: &Block,
-        h: f64,
-        replay: Option<&mut Replay>,
-    ) -> Option<(Shutting, Vec<f64>)> {
+    fn project_block(&mut self, rows: &[Row], block: &Block, h: f64, replay: Option<&mut Replay>) -> Option<Shutting> {
         let step = self.projection(rows, block, h, 0.0)?;
         let was = self.opening(rows, block);
-        let stood = if was > 0.0 { self.angles(rows, block) } else { Vec::new() };
+        let from = if was > 0.0 { self.stands(rows, block) } else { Vec::new() };
         self.displace_block(&step.solved(&step.y), replay);
-        let round = was > 0.0 && self.goes_round(rows, block, &stood);
-        (was > 0.0).then(|| (Shutting { moves: step.y.clone(), step, was, round }, stood))
+        (was > 0.0).then(|| {
+            let to = self.stands(rows, block);
+            let round = goes_round(&from, &to);
+            Shutting { moves: step.y.clone(), step, was, round, from, to }
+        })
     }
 
     /// What a block's active rows are off their targets by, and the displacements that would put them there (`None`
@@ -409,6 +433,14 @@ impl Part<'_> {
         // A joint that sticks beside a stiff spring was held by its place, not its rate (`Part::block_terms`).
         let placed = h > 0.0 && block.has_stiff(rows, h);
         let looped = block.rows.iter().any(|&r| rows.get(r).is_some_and(is_loop));
+        // Where a pin is to be brought back to its circle (`loose.rs`), the pins' dry friction gives way: held by their places too, two pins that stick leave a
+        // four-bar no way to move, and it was asked for one without end. So it does wherever a step was refused: a monster's steering slammed into its stop, its pins held
+        // by their places, crept toward a loop still 3 mm open however short its steps were.
+        let yields = looped
+            && block.rows.iter().filter_map(|&r| rows.get(r)).any(|r| match r.owner {
+                Owner::Loose { joint, .. } => self.loose_excess(joint) > OPEN,
+                _ => false,
+            });
         let active: Vec<(usize, Row, f64)> = block
             .rows
             .iter()
@@ -424,8 +456,11 @@ impl Part<'_> {
                 if !looped && gives_in_projection(&row, h) > 0.0 {
                     return None;
                 }
-                let target = self.row_target(&row, h)?;
                 let sticks = matches!(row.owner, Owner::JointFriction { .. });
+                if sticks && yields {
+                    return None;
+                }
+                let target = self.row_target(&row, h)?;
                 Some((k, row, if placed && sticks { 0.0 } else { target }))
             })
             .collect();
@@ -547,6 +582,15 @@ fn gives_in_projection(row: &Row, h: f64) -> f64 {
     }
 }
 
+/// Whether a hinge has turned by more than [`ROUND`] from where its tree `stood` to where it is `now`.
+fn goes_round(stood: &[(usize, Placed)], now: &[(usize, Placed)]) -> bool {
+    let turned = |(was, is): (&JointPos, &JointPos)| match (was, is) {
+        (JointPos::Angle(a), JointPos::Angle(b)) => (b - a).abs() > ROUND,
+        _ => false,
+    };
+    stood.iter().zip(now).any(|((_, a), (_, b))| a.joints().zip(b.joints()).any(turned))
+}
+
 /// A block's projection: its active rows (each its place in the block, the row and its target), how far each is off its
 /// target, and the displacement that would put them there were the positions a line in it.
 struct Projection {
@@ -563,14 +607,17 @@ struct Shutting {
     was: f64,
     /// Whether it turned a hinge right round ([`ROUND`]).
     round: bool,
+    /// Where its trees stood before it, and after.
+    from: Vec<(usize, Placed)>,
+    to: Vec<(usize, Placed)>,
 }
 
 /// A block whose loops are being shut (`Part::shut_loops`): its last step, how much the next is eased, and whether it is
 /// left as it stands.
 struct Shut {
     last: Option<Shutting>,
-    /// Where its trees' hinges stood before the first of them ([`Part::angles`]).
-    stood: Vec<f64>,
+    /// Where its trees stood before the first of them ([`Part::stands`]).
+    stood: Option<Vec<(usize, Placed)>>,
     ease: f64,
     done: bool,
 }
@@ -609,7 +656,7 @@ fn slips(row: &Row) -> bool {
 
 /// Whether a row holds a loop joint shut.
 fn is_loop(row: &Row) -> bool {
-    matches!(row.owner, Owner::Loop { .. })
+    matches!(row.owner, Owner::Loop { .. } | Owner::Loose { .. })
 }
 
 /// Whether a friction row sticks: its contact pushes and its impulse is inside the friction cone's bound, so the

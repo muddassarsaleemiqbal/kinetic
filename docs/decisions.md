@@ -31213,3 +31213,21 @@ Whoever rises from a fall now also keeps facing as they rose until they stand: a
 **Left.** Other banks: 4 of 12 got out at 1 in 14, 1 at 1 in 7 and none at 1 in 5. Someone knocked over in 0.3 to 0.9 m of water mostly
 stays down (2 of 16 up within 20 s): too shallow to swim, too deep to push up. Very slow walks (0.4 m/s) up more than 1 in 10 fall. No breaststroke, no swimming under water, no
 tiring, no swimming with a load or against a current tried. Seen on the cloud machine only.
+## 1145. A digger whose pins nobody greases (`kn_stress::machines` `digger/pins.rs`; `damage-wear-wear-faults.md` §2.4; `WornPin`, §534's)
+
+**Missing.** `WornPin` wore a lump's hinge in a test and no machine's.
+
+**Decided.** The digger's stick's, bucket's, rocker's and link's pins wear by the arm's own load and turning. The terrain lab's Enter, which puts a season's
+sand on its centre joint, leaves its grease gun in the shed too: 2,500 h of two loads a minute, by Archard's law on each pin's own load and swing. The wear
+rate, 3e-16 m²/N greased and fifteen times that dry, is an estimate that has a greased pin reach a workshop's limit, twice its new
+clearance, in just over a season. The stick's and the bucket's hinges lose their stops, which their rams' own ends doubled, because a pin with play has none.
+
+- **The projection.** One heavy load found the solver out: 40 kN pushed at the bucket on two loose pins, a four-bar with 0.2 mm of play at each corner, threw it 300 m. Three things were wrong, and each has its place in `project.rs`. The square that a loose pin's walls make knows nothing of the other
+  pin's push, so a pin past its circle is brought back to the place on it that is nearest, with its block's loops (`loose.rs`, `Part::loose_target`). A refused step was taken back part by part, each about where its parents stood by then, which left a link that had turned by radians half a metre from
+  where it began; it is put back exactly now. And the easing after a refused step (Levenberg's sum on the diagonal, thirtyfold each time) never came down, so the steps that went through were too small to shut anything: it comes down thirtyfold after a good one.
+
+**Found.** A season without grease leaves the stick's, bucket's, rocker's and link's pins 1.5 to 2.3 mm of play, by Archard's law to 1 %, and the bucket, lifted and let down, wags 0.26 m where a tight one's oil lets it give 0.21, with no fault. All four pins loose and 40 kN at the bucket open no loop by more than 0.19 mm.
+
+**Left.** The boom's foot, which keeps its stops, and the rams' eyes, which are balls; a pin that walks out once its keeper is gone.
+
+**Ruled out.** Letting the pins' dry friction give way after a refused step shut the digger's loops as well, but opened one by 1.1 mm in the ten-second machine test.

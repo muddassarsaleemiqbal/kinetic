@@ -39,6 +39,20 @@ pub fn parent_pose(links: &[Link], statics: &[Pose], parent: Parent) -> Option<P
     }
 }
 
+/// Where a tree's joints and links stood ([`Tree::placed`]).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Placed {
+    links: Vec<(JointPos, Pose)>,
+    stale: Vec<bool>,
+}
+
+impl Placed {
+    /// Each link's joint position.
+    pub fn joints(&self) -> impl Iterator<Item = &JointPos> {
+        self.links.iter().map(|(q, _)| q)
+    }
+}
+
 impl Tree {
     /// Brings link `i`'s pose up to its joint positions after [`Tree::displace_joints`]: its own and its stale
     /// ancestors', parents first, as [`Tree::forward_kinematics`] finds them. Nothing to do when no link is stale.
@@ -66,6 +80,28 @@ impl Tree {
             }
         }
         self.path = path;
+    }
+
+    /// Where its joints and its links stand, for [`Tree::put_back`].
+    #[must_use]
+    pub fn placed(&self) -> Placed {
+        Placed { links: self.links.iter().map(|l| (l.q, l.pose)).collect(), stale: self.stale.clone() }
+    }
+
+    /// Whether its joints, and its root if it is free, stand just as they did.
+    #[must_use]
+    pub fn stands(&self, placed: &Placed) -> bool {
+        let root = |links: Option<Pose>| if self.is_free() { links } else { None };
+        root(self.links.first().map(|l| l.pose)) == root(placed.links.first().map(|l| l.1))
+            && self.links.iter().map(|l| &l.q).eq(placed.joints())
+    }
+
+    /// Puts its joints and its links back where they stood.
+    pub fn put_back(&mut self, placed: &Placed) {
+        for (l, &(q, pose)) in self.links.iter_mut().zip(&placed.links) {
+            (l.q, l.pose) = (q, pose);
+        }
+        self.stale.clone_from(&placed.stale);
     }
 
     /// Brings every link's pose up to its joint positions if any lags them ([`Tree::displace_joints`]).

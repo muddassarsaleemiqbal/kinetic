@@ -16,6 +16,10 @@
 //! 0.41 of its clearance through the wall: a body pushed at its anchor gives more across the arm to its centre than
 //! along it.
 //!
+//! **The projection knows the round wall** (`project.rs`). Where two loose pins hold one light part, each is taken aside by the other's push, which its square does not foresee, and it ended in the
+//! square's corner every substep; and a loop shut beside it moved it out past a wall that was not pushing. A digger with both pins of its bucket's rocker loose was so parted, and its bucket
+//! thrown 300 m, by 40 kN. So a pin found past its circle is brought back to it, to the place on it that is nearest, with the loops of its block ([`Part::loose_target`]).
+//!
 //! **Held as any loop joint is** (`held.rs`): the part of the last force that persisted acts through the free motion, so
 //! a light rod pressed between heavy loads is not swung as if slack; each wall's row then takes back what its share no
 //! longer needs.
@@ -195,7 +199,37 @@ impl Scene<'_> {
     }
 }
 
+/// The share of the way out that a wall must lie along to be one that a pin past its circle is brought back from.
+const FACES: f64 = 0.05;
+
 impl Part<'_> {
+    /// How the loose joint's child stands off its parent, across its axis where it has one, and its clearance.
+    fn loose_gap(&self, joint: usize) -> Option<(DVec3, f64)> {
+        let j = self.joints.get(joint)?;
+        let parent = self.pose_of(j.parent);
+        let gap =
+            self.pose_of(j.child).transform_point(j.desc.anchor_child) - parent.transform_point(j.desc.anchor_parent);
+        let across = if let JointKind::Pin { .. } = j.desc.kind {
+            let axis = parent.rotation * (j.desc.frame_parent * DVec3::X);
+            gap - axis * gap.dot(axis)
+        } else {
+            gap
+        };
+        Some((across, j.desc.kind.clearance()?.value()))
+    }
+
+    /// How far a loose joint's pin stands past its circle.
+    pub(crate) fn loose_excess(&self, joint: usize) -> f64 {
+        self.loose_gap(joint).map_or(0.0, |(gap, c)| kn_math::det::max(gap.length() - c, 0.0))
+    }
+
+    /// Where the wall `row` of a loose joint has its pin, if that stands past its circle: at the circle's nearest place, for the walls on its side.
+    pub(crate) fn loose_target(&self, joint: usize, row: &Row) -> Option<f64> {
+        let (gap, c) = self.loose_gap(joint)?;
+        let lies = gap.dot(on_child(row)) / gap.length();
+        (lies < -FACES).then_some(c + c * lies)
+    }
+
     /// Where a loose joint's row stands now: how far its pin is from the wall, or off its place along its axis.
     pub(crate) fn loose_position(&self, joint: usize, row: &Row) -> Option<f64> {
         let j = self.joints.get(joint)?;

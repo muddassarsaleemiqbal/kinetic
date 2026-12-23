@@ -171,6 +171,8 @@ inspection, service-insert, and save ledger via read/write trait adapters:
    `kn_wear::RubberMount` hardens on the elastomer clock of §2.5, its stiffness by Gent's modulus of its hardness, and tears by a crack that grows
    `B T²` a cycle over a least tearing energy.
 
+**As built** (`decisions.md` §1145): the digger's stick, bucket, rocker and link pins wear by their own load and turning, and are loose joints from then on.
+
 ### 2.5 Seals, gaskets and hose ageing (real leaks in `kn-net-fluid`)
 
 Every elastomer seal (`O-ring`, shaft lip seal, cylinder rod/piston seal, door `seal_profile`, head gasket) and
@@ -407,6 +409,9 @@ frees them and shanks that twist off are `kn_couple_damage::RustedBolt` (`decisi
 dose-response (`kn_corrosion::Air`) at the weather's own warmth and damp with the sea wind's salt
 (`kn_couple_weather::open_air`), and what lies on a surface, dust, mud, salt and soot, washed by rain and splashed by the road, with its
 paint fading in the sun, is `kn_corrosion::Grime` (§730).
+
+**As built** (`decisions.md` §1149): rust fills a sliding fit (`RustedFit`): a caliper's piston sticks, a safety valve does not lift, a wheel nut holds until it is
+soaked.
 
 ---
 

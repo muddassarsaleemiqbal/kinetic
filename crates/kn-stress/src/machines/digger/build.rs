@@ -72,6 +72,8 @@ pub struct Frame {
     pub bodies: Bodies,
     /// The slewing ring, the boom's foot, the stick's and the bucket's pins, in that order.
     pub joints: [JointId; 4],
+    /// The pins that wear: the stick's, the bucket's, the rocker's on the stick and the link's on the rocker.
+    pub(super) wears: [JointId; 4],
     /// The angles those joints read nought at.
     pub built: [f64; 4],
     /// The crank's hinge in the house.
@@ -135,8 +137,9 @@ pub fn frame(
     };
     let ring = rig.joint(JointKind::Hinge { limits: None }, chassis, house, ring, turn * DVec3::Y)?;
     let boom_pin = rig.joint(hinge(BOOM_RANGE, boom_at), house, boom, foot, z)?;
-    let stick_pin = rig.joint(hinge(STICK_RANGE, stick_at), boom, stick, flat(elbow), z)?;
-    let bucket_pin = rig.joint(hinge(BUCKET_RANGE, bucket_at), stick, bucket, flat(wrist), z)?;
+    // These two have no stops but their rams' own ends: a pin worn loose has none.
+    let stick_pin = rig.joint(JointKind::Hinge { limits: None }, boom, stick, flat(elbow), z)?;
+    let bucket_pin = rig.joint(JointKind::Hinge { limits: None }, stick, bucket, flat(wrist), z)?;
     let mut rams = Vec::new();
     let [low, high] = BOOM_RAM;
     let shut = arm::boom_ram(BOOM_RANGE[0]) - SPARE;
@@ -172,6 +175,7 @@ pub fn frame(
     Some(Frame {
         bodies: Bodies { chassis, house, boom, stick, bucket },
         joints: [ring, boom_pin, stick_pin, bucket_pin],
+        wears: [stick_pin, bucket_pin, rocks[0], rocks[1]],
         built: [slew, boom_at, stick_at, bucket_at],
         crank,
         sprockets: Vec::new(),
