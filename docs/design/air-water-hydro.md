@@ -357,7 +357,8 @@ upright shell, each section's beam, draft and area sliced from its triangles and
 sway, pitch, yaw and their couplings, with surge, roll and sway–roll left at nothing. `HullBody::estimated` sets it.
 HYDW-03's box gets 11 484 kg against the 12 t typed in, and bobs at its own period within 3 %.
 Surge and roll with its sway coupling came later (`decisions.md` §564): roll on the same Lewis form, its surface a
-wall as in sway, and surge as Lamb's prolate spheroid of the hull's length and volume.
+wall as in sway, and surge as Lamb's prolate spheroid of the hull's length and volume. The waves sway, yaw and roll make came with
+§1130, solved on the same Lewis forms; the body carries the quick added mass and the filters bring in the rest.
 
 *As built (decision §562):* as a hull goes under, the water its added inertia newly stands for is set moving out of the
 hull's own momentum (von Kármán 1929), so a light plate dropped flat stops at the surface (HYDW-11).

@@ -462,3 +462,47 @@ fn waves_shorter_than_a_hull_carry_it_nowhere() {
         assert!((by.lift - mean(length)).abs() < 0.15 && (by.orbit.x - by.lift).abs() < 1e-12);
     }
 }
+
+/// A barge 10 m by 4 m, 0.976 m deep, pushed to and fro sideways through its middle once it has settled to it. By hand its sway `z` and its heel
+/// `φ` go by `(−ω² (M + A) + jω K(jω) + C) x = F`, `K` its filters' response at the height they act: its sway does within 0.5 %, and its roll, on which the swings
+/// it was started with live long, within 5 %.
+#[test]
+fn pushed_to_and_fro_a_barge_makes_waves_sideways() {
+    let (size, mass) = (DVec3::new(10.0, 2.0, 4.0), 40_000.0);
+    let water = KilogramsPerCubicMeter::new(SEA);
+    for omega in [0.8, 2.2, 4.0_f64] {
+        let (mut world, mut hull) = afloat(size, mass, (DVec3::ZERO, 0.0));
+        let force = 2_000.0;
+        let step = world.settings().step.value();
+        let mut most = [[f64::MAX, f64::MIN]; 2];
+        let (steps, from) = (240 * 60, 240 * 45);
+        for i in 0..steps {
+            assert!(hull.load(&mut world, water, &|_| Meters::new(0.0)));
+            let pose = world.pose(hull.body).unwrap();
+            let push = force * (omega * step * (f64::from(i) + 0.5)).sin() * (f64::from(i) / 4_800.0).min(1.0);
+            world.apply_force(hull.body, DVec3::Z * push, pose.position);
+            world.step();
+            if i >= from {
+                let (v, w) = world.velocity(hull.body).unwrap();
+                most = [(most[0], v.z), (most[1], w.x)].map(|([low, high], v)| [low.min(v), high.max(v)]);
+            }
+        }
+        let most = most.map(|[low, high]| 0.5 * (high - low));
+        // By hand, in speeds: `(jω M + K + C/(jω)) v = F`.
+        let waves = hull.radiation;
+        let j = |re: f64, im: f64| kn_math::Complex::new(re, im);
+        let ((s, sm), (r, rm)) = (waves.sway.response(omega), waves.roll.response(omega));
+        let (added, up) = (&hull.added, waves.sways[1]);
+        let draft = mass / (SEA * 40.0);
+        let stiff = SEA * G * 40.0 * draft * (16.0 / (12.0 * draft) + 0.5 * draft - 1.0);
+        let aa = j(s, sm + omega * (mass + added.mass.z_axis.z));
+        let ab = j(s * up, sm * up + omega * added.coupling.x_axis.z);
+        let inertia = mass * 20.0 / 12.0 + added.inertia.x_axis.x;
+        let bb = j(s * up * up + r, sm * up * up + rm + omega * inertia - stiff / omega);
+        let whole = aa * bb - ab * ab;
+        let hand = [(bb / whole).abs() * force, (ab / whole).abs() * force];
+        println!("{omega} rad/s: {most:?} against {hand:?}; {} {}", hull.added.mass.z_axis.z, hull.late.mass.z_axis.z);
+        let [sway, roll] = [0, 1].map(|i| most[i] / hand[i] - 1.0);
+        assert!(sway.abs() < 0.005 && roll.abs() < 0.05, "{omega}: {most:?} against {hand:?}");
+    }
+}

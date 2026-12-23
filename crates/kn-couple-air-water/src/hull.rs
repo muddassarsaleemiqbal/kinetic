@@ -13,9 +13,10 @@
 //! hull's own (a box's heave, §4.1) stays stable at any step. It is held whole while at least half the floating
 //! displacement is wetted and taken down in a straight line to nothing as the hull leaves the water. That hold and
 //! fade are a choice. [`HullBody::estimated`] takes the added inertia from the hull's own sections by strip theory,
-//! and their wave radiation damping as Cummins memory ([`kn_hydro::radiation`]): each step the heave and pitch
-//! filters take the body's own vertical speed and pitch rate and give back the force and moment of the waves it has
-//! made, faded with the added inertia.
+//! and their wave radiation damping as Cummins memory ([`kn_hydro::radiation`]): each step its filters take the body's
+//! speed up and sideways and its turn rates and give back the force and moment of the waves it has made, faded with the
+//! added inertia. Slow motions sideways carry more water than quick ones. The body is given what quick ones do; the memory
+//! brings the rest, but for what steers a hull under way, Kirchhoff's terms, which [`HullBody::load_in`] adds for it.
 //!
 //! A hull striking the water sets the water it takes up moving, out of its own momentum: `d(m_A v)/dt` as its added
 //! inertia comes in (von Kármán, *The Impact on Seaplane Floats During Landing*, NACA TN 321, 1929), so a light plate
@@ -35,7 +36,7 @@
 //! its own wetted faces, and for a hull its resistance along the keel (`hull/drag.rs`).
 //! One made to plane ([`HullBody::planing`]) rises on its bottom's lift as its transom runs dry (`hull/planing.rs`).
 
-use kn_hydro::{End, HydroMesh, Impact, Memory, Radiation, Wetted, wet};
+use kn_hydro::{AddedMass, End, HydroMesh, Impact, Memory, Radiation, Wetted, wet};
 use kn_math::{DQuat, DVec3};
 use kn_physics::{AddedInertia, BodyId, World};
 use kn_units::{
@@ -65,8 +66,10 @@ pub struct HullBody {
     pub body: BodyId,
     /// Its shell, body axes about its centre of mass.
     pub shell: HydroMesh,
-    /// The water it carries with it at its floating draft.
+    /// The water it carries with it at its floating draft, that a quick motion does.
     pub added: AddedInertia,
+    /// What a slow one carries besides, which the radiation memory brings.
+    pub late: AddedInertia,
     /// The volume it displaces floating.
     pub floating: CubicMeters,
     /// Its wave radiation memory, none for a hull given only its added inertia.
@@ -84,6 +87,8 @@ pub struct HullBody {
     flow: Option<DVec3>,
     heave: Memory,
     pitch: Memory,
+    /// Its sway's, yaw's and roll's.
+    sideways: [Memory; 3],
     /// How much it planed at the last step, and on how long a bottom.
     planed: (f64, f64),
 }
@@ -96,6 +101,7 @@ impl HullBody {
             body,
             shell,
             added,
+            late: AddedInertia::NONE,
             floating,
             radiation: Radiation::NONE,
             ends: [End::default(); 2],
@@ -106,12 +112,13 @@ impl HullBody {
             flow: None,
             heave: Memory::default(),
             pitch: Memory::default(),
+            sideways: [Memory::default(); 3],
             planed: (0.0, 0.0),
         }
     }
 
     /// `body` with `shell` displacing `floating` in water of `density` under `gravity`, carrying the
-    /// infinite-frequency added mass and the radiation memory that strip theory gives from the shell's own sections
+    /// added mass and the radiation memory that strip theory gives from the shell's own sections
     /// at that draft ([`kn_hydro::added_mass`], [`kn_hydro::radiation`], ten stations).
     #[must_use]
     pub fn estimated(
@@ -122,16 +129,21 @@ impl HullBody {
     ) -> Self {
         let level = kn_hydro::waterline(&shell, floating);
         let strips = kn_hydro::added_mass(&shell, level, STATIONS, water.0);
-        let added = AddedInertia { mass: strips.mass, coupling: strips.coupling, inertia: strips.inertia };
+        let inertia = |of: AddedMass| AddedInertia { mass: of.mass, coupling: of.coupling, inertia: of.inertia };
         let radiation = kn_hydro::radiation(&shell, level, STATIONS, water);
         let ends = kn_hydro::ends(&shell, level, water.0);
-        Self { radiation, ends, ..Self::new(body, shell, added, floating) }
+        let Some((quick, late)) = strips.quick(&radiation) else {
+            let radiation = Radiation { heave: radiation.heave, pitch: radiation.pitch, ..Radiation::NONE };
+            return Self { radiation, ends, ..Self::new(body, shell, inertia(strips), floating) };
+        };
+        Self { radiation, ends, late: inertia(late), ..Self::new(body, shell, inertia(quick), floating) }
     }
 
     /// Forgets the waves the hull has made and the water it carried, for a body put somewhere new (§9.2).
     pub fn forget(&mut self) {
         self.heave.clear();
         self.pitch.clear();
+        self.sideways.iter_mut().for_each(Memory::clear);
         (self.share, self.flow) = (None, None);
     }
 
@@ -237,10 +249,13 @@ impl HullBody {
         wetted.force = wetted.force * afloat + plane.force * plane.share;
         wetted.moment = wetted.moment * afloat + plane.moment * plane.share;
         let step = world.settings().step.value();
-        let heave = self.heave.push(self.radiation.heave, by.y, step) * share * afloat;
+        let heave = self.heave.push(self.radiation.heave, by.y + turn.z * self.radiation.heaves, step) * share * afloat;
         let pitch = self.pitch.push(self.radiation.pitch, turn.z, step) * share * afloat;
         wetted.force -= pose.rotation * (DVec3::Y * heave);
-        wetted.moment -= pose.rotation * (DVec3::Z * pitch);
+        wetted.moment -= pose.rotation * (DVec3::Z * (pitch + heave * self.radiation.heaves));
+        let (push, twist) = self.sideways(by, turn, step);
+        wetted.force += pose.rotation * push * (share * afloat);
+        wetted.moment += pose.rotation * twist * (share * afloat);
         // What the trailing end's section leaves in the wake.
         let [aft, fore] = self.ends;
         let end = if by.x >= 0.0 { aft } else { fore };
@@ -281,6 +296,26 @@ impl HullBody {
         apply(world, self.body, pose.position, wetted.force, wetted.moment);
         self.last = wetted;
         true
+    }
+
+    /// The force and the moment on it, body axes, of the waves it has made going sideways past the water at `by` and turning at
+    /// `turn`, a `step` on; and of its way on the water those waves bring with them.
+    fn sideways(&mut self, by: DVec3, turn: DVec3, step: f64) -> (DVec3, DVec3) {
+        let Radiation { sway, yaw, roll, sways: [ahead, up], .. } = self.radiation;
+        let speeds = [by.z + turn.x * up - turn.y * ahead, turn.y, turn.x];
+        let mut back = [0.0; 3];
+        for ((back, memory), (kernel, speed)) in
+            back.iter_mut().zip(&mut self.sideways).zip([sway, yaw, roll].into_iter().zip(speeds))
+        {
+            // One first seen under way has not just been set going.
+            if self.share.is_none() {
+                memory.settle(kernel, speed);
+            }
+            *back = memory.push(kernel, speed, step);
+        }
+        let [push, yaws, rolls] = back;
+        let (steers, turns) = swept::kirchhoff(&self.late, by, turn);
+        (DVec3::Z * -push - steers, DVec3::new(-rolls - push * up, push * ahead - yaws, 0.0) - turns)
     }
 }
 

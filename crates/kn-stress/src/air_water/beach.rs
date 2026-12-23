@@ -204,8 +204,8 @@ impl Beach {
 mod tests {
     use super::{ADRIFT, Beach};
 
-    /// Crates adrift 30 m out, just outside the break, go in with the water: a minute and a half on each is over 10 m nearer the
-    /// shore, where every wave has broken, and within 7 m as near as a cork let go beside it, which goes just as the surface does.
+    /// Crates adrift 30 m out, just outside the break, go in with the water: a minute and a half on each is over 8 m nearer the
+    /// shore, where every wave has broken, and within 10 m as near as a cork let go beside it, which goes just as the surface does.
     /// The slanting sea has carried both over 30 m along the beach. On a calm day they lie where they were.
     #[test]
     fn the_surf_brings_crates_in() {
@@ -231,9 +231,9 @@ mod tests {
         println!("{surf:?}");
         let [open, most] = surf.height;
         assert!((1.2..1.7).contains(&surf.breaking) && most < open * 1.05 && surf.setup > 0.2);
-        assert!(surf.crates.iter().zip(ADRIFT).all(|(x, (from, _))| x - from > 10.0 && *x < 0.0), "{surf:?}");
+        assert!(surf.crates.iter().zip(ADRIFT).all(|(x, (from, _))| x - from > 8.0 && *x < 0.0), "{surf:?}");
         let went = corks.iter().zip(ADRIFT).map(|((_, z), (_, from))| z - from).chain(surf.gone);
         assert!(went.into_iter().all(|z| (30.0..80.0).contains(&z)) && (0.5..0.9).contains(&surf.along));
-        assert!(surf.crates.iter().zip(corks).all(|(x, (cork, _))| (x - cork).abs() < 7.0), "{surf:?} {corks:?}");
+        assert!(surf.crates.iter().zip(corks).all(|(x, (cork, _))| (x - cork).abs() < 10.0), "{surf:?} {corks:?}");
     }
 }

@@ -66,6 +66,33 @@ impl Kernel {
         Self { gain, peak, ratio: gain / (2.0 * peak * top_value) }
     }
 
+    /// The filter keeping the area, the height of the peak and what it adds to the mass of a slow motion, of the damping curve
+    /// whose values at `(i + ½) Δω` are `curve`, falling as `ω⁻³` past them: `K₀ = (2/π) ∫ B dω` and `K₀/ω_p² = (2/π) ∫ B/ω²
+    /// dω` (Ogilvie 1964).
+    #[must_use]
+    pub fn settled(curve: &[f64], spacing: f64) -> Self {
+        let places = (0_u32..).map(|i| (f64::from(i) + 0.5) * spacing);
+        let (mut area, mut slow, mut highest, mut last) = (0.0, 0.0, 0.0_f64, 0.0);
+        for (&b, w) in curve.iter().zip(places) {
+            area += b * spacing;
+            slow += b / (w * w) * spacing;
+            highest = highest.max(b);
+            last = 0.5 * b * w;
+        }
+        let gain = 2.0 / PI * (area + last);
+        if gain <= 0.0 || slow <= 0.0 {
+            return Self::NONE;
+        }
+        let peak = kn_math::det::sqrt((area + last) / slow);
+        Self { gain, peak, ratio: gain / (2.0 * peak * highest) }
+    }
+
+    /// What it adds to the mass of a slow motion, over that of a quick one: `K₀/ω_p²`.
+    #[must_use]
+    pub fn slow(self) -> f64 {
+        if self.peak > 0.0 { self.gain / (self.peak * self.peak) } else { 0.0 }
+    }
+
     /// `K(jω)`, real part (the damping) and imaginary part (`ω` times the added mass less its infinite-frequency
     /// value).
     #[must_use]
@@ -103,6 +130,12 @@ impl Memory {
         self.first = (r1 * diagonal + 0.5 * h * r2) / det;
         self.second = (r2 - 0.5 * h * w * w * r1) / det;
         kernel.gain * self.second
+    }
+
+    /// The motion has long gone on at the speed `input`: it makes no waves, and the water a slow motion carries is moving.
+    pub fn settle(&mut self, kernel: Kernel, input: f64) {
+        let w = kernel.peak;
+        *self = Self { first: if w > 0.0 { input / (w * w) } else { 0.0 }, second: 0.0 };
     }
 
     /// Forgets the past motion (a teleport, §9.2).

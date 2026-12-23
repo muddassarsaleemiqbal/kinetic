@@ -442,7 +442,7 @@ mod tests {
     /// Pushed over 20° and left, its own bottom and sides still its roll: a drag of `q ω²`, so each half swing of
     /// amplitude `A` is damped at `4 q A / 3π I` of critical (Himeno 1981), `q = ½ ρ (C/2) (L B⁴/32 + L (d₁⁴ − d₀⁴)/2)` =
     /// 34,800 N·m·s² for a bottom 4 m wide and two sides from `d₀` = 0.67 m to `d₁` = 1.65 m under its centre: 3.6 % at
-    /// 13°, 1.8 % at 7°, and up to a hundredth more for the sway that comes with it.
+    /// 13°, 1.8 % at 7°, and up to two hundredths more for the waves it makes, swaying as it rolls (§1130).
     #[test]
     fn its_own_bottom_and_sides_still_its_roll() {
         let mut test = Inclining::new();
@@ -466,7 +466,7 @@ mod tests {
                 let by_hand = 4.0 * q * mean / (3.0 * core::f64::consts::PI * inertia);
                 println!("{mean:.3} rad: {damped:.4} of critical, by hand {by_hand:.4}");
                 // The first push is no swing, and past 14° its bottom is coming out of the water.
-                assert!(peak == 0.0 || mean > 0.25 || (0.0..0.0105).contains(&(damped - by_hand)));
+                assert!(peak == 0.0 || mean > 0.25 || (0.0..0.02).contains(&(damped - by_hand)));
                 (peak, rising) = (last, !rising);
             }
             last = heel;

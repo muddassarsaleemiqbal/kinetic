@@ -29745,3 +29745,27 @@ designer asked for without saying so. *Whole trees always* costs a machine's 154
 **What the harness leaves out.** A loop-closing pin has no stops (`JointError::LoopKindUnsupported`). A gear stands only between two four-bars: across one four-bar's own joints it locks the only freedom there is, and near the ratio they turn at already it all but does not, a structure no solver holds and nobody builds.
 
 **Checked.** Of 1,997 closed linkages two fail, where 71 of the first 117 did. Both are open: 5000000099, a four-bar all but locked by a slide on a spring of 239 radians a substep, let go with 23 MN in it, and 5000000126, a 0.5 kg cylinder of 6 cm that carries 114 kN of push. In both a held push turns light parts over within one free motion, which at 6 radians a substep it cannot follow. `closed_linkages_gain_nothing`, `a_row_held_already_is_given_nothing`, and all of `kn-physics`.
+
+## 1130. The waves a hull makes as it sways and rolls (`kn-hydro` `radiation/across.rs`, `kn-couple-air-water` `hull.rs`; plan 1.23, `air-water-hydro.md` §4.1) (2026-12-23)
+
+**Context.** A hull's heave and pitch lost energy to the waves they made. Its sway and roll lost none, and carried the water a slow motion does at any speed, so a knock
+or a steep sea moved a barge as if it and its water weighed a third to a half more than they do.
+
+**Decision.**
+- *Solved, not fitted from curves.* Published fits for roll are for boxes and give no sway. Each station's Lewis form, which already gives its added mass, is solved
+  for the waves it makes by Ursell and Tasai's potentials at 60 frequencies: 4 ms for a hull, once.
+- *One place for sway and roll.* At one frequency a section's sway and roll make one wave between them, so the hull is given a place at which they act together,
+  ahead as well as up for its yaw, and three filters there: sway, yaw and what roll has left. No motion can take energy from them, where a cross term of its own could.
+- *What the water weighs.* The physics now carries a hull's quick added mass, about 0.3 to 0.4 of the slow one in sway, and the filters bring the rest as the motion goes on.
+  So a hull that strikes a quay strikes with less, and the water it had moving pushes it on after. The slow mass still steers it: Kirchhoff's terms are given whole.
+  A hull first seen under way has its water moving with it.
+- *The filter keeps the slow mass*, not the place of its peak as heave's does: a boat's drift and turning go by it.
+- *Heave and pitch likewise*: a hull fuller aft heaves on a place aft of its middle, which couples the two as strip theory does.
+
+**Checked.** The solution against another of the same form written apart, whose waves far off carry what the pressure on the hull does within 0.1 %. A half-round section's quick
+mass from its damping alone, 0.41 of the slow, against `4/π²` = 0.405. A 40 t barge pushed to and fro at three frequencies sways as the frequency-domain sum gives within 0.1 %.
+
+**Left.** Shallow water, where long waves go off differently. Heave keeps Jensen's closed form.
+
+**Found on the way.** `fidelity.md` still said a slam's work is not taken out of the hull's fall. The hull has given up the momentum of the water it strikes since its added mass comes in with
+its draft (`hull.rs`), so the line is gone.

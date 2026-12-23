@@ -285,7 +285,13 @@ mod tests {
         assert!((dry.bears - 1.0).abs() < 0.03 && heel > 10.0 && heel < 15.0, "{dry:?}");
         assert!((dry.trim - 0.05).abs() < 0.03, "{dry:?}");
         boat.act();
-        let off = until(&mut boat, 60, |l| l.bears == 0.0).unwrap();
+        // Clear of it for a second: rocking as she lifts, she is off it for a moment before.
+        let clear = core::cell::Cell::new(0);
+        let off = until(&mut boat, 60, |l| {
+            clear.set(if l.bears == 0.0 { clear.get() + 1 } else { 0 });
+            clear.get() == 60
+        });
+        let off = off.unwrap();
         println!("off {off:?}");
         // Out of the bed she pressed herself.
         assert!((0.02..0.08).contains(&sunk) && (off.depth - (takes.depth - sunk)).abs() < 0.07, "{off:?}");

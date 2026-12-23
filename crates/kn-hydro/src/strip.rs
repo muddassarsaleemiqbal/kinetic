@@ -14,8 +14,8 @@
 //! couplings about the body's origin (roll, and surge, which strip theory leaves out, are `roll`'s).
 //!
 //! In heave the double body squeezes, its surface a node of the potential, which is the limit of quick motions. In sway
-//! and roll it moves as one, its surface a wall, which is the limit of slow ones: a boat's manoeuvres and the start of
-//! its roll. No memory of the waves they make is kept for those two, so the slow limit is the one that stands alone.
+//! and roll it moves as one, its surface a wall, which is the limit of slow ones: a boat's manoeuvres. The memory of the waves
+//! those two make ([`crate::radiation`]) brings part of that mass with it, which [`AddedMass::quick`] takes off.
 //!
 //! A hull under way leaves behind the water its last section set moving: where it ends in a transom, that section's
 //! added mass carries momentum off into the wake, Salvesen, Tuck and Faltinsen's transom terms, for which [`ends`] gives
@@ -34,7 +34,7 @@ use core::f64::consts::PI;
 use kn_math::{DMat3, DQuat, DVec3, det};
 use kn_units::{CubicMeters, KilogramsPerCubicMeter, Meters, MetersPerSecondSquared};
 
-use crate::{HydroMesh, wet};
+use crate::{HydroMesh, Radiation, wet};
 
 pub use section::Section;
 
@@ -123,6 +123,35 @@ impl Way {
 }
 
 impl AddedMass {
+    /// What of it answers at once, and what `radiation`'s sway, yaw and roll filters bring in as the motion goes on. `None`
+    /// where so little would be left that a motion could take energy from it: a shape the sections' forms fit badly.
+    #[must_use]
+    pub fn quick(&self, radiation: &Radiation) -> Option<(Self, Self)> {
+        let mut late = Self { mass: DMat3::ZERO, coupling: DMat3::ZERO, inertia: DMat3::ZERO };
+        let [ahead, up] = radiation.sways;
+        let sway = Way::along(DVec3::Z, DVec3::new(ahead, up, 0.0));
+        late.add(radiation.sway.slow(), sway, sway);
+        for (by, axis) in [(radiation.yaw, DVec3::Y), (radiation.roll, DVec3::X)] {
+            let turn = Way { push: DVec3::ZERO, turn: axis };
+            late.add(by.slow(), turn, turn);
+        }
+        let at_once = Self {
+            mass: self.mass - late.mass,
+            coupling: self.coupling - late.coupling,
+            inertia: self.inertia - late.inertia,
+        };
+        // Sway, roll and yaw go together, and with nothing else.
+        let (m, c, i) = (&at_once.mass, &at_once.coupling, &at_once.inertia);
+        let (sway, roll, yaw) = (m.z_axis.z, c.x_axis.z, c.y_axis.z);
+        let together = DMat3::from_cols(
+            DVec3::new(sway, roll, yaw),
+            DVec3::new(roll, i.x_axis.x, i.x_axis.y),
+            DVec3::new(yaw, i.y_axis.x, i.y_axis.y),
+        );
+        let takes = sway > 0.0 && sway * i.x_axis.x > roll * roll && together.determinant() > 0.0;
+        takes.then_some((at_once, late))
+    }
+
     /// Adds the force `mass` that the way `on` feels for a unit acceleration the way `by`.
     fn add(&mut self, mass: f64, on: Way, by: Way) {
         let outer = |a: DVec3, b: DVec3| DMat3::from_cols(a * b.x, a * b.y, a * b.z) * mass;
