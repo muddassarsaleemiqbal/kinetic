@@ -120,3 +120,46 @@ fn a_small_regulator_starves_it() {
     kept.run(10.0);
     assert!(kept.reading().bowl.0 < 0.1 && kept.reading().wrench.0 > 5.0 && kept.reading().settled);
 }
+
+/// With its regulator stuck open the line climbs to its safety valve, which lets out all that the air end gives and goes on blowing. Painted shut, the pressure climbs
+/// on until the engine cannot push any more: a sound bottle stands that. One undrained for twelve years, 0.6 mm of its 3 left,
+/// parts at 2 × 360 MPa × 0.6 / 370 = 11.7 bar, and there is no air left to start on.
+#[test]
+fn a_stuck_regulator_meets_the_safety_valve_or_the_bottle() {
+    let run = |seized: bool, years: f64| {
+        let mut s = running();
+        s.neglect(years);
+        assert!(s.stick() && (!seized || s.seize()));
+        let (mut most, mut blew, mut was) = (0.0_f64, 0, false);
+        for _ in 0..120 * 240 {
+            s.step();
+            let r = s.reading();
+            most = most.max(r.line);
+            blew += u32::from(r.vessel.blowing && !was);
+            was = r.vessel.blowing;
+        }
+        let r = s.reading();
+        println!(
+            "seized {seized}, {years} years: {most:.2} bar, blew {blew} times, {:.0} rpm, {:?}",
+            r.engine.0, r.vessel
+        );
+        (most, blew, s)
+    };
+    let (most, blew, s) = run(false, 12.0);
+    let r = s.reading();
+    assert!((10.0..10.5).contains(&most) && blew == 1 && r.line > 9.0 && r.vessel.blowing && r.vessel.burst.is_none());
+    let (sound, blew, s) = run(true, 0.0);
+    assert!(sound > 12.5 && blew == 0 && s.reading().vessel.burst.is_none());
+    let (_, _, mut s) = run(true, 12.0);
+    let r = s.reading();
+    let ([at, energy, thrown], [ears, glass]) = r.vessel.burst.expect("it bursts");
+    assert!((at / 11.68e5 - 1.0).abs() < 0.01, "{at}");
+    // 12.7 bar × 0.1 / 0.4 × (1 − (1.013/12.7)^(2/7)) = 163 kJ.
+    assert!((energy / 163e3 - 1.0).abs() < 0.02 && (20.0..80.0).contains(&thrown), "{energy} {thrown}");
+    assert!((1.5..5.0).contains(&ears) && glass > 2.0 * ears && r.bottle < 0.5, "{r:?}");
+    s.turn_key();
+    s.run(10.0);
+    s.turn_key();
+    s.run(5.0);
+    assert!(s.reading().engine.0 < 300.0, "{:?}", s.reading());
+}

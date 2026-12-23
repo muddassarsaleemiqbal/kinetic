@@ -72,6 +72,9 @@ pub struct ScrewCompressor {
     flow: f64,
     torque: f64,
     opening: f64,
+    /// Whether its inlet valve is stuck open, whatever its line stands at.
+    #[serde(default)]
+    pub stuck: bool,
 }
 
 impl ScrewCompressor {
@@ -81,7 +84,7 @@ impl ScrewCompressor {
         let constant = gas.constant.value();
         let air = (pressure.value(), pressure.value() / (constant * temperature.value()));
         let (rate, angle, flow, torque) = (0.0, 0.0, 0.0, 0.0);
-        Self { terminals: [line], spec, air, constant, rate, angle, flow, torque, opening: 1.0 }
+        Self { terminals: [line], spec, air, constant, rate, angle, flow, torque, opening: 1.0, stuck: false }
     }
 
     /// The air round its intake: high up it traps less of it.
@@ -117,7 +120,7 @@ impl ScrewCompressor {
     fn opens(&self, p: f64) -> (f64, f64) {
         let [from, to] = self.spec.holds.map(Pascals::value);
         let x = (p - from) / kn_math::det::max(to - from, 1.0);
-        if x <= 0.0 {
+        if x <= 0.0 || self.stuck {
             (1.0, 0.0)
         } else if x >= 1.0 {
             (0.0, 0.0)

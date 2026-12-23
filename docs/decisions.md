@@ -28569,3 +28569,21 @@ on its long hill had two retarders and neither of these.
   truck runs ahead of the speed held and off as it falls behind or the engine nears its idle, and the pads take the rest. Down 8 % at 50 km/h
   in fourth the discs stand at 240 °C without, 115 with the flap and 92 with the valves; in third at 35 the engine alone holds
   7.5 t.
+
+## 1022. A safety valve that blows, and a bottle that bursts (Dec 23, 2026)
+
+`energy-storage.md`'s `pressure_vessel` "bursts above its test pressure; safety valve lifts at set pressure". The network had receivers
+and neither.
+
+- **`SafetyValve`** (`kn-net-fluid`) pops at its set pressure and falls shut a tenth under it, sized by what it must let out at 1.1 of
+  its set pressure. Between, it goes on blowing: with a stuck regulator behind it the site compressor's stands at some
+  9.5 bar and roars. Its disc can be stuck on its seat.
+- **`kn_fire::burst`** has the shell's strength (Barlow, at its thinnest place), the gas's work as it swells, its blast by Kinney and
+  Graham's curve at the TNT that gives the same energy, and how fast its shell flies with a fifth of it. It is in `kn-fire` beside
+  the blast of gas that is lit. The energy is that of swelling with no heat lost, and not `P V / (γ − 1)` as `blast` has it: a lit gas keeps
+  its heat, a bottle's does not.
+- **Rust** takes 0.2 mm a year off the bottom of a bottle that is never drained: an estimate.
+- **Machines lab, bench 4's towed compressor**: G sticks its regulator open, O paints the line's safety valve shut, K leaves its starting
+  bottle undrained for three more years. New, the bottle holds 58 bar, and the engine stalls long before; after
+  twelve years it parts at 11.7 bar with 163 kJ, and there is no air left to start on.
+- **Not yet:** the shell's flight and its blast are figures on the panel, not bodies in the lab, which draws dials.

@@ -340,6 +340,11 @@ Heat-release rate:     Q̇   = χ · ṁ_f · ΔH_c          (W)
     but water on live Class B electrical causes earth faults!
   - **Cost:** Only active fire zones allocate a `FireNode` (`64 B`); zero fires = `0.00 ms` CPU!
 
+### 7.2a A vessel that bursts (`kn_fire::burst`, `docs/decisions.md` §1022)
+
+A shell parts at `2 R_m t / D` of its thinnest place; the gas swells with no heat lost, `E = p V / (γ − 1) (1 − (p₀/p)^((γ−1)/γ))`; its
+blast is Kinney and Graham's for the TNT of the same energy, no more than the vessel's own pressure; a fifth of the energy throws the shell.
+
 ### 7.3 Fire that runs over open ground
 
 `kn_fire::grass` and `kn_couple_fire::Field` (decisions §935, §936): Rothermel's model of 1972 for how fast a front goes through dead grass, in wind, up a slope and by the grass's own water, on ground laid

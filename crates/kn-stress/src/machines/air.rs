@@ -11,6 +11,8 @@
 //!   further: on a long thin hose ([`SiteAir::thin`]) to about a sixth less than on a short one.
 //! - **What its air goes through** ([`Unit`]): nothing, and the water that the line's air drops washes the oil off its vanes; a filter, regulator and
 //!   lubricator of its size, whose bowl has to be drained; or an airbrush's small one, behind which it starves.
+//! - **A regulator that sticks** open lets the line climb until its safety valve blows. With that valve painted shut too, only the
+//!   shell of the starting bottle holds it, and one that was never drained has rusted from inside ([`Bottled`]).
 
 use core::f64::consts::PI;
 
@@ -31,8 +33,11 @@ use kn_units::{
 use super::specs::four_five;
 
 mod treated;
+mod vessel;
 use treated::Treated;
 pub use treated::Unit;
+pub use vessel::Bottled;
+use vessel::Vessel;
 
 const DT: f64 = 1.0 / 240.0;
 const RPM: f64 = PI / 30.0;
@@ -101,6 +106,8 @@ pub struct AirReading {
     pub film: (f64, bool),
     /// The wheel nut's preload, kN, the torque on it, N·m, and whether its stud has parted.
     pub nut: (f64, f64, bool),
+    /// The starting bottle's shell and the line's safety valve.
+    pub vessel: Bottled,
     /// Whether every step's network has settled.
     pub settled: bool,
 }
@@ -120,6 +127,7 @@ pub struct SiteAir {
     leads: [Handle<Valve>; 2],
     thin: bool,
     treated: Treated,
+    vessel: Vessel,
     wrenching: Wrenching,
     nut: Nut,
     /// The crank's angle and speed.
@@ -170,6 +178,7 @@ impl SiteAir {
         let separator = net.add(hold(line, SEPARATOR));
         let bottle = net.add(hold(bottled, BOTTLE).charged(Pascals::from_bar(FILLED)));
         net.add(GasCheck::new(line, bottled, sonic(5e-8), 0.35));
+        let vessel = Vessel::new(&mut net, (line, bottled), BOTTLE);
         // The starter behind its own short 25 mm line.
         let (power, best, ratio) = STARTER;
         net.add(Valve::new(bottled, fed, sonic(1.5e-6), 0.35));
@@ -221,6 +230,7 @@ impl SiteAir {
             leads,
             thin: false,
             treated,
+            vessel,
             wrenching: Wrenching::Idle,
             nut: wheel_nut(),
             shaft: (0.3, 0.0),
@@ -326,6 +336,24 @@ impl SiteAir {
         self.treated.weather()
     }
 
+    /// Sticks the regulator's inlet valve open, or frees it; says whether it is stuck.
+    pub fn stick(&mut self) -> bool {
+        self.net.get_mut(self.screw).is_some_and(|s| {
+            s.stuck = !s.stuck;
+            s.stuck
+        })
+    }
+
+    /// Paints the line's safety valve shut, or frees it; says whether it is stuck.
+    pub fn seize(&mut self) -> bool {
+        self.vessel.seize(&mut self.net)
+    }
+
+    /// Leaves the starting bottle undrained for `years` more.
+    pub fn neglect(&mut self, years: f64) {
+        self.vessel.rust(years);
+    }
+
     fn lay_lead(&mut self, thin: bool) {
         self.thin = thin;
         for (k, tap) in self.leads.iter().enumerate() {
@@ -376,6 +404,7 @@ impl SiteAir {
         let nut = (way.abs() > 0.0).then_some(&mut self.nut);
         self.wrench.step(&mut self.net, nut, way, dt);
         self.net.commit();
+        let _ = self.vessel.step(&mut self.net, self.bottle);
         let line = self.net.get(self.separator).map_or(Pascals::ZERO, |r| r.pressure());
         self.treated.step(&mut self.net, line, self.wrench.motor(), dt);
         self.reading.time += DT;
@@ -418,6 +447,7 @@ impl SiteAir {
             wrench: (bar(self.lead), cold, blows, torque.value()),
             bowl: self.treated.bowls(&self.net),
             film: (self.treated.film(), self.treated.cold()),
+            vessel: self.vessel.reading(&self.net),
             nut: (1e-3 * self.nut.preload().value(), self.nut.resists(true).value(), self.nut.parted()),
             ..self.reading
         };

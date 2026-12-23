@@ -1,6 +1,6 @@
 //! Bench 4's towed compressor, its breakers and its wrench.
 
-use kn_stress::machines::air::{SiteAir, Unit, Wrenching};
+use kn_stress::machines::air::{Bottled, SiteAir, Unit, Wrenching};
 
 use super::Tone;
 
@@ -44,6 +44,7 @@ pub(super) fn air_lines(s: &SiteAir) -> Vec<(String, Tone)> {
             Tone::Plain,
         ),
         treated(s),
+        bottle(&r.vessel),
         (
             if parted {
                 "the wheel nut's stud HAS PARTED".to_owned()
@@ -53,6 +54,39 @@ pub(super) fn air_lines(s: &SiteAir) -> Vec<(String, Tone)> {
             if parted || preload <= 0.0 { Tone::Bad } else { Tone::Plain },
         ),
     ]
+}
+
+/// The starting bottle's shell and the line's safety valve.
+fn bottle(b: &Bottled) -> (String, Tone) {
+    if let Some(([at, energy, thrown], [ears, glass])) = b.burst {
+        let (bar, kj) = (at / 1e5, energy / 1e3);
+        return (
+            format!(
+                "the bottle BURST at {bar:.1} bar: {kj:.0} kJ, its shell flung at {thrown:.0} m/s, eardrums within {ears:.0} m, windows within {glass:.0} m"
+            ),
+            Tone::Bad,
+        );
+    }
+    let valve = match (b.seized, b.blowing) {
+        (true, _) => "safety valve STUCK SHUT",
+        (false, true) => "safety valve BLOWING",
+        (false, false) => "safety valve shut",
+    };
+    let (wall, holds) = (b.wall * 1e3, b.holds / 1e5);
+    let tone = if b.seized || holds < 20.0 {
+        Tone::Bad
+    } else if b.blowing {
+        Tone::Busy
+    } else {
+        Tone::Plain
+    };
+    (
+        format!(
+            "{valve}; bottle {wall:.1} mm thick at its thinnest, {:.0} years undrained, holds {holds:.0} bar",
+            b.years
+        ),
+        tone,
+    )
 }
 
 /// What stands on the wrench's lead, and what the water does.

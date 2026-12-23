@@ -46,6 +46,24 @@ pub(super) fn act_air(act: Act, s: &mut SiteAir, note: &mut String) {
             Some(false) => "its bowl is ICE: it will not drain",
             None => "it has no bowl to drain",
         },
+        Act::Glow => {
+            if s.stick() {
+                "its regulator is STUCK open"
+            } else {
+                "its regulator works again"
+            }
+        }
+        Act::Open => {
+            if s.seize() {
+                "its safety valve is painted SHUT"
+            } else {
+                "its safety valve is free"
+            }
+        }
+        Act::Weaken => {
+            s.neglect(3.0);
+            "three more years with no one draining its bottle"
+        }
         Act::Sharing => {
             if s.weather() {
                 "a frosty night"

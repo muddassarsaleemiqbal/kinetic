@@ -10,6 +10,7 @@
 //! - [`spill`]: fuel spilt on the ground, fed by a leak, running out thin, burning off and soaking in.
 //! - [`solid`]: a tyre, a tank or a plank that the heat falling on it lights, and that burns over a growing face.
 //! - [`blast`]: flammable gas gathering in a closed space, and what lighting it does to the walls.
+//! - [`burst`]: a receiver or a bottle whose shell parts, its blast and what it throws.
 //! - [`cells`]: a battery's cells that run away: the gas they vent, and how it burns.
 //! - [`pool`]: a burning pool's mass rate and heat release by Babrauskas's law.
 //! - [`room`]: the room it burns in, well mixed: the oxygen the fire consumes (Huggett's constant), the burning rate
@@ -20,6 +21,7 @@
 //! It depends only on `kn-units` and `kn-math`.
 
 pub mod blast;
+pub mod burst;
 pub mod cells;
 pub mod crown;
 pub mod detector;
