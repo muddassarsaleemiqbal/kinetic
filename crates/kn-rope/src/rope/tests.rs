@@ -384,6 +384,28 @@ fn rope_arriving_onto_a_rim_from_a_short_span_is_not_made() {
     assert!((total(&rope) - before).abs() < 1e-12, "made {} m of rope", total(&rope) - before);
 }
 
+/// A sheave that spins on with no rope left on the side it takes it from slides under its rope: 5 rad of 0.5 m, with 5 mm before it and a quarter turn on it, and the rope is
+/// as long as it was (fuzz seed 1000004135).
+#[test]
+fn a_sheave_spun_past_the_rope_it_has_makes_none() {
+    let d = desc(Anchor::Point(DVec3::ZERO), vec![(1, sheave(0.5, Grip::Turns))], DVec3::ZERO);
+    let pose = |turn: f64| {
+        move |b: usize| match b {
+            0 => Pose::at(DVec3::new(-0.005, 0.5, 0.0)),
+            1 => Pose::new(DVec3::ZERO, DQuat::from_rotation_z(turn)),
+            _ => Pose::at(DVec3::new(0.5, -3.0, 0.0)),
+        }
+    };
+    let mut rope = Rope::new(&d, pose(0.0));
+    let whole = rope.length();
+    for k in 1..=50 {
+        rope.advance(pose(-0.1 * f64::from(k)));
+        assert!((rope.length() - whole).abs() < 1e-12, "{} m from nothing at step {k}", rope.length() - whole);
+    }
+    let after = rope.segments.get(1).map_or(0.0, |s| s.free);
+    assert!(after > 3.7 && after <= whole, "all of it went over: {after} of {whole}");
+}
+
 /// The round 11 review, finding 3: a rim gives up only the rope it has. A rope laid level over a fixed sheave's top
 /// wraps nothing; its end raised by steps lifts the departure point back past the arrival point, an arc below zero,
 /// and the span after took rope for it every step, rope from nowhere, while the reported wrap stayed at zero. Raised,

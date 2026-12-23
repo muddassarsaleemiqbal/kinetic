@@ -7337,6 +7337,8 @@ A-machine 0.75 to 0.90 ms a step before, 0.71 to 0.80 after; B-fleet 3.47 to 3.7
 
 *Added 2026-12-23 (fuzz seed 1000002891).* A span takes back a rim it left only where it passes over the rim's groove: no further to one side of the rim's plane than its radius. It was judged in that plane alone. A hoist's block fell over on its side with its rope slack, 2.5 m of the rope swung past the line of the rim's axis 8 m above it, the rim took it back, and the 18 m that made of it threw the 7 kg load at 2,000 m/s.
 
+*And seed 1000004135.* A sheave spun at 21 m/s past a span that had no rope left to give went on paying its other side out: its arc went below nothing, which counts as none, and the hoist's 21.08 m of rope became 21.15. A rim now takes back what it gave beyond what it had, and the rope slides on it.
+
 ## 108. A split clears the kept joint impulses of both parts (#43, fuzz seed 100012) (2026-12-16)
 
 **Problem.** A fuzz chain (seed 100012; the `kn-physics` test `a_chain_freed_by_a_broken_weld_does_not_fly_apart`

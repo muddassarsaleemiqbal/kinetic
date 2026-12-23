@@ -455,6 +455,14 @@ impl<B: Copy> Rope<B> {
                     let taken = self.give(i, -circle.radius * (went - 0.5 * lacks));
                     grew -= arc(taken);
                 }
+                // A span at its shortest gives the rim nothing, and the rim turning on gives the one on its other side no more than it has: the rope slides on it. What it gave beyond that comes
+                // back (fuzz seed 1000004135: 63 mm of rope from nothing).
+                for k in [Some(i), before].into_iter().flatten() {
+                    let owes = -(node.wrap + grew);
+                    if owes > 0.0 && grew < 0.0 {
+                        grew -= arc(self.give(k, -circle.radius * owes));
+                    }
+                }
             }
             if let Some(n) = self.nodes.get_mut(i) {
                 n.wrap += grew;
