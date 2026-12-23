@@ -30,6 +30,10 @@ pub(super) fn firth(rig: &Firth) -> (String, Vec<Line>) {
         plain(format!(
             "streams: {headland:.2} m/s off the headland, {sound:.2} in the sound, {bay:.2} in the bay's mouth"
         )),
+        plain(format!(
+            "the bay's 33 km² pours through its mouth at {:.2} m/s in midstream, slack at high and low water",
+            r.mouth
+        )),
     ];
     (format!("Bench 3, a chart of 24 km of coast: {how} (Enter: the next)"), lines)
 }

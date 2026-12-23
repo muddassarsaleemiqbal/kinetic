@@ -156,7 +156,7 @@ pub struct WaterSample {
     pub kind: WaterKind,                  // Dry | Puddle | River | Lake | Ocean
 }
 ```
-As built (decision §727): the tide's stream in an estuary or strait is `Inlet`'s, its basin's area times `ẏ_tide` over its mouth.
+As built (decision §727): the tide's stream in an estuary or strait is `Inlet`'s, its basin's area times `ẏ_tide` over its mouth. Since §1323 the air and water lab's chart of a coast holds one for its bay's mouth, 1 km wide with 33.25 km² behind it, which runs 2.27 m/s in midstream on springs and goes slack at the turn of the tide.
 
 As built (decision §260): `sample_water(&Water, &WaterQuery, now)`, with the region's lakes, reaches, tide, current
 and ocean frame borrowed in `Water` and the ground and the terrain's puddle filled by the caller in `WaterQuery`.

@@ -31399,3 +31399,21 @@ The seals are a one-sided spring over the last 10 mm that pushes with 239 N shut
 **Left.** The belt pulls along the way the cab faced when it was put on; the crash sled of the damage lab keeps its block; P4's fifty operators are whole through each stop too, which is a cost for the speed phase to weigh.
 
 **Tests.** `a_hard_stop_makes_the_driver_whole_and_a_calm_ride_a_block`, `a_crash_throws_a_driver_without_a_belt_into_the_dash`, `rides_a_hard_stop_belted`, PER-11 (a).
+
+## 1323. The bay's mouth on the lab's chart runs by the tidal prism (`air-water-hydro.md` §1.2) (2026-12-23)
+
+`kn_water_surface::water::Inlet` has been built since the water work: the tidal stream through a harbour's, an estuary's or
+a lagoon's narrow mouth, after O'Brien's equilibrium flow areas (1969) and Keulegan's *Tidal Flow in Entrances* (1967). The
+water query already takes the strongest of a region's mouths at a point. But nothing anywhere built one: every scene and
+every coupling passed `inlets: &[]`, so the law stood in no scene, and session 9's own list of such laws had missed it.
+
+The air and water lab's chart of a coast (bench 3, §1184) already has the geometry for it: a bay 9.5 km by 3.5, which is
+33.25 km², behind a mouth 1 km wide, 1.5 km long and 9 m deep on the mean. So the chart now holds one `Inlet` for that
+mouth, and reads the stronger of the coast's own flow and the mouth's at any point, which is what the water query does for
+a scene that goes through it.
+
+By hand, the springs here have a 6.5 m range over 12.42 hours, so the tide rises fastest at 4.6e-4 m/s, which is 1.70 m/s
+through 1 km by 9 m on the mean and half as much again in midstream. The bench reads 2.27 m/s at most in midstream and 2.13
+at the chart's own reading point beside it, goes slack at high and low water (0.003 m/s at least, 0.01 at the high), and on
+neaps runs 0.95 m/s. That is the sort of stream a narrow mouth really runs, and the mouth now beats the coast's general
+flow there, as the law is meant to. The panel reads it out.

@@ -1,13 +1,18 @@
 //! Bench 3's chart of a coast (`docs/decisions.md` §1184): 24 km by 16 of it at a thousandth of its size, the tide over it raised by the moon and the sun where they stand
 //! ([`kn_couple_weather::Harbour`]), an hour to the second. A headland, an island with a narrow sound behind it and a bay with a small mouth shape the streams ([`kn_water_surface::Coast`]);
 //! floats go with them, out and back by the tide, or away down the coast where a wind blows along it.
+//!
+//! Since §1323 the bay's mouth runs by the tidal-prism law of its own ([`Inlet`], after O'Brien 1969 and Keulegan 1967):
+//! the bay behind it, 9.5 km by 3.5, has to pass its own rise and fall through a channel 1 km wide and 9 m deep, which runs
+//! hardest at half tide and goes slack at high and low water, and where that beats the coast's own flow it is what the
+//! chart shows.
 
 use kn_couple_weather::Harbour;
 use kn_math::{DQuat, DVec3, det};
 use kn_physics::Pose;
-use kn_units::{Kelvin, Meters, MetersPerSecond, Pascals, Radians, Seconds};
+use kn_units::{Kelvin, Meters, MetersPerSecond, Pascals, Radians, Seconds, SquareMeters};
 use kn_water_surface::Tide;
-use kn_water_surface::water::{Coast, drift};
+use kn_water_surface::water::{Coast, Inlet, drift};
 use kn_weather_radiation::moon::{Moon, equatorial, hour_angle};
 use kn_weather_radiation::sun::{Place, julian_day};
 
@@ -33,6 +38,17 @@ const WIND: f64 = 14.0;
 /// The arrows stand every so many cells, and are so long for a stream of a metre a second, m on the chart.
 const EVERY: usize = 2;
 const ARROW: f64 = 1.1;
+/// The bay's own mouth, as the tidal-prism law has it ([`Inlet`]): where its middle is, m, the way in, how long and how
+/// wide the channel is, how deep it lies on the mean, and the bay behind it, which is 9.5 km by 3.5 of the chart's own
+/// shape, m².
+const MOUTH: Inlet = Inlet {
+    middle: [Meters::new(500.0), Meters::new(-3_500.0)],
+    inward: [0.0, -1.0],
+    length: Meters::new(1_500.0),
+    width: Meters::new(1_000.0),
+    depth: Meters::new(9.0),
+    basin: SquareMeters::new(33.25e6),
+};
 /// The places it reads the stream at: off the headland, in the sound behind the island and in the bay's mouth, m.
 const READS: [(f64, f64); 3] = [(-5_250.0, -250.0), (5_250.0, -2_250.0), (250.0, -3_250.0)];
 /// Where the floats are let go, m.
@@ -70,6 +86,8 @@ pub struct Runs {
     pub reach: [f64; 2],
     /// The share of the moon that is lit.
     pub lit: f64,
+    /// What runs through the bay's mouth by the tidal prism's own law, m/s.
+    pub mouth: f64,
     /// The streams off the headland, in the sound and in the bay's mouth, m/s.
     pub streams: [f64; 3],
 }
@@ -139,10 +157,23 @@ impl Firth {
         ANSWERS.tide(Seconds::new(self.clock), &place())
     }
 
-    /// The stream at a place with the tide rising at `rate`.
+    /// The stream at a place with the tide rising at `rate`: the coast's own, or the bay's mouth where that runs harder,
+    /// as the water query takes the strongest of a region's mouths.
     fn stream(&self, at: (f64, f64), rate: MetersPerSecond) -> DVec3 {
         let wind = if self.run == Tides::Windy { DVec3::X * WIND } else { DVec3::ZERO };
-        self.coast.current(at, rate, drift(wind, DVec3::X))
+        let along = self.coast.current(at, rate, drift(wind, DVec3::X));
+        let level = self.tide().level(Seconds::new(self.clock));
+        let through = MOUTH.stream(at, level, rate);
+        if through.length_squared() > along.length_squared() { through } else { along }
+    }
+
+    /// What runs through the bay's mouth now, m/s: the tidal prism's own stream, in the middle of it.
+    #[must_use]
+    pub fn mouth(&self) -> MetersPerSecond {
+        let now = Seconds::new(self.clock);
+        let tide = self.tide();
+        let middle = MOUTH.middle.map(Meters::value);
+        MetersPerSecond::new(MOUTH.stream((middle[0], middle[1]), tide.level(now), tide.rate(now)).length())
     }
 
     /// One 60 fps frame.
@@ -182,6 +213,7 @@ impl Firth {
             tide: [tide.level(now).value(), rate.value() * 3600.0],
             reach: [moon, sun],
             lit: Moon::at(now, &place()).illuminated,
+            mouth: self.mouth().value(),
             streams: READS.map(|at| self.stream(at, rate).length()),
         }
     }
@@ -306,6 +338,51 @@ mod tests {
             f.reading()
         );
         (most, high, [farthest, (f.floats()[4] - from).length()])
+    }
+
+    /// The bay's mouth runs by the tidal prism: 33.25 km² of bay has to pass its own rise and fall through 1 km by 9 m.
+    /// By hand, a 6.5 m range over 12.42 hours rises fastest at 4.6e-4 m/s, which is 1.70 m/s through that section on the
+    /// mean, and in midstream half as much again; the bench reads 2.27 m/s at most on springs, which is the sort of stream
+    /// a real narrow mouth runs. It goes slack at high and low water, and on neaps it runs the weaker.
+    #[test]
+    fn the_bay_pours_through_its_mouth_as_the_prism_has_it() {
+        let read = |run| {
+            let mut f = Firth::new(run);
+            let (mut most, mut slack) = (0.0_f64, f64::MAX);
+            let (mut at_high, mut high) = (0.0_f64, 0.0_f64);
+            for _ in 0..745 {
+                f.frame();
+                let r = f.reading();
+                most = most.max(r.mouth);
+                slack = slack.min(r.mouth);
+                if r.tide[0] > high {
+                    high = r.tide[0];
+                    at_high = r.mouth;
+                }
+            }
+            (most, slack, at_high, high)
+        };
+        let (springs, neaps) = (read(Tides::Springs), read(Tides::Neaps));
+        println!(
+            "springs: {:.2} m/s at most, {:.3} at least, {:.2} at high water of {:.2} m; neaps: {:.2} m/s at most",
+            springs.0, springs.1, springs.2, springs.3, neaps.0
+        );
+        assert!((1.5..3.0).contains(&springs.0) && springs.1 < 0.05, "{springs:?}");
+        assert!(springs.2 < 0.4 * springs.0 && neaps.0 < 0.75 * springs.0, "{springs:?} {neaps:?}");
+        // Through the mouth the prism's stream beats the coast's own flow, so it is what the chart reads there: the
+        // chart's point sits a little off the mouth's middle, so the two agree to within a tenth.
+        let mut f = Firth::new(Tides::Springs);
+        let (mut read, mut middle) = (0.0_f64, 0.0_f64);
+        for _ in 0..200 {
+            f.frame();
+            let r = f.reading();
+            if r.mouth > middle {
+                middle = r.mouth;
+                read = r.streams[2];
+            }
+        }
+        println!("at the chart's own point {read:.3} m/s against {middle:.3} in midstream");
+        assert!((read - middle).abs() < 0.1 * middle && middle > 1.0, "{read} and {middle}");
     }
 
     /// Springs run over twice as hard as neaps, hardest in the narrow places; a float goes out with the tide and back in a calm, and away down the coast in the wind.
