@@ -11,6 +11,7 @@
 //! - **How it goes** ([`How`]): snapped at the foot or, by a gale, some way up; turned out with its roots; or sawn, over a hinge of
 //!   wood left towards its fall. It leaves a stump where there is one, and a log that is a body like any other.
 //!
+//! - **Felled as it is done** ([`Feller`]): sawn from the back towards its notch, it closes on the bar where it leans back until wedges lift it, goes when its hinge gives, or splits up its grain.
 //! - **On a line** a tree that falls is held up by the wires ([`Wire`]) until they part.
 //!
 //! - **Cut up** ([`Sawing`]): a log is sawn across under its own weight, which closes the kerf on the bar or opens it, and parts in two.
@@ -19,17 +20,20 @@
 
 mod buck;
 mod fall;
+mod feller;
 mod line;
 mod look;
 mod raise;
+mod split;
 mod touch;
 mod tree;
 
 pub use buck::{Log, Sawing};
+pub use feller::{Feller, Work};
 pub use line::{Hangs, Wire};
 pub use look::Look;
 pub use touch::Mover;
-pub use tree::{Air, Down, How, Planted, Tree};
+pub use tree::{Air, Down, Halves, How, Planted, Tree};
 
 #[cfg(test)]
 mod tests;

@@ -43,7 +43,13 @@ impl Tree {
         let crown = self.outline().into_iter().map(|(shape, high)| (Look::Crown, shape, on(high)));
         let stump =
             self.down().and_then(|d| d.stump).and_then(|s| Some((Look::Stump, world.shape(s)?, world.pose(s)?)));
-        stem.chain(crown).chain(stump).collect()
+        // What a split left: the half on the stump and the one that went.
+        let halves = self.down().and_then(|d| d.split).into_iter().flat_map(|h| {
+            let stands = world.shape(h.stands).zip(world.pose(h.stands)).map(|(s, p)| (Look::Stump, s, p));
+            let hangs = (Look::Stem, Shape::cuboid(h.hangs.0), onto(axes, &h.hangs.1));
+            [stands, Some(hangs)].into_iter().flatten()
+        });
+        stem.chain(crown).chain(stump).chain(halves).collect()
     }
 
     /// Its crown's outline, each part and how high its middle is: a conifer's cone in steps, another's a long round of as much

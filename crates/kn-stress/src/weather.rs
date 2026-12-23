@@ -9,6 +9,7 @@ mod benches;
 mod bridge;
 pub(crate) mod budget;
 mod cabs;
+mod fells;
 mod fittings;
 mod laid_up;
 mod lanes;

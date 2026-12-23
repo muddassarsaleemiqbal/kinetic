@@ -28792,3 +28792,25 @@ and runs over it, and WEPP's erosion cuts it.
 **Rejected.** A set breach, which opens at a given rate once the water is over the top (as dam-break forecasts take it, D. C. Froehlich 2008): the running water and its soil do it by themselves.
 
 **Left.** Water that seeps through the dam and carries its toe away, and slides that ride out over the lake and throw a wave.
+
+## 1060. A tree sawn off its stump (`world-buildings-vegetation.md` §2.4) (2026-12-23)
+
+- **`kn_tree::Felling`** is the notch, the back cut and the hinge between them. The tree goes when its weight, out past the hinge, bends that strip to breaking, and until then it stands. So how thin the hinge gets follows from the lean: a spruce 0.4 m thick goes with 36 mm left at 2° and with 84 mm at 8°.
+- **A straight tree sits back on its cut**, since its weight stands behind the hinge. A pine 0.35 m thick pulls 573 N m back. Lindroos, Gullberg and Nordfjell (*International Journal of Forest Engineering* 18(2), 2007) take 490 N m for a straight pine of that size from Ager's tables of real trees.
+- **It closes on the bar** by the law that closes a log's kerf (§953). **A wedge** lifts it by its angle against the weight and its friction: that paper's wedge (11°, 21 mm at its head) and blows (5 kg at 4.4 m/s) lift a spruce that leans half a degree back over in 11 blows. At 2° back no single wedge can, which is what jacks are for.
+- **Estimates:** half of a blow's energy drives the wedge, and 0.2 for a wedge's friction, which Kempe (*Studia Forestalia Suecica* 55, 1967) measured for steel on green wood.
+- **Left:** a second wedge beside or on the first, a felling lever and a jack; a hinge of uneven thickness, which steers the fall; rot in the stem.
+
+## 1061. A barber's chair (`world-buildings-vegetation.md` §2.4) (2026-12-23)
+
+- **Where a tree leans far the way it is to go, it can split up its grain** from the end of the back cut before its hinge gives. It does when the work that frees, a slab bending alone where the whole stem did, is more than the split takes: the energy balance of a notched beam (Gustafsson 1988), which Eurocode 5's rule for notched ends rests on. By hand, an oak 0.4 m thick that leans 10° and is sawn half through frees 224 J/m²; it takes 1,130.
+- **What green wood takes** is Özden, Ennos and Cattaneo's (*Forestry* 90, 2017): 227 J/m² for pine, 784 for oak, 417 for cherry, whose value birch has here, and spruce has pine's (both estimates). One half alone bending pulls and shears by 4 to 3 (Williams 1988), and shear takes 3.5 times as much (an estimate).
+- **As the slab bends the tree leans further out on it**, and that is what makes the split run: 2.5 m up a spruce that leans 6°.
+- **So the foresters' rules come out of it, and none is put in.** With no notch, a spruce splits from 2° of lean on. A notch a fifth deep is enough up to 8°, and one a third deep up to 15° at least. A strap left at the back until last keeps any of them whole, because once that parts the thin hinge gives before the stem has anything to split with. Pine splits sooner than oak.
+
+## 1062. Felling in the world, and three trees in the weather lab's wood (`weather.md` §8.2, bench 4) (2026-12-23)
+
+- **`kn_couple_tree::Feller`** saws a standing tree step by step. It goes over a hinge joint where its hinge is. Where it split, the half on the stump stays, and the rest turns on that half's top, so its butt swings up and back over the stump: 1.9 m up and 1.0 m back for a split of 1.3 m, at the height of a sawyer's head.
+- **A split under 0.3 m** only pulls some fibre, and the tree goes over its hinge.
+- **Bench 4's three spruces** are one that leans back and is wedged over, one that leans 9° and is sawn with no notch, and one that leans as far, is notched and keeps its strap until last. Their saws' chains run, and the wedge goes in blow by blow.
+- **Left:** a person at the saw, and what the butt does to them; the half that hangs from a split tree goes when its log is cut up.

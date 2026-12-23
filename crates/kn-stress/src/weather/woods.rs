@@ -4,7 +4,8 @@
 //! too near an 11 kV line: its top takes the three wires down with it. Then a gale
 //! gets up for a minute, and of four spruces a stout one
 //! stands, one on peaty ground is left crooked, a slender one on soaked soil turns out with its roots and its like on drained
-//! soil snaps. At its edge three logs are cut up ([`Logs`](super::logs::Logs)).
+//! soil snaps. At its edge three logs are cut up ([`Logs`](super::logs::Logs)) and three spruces felled
+//! from the back ([`fells`](super::fells)).
 
 use kn_atmo::turbulence::{Drifting, FrozenField};
 use kn_atmo::wind::Orography;
@@ -19,6 +20,7 @@ use kn_terrain_world::{CellPos, MacroMap, PATCH_CELLS, PatchKey, Strata};
 use kn_tree::{Bed, Species, Stem};
 use kn_units::{Kelvin, Meters, MetersPerSecond, NewtonMeterSecondsPerRadian, NewtonMeters, Newtons, Seconds};
 
+use super::fells::{self, Fells};
 use super::logs::{Bit, Logs};
 use crate::terrain::steering::{Aim, stanley};
 use crate::traction::mixed::PICKUP;
@@ -73,6 +75,8 @@ pub enum Part {
     Felled,
     /// It stands in the gale.
     Blown,
+    /// It is felled from the back.
+    Notched,
 }
 
 /// What a part of the pickup is.
@@ -123,6 +127,7 @@ pub struct Woods {
     terrain: Terrain,
     trees: Vec<Stands>,
     logs: Logs,
+    fells: Fells,
     /// The line's span, as each of its wires was strung, and the wires.
     span: Overhead,
     wires: [Wire; 3],
@@ -168,20 +173,32 @@ impl Woods {
         let under = Pose::at(DVec3::new(0.5 * LONG, -0.5, 0.5 * WIDE));
         let slab = world.add_body(&BodyDesc::fixed(slab, Material::CONCRETE, under)).ok()?;
         world.set_group(slab, GROUP);
-        let trees = TREES.map(|(part, species, [breast, height], [x, z], (bed, soaked))| {
-            let stem = Stem::new(species, Meters::new(breast), Meters::new(height));
-            let tree = Tree::new(Planted { stem, bed, deep: DEEP, soaked, foot: DVec3::new(x, 0.0, z) });
-            Stands { part, tree, went: None }
-        });
+        let mut trees: Vec<_> = TREES
+            .map(|(part, species, [breast, height], [x, z], (bed, soaked))| {
+                let stem = Stem::new(species, Meters::new(breast), Meters::new(height));
+                let tree = Tree::new(Planted { stem, bed, deep: DEEP, soaked, foot: DVec3::new(x, 0.0, z) });
+                Stands { part, tree, went: None }
+            })
+            .into();
+        let stem = Stem::new(fells::SPECIES, Meters::new(fells::SIZE[0]), Meters::new(fells::SIZE[1]));
+        for (x, lean) in fells::ALONG.into_iter().zip(fells::LEANS) {
+            let foot = DVec3::new(x, 0.0, fells::ACROSS);
+            let mut tree = Tree::new(Planted { stem, bed: Bed::Mineral, deep: DEEP, soaked: 0.0, foot });
+            // As it grew: towards −z it turns about −x.
+            tree.anchorage.set = [-lean.to_radians(), 0.0];
+            trees.push(Stands { part: Part::Notched, tree, went: None });
+        }
+        let fells = Fells::new(&trees, TREES.len())?;
         let span = Overhead::new(Conductor::RABBIT, Meters::new(POLES[1] - POLES[0]));
         let high = Pole::eleven_kilovolt(0, true).height.value();
         let rig = Rolling::new(&mut world, GROUP, &PICKUP, (standing((FROM, LINE), PICKUP.height()?, 0.0), SPEED))?;
         let logs = Logs::new(&mut world)?;
         Some(Self {
             logs,
+            fells,
             world,
             terrain: land(),
-            trees: trees.into(),
+            trees,
             wires: WIRES.map(|z| Wire::new(POLES.map(|x| DVec3::new(x, high, z)), span.conductor.strength)),
             span,
             rig,
@@ -224,10 +241,18 @@ impl Woods {
         self.logs.told()
     }
 
-    /// Their parts as they are seen.
+    /// How tree `n` gets on, where it is one that is felled from the back and still stands.
+    #[must_use]
+    pub fn felled(&self, n: usize) -> Option<String> {
+        self.fells.told(n)
+    }
+
+    /// Their parts as they are seen, and the saws, notches and wedges of the trees that are felled.
     #[must_use]
     pub fn cut(&self) -> Vec<Bit> {
-        self.logs.seen(&self.world)
+        let mut out = self.logs.seen(&self.world);
+        self.fells.seen(&self.trees, &mut out);
+        out
     }
 
     /// How far tree `n` leans, rad.
@@ -302,7 +327,7 @@ impl Woods {
         let (clock, blows) = (self.clock(), self.wind());
         let wind = DVec3::Z * self.wind().value();
         self.carried += wind * h.value();
-        let Self { world, terrain, trees, span, wires, rig, field, carried, folded, .. } = self;
+        let Self { world, terrain, trees, fells, span, wires, rig, field, carried, folded, .. } = self;
         if clock >= SAWN {
             for sawn in trees.iter_mut().filter(|s| s.part == Part::Felled && s.went.is_none()) {
                 if sawn.tree.fell(world, SAW, WAY) {
@@ -310,6 +335,7 @@ impl Woods {
                 }
             }
         }
+        fells.before(world, trees, clock);
         let air = Atmosphere {
             weather: SurfaceWeather::default(),
             humidity: 0.7,
@@ -438,6 +464,9 @@ mod tests {
         };
         println!("left {:.3} and {:.3} rad over", set(4), set(5));
         assert!(went[4].is_none() && went[5].is_none() && set(4) < 0.01 && set(5) > 0.02, "{went:?}");
+        println!("{:?}", [8, 9, 10].map(|n| woods.felled(n)));
+        assert!(matches!((went[8], went[10]), (Some((How::Sawn(_), a)), Some((How::Sawn(_), b))) if a > b));
+        assert!(matches!(went[9], Some((How::Split(_, far), _)) if far.value() > 1.0), "{:?}", went[9]);
         assert!(
             matches!(went[6], Some((How::Uprooted, _))) && matches!(went[7], Some((How::Snapped(_), _))),
             "{went:?}"

@@ -150,6 +150,8 @@ pub(crate) fn show(lab: Res<Lab>, mut cast: Cast<Drawn>) {
                 Kind::Engine => paint([232, 104, 24]),
                 Kind::Bar => paint([176, 178, 182]),
                 Kind::Cutter => paint([44, 44, 48]),
+                Kind::Notch => paint([206, 172, 122]),
+                Kind::Wedge => paint([240, 200, 30]),
             };
             let placed = Placed { rotation: pose.rotation, ..Placed::at(at(&lab, pose.position)) };
             bodies.push((Drawn::Log(kind, number), placed.scaled(size.as_vec3()), (scaled(shape), paint)));
@@ -174,6 +176,14 @@ fn told(woods: &Woods, n: usize, stands: &Stands) -> String {
         Some((How::Snapped(up), t)) => format!("snapped {:.1} m up after {t:.0} s", up.value()),
         Some((How::Uprooted, t)) => format!("turned out with its roots after {t:.0} s"),
         Some((How::Sawn(up), t)) => format!("sawn {:.1} m up after {t:.0} s", up.value()),
+        Some((How::Split(up, far), t)) => {
+            format!(
+                "sawn {:.1} m up, split {:.1} m up its grain and kicked back after {t:.0} s",
+                up.value(),
+                far.value()
+            )
+        }
+        None if woods.felled(n).is_some() => woods.felled(n).unwrap_or_default(),
         None => {
             let turned = 100.0 * stands.tree.anchorage.roots.turned();
             let leans = woods.lean(n).to_degrees();
@@ -194,7 +204,9 @@ pub(crate) fn words(woods: &Woods) -> Vec<String> {
         0 => format!("the 11 kV line: wires at {most:.1} kN at most"),
         n => format!("the 11 kV line: {n} of 3 wires down, the others at {most:.1} kN at most"),
     });
-    let told = |(n, s): (usize, &Stands)| (s.part == Part::Blown || s.went.is_some()).then(|| told(woods, n, s));
+    let told = |(n, s): (usize, &Stands)| {
+        (matches!(s.part, Part::Blown | Part::Notched) || s.went.is_some()).then(|| told(woods, n, s))
+    };
     out.extend(woods.trees().iter().enumerate().filter_map(told));
     out.extend(woods.logs());
     out

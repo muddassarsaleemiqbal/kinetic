@@ -53,6 +53,8 @@ pub enum How {
     Uprooted,
     /// It was sawn, so far up.
     Sawn(Meters),
+    /// It was sawn, and split up its grain from there: how far up the cut was, and how far over that the split went.
+    Split(Meters, Meters),
 }
 
 /// What is left of a tree that is down.
@@ -68,6 +70,17 @@ pub struct Down {
     pub log: BodyId,
     /// Those axes.
     pub axes: Pose,
+    /// The halves of a stem that split.
+    pub split: Option<Halves>,
+}
+
+/// What a split leaves of a stem under where it ends.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Halves {
+    /// The half on the stump, a body that stands.
+    pub stands: BodyId,
+    /// The half that went with the tree: its size, its thickness first, and where it is in the tree's own axes.
+    pub hangs: (DVec3, Pose),
 }
 
 /// A tree's place in its life.

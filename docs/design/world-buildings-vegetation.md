@@ -212,6 +212,8 @@ Trees are **not** infinitely rigid static cylinders and **not** ghost meshes:
      exact wood density `500–850 kg/m³` and tapered inertia) while leaving a rooted stump in the tile delta save!
    - A log is cut up where it lies (`kn_tree::Kerf`, `kn_couple_tree::Sawing`, decisions §953): the saw's power sets the pace, and
      the log's own weight closes the kerf on the bar where it sags and opens it where it hangs. Weather lab bench 4 has three.
+   - A tree is felled as foresters do it (`kn_tree::Felling`, `kn_couple_tree::Feller`, decisions §1060 to §1062): a notch, a back cut and a hinge. One that leans back closes on the bar until
+     wedges lift it over; one that leans far forward and is badly notched splits up its grain and throws its butt back (a barber's chair). Bench 4 has three.
    - Storm gales (`kn-atmo` gust drag on crown area $C_D A_{\text{crown}}$) can uproot weakened roadside trees during
      storm contracts — genuinely blocking roads and snapping `overhead_line` spans for players to clear and repair!
    - Felled logs can be delimbed, cut to length, winched by a tractor/skidder, and loaded onto a timber trailer with a

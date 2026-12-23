@@ -2,7 +2,7 @@
 
 use kn_math::{DQuat, DVec3};
 use kn_physics::{BodyDesc, BodyId, ExternalKind, MassProperties, Material, Pose, RowSide, Settings, Shape, World};
-use kn_tree::{Bed, Species, Stem};
+use kn_tree::{Bed, Saw, Species, Stem};
 use kn_units::{Kilograms, KilogramsPerCubicMeter, Meters, Newtons};
 
 use super::*;
@@ -223,4 +223,39 @@ fn a_sawn_tree_falls_where_it_is_sent() {
     println!("down after {took:?} s, its middle at {at:.2?}, {off:.3} m off its line");
     assert!(took.is_some_and(|t| (2.0..12.0).contains(&t)) && off.abs() < 0.5 && at.dot(way) > 5.0, "{at:?}");
     assert!(w.pose(down.stump.unwrap()).is_some() && t.hinge.is_none());
+}
+
+/// A spruce 0.3 m thick that leans `lean` degrees towards `+z`, sawn 0.4 m up with a notch `notch` of its thickness deep until it goes; how, and where its butt went highest and furthest back.
+fn felled(lean: f64, notch: f64) -> (How, [f64; 2], World, Tree) {
+    let (mut w, mut t) = (ground(), tree(Species::Spruce, 0.3, 18.0));
+    t.anchorage.set = [lean.to_radians(), 0.0];
+    let up = Meters::new(0.4);
+    let notch = t.planted.stem.width(up) * notch;
+    let mut feller = Feller::new(&t, up, DVec3::Z, [notch, Meters::new(0.0)]).unwrap();
+    let (mut how, mut butt) = (None, [0.0_f64; 2]);
+    for _ in 0..25 * 240 {
+        how = feller.before(&mut w, &mut t, Work::Saws(&Saw::FORESTER)).or(how);
+        let _ = step(&mut w, &mut t, &[], 0.0);
+        if let Some(down) = t.down()
+            && let Some(pose) = w.pose(down.log)
+        {
+            let at = pose.transform_point(down.axes.transform_point(DVec3::Y * up.value()));
+            butt = [butt[0].max(at.y), butt[1].min(at.z)];
+        }
+    }
+    (how.unwrap(), butt, w, t)
+}
+
+/// Leaning 6° with a proper notch it goes over its hinge, its butt no higher than a man's knee. With none it splits, and its butt comes up at whoever sawed, higher than a man is tall.
+#[test]
+fn a_leaning_tree_with_no_notch_kicks_back() {
+    let (how, sent, w, t) = felled(6.0, 0.25);
+    let lies = w.pose(t.down().unwrap().log).unwrap().position;
+    println!("{how:?}: butt up to {:.2} m, back to {:.2} m, lies at {lies:.2?}", sent[0], sent[1]);
+    assert!(matches!(how, How::Sawn(_)) && sent[0] < 1.0 && lies.z > 4.0 && lies.y < 1.0);
+    let (how, kicked, w, t) = felled(6.0, 0.0);
+    let lies = w.pose(t.down().unwrap().log).unwrap().position;
+    println!("{how:?}: butt up to {:.2} m, back to {:.2} m, lies at {lies:.2?}", kicked[0], kicked[1]);
+    let How::Split(_, far) = how else { panic!("{how:?}") };
+    assert!(far.value() > 1.0 && kicked[0] > 1.8 && kicked[1] < -1.0 && lies.y < 2.0);
 }

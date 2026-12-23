@@ -100,7 +100,7 @@ impl Kerf {
     }
 
     /// How wide the log is `up` over its underside, m.
-    fn wide(&self, up: f64) -> f64 {
+    pub(crate) fn wide(&self, up: f64) -> f64 {
         let thick = self.thick.value();
         2.0 * det::sqrt(det::max(up * (thick - up), 0.0))
     }

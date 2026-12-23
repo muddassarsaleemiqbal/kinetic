@@ -24,10 +24,10 @@ const HIGH: f64 = 0.8;
 const BOARD: DVec3 = DVec3::new(0.1, 1.2, 0.08);
 const APART: f64 = 0.35;
 /// When the saws start, and how long one sticks before somebody cuts from below, s.
-const STARTS: f64 = 3.0;
+pub(super) const STARTS: f64 = 3.0;
 const WAITS: f64 = 8.0;
 /// The share of the grip that stops the chain from which a bar is stuck.
-const STUCK: f64 = 0.95;
+pub(super) const STUCK: f64 = 0.95;
 /// A saw as it is drawn: how far its chain's two runs stand apart, its bar's height and thickness between them, thinner than it is so that its sides keep clear of the kerf's, its cutters' size and spacing, m, and its engine's
 /// size.
 const BAR: f64 = 0.09;
@@ -36,7 +36,7 @@ const PLATE: [f64; 2] = [0.074, 0.002];
 const TOOTH: DVec3 = DVec3::new(0.018, 0.012, 0.01);
 const PITCH: f64 = 0.06;
 /// More parts of a kind than one log has.
-const MANY: usize = 100;
+pub(super) const MANY: usize = 100;
 const ENGINE: DVec3 = DVec3::new(0.42, 0.24, 0.2);
 
 /// What a part of the logs' place is.
@@ -54,6 +54,10 @@ pub enum Kind {
     Bar,
     /// A cutter on its chain.
     Cutter,
+    /// The notch in a tree that is felled ([`Fells`](super::fells::Fells)), and a wedge behind it.
+    Notch,
+    /// A wedge.
+    Wedge,
 }
 
 /// A part as it is seen: what it is, its number among those of its kind, which stays its own, its shape, how far that is stretched along its own axes, and where it stands.
@@ -208,17 +212,45 @@ impl Cut {
             Side::Over => (half - kerf.over.value(), 1.0),
             Side::Under => (kerf.under.value() - half, -1.0),
         };
-        let clear = if self.parted.is_some() { 0.8 } else { 0.0 };
-        let long = saw.reach.value();
+        let held = Held { at, axes: [way, up, level], half, edge, over, clear: self.parted.is_some(), ran: self.ran };
+        held.draws(first, out);
+    }
+}
+
+/// A saw as it is held in a cut.
+pub(super) struct Held {
+    /// The middle of the wood at the cut.
+    pub at: DVec3,
+    /// Along the wood, out of the cut and level across it.
+    pub axes: [DVec3; 3],
+    /// The wood's half thickness, and how far from its middle towards its skin the bar's edge is, m.
+    pub half: f64,
+    /// That edge.
+    pub edge: f64,
+    /// Which way out of the cut lies along the second axis: 1 or −1.
+    pub over: f64,
+    /// Whether it is done and held clear.
+    pub clear: bool,
+    /// How far its chain has run, m.
+    pub ran: f64,
+}
+
+impl Held {
+    /// Its parts, numbered from `first`. What of the bar and its chain is in the wood is hidden by it and left out.
+    pub(super) fn draws(&self, first: usize, out: &mut Vec<Bit>) {
+        let &Self { at, axes: [_, up, level], half, edge, over, clear, ran } = self;
+        let aside = if clear { 0.8 } else { 0.0 };
+        let long = Saw::FORESTER.reach.value();
         // From here on its own frame: `x` along the bar to its nose, `y` up, `z` along the log.
         let frame = DQuat::from_mat3(&kn_math::DMat3::from_cols(-level, up, -level.cross(up)));
-        let middle = at + up * (edge + over * 0.5 * BAR) + level * (clear + 0.5 * long - half - 0.05);
+        // How far its middle lies out of the wood's, along the bar.
+        let axis = aside + 0.5 * long - half - 0.05;
+        let middle = at + up * (edge + over * 0.5 * BAR) + level * axis;
         let place = |p: DVec3, about: f64| Pose::new(middle + frame * p, frame * DQuat::from_rotation_z(about));
         // How far either side of its middle the log hides it, along the bar.
-        let axis = clear + 0.5 * long - half - 0.05;
         let [near, far] = [edge, edge + over * BAR];
         let deep = if near * far <= 0.0 { 0.0 } else { near.abs().min(far.abs()) };
-        let hides = if self.parted.is_some() { 0.0 } else { libm::sqrt((half * half - deep * deep).max(0.0)) };
+        let hides = if clear { 0.0 } else { libm::sqrt((half * half - deep * deep).max(0.0)) };
         let reach = 0.5 * (long - BAR + PLATE[0]);
         let ends =
             if hides > 0.0 { [[-reach, axis - hides], [axis + hides, reach]] } else { [[-reach, reach], [0.0, 0.0]] };
@@ -237,7 +269,7 @@ impl Cut {
         let round = 2.0 * straight + PI * BAR;
         let places = (0..200_u32).map(|n| f64::from(n) * PITCH).take_while(|&s| s + PITCH <= round);
         for (n, s) in places.enumerate() {
-            let (p, about) = loop_at(libm::fmod(self.ran + s, round), straight, radius);
+            let (p, about) = loop_at(libm::fmod(ran + s, round), straight, radius);
             if (p[0] - axis).abs() < hides + PITCH {
                 continue;
             }

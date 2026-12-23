@@ -30,6 +30,10 @@ pub struct Wood {
     /// The work a beam of it takes to its greatest load, J for each m³ of the whole beam: Sitka spruce's, loblolly pine's, yellow
     /// birch's and white oak's.
     pub work: f64,
+    /// What a square metre of a split that runs up its grain takes, J, pulled straight apart, green: Scots pine's, wild cherry's for birch and English oak's, each
+    /// the mean of a split along the rings and one along the rays (S. Özden, A. R. Ennos and M. E. G. V. Cattaneo, "Transverse fracture properties of green
+    /// wood", *Forestry* 90, 2017). Spruce takes pine's, an estimate.
+    pub splits: f64,
     /// The crown's share of the tree's height, and its mass over the stem's.
     pub crown: [f64; 2],
     /// The crown's widest over the stem's width at breast height: forest trees' crowns are some 14 times it on conifers and
@@ -59,21 +63,26 @@ impl Species {
     /// Its wood and crown.
     #[must_use]
     pub fn wood(self) -> Wood {
-        let of = |[density, strength, stiffness]: [f64; 3], work, crown, [spread, drag]: [f64; 2], cone| Wood {
+        let of = |[density, strength, stiffness]: [f64; 3],
+                  [work, splits]: [f64; 2],
+                  crown,
+                  [spread, drag]: [f64; 2],
+                  cone| Wood {
             density: KilogramsPerCubicMeter::new(density),
             strength: Pascals::new(strength),
             stiffness: Pascals::new(stiffness),
             work,
+            splits,
             crown,
             spread,
             drag,
             cone,
         };
         match self {
-            Self::Spruce => of([800.0, 30.6e6, 6.3e9], 43e3, [0.76, 0.5], [14.0, 0.35], true),
-            Self::Pine => of([850.0, 39.1e6, 7.0e9], 57e3, [0.42, 0.3], [14.0, 0.29], false),
-            Self::Birch => of([900.0, 53.6e6, 9.9e9], 111e3, [0.50, 0.3], [18.0, 0.29], false),
-            Self::Oak => of([1_050.0, 57.0e6, 8.6e9], 80e3, [0.50, 0.3], [18.0, 0.29], false),
+            Self::Spruce => of([800.0, 30.6e6, 6.3e9], [43e3, 227.0], [0.76, 0.5], [14.0, 0.35], true),
+            Self::Pine => of([850.0, 39.1e6, 7.0e9], [57e3, 227.0], [0.42, 0.3], [14.0, 0.29], false),
+            Self::Birch => of([900.0, 53.6e6, 9.9e9], [111e3, 417.0], [0.50, 0.3], [18.0, 0.29], false),
+            Self::Oak => of([1_050.0, 57.0e6, 8.6e9], [80e3, 784.0], [0.50, 0.3], [18.0, 0.29], false),
         }
     }
 }
