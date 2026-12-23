@@ -6,7 +6,7 @@
 //! ([`Runabout::on_foils`], `kn_couple_air_water::Hydrofoil`) climbs out of the water on them as the carriage draws it faster.
 
 use kn_couple_air_water::{Flown, HullBody, Hydrofoil, Swell};
-use kn_hydro::{Equilibrium, Foil, Planing, Slamming};
+use kn_hydro::{Equilibrium, Foil, Planing, Sheet, Slamming};
 use kn_math::{DQuat, DVec3, det};
 use kn_physics::{BodyDesc, MassProperties, Material, Pose, Shape, World};
 use kn_units::{
@@ -224,6 +224,46 @@ impl Runabout {
             carried: sum(|f| f.lift.value()) / (HULL.1 * GRAVITY),
             foils: [wetted, sum(|f| f.cavitates * f.wetted) / wetted, sum(|f| f.aired * f.wetted) / wetted],
         })
+    }
+
+    /// The water its bottom throws up on each side, if it is in the water.
+    #[must_use]
+    pub fn sheet(&self) -> Option<Sheet> {
+        let r = self.running().filter(|r| r.wetted > 0.0 && r.trim > 0.0)?;
+        let hull = Planing { beam: Meters::new(SIZE.z), deadrise: Radians::new(HULL.0) };
+        Some(kn_hydro::planing::sheet(&hull, Radians::new(r.trim), MetersPerSecond::new(r.speed)))
+    }
+
+    /// That water in the air, as streaks along the way it flies (size, m, and place), to draw: each left the bottom's wetted edge where that was then, and falls.
+    #[must_use]
+    pub fn spray(&self) -> Vec<(DVec3, Pose)> {
+        let (Some(sheet), Some(hull)) = (self.sheet(), &self.hull) else { return Vec::new() };
+        let Some(pose) = self.world().pose(hull.body) else { return Vec::new() };
+        let [ahead, out, up] = sheet.leaves.map(MetersPerSecond::value);
+        let speed = self.speed[0];
+        // Where its keel meets the water: aft from there the edge runs out to the chine.
+        let (keel, along) = (pose.transform_point(DVec3::NEG_Y * HEIGHT), pose.rotation * DVec3::X);
+        let bow = keel - along * (keel.y / det::max(along.y, 1e-3));
+        let long = det::min(sheet.long.value(), SIZE.x);
+        // Eight streaks along each edge, one every 40 ms from each, thicker further out as the jet is.
+        let every = 0.04;
+        let now = f64::from(u32::try_from(self.clock).unwrap_or(u32::MAX)) / f64::from(STEPS);
+        let mut list = Vec::new();
+        for (side, n) in [-1.0, 1.0].into_iter().flat_map(|s| (1..=8_u32).map(move |n| (s, f64::from(n) / 8.0))) {
+            for k in 0..14_u32 {
+                let age = now.rem_euclid(every) + every * f64::from(k);
+                let from = bow + DVec3::new(-n * long - speed * age, 0.0, side * 0.5 * n * SIZE.z);
+                let velocity = DVec3::new(ahead, up - GRAVITY * age, side * out);
+                let at = from + DVec3::new(ahead, up - 0.5 * GRAVITY * age, side * out) * age;
+                if at.y < self.surface(at.x) {
+                    break;
+                }
+                let turn = DQuat::from_rotation_arc(DVec3::X, velocity.normalize_or(DVec3::X));
+                let thick = 0.03 + 0.05 * n;
+                list.push((DVec3::new(velocity.length() * every, thick, thick), Pose::new(at, turn)));
+            }
+        }
+        list
     }
 
     /// Its foils' arms and the struts they hang on, as boxes (size, m, and place), to draw.

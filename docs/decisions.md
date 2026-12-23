@@ -30668,3 +30668,14 @@ harbour's own within 0.1 %. In an inlet shut at its head the stream is `r L / h`
 - *The barges' station* (bench 4) has a fourth, its bulkheads rusted thin and no pump: the first folds as the water stands up against it, and with two rooms one the barge goes over where the pumped one, its bulkheads sound, floats on.
 
 **Checked.** A bulkhead 2 m high full on one side folds between 0.98 and 1.02 of `ρ g s h³ / 18√3` = 1,289 N·m. Air squeezed to half in 0.1 s stands at `2^1.4` within 0.2 %, and an hour later at twice.
+
+## 1186. How much spray a planing hull throws, and where (`kn_hydro::planing::sheet`, `kn_stress::air_water` `runabout.rs`; `air-water-hydro.md` §4.3; the shared list's W22) (2026-12-23)
+
+**Context.** The whisker spray's drag was there; the design also asks for "the exact spray volume rate and direction" for the renderer.
+
+**Decision.** Seen from ahead, each section of a planing bottom is a wedge that goes into the water at `V sin τ`. Wagner's jet at its edge is `c tan² β / 2π` thick with `c` wetted, and takes water in as fast as the edge runs out. Summed from the keel to the chine that is `V b² tan² β / 16π` a side: the trim drops out, since a flatter boat has a longer
+edge and a thinner jet. It leaves along the bottom as fast as it came, turned about the edge as light is by a mirror (as the drag has it). The air-water lab's planing boat (bench 3) shows it as streaks that fly and fall, and reads it.
+
+**Checked.** By hand for 2.2 m of beam, 20° of deadrise and 4° of trim at 15 m/s: 191 L/s a side off 3.65 m of edge, out at 8.2 m/s and up at 3.0.
+
+**Left.** The sheet's break-up into drops and their drag; the spray of a chine that is wet, and of a bow in a sea.

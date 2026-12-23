@@ -301,6 +301,13 @@ fn plane(rig: &Runabout) -> (String, Vec<Line>) {
             e.resistance.value() / 1e3
         )));
     }
+    if let Some(s) = rig.sheet() {
+        let [_, out, up] = s.leaves.map(|v| v.value());
+        lines.push(plain(format!(
+            "each side throws {:.0} L/s of spray, out at {out:.1} m/s and up at {up:.1}",
+            1e3 * s.rate.value()
+        )));
+    }
     lines.push(judged(format!("hardest slam {:.0} kPa (Wagner)", r.slam / 1e3), r.slam < 1e5));
     (title, lines)
 }

@@ -21,7 +21,7 @@
 //! the equilibrium leaves out.
 
 use kn_math::det;
-use kn_units::{Kilograms, Meters, MetersPerSecond, Newtons, Radians};
+use kn_units::{CubicMetersPerSecond, Kilograms, Meters, MetersPerSecond, Newtons, Radians};
 
 use crate::Water;
 use crate::resist::friction_line;
@@ -143,6 +143,35 @@ pub fn spray(hull: &Planing, trim: Radians, speed: MetersPerSecond, water: &Wate
     }
     let reynolds = water.density.value() * v * b / across / water.viscosity.value();
     Newtons::new(0.5 * water.density.value() * v * v * b * b * leaving / across * friction_line(reynolds))
+}
+
+/// The water a planing bottom throws up on each side of it ([`sheet`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Sheet {
+    /// How much of it a second.
+    pub rate: CubicMetersPerSecond,
+    /// How far aft of where the keel meets the water the last of it leaves, at the chine.
+    pub long: Meters,
+    /// How it leaves in still water: ahead with the hull, out to its side and up, m/s.
+    pub leaves: [MetersPerSecond; 3],
+}
+
+/// The spray of a planing bottom at `trim` on each side, before its chines are in the water: a wedge that goes in at `V sin τ` has a jet at its edge `c tan² β / 2π` thick with `c` wetted (H. Wagner, *ZAMM* 12, 1932;
+/// O. Faltinsen, *Hydrodynamics of High-Speed Marine Vehicles*, 2005, ch. 8), into which water goes as fast as that edge runs out. Summed from the keel to the chine that is
+/// `V b² tan² β / 16π`, whatever the trim. It leaves along the bottom as fast as it came, turned about the edge as light is by a mirror (Savitsky, DeLorme and Datla 2007).
+#[must_use]
+pub fn sheet(hull: &Planing, trim: Radians, speed: MetersPerSecond) -> Sheet {
+    let pi = core::f64::consts::PI;
+    let (b, v, trim) = (hull.beam.value(), det::max(speed.value(), 0.0), det::max(trim.value(), 1e-4));
+    let (rise, (sin, cos)) = (det::tan(hull.deadrise.value()), det::sin_cos(hull.deadrise.value()));
+    let alpha = det::atan2(0.5 * pi * det::tan(trim), rise);
+    let turned = det::min(2.0 * alpha / cos, pi);
+    let aside = v * det::sin(turned);
+    Sheet {
+        rate: CubicMetersPerSecond::new(v * b * b * rise * rise / (16.0 * pi)),
+        long: Meters::new(b * rise / (pi * det::tan(trim))),
+        leaves: [v * (1.0 - det::cos(turned)), aside * cos, aside * sin].map(MetersPerSecond::new),
+    }
 }
 
 /// The root of `f` between `lo` and `hi` by bisection, or `None` when `f` does not change sign between them.

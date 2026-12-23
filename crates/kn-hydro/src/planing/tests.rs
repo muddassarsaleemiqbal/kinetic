@@ -6,7 +6,7 @@ use kn_units::{
     Kilograms, KilogramsPerCubicMeter, Meters, MetersPerSecond, MetersPerSecondSquared, PascalSeconds, Radians,
 };
 
-use super::{Bottom, Planing, equilibrium, lift_coefficient, pressure_centre, spray};
+use super::{Bottom, Planing, equilibrium, lift_coefficient, pressure_centre, sheet, spray};
 use crate::{HydroMesh, Water};
 
 const SEA: Water = Water {
@@ -87,4 +87,15 @@ fn a_bottom_is_read_from_its_shell() {
         first += area * x * 0.5 / slope / f64::from(n);
     }
     assert!(near(volume, sum, 1e-6) && near(centre, first / sum, 1e-6), "{volume} {centre} against {sum}");
+}
+
+/// By hand at 15 m/s with 2.2 m of beam, 20° of deadrise and 4° of trim: 0.191 m³/s a side by Wagner's jet, off a wetted edge 3.65 m long at 35.7° to the stream, so it goes out at 8.2 m/s and
+/// up at 3.0.
+#[test]
+fn a_planing_bottom_throws_wagners_jet() {
+    let hull = Planing { beam: Meters::new(2.2), deadrise: Radians::from_degrees(20.0) };
+    let s = sheet(&hull, Radians::from_degrees(4.0), MetersPerSecond::new(15.0));
+    let [ahead, out, up] = s.leaves.map(MetersPerSecond::value);
+    assert!((s.rate.value() - 0.1913).abs() < 1e-3 && (s.long.value() - 3.645).abs() < 0.01, "{s:?}");
+    assert!((ahead - 2.82).abs() < 0.02 && (out - 8.23).abs() < 0.02 && (up - 3.0).abs() < 0.02, "{s:?}");
 }
