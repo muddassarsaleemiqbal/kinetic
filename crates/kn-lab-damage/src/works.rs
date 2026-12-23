@@ -225,6 +225,20 @@ mod tests {
         }
     }
 
+    /// The roller shutter's barrel and its motor turn as the door runs, and stand still once it is down.
+    #[test]
+    fn the_shutters_barrel_turns_while_the_door_runs() {
+        let mut door = Shutter::new().expect("a shutter");
+        let shut = barrel(&door, 1.0);
+        door.frame();
+        assert_eq!(moved(&shut, &barrel(&door, 1.0)), 0, "its barrel turns with the door shut and its lever off");
+        door.lever = 1.0;
+        door.run(1.0);
+        let before = barrel(&door, 1.0);
+        door.frame();
+        assert!(moved(&before, &barrel(&door, 1.0)) > 0, "its barrel stands still while the door runs up");
+    }
+
     /// The car's engine runs up to the wall; hard enough into it, the belt is off and the pump and its fan stand still.
     #[test]
     fn a_wreck_loses_its_belt() {

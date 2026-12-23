@@ -38,3 +38,29 @@ pub(crate) fn pieces(rig: &Heaving, speed: f64) -> Vec<Bit> {
     works.rope(&[from(ROLLER), from(over), from(DECK + DVec3::new(-GYPSY.0, 0.0, GYPSY.1)), from(down)], 0.06);
     works.bits
 }
+
+#[cfg(test)]
+mod tests {
+    use kn_stress::air_water::{Against, Heaving};
+
+    use super::pieces;
+
+    /// What turns in the windlass is seen to turn (`PLAN.md` §14.2): heaving her anchor in, its motor, its worm,
+    /// its wheel and its gypsy all move between two frames, and they are the same pieces throughout.
+    #[test]
+    fn what_turns_in_the_windlass_is_seen_to_turn() {
+        let mut rig = Heaving::new(Against::Breeze);
+        for _ in 0..30 {
+            rig.frame();
+        }
+        let before = pieces(&rig, 1.0);
+        assert!(!before.is_empty(), "nothing of the windlass is drawn");
+        rig.frame();
+        let after = pieces(&rig, 1.0);
+        assert!(before.len() == after.len(), "its pieces come and go: {} then {}", before.len(), after.len());
+        let same = before.iter().zip(&after).all(|(a, b)| a.shape == b.shape && a.paint == b.paint);
+        assert!(same, "a piece of it changed its shape or its paint");
+        let moved = before.iter().zip(&after).filter(|(a, b)| a.at != b.at).count();
+        assert!(moved > 0, "none of its {} pieces moved while she heaved", before.len());
+    }
+}

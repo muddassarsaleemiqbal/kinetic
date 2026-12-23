@@ -3,12 +3,12 @@
 use super::*;
 use crate::sim::Act;
 
-/// Every station of benches 1 to 4: started and run half a second, its works before and after one more beat are the same pieces,
+/// Every station of benches 1 to 5: started and run half a second, its works before and after one more beat are the same pieces,
 /// and where a dial turns, or a ram or a load goes, pieces of them have moved.
 #[test]
 fn what_turns_in_a_machine_turns_in_its_works() {
     let mut turning = 0;
-    for (bench, stations) in [(1, 6), (2, 5), (3, 9), (4, 17)] {
+    for (bench, stations) in [(1, 6), (2, 5), (3, 9), (4, 17), (5, 3)] {
         let mut lab = Lab::new();
         let _ = lab.act(Act::Bench(bench));
         lab.build();
@@ -35,7 +35,7 @@ fn what_turns_in_a_machine_turns_in_its_works() {
             }
         }
     }
-    assert!(turning >= 19, "only {turning} stations turned");
+    assert!(turning >= 33, "only {turning} stations turned");
 }
 
 /// Whatever is asked of a machine, no piece of its works changes its shape or its paint from beat to beat: each new shape is a new mesh, kept as long as
@@ -43,7 +43,7 @@ fn what_turns_in_a_machine_turns_in_its_works() {
 #[test]
 fn a_piece_stays_the_piece_it_was() {
     let mut wrong = Vec::new();
-    for (bench, stations) in [(1, 6), (2, 5), (3, 9), (4, 17)] {
+    for (bench, stations) in [(1, 6), (2, 5), (3, 9), (4, 17), (5, 3)] {
         let mut lab = Lab::new();
         let _ = lab.act(Act::Bench(bench));
         lab.build();

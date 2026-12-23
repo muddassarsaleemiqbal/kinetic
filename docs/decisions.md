@@ -31942,3 +31942,16 @@ dials; the traction lab's tipper was two boxes.
   car's: the pack knows only that it runs.
 - **The haze has no place of its own** (CK-4): it is made anew for each picture where the stage has its puffs, and the check for things that nobody placed lets it be.
 
+>>>>>>> a25cc2c2 (People slow down as they walk into a strong wind (§1291))
+
+## 1116. Where a part that moves could go undrawn, and the tests that now watch those places (`left-before-speed.md` P7; PLAN §14.2; §1099) (2026-12-23)
+
+**Context.** P7 has now been checked twice: session 6 read every lab's draw path, and I walked the machines lab's benches in pictures and found the one thing the code check had passed, the express (§1099). Walking the other seven labs in pictures the same way would take hours and would still only cover the moment each picture was taken. The question worth answering instead is where a gap of this kind can arise at all.
+
+**Decision.** It can only arise where a lab draws pieces of its own. A lab that draws the solver's bodies cannot hold a part that moves and is not drawn, because the part is the body: the air and water lab, the terrain lab's scenes, the person, networks, physics and level-of-detail labs all work that way. The labs that synthesise their drawing are the machines lab (`works`), the damage lab (`works`), the weather lab's crank stand, and five smaller drawers: the terrain lab's loader, pumps and laser, and the air and water lab's windlass and gyro.
+
+So the check goes where the risk is, as a test, not as a picture. The machines lab's works tests now cover bench 5 as well as 1 to 4, so the tank wagons and the crank rig are watched: 34 of its stations turn something and every one of them moves its works. The damage lab gains a test for its roller shutter's barrel, which was the one drawer there with none: shut with its lever off it stands still, and run up it turns. The air and water lab gains one for its windlass, that its motor, worm, wheel and gypsy move while she heaves her anchor in and stay the same pieces throughout.
+
+**Rejected.** Reading every bench of every lab in pictures: it is slow, it is a check of one moment, and nobody would run it again. A test is run by everyone, for ever, and it fails where a picture only looks odd.
+
+**Left.** Four synthesised drawers still have no test of their own: the terrain lab's loader and pumps and its sweeping laser, and the air and water lab's gyro. They are written up in `bug-claims.md` for the sessions that hold those labs. The machines lab's bench 6 and the fleet scenes stay plain until Phase 2 (#159).
