@@ -30238,3 +30238,15 @@ clutch cuts out at 1,500 N·m; with the floor dropped and the PTO off and on aga
 **Left.** The swath is a number for its mass with boxes to show it: no mower lays it, and no rain wets it. Twine, knives and a variable chamber.
 
 **Tests.** `it_bales_a_swath_and_lets_the_bale_out_behind`, `a_lump_blocks_it_until_its_floor_is_dropped_and_a_bare_bale_falls_apart`.
+
+## 1057. Beside a packed lip the soil is pressed no deeper than the tyre's own pressure presses it (amends §943) (2026-12-23)
+
+**The fault.** A tractor's rear tyre is wider than its front one. Let down to 0.8 bar it rolled 19 mm deep down the front one's rut, came to the hole that the front one had stood in, 96 mm deep, and climbed out onto that rut as onto a packed lip. Beside a lip a
+tyre goes on pressing the softer soil to the floor it stood on (§943). That floor was the hole's, so it left a trench 8 cm deep under its outer edge from there on, which kept the rut beside it a lip, and it rode on the rut's edge for good. Let down it pulled 2 % more
+than at 1.6 bar, where VH-04 has 10 to 18 %.
+
+**Decision.** The lip bears the rest of the load. So the soil beside it goes down to that floor or to where it carries the tyre's ground pressure, whichever is higher (`Presses::stands`).
+And what counts as a packed lip is asked at 1.5 times that pressure, as the tyre's edge presses it: rolled soil gives at most 0.17 there of what its native bank gives, a rut left by a tyre of the same pressure 0.44 in loam. Up to 0.3 it is a
+lip. Asked at the pressure on the flat, where such a rut gives nothing, every rut was one: a tyre bounced on its edge and dug the next hole in landing.
+
+**Effect.** Let down the tractor stands 19 mm deep and pulls 13 % more at 15 % slip.

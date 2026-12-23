@@ -2,7 +2,9 @@
 
 use kn_math::DVec3;
 use kn_physics::World;
-use kn_terrain::{Commit, Edit, plane_rut_edits, remembered_each, rolled_edits, standing, within_capacity};
+use kn_terrain::{
+    Commit, Edit, floor_units, plane_rut_edits, remembered_each, rolled_edits, standing, within_capacity,
+};
 use kn_terrain_contact::{PatchCommit, SurfaceClass};
 use kn_terrain_world::{PRESSURE_HIGH, UNIT, World as Ground};
 use kn_tyre::patch::half_length;
@@ -137,8 +139,10 @@ impl GroundTyre {
         edits
     }
 
-    /// The rut it goes on leaving in the softer soil beside a packed lip it climbs: down to the floor it stood on there, and
-    /// nothing of the lip itself, too hard for how it `presses`.
+    /// The rut it goes on leaving in the softer soil beside a packed lip it climbs: down to the floor it stood on there, as far as its ground
+    /// pressure presses that soil, for the lip bears the rest of its load, and nothing of the lip itself, too hard for how it `presses`. Pressed to
+    /// that floor however deep, a tractor's rear tyre that had come through the hole its front one stood in left a trench beside the front
+    /// one's rut from there on, and rode on the rut's edge for good (decisions §1057).
     fn pressed_beside(&mut self, ground: &Ground, found: &Found, presses: Presses) -> Vec<Edit> {
         self.stood = None;
         let road = found.plane.road;
@@ -146,6 +150,11 @@ impl GroundTyre {
         edits.retain(
             |edit| !matches!(edit, Edit::Press { cell, .. } if presses.lip(ground, *cell, road.point.y).is_some()),
         );
+        for edit in &mut edits {
+            if let Edit::Press { cell, floor, .. } = edit {
+                *floor = (*floor).max(floor_units(presses.stands(ground, *cell)));
+            }
+        }
         edits
     }
 

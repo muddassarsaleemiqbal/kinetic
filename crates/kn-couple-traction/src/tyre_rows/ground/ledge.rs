@@ -40,9 +40,11 @@ const FACE: f64 = 0.015;
 const STEEPER: f64 = 2.0;
 /// How uneven hard ground must lie to be felt, m: the field's slope is read in whole 40 µm units.
 const EVEN: f64 = 2.0 * UNIT.value();
-/// The most packed soil gives under a tyre, over what the same soil gives in its native bank: a choice of this design. Rolled to
-/// near Proctor's greatest density it gives under a quarter, and what has carried more than the tyre's pressure nothing.
-const PACKED: f64 = 0.5;
+/// The most packed soil gives under the edge of a tyre that comes up onto it, over what the same soil gives in its native bank, and how much harder
+/// than on the flat the tyre presses there: choices of this design. Rolled to near Proctor's greatest density soil gives under a fifth, and what a
+/// roller has pressed more than half as hard again nothing; a rut that a tyre of the same pressure left gives a third or more.
+const PACKED: f64 = 0.3;
+const EDGE: f64 = 1.5;
 /// The highest a face stands over the wheel's lowest point for the wheel to climb it, over its radius.
 const CLIMBS: f64 = 0.8;
 
@@ -80,22 +82,35 @@ pub(super) struct Presses {
 }
 
 impl Presses {
-    /// How high the soil at `cell` stands once the tyre has flattened on it, where that is a face over the tyre's `floor`
-    /// beside it: down Bekker's virgin curve from the ground as it lay to where it carries the tyre's ground pressure. None
-    /// where it gives as its native bank does: there the tyre is in its own rut, whose front it presses down as it goes.
+    /// How high the soil at `cell` stands once the tyre has flattened on it, m: down Bekker's virgin curve from the ground as it lay to where it
+    /// carries the tyre's ground pressure.
+    pub(super) fn stands(self, ground: &Ground, cell: CellPos) -> f64 {
+        self.gives(ground, cell, 1.0)
+    }
+
+    /// The same under so many `times` its ground pressure.
+    fn gives(self, ground: &Ground, cell: CellPos, times: f64) -> f64 {
+        let solid = i32::try_from(ground.solid_units(cell)).map_or(0.0, f64::from) * UNIT.value();
+        let datum = solid + pressed_depth(ground, cell, self.width).value();
+        solid.min(yields_to(ground, cell, datum, self.width, Pascals::new(times * self.pressure.value())))
+    }
+
+    /// How high the soil at `cell` [`Self::stands`], where that is a face over the tyre's `floor` beside it. None
+    /// where it gives as its native bank does under the tyre's edge: there the tyre is in its own rut, whose front it presses down as it goes, or
+    /// in one that a tyre pressed no harder left.
     pub(super) fn lip(self, ground: &Ground, cell: CellPos, floor: f64) -> Option<f64> {
         let solid = i32::try_from(ground.solid_units(cell)).map_or(0.0, f64::from) * UNIT.value();
         if solid <= floor + FACE {
             return None;
         }
-        let datum = solid + pressed_depth(ground, cell, self.width).value();
-        let stands = solid.min(yields_to(ground, cell, datum, self.width, self.pressure));
+        let stands = self.stands(ground, cell);
         if stands <= floor + FACE {
             return None;
         }
         let kind = ground.kind_at(cell, ground.solid_units(cell))?;
-        let virgin = wetted(kind, f64::from(ground.moisture(cell)) / 255.0).sinkage(self.width, self.pressure);
-        (solid - stands <= PACKED * virgin.value()).then_some(stands)
+        let edge = Pascals::new(EDGE * self.pressure.value());
+        let virgin = wetted(kind, f64::from(ground.moisture(cell)) / 255.0).sinkage(self.width, edge);
+        (solid - self.gives(ground, cell, EDGE) <= PACKED * virgin.value()).then_some(stands)
     }
 }
 
