@@ -7,7 +7,7 @@
 
 use kn_couple_traction::Plane;
 use kn_math::{DQuat, DVec3};
-use kn_physics::{Pose, World};
+use kn_physics::{BodyId, Pose, World};
 use kn_terrain_soil::SoilKind;
 use kn_units::Radians;
 
@@ -55,12 +55,44 @@ pub struct Tipped {
     pub over: bool,
 }
 
+/// Its ram: its foot and its eye in the frame's own axes, m from its middle; how long it is shut, its plungers' diameters and how far each comes out, m.
+#[derive(Clone, Copy, Debug)]
+pub struct Ram {
+    /// Foot, then eye.
+    pub ends: [DVec3; 2],
+    /// Its length when it is shut.
+    pub shut: f64,
+    /// Widest first.
+    pub plungers: [f64; 4],
+    /// Each one's travel.
+    pub each: f64,
+}
+
+/// What the tipper is drawn from.
+#[derive(Clone, Copy, Debug)]
+pub struct Seen {
+    /// Its frame's body.
+    pub frame: BodyId,
+    /// How high the middle of that stands over the ground, m.
+    pub stands: f64,
+    /// Its bed's hinge from there, m.
+    pub hinge: DVec3,
+    /// Its bed's body.
+    pub bed: BodyId,
+    /// Its ram.
+    pub ram: Ram,
+    /// Its load while it lies in the bed: its middle there, how it is turned, and its size, m.
+    pub load: Option<(DVec3, DQuat, DVec3)>,
+}
+
 /// The tipper on its slope.
 pub struct Tipper {
     parked: Parked,
     car: Car,
     bed: Bed,
     lever: Lever,
+    /// Where its frame's middle was built, from the ground under the middle of its wheels, m.
+    built: DVec3,
     /// How long the bed has stood still, s, and since it fell.
     stood: f64,
     fell: f64,
@@ -83,7 +115,8 @@ impl Tipper {
         let at = Pose::new(tilt * hinge, tilt * DQuat::from_xyzw(0.0, 1.0, 0.0, 0.0));
         let kind = if parked.runs { SoilKind::Sand } else { SoilKind::Clay };
         let bed = Bed::new(&mut car.world, (car.body, 1), at, Laden { kind, mass: LOAD, id: 0, relief: 150.0 })?;
-        Some(Self { parked, car, bed, lever: Lever::Hold, stood: 0.0, fell: 0.0, reading: Tipped::default() })
+        let built = tilt.inverse() * car.world.pose(car.body)?.position;
+        Some(Self { built, parked, car, bed, lever: Lever::Hold, stood: 0.0, fell: 0.0, reading: Tipped::default() })
     }
 
     /// How it is parked.
@@ -103,6 +136,17 @@ impl Tipper {
     pub fn wheels(&self) -> Vec<(kn_physics::BodyId, [f64; 2])> {
         let size = |t: &kn_couple_traction::Tyre| [t.size().free.value(), t.size().width.value()];
         self.car.corners.iter().map(|c| (c.tyre.wheel(), size(&c.tyre))).collect()
+    }
+
+    /// What it is drawn from.
+    #[must_use]
+    pub fn seen(&self) -> Seen {
+        let ([foot, eye], shut, (plungers, each)) = self.bed.seen(&self.car.world);
+        let hinge = DVec3::new(-0.5 * self.car.design.wheelbase - BEHIND, HINGE, 0.0);
+        let up = |[ahead, up]: [f64; 2]| hinge + DVec3::new(ahead, up, 0.0) - self.built;
+        let ram = Ram { ends: [up(foot), up(eye)], shut, plungers, each };
+        let load = self.bed.load.lies();
+        Seen { frame: self.car.body, stands: self.built.y, hinge: hinge - self.built, bed: self.bed.body(), ram, load }
     }
 
     /// Where it is.

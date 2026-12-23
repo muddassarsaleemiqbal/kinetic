@@ -7,6 +7,7 @@
 
 mod body;
 pub mod farm;
+pub mod gears;
 pub mod hauler;
 
 pub use body::{Held, across, rod, six};

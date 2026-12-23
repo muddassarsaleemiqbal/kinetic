@@ -69,9 +69,9 @@ impl Haze {
     }
 }
 
-/// The mesh the haze is drawn in.
+/// The mesh the haze is drawn in, made anew for each picture where the stage has its puffs: it stands at the stage's own nought, and no lab places it.
 #[derive(Component)]
-pub(crate) struct Veil;
+pub struct Veil;
 
 /// A puff as the eye sees it: how far off, its square's middle and half sides, and how much it hides through its middle.
 struct Seen {

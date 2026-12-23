@@ -31872,7 +31872,6 @@ The tractors' engines are under their hoods, as such a tractor's are: what is no
 its load inside its sides, and a chainsaw's cutters are 16 mm wide, since from afar both they and the bar are widened to a pixel (`slim.rs`) and only a third of
 their difference is left to tell them apart.
 
-<<<<<<< HEAD
 ## 1325. A lab's own scenery is widened when it is thinner than a pixel (`look-stability.md` MS-19) (2026-12-23)
 
 The air and water lab marks the course of every bench whose camera follows a craft with 300 stakes, 0.15 m square and
@@ -31900,7 +31899,6 @@ The other way would have been to spawn the stakes through `Cast`, which would ha
 component would have put 300 fictitious actors on the roll. A grep of the labs for scenery under 0.4 m across found
 only these stakes; the physics lab's stripe and the networks lab's pointer lie flat on a face they belong to, which
 is MS-5's case and not this one.
-=======
 
 ## 1291. The person lab's benches and scenes as designed: soft ground, steps, loads, a rung that breaks, a truck to push (`kn_stress::person` `boots.rs`, `pusher.rs`, `lane.rs`, `climber.rs`; `person.md` §5.1, §8.2; the shared list's H18, H19) (2026-12-23)
 
@@ -31918,14 +31916,29 @@ is MS-5's case and not this one.
 - **Bench 2** has a boat's deck that pitches (§1198), beside the one that heaves.
 
 **Checked.** 32 laps of 32 over mud and snow, in still air and against 10 m/s of wind, each print as deep as Bekker's law says. The truck takes the muscles' 250 N against the 191 N its wheels resist. A rung broken at the hands, and the feet are four rungs higher ten seconds on. Every lane walked to its end.
-
-<<<<<<< HEAD
-<<<<<<< HEAD
-**Left.** Walking after a load as it rolls away; feet that keep to a print's bottom on its slope; the 20° ramp dry and icy (with H7).
->>>>>>> 150d346a (Boots in mud and snow, a rung that breaks, a truck to push, a high step and a block (decision §1291))
-=======
 **Left.** One who mounts the 380 mm step against 5 m/s of wind or more falls back off it: the lunge leans into the wind now (`lunge/carry.rs`, `lunge/push.rs`), but ends with the body some 8 cm short of where it would stand. On hard ground walkers finish their laps against 12 m/s, 6 of 8 against 13.5 and none against 15. Walking after a load as it rolls away; feet that keep to a print's bottom on its slope; the 20° ramp dry and icy (with H7).
->>>>>>> 68006938 (Boots go through mud and snow to where it bears them, held by the walls of their prints; a lunge leans into the wind)
-=======
 **Left.** One who mounts the 380 mm step against 5 m/s of wind or more falls back off it: the lunge leans into the wind now (`lunge/carry.rs`, `lunge/push.rs`), but ends with the body some 8 cm short of where it would stand. In snow, and up the 10° ramp, none finishes a lap against 15 m/s, where all do against 10. Walking after a load as it rolls away; feet that keep to a print's bottom on its slope; the 20° ramp dry and icy (with H7).
->>>>>>> a25cc2c2 (People slow down as they walk into a strong wind (§1291))
+
+---
+
+## 1247. Gearboxes, axles, a tipper's ram and what gives power are seen at work (`PLAN.md` §14.2) (2026-12-23)
+
+The machines lab's bench 4 showed a gearbox as a disc on a shaft, and an axle as two wheels that hung in the air; bench 5 and the switchyard showed nothing but
+dials; the traction lab's tipper was two boxes.
+
+**The decision.**
+
+- **`kn_shell::works::gears`** draws a pair of gears in mesh, a box on its layshaft, a differential and a planetary set, case off. A box's gears are as large as its ratios
+  make them for the distance between its shafts, so two in mesh pass each other at one speed where they meet, reverse's over an idler; every forward gear is always in mesh and
+  turns loose on the main shaft, and the sleeve that has the chosen one slides to it. A differential's spiders turn as its sides go apart. Tests hold both.
+- **What is drawn is the solver's.** The 7.5 t truck's five gears and its reverse, the 40 t truck's splitter, its three main gears and its range (whose ring
+  stands in low and goes round with the rest in high), the stalled axle's sides, and the four-wheel drive's two axles have the speeds that their solvers have. The head pair's share of a ratio is an
+  estimate, since the solver has only the whole. Boxes whose inside the solver has no gears for (the powershift, the stepless, the car's automatic) stay a shaft in and a shaft out.
+- **Teeth go before marks do.** Twenty teeth go by for each turn of a shaft, so they give way to the disc they sweep at an eighth of the speed a lone tooth would, and
+  the mark on it stays longer.
+- **A shaft's angle is never taken back by a turn**: what is geared to it by no whole number would jump each time.
+- **The tipper** has its frame, its cab, its load as it lies in its bed (`BedLoad::lies`) and its ram, whose plungers come out widest first, as its solver has them.
+- **A bar stands for a number**: each of the pack's 96 cells has its charge before it in green and its heat over it in red, so a cell that runs away is seen to set off the next. The coolant pump's speed is a
+  car's: the pack knows only that it runs.
+- **The haze has no place of its own** (CK-4): it is made anew for each picture where the stage has its puffs, and the check for things that nobody placed lets it be.
+

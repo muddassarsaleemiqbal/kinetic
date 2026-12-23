@@ -115,7 +115,7 @@ fn place(pose: &Pose, aside: DVec3, rate: DVec3) -> Placed {
 }
 
 /// How a wheel's own `z`, the way it is drawn about, lies in its body: a drum's axle is its shape's `x`, a block's its `z`.
-fn axle(shape: &Shape) -> kn_math::DQuat {
+pub(crate) fn axle(shape: &Shape) -> kn_math::DQuat {
     let turn = kn_math::DQuat::from_rotation_y(core::f64::consts::FRAC_PI_2);
     if matches!(shape, Shape::Cylinder { .. }) { turn } else { kn_math::DQuat::IDENTITY }
 }

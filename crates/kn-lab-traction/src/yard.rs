@@ -1,4 +1,5 @@
-//! Bench 4's tractors, round baler and sprayer (`PLAN.md` §14.2), drawn as [`kn_shell::works::farm`] has them, the last two on a strip of field that goes by under them. What the
+//! Bench 4's tractors, round baler and sprayer (`PLAN.md` §14.2), drawn as [`kn_shell::works::farm`] has them, the last two on a strip of field that goes by under them; and bench 8's
+//! tipper ([`lorry`]). What the
 //! tractors have on their linkage and what lies on the field are drawn as the bodies they are (`look`).
 
 use bevy::prelude::*;
@@ -6,14 +7,16 @@ use kn_math::{DQuat, DVec3};
 use kn_physics::{BodyId, Pose, Shape, World};
 use kn_shell::draw::f32_of;
 use kn_shell::works::farm::RoundBaler;
-use kn_shell::works::{Bit, Held, IRON, Works, across, rod};
+use kn_shell::works::{Bit, Held, IRON, Works, rod};
 use kn_shell::{Cast, Dress, Leap, Paint, Placed};
 use kn_stress::machines::baler::Baler;
 use kn_stress::machines::sprayer::Sprayer;
 use kn_stress::traction::plough::Scene;
 
-use crate::look::matt;
+use crate::look::{self, matt};
 use crate::sim::{Farm, Lab, Monster, Rig};
+
+mod lorry;
 
 /// A piece of them, by its place in the list.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -73,6 +76,7 @@ pub(crate) fn own(rig: &Rig) -> Vec<BodyId> {
     let wheels = |all: Vec<Wheel>| all.into_iter().map(|w| w.0);
     match rig {
         Rig::Farm(Farm::Drawbar(d)) => core::iter::once(d.frame()).chain(wheels(d.wheels())).collect(),
+        Rig::Tipper(t) => lorry::own(t),
         _ if fleet(rig).is_some() => fleet(rig).map(ploughing).unwrap_or_default(),
         Rig::Farm(Farm::Baler(b)) => {
             let w = b.seen();
@@ -112,16 +116,18 @@ fn truss(world: &World, body: BodyId) -> Option<DVec3> {
     }
 }
 
-/// Two wheels whose axles are their bodies' own `x`, and that axle between them.
-fn axle(works: &mut Works, world: &World, wheels: &[Wheel]) -> Option<()> {
+/// Two wheels on their bodies' own axles, their rims in `paint`, and an axle between them.
+fn axle(works: &mut Works, world: &World, wheels: &[Wheel], paint: Paint) -> Option<()> {
     let (first, last) = (held(world, wheels.first()?.0)?, held(world, wheels.last()?.0)?);
-    let middle = Pose::new(0.5 * (first.pose.position + last.pose.position), first.pose.rotation);
+    let way = (last.pose.position - first.pose.position).normalize_or(DVec3::Z);
+    let turn = DQuat::from_rotation_arc(DVec3::X, way);
+    let middle = Pose::new(0.5 * (first.pose.position + last.pose.position), turn);
     let long = libm::round((last.pose.position - first.pose.position).length() * 20.0) / 20.0;
     works.put(rod(long, 0.06), IRON, Held { pose: middle, ..first }.along(0.0, 0.0, 0.0));
     for (body, size) in wheels {
         let on = held(world, *body)?;
-        let pose = on.pose.compose(&Pose::new(DVec3::ZERO, across().inverse()));
-        works.lugged(&Held { pose, ..on }, *size, RED);
+        let pose = on.pose.compose(&Pose::new(DVec3::ZERO, look::axle(&world.shape(*body)?)));
+        works.lugged(&Held { pose, ..on }, *size, paint);
     }
     Some(())
 }
@@ -174,7 +180,7 @@ fn baler(b: &Baler, works: &mut Works) -> Option<()> {
         tines: w.tines,
         nets: w.nets,
     });
-    axle(works, world, &b.wheels())?;
+    axle(works, world, &b.wheels(), RED)?;
     Some(())
 }
 
@@ -184,7 +190,7 @@ fn sprayer(s: &Sprayer, works: &mut Works) -> Option<()> {
     let [along, _] = goes;
     field(works, (along, 0.0), 1.7, CROP);
     works.tractor(&held(world, tractor)?, stands, pin, goes);
-    axle(works, world, &s.wheels())?;
+    axle(works, world, &s.wheels(), RED)?;
     // Its drawbar, from under its chassis to the pin.
     let (chassis, pin) = s.towed();
     let bar = DVec3::new(1.6, -0.12, 0.0);
@@ -212,6 +218,7 @@ fn bits(rig: &Rig, speed: f64) -> Vec<Bit> {
         Rig::Farm(Farm::Baler(b)) => baler(b, &mut works),
         Rig::Farm(Farm::Sprayer(s)) => sprayer(s, &mut works),
         Rig::Farm(Farm::Drawbar(d)) => tractor(&mut works, d.world(), d.frame(), &d.wheels()),
+        Rig::Tipper(t) => lorry::draw(t, &mut works),
         _ => fleet(rig).and_then(|p| ploughs(p, &mut works)),
     };
     done.map(|()| works.bits).unwrap_or_default()

@@ -515,7 +515,8 @@ impl Lab {
         self.angles.resize(rpms.len(), 0.0);
         let frame = 1.0 / 60.0;
         for (a, rpm) in self.angles.iter_mut().zip(rpms) {
-            *a = (*a + rpm * core::f64::consts::PI / 30.0 * frame).rem_euclid(core::f64::consts::TAU);
+            // Never taken back by a turn: what is geared to it by no whole number would jump.
+            *a += rpm * core::f64::consts::PI / 30.0 * frame;
         }
     }
 }

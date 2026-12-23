@@ -224,6 +224,14 @@ impl BedLoad {
         volume(&self.soil) / (self.floor.width.value() * self.length.max(1e-3))
     }
 
+    /// Where it lies on its bed while it does, to draw it: in the bed's frame its middle, how it is turned, along it, up and across, and its size, m.
+    #[must_use]
+    pub fn lies(&self) -> Option<(DVec3, DQuat, DVec3)> {
+        let there = self.block.is_none() && self.soil.total() > 0;
+        let size = DVec3::new(self.length, self.height(), self.floor.width.value());
+        there.then(|| (self.middle(), DQuat::from_mat3(&self.axes()), size))
+    }
+
     /// A block of `mass`, `length` long and `height` high, its inertia about its middle along the floor's axes: along
     /// it, up through it and across it.
     fn inertia(&self, mass: f64, length: f64, height: f64) -> DVec3 {

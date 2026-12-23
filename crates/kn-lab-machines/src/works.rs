@@ -23,10 +23,12 @@ use kn_units::Meters;
 use crate::look::{Dial, dials};
 use crate::sim::{Lab, Rig};
 
+mod boxes;
 mod compressor;
 mod express;
 mod helped;
 mod mowing;
+mod power;
 mod saw;
 mod turbine;
 mod wagons;
@@ -95,11 +97,11 @@ pub(crate) fn works(lab: &Lab, speed: f64) -> Vec<Bit> {
         Rig::Petrol(s) => motor(&mut out, s.engine(), &turns, &[]),
         Rig::Tractor(t) => motor(&mut out, t.engine(), &turns, &[1]),
         Rig::Truck(t) => {
-            motor(&mut out, t.engine(), &turns, &[1, 2]);
+            boxes::truck(&mut out, t, &turns);
             mirror(&mut out, t.reading().mirror.1);
         }
         Rig::Stepless(s) => motor(&mut out, s.engine(), &turns, &[1, 2]),
-        Rig::Artic(a) => motor(&mut out, a.engine(), &turns, &[1, 2]),
+        Rig::Artic(a) => boxes::artic(&mut out, a, &turns),
         Rig::Car(c) => motor(&mut out, c.engine(), &turns, &[1, 2]),
         Rig::Pto(p) => motor(&mut out, p.engine(), &turns, &[1]),
         Rig::Air(a) => motor(&mut out, a.engine(), &turns, &[1]),
@@ -125,19 +127,8 @@ pub(crate) fn works(lab: &Lab, speed: f64) -> Vec<Bit> {
             }
         }
         Rig::Wagons(p) => wagons::show(&mut out, p),
-        Rig::Split(_) => {
-            for k in 0..turns.dials.len() {
-                let x = f64::from(crate::look::place(k, turns.dials.len()));
-                wheel(&mut out, DVec3::new(x, LIES + 0.2, BEHIND), 0.46, turns.of(k));
-            }
-        }
-        Rig::Offroad(o) => {
-            motor(&mut out, o.engine(), &turns, &[]);
-            for k in 1..turns.dials.len() {
-                let x = f64::from(crate::look::place(k, turns.dials.len()));
-                wheel(&mut out, DVec3::new(x, 0.37, BEHIND + 1.3), 0.37, turns.of(k));
-            }
-        }
+        Rig::Split(_) => boxes::split(&mut out, &turns),
+        Rig::Offroad(o) => boxes::offroad(&mut out, o, &turns),
         Rig::Hoist(h) => hoist(&mut out, h, &turns),
         Rig::Mowing(m) => mowing::show(&mut out, m, &turns),
         Rig::Saw(s) => saw::show(&mut out, s, &turns),
@@ -149,8 +140,11 @@ pub(crate) fn works(lab: &Lab, speed: f64) -> Vec<Bit> {
         Rig::Backhoe(b) => backhoe(&mut out, b, &turns),
         Rig::TailLift(t) => tail_lift(&mut out, t, &turns),
         Rig::Searchlight(s) => searchlight(&mut out, s),
-        // Cells, breakers, lamps and tokens for whole fleets: nothing in them turns that a dial does not show.
-        Rig::Cells(_) | Rig::Crank(_) | Rig::Yard(_) | Rig::Scene(_) | Rig::Broken => {}
+        Rig::Cells(c) => power::cells(&mut out, c),
+        Rig::Crank(c) => power::battery(&mut out, c),
+        Rig::Yard(y) => power::yard(&mut out, y),
+        // Tokens for whole fleets.
+        Rig::Scene(_) | Rig::Broken => {}
     }
     out.bits
 }
@@ -167,10 +161,15 @@ fn lean(bits: &mut [Bit], pose: &kn_physics::Pose) {
 
 /// An engine at its own crank angle with a flywheel on its end, and behind that the shafts of dials `behind`, each a disc on a shaft.
 fn motor(out: &mut Works, engine: &Engine, turns: &Turns, behind: &[usize]) {
+    let _ = drives(out, engine, turns, (behind, 0.0));
+}
+
+/// The same with something `more` metres long after it, which stands from where this ends.
+fn drives(out: &mut Works, engine: &Engine, turns: &Turns, (behind, more): (&[usize], f64)) -> f64 {
     let (crank, long) = Crank::of(engine, [LONG, TALL]);
     let spin = Spin { angle: engine.angle(), rate: turns.of(0).rate };
     let shafts = f64::from(u32::try_from(behind.len()).unwrap_or(0));
-    let left = -0.5 * (long + 0.5 * shafts);
+    let left = -0.5 * (long + 0.5 * shafts + more);
     out.engine(&crank, &Placed::at(DVec3::new(left + 0.5 * long, LIES, BEHIND)), spin);
     let mut x = left + long + 0.02;
     let radius = 1.7 * crank.stroke.min(0.24);
@@ -184,6 +183,7 @@ fn motor(out: &mut Works, engine: &Engine, turns: &Turns, behind: &[usize]) {
         x += 0.42;
         leg(out, x - 0.1);
     }
+    x
 }
 
 /// The legs a crank or a shaft stands on, at `a` and at `b` along the row.

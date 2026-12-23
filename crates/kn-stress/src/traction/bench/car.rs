@@ -51,6 +51,6 @@ pub use live::Start;
 pub use nuts::Nuts;
 pub use run::{Axle, Cars, Frost, Hands, Reading, Stop, Test};
 pub use rusty::Springs;
-pub use tipping::{Parked, Tipped, Tipper};
+pub use tipping::{Parked, Ram, Seen, Tipped, Tipper};
 pub use towed::{Adrift, Aid, Latch, Pulled, Towed};
 pub(crate) use wild::wild;

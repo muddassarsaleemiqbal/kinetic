@@ -319,6 +319,13 @@ impl Artic {
         }
     }
 
+    /// Its box, to draw it: its make, and which of its splitter's ratios, its main gears and its range's are in.
+    #[must_use]
+    pub fn gearbox(&self) -> (&CompoundSpec, [usize; 2], Option<usize>) {
+        let now = self.stand.line.get(self.gears);
+        (&self.spec, now.map_or([0; 2], CompoundBox::sections), now.and_then(CompoundBox::main))
+    }
+
     /// The box's input's and output's speeds, rpm.
     #[must_use]
     pub fn turning(&self) -> (f64, f64) {

@@ -84,6 +84,7 @@ fn circuit(relief: f64) -> (Network<f64>, Handle<Telescopic>, Handle<Pump>, Hand
 pub(crate) struct Bed {
     /// Its load.
     pub load: BedLoad,
+    body: BodyId,
     hinge: JointId,
     oil: Network<f64>,
     ram: Handle<Telescopic>,
@@ -135,7 +136,7 @@ impl Bed {
             return None;
         }
         let (oil, ram, pump, valve) = circuit(laden.relief);
-        Some(Self { load, hinge, oil, ram, pump, valve, was: self::ram(0.0).0, begun: false })
+        Some(Self { load, body: bed, hinge, oil, ram, pump, valve, was: self::ram(0.0).0, begun: false })
     }
 
     /// Its angle, and how fast it goes up.
@@ -144,6 +145,18 @@ impl Bed {
             Some(JointMotion::Turning { angle, rate }) => (angle.value(), rate.value()),
             _ => (0.0, 0.0),
         }
+    }
+
+    /// Its ram, to draw it: from the hinge, ahead and up on the frame, its foot and its eye, m; how long it is shut and each of its plungers' diameters and the travel they have, m.
+    pub fn seen(&self, world: &World) -> ([[f64; 2]; 2], f64, ([f64; 4], f64)) {
+        let (sin, cos) = (kn_math::det::sin(self.motion(world).0), kn_math::det::cos(self.motion(world).0));
+        let [ahead, up] = EYE;
+        ([FOOT, [ahead * cos - up * sin, ahead * sin + up * cos]], ram(0.0).0, (PLUNGERS, EACH))
+    }
+
+    /// The bed's body.
+    pub const fn body(&self) -> BodyId {
+        self.body
     }
 
     /// The ram's pressure, bar, which of its stages moves, and how far out it is, m.

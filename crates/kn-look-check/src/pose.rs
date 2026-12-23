@@ -2,6 +2,7 @@
 
 use bevy::prelude::*;
 use kn_shell::camera::Flyer;
+use kn_shell::haze::Veil;
 use kn_shell::{Before, Leap, Moment, Placed, Stage};
 
 use crate::finding::Book;
@@ -12,8 +13,8 @@ const OFF: (f64, f64, f64) = (5e-5, 1e-6, 1.75e-5);
 /// put down somewhere else, that is still where it was.
 const ROUNDS: f64 = 1.2e-7;
 
-/// A drawn mesh that is no part of another.
-type Root = (With<Mesh3d>, Without<ChildOf>);
+/// A drawn mesh that is no part of another, but for the haze, which is made where it is seen.
+type Root = (With<Mesh3d>, Without<ChildOf>, Without<Veil>);
 
 /// What says where a thing is.
 type Told<'a> = (&'a Placed, &'a Before, &'a Leap);
