@@ -25,6 +25,7 @@ use crate::sim::{Lab, Rig};
 
 mod helped;
 mod mowing;
+mod saw;
 mod turbine;
 
 /// How far behind the row they stand, and how high a crank or a shaft lies, m.
@@ -127,6 +128,7 @@ pub(crate) fn works(lab: &Lab, speed: f64) -> Vec<Bit> {
         }
         Rig::Hoist(h) => hoist(&mut out, h, &turns),
         Rig::Mowing(m) => mowing::show(&mut out, m, &turns),
+        Rig::Saw(s) => saw::show(&mut out, s, &turns),
         Rig::Helped(h) => helped::show(&mut out, h, &turns),
         Rig::Elevator(e) => elevator(&mut out, e, &turns),
         Rig::Scooter(s) => scooter(&mut out, s, &turns),

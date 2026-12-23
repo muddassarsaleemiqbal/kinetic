@@ -37,6 +37,7 @@ pub mod bank;
 pub mod barrier;
 pub mod car;
 pub mod cells;
+pub mod chainsaw;
 pub mod cold;
 pub mod crank;
 pub mod digger;

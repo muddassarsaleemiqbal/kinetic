@@ -90,6 +90,15 @@ impl Floor {
 #[derive(Resource, Default)]
 pub(crate) struct Skins(Vec<(BodyId, Vec<[DVec3; 3]>)>);
 
+/// What a bench says to look at, and how wide, m, where its own bodies do not say it: a door whose one body fills the picture, and a line of poles that span a hundred metres for the one that is hit.
+fn framed(rig: &Rig) -> Option<(DVec3, f64)> {
+    match rig {
+        Rig::Shutter(_) => Some((DVec3::new(0.0, 2.0, 0.0), 11.0)),
+        Rig::Pole(_) => Some((DVec3::new(3.0, 3.5, 0.0), 26.0)),
+        _ => None,
+    }
+}
+
 /// Frames a scene just built: the camera back and above the box its moving bodies and
 /// loose parts span (all of its bodies if none moves; the grounds and roads left out), looking at its middle.
 pub(crate) fn frame(
@@ -123,7 +132,9 @@ pub(crate) fn frame(
         let on = DVec3::X * (speed * (begins + 0.05));
         (lo, hi) = (lo + on, hi + on);
     }
-    if lo.x <= hi.x
+    if let (Some((middle, size)), Ok(mut flyer)) = (framed(&lab.rig), camera.single_mut()) {
+        flyer.aim(middle + DVec3::new(0.0, 0.45 * size, 0.9 * size), middle);
+    } else if lo.x <= hi.x
         && let Ok(mut flyer) = camera.single_mut()
     {
         let least = if lab.rig.burning().is_empty() { NEAREST } else { FIRES };

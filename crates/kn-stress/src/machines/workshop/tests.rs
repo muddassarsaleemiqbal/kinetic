@@ -72,3 +72,40 @@ fn a_welded_switch_burns_it_out() {
     w.run(30.0);
     assert!(w.reading().amps < 1e-6 && w.reading().rpm.abs() < 1.0, "{:?}", w.reading());
 }
+
+/// On a 50 m drum paid out it runs as it should, a few volts down. Left wound, the same motor takes the drum past where PVC softens and its cut-out opens within the hour, which stops the motor; paid out again it is cold and the
+/// motor runs on.
+#[test]
+fn a_wound_extension_drum_cooks_and_cuts_it_out() {
+    let mut w = on();
+    w.run(10.0);
+    let bare = w.reading().rpm;
+    // Paid out in full.
+    (0..3).for_each(|_| w.plug());
+    assert_eq!(w.reading().paid, Some(50.0));
+    w.run(600.0);
+    let out = w.reading();
+    println!("paid out: {:.0} rev/min, drum {:.0} C, {:.1} V down", out.rpm, out.drum.0, out.drum.1);
+    assert!(out.rpm > bare - 40.0 && out.drum.0 < 60.0 && (3.0..25.0).contains(&out.drum.1));
+    // Wound on the drum.
+    w.plug();
+    w.plug();
+    assert_eq!(w.reading().paid, Some(0.0));
+    while !w.reading().drum.2 && w.reading().time < 4_000.0 {
+        w.step();
+    }
+    let hot = w.reading();
+    println!("wound: cut out after {:.0} s at {:.0} C", hot.time, hot.drum.0);
+    assert!(hot.drum.2 && hot.drum.0 > 100.0);
+    w.run(5.0);
+    assert!(w.reading().amps < 1e-6 && w.reading().rpm < 0.5 * bare, "{:?}", w.reading());
+    // Paid out again, from a cold drum.
+    w.plug();
+    w.plug();
+    w.plug();
+    w.plug();
+    w.run(60.0);
+    let again = w.reading();
+    println!("paid out again: {:.0} rev/min, drum {:.0} C", again.rpm, again.drum.0);
+    assert!(again.rpm > bare - 40.0 && !again.drum.2);
+}

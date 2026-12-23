@@ -11,11 +11,11 @@ use kn_stress::air_water::BlindFlight;
 use kn_units::Radians;
 
 /// How high over the aeroplane they stand, and how far to either side of its middle, m.
-const STANDS: (f64, f64) = (4.2, 1.6);
+const STANDS: (f64, f64) = (3.4, 2.3);
 /// The gimbals' and the wheel's radii, and the face's, m.
-const RINGS: [f64; 2] = [1.15, 0.95];
-const WHEEL: (f64, f64) = (0.7, 0.28);
-const FACE: f64 = 1.2;
+const RINGS: [f64; 2] = [1.35, 1.1];
+const WHEEL: (f64, f64) = (0.8, 0.3);
+const FACE: f64 = 1.45;
 /// The face's sky and ground, and its little aeroplane's paint.
 const SKY: Paint = Paint { rgb: [70, 140, 214], metal: false };
 const GROUND: Paint = Paint { rgb: [120, 82, 46], metal: false };

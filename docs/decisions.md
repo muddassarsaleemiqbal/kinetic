@@ -30092,3 +30092,33 @@ at 1.17 kJ. Without the finer split the same blow ended a step of 8 and was take
 hinge more than half a turn from where the projection began is now taken back and taken again eased, as one that opens the loop is. Every loop it was not needed for goes as before.
 
 **Checked.** The three seeds and the linkage hold and are tests now. 300 random machines, seeds 100000 to 100396, 200000 to 200396 and 400000 to 400396 by fours, all of which hold (without the mend, 899 of 900 did).
+## 1091. A cable drum left wound (`docs/catalogue/electrical.md`, `reel`, `cable`) (2026-12-23)
+
+**Context.** `kn_net::dc::Cable` heats by `I²R` and gives it all to one node. A 50 m extension drum left wound is the commonest way a cable in this game would catch fire, and nothing modelled it.
+
+**Decision.** `kn_net::dc::Reel` is the drum as one lump for each layer of turns: each layer makes its own `I²R` and passes it, with everything from the layers inside it, out through the turns over it (some 14 W/m²K between them) and at last into the air (8). So 50 m of 1.5 mm² that sits at 43 °C paid out and carrying 13 A takes its middle to 120 °C wound, where the thermal
+cut-out in its spindle opens; at 3.1 A wound it stays at 37, which is the quarter rating that a drum's own label gives (BS 7671's table 4C5). The machines lab's workshop motor (bench 3, second station) can be plugged through it: paid out it runs as it should on a few volts less; wound, the drum stops it within the hour.
+
+**Rejected.** A derating factor on the cable's rating: it gives no temperature, so nothing can catch fire or cut out, and the drum half paid out would need a third number.
+
+**Left.** The drum's slip rings, hose reels and their rotary joints, and the insulation that has already been cooked carrying less from then on.
+
+## 1092. A petrol chainsaw, and why its engine is a curve (`docs/catalogue/handheld.md`, `chainsaw`) (2026-12-23)
+
+**Context.** Nothing in the game cut wood with a saw, and the saw is the handheld machine a player is likeliest to pick up. Its engine is a 44.7 by 32 mm crankcase-scavenged two-stroke.
+
+**Decision.** The saw is `kn_stress::machines::chainsaw`: the engine as its published full-throttle torque curve (1.4 N·m off idle, 3.28 at 7,000 rev/min, 2.76 at 9,000, which is 2.6 kW, and nothing left at 13,500) less what it drags, a [`Centrifugal`] clutch to the sprocket, and the cut as a chip from every cutter. Each cutter takes a bite no deeper than its depth gauge stands below it (0.64 mm filed) and no deeper than the hands' lean affords: a chip costs 39 MJ per cubic metre to cut across the grain, so the bite is `lean / (0.6 × 39e6 × kerf × cutters in the wood)`. Leaning with 150 N, a man's weight on the bar, that is 78 µm a cutter, the chain settles at 9,000 rev/min and 10 m/s, and a 250 mm log takes 6.2 s, which is what such a saw takes. Free, it runs out at 13,300 rev/min.
+
+**Rejected.** The cycle-resolved engine (`kn_engine`): it is validated for bores and strokes of 40 mm and up and knows nothing of crankcase scavenging, and a saw's 32 mm stroke is outside it, so its numbers would be a guess dressed as a model. A fixed cutting speed: then the saw never bogs, and bogging is the whole feel of cutting.
+
+**Left.** The bar's rails and the chain's own tension and heat, oiling it, a chain that comes off, a blunt chain's dust and the boring cut.
+
+## 1093. The centrifugal clutch (`docs/catalogue/drivetrain.md`, `clutch_centrifugal`) (2026-12-23)
+
+**Context.** A saw, a kart, a brushcutter and a walk-behind mower all drive through shoes thrown out by the engine's own speed, and the game had no such clutch.
+
+**Decision.** `kn_drivetrain::clutch::Centrifugal` is one plate clutch whose clamp is set afresh each step from the speed its input turns at: a shoe is thrown out with `m r ω²` and held back by its spring, so what it presses with is `m r ω² − F₀`, nothing below the speed where those are equal, and the capacity is the plate clutch's own `n μ F r`. A saw's three 27 g shoes at 22 mm, with 94 N springs in a 54 mm drum, take up at 3,800 rev/min, which is above its idle and below where it makes its power, and carry 14 N·m at 9,000, some four times what the engine makes. Slipping, it heats as the slip clutch does, fades past 250 °C and keeps half of what it lost.
+
+**Rejected.** A capacity that rises straight with the speed: it takes up too softly and never shows why a worn spring makes a saw creep at idle.
+
+**Left.** The shoes' own wear, a spring that has lost its set, and the drum turning blue.

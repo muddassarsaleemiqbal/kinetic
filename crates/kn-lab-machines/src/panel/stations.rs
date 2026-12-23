@@ -4,6 +4,7 @@ use kn_couple_machines::{Loss, PowerBalance};
 use kn_storage::pack::Contactors;
 use kn_stress::machines::axle::{Axle, Gates, Region};
 use kn_stress::machines::cells::{CellLab, Duty, Stage};
+use kn_stress::machines::chainsaw::Chainsaw;
 use kn_stress::machines::crank::{CRANK_SECONDS, CrankRig, Lid, Load};
 use kn_stress::machines::mounted::MountedEngine;
 use kn_stress::machines::mower::Mower;
@@ -336,6 +337,67 @@ pub(super) fn workshop_lines(w: &Workshop) -> Vec<(String, Tone)> {
         (
             format!("winding {:.0} °C", r.winding),
             if r.insulation == Insulation::Normal { Tone::Plain } else { Tone::Bad },
+        ),
+        drum_line(r.paid, r.drum),
+    ]
+}
+
+/// What the extension drum the workshop motor is fed through is doing, if it is fed through one.
+fn drum_line(paid: Option<f64>, (hottest, drop, cut): (f64, f64, bool)) -> (String, Tone) {
+    let Some(out) = paid else {
+        return ("plugged straight into the socket".to_owned(), Tone::Plain);
+    };
+    let how = if out < 1.0 { "left wound".to_owned() } else { format!("{out:.0} m of 50 paid out") };
+    let tone = if cut {
+        Tone::Bad
+    } else if hottest > 70.0 {
+        Tone::Busy
+    } else {
+        Tone::Plain
+    };
+    (
+        format!(
+            "through its extension drum, {how}: {hottest:.0} °C in the drum, {drop:.1} V lost{}",
+            if cut { ", its cut-out open" } else { "" }
+        ),
+        tone,
+    )
+}
+
+/// Bench 3's chainsaw.
+pub(super) fn saw_lines(saw: &Chainsaw) -> Vec<(String, Tone)> {
+    let r = saw.reading();
+    let (word, tone) = if r.braked {
+        ("its chain brake is on", Tone::Bad)
+    } else if r.kick.0 > 1.0 {
+        ("thrown up by its nose", Tone::Bad)
+    } else if r.cutting {
+        ("cutting", Tone::Busy)
+    } else if r.chain > 1.0 {
+        ("running, out of the wood", Tone::Good)
+    } else {
+        ("idling, its chain still", Tone::Plain)
+    };
+    let (depth, across, bite) = r.cut;
+    vec![
+        (format!("bench 3, a 50 cm³ chainsaw on a {:.0} mm log: {word}", 1e3 * across), tone),
+        (format!("{:.0} rev/min, {:.2} N·m; its chain at {:.1} m/s", r.engine.0, r.engine.1, r.chain), Tone::Plain),
+        (
+            format!(
+                "its clutch {} at {:.1} N·m, its lining {:.0} °C",
+                if r.clutch.0 { "slipping" } else { "holding" },
+                r.clutch.1,
+                r.clutch.2
+            ),
+            if r.clutch.2 > 250.0 { Tone::Bad } else { Tone::Plain },
+        ),
+        (
+            format!("{:.0} mm of {:.0} cut, {:.3} mm a cutter, {:.0} mm/s in", 1e3 * depth, 1e3 * across, bite, r.feed),
+            if r.through { Tone::Good } else { Tone::Plain },
+        ),
+        (
+            format!("the bar is {:.0} degrees up, going {:.0} a second", r.kick.0, r.kick.1),
+            if r.kick.0 > 20.0 { Tone::Bad } else { Tone::Plain },
         ),
     ]
 }

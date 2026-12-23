@@ -17,6 +17,7 @@ use kn_stress::machines::hoist::Hoist;
 use kn_stress::machines::mounted::{Build, MountedEngine, Mounts};
 use kn_stress::machines::mower::Mower;
 
+use kn_stress::machines::chainsaw::Chainsaw;
 use kn_stress::machines::elevator::Elevator;
 use kn_stress::machines::express::Express;
 use kn_stress::machines::helped::Helped;
@@ -195,6 +196,8 @@ pub(crate) enum Rig {
     Elevator(Box<Elevator>),
     /// Bench 4's disc mower.
     Mowing(Box<Mowing>),
+    /// Bench 3's chainsaw.
+    Saw(Box<Chainsaw>),
     /// Bench 4's cab on a winter night.
     Night(Box<NightCab>),
     /// Bench 4's power steering.

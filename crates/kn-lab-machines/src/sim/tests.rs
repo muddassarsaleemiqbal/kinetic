@@ -87,7 +87,7 @@ fn bench_ones_engine_stands_on_its_mounts() {
 #[test]
 fn bench_threes_hoist_lifts_and_trips() {
     let mut lab = on(3);
-    for _ in 1..MOTOR_STATIONS {
+    for _ in 1..MOTOR_STATIONS - 1 {
         assert!(lab.act(Act::NextStation));
         lab.build();
     }
@@ -118,13 +118,14 @@ fn bench_three_starts_the_motor_four_ways_then_drives_the_axle() {
             Rig::Workshop(_) => names.push("workshop motor"),
             Rig::Axle(_) => names.push("e-axle"),
             Rig::Hoist(_) => names.push("hoist"),
+            Rig::Saw(_) => names.push("chainsaw"),
             _ => panic!("bench 3 holds a motor or the axle"),
         }
         assert!(lab.act(Act::NextStation));
         lab.build();
     }
-    assert_eq!(names.len(), 7);
-    assert_eq!(names.last(), Some(&"hoist"));
+    assert_eq!(names.len(), 8);
+    assert_eq!(names.last(), Some(&"chainsaw"));
     assert!(matches!(lab.rig, Rig::Motor(_)), "round to the first start");
     // Started direct on line, the motor is up in well under a second (120 frames, 2 s).
     assert!(!lab.act(Act::Start));
@@ -831,4 +832,30 @@ fn the_gas_turbine_says_how_it_starts_and_surges() {
     assert!(!lab.act(Act::Start));
     frames(&mut lab, 600);
     assert!(text(&lab).contains("not lit yet"), "{}", text(&lab));
+}
+
+/// Bench 3's chainsaw cuts a log by its keys, and its chain brake stops the chain.
+#[test]
+fn bench_threes_chainsaw_cuts_and_its_brake_stops_the_chain() {
+    let mut lab = on(3);
+    for _ in 1..MOTOR_STATIONS {
+        assert!(lab.act(Act::NextStation));
+        lab.build();
+    }
+    let Rig::Saw(_) = &lab.rig else { panic!("the last station is the saw") };
+    let run = |lab: &mut Lab, frames: usize| (0..frames).for_each(|_| lab.frame());
+    run(&mut lab, 120);
+    let Rig::Saw(s) = &lab.rig else { unreachable!() };
+    assert!(s.reading().chain < 0.5, "its chain runs at idle: {:.2} m/s", s.reading().chain);
+    lab.act(Act::Start);
+    run(&mut lab, 240);
+    lab.act(Act::Jam);
+    run(&mut lab, 480 * 4);
+    let Rig::Saw(s) = &lab.rig else { unreachable!() };
+    let r = s.reading();
+    assert!(r.cut.0 >= r.cut.1 - 1e-9, "it cut {:.0} mm of {:.0}", 1e3 * r.cut.0, 1e3 * r.cut.1);
+    lab.act(Act::Unplug);
+    run(&mut lab, 60);
+    let Rig::Saw(s) = &lab.rig else { unreachable!() };
+    assert!(s.reading().braked && s.reading().chain < 0.1, "{:?}", s.reading());
 }

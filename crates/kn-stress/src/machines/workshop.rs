@@ -4,6 +4,9 @@
 //! welded shut or stuck open, the shaft jammed, and the shaft given a push either way. It warms with what it loses, and a
 //! thermal protector in its windings cuts it out when they are hot and lets it back in when they have cooled, until it is taken
 //! away: then it burns out.
+//!
+//! It can also be fed through a 50 m extension drum ([`Reel`]), paid out or left wound. Wound, the drum's own resistance takes volts off its start, and the drum cooks: its middle passes where PVC softens and its thermal cut-out
+//! opens, which stops the motor as surely as its own protector does (`docs/decisions.md` §1091).
 
 use core::f64::consts::PI;
 
@@ -12,8 +15,9 @@ use kn_electric_machine::thermal::Status as Insulation;
 use kn_math::Complex;
 pub use kn_net::ac::Switch;
 use kn_net::ac::{SinglePhaseMotor, Source};
+use kn_net::dc::{Reel, ReelSpec, Reeled};
 use kn_net::{Domain, Handle, Network, Node, PortDrive, PortMotion};
-use kn_units::{Henries, Kelvin, Ohms, Radians, RadiansPerSecond, Seconds, Volts};
+use kn_units::{Amps, Henries, Kelvin, Meters, Ohms, Radians, RadiansPerSecond, Seconds, Volts};
 
 use super::specs::{OMEGA_50, workshop_heat, workshop_motor};
 
@@ -28,6 +32,8 @@ const PUSH: f64 = 40.0;
 /// The protector opens at this winding temperature, °C, and shuts again at this one (a motor protector's usual figures).
 const PROTECTOR: (f64, f64) = (140.0, 90.0);
 const AIR: f64 = 20.0;
+/// The drum paid out a third and in full, m.
+const DRUM: (f64, f64) = (17.0, 50.0);
 
 /// What the bench shows each step.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -62,6 +68,10 @@ pub struct WorkshopReading {
     pub switch: Switch,
     /// Whether it still has its protector.
     pub protected: bool,
+    /// How much of the drum is paid out, m, none where it is not plugged through one.
+    pub paid: Option<f64>,
+    /// The drum's hottest copper, °C, the volts it drops, and whether its cut-out has opened.
+    pub drum: (f64, f64, bool),
 }
 
 /// The workshop motor.
@@ -70,6 +80,8 @@ pub struct Workshop {
     source: Handle<Source>,
     motor: Handle<SinglePhaseMotor>,
     heat: MotorHeat<SinglePhaseMotor>,
+    /// The extension drum it is fed through, if any.
+    reel: Option<Reel>,
     omega: f64,
     reading: WorkshopReading,
 }
@@ -114,8 +126,10 @@ impl Workshop {
             capacitor: true,
             switch: Switch::Works,
             protected: true,
+            paid: None,
+            drum: (AIR, 0.0, false),
         };
-        Self { net, source, motor, heat, omega: 0.0, reading }
+        Self { net, source, motor, heat, reel: None, omega: 0.0, reading }
     }
 
     /// The last step's reading.
@@ -133,6 +147,27 @@ impl Workshop {
     /// Switches it on or off.
     pub const fn key(&mut self) {
         self.reading.on = !self.reading.on;
+    }
+
+    /// Plugs it through the drum, pays the drum out, or takes the drum away again: none, wound, a third out, all out.
+    pub fn plug(&mut self) {
+        let air = Kelvin::from_celsius(AIR).unwrap_or(Kelvin::STANDARD_AMBIENT);
+        let next = match self.reading.paid {
+            None => Some(0.0),
+            Some(out) if out < 1.0 => Some(DRUM.0),
+            Some(out) if out < DRUM.1 => Some(DRUM.1),
+            Some(_) => None,
+        };
+        self.reel = next.map(|out| Reel::new(ReelSpec::EXTENSION, Meters::new(out), air));
+        self.reading.paid = next;
+        self.reading.drum = (AIR, 0.0, false);
+    }
+
+    /// Pushes the drum's cut-out in.
+    pub fn reset_drum(&mut self) {
+        if let Some(reel) = &mut self.reel {
+            reel.reset();
+        }
     }
 
     /// Jams its shaft, or frees it.
@@ -177,8 +212,15 @@ impl Workshop {
         r.cut = r.protected && (r.winding > opens || (r.cut && r.winding > shuts));
         // A burnt winding is open: nothing flows.
         let live = r.on && !r.cut && r.insulation != Insulation::Failed;
+        let air = Kelvin::from_celsius(AIR).unwrap_or(Kelvin::STANDARD_AMBIENT);
+        let drum = self.reel.as_mut().map(|reel| reel.step(Amps::new(self.reading.amps), air, DT));
+        let (drop, cut) = drum.map_or((0.0, false), |d: Reeled| (d.resistance.value() * self.reading.amps, d.cut));
+        if let Some(d) = drum {
+            self.reading.drum = (d.hottest.to_celsius(), drop, d.cut);
+        }
+        let live = live && !cut;
         if let Some(s) = self.net.get_mut(self.source) {
-            s.set_balanced(Volts::new(if live { SOCKET } else { 0.0 }), 0.0);
+            s.set_balanced(Volts::new(if live { (SOCKET - drop).max(0.0) } else { 0.0 }), 0.0);
         }
         let dt = Seconds::new(DT);
         self.net.set_motion(self.motor, turning(self.omega));

@@ -93,7 +93,9 @@ pub(crate) fn dials(lab: &Lab) -> Vec<Dial> {
             }
             out.push(Dial { rpm: 0.0, tone: if r.arc.0 { Tone::Bad } else { Tone::Plain } });
         }
-        Rig::Motor(_) | Rig::Workshop(_) | Rig::Axle(_) | Rig::Hoist(_) => motor_dials(&lab.rig, &mut out),
+        Rig::Motor(_) | Rig::Workshop(_) | Rig::Axle(_) | Rig::Hoist(_) | Rig::Saw(_) => {
+            motor_dials(&lab.rig, &mut out);
+        }
         Rig::Cells(c) => {
             let r = c.reading();
             let tone = if r.runaway > 0 || c.bms().1.is_some() {
@@ -156,6 +158,13 @@ fn motor_dials(rig: &Rig, out: &mut Vec<Dial>) {
                 Run::Tripped | Run::Burnt => Tone::Bad,
             };
             out.push(Dial { rpm: r.rpm, tone });
+        }
+        Rig::Saw(s) => {
+            // Its chain, which stands still until the clutch takes up, and its engine.
+            let r = s.reading();
+            let chain = r.chain * 30.0 / (core::f64::consts::PI * 0.010_6);
+            out.push(Dial { rpm: chain, tone: if r.braked { Tone::Bad } else { Tone::Good } });
+            out.push(Dial { rpm: r.engine.0, tone: if r.clutch.2 > 250.0 { Tone::Bad } else { Tone::Good } });
         }
         Rig::Hoist(h) => {
             let r = h.reading();
