@@ -1,14 +1,16 @@
-//! Bench 15's wheel loader (`PLAN.md` §14.2): its frames open to the eye, with the engine's crank, rods and pistons, its fan, the pump on
+//! Bench 15's wheel loader, and bench 17's with the truck that it fills (`PLAN.md` §14.2): its frames open to the eye, with the engine's crank, rods and pistons, its fan, the pump on
 //! its crank and the shafts from the box to both axles turning in them, its arms and its Z-bar as plates and its bucket as a shell with
 //! the soil in it. The rams are drawn as the bodies they are (`look`); everything else is placed by the solver's own bodies and angles.
 
 use bevy::prelude::*;
 use kn_math::{DQuat, DVec3};
 use kn_physics::{BodyId, Shape, World};
+use kn_shell::works::hauler::{Hauler, Tray};
 use kn_shell::works::{Bit, Held, IRON, STEEL, Spin, VEIL, Works, across, rod, six};
 use kn_shell::{Cast, Dress, Leap, Paint};
 use kn_stress::machines::loader::{Bodies, Reading};
 use kn_stress::terrain::benches::Cabs;
+use kn_stress::traction::bench::haul::{Panel, Parts};
 use kn_units::Meters;
 
 use crate::sim::Lab;
@@ -19,6 +21,8 @@ const GRAVEL: Paint = Paint { rgb: [128, 120, 106], metal: false };
 /// The six's bore, stroke and rod, m, and its cylinders' spacing; its crank's height and its rear end in the rear frame, from its middle.
 const SIX: [f64; 4] = [0.107, 0.124, 0.192, 0.135];
 const CRANK: [f64; 2] = [-0.95, -0.35];
+/// The truck's place among the loaders.
+const TRUCK: usize = 1_000;
 /// What its bucket holds heaped, kg of gravel.
 const FULL: f64 = 5_600.0;
 
@@ -32,8 +36,18 @@ pub(crate) fn own(cabs: Option<&Cabs>) -> Vec<BodyId> {
     cabs.bodies()
         .flat_map(|(b, shafts)| {
             let mains = [b.rear, b.front, b.axle, b.arms, b.crank, b.link, b.bucket, b.helm];
-            mains.into_iter().chain(b.wheels).chain(shafts.iter().copied())
+            mains.into_iter().chain(b.wheels).chain(shafts.iter().copied()).collect::<Vec<_>>()
         })
+        .chain(cabs.truck().into_iter().flat_map(|(p, ..)| {
+            let frames = [p.front, p.rear, p.yoke, p.helm];
+            frames
+                .into_iter()
+                .chain(p.bed.map(|b| b.body))
+                .chain(p.links)
+                .chain(p.wheels)
+                .chain(p.shafts)
+                .collect::<Vec<_>>()
+        }))
         .collect()
 }
 
@@ -148,6 +162,23 @@ fn whole(world: &World, b: &Bodies, r: &Reading, speed: f64) -> Option<Vec<Bit>>
     Some(out.bits)
 }
 
+/// Bench 17's truck as its bodies stand and its shafts turn.
+fn truck(world: &World, p: &Parts, panel: &Panel) -> Option<Hauler> {
+    let half = |body: BodyId| match world.shape(body) {
+        Some(Shape::Box { half_extents }) => Some(half_extents),
+        _ => None,
+    };
+    let held = |body: BodyId| held(world, body);
+    let tray = p.bed.and_then(|t| Some(Tray { on: held(t.body)?, edge: t.edge, size: t.size, load: t.load }));
+    Some(Hauler {
+        frames: [held(p.front)?, held(p.rear)?, held(p.yoke)?, held(p.helm)?],
+        links: p.links.iter().filter_map(|&b| Some((held(b)?, half(b)?))).collect(),
+        wheels: p.wheels.iter().filter_map(|&b| half(b).and_then(|h| Some((held(b)?, [h.x, 2.0 * h.z])))).collect(),
+        turns: panel.turns.map(|(angle, rate)| Spin { angle, rate }),
+        tray,
+    })
+}
+
 /// Draws the bench's loaders.
 pub(crate) fn show(lab: Res<Lab>, clock: Res<Time<Virtual>>, mut cast: Cast<Piece>) {
     let mut parts = Vec::new();
@@ -157,6 +188,13 @@ pub(crate) fn show(lab: Res<Lab>, clock: Res<Time<Virtual>>, mut cast: Cast<Piec
             let bits = whole(&lab.site.world, &bodies, reading, clock.relative_speed_f64()).unwrap_or_default();
             parts.extend(bits.into_iter().enumerate().map(|(k, bit)| (Piece(n, k), bit.at, (bit.shape, bit.paint))));
         }
+    }
+    if let Some(Cabs::Loaders(cabs)) = lab.cabs().filter(|_| lab.drawn)
+        && let Some((p, panel, _)) = cabs.truck()
+        && let Some(truck) = truck(&lab.site.world, &p, &panel)
+    {
+        let bits = truck.bits(clock.relative_speed_f64());
+        parts.extend(bits.into_iter().enumerate().map(|(k, bit)| (Piece(TRUCK, k), bit.at, (bit.shape, bit.paint))));
     }
     cast.show(parts, |(shape, paint), wardrobe| {
         let mesh = wardrobe.shape(shape);

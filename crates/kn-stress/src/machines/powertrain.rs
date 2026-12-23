@@ -59,6 +59,8 @@ pub enum Motor {
     Middle,
     /// The 10.4 L six (`specs::ten_four`), rated at 1,900 rpm.
     Six,
+    /// The same in an articulated hauler, behind a box of its own.
+    Hauler,
 }
 
 impl Motor {
@@ -68,7 +70,7 @@ impl Motor {
         match self {
             Self::Four => RATED,
             Self::Middle => 2000.0 * core::f64::consts::PI / 30.0,
-            Self::Six => 1900.0 * core::f64::consts::PI / 30.0,
+            Self::Six | Self::Hauler => 1900.0 * core::f64::consts::PI / 30.0,
         }
     }
 
@@ -78,7 +80,7 @@ impl Motor {
         match self {
             Self::Four => 0.17,
             Self::Middle => 0.23,
-            Self::Six => 0.34,
+            Self::Six | Self::Hauler => 0.34,
         }
     }
 
@@ -88,17 +90,18 @@ impl Motor {
         match self {
             Self::Four => (CRANK, 0.3),
             Self::Middle => (1.3 * CRANK, 0.335),
-            Self::Six => (2.0 * CRANK, 0.38),
+            Self::Six | Self::Hauler => (2.0 * CRANK, 0.38),
         }
     }
 
     /// The box behind it: the 100 kW tractor's (`tractor::box_spec`); or its gears with packs for the six's torque, whose
-    /// middle shaft takes 4 kN m as the truck pulls away in its lowest range: 14 faces of 0.3 m, held to 5 kN m.
+    /// middle shaft takes 4 kN m as the truck pulls away in its lowest range: 14 faces of 0.3 m, held to 5 kN m. A hauler's has six speeds spaced as
+    /// ZF's six-speed Ecomat's, 3.43, 2.01, 1.42, 1, 0.83 and 0.59 to one, here all over a last gear of 9.33 so that its shafts take no more.
     fn transmission(self) -> PowershiftSpec {
         let small = box_spec();
         match self {
             Self::Four => small,
-            Self::Middle | Self::Six => PowershiftSpec {
+            Self::Middle | Self::Six | Self::Hauler => PowershiftSpec {
                 pack: WetSpec {
                     plates: ClutchSpec {
                         faces: 14.0,
@@ -110,6 +113,8 @@ impl Motor {
                     ..small.pack
                 },
                 capacity: NewtonMeters::new(5000.0),
+                group: if self == Self::Hauler { HAULER.0.to_vec() } else { small.group },
+                range: if self == Self::Hauler { vec![HAULER.1] } else { small.range },
                 ..small
             },
         }
@@ -121,11 +126,14 @@ impl Motor {
         let spec = match self {
             Self::Four => four_five(Some(Governor::placed(IDLE, 0.0, crank, 600.0, 6.0))),
             Self::Middle => six_seven(Some(Governor::placed(IDLE, 0.0, crank, 900.0, 6.0))),
-            Self::Six => ten_four(Some(Governor::placed(IDLE, 0.0, crank, 1400.0, 6.0))),
+            Self::Six | Self::Hauler => ten_four(Some(Governor::placed(IDLE, 0.0, crank, 1400.0, 6.0))),
         };
         Engine::new(spec?, 0.0, 101_325.0, 293.15, 363.15).ok()
     }
 }
+
+/// A hauler's box: its six groups and its range.
+pub const HAULER: ([f64; 6], f64) = ([1.5, 0.88, 0.62, 0.437, 0.363, 0.258], 9.33);
 
 /// A powertrain's gears.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]

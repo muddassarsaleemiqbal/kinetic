@@ -23,7 +23,7 @@
 //!   its oil is as cold or as warm as that makes it. `Enter` works its centre joint, which its tracks' oil goes down through, a season
 //!   with sand on it. Bench 15, `;`, is a wheel loader's: `Y` and `H` drive it ahead and back, `B` and `N`
 //!   turn its wheel, `I` and `K` lift and lower its arms and `J` and `L` roll its bucket back and tip it; `G` has its driver
-//!   come back to the pile and load on. Bench 8's digger with the breaker goes the same way, `Z` its
+//!   come back to the pile and load on. `;` again is bench 17, where he fills a truck over its side, which hauls each load round, tips it and comes back. Bench 8's digger with the breaker goes the same way, `Z` its
 //!   pedal, and `O` goes to the one with the grapple, which `Z` closes and Shift with it opens.
 //!   Bench 4's dozer's blade follows a laser when `L` switches it on, to the level it stands at then; `O` kicks the laser's tripod, which
 //!   shuts its beam, and sets it up again.

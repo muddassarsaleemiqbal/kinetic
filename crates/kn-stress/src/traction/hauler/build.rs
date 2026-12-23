@@ -70,6 +70,8 @@ const TANK: (TankSpec, f64) = (
     },
     260.0,
 );
+/// What its body holds heaped, m³: its 14 m³ struck and a fifth on them.
+const HEAPED: f64 = 17.0;
 /// The fold at the steering joint's stops, rad: 45°.
 pub(super) const FOLD: f64 = core::f64::consts::FRAC_PI_4;
 
@@ -336,6 +338,11 @@ impl Hauler {
         })
     }
 
+    /// How far ahead of the steering joint its front axle stands, m.
+    pub(crate) const fn axle() -> f64 {
+        AHEAD
+    }
+
     /// Its front frame.
     pub(crate) const fn front(&self) -> BodyId {
         self.front
@@ -375,6 +382,8 @@ impl Machine for Hauler {
         }
         if let Some(bed) = &mut self.bed {
             out.extend(bed.load.commits(world));
+            // What a loader lets go of over it falls into it.
+            out.extend(bed.load.catch(world, ground, HEAPED));
         }
         if let Some(plant) = &mut self.plant {
             plant.after(world, &self.tyres, world.settings().step.value());

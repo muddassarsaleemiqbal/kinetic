@@ -14,6 +14,7 @@ pub mod harrow;
 pub(crate) mod hauler;
 pub mod keep;
 pub(crate) mod mud;
+mod quarry;
 pub(crate) mod roads;
 pub mod roller;
 mod site;

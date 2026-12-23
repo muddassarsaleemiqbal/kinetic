@@ -116,7 +116,12 @@ pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>) {
         if keys.just_pressed(key)
             && let Some(bench) = Bench::numbered(n)
         {
-            lab.bench = bench;
+            // The loader's key goes between its two benches.
+            lab.bench = if lab.bench == bench {
+                Bench::numbered(n + 2).filter(|b| *b == Bench::Quarry).unwrap_or(bench)
+            } else {
+                bench
+            };
             lab.rebuild = true;
         }
     }

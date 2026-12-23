@@ -11,12 +11,13 @@ use kn_terrain_world::{CellPos, World as Ground};
 use kn_units::Meters;
 
 use super::build::{Bodies, FOLD};
-use super::driver::{Driver, Leg, toe};
+use super::driver::{Driver, Leg, Tip, toe};
 use super::geometry::ARM_RANGE;
 use super::machine::{Hands, Loader, Reading};
 use crate::Hasher;
 use crate::save::part;
 use crate::terrain::Machine;
+use crate::traction::bench::haul::{Panel, Parts};
 
 /// A person's speeds, m/s: at the pile, with the arms down and going ahead, and otherwise.
 const GOES: [f64; 2] = [1.7, 4.0];
@@ -77,14 +78,45 @@ struct Gauge {
     grip: Mutex<Option<Grip>>,
 }
 
-/// The cabs of a site's loaders.
+/// What the truck that a loader loads shows the scene that reads it: its bodies, its panel and what its driver is at.
+#[derive(Debug, Default)]
+pub struct Truck(Mutex<Option<Shown>>);
+
+/// See [`Truck`].
+type Shown = (Parts, Panel, crate::traction::hauler::Leg);
+
+impl Truck {
+    /// It shows this from now on.
+    pub(crate) fn set(&self, shown: Shown) {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = Some(shown);
+    }
+
+    /// What it shows.
+    #[must_use]
+    pub fn read(&self) -> Option<Shown> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+}
+
+/// The cabs of a site's loaders, and the truck that they load, where there is one.
 #[derive(Clone, Debug, Default)]
-pub struct Cabs(Vec<Arc<Gauge>>);
+pub struct Cabs(Vec<Arc<Gauge>>, Option<Arc<Truck>>);
 
 impl Cabs {
     /// The cabs of these loaders.
     pub(crate) fn of<'a>(each: impl IntoIterator<Item = &'a Worker>) -> Self {
-        Self(each.into_iter().map(|w| Arc::clone(&w.gauge)).collect())
+        Self(each.into_iter().map(|w| Arc::clone(&w.gauge)).collect(), None)
+    }
+
+    /// The same, loading `truck`.
+    pub(crate) fn beside(self, truck: Arc<Truck>) -> Self {
+        Self(self.0, Some(truck))
+    }
+
+    /// The truck that they load, as it shows itself.
+    #[must_use]
+    pub fn truck(&self) -> Option<(Parts, Panel, crate::traction::hauler::Leg)> {
+        self.1.as_ref()?.read()
     }
 
     /// Each loader's instruments after the last step.
@@ -128,6 +160,8 @@ pub struct Worker {
     /// The fold a person has asked, rad, and whether one had it a step ago.
     aim: f64,
     taken: bool,
+    /// The truck he tips into, where he does and not on the ground: how far down the tip's arm its middle line lies, m, once it stands there.
+    truck: Option<Option<f64>>,
 }
 
 impl Worker {
@@ -140,7 +174,12 @@ impl Worker {
             reading: Mutex::new(loader.read(world)),
             grip: Mutex::new(None),
         });
-        Self { loader, driver: Driver::default(), gauge, aim: 0.0, taken: false }
+        Self { loader, driver: Driver::default(), gauge, aim: 0.0, taken: false, truck: None }
+    }
+
+    /// He tips into a truck from now on, whose middle line lies `down` the tip's arm, m, or that is still to come.
+    pub const fn truck(&mut self, down: Option<f64>) {
+        self.truck = Some(down);
     }
 
     /// Whoever has it says what it does over the coming step, `h` long.
@@ -160,8 +199,11 @@ impl Worker {
             // Only on his way there does he look at the tip.
             let looks = matches!(self.driver.leg, Leg::Over | Leg::Onto);
             let over = |x: f64, z: f64| ground.surface(CellPos::under(Meters::new(x), Meters::new(z))) > HEAP;
-            let heap = if looks { toe(over) } else { None };
-            self.driver.drive(front, &r, heap, h)
+            let at = match self.truck {
+                Some(down) => Tip::Truck(down),
+                None => Tip::Heap(if looks { toe(over) } else { None }),
+            };
+            self.driver.drive(front, &r, at, h)
         };
         self.taken = grip.is_some();
         self.loader.take(hands);

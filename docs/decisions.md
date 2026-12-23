@@ -30335,7 +30335,7 @@ In the terrain lab's bench 15 `Z` puts the parking brake on or off and `O` turns
 
 **Decision.** `Hauler::whole` puts its machinery in their place. The scenes with many haulers keep the plain one.
 - **Its engine**, a 250 kW six on its own circuits and fuel, drives a converter, the powershift box and a transfer case on to three axles (`Powertrain::six`). The transfer case's differential gives the front axle a third of the torque and lets
-  it run at its own speed, since round a bend it runs further than the bogie; the bogie's two axles share a shaft. The driver takes the lowest group that has the engine under 1,750 rpm at the speed he holds.
+  it run at its own speed, since round a bend it runs further than the bogie; the bogie's two axles share a shaft. Its box has six speeds spaced as ZF's six-speed Ecomat's (3.43, 2.01, 1.42, 1, 0.83 and 0.59), and shifts itself by how fast the truck goes: up at 1,750 rpm, and down where the group below would turn the engine under 1,530. (The catalogue has an 8F/4R box; its ratios are still to be found.)
 - **It folds** by two rams from the front frame to the joint's yoke, on a steering unit (§1051) that his hand turns: he looks at the fold he wants for the road ahead and turns until he has it.
 - **Its brakes** are §1058's, now `machines/wet_brakes` for any heavy machine: one circuit for the front axle and one for the bogie, and dry calipers on springs that park the transfer case.
 
@@ -30358,8 +30358,8 @@ lose very little, and what gives out on a long hill is the oil. The cab warns by
 **Decision.** The catalogue's swap 2 for the hauler, as a bench: down one in ten at 32 km/h with 22 t on. A hydrodynamic retarder (`kn_drivetrain`'s, as the truck's of §815) on the box's output has the first of what the driver asks, and the discs the rest. Its heat
 goes into the engine's water, and its control lets go as that nears 108 °C; with the engine off nothing fills it.
 
-**Effect.** The hill leaves 250 kW to be braked, over what the tyres roll off and the engine holds. The retarder takes it for as long as the hill is and the axles cool. The brakes alone take the same 250 kW and heat their oil by 0.4 K a second: from a
-day's 110 °C the cab warns some twenty seconds down the hill.
+**Effect.** The hill leaves some 190 kW to be braked, over what the tyres roll off and the engine holds with its fuel shut off. The retarder takes it for as long as the hill is and the axles cool. The brakes alone take as much and heat their oil by 0.3 K a second:
+from 115 °C the cab warns within the half minute.
 
 **In the lab.** `9`, then `G` the retarder, `[` `]` the speed he holds, `P` the parking brake, `H` the engine's key, `Tab` cold oil or warm. It is drawn open: the crank, the rods and the pistons, the fan, the flywheel, the shafts to all three axles, the
 parking brake's disc, the steering wheel and the rams stand where the solver has them (`PLAN.md` §14.2).
@@ -30412,3 +30412,30 @@ pumps the oil by hand with 34 N·m on the mean, and up to the 60 he has.
 **In the lab.** Bench 9: `=` and `-` the body, `L` the next load (gravel, wet clay, none), `T` shears the pump's coupling or mends it, `H` the engine.
 
 **Test.** `it_steers_with_its_engine_dead`.
+
+## 1126. Soil that falls into a truck's body stays in it (`BedLoad::catch`, `Edit::Catch`, `World::catch_parcel`; `terrain.md` §6.5) (2026-12-23)
+
+**The gap.** What a bucket let go of over a truck flew on through its body and landed on the ground under it. The older quarry scenes hand the soil from one machine to the other without its ever falling.
+
+**Decision.** A tipping body looks each step at the soil parcels in the air. One that has come down on its load, or on its bare floor, within its walls, is taken out of the air by the body's own commit to the terrain, so the ledger never has it twice or loses it. Its mass joins the load
+and its blow goes into the body as an impulse. Past the room that the body has heaped, what comes rolls off the nearer side. A load that is sliding out catches nothing.
+
+**Effect.** 200 kg of gravel dropped on a bed that floats free give it `m u / (M + m)` within 2 %, and every tick is in it; 400 kg more than it has room for lie beside it.
+
+**Left.** The load lies level however it was poured, so a truck loaded at one end does not stand down at that end. What comes in from the side goes through the wall.
+
+**Test.** `what_falls_into_a_bed_stays_in_it`.
+
+## 1127. A loader fills a truck that hauls, tips and comes back (terrain lab bench 17; `kn-stress`'s `terrain/quarry.rs`, `traction/hauler/rounds.rs`) (2026-12-23)
+
+**Decision.** The 16 t loader of bench 15 and the six-wheel hauler of §1120 work together, each by its own engine, oil and tyres; nothing passes between them but the soil that falls.
+- **The loader's driver** waits short of the tip until a truck stands across it, comes up beside it with his arms all the way up, and tips over its side.
+- **The truck's driver** draws up beside the loader and parks. He goes once half another bucket would be too much and the bucket is clear of him. On the far side of his loop he stops, tips standing, pulls out from under the heap with the body up and lets it down as he drives on.
+  Each round is 5.2 m wider than the one before, so that the heaps lie side by side, as such trucks lay them.
+- **The road** has been pressed at 1.2 MPa. That is what the truck's own lugs press it with, half a megapascal on the 0.45 of the tread that they stand on, as a road driven all day has been.
+
+**Effect.** Of 5.5 t tipped over the side 5.5 t lie in the body. The truck tips 21 t in ten seconds and comes back beside the loader within its bucket's reach.
+
+**In the lab.** `;` twice. The loader is taken as on bench 15. The panel says what the truck is at, how deep its load is and how far its body is up.
+
+**Tests.** `the_loader_fills_the_truck_over_its_side`, `the_truck_hauls_tips_and_comes_back`.

@@ -9,7 +9,7 @@ use kn_terrain_soil::{Ledger, SoilKind, ticks_in};
 use kn_terrain_world::{MacroCell, MacroMap, MacroTile, Strata, World as Ground};
 use kn_units::{Kelvin, Kilograms};
 
-pub use crate::traction::hauler::{Hands, Panel};
+pub use crate::traction::hauler::{Hands, Leg, Panel};
 
 use crate::terrain::mud::Lane;
 use crate::terrain::{Machine, Works};

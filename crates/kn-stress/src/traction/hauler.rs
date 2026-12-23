@@ -17,10 +17,13 @@ mod bed;
 mod build;
 mod drive;
 mod plant;
+mod rounds;
 
 pub(crate) use build::{Hauler, LOAD};
 pub(crate) use drive::SPEED;
 pub use plant::{Hands, Panel};
+pub use rounds::Leg;
+pub(crate) use rounds::{Road, Rounds};
 
 #[cfg(test)]
 mod tests;

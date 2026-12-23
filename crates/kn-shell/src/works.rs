@@ -6,6 +6,7 @@
 //! piston its bore. With the lab's clock slowed it is there again.
 
 mod body;
+pub mod hauler;
 
 pub use body::{Held, across, rod, six};
 

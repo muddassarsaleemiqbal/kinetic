@@ -39,6 +39,11 @@ const FOLDS: f64 = 0.6;
 const GOES: f64 = 2.4;
 const PUSHES: f64 = 1.7;
 const EASES: f64 = 0.8;
+/// How far short of a truck's middle line he stops his front axle, m, so that his bucket comes over it and his tyres not against its own; how
+/// far down the arm he waits for one; and how far short of it he stays till his arms are up.
+const BESIDE: f64 = 2.55;
+const WAITS: f64 = 3.0;
+const SHORT: f64 = 1.8;
 /// The groups he has the box in for the pile, slower than this, m/s, and between.
 const GROUPS: [usize; 3] = [0, 1, 3];
 const SLOW: f64 = 1.5;
@@ -47,6 +52,8 @@ const REVS: f64 = 0.85;
 /// The arms' angles to carry at and to tip at, rad; the bucket rolled back full, as it is carried, and tipped.
 const CARRIES: f64 = -0.50;
 const TIPS: f64 = 0.45;
+/// The arms all the way up, over a truck's side.
+const OVER: f64 = 0.82;
 const ROLLED: f64 = 0.72;
 const CARRIED: f64 = 0.5;
 const TIPPED: f64 = -0.70;
@@ -80,6 +87,33 @@ pub enum Leg {
     Onto,
     /// Done: the pile is gone, or there is no more room at the tip.
     Done,
+}
+
+/// Where he tips.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Tip {
+    /// On the ground, onto the heap whose toe lies so far down the tip's arm, m, or where there is none yet.
+    Heap(Option<f64>),
+    /// Into a truck whose middle line lies so far down it, m, or that is still to come.
+    Truck(Option<f64>),
+}
+
+impl Tip {
+    /// How far down the arm he stops, how high he has his arms there, rad, and whether he may tip.
+    fn stop(self) -> (f64, f64, bool) {
+        match self {
+            // His front tyres stop short of the heap's toe, and his bucket reaches in over it.
+            Self::Heap(toe) => (toe.map_or(STOP, |t| (t - TYRES).min(STOP)), TIPS, true),
+            Self::Truck(Some(middle)) => (middle - BESIDE, OVER, true),
+            Self::Truck(None) => (WAITS, CARRIES, false),
+        }
+    }
+}
+
+/// How far down the tip's arm, past its arc, the line at `z` lies, m: [`tips_at`]'s inverse.
+#[must_use]
+pub fn down_to(z: f64) -> f64 {
+    tips_at(0.0, 0.0)[1] - z
 }
 
 /// The driver.
@@ -205,8 +239,9 @@ impl Driver {
     }
 
     /// What he turns to now, if he has done with what he was at: from the instruments at `r`, where the machine is on the way to the pile and on
-    /// that to the tip, and how far down that he will `stop`.
-    fn goes_on(&self, r: &Reading, (pile, tip): (&Off, &Off), stop: f64) -> Option<Leg> {
+    /// that to the tip, and what is `at` the tip.
+    fn goes_on(&self, r: &Reading, (pile, tip): (&Off, &Off), at: Tip) -> Option<Leg> {
+        let (stop, high, may) = at.stop();
         let off_it = pile.aside.abs() > OFF[0] || pile.askew.abs() > OFF[1];
         let astray = pile.aside.abs() > 2.0 * OFF[0] || pile.askew.abs() > 1.5 * OFF[1];
         match self.leg {
@@ -215,8 +250,10 @@ impl Driver {
             Leg::In if r.load > BITES && pile.along > ROUND * FRAC_PI_4 => Some(Leg::Fill),
             Leg::Fill if r.tilt > ROLLED || self.since > PATIENCE => Some(Leg::Out),
             Leg::Out if pile.along < 0.1 => Some(if astray { Leg::Back } else { Leg::Over }),
-            Leg::Over if stop < LEAST => Some(Leg::Done),
-            Leg::Over if tip.along > stop - NEAR && r.speed.abs() < 0.1 && r.arms > TIPS - 0.05 => Some(Leg::Tip),
+            Leg::Over if stop < LEAST && matches!(at, Tip::Heap(_)) => Some(Leg::Done),
+            Leg::Over if may && tip.along > stop - NEAR && r.speed.abs() < 0.1 && r.arms > high - 0.05 => {
+                Some(Leg::Tip)
+            }
             Leg::Tip if r.load < EMPTY || self.since > PATIENCE => Some(Leg::Away),
             Leg::Away if tip.along < 0.1 => Some(if astray { Leg::Back } else { Leg::In }),
             Leg::Back if pile.along < -2.0 && !off_it => Some(Leg::Onto),
@@ -231,8 +268,8 @@ impl Driver {
         }
     }
 
-    /// What he does next with the loader's front frame at `front` and its instruments at `r`, the tip's heap beginning at `toe`, `h` s on.
-    pub fn drive(&mut self, front: Pose, r: &Reading, toe: Option<f64>, h: f64) -> Hands {
+    /// What he does next with the loader's front frame at `front` and its instruments at `r`, the heap or the truck `at` the tip, `h` s on.
+    pub fn drive(&mut self, front: Pose, r: &Reading, at: Tip, h: f64) -> Hands {
         self.since += h;
         let ahead = front.rotation * DVec3::X;
         let axle = front.position + ahead * 0.30;
@@ -240,14 +277,13 @@ impl Driver {
         let looks = (heading, FOLDS * r.speed);
         let pile = off(axle, looks, -1.0);
         let tip = off(axle, looks, 1.0);
-        // His front tyres stop short of the heap's toe, and his bucket reaches in over it.
-        let stop = toe.map_or(STOP, |t| (t - TYRES).min(STOP));
+        let (stop, high, may) = at.stop();
         // Going back his rear axle leads, and he holds that on the way: the front one, behind it, would swing out first at every fold.
         let behind = heading - r.fold;
         let way = |heading: f64| DVec3::new(libm::cos(heading), 0.0, -libm::sin(heading)) * PIVOT;
         let leads = axle - way(heading) - way(behind);
         let backs = |arm: f64| fold(&off(leads, (behind, FOLDS * r.speed), arm), -1.0);
-        let next = self.goes_on(r, (&pile, &tip), stop);
+        let next = self.goes_on(r, (&pile, &tip), at);
         if let Some(next) = next {
             self.tipped += u32::from(next == Leg::Away);
             (self.leg, self.since, self.side) = (next, 0.0, 0.0);
@@ -277,9 +313,11 @@ impl Driver {
             },
             Leg::Out => Hands { speed: back(pile.along), fold: backs(-1.0), levers: carried, ..between },
             Leg::Over => {
-                let left = stop - NEAR - tip.along;
+                // Beside a truck he waits for his arms to come up over its side.
+                let low = high > TIPS && r.arms < high - 0.1;
+                let left = stop - NEAR - tip.along - if low { SHORT } else { 0.0 };
                 let speed = (left > 0.0).then(|| (EASES * left + 0.4).min(GOES));
-                let up = if tip.along > 1.5 { toward(TIPS, r.arms) } else { carried[0] };
+                let up = if may && tip.along > 1.5 { toward(high, r.arms) } else { carried[0] };
                 Hands {
                     speed,
                     fold: fold(&tip, 1.0),
@@ -295,7 +333,7 @@ impl Driver {
                 Hands {
                     speed: None,
                     revs: REVS,
-                    levers: [toward(TIPS, r.arms), if shakes { 1.0 } else { -1.0 }],
+                    levers: [toward(high, r.arms), if shakes { 1.0 } else { -1.0 }],
                     ride: false,
                     ..between
                 }
@@ -340,6 +378,7 @@ mod tests {
         );
         let [x, z] = tips_at(quarter + 2.0, 0.3);
         assert!((x + 3.786).abs() < 0.01 && (z + 4.486).abs() < 0.01, "{x} {z}");
+        assert!((down_to(z) - quarter - 2.0).abs() < 1e-9);
         let o = off(DVec3::new(FOOT[0], 1.0, FOOT[1]), (FRAC_PI_4, 0.0), 1.0);
         assert!(o.along.abs() < 1e-9 && o.aside.abs() < 1e-9 && o.askew.abs() < 1e-9, "{o:?}");
     }

@@ -14,6 +14,7 @@
 use bevy::prelude::*;
 use kn_stress::machines::{digger, loader};
 use kn_stress::terrain::benches::{Cabs, Hold};
+use kn_stress::traction::bench::haul::{Leg, Panel, Parts};
 use kn_stress::traction::dozer::{self, Beam};
 
 use crate::sim::Lab;
@@ -135,7 +136,10 @@ pub(crate) fn lines(cabs: &Cabs, cab: usize) -> Vec<String> {
                 .flatten()
                 .collect(),
         ),
-        Cabs::Loaders(c) => (c.taken(0), LOADER_HELP.to_owned(), c.readings().first().map(board).into_iter().collect()),
+        Cabs::Loaders(c) => {
+            let truck = c.truck().map(|(parts, panel, leg)| aboard(&parts, &panel, leg));
+            (c.taken(0), LOADER_HELP.to_owned(), c.readings().first().map(board).into_iter().chain(truck).collect())
+        }
     };
     let whose = if taken { "in your hands (G gives them back)" } else { "in its operator's (any key takes them)" };
     let mut out = vec![format!("levers {whose}: {help}\n")];
@@ -207,6 +211,23 @@ fn board(r: &loader::Reading) -> String {
         brakes.stored[1],
         if brakes.charging { ", charging" } else { "" },
         brakes.pressed[0]
+    )
+}
+
+/// The truck that a loader fills: what its driver is at, its engine, its body and how deep the load lies in it.
+fn aboard(p: &Parts, r: &Panel, leg: Leg) -> String {
+    let does = match leg {
+        Leg::Comes => "comes",
+        Leg::Loads => "stands to be loaded",
+        Leg::Hauls => "hauls",
+        Leg::Tips => "tips",
+        Leg::Clears => "pulls out from its heap",
+        Leg::Done => "has done",
+    };
+    let deep = p.bed.and_then(|b| b.load).map_or(0.0, |[_, size]| size.y);
+    format!(
+        "the truck {does}: engine {:.0} rpm, its load {deep:.2} m deep, its body {:.0} deg up on {:.0} bar\n",
+        r.rpm, r.body.0, r.body.1
     )
 }
 

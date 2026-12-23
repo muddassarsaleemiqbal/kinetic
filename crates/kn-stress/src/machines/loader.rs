@@ -20,6 +20,6 @@ mod tests;
 pub(crate) mod yard;
 
 pub use build::{Bodies, Frame};
-pub use cab::{Cabs, Grip, Worker};
-pub use driver::{Driver, Leg};
+pub use cab::{Cabs, Grip, Truck, Worker};
+pub use driver::{Driver, Leg, down_to};
 pub use machine::{Hands, Loader, MASS, Reading};

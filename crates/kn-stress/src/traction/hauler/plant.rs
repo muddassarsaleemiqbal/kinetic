@@ -23,8 +23,7 @@ use super::bed::Bed;
 use super::build::{FOLD, MASS, Wheel};
 use crate::Coupled;
 use crate::machines::bank::{Bank, Section, Size, Work};
-use crate::machines::powertrain::{Gears, Motor, Powertrain};
-use crate::machines::tractor::box_spec;
+use crate::machines::powertrain::{Gears, HAULER, Motor, Powertrain};
 use crate::machines::wet_brakes::{BrakeGauge, BrakeSpec, Brakes, BrakesKept, pistons};
 use crate::rig::Rig;
 use crate::save::part;
@@ -34,17 +33,17 @@ use crate::traction::crawler::body;
 /// Its axles' and hubs' gears after the box, and the front axle's share of the torque.
 const FINAL: f64 = 4.75;
 const SHARE: f64 = 1.0 / 3.0;
-/// The box's range behind its groups, and how fast the engine may turn in the group he picks, rad/s: 1,750 rpm.
-const RANGE: usize = 1;
-const TURNS: f64 = 183.0;
+/// How fast the engine turns when its box goes up a group, rad/s, 1,750 rpm, how fast it would have to turn in the group below for the box to go
+/// back down, and the least time between two steps, s.
+const TURNS: [f64; 2] = [183.0, 160.0];
+const HOLDS: f64 = 0.8;
 /// Its engine's rated speed, rad/s, and its pump for the steering and the body: 200 cm³ a turn.
 const RATED: f64 = 1900.0 * core::f64::consts::PI / 30.0;
 const PUMP: Size = Size { pump: 200.0, rated: RATED, torque: 900.0, margin: 20.0, highest: 250.0, relief: 380.0 };
 /// The tipping rams' flow at full lever, L/min: up in a quarter of a minute.
 const TIPS: f64 = 350.0;
-/// The share of its rated speed he runs the engine at to tip, and how slow it goes to count as standing, m/s.
+/// The share of its rated speed he runs the engine at to tip.
 const REVS: f64 = 0.9;
-const STILL: f64 = 0.1;
 /// The second pump that steers it with the engine dead, cm³ for a turn of the box's output, and its relief valve, bar.
 const SECOND: (f64, f64) = (250.0, 140.0);
 /// Its steering unit: 500 cm³ a turn, amplified four times, for 170 L/min: four and a half turns from stop to stop.
@@ -139,6 +138,8 @@ struct Kept {
     /// What his foot has built up, 0 to 1, and the heat the brakes made over the last step, W.
     built: f64,
     braked: f64,
+    /// The box's group, and how long it has been in it, s.
+    gear: (usize, f64),
 }
 
 /// A save's parts: its own, its steering's network, its brakes' and its powertrain's.
@@ -159,11 +160,10 @@ pub(crate) struct Plant {
     kept: Kept,
 }
 
-/// The box's lowest group whose engine turns no faster than he lets it at `speed`, m/s, on wheels of `radius`.
-fn group(speed: f64, radius: f64) -> usize {
-    let spec = box_spec();
-    let behind = spec.range.get(RANGE).copied().unwrap_or(1.0) * FINAL * speed / radius;
-    spec.group.iter().position(|g| g * behind <= TURNS).unwrap_or(spec.group.len() - 1)
+/// The box's lowest group whose engine turns no faster than `turns` at `speed`, m/s, on wheels of `radius`.
+fn group(speed: f64, radius: f64, turns: f64) -> usize {
+    let (groups, range) = HAULER;
+    groups.iter().position(|g| g * range * FINAL * speed / radius <= turns).unwrap_or(groups.len() - 1)
 }
 
 impl Plant {
@@ -179,8 +179,8 @@ impl Plant {
         let hubs = [[hub(2)?, hub(4)?], [hub(0)?, hub(1)?], [hub(3)?, hub(5)?]];
         let r = wheels.first()?.radius;
         let gears = Gears {
-            motor: Motor::Six,
-            gear: (group(speed, r), RANGE),
+            motor: Motor::Hauler,
+            gear: (group(speed, r, TURNS[0]), 0),
             finals: [FINAL; 2],
             radii: [r; 2],
             locked: false,
@@ -214,7 +214,8 @@ impl Plant {
         let hand = ExternalKind::Bounded { cap: HAND.0, slope: 0.0, rate: 0.0 };
         let row = world.add_external_row(&turn, hand).ok()?;
         let hands = Hands { speed, retards: true, ..Hands::default() };
-        let kept = Kept { hands, discs: [OilDiscs::new(DISCS, warm); 3], built: 0.0, braked: 0.0 };
+        let gear = (group(speed, r, TURNS[0]), 0.0);
+        let kept = Kept { hands, discs: [OilDiscs::new(DISCS, warm); 3], built: 0.0, braked: 0.0, gear };
         Some(Self { power, oil, tips, pumps: (bank.pump, second), brakes, helm: (shaft, row), wheel, kept })
     }
 
@@ -263,8 +264,8 @@ impl Plant {
     }
 
     /// His feet and the retarder's lever, the truck going at `going`, m/s: what he brakes with, N·m at the wheels, once the retarder has what it
-    /// can: with the engine off nothing fills it. He goes for the speed he holds by what it misses and by what has built up.
-    fn brake(&mut self, going: f64, radius: f64, h: f64) -> f64 {
+    /// can, and whether he slows it at all: with the engine off nothing fills it. He goes for the speed he holds by what it misses and by what has built up.
+    fn brake(&mut self, going: f64, radius: f64, h: f64) -> (f64, bool) {
         let Hands { speed, retards, off, .. } = self.kept.hands;
         let (hard, builds) = FOOT;
         let over = going - speed;
@@ -275,7 +276,26 @@ impl Plant {
         let lets = if retards && !off { ((gone - self.water()) / (gone - begins)).clamp(0.0, 1.0) } else { 0.0 };
         let share = (foot * most / (RETARDER.0 * FINAL)).min(lets);
         self.power.retard(share);
-        (foot * most - share * RETARDER.0 * FINAL).max(0.0)
+        ((foot * most - share * RETARDER.0 * FINAL).max(0.0), foot > 0.0)
+    }
+
+    /// The box, which shifts itself by how fast the truck is `going`: up once the engine has turned its most, and down again only where it would turn a good
+    /// deal less than that there.
+    fn shift(&mut self, going: f64, radius: f64, h: f64) {
+        let (now, since) = &mut self.kept.gear;
+        *since += h;
+        let (up, down) = (group(going, radius, TURNS[0]), group(going, radius, TURNS[1]));
+        let next = if up > *now {
+            *now + 1
+        } else if down < *now {
+            *now - 1
+        } else {
+            *now
+        };
+        if next != *now && *since > HOLDS {
+            (*now, *since) = (next, 0.0);
+            self.power.shift(next);
+        }
     }
 
     /// The engine's water, K.
@@ -296,14 +316,13 @@ impl Plant {
         let steers = self.steer(world, (fold, now));
         let hands = self.kept.hands;
         self.tips.pull(&mut self.oil, hands.tips);
-        // Stood to tip, he has the box in neutral and his foot on the engine for the pump.
-        let stands = hands.speed <= 0.0 && going.abs() < STILL;
-        self.power.declutch(stands && hands.tips > 0.0);
+        // Stood to tip, he has the box in neutral and his foot on the engine for the pump: in gear it would push the truck on as the load goes.
+        self.power.declutch(hands.speed <= 0.0 && hands.tips > 0.0);
         self.power.rev(if hands.tips > 0.0 { REVS } else { 0.0 });
         self.power.pumped(world, &mut [&mut self.oil, &mut self.brakes.coupled], h);
         self.power.key(!hands.off);
-        self.power.shift(group(hands.speed, radius));
-        let asks = self.brake(going, radius, h);
+        self.shift(going, radius, h);
+        let (asks, slows) = self.brake(going, radius, h);
         if let Some(output) = self.power.drives() {
             let [front, rear] = self.brakes.before(world, output, (asks, hands.parks), h);
             let [a, b, c] = self.kept.discs.map(|d| d.grip());
@@ -312,7 +331,8 @@ impl Plant {
                 t.tyre_mut().set_brake(NewtonMeters::new(0.5 * torque));
             }
         }
-        self.power.before(world, (hands.speed > 0.0).then_some(hands.speed), going, h);
+        // He has no foot on the engine while he slows the truck.
+        self.power.before(world, (hands.speed > 0.0 && !slows).then_some(hands.speed), going, h);
         steers
     }
 
