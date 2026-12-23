@@ -26,6 +26,8 @@ pub(crate) enum Thing {
     Piece(BodyId, usize),
     /// A loose part, by its place in the bench's list.
     Part(usize),
+    /// A log of the driftwood, by its number.
+    Log(usize),
     /// A piece of a rope, by the rope and its own place along it.
     Rope(usize, usize),
     /// The ice on a blade, by its place in the bench's list.
@@ -153,6 +155,9 @@ pub(crate) fn show(lab: Res<Lab>, clock: Res<Time<Virtual>>, mut cast: Cast<Thin
         let cube = Shape::cuboid(DVec3::ONE);
         (Thing::Part(i), Placed::of(&pose).scaled(size.as_vec3()), Look::Solid(cube, made))
     });
+    let wood = Paint::of(&Material::WOOD);
+    let drift = lab.rig.drift().into_iter().enumerate();
+    let drift = drift.map(|(i, (shape, pose))| (Thing::Log(i), Placed::of(&pose), Look::Solid(shape, wood)));
     let ropes = lab.rig.world().into_iter().flat_map(|world| world.ropes().map(|r| world.rope_curve(r)));
     let ropes = ropes.enumerate().flat_map(|(n, points)| {
         let pieces = line::pieces(&points, ROPE).into_iter().enumerate();
@@ -181,7 +186,8 @@ pub(crate) fn show(lab: Res<Lab>, clock: Res<Time<Virtual>>, mut cast: Cast<Thin
     let hull = lab.rig.hull();
     let afloat = !hull.is_empty();
     let hull = afloat.then(|| (Thing::Hull, props::stand(&lab.rig), Look::Shell));
-    let things = bodies.chain(parts).chain(ropes).chain(rotors).chain(ice).chain(plates).chain(wheels).chain(hull);
+    let things =
+        bodies.chain(parts).chain(drift).chain(ropes).chain(rotors).chain(ice).chain(plates).chain(wheels).chain(hull);
     cast.show(things, |look, wardrobe| {
         Some(match look {
             Look::Solid(shape, paint) => wardrobe.plain(shape, paint),

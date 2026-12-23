@@ -1,14 +1,15 @@
 //! Two bridges in one flood (`air-water-hydro.md` §2.5, bench 5): each two spans of concrete over a river 30 m wide, on a pier in its middle. The river rises 3.6 m in six hours and
 //! digs its bed away round both piers ([`kn_water_surface::Hole`]). The old bridge's footing lies 1.6 m under the bed: the hole gets under its upstream end, it leans that way into the hole
-//! ([`kn_couple_terrain::Spread`]), sinks, and the road over it breaks its back. The other's lies 4 m down, and it stands.
+//! ([`kn_couple_terrain::Spread`]), sinks, and the road over it breaks its back. The other's lies 4 m down, and it stands,
+//! though the wood that the river brings lodges at its pier and the hole there goes a third deeper for it ([`Raft`]).
 //!
 //! A minute and a half of the flood go by in a frame, but while something moves.
 
 use kn_couple_terrain::{Bearing, Spread};
-use kn_math::{DVec3, det};
+use kn_math::{DQuat, DVec3, det};
 use kn_physics::{Assembly, BodyDesc, BodyId, Material, Part, Pose, Settings, Shape, World};
 use kn_units::{KilogramsPerCubicMeter, Meters, MetersPerSecond, Pascals, PascalsPerMeter, Radians, Seconds};
-use kn_water_surface::{Hole, Nose, Pier, Stream, manning};
+use kn_water_surface::{Hole, Nose, Pier, Raft, Stream, manning};
 
 use super::boat::GRAVITY;
 use super::fleet::PER_FRAME;
@@ -61,6 +62,12 @@ const COLUMN: f64 = 1.0;
 /// Where the ground is drawn along the river, m.
 const REACH: f64 = 24.0;
 
+/// The wood that lodges at the deep bridge's pier: from when until when it comes, h, how many logs, how long the longest is, how far they reach up the river and how deep they lie, m.
+const COMES: [f64; 2] = [3.0, 7.0];
+const LOGS: u32 = 22;
+const LONGEST: f64 = 8.0;
+const RAFT: [f64; 2] = [3.0, 1.2];
+
 /// A hole at a pier: where the footing's nose is along the river, and how deep it is there, m.
 #[derive(Clone, Copy)]
 struct Dug {
@@ -89,6 +96,8 @@ struct Bridge {
     base: f64,
     pier: BodyId,
     spans: [BodyId; 2],
+    /// Whether driftwood lodges at it.
+    catches: bool,
     footing: Spread,
     hole: Hole,
     /// Where a mark over each of its bodies was a frame ago, to see it move.
@@ -112,6 +121,8 @@ pub struct Stands {
     pub leans: f64,
     /// How far its road hangs down over the pier.
     pub sags: Meters,
+    /// Whether driftwood lies at its pier.
+    pub wood: bool,
     /// When that was too far for a car, h into the flood.
     pub gave: Option<f64>,
 }
@@ -160,7 +171,18 @@ impl Bridge {
             world.add_body(&BodyDesc::dynamic(Shape::cuboid(SPAN), concrete, at)).ok()
         };
         let spans = [span(-1.0)?, span(1.0)?];
-        Some(Self { along, base, pier, spans, footing, hole: Hole::default(), marks: [DVec3::ZERO; 3], gave: None })
+        let catches = along > 0.0;
+        Some(Self {
+            along,
+            base,
+            pier,
+            spans,
+            catches,
+            footing,
+            hole: Hole::default(),
+            marks: [DVec3::ZERO; 3],
+            gave: None,
+        })
     }
 
     /// The hole at its pier.
@@ -173,10 +195,21 @@ impl Bridge {
         Meters::new((BED - self.hole.deep.value() - self.base).max(0.0))
     }
 
+    /// The wood at its pier's nose, `hours` into the flood.
+    fn raft(&self, hours: f64) -> Raft {
+        if !self.catches || hours <= COMES[0] {
+            return Raft::default();
+        }
+        // The first long logs make it wide, and the rest fill it up.
+        let share = ((hours - COMES[0]) / (COMES[1] - COMES[0])).clamp(0.0, 1.0);
+        let [long, thick] = RAFT.map(|m| Meters::new(m * share));
+        Raft { wide: Meters::new(LONGEST * det::sqrt(share)), long, thick }
+    }
+
     /// `dt` of `stream` at its pier: its stem's width counts until its footing is bare, and then that one's.
-    fn washes(&mut self, stream: &Stream, dt: Seconds) {
+    fn washes(&mut self, stream: &Stream, raft: &Raft, dt: Seconds) {
         let bare = BED - self.hole.deep.value() < self.base + FOOTING.y;
-        let wide = Meters::new(if bare { FOOTING.x } else { STEM.x });
+        let wide = raft.widens(stream, Meters::new(if bare { FOOTING.x } else { STEM.x }));
         let pier = Pier { wide, long: Meters::new(STEM.z), nose: Nose::Round, skew: Radians::new(0.0) };
         self.hole.step(stream, &pier, dt);
         self.hole.deep = Meters::new(self.hole.deep.value().min(DEEP + 0.5));
@@ -304,6 +337,31 @@ impl Washout {
             .collect()
     }
 
+    /// The driftwood at the piers: each log and where it lies.
+    #[must_use]
+    pub fn drift(&self) -> Vec<(Shape, Pose)> {
+        let level = BED + runs(self.hours());
+        let lodged = |b: &Bridge| {
+            let raft = b.raft(self.hours());
+            let full = raft.thick.value() / RAFT[1];
+            let nose = b.along - 0.5 * STEM.z;
+            // Where each lies follows from its number alone, so a log that has lodged stays where it is.
+            let log = move |n: u32| {
+                let (k, turn) = (f64::from(n), f64::from(n) * 2.4);
+                let up = (k + 0.5) / f64::from(LOGS);
+                let (long, thick) = (LONGEST * (1.0 - 0.6 * up), 0.13 + 0.07 * libm::sin(turn).abs());
+                let away = 0.3 + RAFT[0] * libm::fmod(k * 0.618, 1.0);
+                let low = RAFT[1] * libm::fmod(k * 0.382, 1.0);
+                let place = DVec3::new(0.25 * long * libm::sin(turn), level + 0.15 - low, nose - away);
+                let lies = DQuat::from_rotation_y(0.5 * libm::cos(turn)) * DQuat::from_rotation_z(0.08 * libm::sin(k));
+                let shape = Shape::Cylinder { half_length: Meters::new(0.5 * long), radius: Meters::new(thick) };
+                (shape, Pose::new(place, lies))
+            };
+            (0..LOGS).take_while(move |n| (f64::from(*n) + 0.5) / f64::from(LOGS) < full).map(log)
+        };
+        self.bridges.iter().flat_map(lodged).collect()
+    }
+
     /// One 60 fps frame: four steps.
     pub fn frame(&mut self) {
         let stream = self.stream();
@@ -311,19 +369,25 @@ impl Washout {
         if self.waits > 0 {
             self.waits -= 1;
         } else if self.hours() < HOURS[2] {
-            let dt = Seconds::new(FRAME);
+            let (dt, hours) = (Seconds::new(FRAME), self.hours());
             self.flood += dt;
-            self.bridges.iter_mut().for_each(|b| b.washes(&stream, dt));
+            for bridge in &mut self.bridges {
+                let raft = bridge.raft(hours);
+                bridge.washes(&stream, &raft, dt);
+            }
         }
+        let hours = self.hours();
         for _ in 0..PER_FRAME {
             for bridge in &mut self.bridges {
                 let (dug, cover) = (bridge.dug(), bridge.cover());
                 let _ = bridge.footing.prepare(&mut self.world, &|x, z| dug.bed(x, z).min(bridge.base), cover);
                 bridge.wades(&mut self.world, level, stream.speed.value());
+                let drags = bridge.raft(hours).drags(&stream).value();
+                let nose = DVec3::new(0.0, level - 0.5 * RAFT[1], bridge.along - 0.5 * STEM.z);
+                self.world.apply_force(bridge.pier, DVec3::Z * drags, nose);
             }
             self.world.step();
         }
-        let hours = self.hours();
         for bridge in &mut self.bridges {
             if bridge.moves(&self.world) > MOVES / 60.0 {
                 self.waits = WATCHED;
@@ -346,6 +410,7 @@ impl Washout {
                 pressed: hardest.value() / b.footing.bears(b.cover()).value(),
                 leans: b.leans(&self.world).to_degrees(),
                 sags: Meters::new(b.sags(&self.world)),
+                wood: b.raft(self.hours()).wide > Meters::ZERO,
                 gave: b.gave,
             }
         };
@@ -374,6 +439,8 @@ mod tests {
         assert!((0.4..1.5).contains(&old.sags.value()) && (1.0..10.0).contains(&old.leans) && old.share < 0.95);
         let lean = flood.world.pose(flood.bridges[0].pier).unwrap().rotation * DVec3::Y;
         assert!(lean.z < 0.0 && lean.x.abs() < 0.01);
-        assert!(deep.leans < 0.1 && deep.hole.value() > 1.5 && deep.sags.value() < 0.02);
+        assert!(deep.leans < 0.1 && deep.sags.value() < 0.02);
+        // With no wood at it the hole would be some 2 m deep.
+        assert!((2.2..3.8).contains(&deep.hole.value()) && flood.drift().len() == 22);
     }
 }

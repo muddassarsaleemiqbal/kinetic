@@ -28814,3 +28814,12 @@ and runs over it, and WEPP's erosion cuts it.
 - **A split under 0.3 m** only pulls some fibre, and the tree goes over its hinge.
 - **Bench 4's three spruces** are one that leans back and is wedged over, one that leans 9° and is sawn with no notch, and one that leans as far, is notched and keeps its strap until last. Their saws' chains run, and the wedge goes in blow by blow.
 - **Left:** a person at the saw, and what the butt does to them; the half that hangs from a split tree goes when its log is cut up.
+
+## 1063. Driftwood at a bridge's pier (`air-water-hydro.md` §2.5; lab bench 5) (2026-12-23)
+
+- **`kn_water_surface::Raft`** is the wood that a flood piles against a pier's nose. The river digs there as at a pier `(K₁ T W (L/y)^K₂ + (y − K₁ T) a) / y` wide: Melville and Dongol's equivalent pier with Lagasse, Zevenbergen and Clopper's two factors from their tests of rafts with square fronts (*ICSE-5*, 2010), 0.39 and −0.79. Their design figure of 0.79 is an upper bound that nine tests in ten stay under, and it is not used here.
+- **By hand:** logs 7 m long and 1.2 m deep in 4 m of water make a pier of 1.2 m 1.88 m wide, and its hole 1.34 times as deep.
+- **It drags at the pier** with a coefficient of 1.8 (Parola, Apelt and Jempson, NCHRP Report 445, 2000), 47 kN there.
+- **In the flood of bench 5** it lodges at the deep bridge, whose hole goes 2.9 m down and not 2.2. Its footing lies 4 m down, and it stands.
+- **Estimates:** when the wood comes and how much of it; a raft is as wide as its longest log is long, 8 m, which is what the same authors saw on real bridges.
+- **Left:** logs that float down the river as bodies and catch on each other; a raft that shuts a low bridge's opening.

@@ -4,7 +4,7 @@
 
 use kn_dust::Cloud;
 use kn_math::DVec3;
-use kn_physics::{BodyId, Pose, World};
+use kn_physics::{BodyId, Pose, Shape, World};
 use kn_stress::air_water::{
     Aground, AirWaterKind, Airstrip, Alongside, Anchorage, Beach, FORD, FloatPlane, Ford, Frozen, Helipad, Inclining,
     JetBoat, Lane, Model, RunUp, Runabout, Scene, ScrewStand, SeaWater, Seen, Slipway, SternDrive, Tow, Tunnel, Twins,
@@ -213,6 +213,11 @@ impl Rig {
             Self::Washout(rig) => rig.columns(),
             _ => Vec::new(),
         }
+    }
+
+    /// The logs that a river has brought.
+    pub(crate) fn drift(&self) -> Vec<(Shape, Pose)> {
+        if let Self::Washout(rig) = self { rig.drift() } else { Vec::new() }
     }
 
     /// What its craft move that is no body of its world's: rotors, propellers and screws, rudders and wheels.

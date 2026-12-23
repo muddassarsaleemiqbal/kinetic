@@ -8,9 +8,10 @@
 //! - **When the bed moves:** past `V_c = 6.19 y^(1/6) D^(1/3)` (eq. 6.1, SI). Under half that speed nothing goes, and between the two the hole fills no sand back in and takes days.
 //! - **How fast:** B. W. Melville and Y.-M. Chiew (*Journal of Hydraulic Engineering* 125(1), 1999): `y_s(t) = y_s exp(−0.03 |V_c/V · ln(t/t_e)|^1.6)` with `t_e = 48.26 a/V (V/V_c − 0.4)` days, times `0.64 (y/a)^0.25` where the
 //!   water is less than six widths deep. Theirs is for clear water; past `V_c` it is read at `V_c` (an estimate: a moving bed digs faster, and takes some of the hole back).
+//! - **Driftwood** that lodges at the nose makes the pier as wide as [`Raft::widens`] has it, and drags at it.
 
 use kn_math::det;
-use kn_units::{Meters, MetersPerSecond, Radians, Seconds};
+use kn_units::{Meters, MetersPerSecond, Newtons, Radians, Seconds};
 
 /// The bed-form factor.
 const FORMS: f64 = 1.1;
@@ -18,6 +19,10 @@ const G: f64 = 9.806_65;
 const DAY: f64 = 86_400.0;
 /// The slowest water over the bed's own critical speed that starts a hole.
 const STARTS: f64 = 0.5;
+/// The share of a raft that counts ([`Raft`]); its drag coefficient where it blocks less than a third of the river (A. C. Parola, C. J. Apelt and M. A. Jempson, NCHRP Report 445, 2000); and water's density.
+const SHARE: f64 = 0.39;
+const RAFT: f64 = 1.8;
+const WATER: f64 = 1_000.0;
 /// The least time a hole counts from, s.
 const LEAST: f64 = 60.0;
 
@@ -43,6 +48,42 @@ pub struct Pier {
     pub nose: Nose,
     /// The angle at which the flow comes at its length.
     pub skew: Radians,
+}
+
+/// Driftwood that a flood has piled against a pier's nose, floating at the top of the water.
+///
+/// By P. F. Lagasse, L. W. Zevenbergen and P. E. Clopper ("Impacts of Debris on Bridge Pier Scour", *ICSE-5*, 2010, after B. W. Melville and D. M. Dongol 1992) the river digs at such a pier as at one
+/// `(K₁ T W (L/y)^K₂ + (y − K₁ T) a) / y` wide, its two factors 0.39 and −0.79 by their tests of rafts with square fronts; the second counts for rafts longer than the water is deep.
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Raft {
+    /// How wide it lies across the flow: as wide as its longest log is long.
+    pub wide: Meters,
+    /// How far it reaches up the river.
+    pub long: Meters,
+    /// How deep it lies in the water.
+    pub thick: Meters,
+}
+
+impl Raft {
+    /// How wide a pier `wide` across is to the river with this at its nose.
+    #[must_use]
+    pub fn widens(&self, stream: &Stream, wide: Meters) -> Meters {
+        let depth = stream.depth.value();
+        if depth <= 0.0 {
+            return wide;
+        }
+        let thick = SHARE * det::min(self.thick.value(), depth);
+        let far = det::pow(det::max(self.long.value() / depth, 1.0), -0.79);
+        let whole = (thick * self.wide.value() * far + (depth - thick) * wide.value()) / depth;
+        Meters::new(det::max(whole, wide.value()))
+    }
+
+    /// How hard `stream` drags at it.
+    #[must_use]
+    pub fn drags(&self, stream: &Stream) -> Newtons {
+        let (speed, thick) = (stream.speed.value(), det::min(self.thick.value(), stream.depth.value()));
+        Newtons::new(0.5 * RAFT * WATER * speed * speed * self.wide.value() * thick)
+    }
 }
 
 /// The water that comes at it.
@@ -151,6 +192,20 @@ mod tests {
         assert!((straight - 2.71).abs() < 0.02 && (askew / straight - 1.69).abs() < 0.01);
         assert!((flood.critical().value() - 0.983).abs() < 0.005);
         assert!(stream(4.0, 0.45, 0.002).digs(&PIER).value() <= 0.0);
+    }
+
+    /// Logs 7 m long, 1.2 m deep in 4 m of water at 2.5 m/s make 1.2 m of pier `(0.468 · 7 + 3.532 · 1.2) / 4`, 1.88 m, and the hole `1.566^0.65` as deep, 1.34 times. They drag with `0.9 · 1000 · 6.25 · 8.4`, 47 kN. A raft twice as long as the water is deep counts for less.
+    #[test]
+    fn driftwood_makes_a_pier_wider() {
+        let flood = stream(4.0, 2.5, 0.002);
+        let raft = Raft { wide: Meters::new(7.0), long: Meters::new(3.0), thick: Meters::new(1.2) };
+        let wide = raft.widens(&flood, PIER.wide);
+        let deeper = flood.digs(&Pier { wide, ..PIER }).value() / flood.digs(&PIER).value();
+        let far = Raft { long: Meters::new(8.0), ..raft }.widens(&flood, PIER.wide).value();
+        println!("{:.3} m, {deeper:.3} times as deep, {:.0} N; far {far:.3}", wide.value(), raft.drags(&flood).value());
+        assert!((wide.value() - 1.879).abs() < 0.002 && (deeper - 1.338).abs() < 0.005);
+        assert!((raft.drags(&flood).value() - 47_250.0).abs() < 1.0 && far < wide.value() && far > 1.2);
+        assert!(Raft::default().widens(&flood, PIER.wide) == PIER.wide);
     }
 
     /// At the bed's own critical speed a pier 1.2 m wide in 4 m has its whole hole after `48.26 · 0.64 (3.33)^0.25 · 1.2 / 0.983 · 0.6`, 30.6 days; after a tenth of that it is `exp(−0.03 (ln 10)^1.6)` as deep, 0.892, and after eight hours 0.71.

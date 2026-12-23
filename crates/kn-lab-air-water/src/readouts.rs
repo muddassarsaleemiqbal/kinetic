@@ -616,7 +616,9 @@ fn washout(rig: &Washout) -> (String, Vec<Line>) {
                 )
             },
         );
-        let hole = format!("footing {:.1} m under the bed, a hole {:.1} m deep at it", b.base.value(), b.hole.value());
+        let wood = if b.wood { " and driftwood" } else { "" };
+        let hole =
+            format!("footing {:.1} m under the bed, a hole {:.1} m deep{wood} at it", b.base.value(), b.hole.value());
         judged(format!("{hole}: {stands}"), b.gave.is_none())
     };
     let lines = core::iter::once(plain(river)).chain(rig.bridges().into_iter().map(bridge));
