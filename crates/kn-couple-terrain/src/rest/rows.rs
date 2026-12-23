@@ -49,6 +49,9 @@ pub struct Rest {
     /// Whether only the bank bears it, and loose soil parts round it.
     #[serde(default)]
     firm: bool,
+    /// How the ground under it moves, m/s.
+    #[serde(default)]
+    moves: DVec3,
     /// Each touch's normal row and two friction rows.
     rows: Vec<[ExternalRowId; 3]>,
     /// The touches the rows hold this step, in the rows' order.
@@ -69,10 +72,17 @@ impl Rest {
             shape,
             friction,
             firm: false,
+            moves: DVec3::ZERO,
             rows: Vec::new(),
             held: Vec::new(),
             across: Vec::new(),
         })
+    }
+
+    /// From now on the ground under it moves along at `velocity`, m/s, as a slope's that slips ([`crate::Slump::moves`]) does: friction holds the body
+    /// to that and not to a ground that stands.
+    pub const fn ride(&mut self, velocity: DVec3) {
+        self.moves = velocity;
     }
 
     /// It on the bank alone: loose soil parts round it and bears none of it, as it does a boulder's.
@@ -126,7 +136,7 @@ impl Rest {
                 Some(t) => {
                     let across = tangents(t.normal);
                     let before = carried.binary_search_by_key(&t.key, |c| c.key).ok().and_then(|k| carried.get(k));
-                    let slip = v + w.cross(t.point - pose.position);
+                    let slip = v + w.cross(t.point - pose.position) - self.moves;
                     let kind = match caps.get(i).copied().flatten() {
                         Some(cap) => ExternalKind::Crush { gap: t.gap.max(0.0), cap, stroke: FAR },
                         None => ExternalKind::Unilateral { gap: t.gap.max(t.gap * EASES) },
@@ -218,13 +228,14 @@ impl Rest {
         } else {
             [limit * core::f64::consts::FRAC_1_SQRT_2; 2]
         };
+        let along = |cap: f64, way: DVec3| ExternalKind::Bounded { cap, slope: 0.0, rate: way.dot(self.moves) };
         let [n, a, b] = *rows;
         world.set_external_row_sides(n, &side(t.normal))
             && world.set_external_row(n, kind)
             && world.set_external_row_sides(a, &side(across[0]))
-            && world.set_external_row(a, ExternalKind::Bounded { cap: caps[0], slope: 0.0, rate: 0.0 })
+            && world.set_external_row(a, along(caps[0], across[0]))
             && world.set_external_row_sides(b, &side(across[1]))
-            && world.set_external_row(b, ExternalKind::Bounded { cap: caps[1], slope: 0.0, rate: 0.0 })
+            && world.set_external_row(b, along(caps[1], across[1]))
     }
 }
 

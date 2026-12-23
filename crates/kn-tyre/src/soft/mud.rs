@@ -9,6 +9,9 @@
 //! walls, `c_a (s + 2 h)` a metre of groove, and flung by the turning wheel with `ρ h s ω² r`. With the voids of a bar
 //! lug tread four times as wide as deep that is `ω² r > 1.5 c_a / (ρ h)`: a tractor's rear tyre in clay clears itself
 //! at 29 km/h, a light truck's at 48.
+//!
+//! **Left on the road:** slower than that, a hard road presses and rubs it out of the grooves bit by bit, so that a tractor leaves mud
+//! for a few hundred metres from the field's gate.
 
 use kn_terrain_soil::{SoilKind, sticks};
 use kn_units::Meters;
@@ -21,6 +24,8 @@ const LOST: f64 = 0.7;
 /// this design: a few turns in sticky clay fill a tread, and one flings it clean.
 const PACKING: f64 = 4.0;
 const CLEARING: f64 = 1.0;
+/// Turns on hard ground in which all but `1/e` of it is rubbed out (an estimate: 150 m for a tractor's rear wheel).
+const RUBBING: f64 = 30.0;
 
 /// How much of a tread's grooves is full of mud, 0 to 1.
 #[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -61,6 +66,14 @@ impl Mud {
             self.packed *= libm::exp(-turns / CLEARING);
         } else if on.is_some_and(|(kind, wet)| sticks(kind, wet)) {
             self.packed += (1.0 - self.packed) * (1.0 - libm::exp(-turns / PACKING));
+        }
+    }
+
+    /// A step of `dt` seconds of it turning at `spin` rad/s with its load on hard ground, which rubs some of its mud out.
+    pub fn rub(&mut self, (spin, dt): (f64, f64)) {
+        let turns = spin.abs() * dt / core::f64::consts::TAU;
+        if turns.is_finite() {
+            self.packed *= libm::exp(-turns / RUBBING);
         }
     }
 }

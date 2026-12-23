@@ -32,6 +32,7 @@
 //! 1969, multi-pass).
 
 mod climb;
+mod clods;
 #[cfg(test)]
 mod damped;
 mod far;
@@ -47,4 +48,5 @@ mod support;
 mod tests;
 mod walls;
 
+pub use clods::Clods;
 pub use press::GroundTyre;

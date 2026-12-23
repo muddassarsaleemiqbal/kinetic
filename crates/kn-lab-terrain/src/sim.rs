@@ -108,6 +108,9 @@ pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>) {
         KeyCode::Minus,
         KeyCode::Equal,
         KeyCode::Backspace,
+        KeyCode::Backslash,
+        KeyCode::Semicolon,
+        KeyCode::Quote,
     ];
     for (n, key) in (1..).zip(digits) {
         if keys.just_pressed(key)

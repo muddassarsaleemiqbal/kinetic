@@ -4,7 +4,7 @@ use kn_math::DVec3;
 
 use super::super::{Site, TerrainKind};
 use super::tester::Dials;
-use super::{blades, dammed, hillside, lifts, plates, rain, shovel, slopes, stony, tester, tipped};
+use super::{banks, blades, dammed, gate, hillside, lifts, plates, rain, shovel, slopes, stony, tester, tipped};
 use crate::machines::digger;
 use crate::traction::dozer;
 
@@ -93,6 +93,10 @@ pub enum Bench {
     Lifts,
     /// Bench 13: a hillside that slides across a stream and dams it.
     Dammed,
+    /// Bench 14: two clay banks over a road in days of rain, one with a berm of gravel on its foot.
+    Banks,
+    /// Bench 16: a field's gate, the mud that tractors bring through it onto a road, and pickups that brake on that.
+    Gate,
 }
 
 /// The cabs of a bench's machines whose levers a person can take.
@@ -122,6 +126,8 @@ impl Bench {
             11 => Some(Self::Hillside),
             12 => Some(Self::Lifts),
             13 => Some(Self::Dammed),
+            14 => Some(Self::Banks),
+            16 => Some(Self::Gate),
             _ => None,
         }
     }
@@ -143,22 +149,27 @@ impl Bench {
             Self::Hillside => "-  A felled hillside and a wooded one in the rain".to_owned(),
             Self::Lifts => "=  A shaking roller and a still one on loose lifts".to_owned(),
             Self::Dammed => "<-  A hillside that dams a stream".to_owned(),
+            Self::Banks => "\\  A bare clay bank and one with a berm".to_owned(),
+            Self::Gate => "'  Mud from a field's gate on a road".to_owned(),
         }
     }
 
-    /// Whether [`Self::build`] wets its ground as asked: benches 1, 2, 5, 7, 11 and 13 build their own ground at that wetness;
-    /// benches 3, 4, 8 to 10 and 12 and the monster scenes build theirs as their scenes set it, and take no wetness.
+    /// Whether [`Self::build`] wets its ground as asked: benches 1, 2, 5, 7, 11, 13 and 14 build their own ground at that wetness;
+    /// benches 3, 4, 8 to 10, 12 and 16 and the monster scenes build theirs as their scenes set it, and take no wetness.
     #[must_use]
     pub const fn wets(self) -> bool {
         match self {
-            Self::Plates | Self::Wheels | Self::Slopes | Self::Rain | Self::Hillside | Self::Dammed => true,
+            Self::Plates | Self::Wheels | Self::Slopes | Self::Rain | Self::Hillside | Self::Dammed | Self::Banks => {
+                true
+            }
             Self::Trench
             | Self::Blades
             | Self::Monster(..)
             | Self::Stony
             | Self::Shovel
             | Self::Tipped
-            | Self::Lifts => false,
+            | Self::Lifts
+            | Self::Gate => false,
         }
     }
 
@@ -167,6 +178,8 @@ impl Bench {
     pub const fn looks(self) -> Option<([DVec3; 2], f64)> {
         match self {
             Self::Dammed => Some(dammed::LOOKS),
+            Self::Banks => Some(banks::LOOKS),
+            Self::Gate => Some(gate::LOOKS),
             _ => None,
         }
     }
@@ -213,6 +226,8 @@ impl Bench {
             Self::Hillside => hillside::bench(wet),
             Self::Lifts => lifts::bench(),
             Self::Dammed => dammed::bench(wet),
+            Self::Banks => banks::bench(wet),
+            Self::Gate => gate::bench(),
         }
     }
 }

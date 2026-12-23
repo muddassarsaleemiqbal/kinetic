@@ -29062,3 +29062,44 @@ the test, so a failure can be run again exactly.
 
 **Why both sweeps.** The ordered one says which key broke it; the random one finds what only a combination breaks.
 Neither is the network fuzzer, which works at the solver's own level.
+## 1080. Banks that slip on a round surface (`terrain.md` §3.13) (2026-12-23)
+
+- **`kn_terrain_soil::Bank`** looks for the worst circle by Bishop's simplified method of slices (*Géotechnique* 5(1), 1955): among toes, heads and depths, and closer round the best five times over. It gives Taylor's stability numbers (1937) within 1.5 % for five slopes, and 0.982 for the Australian computer society's first example (Giam and Donald 1989), whose published figure by this method is 0.99.
+- **Water is two things there.** What fills the ground lifts the soil off its circle; what stands against the bank holds it up. So a reservoir's bank that holds 1.55 times over at full holds 0.80 times once the reservoir is let down in a night, and 1.31 times if that takes long enough for the bank to drain.
+- **`Turn`** is what comes after: the soil over the circle turns about its middle as a hoop as heavy as it, driven by its weight and held by what strength is left in the clay on it, until its head has nothing more to fall by.
+- **Rejected:** Morgenstern and Price's or Spencer's method, which balance the slices' level forces as well: for circles they differ from Bishop's by a per cent or so, and take several times the work. A surface of any shape, which layered ground asks for, is left.
+
+## 1081. A bank that slips in the world (`terrain.md` §3.13) (2026-12-23)
+
+- **`kn_couple_terrain::Slump`** holds a strip of ground that goes up a bank, and the water behind it: rain fills the clay's cracks, and it seeps out at the toe as Dupuit has it (`K H² / L²`), standing the higher the further back. Its worst circle is looked for again after every four hours of rain.
+- **As it slips** the ground is made what the turn leaves twenty times a second: cut where that lies lower, laid down loose where it lies higher, all of it through the slump's own ledger. Turned ground comes to a little less than it was, since its corners fold over at the toe; what is over is laid with the rest at the end, so that no tick is lost.
+- **Its sides** go down and come up less over the outer 15 % of its width, as a slip's bowl does (an estimate). The section that is weighed is the ground's mean over its middle half, so its ends' own hold is not counted, which leaves it a little on the weak side.
+- **What stands on it** rests on the ground's columns as anywhere, and `Rest::ride` holds it to the ground's own way along as it turns (`Slump::moves`), so a hut on the head goes down and out with it and leans back.
+- **Left:** a slip that comes on the day after beside the last or behind it, and one that breaks pipes and piles in the ground.
+
+## 1082. Two clay banks in the terrain lab (`terrain.md` §9.2, bench 14, key `\`) (2026-12-23)
+
+- **Two pieces of one clay bank over a road, a hut on the crest over each,** in rain of 50 mm a day, an hour of it a second. The clay has 11 kPa and 10° (a soft weathered clay, an estimate), and once it slips it has 45 % of the first and 90 % of the second left (an estimate).
+- **The one with a berm of gravel 2 m high on its foot** is weighed by the same law, which knows of the berm only as ground that lies higher there. That is how road builders hold a bank that has begun to move: weight on its toe.
+- **It slips after 56 hours of rain,** 4.5 m along its circle in four seconds. Its hut goes 3.6 m down and 0.9 m out and leans back by 14°, as by hand (4.5 m on a radius of some 18). The other bank still holds 1.29 times over with as much water behind it.
+- **It is told apart from bench 11** by where it gives: there a metre of cover runs off firm ground as a flow, here the bank turns in one piece and stays where it stops.
+
+## 1083. Mud that tyres carry onto a road (`tyres.md` §5.2 item 2, `terrain.md` §3.14) (2026-12-23)
+
+- **`kn_couple_traction::Clods`** is what decision 645 left out: the mud itself. As a tyre's grooves pack, the clay is cut from the ground it rolls on; as they clear, it is laid down loose under the tyre. The terrain's ledger holds every tick of it. It weighs on the wheel, 125 kg on a tractor's when full.
+- **A hard road rubs it out** of the grooves by `1 − 1/e` in 30 turns, some 130 m for a tractor (an estimate: tractors leave mud for a hundred metres and more from a gate). Over 29 km/h they still throw it out in a turn or two.
+- **Loose soil under a centimetre deep on rock or paving is a film,** and a contact stands on the road under it. Before, the first tyre over it made ground of it, and the next stood on a millimetre of clay as on a field.
+- **A tyre has clods only where a scene gives it some,** since they hold soil that has to come back to them from the terrain's step.
+
+## 1084. The grip of a muddy road (`terrain.md` §3.14) (2026-12-23)
+
+- **TRL's skid tests** (Lambourn and Viner, PPR073, 2006) give it: over wet clay cars' own tyres held 0.48 on asphalt that gave them 0.78 dry, and a bald test tyre 0.28. `kn_tyre::road::mud_grip` takes 0.62 and 0.36 of the dry road's grip from them, by the tread's wear between the two, once the mud covers half the texture's depth, as ice does.
+- **Where water stands on the road too,** the lower grip of the two holds: TRL's clay was laid on a wet road, so multiplying would count its water twice.
+- **Wet** means water on it, or 65 % of its own pores full. Dried out it takes a tenth (an estimate; nobody seems to have measured it).
+- **Rejected:** the clay's shear strength over the tyre's pressure, some 0.03: it is a film that the texture and the tread's edges reach through.
+
+## 1085. A field's gate in the terrain lab (`terrain.md` §9.2, bench 16, key `'`) (2026-12-23)
+
+- **Two tractors come out of wet clay onto a dry road,** each with some 500 kg of mud on its tyres, and leave two thirds of it on the next 150 m. Three pickups pull out behind them and brake at one line from 50 km/h: 12.0 m on the clean road, 19.7 m on the mud, and 33.9 m on the mud with tyres worn to the legal 1.6 mm.
+- **By hand** those go as 1 to 1.6 to 2.8, from TRL's figures.
+- **Left:** rain that washes it off, traffic that carries it on and dries it to dust, a driver who loses the car on it in a bend, and a sweeper.

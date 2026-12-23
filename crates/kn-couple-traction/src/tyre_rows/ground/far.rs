@@ -19,6 +19,7 @@ use kn_tyre::soft::{SoftTyre, compaction};
 use kn_units::{Meters, Newtons, Pascals};
 
 use super::super::{ASPHALT_MODULUS, ASPHALT_POISSON, Plane, RoadPoint, Soil};
+use super::clods::filmed;
 use super::press::{Clear, Found, GroundTyre, field, height};
 use super::support::{carried, soft};
 use crate::dig::{Slipping, deeper, standing_load};
@@ -88,7 +89,7 @@ impl GroundTyre {
         let road = RoadPoint {
             point: DVec3::new(centre.x, datum - depth, centre.z),
             normal,
-            grip: if on_soil { 1.0 } else { self.on_rock(&found, slip.ground) },
+            grip: if on_soil { 1.0 } else { self.on_rock(&found, filmed(ground, &query, &found), slip.ground) },
             sliding: Savkoor::DRY,
             young: Pascals::new(ASPHALT_MODULUS),
             poisson: ASPHALT_POISSON,

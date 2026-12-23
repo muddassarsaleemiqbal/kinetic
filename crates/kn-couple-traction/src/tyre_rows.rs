@@ -38,7 +38,7 @@ mod tests;
 mod turn;
 mod wheel;
 
-pub use ground::GroundTyre;
+pub use ground::{Clods, GroundTyre};
 pub use heat::{BrakeHeat, RimHeat};
 pub use life::{Around, Life};
 pub use road::{ASPHALT_MODULUS, ASPHALT_POISSON, Plane, Road, RoadPoint, Soil};

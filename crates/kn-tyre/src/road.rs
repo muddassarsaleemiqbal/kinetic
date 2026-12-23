@@ -22,9 +22,20 @@
 //! Tyres sliding on packed snow melt its top, which freezes again as ice, and polish it: glazed snow holds 0.10 to 0.18
 //! (`terrain.md` §3.6), and snow glazed in part holds in proportion between the two.
 //!
+//! Mud brought onto a road does what a thin film of ice does, less of it. TRL skidded cars and a smooth test tyre over wet
+//! clay laid thickly on asphalt and concrete: a car's own tyres held 0.48 on the asphalt, for 0.78 on it dry and 0.64 wet,
+//! and 0.54 for 0.85 and 0.64 on the concrete; the smooth tyre 0.28 on the asphalt for 0.68 wet. Swept, a car's tyres held
+//! 0.66. The asphalt's figures over its dry 0.78 are taken here, the tread's wear between the two tyres, and the mud covering
+//! the texture as ice does. Where water stands as well the lower grip of the two holds. Dry mud was not tried; a tenth less
+//! than the dry road's is an estimate.
+//!
+//! Lambourn, R. F. and Viner, H. E. (2006). *Friction tests on contaminated road surfaces*, TRL PPR073, Table 5.1.
+//!
 //! Svendenius, J. (2007). *Tire modeling and friction estimation*, PhD thesis, Lund University, Tables 4 to 12.
 
 use kn_units::Meters;
+
+use crate::thermal::Tread;
 
 /// The peak friction of the reference dry road (Svendenius 2007, Table 12: 1.04 to 1.16).
 const DRY: f64 = 1.10;
@@ -43,6 +54,11 @@ const SNOW: f64 = 0.40;
 
 /// The peak friction on snow polished to glaze: the middle of `terrain.md` §3.6's 0.10 to 0.18.
 const GLAZED: f64 = 0.14;
+
+/// What a new and a bald tyre keep on wet mud of a dry road's grip (Lambourn and Viner 2006: 0.48 and 0.28 of 0.78), and either on
+/// dry mud (an estimate).
+const MUD: [f64; 2] = [0.62, 0.36];
+const DRY_MUD: f64 = 0.9;
 
 /// The snow that covers a road's texture whole, m.
 const SNOW_COVERS: f64 = 0.010;
@@ -69,6 +85,17 @@ pub fn road_grip(water: Meters, ice: Meters, (snow, glazed): (Meters, f64), text
     let packed = SNOW + (GLAZED - SNOW) * glazed.clamp(0.0, 1.0);
     let snowed = 1.0 - (1.0 - packed / DRY) * smooth(snow.value().max(0.0) / SNOW_COVERS);
     iced.min(snowed)
+}
+
+/// The share of a dry road's grip that a tyre of `tread` keeps on one whose texture is `texture` deep under `mud`, as `wet` as that is, 0 for
+/// dry to 1 for a mud that is plastic or has water on it: 1 on a clean road.
+#[must_use]
+pub fn mud_grip(tread: &Tread, mud: Meters, wet: f64, texture: Meters) -> f64 {
+    let depth = if texture.value() > 0.0 { texture.value() } else { REFERENCE_TEXTURE };
+    let [new, bald] = MUD;
+    let slick = new + (bald - new) * tread.worn_share().clamp(0.0, 1.0);
+    let covered = DRY_MUD + (slick - DRY_MUD) * wet.clamp(0.0, 1.0);
+    1.0 - (1.0 - covered) * smooth(mud.value().max(0.0) / (0.5 * depth))
 }
 
 #[cfg(test)]

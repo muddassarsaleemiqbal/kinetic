@@ -3,7 +3,8 @@
 
 use kn_units::Meters;
 
-use super::road_grip;
+use super::{mud_grip, road_grip};
+use crate::thermal::Tread;
 
 const DRY: Meters = Meters::new(0.0);
 const TEXTURE: Meters = Meters::new(0.001);
@@ -32,4 +33,16 @@ fn wet_ice_is_worse_than_ice() {
     let half = road_grip(Meters::new(0.000_025), ice, (none, 0.0), TEXTURE);
     assert!(wet < half && half < road_grip(DRY, ice, (none, 0.0), TEXTURE), "{half}");
     assert!((road_grip(Meters::new(0.0002), none, (none, 0.0), TEXTURE) - 1.0).abs() < 1e-12);
+}
+
+/// TRL's cars held 0.48 on wet clay for 0.78 on the dry asphalt under it, and its bald tyre 0.28; a trace of mud leaves the texture bare, and dry mud takes a tenth.
+#[test]
+fn mud_takes_over_a_third_of_a_new_tyres_grip_and_most_of_a_bald_ones() {
+    let new = Tread::new(Meters::new(0.008), 1.0);
+    let bald = new.worn(Meters::new(0.006_4));
+    let on = |tread: &Tread, mud: f64, wet: f64| mud_grip(tread, Meters::new(mud), wet, TEXTURE);
+    assert!((on(&new, 0.002, 1.0) * 0.78 - 0.48).abs() < 0.005);
+    assert!((on(&bald, 0.002, 1.0) * 0.78 - 0.28).abs() < 0.005);
+    assert!((on(&new, 0.002, 0.0) - 0.9).abs() < 1e-12 && on(&new, 0.000_02, 1.0) > 0.99);
+    assert!((on(&new, 0.0, 1.0) - 1.0).abs() < 1e-12);
 }

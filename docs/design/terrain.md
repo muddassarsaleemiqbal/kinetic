@@ -568,6 +568,20 @@ friction sideways. Ground that is washed or dug from under one end lets it lean 
 A landslide (§3.10) that comes to lie across a stream is a dam of loose soil, and nothing is made for it (decisions §1009): the shallow water of `air-water-hydro.md` §2.4 stands against it, runs over it and
 washes it away by its own shear (§3.8). Spread thinly over a broad dam it takes hours; gathered in a channel dug through the top it cuts itself deeper and draws the lake down. Lab bench 13.
 
+### 3.13 Banks that slip on a round surface
+
+Where a bank is clay all through, no thin cover (§3.10) is what gives: a piece of it turns on a round surface deep inside (decisions §1080, §1081).
+
+- **When it goes:** Bishop's simplified method of slices on the worst circle there is (`kn_terrain_soil::Bank`), with the water in the ground lifting it and water that stands against it holding it up. Rain behind it, its foot dug
+  away, or a reservoir let down faster than its bank drains bring it under one.
+- **How it goes:** what lies over the circle turns, held by what strength the clay there has left, until its head has nothing more to fall by (`Turn`).
+- **What it does:** `kn_couple_terrain::Slump` cuts the ground down at the head, which leaves a bare step, and lays it up at the toe, to the last unit. What stands on it goes down with it and leans back. Lab bench 14.
+
+### 3.14 Mud on a road
+
+What a tyre's lugs pick up in sticky clay (`tyres.md` §5.2) they leave on the road beyond the gate (decisions §1083, §1084): `kn_couple_traction::Clods` cuts it from the field and lays it down loose in the wheel's track, to the last
+unit. Under a centimetre deep on hard ground it is a film that a tyre stands through, and it takes over a third of a good tyre's grip while it is wet, nearly two thirds of a worn one's (`kn_tyre::road::mud_grip`). Lab bench 16.
+
 ---
 
 ## 4. Tools in soil: bucket, blade, ripper, plough and spoil heaps
@@ -1182,6 +1196,9 @@ point-and-read on every cell/tool):
     at 30 Hz and one not: each goes up its ramp, over the lift and back, and the panel tells its blows, its meter and how its drum goes.
 13. **Bench 13 — A Slide That Dams a Stream (§3.12, `Backspace`):** a sandy hillside over a stream in flood lets go after two days of rain, an hour of it a second, or at once
     where it starts saturated (`M`). The bed below falls dry and a lake rises above until it runs over; the spade (`X`) digs it a channel.
+14. **Bench 14 — Clay Banks (§3.13, `\`):** two pieces of a clay bank over a gravel road, a hut on each, in days of rain, an hour of it a second. The bare one slips on a round surface deep in the clay and takes its
+    hut down with it; the one with a berm of gravel on its foot, as wet, stands.
+16. **Bench 16 — A Field's Gate (§3.14, `'`):** tractors bring wet clay out onto a dry road, and three pickups behind them brake from 50 km/h at one line: on the clean lane, on the mud, and on the mud with worn tyres.
 
 **Visual overlays (`V`):** PBR surface → soil kind & loose depth → moisture & frost depth → compaction/pre-consolidation
 stress → live tool force vectors (`H`, `V`, McKyes failure wedge `β*`, Terzaghi `p / q_u`).

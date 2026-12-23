@@ -369,13 +369,13 @@ impl Landslide {
 }
 
 /// `n` as a float, near enough for a share of it.
-fn float(n: u64) -> f64 {
+pub(crate) fn float(n: u64) -> f64 {
     let [high, low] = [n >> 32, n & 0xffff_ffff].map(|n| f64::from(u32::try_from(n).unwrap_or(0)));
     high * 4_294_967_296.0 + low
 }
 
 /// `x` whole ticks.
-fn ticks(x: f64) -> u64 {
+pub(crate) fn ticks(x: f64) -> u64 {
     u64::try_from(whole(x)).unwrap_or(0)
 }
 

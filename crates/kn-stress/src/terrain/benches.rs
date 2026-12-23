@@ -2,8 +2,10 @@
 //! `--lab terrain`, each a [`Site`](super::Site) like the monster scenes, so the lab steps, saves and checks them the
 //! same way. The lab itself (`kn-lab-terrain`) draws them; nothing here knows of Bevy.
 
+mod banks;
 mod blades;
 mod dammed;
+mod gate;
 mod ground;
 mod hillside;
 mod hoist;

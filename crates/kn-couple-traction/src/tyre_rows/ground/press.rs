@@ -12,7 +12,7 @@ use kn_terrain_world::{CELL, CellPos, GRAVITY, UNIT, World as Ground};
 use kn_tyre::brush::Savkoor;
 use kn_tyre::gas::Edge;
 use kn_tyre::patch::half_length;
-use kn_tyre::road::road_grip;
+use kn_tyre::road::{mud_grip, road_grip};
 use kn_tyre::size::Generated;
 use kn_tyre::thermal::Tread;
 use kn_tyre::wet::{drag, drainage, grip, hydroplaning_speed};
@@ -21,6 +21,7 @@ use kn_units::{Meters, MetersPerSecond, Newtons, Pascals};
 use super::super::wheel::IDLE_NORMAL;
 use super::super::{ASPHALT_MODULUS, ASPHALT_POISSON, Around, Life, Plane, Road, RoadPoint, Soil, Tyre};
 use super::climb::climbed;
+use super::clods::filmed;
 use super::lanes::rested;
 use super::ledge::{Felt, Presses, Wheel, felt};
 use super::support::{carried, finished, soft};
@@ -309,7 +310,8 @@ impl GroundTyre {
                 unit_weight: found.bearing.unit_weight,
                 climb: climbs(ground, onto.as_ref(), under),
             });
-        let grip = if soil.is_none() { self.on_rock(&found, v.dot(forward)) } else { 1.0 };
+        let grip =
+            if soil.is_none() { self.on_rock(&found, filmed(ground, &query, &found), v.dot(forward)) } else { 1.0 };
         let road = RoadPoint {
             point,
             normal,
@@ -440,11 +442,12 @@ impl GroundTyre {
 
     /// The share of the reference road's grip rock and paving hold under the weather's film, the wheel's middle going at
     /// `rolling`, m/s: its water by the tread's wet grip and hydroplaning (its own tread's, as worn as it is, where it has one),
-    /// its ice and snow by `kn_tyre::road` (`terrain.md` §5.1, the tyre owns μ; `docs/decisions.md` §348 and §372).
-    pub(super) fn on_rock(&self, found: &PatchSample, rolling: f64) -> f64 {
+    /// the `mud` on it, as wet as that is, and its ice and snow by `kn_tyre::road` (`terrain.md` §5.1, the tyre owns μ; `docs/decisions.md` §348 and §372).
+    pub(super) fn on_rock(&self, found: &PatchSample, (mud, wet): (Meters, f64), rolling: f64) -> f64 {
         let tread = self.tyre.life().map_or(&NEW_TREAD, Life::tread);
         let pressure = Pascals::new(self.tyre.pressure);
-        grip(tread, found.water_depth, pressure, MetersPerSecond::new(rolling))
+        let wetted = grip(tread, found.water_depth, pressure, MetersPerSecond::new(rolling));
+        wetted.min(mud_grip(tread, mud, wet, found.texture.macro_depth))
             * road_grip(
                 found.water_depth,
                 found.ice_film,
@@ -467,15 +470,20 @@ impl GroundTyre {
     }
 
     /// Its lugs over the coming step, turning at `spin` rad/s on the soil of a ground under a point, or on none: they
-    /// pack with mud or throw it out ([`kn_tyre::soft::Mud`]).
+    /// pack with mud or throw it out ([`kn_tyre::soft::Mud`]), and hard ground rubs it out of them.
     fn muddied(&mut self, world: &World, on: Option<(&Ground, DVec3)>, spin: f64) {
+        let hard = on.is_none();
         let on = on.filter(|_| self.tyre.state.touching).and_then(|(ground, at)| {
             let cell = CellPos::under(Meters::new(at.x), Meters::new(at.z));
             let kind = ground.kind_at(cell, ground.solid_units(cell))?;
             Some((kind, f64::from(ground.moisture(cell)) / 255.0))
         });
         let size = self.tyre.size;
-        self.tyre.mud.turn((size.lugs, size.free), on, (spin, world.settings().step.value()));
+        let turns = (spin, world.settings().step.value());
+        self.tyre.mud.turn((size.lugs, size.free), on, turns);
+        if hard && self.tyre.state.touching {
+            self.tyre.mud.rub(turns);
+        }
     }
 
     /// Whether soil is left between `floor` and the bedrock under the patch `found` answered for: more than a 40 µm

@@ -13,7 +13,7 @@ use crate::film::{Lengths, key, open, press, wait};
 
 /// The keys, in the order they are pressed: the letters the fly camera leaves free, then the ones a lab may share with
 /// it, then the rest of the board.
-pub const KEYS: [&str; 33] = [
+pub const KEYS: [&str; 36] = [
     "KeyB",
     "KeyC",
     "KeyF",
@@ -47,6 +47,9 @@ pub const KEYS: [&str; 33] = [
     "KeyQ",
     "KeyE",
     "Backspace",
+    "Backslash",
+    "Semicolon",
+    "Quote",
 ];
 
 /// The clips' folders under a press's own.

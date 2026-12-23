@@ -85,10 +85,24 @@ pub(super) fn drawn(
 /// [`drawn`], leaning by `lean` rad toward `-z`.
 fn leaning(
     bar: f64,
-    (speed, turning, far): (f64, Option<f64>, bool),
+    how: (f64, Option<f64>, bool),
     lean: f64,
     steps: u32,
     terrain: &mut Terrain,
+) -> (f64, f64, GroundTyre, f64, u64) {
+    let step = |_: &GroundTyre, terrain: &mut Terrain, commits| {
+        let _ = terrain.step(commits, &Weather::default(), Settings::default().step);
+    };
+    stepped(bar, how, (lean, steps), terrain, step)
+}
+
+/// [`leaning`], the ground's step made by `each` from the tyre and its commits.
+pub(super) fn stepped(
+    bar: f64,
+    (speed, turning, far): (f64, Option<f64>, bool),
+    (lean, steps): (f64, u32),
+    terrain: &mut Terrain,
+    mut each: impl FnMut(&GroundTyre, &mut Terrain, Vec<Commit>),
 ) -> (f64, f64, GroundTyre, f64, u64) {
     let mut w = World::new(Settings::default());
     let size = Generated::from(&Designation::parse("LT265/75R16 123S").unwrap(), None).unwrap();
@@ -143,7 +157,7 @@ fn leaning(
             drag += tyre.compaction(&w).unwrap().value().abs();
             n += 1.0;
         }
-        let _ = terrain.step(commits, &Weather::default(), Seconds::new(w.settings().step.value()));
+        each(&tyre, terrain, commits);
     }
     let cells = (-8..=48).flat_map(|x| (-8..=16).map(move |z| CellPos::new(x, z)));
     let loose = cells.map(|c| terrain.world().loose_ticks(c).iter().map(|&n| u64::from(n)).sum::<u64>()).sum();

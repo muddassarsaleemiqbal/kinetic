@@ -35,5 +35,6 @@ pub use track_rows::{
     Chain, Drum, End, Gear, GroundTrack, Guides, Held, Link, LinkTrack, Mount, Roller, Run, Track, Wearing, pin_drag,
 };
 pub use tyre_rows::{
-    ASPHALT_MODULUS, ASPHALT_POISSON, Around, BrakeHeat, GroundTyre, Life, Plane, RimHeat, Road, RoadPoint, Soil, Tyre,
+    ASPHALT_MODULUS, ASPHALT_POISSON, Around, BrakeHeat, Clods, GroundTyre, Life, Plane, RimHeat, Road, RoadPoint,
+    Soil, Tyre,
 };
