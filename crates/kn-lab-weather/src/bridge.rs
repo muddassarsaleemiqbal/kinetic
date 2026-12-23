@@ -106,7 +106,7 @@ fn pieces(road: &Bridge) -> [(Piece, DVec3, Shape, Paint); 5] {
 }
 
 /// A vehicle's part's paint: the first of a gritted road's is the gritter's yellow.
-fn painted(seen: Seen, gritter: bool) -> Paint {
+pub(crate) fn painted(seen: Seen, gritter: bool) -> Paint {
     let rgb = match seen {
         Seen::Body if gritter => [236, 176, 20],
         Seen::Body => [196, 34, 24],

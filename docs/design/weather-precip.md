@@ -126,6 +126,10 @@ Meltwater drains into `kn-terrain` moisture (trapped above still-frozen subsoil 
 - **Snow on a slope lets go** (decisions §990, §991): `kn_weather_surface::Slab` weighs a storm's snow against the strength of the layer under it, which grows as it settles. What goes runs and
   lies as `kn_couple_terrain::Landslide::snow` has it.
 
+**Snow on what stands and drives in it** (decisions §1005 to §1007). Each flat sheet, a cab, a truck's box or a roof, carries its own snow (`kn_couple_weather::Laden`), which weighs on it and holds on by its underside
+(`kn_weather_surface::Blanket`): dry by friction, hardly at all on water that a warm sheet melted, and frozen on past any slope. So it slides forward when the brakes go on hard, backward off a warm cab that pulls away, and off
+a shed's roof all at once in a thaw.
+
 ### 2.4 Black ice, freezing rain (glaze) and salt/grit
 
 1. **Black ice:** Whenever liquid water film $h_w > 0.05\text{ mm}$ sits on a road, runway or bridge deck whose surface

@@ -28273,3 +28273,23 @@ across a long crank, no lights or cab load, and no charge warning lamp. The batt
 - **The spans rest on the pier's middle** (2.4 m of its 6), as box girders do. Resting on all of it, they held the pier upright while it sank.
 - **The flood's clock** goes a minute and a half a frame and waits while a bridge moves faster than 2 cm/s, read from where its bodies are: a resting body's own velocity holds what its contacts leave in it.
 - **Left:** traffic on it, drift wood against the pier, the road's own breaking over the pier.
+
+## 1005. Snow that lies on roofs and vehicles (`weather-precip.md` §2.3) (2026-12-23)
+
+- **`kn_weather_surface::Blanket`** is a `Snowpack` on a smooth sheet with what lies between the two. Dry, it holds by the friction measured on painted metal (it slides at 22°); on water the sheet's
+  warmth has melted, by 0.04, the least measured on roofing; frozen on, by 25 kPa, the least measured there, many times what it weighs.
+- **Heat** goes up into it as Yen's conductivity has it, and what is over melts its underside. 50 W/m² float 30 kg/m² in eleven minutes, by hand and in the test.
+- **An estimate:** a tenth of a millimetre of water floats it, three tenths stay under it. Rain that soaks through from above is not counted.
+
+## 1006. It weighs on them, slides and blows off (`weather-precip.md` §2.3) (2026-12-23)
+
+- **`kn_couple_weather::Laden`** carries the snow as its body's payload, and while it slides gives the body its friction alone. By hand: 60 kg on a car of 1.4 t pushed with 8.76 kN leave its roof after 0.867 s, and
+  the two of them hold all the momentum that was pushed in.
+- **It comes off whole** when its middle is over an edge, as a body of its own. Real slabs break; that is left out, and so is what stays behind on the sheet.
+- **At speed** loose dry snow goes by the wind's own saltation law, 3.4 kg a minute off a cab at 90 km/h. That law is for long flat ground, so a cab may well lose more.
+
+## 1007. Three pickups and a shed after a night's snow (`weather.md` §8.2, bench 3) (2026-12-23)
+
+- One stops gently and keeps its snow, one brakes hard and has it on the road before it, and one left with a warm cab leaves it behind as it pulls away. A shed's roof of 25°, steeper than dry snow lies, holds 1.2 t that froze on, and drops
+  it on the pickup under its eaves in the noon thaw. `U` snows again.
+- **Left:** the windscreen it covers (`Screen`), a roof that bends under it, people under the eaves.

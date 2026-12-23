@@ -114,6 +114,7 @@ pub(crate) fn bench(lab: &Lab) -> Vec<String> {
             out.extend(lab.plough.iter().map(crate::plough::words));
             out.extend(lab.avalanche.iter().map(crate::avalanche::words));
             out.extend(lab.bridges.iter().map(crate::bridge::words));
+            out.extend(lab.snowed.iter().map(crate::snowed::words));
             out
         }
         WeatherBench::Wind => {

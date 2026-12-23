@@ -80,7 +80,7 @@ pub enum Crossing {
 }
 
 /// The pickup's cab and the bin of salt on its bed, m.
-const CAB: DVec3 = DVec3::new(1.9, 0.75, 1.7);
+pub(super) const CAB: DVec3 = DVec3::new(1.9, 0.75, 1.7);
 const BIN: DVec3 = DVec3::new(1.4, 0.7, 1.4);
 
 /// What a part of a vehicle on the road is.
@@ -254,8 +254,8 @@ impl Bridge {
         for (n, rig) in self.rigs.iter().enumerate() {
             let Some(body) = self.world.pose(rig.body) else { continue };
             let on = |at: DVec3| Pose { position: body.transform_point(at), rotation: body.rotation };
-            out.push((Seen::Body, Shape::cuboid(PICKUP.body), body));
-            out.push((Seen::Cab, Shape::cuboid(CAB), on(DVec3::new(0.3, 0.5 * (PICKUP.body.y + CAB.y), 0.0))));
+            let [hull, cab] = shell(body);
+            out.extend([hull, cab]);
             if n == 0 && self.gritter.is_some() {
                 out.push((Seen::Hopper, Shape::cuboid(BIN), on(DVec3::new(-1.4, 0.5 * (PICKUP.body.y + BIN.y), 0.0))));
                 let [radius, thick, height] = DISC;
@@ -265,13 +265,7 @@ impl Bridge {
                 let turned = DQuat::from_rotation_y(self.disc) * DQuat::from_rotation_z(core::f64::consts::FRAC_PI_2);
                 out.push((Seen::Disc, shape, Pose::new(DVec3::new(at.x, height, at.z), turned)));
             }
-            let across = DQuat::from_rotation_y(core::f64::consts::FRAC_PI_2);
-            let wide = PICKUP.tyre().map_or(Meters::new(0.25), |t| t.width);
-            for wheel in &rig.wheels {
-                let shape = Shape::Cylinder { half_length: wide * 0.5, radius: Meters::new(wheel.radius) };
-                let pose = self.world.pose(wheel.body);
-                out.extend(pose.map(|p| (Seen::Wheel, shape, Pose { rotation: p.rotation * across, ..p })));
-            }
+            out.extend(wheels(&self.world, rig));
         }
         out
     }
@@ -345,9 +339,33 @@ impl Bridge {
     }
 }
 
+/// A pickup's body at `body` and its cab on it.
+fn shell(body: Pose) -> [(Seen, Shape, Pose); 2] {
+    let cab = body.transform_point(DVec3::new(0.3, 0.5 * (PICKUP.body.y + CAB.y), 0.0));
+    let cab = Pose { position: cab, ..body };
+    [(Seen::Body, Shape::cuboid(PICKUP.body), body), (Seen::Cab, Shape::cuboid(CAB), cab)]
+}
+
+/// Its four wheels.
+fn wheels(world: &World, rig: &Rolling) -> Vec<(Seen, Shape, Pose)> {
+    let across = DQuat::from_rotation_y(core::f64::consts::FRAC_PI_2);
+    let wide = PICKUP.tyre().map_or(Meters::new(0.25), |t| t.width);
+    let read = |wheel: &crate::traction::rolling::Wheel| {
+        let shape = Shape::Cylinder { half_length: wide * 0.5, radius: Meters::new(wheel.radius) };
+        world.pose(wheel.body).map(|p| (Seen::Wheel, shape, Pose { rotation: p.rotation * across, ..p }))
+    };
+    rig.wheels.iter().filter_map(read).collect()
+}
+
+/// All of a pickup that is seen.
+pub(super) fn parts(world: &World, rig: &Rolling) -> Vec<(Seen, Shape, Pose)> {
+    let body = world.pose(rig.body).map(shell);
+    body.into_iter().flatten().chain(wheels(world, rig)).collect()
+}
+
 /// What a vehicle's driver asks of it.
 #[derive(Clone, Copy, Debug)]
-enum Asked {
+pub(super) enum Asked {
     /// Its foot is off everything.
     Coast,
     /// To go at so much, m/s.
@@ -357,7 +375,7 @@ enum Asked {
 }
 
 /// The collision group of the vehicles and the deck: they stand on it by their tyres' rows, not on their rims.
-const GROUP: u32 = 1;
+pub(super) const GROUP: u32 = 1;
 
 /// A pickup going at `speed` on the road, its middle `along` it.
 fn vehicle(world: &mut World, along: f64, speed: f64) -> Option<Rolling> {
@@ -372,9 +390,14 @@ fn along(world: &World, rig: &Rolling) -> f64 {
 
 /// Steers a vehicle along the road's middle and turns or brakes its wheels as `asked`.
 fn drive(world: &mut World, rig: &mut Rolling, asked: Asked) {
+    drive_on(world, rig, asked, MIDDLE);
+}
+
+/// The same along another line, so far across, m.
+pub(super) fn drive_on(world: &mut World, rig: &mut Rolling, asked: Asked, across: f64) {
     let Some(pose) = world.pose(rig.body) else { return };
     let ahead = pose.transform_point(DVec3::X * PICKUP.axles[1]).x;
-    let (angle, _) = stanley(pose, PICKUP.axles, Aim { x: ahead, z: MIDDLE, heading: 0.0, turn: 0.0 }, SPREADS);
+    let (angle, _) = stanley(pose, PICKUP.axles, Aim { x: ahead, z: across, heading: 0.0, turn: 0.0 }, SPREADS);
     let _ = rig.steer(world, &PICKUP, angle);
     let (rate, damping) = match asked {
         Asked::Speed(v) => (v, MOTOR),

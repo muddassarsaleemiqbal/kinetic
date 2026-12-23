@@ -8,6 +8,7 @@
 //! - [`drift`]: the snow a wind carries along the ground.
 //! - [`lake`]: ice on a lake, as it comes, grows under its snow and thaws.
 //! - [`bearing`]: what a sheet of ice on water bears.
+//! - [`lying`]: snow on a roof or a bonnet, and when it slides off.
 //! - [`comfort`]: the wind chill, and how soon it freezes bare skin.
 
 pub mod bearing;
@@ -17,6 +18,7 @@ pub mod evaporation;
 pub mod film;
 pub mod ice;
 pub mod lake;
+pub mod lying;
 pub mod runoff;
 pub mod slab;
 pub mod snow;
@@ -25,6 +27,7 @@ pub use bearing::{Load, Sheet};
 pub use evaporation::{Drying, penman};
 pub use film::{Film, Road};
 pub use lake::LakeIce;
+pub use lying::Blanket;
 pub use runoff::{Basin, Reservoir};
 pub use slab::{Grains, Slab};
 pub use snow::Snowpack;
