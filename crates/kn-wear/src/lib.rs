@@ -31,6 +31,7 @@ pub mod edge;
 pub mod filter;
 pub mod hose;
 pub mod insulation;
+pub mod lip;
 pub mod lot;
 pub mod mount;
 pub mod oil;

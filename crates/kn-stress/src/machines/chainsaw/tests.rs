@@ -102,3 +102,49 @@ fn the_nose_on_the_upper_quarter_throws_the_bar_up_and_the_brake_is_what_catches
     assert!(caught.kick.0 < 0.8 * thrown.kick.0, "braked, the bar still came up {:.0} degrees", caught.kick.0);
     assert!(caught.kick.1 < 10.0, "braked, it is still coming up at {:.0} degrees a second", caught.kick.1);
 }
+
+#[test]
+fn a_crank_seal_that_has_gone_races_the_saw_at_idle_until_its_chain_creeps() {
+    let Some(mut saw) = Chainsaw::new() else { panic!("no saw") };
+    let sound = run(&mut saw, 2 * RATE);
+    assert!(sound.chain < 0.5, "a sound saw's chain runs at idle: {:.2} m/s", sound.chain);
+    let Some(mut saw) = Chainsaw::new() else { panic!("no saw") };
+    saw.age_seal();
+    let gone = run(&mut saw, 4 * RATE);
+    assert!(gone.seal.0, "the seal is not passing: {:?}", gone.seal);
+    assert!(
+        gone.engine.0 > sound.engine.0 + 600.0,
+        "it idles at {:.0} rev/min against {:.0}",
+        gone.engine.0,
+        sound.engine.0
+    );
+    assert!(gone.chain > 1.0, "its chain stands still at {:.2} m/s", gone.chain);
+}
+
+#[test]
+fn a_saw_worked_on_a_gone_seal_runs_lean_and_seizes_its_piston() {
+    let Some(mut saw) = Chainsaw::new() else { panic!("no saw") };
+    saw.throttle(1.0);
+    saw.cut(0.25, 150.0);
+    let sound = run(&mut saw, 120 * RATE);
+    assert!(!sound.seized && sound.piston < 280.0, "a sound saw ran at {:.0} °C", sound.piston);
+    let Some(mut saw) = Chainsaw::new() else { panic!("no saw") };
+    saw.age_seal();
+    saw.throttle(1.0);
+    saw.cut(2.0, 150.0);
+    let mut hottest: f64 = 0.0;
+    let mut gone = saw.reading();
+    for _ in 0..120 {
+        gone = run(&mut saw, RATE);
+        hottest = hottest.max(gone.piston);
+        if gone.seized {
+            break;
+        }
+    }
+    assert!(hottest > 290.0, "lean, it only reached {hottest:.0} °C");
+    assert!(gone.seized, "it has not seized: {gone:?}");
+    assert!(run(&mut saw, 2 * RATE).chain < 0.5, "its chain still runs after it seized");
+    saw.mend();
+    let mended = run(&mut saw, 10 * RATE);
+    assert!(!mended.seized, "a new seal and piston did not mend it");
+}

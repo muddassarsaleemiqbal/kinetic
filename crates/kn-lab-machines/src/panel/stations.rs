@@ -380,6 +380,13 @@ pub(super) fn saw_lines(saw: &Chainsaw) -> Vec<(String, Tone)> {
         ("idling, its chain still", Tone::Plain)
     };
     let (depth, across, bite) = r.cut;
+    let seal = if r.seized {
+        ("its piston has SEIZED".to_owned(), Tone::Bad)
+    } else if r.seal.0 {
+        (format!("its crank seal passes air, so it runs lean; the piston is at {:.0} °C", r.piston), Tone::Bad)
+    } else {
+        (format!("its crank seal holds, the piston at {:.0} °C", r.piston), Tone::Plain)
+    };
     vec![
         (format!("bench 3, a 50 cm³ chainsaw on a {:.0} mm log: {word}", 1e3 * across), tone),
         (format!("{:.0} rev/min, {:.2} N·m; its chain at {:.1} m/s", r.engine.0, r.engine.1, r.chain), Tone::Plain),
@@ -400,6 +407,7 @@ pub(super) fn saw_lines(saw: &Chainsaw) -> Vec<(String, Tone)> {
             format!("the bar is {:.0} degrees up, going {:.0} a second", r.kick.0, r.kick.1),
             if r.kick.0 > 20.0 { Tone::Bad } else { Tone::Plain },
         ),
+        seal,
     ]
 }
 

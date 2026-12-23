@@ -30164,3 +30164,15 @@ Each of the three pickups now has a windscreen that the night's snow falls on, a
 - **The one that brakes hard** sends its cab's snow forward over the bonnet, and that lands on its own glass: its driver has none of the road to see, with the pickup still rolling.
 - **The other two see out:** the first's snow stays on its cab, and the third's floats off behind on the water its heater melted.
 - **The panel** says how much of the road each driver can see, once it is under half.
+
+## 1095. The rotary lip seal, and the crank seal that kills a saw (`docs/catalogue/joints.md`, seal lips; `damage-wear-wear-faults.md` §2.5) (2026-12-23)
+
+**Context.** `kn_wear::Seal` is the sliding seal of a cylinder. Nothing stood for the turning one, the garter-sprung lip on every crankshaft, gearbox output and crankcase, although what it does when it goes is a whole class of faults.
+
+**Decision.** `kn_wear::lip::LipSeal` is that lip: its load is 150 N for every metre of the shaft's circumference, it rubs at `μ F r` (0.06 N·m and 19 W on a 50 mm shaft at 3,000 rev/min), and all of that heat goes under the lip, which runs some 30 °C over the oil. Rubber's own rule of thumb then ages it, twice as fast for every ten degrees over the 100 °C a nitrile lip is good to, so a lip in warm oil lasts some thousands of hours and one run at 140 °C a few dozen. The shaft wears its own groove under it, far faster in dirt, and once the groove is deeper than the follow-up the hardened lip has left, the seal passes whatever else is true.
+
+The saw is where it is seen (machines lab bench 3, keys N an old seal, X mend it). A passed crank seal lets air into the crankcase that the carburettor never metered, so at a shut throttle, where that air is most of the charge, the saw races: it idles at 4,800 instead of 2,900 rev/min, which is over its clutch's 3,800, and the chain creeps with nobody touching the throttle. That is the symptom every saw owner is taught to watch for. Worked lean, the piston goes to 300 °C and seizes, which is how such a saw dies.
+
+**Rejected.** A seal that is either good or gone: then nothing says when it will go, and the hours and the heat that decide it are exactly what the game is for.
+
+**Left.** The dust lip and what it keeps out, a seal fitted the wrong way round, a spring that has come off, and the gear case's own oil level once something passes.

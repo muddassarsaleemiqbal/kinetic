@@ -767,6 +767,8 @@ fn act_saw(act: Act, saw: &mut Chainsaw) {
         Act::LosePhase => saw.pinch(),
         Act::Weaken => saw.kickback(),
         Act::Unplug => saw.brake(!saw.reading().braked),
+        Act::Nail => saw.age_seal(),
+        Act::Reset => saw.mend(),
         _ => {}
     }
 }

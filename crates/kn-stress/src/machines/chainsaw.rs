@@ -20,7 +20,8 @@ use core::f64::consts::PI;
 
 use kn_drivetrain::clutch::{Centrifugal, CentrifugalSpec, Clutch, ClutchSpec, Stribeck};
 use kn_drivetrain::{Handle, Shaft};
-use kn_units::{Kelvin, KilogramMetersSquared, Meters, Newtons};
+use kn_units::{Kelvin, KilogramMetersSquared, Meters, Newtons, RadiansPerSecond, Seconds};
+use kn_wear::lip::{LipSeal, LipSpec};
 
 use super::stand::Stand;
 
@@ -72,6 +73,12 @@ pub struct SawReading {
     pub clutch: (bool, f64, f64),
     /// Whether the chain brake is on.
     pub braked: bool,
+    /// Whether its crank seal passes air, and how far its lip has hardened.
+    pub seal: (bool, f64),
+    /// How hot the piston runs, °C, and whether it has seized.
+    pub piston: f64,
+    /// See above.
+    pub seized: bool,
     /// How deep the bar has cut, m, of the log's own width, and the bite each cutter is taking, mm.
     pub cut: (f64, f64, f64),
     /// How fast the bar is going into the wood, mm/s.
@@ -114,6 +121,10 @@ pub struct Chainsaw {
     lean: f64,
     throttle: f64,
     braked: bool,
+    /// Its crank seal, and the piston's temperature, °C.
+    seal: LipSeal,
+    piston: f64,
+    seized: bool,
     /// The bar's angle up about the forward grip, rad, and its rate.
     kick: (f64, f64),
     /// How far the chain has gone by, m.
@@ -131,11 +142,20 @@ const CURVE: [(f64, f64); 7] =
 /// rev/min (an estimate of the class: a small two-stroke drags some 0.3 N·m hot).
 const DRAGS: (f64, f64) = (0.28, 0.022);
 
-/// The torque the engine makes at `rpm` with its throttle `open`, N·m: its curve less what it drags.
-fn makes(rpm: f64, open: f64) -> f64 {
+/// How much air a crank seal that has gone passes, as a share of what the throttle lets through at full open.
+const LEAKS: f64 = 0.10;
+/// The piston's temperature on a right mixture at full load, °C, where a lean one takes it, and where it seizes.
+const PISTON: (f64, f64, f64) = (210.0, 330.0, 300.0);
+/// How long the piston takes to follow a change of mixture, s.
+const SOAKS: f64 = 25.0;
+
+/// The torque the engine makes at `rpm` with its throttle `open` and `leak` of air past its crank seal, N·m: its
+/// curve less what it drags. Air that comes in past the seal is air the throttle did not meter, so it tells most
+/// at a shut throttle, where it is most of the charge: that is why a saw with a gone seal races at idle.
+fn makes(rpm: f64, open: f64, leak: f64) -> f64 {
     let full = between(rpm.max(0.0));
     let drag = DRAGS.0 + DRAGS.1 * rpm.max(0.0) / 1_000.0;
-    open.clamp(0.0, 1.0) * (full + drag) - drag
+    (open.clamp(0.0, 1.0) + leak.max(0.0)).min(1.0) * (full + drag) - drag
 }
 
 /// The full-throttle curve read at `rpm`, N·m.
@@ -182,6 +202,9 @@ impl Chainsaw {
             drum,
             clutch,
             brake,
+            seal: LipSeal::new(LipSpec::CRANKCASE_15),
+            piston: 20.0,
+            seized: false,
             work: Work::Idle,
             log: (0.25, 0.0),
             lean: 0.0,
@@ -231,6 +254,18 @@ impl Chainsaw {
         self.throttle = 1.0;
     }
 
+    /// Ages its crank seal, as years of heat and hours would: hardened, its lip lets air into the crankcase.
+    pub fn age_seal(&mut self) {
+        self.seal.harden(0.95);
+    }
+
+    /// Fits a new crank seal and a new piston.
+    pub fn mend(&mut self) {
+        self.seal = LipSeal::new(LipSpec::CRANKCASE_15);
+        self.piston = 20.0;
+        self.seized = false;
+    }
+
     /// Puts the chain brake on, or takes it off.
     pub fn brake(&mut self, on: bool) {
         self.braked = on;
@@ -242,10 +277,10 @@ impl Chainsaw {
         self.stand.line.get(self.clutch)
     }
 
-    /// The torque its engine makes at `rpm` with its throttle `open`, N·m.
+    /// The torque its engine makes at `rpm` with its throttle `open` and no air past its seal, N·m.
     #[must_use]
     pub fn engine(rpm: f64, open: f64) -> f64 {
-        makes(rpm, open)
+        makes(rpm, open, 0.0)
     }
 }
 
@@ -281,11 +316,17 @@ impl Chainsaw {
     pub fn step(&mut self) {
         let omega = self.stand.motion(self.crank).1;
         let rpm = omega * 30.0 / PI;
-        let torque = makes(rpm, self.throttle);
+        // The crank seal: what it costs to turn, and the air it lets in once its lip has gone.
+        let oil = Kelvin::from_celsius(self.piston.min(120.0)).unwrap_or(Kelvin::STANDARD_AMBIENT);
+        let seal = self.seal.turn(RadiansPerSecond::new(omega), oil, Seconds::new(DT)).value();
+        let leak = if self.seal.reading().passing { LEAKS } else { 0.0 };
+        let torque = (makes(rpm, self.throttle, leak) - seal).max(-2.0);
         // The curve's own fall with speed is what holds the engine steady, so it goes to the solver as a damping.
-        let slope = (makes(rpm + 50.0, self.throttle) - torque) / (50.0 * PI / 30.0);
+        let slope = (makes(rpm + 50.0, self.throttle, leak) - seal - torque) / (50.0 * PI / 30.0);
         let damping = (-slope).max(0.0);
-        self.stand.line.apply(self.crank, torque + damping * omega, damping);
+        let drive = if self.seized { 0.0 } else { torque + damping * omega };
+        self.stand.line.apply(self.crank, drive, if self.seized { 40.0 } else { damping });
+        self.heat(rpm, leak);
         let v = self.chain();
         let (bite, pull) = self.bites(v);
         let held = if self.work == Work::Pinched { PINCH } else { 0.0 };
@@ -302,6 +343,17 @@ impl Chainsaw {
         self.rolled += v * DT;
         self.time += DT;
         self.observe(torque, bite, pull);
+    }
+
+    /// The piston's own heat: a right mixture carries it, a lean one does not, and a lean one at load seizes it.
+    fn heat(&mut self, rpm: f64, leak: f64) {
+        let working = (rpm / 9_000.0).clamp(0.0, 1.2) * self.throttle;
+        let (right, lean, seizes) = PISTON;
+        let wants = 20.0 + (right + (lean - right) * (leak / LEAKS).min(1.0) - 20.0) * working;
+        self.piston += (wants - self.piston) * DT / SOAKS;
+        if self.piston > seizes {
+            self.seized = true;
+        }
     }
 
     /// Takes the cut deeper, and throws the bar up where the nose has touched.
@@ -345,6 +397,9 @@ impl Chainsaw {
             clutch: clutch
                 .map_or((false, 0.0, 0.0), |c| (c.slipping(), c.holds().value(), c.temperature().to_celsius())),
             braked: self.braked,
+            seal: (self.seal.reading().passing, self.seal.reading().hardened),
+            piston: self.piston,
+            seized: self.seized,
             cut: (self.log.1, self.log.0, 1e3 * bite),
             feed: 1e3 * bite * v * CUTTERS,
             lean: self.lean,
