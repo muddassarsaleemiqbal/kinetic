@@ -3686,8 +3686,10 @@ name = "kn-couple-dust"
 version = "0.1.0"
 dependencies = [
  "kn-atmo",
+ "kn-corrosion",
  "kn-dust",
  "kn-math",
+ "kn-physics",
  "kn-terrain-soil",
  "kn-terrain-world",
  "kn-units",

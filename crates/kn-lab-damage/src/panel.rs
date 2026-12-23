@@ -912,7 +912,14 @@ pub(crate) fn refresh(
             *v = if *v == Visibility::Hidden { Visibility::Inherited } else { Visibility::Hidden };
         }
     }
-    let out = lines(&lab);
+    let mut out = lines(&lab);
+    // Under what the bench says, or on its last line where it fills the panel.
+    let lens = format!("\n{}", lab.lens.called());
+    if out.len() < LINES {
+        out.push((lens, PLAIN));
+    } else if let Some((last, _)) = out.last_mut() {
+        last.push_str(&lens);
+    }
     for (line, mut span, mut colour) in &mut spans {
         let (text, c) = out.get(line.0).cloned().unwrap_or_default();
         span.0 = kn_shell::text::ascii(&text);

@@ -296,6 +296,8 @@ Every hand tool is a real physical item carried in the hands and mated to typed 
 | **`shovel` / `pick`** (to be added to `docs/catalogue/tools.md`, outside this design's scope) | Two-hand grasp rows on a real body of about 2–2.5 kg with the blade its parameters give (width 0.15–0.30 m, `docs/catalogue/tools.md` `shovel`); the boot on the blade's tread pushes it in with up to body weight through ordinary contact; the `pick` for hard ground. | The blade cuts through the terrain's own cutting law (McKyes with the swept-volume cut and bank units, `terrain.md`), one swept cut at 60 Hz, about 1–3 µs; the scoop carries the soil parcel the cut actually took, its mass the cut's, never a fixed figure (`terrain.md` §4.2 E), shifting the CoM; a throw releases it ballistically with mass conserved exactly. Effort comes from the joints' power: shovelling is about 6–7 METs, 500–600 W (Ainsworth compendium, from memory: verify), sustainable at the critical power (`person-physiology-camera.md` §1.1). |
 | **`jack` / `tyre_tools` / `extinguisher`** | Positions `jack` saddle under `lifting_point` and pumps handle; braces wheel brace on `M-HUB` lugs; pulls pin, aims nozzle and squeezes `extinguisher` lever (feeling real CO₂/powder discharge recoil thrust!). | Real multibody jack load path (sinks in soft mud via `kn-terrain`!), real lug-nut torque/air mass into `kn-tyre`, real suppressant jet into `kn-fire`! |
 
+Built so far: the jack, the torque wrench, the fuel nozzle, the powder extinguisher and the jump leads, on the person lab's bench 8 (`docs/decisions.md` §1215, §1216).
+
 ---
 
 ## 4. Data Layout and Solver Cadence

@@ -12,6 +12,9 @@
 //! - **the bank behind**, as the shaft is pulled down: the back's upper half bears on it like a footing. It is the lever's
 //!   fulcrum, and where the ground is too soft it gives.
 //!
+//! Sideways and against a turn it is held by the same: its faces' skin drags whichever way they slide, and turned about its shaft it leans with one half on the bank ahead and the other on the
+//! bank behind. So a shovel pushed in stands there with nobody's hand on it.
+//!
 //! What the edge sweeps comes out of the bank as a bucket's cut does and rides on the blade: a shovelful is what the cut
 //! took. More than a heaped blade holds falls off once the blade is out.
 
@@ -71,6 +74,9 @@ pub struct Shovel {
     blade: ShovelBlade,
     /// The edge's, the skin's, the front's and the back's rows.
     rows: [ExternalRowId; 4],
+    /// What holds it sideways, against a turn about its shaft and against one over its side.
+    #[serde(default)]
+    stands: Option<[ExternalRowId; 3]>,
     hold: Hold,
 }
 
@@ -96,7 +102,9 @@ impl Shovel {
         let none = ExternalKind::Resist { cap: 0.0, rate: 0.0 };
         let rows =
             [row(none)?, row(ExternalKind::Bounded { cap: 0.0, slope: 0.0, rate: 0.0 })?, row(none)?, row(none)?];
-        Ok(Self { scoop: Scoop::new(id, load, ends), blade, rows, hold: Hold::default() })
+        let loose = ExternalKind::Bounded { cap: 0.0, slope: 0.0, rate: 0.0 };
+        let stands = Some([row(loose)?, row(loose)?, row(loose)?]);
+        Ok(Self { scoop: Scoop::new(id, load, ends), blade, rows, stands, hold: Hold::default() })
     }
 
     /// Its number in the terrain's commits.
@@ -150,7 +158,31 @@ impl Shovel {
             }
             ok &= world.set_external_row(row, kind);
         }
-        ok
+        ok && self.stand(world, lie.as_ref())
+    }
+
+    /// Sets what holds it sideways and against turning.
+    fn stand(&self, world: &mut World, lie: Option<&Lie>) -> bool {
+        let Some([aside, about, over]) = self.stands else { return true };
+        let (body, wide) = (self.scoop.load.body(), self.width().value());
+        let mut set = |row, (force, moment, point), cap| {
+            let sides = [RowSide::Body { body, force, point, moment }];
+            let held = ExternalKind::Bounded { cap, slope: 0.0, rate: 0.0 };
+            (cap == 0.0 || world.set_external_row_sides(row, &sides)) && world.set_external_row(row, held)
+        };
+        let Some(l) = lie else {
+            let none = (DVec3::ZERO, DVec3::Y, DVec3::ZERO);
+            return [aside, about, over].into_iter().all(|row| set(row, none, 0.0));
+        };
+        let at = l.lip + l.up * (0.5 * l.buried);
+        let Hold { skin, front, back, .. } = l.hold;
+        // The skin's drag on a rectangle turned in its own plane is that of a quarter of its diagonal, within a tenth.
+        let spins = 0.25 * skin * libm::hypot(wide, l.buried);
+        // Each half of the face at half its strength, a half of the width apart; and its edges.
+        let turns = 0.25 * wide * front.min(back) + 0.25 * wide * skin;
+        set(aside, (l.up.cross(l.out), DVec3::ZERO, at), skin)
+            && set(about, (DVec3::ZERO, l.up, at), turns)
+            && set(over, (DVec3::ZERO, l.out, at), spins)
     }
 
     /// Where it lies in the ground and what holds it; `None` for a lip out of the bank.

@@ -6,6 +6,7 @@ use kn_physics::World;
 use super::heated::Heated;
 use super::{Party, Site};
 use crate::person::live::{Live, Saved};
+use crate::person::tools::Tools;
 use crate::person::{Gale, PersonKind};
 use crate::save::part::{read, write};
 use crate::save::{RoundTrip, Whole, go_on};
@@ -20,6 +21,7 @@ impl Party {
         let tasks = (&self.walkers, &self.decks, &self.riders, &self.cabs, &self.drivers, &self.climbers);
         let heated = self.heated.as_ref().map(Heated::save).transpose()?;
         let live = (self.live.as_ref().map(Live::save).transpose()?, &self.doorman);
+        let tools = self.tools.as_ref().map(Tools::save).transpose()?;
         let kept = (
             &self.climate,
             (&self.push, self.unbuckles),
@@ -29,7 +31,7 @@ impl Party {
             self.changed,
             self.steps,
         );
-        write(&(&self.people, tasks, kept, heated, live, (self.gale, self.storm)), "the people")
+        write(&(&self.people, tasks, kept, heated, live, (self.gale, self.storm, tools)), "the people")
     }
 
     /// Reads [`Party::save`]'s bytes back, over any party: nothing of this one is left.
@@ -38,10 +40,11 @@ impl Party {
     ///
     /// Bytes that are not a party's save.
     pub fn load(&mut self, bytes: &[u8]) -> Result<(), String> {
-        type Parts = (Option<Vec<u8>>, Option<Saved>, (Gale, bool));
-        let (people, tasks, kept, heated, (live, doorman), winds) = read(bytes, "the people")?;
-        let (heated, live, winds): Parts = (heated, live, winds);
-        (self.gale, self.storm) = winds;
+        type Parts = (Option<Vec<u8>>, Option<Saved>, (Gale, bool, Option<Vec<u8>>));
+        let (people, tasks, kept, heated, (live, doorman), rest) = read(bytes, "the people")?;
+        let (heated, live, (gale, storm, tools)): Parts = (heated, live, rest);
+        (self.gale, self.storm) = (gale, storm);
+        self.tools = tools.as_deref().map(Tools::load).transpose()?;
         self.live = live.as_ref().map(Live::load).transpose()?;
         self.doorman = doorman;
         self.heated = heated.as_deref().map(Heated::load).transpose()?;

@@ -1,9 +1,9 @@
 //! The damage lab's plugin: its scene, camera, light and panel, and the order its systems run in.
 
 use bevy::prelude::*;
-use kn_shell::{LabPlugin, Roll, camera};
+use kn_shell::{LabPlugin, Roll, camera, tip};
 
-use crate::{look, meadow, panel, sim, works};
+use crate::{lens, look, meadow, panel, sim, works};
 
 /// The damage lab.
 pub struct DamageLabPlugin;
@@ -16,7 +16,7 @@ impl Plugin for DamageLabPlugin {
             .init_resource::<Roll<works::Piece>>()
             .init_resource::<look::Skins>()
             .init_resource::<look::Floor>()
-            .add_systems(Startup, (camera::spawn, panel::spawn, kn_shell::daylight::day))
+            .add_systems(Startup, (camera::spawn, panel::spawn, tip::spawn, kn_shell::daylight::day))
             .add_systems(FixedUpdate, (sim::step, look::show, works::show, meadow::smoke).chain())
             .add_systems(
                 Update,
@@ -26,6 +26,7 @@ impl Plugin for DamageLabPlugin {
                     sim::rebuild,
                     (look::frame, look::show, works::show).chain().run_if(sim::fresh),
                     panel::refresh,
+                    lens::point,
                 )
                     .chain(),
             );

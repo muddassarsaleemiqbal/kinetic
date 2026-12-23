@@ -31722,6 +31722,58 @@ stiffness, a rail and a cross member agree on where they meet. A boom that is on
 
 **Left:** what only rests on a boom by contact counts with its weight, spread along it. No game machine is drawn so yet: Phase 2's drawing takes it from here. A hook hung on a sagging boom is drawn lower but its rope is not made longer.
 
+## 1213. A machine at work gets dusty and muddy (`kn_couple_dust::Dirt`; damage-wear.md §3.4; rendering-materials-geometry.md §1.1; terrain lab benches 2 and 16) (2026-12-23)
+
+**Decision.** A machine says which flat panels it has, and each keeps its own `Grime` (salt and soot had one already). Dust comes down out of the air over the ground, as dense as the site's own cloud is there and as fast as its grains fall, on what looks up. An upright side gets none: grains of 20 µm go round it with the air. Rain washes both. The clay a tyre throws out of its grooves is followed along the tread from
+all round it, and what a panel is in the way of stays there.
+
+**Left out:** the mud's weight on a panel, a film's worth, neither carried by the machine nor taken from the ground; dust that a car's own wake lays on its tail, for which no measured rate was found; what spins off a track, which has no such grooves here.
+
+**Checked.** A plate in a gram of dust a cubic metre for 100 s has its 1.15 g/m²; a flap behind a wheel gets the share of the tread that is seen from between its edges, by hand; a nearer panel shields a farther one. On bench 16 a tractor leaves a wet field with 230 kg of clay in its four tyres and throws it all off within some seconds on the road, 74 kg of it onto its own mudguards. A pickup stops from 50 km/h in 12.0 m on the clean road, in 19.7 m on what it threw there, and in 33.3 m on that with worn tyres.
+
+## 1214. The damage lab's lenses, and what the pointer reads (`kn-lab-damage`'s `lens.rs`; damage-wear.md §8.2) (2026-12-23)
+
+**Decision.** `X` paints every body on any bench by the most of its strength in use at a member that joins it, by the life its weld toes or its bearing have used, or by whether it has a fault, from blue to red; grey is one that the lens has nothing to say of. All of it is read off what the solver and the rigs keep, so that a colour cannot differ from what breaks. The pointer reads the same of one body in figures: that is the
+bench's meter, on every bench. The design's `V` for it is taken by four benches' own keys.
+
+**Left:** the multimeter and the gauge kit that a person carries to a terminal or a test port come with tools in hands, in Phase 2; the workshop's stands show their instruments on the panel.
+
+## 1215. Working a handle, and a trunk that bends to its work (`kn_couple_person::{Haul, AtWork}`, `kn_couple_machines::{Jack, Spanner}`; person-motion-interaction.md §3.4; person lab bench 8) (2026-12-23)
+
+**Context.** A person could reach for a thing and hold it, not work it. The design has tools used at their real ports, with the torque and the push that the job needs.
+
+**Decision: the tool resists, the hands push.** A jack's lever and a wrench are bodies on hinges. What holds them is one row, up to a torque one way and free the other: the pump's piston on oil that its valves pass one way, or a ratchet's pawl on a nut that turns with the torque that the nut has at its angle. What the row lets through is what the pump delivers under the ram or the nut is turned, so that the work a hand
+does is the work the load gains. The hands grasp the lever and push it with as much as keeps it at the pace asked for, up to what the person will give; a stiffer one goes slower, and one too stiff stands.
+
+**The body leans over its work.** A push of 200 N at arm's length ahead would lift the heels. The standing law's point of balance is moved by the push's moment over the weight, as it is at a tailgate (`brace`, whose bounds it keeps), and goes back when the hands let go.
+
+**The trunk bends once.** A reach adds the lean it lacks to the trunk as it stands. Held there, what it lacks shrinks as it leans, and the trunk hangs half way and trembles. For work the bend is found from upright, for both hands together, and the arms are solved from where the trunk is.
+
+**Checked.** One person pumps a trailer's end up 60 mm in ten strokes with a 2 t jack: 87 bar under the ram, its load over its area, and the release valve lets it down. Another tightens an M12 nut until a torque wrench set to 80 N·m clicks, the bolt pulling with 36 kN. Both stand all through.
+
+**Left:** the two-handed push grows in a second (an estimate); nobody kneels to a low jack.
+
+## 1216. A tool in the hand, carried, used and put back (`kn_couple_person::InHand`, `kn_stress`'s `person/tools`; person-motion-interaction.md §3.4; person lab bench 8) (2026-12-23)
+
+**Decision.** A tool is a body. A hand that has come to its grip takes it by a joint where the palm truly is, so that nothing jumps; it is lifted out of what keeps it, carried from place to place at a hand's pace, bears on the arm with its weight and whatever it does, and is put back and let go. What it does is the law that was there already, at the tool's end:
+
+- **a fuel nozzle** (`kn_hydraulic`'s, 40 L/min) shuts itself off by the level in the tank;
+- **a powder extinguisher** (`kn_fire`'s) empties by its gauge, pushes the hose back with the powder's momentum, and puts out as much of a burning pan as its powder falls on; until it has been all over it, what still burns lights the rest again;
+- **four jump-lead clamps** are contacts in the circuit of two batteries and a starter, clipped on in the order that keeps the last one's spark away from the flat battery.
+
+**Checked.** The nozzle stops within half a litre of full and spills nothing. A square metre of burning fuel is out in 3.5 s with 0.7 kg of powder, the hose pushing back with 11 N, and 4 kW/m² of heat on the one who fights it. The leads give 324 A, and the starter 9.6 V where the flat battery alone gives 7.7. All goes on from a save bit for bit.
+
+**Left:** the hoses and leads are drawn, and weigh on the hand by an estimate; they are no ropes in the world. How far the flames are knocked down between a sprayed part and the rest is a time (1.25 s, one sweep), not solved.
+
+## 1217. How a trunk goes down to work and comes up again, and a shovel that stands (`kn_couple_person`'s `stoop.rs`, `kn_couple_terrain::Shovel`; person-motion-interaction.md §3.4) (2026-12-23)
+
+**Decision: the back first, then the hips.** Work below what a bent back reaches bends the hips as well, up to 0.8 rad more, as fast as 0.8 rad/s down and half that up. The trunk's swing up carries the hips forward over the toes: at 0.8 rad/s a worker at a jack's lever stumbled a step ahead at the seventh stroke, at 0.4 the centre of mass stays within 72 mm of the ankles through all ten. A hand turns on a round handle where
+the wrist will not go further, and an arm that the work is out of reach of goes as far as it is long, not back to rest. All five figures are estimates.
+
+**Decision: a shovel pushed into the ground stands there.** The soil against its two faces and its edges holds it sideways and against turning, by the same strength that it takes to push it in as deep; before this it fell over the moment that nobody held it.
+
+**Left:** a person who digs with it. One stroke goes well; at the second the shaft comes back too steep and they tip over it. It takes knees that bend with the trunk, or a lower hand that slides on the shaft.
+
 ## 1108. The inertia lent to light links takes no energy from nothing (`kn-articulation` `stiff.rs`, `momentum.rs`; issue #43) (2026-12-23)
 
 **Context.** Seed 2000284, found by 400 fresh worlds: a closed chain of 33 links from 3 mg to 100 kg, fallen with 26 kJ, whips a 7 g link round at 2,000 rad/s and gains about 1 kJ in every substep until one link goes at 768 m/s. Substeps four and thirty times finer slow it down and do not stop it.

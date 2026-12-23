@@ -22,6 +22,7 @@ mod shear;
 mod shored;
 mod shovel;
 mod slopes;
+mod spade;
 mod stony;
 mod stumps;
 mod tester;

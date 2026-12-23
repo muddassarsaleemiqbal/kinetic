@@ -241,6 +241,13 @@ impl WornYard {
         self.years += 1;
     }
 
+    /// The bodies each gauge is on, the sound one first: what each ram bears, the flywheels, and what each bar bears.
+    #[must_use]
+    pub const fn on(&self) -> [[BodyId; 2]; 3] {
+        let ([a, b], [c, d], [e, f]) = (&self.rams, &self.wheels, &self.bars);
+        [[a.load, b.load], [c.body, d.body], [e.load, f.load]]
+    }
+
     /// What the gauges read.
     #[must_use]
     pub fn reading(&self) -> Worn {

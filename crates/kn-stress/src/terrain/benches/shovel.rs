@@ -8,17 +8,16 @@
 //! bank behind the blade is always whole; four strips side by side make the trench a shovel's four widths wide, and then the next cut
 //! goes down from its floor.
 
-use kn_couple_terrain::{Shovel, ShovelBlade};
+use kn_couple_terrain::Shovel;
 use kn_math::{DQuat, DVec3, det};
-use kn_physics::{
-    Assembly, BodyDesc, BodyId, ExternalKind, ExternalRowId, Material, Part, Pose, RowSide, Settings, Shape, World,
-};
+use kn_physics::{BodyId, ExternalKind, ExternalRowId, Pose, RowSide, Settings, World};
 use kn_terrain::{Commit, Terrain, Weather};
 use kn_terrain_soil::{Ledger, SoilKind};
 use kn_terrain_world::{CellPos, MacroMap, Strata, UNIT, World as Ground};
-use kn_units::{KilogramsPerCubicMeter, Meters};
+use kn_units::Meters;
 
 use super::super::{Machine, Site};
+use super::spade::{BLADE, ORIGIN, WIDE, made};
 use crate::Hasher;
 use crate::save::part;
 
@@ -26,19 +25,9 @@ use crate::save::part;
 const PER_METER: i64 = 25_000;
 /// The shovel's number in the terrain's commits.
 const ID: u32 = 950;
-/// The blade: 0.2 m wide and 0.28 m long, of 3 mm steel ground to 2 mm at its edge; the shaft, ash, 34 mm thick, to the
-/// grip 1.25 m from the edge (`docs/catalogue/tools.md`, `shovel`).
-const BLADE: ShovelBlade = ShovelBlade { length: Meters::new(0.28), dish: Meters::new(0.03), edge: Meters::new(0.002) };
-const WIDE: f64 = 0.2;
-/// How thick its body has it, m, and the density that makes it weigh what 3 mm of steel does: the solver's shapes are no thinner.
-const PLATE: f64 = 0.006;
-const LIGHT: KilogramsPerCubicMeter = KilogramsPerCubicMeter::new(7_850.0 * 0.003 / PLATE);
-const SHAFT: f64 = 0.034;
+/// The grip, m from the edge.
 const GRIP: f64 = 1.25;
-/// Ash, dry (*Wood Handbook*, Forest Products Laboratory, 2010, table 5-3: 0.60).
-const ASH: KilogramsPerCubicMeter = KilogramsPerCubicMeter::new(600.0);
-/// The body's origin, and where the lower hand holds, m from the edge.
-const ORIGIN: f64 = 0.5;
+/// Where the lower hand holds, m from the edge.
 const LOWER: f64 = 0.7;
 /// The most a hand pulls with, along each of the world's axes, N, what the two turn the shaft with, N m, and what a boot
 /// puts on the tread, N: a person of 75 kg with most of their weight on it.
@@ -127,25 +116,7 @@ fn digger(world: &mut World) -> Option<Digger> {
     let from = Aim { lip: DVec3::new(FAR - 0.5, 0.5, SIDE), rake: CARRIED };
     let turn = DQuat::from_rotation_arc(-DVec3::X, from.up());
     let pose = Pose::new(from.at(ORIGIN), turn);
-    let ash = Material { density: ASH, ..Material::STEEL };
-    let steel = Material { density: LIGHT, ..Material::STEEL };
-    let length = GRIP - 0.5 * BLADE.length.value();
-    // Its own axes: +x to the edge, +y out of the face.
-    let plate = Part::new(
-        Shape::cuboid(DVec3::new(BLADE.length.value(), PLATE, WIDE)),
-        DVec3::X * (ORIGIN - 0.5 * BLADE.length.value()),
-    );
-    let shaft =
-        Part::new(Shape::cuboid(DVec3::new(length, SHAFT, SHAFT)), DVec3::new(ORIGIN - GRIP + 0.5 * length, 0.02, 0.0));
-    let grip = Part::new(Shape::cuboid(DVec3::new(SHAFT, SHAFT, 0.12)), DVec3::new(ORIGIN - GRIP, 0.02, 0.0));
-    let made = Assembly::of(&[(plate, steel), (shaft, ash), (grip, ash)])?;
-    let like = Shape::cuboid(DVec3::new(GRIP, SHAFT, WIDE));
-    let body = world.add_body(&BodyDesc::dynamic(like, ash, pose)).ok()?;
-    if !world.reshape(body, &made) {
-        return None;
-    }
-    let ends = [-0.5, 0.5].map(|z| DVec3::new(ORIGIN, 0.0, z * WIDE));
-    let shovel = Shovel::new(world, (body, ID), ends, BLADE).ok()?;
+    let (body, shovel) = made(world, GRIP, ID, pose)?;
     let mut row = |force: DVec3, moment: DVec3| {
         let side = RowSide::Body { body, force, point: pose.position, moment };
         world.add_external_row(&[side], ExternalKind::Bounded { cap: 0.0, slope: 0.0, rate: 0.0 }).ok()

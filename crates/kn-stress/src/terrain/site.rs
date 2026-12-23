@@ -3,12 +3,12 @@
 
 use std::time::Instant;
 
-use kn_couple_dust::Wheel;
+use kn_couple_dust::{Dirt, Wheel};
 use kn_couple_machines::IntakeAir;
 use kn_couple_terrain::{Boulders, Bucket, Drainage, DrainageSaved, Rooted};
 use kn_dust::Cloud;
 use kn_math::DVec3;
-use kn_physics::World;
+use kn_physics::{BodyId, World};
 use kn_terrain::Streamed;
 use kn_terrain::{Commit, Terrain, Weather};
 use kn_terrain_soil::{Ledger, SoilKind, TICK};
@@ -101,6 +101,10 @@ pub trait Machine: Send + Sync {
     /// Its wheels or tracks rolling on the ground now, whose dust the site raises where it is dry; none unless said.
     fn rolling(&self, _world: &World) -> Vec<Wheel> {
         Vec::new()
+    }
+    /// Its outside and the body it is on, for the site's dust to settle on and its rain to wash; none unless said.
+    fn outside(&mut self) -> Option<(BodyId, &mut Dirt)> {
+        None
     }
     /// Where it is on the ground (east, south), for a site that streams its ground (`terrain.md` §2.5); `None` for a
     /// machine that never leaves its site.
@@ -494,7 +498,7 @@ impl Works {
             let _ = b.sag(world);
         }
         if let Some(d) = &mut self.dusty {
-            d.step(&self.terrain, &self.machines, world, (self.weather.rain, dt));
+            d.step(&self.terrain, &mut self.machines, world, (self.weather.rain, dt));
         }
         ground
     }

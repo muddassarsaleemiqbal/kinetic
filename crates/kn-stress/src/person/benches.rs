@@ -1,4 +1,4 @@
-//! The person lab's benches 1–5 and 7 (`person.md` §8.2), each a [`Site`] built here so the lab (`--lab person`) and the
+//! The person lab's benches 1–5, 7 and 8 (`person.md` §8.2), each a [`Site`] built here so the lab (`--lab person`) and the
 //! forge build and step the very same thing. Bench 6 is the monster scenes P1–P5 themselves.
 
 use kn_math::DVec3;
@@ -13,6 +13,7 @@ use super::doorman::Doorman;
 use super::driver::Driver;
 use super::lane::{Lane, LaneKind};
 use super::live::Live;
+use super::tools::Tools;
 use super::{Site, SiteError, Walker};
 
 /// A bench of the person lab.
@@ -36,11 +37,14 @@ pub enum PersonBench {
     /// Bench 7: a hand on something live: three workers take hold of machines whose insulation has failed to the casing, one with its earth wire whole, one with
     /// only a residual-current device, one with neither.
     Shock,
+    /// Bench 8: tools in the hands: a jack pumped up under a trailer and a nut tightened to its torque.
+    Tools,
 }
 
 impl PersonBench {
     /// Every bench, in order.
-    pub const ALL: [Self; 6] = [Self::Balance, Self::Platforms, Self::Cab, Self::Climb, Self::Comfort, Self::Shock];
+    pub const ALL: [Self; 7] =
+        [Self::Balance, Self::Platforms, Self::Cab, Self::Climb, Self::Comfort, Self::Shock, Self::Tools];
 
     /// Its number in the lab, and its key; 6 is the monster scenes'.
     #[must_use]
@@ -52,6 +56,7 @@ impl PersonBench {
             Self::Climb => 4,
             Self::Comfort => 5,
             Self::Shock => 7,
+            Self::Tools => 8,
         }
     }
 
@@ -71,6 +76,7 @@ impl PersonBench {
             Self::Climb => "ladder, carrying and a trench",
             Self::Comfort => "comfort chamber",
             Self::Shock => "live machines",
+            Self::Tools => "tools in the hands",
         }
     }
 
@@ -148,41 +154,50 @@ impl PersonBench {
                     site.add_walker(w);
                 }
             }
-            Self::Comfort => {
-                let gale = Surroundings {
-                    medium: Medium::Air,
-                    temperature: Kelvin::from_celsius(-10.0).unwrap_or(Kelvin::STANDARD_AMBIENT),
-                    radiant: Kelvin::from_celsius(-10.0).unwrap_or(Kelvin::STANDARD_AMBIENT),
-                    air_speed: MetersPerSecond::new(10.0),
-                    humidity: 0.7,
-                };
-                let warm = Surroundings::still_air(Kelvin::STANDARD_AMBIENT);
-                for (i, (kind, around)) in
-                    [(LaneKind::Level, Some(gale)), (LaneKind::Level, Some(warm)), (LaneKind::Ramp(10.0), None)]
-                        .into_iter()
-                        .enumerate()
-                {
-                    let lane = Lane { kind, start: 0.0, z: 3.0 * f64::from(u32::try_from(i).unwrap_or(0)), floor: 0.0 };
-                    lane.build(site.world_mut()).map_err(|_| SiteError)?;
-                    let wait = if around.is_some() { u32::MAX / 2 } else { 0 };
-                    let w = Walker::new(site.world_mut(), lane, group(), wait)?;
-                    site.add_walker(w);
-                    if let Some(a) = around {
-                        site.set_climate(i, a);
-                    }
-                }
-                let c = Cab::new(site.world_mut(), DVec3::new(0.0, 0.0, 12.0), group())?;
-                site.add_cab(c);
-                site.freeze_cabs();
-            }
+            Self::Comfort => comfort(&mut site, group)?,
             Self::Shock => {
                 floor(&mut site, DVec3::ZERO, 10.0)?;
                 let live = Live::new(site.world_mut(), DVec3::ZERO, group)?;
                 site.add_live(live);
             }
+            Self::Tools => {
+                floor(&mut site, DVec3::ZERO, 10.0)?;
+                let tools = Tools::new(site.world_mut(), DVec3::ZERO, group)?;
+                site.add_tools(tools);
+            }
         }
         Ok(site)
     }
+}
+
+/// The comfort chamber: one in a gale at −10 °C, one in still warm air, one walking up a ramp, and one in a frozen cab.
+fn comfort(site: &mut Site, mut group: impl FnMut() -> u32) -> Result<(), SiteError> {
+    let gale = Surroundings {
+        medium: Medium::Air,
+        temperature: Kelvin::from_celsius(-10.0).unwrap_or(Kelvin::STANDARD_AMBIENT),
+        radiant: Kelvin::from_celsius(-10.0).unwrap_or(Kelvin::STANDARD_AMBIENT),
+        air_speed: MetersPerSecond::new(10.0),
+        humidity: 0.7,
+    };
+    let warm = Surroundings::still_air(Kelvin::STANDARD_AMBIENT);
+    for (i, (kind, around)) in
+        [(LaneKind::Level, Some(gale)), (LaneKind::Level, Some(warm)), (LaneKind::Ramp(10.0), None)]
+            .into_iter()
+            .enumerate()
+    {
+        let lane = Lane { kind, start: 0.0, z: 3.0 * f64::from(u32::try_from(i).unwrap_or(0)), floor: 0.0 };
+        lane.build(site.world_mut()).map_err(|_| SiteError)?;
+        let wait = if around.is_some() { u32::MAX / 2 } else { 0 };
+        let w = Walker::new(site.world_mut(), lane, group(), wait)?;
+        site.add_walker(w);
+        if let Some(a) = around {
+            site.set_climate(i, a);
+        }
+    }
+    let c = Cab::new(site.world_mut(), DVec3::new(0.0, 0.0, 12.0), group())?;
+    site.add_cab(c);
+    site.freeze_cabs();
+    Ok(())
 }
 
 /// A level concrete floor `half` m each way about `at`, its top at `at`'s height.

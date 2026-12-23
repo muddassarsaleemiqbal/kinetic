@@ -58,7 +58,8 @@ impl Person {
                     self.call_step(world, heading);
                     return posture;
                 }
-                let pike = self.pike(xi, heel, toe, world.settings().step.value());
+                let step = world.settings().step.value();
+                let pike = self.pike(xi, heel, toe, step) + self.bends(step);
                 let tilt = self.lean_across();
                 for (hip, ankle) in [(Joint::HipLeft, Joint::AnkleLeft), (Joint::HipRight, Joint::AnkleRight)] {
                     if let (Some(o), Some(axes)) = (posture.offsets.get_mut(hip.index()), self.axes.get(hip.index())) {
@@ -173,7 +174,7 @@ impl Person {
         let across = DVec3::Y.cross(heading);
         let dt = world.settings().step.value();
         let lateral = (com - mid).dot(across) + rel.dot(across) / omega;
-        let shift = self.support.feed.dot(across) / (omega * omega);
+        let shift = self.support.feed.dot(across) / (omega * omega) + self.brace_across;
         let rate = if dt > 0.0 { (shift - self.support.shift_across) / dt } else { 0.0 };
         self.support.shift_across = shift;
         let place =

@@ -30,6 +30,7 @@ use super::doorman::Doorman;
 use super::driver::Driver;
 use super::lane::LaneKind;
 use super::live::Live;
+use super::tools::Tools;
 use super::walker::Walker;
 use crate::Hasher;
 
@@ -101,6 +102,8 @@ pub struct Party {
     doorman: Option<(Doorman, PersonId)>,
     /// The workers at live machines, where there are any.
     live: Option<Live>,
+    /// The workers with tools in their hands, where there are any.
+    tools: Option<Tools>,
     push: Option<(usize, DVec3)>,
     /// The cabs' operators are asked to take their belts off, or put them on.
     unbuckles: bool,
@@ -170,6 +173,7 @@ impl Party {
             heated: None,
             doorman: None,
             live: None,
+            tools: None,
             push: None,
             unbuckles: false,
             gale: super::Gale::default(),
@@ -281,6 +285,22 @@ impl Party {
     #[must_use]
     pub const fn live(&self) -> Option<&Live> {
         self.live.as_ref()
+    }
+
+    /// Adds the workers with tools in their hands.
+    pub fn add_tools(&mut self, tools: Tools) {
+        self.tools = Some(tools);
+    }
+
+    /// Those workers.
+    #[must_use]
+    pub const fn tools(&self) -> Option<&Tools> {
+        self.tools.as_ref()
+    }
+
+    /// Those workers, to be told something.
+    pub const fn tools_mut(&mut self) -> Option<&mut Tools> {
+        self.tools.as_mut()
     }
 
     /// Switches their machines' supply off.
@@ -444,6 +464,9 @@ impl Party {
         self.let_go(world);
         if let Some(live) = &mut self.live {
             live.control(world);
+        }
+        if let Some(tools) = &mut self.tools {
+            tools.control(world);
         }
         if let Some((i, impulse)) = self.push.take()
             && let Some((w, _)) = self.walkers.get(i)

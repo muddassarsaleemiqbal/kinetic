@@ -1,14 +1,17 @@
 //! Bench 16 (`terrain.md` §3.14): a field's gate onto a dry road. In two of its three lanes a tractor comes out of wet clay, and what its tyres have picked up they leave behind them on the road for a hundred metres and more. A pickup
 //! waits on each lane's verge until the tractor is well past, pulls out behind it, comes up to 50 km/h and brakes as hard as it can at one line: on the clean lane, on the mud, and on the mud with its tyres worn to the legal limit.
+//! Far down the road the tractors speed up until their tyres throw out what is left, some of it on their own mudguards ([`kn_couple_dust::Dirt`]).
 
+use kn_couple_dust::{Dirt, Panel, Throws};
 use kn_couple_traction::{Clods, Life};
-use kn_math::DVec3;
-use kn_physics::{Drive, Settings, World};
+use kn_math::{DQuat, DVec3};
+use kn_physics::{Drive, Pose, Settings, World};
 use kn_terrain::{Commit, Terrain, Weather};
 use kn_terrain_soil::{Ledger, SoilKind};
 use kn_terrain_world::{MacroCell, MacroMap, MacroTile, Strata, World as Ground};
+use kn_tyre::soft::Mud;
 use kn_tyre::thermal::{LEGAL_DEPTH, Tread};
-use kn_units::{Kelvin, NewtonMeterSecondsPerRadian, NewtonMeters};
+use kn_units::{Kelvin, Kilograms, Meters, NewtonMeterSecondsPerRadian, NewtonMeters};
 
 use super::super::steering::{Aim, stanley};
 use super::super::{Machine, Site};
@@ -16,6 +19,7 @@ use super::ground::f64_of;
 use super::hillside::{NODE, NODES, PER_METER};
 use crate::Hasher;
 use crate::save::part;
+use crate::seen::Moving;
 use crate::traction::mixed::PICKUP;
 use crate::traction::rolling::{Make, Rolling, standing};
 
@@ -47,6 +51,13 @@ const TRACTOR: Make = Make {
 const STARTS: f64 = 5.0;
 const HAULS: f64 = 5.0;
 const PARKS: f64 = 190.0;
+/// Where they speed up, m, past every pickup's stop, and to what, m/s: over the 8.1 at which their tyres throw their mud out.
+const SPURTS: f64 = 164.0;
+const FAST: f64 = 10.0;
+/// Each wheel's mudguard, two flat plates over it and behind it: how far from the hub they are, m, and how wide.
+const GUARD: (f64, f64) = (0.82, 0.62);
+/// How long each plate is, m.
+const LONG: f64 = 1.1;
 /// Where the pickups wait, m along and beside their lane, and how far the tractor is as they set off.
 const WAITS: [f64; 2] = [44.0, 3.2];
 const CLEAR: f64 = 100.0;
@@ -113,6 +124,23 @@ struct Rig {
     does: Does,
     /// The mud on its tyres.
     clods: Vec<Clods>,
+    /// What is on its mudguards, two to a wheel.
+    dirt: Dirt,
+}
+
+/// The mudguards of the wheels at `hubs`, in its body's axes: over each and behind it.
+fn guards(hubs: &[DVec3]) -> Vec<Panel> {
+    let (off, wide) = GUARD;
+    let size = [Meters::new(LONG), Meters::new(wide)];
+    let half = core::f64::consts::FRAC_PI_2;
+    let down = DQuat::from_rotation_x(core::f64::consts::PI);
+    let ahead = DQuat::from_rotation_z(-half);
+    hubs.iter()
+        .flat_map(|&hub| {
+            let (over, behind) = (Pose::new(hub + DVec3::Y * off, down), Pose::new(hub - DVec3::X * off, ahead));
+            [Panel::new(over, size), Panel::new(behind, size)]
+        })
+        .collect()
 }
 
 impl Rig {
@@ -131,7 +159,9 @@ impl Rig {
         }
         let clods = if tractor { (0..4).map(|n| Clods::new(CLODS + id * 4 + n)).collect() } else { Vec::new() };
         let does = if tractor { Does::Drives } else { Does::Waits };
-        Some(Self { tractor, rig, lane, asked: 0.0, does, clods })
+        let hubs: Vec<DVec3> = rig.wheels.iter().filter(|_| tractor).map(|w| w.place).collect();
+        let dirt = Dirt::new(guards(&hubs));
+        Some(Self { tractor, rig, lane, asked: 0.0, does, clods, dirt })
     }
 
     const fn make(&self) -> &'static Make {
@@ -144,11 +174,39 @@ impl Rig {
         (along, world.velocity(self.rig.body).map_or(0.0, |(v, _)| v.x))
     }
 
+    /// Its tyres read the ground for the coming step; the mud that a fast one throws out in it goes at its mudguards.
+    fn rolls(&mut self, world: &mut World, ground: &Ground) {
+        let packed = |rig: &Rolling| rig.tyres.iter().map(|t| t.tyre().mud().packed()).collect::<Vec<_>>();
+        let before = packed(&self.rig);
+        self.rig.prepare(world, ground);
+        if !self.tractor {
+            return;
+        }
+        for (((tyre, wheel), was), now) in
+            self.rig.tyres.iter().zip(&self.rig.wheels).zip(before).zip(packed(&self.rig))
+        {
+            let size = tyre.tyre().size();
+            let spin = world.joint_speed(wheel.hub).unwrap_or(0.0);
+            if was > now && spin * spin * wheel.radius > Mud::thrown_at(size.lugs) {
+                let mud = Kilograms::new((was - now) * Clods::most(tyre).value());
+                let (radius, width) = (Meters::new(wheel.radius), size.tread);
+                self.dirt.flung(&Throws { hub: wheel.place, axle: DVec3::NEG_Z, radius, width, mud });
+            }
+        }
+    }
+
+    /// The mud on its mudguards, kg.
+    fn spattered(&self) -> f64 {
+        let of = |p: &Panel| p.grime.layers()[1].value() * p.size.iter().map(|s| s.value()).product::<f64>();
+        self.dirt.panels.iter().map(of).sum()
+    }
+
     /// Its driver over a step of `h`, once `clear`.
     fn drive(&mut self, world: &mut World, h: f64, clear: bool) {
         let make = self.make();
         let (x, speed) = self.goes(world);
-        let (most, line) = if self.tractor { (HAULS, PARKS) } else { (GOES, LINE) };
+        let hauls = if x > SPURTS { FAST } else { HAULS };
+        let (most, line) = if self.tractor { (hauls, PARKS) } else { (GOES, LINE) };
         self.does = match self.does {
             Does::Waits if clear => Does::Drives,
             Does::Drives if x >= line => Does::Brakes(x),
@@ -208,7 +266,7 @@ impl Machine for Gate {
         let clear = self.rigs.iter().filter(|r| r.tractor).all(|r| r.goes(world).0 > CLEAR);
         for rig in &mut self.rigs {
             rig.drive(world, h, clear);
-            rig.rig.prepare(world, ground);
+            rig.rolls(world, ground);
             for (clods, tyre) in rig.clods.iter().zip(&rig.rig.tyres) {
                 clods.weigh(world, tyre);
             }
@@ -247,13 +305,21 @@ impl Machine for Gate {
             _ => "waits".to_owned(),
         };
         format!(
-            "{:.0} and {:.0} kg of mud on the tractors' tyres; from 50 km/h the pickup on the clean road {}, the one on the mud {}, the one on it with worn tyres {}",
+            "{:.0} and {:.0} kg of mud on the tractors' tyres, {:.1} kg thrown on the first one's guards; from 50 km/h the pickup on the clean road {}, the one on the mud {}, the one on it with worn tyres {}",
             mud(0),
             mud(1),
+            self.rigs.first().map_or(0.0, Rig::spattered),
             one(2),
             one(3),
             one(4)
         )
+    }
+
+    fn show(&self, world: &World, out: &mut Moving) {
+        for rig in &self.rigs {
+            let Some(body) = world.pose(rig.rig.body) else { continue };
+            out.guarded(&body, &rig.dirt);
+        }
     }
 
     fn save_state(&self) -> Result<Vec<u8>, String> {
@@ -302,6 +368,9 @@ mod tests {
             text.split("stopped in ").skip(1).map(|t| t.split(' ').next().unwrap().parse().unwrap()).collect();
         assert_eq!(stops.len(), 3);
         assert!(site.balanced() && stops[0] < 14.0, "{stops:?}");
+        // By then the first tractor has gone fast enough to throw its mud out: near three tenths of it leaves the tread towards the plate behind the wheel, a tenth towards the one over it.
+        let guards: f64 = text.split("tyres, ").nth(1).unwrap().split(' ').next().unwrap().parse().unwrap();
+        assert!(guards > 0.5 && text.starts_with("0 and"), "{text}");
         assert!(stops[1] > 1.25 * stops[0] && stops[2] > 1.3 * stops[1] && stops[2] < 3.0 * stops[0], "{stops:?}");
     }
 }

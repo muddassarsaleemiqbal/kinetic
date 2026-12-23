@@ -1,5 +1,6 @@
 //! Bench 2's grounds, and the tyre, the tracks and the carriages over them.
 
+use kn_couple_dust::{Dirt, Panel};
 use kn_couple_traction::{GroundTyre, Life};
 use kn_math::{DQuat, DVec3};
 use kn_physics::{
@@ -33,6 +34,8 @@ const LANES: [(f64, f64, u32); 2] = [(1.0, 1.25, 4), (8.4, 4.4, 2)];
 const TYRE: &str = "650/65R38 157D";
 const WHEEL: f64 = 950.0;
 const FRAME: (DVec3, f64) = (DVec3::new(1.2, 0.3, 0.3), 400.0);
+/// How high over a carriage's middle the plate lies that its dust comes down on, m.
+const PLATE: f64 = 0.45;
 /// The crawler's hull, m and kg.
 const HULL: (DVec3, f64) = (DVec3::new(4.0, 0.7, 2.9), 6000.0);
 
@@ -155,6 +158,7 @@ pub(super) fn over(grounds: &[Strip]) -> (Site, Dials) {
                 time: 0.0,
                 read: Vec::new(),
                 now: Pass::default(),
+                dirt: Dirt::new(vec![Panel::new(Pose::at(DVec3::Y * PLATE), [2.0, 1.0].map(Meters::new))]),
                 dials: Some(dials.clone()),
             }));
         }

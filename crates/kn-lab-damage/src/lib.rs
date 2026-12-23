@@ -39,6 +39,8 @@
 //!   a roller shutter: the up and down arrows work it, `H` by hand or its motor, `P` puts something under it, `L` the switch in its edge, `C` its catch, `K` breaks a spring, `T` half a year, `V` the wind, `Q` mends it. `Tab` again, an air hose that
 //!   comes apart at its claws and whips: `B` works the breaker, `V` the compressor's valve, `H` lays turns in the hose, `P` pins the claws, `K` knocks them round, `L` an air fuse, `G` a sling, `Q` lays it anew. `Tab` again, a truck
 //!   that knocks a power pole down: the up and down arrows walk a person to its wire and back, `P` has them shuffle, `V` the truck's speed, `G` the ground, `H` the wires new or rusted, `Q` once more.
+//! - `X` steps through the lenses, on every bench: the bodies painted by the stress in what joins them, by how tired they are, by their faults, or as they are; and what the pointer is on is read out
+//!   beside it, its weight, its worst joint's stress and load, the life it has used and what is wrong with it.
 //! - `R` builds the bench again. The camera flies as in the other labs.
 //! - **Stepping:** the world goes on in beats of a sixtieth of a second, four 240 Hz steps, in full, and is drawn between
 //!   the last two (`kn_shell::beat`). A bench whose beat costs more than there is time for goes slower than real time, so
@@ -63,6 +65,7 @@ mod barrel;
 mod benches;
 mod crane;
 mod forklift;
+mod lens;
 mod look;
 mod meadow;
 mod panel;

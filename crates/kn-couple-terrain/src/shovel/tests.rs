@@ -26,6 +26,8 @@ struct Rig {
     shovel: Shovel,
     /// Along its blade, square to it, and turning about its lip.
     rows: [ExternalRowId; 3],
+    /// All the rows that hold it but the ground's.
+    held: [ExternalRowId; 6],
     up: DVec3,
 }
 
@@ -50,10 +52,9 @@ fn rig() -> Rig {
         world.add_external_row(&side, ExternalKind::Bounded { cap, slope: 0.0, rate: 0.0 }).unwrap()
     };
     let rows = [hold(up, DVec3::ZERO, 0.0), hold(turn * DVec3::Y, DVec3::ZERO, 1e6), hold(DVec3::ZERO, DVec3::Z, 1e6)];
-    let _ = hold(DVec3::Z, DVec3::ZERO, 1e6);
-    let _ = hold(DVec3::ZERO, DVec3::X, 1e6);
-    let _ = hold(DVec3::ZERO, DVec3::Y, 1e6);
-    Rig { terrain, world, body, shovel, rows, up }
+    let sides = [hold(DVec3::Z, DVec3::ZERO, 1e6), hold(DVec3::ZERO, DVec3::X, 1e6), hold(DVec3::ZERO, DVec3::Y, 1e6)];
+    let ([a, b, c], [d, e, f]) = (rows, sides);
+    Rig { terrain, world, body, shovel, rows, held: [a, b, c, d, e, f], up }
 }
 
 impl Rig {
@@ -124,4 +125,31 @@ fn a_shovel_goes_in_as_far_as_its_push_and_comes_up_with_what_it_cut() {
     rig.steps(240);
     assert!(rig.deep() < 0.0 && rig.up.y > 0.0);
     assert_eq!(Some(*rig.shovel.load().soil()), rig.terrain.world().dug());
+}
+
+/// Pushed in and let go, with nothing else holding it, it stands there: against its weight, a push at its grip that its faces' skin takes, and a twist; one past that moves it.
+#[test]
+fn a_shovel_stands_where_it_was_pushed_in() {
+    let mut rig = rig();
+    rig.push(0, 200.0, -0.02);
+    rig.steps(1200);
+    for row in rig.held {
+        rig.world.remove_external_row(row);
+    }
+    let was = rig.world.pose(rig.body).unwrap();
+    let moved = |rig: &Rig| {
+        let now = rig.world.pose(rig.body).unwrap();
+        (now.position - was.position).length() + 0.1 * now.rotation.angle_between(was.rotation)
+    };
+    rig.steps(480);
+    assert!(moved(&rig) < 1e-3, "it stands {} m off", moved(&rig));
+    let skin = rig.shovel.hold().skin;
+    let lip = rig.world.pose(rig.body).unwrap().transform_point(DVec3::X * 0.14);
+    for (part, holds) in [(0.6, true), (1.6, false)] {
+        for _ in 0..60 {
+            rig.world.apply_force(rig.body, DVec3::Z * (part * skin), lip + rig.up * 0.05);
+            rig.steps(1);
+        }
+        assert_eq!(moved(&rig) < 2e-3, holds, "{part} of {skin} N: {} m", moved(&rig));
+    }
 }

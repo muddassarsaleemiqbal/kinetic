@@ -21,6 +21,7 @@ use kn_units::Seconds;
 use crate::barrel;
 use crate::crane;
 use crate::forklift;
+use crate::lens::Lens;
 use crate::look::Thing;
 use crate::meadow;
 use crate::pole;
@@ -231,6 +232,8 @@ pub(crate) struct Lab {
     pub(crate) pole: Wreckers,
     /// Its bodies are drawn.
     pub(crate) drawn: bool,
+    /// What they are painted by.
+    pub(crate) lens: Lens,
 }
 
 impl Lab {
@@ -265,6 +268,7 @@ impl Lab {
             slung: false,
             pole: Wreckers::default(),
             drawn: false,
+            lens: Lens::Off,
         }
     }
 }
@@ -301,6 +305,9 @@ fn picks(keys: &ButtonInput<KeyCode>, lab: &mut Lab) {
             lab.bench = bench;
             lab.rebuild = true;
         }
+    }
+    if keys.just_pressed(KeyCode::KeyX) {
+        lab.lens = lab.lens.next();
     }
     if keys.just_pressed(KeyCode::KeyR) {
         lab.rebuild = true;

@@ -93,6 +93,12 @@ impl Grime {
         *on += salt.value().max(0.0);
     }
 
+    /// Mud is thrown on it, and stays.
+    pub fn muddied(&mut self, mud: KilogramsPerSquareMeter) {
+        let [_, on, _, _] = &mut self.layers;
+        *on += mud.value().max(0.0);
+    }
+
     /// `water` runs over it.
     pub fn wet(&mut self, water: &Water) {
         let carries = [0.0, water.silt, water.salt, 0.0];

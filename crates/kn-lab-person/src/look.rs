@@ -9,7 +9,7 @@ use kn_person::body::Segment;
 use kn_physics::{BodyId, Material, Shape};
 use kn_shell::camera::Flyer;
 use kn_shell::{Cast, Moment, Paint, Placed, Stage};
-use kn_stress::person::Site;
+use kn_stress::person::{Site, ToolPart};
 
 use crate::sim::{LabRes, Overlay};
 
@@ -44,6 +44,17 @@ pub(crate) fn frame(mut lab: ResMut<LabRes>, mut camera: Query<&mut Flyer>) {
     lab.drawn = true;
 }
 
+/// A part's colour.
+const fn colour(part: ToolPart) -> [u8; 3] {
+    match part {
+        ToolPart::Hose => [34, 34, 38],
+        ToolPart::Red => [196, 32, 30],
+        ToolPart::Black => [22, 22, 26],
+        ToolPart::Flame => [250, 138, 26],
+        ToolPart::Powder => [226, 226, 214],
+    }
+}
+
 /// Draws the scene's bodies where the solver has them: those put in since (a fallen worker's replacement, a crowd
 /// person promoted) too, and none it no longer holds.
 pub(crate) fn show(lab: Res<LabRes>, mut cast: Cast<Thing>) {
@@ -51,11 +62,18 @@ pub(crate) fn show(lab: Res<LabRes>, mut cast: Cast<Thing>) {
     let world = site.world();
     let sit = seated(site);
     let own: Vec<BodyId> = site.cabs().flat_map(|c| bodies_of(&c.operator)).collect();
-    let rest = world
-        .bodies()
-        .filter(|b| !own.contains(b))
-        .filter_map(|b| Some((Thing::Body(b), Placed::of(&world.pose(b)?), (world.shape(b)?, world.material(b)?))));
-    cast.show(rest.chain(sit), |(shape, material), wardrobe| Some(wardrobe.plain(shape, paint(&material))));
+    let rest = world.bodies().filter(|b| !own.contains(b)).filter_map(|b| {
+        Some((Thing::Body(b), Placed::of(&world.pose(b)?), (world.shape(b)?, paint(&world.material(b)?))))
+    });
+    let parts = site.tools().map_or(Vec::new(), |t| t.parts(world));
+    let mut count = [0; 5];
+    let parts = parts.into_iter().map(|(part, shape, pose)| {
+        let kind = [ToolPart::Hose, ToolPart::Red, ToolPart::Black, ToolPart::Flame, ToolPart::Powder];
+        let slot = kind.iter().position(|k| *k == part).and_then(|k| count.get_mut(k));
+        let n = slot.map_or(0, |n| core::mem::replace(n, *n + 1));
+        (Thing::Part(part, n), Placed::of(&pose), (shape, Paint { rgb: colour(part), metal: false }))
+    });
+    cast.show(rest.chain(sit).chain(parts), |(shape, paint), wardrobe| Some(wardrobe.plain(shape, paint)));
 }
 
 /// What the lab draws.
@@ -65,6 +83,8 @@ pub(crate) enum Thing {
     Body(BodyId),
     /// A segment of the operator of the cab of that number, whether they are a block or whole just now.
     Seated(usize, usize),
+    /// A part of the tools that is no body, and which of its kind.
+    Part(ToolPart, usize),
 }
 
 /// An operator's bodies in the world: their block, or their segments.
@@ -74,19 +94,19 @@ fn bodies_of(operator: &Occupant) -> Vec<BodyId> {
 }
 
 /// The cabs' operators, segment by segment.
-fn seated(site: &Site) -> Vec<(Thing, Placed, (Shape, Material))> {
+fn seated(site: &Site) -> Vec<(Thing, Placed, (Shape, Paint))> {
     let world = site.world();
     let mut out = Vec::new();
     for (i, cab) in site.cabs().enumerate() {
         let figure = cab.operator.figure(world);
         for (k, s) in Segment::ALL.into_iter().enumerate() {
-            let material = if s.is_foot() { BOOT } else { CLOTHED };
+            let worn = paint(if s.is_foot() { &BOOT } else { &CLOTHED });
             let part = match (&figure, cab.operator.whole()) {
                 (Some(all), _) => all.get(s.index()).copied(),
                 (None, Some(p)) => p.body(s).and_then(|b| Some((world.shape(b)?, world.pose(b)?))),
                 (None, None) => None,
             };
-            out.extend(part.map(|(shape, pose)| (Thing::Seated(i, k), Placed::of(&pose), (shape, material))));
+            out.extend(part.map(|(shape, pose)| (Thing::Seated(i, k), Placed::of(&pose), (shape, worn))));
         }
     }
     out
@@ -162,7 +182,8 @@ pub(crate) fn mark(lab: Res<LabRes>, mut marks: ResMut<Marks>) {
         .chain(lab.site.riders().map(|r| &r.person))
         .chain(lab.site.drivers().map(|d| &d.person))
         .chain(lab.site.climbers().map(|c| &c.person))
-        .chain(lab.site.doorman().map(|d| &d.person));
+        .chain(lab.site.doorman().map(|d| &d.person))
+        .chain(lab.site.tools().into_iter().flat_map(kn_stress::person::Tools::people));
     let (white, yellow, cyan) = (Color::WHITE, Color::srgb(1.0, 0.85, 0.1), Color::srgb(0.3, 0.9, 1.0));
     for p in people {
         let (c, v) = p.centre_of_mass(world);

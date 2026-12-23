@@ -156,6 +156,12 @@ impl FatigueRig {
         self.boom.weaken(&mut self.world);
     }
 
+    /// The body whose weld toe is tired.
+    #[must_use]
+    pub const fn boom(&self) -> BodyId {
+        self.boom.body
+    }
+
     /// What the rig reads.
     #[must_use]
     pub fn reading(&self) -> Wearing {

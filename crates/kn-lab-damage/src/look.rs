@@ -11,6 +11,7 @@ use kn_shell::{Cast, Paint, Placed};
 use kn_stress::damage::{Against, Part, Station};
 use kn_units::Meters;
 
+use crate::lens::{self, Lens};
 use crate::sim::{Lab, Rig};
 use crate::works::{BESIDE, STAND};
 
@@ -26,6 +27,8 @@ const FIRES: f64 = 11.0;
 pub(crate) enum Thing {
     /// A solver's body.
     Body(BodyId),
+    /// A solver's body under a lens, and the step it is painted by.
+    Under(BodyId, u8),
     /// A loose part, by its place in the bench's list.
     Part(usize),
     /// A part of the fire yard, by its id.
@@ -158,9 +161,16 @@ pub(crate) fn frame(
 /// body's new face on it as it changes.
 pub(crate) fn show(lab: Res<Lab>, floor: Res<Floor>, mut skins: ResMut<Skins>, mut cast: Cast<Thing>) {
     let world = lab.rig.world();
+    // Under a lens a body is another thing, by its step: a thing keeps its paint.
+    let steps = lab.lens.steps(&lab.rig);
     let bodies = world.bodies().filter_map(|b| {
-        let look = (world.shape(b)?, Paint::of(&world.material(b)?));
-        Some((Thing::Body(b), Placed::of(&lab.rig.drawn(b)?).whirling(world.velocity(b)?.1), look))
+        let at = Placed::of(&lab.rig.drawn(b)?).whirling(world.velocity(b)?.1);
+        if lab.lens == Lens::Off {
+            return Some((Thing::Body(b), at, (world.shape(b)?, Paint::of(&world.material(b)?))));
+        }
+        let step = steps.get(&b).copied().filter(|_| world.mass(b).is_some());
+        let paint = Paint { rgb: lens::colour(step), metal: false };
+        Some((Thing::Under(b, step.unwrap_or(u8::MAX)), at, (world.shape(b)?, paint)))
     });
     let cube = (Shape::cuboid(DVec3::ONE), Paint::of(&Material::ALUMINIUM));
     let parts = lab.rig.parts().into_iter().enumerate();
@@ -184,6 +194,10 @@ pub(crate) fn show(lab: Res<Lab>, floor: Res<Floor>, mut skins: ResMut<Skins>, m
         Some(wardrobe.plain(shape, paint))
     });
     let worn = core::mem::take(&mut skins.0);
+    // A dent is drawn on the body itself, not on what stands for it under a lens.
+    if lab.lens != Lens::Off {
+        return;
+    }
     for body in world.bodies() {
         let Some(skin) = world.skin(body) else { continue };
         let surface = skin.surface();

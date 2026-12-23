@@ -116,6 +116,12 @@ pub struct Person {
     pub(crate) course: Option<DVec3>,
     /// How far a push the hands brace against moves the standing law's equilibrium ahead, m ([`crate::brace`]).
     pub(crate) brace: f64,
+    /// And how far to the left, for a load held out to one side ([`crate::haul`]).
+    #[serde(default)]
+    pub(crate) brace_across: f64,
+    /// How far the hips are bent over one's work, and how far that asks for, rad ([`crate::stoop`]).
+    #[serde(default)]
+    pub(crate) bend: (f64, f64),
     /// Each hand's reach trim, world, left then right, and the grip it was last asked for ([`crate::hands`]).
     pub(crate) reach_trim: [(DVec3, Option<DVec3>); 2],
     /// The water last put on the body, and the world's steps taken by then ([`crate::water`]).
@@ -273,6 +279,8 @@ impl Person {
             carried: None,
             reach_trim: [(DVec3::ZERO, None); 2],
             brace: 0.0,
+            brace_across: 0.0,
+            bend: (0.0, 0.0),
             wading: None,
             lifted: [0.0; 15],
             drowning: crate::drown::Drowning::default(),

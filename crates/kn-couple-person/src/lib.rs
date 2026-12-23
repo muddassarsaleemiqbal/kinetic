@@ -10,6 +10,7 @@
 //! - [`ground`]: the boot's sinkage in soft soil and snow, by `kn-terrain-soil`'s Bekker–Reece law.
 //! - [`hands`]: an arm reaching a grip by `kn-person-interact`'s reach, and a grasp holding the hand to a control
 //!   through capped rows.
+//! - [`haul`]: hands that work a handle, a jack's or a spanner's, the body leant over it.
 //! - [`hold`]: a posture held through those rows: each joint's target, or the shanks' world rotation for the ankles;
 //!   a standing ankle's balance torque passed from the shank to the ground.
 //! - [`land`]: landing a drop: crouched in the air, the knees giving under a set ground force, standing back up.
@@ -26,6 +27,8 @@
 //! - [`step`]: the capture step when the hips cannot hold it either: the reaction, the free leg's swing to where the
 //!   capture point will be, the weight's shift onto it, and the rear foot closing up.
 //! - [`stop`]: each ankle's stop at the end of its dorsiflexion.
+//! - [`stoop`]: both hands at one's work, and the trunk bent over it.
+//! - [`tool`]: a tool picked up, brought where it is wanted and put down.
 //! - [`uneven`]: standing on uneven ground, each leg reaching its own ground and the pelvis lowered (foot IK).
 //! - [`walk`]: walking at a commanded speed over the ground's footfalls (`kn-person-motion`'s plan), each step a
 //!   capture-point step aimed at its planned footfall.
@@ -45,6 +48,7 @@ pub mod fall;
 pub mod getup;
 pub mod ground;
 pub mod hands;
+pub mod haul;
 pub mod hold;
 pub mod land;
 pub mod lean;
@@ -62,9 +66,11 @@ pub mod seat;
 pub mod stand;
 pub mod statics;
 pub mod step;
+pub mod stoop;
 pub mod stop;
 mod support;
 mod swim;
+pub mod tool;
 pub mod uneven;
 pub mod walk;
 pub mod water;

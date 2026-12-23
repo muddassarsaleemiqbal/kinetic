@@ -14,7 +14,7 @@ use core::f64::consts::PI;
 use kn_couple_impact::Post;
 use kn_impact::Pane;
 use kn_math::{DQuat, DVec3};
-use kn_physics::{Pose, Settings, World};
+use kn_physics::{BodyId, Pose, Settings, World};
 use kn_units::Seconds;
 
 use super::crew::{Crew, GRAVITY, PER_FRAME, STEPS, Step};
@@ -130,6 +130,12 @@ impl CrashRig {
     #[must_use]
     pub fn car(&self) -> Option<Pose> {
         self.world.pose(self.car.first()?.body)
+    }
+
+    /// The car's body; `None` if it could not be built.
+    #[must_use]
+    pub fn body(&self) -> Option<BodyId> {
+        self.car.first().map(|s| s.body)
     }
 
     /// How far along the car's way the wall's face stands, m.

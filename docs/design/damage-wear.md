@@ -128,7 +128,7 @@ Every visual change comes strictly from solver state—zero canned "damage state
 - **Mesh deformation:** Only panels modified on frame $k$ stream their compact `DeformCage` displacement buffer (`~1–3 KB`)
   to a GPU storage buffer; the panel vertex shader applies the pre-baked 3-weight barycentric blend and perturbs normals
   + micro-wrinkle crease shading on the GPU (keeping instanced intact parts at zero overhead!).
-- **Materials & weathering:** Per-part fields of the one `PartSurfaceState` (`rendering-materials-geometry.md` §1.1): damage writes `(paint_chip, rust_frac, dust, mud, soot, temp_k)`, weather writes wetness and snow;
+- **Materials & weathering:** Per-part fields of the one `PartSurfaceState` (`rendering-materials-geometry.md` §1.1): damage writes `(paint_chip, rust_frac, dust, mud, soot, temp_k)`, weather writes wetness and snow (`dust` and `mud`, as built: `kn_couple_dust::Dirt`, decision §1213);
   drives layered PBR roughness, bare-metal exposure, rust streaks, glowing brake discs/manifolds and scorched burn marks.
 - **Cracks, glass & leaks:** Fatigue cracks (`D ∈ [0.75, 1.0]`) and laminated windscreen impacts spawn parametric decals
   at the exact hot-spot / impact UV; toughened glass spawns cubic dice particles; active fluid `Orifice` leaks spawn
@@ -325,8 +325,8 @@ kn-lab-damage          game       32
 
 ### 8.2 `--lab damage` for the agent player
 
-`kinetic --lab damage` boots into six interactive benches (`1`–`6`, `[`/`]` scale, `R` reset, `V` cycles Stress / Fatigue
-/ Fault flow-view overlays, `T` triggers 30-day / 1-year time skip, `F3` budget panel, hover point-and-read):
+`kinetic --lab damage` boots into six interactive benches (`1`–`6`, `[`/`]` scale, `R` reset, `X` cycles Stress / Fatigue
+/ Fault overlays (decision §1214), `T` triggers 30-day / 1-year time skip, `F3` budget panel, hover point-and-read):
 1. **Bench 1 — Structural Testing Machine:** Cantilever `IPE 200` / `SHS 100×5` plastic-hinge bend, `CHS 60.3` Euler/EC3
    column buckling press, M12 VDI 2230 bolt-torque/slip rig, EN 1993-1-8 fillet-weld shear rig, 12-bay Warren lattice
    jib progressive collapse, and a door skin struck until it tears.

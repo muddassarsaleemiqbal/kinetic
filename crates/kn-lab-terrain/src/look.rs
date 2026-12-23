@@ -8,7 +8,7 @@ use kn_physics::{BodyId, Material, Pose, Shape, World};
 use kn_shell::camera::Flyer;
 use kn_shell::crawler::{Crawler, Part};
 use kn_shell::{Cast, Haze, Paint, Placed};
-use kn_stress::seen::{Crawling, Moving, Rod, Roll};
+use kn_stress::seen::{Crawling, Looks, Moving, Rod, Roll};
 use kn_stress::terrain::benches::Bench;
 use kn_terrain_soil::SoilKind;
 use kn_terrain_world::ParcelId;
@@ -54,6 +54,8 @@ pub(crate) enum Thing {
     Rod(usize),
     /// A part of a tree that is no body, by its place in their list.
     Tree(usize),
+    /// A machine's panel, by its place in their list.
+    Panel(usize),
 }
 
 /// A material's paint: steel in a machine's yellow, and anything lighter than rubber (a bench's light rigs) in grey.
@@ -114,7 +116,7 @@ pub(crate) fn frame(mut lab: ResMut<Lab>, mut follow: ResMut<Follow>, mut camera
 /// Draws the bench's bodies, and the soil in flight as small cubes, the first [`PARCELS`] parcels, where they are.
 pub(crate) fn show(lab: Res<Lab>, mut cast: Cast<Thing>) {
     let world = &lab.site.world;
-    let Moving { wheels, tracks: crawling, flows, rods, trees } = lab.site.moving();
+    let Moving { wheels, tracks: crawling, flows, rods, trees, panels } = lab.site.moving();
     // The sprockets are drawn as part of the tracks, and a loader by `loader`.
     let mut elsewhere: Vec<BodyId> = crawling.iter().flat_map(|c| c.sprockets.iter().copied()).collect();
     elsewhere.extend(loader::own(lab.cabs()));
@@ -165,10 +167,25 @@ pub(crate) fn show(lab: Res<Lab>, mut cast: Cast<Thing>) {
         let rgb = if look.is_crown() { NEEDLES } else { BARK };
         (Thing::Tree(i), Placed::of(&pose), (shape, Paint { rgb, metal: false }))
     });
-    let laid = flying.chain(flows).chain(rods).chain(leaves);
+    let panels = panels
+        .into_iter()
+        .enumerate()
+        .map(|(i, (size, pose, looks))| (Thing::Panel(i), Placed::of(&pose), (Shape::cuboid(size), dirtied(&looks))));
+    let laid = flying.chain(flows).chain(rods).chain(leaves).chain(panels);
     cast.show(bodies.chain(tracks).chain(wheels).chain(laid), |(shape, paint), wardrobe| {
         Some(wardrobe.plain(shape, paint))
     });
+}
+
+/// A panel's paint under what lies on it, by sixteenths.
+fn dirtied(looks: &Looks) -> Paint {
+    let hidden = 1.0 - (1.0 - looks.dust) * (1.0 - looks.mud);
+    let steps = (0..16_u16).take_while(|k| f64::from(k + 1) <= 16.0 * hidden).fold(0, |_, k| k + 1);
+    let mut rgb = Paint::of(&Material::ALUMINIUM).rgb;
+    for (c, dirt) in rgb.iter_mut().zip(soil()) {
+        *c = u8::try_from((u16::from(*c) * (16 - steps) + u16::from(dirt) * steps) / 16).unwrap_or(*c);
+    }
+    Paint { rgb, metal: false }
 }
 
 /// A hull's `shape`, `wide` across.

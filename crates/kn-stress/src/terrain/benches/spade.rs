@@ -1,0 +1,41 @@
+//! A hand shovel as a body: a steel blade on an ash shaft with a grip across its end (`docs/catalogue/tools.md`, `shovel`).
+
+use kn_couple_terrain::{Shovel, ShovelBlade};
+use kn_math::DVec3;
+use kn_physics::{Assembly, BodyDesc, BodyId, Material, Part, Pose, Shape, World};
+use kn_units::{KilogramsPerCubicMeter, Meters};
+
+/// The blade: 0.2 m wide and 0.28 m long, of 3 mm steel ground to 2 mm at its edge; the shaft, ash, 34 mm thick.
+pub(super) const BLADE: ShovelBlade =
+    ShovelBlade { length: Meters::new(0.28), dish: Meters::new(0.03), edge: Meters::new(0.002) };
+pub(super) const WIDE: f64 = 0.2;
+/// How thick its body has it, m, and the density that makes it weigh what 3 mm of steel does: the solver's shapes are no thinner.
+const PLATE: f64 = 0.006;
+const LIGHT: KilogramsPerCubicMeter = KilogramsPerCubicMeter::new(7_850.0 * 0.003 / PLATE);
+const SHAFT: f64 = 0.034;
+/// Ash, dry (*Wood Handbook*, Forest Products Laboratory, 2010, table 5-3: 0.60).
+const ASH: KilogramsPerCubicMeter = KilogramsPerCubicMeter::new(600.0);
+/// The body's origin, m from the edge.
+pub(super) const ORIGIN: f64 = 0.5;
+
+/// A shovel whose grip is `grip` m from its edge, numbered `id` in the terrain's commits, its origin at `pose`: +x to the edge, +y out of the blade's face.
+pub(super) fn made(world: &mut World, grip: f64, id: u32, pose: Pose) -> Option<(BodyId, Shovel)> {
+    let ash = Material { density: ASH, ..Material::STEEL };
+    let steel = Material { density: LIGHT, ..Material::STEEL };
+    let length = grip - 0.5 * BLADE.length.value();
+    let plate = Part::new(
+        Shape::cuboid(DVec3::new(BLADE.length.value(), PLATE, WIDE)),
+        DVec3::X * (ORIGIN - 0.5 * BLADE.length.value()),
+    );
+    let shaft =
+        Part::new(Shape::cuboid(DVec3::new(length, SHAFT, SHAFT)), DVec3::new(ORIGIN - grip + 0.5 * length, 0.02, 0.0));
+    let across = Part::new(Shape::cuboid(DVec3::new(SHAFT, SHAFT, 0.12)), DVec3::new(ORIGIN - grip, 0.02, 0.0));
+    let made = Assembly::of(&[(plate, steel), (shaft, ash), (across, ash)])?;
+    let like = Shape::cuboid(DVec3::new(grip, SHAFT, WIDE));
+    let body = world.add_body(&BodyDesc::dynamic(like, ash, pose)).ok()?;
+    if !world.reshape(body, &made) {
+        return None;
+    }
+    let ends = [-0.5, 0.5].map(|z| DVec3::new(ORIGIN, 0.0, z * WIDE));
+    Some((body, Shovel::new(world, (body, id), ends, BLADE).ok()?))
+}

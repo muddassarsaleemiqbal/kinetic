@@ -1,4 +1,4 @@
-//! The dust a site's wheels and wind raise off its dry ground (`kn_couple_dust`), 60 times a second.
+//! The dust a site's wheels and wind raise off its dry ground (`kn_couple_dust`), 60 times a second, and what of it comes down on its machines.
 
 use kn_couple_dust::{Blows, Dust, Wheel};
 use kn_dust::Cloud;
@@ -30,11 +30,11 @@ impl Dusty {
         self.dust.cloud()
     }
 
-    /// `dt` of `machines` rolling on `terrain`, `rain` falling.
+    /// `dt` of `machines` rolling on `terrain`, `rain` falling on it and them.
     pub(super) fn step(
         &mut self,
         terrain: &Terrain,
-        machines: &[Box<dyn Machine>],
+        machines: &mut [Box<dyn Machine>],
         world: &World,
         (rain, dt): (MetersPerSecond, Seconds),
     ) {
@@ -45,6 +45,13 @@ impl Dusty {
         }
         let rolling: Vec<Wheel> = machines.iter().flat_map(|m| m.rolling(world)).collect();
         let blows = Blows { wind: self.wind, density: AIR, rain, rotors: &[] };
-        self.dust.step(terrain.world(), &blows, &rolling, Seconds::new(core::mem::take(&mut self.since)));
+        let past = Seconds::new(core::mem::take(&mut self.since));
+        self.dust.step(terrain.world(), &blows, &rolling, past);
+        for (body, dirt) in machines.iter_mut().filter_map(|m| m.outside()) {
+            if let Some(stands) = world.pose(body) {
+                dirt.settles(&stands, |at| self.dust.at(terrain.world(), at), past);
+                dirt.rained_on(&stands, rain, past);
+            }
+        }
     }
 }

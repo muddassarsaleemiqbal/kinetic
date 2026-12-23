@@ -9,6 +9,8 @@ use kn_stress::person::{PersonBench, PersonKind, Site, SiteSplit};
 
 use kn_shell::Cast;
 
+use crate::look::Thing;
+
 #[cfg(test)]
 mod tests;
 
@@ -149,7 +151,7 @@ impl Lab {
     /// Does what `act` asks; whether the bench must be built again.
     pub(crate) fn act(&mut self, act: Act) -> bool {
         let rebuild = match act {
-            Act::Bench(n) if (1..=7).contains(&n) && n != self.bench => {
+            Act::Bench(n) if (1..=8).contains(&n) && n != self.bench => {
                 self.bench = n;
                 true
             }
@@ -209,6 +211,13 @@ impl Lab {
             }
             Act::Off if self.bench == 3 => {
                 self.site.lock();
+                false
+            }
+            Act::Off if self.bench == 8 => {
+                if let Some(tools) = self.site.tools_mut() {
+                    tools.jack.jack.open = !tools.jack.jack.open;
+                    tools.douser.light();
+                }
                 false
             }
             Act::View => {
@@ -271,6 +280,7 @@ pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<LabRes>) {
         KeyCode::Digit5,
         KeyCode::Digit6,
         KeyCode::Digit7,
+        KeyCode::Digit8,
     ];
     for (n, key) in (1_u8..).zip(digits) {
         if keys.just_pressed(key) {
@@ -303,7 +313,7 @@ pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<LabRes>) {
 }
 
 /// Builds the bench again when asked, clearing what was drawn.
-pub(crate) fn rebuild(mut lab: ResMut<LabRes>, mut cast: Cast<crate::look::Thing>) {
+pub(crate) fn rebuild(mut lab: ResMut<LabRes>, mut cast: Cast<Thing>) {
     if !lab.0.rebuild {
         return;
     }

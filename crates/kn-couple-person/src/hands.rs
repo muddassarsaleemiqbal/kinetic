@@ -107,7 +107,7 @@ pub(crate) fn put_arm(
 impl Person {
     /// `segment`'s rotation with the body standing upright facing +x, the pose the arms' angles are measured from: its
     /// rest where the person faces, turned back (`docs/decisions.md` §635).
-    fn facing_x(&self, segment: Segment) -> Option<DQuat> {
+    pub(crate) fn facing_x(&self, segment: Segment) -> Option<DQuat> {
         Some(self.turned().inverse() * *self.spawned.get(segment.index())?)
     }
 
@@ -170,7 +170,7 @@ impl Person {
 
     /// Whether something the `side` hand would touch stands between the shoulder and `grip`, both straight to it and
     /// along the arm as `reached` has it. A hand at its grip already is not asked.
-    fn behind(&self, world: &World, side: Side, torso: &Torso, grip: &Grip, reached: &Reached) -> bool {
+    pub(crate) fn behind(&self, world: &World, side: Side, torso: &Torso, grip: &Grip, reached: &Reached) -> bool {
         let (_, [.., hand]) = arm_of(side);
         let (Some(hand), Some(now)) = (self.body(hand), self.grip_point(world, side)) else { return false };
         if (now - grip.point).length() <= THERE {
@@ -206,6 +206,18 @@ impl Person {
         most_lean: Radians,
         posture: &mut Posture,
     ) -> Result<Reached, Refusal> {
+        let aimed = self.trimmed(world, side, grip);
+        let reached = self.reach_posture(world, side, &aimed, most_lean, posture);
+        if reached.is_err()
+            && let Some(slot) = self.reach_trim.get_mut(usize::from(side == Side::Right))
+        {
+            slot.0 = DVec3::ZERO;
+        }
+        reached
+    }
+
+    /// `grip` moved by the free `side` hand's miss, now and as it has added up ([`Self::free_reach_posture`]), which is moved on by a step of the world.
+    pub(crate) fn trimmed(&mut self, world: &World, side: Side, grip: &Grip) -> Grip {
         let i = usize::from(side == Side::Right);
         let (trim, last) = self.reach_trim.get(i).copied().unwrap_or((DVec3::ZERO, None));
         let trim = if last.is_some_and(|l| (l - grip.point).length() <= NEW_REACH) { trim } else { DVec3::ZERO };
@@ -225,11 +237,10 @@ impl Person {
             _ => DVec3::ZERO,
         };
         let aimed = Grip { point: grip.point + trim + now.clamp_length_max(TRIM_MOST), ..*grip };
-        let reached = self.reach_posture(world, side, &aimed, most_lean, posture);
         if let Some(slot) = self.reach_trim.get_mut(i) {
-            *slot = (if reached.is_ok() { trim } else { DVec3::ZERO }, Some(grip.point));
+            *slot = (trim, Some(grip.point));
         }
-        reached
+        aimed
     }
 
     /// Sets the `side` arm's joints, and the lumbar's lean, in `posture` to `reached`.

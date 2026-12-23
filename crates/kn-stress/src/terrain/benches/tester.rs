@@ -21,7 +21,7 @@ mod tests;
 pub(super) use build::bench;
 pub use setting::{Dials, Setting};
 
-use kn_couple_dust::Wheel;
+use kn_couple_dust::{Dirt, Wheel};
 use kn_couple_traction::GroundTyre;
 use kn_math::DVec3;
 use kn_physics::{BodyId, Drive, ExternalKind, ExternalRowId, JointId, JointMotion, RowSide, World};
@@ -115,6 +115,8 @@ struct Tester {
     /// The passes read in this lane, and what is read now.
     read: Vec<Pass>,
     now: Pass,
+    /// The plate over its carriage, 2 m long and 1 wide, and what has come down on it.
+    dirt: Dirt,
     #[serde(skip)]
     dials: Option<Dials>,
 }
@@ -361,6 +363,13 @@ impl Machine for Tester {
         if let Foot::Tracks(tracks) = &self.foot {
             out.tracks.push(tracks.seen(world));
         }
+        if let Some(body) = world.pose(self.carriage) {
+            out.guarded(&body, &self.dirt);
+        }
+    }
+
+    fn outside(&mut self) -> Option<(BodyId, &mut Dirt)> {
+        Some((self.carriage, &mut self.dirt))
     }
 
     fn hash(&self, h: &mut Hasher) {

@@ -19,6 +19,7 @@
 //! - [`Mirror`]: a mirror's head that shakes on its arm, in the wind's eddies and on a shaken cab.
 //! - [`TankAir`]: the air over a tank's fuel, how it breathes, and the water it leaves.
 //! - [`GearOil`]: a transmission's oil, heated by what its parts lose, thinning until its pump cannot hold its pressure.
+//! - [`hand_tools`]: a hydraulic jack and a spanner on a nut, each worked by its lever.
 //! - [`Booster`]: a brake booster on the engine's vacuum, which goes hard once the engine has stopped.
 //! - [`ExhaustLine`]: a diesel's catalysts and soot filter on its machine, burnt clean on fuel from its own tank.
 //! - [`DefTank`]: the urea water its SCR catalyst is dosed with, which freezes, and without which its engine is held back.
@@ -48,6 +49,7 @@ pub mod fuel;
 mod fuel_heater;
 mod gear_oil;
 pub mod grid;
+pub mod hand_tools;
 mod heat;
 mod hydraulic_oil;
 pub mod intake;

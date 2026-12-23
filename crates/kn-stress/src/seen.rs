@@ -2,10 +2,13 @@
 //! and tracks. Each is read from the angle or the way the physics itself keeps, so that nothing a player sees at work stands still
 //! (`PLAN.md` §14.2).
 
+pub use kn_corrosion::Looks;
+use kn_couple_dust::Dirt;
 use kn_couple_terrain::Shoe;
 use kn_couple_tree::Look;
 use kn_math::{DQuat, DVec3};
 use kn_physics::{BodyId, Pose, Shape, World};
+use kn_units::Meters;
 
 /// The drawn sprocket's pitch radius under a crawler whose tracks are shoes on ideal drives, and its shoes' pitch, m: the
 /// excavators' (`crate::traction::excavator`), for a machine with neither.
@@ -123,9 +126,19 @@ pub struct Moving {
     pub rods: Vec<(Rod, [DVec3; 2], f64)>,
     /// The parts of trees that are no bodies.
     pub trees: Vec<Vec<(Look, Shape, Pose)>>,
+    /// Flat panels: each one's size, m, where it is, and what hides its paint.
+    pub panels: Vec<(DVec3, Pose, Looks)>,
 }
 
 impl Moving {
+    /// Adds a machine's panels as dirty as they are, its body at `body`.
+    pub fn guarded(&mut self, body: &Pose, dirt: &Dirt) {
+        self.panels.extend(dirt.panels.iter().map(|p| {
+            let [x, z] = p.size.map(Meters::value);
+            (DVec3::new(x, 0.02, z), body.compose(&p.at), p.grime.looks())
+        }));
+    }
+
     /// Adds the rigid wheels among `shoes`.
     pub fn roll(&mut self, world: &World, shoes: &[Shoe]) {
         self.wheels.extend(shoes.iter().filter_map(|s| Roll::of(world, s)));

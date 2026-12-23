@@ -4,7 +4,7 @@
 
 use bevy::prelude::*;
 use bevy::text::FontSize;
-use kn_stress::person::{Catch, Guarded, PersonBench, Shocked, Site, Task};
+use kn_stress::person::{Catch, Clamping, Filling, Guarded, PersonBench, Shocked, Site, Task, Tools};
 
 use crate::sim::{Lab, LabRes, Overlay, WINDOW};
 
@@ -12,7 +12,7 @@ use crate::sim::{Lab, LabRes, Overlay, WINDOW};
 mod tests;
 
 /// Lines the panel holds.
-pub(crate) const LINES: usize = 10;
+pub(crate) const LINES: usize = 11;
 
 /// A line's tone.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -179,6 +179,74 @@ fn shocked(s: Shocked) -> (String, Tone) {
     (line, if stopped || s.hand[1] { Tone::Bad } else { Tone::Plain })
 }
 
+/// What each of the ones with tools does.
+fn tools(tools: &Tools, world: &kn_physics::World) -> Vec<(String, Tone)> {
+    let (jack, nut, tank) = (tools.jack.read(world), tools.nut.read(world), tools.filler.read());
+    let (fire, leads) = (tools.douser.read(world), tools.jumper.read());
+    let doing = match tank.filling {
+        Filling::Taking => "taking the nozzle",
+        Filling::There(_) => "bringing it to the neck",
+        Filling::Pouring => "filling",
+        Filling::Back(_) => "hanging it up",
+        Filling::Done => "done",
+    };
+    let burns = if fire.burning {
+        format!("burning at {:.1} MW, {:.1} kW/m2 on them", fire.heat, fire.flux)
+    } else {
+        "out".to_owned()
+    };
+    let clamps = match leads.clamping {
+        Clamping::Taking(k) | Clamping::Over(k) | Clamping::On(k) => format!("clamp {} of 4", k + 1),
+        Clamping::Done if leads.turned => format!("the starter turned at {:.1} V", leads.cranked),
+        Clamping::Done => "all on, the last one sparked".to_owned(),
+    };
+    vec![
+        (
+            format!(
+                "jack: up {:.0} mm in {} strokes, {:.0} bar, {:.1} kN on it, {:.0} N on the lever{}",
+                jack.out.max(0.0),
+                jack.strokes,
+                jack.pressure,
+                jack.load,
+                jack.push,
+                if jack.open { ", let down" } else { "" }
+            ),
+            Tone::Plain,
+        ),
+        (
+            format!(
+                "wrench: {:.0} Nm, the bolt pulls {:.0} kN, {:.0} N on the wrench{}",
+                nut.torque,
+                nut.pull,
+                nut.push,
+                if nut.clicked { ", clicked" } else { "" }
+            ),
+            if nut.clicked { Tone::Good } else { Tone::Plain },
+        ),
+        (
+            format!(
+                "nozzle: {doing}, {:.1} L in, {:.1} L to go, {:.1} L spilled",
+                tank.litres, tank.lacks, tank.spilled
+            ),
+            if tank.spilled > 0.01 { Tone::Bad } else { Tone::Plain },
+        ),
+        (
+            format!(
+                "fire: {burns}; {:.1} kg of powder at {:.0} bar, pushes back with {:.0} N",
+                fire.powder, fire.gauge, fire.recoil
+            ),
+            if fire.burning { Tone::Bad } else { Tone::Good },
+        ),
+        (
+            format!(
+                "jump leads: {clamps}; flat battery {:.1} V, donor {:.1} V, {:.0} A",
+                leads.volts[0], leads.volts[1], leads.amps
+            ),
+            Tone::Plain,
+        ),
+    ]
+}
+
 /// The panel's lines.
 pub(crate) fn lines(lab: &Lab) -> Vec<(String, Tone)> {
     let site = &lab.site;
@@ -227,6 +295,7 @@ pub(crate) fn lines(lab: &Lab) -> Vec<(String, Tone)> {
         out.extend(comfort(site));
     }
     out.extend(site.live().map(|l| l.read(site.world())).into_iter().flatten().map(shocked));
+    out.extend(site.tools().map_or(Vec::new(), |t| tools(t, site.world())));
     if let Some((kind, scale, [one, ten])) = lab.checked {
         let same = one.is_some() && one == ten;
         out.push((
@@ -239,7 +308,7 @@ pub(crate) fn lines(lab: &Lab) -> Vec<(String, Tone)> {
     }
     out.truncate(LINES - 1);
     out.push((
-        "keys: 1-7 bench, R reset, P push, B block on the head, L lightning, N wind blower, arrows steer, U belt, I wet rungs, K supply off, or bench 3's door locked, Tab scene, [ ] scale, H hash, V eyes, O overlay, \
+        "keys: 1-8 bench, R reset, P push, B block on the head, L lightning, N wind blower, arrows steer, U belt, I wet rungs, K supply off, bench 3's door locked, or bench 8's jack down, Tab scene, [ ] scale, H hash, V eyes, O overlay, \
          F3 panel"
             .to_owned(),
         Tone::Plain,
