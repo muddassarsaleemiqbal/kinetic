@@ -13,6 +13,7 @@ use kn_terrain_world::{CELL, CellPos, MacroMap, SnowCover, Strata};
 use kn_units::{
     Kelvin, KilogramsPerCubicMeter, KilogramsPerSquareMeter, Meters, MetersPerSecond, Newtons, Radians, Seconds,
 };
+use kn_weather_surface::drift::{Fence, carried};
 
 /// The field: patches of 4 m along the lane and across it, and the lane's middle across it, m.
 const PATCHES: [i64; 2] = [16, 5];
@@ -43,6 +44,11 @@ const PER_BEAT: u32 = 4;
 
 /// How long the wind blows, min: past the lane's drifting shut.
 const BLOWS: u64 = 150;
+/// The hedge across the wind: how high it stands, m, how open it is, and where it stands across the field, m. A hedge is about as open as
+/// the guide's best fence.
+const HEDGE: [f64; 3] = [1.0, 0.45, 15.0];
+/// The density a new drift lies at, kg/m³, as the drifting itself uses.
+const DRIFTED: f64 = 250.0;
 
 /// What goes on in the field.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -65,6 +71,9 @@ pub struct Plough {
     steps: u32,
     /// Minutes of wind since the lane was opened.
     minutes: u64,
+    /// The hedge across the wind at the field's far edge, and how deep its drift has been laid at each cell across the field.
+    hedge: Fence,
+    laid: Vec<f64>,
 }
 
 impl Plough {
@@ -80,6 +89,8 @@ impl Plough {
     pub const MIDDLE: f64 = MIDDLE;
     /// The wind across it, m/s 10 m up.
     pub const WIND: f64 = WIND;
+    /// The hedge across the wind: how high it stands, m, how open it is, and where it stands across the field, m.
+    pub const HEDGE: [f64; 3] = HEDGE;
 
     /// The field under fresh snow and the plough before it; none where a part cannot be built.
     #[must_use]
@@ -109,7 +120,10 @@ impl Plough {
         ] {
             row(&mut world, force, moment)?;
         }
-        Some(Self { world, terrain, body, blade, drive, steps: 0, minutes: 0 })
+        let [high, open, _] = HEDGE;
+        let hedge = Fence::new(Meters::new(high), open);
+        let cells = usize::try_from(PATCHES[1] * 32).unwrap_or(0);
+        Some(Self { world, terrain, body, blade, drive, steps: 0, minutes: 0, hedge, laid: vec![0.0; cells] })
     }
 
     /// Where its body's middle is along the lane, m.
@@ -147,6 +161,7 @@ impl Plough {
                 upwind: true,
             };
             drift(&mut self.terrain, &blow, EVERY, self.minutes);
+            self.hedges(blow.wind[1], blow.air);
             self.minutes += 1;
             return;
         }
@@ -164,6 +179,57 @@ impl Plough {
             }
             self.steps += 1;
         }
+    }
+
+    /// A minute of the wind at the hedge: what it carries off the field piles against it, and the drift it holds is laid on the ground, each
+    /// cell by how much deeper it now lies than when it was last laid, in whole millimetres. The snow comes from the open country upwind, which is where the
+    /// wind's own load comes from.
+    fn hedges(&mut self, wind: MetersPerSecond, air: Kelvin) {
+        let brought = carried(wind, air, AIR, EVERY).value() / DRIFTED;
+        let _ = self.hedge.traps(brought);
+        let [_, _, across] = HEDGE;
+        let hedge = &self.hedge;
+        let deep = |z: f64| {
+            let back = z - across;
+            if back >= 0.0 { hedge.behind(Meters::new(back)) } else { hedge.ahead(Meters::new(-back)) }
+        };
+        let middle = |j: usize| (f64::from(u32::try_from(j).unwrap_or(0)) + 0.5) * CELL.value();
+        let depth_at = |z: f64| deep(z).value();
+        // The ground keeps its snow in whole millimetres, so a cell is only deepened when the drift has grown by one.
+        let grows: Vec<f64> = (0..self.laid.len())
+            .map(|j| {
+                let more = depth_at(middle(j)) - self.laid.get(j).copied().unwrap_or(0.0);
+                1e-3 * det_max(libm::floor(more * 1e3), 0.0)
+            })
+            .collect();
+        for (j, grew) in grows.iter().enumerate() {
+            if let Some(laid) = self.laid.get_mut(j) {
+                *laid += grew;
+            }
+        }
+        let first = CellPos::under(Meters::new(0.0), Meters::new(0.0)).z;
+        self.terrain.lay_weather(|key, patch| {
+            let o = key.origin();
+            for (x, z) in (0..32).flat_map(|x| (0..32).map(move |z| (x, z))) {
+                let cell = CellPos::new(o.x + x, o.z + z);
+                let j = usize::try_from(cell.z - first).unwrap_or(usize::MAX);
+                let Some(grew) = grows.get(j).copied().filter(|grew| *grew > 0.0) else { continue };
+                let was = patch.snow(cell).unwrap_or_default();
+                let mass = was.mass().value() + grew * DRIFTED;
+                let depth = was.depth().value() + grew;
+                let cover = SnowCover::new(
+                    KilogramsPerSquareMeter::new(mass),
+                    KilogramsPerCubicMeter::new(mass / det_max(depth, 1e-6)),
+                );
+                patch.set_snow(cell, cover);
+            }
+        });
+    }
+
+    /// How full the hedge's drift is, from 0 to 1, and how deep it lies against the hedge, m.
+    #[must_use]
+    pub fn hedge(&self) -> (f64, Meters) {
+        (self.hedge.filled(), self.hedge.behind(Meters::new(0.0)))
     }
 
     /// What holds the plough back: the row's force of its blade's last step.
@@ -219,6 +285,11 @@ impl Plough {
     }
 }
 
+/// The greater of two, so that no cell is ever asked to lose snow.
+fn det_max(a: f64, b: f64) -> f64 {
+    if a > b { a } else { b }
+}
+
 /// A field of rock, as hard as a road, under fresh snow.
 fn field() -> Terrain {
     let mut terrain = Terrain::new(MacroMap::flat(0, Strata::new(&[])));
@@ -263,5 +334,17 @@ mod tests {
         };
         let (first, second) = (after(&mut plough, 30), after(&mut plough, 90));
         assert!(((second - first) / 0.090 - 1.0).abs() < 0.05, "{first} then {second}");
+        // The hedge at the field's far edge has caught what the wind took off the field: 15 m/s at −10 °C brings 18.73 g/(m·s), so in
+        // 90 minutes 101 kg a metre, 0.40 m³ of drift at 250 kg/m³, which is a thirtieth of the 9.1 m³ a metre that a hedge a metre high
+        // holds. Its drift lies deepest against the hedge and tails off both ways, and upwind it stops short of the lane.
+        let (filled, deep) = plough.hedge();
+        let at = |z: f64| plough.snow(Meters::new(32.0), Meters::new(z))[0].value();
+        let band: Vec<String> =
+            [14.9, 14.0, 13.0, 12.0, 11.0, 10.0, 9.0, 8.0].iter().map(|z| format!("{z}: {:.3}", at(*z))).collect();
+        println!("{filled:.3} filled, {:.3} m deep at it; across the field {}", deep.value(), band.join(", "));
+        assert!((filled - 0.044).abs() < 0.005 && (deep.value() - 0.048).abs() < 0.005);
+        assert!(at(14.9) > at(13.0) && at(13.0) > at(11.0) && at(11.0) >= at(10.0));
+        // Its drift is spent by 11 m across, 1.2 m short of the lane's near edge, so the lane fills at the wind's own rate, as above.
+        assert!((at(10.0) - SNOW / FRESH.value()).abs() < 0.01, "{}", at(10.0));
     }
 }

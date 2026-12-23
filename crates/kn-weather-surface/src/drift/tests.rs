@@ -26,3 +26,54 @@ fn a_blizzard_blinds() {
     assert!((sees(15.0) - 206.0).abs() < 1.0 && (sees(20.0) - 39.4).abs() < 0.3, "{} and {} m", sees(15.0), sees(20.0));
     assert!(suspended(MetersPerSecond::new(7.9), air, eyes).value().abs() < f64::EPSILON);
 }
+
+/// The highway guide's own figures for a snow fence 1.2 m high and half open: a drift 33 heights back, 40 m, 1.3 m deep at its deepest,
+/// holding 13.6 m³ for each metre of its length, which is 4.6 times what a fence half as high holds, as the guide's 2.2 power has it. A
+/// seventh as much again lies upwind. A wall holds about two thirds of what the open fence does.
+#[test]
+fn a_fence_traps_the_drift_the_highway_guide_measured() {
+    let fence = Fence::new(Meters::new(1.2), 0.5);
+    let full = Fence { held: fence.capacity(), ..fence };
+    println!(
+        "{:.1} m3/m, {:.1} m back, {:.2} m deep",
+        fence.capacity(),
+        full.reach().value(),
+        full.behind(Meters::new(0.0)).value()
+    );
+    assert!((fence.capacity() - 13.55).abs() < 0.05 && (full.reach().value() - 39.6).abs() < 0.1);
+    assert!((full.behind(Meters::new(0.0)).value() - 1.32).abs() < 0.01);
+    assert!(full.behind(Meters::new(39.6)).value().abs() < 1e-9);
+    let half = Fence::new(Meters::new(0.6), 0.5);
+    println!("{:.2} m3/m for the low one, {:.2} times", half.capacity(), fence.capacity() / half.capacity());
+    assert!((fence.capacity() / half.capacity() - 4.59).abs() < 0.02);
+    assert!(
+        (full.ahead(Meters::new(0.0)).value() - 1.32).abs() < 0.01 && full.ahead(Meters::new(6.0)).value().abs() < 1e-9
+    );
+    let wall = Fence::new(Meters::new(1.2), 0.0);
+    println!("{:.1} m3/m behind a wall", wall.capacity());
+    assert!((wall.capacity() / fence.capacity() - 0.65).abs() < 1e-9);
+    let airy = Fence::new(Meters::new(1.2), 0.9);
+    assert!((airy.capacity() / fence.capacity() - 0.2).abs() < 1e-9);
+}
+
+/// A drift fills from nothing and then passes the snow on: 13.6 m³ of it a metre fill a 1.2 m fence, and everything after that blows over and
+/// goes on down the wind. Half full, the drift is half as deep and reaches 28 m rather than 40.
+#[test]
+fn a_full_drift_lets_the_rest_blow_on() {
+    let mut fence = Fence::new(Meters::new(1.2), 0.5);
+    assert!(fence.filled().abs() < 1e-12 && fence.behind(Meters::new(1.0)).value().abs() < 1e-12);
+    let over = fence.traps(0.5 * fence.capacity());
+    println!(
+        "{:.2} filled, {:.2} m deep, {:.1} m back, {over:.2} m3/m on",
+        fence.filled(),
+        fence.behind(Meters::new(0.0)).value(),
+        fence.reach().value()
+    );
+    assert!(over.abs() < 1e-12 && (fence.filled() - 0.5).abs() < 1e-9);
+    assert!((fence.behind(Meters::new(0.0)).value() - 0.66).abs() < 0.01 && (fence.reach().value() - 28.0).abs() < 0.1);
+    let over = fence.traps(10.0);
+    // 10 m3/m on a drift with 6.8 of room left leaves 3.2 to blow on.
+    println!("{:.2} filled, {over:.2} m3/m blew on", fence.filled());
+    assert!((fence.filled() - 1.0).abs() < 1e-9 && (over - 3.22).abs() < 0.05, "{over}");
+    assert!((fence.traps(5.0) - 5.0).abs() < 1e-12);
+}

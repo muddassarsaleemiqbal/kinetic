@@ -340,7 +340,9 @@ network and gives tyres Svendenius's measured grip on ice (0.08 of dry) and pack
 cell came on 2026-12-22 (§572; `weather-radiation.md` §3). Since then too (§561) a blade clears the snow cover into banks, a tyre packs it to 550 kg/m³ and pays
 the work of it, and the wind drifts it into the lee of what stands over it (`kn_weather_surface::drift`,
 `kn_couple_weather::drift`): threshold, hopping snow and fetch from Li & Pomeroy (1997), Pomeroy & Gray (1990) and Liston &
-Sturm (1998).
+Sturm (1998). Since 2026-12-23 (§1156) a wall, a hedge or a snow fence traps its own drift
+(`kn_weather_surface::drift::Fence`): what it holds, how far back and how deep the drift lies, and how much blows on once it is full,
+from the Strategic Highway Research Program's *Snow Fence Guide* (SHRP-H-320, 1991, out of Tabler's Wyoming measurements).
 
 Since the same day (§573) a flash carries its whole charge, burns through thin steel and lights the petrol under it, drops people
 who stand near where it enters the ground (`kn_weather_lightning::harm`), and strikes a site's vehicles, which drive on with a holed tyre.

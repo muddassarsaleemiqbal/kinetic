@@ -30499,3 +30499,37 @@ cure.
 **What is left standing.** A short through a real cable, milliohms, goes through the solver as it did and still
 blows its fuse. The fuse's arc keeps its corner at the hold-off voltage, since nothing shown here needs it moved.
 The gigohm at the top of the range stays: that is an insulation resistance, and a real one.
+## 1156. The drift a wall, a hedge or a snow fence traps (`weather-precip.md` §2.2) (2026-12-23)
+
+The drifting (§561) lays snow in the lee of what stands over the ground in the height map, so a wall, a hedge or a snow fence, which
+stands on the ground and is no part of it, trapped nothing. The highway authorities measured such drifts for decades, because a fence
+set right keeps a road clear all winter, and the figures are public: Tabler's work for Wyoming, gathered in the Strategic Highway
+Research Program's *Snow Fence Guide* (SHRP-H-320, 1991). A drift behind a fence reaches 30 to 35 of its heights downwind and lies
+1.0 to 1.2 heights deep at its deepest; about a seventh as much again gathers upwind of it; what it can hold grows as the 2.2 power
+of its height, so a fence twice as high holds 4.6 times as much snow; a fence 40 to 50 % open holds the most, a solid wall about two
+thirds of that, and one that is mostly air little; and a fence has to stand at least 35 heights upwind of what it protects, or its own
+drift reaches the road.
+
+`kn_weather_surface::drift::Fence` is that, with `height` and `open`: `capacity` is `1.1 · 33/4 · H^2.2` cubic metres for each metre of
+its length, times what its openness keeps; `traps` fills it with the snow brought to it and gives back what blows on over a full drift;
+`behind` is `1.1 H (1 − x/33H)³` times how full it is, and `ahead` the same over a seventh of the reach. The cube is a fit to the
+guide's own pictures of a growing drift, not a measured law, and is marked as an estimate. A fence 1.2 m high and half open holds
+13.6 m³ a metre, reaches 39.6 m and lies 1.32 m deep, all inside the guide's bands.
+
+## 1157. A hedge across the wind at the lab's snowplough field (`weather.md` §8.3, bench 3) (2026-12-23)
+
+Bench 3 ploughs a lane and then lets a 15 m/s wind at −10 °C drift it shut. Nothing in it showed §1156, so a hedge a metre high and
+45 % open now stands across the wind 15 m over the field, 5 m before its far edge and 5 m downwind of the lane. Each drifting minute
+the snow the wind carries, `carried` in the air's own density, is offered to it in cubic metres a metre; what it keeps is laid on the
+ground as cover, each cell by how much deeper the drift now lies there, in whole millimetres, because the terrain keeps its snow in
+whole millimetres and a tenth of one would round away every minute and never gather.
+
+In 90 minutes the wind brings it 0.40 m³ a metre, a twentieth of what it holds, and the drift lies 49 mm against it, 31 mm a metre
+upwind, 9 mm two metres upwind and nothing by four. So the drift stops 1.2 m short of the lane's near edge and the lane fills at the
+wind's own rate, as before. A hedge as high standing nearer than the guide's 35 heights would drift the lane shut itself, which is why
+the guide asks for the setback; the bench's field is 20 m wide, so a taller hedge could not stand clear of the lane at all. The snow
+the hedge catches comes from the open country upwind, which is where the wind's own load comes from, so the field itself loses none.
+
+The hedge is drawn as a dark green row 0.4 m thick across the whole field, at its own height and not the field's stretched one, so
+that the drift has a cause the player can see, and the bench's panel now reads out how deep the snow lies against it and how full it
+is. The thickness is a drawing choice, not a thing the physics knows: the law goes by height and openness alone.

@@ -41,6 +41,8 @@ pub(crate) enum Part {
     Blade,
     /// One of its wheels.
     Wheel(u8),
+    /// The hedge across the wind at the field's far edge.
+    Hedge,
 }
 
 /// Where the point `along` the lane, `up` and `across` it, in metres, is drawn.
@@ -51,6 +53,9 @@ fn at(lab: &Lab, along: f64, up: f64, across: f64) -> DVec3 {
     let [long, _] = Plough::size();
     foot + DVec3::new((along - 0.5 * long) * SCALE, RAISE + up * SCALE, SOUTH + across * SCALE)
 }
+
+/// How thick the hedge is drawn, m.
+const HEDGE_THICK: f64 = 0.4;
 
 /// How deep the snow lies at a place, m, cover and thrown.
 fn deep(plough: &Plough, along: f64, across: f64) -> f64 {
@@ -114,7 +119,14 @@ pub(crate) fn show(lab: Res<Lab>, mut cast: Cast<Part>, mut drawn: Local<Option<
         let middle = at(&lab, x + ahead * Plough::BODY.x, radius, wide + aside * (Plough::BODY.z - broad + 0.1));
         (Part::Wheel(n), Placed::at(middle).turned(rolled), None)
     });
+    let [high, _, across] = Plough::HEDGE;
+    let [long_field, _] = Plough::size();
     let bodies = [
+        (
+            Part::Hedge,
+            Placed::at(at(&lab, 0.5 * long_field, 0.5 * high, across)),
+            Some(block(DVec3::new(long_field, high, HEDGE_THICK), [38, 82, 44])),
+        ),
         (
             Part::Truck,
             Placed::at(at(&lab, x, 0.5 * Plough::BODY.y + 0.6, wide)),
@@ -150,12 +162,18 @@ pub(crate) fn words(plough: &Plough) -> String {
             plough.draft().value() * 1e-3,
             loose * 1e-3
         ),
-        Ploughing::Drifting | Ploughing::Shut => format!(
-            "snowplough: {:.0} min of {:.0} m/s wind across the lane: {:.0} mm of snow in it (P ploughs again)",
-            f64::from(u32::try_from(plough.minutes()).unwrap_or(u32::MAX)),
-            Plough::WIND,
-            plough.lane() * 1e3
-        ),
+        Ploughing::Drifting | Ploughing::Shut => {
+            let (filled, deep) = plough.hedge();
+            format!(
+                "snowplough: {:.0} min of {:.0} m/s wind across the lane: {:.0} mm of snow in it, {:.0} mm against the hedge, \
+                 {:.0} % of what it holds (P ploughs again)",
+                f64::from(u32::try_from(plough.minutes()).unwrap_or(u32::MAX)),
+                Plough::WIND,
+                plough.lane() * 1e3,
+                deep.value() * 1e3,
+                100.0 * filled
+            )
+        }
     }
 }
 
