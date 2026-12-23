@@ -31151,7 +31151,7 @@ has a residual above tolerance and is unaffected, since the test is the same res
 **What it cures.** Seeds 2000274 and 2000342, the two circuit faults on the list of what is left before the speed
 work, and it keeps 300034 and 300058 green. A step that used to be reported unconverged took short steps
 (`substep_unconverged`) for nothing, so a few scenes may run their networks in fewer substeps than before.
-## 1100. The tank wagons drawn, with the diesel's own surface in them (`left-before-speed.md` P7's second finding; `kn_stress::machines::wagon`) (2026-12-23)
+## 1112. The tank wagons drawn, with the diesel's own surface in them (`left-before-speed.md` P7's second finding; `kn_stress::machines::wagon`) (2026-12-23)
 
 **Context.** §1099's walk found bench 5's two tank wagons showing nothing: the solver was rolling two half-full 95 m³ barrels, one bare and one with three baffles, braking them at a set rate and pushing the wagons back with up to 56 kN of slosh, and the bench drew two wheels on a slab.
 
