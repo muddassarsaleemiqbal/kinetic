@@ -6,7 +6,7 @@
 //! own axes are the bogie's: `x` along it, `y` up and `z` across.
 
 use kn_math::DVec3;
-use kn_physics::{BodyId, ExternalKind, ExternalRowId, JointError, RowSide, World};
+use kn_physics::{BodyId, ExternalKind, ExternalRowId, JointError, Pose, RowSide, World};
 use kn_suspension::axlebox::AxleBox;
 use kn_units::{Meters, Newtons};
 
@@ -18,6 +18,9 @@ use crate::coupler_rows::Hitch;
 const RUBS: (f64, f64) = (2.0e7, 2.0e4);
 /// What damps its horn and its coils' own steel, N·s/m, along and across: an estimate of a few hundredths of critical.
 const STEEL: (f64, f64) = (1.0e5, 1.0e4);
+/// How far past its springs' solid height a frame comes down on a wheelset whose journal has broken off in the box, m: the box's housing,
+/// its bearing in it, no longer stands between them (an estimate from a 0.3 m box's size).
+const CLEAR: f64 = 0.15;
 /// A box that has moved less than this since its rows were set, m, at less than this, m/s, leaves them as they are, so that
 /// a standing wagon may fall asleep on its springs.
 const STILL: (f64, f64) = (1e-6, 1e-4);
@@ -33,6 +36,9 @@ pub struct Boxed {
     rows: [ExternalRowId; 5],
     /// Where it stood and how fast it went as its rows were last set.
     set: Option<(DVec3, DVec3)>,
+    /// Whether the axle has broken off in it.
+    #[serde(default)]
+    gone: bool,
 }
 
 /// Where a box is from its place with its springs free, in the frame's own axes, how fast it goes there, and those axes.
@@ -66,12 +72,15 @@ impl Boxed {
         if !world.pair_external_rows(one, two) {
             return Err(JointError::BadExternalRow);
         }
-        Ok(Self { springs, frame, centre, rows, set: None })
+        Ok(Self { springs, frame, centre, rows, set: None, gone: false })
     }
 
     /// Sets it for a coming step. False where a body is gone or the world refused a row.
     pub fn prepare(&mut self, world: &mut World) -> bool {
         let Some(s) = stands(world, self.frame, self.centre) else { return false };
+        if self.gone {
+            return self.prepare_gone(world, &s);
+        }
         let still = |(at, rate): (DVec3, DVec3)| (s.at - at).length() < STILL.0 && (s.rate - rate).length() < STILL.1;
         if self.set.is_some_and(still) {
             return true;
@@ -97,6 +106,51 @@ impl Boxed {
             let sides = sides([self.frame.body, self.centre.body], *axis, s.point);
             world.set_external_row_sides(row, &sides) && world.set_external_row(row, kind)
         })
+    }
+
+    /// Breaks the axle off in it: the frame's corner has nothing under it from the next step on, until the axle's stump meets the frame.
+    pub const fn break_off(&mut self) {
+        self.gone = true;
+    }
+
+    /// Whether the axle has broken off in it.
+    #[must_use]
+    pub const fn broken_off(&self) -> bool {
+        self.gone
+    }
+
+    /// Where it is in the world: on its axle, or hanging in the frame once that has broken off in it.
+    #[must_use]
+    pub fn place(&self, world: &World) -> Option<Pose> {
+        let on = if self.gone { self.frame } else { self.centre };
+        let pose = world.pose(on.body)?;
+        Some(Pose { position: pose.transform_point(on.point), rotation: pose.rotation })
+    }
+
+    /// Where the frame holds it, its springs free.
+    pub(crate) const fn held(&self) -> Hitch {
+        self.frame
+    }
+
+    /// The axle's stump under the frame's corner, once it has come up to it.
+    fn prepare_gone(&mut self, world: &mut World, s: &Stands) -> bool {
+        self.set = Some((s.at, s.rate));
+        let met = s.at.y - self.springs.solid.value() - CLEAR;
+        let [up, rest @ ..] = self.rows;
+        let [_, along, _] = s.axes;
+        let sides = sides([self.frame.body, self.centre.body], along, s.point);
+        let stop = ExternalKind::Compliant {
+            stiffness: self.springs.horn.value(),
+            damping: if met > 0.0 { STEEL.0 } else { 0.0 },
+            position: -met,
+            least: 0.0,
+            most: f64::INFINITY,
+        };
+        let [ahead, across, one, two] = rest;
+        world.set_external_row_sides(up, &sides)
+            && world.set_external_row(up, stop)
+            && [ahead, across].into_iter().all(|r| world.set_external_row(r, IDLE))
+            && [one, two].into_iter().all(|r| world.set_external_row(r, rub(0.0, 0.0)))
     }
 
     /// How far its springs are pressed, as last set.

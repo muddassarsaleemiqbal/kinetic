@@ -26,7 +26,7 @@ use super::prepare::{Under, idle};
 use super::wheelset::{Patch, Rails, State, Wheelset};
 
 /// The height of a rail, m: 60E1's 172 mm (EN 13674-1), the sleepers' top under the rails' datum.
-const RAIL: f64 = 0.172;
+pub(super) const RAIL: f64 = 0.172;
 /// How far a flange's tip reaches past the wheel's tread, m: S1002's 28 mm flange (EN 13715).
 const FLANGE: f64 = 0.028;
 /// The sleepers' spacing along the track, middle to middle, and a sleeper's breadth, m: 0.6 m on main lines, and a wooden
@@ -35,15 +35,15 @@ pub(super) const SPACING: f64 = 0.6;
 pub(super) const SLEEPER: f64 = 0.26;
 /// The ballast's stiffness under one end of a sleeper, N/m: 25.5 MN/m (Kouroussis et al.'s track, as used in
 /// arXiv 2301.01524, table 1).
-const BALLAST: f64 = 25.5e6;
+pub(super) const BALLAST: f64 = 25.5e6;
 /// Its damping, N·s/m: critical for half a 22.5 t axle, EN 15528's category D, on that stiffness, `2 √(k m)`.
-const CRUSH: f64 = 1.07e6;
+pub(super) const CRUSH: f64 = 1.07e6;
 /// What a sleeper's concrete bears under a flange's tip, Pa: C50/60's own strength (EN 1992-1-1, Table 3.1), with none of
 /// the help of concrete round it, for a wheel cuts it at its edge; and the tip's width, m.
 const BEARS: f64 = 50.0e6;
 const TIP: f64 = 0.030;
 /// Steel sliding on sleepers and stones: the friction `tracks.md` §4.2 gives a steel shoe on paving.
-const FRICTION: f64 = 0.5;
+pub(super) const FRICTION: f64 = 0.5;
 
 impl Wheelset {
     /// Whether it has derailed: a flange has passed over its rail's crown, and its wheels run on the sleepers. It

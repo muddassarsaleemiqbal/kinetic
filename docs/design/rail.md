@@ -263,6 +263,19 @@ holes, at 13 mm, and past what they stand they shear.
   rails that the wheels run on, and each wheel strikes them.
 - A track whose gaps have run shut, or that was laid without, buckles as a welded one does.
 
+### 4.5 A hot box
+
+An axle turns in a tapered roller bearing in each of its boxes. A sound one takes 200 to 530 W from the train and runs 20 to 50 K warmer than the air. One whose cage has broken or whose
+rollers have spalled drags several times as much, and more the further it runs. Once its grease is gone its rollers stop, and the journal turns in the inner rings, steel on steel
+under 10 to 17 t: 100 to 200 kW into forty kilograms of axle end. It glows within a minute, bends off, and the bogie comes down.
+
+- **Law** (`kn_rail::hotbox::Bearing`, §1103): two warm bodies, the cup with its adapter, which a detector by the track sees, and the rollers with the journal. Sound, it drags with
+  `6.6 N·m + 17 µm · W`, and the air takes `4.5 + 1.9 v^0.6` W/K off it (`v` in m/s). Broken, that drag is `6.5 + 4·10⁻⁴ n` times as much after `n` turns. At 180 °C in its middle it seizes, and
+  drags with `0.3 W d / 2`. The journal's end is off once the load bends it with more than its steel's yield stands so hot (EN 1993-1-2, Table 3.1).
+- **Checked** on test rigs' sound bearings, and on the wagon that derailed at East Palestine on 3 February 2023: nine readings of a sound bearing, two of a failing one, and the axle off within a mile of the last.
+- **In the world** (`kn_couple_traction::HotBox`, §1104): the bearing drags on its wheelset. Once the journal is off, the box lets go, the load on the axle's other end tips the axle over that wheel, and
+  the frame's corner falls until it ploughs the sleepers.
+
 ---
 
 ## 5. Couplers and buffers

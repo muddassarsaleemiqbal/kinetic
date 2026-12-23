@@ -1,10 +1,13 @@
 //! The four stations against hand figures: Klingel's wavelength, the films' friction, Nadal's limit and the parted
 //! bogies.
 
-use super::{Climb, Ends, Leaves, Load, Ride, Riding, Rode, Season, Siding, Sleepers, Sunny, Sway, Tread, Turnout};
+use super::{
+    Burning, Climb, Ends, Leaves, Load, Ride, Riding, Rode, Season, Siding, Sleepers, Sunny, Sway, Tread, Turnout,
+};
 use crate::traction::train::profile::RADIUS;
 use kn_rail::buckle::{Ballast, Track, gape};
 use kn_rail::creep::Railhead;
+use kn_rail::hotbox::State;
 use kn_units::{DeltaKelvin, NewtonsPerMeter};
 
 /// The physics steps a second.
@@ -429,4 +432,45 @@ fn a_bolted_track_lies_still_in_the_sun_until_its_gaps_are_shut() {
     assert!(goes.derailed > 0 && goes.joint.unwrap() < 1e-3, "{goes:?}");
     assert!(clatters.derailed == 0 && clatters.gap == 0.0, "{clatters:?}");
     assert!((clatters.joint.unwrap() - 0.013).abs() < 1e-6 && clatters.blow > 1.1 * lies.blow, "{clatters:?}");
+}
+
+/// A full wagon's broken bearing seizes within a few kilometres of its hour's running, burns its journal off in minutes, and its axle, held at the other end alone, lifts out
+/// of its rail; the frame's corner comes down on the sleepers. One whose bearing is sound runs on, hardly warm.
+#[test]
+fn a_broken_bearing_burns_its_axle_off_and_derails_its_wagon() {
+    let mut s = Burning::new(true).expect("the wagon builds");
+    let (mut was, mut t, mut seized, mut burnt, mut off) = (State::Failing, 0.0, None, None, None);
+    let mut down = 0.0_f64;
+    loop {
+        let over = s.step();
+        t += 1.0 / f64::from(RATE);
+        let r = s.reading();
+        if r.state != was {
+            match r.state {
+                State::Seized => seized = Some(t),
+                State::Burnt => burnt = Some(t),
+                _ => {}
+            }
+            was = r.state;
+        }
+        if r.derailed > 0 && off.is_none() {
+            off = Some(t);
+        }
+        down = down.max(r.down);
+        if over {
+            break;
+        }
+    }
+    let r = s.reading();
+    println!("seized {seized:?}, burnt {burnt:?}, off {off:?}, corner down with {down:.0} N; {r:?} {:.2?}", s.front());
+    let (seized, burnt, off) = (seized.unwrap(), burnt.unwrap(), off.expect("derailed"));
+    assert!((60.0..300.0).contains(&(4.0 * (burnt - seized))), "{}", 4.0 * (burnt - seized));
+    assert!(off >= burnt && off - burnt < 5.0 && down > 5e4, "{off} {burnt} {down}");
+    assert!(r.speed < 5.0 && s.front().y > 0.5, "{r:?}");
+    let mut s = Burning::new(false).unwrap();
+    for _ in 0..480 {
+        assert!(!s.step());
+    }
+    let r = s.reading();
+    assert!(r.state == State::Sound && r.derailed == 0 && (10.0..30.0).contains(&r.warmer[0]), "{r:?}");
 }

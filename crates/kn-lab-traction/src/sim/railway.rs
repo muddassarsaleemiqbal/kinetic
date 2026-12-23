@@ -1,11 +1,12 @@
-//! Bench 5's seven stations: what a key does to each, its frame, and what it shows.
+//! Bench 5's eight stations: what a key does to each, its frame, and what it shows.
 
 use kn_math::DVec3;
-use kn_physics::{BodyId, World};
+use kn_physics::{BodyId, Pose, World};
 use kn_rail::creep::Railhead;
+use kn_rail::hotbox::State;
 use kn_rail_network::Network;
 use kn_stress::traction::bench::rail::{
-    Climb, Ends, Leaves, Load, Ride, Riding, Season, Siding, Sleepers, Sunny, Sway, Tread, Turnout,
+    Burning, Climb, Ends, Leaves, Load, Ride, Riding, Season, Siding, Sleepers, Sunny, Sway, Tread, Turnout,
 };
 
 use super::{Act, View};
@@ -33,6 +34,8 @@ pub(crate) enum Station {
     Siding,
     /// The wagon over welded track in the heat and the frost.
     Weather,
+    /// The wagon with a broken axle bearing.
+    HotBox,
 }
 
 impl Station {
@@ -45,7 +48,8 @@ impl Station {
             Self::Turnout => Self::Ride,
             Self::Ride => Self::Siding,
             Self::Siding => Self::Weather,
-            Self::Weather => Self::Sway,
+            Self::Weather => Self::HotBox,
+            Self::HotBox => Self::Sway,
         }
     }
 
@@ -59,6 +63,7 @@ impl Station {
             Self::Ride => "[ ] speed  L load  G track  P brakes  T on air: 80 get on, then a spring bursts",
             Self::Siding => "L what its sleepers are",
             Self::Weather => "L the weather  G its ballast  T welded or bolted",
+            Self::HotBox => "L its bearing broken or sound",
         }
     }
 }
@@ -77,6 +82,8 @@ pub(crate) struct Setting {
     pub(crate) sleepers: Sleepers,
     /// The weather the track stands in, whether its ballast was tamped lately, and how its rails meet.
     pub(crate) season: (Season, bool, Ends),
+    /// Whether the wagon's axle bearing has broken.
+    pub(crate) broken: bool,
 }
 
 impl Default for Setting {
@@ -88,6 +95,7 @@ impl Default for Setting {
             ride: Riding::default(),
             sleepers: Sleepers::Rotten,
             season: (Season::Summer, true, Ends::Welded),
+            broken: true,
         }
     }
 }
@@ -100,6 +108,7 @@ enum Run {
     Ride(Ride),
     Siding(Siding),
     Weather(Sunny),
+    HotBox(Burning),
 }
 
 /// A station on bench 5.
@@ -119,6 +128,7 @@ impl Railway {
             Station::Turnout => Run::Turnout(Turnout::new(setting.diverging)?),
             Station::Ride => Run::Ride(Ride::new(setting.ride)?),
             Station::Siding => Run::Siding(Siding::new(setting.sleepers)?),
+            Station::HotBox => Run::HotBox(Burning::new(setting.broken)?),
             Station::Weather => {
                 let (season, tamped, ends) = setting.season;
                 Run::Weather(Sunny::new(season, tamped, ends)?)
@@ -203,6 +213,10 @@ impl Railway {
                 setting.season.2 = setting.season.2.next();
                 true
             }
+            (Act::Wear, Run::HotBox(_)) => {
+                setting.broken = !setting.broken;
+                true
+            }
             (Act::Ground, Run::Turnout(s)) => {
                 s.lift_checks();
                 false
@@ -226,13 +240,14 @@ impl Railway {
                 Run::Ride(s) => s.step(),
                 Run::Siding(s) => s.step(),
                 Run::Weather(s) => s.step(),
+                Run::HotBox(s) => s.step(),
             };
         }
         let lying = match &self.run {
             Run::Sway(s) => s.reading().derailed,
             Run::Climb(s) => s.reading().derailed,
             Run::Ride(s) => s.reading().derailed > 0,
-            Run::Leaves(_) | Run::Turnout(_) | Run::Siding(_) | Run::Weather(_) => false,
+            Run::Leaves(_) | Run::Turnout(_) | Run::Siding(_) | Run::Weather(_) | Run::HotBox(_) => false,
         };
         self.lying += u32::from(lying);
         over || self.lying > DERAILED
@@ -247,6 +262,7 @@ impl Railway {
             Run::Ride(s) => s.world(),
             Run::Siding(s) => s.world(),
             Run::Weather(s) => s.world(),
+            Run::HotBox(s) => s.world(),
         }
     }
 
@@ -265,6 +281,7 @@ impl Railway {
             Run::Ride(s) => s.network(),
             Run::Siding(s) => s.network(),
             Run::Weather(s) => s.network(),
+            Run::HotBox(s) => s.network(),
         }
     }
 
@@ -278,6 +295,7 @@ impl Railway {
             Run::Ride(s) => s.axles(),
             Run::Siding(s) => s.axles(),
             Run::Weather(s) => s.axles(),
+            Run::HotBox(s) => s.axles(),
         }
     }
 
@@ -285,7 +303,13 @@ impl Railway {
     pub(crate) const fn leaves(&self) -> Option<[f64; 2]> {
         match &self.run {
             Run::Leaves(_) => Some(Leaves::lying()),
-            Run::Sway(_) | Run::Climb(_) | Run::Turnout(_) | Run::Ride(_) | Run::Siding(_) | Run::Weather(_) => None,
+            Run::Sway(_)
+            | Run::Climb(_)
+            | Run::Turnout(_)
+            | Run::Ride(_)
+            | Run::Siding(_)
+            | Run::Weather(_)
+            | Run::HotBox(_) => None,
         }
     }
 
@@ -294,6 +318,12 @@ impl Railway {
         let Run::Weather(s) = &self.run else { return None };
         let r = s.reading();
         Some(r.aside + r.gap)
+    }
+
+    /// Where its hot axle box is, how it is turned and how hot its journal is, K; whether its axle has broken off in it.
+    pub(crate) fn hot(&self) -> Option<(Pose, f64, bool)> {
+        let Run::HotBox(s) = &self.run else { return None };
+        s.journal()
     }
 
     /// Where its first vehicle is.
@@ -306,6 +336,7 @@ impl Railway {
             Run::Ride(s) => s.front(),
             Run::Siding(s) => s.front(),
             Run::Weather(s) => s.front(),
+            Run::HotBox(s) => s.front(),
         }
     }
 
@@ -319,6 +350,7 @@ impl Railway {
             Run::Ride(s) => ride_lines(s),
             Run::Siding(s) => siding_lines(s),
             Run::Weather(s) => weather_lines(s),
+            Run::HotBox(s) => hot_lines(s),
         }
     }
 }
@@ -498,6 +530,47 @@ fn weather_lines(s: &Sunny) -> Vec<(String, Tone)> {
         (format!("{} of its 4 wheelsets derailed", r.derailed), Tone::Bad)
     } else {
         (format!("every wheelset on its rails, been over {} times", r.passes), Tone::Good)
+    });
+    out
+}
+
+fn hot_lines(s: &Burning) -> Vec<(String, Tone)> {
+    let r = s.reading();
+    let state = match r.state {
+        State::Sound => ("its leading left bearing is sound", Tone::Good),
+        State::Failing => ("its leading left bearing has broken up, and runs on", Tone::Busy),
+        State::Seized => ("the bearing has seized: the axle turns in it, steel on steel", Tone::Bad),
+        State::Burnt => ("the axle's end has burnt off", Tone::Bad),
+    };
+    let [cup, journal] = r.warmer;
+    let clock = if matches!(r.state, State::Seized | State::Burnt) { "four" } else { "sixty" };
+    let mut out = vec![
+        (format!("bench 5, a full wagon of 90 t at {:.0} km/h in frosty air", r.speed * 3.6), Tone::Plain),
+        (state.0.to_owned(), state.1),
+        (
+            format!(
+                "a detector by the track would read {cup:.0} K over the air; the axle's end is {journal:.0} K over it"
+            ),
+            Tone::Plain,
+        ),
+        (
+            format!("the bearing takes {:.1} kW; its heat runs {clock} times as fast as the wagon", r.takes / 1e3),
+            Tone::Plain,
+        ),
+    ];
+    if r.state != State::Burnt {
+        let tone = if r.near > 0.5 { Tone::Bad } else { Tone::Plain };
+        out.push((
+            format!("it carries {:.0} kN, {:.0} % of what the axle's end bears so hot", r.load / 1e3, r.near * 100.0),
+            tone,
+        ));
+    } else if r.down > 0.0 {
+        out.push((format!("the bogie's corner ploughs the sleepers with {:.0} kN on it", r.down / 1e3), Tone::Bad));
+    }
+    out.push(if r.derailed > 0 {
+        (format!("{} of its 4 wheelsets derailed", r.derailed), Tone::Bad)
+    } else {
+        ("every wheelset on its rails".to_owned(), Tone::Good)
     });
     out
 }

@@ -1,4 +1,4 @@
-//! Bench 5, rail wheels (`tyres-tracks-rail.md` §8.2; `rail.md` §2–§6), seven stations on the profiles the freight train
+//! Bench 5, rail wheels (`tyres-tracks-rail.md` §8.2; `rail.md` §2–§6), eight stations on the profiles the freight train
 //! C3 runs on ([`crate::traction::train::profile`]):
 //!
 //! - **Sway** ([`Sway`]): a lone wheelset under its axle boxes, set rolling 3 mm off its centre on straight track. Its
@@ -16,7 +16,10 @@
 //! - **Siding** ([`Siding`]): a loaded wagon shunted to and fro round a tight curve, part of it on rotten sleepers: its flanges push the
 //!   rails apart until a wheel drops between them.
 //! - **Weather** ([`Sunny`]): the same wagon to and fro over welded track that buckles in the heat and breaks in the frost.
+//! - **Hot box** ([`Burning`]): a full wagon with a broken axle bearing: it warms for the better part of an hour, seizes, and in two minutes more its axle has
+//!   burnt off and the bogie comes down.
 
+mod burning;
 mod climb;
 mod leaves;
 mod lone;
@@ -29,6 +32,7 @@ mod tests;
 mod turnout;
 mod welded;
 
+pub use burning::{Burning, Reading as Burnt};
 pub use climb::Climb;
 pub use leaves::Leaves;
 pub use ride::{Load, Reading as Rode, Ride, Setting as Riding};

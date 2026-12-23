@@ -72,5 +72,6 @@ pub(super) fn lone(
         air: None,
         bars: Vec::new(),
         rods: Vec::new(),
+        hot: None,
     })
 }

@@ -24,7 +24,7 @@ use kn_units::{KilogramMetersSquared, Kilograms, Meters, Newtons};
 
 use super::profile::RADIUS;
 use crate::traction::air::{Air, Kit};
-use kn_couple_traction::{Axle, Boxed, Hitch, Rates, Rolled, Slung, Wheelset};
+use kn_couple_traction::{Axle, Boxed, Hitch, HotBox, Rails, Rates, Rolled, Slung, Wheelset};
 
 /// The wheels' taping lines either side of a wheelset's middle.
 const TAPING: f64 = 0.75;
@@ -230,9 +230,26 @@ pub struct Vehicle {
     /// A coach's traction rods, front first: what hauls and brakes its body by its bogies.
     #[serde(default)]
     pub rods: Vec<Slung>,
+    /// A freight wagon's axle box whose bearing's heat is followed, and which of [`Self::boxes`] it is.
+    #[serde(default)]
+    pub hot: Option<(usize, HotBox)>,
 }
 
 impl Vehicle {
+    /// Sets its wheelsets for a coming step on the rails that each cursor's `under` gives, and a hot box after its own. False where the world refused a row.
+    pub fn stand<'a>(&mut self, world: &mut World, under: impl Fn(Cursor) -> Rails<'a>) -> bool {
+        let mut fine = true;
+        for set in &mut self.sets {
+            fine &= set.prepare(world, &under(set.cursor()));
+        }
+        if let Some((k, hot)) = &mut self.hot
+            && let (Some(set), Some(on)) = (self.sets.get_mut(*k / 2), self.boxes.get(*k))
+        {
+            fine &= hot.prepare(world, &under(set.cursor()), (set, on));
+        }
+        fine
+    }
+
     /// Sets its springs for a coming step. False where the world refused a row.
     pub fn prepare(&mut self, world: &mut World) -> bool {
         self.boxes.iter_mut().all(|b| b.prepare(world))
@@ -344,7 +361,7 @@ pub fn add(world: &mut World, design: &Design, laid: &Laid<'_>) -> Option<Vehicl
         }
     }
     slung.extend(under);
-    Some(Vehicle { body: carbody, sets, boxes, slung, air, bars, rods })
+    Some(Vehicle { body: carbody, sets, boxes, slung, air, bars, rods, hot: None })
 }
 
 /// A bogie's `frame` turning on its pin `at` under the body, against its centre bowl's friction where it is sprung.

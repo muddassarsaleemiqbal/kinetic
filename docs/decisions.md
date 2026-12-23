@@ -29896,3 +29896,31 @@ Beside §1010's two. It is laid out like the old one, its footing only 1.6 m und
 **Numbers.** 6 mm as laid, 0 shut and 13 mm fully open, and 1.15e-5 /K are Australian Rail Track Corporation's (*ETM-06-11*, free). The grip of 50 kN for a modern four-bolted joint is C. Ciobanu's figure (*Railway track blog*, 2016), who gives no test for it: it moves the warmth at which the gap shuts by 3 K, no more. The bolts, 24 mm of grade 8.8, are chosen; they bear 678 kN by 0.6 of their strength in double shear.
 
 **Checked.** 18 m rails 20 K warmer shut each gap by 3.13 mm, by hand 3.13. They are shut at 33.9 K, and 20 K on push with 415 kN a rail, by hand 415. Cooled again the gaps do not open as they shut. At 45 K colder they stand at 13 mm and the bolts bear 165 kN; far colder these shear. Under the loaded wagon of §979 at a summer's noon on loose ballast the bolted track lies 2.5 mm from where it was laid after four passes, its gaps just shut, and pushes with 144 kN where a welded one pushes with 1,169; with no gaps left the wagon drags it 0.2 m aside in its third pass and derails. At 45 K colder no rail breaks, and the wheels strike the 13 mm joints at 0.21 m/s against 0.11 in the sun.
+
+## 1103. A bearing that runs hot (`kn_rail::hotbox`, rail.md §4.5) (2026-12-23)
+
+**Context.** A train's axle runs in a tapered roller bearing in each box. That one of them may fail, run hot and burn its axle off is the commonest way for a sound train on sound track to derail, and nothing here did it.
+
+**Decision.** Two warm bodies: the cup with its adapter, 26 kg, whose outside a detector by the track reads, and the rollers, the inner rings and the journal, 57 kg, with 50 W/K between them. A sound bearing drags with 6.6 N m and 17 µm of its load, and gives 4.5 W/K off standing and 1.9 more for each (m/s)^0.6 of wind. Broken, it drags 6.5 times as much, and
+4·10⁻⁴ of a sound one's drag more each turn. When its middle passes 180 °C it seizes for good and rubs the journal at 0.3 of its load. The end is off when the load's bending at the hub passes the steel's yield as hot as it is (`kn_fire::yield_reduction`, given to the law by its caller).
+
+**Sources.** Drag and warmth: the University of Texas Rio Grande Valley's rig, four bearings at 26 and 153 kN and 280 to 560 rpm (core.ac.uk 427482992). The failure: the eleven hot-box detectors that the hopper wagon GPLX 75465 passed before East Palestine on 3 February 2023, in FRA's Accident Investigation Summary Report HQ-2023-1813.
+
+**Checked.** On the rig's six runs its drag comes within 7 % and its warmth within 11 %. On the way to East Palestine, at the mean speeds between detectors, the readings of the sound bearing come within 11 °F (their root mean square miss 6 °F); the last two, 101 and 241 °F for 103 and 253, were what the broken one's two numbers were fitted to. What was not fitted: it then seizes 0.5 miles on, and
+the journal is off 118 s later at 740 °C. The train's axle broke about a minute past the last detector, and burn-offs on test rigs took 60 to 135 s.
+
+**Estimates, marked as such in the code:** the two bodies' masses, what passes between them, 180 °C, the 0.3, and how far out from the hub the load stands on the journal.
+
+**Left:** a cage's or a roller's own breaking up (nothing breaks a bearing but the caller), the grease as an amount, fire from it, and the shaking and noise of a spalled ring.
+
+## 1104. An axle burns off under a wagon (`kn_couple_traction::HotBox`, traction lab bench 5) (2026-12-23)
+
+**Decision.** `HotBox` is a bearing in one of a wheelset's sprung boxes. It drags on the wheelset's hinge there with a bounded row. Once its journal is off, `Boxed::break_off` lets the axle go: no spring, no friction and no horn between them, only a stop where the axle's stump comes up against the frame. The bogie's corner then stands on nothing until
+the box, still hanging in the frame on its springs, lands on the sleepers and ploughs along them at the friction of a derailed wheel.
+
+**What follows is not written anywhere:** the load on the axle's other end stands a quarter of a metre outboard of that wheel, now twice what it was. It tips the axle over the wheel, lifts the bare end's flange out of its rail in half a second, and the bogie is off.
+
+**The station** `Burning` has a full wagon on Y25 bogies at 80 km/h in frosty air, its bearing broken 40 km ago, with the American journal that the law was checked for (its Y25's own would be thinner, 130 mm). The wagon loads it with 102 kN and not 153, so it burns for three minutes and not two. The heat's clock runs sixty times as fast as the wagon until it seizes and four times after, for no one watches an hour of it. Its
+key L makes the bearing sound. The axle's end is drawn as steel looks: dull red from 525 °C, then cherry, then orange.
+
+**Rejected:** a burning axle for every wagon of a train by default, each with its own two rows and heat, for nothing a player would see.

@@ -50,12 +50,10 @@ impl Stock {
     /// One step, the rail head under each wheelset as `head` says. False where a row could not be set.
     pub fn step(&mut self, head: impl Fn(Cursor) -> Adhesion) -> bool {
         let mut fine = true;
-        for s in self.vehicles.iter_mut().flat_map(|v| v.sets.iter_mut()) {
-            let rails =
-                Rails { network: &self.network, table: &self.table, head: head(s.cursor()), flange: self.flange };
-            fine &= s.prepare(&mut self.world, &rails);
-        }
+        let (network, table, flange) = (&self.network, &self.table, self.flange);
+        let rails = |at: Cursor| Rails { network, table, head: head(at), flange };
         for v in &mut self.vehicles {
+            fine &= v.stand(&mut self.world, rails);
             fine &= v.prepare(&mut self.world);
         }
         for c in &mut self.couplers {

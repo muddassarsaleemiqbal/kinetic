@@ -4,7 +4,7 @@
 
 use bevy::prelude::*;
 use kn_math::DVec3;
-use kn_physics::Shape;
+use kn_physics::{Pose, Shape};
 use kn_shell::beat::seen;
 use kn_shell::draw::{drum, f32_of};
 use kn_shell::{BEAT, Dress, Leap, Placed, Wardrobe};
@@ -163,8 +163,26 @@ pub(crate) fn props(rig: &Rig, speed: f64) -> Vec<Prop> {
                 block([120, 122, 120], Vec3::new(0.12, 0.5, 0.12), at - Vec3::Y * 0.29),
             ]
         }),
+        Rig::Railway(rig) => rig.hot().map_or_else(Vec::new, hot_box),
         _ => Vec::new(),
     }
+}
+
+/// A hot axle box and the axle's end in it, by how hot that is: what the eye has of steel from its first dull red at 798 K (Draper) to orange. One of
+/// each colour, and only the one it is has a size; the axle's end is gone once it has broken off.
+fn hot_box((at, journal, gone): (Pose, f64, bool)) -> Vec<Prop> {
+    let colours = [([58, 56, 54], 0.0), ([110, 26, 16], 798.0), ([190, 44, 20], 900.0), ([242, 110, 30], 1_000.0)];
+    let next = colours.map(|c| c.1).into_iter().skip(1).chain([f64::INFINITY]);
+    let place = |radius: f32, long: f32, seen: bool| {
+        let scale = if seen { Vec3::new(radius, radius, long) } else { Vec3::ZERO };
+        Placed::of(&at).scaled(scale)
+    };
+    let mut out = vec![Prop { form: Form::Drum, rgb: [74, 72, 70], place: place(0.17, 0.2, true) }];
+    for ((rgb, from), to) in colours.into_iter().zip(next) {
+        let seen = !gone && journal >= from && journal < to;
+        out.push(Prop { form: Form::Drum, rgb, place: place(0.11, 0.3, seen) });
+    }
+    out
 }
 
 /// The friction ellipse as a ring of points on the belt round the contact, and the force along and across in it.

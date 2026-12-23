@@ -34,6 +34,7 @@
 //!   the network (`spread.rs`, `blades.rs`; `rail.md` §4.2, §6.2). Without that call the track takes no harm.
 //! - **Hot and cold rails:** a [`Welded`] edge buckles sideways in the heat, sooner under a train, and a rail of it breaks in the
 //!   frost (`welded.rs`; `rail.md` §4.3).
+//! - **Hot boxes:** a [`HotBox`]'s bearing fails, seizes and burns the axle off in its box (`hotbox.rs`; `rail.md` §4.5).
 
 mod blades;
 mod crossing;
@@ -41,6 +42,7 @@ mod derail;
 mod finish;
 mod flats;
 mod heads;
+mod hotbox;
 mod joints;
 mod motored;
 mod points;
@@ -53,6 +55,7 @@ mod welded;
 mod wheelset;
 
 pub use heads::{Lubricator, Sander};
+pub use hotbox::HotBox;
 pub use motored::{Motored, SlipControl};
 pub use points::PointMachine;
 pub use welded::Welded;

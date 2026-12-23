@@ -62,7 +62,7 @@ fn dvec(v: [f64; 3]) -> DVec3 {
 
 impl Wheelset {
     /// The track's frame under the centre, after rolling the cursor to stand under it.
-    fn under(&mut self, rails: &Rails<'_>, centre: DVec3) -> Option<Under> {
+    pub(super) fn under(&mut self, rails: &Rails<'_>, centre: DVec3) -> Option<Under> {
         let mut frame = None;
         for _ in 0..PROJECTIONS {
             let f = rails.network.edge(self.cursor.edge)?.frame(self.cursor.station);
