@@ -10,7 +10,7 @@
 //! - **Keys:** in a town `F` flashes the line nearest the camera over, one phase to earth, and `Shift+F` all three
 //!   phases; `P` has the player be the camera, or go their own way (through the town, or from the car and back), and
 //!   at the train has the camera go with the player or stay; `N`, held at the train, the cars or L5, runs ten frames
-//!   for one, so the player is there in seconds; `V` colours what is drawn by its tier, by how it stands (live
+//!   for one, so the player is there in seconds; `C`, at the site, sets a camera down where you look and `G` turns the flow view there, and each holds what it is on whole; `V` colours what is drawn by its tier, by how it stands (live
 //!   streets, loaded welds) or by how often it is stepped; `[` and `]` halve and double benches 3 and 5's scale (1 to
 //!   8); `H` runs the bench on one thread and on ten and compares their hashes; `R` builds it again; `Space` holds
 //!   it. The camera flies as in the other labs.

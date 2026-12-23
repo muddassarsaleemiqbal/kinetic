@@ -120,6 +120,9 @@ in two kinds:
 | `6` | `ACTIVE_TRANSIENT_FAULT` | Unrecoverable crash/rollover, active fire (`kn-fire`), electrical short/arc, stiff active hydraulic lift, or live structural fracture cascade (stays LOD0/LOD1 until settled) |
 | `7` | `COUPLED_TETHER` | Physically coupled via tow bar, sling, trailer hitch, rail coupler, or live power/hose umbilical to a pinned entity (coupled trains/tows promote together as one `SimCluster`!) |
 
+**As built** (`decisions.md` §1232): `kn_lod_manager::pins` finds a player's reach, the flow view's focus, what a camera feed looks at, a fault, a near contact with
+what is pinned and a coupling to it; the caller says who is aboard and what a gauge reads. LOD lab bench 4 uses them.
+
 ### 3.2 Deterministic priority score
 
 Every unpinned entity $e$ receives a deterministic **integer** priority score `priority_q: u32` (lower = higher

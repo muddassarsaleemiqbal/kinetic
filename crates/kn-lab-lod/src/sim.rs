@@ -176,7 +176,7 @@ pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>, camera
         lab.joins = lab.rides;
     }
     lab.hurries = keys.pressed(KeyCode::KeyN);
-    let Ok(eye) = camera.single().map(|f| f.eye) else { return };
+    let Ok((eye, way)) = camera.single().map(|f| (f.eye, f.forward().as_dvec3())) else { return };
     let at = under(eye);
     let bolted = keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]);
     let brings_down = keys.just_pressed(KeyCode::KeyF);
@@ -187,6 +187,16 @@ pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>, camera
             town.stand(stands);
             if brings_down {
                 town.flash_over(at, bolted);
+            }
+        }
+        Some(Shown::Site(yard)) => {
+            // Where the camera's axis meets the ground, or 60 m out.
+            let far = if way.y < -0.05 { (eye.y / -way.y).min(200.0) } else { 60.0 };
+            if keys.just_pressed(KeyCode::KeyC) {
+                yard.film(if yard.filmed() { None } else { Some([eye, eye + way * far]) });
+            }
+            if keys.just_pressed(KeyCode::KeyG) {
+                yard.show_flow(if yard.flows() { None } else { Some((eye + way * far, 5.0)) });
             }
         }
         Some(Shown::Cars(two)) => two.fly(off),

@@ -144,10 +144,29 @@ fn site(yard: &Yard) -> Vec<String> {
             format!("on a set: {reads:.2} Hz")
         }
     });
+    let names = [
+        "the player aboard",
+        "a gauge",
+        "the flow view",
+        "a camera",
+        "the foreman's reach",
+        "a near contact",
+        "a fault",
+        "a coupling",
+    ];
+    let why: Vec<String> =
+        r.pins.iter().zip(names).filter(|(n, _)| **n > 0).map(|(n, why)| format!("{n} by {why}")).collect();
+    let why = if why.is_empty() { "none".to_owned() } else { why.join(", ") };
     vec![
         format!("machines held at LOD0 {full}, LOD1 {reduced}, LOD2 {lumped}, LOD3 {abroad}; {} changes", r.changes),
         format!("{} of the cranes' {} joints locked", r.locked.0, r.locked.1),
+        format!(
+            "held whole: {why}; C {} a camera where you look, G turns the flow view {} there",
+            if yard.filmed() { "takes away" } else { "sets down" },
+            if yard.flows() { "off" } else { "on" }
+        ),
         format!("the foreman's gauge is {gauge}; {} put on so far", r.attached),
+        format!("the cranes' boom feet: the most tired weld has had {:.2e} of its life", r.worn),
         format!("five sets in parallel at {:.2} Hz", bus.hertz),
         format!("{:.0} s; faults {faults}; solves failed {failed}, unsettled {unsettled}", yard.time()),
     ]

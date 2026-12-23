@@ -4,7 +4,8 @@
 //! foreman walks the site and puts a gauge on one machine after another ([`patrol`]).
 //!
 //! The level-of-detail manager ranks all fifty from where the foreman is 60 times a second, and a gauge on a machine
-//! pins it at full detail. Folding held joints changes no answer, so it goes on at every tier (`lod.md` §2): the
+//! pins it at full detail, as do his own reach, a camera set down to film it, the flow view on it, a roll-over, and what comes within a guard's width of any of those
+//! ([`kn_lod_manager::pins()`]); the sets, which share a bus, go together. Folding held joints changes no answer, so it goes on at every tier (`lod.md` §2): the
 //! functions of a crane that stand still are locked (`kn_lod_mech::Locker`, `lod-mechanical.md` §4), the outriggers of
 //! one that works, and of one parked on its brakes the slew, the winches and the boom with them. A crane with a gauge on
 //! it has every joint live while it is read. No machine here has a reduced model of its own yet, so all are stepped in
@@ -28,7 +29,7 @@ use std::time::Instant;
 use rayon::prelude::*;
 
 use kn_lod_core::{PinMask, SIM_BUDGET_WU, SimEntityId, SimLod, TierCosts, WorkUnits};
-use kn_lod_manager::{Inputs, Manager, Seen};
+use kn_lod_manager::{Feed, Inputs, Manager, Seen, Thing, Watch, pins};
 use kn_math::DVec3;
 use kn_physics::{BodyId, Settings, World};
 use kn_terrain::Weather;
@@ -102,8 +103,12 @@ pub struct YardReading {
     pub held: [usize; 5],
     /// See `held`.
     pub changes: u64,
+    /// How many machines each reason holds at full detail, in [`PinMask`]'s order.
+    pub pins: [usize; 8],
     /// Of the cranes' joints, how many are locked, and how many there are.
     pub locked: (usize, usize),
+    /// The share of its life that the most tired of the cranes' boom feet has had.
+    pub worn: f64,
     /// The machine the foreman's gauge is on and what it reads: a crane's lift cylinder's pressure, Pa, or a set's
     /// frequency, Hz.
     pub gauge: Option<(u32, f64)>,
@@ -124,6 +129,10 @@ pub struct Yard {
     patrol: Patrol,
     /// Where a player of another scene looks at the site from, on its own axes: they stand in for the foreman.
     eye: Option<DVec3>,
+    /// A camera set down on the site and a point on its axis, and the flow view's middle and radius, m.
+    film: Option<[DVec3; 2]>,
+    flow: Option<(DVec3, f64)>,
+    pinned: [usize; 8],
     /// The work units of what is held.
     cost: WorkUnits,
     changes: u64,
@@ -159,6 +168,9 @@ impl Yard {
             manager,
             patrol,
             eye: None,
+            film: None,
+            flow: None,
+            pinned: [0; 8],
             cost: WorkUnits(0),
             changes: 0,
             steps: 0,
@@ -195,6 +207,28 @@ impl Yard {
         self.manager.set_budget(budget);
     }
 
+    /// Sets a camera down on it, at the first of `film` and looking at the second, or takes it away.
+    pub const fn film(&mut self, film: Option<[DVec3; 2]>) {
+        self.film = film;
+    }
+
+    /// Whether a camera stands on it.
+    #[must_use]
+    pub const fn filmed(&self) -> bool {
+        self.film.is_some()
+    }
+
+    /// Turns the flow view on the air within the second of `flow` of the first, m, or off.
+    pub const fn show_flow(&mut self, flow: Option<(DVec3, f64)>) {
+        self.flow = flow;
+    }
+
+    /// Whether the flow view is on somewhere on it.
+    #[must_use]
+    pub const fn flows(&self) -> bool {
+        self.flow.is_some()
+    }
+
     /// The work units its machines are held at.
     pub(super) const fn cost(&self) -> WorkUnits {
         self.cost
@@ -206,22 +240,45 @@ impl Yard {
         let gauge = self.patrol.gauge().filter(|_| self.eye.is_none());
         let mut inputs = Vec::with_capacity(self.bodies.len() + self.cranes.len());
         let anchor = millimetres(foreman);
-        let mut add = |id: u32, at: DVec3, velocity: DVec3, radius: u64, working: bool| {
+        let mut things = Vec::with_capacity(inputs.capacity());
+        let mut add = |id: u32, (at, velocity): (DVec3, DVec3), radius: u64, (working, fault): (bool, bool)| {
             let closing = whole(velocity.dot((foreman - at).normalize_or_zero()));
             let seen = Seen { position: millimetres(at), radius, closing, in_frustum: true, working };
-            let pins = if gauge == Some(id) { PinMask::INSTRUMENT_ATTACHED } else { PinMask::NONE };
-            inputs.push((SimEntityId(u64::from(id)), Inputs { seen, pins, route: false, asleep: false }));
+            let given = if gauge == Some(id) { PinMask::INSTRUMENT_ATTACHED } else { PinMask::NONE };
+            let id = SimEntityId(u64::from(id));
+            let speed = whole(velocity.length()).unsigned_abs();
+            things.push(Thing { id, at: seen.position, radius, speed, fault, given });
+            inputs.push((id, Inputs { seen, pins: given, route: false, asleep: false }));
         };
         for (id, c) in (0u32..).zip(&self.cranes) {
-            add(id, cranes::place(id), DVec3::ZERO, 14_000, c.works());
+            add(id, (cranes::place(id), DVec3::ZERO), 14_000, (c.works(), false));
         }
         for (id, &body) in (self.size.cranes..).zip(&self.bodies) {
             let (Some(pose), Some((v, _))) = (self.world.pose(body), self.world.velocity(body)) else { continue };
-            add(id, pose.position, v, 4_000, true);
+            // One that lies on its side is in trouble.
+            add(id, (pose.position, v), 4_000, (true, (pose.rotation * DVec3::Y).y < 0.5));
         }
         for k in 0..self.size.sets {
             let at = SETS + DVec3::X * (6.0 * f64::from(k));
-            add(self.size.machines() - self.size.sets + k, at, DVec3::ZERO, 2_000, true);
+            add(self.size.machines() - self.size.sets + k, (at, DVec3::ZERO), 2_000, (true, false));
+        }
+        let feeds: Vec<Feed> =
+            self.film.iter().map(|f| Feed { at: millimetres(f[0]), aims: millimetres(f[1]), zoom: 10 }).collect();
+        let watch = Watch {
+            on_foot: self.eye.is_none().then_some(anchor),
+            flow: self.flow.map(|(at, wide)| (millimetres(at), whole(wide).unsigned_abs())),
+            feeds: &feeds,
+        };
+        let first = u64::from(self.size.machines() - self.size.sets);
+        let bus: Vec<_> =
+            (1..u64::from(self.size.sets)).map(|k| (SimEntityId(first), SimEntityId(first + k))).collect();
+        let held = pins(&watch, &things, &bus);
+        self.pinned = [0; 8];
+        for ((_, input), pin) in inputs.iter_mut().zip(&held) {
+            input.pins = *pin;
+            for (k, n) in self.pinned.iter_mut().enumerate() {
+                *n += usize::from(pin.0 >> k & 1);
+            }
         }
         let done = self.manager.evaluate(self.steps, anchor, &inputs);
         self.cost = done.total;
@@ -231,7 +288,7 @@ impl Yard {
             self.manager.prepared(id, tier);
         }
         for (id, c) in (0u32..).zip(&mut self.cranes) {
-            c.gauged = gauge == Some(id);
+            c.gauged = held.get(usize::try_from(id).unwrap_or(usize::MAX)).is_some_and(|p| p.any());
         }
     }
 
@@ -251,8 +308,17 @@ impl Yard {
             };
             Some((on.machine(self.size), value))
         });
-        self.reading =
-            YardReading { lod, total, held, changes: self.changes, locked, gauge, attached: self.patrol.attached() };
+        self.reading = YardReading {
+            lod,
+            total,
+            held,
+            changes: self.changes,
+            pins: self.pinned,
+            locked,
+            worn: self.cranes.iter().map(Crane::worn).fold(0.0, f64::max),
+            gauge,
+            attached: self.patrol.attached(),
+        };
     }
 
     /// One 60 fps frame of four steps: its level-of-detail and whole times, ms.

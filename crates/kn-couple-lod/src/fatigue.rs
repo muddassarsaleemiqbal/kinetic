@@ -10,7 +10,7 @@ use kn_lod_core::SimLod;
 use kn_units::Pascals;
 
 /// A hot-spot counted across the tiers.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct TieredSpot {
     spot: HotSpot,
     tier: SimLod,

@@ -2,11 +2,13 @@
 
 use std::time::Instant;
 
+use kn_couple_lod::TieredSpot;
+use kn_fatigue::{Detail, HotSpot};
 use kn_lod_core::SimLod;
 use kn_lod_mech::Locker;
 use kn_math::{DQuat, DVec3};
 use kn_physics::{BodyDesc, Material, Pose, Settings, Shape, World};
-use kn_units::Seconds;
+use kn_units::{Pascals, Seconds};
 
 use crate::scenes::machine::Machine;
 use crate::{DT_COUPLED, Hasher, Stage, time_of};
@@ -25,6 +27,9 @@ const SHIFT: u64 = 40 * 240;
 const SET_UP: f64 = 6.5;
 /// Steps between looks at its joints: 60 Hz.
 const EVERY: u64 = 4;
+/// The stress at its boom foot's weld for each pascal in its lift cylinder: 120 MPa at 20 MPa of oil (an estimate); and the weld's category, Pa.
+const FOOT: f64 = 6.0;
+const WELD: Pascals = Pascals::new(71e6);
 
 /// Where crane `k` stands.
 pub(super) fn place(k: u32) -> DVec3 {
@@ -42,6 +47,8 @@ pub(super) struct Crane {
     pub(super) gauged: bool,
     /// Whether it is parked on its brakes.
     pub(super) parked: bool,
+    /// Its boom foot's weld, counted in whichever tier it is.
+    pub(super) foot: TieredSpot,
     joints: usize,
 }
 
@@ -59,7 +66,8 @@ impl Crane {
         stage.nets.push(coupled);
         let joints: Vec<_> = stage.world.joints().collect();
         let locker = Locker::new(&joints);
-        Some(Self { stage, machine, locker, k, gauged: false, parked: false, joints: joints.len() })
+        let foot = TieredSpot::new(HotSpot::new(Detail::welded(WELD)));
+        Some(Self { stage, machine, locker, k, gauged: false, parked: false, foot, joints: joints.len() })
     }
 
     /// Whether it is lifting now, not parked.
@@ -89,7 +97,16 @@ impl Crane {
             looked = start.elapsed().as_secs_f64();
         }
         let _ = self.stage.step();
+        if looks {
+            self.foot.set_tier(if self.gauged { SimLod::Full } else { SimLod::Reduced });
+            self.foot.sample(Some(Pascals::new(FOOT * self.lift_pressure())));
+        }
         looked
+    }
+
+    /// The share of its life its boom foot's weld has had.
+    pub(super) fn worn(&self) -> f64 {
+        self.foot.spot().damage_with_residue()
     }
 
     /// Its joints locked, and all of them.
@@ -117,5 +134,6 @@ impl Crane {
         self.stage.hash_into(h);
         h.u64(u64::from(self.gauged));
         h.u64(u64::from(self.parked));
+        h.f64(self.worn());
     }
 }

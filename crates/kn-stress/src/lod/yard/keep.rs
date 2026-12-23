@@ -8,10 +8,12 @@ use super::Yard;
 use crate::save::part::{read, same, write};
 use crate::save::{Whole, load_stage, save_stage};
 
-/// A crane's save: its stage, its locks' watch, whether a gauge is on it and whether it is parked.
-type KeptCrane = (Vec<Vec<u8>>, Locker, bool, bool);
-/// The site's: its cranes, the ground's world and works, the sets, the manager's entities, its changes and the steps.
-type KeptYard = (Vec<KeptCrane>, Vec<u8>, Vec<u8>, Vec<u8>, Vec<(u64, usize, u64, usize)>, u64, u64);
+/// A crane's save: its stage, its locks' watch, whether a gauge is on it and whether it is parked, and its boom foot's count.
+type KeptCrane = (Vec<Vec<u8>>, Locker, bool, bool, kn_couple_lod::TieredSpot);
+/// The site's: its cranes, the ground's world and works, the sets, the manager's entities, its changes and the steps, and who watches.
+type KeptYard = (Vec<KeptCrane>, Vec<u8>, Vec<u8>, Vec<u8>, Vec<(u64, usize, u64, usize)>, [u64; 2], Watched);
+/// Who watches it: the camera set down on it and the flow view.
+type Watched = (Option<[kn_math::DVec3; 2]>, Option<(kn_math::DVec3, f64)>);
 
 impl Whole for Yard {
     fn frame(&mut self) {
@@ -26,23 +28,25 @@ impl Whole for Yard {
         let crane = |c: &super::Crane| {
             let mut stage = Vec::new();
             save_stage(&c.stage, &mut stage)?;
-            Ok((stage, c.locker.clone(), c.gauged, c.parked))
+            Ok((stage, c.locker.clone(), c.gauged, c.parked, c.foot.clone()))
         };
         let cranes = self.cranes.iter().map(crane).collect::<Result<Vec<KeptCrane>, String>>()?;
         let world = self.world.save().map_err(|e| format!("saving the site's ground's world: {e}"))?;
         let entity = |k: Kept| (k.id.0, k.tier.index(), k.since, k.prepared.index());
         let kept: Vec<_> = self.manager.kept().into_iter().map(entity).collect();
-        let yard: KeptYard = (cranes, world, self.works.save()?, self.farm.save()?, kept, self.changes, self.steps);
+        let (so_far, watched) = ([self.changes, self.steps], (self.film, self.flow));
+        let yard: KeptYard = (cranes, world, self.works.save()?, self.farm.save()?, kept, so_far, watched);
         write(&yard, "the construction site")
     }
 
     fn load(&mut self, bytes: &[u8]) -> Result<(), String> {
-        let (cranes, world, works, farm, kept, changes, steps): KeptYard = read(bytes, "the construction site")?;
+        let (cranes, world, works, farm, kept, [changes, steps], watched): KeptYard =
+            read(bytes, "the construction site")?;
         let tier = |i: usize| SimLod::ALL.get(i).copied().ok_or("no such tier");
         same("the cranes", cranes.len(), self.cranes.len())?;
-        for (c, (stage, locker, gauged, parked)) in self.cranes.iter_mut().zip(cranes) {
+        for (c, (stage, locker, gauged, parked, foot)) in self.cranes.iter_mut().zip(cranes) {
             load_stage(&mut c.stage, &mut stage.iter())?;
-            (c.locker, c.gauged, c.parked) = (locker, gauged, parked);
+            (c.locker, c.gauged, c.parked, c.foot) = (locker, gauged, parked, foot);
         }
         self.world = kn_physics::World::restore(&world).map_err(|e| format!("reading the site's ground: {e}"))?;
         self.works.load(&works)?;
@@ -54,7 +58,7 @@ impl Whole for Yard {
         if !self.manager.restore(&kept) {
             return Err("the save's machines are not this site's".to_owned());
         }
-        (self.changes, self.steps) = (changes, steps);
+        (self.changes, self.steps, self.film, self.flow) = (changes, steps, watched.0, watched.1);
         let _ = self.patrol.walk(steps.saturating_sub(1) / super::EVERY * super::EVERY);
         Ok(())
     }

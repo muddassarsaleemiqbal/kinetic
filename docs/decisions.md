@@ -31250,3 +31250,17 @@ where one can see 100 m by day they show 45 and 30 m, and at 40 m the dipped one
 stands on the same mast yard as the boat on the lake.
 
 **Left.** Cells in series behind a shaded one lose more than their share of the light; street lamps and oncoming beams make no veil.
+## 1232. What is watched, reached or in trouble is kept whole, and a weld's life counted across the tiers (`kn_lod_manager` `pins.rs`; `kn_stress::lod` `yard.rs`, `yard/cranes.rs`; `lod.md` §3.1, `lod-systems.md` §2.3)
+
+**Missing.** Six of the eight reasons to hold a thing at full detail were names that nothing set. `TieredSpot` and `Ward` stood in no scene, nor did the two-stroke's port timing.
+
+**Decided.**
+- **`pins()`** finds six reasons from where things stand: the player's reach on foot, the flow view's focus, the first thing on a camera feed's axis while it fills more than 8° of the picture, a fault under way, a guard box that meets a pinned one's, and a coupling to one. The caller says who is
+  aboard and what has a gauge on it. A near contact is found against the things pinned for another reason and is not passed on: a chain of guards would pin a whole site. A coupling is passed on, since a train changes tier as one. All in whole millimetres.
+- **The lod lab's site** (bench 4) uses them: the foreman walks in reach of a crane and its joints come free, `C` sets a camera down, `G` turns the flow view on a place, the five sets on one bus go together.
+- **Each crane's boom foot** there has a weld that is counted by its lift cylinder's pressure in whichever tier the crane is, with the step a tier changes on left out (`TieredSpot`). It was first put on a spring seat of bench 1's two cars, and counted nothing: on a smooth street a tyre's load moves by 100 N in 4,700, under the weld's cut-off.
+
+**Found.** FOUND_U
+
+**Ruled out.** `Ward`, a far circuit's equivalent, changes no answer and only makes a solve smaller. Whether it is worth its upkeep is a measurement, so it waits for the speed phase, where the road train's harness at 30 Hz is the place for it. `Timing::two_stroke` stays without
+an engine: the gas exchange knows no crankcase and no charge lost through the ports, and an engine that ran on it would count as burnt what blows out through its ports, and look right. The chainsaw goes by its measured curve, which is honest.

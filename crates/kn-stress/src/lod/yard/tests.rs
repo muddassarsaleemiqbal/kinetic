@@ -8,7 +8,8 @@ use crate::save::go_on;
 /// A crane parked on its jacks and brakes has the joints of its outriggers, slew, winches, lift and boom sections locked
 /// within a second and a half. A gauge put on it frees every one, and reads what its oil bears: the lift cylinder's
 /// pressure within 1.5 % of what it was locked at, for its boom sways the oil by 5 % until just before it locks and lets
-/// it down another 1 % once it is free. The gauge off, they lock again. Its networks settle at every step.
+/// it down another 1 % once it is free. The gauge off, they lock again. Its networks settle at every step. The weld at its boom's foot has had its share of life from the
+/// lift's coming up to pressure, and the two changes of tier add no more than the sway does: a hundredth.
 #[test]
 fn a_parked_crane_locks_and_a_gauge_reads_it_live() {
     let mut crane = Crane::new(0).unwrap();
@@ -21,6 +22,7 @@ fn a_parked_crane_locks_and_a_gauge_reads_it_live() {
     };
     let (locked, held) = run(&mut crane, 0, 32);
     assert!(!crane.works() && locked >= 16, "{locked} joints locked");
+    let tired = crane.worn();
     crane.gauged = true;
     let (none, read) = run(&mut crane, 32, 36);
     assert_eq!(none, 0);
@@ -28,6 +30,8 @@ fn a_parked_crane_locks_and_a_gauge_reads_it_live() {
     crane.gauged = false;
     let (again, _) = run(&mut crane, 36, 39);
     assert!(again >= 16, "{again} joints locked again");
+    assert!(tired > 0.0 && (tired..1.01 * tired).contains(&crane.worn()), "{tired} then {}", crane.worn());
+    println!("{read} Pa, {tired}");
     assert_eq!((crane.faults(), crane.solve_faults()), (0, (0, 0)));
 }
 
@@ -50,6 +54,37 @@ fn the_ground_is_worked_and_the_sets_carry_the_site() {
     let hertz = yard.sets().reading().hertz;
     assert!((hertz / 50.0 - 1.0).abs() < 0.02, "{hertz} Hz");
     assert_eq!(yard.faults(), (0, 0, 0));
+}
+
+/// On a small site the foreman's walk brings the first crane within his reach, and frees its joints; a camera set down before the hauler's road holds what drives through its picture, and the flow view what
+/// it is turned on. The gauge on one set takes the other with it.
+#[test]
+fn what_is_watched_is_held_whole() {
+    use crate::lod::yard::cranes::place;
+    use kn_math::DVec3;
+    let mut yard = Yard::new(YardSize::SMALL).unwrap();
+    let foreman = yard.foreman();
+    let near = |k: u32| (place(k) - foreman).length() < 29.0;
+    let _ = yard.frame();
+    let reach = (0..2).filter(|&k| near(k)).count();
+    assert_eq!(yard.reading().pins[4], reach, "{:?} from {foreman}", yard.reading().pins);
+    let hauler = yard.machines().last().unwrap();
+    yard.film(Some([hauler + DVec3::Z * 12.0, hauler]));
+    yard.show_flow(Some((place(1), 5.0)));
+    let _ = yard.frame();
+    let pins = yard.reading().pins;
+    assert_eq!((pins[2], pins[3]), (1, 1), "{pins:?}");
+    yard.film(None);
+    yard.show_flow(None);
+    // With no crane on the site the gauge's first visit is to a set, 12 s in.
+    let mut yard = Yard::new(YardSize { cranes: 0, ..YardSize::SMALL }).unwrap();
+    while yard.reading().gauge.is_none() {
+        assert!(yard.time() < 13.0);
+        let _ = yard.frame();
+    }
+    let _ = yard.frame();
+    let pins = yard.reading().pins;
+    assert!(pins[1] == 1 && pins[7] + pins[4] >= 1, "{pins:?}");
 }
 
 /// The foreman's gauge goes on a crane or a set at 12 s and every 20 s after, for 10 s each, and in time on every one of
