@@ -29,6 +29,8 @@ pub(crate) enum Part {
     Roof,
     /// Its posts.
     Post(usize),
+    /// The carports' roofs and posts, in turn.
+    Port(usize),
     /// A pickup's part, in the solver's order.
     Rig(usize),
     /// Snow, in the yard's order.
@@ -71,6 +73,9 @@ pub(crate) fn show(lab: Res<Lab>, mut cast: Cast<Part>) {
             parts.push((Part::Post(n), block(post, middle, DQuat::IDENTITY), (cube, plain([112, 82, 54]))));
         }
     }
+    for (n, (size, pose)) in yard.ports().into_iter().enumerate() {
+        parts.push((Part::Port(n), block(size, pose.position, pose.rotation), (cube, plain([176, 182, 188]))));
+    }
     for (n, (seen, shape, pose)) in yard.seen().into_iter().enumerate() {
         parts.push((Part::Rig(n), put(pose.position, pose.rotation), (scaled(shape), painted(seen, false))));
     }
@@ -85,8 +90,22 @@ pub(crate) fn show(lab: Res<Lab>, mut cast: Cast<Part>) {
 /// How the yard gets on, in words.
 pub(crate) fn words(yard: &Snowed) -> String {
     let lies = yard.lies();
-    let names = ["stops gently", "brakes hard", "left with a warm cab", "stands parked", "the shed's roof"];
+    let names = [
+        "stops gently",
+        "brakes hard",
+        "left with a warm cab",
+        "parked",
+        "parked in a carport",
+        "shed",
+        "carport",
+        "swept carport",
+    ];
     let read = |(name, lies): (&str, &kn_stress::weather::Lies)| {
+        if name == "carport"
+            && let Some(down) = yard.down()
+        {
+            return format!("carport: DOWN after {down:.1} h");
+        }
         if lies.off { format!("{name}: off") } else { format!("{name}: {:.0} kg", lies.on.value()) }
     };
     let each: Vec<String> = names.into_iter().zip(&lies).map(read).collect();

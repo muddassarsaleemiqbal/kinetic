@@ -1,25 +1,31 @@
 //! The weather lab's snowed-up pickups and shed (`weather-precip.md` §2.3, bench 3): 30 kg of snow a square metre fall on them in a night at −8 °C ([`kn_couple_weather::Laden`]). In the morning three
 //! pickups pull away with it on their cabs. The first stops gently, and it stays. The second brakes hard, and it slides over the bonnet onto the road ahead. The third's heater has run for a quarter of an
-//! hour: the snow floats on what that melted, and stays behind on the bed as it pulls away. On the shed's steel roof the evening's wet snow froze on, so all that falls on it stays there, at 25°, until the
+//! hour: the snow floats on what that melted, and stays behind as it pulls away. On the shed's steel roof the evening's wet snow froze on, so all that falls on it stays there, at 25°, until the
 //! sun at noon thaws it. Then 1.2 t come down on the pickup that is parked under the eaves.
 //!
-//! Five minutes go by in a beat while nothing drives.
+//! Two light carports stand by the shed ([`carport`]). One is swept in the night. The other's post bends under the snow before morning, and it comes down on the car under it.
+//!
+//! Five minutes go by in a beat while nothing drives or falls.
+
+mod carport;
 
 use core::f64::consts::FRAC_PI_2;
 
 use kn_couple_weather::{Laden, Pad, Shed};
 use kn_math::{DQuat, DVec3};
-use kn_physics::{BodyDesc, BodyId, Material, Pose, Settings, Shape, World};
+use kn_physics::{BodyDesc, BodyId, JointDesc, JointKind, Material, Pose, Settings, Shape, World};
 use kn_terrain::{Terrain, Weather};
 use kn_terrain_world::{CellPos, MacroMap, PATCH_CELLS, PatchKey, Strata};
 use kn_units::{
     Kelvin, Kilograms, KilogramsPerCubicMeter, KilogramsPerSquareMeterSecond, Meters, MetersPerSecond, Seconds,
     WattsPerSquareMeter,
 };
+use kn_weather_surface::Blanket;
 
 use super::bridge::{Asked, CAB, GROUP, Seen, drive_on};
 use crate::traction::mixed::PICKUP;
 use crate::traction::rolling::{Rolling, standing};
+use carport::Carport;
 
 /// The yard's length and width, m, and the three lanes along it.
 const LONG: f64 = 88.0;
@@ -49,10 +55,17 @@ const SHED: [f64; 2] = [8.0, 5.0];
 const STEEP: f64 = 25.0;
 const EAVES: [f64; 2] = [3.0, 21.0];
 const ALONG: f64 = 60.0;
-/// The parked pickup's middle, m.
-const PARKED: [f64; 2] = [60.0, 19.6];
+/// The parked pickups' middles, m: under the shed's eaves and under the first carport.
+const PARKED: [[f64; 2]; 2] = [[60.0, 19.6], [16.0, 25.0]];
+/// The carports' posts, m, and the hour of the night at which the second is swept.
+const POSTS: [[f64; 2]; 2] = [[16.0, 26.6], [30.0, 26.6]];
+const SWEPT: f64 = 5.0;
+/// A carport that leans further than this is coming down, rad.
+const DOWN: f64 = 0.1;
 /// Its cab stands so far forward of its middle, m.
 const FORWARD: f64 = 0.3;
+/// What a cab weighs for its size, kg/m³: 120 kg of sheet and glass.
+const HOLLOW: f64 = 50.0;
 /// Snow's friction on what it falls on (estimate).
 const SNOW: f64 = 0.3;
 /// The air's density at −8 °C, kg/m³.
@@ -81,12 +94,15 @@ pub enum Morning {
 pub struct Snowed {
     world: World,
     terrain: Terrain,
-    /// The three that drive, then the one that is parked.
+    /// The three that drive, then the two that are parked.
     rigs: Vec<Rolling>,
     /// The snow on each one's cab, and on the shed.
     cabs: Vec<Laden>,
     roof: Laden,
-    /// What has come off: the snow as a body, from which it came (the shed after the last cab), and its size, m.
+    ports: Vec<Carport>,
+    /// When the first carport came down, h.
+    down: Option<f64>,
+    /// What has come off: the snow as a body, from which it came (the shed after the last cab, then the carports), and its size, m.
     fallen: Vec<(BodyId, usize, DVec3)>,
     doing: Morning,
     /// The time since it began to snow, h, and the beats of what drives.
@@ -123,10 +139,15 @@ impl Snowed {
         let floor = Pose::at(DVec3::new(0.5 * LONG, -0.5, 0.5 * WIDE));
         let floor = world.add_body(&BodyDesc::fixed(Shape::cuboid(ground), Material::CONCRETE, floor)).ok()?;
         world.set_group(floor, GROUP);
+        let ports = POSTS.map(|at| Carport::new(&mut world, floor, at));
+        let ports = ports.into_iter().collect::<Option<Vec<_>>>()?;
         let height = PICKUP.height()?;
         let mut rigs = Vec::new();
-        for (along, across) in LANES.map(|z| (FROM, z)).into_iter().chain([PARKED.into()]) {
+        for (along, across) in LANES.map(|z| (FROM, z)).into_iter().chain(PARKED.map(Into::into)) {
             rigs.push(Rolling::new(&mut world, GROUP, &PICKUP, (standing((along, across), height, 0.0), 0.0))?);
+        }
+        for rig in &rigs {
+            top(&mut world, rig)?;
         }
         let cab = Pad {
             centre: DVec3::new(FORWARD, 0.5 * PICKUP.body.y + CAB.y, 0.0),
@@ -145,7 +166,7 @@ impl Snowed {
         let mut roof = Laden::new(sheet.ok()?, pad);
         roof.snow.frozen = true;
         let (fallen, doing) = (Vec::new(), Morning::Snowing);
-        Some(Self { world, terrain, rigs, cabs, roof, fallen, doing, hours: 0.0, beats: 0 })
+        Some(Self { world, terrain, rigs, cabs, roof, ports, down: None, fallen, doing, hours: 0.0, beats: 0 })
     }
 
     /// The world, to draw what fell.
@@ -166,7 +187,24 @@ impl Snowed {
         self.hours
     }
 
-    /// The snow of each pickup in turn, the parked one last, and then the shed's.
+    /// Every sheet with snow on it: the cabs, the shed and the carports.
+    fn sheets(&self) -> impl Iterator<Item = &Laden> + '_ {
+        self.cabs.iter().chain([&self.roof]).chain(self.ports.iter().map(|port| &port.roof))
+    }
+
+    /// When the carport that nobody swept came down, h after it began to snow.
+    #[must_use]
+    pub const fn down(&self) -> Option<f64> {
+        self.down
+    }
+
+    /// The carports' roofs and posts: how big and where.
+    #[must_use]
+    pub fn ports(&self) -> Vec<(DVec3, Pose)> {
+        self.ports.iter().flat_map(|port| port.parts(&self.world)).collect()
+    }
+
+    /// The snow of each pickup in turn, the parked ones last, then the shed's and the carports'.
     #[must_use]
     pub fn lies(&self) -> Vec<Lies> {
         let read = |(n, on): (usize, &Laden)| Lies {
@@ -174,13 +212,13 @@ impl Snowed {
             off: self.fallen.iter().any(|(_, from, _)| *from == n),
             bears: on.snow.bears().value(),
         };
-        self.cabs.iter().chain([&self.roof]).enumerate().map(read).collect()
+        self.sheets().enumerate().map(read).collect()
     }
 
-    /// The snow to draw: how big and where, first what still lies on the cabs and the shed, each in its place or none, and then what came off.
+    /// The snow to draw: how big and where, first what still lies on the cabs, the shed and the carports, each in its place or none, and then what came off.
     #[must_use]
     pub fn snow(&self) -> Vec<Option<(DVec3, Pose)>> {
-        let on = self.cabs.iter().chain([&self.roof]).map(|laden| laden.lies(&self.world));
+        let on = self.sheets().map(|laden| laden.lies(&self.world));
         on.chain(self.fallen.iter().map(|(body, _, size)| Some((*size, self.world.pose(*body)?)))).collect()
     }
 
@@ -208,6 +246,11 @@ impl Snowed {
     pub fn beat(&mut self) {
         match self.doing {
             Morning::Over => {}
+            Morning::Snowing if self.ports.iter().any(|port| port.moves(&self.world)) => {
+                (0..PER_BEAT).for_each(|_| self.step());
+                let leans = self.ports.first().map_or(0.0, |port| port.leans(&self.world));
+                self.down = self.down.or((leans > DOWN).then_some(self.hours));
+            }
             Morning::Snowing => {
                 self.snows();
                 if self.hours >= NIGHT {
@@ -236,7 +279,8 @@ impl Snowed {
                 let lies = self.fallen.iter().all(|(body, ..)| {
                     self.world.velocity(*body).is_none_or(|(v, w)| v.length() + w.length() < 10.0 * STANDS)
                 });
-                if still && lies || self.beats > LONGEST {
+                let slides = self.doing == Morning::Falling && self.roof.mass().value() > 0.0;
+                if still && lies && !slides || self.beats > LONGEST {
                     self.beats = 0;
                     self.doing = if self.doing == Morning::Driving { Morning::Thawing } else { Morning::Over };
                 }
@@ -254,6 +298,14 @@ impl Snowed {
         for cab in &mut self.cabs {
             cab.snow.fall(rate, air, dt);
             cab.snow.step(WattsPerSquareMeter::new(0.0), dt);
+        }
+        let swept = self.hours < SWEPT && self.hours + TICK / 3_600.0 >= SWEPT;
+        for (n, port) in self.ports.iter_mut().enumerate() {
+            port.roof.snow.fall(rate, air, dt);
+            port.roof.snow.step(WattsPerSquareMeter::new(0.0), dt);
+            if swept && n > 0 {
+                port.roof.snow = Blanket::default();
+            }
         }
         self.hours += TICK / 3_600.0;
         self.step();
@@ -273,11 +325,12 @@ impl Snowed {
                 (Some(_), Some(by)) if self.doing == Morning::Driving => Asked::Brake(*by),
                 _ => Asked::Brake(HARD[0]),
             };
-            drive_on(&mut self.world, rig, asked, LANES.get(n).copied().unwrap_or(PARKED[1]));
+            drive_on(&mut self.world, rig, asked, across(n));
             rig.prepare(&mut self.world, self.terrain.world());
         }
         let last = self.cabs.len();
-        for (n, laden) in self.cabs.iter_mut().chain([&mut self.roof]).enumerate() {
+        let ports = self.ports.iter_mut().map(|port| &mut port.roof);
+        for (n, laden) in self.cabs.iter_mut().chain([&mut self.roof]).chain(ports).enumerate() {
             let past = if n < last { self.rigs.get(n) } else { None };
             let past = past.and_then(|rig| self.world.velocity(rig.body)).map_or(0.0, |(v, _)| v.length());
             laden.blows(MetersPerSecond::new(past), air, AIR, h);
@@ -295,6 +348,22 @@ impl Snowed {
             let _ = self.terrain.step(commits, &Weather::default(), h);
         }
     }
+}
+
+/// Puts a pickup's cab on it as a body of its own, so that what falls on it lies on that: none where the world refuses it.
+fn top(world: &mut World, rig: &Rolling) -> Option<()> {
+    let on = DVec3::new(FORWARD, 0.5 * (PICKUP.body.y + CAB.y), 0.0);
+    let body = world.pose(rig.body)?;
+    let made = Material { density: KilogramsPerCubicMeter::new(HOLLOW), ..Material::ALUMINIUM };
+    let at = Pose { position: body.transform_point(on), ..body };
+    let cab = world.add_body(&BodyDesc::dynamic(Shape::cuboid(CAB), made, at)).ok()?;
+    world.set_group(cab, GROUP);
+    world.add_joint(rig.body, cab, &JointDesc::new(JointKind::Fixed, on, DVec3::ZERO, DVec3::X)).ok().map(|_| ())
+}
+
+/// The line across the yard that pickup `n` keeps to, m.
+fn across(n: usize) -> f64 {
+    LANES.into_iter().chain(PARKED.map(|[_, z]| z)).nth(n).unwrap_or(0.0)
 }
 
 /// Snow that came off, as a body: just clear of the sheet it left.
@@ -322,14 +391,14 @@ mod tests {
                 println!("beat {beat}, {:.1} h: {now:?}, {:.2?}", yard.hours(), yard.lies());
                 if now == Morning::Driving {
                     let lies = yard.lies();
-                    assert!((lies[0].on.value() - 96.9).abs() < 0.5 && (lies[4].on.value() - 1_200.0).abs() < 10.0);
-                    assert!((lies[0].bears - 3.96).abs() < 0.01 && lies[2].bears < 0.4 && lies[4].bears > 100.0);
+                    assert!((lies[0].on.value() - 96.9).abs() < 0.5 && (lies[5].on.value() - 1_200.0).abs() < 10.0);
+                    assert!((lies[0].bears - 3.96).abs() < 0.01 && lies[2].bears < 0.4 && lies[5].bears > 100.0);
                 }
                 if now == Morning::Thawing {
                     let off: Vec<bool> = yard.lies().iter().map(|l| l.off).collect();
-                    assert_eq!(off, [false, true, true, false, false]);
-                    // Over the bonnet from the one, onto the bed from the other.
-                    for (body, n, _) in &yard.fallen {
+                    assert_eq!(off[..6], [false, true, true, false, false, false]);
+                    // Over the bonnet from the one, and left behind by the other.
+                    for (body, n, _) in yard.fallen.iter().filter(|(_, n, _)| *n < 3) {
                         let rig = yard.world.pose(yard.rigs[*n].body).unwrap();
                         let at = rig.inverse().transform_point(yard.world.pose(*body).unwrap().position);
                         println!("cab {n}: {at:.2?}");
@@ -343,8 +412,16 @@ mod tests {
             }
         }
         assert_eq!(now, Morning::Over);
-        assert!(yard.hours() > NIGHT + NOON && yard.lies()[4].off);
-        let (body, ..) = yard.fallen.iter().find(|(_, from, _)| *from == 4).unwrap();
+        // 268 kg less the roof's 75 on 7.5 m² are 25.7 kg/m², which have come down after 8.6 h; the swept one holds 15.
+        let (down, port) = (yard.down().unwrap(), yard.world.pose(yard.ports[0].roof.body()).unwrap());
+        println!("the carport went after {down:.2} h and lies at {:.2?}", port.position);
+        assert!(
+            (down - 8.6).abs() < 0.15
+                && (1.5..2.4).contains(&port.position.y)
+                && yard.ports[1].leans(&yard.world) < 1e-3
+        );
+        assert!(yard.hours() > NIGHT + NOON && yard.lies()[5].off);
+        let (body, ..) = yard.fallen.iter().find(|(_, from, _)| *from == 5).unwrap();
         println!("the shed's snow lies at {:.2?}", yard.world.pose(*body).unwrap().position);
     }
 }

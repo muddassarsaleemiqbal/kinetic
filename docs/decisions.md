@@ -28293,3 +28293,12 @@ across a long crank, no lights or cab load, and no charge warning lamp. The batt
 - One stops gently and keeps its snow, one brakes hard and has it on the road before it, and one left with a warm cab leaves it behind as it pulls away. A shed's roof of 25°, steeper than dry snow lies, holds 1.2 t that froze on, and drops
   it on the pickup under its eaves in the noon thaw. `U` snows again.
 - **Left:** the windscreen it covers (`Screen`), a roof that bends under it, people under the eaves.
+
+## 1008. A carport comes down under its snow (`weather.md` §8.2, bench 3; `damage-wear-structure.md` §3.1) (2026-12-23)
+
+- **Two light carports** stand in the snowed-up yard: 7.5 m² of roof, 75 kg, held out over a car by one post of 60 × 60 × 2.3 mm, as they are sold for places with little snow. Many like them came down in the snow of February 2014 round Tokyo.
+- **The post is a tough member** (§533) at its foot. By hand it bends for good under 268 kg, which is 25.7 kg/m² of snow, 8.6 h into this one. What comes 2.6 m up then moves further out as it leans, and its moment grows faster (7.6 kN·m a
+  radian) than the steel hardens (6.6), so it does not stop: the roof comes down on the pickup under it.
+- **The other is swept at midnight** and stands.
+- **The yard's clock waits** while a post bends or a roof falls.
+- **Left:** gutters, rafters and sheets of their own; a roof that sags and holds a pond.
