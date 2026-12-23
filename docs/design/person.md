@@ -374,7 +374,8 @@ These engineering architecture decisions have clear physical and performance win
 the surface pair's stiffness → HIC and peak g, calibrated against ASTM F1292 / EN 1177 drop data;
 `person-body-balance.md` §4.3), a sustained crush force on the torso (the unchocked jack), and the airway under water
 (drowning), each with a cited threshold; counted in integer steps. Not the solver's head acceleration, which is
-surface-blind and changes 4.6× between 240 and 960 Hz.
+surface-blind and changes 4.6× between 240 and 960 Hz. As built, drowning goes by the oxygen used
+since the last breath (decision §961).
 
 **Q5 — How snappy on foot? (decided: "real but responsive", accepted by the parent agent under the owner's
 delegation, 2026-12-12; `docs/fidelity.md`, accepted additions).** A real body reaches

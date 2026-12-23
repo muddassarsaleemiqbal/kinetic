@@ -322,4 +322,40 @@ mod tests {
             assert!(w.laps == 1 && w.falls == 0 && far > lane.run() && over > 0.8, "{kind:?}");
         }
     }
+
+    /// A site of one worker on `kind`'s lane, stepped `seconds`, with `at` done to it after the first eight.
+    fn lone(kind: LaneKind, seconds: u32, at: impl Fn(&mut crate::person::Site)) -> crate::person::Site {
+        let mut site = crate::person::Site::new();
+        let lane = Lane { kind, start: 0.0, z: 0.0, floor: 0.0 };
+        lane.build(site.world_mut()).expect("lane");
+        let w = Walker::new(site.world_mut(), lane, 2, 0).expect("walker");
+        site.add_walker(w);
+        for n in 0..seconds * 60 {
+            if n == 8 * 60 {
+                at(&mut site);
+            }
+            let _ = site.frame();
+        }
+        site
+    }
+
+    /// A block on the head puts a swimmer out: they sink to the bottom and breathe water in.
+    #[test]
+    fn a_swimmer_struck_on_the_head_sinks() {
+        let site = lone(LaneKind::Pool, 40, |s| s.drop_on(0));
+        let w = site.walkers().next().expect("swimmer");
+        let low = w.person.centre_of_mass(site.world()).0.y;
+        let (gone, water, _) = w.breath().expect("under");
+        eprintln!("at {low:.2} m, breath {gone:.2} gone, lungs {water:.2} full");
+        assert!(w.person.is_out() && low < -1.2 && water > 0.3, "{low}, {gone}, {water}");
+    }
+
+    /// A walker pushed over gets up, and walks the lane to its end.
+    #[test]
+    fn a_walker_pushed_over_walks_on() {
+        let site = lone(LaneKind::Level, 45, |s| s.push(0, kn_math::DVec3::new(0.0, 0.0, 260.0)));
+        let w = site.walkers().next().expect("walker");
+        eprintln!("{} falls, {} laps", w.falls, w.laps);
+        assert!(w.falls == 1 && w.laps >= 1, "{} falls, {} laps", w.falls, w.laps);
+    }
 }

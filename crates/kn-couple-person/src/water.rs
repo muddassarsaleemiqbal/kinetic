@@ -51,7 +51,10 @@ impl Person {
         self.lifted = [0.0; 15];
         let mut pieces = self.layout.segments.map(|s| {
             let pose = self.body(s.segment).and_then(|b| world.pose(b));
-            pose.map(|p| Piece::of(&s, p.position, p.rotation, BODY_DENSITY))
+            pose.map(|p| {
+                let piece = Piece::of(&s, p.position, p.rotation, BODY_DENSITY);
+                Piece { volume: piece.volume - self.flooded(s.segment), ..piece }
+            })
         });
         Piece::join(&mut pieces);
         for ((s, &body), piece) in self.layout.segments.iter().zip(&self.bodies).zip(pieces) {

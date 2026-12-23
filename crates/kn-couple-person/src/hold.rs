@@ -107,6 +107,7 @@ impl Person {
     /// caps change, its axis has turned with the parent, or the position it carries has strayed from the error:
     /// setting a row restarts its solve, and setting all of them every step kept a standing body creeping.
     pub fn hold(&mut self, world: &mut World, posture: &Posture) {
+        self.breathe(world);
         let statics = self.static_torques_with(world, &posture.feet, &posture.hands);
         for (joint, torque) in Joint::ALL.iter().zip(statics) {
             self.hold_joint(world, *joint, posture, torque);

@@ -174,6 +174,11 @@ impl Lab {
                 self.site.drop_on(0);
                 false
             }
+            // The swimmer, third of the bench's walkers.
+            Act::Drop if self.bench == 2 => {
+                self.site.drop_on(2);
+                false
+            }
             Act::Strike if self.bench == 1 => {
                 self.site.strike(0);
                 false

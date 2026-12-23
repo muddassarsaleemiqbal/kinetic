@@ -58,6 +58,12 @@ fn people(site: &Site) -> String {
     if t.seated > 0 {
         parts.push(format!("{} seated operators", t.seated));
     }
+    for (gone, water, stopped) in site.walkers().filter_map(kn_stress::person::Walker::breath) {
+        let heart = if stopped { ", the heart stopped" } else { "" };
+        // The breath breaks at 1; what counts from there is the oxygen left in the body.
+        let breath = if gone < 1.0 { format!("breath {:.0} % gone", 1e2 * gone) } else { "breathing water".to_owned() };
+        parts.push(format!("one under water: {breath}, lungs {:.0} % full{heart}", 1e2 * water));
+    }
     for d in site.drivers() {
         let hands = d.hands.iter().filter(|h| **h).count();
         let seat = if d.seated() { "seated" } else { "sitting down" };

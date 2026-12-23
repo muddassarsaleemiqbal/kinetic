@@ -31765,3 +31765,29 @@ but it would also drag the whole game into every tool's build graph for nothing.
 git HEAD fails where the tree is dirty, which it nearly always is while work is in hand. The times are what actually
 matter: a film is stale when a source is newer than the program, whatever the commit says. `just flicker` already
 builds `-p kinetic` and is unaffected; a hand-rolled script now stops with a line that says what to run.
+
+## 961. Drowning (`kn_person_physio::airway`, `kn_couple_person::drown`; `person.md` §9.3, PER-07) (2026-12-23)
+
+**Decision.** A person under water holds their breath, breathes water, passes out and dies, by how much oxygen they have used since the last
+breath, not by a clock. What they do sets how fast: lying limp, standing, treading water, walking and the crawl at 1.1 to 8.4 W a kilogram, and
+20.9 kJ to the litre.
+
+| | oxygen used | at rest | swimming hard |
+|---|---|---|---|
+| the breath breaks | 0.35 L | 73 s | 12 s |
+| passes out | 0.90 L | 188 s | 31 s |
+| the heart stops | 1.75 L | some 3 min more, limp | the same |
+
+- **Under** is the mouth under the level of the water last put on the body, the same mouth a swimmer keeps up (§960).
+- **One already out** holds no breath: water goes in at once. It fills the lungs within a minute and takes the place of 1.8 L of air, so the body sinks.
+- **Air again** gives the breath back in some seconds, slower to one who has breathed water. One who only passed out comes round by themselves and
+  gets up; one whose heart has stopped stays down until `come_round`.
+
+**Tried.** Shut under a roof in 2.5 m of water, a swimmer passes out after 31 s; the water let out 10 s later, they come round 42 s on and stand 5 s
+after that. Left under, the heart stops. Knocked out for 20 s in 1.7 m, the body sinks to the bottom, wakes, and comes up to the air at
+times, but mostly cannot stay there: they need someone.
+
+**Where to see it.** Person lab, bench 2: `B` drops the block on the swimmer's head. The panel says how much of the breath is gone and how full the
+lungs are. A worker who falls on a lane now gets up and walks on; only one who does not within 20 s is replaced (in water, a minute).
+
+**Left.** The litres are set to meet times I recalled, not looked up (#113). No other person brings anyone out or round yet. Seen on the cloud machine only.

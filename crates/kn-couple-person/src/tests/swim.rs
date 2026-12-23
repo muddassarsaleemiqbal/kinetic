@@ -119,3 +119,45 @@ fn swims_to_the_bank_and_walks_out() {
     assert!(stood.is_some_and(|(_, deep)| (0.6..1.3).contains(&deep)), "{stood:?}");
     assert!(out.is_some_and(|(_, up)| up), "{out:?}");
 }
+
+/// Shut under a roof over the water a swimmer passes out within the minute or so that hard work leaves, and sinks; the water let out in time,
+/// they come round and stand up by themselves. Left under, the heart stops, and they stay down.
+#[test]
+fn drowns_under_a_roof() {
+    let pool = Pool { deep: 2.5, bank: 20.0 };
+    for saved in [true, false] {
+        let (mut world, mut person) = let_in(pool, 1.3, DQuat::IDENTITY);
+        let roof = Shape::cuboid(DVec3::new(30.0, 0.5, 30.0));
+        world.add_body(&BodyDesc::fixed(roof, Material::CONCRETE, Pose::at(DVec3::Y * 0.15))).expect("roof");
+        let (mut out, mut round, mut up) = (None, None, None);
+        for n in 0_u32..400 * 240 {
+            let t = f64::from(n) / 240.0;
+            let drained = saved && out.is_some_and(|o| t > o + 10.0);
+            let ground = move |x: f64, _: f64| pool.bottom(x);
+            let posture = person.walking_posture(&world, DVec3::X, MetersPerSecond::ZERO, &ground);
+            person.hold(&mut world, &posture);
+            let level = if drained { -5.0 } else { 0.0 };
+            person.wet(&mut world, &Water { level, density: FRESH_WATER, current: DVec3::ZERO, jacket: 0.0 });
+            world.step();
+            if out.is_none() && person.airway().out() {
+                out = Some(t);
+            }
+            if out.is_some() && round.is_none() && !person.is_out() {
+                round = Some(t);
+            }
+            let high = person.centre_of_mass(&world).0.y + pool.deep;
+            if round.is_some() && person.is_standing() && high > 0.85 {
+                up = Some(t);
+                break;
+            }
+            if person.airway().stopped() && !saved {
+                break;
+            }
+        }
+        let low = person.centre_of_mass(&world).0.y;
+        eprintln!("saved {saved}: out at {out:?}, round at {round:?}, up at {up:?}, lying at {low:.2}");
+        assert!(out.is_some_and(|t| (20.0..90.0).contains(&t)), "{out:?}");
+        assert!(up.is_some() == saved && person.is_out() != saved, "{round:?}, {up:?}");
+        assert!(saved || person.airway().stopped() && low < -1.9, "{low}");
+    }
+}

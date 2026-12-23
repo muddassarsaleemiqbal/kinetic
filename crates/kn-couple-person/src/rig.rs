@@ -122,6 +122,8 @@ pub struct Person {
     pub(crate) wading: Option<(crate::water::Water, u64)>,
     /// What that water lifts each segment with, N ([`Person::wet`]).
     pub(crate) lifted: [f64; 15],
+    /// The breath held under water ([`crate::drown`]).
+    pub(crate) drowning: crate::drown::Drowning,
 }
 
 /// A drive row as last set: its axis (world), its kind's parts, and the error it was set from.
@@ -273,6 +275,7 @@ impl Person {
             brace: 0.0,
             wading: None,
             lifted: [0.0; 15],
+            drowning: crate::drown::Drowning::default(),
         };
         person.add_stops(world);
         Ok(person)

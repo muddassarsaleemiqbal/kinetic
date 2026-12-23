@@ -79,6 +79,7 @@ impl Person {
 
     /// Brings the person round: they get up from where they lie.
     pub fn come_round(&mut self) {
+        self.breathes_again();
         self.fall.fell(0);
     }
 

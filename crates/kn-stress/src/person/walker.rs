@@ -1,6 +1,6 @@
 //! A worker walking a lane over and over: standing a moment, walking its run, stopping, and stepping back to the
 //! lane's start (moved there whole, standing, as a fresh lap); a 20 kg crate in both hands on a carrying lane. A
-//! worker who falls lies (braced, the fall machine's) for a few seconds and is replaced by a fresh one at the start. One who
+//! worker who falls gets up and walks on; one who does not is replaced by a fresh one at the start. One who
 //! starts in a trench climbs out first, and again if the first try drops them back in.
 
 use kn_couple_person::hands::Grasp;
@@ -26,8 +26,9 @@ const HELD: DVec3 = DVec3::new(0.40, 1.0, 0.0);
 const GRASP_CAP: f64 = 550.0;
 /// The pelvis below this share of its standing height over the ground counts as a fall.
 const FALLEN: f64 = 0.55;
-/// Steps a fallen worker lies before being replaced: 5 s.
-const LIE: u32 = 1_200;
+/// Steps a worker who does not get up lies before being replaced: 20 s, and a minute in water, to sink there and drown.
+const LIE: u32 = 4_800;
+const LIE_WET: u32 = 14_400;
 /// Steps a stop may take before the worker is moved back anyway: 5 s.
 const STOP: u32 = 1_200;
 /// Steps a worker may take to get out of a trench: 45 s, two tries or three; off its open end, they are down at once.
@@ -282,7 +283,7 @@ impl Walker {
             Phase::Climbing(_) if self.is_out(world) && !down => Phase::Walking(0),
             Phase::Climbing(n) if n >= CLIMB || pelvis.y < self.lane.height_at(self.lane.start) - 1.0 => {
                 self.falls += 1;
-                Phase::Fallen(LIE)
+                Phase::Fallen(LIE_WET)
             }
             Phase::Climbing(n) => Phase::Climbing(n + 1),
             Phase::Walking(n) => {
@@ -302,13 +303,27 @@ impl Walker {
                     Phase::Stopping(n + 1)
                 }
             }
-            Phase::Fallen(n) if n >= LIE => {
+            Phase::Fallen(_) if !down && self.has_got_up() => Phase::Walking(0),
+            Phase::Fallen(n) if n >= if self.lane.water().is_some() { LIE_WET } else { LIE } => {
                 self.replace(world)?;
                 Phase::Waiting(WAIT)
             }
             Phase::Fallen(n) => Phase::Fallen(n + 1),
         };
         Ok(())
+    }
+
+    /// Whether a worker who fell stands on both feet again.
+    fn has_got_up(&self) -> bool {
+        self.person.fall_state() == State::Standing && self.person.is_standing() && !self.person.is_out()
+    }
+
+    /// What a worker's breath under water has come to: how much of it is gone, how full of water the lungs are, and whether the heart has
+    /// stopped; none with the breath hardly touched.
+    #[must_use]
+    pub fn breath(&self) -> Option<(f64, f64, bool)> {
+        let a = self.person.airway();
+        (a.spent() > 0.1).then(|| (a.spent(), a.flooded(), a.stopped()))
     }
 
     /// Moves the standing worker (and their crate) back to the lane's start, at rest.

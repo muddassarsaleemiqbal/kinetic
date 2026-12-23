@@ -245,6 +245,11 @@ impl Person {
         self.swim.is_some() && !self.is_steadying()
     }
 
+    /// Whether the person swims along, rather than treads water.
+    pub(crate) fn is_crawling(&self) -> bool {
+        self.swim.is_some_and(|s| s.way == Way::Crawls)
+    }
+
     /// Whether the person has just put their feet on the bottom.
     pub(crate) fn is_steadying(&self) -> bool {
         self.swim.is_some_and(|s| s.way == Way::Steadies)
@@ -308,7 +313,7 @@ impl Person {
     }
 
     /// The water's height, world, while [`Person::wet`] is called each step; none on dry land.
-    fn afloat(&self, world: &World) -> Option<f64> {
+    pub(crate) fn afloat(&self, world: &World) -> Option<f64> {
         let (water, step) = self.wading?;
         (world.steps() <= step + 1).then_some(water.level)
     }
@@ -319,7 +324,7 @@ impl Person {
     }
 
     /// The mouth's height, world: the front of the head at its centre.
-    fn mouth(&self, world: &World) -> f64 {
+    pub(crate) fn mouth(&self, world: &World) -> f64 {
         let s = Segment::HeadNeck;
         let (Some(pose), Some(laid)) = (self.body(s).and_then(|b| world.pose(b)), self.layout.segment(s)) else {
             return f64::INFINITY;

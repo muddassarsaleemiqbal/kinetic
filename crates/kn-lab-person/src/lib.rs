@@ -5,7 +5,7 @@
 //!   PER-02's), struck on the head by a 5 kg block (`B`) or by lightning in the ground 12 m off (`L`), either of which puts them out limp, and walkers up 180 mm stairs, through mud and snow and up a 10° ramp, lap after lap.
 //! - **Bench 2, moving ground and water** (`2`): riders on truck beds braking at ±2 and ±3 m/s², a crane walkway
 //!   swaying, a boat deck heaving, a walker wading into a river 0.6 m deep, one standing in it, and one who swims a pool 1.7 m deep
-//!   to its bank and walks out, lap after lap.
+//!   to its bank and walks out, lap after lap; `B` drops the block on the swimmer's head, who sinks and drowns.
 //! - **Bench 3, the cab** (`3`): a worker sits down onto a cab's seat and takes the wheel with both hands; `←` and `→`
 //!   turn it a tenth of a turn, the hands following on the rim; beside it a belted operator in a cab stopping hard (`U` takes the belt off), and
 //!   behind it a worker who opens a cab's door by its handle and swings it shut; `K` locks it, and then they give up at it.
