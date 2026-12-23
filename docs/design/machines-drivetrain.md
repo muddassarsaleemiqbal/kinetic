@@ -196,6 +196,9 @@ real gear mesh losses `η_mesh` (ISO 14179 / Ohlendorf: `~98.5–99.2%` per spur
 temperature-dependent oil churning torque `τ_churn(ω, μ_oil(T_oil))`, and checks instantaneous tooth load against
 ISO 6336 bending/shock limits so abuse snaps teeth.
 
+**Built** (`docs/decisions.md` §1078): `kn_drivetrain::bath::Inners` keeps the shafts' own heat, so a box without oil scuffs
+its teeth (Blok's flash temperature) and welds a bearing while its case stays cool.
+
 ### 4.1 `gearbox_layshaft` (Manual synchromesh, dog box, DCT, transaxle)
 
 - **Topology:** Input shaft (`ω_in`), countershaft (`ω_cs = −(z_1/z_2) ω_in`), output shaft (`ω_out`). Each gear `g`

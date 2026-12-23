@@ -29583,3 +29583,34 @@ instead of 5.4 s; farther than that, walk.
 
 **The bench's floor** is now 5.8 m square under the ladder alone. It lay on one level with the lane beside it, and two faces in one
 place flicker.
+
+## 1078. A gearbox that runs without oil: its shafts glow in a cool case, its teeth scuff and a bearing welds
+
+**Missing.** A gear case with its oil let out lost six times as much in its teeth, and that was all: nothing came of it,
+and the heat went into the case as if there were still oil to carry it (§4 of `machines-drivetrain.md` gives the bath's
+drag; `damage-wear-wear-faults.md` §2.4 has a bearing without its film seize).
+
+**Decided.** `OilBath::holding` tells a bath what stands inside its case (`bath::Inners`): shafts and wheels with a heat of
+their own, a pinion's teeth and two tapered bearings a span apart. A bath that is told nothing is as it was.
+
+- **Heat.** Oil washes the shafts at 300 W/K and air at 15 (estimates). So a dry box's case stays cool while its shafts
+  glow, and the thermometer in it never warns: the bath gives its case `heat_given`, not all it made.
+- **Teeth.** The flash where flanks meet is Blok's, from Hertz's half width and each flank's own rolling speed, at the four
+  points of the path where the load is shared or changes hands. It is within 1 % of ISO/TR 13989's form of it (61.2 K
+  against 61.8 for NASA's pair). A film left alone is flung off over 3,000 turns; flanks past 400 °C with it, or 150 °C bare,
+  scuff over 2,000 more. Scuffed teeth stay rough: filled up again they still lose three times what sound ones do.
+- **Bearings.** The shaft that outgrows its case uses up 0.15 mm of play and then presses its bearings together
+  (80 kN/mm with the case between them): by 100 K hotter 21 kN, whose friction heats it on. Past 400 °C a dry bearing's rollers
+  weld and hold the countershaft by 2 kN·m. (§690's hinge bearing seizes at 180 °C of its housing; this is the shaft's own heat,
+  and NASA's went on turning well past 180.)
+
+**Reference.** NASA's spur gears (88.9 mm, 10,000 rpm, 73 kW) failed 2 to 10 minutes after their oil was cut (Handschuh,
+NASA/TM 2012). The same pair here scuffs in 22 s and welds after 125 s: at the short end, as its friction is that of steel on
+steel with nothing left.
+
+**On the bench.** The truck of machines lab bench 4, T, in second up an 8 % hill: its teeth scuff after some two minutes, a
+bearing welds after five, the countershaft stops and the truck with it, while its case reads 71 °C. In fifth, which drives
+straight through and by no teeth, it would go on far longer. T again fits a new box.
+
+**Left.** One pair's flanks speak for all the box's. A welded bearing doesn't crack its case. The axle is not told its insides
+yet, and neither are the other machines' boxes.

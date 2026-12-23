@@ -271,10 +271,17 @@ pub(super) fn artic_lines(a: &Artic) -> Vec<(String, Tone)> {
 /// The oils in its gearbox and its axle.
 fn oil_line(r: &TruckReading) -> (String, Tone) {
     let ([gears, axle], [box_drag, axle_drag], full) = r.oils;
-    let level = if full < 0.5 { ", its oil OUT, teeth dry" } else { "" };
+    let inside = r.inside;
+    let teeth =
+        if inside.scuffed > 0.0 { format!(", teeth {:.0} % SCUFFED", 100.0 * inside.scuffed) } else { String::new() };
+    let level = match (inside.seized, full < 0.5) {
+        (true, _) => ", a bearing WELDED: T fits a new box".to_owned(),
+        (_, true) => format!(", its oil OUT: shafts {:.0} °C, flanks {:.0}{teeth}", inside.shafts, inside.flanks),
+        _ => teeth,
+    };
     let line =
         format!("gearbox {gears:.0} °C, drags {box_drag:.1} N·m{level}; axle {axle:.0} °C, drags {axle_drag:.1} N·m");
-    let tone = if full < 0.5 || gears > 120.0 {
+    let tone = if full < 0.5 || gears > 120.0 || inside.scuffed > 0.0 {
         Tone::Bad
     } else if gears < 0.0 {
         Tone::Busy

@@ -12,14 +12,19 @@
 //!   Thick oil sheared at a bearing's inlet warms and thins itself, which takes `1 / (1 + 1.84 × 10⁻⁹ (n d)^1.28 ν^0.64)` of it (SKF, *Rolling
 //!   bearings*, the frictional moment's inlet shear heating factor). This is most of a frosty gearbox's drag.
 //! - **Teeth.** The mesh's loss goes with what it carries ([`MeshLoss`]). Splash is their only oil: once the level is
-//!   under the lowest wheel they run dry, at some six times the friction (steel on steel at 0.3 for a film's 0.05).
+//!   under the lowest wheel they run dry, at some six times the friction (steel on steel at 0.3 for a film's 0.05). A case
+//!   whose [`Inners`] are told keeps their heat apart from its oil's, and dry they scuff, bind and seize.
 //!
 //! The drag is solved implicitly, as a drive's damping `τ/ω` at the step's start: it can stop a shaft and never turn one.
 
-use kn_units::{CubicMeters, Joules, Meters, NewtonMeters, SquareMetersPerSecond, Watts};
+use kn_units::{CubicMeters, Joules, Kelvin, Meters, NewtonMeters, SquareMetersPerSecond, Watts};
 
 use crate::gearbox::MeshLoss;
-use crate::line::{Driveline, Motion, Part, Plan, Shaft, Solved};
+use crate::line::{Driveline, Motion, Part, Plan, RowId, RowKind, Shaft, Solved};
+
+mod dry;
+
+pub use dry::{Inners, InnersSpec};
 
 /// A mineral gear oil's density, kg/m³, and gravity, m/s².
 const OIL: (f64, f64) = (880.0, 9.81);
@@ -123,6 +128,8 @@ pub struct OilBath {
     torque: f64,
     power: f64,
     heat: f64,
+    /// What stands inside it, the row its bearings hold the shaft by, its case's temperature, K, and the heat that it was given, J.
+    inners: Option<(Inners, RowId, f64, f64)>,
 }
 
 impl OilBath {
@@ -149,7 +156,50 @@ impl OilBath {
             torque: 0.0,
             power: 0.0,
             heat: 0.0,
+            inners: None,
         }
+    }
+
+    /// The same bath round `spec`'s shafts and wheels, that start at `start`, keep their own heat and can run dry.
+    #[must_use]
+    pub fn holding(mut self, line: &mut Driveline, spec: InnersSpec, start: Kelvin) -> Self {
+        let row = line.row((self.shaft, 1.0), None, RowKind::OPEN);
+        self.inners = Some((Inners::new(spec, start), row, start.value(), 0.0));
+        self
+    }
+
+    /// What stands inside it, where it was told.
+    #[must_use]
+    pub fn inners(&self) -> Option<&Inners> {
+        self.inners.as_ref().map(|i| &i.0)
+    }
+
+    /// Leaves all of it at `at`.
+    pub fn soak(&mut self, at: Kelvin) {
+        if let Some((inners, _, case, _)) = &mut self.inners {
+            inners.soak(at);
+            *case = at.value();
+        }
+    }
+
+    /// Puts new ones inside, at its case's temperature.
+    pub fn renew(&mut self) {
+        if let Some((inners, _, case, _)) = &mut self.inners {
+            *inners = Inners::new(*inners.spec(), Kelvin::new(*case).unwrap_or(Kelvin::STANDARD_AMBIENT));
+        }
+    }
+
+    /// Tells it its case's temperature from the next step.
+    pub fn cased(&mut self, at: Kelvin) {
+        if let Some((_, _, case, _)) = &mut self.inners {
+            *case = at.value();
+        }
+    }
+
+    /// The heat its case and its oil were given since it was built: all it made, where nothing inside keeps any.
+    #[must_use]
+    pub fn heat_given(&self) -> Joules {
+        Joules::new(self.inners.as_ref().map_or(self.heat, |i| i.3))
     }
 
     /// Tells it its oil's viscosity from the next step.
@@ -225,7 +275,14 @@ impl Part for OilBath {
         self.start = w;
         self.damping = self.drags(fast).value() / fast;
         plan.drive(self.shaft, 0.0, self.damping);
-        let friction = if self.dry() { DRY } else { 1.0 };
+        let friction = match &self.inners {
+            Some((inners, row, _, _)) => {
+                plan.set(*row, RowKind::friction(inners.grips()));
+                inners.friction()
+            }
+            None if self.dry() => DRY,
+            None => 1.0,
+        };
         self.mesh.prepare(plan, friction * self.carried, w);
     }
 
@@ -234,8 +291,13 @@ impl Part for OilBath {
         let mean = 0.5 * (self.start + w);
         self.torque = -self.damping * w;
         let teeth = self.mesh.force(solved);
-        self.power = -(self.torque + teeth) * mean;
+        let grip = self.inners.as_ref().map_or(0.0, |i| solved.force(i.1));
+        self.power = -(self.torque + teeth + grip) * mean;
         self.heat += self.power * motion.step();
+        let (dry, dt) = (self.dry(), motion.step());
+        if let Some((inners, _, case, given)) = &mut self.inners {
+            *given += dt * inners.step((self.carried, w, self.power), (*case, dry), dt);
+        }
     }
 
     fn heat(&self) -> f64 {

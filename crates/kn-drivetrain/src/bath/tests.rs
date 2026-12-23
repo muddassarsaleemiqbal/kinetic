@@ -1,4 +1,5 @@
 use super::*;
+use kn_units::{JoulesPerKelvin, NewtonsPerMeter, WattsPerKelvin};
 
 /// One wheel or one bearing on a shaft, in `litres` of oil at `cst`.
 fn bath(wheels: Vec<Dipped>, bearings: Vec<Rolling>, litres: f64, cst: f64) -> OilBath {
@@ -45,4 +46,69 @@ fn a_bath_let_down_churns_less_and_then_runs_dry() {
     assert!(!b.dry() && low < 0.9 * full && low > 0.0, "{low} of {full}");
     b.fill(0.1);
     assert!(b.dry() && b.drags(200.0).value() <= 0.0);
+}
+
+/// NASA's test pair (28 teeth on 88.9 mm, 6.35 mm wide), a kilogram each with its shaft's end beside it.
+fn nasa() -> Inners {
+    let (m, w) = (Meters::new, WattsPerKelvin::new);
+    Inners::new(
+        InnersSpec {
+            heat: JoulesPerKelvin::new(1.4e3),
+            gives: [w(200.0), w(4.0)],
+            pinion: m(0.04445),
+            width: m(0.00635),
+            teeth: (28.0, 1.0),
+            bearings: (m(0.050), 1.0),
+            span: (m(0.2), m(1.0)),
+            stiffness: NewtonsPerMeter::new(1e8),
+            locks: NewtonMeters::new(500.0),
+        },
+        Kelvin::from_celsius(90.0).unwrap(),
+    )
+}
+
+/// The flash against ISO/TR 13989's own form of Blok's, `50 μ X_B w^¾ v^½ a^−¼` (N/mm, m/s, mm), `X_B = 0.51 √(u+1) |√(1+Γ) − √(1−Γ/u)| /
+/// ((1+Γ)(u−Γ))^¼`, where one pair of teeth has all the load.
+#[test]
+fn flanks_flash_as_bloks_formula_has_them() {
+    let (torque, rate) = (70.0, 1047.2);
+    let tan = 20.0_f64.to_radians().tan();
+    let end = ((44.45_f64 + 3.175) / (44.45 * 20.0_f64.to_radians().cos())).acosh().sinh();
+    let along = (end / tan - 1.0) - 2.0 * core::f64::consts::PI / (28.0 * tan);
+    let shape = 0.51 * 2.0_f64.sqrt() * ((1.0 + along).sqrt() - (1.0 - along).sqrt()).abs()
+        / ((1.0 + along) * (1.0 - along)).powf(0.25);
+    let load: f64 = torque / 0.04445 / 6.35;
+    let v: f64 = rate * 0.04445;
+    let iso = 50.0 * 0.05 * shape * load.powf(0.75) * v.sqrt() / 88.9_f64.powf(0.25);
+    let tip = end / tan - 1.0;
+    let shape =
+        0.51 * 2.0_f64.sqrt() * ((1.0 + tip).sqrt() - (1.0 - tip).sqrt()) / ((1.0 + tip) * (1.0 - tip)).powf(0.25);
+    let shared = 50.0 * 0.05 * shape * (load / 3.0).powf(0.75) * v.sqrt() / 88.9_f64.powf(0.25);
+    let ours = nasa().flash(torque, rate);
+    println!("{ours:.1} K, {iso:.1} alone and {shared:.1} shared by the published form");
+    assert!((ours / iso.max(shared) - 1.0).abs() < 0.05);
+}
+
+/// NASA's gears at 10,000 rpm and 70 N·m with their oil cut failed after 2 to 10 minutes. These lose by dry friction what theirs did
+/// (0.05 × 0.128 of the power oiled), scuff first and then weld.
+#[test]
+fn gears_without_oil_last_as_long_as_nasas_did() {
+    let (torque, rate) = (70.0, 1047.2);
+    let (mut gears, mut t, mut scuffed) = (nasa(), 0.0, None);
+    let oiled = 0.05 * 0.128 * torque * rate;
+    while !gears.seized() && t < 1200.0 {
+        gears.step((torque, rate, gears.friction() * oiled), (363.15, true), 0.1);
+        t += 0.1;
+        if gears.scuffed() >= 1.0 {
+            scuffed.get_or_insert(t);
+        }
+    }
+    println!("scuffed all over by {scuffed:?} s, welded at {t:.0} s");
+    assert!(scuffed.unwrap() < t && (60.0..600.0).contains(&t));
+    // Oiled, the same pair settles a few kelvin over its case and stays whole.
+    let mut sound = nasa();
+    for _ in 0..6000 {
+        sound.step((torque, rate, sound.friction() * oiled), (363.15, false), 0.1);
+    }
+    assert!(sound.scuffed() <= 0.0 && sound.temperature().value() < 370.0);
 }

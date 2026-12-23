@@ -51,6 +51,7 @@ mod release;
 use descent::Descent;
 pub use descent::Slower;
 use driver::Driver;
+pub use oils::Inside;
 use oils::Oils;
 use release::{ClutchRelease, heavy};
 
@@ -235,6 +236,8 @@ pub struct TruckReading {
     pub water: f64,
     /// The gearbox's and the axle's oils, °C, what each drags its shaft by, N·m, and how full the box is.
     pub oils: ([f64; 2], [f64; 2], f64),
+    /// How its gearbox is inside.
+    pub inside: Inside,
     /// How far its mirror's image is smeared, mrad, how far the glass has turned back, rad, and whether its clamps are loose.
     pub mirror: (f64, f64, bool),
 }
@@ -459,12 +462,12 @@ impl TruckRig {
         let frosty = self.reading().oils.0[0] > 0.0;
         let (at, air) = if frosty { (FROST, FROST) } else { (OILS, 20.0) };
         if let (Some(at), Some(air)) = (Kelvin::from_celsius(at), Kelvin::from_celsius(air)) {
-            self.oils.soak(at, air);
+            self.oils.soak(&mut self.stand, at, air);
         }
         frosty
     }
 
-    /// Lets the gearbox's oil out, but for a tenth, or fills it again; and says whether it is out.
+    /// Lets the gearbox's oil out, but for a tenth, or fills it again (a seized box is a new one); and says whether it is out.
     pub fn drain(&mut self) -> bool {
         let out = self.reading().oils.2 > 0.5;
         self.oils.fill(&mut self.stand, if out { 0.1 } else { 1.0 });
@@ -671,6 +674,7 @@ impl TruckRig {
             exhaust: self.engine.air.p_exhaust,
             water: self.room.cooling.coolant(&self.room.net) - 273.15,
             oils: self.oils.reading(&self.stand),
+            inside: self.oils.inside(&self.stand),
             mirror: (1e3 * self.mirror.blur().value(), 0.5 * self.mirror.image()[0].value(), self.mirror.tight < 1.0),
         }
     }

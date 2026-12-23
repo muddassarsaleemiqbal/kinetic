@@ -150,7 +150,8 @@ inspection, service-insert, and save ledger via read/write trait adapters:
    turning and gives the joint its friction (`World::set_joint_friction`): `½ μ P d` sound, 1.5 to 3 times that spalling, the
    torque its rings slip on their seats at once seized. It warms by its drag, thins its
    film and seizes past 180 °C; `Bearing` is a tapered roller's and a slewing ring's too (`docs/decisions.md` §693). Its raceways
-   spalling, the hinge has their play, `Bearing::play` (§840).
+   spalling, the hinge has their play, `Bearing::play` (§840). A gearbox's own, on a shaft that glows without oil, is
+   `kn_drivetrain::bath::Inners` (§1078).
 2. **Plain bearings, pin bushes & ball joints (`bearing_plain`, `pin_joint`, `pin_lug`, `ball_joint`, `linear_guide`):**
    Archard sliding wear driven by real $P \cdot V$ contact load and sliding speed:
    ```text

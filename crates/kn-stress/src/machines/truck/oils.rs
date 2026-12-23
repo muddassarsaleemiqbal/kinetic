@@ -3,15 +3,18 @@
 //!
 //! Both hold a mineral SAE 80W-90 of 145 and 14.5 mm²/s at 40 and 100 °C. The box's countershaft lies in 6 L of it and
 //! turns whenever its input does, in neutral too. The axle's crown wheel dips in 9 L. After a night of frost the oil is a
-//! hundred times as thick and more, and both drag until their own losses have warmed them. The wheels' sizes, dips and
-//! bearings, the irons' heat and what the wind takes are **estimates** of the class.
+//! hundred times as thick and more, and both drag until their own losses have warmed them. The box's shafts and wheels,
+//! 19 kg of steel, keep their own heat ([`Inners`]): with its oil out they glow in a case that is hardly warm, until their
+//! teeth scuff and a bearing welds. The wheels' sizes, dips and bearings, the irons' heat and what the wind takes are
+//! **estimates** of the class.
 
 use kn_couple_machines::{GearOil, GearOilSpec};
-use kn_drivetrain::bath::{Dipped, OilBath, Rolling};
+use kn_drivetrain::bath::{Dipped, Inners, InnersSpec, OilBath, Rolling};
 use kn_drivetrain::gearbox::{Synchro, SynchroBox};
 use kn_drivetrain::{Handle, Shaft};
 use kn_units::{
-    CubicMeters, JoulesPerKelvin, Kelvin, Meters, NewtonMeters, Seconds, SquareMetersPerSecond, WattsPerKelvin,
+    CubicMeters, JoulesPerKelvin, Kelvin, Meters, NewtonMeters, NewtonsPerMeter, Seconds, SquareMetersPerSecond,
+    WattsPerKelvin,
 };
 use kn_wear::Oil;
 
@@ -42,6 +45,36 @@ fn taper(mean: f64, turns: f64) -> Rolling {
     Rolling::tapered(Meters::new(mean), turns)
 }
 
+/// The box's shafts and wheels: 19 kg, washed at 300 W/K and dry at 15, on a constant pair of 22 teeth and 40, and a
+/// countershaft whose bearings stand 340 mm apart with 0.15 mm of play.
+fn inside() -> InnersSpec {
+    let (m, w) = (Meters::new, WattsPerKelvin::new);
+    InnersSpec {
+        heat: JoulesPerKelvin::new(9e3),
+        gives: [w(300.0), w(15.0)],
+        pinion: m(0.0389),
+        width: m(0.030),
+        teeth: (22.0, PAIR),
+        bearings: (m(0.055), 1.0 / PAIR),
+        span: (m(0.34), m(0.15e-3)),
+        stiffness: NewtonsPerMeter::new(80e6),
+        locks: NewtonMeters::new(2000.0),
+    }
+}
+
+/// How the box is inside.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Inside {
+    /// Its shafts and wheels, °C.
+    pub shafts: f64,
+    /// Where its teeth meet, °C.
+    pub flanks: f64,
+    /// How much of them is scuffed, 0 to 1.
+    pub scuffed: f64,
+    /// Whether a bearing has welded and holds its countershaft.
+    pub seized: bool,
+}
+
 /// The two oils.
 pub(super) struct Oils {
     baths: [Handle<OilBath>; 2],
@@ -65,12 +98,11 @@ impl Oils {
         let crown = 1.0 / TRUCK.2;
         let ring = vec![wheel(0.160, 0.045, 41.0, 0.110, crown)];
         let pinion = vec![taper(0.075, 1.0), taper(0.065, 1.0), taper(0.100, crown), taper(0.100, crown)];
-        let mut bath = |shaft: Shaft, parts: (Vec<Dipped>, Vec<Rolling>), litres: f64, efficiency: f64| {
-            let oil = (CubicMeters::new(litres), grade().viscosity(start));
-            let made = OilBath::new(&mut stand.line, shaft, parts, oil, efficiency);
-            stand.line.add(made)
-        };
-        let baths = [bath(input, (cluster, hung), BOX.0, TEETH.0), bath(wheels, (ring, pinion), AXLE.0, TEETH.1)];
+        let oil = |litres: f64| (CubicMeters::new(litres), grade().viscosity(start));
+        let line = &mut stand.line;
+        let gears = OilBath::new(line, input, (cluster, hung), oil(BOX.0), TEETH.0).holding(line, inside(), start);
+        let axle = OilBath::new(line, wheels, (ring, pinion), oil(AXLE.0), TEETH.1);
+        let baths = [line.add(gears), line.add(axle)];
         let oil = |(_, heat, [still, _]): (f64, f64, [f64; 2])| {
             let spec = GearOilSpec::splash(
                 grade(),
@@ -94,6 +126,7 @@ impl Oils {
             if let Some(b) = stand.line.get_mut(*bath) {
                 b.carries(NewtonMeters::new(carried));
                 b.thickness(oil.oil().viscosity(oil.temperature()));
+                b.cased(oil.temperature());
             }
         }
     }
@@ -104,23 +137,40 @@ impl Oils {
         for ((bath, oil), (_, _, [still, wind])) in self.baths.iter().zip(&mut self.oils).zip([BOX, AXLE]) {
             let Some(b) = stand.line.get(*bath) else { continue };
             oil.set_cooler(WattsPerKelvin::new(still + wind * road.abs()));
-            oil.step(b.heat_made(), air, Seconds::new(dt));
+            oil.step(b.heat_given(), air, Seconds::new(dt));
         }
     }
 
     /// Sets both oils' temperature and the air's.
-    pub(super) const fn soak(&mut self, at: Kelvin, air: Kelvin) {
+    pub(super) fn soak(&mut self, stand: &mut Stand, at: Kelvin, air: Kelvin) {
         self.air = air.value();
         let [gears, axle] = &mut self.oils;
         gears.set_temperature(at);
         axle.set_temperature(at);
+        if let Some(b) = stand.line.get_mut(self.baths[0]) {
+            b.soak(at);
+        }
     }
 
-    /// Fills the box to `share` of its oil.
+    /// Fills the box to `share` of its oil; one that has seized is a new one.
     pub(super) fn fill(&self, stand: &mut Stand, share: f64) {
         if let Some(b) = stand.line.get_mut(self.baths[0]) {
             b.fill(share);
+            if b.inners().is_some_and(Inners::seized) {
+                b.renew();
+            }
         }
+    }
+
+    /// How the box is inside.
+    pub(super) fn inside(&self, stand: &Stand) -> Inside {
+        let celsius = |t: Kelvin| t.value() - 273.15;
+        stand.line.get(self.baths[0]).and_then(OilBath::inners).map_or_else(Inside::default, |i| Inside {
+            shafts: celsius(i.temperature()),
+            flanks: celsius(i.contact()),
+            scuffed: i.scuffed(),
+            seized: i.seized(),
+        })
     }
 
     /// The box's and the axle's oils, °C, what each takes from its shaft now, N·m, and how full the box is.

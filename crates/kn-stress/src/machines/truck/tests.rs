@@ -291,7 +291,8 @@ fn a_heavy_clutch_needs_its_air() {
 }
 
 /// After a night at −25 °C its box and its axle turn in oil a thousand times as thick. They drag some ten times as hard, which its engine gives on
-/// top, and let go as they warm. With the box's oil let out on a hill, its dry teeth heat it several times as fast.
+/// top, and let go as they warm. With the box's oil let out on a hill, its shafts heat several times as fast as the oil did,
+/// and its case, whose thermometer the driver sees, hardly at all.
 #[test]
 fn frosty_gear_oil_drags_until_it_has_warmed() {
     let go = |ready: fn(&mut TruckRig), hill: f64| {
@@ -310,7 +311,8 @@ fn frosty_gear_oil_drags_until_it_has_warmed() {
     let drag = |r: &TruckReading| r.oils.1.iter().sum::<f64>();
     assert!(drag(&frosty[0]) > 8.0 * drag(&warm) && drag(&frosty[1]) < 0.95 * drag(&frosty[0]));
     assert!(frosty[1].engine_torque > warm.engine_torque + 5.0);
-    assert!(dry.oils.0[0] - from.oils.0[0] > 3.0 * (wet.oils.0[0] - at.oils.0[0]));
+    let warmed = wet.oils.0[0] - at.oils.0[0];
+    assert!(dry.inside.shafts - from.inside.shafts > 5.0 * warmed && dry.oils.0[0] - from.oils.0[0] < 2.0 * warmed);
 }
 
 /// Up through 65 km/h in top on the flat its mirror blurs, and clears again; with its clamps loose it does so nearer 45.
@@ -340,4 +342,35 @@ fn its_mirror_blurs_at_one_speed() {
         at
     };
     assert!((60.0..72.0).contains(&run(false)) && (41.0..55.0).contains(&run(true)));
+}
+
+/// Up a long hill without oil its gearbox scuffs its teeth and, some minutes on, welds a bearing: the countershaft stops,
+/// and with a gear in so does the truck. Its case's thermometer never warned. Filled up in time it goes on, with rough teeth that lose more.
+#[test]
+fn a_gearbox_without_oil_scuffs_and_seizes() {
+    let run = |seconds: f64| {
+        let mut t = moving(1, 1.0, 0.08);
+        t.run(20.0);
+        assert!(t.drain());
+        let (mut scuffed, start) = (None, t.reading().time);
+        while t.reading().time < start + seconds && !t.reading().inside.seized {
+            t.run(5.0);
+            let r = t.reading();
+            if r.inside.scuffed >= 1.0 && scuffed.is_none() {
+                scuffed = Some(r.time - start);
+            }
+            eprintln!("{:.0} s: {:.1} km/h, {:.0?}, case {:.0} °C", r.time - start, r.road, r.inside, r.oils.0[0]);
+        }
+        (scuffed, t.reading().time - start, t)
+    };
+    let (scuffed, lasted, mut t) = run(900.0);
+    assert!(scuffed.unwrap() < lasted && (120.0..900.0).contains(&lasted), "{scuffed:?} {lasted}");
+    assert!(t.reading().oils.0[0] < 110.0);
+    let before = t.reading().road;
+    t.run(6.0);
+    let r = t.reading();
+    eprintln!("{before:.1} km/h, then {:.1}, engine {:.0} rpm", r.road, r.engine_rpm);
+    assert!(r.road < 1.0);
+    // A new box, and off again.
+    assert!(!t.drain() && !t.reading().inside.seized);
 }
