@@ -1,4 +1,4 @@
-//! Bench 2's ground, drawn once when it is built: the asphalt at its slope, marks along it and across it that show its
+//! Bench 2's ground, and bench 8's slope, drawn once when it is built: the asphalt at its slope, marks along it and across it that show its
 //! speed, the lane change's cones and the skidpad's circle.
 
 use bevy::prelude::*;
@@ -11,6 +11,8 @@ use crate::sim::{Lab, Rig};
 
 /// The asphalt's side, m.
 const ROAD: f32 = 4e3;
+/// The side of what bench 8's tipper is parked on, m.
+const PARK: f32 = 60.0;
 /// The quay wall's height and where the water stands, m, under the quay's top.
 const WALL: f32 = 3.0;
 const WATER: f32 = -0.75;
@@ -53,6 +55,17 @@ pub(crate) fn layout(cars: &Cars) -> (Vec<(Vec3, f32)>, Vec<Vec3>) {
 
 /// Draws the ground of a bench just built.
 pub(crate) fn draw(mut commands: Commands, lab: Res<Lab>, mut wardrobe: Wardrobe) {
+    if let Rig::Tipper(tipper) = &lab.rig {
+        let tilt = Quat::from_rotation_x(f32_of(tipper.parked().slope));
+        let road = wardrobe.paint(matt([96, 96, 100]));
+        commands.spawn((
+            Laid,
+            Mesh3d(wardrobe.meshes.add(Cuboid::new(PARK, 0.02, PARK))),
+            MeshMaterial3d(road),
+            Placed::from(Transform::from_translation(tilt * Vec3::Y * -0.015).with_rotation(tilt)),
+        ));
+        return;
+    }
     let Rig::Cars(cars) = &lab.rig else { return };
     let tilt = Quat::from_rotation_z(f32_of(cars.slope()));
     let road = wardrobe.paint(matt([96, 96, 100]));

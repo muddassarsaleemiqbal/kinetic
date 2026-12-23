@@ -42,6 +42,7 @@ pub mod seen;
 pub mod shared;
 mod stage;
 pub mod terrain;
+mod tipper;
 pub mod traction;
 pub mod weather;
 

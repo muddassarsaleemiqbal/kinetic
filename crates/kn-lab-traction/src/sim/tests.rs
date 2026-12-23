@@ -205,6 +205,19 @@ fn the_ground_is_drawn_round_the_machines_or_round_the_camera_when_they_spread()
 }
 
 #[test]
+fn bench_eight_parks_its_tipper_on_any_slope_with_either_load() {
+    let mut lab = Lab::new();
+    assert!(lab.act(Act::Bench(8)));
+    for _ in 0..3 {
+        lab.build();
+        lab.frame();
+        assert!(!lab.rebuild && lab.rig.round().len() == 4 && lab.rig.subject().is_some());
+        assert_eq!([Act::Less, Act::Next, Act::Ground].map(|a| lab.act(a)), [true, true, false]);
+        assert!(crate::panel::lines(&lab).len() > 3);
+    }
+}
+
+#[test]
 fn bench_seven_pushes_its_corner_every_way() {
     let mut lab = Lab::new();
     assert!(lab.act(Act::Bench(7)));

@@ -1,7 +1,7 @@
 //! The six tests run and read.
 
 use kn_couple_traction::{Laid, Plane, Tread as Shoe, Tyre};
-use kn_math::DVec3;
+use kn_math::{DQuat, DVec3};
 use kn_physics::{BodyId, Pose, World};
 use kn_suspension::hands::{Ask, Foot};
 use kn_tyre::road::road_grip;
@@ -251,7 +251,8 @@ impl Cars {
         };
         let design = kind.design();
         let aboard = test == Test::Ferry;
-        let road = (if test == Test::Park { SLOPE } else { 0.0 }, aboard.then_some(EDGE));
+        let slope = if test == Test::Park { SLOPE } else { 0.0 };
+        let road = (DQuat::from_rotation_z(slope), aboard.then_some(EDGE));
         let mut car = Car::new(design, road, speed)?;
         let ferry = if aboard { Some(Ferry::new(&mut car.world)?) } else { None };
         let nuts = if test == Test::Loose { Some(Loose::new(&car)?) } else { None };

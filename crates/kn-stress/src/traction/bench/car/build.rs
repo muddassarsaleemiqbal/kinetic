@@ -105,12 +105,12 @@ pub(super) fn lump(mass: f64) -> DVec3 {
 }
 
 impl Car {
-    /// `design` standing at the origin on a road rising toward `+x` at `slope` radians, heading up it at `speed`, its
+    /// `design` standing at the origin on a road tilted by `tilt` from level, heading along its `+x` at `speed`, its
     /// tyres at their free radius on the road, which ends at `edge` where that is given. `None` if it cannot be built.
-    pub fn new(design: Design, (slope, edge): (f64, Option<f64>), speed: f64) -> Option<Self> {
+    pub fn new(design: Design, (tilt, edge): (DQuat, Option<f64>), speed: f64) -> Option<Self> {
         let d = design;
         let mut world = World::new(Settings::default());
-        let place = Place { tilt: DQuat::from_rotation_z(slope), speed };
+        let place = Place { tilt, speed };
         let [front, rear] = d.tyres;
         let size = |name| Generated::from(&Designation::parse(name)?, None);
         let sizes = [size(front)?, size(rear)?];

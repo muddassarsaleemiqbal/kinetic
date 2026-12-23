@@ -121,7 +121,8 @@ pub(crate) fn wild(rng: &mut Rng) -> Result<Wild, String> {
     let (kind, design) = drawn(rng);
     let ground = Rolling::draw(rng);
     let speed = if rng.chance(0.3) { 0.0 } else { rng.range(0.0, 60.0) };
-    let car = Car::new(design, (0.0, None), speed).ok_or_else(|| format!("the core refuses {design:?}"))?;
+    let car = Car::new(design, (kn_math::DQuat::IDENTITY, None), speed)
+        .ok_or_else(|| format!("the core refuses {design:?}"))?;
     let steep: f64 = ground.waves.iter().map(|w| w[0] * libm::hypot(w[1], w[2])).sum();
     let made = format!(
         "a {} of {:.0} kg, centre at {:.2} m, {:.0} kW on {:?}, at {speed:.0} m/s on ground as steep as {steep:.2}, patches {}",

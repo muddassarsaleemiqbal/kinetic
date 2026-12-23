@@ -20,6 +20,7 @@ pub fn benches() -> Vec<Bench> {
     add(5, round(Station::Sway, Station::next).iter().map(|s| format!("{s:?}")).collect());
     add(6, round(Kind::Crawlers, Kind::next).iter().map(|s| format!("{s:?}")).collect());
     add(7, round(Bushes::default(), Bushes::next).iter().map(|s| format!("{s:?}")).collect());
+    add(8, ["clay", "sand"].map(str::to_owned).to_vec());
     // Bench 3's two machines on loam, then the bulldozer in mud and on the hillside.
     for (name, keys) in [
         ("3-excavator", &["Digit3"][..]),

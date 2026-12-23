@@ -4,6 +4,7 @@ mod air;
 mod kerb;
 mod start;
 mod straight;
+mod tipping;
 mod tow;
 
 use kn_physics::{Settings, World};

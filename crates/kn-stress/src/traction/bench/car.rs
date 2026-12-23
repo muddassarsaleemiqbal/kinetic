@@ -28,6 +28,7 @@ mod rusty;
 mod steered;
 #[cfg(test)]
 mod tests;
+mod tipping;
 mod towed;
 mod wild;
 
@@ -38,5 +39,6 @@ pub use live::Start;
 pub use nuts::Nuts;
 pub use run::{Cars, Hands, Reading, Stop, Test};
 pub use rusty::Springs;
+pub use tipping::{Parked, Tipped, Tipper};
 pub use towed::{Pulled, Towed};
 pub(crate) use wild::wild;

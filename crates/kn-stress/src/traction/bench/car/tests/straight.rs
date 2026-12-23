@@ -52,7 +52,7 @@ const TURNING: f64 = 1.08;
 
 /// It on dry asphalt at `speed`, settled for two seconds.
 fn pickup(speed: f64) -> Car {
-    let mut car = Car::new(PICKUP, (0.0, None), speed).unwrap();
+    let mut car = Car::new(PICKUP, (kn_math::DQuat::IDENTITY, None), speed).unwrap();
     for _ in 0..2 * RATE {
         let off = speed - forward(&car);
         car.drive(2.0 * PICKUP.mass * off * radius(&car));

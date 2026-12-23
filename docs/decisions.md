@@ -29011,3 +29011,15 @@ checked what their geometry does, and the traction lab's cars slide their wheels
 - **Not done:** the bench cars keep their guides. Their tests need the understeer and lane change figures that those are tuned to, and full links on each
   would change every one of them; the reduced tree (§554) is how far cars get such geometry.
 - The stiffness of the bushes and the play are estimates of a pickup's.
+## 1071. A tipper across a slope (Dec 23, 2026)
+
+`terrain.md` §6.5: "the moving CoM of the sliding load drives the real rollover hazard of tipping on a slope". The bed on its ram (§1026) stood on a frame bolted down.
+
+- **`crate::tipper::Bed`** is that bed, its load and its oil taken out of the terrain bench's tipper, on any body: the terrain lab's stands and the traction
+  lab's lorry use the same one.
+- **Traction lab bench 8**: the bench's 18 t truck without its box body, on its leaf springs and tyres, braked across a slope of 0 to 20°, with 10 t aboard. No code says
+  when it falls: the load rises with the bed and goes down the slope, the low springs and tyres give, and the high wheels lift.
+- **Seen:** on 10° with the bed up the high wheels keep a quarter of the weight, near the hand figure. Clay goes over between 17 and 18.5°, just as the bed
+  reaches its stay; a stiff lorry would stand to 25°. On 20° sand is out at 20° of bed, and it stands. The lab opens on 20° with clay.
+- **Not modelled:** the frame is stiff in torsion, where a real one twists and leaves the rear springs to hold the load alone; the load lies in the
+  middle; and the ground is hard. Each makes a real lorry fall sooner, so the slope it stands on here is no advice.
