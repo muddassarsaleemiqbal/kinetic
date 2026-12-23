@@ -568,6 +568,10 @@ fn hydraulics(lab: &mut Lab) {
     assert!(text(lab).contains("RIPPLE"), "{}", text(lab));
     press(lab, Act::Gates, "a new rectifier");
     assert!(text(lab).contains("oil: gallery"), "{}", text(lab));
+    // A nozzle in its filler: a full tank backs the neck up and the nozzle clicks off by itself.
+    press(lab, Act::Fill, "filling it from the pump's nozzle");
+    assert!(text(lab).contains("clicked off"), "{}", text(lab));
+    press(lab, Act::Fill, "the nozzle is back on the pump");
 }
 
 /// Bench 4's tail lift lifts its load, holds it, is locked up by a night's silt, and is pumped up by hand on a flat battery, by its keys.

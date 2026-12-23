@@ -74,8 +74,10 @@ pub(crate) enum Act {
     /// The day a step colder or warmer, or the engine's mounts softer or stiffer (bench 1).
     Colder,
     Warmer,
-    /// One battery or two (bench 1).
+    /// One battery or two (bench 1); the fuel tank's walk (bench 4).
     Batteries,
+    /// A dispenser's nozzle in the filler, and out again (bench 4).
+    Fill,
     /// The batteries' charge round 100, 75, 50 and 30 % (bench 1).
     Charge,
     /// Glow plugs on or off (bench 1).
@@ -513,6 +515,7 @@ pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>) {
         (KeyCode::KeyL, Act::Soak),
         (KeyCode::KeyM, Act::Excite),
         (KeyCode::KeyZ, Act::Gates),
+        (KeyCode::KeyD, Act::Fill),
         (KeyCode::ArrowUp, Act::ShiftUp),
         (KeyCode::ArrowDown, Act::ShiftDown),
         (KeyCode::Tab, if scene { Act::NextScene } else { Act::NextStation }),

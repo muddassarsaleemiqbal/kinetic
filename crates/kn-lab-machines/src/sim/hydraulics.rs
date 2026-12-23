@@ -103,6 +103,16 @@ fn work_breaker(b: &mut Backhoe) -> &'static str {
 fn wires_fault(act: Act, b: &mut Backhoe) -> Option<&'static str> {
     let r = b.reading();
     match act {
+        Act::Fill => {
+            let r = b.reading();
+            if r.fill.0 > 0.0 || r.fill.1 {
+                b.fuel_up(false);
+                Some("the nozzle is back on the pump")
+            } else {
+                b.fuel_up(true);
+                Some("filling it from the pump's nozzle")
+            }
+        }
         Act::Excite => {
             let turning = r.electric.1 > 1.0;
             b.crank(!turning);

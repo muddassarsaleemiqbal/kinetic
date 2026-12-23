@@ -28620,3 +28620,20 @@ and neither.
   car's idle hunts with that hose: it goes out, falls, and catches as the idle control opens the throttle after it. That was not
   written anywhere; it is what the parts do together.
 - **Not yet:** the wear of a distributor's points, and a spark that finds its way to the hand that holds the lead.
+
+## 1043. Filling the backhoe from a nozzle (`kn_stress::machines::backhoe`; key D on bench 4)
+
+**What.** The backhoe has a filler neck and takes §1042's nozzle. Key D puts the nozzle in and holds the trigger;
+pressing it again hangs the nozzle back on the pump. The panel says what it is pouring, when the nozzle has clicked
+off, and what has been spilled.
+
+**The neck's foot sits at the level a full tank holds**, not at the tank's roof, because that is what makes the
+nozzle click off at full: with the tank at its 130 L there is no drop left to pour into, the column in the neck
+stands the 35 mm of head that 60 L/min needs, and that covers the sensing port.
+
+**What came of it.** From 115 L the nozzle pours 60 L/min and clicks off within 20 s with the tank full and nothing
+spilled, and the engine starts and runs on it. Running the tank dry (§877) is now something the player can put
+right, and with §878's primer the whole chain works: fill it, prime it, turn the key.
+
+**Left out.** No fuel card, no dispenser or hose, no measured litres on a pump's display, and no wrong fuel: the
+mouth takes a diesel spout and nothing else is offered.

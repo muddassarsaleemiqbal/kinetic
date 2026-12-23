@@ -18,8 +18,8 @@ use core::f64::consts::PI;
 use kn_math::DVec3;
 
 use kn_couple_machines::{
-    Cooling, CoolingInputs, CoolingSpec, FuelInputs, FuelSpec, FuelSystem, LubeSpec, Lubrication, Outside, TankAir,
-    Weigher, WeigherSpec,
+    Cooling, CoolingInputs, CoolingSpec, FuelInputs, FuelSpec, FuelSystem, LubeSpec, Lubrication, Neck, Nozzle,
+    NozzleSpec, Outside, TankAir, Weigher, WeigherSpec,
 };
 use kn_engine::engine::{Engine, Inputs};
 use kn_engine::friction::{OilGrade, OilPump};
@@ -75,6 +75,8 @@ const FUEL: f64 = 130.0;
 /// The tank's inside, m (along, up, across: 135 L), and how far its pick-up stands off the floor, m.
 const TANK_SIZE: (f64, f64, f64) = (0.90, 0.50, 0.30);
 const PICKUP: f64 = 0.005;
+/// Its filler neck: the widest spout its mouth takes, m, the neck's bore, m², and how long the neck is, m.
+const NECK: (f64, f64, f64) = (0.032, 0.05, 0.25);
 /// How damp the air round it is, 0 to 1 (an ordinary day).
 const DAMP: f64 = 0.6;
 /// Its electrics: the starter's ring gear, the alternator's pulley to one turn of the crank, and the battery: six
@@ -154,6 +156,8 @@ pub struct BackhoeReading {
     /// What is wrong with the cooling: its belt, where its thermostat is stuck if it is, and the share of its core
     /// covered.
     pub water_faults: (bool, Option<f64>, f64),
+    /// Filling it: what the nozzle pours, L/min, whether it has clicked off, and what it has spilled, L.
+    pub fill: (f64, bool, f64),
     /// Whether every step's network has settled.
     pub settled: bool,
 }
@@ -243,6 +247,15 @@ fn tank() -> (Tank, TankAir) {
     (tank, air)
 }
 
+/// Its filler neck: a 50 mm neck a quarter of a metre long, its mouth made for a diesel spout.
+fn neck() -> Neck {
+    Neck {
+        mouth: Meters::new(NECK.0),
+        bore: SquareMeters::new(0.25 * core::f64::consts::PI * NECK.1 * NECK.1),
+        rise: Meters::new(NECK.2),
+    }
+}
+
 /// The air round the machine at `day`.
 fn outside(day: Kelvin) -> Outside {
     Outside { pressure: Pascals::new(ATMOSPHERE), temperature: day, humidity: DAMP }
@@ -315,6 +328,8 @@ pub struct Backhoe {
     turned: (f64, f64),
     /// How far its fan has turned, rad, which its viscous clutch keeps behind its belt.
     fanned: f64,
+    /// The nozzle in its filler neck, the neck, and what the nozzle last poured, m³/s.
+    filling: (Nozzle, Neck, f64),
     /// How hard a hand works the fuel primer, 0 to 1.
     primer: f64,
     /// Its lubrication in its own circuit, its oil's grade, and what is wrong with it: the share of the oil filter
@@ -379,6 +394,7 @@ impl Backhoe {
             cranking: false,
             turned: (0.0, 0.0),
             fanned: 0.0,
+            filling: (Nozzle::new(NozzleSpec::diesel()), neck(), 0.0),
             primer: 0.0,
             sump: sump_net,
             lube,
@@ -717,9 +733,34 @@ impl Backhoe {
         }
     }
 
+    /// Puts a diesel nozzle in the filler and holds its trigger, or takes it out again. Taking it out arms its
+    /// latch, so a nozzle that has clicked off fills again on the next go.
+    pub fn fuel_up(&mut self, on: bool) {
+        if on {
+            self.filling.0.squeeze(1.0);
+        } else {
+            self.filling.0.reset();
+        }
+    }
+
+    /// Pours what the nozzle gives into the tank for a step, m³. Its neck's foot stands at the level a full tank
+    /// holds, so what is left to fill is the drop the nozzle pours into, and a tank filled to there backs the neck
+    /// up until the nozzle clicks off.
+    fn pour(&mut self) -> f64 {
+        let full = 1e-3 * FUEL;
+        let liquid = self.diesel.liquid().value();
+        let below = Meters::new((full - liquid) / (TANK_SIZE.0 * TANK_SIZE.2));
+        let poured = self.filling.0.pour(&self.filling.1, below, Seconds::new(DT));
+        self.filling.2 = poured.into.value();
+        let went = poured.into.value() * DT;
+        self.diesel.set_liquid(CubicMeters::new((liquid + went).min(full)));
+        went
+    }
+
     /// Runs the fuel circuit for a step and gives the share of the fuel the engine asked for that reaches it. The
     /// pick-up draws air once the tank is dry, and what the system takes comes out of the tank.
     fn fuel_step(&mut self, omega: f64) -> f64 {
+        let _ = self.pour();
         let air = outside(self.cold);
         self.breather.step(&self.diesel, &air, self.cold, Seconds::new(DT));
         let inputs = FuelInputs {
@@ -859,6 +900,8 @@ impl Backhoe {
         r.water = (block - 273.15, water - 273.15, fan);
         let faults = self.cooling.faults;
         r.water_faults = (faults.belt, faults.thermostat, faults.covered);
+        let (nozzle, _, poured) = &self.filling;
+        r.fill = (6e4 * poured, nozzle.tripped(), 1e3 * nozzle.spilled().value());
         r.oil = (1e-5 * self.lube.pressure(&self.sump), 1e3 * self.lube.sump(&self.sump).value(), self.oiling.0);
     }
 

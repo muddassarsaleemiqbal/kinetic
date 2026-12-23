@@ -428,3 +428,32 @@ fn its_fan_and_its_alternator_turn_on_their_belt() {
     assert!(idle.1.abs() < 1e-9, "the alternator still turns at {:.1} rad/s", idle.1);
     assert!(stopped.0 > turned, "the fan's angle went backwards");
 }
+
+/// Filling it from a dispenser's nozzle: the nozzle pours its 60 L/min into the neck, and the neck
+/// swallows it without backing up until the tank's own liquid comes up under the foot. It clicks off there with the
+/// tank full and nothing spilled, and the engine runs on what went in.
+#[test]
+fn a_nozzle_fills_its_tank_and_clicks_off() {
+    let mut b = machine();
+    b.refuel(115.0);
+    b.fuel_up(true);
+    b.run(1.0);
+    let pouring = b.reading().fill.0;
+    assert!((pouring - 60.0).abs() < 1.0, "the nozzle pours {pouring:.0} L/min");
+    let mut ran = 1.0;
+    while ran < 60.0 && !b.reading().fill.1 {
+        b.run(5.0);
+        ran += 5.0;
+    }
+    let r = b.reading();
+    assert!(r.fill.1, "it never clicked off, after {ran:.0} s");
+    assert!(r.fuel.0 > 120.0, "it clicked off with {:.0} L in", r.fuel.0);
+    assert!(r.fill.2 < 0.01, "it spilled {:.2} L", r.fill.2);
+    // Full, it starts and runs.
+    b.fuel_up(false);
+    for _ in 0..2 {
+        b.throttle(true);
+    }
+    b.run(10.0);
+    assert!(b.reading().engine.0 > 1_000.0, "it runs at {:.0} r/min on a full tank", b.reading().engine.0);
+}
