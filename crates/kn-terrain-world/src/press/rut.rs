@@ -40,7 +40,7 @@ impl World {
                 self.deposit_wide(cell, kind, u64::from(n) - take.min(u64::from(n)));
             }
         }
-        let load = self.rolled(cell, pressure, breadth);
+        let load = self.rolled(cell, pressure, [breadth; 2]);
         let solid = if floor < solid { solid - self.squeeze(cell, solid - floor, &load) } else { solid };
         if floor < solid
             && let Some((lower, ticks)) = self.cut_ticks(cell, solid - floor)

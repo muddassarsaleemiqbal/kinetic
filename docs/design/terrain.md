@@ -490,6 +490,11 @@ by the unfrozen soil's law, so frost neither deepens nor fills it (§881).
   this way (estimate, `prevalidate-terrain-digging.md` §1.3). Furrows are drawn parametrically per field from
   (direction, spacing, depth), not stored per cell.
 
+  *As built* (`decisions.md` §944): a 12 t roller with a smooth drum. Its shaking is solved apart from the body that rolls: an eccentric on a drum on
+  the soil's own spring and waves, which stays on the ground, leaves it once a turn or lands on every other one only (the double jump), and
+  reads the compaction meter's value. The drum sinks until the soil carries its blows, and kneads the lift with them, their pressure spread
+  down as an elastic ground carries it. Terrain lab bench 12.
+
 ### 3.8 Run-time erosion and deposition on worked ground
 
 Erosion in the world bake (`world.md`) shapes the island once. Players also expect rain to follow the ground they dug:
@@ -1167,6 +1172,8 @@ point-and-read on every cell/tool):
    held and shaken; the panel reads the tilt each ran at and what is left in it.
 11. **Bench 11 — Hillsides (§3.10):** a felled hillside and a wooded one over a gravel road in days of rain, an hour of it a second. The felled one
     comes down over the road and takes a hut with it; the wooded one, as wet, holds.
+12. **Bench 12 — Rollers (§3.7):** two 12 t rollers side by side on loam laid loose 0.3 m thick over a bed that trucks have packed, one shaking its drum
+    at 30 Hz and one not: each goes up its ramp, over the lift and back, and the panel tells its blows, its meter and how its drum goes.
 
 **Visual overlays (`V`):** PBR surface → soil kind & loose depth → moisture & frost depth → compaction/pre-consolidation
 stress → live tool force vectors (`H`, `V`, McKyes failure wedge `β*`, Terzaghi `p / q_u`).

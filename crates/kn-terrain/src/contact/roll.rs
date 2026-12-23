@@ -47,7 +47,7 @@ pub fn rolled_edits(
     if load.value() > 0.0 && area > 0.0 {
         let pressure = Pascals::new(load.value() / area);
         let laid = cells_under(axes, (length, width)).into_iter().filter(|u| !ground.fill(u.cell).is_empty());
-        out.extend(laid.map(|u| Edit::Knead { cell: u.cell, pressure, breadth }));
+        out.extend(laid.map(|u| Edit::Knead { cell: u.cell, pressure, sides: [length, width] }));
     }
     out
 }

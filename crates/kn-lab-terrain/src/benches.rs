@@ -15,5 +15,6 @@ pub fn benches() -> Vec<Bench> {
     let later = [7, 8].into_iter().filter_map(|n| Some((n, TerrainBench::numbered(n)?)));
     out.extend(later.map(|(n, bench)| Bench::new(format!("{n}-{bench:?}"), &[&format!("Digit{n}")])));
     out.extend(hill);
+    out.extend(TerrainBench::numbered(12).map(|bench| Bench::new(format!("12-{bench:?}"), &["Equal"])));
     out
 }

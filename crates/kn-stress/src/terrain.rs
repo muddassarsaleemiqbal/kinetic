@@ -15,6 +15,7 @@ pub(crate) mod hauler;
 pub mod keep;
 pub(crate) mod mud;
 pub(crate) mod roads;
+pub mod roller;
 mod site;
 mod spade;
 pub(crate) mod steering;

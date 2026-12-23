@@ -410,8 +410,8 @@ fn a_tyre_climbs_the_lip_of_a_packed_lift() {
         let lay = |&cell: &CellPos| [Edit::Deposit { cell, kind: SoilKind::Loam, ticks }, Edit::Till { cell }];
         run(cells.iter().flat_map(lay).collect());
         for _ in 0..480 {
-            let (pressure, breadth) = (Pascals::new(600e3), Meters::new(1.0));
-            run(cells.iter().map(|&cell| Edit::Knead { cell, pressure, breadth }).collect());
+            let (pressure, sides) = (Pascals::new(600e3), [Meters::new(1.0); 2]);
+            run(cells.iter().map(|&cell| Edit::Knead { cell, pressure, sides }).collect());
         }
         let height = |t: &Terrain, x| t.world().surface(CellPos::new(x, 4));
         let lip = height(&site, 20);

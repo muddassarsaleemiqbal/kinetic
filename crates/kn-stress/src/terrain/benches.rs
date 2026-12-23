@@ -6,6 +6,7 @@ mod blades;
 mod ground;
 mod hillside;
 mod hoppers;
+mod lifts;
 mod pick;
 mod plates;
 mod press;

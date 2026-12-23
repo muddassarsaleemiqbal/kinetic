@@ -24,20 +24,27 @@ const SLICES: u32 = 4;
 /// §10.7).
 const THIN: f64 = 0.25;
 
-/// A load on a cell's fill: its pressure on the ground, the breadth it is spread over, and the soil's moisture.
+/// A load on a cell's fill: its pressure on the ground, the two sides of what it is spread over, and the soil's moisture.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Rolled {
     pub pressure: Pascals,
-    pub breadth: Meters,
+    pub sides: [Meters; 2],
     pub saturation: f64,
 }
 
 impl Rolled {
-    /// The pressure `depth` metres down: spread one in two on every side (the 2:1 method; Das 2010, §10.13).
+    /// The pressure `depth` metres down under its middle, as an elastic half-space carries it (Boussinesq's, over a rectangle:
+    /// Newmark 1935; Das 2010, §10.10), which every part of a lane has over it as the contact goes by. The 2:1 method's is the
+    /// mean over a wider and wider square: under a drum, a strip as narrow as its touch, it is two thirds of this.
     fn at(&self, depth: f64) -> Pascals {
-        let b = self.breadth.value().max(CELL.value());
-        let share = b / (b + depth.max(0.0));
-        Pascals::new(self.pressure.value() * share * share)
+        let z = depth.max(0.0);
+        let [a, b] = self.sides.map(|side| 0.5 * side.value().max(CELL.value()));
+        if z <= 0.0 {
+            return self.pressure;
+        }
+        let c = libm::sqrt(a * a + b * b + z * z);
+        let share = libm::atan(a * b / (z * c)) + a * b * z / c * (1.0 / (a * a + z * z) + 1.0 / (b * b + z * z));
+        Pascals::new(self.pressure.value() * share * core::f64::consts::FRAC_2_PI)
     }
 
     /// How thick `layer`, its top `depth` metres down, ends up under this load: no thicker than it is.
@@ -54,9 +61,9 @@ impl Rolled {
 }
 
 impl World {
-    /// The load `pressure` over `breadth` on the fill at `cell`, at its moisture.
-    pub(crate) fn rolled(&self, cell: CellPos, pressure: Pascals, breadth: Meters) -> Rolled {
-        Rolled { pressure, breadth, saturation: f64::from(self.moisture(cell)) / 255.0 }
+    /// The load `pressure` over a contact of `sides` on the fill at `cell`, at its moisture.
+    pub(crate) fn rolled(&self, cell: CellPos, pressure: Pascals, sides: [Meters; 2]) -> Rolled {
+        Rolled { pressure, sides, saturation: f64::from(self.moisture(cell)) / 255.0 }
     }
 
     /// Makes ground of the loose soil lying on `cell`, at its loose density, as a contact `breadth` broad comes onto it:
@@ -77,14 +84,14 @@ impl World {
         self.till(cell);
     }
 
-    /// Kneads the fill at `cell` for `time` under `pressure` over `breadth`: each layer goes a share of the way to the
+    /// Kneads the fill at `cell` for `time` under `pressure` over a contact of `sides`: each layer goes a share of the way to the
     /// density that load leaves it at, at its depth and moisture, keeping every tick in the cell, and the ground goes
     /// down with it. Soil too wet to be pressed closer, and soil as dense already, gives nothing.
-    pub fn knead(&mut self, cell: CellPos, (pressure, breadth): (Pascals, Meters), time: Seconds) {
+    pub fn knead(&mut self, cell: CellPos, (pressure, sides): (Pascals, [Meters; 2]), time: Seconds) {
         if self.fill(cell).is_empty() {
             return;
         }
-        let load = self.rolled(cell, pressure, breadth);
+        let load = self.rolled(cell, pressure, sides);
         let part = 1.0 - libm::exp(-time.value().max(0.0) / KNEADED);
         let mut layers = self.fill(cell).to_vec();
         let (mut depth, mut gave) = (0.0, 0i64);

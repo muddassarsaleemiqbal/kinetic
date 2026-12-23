@@ -43,7 +43,7 @@ use kn_terrain::{
 };
 use kn_terrain_contact::{ContactOwner, MAX_SAMPLES, PatchCommit, PatchQuery, PatchSample};
 use kn_terrain_soil::Bekker;
-use kn_terrain_world::{CELL, CellPos, UNIT, World as Ground};
+use kn_terrain_world::{CELL, CellPos, GRAVITY, UNIT, World as Ground};
 use kn_units::{Meters, MetersPerSecond, Newtons, Pascals, Radians};
 
 use super::lie::{Lie, middle, units_m};
@@ -90,6 +90,9 @@ pub struct Shoe {
     ran: f64,
     /// A wheel's steering angle about the body's `y`, from the body's `x`, radians.
     steer: f64,
+    /// How many times its load it presses with at its hardest, shaken, and the part of a step's kneading it owes the soil.
+    pounds: f64,
+    owed: f64,
     sub: u32,
     /// The floor of the furrow it runs in, m, where it runs in one.
     #[serde(default)]
@@ -182,9 +185,17 @@ impl Shoe {
             way: 1.0,
             ran: 0.0,
             steer: 0.0,
+            pounds: 1.0,
+            owed: 0.0,
             sub: 0,
             floor: None,
         })
+    }
+
+    /// Shakes it from the next step so that its blows press `times` its load (1 for none): it sinks until the soil carries the blows, and
+    /// kneads what is laid under it as hard as they are and for as much of the time as leaves its load on the mean.
+    pub const fn pound(&mut self, times: f64) {
+        self.pounds = if times > 1.0 && times.is_finite() { times } else { 1.0 };
     }
 
     /// Its number in the terrain's commits.
@@ -412,26 +423,25 @@ impl Shoe {
         self.beside = firm_beside(ground, &query).value() - lie.rise(patch.centre - low) - datum;
         let face = self.face(patch);
         let (load, area) = carried_load(&found, &face, z);
+        // Its blows are what the soil must carry: it holds its load at the depth where it bears them.
+        let load = load / self.pounds;
         self.capacity = face.bears(&found, z);
         // A rolling wheel on its floor deeper than its load presses the ground ahead rides up onto that ground (issue
         // #127): the support is asked to lift it by the climb, no further than the depth at which the soil carries the
         // load the wheel last put on it, and lifts it only while the soil carries more.
-        let gap = if self.wheel && stroke > 0.0 && gap <= 0.0 && load > carried {
-            let needs = |d: f64| carried_load(&found, &face, d).0;
-            let travel = self.travel(world, low, lie.heading()) * world.settings().step.value();
+        // It gathers way upward by no more than the soil bears past its load, and by no more than its own weight again: asked for the whole
+        // climb at once it would be thrown.
+        let lift = (self.wheel && stroke > 0.0 && gap <= UNIT.value() && load > carried).then(|| {
+            let needs = |d: f64| carried_load(&found, &face, d).0 / self.pounds;
+            let dt = world.settings().step.value();
+            let travel = self.travel(world, low, lie.heading()) * dt;
             let over = mean(onto.iter().map(|&(c, _)| units_m(ground.solid_units(c)))) - under;
-            -climb(over * n.y, self.length, travel).min(z - settled(needs, carried, z))
-        } else {
-            gap
-        };
-        // A heel that slides along its furrow does so too: over its own length it comes onto ground that it has not pressed, and rides up as much of the
-        // way to that depth as it slides of its length.
-        let bears = if self.floor.is_some() && stroke > 0.0 && load > carried {
-            let up = z - settled(|d| carried_load(&found, &face, d).0, carried, z);
-            ExternalKind::Resist { cap: load, rate: up * self.travel(world, low, lie.heading()).abs() / self.length }
-        } else {
-            ExternalKind::Crush { gap, cap: load, stroke }
-        };
+            let least = z - settled(needs, carried, z);
+            let up = climb(over * n.y, self.length, travel).min(least) / dt;
+            let more = GRAVITY * dt * (load / carried.max(1.0) - 1.0).min(1.0);
+            let slope = climb(over * n.y, self.length, UNIT.value()) / UNIT.value();
+            (up.min(self.travel(world, at, n).max(0.0) + more), least / n.y, slope)
+        });
         // What holds it across: the soil's own strength, or on a pan its hold on steel, over the share of its plate the soil has yielded under to
         // carry it: steel only lying in its old rut touches it at its crests, by the load over the pressure they yield at (Bowden & Tabor 1950).
         let touching = if self.pan && load > 0.0 { area * (carried / load).min(1.0) } else { area };
@@ -441,8 +451,12 @@ impl Shoe {
         // contact to the hill over its own cell.
         let to = |cell: CellPos, _| Meters::new(low.y + lie.rise(middle(cell) - low));
         let width = Meters::new(self.width);
-        let resist = compaction_ahead(ground, &onto, width, to).value()
-            + snow_ahead(ground, onto.map(|(cell, _)| cell), width).value();
+        let presses =
+            |up: f64| compaction_ahead(ground, &onto, width, |cell, d| Meters::new(to(cell, d).value() + up)).value();
+        // Climbing, it is held back by its load up the slope of its arc there and by what it still presses once it is up, where that is
+        // less than pressing its way through: a drum before the hard steps of its own packed ramp pushed against a megapascal.
+        let climbs = lift.map_or(f64::INFINITY, |(_, least, slope)| presses(least) + carried * slope);
+        let resist = presses(0.0).min(climbs) + snow_ahead(ground, onto.map(|(cell, _)| cell), width).value();
         self.found = Some((found, patch));
         let side = |force: DVec3, moment: DVec3| [RowSide::Body { body: self.body, force, point: at, moment }];
         let [support, sideways, along] = self.rows;
@@ -457,6 +471,17 @@ impl Shoe {
         // load it carried the step before, stands only where the two are not solved together, and on a pan, which the
         // soil holds by its adhesion first: its row need not wait for the support's.
         let drag = if self.pan { strength } else { 0.0 };
+        let bears = match lift {
+            Some((rate, ..)) if rate > 0.0 => ExternalKind::Resist { cap: load, rate },
+            // A heel that slides along its furrow rides up so too: over its own length it comes onto ground that it has not pressed, and
+            // rides up as much of the way to the depth its load needs as it slides of its length.
+            _ if self.floor.is_some() && stroke > 0.0 && load > carried => {
+                let up = z - settled(|d| carried_load(&found, &face, d).0, carried, z);
+                let rate = up * self.travel(world, low, lie.heading()).abs() / self.length;
+                ExternalKind::Resist { cap: load, rate }
+            }
+            _ => ExternalKind::Crush { gap, cap: load, stroke },
+        };
         moved
             && world.set_external_row(support, bears)
             && world.set_external_row(sideways, hold(strength))
@@ -537,7 +562,14 @@ impl Shoe {
         let pressure = carried(&found.bekker.law, floor).value();
         let level = [patch.centre.x, low.y, patch.centre.z].map(Meters::new);
         let size = (Meters::new(patch.length), Meters::new(self.width));
-        let mut rolled = rolled_edits(ground, (level, forward.to_array(), right.to_array()), size, force);
+        let blow = Newtons::new(force.value() * self.pounds);
+        let mut rolled = rolled_edits(ground, (level, forward.to_array(), right.to_array()), size, blow);
+        self.owed += 1.0 / self.pounds;
+        if self.owed >= 1.0 {
+            self.owed -= 1.0;
+        } else {
+            rolled.retain(|edit| !matches!(edit, Edit::Knead { .. }));
+        }
         // A pan is dragged: it shoves loose soil aside and never comes to stand on it. A dozer's belly, 1.7 m long, made firm
         // ground of a heap's foot up to 0.8 m over itself, and was stopped by it as by a bank (`docs/decisions.md` §663).
         if self.pan {

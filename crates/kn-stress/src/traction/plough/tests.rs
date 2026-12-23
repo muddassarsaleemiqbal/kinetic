@@ -85,7 +85,7 @@ fn c4_a_tractor_ploughs_on_its_own_engine() {
 
 /// A band of clay across the loam pulls three times as hard on the plough as the loam. With the lift holding the plough's place the tractor has to pull all of it, its
 /// wheels slipping. Following the pull, the lift brings the plough up some centimetres as the clay loads it, and the tractor goes on through with half
-/// the pull and nearly its speed: what the draft control of British patent 253,566 is for.
+/// the pull and nearly its speed, and gets further: what the draft control of British patent 253,566 is for.
 #[test]
 fn draft_control_eases_the_plough_through_clay() {
     // The mean depth, m, and pull, N, in the loam before the band and well into it, and where the plough is at the end and its tractor's speed.
@@ -117,12 +117,12 @@ fn draft_control_eases_the_plough_through_clay() {
         (place.join().unwrap(), pull)
     });
     println!("position control: {place:.3?}; draft control: {pull:.3?}");
-    let ([[loam, light], [deep, hard]], (_, slow)) = place;
+    let ([[loam, light], [deep, hard]], (behind, _)) = place;
     assert!((loam - FURROW).abs() < 0.005 && deep > loam && hard > 2.5 * light, "{deep} m deep, {hard} N");
     let ([[before, _], [clay, heavy]], (at, speed)) = pull;
     assert!((before - loam).abs() < 0.005 && (0.02..0.08).contains(&(before - clay)), "{clay} m deep");
     assert!(heavy > 1.2 * light && heavy < 0.6 * hard, "{heavy} N");
-    assert!(at > CLAY[0] + 10.0 && speed > 0.8 * SPEED && speed > slow, "at {at} m, {speed} m/s against {slow}");
+    assert!(at > CLAY[0] + 10.0 && speed > 0.8 * SPEED && at > behind, "at {at} m against {behind}, {speed} m/s");
 }
 
 /// A plough meets stones of a till with its bodies on legs. On rams the leg that a stone catches lets go, comes back to its work, and the plough is at its

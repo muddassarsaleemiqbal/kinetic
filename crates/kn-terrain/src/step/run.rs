@@ -111,15 +111,15 @@ pub enum Edit {
         /// The contact's breadth.
         breadth: Meters,
     },
-    /// Kneads the soil laid on `cell` through this step, `pressure` over a contact `breadth` broad: it packs as far as
+    /// Kneads the soil laid on `cell` through this step, `pressure` over a contact of `sides`: it packs as far as
     /// that load and its moisture allow ([`World::knead`]).
     Knead {
         /// The cell.
         cell: CellPos,
         /// The pressure on it.
         pressure: Pascals,
-        /// The contact's breadth.
-        breadth: Meters,
+        /// The contact's length and width.
+        sides: [Meters; 2],
     },
     /// Drops loose soil on `cell`.
     Deposit {
@@ -410,8 +410,8 @@ impl Terrain {
             Edit::Loosen { cell } => self.world.forget(cell),
             Edit::Till { cell } => self.world.till(cell),
             Edit::TreadIn { cell, breadth } => self.world.tread_in(cell, breadth),
-            Edit::Knead { cell, pressure, breadth } => {
-                self.packing(cell, |world| world.knead(cell, (pressure, breadth), dt));
+            Edit::Knead { cell, pressure, sides } => {
+                self.packing(cell, |world| world.knead(cell, (pressure, sides), dt));
             }
             Edit::Clear { cell, leave, to } => self.world.clear_snow(cell, leave, to),
             Edit::Pack { cell, density, glaze } => self.world.pack_snow(cell, density, glaze),

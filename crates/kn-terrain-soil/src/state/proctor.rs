@@ -55,6 +55,8 @@ pub struct Proctor {
 /// Engineering*, gives them), by the ranges' geometric middles.
 const LOOSER: f64 = 0.25;
 const DENSER: f64 = 3.9;
+/// Medium dense soil's modulus of elasticity by those plates ([`packed_modulus`]).
+const MEDIUM: Pascals = Pascals::new(18e6);
 
 const fn proctor(dry: f64, water: f64, cohesion: f64, friction: f64) -> Option<Proctor> {
     Some(Proctor {
@@ -147,13 +149,26 @@ pub fn packed_strength(kind: SoilKind, density: KilogramsPerCubicMeter) -> (Pasc
 /// Proctor data keeps its bank's.
 #[must_use]
 pub fn packed_sinkage(kind: SoilKind, density: KilogramsPerCubicMeter, bank: Bekker) -> Bekker {
-    let Some(p) = Proctor::of(kind) else { return bank };
+    let factor = stiffer(kind, density);
+    Bekker { n: bank.n, k_c: bank.k_c * factor, k_phi: bank.k_phi * factor }
+}
+
+/// The modulus of elasticity of `kind` standing at `density`, from the same plates: Terzaghi's 75 MN/m³ for medium dense sand under
+/// a 0.3 m square plate is an elastic half-space's of 18 MPa (`E = k B (1 − ν²) I`, `I` = 0.88, Poisson's ratio 0.3), and it goes
+/// with the density as the plates' stiffness does. A kind with no Proctor data keeps its bank's.
+#[must_use]
+pub fn packed_modulus(kind: SoilKind, density: KilogramsPerCubicMeter) -> Pascals {
+    Pascals::new(MEDIUM.value() * stiffer(kind, density))
+}
+
+/// How many times as stiff as its bank `kind` stands at `density`.
+fn stiffer(kind: SoilKind, density: KilogramsPerCubicMeter) -> f64 {
+    let Some(p) = Proctor::of(kind) else { return 1.0 };
     let soil = kind.params();
     let (loose, own, most) = (soil.loose_density.value(), soil.bank_density.value(), p.greatest().value());
     let at = density.value();
     let part = |from: f64, to: f64| if to > from { ((at - from) / (to - from)).clamp(0.0, 1.0) } else { 0.0 };
-    let factor = if at < own { libm::pow(LOOSER, 1.0 - part(loose, own)) } else { libm::pow(DENSER, part(own, most)) };
-    Bekker { n: bank.n, k_c: bank.k_c * factor, k_phi: bank.k_phi * factor }
+    if at < own { libm::pow(LOOSER, 1.0 - part(loose, own)) } else { libm::pow(DENSER, part(own, most)) }
 }
 
 /// The strength (cohesion and friction angle) that `kind` standing at `density` fails with under a footing, of the `strength` it
