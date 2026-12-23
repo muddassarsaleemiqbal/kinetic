@@ -2,6 +2,7 @@
 
 use kn_shell::{Bench, round};
 use kn_stress::traction::bench::car::Kind as Vehicle;
+use kn_stress::traction::bench::corner::Bushes;
 use kn_stress::traction::bench::flat::Specimen;
 
 use crate::sim::{Garage, Kind, Station, Work};
@@ -18,6 +19,7 @@ pub fn benches() -> Vec<Bench> {
     add(4, round(Work::default(), Work::next).iter().map(|s| format!("{s:?}")).collect());
     add(5, round(Station::Sway, Station::next).iter().map(|s| format!("{s:?}")).collect());
     add(6, round(Kind::Crawlers, Kind::next).iter().map(|s| format!("{s:?}")).collect());
+    add(7, round(Bushes::default(), Bushes::next).iter().map(|s| format!("{s:?}")).collect());
     // Bench 3's two machines on loam, then the bulldozer in mud and on the hillside.
     for (name, keys) in [
         ("3-excavator", &["Digit3"][..]),

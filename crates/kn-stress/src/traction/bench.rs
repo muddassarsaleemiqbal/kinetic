@@ -11,6 +11,7 @@
 //!   curve and a turnout thrown under a wagon.
 
 pub mod car;
+pub mod corner;
 pub mod crawl;
 pub mod drawbar;
 pub mod flat;

@@ -24,6 +24,8 @@ const FRAME: DVec3 = DVec3::new(4.0, 7.0, 16.0);
 const NEAR: DVec3 = DVec3::new(3.2, 1.6, 3.4);
 /// How far bench 2's vehicle is framed from, m.
 const BESIDE: DVec3 = DVec3::new(-7.0, 4.5, 9.0);
+/// How far bench 7's corner is framed from, m: from the vehicle's middle and ahead, where its links are seen.
+const CLOSE: DVec3 = DVec3::new(1.5, 0.5, -0.9);
 /// Worn wheel steel.
 const WHEELS: [u8; 3] = [92, 88, 86];
 /// A tyre's.
@@ -152,6 +154,7 @@ pub(crate) fn frame(mut lab: ResMut<Lab>, mut follow: ResMut<Follow>, mut camera
         } else if let Some(p) = lab.rig.subject() {
             let from = match lab.rig {
                 Rig::Cars(_) | Rig::Crawl(_) => BESIDE,
+                Rig::Corner(_) => CLOSE,
                 _ if alone(&lab.rig.round()) => NEAR,
                 _ => FRAME,
             };

@@ -28996,3 +28996,18 @@ in the same file. Both now have one, and SciPy agrees on all eight readings.
 arithmetic that is already written out beside the case; the fourth is a load-sensing pump with two compensators,
 where a model would have to copy our own design decisions rather than a published law, and would agree with us for
 the wrong reason.
+## 1070. A front corner on its real links, on a rig (Dec 23, 2026)
+
+`PLAN.md` §17.6a: "wheels and links are real bodies, giving bump steer, toe change, anti-dive". `lod::Car` and the crane had such links; nothing showed or
+checked what their geometry does, and the traction lab's cars slide their wheels on straight guides.
+
+- **Traction lab bench 7** (`traction::bench::corner`): two arms, a knuckle, a tie rod on a rack, a coil-over and the wheel, on a rail bolted down. The rig raises
+  the foot, steers it, pushes it aside or pulls it back as a locked brake does. No angle is prescribed anywhere.
+- **`Links`** solves the same hard points as rigid lengths, apart from the world, and the panel shows both. On hard bearings they agree to 0.01° and 0.1 mm over
+  55 mm either way and 20° of steering. By the textbook's instant centre the camber gain is 1 / 2.03 m and the roll centre's slope 0.209, and `Links` gives these.
+- **Keys:** [ ] the rod's end on the rack: 30 mm too high steers the wheel 1.8° at full bump. G tilts the upper arm's axis by 8°: 12 % of a brake's push comes off the spring.
+- **Rubber bushes** are two `Mount`s an arm. A push of 4 kN aside toes the wheel 0.10° out, by hand and measured. With the lower arm's rear bush torn, its sleeve
+  goes through 3 mm in its eye and a hard stop toes the wheel 2.2° in from where it stood: what a driver feels as a car that darts when braked.
+- **Not done:** the bench cars keep their guides. Their tests need the understeer and lane change figures that those are tuned to, and full links on each
+  would change every one of them; the reduced tree (§554) is how far cars get such geometry.
+- The stiffness of the bushes and the play are estimates of a pickup's.

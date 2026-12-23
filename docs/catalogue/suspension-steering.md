@@ -75,7 +75,7 @@ where the parts are placed, not from a table. Every family here moves with the w
 - **Options:** adjustable length (threaded); spring and damper pads on lower arms.
 - **Interfaces:** `M-PIN` and `M-BOLT` bushes, tapered ball joints.
 - **Simulation:** a body in the multibody solver; geometry gives camber gain, roll centre and anti-features; bending and
-  buckling under kerb strikes.
+  buckling under kerb strikes. **Built:** a front corner on its links and bushes on a kinematics rig, traction lab bench 7 (`decisions.md` §1070).
 - **Look:** pressed flanges or forged ribs, bushes and ball joints at the ends.
 - **Use:** aligned with cams or shims at the pick-ups.
 - **Vehicles:** PU, SUV, SC, TR (traction rods).

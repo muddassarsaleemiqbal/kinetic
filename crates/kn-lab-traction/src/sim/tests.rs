@@ -25,7 +25,7 @@ fn bench_one_takes_its_keys_and_draws_the_same_things_whatever_it_shows() {
     assert!(lab.act(Act::Next));
     lab.build();
     assert_eq!(lab.tyre.0, Specimen::Truck);
-    assert!(lab.frames.is_empty() && !lab.act(Act::Bench(7)));
+    assert!(lab.frames.is_empty() && !lab.act(Act::Bench(9)));
 }
 
 #[test]
@@ -202,4 +202,20 @@ fn the_ground_is_drawn_round_the_machines_or_round_the_camera_when_they_spread()
     assert_eq!((near.middle, near.side), ([15.0, 2.0], 40.0));
     let spread = ground::window(&[[0.0, 0.0], [900.0, 0.0]], [400.0, 0.0]);
     assert_eq!((spread.middle, spread.side, spread.quad), ([400.0, 0.0], 160.0, 1.0));
+}
+
+#[test]
+fn bench_seven_pushes_its_corner_every_way() {
+    let mut lab = Lab::new();
+    assert!(lab.act(Act::Bench(7)));
+    for n in 0..4 {
+        lab.build();
+        lab.frame();
+        assert!(!lab.rebuild && lab.rig.round().len() == 1 && lab.rig.views().len() == 1);
+        // The rod's end and the arm's tilt build it again; what is another bench's does not.
+        let keys = [Act::More, Act::Less, Act::Ground, Act::Ground, Act::Wear];
+        assert_eq!(keys.map(|a| lab.act(a)), [true, true, true, true, false]);
+        assert!(lab.act(Act::Sweep) && lab.act(Act::Next), "{n}");
+        assert!(crate::panel::lines(&lab).len() > 5);
+    }
 }
