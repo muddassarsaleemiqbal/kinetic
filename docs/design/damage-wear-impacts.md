@@ -351,6 +351,7 @@ blast is Kinney and Graham's for the TNT of the same energy, no more than the ve
 `kn_fire::grass` and `kn_couple_fire::Field` (decisions §935, §936): Rothermel's model of 1972 for how fast a front goes through dead grass, in wind, up a slope and by the grass's own water, on ground laid
 out in squares. Roads, ploughed strips and wetted grass stop it where they are wider than one and a half of its flame lengths. Its flames light what stands in it, and any fire that touches dry grass lights that.
 `kn_fire::Kindling` (decisions §938, §939) is what starts it without a flame: a fallen wire's arc, and a hot exhaust in the grass. Brush, litter and slash burn by the same model's whole sum (§945); a conifer's crown takes fire by Van Wagner's rule and throws burning flakes that carry the fire over a road (§946). Not yet: a running crown fire in a closed forest, and the wind a large fire makes for itself.
+ A grinder, a blade on stone or a dragging chain throws flecks of hot metal (`kn_fire::sparks`, decisions §1086): one lights fine fuel where it lands only if it is both hot and large enough, or if it is still burning, as ground mild steel is. Damage lab bench 5, key `G`.
 
 ---
 

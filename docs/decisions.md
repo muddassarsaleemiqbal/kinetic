@@ -29327,3 +29327,17 @@ freezes at its port, three grams of ice shuts it, and a mild day thaws it in fiv
 **Left out.** No antifreeze in the line and no dryer, which are how it is really cured; the ice is the same at
 every tool on the line rather than worse at the far one; and the wrench, whose exhaust is already drawn cold, does
 not ice.
+## 1086. Sparks, and the fine fuel they light (`damage-wear-impacts.md` §7) (2026-12-23)
+
+- **A fleck of hot metal lights fine fuel only if it is both hot and large.** `kn_fire::sparks::lights_at` is a hyperbola in the fleck's size, `T = 25 + (553 + 1044 / d) × wetter`, in °C and millimetres, fitted to the two ends of J. L. Urban's drop tests (PhD thesis, Berkeley, 2017): nothing of 2 mm lit powdered cellulose at 1,100 °C, and 11 mm lit it from about 600 °C. Between them it gives 752 °C at 6 mm.
+- **Wetter fuel** takes as much more as it takes to dry and light, Rothermel's heat of preignition, as the arc and the hot exhaust of §946 do: at 40 % water a 6 mm fleck would have to be 1,574 °C, which is past steel's melting point. That is why a cooling fleck rarely lights damp grass, and T. Bell's stainless sparks lit it twice in 54 drops (MSc thesis, Berkeley, 2015).
+- **A burning fleck is a different thing.** Ground mild steel throws flecks of 0.06 to 0.8 mm, which hold far too little heat to light anything cold, and they light dry grass all the same, because they burn in the air as they fly, at iron's own flame. So `Metal::Steel` burns and `Metal::Dead` (stainless, brass, aluminium) does not; a burning one lights fuel up to 60 % wet (an estimate from Bell, who lit grass up to 80 %), and once it has burned out it is a hot fleck like any other. It burns in from its surface at 0.4 mm/s, so a grinder's 0.2 mm fleck burns for a quarter of a second.
+- **In flight** a fleck slows by a sphere's drag and cools by Ranz and Marshall's convection, `Nu = 2 + 0.6 √Re ∛Pr`; radiation is left out, two orders of magnitude smaller. A 0.2 mm fleck thrown at 60 m/s a half metre over the grass lands 1.6 m on, still burning; thrown level from a metre up it has burned out and cooled to 215 °C by the time it lands.
+- **Estimates:** the flame a burning fleck holds (2,000 °C), how fast it burns away, and the 60 %.
+- **Left:** the fleck that bounces and rolls on before it stops, a fleck that lands on something other than ground fuel, and a shower of them warming one spot together.
+
+## 1087. A grinder at the meadow's edge (`weather.md` §8.2, damage lab bench 5, key `G`) (2026-12-23)
+
+- **Somebody cuts a steel post** at the edge of the burning-meadow bench, throwing twenty flecks a second into the grass, of the four sizes a grinder makes, at 60 m/s and a little downward from 0.9 m up.
+- **It lights the grass within seconds**, on the dry day and on the damp one too, because its sparks are burning metal and not merely hot metal. That is the rule that fire services write: on a fire-risk day grinding in the open stops.
+- **Left:** the post itself, which neither heats nor is cut; the grinder as a machine with a motor.

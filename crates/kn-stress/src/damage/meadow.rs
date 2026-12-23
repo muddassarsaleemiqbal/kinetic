@@ -8,10 +8,10 @@
 //! What a hand does: light it, let the wire fall or start the engine, turn the wind up or down, soak a strip in front of the track, and have a dry day or a damp one.
 
 use kn_couple_fire::{Blaze, Burning, Conifer, Field, Smoke, Square, Timber};
-use kn_fire::{Bed, Kindling, Solid, Stuff};
+use kn_fire::{Bed, Kindling, Metal, Solid, Spark, Stuff};
 use kn_math::{DQuat, DVec3};
 use kn_physics::{BodyDesc, Material, Pose, Settings, Shape, World};
-use kn_units::{Amps, Kelvin, Kilograms, KilogramsPerSquareMeter, Meters, Seconds, SquareMeters};
+use kn_units::{Amps, Kelvin, Kilograms, KilogramsPerSquareMeter, Meters, MetersPerSecond, Seconds, SquareMeters};
 
 use crate::damage::yard::{Part, YardPart};
 
@@ -47,6 +47,16 @@ const FAST: f64 = 0.05;
 const SPRUCES: [f64; 5] = [2.5, 7.0, 12.0, 17.0, 21.5];
 const NEAR: f64 = 45.0;
 const SPRUCE: (Meters, [Meters; 2], f64) = (Meters::new(1.0), [Meters::new(3.6), Meters::new(9.0)], 1.0);
+/// The grinder: where somebody cuts a steel post at the meadow's edge, m, how high the wheel throws its sparks from, which way and how far up, how fast they leave, m/s, and how many a second.
+const GRINDER: DVec3 = DVec3::new(33.0, 0.0, 20.0);
+const WHEEL: f64 = 0.9;
+const THROWN: [f64; 2] = [-1.0, -0.15];
+const LEAVES: f64 = 60.0;
+const A_SECOND: f64 = 20.0;
+/// The flecks it throws, m across: a grinder's are 0.06 to 0.8 mm (Bell 2015), and they go round in this order.
+const FLECKS: [f64; 4] = [6.25e-5, 1.5e-4, 3.5e-4, 8e-4];
+/// How hot a fleck of mild steel leaves the wheel, °C, before its own burning takes it over (an estimate).
+const WHITE: f64 = 1_200.0;
 /// Where the exhaust's catalyst hangs in the grass, and its shell's temperature at idle after a hard drive, °C (estimate).
 const EXHAUST: DVec3 = DVec3::new(38.5, 0.3, 12.5);
 const SHELL: f64 = 450.0;
@@ -85,6 +95,10 @@ pub struct MeadowReading {
     pub wire: (bool, bool),
     /// Whether the pickup's engine idles.
     pub idles: bool,
+    /// Whether somebody is grinding at the meadow's edge.
+    pub grinding: bool,
+    /// How many of its sparks are in the air.
+    pub sparks: usize,
     /// How many of the spruces burn or have, and how many fires their flakes have started.
     pub trees: (usize, u32),
     /// The share of the light that gets through the smoke along the road, end to end at a driver's height.
@@ -106,6 +120,10 @@ pub struct Meadow {
     /// Whether the engine idles.
     pub idles: bool,
     kindling: [Kindling; 2],
+    /// Whether somebody is grinding, the flecks in the air, and how many have been thrown.
+    pub grinding: bool,
+    sparks: Vec<Spark>,
+    thrown: u32,
     most: f64,
     frames: u32,
 }
@@ -147,6 +165,7 @@ impl Meadow {
             SPRUCES.iter().filter(|_| spruces).map(|z| Conifer::new(DVec3::new(NEAR, 0.0, *z), base, size, water));
         let timber = Timber::new(trees.collect());
         let kindling = [Kindling::default(); 2];
+        let (grinding, sparks, thrown) = (false, Vec::new(), 0);
         Self {
             world,
             field,
@@ -157,6 +176,9 @@ impl Meadow {
             wire: None,
             idles: false,
             kindling,
+            grinding,
+            sparks,
+            thrown,
             most: 0.0,
             frames: 0,
         }
@@ -209,6 +231,38 @@ impl Meadow {
         self.wire = Some((0.0, if fast { FAST } else { f64::MAX }));
     }
 
+    /// The sparks over a frame: the wheel throws its flecks, each flies and cools, and one that lands in the grass burning or hot enough lights it.
+    fn grind(&mut self) {
+        let air = air();
+        let wind = self.blaze.wind.x;
+        if self.grinding {
+            let due = f64::from(self.thrown) < A_SECOND * f64::from(self.frames) * DT.value();
+            if due {
+                let across = FLECKS.get(usize::try_from(self.thrown).unwrap_or(0) % FLECKS.len()).copied();
+                let across = Meters::new(across.unwrap_or(FLECKS[0]));
+                let (speed, angle) = (MetersPerSecond::new(LEAVES), libm::atan2(THROWN[1], THROWN[0]));
+                let hot = Kelvin::from_celsius(WHITE).unwrap_or(Kelvin::STANDARD_AMBIENT);
+                self.sparks.push(Spark::thrown(Metal::Steel, across, (speed, angle), Meters::new(WHEEL), hot));
+                self.thrown += 1;
+            }
+        }
+        let mut flying = Vec::new();
+        for mut spark in core::mem::take(&mut self.sparks) {
+            if spark.step((air, wind), DT) {
+                flying.push(spark);
+                continue;
+            }
+            // Its flight is along the way the wheel throws it, from the grinder.
+            let away = DVec3::new(THROWN[0], 0.0, 0.0).normalize_or(DVec3::NEG_X);
+            let at = GRINDER + away * spark.at[0];
+            let wet = self.field.at(at).map_or(1.0, |s| s.moisture);
+            if spark.lights(wet) {
+                self.field.light(at);
+            }
+        }
+        self.sparks = flying;
+    }
+
     /// What the wire and the exhaust do to the grass they lie in over a frame.
     fn kindle(&mut self) {
         let mut arcs = false;
@@ -248,6 +302,7 @@ impl Meadow {
             self.most = self.most.max(self.blaze.flux(PERSON));
         }
         self.kindle();
+        self.grind();
         self.blaze.step(&mut [], DT);
         let fires = self.blaze.round.iter().copied().chain(self.blaze.flames().map(|(_, f)| f));
         self.smoke.step(fires.map(|f| (f.base, f.plume.heat)), self.blaze.wind, DT);
@@ -274,6 +329,8 @@ impl Meadow {
             tyres: self.blaze.things.iter().filter(|t| t.solid.burns()).count(),
             wire: (self.wire.is_some(), self.wire.is_some_and(|(lain, most)| lain <= most)),
             idles: self.idles,
+            grinding: self.grinding,
+            sparks: self.sparks.len(),
             trees: (self.timber.trees.iter().filter(|t| t.burns.is_some()).count(), self.timber.started),
             clear: {
                 let along = |z: f64| DVec3::new(0.5 * (ROAD[0] + ROAD[1]), 1.2, z);
@@ -431,6 +488,24 @@ mod tests {
         assert!(slow.heat > 1.0 && slow.wire == (true, true) && fast.heat < 1e-9 && fast.wire == (true, false));
         let idles = lit(&|m| m.idles = true, 100);
         assert!(idles.tyres > 0 && idles.front.0 > 38.0);
+    }
+
+    /// Somebody grinding a steel post at the meadow's edge lights the grass beside him within a few seconds of starting, and on the damp day as well as the dry one: his sparks are burning metal, not
+    /// just hot metal, which is why grinding in the open is stopped on fire-risk days. Nothing is alight before he starts.
+    #[test]
+    fn a_grinder_lights_the_grass_beside_it() {
+        let lit = |damp: bool| {
+            let mut meadow = Meadow::new(damp, false);
+            meadow.grinding = true;
+            burns(meadow, 12)
+        };
+        let (dry, damp) = (lit(false), lit(true));
+        for r in [dry, damp] {
+            assert!(r.heat > 0.05 && r.front.0 > GRINDER.x - 4.0 && r.grinding && r.sparks > 0, "{r:?}");
+        }
+        assert!(dry.heat > damp.heat);
+        let quiet = burns(Meadow::new(false, false), 12);
+        assert!(quiet.heat < 1e-9 && !quiet.grinding);
     }
 
     /// A soaked strip keeps it off the pickup, and on a damp day the grass does not light at all.

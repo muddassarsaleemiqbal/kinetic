@@ -7,6 +7,7 @@
 //! - [`crown`]: when a tree's crown takes fire, and the burning flakes it throws ahead.
 //! - [`grass`]: fire that runs through grass, brush and litter, how fast, how tall and what stops it.
 //! - [`ignition`]: when a fuel lights: oxygen, and a hot surface, a spark into its vapour or lightning.
+//! - [`sparks`]: the flecks of hot metal a grinder, a blade on stone or a dragging chain throws, and the fine fuel they light.
 //! - [`spill`]: fuel spilt on the ground, fed by a leak, running out thin, burning off and soaking in.
 //! - [`solid`]: a tyre, a tank or a plank that the heat falling on it lights, and that burns over a growing face.
 //! - [`blast`]: flammable gas gathering in a closed space, and what lighting it does to the walls.
@@ -34,6 +35,7 @@ pub mod kindling;
 pub mod pool;
 pub mod room;
 pub mod solid;
+pub mod sparks;
 pub mod spill;
 pub mod steel;
 
@@ -48,5 +50,6 @@ pub use kindling::Kindling;
 pub use pool::{Fuel, Pool};
 pub use room::Room;
 pub use solid::{Solid, Stuff};
+pub use sparks::{Metal, Spark, lights_at};
 pub use spill::Spill;
 pub use steel::{Exposure, Member, modulus_reduction, specific_heat, yield_reduction};

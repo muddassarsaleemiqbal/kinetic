@@ -20,7 +20,7 @@ pub(crate) fn smoke(lab: Res<Lab>, mut haze: ResMut<Haze>) {
     }
 }
 
-/// The meadow's keys: light it, a wire that falls into it (`V`, on a line with a fast earth protection), the pickup's engine, the wind, a soaked strip; and what to build it again with, if
+/// The meadow's keys: light it, a wire that falls into it (`V`, on a line with a fast earth protection), a grinder at its edge, the pickup's engine, the wind, a soaked strip; and what to build it again with, if
 /// that was asked for: a damp day for a dry one or the other way, and spruces along its road or none.
 pub(crate) fn keys(keys: &ButtonInput<KeyCode>, meadow: &mut Meadow) -> Option<(bool, bool)> {
     if keys.just_pressed(KeyCode::KeyL) {
@@ -33,6 +33,9 @@ pub(crate) fn keys(keys: &ButtonInput<KeyCode>, meadow: &mut Meadow) -> Option<(
         if keys.just_pressed(key) {
             meadow.drop_wire(fast);
         }
+    }
+    if keys.just_pressed(KeyCode::KeyG) {
+        meadow.grinding = !meadow.grinding;
     }
     if keys.just_pressed(KeyCode::KeyE) {
         meadow.idles = !meadow.idles;
@@ -90,6 +93,14 @@ pub(crate) fn lines(meadow: &Meadow) -> Vec<(String, bool)> {
         ),
         (
             format!(
+                "{}; {} sparks in the air\n",
+                if r.grinding { "somebody grinds a post at the edge, throwing sparks into the grass" } else { "nobody is grinding" },
+                r.sparks
+            ),
+            r.grinding,
+        ),
+        (
+            format!(
                 "someone across the road takes {:.1} kW/m2, {:.1} at most (2.5 is pain, 10 burns in seconds); smoke along it lets {:.0} % through\n",
                 r.person.0,
                 r.person.1,
@@ -98,7 +109,7 @@ pub(crate) fn lines(meadow: &Meadow) -> Vec<(String, bool)> {
             r.person.0 > 2.5,
         ),
         (
-            "Tab bay  L light  W wire falls  V the same with fast protection  E engine  [ ] wind  F soak a strip  H dry or damp day  T spruces  R rebuild  1-7 benches  F3 panel"
+            "Tab bay  L light  W wire falls  V the same with fast protection  G grinder  E engine  [ ] wind  F soak a strip  H dry or damp day  T spruces  R rebuild  1-7 benches  F3 panel"
                 .to_owned(),
             false,
         ),
