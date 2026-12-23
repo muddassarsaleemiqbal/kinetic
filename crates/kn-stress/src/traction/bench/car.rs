@@ -7,7 +7,8 @@
 //!   or from any speed on any film of water and ice ([`Stop`]).
 //! - **Park** (VH-05): braked on a 20° slope.
 //! - **Ferry**: over a ramp onto a pontoon afloat, and stop on it ([`kn_couple_traction::Decks`]).
-//! - **Tow**: at a held speed with a trailer or a caravan on its ball, which a gust sets swinging, with or without something against it ([`Aid`]).
+//! - **Tow**: at a held speed with a trailer or a caravan on its ball, which a gust sets swinging, with or without something against it ([`Aid`]);
+//!   or over speed bumps with its coupling never latched ([`Latch`]).
 //! - **A wheel left loose** (`nuts.rs`): its nuts work off and it comes off.
 //! - **A rusted spring** (`rusty.rs`): over speed bumps until it breaks and its corner drops.
 //! - **A kerb** (`kerb.rs`): struck at a slant with the left wheels, which bends the tie rod.
@@ -43,5 +44,5 @@ pub use nuts::Nuts;
 pub use run::{Axle, Cars, Hands, Reading, Stop, Test};
 pub use rusty::Springs;
 pub use tipping::{Parked, Tipped, Tipper};
-pub use towed::{Aid, Pulled, Towed};
+pub use towed::{Adrift, Aid, Latch, Pulled, Towed};
 pub(crate) use wild::wild;

@@ -17,9 +17,9 @@ use super::ferry::{EDGE, Ferry, Quay};
 use super::kerb::{Bent, Kerb};
 use super::live::{Engine, Start};
 use super::nuts::{Loose, Nuts};
-use super::rusty::{self, Bumpy, Springs};
+use super::rusty::{self, Bumps, Bumpy, Springs};
 use super::semi::{self, Semi};
-use super::towed::{Aid, Asks, Pulled, Swings, Towed, Trailer, Watch};
+use super::towed::{Aid, Asks, Latch, Pulled, Swings, Towed, Trailer, Watch};
 
 const G: f64 = 9.806_65;
 /// How long a test rolls or stands before it begins, s: a vehicle set down has settled on its springs.
@@ -43,6 +43,8 @@ const SWINGS: f64 = 15.0;
 const FOLDED: f64 = 0.7;
 /// How fast a driver goes on whose car has braked against its trailer's swing, a share of the speed before.
 const EASED: f64 = 0.8;
+/// How long a driver takes to look in the mirror and see that the trailer has gone, s.
+const REACTS: f64 = 4.0;
 /// How hard a car with something behind it then stops, m/s² of its own weight.
 const STOPS: f64 = 5.0;
 /// The bend an articulated truck brakes on, m: where one that breaks away can go; and the angle past which it has folded, rad.
@@ -100,6 +102,8 @@ pub enum Test {
         towed: Towed,
         /// What is there against its snaking.
         aid: Aid,
+        /// How it was coupled up: over speed bumps where it is not latched, and with no gust.
+        latch: Latch,
     },
     /// Over speed bumps with a front spring rusted through its coat, until it breaks.
     Rusty,
@@ -144,6 +148,15 @@ pub struct Stop {
 }
 
 impl Test {
+    /// The speed bumps on its road.
+    fn bumps(self) -> Option<Bumps> {
+        match self {
+            Self::Rusty => Some(rusty::LOW),
+            Self::Tow { latch: Latch::Open | Latch::Bare, .. } => Some(rusty::HUMPS),
+            _ => None,
+        }
+    }
+
     /// The stop this test is, if it is one.
     fn stop(self) -> Option<Stop> {
         match self {
@@ -253,6 +266,8 @@ pub struct Cars {
     /// The rear tyres' least and most load over the half second under way, N, and how long that has been.
     swing: [f64; 3],
     swings: Swings,
+    /// How long its trailer has been off its ball, s.
+    adrift: f64,
     /// A car's watch for a trailer that swings.
     watch: Watch,
     clock: f64,
@@ -299,9 +314,9 @@ impl Cars {
         if test == Test::Rusty {
             rusty::fit(&mut car);
         }
-        if let Test::Tow { speed, towed, aid } = test
+        if let Test::Tow { speed, towed, aid, latch } = test
             && kind != Kind::Artic
-            && !car.hitch((towed, aid), speed)
+            && !car.hitch((towed, aid, latch), speed)
         {
             return None;
         }
@@ -321,6 +336,7 @@ impl Cars {
             swing: [f64::INFINITY, 0.0, 0.0],
             swings: Swings::default(),
             watch: Watch::default(),
+            adrift: 0.0,
             clock: 0.0,
             steer: 0.0,
             channels: [Channel(1.0); 4],
@@ -375,7 +391,7 @@ impl Cars {
         let speed = v.dot(pose.rotation * DVec3::X);
         self.steer(&pose, speed, dt);
         self.pedals(speed, begun, dt);
-        if begun && let (Test::Tow { towed, .. }, Some(t)) = (self.test, &self.car.towed) {
+        if begun && let (Test::Tow { towed, latch: Latch::Shut, .. }, Some(t)) = (self.test, &self.car.towed) {
             let (share, blows) = GUST;
             if self.clock - SETTLE < blows
                 && let Some(at) = self.car.world.pose(t.body)
@@ -389,7 +405,7 @@ impl Cars {
         let slope = if self.test == Test::Park { SLOPE } else { 0.0 };
         let laid = self.ferry.as_ref().map_or_else(Laid::default, |f| f.decks.look(&self.car.world));
         let edge = self.ferry.as_ref().map(|_| EDGE);
-        let bumps = self.test == Test::Rusty;
+        let bumps = self.test.bumps();
         if let Some(kerb) = &self.kerb {
             kerb.prepare(&mut self.car);
         }
@@ -490,6 +506,8 @@ impl Cars {
             Test::Brake { .. } | Test::Stop(_) | Test::Fold(_) if !begun => {
                 (hold(self.test.stop().map_or(0.0, |s| s.from.value())), 0.0)
             }
+            // The driver sees that it is gone, and stops.
+            Test::Tow { .. } if self.adrift > REACTS => (0.0, STOPS / (STRONG * G)),
             Test::Tow { speed, .. } if self.clock - SETTLE < SWINGS && self.ended.is_none() => {
                 // Once the car has had to brake against its trailer, its driver goes on slower.
                 (hold(if self.watch.warned { EASED * speed } else { speed }), 0.0)
@@ -618,6 +636,7 @@ impl Cars {
             r.pulled = Some(semi.reading(&self.car.world));
         }
         if let Some(p) = r.pulled.as_mut() {
+            self.adrift += if p.adrift.is_some() { dt } else { 0.0 };
             if r.time > GUST.1 && r.time < SWINGS && self.ended.is_none() {
                 self.swings.add(p.angle, p.rate);
             }
@@ -734,7 +753,10 @@ impl Cars {
             Test::Tow { .. } => {
                 self.reading.distance = gone.length();
                 self.reading.off = pose.position.z;
-                speed < 0.05 || self.reading.pulled.is_some_and(|p| p.angle.abs() > FOLDED)
+                match self.reading.pulled.and_then(|p| p.adrift) {
+                    Some(a) => speed < 0.05 && a.speed < 0.05,
+                    None => speed < 0.05 || self.reading.pulled.is_some_and(|p| p.angle.abs() > FOLDED),
+                }
             }
             Test::Free => {
                 self.reading.distance = gone.length();
@@ -848,7 +870,7 @@ impl Cars {
     /// Where each speed bump begins along `x`, m, and their height, length and back's radius, m; none in another test.
     #[must_use]
     pub fn bumps(&self) -> Option<(Vec<f64>, [f64; 3])> {
-        (self.test == Test::Rusty).then(|| (rusty::bumps().collect(), rusty::bump()))
+        self.test.bumps().map(|b| (b.places().collect(), b.shape()))
     }
 
     /// The kerb's face from end to end, m, and how high it stands; none in another test.

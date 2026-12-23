@@ -10,8 +10,14 @@ use super::build::Car;
 const WHICH: usize = 0;
 /// How many turns of life's each bump here counts for, or the drive would take a year of days.
 const PACE: f64 = 20_000.0;
-/// The first bump, how far apart they are, how high and how long, m: each an arc of a circle.
-const BUMPS: [f64; 4] = [20.0, 14.0, 0.05, 1.5];
+/// A road's speed bumps: where the first begins, how far apart they are, how high and how long, m; each an arc of a circle.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Bumps([f64; 4]);
+
+/// A car park's, 50 mm over 1.5 m.
+pub(super) const LOW: Bumps = Bumps([20.0, 14.0, 0.05, 1.5]);
+/// A street's round-top humps, 100 mm over 3.7 m (the UK's Highways (Road Humps) Regulations allow up to 100).
+pub(super) const HUMPS: Bumps = Bumps([30.0, 40.0, 0.1, 3.7]);
 /// The last one ends before this, m.
 const LAST: f64 = 900.0;
 
@@ -30,29 +36,32 @@ pub struct Springs {
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Bumpy {
     pub plane: Plane,
-    /// Whether they are there.
-    pub bumps: bool,
+    /// They, where there are any.
+    pub bumps: Option<Bumps>,
 }
 
-/// Where each bump begins, m.
-pub(super) fn bumps() -> impl Iterator<Item = f64> {
-    let [first, every, ..] = BUMPS;
-    (0_u32..).map(move |n| first + every * f64::from(n)).take_while(|x| *x < LAST)
-}
+impl Bumps {
+    /// Where each begins, m.
+    pub fn places(self) -> impl Iterator<Item = f64> {
+        let [first, every, ..] = self.0;
+        (0_u32..).map(move |n| first + every * f64::from(n)).take_while(|x| *x < LAST)
+    }
 
-/// A bump's height, length and the radius of its back, m.
-pub(super) fn bump() -> [f64; 3] {
-    let [_, _, high, long] = BUMPS;
-    [high, long, 0.5 * high + long * long / (8.0 * high)]
+    /// One's height, length and the radius of its back, m.
+    pub fn shape(self) -> [f64; 3] {
+        let [_, _, high, long] = self.0;
+        [high, long, 0.5 * high + long * long / (8.0 * high)]
+    }
 }
 
 impl Road for Bumpy {
     fn under(&self, at: DVec3) -> Option<RoadPoint> {
         let flat = self.plane.under(at)?;
-        let [first, every, ..] = BUMPS;
-        let [high, long, round] = bump();
+        let Some(bumps) = self.bumps else { return Some(flat) };
+        let [first, every, ..] = bumps.0;
+        let [high, long, round] = bumps.shape();
         let along = libm::fmod(at.x - first, every) - 0.5 * long;
-        if !self.bumps || at.x < first || at.x > LAST || along > 0.5 * long {
+        if at.x < first || at.x > LAST || along > 0.5 * long {
             return Some(flat);
         }
         let up = libm::sqrt(round * round - along * along);

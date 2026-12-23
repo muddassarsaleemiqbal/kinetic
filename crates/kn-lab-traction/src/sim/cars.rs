@@ -1,6 +1,8 @@
 //! Bench 2's vehicles and tests: what a key does to each, its frame, and what it shows.
 
-use kn_stress::traction::bench::car::{Aid, Axle, Bent, Cars, Hands, Kind, Nuts, Pulled, Springs, Start, Test, Towed};
+use kn_stress::traction::bench::car::{
+    Adrift, Aid, Axle, Bent, Cars, Hands, Kind, Latch, Nuts, Pulled, Springs, Start, Test, Towed,
+};
 
 use super::Act;
 use crate::palette::Tone;
@@ -78,6 +80,7 @@ pub(crate) struct Garage {
     abs: bool,
     towed: Towed,
     aid: Aid,
+    latch: Latch,
     /// The articulated truck's axle that locks.
     locks: Option<Axle>,
 }
@@ -93,6 +96,7 @@ impl Default for Garage {
             abs: true,
             towed: Towed::Trailer,
             aid: Aid::None,
+            latch: Latch::Shut,
             locks: Some(Axle::Drive),
         }
     }
@@ -116,7 +120,7 @@ impl Garage {
             Which::Park => Test::Park,
             Which::Ferry => Test::Ferry,
             Which::Loose => Test::Loose,
-            Which::Tow => Test::Tow { speed: self.speed() / 3.6, towed: self.towed, aid: self.aid },
+            Which::Tow => Test::Tow { speed: self.speed() / 3.6, towed: self.towed, aid: self.aid, latch: self.latch },
             Which::Rusty => Test::Rusty,
             Which::Kerb => Test::Kerb(self.speed() / 3.6),
             Which::Launch => Test::Launch { wet: self.wet },
@@ -166,6 +170,7 @@ impl Garage {
                     Some(Axle::Trailer) => None,
                 };
             }
+            Act::Puncture if self.which == Which::Tow => self.latch = self.latch.next(),
             Act::Puncture if self.which == Which::Brake => self.abs = !self.abs,
             _ => {}
         }
@@ -178,7 +183,7 @@ impl Garage {
             Which::Lane | Which::Kerb => "[ ] speed",
             Which::Pad | Which::Park | Which::Ferry | Which::Loose | Which::Rusty | Which::Turn => "",
             Which::Fold => "P the axle that locks",
-            Which::Tow => "[ ] speed  L what it tows  G what steadies it",
+            Which::Tow => "[ ] speed  L what it tows  G what steadies it  P its latch",
             Which::Brake => "G wet  L worn  P ABS",
             Which::Launch => "G wet",
             Which::Free => "arrows drive  B back",
@@ -269,6 +274,11 @@ pub(crate) fn lines(cars: &Cars) -> Vec<(String, Tone)> {
 
 /// What the thing on its ball is doing.
 fn pulled(p: &Pulled) -> (String, Tone) {
+    if let Some(Adrift { gap, speed, braked }) = p.adrift {
+        let brakes = if braked { "its cable has pulled its brake on" } else { "NOTHING brakes it" };
+        let words = format!("OFF ITS BALL, {gap:.1} m from it, rolling at {:.0} km/h: {brakes}", 3.6 * speed);
+        return (words, Tone::Bad);
+    }
     let (angle, [left, right]) = (p.angle.to_degrees(), p.loads.map(|x| x / 1e3));
     let stands = format!("bent {angle:.1}° at the ball, its tyres on {left:.1} and {right:.1} kN");
     if let Some([duty, amps]) = p.magnets
@@ -380,9 +390,10 @@ fn title(test: Test) -> String {
         Test::Park => "braked on a 20° slope".to_owned(),
         Test::Ferry => "over a ramp onto a pontoon afloat".to_owned(),
         Test::Loose => "a front wheel's nuts only hand-tight, 300 times life's pace".to_owned(),
-        Test::Tow { speed, towed, aid } => {
+        Test::Tow { speed, towed, aid, latch } => {
             let (what, with) = (towed.name(), aid.name());
-            format!("{what} on its ball at {:.0} km/h, with {with}, struck by a gust, then stopped", speed * 3.6)
+            let then = if latch == Latch::Shut { "struck by a gust" } else { "over speed bumps" };
+            format!("{what} {} at {:.0} km/h, with {with}, {then}, then stopped", latch.name(), speed * 3.6)
         }
         Test::Rusty => "a front spring rusted through its coat, each bump 20 000 of life's".to_owned(),
         Test::Kerb(v) => format!("over a traffic island's nose at {:.0} km/h", v * 3.6),

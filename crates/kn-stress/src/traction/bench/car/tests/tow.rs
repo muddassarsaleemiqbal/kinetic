@@ -1,12 +1,14 @@
 //! A car with something on its ball.
 
 use super::super::design::Design;
-use super::super::towed::{Aid, Swings, Towed};
+use super::super::towed::{Aid, Latch, Swings, Towed};
 use super::*;
+use kn_math::DVec3;
 
 /// Held at `kmh` with `towed` behind and set swinging: its damping, and the reading it ended with.
 fn towing(towed: Towed, kmh: f64, steps: u32) -> (Option<f64>, Reading) {
-    let mut c = Cars::new(Kind::Sedan, Test::Tow { speed: kmh / 3.6, towed, aid: Aid::None }).unwrap();
+    let mut c =
+        Cars::new(Kind::Sedan, Test::Tow { speed: kmh / 3.6, towed, aid: Aid::None, latch: Latch::Shut }).unwrap();
     for _ in 0..steps {
         c.step();
         if c.reading().over {
@@ -66,7 +68,9 @@ fn by_hand(d: &Design, [mass, yaw, behind, axle]: [f64; 4], stiff: [f64; 3], kmh
 #[test]
 fn a_trailer_swings_as_the_hand_sum_says_and_snakes_with_its_load_behind() {
     let d = Kind::Sedan.design();
-    let c = Cars::new(Kind::Sedan, Test::Tow { speed: 20.0, towed: Towed::Trailer, aid: Aid::None }).unwrap();
+    let c =
+        Cars::new(Kind::Sedan, Test::Tow { speed: 20.0, towed: Towed::Trailer, aid: Aid::None, latch: Latch::Shut })
+            .unwrap();
     let [front, rear] = c.car.learnt().stiff;
     let t = c.car.towed.as_ref().unwrap().tyres().next().unwrap().size();
     let load = kn_units::Newtons::new(0.5 * 1_400.0 * 9.806_65 * 0.952);
@@ -98,7 +102,8 @@ fn a_trailer_swings_as_the_hand_sum_says_and_snakes_with_its_load_behind() {
 #[test]
 fn its_magnets_brake_it_and_thin_wire_starves_them() {
     let own = |towed: Towed| {
-        let mut c = Cars::new(Kind::Sedan, Test::Tow { speed: 60.0 / 3.6, towed, aid: Aid::None }).unwrap();
+        let mut c =
+            Cars::new(Kind::Sedan, Test::Tow { speed: 60.0 / 3.6, towed, aid: Aid::None, latch: Latch::Shut }).unwrap();
         let mut slowed = Vec::new();
         for _ in 0..25 * RATE {
             c.step();
@@ -127,7 +132,11 @@ fn its_magnets_brake_it_and_thin_wire_starves_them() {
 /// brakes give at least half its weight at a push of a tenth), and the two stay in line.
 #[test]
 fn it_brakes_by_its_own_push() {
-    let mut c = Cars::new(Kind::Sedan, Test::Tow { speed: 60.0 / 3.6, towed: Towed::Trailer, aid: Aid::None }).unwrap();
+    let mut c = Cars::new(
+        Kind::Sedan,
+        Test::Tow { speed: 60.0 / 3.6, towed: Towed::Trailer, aid: Aid::None, latch: Latch::Shut },
+    )
+    .unwrap();
     let (mut most, mut slowed) = (0.0_f64, Vec::new());
     for _ in 0..25 * RATE {
         c.step();
@@ -154,7 +163,9 @@ fn it_brakes_by_its_own_push() {
 #[test]
 fn what_stops_a_caravan_that_snakes() {
     let run = |aid: Aid| {
-        let mut c = Cars::new(Kind::Sedan, Test::Tow { speed: 100.0 / 3.6, towed: Towed::Tail, aid }).unwrap();
+        let mut c =
+            Cars::new(Kind::Sedan, Test::Tow { speed: 100.0 / 3.6, towed: Towed::Tail, aid, latch: Latch::Shut })
+                .unwrap();
         let mut wide = Vec::new();
         for _ in 0..15 * RATE {
             c.step();
@@ -175,4 +186,49 @@ fn what_stops_a_caravan_that_snakes() {
     assert!(pads.2 < 0.4 * none.0 && greased.1 < 0.5 * greased.0 && greased.0 > 2.0 * pads.0);
     assert!(car.1 < 0.6 * car.2 && car.2 < 0.6 * none.2, "{car:?}");
     assert!(own.1 < 0.5 * own.2 && own.2 < 0.4 * none.2, "{own:?}");
+}
+
+/// Set down on its ball and never latched, a trailer comes along until a street's hump lifts its nose off, and one loaded behind is off at once. That
+/// one's cable pulls its hand brake, a quarter of its weight (UN R13 has it hold on an 18 % slope), and it stands by itself; with no cable it rolls on into the car
+/// that has stopped ahead. A nose that lands on the road is pushed back into its drawbar, which works the brakes without any cable.
+#[test]
+fn a_trailer_never_latched_jumps_off_its_ball() {
+    let run = |towed: Towed, latch: Latch| {
+        let speed = 50.0 / 3.6;
+        let mut c = Cars::new(Kind::Sedan, Test::Tow { speed, towed, aid: Aid::None, latch }).unwrap();
+        let place = |c: &Cars| c.car.world.pose(c.car.towed.as_ref().unwrap().body).unwrap().position;
+        let (mut off, mut closest, mut slowed) = (None, f64::INFINITY, Vec::new());
+        for _ in 0..40 * RATE {
+            c.step();
+            let r = *c.reading();
+            if let Some(a) = r.pulled.unwrap().adrift {
+                off.get_or_insert((r.time, place(&c)));
+                if r.time > 3.0 {
+                    closest = closest.min(a.gap);
+                }
+                if (1.0..3.0).contains(&r.time) {
+                    slowed.push(a.speed);
+                }
+            }
+            if r.over {
+                break;
+            }
+        }
+        let gone = off.map(|(t, at): (f64, DVec3)| (t, at.distance(place(&c))));
+        let slows = slowed.first().zip(slowed.last()).map_or(0.0, |(a, b)| 0.5 * (a - b));
+        println!("{towed:?} {latch:?}: off and went {gone:.1?} m, slowing at {slows:.2} m/s2, {closest:.1} m from it");
+        (gone, slows, closest)
+    };
+    let jobs = [
+        (Towed::Trailer, Latch::Shut),
+        (Towed::Trailer, Latch::Bare),
+        (Towed::Tail, Latch::Open),
+        (Towed::Tail, Latch::Bare),
+    ];
+    let jobs = jobs.map(|(towed, latch)| std::thread::spawn(move || run(towed, latch)));
+    let [shut, nose, open, bare] = jobs.map(|j| j.join().unwrap());
+    assert!(shut.0.is_none() && nose.0.is_some_and(|(t, d)| t > 0.5 && d < 40.0));
+    let hand = open.1 - bare.1;
+    assert!((0.2..0.3).contains(&(hand / 9.806_65)), "its hand brake slows it by {hand} m/s2");
+    assert!(open.2 > 10.0 && bare.2 < 1.0, "{open:?} {bare:?}");
 }

@@ -29840,3 +29840,27 @@ cone is wide, so a load that falls into a trench does not lie on the bank. A clo
 **Checked.** 800 kg of clay, 0.54 m³, stands 0.633 m high against the cone's 0.632.
 
 **Rejected.** Letting the bucket pour from its whole mouth: every hopper, bed, blade and slump that lets go of soil at once would have needed the same.
+
+## 1141. A trailer that was never latched jumps off its ball (`kn_stress::traction::bench` `car/towed/latch.rs`; `docs/catalogue/towing.md`, `trailer_coupling`)
+
+**Missing.** `kn_couple_rigging::Breakaway`, the cable that draws a trailer's hand brake as it leaves its car, was in no machine, because no trailer could leave one.
+
+**Decided.** On bench 2's tow test, P leaves the coupling's latch open, and then the cable off too. The road then has a street's round-top humps (100 mm over 3.7 m) in place of the gust.
+
+- **The ball holds an open coupling every way but down.** So the ball joint stays, and only where it would have to hold the nose down does that force lift it instead, on the mass that the
+  trailer's nose and the car's tail part with (some 80 kg together). Once it is 12.5 mm up, its rim over the ball's middle, the joint is broken. Nothing shows until then, as it doesn't on the road.
+- **Off its ball** the trailer's bodies meet the car's, so it can run into it. The cable is the crate's: 0.8 m, then the hand brake is drawn and the cable parts.
+- **The driver** sees it is gone after 4 s and stops.
+
+**Found**, at 50 km/h:
+
+| | |
+| --- | --- |
+| over 50 mm bumps | the trailer stays on at any speed up to 100 km/h: an open latch need not show for miles |
+| over 100 mm humps | it is off at the first |
+| its nose on the road | the road pushes the head back into the drawbar as a slowing car would, and the overrun brake works: 27 m, cable or none |
+| loaded behind | off at once, its nose in the air; with the cable it slows at 0.25 g more and stands 50 m on; without, it rolls 79 m and runs into the car that has stopped ahead of it |
+
+**Rejected.** A unilateral contact between cup and ball: two 25 mm spheres at 240 Hz would chatter where a trailer rides for hours.
+
+**Left.** The jockey wheel, which would keep that nose up, a worn cup that lifts off though it is latched, and the battery and switch that do the cable's work on electric brakes.

@@ -9,9 +9,11 @@
 
 mod aid;
 mod electric;
+mod latch;
 
 pub use aid::Aid;
 pub(super) use aid::{Asks, Watch};
+pub use latch::{Adrift, Latch};
 
 use kn_couple_rigging::Overrun;
 use kn_couple_traction::{Hitch, Sprung, Tyre};
@@ -22,6 +24,7 @@ use kn_units::{Kilograms, Meters, NewtonMeters, Radians};
 
 use super::build::{AIR, Place, body, lump};
 use electric::Electric;
+use latch::Coupling;
 
 use super::corner::parts;
 use super::design::{Design, Spring};
@@ -120,6 +123,7 @@ struct Wheel {
 pub(super) struct Trailer {
     pub body: BodyId,
     car: BodyId,
+    coupling: Coupling,
     wheels: [Wheel; 2],
     overrun: Overrun,
     /// Its brakes, where they are electric, and whether the car's brake lamps are lit.
@@ -155,6 +159,8 @@ pub struct Pulled {
     pub wide: f64,
     /// Whether something brakes against its swing now.
     pub calmed: bool,
+    /// What it does once it is off its ball.
+    pub adrift: Option<Adrift>,
 }
 
 impl Trailer {
@@ -163,7 +169,7 @@ impl Trailer {
         world: &mut World,
         chassis: BodyId,
         design: &Design,
-        (towed, aid): (Towed, Aid),
+        (towed, aid, latch): (Towed, Aid, Latch),
         place: &Place,
     ) -> Option<Self> {
         let [mass, yaw, behind, axle] = towed.weighs();
@@ -197,16 +203,24 @@ impl Trailer {
         let on_car = car.rotation.inverse() * (place.tilt * ball - car.position);
         let grips = JointFriction { torque: NewtonMeters::new(aid.grips()), ..JointFriction::default() };
         let ball_joint = JointDesc::new(JointKind::Ball, on_car, DVec3::ZERO, DVec3::X).with_friction(grips);
-        world.add_joint(chassis, head, &ball_joint).ok()?;
+        let on_ball = world.add_joint(chassis, head, &ball_joint).ok()?;
+        // Its nose lifts by turning the whole of it about its axle; the car's tail drops by turning it about its middle, its mass as far out as its axles.
+        let nose = HEAD + (inertia[2] + own * (axle - back) * (axle - back)) / (axle * axle);
+        let out = 1.0 + 2.0 * OVERHANG / design.wheelbase;
+        let tail = design.mass / (1.0 + out * out);
+        let nose = nose * tail / (nose + tail);
+        let coupling = Coupling::new(on_ball, (chassis, on_car), head, (latch, nose));
         let hub = |side: f64| DVec3::new(ball.x - axle, r0, side * 0.5 * TRACK);
         // The ball takes what the axle does not.
         let load = 9.806_65 * (0.5 * mass * behind / axle - knuckle - wheel);
         let mut on = |side| mount(world, (chassis_of, centre), &size, hub(side), (load, place));
         let wheels = [on(-1.0)?, on(1.0)?];
         let overrun = Overrun::new(slide, Kilograms::new(mass), 2, size.free);
+        let overrun = coupling.cable(overrun, (chassis_of, ball - centre));
         Some(Self {
             body: chassis_of,
             car: chassis,
+            coupling,
             wheels,
             overrun,
             electric,
@@ -223,6 +237,12 @@ impl Trailer {
     pub fn prepare<R: kn_couple_traction::Road>(&mut self, world: &mut World, under: impl Fn(&Tyre) -> R) -> bool {
         if let (Some((v, _)), Some(pose)) = (world.velocity(self.body), world.pose(self.body)) {
             world.apply_force(self.body, v * (-0.5 * AIR * self.towed.drag() * v.length()), pose.position);
+        }
+        let dt = world.settings().step.value();
+        if self.coupling.step(world, dt) {
+            let wheels = self.wheels.iter().filter_map(|w| world.joint_bodies(w.hub)).flat_map(|(a, b)| [a, b]);
+            let all: Vec<BodyId> = [self.body, self.coupling.head].into_iter().chain(wheels).collect();
+            Coupling::free(world, all);
         }
         let turned = [0, 1].map(|n| match self.wheels.get(n).and_then(|w| world.joint_motion(w.hub)) {
             Some(JointMotion::Turning { angle, .. }) => -angle.value(),
@@ -273,7 +293,12 @@ impl Trailer {
         };
         let magnets = self.electric.as_ref().map(|e| [e.duty, e.amps()]);
         let calmed = self.watch.on.is_some();
-        Pulled { loads, brakes: self.brakes, magnets, calmed, ..Pulled::between(world, self.body, self.car) }
+        let adrift = self.coupling.off.then(|| Adrift {
+            gap: self.coupling.gap(world),
+            speed: world.velocity(self.body).map_or(0.0, |v| v.0.length()),
+            braked: self.overrun.hand_drawn(),
+        });
+        Pulled { loads, brakes: self.brakes, magnets, calmed, adrift, ..Pulled::between(world, self.body, self.car) }
     }
 }
 
