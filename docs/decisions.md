@@ -29341,3 +29341,24 @@ not ice.
 - **Somebody cuts a steel post** at the edge of the burning-meadow bench, throwing twenty flecks a second into the grass, of the four sizes a grinder makes, at 60 m/s and a little downward from 0.9 m up.
 - **It lights the grass within seconds**, on the dry day and on the damp one too, because its sparks are burning metal and not merely hot metal. That is the rule that fire services write: on a fire-risk day grinding in the open stops.
 - **Left:** the post itself, which neither heats nor is cut; the grinder as a machine with a motor.
+
+
+
+## 1066. A gas turbine with a free power turbine (`kn_engine::turboshaft`, `docs/catalogue/engines.md` `gas_turbine`; machines lab, bench 1, fifth station) (2026-12-23)
+
+**Decision.** Two shafts with nothing but gas between them. The compressor is the turbochargers' speed line with a surge line and a reversed branch, the two turbines are two nozzles in a row, and the air between them is a volume. The makers' figures (flow, pressure
+ratio, fuel, two speeds) size the wheels and nozzles; the power is what comes of it.
+- **Checked** on the Allison T63 (Jane's by way of Wikipedia: 1.5 kg/s, 6.2 to 1, 0.424 kg/kWh, 51,600 and 35,000 rev/min): it makes 238 kW, rated 236, and the gas between its turbines is at 728 °C, published 750. Neither goes in. The parts' three
+  efficiencies are estimates for the size, chosen once together with the pipes' losses, so the power says that these are of the right size and not more.
+- **Speed lines at low speed** lie at less flow than the speed alone gives, by the middle stage's density: without that no start got past a third of full speed without a surge.
+- **Its fuel control** meters fuel over the pressure behind the compressor between two stops, and holds the output's speed with 6 % droop.
+- **Its stand** has a 24 V series starter through 4.3 to 1 off a 17 Ah battery, a flywheel for a rotor and a water brake whose torque goes with the speed squared (all estimates).
+
+**What it does.** It idles 6.5 s after the button, 20 s on a battery a twentieth full, and never lights on one flatter. From a fifth of the brake to four fifths its output slows 2.5 %. A bird that bends a third of its blades leaves it surging nine times a second on a fifth
+of its power. At 2,000 m and 40 °C it has two thirds. Its lever pulled back with the control's lower stop too low puts the flame out. With the upper stop too high it surges under load and burns its first blades away in four seconds. Its control deaf to the output's speed, the trip
+shuts it at 115 %; without the trip the power turbine reaches 150 % in four seconds and bursts.
+
+**Drawn** (`PLAN.md` §14.2): six axial wheels, the impeller, two turbines on the one shaft and two on the other, the starter and output gears, the coupling, flywheel and brake, each at its solver's angle. `Works::bladed` and `Works::half_case` are for any other fan or turbine.
+
+**Left.** A propeller or a rotor on it, its oil and its blades' soot and salt, jet thrust, the burst wheels' pieces, and the sound.
+

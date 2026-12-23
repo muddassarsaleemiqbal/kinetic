@@ -74,6 +74,10 @@ fn bench_ones_engine_stands_on_its_mounts() {
     let r = m.reading();
     assert!((r.time - 8.0).abs() < 1e-6 && r.blade.0 > 2_000.0 && r.matted > 0.9 && m.is_shrouded(), "{r:?}");
     assert!((m.grass() - 0.5).abs() < 1e-9);
+    // The fifth is the gas turbine; after it comes the cold start again.
+    assert!(lab.act(Act::NextStation));
+    lab.build();
+    assert!(matches!(lab.rig, Rig::Turbine(_)));
     assert!(lab.act(Act::NextStation));
     lab.build();
     assert!(matches!(lab.rig, Rig::Cold(_)));
@@ -799,4 +803,32 @@ fn mowing(lab: &mut Lab) {
     lab.act(Act::Jam);
     run(lab, 90);
     assert!(text(lab).contains("HAS BROKEN a knife off disc 4"), "{}", text(lab));
+}
+
+/// `n` frames.
+fn frames(lab: &mut Lab, n: usize) {
+    for _ in 0..n {
+        lab.frame();
+    }
+}
+
+/// The gas turbine on bench 1: started, it idles; a bird surges it; on a battery with next to nothing in it it turns and never lights.
+#[test]
+fn the_gas_turbine_says_how_it_starts_and_surges() {
+    let mut lab = on(1);
+    for _ in 0..4 {
+        assert!(lab.act(Act::NextStation));
+        lab.build();
+    }
+    assert!(!lab.act(Act::Start));
+    frames(&mut lab, 600);
+    assert!(text(&lab).contains("running: gas generator"), "{}", text(&lab));
+    assert!(!lab.act(Act::Jam) && !lab.act(Act::LoadUp));
+    frames(&mut lab, 240);
+    assert!(text(&lab).contains("SURGED") && text(&lab).contains("bent compressor blades"), "{}", text(&lab));
+    assert!(lab.act(Act::Charge) && lab.act(Act::Charge));
+    lab.build();
+    assert!(!lab.act(Act::Start));
+    frames(&mut lab, 600);
+    assert!(text(&lab).contains("not lit yet"), "{}", text(&lab));
 }

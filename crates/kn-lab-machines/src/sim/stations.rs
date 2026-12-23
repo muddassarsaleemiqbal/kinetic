@@ -41,11 +41,12 @@ use super::scooter::act_scooter;
 use super::searchlight::act_searchlight;
 use super::standby::act_standby;
 use super::truck::{act_artic, act_car, act_truck};
+use super::turbine::act_turbine;
 use super::yard::act_yard;
 use super::{Act, Lab, Rig, STEPS};
 
-/// Bench 1's stations: the cold start, the engine on its mounts, the engine with its circuits and their troubles, the mower.
-pub(crate) const ENGINE_STATIONS: usize = 4;
+/// Bench 1's stations: the cold start, the engine on its mounts, the engine with its circuits and their troubles, the mower, the gas turbine.
+pub(crate) const ENGINE_STATIONS: usize = 5;
 /// How many times faster than time the last two of them can run: its troubles take minutes.
 pub(crate) const HURRY: u32 = 8;
 /// The mounts it can stand on, by the frequency they heave it at, Hz: soft hydraulic mounts, a vehicle's rubber, a
@@ -352,9 +353,13 @@ impl Lab {
     /// Does what a key asks on bench 1's stations; returns whether the bench must be built again.
     fn act_engine(&mut self, act: Act) -> bool {
         match (act, &mut self.rig) {
-            (Act::NextStation, Rig::Cold(_) | Rig::Mounted(_) | Rig::Troubled(_) | Rig::Mower(_)) => {
+            (Act::NextStation, Rig::Cold(_) | Rig::Mounted(_) | Rig::Troubled(_) | Rig::Mower(_) | Rig::Turbine(_)) => {
                 self.engine_station = (self.engine_station + 1) % ENGINE_STATIONS;
                 true
+            }
+            (_, Rig::Turbine(s)) => {
+                act_turbine(act, s, &mut self.note);
+                false
             }
             (Act::Start, Rig::Mounted(m)) => {
                 m.key();
@@ -674,6 +679,7 @@ pub(crate) fn step_station(rig: &mut Rig, warp: f64) -> bool {
                     m.step();
                 }
             }
+            Rig::Turbine(s) => s.step(),
             Rig::Motor(m) => m.step(),
             Rig::Axle(a) => a.step(),
             Rig::Workshop(w) => w.step(),

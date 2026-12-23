@@ -29,6 +29,7 @@ mod stations;
 #[cfg(test)]
 mod tests;
 mod truck;
+mod turbine;
 mod yard;
 
 /// Lines the panel holds.
@@ -306,6 +307,7 @@ fn bench_lines(lab: &Lab) -> Vec<(String, Tone)> {
         Rig::Mounted(m) => stations::mounted_lines(m),
         Rig::Troubled(e) => stations::troubled_lines(e, lab.trouble, lab.hurry()),
         Rig::Mower(m) => stations::mower_lines(m, lab.hurry()),
+        Rig::Turbine(s) => turbine::turbine_lines(s),
         Rig::Farm(f) => farm_lines(f, lab.sharing),
         Rig::Motor(m) => stations::motor_lines(m),
         Rig::Workshop(w) => stations::workshop_lines(w),
@@ -430,6 +432,10 @@ pub(crate) fn lines(lab: &Lab) -> Vec<(String, Tone)> {
         }
         Rig::Mower(_) => {
             "Tab station  Enter cord or let go  - = grass  J mat or wipe the screen  F shroud  U hose it down  K old or new plug  T faster"
+        }
+        Rig::Turbine(_) => {
+            "Tab station  Enter start or shut its fuel  - = brake  T lever  [ ] day  C battery  G fuel early  J bird  K too much fuel  P too little  \
+             U its speed's shaft  O trip  N shear its coupling"
         }
         Rig::Mounted(_) => {
             "Tab station  Enter key  T throttle  - = load  [ ] mounts  N old mounts  K tear one  Up Down engine"

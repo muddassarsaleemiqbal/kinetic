@@ -433,6 +433,40 @@ impl Works {
         }
     }
 
+    /// A wheel of `count` blades, its axle along `frame`'s x: its hub, `wide` long, the blades from there out to `tip`, set at an angle, and in their place the disc they
+    /// sweep once they pass too fast to be told apart.
+    pub fn bladed(&mut self, frame: &Placed, (hub, tip, wide): (f64, f64, f64), count: u32, paint: Paint, spin: Spin) {
+        /// How far a blade is set out of its axle's line, rad.
+        const SET: f64 = 0.6;
+        self.shaft((wide, hub), IRON, frame, spin);
+        let whirl = frame.rotation * DVec3::X * spin.rate;
+        let step = core::f64::consts::TAU / f64::from(count.max(1));
+        // They look the same again after one step round: a bar does after half a turn.
+        let (there, swept) = self.split(spin.rate * core::f64::consts::PI / step);
+        let blade = Shape::cuboid(DVec3::new(0.95 * wide, tip - 0.8 * hub, 0.12 * wide));
+        for k in 0..count {
+            let turn = frame.rotation * DQuat::from_rotation_x(spin.angle + step * f64::from(k));
+            let at = frame.position + turn * (DVec3::Y * (0.5 * (tip + 0.8 * hub)));
+            let place = Placed::at(at).turned(turn * DQuat::from_rotation_y(SET)).whirling_about(whirl, frame.position);
+            self.put(blade, paint, place.scaled([there, 1.0, there].into()));
+        }
+        let disc = frame.turned(frame.rotation).scaled([1.0, swept, swept].into());
+        self.put(rod_of(0.5 * wide, 0.99 * tip), paint, disc);
+    }
+
+    /// The half behind of a round casing along `frame`'s x, `long` and of `radius` inside: what turns in it is seen from before it.
+    pub fn half_case(&mut self, frame: &Placed, (long, radius): (f64, f64), paint: Paint) {
+        const STAVES: u32 = 7;
+        let step = core::f64::consts::PI / f64::from(STAVES);
+        let thick = 0.06 * radius;
+        let stave = Shape::cuboid(DVec3::new(long, thick, 0.98 * (radius + thick) * step));
+        for k in 0..STAVES {
+            let turn = frame.rotation * DQuat::from_rotation_x(-step * (0.5 + f64::from(k)));
+            let at = frame.position + turn * (DVec3::Y * (radius + 0.5 * thick));
+            self.put(stave, paint, Placed::at(at).turned(turn));
+        }
+    }
+
     /// A ram from its `foot` to its `eye`: its barrel, `closed` long, and as much of its rod as is out.
     pub fn ram(&mut self, [foot, eye]: [DVec3; 2], (bore, rod): (f64, f64), closed: f64) {
         let along = (eye - foot).normalize_or(DVec3::X);

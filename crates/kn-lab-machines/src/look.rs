@@ -17,6 +17,7 @@ use kn_stress::machines::scenes::MachineScene;
 use kn_stress::machines::split::SPUN;
 use kn_stress::machines::starter::{Insulation, Run};
 use kn_stress::machines::trouble::TroubledEngine;
+use kn_stress::machines::turbine::{Stage, TestStand};
 
 use crate::palette::{self, Tone};
 use crate::sim::{Lab, Rig};
@@ -46,6 +47,7 @@ pub(crate) fn dials(lab: &Lab) -> Vec<Dial> {
         Rig::Mounted(m) => out.push(mounted_dial(m)),
         Rig::Troubled(e) => out.push(troubled_dial(e)),
         Rig::Mower(m) => out.push(mower_dial(m)),
+        Rig::Turbine(s) => out.extend(turbine_dials(s)),
         Rig::Farm(f) => {
             for (k, s) in f.sets().iter().enumerate() {
                 let r = s.reading();
@@ -372,6 +374,17 @@ fn mower_dial(m: &Mower) -> Dial {
         (false, false) => Tone::Plain,
     };
     Dial { rpm: r.blade.0, tone }
+}
+
+/// The gas turbine: harmed or shut down by itself, being started, running, stopped.
+fn turbine_dials(s: &TestStand) -> [Dial; 3] {
+    let tone = match s.stage() {
+        Stage::Out | Stage::Tripped | Stage::Burst => Tone::Bad,
+        Stage::Cranking => Tone::Busy,
+        Stage::Running => Tone::Good,
+        Stage::Off => Tone::Plain,
+    };
+    s.reading().rpm.map(|rpm| Dial { rpm, tone })
 }
 
 /// The dials of a scene's first machines.

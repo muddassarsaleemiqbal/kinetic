@@ -17,6 +17,7 @@ use kn_stress::machines::scooter::Scooter;
 use kn_stress::machines::searchlight::Searchlight;
 use kn_stress::machines::splitter::Splitter;
 use kn_stress::machines::tail_lift::TailLift;
+use kn_stress::machines::turbine::{Stage, TestStand};
 use kn_units::Meters;
 
 use crate::look::{Dial, dials};
@@ -24,6 +25,7 @@ use crate::sim::{Lab, Rig};
 
 mod helped;
 mod mowing;
+mod turbine;
 
 /// How far behind the row they stand, and how high a crank or a shaft lies, m.
 const BEHIND: f64 = -2.2;
@@ -81,6 +83,7 @@ pub(crate) fn works(lab: &Lab, speed: f64) -> Vec<Bit> {
         }
         Rig::Troubled(e) => motor(&mut out, e.engine(), &turns, &[]),
         Rig::Mower(m) => motor(&mut out, m.engine(), &turns, &[]),
+        Rig::Turbine(s) => turbine::turbine(&mut out, s),
         Rig::Tractor(t) => motor(&mut out, t.engine(), &turns, &[1]),
         Rig::Truck(t) => {
             motor(&mut out, t.engine(), &turns, &[1, 2]);

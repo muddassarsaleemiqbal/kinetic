@@ -35,6 +35,7 @@ use kn_stress::machines::tail_lift::TailLift;
 use kn_stress::machines::tractor::Tractor;
 use kn_stress::machines::trouble::{Trouble, TroubledEngine};
 use kn_stress::machines::truck::TruckRig;
+use kn_stress::machines::turbine::TestStand;
 use kn_stress::machines::wagon::Pair;
 use kn_stress::machines::workshop::Workshop;
 use kn_stress::machines::yard::Yard;
@@ -55,6 +56,7 @@ mod searchlight;
 mod standby;
 mod stations;
 mod truck;
+mod turbine;
 mod yard;
 pub(crate) use stations::{DRIVE_STATIONS, ENGINE_STATIONS, MOTOR_STATIONS, STORAGE_STATIONS};
 #[cfg(test)]
@@ -147,6 +149,8 @@ pub(crate) enum Rig {
     Troubled(Box<TroubledEngine>),
     /// Bench 1's mower.
     Mower(Box<Mower>),
+    /// Bench 1's gas turbine on its test stand.
+    Turbine(Box<TestStand>),
     /// Bench 2.
     Farm(Box<Farm>),
     /// Bench 2's site with standby power.
@@ -225,6 +229,8 @@ pub(crate) struct Lab {
     /// The trouble picked for bench 1's third station, and whether that runs faster than time.
     pub(crate) trouble: Trouble,
     pub(crate) hurried: bool,
+    /// The charge in the gas turbine's battery, an index into `CELLS`.
+    pub(crate) cells: usize,
     pub(crate) sharing: Sharing,
     /// Bench 2's station: the pair of sets, the site with standby power, the switchyard, the searchlight, then the express.
     pub(crate) power_station: usize,
@@ -269,6 +275,9 @@ const BRUSHES: f64 = 10_000.0;
 /// The charges bench 1 steps round.
 const CHARGES: [f64; 4] = [1.0, 0.75, 0.5, 0.3];
 
+/// The charges the gas turbine's battery steps round: full, nearly empty, and too little to start it on.
+const CELLS: [f64; 3] = [1.0, 0.05, 0.02];
+
 /// The scene after `kind`, round from the last to the first.
 pub(crate) fn after(kind: MachineKind) -> MachineKind {
     let all = MachineKind::ALL;
@@ -292,6 +301,7 @@ impl Lab {
             mounts: 1,
             trouble: Trouble::Belt,
             hurried: false,
+            cells: 0,
             sharing: Sharing::Droop,
             farm_load: 0,
             dyno_load: 10,
@@ -330,6 +340,10 @@ impl Lab {
             1 if self.engine_station == 1 => stations::build_mounted(self.mounted, self.mounts, self.rubbers),
             1 if self.engine_station == 2 => TroubledEngine::new().map(|e| Rig::Troubled(Box::new(e))),
             1 if self.engine_station == 3 => Mower::new().map(|m| Rig::Mower(Box::new(m))),
+            1 if self.engine_station == 4 => {
+                let charge = CELLS.get(self.cells).copied().unwrap_or(1.0);
+                Some(Rig::Turbine(Box::new(TestStand::new(charge, 0))))
+            }
             1 => ColdStart::new(self.cold).map(|c| Rig::Cold(Box::new(c))),
             2 if self.power_station == 1 => Standby::new().map(|s| Rig::Standby(Box::new(s))),
             2 if self.power_station == 2 => Some(Rig::Yard(Box::new(Yard::new(false)))),
@@ -380,6 +394,10 @@ impl Lab {
             (Act::Charge, Rig::Cold(_)) => {
                 let at = CHARGES.iter().position(|c| (*c - self.cold.charge).abs() < 1e-9).unwrap_or(0);
                 self.cold.charge = CHARGES.get(at + 1).copied().unwrap_or(1.0);
+                true
+            }
+            (Act::Charge, Rig::Turbine(_)) => {
+                self.cells = (self.cells + 1) % CELLS.len();
                 true
             }
             (Act::Glow, Rig::Cold(_)) => {

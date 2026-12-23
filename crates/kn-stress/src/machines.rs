@@ -76,6 +76,7 @@ pub mod telehandler;
 pub mod tractor;
 pub mod trouble;
 pub mod truck;
+pub mod turbine;
 pub mod unit;
 pub mod wagon;
 pub mod whip;
