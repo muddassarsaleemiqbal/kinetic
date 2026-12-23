@@ -21,7 +21,7 @@ pub enum PersonBench {
     /// through mud and snow and up a 10° ramp.
     Balance,
     /// Bench 2: moving ground and water: riders on truck beds at ±2 and ±3 m/s², a swaying crane walkway and a
-    /// heaving boat deck, a walker wading into a river and one standing in it.
+    /// heaving boat deck, a walker wading into a river, one standing in it, and a swimmer who leaves a pool by its bank.
     Platforms,
     /// Bench 3: the cab: a worker sitting down and taking the wheel, and a belted operator in a cab stopping hard.
     Cab,
@@ -109,7 +109,9 @@ impl PersonBench {
                     let r = Rider::new(site.world_mut(), deck, DVec3::ZERO, DVec3::X, false, group())?;
                     site.add_rider(r);
                 }
-                for (kind, z, wait) in [(LaneKind::River, -6.0, 0), (LaneKind::Ford, -9.0, u32::MAX / 2)] {
+                for (kind, z, wait) in
+                    [(LaneKind::River, -6.0, 0), (LaneKind::Ford, -9.0, u32::MAX / 2), (LaneKind::Pool, -13.0, 0)]
+                {
                     let lane = Lane { kind, start: -6.0, z, floor: 0.0 };
                     lane.build(site.world_mut()).map_err(|_| SiteError)?;
                     let w = Walker::new(site.world_mut(), lane, group(), wait)?;

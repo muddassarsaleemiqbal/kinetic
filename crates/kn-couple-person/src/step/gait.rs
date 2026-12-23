@@ -121,7 +121,7 @@ impl Person {
     /// the point it would hold still over, `ξ − a_ff/ω²` (§342).
     pub(crate) fn whole_capture(&self, world: &World, ground: f64) -> (DVec3, f64) {
         let (c, v) = self.centre_of_mass(world);
-        let w = omega(world.settings().gravity.length(), c.y - ground);
+        let w = omega(self.gravity(world), c.y - ground);
         (flat(c + (v - self.support.velocity) / w - self.support.feed / (w * w)), w)
     }
 

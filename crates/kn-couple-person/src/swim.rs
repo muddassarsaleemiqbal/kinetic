@@ -1,0 +1,446 @@
+//! Swimming (`person-body-balance.md` §3, deep water): where the feet no longer reach the bottom the person treads water with
+//! the mouth over it, or swims a crawl with the head up along the way asked.
+//!
+//! Nothing carries the swimmer but the water: a stroke is a round of poses that the joints' drives hold in their strength,
+//! and the drag on the limbs that sweep ([`Person::wet`]) is the only push. The poses were searched (`docs/decisions.md`
+//! §960), and so was how they lean to the swimmer's tilt: the legs and hands reach against a pitch or a roll, and one hand
+//! sweeps wider than the other to turn.
+//!
+//! A person swims from where the water stands over their lowest point by [`DEEP`] and nothing holds them up, and stops as
+//! they stand on the bottom with the chest near the surface. [`Person::balance_posture`] and [`Person::walking_posture`] go
+//! through here by themselves.
+
+use kn_math::{DQuat, DVec3, det};
+use kn_person_balance::water::{BODY_DENSITY, Piece};
+use kn_person_body::{Joint, Segment};
+use kn_physics::World;
+
+use crate::leg::Leg;
+use crate::step::{Gait, flat};
+use crate::walk::turn::between;
+use crate::{Person, Posture};
+
+/// How deep, for the reference's stature, the water stands over the lowest of the body for it to swim, m: past the chest (§3).
+const DEEP: f64 = 1.35;
+/// How deep it stands over the lowest of someone who has gone over in it for them to swim, m, and the cosine of the trunk's
+/// tilt from which they have gone over (estimates, §960).
+const FLOATS: f64 = 0.6;
+const OVER: f64 = 0.5;
+/// How far under the mouth has gone, m, and after how long of treading water, s, for one to swim up, and how long they
+/// swim at least, s (tried, §960).
+const SUNK: f64 = 0.05;
+const SINKS: f64 = 6.0;
+const STROKES: f64 = 8.0;
+/// How far over the water the mouth is by then, m (tried, §960).
+const OUT: f64 = 0.03;
+/// How deep it stands over a swimmer's feet, upright and on the bottom, for them to stand there, m (estimate, §960).
+const SHOAL: f64 = 1.30;
+/// The reference's stature those are given for, m.
+const STATURE: f64 = 1.755;
+/// The speed asked over which the swimmer swims along instead of treading water, m/s (estimate, §960).
+const SETS_OFF: f64 = 0.1;
+/// The depth, for the reference's stature, where the crawl ends and the legs go down to the bottom, m (estimate, §960).
+const WADES: f64 = 1.0;
+/// How far through a round of the crawl standing up begins, and how near to it (searched and tried, §960).
+const LETS_GO: f64 = 0.875;
+const NEAR: f64 = 0.03;
+/// How long a swimmer who has stood up stands before walking, s (tried, §960).
+const STEADY: f64 = 3.0;
+/// How upright a swimmer is, as the cosine of the trunk's tilt, to stand on the bottom (estimate, §960).
+const UPRIGHT: f64 = 0.8;
+
+/// The most a swimmer's heading may be off for the turn to grow with it, rad, and how wide a sweeping hand stands midway, m.
+const TURNS: f64 = 0.6;
+const MIDDLING: f64 = 0.2;
+/// How far the elbows point to the back and down for one out to the side (estimate, §960).
+const ELBOW: f64 = 0.3;
+
+/// Swimming under way.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub(crate) struct Swim {
+    /// Since the stroke began, s.
+    t: f64,
+    /// What the swimmer does.
+    way: Way,
+}
+
+/// What a swimmer does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+enum Way {
+    /// Keeps the mouth over the water where they are.
+    Treads,
+    /// Swims along.
+    Crawls,
+    /// Draws the knees up under the body and puts the feet on the bottom.
+    Stands,
+    /// Stands on the bottom, not yet steady enough to walk.
+    Steadies,
+}
+
+impl Way {
+    const fn stroke(self) -> &'static Stroke {
+        match self {
+            Self::Treads => &TREAD,
+            Self::Crawls => &CRAWL,
+            Self::Stands | Self::Steadies => &STAND,
+        }
+    }
+}
+
+/// One side's arm and leg at a moment of a stroke, angles in rad.
+#[derive(Clone, Copy, Debug, Default)]
+struct Limbs {
+    /// How long they take to it from the one before, s.
+    takes: f64,
+    /// Where the wrist is from the shoulder: out of the chest, toward the head and out to its side, m.
+    hand: [f64; 3],
+    /// The thigh tilted from the trunk's down, that way turned from the trunk's front to the leg's side, and the thigh turned
+    /// about itself.
+    thigh: [f64; 3],
+    /// The knee's bend.
+    knee: f64,
+    /// The ankle's flexion, the toes up.
+    toes: f64,
+}
+
+const fn limbs(takes: f64, hand: [f64; 3], thigh: [f64; 3], knee: f64, toes: f64) -> Limbs {
+    Limbs { takes, hand, thigh, knee, toes }
+}
+
+/// A stroke: its round of poses, and how it answers the body's tilt.
+#[derive(Clone, Copy, Debug)]
+struct Stroke {
+    /// The poses, each limb going from one to the next.
+    round: &'static [Limbs],
+    /// Whether they go from the last to the first again, and on; gone through once, the last is held.
+    again: bool,
+    /// Whether the right side is half a round behind the left.
+    turns: bool,
+    /// The trunk's bend over the pelvis and the head's over the trunk, forward.
+    back: [f64; 2],
+    /// The trunk's tilt forward from upright that is kept.
+    pitch: f64,
+    /// The thighs forward for each radian the trunk is past that, and for each rad/s it goes on.
+    thighs: [f64; 2],
+    /// The hands out of the chest for each radian the same, m.
+    hands: f64,
+    /// How much wider a hand sweeps for each radian the swimmer has left to turn to its side.
+    turning: f64,
+    /// For each radian the body has rolled up on a side, that hand raised, m, and that leg spread.
+    rolled: [f64; 2],
+    /// The hand of the side to turn to drawn back for each radian, m.
+    draws: f64,
+    /// The most any of these tilts counts for.
+    most: f64,
+}
+
+/// Treading water, searched for the mouth held highest from any way up a swimmer may find themselves (§960).
+const TREAD: Stroke = Stroke {
+    round: &[
+        limbs(0.281, [0.158, -0.576, -0.04], [1.646, 1.2, -0.153], 2.141, 0.298),
+        limbs(0.363, [0.333, -0.197, 0.278], [1.633, 1.2, -0.302], 0.352, -0.061),
+        limbs(0.221, [-0.113, 0.375, 0.541], [0.497, 0.449, -0.593], 0.176, -0.8),
+        limbs(0.277, [-0.044, 0.585, -0.106], [0.762, 0.103, -0.088], 1.002, -0.084),
+    ],
+    again: true,
+    turns: false,
+    back: [0.473, -0.462],
+    pitch: 0.223,
+    thighs: [1.461, 0.332],
+    hands: 0.386,
+    turning: -1.095,
+    rolled: [0.567, -0.16],
+    draws: -0.129,
+    most: 1.5,
+};
+
+/// The crawl with the head up, searched for speed with the mouth over the water (§960).
+const CRAWL: Stroke = Stroke {
+    round: &[
+        limbs(0.254, [-0.197, 0.259, 0.18], [1.9, 0.21, 0.187], 0.0, -0.9),
+        limbs(0.293, [0.56, 0.267, -0.058], [-0.6, 0.237, 0.189], 0.0, -0.857),
+        limbs(0.18, [-0.093, -0.327, -0.2], [-0.033, 0.043, -0.465], 0.0, -0.565),
+        limbs(0.18, [-0.129, -0.136, 0.168], [0.053, 0.402, 0.625], 1.802, -0.9),
+    ],
+    again: true,
+    turns: true,
+    back: [-0.079, -0.84],
+    pitch: 0.929,
+    thighs: [-0.211, 0.112],
+    hands: -0.268,
+    turning: 2.0,
+    rolled: [0.874, -0.818],
+    draws: -0.236,
+    most: 1.5,
+};
+
+/// Standing up from the crawl in water to the chest, searched over 0.9 to 1.15 m (§960).
+const STAND: Stroke = Stroke {
+    round: &[
+        limbs(0.274, [0.383, -0.054, 0.153], [-0.6, 0.411, 0.208], 2.335, 0.119),
+        limbs(0.81, [0.146, -0.304, 0.515], [2.036, 1.023, 0.451], 1.5, -0.404),
+        limbs(1.296, [0.383, -0.022, -0.178], [-0.6, 0.095, -0.171], 0.482, 0.165),
+    ],
+    again: false,
+    turns: false,
+    back: [0.152, -0.475],
+    pitch: -0.367,
+    thighs: [1.67, -0.306],
+    hands: 0.049,
+    turning: -1.563,
+    rolled: [0.38, 0.565],
+    draws: 0.596,
+    most: 1.5,
+};
+
+impl Limbs {
+    /// `share` of the way from these to `next`.
+    fn toward(&self, next: &Self, share: f64) -> Self {
+        let mix = |a: f64, b: f64| a + (b - a) * share;
+        let three = |[a, b, c]: [f64; 3], [d, e, f]: [f64; 3]| [mix(a, d), mix(b, e), mix(c, f)];
+        Self {
+            takes: next.takes,
+            hand: three(self.hand, next.hand),
+            thigh: three(self.thigh, next.thigh),
+            knee: mix(self.knee, next.knee),
+            toes: mix(self.toes, next.toes),
+        }
+    }
+}
+
+impl Stroke {
+    /// How long a round takes, s.
+    fn period(&self) -> f64 {
+        self.round.iter().map(|l| l.takes).sum()
+    }
+
+    /// The limbs `t` s into the strokes: each goes from pose to pose along half a cosine.
+    fn at(&self, t: f64) -> Limbs {
+        let (Some(first), Some(last)) = (self.round.first(), self.round.last()) else { return Limbs::default() };
+        let (mut from, mut left) = if self.again { (*last, t.rem_euclid(self.period())) } else { (*first, t) };
+        for next in self.round {
+            if left < next.takes {
+                let share = 0.5 - 0.5 * det::cos(left / next.takes * core::f64::consts::PI);
+                return from.toward(next, share);
+            }
+            left -= next.takes;
+            from = *next;
+        }
+        from
+    }
+}
+
+impl Stroke {
+    /// Whether the round after the first one or two has come to `share` of the way through, `t` s into the strokes.
+    fn comes_to(&self, t: f64, share: f64) -> bool {
+        let rounds = t / self.period() - share;
+        rounds >= 1.0 && rounds.rem_euclid(1.0) < NEAR
+    }
+}
+
+impl Person {
+    /// Whether the person is swimming or treading water.
+    #[must_use]
+    pub fn is_swimming(&self) -> bool {
+        self.swim.is_some() && !self.is_steadying()
+    }
+
+    /// Whether the person has just put their feet on the bottom.
+    pub(crate) fn is_steadying(&self) -> bool {
+        self.swim.is_some_and(|s| s.way == Way::Steadies)
+    }
+
+    /// The posture of a swimmer bound along `heading` at `speed` m/s over a bottom at height `bottom` (world, where it is
+    /// known), moved on by a step of the world; none for one whom the water does not carry, or who has come to stand.
+    pub(crate) fn swimming(
+        &mut self,
+        world: &World,
+        (heading, speed): (DVec3, f64),
+        bottom: Option<f64>,
+    ) -> Option<Posture> {
+        let level = self.afloat(world);
+        let Some(level) = level.filter(|_| !self.is_out()) else {
+            self.swim = None;
+            return None;
+        };
+        let dt = world.settings().step.value();
+        let mut was = self.swim;
+        if let Some(s) = was.filter(|s| s.way == Way::Steadies) {
+            if !self.capsized(world, level) {
+                self.swim = (s.t < STEADY).then_some(Swim { t: s.t + dt, ..s });
+                return None;
+            }
+            was = None;
+        }
+        let ended = was.is_some_and(|s| s.way == Way::Stands && s.t >= STAND.period());
+        let up = was.is_some_and(|s| s.way == Way::Treads);
+        if ended && !self.capsized(world, level) || up && self.finds_the_bottom(world, level) {
+            self.swim = Some(Swim { t: 0.0, way: Way::Steadies });
+            self.stands_up_in_water(world);
+            return None;
+        }
+        let tall = self.layout.build.stature().value() / STATURE;
+        let under = self.under(world, level);
+        let sunk = level - self.mouth(world);
+        let lost = under > FLOATS && (self.capsized(world, level) || (sunk > 0.0 && !self.touches_bottom(world)));
+        if was.is_none() && under <= DEEP * tall && !lost {
+            return None;
+        }
+        let shoal = bottom.map_or(under, |b| level - b) < WADES * tall;
+        let way = match was {
+            // Once begun, standing up is gone through.
+            Some(s) if s.way == Way::Stands && s.t < STAND.period() => Way::Stands,
+            Some(s) if s.way == Way::Crawls && shoal && CRAWL.comes_to(s.t, LETS_GO) => Way::Stands,
+            // Not up yet, or the bottom risen under the crawl: another stroke or two, and again.
+            Some(s) if shoal && s.way != Way::Treads => Way::Crawls,
+            None if shoal => Way::Crawls,
+            _ if speed > SETS_OFF && !shoal => Way::Crawls,
+            // Under for long, a few strokes up bring the head out sooner than treading water does.
+            Some(s) if s.way == Way::Treads && s.t > SINKS && sunk > SUNK => Way::Crawls,
+            Some(s) if s.way == Way::Crawls && (s.t < STROKES || sunk > -OUT) => Way::Crawls,
+            _ => Way::Treads,
+        };
+        let swim = was.filter(|s| s.way == way).unwrap_or(Swim { t: 0.0, way });
+        self.swim = Some(Swim { t: swim.t + dt, ..swim });
+        (self.walk, self.getup, self.roll, self.gait) = (None, None, None, Gait::Standing);
+        let toward = flat(heading).normalize_or(DVec3::X);
+        Some(self.stroke(world, way.stroke(), swim.t, toward))
+    }
+
+    /// The water's height, world, while [`Person::wet`] is called each step; none on dry land.
+    fn afloat(&self, world: &World) -> Option<f64> {
+        let (water, step) = self.wading?;
+        (world.steps() <= step + 1).then_some(water.level)
+    }
+
+    /// How far under the water the lowest of the body is, m.
+    fn under(&self, world: &World, level: f64) -> f64 {
+        level - self.bodies.iter().filter_map(|b| world.pose(*b)).fold(f64::INFINITY, |y, p| det::min(y, p.position.y))
+    }
+
+    /// The mouth's height, world: the front of the head at its centre.
+    fn mouth(&self, world: &World) -> f64 {
+        let s = Segment::HeadNeck;
+        let (Some(pose), Some(laid)) = (self.body(s).and_then(|b| world.pose(b)), self.layout.segment(s)) else {
+            return f64::INFINITY;
+        };
+        let up = pose.rotation * DVec3::X;
+        let ahead = pose.rotation * (laid.rotation.inverse() * DVec3::X);
+        let ahead = (ahead - up * ahead.dot(up)).normalize_or(DVec3::ZERO);
+        pose.position.y + ahead.y * Piece::of(laid, pose.position, pose.rotation, BODY_DENSITY).radius
+    }
+
+    /// Whether a foot touches the bottom.
+    fn touches_bottom(&self, world: &World) -> bool {
+        [0, 1].into_iter().any(|s| self.ground_under(world, Leg::of(s).foot).is_some())
+    }
+
+    /// Whether the person has gone over in the water: the trunk well tilted and its middle under.
+    fn capsized(&self, world: &World, level: f64) -> bool {
+        let under = self.body(Segment::Torso).and_then(|b| world.pose(b)).is_some_and(|p| p.position.y < level);
+        under && (self.trunk(world) * DVec3::Y).y < OVER
+    }
+
+    /// Whether a foot stands on the bottom no deeper than [`SHOAL`] under an upright trunk.
+    fn finds_the_bottom(&self, world: &World, level: f64) -> bool {
+        let deep = SHOAL * self.layout.build.stature().value() / STATURE;
+        let stands = [0, 1].into_iter().any(|s| {
+            let leg = Leg::of(s);
+            self.ground_under(world, leg.foot).is_some()
+                && self.ankle(world, leg.ankle).is_some_and(|a| level - a.y < deep)
+        });
+        stands && (self.trunk(world) * DVec3::Y).y > UPRIGHT
+    }
+
+    /// The swimmer stands again, facing the way the trunk faces.
+    fn stands_up_in_water(&mut self, world: &World) {
+        let ahead = flat(self.trunk(world) * self.facing());
+        if ahead.length() > 0.0 {
+            self.face(between(self.facing(), ahead.normalize_or(DVec3::X)));
+        }
+        (self.fall, self.senses) = (crate::fall::machine(world), crate::fall::Senses::default());
+        self.course = None;
+    }
+
+    /// How the trunk has turned since standing upright.
+    pub(crate) fn trunk(&self, world: &World) -> DQuat {
+        let s = Segment::Torso;
+        let now = self.body(s).and_then(|b| world.pose(b)).map_or(DQuat::IDENTITY, |p| p.rotation);
+        now * self.spawned.get(s.index()).copied().unwrap_or_default().inverse()
+    }
+
+    /// The posture `t` s into `stroke`, bound along `heading`.
+    fn stroke(&self, world: &World, stroke: &Stroke, t: f64, heading: DVec3) -> Posture {
+        let front = self.facing();
+        let left = DVec3::Y.cross(front);
+        let trunk = self.trunk(world);
+        let (up, side) = (trunk * DVec3::Y, trunk * left);
+        let spin = self.body(Segment::Torso).and_then(|b| world.velocity(b)).map_or(0.0, |(_, w)| w.dot(side));
+        let most = |a: f64, most: f64| det::clamp(a, -most, most);
+        let past = most(det::atan2(up.dot(heading), up.y) - stroke.pitch, stroke.most);
+        let abeam = DVec3::Y.cross(heading);
+        let turn = most(det::atan2(side.cross(abeam).y, side.dot(abeam)), TURNS);
+        let roll = most(side.y, stroke.most);
+        let [per, rate] = stroke.thighs;
+        let forward = most(per * past + rate * spin, 0.8 * stroke.most);
+        let reach = most(stroke.hands * past, 0.3 * stroke.most);
+        let [raised, spread] = stroke.rolled;
+        let mut posture = Posture::default();
+        for (i, out) in [(0, 1.0), (1, -1.0)] {
+            let behind = if stroke.turns && i == 1 { 0.5 * stroke.period() } else { 0.0 };
+            let l = stroke.at(t + behind);
+            let [ahead, high, wide] = l.hand;
+            let wide = wide + out * stroke.turning * turn * (wide - MIDDLING);
+            let ahead = ahead + reach + out * stroke.draws * turn;
+            let hand = front * ahead + DVec3::Y * (high + out * raised * roll) + left * (out * wide);
+            self.sweep_arm(world, i, trunk, (hand, left * out - (front + DVec3::Y) * ELBOW), &mut posture);
+            let [tilt, round, about] = l.thigh;
+            let round = if spread == 0.0 { round } else { det::clamp(round + out * spread * roll, -0.6, 1.5) };
+            self.kick_leg(i, (tilt + forward, round, out * about), &l, &mut posture);
+        }
+        let bend = |a: f64| self.upright.inverse() * DQuat::from_axis_angle(left, a) * self.upright;
+        let [trunk, head] = stroke.back;
+        posture.set(Joint::Lumbar, bend(trunk));
+        posture.set(Joint::Neck, bend(head));
+        posture
+    }
+
+    /// Sets arm `side` (0 left, 1 right) in `posture`: the wrist at `hand` from the shoulder, the elbow toward `elbow`, both in
+    /// the frame the person stood in, turned by `trunk`.
+    fn sweep_arm(
+        &self,
+        world: &World,
+        side: usize,
+        trunk: DQuat,
+        (hand, elbow): (DVec3, DVec3),
+        posture: &mut Posture,
+    ) {
+        let arm = if side == 0 {
+            (Joint::ShoulderLeft, Joint::ElbowLeft, Joint::WristLeft)
+        } else {
+            (Joint::ShoulderRight, Joint::ElbowRight, Joint::WristRight)
+        };
+        let Some(shoulder) = self.anchor(world, arm.0) else { return };
+        if let Some((s, e)) = self.arm_to(world, arm, shoulder + trunk * hand, trunk * elbow) {
+            posture.set(arm.0, s);
+            posture.set(arm.1, e);
+        }
+    }
+
+    /// Sets leg `side` in `posture`: the thigh tilted, that way turned out, and turned about itself, against the pelvis; the
+    /// knee and the ankle as `limbs` has them.
+    fn kick_leg(&self, side: usize, (tilt, round, about): (f64, f64, f64), limbs: &Limbs, posture: &mut Posture) {
+        let leg = Leg::of(side);
+        let front = self.facing();
+        let left = DVec3::Y.cross(front) * if side == 0 { 1.0 } else { -1.0 };
+        let out = front * det::cos(round) + left * det::sin(round);
+        let thigh = DVec3::NEG_Y * det::cos(tilt) + out * det::sin(tilt);
+        let of = |s: Segment| self.spawned.get(s.index()).copied().unwrap_or_default();
+        let rest = self.rest.get(leg.hip.index()).copied().unwrap_or_default();
+        let turned =
+            DQuat::from_axis_angle(thigh, about) * DQuat::from_rotation_arc(DVec3::NEG_Y, thigh) * of(leg.hip.child());
+        posture.set(leg.hip, of(leg.hip.parent()).inverse() * turned * rest.inverse());
+        posture.set(leg.knee, self.knee_offset(leg, limbs.knee).unwrap_or_default());
+        posture.set(leg.ankle, self.flexed(leg.ankle, limbs.toes).unwrap_or_default());
+    }
+}

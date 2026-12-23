@@ -31,6 +31,7 @@
 //!   planned: the step under way lands, and the rear foot closes up beside it as after a capture step.
 
 use kn_math::{DVec3, det};
+use kn_person_balance::fall::State;
 use kn_person_balance::lipm::{Stance, walk_offset};
 use kn_person_motion::gait::plan::{self, Envelope, Ground, Sole, Step};
 use kn_person_motion::gait::{Cadence, SwingPath};
@@ -38,6 +39,7 @@ use kn_units::{Meters, MetersPerSecond, Seconds};
 
 use crate::hold::Posture;
 use crate::leg::Leg;
+use crate::lunge::Kind;
 use crate::rig::Person;
 use crate::step::{Gait, flat};
 use down::Way;
@@ -62,8 +64,6 @@ const LAUNCH: f64 = 0.10;
 const LAUNCH_LEAN: f64 = 0.15;
 /// The longest a launch waits for the capture point, s (estimate, §416).
 const LONGEST_LAUNCH: f64 = 1.0;
-/// The first step's share of a full step (estimate, §416).
-const FIRST: f64 = 0.5;
 /// The least double support's time, s: about a tenth of a step at a free walk (Perry & Burnfield 2010's 10 % of the
 /// cycle at each foot change is about 0.11 s; estimate, §416); a slower walk's is longer (its cadence's).
 const DOUBLE: f64 = 0.10;
@@ -83,8 +83,6 @@ const ALONG_FROM: f64 = 0.3;
 const ALONG_FULL: f64 = 0.5;
 /// The share of the capture point's call on the step's length that is taken (estimate, §428).
 const ALONG_GAIN: f64 = 0.7;
-/// How much shorter an uphill step is planned, over the ground's rise over its run (estimate, §428).
-const UPHILL_SHORTER: f64 = 2.0;
 /// The steepest rise the shortening follows (estimate, §428).
 const STEEPEST_SHORTENED: f64 = 0.25;
 /// The least run over which the ground's rise ahead is read, m.
@@ -103,6 +101,16 @@ const PACE_FASTEST: f64 = 1.45;
 /// The ground's grade, rise over run over a step ahead, under which the cadence follows the pace: level ground only
 /// (estimate, §503).
 const PACE_LEVEL: f64 = 0.02;
+/// How fast a walk goes up a slope at most: its speed times the slope's rise over run and [`LEVEL`], the level walk's own cost as a
+/// rise, m/s (tried, §960): 1.2 m/s up 1 in 10, 0.6 up 1 in 4; about 1.8 W/kg.
+const LIFTS: f64 = 0.18;
+const LEVEL: f64 = 0.05;
+/// How far ahead the slope is read for it, m (estimate, §960).
+const AHEAD: f64 = 0.6;
+/// The height of the centre of mass under which a walker has fallen, over its standing height (estimate, §960).
+const DOWN: f64 = 0.55;
+/// The cosine of the trunk's tilt past which one has, 50° (estimate, §960).
+const TIPPED: f64 = 0.64;
 /// The least time left the law steers over, s, so it never divides by nothing as a swing runs late.
 const LEAST_LEFT: f64 = 0.05;
 
@@ -168,13 +176,24 @@ impl Person {
         speed: MetersPerSecond,
         ground: &impl Ground,
     ) -> Posture {
-        if self.is_out() {
+        // Out, or down and getting up: that first.
+        let rising = matches!(self.gait, Gait::Lunging(l) if l.kind == Kind::Up);
+        let down = rising || matches!(self.fall.state(), State::Falling | State::Lying { .. } | State::GettingUp(_));
+        if self.is_out() || down || (!self.is_swimming() && self.went_down(world, (heading, speed), ground)) {
             self.walk = None;
             return self.balance_posture(world, heading);
         }
         self.read_blows(world);
         let toward = flat(heading).normalize_or(DVec3::X);
+        // Out of their depth they swim that way instead ([`crate::swim`]).
+        let (c, _) = self.centre_of_mass(world);
+        if let Some(posture) = self.swimming(world, (toward, speed.value()), Some(ground.height(c.x, c.z))) {
+            return posture;
+        }
         // Standing, or in the middle of a step on the spot, the person turns on the spot ([`spot`]).
+        if self.is_steadying() {
+            return self.standing_posture(world, self.facing());
+        }
         if (speed.value() <= 0.0 || self.is_turning())
             && let Some(heading) = self.stand_facing(world, toward, None, ground)
         {
@@ -188,6 +207,7 @@ impl Person {
         let speed = self.before_a_step(world, heading, speed, ground);
         let wading = self.wading_now(world, ground);
         let speed = wading.map_or(speed, |w| w.pace(heading, speed));
+        let speed = self.uphill(world, heading, speed, ground);
         if self.walk.is_none() && going && self.gait == Gait::Standing {
             let cadence = wade::cadence(speed, self.layout.build.stature(), wading);
             self.walk = Some(Walk::begun(cadence, going));
@@ -214,7 +234,7 @@ impl Person {
         match self.gait {
             Gait::Standing if going && walk.footfalls == 0 && walk.next.is_none() => {
                 // Launch: the right foot first, half a step.
-                self.plan_step(world, 1, heading, FIRST, ground);
+                self.plan_step(world, 1, heading, true, ground);
                 let dt = world.settings().step.value();
                 let left = (1_u32..100_000).find(|n| f64::from(*n) * dt >= LONGEST_LAUNCH).unwrap_or(1);
                 self.gait = Gait::Reacting { side: 1, left };
@@ -230,11 +250,43 @@ impl Person {
             Gait::Reacting { side, .. } => self.launching(world, side, heading),
             Gait::Lunging(lunge) => self.plan_beside(world, &lunge, heading, ground),
             Gait::Swinging(sw) if sw.phase == crate::step::Phase::Shift && going && walk.next.is_none() => {
-                self.plan_step(world, sw.side, heading, 1.0, ground);
+                self.plan_step(world, sw.side, heading, false, ground);
             }
             _ => {}
         }
         self.standing_posture(world, heading)
+    }
+
+    /// Whether the person falls (§960): one who stands, as the fall machine reads it; one who walks, once the trunk has tipped or
+    /// the body come down past where any step takes it, for the machine takes a walk's own swing for a fall.
+    fn went_down(
+        &mut self,
+        world: &kn_physics::World,
+        (heading, speed): (DVec3, MetersPerSecond),
+        ground: &impl Ground,
+    ) -> bool {
+        if self.walk.is_none() && speed.value() <= 0.0 && !self.is_turning() && !self.is_steadying() {
+            let sense = self.sense(world, heading);
+            return self.fall.step(&sense).state != State::Standing;
+        }
+        let (c, _) = self.centre_of_mass(world);
+        let down = c.y - ground.height(c.x, c.z) < DOWN * self.layout.centre_of_mass().y;
+        down || (self.trunk(world) * DVec3::Y).y < TIPPED
+    }
+
+    /// The speed walked up a slope, of `speed` asked for: no faster than the legs lift the body, [`LIFTS`].
+    fn uphill(
+        &self,
+        world: &kn_physics::World,
+        heading: DVec3,
+        speed: MetersPerSecond,
+        ground: &impl Ground,
+    ) -> MetersPerSecond {
+        let c = self.centre_of_mass(world).0;
+        let (here, ahead) = (c.with_y(ground.height(c.x, c.z)), c + heading * AHEAD);
+        let rise = (ground.height(ahead.x, ahead.z) - here.y) / AHEAD;
+        let climb = lift::Climb::ahead(rise, (here, heading * AHEAD), ground);
+        if climb == lift::RAMP { MetersPerSecond::new(det::min(speed.value(), LIFTS / (rise + LEVEL))) } else { speed }
     }
 
     /// The speed the cadence is set for (`docs/decisions.md` §503): on level ground, once the walk is under way, the
@@ -292,9 +344,9 @@ impl Person {
         self.walk.is_some()
     }
 
-    /// Plans foot `side`'s next footfall, `share` of a full step, from the other foot: kept if the plan walks it,
+    /// Plans foot `side`'s next footfall, a full step or the `first` one from standing, from the other foot: kept if the plan walks it,
     /// recorded as refused (and the walk stopping) if not.
-    fn plan_step(&mut self, world: &kn_physics::World, side: usize, heading: DVec3, share: f64, ground: &impl Ground) {
+    fn plan_step(&mut self, world: &kn_physics::World, side: usize, heading: DVec3, first: bool, ground: &impl Ground) {
         let Some(mut walk) = self.walk else { return };
         let (Some(st), Some(free)) =
             (self.ankle(world, Leg::of(1 - side).ankle), self.ankle(world, Leg::of(side).ankle))
@@ -307,15 +359,17 @@ impl Person {
         let width = self.layout.stance_width().value();
         let sole = self.sole_plan();
         let from = DVec3::new(st.x, ground.height(st.x, st.z), st.z);
-        // Up gentle ground the step is shortened, [`UPHILL_SHORTER`] of the rise over a step's run, so the body is not
+        // Up gentle ground the step is shortened, [`lift::Climb`]'s share of the rise over a step's run, so the body is not
         // carried as far past its stance foot, below which a straight leg holds it lower than on level ground; up steep
         // ground the stance knee lifts it instead ([`lift`]).
         let full = walk.cadence.length.value();
         let ahead = from + heading * full;
         let rise = (ground.height(ahead.x, ahead.z) - from.y) / det::max(full, LEAST_RUN);
-        let gentle = 1.0 - lift::steepness(rise);
-        let length =
-            Meters::new(full * share * (1.0 - UPHILL_SHORTER * gentle * det::clamp(rise, 0.0, STEEPEST_SHORTENED)));
+        let climb = lift::Climb::ahead(rise, (from, heading * full), ground);
+        let gentle = 1.0 - climb.steepness(rise, walk.cadence.speed.value());
+        let share = if first { climb.first } else { 1.0 };
+        let shorter = 1.0 - climb.shorter * gentle * det::clamp(rise, 0.0, STEEPEST_SHORTENED);
+        let length = Meters::new(full * share * shorter);
         let step = plan::next(from, across * (out * width), heading, length, &sole, &Envelope::PERSON, ground);
         let step = self.approach(step, (from, st), (across * (out * width), heading), &walk, ground);
         // A step the walk could not take after this one stops the walk now: a walk takes most of a step to stop
@@ -449,9 +503,10 @@ impl Person {
         let e = det::exp(w * det::max(left, LEAST_LEFT));
         // Over a slope, the centre of pressure further back uphill, ahead downhill ([`pitch`]); up steep ground the
         // stance leg lifts instead ([`lift`]).
+        let falls = pitch::Falls { omega: w, gravity: self.gravity(world), speed: walk.cadence.speed.value() };
         let to = if rest.is_some() { walk.next.map(|n| n.to) } else { sw.plan.map(|p| p.to) };
         let p = (goal - xi * e) / (1.0 - e)
-            + heading * (ahead - to.map_or(0.0, |to| pitch::pull(st, to, heading, w, &way)));
+            + heading * (ahead - to.map_or(0.0, |to| pitch::pull((st, to), heading, &falls, &way)));
         let across = DVec3::Y.cross(heading);
         let side = crate::stand::SIDE_REACH * stance.sole_width.value();
         let along = det::clamp((p - base).dot(heading), -stance.foot.behind.value(), stance.foot.ahead.value());

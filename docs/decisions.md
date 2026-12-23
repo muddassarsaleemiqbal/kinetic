@@ -29523,6 +29523,24 @@ A rail broken slowly gapes by what the statics give, to 0.3 %; one that lets go 
 
 ## 959. A trench in the person lab, and shorter steps up to a place (`kn_stress::person`, `walk/spot.rs`; PER-21 (a)) (2026-12-23)
 
+**Decision.** Bench 4 of the person lab has a third worker, at the bottom of a trench 1 m deep: they step up to its wall, climb out
+(§957), get up, walk the lane to its end and start again. `LaneKind::Trench` builds it and says where the edge is; the walker holds the
+place before the wall on the lane's middle, tries again after a try that drops them back in, and gives up after 45 s.
+
+**What it showed.** The first lap went well and the second fell on the way to the wall, in three runs of four: it began 14° askew and 0.7 m
+off. §958's trials went 0.5 m at most. From 0.55 to 0.85 m, up to 20° askew, 12 of 60 fell. A step reached up to 0.21 m ahead of the other
+foot, and the foot behind stands to a side: the push that carries the body on over the front foot also carries it aside, and after a long
+step past that foot's outer edge.
+
+**Shorter steps.** Ahead a foot now comes down 0.105 m past the other at most; to a side it still reaches 0.21 m. Of the same starts near and far, 14 of 100 fell
+at 0.21 m; 11 of 260 at 0.17, 8 at 0.14, 3 at 0.125 and none at 0.11. With it all 450 of §958's starts arrive. A place 0.7 m off takes 5.8 s
+instead of 5.4 s; farther than that, walk.
+
+**The trench.** 12 laps in four runs: 12 climbs, none fallen back, no fall.
+
+**The bench's floor** is now 5.8 m square under the ladder alone. It lay on one level with the lane beside it, and two faces in one
+place flicker.
+
 ## 1074. The digger's tracks get their oil through a centre joint whose seals wear (hydraulics.md rotary_union) (2026-12-23)
 
 - **What:** `kn_couple_damage::CentreJoint`: the spool and sleeve in a slewing ring, its passages one above the other with
@@ -29606,24 +29624,6 @@ a hole and then runs open.
 at 20 to 30 m/s, and it tears and is gone.
 
 **Left.** Rain that pools in it, a truck's own curtain sides and its bows, cloth that folds on itself (its layers pass through one another), its beating wearing it out, and its ropes' pull on the load.
-
-**Decision.** Bench 4 of the person lab has a third worker, at the bottom of a trench 1 m deep: they step up to its wall, climb out
-(§957), get up, walk the lane to its end and start again. `LaneKind::Trench` builds it and says where the edge is; the walker holds the
-place before the wall on the lane's middle, tries again after a try that drops them back in, and gives up after 45 s.
-
-**What it showed.** The first lap went well and the second fell on the way to the wall, in three runs of four: it began 14° askew and 0.7 m
-off. §958's trials went 0.5 m at most. From 0.55 to 0.85 m, up to 20° askew, 12 of 60 fell. A step reached up to 0.21 m ahead of the other
-foot, and the foot behind stands to a side: the push that carries the body on over the front foot also carries it aside, and after a long
-step past that foot's outer edge.
-
-**Shorter steps.** Ahead a foot now comes down 0.105 m past the other at most; to a side it still reaches 0.21 m. Of the same starts near and far, 14 of 100 fell
-at 0.21 m; 11 of 260 at 0.17, 8 at 0.14, 3 at 0.125 and none at 0.11. With it all 450 of §958's starts arrive. A place 0.7 m off takes 5.8 s
-instead of 5.4 s; farther than that, walk.
-
-**The trench.** 12 laps in four runs: 12 climbs, none fallen back, no fall.
-
-**The bench's floor** is now 5.8 m square under the ladder alone. It lay on one level with the lane beside it, and two faces in one
-place flicker.
 
 ## 1078. A gearbox that runs without oil: its shafts glow in a cool case, its teeth scuff and a bearing welds
 
@@ -31160,3 +31160,56 @@ work, and it keeps 300034 and 300058 green. A step that used to be reported unco
 **Rejected.** Drawing the diesel as a filled slab under the surface: the slab would have to be a fixed size to pass the works test, and a fixed slab turned about its own middle hangs out through the bottom of the barrel as soon as the surface leans. The surface itself is both honest and the thing a person watches.
 
 **Left.** The barrel is drawn solid, so the surface is seen through it as a line on the barrel rather than as liquid inside a cutaway; the cutaways PLAN §14.2 asks for come with Phase 2's drawing work. The wagons stand still on the bench and show their speed in their wheels, as the other benches do.
+
+## 960. Swimming, the water's lift in the balance laws, and walks up slopes (`swim.rs`, `water.rs`, `walk/lift.rs`; `person-body-balance.md` §3) (2026-12-23)
+
+**Decision.** Out of their depth a person swims, by nothing but the water's drag on limbs their own drives move: they tread water where
+they are, crawl along with the head up, put their feet down in the shallows and wade out. `balance_posture` and `walking_posture` go
+through it by themselves. Bench 2 of the person lab has a pool: 22 m from 1.7 m deep, up a bank of 1 in 10, to dry ground.
+
+**Drag of a flat hand.** Every segment was a round cylinder, and no stroke of round arms goes anywhere: what the pull gives, the recovery
+takes back. Hands, feet and the trunk now have their flat sides' own area (`Piece::faces`): at 1 m/s a palm holds 8.2 N, its edge 3.1, the
+fingers first 1.1. And an end covered by the next segment has no pressure on it (`Piece::join`): a straight body slips through with 43 N at
+1 m/s where fifteen loose pieces had 113. A swimmer towed at that speed takes 30 to 40 N (recalled, not looked up).
+
+**The strokes** are rounds of four poses, 46 numbers each, found by an evolution search (CMA-ES) in the engine. Treading was scored
+by the mouth over the water, the crawl by speed with the mouth out for a breath each second; both from starts any way up. The crawl goes 0.6 to
+0.8 m/s. The design hopes for 1.0 to 1.3, which is a trained swimmer's.
+- Treading keeps the mouth out once upright but comes up from under slowly, and the crawl comes up from any way fast. So one whose mouth has been
+  under for 6 s swims up 8 s, then treads. Let in upright, tipped 60° any way or head down, all are up within 8 s, and stay within 5 m.
+- **Standing up** is three poses gone through once, begun at 7/8 of a round of the crawl, in 1 m of water. Begun at any moment it
+  stood them up in 6 tries of 16, at that moment in 12. Then the search counted the feet too: the first find left one foot turned out by 40°, and they
+  fell on the first step. They stand 3 s before they walk. A try that fails is another stroke or two, and again.
+- **Rejected:** a posture that rights itself step by step in the shallows (no success in 10 generations); ending the crawl on hands and knees and
+  getting up as on land (the water takes the weight off them); turning to the bank on the spot before walking (they fell doing it).
+
+**The water's lift.** At 1 m deep the feet bear about a third of the weight, and no law knew it: the knees straightened for a whole body and
+threw it up, the foot let go and slid back. Now `Person::lifted` has each segment's buoyancy, the joints' static torques take it off, and the pendulum
+falls with what gravity is left (`Person::gravity`). Setting off up 1 in 10 in 0.9 m: 8 of 8, from 4. The walk's ankles still press as for the whole
+weight: with what the feet bear, waders fell more, and I do not know why.
+
+**Up slopes, wet or dry.** Walks from level ground onto a slope failed far more than §441's one 10° test showed: 51 of 224 (1 in 20 to
+1 in 4, 0.4 to 1.3 m/s). The bent knee straightened at 0.35 m/s, the body flew, the foot slid. `Climb` now holds the numbers of a way up, one set
+for steps and level ground (as before) and `RAMP` for slopes, searched over walks onto slopes, from standing on them and out of water. The knee
+rises at 0.14 m/s and as the ground does. A swing's path knows if a face stands on its way (`SwingPath::slope`): read from the ankles, a boot
+sunk in snow made a slope of level ground. And nobody goes up faster than the legs lift: speed × (rise + 0.05) ≤ 0.18 m/s, so 1.2 m/s up 1 in
+10 and 0.6 up 1 in 4, as people slow down.
+
+| Tries that end on their feet and on | before | now |
+|---|---|---|
+| level ground onto a slope, 3.6 m | 173 of 224 | 210 |
+| from standing on it, 3.6 m | 152 of 224 | 192 |
+| 14 m up it | 102 of 160 | 141 |
+
+Up 10° at 1.0 m/s asked, the walk makes 0.70 m/s where it made 0.88; its test's limits are lower for it.
+
+**A walker who falls** is now seen to: `walking_posture` hands over to the fall machine once the trunk tips past 50° or the body comes down past
+0.55 of its height, and one who stands is watched as `balance_posture` watches. They lay for good if nobody else looked.
+
+**What it does.** From deep water to a bank of 1 in 10, twelve starts: all stand up at the first try, 0.93 to 0.98 m deep, and walk out dry, about 50 s after they set off.
+
+Whoever rises from a fall now also keeps facing as they rose until they stand: a walker's heading turned them meanwhile, and they fell again.
+
+**Left.** Other banks: 4 of 12 got out at 1 in 14, 1 at 1 in 7 and none at 1 in 5. Someone knocked over in 0.3 to 0.9 m of water mostly
+stays down (2 of 16 up within 20 s): too shallow to swim, too deep to push up. Very slow walks (0.4 m/s) up more than 1 in 10 fall. No breaststroke, no swimming under water, no
+tiring, no swimming with a load or against a current tried. Seen on the cloud machine only.

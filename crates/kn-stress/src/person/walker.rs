@@ -14,7 +14,7 @@ use kn_person::interact::reach::Grip;
 use kn_physics::{BodyDesc, BodyId, MassProperties, Material, Pose, Shape, World};
 use kn_units::{CubicMeters, KilogramMetersSquared, Kilograms, MetersPerSecond, Radians};
 
-use super::lane::{Lane, LaneKind, RUN};
+use super::lane::{Lane, LaneKind};
 
 /// The crate's mass, kg (P1's 20 kg crates).
 pub const CRATE: f64 = 20.0;
@@ -248,14 +248,15 @@ impl Walker {
     pub fn advance(&mut self, world: &mut World) -> Result<(), SiteError> {
         let pelvis = self.person.pelvis(world).unwrap_or(DVec3::ZERO);
         let down = pelvis.y - self.lane.height_at(pelvis.x) < FALLEN * self.standing || !pelvis.is_finite();
-        // Climbing they crawl and lie, and get up by themselves.
-        if down && !matches!(self.phase, Phase::Fallen(_) | Phase::Climbing(_)) {
+        // Climbing they crawl and lie, and get up by themselves; a swimmer lies in the water.
+        if down && !self.person.is_swimming() && !matches!(self.phase, Phase::Fallen(_) | Phase::Climbing(_)) {
             self.falls += 1;
             self.phase = Phase::Fallen(0);
             return Ok(());
         }
-        let run = RUN / self.lane.kind.speed();
-        let longest = steps(run + 8.0);
+        let run = self.lane.run() / self.lane.kind.speed();
+        // In water the way takes longer than the speed asked.
+        let longest = steps(run + if self.lane.water().is_some() { 40.0 } else { 8.0 });
         self.phase = match self.phase {
             Phase::Waiting(0) if self.lane.edge().is_some() => Phase::Climbing(0),
             Phase::Waiting(0) => Phase::Walking(0),
@@ -268,7 +269,11 @@ impl Walker {
             Phase::Climbing(n) => Phase::Climbing(n + 1),
             Phase::Walking(n) => {
                 let (com, _) = self.person.centre_of_mass(world);
-                if com.x >= self.lane.start + RUN || n >= longest { Phase::Stopping(0) } else { Phase::Walking(n + 1) }
+                if com.x >= self.lane.start + self.lane.run() || n >= longest {
+                    Phase::Stopping(0)
+                } else {
+                    Phase::Walking(n + 1)
+                }
             }
             Phase::Stopping(n) => {
                 if (!self.person.is_walking() && self.person.is_standing()) || n >= STOP {

@@ -11,15 +11,15 @@ fn layout() -> Layout {
 /// rises with the level.
 #[test]
 fn submerged_share() {
-    let up = Piece { a: DVec3::ZERO, b: DVec3::new(0.0, 1.0, 0.0), radius: 0.1, volume: 1.0 };
+    let up = Piece::round(DVec3::ZERO, DVec3::new(0.0, 1.0, 0.0), 0.1, 1.0);
     assert!((up.submerged(0.25) - 0.25).abs() < 1e-12);
-    let flat = Piece { a: DVec3::new(-0.5, 0.0, 0.0), b: DVec3::new(0.5, 0.0, 0.0), radius: 0.1, volume: 1.0 };
+    let flat = Piece::round(DVec3::new(-0.5, 0.0, 0.0), DVec3::new(0.5, 0.0, 0.0), 0.1, 1.0);
     assert!((flat.submerged(0.0) - 0.5).abs() < 1e-12);
     assert_eq!((flat.submerged(-0.1), flat.submerged(0.1)), (0.0, 1.0));
     // A chord halfway up the radius: (2π/3 + √3/4·2) / (2π)… the disc's share below y = r/2.
     let half = 1.0 - (core::f64::consts::FRAC_PI_3 - 0.5 * (0.75_f64).sqrt()) / core::f64::consts::PI;
     assert!((flat.submerged(0.05) - half).abs() < 1e-12);
-    let tilt = Piece { a: DVec3::new(-0.3, -0.4, 0.0), b: DVec3::new(0.3, 0.4, 0.0), radius: 0.1, volume: 1.0 };
+    let tilt = Piece::round(DVec3::new(-0.3, -0.4, 0.0), DVec3::new(0.3, 0.4, 0.0), 0.1, 1.0);
     assert!((tilt.submerged(0.0) - 0.5).abs() < 1e-12);
     let mut last = 0.0;
     let mut level = -0.6;
@@ -105,7 +105,7 @@ fn per07c_life_jacket() {
 fn a_limb_is_dragged_square_to_its_axis() {
     let limb = |axis: DVec3| {
         let half = axis.normalize() * 0.2;
-        Piece { a: -half, b: half, radius: 0.05, volume: 0.003 }
+        Piece::round(-half, half, 0.05, 0.003)
     };
     let flow = DVec3::X * 2.0;
     let square = limb(DVec3::Y).drag(1.0, flow, FRESH_WATER);
@@ -118,4 +118,37 @@ fn a_limb_is_dragged_square_to_its_axis() {
     let end = limb(DVec3::X).drag(1.0, flow, FRESH_WATER);
     assert!(end.x > 0.0 && end.x < 0.2 * whole, "{end}");
     assert_eq!(limb(DVec3::Y).drag(-1.0, flow, FRESH_WATER), DVec3::ZERO);
+}
+
+/// A hand drags by its palm well over twice what it does by its edge, and hardly along the fingers.
+#[test]
+fn a_palm_holds_the_water() {
+    let l = layout();
+    let hand = l.segment(Segment::HandLeft).copied().expect("hand");
+    let p = Piece::of(&hand, DVec3::ZERO, DQuat::IDENTITY, BODY_DENSITY);
+    let [along, a, b] = [DVec3::X, DVec3::Y, DVec3::Z].map(|v| p.drag(9.0, v, FRESH_WATER).length());
+    let (edge, palm) = (a.min(b), a.max(b));
+    eprintln!("palm {palm:.2} N, edge {edge:.2} N, fingers first {along:.2} N at 1 m/s");
+    // 1.1 · 0.085 m · 0.175 m · ½ρ.
+    assert!((7.0..9.0).contains(&palm) && palm > 2.4 * edge && along < 0.2 * palm);
+}
+
+/// A straight body goes through the water along its length at a swimmer's passive drag, some 20 to 40 N at 1 m/s (recalled, not
+/// looked up: issue #113), and at far less than its segments each on their own; the feet, which it points, are left out here.
+#[test]
+fn a_straight_body_slips_through() {
+    let l = layout();
+    let mut pieces = l.segments.map(|s| Some(Piece::standing(&s, BODY_DENSITY)));
+    let drag = |pieces: &[Option<Piece>; 15]| -> f64 {
+        let shanks_down = pieces
+            .iter()
+            .zip(&l.segments)
+            .filter(|(_, s)| !matches!(s.segment, Segment::FootLeft | Segment::FootRight));
+        shanks_down.filter_map(|(p, _)| *p).map(|p| p.drag(9.0, DVec3::NEG_Y, FRESH_WATER).length()).sum()
+    };
+    let apart = drag(&pieces);
+    Piece::join(&mut pieces);
+    let joined = drag(&pieces);
+    eprintln!("each on its own {apart:.1} N, joined {joined:.1} N at 1 m/s");
+    assert!((20.0..50.0).contains(&joined) && apart > 2.0 * joined);
 }

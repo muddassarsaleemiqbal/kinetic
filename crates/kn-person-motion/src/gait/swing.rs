@@ -42,6 +42,9 @@ pub struct SwingPath {
     pub nose: Option<(DVec3, f64, f64)>,
     /// A step down's tread; none when the footfall is not a step down.
     pub tread: Option<Tread>,
+    /// The ground's rise over its run from the lift-off to the footfall where no face stands between them; zero over
+    /// one.
+    pub slope: f64,
 }
 
 /// The level a step down lands on.
@@ -54,6 +57,9 @@ pub struct Tread {
     /// The height of the level over that face, m.
     pub above: f64,
 }
+
+/// The steepest a slope is walked, rise over run between two samples; steeper it is a face (estimate, `docs/decisions.md` §960).
+const STEEPEST: f64 = 0.7;
 
 /// The cubic Hermite rise with level ends, `3t² − 2t³`.
 fn rise(t: f64) -> f64 {
@@ -119,6 +125,27 @@ fn tread(from: DVec3, to: DVec3, sole: &Sole, ground: &impl Ground) -> Option<Tr
     Some(Tread { begins, ends, above: ground.height(above.x, above.z) })
 }
 
+/// The ground's rise over its run from under ankle `from` to under ankle `to` where no face stands between them, however low:
+/// nowhere steeper than [`STEEPEST`]; zero over one.
+fn slope(from: DVec3, to: DVec3, ground: &impl Ground) -> f64 {
+    let (a, b) = (flat_of(from), flat_of(to));
+    let run = (b - a).length();
+    let n = det::max((run / SPACING).ceil(), 1.0);
+    let start = ground.height(a.x, a.z);
+    let mut last = start;
+    let mut k = 1.0;
+    while k <= n {
+        let p = a + (b - a) * (k / n);
+        let h = ground.height(p.x, p.z);
+        if (h - last).abs() > STEEPEST * run / n {
+            return 0.0;
+        }
+        last = h;
+        k += 1.0;
+    }
+    if run > SPACING { (last - start) / run } else { 0.0 }
+}
+
 /// The minimum-jerk share at `t`.
 fn minimum_jerk(t: f64) -> f64 {
     let t = det::clamp(t, 0.0, 1.0);
@@ -155,7 +182,14 @@ impl SwingPath {
                 apex = det::max(apex, end + (top + ankle + CLEARANCE - end) / w);
             }
         }
-        Self { from, to, apex, nose: nose(from, to, sole, ground), tread: tread(from, to, sole, ground) }
+        Self {
+            from,
+            to,
+            apex,
+            nose: nose(from, to, sole, ground),
+            tread: tread(from, to, sole, ground),
+            slope: slope(from, to, ground),
+        }
     }
 
     /// Whether the swing steps up a face higher than [`HIGH_FACE`].

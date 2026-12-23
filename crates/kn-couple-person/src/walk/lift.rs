@@ -9,17 +9,17 @@
 //!   pendulum mode", *IROS* 2001), so the knee's extension from a bent landing does the lifting work that the vault
 //!   over a straight leg cannot.
 //! - **The hip's way to it.** The hip–ankle distance asked moves from the leg's own at touchdown toward `r*` at a rate
-//!   that changes by at most [`ACCELERATION`] a second, up to [`RISE_RATE`] extending and [`SINK_RATE`] bending: a
+//!   that changes by at most [`ACCELERATION`] a second, up to [`Climb::rises`] extending and [`Climb::sinks`] bending: a
 //!   knee landed bent and straightened at once under a body already rising throws it off its foot (§428).
-//! - **The lean.** The pelvis (and the trunk on it) leans forward by [`LEAN`] of the pitch, to at most [`LEAN_MOST`],
+//! - **The lean.** The pelvis (and the trunk on it) leans forward by [`Climb::leans`] of the pitch, to at most [`LEAN_MOST`],
 //!   so the weight comes over the knee and the hip's extensors share the lift (stair ascent's trunk flexion; McFadyen
 //!   & Winter, "An integrated biomechanical analysis of normal stair ascent and descent", *J. Biomech.* 21, 1988).
 //!   Upright, the stance knee carried 190 N·m of its 210 N·m at 80° up a stair; leaned, about 130 N·m.
 //! - **Down.** The same knee lets the hip down in time for the front foot to reach lower ground ([`super::down`]), and the
 //!   pelvis leans back.
-//! - **Gentle and steep.** Below [`GENTLE`] the walk is as before (§428): the straight leg vaults, the speed paying for
-//!   the climb through the slope's pull in the capture point's law, the step shortened. Above [`STEEP`] the lift and
-//!   the lean hold, and neither the pull nor the shortening; between, each is shared by [`steepness`]. Knee flexion
+//! - **Gentle and steep.** Below [`Climb::gentle`] the walk is as before (§428): the straight leg vaults, the speed paying for
+//!   the climb through the slope's pull in the capture point's law, the step shortened. Above [`Climb::steep`] the lift and
+//!   the lean hold, and neither the pull nor the shortening; between, each is shared by [`Climb::steepness`]. Knee flexion
 //!   and the knee extensors' work grow with the grade (Lay, Hass & Gregor, "The effects of sloped surfaces on
 //!   locomotion: a kinematic and kinetic analysis", *J. Biomech.* 39, 2006).
 
@@ -27,15 +27,103 @@ use kn_math::{DQuat, DVec3, det};
 use kn_person_body::Joint;
 use kn_physics::World;
 
+use super::Ground;
 use super::{down, pitch};
 use crate::leg::Leg;
 use crate::rig::Person;
 use crate::step::flat;
 
-/// The fastest the asked hip–ankle distance grows, m/s (estimate, §441).
-const RISE_RATE: f64 = 0.35;
-/// The fastest it shrinks, m/s (estimate, §441).
-const SINK_RATE: f64 = 0.5;
+/// How the stance knee and the pelvis take a climb.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Climb {
+    /// The pitch up to which the straight leg's vault carries it at a brisk walk, and from which the knee does it all.
+    gentle: f64,
+    steep: f64,
+    /// How much less the first, and what lies between the two, are at a slow walk, over themselves: the less speed there is to
+    /// pay for the climb, the sooner the knee lifts.
+    slow_less: [f64; 2],
+    /// How much shorter than straight the stance leg stands, over its length, when the lift begins to straighten it whatever the
+    /// pitch, and wholly at twice that.
+    bent: f64,
+    /// The fastest the asked hip–ankle distance grows, m/s, and how much faster over the speed the ground rises under the walk.
+    rises: f64,
+    rises_with: f64,
+    /// The fastest it shrinks, m/s.
+    sinks: f64,
+    /// The pelvis's forward lean over the pitch, rad per unit pitch.
+    leans: f64,
+    /// How much of the pendulum's shift the centre of pressure is asked for, and the most of it, m ([`super::pitch`]).
+    pub(super) pulls: f64,
+    pub(super) farthest: f64,
+    /// The first step from standing, over a whole one's length.
+    pub(super) first: f64,
+    /// How much shorter a step is planned, over the ground's rise over its run.
+    pub(super) shorter: f64,
+}
+
+/// Up a step's face or a stair, and on level ground (estimates, §441 and §585; about 6.8° and 11.3°, read ankle to ankle; bent
+/// past about 45°, for a walk's own landing bends it less).
+pub(crate) const STEPS: Climb = Climb {
+    gentle: 0.12,
+    steep: 0.20,
+    slow_less: [0.0; 2],
+    bent: 0.08,
+    rises: 0.35,
+    rises_with: 0.0,
+    sinks: 0.5,
+    leans: 0.8,
+    pulls: 1.0,
+    farthest: 1.0,
+    first: 0.5,
+    shorter: 2.0,
+};
+/// Up a slope: searched in the engine over walks from level ground onto slopes of 1 in 17 to 1 in 4 and from standing on them, at 0.4 to
+/// 1.3 m/s, and out of water (§960). The knee straightens half as fast: straightened faster it throws the body up, and the unloaded foot slides
+/// back down the slope. The body's vault over a straight leg costs it more speed than the pull alone, and past the heel there is
+/// no centre of pressure to ask for.
+pub(crate) const RAMP: Climb = Climb {
+    gentle: 0.046,
+    steep: 0.293,
+    slow_less: [0.262, 0.157],
+    bent: 0.015,
+    rises: 0.141,
+    rises_with: 0.407,
+    sinks: 0.449,
+    leans: 0.941,
+    pulls: 1.217,
+    farthest: 0.084,
+    first: 0.651,
+    shorter: 1.596,
+};
+/// The ground's rise over its run from which it counts as a slope up.
+pub(super) const SLOPED: f64 = 0.04;
+/// How far off one line the ground ahead may lie to count as a slope, not steps, m (estimate, §960).
+const UNEVEN: f64 = 0.02;
+/// The brisk walk and the slow one [`Climb`]'s are given for, m/s.
+const BRISK: f64 = 1.2;
+const SLOW: f64 = 0.4;
+
+impl Climb {
+    /// Up the ground's rise `k` over the next `run` m from `from` along `heading`: a slope where it lies along one line, steps where
+    /// it does not.
+    pub(super) fn ahead(k: f64, (from, along): (DVec3, DVec3), ground: &impl Ground) -> Self {
+        let run = along.length();
+        let smooth = [0.25, 0.5, 0.75].iter().all(|s| {
+            let p = from + along * *s;
+            (ground.height(p.x, p.z) - from.y - k * run * s).abs() < UNEVEN
+        });
+        if k > SLOPED && smooth { RAMP } else { STEPS }
+    }
+
+    /// How far pitch `k` lies from gentle to steep for a walk at `speed`, 0 to 1.
+    pub(crate) fn steepness(&self, k: f64, speed: f64) -> f64 {
+        let slow = det::clamp((BRISK - speed) / (BRISK - SLOW), 0.0, 1.0);
+        let [first, between] = self.slow_less;
+        let gentle = self.gentle * (1.0 - first * slow);
+        det::clamp((k - gentle) / ((self.steep - self.gentle) * (1.0 - between * slow)), 0.0, 1.0)
+    }
+}
+
 /// How fast its rate may change, m/s² (estimate, §441).
 const ACCELERATION: f64 = 2.0;
 /// The fastest it shrinks walking down, m/s, and how fast its rate may change there, m/s² (estimates, §800).
@@ -43,21 +131,10 @@ const DOWN_RATE: f64 = 1.0;
 const DOWN_ACCELERATION: f64 = 4.0;
 /// The shortest it is asked, over the leg's length: a knee bent past about 120° carries no body (as [`crate::leg`]'s).
 const SHORTEST: f64 = 0.45;
-/// The pelvis's forward lean over the line's pitch, rad per unit pitch (estimate, §441).
-const LEAN: f64 = 0.8;
 /// The most it leans, rad: 20° (estimate, §441).
 const LEAN_MOST: f64 = 0.35;
 /// How fast the lean changes, rad/s (estimate, §441).
 const LEAN_RATE: f64 = 0.5;
-/// The pitch up to which the straight leg's vault carries the climb: about 6.8° (estimate, §441). The pitch is read
-/// ankle to ankle, so on a 5° slope it strays to 0.11 as the rear heel lifts.
-const GENTLE: f64 = 0.12;
-/// The pitch from which the stance knee carries it all: about 11.3° (estimate, §441).
-const STEEP: f64 = 0.20;
-/// How much shorter than straight the stance leg stands, over its length, when the lift begins to straighten it on level
-/// ground too, and wholly at twice that: a knee bent past about 45° (estimate, §585). A walk's own landing bends it less.
-const BENT: f64 = 0.08;
-
 /// The stance knee's lift under way: the leg, the hip–ankle distance asked and its rate.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Lift {
@@ -77,14 +154,9 @@ pub(crate) struct Next {
     pub(super) way: down::Way,
 }
 
-/// How far pitch `k` lies from gentle to steep, 0 to 1 ([`GENTLE`], [`STEEP`]).
-pub(crate) fn steepness(k: f64) -> f64 {
-    det::clamp((k - GENTLE) / (STEEP - GENTLE), 0.0, 1.0)
-}
-
 impl Person {
     /// The stance knee's offset for leg `side` walking to the next footfall along `heading`: `gentle` (the knee's return from its landing, [`Person::knee_return`]'s) turned toward the lift's by the line's
-    /// [`steepness`], or by how bent the knee still is ([`BENT`]), and the lift moved on by a step of the world. None (and
+    /// [`Climb::steepness`], or by how bent the knee still is ([`Climb::bent`]), and the lift moved on by a step of the world. None (and
     /// no lift kept) over gentle ground on a leg near straight.
     pub(crate) fn stance_lift(
         &mut self,
@@ -100,8 +172,13 @@ impl Person {
         let full = l1 + l2;
         // Onto a flight's top the line is level, but the knee that came up the last riser is still bent.
         let short = 1.0 - (h - a).length() / full;
-        let steep = det::max(det::max(steepness(k), down::share(k)), det::clamp((short - BENT) / BENT, 0.0, 1.0));
         let mut walk = self.walk?;
+        let speed = walk.cadence.speed.value();
+        let climb = way.climbs;
+        let steep = det::max(
+            det::max(climb.steepness(k, speed), down::share(k)),
+            det::clamp((short - climb.bent) / climb.bent, 0.0, 1.0),
+        );
         if steep <= 0.0 {
             walk.lift = None;
             self.walk = Some(walk);
@@ -110,13 +187,14 @@ impl Person {
         let (height, sink, most) = if k < 0.0 {
             (way.hip_height((a, to), full, left), DOWN_RATE, DOWN_ACCELERATION)
         } else {
-            (k * (h - a).dot(heading) + full, SINK_RATE, ACCELERATION)
+            (k * (h - a).dot(heading) + full, climb.sinks, ACCELERATION)
         };
         let wanted = det::clamp(det::hypot(flat(h - a).length(), height), SHORTEST * full, full);
         let dt = world.settings().step.value();
         let Lift { reach, rate, .. } =
             walk.lift.filter(|l| l.side == side).unwrap_or(Lift { side, reach: (h - a).length(), rate: 0.0 });
-        let asked = if dt > 0.0 { det::clamp((wanted - reach) / dt, -sink, RISE_RATE) } else { 0.0 };
+        let rises = climb.rises + climb.rises_with * det::max(k, 0.0) * speed;
+        let asked = if dt > 0.0 { det::clamp((wanted - reach) / dt, -sink, rises) } else { 0.0 };
         let rate = rate + det::clamp(asked - rate, -most * dt, most * dt);
         let reach = det::clamp(reach + rate * dt, SHORTEST * full, full);
         walk.lift = Some(Lift { side, reach, rate });
@@ -126,7 +204,7 @@ impl Person {
     }
 
     /// The offset for hip `joint` that holds the pelvis leaned forward over the line from the stance ankle `st` to the
-    /// next footfall by its [`steepness`] (upright over gentle or level ground, back downhill), the lean moved on
+    /// next footfall by its [`Climb::steepness`] (upright over gentle or level ground, back downhill), the lean moved on
     /// by a step of the world.
     pub(crate) fn pelvis_lean(
         &mut self,
@@ -136,10 +214,14 @@ impl Person {
         heading: DVec3,
     ) -> Option<DQuat> {
         let k = pitch::pitch(st, to, heading);
-        let target =
-            if k < 0.0 { -way.leans * k * down::share(k) } else { det::clamp(LEAN * k * steepness(k), 0.0, LEAN_MOST) };
-        let most = LEAN_RATE * world.settings().step.value();
         let mut walk = self.walk?;
+        let steep = way.climbs.steepness(k, walk.cadence.speed.value());
+        let target = if k < 0.0 {
+            -way.leans * k * down::share(k)
+        } else {
+            det::clamp(way.climbs.leans * k * steep, 0.0, LEAN_MOST)
+        };
+        let most = LEAN_RATE * world.settings().step.value();
         walk.lean += det::clamp(target - walk.lean, -most, most);
         self.walk = Some(walk);
         // As [`Person::pelvis_upright`], with the upright turned forward about the axis across the heading.
@@ -152,16 +234,20 @@ impl Person {
 
 #[cfg(test)]
 mod tests {
-    use super::steepness;
+    use super::{RAMP, STEPS};
 
     /// Gentle ground keeps the vault, steep ground the lift, and between they are shared in proportion.
     #[test]
     fn steepness_from_gentle_to_steep() {
-        assert_eq!(steepness(0.0), 0.0);
-        assert_eq!(steepness(-0.3), 0.0);
-        assert_eq!(steepness(0.0875), 0.0);
-        assert!((steepness(0.16) - 0.5).abs() < 1e-12);
-        assert!((steepness(0.176) - 0.7).abs() < 1e-3);
-        assert_eq!(steepness(0.64), 1.0);
+        for (climb, half) in [(STEPS, 0.16), (RAMP, 0.1695)] {
+            assert_eq!(climb.steepness(0.0, 1.2), 0.0);
+            assert_eq!(climb.steepness(-0.3, 1.2), 0.0);
+            assert_eq!(climb.steepness(0.045, 1.2), 0.0);
+            assert!((climb.steepness(half, 1.2) - 0.5).abs() < 1e-12);
+            assert_eq!(climb.steepness(0.64, 1.2), 1.0);
+        }
+        // Up a slope, the slower the walk, the more of the climb the knee does.
+        let at = |speed: f64| RAMP.steepness(0.1, speed);
+        assert!(at(0.4) > at(0.8) && at(0.8) > at(1.2));
     }
 }

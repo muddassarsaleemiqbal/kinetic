@@ -41,7 +41,8 @@ impl Person {
         let high = super::high_step(&next).map(|_| Self::held_over(base, flat(next.to), heading, stance.lead.value()));
         let goal = goal(base, flat(next.to), heading, w, &walk.cadence, high);
         let e = det::exp(w * det::max(left, LEAST_LEFT));
-        let p = (goal - xi * e) / (1.0 - e) - heading * pitch::pull(st, next.to, heading, w, &way);
+        let falls = pitch::Falls { omega: w, gravity: self.gravity(world), speed: walk.cadence.speed.value() };
+        let p = (goal - xi * e) / (1.0 - e) - heading * pitch::pull((st, next.to), heading, &falls, &way);
         let across = DVec3::Y.cross(heading);
         // Along the heading, from the front ankle: from the rear foot's toe (or the front heel, if nearer) to the front
         // toe; across it, within the front sole's reach.
@@ -50,6 +51,7 @@ impl Person {
         let along = det::clamp((p - base).dot(heading), det::min(rear_toe, heel), toe);
         let side = crate::stand::SIDE_REACH * stance.sole_width.value();
         let aside = det::clamp((p - base).dot(across), -side, side);
+        // A walk's ankles press as for the whole weight in water too: with only what the feet bear, waders fell (§960).
         let weight = (stance.mass.value() + self.carried_mass()) * G;
         let combined = base + heading * along + across * aside + DVec3::Y * st.y;
         let mut posture = Posture::default();

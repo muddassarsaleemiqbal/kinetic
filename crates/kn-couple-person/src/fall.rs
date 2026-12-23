@@ -58,6 +58,9 @@ impl Person {
     #[must_use]
     pub fn balance_posture(&mut self, world: &World, heading: DVec3) -> Posture {
         self.read_blows(world);
+        if let Some(posture) = self.swimming(world, (heading, 0.0), None) {
+            return posture;
+        }
         if let Some(posture) = self.climbing_over(world, heading) {
             return posture;
         }
@@ -130,7 +133,7 @@ impl Person {
     }
 
     /// What the machine reads this step, from the bodies.
-    fn sense(&mut self, world: &World, heading: DVec3) -> Sense {
+    pub(crate) fn sense(&mut self, world: &World, heading: DVec3) -> Sense {
         let (com, v) = self.centre_of_mass(world);
         let dt = world.settings().step.value();
         let feet = [0, 1].map(|s| self.ground_under(world, Leg::of(s).foot).is_some());

@@ -1,0 +1,121 @@
+//! Swimming (`docs/decisions.md` §960): out of their depth a person treads water, swims along, and stands up in the shallows.
+
+use kn_math::{DQuat, DVec3};
+use kn_person_balance::water::{BODY_DENSITY, FRESH_WATER, Piece};
+use kn_person_body::{Build, Layout, Segment};
+use kn_physics::{BodyDesc, Material, Pose, Settings, Shape, World};
+use kn_units::MetersPerSecond;
+
+use crate::Person;
+use crate::water::Water;
+
+/// A pool `deep` m deep, its surface at 0, whose bottom comes up by 1 in 10 from x = `bank` on to 0.4 m over the water.
+#[derive(Clone, Copy, Debug)]
+struct Pool {
+    deep: f64,
+    bank: f64,
+}
+
+const RISE: f64 = 0.1;
+
+impl Pool {
+    fn bottom(self, x: f64) -> f64 {
+        (RISE * (x - self.bank)).clamp(0.0, self.deep + 0.4) - self.deep
+    }
+
+    fn build(self, world: &mut World) {
+        let top = self.bank + (self.deep + 0.4) / RISE;
+        for (a, b) in [(-20.0, self.bank), (self.bank, top), (top, top + 20.0)] {
+            let [p, q] = [a, b].map(|x| DVec3::new(x, self.bottom(x), 0.0));
+            let along = q - p;
+            let normal = DVec3::new(-along.y, along.x, 0.0).normalize();
+            let shape = Shape::cuboid(DVec3::new(along.length(), 1.0, 40.0));
+            let rotation = DQuat::from_rotation_arc(DVec3::Y, normal);
+            let material = Material { friction: 0.7, ..Material::CONCRETE };
+            let pose = Pose { position: (p + q) * 0.5 - normal * 0.5, rotation };
+            world.add_body(&BodyDesc::fixed(shape, material, pose)).expect("pool");
+        }
+    }
+}
+
+/// A person let into `pool` at x = 0, their pelvis `under` m under the water, turned from upright by `turned`.
+fn let_in(pool: Pool, under: f64, turned: DQuat) -> (World, Person) {
+    let mut world = World::new(Settings::default());
+    let layout = Layout::standing(Build::REFERENCE);
+    let person = Person::spawn(&mut world, layout, Pose::at(DVec3::ZERO), DVec3::Y, 1).expect("spawn");
+    let pelvis = person.body(Segment::Pelvis).expect("pelvis");
+    let upright = world.pose(pelvis).expect("pose").rotation;
+    let pose = Pose { position: DVec3::NEG_Y * under, rotation: turned * upright };
+    world.teleport(pelvis, pose, DVec3::ZERO, DVec3::ZERO).expect("let in");
+    pool.build(&mut world);
+    (world, person)
+}
+
+/// Moves on a step, asked to go along `heading` at `speed`.
+fn go(world: &mut World, person: &mut Person, pool: Pool, (heading, speed): (DVec3, f64)) {
+    let ground = move |x: f64, _: f64| pool.bottom(x);
+    let posture = person.walking_posture(world, heading, MetersPerSecond::new(speed), &ground);
+    person.hold(world, &posture);
+    person.wet(world, &Water { level: 0.0, density: FRESH_WATER, current: DVec3::ZERO, jacket: 0.0 });
+    world.step();
+}
+
+/// How far the mouth, the front of the head at its centre, is over the water, m.
+fn mouth(world: &World, person: &Person) -> f64 {
+    let laid = person.layout().segment(Segment::HeadNeck).copied().expect("head");
+    let pose = world.pose(person.body(Segment::HeadNeck).expect("head")).expect("pose");
+    let radius = Piece::of(&laid, pose.position, pose.rotation, BODY_DENSITY).radius;
+    let up = pose.rotation * DVec3::X;
+    let ahead = pose.rotation * (laid.rotation.inverse() * DVec3::X);
+    let ahead = (ahead - up * ahead.dot(up)).normalize_or(DVec3::ZERO);
+    (pose.position + ahead * radius).y
+}
+
+/// Left in deep water, upright or tipped 60° to 170° any way, they come up within 8 s, and tread water where they are, the mouth
+/// never under for longer than a breath is held.
+#[test]
+fn treads_water() {
+    let pool = Pool { deep: 3.0, bank: 20.0 };
+    for (tipped, about) in [(0.0, DVec3::X), (1.0, DVec3::Z), (-1.0, DVec3::Z), (1.0, DVec3::X), (3.0, DVec3::Z)] {
+        let (mut world, mut person) = let_in(pool, 0.5, DQuat::from_axis_angle(about, tipped));
+        let (mut under, mut longest) = (0.0_f64, 0.0_f64);
+        for n in 0..30 * 240 {
+            go(&mut world, &mut person, pool, (DVec3::X, 0.0));
+            if n > 8 * 240 {
+                under = if mouth(&world, &person) < 0.0 { under + 1.0 / 240.0 } else { 0.0 };
+                longest = longest.max(under);
+            }
+        }
+        let off = person.centre_of_mass(&world).0.with_y(0.0).length();
+        eprintln!("tipped {tipped} rad about {about}: under for {longest:.2} s at most, {off:.1} m off");
+        assert!(person.is_swimming() && longest < 2.0 && off < 6.0, "{tipped} about {about}: {longest}, {off}");
+    }
+}
+
+/// Asked to walk out of deep water they swim to the bank, stand up in the shallows and walk out of it.
+#[test]
+fn swims_to_the_bank_and_walks_out() {
+    let pool = Pool { deep: 1.8, bank: 2.0 };
+    let (mut world, mut person) = let_in(pool, 0.5, DQuat::IDENTITY);
+    let (mut from, mut swum, mut stood, mut out) = (0.0, None, None, None);
+    for n in 0_u32..90 * 240 {
+        let t = f64::from(n) / 240.0;
+        let x = person.centre_of_mass(&world).0.x;
+        from = if t < 5.0 { x } else { from };
+        go(&mut world, &mut person, pool, (DVec3::X, if t < 5.0 { 0.0 } else { 1.0 }));
+        if swum.is_none() && x > from + 4.0 {
+            swum = Some((t - 5.0, person.is_swimming()));
+        }
+        if stood.is_none() && t > 5.0 && !person.is_swimming() {
+            stood = Some((t, -pool.bottom(x)));
+        }
+        if pool.bottom(x) > 0.2 {
+            out = Some((t, person.is_standing() || person.is_walking()));
+            break;
+        }
+    }
+    eprintln!("4 m swum in {swum:?}, stood up at {stood:?} (s, m deep), out at {out:?}");
+    assert!(swum.is_some_and(|(t, swimming)| t < 16.0 && swimming), "{swum:?}");
+    assert!(stood.is_some_and(|(_, deep)| (0.6..1.3).contains(&deep)), "{stood:?}");
+    assert!(out.is_some_and(|(_, up)| up), "{out:?}");
+}

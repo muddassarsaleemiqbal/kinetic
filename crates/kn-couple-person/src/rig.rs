@@ -97,6 +97,8 @@ pub struct Person {
     pub(crate) getup: Option<f64>,
     /// A climb over an edge under way ([`crate::mantle`]).
     pub(crate) mantle: Option<crate::mantle::Mantle>,
+    /// Swimming, or treading water ([`crate::swim`]).
+    pub(crate) swim: Option<crate::swim::Swim>,
     /// The roll from face up to face down under way, or gone through ([`crate::roll`]).
     pub(crate) roll: Option<crate::roll::Roll>,
     /// A drop's landing under way ([`crate::land`]).
@@ -116,6 +118,8 @@ pub struct Person {
     pub(crate) reach_trim: [(DVec3, Option<DVec3>); 2],
     /// The water last put on the body, and the world's steps taken by then ([`crate::water`]).
     pub(crate) wading: Option<(crate::water::Water, u64)>,
+    /// What that water lifts each segment with, N ([`Person::wet`]).
+    pub(crate) lifted: [f64; 15],
 }
 
 /// A drive row as last set: its axis (world), its kind's parts, and the error it was set from.
@@ -233,6 +237,7 @@ impl Person {
             stops: [None; 2],
             getup: None,
             mantle: None,
+            swim: None,
             roll: None,
             drop: None,
             walk: None,
@@ -242,6 +247,7 @@ impl Person {
             reach_trim: [(DVec3::ZERO, None); 2],
             brace: 0.0,
             wading: None,
+            lifted: [0.0; 15],
         };
         person.add_stops(world);
         Ok(person)

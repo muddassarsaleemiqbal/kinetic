@@ -51,6 +51,7 @@ impl Person {
         hands: &[Option<(DVec3, DVec3)>; 2],
     ) -> [DVec3; 14] {
         let g = world.settings().gravity;
+        let lifted = self.lifted(world);
         let mut out = [DVec3::ZERO; 14];
         let centres: Vec<Option<DVec3>> =
             Segment::ALL.iter().map(|s| self.body(*s).and_then(|b| world.pose(b)).map(|p| p.position)).collect();
@@ -71,7 +72,8 @@ impl Person {
                 if let (Some(c), Some(body)) = (at, self.layout.segment(*s))
                     && beyond(*s, *joint)
                 {
-                    moment += (c - a).cross(g * body.mass.value());
+                    let lift = lifted.get(s.index()).copied().unwrap_or(0.0);
+                    moment += (c - a).cross(g * body.mass.value() + DVec3::Y * lift);
                 }
             }
             for (foot, support) in [Segment::FootLeft, Segment::FootRight].iter().zip(feet) {

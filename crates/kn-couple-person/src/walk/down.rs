@@ -16,6 +16,7 @@
 use kn_math::{DVec3, det};
 use kn_person_motion::gait::SwingPath;
 
+use super::lift::{Climb, RAMP, STEPS};
 use crate::step::flat;
 
 /// The pitch down at which walking down begins, and the further pitch at which it is whole (estimates, §800).
@@ -31,6 +32,8 @@ pub(crate) struct Way {
     pub(super) reaches: f64,
     /// How fast the hip is let down before it, m/s.
     pub(super) sinks: f64,
+    /// How the stance knee takes the way up.
+    pub(super) climbs: Climb,
     /// The pelvis's lean forward over the pitch down, rad per unit pitch (negative back).
     pub(super) leans: f64,
     /// The share of the slope's pull not asked of the centre of pressure ([`super::pitch`]).
@@ -44,6 +47,7 @@ pub(crate) struct Way {
 
 /// Down a slope (§800).
 pub(crate) const SLOPE: Way = Way {
+    climbs: RAMP,
     over: 0.606,
     reaches: 0.99,
     sinks: 0.912,
@@ -67,9 +71,15 @@ pub(super) fn narrower(k: f64) -> f64 {
 }
 
 impl Way {
-    /// What the swing along `path` asks: a stair's tread or a slope.
+    /// What the swing along `path` asks: a stair's tread, up a face, or a slope.
     pub(super) fn of(path: &SwingPath) -> Self {
-        if path.tread.is_some() { super::treads::TREADS } else { SLOPE }
+        if path.tread.is_some() {
+            super::treads::TREADS
+        } else if path.slope > super::lift::SLOPED {
+            SLOPE
+        } else {
+            Self { climbs: STEPS, ..SLOPE }
+        }
     }
 
     /// The hip's height over the stance ankle at `a` that lets a front leg `full` long reach the footfall `to` (its

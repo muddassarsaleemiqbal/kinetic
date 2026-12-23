@@ -26,6 +26,11 @@ pub const STAIRS: u32 = 6;
 pub const RIVER_DEPTH: f64 = 0.6;
 /// The ford's current, m/s.
 pub const RIVER_SPEED: f64 = 0.5;
+/// The pool's depth, m, past where a person swims (`docs/decisions.md` §960), where its bank begins after the start, m, and the
+/// bank's rise.
+pub const POOL_DEPTH: f64 = 1.7;
+const POOL_BANK: f64 = 2.0;
+const POOL_RISE: f64 = 0.1;
 /// The trench's depth, m: within what a person climbs out of (`docs/decisions.md` §957), and its length before the wall
 /// they climb and behind them, m.
 pub const TRENCH_DEPTH: f64 = 1.0;
@@ -58,6 +63,8 @@ pub enum LaneKind {
     /// From the bottom of a trench [`TRENCH_DEPTH`] deep, its wall [`LEAD_IN`] ahead: up to it, out over the edge, and on over
     /// the level ground above (PER-21 (a)).
     Trench,
+    /// From still water [`POOL_DEPTH`] deep, swimming, up a bank of 1 in 10 and out of it on foot.
+    Pool,
 }
 
 impl LaneKind {
@@ -67,6 +74,7 @@ impl LaneKind {
     pub fn speed(self) -> f64 {
         match self {
             Self::Stairs => 0.6,
+            Self::Pool => 0.6,
             Self::River | Self::Ford => 0.3,
             _ => 1.0,
         }
@@ -112,6 +120,7 @@ impl Lane {
             }
             LaneKind::River => -RIVER_DEPTH * det::clamp(along / BANK, 0.0, 1.0),
             LaneKind::Trench if along < 0.0 => -TRENCH_DEPTH,
+            LaneKind::Pool => det::clamp(POOL_RISE * (x - self.start - POOL_BANK) - POOL_DEPTH, -POOL_DEPTH, 0.0),
             _ => 0.0,
         };
         self.floor + over
@@ -124,20 +133,27 @@ impl Lane {
         (self.kind == LaneKind::Trench).then_some(Edge { at, over: DVec3::X, bears: None })
     }
 
-    /// The river the lane goes through, if it does: level with its bank, or over the ford.
+    /// The river or the pool the lane goes through, if it does: level with its bank, or over the ford.
     #[must_use]
     pub fn water(&self) -> Option<kn_couple_person::water::Water> {
-        let level = match self.kind {
-            LaneKind::River => self.floor,
-            LaneKind::Ford => self.floor + RIVER_DEPTH,
+        let (level, speed) = match self.kind {
+            LaneKind::River => (self.floor, RIVER_SPEED),
+            LaneKind::Ford => (self.floor + RIVER_DEPTH, RIVER_SPEED),
+            LaneKind::Pool => (self.floor, 0.0),
             _ => return None,
         };
         Some(kn_couple_person::water::Water {
             level,
             density: kn_person::balance::water::FRESH_WATER,
-            current: DVec3::new(-RIVER_SPEED, 0.0, 0.0),
+            current: DVec3::new(-speed, 0.0, 0.0),
             jacket: 0.0,
         })
+    }
+
+    /// How far a lap goes, m: [`RUN`], and out of a pool past its bank.
+    #[must_use]
+    pub fn run(&self) -> f64 {
+        if self.kind == LaneKind::Pool { POOL_BANK + POOL_DEPTH / POOL_RISE + 3.0 } else { RUN }
     }
 
     /// The water of [`Self::water`] as a box, for a picture: its middle and its size, world, m; from the bank's edge to the
@@ -145,10 +161,20 @@ impl Lane {
     #[must_use]
     pub fn water_box(&self) -> Option<(DVec3, DVec3)> {
         let level = self.water()?.level;
-        let end = self.start + RUN + 4.0;
-        let from = if self.kind == LaneKind::River { self.start + LEAD_IN } else { self.start - 2.0 };
-        let middle = DVec3::new(0.5 * (from + end), level - 0.5 * RIVER_DEPTH, self.z);
-        Some((middle, DVec3::new(end - from, RIVER_DEPTH, 2.0 * HALF_WIDTH + 0.4)))
+        let far = self.start + self.run() + 4.0;
+        let (from, to, deep) = match self.kind {
+            LaneKind::River => (self.start + LEAD_IN, far, RIVER_DEPTH),
+            LaneKind::Pool => (self.start - 2.0, self.start + POOL_BANK + POOL_DEPTH / POOL_RISE, POOL_DEPTH),
+            _ => (self.start - 2.0, far, RIVER_DEPTH),
+        };
+        let middle = DVec3::new(0.5 * (from + to), level - 0.5 * deep, self.z);
+        Some((middle, DVec3::new(to - from, deep, 2.0 * self.half_width() + 0.4)))
+    }
+
+    /// Its half width across, m: [`HALF_WIDTH`], and a pool twice that and more, for a swimmer keeps no line to the centimetre.
+    #[must_use]
+    pub fn half_width(&self) -> f64 {
+        if self.kind == LaneKind::Pool { 2.5 * HALF_WIDTH } else { HALF_WIDTH }
     }
 
     /// The ground's normal at the start, world.
@@ -170,9 +196,9 @@ impl Lane {
     ///
     /// A box the world refuses.
     pub fn build(&self, world: &mut World) -> Result<(), kn_physics::BodyError> {
-        let length = RUN + 6.0;
-        if self.kind == LaneKind::River {
-            return self.build_river(world, length);
+        let length = self.run() + 6.0;
+        if matches!(self.kind, LaneKind::River | LaneKind::Pool) {
+            return self.build_bed(world, length);
         }
         if self.kind == LaneKind::Trench {
             return self.build_trench(world, length);
@@ -215,14 +241,18 @@ impl Lane {
         Ok(())
     }
 
-    /// The river lane's strip, `length` long: level to [`LEAD_IN`], down the bank, and the bed.
-    fn build_river(&self, world: &mut World, length: f64) -> Result<(), kn_physics::BodyError> {
-        let bank = self.start + LEAD_IN;
-        for (from, to) in [(self.start - 2.0, bank), (bank, bank + BANK), (bank + BANK, self.start - 2.0 + length)] {
+    /// The river's or the pool's strip, `length` long: level to where the bank begins, the bank, and level on.
+    fn build_bed(&self, world: &mut World, length: f64) -> Result<(), kn_physics::BodyError> {
+        let (bank, over) = if self.kind == LaneKind::Pool {
+            (self.start + POOL_BANK, POOL_DEPTH / POOL_RISE)
+        } else {
+            (self.start + LEAD_IN, BANK)
+        };
+        for (from, to) in [(self.start - 2.0, bank), (bank, bank + over), (bank + over, self.start - 2.0 + length)] {
             let [a, b] = [from, to].map(|x| DVec3::new(x, self.height_at(x), self.z));
             let along = b - a;
             let normal = DVec3::new(-along.y, along.x, 0.0).normalize_or(DVec3::Y);
-            let shape = Shape::cuboid(DVec3::new(along.length(), 1.0, 2.0 * HALF_WIDTH + 0.4));
+            let shape = Shape::cuboid(DVec3::new(along.length(), 1.0, 2.0 * self.half_width() + 0.4));
             let position = (a + b) * 0.5 - normal * 0.5;
             let rotation = DQuat::from_rotation_arc(DVec3::Y, normal);
             world.add_body(&BodyDesc::fixed(shape, FLOOR, Pose { position, rotation }))?;
@@ -241,7 +271,7 @@ impl Ground for Lane {
 mod tests {
     use kn_physics::{Settings, World};
 
-    use super::{Lane, LaneKind, RISE, RUN, STAIRS};
+    use super::{Lane, LaneKind, RISE, STAIRS};
     use crate::person::Walker;
 
     /// The stairs rise a riser a tread from their foot and stop at the top; a ramp's height is its grade's.
@@ -267,6 +297,7 @@ mod tests {
             LaneKind::Ramp(10.0),
             LaneKind::River,
             LaneKind::Trench,
+            LaneKind::Pool,
         ] {
             let lane = Lane { kind, start: 0.0, z: 0.0, floor: 0.0 };
             let mut world = World::new(Settings::default());
@@ -274,8 +305,8 @@ mod tests {
             let mut w = Walker::new(&mut world, lane, 2, 0).expect("walker");
             let standing = w.person.pelvis(&world).expect("pelvis").y - lane.height_at(0.0);
             let (mut far, mut over) = (0.0_f64, 0.0);
-            let climb = if kind == LaneKind::Trench { 20.0 } else { 0.0 };
-            for _ in 0..crate::person::walker::steps(RUN / kind.speed() + 16.0 + climb) {
+            let climb = if matches!(kind, LaneKind::Trench | LaneKind::Pool) { 25.0 } else { 0.0 };
+            for _ in 0..crate::person::walker::steps(lane.run() / kind.speed() + 16.0 + climb) {
                 w.control(&mut world);
                 world.step();
                 let p = w.person.pelvis(&world).expect("pelvis");
@@ -288,7 +319,7 @@ mod tests {
                 }
             }
             eprintln!("{kind:?}: {} laps, {} falls, {far:.1} m, the pelvis at {over:.2} there", w.laps, w.falls);
-            assert!(w.laps == 1 && w.falls == 0 && far > RUN && over > 0.8, "{kind:?}");
+            assert!(w.laps == 1 && w.falls == 0 && far > lane.run() && over > 0.8, "{kind:?}");
         }
     }
 }

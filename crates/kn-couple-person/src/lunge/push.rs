@@ -1,7 +1,7 @@
 //! What the ground is asked for, and where it is asked.
 
 use kn_math::{DQuat, DVec3, det, rotation_vector};
-use kn_person_balance::lipm::{Contact, G, Push, Stance, share};
+use kn_person_balance::lipm::{Contact, Push, Stance, share};
 use kn_person_body::Segment;
 use kn_physics::World;
 
@@ -75,7 +75,7 @@ impl Person {
         let [w, ratio] = k.body;
         let toward = reference + (lunge.at - c) * w * w + (lunge.going - v) * 2.0 * w * ratio;
         let mass = stance.mass.value() + self.carried_mass();
-        let force = (toward.clamp_length_max(HARDEST) + DVec3::Y * G) * mass;
+        let force = (toward.clamp_length_max(HARDEST) + DVec3::Y * self.gravity(world)) * mass;
         let level = lunge.foot.y - self.sole_plan().ankle.value();
         let mut places: Vec<(From, Contact)> = Vec::with_capacity(10);
         if !matches!(lunge.phase, Phase::Reach(_)) {

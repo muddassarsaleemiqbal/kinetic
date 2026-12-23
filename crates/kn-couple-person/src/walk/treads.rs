@@ -56,6 +56,7 @@ const TURNS: [f64; 2] = [0.35, 0.85];
 const BALL: f64 = 0.75;
 /// What the treads ask of the standing leg (§801, [`super::down`]).
 pub(super) const TREADS: Way = Way {
+    climbs: super::lift::STEPS,
     over: 0.429,
     reaches: 0.994,
     sinks: 1.37,

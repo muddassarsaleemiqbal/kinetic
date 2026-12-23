@@ -60,6 +60,7 @@ pub mod statics;
 pub mod step;
 pub mod stop;
 mod support;
+mod swim;
 pub mod uneven;
 pub mod walk;
 pub mod water;

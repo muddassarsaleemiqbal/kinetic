@@ -2,7 +2,7 @@
 
 use kn_geom::Shape;
 use kn_math::{DQuat, DVec3, det};
-use kn_person_body::SegmentBody;
+use kn_person_body::{Joint, SegmentBody};
 
 use super::wade::DRAG_COEFFICIENT;
 
@@ -20,6 +20,11 @@ pub struct Piece {
     pub radius: f64,
     /// The segment's volume, m³.
     pub volume: f64,
+    /// A box's two sides square to its axis: the way each faces (unit vector, world) and its breadth, m; none for a round
+    /// segment.
+    pub faces: Option<[(DVec3, f64); 2]>,
+    /// The share of its two ends open to the water, `a` then `b`: 1 but where its neighbour stands before it.
+    pub open: [f64; 2],
 }
 
 impl Piece {
@@ -38,7 +43,13 @@ impl Piece {
         };
         let axis = rotation * DVec3::X * half;
         let volume = if density > 0.0 { body.mass.value() / density } else { 0.0 };
-        Self { a: position - axis, b: position + axis, radius, volume }
+        let faces = match body.shape {
+            Shape::Box { half_extents: h } | Shape::RoundBox { half_extents: h, .. } => {
+                Some([(rotation * DVec3::Y, 2.0 * h.z), (rotation * DVec3::Z, 2.0 * h.y)])
+            }
+            _ => None,
+        };
+        Self { a: position - axis, b: position + axis, radius, volume, faces, open: [1.0; 2] }
     }
 
     /// The segment standing, as laid out.
@@ -93,16 +104,78 @@ impl Piece {
     }
 
     /// The water's drag on the part below `level` for the water passing it at `flow`, of density `density`: the flow
-    /// square to the axis pushes on the wet length's side, the flow along it on the end ([`END_DRAG`]), each by its
-    /// own square (the cross-flow principle, Hoerner 1965, §637).
+    /// square to the axis pushes on the wet length's side, the flow along it on the end ([`END_DRAG`]) as far as it is open,
+    /// each by its own square (the cross-flow principle, Hoerner 1965, §637). Each flat side of a box takes the part of the
+    /// flow that meets it (§960).
     #[must_use]
     pub fn drag(&self, level: f64, flow: DVec3, density: f64) -> DVec3 {
         let axis = (self.b - self.a).normalize_or(DVec3::Y);
         let along = axis * flow.dot(axis);
         let square = flow - along;
-        let side = DRAG_COEFFICIENT * 2.0 * self.radius * (self.b - self.a).length();
-        let end = END_DRAG * core::f64::consts::PI * self.radius * self.radius;
-        (square * (side * square.length()) + along * (end * along.length())) * (0.5 * density * self.submerged(level))
+        let length = (self.b - self.a).length();
+        let push = match self.faces {
+            None => square * (DRAG_COEFFICIENT * 2.0 * self.radius * length * square.length()),
+            // A flat side takes the part of the flow that meets it.
+            Some(faces) => faces.into_iter().fold(DVec3::ZERO, |sum, (out, broad)| {
+                let into = square.dot(out);
+                sum + out * (DRAG_COEFFICIENT * broad * length * into * square.length())
+            }),
+        };
+        let end = END_DRAG * self.end_area() * 0.5 * (self.open[0] + self.open[1]);
+        (push + along * (end * along.length())) * (0.5 * density * self.submerged(level))
+    }
+
+    /// A round piece from `a` to `b`, open at both ends.
+    #[must_use]
+    pub const fn round(a: DVec3, b: DVec3, radius: f64, volume: f64) -> Self {
+        Self { a, b, radius, volume, faces: None, open: [1.0; 2] }
+    }
+
+    /// Covers each segment's ends by the segments joined to them ([`Self::cover`]), `pieces` by [`kn_person_body::Segment::index`].
+    pub fn join(pieces: &mut [Option<Self>; 15]) {
+        for joint in Joint::ALL {
+            let (i, j) = (joint.parent().index(), joint.child().index());
+            if let (Some(Some(mut parent)), Some(Some(mut child))) = (pieces.get(i).copied(), pieces.get(j).copied()) {
+                parent.cover(&mut child);
+                for (k, piece) in [(i, parent), (j, child)] {
+                    if let Some(slot) = pieces.get_mut(k) {
+                        *slot = Some(piece);
+                    }
+                }
+            }
+        }
+    }
+
+    /// The area of its section, m².
+    #[must_use]
+    pub fn end_area(&self) -> f64 {
+        core::f64::consts::PI * self.radius * self.radius
+    }
+
+    /// Covers the end of `self` and the end of `other` that stand nearest each other: as far as the two lie in one line the
+    /// water runs on along them, and only what one is broader than the other is open to it.
+    pub fn cover(&mut self, other: &mut Self) {
+        let ends = |p: &Self| [p.a, p.b];
+        let mut best = (f64::INFINITY, 0, 0);
+        for (i, p) in ends(self).into_iter().enumerate() {
+            for (j, q) in ends(other).into_iter().enumerate() {
+                let d = (p - q).length_squared();
+                if d < best.0 {
+                    best = (d, i, j);
+                }
+            }
+        }
+        // Out of the one's end, and from there along the other: none where they lie side by side.
+        let [u, v] = [&*self, &*other].map(|p| (p.b - p.a).normalize_or(DVec3::Y));
+        let line = det::max(u.dot(v) * if best.1 == best.2 { -1.0 } else { 1.0 }, 0.0);
+        let shared = det::min(self.end_area(), other.end_area()) * line * line;
+        let (mine, theirs) = (self.end_area(), other.end_area());
+        if let Some(o) = self.open.get_mut(best.1) {
+            *o = det::max(*o - shared / mine, 0.0);
+        }
+        if let Some(o) = other.open.get_mut(best.2) {
+            *o = det::max(*o - shared / theirs, 0.0);
+        }
     }
 
     /// The cylinder's area seen across a horizontal flow, below `level`: its width times its submerged height

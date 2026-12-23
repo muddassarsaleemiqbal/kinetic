@@ -3,8 +3,8 @@
 //! Each segment is `kn-person-balance`'s [`Piece`]: a cylinder along its own axis, of the segment's mass over the
 //! body's density, cut by a level water plane. Every step each piece gets:
 //! - **buoyancy** `ρ V s g` upward, `s` its submerged share, at the middle of its wet length;
-//! - **drag** by the water's velocity past it, square to its axis and along it ([`Piece::drag`]), at the same point; its
-//!   vertical part settles a body that floats at its level instead of bobbing forever.
+//! - **drag** by the water's velocity past it, square to its axis and along it ([`Piece::drag`]), at the same point: a hand's
+//!   or a foot's flat side takes more than its edge, and an end that the next segment covers takes none; its vertical part settles a body that floats at its level instead of bobbing forever.
 //!
 //! A life jacket's lift acts on the front of the upper chest: [`JACKET_HIGH`] of the torso's length above its centre
 //! and the torso's radius ahead of its axis. Its lift ramps from none to full as that point goes [`JACKET_DEPTH`]
@@ -48,11 +48,16 @@ impl Person {
         let mut out = Wetted::default();
         let rho = water.density;
         self.wading = Some((*water, world.steps()));
-        for (s, &body) in self.layout.segments.iter().zip(&self.bodies) {
-            let (Some(pose), Some((v, w))) = (world.pose(body), world.velocity(body)) else {
+        self.lifted = [0.0; 15];
+        let mut pieces = self.layout.segments.map(|s| {
+            let pose = self.body(s.segment).and_then(|b| world.pose(b));
+            pose.map(|p| Piece::of(&s, p.position, p.rotation, BODY_DENSITY))
+        });
+        Piece::join(&mut pieces);
+        for ((s, &body), piece) in self.layout.segments.iter().zip(&self.bodies).zip(pieces) {
+            let (Some(pose), Some((v, w)), Some(piece)) = (world.pose(body), world.velocity(body), piece) else {
                 continue;
             };
-            let piece = Piece::of(s, pose.position, pose.rotation, BODY_DENSITY);
             let share = piece.submerged(water.level);
             if share <= 0.0 {
                 continue;
@@ -65,6 +70,9 @@ impl Person {
             let across = DVec3::new(drag.x, 0.0, drag.z);
             let push = drag + DVec3::Y * lift;
             world.apply_force(body, push, at);
+            if let Some(slot) = self.lifted.get_mut(s.segment.index()) {
+                *slot = lift;
+            }
             out.buoyancy += lift;
             out.drag += across;
             if s.segment == Segment::Torso && water.jacket > 0.0 {
@@ -76,7 +84,23 @@ impl Person {
         }
         out
     }
+
+    /// What the water lifts each segment with, N, while [`Person::wet`] is called each step; nothing on dry land.
+    pub(crate) fn lifted(&self, world: &World) -> [f64; 15] {
+        if self.wading.is_some_and(|(_, step)| world.steps() <= step + 1) { self.lifted } else { [0.0; 15] }
+    }
+
+    /// The gravity the feet feel, m/s²: what the water leaves of the body's weight over its mass (§960). The laws that
+    /// balance over the feet hold with it, for the pendulum falls that much slower and presses that much less.
+    pub(crate) fn gravity(&self, world: &World) -> f64 {
+        let mass = self.layout.build.mass().value() + self.carried_mass();
+        let lift: f64 = self.lifted(world).iter().sum();
+        if mass > 0.0 { det::max(G - lift / mass, LEAST_GRAVITY * G) } else { G }
+    }
 }
+
+/// The least gravity counted on by one the water all but carries, over the whole (estimate, §960).
+const LEAST_GRAVITY: f64 = 0.1;
 
 /// How far above the torso's centre the jacket's lift acts, over the torso's length: the upper chest (estimate,
 /// `docs/decisions.md` §364).

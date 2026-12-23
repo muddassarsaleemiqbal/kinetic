@@ -10,7 +10,7 @@
 //! with the soles' reach measured across the ground.
 
 use kn_math::{DQuat, DVec3, det};
-use kn_person_balance::lipm::{G, Stance};
+use kn_person_balance::lipm::Stance;
 use kn_person_body::{Joint, Segment};
 use kn_physics::World;
 
@@ -78,7 +78,7 @@ impl Person {
                 // toward the stance foot before the swing foot lifts.
                 // A walk setting off takes long enough about it to need the law across the heading instead: the
                 // shift leaves what the body is off its middle to grow until the first footfall (§539).
-                let weight = Stance::of(&self.layout).mass.value() * G;
+                let weight = Stance::of(&self.layout).mass.value() * self.gravity(world);
                 let feet = if self.walk.is_some() { &mut [] } else { posture.feet.as_mut_slice() };
                 for (i, f) in feet.iter_mut().enumerate() {
                     if let Some(f) = f {
@@ -115,7 +115,7 @@ impl Person {
         let (Some(ankles), (com, vel)) = (self.ankles(world), self.centre_above_ankles(world)) else {
             return (Posture::default(), 0.0, 0.0, 0.0);
         };
-        let omega = kn_person_balance::lipm::omega(G, com.y - ankles.y);
+        let omega = kn_person_balance::lipm::omega(self.gravity(world), com.y - ankles.y);
         let rel = vel - self.support.velocity;
         let xi = (com.x - ankles.x + rel.x / omega) * heading.x + (com.z - ankles.z + rel.z / omega) * heading.z;
         let (heel, toe) = self.reach_along(world, heading);
@@ -129,7 +129,7 @@ impl Person {
         let target = stance.lead.value() + shift + self.lean;
         let p = det::clamp(xi - shift - rate / omega + GAIN * (xi - target), heel, toe);
         let (shares, offsets) = self.across_feet(world, heading, (ankles, com, rel, omega));
-        let weight = (stance.mass.value() + self.carried_mass()) * G;
+        let weight = (stance.mass.value() + self.carried_mass()) * self.gravity(world);
         let ankle = [self.ankle(world, Joint::AnkleLeft), self.ankle(world, Joint::AnkleRight)];
         let across = DVec3::Y.cross(heading);
         // Each foot's centre of pressure: `p` along the heading from the ankles' midpoint, and across, under its own
@@ -293,7 +293,7 @@ impl Person {
     pub fn sole_support(&self, world: &World, foot: Segment, stance: &Stance, share: f64) -> Option<[f64; 3]> {
         let pose = world.pose(self.body(foot)?)?;
         let along = det::max((pose.rotation * DVec3::Y).y, 0.0);
-        let load = share * stance.mass.value() * kn_person_balance::lipm::G * along;
+        let load = share * stance.mass.value() * self.gravity(world) * along;
         let reach = stance.foot;
         Some([load * reach.behind.value(), load * reach.ahead.value(), load * 0.5 * 0.8 * stance.sole_width.value()])
     }
