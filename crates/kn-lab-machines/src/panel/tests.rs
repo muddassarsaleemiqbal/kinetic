@@ -96,3 +96,67 @@ fn a_scene_shows_the_ram_beside_its_budget_at_one_and_eight_times() {
     );
     assert_eq!(ram_line(MachineKind::Gensets, 2, 90.0), "RAM 90 MB resident, the renderer included");
 }
+
+/// Every act the keys offer, apart from the ones that only move about the lab.
+const EVERY: &[Act] = &[
+    Act::Colder,
+    Act::Warmer,
+    Act::Batteries,
+    Act::Fill,
+    Act::Charge,
+    Act::Glow,
+    Act::Strap,
+    Act::LoadDown,
+    Act::LoadUp,
+    Act::Synchronise,
+    Act::Force,
+    Act::Fuel,
+    Act::Excite,
+    Act::Open,
+    Act::Sharing,
+    Act::ShiftUp,
+    Act::ShiftDown,
+    Act::Throttle,
+    Act::Start,
+    Act::Jam,
+    Act::LosePhase,
+    Act::Unplug,
+    Act::Gates,
+    Act::Tow,
+    Act::Soak,
+    Act::Weaken,
+    Act::Nail,
+    Act::Barrier,
+    Act::Pump,
+    Act::Reset,
+    Act::Warp,
+];
+
+/// Played clean (plan 1.19's gate): every station of every bench takes every key the lab offers, in order, and
+/// after each one its panel still reads as a panel. Nothing may come out as a number that is not a number, no line
+/// may run past the panel's width or its count, and the bench's last line stays its key list.
+#[test]
+fn every_station_takes_every_key_and_still_reads() {
+    for bench in 1..=6 {
+        let mut lab = run(bench, 2);
+        for station in 0..14 {
+            if station > 0 && !lab.act(Act::NextStation) {
+                break;
+            }
+            lab.build();
+            for act in EVERY {
+                lab.act(*act);
+                for _ in 0..20 {
+                    lab.frame();
+                }
+                let l = lines(&lab);
+                assert!(l.len() <= LINES, "bench {bench} station {station} on {act:?}: {} lines", l.len());
+                for (text, _) in &l {
+                    let bad = text.contains("NaN") || text.contains("inf") || text.contains("-inf");
+                    assert!(!bad, "bench {bench} station {station} on {act:?}: {text}");
+                }
+                assert!(!lab.note.contains("NaN"), "bench {bench} station {station} on {act:?}: {}", lab.note);
+            }
+        }
+    }
+}

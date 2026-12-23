@@ -201,28 +201,6 @@ pub(super) fn backhoe_lines(b: &Backhoe) -> Vec<(String, Tone)> {
             format!("lift {word}: {}, {under:.0} bar{}", mm(lift), if shut { ", ITS BURST VALVE SHUT" } else { "" }),
             if shut { Tone::Bad } else { Tone::Plain },
         ),
-        (
-            {
-                let (left, share, rail) = r.fuel;
-                let (clogged, pump, cold) = r.fuel_faults;
-                let mut why = Vec::new();
-                if clogged > 0.0 {
-                    why.push(format!("filter {:.0} % clogged", 100.0 * clogged));
-                }
-                if !pump {
-                    why.push("LIFT PUMP DEAD".to_owned());
-                }
-                if cold {
-                    why.push("a cold morning".to_owned());
-                }
-                if left < 1.0 {
-                    why.push("TANK DRY".to_owned());
-                }
-                let note = if why.is_empty() { String::new() } else { format!("; {}", why.join(", ")) };
-                format!("fuel: {left:.0} L, {:.0} % of what it asks for, rail {rail:.0} bar{note}", 100.0 * share)
-            },
-            if r.fuel.1 < 0.5 { Tone::Bad } else { Tone::Plain },
-        ),
         fuel_line(&r),
         water_line(&r),
         oil_line(&r),

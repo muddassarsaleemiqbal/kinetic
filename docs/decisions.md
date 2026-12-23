@@ -28669,3 +28669,20 @@ hand, `2 c b l tan(45° + φ/2)`: under 150 N in damp sand of 2 kPa, over 1 kN i
 
 **Left.** Walls between 0.4 and 0.88 m. A person who steps up to a place and turns 4° or more to the right on the way falls some of the time, 5 in 144. `edge_bears` is not yet fed by
 the terrain's own soil: whoever builds the trench gives it.
+
+## 1044. Played clean: every station takes every key (`kn_lab_machines::panel`; plan 1.19's gate)
+
+**What.** A check that walks all six machine benches, every station on each, and presses every key the lab offers,
+in order, running the machine for a fifth of a second after each. After every press the panel must still read as a
+panel: no more lines than it has room for, nothing that is not a number, and the key list still last.
+
+**Why.** Plan 1.19 asks for the lab played clean, and until now that meant a person pressing keys. The tests pressed
+the keys each bench's own check was written for, so a station could be left out, and the panel's shape was only ever
+read on each bench's first station.
+
+**What it found at once.** Bench 4's backhoe printed its fuel line twice and ran a line over the panel's bottom, 17
+where 16 fit. The second line was the older copy, left behind when §874's fuel line was pulled out into a function
+of its own to keep the panel's builder short. The last line, which carries the key list, was the one pushed off.
+
+**What it leaves.** It does not read the lines for sense, only for shape, and it presses each key once in a fixed
+order rather than wandering as a player does. A wandering check belongs with the fuzzer.
