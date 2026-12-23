@@ -27501,7 +27501,7 @@ Rivers and lakes never froze. `kn_weather_surface::LakeIce` is one lake's water,
 - **It breaks at fresh ice's bending strength**, 1.76 MPa (Timco and O'Brien 1994), and cracks from half of it. Gold's (1971) rule for driving on ice, `P = 3.5 h²` in kilograms and centimetres, comes out at 0.28 to 0.47 of the strength between 0.1 and 0.8 m of ice: a rule for safe loads, with that margin.
 - **Beside a hole** it bends twice as much, a plate's free edge.
 - **A moving load** raises a wave in the water under the ice. At that wave's own speed the sheet bends 2.5 times as far, and that is why roads on ice have a speed limit. The speed is `2 (D g³ / 27 ρ)^⅛` and at most `√(g H)`: 39 km/h on 0.3 m of ice over deep water, 14 over 1.5 m. The shape of the peak is a damped oscillator's, an estimate.
-- **Left:** a load that stands for hours makes the ice creep; an edge by the shore, cracked by the water's rise and fall.
+- **A load left standing** makes it creep: §1088 has that. **Left:** an edge by the shore, cracked by the water's rise and fall.
 
 ## 933. Ice that breaks under a truck (`air-water-hydro.md` §2.1) (2026-12-22)
 
@@ -29315,6 +29315,25 @@ leans, and so turns; its axis stays put in space, so after a quarter turn the wr
 **Rejected.** The pump as a part of the oil networks (`kn_net::fluid`): the rack's valve is a closed sum of its own (§ on `Hydraulic`), and a network for one loop with one valve would cost a solve a step for the same answer.
 
 **Left.** The traction lab's trucks still have their steady flow; their engines are not in that bench.
+
+## 1088. Ice that creeps under a load left standing on it (`air-water-hydro.md` §2.1) (2026-12-23)
+
+`kn_weather_surface::creep` is why the ice-road guides say not to park. §932 bends the sheet as a plate under a load that comes and goes in seconds; a load that stays bends it on.
+
+- **It goes on bending** as `1 + a t^⅓`, `t` in hours: the empirical form ice-cover work has used since Kobeko's, which A. D. Kerr sets out (*The Bearing Capacity of Floating Ice Plates*, CRREL and ARPA, 1975) while saying its constants must come from experiment. The cube root is ice's own primary creep (Glen 1955). `a` is 0.826, fitted to the one published number Kerr gives from Panfilov's field work: a load that must stand six hours has to be under 0.4 of what the sheet bears at once. The sheet's sag goes as `1/√D`, so the same growth is a stiffness of `1/(1 + a t^⅓)²`: 7 GPa for a fast bend, 1.1 after six hours and 0.6 after a day, which is where work on ice under load for hours puts it.
+- **What it bears falls by the same factor**, so the share of its strength a standing load asks grows by `1 + a t^⅓` and Panfilov's six hours at 0.4 come out exactly. The sag is taken on the softened sheet and the strength asked on the fresh one, rather than letting the softened plate relax its own stress, because the published rule is about the load it bears.
+- **It floods** once it has sagged by its freeboard, `0.083 h`: the water is then level with its top and comes up through the cracks and any hole. That is the rule for taking a load off ice, drill a hole and go when the water reaches the top (Frederking and Gold 1976, in the Canadian guides since). **The pool then weighs on it**, taken as a paraboloid as deep as the sag is past the freeboard and as wide as the sag reaches it, which is an estimate; its weight is added as a load of its own, so flooding feeds itself.
+- **Driving on starts the hours again**, since the ice a load leaves springs most of the way back and the ice it comes on to has not been bent. Under 2 cm/s counts as standing.
+- **Checked:** 0.3 m of ice under Gold's own allowable driving load, 3.15 t, sags 9.3 mm against the 24.9 mm it stands out of the water, 18.9 mm after the two hours in one place that the guides allow, and floods after nine. Four times that load floods it at once and lays 0.67 t of water on it.
+- **An estimate:** that a sheet's flooding and its breaking grow alike with time. Panfilov's 0.4 is a breakthrough load.
+
+## 1089. A truck parked on the lab's frozen lake (`air-water.md` §8.2, bench 5) (2026-12-23)
+
+A fourth lane beside §934's three. Its truck crawls 24 m out on six nights' ice, 18 cm, and parks there; the bench runs the standing clock 600 times over, a second for ten minutes, so the wait can be watched.
+
+- **Crossing does not trouble it:** at 7 km/h the ice is bent to half what breaks it, and the water stays under it.
+- **Standing does.** After half an hour the ice has sagged to the water's level and the lake lies round its wheels; the share of its strength asked climbs past nine tenths; and after 2.7 hours it gives way and the truck goes down into the floes with its engine drowned. The two hours in one place that the guides allow lie just inside that.
+- **The panel** gives the hours it has stood and says when the water is over the ice round it.
 
 ## 1090. Worm gears, and a windlass that weighs an anchor (`docs/catalogue/drivetrain.md`, `gear_pair`; `docs/catalogue/lifting.md`, `winch_drum`; `docs/catalogue/marine.md`, `anchor`) (2026-12-23)
 

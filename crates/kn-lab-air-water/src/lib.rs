@@ -27,7 +27,7 @@
 //!   cooled by the sea (`Enter` its shaft's gland nipped dry, then backed off, a bag over its strainer, its seacock shut, opened again, its brass fitting broken off), and one coming alongside a quay
 //!   on fenders (`Enter` made fast as a ship goes by, the same on slack lines, coming in too fast), and one weighing her anchor by her windlass
 //!   (`Enter` in a gale, then with the anchor under a rock).
-//! - **Bench 5, the ford** (`5`): a 4×4 with its stock intake and one with a snorkel, driven into a river; and (`Tab`) three over a frozen
+//! - **Bench 5, the ford** (`5`): a 4×4 with its stock intake and one with a snorkel, driven into a river; and (`Tab`) four over a frozen
 //!   lake: over thick ice, slowly over thin, and through it at the speed of the wave they raise under it; and two bridges
 //!   in a flood, which digs the ground from under the one with the shallow footing.
 //! - **Bench 6, the monster scenes** (`6`, where the lab opens, on the aircraft): `Tab` the next (the boats, the ship,

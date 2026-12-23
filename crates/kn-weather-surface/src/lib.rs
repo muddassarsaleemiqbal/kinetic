@@ -10,9 +10,11 @@
 //! - [`bearing`]: what a sheet of ice on water bears.
 //! - [`lying`]: snow on a roof or a bonnet, and when it slides off.
 //! - [`comfort`]: the wind chill, and how soon it freezes bare skin.
+//! - [`creep`]: what a load left standing on ice does to it over hours.
 
 pub mod bearing;
 pub mod comfort;
+pub mod creep;
 pub mod drift;
 pub mod evaporation;
 pub mod film;
@@ -24,6 +26,7 @@ pub mod slab;
 pub mod snow;
 
 pub use bearing::{Load, Sheet};
+pub use creep::Standing;
 pub use evaporation::{Drying, penman};
 pub use film::{Film, Road};
 pub use lake::LakeIce;

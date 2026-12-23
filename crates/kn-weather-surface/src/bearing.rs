@@ -6,6 +6,8 @@
 //! - **It breaks** where that stress passes fresh ice's bending strength, 1.76 MPa (G. W. Timco and S. O'Brien, *Cold Regions Science and
 //!   Technology* 22, 1994, their fit with no brine), and cracks to be heard from half of that. L. W. Gold's rule for driving on ice, `P = A h²` with
 //!   `A` 3.5 kg/cm² (*Canadian Geotechnical Journal* 8, 1971), comes out at 0.4 of the strength.
+//! - **Under a load left standing** it creeps, bending on for hours; [`crate::creep`] has that, and gives the share of its stiffness it has
+//!   left as `soft` here.
 //! - **Beside a hole** it is a plate's edge and bends some twice as much (Westergaard's edge formula against his interior one).
 //! - **A moving load** drives a wave in the water under it. At the speed that the slowest wave of ice and water together goes,
 //!   `2 (D g³ / 27 ρ)^⅛` over deep water and no more than `√(g H)` over shallow, the sheet bends over twice as far as under
@@ -14,6 +16,8 @@
 
 use kn_math::det;
 use kn_units::{Meters, MetersPerSecond, Newtons, Pascals};
+
+use crate::creep::freeboard;
 
 /// Standard gravity, m/s², and fresh water's density, kg/m³.
 const G: f64 = 9.806_65;
@@ -32,6 +36,10 @@ const DAMPED: f64 = 0.2;
 const EULER: f64 = core::f64::consts::EULER_GAMMA;
 /// Past this many characteristic lengths a load is not felt.
 const FAR: f64 = 8.0;
+/// The least share of its stiffness a sheet is taken to keep, however long a load stands on it.
+const SOFTEST: f64 = 1e-3;
+/// How many steps the edge of a pool on it is sought in.
+const STEPS: u32 = 24;
 
 /// A load on a sheet.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -51,6 +59,9 @@ pub struct Sheet {
     pub thick: Meters,
     /// The water under it.
     pub deep: Meters,
+    /// The share of its short-term bending stiffness it has left: 1 under a load that comes and goes in seconds, less under one that has
+    /// stood on it (see [`crate::creep::softened`]).
+    pub soft: f64,
 }
 
 /// Kelvin's functions of the second kind of order nought, `(ker x, kei x)`, by their power series (Abramowitz and Stegun 1964,
@@ -83,7 +94,8 @@ impl Sheet {
     /// How stiff it is in bending, `E h³ / 12 (1 − ν²)`, N·m.
     fn stiff(&self) -> f64 {
         let h = det::max(self.thick.value(), 1e-4);
-        MODULUS * h * h * h / (12.0 * (1.0 - POISSON * POISSON))
+        let soft = det::clamp(self.soft, SOFTEST, 1.0);
+        soft * MODULUS * h * h * h / (12.0 * (1.0 - POISSON * POISSON))
     }
 
     /// Its characteristic length: how far round a load it carries it.
@@ -137,6 +149,36 @@ impl Sheet {
         let share = det::clamp(clear.value() / self.length().value(), 0.0, 1.0);
         EDGE + (1.0 - EDGE) * share
     }
+
+    /// Whether the water stands level with its top at `at`: it has sagged there as far as it stood out of the lake, so the lake comes up
+    /// through its cracks and any hole.
+    #[must_use]
+    pub fn floods(&self, at: [f64; 2], loads: &[Load]) -> bool {
+        self.sag(at, loads) >= freeboard(self.thick)
+    }
+
+    /// The weight of the pool lying over it round the `n`th of `loads`, once it has sagged that far: the pool is taken for a paraboloid as
+    /// deep as the sag is past the freeboard and as wide as the sag reaches it, which is an estimate.
+    #[must_use]
+    pub fn pool(&self, n: usize, loads: &[Load]) -> Newtons {
+        let Some(under) = loads.get(n) else { return Newtons::new(0.0) };
+        let out = freeboard(self.thick).value();
+        let deep = self.sag(under.at, loads).value() - out;
+        if deep <= 0.0 {
+            return Newtons::new(0.0);
+        }
+        let sunk = |r: f64| self.sag([under.at[0] + r, under.at[1]], loads).value() > out;
+        let (mut inside, mut outside) = (0.0, FAR * self.length().value());
+        for _ in 0..STEPS {
+            let half = 0.5 * (inside + outside);
+            if sunk(half) {
+                inside = half;
+            } else {
+                outside = half;
+            }
+        }
+        Newtons::new(0.5 * core::f64::consts::PI * inside * inside * deep * WATER * G)
+    }
 }
 
 /// How far `a` is from `b`.
@@ -162,7 +204,7 @@ mod tests {
     /// log₁₀(E h³ / k b⁴)`, which gives its load a quarter's more, to within that. Gold's rule leaves it under half its strength at any thickness.
     #[test]
     fn it_sags_and_bends_as_a_plate_on_water() {
-        let sheet = Sheet { thick: Meters::new(0.3), deep: Meters::new(5.0) };
+        let sheet = Sheet { thick: Meters::new(0.3), deep: Meters::new(5.0), soft: 1.0 };
         let load = |force: f64| Load { at: [0.0, 0.0], force: Newtons::new(force), foot: Meters::new(0.3) };
         let d = 7.0e9 * 0.027 / (12.0 * (1.0 - 0.33 * 0.33));
         let sinks = 9_806.65 / (8.0 * (9_806.65_f64 * d).sqrt());
@@ -186,7 +228,7 @@ mod tests {
     /// deep water, at 14 over 1.5 m of it.
     #[test]
     fn wheels_add_and_a_wave_runs_with_them() {
-        let sheet = Sheet { thick: Meters::new(0.3), deep: Meters::new(30.0) };
+        let sheet = Sheet { thick: Meters::new(0.3), deep: Meters::new(30.0), soft: 1.0 };
         let wheel = |x, z| Load { at: [x, z], force: Newtons::new(6_400.0), foot: Meters::new(0.1) };
         let four = [wheel(1.6, 0.85), wheel(1.6, -0.85), wheel(-1.6, 0.85), wheel(-1.6, -0.85)];
         let (alone, all) = (sheet.stress(0, &four[..1]), sheet.stress(0, &four));

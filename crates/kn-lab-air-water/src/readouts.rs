@@ -770,9 +770,15 @@ fn frozen(rig: &Frozen) -> (String, Vec<Line>) {
         } else {
             format!("bent to {:.0} % of what breaks it, cracked {} times", 100.0 * c.asked, c.cracks)
         };
-        judged(format!("{ice}: {goes}, {bears}"), c.floes == 0)
+        let stands = if c.stood > 0.05 {
+            let water = if c.flooded { ", the water over the ice round it" } else { "" };
+            format!(", parked {:.1} h{water}", c.stood)
+        } else {
+            String::new()
+        };
+        judged(format!("{ice}: {goes}, {bears}{stands}"), c.floes == 0)
     });
-    ("Bench 5, three 4x4s over a frozen lake 3 m deep".to_owned(), lines.collect())
+    ("Bench 5, four 4x4s over a frozen lake 3 m deep, the last parked on it".to_owned(), lines.collect())
 }
 
 /// Bench 5's lines.

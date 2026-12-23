@@ -7,6 +7,8 @@
 //!   floes, bodies the water carries, and what stood on them goes in.
 //! - **Beside a hole** the tiles are bodies too, fixed ones, so that a vehicle in the water has an edge to come up against; and the sheet bends
 //!   twice as much there, so the edge breaks away under wheels that try to climb on to it.
+//! - **Under a load left standing** it creeps, sagging on for hours until the water is level with its top and lies on it in a pool, which
+//!   weighs on it in its turn ([`kn_weather_surface::creep`]). Driving on starts its hours again.
 //! - **Cracks** open from half its strength, and are counted, one each time a load comes to that: what a driver hears.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -15,9 +17,10 @@ use kn_hydro::HydroMesh;
 use kn_math::{DVec3, det};
 use kn_physics::{AddedInertia, BodyDesc, BodyId, MassProperties, Material, Pose, Shape, World};
 use kn_units::{
-    KilogramMetersSquared, Kilograms, KilogramsPerCubicMeter, Meters, MetersPerSecond, PascalSeconds, Pascals,
+    KilogramMetersSquared, Kilograms, KilogramsPerCubicMeter, Meters, MetersPerSecond, PascalSeconds, Pascals, Seconds,
 };
 use kn_weather_surface::bearing::{CRACKS, Load, STRENGTH, Sheet};
+use kn_weather_surface::creep::Standing;
 
 use crate::hull::HullBody;
 
@@ -64,6 +67,10 @@ pub struct IceSheet {
     pub cracks: u32,
     /// The greatest share of its strength that was asked of it at the last step.
     pub asked: f64,
+    /// Whether the water lies over it round what stands on it, so that the load is to come off.
+    pub flooded: bool,
+    /// How long what stands on it has stood.
+    pub stood: Standing,
     side: f64,
     broken: BTreeSet<Tile>,
     edges: BTreeMap<Tile, BodyId>,
@@ -77,7 +84,7 @@ impl IceSheet {
     /// A whole sheet `thick` over water `deep`, its top a little out of water that stands at `level`.
     #[must_use]
     pub fn new((corner, size): ([f64; 2], [f64; 2]), level: f64, [thick, deep]: [Meters; 2]) -> Self {
-        let side = det::max(TILE * Sheet { thick, deep }.length().value(), 0.05);
+        let side = det::max(TILE * Sheet { thick, deep, soft: 1.0 }.length().value(), 0.05);
         Self {
             corner,
             size,
@@ -86,6 +93,8 @@ impl IceSheet {
             deep,
             cracks: 0,
             asked: 0.0,
+            flooded: false,
+            stood: Standing::new(),
             side,
             broken: BTreeSet::new(),
             edges: BTreeMap::new(),
@@ -95,10 +104,17 @@ impl IceSheet {
         }
     }
 
-    /// The plate it is.
+    /// The plate it is to a load that comes and goes in seconds, with none of the creep under what stands on it: what it bears is
+    /// measured against this, and the creep then asks more of its strength.
     #[must_use]
-    pub const fn sheet(&self) -> Sheet {
-        Sheet { thick: self.thick, deep: self.deep }
+    pub const fn fresh(&self) -> Sheet {
+        Sheet { thick: self.thick, deep: self.deep, soft: 1.0 }
+    }
+
+    /// The plate it is now, softened by whatever has stood on it: how far it sags.
+    #[must_use]
+    pub fn sheet(&self) -> Sheet {
+        Sheet { thick: self.thick, deep: self.deep, soft: self.stood.soft() }
     }
 
     /// The tile at `(x, z)`, if the sheet reaches there.
@@ -168,8 +184,8 @@ impl IceSheet {
         Meters::new(self.broken.iter().map(off).fold(f64::MAX, det::min))
     }
 
-    /// Before a step: the water carries the floes, and the sheet bears `loads`, each going at its speed. Where it broke, m, if it did.
-    pub fn step(&mut self, world: &mut World, loads: &[(Load, MetersPerSecond)]) -> Option<[f64; 2]> {
+    /// Before a step of `dt`: the water carries the floes, and the sheet bears `loads`, each going at its speed. Where it broke, m, if it did.
+    pub fn step(&mut self, world: &mut World, loads: &[(Load, MetersPerSecond)], dt: Seconds) -> Option<[f64; 2]> {
         let level = Meters::new(self.level);
         for floe in &mut self.floes {
             let _ = floe.load(world, KilogramsPerCubicMeter::new(WATER), &|_| level);
@@ -177,10 +193,13 @@ impl IceSheet {
         let on: Vec<(Load, MetersPerSecond)> =
             loads.iter().filter(|(l, _)| self.whole(l.at[0], l.at[1]) && l.force.value() > 0.0).copied().collect();
         self.loads = on.iter().map(|&(l, _)| l).collect();
-        let sheet = self.sheet();
+        let fastest = on.iter().map(|&(_, s)| s.value().abs()).fold(0.0, det::max);
+        self.stood.step(MetersPerSecond::new(fastest), dt);
+        self.pools();
+        let sheet = self.fresh();
         let asks = |(n, &(load, speed)): (usize, &(Load, MetersPerSecond))| {
             let bent = sheet.stress(n, &self.loads) * (sheet.driven(speed) * sheet.edge(self.clear(load.at)));
-            (bent / STRENGTH, load.at)
+            (bent * self.stood.grown() / STRENGTH, load.at)
         };
         let most = on.iter().enumerate().map(asks).max_by(|a, b| a.0.total_cmp(&b.0));
         let (asked, at) = most.unwrap_or((0.0, [0.0; 2]));
@@ -195,9 +214,24 @@ impl IceSheet {
         Some(at)
     }
 
+    /// The water that has come up over it lies in a pool round the heaviest of its loads and weighs on it there, once it has sagged by its
+    /// freeboard. One pool is taken for all of them, a vehicle's wheels sagging one dish between them.
+    fn pools(&mut self) {
+        let sheet = self.sheet();
+        let heaviest = |(n, load): (usize, &Load)| (load.force.value(), n);
+        let under = self.loads.iter().enumerate().map(heaviest).max_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, n)| n);
+        let pool = under.and_then(|n| {
+            let force = sheet.pool(n, &self.loads);
+            let at = self.loads.get(n)?.at;
+            (force.value() > 0.0).then_some(Load { at, force, foot: sheet.length() })
+        });
+        self.flooded = pool.is_some();
+        self.loads.extend(pool);
+    }
+
     /// It breaks round `at`.
     fn gives(&mut self, world: &mut World, at: [f64; 2]) {
-        let reach = det::max(HOLE * self.sheet().length().value(), self.side);
+        let reach = det::max(HOLE * self.fresh().length().value(), self.side);
         let near = |t: Tile, reach: f64| {
             let [x, z] = self.middle(t);
             det::hypot(x - at[0], z - at[1]) <= reach && self.whole(x, z)
@@ -273,6 +307,9 @@ mod tests {
 
     use super::*;
 
+    /// A step of the world.
+    const DT: Seconds = Seconds::new(1.0 / 60.0);
+
     fn load(x: f64, kilograms: f64) -> (Load, MetersPerSecond) {
         let force = Newtons::new(kilograms * 9.806_65);
         (Load { at: [x, 5.0], force, foot: Meters::new(0.15) }, MetersPerSecond::new(1.0))
@@ -285,21 +322,61 @@ mod tests {
         let mut world = World::new(Settings::default());
         let thick = Meters::new(0.15);
         let mut ice = IceSheet::new(([0.0, 0.0], [20.0, 10.0]), 0.0, [thick, Meters::new(4.0)]);
-        assert!(ice.step(&mut world, &[load(10.0, 600.0)]).is_none() && ice.cracks == 0, "{}", ice.asked);
+        assert!(ice.step(&mut world, &[load(10.0, 600.0)], DT).is_none() && ice.cracks == 0, "{}", ice.asked);
         assert!(ice.top(10.0, 5.0).unwrap() < ice.top(10.0, 9.0).unwrap());
-        assert!(ice.step(&mut world, &[load(10.0, 1_500.0)]).is_none() && ice.cracks == 1, "{}", ice.asked);
-        assert!(ice.step(&mut world, &[load(10.0, 3_000.0)]).is_some());
+        assert!(ice.step(&mut world, &[load(10.0, 1_500.0)], DT).is_none() && ice.cracks == 1, "{}", ice.asked);
+        assert!(ice.step(&mut world, &[load(10.0, 3_000.0)], DT).is_some());
         let floes: Vec<BodyId> = ice.floes().collect();
         println!("{} floes {:.2} m across, {:.2} asked", floes.len(), ice.side, ice.asked);
         assert!(ice.top(10.0, 5.0).is_none() && floes.len() > 6);
         for _ in 0..10 * 240 {
-            assert!(ice.step(&mut world, &[]).is_none());
+            assert!(ice.step(&mut world, &[], DT).is_none());
             world.step();
         }
         for floe in floes {
             let y = world.pose(floe).unwrap().position.y;
             assert!((y - 0.15 * (0.5 - 0.917)).abs() < 0.01, "{y}");
         }
-        assert!(ice.step(&mut world, &[load(10.0 + 2.6, 1_500.0)]).is_some(), "{}", ice.asked);
+        assert!(ice.step(&mut world, &[load(10.0 + 2.6, 1_500.0)], DT).is_some(), "{}", ice.asked);
+    }
+
+    /// The ice that bears a load driving over it lets it through when it stands there. 0.15 m of it takes Gold's own allowable load for that
+    /// thickness, 790 kg on one foot: parked, it sinks the ice to the water's level after an hour and a half, and the ice gives way under it
+    /// after four hours. The two hours in one place that the ice-road guides allow lie between the two.
+    #[test]
+    fn a_parked_load_goes_through_the_ice_that_bore_it_driving() {
+        let mut world = World::new(Settings::default());
+        let thick = Meters::new(0.15);
+        let mut ice = IceSheet::new(([0.0, 0.0], [20.0, 10.0]), 0.0, [thick, Meters::new(4.0)]);
+        let parked = |x: f64, kilograms: f64| {
+            let (load, _) = load(x, kilograms);
+            [(load, MetersPerSecond::new(0.0))]
+        };
+        assert!(ice.step(&mut world, &parked(10.0, 790.0), DT).is_none());
+        let (mut floods, mut gives) = (None, None);
+        let minute = Seconds::new(60.0);
+        for minutes in 1..=24 * 60 {
+            let broke = ice.step(&mut world, &parked(10.0, 790.0), minute);
+            let hours = f64::from(minutes) / 60.0;
+            if ice.flooded {
+                floods = floods.or(Some(hours));
+            }
+            if broke.is_some() {
+                gives = Some(hours);
+                break;
+            }
+            if minutes % 30 == 0 {
+                println!(
+                    "{hours:.1} h: {:.2} asked, flooded {}, sag {:.1} mm",
+                    ice.asked,
+                    ice.flooded,
+                    1e3 * (ice.thick.value() * (1.0 - ICE / WATER) - ice.top(10.0, 5.0).unwrap_or_default())
+                );
+            }
+        }
+        println!("flooded at {floods:?} h, gave way at {gives:?} h");
+        assert!(matches!(floods, Some(h) if (1.0..2.0).contains(&h)), "{floods:?}");
+        assert!(matches!(gives, Some(h) if (3.0..6.0).contains(&h)), "{gives:?}");
+        assert!(ice.floes().count() > 0);
     }
 }
