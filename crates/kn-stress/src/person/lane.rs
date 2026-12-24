@@ -1,11 +1,14 @@
 //! A walker's lane on the site: a strip of ground along +x, level, a ramp, a flight of stairs, or soft soil, built
 //! of fixed boxes in the world, with the ground's height the walk plans its footfalls over.
 
+use kn_couple_person::BOOT;
 use kn_couple_person::mantle::Edge;
 use kn_math::{DQuat, DVec3, det};
 use kn_person::motion::gait::Ground;
-use kn_physics::{BodyDesc, Material, Pose, Shape, World};
+use kn_physics::{BodyDesc, Film, Material, Pose, Shape, World};
 use kn_terrain_soil::{Bekker, SoilKind, wetted};
+
+use super::pusher::ICE;
 
 /// A lane's half width across, m.
 pub const HALF_WIDTH: f64 = 0.8;
@@ -39,6 +42,8 @@ const POOL_WALL: f64 = 3.0;
 pub const TRENCH_DEPTH: f64 = 1.0;
 /// How far behind the start the trench's other wall stands, m.
 const TRENCH_BACK: f64 = 1.0;
+/// Where the ice on an icy yard begins after the start and ends, m.
+const ICE_LIES: [f64; 2] = [4.0, 7.0];
 /// The floor's friction against a boot's 0.7: the pair's 0.7, dry concrete (§2.4).
 pub(super) const FLOOR: Material = Material { friction: 0.7, ..Material::CONCRETE };
 
@@ -65,6 +70,8 @@ pub enum LaneKind {
     River,
     /// The same river over the whole lane: a wader standing in it from the start (PER-07 (b)'s stance).
     Ford,
+    /// A level yard with 3 m of ice across it: walked up to, crossed a careful step at a time, and walked on from (§966).
+    Icy,
     /// From the bottom of a trench [`TRENCH_DEPTH`] deep, its wall [`LEAD_IN`] ahead: up to it, out over the edge, and on over
     /// the level ground above (PER-21 (a)).
     Trench,
@@ -154,6 +161,12 @@ impl Lane {
             _ => return None,
         };
         Some(Edge { at: DVec3::new(self.start + wall, self.floor, self.z), over: DVec3::X, bears: None })
+    }
+
+    /// The stretch of it that is ice, along x, m.
+    #[must_use]
+    pub fn ice(&self) -> Option<[f64; 2]> {
+        (self.kind == LaneKind::Icy).then(|| ICE_LIES.map(|x| self.start + x))
     }
 
     /// The river or the pool the lane goes through, if it does: level with its bank, or over the ford.
@@ -252,6 +265,14 @@ impl Lane {
             ];
             return self.build_walls(world, &sides, TRENCH_DEPTH);
         }
+        if let Some([from, to]) = self.ice() {
+            self.build_walls(world, &[(self.start - 2.0, from, 0.0), (to, self.start - 2.0 + length, 0.0)], 0.0)?;
+            let size = DVec3::new(to - from, 1.0, 2.0 * self.half_width() + 0.4);
+            let at = DVec3::new(0.5 * (from + to), self.floor - 0.5, self.z);
+            let ice = world.add_body(&BodyDesc::fixed(Shape::cuboid(size), ICE, Pose::at(at)))?;
+            world.set_film(ice, Film::ICED);
+            return Ok(());
+        }
         if self.kind == LaneKind::WalledPool {
             let wall = self.start + POOL_WALL;
             let deep = DECK_OVER + POOL_DEPTH;
@@ -319,6 +340,12 @@ impl Ground for Lane {
     fn height(&self, x: f64, _z: f64) -> f64 {
         self.height_at(x)
     }
+
+    fn grip(&self, x: f64, _z: f64) -> Option<f64> {
+        self.ice()
+            .filter(|[from, to]| (*from..*to).contains(&x))
+            .map(|_| kn_physics::friction((&BOOT, &Film::DRY), (&ICE, &Film::ICED)))
+    }
 }
 
 #[cfg(test)]
@@ -350,6 +377,7 @@ mod tests {
             LaneKind::Ramp(5.0),
             LaneKind::Ramp(10.0),
             LaneKind::River,
+            LaneKind::Icy,
             LaneKind::Trench,
             LaneKind::Pool,
             LaneKind::WalledPool,
@@ -361,8 +389,11 @@ mod tests {
             let mut w = Walker::new(&mut world, lane, 2, 0).expect("walker");
             let standing = w.person.pelvis(&world).expect("pelvis").y - lane.height_at(0.0);
             let (mut far, mut over) = (0.0_f64, 0.0);
-            let climb =
-                if matches!(kind, LaneKind::Trench | LaneKind::Pool | LaneKind::WalledPool) { 25.0 } else { 0.0 };
+            let climb = if matches!(kind, LaneKind::Icy | LaneKind::Trench | LaneKind::Pool | LaneKind::WalledPool) {
+                25.0
+            } else {
+                0.0
+            };
             for _ in 0..crate::person::walker::steps(lane.run() / kind.speed() + 16.0 + climb) {
                 w.control(&mut world);
                 world.step();

@@ -2,7 +2,7 @@
 //!
 //! One foot at a time: the body is carried over the foot that stays, the other lifts, turns by at most [`PIVOT`] and comes
 //! down where it is wanted, at most [`REACH`] from beside the first, and the body comes back between them: a lunge on
-//! level ground ([`crate::lunge`], [`Kind::Shift`]). The foot on the inside of the turn, or on the side of the place,
+//! level ground ([`crate::lunge`], [`crate::lunge::Kind::Shift`]). The foot on the inside of the turn, or on the side of the place,
 //! goes first and the other follows it, so the legs never cross. The standing law takes over only once both feet are
 //! there: its straight legs hold no wider or longer stance than the quiet one.
 
@@ -16,7 +16,7 @@ use kn_units::MetersPerSecond;
 use super::turn::{FACED, between};
 use crate::hold::Posture;
 use crate::leg::Leg;
-use crate::lunge::{Kind, Phase};
+use crate::lunge::Phase;
 use crate::rig::Person;
 use crate::step::{Gait, flat};
 
@@ -26,6 +26,10 @@ const PIVOT: f64 = 0.755;
 /// The same standing in water, rad, and the gravity left there from which it holds, over the whole (tried, §962).
 const PIVOT_WET: f64 = 0.23;
 const WET: f64 = 0.95;
+/// The same on ice, rad, and how fast the pelvis turns there, rad/s (tried, §966): a foot turned farther at a time takes the
+/// other's grip.
+const PIVOT_ON_ICE: f64 = 0.25;
+const TURN_RATE_ON_ICE: f64 = 0.7;
 /// How far there is to turn over which one in such water wades round to it in a curve, rad, how near it is enough, and how
 /// fast they go (tried, §962): stepping round on the spot, the foot they bear on has not the weight to stop the body over it.
 const BY_WADING: f64 = 0.35;
@@ -36,6 +40,8 @@ const REACH: f64 = 0.211;
 /// The farthest ahead of the other foot, m (tried, `docs/decisions.md` §959): a longer step pushes the body off sideways as it
 /// pushes it on, for the foot behind stands to a side.
 const AHEAD: f64 = 0.105;
+/// The same on ice, m, where they go on that way (searched, §966).
+const AHEAD_ON_ICE: f64 = 0.185;
 /// The farthest behind the other foot, m (searched, §582): the body does not lean back over its heels to follow.
 const BACK: f64 = 0.06;
 /// How fast the pelvis turns toward the middle of the feet, rad/s (searched, §582).
@@ -131,7 +137,7 @@ impl Person {
     /// Whether the person is stepping on the spot.
     #[must_use]
     pub fn is_turning(&self) -> bool {
-        matches!(self.gait, Gait::Lunging(l) if l.kind == Kind::Shift)
+        matches!(self.gait, Gait::Lunging(l) if l.kind.is_standing_step())
     }
 
     /// The way one asked to face `asked`, and to go at `speed`, turns to: someone who has got up in water faces as they rose
@@ -143,13 +149,18 @@ impl Person {
     }
 
     /// How one asked to go toward `asked` at `speed` does it: the speed they walk at, and the way they face and the place they stand at
-    /// where they step on the spot. In water they may wade round ([`Self::wades_round`]).
+    /// where they step on the spot, over ice too ([`super::careful`]). In water they may wade round ([`Self::wades_round`]).
     pub(super) fn gets_round(
-        &self,
+        &mut self,
         world: &World,
         asked: DVec3,
         speed: MetersPerSecond,
+        ground: &impl Ground,
     ) -> (MetersPerSecond, DVec3, Option<DVec3>) {
+        self.looks_ahead(world, asked, speed, ground);
+        if let Some(place) = self.treads_on(world, asked, speed) {
+            return (MetersPerSecond::new(0.0), asked, Some(place));
+        }
         match self.wades_round(world, asked, speed) {
             Some(Round::Wades) => (ROUND, asked, None),
             Some(Round::Squares(place)) => (speed, self.facing(), Some(place)),
@@ -203,7 +214,7 @@ impl Person {
                     self.step_on_the_spot(world, asked, &left, ground);
                 }
             }
-            Gait::Lunging(l) if l.phase == Phase::Beside && l.stood > BETWEEN => {
+            Gait::Lunging(l) if l.phase == Phase::Beside && (l.stood > BETWEEN || self.on_ice()) => {
                 if !left.nothing(enough) {
                     self.step_on_the_spot(world, asked, &left, ground);
                 } else if self.settled(world) {
@@ -262,7 +273,11 @@ impl Person {
     fn step_on_the_spot(&mut self, world: &World, asked: DVec3, left: &Left, ground: &impl Ground) {
         let ([l, r], [wl, wr]) = (left.feet, left.ways);
         let mid = 0.5 * (l + r);
-        let most = if self.gravity(world) < WET * G { PIVOT_WET } else { PIVOT };
+        let most = match () {
+            () if self.gravity(world) < WET * G => PIVOT_WET,
+            () if self.on_ice() => PIVOT_ON_ICE,
+            () => PIVOT,
+        };
         let onward = mid - det::clamp(mid, -most, most);
         let (side, to) = if (l - r).abs() > APART {
             if l.abs() > r.abs() { (0, r) } else { (1, l) }
@@ -332,7 +347,8 @@ impl Person {
         // Out from the other foot by its width at least, so the legs never cross.
         let past = past - across * det::min(past.dot(across), 0.0);
         let along = past.dot(course);
-        let past = past + course * (det::clamp(along, -BACK, AHEAD) - along);
+        let ahead = if self.on_ice() { AHEAD_ON_ICE } else { AHEAD };
+        let past = past + course * (det::clamp(along, -BACK, ahead) - along);
         let at = beside + past.clamp_length_max(REACH);
         let level = ground.height(at.x, at.z);
         let rise = level - ground.height(st.x, st.z);
@@ -342,7 +358,7 @@ impl Person {
     /// The pelvis turned by a step of the world toward the middle of the feet, `feet` what each has left to turn and
     /// `pelvis` what it has; the way it then faces.
     fn face_middle(&mut self, world: &World, feet: [f64; 2], pelvis: f64) -> DVec3 {
-        let most = TURN_RATE * world.settings().step.value();
+        let most = if self.on_ice() { TURN_RATE_ON_ICE } else { TURN_RATE } * world.settings().step.value();
         let [l, r] = feet;
         self.face(det::clamp(pelvis - 0.5 * (l + r), -most, most));
         self.facing()

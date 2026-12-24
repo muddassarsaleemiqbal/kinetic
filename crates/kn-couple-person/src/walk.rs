@@ -45,6 +45,7 @@ use crate::step::{Gait, flat};
 use crate::swim::Bottom;
 use down::Way;
 
+mod careful;
 mod double;
 mod down;
 mod hangs;
@@ -246,7 +247,7 @@ impl Person {
             return posture;
         }
         let toward = self.as_they_rose(world, toward, speed);
-        let (speed, faces, place) = self.gets_round(world, toward, speed);
+        let (speed, faces, place) = self.gets_round(world, toward, speed, ground);
         if (speed.value() <= 0.0 || self.is_turning())
             && let Some(heading) = self.stand_facing(world, faces, place, ground)
         {

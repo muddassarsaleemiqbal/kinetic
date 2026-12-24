@@ -49,6 +49,16 @@ pub enum Kind {
     CatchFar,
     /// A standing step: the front foot stays and the other goes to a place near by ([`crate::walk`]).
     Shift,
+    /// The same on ice, no harder on the ground than it holds (§966).
+    Careful,
+}
+
+impl Kind {
+    /// Whether it is a standing step.
+    #[must_use]
+    pub const fn is_standing_step(self) -> bool {
+        matches!(self, Self::Shift | Self::Careful)
+    }
 }
 
 /// Where a lunge stands.

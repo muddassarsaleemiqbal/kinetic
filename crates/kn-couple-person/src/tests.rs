@@ -12,6 +12,7 @@ mod deck;
 mod fall;
 mod hands;
 mod haul;
+mod ice;
 mod jump;
 mod lean;
 mod leap;

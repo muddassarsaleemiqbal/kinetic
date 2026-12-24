@@ -124,6 +124,7 @@ impl PersonBench {
                     LaneKind::Ramp(10.0),
                     LaneKind::Step(0.38),
                     LaneKind::Step(0.48),
+                    LaneKind::Icy,
                 ];
                 for (i, kind) in lanes.into_iter().enumerate() {
                     let lane = Lane { kind, start: 0.0, z: 3.0 * f64::from(u32::try_from(i).unwrap_or(0)), floor: 0.0 };
@@ -370,7 +371,7 @@ mod tests {
         let laps: Vec<_> = site.walkers().map(|w| (w.lane.kind, w.laps, w.falls)).collect();
         println!("{far:.2?} {laps:?}");
         assert!(
-            matches!(laps.get(5..), Some([(_, 1.., 0), (_, 0, 0)])) && far[1] < 1.0 && far[1] > 0.2,
+            matches!(laps.get(5..), Some([(_, 1.., 0), (_, 0, 0), ..])) && far[1] < 1.0 && far[1] > 0.2,
             "{far:?} {laps:?}"
         );
     }

@@ -17,6 +17,12 @@ use super::swing::HIGH_FACE;
 pub trait Ground {
     /// The height at `(x, z)`.
     fn height(&self, x: f64, z: f64) -> f64;
+
+    /// How the ground at `(x, z)` looks to hold a boot, as a friction coefficient; none where it looks like any dry ground, or
+    /// where nobody can tell.
+    fn grip(&self, _x: f64, _z: f64) -> Option<f64> {
+        None
+    }
 }
 
 impl<F: Fn(f64, f64) -> f64> Ground for F {

@@ -5,7 +5,7 @@ use kn_person_balance::lipm::Stance;
 use kn_person_motion::gait::SwingPath;
 use kn_physics::World;
 
-use super::{Kind, Lunge, Phase};
+use super::{Lunge, Phase};
 use crate::leg::Leg;
 use crate::rig::Person;
 use crate::step::flat;
@@ -65,7 +65,9 @@ impl Person {
                 })
             }
             // A standing step whose weight goes the wrong way is left for the standing law, and its own steps.
-            Phase::Both if lunge.kind == Kind::Shift && self.past_both_feet(world, &lunge, heading, (fa, ra)) => None,
+            Phase::Both if lunge.kind.is_standing_step() && self.past_both_feet(world, &lunge, heading, (fa, ra)) => {
+                None
+            }
             Phase::Both => {
                 if !self.carried_over(world, &lunge, heading, fa) && lunge.t <= LONGEST {
                     return Some(lunge);
@@ -97,7 +99,7 @@ impl Person {
                 let up = c.y > top - near && v.y.abs() < still && lunge.lean < upright;
                 let [ahead, aside] = self.off_centre(world, &lunge, heading, (fa, ra));
                 // A standing step ends as its walker says ([`crate::walk`]).
-                let stands = lunge.kind != Kind::Shift && up && ahead > -CENTRED && aside < CENTRED;
+                let stands = !lunge.kind.is_standing_step() && up && ahead > -CENTRED && aside < CENTRED;
                 (!stands && !self.past_both_feet(world, &lunge, heading, (fa, ra))).then_some(lunge)
             }
         }

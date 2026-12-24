@@ -8,7 +8,7 @@ use super::{Act, Lab, Overlay};
 fn the_lab_opens_on_bench_one_and_a_frame_is_four_steps() {
     let mut lab = Lab::new();
     assert_eq!(lab.bench, 1);
-    assert_eq!(lab.site.walkers().count(), 7);
+    assert_eq!(lab.site.walkers().count(), 8);
     lab.frame();
     lab.frame();
     assert_eq!(lab.site.steps(), 8);

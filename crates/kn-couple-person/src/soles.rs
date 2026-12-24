@@ -6,9 +6,12 @@
 //!   quarter of the water, so that a track of wet prints fades over a dozen steps, and a tenth of the oil (estimates).
 //!   Its grip is the pair's by [`kn_physics::friction`]'s measured shares, so a clean steel deck is slippery to someone
 //!   who has just waded, or who stepped in oil. Ice stays where it is.
+//! - **The grip.** A person feels through each boot how hard its floor holds it, [`Person::grip`], and asks no more of the
+//!   ground than that: on ice they go carefully ([`crate::walk`], `docs/decisions.md` §966).
 //! - **The push-out.** What has got into a body moves it off at [`PUSHED`] and no faster; the blow itself is the
 //!   velocities' own.
 
+use kn_math::det;
 use kn_person_body::Segment;
 use kn_physics::Film;
 use kn_physics::World;
@@ -20,6 +23,8 @@ use crate::rig::Person;
 pub const PUSHED: MetersPerSecond = MetersPerSecond::new(0.5);
 /// What a sole leaves at each footfall of its water and of its oil over the floor's own share.
 const LEAVES: (f64, f64) = (0.25, 0.10);
+/// The grip of a boot on a dry hard floor, the most one is counted on for.
+const DRY: f64 = 0.7;
 /// Under this share a sole counts as clean.
 const CLEAN: f64 = 0.02;
 
@@ -30,6 +35,12 @@ pub(crate) struct Soles {
     down: [bool; 2],
     /// Whether a foot is under water.
     wades: bool,
+    /// The friction each boot last stood on its floor by, left then right.
+    grips: [Option<f64>; 2],
+    /// The least grip the ground looks to have on the way of one who walks.
+    pub(crate) sees: Option<f64>,
+    /// Whether they go a careful step at a time, one foot ahead of the other, until the feet are side by side again.
+    pub(crate) careful: bool,
 }
 
 /// A sole with `sole` on it after a footfall on a floor with `floor` on it.
@@ -56,6 +67,13 @@ impl Person {
         self.soles.films.iter().map(|f| f.wet.max(f.greased)).fold(0.0, f64::max)
     }
 
+    /// The friction coefficient under the slicker of the two boots, as each last stood; a dry hard floor's before they have
+    /// stood on any.
+    #[must_use]
+    pub fn grip(&self) -> f64 {
+        self.soles.grips.iter().flatten().copied().fold(f64::INFINITY, det::min).min(DRY)
+    }
+
     /// Takes up what lies under the feet as they come down, and tells the world what is on the soles.
     pub(crate) fn tread(&mut self, world: &mut World) {
         let wades =
@@ -80,6 +98,13 @@ impl Person {
             }
             if *film != was {
                 world.set_film(body, *film);
+            }
+            // Felt anew at every step of the world: a floor may freeze or thaw under one who stands on it.
+            if let (Some(floor), Some(grip)) = (under, self.soles.grips.get_mut(side))
+                && let (Some(boot), Some(of)) = (world.material(body), world.material(floor))
+            {
+                let on = world.film(floor).unwrap_or_default();
+                *grip = Some(kn_physics::friction((&boot, film), (&of, &on)));
             }
         }
     }

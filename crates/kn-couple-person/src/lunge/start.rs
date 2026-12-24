@@ -70,7 +70,8 @@ impl Person {
     /// The standing step of the other foot to `place`, its ankle's, the weight carried over foot `stays`.
     pub(crate) fn shifting(&self, world: &World, stays: usize, place: DVec3) -> Option<Lunge> {
         let foot = self.ankle(world, Leg::of(stays).ankle)?;
-        let lunge = self.lunge(world, (Kind::Shift, Phase::Both), stays, foot, 0.0);
+        let kind = if self.on_ice() { Kind::Careful } else { Kind::Shift };
+        let lunge = self.lunge(world, (kind, Phase::Both), stays, foot, 0.0);
         Some(Lunge { place: Some(place), ..lunge })
     }
 

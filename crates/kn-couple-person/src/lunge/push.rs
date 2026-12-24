@@ -5,7 +5,7 @@ use kn_person_balance::lipm::{Contact, Push, Stance, share};
 use kn_person_body::{Build, Segment};
 use kn_physics::World;
 
-use super::{Kind, Lunge, Phase};
+use super::{Lunge, Phase};
 use crate::leg::Leg;
 use crate::rig::Person;
 
@@ -13,6 +13,8 @@ use crate::rig::Person;
 /// `docs/decisions.md` §539), and the palms', less.
 const SOLE_FRICTION: f64 = 0.5;
 const PALM_FRICTION: f64 = 0.35;
+/// The share of the grip there is that is asked for: `person-body-balance.md` §2.2's 0.75.
+const ASKED: f64 = 0.75;
 /// The inertia the pelvis's spring turns, kg·m², world: about the trunk's about the hips (estimate, §539), and about the
 /// upright, turning on the spot, the trunk's and the thighs' (estimate, §582).
 const TURNED: f64 = 8.0;
@@ -74,7 +76,8 @@ impl Person {
         let (own, usual) = (self.layout.build, Build::REFERENCE);
         let (m, h) = (own.mass() / usual.mass(), own.stature() / usual.stature());
         let moment = (off * w * w - turning * 2.0 * w * ratio) * TURNED * m * h * h;
-        let moment = if lunge.kind == Kind::Shift { moment.with_y(moment.y * TURNED_ROUND / TURNED) } else { moment };
+        let moment =
+            if lunge.kind.is_standing_step() { moment.with_y(moment.y * TURNED_ROUND / TURNED) } else { moment };
         let [w, ratio] = k.body;
         let toward = reference + (lunge.at - c) * w * w + (lunge.going - v) * 2.0 * w * ratio;
         let mass = stance.mass.value() + self.carried_mass();
@@ -124,13 +127,16 @@ impl Person {
         let under = ankle - up * self.sole_plan().ankle.value();
         let half = ahead.cross(up) * (crate::stand::SIDE_REACH * stance.sole_width.value());
         let (heel, toe) = (-stance.foot.behind.value(), stance.foot.ahead.value());
+        // A rise from hands and feet asked for no more than a slippery floor holds got up less often (tried, §966).
+        let standing = matches!(self.gait, crate::step::Gait::Lunging(l) if l.kind.is_standing_step());
+        let friction = if standing { det::min(SOLE_FRICTION, ASKED * self.grip()) } else { SOLE_FRICTION };
         for d in [heel, toe] {
             if toes && d < 0.0 {
                 continue;
             }
             for side_way in [-half, half] {
                 let at = under + ahead * d + side_way;
-                out.push((From::Sole(side), Contact { at, normal: DVec3::Y, friction: SOLE_FRICTION }));
+                out.push((From::Sole(side), Contact { at, normal: DVec3::Y, friction }));
             }
         }
     }

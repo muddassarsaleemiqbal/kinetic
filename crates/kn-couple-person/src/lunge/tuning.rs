@@ -259,6 +259,29 @@ const SHIFT: Tuning = Tuning {
     follows: [0.0; 4],
 };
 
+/// A standing step on ice.
+const CAREFUL: Tuning = Tuning {
+    along: 7.21,
+    up: 3.94,
+    fastest: 6.42,
+    over: 0.0701,
+    aside: 0.041,
+    alone: 0.0831,
+    inward: 0.0465,
+    height: 0.982,
+    body: [9.16, 1.27],
+    pelvis: [13.8, 0.954],
+    legs: [0.2, 0.385],
+    lever: 0.136,
+    inside: 0.0853,
+    heed: 1.72,
+    press: 5.96,
+    lifts: 0.074,
+    swing: 0.312,
+    toes: 0.0241,
+    ..SHIFT
+};
+
 impl Kind {
     /// This kind's numbers.
     #[must_use]
@@ -270,6 +293,7 @@ impl Kind {
             Self::Catch => &CATCH,
             Self::CatchFar => &CATCH_FAR,
             Self::Shift => &SHIFT,
+            Self::Careful => &CAREFUL,
         }
     }
 }

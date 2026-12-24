@@ -95,6 +95,10 @@ impl Ground for Under<'_> {
         // They reckon with the depth their boots will come to rest at.
         self.mire.map_or_else(|| self.lane.height_at(x), |m| m.bears(x, z))
     }
+
+    fn grip(&self, x: f64, z: f64) -> Option<f64> {
+        self.lane.grip(x, z)
+    }
 }
 
 /// Why a worker could not be put on the site.
@@ -293,8 +297,10 @@ impl Walker {
             return Ok(());
         }
         let run = self.lane.run() / self.pace().value().max(0.1);
-        // In water the way takes longer than the speed asked.
-        let longest = steps(run + if self.lane.water().is_some() { 40.0 } else { 8.0 });
+        // In water and over ice the way takes longer than the speed asked.
+        let slower =
+            if self.lane.water().is_some() { 40.0 } else { 8.0 } + if self.lane.ice().is_some() { 12.0 } else { 0.0 };
+        let longest = steps(run + slower);
         self.phase = match self.phase {
             Phase::Waiting(0) if self.lane.edge().is_some() => Phase::Climbing(0),
             Phase::Waiting(0) => Phase::Walking(0),

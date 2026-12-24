@@ -165,8 +165,9 @@ pub(crate) struct Next {
 }
 
 impl Person {
-    /// The step of `cadence` up a slope along `heading`: a slow walk's is no shorter than [`LONG`] (§964). Shorter ones leave the body beside the standing foot for longer than its fall to that side allows.
+    /// The step of `cadence` along `heading` on the ground there: on a slippery floor quick and short (§966); up a slope a slow walk's is no shorter than [`LONG`] (§964). Shorter ones leave the body beside the standing foot for longer than its fall to that side allows.
     pub(super) fn strides_up(&self, world: &World, cadence: Cadence, heading: DVec3, ground: &impl Ground) -> Cadence {
+        let cadence = cadence.gripped(self.footing());
         let c = self.centre_of_mass(world).0;
         let (from, along) = (c.with_y(ground.height(c.x, c.z)), heading * super::AHEAD);
         let ahead = from + along;

@@ -7,7 +7,7 @@ use kn_physics::World;
 
 use super::carry::NEAREST;
 use super::push::{From, Shared};
-use super::{Kind, Lunge, Phase};
+use super::{Lunge, Phase};
 use crate::hold::Posture;
 use crate::leg::Leg;
 use crate::rig::Person;
@@ -73,7 +73,7 @@ impl Person {
             let at = at.unwrap_or(ankle - DVec3::Y * self.sole_plan().ankle.value());
             let toes = short.filter(|_| side != lunge.front);
             // In a standing step the foot that has come down stays where it did.
-            let standing = lunge.kind == Kind::Shift;
+            let standing = lunge.kind.is_standing_step();
             let light = standing && toes.is_none() && self.pushed_up(world, leg.foot) < LIGHT;
             let held = if standing && side == lunge.front { lunge.foot.with_y(ankle.y) } else { ankle };
             if let Some(slot) = posture.feet.get_mut(side) {
@@ -185,7 +185,7 @@ impl Person {
     /// `leg`'s foot's rotation as it comes down off the ground: level, and in a standing step along the step's heading.
     fn landing_level(&self, lunge: &Lunge, leg: Leg) -> DQuat {
         let level = self.level(leg);
-        match self.course.filter(|_| lunge.kind == Kind::Shift) {
+        match self.course.filter(|_| lunge.kind.is_standing_step()) {
             Some(course) => DQuat::from_rotation_arc(self.facing(), course) * level,
             None => self.sole_tilt(lunge.kind) * level,
         }

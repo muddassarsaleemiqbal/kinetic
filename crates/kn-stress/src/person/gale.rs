@@ -83,7 +83,7 @@ pub(super) fn storm<'a>(world: &mut World, riders: impl Iterator<Item = &'a mut 
 mod tests {
     use crate::person::PersonBench;
 
-    /// Ten seconds in a fresh breeze of 10 m/s and in a near gale of 15: the breeze takes nobody down who keeps their feet in still air but one who mounts the 380 mm step, off which it blows them (§1302), and the gale walkers in mud, in snow or up the ramp too; those who stand, on the ground or on a moving deck, and those who walk on hard ground lean into some 90 N. On the bed of a truck that drives into it at 6 m/s, off and to a stop at 3 m/s², two hands on a rail may not be enough.
+    /// Ten seconds in a fresh breeze of 10 m/s and in a near gale of 15: the breeze takes nobody down who keeps their feet in still air but one who mounts the 380 mm step, off which it blows them (§1302), and the gale walkers in mud, in snow or up the ramp too, and off the ice, for its 102 N is 0.13 of their weight and ice holds a boot by 0.1; those who stand, on the ground or on a moving deck, and those who walk on hard ground lean into some 90 N. On the bed of a truck that drives into it at 6 m/s, off and to a stop at 3 m/s², two hands on a rail may not be enough.
     #[test]
     fn a_near_gale_leaves_them_on_their_feet() {
         for bench in [PersonBench::Balance, PersonBench::Platforms] {
@@ -94,7 +94,8 @@ mod tests {
                 (0..600).for_each(|_| _ = site.frame());
                 println!("{} {:?}: {:?}, {}", bench.name(), site.gale().blows(), site.tally(), site.status());
                 let soft = |w: &&crate::person::Walker| {
-                    w.lane.kind.soil().is_some() || matches!(w.lane.kind, crate::person::LaneKind::Ramp(_))
+                    w.lane.kind.soil().is_some()
+                        || matches!(w.lane.kind, crate::person::LaneKind::Ramp(_) | crate::person::LaneKind::Icy)
                 };
                 let mired: u32 = site.walkers().filter(soft).map(|w| w.falls).sum();
                 let mounts = site.walkers().filter(|w| matches!(w.lane.kind, crate::person::LaneKind::Step(_)));

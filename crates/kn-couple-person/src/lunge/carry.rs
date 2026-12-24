@@ -44,7 +44,7 @@ impl Person {
         let toes = match lunge.phase {
             Phase::Reach(_) => true,
             // A standing step's stance is as wide as it is long: a heel raised there would push the body back.
-            Phase::Both if lunge.kind == Kind::Shift => false,
+            Phase::Both if lunge.kind.is_standing_step() => false,
             Phase::Both => short > RUNS_OUT || self.heel_up(world, 1 - lunge.front) > RISEN,
             _ => false,
         };
@@ -86,7 +86,7 @@ impl Person {
         // On both feet the rise follows the way over the front foot.
         let high = match lunge.phase {
             Phase::Reach(_) => level + held,
-            Phase::Both if lunge.kind != Kind::Shift => {
+            Phase::Both if !lunge.kind.is_standing_step() => {
                 let whole = det::max((goal - lunge.from).dot(heading), LEAST_WAY);
                 let way = det::clamp((lunge.at - lunge.from).dot(heading) / whole, 0.0, 1.0);
                 let [begins, ends] = k.rise;

@@ -33228,3 +33228,37 @@ waves of a fall of 0.4 s that it had never made.
 
 **Decided.** The share goes in with the speed and out with the force. The two together keep the memory passive, `∫ (s v)(K ∗ s v) dt ≥ 0` for any share `s(t)`, as neither alone does. A hull that floats has a share of one and moves as before, bit for bit.
 `hydw_11` read a struck plate's speed after the first step in which it was wet at all, where the old memory made up for the half of it still dry; it reads it now once all of it is in.
+
+## 966. People go carefully on ice, and with short steps on slippery floors (`Person::grip`, `kn-couple-person` `walk/careful.rs`, `Cadence::gripped`; `person-body-balance.md` §2.2) (2026-12-24)
+
+**The gap.** §2.2 has a person shorten their stride on ice, ask for no more push than it gives, and slip if they are made to do more. Only the slip was there: of 20 walks at 0.4 to 1.3 m/s none fell on a floor of 0.7 against the boot, 3 at 0.4, 13 at 0.3
+and all 20 at 0.2 and 0.1. A boot on ice has 0.1 (`kn_physics::friction`).
+
+**Why they fell.** Not the length of the step. The free leg's swing forward is a push back on the boot that stands, and on ice that push alone takes 0.8 to 1.0 of what the boot holds, whatever the step's length, width or time: a search over all of those found nothing that stayed up for 5 s.
+
+**Decided.**
+- **The grip is felt.** Each boot reads the friction of what it stands on from the two materials and their films, at every step of the world. The slicker of the two is `Person::grip`.
+- **Under 0.42**, steps of 0.55 s with a swing of 0.4 s, no faster than 2 m/s times the grip: at 0.3 that is 0.6 m/s.
+- **Under 0.29**, no walk. They go as they step to a spot (§582): the body over one foot, then the other foot, 0.185 m ahead of it. Its 23 numbers were searched again on 0.08 and 0.1, and it asks the boots for 0.75 of their grip. They go at about 0.35 m/s, whatever is asked.
+  They turn 0.25 rad a step there: with a dry floor's 0.75 they fell in 9 of 16 turns.
+- **Ice is seen.** The `Ground` that a walk is planned over can say how a place looks to hold a boot (`Ground::grip`); who walks looks 1 m ahead and 0.8 s of their speed further, stops short of ice and steps onto it. Past it they bring their feet side by side, stand still and walk on. A `Ground` that says
+  nothing is ice nobody saw, and they fall on it.
+- Asked to run onto ice they see, they still go carefully. §2.2 has them slip; that is left for ice they do not see, for the player who holds a key down does not ask to fall.
+
+**Found.**
+
+| Boot's friction | Walks that fell before | Now |
+|---|---|---|
+| 0.36 to 0.42 | 3 of 24 | 0 of 12 |
+| 0.28 to 0.3 | 8 of 12 | 0 of 24 |
+| 0.2 | 20 of 20 | 0 of 20 |
+| 0.1 | 20 of 20 | 0 of 20 |
+| 0.08 | not tried | 0 of 16 (in the search's own trial) |
+
+A patch of ice 2.5 m across dry ground: 39 of 40 walks at 0.4 to 1.5 m/s cross it and walk on. Turned through up to half a turn on ice and then stopped, 0 of 16 fall at 0.1 and 2 of 16 at 0.08.
+
+**Tried and left.** The same cap on the pushes of a rise from hands and feet: fewer got up at 0.4 than without it, for that rise was searched on a dry floor.
+
+**Left.** Getting up on ice: of 16 knocked over at 0.1 nobody stands again within 30 s. Ice on a slope. Slowing down on ice met at a walk: they stop as on dry ground, and fall.
+
+**Tests.** `crosses_ice_they_see`, `slips_on_ice_they_do_not_see`, `goes_carefully_on_ice`, `takes_short_steps_on_a_slippery_floor`, and the person lab's bench 1 has an icy lane (`every_lane_is_walked_to_its_end`).

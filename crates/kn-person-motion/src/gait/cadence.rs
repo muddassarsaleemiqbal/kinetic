@@ -27,6 +27,11 @@ const SLOWEST: f64 = 0.3;
 const WADING: [f64; 2] = [0.8, 0.5];
 /// The slowest wading step walked, m/s (estimate, §637).
 const SLOWEST_WADING: f64 = 0.15;
+/// The grip under which a walk's steps get quicker and shorter, the step and the swing then, s, and the fastest of it over the
+/// grip, m/s (tried, `docs/decisions.md` §966).
+const SLIPPERY: f64 = 0.42;
+const QUICK: [f64; 2] = [0.55, 0.4];
+const HELD: f64 = 2.0;
 /// Standard gravity, m/s².
 const G: f64 = 9.806_65;
 /// How long both feet are down in a crouched walk, s (tried, `docs/decisions.md` §1266).
@@ -89,6 +94,18 @@ impl Cadence {
         }
         let time = Seconds::new(least.value() / self.speed.value());
         Self { length: least, time, double: time - self.swing, ..self }
+    }
+
+    /// This step on ground that holds a boot by a friction coefficient of `grip`: where that is little, quick and short, no
+    /// faster than it lets one walk, for a long step pushes the ground back as hard as a dry one holds.
+    #[must_use]
+    pub fn gripped(self, grip: f64) -> Self {
+        if grip >= SLIPPERY {
+            return self;
+        }
+        let [time, swing] = QUICK.map(Seconds::new);
+        let speed = MetersPerSecond::new(det::min(self.speed.value(), HELD * grip));
+        Self { speed, length: speed * time, time, swing, double: time - swing }
     }
 
     /// This step taken through water at `speed`: `share` of the way from land's step and swing times to wading's, its

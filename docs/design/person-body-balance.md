@@ -212,6 +212,9 @@ body's non-inertial frame:
      shortens stride length, lowers CoM slightly, and caps requested horizontal acceleration to $0.75 \mu_{\text{eff}} g$
      — and if the player sprints or turns sharply anyway, the real `kn-physics` contact friction row saturates and the
      boots **physically slip**!
+     As built (`kn-couple-person` `walk/careful.rs`, `docs/decisions.md` §966): under a friction of 0.42 the steps are
+     quick and short, and under 0.29 the walk gives way to one careful step at a time, at about 0.35 m/s. Ice they can
+     see they stop before and step onto; ice they cannot see fells them.
 
 ### 2.3 Whole-body torque generation: why it is cheap, robust and never jittery
 
