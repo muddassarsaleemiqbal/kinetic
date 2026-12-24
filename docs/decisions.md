@@ -34195,3 +34195,12 @@ Machines, piles, vehicles, trains, ploughs and diggers (A, C, E, F, H, I, C1 to 
 
 **Result.** AW4's own time 3.6 to 2.3 ms a frame, AW5's 3.0 to 2.1, AW6's 6.9 to 6.2, everything else held still. A plate of 2 kg, tumbling in gusts of a third of the wind, goes as with a new `P` at every step within a two-hundredth of its speed; the published flutter speeds and the light plate that never passes the wind hold as they did. The three scenes have new hashes, the eleven of the core none.
 
+## §1425 An aeroplane's wings are solved with one matrix once they are near (2026-12-24, speed S32)
+
+**Problem.** The wings of a body are solved as one by three of Newton's steps, each with its own matrix filled and factorised, though the last two change the circulations by a thousandth and by a ten millionth.
+
+**Decision.** After a step that changed no circulation by more than a thousandth of the largest, the next goes by the same matrix. The wings have settled by the same measure as before.
+
+**Result.** Two matrices a solve for three, and 3.5 % fewer instructions for AW5. In time that is less than this machine can tell. New hashes for scenes with wings, from the last digits.
+
+

@@ -7,7 +7,7 @@
 //! how the circulations answer. Where a section carries less at a higher angle, a strip as much as it can, or a wing stands square on to the air,
 //! this gives way to the wings in turn, whose steps are held.
 
-use kn_aero_surface::{Factors, Slopes, Sway, WingLoads, Wrench};
+use kn_aero_surface::{Factors, Pull, Slopes, Sway, WingLoads, Wrench};
 use kn_math::DVec3;
 
 use super::{Medium, Mounted, Wash};
@@ -16,6 +16,8 @@ use super::{Medium, Mounted, Wash};
 const STEPS: usize = 12;
 /// They have settled when no circulation changed by more than this fraction of the largest: the step after it would change by its square.
 const SETTLED: f64 = 1e-7;
+/// The change after which the next step goes by the same matrix, a fraction of the largest circulation.
+const NEAR: f64 = 1e-3;
 
 /// The air at each wing's control points, or anything else there, by wing.
 pub(super) type Points = Vec<Vec<DVec3>>;
@@ -125,11 +127,11 @@ struct Standing {
     sway: Sway,
 }
 
-/// Newton's method on all their strips; the factors of its last matrix.
+/// Newton's method on all their strips; the factors of its last matrix. Once a step has changed no circulation by more than
+/// [`NEAR`] the matrix hardly changes with the next, which goes by the same.
 fn newton(wings: &mut [Mounted], still: &Points, wash: &Wash, medium: &Medium) -> Option<Factors> {
-    let count: usize = wings.iter().map(|m| m.wing.strips().len()).sum();
+    let mut kept: Option<Factors> = None;
     for _ in 0..STEPS {
-        let (mut cells, mut misses) = (Vec::with_capacity(count * count), Vec::with_capacity(count));
         let mut airs: Points = Vec::with_capacity(wings.len());
         for k in 0..wings.len() {
             let local = met(wings, k, still, wash);
@@ -140,25 +142,17 @@ fn newton(wings: &mut [Mounted], still: &Points, wash: &Wash, medium: &Medium) -
             }
             airs.push(local);
         }
-        for (k, (m, local)) in wings.iter().zip(&airs).enumerate() {
+        let mut pulls = Vec::with_capacity(airs.iter().map(Vec::len).sum());
+        for (m, local) in wings.iter().zip(&airs) {
             for i in 0..local.len() {
-                let pull = m.wing.pull(i, local, medium.sound)?;
-                misses.push(-pull.residual);
-                let by = m.turn * pull.by;
-                for (j, other) in wings.iter().enumerate() {
-                    if j == k {
-                        let own = m.wing.own_wash(i).enumerate();
-                        cells.extend(own.map(|(j, u)| f64::from(u8::from(i == j)) - pull.by.dot(u)));
-                    } else {
-                        let share = other.wing.spared();
-                        cells.extend(
-                            wash.weights(k, j, i, other.wing.strips().len()).iter().map(|w| -share * by.dot(*w)),
-                        );
-                    }
-                }
+                pulls.push(m.wing.pull(i, local, medium.sound)?);
             }
         }
-        let factors = Factors::of(cells, count)?;
+        let factors = match kept.take() {
+            Some(factors) => factors,
+            None => matrix(wings, &airs, &pulls, wash)?,
+        };
+        let misses: Vec<f64> = pulls.iter().map(|p| -p.residual).collect();
         let mut steps = factors.solve(&misses);
         let (mut change, mut largest) = (0.0_f64, 0.0_f64);
         for (m, local) in wings.iter_mut().zip(&airs) {
@@ -173,8 +167,31 @@ fn newton(wings: &mut [Mounted], still: &Points, wash: &Wash, medium: &Medium) -
         if change <= SETTLED * largest {
             return Some(factors);
         }
+        kept = (change <= NEAR * largest).then_some(factors);
     }
     None
+}
+
+/// The factors of Newton's matrix where `wings` meet `airs` and their strips pull as `pulls`.
+fn matrix(wings: &[Mounted], airs: &Points, pulls: &[Pull], wash: &Wash) -> Option<Factors> {
+    let count = pulls.len();
+    let mut cells = Vec::with_capacity(count * count);
+    let mut pulls = pulls.iter();
+    for (k, (m, local)) in wings.iter().zip(airs).enumerate() {
+        for (i, pull) in (0..local.len()).zip(&mut pulls) {
+            let by = m.turn * pull.by;
+            for (j, other) in wings.iter().enumerate() {
+                if j == k {
+                    let own = m.wing.own_wash(i).enumerate();
+                    cells.extend(own.map(|(j, u)| f64::from(u8::from(i == j)) - pull.by.dot(u)));
+                } else {
+                    let share = other.wing.spared();
+                    cells.extend(wash.weights(k, j, i, other.wing.strips().len()).iter().map(|w| -share * by.dot(*w)));
+                }
+            }
+        }
+    }
+    Factors::of(cells, count)
 }
 
 /// The air wing `k` meets, its own axes: `still` there and the others' wash.
