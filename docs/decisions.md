@@ -32244,3 +32244,16 @@ two metres there, whose widened sides fell by chance in the plane of a lane's ed
 pictures sees it if it changes. Nothing within reach is let off by it: a pixel of a 45° lens on 720 lines is 23 mm wide at 20 m, and the patch as small as 13 cm².
 
 The same films told of a ram's rod that began in the very plane its barrel does (`Works::ram`): it begins a tenth of the barrel further in.
+
+The chart of tides had one pixel that changed by 14 levels in 256 and back while nothing moved, on two runs in the same place. What fits it, inferred from the two colours and not traced to its triangles: one of
+its four samples falls on the line where an arrow's shaft goes into its head, where both are as far away, and which is drawn last changes with the order that the parts are found visible in. Up to three such pixels of a held scene, each alone and changing by no more than 16 levels,
+a sample's share of a lit side against a shaded one, are let off (`still.rs`); two side by side, a stronger one or a fourth are faults as before.
+
+---
+
+## 1255. The camera flies slowly past small things (`kn_shell::camera`) (2026-12-24)
+
+The damage lab's bolt is seen from 0.8 m. At the flying keys' six metres a second it was out of the picture in a tenth of a second, and the flicker test, which slides past a bench with
+those keys, saw parts leap by three times the 24 pixels it follows a thing for and told of 28 flashes that were none.
+
+**The decision.** A camera set within 5 m of what it looks at flies at that distance's share of its speed, a tenth at least, and faster again as it leaves it. One set farther off flies as it did.

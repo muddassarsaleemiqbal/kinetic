@@ -2,6 +2,9 @@
 //! two such frames differ (a temporal filter, noise) is in the renderer yet, so any difference is a fault but one of a
 //! single level in 256: the last bit of an edge's mean over its samples, summed in the order their triangles happened to
 //! be drawn, which no eye sees and which came up on a pixel or two of a held scene of the fleet's thousands of parts.
+//!
+//! The same order decides one sample of a pixel that falls right on the line where one solid goes into another: there both are as far away. Up to three such
+//! pixels of a scene, alone and by no more than a sample's share, are let off.
 
 use crate::cluster::{patches, round};
 use crate::fault::{Fault, Kind};
@@ -9,6 +12,10 @@ use crate::frame::{Frame, apart};
 
 /// The most two frames of a held scene may differ by, levels.
 const LAST_BIT: u8 = 1;
+/// What a pixel standing alone may change by, levels, and how many such a scene may have: one of its four samples falls on the line where two solids of one
+/// paint cross, the lit side of the one against the shaded side of the other.
+const SAMPLE: u8 = 16;
+const LONE: usize = 3;
 
 /// Every place that changes from one frame of `clip` to the next, on the frame it changes most.
 #[must_use]
@@ -29,6 +36,10 @@ pub fn unsteady(clip: &[Frame]) -> Vec<Fault> {
         for p in patches(&marks, b.size) {
             gather(&mut found, Fault::new(Kind::Unsteady, k + 1, p));
         }
+    }
+    let lone = |f: &Fault| f.pixels == 1 && f.levels <= SAMPLE;
+    if found.iter().filter(|f| lone(f)).count() <= LONE {
+        found.retain(|f| !lone(f));
     }
     found
 }

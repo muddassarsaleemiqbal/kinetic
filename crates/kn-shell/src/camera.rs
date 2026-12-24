@@ -10,6 +10,10 @@ use crate::daylight;
 
 /// Flying speed, in metres a second.
 const SPEED: f32 = 6.0;
+/// How near to what it was set to look at the camera has to be put for it to fly slower, m, and the least share of its speed it keeps: past nuts and bolts at six
+/// metres a second a hand's breadth goes by in a picture.
+const CLOSE: f64 = 5.0;
+const CREEPS: f64 = 0.1;
 /// Turn per mouse count, in radians.
 const LOOK: f32 = 0.003;
 
@@ -25,6 +29,8 @@ pub struct Flyer {
     seen: Option<(DVec3, DQuat)>,
     /// How far it was carried in the last beat, m.
     ride: DVec3,
+    /// What it was set to look at from close by.
+    small: Option<DVec3>,
     yaw: f32,
     pitch: f32,
 }
@@ -67,7 +73,8 @@ pub fn fly(
     }
     let fast = if keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]) { 4.0 } else { 1.0 };
     let slow = if keys.any_pressed([KeyCode::AltLeft, KeyCode::AltRight]) { 0.25 } else { 1.0 };
-    flyer.eye += (way.normalize_or_zero() * SPEED * fast * slow * time.delta_secs()).as_dvec3();
+    let step = (way.normalize_or_zero() * SPEED * fast * slow * time.delta_secs()).as_dvec3() * flyer.pace();
+    flyer.eye += step;
 }
 
 impl Flyer {
@@ -78,12 +85,19 @@ impl Flyer {
         self.pitch = d.y.clamp(-1.0, 1.0).asin();
         self.eye = eye;
         self.ride = DVec3::ZERO;
+        self.small = Some(target).filter(|t| t.distance(eye) < CLOSE);
+    }
+
+    /// The share of its speed it flies at: less by something small it was set before, more again as it leaves that.
+    fn pace(&self) -> f64 {
+        self.small.map_or(1.0, |at| (at.distance(self.eye) / CLOSE).clamp(CREEPS, 1.0))
     }
 
     /// Carries the camera by `way`, as far as what it follows went in this beat.
     pub fn carry(&mut self, way: DVec3) {
         self.eye += way;
         self.ride += way;
+        self.small = self.small.map(|at| at + way);
     }
 
     /// A beat begins: the last one's view is the one before.
@@ -121,4 +135,23 @@ pub fn spot_ahead(flyer: &Flyer) -> DVec3 {
     let ahead = Vec3::new(f.x, 0.0, f.z).normalize_or(Vec3::NEG_Z);
     let p = flyer.eye + ahead.as_dvec3() * 8.0;
     DVec3::new((p.x * 2.0).round() / 2.0, 0.0, (p.z * 2.0).round() / 2.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Set 0.8 m before a bolt it creeps, 12 m before a machine it flies as ever, and it is as fast again once it has left the bolt.
+    #[test]
+    fn it_flies_slowly_past_what_is_small() {
+        let mut flyer = Flyer::default();
+        flyer.aim(DVec3::Z * 0.8, DVec3::ZERO);
+        assert!((flyer.pace() - 0.16).abs() < 1e-9);
+        flyer.carry(DVec3::X * 40.0);
+        assert!((flyer.pace() - 0.16).abs() < 1e-9);
+        flyer.eye += DVec3::Z * 9.0;
+        assert!((flyer.pace() - 1.0).abs() < 1e-9);
+        flyer.aim(DVec3::Z * 12.0, DVec3::ZERO);
+        assert!((flyer.pace() - 1.0).abs() < 1e-9);
+    }
 }

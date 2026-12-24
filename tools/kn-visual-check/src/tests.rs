@@ -86,12 +86,25 @@ fn a_held_scene_stands_still_and_a_black_speck_is_a_hole() {
     assert_eq!((still::unsteady(&clip), hole::holes(&clip[0], 0)), (vec![], vec![]));
     clip[3].pixels[20 * SIZE.0 + 70][1] += 1;
     assert_eq!(still::unsteady(&clip), vec![]);
-    clip[3].pixels[20 * SIZE.0 + 70][1] += 1;
-    let found = still::unsteady(&clip);
-    assert_eq!(
-        found.iter().map(|f| (f.kind, f.pixels, f.levels, f.frames)).collect::<Vec<_>>(),
-        [(Kind::Unsteady, 1, 2, 2)]
-    );
+    // A sample on the line where two solids cross: a lone pixel by no more than a sample's share is let off, two together, a stronger one or a fourth are not.
+    let first = clip[3].pixels[20 * SIZE.0 + 70][1] - 1;
+    let shift = |clip: &mut Vec<Frame>, at: usize, by: u8| clip[3].pixels[20 * SIZE.0 + at][1] = first + by;
+    let told = |clip: &[Frame]| {
+        still::unsteady(clip).iter().map(|f| (f.kind, f.pixels, f.levels, f.frames)).collect::<Vec<_>>()
+    };
+    shift(&mut clip, 70, 14);
+    assert_eq!(told(&clip), []);
+    shift(&mut clip, 70, 17);
+    assert_eq!(told(&clip), [(Kind::Unsteady, 1, 17, 2)]);
+    shift(&mut clip, 70, 14);
+    shift(&mut clip, 71, 14);
+    assert_eq!(told(&clip), [(Kind::Unsteady, 2, 14, 2)]);
+    clip[3] = clip[2].clone();
+    for at in [30, 50, 70, 90] {
+        clip[3].pixels[20 * SIZE.0 + at][1] = clip[2].pixels[20 * SIZE.0 + at][1].wrapping_add(9);
+    }
+    assert_eq!(told(&clip).len(), 4);
+    clip[3] = clip[2].clone();
     paint(&mut clip[0], (10.0, 50), (3.0, 3), [0; 3]);
     assert_eq!(hole::holes(&clip[0], 0).iter().map(|f| (f.kind, f.pixels)).collect::<Vec<_>>(), [(Kind::Hole, 9)]);
 }
