@@ -289,6 +289,9 @@ impl Fall {
             {
                 Some(State::GettingUp(Stage::Rise))
             }
+            // Wedged part of the way up a rise, against a wall or over an edge, they let themselves down and begin anew
+            // (`docs/decisions.md` §1309).
+            (Stage::Rise, false) if self.stuck() && sense.height < RISEN => Some(State::Falling),
             // A stage that has run its longest without its goal starts again: from the roll if the body lies face
             // up, else the same stage.
             (_, false) if self.held >= self.steps(most) => {

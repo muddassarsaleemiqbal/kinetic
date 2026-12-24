@@ -9,7 +9,7 @@
 //! carry ([`crate::hold::Posture::soles`]).
 
 use kn_math::{DVec3, det};
-use kn_person_body::limits::strength;
+use kn_person_body::limits::strength_of;
 use kn_person_body::{Joint, Layout};
 
 use crate::statics::beyond;
@@ -40,7 +40,7 @@ impl Gain {
     #[must_use]
     pub fn of(layout: &Layout, joint: Joint) -> Self {
         let i = load_inertia(layout, joint);
-        let s = strength(joint);
+        let s = strength_of(joint, layout.build);
         let (stiffness, damping) = if matches!(joint, Joint::AnkleLeft | Joint::AnkleRight) {
             // Both ankles hold the whole body as an inverted pendulum whose gravity is a negative stiffness `m g z`:
             // each takes half of three times it, so together they leave twice gravity's, critically damped.

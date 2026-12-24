@@ -33109,3 +33109,22 @@ the body down it, so that it hung behind the foot that had stepped up, or drifte
 **Tried and dropped:** a second search with twice the falls a turn (79 of 109 against 79); setting the limbs against the sideways speed of the push-up; the other foot first where the drift is fast; waiting on hands and feet until the drift is gone, which left 6 to 11 of 55 up with these numbers.
 
 **Left.** Those who fall again mostly come out of the push-up at more than 0.45 m/s sideways. Slopes past 22 %, and slopes on ice, were not looked at.
+
+## 1309. A person's strength goes with their own mass (`kn-person-body` `limits/rom.rs`, `lunge/push.rs`) (2026-12-24)
+
+**Found** by the random people of §1306: of builds from 1.55 m, 52 kg to 1.85 m, 100 kg half fell again at their first go of getting up on level ground (69 of 132 rises stood); the reference build of 80 kg nearly always stands.
+
+**The cause.** The joints' peak torques of `person-body-balance.md` §1.4 are the reference build's, and every build had them. Someone of 52 kg pushed up with half as much again as their share and came off the ground, and someone of 100 kg fell short.
+
+**Decided.**
+
+- **Strength by mass** (`strength_of`): the peak torques times the person's mass over the reference build's. A muscle's force goes with its cross-section, mass^⅔, and its lever with a length, mass^⅓ (Jaric, *Sports Med.* 32, 2002). The joints' caps, the leap and the run's push-off use it.
+- **The lunge's own push** goes the same way: the load it aims for with the mass, the moment that turns the body upright with the mass and the height squared, as an inertia does.
+- **One wedged halfway up** a rise, against a block or over an edge, for 3 s (`stuck`) lets themselves down and begins anew. Before they stood bent there without end.
+- For the reference build all of it is what it was, bit for bit.
+
+**Measured** (cloud machine, level ground, nine builds): 110 of 129 rises stand at the first go, 69 of 132 before. `people_of_other_builds_get_up` pushes four of them over three ways each: 8 of 12 stand again within 10 s, 2 of 12 with the old strength.
+
+**Tried and dropped:** every length in the lunge's numbers by the person's height as well: 85 of 111 on eight builds, no better, and worse for the shortest.
+
+**Left.** No scene has another build than the reference yet, and only the fuzz spawns them. All of this crate's tests run once with a person of 1.60 m, 58 kg: 95 of 150 pass. Many of the 55 push, load or blow on them as on 80 kg, and those say nothing; but turning on the spot, a step to a place near by, uneven ground, presses on a button, and climbing over a wall also use lengths or gains found for 1.75 m, and are to be scaled when a scene brings in other builds (Phase 2).

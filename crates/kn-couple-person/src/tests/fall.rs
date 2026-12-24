@@ -4,7 +4,7 @@ use kn_math::{DQuat, DVec3};
 use kn_person_balance::fall::{Stage, State};
 use kn_person_body::{Build, Joint, Layout, Segment};
 use kn_physics::{BodyDesc, Material, Pose, Settings, Shape, World};
-use kn_units::{MetersPerSecond, Pascals};
+use kn_units::{Kilograms, Meters, MetersPerSecond, Pascals};
 
 use super::{stand, standing_with};
 use crate::Person;
@@ -284,4 +284,46 @@ fn most_get_up_on_a_slope() {
     });
     let up = up.count();
     assert!(up >= 9, "{up} of 12");
+}
+
+/// Light and heavy, short and tall, pushed over on the level, most stand again for a second within 10: each has the strength of
+/// their own mass (`docs/decisions.md` §1309).
+#[test]
+fn people_of_other_builds_get_up() {
+    let builds = [(1.55, 52.0), (1.6, 58.0), (1.75, 55.0), (1.85, 100.0)];
+    let falls = builds.iter().flat_map(|b| [0.4, 2.6, 4.9].map(|way| (*b, way)));
+    let up = falls.filter(|&((tall, heavy), way)| {
+        let build = Build::new(Meters::new(tall), Kilograms::new(heavy)).expect("a build");
+        let mut world = World::new(Settings::default());
+        let at = Pose::at(DVec3::ZERO);
+        let mut person = Person::spawn(&mut world, Layout::standing(build), at, DVec3::Y, 1).expect("spawn");
+        let ankle = person.layout().joint(Joint::AnkleLeft).expect("ankle").anchor.y;
+        let floor = person.ankles(&world).expect("ankles").y - ankle;
+        let ground = Shape::cuboid(DVec3::new(20.0, 1.0, 20.0));
+        let below = Pose::at(DVec3::Y * (floor - 0.5));
+        world.add_body(&BodyDesc::fixed(ground, Material::CONCRETE, below)).expect("floor");
+        stand(&mut world, &mut person, 240);
+        // 2.5 m/s of it, over 0.3 s, at the chest.
+        let push = DVec3::new(kn_math::det::cos(way), 0.0, kn_math::det::sin(way)) * (2.5 / 0.3 * heavy);
+        let chest = person.body(Segment::Torso).expect("a chest");
+        let (mut stood, mut down) = (0, false);
+        for step in 0..(10 * 240) {
+            if step < 72 {
+                let at = world.pose(chest).expect("pose").position;
+                world.apply_force(chest, push, at);
+            }
+            let posture = person.walking_posture(&world, DVec3::X, MetersPerSecond::new(0.0), &|_: f64, _: f64| floor);
+            person.hold(&mut world, &posture);
+            world.step();
+            stood = if person.fall_state() == State::Standing { stood + 1 } else { 0 };
+            down |= person.fall_state() == State::Falling;
+            if down && stood == 240 {
+                return true;
+            }
+        }
+        eprintln!("{tall} m, {heavy} kg, pushed {way}: {:?}", person.fall_state());
+        false
+    });
+    let up = up.count();
+    assert!(up >= 7, "{up} of 12");
 }

@@ -3,7 +3,7 @@
 use kn_math::{DVec3, det};
 use kn_person_balance::lipm::{G, Stance};
 use kn_person_body::Segment;
-use kn_person_body::limits::strength;
+use kn_person_body::limits::strength_of;
 use kn_person_motion::gait::Running;
 use kn_physics::World;
 
@@ -82,7 +82,7 @@ impl Person {
         let (Some(ankle), (Some(foot), Some(thigh), Some(pelvis))) = (self.ankle(world, leg.ankle), poses) else {
             return;
         };
-        let holds = ANKLE * strength(leg.ankle).extension.value() / det::max(up, 1.0);
+        let holds = ANKLE * strength_of(leg.ankle, self.layout.build).extension.value() / det::max(up, 1.0);
         let ahead = det::min(stance.foot.ahead.value() * minimum_jerk(s / ROLLS), holds);
         let at = ankle + foot * (DVec3::X * ahead - DVec3::Y * self.sole_plan().ankle.value());
         let to = body.at - at;
@@ -125,7 +125,7 @@ impl Person {
                 continue;
             };
             let turns = (at - a).cross(line).dot(parent * axes[0]);
-            let caps = strength(joint);
+            let caps = strength_of(joint, self.layout.build);
             let cap = if turns > 0.0 { caps.extension } else { caps.flexion };
             most = det::min(most, drawn * cap.value() / det::max(turns.abs(), 1e-6));
         }

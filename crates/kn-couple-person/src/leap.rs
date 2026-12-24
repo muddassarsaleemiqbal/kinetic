@@ -11,7 +11,7 @@
 
 use kn_math::{DVec3, det};
 use kn_person_balance::lipm::{G, Stance};
-use kn_person_body::limits::strength;
+use kn_person_body::limits::strength_of;
 use kn_person_body::{Joint, Segment};
 use kn_physics::World;
 use kn_units::{MetersPerSecond, Seconds};
@@ -212,7 +212,7 @@ impl Person {
             ) else {
                 continue;
             };
-            let holds = DRAWN * strength(leg.ankle).extension.value() / (0.5 * up);
+            let holds = DRAWN * strength_of(leg.ankle, self.layout.build).extension.value() / (0.5 * up);
             let level = self.sole_plan().ankle.value();
             // Under the foot where a push at the centre of mass speeds the body up along the heading as much as it needs.
             let rights = self.rights(world, heading, 0.0).unwrap_or(DVec3::ZERO) * RIGHTS - self.spin(world) * SPINS;

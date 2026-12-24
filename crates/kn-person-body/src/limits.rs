@@ -9,7 +9,7 @@ mod check;
 mod rom;
 
 pub use check::{LimitError, check};
-pub use rom::{Range, Strength, range, strength};
+pub use rom::{Range, Strength, range, strength, strength_of};
 
 #[cfg(test)]
 mod tests;

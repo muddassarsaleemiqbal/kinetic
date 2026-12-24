@@ -2,6 +2,7 @@
 
 use kn_units::{NewtonMeters, Radians};
 
+use crate::anthro::Build;
 use crate::skeleton::Joint;
 
 /// A joint's range of motion: flexion (positive) and extension, abduction and adduction, and twist, each the lowest
@@ -62,7 +63,17 @@ const fn st(flexion: f64, extension: f64, lateral: f64) -> Strength {
     }
 }
 
-/// The peak isometric torques of `joint`. Where §1.4 gives one figure it holds every way; the ankle's plantar
+/// The peak isometric torques of `joint` for someone of `build`: [`strength`]'s, which are the reference build's, by their
+/// mass. A muscle's force goes with its cross-section, mass^⅔, and its lever with a length, mass^⅓ (Jaric, *Sports Med.* 32,
+/// 2002; `docs/decisions.md` §1309).
+#[must_use]
+pub fn strength_of(joint: Joint, build: Build) -> Strength {
+    let share = build.mass().value() / Build::REFERENCE.mass().value();
+    let s = strength(joint);
+    Strength { flexion: s.flexion * share, extension: s.extension * share, lateral: s.lateral * share }
+}
+
+/// The peak isometric torques of `joint` for the reference build. Where §1.4 gives one figure it holds every way; the ankle's plantar
 /// flexion (140 N·m) is its extension, its dorsiflexion (60 N·m) its flexion, and its lateral strength the smaller,
 /// 60 N·m (`docs/decisions.md` §339).
 #[must_use]

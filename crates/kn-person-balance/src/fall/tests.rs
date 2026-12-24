@@ -136,6 +136,19 @@ fn stuck_guard() {
     assert!(!f.step(&Sense { height: 0.3, ..pinned }).stuck);
 }
 
+/// Wedged part of the way up a rise, they let themselves down after 3 s; one who stands and only sways does not (§1309).
+#[test]
+fn a_wedged_rise_is_begun_anew() {
+    for (height, state) in [(0.45, State::Falling), (0.9, State::GettingUp(Stage::Rise))] {
+        let mut f = Fall::new(RATE);
+        f.step(&Sense { knock: 3.0, ..standing() });
+        run(&mut f, &Sense { kinetic: 0.0, facing_up: -0.9, height: 0.15, ..Sense::default() }, 85);
+        let halfway = Sense { height, captured: false, ..standing() };
+        assert_eq!(run(&mut f, &halfway, 600).state, State::GettingUp(Stage::Rise));
+        assert_eq!(run(&mut f, &halfway, 130).state, state);
+    }
+}
+
 /// The same inputs give the same states at any step: durations are whole steps.
 #[test]
 fn durations_in_steps() {

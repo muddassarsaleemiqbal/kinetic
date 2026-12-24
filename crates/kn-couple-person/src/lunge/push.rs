@@ -2,7 +2,7 @@
 
 use kn_math::{DQuat, DVec3, det, rotation_vector};
 use kn_person_balance::lipm::{Contact, Push, Stance, share};
-use kn_person_body::Segment;
+use kn_person_body::{Build, Segment};
 use kn_physics::World;
 
 use super::{Kind, Lunge, Phase};
@@ -70,7 +70,10 @@ impl Person {
         };
         let [w, ratio] = k.pelvis;
         let off = rotation_vector(pelvis * pose.rotation.inverse());
-        let moment = (off * w * w - turning * 2.0 * w * ratio) * TURNED;
+        // The numbers are the reference build's: an inertia goes with the mass and the height squared (§1309).
+        let (own, usual) = (self.layout.build, Build::REFERENCE);
+        let (m, h) = (own.mass() / usual.mass(), own.stature() / usual.stature());
+        let moment = (off * w * w - turning * 2.0 * w * ratio) * TURNED * m * h * h;
         let moment = if lunge.kind == Kind::Shift { moment.with_y(moment.y * TURNED_ROUND / TURNED) } else { moment };
         let [w, ratio] = k.body;
         let toward = reference + (lunge.at - c) * w * w + (lunge.going - v) * 2.0 * w * ratio;
@@ -93,7 +96,7 @@ impl Person {
         }
         // The front foot's least load is given first, and the rest of the push shared.
         let least =
-            |from: From| if from == From::Sole(lunge.front) { DVec3::Y * (0.25 * k.press) } else { DVec3::ZERO };
+            |from: From| if from == From::Sole(lunge.front) { DVec3::Y * (0.25 * k.press * m) } else { DVec3::ZERO };
         let (mut force, mut moment) = (force, moment);
         for (from, p) in &places {
             force -= least(*from);
