@@ -11,14 +11,16 @@
 //! it has every joint live while it is read. No machine here has a reduced model of its own yet, so all are stepped in
 //! full whatever tier the manager holds them at; [`YardReading::held`] says what it asks for.
 //!
-//! Each crane stands on its own piece of floor in a world of its own, out of the others' reach, so they step side by
-//! side on the thread pool; everything on the soil shares one world with the terrain.
+//! Each crane stands on its own piece of floor, out of the others' reach, in a machine solver of its own
+//! (`kn-implicit`); everything on the soil shares one world with the terrain. The cranes, the ground and the sets step
+//! side by side on the thread pool.
 
 mod bench;
 mod cranes;
 mod drawn;
 mod ground;
 mod keep;
+mod locks;
 mod patrol;
 
 pub use bench::{YardMeasure, measure};
@@ -178,8 +180,12 @@ impl Yard {
         })
     }
 
-    /// One 240 Hz step.
+    /// One 240 Hz step, on every thread there is ([`kn_physics::wide`]).
     pub fn step(&mut self) {
+        kn_physics::wide(|| self.tick());
+    }
+
+    fn tick(&mut self) {
         let start = Instant::now();
         let mut lod = 0.0;
         if self.steps.is_multiple_of(EVERY) {
@@ -187,15 +193,19 @@ impl Yard {
             lod = start.elapsed().as_secs_f64();
         }
         let steps = self.steps;
-        let looks: f64 = self.cranes.par_iter_mut().map(|c| c.step(steps)).sum();
-        self.works.before(&mut self.world);
-        self.world.step();
-        let _ = self.works.after(&mut self.world);
         if steps.is_multiple_of(BLOCK) {
             let n = usize::try_from(steps / BLOCK).unwrap_or(0) % LOADS.len();
             self.farm.set_load(LOADS.get(n).copied().unwrap_or(0.5));
         }
-        self.farm.step();
+        // The cranes, the ground and the sets touch nothing of one another's.
+        let Self { cranes, world, works, farm, .. } = self;
+        let ground = || {
+            works.before(world);
+            world.step();
+            let _ = works.after(world);
+        };
+        let apart = || cranes.par_iter_mut().map(|c| c.step(steps)).sum::<f64>();
+        let ((), (looks, ())) = rayon::join(ground, || rayon::join(apart, || farm.step()));
         self.steps += 1;
         self.read((lod + looks) * 1e3, start.elapsed().as_secs_f64() * 1e3);
     }

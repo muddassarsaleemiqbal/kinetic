@@ -2,6 +2,7 @@
 //! supporting single machines (`A-machine`, `A-monster`), whole-frame parallel fleets (`B-fleet`), and mixed worlds
 //! (`F-everything`).
 
+mod given;
 mod save;
 mod tiers;
 pub(crate) use tiers::{ParkedRig, SavedIsland};
@@ -28,10 +29,15 @@ use crate::{Coupled, Part, time_of};
 
 /// What drives an [`ImplicitIsland`]'s network controls and status readout.
 enum Driver {
-    Crane { machine: Machine, watch: (usize, usize) },
+    Crane {
+        machine: Machine,
+        watch: (usize, usize),
+    },
     Hydraulics(Rig240),
     Pickup(PickupOne),
     Train(Box<Train>),
+    /// Whoever holds the island works its controls ([`ImplicitIsland::carry_on`]).
+    Given,
 }
 
 /// One articulated mechanism stepped by `kn-implicit` with its coupled hydraulic network using P2 linear + secant
@@ -197,10 +203,14 @@ impl ImplicitIsland {
                 false
             }
             Driver::Pickup(one) => one.drive_net(&mut self.coupled.net, t),
-            Driver::Train(_) => false,
+            Driver::Train(_) | Driver::Given => false,
         };
         let control = t_ctl.elapsed().as_secs_f64() * 1e3;
+        Split { control, event, ..self.carry_on() }
+    }
 
+    /// One step of its bodies and its network, its controls as they stand.
+    pub(crate) fn carry_on(&mut self) -> Split {
         let t_cpl1 = Instant::now();
         self.coupled.sense(&View { solver: &self.solver, map: &self.map });
         let cpl1 = t_cpl1.elapsed().as_secs_f64() * 1e3;
@@ -234,7 +244,7 @@ impl ImplicitIsland {
         let gap = self.loops.iter().map(|&k| self.solver.joint_gap(k)).fold(0.0, kn_math::det::max);
         self.loop_gap = kn_math::det::max(self.loop_gap, gap);
 
-        Split { physics, networks: net1 + net2, coupling: cpl1 + cpl2 + cpl3, control, event }
+        Split { physics, networks: net1 + net2, coupling: cpl1 + cpl2 + cpl3, ..Split::default() }
     }
 
     fn status(&self) -> String {
@@ -246,7 +256,7 @@ impl ImplicitIsland {
                 let boom = libm::atan2(along.y, kn_math::det::sqrt(along.x * along.x + along.z * along.z)).to_degrees();
                 format!("hook at {:.3} m, boom at {boom:.2}°", hp.y)
             }
-            Driver::Hydraulics(_) | Driver::Pickup(_) => String::new(),
+            Driver::Hydraulics(_) | Driver::Pickup(_) | Driver::Given => String::new(),
             Driver::Train(train) => train.status_str(),
         }
     }
@@ -259,7 +269,7 @@ impl ImplicitIsland {
         h.finish()
     }
 
-    fn hash_into(&self, h: &mut Hasher) {
+    pub(crate) fn hash_into(&self, h: &mut Hasher) {
         self.hash_bodies(h);
         h.network(&self.coupled.net);
     }

@@ -5,7 +5,7 @@ use kn_math::DVec3;
 use kn_net::Handle;
 use kn_net::dc::Chopper;
 use kn_net::fluid::SectionalValve;
-use kn_physics::{BodyDesc, JointFriction, JointKind, Material, Pose, Settings, World};
+use kn_physics::{BodyDesc, JointKind, Material, Pose, Settings, World};
 use kn_units::{NewtonMeters, Seconds};
 
 use super::{axles, frame, jib, oil, winches};
@@ -120,18 +120,15 @@ impl Machine {
         self.lift
     }
 
-    /// Whether its operator is working `joint`: the valve of an actuator on it is open.
-    pub(crate) fn works(&self, net: &kn_net::Network<f64>, joint: kn_physics::JointId) -> bool {
+    /// The joints its operator is working: the valve of an actuator on each is open.
+    pub(crate) fn worked(&self, net: &kn_net::Network<f64>) -> Vec<kn_physics::JointId> {
         let open = |v: Handle<SectionalValve>| net.get(v).is_some_and(|v| v.command != 0.0);
-        self.valves.iter().zip(&self.joints).any(|(&v, &j)| j == joint && open(v))
+        self.valves.iter().zip(&self.joints).filter(|&(&v, _)| open(v)).map(|(_, &j)| j).collect()
     }
 
-    /// Puts the parking brakes on its slew and winches, or lets them off.
-    pub(crate) fn park(&self, world: &mut World, on: bool) {
-        for &(shaft, torque) in &self.brakes {
-            let torque = if on { torque } else { NewtonMeters::ZERO };
-            world.set_joint_friction(shaft, JointFriction { torque, ..JointFriction::default() });
-        }
+    /// Its slew's and winches' motor shafts, each with its parking brake's torque.
+    pub(crate) fn brakes(&self) -> &[(kn_physics::JointId, NewtonMeters)] {
+        &self.brakes
     }
 
     /// The main hook and the boom's base section.

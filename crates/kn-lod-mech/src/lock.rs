@@ -1,9 +1,13 @@
 //! When a machine's joints are locked and let go (`docs/design/lod-mechanical.md` §4.1; the locking itself is
-//! `kn-physics`, [`World::lock_joint`]).
+//! the machine's, [`Lockable`]).
+
+mod machine;
 
 use kn_lod_core::SimLod;
-use kn_physics::{Effort, JointId, World};
+use kn_physics::{Effort, JointId};
 use kn_units::{Newtons, Seconds};
+
+pub use machine::Lockable;
 
 /// The rate a joint must stay under to be still, in rad/s or m/s.
 pub const LOCK_BELOW: f64 = 1e-4;
@@ -65,17 +69,13 @@ pub struct Locker {
 
 impl Function {
     /// Its joints with everything that holds each.
-    fn holds(&self, world: &World) -> Option<Vec<(JointId, Effort)>> {
+    fn holds(&self, on: &impl Lockable) -> Option<Vec<(JointId, Effort)>> {
         let hold = |&(joint, held): &(JointId, f64)| {
-            let (load, across) = world.joint_load(joint).map_or((0.0, 0.0), |l| {
-                let mut across = l.force;
-                across.x = 0.0;
-                (l.force.length(), across.length())
-            });
-            let driven = TRAPPED * world.joint_drive(joint).map_or(0.0, size);
+            let (load, across) = on.borne(joint);
+            let driven = TRAPPED * on.drive(joint).map_or(0.0, size);
             Some((
                 joint,
-                match world.joint_friction(joint)? {
+                match on.friction(joint)? {
                     Effort::Torque(t) => {
                         Effort::Torque(kn_units::NewtonMeters::new(t.value() + held + driven + PIN * load))
                     }
@@ -86,28 +86,15 @@ impl Function {
         self.joints.iter().map(hold).collect()
     }
 
-    /// Whether any of its joints has a drive.
-    fn driven(&self, world: &World) -> bool {
-        self.joints.iter().any(|j| world.joint_drive(j.0).is_some_and(|d| size(d) > 0.0))
-    }
-
     /// Locks it if less than [`LOCK_SHARE`] of its hold is in use; whether it did.
-    fn lock(&self, world: &mut World) -> bool {
-        let Some(holds) = self.holds(world) else { return false };
-        // A joint alone without a drive is let go by the first it is given; anything else is held by its drives.
-        if let [(joint, hold)] = holds.as_slice()
-            && !self.driven(world)
-        {
-            return world.hold_share(*joint, *hold).is_some_and(|share| share < LOCK_SHARE)
-                && world.lock_joint(*joint, *hold).is_ok();
-        }
-        world.hold_share_together(&holds).is_some_and(|share| share < LOCK_SHARE) && world.lock_joints(&holds).is_ok()
+    fn lock(&self, on: &mut impl Lockable) -> bool {
+        self.holds(on).is_some_and(|holds| on.lock(&holds, LOCK_SHARE))
     }
 }
 
 impl Locker {
     /// Watches `joints` (a machine's; those that cannot be locked are passed over as they come), each with those that
-    /// move with it through a closed loop or a gear ([`World::moves_with`]).
+    /// move with it through a closed loop or a gear.
     #[must_use]
     pub fn new(joints: &[JointId]) -> Self {
         Self { joints: joints.iter().map(|&joint| (joint, 0.0)).collect(), functions: Vec::new() }
@@ -115,7 +102,7 @@ impl Locker {
 
     /// Says what holds a joint still besides its own friction from now on: a brake's grip, a closed valve's relief
     /// setting on its cylinder, a latch. A joint already locked is freed first if this holds it with less.
-    pub fn hold(&mut self, world: &mut World, joint: JointId, hold: Effort) {
+    pub fn hold(&mut self, on: &mut impl Lockable, joint: JointId, hold: Effort) {
         let value = size(hold);
         for w in self.joints.iter_mut().filter(|w| w.0 == joint) {
             w.1 = value;
@@ -123,7 +110,7 @@ impl Locker {
         for f in &mut self.functions {
             for w in f.joints.iter_mut().filter(|w| w.0 == joint) {
                 if value < w.1 {
-                    world.unlock_joint(joint);
+                    on.unlock(joint);
                     (f.still, f.locked) = (0.0, -1.0);
                 }
                 w.1 = value;
@@ -133,13 +120,13 @@ impl Locker {
 
     /// Says whether someone is working a joint from now on (its valve open, its lever moved): it is let go at once, with
     /// all that move with it, and none of them is locked until none is worked.
-    pub fn work(&mut self, world: &mut World, worked: impl Fn(JointId) -> bool) {
-        self.gather(world);
+    pub fn work(&mut self, on: &mut impl Lockable, worked: impl Fn(JointId) -> bool) {
+        self.gather(on);
         for f in &mut self.functions {
             f.worked = f.joints.iter().any(|j| worked(j.0));
             if f.worked
                 && let Some(&(first, _)) = f.joints.first()
-                && world.unlock_joint(first)
+                && on.unlock(first)
             {
                 (f.still, f.locked) = (0.0, -1.0);
             }
@@ -148,18 +135,18 @@ impl Locker {
 
     /// Looks at every joint after `dt` more, for a machine simulated at `tier`: at full detail every joint is freed; at
     /// any coarser tier one that has stood still for [`LOCK_AFTER`], with all that move with it, with less than
-    /// [`LOCK_SHARE`] of its hold in use is locked. Joints the world has let go since start their wait again, a longer
+    /// [`LOCK_SHARE`] of its hold in use is locked. Joints the machine has let go since start their wait again, a longer
     /// one if they were not locked for [`HOLDS`].
-    pub fn look(&mut self, world: &mut World, tier: SimLod, dt: Seconds) {
-        self.gather(world);
+    pub fn look(&mut self, on: &mut impl Lockable, tier: SimLod, dt: Seconds) {
+        self.gather(on);
         for f in &mut self.functions {
             let Some(&(first, _)) = f.joints.first() else { continue };
             if tier == SimLod::Full {
-                world.unlock_joint(first);
+                on.unlock(first);
                 (f.still, f.locked, f.wait) = (0.0, -1.0, LOCK_AFTER.value());
                 continue;
             }
-            if world.is_locked(first) {
+            if on.is_locked(first) {
                 f.locked = f.locked.max(0.0) + dt.value();
                 f.still = 0.0;
                 if f.locked >= HOLDS {
@@ -173,16 +160,16 @@ impl Locker {
                 }
                 (f.still, f.locked) = (0.0, -1.0);
             }
-            let still = !f.worked && f.joints.iter().all(|j| world.joint_speed(j.0).is_some_and(|v| v < LOCK_BELOW));
+            let still = !f.worked && f.joints.iter().all(|j| on.speed(j.0).is_some_and(|v| v < LOCK_BELOW));
             f.still = if still { f.still + dt.value() } else { 0.0 };
-            if f.still >= f.wait && f.lock(world) {
+            if f.still >= f.wait && f.lock(on) {
                 (f.still, f.locked) = (0.0, 0.0);
             }
         }
     }
 
     /// Finds what moves together, from the machine as it is built, the first time it is asked.
-    fn gather(&mut self, world: &World) {
+    fn gather(&mut self, on: &impl Lockable) {
         if !self.functions.is_empty() {
             return;
         }
@@ -194,14 +181,14 @@ impl Locker {
             locked: -1.0,
             worked: false,
         };
-        let together = world.moving_together().into_iter();
+        let together = on.moving_together().into_iter();
         self.functions = together.filter(|f| f.iter().any(|&j| watched(j).is_some())).map(function).collect();
     }
 
     /// How many of its joints are locked, and how many it watches.
     #[must_use]
-    pub fn locked(&self, world: &World) -> (usize, usize) {
-        (self.joints.iter().filter(|w| world.is_locked(w.0)).count(), self.joints.len())
+    pub fn locked(&self, on: &impl Lockable) -> (usize, usize) {
+        (self.joints.iter().filter(|w| on.is_locked(w.0)).count(), self.joints.len())
     }
 }
 

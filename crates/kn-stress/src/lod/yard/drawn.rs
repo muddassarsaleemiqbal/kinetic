@@ -91,7 +91,7 @@ impl Yard {
         for (id, c) in (0u32..).zip(&self.cranes) {
             let (tier, stands) = (tier(id), stands(id, c.parked));
             let of = |(b, shape, pose)| YardPart { key: (id + 1, Some(b)), shape, pose, tier, stands };
-            out.extend(movers(&c.stage.world).map(of));
+            out.extend(c.movers().map(of));
         }
         for k in 0..self.size.sets {
             let id = self.size.machines() - self.size.sets + k;
@@ -111,8 +111,7 @@ impl Yard {
     /// The lines the cranes' ropes lie on.
     #[must_use]
     pub fn ropes(&self) -> Vec<Vec<DVec3>> {
-        let of = |world: &World| world.ropes().map(|r| world.rope_curve(r)).collect::<Vec<_>>();
-        self.cranes.iter().flat_map(|c| of(&c.stage.world)).collect()
+        self.cranes.iter().flat_map(super::Crane::ropes).collect()
     }
 
     /// The ground's height at `x`, `z`, m, and what lies on top there.

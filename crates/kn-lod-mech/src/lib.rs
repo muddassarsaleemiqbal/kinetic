@@ -12,6 +12,6 @@ mod lock;
 mod pace;
 mod reduced;
 
-pub use lock::{LOCK_AFTER, LOCK_BELOW, LOCK_SHARE, Locker};
+pub use lock::{LOCK_AFTER, LOCK_BELOW, LOCK_SHARE, Lockable, Locker};
 pub use pace::{Pace, guards_meet};
 pub use reduced::{ReduceError, ReducedTree, Vehicle, Wheel};

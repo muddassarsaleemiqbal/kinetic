@@ -87,6 +87,10 @@ path or in a ratio coupling moves with others, and `World::lock_joints` locks th
 pivot with its cylinder's pins and rod, a drum with its geared motor, a wheel's linkage on its balls. Their holds are taken
 together by virtual work over each motion the loops allow. One under an external row is refused.
 
+The locker asks a `Lockable` machine, so that one stepped by the machine solver (`kn-implicit`) has its joints locked too
+(decision §1315): held there by dry friction of as much as holds it, its oil still pushing. That solver takes a step in
+one factorisation whatever is locked, so there a lock keeps a machine still and does not make it cheaper.
+
 On a typical crane, excavator, truck or 100,000-part road train, **70–90% of articulated joints are stationary** at any
 given instant: cab doors, bonnets, outriggers stowed, telescopic boom sections held by counterbalance valves, unused
 PTO shafts, parked crane jibs, or control levers at rest.
