@@ -5,13 +5,17 @@
 //!   −k x₀ / (h k / 2 + c)`. The solver moves places by the rates it ends with, and a spring read half way loses `ω h / 4` of
 //!   critical a radian, what the world's own rows lose (`kn-constraint`, `external.rs`), and is stable at any step: the
 //!   recurrence's determinant is `1 / (1 + ω² h² / 2)`.
+//! - **Compliant, its force a mean over the step** (`World::average_external_row`), `F = −k (x₀ + h (u₁ − u₀) / 4) − c u₁`:
+//!   places move by the rates a step ends with, so those rates stand half a step before the places, and there Newmark's average
+//!   acceleration, the trapezoid's rule, reads `x₁ − 2 x₀ + x₋₁ = −(h ω)² (x₁ + 2 x₀ + x₋₁) / 4`. It takes nothing from a swing at
+//!   any step.
 //! - **Series**, a carcass in series with a tread, by backward Euler as `kn-constraint`'s `series.rs` has it: `soft = 1 / h (h k +
 //!   c) + tread / h`, `target = drift − k u₀ / (h k + c)`.
 //! - **Unilateral**: `J v ≥ −gap / h`, and an overlap taken out as the solver takes out a stop's (SPOOK).
 //! - **Crush**: held at no more than its cap while the stroke lasts, rigid at its end.
 //! - **Bounded**, **OneWay**, **Resist**: a rate, and its bounds.
 
-use kn_articulation::{ExternalEntry, ExternalKind, ExternalSide};
+use kn_articulation::{ExternalEntry, ExternalKind, ExternalSide, JointPlace};
 use kn_implicit::{External, Given, Grip, Law, Side};
 use kn_math::det;
 
@@ -25,7 +29,7 @@ const KEPT: f64 = 1.0 / 9.0;
 
 /// Whether the solver takes this row's kind.
 pub(super) fn taken(e: &ExternalEntry) -> bool {
-    e.line.is_none() && !e.mean
+    e.line.is_none()
 }
 
 impl World {
@@ -35,7 +39,7 @@ impl World {
         rows.clear();
         rows.extend(self.externals.iter().map(|e| External {
             sides: e.sides.map(|s| s.and_then(|s| self.lent_side(built, &s))),
-            law: law(e, h),
+            law: law(e, h, if e.mean { self.rate_now(e) } else { 0.0 }),
             partner: e.partner,
             was: Given {
                 impulse: if e.lambda_step > 0.0 { e.lambda * h / e.lambda_step } else { 0.0 },
@@ -46,6 +50,23 @@ impl World {
         self.lend_touches(built, h, &mut rows);
         built.solver.set_externals(&rows);
         built.rows = rows;
+    }
+
+    /// How fast the row `e`'s bodies and joints move along it as they stand.
+    fn rate_now(&self, e: &ExternalEntry) -> f64 {
+        let link = |tree: usize, link: usize| self.trees.get(tree).and_then(|t| t.links.get(link));
+        let rate = |side: &ExternalSide| match *side {
+            ExternalSide::Body { body, force, local, moment } => {
+                let (v, w) = self.velocity_of(body);
+                let lever = self.pose_of(body).rotation * local;
+                v.dot(force) + w.dot(lever.cross(force) + moment)
+            }
+            ExternalSide::Dof { joint, j } => match self.joints.get(joint).map(|j| j.place) {
+                Some(JointPlace::Tree { tree, link: l }) => link(tree, l).map_or(0.0, |l| l.qd.dot(j)),
+                _ => 0.0,
+            },
+        };
+        e.sides.iter().flatten().map(rate).sum()
     }
 
     /// A side of a row on the working copy; `None` for one that is gone.
@@ -66,8 +87,8 @@ impl World {
     }
 }
 
-/// The row `e`'s law over a step of `h`.
-fn law(e: &ExternalEntry, h: f64) -> Law {
+/// The row `e`'s law over a step of `h`, its bodies moving along it at `came` as the step begins where its force is a mean.
+fn law(e: &ExternalEntry, h: f64, came: f64) -> Law {
     let grip = e.coulomb.map(|c| Grip { normal: c.normal, mu: c.mu, hold: h * c.cohesion });
     let within = |most: f64| Law { least: -most, most, grip, ..Law::default() };
     let pushing = |target: f64, most: f64| Law { target, least: 0.0, most, ..Law::default() };
@@ -84,13 +105,14 @@ fn law(e: &ExternalEntry, h: f64) -> Law {
         ExternalKind::Resist { cap, rate } => pushing(rate, h * det::max(cap, 0.0)),
         ExternalKind::Unilateral { gap } => closing(gap + e.moved, f64::INFINITY),
         ExternalKind::Compliant { stiffness, damping, position, least, most } => {
-            let s = 0.5 * h * stiffness + damping;
+            let (part, was) = if e.mean { (0.25 * h * stiffness, came) } else { (0.5 * h * stiffness, 0.0) };
+            let s = part + damping;
             if s <= 0.0 {
                 return Law::default();
             }
             Law {
                 soft: 1.0 / (h * s),
-                target: -stiffness * (position + e.moved) / s,
+                target: (part * was - stiffness * (position + e.moved)) / s,
                 least: h * least,
                 most: h * most,
                 ..Law::default()

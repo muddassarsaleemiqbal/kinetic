@@ -79,6 +79,8 @@ impl Train {
         let table = table()?;
         let lift = table.at(Meters::new(0.0)).lift.value();
         let mut world = World::new(Settings::default());
+        // Three hundred bodies on wheels, bogies and couplers are one sparse machine (decisions §1426).
+        world.set_machine_solver(true);
         let dt = world.settings().step.value();
         let mut designs = vec![LOCOMOTIVE, LOCOMOTIVE];
         designs.extend((0..wagons).map(|_| WAGON));

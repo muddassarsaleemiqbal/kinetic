@@ -194,12 +194,17 @@ impl Unit {
             self.target[r] = e.law.target + (self.soft[r] - e.law.soft) * was;
         }
         let was = given.get(self.rows[0]).copied().unwrap_or_default();
+        let u = self.rates(|i| bodies.get(i).map(|b| (b.v, b.w)));
+        // At the bound nearer to what it gave: a spring that only pulls stands at its upper, nought, when it gives nothing.
+        let lower = externals.get(self.rows[0]).is_none_or(|e| {
+            let [lo, hi] = bounds(e, u[0], given).map(|b| (was.impulse - b).abs());
+            lo < hi || lo == hi && was.impulse <= 0.0
+        });
         self.piece[0] = match (was.bound, self.n) {
             (false, _) => 0,
-            (true, 1) if was.impulse <= 0.0 => -1,
+            (true, 1) if lower => -1,
             (true, _) => 1,
         };
-        let u = self.rates(|i| bodies.get(i).map(|b| (b.v, b.w)));
         self.line = self.on_piece(externals, u, given);
     }
 

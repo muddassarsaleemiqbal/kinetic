@@ -206,7 +206,10 @@ impl Car {
     /// [`ReduceError`]; it stays as it was.
     pub fn reduce(&mut self) -> Result<Joules, ReduceError> {
         self.compile()?;
-        self.tree.as_mut().ok_or(ReduceError::Not)?.reduce(&mut self.world)
+        let lost = self.tree.as_mut().ok_or(ReduceError::Not)?.reduce(&mut self.world)?;
+        // A body on four slides has no loop: the world's own solver, which its slides were fitted on, is as quick.
+        self.world.set_machine_solver(false);
+        Ok(lost)
     }
 
     /// Puts its suspension back. Returns the kinetic energy that took.
@@ -215,7 +218,9 @@ impl Car {
     ///
     /// [`ReduceError`]; it stays reduced.
     pub fn restore(&mut self) -> Result<Joules, ReduceError> {
-        self.tree.as_mut().ok_or(ReduceError::Not)?.restore(&mut self.world)
+        let lost = self.tree.as_mut().ok_or(ReduceError::Not)?.restore(&mut self.world)?;
+        self.world.set_machine_solver(true);
+        Ok(lost)
     }
 
     /// It as bytes: its world, its tyres and its reduced tree, in use or not.

@@ -237,3 +237,61 @@ fn a_weld_carries_what_its_halves_pass() {
     assert!(load.force.length() < 0.05, "{load:?}");
     assert!((load.moment.length() - want).abs() < 0.05, "{load:?} for {want}");
 }
+
+/// A 10 kg ball at 1 m/s along x on a spring of `hertz` whose force is its mean over a step (`World::average_external_row`), `gap`
+/// from its rest, bounded to `most` pulling.
+fn sprung(hertz: f64, gap: f64, most: f64) -> (World, BodyId, f64) {
+    let mut world = World::new(Settings { gravity: DVec3::ZERO, ..Settings::default() });
+    world.set_machine_solver(true);
+    let shape = Shape::Box { half_extents: DVec3::splat(0.05) };
+    let inertia = [0.01, 0.01, 0.01].map(KilogramMetersSquared::new);
+    let mass = MassProperties { mass: Kilograms::new(10.0), inertia, volume: shape.volume() };
+    let mut desc = BodyDesc::dynamic(shape, Material::STEEL, straight(DVec3::ZERO)).with_mass(mass);
+    desc.velocity = DVec3::X;
+    let ball = world.add_body(&desc).unwrap();
+    let omega = 2.0 * core::f64::consts::PI * hertz;
+    let kind = ExternalKind::Compliant {
+        stiffness: 10.0 * omega * omega,
+        damping: 0.0,
+        position: -gap,
+        least: f64::NEG_INFINITY,
+        most,
+    };
+    let side = RowSide::Body { body: ball, force: DVec3::X, point: DVec3::ZERO, moment: DVec3::ZERO };
+    let row = world.add_external_row(&[side], kind).unwrap();
+    assert!(world.average_external_row(row, true));
+    (world, ball, omega)
+}
+
+/// On the spring that takes nothing it swings as far in its tenth second as in its first, at 2, 8 and 30 Hz.
+#[test]
+fn a_spring_at_its_mean_force_swings_on_in_the_machine() {
+    for hertz in [2.0, 8.0, 30.0] {
+        let (mut world, ball, omega) = sprung(hertz, 0.0, f64::INFINITY);
+        let mut far = [0.0_f64; 2];
+        for n in 0..2400 {
+            world.step();
+            assert!(world.on_machine_solver(), "{:?}", world.machine_refusal());
+            let x = world.pose(ball).unwrap().position.x;
+            if n < 240 {
+                far[0] = far[0].max(x);
+            } else if n >= 2160 {
+                far[1] = far[1].max(x);
+            }
+        }
+        assert!((far[1] / far[0] - 1.0).abs() < 2e-3, "{hertz} Hz: {far:?} m, by its law {}", 1.0 / omega);
+    }
+}
+
+/// Struck, a spring that only pushes gives back the speed it took.
+#[test]
+fn a_spring_that_only_pushes_returns_what_it_took_in_the_machine() {
+    for (hertz, gap) in [(8.0, 0.030), (8.0, 0.031), (20.0, 0.0322), (3.0, 0.0333)] {
+        let (mut world, ball, _) = sprung(hertz, gap, 0.0);
+        for _ in 0..120 {
+            world.step();
+        }
+        let v = world.velocity(ball).unwrap().0.x;
+        assert!((v + 1.0).abs() < 0.05, "{hertz} Hz, {gap} m off: back at {v} m/s");
+    }
+}

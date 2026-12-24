@@ -34237,6 +34237,39 @@ Machines, piles, vehicles, trains, ploughs and diggers (A, C, E, F, H, I, C1 to 
 
 **Result.** Two matrices a solve for three, and 3.5 % fewer instructions for AW5. In time that is less than this machine can tell. New hashes for scenes with wings, from the last digits.
 
+## §1426 The long train steps on the machine solver, and a row may hold its force's mean there (2026-12-24, speed S14)
+
+**The gap.** C3's train is 42 vehicles, some 300 bodies on hinges and sliders, joined by couplers: after §1420 its world still took 23 of its frame's 41 ms.
+The machine solver of §1318 factorises the whole of it as one sparse matrix, every body an unknown, but refused every step in which a coupler bore a load: a draft gear's row holds the
+mean of its force over the step (`World::average_external_row`, issue #129), so that no energy is lost to the step, and that law it had not.
+
+**Decided.**
+- **The mean's law there.** The solver moves places by the rates a step ends with. Those rates then stand half a step before the places, and between such rates
+  and places Newmark's average acceleration (the trapezoid's rule) reads `x₁ − 2 x₀ + x₋₁ = −(h ω)² (x₁ + 2 x₀ + x₋₁) / 4`: the row's force is `F = −k (x₀ + h (u₁ − u₀) / 4) − c u₁`, `u₀` the rate along the
+  row as the step begins. It takes nothing from a swing at any step. The force read half way, `−k (x₀ + h u₁ / 2)`, which its other springs have, takes `ω h / 4` of critical.
+- **A row that rests on a bound goes to the bound nearer what it gave.** One that stood at a bound with nothing on it was always begun at its lower: right for a push, but a spring that only pulls has `−∞`
+  there, and the step came out as not a number. No scene met it before, since such springs were all of the mean kind.
+- **C3 asks for it.** Only rows along a line are refused now.
+- **A town's reduced car does not.** Its slides' springs are of the mean kind, so it was refused before and would be taken now. A body on four slides has no loop for the machine solver to gain on, and its slides were fitted on the world's own
+  solver: on the other it turned 2.8 % faster than the whole car. `Car::reduce` switches it off and `Car::restore` on.
+
+**Measured** (cloud Xeon, nothing else running, 60 frames in turn): C3's whole frame 41.5 to 23.5 ms, the world's part of it 22.7 to 5.0. With the wheels' ellipse of §1427, 8.4 (budget 4).
+
+**Tests.** A 10 kg ball on such a spring at 2, 8 and 30 Hz swings as far in its tenth second as in its first within 0.1 %; struck, one that only pushes gives back the speed within 0.1 % at 3 and 8 Hz and 1.1 % at 20.
+All of C3's run compared with the world's own solver's:
+
+| | own solver | machine solver |
+|---|---|---|
+| speed at 30, 60 and 85 s, m/s | 16.768, 18.685, 19.322 | 16.761, 18.682, 19.331 |
+| in the stop at 95, 110 and 124 s, m/s | 16.813, 12.948, 8.550 | 16.815, 12.967, 8.587 |
+| most pull before the stop, and in it | 248, 262 kN | 242, 271 kN |
+| most push before the stop, and in it | 113, 599 kN | 109, 592 kN |
+
+On the couplers' own tests forced onto it (240 Hz): eight of eleven pass; the knuckle's gear closes by 16.3 mm where the hand has 16.9 and parts at 0.536 m/s for 0.550, and both close in as the step shortens, in the first
+order where the world's own solver is in the second. The two peaks of the struck string's wave are right on it. Those tests stay on the world's own solver.
+
+**Left.** The machine solver's own list in §1318; none of it is in a train on its rails.
+
 ## 1417. A tree is at rest when its points stayed where they were, not when it is slow (`kn_articulation::rest`)
 
 `speed` read a tree slower than `SLEEP_SPEED`, 0.05 m/s, as still whatever its points had done, and the window's 2 mm
