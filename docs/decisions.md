@@ -32206,3 +32206,14 @@ in the air, are those rams' now. The barrels under the lifting gear are bodies, 
 
 **Left as they are:** the jib, whose load hangs from its head; the frames and the boom, whose ram was a body already; and the nuts, each with its wrench.
 
+
+---
+
+## 1253. A hollow part of metal is seen as metal (`kn_shell::Paint::named`) (2026-12-24)
+
+A body of a hollow thing is a solid of the same shape to the solver, its metal thinned to the thing's own weight. A lab painted and named a body by its density alone, so an aluminium
+tube, a car's door and the hull of a machine came out as brown as wood, and the damage lab's pointer said "3.2 kg of wood" of a tube.
+
+**The decision.** `Paint::named` knows a metal, and glass, by its stiffness first, which thinning leaves as it is: steel from 150 GPa, iron from 90, aluminium from 60, and glass there if it is
+brittle; wood from 5 GPa, and ice there if it is as weak and light as ice. The rest it knows by its density as before, with concrete, stone and soil from 1500 kg/m³. The labels of the damage lab and the paints of the physics lab, which had their
+own copies of the rule, ask it. The spade's ash shaft and the car door's side window were steel but for their weight; they have ash's and glass's stiffness now.

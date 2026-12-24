@@ -13,7 +13,7 @@ use kn_physics::{
     BodyDesc, BodyId, ExternalKind, ExternalRowId, JointDesc, JointKind, Material, Pose, RowSide, Settings, Shape,
     World,
 };
-use kn_units::{KilogramsPerCubicMeter, Meters, Newtons, NewtonsPerMeter, Radians};
+use kn_units::{KilogramsPerCubicMeter, Meters, Newtons, NewtonsPerMeter, Pascals, Radians};
 
 use super::rams::ram;
 
@@ -83,7 +83,7 @@ impl CarDoor {
         let mut world = World::new(Settings::default());
         let (size, mass) = DOOR;
         let fixed = |size: DVec3, at: DVec3| BodyDesc::fixed(Shape::cuboid(size), Material::STEEL, Pose::at(at));
-        world.add_body(&fixed(DVec3::new(3.0, 0.2, 2.0), DVec3::Y * -0.1)).ok()?;
+        world.add_body(&fixed(DVec3::new(6.0, 0.2, 5.0), DVec3::new(0.6, -0.1, 0.4))).ok()?;
         // The frame: its sill, three posts on pins in it and its head on their tops, behind the door's face.
         let (w, h) = (0.5 * size.x + 0.052, 0.5 * size.y + 0.052);
         let beyond = w + WINDOW.x + 0.12;
@@ -278,7 +278,13 @@ fn window(
     let racked = Racked::on(world, at, rebate)?;
     // What is seen of it is as thick as a body may be, and weighs what the pane does.
     let seen = DVec3::new(across, high, 0.01);
-    let glass = Material { density: KilogramsPerCubicMeter::new(2_500.0 * thick / seen.z), ..Material::STEEL };
+    let glass = Material {
+        density: KilogramsPerCubicMeter::new(2_500.0 * thick / seen.z),
+        // Soda-lime glass (EN 572-1): as stiff as aluminium, and brittle.
+        youngs_modulus: Pascals::new(70e9),
+        crushes: Some(Pascals::new(800e6)),
+        ..Material::STEEL
+    };
     let middle = DVec3::new(x, top - 0.5 * high, 0.0);
     let pane = world.add_body(&BodyDesc::dynamic(Shape::cuboid(seen), glass, Pose::at(middle))).ok()?;
     world.set_group(pane, 1);

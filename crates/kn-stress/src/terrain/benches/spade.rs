@@ -20,7 +20,7 @@ pub(super) const ORIGIN: f64 = 0.5;
 
 /// A shovel whose grip is `grip` m from its edge, numbered `id` in the terrain's commits, its origin at `pose`: +x to the edge, +y out of the blade's face.
 pub(super) fn made(world: &mut World, grip: f64, id: u32, pose: Pose) -> Option<(BodyId, Shovel)> {
-    let ash = Material { density: ASH, ..Material::STEEL };
+    let ash = Material { density: ASH, youngs_modulus: Material::WOOD.youngs_modulus, ..Material::STEEL };
     let steel = Material { density: LIGHT, ..Material::STEEL };
     let length = grip - 0.5 * BLADE.length.value();
     let plate = Part::new(

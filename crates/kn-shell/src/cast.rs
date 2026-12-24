@@ -49,22 +49,50 @@ impl Paint {
     /// Aluminium's colour.
     pub const ALUMINIUM: [u8; 3] = [190, 196, 204];
 
-    /// A material's own look, by its density: steel, aluminium, concrete, rubber, wood.
+    /// Iron's, steel's, glass's, wood's and ice's.
+    const IRON: [u8; 3] = [118, 122, 130];
+    const STEEL: [u8; 3] = [150, 158, 170];
+    const GLASS: [u8; 3] = [178, 204, 212];
+    const WOOD: [u8; 3] = [176, 128, 78];
+    const ICE: [u8; 3] = [214, 230, 240];
+
+    /// A material's own look: steel, iron, aluminium, glass, ice, wood, concrete, rubber.
     #[must_use]
     pub fn of(material: &Material) -> Self {
-        let d = material.density.value();
-        let rgb = if d > 7000.0 {
-            [150, 158, 170]
-        } else if d > 2500.0 {
-            Self::ALUMINIUM
-        } else if d > 2000.0 {
-            [160, 156, 148]
-        } else if d > 800.0 {
-            [40, 40, 44]
+        Self::named(material).1
+    }
+
+    /// What a material is, near enough for a label, and its own look. Metals, glass, ice and wood are known by their stiffness, for a hollow body of theirs is a
+    /// solid one of a thinned metal to the solver, as light as wood; the rest by their density.
+    #[must_use]
+    pub fn named(material: &Material) -> (&'static str, Self) {
+        let (stiff, dense) = (material.youngs_modulus.value(), material.density.value());
+        let dull = |rgb| Self { rgb, metal: false };
+        let bare = |rgb| Self { rgb, metal: true };
+        if dense > 12_000.0 {
+            ("something dense", bare(Self::STEEL))
+        } else if stiff > 150e9 || dense > 7_000.0 && stiff < 60e9 {
+            ("steel", bare(Self::STEEL))
+        } else if stiff > 90e9 {
+            ("iron", bare(Self::IRON))
+        } else if stiff > 60e9 && material.crushes.is_some() {
+            ("glass", dull(Self::GLASS))
+        } else if stiff > 60e9 {
+            ("aluminium", bare(Self::ALUMINIUM))
+        } else if stiff > 5e9 && material.ultimate_strength.value() < 2e6 && dense < 1_000.0 {
+            ("ice", dull(Self::ICE))
+        } else if (5e9..20e9).contains(&stiff) {
+            // A full crate may weigh what it likes.
+            ("wood", dull(Self::WOOD))
+        } else if dense > 1_500.0 {
+            ("concrete", dull([160, 156, 148]))
+        } else if dense > 800.0 {
+            ("rubber or plastic", dull([40, 40, 44]))
+        } else if dense > 100.0 {
+            ("wood", dull(Self::WOOD))
         } else {
-            [176, 128, 78]
-        };
-        Self { rgb, metal: d > 2500.0 }
+            ("foam", dull(Self::WOOD))
+        }
     }
 
     /// The same, of another colour.
@@ -387,6 +415,21 @@ mod tests {
     use super::*;
     use kn_math::DVec3;
     use kn_units::Meters;
+
+    /// A material is known for what it is, and a thinned metal, a hollow part's, still for that metal.
+    #[test]
+    fn a_hollow_metal_part_is_no_wood() {
+        let named = |m: Material| Paint::named(&m).0;
+        let thinned = |m: Material, d: f64| Material { density: kn_units::KilogramsPerCubicMeter::new(d), ..m };
+        let whole = [Material::STEEL, Material::IRON, Material::ALUMINIUM, Material::CONCRETE, Material::RUBBER];
+        assert_eq!(whole.map(named), ["steel", "iron", "aluminium", "concrete", "rubber or plastic"]);
+        assert_eq!(named(Material::WOOD), "wood");
+        assert_eq!(named(thinned(Material::STEEL, 450.0)), "steel");
+        assert_eq!(named(thinned(Material::ALUMINIUM, 630.0)), "aluminium");
+        assert_eq!(named(thinned(Material::WOOD, 990.0)), "wood");
+        assert_eq!(named(thinned(Material::RUBBER, 40.0)), "foam");
+        assert!(Paint::of(&thinned(Material::STEEL, 450.0)).metal);
+    }
 
     #[derive(Resource)]
     struct Spin(f64);

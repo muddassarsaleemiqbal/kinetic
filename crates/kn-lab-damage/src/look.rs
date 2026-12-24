@@ -109,13 +109,16 @@ fn framed(lab: &Lab) -> Option<(DVec3, DVec3)> {
             Station::Bend | Station::Press => across(DVec3::new(0.0, 1.7, 0.0), 3.2),
             Station::Bolt | Station::Weld => across(DVec3::new(0.0, 1.5, 0.0), 0.8),
             // The winches' drums stand five metres up, so the span of what moves leaves them off the top of the picture.
-            Station::Wound => across(DVec3::new(0.6, 2.9, 0.0), 9.0),
+            Station::Wound => Some((DVec3::new(8.0, 4.4, 4.2), DVec3::new(0.0, 2.75, 0.0))),
             Station::Skin => across(DVec3::new(0.0, 1.35, 0.0), 3.2),
             Station::Tip => Some((DVec3::new(4.4, 3.2, 5.2), DVec3::new(0.0, 1.4, 0.0))),
             // Beside one another along z: seen from before their ends.
             Station::Alloy | Station::Sections => Some((DVec3::new(4.6, 2.6, 3.0), DVec3::new(0.8, 1.45, 0.0))),
             Station::Unheld => Some((DVec3::new(8.0, 3.6, 5.2), DVec3::new(1.8, 1.5, 0.0))),
-            Station::Snapping => Some((DVec3::new(3.4, 2.4, 2.8), DVec3::new(-0.1, 1.2, 0.0))),
+            Station::Snapping => Some((DVec3::new(1.7, 2.5, 4.0), DVec3::new(-0.2, 1.15, 0.0))),
+            Station::Parting => Some((DVec3::new(1.6, 4.4, 7.4), DVec3::new(1.2, 0.6, 0.0))),
+            // Its ram is under its deck, whose underside is seen from the end that goes up.
+            Station::Lashed => Some((DVec3::new(6.6, 1.7, 5.0), DVec3::new(0.0, 1.1, 0.0))),
             Station::Rigged => Some((DVec3::new(6.2, 3.0, 4.2), DVec3::new(0.6, 1.25, 0.0))),
             _ => None,
         },

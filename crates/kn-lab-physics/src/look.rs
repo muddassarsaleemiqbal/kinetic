@@ -4,6 +4,7 @@ use bevy::prelude::*;
 use kn_physics::{BodyId, Material, Pose, Shape};
 
 use super::gears::GearSpec;
+use kn_shell::Paint;
 use kn_shell::draw::{f32_of, shape_mesh as plain};
 
 /// What a body looks like beyond its shape.
@@ -94,7 +95,7 @@ impl Looks {
             return h.clone();
         }
         let [r, g, b] = rgb.map(|c| f32::from(c) / 255.0);
-        let metal = visual.material.density.value() > 2500.0 && !matches!(visual.look, Look::Painted(_));
+        let metal = Paint::of(&visual.material).metal && !matches!(visual.look, Look::Painted(_));
         let handle = materials.add(StandardMaterial {
             base_color: Color::srgb(r, g, b),
             perceptual_roughness: if metal { 0.45 } else { 0.85 },
@@ -108,24 +109,12 @@ impl Looks {
 
 /// A material's colour, by what it is.
 fn colour(material: &Material, look: Look) -> [u8; 3] {
-    let d = material.density.value();
-    let base = if d > 7000.0 {
-        [150, 158, 170]
-    } else if d > 2500.0 {
-        [190, 196, 204]
-    } else if d > 2000.0 {
-        [160, 156, 148]
-    } else if d > 800.0 {
-        [40, 40, 44]
-    } else {
-        [176, 128, 78]
-    };
     match look {
         Look::Gear(spec) if spec.teeth < 30 => [200, 150, 60],
         Look::Gear(_) => [214, 218, 224],
         Look::Striped => [120, 60, 50],
         Look::Painted(rgb) => rgb,
-        _ => base,
+        _ => Paint::of(material).rgb,
     }
 }
 

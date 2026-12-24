@@ -13,8 +13,9 @@ use bevy::prelude::*;
 use kn_impact::Pane;
 use kn_math::DVec3;
 use kn_physics::{BodyId, World};
+use kn_shell::Paint;
 use kn_shell::tip::{Pointer, hit_shape};
-use kn_units::{Kilograms, KilogramsPerCubicMeter};
+use kn_units::Kilograms;
 
 use crate::sim::{Lab, Rig};
 
@@ -193,8 +194,8 @@ fn read(rig: &Rig, ray: (DVec3, DVec3)) -> Option<String> {
     let (_, body) = world.bodies().filter_map(near).min_by(|a, b| a.0.total_cmp(&b.0))?;
     let made = world.material(body)?;
     let mut out = match world.mass(body) {
-        Some(mass) => format!("{} of {}", weight(mass.mass), stuff(made.density)),
-        None => format!("fixed, of {}", stuff(made.density)),
+        Some(mass) => format!("{} of {}", weight(mass.mass), Paint::named(&made).0),
+        None => format!("fixed, of {}", Paint::named(&made).0),
     };
     let on = |&j: &kn_physics::JointId| world.joint_bodies(j).is_some_and(|(a, b)| a == body || b == body);
     let worst = world
@@ -231,19 +232,6 @@ fn weight(mass: Kilograms) -> String {
         format!("{kg:.1} kg")
     } else {
         format!("{:.0} g", kg * 1e3)
-    }
-}
-
-/// What something so dense is, near enough for a label.
-fn stuff(density: KilogramsPerCubicMeter) -> &'static str {
-    match density.value() {
-        ..100.0 => "foam",
-        100.0..800.0 => "wood",
-        800.0..1_500.0 => "rubber or plastic",
-        1_500.0..2_600.0 => "concrete",
-        2_600.0..3_500.0 => "aluminium",
-        3_500.0..12_000.0 => "steel",
-        _ => "something dense",
     }
 }
 

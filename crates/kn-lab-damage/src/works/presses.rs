@@ -45,8 +45,19 @@ pub(super) fn show(out: &mut Works, machine: &TestingMachine) {
                 out.put(Shape::cuboid(DVec3::new(0.14, 2.32, 0.14)), VEIL, Placed::at(DVec3::new(0.0, 1.155, z)));
             }
         }
-        Station::Parting | Station::Door => beside(out, &rams),
-        Station::Lashed => rams.iter().for_each(|r| under(out, *r)),
+        Station::Parting => beside(out, &rams),
+        Station::Door => {
+            beside(out, &rams);
+            // What the frame's sill stands on.
+            for x in [-0.5, 1.3] {
+                out.put(Shape::cuboid(DVec3::new(0.14, 0.38, 0.3)), VEIL, Placed::at(DVec3::new(x, 0.18, 0.0)));
+            }
+        }
+        Station::Lashed => {
+            rams.iter().for_each(|r| under(out, *r));
+            // The trestle that the deck is hinged on.
+            out.put(Shape::cuboid(DVec3::new(0.16, 0.5, 5.3)), VEIL, Placed::at(DVec3::new(-1.42, 0.245, 0.0)));
+        }
         Station::Skin => gun(out),
         _ => {}
     }
