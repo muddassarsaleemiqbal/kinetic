@@ -39,8 +39,7 @@ const MAX_CHANGES: usize = 32;
 
 /// The rows from which a block solved again, for its friction pairs' directions or its Coulomb caps, starts from its
 /// last answer in place of the impulses the substep began with. The problem has one answer either way; a small block
-/// finds it at once from both, and keeps the rounding it always had. From as many a block leaves out the rows that can bear
-/// nothing (`is_idle`).
+/// finds it at once from both, and keeps the rounding it always had.
 const LARGE: usize = 64;
 /// `(ω h)²` of a spring past which the rate it leaves a row says nothing of the way the row went: 2 radians a substep.
 const TURNS: f64 = 4.0;
@@ -66,6 +65,10 @@ const REGULARISE_STIFF: f64 = 1e-14;
 #[derive(Clone, Debug, Default)]
 pub struct Block {
     pub(crate) rows: Vec<usize>,
+    /// The rows that joined it and can bear nothing (`is_idle`): they are not solved for, but what is there of them, a stiff
+    /// spring above all, tells how the rows that bear are solved ([`Block::has_stiff`]). A person's hands and feet hold by
+    /// such springs, and one that holds nothing yet still has their whole body solved as one (decisions §1445).
+    idle: Vec<usize>,
     /// Its matrix, row-major; empty where the block is large and no reduction reads it: its entries are all there is of it then.
     pub(crate) a: Vec<f64>,
     /// `a`'s entries that are not zero, by row, where the block is large (`sparse.rs`); none where it is not.
@@ -84,7 +87,7 @@ pub struct Block {
     /// coupling joins nothing there, and each part keeps its reduction (`reduce.rs`): scene A's four assemblies,
     /// joined by their pumps' couplings (before loops were left out of them, `kn-physics`, `World::closes_a_loop`),
     /// were projected as one dense set of 170 rows, and a loop joint its pivoting judged dependent opened 6 mm.
-    pub(super) parts: Vec<Block>,
+    pub(super) parts: Vec<Apart>,
     /// Its free rows as they were last factorised, for the substep's next solves (`kept.rs`).
     pub(super) kept: Kept,
     /// On a part's first block, the matrix of the part's contact rows, once a pass has found it (`solve/near.rs`).
@@ -103,6 +106,27 @@ enum State {
     Bound(f64),
 }
 
+/// Where a row stood in the last answer that settled, whatever its bounds then were.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Stood {
+    Free,
+    Lower,
+    Upper,
+    /// Its two bounds were one.
+    Fixed,
+}
+
+impl Stood {
+    fn of(state: State, t: &Terms) -> Self {
+        match state {
+            State::Free => Self::Free,
+            State::Bound(_) if t.lo == t.hi => Self::Fixed,
+            State::Bound(b) if b == t.hi => Self::Upper,
+            State::Bound(_) => Self::Lower,
+        }
+    }
+}
+
 /// A row's terms for one solve: `w = r + Σ A x + soft x`, and the bounds on its impulse `x`.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Terms {
@@ -111,6 +135,16 @@ pub(crate) struct Terms {
     pub(crate) hi: f64,
     /// A rope span's or a compliant external row's compliance `γ`, added to its diagonal (0 for a rigid row).
     pub(crate) soft: f64,
+}
+
+/// One of the blocks a compliant coupling joined, as they stand without it ([`Block::parts`]).
+#[derive(Clone, Debug)]
+pub(super) enum Apart {
+    /// Large, and made with the block.
+    Made(Box<Block>),
+    /// Its rows' places in the block, whose entries are its own: made where the projection has something to move in it. Of
+    /// an engine's seven five slip and are left as they are (decisions §1445).
+    Of(Vec<usize>),
 }
 
 impl Block {
@@ -146,22 +180,27 @@ impl Block {
         Some(answer(free, factor, by))
     }
 
+    /// Its rows and those that only joined it ([`Block::idle`]).
+    pub(super) fn stands<'r>(&'r self, rows: &'r [Row]) -> impl Iterator<Item = &'r Row> {
+        self.rows.iter().chain(&self.idle).filter_map(|&i| rows.get(i))
+    }
+
     /// Whether an external row is among its rows: its terms are then read where the positions will be
     /// (`Part::block_terms`), and it holds its joints there.
     pub(crate) fn has_external(&self, rows: &[Row]) -> bool {
-        self.rows.iter().any(|&i| rows.get(i).is_some_and(|r| matches!(r.kind, Kind::External { .. })))
+        self.stands(rows).any(|r| matches!(r.kind, Kind::External { .. }))
     }
 
     /// Whether a spring too stiff for the substep to follow is among its rows: its joints' stops are
     /// then met where the positions will be too, and held there in the projection.
     pub(crate) fn has_stiff(&self, rows: &[Row], h: f64) -> bool {
-        self.rows.iter().any(|&i| rows.get(i).is_some_and(|r| crate::external::is_stiff(&r.kind, h)))
+        self.stands(rows).any(|r| crate::external::is_stiff(&r.kind, h))
     }
 
     /// Whether a spring that turns its row round within the substep ([`TURNS`]) is among its rows: its joints' friction is
     /// then met where the positions will be, and held there in the projection.
     pub(crate) fn has_turning(&self, rows: &[Row], h: f64) -> bool {
-        self.rows.iter().any(|&i| rows.get(i).is_some_and(|r| crate::external::is_past(&r.kind, h, TURNS)))
+        self.stands(rows).any(|r| crate::external::is_past(&r.kind, h, TURNS))
     }
 }
 
@@ -187,11 +226,16 @@ impl Part<'_> {
         // The rows that form blocks: the joint rows, then the tied normals, by their places in `rows`.
         let mut members: Vec<usize> =
             (0..count).chain(rows.iter().enumerate().skip(count).filter(|(_, r)| is_tied(r)).map(|(i, _)| i)).collect();
-        // Among many (`LARGE`), a row that can bear nothing and bears nothing is only read: it is never free, and adds nothing to what is. More
-        // than half of a train's rows are such, its flanges clear of the rails and its brakes let go.
+        // A row that can bear nothing and bears nothing is only read: it is never free, and adds nothing to what is. More than
+        // half of a train's rows are such, its flanges clear of the rails and its brakes let go, and ten of an engine's 25.
+        // Among many (`LARGE`) it joins nothing either; among few it joins what it stands on, and marks its block as it would
+        // bearing (`Block::idle`).
+        let idle = |r: usize| rows.get(r).is_some_and(|row| row.lambda == 0.0 && row.held == 0.0 && is_idle(&row.kind));
         if members.len() >= LARGE {
-            let idle = |row: &Row| row.lambda == 0.0 && row.held == 0.0 && is_idle(&row.kind);
-            members.retain(|&r| !rows.get(r).is_some_and(idle));
+            members.retain(|&r| !idle(r));
+        }
+        if members.iter().all(|&r| idle(r)) {
+            return Vec::new();
         }
         // No joint row, or one: no sets to find. Scene I's sixteen hydraulic rigs are 640 islands of one cylinder's
         // row a substep, and each paid for the maps below and a parallel pass over one block.
@@ -239,7 +283,19 @@ impl Part<'_> {
         for (i, &r) in members.iter().enumerate() {
             groups.entry(owner.find(i)).or_default().push(r);
         }
-        let mut blocks = self.prepare_all(rows, groups.into_values().collect());
+        let mut quiet: Vec<Vec<usize>> = Vec::with_capacity(groups.len());
+        let mut lists: Vec<Vec<usize>> = Vec::with_capacity(groups.len());
+        for group in groups.into_values() {
+            let (none, bears): (Vec<usize>, Vec<usize>) = group.into_iter().partition(|&r| idle(r));
+            if !bears.is_empty() {
+                quiet.push(none);
+                lists.push(bears);
+            }
+        }
+        let mut blocks = self.prepare_all(rows, lists);
+        for (block, none) in blocks.iter_mut().zip(quiet) {
+            block.idle = none;
+        }
         if !first_row_of_coupling.is_empty() {
             for block in &mut blocks {
                 let compliant = |r: usize| rows.get(r).is_some_and(|row| matches!(row.kind, Kind::Compliant { .. }));
@@ -252,7 +308,11 @@ impl Part<'_> {
                     let place = members.binary_search(&r).ok();
                     parts.entry(place.and_then(|k| alone.get(k)).copied().unwrap_or(r)).or_default().push(r);
                 }
-                block.parts = self.prepare_all(rows, parts.into_values().collect());
+                let (large, small): (Vec<Vec<usize>>, Vec<Vec<usize>>) =
+                    parts.into_values().partition(|p| p.len() >= sparse::LARGE);
+                let place = |r: &usize| block.rows.binary_search(r).ok();
+                block.parts = small.iter().map(|p| Apart::Of(p.iter().filter_map(place).collect())).collect();
+                block.parts.extend(self.prepare_all(rows, large).into_iter().map(|b| Apart::Made(Box::new(b))));
             }
         }
         if kn_body::profile::ENABLED {
@@ -496,7 +556,7 @@ impl Part<'_> {
     fn thrown_round(&mut self, rows: &mut [Row], block: &Block, h: f64) -> bool {
         let mut any = false;
         for &ri in &block.rows {
-            let Some(row) = rows.get(ri).copied().filter(|r| crate::external::is_stiff(&r.kind, h)) else { continue };
+            let Some(row) = rows.get(ri).filter(|r| crate::external::is_stiff(&r.kind, h)).copied() else { continue };
             let Kind::External { start, was, end: Some(end), spring: Some(_), turns: false, .. } = row.kind else {
                 continue;
             };
@@ -522,12 +582,11 @@ impl Part<'_> {
     /// spring where the block had brought 113 J (decisions §865).
     fn means_off(&mut self, rows: &[Row], block: &Block, h: f64) -> bool {
         block.rows.iter().enumerate().any(|(k, &ri)| {
-            let Some(row) = rows.get(ri).copied().filter(|r| matches!(r.kind, Kind::External { mean: true, .. }))
-            else {
+            let Some(row) = rows.get(ri).filter(|r| matches!(r.kind, Kind::External { mean: true, .. })) else {
                 return false;
             };
-            let v = self.row_velocity(&row);
-            let t = self.terms_at(&row, h, v, false);
+            let v = self.row_velocity(row);
+            let t = self.terms_at(row, h, v, false);
             let a = block.entry(k, k);
             let asked = kn_math::det::clamp(row.lambda - (t.r + t.soft * row.lambda) / (a + t.soft), t.lo, t.hi);
             a > 0.0 && (asked - row.lambda).abs() * a > STRAIGHT * (v.abs() + 1e-3)
@@ -795,22 +854,7 @@ fn pivot(
 ) -> (Vec<f64>, bool, fallback::Tried) {
     let mut tried = fallback::Tried::new(terms, start);
     let mut settled = false;
-    let mut state: Vec<State> = terms
-        .iter()
-        .zip(start)
-        .map(|(t, &x0)| {
-            if t.lo == t.hi {
-                State::Bound(t.lo)
-            } else if t.hi.is_finite() && x0 >= t.hi {
-                // Warm start: dry friction that slipped last time most likely slips again.
-                State::Bound(t.hi)
-            } else if x0 > t.lo || t.lo == f64::NEG_INFINITY {
-                State::Free
-            } else {
-                State::Bound(t.lo)
-            }
-        })
-        .collect();
+    let mut state = begun(terms, start, kept.stood(n));
     let mut x = start.to_vec();
     // Which rows are free, and at which bound the others are, decides the answer and the changes after it: a set met
     // before is a cycle, which more changes would only go round again.
@@ -883,7 +927,38 @@ fn pivot(
             break;
         }
     }
+    if settled {
+        kept.settled(state.iter().zip(terms).map(|(&s, t)| Stood::of(s, t)).collect());
+    }
     (fallback::clamped(&x, terms), settled, tried)
+}
+
+/// The rows' states the active set starts from: where they `stood` when the block last settled in this substep, at the
+/// bounds they have now, else as the impulses `start` stand to them.
+///
+/// The relaxing pass's joint frictions may bear twice what the biased one's may (`Kind::Bounded`), so one that slips stands
+/// at half its bound as that pass begins, and by its impulse alone looked held: with four such on a drive line the set
+/// started four changes off and cycled, for every engine of scene M1 at every step (decisions §1445).
+fn begun(terms: &[Terms], start: &[f64], stood: Option<&[Stood]>) -> Vec<State> {
+    terms
+        .iter()
+        .zip(start)
+        .enumerate()
+        .map(|(i, (t, &x0))| {
+            if t.lo == t.hi {
+                return State::Bound(t.lo);
+            }
+            match stood.and_then(|s| s.get(i)) {
+                Some(Stood::Free) => State::Free,
+                Some(Stood::Upper) if t.hi.is_finite() => State::Bound(t.hi),
+                Some(Stood::Lower) if t.lo.is_finite() => State::Bound(t.lo),
+                // Dry friction that slipped last time most likely slips again.
+                _ if t.hi.is_finite() && x0 >= t.hi => State::Bound(t.hi),
+                _ if x0 > t.lo || t.lo == f64::NEG_INFINITY => State::Free,
+                _ => State::Bound(t.lo),
+            }
+        })
+        .collect()
 }
 
 /// Puts at a bound each free row the solve left unmet: a row that depends on the other free rows (`solve_symmetric`

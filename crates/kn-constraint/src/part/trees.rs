@@ -33,8 +33,8 @@ pub(crate) struct Part<'p> {
     pub(crate) contact_sweeps: usize,
     /// The packed solver, for the bodies it shares.
     pub(crate) lone: &'p Lone,
-    /// The awake trees the general solver integrates, sorted.
-    pub(crate) general_trees: &'p [usize],
+    /// Whether each tree is one of the awake ones the general solver integrates.
+    pub(crate) is_general: &'p [bool],
     /// The trees of the packed bodies the general solver's rows also touch (`lone.rs`).
     pub(crate) shared_trees: &'p [usize],
     /// The island's trees.
@@ -120,8 +120,8 @@ impl View for Part<'_> {
         self.externals
     }
 
-    fn general_trees(&self) -> &[usize] {
-        self.general_trees
+    fn is_general(&self) -> &[bool] {
+        self.is_general
     }
 
     fn substep(&self) -> f64 {

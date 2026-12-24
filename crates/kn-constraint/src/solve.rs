@@ -127,9 +127,9 @@ impl Part<'_> {
 
     /// Adds the impulses pushed on the general solver's trees to their velocities (`kn-articulation`, `sparse.rs`).
     pub(crate) fn flush_trees(&mut self) {
-        let general = self.general_trees;
+        let general = self.is_general;
         for (ti, t) in self.trees.mine_mut() {
-            if general.binary_search(&ti).is_ok() {
+            if general.get(ti) == Some(&true) {
                 t.flush();
             }
         }

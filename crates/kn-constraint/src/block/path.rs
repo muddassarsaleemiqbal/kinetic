@@ -16,7 +16,6 @@ use kn_math::DVec3;
 use rayon::prelude::*;
 
 use super::halves::Halves;
-use super::kept::Kept;
 use super::{Block, Reduced, Terms};
 use crate::part::Part;
 use crate::rows::{Row, Side, row_trees};
@@ -183,18 +182,34 @@ impl Part<'_> {
             })
             .collect();
         let reduced = kn_body::profile::phase("blk.factor", || Reduced::new(rows, &members, &a, &free));
-        Block {
-            rows: members,
-            a,
-            entries,
-            pieces,
-            free,
-            reduced,
-            spans,
-            parts: Vec::new(),
-            kept: Kept::default(),
-            near: None,
+        Block { rows: members, a, entries, pieces, free, reduced, spans, ..Block::default() }
+    }
+
+    /// What a unit impulse along `row` gives the row itself, its diagonal in any block.
+    pub(super) fn own_response(&self, row: &Row) -> f64 {
+        let mut own = [0.0];
+        for tree in row_trees(row).into_iter().flatten().filter(|&t| self.trees.slot(t).is_some()) {
+            if let Some(t) = self.trees.get(tree) {
+                let _ = assemble(t, tree, core::slice::from_ref(row), (&[0], 0), &mut own);
+            }
         }
+        let [own] = own;
+        own
+    }
+
+    /// The rows at `places` of a block as a block of their own, its entries the block's.
+    pub(crate) fn share_of(&self, rows: &[Row], block: &Block, places: &[usize]) -> Block {
+        let members: Vec<usize> = places.iter().filter_map(|&k| block.rows.get(k)).copied().collect();
+        let a: Vec<f64> = places.iter().flat_map(|&i| places.iter().map(move |&k| block.entry(i, k))).collect();
+        let free: Vec<f64> = places.iter().filter_map(|&k| block.free.get(k)).copied().collect();
+        let mut trees: Vec<usize> =
+            members.iter().filter_map(|&r| rows.get(r)).flat_map(|r| row_trees(r).into_iter().flatten()).collect();
+        trees.sort_unstable();
+        trees.dedup();
+        let span = |tree| Some((tree, paths(self.trees.get(tree)?, tree, rows, &members)));
+        let spans = trees.into_iter().filter(|&t| self.trees.slot(t).is_some()).filter_map(span).collect();
+        let reduced = Reduced::new(rows, &members, &a, &free);
+        Block { rows: members, a, free, reduced, spans, ..Block::default() }
     }
 
     /// The contact rows of `rows` from `first` on as a block, and what a unit impulse along each gives each row of `beside`, a

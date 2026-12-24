@@ -173,6 +173,8 @@ impl Scene<'_> {
         lone.index.resize(self.trees.len(), STILL);
         lone.trees.clear();
         lone.general_trees.clear();
+        lone.is_general.clear();
+        lone.is_general.resize(self.trees.len(), false);
         lone.shared.clear();
         // Each tree's kind, and whether the packed solver moves it whole (`rigid`, its kept impulses cleared), found
         // on the thread pool (each a look into a tree, scattered in memory: one after another, a 10,000-box pile's
@@ -215,7 +217,12 @@ impl Scene<'_> {
                     }
                     lone.trees.push(ti);
                 }
-                Kind::General => lone.general_trees.push(ti),
+                Kind::General => {
+                    lone.general_trees.push(ti);
+                    if let Some(slot) = lone.is_general.get_mut(ti) {
+                        *slot = true;
+                    }
+                }
             }
         }
         lone.general.clear();

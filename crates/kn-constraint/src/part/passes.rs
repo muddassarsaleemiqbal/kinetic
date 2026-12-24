@@ -69,8 +69,8 @@ impl Part<'_> {
         self.sweep(rows, blocks, true);
         let mut moved: Vec<Option<f64>> =
             rows.iter_mut().map(|row| moved_external(self, row, h).map(|(_, moved, _)| moved)).collect();
-        let (statics, general) = (self.statics, self.general_trees);
-        let steps = |i: usize, t: &kn_articulation::Tree| !t.asleep && general.binary_search(&i).is_ok();
+        let (statics, general) = (self.statics, self.is_general);
+        let steps = |i: usize, t: &kn_articulation::Tree| !t.asleep && general.get(i) == Some(&true);
         for (i, t) in self.trees.mine_mut() {
             if steps(i, t) {
                 t.integrate_positions(statics, h);

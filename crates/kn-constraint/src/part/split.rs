@@ -241,7 +241,7 @@ impl Scene<'_> {
         let h = crate::view::View::substep(self);
         let lone = &*self.lone;
         let shared_trees: Vec<usize> = lone.shared.iter().filter_map(|&i| lone.trees.get(i).copied()).collect();
-        let general_trees = &lone.general_trees;
+        let is_general = &lone.is_general;
         let mut mine: Vec<Vec<(usize, &mut Tree)>> =
             islands.parts.iter().map(|m| Vec::with_capacity(m.trees)).collect();
         let mut others: Vec<Option<&Tree>> = Vec::with_capacity(self.trees.len());
@@ -279,7 +279,7 @@ impl Scene<'_> {
                 branches,
                 contact_sweeps,
                 lone,
-                general_trees,
+                is_general,
                 shared_trees,
                 trees: Trees { place, me: u32::try_from(p).unwrap_or(NO_PART), mine, others },
                 chain: crate::solve::Chain::default(),

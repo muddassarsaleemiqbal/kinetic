@@ -149,8 +149,7 @@ impl Part<'_> {
     /// spring moves it `h δ` in the projection, and leaves that many times that speed's energy in it.
     fn beats(&self, row: &Row) -> f64 {
         let Kind::External { kind: ExternalKind::Compliant { stiffness, .. }, .. } = row.kind else { return 0.0 };
-        let gives = self.immutable_matrix(core::slice::from_ref(row), vec![0]).a.first().copied().unwrap_or(0.0);
-        self.h * self.h * stiffness * gives
+        self.h * self.h * stiffness * self.own_response(row)
     }
 
     /// Whether `tree` hangs from the world by a joint.
@@ -164,11 +163,7 @@ impl Part<'_> {
     /// What no joint holds to the world, a vehicle or a person, is solved as it was: a person's hands and feet hold with such
     /// springs, and with the longer solve people who scrambled up a slope came over its top no more (decisions §1227).
     pub(crate) fn hangs_stiff(&self, rows: &[Row], block: &super::Block) -> bool {
-        let mut on = block
-            .rows
-            .iter()
-            .filter_map(|&i| rows.get(i))
-            .flat_map(|r| crate::rows::row_trees(r).into_iter().flatten());
+        let mut on = block.stands(rows).flat_map(|r| crate::rows::row_trees(r).into_iter().flatten());
         block.has_stiff(rows, self.h) && on.all(|t| self.tree_hangs(t))
     }
 
@@ -185,7 +180,17 @@ impl Part<'_> {
             return out;
         }
         for row in rows {
-            let beats = self.beats(row);
+            // Told only where there is a branch to keep in its tree's whole block: a wheel or a shaft that is a tree of its own
+            // has none (decisions §1445).
+            let mut branched = |t: usize| {
+                let keys = cache.entry(t).or_insert_with(|| self.trees.get(t).map_or_else(Vec::new, branch_keys));
+                keys.iter().any(|&k| k != WHOLE)
+            };
+            let beats = if crate::rows::row_trees(row).into_iter().flatten().any(&mut branched) {
+                self.beats(row)
+            } else {
+                0.0
+            };
             if beats > TOGETHER {
                 let on = crate::rows::row_trees(row).into_iter().flatten();
                 for tree in on.filter(|&t| beats > STIFF || self.tree_hangs(t)) {

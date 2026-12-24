@@ -78,7 +78,8 @@ impl Tree {
     /// Sets the rates and the free root's velocity to keep the links' momenta, read from their velocities as the
     /// constraint solver left them, through the move to the current configuration.
     pub fn keep_momenta(&mut self, statics: &[Pose], g: DVec3, h: f64) {
-        if self.is_lone() || self.links.is_empty() {
+        // A shaft in the world's bearings has its momentum by its rate alone, at any angle: kept already.
+        if self.is_lone() || self.links.is_empty() || self.only_spins() {
             return;
         }
         let mut momenta: Vec<Sv> = self

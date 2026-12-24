@@ -194,7 +194,7 @@ fn part<'a>(place: &'a [(u32, u32)], tree: &'a mut Tree) -> Part<'a> {
         branches: false,
         contact_sweeps: 1,
         lone: Box::leak(Box::default()),
-        general_trees: &[0],
+        is_general: &[true],
         shared_trees: &[],
         trees: Trees::only(place, vec![(0, tree)]),
         chain: Chain::default(),

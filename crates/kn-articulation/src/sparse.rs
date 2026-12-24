@@ -233,6 +233,13 @@ impl Tree {
             return None;
         }
         let mut path = core::mem::take(&mut self.path);
+        let changes = self.pending_along(k, &mut path);
+        self.path = path;
+        Some(changes)
+    }
+
+    /// Link `k`'s velocity and joint-rate change from the pending impulses, its path gathered in `path`.
+    fn pending_along(&self, k: usize, path: &mut Vec<usize>) -> (Sv, DVec3) {
         path.clear();
         let mut i = k;
         while let Some(l) = self.links.get(i) {
@@ -260,8 +267,18 @@ impl Tree {
             (dv, dqd, _) = l.changed(dv_parent, (dy.pending_u, u_slide));
             at = dy.at;
         }
-        self.path = path;
-        Some((dv, dqd))
+        (dv, dqd)
+    }
+
+    /// [`Self::velocity_at`], of a tree that is shared: with impulses pending, in a path of its own.
+    #[must_use]
+    pub fn velocity_of(&self, k: usize) -> (Sv, DVec3) {
+        let Some(l) = self.links.get(k) else { return (Sv::ZERO, DVec3::ZERO) };
+        if !self.pending {
+            return (l.v, l.qd);
+        }
+        let (dv, dqd) = self.pending_along(k, &mut Vec::new());
+        (l.v + dv, l.qd + dqd)
     }
 
     /// Link `k`'s spatial velocity and joint rate, the pending impulses included.

@@ -36,8 +36,8 @@ pub(crate) trait View {
     fn couplings(&self) -> &[CouplingEntry];
     /// The external rows' entries.
     fn externals(&self) -> &[ExternalEntry];
-    /// The awake trees the general solver integrates, sorted.
-    fn general_trees(&self) -> &[usize];
+    /// Whether each tree is one of the awake ones the general solver integrates.
+    fn is_general(&self) -> &[bool];
     /// The substep length, in seconds.
     fn substep(&self) -> f64;
     /// What the contacts' natural frequency is scaled by ([`crate::Scene::contact_scale`]).
@@ -158,8 +158,7 @@ pub(crate) trait View {
     /// Whether tree `tree` holds forces through its free motion: an awake tree the general solver integrates
     /// (`held.rs`).
     fn holds(&self, tree: usize) -> bool {
-        self.general_trees().binary_search(&tree).is_ok()
-            && self.tree(tree).is_some_and(|t| !t.asleep && !t.links.is_empty())
+        self.is_general().get(tree) == Some(&true) && self.tree(tree).is_some_and(|t| !t.asleep && !t.links.is_empty())
     }
 
     /// How far a row on joints' coordinates alone has moved along itself since the substep's start, read from its
@@ -229,8 +228,8 @@ impl View for Scene<'_> {
         self.externals
     }
 
-    fn general_trees(&self) -> &[usize] {
-        &self.lone.general_trees
+    fn is_general(&self) -> &[bool] {
+        &self.lone.is_general
     }
 
     fn substep(&self) -> f64 {

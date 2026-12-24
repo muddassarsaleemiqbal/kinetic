@@ -164,6 +164,43 @@ impl Tree {
         }
     }
 
+    /// Whether it is one shaft in the world's bearings that nothing on it reads the angle of: its acceleration is the same all
+    /// through a step. It spins on its own axis ([`crate::Link::spins_on_its_axis`]) and is held or driven by moments alone; a
+    /// force held on a point beside the axis turns with it, and has another lever at each angle.
+    fn turns_evenly(&self) -> bool {
+        self.leaning.stops.is_empty()
+            && self.held.iter().all(|k| k.force == DVec3::ZERO)
+            && self.only_spins()
+            && self.links.iter().all(|l| l.damping.is_zero())
+    }
+
+    /// Whether it is one shaft in the world's bearings, in balance: nothing it does but turn on its axis, about which its
+    /// inertia is the same at every angle.
+    pub(crate) fn only_spins(&self) -> bool {
+        let [shaft] = self.links.as_slice() else { return false };
+        matches!(shaft.parent, super::Parent::World(_)) && shaft.added.is_zero() && shaft.spins_on_its_axis()
+    }
+
+    /// A step of `h` of a shaft that turns evenly: the one acceleration taken for all of it, which is what Runge-Kutta's four
+    /// stages come to (decisions §1445). Its springs' armature is sized to the substep `substep`, as theirs is.
+    fn even_step(&mut self, statics: &[Pose], g: DVec3, h: f64, substep: f64) -> bool {
+        for l in &mut self.links {
+            l.rk.q0 = Some(l.q);
+            l.rk.qd0 = l.qd;
+            l.rk.v_damp = None;
+        }
+        if !self.articulated_body_with(statics, g, (h, substep), Some(crate::dynamics::BALL_CONDITION)) {
+            return false;
+        }
+        for l in &mut self.links {
+            let (qd, qdd) = (l.rk.qd0, l.dyn_.qdd);
+            l.q = moved(l.q, (qd + qdd * (0.5 * h)) * h);
+            l.qd = qd + qdd * h;
+        }
+        self.forward_kinematics(statics);
+        true
+    }
+
     /// One Runge-Kutta step of `h` from the current state, leaving the tree at the end state, its springs' armature
     /// sized to the substep `substep` (`dynamics.rs`, `compliance`). Returns `false` if the inertia was singular.
     fn rk4_step(&mut self, statics: &[Pose], g: DVec3, h: f64, substep: f64) -> bool {
@@ -291,7 +328,9 @@ impl Tree {
             {
                 return true;
             }
-            if !self.rk4_step(statics, g, dt, h)
+            let stepped =
+                if self.turns_evenly() { self.even_step(statics, g, dt, h) } else { self.rk4_step(statics, g, dt, h) };
+            if !stepped
                 || !self.links.iter().all(|l| l.qd.is_finite() && l.slide.as_ref().is_none_or(|s| s.rate.is_finite()))
             {
                 self.end_leaning(h);
@@ -482,3 +521,6 @@ impl Tree {
         self.refresh_velocities();
     }
 }
+
+#[cfg(test)]
+mod tests;

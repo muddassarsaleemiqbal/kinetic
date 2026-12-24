@@ -32005,6 +32005,42 @@ leaves the track that goes aside under it on its third run, at 12.3 h, or on its
 103 cm further on, it is the fourth for two in eight before these and for five in eight after. The test let it be 14 h, and lets it be 15 now, the
 rails being warmest between 13 and 14.5.
 
+## 1445. An engine's drive line: a block starts from where its rows stood, and shafts that only spin are stepped once (`kn-constraint` `block.rs`, `block/kept.rs`, `block/branch.rs`, `project.rs`; `kn-articulation` `rk4.rs`; speed list S16) (2026-12-24)
+
+**Found.** Two thirds of scene M1's 3,464 million instructions a frame, a thousand engines on their drive lines, were not its engines'
+but the solver's under them. Each drive line is a few shafts in bearings and one block of 25 rows: gears' dampers, dry friction, clutches.
+
+1. Every block of every relaxing pass went round in circles and fell back on §304's way down. Dry friction may bear half its most
+   while biased and the whole while relaxing, so a joint that slips stands at half its bound as the relaxing pass begins, and by its
+   impulse alone was taken to hold. Five such rows let go at once were caught and let go in turn, nine solves and then the way down.
+2. Ten of the 25 rows could bear nothing (a brake let go, a clutch open).
+3. A compliant coupling's block is projected by its parts, and each part's matrix was made anew every substep, though the block has its
+   entries and most parts had nothing to move.
+4. To learn whether a spring is stiff on a branch of a tree, a whole block was made for each spring, on trees that have no branches.
+5. Whether a tree is one of the general solver's was looked for by halving a list of thousands, some ten times a row.
+6. A shaft whose acceleration is the same all through the step took four stages of Runge-Kutta, and two more passes to keep a momentum
+   that its rate says alone.
+
+**Decision.** A block keeps where each row stood when it last settled, at its lower bound, its upper or free, and the next solve in the
+substep starts there, at the bounds the rows then have. Rows that can bear nothing are solved for in a block of no size (§1421 and §1444 had
+that from 128 and 64 rows), but in one under 64 rows they still join what they stand on and still tell how it is solved: whether its stops
+are met where the positions will be, and to what the solve is held. A block's parts take their entries from it, and only those are made that hold a row the projection may
+move. A spring is asked for its beat only where a branch would be kept in its tree's block by it. The general solver's trees are marked in
+a list of their own. A lone shaft in balance in the world's bearings, held and driven by moments alone, moves by its one acceleration,
+`q + h (q̇ + h q̈ / 2)`, which is what the four stages come to.
+
+**Result.** M1, one thread, by `callgrind`: 3,464 to 1,519 million instructions a frame. New hashes wherever a joint slips, a row can bear nothing or a shaft
+stands alone in its bearings; the core scenes A-machine, B-pickups, F-everything, H-pile and
+I-vehicle keep theirs, T6-engines' is new.
+
+**Tried.** Left out altogether, as in a large block, they failed six tests of people. A foot in the air holds nothing yet, but its spring is
+stiff, and by it (`branch.rs`, `TOGETHER`) a person's whole body is one block, where without it each limb is solved in turn against the
+others: leant 32° on a tether the heels rose 2.9° in place of 4.5°, and people turned, climbed out of a trench and went along a slope
+no more.
+
+**Tests.** The solve starts from where the rows stood, at their new bounds. A flywheel on an axis aslant, driven, damped and held by a
+gear, goes 240 steps by its one acceleration as by four stages, to 1e-10; one pushed beside its axis is stepped by stages.
+
 ## 1355. A part's contacts settle on a matrix that has the joints' answer in it (`kn-constraint` `solve/near.rs`; follows §1354) (2026-12-24)
 
 **Context.** Where a tree has both contacts and a joint block, the two were solved in up to eight turns, each against the other's last answer, and each turn swept the contacts to rest through the tree, a row at a time. In the scene that has every system in it

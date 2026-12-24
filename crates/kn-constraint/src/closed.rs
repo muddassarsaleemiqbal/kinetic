@@ -25,12 +25,12 @@ impl Scene<'_> {
     ///
     /// [`Tree::closed`]: kn_articulation::Tree::closed
     pub(crate) fn mark_closed(&mut self, islands: &Islands) {
-        let general = &self.lone.general_trees;
+        let general = &self.lone.is_general;
         let mut closed: Vec<bool> = self
             .trees
             .iter()
             .enumerate()
-            .map(|(ti, t)| general.binary_search(&ti).is_ok() && !t.asleep && free_and_unpushed(t))
+            .map(|(ti, t)| general.get(ti) == Some(&true) && !t.asleep && free_and_unpushed(t))
             .collect();
         let is_closed = |t: usize| closed.get(t).copied().unwrap_or(false);
         let (scene, counts) = (&*self, islands.count(is_closed));

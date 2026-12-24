@@ -57,6 +57,8 @@ pub struct Lone {
     pub(crate) shared: Vec<usize>,
     /// The awake trees the general solver integrates (every awake tree that is not packed).
     pub general_trees: Vec<usize>,
+    /// Whether each tree is one of them: asked some ten times a row a substep.
+    pub(crate) is_general: Vec<bool>,
     /// Those of them whose joints this substep moves by their end rates (`substep.rs`, `Scene::mark_by_end_rate`), sorted.
     pub(crate) end_trees: Vec<usize>,
     /// Simple 2-body point-to-point ropes solved inside the packed solver.

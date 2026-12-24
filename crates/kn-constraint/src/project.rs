@@ -16,7 +16,7 @@
 
 mod replay;
 
-use super::block::{Block, REGULARISE};
+use super::block::{Apart, Block, REGULARISE};
 use super::dense::solve_symmetric;
 use super::rows::{Kind, Owner, Row, Side, Slid, rotation_error, row_trees, sources};
 use crate::part::Part;
@@ -201,13 +201,7 @@ impl Part<'_> {
     pub(crate) fn project_blocks(&mut self, rows: &[Row], blocks: &[Block], h: f64) {
         // A block a compliant coupling joined is projected by its parts (`Block::parts`).
         let blocks: std::borrow::Cow<'_, [Block]> = if blocks.iter().any(|b| !b.parts.is_empty()) {
-            std::borrow::Cow::Owned(
-                blocks
-                    .iter()
-                    .flat_map(|b| if b.parts.is_empty() { core::slice::from_ref(b) } else { b.parts.as_slice() })
-                    .cloned()
-                    .collect(),
-            )
+            std::borrow::Cow::Owned(self.apart(rows, blocks))
         } else {
             std::borrow::Cow::Borrowed(blocks)
         };
@@ -239,6 +233,35 @@ impl Part<'_> {
         for (_, t) in self.trees.mine_mut() {
             t.refresh_poses(statics);
         }
+    }
+
+    /// The blocks the projection takes: each block, or where a compliant coupling joined one its parts, those that hold a row
+    /// that may be moved.
+    fn apart(&self, rows: &[Row], blocks: &[Block]) -> Vec<Block> {
+        // As [`Part::row_target`] has it, of the rows it gives none whatever their places.
+        let moves = |r: Option<&Row>| {
+            r.is_some_and(|row| match (row.kind, row.owner) {
+                (Kind::External { .. } | Kind::Normal { .. } | Kind::Compliant { .. }, _) => false,
+                (Kind::Bounded { .. }, Owner::JointFriction { .. }) => !slips(row),
+                _ => true,
+            })
+        };
+        let mut out = Vec::new();
+        for block in blocks {
+            if block.parts.is_empty() {
+                out.push(block.clone());
+            }
+            out.extend(block.parts.iter().filter_map(|part| {
+                match part {
+                    Apart::Made(part) => Some((**part).clone()),
+                    Apart::Of(places) => places
+                        .iter()
+                        .any(|&k| moves(block.rows.get(k).and_then(|&r| rows.get(r))))
+                        .then(|| self.share_of(rows, block, places)),
+                }
+            }));
+        }
+        out
     }
 
     /// Projects again the blocks whose loops still stand open by more than [`OPEN`]: Newton's method on the positions,
@@ -521,22 +544,22 @@ impl Part<'_> {
             .iter()
             .enumerate()
             .filter_map(|(k, &ri)| {
-                let row = rows.get(ri).copied()?;
+                let row = rows.get(ri)?;
                 // A tied contact's normal (`Kind::Normal`'s `tied`) is projected with the other contacts, below.
                 if matches!(row.kind, Kind::Normal { .. }) {
                     return None;
                 }
                 // Without a loop to shut, a spring takes its share of what the projection moves it by after it
                 // (`external.rs`, `moved_on`).
-                if !looped && gives_in_projection(&row, h) > 0.0 {
+                if !looped && gives_in_projection(row, h) > 0.0 {
                     return None;
                 }
                 let sticks = matches!(row.owner, Owner::JointFriction { .. });
                 if sticks && yields {
                     return None;
                 }
-                let target = self.row_target(&row, h)?;
-                Some((k, row, if placed && sticks { 0.0 } else { target }))
+                let target = self.row_target(row, h)?;
+                Some((k, *row, if placed && sticks { 0.0 } else { target }))
             })
             .collect();
         // Held external rows alone stand where the biased pass left them already: nothing to project.

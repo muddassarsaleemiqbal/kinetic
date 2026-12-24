@@ -119,10 +119,10 @@ impl Scene<'_> {
         }
         // A composite link's riders' applied forces, each at its own centre of mass with its moment (`Rider::torque`
         // in `kn-articulation`).
-        let general = &self.lone.general_trees;
+        let general = &self.lone.is_general;
         self.trees.par_iter_mut().enumerate().with_min_len(TREES).for_each(|(ti, t)| {
             let Tree { links, held, .. } = t;
-            let links = if t.asleep || general.binary_search(&ti).is_err() { &[][..] } else { links.as_slice() };
+            let links = if t.asleep || general.get(ti) != Some(&true) { &[][..] } else { links.as_slice() };
             for (link, l) in links.iter().enumerate() {
                 for r in l.riders.iter().filter(|r| r.force != DVec3::ZERO || r.torque != DVec3::ZERO) {
                     held.push(Held {

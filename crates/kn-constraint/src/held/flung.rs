@@ -14,6 +14,7 @@
 use kn_articulation::{Held, HeldRow, JointKind, JointPlace, Parent, Tree};
 use kn_body::Place;
 use kn_math::DVec3;
+use rayon::prelude::*;
 
 use crate::Scene;
 use crate::substep::FreeMotion;
@@ -41,6 +42,9 @@ const PRIED_GREW: f64 = 1.1;
 
 /// The farthest from its hinge's axis a shaft's centre of mass may lie for it to spin in balance, m.
 const BALANCED: f64 = 1e-6;
+
+/// The trees a thread takes at a time where they are copied or compared.
+const TREES: usize = 32;
 
 /// The trees that loop joints, gears or rows that bind hold, by their place among the scene's, as they stood at the substep's
 /// start.
@@ -70,6 +74,13 @@ fn own(t: &Tree, i: usize) -> Option<bool> {
     alone.then_some(slides)
 }
 
+/// Whether a tree is one shaft that spins in balance in the world's bearings ([`own`]).
+fn lone_shaft(t: &Tree) -> bool {
+    t.links.len() == 1
+        && t.links.first().is_some_and(|l| matches!(l.parent, Parent::World(_)))
+        && own(t, 0) == Some(false)
+}
+
 /// The most a part of `after` has turned otherwise, over a free motion of `h` from `before`, than the spin it had there would
 /// have turned it, or will by the spin it has now, rad; or will go otherwise by the speed it has now, m, if that is more. What
 /// a shaft turns about its own axis is none of it, and a slide counts by as many times [`TURNED`] as it goes [`CARRIED`]
@@ -93,8 +104,13 @@ impl Scene<'_> {
     /// The trees that loop joints, gears or rows that bind hold through this substep's free motion, before it.
     pub(crate) fn starts(&self) -> Starts {
         let looped = |j: usize| self.joints.get(j).is_some_and(|j| j.place == JointPlace::Loop);
-        (self.trees.iter().enumerate())
-            .filter(|(_, t)| !t.asleep && t.held.iter().any(|k| k.joint.is_some_and(looped) || binds(k)))
+        (self.trees.par_iter().enumerate().with_min_len(TREES))
+            .filter(|(_, t)| {
+                // A lone shaft in the world's bearings that no loop holds goes nowhere but round, which is nothing to `turned`.
+                !t.asleep
+                    && (t.held.iter().any(|k| k.joint.is_some_and(looped))
+                        || t.held.iter().any(binds) && !lone_shaft(t))
+            })
             .map(|(tree, t)| (tree, t.clone()))
             .collect()
     }
@@ -122,7 +138,7 @@ impl Scene<'_> {
             Some(t) => turned(start, t, free.h),
             None => 0.0,
         };
-        let flung = |(tree, start): &&(usize, Tree)| {
+        let flung = |(tree, start): &(usize, Tree)| {
             self.trees.get(*tree).is_some_and(|t| {
                 if failed.contains(tree) {
                     return true;
@@ -133,7 +149,8 @@ impl Scene<'_> {
                 thrown || now > PRIED_GREW * was && start.held.iter().any(pried) && self.opened(*tree) > PRIED
             })
         };
-        let mut on: Vec<usize> = starts.iter().filter(flung).map(|&(tree, _)| tree).collect();
+        let mut on: Vec<usize> =
+            starts.par_iter().with_min_len(TREES).filter_map(|s| flung(s).then_some(s.0)).collect();
         if on.is_empty() {
             return failed;
         }
