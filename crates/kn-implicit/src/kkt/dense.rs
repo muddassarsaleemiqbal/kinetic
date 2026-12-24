@@ -46,11 +46,28 @@ pub(crate) const S: usize = 6;
 /// raised to it; whether a pivot was raised. Column `j` reads `a`'s column `j` on and below the diagonal before
 /// writing `L`'s there, and the earlier columns' `L` (Golub and Van Loan, *Matrix Computations*, 4th ed., 2013,
 /// §4.2.5); the pivots' reciprocals go where nothing of `a` is read ([`inv_at`]).
+///
+/// Where the block of the last three rows and first three columns is zero (a free body's mass and inertia, §1366), the
+/// two halves are factorised apart: the sums leave out only products with those zeros.
 pub(crate) fn cholesky_in_place(l: &mut Block, d: usize, sign: f64, floor: f64) -> bool {
+    match d {
+        6 if halves_apart(l) => cholesky_n::<0, HALF, S>(l, sign, floor) | cholesky_n::<HALF, S, S>(l, sign, floor),
+        6 => cholesky_n::<0, 6, 6>(l, sign, floor),
+        3 => cholesky_n::<0, 3, 3>(l, sign, floor),
+        1 => cholesky_n::<0, 1, 1>(l, sign, floor),
+        2 => cholesky_n::<0, 2, 2>(l, sign, floor),
+        4 => cholesky_n::<0, 4, 4>(l, sign, floor),
+        _ => cholesky_n::<0, 5, 5>(l, sign, floor),
+    }
+}
+
+/// The part of [`cholesky_in_place`] on rows and columns `FROM..TO` of a `D × D` block, nothing before them reaching in.
+#[inline(always)]
+fn cholesky_n<const FROM: usize, const TO: usize, const D: usize>(l: &mut Block, sign: f64, floor: f64) -> bool {
     let mut raised = false;
-    for j in 0..d {
+    for j in FROM..TO {
         let mut s = sign * l[j * S + j];
-        for k in 0..j {
+        for k in FROM..j {
             s -= l[j * S + k] * l[j * S + k];
         }
         if s.is_nan() || s <= floor {
@@ -59,16 +76,25 @@ pub(crate) fn cholesky_in_place(l: &mut Block, d: usize, sign: f64, floor: f64) 
         }
         let r = s.sqrt();
         l[j * S + j] = r;
-        l[inv_at(d, j)] = 1.0 / r;
-        for i in j + 1..d {
+        l[inv_at(D, j)] = 1.0 / r;
+        for i in j + 1..TO {
             let mut t = sign * l[i * S + j];
-            for k in 0..j {
+            for k in FROM..j {
                 t -= l[i * S + k] * l[j * S + k];
             }
             l[i * S + j] = t / r;
         }
     }
     raised
+}
+
+/// Half a body's unknowns: its velocity's three, before its spin's.
+const HALF: usize = 3;
+
+/// Whether the last three rows of a six by six lower triangle are zero in the first three columns.
+#[inline(always)]
+fn halves_apart(l: &Block) -> bool {
+    (HALF..S).flat_map(|i| (0..HALF).map(move |k| i * S + k)).fold(0, |any, at| any | l[at].to_bits()) << 1 == 0
 }
 
 /// Where a `d × d` factor keeps the reciprocal of its `i`th pivot: in a slot nothing else reads, the unused last
@@ -161,18 +187,34 @@ macro_rules! sized {
 /// `w ← w L⁻ᵀ` in place, `w` a column's block `d` wide: each of its rows through one forward solve with the diagonal's
 /// Cholesky factor `L` (the column blocks of a block Cholesky factorisation, `L_jk = W_jk L_kk⁻ᵀ`: George and Liu,
 /// *Computer Solution of Large Sparse Positive Definite Systems*, 1981, §5.2; Golub and Van Loan, §4.2.9), the six rows
-/// side by side.
+/// side by side. A diagonal whose halves are apart ([`cholesky_in_place`]) is solved half by half.
 pub(crate) fn right_solve_in_place(w: &mut Block, l: &Block, d: usize) {
-    sized!(d, right_solve_n(w, l));
+    if d == S && halves_apart(l) {
+        right_solve_n::<S, true>(w, l);
+    } else {
+        right_solve_whole(w, l, d);
+    }
+}
+
+fn right_solve_whole(w: &mut Block, l: &Block, d: usize) {
+    match d {
+        6 => right_solve_n::<6, false>(w, l),
+        1 => right_solve_n::<1, false>(w, l),
+        2 => right_solve_n::<2, false>(w, l),
+        3 => right_solve_n::<3, false>(w, l),
+        4 => right_solve_n::<4, false>(w, l),
+        _ => right_solve_n::<5, false>(w, l),
+    }
 }
 
 #[inline(always)]
-fn right_solve_n<const D: usize>(w: &mut Block, l: &Block) {
+fn right_solve_n<const D: usize, const APART: bool>(w: &mut Block, l: &Block) {
     for i in 0..D {
         let r = f64x2::splat(l[inv_at(D, i)]);
+        let from = if APART && i >= HALF { HALF } else { 0 };
         for n in [0, 2, 4] {
             let mut s = two(w, i * S + n);
-            for k in 0..i {
+            for k in from..i {
                 s -= f64x2::splat(l[i * S + k]) * two(w, k * S + n);
             }
             put(w, i * S + n, s * r);
@@ -276,7 +318,43 @@ pub(crate) fn sub_atx(y: &mut [f64; S], a: &Block, d: usize, x: &[f64]) {
 
 #[cfg(test)]
 mod tests {
-    use super::{Block, S, abt, inv_at, right_solve_in_place, sub, sub_aat, sub_abt, sub_atx, sub_ax};
+    use super::{
+        Block, S, abt, cholesky_in_place, inv_at, right_solve_in_place, sub, sub_aat, sub_abt, sub_atx, sub_ax,
+    };
+
+    /// A body's block whose velocity and spin halves are apart gives the factor and the scaled column that the whole
+    /// scalar sums give, to the bit.
+    #[test]
+    fn halves_apart_match_the_whole_sums_bit_for_bit() {
+        let at = |i: usize, k: usize| i * S + k;
+        // 40 kg, and an inertia with every product in it.
+        let inertia = [[7.0, -1.3, 0.4], [-1.3, 5.0, 0.9], [0.4, 0.9, 3.0]];
+        let mut a: Block = [0.0; 36];
+        for (i, row) in inertia.iter().enumerate() {
+            a[at(i, i)] = 40.0;
+            for (k, &x) in row.iter().enumerate() {
+                a[at(3 + i, 3 + k)] = x;
+            }
+        }
+        let mut l = a;
+        assert!(!cholesky_in_place(&mut l, 6, 1.0, 1e-14));
+        for i in 0..6 {
+            for j in 0..=i {
+                let s = (0..j).fold(a[at(i, j)], |s, k| s - l[at(i, k)] * l[at(j, k)]);
+                let want = if i == j { s.sqrt() } else { s / l[at(j, j)] };
+                assert_eq!(l[at(i, j)].to_bits(), want.to_bits(), "L {i} {j}");
+            }
+        }
+        let w: Block = core::array::from_fn(|i| f64::from(u32::try_from(i * i % 17).unwrap()) - 7.5);
+        let mut got = w;
+        right_solve_in_place(&mut got, &l, 6);
+        let mut want = w;
+        for (i, k) in (0..6).flat_map(|i| (0..6).map(move |k| (i, k))) {
+            let s = (0..k).fold(want[at(k, i)], |s, m| s - l[at(k, m)] * want[at(m, i)]);
+            want[at(k, i)] = s * l[inv_at(6, k)];
+        }
+        assert_eq!(got.map(f64::to_bits), want.map(f64::to_bits));
+    }
 
     /// The kernels that sum side by side give the scalar loops' results to the bit, for every block size, on 200 random
     /// blocks: `a[k][i]` is row `i`, column `k` of a column block.

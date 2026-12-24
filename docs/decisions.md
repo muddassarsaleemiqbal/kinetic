@@ -33363,3 +33363,13 @@ Four changes to `kn-implicit`, none of which changes a bit of any scene's hash:
 - **Contacts.** With one linked group (a crane), its bodies are boxed only where they may meet the box round everything outside it. A body whose bounding sphere stays above the ground looks for no ground contacts.
 
 Measured on one cloud machine: the crane alone takes 9 % fewer instructions a step, F-everything 5 to 6 % less time a frame.
+
+## 1366. A free body's halves are factorised apart, and a thread keeps the machine it steps (`kn-implicit` `kkt/dense.rs`, `kn-stress` `implicit/scene.rs`) (2026-12-24)
+
+- **Halves.** Most of a crane's bodies are eliminated first, while their block is still only a mass and an inertia. Their velocity's half and their spin's don't meet, so the sums that would only take away products with zero are
+  left out. Every number is the same to the bit (`halves_apart_match_the_whole_sums_bit_for_bit`).
+- **Threads.** In a scene of many machines, a free thread took the step that had waited longest, so each machine's state went from core to core at every step. Now a thread takes the machine with the most work left, by what its
+  steps cost the last time, and steps it to the frame's end. Only when fewer machines wait than there are threads does it ask again after each step. The schedule depends on the clock, but each machine's steps touch only that
+  machine, so the results do not.
+
+Tried and turned down: asking for the machine with the most work left after every step (frame 9 % slower than the old way: the caches), and running other threads' waiting pieces between two steps (5 % slower than without).

@@ -6,6 +6,7 @@ mod save;
 mod tiers;
 pub(crate) use tiers::{ParkedRig, SavedIsland};
 
+use std::sync::{Mutex, PoisonError};
 use std::time::Instant;
 
 use kn_couple::Line;
@@ -299,6 +300,8 @@ impl FleetIsland {
 pub struct ImplicitScene {
     islands: Vec<FleetIsland>,
     steps_per_frame: u32,
+    /// What a step of each island cost the last time (ms).
+    costs: Vec<f64>,
 }
 
 impl ImplicitScene {
@@ -314,7 +317,7 @@ impl ImplicitScene {
                 }
             }
         }
-        Self { islands, steps_per_frame }
+        Self { islands, steps_per_frame, costs: Vec::new() }
     }
 
     /// Enables or disables P5 cargo merging on every island.
@@ -375,22 +378,28 @@ impl ImplicitScene {
         }
     }
 
-    /// Every island's `steps` steps side by side, each step a task of its own: an island's next step is queued when
-    /// its last ends, first in first out, and whichever thread is free takes the step that has waited longest. Whole
-    /// islands as tasks left a frame's last islands on whatever threads took them, slow or fast, while the others
-    /// idled: list scheduling's anomaly (Graham, "Bounds on multiprocessing timing anomalies", SIAM J. Appl. Math.
-    /// 17(2), 1969), the frame's length set by its last island's run however short the queue behind it. In finer
-    /// pieces the last ones are shorter and move to the threads that free up first (Blumofe and Leiserson,
-    /// "Scheduling multithreaded computations by work stealing", J. ACM 46(5), 1999). Each island's steps run in their
-    /// order and touch only that island, so the results are the same bit for bit whichever thread runs them.
+    /// Every island's `steps` steps side by side. A free thread takes the island with the most work left, by what its
+    /// steps cost the last time, and steps it to its end, its state warm in that core's cache from one step to the
+    /// next. Once fewer islands wait than there are threads, a thread asks again after each step for the one with the
+    /// most left, so that the frame's last work ends together. The longest first is Graham's rule ("Bounds on
+    /// multiprocessing timing anomalies", SIAM J. Appl. Math. 17(2), 1969), and Hu's where the pieces are chains
+    /// ("Parallel sequencing and assembly line problems", Operations Research 9(6), 1961). Each island's steps run in
+    /// their order and touch only that island, so the results are the same bit for bit whichever thread runs them.
     fn run_parallel(&mut self, steps: u32) -> (f64, Split) {
         let start = Instant::now();
         let mut accs = vec![Split::default(); self.islands.len()];
-        rayon::scope_fifo(|scope| {
-            for (isl, acc) in self.islands.iter_mut().zip(accs.iter_mut()) {
-                queue_step(scope, isl, acc, steps);
+        self.costs.resize(self.islands.len(), 0.0);
+        let ready = self.islands.iter_mut().zip(accs.iter_mut()).zip(&self.costs);
+        let ready = Mutex::new(ready.map(|((isl, acc), &cost)| Ready { isl, acc, cost, left: steps }).collect());
+        rayon::scope(|scope| {
+            for _ in 1..rayon::current_num_threads() {
+                scope.spawn(|_| work(&ready));
             }
+            work(&ready);
         });
+        for (cost, acc) in self.costs.iter_mut().zip(&accs) {
+            *cost = acc.total() / f64::from(steps.max(1));
+        }
         let sum = accs.iter().fold(Split::default(), |mut a, b| {
             a.add(b);
             a
@@ -413,15 +422,41 @@ impl ImplicitScene {
     }
 }
 
-/// Queues island `isl`'s next step of `left`, which queues the one after it when it ends.
-fn queue_step<'s>(scope: &rayon::ScopeFifo<'s>, isl: &'s mut FleetIsland, acc: &'s mut Split, left: u32) {
-    if left == 0 {
-        return;
+/// An island no thread is stepping, with the steps it has left and what one cost the last time (ms).
+struct Ready<'a> {
+    isl: &'a mut FleetIsland,
+    acc: &'a mut Split,
+    cost: f64,
+    left: u32,
+}
+
+/// Steps the ready islands, the most work left first, until none is ready ([`ImplicitScene::run_parallel`]). An island
+/// another thread is stepping is that thread's to take again.
+fn work(ready: &Mutex<Vec<Ready<'_>>>) {
+    let list = || ready.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut held = longest(&mut list());
+    while let Some(mut r) = held {
+        if r.left > 0 {
+            r.acc.add(&r.isl.step());
+            r.left -= 1;
+        }
+        let mut list = list();
+        held = if r.left == 0 {
+            longest(&mut list)
+        } else if list.len() >= rayon::current_num_threads() {
+            Some(r)
+        } else {
+            list.push(r);
+            longest(&mut list)
+        };
     }
-    scope.spawn_fifo(move |scope| {
-        acc.add(&isl.step());
-        queue_step(scope, isl, acc, left - 1);
-    });
+}
+
+/// Takes the ready island with the most work left out of `list`.
+fn longest<'a>(list: &mut Vec<Ready<'a>>) -> Option<Ready<'a>> {
+    let work = |r: &Ready<'_>| r.cost * f64::from(r.left);
+    let most = list.iter().enumerate().max_by(|(_, a), (_, b)| work(a).total_cmp(&work(b))).map(|(i, _)| i)?;
+    Some(list.swap_remove(most))
 }
 
 impl Scene for ImplicitScene {
