@@ -33,6 +33,20 @@ impl Split {
         Self { cells }
     }
 
+    /// The matrix with `rows`.
+    #[must_use]
+    pub fn from_rows(rows: [[f64; 6]; 6]) -> Self {
+        let mut out = Self::default();
+        out.cells.iter_mut().zip(rows.as_flattened()).for_each(|(c, x)| *c = *x);
+        out
+    }
+
+    /// Its rows.
+    #[must_use]
+    pub fn rows(&self) -> [[f64; 6]; 6] {
+        core::array::from_fn(|i| core::array::from_fn(|j| self.at(i, j)))
+    }
+
     /// Entry `(i, j)`.
     #[must_use]
     pub fn at(&self, i: usize, j: usize) -> f64 {

@@ -68,6 +68,8 @@ pub struct Helicopter {
     /// Its tail rotor.
     pub tail: RotorMount,
     body: AeroShape,
+    /// How far from its origin its fuselage's skin reaches, where the wash is asked.
+    reach: Meters,
     /// The height it holds, m, and its heading, rad.
     hold: (f64, f64),
     /// Whether its engine still runs.
@@ -219,7 +221,9 @@ impl Helicopter {
         let tail =
             RotorMount::new(tail_rotor, fuselage, tail_leaf, tail_shaft, Pose::new(place, side), Radians::new(0.0));
         let body = AeroShape::cuboid(size, Meters::new(0.3));
-        Some(Self { role, main, tail, body, hold: (at.y, 0.0), engine: true, governed: share * MAIN.3 })
+        let reach = body.panels.iter().map(|p| p.centroid.length()).fold(0.0, det::max);
+        let reach = Meters::new(reach);
+        Some(Self { role, main, tail, body, reach, hold: (at.y, 0.0), engine: true, governed: share * MAIN.3 })
     }
 
     /// Its fuselage's body.
@@ -265,7 +269,8 @@ impl Helicopter {
         let _ = self.main.load(world, &through(place, MAIN.4), &main, near);
         let _ = self.tail.load(world, &through(place + 1, TAIL.4), &pedal, None);
         let skin = (air.wind, air.density, air.viscosity);
-        blow_through(world, self.fuselage(), &self.body, skin, &|at| wash.at(at, level));
+        let near = wash.within(pose.position, self.reach, level);
+        blow_through(world, self.fuselage(), &self.body, skin, &|at| near.at(at, level));
     }
 
     /// The swashplate's and the pedals' settings for its role from its pose and motion `(v, w)`: collective on its

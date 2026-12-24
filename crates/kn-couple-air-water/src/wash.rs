@@ -59,6 +59,14 @@ impl Wash {
         self.emitters.iter().map(|&(_, e)| e)
     }
 
+    /// The part of it that may be felt within `reach` of `centre` over ground or water standing at `ground`, each slipstream
+    /// at its own rotor's place: anywhere in there it reads the same as the whole wash, and asks only the rotors near.
+    #[must_use]
+    pub fn within(&self, centre: DVec3, reach: Meters, ground: Meters) -> Self {
+        let near = self.emitters.iter().filter(|(_, e)| e.blows_within(centre, reach, ground));
+        Self { emitters: near.copied().collect() }
+    }
+
     /// What the wash adds to the air at `point` over ground or water standing at `ground`, m/s.
     #[must_use]
     pub fn at(&self, point: DVec3, ground: Meters) -> DVec3 {

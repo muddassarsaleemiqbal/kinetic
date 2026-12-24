@@ -69,6 +69,30 @@ fn a_light_plate_in_a_stiff_wind_never_passes_the_wind() {
     assert!(last > 19.8, "{last}");
 }
 
+/// The plate that is as light as the last, tumbling free in a wind that gusts by a third four times a second, goes as it does with its
+/// damping worked out anew at every step, to a two-hundredth of its speed (decisions §1424).
+#[test]
+fn a_damping_kept_for_some_steps_flies_the_plate_the_same() {
+    let fly = |anew: bool| {
+        let (mut world, mut plate) = boxed(DVec3::ZERO, DVec3::new(0.02, 1.0, 0.5), 200.0);
+        let mut track = Vec::new();
+        for step in 0..480 {
+            let gust = kn_math::det::sin(f64::from(step) * 0.1);
+            if anew {
+                plate.stiff = super::Stiff::default();
+            }
+            assert!(plate.load(&mut world, &air(DVec3::new(15.0 + 5.0 * gust, 2.0 * gust, 1.0))));
+            world.step();
+            track.push(world.velocity(plate.body).unwrap().0);
+        }
+        track
+    };
+    let (kept, anew) = (fly(false), fly(true));
+    let off = kept.iter().zip(&anew).map(|(a, b)| (*a - *b).length()).fold(0.0, f64::max);
+    let most = anew.iter().map(|v| v.length()).fold(0.0, f64::max);
+    assert!(off > 0.0 && off < most / 200.0, "{off} m/s of {most}");
+}
+
 /// The sprung bar: 2 kg, 0.1 m square and 1 m long along z, on a slider across the wind (y) with a 2 Hz spring and
 /// 5 % of critical damping, its faces along x and y.
 const BAR: (f64, f64, f64, f64, f64) = (2.0, 0.1, 1.0, 2.0, 0.05);

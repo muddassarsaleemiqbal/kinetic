@@ -21,7 +21,7 @@
 
 mod stall;
 
-use core::f64::consts::{FRAC_PI_2, PI};
+use core::f64::consts::{FRAC_PI_2, LOG10_E, PI};
 
 use kn_math::det;
 use kn_units::Radians;
@@ -105,11 +105,13 @@ impl Section {
             return *self;
         }
         let over = det::clamp(reynolds, BETWEEN.0, BETWEEN.1) / self.reynolds;
-        let lift = det::max(1.0 + SCALES.0 * det::log10(over), 0.3);
+        // One logarithm serves both: a power of its own costs a rotor's blades three times this.
+        let ln = det::ln(over);
+        let lift = det::max(1.0 + SCALES.0 * ln * LOG10_E, 0.3);
         Self {
             lift_max: self.lift_max * lift,
             lift_min: self.lift_min * lift,
-            drag_min: self.drag_min * det::pow(over, SCALES.1),
+            drag_min: self.drag_min * det::exp(SCALES.1 * ln),
             ..*self
         }
     }

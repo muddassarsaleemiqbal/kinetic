@@ -11,17 +11,19 @@
 
 use kn_aero_surface::{Floor, Flow, Occlusion, Over, Shape, Slopes, Wing, WingLoads, Wrench};
 use kn_math::{DQuat, DVec3};
-use kn_physics::{BodyDamping, BodyId, Burden, World};
-use kn_units::{KilogramsPerCubicMeter, Meters, MetersPerSecond, PascalSeconds};
+use kn_physics::{BodyDamping, BodyId, Burden, MassProperties, World};
+use kn_units::{KilogramsPerCubicMeter, Meters, MetersPerSecond, PascalSeconds, Seconds};
 
 use crate::Split;
 
 mod bends;
 mod lines;
+mod stiff;
 mod wash;
 
 use bends::Bends;
 use lines::{Lines, Points};
+use stiff::{Stiff, air_past};
 use wash::Wash;
 
 /// The velocity step of the central differences, as a fraction of the air's speed (at least 1 mm/s).
@@ -96,6 +98,9 @@ pub struct AeroBody {
     /// Its wings that bend.
     #[serde(default)]
     bends: Vec<Bends>,
+    /// Its damping, while it still serves.
+    #[serde(default)]
+    stiff: Stiff,
 }
 
 impl AeroBody {
@@ -112,6 +117,7 @@ impl AeroBody {
             length: 1.0,
             last: Wrench::default(),
             bends: Vec::new(),
+            stiff: Stiff::default(),
         };
         out.reshape(shape);
         out
@@ -128,7 +134,7 @@ impl AeroBody {
         let reach = panels.chain(rods).chain(bars).chain(booms).fold(0.0, f64::max);
         self.length = kn_math::det::max(reach * 2.0, 0.1);
         self.shape = shape;
-        (self.floor, self.gaps) = (None, Vec::new());
+        (self.floor, self.gaps, self.stiff) = (None, Vec::new(), Stiff::default());
     }
 
     /// Reads its floor's air as a channel over the road from now on ([`kn_aero_surface::underbody`]): it goes `ahead` and stands
@@ -207,7 +213,8 @@ impl AeroBody {
             .collect();
         let medium = &Moving { medium, jets: &jets, extra: &extra, skin: &skin };
         let mut wings = self.wings.clone();
-        let (applied, c) = self.answers(&mut wings, medium, (wind - v, w), true);
+        let heavy = world.mass(self.body).map(|own| (own, world.settings().step));
+        let (applied, p) = self.feels(&mut wings, medium, (wind - v, w), heavy);
         // The solve at the body's own motion warms the wings' circulation for the next step.
         self.wings = wings;
         let moves = (pose, world.velocity(self.body).unwrap_or_default(), world.settings().gravity);
@@ -216,7 +223,6 @@ impl AeroBody {
                 b.step(&mut self.wings, moves, &own, medium.medium.density, world.settings().step);
             }
         }
-        let p = c.positive_part(self.length);
         let damping = BodyDamping { linear: p.block(0, 0), coupling: p.block(0, 3), angular: p.block(3, 3) };
         let (force, moment) = if world.set_body_damping(self.body, damping) {
             let (pf, pm) = p.apply(v, w);
@@ -229,6 +235,30 @@ impl AeroBody {
         self.weigh(world);
         self.last = applied;
         true
+    }
+
+    /// The wrench on it in air moving at `still` past its centre as it turns at `w`, `wings` solved there, and its damping for
+    /// the step: the last worked out while that serves ([`stiff`]), but where a wing is stalled. `heavy` is its mass and the step.
+    fn feels(
+        &mut self,
+        wings: &mut [Mounted],
+        medium: &Moving<'_>,
+        (still, w): (DVec3, DVec3),
+        heavy: Option<(MassProperties, Seconds)>,
+    ) -> (Wrench, Split) {
+        let air = air_past(medium, &medium.still(wings, still, w), (still, w), self.length);
+        if let Some(damping) = self.stiff.serve(&air) {
+            let (feels, lines) = settle(wings, medium, still, w);
+            if lines.is_some() || wings.is_empty() {
+                let mut applied = self.skin(medium, still, w);
+                applied += feels;
+                return (applied, damping);
+            }
+        }
+        let (applied, c) = self.answers(wings, medium, (still, w), true);
+        let damping = c.positive_part(self.length);
+        self.stiff = heavy.map_or_else(Stiff::default, |(own, step)| Stiff::new(&damping, air, &own, step));
+        (applied, damping)
     }
 
     /// The wrench on it in air moving at `still` past its centre as it turns at `w`, `wings` solved there, and its velocity Jacobian `−∂F/∂(v, ω)`: the

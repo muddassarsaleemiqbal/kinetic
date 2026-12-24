@@ -39,13 +39,14 @@ impl Lines {
             return None;
         };
         let (airs, feels) = felt(wings, still, &wash, medium);
-        Some((Self { factors, wash: wash.turned(wings), airs }, feels))
+        Some((Self { factors, wash, airs }, feels))
     }
 
     /// How what `wings` feel goes with the motion of the air past the body, at `air` past its centre as it turns at `spin`: each strip's own
     /// slopes ([`kn_aero_surface::Sway`]), the change of every circulation that the change of the air asks for, from the matrix they were
     /// solved with, and the wakes' turning with the air. `None` where a strip is in still air.
-    pub(super) fn slopes(&self, wings: &[Mounted], (air, spin): (DVec3, DVec3), medium: &Medium) -> Option<Slopes> {
+    pub(super) fn slopes(mut self, wings: &[Mounted], (air, spin): (DVec3, DVec3), medium: &Medium) -> Option<Slopes> {
+        self.wash = self.wash.turned(wings);
         let mut strips = Vec::new();
         for (k, (m, local)) in wings.iter().zip(&self.airs).enumerate() {
             for (i, p) in m.wing.control_points().enumerate() {

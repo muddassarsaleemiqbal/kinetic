@@ -90,6 +90,35 @@ fn a_hovering_rotor_blows_a_wall_jet_along_the_ground() {
     assert!(high.velocity_at(DVec3::new(5.0 * r, 0.08 * 5.0 * r, 0.0), Meters::ZERO) == DVec3::ZERO);
 }
 
+/// Where [`DownwashEmitter::blows_within`] says a place is still, no point of it feels anything; and it says so of most of
+/// a field with a leaning rotor over it, near the ground and far above.
+#[test]
+fn a_place_out_of_the_wash_feels_none_of_it() {
+    let (mut still, mut all) = (0, 0);
+    for (height, lean) in [(6.0, 0.0), (12.0, 0.4), (60.0, 0.2), (60.0, -0.9), (30.0, 3.0)] {
+        let wake = DVec3::new(lean, -1.0, 0.3 * lean).normalize();
+        let emitter = DownwashEmitter { wake, ..rotor(height) };
+        for i in 0..20 * 12 * 20 {
+            let (x, y, z) = (f64::from(i % 20), f64::from(i / 20 % 12), f64::from(i / 240));
+            let centre = DVec3::new(8.0 * x - 76.0, 6.5 * y + 0.5, 8.0 * z - 76.0);
+            all += 1;
+            if emitter.blows_within(centre, Meters::new(3.0), Meters::ZERO) {
+                continue;
+            }
+            still += 1;
+            for k in 0..64 {
+                let turn = 2.4 * f64::from(k);
+                let up = (f64::from(k) + 0.5) / 32.0 - 1.0;
+                let flat = kn_math::det::sqrt(1.0 - up * up);
+                let out = DVec3::new(flat * kn_math::det::cos(turn), up, flat * kn_math::det::sin(turn));
+                let v = emitter.velocity_at(centre + out * 3.0, Meters::ZERO);
+                assert!(v == DVec3::ZERO, "{v} at {out} of {centre}, {height} m up, leaning {lean}");
+            }
+        }
+    }
+    assert!(still * 10 > all * 6 && still < all, "{still} of {all}");
+}
+
 /// 100 m up in a 12 m/s wind the turbulence is `σ_u` 1.656 m/s over 263 m, which dissipates `0.634 σ³ / L` = 0.0110 m²/s³.
 #[test]
 fn turbulence_dissipates() {

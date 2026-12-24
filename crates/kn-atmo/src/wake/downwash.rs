@@ -36,6 +36,9 @@ const JET_FALL: f64 = 0.85;
 /// The jet's half-thickness, a metre a metre from the impingement point.
 const JET_GROWTH: f64 = 0.08;
 
+/// What [`DownwashEmitter::blows_within`] looks further out, m, so that no rounding of its own leaves a point out.
+const ROUNDING: f64 = 1e-3;
+
 /// One rotor's published wake (§5.1).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DownwashEmitter {
@@ -96,6 +99,33 @@ impl DownwashEmitter {
             v += self.wall_jet(point, ground, self.hub + self.wake * to_ground);
         }
         v
+    }
+
+    /// Whether any of it may blow within `reach` of `centre`, over ground at height `ground`: where this says no,
+    /// [`DownwashEmitter::velocity_at`] is nothing at every point there.
+    #[must_use]
+    pub fn blows_within(&self, centre: DVec3, reach: Meters, ground: Meters) -> bool {
+        let (r, reach) = (self.radius.value(), reach.value() + ROUNDING);
+        if r <= 0.0 {
+            return false;
+        }
+        let drop = self.hub.y - ground.value();
+        let to_ground = if self.wake.y < 0.0 && drop > 0.0 { drop / -self.wake.y } else { f64::INFINITY };
+        let d = centre - self.hub;
+        let s = d.dot(self.wake);
+        // The wake is never wider than at the disc and what it has spread since, so its far end's width bounds it.
+        let far = Meters::new(kn_math::det::max(s + reach, 0.0));
+        let widest = EDGE * (r + SPREAD * far.value());
+        let off = (d - self.wake * s).length();
+        if s + reach >= 0.0 && s - reach <= to_ground && off - reach <= widest {
+            return true;
+        }
+        if to_ground > JET_REACH * r {
+            return false;
+        }
+        let foot = self.hub + self.wake * to_ground;
+        let out = kn_math::det::hypot(centre.x - foot.x, centre.z - foot.z) + reach;
+        centre.y - reach - ground.value() <= JET_TOP * JET_GROWTH * out && centre.y + reach >= ground.value()
     }
 
     /// The radial wall jet at `point` from the wake's meeting with the ground at `foot`.

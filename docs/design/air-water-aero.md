@@ -626,7 +626,8 @@ High-speed wings, tailplanes and spinning rotor blades create stiff aerodynamic 
 and `C = −∂F/∂(v, ω)` by hand (decision §1403; by central differences while a wing is stalled). It takes the positive part of `sym(C)` in the units `(v, L ω)`, `L` the body's size, by cyclic Jacobi with the
 negative eigenvalues dropped (Higham 1988), and hands it to `kn-physics` as `BodyDamping`; the force applied is
 `F₀ + P x₀`, so that with the implicit `−P x` the body feels `F₀` at the start of the step plus only the remainder's
-change. The moment goes on as a couple. If the world refuses the damping, `F₀` alone is applied. `CoolingPath` sets
+change. The moment goes on as a couple. If the world refuses the damping, `F₀` alone is applied. `P` serves up to eight steps while the
+air stays near what it was worked out in, the nearer the lighter the body (decision §1424). `CoolingPath` sets
 each core's air from the duct's operating point, the cores in series one step lagged.
 
 **As built (decision §281, AERO-14).** The flat panels give a square in cross-flow `dC_L/dα + C_D ≈ 0`, so it could

@@ -34179,3 +34179,19 @@ Machines, piles, vehicles, trains, ploughs and diggers (A, C, E, F, H, I, C1 to 
 
 **Result.** The engines scene's own time 34.5 to 30.5 ms a frame. A test compares 5,005 points with the formula as it is printed, within 10⁻¹¹. Scenes with a piston engine or a turbine have new hashes, from the last digits.
 
+## §1423 A helicopter asks only the rotors whose wash can reach it (2026-12-24, speed S36)
+
+**Problem.** Each of AW3's helicopters asked every rotor of the scene for its wash at every place on its skin, 165,000 times a frame, and all but a few thousand answers were nought. A blade's element took a logarithm and a power for its Reynolds number, 330 instructions of its 1,200.
+
+**Decision.** `Wash::within` leaves out the slipstreams that blow nowhere within a body's reach (`DownwashEmitter::blows_within`: outside the wake's widest cone and above the wall jet's top), and the body's skin asks what is left. `Section::at` takes both of its laws from one logarithm.
+
+**Result.** The air's and water's own time 2.1 to 1.8 ms a frame here, where 2.5 is allowed. A test finds no wind at 64 points of each place said to be still, 24,000 places under five rotors. AW3 has a new hash, from the logarithm's last digits.
+
+## §1424 A body's damping in the air serves while the air stays near what it was (2026-12-24, speed S31, S32 and S34)
+
+**Problem.** How the air's force goes with a body's motion takes six times the force itself to work out, by hand as it is since §1403: the skin's four shared numbers again to both sides of each axis, the wings' circulations by their matrix, the wakes' turning, and a six by six matrix's eigenvalues. It was more than half of all AW4's lorries cost. Yet all it does is to say how the force goes within one step, `F₀ − P (x₁ − x₀)`.
+
+**Decision.** `P` is kept (`body/stiff.rs`) until the air at the skin or at any strip has changed by a share of its speed that would tell by a thousandth of what the step does. That share is `0.001 m / (h P)`, no less than a hundredth and no more than a fifth: a lorry's `h P / m` is a thousandth, a sheet of card's more than one. After eight steps it is worked out again whatever the air did, for what no air tells: a flap, ice, the road under the floor. A stalled wing's never serves twice. The force is worked out at every step as before. One side of each axis instead of two was tried and left: air that comes straight on to a face is at the corner of the table that says what it reaches, and one side of a corner is not its slope (a plate's first step came out half a hundredth too fast).
+
+**Result.** AW4's own time 3.6 to 2.3 ms a frame, AW5's 3.0 to 2.1, AW6's 6.9 to 6.2, everything else held still. A plate of 2 kg, tumbling in gusts of a third of the wind, goes as with a new `P` at every step within a two-hundredth of its speed; the published flutter speeds and the light plate that never passes the wind hold as they did. The three scenes have new hashes, the eleven of the core none.
+
