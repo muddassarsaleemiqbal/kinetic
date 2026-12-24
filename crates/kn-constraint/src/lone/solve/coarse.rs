@@ -33,7 +33,7 @@ pub(super) struct Coarse<const N: usize> {
     /// left out).
     pub(super) c: [[Wide; 3]; N],
     /// The normal rows' diagonal `k_ii`.
-    kd: [Wide; N],
+    pub(super) kd: [Wide; N],
     /// The symmetric 3 × 3 coarse operator `Cᵀ (m_s K + i_s D) C` (inactive modes set to identity), row-major.
     pub(super) gk: [[Wide; 3]; 3],
     /// The inverse of `Cᵀ (m_s K + i_s D) C` (its modes left out made the identity), row-major.

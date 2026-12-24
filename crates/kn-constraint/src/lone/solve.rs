@@ -18,6 +18,7 @@ mod schur;
 mod ssn;
 
 use coarse::Coarse;
+use coupled::Asked;
 
 use kn_math::DVec3;
 
@@ -103,6 +104,14 @@ impl Ends {
                 }
             }
         }
+    }
+
+    /// The closing velocity at a point's anchors, along the frame's axes.
+    #[inline(always)]
+    fn at(&self, q: &Point) -> WVec {
+        let cross =
+            |w: WVec, r: WVec| WVec { x: w.y * r.z - w.z * r.y, y: w.z * r.x - w.x * r.z, z: w.x * r.y - w.y * r.x };
+        self.u + cross(self.wb, q.rb) - cross(self.wa, q.ra)
     }
 
     /// A row's `J v`: the closing speed along `e_j`, `(v_b − v_a)_j + ω_b · (r_b × e_j) − ω_a · (r_a × e_j)`.
@@ -373,19 +382,25 @@ fn run_sweeps<const BIAS: bool, const N: usize>(
             }
         }
         let (skip_split, partial, c_act) = if BIAS {
-            (Mask::default(), Mask::default(), active)
-        } else {
-            try_coupled_step(
+            let asked = Asked { h, soft, fold, ms, is };
+            let all = if iter == 0 { present } else { Mask::default() };
+            let exact = coupled_push(
                 e,
                 points,
                 normals,
-                (has, &active, separations),
+                (has, separations),
                 used,
                 (friction, inv_inertia),
                 &coarse,
-                (&mut stopped, &mut try1, &mut try2),
-                (h, soft),
-            )
+                all,
+                asked,
+            );
+            stopped = stopped.or(exact);
+            (exact, Mask::default(), active)
+        } else {
+            let tries = (&mut stopped, &mut try1, &mut try2);
+            let rows = (has, &active, separations);
+            try_coupled_step(e, points, normals, rows, used, (friction, inv_inertia), &coarse, tries, (h, soft))
         };
         if !stopped.not().and(present).any() {
             count_sweep(false);
@@ -452,7 +467,8 @@ fn try_coupled_step<const N: usize>(
     if !todo.any() {
         return (Mask::default(), Mask::default(), *active);
     }
-    let (took, full) = coupled::try_step(
+    let (one, zero) = (Wide::splat(1.0), Wide::ZERO);
+    let (took, full) = coupled::try_step::<false, N>(
         e,
         points,
         normals,
@@ -464,7 +480,7 @@ fn try_coupled_step<const N: usize>(
         inv_inertia,
         coarse,
         todo,
-        (h, soft),
+        Asked { h, soft, fold: zero, ms: one, is: zero },
     );
     // Spend one coupled retry token per lane (2 tries per active set, strictly lane-independent).
     let spent_second = todo.and(try1.not());
@@ -484,13 +500,78 @@ fn try_coupled_step<const N: usize>(
     (exact.or(partial), partial, c_act)
 }
 
+/// The biased pass's coupled step ([`coupled::try_step`]) on the lanes `present` whose points all press (none across a
+/// gap, which is rigid where the others push softly), and which of them it settled: no row, and no force or twist of the
+/// friction as a whole, would change a speed by more than [`SETTLED`] now. The normal rows' softness and the drift are
+/// in the step, so where the patch sticks it is the pass's own fixed point, found at once; the sweeps came to it at
+/// `ρ ≈ 0.6` a sweep, three of them on average in a pile of boxes.
+#[inline(always)]
+#[expect(clippy::too_many_arguments, reason = "SIMD inner coupled step over split bundle state")]
+fn coupled_push<const N: usize>(
+    e: &mut Ends,
+    points: &mut [Point; N],
+    normals: &[Row; N],
+    (has, separations): (&[Mask; N], &[Wide; N]),
+    used: usize,
+    (friction, inv_inertia): (Wide, &[WSym; 2]),
+    coarse: &Coarse<N>,
+    present: Mask,
+    asked: Asked,
+) -> Mask {
+    let mut gaps = Mask::default();
+    for (&s, &on) in separations.iter().zip(has).take(used) {
+        gaps = gaps.or(on.and(s.gt(Wide::splat(1e-12))));
+    }
+    let todo = present.and(gaps.not());
+    if !todo.any() {
+        return Mask::default();
+    }
+    let (took, _) = coupled::try_step::<true, N>(
+        e,
+        points,
+        normals,
+        has,
+        has,
+        separations,
+        used,
+        friction,
+        inv_inertia,
+        coarse,
+        todo,
+        asked,
+    );
+    if !took.any() {
+        return Mask::default();
+    }
+    let Asked { h, soft, fold, .. } = asked;
+    let zero = Wide::ZERO;
+    let mut most = zero;
+    for (((q, &on), &s), r) in points.iter().zip(has).zip(separations).zip(normals).take(used) {
+        let (mass, [lambda, ..], [drift, ..]) = (q.mass, q.lambda, q.drift);
+        let live = on.and(mass.ne(zero));
+        let (bias_v, mass_scale, impulse_scale) = speculative(s, h, true, soft);
+        let d = -mass * mass_scale * (e.row_velocity(r) + drift * fold + bias_v) - impulse_scale * lambda;
+        let off = lambda - (lambda + d).max(zero);
+        let speed = off.max(-off).over(Wide::select(live, mass, Wide::splat(1.0)));
+        most = most.max(Wide::select(live, speed, zero));
+    }
+    let p = patch::Patch::new(points, has, used);
+    let slip = patch::fit(points, has, &p, used, |q| {
+        let v = e.at(q);
+        let [_, drift1, drift2] = q.drift;
+        (v.y + drift1 * fold, v.z + drift2 * fold)
+    });
+    let [g1, g2, turn] = slip;
+    let limit = Wide::splat(SETTLED * SETTLED);
+    let still = (g1 * g1 + g2 * g2).gt(limit).not().and((turn * turn * p.spread).gt(limit * p.load).not());
+    took.and(most.gt(Wide::splat(SETTLED)).not()).and(still)
+}
+
 #[inline(always)]
 fn tangent_residual<const N: usize>(e: &Ends, points: &[Point; N], active: &[Mask; N], used: usize) -> Wide {
-    let cross =
-        |w: WVec, r: WVec| WVec { x: w.y * r.z - w.z * r.y, y: w.z * r.x - w.x * r.z, z: w.x * r.y - w.y * r.x };
     let mut most = Wide::ZERO;
     for (q, &on) in points.iter().zip(active).take(used) {
-        let v = e.u + cross(e.wb, q.rb) - cross(e.wa, q.ra);
+        let v = e.at(q);
         for d in [v.y, v.z] {
             most = most.max(Wide::select(on, d.max(-d), Wide::ZERO));
         }

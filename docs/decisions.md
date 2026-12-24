@@ -31797,6 +31797,50 @@ cable's over an edge has a way of its own.
 **Checked.** Two 63 kg cubes that whirl at 10 rad/s, 1 m apart, on a spring of 8 Hz keep their distance and their energy to 1e-4 over ten seconds, at one substep a step and at four, the spring set once. Of 40,000 new open linkages (seeds from 4000200001, their
 lines let turn by up to a radian a step) 8 gain with it and 23 without. The plough's top link follows its line.
 
+## 1353. A pile's steps read their contacts only where something could need it (`kn-physics` `world/step.rs`, `impact.rs`, `loaded.rs`; speed, no result changed) (2026-12-24)
+
+**Context.** While scene H's 10,000 boxes settle, 0.7 s, every step costs some 25 times what the sleeping pile does later; that, and no single hitch, is its "worst step". A sixth of it was in no profile: passes over the pile's 40,000 contact points, one
+after another on one thread, to set the step's substeps.
+
+**Decision.**
+
+1. Which bodies have their angle read by a row (`read_bodies`) is asked only about trees that turn past `MAX_TURN` a step: a slower one splits no step, read or not. In a settling pile there are none, and the pass is not made. It was made twice a step.
+2. The turn a blow could give (`impact_turn`) is not worked out for a pair whose bodies are too slow for it to pass that same limit, by `ω ≤ 2 V √(m / I)`, with `V` the sum of the fastest speeds of a point of each (derived at `could_turn`). What is
+   worked out looks each pair's bodies up once, not once a point.
+3. The loads that split a pressed body's step (`load_splits`, §125) are read on the thread pool, each body keeping a maximum, which is the same in any order.
+
+**Checked.** Every scene's hash is the same. A heap of 60 rods, plates and balls thrown together: no blow in 240 steps turned a body past its bound.
+
+## 1352. The step after a break waits for its frame, not for the frame's table and modes; the frame is factorised front by front (`kn-structure` `frame/factor.rs`, `kn-stress` `vehicle/groups.rs`; follows §99) (2026-12-24)
+
+**Context.** Scene I's worst frame, 222 ms for 16.7 on the cloud machine, is one step: the one after a part is cut out of the first chassis, and again when a weld line breaks. §99 has the new frame at the next step, so that the welds are checked at once
+where a cascade is likeliest, and that step waited for all of its building: 85 ms of factorising, 38 of its three elastic modes and 48 of its influence table.
+
+**Decision.**
+
+1. The frame's stiffness is symmetric and positive definite, so it is factorised as `L Lᵀ`, by the multifrontal method over a nested dissection of the frame (sources in the file). Its arithmetic runs down dense columns, and the two sides of a cut are factorised
+   side by side: 85 ms to 17 with other work beside it. The order is found in the same pass; the least-degree order alone had taken a quarter of the time. The answers are the LU's to 1e-9, and the same bit for bit each time.
+2. The next step waits for the frame alone. Its table and modes are found on another thread and taken up eight steps after the split, two frames, whatever the machine's speed. Until then a due check solves the frame directly, which answers as the table does,
+   and carries no vibration: the modes start at rest under their loads when they come, as a body's do when it is spawned or woken. What a cut sets ringing was not modelled before either.
+3. None of this runs on the simulation's thread pool. A worker that waits there for another's half takes up other work meanwhile, and once that was the very step that waited for this frame: each waited for the other for good
+   (`lod::monster::tests::a_vehicle_left_and_met_again_is_the_one_that_was_left` found it). The threads are the build's own.
+
+**Checked.** Scene I's hash is the same. Its two steps after the cut and the break took 173 and 216 ms, and take 16 and 44, most of it the networks' ordinary share. Tests: the factor against the sparse LU on lattices of one to 120 nodes, in one part and
+in two; the steps at which frame, table and modes come.
+
+## 1351. The biased pass, too, solves a sticking face whole before it sweeps it (`kn-constraint` `lone/solve.rs`, `lone/solve/coupled.rs`; follows §44) (2026-12-24)
+
+**Context.** Over half of what a settling pile costs was the packed solver's two biased passes. Each swept a box's face three times on average, normals and friction in turn, `ρ ≈ 0.6` a sweep, to be settled to a nanometre a second. The relaxing pass has solved
+both at once since §44 and cost a third as much.
+
+**Decision.** The biased pass starts with the same 6 × 6 step. Its normal rows are soft: over the mass scale, `v + b + (i_s / m_s) k λ = 0`, they keep the system symmetric with friction's rigid ones. The free motion's drift is in both. A lane is settled if
+after the step no normal row, and no force or twist of the friction as a whole, would still change a speed by more than a nanometre a second. Where a corner lifts, a point slides or closes a gap, the sweeps go on as before.
+
+**What changes.** The answer is the one the sweeps came to, but not to the last bit, so scenes with loose bodies on the packed solver have new hashes: H-pile and G-collapse of the core gate; A, B, I, J and the pickups keep theirs. Four in five of the pile's
+constraints are answered at once, and the passes take 30 % less time.
+
+**Checked.** A cube pushed down, tilted and dragged on a plane comes out with every row met to 1e-9 m/s, and the pass run again changes nothing.
+
 ## 1350. A branch that is light but hard to turn is solved with the root that turns on the world (`kn-constraint` `block/branch.rs`; follows §22, §1227) (2026-12-24)
 
 **Context.** One of 6,200 new open linkages, 4000525371, went from 32.7 to 52.8 kJ in a step after §1227 to §1229.

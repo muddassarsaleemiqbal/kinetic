@@ -96,6 +96,17 @@ fn solve6(a: &Sym6, rhs: [Wide; 6]) -> ([Wide; 6], Mask) {
     ([x0, x1, x2, x3, x4, x5], ok)
 }
 
+/// What a pass's rows ask for beyond `J v = 0`: in the biased pass the free motion's drift over the substep (`fold`, one
+/// over it), and the soft rows' mass and impulse scales; in the relaxing one nothing (`0`, `1` and `0`).
+#[derive(Clone, Copy)]
+pub(super) struct Asked {
+    pub(super) h: f64,
+    pub(super) soft: Soft,
+    pub(super) fold: Wide,
+    pub(super) ms: Wide,
+    pub(super) is: Wide,
+}
+
 /// Assembled tangent basis and 6×6 coupled system for a patch.
 struct System {
     g: Sym6,
@@ -108,8 +119,9 @@ struct System {
 
 #[inline(always)]
 #[expect(clippy::too_many_arguments, reason = "SIMD inner assembly over split bundle state")]
-fn assemble<const N: usize>(
+fn assemble<const BIAS: bool, const N: usize>(
     e: &Ends,
+    points: &[Point; N],
     normals: &[Row; N],
     active: &[Mask; N],
     separations: &[Wide; N],
@@ -118,15 +130,26 @@ fn assemble<const N: usize>(
     coarse: &Coarse<N>,
     p: &Patch<N>,
     twisting: Mask,
-    (h, soft): (f64, Soft),
+    asked: Asked,
 ) -> System {
+    let Asked { h, soft, fold, ms, is } = asked;
     let (zero, one) = (Wide::ZERO, Wide::splat(1.0));
     let (mut ta0, mut ta1, mut ta2) = (WVec::ZERO, WVec::ZERO, WVec::ZERO);
     let (mut tb0, mut tb1, mut tb2) = (WVec::ZERO, WVec::ZERO, WVec::ZERO);
     let (mut rn0, mut rn1, mut rn2) = (zero, zero, zero);
-    for (((r, &on), &s), &[c0, c1, c2]) in normals.iter().zip(active).zip(separations).zip(&coarse.c).take(used) {
-        let (bias_v, _, _) = speculative(s, h, false, soft);
-        let vi = Wide::select(on, e.row_velocity(r) + bias_v, zero);
+    // A soft row's condition over its mass scale, `v + b + (i_s / m_s) k_ii λ = 0`, keeps the system symmetric: the friction
+    // rows are rigid in both passes.
+    let give = if BIAS { is.over(ms) } else { zero };
+    for ((((q, r), &on), &s), (&[c0, c1, c2], &kii)) in
+        points.iter().zip(normals).zip(active).zip(separations).zip(coarse.c.iter().zip(&coarse.kd)).take(used)
+    {
+        let (bias_v, _, _) = speculative(s, h, BIAS, soft);
+        let mut vi = e.row_velocity(r) + bias_v;
+        if BIAS {
+            let ([load, ..], [drift, ..]) = (q.lambda, q.drift);
+            vi = vi + drift * fold + give * kii * load;
+        }
+        let vi = Wide::select(on, vi, zero);
         let (ra, rb) = (r.a.vector(), r.b.vector());
         ta0 = ta0 + ra.scale(c0);
         ta1 = ta1 + ra.scale(c1);
@@ -146,12 +169,18 @@ fn assemble<const N: usize>(
     let k33 = Wide::select(twisting, p.ma.dot(ka) + p.mb.dot(kb), one);
     let k13 = Wide::select(twisting, r1.a.dot(&ka) + r1.b.dot(&kb), zero);
     let k23 = Wide::select(twisting, r2.a.dot(&ka) + r2.b.dot(&kb), zero);
-    let v1 = e.row_velocity(&r1);
-    let v2 = e.row_velocity(&r2);
-    let v3 = Wide::select(twisting, p.mb.dot(e.wb) - p.ma.dot(e.wa), zero);
+    let (mut v1, mut v2) = (e.row_velocity(&r1), e.row_velocity(&r2));
+    let mut v3 = p.mb.dot(e.wb) - p.ma.dot(e.wa);
+    if BIAS {
+        let [g1, g2, turn] = patch::drift(points, active, p, used);
+        (v1, v2, v3) = (v1 + g1 * fold, v2 + g2 * fold, v3 + turn * fold);
+    }
+    let v3 = Wide::select(twisting, v3, zero);
 
     let [k1, k2] = coarse.keep;
-    let [[g00, _, _], [g10, g11, _], [g20, g21, g22]] = coarse.gk;
+    let unit = if BIAS { one.over(ms) } else { one };
+    let scale = |g: Wide| if BIAS { g * unit } else { g };
+    let [[g00, _, _], [g10, g11, _], [g20, g21, g22]] = coarse.gk.map(|row| row.map(scale));
     let cross = |on: Mask, ta: WVec, tb: WVec| {
         (
             Wide::select(on, ta.dot(r1.ia) + tb.dot(r1.ib), zero),
@@ -190,14 +219,14 @@ fn assemble<const N: usize>(
     System { g, rhs, r1, r2, ka, kb }
 }
 
-/// Attempts a coupled 6×6 normal+tangent sticking step in the relaxing pass for lanes in `todo` (not yet stopped).
+/// Attempts a coupled 6×6 normal+tangent sticking step, in either pass (`asked`), for lanes in `todo` (not yet stopped).
 /// A lane takes the whole step only when every point stays pressed and inside its Coulomb disk, else none of it;
 /// `e` is updated directly via the 3 normal wrenches and 3 patch tangent wrenches, without per-point tangent rows.
 /// Returns `(took, full)`: the lanes that advanced, and those that took the whole step (the same lanes, as no step
 /// is partial).
 #[inline(always)]
 #[expect(clippy::too_many_arguments, reason = "SIMD inner solver over split bundle state")]
-pub(super) fn try_step<const N: usize>(
+pub(super) fn try_step<const BIAS: bool, const N: usize>(
     e: &mut Ends,
     points: &mut [Point; N],
     normals: &[Row; N],
@@ -209,7 +238,7 @@ pub(super) fn try_step<const N: usize>(
     inv_inertia: &[WSym; 2],
     coarse: &Coarse<N>,
     todo: Mask,
-    (h, soft): (f64, Soft),
+    asked: Asked,
 ) -> (Mask, Mask) {
     let (zero, one) = (Wide::ZERO, Wide::splat(1.0));
     let p = Patch::new(points, active, used);
@@ -222,7 +251,8 @@ pub(super) fn try_step<const N: usize>(
     let inv_load = Wide::select(loaded, one.over(p.load), zero);
     let inv_spread = Wide::select(twisting, one.over(p.spread), zero);
 
-    let sys = assemble(e, normals, active, separations, used, inv_inertia, coarse, &p, twisting, (h, soft));
+    let sys =
+        assemble::<BIAS, N>(e, points, normals, active, separations, used, inv_inertia, coarse, &p, twisting, asked);
     let (dx, ok) = solve6(&sys.g, sys.rhs);
     let mut take = eligible.and(ok);
     if !take.any() {

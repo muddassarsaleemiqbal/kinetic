@@ -121,6 +121,46 @@ impl<const N: usize> Patch<N> {
     }
 }
 
+/// The points' drifts along the friction directions as the patch's own motion: their best fit at the centre of pressure
+/// (load-weighted), two speeds and a turn.
+#[inline(always)]
+pub(super) fn drift<const N: usize>(points: &[Point; N], has: &[Mask; N], p: &Patch<N>, used: usize) -> [Wide; 3] {
+    fit(points, has, p, used, |q| {
+        let [_, drift1, drift2] = q.drift;
+        (drift1, drift2)
+    })
+}
+
+/// The best fit of the patch's own motion, two speeds at the centre of pressure and a turn, to each point's `value` along
+/// the friction directions, weighted by the points' loads: what the spread of a force and a twist on them reads.
+#[inline(always)]
+pub(super) fn fit<const N: usize>(
+    points: &[Point; N],
+    has: &[Mask; N],
+    p: &Patch<N>,
+    used: usize,
+    value: impl Fn(&Point) -> (Wide, Wide),
+) -> [Wide; 3] {
+    let (one, zero) = (Wide::splat(1.0), Wide::ZERO);
+    let inv_load = Wide::select(p.load.gt(zero), one.over(p.load), zero);
+    let inv_spread = Wide::select(p.spread.gt(zero), one.over(p.spread), zero);
+    let (mut g1, mut g2) = (zero, zero);
+    for (q, &on) in points.iter().zip(has).take(used) {
+        let ([lambda_n, ..], (v1, v2)) = (q.lambda, value(q));
+        let n = Wide::select(on, lambda_n.max(zero), zero);
+        g1 = g1 + v1 * n;
+        g2 = g2 + v2 * n;
+    }
+    let (g1, g2) = (g1 * inv_load, g2 * inv_load);
+    let mut turn = zero;
+    for ((q, &on), &(d1, d2)) in points.iter().zip(has).zip(&p.offsets).take(used) {
+        let ([lambda_n, ..], (v1, v2)) = (q.lambda, value(q));
+        let n = Wide::select(on, lambda_n.max(zero), zero);
+        turn = turn + n * (d1 * (v2 - g2) - d2 * (v1 - g1));
+    }
+    [g1, g2, turn * inv_spread]
+}
+
 /// Each point's two friction rows and their 2 × 2 block, for a pass (the anchors and inertias hold through it).
 pub(super) type Rows<const N: usize> = [(Row, Row, (Wide, Wide, Wide)); N];
 
@@ -169,22 +209,7 @@ pub(super) fn friction<const N: usize>(
     let twisting = p.spread.gt(zero);
     let inv_load = Wide::select(loaded, one.over(p.load), zero);
     let inv_spread = Wide::select(twisting, one.over(p.spread), zero);
-    // The drifts' best fit at the centre of pressure (load-weighted).
-    let (mut g1, mut g2) = (zero, zero);
-    for (q, &on) in points.iter().zip(has).take(used) {
-        let ([lambda_n, ..], [_, drift1, drift2]) = (q.lambda, q.drift);
-        let n = Wide::select(on, lambda_n.max(zero), zero);
-        g1 = g1 + drift1 * n;
-        g2 = g2 + drift2 * n;
-    }
-    let (g1, g2) = (g1 * inv_load, g2 * inv_load);
-    let mut turn = zero;
-    for ((q, &on), &(d1, d2)) in points.iter().zip(has).zip(&p.offsets).take(used) {
-        let ([lambda_n, ..], [_, drift1, drift2]) = (q.lambda, q.drift);
-        let n = Wide::select(on, lambda_n.max(zero), zero);
-        turn = turn + n * (d1 * (drift2 - g2) - d2 * (drift1 - g1));
-    }
-    let turn = turn * inv_spread;
+    let [g1, g2, turn] = drift(points, has, &p, used);
 
     // The sticking wrench: the 3 × 3 block of the force rows at the centre and the twist (without a spread the twist
     // is no row: its block decouples, its answer zero).

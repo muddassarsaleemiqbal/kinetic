@@ -149,3 +149,50 @@ fn a_refreshed_anchor_has_its_own_effective_mass() {
         assert!((lambda - 1.0 / 3.0).abs() < 1e-6, "cap {cap}: the point took {lambda} N s, not 1/3");
     }
 }
+
+/// The biased pass on a cube resting by a face on a fixed plane, pushed down, tilted and dragged within its friction, comes
+/// out at the pass's own answer (decisions §1351): every corner's soft row holds, `m_s (v + b) + i_s k λ = 0`, no corner
+/// slips, and the pass run again changes nothing.
+#[test]
+fn the_biased_pass_answers_a_sticking_face_at_once() {
+    let h = 1.0 / 240.0;
+    let soft = Soft::new(30.0, 10.0, h);
+    let overlap = -1e-5;
+    let mut c = Bundle::EMPTY;
+    c.b = [0, STILL, STILL, STILL];
+    c.count = [4, 0, 0, 0];
+    c.friction = Wide::splat(0.8);
+    c.inv_mass = [Wide::ZERO, Wide::splat(1.0)];
+    let inertia = kn_math::DMat3::from_diagonal(DVec3::splat(6.0));
+    c.inv_inertia = [WSym::ZERO, WSym::new([inertia; LANES])];
+    c.n = WVec::new([DVec3::X; LANES]);
+    c.t = [WVec::new([DVec3::Y; LANES]), WVec::new([DVec3::Z; LANES])];
+    let arms = [(0.5, 0.5), (0.5, -0.5), (-0.5, 0.5), (-0.5, -0.5)].map(|(y, z)| DVec3::new(-0.5, y, z));
+    // `1 / (m⁻¹ + 6 |r × n|²)`.
+    let mass = 1.0 / (1.0 + 6.0 * 0.5);
+    let drift = DVec3::new(-1e-6, 2e-6, 1e-6);
+    for (q, r) in c.points.iter_mut().zip(arms) {
+        q.rb = WVec::new([r; LANES]);
+        q.ra = q.rb;
+        q.s0 = Wide::splat(overlap);
+        q.mass = Wide::splat(mass);
+        q.drift = [drift.x, drift.y, drift.z].map(Wide::splat);
+        q.lambda = [0.05, 0.001, -0.002].map(|l| Wide::new([l, 0.0, 0.0, 0.0]));
+    }
+    let body = BodyState::default();
+    body.v.set(DVec3::new(-0.06, 0.02, -0.01));
+    body.w.set(DVec3::new(0.01, 0.03, -0.02));
+    let state = [body];
+    assert_eq!(c.solve(&state, (h, 32), true, soft), 0);
+    let (v, w) = (state[0].v.get(), state[0].w.get());
+    for (k, r) in arms.into_iter().enumerate() {
+        let moves = v + w.cross(r) + drift / h;
+        let push = c.points[k].lambda[0].lane(0);
+        let row = soft.mass_scale * (moves.x + soft.bias_rate * overlap) + soft.impulse_scale * push / mass;
+        assert!(push > 0.0 && row.abs() < 1e-9, "corner {k}: {push} N s leaves its row at {row:e} m/s");
+        assert!(moves.y.abs() < 1e-9 && moves.z.abs() < 1e-9, "corner {k} slips at {moves:?}");
+    }
+    c.solve(&state, (h, 32), true, soft);
+    let more = (state[0].v.get() - v).length().max((state[0].w.get() - w).length());
+    assert!(more < 1e-9, "the pass again changed {more:e} m/s");
+}
