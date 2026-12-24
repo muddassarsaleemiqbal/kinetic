@@ -28,10 +28,18 @@ struct Piece {
     /// Its own rows by their places among the free ones, then the shared rows they meet by theirs among the shared.
     own: Vec<usize>,
     across: Vec<usize>,
-    /// Its rows in the order they were eliminated, each its place in `own`, and its pivot.
-    order: Vec<(usize, f64)>,
-    /// What stood in each of those rows as it was eliminated, over `own` and `across`, nought where the row was done.
+    /// Its rows in the order they were eliminated.
+    order: Vec<Pivot>,
+    /// What stood in each of those rows as it was eliminated, over the rows in that order and then `across`, from its diagonal on.
     upper: Vec<f64>,
+}
+
+/// A row of a piece: its place in `Piece::own`, its diagonal, what it is measured against, and its pivot.
+struct Pivot {
+    row: usize,
+    own: f64,
+    against: f64,
+    d: f64,
 }
 
 /// A large matrix's `L D Lᵀ`, piece by piece, and that of what is left over the shared rows.
@@ -184,46 +192,50 @@ impl Piece {
                 set(&mut m, k * q + at, v);
             }
         }
-        let own_pivot: Vec<f64> = (0..p).map(|k| get(&m, k * q + k)).collect();
-        let against: Vec<f64> = own.iter().map(|&r| get(reference, r)).collect();
-        let mut left = vec![true; q];
-        let mut order = Vec::with_capacity(p);
-        let mut upper = Vec::with_capacity(p * q);
-        for _ in 0..p {
-            let k = next(&m, q, (&left, &against), tiny)?;
-            let d = get(&m, k * q + k);
-            let r = get(&against, k);
-            let stands = if r < 0.0 {
-                d > f64::MIN_POSITIVE * 1e10 && d >= SOFT_ROUNDING * get(&own_pivot, k)
+        let against = |k: usize| own.get(k).map_or(0.0, |&r| get(reference, r));
+        let mut order: Vec<Pivot> =
+            (0..p).map(|k| Pivot { row: k, own: get(&m, k * q + k), against: against(k), d: 0.0 }).collect();
+        for i in 0..p {
+            let k = next((&m, q), (order.get(i..)?, i), tiny)? + i;
+            order.swap(i, k);
+            swap(&mut m, q, (i, k));
+            let d = get(&m, i * q + i);
+            let pivot = order.get_mut(i)?;
+            let stands = if pivot.against < 0.0 {
+                d > f64::MIN_POSITIVE * 1e10 && d >= SOFT_ROUNDING * pivot.own
             } else {
-                d >= tiny && d >= DEPENDENT * r
+                d >= tiny && d >= DEPENDENT * pivot.against
             };
             if !stands {
                 return None;
             }
-            set(&mut left, k, false);
-            let row: Vec<f64> =
-                m.get(k * q..(k + 1) * q)?.iter().zip(&left).map(|(&v, &left)| if left { v } else { 0.0 }).collect();
-            for ((to, &v), _) in
-                m.chunks_exact_mut(q).zip(&row).zip(&left).filter(|((_, v), left)| **left && **v != 0.0)
-            {
+            pivot.d = d;
+            let (done, left) = m.split_at_mut((i + 1) * q);
+            let row = done.get(i * q..)?;
+            for (r, to) in left.chunks_exact_mut(q).enumerate() {
+                let (Some(from), Some(to)) = (row.get(i + 1 + r..), to.get_mut(i + 1 + r..)) else { continue };
+                let v = from.first().copied().unwrap_or(0.0);
+                if v == 0.0 {
+                    continue;
+                }
                 let l = v / d;
-                for (slot, u) in to.iter_mut().zip(&row) {
+                for (slot, u) in to.iter_mut().zip(from) {
                     *slot -= l * u;
                 }
             }
-            order.push((k, d));
-            upper.extend(row);
         }
-        let left = m.chunks_exact(q.max(1)).skip(p).flat_map(|row| row.iter().skip(p).copied()).collect();
-        Some((Self { own, across, order, upper }, left))
+        // Only a row's end from its diagonal on was carried: the rest of what is left mirrors it.
+        let left =
+            (p..q).flat_map(|r| (p..q).map(move |k| (r.min(k), r.max(k)))).map(|(r, k)| get(&m, r * q + k)).collect();
+        m.truncate(p * q);
+        Some((Self { own, across, order, upper: m }, left))
     }
 
-    /// Takes what its rows ask for off the others' in `x`, its own rows' and then those it shares.
+    /// Takes what its rows ask for off the others' in `x` (its own rows in the order they were eliminated, then those it shares).
     fn down(&self, x: &mut [f64]) {
-        for (&(k, d), row) in self.order.iter().zip(self.rows()) {
-            let z = get(x, k) / d;
-            for (slot, u) in x.iter_mut().zip(row) {
+        for (i, (pivot, row)) in self.order.iter().zip(self.rows()).enumerate() {
+            let z = get(x, i) / pivot.d;
+            for (slot, u) in x.iter_mut().zip(row).skip(i + 1) {
                 *slot -= u * z;
             }
         }
@@ -231,36 +243,60 @@ impl Piece {
 
     /// Its own rows' answers, those of the rows it shares known in `x`.
     fn up(&self, x: &mut [f64]) {
-        for (&(k, d), row) in self.order.iter().zip(self.rows()).rev() {
-            let known: f64 = row.iter().zip(&*x).map(|(u, x)| u * x).sum();
-            // `known` has nothing of the row's own: its place in `row` is nought.
-            let to = (get(x, k) - known) / d;
-            set(x, k, to);
+        for (i, (pivot, row)) in self.order.iter().zip(self.rows()).enumerate().rev() {
+            let known: f64 = row.iter().zip(&*x).skip(i + 1).map(|(u, x)| u * x).sum();
+            let to = (get(x, i) - known) / pivot.d;
+            set(x, i, to);
         }
     }
 
     fn rows(&self) -> core::slice::ChunksExact<'_, f64> {
         self.upper.chunks_exact((self.own.len() + self.across.len()).max(1))
     }
+
+    /// Its own rows by their places among the free ones, in the order they were eliminated.
+    fn own(&self) -> impl Iterator<Item = usize> + '_ {
+        self.order.iter().map(|pivot| self.own.get(pivot.row).copied().unwrap_or(SHARED))
+    }
 }
 
-/// The next row of a piece: the rigid row whose pivot is the largest share of what it is measured against, the first of two alike;
-/// with none left, the first soft one.
-fn next(m: &[f64], q: usize, (left, against): (&[bool], &[f64]), tiny: f64) -> Option<usize> {
-    let mut best: Option<(usize, f64)> = None;
-    let mut soft = None;
-    for (k, (&r, _)) in against.iter().zip(left).enumerate().filter(|(_, (_, left))| **left) {
-        if r < 0.0 {
-            soft = soft.or(Some(k));
+/// Puts row and column `k` of the symmetric `q × q` matrix `m`, known from its diagonal on, in the place of `i ≤ k`, and `i`'s in `k`'s.
+fn swap(m: &mut [f64], q: usize, (i, k): (usize, usize)) {
+    if i == k {
+        return;
+    }
+    m.swap(i * q + i, k * q + k);
+    for a in 0..i {
+        m.swap(a * q + i, a * q + k);
+    }
+    for a in i + 1..k {
+        m.swap(i * q + a, a * q + k);
+    }
+    for a in k + 1..q {
+        m.swap(i * q + a, k * q + a);
+    }
+}
+
+/// Which of the rows `left`, a piece's own from place `from` on, is next: the rigid row whose pivot is the largest share of what it is
+/// measured against, the first of two alike; with none left, the first soft one.
+fn next((m, q): (&[f64], usize), (left, from): (&[Pivot], usize), tiny: f64) -> Option<usize> {
+    let mut best: Option<(usize, f64, usize)> = None;
+    let mut soft: Option<(usize, usize)> = None;
+    for (at, pivot) in left.iter().enumerate() {
+        if pivot.against < 0.0 {
+            if soft.is_none_or(|(_, row)| pivot.row < row) {
+                soft = Some((at, pivot.row));
+            }
             continue;
         }
+        let k = from + at;
         let p = get(m, k * q + k);
-        let share = if p < tiny { 0.0 } else { p / kn_math::det::max(r, p) };
-        if best.is_none_or(|(_, most)| share > most) {
-            best = Some((k, share));
+        let share = if p < tiny { 0.0 } else { p / kn_math::det::max(pivot.against, p) };
+        if best.is_none_or(|(_, most, row)| share > most || share == most && pivot.row < row) {
+            best = Some((at, share, pivot.row));
         }
     }
-    best.map(|b| b.0).or(soft)
+    best.map(|b| b.0).or(soft.map(|s| s.0))
 }
 
 impl Pieces {
@@ -270,10 +306,10 @@ impl Pieces {
         let mut x: Vec<f64> = Vec::new();
         for piece in &self.pieces {
             x.clear();
-            x.extend(piece.own.iter().map(|&r| get(rhs, r)));
+            x.extend(piece.own().map(|r| get(rhs, r)));
             x.resize(piece.own.len() + piece.across.len(), 0.0);
             piece.down(&mut x);
-            for (&r, &v) in piece.own.iter().zip(&x) {
+            for (r, &v) in piece.own().zip(&x) {
                 set(rhs, r, v);
             }
             for (&s, &v) in piece.across.iter().zip(x.iter().skip(piece.own.len())) {
@@ -285,10 +321,10 @@ impl Pieces {
         self.rest.solve(&mut rest);
         for piece in &self.pieces {
             x.clear();
-            x.extend(piece.own.iter().map(|&r| get(rhs, r)));
+            x.extend(piece.own().map(|r| get(rhs, r)));
             x.extend(piece.across.iter().map(|&s| get(&rest, s)));
             piece.up(&mut x);
-            for (&r, &v) in piece.own.iter().zip(&x) {
+            for (r, &v) in piece.own().zip(&x) {
                 set(rhs, r, v);
             }
         }
