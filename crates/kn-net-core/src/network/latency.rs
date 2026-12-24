@@ -161,6 +161,7 @@ impl<S: Scalar> Network<S> {
                 && let Some(part) = self.components.get_mut(c)
             {
                 part.unready();
+                part.handed.push(t.element);
             }
         }
         self.touches = touches;

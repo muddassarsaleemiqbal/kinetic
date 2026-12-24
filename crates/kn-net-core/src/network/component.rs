@@ -11,6 +11,7 @@ mod accept;
 mod fixed;
 mod linear;
 mod radial;
+mod standing;
 
 use super::Report;
 use crate::Scalar;
@@ -98,6 +99,8 @@ pub(crate) struct Around<'a, S: Scalar> {
     pub(crate) radial: bool,
     /// Whether each part takes one linear solve and no Newton loop (`Settings::linear`).
     pub(crate) linear: bool,
+    /// Whether a stamp made from the last one is compared with a whole one (`Settings::check`).
+    pub(crate) check: bool,
 }
 
 impl<'a, S: Scalar> Around<'a, S> {
@@ -111,12 +114,13 @@ impl<'a, S: Scalar> Around<'a, S> {
             lean: true,
             radial: settings.radial,
             linear: settings.linear,
+            check: settings.check,
         }
     }
 
     /// A short step's solve, or a refactorisation for the ports' lines: nothing kept for the commit or for latency.
     pub(crate) fn plain(all: &'a [Box<dyn Element<S>>], ctx: &'a Ctx, max_iterations: u32) -> Self {
-        Self { all, ctx, max_iterations, latency: false, lean: false, radial: false, linear: false }
+        Self { all, ctx, max_iterations, latency: false, lean: false, radial: false, linear: false, check: false }
     }
 }
 
@@ -218,6 +222,17 @@ pub(crate) struct Component<S: Scalar> {
     radial_work: radial::Work<S>,
     pub(crate) radial_solves: u64,
     pub(crate) radial_fallbacks: u64,
+    /// What a large linear part's last solve left for the next to start from (`standing.rs`), and its elements handed
+    /// out to change since, by their index in the network.
+    #[serde(skip)]
+    standing: standing::Standing<S>,
+    #[serde(skip)]
+    gathered: standing::Gathered<S>,
+    #[serde(skip)]
+    pub(crate) handed: Vec<usize>,
+    /// Stamps so made that a whole one did not give again (`Settings::check`).
+    #[serde(skip)]
+    pub(crate) misses: u64,
     /// Buffers reused by every stamp and iteration, so a solve allocates nothing after its first.
     work: Work<S>,
 }
@@ -356,6 +371,10 @@ impl<S: Scalar> Component<S> {
             radial_work: radial::Work::default(),
             radial_solves: 0,
             radial_fallbacks: 0,
+            standing: standing::Standing::default(),
+            gathered: standing::Gathered::default(),
+            handed: Vec::new(),
+            misses: 0,
             work: Work::default(),
         }
     }
@@ -385,18 +404,17 @@ impl<S: Scalar> Component<S> {
     /// The largest conservation error at the present potentials, scaled by each node's tolerance, from the
     /// elements' own flows (the shunts are the matrix's alone).
     pub(crate) fn scaled_residual(&mut self, around: Around<'_, S>) -> f64 {
-        let w = &mut self.work;
-        w.sums.clear();
-        w.sums.resize(self.x.len(), S::ZERO);
-        for (&g, t) in self.elements.iter().zip(&self.terms) {
-            let Some(e) = around.all.get(g) else { continue };
-            evaluate_at(&self.x, e.as_ref(), around.ctx, t, (&mut w.v, &mut w.f, &mut w.j));
-            add_flows(&mut w.sums, t, &w.f);
-        }
-        let mut residual = 0.0;
+        self.sum_flows(around);
+        let w = &self.work;
+        let mut residual: f64 = 0.0;
         for (i, (d, s)) in self.domains.iter().zip(&w.sums).enumerate().skip(1) {
             let shunt = if d.conserves() { 0.0 } else { self.shunts.get(i - 1).copied().unwrap_or_else(|| d.gmin()) };
             let sum = *s + S::real(shunt) * self.x.get(i).copied().unwrap_or(S::ZERO);
+            // A sum well short of the largest needs no root: most of a town's nodes.
+            let ([re, im], most) = (sum.parts(), 0.99 * residual * d.flow_tolerance());
+            if re * re + im * im < most * most {
+                continue;
+            }
             residual = kn_math::det::max(residual, sum.magnitude() / d.flow_tolerance());
         }
         residual
@@ -406,16 +424,9 @@ impl<S: Scalar> Component<S> {
     /// for bit (FNV-1a over their bits), for the latency check (`network/latency.rs`). The largest scaled residual alone
     /// missed a change at any node but the largest's (the round 20 review, finding 3).
     pub(crate) fn residual_print(&mut self, around: Around<'_, S>) -> u64 {
-        let w = &mut self.work;
-        w.sums.clear();
-        w.sums.resize(self.x.len(), S::ZERO);
-        for (&g, t) in self.elements.iter().zip(&self.terms) {
-            let Some(e) = around.all.get(g) else { continue };
-            evaluate_at(&self.x, e.as_ref(), around.ctx, t, (&mut w.v, &mut w.f, &mut w.j));
-            add_flows(&mut w.sums, t, &w.f);
-        }
+        self.sum_flows(around);
         let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-        for s in w.sums.iter().skip(1) {
+        for s in self.work.sums.iter().skip(1) {
             for part in s.parts() {
                 for byte in part.to_bits().to_le_bytes() {
                     hash = (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3);
@@ -471,7 +482,9 @@ impl<S: Scalar> Component<S> {
     pub(crate) fn newton(&mut self, around: Around<'_, S>) -> Result<Report, SolveError> {
         self.residual_here = None;
         self.linear_kept = false;
-        self.ask_what_bends(around);
+        if !self.ask_the_changed(around) {
+            self.ask_what_bends(around);
+        }
         let nonlinear = self.is_nonlinear(around);
         let mut lu = core::mem::replace(&mut self.lu, Lu::symbolic(0, &[]));
         let mut report = Report { unknowns: lu.len(), stored: lu.stored(), ..Report::default() };
@@ -489,6 +502,7 @@ impl<S: Scalar> Component<S> {
         self.last_iterations = report.iterations;
         self.residuals = [self.residuals[1], if result.is_ok() { report.residual } else { f64::INFINITY }];
         self.residual = if result.is_ok() { report.residual } else { f64::INFINITY };
+        self.handed.clear();
         self.counts.solves += 1;
         self.counts.iterations += u64::from(report.iterations);
         result.map(|()| report)
@@ -502,25 +516,7 @@ impl<S: Scalar> Component<S> {
         report: &mut Report,
     ) -> Result<(), SolveError> {
         if !nonlinear {
-            report.iterations = 1;
-            let mut step = core::mem::take(&mut self.work.step);
-            self.stamp(lu, around, false, &mut step);
-            self.counts.factorisations += 1;
-            lu.factor()?;
-            lu.solve(&mut step);
-            for (xi, &s) in self.x.iter_mut().skip(1).zip(&step) {
-                *xi += s;
-            }
-            self.work.step = step;
-            report.residual = self.scaled_residual(around);
-            self.refine(lu, around, report);
-            report.converged = report.residual <= 1.0;
-            // The residual just found is the one at the answer, which the commit's check would find again by
-            // evaluating every element at the same potentials (bit for bit).
-            if around.lean {
-                self.residual_here = Some(report.residual);
-            }
-            return Ok(());
+            return self.solve_linear(lu, around, report);
         }
         if around.linear && !self.newton && self.linear_step(lu, around, report)? {
             return Ok(());
@@ -608,39 +604,6 @@ impl<S: Scalar> Component<S> {
         }
         report.residual = self.scaled_residual(around);
         Ok(())
-    }
-
-    /// Steps a linear part's answer again on the factorisation just made while it is out of tolerance and each step
-    /// halves its residual (iterative refinement; Moler, *J. ACM* 14(2), 1967). A conserved domain's shunts are in its
-    /// matrix alone, so one solve from far away leaves a ten-billionth of its diagonal's flow out of balance: a pump
-    /// and a motor on a 200 bar line were over their tolerance on their first step, and the step was given up. An answer
-    /// within tolerance is left as it is, to the bit.
-    fn refine(&mut self, lu: &mut Lu<S>, around: Around<'_, S>, report: &mut Report) {
-        while report.residual > 1.0 && report.residual.is_finite() {
-            // `scaled_residual` left every node's sum of flows in `work.sums`.
-            let mut step = core::mem::take(&mut self.work.step);
-            step.clear();
-            for (i, (d, &sum)) in self.domains.iter().zip(&self.work.sums).enumerate().skip(1) {
-                let shunt = if d.conserves() { 0.0 } else { self.shunts.get(i - 1).copied().unwrap_or(0.0) };
-                step.push(S::ZERO - sum - S::real(shunt) * self.x.get(i).copied().unwrap_or(S::ZERO));
-            }
-            lu.solve(&mut step);
-            for (xi, &s) in self.x.iter_mut().skip(1).zip(&step) {
-                *xi += s;
-            }
-            let before = report.residual;
-            report.iterations += 1;
-            report.residual = self.scaled_residual(around);
-            if !report.residual.is_finite() || report.residual > 0.5 * before {
-                for (xi, &s) in self.x.iter_mut().skip(1).zip(&step) {
-                    *xi -= s;
-                }
-                report.residual = self.scaled_residual(around);
-                self.work.step = step;
-                break;
-            }
-            self.work.step = step;
-        }
     }
 
     /// Stamps at the present potentials and returns the right-hand side and the residual there. If they came by a

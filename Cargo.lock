@@ -4611,6 +4611,7 @@ name = "kn-sparse"
 version = "0.1.0"
 dependencies = [
  "kn-math",
+ "rayon",
  "serde",
 ]
 

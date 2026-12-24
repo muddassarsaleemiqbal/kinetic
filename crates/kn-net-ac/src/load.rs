@@ -4,7 +4,7 @@
 use kn_math::Complex;
 use kn_units::{Amps, Volts, Watts};
 
-use kn_net_core::stamp::{at, between};
+use kn_net_core::stamp::{add, at, between};
 use kn_net_core::{Ctx, Element, Node};
 
 /// A star-connected load. Terminals: a, b, c, n.
@@ -97,6 +97,14 @@ impl Element<Complex> for Load {
         for k in 0..3 {
             let y = self.admittance(ctx, k);
             between(flows, jac, 4, (k, 3), (at(v, k) - at(v, 3)) * y, y);
+        }
+    }
+
+    fn flows(&self, ctx: &Ctx, v: &[Complex], flows: &mut [Complex], _: &mut Vec<Complex>) {
+        for k in 0..3 {
+            let i = (at(v, k) - at(v, 3)) * self.admittance(ctx, k);
+            add(flows, k, i);
+            add(flows, 3, Complex::ZERO - i);
         }
     }
 

@@ -2,9 +2,15 @@
 
 use crate::Scalar;
 
+mod branches;
 mod many;
+mod partial;
 mod pattern;
 mod program;
+mod tree;
+
+/// The unknowns from which a minimum-degree order is put into the order of its elimination tree (`tree`).
+const LARGE: usize = 4096;
 
 /// Why a solve failed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -42,13 +48,21 @@ pub struct Lu<S: Scalar> {
     scratch: Vec<S>,
     /// The pattern's elimination, recorded at its first factorisation (`program`).
     recorded: program::Recorded,
+    /// What a factorisation of the same matrix but for a few entries does again (`partial`).
+    #[serde(skip)]
+    partial: partial::Partial,
+    /// The runs of rows solved side by side (`branches`), once looked for.
+    #[serde(skip)]
+    branches: Option<branches::Branches>,
 }
 
 impl<S: Scalar> Lu<S> {
     /// The symbolic factorisation for `n` unknowns whose matrix has entries at `pairs` (original indices), in a
     /// minimum-degree order.
     pub fn symbolic(n: usize, pairs: &[(usize, usize)]) -> Self {
-        Self::ordered(super::order::minimum_degree(n, pairs), pairs)
+        let order = super::order::minimum_degree(n, pairs);
+        let order = if n < LARGE { order } else { tree::postordered(&order, pairs) };
+        Self::ordered(order, pairs)
     }
 
     /// The symbolic factorisation in the caller's elimination `order` (`order[k]` the unknown eliminated `k`-th, a
@@ -80,6 +94,8 @@ impl<S: Scalar> Lu<S> {
             inverse: vec![S::ZERO; n],
             scratch: vec![S::ZERO; n],
             recorded: program::Recorded::Unknown,
+            partial: partial::Partial::default(),
+            branches: None,
         }
     }
 
@@ -103,6 +119,7 @@ impl<S: Scalar> Lu<S> {
 
     /// Sets every value to zero, ready for a new stamp.
     pub fn clear(&mut self) {
+        self.partial.stamped();
         self.vals.iter_mut().for_each(|v| *v = S::ZERO);
     }
 
@@ -128,6 +145,7 @@ impl<S: Scalar> Lu<S> {
     /// Sets the matrix to `values`, as [`Lu::values`] gave them; ignored if their count differs.
     pub fn set_values(&mut self, values: &[S]) {
         if values.len() == self.vals.len() {
+            self.partial.stamped();
             self.vals.copy_from_slice(values);
         }
     }
@@ -149,6 +167,7 @@ impl<S: Scalar> Lu<S> {
 
     /// Adds `v` to the entry stored at `slot` (from [`Lu::slot`]).
     pub fn add_at(&mut self, slot: usize, v: S) {
+        self.partial.stamped();
         if let Some(x) = self.vals.get_mut(slot) {
             *x += v;
         }
@@ -158,6 +177,7 @@ impl<S: Scalar> Lu<S> {
     pub fn add(&mut self, row: usize, col: usize, v: S) -> bool {
         let (Some(&r), Some(&c)) = (self.pos.get(row), self.pos.get(col)) else { return false };
         let (s, e) = self.range(r);
+        self.partial.stamped();
         let Some(cols) = self.cols.get(s..e) else { return false };
         match cols.binary_search(&c) {
             Ok(i) => {
@@ -172,6 +192,11 @@ impl<S: Scalar> Lu<S> {
 
     /// Factorises the matrix as stamped, unless it is the one already factorised.
     ///
+    /// Where it differs from that one in a few rows (a breaker opened in a town, one valve moved), only those rows and
+    /// the ones above them in the elimination tree are done again: a row's elimination reads its own entries and the
+    /// rows left of its diagonal alone, which are its descendants in the tree, so every other row would come out as it
+    /// is, bit for bit (Chan and Brandwajn, *Partial matrix refactorization*, IEEE Trans. Power Systems 1(1), 1986).
+    ///
     /// Row by row (Doolittle's order), each row scattered into a dense work vector so that subtracting a multiple of
     /// an earlier row's upper part costs that part's length alone, not a merge with this row's pattern as well: the
     /// sparse accumulator of Gustavson ("Two fast algorithms for sparse matrices: multiplication and permuted
@@ -184,16 +209,17 @@ impl<S: Scalar> Lu<S> {
     ///
     /// [`SolveError::Singular`] on a zero or non-finite pivot.
     pub fn factor(&mut self) -> Result<(), SolveError> {
-        if !self.factors.is_empty() && self.of == self.vals {
+        if !self.mark_again() {
             return Ok(());
         }
-        self.of.clone_from(&self.vals);
-        self.factors.clone_from(&self.vals);
+        if self.branches.is_none() {
+            self.branches = Some(self.find_branches());
+        }
         if matches!(self.recorded, program::Recorded::Unknown) {
             self.recorded = self.record().map_or(program::Recorded::No, program::Recorded::Yes);
         }
         let result = if let program::Recorded::Yes(p) = &self.recorded {
-            p.run(&mut self.factors, &mut self.inverse)
+            p.run(&mut self.factors, &mut self.inverse, &self.partial.again)
         } else {
             self.gather_factor()
         };
@@ -224,6 +250,9 @@ impl<S: Scalar> Lu<S> {
     /// [`Lu::factor`]'s numeric work, with `w` a work vector of the matrix's size.
     fn factor_with(&mut self, w: &mut [S]) -> Result<(), SolveError> {
         for i in 0..self.len() {
+            if !self.partial.again.get(i).copied().unwrap_or(true) {
+                continue;
+            }
             let (s, e) = self.range(i);
             let d = self.diag.get(i).copied().unwrap_or(s);
             // A row with nothing left of its diagonal eliminates nothing: it is its own factor already, and only its
@@ -350,6 +379,9 @@ impl<S: Scalar> Lu<S> {
     pub fn solve_using(&self, b: &mut [S], y: &mut Vec<S>) {
         y.clear();
         y.extend(self.perm.iter().map(|&i| b.get(i).copied().unwrap_or(S::ZERO)));
+        if let Some(branches) = self.branches.as_ref().filter(|b| b.several()) {
+            return self.solve_by_branches(branches, b, y);
+        }
         for i in 0..self.len() {
             let (s, _) = self.range(i);
             let d = self.diag.get(i).copied().unwrap_or(s);

@@ -234,3 +234,50 @@ fn the_recorded_elimination_gives_the_same_factors_bit_for_bit() {
         }
     }
 }
+
+/// Sixty streets of a hundred nodes each on a ring of substations: its solves go by branches, and after a few entries are
+/// rewritten the factors are those of the whole matrix factorised afresh. Both to the bit.
+#[test]
+fn a_matrix_changed_in_a_few_rows_and_solved_by_branches_is_the_same_bit_for_bit() {
+    let (streets, long) = (60_usize, 100_usize);
+    let n = streets * (long + 1);
+    let f = |x: usize| f64::from(u32::try_from(x).unwrap());
+    let mut pairs = Vec::new();
+    let mut join = |a: usize, b: usize| pairs.extend([(a, b), (b, a), (a, a), (b, b)]);
+    for s in 0..streets {
+        join(s, (s + 1) % streets);
+        for k in 0..long {
+            let at = streets + s * long + k;
+            join(at, if k == 0 { s } else { at - 1 });
+            if k % 9 == 8 {
+                join(at, at - 5);
+            }
+        }
+    }
+    let mut lu = Lu::<f64>::symbolic(n, &pairs);
+    for &(a, b) in &pairs {
+        lu.add(a, b, if a == b { 1.1 + 0.01 * f(a % 17) } else { -1.0 / f(3 + (a * b) % 7) });
+    }
+    lu.factor().unwrap();
+    assert!(lu.branches.as_ref().unwrap().several());
+    for round in 0..3 {
+        for a in [round * 1000 + 70, round + 3, 5000 + round * 7] {
+            lu.rewrite(lu.slot(a, a).unwrap(), 5.0 + f(a % 3));
+        }
+        lu.factor().unwrap();
+        let done = lu.partial.again.iter().filter(|&&r| r).count();
+        assert!((3..n / 4).contains(&done), "{done} of {n} rows done again");
+        let mut whole = Lu::<f64>::symbolic(n, &pairs);
+        whole.set_values(lu.values());
+        whole.factor().unwrap();
+        let bits = |x: &[f64]| x.iter().map(|v| v.to_bits()).collect::<Vec<_>>();
+        assert_eq!(bits(&lu.factors), bits(&whole.factors));
+        assert_eq!(bits(&lu.inverse), bits(&whole.inverse));
+        whole.branches = None;
+        let mut x: Vec<f64> = (0..n).map(|i| f(i * 31 % 101) - 50.0).collect();
+        let mut y = x.clone();
+        lu.solve(&mut x);
+        whole.solve(&mut y);
+        assert_eq!(bits(&x), bits(&y));
+    }
+}

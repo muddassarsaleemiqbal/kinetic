@@ -71,3 +71,5 @@ mod motor_tests;
 mod starter_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod town_tests;

@@ -33282,3 +33282,22 @@ every substep.
 rows is found by halving, since they are in order (`block.rs`).
 
 **Measured** (cloud machine, 4 cores, other work beside it): E at 16, physics 25.6 s a frame to 0.88 s. The hashes of eleven of the core gate's twelve scenes over 40 frames and of E at 16 are the same before and after; G-collapse has no such block and is left to its owner.
+
+## 1364. After a switching only what changed in a large network is stamped and factorised again (`kn-sparse` `lu/`, `kn-net-core` `component/standing.rs`) (2026-12-24)
+
+**Found.** Scene J is one electric part of 34,600 unknowns. It rests between switchings, but each of the four or five steps from a fault to rest cost 10 to 16 ms, four of them in a frame of 16.7 ms: half of it stamping 17,000
+cables and loads that had not changed, a quarter factorising the whole matrix again, the rest its solve and its residual.
+
+**Decided.** Three things, none of which changes what is computed:
+
+- **Factorising.** A row's elimination reads its own entries and its descendants' in the elimination tree. So only the rows whose entries differ from the matrix last factorised are done again, with the rows above them in the tree
+  (Chan and Brandwajn 1986). This holds for every matrix, of any size, that changes in a few entries.
+- **Stamping.** A linear part of 1,000 unknowns or more starts from its last stamp. The elements that may have changed are those exact latency already watches: the ones handed out to change, and those whose commit may change their
+  stamp and whose key is no longer what it was. The entries, shunts and flows on their nodes are summed again from every element there, in the elements' order. If more than an eighth of the part may have changed, or the
+  step or the frequency has, or its potentials were moved after its solve, it is stamped whole.
+- **Side by side.** Large solves (4,096 unknowns and up) go by the separate branches of the elimination tree, and the flows of 4,096 elements and up are found side by side and then summed node by node in the elements' order.
+
+Every number is the whole and serial computation's, bit for bit, whatever the threads. `Settings::check` (on wherever debug assertions are) makes each such stamp and sum again whole and counts any that differ with the latency's misses.
+
+**One change of hash.** For a branch to be one run of rows, a matrix of 4,096 unknowns or more now takes its minimum-degree order in postorder. The fill and the arithmetic are the same, but a row's subtractions come in another order, so
+answers differ in their last digits. Only scenes with a part that large are affected.

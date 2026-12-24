@@ -7,7 +7,7 @@
 use kn_math::Complex;
 use kn_units::{Amps, Henries, Kelvin, Ohms, Watts};
 
-use kn_net_core::stamp::{at, between};
+use kn_net_core::stamp::{add, at, between};
 use kn_net_core::{Ctx, Element, Node};
 
 /// Copper's temperature coefficient of resistance at 20 °C, 1/K.
@@ -80,6 +80,15 @@ impl Element<Complex> for Line {
         for k in 0..n {
             let y = Complex::ONE / self.impedance(ctx, k);
             between(flows, jac, m, (k, k + n), (at(v, k) - at(v, k + n)) * y, y);
+        }
+    }
+
+    fn flows(&self, ctx: &Ctx, v: &[Complex], flows: &mut [Complex], _: &mut Vec<Complex>) {
+        let n = self.conductors();
+        for k in 0..n {
+            let i = (at(v, k) - at(v, k + n)) * (Complex::ONE / self.impedance(ctx, k));
+            add(flows, k, i);
+            add(flows, k + n, Complex::ZERO - i);
         }
     }
 

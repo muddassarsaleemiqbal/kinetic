@@ -34,7 +34,8 @@ pub struct Settings {
     /// Whether each part about to be skipped as latent has its residual evaluated again at its potentials, its
     /// elements as they now stand, every node's, and compared with the one found so when it was marked ready, bit for
     /// bit: an element whose [`crate::Element::stamp_key`] is untrue, or a change the latency's watch did not see,
-    /// changes it. Such a part is counted ([`Network::latency_misses`]) and solved after all. An element whose
+    /// changes it, and each stamp a large linear part makes from its last one (`component/standing.rs`) is compared with a
+    /// whole one. Such a part is counted ([`Network::latency_misses`]) and solved after all. An element whose
     /// [`crate::Element::steady`] is untrue it cannot see (its commit is skipped exactly when its part is, so its
     /// residual does not change): the gates compare every element's committed state with latency and without for that
     /// (`kn-stress`, `gate.rs`; the round 20 review, finding 3). On in debug builds, where the tests run; it costs an
@@ -499,7 +500,7 @@ impl<S: Scalar> Network<S> {
     /// an element's [`crate::Element::stamp_key`] is untrue or a change goes unwatched ([`Settings::check`]).
     #[must_use]
     pub fn latency_misses(&self) -> u64 {
-        self.misses
+        self.misses + self.components.iter().map(|c| c.misses).sum::<u64>()
     }
 
     /// Element `index`'s flows out of its terminals at the present potentials, by its own law, into `out` (empty if

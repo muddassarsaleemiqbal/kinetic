@@ -96,18 +96,29 @@ impl<S: Scalar> Lu<S> {
 }
 
 impl Program {
-    /// Replays the elimination on `factors` (holding the matrix's values), writing each row's inverted pivot.
+    /// Replays the elimination of the rows marked in `again` on `factors` (holding the matrix's values there, and the
+    /// other rows' factors), writing each one's inverted pivot.
     ///
     /// # Errors
     ///
     /// [`SolveError::Singular`] on a zero, non-finite or overflowing pivot.
-    pub(super) fn run<S: Scalar>(&self, factors: &mut [S], inverse: &mut [S]) -> Result<(), SolveError> {
+    pub(super) fn run<S: Scalar>(
+        &self,
+        factors: &mut [S],
+        inverse: &mut [S],
+        again: &[bool],
+    ) -> Result<(), SolveError> {
         let get = |f: &[S], x: u32| usize::try_from(x).ok().and_then(|x| f.get(x)).copied().unwrap_or(S::ZERO);
         let mut done = 0;
         for (i, (rows, &d)) in self.rows.windows(2).zip(&self.diag).enumerate() {
             let (a, b) = (rows.first().copied().unwrap_or(0), rows.get(1).copied().unwrap_or(0));
             let lower = usize::try_from(a).ok().zip(usize::try_from(b).ok()).and_then(|(a, b)| self.lower.get(a..b));
-            for &(entry, k, end) in lower.unwrap_or(&[]) {
+            let lower = lower.unwrap_or(&[]);
+            if !again.get(i).copied().unwrap_or(true) {
+                done = lower.last().and_then(|&(_, _, end)| usize::try_from(end).ok()).unwrap_or(done);
+                continue;
+            }
+            for &(entry, k, end) in lower {
                 let l = get(factors, entry) * get(inverse, k);
                 if let Some(x) = usize::try_from(entry).ok().and_then(|e| factors.get_mut(e)) {
                     *x = l;

@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 serde.workspace = true
+rayon.workspace = true
 kn-math.workspace = true
 
 [lints]

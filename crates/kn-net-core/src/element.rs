@@ -253,6 +253,14 @@ pub trait Element<S: Scalar>: Any + Send + Sync + ElementClone<S> + ElementSave 
     /// its Jacobian (`jac[i · n + j] = ∂flows[i]/∂v[j]`, `n` terminals). Both arrive zeroed.
     fn eval(&self, ctx: &Ctx, v: &[S], flows: &mut [S], jac: &mut [S]);
 
+    /// [`Element::eval`]'s flows alone, the same to the bit, for a residual: `flows` arrives zeroed, `jac` is scratch.
+    /// An element of many terminals of which a network holds thousands (a cable) may give them without its Jacobian.
+    fn flows(&self, ctx: &Ctx, v: &[S], flows: &mut [S], jac: &mut Vec<S>) {
+        jac.clear();
+        jac.resize(v.len() * v.len(), S::ZERO);
+        self.eval(ctx, v, flows, jac);
+    }
+
     /// Whether its flows are nonlinear in the potentials (Newton then iterates).
     fn nonlinear(&self) -> bool {
         false
