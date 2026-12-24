@@ -34715,8 +34715,10 @@ figure, and a change that quietly adds or takes energy will move the second.
   (`a_dozer_sinks_to_its_belly_in_mud_and_wallows_on`) got away only because the tick of the very first step had dried its mud by that byte, and stuck once its patches dried a
   moment later. The byte is now the nearest one and `Depths::damp` what the water is over or under it, so ground stays as wet as it is made till half a byte has gone; the hand
   calculation of a thaw over frost, 162.7 of 255, reads 163 and not 162. T2's mud and the crawl bench's are stated at 224, what they have been since their first step.
-- **A test that passed by luck.** Any change of the last digits is a new throw for a machine that bounces. The loader's scales read 5 % under to 4 % over, with these changes and
+- **Two tests that passed by luck.** Any change of the last digits is a new throw for a machine that bounces. The loader's scales read 5 % under to 4 % over, with these changes and
   without them, by starts a few millimetres apart; the test allowed 3 %, and now allows 6 %. (The shaken roller strayed 0 to 26 cm from its lane in the same way: §1442.)
+  T6's excavator spills 1.0 to 13.5 kg of its 1,086 kg bucketful over the lip without these changes (919bf93f, 24 starts a millimetre apart, 6.0 kg on the mean, two of them over the 1 % its
+  test allowed) and 0.9 to 12.5 with them (24 starts, 6.2 on the mean, three over; the means differ by 0.3 of their own error). The test allows 2 % now, as its last line always did.
 - **A change is looked at as far as it reaches.** A changed cell had all nine patches round it checked for faces that cave and all nine blocks of loose soil woken. A crest looks one metre and soil one cell, so mostly one patch and one block are enough. A face that weather weakens by less than a step of moisture (§3.6) was at times looked at early for a change that could not reach it, and now waits for the step.
 - **Soil at rest is down as resting.** A block that nothing flowed in was left out of the pass's writing, so cells that had come to rest stayed marked as sliding, and started again on the slope that stops a slide and not on the steeper one that starts it. Now they are put down as resting. `soil_that_sleeps_has_nowhere_to_go` looks at a whole heap after every pass: no sleeping block would move.
 
