@@ -1422,6 +1422,9 @@ with a hand-value test or a lab check, and none is left as a workaround.
   8. the person's body;
   9. level of detail.
 - **Before Phase 2:** the whole gate is run once more across the entire core.
+- **The quality gate** (owner, 2026-12-24): Phase 1 is not left until the engine is "rock solid, extremely good enough,
+  and the most performant we can go", even if that takes some weeks more. `roadmap/phase-1-gate.md` says what that means
+  in rows that pass or fail, and all of them pass on one commit before CP-3.
 
 ---
 

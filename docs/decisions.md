@@ -33301,3 +33301,7 @@ Every number is the whole and serial computation's, bit for bit, whatever the th
 
 **One change of hash.** For a branch to be one run of rows, a matrix of 4,096 unknowns or more now takes its minimum-degree order in postorder. The fill and the arithmetic are the same, but a row's subtractions come in another order, so
 answers differ in their last digits. Only scenes with a part that large are affected.
+
+## 1410. Phase 1 ends at a quality gate, not at a finished list (`docs/roadmap/phase-1-gate.md`, steps 1.45 to 1.47) (2026-12-24)
+
+The owner wants the engine rock solid, among the best built and as fast as we can make it before Phase 2, even if that takes some weeks more. The gate is a page of rows that pass or fail on one commit: solid, right, fast, well built. Each number has its reason, and a guess is marked. No budget moves.

@@ -24,6 +24,7 @@ Every lab, bench and scene is built, and more besides (`decisions.md` §523 on).
 - **Long runs:** the four-hour soaks of F, T6, the machines, AW6, DW6, W5, P5 and L5, which want the speed first. 1.02's two hours of fuzzing are run (2026-12-23: 1,057 random
   chains, piles, circuits and coupled worlds on the real ranges, none failed).
 - **The owner's Mac:** `just flicker` and the gate's own run. **The owner:** checkpoint CP-3.
+- **The quality gate** (owner, 2026-12-24): steps 1.45 to 1.47, at the end of this page. Phase 1 is not left until 1.47 passes.
 
 ---
 
@@ -490,3 +491,38 @@ player's side and a new tool, and no core crate, so they can run beside any step
   it. The owner's M4 is to come.
 - **Implements:** `look-stability.md` §3. **Done when:** a held scene gives identical frames on every lab, near and far,
   on the owner's M4. **Size:** M, **2–4 agent-days**. **Owner can try:** any lab.
+
+---
+
+## The quality gate
+
+The owner, 2026-12-24: Phase 1 is not left until the engine is rock solid, among the best built, and as fast as we can
+make it, even if that takes some weeks more. The order is the owner's too: speed on the cloud machines, then on the
+owner's Mac, then the gate, then CP-3.
+
+### 1.45 What the open engines do better
+
+- **Builds:** a trial of each idea in `docs/research/open-engines-2026-12.md`, in its order, by whoever owns the scene. Ideas and published methods only; the code is ours.
+- **Status:** the reading is under way (2026-12-24); the page lands with it.
+- **Done when:** every idea on the page is tried, or turned down with a reason, in one line beside it.
+- **Size:** set by the page. **Owner can try:** nothing new on screen; scenes that run faster.
+
+### 1.46 Beside the best open engines
+
+- **Builds:** `tools/beside/`, small programs that run the same scenes and cases in other engines, kept out of the
+  workspace and never shipped: the settling pile, a big stack, a grid of jointed bodies, a many-jointed machine, and the
+  cases R2 and R3 of the gate.
+- **Needs installed, on one cloud machine, with the owner's yes first:** Box3D (MIT; CMake and a C17 compiler), Jolt (MIT;
+  CMake and a C++17 compiler), Rapier (Apache-2.0; cargo), MuJoCo (Apache-2.0; its Python package), Project Chrono
+  (BSD-3; CMake and Eigen), ngspice, SciPy and the Modelica library with its open tools for the network cases.
+- **Fair means:** the same shapes, masses, friction, threads and machine; each engine once as it comes and once tuned until
+  its error equals ours; what each does not model said in the table.
+- **Done when:** the table is in the repository with the commands that made it.
+- **Size:** M, **3–5 agent-days**. **Owner can try:** nothing on screen; the table.
+
+### 1.47 The gate
+
+- **Builds:** nothing but what the gate lacks to be run. The rows, their numbers and the reason for each:
+  [the quality gate](phase-1-gate.md).
+- **Done when:** every row of the page passes on one commit, and the report is ready for CP-3.
+- **Size:** L–XL, **8–15 agent-days**. **Owner can try:** the report, and every lab once more.

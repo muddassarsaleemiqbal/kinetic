@@ -262,7 +262,7 @@ anything not blocked while one waits (`PLAN.md` §13.4).
 | **CP-1** | after SP-1 and SP-2, in 1.01 | the gate's numbers beside the reference library's, scene by scene | the gate's scope: (a) every scene at full fidelity before terrain, as written; (b) **recommended:** A, C, D, E, G, H and I before terrain, and the multi-machine scenes B and F proved at 1.41 with the core's own level of detail on (welded groups, sleeping, multi-rate islands are core, `PLAN.md` §17.6 point 8); (c) a budget changed. Only the owner may choose (b) or (c) |
 | **CP-2** | with CP-1 | the calendar with and without a second agent; the spikes' purpose and cost | whether spikes SP-4 and SP-5 may run before Phase 2; whether a second agent may take sound, computers and the world's foundations from Phase 2; whether the rail families stay in Phase 2 (`PLAN.md` §12.5) or move to Phase 5 (the catalogue) |
 | Lab plays | as each of 1.10–1.41 lands | each new lab in the owner's app | nothing required: the owner plays when free, and anything found reopens the system |
-| **CP-3** | Phase 1 exit (1.42) | the whole-core gate report: every scene, the G1 split, soaks, determinism | that Phase 2 may start |
+| **CP-3** | Phase 1 exit (1.42, 1.47) | the [quality gate](roadmap/phase-1-gate.md)'s report: solid, right, fast, well built, row by row | that Phase 2 may start |
 | **CP-4** | 2.02 | the renderer's measured budget table on the M4; ray queries and meshlets | **engine checkpoint 1, the first measurement**: stay on Bevy; MetalFX only if High needs upscaling |
 | **CP-5** | 2.01 | the type specimen | the typeface (IBM Plex as recommended) |
 | **CP-6** | 2.18 | listening gate L0: a drive-by, a tunnel, a cab in and out | the sound of space |
