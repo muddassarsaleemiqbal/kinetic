@@ -1,32 +1,35 @@
 //! Whole-number shares: floats floored to integers without casts, and a total split among weights exactly.
 
 /// The whole part of `x`, for a finite `x` in `0..2⁶⁴`; `None` otherwise.
+///
+/// Read from the float's own bits: a finite float is a whole mantissa times a power of two, so its whole part is
+/// that mantissa shifted by its exponent. Nothing is cast and nothing is rounded on the way, and the answer is the
+/// same on every machine.
 pub(crate) fn floor_u64(x: f64) -> Option<u64> {
     if !x.is_finite() || x < 0.0 || x >= 18_446_744_073_709_551_616.0 {
         return None;
     }
-    let w = libm::floor(x);
-    let hi = libm::floor(w / 4_294_967_296.0);
-    let lo = w - hi * 4_294_967_296.0;
-    Some((u64::from(whole_u32(hi)?) << 32) | u64::from(whole_u32(lo)?))
+    let whole = libm::floor(x);
+    if whole < 1.0 {
+        return Some(0);
+    }
+    // A finite float is `mantissa × 2^(exponent − 1075)`, with the mantissa's leading bit put back.
+    let bits = whole.to_bits();
+    let exponent = (bits >> MANTISSA_BITS) & 0x7FF;
+    let mantissa = (bits & ((1u64 << MANTISSA_BITS) - 1)) | (1u64 << MANTISSA_BITS);
+    let (shift, up) = match exponent.checked_sub(BIAS) {
+        Some(n) => (n, true),
+        None => (BIAS.checked_sub(exponent)?, false),
+    };
+    let shift = u32::try_from(shift).ok()?;
+    if up { mantissa.checked_shl(shift) } else { Some(mantissa.checked_shr(shift).unwrap_or(0)) }
 }
 
-/// A whole number in `0..2³²` as a `u32`, by bisection on its bits.
-fn whole_u32(x: f64) -> Option<u32> {
-    if !(0.0..4_294_967_296.0).contains(&x) {
-        return None;
-    }
-    let mut out = 0u32;
-    let mut left = libm::floor(x);
-    for bit in (0..32).rev() {
-        let w = f64::from(1u32 << bit);
-        if left >= w {
-            left -= w;
-            out |= 1 << bit;
-        }
-    }
-    Some(out)
-}
+/// How many bits of a `f64` hold its mantissa, the leading one left out.
+const MANTISSA_BITS: u32 = 52;
+
+/// The exponent of a float whose mantissa, with its leading bit put back, is already the whole number itself.
+const BIAS: u64 = 1023 + 52;
 
 /// A `u64` as an `f64` (exact below 2⁵³).
 pub(crate) fn real(n: u64) -> f64 {

@@ -167,3 +167,79 @@ fn steepest(w: &World) -> f64 {
     }
     most
 }
+
+/// The whole part read from a float's bits is the same number the old bit-by-bit search gave, over the whole
+/// range the terrain uses: ticks, cell counts, heights in 40 µm units and the far ends of the range.
+#[test]
+fn the_whole_part_of_a_float_is_read_exactly() {
+    use crate::relax::share::floor_u64;
+    /// The old way: the whole part found by halving, kept here as the answer to check against.
+    fn by_search(x: f64) -> Option<u64> {
+        fn whole_u32(x: f64) -> Option<u32> {
+            if !(0.0..4_294_967_296.0).contains(&x) {
+                return None;
+            }
+            let mut out = 0u32;
+            let mut left = libm::floor(x);
+            for bit in (0..32).rev() {
+                let w = f64::from(1u32 << bit);
+                if left >= w {
+                    left -= w;
+                    out |= 1 << bit;
+                }
+            }
+            Some(out)
+        }
+        if !x.is_finite() || x < 0.0 || x >= 18_446_744_073_709_551_616.0 {
+            return None;
+        }
+        let w = libm::floor(x);
+        let hi = libm::floor(w / 4_294_967_296.0);
+        let lo = w - hi * 4_294_967_296.0;
+        Some((u64::from(whole_u32(hi)?) << 32) | u64::from(whole_u32(lo)?))
+    }
+    let mut seen = 0u32;
+    let mut check = |x: f64| {
+        assert_eq!(floor_u64(x), by_search(x), "{x}");
+        seen += 1;
+    };
+    for n in 0..4096u32 {
+        let x = f64::from(n);
+        check(x);
+        check(x + 0.5);
+        check(x + 0.999_999);
+        check(x * 1_000_003.0);
+        check(x * 4_294_967_296.0);
+        check(libm::sqrt(x) * 1e12);
+    }
+    for p in 0..64u32 {
+        let two = libm::pow(2.0, f64::from(p));
+        check(two);
+        check(two - 1.0);
+        check(two + 1.0);
+        check(two * 1.5);
+    }
+    for x in [
+        0.0,
+        -0.0,
+        0.25,
+        -1.0,
+        -1e9,
+        f64::MIN_POSITIVE,
+        18_446_744_073_709_549_568.0,
+        18_446_744_073_709_551_616.0,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        f64::NAN,
+        f64::MAX,
+    ] {
+        check(x);
+    }
+    assert_eq!(floor_u64(0.0), Some(0));
+    assert_eq!(floor_u64(0.9), Some(0));
+    assert_eq!(floor_u64(1.0), Some(1));
+    assert_eq!(floor_u64(18_446_744_073_709_549_568.0), Some(18_446_744_073_709_549_568));
+    assert_eq!(floor_u64(18_446_744_073_709_551_616.0), None);
+    assert_eq!(floor_u64(-0.5), None);
+    assert!(seen > 24_000, "{seen}");
+}

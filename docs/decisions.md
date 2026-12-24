@@ -33399,3 +33399,32 @@ Tried and turned down: asking for the machine with the most work left after ever
 **Rejected.** A tree over the boxes: the sets are hundreds of bodies, not thousands, and the pairwise test over boxes is already a tenth of a millisecond for the whole break. Dropping the exact overlap and parting on boxes alone: it would part pairs that only pass near each other, and the hash would move.
 
 **Left.** The ordinary frame of scene G is untouched by this: it is the lone solver's, not the breaking's. The threads that idle in it and the friction disk's Newton loop are the next two pieces.
+## 1364. The whole part of a float is read from its bits, not searched for bit by bit (`terrain.md` §2.4) (2026-12-24)
+
+The house rules forbid `as`, so `relax/share.rs` found the whole part of a float by trying each of 32 bits in turn
+(`whole_u32`), subtracting the ones that fit; `floor_u64` did that twice, once for each half of a `u64`. Every
+conversion therefore cost about 64 float comparisons and subtractions.
+
+The terrain asks for that conversion everywhere: ticks of soil, cell counts, heights in 40 µm units, 29 call sites
+across ten files of `kn-terrain-world`. Counting instructions with callgrind, the field machines' scene (`kn-forge
+run m4`) made **1.47 million of those calls a frame**, about 115 million instructions, an eighth of the frame.
+
+A finite float already holds the answer: it is a whole mantissa times a power of two. So `floor_u64` now reads the
+float's own bits with `f64::to_bits`, puts the mantissa's leading bit back, and shifts it by the exponent, in
+integer arithmetic alone. Nothing is cast, nothing is rounded, and the answer cannot differ between machines,
+since the shift is exact where the float is. `whole_u32` is gone with the loop that needed it.
+
+Measured on the cloud machine at this commit, five runs of each program turn and turn about, the same binary but
+for this change:
+
+| scene | what | before | after | change |
+| --- | --- | --- | --- | --- |
+| M4, field machines | machines average | 64.007 ms | 52.218 ms | **−18.4 %** |
+| M4, field machines | whole frame average | 108.224 ms | 93.041 ms | −14.0 % |
+| M4, field machines | wall clock, 300 frames | 34.476 s | 29.567 s | −14.2 % |
+
+The answers do not move: all six terrain scenes (T1 to T6, 120 frames each with no time cap) give the same hash
+and the same dug-tick count as before, and the new test
+`relax::tests::the_whole_part_of_a_float_is_read_exactly` checks the new answer against the old loop over more
+than 24,000 floats, including every power of two to 2⁶³ and its neighbours, the ends of the range, the negatives,
+the infinities and a NaN.

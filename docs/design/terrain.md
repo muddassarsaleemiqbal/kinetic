@@ -82,6 +82,13 @@ Option D meets every performance, memory, persistence and realism constraint:
 | **Fine Patch (deformable)** | **4.0 × 4.0 m** | **32 × 32 cells** | **0.125 m (125 mm)** | Allocated lazily when deformed or loaded from save; bank, compaction, moisture, frost, snow |
 | **Loose Block** | **2.0 × 2.0 m** | **16 × 16 cells** | **0.125 m (125 mm)** | 4 sub-blocks per fine patch; allocated lazily only where loose soil mass > 0, compacted when empty |
 
+**How a float becomes a whole number.** Ticks, units and cell counts are integers, and the physics hands them over
+as `f64`. The house rules forbid `as`, which would also round silently, so the whole part is read from the float's
+own bits (`relax/share.rs`, `floor_u64`): a finite float is a whole mantissa times a power of two, so its whole
+part is that mantissa shifted by its exponent, in integer arithmetic alone. It is exact, it is the same on every
+machine, and it costs about ten instructions; the bit-by-bit search it replaced cost about sixty-four, and the
+terrain asks for the conversion over a million times a frame in the heaviest scenes (decision §1364).
+
 **Why `0.125 m` (125 mm) cells:**
 1. Exact binary float (`2⁻³ m`) — zero rounding drift converting cell indices to world metres.
 2. Exact power-of-two subdivision of 1 m / 2 m macro tiles (`16 × 16` fine cells per 2 m macro cell; `32 × 32` per 4 m
