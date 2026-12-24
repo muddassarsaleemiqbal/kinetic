@@ -43,9 +43,11 @@ fn a_mast_falls_to_its_cone_and_rests_on_it() {
         assert!((swing - 0.5).abs() < 2e-3 && most < 0.505, "{k}: at {swing}, {most} at most");
         let lean = w.pose(mast).unwrap().rotation * DVec3::Y;
         assert!(DVec3::new(lean.x, 0.0, lean.z).normalize().dot(push / 200.0) > 0.999, "{k}: {lean}");
-        // Pushed askew it is left turning round the cone, which nothing slows; pushed square it sleeps.
+        // Pushed any way round it is left turning round the cone, which nothing slows: even square, its top moves
+        // 5.2 mm in half a second at 5.7 mm/s, past the sleep window's 2 mm, so it stays awake. It slept here while a
+        // tree under the sleep speed counted as still whatever its points did, which froze that creep (§1417).
         assert!(w.velocity(mast).unwrap().0.length() < 0.01, "{k}");
-        assert!(k % 2 == 1 || w.counts().1 == 0, "{k}: still awake");
+        assert!(w.counts().1 > 0, "{k}: asleep on its cone, though it is still coming round it");
         // Locked there and stepped, it is where it was, and its stop takes it again when it is let go.
         w.lock_joint(joint, crate::Effort::Torque(kn_units::NewtonMeters::new(1e5))).unwrap();
         for step in 0..120 {

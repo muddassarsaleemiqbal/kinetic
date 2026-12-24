@@ -91,14 +91,19 @@ fn a_box_on_a_slope_within_its_friction_holds_and_sleeps() {
     assert!(w.is_asleep(b), "a resting box stayed awake");
 }
 
-/// A log-cabin pile of scene G's members (240 × 80 × 80 mm steel), four layers of four.
+/// A log-cabin pile of scene G's members (240 × 80 × 80 mm steel), four layers of four, the members of a layer 85 mm
+/// apart so that they lie beside one another and not through one another. They were 65 mm apart, 15 mm inside their
+/// neighbours, and the engine spent the whole run pushing them apart; while a tree under the sleep speed counted as
+/// still whatever its points did, that push was frozen after half a second and nobody saw it. Once the window decides
+/// instead (§1417), it ran on, and a 2 kg block dropped on the pile walked the top bar 198 mm sideways and over the
+/// edge. The pile was never meant to start inside itself.
 pub(super) fn cabin(w: &mut World) -> Vec<BodyId> {
     let size = DVec3::new(0.24, 0.08, 0.08);
     let mut out = Vec::new();
     for layer in 0..4 {
         let turn = if layer % 2 == 0 { DQuat::IDENTITY } else { DQuat::from_rotation_y(core::f64::consts::FRAC_PI_2) };
         for k in 0..4 {
-            let off = (f64::from(k) - 1.5) * 0.065;
+            let off = (f64::from(k) - 1.5) * 0.085;
             let at = if layer % 2 == 0 { DVec3::new(0.0, 0.0, off) } else { DVec3::new(off, 0.0, 0.0) };
             let pose = Pose::new(at + DVec3::Y * (0.0405 + 0.081 * f64::from(layer)), turn);
             out.push(w.add_body(&BodyDesc::dynamic(Shape::cuboid(size), Material::STEEL, pose)).unwrap());

@@ -51,7 +51,13 @@ fn link_reach(l: &crate::Link) -> f64 {
 pub fn speed(t: &Tree) -> (Option<bool>, bool) {
     let fast = (!t.asleep && !t.links.is_empty()).then(|| {
         let fastest = fastest_point_m(t);
-        fastest >= SLEEP_SPEED && (fastest >= WINDOW_SPEED.value() || !in_range(t))
+        if fastest >= WINDOW_SPEED.value() {
+            true
+        } else if has_window(t) {
+            !in_range(t)
+        } else {
+            fastest >= SLEEP_SPEED
+        }
     });
     (fast, !t.asleep && (t.links.is_empty() || t.still_time != 0.0))
 }
@@ -74,6 +80,12 @@ pub const WINDOW_SPEED: MetersPerSecond = MetersPerSecond::new(0.5);
 /// velocity alone, over a time (Catto, Box2D `b2_timeToSleep`; Coumans, Bullet `btRigidBody::updateDeactivation`);
 /// this tests the motion that velocity stands for, over the same time.
 pub const SLEEP_RANGE: Meters = Meters::new(2e-3);
+
+/// Whether a tree's window has anything to say: it has been started and the tree's links have not changed since. A
+/// tree without one is judged by its speed alone, because an absent window is not evidence of motion.
+fn has_window(t: &Tree) -> bool {
+    t.rest.len() == t.links.len() && !t.links.is_empty()
+}
 
 /// How far any point of a tree has gone since its sleep window started: for each link, its centre's displacement plus
 /// its turn times its reach (the turn bounded by `π sin(θ/2)`, the quaternion's vector part); infinite when the

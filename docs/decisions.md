@@ -34203,4 +34203,33 @@ Machines, piles, vehicles, trains, ploughs and diggers (A, C, E, F, H, I, C1 to 
 
 **Result.** Two matrices a solve for three, and 3.5 % fewer instructions for AW5. In time that is less than this machine can tell. New hashes for scenes with wings, from the last digits.
 
+## 1417. A tree is at rest when its points stayed where they were, not when it is slow (`kn_articulation::rest`)
 
+`speed` read a tree slower than `SLEEP_SPEED`, 0.05 m/s, as still whatever its points had done, and the window's 2 mm
+range only ever overruled a *fast*-looking tree into stillness. A driven tree was the one exception: `sleep.rs` held it
+to the range as well, because a drive can move a tree slower than the sleep speed for longer than the sleep time.
+Gravity on a slope does exactly the same thing, and nothing held it to the range, so a block a tenth of a degree past
+its angle of friction slid the 2.6 mm of one window and stopped dead, with a steady slope that cannot wake it.
+
+Now the window decides for every tree that has one: a tree is moving if its points left the window's range, whatever
+its velocity reads, and a tree without a window (its links changed, or it has none) is judged by speed alone, because
+an absent window is not evidence of motion. The range's own allowance is unchanged, and that is what keeps a settling
+pile asleep: a member that creeps inside 2 mm a window keeps its window and the allowance grows with its age, while a
+block that leaves the range has its window started again and the allowance stays at 2 mm.
+
+What it buys, measured: the block at a tenth of a degree past its angle now slides 249.6 mm in five seconds against
+the 249.5 mm of `½ g cos θ (tan θ − μ) t²`, a part in three thousand, where it stopped at 2.6 mm; at 0.2° and 0.5° the
+same within a part in seven thousand (§1415's test now watches five seconds, not four tenths). A mast resting on its
+ball-joint cone, which slept while its top still came round the cone at 5.7 mm/s, 5.2 mm a half second, stays awake.
+
+What it costs, measured on this machine, 60 frames after 10 warm: G-collapse 412.8 → 414.6 ms a frame, which is noise;
+A-monster 8.68 → 8.99 ms, 3.6 %, with its hash unchanged; H-pile 11.0 → 13.3 ms while the pile is still settling. That
+last is the whole of the cost and it is bounded: over 300 frames after 60, once the pile has settled, both sleep and
+the step is 0.060 ms against 0.069 ms, in a scene whose budget is 4 ms. Scenes with a settling pile change their hash,
+H-pile among them, because the pile now finishes settling instead of freezing part way.
+
+Two tests moved with it. `tests/settle.rs` built its log-cabin crib with the members of a layer 65 mm apart and 80 mm
+wide, 15 mm inside one another, and the engine spent the run pushing them apart; frozen after half a second nobody saw
+it, and once the push ran on, a 2 kg block dropped on the pile walked the top bar 198 mm sideways and over the edge.
+The crib is built 85 mm apart now, beside itself rather than inside itself. `tests/swing.rs` expected the mast to
+sleep when pushed square at its cone; it does not, because it is still coming round it.

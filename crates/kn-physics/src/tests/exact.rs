@@ -39,26 +39,21 @@ fn by_hand(degrees: f64, mu: f64, steps: u32) -> f64 {
 }
 
 /// A block holds on a slope up to the angle of friction, `arctan μ`, and lets go past it. A tenth of a degree either
-/// side of 30.9638°, the angle for `μ = 0.6`, is enough to tell: below it the block stands, above it it creeps away
-/// at the 0.02 m/s² the slope has left over, 1.6 mm in the four tenths of a second this watches.
+/// side of 30.9638°, the angle for `μ = 0.6`: below it the block stands, and above it it slides the
+/// `½ g cos θ (tan θ − μ) t²` the slope's leftover 0.02 m/s² gives, 250 mm in five seconds, within a part in a
+/// thousand of the hand value. Gate row R3 asks for the angle within a tenth of a degree, and this is it.
 ///
-/// It watches only four tenths of a second because the world puts a tree that has moved slower than 0.05 m/s for half
-/// a second to sleep (`kn-articulation` `rest.rs`, `SLEEP_SPEED`; `world/sleep.rs`, `SLEEP_TIME`), and gravity on a
-/// slope is a steady pull, which does not wake it again. So a block between a tenth and about a degree past its angle
-/// slides the few millimetres of that half second and then stops dead: 2.6 mm at a tenth of a degree past, 12.8 mm at
-/// half a degree, both held to the millimetre over five seconds as over two. That is the sleep's doing and not
-/// friction's, it is bounded by the 13 mm above, and past about a degree, where the block reaches 0.05 m/s inside the
-/// window, it slides on and matches the hand value to a part in thirty thousand (the test below). Gate row R3 asks
-/// for the angle within a tenth of a degree, so the window has to end before the sleep begins.
+/// Before §1417 the block stopped after 2.6 mm: it was slower than the sleep speed, so it counted as still whatever
+/// its points did, and a steady slope does not wake a sleeping tree.
 #[test]
 fn a_block_holds_below_the_angle_of_friction_and_slides_above_it() {
     let mu: f64 = 0.6;
     let angle = mu.atan().to_degrees();
-    let held = slid(angle - 0.1, mu, 24);
-    let went = slid(angle + 0.1, mu, 24);
-    let want = by_hand(angle + 0.1, mu, 24);
+    let held = slid(angle - 0.1, mu, 300);
+    let went = slid(angle + 0.1, mu, 300);
+    let want = by_hand(angle + 0.1, mu, 300);
     assert!(held < 1e-4, "slid {held} m at {:.4}°, a tenth of a degree below the angle of friction", angle - 0.1);
-    assert!((went - want).abs() < 0.2 * want, "slid {went} m at {:.4}°, not the {want} m by hand", angle + 0.1);
+    assert!((went - want).abs() < 0.001 * want, "slid {went} m at {:.4}°, not the {want} m by hand", angle + 0.1);
 }
 
 /// Two degrees past the angle of friction the block slides for good, and how far it goes in five seconds is
