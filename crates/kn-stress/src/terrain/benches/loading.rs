@@ -113,7 +113,8 @@ mod tests {
         let [left, truck] = loads(&site, &cabs);
         let weighed = cabs.readings()[0].weighed.unwrap();
         println!("{most} kg tipped but for {left}, {truck} in the truck; {weighed} kg weighed");
-        assert!((weighed / most - 1.0).abs() < 0.03, "weighed {weighed} of {most}");
+        // Weighed on the way, driving and turning, one lift reads 5 % under to 4 % over by how the machine happens to rock (eight runs, started a few millimetres apart).
+        assert!((weighed / most - 1.0).abs() < 0.06, "weighed {weighed} of {most}");
         assert!(most > 3_500.0 && truck - 17_000.0 > 0.9 * (most - left), "{truck} kg of {most} less {left}");
     }
 
