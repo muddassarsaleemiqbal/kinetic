@@ -8,7 +8,7 @@ use kn_math::DVec3;
 use kn_physics::{BodyId, World};
 use kn_rail_network::Network;
 use kn_shell::Cast;
-use kn_stress::seen::Crawling;
+use kn_stress::seen::Moving;
 use kn_stress::traction::bench::car::{Cars, Parked, Tipper};
 use kn_stress::traction::bench::corner::Corner;
 use kn_stress::traction::bench::crawl::Crawl;
@@ -126,10 +126,12 @@ impl Rig {
         }
     }
 
-    /// The tracks its crawlers go on that are no bodies, each with the place among [`Self::views`] of the world it is in. Bench 3 draws its own.
-    pub(crate) fn tracks(&self) -> Vec<(usize, Crawling)> {
+    /// The tracks its crawlers go on and what else of them is no body, each with the place among [`Self::views`] of the world it is in. Bench 3 draws
+    /// its own.
+    pub(crate) fn moving(&self) -> Vec<(usize, Moving)> {
         match self {
-            Self::Monster(m) => m.tracks(),
+            // A few tractors are drawn finer, by the yard.
+            Self::Monster(m) if crate::yard::own(self).is_empty() => m.moving(),
             _ => Vec::new(),
         }
     }

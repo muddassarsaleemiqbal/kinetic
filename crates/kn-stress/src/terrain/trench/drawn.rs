@@ -35,6 +35,12 @@ pub(super) fn show(body: BodyId, stand: &Pose, bucket: &Pose, out: &mut Moving) 
     let (run, radius, gauge, shoe, bottom, wheels) = (RUN, SPROCKET, GAUGE, SHOE, UNDER, WHEELS);
     let sprockets = Vec::new();
     out.tracks.push(Crawling { hull: body, sprockets, turned, run, radius, gauge, shoe, bottom, wheels });
+    over(stand, bucket, out);
+}
+
+/// Draws the house and the arm of a machine that stands at `stand`, half a metre over the ground, with nothing in its solver between it and its
+/// bucket at `bucket`.
+pub(crate) fn over(stand: &Pose, bucket: &Pose, out: &mut Moving) {
     let pin = bucket.transform_point(DVec3::new(0.0, 0.5 * BUCKET.y + HANGS, 0.0));
     let ahead = (pin - stand.position).with_y(0.0).normalize_or(DVec3::NEG_X);
     house(&Pose::new(stand.position, facing(ahead)), out);

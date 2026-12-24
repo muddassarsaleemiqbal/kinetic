@@ -32834,6 +32834,9 @@ Later pictures of the same sweep added these. A monster scene of the damage lab 
 bodies stand (`kn_shell::camera::crowd`). The check on one thread and on ten says "goes the same to the last bit" and not two numbers in base 16, a petrol engine with its key off says that air alone goes through it and not a mixture of λ 100, and the physics lab's readings
 stand under the frame's, over which they were written in a narrow window. A scene's parts that say the same say it once: scene F's hundred cranes filled the picture with a hundred equal lines. The far-off machines' lab calls its benches by the keys they are on.
 
+The traction lab took only the tracks from what a machine says of itself (`Moving`), so its dozers, and its tractors where there are more than a few, were their solver's boxes with nothing on them. It draws the pieces now and leaves out the bodies they show whole. The digger on
+tracks there has its upper works and its massless arm in one box; it is given the house and the arm that T1's ideal one has.
+
 
 ## 1333. Gear teeth that stop short of the gear they mesh with, and a bath whose liquid clears its walls (`kn_shell::works::gears`, `kn_lab_machines::works::power`; the flicker check's CK-5; F7) (2026-12-24)
 

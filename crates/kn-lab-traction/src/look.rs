@@ -9,14 +9,15 @@ use kn_shell::camera::Flyer;
 use kn_shell::crawler::{Crawler, Part};
 use kn_shell::draw::f32_of;
 use kn_shell::{Cast, Dress, Once, Paint, Placed};
-use kn_stress::seen::Crawling;
+use kn_stress::seen::{Crawling, Moving, Piece};
 use kn_stress::traction::train::profile::RADIUS;
+use kn_units::Meters;
 
 mod arches;
 
 use crate::palette;
 use crate::props;
-use crate::sim::{Lab, Monster, Rig, Round};
+use crate::sim::{Lab, Monster, Rig, Round, View};
 
 /// The largest body drawn, m³: grounds and roads are left out.
 const DRAWN: f64 = 1e5;
@@ -80,6 +81,8 @@ pub(crate) enum Thing {
     Track(usize),
     /// One of the bench's props, by its place in their list.
     Piece(usize),
+    /// A part of a machine whose solver has only what it joins, by its place in their list.
+    Built(usize),
 }
 
 /// What something is dressed by.
@@ -205,6 +208,43 @@ fn tracks(hull: &Pose, on: &Crawling) -> Vec<Part> {
     Crawler { run, radius, gauge, shoe, bottom, wheels }.parts(hull, on.turned)
 }
 
+/// The shape and the paint of a part of a machine whose solver has only what it joins, `size` m.
+fn built(what: Piece, size: DVec3) -> (Shape, Paint) {
+    let round = Shape::Cylinder { radius: Meters::new(0.5 * size.y), half_length: Meters::new(0.5 * size.x) };
+    match what {
+        Piece::Painted => (Shape::cuboid(size), matt(palette::body(Material::STEEL.density.value()))),
+        Piece::Soil(kind) => {
+            let [r, g, b] = palette::soil(kind);
+            let [r, g, b, _] = Color::srgb(r, g, b).to_srgba().to_u8_array();
+            (Shape::cuboid(size), matt([r, g, b]))
+        }
+        Piece::Steel => (Shape::cuboid(size), matt([72, 76, 82])),
+        Piece::Glass => (Shape::cuboid(size), matt([38, 52, 62])),
+        Piece::Barrel => (round, matt([72, 76, 82])),
+        Piece::Plunger => (round, Paint { rgb: [196, 200, 206], metal: true }),
+    }
+}
+
+/// The tracks of the crawlers that are `moving` in `views`, and the parts of them that no body shows.
+fn crawlers(views: &[View<'_>], moving: &[(usize, Moving)]) -> Vec<(Thing, Placed, What)> {
+    let seen = || moving.iter().filter_map(|(n, m)| Some((views.get(*n)?, m)));
+    let tracks = seen().flat_map(|(view, m)| {
+        let parts = m.tracks.iter().filter_map(|on| Some(tracks(&view.world.pose(on.hull)?, on))).flatten();
+        parts.map(|(mut at, shape, paint)| {
+            at.position += view.aside;
+            (at, What::Part(shape, paint))
+        })
+    });
+    let parts = seen().flat_map(|(view, m)| {
+        m.pieces.iter().map(|&(what, size, pose)| {
+            let (shape, paint) = built(what, size);
+            (Placed::at(pose.position + view.aside).turned(pose.rotation), What::Part(shape, paint))
+        })
+    });
+    let tracks = tracks.enumerate().map(|(i, (at, what))| (Thing::Track(i), at, what));
+    tracks.chain(parts.enumerate().map(|(i, (at, what))| (Thing::Built(i), at, what))).collect()
+}
+
 /// Draws the bench's bodies and props where it has them.
 pub(crate) fn show(lab: Res<Lab>, clock: Res<Time<Virtual>>, mut cast: Cast<Thing>) {
     let speed = clock.relative_speed_f64();
@@ -217,17 +257,25 @@ pub(crate) fn show(lab: Res<Lab>, clock: Res<Time<Virtual>>, mut cast: Cast<Thin
     // Bench 9's truck is drawn by `haul`, all but its rams, and bench 4's baler and sprayer by `yard`.
     let elsewhere = [crate::haul::own(&lab.rig), crate::yard::own(&lab.rig)].concat();
     round.retain(|(b, _)| !elsewhere.contains(b));
-    let crawling = lab.rig.tracks();
+    let moving = lab.rig.moving();
+    let crawling: Vec<(usize, &Crawling)> = moving.iter().flat_map(|(n, m)| m.tracks.iter().map(|t| (*n, t))).collect();
+    // The hulls that their pieces show whole.
+    let clad: Vec<(usize, BodyId)> = moving.iter().flat_map(|(n, m)| m.clad.iter().map(|b| (*n, *b))).collect();
     let painted = [lab.rig.painted(), crate::yard::painted(&lab.rig)].concat();
     let bodies = views.iter().enumerate().flat_map(|(n, view)| {
-        let (round, crawling, painted, elsewhere) = (&round, &crawling, &painted, &elsewhere);
+        let (round, crawling, painted, elsewhere, clad) = (&round, &crawling, &painted, &elsewhere, &clad);
         view.world.bodies().filter_map(move |body| {
             let (shape, material) = (view.world.shape(body)?, view.world.material(body)?);
             let kind = round.iter().find(|(b, _)| *b == body).map(|(_, kind)| *kind);
             let mut tracks = crawling.iter().filter(|(k, _)| *k == n).map(|(_, c)| c);
             // A crawler's sprockets are drawn as part of its tracks.
             let sprocket = tracks.clone().any(|c| c.sprockets.contains(&body));
-            if sprocket || elsewhere.contains(&body) || shape.volume().value() > DRAWN || (bare && kind.is_none()) {
+            if sprocket
+                || elsewhere.contains(&body)
+                || clad.contains(&(n, body))
+                || shape.volume().value() > DRAWN
+                || (bare && kind.is_none())
+            {
                 return None;
             }
             let paint = painted.iter().find(|(b, _)| *b == body).map(|(_, rgb)| *rgb);
@@ -261,15 +309,7 @@ pub(crate) fn show(lab: Res<Lab>, clock: Res<Time<Virtual>>, mut cast: Cast<Thin
         })
     });
     let pieces = props.iter().enumerate().map(|(n, p)| (Thing::Piece(n), p.place, What::Prop(p.form, Once(p.rgb))));
-    let tracks = crawling.iter().filter_map(|(n, on)| {
-        let view = views.get(*n)?;
-        Some(tracks(&view.world.pose(on.hull)?, on).into_iter().map(|(mut at, shape, paint)| {
-            at.position += view.aside;
-            (at, What::Part(shape, paint))
-        }))
-    });
-    let tracks = tracks.flatten().enumerate().map(|(i, (at, what))| (Thing::Track(i), at, what));
-    cast.show(bodies.chain(bars).chain(tracks).chain(pieces), |what, wardrobe| {
+    cast.show(bodies.chain(bars).chain(pieces).chain(crawlers(&views, &moving)), |what, wardrobe| {
         let (kind, shape, material, paint, (n, body)) = match what {
             What::Prop(form, Once(rgb)) => return Some(form.dress(rgb, wardrobe)),
             What::Part(shape, paint) => return Some(wardrobe.plain(shape, paint)),

@@ -31,7 +31,7 @@ use crate::Hasher;
 use crate::save::part;
 use crate::seen::Moving;
 
-pub(crate) use drawn::house;
+pub(crate) use drawn::{house, over};
 use kn_couple_terrain::{Bucket, Rest};
 
 /// 40 µm units in a metre.

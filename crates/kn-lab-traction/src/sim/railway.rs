@@ -742,7 +742,15 @@ fn road_lines(s: &Road) -> Vec<(String, Tone)> {
             Tone::Plain,
         ),
         (format!("a train of 405 t at {:.0} km/h, {off:.0} m off{brakes}", speed * 3.6), Tone::Plain),
-        (format!("the car at {:.0} km/h, {:.0} m past the track", r.car.0 * 3.6, r.car.1), Tone::Plain),
+        (
+            format!(
+                "the car at {:.0} km/h, {:.0} m {} the track",
+                r.car.0 * 3.6,
+                r.car.1.abs(),
+                if r.car.1 < 0.0 { "before" } else { "past" }
+            ),
+            Tone::Plain,
+        ),
     ];
     if let Some(at) = r.struck {
         out.push((format!("the train struck the car at {:.0} km/h", at * 3.6), Tone::Bad));

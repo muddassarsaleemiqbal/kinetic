@@ -3,8 +3,7 @@
 use kn_math::DVec3;
 use kn_physics::BodyId;
 use kn_rail_network::Network;
-use kn_stress::seen::Crawling;
-use kn_stress::terrain::Site;
+use kn_stress::seen::Moving;
 use kn_stress::traction::c2::Budget;
 use kn_stress::traction::train::measure as train_measure;
 use kn_stress::traction::{c2, dozer, excavator, plough, train};
@@ -162,14 +161,12 @@ impl Monster {
         }
     }
 
-    /// Its crawlers' tracks, each with its site's place among the views.
-    pub(super) fn tracks(&self) -> Vec<(usize, Crawling)> {
-        let of = |n: usize, site: &Site| -> Vec<(usize, Crawling)> {
-            site.moving().tracks.into_iter().map(move |t| (n, t)).collect()
-        };
+    /// What its machines move that is no body, each site's with its place among the views.
+    pub(super) fn moving(&self) -> Vec<(usize, Moving)> {
         match self {
-            Self::Crawlers(dozers, diggers, _) => [of(0, &dozers.site), of(1, &diggers.site)].concat(),
-            Self::Train(_) | Self::Plough(_) => Vec::new(),
+            Self::Crawlers(dozers, diggers, _) => vec![(0, dozers.site.moving()), (1, diggers.site.moving())],
+            Self::Plough(scene) => vec![(0, scene.site.moving())],
+            Self::Train(_) => Vec::new(),
         }
     }
 
@@ -219,12 +216,13 @@ impl Monster {
 fn crawler_lines(dozers: &dozer::Scene, diggers: &excavator::Scene) -> Vec<(String, Tone)> {
     let mut out = Vec::new();
     if let Some(r) = dozers.readings().first() {
-        let line = format!(
-            "dozer: leg {}, blade pushing {:.0} kN, tracks {:.0} mm deep",
-            r.leg,
-            r.push / 1e3,
-            r.sinkage * 1e3
-        );
+        let does = match r.leg {
+            0 => "pushing",
+            1 => "backing up",
+            2..5 => "going round its heap",
+            _ => "turning about",
+        };
+        let line = format!("dozer: {does}, {:.0} kN on its blade, tracks {:.0} mm deep", r.push / 1e3, r.sinkage * 1e3);
         out.push((line, Tone::Plain));
     }
     if let Some(s) = diggers.stands().first() {
