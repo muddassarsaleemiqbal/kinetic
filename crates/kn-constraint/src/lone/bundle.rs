@@ -80,6 +80,12 @@ impl Arm {
         part(w, self.k) * self.ck + part(w, self.l) * self.cl
     }
 
+    /// The two parts of `r × e_j` that are not zero, `k` and `l`.
+    #[inline(always)]
+    pub(crate) fn parts(&self) -> [Wide; 2] {
+        [self.ck, self.cl]
+    }
+
     /// `r × e_j` as a vector (its two parts not zero, `k` and `l`).
     #[inline(always)]
     pub(crate) fn vector(&self) -> WVec {

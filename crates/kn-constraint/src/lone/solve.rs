@@ -17,7 +17,7 @@ mod patch;
 mod schur;
 mod ssn;
 
-use coarse::Coarse;
+use coarse::{Coarse, Yield};
 use coupled::Asked;
 
 use kn_math::DVec3;
@@ -279,13 +279,13 @@ impl Bundle {
         // at once, and the sweeps alone then moved the loads of a face's four points along their one dependent
         // direction 0.003 N s a sweep, for some 28 sweeps, until one reached zero (the truncated monotone correction:
         // Kornhuber, *Numer. Math.* 69, 1994, section 3).
-        let k = coarse::entries(&normals, used, e.ims);
+        let yields = Yield::new(e.ims, &inv_inertia);
         let (open, swept) = run_sweeps::<BIAS, N>(
             &mut e,
             points,
             &normals,
             (&has, &separations),
-            &k,
+            yields,
             used,
             sweeps,
             (friction, fold, &inv_inertia),
@@ -334,7 +334,7 @@ fn run_sweeps<const BIAS: bool, const N: usize>(
     points: &mut [Point; N],
     normals: &[Row; N],
     (has, separations): (&[Mask; N], &[Wide; N]),
-    k: &[[Wide; N]; N],
+    yields: Yield,
     used: usize,
     sweeps: usize,
     (friction, fold, inv_inertia): (Wide, Wide, &[WSym; 2]),
@@ -342,11 +342,7 @@ fn run_sweeps<const BIAS: bool, const N: usize>(
 ) -> (Mask, [u8; LANES]) {
     let mut active = if BIAS { *has } else { settled(e, (points, normals), (has, separations), used, (h, soft)).1 };
     let mut next = active;
-    let mut coarse = if BIAS {
-        Coarse::new::<false>((points, k), &active, used, (e.ims, ms, is))
-    } else {
-        Coarse::new::<true>((points, k), &active, used, (e.ims, ms, is))
-    };
+    let mut coarse = Coarse::new::<BIAS>((points, normals), &active, used, (yields, ms, is));
     let mut tangents: Option<patch::Rows<N>> = None;
     let present = has.first().copied().unwrap_or_default();
     let mut stopped = present.not();
@@ -365,7 +361,7 @@ fn run_sweeps<const BIAS: bool, const N: usize>(
             let changed = changed_lanes(&next, &active, used);
             if changed.any() {
                 active = next;
-                coarse = Coarse::new::<true>((points, k), &active, used, (e.ims, ms, is));
+                coarse = Coarse::new::<false>((points, normals), &active, used, (yields, ms, is));
                 (try1, try2) = (try1.or(changed), try2.or(changed));
             }
         }
@@ -500,11 +496,11 @@ fn try_coupled_step<const N: usize>(
     (exact.or(partial), partial, c_act)
 }
 
-/// The biased pass's coupled step ([`coupled::try_step`]) on the lanes `present` whose points all press (none across a
-/// gap, which is rigid where the others push softly), and which of them it settled: no row, and no force or twist of the
-/// friction as a whole, would change a speed by more than [`SETTLED`] now. The normal rows' softness and the drift are
-/// in the step, so where the patch sticks it is the pass's own fixed point, found at once; the sweeps came to it at
-/// `ρ ≈ 0.6` a sweep, three of them on average in a pile of boxes.
+/// The biased pass's coupled step ([`coupled::try_step`]) on the lanes `present`, and which of them it settled: no row, and
+/// no force or twist of the friction as a whole, would change a speed by more than [`SETTLED`] now. The rows' softness, a
+/// gap's row rigid beside the others, and the drift are in the step, so where the patch sticks and every point pushes it is
+/// the pass's own fixed point, found at once; the sweeps came to it at `ρ ≈ 0.6` a sweep, three of them on average in a
+/// pile of boxes, or at 0.9 where four corners' loads had to shift among them (`coupled.rs`, `Shift`).
 #[inline(always)]
 #[expect(clippy::too_many_arguments, reason = "SIMD inner coupled step over split bundle state")]
 fn coupled_push<const N: usize>(
@@ -518,12 +514,7 @@ fn coupled_push<const N: usize>(
     present: Mask,
     asked: Asked,
 ) -> Mask {
-    let mut gaps = Mask::default();
-    for (&s, &on) in separations.iter().zip(has).take(used) {
-        gaps = gaps.or(on.and(s.gt(Wide::splat(1e-12))));
-    }
-    let todo = present.and(gaps.not());
-    if !todo.any() {
+    if !present.any() {
         return Mask::default();
     }
     let (took, _) = coupled::try_step::<true, N>(
@@ -537,7 +528,7 @@ fn coupled_push<const N: usize>(
         friction,
         inv_inertia,
         coarse,
-        todo,
+        present,
         asked,
     );
     if !took.any() {

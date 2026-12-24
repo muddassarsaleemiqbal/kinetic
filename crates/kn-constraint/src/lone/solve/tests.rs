@@ -56,6 +56,59 @@ fn the_relaxing_pass_reaches_a_two_point_lanes_answer() {
     }
 }
 
+/// A 1 kg cube of 0.1 m closing at 0.1 m/s on a still plane, its four corners a little into it, the kept impulses on one
+/// diagonal's corners twice the other's, their sum and its moments none the matter. Four soft rows under one rigid face:
+/// each corner's load settles where `v + b + (i_s / m_s) k λ = 0`, all four the same by symmetry. The shift from the one
+/// diagonal to the other moves no velocity, and only the rows' own compliance, a sixteenth, brings it back: the sweeps came
+/// nearer by a tenth each, and after all 32 a twentieth of it was left (decisions §1358). The biased pass finds the answer
+/// at once, and so with a corner across a gap, which is rigid: it closes no further than its gap.
+#[test]
+fn a_faces_corners_share_a_soft_load_at_once() {
+    let h = 1.0 / 240.0;
+    let inertia = 1.0 * 0.1 * 0.1 / 6.0;
+    let mut c = Bundle::EMPTY;
+    c.b = [0, STILL, STILL, STILL];
+    c.count = [4, 0, 0, 0];
+    c.friction = Wide::splat(0.6);
+    c.inv_mass = [Wide::ZERO, Wide::splat(1.0)];
+    c.inv_inertia = [WSym::ZERO, WSym::new([kn_math::DMat3::IDENTITY * (1.0 / inertia); LANES])];
+    c.n = WVec::new([DVec3::X; LANES]);
+    c.t = [WVec::new([DVec3::Y; LANES]), WVec::new([DVec3::Z; LANES])];
+    let arms = [(1.0, 1.0), (1.0, -1.0), (-1.0, -1.0), (-1.0, 1.0)].map(|(y, z)| DVec3::new(-0.05, 0.05 * y, 0.05 * z));
+    let k = 1.0 + 0.005 / inertia;
+    let start = |c: &mut Bundle, loads: [f64; 4]| {
+        for ((q, r), load) in c.points.iter_mut().zip(arms).zip(loads) {
+            q.rb = WVec::new([r; LANES]);
+            q.ra = q.rb;
+            q.s0 = Wide::splat(-1e-5);
+            q.mass = Wide::splat(1.0 / k);
+            q.lambda[0] = Wide::new([load, 0.0, 0.0, 0.0]);
+        }
+        let body = BodyState::default();
+        body.v.set(DVec3::new(-0.1, 0.0, 0.0));
+        [body]
+    };
+    let soft = Soft::new(30.0, 10.0, h);
+    let loads = |c: &Bundle| [0, 1, 2, 3].map(|p| c.points[p].lambda[0].lane(0));
+    let state = start(&mut c, [0.02, 0.01, 0.02, 0.01]);
+    c.solve(&state, (h, 1), true, soft);
+    let got = loads(&c);
+    // One row's condition, the four alike: the loads were 0.06 N s and are `4 λ`, the speed `−0.1 + 4 λ − 0.06`.
+    let (give, push) = (soft.impulse_scale / soft.mass_scale, soft.bias_rate * -1e-5);
+    let each = (0.16 - push) / (4.0 + give * k);
+    assert!(got.iter().all(|l| (l - each).abs() < 1e-12), "{got:?} N s, by hand {each} each");
+    let state = start(&mut c, [0.02, 0.01, 0.02, 0.01]);
+    let gap = 1e-6;
+    c.points[0].s0 = Wide::splat(gap);
+    c.solve(&state, (h, 1), true, soft);
+    let got = loads(&c);
+    for ((r, load), p) in arms.into_iter().zip(got).zip(0..) {
+        let v = (state[0].v.get() + state[0].w.get().cross(r)).x;
+        let off = if p == 0 { v + gap / h } else { v + push + give * k * load };
+        assert!(off.abs() < 1e-12 && load > 0.0, "corner {p}: {off} m/s off, {load} N s");
+    }
+}
+
 /// The round 16 review's finding 6: a lane that reports itself settled has every row settled. A free body of unit
 /// inverse mass and inertia on a fixed plane at two points, frictionless, arms `(−0.01, ±0.01, 0)` (normal first), a
 /// micron apart (rigid), its impulses (0, 0.2) N s, moving at −0.05024 m/s along the normal and turning at 5 rad/s

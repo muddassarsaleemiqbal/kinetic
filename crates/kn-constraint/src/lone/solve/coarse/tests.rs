@@ -1,7 +1,7 @@
 use kn_math::DVec3;
 
 use super::super::{AXES, Ends, Row};
-use super::Coarse;
+use super::{Coarse, Yield};
 use crate::lone::bundle::{MAX_POINTS, Point};
 use crate::lone::wide::{LANES, Mask, WSym, WVec, Wide};
 use crate::solve::Soft;
@@ -53,8 +53,8 @@ fn the_coarse_step_never_adds_energy_on_coincident_points() {
     let has: [Mask; MAX_POINTS] = core::array::from_fn(|i| if i < 3 { on } else { Mask::default() });
     let separations = points.map(|q| q.s0);
     let (one, zero) = (Wide::splat(1.0), Wide::ZERO);
-    let k = super::entries(&normals, anchors.len(), ims);
-    let coarse = Coarse::new::<true>((&points, &k), &has, anchors.len(), (ims, one, zero));
+    let yields = Yield::new(ims, &inv_inertia);
+    let coarse = Coarse::new::<false>((&points, &normals), &has, anchors.len(), (yields, one, zero));
     let soft = Soft::new(30.0, 10.0, 1.0 / 240.0);
     let before = energy(m, inertia, v, w);
     coarse.apply(
@@ -101,8 +101,8 @@ fn the_coarse_step_never_pushes_points_that_part() {
     let has: [Mask; MAX_POINTS] = core::array::from_fn(|i| if i < 3 { on } else { Mask::default() });
     let separations = [Wide::ZERO; MAX_POINTS];
     let (one, zero) = (Wide::splat(1.0), Wide::ZERO);
-    let k = super::entries(&normals, offsets.len(), ims);
-    let coarse = Coarse::new::<true>((&points, &k), &has, offsets.len(), (ims, one, zero));
+    let yields = Yield::new(ims, &inv_inertia);
+    let coarse = Coarse::new::<false>((&points, &normals), &has, offsets.len(), (yields, one, zero));
     let soft = Soft::new(30.0, 10.0, 1.0 / 240.0);
     coarse.apply(
         &mut e,
@@ -142,8 +142,8 @@ fn the_coarse_step_reads_a_nearly_singular_curvature_from_its_impulse() {
     let has: [Mask; MAX_POINTS] = core::array::from_fn(|i| if i < 2 { on } else { Mask::default() });
     let separations = [Wide::ZERO; MAX_POINTS];
     let (one, zero) = (Wide::splat(1.0), Wide::ZERO);
-    let k = super::entries(&normals, anchors.len(), ims);
-    let coarse = Coarse::new::<true>((&points, &k), &has, anchors.len(), (ims, one, zero));
+    let yields = Yield::new(ims, &inv_inertia);
+    let coarse = Coarse::new::<false>((&points, &normals), &has, anchors.len(), (yields, one, zero));
     let soft = Soft::new(30.0, 10.0, 1.0 / 240.0);
     let before = energy(1.0, DVec3::ONE, v, w);
     let args = (1.0 / 240.0, false, zero, soft, zero);
@@ -192,8 +192,8 @@ fn the_warp_step_never_raises_the_energy_on_nearly_coincident_points() {
     separations[0] = Wide::splat(1e-6);
     separations[3] = Wide::splat(1e-6);
     let (one, zero) = (Wide::splat(1.0), Wide::ZERO);
-    let k = super::entries(&normals, plane.len(), ims);
-    let coarse = Coarse::new::<true>((&points, &k), &has, plane.len(), (ims, one, zero));
+    let yields = Yield::new(ims, &inv_inertia);
+    let coarse = Coarse::new::<false>((&points, &normals), &has, plane.len(), (yields, one, zero));
     let soft = Soft::new(30.0, 10.0, 1.0 / 240.0);
     let r: Vec<f64> = normals
         .iter()

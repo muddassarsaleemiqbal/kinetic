@@ -9,7 +9,7 @@
 //! and falls back to the monotone coarse + point-wise PGS sweep. (A ratio-test line search, stepping to the first
 //! bound reached, was measured on scene H and dropped: sweeps 19,261 → 25,364, no time gained; decisions §44.)
 
-use super::coarse::Coarse;
+use super::coarse::{Coarse, Wrench};
 use super::patch::{self, Patch};
 use super::{Ends, Row, speculative};
 use crate::lone::bundle::Point;
@@ -107,8 +107,66 @@ pub(super) struct Asked {
     pub(super) is: Wide,
 }
 
+/// Four loads' shift among the points that has no net push and no tilt: along it `K` gives nothing, and only the soft rows'
+/// own compliance says where it rests. It is taken out of the 6×6 system by hand and found from its answer (decisions
+/// §1358).
+struct Shift<const N: usize> {
+    /// What each point's load takes of it.
+    of: [Wide; N],
+    /// One over its compliance (0 where a lane has none), what the three rigid modes give along it, and its condition's rest.
+    unit: Wide,
+    across: [Wide; 3],
+    off: Wide,
+}
+
+impl<const N: usize> Shift<N> {
+    const NONE: Self = Self { of: [Wide::ZERO; N], unit: Wide::ZERO, across: [Wide::ZERO; 3], off: Wide::ZERO };
+
+    /// The shift of a patch of four points at `c` (their coordinates in the rigid modes), each row's compliance `give` and rest
+    /// `rests`: each point's share the area of the other three's triangle, in turn of sign, so that they and their moments sum
+    /// to nothing.
+    #[inline(always)]
+    fn new(c: &[[Wide; 3]; N], give: &[Wide; N], rests: &[Wide; N]) -> Self {
+        let zero = Wide::ZERO;
+        let Some([p0, p1, p2, p3]) = c.first_chunk::<4>().filter(|_| N == 4) else { return Self::NONE };
+        let all = [p0, p1, p2, p3].map(|&[on, ..]| on.ne(zero));
+        let whole = all.into_iter().fold(Mask::default().not(), Mask::and);
+        let cross = |a: &[Wide; 3], b: &[Wide; 3]| {
+            let ([_, a1, a2], [_, b1, b2]) = (*a, *b);
+            a1 * b2 - a2 * b1
+        };
+        let (c01, c02, c03) = (cross(p0, p1), cross(p0, p2), cross(p0, p3));
+        let (c12, c13, c23) = (cross(p1, p2), cross(p1, p3), cross(p2, p3));
+        let shares = [c12 + c23 - c13, c03 - c02 - c23, c01 + c13 - c03, c02 - c12 - c01];
+        let mut out = Self::NONE;
+        let mut own = zero;
+        for ((slot, &share), ((&[c0, c1, c2], &g), &rest)) in
+            out.of.iter_mut().zip(&shares).zip(c.iter().zip(give).zip(rests))
+        {
+            let share = Wide::select(whole, share, zero);
+            *slot = share;
+            let bends = g * share;
+            own = own + bends * share;
+            let [a0, a1, a2] = out.across;
+            out.across = [a0 + bends * c0, a1 + bends * c1, a2 + bends * c2];
+            out.off = out.off + share * rest;
+        }
+        let bends = own.gt(zero);
+        out.unit = Wide::select(bends, Wide::splat(1.0).over(Wide::select(bends, own, Wide::splat(1.0))), zero);
+        out
+    }
+
+    /// How far it goes with the rigid modes at `x`.
+    #[inline(always)]
+    fn at(&self, [x0, x1, x2]: [Wide; 3]) -> Wide {
+        let [a0, a1, a2] = self.across;
+        -(self.off + a0 * x0 + a1 * x1 + a2 * x2) * self.unit
+    }
+}
+
 /// Assembled tangent basis and 6×6 coupled system for a patch.
-struct System {
+struct System<const N: usize> {
+    shift: Shift<N>,
     g: Sym6,
     rhs: [Wide; 6],
     r1: Row,
@@ -131,32 +189,40 @@ fn assemble<const BIAS: bool, const N: usize>(
     p: &Patch<N>,
     twisting: Mask,
     asked: Asked,
-) -> System {
+) -> System<N> {
     let Asked { h, soft, fold, ms, is } = asked;
     let (zero, one) = (Wide::ZERO, Wide::splat(1.0));
-    let (mut ta0, mut ta1, mut ta2) = (WVec::ZERO, WVec::ZERO, WVec::ZERO);
-    let (mut tb0, mut tb1, mut tb2) = (WVec::ZERO, WVec::ZERO, WVec::ZERO);
     let (mut rn0, mut rn1, mut rn2) = (zero, zero, zero);
     // A soft row's condition over its mass scale, `v + b + (i_s / m_s) k_ii λ = 0`, keeps the system symmetric: the friction
     // rows are rigid in both passes.
+    // A point across a gap is rigid beside the others: what the coarse space gave it as one of them is taken off again.
     let give = if BIAS { is.over(ms) } else { zero };
-    for ((((q, r), &on), &s), (&[c0, c1, c2], &kii)) in
-        points.iter().zip(normals).zip(active).zip(separations).zip(coarse.c.iter().zip(&coarse.kd)).take(used)
+    let (mut gives, mut rests) = ([zero; N], [zero; N]);
+    let mut stiffer = [zero; 6];
+    for ((((q, r), &on), &s), ((&[c0, c1, c2], &kii), (gi, rest))) in points
+        .iter()
+        .zip(normals)
+        .zip(active)
+        .zip(separations)
+        .zip(coarse.c.iter().zip(&coarse.kd).zip(gives.iter_mut().zip(&mut rests)))
+        .take(used)
     {
         let (bias_v, _, _) = speculative(s, h, BIAS, soft);
         let mut vi = e.row_velocity(r) + bias_v;
         if BIAS {
             let ([load, ..], [drift, ..]) = (q.lambda, q.drift);
-            vi = vi + drift * fold + give * kii * load;
+            let across = s.gt(Wide::splat(1e-12));
+            let own = give * kii;
+            let lost = Wide::select(across, own, zero);
+            *gi = own - lost;
+            let of = [c0 * c0, c1 * c0, c1 * c1, c2 * c0, c2 * c1, c2 * c2];
+            for (slot, x) in stiffer.iter_mut().zip(of) {
+                *slot = *slot + lost * x;
+            }
+            vi = vi + drift * fold + *gi * load;
         }
         let vi = Wide::select(on, vi, zero);
-        let (ra, rb) = (r.a.vector(), r.b.vector());
-        ta0 = ta0 + ra.scale(c0);
-        ta1 = ta1 + ra.scale(c1);
-        ta2 = ta2 + ra.scale(c2);
-        tb0 = tb0 + rb.scale(c0);
-        tb1 = tb1 + rb.scale(c1);
-        tb2 = tb2 + rb.scale(c2);
+        *rest = vi;
         rn0 = rn0 + c0 * vi;
         rn1 = rn1 + c1 * vi;
         rn2 = rn2 + c2 * vi;
@@ -181,16 +247,26 @@ fn assemble<const BIAS: bool, const N: usize>(
     let unit = if BIAS { one.over(ms) } else { one };
     let scale = |g: Wide| if BIAS { g * unit } else { g };
     let [[g00, _, _], [g10, g11, _], [g20, g21, g22]] = coarse.gk.map(|row| row.map(scale));
-    let cross = |on: Mask, ta: WVec, tb: WVec| {
+    let shift = if BIAS { Shift::new(&coarse.c, &gives, &rests) } else { Shift::NONE };
+    let Shift { across: [w0, w1, w2], unit: free, off, .. } = shift;
+    let [l00, l10, l11, l20, l21, l22] = stiffer;
+    let (f0, f1, f2) = (w0 * free, w1 * free, w2 * free);
+    let (g00, g10, g11) = (g00 - l00 - w0 * f0, g10 - l10 - w1 * f0, g11 - l11 - w1 * f1);
+    let (g20, g21, g22) = (g20 - l20 - w2 * f0, g21 - l21 - w2 * f1, g22 - l22 - w2 * f2);
+    let (rn0, rn1, rn2) = (rn0 - f0 * off, rn1 - f1 * off, rn2 - f2 * off);
+    // A mode's wrench has no moment about the normal, the frame's first axis.
+    let along = |[y, z]: [Wide; 2], m: WVec| y * m.y + z * m.z;
+    let cross = |on: Mask, mode: &Wrench| {
         (
-            Wide::select(on, ta.dot(r1.ia) + tb.dot(r1.ib), zero),
-            Wide::select(on, ta.dot(r2.ia) + tb.dot(r2.ib), zero),
-            Wide::select(on.and(twisting), ta.dot(ka) + tb.dot(kb), zero),
+            Wide::select(on, along(mode.a, r1.ia) + along(mode.b, r1.ib), zero),
+            Wide::select(on, along(mode.a, r2.ia) + along(mode.b, r2.ib), zero),
+            Wide::select(on.and(twisting), along(mode.a, ka) + along(mode.b, kb), zero),
         )
     };
-    let (a30, a40, a50) = cross(Mask::default().not(), ta0, tb0);
-    let (a31, a41, a51) = cross(k1, ta1, tb1);
-    let (a32, a42, a52) = cross(k2, ta2, tb2);
+    let [m0, m1, m2] = &coarse.modes;
+    let (a30, a40, a50) = cross(Mask::default().not(), m0);
+    let (a31, a41, a51) = cross(k1, m1);
+    let (a32, a42, a52) = cross(k2, m2);
 
     let g = Sym6 {
         a00: g00,
@@ -216,7 +292,7 @@ fn assemble<const BIAS: bool, const N: usize>(
         a55: k33,
     };
     let rhs = [rn0, Wide::select(k1, rn1, zero), Wide::select(k2, rn2, zero), v1, v2, v3];
-    System { g, rhs, r1, r2, ka, kb }
+    System { shift, g, rhs, r1, r2, ka, kb }
 }
 
 /// Attempts a coupled 6×6 normal+tangent sticking step, in either pass (`asked`), for lanes in `todo` (not yet stopped).
@@ -261,22 +337,23 @@ pub(super) fn try_step<const BIAS: bool, const N: usize>(
 
     let [dx0, dx1, dx2, dx3, dx4, dx5] = dx;
     let dx_tw = Wide::select(twisting, dx5, zero);
+    let shifted = sys.shift.at([dx0, dx1, dx2]);
     let mu2 = friction * friction * Wide::splat(1.0 + AT_LIMIT);
     let mut dn = [zero; N];
     let mut dt1 = [zero; N];
     let mut dt2 = [zero; N];
-    for (((((q, &on_h), &on_a), &[c0, c1, c2]), &(d1, d2)), (sdn, (sdt1, sdt2))) in points
+    for (((((q, &on_h), &on_a), (&[c0, c1, c2], &c3)), &(d1, d2)), (sdn, (sdt1, sdt2))) in points
         .iter()
         .zip(has)
         .zip(active)
-        .zip(&coarse.c)
+        .zip(coarse.c.iter().zip(&sys.shift.of))
         .zip(&p.offsets)
         .zip(dn.iter_mut().zip(dt1.iter_mut().zip(dt2.iter_mut())))
         .take(used)
     {
         let [lambda_n, lambda_t1, lambda_t2] = q.lambda;
         let w = Wide::select(on_a, lambda_n.max(zero), zero);
-        let del_n = Wide::select(on_a, c0 * dx0 + c1 * dx1 + c2 * dx2, zero);
+        let del_n = Wide::select(on_a, c0 * dx0 + c1 * dx1 + c2 * dx2 + c3 * shifted, zero);
         let del_t1 = w * (dx3 * inv_load - dx_tw * d2 * inv_spread);
         let del_t2 = w * (dx4 * inv_load + dx_tw * d1 * inv_spread);
         let new_n = lambda_n + del_n;

@@ -20,7 +20,7 @@
 
 use super::{Ends, Row, speculative};
 use crate::lone::bundle::Point;
-use crate::lone::wide::{Mask, WVec, Wide, part};
+use crate::lone::wide::{Mask, WSym, Wide, part};
 use crate::solve::Soft;
 
 /// A mode whose spread is below this share of the largest is one the points cannot tell apart from none.
@@ -40,29 +40,66 @@ pub(super) struct Coarse<const N: usize> {
     g: [[Wide; 3]; 3],
     /// The inverse of `Cᵀ C` (its modes left out made the identity): the points' least-squares fit by the modes.
     fit: [[Wide; 3]; 3],
-    /// The normal rows' block `K`, row-major, for the warp step's curvature.
-    k: [[Wide; N]; N],
-    /// The pass's mass scale `m_s` and the summed inverse masses, for the step's curvature.
+    /// The wrench that each mode's unit impulses come to (`Jᵀ C`).
+    pub(super) modes: [Wrench; 3],
+    /// The pass's mass scale `m_s` and the sides' inverse masses, for the steps' curvature.
     ms: Wide,
-    ims: Wide,
+    yields: Yield,
     /// Lanes whose coarse step is taken: a present, moving patch.
     pub(super) on: Mask,
     /// Which of the two tilt modes are active.
     pub(super) keep: [Mask; 2],
 }
 
-/// The normal rows' block `K = J M⁻¹ Jᵀ` (row-major, the first `used`), for the summed inverse masses `ims`: it does
-/// not depend on which rows are active, so a pass finds it once and the coarse space is built again from it as the
-/// active rows change (#88).
-#[inline(always)]
-pub(super) fn entries<const N: usize>(rows: &[Row; N], used: usize, ims: Wide) -> [[Wide; N]; N] {
-    let mut k = [[Wide::ZERO; N]; N];
-    for (ri, ki) in rows.iter().zip(k.iter_mut()).take(used) {
-        for (rj, kij) in rows.iter().zip(ki.iter_mut()).take(used) {
-            *kij = ims + ri.a.dot(&rj.ia) + ri.b.dot(&rj.ib);
-        }
+/// What impulses along some of the normal rows come to: their sum and the moments they turn each side by, along the two
+/// friction directions (a push along the normal has no moment about it).
+#[derive(Clone, Copy)]
+pub(super) struct Wrench {
+    push: Wide,
+    pub(super) a: [Wide; 2],
+    pub(super) b: [Wide; 2],
+}
+
+impl Wrench {
+    const ZERO: Self = Self { push: Wide::ZERO, a: [Wide::ZERO; 2], b: [Wide::ZERO; 2] };
+
+    /// With an impulse `x` along `row` added.
+    #[inline(always)]
+    fn with(self, row: &Row, x: Wide) -> Self {
+        let add = |[p, q]: [Wide; 2], [k, l]: [Wide; 2]| [p + k * x, q + l * x];
+        Self { push: self.push + x, a: add(self.a, row.a.parts()), b: add(self.b, row.b.parts()) }
     }
-    k
+}
+
+/// The two sides' inverse mass as normal rows feel it: the sum of their inverse masses, and of each one's inverse inertia
+/// the block along the friction directions, its diagonal and the entry off it.
+#[derive(Clone, Copy)]
+pub(super) struct Yield {
+    ims: Wide,
+    a: [Wide; 3],
+    b: [Wide; 3],
+}
+
+impl Yield {
+    #[inline(always)]
+    pub(super) fn new(ims: Wide, [a, b]: &[WSym; 2]) -> Self {
+        Self { ims, a: [a.yy, a.zz, a.yz], b: [b.yy, b.zz, b.yz] }
+    }
+
+    /// How the sides move under a wrench.
+    #[inline(always)]
+    fn to(&self, w: &Wrench) -> Wrench {
+        let turn = |[yy, zz, yz]: [Wide; 3], [y, z]: [Wide; 2]| [yy * y + yz * z, yz * y + zz * z];
+        Wrench { push: self.ims * w.push, a: turn(self.a, w.a), b: turn(self.b, w.b) }
+    }
+}
+
+/// What one wrench works along another's motion.
+#[inline(always)]
+fn works(w: &Wrench, m: &Wrench) -> Wide {
+    let ([ay, az], [by, bz]) = (w.a, w.b);
+    let ([may, maz], [mby, mbz]) = (m.a, m.b);
+    w.push * m.push + ay * may + az * maz + by * mby + bz * mbz
 }
 
 /// The inverse of a symmetric 3 × 3 `m` (row-major) and whether it is positive definite, lane by lane.
@@ -80,14 +117,14 @@ fn inverse(m: &[[Wide; 3]; 3]) -> ([[Wide; 3]; 3], Mask) {
 
 impl<const N: usize> Coarse<N> {
     /// The coarse space of `points` (the first `used`, lane `k`'s present where `has[k]`; their normal rows `rows`), for
-    /// the summed inverse masses `ims`, and the pass's mass and impulse scales (`m_s`, `i_s`; one mode a
-    /// lane, see [`Coarse::step`]).
+    /// the sides' inverse masses `yields`, and the pass's mass and impulse scales (`m_s`, `i_s`; one mode a
+    /// lane, see [`Coarse::step`]). The relaxing pass's rows are rigid (`i_s = 0`), and it needs the fit.
     #[inline(always)]
-    pub(super) fn new<const NEED_FIT: bool>(
-        (points, k): (&[Point; N], &[[Wide; N]; N]),
+    pub(super) fn new<const BIAS: bool>(
+        (points, rows): (&[Point; N], &[Row; N]),
         has: &[Mask; N],
         used: usize,
-        (ims, ms, is): (Wide, Wide, Wide),
+        (yields, ms, is): (Yield, Wide, Wide),
     ) -> Self {
         let (one, zero) = (Wide::splat(1.0), Wide::ZERO);
         let flag = |m: Mask| Wide::select(m, one, zero);
@@ -124,34 +161,35 @@ impl<const N: usize> Coarse<N> {
             let (d1, d2) = (part(&q.ra, 1) - c1, part(&q.ra, 2) - c2);
             *ci = [flag(m), Wide::select(m.and(keep1), d1, zero), Wide::select(m.and(keep2), d2, zero)];
         }
-        // The normal rows' block.
-        // `(m_s K + i_s D) C` a row at a time, then `Cᵀ` of it, from `K`'s entries found once a pass ([`entries`]).
-        let k = *k;
-        let mut kc = [[zero; 3]; N];
+        // `Cᵀ (m_s K + i_s D) C`, `K = J M⁻¹ Jᵀ`: from the wrench each mode's impulses come to, `Jᵀ C`, and how the sides move
+        // under it. Found from `K` itself, an entry for each pair of points, it was a third of the biased pass's work
+        // (decisions §1358).
+        let mut modes = [Wrench::ZERO; 3];
+        for (r, ci) in rows.iter().zip(&c).take(used) {
+            for (mode, &x) in modes.iter_mut().zip(ci) {
+                *mode = mode.with(r, x);
+            }
+        }
+        let moved = modes.map(|m| yields.to(&m));
         let mut kd = [zero; N];
-        for (i, (ki, (kci, kdi))) in k.iter().zip(kc.iter_mut().zip(kd.iter_mut())).enumerate().take(used) {
-            for (j, (cj, &kij)) in c.iter().zip(ki).enumerate().take(used) {
-                let w = if i == j {
-                    *kdi = kij;
-                    (ms + is) * kij
-                } else {
-                    ms * kij
-                };
-                for (slot, &cja) in kci.iter_mut().zip(cj) {
-                    *slot = *slot + w * cja;
-                }
+        if BIAS {
+            for (slot, r) in kd.iter_mut().zip(rows).take(used) {
+                *slot = yields.ims + r.a.dot(&r.ia) + r.b.dot(&r.ib);
             }
         }
-        let mut gk = [[zero; 3]; 3];
-        for (a, row) in gk.iter_mut().enumerate() {
-            for (b, slot) in row.iter_mut().enumerate() {
-                let mut sum = zero;
-                for (ci, kci) in c.iter().zip(&kc).take(used) {
-                    sum = sum + ci.get(a).copied().unwrap_or(zero) * kci.get(b).copied().unwrap_or(zero);
+        let entry = |a: usize, b: usize| {
+            let (Some(m), Some(v)) = (modes.get(a), moved.get(b)) else { return zero };
+            let mut sum = ms * works(m, v);
+            if BIAS {
+                for (ci, &kii) in c.iter().zip(&kd).take(used) {
+                    let of = |k: usize| ci.get(k).copied().unwrap_or(zero);
+                    sum = sum + is * kii * of(a) * of(b);
                 }
-                *slot = sum;
             }
-        }
+            sum
+        };
+        let (g10, g20, g21) = (entry(1, 0), entry(2, 0), entry(2, 1));
+        let mut gk = [[entry(0, 0), g10, g20], [g10, entry(1, 1), g21], [g20, g21, entry(2, 2)]];
         let fill = |g: &mut [[Wide; 3]; 3], k: usize, kept: Mask| {
             if let Some(row) = g.get_mut(k) {
                 for (b, slot) in row.iter_mut().enumerate() {
@@ -172,7 +210,7 @@ impl<const N: usize> Coarse<N> {
         let (g, positive) = inverse(&gk);
         let on = count.gt(zero).and(positive);
         // `Cᵀ C`: the columns are centred, so the push's is apart from the tilts' (only needed by `warp` in relax).
-        let fit = if NEED_FIT {
+        let fit = if !BIAS {
             let mut cc = [[count, zero, zero], [zero, s11, s12], [zero, s12, s22]];
             fill(&mut cc, 1, keep1);
             fill(&mut cc, 2, keep2);
@@ -180,7 +218,17 @@ impl<const N: usize> Coarse<N> {
         } else {
             [[zero; 3]; 3]
         };
-        Self { c, kd, gk, g, fit, k, ms, ims, on, keep: [keep1, keep2] }
+        Self { c, kd, gk, g, fit, modes, ms, yields, on, keep: [keep1, keep2] }
+    }
+
+    /// `δᵀ K δ` for impulses `δ` along the normal rows: the square of what they sum to, in the sides' inverse masses.
+    #[inline(always)]
+    fn bends(&self, rows: &[Row; N], delta: &[Wide; N], used: usize) -> Wide {
+        let mut sum = Wrench::ZERO;
+        for (r, &d) in rows.iter().zip(delta).take(used) {
+            sum = sum.with(r, d);
+        }
+        works(&sum, &self.yields.to(&sum))
     }
 
     /// The warp step, in the relaxing pass: along the directions of the normal rows' loads that the patch's modes cannot
@@ -226,12 +274,7 @@ impl<const N: usize> Coarse<N> {
             *di = Wide::select(c0.ne(zero), -(ri - (c0 * x0 + c1 * x1 + c2 * x2)), zero);
             slope = slope + *di * ri;
         }
-        let mut curvature = zero;
-        for (ki, &di) in self.k.iter().zip(&d).take(used) {
-            for (&kij, &dj) in ki.iter().zip(&d).take(used) {
-                curvature = curvature + di * kij * dj;
-            }
-        }
+        let curvature = self.bends(normals, &d, used);
         let one = Wide::splat(1.0);
         let least = |a: Wide, b: Wide| Wide::select(a.gt(b), b, a);
         // Taken where the step genuinely lowers the energy (above f64 roundoff, |r − C x| > 1e-10 m/s) and the line
@@ -350,17 +393,11 @@ impl<const N: usize> Coarse<N> {
         // accurate where the direction is nearly free. Read as `xᵀ (Cᵀ K C) x`, entries of about 1 cancelled to 1e-16
         // on two points 21 nm apart, and a step of ∓2.2 N s raised the energy by three quarters (the round 16 review,
         // finding 10).
-        let (mut push, mut own) = (zero, zero);
-        let (mut ma, mut mb, mut sa, mut sb) = (WVec::ZERO, WVec::ZERO, WVec::ZERO, WVec::ZERO);
-        for ((&d, r), &kii) in delta.iter().zip(normals).zip(&self.kd).take(used) {
-            push = push + d;
-            ma = ma + r.a.vector().scale(d);
-            mb = mb + r.b.vector().scale(d);
-            sa = sa + r.ia.scale(d);
-            sb = sb + r.ib.scale(d);
+        let mut own = zero;
+        for (&d, &kii) in delta.iter().zip(&self.kd).take(used) {
             own = own + kii * d * d;
         }
-        let curvature = self.ms * (self.ims * push * push + ma.dot(sa) + mb.dot(sb)) + is * own;
+        let curvature = self.ms * self.bends(normals, &delta, used) + is * own;
         let slope = x0 * b0 + x1 * b1 + x2 * b2;
         let one = Wide::splat(1.0);
         // The lesser of two lanes, as a select (both are finite and at least zero here).

@@ -31871,6 +31871,36 @@ for two seconds; before, the beam was 1.3e-4 rad past its own after one step.
 921 kg member on a hinge; hinge and slide together turn near 3 rad a step, which one step cannot follow, and with nothing to
 damp it the linkage goes from 188 to 320 kJ in a second and wanders about there. It is not thrown. Following it needs shorter
 steps, not another solve.
+
+## 1358. The soft solve of a flat face takes in how its four corners share the load (`kn-constraint` `lone/solve/coupled.rs`, `coarse.rs`; follows §1351) (2026-12-24)
+
+**Found.** Scene H's 10,000 boxes, while they settle, spend over 40 % of all instructions in the biased pass of the contact
+solver. Counted a lane at a time: 80 % of the faces were solved at once by the coupled step, and the other 20 % took 8.4 sweeps
+each. One face in thirty took more than half of all sweeps: it went to the cap of 32 and was not settled then.
+
+**Why.** The coupled step moves the loads of a face along three modes, a push and two tilts. Four corners have a fourth: load
+shifts from one diagonal to the other with no net force and no moment, so no velocity changes. In the relaxing pass the rows are
+rigid and any such share will do. In the biased pass each row is a soft spring, and its own compliance, about a sixteenth of
+its inverse mass, says where the share rests; the sweeps bring it there by a tenth at a time. And a face with a corner across a
+gap was not tried at all, since that corner's row is rigid where the others are soft.
+
+**Decision.** (1) The shift is a fourth mode: each corner's part of it is the area of the other three's triangle, in turn of
+sign. `K` gives nothing along it, so its own equation has only the compliance in it; it is taken out of the 6 × 6 system by hand
+and found from its answer. (2) Each row brings its own compliance, none across a gap, so mixed faces go the same way. (3) The
+coarse operator `Cᵀ K C` is found from the wrench each mode's loads come to, not from `K`'s entry for each pair of points, and
+the coupled step reads those wrenches instead of summing them again. The step is still kept only where every row and the friction
+stand settled to 1e-9 m/s after it, so nothing it cannot answer passes.
+
+**Measured** (scene H, 100 steps; instructions of the first 60, callgrind): biased sweeps 38,400 to 2,280 a step; the biased
+pass 11.5 to 3.1 G; the whole program 23.5 to 14.6 G, hashing and printing in it, −38 %. (The biased sweeps' count leaves
+out what the coupled step settles.)
+
+**What it changes.** The answer is nearer: a face that had stopped at the cap with a twentieth of its shift left is now at 1e-12.
+Every scene with loose bodies has a new hash.
+
+**Checked.** `lone::solve::tests::a_faces_corners_share_a_soft_load_at_once`: four corners by hand, one sweep allowed, 1e-12
+N s; and one corner across a gap, each row's own condition to 1e-12 m/s.
+
 ## 1355. A part's contacts settle on a matrix that has the joints' answer in it (`kn-constraint` `solve/near.rs`; follows §1354) (2026-12-24)
 
 **Context.** Where a tree has both contacts and a joint block, the two were solved in up to eight turns, each against the other's last answer, and each turn swept the contacts to rest through the tree, a row at a time. In the scene that has every system in it
