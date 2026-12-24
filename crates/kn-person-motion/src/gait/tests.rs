@@ -54,6 +54,20 @@ fn climb(ground: &impl Fn(f64, f64) -> f64, from: DVec3, steps: u32) -> Vec<Step
     out
 }
 
+/// A slow step made longer keeps its pace and its swing, and one long enough stays as it is.
+#[test]
+fn a_long_step_keeps_the_pace() {
+    let least = Meters::new(0.5);
+    let slow = Cadence::at(MetersPerSecond::new(0.3), Meters::new(1.755));
+    let long = slow.striding(least);
+    assert!(long.length == least && long.speed == slow.speed && long.swing == slow.swing);
+    assert!(
+        (long.time.value() - 0.5 / 0.3).abs() < 1e-12 && (long.swing + long.double - long.time).value().abs() < 1e-12
+    );
+    let brisk = Cadence::at(MetersPerSecond::new(1.3), Meters::new(1.755));
+    assert_eq!(brisk.striding(least), brisk);
+}
+
 /// PER-05: standard 180 mm stairs (280 mm treads) are walked one tread a step, every ankle over its tread and no sole
 /// into a higher one; a
 /// 380 mm truck step is walked; a 480 mm block is refused for walking (a mantle), the boundary exact at 400 mm.

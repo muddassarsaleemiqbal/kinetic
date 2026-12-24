@@ -25,7 +25,9 @@
 
 use kn_math::{DQuat, DVec3, det};
 use kn_person_body::Joint;
+use kn_person_motion::Cadence;
 use kn_physics::World;
+use kn_units::Meters;
 
 use super::Ground;
 use super::{down, pitch};
@@ -128,6 +130,10 @@ impl Climb {
     }
 }
 
+/// The shortest step up a slope from standing on it, for the reference's stature, m, and that stature, m (tried, §964: 0.35 to 0.54).
+const LONG: f64 = 0.48;
+const STATURE: f64 = 1.755;
+
 /// How fast its rate may change, m/s² (estimate, §441).
 const ACCELERATION: f64 = 2.0;
 /// The fastest it shrinks walking down, m/s, and how fast its rate may change there, m/s² (estimates, §800).
@@ -159,6 +165,18 @@ pub(crate) struct Next {
 }
 
 impl Person {
+    /// The step of `cadence` up a slope along `heading`: a slow walk's is no shorter than [`LONG`] (§964). Shorter ones leave the body beside the standing foot for longer than its fall to that side allows.
+    pub(super) fn strides_up(&self, world: &World, cadence: Cadence, heading: DVec3, ground: &impl Ground) -> Cadence {
+        let c = self.centre_of_mass(world).0;
+        let (from, along) = (c.with_y(ground.height(c.x, c.z)), heading * super::AHEAD);
+        let ahead = from + along;
+        let rise = (ground.height(ahead.x, ahead.z) - from.y) / super::AHEAD;
+        if Climb::ahead(rise, (from, along), ground) != RAMP {
+            return cadence;
+        }
+        cadence.striding(Meters::new(LONG * self.layout.build.stature().value() / STATURE))
+    }
+
     /// The stance knee's offset for leg `side` walking to the next footfall along `heading`: `gentle` (the knee's return from its landing, [`Person::knee_return`]'s) turned toward the lift's by the line's
     /// [`Climb::steepness`], or by how bent the knee still is ([`Climb::bent`]), and the lift moved on by a step of the world. None (and
     /// no lift kept) over gentle ground on a leg near straight.

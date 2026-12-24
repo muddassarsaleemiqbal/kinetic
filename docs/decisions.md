@@ -32865,3 +32865,40 @@ its belt; a pulley of changing radius, whose cheeks stand over its belt, keeps i
 
 **Tests.** `a_gears_mark_lies_in_no_tooths_face` (gears of 30 to 400 mm, each millimetre) and `a_pulleys_mark_lies_in_no_face_of_its_belt` (60 to 400 mm, 90 places round) look at
 every face with the check's own bounds; without the two changes they fail at 38 mm and at 185 mm.
+
+## 964. Slow walks uphill take long steps (`kn_person_motion::Cadence::striding`, `kn-couple-person` `walk/lift.rs`; `person-body-balance.md` §2.4) (2026-12-24)
+
+**What was wrong.** People asked for less than about 0.4 m/s up slopes of 1 in 7 and steeper fell sideways within four steps: 22 of 32 walks at 0.2 to 0.4 m/s up 1 in 10 to 1 in 4, from standing on the
+slope, over its crest and on; 11 of 48 over 0.15 to 0.6 m/s and 1 in 25 to 1 in 4. The walk ratio makes a slow step short (0.33 m at 0.3 m/s). Uphill the body does not get past the standing foot with it in the time the fall
+to that foot's side allows, and the next foot comes down in line with the last.
+
+**The decision.** Up a slope, on dry land, a step is planned no shorter than 0.48 m for a stature of 1.755 m, at the pace asked.
+
+**What it does.** None of 48 fall at 0.1 to 0.45 m/s, nor of 48 at 0.15 to 0.9, up 1 in 25 to 1 in 4. They go at 0.46 m/s on the mean where less is asked: no walk here has been slower than
+about 0.4 on a slope, for the rear foot lifts when the hips have left it behind, not when the step's time is up.
+
+**Tried.** The least step 0.35 and 0.40 m long: 22 and 13 of 32 fell; 0.42 and 0.44: 4 of 48; 0.46 to 0.54: none or 1 of 48. Quicker short steps, 0.55 to 0.9 s each: all 32 fell. A fixed step time: 5 of 32 at the best (1.8 s).
+No walk slower than 0.44 m/s at all: 0 of 32, the same as this in effect, but it says nothing of why.
+
+**Not in water.** There the longer step made it worse: of 8 swimmers who get out up 1 in 10, none did.
+
+**Left.** A walk that is really slow, which has to rest on both feet between steps. Slow walks across a slope and down one were not looked at.
+
+---
+
+## 965. Out of the water up a steep bank (`kn-couple-person` `swim.rs`; `person-body-balance.md` §3, `left-before-speed.md` H1) (2026-12-24)
+
+**What was wrong.** Swimmers walked out up a bank of 1 in 10 (12 of 12), but 4 of 12 did up 1 in 14, one at the best up 1 in 7 and none up 1 in 5; there some tried until they drowned. They stood up where the level bottom is 1 m under, on a bank 0.85 m
+by the time they were up, and the strokes for that depth, searched over level ground, left the body 0.3 m down the bank of its feet: it fell back into the deep. Of those who came up well, most drifted back down in the three seconds they
+wait before they walk.
+
+**The decision.** Where the bottom rises by more than 0.107 the way they swim, they stand up at 1.1 m, with a stand of its own (`STAND_BANK`), and walk on at once.
+
+**How it was found.** Three things were tried by themselves and did not do: standing sooner or later (0.5 to 1.1 m; two of eight at best), each of the other stands, and the search §960 used, which counts who gets out: nearly nobody did,
+so it had nothing to go by. The search that worked scores the moment the stand ends: how far the body is from over its feet, how fast it goes, how tall and upright it is. After a quarter of an hour all ten it was tried on came up over
+their feet, still and upright, and half walked out, 15 of 20 without the wait. Going on from there with the wait left out: 20 of 20.
+
+**What it does.** Of 12 swims each that the search had not seen, 12 get out up 1 in 8.7, 1 in 8 and 1 in 7, 11 up 1 in 5, 6 up 1 in 4.5 and one up 1 in 4. On gentler banks the stand of §960 stays: with it 12 get out up 1 in 10, 11 up 1 in 12 and 10 up
+1 in 14 (within 65 s; more than §960 counted), with the new one 10, 2 and 5.
+
+**Left.** Banks steeper than 1 in 5. Clay and mud: these banks are concrete with a friction of 0.7. Seen on the cloud machine only.

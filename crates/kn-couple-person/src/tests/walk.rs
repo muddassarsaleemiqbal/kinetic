@@ -147,15 +147,15 @@ fn stops_from_a_walk() {
     assert!(stop.lowest > 0.85);
 }
 
-/// Walks the standing person at 1.0 m/s for 8 s over a slope of `deg` degrees along +x (uphill for positive).
-fn on_slope(deg: f64) -> Walked {
+/// Walks the standing person at `speed` m/s for `seconds` over a slope of `deg` degrees along +x (uphill for positive).
+fn on_slope(deg: f64, speed: f64, seconds: f64) -> Walked {
     let a = deg.to_radians();
     let (mut world, mut person) = standing_on(DVec3::new(-a.sin(), a.cos(), 0.0));
     stand(&mut world, &mut person, 240);
     let ground = move |x: f64, _z: f64| x * a.tan();
-    let w = walk(&mut world, &mut person, 1.0, 8.0, &ground);
+    let w = walk(&mut world, &mut person, speed, seconds, &ground);
     eprintln!(
-        "{deg}°: footfalls {}, distance {:.2} m, speed {:.2} m/s, pelvis down to {:.2}",
+        "{deg}° at {speed} m/s: footfalls {}, distance {:.2} m, speed {:.2} m/s, pelvis down to {:.2}",
         w.footfalls, w.distance, w.speed, w.lowest
     );
     w
@@ -169,7 +169,7 @@ fn on_slope(deg: f64) -> Walked {
 #[test]
 fn walks_on_slopes() {
     for deg in [-10.0_f64, -5.0, 5.0] {
-        let w = on_slope(deg);
+        let w = on_slope(deg, 1.0, 8.0);
         let least = if deg < 0.0 { 0.75 } else { 0.8 };
         assert!(w.lowest > 0.8 && w.speed > least, "{deg}°");
     }
@@ -180,8 +180,23 @@ fn walks_on_slopes() {
 /// standing height over the ground under it. Measured 0.70 m/s, the pelvis down to 0.77.
 #[test]
 fn walks_up_10_degrees() {
-    let w = on_slope(10.0);
+    let w = on_slope(10.0, 1.0, 8.0);
     assert!(w.lowest > 0.75 && w.speed > 0.65);
+}
+
+/// Asked for a stroll and less up slopes to 1 in 4 (`docs/decisions.md` §964): the body stays up. It goes faster than asked, for no walk here
+/// is slower than about 0.4 m/s.
+#[test]
+fn walks_slowly_uphill() {
+    for (deg, speed) in [(8.5, 0.27), (10.0, 0.21), (11.3, 0.37), (14.0, 0.3)] {
+        let w = on_slope(deg, speed, 9.0);
+        assert!(
+            w.lowest > 0.75 && w.speed > speed && w.speed < 0.75,
+            "{deg}° at {speed} m/s: {} {}",
+            w.lowest,
+            w.speed
+        );
+    }
 }
 
 /// From level ground onto slopes of 1 in 10 to 1 in 4.5 down, at 0.5 to 1.1 m/s, 4.5 m down each (`docs/decisions.md`

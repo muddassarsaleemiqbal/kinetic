@@ -81,6 +81,16 @@ impl Cadence {
         Self { length: self.speed * time, time, double, ..self }
     }
 
+    /// This step made at least `least` long at the same speed: both feet stay down for the longer.
+    #[must_use]
+    pub fn striding(self, least: Meters) -> Self {
+        if self.length >= least || self.speed.value() <= 0.0 {
+            return self;
+        }
+        let time = Seconds::new(least.value() / self.speed.value());
+        Self { length: least, time, double: time - self.swing, ..self }
+    }
+
     /// This step taken through water at `speed`: `share` of the way from land's step and swing times to wading's, its
     /// length what the speed needs.
     #[must_use]

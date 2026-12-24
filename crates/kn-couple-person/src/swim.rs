@@ -13,6 +13,7 @@
 use kn_math::{DQuat, DVec3, det};
 use kn_person_balance::water::{BODY_DENSITY, Piece};
 use kn_person_body::{Joint, Segment};
+use kn_person_motion::gait::plan::Ground;
 use kn_physics::World;
 
 use crate::leg::Leg;
@@ -43,6 +44,9 @@ const SETS_OFF: f64 = 0.1;
 /// along (estimate, §960), and for one who goes nowhere (tried, §962).
 const WADES: f64 = 1.0;
 const FOUNDS: f64 = 1.12;
+/// The same for one swimming along up a bank, m, and its least rise over its run (tried, §965).
+const WADES_UP: f64 = 1.1;
+const BANK: f64 = 0.107;
 /// How far through a round of the crawl standing up begins, and how near to it (searched and tried, §960).
 const LETS_GO: f64 = 0.875;
 const NEAR: f64 = 0.03;
@@ -81,6 +85,23 @@ enum Stand {
     Chest,
     Waist,
     Thighs,
+    /// To the chest, on a bank that rises ahead.
+    Bank,
+}
+
+/// The bottom under a swimmer: its height, world, and its rise over its run the way they go.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Bottom {
+    pub(crate) height: f64,
+    pub(crate) rise: f64,
+}
+
+impl Bottom {
+    /// Under `at`, for one who goes `toward`.
+    pub(crate) fn under(at: DVec3, toward: DVec3, ground: &impl Ground) -> Self {
+        let (height, on) = (ground.height(at.x, at.z), at + toward);
+        Self { height, rise: ground.height(on.x, on.z) - height }
+    }
 }
 
 impl Stand {
@@ -89,6 +110,16 @@ impl Stand {
             Self::Chest => &STAND,
             Self::Waist => &STAND_LOWER,
             Self::Thighs => &STAND_LOWEST,
+            Self::Bank => &STAND_BANK,
+        }
+    }
+
+    /// How long one who has stood up so stands before walking, s. On a bank they go on at once: waiting there, afloat but for a quarter of
+    /// their weight, they tread back down it (tried, §965).
+    const fn steadies(self) -> f64 {
+        match self {
+            Self::Bank => 0.0,
+            _ => STEADY,
         }
     }
 }
@@ -260,6 +291,25 @@ const STAND_LOWEST: Stroke = Stroke {
     most: 1.5,
 };
 
+/// The same in water to the chest on a bank, searched over 1 in 10 to 1 in 4.5 for a body that ends over its feet, still and upright (§965).
+const STAND_BANK: Stroke = Stroke {
+    round: &[
+        limbs(0.302, [0.17, 0.347, -0.141], [-0.7, 0.085, 0.595], 2.446, 0.215),
+        limbs(0.752, [0.029, -0.408, 0.449], [2.205, 0.787, 0.048], 2.002, 0.223),
+        limbs(1.2, [0.33, 0.214, -0.135], [-0.59, -0.2, 0.18], 0.0, 0.068),
+    ],
+    again: false,
+    turns: false,
+    back: [-0.072, -0.448],
+    pitch: -0.472,
+    thighs: [2.458, -0.961],
+    hands: 0.055,
+    turning: -1.869,
+    rolled: [0.551, 0.532],
+    draws: 0.543,
+    most: 1.5,
+};
+
 impl Limbs {
     /// `share` of the way from these to `next`.
     fn toward(&self, next: &Self, share: f64) -> Self {
@@ -322,13 +372,13 @@ impl Person {
         self.swim.is_some_and(|s| s.way == Way::Steadies)
     }
 
-    /// The posture of a swimmer bound along `heading` at `speed` m/s over a bottom at height `bottom` (world, where it is
+    /// The posture of a swimmer bound along `heading` at `speed` m/s over `bottom` (where it is
     /// known), moved on by a step of the world; none for one whom the water does not carry, or who has come to stand.
     pub(crate) fn swimming(
         &mut self,
         world: &World,
         (heading, speed): (DVec3, f64),
-        bottom: Option<f64>,
+        bottom: Option<Bottom>,
     ) -> Option<Posture> {
         let level = self.afloat(world);
         let Some(level) = level.filter(|_| !self.is_out()) else {
@@ -339,7 +389,7 @@ impl Person {
         let mut was = self.swim;
         if let Some(s) = was.filter(|s| s.way == Way::Steadies) {
             if !self.capsized(world, level) {
-                self.swim = (s.t < STEADY).then_some(Swim { t: s.t + dt, ..s });
+                self.swim = (s.t < s.stand.steadies()).then_some(Swim { t: s.t + dt, ..s });
                 return None;
             }
             was = None;
@@ -347,7 +397,8 @@ impl Person {
         let ended = was.is_some_and(|s| s.way == Way::Stands && s.t >= s.stand.stroke().period());
         let up = was.is_some_and(|s| s.way == Way::Treads);
         if ended && !self.capsized(world, level) || up && self.finds_the_bottom(world, level) {
-            self.swim = Some(Swim { t: 0.0, way: Way::Steadies, stand: Stand::Chest });
+            let stand = was.map_or(Stand::Chest, |s| s.stand);
+            self.swim = Some(Swim { t: 0.0, way: Way::Steadies, stand });
             self.stands_up_in_water(world);
             return None;
         }
@@ -358,9 +409,15 @@ impl Person {
         if was.is_none() && under <= DEEP * tall && !lost {
             return None;
         }
-        let deep = level - bottom.unwrap_or_else(|| self.lies_on());
+        let bottom = bottom.unwrap_or_else(|| Bottom { height: self.lies_on(), rise: 0.0 });
+        let deep = level - bottom.height;
         let goes = speed > SETS_OFF;
-        let (wades, chest) = if goes { (WADES, CHEST) } else { (FOUNDS, CHEST_STILL) };
+        let bank = goes && bottom.rise > BANK;
+        let (wades, chest) = match (goes, bank) {
+            (true, true) => (WADES_UP, CHEST),
+            (true, false) => (WADES, CHEST),
+            _ => (FOUNDS, CHEST_STILL),
+        };
         let shoal = deep < wades * tall;
         let way = match was {
             // Once begun, standing up is gone through.
@@ -376,6 +433,7 @@ impl Person {
             _ => Way::Treads,
         };
         let stand = match deep / tall {
+            _ if bank => Stand::Bank,
             d if d > chest => Stand::Chest,
             d if d > WAIST => Stand::Waist,
             _ => Stand::Thighs,

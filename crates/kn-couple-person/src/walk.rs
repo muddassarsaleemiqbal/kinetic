@@ -43,6 +43,7 @@ use crate::leg::Leg;
 use crate::lunge::Kind;
 use crate::rig::Person;
 use crate::step::{Gait, flat};
+use crate::swim::Bottom;
 use down::Way;
 
 mod double;
@@ -226,7 +227,7 @@ impl Person {
         let toward = flat(heading).normalize_or(DVec3::X);
         // Out of their depth they swim that way instead ([`crate::swim`]).
         let (c, _) = self.centre_of_mass(world);
-        if let Some(posture) = self.swimming(world, (toward, speed.value()), Some(ground.height(c.x, c.z))) {
+        if let Some(posture) = self.swimming(world, (toward, speed.value()), Some(Bottom::under(c, toward, ground))) {
             return posture;
         }
         // Standing, or in the middle of a step on the spot, the person turns on the spot ([`spot`]).
@@ -279,7 +280,8 @@ impl Person {
         walk.going = going;
         if going {
             let paced = self.paced(world, &mut walk, (heading, speed), ground);
-            walk.cadence = wade::cadence(paced, self.layout.build.stature(), wading);
+            let cadence = wade::cadence(paced, self.layout.build.stature(), wading);
+            walk.cadence = if wading.is_none() { self.strides_up(world, cadence, heading, ground) } else { cadence };
             if self.crouch.low > 0.0 {
                 walk.cadence = walk.cadence.crouched(self.crouch.share());
             }

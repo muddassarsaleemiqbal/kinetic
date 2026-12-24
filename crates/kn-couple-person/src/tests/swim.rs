@@ -14,17 +14,18 @@ use crate::water::Water;
 struct Pool {
     deep: f64,
     bank: f64,
+    rise: f64,
 }
 
 const RISE: f64 = 0.1;
 
 impl Pool {
     fn bottom(self, x: f64) -> f64 {
-        (RISE * (x - self.bank)).clamp(0.0, self.deep + 0.4) - self.deep
+        (self.rise * (x - self.bank)).clamp(0.0, self.deep + 0.4) - self.deep
     }
 
     fn build(self, world: &mut World) {
-        let top = self.bank + (self.deep + 0.4) / RISE;
+        let top = self.bank + (self.deep + 0.4) / self.rise;
         for (a, b) in [(-20.0, self.bank), (self.bank, top), (top, top + 20.0)] {
             let [p, q] = [a, b].map(|x| DVec3::new(x, self.bottom(x), 0.0));
             let along = q - p;
@@ -75,7 +76,7 @@ fn mouth(world: &World, person: &Person) -> f64 {
 /// never under for longer than a breath is held.
 #[test]
 fn treads_water() {
-    let pool = Pool { deep: 3.0, bank: 20.0 };
+    let pool = Pool { deep: 3.0, bank: 20.0, rise: RISE };
     for (tipped, about) in [(0.0, DVec3::X), (1.0, DVec3::Z), (-1.0, DVec3::Z), (1.0, DVec3::X), (3.0, DVec3::Z)] {
         let (mut world, mut person) = let_in(pool, 0.5, DQuat::from_axis_angle(about, tipped));
         let (mut under, mut longest) = (0.0_f64, 0.0_f64);
@@ -95,7 +96,7 @@ fn treads_water() {
 /// Asked to walk out of deep water they swim to the bank, stand up in the shallows and walk out of it.
 #[test]
 fn swims_to_the_bank_and_walks_out() {
-    let pool = Pool { deep: 1.8, bank: 2.0 };
+    let pool = Pool { deep: 1.8, bank: 2.0, rise: RISE };
     let (mut world, mut person) = let_in(pool, 0.5, DQuat::IDENTITY);
     let (mut from, mut swum, mut stood, mut out) = (0.0, None, None, None);
     for n in 0_u32..90 * 240 {
@@ -120,11 +121,29 @@ fn swims_to_the_bank_and_walks_out() {
     assert!(out.is_some_and(|(_, up)| up), "{out:?}");
 }
 
+/// Up banks from 1 in 8 to 1 in 5 they stand up where the water comes to the chest and walk out without waiting (`docs/decisions.md` §965).
+#[test]
+fn walks_out_up_a_steep_bank() {
+    let banks = [(0.2, 2.2), (0.18, 2.6), (0.15, 2.4), (0.125, 2.0)];
+    let out = banks.map(|(rise, bank)| {
+        let pool = Pool { deep: 1.6, bank, rise };
+        let (mut world, mut person) = let_in(pool, 0.4, DQuat::IDENTITY);
+        let by = (0_u32..45 * 240).map(|n| f64::from(n) / 240.0).find(|t| {
+            go(&mut world, &mut person, pool, (DVec3::X, if *t < 2.0 { 0.0 } else { 1.0 }));
+            let c = person.centre_of_mass(&world).0;
+            pool.bottom(c.x) > 0.2 && c.y - pool.bottom(c.x) > 0.75
+        });
+        eprintln!("1 in {:.1}: out by {by:?} s", 1.0 / rise);
+        by.is_some()
+    });
+    assert!(out.iter().filter(|o| **o).count() >= 3, "{out:?}");
+}
+
 /// Shut under a roof over the water a swimmer passes out within the minute or so that hard work leaves, and sinks; the water let out in time,
 /// they come round and stand up by themselves. Left under, the heart stops, and they stay down.
 #[test]
 fn drowns_under_a_roof() {
-    let pool = Pool { deep: 2.5, bank: 20.0 };
+    let pool = Pool { deep: 2.5, bank: 20.0, rise: RISE };
     for saved in [true, false] {
         let (mut world, mut person) = let_in(pool, 1.3, DQuat::IDENTITY);
         let roof = Shape::cuboid(DVec3::new(30.0, 0.5, 30.0));
@@ -164,7 +183,7 @@ fn drowns_under_a_roof() {
 
 /// A person standing in still water `deep` over a level floor, let go through by `done` until it says so or `seconds` are over; the time, s.
 fn wades(deep: f64, seconds: u32, mut done: impl FnMut(&mut World, &mut Person, f64) -> bool) -> Option<f64> {
-    let pool = Pool { deep, bank: 50.0 };
+    let pool = Pool { deep, bank: 50.0, rise: RISE };
     let (mut world, mut person) = let_in(pool, deep - 0.99, DQuat::IDENTITY);
     (0..seconds * 240).map(|n| f64::from(n) / 240.0).find(|t| done(&mut world, &mut person, *t))
 }
@@ -174,7 +193,7 @@ fn wades(deep: f64, seconds: u32, mut done: impl FnMut(&mut World, &mut Person, 
 fn stands_up_in_the_shallows() {
     let mut up = 0;
     for deep in [0.7, 0.9] {
-        let pool = Pool { deep, bank: 50.0 };
+        let pool = Pool { deep, bank: 50.0, rise: RISE };
         for way in [0.0_f64, 90.0, 180.0, 270.0].map(f64::to_radians) {
             let (mut fell, mut stood) = (false, 0);
             let when = wades(deep, 27, |world, person, t| {
@@ -202,7 +221,7 @@ fn stands_up_in_the_shallows() {
 fn turns_round_in_water() {
     let mut round = 0;
     for (deep, turn) in [0.7, 0.85].into_iter().flat_map(|d| [1.2_f64, -2.5, 3.1].map(|t| (d, t))) {
-        let pool = Pool { deep, bank: 50.0 };
+        let pool = Pool { deep, bank: 50.0, rise: RISE };
         let to = DVec3::new(turn.cos(), 0.0, -turn.sin());
         let mut up = true;
         let when = wades(deep, 20, |world, person, t| {
