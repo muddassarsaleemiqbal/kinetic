@@ -5,7 +5,8 @@
 //! 1,000-box pile, landed: 0.93 ms a step on the ten threads of the owner's Mac, 0.65-0.80 ms on four or five; at
 //! 5,000 boxes the two are even). A tiny world's step runs on the calling thread itself, made the one thread of a
 //! pool of its own, so nothing is handed to another thread: when other work holds the cores, a thread handed a
-//! step can wait a whole time slice for one. A step called from inside a pool the caller chose (not that one-thread
+//! step can wait a whole time slice for one. A world of any size with many jointed bodies standing apart, people above
+//! all, runs on all of them: its loops are few and long ([`Load::apart`]). A step called from inside a pool the caller chose (not that one-thread
 //! pool of its own) runs there, whatever its size: a caller that asks for one thread gets one (decisions §487). The
 //! results never depend on the pool (`tests::one_thread_and_many_give_the_same_bits`).
 
@@ -19,6 +20,24 @@ const SMALL: usize = 4_000;
 
 /// Below this many trees in all a step runs on the calling thread.
 const TINY: usize = 128;
+
+/// From this many contact rows apart on, a step runs on all the threads, however few its links and trees
+/// ([`Load::apart`]).
+const APART: usize = 200;
+
+/// What a world's step weighs, for the threads that suit it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Load {
+    /// About its awake links.
+    pub(super) awake: usize,
+    /// Its trees in all.
+    pub(super) trees: usize,
+    /// The contact rows its last step solved on jointed bodies outside the island with the most of them: what other
+    /// threads could take. A person standing brings some 50 to 120, and each costs tens of times a joint's row, as
+    /// every sweep walks its body's joints: fifty of them, 850 links, kept a step of 45 ms to two threads of four
+    /// (decisions §969).
+    pub(super) apart: usize,
+}
 
 /// The global pool's threads, read once ([`global_threads`]).
 static THREADS: OnceLock<usize> = OnceLock::new();
@@ -94,19 +113,20 @@ fn global_threads() -> usize {
     })
 }
 
-/// Runs a step of a world with `trees` trees, about `awake` links of them awake, on the threads that suit it, and
-/// returns what it returns.
-pub(super) fn run<R: Send>(awake: usize, trees: usize, step: impl FnOnce() -> R + Send) -> R {
+/// Runs a step that weighs `load` on the threads that suit it, and returns what it returns.
+pub(super) fn run<R: Send>(load: Load, step: impl FnOnce() -> R + Send) -> R {
     let on_pool = match place() {
         Place::Chosen(_) => return step(),
         Place::Own => true,
         Place::Outside => false,
     };
     let threads = global_threads();
-    if trees < TINY || threads < 2 {
+    let light = load.apart < APART;
+    if (light && load.trees < TINY) || threads < 2 {
         return here(on_pool, step);
     }
-    if awake < SMALL
+    if light
+        && load.awake < SMALL
         && let Some(half) = HALF.get_or_init(|| pool(threads / 2))
     {
         return half.install(step);

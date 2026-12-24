@@ -105,6 +105,13 @@ impl Clone for Lone {
 }
 
 impl Lone {
+    /// The contact rows the last step solved on jointed trees outside the island with the most of them: the work other
+    /// threads can take from the one with that island. None before the first step, and after a restore.
+    #[must_use]
+    pub fn contact_rows_apart(&self) -> usize {
+        self.islands.contact_rows_apart()
+    }
+
     /// Whether packed body `i` is held by a rope the general solver takes ([`Lone::tied`]).
     pub(crate) fn is_tied(&self, i: u32) -> bool {
         usize::try_from(i).ok().and_then(|i| self.tied.get(i)).copied().unwrap_or(false)

@@ -34133,3 +34133,17 @@ Scene B's pickups once their crates have merged, and four changes, none of which
 96 faces are each alone in their colour, and the sweeps skip what has settled, so of two faces side by side one is often idle.
 
 **Left.** The landing frames (13 to about 70), where 96 crates a pickup are loose: each face's preparation is some 1,850 instructions, its sweeps 2,000 a step.
+
+## 969. A world of people standing apart steps on every thread (`kn-physics` `world/pool.rs`) (2026-12-24)
+
+A world of under 4,000 awake links stepped on half the threads, and one of under 128 trees on one. That is right for piles and machines, whose loops are many and short (§487's tables), and wrong for people: fifty operators whose cabs have just braked, each now a whole body on its seat, are 850 links and 8,000 rows, and a step of 45 ms
+was shared by two threads of four.
+
+**The rule.** The contact rows the last step solved on jointed bodies, less those of the island with the most of them, are what other threads could take. From 200 of them on, two or three people standing, a step runs on all the threads. The count is of the last step, is in no save and changes no result: a step gives the same bits on any threads.
+Machines, piles, vehicles, trains, ploughs and diggers (A, C, E, F, H, I, C1 to C3, M4, M5) have none such, counted, so their steps run where they did. All the threads for every world was tried first: nothing or a few per cent for those scenes, and P4's calm stretch 11 % slower.
+
+**Measured** on a cloud machine's four threads, old and new in turn, the same hashes. P4-cabs, 180 frames after 240, medians of three: 51.4 to 34.6 ms on average, 327 to 193 the worst. P2-platforms 113 to 66, P3-crowd 120 to 103 (one run each).
+
+**Left.** P4's braking is 270 ms a frame on two threads because each operator's contacts and joints take turns to agree, some 1.3 ms of work a person a step: that is the row solve itself (§1354 to §1356).
+
+**Test.** `people_standing_apart_step_on_every_thread`.

@@ -331,7 +331,7 @@ physiology never rebuilds balance, crowds, `kn-physics`, `kn-terrain`, or `kn-ne
 1. **Joined islands and a halved pool:** Islands already run in parallel (`decisions.md` §20). The real risks are a
    person joining a machine's island (a serial ~0.12–0.14 ms a frame on that machine's chain for each person) and the
    pool giving small worlds half its threads. *Mitigation:* the one-way coupling rule and the reduced seated body
-   (§5), sleeping idle NPCs, and the small-world pool rule fixed or budgeted.
+   (§5), sleeping idle NPCs, and the small-world pool rule, which people no longer fall under (`decisions.md` §969).
 2. **Stiff control grasp oscillation on very light switches (`10 g` toggle lever on a `30 t` crane):** Directly coupling
    a `0.47 kg` hand to a `0.01 kg` toggle switch with a rigid constraint can ring if stiffness is unchecked.
    *Mitigation:* Small panel controls (`push_button`, `toggle_switch`, `rotary_control`) actuate via damped `Drive`

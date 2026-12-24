@@ -375,17 +375,25 @@ impl World {
         Some(tree)
     }
 
+    /// What the next step weighs, for the threads it runs on (`pool.rs`).
+    pub(super) fn load(&self) -> super::pool::Load {
+        let added = self.trees.iter().skip(self.trees_counted).map(|t| t.links.len()).sum::<usize>();
+        super::pool::Load {
+            awake: self.awake_links + added,
+            trees: self.trees.len(),
+            apart: self.lone.contact_rows_apart(),
+        }
+    }
+
     /// Advances the world by one step.
     pub fn step(&mut self) {
-        let added = self.trees.iter().skip(self.trees_counted).map(|t| t.links.len()).sum::<usize>();
-        super::pool::run(self.awake_links + added, self.trees.len(), || self.step_once());
+        super::pool::run(self.load(), || self.step_once());
     }
 
     /// Runs `work` on the threads the world's next step would run on (`pool.rs`), and returns what it returns: for a
     /// host to check the pool its steps take is the thread plan's (`kn-loadbench`).
     pub fn on_step_pool<R: Send>(&self, work: impl FnOnce() -> R + Send) -> R {
-        let added = self.trees.iter().skip(self.trees_counted).map(|t| t.links.len()).sum::<usize>();
-        super::pool::run(self.awake_links + added, self.trees.len(), work)
+        super::pool::run(self.load(), work)
     }
 
     /// A body's pose, or `None` if it does not exist.

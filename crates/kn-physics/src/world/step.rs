@@ -49,8 +49,7 @@ impl World {
         settle: impl FnOnce(&Self, &mut T) + Send,
         commit: impl FnOnce(T) + Send,
     ) {
-        let added = self.trees.iter().skip(self.trees_counted).map(|t| t.links.len()).sum::<usize>();
-        super::pool::run(self.awake_links + added, self.trees.len(), || {
+        super::pool::run(self.load(), || {
             // No merge, no quiet mass change to check, a search every step, and something awake: the step searches.
             let early = awake
                 && self.unmerged.is_empty()

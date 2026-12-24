@@ -46,6 +46,17 @@ pub(crate) struct Islands {
     root: kn_math::UnionFind,
 }
 
+impl Islands {
+    /// The contact rows the last step solved on jointed trees outside the island with the most of them: the work other
+    /// threads can take from the one with that island. A person standing on the ground brings some 120, and each costs
+    /// tens of times a joint's row (every sweep walks its tree). None before the first step, and after a restore.
+    pub(crate) fn contact_rows_apart(&self) -> usize {
+        let contact = |r: &&Row| matches!(r.owner, crate::rows::Owner::Contact { .. });
+        let each = || self.rows.iter().map(|rows| rows.iter().filter(contact).count());
+        each().sum::<usize>() - each().max().unwrap_or(0)
+    }
+}
+
 impl Scene<'_> {
     /// The awake tree a body is a link of, if any.
     fn awake_tree(&self, body: usize) -> Option<u32> {
