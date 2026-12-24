@@ -127,6 +127,7 @@ pub(super) fn pile(ground: &Ground, [a, b]: [DVec3; 2], reach: f64) -> (Pile, f6
     let (mut ticks, mut cells, mut tan_sum, mut face_sum) = (0.0, 0u32, 0.0, 0.0);
     let read = ground.heights(CellPos::new(x0, z0), [hi_cell.x - x0 + 1, hi_cell.z - z0 + 1]);
     let mut read = read.into_iter();
+    let mut lying = ground.lying();
     for z in z0..=hi_cell.z {
         for x in x0..=hi_cell.x {
             let cell = CellPos::new(x, z);
@@ -143,10 +144,13 @@ pub(super) fn pile(ground: &Ground, [a, b]: [DVec3; 2], reach: f64) -> (Pile, f6
             let loose = ground.loose_ticks(cell);
             let share = share(ground, [a, b], cell, (solid, (f64_of(solid) + high) * UNIT.value()));
             let deep = Meters::new(high * UNIT.value());
-            for ((kind, n), face) in SoilKind::ALL.into_iter().zip(loose).zip(faces).filter(|((_, n), _)| *n > 0) {
-                ticks += f64::from(n) * share;
-                tan_sum += f64::from(n) * share * libm::tan(ground.lies(cell, kind, deep).value());
-                face_sum += f64::from(n) * share * face;
+            for ((&n, &kind), &face) in loose.iter().zip(&SoilKind::ALL).zip(&faces) {
+                if n > 0 {
+                    let pushed = f64::from(n) * share;
+                    ticks += pushed;
+                    tan_sum += pushed * lying.tangent(cell, kind, deep);
+                    face_sum += pushed * face;
+                }
             }
         }
     }

@@ -7,7 +7,7 @@ use kn_units::{Meters, Pascals, Seconds};
 use super::Layer;
 use crate::coord::{CELL, CellPos, PatchKey, UNIT};
 use crate::press::f64_of;
-use crate::relax::{floor_u64, loose_units};
+use crate::relax::floor_u64;
 use crate::world::World;
 
 /// How long a load takes to close all but `1/e` of what the soil under it has left to give. A pneumatic roller's tyre
@@ -75,7 +75,7 @@ impl World {
     /// be lifted again.
     pub fn tread_in(&mut self, cell: CellPos, breadth: Meters) {
         let solid = f64_of(self.solid_units(cell));
-        let top = solid + loose_units(self.loose_ticks(cell));
+        let top = solid + self.loose_high(cell);
         let rut = self.fill(cell).is_empty() && self.preconsolidation(cell).value() > 0.0;
         let from = if rut { solid.max(f64_of(self.original_units(cell))) } else { solid };
         if (top - from) * UNIT.value() <= THIN * breadth.value() {

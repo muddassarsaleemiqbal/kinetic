@@ -11,8 +11,8 @@ mod store;
 mod surfaces;
 mod table;
 
-pub use hold::Laid;
 pub(crate) use hold::{Held, Slope, lies_table};
+pub use hold::{Laid, Lying};
 pub use roof::Roof;
 pub use shadow::Caster;
 pub use spot::Spot;

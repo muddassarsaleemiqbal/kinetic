@@ -324,6 +324,11 @@ impl World {
         self.loose.get(BlockKey::of(cell)).map_or([0; 8], |b| b.cell(cell.in_block()))
     }
 
+    /// How high the loose soil at `cell` lies, in 40 µm units.
+    pub(crate) fn loose_high(&self, cell: CellPos) -> f64 {
+        self.loose.get(BlockKey::of(cell)).map_or(0.0, |b| b.units(cell.in_block()))
+    }
+
     /// All the soil moved from where it lay: loose on the ground (in the regions put away too) and in the air, laid as
     /// fill, and any that could not be stored.
     #[must_use]
@@ -424,6 +429,26 @@ impl World {
         let fits = ticks.min(room);
         let stored = u32::try_from(fits).is_ok_and(|n| self.deposit(cell, kind, n));
         let _ = self.overflow.add(kind, if stored { ticks - fits } else { ticks });
+    }
+
+    /// Drops the loose `ticks` of every kind on `cell` as [`Self::deposit_wide`] does each.
+    pub fn deposit_all(&mut self, cell: CellPos, ticks: [u64; 8]) {
+        if ticks == [0; 8] {
+            return;
+        }
+        self.make_near(cell);
+        let Some(block) = self.loose.get_or_insert_with(BlockKey::of(cell), LooseBlock::new) else {
+            SoilKind::ALL.into_iter().zip(ticks).for_each(|(kind, n)| self.deposit_wide(cell, kind, n));
+            return;
+        };
+        let mut held = block.cell(cell.in_block());
+        for ((slot, n), kind) in held.iter_mut().zip(ticks).zip(SoilKind::ALL) {
+            let sum = u64::from(*slot).saturating_add(n);
+            *slot = u32::try_from(sum).unwrap_or(u32::MAX);
+            let _ = self.overflow.add(kind, sum - u64::from(*slot));
+        }
+        block.set_cell(cell.in_block(), held);
+        self.wake_round(cell);
     }
 
     /// Takes up to `ticks` of loose `kind` off `cell` and returns how many, waking the soil round it.

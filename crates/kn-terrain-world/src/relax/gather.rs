@@ -26,9 +26,11 @@ pub fn relax_pass(world: &mut World) -> usize {
     // Make every block a flow reaches, and the patches around it, before anything is written.
     let mut touched: Vec<BlockKey> = Vec::new();
     // A block nothing flows in any more is written once, to put its cells down as resting: asleep, they start again only on a slope that starts one.
-    let stirs = |p: &&Plan| !p.flows.is_empty() || world.loose.get(p.key).is_some_and(|b| b.flowing() != [0; 4]);
-    let stirring: Vec<&Plan> = plans.iter().filter(stirs).collect();
-    for p in stirring {
+    let stirs =
+        |(_, p): &(usize, &Plan)| !p.flows.is_empty() || world.loose.get(p.key).is_some_and(|b| b.flowing() != [0; 4]);
+    let stirring: Vec<(usize, &Plan)> = plans.iter().enumerate().filter(stirs).collect();
+    let mut lands = vec![0u128; plans.len()];
+    for (n, p) in stirring {
         touched.push(p.key);
         let mut made = 0u128;
         for f in &p.flows {
@@ -47,10 +49,13 @@ pub fn relax_pass(world: &mut World) -> usize {
                 touched.push(key);
             }
         }
+        if let Some(lands) = lands.get_mut(n) {
+            *lands = made;
+        }
     }
     touched.sort_unstable();
     touched.dedup();
-    let outcomes = world.loose.par_pick_mut(&touched, 40, |key, block| gather(key, block, &plans));
+    let outcomes = world.loose.par_pick_mut(&touched, 40, |key, block| gather(key, block, (&plans, &lands)));
     // Settle the bookkeeping in key order: overflow, the next pass's awake set, and empty blocks.
     let mut next: Vec<BlockKey> = Vec::new();
     for (&key, outcome) in touched.iter().zip(outcomes) {
@@ -100,9 +105,10 @@ fn target(key: BlockKey, from: usize, dir: usize) -> CellPos {
     CellPos::new(o.x + lx + d.dx, o.z + lz + d.dz)
 }
 
-/// Block `key`'s new ticks: its own less what leaves, plus what its own and its eight neighbours' flows bring.
+/// Block `key`'s new ticks: its own less what leaves, plus what its own and its eight neighbours' flows bring, each of `plans` with the [`part`]s its
+/// flows land in, a bit each.
 /// Returns the ticks no cell could hold, and which of the nine blocks round it something moved in or beside ([`beside`]): they stay awake.
-fn gather(key: BlockKey, block: &mut LooseBlock, plans: &[Plan]) -> (Ledger, u16) {
+fn gather(key: BlockKey, block: &mut LooseBlock, (plans, lands): (&[Plan], &[u128])) -> (Ledger, u16) {
     // The cells soil leaves or comes to, as they are first met; the rest stay as they are.
     let mut met: Vec<(usize, [u64; 8])> = Vec::with_capacity(BLOCK_AREA);
     let mut places = [u16::MAX; BLOCK_AREA];
@@ -117,16 +123,18 @@ fn gather(key: BlockKey, block: &mut LooseBlock, plans: &[Plan]) -> (Ledger, u16
             f(n, u64::from(t));
         }
     };
-    let own = find(plans, key);
+    let own = find(plans, key).map(|(_, p)| p);
     for f in own.iter().flat_map(|p| &p.flows) {
         count(f.from, |n, t| *n = n.saturating_sub(t), &f.ticks);
     }
     for (n, (dx, dz)) in (0u8..).zip((-1..=1).flat_map(|dz| (-1..=1).map(move |dx| (dx, dz)))) {
-        let Some(p) = find(plans, key.offset(dx, dz)) else {
-            continue;
-        };
         // Seen from the block they come from, this one lies the other way.
         let here = 8 - n;
+        let Some((_, p)) = find(plans, key.offset(dx, dz))
+            .filter(|&(i, _)| lands.get(i).is_some_and(|parts| parts >> (9 * here) & 0x1ff != 0))
+        else {
+            continue;
+        };
         for f in &p.flows {
             let lands = LANDS.get(f.from).and_then(|from| from.get(f.dir));
             if let Some((_, to)) = lands.filter(|(place, _)| *place == here) {
@@ -165,9 +173,9 @@ fn beside(i: usize) -> u16 {
     (0..3).filter(|z| rows >> z & 1 == 1).fold(0, |out, z| out | row << (3 * z))
 }
 
-/// The plan for `key`, if it was awake.
-fn find(plans: &[Plan], key: BlockKey) -> Option<&Plan> {
-    plans.binary_search_by(|p| p.key.cmp(&key)).ok().and_then(|i| plans.get(i))
+/// The plan for `key` and which it is, if it was awake.
+fn find(plans: &[Plan], key: BlockKey) -> Option<(usize, &Plan)> {
+    plans.binary_search_by(|p| p.key.cmp(&key)).ok().and_then(|i| Some((i, plans.get(i)?)))
 }
 
 /// A cell's column or row in its block, `0..16`.

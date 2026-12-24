@@ -34715,8 +34715,8 @@ figure, and a change that quietly adds or takes energy will move the second.
   (`a_dozer_sinks_to_its_belly_in_mud_and_wallows_on`) got away only because the tick of the very first step had dried its mud by that byte, and stuck once its patches dried a
   moment later. The byte is now the nearest one and `Depths::damp` what the water is over or under it, so ground stays as wet as it is made till half a byte has gone; the hand
   calculation of a thaw over frost, 162.7 of 255, reads 163 and not 162. T2's mud and the crawl bench's are stated at 224, what they have been since their first step.
-- **Two tests that passed by luck.** Any change of the last digits is a new throw for a machine that bounces. The shaken roller strays 0 to 26 cm from its lane and the loader's scales read
-  5 % under to 4 % over, with these changes and without them, by starts a few millimetres apart; their tests allowed 15 cm and 3 %, and now allow 30 cm and 6 %.
+- **A test that passed by luck.** Any change of the last digits is a new throw for a machine that bounces. The loader's scales read 5 % under to 4 % over, with these changes and
+  without them, by starts a few millimetres apart; the test allowed 3 %, and now allows 6 %. (The shaken roller strayed 0 to 26 cm from its lane in the same way: §1442.)
 - **A change is looked at as far as it reaches.** A changed cell had all nine patches round it checked for faces that cave and all nine blocks of loose soil woken. A crest looks one metre and soil one cell, so mostly one patch and one block are enough. A face that weather weakens by less than a step of moisture (§3.6) was at times looked at early for a change that could not reach it, and now waits for the step.
 - **Soil at rest is down as resting.** A block that nothing flowed in was left out of the pass's writing, so cells that had come to rest stayed marked as sliding, and started again on the slope that stops a slide and not on the steeper one that starts it. Now they are put down as resting. `soil_that_sleeps_has_nowhere_to_go` looks at a whole heap after every pass: no sleeping block would move.
 
@@ -34842,3 +34842,23 @@ as the floors leave a tick over, which gives Hamilton's split tick for tick. `Wo
 division, and a box's or a ball's way out of a column of ground is folded as it is found and not listed first.
 
 **What it bought.** T1's step from 3.49 to 2.80 million instructions with the first two.
+
+## 1278. What the ground gives by its moisture is kept for every step of the byte that keeps the moisture (2026-12-24)
+
+S15, S16 and S18 again. Every number stays as it was, bit for bit.
+
+**What cost.** A hundred vehicles in mud asked 4,500 times a step for a soil's sinkage at its moisture (`wetted`), two powers each time, and for its strength
+(`wet_strength`), a power, two tangents and an arctangent. A cell keeps its moisture in a byte, so there are 256 answers for each of eight soils.
+
+**What was done.**
+
+- Both are tables of 8 by 256, worked out on first use by the same functions; a saturation that is no step of the byte is worked out as before.
+- The heights that a face of each soil holds (64, a search each) were found again for every caving pass; now once.
+- A crest whose own soil rubs steeper than any face before it stands: asked before its 64 toes are looked at one by one, which nineteen crests of twenty in a
+  dozer's heap needed no more.
+- A dozer's pile reads each block's moisture once and an angle's tangent once where the soil lies alike (`World::lying`).
+- Several kinds of soil dropped on a cell at once (`World::deposit_all`) are written once and wake what lies round them once.
+- Laying down what the contacts pressed is what is left on one thread (622 presses a step in T2). A press on native ground no longer asks for the law of that
+  ground, which only fill growing denser needs, and one that pushes nothing out ends there.
+- A block that slides is looked for soil only in the cells that stand steeper than any soil lies, and gathers from a neighbour only where one of its trickles
+  comes over.

@@ -62,15 +62,15 @@ pub(crate) fn plan_block(world: &World, key: BlockKey) -> Plan {
     let wetness = world.wetness(corner);
     let mut last: Option<(Slope, f64, f64)> = None;
     for i in 0..BLOCK_AREA {
-        let ticks = block.cell(i);
-        let Some(kind) = dominant(ticks) else {
-            continue;
-        };
         let Some((h, round)) = window.round(i % 16, i / 16) else { continue };
         // Where no link is steeper than the flattest any soil lies at by more than it settles to, none is than its own: most of a heap at rest is not worth the look at its soil.
         if round.iter().zip(&least).all(|(toe, least)| h - toe <= *least) {
             continue;
         }
+        let ticks = block.cell(i);
+        let Some(kind) = dominant(ticks) else {
+            continue;
+        };
         let loose = loose_units(ticks);
         let cell = CellPos::new(corner.x + local(i % 16), corner.z + local(i / 16));
         let slope = wetness.slope(cell, kind, Meters::new(loose * UNIT.value()));
@@ -124,13 +124,8 @@ pub(crate) fn plan_block(world: &World, key: BlockKey) -> Plan {
 
 /// The kind with the most ticks, the lower kind on a tie; `None` for an empty cell.
 fn dominant(ticks: [u32; 8]) -> Option<SoilKind> {
-    let mut best: Option<(u32, SoilKind)> = None;
-    for (k, n) in SoilKind::ALL.iter().zip(ticks) {
-        if n > 0 && best.is_none_or(|(b, _)| n > b) {
-            best = Some((n, *k));
-        }
-    }
-    best.map(|(_, k)| k)
+    let most = ticks.into_iter().fold(0, u32::max);
+    ticks.iter().position(|&n| n == most && n > 0).and_then(|i| SoilKind::ALL.get(i)).copied()
 }
 
 /// A cell's column or row in its block, `0..16`.

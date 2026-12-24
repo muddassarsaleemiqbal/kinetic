@@ -22,7 +22,7 @@ use rayon::prelude::*;
 use super::face::GRAVITY;
 use super::shore::{Shore, toe_height};
 use crate::coord::{CELL, CellPos, DIRS, Dir, PatchKey, UNIT};
-use crate::relax::{floor_u64, loose_units};
+use crate::relax::floor_u64;
 use crate::spread::least;
 use crate::world::{Held, World};
 
@@ -143,7 +143,7 @@ impl Line {
         let bank = cells().map(|(_, c)| units(c) * UNIT.value()).collect();
         let front = cells()
             .map(|(n, c)| {
-                let surface = units(c) + loose_units(world.loose_ticks(c));
+                let surface = units(c) + world.loose_high(c);
                 let toe = if n > 0 { toe_height(shores, b.cell, c, surface) } else { surface };
                 toe * UNIT.value()
             })
@@ -294,10 +294,8 @@ fn fall(world: &mut World, block: &Block) -> u64 {
             let Some((units, ticks)) = world.cut_ticks(cell, whole(over)) else { continue };
             let Ok(bank) = i32::try_from(world.solid_units(cell) - units) else { continue };
             world.set_bank(cell, bank);
-            for (kind, n) in SoilKind::ALL.into_iter().zip(ticks) {
-                fallen = fallen.saturating_add(n);
-                world.deposit_wide(cell, kind, n);
-            }
+            fallen = ticks.iter().fold(fallen, |sum, &n| sum.saturating_add(n));
+            world.deposit_all(cell, ticks);
         }
     }
     fallen

@@ -12,7 +12,9 @@
 //! §129). The design's single exponential `exp(−α_w (S_r − 0.55))` cannot meet both soils' rows (the clay's needs
 //! `α_w = 8.2`, the loam's, with its rows either side of 0.55, 36), so it is replaced by the anchors themselves.
 
-use kn_units::{Pascals, Radians};
+use std::sync::LazyLock;
+
+use kn_units::{Pascals, Radians, floor_u64};
 
 use crate::soil::{Reference, TABLE_2_3};
 use crate::{Bekker, SoilKind};
@@ -48,6 +50,29 @@ fn rows(kind: SoilKind, saturation: f64) -> Option<(&'static Reference, &'static
 /// What cohesion sand and gravel have is the pull of the damp between their grains, and goes when they are full.
 #[must_use]
 pub fn wet_strength(kind: SoilKind, saturation: f64) -> (Pascals, Radians) {
+    static STEPS: LazyLock<Steps<(Pascals, Radians)>> = LazyLock::new(|| steps(strength_at));
+    known(&STEPS, kind, saturation).unwrap_or_else(|| strength_at(kind, saturation))
+}
+
+/// What some law gives for each kind of soil at each step of a cell's moisture byte: the ground's own moistures are these and no others, and a wheel or
+/// a shoe asks for the same few some dozen times a step.
+type Steps<T> = [[T; 256]; 8];
+
+/// `law` at every step.
+fn steps<T>(law: fn(SoilKind, f64) -> T) -> Steps<T> {
+    let wet = |byte: usize| u8::try_from(byte).map_or(1.0, |byte| f64::from(byte) / 255.0);
+    SoilKind::ALL.map(|kind| core::array::from_fn(|byte| law(kind, wet(byte))))
+}
+
+/// What `steps` has for `kind` at `saturation`, where that is just a step of the byte.
+fn known<T: Copy>(steps: &Steps<T>, kind: SoilKind, saturation: f64) -> Option<T> {
+    let byte = floor_u64(saturation * 255.0 + 0.5).and_then(|n| u8::try_from(n).ok())?;
+    let row = steps.get(kind.index()).filter(|_| f64::from(byte) / 255.0 == saturation)?;
+    row.get(usize::from(byte)).copied()
+}
+
+/// [`wet_strength`] worked out.
+fn strength_at(kind: SoilKind, saturation: f64) -> (Pascals, Radians) {
     let own = kind.params();
     if matches!(kind, SoilKind::Sand | SoilKind::Gravel) && saturation >= 1.0 {
         return (Pascals::new(0.0), own.friction);
@@ -76,6 +101,12 @@ pub fn sticks(kind: SoilKind, saturation: f64) -> bool {
 /// The sinkage law of `kind` at saturation `saturation` (`S_r`, 0 dry to 1 saturated).
 #[must_use]
 pub fn wetted(kind: SoilKind, saturation: f64) -> Bekker {
+    static STEPS: LazyLock<Steps<Bekker>> = LazyLock::new(|| steps(sinkage_at));
+    known(&STEPS, kind, saturation).unwrap_or_else(|| sinkage_at(kind, saturation))
+}
+
+/// [`wetted`] worked out.
+fn sinkage_at(kind: SoilKind, saturation: f64) -> Bekker {
     let reference = kind.params().sinkage;
     let Some((dry, wet, t)) = rows(kind, saturation) else { return reference };
     let (dry, wet) = (dry.sinkage, wet.sinkage);

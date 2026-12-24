@@ -2,7 +2,6 @@
 
 use super::World;
 use crate::coord::{BLOCK_CELLS, BlockKey, CellPos, PATCH_CELLS, PatchKey, UNIT};
-use crate::relax::loose_units;
 
 impl World {
     /// The surface on every cell of the patch `key`, solid and loose, m, row by row: [`Self::surface`] for each.
@@ -21,7 +20,7 @@ impl World {
                 (0..BLOCK_CELLS).flat_map(|z| (0..BLOCK_CELLS).map(move |x| CellPos::new(from.x + x, from.z + z)))
             {
                 if let Some(height) = heights.get_mut(cell.in_patch()) {
-                    *height += loose_units(block.cell(cell.in_block()));
+                    *height += block.units(cell.in_block());
                 }
             }
         }

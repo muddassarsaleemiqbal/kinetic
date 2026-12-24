@@ -407,16 +407,12 @@ impl Terrain {
             Edit::Scoop { cell, floor, part } => {
                 let out = self.world.scoop(cell, floor, part);
                 if !self.keep(commit.body, out.map(u64::from)) {
-                    for (kind, ticks) in SoilKind::ALL.into_iter().zip(out) {
-                        self.world.deposit_wide(cell, kind, u64::from(ticks));
-                    }
+                    self.world.deposit_all(cell, out.map(u64::from));
                 }
             }
             Edit::Shift { cell, leave, to } => {
                 let moved = self.world.skim_loose(cell, leave);
-                for (kind, ticks) in SoilKind::ALL.into_iter().zip(moved) {
-                    self.world.deposit_wide(to, kind, u64::from(ticks));
-                }
+                self.world.deposit_all(to, moved.map(u64::from));
             }
             Edit::Press { cell, floor, pressure, berms: [left, right], right: share } => {
                 self.world.pack_snow(cell, TRODDEN, 0);
@@ -424,6 +420,9 @@ impl Terrain {
                 let [x, z] = [right.x - left.x, right.z - left.z].map(|n| i32::try_from(n).map_or(0.0, f64::from));
                 let breadth = Meters::new((x.hypot(z) - 1.0).max(1.0) * CELL.value());
                 let out = self.packing(cell, |world| world.press(cell, floor, (pressure, breadth)));
+                if out == [0; 8] {
+                    return;
+                }
                 let to_right =
                     out.map(|n| u64::try_from(u128::from(n) * u128::from(share) / 65_535).unwrap_or(n).min(n));
                 let mut to_left = out;
@@ -468,7 +467,12 @@ impl Terrain {
             let layers = world.fill(cell);
             (layers.len(), layers.iter().map(|l| u64::from(l.ticks)).sum::<u64>())
         };
-        let ((layers, ticks), old) = (fill(&self.world), law(&self.world));
+        let (layers, ticks) = fill(&self.world);
+        // On native ground alone nothing grows denser, and its law is asked for by nobody.
+        if layers == 0 {
+            return press(&mut self.world);
+        }
+        let old = law(&self.world);
         let done = press(&mut self.world);
         let (left, still) = fill(&self.world);
         if left > 0 && (left == layers || still == ticks) {

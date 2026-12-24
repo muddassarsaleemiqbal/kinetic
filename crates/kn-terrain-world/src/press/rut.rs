@@ -8,7 +8,6 @@
 //! (§140), which stand higher than the design's by that fraction (at most 8 % of the rut's volume on bank sand and
 //! gravel, 3 % on wet clay), and no tick is lost.
 
-use kn_terrain_soil::SoilKind;
 use kn_units::{Meters, Pascals};
 
 use crate::coord::CellPos;
@@ -34,11 +33,11 @@ impl World {
         if thick > 0.0 {
             let share = (above / thick).min(1.0);
             let lifted = self.lift_loose(cell);
-            for ((o, kind), n) in out.iter_mut().zip(SoilKind::ALL).zip(lifted) {
-                let take = if share >= 1.0 { u64::from(n) } else { floor_u64(f64::from(n) * share).unwrap_or(0) };
-                *o = take;
-                self.deposit_wide(cell, kind, u64::from(n) - take.min(u64::from(n)));
-            }
+            out =
+                lifted.map(|n| if share >= 1.0 { u64::from(n) } else { floor_u64(f64::from(n) * share).unwrap_or(0) });
+            let mut rest = lifted.map(u64::from);
+            rest.iter_mut().zip(out).for_each(|(n, take)| *n = n.saturating_sub(take));
+            self.deposit_all(cell, rest);
         }
         let load = self.rolled(cell, pressure, [breadth; 2]);
         let solid = if floor < solid { solid - self.squeeze(cell, solid - floor, &load) } else { solid };

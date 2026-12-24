@@ -38,9 +38,7 @@ impl World {
             }
             here = (next, top);
         }
-        for (kind, n) in SoilKind::ALL.into_iter().zip(ticks) {
-            self.deposit_wide(here.0, kind, n);
-        }
+        self.deposit_all(here.0, ticks);
     }
 
     /// The surface at `cell`, solid and loose, in 40 µm units.

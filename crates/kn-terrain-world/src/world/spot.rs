@@ -7,7 +7,6 @@ use crate::coord::{CellPos, PATCH_CELLS, PatchKey, UNIT};
 use crate::fill::Layer;
 use crate::patch::FinePatch;
 use crate::press::decode;
-use crate::relax::loose_units;
 use crate::strata::Strata;
 use crate::world::World;
 
@@ -63,7 +62,7 @@ impl<'a> Spot<'a> {
     #[must_use]
     pub fn surface(&self) -> f64 {
         let solid = i32::try_from(self.solid_units()).map_or(0.0, f64::from);
-        (solid + loose_units(self.world.loose_ticks(self.cell))) * UNIT.value()
+        (solid + self.world.loose_high(self.cell)) * UNIT.value()
     }
 
     /// [`World::strata`].

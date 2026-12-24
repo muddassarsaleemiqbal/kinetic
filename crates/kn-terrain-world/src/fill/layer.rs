@@ -196,9 +196,7 @@ impl World {
         }
         let Ok(top) = i32::try_from(self.solid_units(cell) + risen) else { return };
         let _ = self.lift_loose(cell);
-        for (kind, n) in SoilKind::ALL.into_iter().zip(kept) {
-            self.deposit_wide(cell, kind, u64::from(n));
-        }
+        self.deposit_all(cell, kept.map(u64::from));
         self.set_fill(cell, layers);
         if let Some(p) = self.patches.get_mut(PatchKey::of(cell)) {
             p.set_bank(cell, top);

@@ -5,6 +5,8 @@
 //! reached. There it holds by its wet strength and weighs what a full soil does, but the buoyant soil's weight as far up as the water still stands. So a face stands
 //! while a flood holds it up and caves as it drains away.
 
+use std::sync::LazyLock;
+
 use rayon::prelude::*;
 
 use kn_terrain_soil::{SoilKind, buoyant_density, flooded_crack, saturated_density, wet_strength};
@@ -32,7 +34,7 @@ struct Cave {
     ticks: [u64; 8],
 }
 
-/// What each kind's faces hold, had once a pass.
+/// What each kind's faces hold.
 struct Holds {
     /// The height each kind's face holds over each run, in 40 µm units: `[kind][diagonal][cells − 1]`.
     heights: [[[f64; 8]; 2]; 8],
@@ -55,23 +57,23 @@ pub fn cave_pass(world: &mut World) -> u64 {
     if unstable.is_empty() {
         return 0;
     }
-    let holds = holds();
     let plans: Vec<Vec<Cave>> = {
         let w: &World = world;
-        unstable.par_iter().with_min_len(least(unstable.len(), 40)).map(|&k| plan_patch(w, k, &holds)).collect()
+        unstable.par_iter().with_min_len(least(unstable.len(), 40)).map(|&k| plan_patch(w, k, &HOLDS)).collect()
     };
     let mut caved = 0u64;
     for cave in plans.iter().flatten() {
         world.set_bank(cave.cell, cave.bank);
-        for (k, &n) in SoilKind::ALL.iter().zip(&cave.ticks) {
-            caved = caved.saturating_add(n);
-            world.deposit_wide(cave.cell, *k, n);
-        }
+        caved = cave.ticks.iter().fold(caved, |sum, &n| sum.saturating_add(n));
+        world.deposit_all(cave.cell, cave.ticks);
     }
     caved
 }
 
-/// The height table for every kind and run.
+/// The height table for every kind and run, worked out once.
+static HOLDS: LazyLock<Holds> = LazyLock::new(holds);
+
+/// See [`HOLDS`].
 fn holds() -> Holds {
     let mut heights = [[[0.0; 8]; 2]; 8];
     for (row, kind) in heights.iter_mut().zip(SoilKind::ALL) {
@@ -175,13 +177,14 @@ fn plan_cell(
     around: &Around,
 ) -> Option<Cave> {
     let bank = around.solid(cell)?;
-    if !around.stands_over(cell, exact(bank)?, if dry { holds.gentlest() } else { 0.0 }) {
-        return None;
-    }
     let kind = world.kind_at(cell, bank)?;
     let table = holds.heights.get(kind.index())?;
     let gentle = if dry { *holds.gentle.get(kind.index())? } else { 0.0 };
+    // Most crests of a heap or a hollow lie flatter than their own kind of soil rubs.
     let top = exact(bank)?;
+    if !around.stands_over(cell, top, gentle) {
+        return None;
+    }
     // Read once a face stands under it, and nothing of it where its kind's own table holds.
     let mut state: Option<Option<Weathered>> = None;
     let mut drop = 0.0f64;

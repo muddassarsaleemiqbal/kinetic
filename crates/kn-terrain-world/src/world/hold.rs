@@ -7,9 +7,8 @@ use kn_terrain_soil::{Condition, SoilKind, TOPSOIL, repose};
 use kn_units::{Meters, Pascals, Radians};
 
 use super::World;
-use crate::coord::{BlockKey, CellPos, PatchKey, UNIT};
+use crate::coord::{BLOCK_CELLS, BlockKey, CellPos, PatchKey, UNIT};
 use crate::patch::{Depths, FinePatch};
-use crate::relax::loose_units;
 
 /// How many steps of its moisture byte a cell's soil changes by before its faces are looked at again: 3 % of its pores, under 7 % of a
 /// clay's cohesion.
@@ -120,7 +119,7 @@ impl World {
     /// How deep the loose soil lies on `cell`.
     #[must_use]
     pub fn loose_deep(&self, cell: CellPos) -> Meters {
-        Meters::new(loose_units(self.loose_ticks(cell)) * UNIT.value())
+        Meters::new(self.loose_high(cell) * UNIT.value())
     }
 
     /// The angle that `deep` of loose soil, mostly of `kind`, lies at on `cell`: what the weather has wetted lies as flat as its water has it
@@ -131,9 +130,43 @@ impl World {
         self.wetness(cell).slope(cell, kind, deep).angle()
     }
 
+    /// [`Self::lies`] to be asked for along some way, a block's moisture looked up once and an angle worked out once where the soil lies alike.
+    #[must_use]
+    pub const fn lying(&self) -> Lying<'_> {
+        Lying { world: self, at: None, last: [None; 8] }
+    }
+
     /// What makes loose soil lie as it does in the block of `cell`: its patch, and the ground's own moisture, which is one for all of it.
     pub(crate) fn wetness(&self, cell: CellPos) -> Wetness<'_> {
         Wetness { world: self, patch: self.patches.get(PatchKey::of(cell)), base: self.ground.base_moisture(cell) }
+    }
+}
+
+/// How steep the loose soil lies at one cell after another ([`World::lying`]).
+#[derive(Clone, Copy)]
+pub struct Lying<'a> {
+    world: &'a World,
+    /// The column and the row of blocks the last cell lay in, with its block's moisture.
+    at: Option<([i64; 2], Wetness<'a>)>,
+    /// The slope each kind lay at when last asked for, with its angle's tangent.
+    last: [Option<(Slope, f64)>; 8],
+}
+
+impl Lying<'_> {
+    /// The tangent of [`World::lies`].
+    pub fn tangent(&mut self, cell: CellPos, kind: SoilKind, deep: Meters) -> f64 {
+        let block = [cell.x, cell.z].map(|at| at.div_euclid(BLOCK_CELLS));
+        let wetness = match self.at {
+            Some((was, wetness)) if was == block => wetness,
+            _ => self.at.insert((block, self.world.wetness(cell))).1,
+        };
+        let slope = wetness.slope(cell, kind, deep);
+        let tangent = |slope: Slope| libm::tan(slope.angle().value());
+        match self.last.get_mut(kind.index()) {
+            Some(Some((was, tangent))) if *was == slope => *tangent,
+            Some(last) => last.insert((slope, tangent(slope))).1,
+            None => tangent(slope),
+        }
     }
 }
 

@@ -119,7 +119,7 @@ impl World {
         let mut at = cell;
         for _ in 0..ROLLS {
             // What lies thin on a ledge stays there: only a heap sheds.
-            if loose_units(self.loose_ticks(at)) * UNIT.value() + rise <= CLOD * CELL.value() {
+            if self.loose_high(at) * UNIT.value() + rise <= CLOD * CELL.value() {
                 break;
             }
             // From its middle, so that the heap stands at the angle on the whole.
