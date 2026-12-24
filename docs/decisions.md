@@ -34258,7 +34258,9 @@ mean of its force over the step (`World::average_external_row`, issue #129), so 
   and places Newmark's average acceleration (the trapezoid's rule) reads `x₁ − 2 x₀ + x₋₁ = −(h ω)² (x₁ + 2 x₀ + x₋₁) / 4`: the row's force is `F = −k (x₀ + h (u₁ − u₀) / 4) − c u₁`, `u₀` the rate along the
   row as the step begins. It takes nothing from a swing at any step. The force read half way, `−k (x₀ + h u₁ / 2)`, which its other springs have, takes `ω h / 4` of critical.
 - **A row that rests on a bound goes to the bound nearer what it gave.** One that stood at a bound with nothing on it was always begun at its lower: right for a push, but a spring that only pulls has `−∞`
-  there, and the step came out as not a number. No scene met it before, since such springs were all of the mean kind.
+  there, and the step came out as not a number. No scene met it before, since such springs were all of the mean kind. The same happened to
+  a clutch let go, which may bear nothing and so stands at its bound, and which slips by its oil alone the step after, with no bounds at all: a row with none now begins on neither. The field
+  machines, the haulers and C1's pickups came out as not a number by it, tried on this solver.
 - **C3 asks for it.** Only rows along a line are refused now.
 - **A town's reduced car does not.** Its slides' springs are of the mean kind, so it was refused before and would be taken now. A body on four slides has no loop for the machine solver to gain on, and its slides were fitted on the world's own
   solver: on the other it turned 2.8 % faster than the whole car. `Car::reduce` switches it off and `Car::restore` on.

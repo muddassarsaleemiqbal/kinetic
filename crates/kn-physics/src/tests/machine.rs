@@ -295,3 +295,29 @@ fn a_spring_that_only_pushes_returns_what_it_took_in_the_machine() {
         assert!((v + 1.0).abs() < 0.05, "{hertz} Hz, {gap} m off: back at {v} m/s");
     }
 }
+
+/// A clutch let go is a row that may bear nothing, and slips by its oil alone the step after, a damper with no bounds: the 10 kg ball it
+/// drags at 1 m/s slows by `1 / (1 + h c / m)` a step from there on.
+#[test]
+fn a_row_that_loses_its_bounds_leaves_them() {
+    let (mut world, ball, _) = sprung(1.0, 10.0, 0.0);
+    let side = RowSide::Body { body: ball, force: DVec3::X, point: DVec3::ZERO, moment: DVec3::ZERO };
+    let clutch = world.add_external_row(&[side], ExternalKind::Bounded { cap: 0.0, slope: 0.0, rate: 0.0 }).unwrap();
+    let oil = ExternalKind::Compliant {
+        stiffness: 0.0,
+        damping: 24.0,
+        position: 0.0,
+        least: f64::NEG_INFINITY,
+        most: f64::INFINITY,
+    };
+    world.step();
+    assert!(world.set_external_row(clutch, oil));
+    let mut want = 1.0;
+    for _ in 0..240 {
+        world.step();
+        want /= 1.0 + 24.0 / (240.0 * 10.0);
+        assert!(world.on_machine_solver(), "{:?}", world.machine_refusal());
+    }
+    let v = world.velocity(ball).unwrap().0.x;
+    assert!((v - want).abs() < 1e-9, "{v} m/s against {want}");
+}
