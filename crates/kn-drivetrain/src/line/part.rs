@@ -27,6 +27,9 @@ pub struct Motion<'a> {
     pub(crate) angle: &'a [f64],
     pub(crate) rate: &'a [f64],
     pub(crate) step: f64,
+    /// The fastest shaft's speed, rad/s, worked out once when the motion is made: every part asks for it, and
+    /// each asking used to scan every shaft in the driveline.
+    pub(crate) fastest: f64,
 }
 
 impl Motion<'_> {
@@ -50,8 +53,8 @@ impl Motion<'_> {
 
     /// The fastest shaft's speed, rad/s: the scale of the solver's rounding in the rates it solves together.
     #[must_use]
-    pub fn fastest(&self) -> f64 {
-        self.rate.iter().fold(0.0, |m: f64, r| m.max(r.abs()))
+    pub const fn fastest(&self) -> f64 {
+        self.fastest
     }
 }
 

@@ -81,6 +81,10 @@ Impulse bounds:        λ_clutch ∈ [−τ_cap · h, +τ_cap · h]
   version also had a separate 1-bit memory with its own static factor (`1.08–1.15 × μ_kin`), so the design had two
   "static" frictions that disagreed; the separate factor is deleted. The 1-bit `sticking` state stays only to report
   the state and choose the row's active set.
+- **The scale that tells sticking from creep is one number a step.** Whether a part counts as stuck is judged
+  against the fastest shaft in the whole driveline, so that the solver's own rounding in the rates it solves
+  together is not read as slip. That scale belongs to the driveline and the step, not to the part, so it is
+  worked out once when the step's motion is made and every part reads the same number (decision §1414).
 - **The slipping cap is taken from the end-of-step slip inside the row solve** (the bound settable from the current
   iterate, `consistency.md` §2), not from the slip at the step start.
 - **Judder does not emerge by itself at 240 Hz.** In the prototype (a clutch creeping at 1.5 rad/s of slip up a grade

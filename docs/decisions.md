@@ -33797,3 +33797,29 @@ The weather map's isobars fade out at their sides: the map is coloured once a se
 **Decision.** Where a block is large (`sparse::LARGE`) and no reduction will read it (`Reduced::may`: it needs an equality row and no compliant coupling), `Part::immutable_matrix` adds up each row's entries as they come, column by column, and makes no matrix. `Block::entry` reads either kind. The sums are made in the same order, so every bit is the same.
 
 **Measured** (cloud machine, everything else held still, in turn): C3-train 131, 129, 132 ms a frame to 84, 82, 82.
+## 1414. The fastest shaft is found once a step, not once a part (`machines-drivetrain.md`) (2026-12-24)
+
+Every clutch, gearbox and converter asks `Motion::fastest` for the fastest shaft in the driveline: it is the scale
+against which a part decides whether its two sides are stuck, so that the solver's rounding is not read as creep.
+`fastest` scanned every shaft's rate on each asking, so a driveline of `p` parts and `s` shafts paid `p · s` reads
+twice a step, once before the solve and once after. The engines' scene (`kn-forge run m1`) has many engines, each
+with a clutch and a gearbox, and sampling put a tenth of its self time inside `f64::max`.
+
+The scale is one number for the whole driveline and the whole step, so `Line::prepare` and `Line::settle` now work
+it out once, by the same fold over the same slice, and `Motion` carries it. Every part reads the same number as
+before, so nothing it decides can change.
+
+Measured on the cloud machine at this commit, five runs of each program turn and turn about, the same binary but
+for this change:
+
+| scene | what | before | after | change |
+| --- | --- | --- | --- | --- |
+| M1, engines | whole frame average | 539.957 ms | 430.901 ms | **−20.2 %** |
+| M1, engines | whole frame worst | 615.987 ms | 515.728 ms | −16.3 % |
+| M1, engines | wall clock, 300 frames | 179.422 s | 142.813 s | −20.4 % |
+
+The machines' own share of the frame does not move (39.1 to 40.4 ms, inside the runs' own spread): the asking
+happens inside the step, which the whole-frame figure counts and the family's own figure does not. M3, the
+gensets, is too small to read: its runs are 44 to 60 % apart, so its 0.67 to 0.63 ms says nothing either way.
+
+All twelve scenes of the core gate give the same hash as before, 120 frames each with no time cap.

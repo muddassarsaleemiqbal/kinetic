@@ -155,7 +155,7 @@ impl Driveline {
     /// `rate` (by shaft index). The rows whose kind changed are marked ([`Row::changed`]) until the seam clears them.
     pub fn prepare(&mut self, angle: &[f64], rate: &[f64], step: f64) {
         self.drives.clone_from(&self.applied);
-        let motion = Motion { angle, rate, step };
+        let motion = Motion { angle, rate, step, fastest: fastest(rate) };
         let mut plan = Plan { rows: &mut self.rows, drives: &mut self.drives };
         for part in &mut self.parts {
             part.prepare(&motion, &mut plan);
@@ -187,10 +187,15 @@ impl Driveline {
         for (i, c) in self.couplings.iter_mut().enumerate() {
             c.force = coupling(i);
         }
-        let motion = Motion { angle, rate, step };
+        let motion = Motion { angle, rate, step, fastest: fastest(rate) };
         let solved = Solved { rows: &self.rows, couplings: &self.couplings, drives: &self.drives };
         for part in &mut self.parts {
             part.settle(&motion, &solved);
         }
     }
+}
+
+/// The fastest shaft's speed, rad/s, over every shaft the solver has.
+fn fastest(rate: &[f64]) -> f64 {
+    rate.iter().fold(0.0, |m: f64, r| m.max(r.abs()))
 }
