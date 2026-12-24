@@ -261,6 +261,7 @@ fn a_matrix_changed_in_a_few_rows_and_solved_by_branches_is_the_same_bit_for_bit
     lu.factor().unwrap();
     assert!(lu.branches.as_ref().unwrap().several());
     for round in 0..3 {
+        lu.revise();
         for a in [round * 1000 + 70, round + 3, 5000 + round * 7] {
             lu.rewrite(lu.slot(a, a).unwrap(), 5.0 + f(a % 3));
         }

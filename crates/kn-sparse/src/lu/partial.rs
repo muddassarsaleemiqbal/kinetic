@@ -6,31 +6,31 @@ use crate::Scalar;
 /// What is known of the matrix as stamped against the one last factorised.
 #[derive(Clone, Debug, Default)]
 pub(super) struct Partial {
-    /// Whether the two are the same but in `rows` (positions): only [`Lu::rewrite`] has changed it since.
-    known: bool,
+    /// Whether the two are the same but in `rows` (positions), as [`Lu::revise`] was told.
+    pub(super) known: bool,
     rows: Vec<usize>,
     /// The rows the factorisation being made does again.
     pub(super) again: Vec<bool>,
 }
 
-impl Partial {
-    /// The matrix has been stamped otherwise than by [`Lu::rewrite`]: every row is compared at the next factorisation.
-    #[inline]
-    pub(super) fn stamped(&mut self) {
-        self.known = false;
-    }
-}
-
 impl<S: Scalar> Lu<S> {
-    /// The entry stored at `slot` (from [`Lu::slot`]) set to `v`. The next factorisation of a matrix changed by this
-    /// alone since the last looks at the rows so changed and no others.
+    /// To be called once the matrix is as it was last factorised and will be changed by [`Lu::rewrite`] alone: the next
+    /// factorisation then looks at the rows so changed and no others, where it otherwise compares every row.
+    pub fn revise(&mut self) {
+        self.partial.known = true;
+        self.partial.rows.clear();
+    }
+
+    /// The entry stored at `slot` (from [`Lu::slot`]) set to `v`.
     pub fn rewrite(&mut self, slot: usize, v: S) {
         let Some(x) = self.vals.get_mut(slot) else { return };
         if x.parts().map(f64::to_bits) == v.parts().map(f64::to_bits) {
             return;
         }
         *x = v;
-        self.partial.rows.push(self.row_start.partition_point(|&s| s <= slot).saturating_sub(1));
+        if self.partial.known {
+            self.partial.rows.push(self.row_start.partition_point(|&s| s <= slot).saturating_sub(1));
+        }
     }
 
     /// Marks the rows the factorisation of the present stamp must do again, and sets their factors to the matrix's
@@ -71,7 +71,7 @@ impl<S: Scalar> Lu<S> {
                 }
             }
         }
-        p.known = true;
+        p.known = false;
         p.rows.clear();
         self.partial = p;
         any

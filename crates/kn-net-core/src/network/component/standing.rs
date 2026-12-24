@@ -236,6 +236,7 @@ impl<S: Scalar> Component<S> {
                 *v += S::real(shunt);
             }
         }
+        lu.revise();
         for &slot in &s.slots {
             if let (Some(v), Some(mark)) = (s.fresh.get_mut(slot), s.marks.get_mut(slot)) {
                 lu.rewrite(slot, *v);

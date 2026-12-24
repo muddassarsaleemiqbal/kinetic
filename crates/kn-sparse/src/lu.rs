@@ -119,7 +119,7 @@ impl<S: Scalar> Lu<S> {
 
     /// Sets every value to zero, ready for a new stamp.
     pub fn clear(&mut self) {
-        self.partial.stamped();
+        self.partial.known = false;
         self.vals.iter_mut().for_each(|v| *v = S::ZERO);
     }
 
@@ -145,7 +145,7 @@ impl<S: Scalar> Lu<S> {
     /// Sets the matrix to `values`, as [`Lu::values`] gave them; ignored if their count differs.
     pub fn set_values(&mut self, values: &[S]) {
         if values.len() == self.vals.len() {
-            self.partial.stamped();
+            self.partial.known = false;
             self.vals.copy_from_slice(values);
         }
     }
@@ -167,7 +167,6 @@ impl<S: Scalar> Lu<S> {
 
     /// Adds `v` to the entry stored at `slot` (from [`Lu::slot`]).
     pub fn add_at(&mut self, slot: usize, v: S) {
-        self.partial.stamped();
         if let Some(x) = self.vals.get_mut(slot) {
             *x += v;
         }
@@ -177,7 +176,6 @@ impl<S: Scalar> Lu<S> {
     pub fn add(&mut self, row: usize, col: usize, v: S) -> bool {
         let (Some(&r), Some(&c)) = (self.pos.get(row), self.pos.get(col)) else { return false };
         let (s, e) = self.range(r);
-        self.partial.stamped();
         let Some(cols) = self.cols.get(s..e) else { return false };
         match cols.binary_search(&c) {
             Ok(i) => {
