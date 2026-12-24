@@ -78,6 +78,7 @@ pub mod tool;
 pub mod uneven;
 pub mod walk;
 pub mod water;
+pub mod wield;
 pub mod wind;
 
 pub use hold::Posture;

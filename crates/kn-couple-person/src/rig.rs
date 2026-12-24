@@ -294,6 +294,12 @@ impl Person {
         Ok(person)
     }
 
+    /// How far their trunk is bent forward from standing, rad: what [`crate::stoop`] has set it to.
+    #[must_use]
+    pub const fn bent(&self) -> f64 {
+        self.bend.0
+    }
+
     /// The layout it was made from.
     #[must_use]
     pub fn layout(&self) -> &Layout {

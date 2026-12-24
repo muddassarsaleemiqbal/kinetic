@@ -6,7 +6,8 @@ use kn_terrain_soil::Ledger;
 use super::super::{Site, TerrainKind};
 use super::tester::Dials;
 use super::{
-    banks, blades, dammed, gate, hillside, lifts, loading, paved, plates, rain, shovel, slopes, stony, tester, tipped,
+    banks, blades, dammed, gate, hillside, lifts, loading, navvy, paved, plates, rain, shovel, slopes, stony, tester,
+    tipped,
 };
 use crate::machines::{digger, loader};
 use crate::traction::dozer;
@@ -106,6 +107,8 @@ pub enum Bench {
     Quarry,
     /// Bench 18: a concrete yard that a digger's breaker takes apart, and its plates carried off by a grapple.
     Paved,
+    /// Bench 19: somebody on a plank digging a hole in loam with a long-handled shovel.
+    Navvy,
 }
 
 /// The cabs of a bench's machines whose levers a person can take.
@@ -142,6 +145,7 @@ impl Bench {
             16 => Some(Self::Gate),
             17 => Some(Self::Quarry),
             18 => Some(Self::Paved),
+            19 => Some(Self::Navvy),
             _ => None,
         }
     }
@@ -165,6 +169,7 @@ impl Bench {
             Self::Dammed => "<-  A hillside that dams a stream".to_owned(),
             Self::Loading => ";  A wheel loader and its stockpile".to_owned(),
             Self::Paved => "88  A concrete yard broken up".to_owned(),
+            Self::Navvy => "99  Somebody digging with a shovel".to_owned(),
             Self::Quarry => ";;  A wheel loader fills a hauler".to_owned(),
             Self::Banks => "\\  A bare clay bank and one with a berm".to_owned(),
             Self::Gate => "'  Mud from a field's gate on a road".to_owned(),
@@ -189,6 +194,7 @@ impl Bench {
             | Self::Loading
             | Self::Quarry
             | Self::Paved
+            | Self::Navvy
             | Self::Gate => false,
         }
     }
@@ -266,6 +272,7 @@ impl Bench {
             Self::Loading => loading::bench().0,
             Self::Quarry => loading::quarry(Ledger::new()).unwrap_or_else(loading::bench).0,
             Self::Paved => paved::bench().map_or_else(|| stony::bench().0, |b| b.0),
+            Self::Navvy => navvy::bench(),
         }
     }
 }

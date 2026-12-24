@@ -12,6 +12,7 @@ mod hoist;
 mod hoppers;
 mod lifts;
 pub(crate) mod loading;
+mod navvy;
 mod paved;
 mod pick;
 mod plates;

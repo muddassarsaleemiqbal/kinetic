@@ -17,6 +17,9 @@ use crate::hold::Posture;
 use crate::rig::Person;
 
 /// How much of an arm is left over once the trunk is bent, m, and the most the trunk bends, rad (estimates).
+/// How far a hand leads the tool it is driving, m: the arm reaches for where the tool is going, not where it is, and
+/// the grip carries it along (an estimate, §1116).
+const LEADS: f64 = 0.12;
 const SPARE: f64 = 0.04;
 const MOST: f64 = 0.7;
 /// How far the back bends before the hips do, how far they do at most, rad, and how fast, rad/s (estimates).
@@ -41,12 +44,15 @@ pub struct AtWork {
     pub free: [bool; 2],
     /// What bears on it and where, N, world, where something does.
     pub loads: [Option<(DVec3, DVec3)>; 2],
+    /// Where each is on its way to, where that is further on: the trunk bends for that, so a hand that is about to
+    /// reach down the shaft is leaned for before it moves (`docs/decisions.md` §1116).
+    pub toward: [Option<DVec3>; 2],
 }
 
 impl Person {
     /// Sets the arms in `posture` to do what `hands` are to, and the trunk bent as they need. Whether each is within reach and nothing stands between.
     pub fn work(&mut self, world: &World, hands: &AtWork, posture: &mut Posture) -> [bool; 2] {
-        let AtWork { grips, free, loads } = hands;
+        let AtWork { grips, toward, free, loads } = hands;
         for (slot, load) in posture.hands.iter_mut().zip(loads) {
             *slot = load.or(*slot);
         }
@@ -67,15 +73,26 @@ impl Person {
         };
         // The second hand's bend may take the first out of its reach: twice round.
         let mut lean = DQuat::IDENTITY;
-        for (side, grip) in sides.into_iter().zip(grips).chain(sides.into_iter().zip(grips)) {
+        let led = [0, 1].map(|k: usize| {
+            let to = toward.get(k).copied().flatten();
+            grips.get(k).copied().flatten().map(|g| match to {
+                Some(to) => Grip { point: g.point + (to - g.point).clamp_length_max(LEADS), ..g },
+                None => g,
+            })
+        });
+        let bound = [0, 1].map(|k: usize| {
+            let to = toward.get(k).copied().flatten();
+            grips.get(k).copied().flatten().map(|g| Grip { point: to.unwrap_or(g.point), ..g })
+        });
+        for (side, grip) in sides.into_iter().zip(bound).chain(sides.into_iter().zip(bound)) {
             let (Some(grip), Some(now)) = (grip, self.torso(world, side)) else { continue };
             let from = bent(lean, &now);
             let point = grip.point + (grip.point - from.shoulder).normalize_or_zero() * SPARE;
-            if let Ok(r) = reach(&arm, side, &from, &Grip { point, ..*grip }, Radians::new(MOST)) {
+            if let Ok(r) = reach(&arm, side, &from, &Grip { point, ..grip }, Radians::new(MOST)) {
                 lean = r.lean * lean;
             }
         }
-        for (k, (side, grip)) in sides.into_iter().zip(grips).enumerate() {
+        for (k, (side, grip)) in sides.into_iter().zip(&led).enumerate() {
             let (Some(grip), Some(now)) = (grip, self.torso(world, side)) else { continue };
             let aimed = if free.get(k).is_some_and(|f| *f) { self.trimmed(world, side, grip) } else { *grip };
             let none = Radians::new(0.0);

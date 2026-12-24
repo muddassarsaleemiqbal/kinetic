@@ -261,12 +261,13 @@ impl Shovel {
         bearing(&half, soil, gravity, depth) * 0.5 * buried * self.width().value()
     }
 
-    /// Phase 3: the cuts its edge made over the step; and, once it is out of the ground, what falls off it for being more
-    /// than it holds.
+    /// Phase 3: the cuts its edge made over the step; and what falls off it for being more than it holds. A blade in
+    /// the ground holds no more than a blade out of it: soil beyond its heap is pushed aside by the back of the blade
+    /// as it goes, and goes back to the ground it came from (`docs/decisions.md` §1117).
     pub fn commits(&mut self, world: &mut World, ground: &Ground) -> Vec<Commit> {
         let mut out = self.scoop.commits(world, ground);
         let (holds, has) = (self.heaped().value(), self.scoop.load.volume());
-        if self.hold == Hold::default() && has > holds {
+        if has > holds {
             let over = share(self.scoop.load.soil().total(), 1.0 - holds / has);
             out.extend(self.scoop.pour(world, over));
         }
