@@ -32190,7 +32190,8 @@ bolt's head with one plate and its nut with the other. The winches have a gantry
 The person lab's panel wrote a degree sign that the font does not have; it goes through `kn_shell::text::ascii` now as every other panel does.
 
 **Found by the films.** A planing boat's spray lost each streak as its middle went under, so that the row's end stood in the water, over it and in it again from one picture to the next: a
-streak goes once its higher end is under (`runabout.rs`). A rail whose last gap at a frog ends where its line does was laid with no length, a mesh with no points (CK-3).
+streak goes once its higher end is under (`runabout.rs`). A rail whose last gap at a frog ends where its line does was laid with no length, a mesh with no points (CK-3). The columns a
+river's bed is drawn in round a bridge's pier had their sides in the pier's end faces, seen where the river had dug them bare; they stand 4 cm further along (CK-5).
 
 ---
 

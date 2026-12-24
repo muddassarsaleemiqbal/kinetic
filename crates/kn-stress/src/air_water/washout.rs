@@ -378,7 +378,8 @@ impl Washout {
         let columns = steps(COLUMNS)
             .into_iter()
             .flat_map(|x| steps(REACH).into_iter().map(move |z| (x, z)))
-            .map(|(x, z)| (size, Pose::at(DVec3::new(x, bed(x, z) - 0.5 * size.y, z))));
+            // A little along, so that no column's side lies in one plane with a pier's end.
+            .map(|(x, z)| (size, Pose::at(DVec3::new(x, bed(x, z) - 0.5 * size.y, z + 0.04))));
         columns.chain(self.bridges.iter().filter_map(Bridge::stones)).collect()
     }
 

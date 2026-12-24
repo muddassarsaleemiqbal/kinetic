@@ -165,7 +165,7 @@ fn tipped(tip: &Tipping) -> (&'static str, Vec<String>) {
         ),
         format!("{state}\n"),
     ];
-    ("tip: two 6 m IPE 200 beams, the near one held every metre", lines)
+    ("tip: two 6 m IPE 200 beams, the far one held every metre", lines)
 }
 
 /// The aluminium tubes: their load and how each takes it.
