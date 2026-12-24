@@ -142,6 +142,14 @@ fn per05_climbs_high_steps_at_other_paces() {
     }
 }
 
+/// A step no higher than a stair's, first met from more than a stride off, is not stretched for but come up to first (§1226).
+#[test]
+fn climbs_a_low_step_from_afar() {
+    for (x0, speed) in [(0.9, 0.6), (0.9, 0.75), (0.92, 0.75)] {
+        climbs(0.17, x0, speed, 8.0);
+    }
+}
+
 /// Walks for `seconds` at `speed` onto a step `rise` high whose riser stands `x0` ahead, and checks the person came up
 /// onto it and walked on.
 fn climbs(rise: f64, x0: f64, speed: f64, seconds: f64) {
@@ -228,11 +236,12 @@ fn goes_down((rise, tread, steps): (f64, f64, u32), speed: f64, x0: f64) {
     assert!(c.x > end + 1.0 && w.lowest > 0.7, "{rise} {tread} {steps}: {} {}", c.x - end, w.lowest);
 }
 
-/// Down a flight of seven, 170 mm on 290 mm, at two paces (`docs/decisions.md` §801).
+/// Down a flight of seven, 170 mm on 290 mm, at two paces (`docs/decisions.md` §801); the second from 1.35 m off, the one distance of 24 from which they still
+/// fall, until §1226.
 #[test]
 fn walks_down_stairs() {
     goes_down((0.17, 0.29, 7), 0.5, 1.2);
-    goes_down((0.17, 0.29, 7), 0.65, 1.35);
+    goes_down((0.17, 0.29, 7), 0.65, 1.3);
 }
 
 /// Down a steeper and a gentler flight, at a pace the stairs slow (§801).

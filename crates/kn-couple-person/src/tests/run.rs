@@ -180,16 +180,15 @@ fn runs_on_after_a_shove() {
     }
 }
 
-/// Toward a stair (17 cm risers, 28 cm treads) at 3 m/s, they slow, stop short of it, go on up it walking, and run on from its top.
-#[test]
-fn walks_up_a_stair_it_comes_to() {
+/// Toward a stair (17 cm risers, 28 cm treads) that begins at `from` at `speed`, they slow, stop short of it, go on up it walking, and run on from its top.
+fn runs_up_to_a_stair(from: f64, speed: f64) {
     let (mut world, mut person, level) = on_a_track(0.0);
-    let (from, base) = (20.0, level(0.0, 0.0));
+    let base = level(0.0, 0.0);
     let steps = 6;
     for k in 0..steps {
         let top = 0.17 * f64::from(k + 1);
         let x0 = from + 0.28 * f64::from(k);
-        let size = DVec3::new(40.0 - x0, top, 4.0);
+        let size = DVec3::new(60.0 - x0, top, 4.0);
         let at = Pose::at(DVec3::new(x0 + 0.5 * size.x, base + 0.5 * top, 0.0));
         world
             .add_body(&BodyDesc::fixed(Shape::cuboid(size), Material { friction: 0.7, ..Material::CONCRETE }, at))
@@ -197,12 +196,24 @@ fn walks_up_a_stair_it_comes_to() {
     }
     let ground =
         |x: f64, _: f64| base + (0..steps).filter(|k| x >= from + 0.28 * f64::from(*k)).map(|_| 0.17).sum::<f64>();
-    let r = run(&mut world, &mut person, (DVec3::X, 3.0), 21, &ground);
+    let r = run(&mut world, &mut person, (DVec3::X, speed), 21, &ground);
     eprintln!("{r:.2?}");
     assert!(
-        r.at.x > 24.0 && person.is_running() && r.lowest > 0.7 && r.at.y - base > 0.17 * f64::from(steps) + 0.7,
-        "{r:?}"
+        r.at.x > from + 4.0 && person.is_running() && r.lowest > 0.7 && r.at.y - base > 0.17 * f64::from(steps) + 0.7,
+        "{from} {speed}: {r:?}"
     );
+}
+
+#[test]
+fn walks_up_a_stair_it_comes_to() {
+    runs_up_to_a_stair(20.0, 3.0);
+}
+
+/// From elsewhere and at other speeds: too near its first step as they stopped, they fell (§1226).
+#[test]
+fn walks_up_a_stair_from_elsewhere() {
+    runs_up_to_a_stair(20.1, 3.2);
+    runs_up_to_a_stair(20.0, 2.8);
 }
 
 /// A jump asked for on the run comes with the next footfall: they fly further to the other foot than a stride, and run on.

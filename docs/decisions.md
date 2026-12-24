@@ -31797,6 +31797,59 @@ cable's over an edge has a way of its own.
 **Checked.** Two 63 kg cubes that whirl at 10 rad/s, 1 m apart, on a spring of 8 Hz keep their distance and their energy to 1e-4 over ten seconds, at one substep a step and at four, the spring set once. Of 40,000 new open linkages (seeds from 4000200001, their
 lines let turn by up to a radian a step) 8 gain with it and 23 without. The plough's top link follows its line.
 
+## 1226. Up to a stair, at a run or from a stand (`kn-couple-person` `run.rs`, `walk.rs`, `walk/high.rs`; person-body-balance.md §2.4; follows §1225, §1265) (2026-12-24)
+
+**Context.** Someone who ran at 2.8 to 3.2 m/s up to a stair fell before its third step in 12 of 24 runs, its first step at 20.00 to 20.35 m; from a stand 0.9 m before a single 170 mm step 4 of 72 fell. The tests' own starts all held.
+
+**What it was.** Four things, found by following runs step by step.
+
+1. They came out of the run 0.7 m before the stair, and the walking step that ends a run caught on its edge.
+2. They stopped, and set off again the moment the rear foot was down, with the right foot, their weight 5 cm off the middle over that same foot. It threw them sideways at 0.4 m/s.
+3. Their last foot on the ground stood 0.26 m from the first riser. The next one had no room to swing up, stayed behind the body, and they went down over it.
+4. From 0.64 m they stretched for the step in one, 0.72 m.
+
+**Decision.**
+
+- A run begins to stop for a step or an edge 1 m sooner.
+- On the level a walk sets off with the foot that carries less: the left one where the capture point is 2 cm or more off the middle toward the right.
+- A step no higher than a stair's riser gets an approach as a high step has (§468): the footfall before it is held back to 0.42 m from its nose, and one farther off than 0.52 m is come up to by a short step first.
+
+- In snow at 1.3 m/s asked, walks settled at 1.18 m/s or at 0.91 by where they set off, on main 0.91 from 5 of 8 speeds round 1.3: held back by it they were given the steps of a faster walk still (§503), which landed too far ahead and braked them.
+  On soft ground the cadence now goes no more than 0.2 m/s ahead of the walk's own speed: 1.06 to 1.07 from each of three. With 0.15 it is 1.04, with 0.25 and 0.3 about 0.8.
+
+**Options.** The metre alone: 17 of 24 on main's walk and 6 of 24 on §1225's. With the lighter foot: 3 of 24. An approach of 0.30 m: 3; of 0.36 m: none, as with 0.42. The swinging foot brought across sooner (by 0.6 to 0.8 of the swing), or leaning against its miss as on a slope (§1222): 9 to 15, and 7 of 24.
+
+**Checked.** With all four, on the Linux cloud machine: none of 24 runs up to the stair falls, for 12; up a 170 mm step none of 72, for 4; down seven steps 2 of 72, for 5.
+Tests: `walks_up_a_stair_from_elsewhere`, `climbs_a_low_step_from_afar`.
+
+**Left.** Those two, both from 1.35 m before the first edge: they land too near the middle on the fifth tread and are over the side of that foot on the sixth. `walks_down_stairs` set off from there at 0.65 m/s, and
+holds from 1.30 m. Up a 380 mm step none of 72 falls, for 4.
+
+## 1225. A walk's foot is placed by the momentum about the foot stood on (`kn-couple-person` `walk.rs`, `step/gait.rs`, `walk/spot.rs`; person-body-balance.md §2.4; follows §1222) (2026-12-24)
+
+**Context.** Walks that turn twice on a slope of up to 12 % each way ended on the ground 9 times in 128, and on the level about one corner in 150 did (§1266's count of corners after a crouch).
+
+**What it was.** As the swinging leg sets off quickly to the side, the capture point jumps out: 0.15 m/s on the centre of mass's speed for 0.05 s, gone again once the foot is down. The placement took it for the way the body falls and carried it on
+by `e^{ωt}`, so that the foot landed some 0.1 m too far out; the body was thrown back across, and the next foot, which should catch it, was held at the widest a step may be.
+
+**The decision.** Across the heading the walk's centre of pressure and its foot's placement go by the capture point of the momentum about the stance foot, `v + L × ŷ / (m h)` for the centre's speed `v`, `L` the body's angular momentum about its centre.
+What the parts do to one another leaves that momentum alone; only a push on the foot off the line to the centre changes it, and gravity, as a pendulum's (Gong and Grizzle, *J. Dyn. Syst. Meas. Control* 144 (12), 2022).
+
+A person placed on a spot who is in the middle of a step that catches them is balanced the way they face; they were balanced the way they had been asked to turn, a quarter turn off their feet at a cab's seat.
+
+**Options.** Half of it: as good on slopes (5 of 128). The other way round: 12 of 64. In the double support too: no change (3 of 64, as without it). Along the heading too: 4 of 64. A low-pass over the capture point (§1222): no fewer fell.
+
+**Checked.** `the_spin_and_the_speed_make_the_momentum_about_the_ground`. Walks counted on the Linux cloud machine, each at a speed, a start and slopes of its own, without this and with it: two turns on slopes of up to 12 %, 15 and 8 of 192 ended on the
+ground; two turns on the level, 1 of 64 and 0 of 192; along the side of a slope, 1 of 128 with it; stops on a slope, 15 and 17 of 128; down a flight of
+seven, 5 and 2 of 72; in snow, none of 72 either way. Not on treads, high steps and the way up to those, whose widths, holds and lunge
+are fitted to the centre's speed alone: up a 380 mm step at 0.4 m/s 3 of 48 stopped with one foot up there and fell with it, none without.
+
+**Left.** Those stops. In four of them that were followed step by step the capture point lay 1 cm inside the last foot's outer side; the body leaned slowly the other way for the 0.6 s until the rear foot was light, and that foot came down where the
+body was rather than where it was going. Three cures saved some and lost others: the rear foot lifted from the first (7 of 64, with the arms' help 17); the last foot's margin at 2 cm in place of 3 (3 for 7 of 64, 10 for 10 of another 64); the rear foot
+aimed at the capture point of the moment it lands (10 of 64), with 3 cm more (9). One ordinary step more where the capture point is inside
+the last foot's inner edge: 15 for 22 of 192 with one such step at the most, and 0.2 m further to a stand; from 2 cm outside that edge on, and as many steps as it took, 3 for 17 of 128 fell, but 54 of 64 were still walking after five seconds.
+It takes a standing law that shares the push between two feet that are far apart.
+
 ## 1222. On a slope the swinging foot is held to its place across the heading (`kn-couple-person` `walk/swing.rs`; person-body-balance.md §2.4) (2026-12-24)
 
 Walks that turned twice on a slope of up to 12 % each way ended on the ground 17 and 20 times in two draws of 64; none did on the level, and along the side of a slope a walk was only just steady (§1221).

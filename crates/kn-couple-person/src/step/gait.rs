@@ -139,6 +139,30 @@ impl Person {
         (flat(c + (v - self.support.velocity) / w - self.support.feed / (w * w)), w)
     }
 
+    /// How much faster over the ground at height `ground` the whole body goes, m/s, as told by its angular momentum about
+    /// the foot it stands on, than its centre of mass does: `L × ŷ / (m h)`, `L` its angular momentum about that centre.
+    ///
+    /// Only what pushes on the foot off the line to the centre changes the momentum about the foot, so that it falls as
+    /// a pendulum's does; the centre's own speed also takes what the parts do to one another, and gives it back once
+    /// they are still again (Gong and Grizzle, "Zero dynamics, pendulum models, and angular momentum in feedback
+    /// control of bipedal locomotion", *Journal of Dynamic Systems, Measurement, and Control* 144 (12), 2022).
+    pub(crate) fn spun(&self, world: &World, ground: f64) -> DVec3 {
+        let (c, v) = self.centre_of_mass(world);
+        let (mut turning, mut mass) = (DVec3::ZERO, 0.0);
+        for &body in &self.bodies {
+            let (Some(pose), Some((lin, ang)), Some(m)) = (world.pose(body), world.velocity(body), world.mass(body))
+            else {
+                continue;
+            };
+            let inertia = DVec3::from_array(m.inertia.map(|i| i.value()));
+            turning += (pose.position - c).cross((lin - v) * m.mass.value())
+                + pose.rotation * (inertia * (pose.rotation.inverse() * ang));
+            mass += m.mass.value();
+        }
+        let arm = mass * (c.y - ground);
+        if arm > 0.0 { flat(turning.cross(DVec3::Y) / arm) } else { DVec3::ZERO }
+    }
+
     /// The flexion of `joint` from its rest about its first drive axis, rad: the angle `a` for which the child stands
     /// at `R_p · Q(axis, a) · rest`, read as the rotation vector's part along that axis.
     pub(crate) fn flexion(&self, world: &World, joint: Joint) -> Option<f64> {

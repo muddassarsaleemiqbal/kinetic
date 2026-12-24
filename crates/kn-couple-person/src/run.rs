@@ -101,6 +101,9 @@ const WALKS: MetersPerSecond = MetersPerSecond::new(1.3);
 const STEPS: u32 = 1;
 /// The push across the heading that a turn takes, m/s² (estimate: a quarter of the weight), and the fastest turn, rad/s.
 const TURNS: (f64, f64) = (2.5, 1.5);
+/// How much sooner than they need to stop they begin to for a step or an edge, m: a run ends in a walking step or two, and stopped any nearer these caught
+/// on it (tried with nothing, 0.5, 1 and 1.5 m, §1226).
+const ROOM: f64 = 1.0;
 /// How far ahead they look, m, besides what they take to stop in, how close together, m, and the steepest slope between two looks that is still a slope (a third
 /// of a stair's riser over a boot's length; estimates).
 const SEES: f64 = 3.0;
@@ -121,7 +124,7 @@ fn lies(body: &Body, ground: &impl Ground) -> (f64, bool) {
         ground.height(p.x, p.z)
     };
     let along = body.v.dot(body.heading);
-    let stops = SEES + 0.5 * along * along / GAINS;
+    let stops = SEES + ROOM + 0.5 * along * along / GAINS;
     let edge = (0..PROBES)
         .map(|k| f64::from(k) * PROBE - BEHIND)
         .take_while(|d| *d < stops)

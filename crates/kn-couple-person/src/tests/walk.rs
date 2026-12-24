@@ -395,3 +395,40 @@ fn turns_on_a_slope() {
     let fell = gone.iter().filter(|(_, _, v)| v.is_none()).count();
     assert!(fell < 6, "{fell} fell: {gone:?}");
 }
+
+/// As someone walks, the centre of mass's speed and what the body's angular momentum adds to it (`Person::spun`) make its
+/// whole momentum about the point under that centre, summed here part by part; and the legs' swing makes that part of
+/// it matter: over 5 cm/s.
+#[test]
+fn the_spin_and_the_speed_make_the_momentum_about_the_ground() {
+    let (mut world, mut person) = standing_on(DVec3::Y);
+    stand(&mut world, &mut person, 240);
+    let level = |_: f64, _: f64| 0.0;
+    let mut most = 0.0_f64;
+    for k in 0..720 {
+        let posture = person.walking_posture(&world, DVec3::X, MetersPerSecond::new(1.0), &level);
+        person.hold(&mut world, &posture);
+        world.step();
+        if k % 24 != 0 {
+            continue;
+        }
+        let (c, v) = person.centre_of_mass(&world);
+        let under = DVec3::new(c.x, 0.0, c.z);
+        let (mut about, mut mass) = (DVec3::ZERO, 0.0);
+        for &body in &person.bodies {
+            let (pose, m) = (world.pose(body).unwrap(), world.mass(body).unwrap());
+            let (lin, ang) = world.velocity(body).unwrap();
+            let own = m.inertia.map(|i| i.value());
+            let turned = pose.rotation.inverse() * ang;
+            about += (pose.position - under).cross(lin * m.mass.value())
+                + pose.rotation * DVec3::new(own[0] * turned.x, own[1] * turned.y, own[2] * turned.z);
+            mass += m.mass.value();
+        }
+        let whole = about.cross(DVec3::Y) / (mass * c.y);
+        let spun = person.spun(&world, 0.0);
+        let off = DVec3::new(v.x + spun.x - whole.x, 0.0, v.z + spun.z - whole.z).length();
+        assert!(off < 1e-9, "{k}: {off} m/s");
+        most = most.max(spun.length());
+    }
+    assert!(most > 0.05, "{most} m/s");
+}

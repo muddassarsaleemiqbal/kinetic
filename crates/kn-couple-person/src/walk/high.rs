@@ -8,6 +8,7 @@
 use kn_math::{DVec3, det};
 use kn_person_motion::gait::SwingPath;
 use kn_person_motion::gait::plan::{self, Envelope, Ground, Step};
+use kn_person_motion::gait::swing::HIGH_FACE;
 use kn_units::{Meters, MetersPerSecond};
 
 use super::{DOUBLE, Walk};
@@ -19,6 +20,9 @@ use crate::step::flat;
 /// `docs/decisions.md` §468): with the body held over that foot, the swing foot's ankle stands about 0.2 m ahead of
 /// the hip as its toe passes the nose, so its shank is no further from upright than the ankle's dorsiflexion.
 const APPROACH: f64 = 0.52;
+/// The same behind a step no higher than a stair's riser, m (tried with 0.30, 0.36 and 0.42, §1226): nearer, the foot had no room to swing up, and stood still
+/// behind the body until it fell.
+const STAIR_APPROACH: f64 = 0.42;
 /// How far toward the stance toe, over the sole's reach ahead of the ankle, the capture point is held while a high
 /// step's foot swings up (estimate, §468).
 pub(super) const HOLD: f64 = 1.2;
@@ -83,11 +87,23 @@ impl Person {
         }
     }
 
+    /// Whether a face higher than a stair's riser, one the walk takes, is as near as where they slow for it ([`Self::before_a_step`]).
+    pub(super) fn lunges_ahead(&self, world: &kn_physics::World, heading: DVec3, ground: &impl Ground) -> bool {
+        let (c, _) = self.centre_of_mass(world);
+        let height = |n: i32| {
+            let p = c + heading * (f64::from(n) * FACE_SPACING);
+            ground.height(p.x, p.z)
+        };
+        let steps_up = |rise: f64| rise > HIGH_FACE && rise <= Envelope::PERSON.walk.value();
+        (1 - BEHIND_PROBES..=FACE_PROBES).any(|n| steps_up(height(n) - height(n - 1)))
+    }
+
     /// `step` (from the stance foot's ground point `from`, its ankle `st`, the new foot `aside` of it, along
     /// `heading`), held back to [`APPROACH`] short of a high step's nose when the step after it is one (§468): the
     /// body is held over this foot while the next swings up, and the next foot's shank clears the nose only with the
     /// hip that far behind it. A high step from farther off than that is put off for a short step up to it, so the body
-    /// has no more than a lunge's reach to be carried over the foot that lands (§539).
+    /// has no more than a lunge's reach to be carried over the foot that lands (§539). Before a stair's first step or a kerb the same, from
+    /// [`STAIR_APPROACH`] (§1226).
     pub(super) fn approach(
         &self,
         step: Step,
@@ -102,8 +118,10 @@ impl Person {
         if f.rise.value().abs() > LEVEL {
             // A high step from too far off: a short step up to it first.
             let path = SwingPath::over(st, f.at + lift, heading, &sole, ground);
-            let Some(nose) = high_step(&path) else { return step };
-            let short = (nose - flat(from)).dot(heading) - APPROACH;
+            let Some((nose, approach)) = step_up(&path, f.rise.value()) else { return step };
+            let off = (nose - flat(from)).dot(heading);
+            // A stair's first step is within a stride from as far as [`APPROACH`].
+            let short = if approach < APPROACH && off <= APPROACH { 0.0 } else { off - approach };
             if short < NEAR_ENOUGH {
                 return step;
             }
@@ -115,9 +133,9 @@ impl Person {
             return step;
         };
         let path = SwingPath::over(st, g.at + lift, heading, &sole, ground);
-        let Some(nose) = high_step(&path) else { return step };
+        let Some((nose, approach)) = step_up(&path, g.rise.value()) else { return step };
         let along = (f.at - from).dot(heading);
-        let held = det::max((nose - flat(from)).dot(heading) - APPROACH, LEAST_APPROACH);
+        let held = det::max((nose - flat(from)).dot(heading) - approach, LEAST_APPROACH);
         if held >= along {
             return step;
         }
@@ -149,6 +167,12 @@ impl Person {
         let across = DVec3::Y.cross(heading);
         base + heading * ahead + across * ((target - base).dot(across) * INSIDE)
     }
+}
+
+/// The nose of a step up by `rise`, and how far behind it at the most the footfall before it is placed; none for a rise that is no step's face.
+fn step_up(path: &SwingPath, rise: f64) -> Option<(DVec3, f64)> {
+    let low = || path.nose.filter(|_| rise > LEAST_FACE).map(|(at, ..)| (at, STAIR_APPROACH));
+    high_step(path).map(|at| (at, APPROACH)).or_else(low)
 }
 
 /// A high step's nose: a swing up a face higher than a stair's riser ([`SwingPath::high`]).

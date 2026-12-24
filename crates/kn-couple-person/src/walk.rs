@@ -108,6 +108,8 @@ const LEAST_RUN: f64 = 0.1;
 const PACE_FROM: u32 = 2;
 /// The time over which the walk's own speed is low-passed, s: about two steps (estimate, §503).
 const PACE_TIME: f64 = 1.0;
+/// The most the cadence goes ahead of the walk's own speed on soft ground, m/s (tried with 0.15, 0.2, 0.25 and 0.3 in snow, §1226).
+const PACE_AHEAD: f64 = 0.2;
 /// How much faster the cadence is set than asked, over the shortfall of the walk's own speed (estimate, §503).
 const PACE_GAIN: f64 = 3.0;
 /// The fastest the cadence is set, over the speed asked (estimate, §503).
@@ -126,6 +128,8 @@ const LEVEL: f64 = 0.05;
 /// as uphill (estimates, §1221).
 const BESIDE: f64 = 0.3;
 const TILTED: f64 = 0.005;
+/// How far off the middle between the feet the weight is for one of them to be the lighter, m (tried with 0.02 and 0.03, §1226).
+const OFF_MIDDLE: f64 = 0.02;
 /// How far ahead the slope is read for it, m (estimate, §960).
 const AHEAD: f64 = 0.6;
 /// The height of the centre of mass under which a walker has fallen, over its standing height (estimate, §960).
@@ -167,6 +171,8 @@ pub(crate) struct Walk {
     pub(crate) drag: f64,
     /// Whether it took over from a run that slows to a stop ([`crate::run`]).
     pub(crate) after_run: bool,
+    /// Whether a high step is near ahead ([`high`]).
+    lunges: bool,
 }
 
 impl Walk {
@@ -192,6 +198,7 @@ impl Walk {
             pace: None,
             drag: 0.0,
             after_run: false,
+            lunges: false,
         }
     }
 }
@@ -277,7 +284,7 @@ impl Person {
         let Some(mut walk) = self.walk else {
             return self.standing_posture_on(world, heading, ground);
         };
-        walk.going = going;
+        (walk.going, walk.lunges) = (going, self.lunges_ahead(world, heading, ground));
         if going {
             let paced = self.paced(world, &mut walk, (heading, speed), ground);
             let cadence = wade::cadence(paced, self.layout.build.stature(), wading);
@@ -299,8 +306,8 @@ impl Person {
         self.walk = Some(walk);
         match self.gait {
             Gait::Standing if going && walk.footfalls == 0 && walk.next.is_none() => {
-                // Launch: the uphill foot first, half a step.
-                let first = self.uphill_foot(world, heading, ground).unwrap_or(1);
+                // Launch: the uphill foot first, on the level the one with less to carry, half a step.
+                let first = self.uphill_foot(world, heading, ground).unwrap_or_else(|| self.light_foot(world, heading));
                 self.plan_step(world, first, heading, true, ground);
                 let dt = world.settings().step.value();
                 let left = (1_u32..100_000).find(|n| f64::from(*n) * dt >= LONGEST_LAUNCH).unwrap_or(1);
@@ -333,6 +340,14 @@ impl Person {
         let left = DVec3::Y.cross(heading) * BESIDE;
         let rises = ground.height(c.x + left.x, c.z + left.z) - ground.height(c.x - left.x, c.z - left.z);
         (rises.abs() > 2.0 * BESIDE * TILTED).then_some(if rises > 0.0 { 0 } else { 1 })
+    }
+
+    /// The foot that carries less of a person facing `heading`: the right one, unless their weight is off the middle toward it by [`OFF_MIDDLE`]. Set off
+    /// with the foot they lean on, before they have come back to the middle from a step, they were thrown over it (§1226).
+    fn light_foot(&self, world: &kn_physics::World, heading: DVec3) -> usize {
+        let Some(mid) = self.ankles(world) else { return 1 };
+        let (xi, _) = self.whole_capture(world, self.ground_height(world, 0));
+        usize::from((xi - flat(mid)).dot(DVec3::Y.cross(heading)) >= -OFF_MIDDLE)
     }
 
     /// The ground's rise over its run ahead of a body at `c` that goes `toward`.
@@ -429,6 +444,10 @@ impl Person {
             return speed;
         }
         let asked = speed.value();
+        // Held back by soft ground, the steps of a much faster walk than theirs land too far ahead and brake it further.
+        if walk.drag > 0.0 && pace < asked - PACE_AHEAD {
+            return MetersPerSecond::new(pace + PACE_AHEAD);
+        }
         let most = det::max(asked, det::min(PACE_MOST * asked, PACE_FASTEST));
         MetersPerSecond::new(det::clamp(asked + PACE_GAIN * (asked - pace), asked, most))
     }
@@ -674,6 +693,13 @@ impl Person {
         let high =
             high_step(&path).map(|_| Self::held_over(base, target, heading, high::HOLD * stance.foot.ahead.value()));
         let high = high.or_else(|| path.tread.map(|_| Self::held_over(base, target, heading, treads::HELD)));
+        // Across the heading by the momentum about the stance foot (`Person::spun`): the leg that swings out to the side
+        // pushes the body the other way until it is set down, and taken for the way the body falls, 0.15 m/s of it for
+        // 0.05 s, that set the foot 0.1 m too far out and the next one fell short (§1225). Not on treads, high steps and the way
+        // up to those, whose widths, holds and lunge ([`crate::lunge`]) are fitted to the centre's speed alone.
+        let side = DVec3::Y.cross(heading);
+        let spun = if high.is_some() || walk.lunges { 0.0 } else { self.spun(world, sw.ground).dot(side) / w };
+        let xi = xi + side * spun;
         let goal =
             goal(base, target, heading, w, (&walk.cadence, self.collision()), (high, Way::of(&path).climbs.inside));
         let sloped = pitch::pitch(st, path.to, heading);

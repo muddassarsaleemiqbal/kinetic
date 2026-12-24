@@ -106,7 +106,8 @@ impl Person {
             return self.walking_posture(world, course, MetersPerSecond::new(0.0), ground);
         }
         let toward = flat(heading).normalize_or(DVec3::X);
-        let facing = self.stand_facing(world, toward, Some(place), ground).unwrap_or(toward);
+        // Once there, or in the middle of a step that catches them, the way they face, wherever they were asked to turn (§1225).
+        let facing = self.stand_facing(world, toward, Some(place), ground).unwrap_or_else(|| self.facing());
         self.standing_posture(world, facing)
     }
 
