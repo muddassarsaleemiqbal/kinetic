@@ -58,6 +58,8 @@ pub struct Sense {
     pub captured: bool,
     /// Whether a crouch roll is set up for the landing (raises the speed the legs absorb).
     pub crouched: bool,
+    /// Whether more bears on the trunk than they can lift: they stay down under it.
+    pub held_down: bool,
 }
 
 /// What the machine asks of the body this step.
@@ -91,8 +93,8 @@ const SPIN: f64 = 5.0;
 /// The braced fall's stiffness share, within §4.2's 10–20 %, and its damping ratio.
 const BRACED: f64 = 0.15;
 const BRACED_DAMPING: f64 = 0.7;
-/// What is left of the joints' stiffness with every muscle slack, over their standing stiffness: the tissue's own, some 10 N·m/rad at a hip in the
-/// middle of its reach (estimate).
+/// What is left of the joints' stiffness with every muscle slack, over their standing stiffness: the tissue's own, some
+/// 10 N·m/rad at a hip in the middle of its reach (estimate).
 const LIMP: f64 = 0.01;
 /// Out for good: until someone brings the person round, ms.
 pub const GOOD: u64 = u64::MAX;
@@ -155,8 +157,8 @@ impl Fall {
         }
     }
 
-    /// The strength goes out of the body for `ms` milliseconds, or [`GOOD`]: it falls limp from where it is, lies, and gets up only once
-    /// that is over. Nought brings it round.
+    /// The strength goes out of the body for `ms` milliseconds, or [`GOOD`]: it falls limp from where it is, lies, and
+    /// gets up only once that is over. Nought brings it round.
     pub fn fell(&mut self, ms: u64) {
         self.out = if ms == GOOD { GOOD } else { self.steps(ms) };
         if self.out > 0 && !matches!(self.state, State::Falling | State::Lying { .. }) {
@@ -234,11 +236,14 @@ impl Fall {
                     });
                 }
             }
-            State::Lying { .. } if self.out > 0 => {}
+            State::Lying { .. } if self.out > 0 || sense.held_down => {}
             State::Lying { supine } => {
                 self.best = sense.height;
                 self.since_progress = 0;
                 self.enter(State::GettingUp(if supine { Stage::Roll } else { Stage::PushUp }));
+            }
+            State::GettingUp(_) if sense.held_down => {
+                self.enter(State::Lying { supine: sense.facing_up > 0.0 });
             }
             State::GettingUp(stage) => self.get_up(stage, sense, knocked),
         }

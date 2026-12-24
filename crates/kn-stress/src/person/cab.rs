@@ -1,5 +1,5 @@
 //! A cab with its seated operator: the vehicle a slab servoed along a slider (driving off and braking hard, then back),
-//! its seat and steering wheel joined to it, and the operator in the seat (`kn_couple_person::occupant`,
+//! its seat and steering wheel joined to it, the seat bolted down or on its spring ([`Suspension`]), and the operator in the seat (`kn_couple_person::occupant`,
 //! `person-motion-interaction.md` §3.1, step 6): one block of their mass while the ride is calm, and all fifteen segments once
 //! the belt locks or, with none on, once they are thrown, until it is calm again. The wheel is turned by a bounded drive on its
 //! own hinge (the operator's hands), and the hands are set onto its rim by the seven-joint reach, at 60 Hz for the picture
@@ -15,11 +15,16 @@ use kn_physics::{
 use kn_units::{CubicMeters, KilogramMetersSquared, Kilograms, NewtonMeterSecondsPerRadian, NewtonMeters, Radians};
 
 use super::deck::{Deck, Motion};
+use super::seat::Suspension;
 use super::walker::SiteError;
 
 /// The cushion's top over the cab floor under the hips, m, and how far the whole seat leans back, rad (8°).
 const CUSHION_TOP: f64 = 0.37;
 const LEANS: f64 = 0.14;
+/// The cushion's and the backrest's size, m, and what each and the dash weighs, kg.
+const CUSHION: DVec3 = DVec3::new(0.45, 0.1, 0.5);
+const BACKREST: DVec3 = DVec3::new(0.06, 0.7, 0.5);
+const WEIGHS: f64 = 10.0;
 /// The steering wheel's radius and mass (estimate).
 const WHEEL_RADIUS: f64 = 0.19;
 const WHEEL_MASS: f64 = 3.0;
@@ -37,13 +42,28 @@ const REACHES: f64 = 0.15;
 const ARMS_EVERY: u64 = 4;
 
 /// A box's mass properties.
-fn solid(m: f64, s: DVec3) -> MassProperties {
+pub(super) fn solid(m: f64, s: DVec3) -> MassProperties {
     let i = |a: f64, b: f64| KilogramMetersSquared::new(m * (a * a + b * b) / 12.0);
     MassProperties {
         mass: Kilograms::new(m),
         inertia: [i(s.y, s.z), i(s.x, s.z), i(s.x, s.y)],
         volume: CubicMeters::new(s.x * s.y * s.z),
     }
+}
+
+/// What the cab's parts are to touch.
+const PADDED: Material = Material { friction: 0.6, ..Material::CONCRETE };
+
+/// A box of `size` at `at`, bolted to `to` if there is one.
+fn fitted(world: &mut World, to: Option<BodyId>, size: DVec3, at: Pose) -> Result<BodyId, SiteError> {
+    let desc = BodyDesc::dynamic(Shape::cuboid(size), PADDED, at).with_mass(solid(WEIGHS, size));
+    let body = world.add_body(&desc).map_err(|_| SiteError)?;
+    let Some(to) = to else { return Ok(body) };
+    let from = world.pose(to).ok_or(SiteError)?.inverse().compose(&at);
+    let mut desc = JointDesc::new(JointKind::Fixed, from.position, DVec3::ZERO, DVec3::X);
+    (desc.frame_parent, desc.frame_child) = (from.rotation, DQuat::IDENTITY);
+    world.add_joint(to, body, &desc).map_err(|_| SiteError)?;
+    Ok(body)
 }
 
 /// A cab and its operator.
@@ -53,6 +73,8 @@ pub struct Cab {
     pub deck: Deck,
     /// The operator.
     pub operator: Occupant,
+    /// The spring under its seat, if it has one.
+    spring: Option<Suspension>,
     wheel: (BodyId, JointId),
     /// The hands on the rim, left then right.
     pub hands: [bool; 2],
@@ -67,10 +89,11 @@ impl Cab {
     ///
     /// A body or a joint the world refuses.
     pub fn new(world: &mut World, centre: DVec3, group: u32) -> Result<Self, SiteError> {
-        Self::driven(world, centre, group, (Motion::Braking, true))
+        Self::driven(world, centre, group, (Motion::Braking, true, None))
     }
 
-    /// The same moving by `motion`, the operator `belted` or not.
+    /// The same moving by `motion`, the operator `belted` or not, and the seat on a spring whose dial is set to an operator
+    /// of `dial` where there is one, and otherwise bolted down.
     ///
     /// # Errors
     ///
@@ -79,31 +102,28 @@ impl Cab {
         world: &mut World,
         centre: DVec3,
         group: u32,
-        (motion, belted): (Motion, bool),
+        (motion, belted, dial): (Motion, bool, Option<Kilograms>),
     ) -> Result<Self, SiteError> {
         let deck = Deck::new(world, centre, 0.5, motion)?;
         let floor = deck.top(world);
         let o = DVec3::new(centre.x, floor, centre.z);
         let deck_pose = world.pose(deck.body).ok_or(SiteError)?;
-        let material = Material { friction: 0.6, ..Material::CONCRETE };
-        let mut weld = |size: DVec3, at: Pose| -> Result<(), SiteError> {
-            let desc = BodyDesc::dynamic(Shape::cuboid(size), material, at).with_mass(solid(10.0, size));
-            let body = world.add_body(&desc).map_err(|_| SiteError)?;
-            let mut desc = JointDesc::new(JointKind::Fixed, DVec3::ZERO, DVec3::ZERO, DVec3::X);
-            desc.anchor_parent = deck_pose.inverse().transform_point(at.position);
-            desc.frame_parent = deck_pose.rotation.inverse() * at.rotation;
-            desc.frame_child = DQuat::IDENTITY;
-            world.add_joint(deck.body, body, &desc).map(|_| ()).map_err(|_| SiteError)
-        };
         // The cushion and the backrest square to it, leaned back together.
         let hips = Pose { position: o + DVec3::Y * CUSHION_TOP, rotation: DQuat::from_rotation_z(LEANS) };
         let on = |x: f64, y: f64| hips.compose(&Pose::at(DVec3::new(x, y, 0.0)));
-        weld(DVec3::new(0.45, 0.1, 0.5), on(0.225 - Seat::BEHIND, -0.05))?;
-        weld(DVec3::new(0.06, 0.7, 0.5), on(-Seat::BEHIND - 0.03, 0.36))?;
+        let pan = fitted(world, dial.is_none().then_some(deck.body), CUSHION, on(0.225 - Seat::BEHIND, -0.05))?;
+        let bears = if dial.is_some() { pan } else { deck.body };
+        fitted(world, Some(bears), BACKREST, on(-Seat::BEHIND - 0.03, 0.36))?;
         // The dash behind the wheel, over the knees.
-        weld(DVec3::new(0.08, 0.35, 0.9), Pose::at(o + DVec3::new(0.74, 0.85, 0.0)))?;
-        let seat =
-            Seat { cab: deck.body, hips: deck_pose.inverse().compose(&hips), recline: Radians::new(0.0), belted };
+        fitted(world, Some(deck.body), DVec3::new(0.08, 0.35, 0.9), Pose::at(o + DVec3::new(0.74, 0.85, 0.0)))?;
+        // The cushion's back edge hangs lowest, by its lean.
+        let under = CUSHION_TOP - CUSHION.y - 0.5 * CUSHION.x * LEANS;
+        let spring = match dial {
+            Some(dial) => Some(Suspension::new(world, (deck.body, pan), (o, under), dial)?),
+            None => None,
+        };
+        let hips = world.pose(bears).ok_or(SiteError)?.inverse().compose(&hips);
+        let seat = Seat { cab: bears, hips, recline: Radians::new(0.0), belted };
         let operator = Occupant::new(world, seat, Layout::standing(Build::REFERENCE), group).map_err(|_| SiteError)?;
         // The wheel: a disc on a hinge along the column, x.
         let wheel_shape =
@@ -111,7 +131,7 @@ impl Cab {
         let wheel_at = o + WHEEL_AT;
         let wheel = world
             .add_body(
-                &BodyDesc::dynamic(wheel_shape, material, Pose::at(wheel_at))
+                &BodyDesc::dynamic(wheel_shape, PADDED, Pose::at(wheel_at))
                     .with_mass(solid(WHEEL_MASS, DVec3::new(0.04, 2.0 * WHEEL_RADIUS, 2.0 * WHEEL_RADIUS))),
             )
             .map_err(|_| SiteError)?;
@@ -119,7 +139,7 @@ impl Cab {
         let mut hinge = JointDesc::new(JointKind::Hinge { limits: None }, DVec3::ZERO, DVec3::ZERO, DVec3::X);
         hinge.anchor_parent = deck_pose.inverse().transform_point(wheel_at);
         let column = world.add_joint(deck.body, wheel, &hinge).map_err(|_| SiteError)?;
-        Ok(Self { deck, operator, wheel: (wheel, column), hands: [false; 2], last: DVec3::ZERO })
+        Ok(Self { deck, operator, spring, wheel: (wheel, column), hands: [false; 2], last: DVec3::ZERO })
     }
 
     /// The wheel's steering at time `t`: its asked rate, rad/s.
@@ -131,6 +151,9 @@ impl Cab {
     /// Sets the vehicle's servo, the hands' drive on the wheel and the operator for the step at time `t`.
     pub fn control(&mut self, world: &mut World, t: f64, step: u64) {
         self.deck.drive(world, t);
+        if let Some(spring) = &self.spring {
+            spring.drive(world);
+        }
         let torque = (WHEEL_DAMPING * Self::steering(t)).clamp(-HANDS_TORQUE, HANDS_TORQUE);
         let drive = Drive::Torque {
             torque: NewtonMeters::new(torque),
@@ -166,6 +189,12 @@ impl Cab {
         let a = (v - self.last) / dt;
         self.last = v;
         a
+    }
+
+    /// How far its seat stands over the middle of its spring's travel, m, if it has one.
+    #[must_use]
+    pub fn sags(&self, world: &World) -> Option<f64> {
+        self.spring.map(|s| s.stands(world))
     }
 
     /// The belt's two rows' pull, N.

@@ -55,6 +55,9 @@ pub struct Embodied {
     heading: f64,
     /// The velocity they walk at, horizontal.
     velocity: DVec3,
+    /// The velocity they go at now: that, or less or another way for a vehicle.
+    #[serde(default)]
+    goes: DVec3,
     /// The gait's phase, carried at the cadence.
     phase: f64,
     /// Their stature, m.
@@ -127,7 +130,15 @@ impl Embodied {
             Lod::Full => Body::Full(Box::new(spawn_full(world, build, h, flat, ground, group)?)),
             _ => return Err(SpawnError::Body),
         };
-        Ok(Self { id, body, heading: h.heading, velocity: flat, phase: h.phase, stature: build.stature().value() })
+        Ok(Self {
+            id,
+            body,
+            heading: h.heading,
+            velocity: flat,
+            goes: flat,
+            phase: h.phase,
+            stature: build.stature().value(),
+        })
     }
 
     /// The level of its body.
@@ -142,9 +153,14 @@ impl Embodied {
     /// Sets the body's drives and forces for the next step of `world`, and carries the phase on a step.
     pub fn control(&mut self, world: &mut World, ground: &impl Ground) {
         let dt = world.settings().step.value();
-        let speed = self.velocity.length();
+        // A full body goes on the way it faces or stands: it does not sidestep a vehicle.
+        let on = match self.body {
+            Body::Reduced(_) => self.goes.length(),
+            Body::Full(_) => self.goes.dot(facing(self.heading)).max(0.0),
+        };
+        let speed = if self.goes == self.velocity { self.velocity.length() } else { on };
         match &mut self.body {
-            Body::Reduced(r) => r.walk(world, self.velocity),
+            Body::Reduced(r) => r.walk(world, self.goes),
             Body::Full(p) => {
                 let asked = if speed > STANDING { speed.min(FASTEST) } else { 0.0 };
                 let posture = p.walking_posture(world, facing(self.heading), MetersPerSecond::new(asked), ground);
@@ -294,6 +310,15 @@ impl Near {
         for e in &self.people {
             if let Some(h) = e.report(world, ground) {
                 crowd.report(e.id, h);
+            }
+        }
+    }
+
+    /// Has every near body give way to the vehicles that `crowd` knows of, by where it was reported last.
+    pub fn steer(&mut self, crowd: &Crowd, ground: &impl Ground) {
+        for e in &mut self.people {
+            if let Some(h) = crowd.state(e.id, ground) {
+                e.goes = crowd.steers(e.id, h.position, e.velocity, facing(e.heading));
             }
         }
     }

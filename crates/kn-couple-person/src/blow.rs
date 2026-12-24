@@ -26,6 +26,12 @@ const FIRM: Pascals = Pascals::new(1e7);
 /// The slowest blow looked at, m/s: a tenth of a head's HIC-1000 speed on concrete.
 const SOFTEST: f64 = 0.3;
 
+/// How long a push lasts on the torso before it pins a person, s: a blow does not (estimate).
+const STAYS: f64 = 0.3;
+/// The most a person lying under a load can push it off with, N: what men bore against a bar at their chests, 623 to 800 N
+/// (Hopkins and others 1993, as Fruin quotes it).
+const LIFTS: f64 = 800.0;
+
 /// What the body keeps from step to step to read a blow by: each segment's velocity, linear and about its middle, and whether it
 /// touched anything.
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -34,6 +40,8 @@ pub(crate) struct Before {
     touching: Vec<bool>,
     /// The hardest push on the torso last step, N: the load lying on a pinned chest.
     pressed: f64,
+    /// The same as it has stayed on them, N: over [`STAYS`].
+    pinned: f64,
     /// The blows of the last step.
     #[serde(skip)]
     blows: Vec<ImpactEvent>,
@@ -87,6 +95,17 @@ impl Person {
         Newtons::new(self.before.pressed)
     }
 
+    /// The load that has stayed on the chest, N: [`Self::pressed`] without its blows.
+    #[must_use]
+    pub const fn pinned_by(&self) -> Newtons {
+        Newtons::new(self.before.pinned)
+    }
+
+    /// Whether more lies on them than they can push off.
+    pub(crate) fn held_down(&self) -> bool {
+        self.before.pinned > LIFTS
+    }
+
     /// A lightning stroke's `shock` goes through the person: their legs give way, or it stops their heart and they are out until
     /// they are brought round ([`Self::come_round`]).
     pub fn shocked(&mut self, shock: &Shock) {
@@ -124,6 +143,8 @@ impl Person {
             touches.retain(|t| !self.bodies.contains(&t.other));
             if segment == Segment::Torso {
                 before.pressed = pressed(&touches);
+                let dt = world.settings().step.value();
+                before.pinned += (before.pressed - before.pinned) * dt / (STAYS + dt);
             }
             let new = !touches.is_empty() && before.touching.get(i).is_some_and(|t| !t);
             if let (true, Some(&moved)) = (new, before.moved.get(i)) {

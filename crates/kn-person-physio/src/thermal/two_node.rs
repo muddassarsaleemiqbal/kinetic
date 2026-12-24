@@ -7,6 +7,7 @@ use kn_math::det;
 use kn_units::{Kelvin, Kilograms, Seconds, SquareMeters, Watts};
 
 use super::environment::{Clothing, Medium, Surroundings};
+use super::wet::Wet;
 
 /// Skin colder than this is cold: the cold cue's threshold, 30 °C (`person-physiology-camera.md` §1.2).
 pub const COLD_SKIN: Kelvin = match Kelvin::new(303.15) {
@@ -45,6 +46,8 @@ const WATER_CONVECTION: f64 = 600.0;
 const LEWIS: f64 = 16.5;
 /// The clothing's moisture permeability index.
 const PERMEABILITY: f64 = 0.45;
+/// The least resistance clothes are reckoned with once they are wet, m²·K/W: bare skin's water film.
+const THINNEST: f64 = 0.005;
 /// The longest internal step: the skin's time constant in cold water is about 25 s, so 1 s keeps the explicit
 /// steps accurate.
 const SUBSTEP: f64 = 1.0;
@@ -60,6 +63,8 @@ pub struct Exchange {
     pub evaporation: Watts,
     /// Heat lost by breathing.
     pub respiration: Watts,
+    /// Heat that the water leaving wet clothes takes, most of it the skin's (part of `dry`) and some the air's.
+    pub drying: Watts,
 }
 
 /// The core's and the skin's temperatures and the regulation's state.
@@ -85,6 +90,7 @@ struct Flows {
     dry: f64,
     evaporation: f64,
     respiration: f64,
+    drying: f64,
 }
 
 impl TwoNode {
@@ -130,17 +136,36 @@ impl TwoNode {
         clothing: Clothing,
         dt: Seconds,
     ) -> Exchange {
+        self.step_wet(body, (metabolic, mechanical), (around, &Wet::DRY), clothing, dt)
+    }
+
+    /// The same with a share of the skin under water ([`Wet::under`]); the rest is in `around`.
+    pub fn step_wet(
+        &mut self,
+        body: (SquareMeters, Kilograms),
+        (metabolic, mechanical): (Watts, Watts),
+        (around, wet): (&Surroundings, &Wet),
+        clothing: Clothing,
+        dt: Seconds,
+    ) -> Exchange {
         let (area, mass) = (body.0.value().max(0.1), body.1.value().max(1.0));
         let total = dt.value().max(0.0);
         let mut done = 0.0;
         let mut sum = Exchange::default();
         while done < total {
             let h = det::min(SUBSTEP, total - done);
-            let f = self.substep(area, mass, metabolic.value() / area, mechanical.value() / area, around, clothing, h);
+            let f = self.substep(
+                (area, mass),
+                (metabolic.value() / area, mechanical.value() / area),
+                (around, wet),
+                clothing,
+                h,
+            );
             sum.shivering += Watts::new((f.metabolic - metabolic.value() / area) * area * h);
             sum.dry += Watts::new(f.dry * area * h);
             sum.evaporation += Watts::new(f.evaporation * area * h);
             sum.respiration += Watts::new(f.respiration * area * h);
+            sum.drying += Watts::new(f.drying * area * h);
             done += h;
         }
         let per = if total > 0.0 { 1.0 / total } else { 0.0 };
@@ -149,22 +174,29 @@ impl TwoNode {
             dry: sum.dry * per,
             evaporation: sum.evaporation * per,
             respiration: sum.respiration * per,
+            drying: sum.drying * per,
         }
     }
 
     /// One explicit step of `h` seconds; every flow per square metre of skin.
-    #[expect(clippy::too_many_arguments, reason = "one step's inputs, all plain numbers, used once each")]
     fn substep(
         &mut self,
-        area: f64,
-        mass: f64,
-        activity: f64,
-        work: f64,
-        around: &Surroundings,
+        (area, mass): (f64, f64),
+        (activity, work): (f64, f64),
+        (around, wet): (&Surroundings, &Wet),
         clothing: Clothing,
         h: f64,
     ) -> Flows {
-        let flows = self.flows(activity, around, clothing);
+        let mut flows = self.flows(activity, around, clothing);
+        let under = det::clamp(wet.under, 0.0, 1.0);
+        if under > 0.0 && around.medium == Medium::Air {
+            let water = Surroundings { medium: Medium::Water, temperature: wet.water, radiant: wet.water, ..*around };
+            let below = self.flows(activity, &water, Clothing { wetness: 1.0, ..clothing });
+            let mix = |air: f64, water: f64| air + under * (water - air);
+            flows.dry = mix(flows.dry, below.dry);
+            flows.evaporation = mix(flows.evaporation, 0.0);
+            flows.drying = mix(flows.drying, 0.0);
+        }
         let to_skin = (TISSUE + BLOOD_HEAT * self.blood) * (self.core - self.skin);
         let core_store = flows.metabolic - work - flows.respiration - to_skin;
         let skin_store = to_skin - flows.dry - flows.evaporation;
@@ -189,22 +221,47 @@ impl TwoNode {
             Medium::Air => (air_convection(around.air_speed.value().abs(), metabolic), RADIATIVE),
         };
         let operative = (radiative * radiant + convective * air) / (radiative + convective);
-        let dry = (self.skin - operative) / (r_cl + 1.0 / (f_cl * (convective + radiative)));
         let vapour = match around.medium {
             Medium::Water => saturated(air),
             Medium::Air => det::clamp(around.humidity, 0.0, 1.0) * saturated(air),
         };
+        let wet = if around.medium == Medium::Air { det::clamp(clothing.wetness, 0.0, 1.0) } else { 0.0 };
+        let mut dry = (self.skin - operative) / (r_cl + 1.0 / (f_cl * (convective + radiative)));
+        let (mut drying, mut outside) = (0.0, vapour);
+        if wet > 0.0 {
+            let (sheds, gives) = (f_cl * (convective + radiative), wet * f_cl * LEWIS * convective);
+            let clothes = self.wet_clothes(r_cl, (sheds, operative), (gives, vapour));
+            dry = (self.skin - clothes) / r_cl.max(THINNEST);
+            drying = gives * (saturated(clothes) - vapour).max(0.0);
+            outside += wet * (saturated(clothes) - vapour);
+        }
         let respiration = 0.0014 * metabolic * (34.0 - air) + 0.0173 * metabolic * (5.87 - vapour);
         let evaporation = match around.medium {
             Medium::Water => 0.0,
             Medium::Air => {
                 let resistance = r_cl / (LEWIS * PERMEABILITY) + 1.0 / (f_cl * LEWIS * convective);
-                let most = ((saturated(self.skin) - vapour) / resistance).max(0.0);
+                let most = ((saturated(self.skin) - outside) / resistance).max(0.0);
                 let regulated = 0.68 * self.sweat;
                 if regulated >= most { most } else { regulated + 0.06 * (most - regulated) }
             }
         };
-        Flows { metabolic, dry, evaporation, respiration }
+        Flows { metabolic, dry, evaporation, respiration, drying }
+    }
+
+    /// Where wet clothes stand, °C: at the temperature at which the skin's heat through `r_cl` is what they shed to the
+    /// surroundings, `sheds` W/(m²·K) to `operative`, and what the water leaving them takes, `gives` W/(m²·kPa) into
+    /// air of `vapour` kPa. By Newton's method on a function that rises all along, from the skin's own temperature.
+    fn wet_clothes(&self, r_cl: f64, (sheds, operative): (f64, f64), (gives, vapour): (f64, f64)) -> f64 {
+        let through = 1.0 / r_cl.max(THINNEST);
+        let mut at = self.skin;
+        for _ in 0..8 {
+            let full = saturated(at);
+            let leaves = (full - vapour).max(0.0);
+            let off = sheds * (at - operative) + gives * leaves - through * (self.skin - at);
+            let rises = if leaves > 0.0 { full * 4_030.183 / ((at + 235.0) * (at + 235.0)) } else { 0.0 };
+            at -= off / (sheds + gives * rises + through);
+        }
+        at
     }
 
     /// The regulation's response to the new temperatures: the skin's blood flow, sweat and shivering, and the

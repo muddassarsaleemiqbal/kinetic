@@ -361,7 +361,8 @@ Every PTO branches off its exact physical shaft in the tree — zero implied pow
   between tractor stub and implement input) with two phased Hooke U-joints (or 50°/80° wide-angle CV at tractor end).
   Bottoming out the tube in a sharp hitch lift injects massive axial thrust into both gearbox bearings; over-extending
   separates the shaft; exceeding continuous working angle (`> 25°` cardan) accelerates joint seizure; a missing/unpinned
-  ISO 5674 guard leaves the bare turning shaft hazardous to the on-foot player.
+  ISO 5674 guard leaves the bare turning shaft hazardous to the on-foot player. As built (decision §1236):
+  `kn_couple_person::snag`, loose cloth that a part turning under it winds on and pulls until it tears.
 
 ---
 

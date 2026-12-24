@@ -20,14 +20,21 @@ impl Party {
     ///
     /// A part that cannot be written.
     pub fn save(&self) -> Result<Vec<u8>, String> {
-        let tasks =
-            (&self.walkers, &self.decks, &self.riders, &self.cabs, &self.drivers, &self.climbers, &self.pushers);
+        let tasks = (
+            &self.walkers,
+            (&self.decks, &self.trams),
+            &self.riders,
+            &self.cabs,
+            &self.drivers,
+            &self.climbers,
+            &self.pushers,
+        );
         let heated = self.heated.as_ref().map(Heated::save).transpose()?;
-        let live = (self.live.as_ref().map(Live::save).transpose()?, &self.doorman);
+        let live = (self.live.as_ref().map(Live::save).transpose()?, &self.doorman, &self.shafts);
         let tools = self.tools.as_ref().map(Tools::save).transpose()?;
         let kept = (
-            &self.climate,
-            (&self.push, self.unbuckles),
+            (&self.climate, &self.rained),
+            (&self.push, self.unbuckles, &self.pinned),
             &self.near,
             &self.observer,
             &self.changes,
@@ -44,17 +51,26 @@ impl Party {
     /// Bytes that are not a party's save.
     pub fn load(&mut self, bytes: &[u8]) -> Result<(), String> {
         type Parts = (Option<Vec<u8>>, Option<Saved>, (Gale, bool, Option<Vec<u8>>, Vec<(Sloper, PersonId)>));
-        let (people, tasks, kept, heated, (live, doorman), rest) = read(bytes, "the people")?;
+        let (people, tasks, kept, heated, (live, doorman, shafts), rest) = read(bytes, "the people")?;
         let (heated, live, (gale, storm, tools, slopers)): Parts = (heated, live, rest);
         (self.gale, self.storm, self.slopers) = (gale, storm, slopers);
         self.tools = tools.as_deref().map(Tools::load).transpose()?;
+        self.shafts = shafts;
         self.live = live.as_ref().map(Live::load).transpose()?;
         self.doorman = doorman;
         self.heated = heated.as_deref().map(Heated::load).transpose()?;
         self.people = people;
-        (self.walkers, self.decks, self.riders, self.cabs, self.drivers, self.climbers, self.pushers) = tasks;
-        (self.climate, (self.push, self.unbuckles), self.near, self.observer, self.changes, self.changed, self.steps) =
-            kept;
+        (self.walkers, (self.decks, self.trams), self.riders, self.cabs, self.drivers, self.climbers, self.pushers) =
+            tasks;
+        (
+            (self.climate, self.rained),
+            (self.push, self.unbuckles, self.pinned),
+            self.near,
+            self.observer,
+            self.changes,
+            self.changed,
+            self.steps,
+        ) = kept;
         Ok(())
     }
 }

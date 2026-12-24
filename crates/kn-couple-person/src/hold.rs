@@ -51,7 +51,8 @@ pub struct Posture {
     /// Each leg's drives, left then right, where it yields under forces fed forward to it ([`crate::lunge`]): its hip's
     /// and knee's share of their standing stiffness, and their damping ratio.
     pub yielding: [Option<(f64, f64)>; 2],
-    /// The neck's share of its standing stiffness and its damping ratio, where it holds the head harder than the rest is held.
+    /// The neck's share of its standing stiffness and its damping ratio, where it holds the head harder than the rest
+    /// is held.
     pub neck: Option<(f64, f64)>,
     /// The arms' the same.
     pub arms: Option<(f64, f64)>,
@@ -108,6 +109,7 @@ impl Person {
     /// setting a row restarts its solve, and setting all of them every step kept a standing body creeping.
     pub fn hold(&mut self, world: &mut World, posture: &Posture) {
         self.breathe(world);
+        self.tread(world);
         let statics = self.static_torques_with(world, &posture.feet, &posture.hands);
         for (joint, torque) in Joint::ALL.iter().zip(statics) {
             self.hold_joint(world, *joint, posture, torque);

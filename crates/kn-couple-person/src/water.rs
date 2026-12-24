@@ -43,6 +43,22 @@ pub struct Wetted {
 }
 
 impl Person {
+    /// The share of their skin that is under the water they are in, by each segment's length and thickness; 0 out of
+    /// it.
+    #[must_use]
+    pub fn soaked(&self, world: &World) -> f64 {
+        let Some(level) = self.afloat(world) else { return 0.0 };
+        let (mut all, mut wet) = (0.0, 0.0);
+        for (s, &body) in self.layout.segments.iter().zip(&self.bodies) {
+            let Some(pose) = world.pose(body) else { continue };
+            // A round bar's skin goes as the root of its mass by its length.
+            let skin = det::sqrt(s.mass.value() * s.length.value());
+            all += skin;
+            wet += skin * Piece::of(s, pose.position, pose.rotation, BODY_DENSITY).submerged(level);
+        }
+        if all > 0.0 { wet / all } else { 0.0 }
+    }
+
     /// Applies `water`'s forces on every segment for the next step of `world`, and returns their sum.
     pub fn wet(&mut self, world: &mut World, water: &Water) -> Wetted {
         let mut out = Wetted::default();

@@ -64,7 +64,14 @@ pub enum Motion {
     Pitch,
     /// A vehicle driving off at 2.5 m/s² to 10 m/s and braking hard at 8 m/s² (an emergency stop, about 0.8 g) to rest, then back the same way.
     Braking,
+    /// A tractor's cab on a farm track: its tyres bounce it at 2 to 4 Hz, 1.6 m/s² of it, up and down ([`FIELD`]).
+    Field,
 }
+
+/// The field's shake: five sines that never come round together, each its rate, 1/s, and its acceleration, m/s².
+/// Together 1.6 m/s² RMS, as strong as the harshest class of earth mover that ISO 7096 tests seats for (1.7), its
+/// middle at a tractor's bounce on its tyres.
+pub const FIELD: [(f64, f64); 5] = [(1.9, 0.7), (2.41, 1.1), (2.93, 1.4), (3.57, 1.0), (4.31, 0.6)];
 
 impl Motion {
     /// The slider's axis, or the hinge's of a pitching deck, world.
@@ -73,7 +80,7 @@ impl Motion {
         match self {
             Self::Truck | Self::TruckCalm | Self::Braking => DVec3::X,
             Self::Sway | Self::Pitch => DVec3::Z,
-            Self::Heave => DVec3::Y,
+            Self::Heave | Self::Field => DVec3::Y,
         }
     }
 
@@ -84,6 +91,13 @@ impl Motion {
             Self::Truck => truck(t, TRUCK_ACCEL),
             Self::TruckCalm => truck(t, CALM_ACCEL),
             Self::Braking => trip(t, Trip { off: 2.5, brake: 8.0, jerk: 20.0, top: 10.0, cruise: 2.0, rest: 2.0 }),
+            Self::Field => FIELD
+                .iter()
+                .map(|&(f, a)| {
+                    let w = core::f64::consts::TAU * f;
+                    a / w * det::sin(w * t)
+                })
+                .sum(),
             Self::Sway => {
                 let w = core::f64::consts::TAU * SWAY.1;
                 SWAY.0 * w * det::sin(w * t)
@@ -120,19 +134,19 @@ fn ramped(t: f64, a: f64, j: f64, hold: f64) -> f64 {
 
 /// A trip out and back: off to its top speed, cruising, braking to rest, resting, then the same backwards.
 #[derive(Clone, Copy, Debug)]
-struct Trip {
+pub(super) struct Trip {
     /// The acceleration driving off and braking, m/s², and the jerk of every change, m/s³.
-    off: f64,
-    brake: f64,
-    jerk: f64,
+    pub off: f64,
+    pub brake: f64,
+    pub jerk: f64,
     /// The top speed, m/s, and the time at it and at rest, s.
-    top: f64,
-    cruise: f64,
-    rest: f64,
+    pub top: f64,
+    pub cruise: f64,
+    pub rest: f64,
 }
 
 /// A trip's speed at `t`, m/s.
-fn trip(t: f64, p: Trip) -> f64 {
+pub(super) fn trip(t: f64, p: Trip) -> f64 {
     let leg = |a: f64| 2.0 * (a / p.jerk) + (p.top / a - a / p.jerk);
     let (off, brake) = (leg(p.off), leg(p.brake));
     let half = off + p.cruise + brake + p.rest;

@@ -16,7 +16,7 @@ use kn_person::body::Segment;
 use kn_person::crowd::{AgentId, Crowd, LodPolicy, Transition};
 use kn_person::physio::Activity;
 use kn_person::physio::metabolic::Surface;
-use kn_person::physio::thermal::Surroundings;
+use kn_person::physio::thermal::{Surroundings, Wet};
 use kn_person::{PersonId, PersonWorld};
 use kn_physics::{BodyDesc, Material, Pose, Shape, World};
 use kn_units::{Amps, Kelvin, Kilograms, Meters, MetersPerSecond};
@@ -30,9 +30,12 @@ use super::doorman::Doorman;
 use super::driver::Driver;
 use super::lane::LaneKind;
 use super::live::Live;
+use super::pinned::Pinned;
 use super::pusher::Pusher;
+use super::shaft::Shafts;
 use super::slopes::Sloper;
 use super::tools::Tools;
+use super::tram::Tram;
 use super::walker::Walker;
 use crate::Hasher;
 
@@ -40,6 +43,11 @@ use crate::Hasher;
 pub const STEPS_PER_FRAME: u32 = 4;
 /// Steps in a second.
 const SECOND: u64 = 240;
+/// The river's and the ford's water: a stream in spring, 6 °C.
+const MELTWATER: Kelvin = match Kelvin::new(279.15) {
+    Some(k) => k,
+    None => Kelvin::STANDARD_AMBIENT,
+};
 
 /// What a frame cost, ms, by part.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -93,18 +101,24 @@ pub struct Party {
     people: PersonWorld,
     walkers: Vec<(Walker, PersonId)>,
     decks: Vec<Deck>,
+    /// What drives through the crowd.
+    trams: Vec<Tram>,
     riders: Vec<(Rider, PersonId)>,
     cabs: Vec<(Cab, PersonId)>,
     drivers: Vec<(Driver, PersonId)>,
     climbers: Vec<(Climber, PersonId)>,
     pushers: Vec<(Pusher, PersonId)>,
     climate: Vec<(usize, Surroundings)>,
+    /// The workers who stand in the rain.
+    rained: Vec<(usize, Wet)>,
     /// The cab the seated ones sit in, where it has a climate of its own.
     heated: Option<Heated>,
     /// A worker at a cab's door, where there is one.
     doorman: Option<(Doorman, PersonId)>,
     /// The workers at live machines, where there are any.
     live: Option<Live>,
+    /// The workers at drive shafts, where there are any.
+    shafts: Option<Shafts>,
     /// The workers on slopes too steep to walk.
     slopers: Vec<(Sloper, PersonId)>,
     /// The workers with tools in their hands, where there are any.
@@ -117,6 +131,10 @@ pub struct Party {
     storm: bool,
     /// The worker a block is asked for over.
     block: Option<usize>,
+    /// The worker to be pinned under a load, or freed.
+    pinning: Option<usize>,
+    /// The worker under a load.
+    pinned: Option<Pinned>,
     near: Near,
     observer: Observer,
     changes: Vec<Transition>,
@@ -170,15 +188,18 @@ impl Party {
             people: PersonWorld::new(crowd),
             walkers: Vec::new(),
             decks: Vec::new(),
+            trams: Vec::new(),
             riders: Vec::new(),
             cabs: Vec::new(),
             drivers: Vec::new(),
             climbers: Vec::new(),
             pushers: Vec::new(),
             climate: Vec::new(),
+            rained: Vec::new(),
             heated: None,
             doorman: None,
             live: None,
+            shafts: None,
             slopers: Vec::new(),
             tools: None,
             push: None,
@@ -186,6 +207,8 @@ impl Party {
             gale: super::Gale::default(),
             storm: false,
             block: None,
+            pinning: None,
+            pinned: None,
             near: Near::new(),
             observer: Observer::At(DVec3::ZERO),
             changes: Vec::new(),
@@ -222,6 +245,16 @@ impl Party {
     /// Adds a moving deck, driven by its motion from now on.
     pub fn add_deck(&mut self, deck: Deck) {
         self.decks.push(deck);
+    }
+
+    /// The trams among the crowd.
+    pub fn trams(&self) -> impl Iterator<Item = &Tram> {
+        self.trams.iter()
+    }
+
+    /// Adds a tram, which drives itself from now on.
+    pub fn add_tram(&mut self, tram: Tram) {
+        self.trams.push(tram);
     }
 
     /// Adds a worker standing on a deck.
@@ -262,6 +295,11 @@ impl Party {
     /// Breaks the rung under every climber's hand; whether one broke.
     pub fn break_rung(&mut self) -> bool {
         self.climbers.iter_mut().fold(false, |any, (c, _)| c.break_rung() || any)
+    }
+
+    /// Has `rain` fall on worker `walker` (by the order added), as a depth of water.
+    pub fn set_rain(&mut self, walker: usize, rain: kn_units::MetersPerSecond) {
+        self.rained.push((walker, Wet { rain, ..Wet::DRY }));
     }
 
     /// Puts worker `walker` (by the order added) in `around` instead of still air at 20 °C, for their physiology.
@@ -326,6 +364,11 @@ impl Party {
         self.tools = Some(tools);
     }
 
+    /// Adds the workers who reach over drive shafts.
+    pub fn add_shafts(&mut self, shafts: Shafts) {
+        self.shafts = Some(shafts);
+    }
+
     /// Those workers.
     #[must_use]
     pub const fn tools(&self) -> Option<&Tools> {
@@ -337,10 +380,19 @@ impl Party {
         self.tools.as_mut()
     }
 
-    /// Switches their machines' supply off.
+    /// The workers at drive shafts.
+    #[must_use]
+    pub const fn shafts(&self) -> Option<&Shafts> {
+        self.shafts.as_ref()
+    }
+
+    /// Switches the live machines' supply off, and the drive shafts' tractors.
     pub fn switch_off(&mut self) {
         if let Some(live) = &mut self.live {
             live.switch_off();
+        }
+        if let Some(shafts) = &mut self.shafts {
+            shafts.switch_off();
         }
     }
 
@@ -388,6 +440,28 @@ impl Party {
     /// Lets a 5 kg block come down on worker `walker`'s head at 7 m/s over the next step, from 2.5 m over it.
     pub fn drop_on(&mut self, walker: usize) {
         self.block = Some(walker);
+    }
+
+    /// Knocks worker `walker` down and sets 300 kg on their chest, or takes the load off again.
+    pub fn pin(&mut self, walker: usize) {
+        self.pinning = Some(walker);
+    }
+
+    /// Does what [`Self::pin`] asked for, and sets the load down once its worker lies.
+    fn press(&mut self, world: &mut World) {
+        if let Some(i) = self.pinning.take() {
+            let who = self.walkers.get_mut(i).map(|w| &mut w.0);
+            match (self.pinned.take(), who) {
+                (Some(on), who) => on.free(world, who),
+                (None, Some(who)) => self.pinned = Some(Pinned::new(i, who)),
+                (None, None) => {}
+            }
+        }
+        if let Some(on) = &mut self.pinned
+            && let Some((w, _)) = self.walkers.get_mut(on.walker)
+        {
+            on.step(world, w);
+        }
     }
 
     /// Puts the block asked for in `world`, over its worker's head.
@@ -469,6 +543,9 @@ impl Party {
             d.drive(world, t);
         }
         let unbuckles = core::mem::take(&mut self.unbuckles);
+        for tram in &self.trams {
+            tram.drive(world, t);
+        }
         for (c, _) in &mut self.cabs {
             if unbuckles {
                 c.unbuckle(world);
@@ -499,6 +576,7 @@ impl Party {
             p.control(world);
         }
         self.let_go(world);
+        self.press(world);
         if let Some(live) = &mut self.live {
             live.control(world);
         }
@@ -507,6 +585,9 @@ impl Party {
         }
         if let Some(tools) = &mut self.tools {
             tools.control(world);
+        }
+        if let Some(shafts) = &mut self.shafts {
+            shafts.control(world);
         }
         if let Some((i, impulse)) = self.push.take()
             && let Some((w, _)) = self.walkers.get(i)
@@ -543,12 +624,17 @@ impl Party {
         }
         self.steps += 1;
         if self.steps.is_multiple_of(SECOND) {
-            self.expose();
+            self.expose(world);
         }
         let crowd = Instant::now();
         // The bodies report to the crowd before its tick, which comes on every eighth step.
         if (self.people.step_index() + 1).is_multiple_of(8) {
-            self.near.report(world, &level, self.people.crowd_mut());
+            let crowd = self.people.crowd_mut();
+            self.near.report(world, &level, crowd);
+            if !self.trams.is_empty() {
+                crowd.set_vehicles(self.trams.iter().filter_map(|t| t.seen(world)));
+                self.near.steer(crowd, &level);
+            }
         }
         self.changes.clear();
         let observer = self.observer.at(crate::time_of(self.steps, crate::DT_COUPLED));
@@ -560,7 +646,7 @@ impl Party {
     }
 
     /// What each worker did over the last second, for their physiology.
-    fn expose(&mut self) {
+    fn expose(&mut self, world: &World) {
         let air = Kelvin::STANDARD_AMBIENT;
         for (i, (w, id)) in self.walkers.iter().enumerate() {
             let around =
@@ -585,6 +671,8 @@ impl Party {
                 Activity::STANDING
             };
             self.people.expose(*id, activity, around);
+            let rain = self.rained.iter().find(|(k, _)| *k == i).map_or(Wet::DRY, |(_, w)| *w);
+            self.people.wet(*id, Wet { under: w.person.soaked(world), water: MELTWATER, ..rain });
         }
         let standing = self.riders.iter().map(|(_, id)| *id).chain(self.climbers.iter().map(|(_, id)| *id));
         let standing = standing.chain(self.doorman.iter().map(|(_, id)| *id));

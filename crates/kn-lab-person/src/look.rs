@@ -18,6 +18,8 @@ use crate::sim::{LabRes, Overlay};
 const SOLE: (f64, f64) = (0.30, 0.11);
 /// The largest body framed when a scene opens, m³: the grounds and roads are left out.
 const FRAMED: f64 = 2000.0;
+/// How much of a street is framed each way, m.
+const STREET: f64 = 14.0;
 
 /// A material's paint; a person's clothed limbs and boots (rubber's density) in a work jacket's orange, and mud, snow and ice as they look, by how heavy they are.
 fn paint(material: &Material) -> Paint {
@@ -37,15 +39,21 @@ fn paint(material: &Material) -> Paint {
     }
 }
 
-/// Frames a scene just built: the camera back and above the box its bodies span (the grounds and roads left out),
-/// looking at its middle.
+/// Frames a scene just built: the camera back and above the box its bodies span (the grounds and roads left out), or the
+/// middle of a crowd's street, looking at its middle.
 pub(crate) fn frame(mut lab: ResMut<LabRes>, mut camera: Query<&mut Flyer>) {
     let lab = &mut lab.0;
     let world = lab.site.world();
     let (mut lo, mut hi) = (DVec3::splat(f64::MAX), DVec3::splat(f64::MIN));
-    let small = world.bodies().filter(|b| world.shape(*b).is_some_and(|s| s.volume().value() < FRAMED));
-    for pose in small.filter_map(|b| world.pose(b)) {
-        (lo, hi) = (lo.min(pose.position), hi.max(pose.position));
+    if let Some(tram) = lab.site.trams().next().and_then(|t| t.seen(world)) {
+        // The street by the crowd's middle, not the tram at its far end.
+        let middle = lab.site.observer().with_z(tram.position.z);
+        (lo, hi) = (middle - DVec3::splat(STREET), middle + DVec3::splat(STREET));
+    } else {
+        let small = world.bodies().filter(|b| world.shape(*b).is_some_and(|s| s.volume().value() < FRAMED));
+        for pose in small.filter_map(|b| world.pose(b)) {
+            (lo, hi) = (lo.min(pose.position), hi.max(pose.position));
+        }
     }
     if lo.x <= hi.x
         && let Ok(mut flyer) = camera.single_mut()
@@ -203,8 +211,8 @@ pub(crate) fn prints(
 /// A ring laid on the ground, or a line, drawn over the bench.
 #[derive(Clone, Copy, Debug)]
 struct Mark {
-    /// The overlay it belongs to.
-    of: Overlay,
+    /// The overlay it belongs to; none for what is always there.
+    of: Option<Overlay>,
     /// Its ends; a ring's middle twice.
     ends: [DVec3; 2],
     /// A ring's radius, m.
@@ -221,7 +229,7 @@ pub(crate) struct Marks {
 
 /// The overlays: on balance, each full body's centre of mass on the ground (a white ring) and its capture point
 /// (`x + v / ω`, ω = √(g / h), a yellow ring) joined by a line; on reach, a line from each worker's shoulders to their
-/// hands.
+/// hands. And, always, the cloth that a drive shaft has hold of.
 pub(crate) fn mark(lab: Res<LabRes>, mut marks: ResMut<Marks>) {
     use kn_person::body::Joint;
     let marks = &mut *marks;
@@ -248,7 +256,7 @@ pub(crate) fn mark(lab: Res<LabRes>, mut marks: ResMut<Marks>) {
             let omega = kn_math::det::sqrt(9.806_65 / h);
             let ground = DVec3::new(c.x, feet.y - 0.08, c.z);
             let capture = ground + DVec3::new(v.x, 0.0, v.z) / omega;
-            let of = Overlay::Balance;
+            let of = Some(Overlay::Balance);
             marks.now.extend([
                 Mark { of, ends: [ground; 2], ring: Some(0.05), colour: white },
                 Mark { of, ends: [capture; 2], ring: Some(0.07), colour: yellow },
@@ -258,9 +266,12 @@ pub(crate) fn mark(lab: Res<LabRes>, mut marks: ResMut<Marks>) {
         for (shoulder, hand) in [(Joint::ShoulderLeft, Segment::HandLeft), (Joint::ShoulderRight, Segment::HandRight)] {
             let hand = p.body(hand).and_then(|b| world.pose(b)).map(|q| q.position);
             if let Some((s, h)) = p.anchor(world, shoulder).zip(hand) {
-                marks.now.push(Mark { of: Overlay::Reach, ends: [s, h], ring: None, colour: cyan });
+                marks.now.push(Mark { of: Some(Overlay::Reach), ends: [s, h], ring: None, colour: cyan });
             }
         }
+    }
+    for ends in lab.site.shafts().map(|s| s.strips(world)).unwrap_or_default() {
+        marks.now.push(Mark { of: None, ends, ring: None, colour: Color::srgb(0.95, 0.45, 0.1) });
     }
 }
 
@@ -274,7 +285,7 @@ pub(crate) fn overlay(
     let flat = Isometry3d::new(Vec3::ZERO, Quat::from_rotation_x(core::f32::consts::FRAC_PI_2));
     // Someone who came or went changes whose mark is whose: then they are drawn where they are.
     let before = if marks.before.len() == marks.now.len() { &marks.before } else { &marks.now };
-    for (b, n) in before.iter().zip(&marks.now).filter(|(_, n)| n.of == lab.0.overlay) {
+    for (b, n) in before.iter().zip(&marks.now).filter(|(_, n)| n.of.is_none_or(|of| of == lab.0.overlay)) {
         let ([b0, b1], [n0, n1]) = (b.ends, n.ends);
         let (from, to) = (stage.point(moment.between(b0, n0)), stage.point(moment.between(b1, n1)));
         match n.ring {

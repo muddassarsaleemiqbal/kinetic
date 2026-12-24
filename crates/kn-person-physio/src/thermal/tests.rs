@@ -1,6 +1,6 @@
 //! PER-16: the cold wind and the heated cab, and the two-node model's flows against a hand calculation.
 
-use kn_units::{Kelvin, Kilograms, Meters, MetersPerSecond, Seconds, Watts};
+use kn_units::{Kelvin, Kilograms, Meters, MetersPerSecond, Seconds, SquareMeters, Watts};
 
 use super::{Clothing, Medium, Surroundings, TwoNode, body_area, wbgt};
 
@@ -116,6 +116,24 @@ fn water_and_wet_clothing() {
     run(&mut wet, &gale(), Clothing { wetness: 1.0, ..Clothing::WORKWEAR }, 300);
     assert!(wet.skin().to_celsius() < dry.skin().to_celsius());
     assert!((Clothing { wetness: 1.0, ..Clothing::WORKWEAR }.effective() - 0.44).abs() < 1e-12);
+}
+
+/// Wet through at 5 °C in 10 m/s, workwear stands at the temperature the skin's heat and the air's agree on: the skin
+/// gives it `(33.7 − T) / 0.068`, the air takes `1.066 × (29.1 + 4.7) (T − 5)` dry and `1.066 × 16.5 × 29.1 (p(T) −
+/// 0.70)` with the water, which meet at 8.86 °C: 364 W/m² off the skin, 225 of it with the water, against 191 dry.
+#[test]
+fn wet_clothes_in_a_wind_stand_near_the_air() {
+    let rain = Surroundings { temperature: k(5.0), radiant: k(5.0), humidity: 0.8, ..gale() };
+    let off = |wetness: f64| {
+        let body = (SquareMeters::new(1.0), Kilograms::new(41.0));
+        let worn = Clothing { wetness, ..Clothing::WORKWEAR };
+        let e = TwoNode::neutral().step(body, Watts::new(58.2), Watts::new(0.0), &rain, worn, Seconds::new(0.01));
+        [e.dry.value(), e.drying.value()]
+    };
+    let ([dry, none], [wet, drying]) = (off(0.0), off(1.0));
+    eprintln!("dry {dry:.0} W/m², wet {wet:.0}, of which the water takes {drying:.0}");
+    assert!((dry / 191.0 - 1.0).abs() < 0.02 && none == 0.0);
+    assert!((wet / 364.0 - 1.0).abs() < 0.02 && (drying / 225.0 - 1.0).abs() < 0.02);
 }
 
 /// Heavy work in hot, humid sun: the body sweats and the core warms; ISO 7243's WBGT from its readings.

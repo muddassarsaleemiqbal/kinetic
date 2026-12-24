@@ -81,6 +81,11 @@ fn settle_and_get_up() {
     let prone = Sense { facing_up: -0.9, ..still };
     assert_eq!(run(&mut f, &prone, 95).state, State::GettingUp(Stage::Roll));
     assert_eq!(f.step(&prone).state, State::GettingUp(Stage::PushUp));
+    // A load on the back keeps them down until it is off.
+    let mut under = f.clone();
+    let held = Sense { held_down: true, ..prone };
+    assert_eq!(run(&mut under, &held, 2_400).state, State::Lying { supine: false });
+    assert_eq!(under.step(&prone).state, State::GettingUp(Stage::PushUp));
     let fours = Sense { height: 0.45, ..prone };
     assert_eq!(run(&mut f, &fours, 119).state, State::GettingUp(Stage::PushUp));
     assert_eq!(f.step(&fours).state, State::GettingUp(Stage::Rise));
@@ -141,8 +146,8 @@ fn durations_in_steps() {
     assert_eq!(a.step(&out).state, State::Falling);
 }
 
-/// Out for a second, a person standing goes limp at once, lies as long as it lasts and then gets up; out for good they lie until they are
-/// brought round.
+/// Out for a second, a person standing goes limp at once, lies as long as it lasts and then gets up; out for good they
+/// lie until they are brought round.
 #[test]
 fn out_is_limp_until_it_is_over() {
     let mut f = Fall::new(RATE);

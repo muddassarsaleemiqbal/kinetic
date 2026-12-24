@@ -99,7 +99,8 @@ and open windows/doors!) when inside a vehicle or heated workshop!
 
 Using DuBois body surface area $A_D = 0.202\,W^{0.425} H^{0.725}$ ($1.956\text{ m}^2$ for $80\text{ kg}, 1.755\text{ m}$)
 and effective clothing insulation $I_{\text{cl}}$ (`0.8 clo` standard workwear, `1.6 clo` winter gear, reduced by
-`45%` when soaked by rain or water immersion until dried indoors):
+`45%` when soaked by rain or water immersion until dried indoors; as built, decision §1237, wet clothes also stand near the wet
+bulb while they dry, `kn_person_physio::thermal::Wet`):
 
 ```text
 q_dry  = (T_skin − T_op) / (I_cl_eff + 1 / (f_cl · (h_c(u_2) + h_r)))    [W/m², sensible convective + radiative]

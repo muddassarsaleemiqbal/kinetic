@@ -32073,3 +32073,93 @@ wheel stayed as it stood when the vehicle was reduced. A machine that is no whee
 **Held to.** A trailing arm's hinge goes ahead by `tan θ` a metre up and its stub axle turns by `1 / (L cos θ)`, at five travels. Four arms braked with 1 kN each come to stand as far off reduced as whole. A car at 10 m/s, its rack a third of its stroke to the left and then to the right, turns within 2 % of the whole one's rate.
 
 **Left.** A slide's own force tables stay those of the wheel as the tree was made: at full lock the camber and the scrub change them.
+## 1179. A crowd gives way to vehicles, and a tram that shows it (`kn_person_crowd` `vehicles.rs`; `kn_stress::person` `tram.rs`; `person-body-balance.md` §5)
+
+**Missing.** The design has a crowd yield to moving vehicles and step back onto the kerb. Walkers saw walls and one another, and nothing told them of a machine.
+
+**Decided.**
+- **`World::set_vehicles`** gives the crowd the boxes of what drives among it, by the scene, as its walls are. A walker who means to cross a moving one's lane takes
+  the gap if it is as long as the lane is wide at their own speed and 3 s more, the *Highway Capacity Manual*'s critical headway for one person (2010, equation 19-69); if not
+  they walk up to the lane's edge and stand. One caught on the lane goes on or back, whichever is sooner, as fast as they go.
+- **One that stands** is a wall they go round, held off its side by Helbing and Molnár's push of a border (1995, 10 m²/s² and 0.2 m).
+- **The same rule steers whole bodies** near the player: the crowd says which way, their own balance walks it. The tram itself is a body, so whoever does not get out
+  of its way is hit by it and thrown by the solver.
+- **The scene** is the person lab's town, bench 6's P3: a 20 t tram 12 m long on a rail through the street, 30 km/h at most, off at 1.0 m/s² and braked at 1.2.
+
+**Found.** Walkers who had come 0.1 m over the edge as they stopped counted themselves as caught on the lane and rushed on in front of the tram: a quarter of a metre
+over now still counts as standing at it. In 45 s nobody comes nearer the tram's outline than 0.51 m, and some do stand and wait.
+
+**Left.** Drivers who brake for people, and people who misjudge a gap.
+## 1233. A driver's seat on a spring, and three on a farm track (`kn_stress::person` `seat.rs`, `cab.rs`, `deck.rs`; `person-motion-interaction.md` §3.1)
+
+**Missing.** Every seat was bolted to its cab's floor; the design's step 3 asks for the real suspension sagging under the operator.
+
+**Decided.** The pan and back ride on a slider over a foot bolted to the cab: a spring wound up to the operator's weight by a dial, 1.3 Hz with who it is set for and 0.3 of critical
+(estimates from makers' sheets for mechanical suspension seats), and rubber buffers for the last 15 mm of its 60 mm each way. Bench 3 has three more operators, on one farm
+track: five sines from 2 to 4 Hz, 1.58 m/s² RMS, where ISO 7096 has the machines that need such seats. One seat is bolted down, one is set for its 80 kg operator, one for a child of 35 kg.
+
+**Held to.** Each sine through a damped spring, `√((1 + (2ζr)²) / ((1 − r²)² + (2ζr)²))`: 0.774 m/s² together by hand. The one set for a child stands down on its buffer.
+On the bolted seat they feel 1.59 m/s² RMS, on their own spring 0.75, and on the child's setting 2.86: worse than no spring at all.
+
+**Rejected.** The spine's own spring in the hand's figure: it is a hundred times stiffer than the seat's. An air spring with its valve: `kn_net_ac`'s air systems have one, and a truck cab in the
+traction lab can hang its seat on it when it has a driver.
+## 1234. A worker pinned under a pallet, who stays down under it (`kn_couple_person` `blow.rs`; `kn_stress::person` `pinned.rs`; `person.md` §9.3, `person-body-balance.md` §4.3)
+
+**One law of two.** This work had a law of its own for a squeezed chest, a time to die as a power of the load through the two pairs quoted from Hopkins and others' crowd pressure work of 1993: 15 s under 6,227 N, 4 to 6 minutes under
+1,112. §1331 came to main first and is kept, and this one is taken out. It rests on loads that people were laid under and on cases, not on figures told at second hand; its volunteers bore 1,000 N with no harm, a tenth under the load that the
+other kills by; and it runs on the breath that drowning runs on, so that a person has one want of air and not two.
+
+**Carried over.** The scene: `C` on bench 1 knocks the worker down and sets a pallet of bricks, 300 kg, on their chest, and `C` again takes it off. The panel says what is on it and how much of a breath that leaves. 2.7 kN of the pallet's 2.94 bears on
+the chest and leaves them no breath; the knock wears off in 2 s, they lie awake under it, and are out 2 min 30 s after it came. Taken off then, they come round in 10 s.
+
+**They stay down.** Awake again under the pallet, they got up and threw 300 kg off. While more has stayed on the trunk for some 0.3 s than a strong person presses, 800 N (Hopkins' men bore 623 to 800 N against a bar), they lie now
+(`kn_person_balance::fall::Sense::held_down`). A blow, or the ground met in a fall, is over before that.
+
+**Left.** The fast end: a chest crushed hard stops the blood as well as the breath, and 6 kN kills in seconds, not minutes (§1331 leaves it too). Broken ribs that stay broken, and what the clinic makes of them. Someone
+buried to the chest, whose chest is held by soil and not by bodies.
+
+## 1235. What lies on a boot's sole, and a gentle push-out (`kn_couple_person` `soles.rs`; `person-body-balance.md` §2.3, §2.4)
+
+**Missing.** `World::set_push_out` and `World::set_film` were built for the person, and the person set neither: a machine's part that got into a body flung it off at 3 m/s, and a boot out of a river gripped a steel deck as a dry one.
+
+**Decided.** Every segment is pushed out at 0.5 m/s at most, the design's figure; blows are untouched, since those are the velocities' own. A foot that comes down takes up the floor's film, one that wades is
+wet, and what is on a sole goes with each footfall: a quarter of the water, so that wet prints fade over a dozen steps, and a tenth of the oil (estimates). Grip follows from the pairs' measured shares.
+
+**A step a little wider in wet boots.** A walker's foot lands a centimetre outside where the capture point is going (Hof 2008), and a wet sole slid 24 mm inward as it took the weight: a swimmer who walked out of the pool tipped over that
+foot a metre up the bank, at every one of eight small pushes on the way. On dry land a step is now placed up to 5 cm wider by how wet or oily the soles are (estimate: at 3 cm two pushes of seven still tipped them, at 5 and at 7 none of five). With a foot in the
+water the wader's own law stands: there 4.5 cm more brought them down.
+Ice stays where it is.
+
+**Rejected.** A sole of two rubbers, a soft heel and a hard toe: friction here goes by the kind of material on either side, both would be rubber, and no measurement of a boot's
+compounds by themselves was found to give them separate values.
+## 1236. A bare drive shaft takes a sleeve, and its guard (`kn_couple_person::snag`; `kn_stress::person` `shaft.rs`; `machines-drivetrain.md` §5.3)
+
+**Missing.** The design says a missing or unpinned guard leaves the bare turning shaft a danger to the player on foot. A shaft pushed a limb aside by contact and no more.
+
+**Decided.**
+- **The catch.** Sleeves and trouser legs hang 35 mm off their limbs. Cloth that lies on a round part while that part turns once under it is drawn round it, smooth or not. That is the
+  safety literature's account: a shaft wraps clothes at half and a quarter of its speed too, sooner than the half second in which a person pulls back (Penn State Extension, "Power take-off (PTO)
+  safety"), and a quarter of 540 rpm makes its turn in 0.44 s; a smooth one does it by holding the cloth against itself (eXtension, "Mechanical hazards: wrap points").
+- **The guard** is a part like the shaft and needs no rule of its own. Held by its chain it stands still, so nothing turns under the cloth. With its chain off and its bearings seized it turns with the shaft and
+  catches as the bare one does, which is what the same sheet says of a guard that does not spin freely.
+- **The pull** is the solver's: the strip is a rope from the limb to a drum on the part, and the part's own turning winds it on. The shaft's drive pays for it.
+- **The tear.** A hand's breadth of 255 g/m² workwear carries 2 kN (1,000 N for a 50 mm strip along the warp, ISO 13934-1, from a maker's sheet). Then that limb is bare.
+
+**The scene.** Person lab bench 7, behind the live machines: three workers reach over a shaft at 540 rpm for the straw on it, in a guard on its chain, in one seized to the shaft, and bare. `K` stops the tractors.
+The chained guard keeps still and nothing catches. The seized one, turning, tears its sleeve off at 2.1 kN after 3.4 s, the bare shaft its at 3.2 kN after 4.5 s; both turn on at 540 rpm, and nobody is off their feet.
+
+**Left.** Long hair and a jacket's hem; an arm that is wound on with its sleeve, whose bones the person's joints do not break.
+## 1237. Clothes soaked by rain or a river (`kn_person_physio::thermal` `wet.rs`; `kn_stress::person` `site.rs`; `person-physiology-camera.md` §1.2)
+
+**Missing.** Clothing had a wetness that cut its insulation by 45 %, and nothing in the game ever wetted it: a walker waded a river and stood in rain dry.
+
+**Decided.**
+- **Rain** lands on a person's area from above and, in a wind, on their front (Fanger 1970's projected areas of a standing person, 2 mm drops that fall at 6.5 m/s, Gunn and Kinzer 1949), and the clothes take it up until they hold about their own
+  weight, 1 kg on a square metre for each clo (an estimate). In 10 mm/h workwear is half wet after 8.5 minutes at 10 m/s and after an hour in still air.
+- **Water they stand in** soaks what is under it at once and takes the heat of that share of the skin as water does; the share is by each segment's length and thickness, off the solver's own poses.
+- **Drying.** The 45 % alone left out the most of it. Wet clothes stand at the temperature at which the skin's heat through them is what the air takes, dry and with the water that leaves; that water is what dries them. At 5 °C
+  and 10 m/s, wet through, they stand at 8.9 °C and the skin gives 364 W/m² against 191 dry, 225 of it with the water.
+
+**The scene.** Person lab bench 5 has two more standing in an autumn wind at 5 °C, one of them in the rain, and bench 2's river and ford are 6 °C; the comfort lines (`O`) say how wet each one's clothes are.
+
+**Left.** Rain seen on them, hands too cold for fine work, and the gasp of cold water, which goes with swimming.

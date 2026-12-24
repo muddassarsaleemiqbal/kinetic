@@ -9,6 +9,7 @@ use crate::grid::Grid;
 use crate::lod::{Lod, LodPolicy};
 use crate::routes::{Plan, Route};
 use crate::social_force::{Params, drive, repulsion};
+use crate::vehicles::{Vehicle, give_way};
 
 mod levels;
 
@@ -34,6 +35,9 @@ pub struct Crowd {
     grid: Grid,
     next: Vec<Handoff>,
     pending: Vec<(usize, Lod, Handoff, f64)>,
+    /// The vehicles about them, as they were told last.
+    #[serde(default)]
+    vehicles: Vec<Vehicle>,
 }
 
 /// A whole tick count as seconds.
@@ -78,7 +82,34 @@ impl Crowd {
             grid: Grid::new(Params::HELBING_MOLNAR.reach),
             next: Vec::new(),
             pending: Vec::new(),
+            vehicles: Vec::new(),
         }
+    }
+
+    /// Tells them of the vehicles about them, before a tick: they give way to these until told of others.
+    pub fn set_vehicles(&mut self, vehicles: impl IntoIterator<Item = Vehicle>) {
+        self.vehicles.clear();
+        self.vehicles.extend(vehicles);
+    }
+
+    /// The vehicles they give way to.
+    #[must_use]
+    pub fn vehicles(&self) -> &[Vehicle] {
+        &self.vehicles
+    }
+
+    /// The velocity at which someone whose body is stepped elsewhere goes now, who stands at `at` and means to walk at
+    /// `means`: they give way to the vehicles. One who means to stand and whose schedule has them walking has been held
+    /// up, and sets off `facing` at its pace.
+    #[must_use]
+    pub fn steers(&self, id: AgentId, at: DVec3, means: DVec3, facing: DVec3) -> DVec3 {
+        let pace = |a: &Agent| self.routes.get(a.plan.route).map_or(0.0, |r| a.plan.at(r, self.time()).1.length());
+        let means = if self.vehicles.is_empty() || means.length() > 0.1 {
+            means
+        } else {
+            facing * self.agent(id).map_or(0.0, pace)
+        };
+        give_way(at, means, FASTEST * means.length(), &self.vehicles).0
     }
 
     /// The crowd's time, s.
@@ -169,10 +200,11 @@ impl Crowd {
         let agents = &self.agents;
         self.grid.rebuild(self.live.iter().filter_map(|i| agents.get(*i).map(|a| (*i, a.state.position))));
         let (routes, params, grid) = (&self.routes, &self.params, &self.grid);
+        let vehicles = &self.vehicles;
         self.live
             .par_iter()
             .map(|i| match agents.get(*i) {
-                Some(a) if a.lod == Lod::Kinematic => walk(a, *i, agents, routes, grid, params, ground, t, h),
+                Some(a) if a.lod == Lod::Kinematic => walk(a, *i, agents, routes, grid, params, vehicles, ground, t, h),
                 Some(a) => a.state,
                 None => Handoff::default(),
             })
@@ -198,6 +230,7 @@ fn walk(
     routes: &[Route],
     grid: &Grid,
     params: &Params,
+    vehicles: &[Vehicle],
     ground: &(impl Ground + Sync),
     t: f64,
     h: f64,
@@ -216,7 +249,8 @@ fn walk(
         desired *= fastest / len;
     }
     let facing = DVec3::new(det::cos(s.heading), 0.0, det::sin(s.heading));
-    let mut accel = drive(desired, s.velocity, params);
+    let (go, push) = give_way(s.position, desired, fastest, vehicles);
+    let mut accel = drive(go, s.velocity, params) + push;
     grid.near(s.position, |j| {
         if j != me
             && let Some(b) = agents.get(j)

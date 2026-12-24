@@ -9,6 +9,7 @@ use kn_physics::{BodyDesc, Material, Pose, Shape};
 use super::lane::{HALF_WIDTH, Lane, LaneKind};
 use super::site::Observer;
 use super::town;
+use super::tram::Tram;
 use super::{PersonKind, Site, SiteError, Walker};
 
 /// P1's and P5's lanes, ten to a block: level twice, carrying a crate twice, mud, snow, a 5° and a 10° ramp, and stairs
@@ -28,6 +29,9 @@ const SITE_LANES: [LaneKind; 10] = [
 
 /// The decks' and cabs' pitch across, m: a 6 m deck and a gap.
 const DECK_PITCH: f64 = 8.0;
+
+/// How far off the crowd's middle its tram's street runs, m: across the site's outer walkways and the town's rings.
+const STREET: f64 = 25.0;
 
 /// The lanes' pitch across, m.
 const PITCH: f64 = 2.0 * HALF_WIDTH + 0.4;
@@ -57,6 +61,8 @@ impl PersonKind {
                 site.world_mut().add_body(&floor).map_err(|_| SiteError)?;
                 let swing = Observer::Swinging { amplitude: 150.0, period: 200.0 };
                 site.set_crowd(town::crowd(DVec3::ZERO, k, 100, town::ACTIVE), swing);
+                let tram = Tram::new(site.world_mut(), STREET)?;
+                site.add_tram(tram);
             }
             Self::Everything => {
                 // The crowd's town 1 km off the site, its levels reckoned from the town's centre.

@@ -65,6 +65,8 @@ mod roll;
 pub mod scramble;
 pub mod seat;
 pub mod slide;
+pub mod snag;
+pub mod soles;
 pub mod stand;
 pub mod statics;
 pub mod step;

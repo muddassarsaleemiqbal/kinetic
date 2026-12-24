@@ -248,6 +248,7 @@ Virtual Model Control (VMC)** (Pratt et al. 2001, *Int. J. Robotics Research* 20
    - **Machine contact spikes do not fling.** Person contacts cap push-out at about **0.5 m/s** (per-body cap; the
      core's global push-out reaches 3 m/s, which would fling a person when a machine part penetrates them); the real
      shove is carried by the velocity rows, so the knockback trigger ($\Delta v > 2.2$ m/s, §4.1) is a real hit.
+     As built (decision §1235): `kn_couple_person::PUSHED` on every segment.
    - **No tunnelling.** A forearm capsule is 3.8 cm in radius; above about 9 m/s (a fall of more than 4.4 m) a limb
      travels far enough in a step to pass through a 5 mm plate, so person links carry **speculative contacts** above
      9 m/s.
@@ -262,7 +263,8 @@ Virtual Model Control (VMC)** (Pratt et al. 2001, *Int. J. Robotics Research* 20
 Each LOD0 foot queries `kn-terrain-contact` ([`terrain.md` §5.1](terrain.md#51-what-terrain-gives-a-contact-patch-patchquery--patchsample))
 using a **4-point boot sole `PatchQuery`** (`heel`, `ball_medial`, `ball_lateral`, `toe`; `width = 0.105 m`,
 `length = 0.275 m`, `grouser_height = 0.008 m` boot lug tread) plus rigid-body contact queries from `kn-contact` (for
-vehicle decks, metal `step`s, stairs, and concrete floors):
+vehicle decks, metal `step`s, stairs, and concrete floors). As built (decision §1235), a sole takes up the water and the oil of
+the floor it comes down on and leaves them on the next ones, and the pair's grip goes by them:
 - **Slopes:** Up to $\arctan(\mu_{\text{boot}})$ (typically $32^\circ\text{–}38^\circ$ dry rock/earth, $20^\circ\text{–}25^\circ$
   loose gravel/scree, $6^\circ\text{–}10^\circ$ wet ice). Above sustainable walk slope, the balance controller leans into
   the slope and transitions to scrambling/hand-bracing or slides realistically downslope.
@@ -354,7 +356,9 @@ Every contact impulse exceeding `150 N·s` on the `HeadNeck`, `Torso`, or limbs 
 - **Peak torso deceleration ($g$)** and **crush force** (e.g. a vehicle slipping off a `jack` without axle stands,
   `docs/catalogue/tools.md` `jack`).
 - **Clinic triggers** (`person.md` §9.3): the impact-severity table above, a sustained crush force on the torso, and
-  the airway submerged, each with a cited threshold, counted in integer steps.
+  the airway submerged, each with a cited threshold, counted in integer steps. As built for the crush (decisions
+  §1331, §1234): what the load leaves of a breath, `kn_person_physio::crush`, on the airway that drowning runs on; and
+  someone under more than they can push off stays down.
 - **Policy separation:** `kn-person-body` only outputs the deterministic `ImpactEvent { part, impulse_ns, peak_g, hic_15, crush_n }`. How harshly gameplay responds (stagger-and-dust-off vs brief fade-to-base-clinic vs optional realistic injury) is a clean gameplay policy decided by the owner (`person.md` §9.3 Q1)!
 
 ### 4.4 Physical get-up controller
@@ -390,7 +394,8 @@ seamless levels of detail with conserved state across transitions (`docs/fidelit
 Each agent accelerates toward its spline waypoint $\mathbf{e}_i^0$ with relaxation time $\tau = 0.5\text{ s}$ while
 receiving short-range exponential repulsion from nearby people ($r < 1.5\text{ m}$), moving vehicles (hard yield / step
 back onto kerb!), and static obstacles via a deterministic spatial cell grid (sorted ascending `AgentId` sums — zero
-thread-order drift!).
+thread-order drift!). As built for vehicles (decision §1179): `kn_person::crowd::give_way`, the *Highway Capacity Manual*'s
+critical headway before a lane, and a border's push from one that stands.
 
 ---
 

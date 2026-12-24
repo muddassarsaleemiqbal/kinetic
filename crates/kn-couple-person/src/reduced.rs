@@ -112,6 +112,7 @@ impl Reduced {
         let at = ground_point + DVec3::Y * height;
         let desc = BodyDesc::dynamic(shape, SLIDING, Pose::new(at, upright)).with_mass(props);
         let body = world.add_body(&desc).map_err(|_| SpawnError::Body)?;
+        world.set_push_out(body, Some(crate::soles::PUSHED));
         world.set_group(body, group);
         let topple = STIFFER * mass * kn_person_balance::lipm::G * height;
         let mut rows = Vec::with_capacity(3);

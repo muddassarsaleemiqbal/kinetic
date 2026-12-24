@@ -7,7 +7,7 @@ use kn_units::{
 
 use crate::fatigue::{Capacity, Effects, Reserve, breathing};
 use crate::metabolic::{Posture, Surface, locomotion, total};
-use crate::thermal::{Clothing, Medium, Surroundings, TwoNode, body_area};
+use crate::thermal::{Clothing, Medium, Surroundings, TwoNode, VAPOUR, Wet, body_area};
 use crate::vibration::{RideMeter, SeatAcceleration};
 
 /// Breath shows as mist in air colder than this, °C (`person-physiology-camera.md` §1.2).
@@ -81,6 +81,8 @@ pub struct Readout {
     pub mist: bool,
     /// The seat's running weighted acceleration, ISO 2631-1's comfort value.
     pub ride: MetersPerSecondSquared,
+    /// How soaked the clothes are, 0 to 1.
+    pub wetness: f64,
 }
 
 /// One person's physiology: the reserve, the two-node body, the clothes and the seat's vibration meter. No hunger,
@@ -93,6 +95,7 @@ pub struct Physio {
     reserve: Reserve,
     body: TwoNode,
     clothing: Clothing,
+    wet: Wet,
     metabolic: Watts,
     mist: bool,
     ride: RideMeter,
@@ -109,6 +112,7 @@ impl Physio {
             reserve: Reserve::full(Capacity::REFERENCE),
             body: TwoNode::neutral(),
             clothing: Clothing::WORKWEAR,
+            wet: Wet::DRY,
             metabolic: Posture::Standing.basal(),
             mist: false,
             ride: RideMeter::new(),
@@ -124,6 +128,11 @@ impl Physio {
     /// Changes the clothing (winter gear on, soaked by a wade, dried indoors).
     pub fn wear(&mut self, clothing: Clothing) {
         self.clothing = clothing;
+    }
+
+    /// The rain or the water the person is in from now on.
+    pub fn wet(&mut self, wet: Wet) {
+        self.wet = wet;
     }
 
     /// The two-node body.
@@ -144,7 +153,10 @@ impl Physio {
         let moving = locomotion(self.mass, activity.load, activity.speed, activity.grade, terrain);
         let moving = if activity.posture == Posture::Seated { Watts::new(0.0) } else { moving };
         let work = total(activity.posture, moving, activity.mechanical, activity.holding);
-        let exchange = self.body.step((self.area, self.mass), work, activity.mechanical, around, self.clothing, dt);
+        let (body, wet) = ((self.area, self.mass), self.wet);
+        let exchange = self.body.step_wet(body, (work, activity.mechanical), (around, &wet), self.clothing, dt);
+        let dried = Kilograms::new(exchange.drying.value() * dt.value() / VAPOUR);
+        self.clothing.soak(&wet, self.area, (around.air_speed, dried), dt.value());
         self.metabolic = work + exchange.shivering;
         let capacity = self.capacity.in_heat(around.wbgt());
         self.reserve.step(capacity, self.metabolic, activity.resting, dt);
@@ -167,6 +179,7 @@ impl Physio {
             cold: self.body.cold(),
             mist: self.mist,
             ride: self.ride.comfort(),
+            wetness: self.clothing.wetness,
         }
     }
 

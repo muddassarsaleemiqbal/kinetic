@@ -8,6 +8,7 @@
 //! - [`grid`]: a deterministic spatial grid of cells sorted by cell and id.
 //! - [`social_force`]: Helbing & Molnár's (1995) social force, the drive towards the schedule and the elliptical
 //!   repulsion from other people.
+//! - [`vehicles`]: walkers who give way to what drives through them.
 //! - [`Crowd`]: everyone, the kinematic tier stepped at 30 Hz on any number of threads with the same result, the
 //!   statistical tier analytic, and the hand-offs between tiers continuous in position, velocity and gait phase.
 //!
@@ -20,7 +21,9 @@ pub mod grid;
 pub mod lod;
 pub mod routes;
 pub mod social_force;
+pub mod vehicles;
 
 pub use crowd::{AgentId, Crowd, Handoff, Transition};
 pub use lod::{Lod, LodPolicy};
 pub use routes::{Plan, Route, Schedule};
+pub use vehicles::Vehicle;

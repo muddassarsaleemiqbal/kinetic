@@ -175,6 +175,7 @@ There is **no teleporting through closed doors or walls into seats**:
    `ladder` rungs and `handrail`s (using the 3-point climbing controller below) to the doorway, ducks through the opening
    while holding the A-pillar grab handle, pivots the pelvis onto the `seat` cushion, and transfers full body weight onto
    the `seat`'s real suspension (`spring_mechanical` / `air_spring` + `damper` visibly sags under the 80 kg operator!).
+   As built (decision §1233): `kn_stress::person::seat`, a spring seat with a dial for the operator's weight.
 4. **Seat belt (`cab.md` `seat_belt`):** Once seated, pressing the belt key (or auto-prompted with realism hint) drives
    the right/left hand across the chest to latch the buckle (`sensor_presence` closes, turning off the cab warning lamp!).
    While buckled, **two bounded unilateral `ExternalRow` webbing constraints** (lap belt across `Pelvis`, diagonal

@@ -72,7 +72,7 @@ pub(super) fn storm<'a>(world: &mut World, riders: impl Iterator<Item = &'a mut 
         let blows = match rider.deck.motion {
             Motion::Sway => gust,
             Motion::Heave | Motion::Pitch => SEA,
-            Motion::Truck | Motion::TruckCalm | Motion::Braking => 0.0,
+            Motion::Truck | Motion::TruckCalm | Motion::Braking | Motion::Field => 0.0,
         };
         let wind = -DVec3::X * (blows * up);
         let _ = rider.person.in_wind(world, |_| wind, AIR);

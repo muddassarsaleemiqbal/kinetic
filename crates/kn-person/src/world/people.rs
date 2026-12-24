@@ -4,7 +4,7 @@ use kn_math::DVec3;
 use kn_person_body::Build;
 use kn_person_crowd::{AgentId, Crowd, Lod, Transition};
 use kn_person_motion::gait::Ground;
-use kn_person_physio::thermal::Surroundings;
+use kn_person_physio::thermal::{Surroundings, Wet};
 use kn_person_physio::vibration::SeatAcceleration;
 use kn_person_physio::{Activity, Physio, Readout};
 use kn_units::{Kelvin, Seconds};
@@ -112,6 +112,13 @@ impl PersonWorld {
         if let Some(p) = self.person_mut(id) {
             p.activity = activity;
             p.around = around;
+        }
+    }
+
+    /// The rain or the water a person is in from now on.
+    pub fn wet(&mut self, id: PersonId, wet: Wet) {
+        if let Some(p) = self.person_mut(id) {
+            p.physio.wet(wet);
         }
     }
 

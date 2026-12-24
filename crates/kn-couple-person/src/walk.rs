@@ -73,6 +73,9 @@ const COLLISION: f64 = 0.10;
 const NARROWEST: f64 = 0.08;
 /// The farthest, m (estimate, §416).
 const WIDEST: f64 = 0.40;
+/// How much wider a step is placed with soles wet or oily all over, m (estimate): what a sole slides in as it takes the
+/// weight.
+const SLICK: f64 = 0.05;
 /// The shortest a walking step is placed, over its planned length (estimate, `docs/decisions.md` §428).
 const SHORTEST: f64 = 0.6;
 /// The longest, over its planned length (estimate, §428).
@@ -554,7 +557,7 @@ impl Person {
         let (wider, [narrowest, widest]) = match high {
             _ if path.tread.is_some() => (treads::WIDER, treads::WIDTHS),
             Some(_) => (0.0, high::HIGH_WIDTHS),
-            None => (0.0, [NARROWEST, WIDEST]),
+            None => (SLICK * self.slick(), [NARROWEST, WIDEST]),
         };
         let placed = out * det::clamp(out * predicted + width / (e_step + 1.0) + wider, narrowest, widest);
         // Along it the same way, once the swing is far enough on for the pendulum's prediction to hold (early in a

@@ -1,5 +1,5 @@
-//! The person lab's benches 1–5, 7 and 8 (`person.md` §8.2), each a [`Site`] built here so the lab (`--lab person`) and the
-//! forge build and step the very same thing. Bench 6 is the monster scenes P1–P5 themselves.
+//! The person lab's benches 1–5, 7 and 8 (`person.md` §8.2), each a [`Site`] built here so the lab (`--lab person`)
+//! and the forge build and step the very same thing. Bench 6 is the monster scenes P1–P5 themselves.
 
 use kn_math::DVec3;
 use kn_person::physio::thermal::{Medium, Surroundings};
@@ -14,6 +14,7 @@ use super::driver::Driver;
 use super::lane::{Lane, LaneKind};
 use super::live::Live;
 use super::pusher::Pusher;
+use super::shaft::Shafts;
 use super::slopes::Sloper;
 use super::tools::Tools;
 use super::{Site, SiteError, Walker};
@@ -36,8 +37,8 @@ pub enum PersonBench {
     /// Bench 5: comfort: a worker in a −10 °C, 10 m/s gale, one in a +20 °C cab's air, one walking up a 10° ramp
     /// (Pandolf and W′), and an operator riding the cab (ISO 2631-1).
     Comfort,
-    /// Bench 7: a hand on something live: three workers take hold of machines whose insulation has failed to the casing, one with its earth wire whole, one with
-    /// only a residual-current device, one with neither.
+    /// Bench 7: a hand on something live: three workers take hold of machines whose insulation has failed to the
+    /// casing, one with its earth wire whole, one with only a residual-current device, one with neither.
     Shock,
     /// Bench 8: tools in the hands: a jack pumped up under a trailer and a nut tightened to its torque.
     Tools,
@@ -139,7 +140,7 @@ impl PersonBench {
                 }
             }
             Self::Cab => {
-                floor(&mut site, DVec3::ZERO, 10.0)?;
+                floor(&mut site, DVec3::Z * 14.0, 24.0)?;
                 let d = Driver::new(site.world_mut(), DVec3::ZERO, group())?;
                 site.add_driver(d);
                 let c = Cab::new(site.world_mut(), DVec3::new(0.0, 0.0, 8.0), group())?;
@@ -147,15 +148,24 @@ impl PersonBench {
                 let groups = [group(), group()];
                 let d = Doorman::new(site.world_mut(), DVec3::new(0.0, 0.0, -4.0), groups)?;
                 site.add_doorman(d);
+                // Three on a farm track: a seat bolted down, one on its spring, and one on a spring set for a child's
+                // weight.
+                for (dial, z) in [(None, 16.0), (Some(80.0), 24.0), (Some(35.0), 32.0)] {
+                    let fit = (Motion::Field, true, dial.map(kn_units::Kilograms::new));
+                    let c = Cab::driven(site.world_mut(), DVec3::Z * z, group(), fit)?;
+                    site.add_cab(c);
+                }
             }
             Self::Climb => {
                 climbs(&mut site, wet, group)?;
             }
-            Self::Comfort => comfort(&mut site, group)?,
+            Self::Comfort => comfort(&mut site, &mut group)?,
             Self::Shock => {
                 floor(&mut site, DVec3::ZERO, 10.0)?;
-                let live = Live::new(site.world_mut(), DVec3::ZERO, group)?;
+                let live = Live::new(site.world_mut(), DVec3::ZERO, &mut group)?;
                 site.add_live(live);
+                let shafts = Shafts::new(site.world_mut(), DVec3::X * -4.0, group)?;
+                site.add_shafts(shafts);
             }
             Self::Tools => {
                 floor(&mut site, DVec3::ZERO, 10.0)?;
@@ -178,8 +188,9 @@ impl PersonBench {
 /// Bench 9's slopes: how steep, °, how long, m level, and their friction: smooth wet clay or steel, dry rock, and rough rock (estimates).
 const SLOPES: [(f64, f64, f64); 3] = [(-38.0, 6.5, 0.45), (18.0, 2.0, 0.9), (33.0, 6.0, 1.5)];
 
-/// The comfort chamber: one in a gale at −10 °C, one in still warm air, one walking up a ramp, and one in a frozen cab.
-fn comfort(site: &mut Site, mut group: impl FnMut() -> u32) -> Result<(), SiteError> {
+/// Workers in a gale at 10 below, in still air, up a ramp, and in a cold autumn wind, dry and in the rain; and one in a
+/// cab.
+fn comfort(site: &mut Site, group: &mut impl FnMut() -> u32) -> Result<(), SiteError> {
     let gale = Surroundings {
         medium: Medium::Air,
         temperature: Kelvin::from_celsius(-10.0).unwrap_or(Kelvin::STANDARD_AMBIENT),
@@ -188,10 +199,17 @@ fn comfort(site: &mut Site, mut group: impl FnMut() -> u32) -> Result<(), SiteEr
         humidity: 0.7,
     };
     let warm = Surroundings::still_air(Kelvin::STANDARD_AMBIENT);
-    for (i, (kind, around)) in
-        [(LaneKind::Level, Some(gale)), (LaneKind::Level, Some(warm)), (LaneKind::Ramp(10.0), None)]
-            .into_iter()
-            .enumerate()
+    let five = Kelvin::from_celsius(5.0).unwrap_or(Kelvin::STANDARD_AMBIENT);
+    let autumn = Surroundings { temperature: five, radiant: five, humidity: 0.8, ..gale };
+    for (i, (kind, around)) in [
+        (LaneKind::Level, Some(gale)),
+        (LaneKind::Level, Some(warm)),
+        (LaneKind::Ramp(10.0), None),
+        (LaneKind::Level, Some(autumn)),
+        (LaneKind::Level, Some(autumn)),
+    ]
+    .into_iter()
+    .enumerate()
     {
         let lane = Lane { kind, start: 0.0, z: 3.0 * f64::from(u32::try_from(i).unwrap_or(0)), floor: 0.0 };
         lane.build(site.world_mut()).map_err(|_| SiteError)?;
@@ -202,7 +220,9 @@ fn comfort(site: &mut Site, mut group: impl FnMut() -> u32) -> Result<(), SiteEr
             site.set_climate(i, a);
         }
     }
-    let c = Cab::new(site.world_mut(), DVec3::new(0.0, 0.0, 12.0), group())?;
+    // The last of them in the rain, 10 mm an hour of it.
+    site.set_rain(4, MetersPerSecond::new(0.01 / 3_600.0));
+    let c = Cab::new(site.world_mut(), DVec3::new(0.0, 0.0, 18.0), group())?;
     site.add_cab(c);
     site.freeze_cabs();
     Ok(())
@@ -245,6 +265,25 @@ fn floor(site: &mut Site, at: DVec3, half: f64) -> Result<(), SiteError> {
 #[cfg(test)]
 mod tests {
     use super::PersonBench;
+
+    /// Five seconds in 10 mm/h at 10 m/s put 2.13 g/s on the last of the comfort bench's workers, a hundred and
+    /// fiftieth of what their clothes hold, and none on the one beside them. The one in the ford has their legs soaked
+    /// at once.
+    #[test]
+    fn the_rain_and_the_ford_soak_who_stands_in_them() {
+        let wetness = |bench: PersonBench| {
+            let mut site = bench.build(false).unwrap();
+            for _ in 0..=60 * 5 {
+                let _ = site.frame();
+            }
+            let view = site.people().snapshot(&|_: f64, _: f64| 0.0);
+            view.people.iter().map(|p| p.readout.wetness).collect::<Vec<_>>()
+        };
+        let (comfort, moving) = (wetness(PersonBench::Comfort), wetness(PersonBench::Platforms));
+        println!("{comfort:.4?} {moving:.3?}");
+        assert!((comfort[4] / (5.0 * 2.13e-3 / 1.565) - 1.0).abs() < 0.1 && comfort[..4].iter().all(|w| *w <= 0.0));
+        assert!(moving.iter().any(|w| (0.1..0.5).contains(w)) && moving.iter().any(|w| *w <= 0.0));
+    }
 
     /// Every bench builds and steps.
     #[test]

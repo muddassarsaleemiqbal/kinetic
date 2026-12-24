@@ -27,12 +27,16 @@ mod driver;
 mod gale;
 mod lane;
 mod live;
+mod pinned;
 mod pusher;
 mod rail;
+mod seat;
+mod shaft;
 mod site;
 mod slopes;
 mod tools;
 pub(crate) mod town;
+mod tram;
 mod walker;
 
 pub use benches::PersonBench;
@@ -48,6 +52,7 @@ pub use kn_impact::Catch;
 pub use lane::{Lane, LaneKind};
 pub use live::{Guarded, Live, Shocked};
 pub use pusher::{ICE, Pusher};
+pub use shaft::{Cover, Reached, Shafts};
 pub use site::{Observer, Party, STEPS_PER_FRAME, Site, SiteSplit, Tally, round_trip};
 pub use slopes::{OnSlope, Slope, Sloper};
 pub use tools::{

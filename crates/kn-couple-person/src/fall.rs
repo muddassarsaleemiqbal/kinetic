@@ -28,14 +28,15 @@ use crate::walk::turn::between;
 /// How far from the way asked a person may face and still balance about it, rad (estimate, §711): a fall's twist.
 const FACES: f64 = 0.35;
 
-/// The arms' share of the stiffness they hang the body on a rung by, while they reach out to catch it: at 0.15 a head met the floor in one
-/// backward fall in five and at 0.4 the arms folded under the body (trials, §911).
+/// The arms' share of the stiffness they hang the body on a rung by, while they reach out to catch it: at 0.15 a head
+/// met the floor in one backward fall in five and at 0.4 the arms folded under the body (trials, §911).
 const ARMS: f64 = 0.25;
-/// How fast a body already on the ground still sinks when it has a fall to catch, m/s (§955): slower, it is down, and the arms stop
-/// reaching. Reaching on toward wherever it slid, they kept it rolling along the floor at 1.4 m/s for good.
+/// How fast a body already on the ground still sinks when it has a fall to catch, m/s (§955): slower, it is down, and
+/// the arms stop reaching. Reaching on toward wherever it slid, they kept it rolling along the floor at 1.4 m/s for
+/// good.
 const SINKS: f64 = 0.1;
-/// How far a neck bends to keep the head off the ground, rad: 50°, inside its range forward and back (the reflex is what spares most
-/// people's heads in a fall: Hsiao & Robinovitch 1998).
+/// How far a neck bends to keep the head off the ground, rad: 50°, inside its range forward and back (the reflex is
+/// what spares most people's heads in a fall: Hsiao & Robinovitch 1998).
 const NECK: f64 = 50.0 * core::f64::consts::PI / 180.0;
 
 /// What the senses keep from one step to the next.
@@ -118,8 +119,8 @@ impl Person {
         }
     }
 
-    /// The heading to balance about: `asked`, or, got up facing another way ([`FACES`]), the way the person faces, turning
-    /// on the spot toward `asked` once they stand (§711).
+    /// The heading to balance about: `asked`, or, got up facing another way ([`FACES`]), the way the person faces,
+    /// turning on the spot toward `asked` once they stand (§711).
     fn faced(&mut self, world: &World, asked: DVec3) -> DVec3 {
         let toward = crate::step::flat(asked).normalize_or(DVec3::X);
         let down = matches!(self.fall.state(), State::GettingUp(_));
@@ -186,6 +187,7 @@ impl Person {
         let mid = self.ankles(world).unwrap_or(com);
         let along = (xi - crate::step::flat(mid)).dot(heading);
         Sense {
+            held_down: self.held_down(),
             touching,
             escape: if escape.is_finite() { escape } else { 0.0 },
             drop: self.senses.lost_at.map_or(0.0, |h| det::max(h - com.y, 0.0)),
@@ -343,8 +345,8 @@ impl Person {
         posture
     }
 
-    /// The neck's offset that holds the head up off the ground the body falls to, whichever way it falls: tipped from the trunk's line
-    /// toward the vertical as far as a neck bends.
+    /// The neck's offset that holds the head up off the ground the body falls to, whichever way it falls: tipped from
+    /// the trunk's line toward the vertical as far as a neck bends.
     fn head_up(&self, world: &World) -> Option<DQuat> {
         let torso = world.pose(self.body(Segment::Torso)?)?.rotation;
         let along = torso * (self.spawned.get(Segment::Torso.index())?.inverse() * DVec3::Y);

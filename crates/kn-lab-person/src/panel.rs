@@ -5,7 +5,9 @@
 use bevy::prelude::*;
 use bevy::text::FontSize;
 use kn_person::balance::fall::State;
-use kn_stress::person::{Catch, Clamping, Filling, Guarded, OnSlope, PersonBench, Shocked, Site, Task, Tools};
+use kn_stress::person::{
+    Catch, Clamping, Cover, Filling, Guarded, OnSlope, PersonBench, Reached, Shocked, Site, Task, Tools,
+};
 
 use crate::sim::{Lab, LabRes, Overlay, WINDOW};
 
@@ -13,7 +15,7 @@ use crate::sim::{Lab, LabRes, Overlay, WINDOW};
 mod tests;
 
 /// Lines the panel holds.
-pub(crate) const LINES: usize = 11;
+pub(crate) const LINES: usize = 16;
 
 /// A line's tone.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -59,11 +61,20 @@ fn people(site: &Site) -> String {
     if t.seated > 0 {
         parts.push(format!("{} seated operators", t.seated));
     }
+    for w in site.walkers().filter(|w| w.pinned) {
+        let (load, left) = (w.person.pinned_by().value(), 100.0 * w.person.airway().breath());
+        let out = if w.person.is_out() { ", out" } else { "" };
+        parts.push(format!("one pinned: {load:.0} N on the chest leaves {left:.0} % of a breath{out}"));
+    }
     for (gone, water, stopped) in site.walkers().filter_map(kn_stress::person::Walker::breath) {
         let heart = if stopped { ", the heart stopped" } else { "" };
         // The breath breaks at 1; what counts from there is the oxygen left in the body.
-        let breath = if gone < 1.0 { format!("breath {:.0} % gone", 1e2 * gone) } else { "breathing water".to_owned() };
-        parts.push(format!("one under water: {breath}, lungs {:.0} % full{heart}", 1e2 * water));
+        let breath = if gone < 1.0 || water == 0.0 {
+            format!("{:.0} % of a held breath gone", 1e2 * gone)
+        } else {
+            "breathing water".to_owned()
+        };
+        parts.push(format!("one without air: {breath}, lungs {:.0} % full{heart}", 1e2 * water));
     }
     for d in site.drivers() {
         let hands = d.hands.iter().filter(|h| **h).count();
@@ -75,6 +86,10 @@ fn people(site: &Site) -> String {
         let whole = if c.operator.whole().is_some() { "their whole body" } else { "one block" };
         let belt = -c.belt_forces(site.world()).iter().sum::<f64>();
         parts.push(format!("operator {on}, {whole}, belt {belt:.0} N, {:.0} mm forward", 1e3 * c.slide(site.world())));
+    }
+    for sags in site.cabs().filter_map(|c| c.sags(site.world())) {
+        let low = if sags < -0.045 { ", down on its buffer" } else { "" };
+        parts.push(format!("a sprung seat stands {:+.0} mm{low}", 1e3 * sags));
     }
     for c in site.climbers() {
         let rung = c.rung().map_or_else(|| "reaching".to_owned(), |r| format!("feet on rung {r}"));
@@ -150,16 +165,17 @@ fn comfort(site: &Site) -> Vec<(String, Tone)> {
     snapshot
         .people
         .iter()
-        .take(4)
+        .take(6)
         .enumerate()
         .map(|(i, p)| {
             let r = p.readout;
             (
                 format!(
-                    "person {i}: core {:.2} °C, skin {:.2} °C{}, {:.0} W, reserve {:.0} kJ, seat a_w {:.2} m/s²",
+                    "person {i}: core {:.2} °C, skin {:.2} °C{}, clothes {:.0} % wet, {:.0} W, reserve {:.0} kJ, seat a_w {:.2} m/s²",
                     r.core.to_celsius(),
                     r.skin.to_celsius(),
                     if r.cold { " (cold)" } else { "" },
+                    1e2 * r.wetness,
                     r.metabolic.value(),
                     r.reserve.value() / 1e3,
                     r.ride.value()
@@ -273,6 +289,23 @@ fn tools(tools: &Tools, world: &kn_physics::World) -> Vec<(String, Tone)> {
     ]
 }
 
+/// A worker at a drive shaft: what is over it, and what it has of their clothes.
+fn reached(r: Reached) -> (String, Tone) {
+    let cover = match r.cover {
+        Cover::Chained => "guard on its chain",
+        Cover::Seized => "guard seized to its shaft",
+        Cover::Bare => "bare shaft",
+    };
+    let sleeve = match r.clothes {
+        [0, 0] => "sleeve free".to_owned(),
+        [_, 0] => format!("sleeve caught, {:.0} N at most", r.most),
+        _ => format!("sleeve torn off at {:.0} N", r.most),
+    };
+    let feet = if r.fallen { ", off their feet" } else { "" };
+    let tone = if r.clothes == [0, 0] { Tone::Plain } else { Tone::Bad };
+    (format!("{cover} at {:.0} rpm: {sleeve}{feet}", r.turns), tone)
+}
+
 /// The panel's lines.
 pub(crate) fn lines(lab: &Lab) -> Vec<(String, Tone)> {
     let site = &lab.site;
@@ -323,6 +356,7 @@ pub(crate) fn lines(lab: &Lab) -> Vec<(String, Tone)> {
     }
     out.extend(site.live().map(|l| l.read(site.world())).into_iter().flatten().map(shocked));
     out.extend(site.tools().map_or(Vec::new(), |t| tools(t, site.world())));
+    out.extend(site.shafts().map(|s| s.read(site.world())).into_iter().flatten().map(reached));
     if let Some((kind, scale, [one, ten])) = lab.checked {
         let same = one.is_some() && one == ten;
         out.push((
@@ -335,7 +369,7 @@ pub(crate) fn lines(lab: &Lab) -> Vec<(String, Tone)> {
     }
     out.truncate(LINES - 1);
     out.push((
-        "keys: 1-9 bench, R reset, P push, B block on the head, L lightning, N wind blower, arrows steer, U belt, I wet rungs, X breaks a rung, K supply off, bench 3's door locked, or bench 8's jack down, Tab scene, [ ] scale, H hash, V eyes, O overlay, \
+        "keys: 1-9 bench, R reset, P push, B block on the head, C a load on the chest, L lightning, N wind blower, arrows steer, U belt, I wet rungs, X breaks a rung, K supply off, bench 3's door locked, or bench 8's jack down, Tab scene, [ ] scale, H hash, V eyes, O overlay, \
          F3 panel"
             .to_owned(),
         Tone::Plain,

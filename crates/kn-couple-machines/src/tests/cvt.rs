@@ -55,8 +55,8 @@ fn a_cvt_follows_its_ratio_and_slips_at_its_clamp() {
     assert!(now < cap && now > 0.999 * cap, "{now} of {cap}");
 }
 
-/// Of 100 N·m in, a belt of 0.87 passes on 87: at 2.5 to 1 on 5 kg·m², with the input's own 0.2 seen through the ratio squared,
-/// the output speeds up as `2.5 × 87 / (5 + 6.25 × 0.2 × 0.87)`, to 1 %: the input's own share is a step late.
+/// Of 100 N·m in, a belt of 0.87 passes on 87: at 2.5 to 1 on 5 kg·m², with the input's own 0.2 seen through the ratio
+/// squared, the output speeds up as `2.5 × 87 / (5 + 6.25 × 0.2 × 0.87)`, to 1 %: the input's own share is a step late.
 #[test]
 fn a_cvt_loses_its_share() {
     let mut rig = Rig::new();

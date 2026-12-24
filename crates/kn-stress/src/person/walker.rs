@@ -79,6 +79,8 @@ pub struct Walker {
     pub laps: u32,
     /// The falls.
     pub falls: u32,
+    /// Whether a load holds them down, or is on its way: they are not replaced meanwhile.
+    pub pinned: bool,
 }
 
 /// What a worker walks over: their lane, or its soft ground as it now is.
@@ -131,6 +133,7 @@ impl Walker {
             load,
             standing: pelvis.y - ground,
             laps: 0,
+            pinned: false,
             falls: 0,
         };
         if lane.kind == LaneKind::Carrying {
@@ -307,6 +310,7 @@ impl Walker {
                     Phase::Stopping(n + 1)
                 }
             }
+            Phase::Fallen(_) if self.pinned => Phase::Fallen(0),
             Phase::Fallen(_) if !down && self.has_got_up() => Phase::Walking(0),
             Phase::Fallen(n) if n >= if self.lane.water().is_some() { LIE_WET } else { LIE } => {
                 self.replace(world)?;

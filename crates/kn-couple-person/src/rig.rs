@@ -81,6 +81,9 @@ pub struct Person {
     pub(crate) senses: Senses,
     /// What the body reads its blows by ([`crate::blow`]).
     pub(crate) before: crate::blow::Before,
+    /// What lies on their soles.
+    #[serde(default)]
+    pub(crate) soles: crate::soles::Soles,
     /// The machine's last answer.
     pub(crate) fall_mode: Mode,
     /// The support under the feet ([`crate::support`]).
@@ -216,6 +219,7 @@ impl Person {
             }
             let id = world.add_body(&desc).map_err(|_| SpawnError::Body)?;
             world.set_group(id, group);
+            world.set_push_out(id, Some(crate::soles::PUSHED));
             bodies.push(id);
         }
         let bodies: [BodyId; 15] = bodies.try_into().map_err(|_| SpawnError::Body)?;
@@ -262,6 +266,7 @@ impl Person {
             senses: Senses::default(),
             fall_mode: Mode { state: State::Standing, stiffness: 1.0, damping_ratio: 1.0, stuck: false, limp: false },
             before: crate::blow::Before::default(),
+            soles: crate::soles::Soles::default(),
             support: crate::support::Support::default(),
             anchors,
             stance_rows: [None; 2],
