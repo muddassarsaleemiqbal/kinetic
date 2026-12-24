@@ -4,7 +4,7 @@
 //! be drawn, which no eye sees and which came up on a pixel or two of a held scene of the fleet's thousands of parts.
 //!
 //! The same order decides one sample of a pixel that falls right on the line where one solid goes into another: there both are as far away. Up to three such
-//! pixels of a scene, alone and by no more than a sample's share, are let off.
+//! pixels of a scene (one for every eight pictures of a longer clip), alone and by no more than a sample's share, are let off.
 
 use crate::cluster::{patches, round};
 use crate::fault::{Fault, Kind};
@@ -13,9 +13,11 @@ use crate::frame::{Frame, apart};
 /// The most two frames of a held scene may differ by, levels.
 pub(crate) const LAST_BIT: u8 = 1;
 /// What a pixel standing alone may change by, levels, and how many such a scene may have: one of its four samples falls on the line where two solids of one
-/// paint cross, the lit side of the one against the shaded side of the other.
+/// paint cross, the lit side of the one against the shaded side of the other. The order is drawn anew for every picture, so a longer clip sees more of
+/// them: one more place for every so many pictures past the first few.
 const SAMPLE: u8 = 16;
 const LONE: usize = 3;
+const EACH: usize = 8;
 
 /// Every place that changes from one frame of `clip` to the next, on the frame it changes most.
 #[must_use]
@@ -38,7 +40,7 @@ pub fn unsteady(clip: &[Frame]) -> Vec<Fault> {
         }
     }
     let lone = |f: &Fault| f.pixels == 1 && f.levels <= SAMPLE;
-    if found.iter().filter(|f| lone(f)).count() <= LONE {
+    if found.iter().filter(|f| lone(f)).count() <= LONE.max(clip.len() / EACH) {
         found.retain(|f| !lone(f));
     }
     found

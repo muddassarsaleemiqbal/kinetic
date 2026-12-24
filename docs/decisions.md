@@ -33262,3 +33262,13 @@ A patch of ice 2.5 m across dry ground: 39 of 40 walks at 0.4 to 1.5 m/s cross i
 **Left.** Getting up on ice: of 16 knocked over at 0.1 nobody stands again within 30 s. Ice on a slope. Slowing down on ice met at a walk: they stop as on dry ground, and fall.
 
 **Tests.** `crosses_ice_they_see`, `slips_on_ice_they_do_not_see`, `goes_carefully_on_ice`, `takes_short_steps_on_a_slippery_floor`, and the person lab's bench 1 has an icy lane (`every_lane_is_walked_to_its_end`).
+
+## 1288. Spray flies on when the hull has left the water, and a longer still clip lets off more lone pixels (`kn-stress` `air_water/runabout.rs`, `kn-visual-check` `still.rs`; CK-1, F7 at full length) (2026-12-24)
+
+**The spray.** Bench 3's boat on foils drew each streak of spray from the hull as it stands in that picture, so the moment the hull rose out of the water every streak in the air was gone at once. A sheet of water, once thrown, has nothing more to do with the hull: each throw is now kept as it left (its step, place and sheet),
+flies on from there and comes down, 14 throws at the most, one every 25 steps. The streaks keep their places in the list drawn, those not in the air with no size.
+
+**Lone pixels.** The first long film of scene B's hundred pickups, 14,601 things drawn, found 11 lone pixels over its two held clips, 1 to 11 levels for a few pictures each: the toss-up of §1283's family, a sample on the line where two solids cross, whose order is drawn anew
+for every picture. A clip of 64 pictures sees more of them than one of 8, so the still test (CK-1) lets off one for every eight pictures, and three at the least as before.
+
+**Tested.** `its_spray_comes_down_whatever_it_does`, `a_held_scene_stands_still_and_a_black_speck_is_a_hole`; the full-length film of bench 3's station 8 is clean (cloud machine).

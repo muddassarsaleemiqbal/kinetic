@@ -119,6 +119,12 @@ fn a_held_scene_stands_still_and_a_black_speck_is_a_hole() {
         clip[3].pixels[20 * SIZE.0 + at][1] = clip[2].pixels[20 * SIZE.0 + at][1].wrapping_add(9);
     }
     assert_eq!(told(&clip).len(), 4);
+    // Of a clip four times as long, in as many pictures as places, they are.
+    let mut long: Vec<Frame> = (0..32).map(|_| clip[2].clone()).collect();
+    for (k, at) in [30, 50, 70, 90].into_iter().enumerate() {
+        long[8 * k + 3].pixels[20 * SIZE.0 + at][1] = clip[2].pixels[20 * SIZE.0 + at][1].wrapping_add(9);
+    }
+    assert_eq!(told(&long), []);
     clip[3] = clip[2].clone();
     paint(&mut clip[0], (10.0, 50), (3.0, 3), [0; 3]);
     assert_eq!(hole::holes(&clip[0], 0).iter().map(|f| (f.kind, f.pixels)).collect::<Vec<_>>(), [(Kind::Hole, 9)]);

@@ -64,7 +64,16 @@ pub struct Runabout {
     /// The speed the carriage is at, m/s, the one it goes to, and how hard it pulls, N.
     speed: [f64; 2],
     pull: f64,
+    /// The water its bottom threw up of late, each throw in the place of the one [`FOLLOWED`] before it.
+    thrown: [Option<Thrown>; FOLLOWED],
 }
+
+/// Water thrown up at one moment: the step's number, where the keel met the water then, m, and the sheet.
+type Thrown = (u64, DVec3, Sheet);
+
+/// How many times a second its spray is drawn as leaving it, and for how many of those it is followed.
+const THROWS: u32 = 25;
+const FOLLOWED: usize = 14;
 
 /// How it does on its foils.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -132,6 +141,7 @@ impl Runabout {
             foils: Vec::new(),
             speed,
             pull: 0.0,
+            thrown: [None; FOLLOWED],
         }
     }
 
@@ -195,6 +205,26 @@ impl Runabout {
             self.load();
             let _ = self.scene.step();
             self.clock += 1;
+            self.throw();
+        }
+    }
+
+    /// Keeps what its bottom throws up now, if a streak of spray is due to leave it.
+    fn throw(&mut self) {
+        let due = |clock: u64| clock * u64::from(THROWS) / u64::from(STEPS);
+        let now = due(self.clock);
+        if now == due(self.clock.saturating_sub(1)) {
+            return;
+        }
+        let met = self.hull.as_ref().and_then(|h| self.world().pose(h.body)).map(|pose| {
+            let (keel, along) = (pose.transform_point(DVec3::NEG_Y * HEIGHT), pose.rotation * DVec3::X);
+            // Where it meets the water: aft from there the wetted edge runs out to the chine.
+            keel - along * (keel.y / det::max(along.y, 1e-3))
+        });
+        let thrown = met.zip(self.sheet()).map(|(bow, sheet)| (self.clock, bow, sheet));
+        let place = usize::try_from(now).unwrap_or(0) % FOLLOWED;
+        if let Some(slot) = self.thrown.get_mut(place) {
+            *slot = thrown;
         }
     }
 
@@ -283,35 +313,33 @@ impl Runabout {
         Some(kn_hydro::planing::sheet(&hull, Radians::new(r.trim), MetersPerSecond::new(r.speed)))
     }
 
-    /// That water in the air, as streaks along the way it flies (size, m, and place), to draw: each left the bottom's wetted edge where that was then, and falls.
+    /// That water in the air, as streaks along the way it flies (size, m, and place), to draw: each left the bottom's wetted edge where that was then, and falls, whatever the boat has done since.
+    /// Each keeps its place in the list; one not there has no size.
     #[must_use]
     pub fn spray(&self) -> Vec<(DVec3, Pose)> {
-        let (Some(sheet), Some(hull)) = (self.sheet(), &self.hull) else { return Vec::new() };
-        let Some(pose) = self.world().pose(hull.body) else { return Vec::new() };
-        let [ahead, out, up] = sheet.leaves.map(MetersPerSecond::value);
-        let speed = self.speed[0];
-        // Where its keel meets the water: aft from there the edge runs out to the chine.
-        let (keel, along) = (pose.transform_point(DVec3::NEG_Y * HEIGHT), pose.rotation * DVec3::X);
-        let bow = keel - along * (keel.y / det::max(along.y, 1e-3));
-        let long = det::min(sheet.long.value(), SIZE.x);
-        // Eight streaks along each edge, one every 40 ms from each, thicker further out as the jet is.
-        let every = 0.04;
-        let now = f64::from(u32::try_from(self.clock).unwrap_or(u32::MAX)) / f64::from(STEPS);
+        let every = 1.0 / f64::from(THROWS);
         let mut list = Vec::new();
-        for (side, n) in [-1.0, 1.0].into_iter().flat_map(|s| (1..=8_u32).map(move |n| (s, f64::from(n) / 8.0))) {
-            for k in 0..14_u32 {
-                let age = now.rem_euclid(every) + every * f64::from(k);
-                let from = bow + DVec3::new(-n * long - speed * age, 0.0, side * 0.5 * n * SIZE.z);
+        // Eight streaks along each edge, thicker further out as the jet is.
+        let edges = || [-1.0, 1.0].into_iter().flat_map(|s| (1..=8_u32).map(move |n| (s, f64::from(n) / 8.0)));
+        for thrown in &self.thrown {
+            let Some((left, bow, sheet)) = thrown else {
+                list.extend(edges().map(|_| (DVec3::ZERO, Pose::IDENTITY)));
+                continue;
+            };
+            let [ahead, out, up] = sheet.leaves.map(MetersPerSecond::value);
+            let long = det::min(sheet.long.value(), SIZE.x);
+            let age = f64::from(u32::try_from(self.clock.saturating_sub(*left)).unwrap_or(u32::MAX)) / f64::from(STEPS);
+            for (side, n) in edges() {
+                let from = *bow + DVec3::new(-n * long, 0.0, side * 0.5 * n * SIZE.z);
                 let velocity = DVec3::new(ahead, up - GRAVITY * age, side * out);
                 let at = from + DVec3::new(ahead, up - 0.5 * GRAVITY * age, side * out) * age;
                 let thick = 0.03 + 0.05 * n;
                 // There until its higher end is under too, so that none goes out while half of it is still in the air.
                 let over = 0.5 * velocity.y.abs() * every + thick;
-                if at.y + over < self.surface(at.x) {
-                    break;
-                }
+                let falls = at.y + over < self.surface(at.x);
+                let size = DVec3::new(velocity.length() * every, thick, thick);
                 let turn = DQuat::from_rotation_arc(DVec3::X, velocity.normalize_or(DVec3::X));
-                list.push((DVec3::new(velocity.length() * every, thick, thick), Pose::new(at, turn)));
+                list.push((if falls { DVec3::ZERO } else { size }, Pose::new(at, turn)));
             }
         }
         list
@@ -435,6 +463,27 @@ mod tests {
         let (_, most) = goes(1);
         println!("{most:?}");
         assert!(most.foils[1] > 0.9, "{most:?}");
+    }
+
+    /// The spray it threw stays in the air when it has left the water, and goes under where it comes down: none of it goes out in the air.
+    #[test]
+    fn its_spray_comes_down_whatever_it_does() {
+        let mut boat = Runabout::on_foils();
+        let (mut last, mut most) = (boat.spray(), 0);
+        for k in 0..60 * 14 {
+            if k == 60 * 4 {
+                boat.act();
+            }
+            boat.frame();
+            let now = boat.spray();
+            for ((was, at), (is, _)) in last.iter().zip(&now) {
+                assert!(was.x == 0.0 || is.x > 0.0 || at.position.y < 0.2, "beat {k}: {was} at {}", at.position);
+            }
+            most = most.max(now.iter().filter(|(size, _)| size.x > 0.0).count());
+            last = now;
+        }
+        println!("{most} streaks at the most");
+        assert!(most > 40);
     }
 
     /// Free to rise and trim on calm water, the boat settles at Savitsky's equilibrium; head waves make it slam.
