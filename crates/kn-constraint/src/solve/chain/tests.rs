@@ -4,8 +4,10 @@ use kn_articulation::{JointDesc, JointKind, JointPos, Link, LinkDynamics, Parent
 use kn_body::{Pose, Sv};
 use kn_math::{DQuat, DVec3};
 
+use super::super::Soft;
 use super::Chain;
 use crate::part::{Part, Trees};
+use crate::rows::{Kind, NO_FAST, Owner, Row, Side};
 
 /// The round 18 review's machine, finding 1: a free chassis `R` (link 0), an arm `A` hinged on it (1), a bucket `B`
 /// hinged on the arm (2) and a wheel `W` hinged on the chassis (3), moving.
@@ -130,27 +132,90 @@ fn a_full_clusters_handle_is_read_with_its_childrens_impulses() {
     }
 }
 
+/// The machine's links pushed one after another by the rows' own matrix (`near.rs`): each row reads the velocity the tree
+/// has with every push before it, to 1e-12 of its size, and given them all at once the tree ends with the same velocities.
+#[test]
+fn rows_on_their_own_matrix_read_what_the_tree_would() {
+    let mut tree = machine();
+    let mut reference = tree.clone();
+    let pushes = [(2, 0.3, 12.0), (3, -0.1, 30.0), (1, 0.4, -9.0), (0, 0.0, 5.0), (2, -0.6, 3.0)];
+    let rows = pushes.map(|(link, turn, push)| Row {
+        sides: [
+            Side::Body {
+                body: link,
+                tree: 0,
+                link,
+                j: Sv::new(DVec3::new(turn, 0.1, turn), DVec3::new(0.2, push, 0.5)),
+            },
+            Side::Still,
+            Side::Still,
+        ],
+        kind: Kind::Equality,
+        owner: Owner::Coupling(0),
+        c: 0.0,
+        mass: 0.0,
+        share: 1.0,
+        fast: NO_FAST,
+        lambda: 0.0,
+        held: 0.0,
+    });
+    {
+        let place = [(0_u32, 0_u32)];
+        let mut part = part(&place, &mut tree);
+        let mut near = part.near(&rows, (0, &[]), (Soft::RIGID, false), None).unwrap();
+        let _ = part.read_near(&rows, &mut near);
+        for (i, row) in rows.iter().enumerate() {
+            let Side::Body { link, j, .. } = row.sides[0] else { unreachable!() };
+            let exact = reference.velocity_at(link).0.dot(j);
+            assert!(
+                (near.velocity(i) - exact).abs() <= 1e-12 * exact.abs().max(1.0),
+                "{} for {exact}",
+                near.velocity(i)
+            );
+            near.push(i, 0.5);
+            reference.push_impulse(&[Source::Link(link, j * 0.5)]);
+        }
+        part.give_near(&rows, &near);
+    }
+    same_motion(tree, reference);
+}
+
+/// A part of one tree.
+fn part<'a>(place: &'a [(u32, u32)], tree: &'a mut Tree) -> Part<'a> {
+    Part {
+        h: 1.0 / 240.0,
+        contact_scale: 1.0,
+        bodies: &[],
+        statics: &[],
+        joints: &[],
+        couplings: &[],
+        ropes: &[],
+        branches: false,
+        contact_sweeps: 1,
+        general_trees: &[0],
+        shared_trees: &[],
+        trees: Trees::only(place, vec![(0, tree)]),
+        chain: Chain::default(),
+    }
+}
+
+/// Both trees, their pushes taken in, move alike to 1e-12.
+fn same_motion(mut tree: Tree, mut reference: Tree) {
+    tree.flush();
+    reference.flush();
+    for (a, b) in tree.links.iter().zip(&reference.links) {
+        let off = (a.v.ang - b.v.ang).length() + (a.v.lin - b.v.lin).length();
+        assert!(off <= 1e-12 * (b.v.ang.length() + b.v.lin.length()), "link {}: {:?} against {:?}", a.body, a.v, b.v);
+    }
+}
+
 /// Rows each on one link, in order, through the clusters and the chain: every row reads the velocity the tree has
 /// with every impulse before it pushed, to 1e-12 of its size, and the tree ends with the same velocities.
 fn reads_match(mut tree: Tree, rows: &[(usize, Sv)]) {
     let mut reference = tree.clone();
     let place = [(0_u32, 0_u32)];
     {
-        let mut part = Part {
-            h: 1.0 / 240.0,
-            contact_scale: 1.0,
-            bodies: &[],
-            statics: &[],
-            joints: &[],
-            couplings: &[],
-            ropes: &[],
-            branches: false,
-            contact_sweeps: 1,
-            general_trees: &[0],
-            shared_trees: &[],
-            trees: Trees::only(&place, vec![(0, &mut tree)]),
-            chain: Chain::default(),
-        };
+        let mut part = part(&place, &mut tree);
         let mut cluster = None;
         for &(link, f) in rows {
             let slot = part.join_cluster(&mut cluster, Some((0, link, Sv::ZERO)), false).unwrap();
@@ -165,10 +230,5 @@ fn reads_match(mut tree: Tree, rows: &[(usize, Sv)]) {
         part.end_cluster(&mut cluster);
         part.chain_commit();
     }
-    tree.flush();
-    reference.flush();
-    for (a, b) in tree.links.iter().zip(&reference.links) {
-        let off = (a.v.ang - b.v.ang).length() + (a.v.lin - b.v.lin).length();
-        assert!(off <= 1e-12 * (b.v.ang.length() + b.v.lin.length()), "link {}: {:?} against {:?}", a.body, a.v, b.v);
-    }
+    same_motion(tree, reference);
 }

@@ -20,6 +20,8 @@ mod contact;
 
 mod disk;
 mod jammed;
+mod near;
+pub(crate) use near::Among;
 #[cfg(test)]
 mod tests;
 pub(crate) use chain::Chain;
@@ -355,6 +357,27 @@ impl Part<'_> {
                 all.extend(sources.iter().take(n).map(|&s| (tree, s)));
             }
         }
+        self.push_all(all);
+    }
+
+    /// Gives each of `pushes`' rows its impulse.
+    pub(crate) fn push_rows<'r>(&mut self, pushes: impl Iterator<Item = (&'r Row, f64)>) {
+        let mut all: Vec<(usize, Source)> = Vec::new();
+        for (row, lambda) in pushes.filter(|p| p.1 != 0.0) {
+            if matches!(row.fast, [Some(_), _]) {
+                self.apply_row(row, lambda);
+                continue;
+            }
+            for tree in row_trees(row).into_iter().flatten() {
+                let (sources, n) = sources(&row.sides, tree, lambda);
+                all.extend(sources.iter().take(n).map(|&s| (tree, s)));
+            }
+        }
+        self.push_all(all);
+    }
+
+    /// Gives each tree its impulses of `all` in one push: there is no read between them.
+    fn push_all(&mut self, mut all: Vec<(usize, Source)>) {
         all.sort_by_key(|&(tree, _)| tree);
         let mut batch: Vec<Source> = Vec::new();
         for same in all.chunk_by(|a, b| a.0 == b.0) {
@@ -384,7 +407,7 @@ impl Part<'_> {
     /// contacts had just stopped, after the friction had settled: a pushed person's stance foot, the drives on the
     /// tree above it, slid 6 mm at 1 to 2 cm/s while its friction stood at about a tenth of its load, pointing the way
     /// it slid (`kn-physics`, `tests/pushed_foot.rs`).
-    pub(crate) fn sweep(&mut self, rows: &mut [Row], blocks: &[Block], bias: bool) {
+    pub(crate) fn sweep(&mut self, rows: &mut [Row], blocks: &mut [Block], bias: bool) {
         let h = self.substep();
         let contact = Soft::new(contact_hertz(h, self.contact_scale()), CONTACT_DAMPING, h);
         let first_contact = first_contact(rows);
@@ -407,8 +430,14 @@ impl Part<'_> {
         // a 100,000-part vehicle's physics (decisions §26); the clusters and the chain took the train's physics from
         // 3.26 to 1.22 ms a step (spike `train`, decisions §34).
         let turns = if self.blocks_reach_contacts(rows, blocks, first_contact) { STIFF_TURNS } else { 1 };
+        let kept = blocks.first_mut().and_then(|b| b.near.take());
+        let mut near = if turns > 1 { self.near(rows, (first_contact, blocks), (contact, bias), kept) } else { None };
+        if let Some(near) = &mut near {
+            let _ = self.read_near(rows, near);
+        }
+        let mut taken = 0_u64;
         for turn in 0..turns {
-            let mut st = Sweep { h, contact, bias, cl: None, second: None, touched, friction: false, once: turn > 0 };
+            taken += 1;
             // The normals settle first, the friction held as it stands (last step's, or none), and then the normals and
             // the friction together: one stagger of a staggered projection (Kaufman, Sueda, James and Pai, "Staggered
             // projections for frictional contact in multibody systems", ACM TOG 27(5), 2008), which solves the normal
@@ -417,19 +446,55 @@ impl Part<'_> {
             // pushes took it back, and kept it: a rigid wagon laid on its eight tread points held each wheel toward its
             // middle by 0.37 of its weight, a pair of pushes nothing applied, and its rims read it as a sideways bend
             // (#107).
-            self.sweep_contacts(rows, first_contact, &mut st);
-            st.friction = true;
-            self.sweep_contacts(rows, first_contact, &mut st);
-            let Sweep { mut cl, touched: kept, .. } = st;
-            touched = kept;
-            self.end_cluster(&mut cl);
-            self.chain_commit();
+            let once = turn > 0;
+            let before = near.as_ref().and_then(|near| near.stands(rows, blocks));
+            if let Some(near) = &mut near {
+                let once = once && !near.together();
+                self.sweep_near(rows, near, &mut touched, once);
+            } else {
+                let mut st = Sweep { h, contact, bias, cl: None, second: None, touched, friction: false, once };
+                self.sweep_contacts(rows, first_contact, &mut st);
+                st.friction = true;
+                self.sweep_contacts(rows, first_contact, &mut st);
+                let mut cl;
+                Sweep { cl, touched, .. } = st;
+                self.end_cluster(&mut cl);
+                self.chain_commit();
+            }
             let changed =
                 phase("sweep.blocks", || self.solve_blocks(rows, blocks, h, (!bias).then_some(touched.as_mut_slice())));
-            // The blocks' answer stood: the contacts took it already.
-            if changed <= AGREED || turn + 1 >= AGREE_TURNS && !blocks.iter().any(|b| self.hangs_stiff(rows, b)) {
+            // Blocks that share a tree have each answered before the next: once more, so that what is left between them is not taken
+            // for the contacts'.
+            let apart = match &near {
+                Some(near) if near.shared() => {
+                    let again = phase("sweep.blocks", || {
+                        self.solve_blocks(rows, blocks, h, (!bias).then_some(touched.as_mut_slice()))
+                    });
+                    again <= AGREED
+                }
+                near => near.as_ref().is_some_and(near::Near::together),
+            };
+            let off = near.as_mut().map(|near| self.read_near(rows, near));
+            // The blocks' answer stood: the contacts took it already. Or it left the contacts as they reckoned, and the blocks
+            // stand by it.
+            if changed <= AGREED || apart && off.is_some_and(|off| off <= AGREED) {
                 break;
             }
+            if let (Some(near), Some(off)) = (near.as_mut().filter(|near| near.together()), off) {
+                self.keep_or_undo(rows, (near, blocks), (before, off), &mut touched);
+            }
+            if turn + 1 >= AGREE_TURNS && !blocks.iter().any(|b| self.hangs_stiff(rows, b)) {
+                break;
+            }
+            if let Some(near) = near.as_mut().filter(|near| near.together()) {
+                self.answer_near(rows, near, blocks, !bias);
+            }
+        }
+        if kn_body::profile::ENABLED && turns > 1 {
+            kn_body::profile::count("contacts beside blocks: turns", taken);
+        }
+        if let (Some(first), Some(near)) = (blocks.first_mut(), near) {
+            first.near = Some(near.into_among());
         }
         self.flush_trees();
     }
@@ -616,6 +681,15 @@ pub(crate) fn speculative(c: f64, h: f64, bias: bool, (soft, push): (Soft, f64))
 /// ([`Part::row_mass`]), between 0 and 1.
 fn bodies_share(springs: f64, k: f64) -> f64 {
     if k > 0.0 && springs > 0.0 { kn_math::det::clamp(1.0 - springs / k, 0.0, 1.0) } else { 1.0 }
+}
+
+/// Whether no two blocks stand on one tree.
+fn on_trees_of_their_own(blocks: &[Block]) -> bool {
+    let mut trees: Vec<usize> = blocks.iter().flat_map(|b| b.spans.iter().map(|(tree, _)| *tree)).collect();
+    let all = trees.len();
+    trees.sort_unstable();
+    trees.dedup();
+    trees.len() == all
 }
 
 /// The index of the first contact row: the joint rows come first.

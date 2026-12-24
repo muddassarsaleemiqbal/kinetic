@@ -112,8 +112,8 @@ fn see_saw_start() -> Vec<DVec3> {
 /// no friction here: a seal's stick or slip is a decision the two solves may take a rounding apart, at most one
 /// step's friction impulse (`300 N × h` on a 1.8 kg rod, 0.7 m/s; measured 0.28 m/s once in 2 s with the booms
 /// swinging free), which [`light_branches_solved_apart_move_as_the_whole_tree_solved_at_once`] covers. Over 480
-/// steps, in which the booms swing to 2 m/s, the most one step parts the two is 0.53 µm and
-/// 3.2e-5 m/s (measured), with no growth over the run: within 2 µm and 1e-4 m/s.
+/// steps, in which the booms swing to 2 m/s, the most one step parts the two is 0.4 µm and 8.4e-5 m/s (measured), with no
+/// growth over the run: within 2 µm and 1e-4 m/s.
 #[test]
 fn the_split_parts_from_the_exact_solve_by_a_bounded_amount_each_step() {
     let (mut w, bodies) = see_saw_world(false, 0.0);
@@ -132,6 +132,25 @@ fn the_split_parts_from_the_exact_solve_by_a_bounded_amount_each_step() {
     assert!(moved > 1.0, "the booms barely moved ({moved} m/s): nothing to compare");
     assert!(far < 2e-6, "one step parted the split from the exact solve by {far} m");
     assert!(fast < 1e-4, "one step parted the split from the exact solve by {fast} m/s");
+}
+
+/// The first boom's load starts 97 mm in the beam that its hinge and cylinder stand on: a contact that moves next to
+/// nothing, as a push there moves the load by a thousandth of what it would move the bare arm, and the loop and the cylinder
+/// take the rest back. Solved in eight turns, each against the other's last answer, contacts and joints stood 0.4 m/s apart
+/// at the end, and in two seconds the load sank 27 cm in, all but through the beam; with the joints' answer in the contacts'
+/// matrix it is pushed out, step by step (decisions §1355).
+#[test]
+fn a_load_on_the_beam_its_boom_stands_on_is_borne() {
+    let (mut w, bodies) = see_saw_world(false, 300.0);
+    let depth = |w: &mut World| w.deepest_overlap_among(&bodies).map_or(0.0, |(.., depth)| depth.value());
+    let (start, mut last) = (0.0967, f64::INFINITY);
+    for _ in 0..240 {
+        w.step();
+        let now = depth(&mut w);
+        assert!(now < last + 1e-5, "it sank from {last} m to {now} m");
+        last = now;
+    }
+    assert!(last < start - 0.03, "it still stands {last} m in the beam");
 }
 
 /// Review of round 7, finding 2: a block that reaches across trees changes a tree no contact touched. A 4 t beam

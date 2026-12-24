@@ -17,6 +17,47 @@ pub(super) fn at(m: &[f64], n: usize, i: usize, j: usize) -> f64 {
     m.get(i * n + j).copied().unwrap_or(0.0)
 }
 
+/// The product of `a` and `b`, as far as the shorter goes, in four sums side by side added at the end: the same on every
+/// machine, and four times as fast as one sum, whose every addition waits for the one before.
+pub(crate) fn dot(a: &[f64], b: &[f64]) -> f64 {
+    let n = a.len().min(b.len());
+    let (a, b) = (a.get(..n).unwrap_or(&[]), b.get(..n).unwrap_or(&[]));
+    let (((a, last_a), (b, last_b)), mut sums) = ((a.as_chunks::<4>(), b.as_chunks::<4>()), [0.0_f64; 4]);
+    for (x, y) in a.iter().zip(b) {
+        for ((s, x), y) in sums.iter_mut().zip(x).zip(y) {
+            *s += x * y;
+        }
+    }
+    let rest: f64 = last_a.iter().zip(last_b).map(|(x, y)| x * y).sum();
+    let [s0, s1, s2, s3] = sums;
+    (s0 + s1) + (s2 + s3) + rest
+}
+
+/// Each row of `m` (row-major, `x.len()` wide) on `x`: its terms' sum, and the sum of their sizes. Each row's terms are added in
+/// their order, so it is the sum of the row alone to the last bit; four rows go side by side, or each addition waits for
+/// the one before.
+pub(super) fn products(m: &[f64], x: &[f64]) -> Vec<(f64, f64)> {
+    let n = x.len().max(1);
+    let mut out = Vec::with_capacity(m.len() / n);
+    let mut fours = m.chunks_exact(4 * n);
+    for four in &mut fours {
+        let (ab, cd) = four.split_at(2 * n);
+        let ((a, b), (c, d)) = (ab.split_at(n), cd.split_at(n));
+        let (mut sums, mut sizes) = ([0.0_f64; 4], [0.0_f64; 4]);
+        for ((((&x, a), b), c), d) in x.iter().zip(a).zip(b).zip(c).zip(d) {
+            for ((sum, size), v) in sums.iter_mut().zip(&mut sizes).zip([a * x, b * x, c * x, d * x]) {
+                *sum += v;
+                *size += v.abs();
+            }
+        }
+        out.extend(sums.into_iter().zip(sizes));
+    }
+    for row in fours.remainder().chunks_exact(n) {
+        out.push(row.iter().zip(x).fold((0.0, 0.0), |(sum, size), (a, x)| (sum + a * x, size + (a * x).abs())));
+    }
+    out
+}
+
 /// Solves `m x = rhs` in place for a symmetric positive semidefinite `m` (row-major; only its lower triangle is
 /// read) by the `L D Lᵀ` factorisation with symmetric pivoting (Golub & Van Loan, *Matrix Computations*, 4th ed.,
 /// algorithm 4.1.2 and section 4.2.8): half the work of Gaussian elimination, and stable without row exchanges for
@@ -210,34 +251,6 @@ impl<S: AsRef<[f64]> + AsMut<[f64]>> Factor<S> {
 }
 
 impl<S: AsRef<[f64]>> Factor<S> {
-    /// [`Factor::solve`] where every row is kept: the same substitutions in the same order, without asking of each
-    /// term whether its row was dropped.
-    fn solve_full(&self, rhs: &mut [f64]) {
-        let (n, s) = (self.n, self.s.as_ref());
-        let mut x: Vec<f64> = self.order.iter().map(|&o| rhs.get(o).copied().unwrap_or(0.0)).collect();
-        for (i, row) in s.chunks_exact(n.max(1)).enumerate() {
-            let (done, rest) = x.split_at_mut(i);
-            let z: f64 = row.iter().zip(done.iter()).map(|(a, b)| a * b).sum();
-            if let Some(slot) = rest.first_mut() {
-                *slot -= z;
-            }
-        }
-        for (xi, &dk) in x.iter_mut().zip(&self.d) {
-            *xi /= dk;
-        }
-        for i in (0..n).rev() {
-            let known: f64 = (i + 1..n).map(|k| at(s, n, k, i) * x.get(k).copied().unwrap_or(0.0)).sum();
-            if let Some(slot) = x.get_mut(i) {
-                *slot -= known;
-            }
-        }
-        for (&o, &xi) in self.order.iter().zip(&x) {
-            if let Some(slot) = rhs.get_mut(o) {
-                *slot = xi;
-            }
-        }
-    }
-
     /// An orthonormal basis of the null space its dropped rows leave, each vector in the rows' own order: with every
     /// row dropped (all of them rounding), each row's unit vector.
     pub(super) fn null_vectors(&self) -> Vec<Vec<f64>> {
@@ -260,36 +273,26 @@ impl<S: AsRef<[f64]>> Factor<S> {
     }
 
     /// Solves for `rhs` in place: the least answer of the factorised system, a dropped row's equation left out.
+    ///
+    /// `L`'s rows are walked as they lie in memory both ways: inward by their products with what is known, outward by taking
+    /// each unknown found out of those before it (Golub & Van Loan, algorithms 3.1.1 and 3.1.4).
     pub(super) fn solve(&self, rhs: &mut [f64]) {
-        if self.nulls.is_empty() && self.d.iter().all(|&dk| dk != 0.0) {
-            self.solve_full(rhs);
-            return;
-        }
-        let (n, s, d) = (self.n, self.s.as_ref(), &self.d);
+        let (n, s, kept) = (self.n, self.s.as_ref(), kept_first(&self.d));
         // The right-hand side in the pivots' order; L z = b, then x = D⁻¹ z, then Lᵀ x; a dropped row's unknown is zero.
         let mut x: Vec<f64> = self.order.iter().map(|&o| rhs.get(o).copied().unwrap_or(0.0)).collect();
-        let kept = |k: usize| d.get(k).is_some_and(|&dk| dk != 0.0);
-        for i in 0..n {
-            let z: f64 = (0..i).filter(|&k| kept(k)).map(|k| at(s, n, i, k) * x.get(k).copied().unwrap_or(0.0)).sum();
-            if let Some(slot) = x.get_mut(i) {
-                *slot -= z;
+        for (i, row) in s.chunks_exact(n.max(1)).enumerate().take(kept) {
+            let (done, rest) = x.split_at_mut(i);
+            if let Some(slot) = rest.first_mut() {
+                *slot -= dot(row, done);
             }
         }
-        for (xi, &dk) in x.iter_mut().zip(d) {
+        for (xi, &dk) in x.iter_mut().zip(&self.d) {
             *xi = if dk != 0.0 { *xi / dk } else { 0.0 };
         }
-        for i in (0..n).rev() {
-            if !kept(i) {
-                continue;
-            }
-            let known: f64 = (i + 1..n).map(|k| at(s, n, k, i) * x.get(k).copied().unwrap_or(0.0)).sum();
-            if let Some(slot) = x.get_mut(i) {
-                *slot -= known;
-            }
-        }
+        outward(s, n, x.get_mut(..kept).unwrap_or(&mut []));
         // The least answer: x ← x − V Vᵀ x over the orthonormal null basis.
         for b in &self.nulls {
-            let p: f64 = x.iter().zip(b).map(|(a, c)| a * c).sum();
+            let p = dot(&x, b);
             for (a, c) in x.iter_mut().zip(b) {
                 *a -= p * c;
             }
@@ -298,6 +301,22 @@ impl<S: AsRef<[f64]>> Factor<S> {
             if let Some(slot) = rhs.get_mut(o) {
                 *slot = xi;
             }
+        }
+    }
+}
+
+/// How many rows were kept: the first, as the pivots were chosen, every row after them dropped ([`Factor::factorise`]).
+fn kept_first(d: &[f64]) -> usize {
+    d.iter().take_while(|&&dk| dk != 0.0).count()
+}
+
+/// Solves `Lᵀ x = x` in place for the first `x.len()` rows of the factor `l`, `n` wide.
+fn outward(l: &[f64], n: usize, x: &mut [f64]) {
+    for i in (0..x.len()).rev() {
+        let (before, rest) = x.split_at_mut(i);
+        let (Some(&xi), Some(row)) = (rest.first(), l.get(i * n..)) else { continue };
+        for (b, l) in before.iter_mut().zip(row) {
+            *b -= l * xi;
         }
     }
 }
@@ -335,38 +354,28 @@ fn swap_lower(s: &mut [f64], n: usize, a: usize, b: usize) {
 /// 0)` is a null vector: `A v = 0` on every row. With `A_KK = L D Lᵀ` and row `j` of `L` holding `L_jK`, `c = L_KK⁻ᵀ
 /// L_jKᵀ`, one back substitution.
 fn null_basis(m: &[f64], d: &[f64], n: usize) -> Vec<Vec<f64>> {
-    let kept = |k: usize| d.get(k).is_some_and(|&dk| dk != 0.0);
-    let dropped: Vec<usize> = (0..n).filter(|&j| !kept(j)).collect();
-    if dropped.is_empty() || dropped.len() == n {
+    let kept = kept_first(d);
+    if kept == n || kept == 0 {
         return Vec::new();
     }
-    let nulls: Vec<Vec<f64>> = dropped
-        .iter()
-        .map(|&j| {
-            let mut v = vec![0.0; n];
-            if let Some(slot) = v.get_mut(j) {
-                *slot = 1.0;
-            }
-            for k in (0..j).rev().filter(|&k| kept(k)) {
-                let later: f64 =
-                    (k + 1..j).filter(|&i| kept(i)).map(|i| at(m, n, i, k) * v.get(i).copied().unwrap_or(0.0)).sum();
-                if let Some(slot) = v.get_mut(k) {
-                    *slot = -at(m, n, j, k) - later;
-                }
-            }
-            v
-        })
-        .collect();
     // Gram-Schmidt on V (its columns are independent: each is 1 on its own dropped row and 0 on the others).
-    let mut basis: Vec<Vec<f64>> = Vec::with_capacity(nulls.len());
-    for mut v in nulls {
+    let mut basis: Vec<Vec<f64>> = Vec::with_capacity(n - kept);
+    for (j, row) in m.chunks_exact(n).enumerate().take(n).skip(kept) {
+        let mut v = vec![0.0; n];
+        for (slot, l) in v.iter_mut().zip(row).take(kept) {
+            *slot = -l;
+        }
+        outward(m, n, v.get_mut(..kept).unwrap_or(&mut []));
+        if let Some(slot) = v.get_mut(j) {
+            *slot = 1.0;
+        }
         for b in &basis {
-            let p: f64 = v.iter().zip(b).map(|(a, c)| a * c).sum();
+            let p = dot(&v, b);
             for (a, c) in v.iter_mut().zip(b) {
                 *a -= p * c;
             }
         }
-        let norm = kn_math::det::sqrt(v.iter().map(|a| a * a).sum());
+        let norm = kn_math::det::sqrt(dot(&v, &v));
         if norm > 0.0 && norm.is_finite() {
             for a in &mut v {
                 *a /= norm;

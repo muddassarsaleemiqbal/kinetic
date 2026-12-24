@@ -12,7 +12,8 @@ use std::cell::{OnceCell, RefCell};
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 
-use crate::dense::{DEPENDENT, SOFT_ROUNDING, solve_symmetric};
+use super::kept::Kept;
+use crate::dense::{DEPENDENT, SOFT_ROUNDING};
 
 /// The rows from which a block is read and factorised by its entries. Below, the dense solve is as quick, and keeps the
 /// rounding it always had.
@@ -160,6 +161,18 @@ impl<'a> Matrix<'a> {
         sum
     }
 
+    /// Every row times `x`, and the sum of its terms' sizes.
+    pub(super) fn products(&self, x: &[f64]) -> Vec<(f64, f64)> {
+        if !self.large() {
+            return crate::dense::products(self.dense(), x);
+        }
+        let of = |row: &Entries| {
+            let parts = row.iter().map(|&(k, v)| v * x.get(k).copied().unwrap_or(0.0));
+            parts.fold((0.0, 0.0), |(sum, size), p| (sum + p, size + p.abs()))
+        };
+        self.rows.iter().map(of).collect()
+    }
+
     /// The rows and columns `free` of a large matrix, numbered by their places in `free`.
     fn among(&self, free: &[usize]) -> Vec<Entries> {
         let mut place = vec![None; self.n];
@@ -175,9 +188,9 @@ impl<'a> Matrix<'a> {
     }
 
     /// Solves the rows `free` among themselves for `rhs`, in place, each measured against `reference`: a large matrix by
-    /// its entries, any other, and one whose rows depend on one another, dense ([`solve_symmetric`]). `false` only if an
+    /// its entries, any other, and one whose rows depend on one another, dense, by what is `kept` of it ([`Kept::solve`]). `false` only if an
     /// entry is not finite.
-    pub(super) fn solve_among(&self, free: &[usize], rhs: &mut [f64], reference: &[f64]) -> bool {
+    pub(super) fn solve_among(&self, free: &[usize], rhs: &mut [f64], (reference, kept): (&[f64], &mut Kept)) -> bool {
         if self.large() {
             let mut last = self.last.borrow_mut();
             let same = last.as_ref().is_some_and(|l| l.free == free && l.reference == reference);
@@ -190,14 +203,7 @@ impl<'a> Matrix<'a> {
                 return true;
             }
         }
-        let f = free.len();
-        let mut sub = vec![0.0; f * f];
-        for (&i, row) in free.iter().zip(sub.chunks_exact_mut(f.max(1))) {
-            for (slot, &k) in row.iter_mut().zip(free) {
-                *slot = self.at(i, k);
-            }
-        }
-        solve_symmetric(&mut sub, rhs, reference, f)
+        kept.solve((self.dense(), self.n), (free, reference), rhs)
     }
 }
 
@@ -310,7 +316,7 @@ struct Factors {
 
 impl Factors {
     /// Of the symmetric matrix whose entries `rows` holds, each row measured against `reference` as
-    /// [`solve_symmetric`] measures it. `None` where a row depends on the others or an entry is not finite: that solve
+    /// `solve_symmetric` measures it. `None` where a row depends on the others or an entry is not finite: that solve
     /// then finds the least answer.
     fn of(mut rows: Vec<Entries>, reference: &[f64]) -> Option<Self> {
         let n = rows.len();
@@ -397,7 +403,7 @@ fn subtract(
 
 #[cfg(test)]
 mod tests {
-    use super::{Factors, LARGE, Matrix, kept};
+    use super::{Factors, Kept, LARGE, Matrix, kept};
     use crate::dense::{SOFT, at, solve_symmetric};
 
     fn count(n: usize) -> f64 {
@@ -432,7 +438,7 @@ mod tests {
             let mut dense = ours.clone();
             let matrix = Matrix::of(&m, n);
             assert!(Factors::of(matrix.among(&free), &vec![reference; f]).is_some());
-            assert!(matrix.solve_among(&free, &mut ours, &vec![reference; f]));
+            assert!(matrix.solve_among(&free, &mut ours, (&vec![reference; f], &mut Kept::default())));
             let mut sub: Vec<f64> =
                 free.iter().flat_map(|&i| free.iter().map(move |&k| (i, k))).map(|(i, k)| at(&m, n, i, k)).collect();
             assert!(solve_symmetric(&mut sub, &mut dense, &vec![reference; f], f));
@@ -454,7 +460,7 @@ mod tests {
         let free: Vec<usize> = (0..n).collect();
         assert!(Factors::of(Matrix::of(&m, n).among(&free), &vec![1.5; n]).is_none());
         let mut x = vec![1.0; n];
-        assert!(Matrix::of(&m, n).solve_among(&free, &mut x, &vec![1.5; n]));
+        assert!(Matrix::of(&m, n).solve_among(&free, &mut x, (&vec![1.5; n], &mut Kept::default())));
         // The two share the push evenly, as the least answer does.
         assert!((x[0] - x[1]).abs() < 1e-9 * x[0].abs(), "{} and {}", x[0], x[1]);
     }

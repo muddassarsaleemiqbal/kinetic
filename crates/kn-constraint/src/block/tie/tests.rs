@@ -74,6 +74,8 @@ fn a_tie_at_its_bound_records_no_slide() {
         reduced: None,
         spans: Vec::new(),
         parts: Vec::new(),
+        kept: super::Kept::default(),
+        near: None,
     };
     record_slides(&mut rows, &block, (&m, &base), &out, &ties);
     assert_eq!(slides(&rows), vec![0.0, 0.0]);
@@ -102,6 +104,8 @@ fn a_chain_of_ties_passes_each_rims_slide_on() {
         reduced: None,
         spans: Vec::new(),
         parts: Vec::new(),
+        kept: super::Kept::default(),
+        near: None,
     };
     record_slides(&mut rows, &block, (&m, &base), &out, &ties);
     let s = slides(&rows);
@@ -131,6 +135,8 @@ fn a_span_slack_to_both_its_rims_keeps_each_rims_slide() {
         reduced: None,
         spans: Vec::new(),
         parts: Vec::new(),
+        kept: super::Kept::default(),
+        near: None,
     };
     record_slides(&mut rows, &block, (&m, &base), &out, &ties);
     let s = slides(&rows);

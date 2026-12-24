@@ -15,6 +15,8 @@ use kn_body::Sv;
 use kn_math::DVec3;
 use rayon::prelude::*;
 
+use super::halves::Halves;
+use super::kept::Kept;
 use super::{Block, Reduced, Terms};
 use crate::part::Part;
 use crate::rows::{Row, Side, row_trees};
@@ -35,7 +37,7 @@ struct Work {
 /// A row's term on a tree: a body side's direction on its link, or a joint's own coordinates (each by the link's
 /// place in the paths).
 #[derive(Clone, Copy)]
-enum Term {
+pub(super) enum Term {
     Body(usize, Sv),
     Joint(usize, DVec3),
 }
@@ -60,7 +62,7 @@ impl Part<'_> {
         if self.trees.slot(tree).is_some()
             && let Some(t) = self.trees.get(tree)
         {
-            spans.push((tree, assemble(t, tree, rows, &own, &mut a)));
+            spans.push((tree, assemble(t, tree, rows, (&own, 0), &mut a)));
         }
         TreePart { places, a }
     }
@@ -138,7 +140,7 @@ impl Part<'_> {
                 if self.trees.slot(tree).is_some()
                     && let Some(t) = self.trees.get(tree)
                 {
-                    spans.push((tree, assemble(t, tree, rows, &members, &mut a)));
+                    spans.push((tree, assemble(t, tree, rows, (&members, 0), &mut a)));
                 }
             }
         }
@@ -151,12 +153,46 @@ impl Part<'_> {
             })
             .collect();
         let reduced = kn_body::profile::phase("blk.factor", || Reduced::new(rows, &members, &a, &free));
-        Block { rows: members, a, entries, free, reduced, spans, parts: Vec::new() }
+        Block { rows: members, a, entries, free, reduced, spans, parts: Vec::new(), kept: Kept::default(), near: None }
     }
 
-    /// Every row's terms of a block, its velocities read in one outward pass over the block's paths of the pending
-    /// impulses, as [`Tree::pending_at`] reads them a link at a time.
-    pub(super) fn span_terms(&mut self, rows: &[Row], block: &Block, h: f64, relaxing: bool) -> Vec<Terms> {
+    /// The contact rows of `rows` from `first` on as a block, and what a unit impulse along each gives each row of `beside`, a
+    /// contact at a time. With `between`, what each row of `beside` gives the others too.
+    pub(crate) fn contacts_beside(
+        &self,
+        rows: &[Row],
+        first: usize,
+        (beside, between): (&[usize], bool),
+    ) -> (Block, Vec<f64>, Vec<f64>) {
+        let members: Vec<usize> = beside.iter().copied().chain(first..rows.len()).collect();
+        let (from, n) = (beside.len(), members.len());
+        let walked = if between { 0 } else { from };
+        let mut a = vec![0.0; n * n];
+        let mut trees: Vec<usize> = members
+            .iter()
+            .skip(walked)
+            .filter_map(|&r| rows.get(r))
+            .flat_map(|r| row_trees(r).into_iter().flatten())
+            .collect();
+        trees.sort_unstable();
+        trees.dedup();
+        let mut spans = Vec::new();
+        for tree in trees.into_iter().filter(|&tree| self.trees.slot(tree).is_some()) {
+            if let Some(t) = self.trees.get(tree) {
+                spans.push((tree, assemble(t, tree, rows, (&members, walked), &mut a)));
+            }
+        }
+        let entry = |r: usize, c: usize| super::at(&a, n, r, c);
+        let across = (from..n).flat_map(|c| (0..from).map(move |r| (r, c))).map(|(r, c)| entry(r, c)).collect();
+        let own = (from..n).flat_map(|r| (from..n).map(move |c| (r, c))).map(|(r, c)| entry(r, c)).collect();
+        let among = if between { from } else { 0 };
+        let between = (0..among).flat_map(|r| (0..among).map(move |c| (r, c))).map(|(r, c)| entry(r, c)).collect();
+        (Block { rows: (first..rows.len()).collect(), a: own, spans, ..Block::default() }, across, between)
+    }
+
+    /// Every row's velocity in a block, read in one outward pass over the block's paths of the pending impulses, as
+    /// [`Tree::pending_at`] reads them a link at a time.
+    pub(crate) fn span_velocities(&mut self, rows: &[Row], block: &Block) -> Vec<f64> {
         for (tree, span) in &block.spans {
             let Some(t) = self.trees.get_mut(*tree) else { continue };
             if !t.pending {
@@ -189,7 +225,7 @@ impl Part<'_> {
             .rows
             .iter()
             .map(|&r| {
-                let Some(row) = rows.get(r) else { return Terms { r: 0.0, lo: 0.0, hi: 0.0, soft: 0.0 } };
+                let Some(row) = rows.get(r) else { return 0.0 };
                 let mut v = 0.0;
                 for s in &row.sides {
                     v += match *s {
@@ -203,15 +239,23 @@ impl Part<'_> {
                     }
                     .unwrap_or(0.0);
                 }
-                self.terms_at(row, h, v, relaxing)
+                v
             })
             .collect()
     }
+
+    /// Every row's terms of a block.
+    pub(super) fn span_terms(&mut self, rows: &[Row], block: &Block, h: f64, relaxing: bool) -> Vec<Terms> {
+        let velocities = self.span_velocities(rows, block);
+        let none = Terms { r: 0.0, lo: 0.0, hi: 0.0, soft: 0.0 };
+        let of = |(&r, v): (&usize, f64)| rows.get(r).map_or(none, |row| self.terms_at(row, h, v, relaxing));
+        block.rows.iter().zip(velocities).map(of).collect()
+    }
 }
 
-/// Tree `tree`'s part of a block's `A` (rows `members`) added into `a`, and the block's paths on it: the links on its
-/// rows' paths to the root, by index.
-fn assemble(t: &Tree, tree: usize, rows: &[Row], members: &[usize], a: &mut [f64]) -> Vec<usize> {
+/// Tree `tree`'s part of a block's `A` (rows `members`, the columns from `from` on) added into `a`, and the block's paths
+/// on it: the links on its rows' paths to the root, by index.
+fn assemble(t: &Tree, tree: usize, rows: &[Row], (members, from): (&[usize], usize), a: &mut [f64]) -> Vec<usize> {
     let n = members.len();
     let span = paths(t, tree, rows, members);
     let mut map = vec![usize::MAX; t.links.len()];
@@ -238,15 +282,19 @@ fn assemble(t: &Tree, tree: usize, rows: &[Row], members: &[usize], a: &mut [f64
         (Some(&s), Some(&e)) => terms.get(s..e).unwrap_or(&[]),
         _ => &[],
     };
+    if let Some(halves) = Halves::new(t, (&span, place), (n, of)) {
+        halves.add(a, n, from);
+        return span;
+    }
     let mut w = vec![Work::default(); span.len()];
     let mut values = vec![0.0; n];
-    for c in 0..n {
+    for c in from..n {
         let src = of(c);
         if src.is_empty() {
             continue;
         }
         // A slider's stop and its seal friction: the same joint direction, or its negation, as the column before.
-        if let ([Term::Joint(i, j)], Some([Term::Joint(k, l)])) = (src, c.checked_sub(1).map(of))
+        if let ([Term::Joint(i, j)], Some([Term::Joint(k, l)])) = (src, c.checked_sub(1).filter(|&b| b >= from).map(of))
             && i == k
             && (*j == *l || *j == -*l)
         {

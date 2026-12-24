@@ -1,3 +1,4 @@
+use super::super::kept::Kept;
 use super::super::{REGULARISE, Terms, active_set};
 use super::Reduced;
 use crate::rows::{Kind, NO_FAST, Owner, Row, Side, Slid};
@@ -23,7 +24,7 @@ fn solved(rows: &[Row], a: &[f64], free: &[f64], terms: &[Terms]) -> Vec<f64> {
     let base: Vec<f64> = terms.iter().map(|t| t.r).collect();
     let start = vec![0.0; n];
     match Reduced::new(rows, &members, a, free) {
-        Some(r) => r.solve(a, &base, (terms, free), &start),
+        Some(r) => r.solve(a, &base, (terms, free), (&start, &mut Kept::default())),
         None => whole(a, free, terms),
     }
 }
@@ -38,7 +39,7 @@ fn whole(a: &[f64], free: &[f64], terms: &[Terms]) -> Vec<f64> {
         }
     }
     let base: Vec<f64> = terms.iter().map(|t| t.r).collect();
-    active_set(&m, &base, (terms, free), &vec![0.0; n], n)
+    active_set(&m, &base, (terms, free), (&vec![0.0; n], &mut Kept::default()), n)
 }
 
 /// The round 15 review's finding 6: two unit-inertia shafts with dry friction (each row on its own shaft) geared 1:1

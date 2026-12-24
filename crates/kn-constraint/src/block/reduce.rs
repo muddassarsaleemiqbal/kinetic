@@ -25,6 +25,7 @@
 //! seal friction) are dropped from `S` as before: there its least answer is the block's.
 
 use super::super::dense::{DEPENDENT, Factor, at, solve_symmetric};
+use super::kept::Kept;
 use super::{REGULARISE, Terms, active_set};
 use crate::rows::{Kind, Row};
 
@@ -156,7 +157,13 @@ impl Reduced {
     /// `terms[k].soft` on its diagonal): zero on every free row and pushing outward at the bounds, the equality rows
     /// always free; as `active_set` on the whole block (`alone`, each row's diagonal with its bodies free; `start`,
     /// its impulses so far).
-    pub(super) fn solve(&self, a: &[f64], base: &[f64], (terms, alone): (&[Terms], &[f64]), start: &[f64]) -> Vec<f64> {
+    pub(super) fn solve(
+        &self,
+        a: &[f64],
+        base: &[f64],
+        (terms, alone): (&[Terms], &[f64]),
+        (start, kept): (&[f64], &mut Kept),
+    ) -> Vec<f64> {
         let n = base.len();
         // A_EE x_E + A_EI x_I = −base_E.
         let minus: Vec<f64> = base.iter().map(|b| -b).collect();
@@ -183,7 +190,27 @@ impl Reduced {
         let sub_terms: Vec<Terms> = self.ineq.iter().filter_map(|&i| terms.get(i).copied()).collect();
         let sub_alone: Vec<f64> = self.ineq.iter().map(|&i| pick(alone, i)).collect();
         let sub_start: Vec<f64> = self.ineq.iter().map(|&i| pick(start, i)).collect();
-        let xi = active_set(&s, &rhs, (&sub_terms, &sub_alone), &sub_start, m);
+        let xi = active_set(&s, &rhs, (&sub_terms, &sub_alone), (&sub_start, kept), m);
+        self.assemble(&y, &xi, &mut x);
+        x
+    }
+
+    /// The block's change of impulses where its rows' velocities change by `by`: what stops the equality rows and those of the
+    /// others that were free when it was last solved.
+    pub(super) fn answer_to(&self, a: &[f64], by: &[f64], kept: &Kept) -> Vec<f64> {
+        let minus: Vec<f64> = by.iter().map(|b| -b).collect();
+        let (y, reduced) = self.eliminate(a, by.len(), &minus);
+        let mut xi = vec![0.0; self.ineq.len()];
+        if let Some((free, factor)) = kept.latest() {
+            let mut part: Vec<f64> = free.iter().map(|&i| reduced.get(i).copied().unwrap_or(0.0)).collect();
+            factor.solve(&mut part);
+            for (&i, v) in free.iter().zip(part) {
+                if let Some(slot) = xi.get_mut(i) {
+                    *slot = v;
+                }
+            }
+        }
+        let mut x = vec![0.0; by.len()];
         self.assemble(&y, &xi, &mut x);
         x
     }

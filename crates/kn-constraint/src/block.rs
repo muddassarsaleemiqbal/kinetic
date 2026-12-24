@@ -7,7 +7,7 @@
 //! section 16.5) settles which limits push and which friction rows slip, each step a dense `L D Lᵀ` solve (Golub & Van
 //! Loan, *Matrix Computations*, 4th ed., algorithm 4.1.2).
 
-use super::dense::{SOFT, at};
+use super::dense::{Factor, SOFT, at};
 use super::rows::{CONTACT_DAMPING, Kind, Owner, Row, Side, Slid, contact_hertz, row_trees};
 use crate::part::Part;
 use crate::solve::{Soft, speculative};
@@ -16,11 +16,17 @@ use crate::view::View;
 mod branch;
 mod coulomb;
 mod fallback;
+mod halves;
+mod joined;
+mod kept;
 mod path;
 mod reduce;
 pub(crate) mod slides;
 mod sparse;
 mod tie;
+
+pub(crate) use joined::{Beside, Joined};
+use kept::Kept;
 
 pub use reduce::Reduced;
 
@@ -55,9 +61,9 @@ const REGULARISE_STIFF: f64 = 1e-14;
 /// row's pivot is measured against to find whether it is dependent, `dense.rs`).
 #[derive(Clone, Debug, Default)]
 pub struct Block {
-    pub(super) rows: Vec<usize>,
+    pub(crate) rows: Vec<usize>,
     /// Its matrix, row-major; empty where the block is large and no reduction reads it: its entries are all there is of it then.
-    pub(super) a: Vec<f64>,
+    pub(crate) a: Vec<f64>,
     /// `a`'s entries that are not zero, by row, where the block is large (`sparse.rs`); none where it is not.
     pub(super) entries: Vec<sparse::Entries>,
     pub(super) free: Vec<f64>,
@@ -65,13 +71,17 @@ pub struct Block {
     pub(super) reduced: Option<Reduced>,
     /// Its paths on each of the part's trees its rows touch: the links on its rows' paths to the root, by index
     /// (`path.rs`).
-    pub(super) spans: Vec<(usize, Vec<usize>)>,
+    pub(crate) spans: Vec<(usize, Vec<usize>)>,
     /// A block a compliant coupling's rows joined: its other rows in the blocks they form alone, which the projection
     /// takes in its stead (`project.rs`); none for any other block. A compliant row is never projected, so its
     /// coupling joins nothing there, and each part keeps its reduction (`reduce.rs`): scene A's four assemblies,
     /// joined by their pumps' couplings (before loops were left out of them, `kn-physics`, `World::closes_a_loop`),
     /// were projected as one dense set of 170 rows, and a loop joint its pivoting judged dependent opened 6 mm.
     pub(super) parts: Vec<Block>,
+    /// Its free rows as they were last factorised, for the substep's next solves (`kept.rs`).
+    pub(super) kept: Kept,
+    /// On a part's first block, the matrix of the part's contact rows, once a pass has found it (`solve/near.rs`).
+    pub(crate) near: Option<Box<crate::solve::Among>>,
 }
 
 /// Two rows all but repeat one another where the square of the cosine between them, in the bodies' inverse mass, is over
@@ -102,6 +112,33 @@ impl Block {
         if self.a.is_empty() { sparse::entry_of(&self.entries, i, k) } else { at(&self.a, self.rows.len(), i, k) }
     }
 
+    /// Its reduction, where that solved it last (`Part::block_answer`).
+    fn solved_reduced(&self) -> Option<&Reduced> {
+        self.reduced.as_ref().filter(|_| self.kept.key().is_some_and(|key| key.last() == Some(&1.0)))
+    }
+
+    /// The rows free when it was last solved, by their places: what [`Block::answer_to`] hangs on. None where it is not known.
+    pub(crate) fn free_last(&self) -> Option<Vec<usize>> {
+        let free = self.kept.latest().map(|(free, _)| free);
+        match self.solved_reduced() {
+            Some(reduced) => {
+                let others = free.unwrap_or(&[]).iter().filter_map(|&k| reduced.ineq.get(k));
+                Some(reduced.eq.iter().chain(others).copied().collect())
+            }
+            None => free.map(<[usize]>::to_vec),
+        }
+    }
+
+    /// Its rows' change of impulses where their velocities change by `by`, as long as those free when it was last solved stay
+    /// so; none where that is not known.
+    pub(crate) fn answer_to(&self, by: &[f64]) -> Option<Vec<f64>> {
+        if let Some(reduced) = self.solved_reduced() {
+            return Some(reduced.answer_to(&self.a, by, &self.kept));
+        }
+        let (free, factor) = self.kept.latest()?;
+        Some(answer(free, factor, by))
+    }
+
     /// Whether an external row is among its rows: its terms are then read where the positions will be
     /// (`Part::block_terms`), and it holds its joints there.
     pub(crate) fn has_external(&self, rows: &[Row]) -> bool {
@@ -119,6 +156,20 @@ impl Block {
     pub(crate) fn has_turning(&self, rows: &[Row], h: f64) -> bool {
         self.rows.iter().any(|&i| rows.get(i).is_some_and(|r| crate::external::is_past(&r.kind, h, TURNS)))
     }
+}
+
+/// What stops a change `by` of the velocities of the rows `free` of a set, `factor` their matrix: a change of impulse for each
+/// row of the set, none for those not free.
+fn answer(free: &[usize], factor: &Factor, by: &[f64]) -> Vec<f64> {
+    let mut part: Vec<f64> = free.iter().map(|&i| -by.get(i).copied().unwrap_or(0.0)).collect();
+    factor.solve(&mut part);
+    let mut x = vec![0.0; by.len()];
+    for (&i, v) in free.iter().zip(part) {
+        if let Some(slot) = x.get_mut(i) {
+            *slot = v;
+        }
+    }
+    x
 }
 
 impl Part<'_> {
@@ -321,7 +372,7 @@ impl Part<'_> {
     /// back; a block of loops alone keeps its biased answer there, and its rows in their rates. A joint's stop and its
     /// friction are read so too, for the same reason: a spring pressing a joint onto its stop solved for a place some
     /// millimetres off it, where the projection then did not leave it, and a stiff one threw it (decisions §865).
-    fn block_terms(&mut self, rows: &[Row], block: &Block, h: f64, relaxing: bool) -> Vec<Terms> {
+    pub(crate) fn block_terms(&mut self, rows: &[Row], block: &Block, h: f64, relaxing: bool) -> Vec<Terms> {
         let mut terms = if block.spans.is_empty() {
             let none = Terms { r: 0.0, lo: 0.0, hi: 0.0, soft: 0.0 };
             block.rows.iter().map(|&i| rows.get(i).map_or(none, |row| self.terms(row, h, relaxing))).collect()
@@ -364,13 +415,14 @@ impl Part<'_> {
     pub(crate) fn solve_blocks(
         &mut self,
         rows: &mut [Row],
-        blocks: &[Block],
+        blocks: &mut [Block],
         h: f64,
         mut touched: Option<&mut [bool]>,
     ) -> f64 {
         let relaxing = touched.is_some();
         let mut changed = 0.0_f64;
-        for block in blocks {
+        for slot in blocks {
+            let block = &*slot;
             if let Some(touched) = touched.as_deref() {
                 // A block with a stop that pushes or now overlaps is solved again too: its biased answer read the gap
                 // as built (`Part::stop_gap`). A stop that does not push and stands clear still holds that answer.
@@ -398,22 +450,25 @@ impl Part<'_> {
                 );
                 kn_body::profile::count("blocks: solved rows", u64::try_from(n).unwrap_or(u64::MAX));
             }
-            let mut x = self.block_answer(rows, block, h, relaxing);
+            let mut kept = core::mem::take(&mut slot.kept);
+            let block = &*slot;
+            let mut x = self.block_answer(rows, (block, &mut kept), h, relaxing);
             if !relaxing && start_slipping(rows, block, &x) {
-                x = self.block_answer(rows, block, h, relaxing);
+                x = self.block_answer(rows, (block, &mut kept), h, relaxing);
             }
             changed = kn_math::det::max(changed, self.apply_block(rows, block, &x, touched.as_deref_mut()));
             if relaxing && self.thrown_round(rows, block, h) {
-                x = self.block_answer(rows, block, h, relaxing);
+                x = self.block_answer(rows, (block, &mut kept), h, relaxing);
                 changed = kn_math::det::max(changed, self.apply_block(rows, block, &x, touched.as_deref_mut()));
             }
             for _ in 0..MEANS {
                 if relaxing || !self.means_off(rows, block, h) {
                     break;
                 }
-                x = self.block_answer(rows, block, h, relaxing);
+                x = self.block_answer(rows, (block, &mut kept), h, relaxing);
                 changed = kn_math::det::max(changed, self.apply_block(rows, block, &x, touched.as_deref_mut()));
             }
+            slot.kept = kept;
         }
         changed
     }
@@ -467,7 +522,13 @@ impl Part<'_> {
     }
 
     /// A block's exact answer: its rows' new impulses.
-    fn block_answer(&mut self, rows: &mut [Row], block: &Block, h: f64, relaxing: bool) -> Vec<f64> {
+    fn block_answer(
+        &mut self,
+        rows: &mut [Row],
+        (block, kept): (&Block, &mut Kept),
+        h: f64,
+        relaxing: bool,
+    ) -> Vec<f64> {
         let n = block.rows.len();
         for (k, &ri) in block.rows.iter().enumerate() {
             if let Some(Kind::External { gives, .. }) = rows.get_mut(ri).map(|r| &mut r.kind) {
@@ -507,8 +568,12 @@ impl Part<'_> {
         // pair's residual (`series::within_ellipses`) in every block.
         let more = across.pairs.iter().copied().chain((0..n).map(|i| (i, i, own(i).abs() * regularise + soft(i))));
         let m = sparse::Matrix::with((&block.a, &block.entries), n, more);
-        let a = sparse::Matrix::read(&block.a, &block.entries, n);
-        let base: Vec<f64> = (0..n).map(|i| terms.get(i).map_or(0.0, |t| t.r) - a.times(i, &previous)).collect();
+        let pushes = sparse::Matrix::read(&block.a, &block.entries, n).products(&previous);
+        let base: Vec<f64> = terms.iter().zip(pushes).map(|(t, (push, _))| t.r - push).collect();
+        // What tells that matrix, or its reduction's, from the block's others (`kept.rs`).
+        let reduced = if block.reduced.is_some() && ties.is_empty() { 1.0 } else { 0.0 };
+        let added = across.pairs.iter().map(|p| p.2).chain(terms.iter().map(|t| t.soft));
+        kept.take_up(alone.iter().copied().chain(added).chain([regularise, reduced]).collect());
         // Its paired series rows each within their friction ellipse (`series.rs`); a block with none is solved once.
         let pairs = crate::series::pairs(rows, &block.rows);
         let diag: Vec<f64> = (0..n).map(|i| m.at(i, i)).collect();
@@ -523,9 +588,9 @@ impl Part<'_> {
                     &pairs,
                     |terms| {
                         if let (true, Some(r)) = (ties.is_empty(), &block.reduced) {
-                            r.solve(&block.a, &base, (terms, &alone), &previous)
+                            r.solve(&block.a, &base, (terms, &alone), (&previous, &mut *kept))
                         } else if ties.is_empty() {
-                            let x = active_set_of(&m, &base, (terms, &alone), &last, n);
+                            let x = active_set_of(&m, &base, (terms, &alone), (&last, &mut *kept), n);
                             if n >= LARGE {
                                 last.clone_from(&x);
                             }
@@ -547,23 +612,26 @@ impl Part<'_> {
 
     /// Gives a block's rows their new impulses `x` and applies each change, marking the trees it moves in `touched`.
     /// Returns the largest change of a row's own velocity by its change of impulse, `|Δλ| A_ii`.
-    fn apply_block(&mut self, rows: &mut [Row], block: &Block, x: &[f64], mut touched: Option<&mut [bool]>) -> f64 {
+    fn apply_block(&mut self, rows: &mut [Row], block: &Block, x: &[f64], touched: Option<&mut [bool]>) -> f64 {
+        let n = block.rows.len();
         let mut changed = 0.0_f64;
+        let mut deltas = Vec::with_capacity(n);
         for (k, &ri) in block.rows.iter().enumerate() {
             let new = x.get(k).copied().unwrap_or(0.0);
             let Some(row) = rows.get_mut(ri) else { continue };
             let delta = new - row.lambda;
             row.lambda = new;
             changed = kn_math::det::max(changed, delta.abs() * block.entry(k, k));
-            let copy = *row;
             if delta != 0.0 {
-                self.apply_row(&copy, delta);
-                if let Some(touched) = touched.as_deref_mut() {
-                    for t in row_trees(&copy).into_iter().flatten() {
-                        if let Some(slot) = self.trees.slot(t).and_then(|s| touched.get_mut(s)) {
-                            *slot = true;
-                        }
-                    }
+                deltas.push((ri, delta));
+            }
+        }
+        let pushes = || deltas.iter().filter_map(|&(ri, delta)| rows.get(ri).map(|row| (row, delta)));
+        self.push_rows(pushes());
+        if let Some(touched) = touched {
+            for t in pushes().flat_map(|(row, _)| row_trees(row).into_iter().flatten()) {
+                if let Some(slot) = self.trees.slot(t).and_then(|s| touched.get_mut(s)) {
+                    *slot = true;
                 }
             }
         }
@@ -660,8 +728,14 @@ fn count_blocks(blocks: &[Block], contacts: usize) {
 /// `MAX_CHANGES` (a set of rows that repeat one another can cycle) answers with the tried answer that leaves the least
 /// unasked motion, the warm start `start` among them, taken down to the least there is (`fallback.rs`): its last
 /// answer could be anything the cycle passed through, a row capped at `1e8` at its cap among them (issue #126).
-fn active_set(m: &[f64], base: &[f64], (terms, alone): (&[Terms], &[f64]), start: &[f64], n: usize) -> Vec<f64> {
-    active_set_of(&sparse::Matrix::of(m, n), base, (terms, alone), start, n)
+fn active_set(
+    m: &[f64],
+    base: &[f64],
+    (terms, alone): (&[Terms], &[f64]),
+    (start, kept): (&[f64], &mut Kept),
+    n: usize,
+) -> Vec<f64> {
+    active_set_of(&sparse::Matrix::of(m, n), base, (terms, alone), (start, kept), n)
 }
 
 /// [`active_set`] on a matrix read as its size asks for.
@@ -669,10 +743,10 @@ fn active_set_of(
     m: &sparse::Matrix<'_>,
     base: &[f64],
     (terms, alone): (&[Terms], &[f64]),
-    start: &[f64],
+    (start, kept): (&[f64], &mut Kept),
     n: usize,
 ) -> Vec<f64> {
-    let (x, settled, tried) = pivot(m, base, (terms, alone), start, n);
+    let (x, settled, tried) = pivot(m, base, (terms, alone), (start, kept), n);
     if settled { x } else { tried.best((m.dense(), base), (terms, alone), n) }
 }
 
@@ -682,7 +756,7 @@ fn pivot(
     m: &sparse::Matrix<'_>,
     base: &[f64],
     (terms, alone): (&[Terms], &[f64]),
-    start: &[f64],
+    (start, kept): (&[f64], &mut Kept),
     n: usize,
 ) -> (Vec<f64>, bool, fallback::Tried) {
     let mut tried = fallback::Tried::new(terms, start);
@@ -736,7 +810,7 @@ fn pivot(
             })
             .collect();
         let reference: Vec<f64> = free.iter().map(|&i| alone.get(i).copied().unwrap_or(0.0)).collect();
-        if !m.solve_among(&free, &mut rhs, &reference) {
+        if !m.solve_among(&free, &mut rhs, (&reference, kept)) {
             break;
         }
         for (r, &i) in free.iter().enumerate() {
@@ -747,7 +821,8 @@ fn pivot(
         tried.offer(terms, &x);
         // A free row the solve left unmet goes to the bound it pushes towards; else a free row past a bound goes to
         // it; else a bound row that pulls inward is freed.
-        let mut changed = bound_unmet(m, base, terms, &x, &free, &mut state);
+        let pushed = m.products(&x);
+        let mut changed = bound_unmet((m, base, &pushed), terms, &free, &mut state);
         if !changed {
             for &i in &free {
                 let (Some(t), Some(xi)) = (terms.get(i), x.get(i).copied()) else { continue };
@@ -765,7 +840,7 @@ fn pivot(
                 if t.lo == t.hi {
                     continue;
                 }
-                let w = base.get(i).copied().unwrap_or(0.0) + m.times(i, &x);
+                let w = base.get(i).copied().unwrap_or(0.0) + pushed.get(i).map_or(0.0, |p| p.0);
                 // At the lower bound the row must push (w ≥ 0); at the upper bound, w ≤ 0.
                 if (b == t.lo && w < 0.0) || (b == t.hi && w > 0.0) {
                     if let Some(s) = state.get_mut(i) {
@@ -791,23 +866,18 @@ fn pivot(
 /// Complementarity Problem*, Academic Press 1992, §4.1: a principal pivot on a singular block moves the dependent
 /// variable to a bound). For a row with no finite bound that way, an equality, the row it all but repeats goes instead
 /// ([`parallel_bound`]); with none it stays free. Returns whether any row moved.
+///
+/// `pushed`: what the answer gives each row, and the size of its terms (`dense.rs`, `products`).
 fn bound_unmet(
-    m: &sparse::Matrix<'_>,
-    base: &[f64],
+    (m, base, pushed): (&sparse::Matrix<'_>, &[f64], &[(f64, f64)]),
     terms: &[Terms],
-    x: &[f64],
     free: &[usize],
     state: &mut [State],
 ) -> bool {
     let mut changed = false;
     for &i in free {
         let Some(t) = terms.get(i) else { continue };
-        let (mut sum, mut size) = (0.0, 0.0);
-        m.each(i, |k, v| {
-            let part = v * x.get(k).copied().unwrap_or(0.0);
-            sum += part;
-            size += part.abs();
-        });
+        let (sum, size) = pushed.get(i).copied().unwrap_or((0.0, 0.0));
         let b = base.get(i).copied().unwrap_or(0.0);
         let w = b + sum;
         // Unmet beyond the sum's rounding: a met row's `w` is its terms' sum cancelled to a few ulps.

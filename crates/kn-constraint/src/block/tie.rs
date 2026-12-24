@@ -11,6 +11,7 @@
 
 use kn_rope::Grip;
 
+use super::kept::Kept;
 use super::{Block, Terms, active_set};
 use crate::part::Part;
 use crate::rows::{Kind, Owner, Row};
@@ -261,7 +262,7 @@ pub(super) fn tied(
         }
     }
     let start2: Vec<f64> = kept.iter().map(|&i| start.get(i).copied().unwrap_or(0.0)).collect();
-    let y = active_set(&m2, &base2, (&terms2, &alone2), &start2, f);
+    let y = active_set(&m2, &base2, (&terms2, &alone2), (&start2, &mut Kept::default()), f);
     let x = (0..n)
         .map(|i| {
             let (k, offset) = col(i);

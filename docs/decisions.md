@@ -31828,6 +31828,64 @@ where a cascade is likeliest, and that step waited for all of its building: 85 m
 **Checked.** Scene I's hash is the same. Its two steps after the cut and the break took 173 and 216 ms, and take 16 and 44, most of it the networks' ordinary share. Tests: the factor against the sparse LU on lattices of one to 120 nodes, in one part and
 in two; the steps at which frame, table and modes come.
 
+## 1356. A block's matrix is found from each row's own half of the walk (`kn-constraint` `block/halves.rs`; follows §1352) (2026-12-24)
+
+**Context.** A joint block's matrix was found a column at a time: a unit impulse walked in to the tree's root and out again over every link, and read at every row. For a machine's or a person's 30 to 100 rows that was the largest single share of a substep left
+after §1354.
+
+**Decision.** What a row leaves at the joints on its way in is walked once, and an entry is the sum of two rows' products there, weighed by the joints' own inverses: `J_r M⁻¹ J_cᵀ = Σ u_rᵀ D⁻¹ u_c + p_rᵀ I⁻¹ p_c`, the innovations factorisation of the inverse mass
+matrix (Rodriguez, Jain and Kreutz-Delgado, *Int. J. Robotics Research* 10(4), 1991). The walks out are kept where they cost less, past 128 rows on 96 coordinates, and where a joint slides in a bushing, whose two parts are solved one after the other.
+
+**What changes.** The same matrix to rounding, so scenes with joint blocks have new last bits. A row that its tree's joints hold altogether comes out as nothing: it was the difference of two large numbers before, and could come out just above or below.
+
+**Checked.** The solver's tests, those of people and those of the labs.
+
+## 1355. A part's contacts settle on a matrix that has the joints' answer in it (`kn-constraint` `solve/near.rs`; follows §1354) (2026-12-24)
+
+**Context.** Where a tree has both contacts and a joint block, the two were solved in up to eight turns, each against the other's last answer, and each turn swept the contacts to rest through the tree, a row at a time. In the scene that has every system in it
+at once, machines and people on their tyres and feet took five turns a pass and some 500 thousand row solves a frame.
+
+**What it was.** Where a foot bears on what a joint holds, a push of the contact moves only what the joint's answer lets it. A load of 0.3 t lying on the beam that its own boom's hinge and cylinder stand on moves by a thousandth of what the same push gives the bare arm:
+after eight turns contacts and joints still stood 0.4 m/s apart, and the load sank 27 cm into the beam in two seconds. More turns do not help; the error falls by a hair a turn.
+
+**Decision.** The contacts of a part, up to 192 rows, get their own matrix `W = J M⁻¹ Jᵀ`, found once a substep, and are swept on it: projected Gauss–Seidel on the Delassus matrix (Jourdan, Alart and Jean, *CMAME* 155, 1998). Once the blocks have answered a turn,
+their joints are taken out of it for as long as the same rows are free: `W − Cᵀ M⁺ C`, the Schur complement, by the factorisation the block already has. The contacts then settle against joints that answer, and the block's next answer is the one they reckoned with.
+The turns end when the contacts' velocities are those the matrix foretold, to 1e-6 m/s.
+
+Four things keep the reckoning honest.
+
+1. Blocks on one tree, a light branch beside its trunk, answer as one: their free rows are factorised together (`block/joined.rs`), and they are solved twice a turn, so that what is left between them is not taken for the contacts'. The sum of what each would answer alone
+   takes more from a contact than it gives; the matrix is then not positive, and a person standing on a truck was thrown by 1e25 N s.
+2. A row that two turns of a pass left differently, a drive at the edge of its strength or a stop just met, is not taken out with the rest but swept with the contacts, its impulse between its bounds: which side it ends on is found with them, one linear complementarity
+   problem (Cottle, Pang and Stone, *The Linear Complementarity Problem*, 2009, section 2.3). Each set of free rows reckoned its way back to the other before, for as many turns as there were.
+3. A turn that all the same left the contacts further off than the one before it is taken back, and that set of free rows is not reckoned with again in the pass: the next turn is one of plain block Gauss–Seidel. Struck by a 36 kg block, a steering column held by dry
+   friction was taken for a wall, and the push that would stop the block there threw the column against its stop, which then was taken for one.
+4. An answer that would leave some contact less than 1e-5 of its own response is not taken out: a contact held by a cylinder whose seal sticks was else pushed ever harder until the seal slipped, turn after turn.
+
+**How near it comes.** Against the same step solved by plain turns until they changed nothing to 1e-9 (up to 3,000 of them), over 720 steps of a person standing on two heights of ground: the eight plain turns were 2 cm/s off in the middle step and over 8 cm/s in one of four,
+this 6e-6 m/s and 4e-4. A load on the beam that its own boom stands on comes out to 1e-10 m/s after two turns.
+
+**People keep the turns for now.** Where a drive of limited strength is among a part's rows, as a person's muscles are, the contacts are swept on their matrix but the blocks solved in turns with them as before. With the exact answer 15 of the 155 tests of people fail: standing on
+ground 10 cm lower under one foot, stopping on a slope, stairs from some starts. The first was looked into: with the plain turns too they go over there once a step is split in twelve, and stand on ground up to 8 cm lower both ways. The exact answer in one step is what the
+old one came to in twelve, and people's balance was fitted to the difference, which let a landing foot give at some cm/s.
+
+**What changes.** Every scene with a machine standing on something has new hashes, and people's to the last bits. Row solves in the scene of all systems fell from 505 to 86 thousand a frame while people were in it too.
+
+**Left.** To fit people's balance to the exact answer, and drop the exception (`has_strength` in `solve/near.rs`).
+
+**Checked.** The load on its boom's beam is pushed out, step by step, and is a test. Rows on their own matrix read what the tree would, and that is one too.
+
+## 1354. A block keeps its factorisations through a substep (`kn-constraint` `block/kept.rs`, `block/sparse.rs`, `dense.rs`) (2026-12-24)
+
+**Context.** A joint block is solved once a turn between it and the contacts of its trees, some ten times a substep for whatever stands on tyres or feet, and again for its friction's caps. Each solve factorised its free rows anew, though its matrix is the same
+and, after the first turn, nearly always its free rows.
+
+**Decision.** A block of up to 256 rows keeps the factorisations of its last four free sets, for each of up to three softnesses (the biased pass, the relaxing one, one with what a singular block is given). A repeated solve is two substitutions. Nothing is kept
+past the substep, as the matrix goes with the pose. The dense kernels add four products at a time, in an order that is always the same.
+
+**What changes.** A solve by a kept factorisation is the one a new one gives, to the last bit, and that is a test; the kernels' order of adding is new, so scenes with joint blocks have new last bits. The movement of the scene of all systems: 101 to 56 million
+instructions a substep, 62 to 43 ms a frame on a busy cloud machine.
+
 ## 1351. The biased pass, too, solves a sticking face whole before it sweeps it (`kn-constraint` `lone/solve.rs`, `lone/solve/coupled.rs`; follows §44) (2026-12-24)
 
 **Context.** Over half of what a settling pile costs was the packed solver's two biased passes. Each swept a box's face three times on average, normals and friction in turn, `ρ ≈ 0.6` a sweep, to be settled to a nanometre a second. The relaxing pass has solved
