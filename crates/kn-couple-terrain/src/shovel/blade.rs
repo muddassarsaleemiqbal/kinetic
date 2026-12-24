@@ -8,7 +8,8 @@
 //!   Foundation Engineering*, 7th ed., 2010, §7.2). A shovel pushed in stands there by itself;
 //! - **the soil in front**, as the face is raised against it: Reece and McKyes's passive wedge for a blade at its rake and
 //!   depth with soil failing round both ends ([`kn_terrain_tool::cut`]), a third of the way up what is in the ground, as a
-//!   pressure that grows with depth has it;
+//!   pressure that grows with depth has it. Once the face has gone a few hundredths of its depth against it the wedge has broken
+//!   out: its cohesion is gone, and its weight and friction are left ([`Bite`]);
 //! - **the bank behind**, as the shaft is pulled down: the back's upper half bears on it like a footing. It is the lever's
 //!   fulcrum, and where the ground is too soft it gives.
 //!
@@ -54,6 +55,35 @@ pub struct Hold {
     pub back: f64,
 }
 
+/// How far soil is pushed for its whole passive push, over how deep it is: 0.05 for a compacted lean clay, 0.02 for a silt (Clough, 1991, as Caltrans,
+/// *Trenching and Shoring Manual*, 2025, table 4-1, has it). Twice as far on, its cohesion is gone (an estimate).
+const BREAKS: f64 = 0.05;
+const BROKEN: f64 = 0.1;
+
+/// How far the soil on the face has been pushed since the blade went in to where it is, m, and how deep that is (`docs/decisions.md` §1270).
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+struct Bite {
+    pushed: f64,
+    deep: f64,
+}
+
+impl Bite {
+    /// Moved on by `by` m out of the face with the lip `depth` m deep: what is deeper than it was is whole.
+    fn goes(&mut self, by: f64, depth: f64) {
+        if depth > self.deep {
+            self.pushed *= self.deep / depth;
+            self.deep = depth;
+        }
+        self.pushed += by.max(0.0);
+    }
+
+    /// The share of the soil's cohesion that is left.
+    fn whole(&self) -> f64 {
+        let over = if self.deep > 0.0 { self.pushed / self.deep } else { 0.0 };
+        ((BROKEN - over) / (BROKEN - BREAKS)).clamp(0.0, 1.0)
+    }
+}
+
 /// Where the blade is in the ground, world.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Lie {
@@ -61,8 +91,9 @@ struct Lie {
     /// Up the blade from the edge, and out of its face.
     up: DVec3,
     out: DVec3,
-    /// The length of it in the ground, m.
+    /// The length of it in the ground, and how deep its lip is, m.
     buried: f64,
+    deep: f64,
     hold: Hold,
 }
 
@@ -78,6 +109,8 @@ pub struct Shovel {
     #[serde(default)]
     stands: Option<[ExternalRowId; 3]>,
     hold: Hold,
+    #[serde(default)]
+    bite: Bite,
 }
 
 impl Shovel {
@@ -104,7 +137,14 @@ impl Shovel {
             [row(none)?, row(ExternalKind::Bounded { cap: 0.0, slope: 0.0, rate: 0.0 })?, row(none)?, row(none)?];
         let loose = ExternalKind::Bounded { cap: 0.0, slope: 0.0, rate: 0.0 };
         let stands = Some([row(loose)?, row(loose)?, row(loose)?]);
-        Ok(Self { scoop: Scoop::new(id, load, ends), blade, rows, stands, hold: Hold::default() })
+        Ok(Self {
+            scoop: Scoop::new(id, load, ends),
+            blade,
+            rows,
+            stands,
+            hold: Hold::default(),
+            bite: Bite::default(),
+        })
     }
 
     /// Its number in the terrain's commits.
@@ -139,6 +179,7 @@ impl Shovel {
     /// Phase 1: sets its rows from the ground it stands in, and notes where the lip is. False where the world refused one.
     pub fn prepare(&mut self, world: &mut World, ground: &Ground) -> bool {
         let lie = self.lie(world, ground);
+        self.pushes(world, lie.as_ref());
         self.scoop.note(world);
         self.hold = lie.map_or_else(Hold::default, |l| l.hold);
         let Hold { edge, skin, front, back } = self.hold;
@@ -159,6 +200,18 @@ impl Shovel {
             ok &= world.set_external_row(row, kind);
         }
         ok && self.stand(world, lie.as_ref())
+    }
+
+    /// Moves on how far the soil on the face has been pushed, a third of the way up what is in the ground.
+    fn pushes(&mut self, world: &World, lie: Option<&Lie>) {
+        let body = self.scoop.load.body();
+        let (Some(l), Some(pose), Some((v, w))) = (lie, world.pose(body), world.velocity(body)) else {
+            self.bite = Bite::default();
+            return;
+        };
+        let at = l.lip + l.up * (l.buried / 3.0);
+        let by = (v + w.cross(at - pose.position)).dot(l.out) * world.settings().step.value();
+        self.bite.goes(by, l.deep);
     }
 
     /// Sets what holds it sideways and against turning.
@@ -206,7 +259,7 @@ impl Shovel {
             front: self.front(soil, gravity, depth, (up, speed.dot(out))),
             back: self.back(soil, gravity, ground, &(lip, up, out, buried)),
         };
-        Some(Lie { lip, up, out, buried, hold })
+        Some(Lie { lip, up, out, buried, deep: depth, hold })
     }
 
     fn edge(&self, soil: &SoilParams, gravity: f64, depth: f64) -> f64 {
@@ -220,7 +273,7 @@ impl Shovel {
         2.0 * self.width().value() * buried * (soil.adhesion.value() + pressed)
     }
 
-    /// The passive wedge's push on the face, square to it, for a blade raised at `rate` up `up`'s slope.
+    /// The passive wedge's push on the face, square to it, for a blade raised at `rate` up `up`'s slope: with what is left of its cohesion.
     fn front(&self, soil: &SoilParams, gravity: f64, depth: f64, (up, rate): (DVec3, f64)) -> f64 {
         let rake = libm::atan2(up.y, libm::hypot(up.x, up.z));
         let tool = Tool {
@@ -230,10 +283,10 @@ impl Shovel {
             width: self.width(),
             crescents: true,
             unit_weight: PascalsPerMeter::new(soil.bank_density.value() * gravity),
-            cohesion: soil.cohesion,
+            cohesion: soil.cohesion * self.bite.whole(),
             friction: soil.friction,
             tool_friction: soil.steel_friction,
-            adhesion: soil.adhesion,
+            adhesion: soil.adhesion * self.bite.whole(),
             surcharge: Pascals::new(0.0),
             heaped: Newtons::new(0.0),
             density: soil.bank_density,

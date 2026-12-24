@@ -119,6 +119,10 @@ fn a_shovel_goes_in_as_far_as_its_push_and_comes_up_with_what_it_cut() {
         rig.steps(60);
         assert_eq!((rig.deep() - z).abs() > 2e-3, moved, "{part} of {front} N: {} m from {z}", rig.deep());
     }
+    // Pushed twice a twentieth of its depth, its wedge has broken out: of the passive push the weight's part alone is left.
+    let broken = rig.shovel.hold().front;
+    println!("{front} N whole, {broken} N broken out");
+    assert!(broken < 0.25 * front, "{broken} N of {front}");
     // Drawn on up and out, it has all it cut.
     rig.push(0, 1e6, 0.5);
     rig.push(1, 1e6, 0.5);

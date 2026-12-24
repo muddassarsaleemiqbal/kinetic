@@ -756,8 +756,9 @@ rakes), so the tests cover edge minima.
 - **Built (2026-12-22):** `kn_couple_terrain::Shovel`. The blade goes in along its own face against its edge's bearing and
   its faces' skin, and is held by McKyes's wedge in front and the bank behind once it is levered: a bucket's cutting row
   would have it shear the bank all the way in. What the edge sweeps is on the blade; more than a heaped blade falls off.
-  Bench 9 digs PER-20's trench with it, by pulls no stronger than a person's two hands and boot. Left: the person's own
-  limbs on it (`person-motion-interaction.md` §3.4), a pick, and shovelling a loose heap.
+  Bench 9 digs PER-20's trench with it, by pulls no stronger than a person's two hands and boot. Bench 19 digs a
+  hole of six bites with a person's own limbs (`docs/decisions.md` §1117, §1270). The wedge breaks out as it is pushed: past 0.05 of its
+  depth its cohesion goes, and its weight and friction are left. Left: a hole deeper than some 0.25 m, a pick, and shovelling a loose heap.
 
 ### 4.3 Spoil heaps and cut-wall caving
 

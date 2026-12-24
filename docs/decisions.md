@@ -33143,3 +33143,33 @@ the body down it, so that it hung behind the foot that had stepped up, or drifte
 **Tried and dropped:** every length in the lunge's numbers by the person's height as well: 85 of 111 on eight builds, no better, and worse for the shortest.
 
 **Left.** No scene has another build than the reference yet, and only the fuzz spawns them. All of this crate's tests run once with a person of 1.60 m, 58 kg: 95 of 150 pass. Many of the 55 push, load or blow on them as on 80 kg, and those say nothing; but turning on the spot, a step to a place near by, uneven ground, presses on a button, and climbing over a wall also use lengths or gains found for 1.75 m, and are to be scaled when a scene brings in other builds (Phase 2).
+
+## 1270. Somebody digs a whole hole on bent knees (`kn-couple-terrain` `shovel/blade.rs`, `kn-couple-person` `crouch.rs`, `stoop.rs`, `wield.rs`, `kn-stress` `terrain/benches/navvy.rs`; `person-motion-interaction.md` §3.4, `terrain.md` §4.2 E; H17) (2026-12-24)
+
+**The gap.** The digger of the terrain lab's bench 19 threw one shovelful (§1117) and went over at the second. A crouch (§1266) with the shovel in their hands put them over too, because the crouch and the hold set the same joints (§1341).
+
+**Found, one behind the other.**
+1. The bite never broke loose. The wedge before the blade kept its whole passive push however far it was levered, 678 N where the hands have some 300.
+2. The boot came off the tread at once and left them leaning 17 cm ahead of their feet over nothing, so they stepped onto the shovel.
+3. The hands' pull that had grown against the soil was still there when the tool came loose, and swung it to and fro, wider each time.
+4. The shovel stopped dead in their hands as it let go of the soil, and pulled at them with 370 N.
+5. Each arm was set anew each step. It jumped where the elbow came to another way round, and hung in the steps that found no way of holding on.
+6. The upper hand was asked for places in the belly and against the chest, where no arm goes: the hold was too high up the shaft, and the shovel carried too near.
+7. The next bite went in 10 cm from its place, and its clock, stopped and started by hands that were behind, jolted them.
+8. Crouched, the trunk's swing that rights them shoved the hands, what the hands felt moved where they meant to stand, and the trunk swung back, four times a second.
+
+**Decided.**
+- **Soil that has been pushed has broken.** The wedge has all its push until its face has gone 0.05 of its depth (Clough, 1991, for a compacted lean clay, and 0.02 for a silt, as Caltrans, *Trenching and Shoring Manual*, 2025, table 4-1, has them). At twice that its cohesion and adhesion are gone (an estimate), and its weight and friction are left:
+  76 N of the 678. Soil deeper than the blade was is whole again.
+- **Hands that let go.** What has grown in the hands dies away in 0.1 s once the tool is past its mark, and as soon as that when it runs 0.3 m/s ahead of them. An arm at work goes on from how it was held, no joint faster than 6 rad/s, and stays as it was where no way is found. All three are estimates.
+- **A crouch with a tool in the hands.** It takes over the bend of the back that the hold asks for, leans its legs aside as standing does, and rights itself at the ankles alone, as standing does. With a tool in both hands they step only once they are twice as far past their soles (tried), for what stands in the ground steadies them.
+- **The stroke** has two more legs, easing the boot off the tread and following through. It goes up before it goes out, its clock slows as the hands fall behind, and the hands steer the edge to its place. A bite that will not come up is levered again, flatter. They dig with their knees bent by 0.15 m.
+
+**Effect.** Six bites, three at each of two places, 10.4 kg of loam thrown in some 60 s, and they stand there with the shovel in their hands. The same with the first row 4 cm further off, and with the shovel carried 5 cm further out. Upright they dig it too, but fall in the fourth stroke if it is carried further out.
+
+**Rejected.** A pull that lets go of the soil at a set force: how strong a bank is goes by its soil and its water. Steps while digging: whoever digs keeps their feet where they are.
+
+**Left.** The hold is found by trial and is not safe at every depth of crouch: with the knees bent by 0.06 or 0.20 m they step out of the crouch in the third stroke, stand straight up and go down. From some 0.25 m deep on, the hands no longer reach with the back bent as far as it goes; whoever digs deeper
+kneels or steps into the hole. The second and third bites at the second place bring up only some 0.5 kg each, where the others bring 1.8 to 2.9. A pick, and shovelling a loose heap.
+
+**Tests.** `somebody_digs_a_hole_and_stays_on_their_feet`, `a_shovel_goes_in_as_far_as_its_push_and_comes_up_with_what_it_cut` (the wedge broken out keeps under a quarter of its push).

@@ -28,6 +28,10 @@ const GROWS: f64 = 0.4;
 const MOST: f64 = 250.0;
 /// The most of it that has grown so: more would fling the tool as whatever held it lets go, N (an estimate).
 const HELD: f64 = 120.0;
+/// How soon they let go of it once the tool is past its mark, s (an estimate: a quick correction's time).
+const LETS_GO: f64 = 0.1;
+/// And how much faster than they mean it goes for them to let go of it as soon as that, m/s (an estimate).
+const RUNS: f64 = 0.3;
 /// What two hands turn a shaft with, N·m, and how fast they close on it, 1/s (estimates).
 const TWIST: f64 = 15.0;
 const CLOSE: f64 = 10.0;
@@ -145,6 +149,13 @@ impl Wield {
                 let at = pose.transform_point(hold);
                 let behind = to - at;
                 let pull = behind * STIFF + (pace - v - w.cross(at - pose.position)) * DAMPS;
+                // And as the tool comes loose and runs ahead of them: what grew against the ground would throw it.
+                let runs = (v + w.cross(at - pose.position) - pace).dot(grown.normalize_or_zero()).max(0.0);
+                *grown *= (1.0 - step / LETS_GO * runs / RUNS).max(0.0);
+                // Past its mark they let go of what has grown the other way: held on to, it swung the tool to and fro, wider each time (§1270).
+                if grown.dot(behind) < 0.0 {
+                    *grown *= (1.0 - step / LETS_GO).max(0.0);
+                }
                 *grown = (*grown + behind * (STIFF * GROWS * step)).clamp_length_max(HELD);
                 let force = (pull + *grown).clamp_length_max(MOST) + DVec3::Y * weighs;
                 if let Some(load) = loads.get_mut(1 - k) {

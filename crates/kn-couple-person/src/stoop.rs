@@ -13,6 +13,7 @@ use kn_person_motion::limb::{Limb, Refusal};
 use kn_physics::World;
 use kn_units::Radians;
 
+use crate::hands::arm_of;
 use crate::hold::Posture;
 use crate::rig::Person;
 
@@ -32,6 +33,8 @@ const RISES: f64 = 0.4;
 const INSIDE: f64 = 0.005;
 /// How far a hand turns on what it holds, a little further each time, rad.
 const TURNS: [f64; 10] = [0.2, -0.2, 0.4, -0.4, 0.6, -0.6, 0.8, -0.8, 1.0, -1.0];
+/// How fast a joint of an arm at work is turned at most, rad/s: about what a quick reach turns the elbow at (an estimate).
+const TURNS_AT: f64 = 6.0;
 /// How much stiffer an arm is held with a tool in its hand (an estimate: a kilogram beyond the wrist where the hand is half of one).
 const STIFFER: f64 = 4.0;
 
@@ -128,6 +131,7 @@ impl Person {
                 }
             }
         }
+        self.goes_on(world, hands, posture, reached);
         self.bend.1 = if far { HIPS } else { lean.angle_between(DQuat::IDENTITY) + self.bend.0 - BACK };
         if lean != DQuat::IDENTITY
             && let Some(spawn) = self.facing_x(Segment::Pelvis)
@@ -136,6 +140,41 @@ impl Person {
             *o = spawn.inverse() * (pelvis.inverse() * lean * pelvis) * spawn;
         }
         reached
+    }
+
+    /// Each arm at work goes on from how it was last held, no joint faster than [`TURNS_AT`]: where no way of holding it was found this step, as it was. Set anew
+    /// each step, it jumped wherever the wrist or the elbow came to another way round, and hung for the steps that found none (§1270).
+    fn goes_on(&mut self, world: &World, hands: &AtWork, posture: &mut Posture, reached: [bool; 2]) {
+        let (held, last) = &mut self.worked;
+        let (now, step) = (world.steps(), world.settings().step.value());
+        if now > *last + 1 {
+            *held = [[None; 3]; 2];
+        }
+        *last = now;
+        let sides = [Side::Left, Side::Right];
+        for (((side, held), found), grip) in sides.into_iter().zip(held.iter_mut()).zip(reached).zip(&hands.grips) {
+            for (joint, was) in arm_of(side).0.into_iter().zip(held.iter_mut()) {
+                let Some(o) = posture.offsets.get_mut(joint.index()) else { continue };
+                *was = match (*was, grip, found) {
+                    (_, None, _) | (None, _, false) => None,
+                    (None, _, true) => Some(*o),
+                    (Some(was), _, false) => Some(was),
+                    (Some(was), _, true) => {
+                        let far = was.angle_between(*o);
+                        Some(if far > TURNS_AT * step { was.slerp(*o, TURNS_AT * step / far) } else { *o })
+                    }
+                };
+                if let Some(q) = was {
+                    *o = *q;
+                }
+            }
+        }
+    }
+
+    /// Whether a hand was at work on something over the last step.
+    pub(crate) fn at_work(&self, world: &World) -> bool {
+        let (held, last) = &self.worked;
+        world.steps() <= *last + 1 && held.iter().flatten().any(Option::is_some)
     }
 
     /// The hips' bend, gone on by `step` s toward what the work last asked for, rad. Unasked, it goes.

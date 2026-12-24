@@ -49,6 +49,8 @@ const WIDER: f64 = 1.6;
 /// How far the trunk leans ahead for each metre the hips go down, rad/m, and the most (tried, §1266).
 const LEANS: f64 = 2.6;
 const LEANS_MOST: f64 = 0.95;
+/// The most with what their hands' work bends them as well, rad (an estimate).
+const BENT_MOST: f64 = 1.3;
 /// How much further for each metre the capture point is behind the quiet-stance point, rad/m ([`crate::land`]'s).
 const RIGHTS: f64 = 2.0;
 /// The share of the lean that the neck takes back.
@@ -128,8 +130,10 @@ impl Person {
         let rate = RATE * world.settings().step.value();
         self.crouch.low = det::clamp(asked, low - rate, low + rate);
         self.read_support(world);
+        // The bend that both hands' work asked for goes on in the crouch.
+        self.bends(world.settings().step.value());
         let (posture, along, ends) = self.crouched_low(world, heading, self.crouch.low, 1.0);
-        let margin = Stance::of(&self.layout).hip_margin();
+        let margin = self.margin(world);
         if self.stepping && (along > ends[1] + margin || along < ends[0] - margin) {
             self.call_step(world, heading);
         }
@@ -153,7 +157,13 @@ impl Person {
             f.force *= load;
         }
         let lead = Stance::of(&self.layout).lead.value() + self.lean;
-        let lean = det::clamp(LEANS * low + RIGHTS * (lead - along), 0.0, LEANS_MOST) * det::min(low / 0.05, 1.0);
+        // With a tool in the hands the ankles alone right them, as they do upright: the trunk's swing shoved the hands, what the hands felt
+        // moved where they meant to stand, and the trunk swung back, four times a second (§1270).
+        let rights = if self.at_work(world) { 0.0 } else { RIGHTS };
+        let lean = det::clamp(LEANS * low + rights * (lead - along), 0.0, LEANS_MOST) * det::min(low / 0.05, 1.0);
+        // As much further as their work bends them, and the legs leaned aside against what pulls there, as they stand to it.
+        let lean = det::min(lean + self.bent(), BENT_MOST);
+        let tilt = self.lean_across();
         let across = DVec3::Y.cross(heading).normalize_or(DVec3::Z);
         let turn = DQuat::from_axis_angle(across, lean);
         for side in [0, 1] {
@@ -161,9 +171,13 @@ impl Person {
             if let Some(q) = self.knee_offset(leg, self.bend_for(leg, low)) {
                 posture.set(leg.knee, q);
             }
+            let aside = |joint: Joint, tilt: f64| {
+                self.axes.get(joint.index()).map_or(DQuat::IDENTITY, |a| DQuat::from_axis_angle(a[1], tilt))
+            };
             if let Some(q) = self.pelvis_over(world, leg.hip, turn * self.upright) {
-                posture.set(leg.hip, q);
+                posture.set(leg.hip, aside(leg.hip, tilt) * q);
             }
+            posture.set(leg.ankle, aside(leg.ankle, -tilt));
         }
         // The head level and the arms hanging, whatever the trunk's lean.
         for (joint, back) in [(Joint::Neck, LOOKS), (Joint::ShoulderLeft, 1.0), (Joint::ShoulderRight, 1.0)] {

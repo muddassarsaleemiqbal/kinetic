@@ -136,6 +136,9 @@ pub struct Person {
     /// How far the hips are bent over one's work, and how far that asks for, rad ([`crate::stoop`]).
     #[serde(default)]
     pub(crate) bend: (f64, f64),
+    /// How each arm at work was last held, shoulder, elbow and wrist, left then right, and at which of the world's steps ([`crate::stoop`]).
+    #[serde(default)]
+    pub(crate) worked: ([[Option<DQuat>; 3]; 2], u64),
     /// Each hand's reach trim, world, left then right, and the grip it was last asked for ([`crate::hands`]).
     pub(crate) reach_trim: [(DVec3, Option<DVec3>); 2],
     /// The water last put on the body, and the world's steps taken by then ([`crate::water`]).
@@ -305,6 +308,7 @@ impl Person {
             brace: 0.0,
             brace_across: 0.0,
             bend: (0.0, 0.0),
+            worked: ([[None; 3]; 2], 0),
             wading: None,
             lifted: [0.0; 15],
             rose: None,

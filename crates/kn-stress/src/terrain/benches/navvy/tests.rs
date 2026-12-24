@@ -27,47 +27,44 @@ fn read(line: &str) -> Option<Said> {
     })
 }
 
-/// The first stroke, which is the whole of it: the edge goes in, levers the bite loose, lifts it, throws it, and the
-/// shovel comes back down where it is aimed at. Three things are held to.
-///
-/// The blade holds what a blade holds: its dish and the heap over it, about 3.4 kg of loam, in the ground as out of
-/// it (§1117). Before that, a blade dragged up through the soil took in 120 kg, which no arm could lift and the
-/// ground held with 32 kN.
-///
-/// It comes down where it is aimed: the hands lead the shovel they drive, so the arms carry it instead of following
-/// it (§1116). Before that it came down 0.37 m short of its place and 0.3 rad too steep, and the next stroke, which
-/// goes in where it has come down, started in the wrong place.
-///
-/// And a shovelful is thrown: the stroke does its work.
+/// Somebody digs the whole hole, three bites at each of its two places, on bent knees and without going down (§1270). Every bite is thrown before the next goes in, a first one a kilogram at
+/// least. The blade never has more on it than it holds: its dish and the heap over it, about 3.4 kg of loam, in the ground as out of it (§1117; twice that is let pass, for what is
+/// on its way off). It comes down where it is aimed (§1116), and with the hole dug they stand there with the shovel in their hands.
 #[test]
-fn the_first_stroke_cuts_lifts_and_throws_and_the_blade_holds_what_a_blade_holds() {
+fn somebody_digs_a_hole_and_stays_on_their_feet() {
     let mut site = bench();
-    let (mut most, mut thrown, mut off, mut short) = (0.0_f64, 0.0_f64, 0.0_f64, 0.0_f64);
+    let (mut most, mut low) = (0.0_f64, f64::INFINITY);
+    // How far the edge is from its place, m, and the shaft from its rake, rad, as it comes down.
+    let mut down = (0.0_f64, 0.0_f64);
+    let mut thrown = [0.0; 6];
     let mut last = String::new();
-    for _ in 0..240 * 20 {
+    for _ in 0..240 * 75 {
         site.step();
         let line = site.describe().join("; ");
         let Some(said) = read(&line) else { continue };
-        most = most.max(said.soil);
-        thrown = thrown.max(said.thrown);
-        if line.contains("coming down") {
-            off = off.max(said.off);
-            short = short.max(said.short);
+        (most, low) = (most.max(said.soil), low.min(said.high));
+        let stroke = (1..=6).find(|n| line.contains(&format!("stroke {n} of")));
+        if let Some(t) = stroke.and_then(|n| thrown.get_mut(n - 1)) {
+            *t = said.thrown;
         }
-        if std::env::var("KN_TRACE").is_ok() && said.high > -1.0 {
-            println!("{line}");
+        if line.contains("coming down") {
+            down = (said.short, said.off);
+        }
+        if line.contains("pushing in") && last.contains("coming down") {
+            assert!(
+                down.0 < 0.08 && down.1 < 0.15,
+                "the edge came down {:.2} m from its place, {:.2} rad off its rake: {last}",
+                down.0,
+                down.1
+            );
         }
         last = line;
-        // The second stroke is not right yet: it goes in where no face is free, and nobody can lift a bite like
-        // that. So the watching stops where they go down, and only the first stroke is held to.
-        if said.high < 0.3 || last.contains("stroke 3") {
-            break;
-        }
     }
-    println!("{last}");
-    println!("most on the blade {most:.1} kg, thrown {thrown:.1} kg, down {off:.2} rad and {short:.2} m off");
-    assert!(most <= 8.0, "the blade held {most:.1} kg, more than a blade holds");
-    assert!(off <= 0.15, "it came down {off:.2} rad from its rake");
-    assert!(short <= 0.22, "it came down {short:.2} m from its place");
-    assert!(thrown >= 1.0, "only {thrown:.1} kg was thrown");
+    println!(
+        "{last}\nmost on the blade {most:.1} kg, thrown by each stroke's end {thrown:.1?} kg, their middle never under {low:.2} m"
+    );
+    assert!(last.contains("the hole is dug") && !last.contains("out of their hands"), "{last}");
+    assert!(low > 0.7, "their middle came down to {low:.2} m");
+    assert!(most <= 6.8, "the blade held {most:.1} kg, more than a blade holds");
+    assert!(thrown[0] > 1.0 && thrown.windows(2).all(|w| w[1] > w[0] + 0.3), "{thrown:.1?} kg");
 }

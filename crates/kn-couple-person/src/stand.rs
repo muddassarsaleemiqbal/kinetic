@@ -21,6 +21,8 @@ use crate::step::Gait;
 
 /// The share of the weight the swing foot is pressed with while a step is called (estimate, §361).
 const ANTICIPATION: f64 = 0.8;
+/// How much further they may go before they step with a tool in both hands (tried, §1270).
+const STEADIED: f64 = 2.0;
 /// How far out past its ankle, over the sole's width, a foot's centre of pressure may go across the heading: the
 /// swing's 0.4 (estimate, §361).
 pub(crate) const SIDE_REACH: f64 = 0.4;
@@ -58,7 +60,7 @@ impl Person {
         match self.gait {
             Gait::Standing => {
                 let (mut posture, xi, heel, toe) = self.both_feet(world, heading);
-                let margin = Stance::of(&self.layout).hip_margin();
+                let margin = self.margin(world);
                 if self.stepping && (xi > toe + margin || xi < heel - margin) {
                     self.call_step(world, heading);
                     return posture;
@@ -234,7 +236,7 @@ impl Person {
     /// acceleration the ankles' pitch leans the whole body; across it, the closed chain through both feet holds the
     /// body upright, and the weight's share alone reaches only to the outer foot's edge, short of the 0.2 m that
     /// 2 m/s² asks at a 0.97 m centre of mass. The angle about the joints' forward axis, rad.
-    fn lean_across(&self) -> f64 {
+    pub(crate) fn lean_across(&self) -> f64 {
         let lever = self.lean_lever();
         if lever <= 0.0 {
             return 0.0;
@@ -282,6 +284,13 @@ impl Person {
         }
         self.pike = (out, 2.0 * PIKE_TIME - step);
         out * PIKE.to_radians()
+    }
+
+    /// How far past the soles' reach the capture point goes before they step: the hips' margin, and with a tool in the hands [`STEADIED`] times that, for
+    /// what stands in the ground, or drags on it, steadies whoever holds it.
+    pub(crate) fn margin(&self, world: &World) -> f64 {
+        let margin = Stance::of(&self.layout).hip_margin();
+        if self.at_work(world) { STEADIED * margin } else { margin }
     }
 
     /// Whether, on a support that keeps still and with no hand to anything, the capture point has gone past the outer foot's reach to the
