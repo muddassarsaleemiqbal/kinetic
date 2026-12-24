@@ -67,7 +67,7 @@
 //! until the tree faulted. So the solve is of `(M + A) q̇ = Jᵀ p + A q̇₀` ([`Tree::move_to`]): the momenta held in the
 //! mass the free motion moved them with, the springs' share too; a joint with no spring is as before. The armature lent to a light link (`stiff.rs`) is held with them.
 
-use kn_body::{Pose, Si, Sv};
+use kn_body::{Pose, Sv};
 use kn_math::{DVec3, det};
 
 use super::response::Source;
@@ -294,7 +294,7 @@ fn round_axis(l: &Link) -> Option<DVec3> {
     let i = l.inertia;
     let scale = det::max(i.x, det::max(i.y, i.z));
     let same = |a: f64, b: f64| (a - b).abs() <= 1e-9 * scale;
-    if l.added != Si::ZERO || (same(i.x, i.y) && same(i.y, i.z)) {
+    if !l.added.is_zero() || (same(i.x, i.y) && same(i.y, i.z)) {
         return None;
     }
     if same(i.y, i.z) {

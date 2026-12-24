@@ -18,7 +18,7 @@
 //! A step that fails (a singular root inertia, or a joint rate no longer finite at its end) is rolled back to its
 //! start and handed to the serial path, which fails it the same way and leaves the same scratch state.
 
-use super::{BALL_CONDITION, invert_spatial, reduce, u_mul, ut, velocity};
+use super::{BALL_CONDITION, invert_spatial, reduce, velocity};
 use crate::joint::JointDesc;
 use crate::kinematics::{child_frame, joint_transform, parent_frame, subspace};
 use crate::rk4::{STAGES, dexp_inv, moved};
@@ -172,8 +172,8 @@ impl Batch<'_> {
             };
             let dy = &mut n.link.dyn_;
             let a1 = p_a.shift_motion(dy.at - p_at) + dy.c;
-            dy.qdd = dy.dinv * (dy.uu - ut(&dy.u, a1));
-            dy.a = a1 + u_mul(&dy.s, dy.qdd);
+            dy.qdd = dy.d_solve(dy.uu - dy.u_onto(a1));
+            dy.a = a1 + dy.s_mul(dy.qdd);
             match tail {
                 Tail::Advance(t) => {
                     n.rate = t.advance(n.link, n.rate);

@@ -6,10 +6,11 @@
 pub use invert::invert_spatial;
 use kn_math::{DMat3, DVec3};
 
-use super::kinematics::{parent_frame, parent_pose};
+use super::kinematics::{joint_transform, parent_frame, parent_pose};
 use super::{JointPos, Parent, Tree};
 use crate::joint::{JointDesc, JointKind};
 use kn_body::Pose;
+use kn_body::spatial::{crossed, crossing};
 use kn_body::{Si, Sv};
 
 /// Component `k` (0, 1 or 2) of a vector.
@@ -29,11 +30,6 @@ pub fn with_comp(mut v: DVec3, k: usize, x: f64) -> DVec3 {
         _ => v.z = x,
     }
     v
-}
-
-/// Element (row, col) of a matrix.
-pub fn el(m: &DMat3, row: usize, col: usize) -> f64 {
-    comp(m.col(col), row)
 }
 
 /// `Uᵀ m` for a link's (up to three) columns.
@@ -122,19 +118,21 @@ impl Tree {
         // The held forces are sorted by link: a cursor walks them with the links.
         let mut held = 0;
         for i in 0..self.links.len() {
-            let (s, n) = self.motion_subspace(i, statics);
             let Some(link) = self.links.get(i) else { continue };
+            // The parent's side of its joint, whose axes a drive reads, and the joint's own frame from it.
+            let base = link.joint.as_ref().and_then(|(_, desc)| {
+                parent_pose(&self.links, statics, link.parent).map(|b| (desc.kind, b.compose(&parent_frame(desc))))
+            });
+            let (s, n) = base.map_or(([Sv::ZERO; 3], 0), |(kind, base)| {
+                crate::kinematics::subspace(kind, base.compose(&joint_transform(link.q)), link.pose.position)
+            });
+            let pf = base.map_or(kn_math::DQuat::IDENTITY, |(_, base)| base.rotation);
             let v_parent = match link.parent {
                 Parent::Free => self.root_sv,
                 Parent::World(_) => Sv::ZERO,
                 Parent::Link(p) => {
                     self.links.get(p).map_or(Sv::ZERO, |l| l.v.shift_motion(link.pose.position - l.dyn_.at))
                 }
-            };
-            let pf = match &link.joint {
-                Some((_, desc)) => parent_pose(&self.links, statics, link.parent)
-                    .map_or(kn_math::DQuat::IDENTITY, |b| b.compose(&parent_frame(desc)).rotation),
-                None => kn_math::DQuat::IDENTITY,
             };
             // The held forces are sorted by link: this link's are the run at the cursor.
             while self.held.get(held).is_some_and(|k| k.link < i) {
@@ -202,8 +200,8 @@ impl Tree {
                 continue;
             }
             let a1 = a_parent + dy.c;
-            dy.qdd = dy.dinv * (dy.uu - ut(&dy.u, a1));
-            dy.a = a1 + u_mul(&dy.s, dy.qdd);
+            dy.qdd = dy.d_solve(dy.uu - dy.u_onto(a1));
+            dy.a = a1 + dy.s_mul(dy.qdd);
         }
         ok
     }
@@ -240,14 +238,18 @@ fn ball_anchor(s: &[Sv; 3]) -> DVec3 {
 /// `[[k A D⁻¹, k D⁻¹ B], [·, C − Bᵀ D⁻¹ B]]`. Without a spring it is exactly translational, a ball passing no moment.
 /// Subtracting `U D⁻¹ Uᵀ` numerically instead amplifies rounding by the ratio of the link's bending to twisting
 /// inertia at every joint, about fourfold per link of a steel chain, and a 50-link chain's inertia went indefinite.
-fn ball_projected(about_anchor: &Si, dinv: &DMat3, armature: f64) -> Si {
+/// Given about the link's reference point, the anchor `anchor` from it.
+fn ball_projected(about_anchor: &Si, dinv: &DMat3, armature: f64, anchor: DVec3) -> Si {
     let (a, b, c) = (about_anchor.aa, about_anchor.al, about_anchor.ll);
     let ll = c - b.transpose() * *dinv * b;
     let sym = |m: DMat3| (m + m.transpose()) * 0.5;
     if armature == 0.0 {
-        return Si { aa: DMat3::ZERO, al: DMat3::ZERO, ll: sym(ll) };
+        // Its shift has the linear block's terms alone.
+        let ll = sym(ll);
+        let dc = crossing(anchor, &ll);
+        return Si { aa: DMat3::ZERO - crossed(&dc, anchor), al: dc, ll };
     }
-    Si { aa: sym(a * *dinv * armature), al: *dinv * b * armature, ll: sym(ll) }
+    Si { aa: sym(a * *dinv * armature), al: *dinv * b * armature, ll: sym(ll) }.shift(anchor)
 }
 
 /// [`ball_projected`] for an armature that differs by axis, a matrix `K` in world axes (a bushing's: `slide.rs`):
@@ -270,15 +272,6 @@ fn ball_projected_by(about_anchor: &Si, dinv: &DMat3, armature: DMat3) -> Si {
 /// Dynamics Algorithms*, 2008, section 9.6, but in the world's frame, not the joint's).
 pub(crate) const BALL_CONDITION: f64 = 1e-8;
 
-/// A matrix with element (row, col) set.
-fn set_el(m: DMat3, row: usize, col: usize, x: f64) -> DMat3 {
-    let mut cols = [m.x_axis, m.y_axis, m.z_axis];
-    if let Some(c) = cols.get_mut(col) {
-        *c = with_comp(*c, row, x);
-    }
-    DMat3::from_cols(cols[0], cols[1], cols[2])
-}
-
 /// Pass 1 for one link (Featherstone, *Rigid Body Dynamics Algorithms*, 2008, table 7.1): its velocity from its
 /// parent's `v_parent` (at its centre) and its joint rate, the velocity-product acceleration, its rigid inertia and
 /// bias force with gravity `g`, its own forces and the forces `held` on it, and its joint's forces (`pf` the parent
@@ -293,7 +286,7 @@ fn velocity(
     g: DVec3,
     (h, spring): (f64, f64),
 ) {
-    let (tau, armature) = match link.joint {
+    let (tau, armature) = match &link.joint {
         Some((_, desc)) => {
             // The joint's own damper, as a drive's below, reads the Runge-Kutta step's start rate: read at each stage's
             // own rate, with its armature `h c`, the stages' growth was taken a second time, and the damper weighed
@@ -301,7 +294,7 @@ fn velocity(
             // slider standing on a spring row then rested 9 % high, moving at 0.5 mm/s in a still position
             // (`kn-physics` test `a_spring_row_on_a_damped_sprung_slider_settles_under_its_weight`).
             let damped = if h > 0.0 { link.rk.qd0 } else { link.qd };
-            let (tau, armature) = compliance(&desc, link.q, damped, (h, spring), pf);
+            let (tau, armature) = compliance(desc, link.q, damped, (h, spring), pf);
             // A drive's damping, like a damper's, is moved onto the left-hand side: one-axis joints only.
             let c = if desc.dofs() == 1 { link.dyn_.drive_damping } else { 0.0 };
             // The geometric stiffness's armature, constant (`stiff.rs`), wherever the springs' is counted: in the free motion and in what moves its
@@ -323,9 +316,9 @@ fn velocity(
         Some(slide) => v_parent + Sv::new(DVec3::ZERO, slide.rate),
         None => v_parent,
     };
-    let joint_v = u_mul(&s, link.qd);
+    let joint_v = columns::along(&s, n, link.qd);
     let v = if link.parent == Parent::Free { v_parent } else { v_parent + joint_v };
-    let c = match link.joint.map(|(_, d)| d.kind) {
+    let c = match link.joint.as_ref().map(|(_, d)| d.kind) {
         // A ball's subspace has world-fixed axes and moves only with its anchor: Ṡ q̇ = (0, ṗ × q̇), with ṗ
         // the anchor's velocity as a point of the parent. Axes fixed in the bodies give Ṡ q̇ = v × S q̇
         // (RBDA eq. 3.39).
@@ -336,16 +329,23 @@ fn velocity(
         _ => v.cross_motion(joint_v),
     };
     let at = link.pose.position;
-    let inertia = link.central_inertia(link.pose.rotation);
+    let plain = link.added.is_zero();
+    let inertia = link.inertia_in(link.pose.rotation, plain);
     let mut f_ext = Sv::new(link.torque, g * link.mass + link.force);
     let mut held_tau = DVec3::ZERO;
     for k in held {
         f_ext += Sv::new((link.pose.rotation * k.local).cross(k.force) + k.moment, k.force);
         held_tau += k.tau;
     }
-    let mut pa = v.cross_force(inertia.mul_motion(v)) - f_ext;
+    // A body with no added inertia has its momentum by its own two blocks, the others nought.
+    let momentum = if plain {
+        Sv::new(inertia.aa * v.ang + DVec3::ZERO, v.lin * link.mass + DVec3::ZERO)
+    } else {
+        inertia.mul_motion(v)
+    };
+    let mut pa = v.cross_force(momentum) - f_ext;
     // Added only when there is damping, so an undamped link's arithmetic is as it was to the bit.
-    let damped = (link.damping != Si::ZERO).then(|| damping(link, v, h));
+    let damped = (!link.damping.is_zero()).then(|| damping(link, v, h));
     if let Some((_, bias)) = damped {
         pa += bias;
     }
@@ -386,61 +386,79 @@ fn damping(link: &mut crate::Link, v: Sv, h: f64) -> (Si, Sv) {
 /// free-motion step's spatial shifts for nothing (the `freemotion` spike).
 fn reduce(link: &mut crate::Link, condition: Option<f64>) -> (Si, Sv) {
     let dy = &mut link.dyn_;
-    let ball = (dy.n == 3).then(|| ball_anchor(&dy.s));
-    if let Some(anchor) = ball {
-        // The floor that bounds a ball's inertia's conditioning (`BALL_CONDITION`), as inertia of the link's own
-        // about its anchor: a rotational inertia with no mass, the same about every point. As an armature on the
-        // joint's rate instead, it coupled the link's spin to its parent's: `q̈ = −(I + k)⁻¹ I α`, so a slender rod
-        // under a heavy load on balls took 13/14 of its carrier's change of spin about its own axis, which a ball
-        // carries no moment about (the round 20 review, finding 4).
-        if let Some(condition) = condition {
-            let aa = dy.ia.shift(-anchor).aa;
-            dy.ball_floor = condition * (aa.x_axis.x + aa.y_axis.y + aa.z_axis.z) / 3.0;
-        }
-        dy.ia.aa += DMat3::IDENTITY * dy.ball_floor;
-    }
-    let ia_now = dy.ia;
-    for (u, s) in dy.u.iter_mut().zip(&dy.s) {
-        *u = ia_now.mul_motion(*s);
-    }
-    let mut d = DMat3::IDENTITY;
-    for (row, s) in dy.s.iter().enumerate().take(dy.n) {
-        for (col, u) in dy.u.iter().enumerate().take(dy.n) {
-            let arm = if row == col { dy.armature } else { 0.0 };
-            d = set_el(d, row, col, s.dot(*u) + arm);
-        }
-    }
-    let armature = dy.armature;
-    let about = ball.map(|anchor| (anchor, ia_now.shift(-anchor)));
-    if let Some((_, about_anchor)) = about {
-        // The same D, from the inertia about the anchor (where S = (I, 0)): better conditioned.
-        d = about_anchor.aa + DMat3::IDENTITY * armature;
-        if let Some(slide) = &link.slide {
-            d += slide.turn_armature;
-        }
-    }
-    // A joint its stop holds still answers no force (`lean.rs`).
-    dy.dinv = if dy.locked { DMat3::ZERO } else { kn_body::spatial::inverse(d).unwrap_or(DMat3::ZERO) };
-    dy.uu = dy.tau - ut(&dy.s, dy.pa);
-    let ia = if let Some((anchor, about_anchor)) = about {
-        match &link.slide {
-            Some(slide) => ball_projected_by(&about_anchor, &dy.dinv, slide.turn_armature).shift(anchor),
-            None => ball_projected(&about_anchor, &dy.dinv, armature).shift(anchor),
-        }
+    dy.uu = dy.tau - dy.s_onto(dy.pa);
+    let ia = if dy.n == 3 {
+        reduce_ball(dy, link.slide.as_deref().map(|s| s.turn_armature), condition)
     } else {
-        let mut ia = dy.ia;
-        for (row, ur) in dy.u.iter().enumerate().take(dy.n) {
-            for (col, uc) in dy.u.iter().enumerate().take(dy.n) {
-                ia = ia.sub_outer(*ur, *uc, el(&dy.dinv, row, col));
-            }
-        }
-        ia
+        reduce_axis(dy)
     };
-    let pa = dy.pa + ia.mul_motion(dy.c) + u_mul(&dy.u, dy.dinv * dy.uu);
+    let pa = dy.pa + ia.mul_motion(dy.c) + dy.u_mul(dy.d_solve(dy.uu));
     match link.slide.as_deref_mut() {
         Some(slide) => slide.reduce(ia, pa),
         None => (ia, pa),
     }
+}
+
+/// `U`, `D⁻¹` and `Iᴬ − U D⁻¹ Uᵀ` for a joint of one axis, or for none.
+fn reduce_axis(dy: &mut crate::LinkDynamics) -> Si {
+    dy.u = [Sv::ZERO; 3];
+    if dy.n != 1 {
+        dy.dinv = if dy.locked { DMat3::ZERO } else { DMat3::IDENTITY };
+        return dy.ia;
+    }
+    let u = dy.ia.mul_motion(dy.s[0]);
+    let d = dy.s[0].dot(u) + dy.armature;
+    // `diag(d, 1, 1)⁻¹` as its cofactors give it (`kn_body::spatial::inverse`).
+    let by = 1.0 / d;
+    let answers = !dy.locked && d.is_finite() && d.abs() > f64::MIN_POSITIVE && by.is_finite();
+    dy.dinv = if answers { DMat3::from_diagonal(DVec3::new(by, d * by, d * by)) } else { DMat3::ZERO };
+    dy.u[0] = u;
+    dy.ia.sub_outer(u, u, dy.dinv.x_axis.x)
+}
+
+/// `U`, `D⁻¹` and what a ball passes to its parent (`turn`: a bushing's armature by axis).
+fn reduce_ball(dy: &mut crate::LinkDynamics, turn: Option<DMat3>, condition: Option<f64>) -> Si {
+    let anchor = ball_anchor(&dy.s);
+    // The shift to the anchor (`Si::shift`), whose rotational block alone the floor below changes.
+    let d = -anchor;
+    let (bd, db, dc) = (crossed(&dy.ia.al, d), crossing(d, &dy.ia.al.transpose()), crossing(d, &dy.ia.ll));
+    let dcd = crossed(&dc, d);
+    // The floor that bounds a ball's inertia's conditioning (`BALL_CONDITION`), as inertia of the link's own
+    // about its anchor: a rotational inertia with no mass, the same about every point. As an armature on the
+    // joint's rate instead, it coupled the link's spin to its parent's: `q̈ = −(I + k)⁻¹ I α`, so a slender rod
+    // under a heavy load on balls took 13/14 of its carrier's change of spin about its own axis, which a ball
+    // carries no moment about (the round 20 review, finding 4).
+    if let Some(condition) = condition {
+        let aa = dy.ia.aa - bd + db - dcd;
+        dy.ball_floor = condition * (aa.x_axis.x + aa.y_axis.y + aa.z_axis.z) / 3.0;
+    }
+    dy.ia.aa = on_diagonal(dy.ia.aa, dy.ball_floor);
+    let half = dy.ia.aa - bd;
+    dy.u = columns::ball_forces(&dy.ia, half, anchor);
+    // D from the inertia about the anchor (where S = (I, 0)): better conditioned than `Sᵀ U`.
+    let about = Si { aa: half + db - dcd, al: dy.ia.al + dc, ll: dy.ia.ll };
+    let mut d = on_diagonal(about.aa, dy.armature);
+    if let Some(turn) = turn {
+        d += turn;
+    }
+    dy.dinv = inverse_unless(dy.locked, d);
+    match turn {
+        Some(turn) => ball_projected_by(&about, &dy.dinv, turn).shift(anchor),
+        None => ball_projected(&about, &dy.dinv, dy.armature, anchor),
+    }
+}
+
+/// `D⁻¹`, or nought for a joint its stop holds still, which answers no force (`lean.rs`).
+fn inverse_unless(locked: bool, d: DMat3) -> DMat3 {
+    if locked { DMat3::ZERO } else { kn_body::spatial::inverse(d).unwrap_or(DMat3::ZERO) }
+}
+
+/// `M + x I`.
+fn on_diagonal(mut m: DMat3, x: f64) -> DMat3 {
+    m.x_axis.x += x;
+    m.y_axis.y += x;
+    m.z_axis.z += x;
+    m
 }
 
 /// A bushing's springs and dampers (`slide.rs`, `forces`) on its link: the ball's generalized force and armature
@@ -452,7 +470,7 @@ fn bushing(
     steps: (f64, f64),
 ) -> (DVec3, f64) {
     let (Some((_, desc)), JointPos::Bushing { travel, rot }, Some(slide)) =
-        (link.joint, link.q, link.slide.as_deref_mut())
+        (&link.joint, link.q, link.slide.as_deref_mut())
     else {
         return (tau, armature);
     };
@@ -470,4 +488,5 @@ fn bushing(
 }
 
 mod branches;
+mod columns;
 mod invert;

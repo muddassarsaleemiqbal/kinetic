@@ -413,15 +413,22 @@ impl Link {
     /// which the packed solver can take.
     #[must_use]
     pub fn is_plain(&self) -> bool {
-        self.added == Si::ZERO && self.damping == Si::ZERO
+        self.added.is_zero() && self.damping.is_zero()
     }
 
     /// Its spatial inertia about its centre of mass in world axes, its body turned to `rotation`: its own and its
     /// added inertia (`Link::added`).
     #[must_use]
     pub fn central_inertia(&self, rotation: DQuat) -> Si {
-        let own = Si::rigid(self.mass, DVec3::ZERO, world_inertia(rotation, self.inertia));
-        if self.added == Si::ZERO { own } else { own + self.added.rotated(DMat3::from_quat(rotation)) }
+        self.inertia_in(rotation, self.added.is_zero())
+    }
+
+    /// [`Link::central_inertia`], told whether it has no added inertia (`plain`).
+    pub(crate) fn inertia_in(&self, rotation: DQuat, plain: bool) -> Si {
+        let mass = DMat3::from_diagonal(DVec3::splat(self.mass));
+        // `Si::rigid` about its own centre.
+        let own = Si { aa: world_inertia(rotation, self.inertia), al: kn_body::spatial::skew(DVec3::ZERO), ll: mass };
+        if plain { own } else { own + self.added.rotated(DMat3::from_quat(rotation)) }
     }
 
     /// Whether it turns on a hinge whose axis runs through its centre of mass along one of its principal axes, its
@@ -618,7 +625,7 @@ impl Tree {
             .iter()
             .map(|l| {
                 let d = l.pose.position - l.dyn_.at;
-                let i = if l.added == Si::ZERO {
+                let i = if l.added.is_zero() {
                     Si::rigid(l.mass, d, world_inertia(l.pose.rotation, l.inertia))
                 } else {
                     l.central_inertia(l.pose.rotation).shift(d)
@@ -632,5 +639,5 @@ impl Tree {
 /// A body's central inertia in world axes, `R diag(I) Rᵀ`.
 pub fn world_inertia(rotation: DQuat, principal: DVec3) -> DMat3 {
     let r = DMat3::from_quat(rotation);
-    r * DMat3::from_diagonal(principal) * r.transpose()
+    DMat3::from_cols(r.x_axis * principal.x, r.y_axis * principal.y, r.z_axis * principal.z) * r.transpose()
 }

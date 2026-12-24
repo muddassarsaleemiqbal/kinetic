@@ -33645,4 +33645,23 @@ All but the drag's sums and the rooms' levels give the same bits as before.
 
 **Not taken.** One sea lookup for a whole hull, or a sea sampled on a patch round each boat: the chop's cells are half a metre wide, as small as a hull's faces.
 
+## 1371. A joint's products leave their noughts out (`kn-articulation` `dynamics/columns.rs`, `dynamics.rs`, `omega.rs`; `Si::shift`) (2026-12-24)
 
+**Context.** The articulated-body pass runs at every link of every tree some six to twelve times a substep of the articulated
+solver (people, labs, collapses; the core gate's machines have the implicit solver). Counted by instructions it cost 4,300 a link, most of them products by nought or one: every joint was taken as
+three columns of six numbers, where a hinge or a slider has one and a ball's are the world's axes about its anchor; the shift of an
+inertia multiplied by whole skew matrices, a third of them noughts, and was done twice a ball; the inverse of the joint's block found
+its determinant twice; an added inertia no body on land has was compared with nought three times a link; a tree's links were copied
+whole, 1.5 KB each, to be read.
+
+**Decision.** `S x`, `Sᵀ f`, `U x` and `Uᵀ m` go by the joint's own columns: one, or a ball's `(x, p × x)` and `n − p × f`. The shift takes
+cross products by columns, a ball's `U` is the first half of the shift its projection needs anyway, and the floor on its inertia
+(`BALL_CONDITION`), which changes the rotational block's diagonal alone, no longer asks for the shift again. Every sum is taken in
+the order it was, so nothing moves by a bit.
+
+**Consequences.** On four trees of seventeen links on balls and hinges, nothing touching them, a step takes 434,000 instructions a link where
+it took 585,000, a quarter less, with the same state to the last bit after twenty steps. The people's scenes give the same hashes and, their time being the
+contact sweeps', are no faster by it yet.
+
+**Rejected.** The joint-space matrix and its factor (RBDA section 6) in place of the articulated pass: fewer products for short branches,
+but another order of sums, so every scene's motion would move by rounding for a gain not yet shown.

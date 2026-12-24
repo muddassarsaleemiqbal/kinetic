@@ -144,15 +144,13 @@ impl Si {
     }
 
     /// This inertia, given about the point `d` away from a point `A`, about `A`: `X* I X` with the shifts above,
-    /// `[[A − B D + D Bᵀ − D C D, B + D C], [·, C]]` for `D = [d]×` (RBDA eq. 2.66).
+    /// `[[A − B D + D Bᵀ − D C D, B + D C], [·, C]]` for `D = [d]×` (RBDA eq. 2.66), its products taken as cross products,
+    /// without the noughts on `D`'s diagonal.
     #[inline]
     pub fn shift(&self, d: DVec3) -> Self {
-        let dx = skew(d);
-        Self {
-            aa: self.aa - self.al * dx + dx * self.al.transpose() - dx * self.ll * dx,
-            al: self.al + dx * self.ll,
-            ll: self.ll,
-        }
+        let dc = crossing(d, &self.ll);
+        let aa = self.aa - crossed(&self.al, d) + crossing(d, &self.al.transpose()) - crossed(&dc, d);
+        Self { aa, al: self.al + dc, ll: self.ll }
     }
 
     /// This inertia, given in a frame turned by `r` from world axes, in world axes: `R I Rᵀ` in each block.
@@ -168,6 +166,15 @@ impl Si {
     #[must_use]
     pub fn scaled(&self, s: f64) -> Self {
         Self { aa: self.aa * s, al: self.al * s, ll: self.ll * s }
+    }
+
+    /// Whether every number of it is nought.
+    #[inline]
+    #[must_use]
+    pub fn is_zero(&self) -> bool {
+        // All their bits together, but for the sign's: nought either way it is signed.
+        let bits = |m: &DMat3| m.to_cols_array().iter().fold(0, |all, x| all | x.to_bits());
+        (bits(&self.aa) | bits(&self.al) | bits(&self.ll)) << 1 == 0
     }
 
     /// `I v`: the force (momentum) for a motion.
@@ -201,6 +208,18 @@ impl AddAssign for Si {
     }
 }
 
+/// `M [d]×`, a matrix on a cross product's, by its columns.
+#[inline]
+pub fn crossed(m: &DMat3, d: DVec3) -> DMat3 {
+    DMat3::from_cols(m.y_axis * d.z - m.z_axis * d.y, m.z_axis * d.x - m.x_axis * d.z, m.x_axis * d.y - m.y_axis * d.x)
+}
+
+/// `[d]× M`, a cross product a column.
+#[inline]
+pub fn crossing(d: DVec3, m: &DMat3) -> DMat3 {
+    DMat3::from_cols(d.cross(m.x_axis), d.cross(m.y_axis), d.cross(m.z_axis))
+}
+
 /// `a bᵀ`.
 #[inline]
 pub fn outer(a: DVec3, b: DVec3) -> DMat3 {
@@ -210,10 +229,13 @@ pub fn outer(a: DVec3, b: DVec3) -> DMat3 {
 /// The inverse of a 3×3 matrix, or `None` when it is singular or not finite.
 #[inline]
 pub fn inverse(m: DMat3) -> Option<DMat3> {
-    let det = m.determinant();
+    // By cofactors, the determinant from the first of them.
+    let (yz, zx, xy) = (m.y_axis.cross(m.z_axis), m.z_axis.cross(m.x_axis), m.x_axis.cross(m.y_axis));
+    let det = m.x_axis.dot(yz);
     if !det.is_finite() || det.abs() <= f64::MIN_POSITIVE {
         return None;
     }
-    let inv = m.inverse();
+    let by = 1.0 / det;
+    let inv = DMat3::from_cols(yz * by, zx * by, xy * by).transpose();
     inv.is_finite().then_some(inv)
 }

@@ -146,13 +146,13 @@ impl Tree {
     pub fn forward_kinematics(&mut self, statics: &[Pose]) {
         for i in 0..self.links.len() {
             let Some(link) = self.links.get(i) else { continue };
-            let (Some(base), Some((_, desc))) = (parent_pose(&self.links, statics, link.parent), link.joint) else {
+            let (Some(base), Some((_, desc))) = (parent_pose(&self.links, statics, link.parent), &link.joint) else {
                 continue;
             };
             let pose = base
-                .compose(&parent_frame(&desc))
+                .compose(&parent_frame(desc))
                 .compose(&joint_transform(link.q))
-                .compose(&child_frame(&desc).inverse());
+                .compose(&child_frame(desc).inverse());
             if let Some(l) = self.links.get_mut(i) {
                 l.pose = pose;
             }

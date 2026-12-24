@@ -59,8 +59,9 @@ impl Tree {
     fn parent_rotations(&self, statics: &[Pose]) -> Vec<DQuat> {
         self.links
             .iter()
-            .map(|l| match (parent_pose(&self.links, statics, l.parent), l.joint) {
-                (Some(base), Some((_, desc))) => base.compose(&parent_frame(&desc)).rotation,
+            .map(|l| match (&l.joint, parent_pose(&self.links, statics, l.parent)) {
+                // Read by a ball's rate alone.
+                (Some((_, desc)), Some(base)) if l.q.turns_freely() => base.rotation * desc.frame_parent,
                 _ => DQuat::IDENTITY,
             })
             .collect()
