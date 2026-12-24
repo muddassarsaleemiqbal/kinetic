@@ -2,6 +2,7 @@
 //! break leaves inside each other, do not collide until they come apart (`parting`).
 
 use kn_body::Place;
+use kn_math::{DMat3, DVec3};
 
 use super::World;
 
@@ -10,6 +11,14 @@ use super::World;
 /// Shallower, they touch as any two parts may, and a contact holds them, so pieces welded face to face still rest on
 /// each other once the weld is gone.
 const PARTING_DEPTH: f64 = 1e-3;
+/// How much wider than its shape a body's box is drawn, m: more than any margin a collider carries (`kn-contact`'s
+/// 0.02 m), so that the box test only ever says that a pair is far apart, never that it is near.
+const GROWN: f64 = 0.05;
+
+/// Whether two boxes meet.
+fn meet([amin, amax]: [DVec3; 2], [bmin, bmax]: [DVec3; 2]) -> bool {
+    amin.cmple(bmax).all() && bmin.cmple(amax).all()
+}
 
 impl World {
     /// Breaks the joint `ji` holding a member past its ultimate strength (`break_members`). The two welds it joined
@@ -33,10 +42,21 @@ impl World {
         near.sort_unstable();
         near.dedup();
         free(self);
+        // The box round each body once, so that the exact overlap is asked for only where two boxes meet: a member
+        // breaks with hundreds of bodies welded to its pieces, and asking parry for every pair that may collide was
+        // most of the step a break fell in (scene G's first step, 4.8 s of it). Boxes that do not meet cannot overlap.
+        // The test comes first: it is a handful of compares, where `collidable` searches the ignored pairs and walks
+        // both welds, and a pair whose boxes are apart needs neither.
+        let boxes: Vec<Option<[DVec3; 2]>> = near.iter().map(|&a| self.round(a)).collect();
         for (i, &a) in near.iter().enumerate() {
-            for &b in near.iter().skip(i + 1) {
+            for (j, &b) in near.iter().enumerate().skip(i + 1) {
                 let pair = (a.min(b), a.max(b));
-                if self.collidable(pair)
+                let near_enough = match (boxes.get(i), boxes.get(j)) {
+                    (Some(Some(one)), Some(Some(other))) => meet(*one, *other),
+                    _ => true,
+                };
+                if near_enough
+                    && self.collidable(pair)
                     && self.depth(pair) > PARTING_DEPTH
                     && let Err(at) = self.parting.binary_search(&pair)
                 {
@@ -44,6 +64,20 @@ impl World {
                 }
             }
         }
+    }
+
+    /// The box round body `i` where it stands: its shape's own half extents turned into the world, grown by the
+    /// margin its collider carries, so that nothing it could touch lies outside the box.
+    fn round(&self, i: usize) -> Option<[DVec3; 2]> {
+        let body = self.bodies.get(i)?;
+        if body.place == Place::Removed {
+            return None;
+        }
+        let pose = self.pose_of(i);
+        let r = DMat3::from_quat(pose.rotation);
+        let abs = DMat3::from_cols(r.x_axis.abs(), r.y_axis.abs(), r.z_axis.abs());
+        let half = abs * body.shape.local_half_extents() + DVec3::splat(GROWN);
+        Some([pose.position - half, pose.position + half])
     }
 
     /// The bodies welded to the link that `body` is welded to (`welded_to`), `body` among them; `body` alone when it

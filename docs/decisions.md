@@ -33389,3 +33389,13 @@ Tried and turned down: asking for the machine with the most work left after ever
 **Tests.** `a_pond_runs_the_same_wherever_it_lies` (lanes and bands), `cube_roots_are_exact` against `libm::cbrt`, `a_patchs_heights_are_its_cells`, and RO-1 to RO-7 as they were. Before the old way was taken out, 61 random grounds with rain, soil, walls and open sides, up to 416 by 416 cells, ran both ways side by side for 6 to 60 ticks each: no cell differed in any of them.
 
 **Left.** 12.6 ms a frame is still 60 times its share. The flow itself is some 40 % of that, and the soil under it 20 %.
+
+## 1367. A box round each body before the exact overlap when a member breaks (`kn_physics::world::parting`; scene G; session 8's trace in `speed-scene-g.md`) (2026-12-24)
+
+**Context.** When a member breaks, `World::let_part` takes every body welded to either piece and asks parry for the exact overlap of every pair that may collide, to find the ones the break leaves inside each other (§158). A collapsing frame breaks members that carry hundreds of welded bodies, so one break asks for tens of thousands of exact overlaps and the first step of scene G, where eight welds go at once, took 7.25 s. The pairs are nearly all far apart: the two pieces of a frame touch along one line.
+
+**Decision.** Each body of the set gets its box once, its shape's own half extents turned into the world and grown by 50 mm, which is more than any margin a collider carries; a pair whose boxes do not meet cannot overlap, so it is dropped before `collidable` and before the exact overlap. The test comes first because it is a handful of compares where `collidable` searches the ignored pairs and walks both welds. Measured on scene G at 600 frames, three runs each against the old in turn: the worst frame 1,763 ms to 731, the first frame 7,250 ms to 222, and the ordinary frame unchanged within the machine's noise; the hash stays 875c103561cc57e9, as it must, since the set of parting pairs is the same.
+
+**Rejected.** A tree over the boxes: the sets are hundreds of bodies, not thousands, and the pairwise test over boxes is already a tenth of a millisecond for the whole break. Dropping the exact overlap and parting on boxes alone: it would part pairs that only pass near each other, and the hash would move.
+
+**Left.** The ordinary frame of scene G is untouched by this: it is the lone solver's, not the breaking's. The threads that idle in it and the friction disk's Newton loop are the next two pieces.
