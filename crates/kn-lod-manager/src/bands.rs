@@ -22,6 +22,13 @@ pub const fn prefetch_edge(edge: u32) -> u32 {
     edge.saturating_add(edge / 8 * 5)
 }
 
+/// The edge past which a build that was started for the finer tier and never used is let go: a quarter past where it was
+/// started, as a tier's own demote edge is past its promote edge.
+#[must_use]
+pub const fn evict_edge(edge: u32) -> u32 {
+    demote_edge(prefetch_edge(edge))
+}
+
 /// The tier a priority sits in with no history: past how many promote edges it lies, LOD3 only on a route.
 #[must_use]
 pub fn natural(priority: u32, route: bool) -> SimLod {

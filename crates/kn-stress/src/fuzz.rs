@@ -18,6 +18,7 @@ pub(crate) mod circuits;
 mod linkages;
 mod loops;
 mod oil;
+mod people;
 mod physics;
 mod ropes;
 
@@ -42,6 +43,9 @@ pub const LINKAGES: u64 = 4_000_000_000;
 /// Seeds from here on run closed linkages.
 pub const LOOPS: u64 = 5_000_000_000;
 
+/// Seeds from here on run people.
+pub const PEOPLE: u64 = 10_000_000_000;
+
 /// A case's kind.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Case {
@@ -63,11 +67,13 @@ pub enum Case {
     Linkage,
     /// Four-bars and cylinders pinned in loops, with the same on them (seeds from [`LOOPS`]).
     Loops,
+    /// Someone walking, running, jumping or bent low on a yard with blocks, blown on, pushed and struck (seeds from [`PEOPLE`]).
+    People,
 }
 
 impl Case {
     /// Every case.
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::Chain,
         Self::Pile,
         Self::Circuit,
@@ -77,6 +83,7 @@ impl Case {
         Self::Drive,
         Self::Linkage,
         Self::Loops,
+        Self::People,
     ];
 
     /// Its name.
@@ -92,12 +99,16 @@ impl Case {
             Self::Drive => "drive",
             Self::Linkage => "linkage",
             Self::Loops => "loops",
+            Self::People => "people",
         }
     }
 
     /// The case a seed runs.
     #[must_use]
     pub fn of(seed: u64) -> Self {
+        if seed >= PEOPLE {
+            return Self::People;
+        }
         if seed >= LOOPS {
             return Self::Loops;
         }
@@ -151,6 +162,7 @@ fn trial(seed: u64) -> Result<Box<dyn Trial>, String> {
         Case::Oil => Box::new(physics::oil(&mut rng)?),
         Case::Linkage => Box::new(linkages::linkage(&mut rng)?),
         Case::Loops => Box::new(loops::closed(&mut rng)?),
+        Case::People => Box::new(people::someone(&mut rng)?),
         Case::Drive => Box::new(crate::traction::bench::car::wild(&mut rng)?),
     })
 }

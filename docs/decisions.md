@@ -32966,3 +32966,28 @@ line now says how many of how many are done and about how long the rest will tak
 **Rejected.** Resuming by the bench's name alone: a clean film of an old build says nothing of a new one. Hashing the game: 435 MB in a debug build for every start, to tell apart
 what its size and build time already do.
 
+## 1306. The search for faults runs people too (`kn-stress` `fuzz/people.rs`) (2026-12-24)
+
+**Why.** Every person so far was tested doing one thing in one place that someone had thought of. The search with random worlds (`just fuzz`) had hydraulics, ropes, cars and
+linkages, and nobody in it.
+
+**Decided.** One seed in ten, those from 10,000,000,000 on, is a person of 1.5 to 1.9 m and 50 to 110 kg on a yard that slopes up to 1 in 4, with up to eight blocks of 2 to 60 cm on it, its friction 0.1 to 0.7, one yard in
+five under up to 2.2 m of water. Every three quarters of a second they are told something new: a way and a speed up to a run, a crouch, a jump; and something may happen to them: a wind of up to 35 m/s, a push of
+50 to 3,000 N, being put out, a ball or a box of up to half a metre thrown at up to 25 m/s. What must hold is that every part is there and finite, that none goes faster than 45 m/s and twice what was thrown, and that the middle of
+none is more than 12 cm in the ground. Falling is no fault. `KN_FZ_SAY=1 just fuzz-seed SEED` tells what they do.
+
+**Measured.** Over a hundred seeds hold. One hand was 12 cm in the ground: they had slid down the slope to the ground's end, which is 200 m off now. `people_hold` runs six.
+
+**Left.** Left alone afterwards, people on a slope of 5 to 20 % often do not come up again: 21 of 55 rose at the first go, against 51 of 57 on the level. That is its own piece of work.
+
+## 1307. What was built for a car nobody came near is let go (`kn-lod-manager`, `kn-stress` `lod/living.rs`, `lod/monster.rs`) (2026-12-24)
+
+**Found** by running every stress scene for minutes and watching its memory: the living town (L1) went from 107 to 144 MiB in the last three of five minutes, and its save from 17.6 MB after 600 frames to 36.7 after 4,800.
+
+**The cause.** A car's body is built off the frame when the player comes within 520 m, so that it stands ready at 320. One the player then turned away from kept its body for good, and the manager still held it as ready. A drive through the town
+builds nearly every car's in time, and at eight times the size that is eight thousand.
+
+**Decided.** The manager lets a build go that was never used once its entity is a quarter past where the build was started (650 m for that ring), as a tier is given back a quarter past where it was taken: `Evaluation::evicted`, and the
+entity's heavy data counts as not ready again. The distance is the one it would have in view, so a player who looks round on the spot lets nothing go. The town drops the car or the engine run up for it, the monster scene what stands ready. It goes by the entity's place alone, so a save needs nothing new.
+
+**Measured** (cloud machine): the town's save after 1,200, 2,400 and 4,800 frames is 19.6, 23.0 and 19.9 MB, where it was 24.3, 32.3 and 36.7; saved there and read back it goes on bit for bit, and one core and several agree.

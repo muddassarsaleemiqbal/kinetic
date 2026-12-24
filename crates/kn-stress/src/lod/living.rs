@@ -372,6 +372,12 @@ impl LivingTown {
                 _ => {}
             }
         }
+        for id in &boundary.evaluation.evicted {
+            self.built.remove(id);
+            if let Some(n) = self.near.get_mut(id) {
+                n.take(None);
+            }
+        }
         for c in &boundary.evaluation.taken {
             let mut tier = c.from;
             while tier != c.to {

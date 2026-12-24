@@ -42,6 +42,8 @@ pub struct Evaluation {
     pub deferred: Vec<Change>,
     /// Off-thread builds to start: an entity, and the tier to prepare.
     pub prefetch: Vec<(SimEntityId, SimLod)>,
+    /// Entities whose heavy data, prepared as they came near, was never used and is wanted no more: to be dropped.
+    pub evicted: Vec<SimEntityId>,
     /// The total cost a frame at the tiers now held.
     pub total: WorkUnits,
 }
@@ -115,7 +117,10 @@ impl Manager {
         let mut inputs = inputs.to_vec();
         inputs.sort_by_key(|(id, _)| *id);
         let plan = self.plan(tick, anchor, &inputs);
-        let mut out = Evaluation { prefetch: plan.prefetch, ..Evaluation::default() };
+        let mut out = Evaluation { prefetch: plan.prefetch, evicted: plan.evicted, ..Evaluation::default() };
+        for e in self.entries.iter_mut().filter(|e| out.evicted.binary_search(&e.id).is_ok()) {
+            e.prepared = e.current;
+        }
         let (taken, deferred) = take(plan.changes);
         for c in &taken {
             if let Some(e) = self.entries.iter_mut().find(|e| e.id == c.entity) {
@@ -137,6 +142,8 @@ impl Manager {
 struct Plan {
     changes: Vec<Change>,
     prefetch: Vec<(SimEntityId, SimLod)>,
+    /// In the order of the entities.
+    evicted: Vec<SimEntityId>,
 }
 
 /// One entity's place in a plan.

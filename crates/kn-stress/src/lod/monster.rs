@@ -199,6 +199,11 @@ impl RoadTrain {
                 v.take(built);
             }
         }
+        for id in boundary.evaluation.evicted {
+            if let Some(v) = self.vehicle(id) {
+                v.drop_built();
+            }
+        }
         for c in boundary.evaluation.taken {
             if c.to < c.from {
                 self.changes.0 += 1;

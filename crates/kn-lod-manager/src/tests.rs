@@ -160,6 +160,26 @@ fn a_promotion_waits_for_its_build_and_fills_only_ninety_per_cent() {
 /// A manager restored from what another kept, with the same entities registered, answers every later evaluation as that
 /// one does: the dwell it was part way through runs on. One with other entities is refused.
 #[test]
+fn what_was_built_for_one_who_went_by_is_let_go() {
+    let id = SimEntityId(1);
+    let mut m = Manager::new(WorkUnits(100_000));
+    m.add(id, costs(1000), SimLod::Statistical);
+    let on_road = |x: i64, looks: bool| {
+        let i = at(x);
+        (id, Inputs { route: true, seen: Seen { in_frustum: looks, ..i.seen }, ..i })
+    };
+    // At 500 m its build starts, inside the 520 m ring, and is taken up.
+    assert_eq!(m.evaluate(4, [0; 3], &[on_road(500_000, true)]).prefetch, vec![(id, SimLod::Lumped)]);
+    m.prepared(id, SimLod::Lumped);
+    // Out to 640 m, and looked away from, it is kept; past 650 m it is let go, once.
+    assert!(m.evaluate(8, [0; 3], &[on_road(640_000, false)]).evicted.is_empty());
+    assert_eq!(m.evaluate(12, [0; 3], &[on_road(660_000, true)]).evicted, vec![id]);
+    assert!(m.evaluate(16, [0; 3], &[on_road(660_000, true)]).evicted.is_empty());
+    // Coming near again, it is built again.
+    assert_eq!(m.evaluate(20, [0; 3], &[on_road(500_000, true)]).prefetch, vec![(id, SimLod::Lumped)]);
+}
+
+#[test]
 fn a_restored_manager_goes_on_as_the_one_it_was_kept_from() {
     let fresh = || {
         let mut m = Manager::new(WorkUnits(100_000));

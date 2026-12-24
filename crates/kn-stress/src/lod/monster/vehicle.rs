@@ -239,6 +239,11 @@ impl Vehicle {
         }
     }
 
+    /// Lets go what was built for it and never used.
+    pub(super) fn drop_built(&mut self) {
+        self.ready = Ready::default();
+    }
+
     /// Changes its tier at tick `now`, a tier at a time.
     pub(super) fn change(&mut self, to: SimLod, now: u64) {
         while self.tier != to && self.wrong.is_none() {

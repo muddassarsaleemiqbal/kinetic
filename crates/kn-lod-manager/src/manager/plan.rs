@@ -3,14 +3,14 @@
 use kn_lod_core::{MAX_PINS, PROMOTION_FILL, PinKind, SimEntityId, SimLod, WorkUnits};
 
 use super::{Inputs, Manager, Plan, Slot, needs_prep};
-use crate::bands::{EDGES, cap, ideal, natural, prefetch_edge};
+use crate::bands::{EDGES, cap, evict_edge, ideal, natural, prefetch_edge};
 use crate::queue::{Change, Urgency};
-use crate::score::priority;
+use crate::score::{Seen, priority};
 
 impl Manager {
     /// The plan for this evaluation, with `inputs` sorted by entity.
     pub(super) fn plan(&self, tick: u64, anchor: [i64; 3], inputs: &[(SimEntityId, Inputs)]) -> Plan {
-        let mut prefetch = Vec::new();
+        let (mut prefetch, mut evicted) = (Vec::new(), Vec::new());
         let mut slots: Vec<Slot> = Vec::new();
         for (index, e) in self.entries.iter().enumerate() {
             let Ok(at) = inputs.binary_search_by_key(&e.id, |(id, _)| *id) else { continue };
@@ -62,6 +62,16 @@ impl Manager {
             {
                 prefetch.push((e.id, finer));
             }
+            // What was built for it as it came near, and it went by. A look away lets nothing go.
+            let built = e.prepared.max(SimLod::Reduced);
+            let looked_at = priority(anchor, &Seen { in_frustum: true, ..i.seen });
+            if !s.pinned
+                && e.current != SimLod::Asleep
+                && built < e.current
+                && EDGES.get(built.index()).is_some_and(|&edge| looked_at > evict_edge(edge))
+            {
+                evicted.push(e.id);
+            }
         }
         self.fit(&mut slots);
         let changes = slots
@@ -81,7 +91,7 @@ impl Manager {
                 })
             })
             .collect();
-        Plan { changes, prefetch }
+        Plan { changes, prefetch, evicted }
     }
 
     /// Where one entity wants to go, and how urgently.

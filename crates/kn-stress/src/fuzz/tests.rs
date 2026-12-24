@@ -338,3 +338,11 @@ fn closed_linkages_gain_nothing() {
         assert_eq!(super::run(seed, false), Ok(()), "{seed}");
     }
 }
+
+/// People driven about at random, blown on, pushed, put out and struck stay in one piece and over the ground (§1306).
+#[test]
+fn people_hold() {
+    for seed in super::PEOPLE..super::PEOPLE + 6 {
+        assert_eq!(super::run(seed, false), Ok(()), "{seed}");
+    }
+}
