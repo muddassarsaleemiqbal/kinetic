@@ -231,6 +231,7 @@ impl Machine for Dozer {
 
     fn show(&self, world: &World, out: &mut Moving) {
         out.tracks.push(self.tracks.seen(world));
+        out.clad.extend(self.power.as_ref().and_then(|p| p.hidden(world)));
     }
 
     fn hash(&self, h: &mut Hasher) {

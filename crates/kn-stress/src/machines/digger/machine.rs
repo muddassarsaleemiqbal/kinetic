@@ -471,6 +471,8 @@ impl Carrier for Digger {
 
     fn show(&self, world: &World, out: &mut Moving) {
         out.tracks.push(self.kept.tracks.seen(world));
+        // Its engine's crank turns inside the house, where nobody sees the solver's box for it.
+        out.clad.extend(world.joint_bodies(self.frame.crank).map(|(_, crank)| crank));
     }
 
     fn describe(&self) -> String {

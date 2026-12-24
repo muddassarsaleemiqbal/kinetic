@@ -20,6 +20,9 @@ use crate::loader;
 use crate::palette;
 use crate::sim::Lab;
 
+#[cfg(test)]
+mod tests;
+
 /// How far a digger's bench is seen from at least, m.
 const REACH: f64 = 13.0;
 /// Parcels drawn at most.

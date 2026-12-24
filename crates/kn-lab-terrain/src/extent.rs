@@ -79,8 +79,10 @@ fn metres(cells: i64) -> f64 {
     i32::try_from(cells).map_or(0.0, |c| f64::from(c) * CELL.value())
 }
 
-/// Quads along each side where water runs, a cell to a quad: a gully is a cell or two wide.
+/// Quads along each side where water runs, a cell to a quad: a gully is a cell or two wide. And where a bench wants more than [`WIDE`] drawn,
+/// m, so that what tyres leave on a long road is still seen.
 const FINE: u32 = 240;
+const WIDE: f64 = 140.0;
 
 /// The ground a bench says is to be drawn of it.
 pub(crate) fn round(bench: TerrainBench) -> Option<Span> {
@@ -94,7 +96,8 @@ pub(crate) fn round(bench: TerrainBench) -> Option<Span> {
 pub(crate) fn window(site: &Site, wants: Option<Span>, focus: [f64; 2]) -> (Window, u32) {
     let springs =
         site.springs().map(|cell| [metres(cell.x), metres(cell.z)]).map(|p| Span::new(p, p)).reduce(Span::join);
-    let quads = if springs.is_some() { FINE } else { QUADS };
+    let wide = wants.is_some_and(|w| w.side() > WIDE);
+    let quads = if springs.is_some() || wide { FINE } else { QUADS };
     let (west, north, quad) = square(wants.or(springs).or_else(|| shown(site)), focus, quads);
     let half = 0.5 * quad * f64::from(quads);
     (Window { middle: [west + half, north + half], side: 2.0 * half, quad }, quads)

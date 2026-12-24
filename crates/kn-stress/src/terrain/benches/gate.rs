@@ -19,7 +19,7 @@ use super::ground::f64_of;
 use super::hillside::{NODE, NODES, PER_METER};
 use crate::Hasher;
 use crate::save::part;
-use crate::seen::Moving;
+use crate::seen::{Moving, Roll};
 use crate::traction::mixed::PICKUP;
 use crate::traction::rolling::{Make, Rolling, standing};
 
@@ -73,8 +73,9 @@ const MOTOR: [f64; 2] = [5.0e3, 4.0e4];
 /// The tractors' clods' numbers in the terrain's commits.
 const CLODS: u32 = 960;
 
-/// From beside the braking line, the road and the gate in sight; and how much of the ground is drawn, m across.
-pub(super) const LOOKS: ([DVec3; 2], f64) = ([DVec3::new(140.0, 16.0, 62.0), DVec3::new(100.0, 0.0, 20.0)], 200.0);
+/// From beside the braking line, the road and the gate in sight; and how much of the ground is drawn, m across: from the field the tractors
+/// start in to where they park.
+pub(super) const LOOKS: ([DVec3; 2], f64) = ([DVec3::new(140.0, 16.0, 62.0), DVec3::new(100.0, 0.0, 20.0)], 206.0);
 
 /// The bench.
 pub(super) fn bench() -> Site {
@@ -320,6 +321,15 @@ impl Machine for Gate {
             let Some(body) = world.pose(rig.rig.body) else { continue };
             out.guarded(&body, &rig.dirt);
             out.clad.push(rig.rig.body);
+            let round = DQuat::from_rotation_arc(DVec3::X, DVec3::NEG_Z);
+            for (wheel, tyre) in rig.rig.wheels.iter().zip(&rig.rig.tyres) {
+                let (Some(at), Some((_, spin))) = (world.pose(wheel.body), world.velocity(wheel.body)) else {
+                    continue;
+                };
+                let place = Pose { rotation: at.rotation * round, ..at };
+                out.wheels.push(Roll { size: [wheel.radius, tyre.tyre().size().width.value()], place, spin });
+                out.clad.push(wheel.body);
+            }
             // Its body as high over its axles as the shape it is given has them.
             let hub = rig.rig.wheels.first().map_or(0.0, |w| w.place.y);
             if rig.tractor {

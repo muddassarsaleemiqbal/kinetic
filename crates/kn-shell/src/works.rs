@@ -465,12 +465,15 @@ impl Works {
         self.shaft((0.12 * wide, radius), IRON, &back, spin);
         let whirl = frame.rotation * DVec3::X * spin.rate;
         let step = core::f64::consts::TAU / f64::from(STAVES);
+        // Neighbours lie over each other at the inside, so every other one is narrower: their sides never lie in one plane.
+        let [stave, narrow] =
+            [0.9, 0.84].map(|w| Shape::cuboid(DVec3::new(w * wide, 0.1 * radius, 1.07 * radius * step)));
         for k in 0..STAVES {
+            let stave = if k % 2 == 0 { stave } else { narrow };
             let turn = frame.rotation * DQuat::from_rotation_x(spin.angle + step * f64::from(k));
             let at = frame.position + turn * (DVec3::Y * radius);
-            // Every fourth is marked, so that one sees it go round, and a little wider: they overlap, and their ends would lie in one plane.
-            let (paint, long) = if k % 4 == 0 { (STEEL, 0.93) } else { (IRON, 0.9) };
-            let stave = Shape::cuboid(DVec3::new(long * wide, 0.1 * radius, 1.02 * radius * step));
+            // Every fourth is marked, so that one sees it go round.
+            let paint = if k % 4 == 0 { STEEL } else { IRON };
             self.put(stave, paint, Placed::at(at).turned(turn).whirling_about(whirl, frame.position));
         }
         for k in 0..6 {

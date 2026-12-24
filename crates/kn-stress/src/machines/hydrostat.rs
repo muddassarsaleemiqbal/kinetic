@@ -162,6 +162,12 @@ impl Hydrostat {
         self.coupled.commit();
     }
 
+    /// Its engine's crank, a body inside the hull: no drawing shows it.
+    #[must_use]
+    pub fn hidden(&self, world: &World) -> Option<BodyId> {
+        world.joint_bodies(self.crank).map(|(_, crank)| crank)
+    }
+
     /// What it is doing.
     #[must_use]
     pub fn read(&self, world: &World) -> Hydro {

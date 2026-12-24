@@ -32587,3 +32587,11 @@ A flow's front, which is near upright, a slab follows to 45°. Over the first tw
 On the way: the wheel loader's radiator screens are 1 cm smaller each way than its axle's housing, in whose sides they lay; and every fourth stave of a drawn drum brake, the marked one, is a little wider than its neighbours, which it overlaps. And bench 19, somebody with a shovel, had no key and was in no film: `9` pressed again opens it now, and a test asks both of every bench of that lab.
 
 
+## 1310. A bench shows the ground under everything on it, and a drum's staves do not share a side (`kn_shell::works::drum`; terrain lab) (2026-12-24)
+
+- **Two tractors stood in the sky** at the terrain lab's muddy gate: 128 m of ground were asked for round the braking line, and they start 100 m from it and park 90 m past it. §1259 widened it too; it asks for 206 m now, and a bench that asks for more than 140 m
+  gets 240 quads to a side and not 160, so its squares stay 0.875 m and the mud on the road is still seen. A test builds every bench that says how much of its ground is drawn, and nothing on it may lie past that.
+- **The wheels at that gate were boxes.** Its tractors and pickups ran on the solver's own boxes for their wheels, against the owner's rule that what turns is seen to turn. They have round tyres now, and a test runs every ground bench a
+  second and finds no box left that turns about its square side. (A digger's crank and a dozer's were two, inside their hulls: they are not drawn.)
+- **A drum brake's rim is sixteen staves that lie over each other at the inside**, and their sides were in one plane, so the seams flickered (damage lab, bench 4). Every other one is 7 % narrower. None of the bay's five later stands had been
+  filmed before §1239; all five are clean now.

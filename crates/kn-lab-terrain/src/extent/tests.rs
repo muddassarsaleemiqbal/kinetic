@@ -2,7 +2,7 @@
 
 use kn_stress::terrain::benches::{Bench, Wetness};
 
-use super::{QUADS, Span, ahead, shown, square};
+use super::{QUADS, Span, ahead, round, shown, square, window};
 
 /// Whether the square `(west, north, quad)` holds the box from `lo` to `hi`.
 fn holds((west, north, quad): (f64, f64, f64), lo: [f64; 2], hi: [f64; 2]) -> bool {
@@ -23,6 +23,24 @@ fn bench_5_draws_both_pits_and_their_spoil() {
     // The pads, at z 4 and 12 m, too.
     assert!(holds(sq, [6.0, 4.0], [6.0, 12.0]), "{sq:?}");
     println!("bench 5: shown {span:?}, square {sq:?}");
+}
+
+/// A bench that says how much of its ground is drawn has all it stands on that ground: the tractors of bench 16 stood in the sky.
+#[test]
+fn nothing_stands_past_the_ground_that_is_drawn() {
+    let mut past = Vec::new();
+    for bench in (1..=20).filter_map(Bench::numbered) {
+        let site = bench.build(Wetness::Moist);
+        let (Some(wants), Some(there)) = (round(bench), shown(&site)) else { continue };
+        let (drawn, _) = window(&site, Some(wants), [0.0; 2]);
+        let [west, north] = drawn.middle.map(|m| m - 0.5 * drawn.side);
+        let ends = [west + drawn.side, north + drawn.side];
+        println!("{bench:?}: {there:?} on {west} to {}, {north} to {}", ends[0], ends[1]);
+        if west > there.lo[0] || north > there.lo[1] || there.hi[0] > ends[0] || there.hi[1] > ends[1] {
+            past.push(bench);
+        }
+    }
+    assert!(past.is_empty(), "{past:?}");
 }
 
 #[test]
