@@ -205,6 +205,10 @@ fn consumer(
         let setting = Pascals::new(line.relief * share.clamp(0.1, 1.0) * 1.3);
         let ratio = rng.range(1.5, 10.0);
         c.net.add(Counterbalance::new([a, load, b], setting, ratio, area, lpm(flow), HYDRAULIC_OIL));
+        // The valve's own inlet gallery and the stub of line into it hold oil. Without it that node is left with
+        // nothing but the sectional valve and a counterbalance seated shut, so there is nowhere for a drop of oil
+        // to go and no pressure a drop of oil can set: the solve has no step there to take and cycles (§1342).
+        c.net.add(Volume::new(a, CubicMeters::new(0.05 * flow + 1e-5), HYDRAULIC_OIL));
         a = load;
     }
     let base = built(

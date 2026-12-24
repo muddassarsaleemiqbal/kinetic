@@ -33062,3 +33062,27 @@ for by the bench and not done for every site, so that a bench that loses soil by
 
 **Test.** `every_benchs_soil_is_accounted_for_as_it_opens` (kn-lab-terrain) opens all 20 benches and looks; `a_loader_drives_over_a_yard` holds it to the end of the drive.
 
+## 1342. A counterbalance valve's inlet holds oil (`kn_stress::fuzz::oil`)
+
+Three of 16,887 oil worlds at a fresh range of seeds gave up solving, 350 to 3,900 tolerances out after 31
+iterations: seeds 2000053367 at step 180, 2000062014 at step 124 and 2000063867 at step 227. The residual at the
+worst node ran in a cycle of five, creeping down over four iterations and then jumping to 6.8e5 and back, which is
+§1119's shape but not its cause: §1119's mend is on main and these three still failed.
+
+The dump at the worst node shows why. Where the generator puts a counterbalance valve in, it makes a new node for
+the load side and hands the rest of the branch that node, so the cylinder's or the motor's own oil goes there. The
+node on the valve's inlet side is left with the sectional valve on one side and the counterbalance, seated shut, on
+the other, and nothing else: no volume, so no oil to store and no pressure that a drop of oil can set. The row of
+the matrix for that node is then as small as the two shut elements' leakage, and the step that would square its flow
+asks for an enormous pressure, which the line search throws out and the next iteration asks for again.
+
+A real valve has an inlet gallery and a stub of line into it, so that node now holds `0.05 Q + 10 cm³`: a twentieth
+of a second of the branch's own flow, and a gallery under it. It is worked out from the flow already drawn and takes
+no number from the generator's stream, so every seed builds the same world it did before, which is what makes the
+three seeds proof of the mend rather than three new worlds. All three hold every invariant now, and so does
+§1119's 2000003802.
+
+Not done: a solver that cannot be caught this way at all. A line search that refuses a step which beats nothing was
+written, measured and thrown out under §1119, because the small step is a way out of a fold and refusing it cost 145
+of 2,649 oil machines where none failed before. A node with nowhere to put a drop of oil is a fault in the machine
+that is drawn, not in the arithmetic, and the generator is where it belongs.
