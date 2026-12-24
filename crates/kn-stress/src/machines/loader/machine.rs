@@ -1,7 +1,6 @@
 //! The loader as its driver has it: his feet on the throttle and the brake, one hand on the steering wheel and one on the arms' and the
 //! bucket's levers. Nothing else moves it.
 
-use kn_couple_machines::Weigher;
 use kn_couple_terrain::{Bucket, Shoe};
 use kn_couple_traction::{GroundTyre, Laid};
 use kn_math::DVec3;
@@ -9,12 +8,12 @@ use kn_physics::{BodyId, ExternalKind, ExternalRowId, Pose, RowSide, World};
 use kn_terrain::Commit;
 use kn_terrain_tool::heap_volume;
 use kn_terrain_world::{GRAVITY, World as Ground};
-use kn_units::{CubicMeters, Kilograms, Meters, NewtonMeters, Pascals, Radians, SquareMeters};
+use kn_units::{CubicMeters, Meters, NewtonMeters, Pascals, Radians, SquareMeters};
 
 use super::build::{self, BUCKET, BUCKET_MASS, FOLD, Frame, PRESSURE};
 use super::geometry::ARM_RANGE;
 use super::oil::Oil;
-use super::scale;
+use super::scale::Scale;
 use crate::machines::hydrostat::turning;
 use crate::machines::powertrain::{Gears, Motor, Powertrain};
 use crate::machines::wet_brakes::{BrakeGauge, BrakeSpec, Brakes, BrakesKept};
@@ -126,7 +125,7 @@ struct Kept {
     hands: Hands,
     /// The speed asked of its engine now, m/s.
     asked: f64,
-    weigher: Weigher,
+    scale: Scale,
 }
 
 /// A save's parts: its own, its oil's, its brakes' and its powertrain's.
@@ -188,7 +187,7 @@ impl Loader {
             helm,
             hands: Hands::default(),
             asked: 0.0,
-            weigher: scale::weigher()?,
+            scale: Scale::new()?,
         };
         Some(Self { frame, oil, brakes, power, kept, laid: Laid::default() })
     }
@@ -249,7 +248,7 @@ impl Loader {
             tilt: libm::atan2(floor.y, libm::hypot(floor.x, floor.z)),
             height: bucket.transform_point(build::BUCKET_PIN).y,
             load: self.kept.bucket.load().soil().mass().value(),
-            weighed: self.kept.weigher.raised().map(Kilograms::value),
+            weighed: self.kept.scale.raised(),
             tyres,
             bar: pump.map_or(0.0, |p| p.rise().value() / 1e5),
             flow: pump.map_or(0.0, |p| p.flow().value() * 6e4),
@@ -365,7 +364,8 @@ impl Loader {
         }
         self.oil.heat(h);
         let (turned, rate) = turning(world, self.frame.lift);
-        scale::watch(&mut self.kept.weigher, self.oil.lifts(), (self.frame.built + turned, rate), h);
+        let arms = (self.frame.built + turned, rate);
+        self.kept.scale.watch(world, &self.frame.bodies, self.oil.lifts(), arms, h);
         self.power.after(world);
         for t in &mut self.kept.tyres {
             t.finish(world);

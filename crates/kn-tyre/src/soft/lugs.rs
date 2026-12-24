@@ -10,8 +10,9 @@
 use kn_terrain_soil::Bekker;
 use kn_units::{Meters, Pascals};
 
-/// Bisection halvings.
-const HALVINGS: u32 = 40;
+/// The most steps to where the two carry the load, and the share of a depth at which the next step is no step. Four or five are usual.
+const STEPS: u32 = 40;
+const NEAR: f64 = 1e-13;
 
 /// The lugs of a tread.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -44,19 +45,34 @@ impl Lugs {
             let deep = (law.sinkage(self.high, Pascals::new(p / share)).value() - own).max(held);
             return [Meters::new(held), Meters::new(deep.min(held + high))];
         }
-        let (mut from, mut to) = (held, law.sinkage(self.tread, ground).value().max(held));
         if carries(held + high, held) >= p {
-            to = held;
+            return [Meters::new(held), Meters::new(held + high)];
         }
-        for _ in 0..HALVINGS {
-            let middle = 0.5 * (from + to);
-            if carries(middle + high, middle) < p {
-                from = middle;
+        // The two curves' sum rises steadily: Newton's step from the smooth tread's own depth, within what is known to be too little and enough. It goes no
+        // deeper than that, though lugs too narrow for this soil carry less than their share there.
+        let k = [self.high, self.tread].map(|b| law.modulus(b));
+        let (mut from, mut to) = (held, law.sinkage(self.tread, ground).value().max(held));
+        let mut deep = to;
+        if carries(to + high, to) <= p {
+            return [Meters::new(to), Meters::new(to + high)];
+        }
+        for _ in 0..STEPS {
+            let feet = deep + high + own;
+            let each = [share * k[0] * libm::pow(feet, law.n), (1.0 - share) * k[1] * libm::pow(deep.max(0.0), law.n)];
+            let over = each[0] + each[1] - p;
+            if over < 0.0 {
+                from = deep;
             } else {
-                to = middle;
+                to = deep;
             }
+            let next = deep - over / (law.n * (each[0] / feet + each[1] / deep));
+            if (next - deep).abs() <= NEAR * to {
+                break;
+            }
+            // A step that leaves what is known, or is none for a curve with no slope, halves it.
+            deep = if next > from && next < to { next } else { 0.5 * (from + to) };
         }
-        [Meters::new(to), Meters::new(to + high)]
+        [Meters::new(deep), Meters::new(deep + high)]
     }
 
     /// How much deeper on their own curve than on the tread's the lugs have the pressure that ground `held` deep has yielded to, m.
@@ -118,5 +134,32 @@ mod tests {
         assert!((0.005..0.02).contains(&fresh), "{fresh}");
         let (_, feet, road) = cost(900e3);
         assert!(feet < 1e-6 && road < 1e-9, "{road}");
+    }
+
+    /// Where the lugs do not carry it alone and the tread stands less deep than a smooth one, they and the tread have the tyre's pressure between them to the twelfth digit, on every soil, at any pressure and on ground
+    /// that has yielded to any less.
+    #[test]
+    fn lugs_and_tread_carry_the_tyre_between_them() {
+        let lugs = Lugs { tread: Meters::new(0.54), high: Meters::new(0.055), share: 0.21 };
+        let mut both = 0;
+        for soil in SoilKind::ALL {
+            let law = soil.params().sinkage;
+            for p in (1..60).map(|i| 1e4 * f64::from(i)) {
+                for pressed in [0.0, 0.3 * p, 0.9 * p, 0.999 * p] {
+                    let held = law.sinkage(lugs.tread, Pascals::new(pressed));
+                    let [tread, feet] = lugs.stand(&law, held, Pascals::new(p));
+                    let smooth = law.sinkage(lugs.tread, Pascals::new(p));
+                    if tread <= held || tread >= smooth || feet.value() < tread.value() + 0.055 {
+                        continue;
+                    }
+                    let own = lugs.own(&law, held.value());
+                    let has = 0.21 * law.pressure(lugs.high, Meters::new(feet.value() + own)).value()
+                        + 0.79 * law.pressure(lugs.tread, tread).value();
+                    assert!((has / p - 1.0).abs() < 1e-12, "{soil:?} at {p}, pressed at {pressed}: {has}");
+                    both += 1;
+                }
+            }
+        }
+        assert!(both > 300, "{both}");
     }
 }

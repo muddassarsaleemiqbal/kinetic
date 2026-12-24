@@ -34451,3 +34451,33 @@ machine's own speed changed twofold between sets, so only runs taken in turn say
 the core gate's that were run (A to C, F to I), M, C, P and G1, T1 to T4 and T6, DW1, DW2, AW1, AW4, W5, L1, L3 and L5, 30 frames each. (`kn-forge run`
 prints no hash for the M and C scenes, so a comparison of its output says nothing about them.) The one test of 922 that fails with this, the
 loader's scales (`the_loader_fills_the_truck_over_its_side`), fails on 8d64e3be too, by the same digits: 4789.410604909842 of 4430.08426875 kg.
+
+## §1428 The loader's scales feel how heavy things are (`kn-couple-machines`'s `Weigher::watch_felt`; `machines/loader/scale.rs`) (2026-12-24)
+
+**The gap.** `the_loader_fills_the_truck_over_its_side` failed by turns as other work went in: 4,789 kg read for 4,430 (+8.1 %) at 919bf93f, −4.1 % with another session's ground, −5 to +4 % at d8315419 from starts 1 to 5 mm apart. No commit was to blame.
+
+**What it is.** Traced step by step, the rams' force is what the arms, the Z-bar, the bucket and its soil need by their masses and accelerations, and 8 of 266 kN more all the way up, which is the seals, the greased pins and the rams' own weight. The machine is right. But it weighs on its way to the truck. It rocks on its tyres
+there, by which its load is up to a third heavier or lighter to lift, and the two seconds of a lift hold too few of those half second swings for them to cancel: +241 kg on this lift. 
+
+**Decision.** The scale gets an accelerometer at the arms' end, across them, the way they go. Its reading over what it shows at rest at that angle is how heavy the load is to lift now, and the weigher sets the rams' work against that, metre by metre. It takes in the rocking, the arms' own starts and stops, and
+the lean of the frame, which §1128 had left open for the loader. Caterpillar's scale does the same with an accelerometer on its lift arms, or with the arms' angle twice differentiated (US 9,938,692 B2). The pins' share, which §1128 had left in the reading, is 0.6 % of the rods' force, as its fitter finds it with a load he knows: here from the first three of the lifts below.
+
+**Effect.** Six lifts from starts 4 mm apart, 4,430 to 4,535 kg each. Without the pins' share set right they read 2.0 to 3.3 % under, a spread of 1.3 points where it was 9 to 13; with it −0.5 to +0.9 % for the three it was set by and +0.1 to +0.3 % for the other three.
+
+**Rejected.** A wider bound on the test: +8 % was outside every spread seen, and the scales would have stayed blind. The mean of a lift each way: it comes to the truck once.
+
+**Left.** The hauler's scale still does not feel its frame lean. It weighs standing.
+
+**Tests.** `a_machine_that_rocks_weighs_by_how_heavy_things_are`, `the_loader_fills_the_truck_over_its_side`.
+
+## §1429 A tread's lugs and the soil between them share the load by Newton's steps (`kn-tyre`, `soft/lugs.rs`) (2026-12-24, speed S20, S27)
+
+**Context.** How deep a tractor tyre's lugs and tread stand (§986) was found by 40 halvings, each with four powers: a fifth of all of C4's work, 13 of 71 million instructions a frame.
+
+**Decision.** Newton's steps from the smooth tread's depth, kept between a depth known to be too little and one known to be enough, and the soil's two moduli worked out once. Four or five steps are usual. Where lugs too narrow for the soil carry less than their share at the smooth tread's depth, the tread stays there, as
+before: the halvings came to the same end.
+
+**Effect.** The two carry the tyre's pressure between them to the twelfth digit on every soil at 966 pressures. C4's traction 5.5 to 4.1 ms a frame, 200 frames, twice in turn; M4's own share 22.3 to 19.6, its whole frame 44.3 to 40.8. New hashes for what drives on lugs, from the last digits.
+
+**Tests.** `lugs_and_tread_carry_the_tyre_between_them`, `lugs_make_up_a_tractors_drag_on_firm_soil`.
+

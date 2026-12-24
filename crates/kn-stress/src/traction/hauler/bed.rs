@@ -83,6 +83,7 @@ fn weigher() -> Weigher {
         rams: 2.0,
         empty: Newtons::new(per * (EMPTY * gain(own) + 0.5 * HOISTS * gain(EYE))),
         friction: Newtons::new(2.0 * seal_friction(RAMS.0).force.value()),
+        rub: 0.0,
         band: (MetersPerSecond::new(0.03), MetersPerSecond::new(0.4)),
         over: (Meters::new(from), Meters::new(to)),
         lever: per * gain(LOAD),

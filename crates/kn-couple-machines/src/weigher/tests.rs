@@ -17,6 +17,7 @@ fn loader() -> WeigherSpec {
         rams: 2.0,
         empty: Newtons::new(55e3),
         friction: Newtons::new(3e3),
+        rub: 0.0,
         band: (MetersPerSecond::new(0.05), MetersPerSecond::new(0.15)),
         over: (Meters::new(0.20), Meters::new(0.45)),
         lever: 12.0,
@@ -92,4 +93,28 @@ fn arms_that_creep_or_are_snatched_about_give_it_nothing_to_go_on() {
     }
     weigher.watch([p, Pascals::new(0.0)], Meters::new(0.30), MetersPerSecond::new(0.0), Seconds::new(1.0 / 240.0));
     assert!(weigher.weighed().is_none(), "it weighed half a pass");
+}
+
+/// A machine that rocks as it lifts: all that hangs on its rods is a fifth heavier on the lower half of the band and a tenth lighter on the upper,
+/// and its pins rub by a fortieth of what they bear. Without the accelerometer it reads the rocking as load.
+#[test]
+fn a_machine_that_rocks_weighs_by_how_heavy_things_are() {
+    let mut spec = loader();
+    spec.rub = 0.025;
+    let cap = core::f64::consts::PI * 0.25 * spec.bore.value() * spec.bore.value();
+    let reads = |felt: bool| {
+        let mut weigher = Weigher::new(spec);
+        let mut at = 0.15;
+        while at < 0.55 {
+            let heavy = if at < 0.325 { 1.2 } else { 0.9 };
+            let force = (heavy * (spec.empty.value() + spec.lever * 1_500.0) + PINS) / (1.0 - spec.rub);
+            let p = [Pascals::new(force / (spec.rams * cap)), Pascals::new(0.0)];
+            let heft = if felt { heavy } else { 1.0 };
+            weigher.watch_felt(p, Meters::new(at), MetersPerSecond::new(0.10), heft, Seconds::new(1.0 / 240.0));
+            at += 0.10 / 240.0;
+        }
+        weigher.raised().unwrap().value()
+    };
+    assert!((reads(true) - 1_500.0).abs() < 1.0, "{} kg", reads(true));
+    assert!(reads(false) > 1_800.0, "{} kg", reads(false));
 }

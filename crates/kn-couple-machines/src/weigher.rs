@@ -11,6 +11,9 @@
 //! Set-up and the sizes of the band are a machine's own, so they are the spec's. What a weigher reads is only as good
 //! as the leverage it was given: the arms' geometry changes through the travel, and a real system fits a curve to it.
 //! This one takes one number for the band it weighs over, which is what a band is for.
+//!
+//! A machine that weighs as it drives rocks on its tyres, and all it lifts feels heavier and lighter by turns. A weigher made for that has an
+//! accelerometer at its arms' end ([`Weigher::watch_felt`]), and sets what it reads against how heavy things were on the way up.
 
 use kn_units::{Kilograms, Meters, MetersPerSecond, Newtons, Pascals, Seconds};
 
@@ -31,6 +34,8 @@ pub struct WeigherSpec {
     pub empty: Newtons,
     /// What the pins, seals and hoses take over the band, N, the same size either way.
     pub friction: Newtons,
+    /// What greased pins take besides, as a share of the rods' force: they rub by what they bear.
+    pub rub: f64,
     /// The rod speeds it will weigh between, m/s.
     pub band: (MetersPerSecond, MetersPerSecond),
     /// The rod travel it weighs over, m: from where it starts gathering to where it finishes.
@@ -68,6 +73,8 @@ pub struct Weigher {
     sum: f64,
     way: f64,
     span: f64,
+    /// How heavy things were over that way, as a share of what they are at rest, m.
+    heft: f64,
     /// How long the rods have gone at another speed since, s: the machine shook on its tyres.
     lost: f64,
     /// Where the rods stood when the gathering started and where they stand now, m.
@@ -90,6 +97,7 @@ impl Weigher {
             sum: 0.0,
             way: 0.0,
             span: 0.0,
+            heft: 0.0,
             lost: 0.0,
             from: 0.0,
             to: 0.0,
@@ -128,7 +136,7 @@ impl Weigher {
 
     /// Forgets every weighing, as a fresh load asks for.
     pub fn clear(&mut self) {
-        (self.sum, self.way, self.span, self.lost) = (0.0, 0.0, 0.0, 0.0);
+        (self.sum, self.way, self.span, self.lost, self.heft) = (0.0, 0.0, 0.0, 0.0, 0.0);
         self.up = None;
         self.down = None;
         self.last = None;
@@ -137,6 +145,11 @@ impl Weigher {
     /// Watches the arms for `dt`: the lift cylinders' `pressures`, cap end first, and where the rods stand and how
     /// fast they go. A weighing finishes when the rods leave the band of travel they were gathered over.
     pub fn watch(&mut self, pressures: [Pascals; 2], at: Meters, speed: MetersPerSecond, dt: Seconds) {
+        self.watch_felt(pressures, at, speed, 1.0, dt);
+    }
+
+    /// [`Self::watch`] with an accelerometer at the arms' end: `heft` is how heavy things are there now, one for as heavy as they are at rest.
+    pub fn watch_felt(&mut self, pressures: [Pascals; 2], at: Meters, speed: MetersPerSecond, heft: f64, dt: Seconds) {
         let (low, high) = (self.spec.band.0.value(), self.spec.band.1.value());
         let steady = (low..=high).contains(&speed.value().abs());
         let (from, to) = (self.spec.over.0.value(), self.spec.over.1.value());
@@ -150,6 +163,7 @@ impl Weigher {
                 let way = speed.value().abs() * dt.value();
                 self.sum += self.spec.force(pressures).value() * way;
                 self.way += way;
+                self.heft += heft * way;
                 self.span += dt.value();
                 self.to = at.value();
                 return;
@@ -166,9 +180,10 @@ impl Weigher {
     fn finish(&mut self) {
         let band = self.spec.over.1.value() - self.spec.over.0.value();
         let steady = self.span >= COVERS * (self.span + self.lost);
-        if self.way > 0.0 && steady && (self.to - self.from).abs() >= COVERS * band {
-            let pins = if self.rising { self.spec.friction.value() } else { -self.spec.friction.value() };
-            let load = (self.sum / self.way - self.spec.empty.value() - pins) / self.spec.lever;
+        if self.way > 0.0 && self.heft > 0.0 && steady && (self.to - self.from).abs() >= COVERS * band {
+            let up = if self.rising { 1.0 } else { -1.0 };
+            let lifts = self.sum * (1.0 - up * self.spec.rub) - up * self.spec.friction.value() * self.way;
+            let load = (lifts / self.heft - self.spec.empty.value()) / self.spec.lever;
             if self.rising {
                 self.up = Some(load);
             } else {
@@ -176,7 +191,7 @@ impl Weigher {
             }
             self.last = Some(Weighing { load: Kilograms::new(load), rising: self.rising });
         }
-        (self.sum, self.way, self.span, self.lost) = (0.0, 0.0, 0.0, 0.0);
+        (self.sum, self.way, self.span, self.lost, self.heft) = (0.0, 0.0, 0.0, 0.0, 0.0);
     }
 }
 

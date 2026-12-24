@@ -172,6 +172,7 @@ fn weigher() -> WeigherSpec {
         rams: 1.0,
         empty: Newtons::new(WEIGHTS.0),
         friction: Newtons::new(PINS * 0.161),
+        rub: 0.0,
         band: (MetersPerSecond::new(WEIGHS.0), MetersPerSecond::new(WEIGHS.1)),
         over: (Meters::new(OVER.0), Meters::new(OVER.1)),
         lever: G,
