@@ -102,6 +102,9 @@ pub struct Person {
     pub(crate) getup: Option<f64>,
     /// A climb over an edge under way ([`crate::mantle`]).
     pub(crate) mantle: Option<crate::mantle::Mantle>,
+    /// A haul out of the water under way, with the hands' holds on the edge.
+    #[serde(default)]
+    pub(crate) haul: Option<crate::mantle::Haul>,
     /// Swimming, or treading water ([`crate::swim`]).
     pub(crate) swim: Option<crate::swim::Swim>,
     /// The roll from face up to face down under way, or gone through ([`crate::roll`]).
@@ -286,6 +289,7 @@ impl Person {
             stops: [None; 2],
             getup: None,
             mantle: None,
+            haul: None,
             swim: None,
             roll: None,
             drop: None,

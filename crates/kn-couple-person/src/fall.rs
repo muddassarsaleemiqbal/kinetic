@@ -67,14 +67,17 @@ impl Person {
     #[must_use]
     pub fn balance_posture(&mut self, world: &World, heading: DVec3) -> Posture {
         self.read_blows(world);
+        if let Some(posture) = self.hanging(world) {
+            return posture;
+        }
+        if let Some(posture) = self.climbing_over(world, heading) {
+            return posture;
+        }
         if let Some(posture) = self.swimming(world, (heading, 0.0), None) {
             return posture;
         }
         if self.is_steadying() {
             return self.standing_posture(world, self.facing());
-        }
-        if let Some(posture) = self.climbing_over(world, heading) {
-            return posture;
         }
         // Crouched they come up before they turn on the spot.
         let turns = between(self.facing(), crate::step::flat(heading).normalize_or(DVec3::X)).abs() > FACES;

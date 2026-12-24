@@ -380,6 +380,10 @@ impl Person {
             d if d > WAIST => Stand::Waist,
             _ => Stand::Thighs,
         };
+        if was.is_none() {
+            // Whoever fell in is done falling (§963).
+            self.fall = crate::fall::machine(world);
+        }
         let swim = was.filter(|s| s.way == way).unwrap_or(Swim { t: 0.0, way, stand });
         self.swim = Some(Swim { t: swim.t + dt, ..swim });
         (self.walk, self.getup, self.roll, self.gait) = (None, None, None, Gait::Standing);

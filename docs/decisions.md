@@ -32700,3 +32700,33 @@ The bench's dozer was its solver's box on tracks; it has T3's hull, hood and cab
 
 The power harrow beside it was pulled by a box with no wheels: it has T4's tractor now, its wheels turning as far as it has gone, its lower links to the harrow's pins and the shaft that turns the first rotor. A car whose weather has not come yet sees by its lamps
 what a clear night shows, not 0 m, and a vehicle in T2's mud is held back by so much, not by minus so much.
+
+## 963. Out of deep water over its edge (`kn_couple_person::mantle::haul`; `person.md` §9.3, `left-before-speed.md` H1) (2026-12-24)
+
+**Decision.** A swimmer who comes to a pool's wall or a quay takes hold of the edge with both hands, hangs from it while the legs come down under them, and hauls themselves out over
+it by the arms. In 20 swims from 2 to 3 m off, at up to 14 degrees from square, to edges 2 to 19 cm
+over the water, all 20 stood on the deck, most within 27 s of being let in and the slowest after 49 s. Up to 27 cm all go too, from 29 cm on some fail and from 35 cm all, so `HIGHEST_OUT` is
+0.25 m and a swimmer refuses more.
+
+**The hold.** With no ground under the feet, only the arms lift the body. Palms laid on the edge, as on a trench's (§957), slipped off it as soon as they pulled.
+So each hand that comes within 6 cm of the edge grasps it as it would a rung, with a wet hand's 302 N each way (`kn_person_interact::grip`). While they reach the legs kick on, which keeps the body square to the edge and at it, and the second hand
+goes beside the first: before that five in twelve held on by one hand only and hung there along the wall. The hands let go in the crouch, and only with the body
+0.15 m past the edge: short of that they hang and pull again, where before they slid back in. They let go at once if the person passes out, and after 3 s without the edge.
+
+**The movement** is a row of poses like the trench's: the legs drawn down (they trail behind a swimmer), the pull, the lean out over the hands, the press, and the
+legs swung up beside them. From the crouch on it is §957's own.
+
+**How it was found.** Four searches, each from where the one before had come to. The first, from a body hung straight down, found the pull; started from swimmers who had really
+come to the wall, it failed every time, for they arrive nearly flat, at an angle, and hold the edge unevenly. The second brought the legs down. The third fitted all of it to six
+such arrivals at once, and the last to ten that came in as they now do. The hands' places are read where they hold, not where they were meant to.
+
+**Two faults found on the way.** Someone who fell into deep water, or slid back in, never swam off again: they trod water as one still falling. Now a fall ends where the swimming
+begins. And someone who got out lay beside the edge, rolled over to get up, and rolled back in. A roll now goes to the side where the ground goes on for longer, looked for to 1.75 m; with
+the same ground on both sides it goes as before (`roll.rs`).
+
+**Not taken.** Waiting for the legs to sink: 8 s. Treading water with the hands on the edge: nothing lifted.
+
+**Where to see it.** Person lab, bench 2: a second pool, with a wall.
+
+**Left.** Edges more than 0.25 m over the water need a ladder. Out of water where the feet reach the bottom they climb as out of a trench only when it is 0.88 m deep or more. Seen on the
+cloud machine only.

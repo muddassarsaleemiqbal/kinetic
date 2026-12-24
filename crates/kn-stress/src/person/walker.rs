@@ -4,6 +4,7 @@
 //! starts in a trench climbs out first, and again if the first try drops them back in.
 
 use kn_couple_person::hands::Grasp;
+use kn_couple_person::mantle::Edge;
 use kn_couple_person::{Person, Posture};
 use kn_math::{DQuat, DVec3};
 use kn_person::balance::fall::State;
@@ -243,8 +244,20 @@ impl Walker {
         self.person.hold(world, &posture);
     }
 
+    /// The posture of getting out of a walled pool: along to its wall, out over the edge, and up again after it.
+    fn hauling_posture(&mut self, world: &World, edge: &Edge) -> Posture {
+        let busy = self.person.is_hauling_out() || self.person.is_climbing_over() || !self.person.is_swimming();
+        if busy || self.person.haul_out(world, edge).is_ok() {
+            return self.person.balance_posture(world, DVec3::X);
+        }
+        self.person.walking_posture(world, DVec3::X, self.pace(), &self.lane)
+    }
+
     /// The posture of getting out of the trench: up to its wall, the climb, and up again after it.
     fn climbing_posture(&mut self, world: &World) -> Posture {
+        if let (Some(edge), Some(_)) = (self.lane.edge(), self.lane.water()) {
+            return self.hauling_posture(world, &edge);
+        }
         let at_foot =
             !self.person.is_climbing_over() && self.person.fall_state() == State::Standing && !self.is_out(world);
         let Some(edge) = self.lane.edge().filter(|_| at_foot) else {

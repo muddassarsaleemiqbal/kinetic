@@ -127,6 +127,7 @@ impl Person {
     /// setting a row restarts its solve, and setting all of them every step kept a standing body creeping.
     pub fn hold(&mut self, world: &mut World, posture: &Posture) {
         self.breathe(world);
+        self.hold_the_edge(world);
         self.tread(world);
         let statics = {
             let g = posture.gravity.unwrap_or(world.settings().gravity);

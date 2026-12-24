@@ -31,6 +31,9 @@ pub const RIVER_SPEED: f64 = 0.5;
 pub const POOL_DEPTH: f64 = 1.7;
 const POOL_BANK: f64 = 2.0;
 const POOL_RISE: f64 = 0.1;
+/// The walled pool's deck over the water, m, and how far after the start its wall stands, m (`docs/decisions.md` §963).
+pub const DECK_OVER: f64 = 0.12;
+const POOL_WALL: f64 = 3.0;
 /// The trench's depth, m: within what a person climbs out of (`docs/decisions.md` §957), and its length before the wall
 /// they climb and behind them, m.
 pub const TRENCH_DEPTH: f64 = 1.0;
@@ -67,6 +70,8 @@ pub enum LaneKind {
     Trench,
     /// From still water [`POOL_DEPTH`] deep, swimming, up a bank of 1 in 10 and out of it on foot.
     Pool,
+    /// From water as deep to a wall, and by the arms out over its edge, [`DECK_OVER`] above it.
+    WalledPool,
 }
 
 impl LaneKind {
@@ -75,7 +80,7 @@ impl LaneKind {
     #[must_use]
     pub fn speed(self) -> f64 {
         match self {
-            Self::Stairs | Self::Pool | Self::Step(_) => 0.6,
+            Self::Stairs | Self::Pool | Self::WalledPool | Self::Step(_) => 0.6,
             Self::River | Self::Ford => 0.3,
             _ => 1.0,
         }
@@ -133,17 +138,22 @@ impl Lane {
             LaneKind::River => -RIVER_DEPTH * det::clamp(along / BANK, 0.0, 1.0),
             LaneKind::Trench if along < 0.0 => -TRENCH_DEPTH,
             LaneKind::Pool => det::clamp(POOL_RISE * (x - self.start - POOL_BANK) - POOL_DEPTH, -POOL_DEPTH, 0.0),
+            LaneKind::WalledPool if x - self.start < POOL_WALL => -DECK_OVER - POOL_DEPTH,
             LaneKind::Step(high) if along >= 0.0 => high,
             _ => 0.0,
         };
         self.floor + over
     }
 
-    /// The edge its worker climbs over, if it starts in a trench.
+    /// The edge its worker climbs over, if it starts in a trench or a walled pool.
     #[must_use]
     pub fn edge(&self) -> Option<Edge> {
-        let at = DVec3::new(self.start + LEAD_IN, self.floor, self.z);
-        (self.kind == LaneKind::Trench).then_some(Edge { at, over: DVec3::X, bears: None })
+        let wall = match self.kind {
+            LaneKind::Trench => LEAD_IN,
+            LaneKind::WalledPool => POOL_WALL,
+            _ => return None,
+        };
+        Some(Edge { at: DVec3::new(self.start + wall, self.floor, self.z), over: DVec3::X, bears: None })
     }
 
     /// The river or the pool the lane goes through, if it does: level with its bank, or over the ford.
@@ -153,6 +163,7 @@ impl Lane {
             LaneKind::River => (self.floor, RIVER_SPEED),
             LaneKind::Ford => (self.floor + RIVER_DEPTH, RIVER_SPEED),
             LaneKind::Pool => (self.floor, 0.0),
+            LaneKind::WalledPool => (self.floor - DECK_OVER, 0.0),
             _ => return None,
         };
         Some(kn_couple_person::water::Water {
@@ -166,7 +177,11 @@ impl Lane {
     /// How far a lap goes, m: [`RUN`], and out of a pool past its bank.
     #[must_use]
     pub fn run(&self) -> f64 {
-        if self.kind == LaneKind::Pool { POOL_BANK + POOL_DEPTH / POOL_RISE + 3.0 } else { RUN }
+        match self.kind {
+            LaneKind::Pool => POOL_BANK + POOL_DEPTH / POOL_RISE + 3.0,
+            LaneKind::WalledPool => POOL_WALL + 5.0,
+            _ => RUN,
+        }
     }
 
     /// The water of [`Self::water`] as a box, for a picture: its middle and its size, world, m; from the bank's edge to the
@@ -178,6 +193,7 @@ impl Lane {
         let (from, to, deep) = match self.kind {
             LaneKind::River => (self.start + LEAD_IN, far, RIVER_DEPTH),
             LaneKind::Pool => (self.start - 2.0, self.start + POOL_BANK + POOL_DEPTH / POOL_RISE, POOL_DEPTH),
+            LaneKind::WalledPool => (self.start - 2.0, self.start + POOL_WALL, POOL_DEPTH),
             _ => (self.start - 2.0, far, RIVER_DEPTH),
         };
         let middle = DVec3::new(0.5 * (from + to), level - 0.5 * deep, self.z);
@@ -187,7 +203,7 @@ impl Lane {
     /// Its half width across, m: [`HALF_WIDTH`], and a pool twice that and more, for a swimmer keeps no line to the centimetre.
     #[must_use]
     pub fn half_width(&self) -> f64 {
-        if self.kind == LaneKind::Pool { 2.5 * HALF_WIDTH } else { HALF_WIDTH }
+        if matches!(self.kind, LaneKind::Pool | LaneKind::WalledPool) { 2.5 * HALF_WIDTH } else { HALF_WIDTH }
     }
 
     /// The ground's normal at the start, world.
@@ -228,7 +244,19 @@ impl Lane {
             return self.build_bed(world, length);
         }
         if self.kind == LaneKind::Trench {
-            return self.build_trench(world, length);
+            let back = self.start - TRENCH_BACK;
+            let sides = [
+                (back, self.start + LEAD_IN, -TRENCH_DEPTH),
+                (self.start - 3.0, back, 0.0),
+                (self.start + LEAD_IN, self.start - 2.0 + length, 0.0),
+            ];
+            return self.build_walls(world, &sides, TRENCH_DEPTH);
+        }
+        if self.kind == LaneKind::WalledPool {
+            let wall = self.start + POOL_WALL;
+            let deep = DECK_OVER + POOL_DEPTH;
+            let sides = [(self.start - 2.0, wall, -deep), (wall, self.start - 2.0 + length, 0.0)];
+            return self.build_walls(world, &sides, deep);
         }
         world.add_body(&BodyDesc::fixed(self.shape(), self.kind.ground(), self.strip()))?;
         if let LaneKind::Step(high) = self.kind {
@@ -251,17 +279,17 @@ impl Lane {
         Ok(())
     }
 
-    /// The trench lane, `length` long: its bottom, the wall behind, and the ground above ahead.
-    fn build_trench(&self, world: &mut World, length: f64) -> Result<(), kn_physics::BodyError> {
-        let (back, wall) = (self.start - TRENCH_BACK, self.start + LEAD_IN);
-        for (from, to, top) in [
-            (back, wall, self.floor - TRENCH_DEPTH),
-            (self.start - 3.0, back, self.floor),
-            (wall, self.start - 2.0 + length, self.floor),
-        ] {
+    /// The ground of a lane with a wall in it, `deep` m deep: blocks from one x to another, each with its top over the floor.
+    fn build_walls(
+        &self,
+        world: &mut World,
+        blocks: &[(f64, f64, f64)],
+        deep: f64,
+    ) -> Result<(), kn_physics::BodyError> {
+        for &(from, to, top) in blocks {
             // All stand on one level, a metre under the bottom.
-            let size = DVec3::new(to - from, top - self.floor + TRENCH_DEPTH + 1.0, 2.0 * HALF_WIDTH + 0.4);
-            let at = DVec3::new(0.5 * (from + to), top - 0.5 * size.y, self.z);
+            let size = DVec3::new(to - from, top + deep + 1.0, 2.0 * self.half_width() + 0.4);
+            let at = DVec3::new(0.5 * (from + to), self.floor + top - 0.5 * size.y, self.z);
             world.add_body(&BodyDesc::fixed(Shape::cuboid(size), FLOOR, Pose::at(at)))?;
         }
         Ok(())
@@ -324,6 +352,7 @@ mod tests {
             LaneKind::River,
             LaneKind::Trench,
             LaneKind::Pool,
+            LaneKind::WalledPool,
             LaneKind::Step(0.38),
         ] {
             let lane = Lane { kind, start: 0.0, z: 0.0, floor: 0.0 };
@@ -332,7 +361,8 @@ mod tests {
             let mut w = Walker::new(&mut world, lane, 2, 0).expect("walker");
             let standing = w.person.pelvis(&world).expect("pelvis").y - lane.height_at(0.0);
             let (mut far, mut over) = (0.0_f64, 0.0);
-            let climb = if matches!(kind, LaneKind::Trench | LaneKind::Pool) { 25.0 } else { 0.0 };
+            let climb =
+                if matches!(kind, LaneKind::Trench | LaneKind::Pool | LaneKind::WalledPool) { 25.0 } else { 0.0 };
             for _ in 0..crate::person::walker::steps(lane.run() / kind.speed() + 16.0 + climb) {
                 w.control(&mut world);
                 world.step();

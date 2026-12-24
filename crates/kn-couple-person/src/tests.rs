@@ -11,6 +11,7 @@ mod crush;
 mod deck;
 mod fall;
 mod hands;
+mod haul;
 mod jump;
 mod lean;
 mod leap;

@@ -9,10 +9,12 @@ use kn_math::{DQuat, DVec3, det};
 use kn_person_balance::lipm::G;
 use kn_person_body::{Joint, Segment};
 use kn_physics::World;
+use kn_units::Meters;
 
 use crate::hold::Posture;
 use crate::leg::Leg;
 use crate::rig::Person;
+use crate::step::flat;
 
 /// One pose of the roll, far and near being the sides away from and toward which the body rolls. A limb is its upper
 /// part's tilt from hanging down the body and its way round (0 to the front, positive toward the side rolled to), and its
@@ -100,6 +102,11 @@ impl Pose {
 /// How long after its last pose the body has to come onto its front, still or by pushing itself round, before the roll is begun again, s (estimate).
 const AGAIN: f64 = 1.5;
 
+/// How far to a side the ground is looked for before rolling there, m, and how far under the body's middle it has to be found, m
+/// (a roll goes about a metre; estimates, §963).
+const REACH: [f64; 5] = [0.35, 0.7, 1.05, 1.4, 1.75];
+const DROP: f64 = 0.5;
+
 /// A roll under way.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Roll {
@@ -132,7 +139,7 @@ impl Person {
         let dt = world.settings().step.value();
         let roll = match self.roll {
             Some(r) => Roll { t: r.t + dt, ..r },
-            None => Roll { t: 0.0, side: if self.lying_frame(world).1.y > 0.0 { -1.0 } else { 1.0 } },
+            None => Roll { t: 0.0, side: self.rolls_to(world) },
         };
         self.roll = Some(roll);
         // Afloat, the limbs' weight turns nothing: a stroke or two toward the head does (§962).
@@ -140,6 +147,22 @@ impl Person {
             return self.crawl(world, roll.t, self.lying_frame(world).0);
         }
         self.roll_pose(world, roll.side, &Pose::at(roll.t))
+    }
+
+    /// The side a roll goes to: the one the body leans to already, or, where the ground ends sooner on that side, the other.
+    pub(crate) fn rolls_to(&self, world: &World) -> f64 {
+        let left = self.lying_frame(world).1;
+        let leans = if left.y > 0.0 { -1.0 } else { 1.0 };
+        let c = self.centre_of_mass(world).0;
+        let hand = self.body(Segment::HandLeft);
+        let toward = flat(left).normalize_or(DVec3::ZERO);
+        let ground = |by: f64| {
+            let from = c + toward * by;
+            let to = from - DVec3::Y * DROP;
+            hand.is_some_and(|h| world.first_between(h, (from, to), Meters::new(0.0), &self.bodies).is_some())
+        };
+        let goes_on = |side: f64| REACH.into_iter().take_while(|by| ground(side * by)).count();
+        if goes_on(-leans) > goes_on(leans) { -leans } else { leans }
     }
 
     /// The posture that holds `pose` in a roll toward `side`.

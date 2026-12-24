@@ -12,6 +12,8 @@
 //! 1926.651(c)(2) asks for one from 1.2 m), and under [`LOWEST`] the hands would find the edge at the hips. An edge that
 //! crumbles under the hands ends the climb where it is, and the person falls back as from anything else.
 
+mod haul;
+
 use kn_math::{DQuat, DVec3, det};
 use kn_person_balance::fall::State;
 use kn_person_body::{Joint, Segment};
@@ -23,6 +25,10 @@ use crate::leg::Leg;
 use crate::rig::Person;
 use crate::step::{Gait, flat};
 use crate::walk::turn::between;
+
+use haul::HAUL;
+pub use haul::HIGHEST_OUT;
+pub(crate) use haul::Haul;
 
 /// The lowest wall climbed (tried, §957): under it the hands find the edge at the hips.
 pub const LOWEST: Meters = Meters::new(0.88);
@@ -93,6 +99,9 @@ const POSES: [Pose; 12] = [
     pose(0.436, [1.087, -0.056], 1.057, [-0.500, 0.758, 0.720], -0.327),
 ];
 
+/// How many of them come before the rest in the frog's crouch, from where a climb out of the water goes on alike.
+const CROUCH: usize = 7;
+
 impl Pose {
     /// `share` of the way from this pose to `other`.
     fn toward(&self, other: &Self, share: f64) -> Self {
@@ -112,10 +121,12 @@ impl Pose {
         }
     }
 
-    /// The pose `t` s after the hands are on the edge; none once the last is over.
-    fn at(t: f64) -> Option<Self> {
+    /// The pose `t` s after the hands are on the edge, for a climb `out` of the water or up from the ground; none once the last
+    /// is over.
+    fn at(t: f64, out: bool) -> Option<Self> {
         let (mut last, mut from) = (0.0, Self::default());
-        for pose in &POSES {
+        let (first, then) = if out { (&HAUL[..], CROUCH) } else { (&POSES[..], POSES.len()) };
+        for pose in first.iter().chain(POSES.iter().skip(then)) {
             if t < last + pose.takes {
                 return Some(from.toward(pose, det::max(t - last, 0.0) / pose.takes));
             }
@@ -146,6 +157,8 @@ pub enum Refusal {
     TooHigh(Meters),
     /// It is lower than [`LOWEST`] by this.
     TooLow(Meters),
+    /// They are not swimming ([`Person::haul_out`]).
+    NotSwimming,
     /// They do not stand before it, facing it ([`Person::climbing_place`]).
     NotBefore,
 }
@@ -161,6 +174,9 @@ pub(crate) struct Mantle {
     bears: Option<f64>,
     /// How long neither hand has borne on anything, s.
     loose: f64,
+    /// Whether it is out of the water ([`haul`]).
+    #[serde(default)]
+    out: bool,
 }
 
 /// The most the edge of a cut face bears under one hand, N: the wedge of soil under the hand slides out along the plane at
@@ -208,7 +224,7 @@ impl Person {
         let middle = flat(mid + over * before) + DVec3::Y * edge.at.y;
         let left = DVec3::Y.cross(over);
         let wrists = [OUT, -OUT].map(|out| middle + over * PAST + left * out + DVec3::Y * OVER);
-        self.mantle = Some(Mantle { t: 0.0, wrists, bears: edge.bears.map(Newtons::value), loose: 0.0 });
+        self.mantle = Some(Mantle { t: 0.0, wrists, bears: edge.bears.map(Newtons::value), loose: 0.0, out: false });
         Ok(())
     }
 
@@ -236,10 +252,10 @@ impl Person {
         let dt = world.settings().step.value();
         let pushes = [Segment::HandLeft, Segment::HandRight].map(|h| self.pushed_up(world, h));
         let [from, to] = HANGS;
-        let holding = climb.t < from || climb.t > to || pushes.iter().any(|p| *p > 0.0);
+        let holding = climb.out || climb.t < from || climb.t > to || pushes.iter().any(|p| *p > 0.0);
         let loose = if holding { 0.0 } else { climb.loose + dt };
         let broken = climb.bears.is_some_and(|most| pushes.iter().any(|p| *p > most));
-        let pose = if climb.t < REACHES { Some(Pose::default()) } else { Pose::at(climb.t - REACHES) };
+        let pose = if climb.t < REACHES { Some(Pose::default()) } else { Pose::at(climb.t - REACHES, climb.out) };
         let Some(pose) = pose.filter(|_| loose < LETS_GO && !broken && !self.is_out()) else {
             self.mantle = None;
             self.gait = Gait::Standing;
