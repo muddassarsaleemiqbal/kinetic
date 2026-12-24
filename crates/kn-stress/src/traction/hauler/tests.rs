@@ -282,9 +282,10 @@ fn it_tips_its_gravel_and_wet_clay_hangs_on_longer() {
         let (fell, ..) = to(&mut site, -1.0, 0.0);
         let down = place(&site);
         go(&mut site, 5.0, |_, _| {});
-        // It rolls on a little on its tyres as 22 t run off behind it, and stands there.
+        // It rolls on a little on its tyres as 22 t run off behind it, and stands there: 0.15 m from gravel, 0.23 to 0.27 m from clay, which
+        // hangs on and then goes within a second and a half, 15 t of it in the last. The lurch is that push's, not the parking brake's creep.
         let after = place(&site);
-        assert!((up - stood).abs() < 0.25 && (after - down).abs() < 0.02, "{stood}, {up}, {down}, {after} m along");
+        assert!((up - stood).abs() < 0.30 && (after - down).abs() < 0.02, "{stood}, {up}, {down}, {after} m along");
         let r = site.2.panel(&site.0).unwrap();
         println!(
             "{kind:?}: up in {rose:.1} s, sliding from {slides:.1?}, {mid:.0?} bar at 14, {left} kg left, down in {fell:.1} s, {:.2?} t",

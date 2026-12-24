@@ -46,6 +46,7 @@ use down::Way;
 
 mod double;
 mod down;
+mod hangs;
 mod high;
 mod lift;
 mod pitch;
@@ -470,7 +471,8 @@ impl Person {
         let (xi, _) = self.whole_capture(world, sw.ground);
         let ready = sw.t >= det::max(walk.cadence.double.value(), DOUBLE)
             && self.over_front(world, sw.side, sw.t, xi, (&next, heading));
-        if ready || self.passed_across(world, sw, (&next, heading)) {
+        let hangs = sw.t >= DOUBLE && self.hangs(world, sw.side, (&next, heading));
+        if ready || hangs || self.passed_across(world, sw, (&next, heading)) {
             self.lift_planned(world, sw.side, heading, next);
         } else {
             self.gait = Gait::Swinging(crate::step::Swing { t: sw.t + dt, ..*sw });
@@ -524,7 +526,7 @@ impl Person {
         let high =
             high_step(&path).map(|_| Self::held_over(base, target, heading, high::HOLD * stance.foot.ahead.value()));
         let high = high.or_else(|| path.tread.map(|_| Self::held_over(base, target, heading, treads::HELD)));
-        let goal = goal(base, target, heading, w, &walk.cadence, high);
+        let goal = goal(base, target, heading, w, &walk.cadence, (high, Way::of(&path).climbs.inside));
         let sloped = pitch::pitch(st, path.to, heading);
         let way = Way::of(&path);
         let (back, ahead) = way.shifts(sloped);
@@ -580,14 +582,23 @@ impl Person {
 /// The capture point's goal at a footfall `target` stepped to from the stance ankle `base`: past the footfall by the
 /// periodic gait's offset and the collision's take, and across between the feet at the periodic lateral solution. Up
 /// a high step the goal along the heading is `high`, a point over the stance foot: the body is held over it while the
-/// swing rises, so the hip stays far enough behind the swing foot for its shank to clear the nose (§468).
-fn goal(base: DVec3, target: DVec3, heading: DVec3, omega: f64, cadence: &Cadence, high: Option<DVec3>) -> DVec3 {
+/// swing rises, so the hip stays far enough behind the swing foot for its shank to clear the nose (§468). Up a slope it lies at least `inside`
+/// of the footfall: a slow walk's periodic solution brings it within a centimetre of there, and a foot that lands a few short is fallen over.
+fn goal(
+    base: DVec3,
+    target: DVec3,
+    heading: DVec3,
+    omega: f64,
+    cadence: &Cadence,
+    (high, inside): (Option<DVec3>, f64),
+) -> DVec3 {
     let time = cadence.time.value();
     let b = walk_offset(heading * cadence.speed.value(), omega, Seconds::new(time)).length();
     let e = det::exp(omega * time);
     let across = DVec3::Y.cross(heading);
     let out = (target - base).dot(across);
-    let goal = target + heading * (b + COLLISION) - across * (out * (1.0 - (e - 1.0) / (e + 1.0)) * 0.5);
+    let goal = target + heading * (b + COLLISION)
+        - across * det::max(out.abs() * (1.0 - (e - 1.0) / (e + 1.0)) * 0.5, inside).copysign(out);
     match high {
         Some(hold) => flat(hold),
         None => goal,

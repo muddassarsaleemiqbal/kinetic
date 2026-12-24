@@ -59,6 +59,8 @@ pub(crate) struct Climb {
     pub(super) first: f64,
     /// How much shorter a step is planned, over the ground's rise over its run.
     pub(super) shorter: f64,
+    /// How far inside of the next footfall, across the heading, the capture point is brought at the least, m (§1219).
+    pub(super) inside: f64,
 }
 
 /// Up a step's face or a stair, and on level ground (estimates, §441 and §585; about 6.8° and 11.3°, read ankle to ankle; bent
@@ -76,6 +78,7 @@ pub(crate) const STEPS: Climb = Climb {
     farthest: 1.0,
     first: 0.5,
     shorter: 2.0,
+    inside: 0.0,
 };
 /// Up a slope: searched in the engine over walks from level ground onto slopes of 1 in 17 to 1 in 4 and from standing on them, at 0.4 to
 /// 1.3 m/s, and out of water (§960). The knee straightens half as fast: straightened faster it throws the body up, and the unloaded foot slides
@@ -94,6 +97,7 @@ pub(crate) const RAMP: Climb = Climb {
     farthest: 0.084,
     first: 0.651,
     shorter: 1.596,
+    inside: 0.06,
 };
 /// The ground's rise over its run from which it counts as a slope up.
 pub(super) const SLOPED: f64 = 0.04;

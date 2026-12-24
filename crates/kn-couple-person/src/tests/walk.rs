@@ -259,3 +259,53 @@ fn walks_in_snow() {
         assert!(w.lowest > 0.85 && w.speed > 0.8 * speed && impulse / 8.0 > 60.0, "{speed} m/s");
     }
 }
+
+/// How fast 8 s of walking at `speed` get a person on along ground that rises `grade` m for each metre, set off standing on it, m/s; none if
+/// they fall.
+fn along(grade: f64, speed: f64) -> Option<f64> {
+    let mut world = World::new(Settings::default());
+    let normal = DVec3::new(-grade, 1.0, 0.0).normalize();
+    let layout = Layout::standing(Build::REFERENCE);
+    let mut person = Person::spawn(&mut world, layout, Pose::at(DVec3::ZERO), normal, 1).unwrap();
+    let sole = person.ankles(&world).unwrap() - normal * super::layout_ankle(&person);
+    let made = Material { friction: 0.7, ..Material::CONCRETE };
+    let pose = Pose { position: sole - normal * 0.5, rotation: DQuat::from_rotation_arc(DVec3::Y, normal) };
+    world.add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::new(60.0, 1.0, 20.0)), made, pose)).unwrap();
+    stand(&mut world, &mut person, 240);
+    let ground = move |x: f64, _: f64| sole.y + (x - sole.x) * grade;
+    let from = person.centre_of_mass(&world).0.x;
+    for _ in 0..240 * 8 {
+        let posture = person.walking_posture(&world, DVec3::X, MetersPerSecond::new(speed), &ground);
+        person.hold(&mut world, &posture);
+        world.step();
+        let c = person.centre_of_mass(&world).0;
+        if c.y - ground(c.x, 0.0) < 0.7 {
+            return None;
+        }
+    }
+    Some((person.centre_of_mass(&world).0.x - from) / 8.0)
+}
+
+/// Up and down ramps, slowly and fast, nobody falls, where they fell after 3 to 10 s at one speed and not at the next (§1219); and a slow
+/// walk on the level stays slow.
+#[test]
+fn walks_along_ramps_at_any_speed() {
+    let runs = [
+        (0.0, 0.4),
+        (0.05, 0.5),
+        (0.05, 0.7),
+        (0.05, 0.8),
+        (0.08, 0.6),
+        (0.13, 0.4),
+        (0.13, 0.5),
+        (0.17, 0.4),
+        (0.17, 0.9),
+        (-0.1, 1.2),
+    ];
+    let gone: Vec<_> = std::thread::scope(|all| {
+        let runs = runs.map(|(grade, speed)| (grade, speed, all.spawn(move || along(grade, speed))));
+        runs.into_iter().map(|(grade, speed, run)| (grade, speed, run.join().unwrap())).collect()
+    });
+    assert!(gone.iter().all(|(_, _, v)| v.is_some()), "{gone:?}");
+    assert!(gone[0].2.is_some_and(|v| v < 0.5), "{gone:?}");
+}

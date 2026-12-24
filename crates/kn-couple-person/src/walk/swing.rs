@@ -77,6 +77,8 @@ impl Person {
         let mut posture = self.swung(world, &sw, (target, cop), st, &stance, false);
         // The plan's footfall moved across to where the capture point places it, the move shared along the path.
         let shift = target - DVec3::new(path.to.x, 0.0, path.to.z);
+        // On a slope the ground there is as much higher or lower.
+        let shift = shift + DVec3::Y * (path.slope * shift.dot(heading));
         let ankle = if s < 1.0 {
             path.at(s) + shift * minimum_jerk(s)
         } else {

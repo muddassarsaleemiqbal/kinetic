@@ -39,7 +39,7 @@ impl Person {
         let base = flat(st);
         let way = Way::of(&next);
         let high = super::high_step(&next).map(|_| Self::held_over(base, flat(next.to), heading, stance.lead.value()));
-        let goal = goal(base, flat(next.to), heading, w, &walk.cadence, high);
+        let goal = goal(base, flat(next.to), heading, w, &walk.cadence, (high, way.climbs.inside));
         let e = det::exp(w * det::max(left, LEAST_LEFT));
         let falls = pitch::Falls { omega: w, gravity: self.gravity(world), speed: walk.cadence.speed.value() };
         let p = (goal - xi * e) / (1.0 - e) - heading * pitch::pull((st, next.to), heading, &falls, &way);

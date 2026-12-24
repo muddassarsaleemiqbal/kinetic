@@ -31778,6 +31778,24 @@ the wrist will not go further, and an arm that the work is out of reach of goes 
 
 **Left:** a person who digs with it. One stroke goes well; at the second the shaft comes back too steep and they tip over it. It takes knees that bend with the trunk, or a lower hand that slides on the shaft.
 
+## 1219. Walking up ramps at any speed: a rear foot off the ground is not waited for, and the capture point stays inside of the footfall (`kn-couple-person` `walk/hangs.rs`, `walk.rs`, `walk/swing.rs`; person-body-balance.md §2.1, §2.4) (2026-12-24)
+
+**Before.** Set off on a ramp of 5 % at 0.7 m/s a person fell after 4 s, and at 0.6 or 0.9 m/s walked on. Of 90 walks of 16 s on nine grades from 10 % down to 17 % up, at 0.4 to 1.3 m/s, 6 ended so, always sideways; of 72 random walks from the level onto slopes of 4 % to 24 % up, 6.
+
+**Cause.** Three things, each small on the level.
+- *The rear foot hung in the air.* Up a slope the hips rise and go on over the front foot until the rear leg no longer reaches the ground, 0.1 s into a double support that a slow walk makes half a second long. The body stood on one foot, waiting, and fell away from it as `e^{ωt}`.
+- *The capture point was brought within a centimetre of the next footfall.* That is the periodic gait's own solution, `w / (e^{ωT} + 1)` inside of it, for a step as long as a slow walk's. The foot comes down up to 70 mm nearer the other than it is sent, and is then fallen over.
+- *The footfall moved along the heading, but not up with the slope*, so the foot was sent into the ground or over it.
+
+**Decision.** Where the ground rises by more than 2 % and the rear foot touches nothing, it goes on to its next footfall at once, 0.1 s after the other's landing at the soonest; up to 4 % its toe must hang 60 mm over the ground, from 10 % on not at all. Up a slope of more than 4 % the capture point's goal lies at least 60 mm inside of the footfall. A footfall that is moved keeps to the slope.
+On the level, before a step up and down stairs nothing changes.
+
+**Checked.** 80 walks of 8 s set off on eight grades of 5 % to 20 % up at ten speeds: none falls (9 did without the second of the three, 5 without the first). From the level onto random slopes up, 1 of 72. `walks_along_ramps_at_any_speed` keeps ten.
+
+**Rejected.** Feeding the foot's miss back into its aim: half of it helped, all of it shook. Placing every step 30 mm wider: 25 of 80 fell, the fast ones. For walking down, feet no nearer each other (§800's 59 mm): fewer fell that set off on the slope (3 of 60 for 8), more that came onto it from the level (9 of 72 for 2).
+
+**Left.** Down slopes of 8 % to 18 %, set off on them, 8 of 60 still fall: the slowest and the fastest. Slow walkers go up gentle ramps a tenth to a third faster than asked, since they do not wait on the rear foot.
+
 ## 1218. Slopes too steep to walk: sitting down them, and up them on hands and feet (`kn_couple_person::{slide, scramble}`; person-body-balance.md §2.4; person lab bench 9) (2026-12-23)
 
 **Context.** People walked up what a stride can climb and stood on what their boots hold. On anything steeper they fell.
