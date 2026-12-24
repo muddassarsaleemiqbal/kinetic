@@ -122,6 +122,15 @@ impl Athletes {
         })
     }
 
+    /// The two corners of the ground they use, world.
+    #[must_use]
+    pub fn ground(&self) -> [DVec3; 2] {
+        let [x, z] =
+            [0, 1].map(|k| TRACK.iter().fold(0.0, |far, c| kn_math::det::max(far, if k == 0 { c.0 } else { c.1 })));
+        let far = DVec3::new(x, 0.0, z);
+        [self.runner.middle - far, self.runner.middle + far]
+    }
+
     /// The people.
     pub fn people(&self) -> impl Iterator<Item = &Person> {
         [&self.runner.person, &self.leaper.person, &self.creeper.person].into_iter()

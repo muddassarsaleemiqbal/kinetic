@@ -54,6 +54,10 @@ pub(crate) fn frame(mut lab: ResMut<LabRes>, mut camera: Query<&mut Flyer>) {
         for pose in small.filter_map(|b| world.pose(b)) {
             (lo, hi) = (lo.min(pose.position), hi.max(pose.position));
         }
+        // A runner does not stay where they stand.
+        for at in lab.site.athletes().into_iter().flat_map(kn_stress::person::Athletes::ground) {
+            (lo, hi) = (lo.min(at), hi.max(at));
+        }
     }
     if lo.x <= hi.x
         && let Ok(mut flyer) = camera.single_mut()
