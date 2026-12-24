@@ -37,21 +37,27 @@ impl World {
     /// Frees the joint `ji` by `free`, the bodies it held welded parting as a break's do ([`World::break_member`]).
     pub(super) fn let_part(&mut self, ji: usize, free: impl FnOnce(&mut Self)) {
         let Some((parent, child)) = self.joints.get(ji).map(|j| (j.parent, j.child)) else { return };
-        let mut near = self.weld_bodies(parent);
-        near.extend(self.weld_bodies(child));
-        near.sort_unstable();
-        near.dedup();
         free(self);
-        // The box round each body once, so that the exact overlap is asked for only where two boxes meet: a member
-        // breaks with hundreds of bodies welded to its pieces, and asking parry for every pair that may collide was
-        // most of the step a break fell in (scene G's first step, 4.8 s of it). Boxes that do not meet cannot overlap.
-        // The test comes first: it is a handful of compares, where `collidable` searches the ignored pairs and walks
-        // both welds, and a pair whose boxes are apart needs neither.
-        let boxes: Vec<Option<[DVec3; 2]>> = near.iter().map(|&a| self.round(a)).collect();
-        for (i, &a) in near.iter().enumerate() {
-            for (j, &b) in near.iter().enumerate().skip(i + 1) {
+        // The two pieces as they stand once the weld is broken. Two bodies of ONE piece are welded to each other
+        // still, so they cannot begin to touch and `collidable` says no to them after walking both welds to their
+        // roots: only a body of one piece against a body of the other is a new touch. Asked before the break the two
+        // sides are one weld and every pair of the whole piece has to be asked, which is hundreds of members and so
+        // up to millions of pairs for a single break (decisions §1450).
+        let (ours, theirs) = (self.weld_bodies(parent), self.weld_bodies(child));
+        // The box round each body once, so that the exact overlap is asked for only where two boxes meet: asking
+        // parry for every pair that may collide was most of the step a break fell in (scene G's first step, 4.8 s of
+        // it). Boxes that do not meet cannot overlap. The test comes first: it is a handful of compares, where
+        // `collidable` searches the ignored pairs and walks both welds, and a pair whose boxes are apart needs
+        // neither.
+        let (ours_boxes, theirs_boxes): (Vec<_>, Vec<_>) =
+            (ours.iter().map(|&a| self.round(a)).collect(), theirs.iter().map(|&b| self.round(b)).collect());
+        for (i, &a) in ours.iter().enumerate() {
+            for (j, &b) in theirs.iter().enumerate() {
+                if a == b {
+                    continue;
+                }
                 let pair = (a.min(b), a.max(b));
-                let near_enough = match (boxes.get(i), boxes.get(j)) {
+                let near_enough = match (ours_boxes.get(i), theirs_boxes.get(j)) {
                     (Some(Some(one)), Some(Some(other))) => meet(*one, *other),
                     _ => true,
                 };

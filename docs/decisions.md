@@ -33657,6 +33657,16 @@ Tried and turned down: asking for the machine with the most work left after ever
 
 **Left.** The ordinary frame of scene G is untouched by this: it is the lone solver's, not the breaking's. The threads that idle in it and the friction disk's Newton loop are the next two pieces.
 
+## 1450. When a member breaks, only pairs across the break are asked about (`kn_physics::world::parting`; scene G; session 9's reading in `bug-claims.md`) (2026-12-24)
+
+**Context.** `World::let_part` took every body welded to either piece of the breaking joint, as one set, and asked about every pair of that set: with the box test of §1367 in front of it, a handful of compares for each, but still every pair. A collapsing frame's piece carries hundreds of bodies, so one break walks tens of thousands of pairs and the first step of scene G, where eight welds go at once, still spent 240 ms of its 243 there.
+
+**Decision.** The two pieces are read after the weld is broken, not before, so that each is its own weld, and only one piece's bodies against the other's are asked about. Two bodies of one piece are welded to each other still: they cannot begin to touch, and `collidable` already said no to them after walking both welds to their roots. Asked before the break both sides are one weld, which is why the whole set had to be asked. Measured on scene G at 600 frames, in turn against the old: the first frame 242.6 ms to 80.6, the worst frame 961.2 to 903.0, the ordinary frame unchanged at 392.5 against 387.1. The hash stays 10584f42682b05b1, and so do those of the two damage scenes that break members, since the set of parting pairs is the same.
+
+**Rejected.** Keeping the one set and asking `collidable` first: that is the walk this avoids. A tree over the boxes: the two sides are hundreds of bodies and the cross product of boxes is already a tenth of a millisecond for the whole break.
+
+**Left.** Scene G's ordinary frame is the lone solver's, not the breaking's. The pieces are read by walking every link of the tree twice, once for each side, which is the whole tree's links for a break in a large piece; a weld that handed out its members would need no walk.
+
 ## 1412. The whole part of a float is read from its bits, not searched for bit by bit (`terrain.md` §2.4) (2026-12-24)
 
 The house rules forbid `as`, so `relax/share.rs` found the whole part of a float by trying each of 32 bits in turn
