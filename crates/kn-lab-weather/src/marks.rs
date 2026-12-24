@@ -10,7 +10,7 @@ use kn_weather_lightning::{Target, TargetKind};
 use crate::map::{ground, place};
 use crate::sim::Lab;
 
-/// A bolt's life, frames: half a second.
+/// A bolt's life, frames in which the storm goes on: half a second.
 const BOLT_FRAMES: u32 = 30;
 /// Bolts drawn at most at once.
 const BOLTS: usize = 200;
@@ -133,7 +133,8 @@ pub(crate) fn lines(
     }
 }
 
-/// A bolt for each strike of the last frame; each bolt gone after its half second, or when the bench is built again.
+/// A bolt for each strike of the last frame; each bolt gone after its half second, or when the bench is built again. While the
+/// storm stands still they stand with it.
 pub(crate) fn flashes(
     mut commands: Commands,
     lab: Res<Lab>,
@@ -144,6 +145,11 @@ pub(crate) fn flashes(
 ) {
     let mut live = 0;
     let anew = kit.build.replace(lab.build) != Some(lab.build);
+    let now = (lab.storm.now().value(), lab.storm.struck().len());
+    if kit.seen == Some(now) && !anew {
+        return;
+    }
+    kit.seen = Some(now);
     for (entity, mut bolt) in &mut bolts {
         bolt.0 = if anew { 0 } else { bolt.0.saturating_sub(1) };
         if bolt.0 == 0 {
@@ -158,11 +164,6 @@ pub(crate) fn flashes(
             shape(&mut meshes, &mut materials, Vec3::new(0.15, 4.0, 0.15), Color::srgb(1.0, 0.95, 0.3))
         })
         .clone();
-    let now = (lab.storm.now().value(), lab.storm.struck().len());
-    if kit.seen == Some(now) && !anew {
-        return;
-    }
-    kit.seen = Some(now);
     for strike in lab.storm.struck().iter().take(BOLTS.saturating_sub(live)) {
         let p = strike.landed;
         let foot = place(&lab, p.east.value(), p.north.value(), p.height.value());
