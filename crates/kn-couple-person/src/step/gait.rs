@@ -247,6 +247,7 @@ impl Person {
                 return;
             }
         }
+        self.stumbles = false;
         let leg = Leg::of(swing.side);
         let ankle = self.ankle(world, leg.ankle).map_or(DVec3::ZERO, flat);
         let (capture, _) = self.whole_capture(world, swing.ground);

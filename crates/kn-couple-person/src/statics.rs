@@ -50,7 +50,18 @@ impl Person {
         feet: &[Option<Support>; 2],
         hands: &[Option<(DVec3, DVec3)>; 2],
     ) -> [DVec3; 14] {
-        let g = world.settings().gravity;
+        self.static_torques_under(world, feet, hands, world.settings().gravity)
+    }
+
+    /// [`Person::static_torques_with`] where gravity is `g`, world, m/s²: less the body's own acceleration, what its parts feel.
+    #[must_use]
+    pub fn static_torques_under(
+        &self,
+        world: &World,
+        feet: &[Option<Support>; 2],
+        hands: &[Option<(DVec3, DVec3)>; 2],
+        g: DVec3,
+    ) -> [DVec3; 14] {
         let lifted = self.lifted(world);
         let mut out = [DVec3::ZERO; 14];
         let centres: Vec<Option<DVec3>> =

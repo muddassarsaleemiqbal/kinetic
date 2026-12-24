@@ -11,9 +11,11 @@
 //! - [`Doorman`]: a worker opening and shutting a cab's door by its handle (the lab's).
 //! - [`Sloper`]: workers on slopes too steep to walk: sliding down one, scrambling up another.
 //! - [`Tools`]: workers with tools in their hands.
+//! - [`Athletes`]: people who run, jump and go under a low beam.
 //! - [`PersonBench`]: the person lab's benches 1–5, built here so the lab and the forge share them.
 //! - [`bench`]: a scene measured, and its hashes on one thread and ten.
 
+mod athletes;
 pub mod bench;
 mod benches;
 mod boots;
@@ -39,6 +41,7 @@ pub(crate) mod town;
 mod tram;
 mod walker;
 
+pub use athletes::{Athletes, Creeper, Leaper, Runner};
 pub use benches::PersonBench;
 pub use boots::{Mire, Print};
 pub use budget::{PersonBudget, PersonKind};

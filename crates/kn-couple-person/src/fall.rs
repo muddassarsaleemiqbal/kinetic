@@ -53,6 +53,13 @@ pub(crate) struct Senses {
     standing: Option<(f64, f64)>,
 }
 
+impl Senses {
+    /// Forgets the last step's: after a gait that did not sense it.
+    pub(crate) fn forget(&mut self) {
+        (self.velocity, self.lost_at, self.falling) = (None, None, 0.0);
+    }
+}
+
 impl Person {
     /// The posture that keeps the person up, or braces their fall: [`Person::standing_posture`] while the machine
     /// stands, the braced posture once it falls. Moves the machine on by one step of the world. `heading` is a
@@ -69,6 +76,15 @@ impl Person {
         if let Some(posture) = self.climbing_over(world, heading) {
             return posture;
         }
+        // Crouched they come up before they turn on the spot.
+        let turns = between(self.facing(), crate::step::flat(heading).normalize_or(DVec3::X)).abs() > FACES;
+        if turns
+            && self.crouched_by().value() > 0.0
+            && self.fall.state() == State::Standing
+            && let Some(posture) = self.crouching(world, self.facing(), 0.0)
+        {
+            return posture;
+        }
         let heading = self.faced(world, heading);
         let sense = self.sense(world, heading);
         let mode = self.fall.step(&sense);
@@ -81,7 +97,14 @@ impl Person {
             self.roll = self.roll.filter(|r| !r.failed()).map(|r| r.waits(world.settings().step.value()));
         }
         match mode.state {
-            State::Standing | State::Airborne | State::Landing => self.standing_posture(world, heading),
+            State::Standing | State::Airborne | State::Landing => match self
+                .leaping(world, heading)
+                .or_else(|| self.landing_posture(world, heading, mode.state))
+                .or_else(|| self.crouching(world, heading, f64::INFINITY))
+            {
+                Some(posture) => posture,
+                None => self.standing_posture(world, heading),
+            },
             State::Falling | State::Lying { .. } => {
                 self.gait = Gait::Standing;
                 (self.getup, self.roll) = (None, None);

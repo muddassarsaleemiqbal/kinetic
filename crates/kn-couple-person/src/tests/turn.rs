@@ -5,7 +5,7 @@ use kn_person_body::{Build, Joint, Layout, Segment};
 use kn_physics::{BodyDesc, Material, Pose, Settings, Shape, World};
 use kn_units::MetersPerSecond;
 
-use super::standing_on;
+use super::{standing_on, standing_on_a_plain};
 use crate::Person;
 
 /// What came of a turn.
@@ -37,7 +37,7 @@ fn apart(a: f64, b: f64) -> f64 {
 
 /// Walks along +x at `speed` for `before` s, then is asked for the heading `turn` degrees to the left, for `after` s.
 fn turned(speed: f64, turn: f64, before: f64, after: f64) -> Turned {
-    let (mut world, mut person) = standing_on(DVec3::Y);
+    let (mut world, mut person) = standing_on_a_plain(DVec3::Y);
     let start = [Segment::Pelvis, Segment::FootLeft, Segment::FootRight]
         .map(|s| (s, world.pose(person.body(s).expect("body")).expect("pose").rotation));
     let faces = |world: &kn_physics::World, person: &Person, i: usize| {

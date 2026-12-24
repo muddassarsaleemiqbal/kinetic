@@ -108,11 +108,19 @@ pub struct Person {
     pub(crate) roll: Option<crate::roll::Roll>,
     /// A drop's landing under way ([`crate::land`]).
     pub(crate) drop: Option<crate::land::Phase>,
+    /// The next capture step is taken out of a landing.
+    pub(crate) stumbles: bool,
     /// An item carried in the hands and its mass, kg, counted in the centre of mass the balance laws hold
     /// ([`Person::carry`]).
     pub(crate) carried: Option<(BodyId, f64)>,
     /// A walk under way ([`crate::walk`]).
     pub(crate) walk: Option<crate::walk::Walk>,
+    /// How low they crouch ([`crate::crouch`]).
+    pub(crate) crouch: crate::crouch::Crouch,
+    /// A jump asked for or under way ([`crate::leap`]).
+    pub(crate) leap: Option<crate::leap::Leap>,
+    /// A run under way ([`crate::run`]).
+    pub(crate) run: Option<crate::run::Run>,
     /// How far ahead of the quiet-stance point the standing law leans the capture point, m: a walk's launch.
     pub(crate) lean: f64,
     /// The heading of the walk's step under way, or the last one ([`crate::walk`]); none before the first.
@@ -281,7 +289,11 @@ impl Person {
             swim: None,
             roll: None,
             drop: None,
+            stumbles: false,
             walk: None,
+            run: None,
+            leap: None,
+            crouch: crate::crouch::Crouch::default(),
             lean: 0.0,
             course: None,
             carried: None,

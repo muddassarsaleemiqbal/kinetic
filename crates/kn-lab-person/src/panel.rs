@@ -6,7 +6,7 @@ use bevy::prelude::*;
 use bevy::text::FontSize;
 use kn_person::balance::fall::State;
 use kn_stress::person::{
-    Catch, Clamping, Cover, Filling, Guarded, OnSlope, PersonBench, Reached, Shocked, Site, Task, Tools,
+    Athletes, Catch, Clamping, Cover, Filling, Guarded, OnSlope, PersonBench, Reached, Shocked, Site, Task, Tools,
 };
 
 use crate::sim::{Lab, LabRes, Overlay, WINDOW};
@@ -221,6 +221,20 @@ fn shocked(s: Shocked) -> (String, Tone) {
     (line, if stopped || s.hand[1] { Tone::Bad } else { Tone::Plain })
 }
 
+/// What the runner, the jumper and the one at the beam do.
+fn athletes(a: &Athletes, world: &kn_physics::World) -> (String, Tone) {
+    let (speed, off) = a.runner.goes(world);
+    let [now, most] = a.leaper.rise.map(|r| 1e2 * r);
+    let line = format!(
+        "runner: {speed:.1} m/s, {}, {} laps; jumper: {now:.0} cm up, {most:.0} at most; at the beam: head {:.0} cm lower, through {} times",
+        if off { "in the air" } else { "a foot down" },
+        a.runner.laps,
+        1e2 * a.creeper.lower(world),
+        a.creeper.through
+    );
+    (line, Tone::Plain)
+}
+
 /// What each of the ones with tools does.
 fn tools(tools: &Tools, world: &kn_physics::World) -> Vec<(String, Tone)> {
     let (jack, nut, tank) = (tools.jack.read(world), tools.nut.read(world), tools.filler.read());
@@ -355,6 +369,7 @@ pub(crate) fn lines(lab: &Lab) -> Vec<(String, Tone)> {
         out.extend(comfort(site));
     }
     out.extend(site.live().map(|l| l.read(site.world())).into_iter().flatten().map(shocked));
+    out.extend(site.athletes().map(|a| athletes(a, site.world())));
     out.extend(site.tools().map_or(Vec::new(), |t| tools(t, site.world())));
     out.extend(site.shafts().map(|s| s.read(site.world())).into_iter().flatten().map(reached));
     if let Some((kind, scale, [one, ten])) = lab.checked {
@@ -369,7 +384,7 @@ pub(crate) fn lines(lab: &Lab) -> Vec<(String, Tone)> {
     }
     out.truncate(LINES - 1);
     out.push((
-        "keys: 1-9 bench, R reset, P push, B block on the head, C a load on the chest, L lightning, N wind blower, arrows steer, U belt, I wet rungs, X breaks a rung, K supply off, bench 3's door locked, or bench 8's jack down, Tab scene, [ ] scale, H hash, V eyes, O overlay, \
+        "keys: 1-9 and 0 bench, R reset, P push, B block on the head, C a load on the chest, L lightning, N wind blower, arrows steer, U belt, I wet rungs, X breaks a rung, K supply off, bench 3's door locked, or bench 8's jack down, Tab scene, [ ] scale, H hash, V eyes, O overlay, \
          F3 panel"
             .to_owned(),
         Tone::Plain,

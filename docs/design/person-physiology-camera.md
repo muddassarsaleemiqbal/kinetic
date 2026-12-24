@@ -233,7 +233,8 @@ Kinetic models the real **human Vestibulo-Ocular Reflex (VOR)** and head-stabili
   floaty: floaty comes from sliding feet, camera lag and slow stops, none of which is needed (`PER-19`):
   - Walk (`1.4 m/s`), Jog default (`2.4 m/s`, or Walk default + `Shift` sprint `5.2 m/s`), Slow/Precision (`0.7 m/s`,
     or mouse-wheel step speed), Crouch (`Ctrl` / `C`, lowers eye height from `1.64 m` to `1.02 m` for inspecting under
-    chassis or entering low hatches), Jump/Vault (`Space`).
+    chassis or entering low hatches), Jump/Vault (`Space`). The body does each (`decisions.md` §1265 to §1267): it walks
+    crouched with the eyes about 0.24 m lower, and at 1.02 m only stands.
   - Releasing WASD immediately sets $\boldsymbol{\xi}_{\text{ref}}$ to the next achievable zero-velocity capture step,
     halting crisply within 1 short step (`~0.25–0.35 s`) instead of sliding forward sluggishly!
 - **Direct control manipulation (cab & on-foot):**

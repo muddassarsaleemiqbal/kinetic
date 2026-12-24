@@ -23,6 +23,7 @@ use kn_units::{Amps, Kelvin, Kilograms, Meters, MetersPerSecond};
 use kn_weather_lightning::{Earth, Shock, Stroke};
 
 use self::heated::Heated;
+use super::athletes::Athletes;
 use super::cab::Cab;
 use super::climber::Climber;
 use super::deck::{Deck, Rider};
@@ -123,6 +124,8 @@ pub struct Party {
     slopers: Vec<(Sloper, PersonId)>,
     /// The workers with tools in their hands, where there are any.
     tools: Option<Tools>,
+    /// Those who run, jump and crouch, where there are any.
+    athletes: Option<Athletes>,
     push: Option<(usize, DVec3)>,
     /// The cabs' operators are asked to take their belts off, or put them on.
     unbuckles: bool,
@@ -202,6 +205,7 @@ impl Party {
             shafts: None,
             slopers: Vec::new(),
             tools: None,
+            athletes: None,
             push: None,
             unbuckles: false,
             gale: super::Gale::default(),
@@ -357,6 +361,17 @@ impl Party {
     /// Those workers.
     pub fn slopers(&self) -> impl Iterator<Item = &Sloper> {
         self.slopers.iter().map(|(s, _)| s)
+    }
+
+    /// Adds those who run, jump and crouch.
+    pub fn add_athletes(&mut self, athletes: Athletes) {
+        self.athletes = Some(athletes);
+    }
+
+    /// Those who run, jump and crouch.
+    #[must_use]
+    pub const fn athletes(&self) -> Option<&Athletes> {
+        self.athletes.as_ref()
     }
 
     /// Adds the workers with tools in their hands.
@@ -588,6 +603,9 @@ impl Party {
         }
         if let Some(shafts) = &mut self.shafts {
             shafts.control(world);
+        }
+        if let Some(athletes) = &mut self.athletes {
+            athletes.control(world);
         }
         if let Some((i, impulse)) = self.push.take()
             && let Some((w, _)) = self.walkers.get(i)

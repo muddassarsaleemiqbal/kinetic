@@ -1,4 +1,4 @@
-//! The person lab's benches 1–5, 7 and 8 (`person.md` §8.2), each a [`Site`] built here so the lab (`--lab person`)
+//! The person lab's benches 1–5 and 7–10 (`person.md` §8.2), each a [`Site`] built here so the lab (`--lab person`)
 //! and the forge build and step the very same thing. Bench 6 is the monster scenes P1–P5 themselves.
 
 use kn_math::DVec3;
@@ -6,6 +6,7 @@ use kn_person::physio::thermal::{Medium, Surroundings};
 use kn_physics::{BodyDesc, Material, Pose, Shape};
 use kn_units::{Kelvin, Kilograms, Meters, MetersPerSecond, Radians};
 
+use super::athletes::Athletes;
 use super::cab::Cab;
 use super::climber::Climber;
 use super::deck::{Deck, Motion, Rider};
@@ -44,12 +45,23 @@ pub enum PersonBench {
     Tools,
     /// Bench 9: slopes too steep to walk: a worker sliding down a smooth one of 38° sitting, one scrambling up 18° and over the top, one up 33° of rough rock.
     Slopes,
+    /// Bench 10: running, jumping and crouching: one runs laps, one jumps on the spot, one goes under a low beam.
+    Athletes,
 }
 
 impl PersonBench {
     /// Every bench, in order.
-    pub const ALL: [Self; 8] =
-        [Self::Balance, Self::Platforms, Self::Cab, Self::Climb, Self::Comfort, Self::Shock, Self::Tools, Self::Slopes];
+    pub const ALL: [Self; 9] = [
+        Self::Balance,
+        Self::Platforms,
+        Self::Cab,
+        Self::Climb,
+        Self::Comfort,
+        Self::Shock,
+        Self::Tools,
+        Self::Slopes,
+        Self::Athletes,
+    ];
 
     /// Its number in the lab, and its key; 6 is the monster scenes'.
     #[must_use]
@@ -63,6 +75,7 @@ impl PersonBench {
             Self::Shock => 7,
             Self::Tools => 8,
             Self::Slopes => 9,
+            Self::Athletes => 10,
         }
     }
 
@@ -84,6 +97,7 @@ impl PersonBench {
             Self::Shock => "live machines",
             Self::Tools => "tools in the hands",
             Self::Slopes => "slopes too steep to walk",
+            Self::Athletes => "running, jumping and crouching",
         }
     }
 
@@ -179,6 +193,11 @@ impl PersonBench {
                     let sloper = Sloper::new(site.world_mut(), from, how, group())?;
                     site.add_sloper(sloper);
                 }
+            }
+            Self::Athletes => {
+                floor(&mut site, DVec3::ZERO, 20.0)?;
+                let all = Athletes::new(site.world_mut(), DVec3::ZERO, group)?;
+                site.add_athletes(all);
             }
         }
         Ok(site)

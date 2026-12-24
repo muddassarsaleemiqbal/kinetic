@@ -30,6 +30,8 @@
 //!   wrench clicks, one fills a tank until the nozzle shuts itself off, one puts out a burning pan with a powder
 //!   extinguisher, and one clips jump leads on until a flat battery's starter turns; `K` lets the jack down and lights
 //!   the pan again.
+//! - **Bench 10, running, jumping and crouching** (`0`): one runs laps, leaps on the long sides and rests after every second
+//!   lap, one jumps on the spot, one goes bent under a beam lower than their head.
 //! - `R` builds the bench again; `V` looks through the first person's eyes (`kn-camera`'s first-person camera) and
 //!   back to the flying camera; `O` cycles the overlays (balance: each body's centre of mass and capture point on the
 //!   ground; reach: the hands' lines; comfort: physiology in the panel); `F3` hides and shows the panel.

@@ -31,6 +31,9 @@ use crate::step::Gait;
 const DROPPING: f64 = 1.0;
 /// How far the hip is brought toward the ankle in the air, m: the knees bent about 40° (estimate, §404).
 const AIR_LOWER: f64 = 0.06;
+/// How far ahead of the hips the feet reach for each m/s the body flies on, s, and at most, m (estimates, §1267).
+const AHEAD: f64 = 0.25;
+const AHEAD_MOST: f64 = 0.35;
 /// The ground force the legs give under while absorbing, over the body's weight (estimate, §404). From 1.5 m,
 /// `v² / (2 (n − 1) g)` stops the body within 0.3 m at six body weights; the drives' strengths cap it well below that
 /// once the knees are bent, so in the world the legs give further (to about 110° at the knee).
@@ -91,7 +94,7 @@ impl Person {
             d => d,
         });
         Some(match drop {
-            Phase::Air => self.crouched_in_air(world),
+            Phase::Air => self.crouched_in_air(world, heading),
             Phase::Absorb => self.absorbing(world, heading, None),
             Phase::Rise { from, t } => self.absorbing(world, heading, Some((from, t))),
         })
@@ -105,13 +108,19 @@ impl Person {
     }
 
     /// In the air: each ankle under its hip, the hip brought [`AIR_LOWER`] toward it, the feet level as they spawned.
-    fn crouched_in_air(&self, world: &World) -> Posture {
+    pub(crate) fn crouched_in_air(&self, world: &World, heading: DVec3) -> Posture {
         let mut posture = Posture::default();
+        // As far ahead as the body flies on while the legs give.
+        let (c, v) = self.centre_of_mass(world);
+        let v = crate::step::flat(v);
+        let ahead = (v * AHEAD).clamp_length_max(AHEAD_MOST);
         for side in [0, 1] {
             let leg = Leg::of(side);
             let Some(hip) = self.anchor(world, leg.hip) else { continue };
             let reach = self.leg_reach(leg) - AIR_LOWER;
-            let bend = self.bend_to(world, leg, hip - DVec3::Y * reach);
+            // Under the centre of mass: a body that tips has it off its hips.
+            let under = crate::step::flat(c - hip).dot(heading) * heading;
+            let bend = self.bend_to(world, leg, hip - DVec3::Y * reach + under + ahead);
             if let Some((h, k)) = bend.and_then(|b| self.bend_offsets(world, leg, b)) {
                 set(&mut posture, leg.hip, h);
                 set(&mut posture, leg.knee, k);
@@ -128,7 +137,13 @@ impl Person {
     /// `rise`'s bend, the pelvis leaning ahead with them, and the feet's supports asking for [`FORCE`] body weights
     /// while absorbing, the weight while rising.
     fn absorbing(&mut self, world: &World, heading: DVec3, rise: Option<([f64; 2], f64)>) -> Posture {
-        let (mut posture, xi, ..) = self.both_feet(world, heading);
+        let (mut posture, xi, heel, toe) = self.both_feet(world, heading);
+        // Coming off the feet's edge, a landing is stepped out of ([`crate::step`]).
+        let margin = Stance::of(&self.layout).hip_margin();
+        if rise.is_some() && self.stepping && (xi > toe + margin || xi < heel - margin) {
+            (self.drop, self.stumbles) = (None, true);
+            self.call_step(world, heading);
+        }
         let lead = Stance::of(&self.layout).lead.value();
         let share = match rise {
             Some((_, t)) => 1.0 - crate::step::minimum_jerk(t / RISE),
@@ -143,12 +158,13 @@ impl Person {
             f.force *= force;
         }
         let mut bent = 0.0;
+        let now = [0, 1].map(|s| self.flexion(world, Leg::of(s).knee).unwrap_or(0.0));
+        let mean = |k: [f64; 2]| 0.5 * k.iter().sum::<f64>();
+        // They straighten together: held each to its own way up, the longer leg took the weight and pushed them over sideways.
+        let up = rise.map_or(0.0, |(from, _)| mean(from) * share - mean(now));
         for side in [0, 1] {
             let leg = Leg::of(side);
-            let knee = match rise {
-                Some((from, _)) => from.get(side).copied().unwrap_or(0.0) * share,
-                None => self.flexion(world, leg.knee).unwrap_or(0.0),
-            };
+            let knee = now.get(side).copied().unwrap_or(0.0) + up;
             if let Some(axis) = self.axes.get(leg.knee.index()).and_then(|a| a.first().copied()) {
                 set(&mut posture, leg.knee, DQuat::from_axis_angle(axis, knee));
             }
@@ -159,7 +175,7 @@ impl Person {
             det::clamp(TRUNK * bent + LEAN_GAIN * (lead - xi), 0.0, LEAN_MOST),
         );
         for hip in [Joint::HipLeft, Joint::HipRight] {
-            if let Some(o) = self.pelvis_held(world, hip, lean * self.upright) {
+            if let Some(o) = self.pelvis_over(world, hip, lean * self.upright) {
                 set(&mut posture, hip, o);
             }
         }
@@ -171,6 +187,14 @@ impl Person {
         let thigh = world.pose(self.body(joint.child())?)?.rotation;
         let rest = *self.rest.get(joint.index())?;
         Some(pelvis.inverse() * thigh * rest.inverse())
+    }
+
+    /// [`Self::pelvis_held`] about the hip's flexion axis alone, at rest about the others: standing on both feet the legs stay side by side
+    /// under the pelvis, and hold it over the feet's middle. Free to lean, they let the body drift off sideways as it rose.
+    pub(crate) fn pelvis_over(&self, world: &World, joint: Joint, pelvis: DQuat) -> Option<DQuat> {
+        let held = self.pelvis_held(world, joint, pelvis)?;
+        let flexes = self.axes.get(joint.index())?.first().copied()?;
+        Some(DQuat::from_axis_angle(flexes, held.to_scaled_axis().dot(flexes)))
     }
 
     /// The leg's full length, hip to ankle, m.

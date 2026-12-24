@@ -15,10 +15,12 @@
 
 mod cadence;
 pub mod plan;
+mod run;
 pub mod swing;
 
 pub use cadence::{Cadence, WALK_RATIO};
 pub use plan::{Envelope, Footfall, Ground, Sole, Step};
+pub use run::{Running, SLOWEST as SLOWEST_RUN};
 pub use swing::SwingPath;
 
 #[cfg(test)]

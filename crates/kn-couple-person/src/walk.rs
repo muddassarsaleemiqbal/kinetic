@@ -37,6 +37,7 @@ use kn_person_motion::gait::plan::{self, Envelope, Ground, Sole, Step};
 use kn_person_motion::gait::{Cadence, SwingPath};
 use kn_units::{Meters, MetersPerSecond, Seconds};
 
+use crate::crouch;
 use crate::hold::Posture;
 use crate::leg::Leg;
 use crate::lunge::Kind;
@@ -72,10 +73,17 @@ const LONGEST_LAUNCH: f64 = 1.0;
 /// The least double support's time, s: about a tenth of a step at a free walk (Perry & Burnfield 2010's 10 % of the
 /// cycle at each foot change is about 0.11 s; estimate, §416); a slower walk's is longer (its cadence's).
 const DOUBLE: f64 = 0.10;
+/// The footfalls they walk upright, come up from a crouched walk, before they stop (tried, §1266).
+const UPRIGHT: u32 = 3;
+/// The footfalls for which they turn less at a step after one (tried, §1266: at 6 one more fell).
+const LATELY: u32 = 10;
 /// What the touchdown's collision takes of the capture point's lead, m (§361's measured 0.09–0.15 m).
 const COLLISION: f64 = 0.10;
 /// The nearest the swing foot lands to the stance foot across the heading, m (estimate, §416).
 const NARROWEST: f64 = 0.08;
+/// How much further out it lands in a step that turned, m (tried, §1266): held from late in its swing, it came down short of where
+/// the turn carried the body.
+const TURNING: f64 = 0.02;
 /// The farthest, m (estimate, §416).
 const WIDEST: f64 = 0.40;
 /// How much wider a step is placed with soles wet or oily all over, m (estimate): what a sole slides in as it takes the
@@ -156,9 +164,16 @@ pub(crate) struct Walk {
     pub(crate) pace: Option<(f64, f64)>,
     /// The ground's drag on the walk, the mean its last footprints cost, N ([`Person::drag_underfoot`]).
     pub(crate) drag: f64,
+    /// Whether it took over from a run that slows to a stop ([`crate::run`]).
+    pub(crate) after_run: bool,
 }
 
 impl Walk {
+    /// Reads the pace afresh from here on.
+    pub(crate) fn forget_pace(&mut self) {
+        self.pace = None;
+    }
+
     /// A walk at its start, at `cadence`.
     fn begun(cadence: Cadence, going: bool) -> Self {
         Self {
@@ -175,12 +190,17 @@ impl Walk {
             lean: 0.0,
             pace: None,
             drag: 0.0,
+            after_run: false,
         }
     }
 }
 
+/// The slowest and fastest first step of a walk that takes over from a run, m/s (an estimate).
+const TAKES_OVER: (f64, f64) = (0.6, 1.2);
 /// The share of its last pace at which a walk that is stopping takes a step more (an estimate).
 const SLOWER: f64 = 0.7;
+/// The rise over a run past which a crouched walk counts as uphill.
+const STEEPER: f64 = 0.02;
 
 impl Person {
     /// The posture that walks the person along `heading` (horizontal unit vector, world) at `speed` over `ground`
@@ -214,13 +234,12 @@ impl Person {
             self.rose = Some(toward);
             return self.standing_posture_on(world, self.facing(), ground);
         }
+        self.crouch.climbs = speed.value() > 0.0 && Self::rises(toward, c, ground) > STEEPER;
+        if let Some(posture) = self.bent_still(world, toward, speed) {
+            return posture;
+        }
         let toward = self.as_they_rose(world, toward, speed);
-        let round = self.wades_round(world, toward, speed);
-        let speed = if round == Some(spot::Round::Wades) { spot::ROUND } else { speed };
-        let (faces, place) = match round {
-            Some(spot::Round::Squares(place)) => (self.facing(), Some(place)),
-            _ => (toward, None),
-        };
+        let (speed, faces, place) = self.gets_round(world, toward, speed);
         if (speed.value() <= 0.0 || self.is_turning())
             && let Some(heading) = self.stand_facing(world, faces, place, ground)
         {
@@ -228,6 +247,7 @@ impl Person {
         }
         let speed = self.turning_speed(toward, speed);
         let heading = self.step_heading(world, toward);
+        let speed = self.coming_up(speed);
         let asked = speed.value() > 0.0;
         // Commanded to stop, but carried on past the foot that landed, with the next step's weight on its way already, or with the downhill
         // foot the one to close up, which leaves the body falling after it: a step more (§1221).
@@ -260,6 +280,9 @@ impl Person {
         if going {
             let paced = self.paced(world, &mut walk, (heading, speed), ground);
             walk.cadence = wade::cadence(paced, self.layout.build.stature(), wading);
+            if self.crouch.low > 0.0 {
+                walk.cadence = walk.cadence.crouched(self.crouch.share());
+            }
             // Down a stair's treads the step has the stair's own time ([`treads`]).
             let under_way = match self.gait {
                 Gait::Swinging(sw) if sw.phase != crate::step::Phase::Shift => sw.plan,
@@ -296,7 +319,9 @@ impl Person {
             }
             _ => {}
         }
-        self.standing_posture_on(world, heading, ground)
+        let mut posture = self.standing_posture_on(world, heading, ground);
+        self.stooped(world, heading, &mut posture);
+        posture
     }
 
     /// The uphill foot of a person facing `heading`; none on the level across it. A walk sets off with it and stops with it (§1221): the body
@@ -306,6 +331,26 @@ impl Person {
         let left = DVec3::Y.cross(heading) * BESIDE;
         let rises = ground.height(c.x + left.x, c.z + left.z) - ground.height(c.x - left.x, c.z - left.z);
         (rises.abs() > 2.0 * BESIDE * TILTED).then_some(if rises > 0.0 { 0 } else { 1 })
+    }
+
+    /// The ground's rise over its run ahead of a body at `c` that goes `toward`.
+    fn rises(toward: DVec3, c: DVec3, ground: &impl Ground) -> f64 {
+        let ahead = c + toward * AHEAD;
+        (ground.height(ahead.x, ahead.z) - ground.height(c.x, c.z)) / AHEAD
+    }
+
+    /// The posture of one who is crouched and has not set off: they come up to where they can walk before they do, and up before they
+    /// turn ([`crate::crouch`]).
+    fn bent_still(&mut self, world: &kn_physics::World, toward: DVec3, speed: MetersPerSecond) -> Option<Posture> {
+        if self.walk.is_some() || (speed.value() > 0.0 && self.crouched_to_walk()) {
+            return None;
+        }
+        let most = match speed.value() {
+            v if v > 0.0 => crouch::WALKED,
+            _ if self.faces(world, toward) => f64::INFINITY,
+            _ => 0.0,
+        };
+        self.crouching(world, self.facing(), most)
     }
 
     /// Whether the person falls (§960): one who stands, as the fall machine reads it; one who walks, once the trunk has tipped or
@@ -337,6 +382,15 @@ impl Person {
         let (here, ahead) = (c.with_y(ground.height(c.x, c.z)), c + heading * AHEAD);
         let rise = (ground.height(ahead.x, ahead.z) - here.y) / AHEAD;
         let climb = lift::Climb::ahead(rise, (here, heading * AHEAD), ground);
+        let speed = if self.crouch.low <= 0.0 || speed.value() <= 0.0 {
+            speed
+        } else if rise > STEEPER {
+            MetersPerSecond::new(det::min(speed.value(), crouch::UPHILL))
+        } else if rise > -STEEPER && !self.crouched_to_walk() {
+            MetersPerSecond::new(det::max(speed.value(), crouch::CHANGING))
+        } else {
+            speed
+        };
         if climb == lift::RAMP { MetersPerSecond::new(det::min(speed.value(), LIFTS / (rise + LEVEL))) } else { speed }
     }
 
@@ -451,6 +505,32 @@ impl Person {
         self.walk = Some(walk);
     }
 
+    /// A walk that takes a run over at a footfall, foot `side` swinging on into its first step along `heading` at `speed`; a
+    /// capture step where the ground refuses that one.
+    pub(crate) fn walks_on(
+        &mut self,
+        world: &kn_physics::World,
+        side: usize,
+        heading: DVec3,
+        speed: f64,
+        ground: &impl Ground,
+    ) {
+        let pace = MetersPerSecond::new(det::clamp(speed, TAKES_OVER.0, TAKES_OVER.1));
+        let mut walk = Walk::begun(wade::cadence(pace, self.layout.build.stature(), None), true);
+        walk.after_run = true;
+        // The course it had before the run is long past.
+        self.course = Some(heading);
+        self.walk = Some(walk);
+        self.plan_step(world, side, heading, false, ground);
+        match self.walk.and_then(|w| w.next) {
+            Some(next) => self.lift_planned(world, side, heading, next),
+            None => {
+                self.walk = None;
+                self.lift(world, side, heading, None);
+            }
+        }
+    }
+
     /// The boot's sole for the plan.
     pub(crate) fn sole_plan(&self) -> Sole {
         let (length, _) = self.layout.sole();
@@ -501,8 +581,7 @@ impl Person {
         let Some(next) = walk.next else { return false };
         let dt = world.settings().step.value();
         let (xi, _) = self.whole_capture(world, sw.ground);
-        let ready = sw.t >= det::max(walk.cadence.double.value(), DOUBLE)
-            && self.over_front(world, sw.side, sw.t, xi, (&next, heading));
+        let ready = sw.t >= self.double(&walk) && self.over_front(world, sw.side, sw.t, xi, (&next, heading));
         let hangs = sw.t >= DOUBLE && self.hangs(world, sw.side, (&next, heading));
         if ready || hangs || self.passed_across(world, sw, (&next, heading)) {
             self.lift_planned(world, sw.side, heading, next);
@@ -517,6 +596,41 @@ impl Person {
         if let Some(w) = self.walk.as_mut().filter(|w| !w.going) {
             w.more = w.more.or(Some(w.cadence.speed.value() * SLOWER));
         }
+    }
+
+    /// How long both feet are down in a step of `walk`, s: [`DOUBLE`] at least, but crouched.
+    fn double(&self, walk: &Walk) -> f64 {
+        let asked = walk.cadence.double.value();
+        det::max(asked, DOUBLE * (1.0 - self.crouch.share()))
+    }
+
+    /// What a footfall's collision takes of the capture point's lead, m: nothing of a crouched walk's, whose knees give.
+    fn collision(&self) -> f64 {
+        COLLISION * (1.0 - self.crouch.share())
+    }
+
+    /// The speed asked, or, crouched and asked to stop, their walk on until they have come up: with bent knees they closed their
+    /// feet up too poorly to stay on them (tried, §1266).
+    fn coming_up(&mut self, speed: MetersPerSecond) -> MetersPerSecond {
+        let bent = self.crouch.bent_at.is_some_and(|n| self.footfalls() < n.saturating_add(UPRIGHT));
+        let walks = bent && self.walk.is_some_and(|w| w.going);
+        self.crouch.comes_up = speed.value() <= 0.0;
+        if walks && self.crouch.comes_up {
+            let now = self.walk.map_or(0.0, |w| w.cadence.speed.value());
+            return MetersPerSecond::new(det::max(now, crouch::RISING));
+        }
+        if self.crouch.comes_up {
+            self.crouch.bent_at = None;
+        }
+        if self.crouch.low <= 0.0 || speed.value() <= 0.0 {
+            return speed;
+        }
+        MetersPerSecond::new(det::min(speed.value(), crouch::FASTEST))
+    }
+
+    /// Whether they have only just come up from a crouch as they walk.
+    fn lately_bent(&self) -> bool {
+        self.crouch.low <= 0.0 && self.crouch.bent_at.is_some_and(|n| self.footfalls() < n.saturating_add(LATELY))
     }
 
     /// Counts a walking step's touchdown.
@@ -547,7 +661,7 @@ impl Person {
             }
             (_, crate::step::Phase::Shift) if walk.going => {
                 let next = walk.next?;
-                let left = det::max(walk.cadence.double.value(), DOUBLE) - sw.t + next.time(cadence);
+                let left = self.double(&walk) - sw.t + next.time(cadence);
                 (next, left, Some(flat(sw.from)))
             }
             _ => return None,
@@ -558,7 +672,8 @@ impl Person {
         let high =
             high_step(&path).map(|_| Self::held_over(base, target, heading, high::HOLD * stance.foot.ahead.value()));
         let high = high.or_else(|| path.tread.map(|_| Self::held_over(base, target, heading, treads::HELD)));
-        let goal = goal(base, target, heading, w, &walk.cadence, (high, Way::of(&path).climbs.inside));
+        let goal =
+            goal(base, target, heading, w, (&walk.cadence, self.collision()), (high, Way::of(&path).climbs.inside));
         let sloped = pitch::pitch(st, path.to, heading);
         let way = Way::of(&path);
         let (back, ahead) = way.shifts(sloped);
@@ -581,7 +696,8 @@ impl Person {
         // Across the heading the foot is placed by the capture point (Hof, "The 'extrapolated center of mass'
         // concept suggests a simple control of balance in walking", *Hum. Mov. Sci.* 27, 2008): where it will be at
         // touchdown, carried on about the centre of pressure, plus the periodic gait's margin outward,
-        // `w / (e^{ωT} + 1)`, never nearer the stance foot than [`NARROWEST`] nor farther than [`WIDEST`].
+        // `w / (e^{ωT} + 1)`, never nearer the stance foot than [`NARROWEST`] nor farther than [`WIDEST`]; crouched, whose
+        // body sways less, in line with it at the nearest (tried, §1266).
         let out = if (target - base).dot(across) >= 0.0 { 1.0 } else { -1.0 };
         let width = self.layout.stance_width().value();
         let time = walk.cadence.time.value() + (way.slower(sloped) - 1.0) * cadence;
@@ -591,7 +707,10 @@ impl Person {
         let (wider, [narrowest, widest]) = match high {
             _ if path.tread.is_some() => (treads::WIDER, treads::WIDTHS),
             Some(_) => (0.0, high::HIGH_WIDTHS),
-            None => (SLICK * self.slick(), [NARROWEST, WIDEST]),
+            None => (
+                SLICK * self.slick() + if walk.turned { TURNING } else { 0.0 },
+                [NARROWEST * (1.0 - self.crouch.share()), WIDEST],
+            ),
         };
         let placed = out * det::clamp(out * predicted + width / (e_step + 1.0) + wider, narrowest, widest);
         // Along it the same way, once the swing is far enough on for the pendulum's prediction to hold (early in a
@@ -621,7 +740,7 @@ fn goal(
     target: DVec3,
     heading: DVec3,
     omega: f64,
-    cadence: &Cadence,
+    (cadence, collision): (&Cadence, f64),
     (high, inside): (Option<DVec3>, f64),
 ) -> DVec3 {
     let time = cadence.time.value();
@@ -629,7 +748,7 @@ fn goal(
     let e = det::exp(omega * time);
     let across = DVec3::Y.cross(heading);
     let out = (target - base).dot(across);
-    let goal = target + heading * (b + COLLISION)
+    let goal = target + heading * (b + collision)
         - across * det::max(out.abs() * (1.0 - (e - 1.0) / (e + 1.0)) * 0.5, inside).copysign(out);
     match high {
         Some(hold) => flat(hold),

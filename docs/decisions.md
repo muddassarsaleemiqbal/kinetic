@@ -32630,3 +32630,63 @@ Dennis and Schnabel have it (*Numerical Methods for Unconstrained Optimization a
 The small step is not a mistake but a way out: it perturbs a Newton stuck in a fold, and most of the time the next
 iteration finds the answer from there. The oscillation is what that costs, and it ends honestly in a solve reported
 unconverged.
+
+## 1265. People run (`kn_person_motion::gait::Running`, `kn_couple_person::run`; `person-body-balance.md` §2.1, §4.3) (2026-12-23)
+
+**The gap.** Nobody went faster than 1.45 m/s: past a walk's speed the pendulum that places the feet has no flight in it.
+
+**Decision.** A run is made the way running machines were first made to run (Raibert, *Legged Robots That Balance*, MIT Press, 1986). One leg at a time pushes at the centre of mass, so the push does not tip the body; the next foot comes down half a stance ahead of it, further by what they run too fast; what rights the trunk is taken from the push's own moment. The push rises and falls as two half waves over the contact, solved again each step for the speed and the height the flight needs. Every newton of it goes through the hip's, knee's and ankle's own torques and stops where their strength does, so nobody is carried.
+
+**From people.** The foot stands `0.404/√v` s, within 3 % of the times Kong and de Heer measured (*J. Sports Sci. Med.* 7, 2008, table 4). The flights are Hamner and Delp's at 2 to 5 m/s (*J. Biomech.* 46, 2013, table 1). A muscle drawn out holds 1.4 times what it holds standing (Zajac, *Crit. Rev. Biomed. Eng.* 17, 1989). Up a hill the top speed falls as the cost of running rises (Minetti et al., *J. Appl. Physiol.* 93, 2002).
+
+**Setting off, stopping and what lies ahead.** They set off walking and break into the run with a foot's lift. To stop they slow to 1.7 m/s, let the next foot swing on into a walk's step, and stop from that walk, facing the way they go; only then do they turn to look another way. Stopped with a run's own last step instead, 14 of 80 tipped back over their heels, most of them after several small steps (tried; so too with those steps made longer); from the walk 1 fell in 160, at 2.2 to 4.5 m/s, on the straight and in turns. They look 3 m and their stopping distance ahead: at a step or an edge they slow to a stop, take it walking, and run on after it. They turn no faster than a quarter of their weight across pushes them round. Tipped or sunk too far, they fall as anyone does.
+
+**Tests.** `runs_at_the_speed_asked`, `turns_a_corner_and_stops`, `stops_looking_another_way`, `runs_up_and_down_a_hill`, `runs_on_after_a_shove`, `walks_up_a_stair_it_comes_to`, `a_stance_gives_the_speed_and_the_height_asked`.
+
+**Left.** The fastest is 4.5 m/s, short of the design's 5.2: past it one leg's knee cannot carry the push a longer flight asks for, and runs at 4.8 ended in falls. They take 3.9 steps a second where people take 3.2 at 5 m/s, and the trunk tips by up to 32 degrees at a footfall. They run over the ground, not over a moving deck.
+
+## 1266. People crouch, standing and walking (`kn_couple_person::crouch`; `person-body-balance.md` §2.3, `person-physiology-camera.md` §5) (2026-12-23)
+
+**The gap.** The crouch key lowers the eyes from 1.64 m to 1.02 m, and no body could go there.
+
+**Decision.** Standing, the knees bend and the trunk leans ahead with them, 2.6 rad for each metre the hips go down, so the centre of mass stays over the feet; the standing balance works on as it does upright, and the head stays level. At 0.34 m lower the head is 0.62 m down, the design's.
+
+Walking, one bent leg carries the body at a time, so the hips go down by no more than 0.15 m and the head by about 0.24 m. It is the same walk with three changes. The rear foot lifts 0.05 s after the other comes down and its knee gives, for a bent rear leg pushed the body sideways off its feet. The step is timed for that, which is what makes the speed right. And nothing is added for the footfall's collision, for bent knees take none of the body's way.
+
+**Going down and coming up in mid-walk.** Bent down at any moment of a step, about one in four fell to a side within a few steps. The body sank while a foot was in the air, so the foot came down early, still in its swing, and slid on by some 14 cm. So:
+
+- they start down only as a foot leaves the ground, and the hips keep their height while a foot comes down;
+- the foot may land as near in line with the other as their balance asks, where an upright walk keeps 8 cm;
+- they walk at 0.7 m/s at least on level ground until they are as low or as tall as asked, and at 0.9 at most while bent;
+- they read their pace afresh once upright: caught up from the bent walk's, it asked for 1.4 m/s where 1.0 was wanted;
+- they finish changing height before they turn, and turn 0.7 times as much at a step while bent.
+
+**Turning, bent or not.** After a crouch 11 of 32 fell at a corner some steps on, and 1 of 64 who had never crouched. The place where a turning step lands is held from late in its swing, and the body strays further out meanwhile. A step that turns now lands 2 cm further out, and none of 96 turns fell (3 cm did as well, but walks grew wide). Going round and round with a bend on every side, 4 of 108 still fell at the corner after it, and none of 148 on rounds with no bend. For ten steps after a crouch a step now turns 0.7 as much, as it does bent, and none fell at 96 such corners.
+
+They come up over two steps before they stop, set their feet 1.6 times as far apart as at rest, stand still for 0.3 s and go down again. Nearer together, the feet slid out from under a deep crouch in 11 of 36 tries.
+
+**Uphill they walk upright.** Where the ground rises by more than 2 % they come up and walk on upright, and go down again where it ends or once they stand. A bent walk up 5 % or 8 % fell within some seconds at 0.5 and 0.7 m/s, at half and twice the rate of rising too; the likely cause, not measured, is that the lift over each step has to come from the leg that is bent. Standing on the ramp they crouch as on the level. None of 64 fell so, up 3 to 8 %.
+
+**Tests.** `crouches_down_and_stands_up_again`, `walks_crouched_and_stops`, `crouches_as_they_walk`, `goes_down_at_any_moment`, `turns_bent_and_after`.
+
+**Left.** Tried last at 0.4 to 1.4 m/s: on the level none fell in 48 walks down and up, 120 turns bent or just after, and 16 stops; down a ramp of 5 % 2 of 16 fell as they came up at 0.5 m/s, and none of 16 stopping. Nobody walks uphill bent. About 1 corner in 150 still ends in a fall at 1 m/s, bent or not: written up for the walk's turning (§1221's open point). Below the walk's 0.15 m there is no crawl.
+
+## 1267. People jump (`kn_couple_person::leap`; `person-body-balance.md` §2.3, §4.1) (2026-12-23)
+
+**The gap.** They landed a drop (§402, §404) and climbed a ledge, but nothing got them off the ground.
+
+**Decision.** They dip by 0.26 m and push with both legs: a steady push at the centre of mass that has them leave at the speed asked by the time the legs are straight, and no more than hip, knee and ankle carry. So how high they get is their strength's doing. The push takes away the body's turning as it goes: 10 kg·m²/s left at take-off tipped them half a radian by the landing. In the air the feet reach under the centre of mass and ahead by 0.25 s of its speed, and the landing is the drop's own, which now also takes a step when the capture point leaves the soles.
+
+**Again and again.** One who jumped every few seconds fell after five or six. Three things tipped them over sideways, each a little more every time. Rising from a landing, each knee was held to its own way up, so the longer leg took the weight: now both straighten together. The hips held the trunk level but let the legs lean, so the body drifted off to one side: now, on both feet, the legs stay side by side under it, in a landing, a crouch and a dip. And the push shares itself between the legs by where they stand, so that it leaves no speed across. 80 jumps in a row, at 1.2 to 1.8 m/s and 2 to 4 s apart, then landed standing.
+
+A jump asked for on the run comes with the next footfall, as a longer flight to the other foot.
+
+**Found.** Asked to leave at 1.2 and 1.5 m/s they rise 6.7 and 11.0 cm, where `v²/2g` is 7.3 and 11.5. The most is 16 cm, with the soles 24 cm up.
+
+**Tests.** `jumps_as_high_as_asked`, `jumps_again_and_again`, `jumps_no_higher_than_the_legs_carry`, `jumps_off_a_sill` (0.5 m down, clear of its edge), `leaps_out_of_a_run` (more than a tenth further than a stride).
+
+**The step after it.** After a small hop forward they often take a step, and 1 hop in 10 ended with them tipping over sideways 3 s later. A capture step now lands 5 cm further out than the capture point across the heading, as a walker's foot does (Hof's margin). None fell in 324 jumps, 110 of them forward. §1221's step to the side does it too: without the margin some 16 fell in 170 jumps, with it none. Only the step out of a landing does so: done by every capture step, it moved what three calibrated pushes come to (PER-02 (b), (e), PER-03 (a)).
+
+**Left.** People reach 30 to 40 cm: the feet here stay flat to the end, so the calves give nothing, and the push goes no harder than they were seen to land from. Along, a standing jump goes 0.3 m, and a leap from a run gains some 15 cm on a stride, for one leg carries no more. Both would grow with a push off the toes. A jump on the spot lands 6 to 17 cm behind it.
+
+**To see.** Bench 10 of the person lab (key `0`) has all three (`kn-stress`'s `person/athletes.rs`): one runs laps, turns the corners, leaps on the long sides and rests after every second lap; one jumps on the spot; one goes back and forth under a beam at 1.62 m, lower than their head, bent under it and upright either side.

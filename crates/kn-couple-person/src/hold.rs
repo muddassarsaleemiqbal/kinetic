@@ -13,7 +13,7 @@
 
 use kn_math::{DQuat, DVec3, rotation_vector};
 use kn_person_body::{Joint, Segment};
-use kn_physics::{BodyId, ExternalKind, RowSide, World};
+use kn_physics::{BodyId, ExternalKind, ExternalRowId, RowSide, World};
 
 use crate::rig::{Person, RowSet, is_arm};
 use crate::statics::Support;
@@ -51,8 +51,11 @@ pub struct Posture {
     /// Each leg's drives, left then right, where it yields under forces fed forward to it ([`crate::lunge`]): its hip's
     /// and knee's share of their standing stiffness, and their damping ratio.
     pub yielding: [Option<(f64, f64)>; 2],
-    /// The neck's share of its standing stiffness and its damping ratio, where it holds the head harder than the rest
-    /// is held.
+    /// Each whole leg's the same, its hip's, knee's and ankle's, left then right, before [`Self::yielding`] ([`crate::run`]).
+    pub giving: [Option<(f64, f64)>; 2],
+    /// The gravity the drives' static torques are for, world, m/s²: the world's unless the body itself speeds up or falls.
+    pub gravity: Option<DVec3>,
+    /// The neck's share of its standing stiffness and its damping ratio, where it holds the head harder than the rest is held.
     pub neck: Option<(f64, f64)>,
     /// The arms' the same.
     pub arms: Option<(f64, f64)>,
@@ -75,6 +78,8 @@ impl Default for Posture {
             free: [false; 2],
             bearing: [false; 2],
             yielding: [None; 2],
+            giving: [None; 2],
+            gravity: None,
             neck: None,
             arms: None,
             stiffness: 1.0,
@@ -84,6 +89,16 @@ impl Default for Posture {
 }
 
 impl Posture {
+    /// The share and damping `joint`'s drive has as part of a leg that gives, if it is one.
+    fn gives(&self, joint: Joint) -> Option<(f64, f64)> {
+        let side = match joint {
+            Joint::HipLeft | Joint::KneeLeft | Joint::AnkleLeft => 0,
+            Joint::HipRight | Joint::KneeRight | Joint::AnkleRight => 1,
+            _ => return None,
+        };
+        self.giving.get(side).copied().flatten()
+    }
+
     /// Sets `joint`'s offset.
     pub(crate) fn set(&mut self, joint: Joint, offset: DQuat) {
         if let Some(o) = self.offsets.get_mut(joint.index()) {
@@ -103,6 +118,9 @@ const TURN: f64 = 1e-2;
 /// push the foot takes before it rolls (estimate).
 const CAP: f64 = 0.05;
 
+/// How much more a muscle holds while it is drawn out than standing: 1.4 (Zajac, *Crit. Rev. Biomed. Eng.* 17, 1989).
+pub(crate) const DRAWN: f64 = 1.4;
+
 impl Person {
     /// Sets every drive row for `posture`, from the bodies' poses now. A row is set again only when its gains or
     /// caps change, its axis has turned with the parent, or the position it carries has strayed from the error:
@@ -110,7 +128,10 @@ impl Person {
     pub fn hold(&mut self, world: &mut World, posture: &Posture) {
         self.breathe(world);
         self.tread(world);
-        let statics = self.static_torques_with(world, &posture.feet, &posture.hands);
+        let statics = {
+            let g = posture.gravity.unwrap_or(world.settings().gravity);
+            self.static_torques_under(world, &posture.feet, &posture.hands, g)
+        };
         for (joint, torque) in Joint::ALL.iter().zip(statics) {
             self.hold_joint(world, *joint, posture, torque);
         }
@@ -181,6 +202,7 @@ impl Person {
         let own = match joint {
             Joint::Neck => posture.neck,
             j if is_arm(j) => posture.arms,
+            j if posture.gives(j).is_some() => posture.gives(j),
             Joint::HipLeft | Joint::KneeLeft => posture.yielding.first().copied().flatten(),
             Joint::HipRight | Joint::KneeRight => posture.yielding.get(1).copied().flatten(),
             _ => None,
@@ -203,10 +225,21 @@ impl Person {
         // closing step (§375).
         let both = posture.ankle_torques.iter().all(Option::is_some)
             && [Segment::FootLeft, Segment::FootRight].iter().all(|f| self.ground_under(world, *f).is_some());
+        let gives = posture.gives(joint).is_some();
+        let turning = self
+            .bodies
+            .get(joint.child().index())
+            .and_then(|c| Some(world.velocity(*c)?.1 - world.velocity(parent)?.1))
+            .unwrap_or(DVec3::ZERO);
         for (k, (row, axis)) in rows.iter().zip(axes).enumerate() {
             let Some(row) = *row else { continue };
             let along = pp.rotation * axis;
             let (mut least, mut most) = g.caps(k);
+            if gives {
+                // A muscle being drawn out holds more than one that stands ([`DRAWN`]).
+                let drawn = |push: f64| if push * turning.dot(along) < 0.0 { DRAWN } else { 1.0 };
+                (least, most) = (least * drawn(-1.0), most * drawn(1.0));
+            }
             if let Some([up, down, side]) = sole {
                 let (lo, hi) = if k == 0 { (-down, up) } else { (-side, side) };
                 least = least.max(lo);
@@ -217,23 +250,7 @@ impl Person {
             // A standing foot's pitch is the stance row's and its yaw the ground's: a twist spring there fights the
             // other foot's through the pelvis, and the preload walked the person 1.7 mm in 9 s on its friction.
             if standing && (k == 0 || (k == 2 && both)) {
-                // Slack: a token spring held at no force.
-                let slack = RowSet { axis: along, stiffness: f64::NAN, damping: 0.0, least: 0.0, most: 0.0 };
-                if self
-                    .set
-                    .get(i)
-                    .and_then(|r| r.get(k))
-                    .copied()
-                    .flatten()
-                    .is_none_or(|l| l.most != 0.0 || !l.stiffness.is_nan())
-                {
-                    let kind =
-                        ExternalKind::Compliant { stiffness: 1.0, damping: 0.0, position: 0.0, least: 0.0, most: 0.0 };
-                    world.set_external_row(row, kind);
-                    if let Some(slot) = self.set.get_mut(i).and_then(|r| r.get_mut(k)) {
-                        *slot = Some(slack);
-                    }
-                }
+                self.slacken(world, (i, k), (row, along));
                 continue;
             }
             let want = RowSet { axis: along, stiffness: g.stiffness, damping: g.damping, least, most };
@@ -265,6 +282,19 @@ impl Person {
 }
 
 impl Person {
+    /// Makes the drive row `row` (joint `i`'s `k`th) about `along` slack: a token spring held at no force.
+    fn slacken(&mut self, world: &mut World, (i, k): (usize, usize), (row, along): (ExternalRowId, DVec3)) {
+        let slack = RowSet { axis: along, stiffness: f64::NAN, damping: 0.0, least: 0.0, most: 0.0 };
+        let last = self.set.get(i).and_then(|r| r.get(k)).copied().flatten();
+        if last.is_none_or(|l| l.most != 0.0 || !l.stiffness.is_nan()) {
+            let kind = ExternalKind::Compliant { stiffness: 1.0, damping: 0.0, position: 0.0, least: 0.0, most: 0.0 };
+            world.set_external_row(row, kind);
+            if let Some(slot) = self.set.get_mut(i).and_then(|r| r.get_mut(k)) {
+                *slot = Some(slack);
+            }
+        }
+    }
+
     /// Sets foot `side`'s stance row to `torque` on its shank against the ground it stands on, making the row if the
     /// ground is new; slackens it if there is no torque or no ground. Whether the torque is carried.
     fn stance(&mut self, world: &mut World, side: usize, torque: Option<DVec3>) -> bool {

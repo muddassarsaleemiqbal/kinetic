@@ -30,7 +30,7 @@ const WET: f64 = 0.95;
 /// fast they go (tried, §962): stepping round on the spot, the foot they bear on has not the weight to stop the body over it.
 const BY_WADING: f64 = 0.35;
 const ROUNDED: f64 = 0.1;
-pub(super) const ROUND: MetersPerSecond = MetersPerSecond::new(0.5);
+const ROUND: MetersPerSecond = MetersPerSecond::new(0.5);
 /// The farthest a foot comes down from its place beside the other, m (searched, §582).
 const REACH: f64 = 0.211;
 /// The farthest ahead of the other foot, m (tried, `docs/decisions.md` §959): a longer step pushes the body off sideways as it
@@ -65,7 +65,7 @@ const APART: f64 = 0.1;
 
 /// How a turn in water goes ([`Person::wades_round`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) enum Round {
+enum Round {
     /// The feet first come side by side about this place: set off from feet wide apart or one behind the other, they fall.
     Squares(DVec3),
     /// Then the person wades round.
@@ -92,6 +92,9 @@ impl Left {
     }
 }
 
+/// How far off the way asked a crouched person faces before they come up to turn, rad: 20° (estimate, §1266).
+const CROUCHED: f64 = 0.35;
+
 impl Person {
     /// The posture that brings the person to stand with their ankles' middle at `place`, facing `heading` (both world),
     /// by standing steps over `ground`; a walk under way is stopped first. For a place within a step or two: farther off,
@@ -116,6 +119,14 @@ impl Person {
             && self.left(world, toward, Some(place)).nothing(self.enough(world, toward))
     }
 
+    /// Whether the person need not turn on the spot to face `toward`; crouched, need not come up for it.
+    pub(crate) fn faces(&self, world: &World, toward: DVec3) -> bool {
+        if self.crouched_by().value() > 0.0 {
+            return between(self.facing(), toward).abs() < CROUCHED;
+        }
+        self.left(world, toward, None).nothing(self.enough(world, toward))
+    }
+
     /// Whether the person is stepping on the spot.
     #[must_use]
     pub fn is_turning(&self) -> bool {
@@ -130,8 +141,23 @@ impl Person {
         if self.rose.is_some() { self.facing() } else { asked }
     }
 
+    /// How one asked to go toward `asked` at `speed` does it: the speed they walk at, and the way they face and the place they stand at
+    /// where they step on the spot. In water they may wade round ([`Self::wades_round`]).
+    pub(super) fn gets_round(
+        &self,
+        world: &World,
+        asked: DVec3,
+        speed: MetersPerSecond,
+    ) -> (MetersPerSecond, DVec3, Option<DVec3>) {
+        match self.wades_round(world, asked, speed) {
+            Some(Round::Wades) => (ROUND, asked, None),
+            Some(Round::Squares(place)) => (speed, self.facing(), Some(place)),
+            None => (speed, asked, None),
+        }
+    }
+
     /// How one who stands in water, asked to go nowhere (`speed`), gets round to `asked`; none for a turn made on the spot.
-    pub(super) fn wades_round(&self, world: &World, asked: DVec3, speed: MetersPerSecond) -> Option<Round> {
+    fn wades_round(&self, world: &World, asked: DVec3, speed: MetersPerSecond) -> Option<Round> {
         if speed.value() > 0.0 || self.gravity(world) >= WET * G {
             return None;
         }

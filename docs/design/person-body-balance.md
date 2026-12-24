@@ -169,6 +169,8 @@ p_step = ξ_end + b_walk(v_cmd, T_step) + offset_lateral(stance_side)
   $\mathbf{b}_{\text{walk}}$ is the periodic DCM offset for steady walking/running at $\mathbf{v}_{\text{cmd}}$:
   $\mathbf{b}_{\text{walk}} = -\mathbf{v}_{\text{cmd}} / \omega_0 \cdot (1 - e^{-\omega_0 T_{\text{step}}})^{-1}$
   (exact periodic LIPM gait solution!).
+  Running has a flight, which this has not: as built, each stance pushes at the centre of mass and the next foot comes
+  down half a stance ahead of it (`decisions.md` §1265).
 
 ### 2.2 Standing and walking on moving, accelerating and tilting platforms
 
@@ -257,6 +259,10 @@ Virtual Model Control (VMC)** (Pratt et al. 2001, *Int. J. Robotics Research* 20
    - **No micro-creep while standing still:** Static standing friction uses `kn-physics`'s true static friction
      projection (`decisions.md` #17), so a standing person on a $20^\circ$ concrete ramp stays planted to $< 1\text{ mm}$
      with zero jitter, and sleeps cleanly when idle on static ground!
+
+5. **Crouching and jumping (as built):** standing, the hips go down by up to 0.34 m and the trunk leans to keep the centre of
+   mass over the feet; walking, by up to 0.15 m (`decisions.md` §1266). A jump is a dip and a push of both legs at the
+   centre of mass, as hard as their joints carry: 16 cm at most (§1267).
 
 ### 2.4 Slopes, stairs, kerbs, mud and snow (`kn-terrain` seam)
 

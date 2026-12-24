@@ -29,6 +29,8 @@ const WADING: [f64; 2] = [0.8, 0.5];
 const SLOWEST_WADING: f64 = 0.15;
 /// Standard gravity, m/s².
 const G: f64 = 9.806_65;
+/// How long both feet are down in a crouched walk, s (tried, `docs/decisions.md` §1266).
+const CROUCHED: f64 = 0.05;
 
 /// A steady walk's step.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -68,6 +70,15 @@ impl Cadence {
             swing: Seconds::new(det::min(SWING_SHARE * time, LONGEST_SWING)),
             double: Seconds::new(time - det::min(SWING_SHARE * time, LONGEST_SWING)),
         }
+    }
+
+    /// This step taken crouched: the rear foot lifts [`CROUCHED`] after the other comes down, for the bent rear leg carries
+    /// nothing on, and the step is as much shorter; `share` of the way there from an upright walk's.
+    #[must_use]
+    pub fn crouched(self, share: f64) -> Self {
+        let double = self.double + Seconds::new(CROUCHED - self.double.value()) * share;
+        let time = self.swing + double;
+        Self { length: self.speed * time, time, double, ..self }
     }
 
     /// This step taken through water at `speed`: `share` of the way from land's step and swing times to wading's, its

@@ -310,6 +310,8 @@ physiology never rebuilds balance, crowds, `kn-physics`, `kn-terrain`, or `kn-ne
 6. **Bench 6 — Monster Stress & Crowd Preview (P1–P5):** Live selector across 100 site workers, swaying cranes, 1,000
    LOD2 + 10k LOD3 crowd, 50 cab operators, and Everything-at-Once at `1×–8×` with F3 budgets and 1-vs-10-thread hash.
 
+   (Benches 7, live machines, 8, tools in the hands, 9, slopes too steep to walk, and 10, running, jumping and crouching, are built beyond these six.)
+
 ### 8.3 Phased implementation plan (inside Phase 1i)
 
 | Step | Crates & scope | Exit criteria |

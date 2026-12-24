@@ -6,6 +6,7 @@
 //! - [`belt`]: the seat belt's two webbing rows on a seated occupant, one-sided and load-limited.
 //! - [`brace`]: leaning into a push the hands give, the boots' friction taking it.
 //! - [`climb`]: climbing a ladder, the reduced climber's holds as rows on its rungs, three points always holding.
+//! - [`crouch`]: crouching, the knees bent and the trunk ahead over the feet.
 //! - [`getup`]: getting up from lying face down onto hands and feet, through the drives alone (§4.4).
 //! - [`ground`]: the boot's sinkage in soft soil and snow, by `kn-terrain-soil`'s Bekker–Reece law.
 //! - [`hands`]: an arm reaching a grip by `kn-person-interact`'s reach, and a grasp holding the hand to a control
@@ -15,10 +16,12 @@
 //!   a standing ankle's balance torque passed from the shank to the ground.
 //! - [`land`]: landing a drop: crouched in the air, the knees giving under a set ground force, standing back up.
 //! - [`lean`]: leaning into a support that holds the body up, the ankles slack.
+//! - [`leap`]: jumping, from standing with both legs and from a run with one.
 //! - [`fall`]: falling braced and lying still, the fall machine fed from the bodies (§4.1, §4.2).
 //! - [`live`]: a hand on something live, drawn away from it or held shut by its current.
 //! - [`lunge`]: the body carried over one foot and up onto it: a high step's mount, the rise from the ground.
 //! - [`occupant`]: whoever sits in a cab, one block while the ride is calm and the whole body in a hard stop.
+//! - [`run`]: running, one foot at a time and none between.
 //! - [`seat`]: sitting down onto a seat, and sitting with relaxed legs, the trunk on the backrest.
 //! - `support`: the support under the feet as it moves, its velocity and its gated acceleration (§2.2).
 //! - [`statics`]: each joint's static torque against gravity and the feet's support, fed forward to the drives.
@@ -43,6 +46,7 @@ pub mod blow;
 mod brace;
 pub mod climb;
 pub mod column;
+pub mod crouch;
 mod drown;
 pub mod fall;
 pub mod getup;
@@ -52,6 +56,7 @@ pub mod haul;
 pub mod hold;
 pub mod land;
 pub mod lean;
+pub mod leap;
 mod leg;
 pub mod live;
 pub mod lod;
@@ -62,6 +67,7 @@ pub mod rail;
 pub mod reduced;
 pub mod rig;
 mod roll;
+pub mod run;
 pub mod scramble;
 pub mod seat;
 pub mod slide;

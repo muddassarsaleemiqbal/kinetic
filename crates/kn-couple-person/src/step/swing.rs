@@ -61,6 +61,8 @@ const SHORT: f64 = 0.10;
 /// How far short of it a step ahead lands, m: less, since the stance heel now lifts at the end of the ankle's range
 /// and the body rolls over the toes, carrying the capture point further than over a flat foot (estimate, §400).
 const SHORT_AHEAD: f64 = 0.055;
+/// How far out past it a step out of a landing lands across the heading, m: level with it, the body drifted on over the foot (tried, §1267).
+const BEYOND: f64 = 0.05;
 /// How long after touchdown the capture point is read for the landing, s: past the touchdown's collision (§361).
 const SETTLE: f64 = 0.05;
 /// How far the aim leans against the free foot's miss on the ground plane as it reaches and comes down, over the
@@ -152,7 +154,7 @@ impl Person {
             // never lifts while the body is carried up off the stance foot (§375).
             let risen = self.rise.is_none_or(|r| r.t >= RISE) && self.centre_of_mass(world).1.y.abs() < SETTLED_RISE;
             if (sw.t >= SHIFT_LEAST && along.abs() < SHIFTED && risen) || sw.t > LONGEST_SHIFT {
-                self.lift(world, sw.side, heading, Some((sw.aside, sw.sole)));
+                self.lift(world, sw.side, heading, Some((self.wide_to_crouch(sw.aside), sw.sole)));
             } else {
                 self.gait = Gait::Swinging(Swing { t: sw.t + dt, ..sw });
             }
@@ -237,14 +239,15 @@ impl Person {
             // Across the heading, the capture point too, but never nearer the stance foot than the feet stood.
             let width = sw.aside.length();
             let out = sw.aside.normalize_or(DVec3::ZERO);
-            let wide = det::clamp((end - base).dot(out), width, det::max(width, longest));
+            let beyond = if self.stumbles { BEYOND } else { 0.0 };
+            let wide = det::clamp((end - base).dot(out) + beyond, width, det::max(width, longest));
             // A step to the side goes where the body will be once the foot is down, the time it takes to come down
             // counted, and a foot already farther out comes down there and is not brought back in (§1221).
             let wide = if wide > width + SIDESTEP {
                 let left = if sw.phase == Phase::Lower { det::max(LOWERING - sw.lowering, 0.0) } else { LOWERING };
                 let time = Seconds::new(det::max(remaining.value(), left));
                 let end = capture_step(xi, toe + aside, w, time, DVec3::ZERO);
-                let there = det::clamp((end - base).dot(out), width, longest);
+                let there = det::clamp((end - base).dot(out) + beyond, width, longest);
                 let foot = self.ankle(world, Leg::of(sw.side).ankle).map_or(0.0, |a| (flat(a) - base).dot(out));
                 if sw.phase == Phase::Tuck { there } else { det::max(there, det::min(foot, longest)) }
             } else {

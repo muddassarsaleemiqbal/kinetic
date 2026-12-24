@@ -6,16 +6,20 @@ mod button;
 mod cab;
 mod carry;
 mod climb;
+mod crouch;
 mod crush;
 mod deck;
 mod fall;
 mod hands;
 mod jump;
 mod lean;
+mod leap;
 mod mantle;
 mod occupant;
 mod probe;
+
 mod push;
+mod run;
 mod stairs;
 mod stand;
 mod swim;
@@ -35,11 +39,16 @@ use crate::{Person, Posture};
 
 /// A floor of friction 0.7 against a boot (§2.4's dry concrete), its top through `point` with normal `normal`.
 pub(crate) fn floor(world: &mut World, point: DVec3, normal: DVec3) {
+    floor_across(world, (point, normal), 20.0);
+}
+
+/// [`floor`], `across` m each way.
+fn floor_across(world: &mut World, (point, normal): (DVec3, DVec3), across: f64) {
     let material = Material { friction: 0.7, ..Material::CONCRETE };
     let rotation = kn_math::DQuat::from_rotation_arc(DVec3::Y, normal);
     let centre = point - normal * 0.5;
     let ground =
-        BodyDesc::fixed(Shape::cuboid(DVec3::new(20.0, 1.0, 20.0)), material, Pose { position: centre, rotation });
+        BodyDesc::fixed(Shape::cuboid(DVec3::new(across, 1.0, across)), material, Pose { position: centre, rotation });
     world.add_body(&ground).expect("floor");
 }
 
@@ -49,15 +58,24 @@ pub(crate) fn standing_on(normal: DVec3) -> (World, Person) {
     standing_with(normal, Settings::default())
 }
 
+/// [`standing_on`] on ground wide enough to walk on for a while.
+pub(crate) fn standing_on_a_plain(normal: DVec3) -> (World, Person) {
+    standing_across(normal, Settings::default(), 60.0)
+}
+
 /// [`standing_on`] in a world of `settings`.
 pub(crate) fn standing_with(normal: DVec3, settings: Settings) -> (World, Person) {
+    standing_across(normal, settings, 20.0)
+}
+
+fn standing_across(normal: DVec3, settings: Settings, across: f64) -> (World, Person) {
     let mut world = World::new(settings);
     let layout = Layout::standing(Build::REFERENCE);
     let person =
         Person::spawn(&mut world, layout, Pose::at(DVec3::ZERO), normal, 1).unwrap_or_else(|e| panic!("spawn: {e:?}"));
     let ankles = person.ankles(&world).expect("ankles");
     let lift = layout_ankle(&person);
-    floor(&mut world, ankles - normal.normalize() * lift, normal.normalize());
+    floor_across(&mut world, (ankles - normal.normalize() * lift, normal.normalize()), across);
     (world, person)
 }
 

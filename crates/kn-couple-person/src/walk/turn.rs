@@ -15,7 +15,7 @@ use crate::rig::Person;
 use crate::step::{Gait, Phase, flat};
 
 /// Under this a heading counts as faced, rad: rounding, not a turn.
-pub(super) const FACED: f64 = 1e-6;
+pub(crate) const FACED: f64 = 1e-6;
 /// The most a step's heading turns when its foot swings on the inside of the turn, rad: 20° (estimate,
 /// `docs/decisions.md` §582).
 const OPEN_STEP: f64 = 0.35;
@@ -24,6 +24,8 @@ const CROSS_STEP: f64 = 0.15;
 /// The speed over which a step turns less, in proportion, m/s (estimate, §582): the push across the heading a turn
 /// takes grows with the speed.
 const FULL_TURN_SPEED: f64 = 0.55;
+/// The share of it a step turns bent, and for some steps after ([`Person::lately_bent`]; tried, §1266).
+const BENT: f64 = 0.7;
 /// How fast the pelvis turns to its step's heading, rad/s (estimate, §582).
 const PELVIS_RATE: f64 = 0.7;
 /// How fast a foot in the air turns, rad/s (estimate, §582).
@@ -93,6 +95,14 @@ impl Person {
                 let most = if (side == 0) == (left > 0.0) { OPEN_STEP } else { CROSS_STEP };
                 let speed = self.walk.map_or(0.0, |w| w.cadence.speed.value());
                 let most = most * det::min(1.0, FULL_TURN_SPEED / det::max(speed, FULL_TURN_SPEED));
+                // Bent they turn less at a step, and for some steps after, and not before they are as low, or as tall, as they are to be (§1266).
+                let bent = match self.crouched_by().value() > 0.0 {
+                    true if self.crouched_to_walk() => BENT,
+                    true => 0.0,
+                    false if self.lately_bent() => BENT,
+                    false => 1.0,
+                };
+                let most = most * bent;
                 if left.abs() <= most { asked } else { DQuat::from_rotation_y(det::clamp(left, -most, most)) * last }
             }
             None => last,

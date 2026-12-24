@@ -9,7 +9,7 @@ use super::{Party, Site};
 use crate::person::live::{Live, Saved};
 use crate::person::slopes::Sloper;
 use crate::person::tools::Tools;
-use crate::person::{Gale, PersonKind};
+use crate::person::{Athletes, Gale, PersonKind};
 use crate::save::part::{read, write};
 use crate::save::{RoundTrip, Whole, go_on};
 
@@ -41,7 +41,8 @@ impl Party {
             self.changed,
             self.steps,
         );
-        write(&(&self.people, tasks, kept, heated, live, (self.gale, self.storm, tools, &self.slopers)), "the people")
+        let rest = (self.gale, self.storm, tools, &self.slopers, &self.athletes);
+        write(&(&self.people, tasks, kept, heated, live, rest), "the people")
     }
 
     /// Reads [`Party::save`]'s bytes back, over any party: nothing of this one is left.
@@ -50,10 +51,11 @@ impl Party {
     ///
     /// Bytes that are not a party's save.
     pub fn load(&mut self, bytes: &[u8]) -> Result<(), String> {
-        type Parts = (Option<Vec<u8>>, Option<Saved>, (Gale, bool, Option<Vec<u8>>, Vec<(Sloper, PersonId)>));
+        type Parts =
+            (Option<Vec<u8>>, Option<Saved>, (Gale, bool, Option<Vec<u8>>, Vec<(Sloper, PersonId)>, Option<Athletes>));
         let (people, tasks, kept, heated, (live, doorman, shafts), rest) = read(bytes, "the people")?;
-        let (heated, live, (gale, storm, tools, slopers)): Parts = (heated, live, rest);
-        (self.gale, self.storm, self.slopers) = (gale, storm, slopers);
+        let (heated, live, (gale, storm, tools, slopers, athletes)): Parts = (heated, live, rest);
+        (self.gale, self.storm, self.slopers, self.athletes) = (gale, storm, slopers, athletes);
         self.tools = tools.as_deref().map(Tools::load).transpose()?;
         self.shafts = shafts;
         self.live = live.as_ref().map(Live::load).transpose()?;
@@ -174,6 +176,15 @@ mod tests {
         let doorman = Doorman::new(site.world_mut(), DVec3::new(2.0, 0.0, 120.0), [20, 21]).unwrap();
         site.add_doorman(doorman);
         site
+    }
+
+    /// Those who run, jump and crouch too, saved as the runner is in the middle of a stride.
+    #[test]
+    fn a_runner_goes_on_from_a_save() {
+        let r = crate::person::PersonBench::Athletes;
+        let r = go_on(r.build(false).unwrap(), r.build(false).unwrap(), 200, 60).unwrap();
+        assert_eq!(r.after[0], r.after[1], "{r:?}");
+        assert_ne!(r.saved, r.after[0]);
     }
 
     /// Saved 80 frames in, the workers a third of a second into their walk, the climber on the ladder and the driver

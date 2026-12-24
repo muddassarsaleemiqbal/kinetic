@@ -15,7 +15,7 @@ use kn_physics::World;
 
 use super::down::Way;
 use super::lift::Next;
-use super::{DOUBLE, LEAST_LEFT, goal, pitch};
+use super::{LEAST_LEFT, goal, pitch};
 use crate::hold::Posture;
 use crate::leg::Leg;
 use crate::rig::Person;
@@ -34,12 +34,12 @@ impl Person {
         let fi = 1 - sw.side;
         let st = self.ankle(world, front.ankle)?;
         let ra = self.ankle(world, rear.ankle)?;
-        let left = det::max(walk.cadence.double.value(), DOUBLE) - sw.t + next.time(walk.cadence.swing.value());
+        let left = self.double(&walk) - sw.t + next.time(walk.cadence.swing.value());
         let (xi, w) = self.whole_capture(world, sw.ground);
         let base = flat(st);
         let way = Way::of(&next);
         let high = super::high_step(&next).map(|_| Self::held_over(base, flat(next.to), heading, stance.lead.value()));
-        let goal = goal(base, flat(next.to), heading, w, &walk.cadence, (high, way.climbs.inside));
+        let goal = goal(base, flat(next.to), heading, w, (&walk.cadence, self.collision()), (high, way.climbs.inside));
         let e = det::exp(w * det::max(left, LEAST_LEFT));
         let falls = pitch::Falls { omega: w, gravity: self.gravity(world), speed: walk.cadence.speed.value() };
         let p = (goal - xi * e) / (1.0 - e) - heading * pitch::pull((st, next.to), heading, &falls, &way);
