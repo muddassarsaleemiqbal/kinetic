@@ -97,8 +97,12 @@ pub(crate) fn terms(carcass: Carcass, at: At, h: f64, v: f64, relaxing: bool) ->
         return Terms { r: true_rate + b, lo: -most, hi: most, soft };
     }
     // Biased: half the substep's impulse of the end force `F₁`, with the end rate `u₁ = 2 u − u₀`, `u` the true (mean)
-    // rate and `u₀` the rate at the substep's start: `(2 u − u₀) + 2 γ λ_b + b = 0`, halved.
-    Terms { r: true_rate + 0.5 * (b - at.was), lo: -0.5 * most, hi: 0.5 * most, soft }
+    // rate and `u₀` the rate at the substep's start: `(2 u − u₀) + γ h F₁ + b = 0`, halved. What the free motion held,
+    // `h F_h`, moved the positions as a steady force already, so half of what is new comes on top of it: `λ_b = h (F₁ +
+    // F_h) / 2`, whose ellipse stands about `h F_h / 2`.
+    let held = h * at.held;
+    let r = true_rate + 0.5 * (b - at.was - soft * held);
+    Terms { r, lo: 0.5 * (held - most), hi: 0.5 * (held + most), soft }
 }
 
 /// What a series row's carcass is carried on by, read as the positions are about to move (`Scene::move_externals`).
@@ -106,8 +110,8 @@ pub(crate) fn terms(carcass: Carcass, at: At, h: f64, v: f64, relaxing: bool) ->
 pub(crate) struct Carried {
     /// The row, by its index among the externals.
     pub(crate) row: usize,
-    /// The impulse of the end force the positions move under: twice the biased pass's, or that whole on sides that
-    /// move by their end rates.
+    /// The impulse of the end force the positions move under: twice the biased pass's less what the free motion held,
+    /// or that whole on sides that move by their end rates.
     pub(crate) end: f64,
     /// The free motion's curvature along the row (`At::curve`).
     pub(crate) curve: f64,
@@ -196,6 +200,44 @@ pub(crate) fn pairs(rows: &[Row], block_rows: &[usize]) -> Vec<(usize, usize)> {
 /// **Where turning them does not settle** in [`TURNS`] passes the block's rows and pairs are taken together by `whole` (`block/slides.rs`), given the pairs with
 /// their ellipses and the impulses so far. Where that is not to be had they are turned on, and then taken on by [`stepped`].
 pub(crate) fn within_ellipses(
+    terms: &[Terms],
+    pairs: &[(usize, usize)],
+    mut solve: impl FnMut(&[Terms]) -> Vec<f64>,
+    (residual, diag): (impl Fn(&[f64]) -> Vec<f64>, &[f64]),
+    whole: impl Fn(&[Pair], &[f64]) -> Option<Vec<f64>>,
+) -> Vec<f64> {
+    // Where each pair's ellipse stands, half of what its rows held through the free motion (`terms`): solved about there.
+    let mut about = vec![0.0; terms.len()];
+    for k in pairs.iter().flat_map(|&(i, j)| [i, j]) {
+        if let (Some(c), Some(t)) = (about.get_mut(k), terms.get(k)) {
+            *c = middle(t);
+        }
+    }
+    if about.iter().all(|&c| c == 0.0) {
+        return returned(terms, pairs, solve, (residual, diag), whole);
+    }
+    let on = |x: &[f64], sign: f64| -> Vec<f64> { x.iter().zip(&about).map(|(x, c)| x + sign * c).collect() };
+    let by = |terms: &[Terms], sign: f64| -> Vec<Terms> {
+        terms.iter().zip(&about).map(|(t, c)| Terms { lo: t.lo + sign * c, hi: t.hi + sign * c, ..*t }).collect()
+    };
+    let x = returned(
+        &by(terms, -1.0),
+        pairs,
+        |t| on(&solve(&by(t, 1.0)), -1.0),
+        (|x: &[f64]| residual(&on(x, 1.0)), diag),
+        |round, x| whole(round, &on(x, 1.0)).map(|x| on(&x, -1.0)),
+    );
+    on(&x, 1.0)
+}
+
+/// The middle of a row's bounds, where they are finite.
+pub(crate) fn middle(t: &Terms) -> f64 {
+    let c = 0.5 * (t.lo + t.hi);
+    if c.is_finite() { c } else { 0.0 }
+}
+
+/// [`within_ellipses`] with every ellipse about nothing.
+fn returned(
     terms: &[Terms],
     pairs: &[(usize, usize)],
     mut solve: impl FnMut(&[Terms]) -> Vec<f64>,

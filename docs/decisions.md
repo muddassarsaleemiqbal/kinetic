@@ -32030,3 +32030,25 @@ The load itself is read each step from the hardest push any one thing lays on th
 **Rejected.** Widening the framing rule itself so it takes in whatever a rope reaches: a rope on a crane runs to its load, and following it would pull every crane bench's camera out until the crane was a speck.
 
 **Left.** The drums are small at this distance: a turn sinking by 65 mm is seen in the load's drop rather than on the drum itself. A camera that follows the drum is for Phase 2's cutaways.
+## 1177. A tyre's push is held with the loops that carry it, and a car in a bend turns as its tyres have it (`kn-constraint` `held/shoves.rs`)
+
+**Found.** A car reduced to slides (§1178) turned 6 % less than the whole one on the same rack. Its tyres' moments at the hub added up; the whole car's were 36 N·m short on every wheel. The whole car was wrong, by the
+step: with 1, 2, 4 and 8 substeps at 240 Hz it turned at 0.482, 0.470, 0.461 and 0.457 rad/s, and the reduced one at 0.454 to 0.456.
+
+**Why.** A loop joint's last force is held through the free motion (`held.rs`), so a car's tie rods and upper arms pushed on their carriers through it. The tyres' push they answer came in after it, as rows. For one
+free motion each carrier was turned by its rods against nothing, one or two milliradians, and the rows, solved there, held a spinning wheel's axle at that angle. The wheel's 70 N·m·s went with it: 0.15 N·m·s
+a step, a steady 36 N·m that no road gave, which the rack bore. A rack on a spring gave way to it, and the car turned in.
+
+**Decided.** A row on bodies alone holds its last force through the free motion too, as far as the substep before carried it, where its trees have a loop and nothing else outside bears on them. Its row
+then solves the change, as a loop's does.
+
+**A tyre's own row knew nothing of it.** A row on a carcass and a tread moves the positions with half its impulse and gives the other half after (`series.rs`), and a held force has moved them already: half of the change is what is
+left, `λ = h (F₁ + F_h) / 2`. Without that, each wheel was put back 0.16 mm a step by half its own push, its tread's slip was read off by that, and a car pulling 3 kN wore its tyres 7 % too little, a different share at each
+number of substeps. The pair's friction ellipse then stands about half the held force, in the return onto it and in the whole solve of a block's slides alike.
+
+**Held to.** `lod_02_a_reduced_car_steers_as_the_whole_one`: both turn within 2 %, 0.455 rad/s at one substep now, which eight substeps gave before.
+
+**Rejected.** Taking the wheel's momentum term out of the projection (`kn-articulation` `momentum.rs`): it is right for a rod between balls (#43), and here it only gives back what the tilted rows took. Two or more substeps
+for every car: it halves the fault for twice the work. Holding the rows of bodies that contacts or ropes bear on too: a muscle's held alone drove a foot into the floor (§865).
+
+**Left.** A car whose body also rests on something, or that a rope tows, has the old error while it does.

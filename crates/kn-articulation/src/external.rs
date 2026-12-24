@@ -172,8 +172,9 @@ pub struct ExternalEntry {
     /// in place of the one at its end, which damps it (`kn-constraint`, `external.rs`).
     #[serde(default)]
     pub mean: bool,
-    /// Whether, a compliant row on joints' coordinates, its force is held through this substep's free motion: where
-    /// nothing bears on its trees from outside that is not (`kn-constraint`, `Scene::carry_externals`).
+    /// Whether its force is held through this substep's free motion, where nothing bears on its trees from outside that
+    /// is not: a compliant row on joints' coordinates (`kn-constraint`, `Scene::carry_externals`), or a row on bodies
+    /// whose tree a loop closes (`held/shoves.rs`).
     #[serde(default)]
     pub carried: bool,
     /// The share of its last impulse that the next free motion does not hold: solved with a loop joint's rows, what it

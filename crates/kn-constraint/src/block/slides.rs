@@ -69,6 +69,7 @@ fn within([p, q]: [f64; 2]) -> [f64; 2] {
 }
 
 /// The block's impulses, each pair of `pairs` within its ellipse and every other row within its bounds in `terms`, from `start`.
+/// An ellipse stands about the middle of its rows' bounds, so a pair's impulses are solved for from there.
 pub(super) fn settle(
     (m, base): (&[f64], &[f64]),
     (terms, alone): (&[Terms], &[f64]),
@@ -83,7 +84,21 @@ pub(super) fn settle(
             }
         }
     }
-    Problem { m, base, terms, alone, roles }.solve(start)
+    let mut about = vec![0.0; base.len()];
+    for k in pairs.iter().flat_map(|&(i, j, ..)| [i, j]) {
+        set(&mut about, k, terms.get(k).map_or(0.0, crate::series::middle));
+    }
+    if about.iter().all(|&c| c == 0.0) {
+        return Problem { m, base, terms, alone, roles }.solve(start);
+    }
+    let base: Vec<f64> = base
+        .iter()
+        .zip(m.chunks_exact(base.len().max(1)))
+        .map(|(b, row)| b + row.iter().zip(&about).map(|(m, c)| m * c).sum::<f64>())
+        .collect();
+    let start: Vec<f64> = start.iter().zip(&about).map(|(x, c)| x - c).collect();
+    let x = Problem { m, base: &base, terms, alone, roles }.solve(&start);
+    x.iter().zip(&about).map(|(x, c)| x + c).collect()
 }
 
 impl Problem<'_> {
