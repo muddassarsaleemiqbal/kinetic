@@ -96,6 +96,9 @@ pub struct HullBody {
     sideways: [Memory; 3],
     /// How much it planed at the last step, and on how long a bottom.
     planed: (f64, f64),
+    /// Its shell where the last step's water was read on it.
+    #[serde(skip)]
+    placed: Placed,
 }
 
 impl HullBody {
@@ -122,6 +125,7 @@ impl HullBody {
             pitch: Memory::default(),
             sideways: [Memory::default(); 3],
             planed: (0.0, 0.0),
+            placed: Placed::default(),
         }
     }
 
@@ -167,6 +171,13 @@ impl HullBody {
     #[must_use]
     pub fn last(&self) -> Wetted {
         self.last
+    }
+
+    /// Its shell as the last step's water was read on it, the step's middle: what else asks for the sea at the same corners
+    /// (the slamming) need not read it again.
+    #[must_use]
+    pub const fn placed(&self) -> &Placed {
+        &self.placed
     }
 
     /// How much of its lift was a planing bottom's at the last step, none to one, and that bottom's mean wetted length over
@@ -229,7 +240,8 @@ impl HullBody {
         let half = 0.5 * world.settings().step.value();
         let (position, rotation) = (pose.position + v * half, DQuat::from_scaled_axis(w * half) * pose.rotation);
         let gravity = MetersPerSecondSquared::new(world.settings().gravity.length());
-        let shell = Placed::new(&self.shell, (position, rotation), surface);
+        let mut shell = core::mem::take(&mut self.placed);
+        shell.place(&self.shell, (position, rotation), surface);
         let mut wetted = wet_at(&shell, &self.shell, position, (density, gravity), surface, position);
         let (push, couple) = swell.push(&wetted, (position, self.spread), density, surface);
         wetted.force += push;
@@ -306,7 +318,7 @@ impl HullBody {
             wetted.moment += pose.rotation * twist;
         }
         apply(world, self.body, pose.position, wetted.force, wetted.moment);
-        self.last = wetted;
+        (self.last, self.placed) = (wetted, shell);
         true
     }
 

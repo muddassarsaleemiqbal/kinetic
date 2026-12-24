@@ -349,9 +349,8 @@ impl Boat {
             let off = det::atan2(det::sin(course - self.heading), det::cos(course - self.heading));
             self.rudders.steer(world, (off, w.y), surface, (swell.orbit + swell.current, &wash), dt.value());
         }
-        let placed = (pose.position, pose.rotation);
         let least = MetersPerSecond::new(SLAM.0);
-        let hits = self.slamming.step(&self.hull.shell, placed, (past, w), (density, surface), least);
+        let hits = self.slamming.step_at(&self.hull.shell, self.hull.placed(), (past, w), density, least);
         let hardest = hits.iter().map(|h| h.pressure.value()).fold(0.0, det::max);
         self.slam = det::max(self.slam * det::exp(-SLAM.1 * dt.value()), hardest);
         if let Some(hold) = &mut self.hold {

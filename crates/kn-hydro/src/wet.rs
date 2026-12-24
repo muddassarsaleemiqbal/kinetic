@@ -42,15 +42,31 @@ pub struct Placed {
     pub points: Vec<DVec3>,
     /// How far the surface is above each, m.
     pub depths: Vec<f64>,
+    /// Where the shell's origin is.
+    pub origin: DVec3,
 }
 
 impl Placed {
     /// `shell` at `position` turned by `rotation`, under a surface whose height at a point's `(x, z)` is `surface`.
     #[must_use]
-    pub fn new(shell: &HydroMesh, (position, rotation): (DVec3, DQuat), surface: &impl Fn(DVec3) -> Meters) -> Self {
-        let points: Vec<DVec3> = shell.vertices().iter().map(|&v| position + rotation * v).collect();
-        let depths = points.iter().map(|&v| surface(v).value() - v.y).collect();
-        Self { points, depths }
+    pub fn new(shell: &HydroMesh, pose: (DVec3, DQuat), surface: &impl Fn(DVec3) -> Meters) -> Self {
+        let mut placed = Self::default();
+        placed.place(shell, pose, surface);
+        placed
+    }
+
+    /// Places `shell` anew, as [`Placed::new`] does.
+    pub fn place(
+        &mut self,
+        shell: &HydroMesh,
+        (position, rotation): (DVec3, DQuat),
+        surface: &impl Fn(DVec3) -> Meters,
+    ) {
+        self.origin = position;
+        self.points.clear();
+        self.points.extend(shell.vertices().iter().map(|&v| position + rotation * v));
+        self.depths.clear();
+        self.depths.extend(self.points.iter().map(|&v| surface(v).value() - v.y));
     }
 
     /// Each triangle of `shell`, its corners in the world and how deep each lies.

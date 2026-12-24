@@ -87,22 +87,36 @@ impl Slamming {
     pub fn step(
         &mut self,
         shell: &HydroMesh,
-        (position, rotation): (DVec3, DQuat),
-        (velocity, spin): (DVec3, DVec3),
+        pose: (DVec3, DQuat),
+        motion: (DVec3, DVec3),
         (density, surface): (KilogramsPerCubicMeter, &impl Fn(DVec3) -> Meters),
+        least: MetersPerSecond,
+    ) -> Vec<Impact> {
+        self.step_at(shell, &Placed::new(shell, pose, surface), motion, density, least)
+    }
+
+    /// [`Slamming::step`] where the shell is `placed` already, by the hull whose pressure and drag were read there.
+    pub fn step_at(
+        &mut self,
+        shell: &HydroMesh,
+        placed: &Placed,
+        (velocity, spin): (DVec3, DVec3),
+        density: KilogramsPerCubicMeter,
         least: MetersPerSecond,
     ) -> Vec<Impact> {
         let mut impacts = Vec::new();
         let mut wet = Vec::with_capacity(self.wet.len());
-        let placed = Placed::new(shell, (position, rotation), surface);
         for (index, ([a, b, c], depths)) in placed.triangles(shell).enumerate() {
             let now = depths.iter().any(|&d| d > 0.0);
             let before = self.wet.get(index).copied().unwrap_or(now);
             wet.push(now);
+            if before || !now {
+                continue;
+            }
             let area_normal = (b - a).cross(c - a) * 0.5;
-            let (Some(normal), true, false) = (area_normal.try_normalize(), now, before) else { continue };
+            let Some(normal) = area_normal.try_normalize() else { continue };
             let centre = (a + b + c) / 3.0;
-            let speed = (velocity + spin.cross(centre - position)).dot(normal) / det::max(-normal.y, LEAST_FALL);
+            let speed = (velocity + spin.cross(centre - placed.origin)).dot(normal) / det::max(-normal.y, LEAST_FALL);
             if normal.y >= 0.0 || speed <= least.value() {
                 continue;
             }

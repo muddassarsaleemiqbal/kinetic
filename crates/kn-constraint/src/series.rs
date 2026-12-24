@@ -126,7 +126,10 @@ pub(crate) struct Carried {
 /// treads held.
 pub(crate) fn carry(externals: &mut [kn_articulation::ExternalEntry], carried: &[Carried], h: f64) -> Vec<usize> {
     let mut stuck = Vec::new();
-    let entry = |row: usize| carried.iter().find(|c| c.row == row);
+    // The first carried of each row.
+    let mut places: Vec<(usize, usize)> = carried.iter().enumerate().map(|(i, c)| (c.row, i)).collect();
+    places.sort_unstable();
+    let entry = |row: usize| first(&places, row).and_then(|i| carried.get(i));
     let cap = |externals: &[kn_articulation::ExternalEntry], row: usize| match externals.get(row).map(|e| e.kind) {
         Some(kn_articulation::ExternalKind::Series { cap, .. }) => h * kn_math::det::max(cap, 0.0),
         _ => 0.0,
@@ -160,19 +163,38 @@ pub(crate) fn deflected(stiffness: f64, damping: f64, deflection: f64, lambda: f
     if s > 0.0 { (damping * deflection - lambda) / s } else { 0.0 }
 }
 
+/// The least place that goes with `key` among `places`, sorted by both.
+fn first(places: &[(usize, usize)], key: usize) -> Option<usize> {
+    let &(found, place) = places.get(places.partition_point(|&(k, _)| k < key))?;
+    (found == key).then_some(place)
+}
+
 /// A block's paired series rows, by their places in it, each pair once.
 pub(crate) fn pairs(rows: &[Row], block_rows: &[usize]) -> Vec<(usize, usize)> {
     let series = |r: &Row| matches!(r.kind, Kind::External { kind: kn_articulation::ExternalKind::Series { .. }, .. });
+    // The first place of each external one.
+    let mut places: Vec<(usize, usize)> = block_rows
+        .iter()
+        .enumerate()
+        .filter_map(|(l, &r)| match rows.get(r) {
+            Some(o) if series(o) => {
+                if let Owner::External(e) = o.owner {
+                    Some((e, l))
+                } else {
+                    None
+                }
+            }
+            _ => None,
+        })
+        .collect();
+    places.sort_unstable();
     let mut out = Vec::new();
     for (k, row) in block_rows.iter().enumerate().filter_map(|(k, &r)| rows.get(r).map(|row| (k, row))) {
         let (Kind::External { partner: Some(p), .. }, Owner::External(me)) = (row.kind, row.owner) else { continue };
         if p <= me || !series(row) {
             continue;
         }
-        let other = block_rows
-            .iter()
-            .position(|&r| rows.get(r).is_some_and(|o| series(o) && matches!(o.owner, Owner::External(e) if e == p)));
-        if let Some(l) = other {
+        if let Some(l) = first(&places, p) {
             out.push((k, l));
         }
     }

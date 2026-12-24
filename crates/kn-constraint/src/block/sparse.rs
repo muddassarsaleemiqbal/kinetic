@@ -9,6 +9,8 @@
 
 use std::borrow::Cow;
 use std::cell::{OnceCell, RefCell};
+use std::cmp::Reverse;
+use std::collections::BinaryHeap;
 
 use crate::dense::{DEPENDENT, SOFT_ROUNDING, solve_symmetric};
 
@@ -202,51 +204,98 @@ fn entry(row: &[(usize, f64)], k: usize) -> f64 {
     row.iter().find(|(c, _)| *c == k).map_or(0.0, |(_, v)| *v)
 }
 
-/// The next row to eliminate of those `left`: the rigid row whose pivot is the largest share of its `reference` as
-/// long as it is not dependent, then the soft row that meets the fewest others. `None` where one is dependent on
-/// those before it, or lost in rounding.
+/// The order the rows are eliminated in: the rigid row whose pivot is the largest share of its `reference` as long as it is
+/// not dependent, then the soft row that meets the fewest others.
 ///
 /// A soft row needs no order for its accuracy: what stands on its diagonal makes what is left definite, and a definite
 /// matrix is factorised as well in any (Higham, *Accuracy and Stability of Numerical Algorithms*, 2nd ed., section
 /// 10.1). Their order is what the work hangs on: a pump's row taken first joins every group on its shaft to every other.
-///
-/// `least` is what the last soft row met: a row that meets fewer is taken as soon as it is found, once no rigid row is left.
-fn next(
-    (left, rows): (&[usize], &[Entries]),
-    (rigid_left, least): (bool, usize),
-    (pivots, own): (&[f64], &[f64]),
-    reference: &[f64],
+struct Order<'a> {
+    /// The rigid rows left by the share they had each time it changed, the largest first and the first row of two alike. Only
+    /// the last share of a row counts: the others are passed over.
+    rigid: BinaryHeap<(Share, Reverse<usize>)>,
+    /// Each rigid row's share now; none for one that is done.
+    shares: Vec<Option<Share>>,
+    /// The soft rows left, in their order.
+    soft: Vec<usize>,
+    /// What the last soft row met: a row that meets fewer is taken as soon as it is found.
+    least: usize,
+    reference: &'a [f64],
     tiny: f64,
-) -> Option<usize> {
-    let of = |v: &[f64], i: usize| v.get(i).copied().unwrap_or(0.0);
-    let mut rigid: Option<(usize, f64)> = None;
-    let mut soft: Option<(usize, usize)> = None;
-    for (at, &i) in left.iter().enumerate() {
-        let (r, p) = (of(reference, i), of(pivots, i));
-        if r < 0.0 {
+}
+
+/// A pivot as a share of its reference, ordered as its bits: every one is finite and none is less than nothing.
+#[derive(Clone, Copy, PartialEq)]
+struct Share(f64);
+
+impl Eq for Share {}
+
+impl PartialOrd for Share {
+    fn partial_cmp(&self, other: &Self) -> Option<core::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for Share {
+    fn cmp(&self, other: &Self) -> core::cmp::Ordering {
+        self.0.total_cmp(&other.0)
+    }
+}
+
+impl<'a> Order<'a> {
+    fn new(pivots: &[f64], reference: &'a [f64], tiny: f64) -> Self {
+        let soft = (0..pivots.len()).filter(|&i| reference.get(i).is_some_and(|r| *r < 0.0)).collect();
+        let (rigid, shares) = (BinaryHeap::with_capacity(pivots.len()), vec![None; pivots.len()]);
+        let mut order = Self { rigid, shares, soft, least: 0, reference, tiny };
+        for (i, &p) in pivots.iter().enumerate() {
+            if !reference.get(i).is_some_and(|r| *r < 0.0) {
+                order.stands(i, p);
+            }
+        }
+        order
+    }
+
+    /// Row `i`'s pivot is `p` now.
+    fn changed(&mut self, i: usize, p: f64) {
+        if self.shares.get(i).is_some_and(Option::is_some) {
+            self.stands(i, p);
+        }
+    }
+
+    fn stands(&mut self, i: usize, p: f64) {
+        let r = self.reference.get(i).copied().unwrap_or(0.0);
+        let share = Share(if p < self.tiny { 0.0 } else { p / kn_math::det::max(r, p) });
+        if let Some(slot) = self.shares.get_mut(i).filter(|slot| **slot != Some(share)) {
+            *slot = Some(share);
+            self.rigid.push((share, Reverse(i)));
+        }
+    }
+
+    /// The next row. `None` where one is dependent on those before it, or lost in rounding.
+    fn next(&mut self, rows: &[Entries], (pivots, own): (&[f64], &[f64])) -> Option<usize> {
+        let of = |v: &[f64], i: usize| v.get(i).copied().unwrap_or(0.0);
+        while let Some((share, Reverse(i))) = self.rigid.pop() {
+            let Some(slot) = self.shares.get_mut(i).filter(|slot| **slot == Some(share)) else { continue };
+            *slot = None;
+            let p = of(pivots, i);
+            return (p >= self.tiny && p >= DEPENDENT * of(self.reference, i)).then_some(i);
+        }
+        let mut fewest: Option<(usize, usize)> = None;
+        for (at, &i) in self.soft.iter().enumerate() {
             let meets = rows.get(i).map_or(0, Vec::len);
-            if soft.is_none_or(|(_, fewest)| meets < fewest) {
-                soft = Some((at, meets));
-                if !rigid_left && meets < least {
+            if fewest.is_none_or(|(_, least)| meets < least) {
+                fewest = Some((at, meets));
+                if meets < self.least {
                     break;
                 }
             }
-        } else {
-            let share = if p < tiny { 0.0 } else { p / kn_math::det::max(r, p) };
-            if rigid.is_none_or(|(_, most)| share > most) {
-                rigid = Some((at, share));
-            }
         }
-    }
-    if let Some((at, _)) = rigid {
-        let i = left.get(at).copied()?;
+        let (at, meets) = fewest?;
+        let i = self.soft.remove(at);
+        self.least = meets;
         let p = of(pivots, i);
-        return (p >= tiny && p >= DEPENDENT * of(reference, i)).then_some(at);
+        (p > f64::MIN_POSITIVE * 1e10 && p >= SOFT_ROUNDING * of(own, i)).then_some(i)
     }
-    let (at, _) = soft?;
-    let i = left.get(at).copied()?;
-    let p = of(pivots, i);
-    (p > f64::MIN_POSITIVE * 1e10 && p >= SOFT_ROUNDING * of(own, i)).then_some(at)
 }
 
 /// An eliminated row: its place, its pivot and its column of `L`.
@@ -274,19 +323,12 @@ impl Factors {
             .map(|(d, &r)| if r > 0.0 { kn_math::det::min(d.abs(), r) } else { d.abs() })
             .fold(0.0, kn_math::det::max);
         let tiny = kn_math::det::max(scale * 1e-12, f64::MIN_POSITIVE * 1e10);
-        let mut left: Vec<usize> = (0..n).collect();
+        let mut order = Order::new(&pivots, reference, tiny);
         let mut done: Vec<Eliminated> = Vec::with_capacity(n);
         // The row being changed, its entries by column, and which columns it has.
         let (mut full, mut has) = (vec![0.0; n], vec![false; n]);
-        let mut rigid_left = reference.iter().filter(|r| **r >= 0.0 || r.is_nan()).count();
-        let mut least = 0;
-        while !left.is_empty() {
-            let p = left.remove(next((&left, &rows), (rigid_left > 0, least), (&pivots, &own), reference, tiny)?);
-            if reference.get(p).is_some_and(|r| *r < 0.0) {
-                least = rows.get(p).map_or(0, Vec::len);
-            } else {
-                rigid_left = rigid_left.saturating_sub(1);
-            }
+        while done.len() < n {
+            let p = order.next(&rows, (&pivots, &own))?;
             let d = pivots.get(p).copied().unwrap_or(0.0);
             let column: Vec<(usize, f64)> =
                 core::mem::take(rows.get_mut(p)?).into_iter().filter(|(k, _)| *k != p).collect();
@@ -294,6 +336,7 @@ impl Factors {
                 subtract(rows.get_mut(i)?, (p, v / d, &column), (&mut full, &mut has));
                 if let (Some(slot), Some(row)) = (pivots.get_mut(i), rows.get(i)) {
                     *slot = entry(row, i);
+                    order.changed(i, *slot);
                 }
             }
             done.push((p, d, column.into_iter().map(|(k, v)| (k, v / d)).collect()));

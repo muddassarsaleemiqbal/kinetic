@@ -33645,6 +33645,7 @@ All but the drag's sums and the rooms' levels give the same bits as before.
 
 **Not taken.** One sea lookup for a whole hull, or a sea sampled on a patch round each boat: the chop's cells are half a metre wide, as small as a hull's faces.
 
+
 ## 1371. A joint's products leave their noughts out (`kn-articulation` `dynamics/columns.rs`, `dynamics.rs`, `omega.rs`; `Si::shift`) (2026-12-24)
 
 **Context.** The articulated-body pass runs at every link of every tree some six to twelve times a substep of the articulated
@@ -33699,6 +33700,7 @@ for this change:
 The answers do not move: the new test `hertz::tests::a_shape_loaded_afterwards_is_the_patch_the_one_shot_call_gives`
 compares 320 patches, eight curvatures across against eight along at five loads each, and every one is bit for bit
 what the one-shot call gave, and it checks `difference_of` against `difference` at each shape's eccentricity.
+
 ## 1314. The machine solver's dry friction never holds past its breakaway, and a round pad stands on its whole rim (`kn-implicit` `step/check.rs`, `rows/contact.rs`; found on scene L3's parked cranes) (2026-12-24)
 
 **The gap.** A crane parked on its jacks, its valves shut, never stood still on the machine solver: its outriggers' slides jerked at 0.01 to 0.4 m/s and its corners at 40 Hz. Two faults, one hiding the other.
@@ -33739,7 +33741,6 @@ what the one-shot call gave, and it checks `difference_of` against `difference` 
 
 **Measured** (Xeon 2.8 GHz, 4 threads, `run l1 --warm 20 --frames 40`): 59.0 ms a frame to 32.0, the worst 92 to 56, the same hash on 1 and 4 threads. The nearest cars, whole and stepped 240 times a second at 7 million instructions a step, are what is left; most of that is their joints' blocks.
 
-
 ## 1372. A test holds the inertia shift's two forms together, and what the cross form bought (`kn_body::spatial`)
 
 §1371 wrote `Si::shift` with cross products instead of 3 × 3 products with `[d]×`, on the argument that the same
@@ -33758,3 +33759,15 @@ which is noise; and 502 million instructions off that scene's building, about 4.
 building work, not its frames', because an articulated body's inertias are composed when it is made. The frame's own
 weight on that scene is the implicit solver's dense kernels: `sub_aat` 4.71 M instructions a frame, 
 `right_solve_in_place` 4.23 M, `joint_rows` 2.41 M.
+
+## §1406 A long train's couplings: the pivots' order from a heap, pairs and carried rows by their places (2026-12-24, speed S14; and AW1)
+
+**Problem.** C3's train of 40 wagons is one block of some hundreds of rows. After §1400 it took 151 ms a frame, of which: a quarter in the block's factorisation, half of that in looking through all the rows left for the next pivot; and a seventh in finding each wheel's paired creep row by looking through the whole block for it.
+
+**Decision.**
+- `block/sparse.rs` takes the next rigid pivot from a heap of the rows' shares. A share that changes is put in again and the old one passed over when it comes up. The order is the same, the first of two alike included, so the bits are.
+- `series.rs` finds a pair's other row, and a carried row's partner, by a sorted list of places. The same bits.
+- A boat's slamming is read on its shell where its pressure and drag were, the step's middle (`HullBody::placed`), and not at the step's start with a sea of its own. A panel enters half a step sooner, as its pressure already did.
+
+**Measured** (cloud machine, other work beside): C3 811 to 621 million instructions a frame, 151 to 133 ms; E at 16 times, physics 112 to 95 ms, the same hash `8b0e5124728040dc`; AW1's boats 30 to 24 ms.
+
