@@ -286,7 +286,7 @@ fn along(grade: f64, speed: f64) -> Option<f64> {
     Some((person.centre_of_mass(&world).0.x - from) / 8.0)
 }
 
-/// Up and down ramps, slowly and fast, nobody falls, where they fell after 3 to 10 s at one speed and not at the next (§1219); and a slow
+/// Up and down ramps, slowly and fast, nobody falls, where they fell after 3 to 10 s at one speed and not at the next (§1219, §1220); and a slow
 /// walk on the level stays slow.
 #[test]
 fn walks_along_ramps_at_any_speed() {
@@ -300,7 +300,10 @@ fn walks_along_ramps_at_any_speed() {
         (0.13, 0.5),
         (0.17, 0.4),
         (0.17, 0.9),
+        (-0.08, 1.1),
         (-0.1, 1.2),
+        (-0.12, 1.3),
+        (-0.18, 1.2),
     ];
     let gone: Vec<_> = std::thread::scope(|all| {
         let runs = runs.map(|(grade, speed)| (grade, speed, all.spawn(move || along(grade, speed))));

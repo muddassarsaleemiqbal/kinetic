@@ -31754,6 +31754,18 @@ the wrist will not go further, and an arm that the work is out of reach of goes 
 
 **Left:** a person who digs with it. One stroke goes well; at the second the shaft comes back too steep and they tip over it. It takes knees that bend with the trunk, or a lower hand that slides on the shaft.
 
+## 1220. Walking down a slope, the foot goes on after the capture point until it lands (`kn-couple-person` `walk/swing.rs`; person-body-balance.md §2.4) (2026-12-24)
+
+**Before.** Set off on slopes of 5 % to 18 % down, 8 of 60 walks of 8 s ended in a fall to the side, most at 1.1 to 1.3 m/s; of 72 random walks from the level onto slopes of 4 % to 24 % down, 2 (5 before §1219).
+
+**Cause.** Where the foot is placed across the heading is settled halfway through its swing and then held (§416), from where the capture point will be when the foot lands. Down a slope it lands some 0.1 s later than planned, over a hip that has yet to come down (§800), and the capture point runs on meanwhile, past where the foot comes down.
+
+**Decision.** On a slope down of more than 4 % the placement across goes on after the capture point until the foot is down. Not in the first step from standing, a slow one, which would come down beside the other foot. On the level, uphill and on stairs it is held as before: late in a swing its prediction is steep there, and the foot would swing from side to side.
+
+**Checked.** The same 60 and 72: 1 falls (0.4 m/s down 18 %, from standing) and none. `walks_along_ramps_at_any_speed` keeps four of them.
+
+**Rejected.** A longer swing in the plan (1.35 times for 1.21): 22 and 13 fell. The hip let down sooner: fewer that set off on the slope, more that came onto it (11). The capture point's goal farther inside of the footfall, as uphill: nothing gained.
+
 ## 1219. Walking up ramps at any speed: a rear foot off the ground is not waited for, and the capture point stays inside of the footfall (`kn-couple-person` `walk/hangs.rs`, `walk.rs`, `walk/swing.rs`; person-body-balance.md §2.1, §2.4) (2026-12-24)
 
 **Before.** Set off on a ramp of 5 % at 0.7 m/s a person fell after 4 s, and at 0.6 or 0.9 m/s walked on. Of 90 walks of 16 s on nine grades from 10 % down to 17 % up, at 0.4 to 1.3 m/s, 6 ended so, always sideways; of 72 random walks from the level onto slopes of 4 % to 24 % up, 6.
@@ -31770,7 +31782,7 @@ On the level, before a step up and down stairs nothing changes.
 
 **Rejected.** Feeding the foot's miss back into its aim: half of it helped, all of it shook. Placing every step 30 mm wider: 25 of 80 fell, the fast ones. For walking down, feet no nearer each other (§800's 59 mm): fewer fell that set off on the slope (3 of 60 for 8), more that came onto it from the level (9 of 72 for 2).
 
-**Left.** Down slopes of 8 % to 18 %, set off on them, 8 of 60 still fall: the slowest and the fastest. Slow walkers go up gentle ramps a tenth to a third faster than asked, since they do not wait on the rear foot.
+**Left.** Slow walkers go up gentle ramps a tenth to a third faster than asked, since they do not wait on the rear foot.
 
 ## 1218. Slopes too steep to walk: sitting down them, and up them on hands and feet (`kn_couple_person::{slide, scramble}`; person-body-balance.md §2.4; person lab bench 9) (2026-12-23)
 

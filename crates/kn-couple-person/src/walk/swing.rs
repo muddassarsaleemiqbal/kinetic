@@ -55,10 +55,13 @@ impl Person {
         // extrapolation, steep late in a swing, does not swing the foot from side to side as it comes down.
         let across = DVec3::Y.cross(heading);
         let base = DVec3::new(st.x, 0.0, st.z);
-        // Across, held from [`HOLD_FROM`]; along, from [`HOLD_ALONG`].
+        // Across, held from [`HOLD_FROM`]; along, from [`HOLD_ALONG`]. Down a slope the foot comes down later than planned, and one held
+        // across since is stepped past by then: it goes on after the capture point, but for the first step from standing (§1220).
+        let follows = path.slope < -super::lift::SLOPED && walk.footfalls > 0;
         let target = match walk.placed {
+            Some(held) if s >= HOLD_ALONG && follows => held + across * (target - held).dot(across),
             Some(held) if s >= HOLD_ALONG => held,
-            Some(held) if s >= HOLD_FROM => held + heading * (target - held).dot(heading),
+            Some(held) if s >= HOLD_FROM && !follows => held + heading * (target - held).dot(heading),
             _ => target,
         };
         // Never short of a step up's nose by its heel: the foot lands whole on the level it steps up to (§468).
