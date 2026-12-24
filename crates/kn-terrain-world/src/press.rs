@@ -8,7 +8,7 @@ mod rut;
 #[cfg(test)]
 mod tests;
 
-pub use memory::{PRESSURE_HIGH, PRESSURE_LOW};
+pub use memory::{PRESSURE_HIGH, PRESSURE_LOW, as_remembered};
 
 /// `n` as an `f64` (exact below 2³¹; the ground's heights and steps are far inside it).
 pub(crate) fn f64_of(n: i64) -> f64 {

@@ -16,12 +16,22 @@ pub(crate) fn apportion<const N: usize>(total: u64, weights: [u64; N]) -> [u64; 
     if sum == 0 || total == 0 {
         return out;
     }
+    // In 64 bits where the products surely fit, at a tenth of the cost.
+    let small = u64::try_from(sum).ok().filter(|&s| s.max(total) <= u64::from(u32::MAX));
+    let split = |w: u64| {
+        if let Some(sum) = small {
+            let share = w * total;
+            return (share / sum, u128::from(share % sum));
+        }
+        let share = u128::from(w) * u128::from(total);
+        (u64::try_from(share / sum).unwrap_or(0), share % sum)
+    };
     let mut rems = [(0u128, 0usize); N];
     let mut given = 0u64;
     for (i, (&w, (o, r))) in weights.iter().zip(out.iter_mut().zip(rems.iter_mut())).enumerate() {
-        let share = u128::from(w) * u128::from(total);
-        *o = u64::try_from(share / sum).unwrap_or(0);
-        *r = (share % sum, i);
+        let (floor, rem) = split(w);
+        *o = floor;
+        *r = (rem, i);
         given = given.saturating_add(*o);
     }
     rems.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));

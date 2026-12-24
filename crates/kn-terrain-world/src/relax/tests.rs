@@ -2,6 +2,7 @@ use kn_terrain_soil::SoilKind;
 
 use crate::coord::{CellPos, DIRS, UNITS_PER_CELL};
 use crate::macro_tile::MacroMap;
+use crate::relax::plan::plan_block;
 use crate::relax::window::loose_units;
 use crate::relax::{SETTLE, START_MARGIN, relax_pass};
 use crate::world::World;
@@ -242,4 +243,25 @@ fn the_whole_part_of_a_float_is_read_exactly() {
     assert_eq!(floor_u64(18_446_744_073_709_551_616.0), None);
     assert_eq!(floor_u64(-0.5), None);
     assert!(seen > 24_000, "{seen}");
+}
+
+/// Soil that sleeps would not move if it were looked at, and is down as resting: a heap over a corner where four blocks meet, dropped on and dug at as it runs out, is
+/// looked at whole after every pass.
+#[test]
+fn soil_that_sleeps_has_nowhere_to_go() {
+    let mut w = dump(SoilKind::Sand, 0.8);
+    let mut slept = 0;
+    for pass in 0..400u32 {
+        if pass.is_multiple_of(40) {
+            let near = i64::from(pass / 40) - 5;
+            assert!(w.deposit(CellPos::new(near, 14 - near), SoilKind::Loam, 60_000));
+            let _ = w.take_loose(CellPos::new(-near, 15), SoilKind::Sand, 40_000);
+        }
+        let _ = relax_pass(&mut w);
+        for (key, block) in w.loose.iter().filter(|(key, _)| w.active.binary_search(key).is_err()) {
+            assert!(plan_block(&w, key).flows.is_empty() && block.flowing() == [0; 4], "{key:?} in pass {pass}");
+            slept += 1;
+        }
+    }
+    assert!(slept > 400, "{slept}");
 }

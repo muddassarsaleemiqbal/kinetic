@@ -13,8 +13,8 @@
 use kn_terrain_world::{CellPos, World};
 use kn_units::{Meters, Newtons, Pascals};
 
-use super::law::{crossed, lean, virgin_pressure};
-use super::memory::{pressed_depth, work_between};
+use super::law::Column;
+use super::memory::{Ahead, work_between};
 
 /// How soil under a contact gives before it yields: what the contact's pressure presses it in elastically, m/Pa, and
 /// the most pressure it carries, its bearing capacity.
@@ -32,25 +32,27 @@ pub struct Springing {
 #[must_use]
 pub fn compaction_springing(
     world: &World,
-    ahead: &[(CellPos, Meters); 4],
+    ahead: &[Ahead; 4],
     (width, low): (Meters, impl Fn(CellPos, Meters) -> Meters),
     soil: Springing,
 ) -> Newtons {
     let sum: f64 = ahead
         .iter()
-        .map(|&(cell, datum)| {
+        .map(|&Ahead { cell, datum, yielded }| {
             let floor = low(cell, datum).value();
             let datum = datum.value();
-            let (rut, was) = (datum - floor, pressed_depth(world, cell, width).value());
+            let (rut, was) = (datum - floor, yielded.value());
             if rut <= was {
                 return 0.0;
             }
-            let curve = |z: f64| virgin_pressure(world, cell, (datum, datum - z), width).value().min(soil.most.value());
+            // Each root is looked for forty times over, in the same ground.
+            let bank = Column::of(world, cell);
+            let curve = |z: f64| bank.virgin_pressure((datum, datum - z), width).value().min(soil.most.value());
             // The soil gives square to the ground, so further straight down.
-            let down = Springing { give: soil.give / lean(world, cell), ..soil };
+            let down = Springing { give: soil.give / bank.lean(), ..soil };
             let (new, old) = (loaded(curve, rut, down), loaded(curve, was, down));
             let back = |z: f64| 0.5 * soil.give * curve(z) * curve(z);
-            let pressed: f64 = crossed(world, cell, datum, datum - new).map(|c| work_between(&c, width, old)).sum();
+            let pressed: f64 = bank.crossed(datum, datum - new).map(|c| work_between(&c, width, old)).sum();
             (pressed - (back(new) - back(old))).max(0.0)
         })
         .sum();

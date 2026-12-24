@@ -18,10 +18,11 @@ mod tests;
 pub use bearing::{capacity_at, firm_beside};
 pub use cover::snow_ahead;
 pub use dug::dug;
+pub(crate) use law::bank_laws;
 pub use law::{Crossed, bank_law, crossed, lean, virgin_pressure, yields_to};
 pub use memory::{
-    GroundPoint, Virgin, cell_middle, compaction_ahead, ground_ahead, ground_points, pressed_depth, remembered,
-    remembered_each, remembered_on, standing, virgin, within_capacity,
+    Ahead, GroundPoint, Virgin, cell_middle, compaction_ahead, ground_ahead, ground_points, pressed_depth, remembered,
+    remembered_each, remembered_on, standing, virgin, virgin_of, within_capacity,
 };
 pub use roll::rolled_edits;
 pub use rut::{floor_units, plane_height, plane_rut_edits, rim_rut_edits, rut_edits, rut_floor, rut_height};

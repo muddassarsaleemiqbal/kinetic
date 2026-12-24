@@ -1,7 +1,7 @@
 //! The ground read over many cells at once: each patch, each block and each four nodes of the macro ground looked up once for the 16 by 16 cells they
 //! cover, and not once a cell (`docs/decisions.md` §1271).
 
-use crate::coord::{BLOCK_CELLS, BlockKey, CellPos, PatchKey};
+use crate::coord::{BLOCK_CELLS, BlockKey, CellPos, PATCH_CELLS, PatchKey};
 use crate::loose::LooseBlock;
 use crate::macro_tile::Nodes;
 use crate::patch::FinePatch;
@@ -44,6 +44,21 @@ impl World {
             }
         }
         out
+    }
+
+    /// The macro ground's height at the cells west, east, north and south of `cell` ([`World::original_units`]): off one look for its patch where they are
+    /// all in it.
+    #[must_use]
+    pub fn originals_round(&self, cell: CellPos) -> [i64; 4] {
+        let round = [(-1, 0), (1, 0), (0, -1), (0, 1)].map(|(x, z)| CellPos::new(cell.x + x, cell.z + z));
+        let inside = 1..PATCH_CELLS - 1;
+        if inside.contains(&cell.x.rem_euclid(PATCH_CELLS))
+            && inside.contains(&cell.z.rem_euclid(PATCH_CELLS))
+            && let Some(patch) = self.patches.get(PatchKey::of(cell))
+        {
+            return round.map(|c| patch.original(c).map_or_else(|| self.ground.height_units(c), i64::from));
+        }
+        round.map(|c| self.original_units(c))
     }
 
     /// The block's square that `cell` lies in.

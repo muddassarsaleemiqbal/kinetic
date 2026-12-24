@@ -100,6 +100,9 @@ pub struct Blade {
     /// Its teeth, where they wear.
     #[serde(default)]
     teeth: Option<Teeth>,
+    /// Its force for the coming step, where it has looked ahead ([`Self::foresee`]) and not set it yet: never at the end of a step, so no save has it.
+    #[serde(skip)]
+    foreseen: Option<Option<Cut>>,
 }
 
 impl Blade {
@@ -137,6 +140,7 @@ impl Blade {
             owed: 0.0,
             share: 0.0,
             teeth: None,
+            foreseen: None,
         })
     }
 
@@ -183,10 +187,19 @@ impl Blade {
     /// Phase 1: sets the blade's rows for the coming step from the edge's cut and the pile within reach, and notes
     /// where the edge is. False where the world refused the row.
     pub fn prepare(&mut self, world: &mut World, ground: &Ground) -> bool {
-        let found = self.force(world, ground);
+        let found = match self.foreseen.take() {
+            Some(found) => found,
+            None => self.force(world, ground),
+        };
         self.before = self.ends_now(world);
         let ahead = self.before.map_or(DVec3::X, forward);
         self.rub(world) && self.cutter.prepare(world, ahead, found.as_ref())
+    }
+
+    /// Works out what [`Self::prepare`] sets for the coming step without touching the world, so it can look at the ground beside a machine's tracks.
+    /// The next `prepare` sets it as it was found: neither the body nor the ground may move between the two.
+    pub fn foresee(&mut self, world: &World, ground: &Ground) {
+        self.foreseen = Some(self.force(world, ground));
     }
 
     /// Sets the row along the edge for the coming step, by what the other carried over the last one.

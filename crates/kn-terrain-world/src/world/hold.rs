@@ -1,12 +1,14 @@
 //! What the bank holds together with down a face, by the water and the frost in it (`terrain.md` §3.6, §4.3): the weather's in the topsoil, the
 //! macro ground's own moisture under it, and all its pores full under the water table and where open water stands or has just stood.
 
+use std::sync::LazyLock;
+
 use kn_terrain_soil::{Condition, SoilKind, TOPSOIL, repose};
 use kn_units::{Meters, Pascals, Radians};
 
 use super::World;
 use crate::coord::{BlockKey, CellPos, PatchKey, UNIT};
-use crate::patch::Depths;
+use crate::patch::{Depths, FinePatch};
 use crate::relax::loose_units;
 
 /// How many steps of its moisture byte a cell's soil changes by before its faces are looked at again: 3 % of its pores, under 7 % of a
@@ -20,6 +22,39 @@ const CRUST: f64 = 45.0 * core::f64::consts::PI / 180.0;
 /// The moisture byte that ground has to fall under before it is no longer full: 3 % of its pores empty, the step its faces are looked at again
 /// on.
 const FULL: u8 = 248;
+
+/// How steep loose soil lies.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Slope {
+    /// By an angle, rad.
+    Stiff(f64),
+    /// By a rise over a run.
+    Rises(f64),
+}
+
+impl Slope {
+    /// Its angle.
+    pub(crate) fn angle(self) -> Radians {
+        Radians::new(match self {
+            Self::Stiff(angle) => angle,
+            Self::Rises(slope) => libm::atan(slope),
+        })
+    }
+}
+
+/// The slope each kind lies at by each moisture byte ([`repose`]), found once.
+pub(crate) fn lies_table() -> &'static [[f64; 256]; 8] {
+    static TABLE: LazyLock<[[f64; 256]; 8]> = LazyLock::new(|| {
+        let mut out = [[0.0; 256]; 8];
+        for (row, kind) in out.iter_mut().zip(SoilKind::ALL) {
+            for (slope, byte) in row.iter_mut().zip(0..=u8::MAX) {
+                *slope = libm::tan(repose(kind, f64::from(byte) / 255.0).value());
+            }
+        }
+        out
+    });
+    &TABLE
+}
 
 /// What a bank holds together with, layer by layer from its surface down.
 #[derive(Clone, Copy, Debug)]
@@ -93,13 +128,22 @@ impl World {
     /// steep as a damp one.
     #[must_use]
     pub fn lies(&self, cell: CellPos, kind: SoilKind, deep: Meters) -> Radians {
-        if kind != SoilKind::Snow && self.moisture(cell) > 0 && self.condition(cell).hard() {
-            return Radians::new(CRUST.max(kind.params().repose.value()));
+        self.slope(cell, kind, deep).angle()
+    }
+
+    /// [`Self::lies`] as it is found.
+    pub(crate) fn slope(&self, cell: CellPos, kind: SoilKind, deep: Meters) -> Slope {
+        let (patch, base) = (self.patches.get(PatchKey::of(cell)), self.ground.base_moisture(cell));
+        let moisture = patch.and_then(|p| p.moisture_frost(cell)).map_or(base, |(m, _)| m);
+        let frozen = patch.is_some_and(|p| p.depths(cell).frozen > 0);
+        if frozen && kind != SoilKind::Snow && moisture > 0 && self.condition(cell).hard() {
+            return Slope::Stiff(CRUST.max(kind.params().repose.value()));
         }
-        let part = |byte: u8| libm::tan(repose(kind, f64::from(byte) / 255.0).value());
-        let (skin, core) = (part(self.moisture(cell)), part(self.ground.base_moisture(cell)));
+        let row = lies_table().get(kind.index());
+        let part = |byte: u8| row.and_then(|r| r.get(usize::from(byte))).copied().unwrap_or(0.0);
+        let (skin, core) = (part(moisture), part(base));
         let wetted = if deep > TOPSOIL { TOPSOIL.value() / deep.value() } else { 1.0 };
-        Radians::new(libm::atan(core + (skin - core) * wetted))
+        Slope::Rises(core + (skin - core) * wetted)
     }
 
     /// Whether neither water nor frost has changed what `kind` holds together with at `cell` from what it does in its own state.
@@ -123,19 +167,80 @@ impl World {
     pub fn set_ground(&mut self, cell: CellPos, moisture: u8, depths: Depths) {
         let key = PatchKey::of(cell);
         let Some(patch) = self.patches.get_mut(key) else { return };
-        let was = (patch.moisture_frost(cell), patch.depths(cell));
-        patch.set_ground(cell, moisture, depths);
-        if moisture < FULL && patch.soaked_mm(cell) > 0 {
-            patch.soak(cell, 0);
-        }
-        let wetter = was.0.is_some_and(|(byte, _)| byte / NOTICED != moisture / NOTICED);
-        let centimetres = |d: Depths| (d.frozen / 10_000_000, d.thawed / 10_000_000);
-        if wetter || centimetres(was.1) != centimetres(depths) {
+        let [faces, soil] = change(patch, cell, moisture, depths);
+        if faces {
             self.unsettle(key);
         }
-        let hard = |d: Depths| d.frozen > 0 && d.thawed == 0;
-        if wetter || (hard(was.1) && !hard(depths)) {
+        if soil {
             self.wake(BlockKey::of(cell));
         }
     }
+
+    /// Lays on each of the patches `each`, in key order, what the weather has made of its cells ([`Self::set_ground`]), the patches at once.
+    pub fn lay_grounds(&mut self, each: &[(PatchKey, Vec<Laid>)]) {
+        let keys: Vec<PatchKey> = each.iter().filter(|(_, cells)| !cells.is_empty()).map(|(key, _)| *key).collect();
+        let lay = |key: PatchKey, patch: &mut FinePatch| {
+            let (mut faces, mut soil) = (false, Vec::new());
+            let at = each.binary_search_by_key(&key, |e| e.0).ok();
+            for laid in at.and_then(|at| each.get(at)).map_or(&[][..], |e| &e.1) {
+                let [looked, wakes] = change(patch, laid.cell, laid.moisture, laid.depths);
+                faces |= looked;
+                let block = BlockKey::of(laid.cell);
+                if wakes && !soil.contains(&block) {
+                    soil.push(block);
+                }
+                patch.set_puddle_nm(laid.cell, laid.puddle_nm);
+                if let Some(pressure) = laid.pressure {
+                    patch.remould(laid.cell, |_| pressure);
+                }
+            }
+            (key, faces, soil)
+        };
+        for (key, faces, soil) in self.patches.par_pick_mut(&keys, 10, lay).into_iter().flatten() {
+            if faces {
+                self.unsettle(key);
+            }
+            soil.into_iter().for_each(|block| self.wake(block));
+        }
+    }
+}
+
+/// What a tick of the weather leaves of a cell.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Laid {
+    /// The cell.
+    pub cell: CellPos,
+    /// Its moisture byte, and the rest of its water and its frost.
+    pub moisture: u8,
+    /// The water and frost in its ground.
+    pub depths: Depths,
+    /// The water standing on it, nm.
+    pub puddle_nm: u32,
+    /// The pressure it remembers from now on, where that has changed and it remembers any.
+    pub pressure: Option<Pascals>,
+}
+
+impl Laid {
+    /// Whether `patch` has its cell so already.
+    #[must_use]
+    pub fn is_on(&self, patch: &FinePatch) -> bool {
+        patch.moisture_frost(self.cell) == Some((self.moisture, self.depths.frost_cm()))
+            && patch.depths(self.cell) == self.depths
+            && patch.puddle_nm(self.cell) == Some(self.puddle_nm)
+            && self.pressure.is_none()
+            && (self.moisture >= FULL || patch.soaked_mm(self.cell) == 0)
+    }
+}
+
+/// Sets the moisture byte and the frost of `cell` in its `patch`: whether its patch's faces, and its loose soil, are to be looked at for it.
+fn change(patch: &mut FinePatch, cell: CellPos, moisture: u8, depths: Depths) -> [bool; 2] {
+    let was = (patch.moisture_frost(cell), patch.depths(cell));
+    patch.set_ground(cell, moisture, depths);
+    if moisture < FULL && patch.soaked_mm(cell) > 0 {
+        patch.soak(cell, 0);
+    }
+    let wetter = was.0.is_some_and(|(byte, _)| byte / NOTICED != moisture / NOTICED);
+    let centimetres = |d: Depths| (d.frozen / 10_000_000, d.thawed / 10_000_000);
+    let hard = |d: Depths| d.frozen > 0 && d.thawed == 0;
+    [wetter || centimetres(was.1) != centimetres(depths), wetter || (hard(was.1) && !hard(depths))]
 }

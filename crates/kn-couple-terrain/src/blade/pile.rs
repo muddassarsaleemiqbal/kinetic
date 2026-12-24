@@ -21,16 +21,26 @@ const FARTHEST: u32 = 64;
 pub(super) type Laid = BTreeMap<(i64, i64), f64>;
 
 /// How far the edge at `ends` passes over the ground (its bank) at `cell`, m; negative where it is under it.
-pub(super) fn over(ground: &Ground, [a, b]: [DVec3; 2], cell: CellPos) -> f64 {
+pub(super) fn over(ground: &Ground, ends: [DVec3; 2], cell: CellPos) -> f64 {
+    over_bank(ends, cell, ground.solid_units(cell))
+}
+
+/// [`over`] where the bank at `cell` stands `solid` units high.
+fn over_bank([a, b]: [DVec3; 2], cell: CellPos, solid: i64) -> f64 {
     let along = b - a;
     let t = ((centre(cell) - a).with_y(0.0).dot(along) / along.length_squared().max(f64::MIN_POSITIVE)).clamp(0.0, 1.0);
-    a.y + t * along.y - f64_of(ground.solid_units(cell)) * UNIT.value()
+    a.y + t * along.y - f64_of(solid) * UNIT.value()
 }
 
 /// How deep a layer of the loose soil on `cell`, which lies on the snow cover there, an edge at `ends` passes over, m: none of
 /// it where that is no more than a [`FILM`].
 pub(super) fn left(ground: &Ground, ends: [DVec3; 2], cell: CellPos) -> f64 {
-    let leave = over(ground, ends, cell) - ground.snow(cell).depth().value();
+    left_on(ground, ends, cell, ground.solid_units(cell))
+}
+
+/// [`left`] where the bank at `cell` stands `solid` units high.
+fn left_on(ground: &Ground, ends: [DVec3; 2], cell: CellPos, solid: i64) -> f64 {
+    let leave = over_bank(ends, cell, solid) - ground.snow(cell).depth().value();
     if leave > FILM { leave } else { 0.0 }
 }
 
@@ -40,8 +50,14 @@ pub(super) fn pushed(ground: &Ground, ends: [DVec3; 2], cell: CellPos) -> ([u32;
     if loose.iter().all(|&n| n == 0) {
         return (loose, 0.0);
     }
-    let depth = ground.surface(cell) - f64_of(ground.solid_units(cell)) * UNIT.value();
-    (loose, (1.0 - left(ground, ends, cell) / depth.max(f64::MIN_POSITIVE)).max(0.0))
+    let solid = ground.solid_units(cell);
+    (loose, share(ground, ends, cell, (solid, ground.surface(cell))))
+}
+
+/// The share of the loose soil on `cell`, up to `surface`, m, over a bank `solid` units high, that an edge at `ends` pushes.
+fn share(ground: &Ground, ends: [DVec3; 2], cell: CellPos, (solid, surface): (i64, f64)) -> f64 {
+    let depth = surface - f64_of(solid) * UNIT.value();
+    (1.0 - left_on(ground, ends, cell, solid) / depth.max(f64::MIN_POSITIVE)).max(0.0)
 }
 
 /// The friction of `loose` soil on the face, `tan δ`, by its kinds' shares: snow's where there is none.
@@ -107,22 +123,30 @@ pub(super) fn pile(ground: &Ground, [a, b]: [DVec3; 2], reach: f64) -> (Pile, f6
         CellPos::under(Meters::new(lo.x), Meters::new(lo.z)).z,
     );
     let hi_cell = CellPos::under(Meters::new(hi.x), Meters::new(hi.z));
+    let faces = SoilKind::ALL.map(|kind| libm::tan(kind.params().steel_friction.value()));
     let (mut ticks, mut cells, mut tan_sum, mut face_sum) = (0.0, 0u32, 0.0, 0.0);
+    let read = ground.heights(CellPos::new(x0, z0), [hi_cell.x - x0 + 1, hi_cell.z - z0 + 1]);
+    let mut read = read.into_iter();
     for z in z0..=hi_cell.z {
         for x in x0..=hi_cell.x {
             let cell = CellPos::new(x, z);
+            let Some((solid, high)) = read.next() else { continue };
             let p = centre(cell) - mid;
             let (s, t) = (p.dot(ahead), p.dot(along));
             if s <= 0.0 || s > reach || t.abs() > 0.5 * width {
                 continue;
             }
             cells += 1;
-            let (loose, share) = pushed(ground, [a, b], cell);
-            let deep = ground.loose_deep(cell);
-            for (kind, n) in SoilKind::ALL.into_iter().zip(loose).filter(|(_, n)| *n > 0) {
+            if high <= 0.0 {
+                continue;
+            }
+            let loose = ground.loose_ticks(cell);
+            let share = share(ground, [a, b], cell, (solid, (f64_of(solid) + high) * UNIT.value()));
+            let deep = Meters::new(high * UNIT.value());
+            for ((kind, n), face) in SoilKind::ALL.into_iter().zip(loose).zip(faces).filter(|((_, n), _)| *n > 0) {
                 ticks += f64::from(n) * share;
                 tan_sum += f64::from(n) * share * libm::tan(ground.lies(cell, kind, deep).value());
-                face_sum += f64::from(n) * share * libm::tan(kind.params().steel_friction.value());
+                face_sum += f64::from(n) * share * face;
             }
         }
     }

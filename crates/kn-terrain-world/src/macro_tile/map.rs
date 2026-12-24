@@ -85,7 +85,18 @@ impl MacroMap {
     /// the nodes' 2 m.
     pub(crate) fn nodes(&self, cell: CellPos) -> Nodes {
         let (i, j) = ((2 * cell.x + 1).div_euclid(32), (2 * cell.z + 1).div_euclid(32));
-        Nodes([(0, 0), (1, 0), (0, 1), (1, 1)].map(|(di, dj)| i64::from(self.node(i + di, j + dj).elevation_mm)))
+        let round = [(0, 0), (1, 0), (0, 1), (1, 1)];
+        let side = MACRO_CELLS_PER_TILE;
+        let (x, z) = (i.rem_euclid(side), j.rem_euclid(side));
+        if x + 1 < side && z + 1 < side {
+            // All four in one tile, looked up once.
+            let Some(tile) = self.tiles.get(TileKey::at(i.div_euclid(side), j.div_euclid(side))) else {
+                return Nodes([i64::from(self.base.elevation_mm); 4]);
+            };
+            let high = |(di, dj)| i64::from(tile.cell(x + di, z + dj).unwrap_or(&self.base).elevation_mm);
+            return Nodes(round.map(high));
+        }
+        Nodes(round.map(|(di, dj)| i64::from(self.node(i + di, j + dj).elevation_mm)))
     }
 }
 

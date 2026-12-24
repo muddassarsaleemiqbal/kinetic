@@ -20,8 +20,19 @@ use super::rut::rut_height;
 /// through a wet sandy loam's `n = 0.2`, is 17 m).
 #[must_use]
 pub fn bank_law(world: &World, cell: CellPos, solid: i64) -> Bekker {
+    let [law] = bank_laws(world, (cell, solid), [unfrozen(world, cell)]);
+    law
+}
+
+/// [`bank_law`] of `cell` in each of `states`.
+pub(crate) fn bank_laws<const N: usize>(
+    world: &World,
+    (cell, solid): (CellPos, i64),
+    states: [Condition; N],
+) -> [Bekker; N] {
     let laid = world.fill_at(cell, solid).map(Layer::density);
-    laid_law(&unfrozen(world, cell), (bank_kind(world, cell, solid), false), laid)
+    let kind = bank_kind(world, cell, solid);
+    states.map(|state| laid_law(&state, (kind, false), laid))
 }
 
 /// `cell`'s ground without the frost in it, the state its memory of pressure is written and read in.
@@ -65,12 +76,10 @@ fn bank_kind(world: &World, cell: CellPos, solid: i64) -> SoilKind {
 /// the rut it measures. Ground graded flat out of a hillside therefore still reads by the hill's own slope.
 #[must_use]
 pub fn lean(world: &World, cell: CellPos) -> f64 {
-    let height = |x: i64, z: i64| {
-        let units = world.original_units(CellPos::new(cell.x + x, cell.z + z));
-        i32::try_from(units).map_or(0.0, f64::from) * UNIT.value()
-    };
+    let height = |units: i64| i32::try_from(units).map_or(0.0, f64::from) * UNIT.value();
     let run = 2.0 * CELL.value();
-    let (x, z) = ((height(1, 0) - height(-1, 0)) / run, (height(0, 1) - height(0, -1)) / run);
+    let [west, east, north, south] = world.originals_round(cell).map(height);
+    let (x, z) = ((east - west) / run, (south - north) / run);
     1.0 / libm::sqrt(1.0 + x * x + z * z)
 }
 
@@ -130,10 +139,43 @@ pub(super) fn crossed_in(
     floor: f64,
 ) -> impl Iterator<Item = Crossed> + '_ {
     let (floor, lean) = (floor.min(datum), lean(world, cell));
-    // The soil laid on the native bank first, from its top; then what the native bank has left under it.
+    let met = strata(world, (cell, state)).filter(move |s| s.met(datum, floor));
+    met.map(move |s| s.crossed(s.law(&state), (datum, floor), lean))
+}
+
+/// A layer of a cell's bank, or the part of one that is frozen or is not, from the top of what is over it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Stratum {
+    kind: SoilKind,
+    /// How dense it is laid, where it is fill.
+    laid: Option<KilogramsPerCubicMeter>,
+    frozen: bool,
+    /// The heights it lies between, m, the first without end over it and the last without end under it.
+    top: f64,
+    bottom: f64,
+}
+
+impl Stratum {
+    /// The layer whose own span holds the `floor` is the last met; those wholly over the `datum` or under the floor are not met.
+    fn met(&self, datum: f64, floor: f64) -> bool {
+        self.bottom < datum && floor < self.top
+    }
+
+    fn law(&self, state: &Condition) -> Bekker {
+        laid_law(state, (self.kind, self.frozen), self.laid)
+    }
+
+    fn crossed(&self, law: Bekker, (datum, floor): (f64, f64), lean: f64) -> Crossed {
+        Crossed { law, top: (datum - self.top).max(0.0), bottom: datum - floor.max(self.bottom), lean }
+    }
+}
+
+/// The layers of `cell`'s bank in `state`, from the top: the soil laid on its native bank, then what that has left under it.
+fn strata(world: &World, (cell, state): (CellPos, Condition)) -> impl Iterator<Item = Stratum> + '_ {
     let laid = world.fill(cell);
-    let native = world.solid_units(cell) - world.fill_units(cell);
-    let fill = laid.iter().rev().scan(world.solid_units(cell), |top, l| {
+    let solid = world.solid_units(cell);
+    let native = solid - laid.iter().map(|l| i64::from(l.units)).sum::<i64>();
+    let fill = laid.iter().rev().scan(solid, |top, l| {
         *top -= i64::from(l.units);
         Some((l.kind, *top, Some(l.density())))
     });
@@ -144,40 +186,67 @@ pub(super) fn crossed_in(
     });
     let bank = bank.filter(move |&(_, bottom, _)| laid.is_empty() || bottom < native);
     let count = laid.len() + bank.clone().count();
-    let bare = (count == 0).then_some(Crossed {
-        law: state.law(SoilKind::Loam, state.hard()),
-        top: 0.0,
-        bottom: datum - floor,
-        lean,
+    let bare = (count == 0).then_some(Stratum {
+        kind: SoilKind::Loam,
+        laid: None,
+        frozen: state.hard(),
+        top: f64::INFINITY,
+        bottom: f64::NEG_INFINITY,
     });
     let layers = fill.chain(bank).enumerate().scan(f64::INFINITY, move |top, (i, (kind, bottom, on))| {
         let bottom = if i + 1 == count { f64::NEG_INFINITY } else { rut_height(bottom).value() };
-        Some(((kind, on), std::mem::replace(top, bottom), bottom))
+        Some((kind, on, std::mem::replace(top, bottom), bottom))
     });
     // Frozen ground is a layer of its own in whichever it lies, reaching up without end where none of it has thawed.
-    let surface = rut_height(world.solid_units(cell)).value();
+    let surface = rut_height(solid).value();
     let frost = state.frost().value() > 0.0;
     let hard = if state.hard() { f64::INFINITY } else { surface - state.thawed.value() };
     let foot = surface - state.frozen.value();
-    let split = move |(kind, top, bottom): ((SoilKind, Option<KilogramsPerCubicMeter>), f64, f64)| {
+    let split = move |(kind, laid, top, bottom): (SoilKind, Option<KilogramsPerCubicMeter>, f64, f64)| {
         let (high, low) = if frost { (hard.min(top).max(bottom), foot.min(top).max(bottom)) } else { (bottom, bottom) };
         [(top, high, false), (high, low, true), (low, bottom, false)]
             .into_iter()
             .filter(|(from, to, _)| from > to)
-            .map(move |(from, to, frozen)| (kind, from, to, frozen))
+            .map(move |(top, bottom, frozen)| Stratum { kind, laid, frozen, top, bottom })
     };
-    let layers = layers.flat_map(split);
-    // The layer whose own span holds the floor is the last met; those wholly over the datum or under the floor are not
-    // met.
-    let met = layers.filter(move |&(_, top, bottom, _)| bottom < datum && floor < top).map(
-        move |((kind, on), top, bottom, frozen)| Crossed {
-            law: laid_law(&state, (kind, frozen), on),
-            top: (datum - top).max(0.0),
-            bottom: datum - floor.max(bottom),
-            lean,
-        },
-    );
-    bare.into_iter().chain(met)
+    bare.into_iter().chain(layers.flat_map(split))
+}
+
+/// A cell's bank read once, for many depths to be asked of it (`docs/decisions.md` §1272): each layer with its law, and how the ground leans.
+pub(super) struct Column {
+    layers: Vec<(Stratum, Bekker)>,
+    lean: f64,
+}
+
+impl Column {
+    /// The bank of `cell` as it is.
+    pub(super) fn of(world: &World, cell: CellPos) -> Self {
+        let state = world.condition(cell);
+        let layers = strata(world, (cell, state)).map(|s| (s, s.law(&state))).collect();
+        Self { layers, lean: lean(world, cell) }
+    }
+
+    /// The cosine of the ground's slope there ([`lean`]).
+    pub(super) const fn lean(&self) -> f64 {
+        self.lean
+    }
+
+    /// [`crossed`] of it.
+    pub(super) fn crossed(&self, datum: f64, floor: f64) -> impl Iterator<Item = Crossed> + '_ {
+        let floor = floor.min(datum);
+        let met = self.layers.iter().filter(move |(s, _)| s.met(datum, floor));
+        met.map(move |(s, law)| s.crossed(*law, (datum, floor), self.lean))
+    }
+
+    /// [`virgin_pressure`] of it.
+    pub(super) fn virgin_pressure(&self, (datum, floor): (f64, f64), width: Meters) -> Pascals {
+        greatest(self.crossed(datum, floor), width)
+    }
+}
+
+/// The most of the virgin pressures at the ends of the layers `met` under a contact of `width`.
+fn greatest(met: impl Iterator<Item = Crossed>, width: Meters) -> Pascals {
+    Pascals::new(met.map(|c| c.pressure(width).value()).fold(0.0, f64::max))
 }
 
 /// The virgin pressure a flat contact of `width` meets at `floor` under its `datum` in `cell`'s bank (heights,
@@ -187,8 +256,7 @@ pub(super) fn crossed_in(
 /// down onto the layer below).
 #[must_use]
 pub fn virgin_pressure(world: &World, cell: CellPos, (datum, floor): (f64, f64), width: Meters) -> Pascals {
-    let most = crossed(world, cell, datum, floor).map(|c| c.pressure(width).value()).fold(0.0, f64::max);
-    Pascals::new(most)
+    greatest(crossed(world, cell, datum, floor), width)
 }
 
 /// The pressure a cell remembers a contact by that pressed it from `datum` to `floor`: [`virgin_pressure`]'s, no more than

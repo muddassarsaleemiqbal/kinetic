@@ -3,6 +3,7 @@
 use kn_terrain_soil::{Condition, Ledger, MELTING_POINT, SoilKind};
 use kn_units::Meters;
 
+use crate::cave::MARCH;
 use crate::coord::{BlockKey, CellPos, PATCH_CELLS, PatchKey, UNIT};
 use crate::directory::Directory;
 use crate::loose::LooseBlock;
@@ -319,14 +320,15 @@ impl World {
 
     /// Marks the patches whose faces `cell` can reach for a caving check, and wakes the loose soil around it.
     pub(crate) fn shaken(&mut self, cell: CellPos) {
-        let key = PatchKey::of(cell);
-        let (px, pz) = key.coords();
-        for dz in -1..=1 {
-            for dx in -1..=1 {
-                self.unsettle(PatchKey::at(px + dx, pz + dz));
+        // A crest looks no further than its march: one patch for most cells, and four at most.
+        let [(west, north), (east, south)] =
+            [-MARCH, MARCH].map(|n| PatchKey::of(CellPos::new(cell.x + n, cell.z + n)).coords());
+        for z in north..=south {
+            for x in west..=east {
+                self.unsettle(PatchKey::at(x, z));
             }
         }
-        self.wake(BlockKey::of(cell));
+        self.wake_round(cell);
     }
 
     /// The loose soil at `cell`, in ticks per kind.
@@ -366,7 +368,7 @@ impl World {
         };
         *slot = sum;
         block.set_cell(i, value);
-        self.wake(key);
+        self.wake_round(cell);
         true
     }
 
@@ -378,7 +380,7 @@ impl World {
         let i = cell.in_block();
         let out = block.cell(i);
         block.set_cell(i, [0; 8]);
-        self.wake(key);
+        self.wake_round(cell);
         out
     }
 
@@ -448,7 +450,7 @@ impl World {
         if taken > 0 {
             *slot -= taken;
             block.set_cell(i, held);
-            self.wake(key);
+            self.wake_round(cell);
         }
         taken
     }
@@ -467,24 +469,33 @@ impl World {
 
     /// Makes the fine patches within the seam distance of `cell`.
     pub(crate) fn make_near(&mut self, cell: CellPos) {
-        for dz in [-SEAM, 0, SEAM] {
-            for dx in [-SEAM, 0, SEAM] {
-                self.make(PatchKey::of(CellPos::new(cell.x + dx, cell.z + dz)));
+        // One patch for most cells, and four at most: the seam is far narrower than a patch.
+        let [(west, north), (east, south)] =
+            [-SEAM, SEAM].map(|n| PatchKey::of(CellPos::new(cell.x + n, cell.z + n)).coords());
+        for z in north..=south {
+            for x in west..=east {
+                self.make(PatchKey::at(x, z));
             }
         }
     }
 
-    /// Wakes `key` and its eight neighbours for the next pass.
-    pub(crate) fn wake(&mut self, key: BlockKey) {
-        for dz in -1..=1 {
-            for dx in -1..=1 {
-                let k = key.offset(dx, dz);
-                if self.loose.contains(k)
-                    && let Err(at) = self.active.binary_search(&k)
-                {
-                    self.active.insert(at, k);
-                }
+    /// Wakes the loose soil that `cell`, or a cell next to it, lies in for the next pass: soil moves by how high its neighbours stand.
+    pub(crate) fn wake_round(&mut self, cell: CellPos) {
+        let [(west, north), (east, south)] =
+            [-1, 1].map(|n| BlockKey::of(CellPos::new(cell.x + n, cell.z + n)).coords());
+        for z in north..=south {
+            for x in west..=east {
+                self.wake(BlockKey::at(x, z));
             }
+        }
+    }
+
+    /// Wakes the loose soil of block `key` for the next pass.
+    pub(crate) fn wake(&mut self, key: BlockKey) {
+        if self.loose.contains(key)
+            && let Err(at) = self.active.binary_search(&key)
+        {
+            self.active.insert(at, key);
         }
     }
 }

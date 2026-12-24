@@ -34694,3 +34694,40 @@ doubles get.
 That is worth having as a test because it is the rotational integrator alone: no contact, no constraint, no gravity,
 and an answer that is a formula rather than a measurement. A change to how spin is integrated will move the first
 figure, and a change that quietly adds or takes energy will move the second.
+
+## 1272. The terrain runs on every thread, weather comes to each patch in its own turn, and a change is looked at as far as it reaches (`kn-stress` `terrain/halved.rs`, `kn-terrain-world` `directory/`, `relax/`, `cave/around.rs`, `kn-terrain` `step/run.rs`; S14, S15, S17 to S19, S21, S22, S24 to S28) (2026-12-24)
+
+**The gap.** After §1271 the terrain scenes still ran on one thread of four. A small world's physics step makes the calling thread the one thread of a pool of its own (§487), and every parallel loop called from that thread afterwards ran in that pool. The worst frames were the ones in which all the ground had its weather at once: 381 ms in the streaming scene.
+
+**Decided, with every scene's hash the same:**
+- **Every thread.** `kn_physics::wide` runs a piece of work on the pool the caller had before the step. The terrain works go through it.
+- **Machines in two halves** (`Halved`). What a wheel, a shoe, a blade or a tine finds under it only reads the world and the ground, so all the machines look at once. What they set and commit is then written in their order.
+- **A table of places.** `Directory` finds a patch, a block or a tile by its key in one look in an open-addressing table and not by a binary search. Everything that goes over all of them still goes in key order.
+- **Soil read once.** A cell's layers are read once for all the depths asked of it (`Column`): springing asked 160 times a step for each track shoe.
+- **Weather, the macro bake and the relaxation** plan on every thread and write in key order. A cell of loose soil whose every link is flatter than the gentlest slope any soil lies at is passed over before its soil is looked at.
+- **Faces.** The falls between neighbouring cells are found a row of bits at a time, and only a crest with a steep enough one within its march is looked at (`Around::steep`).
+
+**Decided, with new hashes:**
+- **Weather in turns.** Each patch still has one tick a second, of a second, but in its own of 60 turns, by its key. No step pays for all the ground. A region brought back runs the turns it missed. The second's water reaches a patch up to a second later than it did, and what falls on it is the same.
+- **A change is looked at as far as it reaches.** A changed cell had all nine patches round it checked for faces that cave and all nine blocks of loose soil woken. A crest looks one metre and soil one cell, so mostly one patch and one block are enough. A face that weather weakens by less than a step of moisture (§3.6) was at times looked at early for a change that could not reach it, and now waits for the step.
+- **Soil at rest is down as resting.** A block that nothing flowed in was left out of the pass's writing, so cells that had come to rest stayed marked as sliding, and started again on the slope that stops a slide and not on the steeper one that starts it. Now they are put down as resting. `soil_that_sleeps_has_nowhere_to_go` looks at a whole heap after every pass: no sleeping block would move.
+
+**Found**, on one machine, 5 runs each in turn, 120 frames after 30:
+
+| Scene | Average before, ms a frame | Now | Worst frame before | Now |
+|---|---|---|---|---|
+| T1 trench | 6.3 | 2.5 | 11.1 | 4.5 |
+| T1 digger | 19.9 | 7.5 | 35.0 | 18.1 |
+| T2 mud (60 frames) | 304 | 54 | 636 | 78 |
+| T3 dozer | 25.5 | 10.7 | 45.5 | 19.1 |
+| T4 tillage | 41.5 | 9.1 | 753 | 13.1 |
+| T5 streaming (60 frames) | 45.2 | 9.1 | 210 | 15.0 |
+| T6 everything (60 frames) | 308 | 63.6 | 929 | 87.7 |
+
+(Before is 45ceb940. The first two and the dozer's averages are 3 runs with the last piece, below, the rest 5 runs without it.)
+
+**Small work stays on its thread.** With all that, T1, the digger and T3 ran no faster on four threads than on one, the trench 1.5 times slower. Between two loops the pool's threads sleep: on this machine an empty piece of work handed to them takes 50 to 170 µs to come back, and each parallel loop 150 to 300 µs more than its share. So:
+- A loop holding less than half a millisecond's work is not split (`kn_terrain_world::least`, for rayon's `with_min_len`). Each loop says how long about one of its turns takes.
+- The works' two halves of a step run on the calling thread or on every thread, whichever has been quicker (`kn_physics::Quicker`): the slower way is tried again once in 64 steps. A step held up by something else on the machine counts as twice the mean at most: at its full time one such step had sent the works the slower way for 150 more. The clock chooses the threads and nothing else, as in §1366. Results never depend on them.
+
+**Left.** The dozer's and the digger's time is now nearly all on one thread and in their own sums: the relaxation of the heap, the pile before the blade, the tracks' looks. T2's budget of 2 ms is for one tyre look of 1 to 2.5 µs (`terrain.md` §7), and ours takes about 7 on a thread.

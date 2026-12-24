@@ -4,16 +4,18 @@ use kn_math::DVec3;
 use kn_physics::{ExternalKind, ExternalRowId, JointError, RowSide, World};
 use kn_terrain::{
     GroundPoint, Springing, Virgin, cell_middle, compaction_ahead, compaction_springing, ground_ahead, ground_points,
-    plane_height, sample, soil_left, virgin, virgin_pressure,
+    plane_height, sample, soil_left, virgin_of, virgin_pressure,
 };
 use kn_terrain_contact::{ContactOwner, MAX_SAMPLES, PatchQuery, PatchSample, SurfaceClass};
 use kn_terrain_soil::SoilKind;
-use kn_terrain_world::{CELL, CellPos, UNIT, World as Ground};
+use kn_terrain_world::{CELL, CellPos, UNIT, World as Ground, least};
 use kn_track::shoe::{Grousers, Plate};
 use kn_tyre::brush::Savkoor;
 use kn_units::{Meters, Newtons};
+use rayon::prelude::*;
 
 use super::super::Track;
+use super::super::crawler::Station;
 use super::super::prepare::{Footing, Yield, flat_punch, soil_punch};
 use super::rest::{bear, covered, resting};
 use crate::decks::{Laid, Tread};
@@ -164,27 +166,23 @@ impl GroundTrack {
         // A track past [`STEEP`] stands on its shoes' ends: only their share seen from above is over ground.
         let over = if flat.is_none() { face.map_or(1.0, |f| f.y) } else { 1.0 };
         let borne = self.track.links.map(|tension| Borne { pitch: self.track.plate.pitch.value(), tension });
-        let mut grounds = Vec::with_capacity(self.track.stations.len());
-        let (mut drag, mut moment, mut along) = (0.0, DVec3::ZERO, DVec3::ZERO);
-        for (k, station) in self.track.stations.iter().enumerate() {
+        let (id, way, plate) = (self.id, self.way, &self.track.plate);
+        // Every station looks at the ground by itself, so they do so at once.
+        let look = |(k, station): (usize, &Station)| {
             let point = pose.transform_point(station.local);
             if let Some(road) = decks.above(ground, point, Tread::Steel) {
-                grounds.push(Some(Footing { road, soil: None }));
-                if let Some(slot) = self.found.get_mut(k) {
-                    *slot = None;
-                }
-                continue;
+                return (Footing { road, soil: None }, None, None);
             }
-            let query = shoe_query((self.id, k), (cell, &self.track.plate), point, (forward, right));
+            let query = shoe_query((id, k), (cell, plate), point, (forward, right));
             let Probed { found, footing, ground_is, pressed, .. } =
                 probe(ground, &query, (point, flat), (station.state.load, (over, borne)));
             let stiffness = found.stiffness;
-            if footing.soil.is_some() && station.state.load > 0.0 {
+            let pays = (footing.soil.is_some() && station.state.load > 0.0).then(|| {
                 // The rut's floor, the lowest ground under the virgin plane, runs on along the ground's slope to the
                 // ground ahead. The station pays for the ground it presses for good, to that floor, by the work it took
                 // to press it there and the soil's coming back; what it presses its leader's rut in it is given back.
                 let under = DVec3::new(point.x, ground_is.floor.value(), point.z);
-                let ahead = under + forward * (self.way * 0.5 * (cell + CELL.value()));
+                let ahead = under + forward * (way * 0.5 * (cell + CELL.value()));
                 let low = |cell, _| plane_height((under, lies(flat, ground_is.normal)), cell_middle(cell));
                 let onto = ground_ahead(ground, (ahead, right), width);
                 let r = if stiffness.is_finite() {
@@ -194,14 +192,31 @@ impl GroundTrack {
                 } else {
                     compaction_ahead(ground, &onto, width, low).value()
                 };
+                let n = found.road.normal;
+                (r, point, (forward - n * n.dot(forward)).normalize_or(forward))
+            });
+            (footing, Some(found), pays)
+        };
+        let looks: Vec<_> = self
+            .track
+            .stations
+            .par_iter()
+            .with_min_len(least(self.track.stations.len(), 25))
+            .enumerate()
+            .map(look)
+            .collect();
+        let mut grounds = Vec::with_capacity(looks.len());
+        let (mut drag, mut moment, mut along) = (0.0, DVec3::ZERO, DVec3::ZERO);
+        let slots = self.found.iter_mut().map(Some).chain(core::iter::repeat_with(|| None));
+        for ((footing, found, pays), slot) in looks.into_iter().zip(slots) {
+            if let Some((r, point, way)) = pays {
                 drag += r;
                 moment += point * r;
-                let n = found.road.normal;
-                along += (forward - n * n.dot(forward)).normalize_or(forward) * r;
+                along += way * r;
             }
             grounds.push(Some(footing));
-            if let Some(slot) = self.found.get_mut(k) {
-                *slot = Some(found);
+            if let Some(slot) = slot {
+                *slot = found;
             }
         }
         // The drag acts along the ground where the stations that pay it stand, weighted by their shares.
@@ -310,9 +325,9 @@ pub(in crate::track_rows) fn probe(
     let mut found = sample(ground, query);
     let run = borne.map_or(1.0, |b| b.share(&found, query));
     let area = query.length.value() * width.value() * over * run;
-    let ground_is = virgin(ground, query, &found, width);
-    let ground_is = Virgin { normal: eased(DVec3::from_array(ground_is.normal)).to_array(), ..ground_is };
     let points = ground_points(ground, query, &found, width);
+    let ground_is = virgin_of(&points, query, &found);
+    let ground_is = Virgin { normal: eased(DVec3::from_array(ground_is.normal)).to_array(), ..ground_is };
     let n = face.unwrap_or_else(|| DVec3::from_array(ground_is.normal));
     // Soil that stands rigid until it yields holds the face at the ground it presses: at the higher ground its front has
     // only begun to come under, the ground it already stands in would carry nothing.

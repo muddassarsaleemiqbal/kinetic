@@ -3,13 +3,15 @@
 
 use std::time::Instant;
 
+use rayon::prelude::*;
+
 use kn_couple_dust::{Dirt, Wheel};
 use kn_couple_machines::IntakeAir;
 use kn_couple_terrain::{Boulders, Bucket, Drainage, DrainageSaved, Rooted};
 use kn_couple_traction::{Decks, Laid};
 use kn_dust::Cloud;
 use kn_math::DVec3;
-use kn_physics::{BodyId, World};
+use kn_physics::{BodyId, Quicker, World};
 use kn_terrain::Streamed;
 use kn_terrain::{Commit, Terrain, Weather};
 use kn_terrain_soil::{Ledger, SoilKind, TICK};
@@ -22,6 +24,7 @@ use crate::save::part;
 use crate::seen::{Moving, Rod};
 
 use super::dusty::Dusty;
+use super::halved::Halved;
 use super::spade;
 use super::wells::{Pump, Wells};
 
@@ -56,6 +59,10 @@ pub trait Machine: Send + Sync {
     /// The plates it holds in the ground, that its faces do not cave across: none for most.
     fn shores(&self, _: &World) -> Vec<Shore> {
         Vec::new()
+    }
+    /// It in halves, where its step comes so: [`Self::prepare`] and [`Self::commits`] are then theirs together.
+    fn halved(&mut self) -> Option<&mut dyn Halved> {
+        None
     }
     /// Phase 3: what it did to the ground over the step, as the terrain's commits.
     fn commits(&mut self, world: &mut World, ground: &Ground, out: &mut Vec<Commit>);
@@ -160,6 +167,9 @@ pub struct Works {
     dusty: Option<Dusty>,
     /// The shape its ground is to be worked to, where it has one.
     design: Option<Design>,
+    /// Whether [`Self::before`], and [`Self::after`] by which of the four steps from one settling of the soil to the next it is, are quicker here or on every thread.
+    before: Quicker,
+    after: [Quicker; 4],
 }
 
 /// A terrain scene: a multibody world and the works in it.
@@ -190,6 +200,8 @@ impl Works {
             wells: None,
             dusty: None,
             design: None,
+            before: Quicker::default(),
+            after: [Quicker::default(); 4],
         }
     }
 
@@ -448,6 +460,12 @@ impl Works {
     /// Phase 1, before the world's step: the ground near the machines brought in, where the works stream it, and every
     /// machine's controls and rows set from the ground.
     pub fn before(&mut self, world: &mut World) {
+        let mut way = self.before;
+        way.run(|| self.set(world));
+        self.before = way;
+    }
+
+    fn set(&mut self, world: &mut World) {
         if self.streams {
             let near: Vec<(Meters, Meters)> = self.machines.iter().filter_map(|m| m.place(world)).collect();
             if let Ok(done) = self.terrain.stream(&near) {
@@ -473,9 +491,16 @@ impl Works {
                 self.machines.iter_mut().for_each(|m| m.paved(world, &laid));
             }
         }
+        let ground = self.terrain.world();
         for m in &mut self.machines {
-            m.prepare(world, self.terrain.world());
+            match m.halved() {
+                Some(half) => half.begin(world),
+                None => m.prepare(world, ground),
+            }
         }
+        let seen: &World = world;
+        self.machines.par_iter_mut().filter_map(|m| m.halved()).for_each(|half| half.look(seen, ground));
+        self.machines.iter_mut().filter_map(|m| m.halved()).for_each(|half| half.set(world, ground));
         self.shore(world);
     }
 
@@ -490,9 +515,25 @@ impl Works {
     /// Phases 3 and 4, after the world's step: the machines commit their changes, the terrain steps, and the cut soil
     /// goes to its machines. The terrain's own step's time, ms.
     pub fn after(&mut self, world: &mut World) -> f64 {
+        let at = usize::try_from(self.terrain.steps() % 4).unwrap_or(0);
+        let mut way = self.after.get(at).copied().unwrap_or_default();
+        let took = way.run(|| self.take(world));
+        if let Some(slot) = self.after.get_mut(at) {
+            *slot = way;
+        }
+        took
+    }
+
+    fn take(&mut self, world: &mut World) -> f64 {
         let mut commits = core::mem::take(&mut self.commits);
-        for m in &mut self.machines {
-            m.commits(world, self.terrain.world(), &mut commits);
+        let (seen, ground): (&World, &Ground) = (world, self.terrain.world());
+        let told: Vec<_> =
+            self.machines.par_iter_mut().map(|m| m.halved().map(|half| half.tell(seen, ground))).collect();
+        for (m, told) in self.machines.iter_mut().zip(told) {
+            match told {
+                Some(told) => commits.extend(told),
+                None => m.commits(world, ground, &mut commits),
+            }
         }
         if let Some(b) = &mut self.boulders {
             b.watch(&commits);

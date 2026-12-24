@@ -176,15 +176,11 @@ impl Haul for Ideal {
     }
 
     fn prepare(&mut self, world: &mut World, ground: &Ground) {
-        for wheel in &mut self.wheels {
-            let _ = wheel.prepare(world, ground);
-        }
+        let _ = Shoe::all_prepare(&mut self.wheels, world, ground);
     }
 
     fn commits(&mut self, world: &mut World, ground: &Ground, out: &mut Vec<Commit>) {
-        for wheel in &mut self.wheels {
-            out.extend(wheel.commits(world, ground));
-        }
+        out.extend(Shoe::all_commits(&mut self.wheels, world, ground));
     }
 
     fn save_state(&self) -> Result<Vec<u8>, String> {

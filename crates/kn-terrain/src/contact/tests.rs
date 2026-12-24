@@ -8,7 +8,7 @@ use kn_units::{Meters, MetersPerSecond, Pascals, Seconds};
 use kn_math::DVec3;
 
 use crate::{
-    Commit, Edit, Springing, Terrain, Weather, compaction_ahead, compaction_springing, crossed, ground_ahead,
+    Ahead, Commit, Edit, Springing, Terrain, Weather, compaction_ahead, compaction_springing, crossed, ground_ahead,
     ground_points, lean, plane_rut_edits, pressed_depth, remembered_each, remembered_on, rut_edits, sample, virgin,
     virgin_pressure, within_capacity, yields_to,
 };
@@ -377,7 +377,7 @@ fn ground_in_layers_is_pressed_layer_by_layer() {
     let _ = terrain.step(commits, &Weather::default(), DT);
     close(pressed_depth(terrain.world(), cell, width).value(), 0.2, 1e-9);
     let (onto, again) = resist(&terrain);
-    assert!(onto.iter().all(|(_, datum)| datum.value().abs() < 1e-9), "{onto:?}");
+    assert!(onto.iter().all(|a| a.datum.value().abs() < 1e-9), "{onto:?}");
     assert!(again < 1e-3 * work(loam, 0.05), "{again} N");
 }
 
@@ -539,10 +539,11 @@ fn a_hillside_is_pressed_square_to_its_ground() {
         // One point's datum, four times over: the cells beside it stand higher or lower.
         let point = |world: &World| {
             let bank = f64::from(i32::try_from(world.solid_units(cell)).unwrap()) * 40e-6;
-            [(cell, Meters::new(bank + pressed_depth(world, cell, width).value())); 4]
+            let yielded = pressed_depth(world, cell, width);
+            [Ahead { cell, datum: Meters::new(bank + yielded.value()), yielded }; 4]
         };
         let onto = point(terrain.world());
-        let datum = onto[0].1.value();
+        let datum = onto[0].datum.value();
         let low = datum - sunk / cos;
         let bears = virgin_pressure(terrain.world(), cell, (datum, low), width);
         close(bears.value(), law.pressure(width, Meters::new(sunk)).value(), 1e-9);
@@ -569,7 +570,7 @@ fn a_hillside_is_pressed_square_to_its_ground() {
             terrain.world().solid_units(cell),
             pressed_depth(terrain.world(), cell, width).value()
         );
-        let again = point(terrain.world())[0].1.value();
+        let again = point(terrain.world())[0].datum.value();
         assert!((again - datum).abs() < 1e-3 * sunk, "the hill at {datum} reads {again}");
     }
 }

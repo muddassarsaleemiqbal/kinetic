@@ -4,11 +4,11 @@
 use kn_math::DVec3;
 use kn_physics::{BodyId, ExternalKind, ExternalRowId, JointError, JointId, RowSide, World};
 use kn_terrain::{
-    GroundPoint, Virgin, cell_middle, compaction_ahead, crossed, ground_ahead, ground_points, plane_height,
-    pressed_depth, sample, virgin,
+    Ahead, Commit, GroundPoint, Virgin, cell_middle, compaction_ahead, crossed, ground_ahead, ground_points,
+    plane_height, pressed_depth, sample, virgin_of,
 };
 use kn_terrain_contact::{ContactOwner, MAX_SAMPLES, PatchQuery, PatchSample, SurfaceClass};
-use kn_terrain_world::{CELL, CellPos, GRAVITY, UNIT, World as Ground};
+use kn_terrain_world::{CELL, CellPos, GRAVITY, UNIT, World as Ground, least};
 use kn_tyre::brush::Savkoor;
 use kn_tyre::gas::Edge;
 use kn_tyre::patch::half_length;
@@ -19,6 +19,7 @@ use kn_tyre::soft::Lugs;
 use kn_tyre::thermal::Tread;
 use kn_tyre::wet::{drag, drainage, grip, hydroplaning_speed};
 use kn_units::{Meters, MetersPerSecond, Newtons, Pascals};
+use rayon::prelude::*;
 
 use super::super::wheel::IDLE_NORMAL;
 use super::super::{ASPHALT_MODULUS, ASPHALT_POISSON, Around, Life, Plane, Road, RoadPoint, Soil, Tyre};
@@ -106,6 +107,25 @@ pub struct GroundTyre {
     /// Where a kerb bears on its side, from its middle, and which way that is, where one does.
     #[serde(default)]
     bears: Option<(DVec3, DVec3)>,
+    /// What its rows hold for the coming step, where it has looked ahead ([`Self::foresee`]) and not set it yet: never at the end of a step, so no save
+    /// has it.
+    #[serde(skip)]
+    foreseen: Option<Box<Seen>>,
+}
+
+/// What a tyre's look at the ground found for the coming step.
+#[derive(Clone, Debug, PartialEq)]
+struct Seen {
+    /// Its wheel over the ground, its right, and what stands upright against it; none lying on its side, its rows idle.
+    stands: Option<(Wheel, Felt)>,
+    found: Option<Found>,
+    stood: Option<f64>,
+    /// Whether it is on soil, and how fast it spins there, rad/s.
+    mud: (bool, f64),
+    /// How deep it stands between the walls of its rut, m.
+    deep: f64,
+    /// Which way the ground's drag holds it back, and by how much, N.
+    drag: (DVec3, f64),
 }
 
 /// A road that is nowhere: the tyre's rows idle on it.
@@ -153,6 +173,7 @@ impl GroundTyre {
             told: None,
             edge: Edge::KERB,
             bears: None,
+            foreseen: None,
         })
     }
 
@@ -214,14 +235,9 @@ impl GroundTyre {
 
     /// What its lugs' dents in the soil `onto` which it comes hold it back with, at its `pressure` on the ground: their work over a smooth tread's on each of the points, `floor` the tread's
     /// there (`kn_tyre::soft::Lugs`).
-    fn dents(
-        &self,
-        ground: &Ground,
-        onto: &[(CellPos, Meters); 4],
-        (pressure, floor): (Pascals, impl Fn(CellPos) -> f64),
-    ) -> f64 {
+    fn dents(&self, ground: &Ground, onto: &[Ahead; 4], (pressure, floor): (Pascals, impl Fn(CellPos) -> f64)) -> f64 {
         let Some(lugs) = self.lugs() else { return 0.0 };
-        let each = onto.iter().filter_map(|&(cell, datum)| {
+        let each = onto.iter().filter_map(|&Ahead { cell, datum, .. }| {
             let bank = crossed(ground, cell, datum.value(), floor(cell)).last()?;
             let held = (pressed_depth(ground, cell, lugs.tread).value() - bank.top) * bank.lean;
             let bears = Pascals::new(pressure.value().min(bank.pressure(lugs.tread).value()));
@@ -268,22 +284,83 @@ impl GroundTyre {
             (forward, right, self.way),
             (field(ground, low, forward), field(ground, low, right), (lowest, wrap)),
         )
-        .unwrap_or_else(|| virgin(ground, query, found, presses.width))
+        .unwrap_or_else(|| virgin_of(points, query, found))
     }
 
     /// Sets the rows for the coming step from what lies under the patch on `ground`. False where the wheel is gone or
     /// the world refused a row.
     pub fn prepare(&mut self, world: &mut World, ground: &Ground) -> bool {
+        let Some(seen) = self.foreseen.take().or_else(|| self.look(world, ground)) else { return false };
+        let hold = |cap: f64| ExternalKind::Bounded { cap: cap.max(0.0), slope: 0.0, rate: 0.0 };
+        let (Some((rides, felt)), Some(found)) = (seen.stands, seen.found) else {
+            (self.found, self.stood) = (None, None);
+            return world.set_external_row(self.resist, hold(0.0)) && self.tyre.prepare(world, &Clear);
+        };
+        if !self.stops(world, &rides, &felt) {
+            return false;
+        }
+        (self.far, self.stood, self.found) = (None, seen.stood, Some(found));
+        // The compaction resists along the ground.
+        let (force, resist) = seen.drag;
+        let side = [RowSide::Body { body: self.tyre.wheel, force, point: rides.centre, moment: DVec3::ZERO }];
+        let touching = self.tyre.prepare_held(world, &found.plane, found.cap);
+        self.muddied(world, seen.mud.0.then_some((ground, rides.centre)), seen.mud.1);
+        touching
+            && self.walled(world, &found.sample, rides.right, seen.deep)
+            && world.set_external_row_sides(self.resist, &side)
+            && world.set_external_row(self.resist, hold(if self.tyre.state.touching { resist } else { 0.0 }))
+    }
+
+    /// Works out what [`Self::prepare`] sets for the coming step without touching the world, so many tyres can look at the ground
+    /// at once. The next `prepare` sets it as it was found: neither the wheel nor the ground may move between the two.
+    pub fn foresee(&mut self, world: &World, ground: &Ground) {
+        self.foreseen = self.look(world, ground);
+    }
+
+    /// [`Self::foresee`] for [`Self::prepare_over`] `decks`.
+    pub fn foresee_over(&mut self, world: &World, ground: &Ground, decks: &Laid) {
+        let on = world.pose(self.tyre.wheel).is_some_and(|p| decks.above(ground, p.position, Shoe::Rubber).is_some());
+        self.foreseen = if on { None } else { self.look(world, ground) };
+    }
+
+    /// [`Self::prepare_over`] `decks` of all of `tyres`, their looks at the ground taken at once. False where any's is.
+    pub fn all_prepare_over(tyres: &mut [Self], world: &mut World, ground: &Ground, decks: &Laid) -> bool {
+        let seen: &World = world;
+        let least = least(tyres.len(), 40);
+        tyres.par_iter_mut().with_min_len(least).for_each(|t| t.foresee_over(seen, ground, decks));
+        tyres.iter_mut().map(|t| t.prepare_over(world, ground, decks)).filter(|set| !set).count() == 0
+    }
+
+    /// [`Self::prepare`] of all of `tyres`, their looks at the ground taken at once. False where any's is.
+    pub fn all_prepare(tyres: &mut [Self], world: &mut World, ground: &Ground) -> bool {
+        let seen: &World = world;
+        let least = least(tyres.len(), 40);
+        tyres.par_iter_mut().with_min_len(least).for_each(|t| t.foresee(seen, ground));
+        tyres.iter_mut().map(|t| t.prepare(world, ground)).filter(|set| !set).count() == 0
+    }
+
+    /// [`Self::finish`] and [`Self::commits`] of all of `tyres`, found at once, in their order.
+    pub fn all_after(tyres: &mut [Self], world: &World, ground: &Ground) -> Vec<Commit> {
+        let after = |t: &mut Self| {
+            t.finish(world);
+            t.commits(world, ground)
+        };
+        let least = least(tyres.len(), 15);
+        let each: Vec<Vec<Commit>> = tyres.par_iter_mut().with_min_len(least).map(after).collect();
+        each.into_iter().flatten().collect()
+    }
+
+    /// What its rows hold for the coming step, from what lies under the patch on `ground`. None where the wheel is gone.
+    fn look(&mut self, world: &World, ground: &Ground) -> Option<Box<Seen>> {
         let wheel = self.tyre.wheel;
-        let (Some(pose), Some((v, w))) = (world.pose(wheel), world.velocity(wheel)) else { return false };
+        let (pose, (v, w)) = world.pose(wheel).zip(world.velocity(wheel))?;
         let centre = pose.position;
         let axle = pose.rotation * self.tyre.axle;
         let forward = DVec3::Y.cross(axle);
         let forward = DVec3::new(forward.x, 0.0, forward.z).normalize_or_zero();
-        let hold = |cap: f64| ExternalKind::Bounded { cap: cap.max(0.0), slope: 0.0, rate: 0.0 };
         if forward == DVec3::ZERO {
-            (self.found, self.stood) = (None, None);
-            return world.set_external_row(self.resist, hold(0.0)) && self.tyre.prepare(world, &Clear);
+            let (mud, drag) = ((false, 0.0), (forward, 0.0));
+            return Some(Box::new(Seen { stands: None, found: None, stood: None, mud, deep: 0.0, drag }));
         }
         let right = forward.cross(DVec3::Y);
         // It turns about only when its centre moves at least a 40 µm unit back the other way in a step, as a rolling
@@ -316,7 +393,7 @@ impl GroundTyre {
         // It stands on its rut's floor, or over it where it has climbed out of it onto the ground ahead.
         let mut depth = datum - ground_is.floor.value();
         if let (Some(onto), Some(stood)) = (&onto, self.stands_on(centre, datum)) {
-            let surface = onto.iter().map(|&(cell, _)| bank(ground, cell)).sum::<f64>() / 4.0;
+            let surface = onto.iter().map(|a| bank(ground, a.cell)).sum::<f64>() / 4.0;
             let virgin = plane_height((DVec3::new(centre.x, datum, centre.z), ground_is.normal), ahead).value();
             let carries = |z: f64| carried(layers(z), &soft, most);
             let mean = layers(depth).last().map_or(1.0, |c| (3.0 - c.law.n) / 3.0);
@@ -328,9 +405,11 @@ impl GroundTyre {
         }
         let floor = datum - depth;
         let slopes = [field(ground, low, forward), field(ground, low, right)];
-        let Some(ledge) = self.ledge(world, ground, (centre, forward, right), (&query, slopes, floor, presses)) else {
-            return false;
-        };
+        let (rides, felt) = self.feels(ground, (centre, forward, right), (&query, slopes, floor, presses));
+        let ledge = felt.road.map(|road| {
+            let (point, normal) = rides.plane(road, slopes);
+            (point, normal, felt.rock)
+        });
         let level = (DVec3::new(centre.x, floor, centre.z), DVec3::from_array(ground_is.normal));
         let (point, normal) = ledge.map_or(level, |(point, normal, _)| (point, normal));
         let onto = onto.filter(|_| ledge.is_none());
@@ -365,31 +444,25 @@ impl GroundTyre {
             (f64::INFINITY, 0.0)
         };
         let resist = resist + self.cover(ground, (ahead, right), (found.water_depth, v.dot(forward)));
-        (self.far, self.stood) = (None, onto.is_some().then_some(depth));
         let (over, ledge) = (trodden(&points), ledge.is_some());
-        self.found = Some(Found { sample: found, query, plane, datum, over, cap, ledge, lip });
-        // The compaction resists along the ground.
-        let along = (forward - normal * normal.dot(forward)).normalize_or(forward);
-        let side = [RowSide::Body { body: wheel, force: along, point: centre, moment: DVec3::ZERO }];
-        let touching = self.tyre.prepare_held(world, &plane, cap);
-        self.muddied(world, on_soil.then_some((ground, centre)), w.dot(axle));
-        touching
-            && self.walled(world, &found, right, if onto.is_some() { depth } else { 0.0 })
-            && world.set_external_row_sides(self.resist, &side)
-            && world.set_external_row(self.resist, hold(if self.tyre.state.touching { resist } else { 0.0 }))
+        Some(Box::new(Seen {
+            stands: Some((rides, felt)),
+            found: Some(Found { sample: found, query, plane, datum, over, cap, ledge, lip }),
+            stood: onto.is_some().then_some(depth),
+            mud: (on_soil, w.dot(axle)),
+            deep: if onto.is_some() { depth } else { 0.0 },
+            drag: ((forward - normal * normal.dot(forward)).normalize_or(forward), resist),
+        }))
     }
 
-    /// The plane it rides on where it is on a ledge of `ground`, by a point and its normal, and the row of any wall it is
-    /// against set (`super::ledge`): the wheel's middle, its heading and right, its patch's `query`, the field's `slopes`
-    /// along and across, its `floor` in the soil and how hard it
-    /// presses it; and whether rock is part of the ledge, not packed soil alone. `None` if the world refused the row.
-    fn ledge(
-        &mut self,
-        world: &mut World,
+    /// What the wheel feels of the ledges and walls of `ground` (`super::ledge`): the wheel's middle, its heading and right, its patch's `query`, the
+    /// field's `slopes` along and across, its `floor` in the soil and how hard it `presses` it.
+    fn feels(
+        &self,
         ground: &Ground,
         (centre, forward, right): (DVec3, DVec3, DVec3),
         (query, slopes, floor, presses): (&PatchQuery, [f64; 2], f64, Presses),
-    ) -> Option<Option<(DVec3, DVec3, bool)>> {
+    ) -> (Wheel, Felt) {
         // The cams stand apart as the patch is long under the tyre's nominal load (§174).
         let size = self.tyre.size;
         let nominal = size.spring.deflection(size.load.nominal_load, size.placard);
@@ -398,12 +471,7 @@ impl GroundTyre {
         let rides = Wheel { centre, forward, right, free: size.free.value(), half, width, travel };
         let lanes = [0, 1, 2, 3].map(|k| query.sample_offsets.get(k).map_or(0.0, |o| o.1.value()));
         let felt = felt(ground, &rides, lanes, (slopes, floor, presses));
-        self.stops(world, &rides, &felt).then(|| {
-            felt.road.map(|road| {
-                let (point, normal) = rides.plane(road, slopes);
-                (point, normal, felt.rock)
-            })
-        })
+        (rides, felt)
     }
 
     /// Sets the rows of the wall the wheel `rides` into and of the kerb against its side (`super::ledge`). The wall pushes it
@@ -582,8 +650,8 @@ fn bank(ground: &Ground, cell: CellPos) -> f64 {
 }
 
 /// How high the ground a tyre comes `onto` stands over its rut's floor there, `under`, in the mean: its tread wraps it.
-fn climbs(ground: &Ground, onto: Option<&[(CellPos, Meters); 4]>, under: impl Fn(CellPos) -> f64) -> Meters {
-    let over = onto.into_iter().flatten().map(|&(cell, _)| bank(ground, cell) - under(cell)).sum::<f64>();
+fn climbs(ground: &Ground, onto: Option<&[Ahead; 4]>, under: impl Fn(CellPos) -> f64) -> Meters {
+    let over = onto.into_iter().flatten().map(|a| bank(ground, a.cell) - under(a.cell)).sum::<f64>();
     Meters::new((over / 4.0).max(0.0))
 }
 

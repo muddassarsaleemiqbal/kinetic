@@ -122,13 +122,23 @@ impl Ledger {
         if want == 0 {
             return out;
         }
-        let mut rems = [(0u128, 0usize); 8];
+        // The share `t want / total` and what it leaves: in 64 bits where the product surely fits, at a tenth of the cost.
+        let small = total <= u64::from(u32::MAX);
+        let split = |t: u64| {
+            if small {
+                let share = t * want;
+                return (share / total, share % total);
+            }
+            let share = u128::from(t) * u128::from(want);
+            let part = |n: u128| u64::try_from(n).unwrap_or(0);
+            (part(share / u128::from(total)), part(share % u128::from(total)))
+        };
+        let mut rems = [(0u64, 0usize); 8];
         let mut given = 0u64;
         for (k, (&t, (o, r))) in self.ticks.iter().zip(out.ticks.iter_mut().zip(rems.iter_mut())).enumerate() {
-            let share = u128::from(t) * u128::from(want);
-            let floor = share / u128::from(total);
-            *o = u64::try_from(floor).unwrap_or(0);
-            *r = (share % u128::from(total), k);
+            let (floor, rem) = split(t);
+            *o = floor;
+            *r = (rem, k);
             given = given.saturating_add(*o);
         }
         // Largest remainder first, the lower kind first on a tie.

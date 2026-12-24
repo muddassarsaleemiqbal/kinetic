@@ -86,7 +86,7 @@ pub use machine::MachineRefusal;
 pub use mounted::MountForce;
 pub use notes::{Burden, Notebook, Notes};
 pub use payload::Payload;
-pub use pool::{set_thread_start, wide};
+pub use pool::{Quicker, set_thread_start, wide};
 pub use pushes::RowPush;
 pub use reshape::Piece;
 pub use ropes::RopeDesc;

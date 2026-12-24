@@ -370,16 +370,11 @@ impl Machine for Hauler {
         if let Some(bed) = &mut self.bed {
             let _ = bed.load.prepare(world);
         }
-        for tyre in &mut self.tyres {
-            let _ = tyre.prepare(world, ground);
-        }
+        let _ = GroundTyre::all_prepare(&mut self.tyres, world, ground);
     }
 
     fn commits(&mut self, world: &mut World, ground: &Ground, out: &mut Vec<Commit>) {
-        for tyre in &mut self.tyres {
-            tyre.finish(world);
-            out.extend(tyre.commits(world, ground));
-        }
+        out.extend(GroundTyre::all_after(&mut self.tyres, world, ground));
         if let Some(bed) = &mut self.bed {
             out.extend(bed.load.commits(world));
             // What a loader lets go of over it falls into it.

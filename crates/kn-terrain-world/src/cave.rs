@@ -2,6 +2,7 @@
 //! to the height the soil holds over that run, and the failed bank becomes loose soil of exactly its mass. Loads on the
 //! ground behind a face break it sooner (`bear.rs`), and shoring holds it up (`shore.rs`).
 
+mod around;
 mod bear;
 mod face;
 mod pass;

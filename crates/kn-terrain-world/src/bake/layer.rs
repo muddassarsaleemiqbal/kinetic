@@ -1,8 +1,10 @@
 //! The baked layer.
 
+use rayon::prelude::*;
+
 use crate::coord::{CellPos, PatchKey};
 use crate::directory::Directory;
-use crate::relax::loose_units;
+use crate::spread::least;
 use crate::world::World;
 
 /// The mean change that bakes: 5 cm (`terrain.md` §2.5).
@@ -59,32 +61,44 @@ impl World {
     /// Bakes patch `key`'s four macro cells: each one's mean change of the surface (solid and loose) from the macro
     /// ground, kept where it is 5 cm or more, cleared where it is less.
     pub fn bake(&mut self, key: PatchKey) {
-        let o = key.origin();
-        for mz in 0..2 {
-            for mx in 0..2 {
-                let (x0, z0) = (o.x + mx * SIDE, o.z + mz * SIDE);
-                let mut sum = 0.0f64;
-                for z in z0..z0 + SIDE {
-                    for x in x0..x0 + SIDE {
-                        let c = CellPos::new(x, z);
-                        let d = i32::try_from(self.solid_units(c) - self.original_units(c)).map_or(0.0, f64::from);
-                        sum += d + loose_units(self.loose_ticks(c));
-                    }
-                }
-                // Units are 40 µm: a mean of `sum / 256` units is `sum / 256 / 25` mm, rounded toward zero.
-                let mm = (sum / 6400.0).trunc();
-                // A macro node's Morton key (the same interleaving as a patch's).
-                let node = PatchKey::at(x0.div_euclid(SIDE), z0.div_euclid(SIDE)).0;
-                let whole = if mm.abs() < 2_147_483_647.0 { i32::try_from(mm_to_i64(mm)).unwrap_or(0) } else { 0 };
-                if i64::from(whole).abs() >= BAKE_THRESHOLD_MM {
-                    if let Some(v) = self.baked.cells.get_or_insert_with(node, || whole) {
-                        *v = whole;
-                    }
-                } else {
-                    let _ = self.baked.cells.remove(node);
-                }
+        self.lay_baked(self.baked_of(key));
+    }
+
+    /// [`Self::bake`] of each of the patches `keys`, what they come to found at once.
+    pub fn bake_each(&mut self, keys: &[PatchKey]) {
+        let each: Vec<[(u64, i32); 4]> =
+            keys.par_iter().with_min_len(least(keys.len(), 15)).map(|&key| self.baked_of(key)).collect();
+        each.into_iter().for_each(|cells| self.lay_baked(cells));
+    }
+
+    /// Keeps the changes of macro `cells`, by their keys, mm, that are 5 cm or more, and clears the others.
+    fn lay_baked(&mut self, cells: [(u64, i32); 4]) {
+        for (node, whole) in cells {
+            if i64::from(whole).abs() < BAKE_THRESHOLD_MM {
+                let _ = self.baked.cells.remove(node);
+            } else if let Some(v) = self.baked.cells.get_or_insert_with(node, || whole) {
+                *v = whole;
             }
         }
+    }
+
+    /// The mean change of the surface of patch `key`'s four macro cells from the macro ground, mm, each with its key.
+    fn baked_of(&self, key: PatchKey) -> [(u64, i32); 4] {
+        let o = key.origin();
+        [(0, 0), (1, 0), (0, 1), (1, 1)].map(|(mx, mz)| {
+            let (x0, z0) = (o.x + mx * SIDE, o.z + mz * SIDE);
+            let mut sum = 0.0f64;
+            let cells = (z0..z0 + SIDE).flat_map(|z| (x0..x0 + SIDE).map(move |x| CellPos::new(x, z)));
+            for (c, (solid, loose)) in cells.zip(self.heights(CellPos::new(x0, z0), [SIDE; 2])) {
+                let d = i32::try_from(solid - self.original_units(c)).map_or(0.0, f64::from);
+                sum += d + loose;
+            }
+            // Units are 40 µm: a mean of `sum / 256` units is `sum / 256 / 25` mm, rounded toward zero.
+            let mm = (sum / 6400.0).trunc();
+            // A macro node's Morton key (the same interleaving as a patch's).
+            let node = PatchKey::at(x0.div_euclid(SIDE), z0.div_euclid(SIDE)).0;
+            (node, if mm.abs() < 2_147_483_647.0 { i32::try_from(mm_to_i64(mm)).unwrap_or(0) } else { 0 })
+        })
     }
 
     /// The baked layer.

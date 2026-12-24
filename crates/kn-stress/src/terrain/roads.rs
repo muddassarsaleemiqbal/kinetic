@@ -23,6 +23,7 @@ use kn_terrain_soil::{Ledger, SoilKind};
 use kn_terrain_world::{CellPos, GRAVITY, MacroMap, Strata, World as Ground};
 use kn_units::{KilogramsPerCubicMeter, Meters, MetersPerSecond, Pascals};
 
+use super::halved::{self, Halved};
 use super::{Machine, Site, drawn};
 use crate::Hasher;
 use crate::save::part;
@@ -99,18 +100,37 @@ impl Vehicle {
     }
 }
 
-impl Machine for Vehicle {
-    fn prepare(&mut self, world: &mut World, ground: &Ground) {
+impl Halved for Vehicle {
+    fn begin(&mut self, world: &mut World) {
         let _ = self.drive(world);
+    }
+
+    fn look(&mut self, world: &World, ground: &Ground) {
+        Shoe::all_foresee(&mut self.wheels, world, ground);
+    }
+
+    fn set(&mut self, world: &mut World, ground: &Ground) {
         for wheel in &mut self.wheels {
             let _ = wheel.prepare(world, ground);
         }
     }
 
+    fn tell(&mut self, world: &World, ground: &Ground) -> Vec<Commit> {
+        Shoe::all_commits(&mut self.wheels, world, ground)
+    }
+}
+
+impl Machine for Vehicle {
+    fn halved(&mut self) -> Option<&mut dyn Halved> {
+        Some(self)
+    }
+
+    fn prepare(&mut self, world: &mut World, ground: &Ground) {
+        halved::prepare(self, world, ground);
+    }
+
     fn commits(&mut self, world: &mut World, ground: &Ground, out: &mut Vec<Commit>) {
-        for wheel in &mut self.wheels {
-            out.extend(wheel.commits(world, ground));
-        }
+        out.extend(self.tell(world, ground));
     }
 
     fn fill(&mut self, _world: &mut World, _id: u32, _soil: &mut Ledger) -> bool {

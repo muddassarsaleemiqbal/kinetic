@@ -50,7 +50,7 @@ const CLIMBS: f64 = 0.8;
 
 /// A wheel over the ground: its centre, its level heading and the way to its right, its free radius and half its patch's
 /// length.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Wheel {
     pub centre: DVec3,
     pub forward: DVec3,

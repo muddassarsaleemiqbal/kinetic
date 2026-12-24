@@ -239,9 +239,7 @@ impl Machine for Tractor {
     fn prepare(&mut self, world: &mut World, ground: &Ground) {
         let _ = self.drive(world);
         let start = Instant::now();
-        for tyre in &mut self.tyres {
-            let _ = tyre.prepare(world, ground);
-        }
+        let _ = GroundTyre::all_prepare(&mut self.tyres, world, ground);
         self.gauge.add(start);
         for asked in self.gauge.asked() {
             self.told(world, asked);
@@ -278,10 +276,7 @@ impl Machine for Tractor {
             out.extend(heel.commits(world, ground));
         }
         let start = Instant::now();
-        for tyre in &mut self.tyres {
-            tyre.finish(world);
-            out.extend(tyre.commits(world, ground));
-        }
+        out.extend(GroundTyre::all_after(&mut self.tyres, world, ground));
         self.gauge.add(start);
         let reading = self.reading(world);
         self.gauge.set(reading);

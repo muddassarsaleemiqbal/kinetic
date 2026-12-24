@@ -11,7 +11,7 @@
 use kn_terrain_world::{PatchKey, REGION_PATCHES, RegionKey, SaveError};
 use kn_units::Meters;
 
-use super::run::Terrain;
+use super::run::{Spell, Terrain, turn_of};
 use crate::weather::weather_over;
 
 /// How near a machine brings a region back: 512 m, the design's prefetch ring (§2.5), past 12 s at 40 m/s.
@@ -66,13 +66,13 @@ impl Terrain {
         let first = self.ticks - u64::try_from(self.history.len()).unwrap_or(0);
         let skip = usize::try_from(since.saturating_sub(first)).unwrap_or(usize::MAX);
         let missed: Vec<_> = self.history.iter().skip(skip).copied().collect();
-        for (weather, dt) in missed {
-            let slumped = weather_over(&mut self.world, &weather, dt, &keys);
+        for (weather, dt, turn) in missed {
+            let due: Vec<PatchKey> =
+                keys.iter().copied().filter(|&key| turn.is_none_or(|t| turn_of(key) == t)).collect();
+            let slumped = weather_over(&mut self.world, &weather, dt, &due);
             self.slump(&slumped);
         }
-        for key in keys {
-            self.world.bake(key);
-        }
+        self.world.bake_each(&keys);
     }
 
     /// Runs the missed weather on every region a change brought back during the step.
@@ -83,14 +83,14 @@ impl Terrain {
     }
 
     /// Counts a weather tick, keeping its weather while a region away has missed it.
-    pub(super) fn remember(&mut self, weather: crate::Weather, dt: kn_units::Seconds) {
+    pub(super) fn remember(&mut self, spell: Spell) {
         self.ticks += 1;
         let oldest = self.world.stowed_regions().iter().filter_map(|&r| self.world.stowed_since(r)).min();
         let Some(oldest) = oldest else {
             self.history.clear();
             return;
         };
-        self.history.push((weather, dt));
+        self.history.push(spell);
         let first = self.ticks - u64::try_from(self.history.len()).unwrap_or(0);
         let drop = usize::try_from(oldest.saturating_sub(first)).unwrap_or(0).min(self.history.len());
         let _ = self.history.drain(..drop);

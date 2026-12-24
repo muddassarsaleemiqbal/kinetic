@@ -257,24 +257,21 @@ impl Rolling {
 
     /// Phase 1: the tyres' rows set from the ground.
     pub fn prepare(&mut self, world: &mut World, ground: &Ground) {
-        for tyre in &mut self.tyres {
-            let _ = if self.far { tyre.prepare_far(world, ground) } else { tyre.prepare(world, ground) };
+        if self.far {
+            self.tyres.iter_mut().for_each(|t| _ = t.prepare_far(world, ground));
+        } else {
+            let _ = GroundTyre::all_prepare(&mut self.tyres, world, ground);
         }
     }
 
     /// [`Self::prepare`] with decks over the ground, such as a bridge's.
     pub fn prepare_over(&mut self, world: &mut World, ground: &Ground, decks: &Laid) {
-        for tyre in &mut self.tyres {
-            let _ = tyre.prepare_over(world, ground, decks);
-        }
+        let _ = GroundTyre::all_prepare_over(&mut self.tyres, world, ground, decks);
     }
 
     /// Phase 3: the tyres' step finished, and their ruts as the terrain's commits.
     pub fn commits(&mut self, world: &World, ground: &Ground, out: &mut Vec<Commit>) {
-        for tyre in &mut self.tyres {
-            tyre.finish(world);
-            out.extend(tyre.commits(world, ground));
-        }
+        out.extend(GroundTyre::all_after(&mut self.tyres, world, ground));
     }
 
     /// A flash goes over the steel body and jumps from one wheel's rim, the one `pick` names, through its tyre to the

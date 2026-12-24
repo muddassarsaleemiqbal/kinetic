@@ -46,18 +46,30 @@ pub fn pressed_depth(world: &World, cell: CellPos, width: Meters) -> Meters {
     if through { Meters::new(bank.bottom - dug) } else { z }
 }
 
+/// One point of the ground a contact rolls onto ([`ground_ahead`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Ahead {
+    /// The cell under it.
+    pub cell: CellPos,
+    /// Its virgin datum.
+    pub datum: Meters,
+    /// How deep under that the ground has yielded there already, at the contact's width ([`pressed_depth`]).
+    pub yielded: Meters,
+}
+
 /// The ground a rolling contact rolls onto: the cells at four points across the contact's `width` at `ahead`, and each
 /// point's virgin datum, the bank's height plus the depth Bekker's virgin curve reaches at the pressure that cell
 /// remembers, through the law of the soil that carried it ([`pressed_depth`]). Bekker's sinkage `z` and compaction
 /// resistance are measured from this ground, the surface the contact's front first meets (Bekker 1956; Wong, *Theory of
 /// Ground Vehicles*, 4th ed., 2008, §4.1, fig. 4.1); the contact's own rut lies behind it.
 #[must_use]
-pub fn ground_ahead(world: &World, (ahead, right): (DVec3, DVec3), width: Meters) -> [(CellPos, Meters); 4] {
+pub fn ground_ahead(world: &World, (ahead, right): (DVec3, DVec3), width: Meters) -> [Ahead; 4] {
     [-0.375, -0.125, 0.125, 0.375].map(|r| {
         let p = ahead + right * (r * width.value());
         let cell = CellPos::under(Meters::new(p.x), Meters::new(p.z));
-        let datum = units_m(world.solid_units(cell)) + pressed_depth(world, cell, width).value();
-        (cell, Meters::new(datum))
+        let yielded = pressed_depth(world, cell, width);
+        let datum = Meters::new(units_m(world.solid_units(cell)) + yielded.value());
+        Ahead { cell, datum, yielded }
     })
 }
 
@@ -72,16 +84,15 @@ pub fn ground_ahead(world: &World, (ahead, right): (DVec3, DVec3), width: Meters
 #[must_use]
 pub fn compaction_ahead(
     world: &World,
-    ahead: &[(CellPos, Meters); 4],
+    ahead: &[Ahead; 4],
     width: Meters,
     low: impl Fn(CellPos, Meters) -> Meters,
 ) -> Newtons {
     let sum: f64 = ahead
         .iter()
-        .map(|&(cell, datum)| {
-            let yielded = pressed_depth(world, cell, width).value();
+        .map(|&Ahead { cell, datum, yielded }| {
             crossed(world, cell, datum.value(), low(cell, datum).value())
-                .map(|c| work_between(&c, width, yielded))
+                .map(|c| work_between(&c, width, yielded.value()))
                 .sum::<f64>()
         })
         .sum();
@@ -165,9 +176,14 @@ pub fn ground_points(world: &World, q: &PatchQuery, found: &PatchSample, width: 
 /// length of its patch, and measures its sinkage from the ground it pressed.
 #[must_use]
 pub fn virgin(world: &World, q: &PatchQuery, found: &PatchSample, width: Meters) -> Virgin {
+    virgin_of(&ground_points(world, q, found, width), q, found)
+}
+
+/// [`virgin`] through the points `read` under the patch, where they are to hand.
+#[must_use]
+pub fn virgin_of(read: &[GroundPoint], q: &PatchQuery, found: &PatchSample) -> Virgin {
     let level = |v: [f64; 3]| DVec3::new(v[0], 0.0, v[2]).normalize_or_zero();
     let (forward, right) = (level(q.forward), level(q.right));
-    let read = ground_points(world, q, found, width);
     let points: Vec<(f64, f64, f64, f64)> =
         read.iter().map(|g| (g.at.dot(forward), g.at.dot(right), g.datum.value(), g.surface.value())).collect();
     let n = f64::from(u32::try_from(points.len()).unwrap_or(0));
@@ -176,7 +192,7 @@ pub fn virgin(world: &World, q: &PatchQuery, found: &PatchSample, width: Meters)
         return Virgin { datum: h, normal: found.surface_normal, floor: h };
     }
     let fitted: Vec<(f64, f64, f64)> = points.iter().map(|&(f, r, d, _)| (f, r, d)).collect();
-    let lay: Vec<_> = points.iter().zip(&read).map(|(&(f, r, ..), g)| (f, r, g.lay.value())).collect();
+    let lay: Vec<_> = points.iter().zip(read).map(|(&(f, r, ..), g)| (f, r, g.lay.value())).collect();
     let (b, c) = slopes(&lay);
     let sum = fitted.iter().fold((0.0, 0.0, 0.0), |s, p| (s.0 + p.0, s.1 + p.1, s.2 + p.2));
     let (mf, mr, md) = (sum.0 / n, sum.1 / n, sum.2 / n);

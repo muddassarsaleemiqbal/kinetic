@@ -1,14 +1,16 @@
 //! A block's plan: how many ticks of which kinds leave each cell, and to which neighbour. Read only.
 
+use std::sync::LazyLock;
+
 use kn_terrain_soil::{Ledger, SoilKind};
 use kn_units::Meters;
 
-use crate::coord::{BLOCK_CELLS, BlockKey, CellPos, DIRS, UNIT, UNITS_PER_CELL};
+use crate::coord::{BLOCK_CELLS, BlockKey, CellPos, DIRS, Dir, UNIT, UNITS_PER_CELL};
 use crate::loose::BLOCK_AREA;
 use crate::relax::floor_u64;
 use crate::relax::share::{apportion, real};
 use crate::relax::window::{Window, loose_units};
-use crate::world::World;
+use crate::world::{Slope, World, lies_table};
 
 /// A cell is settled when no link is more than 1 mm (25 units) above its stopping slope (`terrain.md` §4.3,
 /// `SETTLE_TOLERANCE`).
@@ -18,6 +20,10 @@ pub const SETTLE: f64 = 25.0;
 /// Nagel, "Relaxation at the angle of repose", *Physical Review Letters* 62(1):40–43, 1989, measured the maximum angle
 /// of stability about 2° above the angle of repose for dry granular material; the design's range is 2–5°.
 pub const START_MARGIN: f64 = 2.0 * core::f64::consts::PI / 180.0;
+
+/// The flattest slope any soil lies at, wet or dry: a thousandth under it, for the roundings.
+static GENTLEST: LazyLock<f64> =
+    LazyLock::new(|| 0.999 * lies_table().as_flattened().iter().copied().fold(f64::INFINITY, f64::min));
 
 /// Ticks leaving one cell for one neighbour.
 #[derive(Clone, Copy, Debug)]
@@ -36,13 +42,13 @@ pub(crate) struct Plan {
     pub(crate) key: BlockKey,
     /// Every flow, by cell and then direction.
     pub(crate) flows: Vec<Flow>,
-    /// The cells that flow this pass.
-    pub(crate) moving: Vec<bool>,
+    /// The cells that flow this pass, a bit each ([`crate::loose::LooseBlock::flowing`]).
+    pub(crate) moving: [u64; 4],
 }
 
 /// Plans block `key` from the world as it stands.
 pub(crate) fn plan_block(world: &World, key: BlockKey) -> Plan {
-    let mut plan = Plan { key, flows: Vec::new(), moving: vec![false; BLOCK_AREA] };
+    let mut plan = Plan { key, flows: Vec::new(), moving: [0; 4] };
     let Some(block) = world.loose.get(key) else {
         return plan;
     };
@@ -50,7 +56,9 @@ pub(crate) fn plan_block(world: &World, key: BlockKey) -> Plan {
     let corner = key.origin();
     let diagonal = real(u64::try_from(UNITS_PER_CELL).unwrap_or(0)) * libm::sqrt(2.0);
     let axial = real(u64::try_from(UNITS_PER_CELL).unwrap_or(0));
-    for (i, moving) in plan.moving.iter_mut().enumerate() {
+    let gentlest = *GENTLEST;
+    let mut last: Option<(Slope, f64, f64)> = None;
+    for i in 0..BLOCK_AREA {
         let ticks = block.cell(i);
         let Some(kind) = dominant(ticks) else {
             continue;
@@ -58,9 +66,24 @@ pub(crate) fn plan_block(world: &World, key: BlockKey) -> Plan {
         let (lx, lz) = (local(i % 16), local(i / 16));
         let loose = loose_units(ticks);
         let cell = CellPos::new(corner.x + lx, corner.z + lz);
-        let repose = world.lies(cell, kind, Meters::new(loose * UNIT.value())).value();
         let h = window.height(lx, lz);
-        let (stop, start) = (libm::tan(repose), libm::tan(repose + START_MARGIN));
+        // Where no link is steeper than the flattest any soil lies at by more than it settles to, none is than its own: most of a heap at rest is not worth the look at its soil.
+        let flat = |d: &Dir| {
+            let run = if d.diagonal { diagonal } else { axial };
+            h - window.height(lx + d.dx, lz + d.dz) <= gentlest * run + SETTLE
+        };
+        if DIRS.iter().all(flat) {
+            continue;
+        }
+        let slope = world.slope(cell, kind, Meters::new(loose * UNIT.value()));
+        let (stop, start) = match last {
+            Some((was, stop, start)) if was == slope => (stop, start),
+            _ => {
+                let repose = slope.angle().value();
+                (libm::tan(repose), libm::tan(repose + START_MARGIN))
+            }
+        };
+        last = Some((slope, stop, start));
         let mut excess = [0.0f64; 8];
         let mut starts = false;
         for (e, d) in excess.iter_mut().zip(&DIRS) {
@@ -91,7 +114,13 @@ pub(crate) fn plan_block(world: &World, key: BlockKey) -> Plan {
                 plan.flows.push(Flow { from: i, dir, ticks: part });
             }
         }
-        *moving = true;
+        if let Some(word) = plan.moving.get_mut(i / 64) {
+            *word |= 1 << (i % 64);
+        }
+    }
+    // What is too thin to move a tick lies still.
+    if plan.flows.is_empty() {
+        plan.moving = [0; 4];
     }
     plan
 }

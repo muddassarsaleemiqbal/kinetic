@@ -279,9 +279,7 @@ impl Machine {
             world.apply_force(self.frame.plough, pose.rotation * DVec3::X * -self.draft, pose.position);
         }
         let treading = Instant::now();
-        for t in &mut self.tyres {
-            t.prepare(world, ground);
-        }
+        let _ = GroundTyre::all_prepare(&mut self.tyres, world, ground);
         self.treading += treading.elapsed();
         if let Some(l) = &mut self.link {
             l.before(world, &mut self.line);
@@ -294,11 +292,7 @@ impl Machine {
             l.after(world, &mut self.line);
         }
         let treading = Instant::now();
-        let mut commits = Vec::new();
-        for t in &mut self.tyres {
-            t.finish(world);
-            commits.extend(t.commits(world, ground));
-        }
+        let commits = GroundTyre::all_after(&mut self.tyres, world, ground);
         self.treading += treading.elapsed();
         commits
     }

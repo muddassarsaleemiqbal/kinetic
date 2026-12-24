@@ -408,7 +408,8 @@ mineral soils):
 
 ### 3.6 Moisture, freezing and weather coupling
 
-Weather feeds each active tile at 1 Hz (every 240th physics step): rainfall rate `R` (m/s), snowfall rate `S` (m/s),
+Weather feeds each active patch at 1 Hz, each in its own of the second's 60 turns (every 240th physics step for one patch, a sixtieth
+of them all in every 4th step; decisions §1272): rainfall rate `R` (m/s), snowfall rate `S` (m/s),
 air temperature `T_air` (K), solar/evaporation flux `E` (m/s), and local water-table height `y_wt` (m).
 
 1. **Moisture balance per cell (Green–Ampt inspired infiltration + drainage):**
@@ -1026,7 +1027,7 @@ Phase 4 [Parallel, 60 Hz only]  If step % 4 == 0: Jacobi repose relaxation + Cul
                                 Pass B (write-disjoint): each patch gathers incoming integer ticks from its
                                 8 neighbours in fixed order 0..8 and adds them (integer sum is exact).
 Phase 5 [Serial/Parallel, Det.] Advance ballistic SoilParcels in sorted ParcelId order; if step % 240 == 0,
-                                run 1 Hz weather/moisture/frost diffusion in Morton patch order.
+                                run weather/moisture/frost of the patches whose turn it is (each 1 Hz), in Morton patch order.
 ```
 
 - **No `HashMap`/`HashSet` iteration:** Fine patches are stored in a flat vector indexed via a deterministic sorted
@@ -1083,8 +1084,8 @@ only as an estimate from the measured core. The first version of this table clai
 **Budget breakdown check (Scene T2 at 1×, 400 tyres, 4 steps/frame on the M4; estimates from
 `docs/research/prevalidate-terrain-digging.md` §1.1; wall time is the work over `consistency.md` §3.1's one divisor,
 4.0 P-units; it was written over an effective 5× of the 4 P + 6 E cores, the idle bench):**
-- 400 `PatchQuery` at **1.0–2.5 µs** each, not the first estimate's 0.5 µs. Each of 9 samples pays a Morton-directory
-  binary search and a cache miss on a patch's first touch, a bilinear read, the loose height (from the height cache,
+- 400 `PatchQuery` at **1.0–2.5 µs** each, not the first estimate's 0.5 µs. Each of 9 samples pays a look in the
+  Morton-keyed table of places (§1272) and a cache miss on a patch's first touch, a bilinear read, the loose height (from the height cache,
   not summed over kinds) and an `exp`/`pow` moisture and frost blend.
 - 400 `PatchCommit` at 1.5–3 µs each, plus 8–20k fresh berm cells.
 - Rigid belly-pan heightfield narrow phase + compliant row assembly (~60 µs) × 4 steps = **0.24 ms**.

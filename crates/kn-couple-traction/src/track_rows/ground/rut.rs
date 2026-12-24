@@ -4,9 +4,11 @@ use kn_math::DVec3;
 use kn_physics::World;
 use kn_terrain::{Commit, Edit, plane_rut_edits, remembered_each, rolled_edits, standing};
 use kn_terrain_contact::{PatchCommit, SurfaceClass};
-use kn_terrain_world::{UNIT, World as Ground};
+use kn_terrain_world::{UNIT, World as Ground, least};
 use kn_units::{Meters, Newtons, Pascals};
+use rayon::prelude::*;
 
+use super::super::crawler::Station;
 use super::press::{Found, GroundTrack};
 use crate::dig::{Slipping, deeper, dug_out, standing_load};
 
@@ -41,12 +43,12 @@ impl GroundTrack {
             let ends = self.track.stations.iter().map(|s| pose.transform_point(s.local).dot(out));
             (out, ends.fold(f64::NEG_INFINITY, f64::max) + 0.5 * self.track.cell + self.track.gear.radius.value())
         });
-        let mut edits = Vec::new();
         self.bore.resize(self.track.stations.len(), 0.0);
-        for ((station, found), bore) in self.track.stations.iter().zip(&self.found).zip(&mut self.bore) {
+        let leaves = |((station, found), bore): ((&Station, &Option<Found>), &mut f64)| {
+            let mut edits = Vec::new();
             let load = station.state.load;
             *bore = standing_load(*bore, load, step);
-            let Some(found) = found else { continue };
+            let Some(found) = found else { return edits };
             if let Some((floor, give)) = sunk(found, pose.transform_point(station.local), load) {
                 edits.extend(pressed(ground, found, (floor, give)));
                 let dug = digs(found, found.datum - floor, *bore, moves).min(floor - rock(found));
@@ -60,8 +62,18 @@ impl GroundTrack {
                 }
             }
             edits.extend(borne(ground, found, load));
-        }
-        commits(edits, self.id, &mut self.sub)
+            edits
+        };
+        // Every station's by itself, so they are found at once.
+        let stations = self
+            .track
+            .stations
+            .par_iter()
+            .with_min_len(least(self.track.stations.len(), 10))
+            .zip(&self.found)
+            .zip(&mut self.bore);
+        let each: Vec<Vec<Edit>> = stations.map(leaves).collect();
+        commits(each.into_iter().flatten().collect(), self.id, &mut self.sub)
     }
 }
 

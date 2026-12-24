@@ -240,9 +240,7 @@ impl Machine for Roller {
         let dt = world.settings().step.value();
         let bends = self.drives(world, dt).unwrap_or(0.0);
         let _ = self.drum.prepare(world, ground, RadiansPerSecond::new(self.spin));
-        for tyre in &mut self.tyres {
-            let _ = tyre.prepare(world, ground);
-        }
+        let _ = GroundTyre::all_prepare(&mut self.tyres, world, ground);
         let load = self.drum.shoe().force(world).map_or(0.0, |f| f.value().max(0.0));
         let bounded = |cap: f64, rate: f64| ExternalKind::Bounded { cap, slope: 0.0, rate };
         let free = self.tyres.first().map_or(0.7, |t| t.tyre().size().free.value());
@@ -264,10 +262,7 @@ impl Machine for Roller {
 
     fn commits(&mut self, world: &mut World, ground: &Ground, out: &mut Vec<Commit>) {
         out.extend(self.drum.commits(world, ground));
-        for tyre in &mut self.tyres {
-            tyre.finish(world);
-            out.extend(tyre.commits(world, ground));
-        }
+        out.extend(GroundTyre::all_after(&mut self.tyres, world, ground));
         let shaking = self.drum.shaking();
         let load = self.drum.shoe().force(world).map_or(0.0, |f| f.value());
         self.reading = RollerReading {

@@ -38,13 +38,14 @@
 use kn_math::{DQuat, DVec3};
 use kn_physics::{BodyId, ExternalKind, ExternalRowId, JointError, Pose, RowSide, World};
 use kn_terrain::{
-    Commit, Edit, compaction_ahead, firm_beside, ground_ahead, plane_rut_edits, remembered_on, rim_rut_edits,
+    Ahead, Commit, Edit, compaction_ahead, firm_beside, ground_ahead, plane_rut_edits, remembered_on, rim_rut_edits,
     rolled_edits, rut_floor, sample, snow_ahead,
 };
 use kn_terrain_contact::{ContactOwner, MAX_SAMPLES, PatchCommit, PatchQuery, PatchSample};
 use kn_terrain_soil::Bekker;
-use kn_terrain_world::{CELL, CellPos, GRAVITY, UNIT, World as Ground};
+use kn_terrain_world::{CELL, CellPos, GRAVITY, UNIT, World as Ground, least};
 use kn_units::{Meters, MetersPerSecond, Newtons, Pascals, Radians};
+use rayon::prelude::*;
 
 use super::lie::{Lie, middle, units_m};
 use super::soil::{Face, Patch, bedrock, carried_load, climb, datum_of, level, settled};
@@ -97,6 +98,21 @@ pub struct Shoe {
     /// The floor of the furrow it runs in, m, where it runs in one.
     #[serde(default)]
     floor: Option<f64>,
+    /// What its rows hold for the coming step, where it has looked ahead ([`Self::foresee`]) and not put it in the world yet: never at the end of a
+    /// step, so no save has it.
+    #[serde(skip)]
+    foreseen: Option<Holds>,
+}
+
+/// What a contact's rows hold for a step: the support's, the shear's and the resistance's.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Holds {
+    /// Each row's force and moment, N and N m a newton of it, about `at`.
+    ways: [(DVec3, DVec3); 3],
+    at: DVec3,
+    kinds: [ExternalKind; 3],
+    /// The shear's friction on the support's force as the step is solved, and what it holds besides, N.
+    friction: Option<(f64, f64)>,
 }
 
 impl Shoe {
@@ -189,6 +205,7 @@ impl Shoe {
             owed: 0.0,
             sub: 0,
             floor: None,
+            foreseen: None,
         })
     }
 
@@ -362,8 +379,49 @@ impl Shoe {
     /// Sets the rows for the coming step from what lies under the patch on `ground`. False where the body is gone or
     /// the world refused a row.
     pub fn prepare(&mut self, world: &mut World, ground: &Ground) -> bool {
+        let Some(holds) = self.foreseen.take().or_else(|| self.look(world, ground)) else { return false };
+        let side = |(force, moment)| [RowSide::Body { body: self.body, force, point: holds.at, moment }];
+        let mut rows = self.rows.into_iter().zip(holds.ways).zip(holds.kinds);
+        let set = rows.all(|((row, way), kind)| {
+            world.set_external_row_sides(row, &side(way)) && world.set_external_row(row, kind)
+        });
+        let [support, sideways, _] = self.rows;
+        set && holds
+            .friction
+            .is_none_or(|(rubs, holds)| world.tie_friction(sideways, support, rubs, Newtons::new(holds)))
+    }
+
+    /// Works out what [`Self::prepare`] sets for the coming step without touching the world, so many contacts can look at the ground
+    /// at once. The next `prepare` sets it as it was found: neither the body nor the ground may move, nor the wheel be steered, between the two.
+    pub fn foresee(&mut self, world: &World, ground: &Ground) {
+        self.foreseen = self.look(world, ground);
+    }
+
+    /// [`Self::foresee`] of all of `shoes` at once.
+    pub fn all_foresee(shoes: &mut [Self], world: &World, ground: &Ground) {
+        let least = least(shoes.len(), 20);
+        shoes.par_iter_mut().with_min_len(least).for_each(|s| s.foresee(world, ground));
+    }
+
+    /// [`Self::prepare`] of all of `shoes`, their looks at the ground taken at once. False where any's is.
+    pub fn all_prepare(shoes: &mut [Self], world: &mut World, ground: &Ground) -> bool {
+        Self::all_foresee(shoes, world, ground);
+        shoes.iter_mut().map(|s| s.prepare(world, ground)).filter(|set| !set).count() == 0
+    }
+
+    /// [`Self::commits`] of all of `shoes`, found at once, in their order.
+    #[must_use]
+    pub fn all_commits(shoes: &mut [Self], world: &World, ground: &Ground) -> Vec<Commit> {
+        let least = least(shoes.len(), 5);
+        let each: Vec<Vec<Commit>> =
+            shoes.par_iter_mut().with_min_len(least).map(|s| s.commits(world, ground)).collect();
+        each.into_iter().flatten().collect()
+    }
+
+    /// What its rows hold for the coming step, from what lies under the patch on `ground`. None where the body is gone.
+    fn look(&mut self, world: &World, ground: &Ground) -> Option<Holds> {
         let carried = self.force(world).map_or(0.0, |f| f.value().max(0.0));
-        let Some([at, forward, right]) = self.frame(world) else { return false };
+        let [at, forward, right] = self.frame(world)?;
         self.lie = Lie::of(ground, at, (forward, right), self.wheel);
         let (lie, n) = (self.lie, self.lie.normal());
         let low = self.lowest(at);
@@ -391,16 +449,16 @@ impl Shoe {
         let (gap, stroke) = if left < 0.0 { (left * n.y, 0.0) } else { ((low.y - surface).max(0.0) * n.y, left * n.y) };
         let ahead = patch.centre + forward * (self.way * (0.5 * patch.length + 0.5 * CELL.value()));
         let onto = ground_ahead(ground, (ahead, right), Meters::new(self.width));
-        let onto = onto.map(|(c, d)| (c, d.min(Meters::new(self.floor.unwrap_or(f64::INFINITY)))));
+        let onto = onto.map(|a| Ahead { datum: a.datum.min(Meters::new(floor)), ..a });
         // Where the hill at the lowest point's height runs on to under the ground ahead.
-        let under = low.y + mean(onto.iter().map(|&(c, _)| lie.rise(middle(c) - low)));
+        let under = low.y + mean(onto.iter().map(|a| lie.rise(middle(a.cell) - low)));
         let datum = if self.wheel {
             // A rolling wheel's depth is Bekker's sinkage under the ground its front arc meets, ahead of the rut it
             // presses. Read over its own rut, the datum is the rut's floor plus the depth the remembered pressure
             // reaches, and where the soil failed (the pressure capped at `q_u`) that falls short of the depth the
             // wheel reached: each time the patch came onto cells it had pressed, the depth was read too shallow, the
             // load too light, and the wheel sank on to bedrock (issue #111).
-            mean(onto.iter().map(|&(c, d)| d.value() - lie.rise(middle(c) - low)))
+            mean(onto.iter().map(|a| a.datum.value() - lie.rise(middle(a.cell) - low)))
         } else {
             // A shoe's datum is read from the ground under it when it comes onto it and kept while it stays on the same
             // cells. Read afresh every step, it would carry the memory's rounding (up to 0.021 % of the pressure, the
@@ -435,7 +493,7 @@ impl Shoe {
             let needs = |d: f64| carried_load(&found, &face, d).0 / self.pounds;
             let dt = world.settings().step.value();
             let travel = self.travel(world, low, lie.heading()) * dt;
-            let over = mean(onto.iter().map(|&(c, _)| units_m(ground.solid_units(c)))) - under;
+            let over = mean(onto.iter().map(|a| units_m(ground.solid_units(a.cell)))) - under;
             let least = z - settled(needs, carried, z);
             let up = climb(over * n.y, self.length, travel).min(least) / dt;
             let more = GRAVITY * dt * (load / carried.max(1.0) - 1.0).min(1.0);
@@ -457,16 +515,12 @@ impl Shoe {
         // less than pressing its way through: a drum before the hard steps of its own packed ramp pushed against a megapascal. So also while
         // it hops clear of its floor by a hair, as it does every other step on hard ground: held then by all it would press, it stood there.
         let climbs = lift.map_or(f64::INFINITY, |(_, least, slope)| presses(least) + carried * slope);
-        let resist = presses(0.0).min(climbs) + snow_ahead(ground, onto.map(|(cell, _)| cell), width).value();
+        let resist = presses(0.0).min(climbs) + snow_ahead(ground, onto.map(|a| a.cell), width).value();
         self.found = Some((found, patch));
-        let side = |force: DVec3, moment: DVec3| [RowSide::Body { body: self.body, force, point: at, moment }];
-        let [support, sideways, along] = self.rows;
         // The shear acts at the contact's lowest point, given as the same force through the axle and its lever's
         // moment, in world axes: the same row, which a wheel's spin does not turn, so a fast wheel's turn is not read
         // and splits no step (`tyres-tracks-rail.md` §4.2, K5).
-        let moved = world.set_external_row_sides(support, &side(n, DVec3::ZERO))
-            && world.set_external_row_sides(sideways, &side(lie.aside(), (low - at).cross(lie.aside())))
-            && world.set_external_row_sides(along, &side(lie.heading(), DVec3::ZERO));
+        let ways = [(n, DVec3::ZERO), (lie.aside(), (low - at).cross(lie.aside())), (lie.heading(), DVec3::ZERO)];
         let hold = |cap: f64| ExternalKind::Bounded { cap: cap.max(0.0), slope: 0.0, rate: 0.0 };
         // The shear's cap is Mohr–Coulomb's on the support's force as the step is solved (#112); `strength`, on the
         // load it carried the step before, stands only where the two are not solved together, and on a pan, which the
@@ -483,11 +537,8 @@ impl Shoe {
             }
             _ => ExternalKind::Crush { gap, cap: load, stroke },
         };
-        moved
-            && world.set_external_row(support, bears)
-            && world.set_external_row(sideways, hold(strength))
-            && (self.pan || world.tie_friction(sideways, support, law.0, Newtons::new(law.1)))
-            && world.set_external_row(along, hold(resist + drag))
+        let friction = (!self.pan).then_some(law);
+        Some(Holds { ways, at, kinds: [bears, hold(strength), hold(resist + drag)], friction })
     }
 
     /// What holds the contact along the ground: its friction coefficient on the soil and its cohesion's force over the

@@ -344,9 +344,7 @@ impl Loader {
         self.lower(world);
         self.oils(world, h);
         self.drives(world, h);
-        for t in &mut self.kept.tyres {
-            let _ = t.prepare_over(world, ground, &self.laid);
-        }
+        let _ = GroundTyre::all_prepare_over(&mut self.kept.tyres, world, ground, &self.laid);
         let _ = self.kept.bucket.prepare(world, ground);
         if let Some(pose) = world.pose(self.frame.bodies.bucket) {
             let floor = &mut self.kept.floor;
@@ -367,10 +365,7 @@ impl Loader {
         let arms = (self.frame.built + turned, rate);
         self.kept.scale.watch(world, &self.frame.bodies, self.oil.lifts(), arms, h);
         self.power.after(world);
-        for t in &mut self.kept.tyres {
-            t.finish(world);
-            out.extend(t.commits(world, ground));
-        }
+        out.extend(GroundTyre::all_after(&mut self.kept.tyres, world, ground));
         out.extend(self.kept.bucket.commits(world, ground));
         out.extend(self.kept.floor.commits(world, ground));
         out.extend(self.kept.bucket.discharge(world));

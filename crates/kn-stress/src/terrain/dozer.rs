@@ -20,6 +20,7 @@ use kn_terrain_soil::{Ledger, SoilKind, ticks_in};
 use kn_terrain_world::{CELL, CellPos, MacroCell, MacroMap, MacroTile, Strata, UNIT, World as Ground};
 use kn_units::{Kilograms, KilogramsPerCubicMeter, Meters, Radians, Seconds};
 
+use super::halved::{self, Halved};
 use super::{Machine, Site, drawn};
 use crate::Hasher;
 use crate::save::part;
@@ -121,8 +122,8 @@ impl Dozer {
     }
 }
 
-impl Machine for Dozer {
-    fn prepare(&mut self, world: &mut World, ground: &Ground) {
+impl Halved for Dozer {
+    fn begin(&mut self, world: &mut World) {
         if self.drive(world) == Some(true) {
             if self.leg >= 5 {
                 self.leg = 0;
@@ -133,6 +134,16 @@ impl Machine for Dozer {
             }
             let _ = self.drive(world);
         }
+    }
+
+    fn look(&mut self, world: &World, ground: &Ground) {
+        Shoe::all_foresee(&mut self.shoes, world, ground);
+        if self.leg == 0 {
+            self.blade.foresee(world, ground);
+        }
+    }
+
+    fn set(&mut self, world: &mut World, ground: &Ground) {
         for shoe in &mut self.shoes {
             let _ = shoe.prepare(world, ground);
         }
@@ -140,11 +151,24 @@ impl Machine for Dozer {
         let _ = if self.leg == 0 { self.blade.prepare(world, ground) } else { self.blade.raise(world) };
     }
 
+    fn tell(&mut self, world: &World, ground: &Ground) -> Vec<Commit> {
+        let mut out = self.blade.commits(world, ground);
+        out.extend(Shoe::all_commits(&mut self.shoes, world, ground));
+        out
+    }
+}
+
+impl Machine for Dozer {
+    fn halved(&mut self) -> Option<&mut dyn Halved> {
+        Some(self)
+    }
+
+    fn prepare(&mut self, world: &mut World, ground: &Ground) {
+        halved::prepare(self, world, ground);
+    }
+
     fn commits(&mut self, world: &mut World, ground: &Ground, out: &mut Vec<Commit>) {
-        out.extend(self.blade.commits(world, ground));
-        for shoe in &mut self.shoes {
-            out.extend(shoe.commits(world, ground));
-        }
+        out.extend(self.tell(world, ground));
     }
 
     fn fill(&mut self, _world: &mut World, id: u32, soil: &mut Ledger) -> bool {

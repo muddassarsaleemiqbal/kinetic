@@ -5,7 +5,7 @@
 use kn_units::{Meters, Pascals};
 
 use crate::coord::{CellPos, PatchKey, UNIT};
-use crate::patch::Depths;
+use crate::patch::{Depths, FinePatch};
 use crate::press::f64_of;
 use crate::relax::floor_u64;
 use crate::world::World;
@@ -56,6 +56,21 @@ fn encode(p: Pascals) -> u32 {
     floor_u64(step).and_then(|s| u32::try_from(s + 1).ok()).unwrap_or(HIGHEST)
 }
 
+/// `pressure` as a cell that remembers one remembers it: the memory's next step over it.
+#[must_use]
+pub fn as_remembered(pressure: Pascals) -> Pascals {
+    decode(encode(pressure).max(1))
+}
+
+impl FinePatch {
+    /// Gives `cell`'s memory the pressure `of` makes of it ([`World::remould`]); nothing where it remembers none.
+    pub(crate) fn remould(&mut self, cell: CellPos, of: impl Fn(Pascals) -> Pascals) {
+        if let Some(word) = self.compaction(cell).filter(|&w| w > 0) {
+            self.set_compaction(cell, encode(of(decode(word))).max(1));
+        }
+    }
+}
+
 impl World {
     /// The greatest pressure `cell` has carried, its pre-consolidation pressure: none on ground nothing has pressed.
     #[must_use]
@@ -76,10 +91,8 @@ impl World {
 
     /// Gives `cell`'s memory the pressure `of` makes of it, up or down: the weather's, when it changes what the same rut stands for.
     pub fn remould(&mut self, cell: CellPos, of: impl Fn(Pascals) -> Pascals) {
-        if let Some(p) = self.patches.get_mut(PatchKey::of(cell))
-            && let Some(word) = p.compaction(cell).filter(|&w| w > 0)
-        {
-            p.set_compaction(cell, encode(of(decode(word))).max(1));
+        if let Some(p) = self.patches.get_mut(PatchKey::of(cell)) {
+            p.remould(cell, of);
         }
     }
 

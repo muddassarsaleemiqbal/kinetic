@@ -27,7 +27,9 @@ use kn_terrain::{Commit, Edit, Terrain, Weather};
 use kn_terrain_soil::{Ledger, SoilKind};
 use kn_terrain_world::{CellPos, GRAVITY, MacroMap, Strata, World as Ground};
 use kn_units::{KilogramsPerCubicMeter, Meters, Pascals, Radians, Seconds};
+use rayon::prelude::*;
 
+use super::halved::{self, Halved};
 use super::{Machine, Site, drawn};
 use crate::Hasher;
 use crate::save::part;
@@ -309,31 +311,52 @@ fn level(v: DVec3) -> DVec3 {
     DVec3::new(v.x, 0.0, v.z).normalize_or_zero()
 }
 
-impl Machine for Rig {
-    fn prepare(&mut self, world: &mut World, ground: &Ground) {
+/// Whether `tine` is in the ground over the coming step: over its strip's length, of a machine that is `working`.
+fn cuts(tine: &Tine, working: bool, world: &World) -> bool {
+    let lip = tine.cutter().point(world).map_or(f64::NAN, |p| p.x);
+    working && (WORKED[0]..=WORKED[1]).contains(&lip)
+}
+
+impl Halved for Rig {
+    fn begin(&mut self, world: &mut World) {
         let _ = self.drive(world);
         self.up = drawn::lifted(self.up, !self.working, world.settings().step.value());
+    }
+
+    fn look(&mut self, world: &World, ground: &Ground) {
+        Shoe::all_foresee(&mut self.contacts, world, ground);
+        let working = self.working;
+        self.tines.par_iter_mut().filter(|t| cuts(t, working, world)).for_each(|t| t.foresee(world, ground));
+    }
+
+    fn set(&mut self, world: &mut World, ground: &Ground) {
         for contact in &mut self.contacts {
             let _ = contact.prepare(world, ground);
         }
         for tine in &mut self.tines {
-            let lip = tine.cutter().point(world).map_or(f64::NAN, |p| p.x);
-            let _ = if self.working && (WORKED[0]..=WORKED[1]).contains(&lip) {
-                tine.prepare(world, ground)
-            } else {
-                tine.raise(world)
-            };
+            let _ = if cuts(tine, self.working, world) { tine.prepare(world, ground) } else { tine.raise(world) };
         }
     }
 
-    fn commits(&mut self, world: &mut World, ground: &Ground, out: &mut Vec<Commit>) {
+    fn tell(&mut self, world: &World, ground: &Ground) -> Vec<Commit> {
         self.draft = self.tines.iter().map(|t| t.draft(world).value()).sum();
-        for tine in &mut self.tines {
-            out.extend(tine.commits(world, ground));
-        }
-        for contact in &mut self.contacts {
-            out.extend(contact.commits(world, ground));
-        }
+        let mut out: Vec<Commit> = self.tines.iter_mut().flat_map(|t| t.commits(world, ground)).collect();
+        out.extend(Shoe::all_commits(&mut self.contacts, world, ground));
+        out
+    }
+}
+
+impl Machine for Rig {
+    fn halved(&mut self) -> Option<&mut dyn Halved> {
+        Some(self)
+    }
+
+    fn prepare(&mut self, world: &mut World, ground: &Ground) {
+        halved::prepare(self, world, ground);
+    }
+
+    fn commits(&mut self, world: &mut World, ground: &Ground, out: &mut Vec<Commit>) {
+        out.extend(self.tell(world, ground));
     }
 
     fn fill(&mut self, _world: &mut World, id: u32, soil: &mut Ledger) -> bool {

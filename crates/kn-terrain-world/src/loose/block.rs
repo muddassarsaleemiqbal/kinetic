@@ -104,6 +104,17 @@ impl LooseBlock {
         self.moving.get(i / 64).is_some_and(|w| (w >> (i % 64)) & 1 == 1)
     }
 
+    /// Which cells were flowing after the last pass, a bit each.
+    #[must_use]
+    pub const fn flowing(&self) -> [u64; 4] {
+        self.moving
+    }
+
+    /// Marks the cells of `moving`, a bit each, as flowing and all others as resting.
+    pub const fn set_flowing(&mut self, moving: [u64; 4]) {
+        self.moving = moving;
+    }
+
     /// Marks cell `i` as flowing or resting.
     pub fn set_moving(&mut self, i: usize, on: bool) {
         if let Some(w) = self.moving.get_mut(i / 64) {

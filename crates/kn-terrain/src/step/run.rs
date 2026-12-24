@@ -8,7 +8,7 @@ use kn_terrain_world::{
 use kn_units::{KilogramsPerCubicMeter, Meters, MetersPerSecond, Newtons, Pascals, Seconds};
 
 use crate::contact::bank_law;
-use crate::weather::{Weather, weather_tick};
+use crate::weather::{Weather, weather_over, weather_tick};
 
 /// Physics steps between two relaxation and caving ticks: 240 Hz to 60 Hz (`terrain.md` §4.3).
 pub const RELAX_EVERY: u64 = 4;
@@ -16,8 +16,23 @@ pub const RELAX_EVERY: u64 = 4;
 /// Relaxation passes in each such tick (`terrain.md` §4.3).
 pub const RELAX_PASSES: usize = 2;
 
-/// Physics steps between two weather ticks: 240 Hz to 1 Hz (`terrain.md` §3.6).
+/// Physics steps between two weather ticks of one patch: 240 Hz to 1 Hz (`terrain.md` §3.6).
 pub const WEATHER_EVERY: u64 = 240;
+
+/// How many turns of weather there are in a second: each patch takes its tick in its own ([`turn_of`]), so no one step pays for all the ground
+/// (decisions §1272).
+pub(super) const TURNS: u64 = WEATHER_EVERY / RELAX_EVERY;
+
+/// The step of each [`RELAX_EVERY`] that a turn of weather runs in: half way between two in which soil settles.
+const TURN_AT: u64 = RELAX_EVERY / 2;
+
+/// The turn patch `key`'s weather comes in. Neighbours' keys follow one another, so what lies together is shared out over the turns.
+pub(super) const fn turn_of(key: PatchKey) -> u64 {
+    key.0 % TURNS
+}
+
+/// A tick of weather some of the ground has had: the weather, how long it lasted, and whose turn it was; every patch's in a wait.
+pub(super) type Spell = (Weather, Seconds, Option<u64>);
 
 /// The longest tick of weather in a wait, s.
 const MINUTE: f64 = 60.0;
@@ -228,7 +243,7 @@ pub struct Commit {
 }
 
 /// A terrain save: the step count, the world's save, the cut soil, the weather ticks run and their remembered weather.
-type Saved = (u64, Vec<u8>, Vec<(u32, Ledger)>, u64, Vec<(Weather, Seconds)>, u64);
+type Saved = (u64, Vec<u8>, Vec<(u32, Ledger)>, u64, Vec<Spell>, u64);
 
 /// What one step did.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -239,8 +254,6 @@ pub struct StepReport {
     pub settling: usize,
     /// Parcels that landed.
     pub landed: usize,
-    /// Whether the weather ticked.
-    pub weathered: bool,
 }
 
 /// The terrain: its world, the count of steps run, and the soil cut for each body not yet taken away.
@@ -254,7 +267,7 @@ pub struct Terrain {
     pub(super) ticks: u64,
     /// The weather of the last ticks, oldest first, back to the earliest a region put away has missed (streaming's
     /// catch-up, `terrain.md` §2.5); empty while no region is away.
-    pub(super) history: Vec<(Weather, Seconds)>,
+    pub(super) history: Vec<Spell>,
     /// The loose snow [`Self::thaw`] has melted, ticks.
     pub(super) thawed: u64,
 }
@@ -313,14 +326,12 @@ impl Terrain {
     /// coupling (plan 1.10), which hands their result here as `commits`:
     /// 3. the commits are put in order, by patch, body and sub-step, and applied;
     /// 4. every fourth step, faces cave and loose soil relaxes (two passes);
-    /// 5. parcels fly and land, and once a second the weather ticks over every patch in patch order and the dug
-    ///    ground is baked into the macro layer.
+    /// 5. parcels fly and land, and each patch once a second, in a turn of its own, takes its tick of weather and
+    ///    is baked, where it is dug, into the macro layer.
     ///
     /// The result is the same however `commits` arrives and on any number of threads.
     pub fn step(&mut self, mut commits: Vec<Commit>, weather: &Weather, dt: Seconds) -> StepReport {
-        commits.sort_by(|a, b| {
-            (PatchKey::of(a.edit.cell()), a.body, a.sub).cmp(&(PatchKey::of(b.edit.cell()), b.body, b.sub))
-        });
+        commits.sort_by_cached_key(|c| (PatchKey::of(c.edit.cell()), c.body, c.sub));
         // What bears on the ground is asked for in the steps that check its faces, so a contact gives its load in every step.
         let bears = |c: &Commit| match c.edit {
             Edit::Bear { cell, load, breadth } => Some(Bearing { cell, load, breadth }),
@@ -339,16 +350,16 @@ impl Terrain {
         }
         report.landed = advance_parcels(&mut self.world, dt);
         self.catch_up_strays();
-        if self.step.is_multiple_of(WEATHER_EVERY) {
-            // The weather tick stands for every step since the last one.
+        if self.step % RELAX_EVERY == TURN_AT {
+            let turn = self.step % WEATHER_EVERY / RELAX_EVERY;
+            // A patch's tick stands for every step since its last one.
             let tick = Seconds::new(dt.value() * 240.0);
-            let slumped = weather_tick(&mut self.world, weather, tick);
+            let mut keys = self.world.patch_keys();
+            keys.retain(|&key| turn_of(key) == turn);
+            let slumped = weather_over(&mut self.world, weather, tick, &keys);
             self.slump(&slumped);
-            self.remember(*weather, tick);
-            for key in self.world.patch_keys() {
-                self.world.bake(key);
-            }
-            report.weathered = true;
+            self.remember((*weather, tick, Some(turn)));
+            self.world.bake_each(&keys);
         }
         self.step = self.step.wrapping_add(1);
         report
@@ -363,11 +374,10 @@ impl Terrain {
             left -= MINUTE;
             let slumped = weather_tick(&mut self.world, weather, tick);
             self.slump(&slumped);
-            self.remember(*weather, tick);
+            self.remember((*weather, tick, None));
         }
-        for key in self.world.patch_keys() {
-            self.world.bake(key);
-        }
+        let keys = self.world.patch_keys();
+        self.world.bake_each(&keys);
     }
 
     /// The soil cut so far for each body and not yet taken, by body: what a step's [`Edit::Cut`]s took from the bank,

@@ -102,6 +102,10 @@ pub struct Tine {
     /// Whether it only breaks the ground, for a tool whose forces are found elsewhere.
     #[serde(default)]
     blank: bool,
+    /// The failure load for the coming step, where it has looked ahead ([`Self::foresee`]) and not set it yet: never at the end of a step, so no save
+    /// has it.
+    #[serde(skip)]
+    foreseen: Option<Option<Cut>>,
 }
 
 impl Tine {
@@ -137,6 +141,7 @@ impl Tine {
             board: Board::default(),
             trail: Vec::new(),
             blank: false,
+            foreseen: None,
         })
     }
 
@@ -247,13 +252,22 @@ impl Tine {
     /// Phase 1: sets the tine's row for the coming step from the soil's failure load on it, and notes where its lip
     /// is. False where the world refused the row.
     pub fn prepare(&mut self, world: &mut World, ground: &Ground) -> bool {
-        if self.teeth.is_some() {
-            self.worn();
+        if self.foreseen.is_none() {
+            self.foresee(world, ground);
         }
-        let found = if self.blank { None } else { self.force(world, ground) };
+        let found = self.foreseen.take().flatten();
         self.before = self.ends_now(world);
         let ahead = self.before.map_or(DVec3::X, forward);
         self.cutter.prepare(world, ahead, found.as_ref())
+    }
+
+    /// Works out what [`Self::prepare`] sets for the coming step without touching the world, so many tools can look at the ground at once. The next
+    /// `prepare` sets it as it was found: neither the body nor the ground may move between the two.
+    pub fn foresee(&mut self, world: &World, ground: &Ground) {
+        if self.teeth.is_some() {
+            self.worn();
+        }
+        self.foreseen = Some(if self.blank { None } else { self.force(world, ground) });
     }
 
     /// The failure load for the coming step as a cut (draft and vertical); `None` where the tine is still or out of

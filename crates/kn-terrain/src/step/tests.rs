@@ -114,7 +114,11 @@ fn one_tick(kind: SoilKind, weather: Weather) -> (u8, u32) {
     let mut t = Terrain::new(ground(kind));
     let cell = CellPos::new(5, 5);
     let units = i32::try_from(-PER_METER / 10).unwrap();
-    let _ = t.step(vec![Commit { body: 0, sub: 0, edit: Edit::Bank { cell, units } }], &weather, DT);
+    let mut work = vec![Commit { body: 0, sub: 0, edit: Edit::Bank { cell, units } }];
+    // A second, in which each patch has its one tick.
+    for _ in 0..240 {
+        let _ = t.step(core::mem::take(&mut work), &weather, DT);
+    }
     let p = t.world().patch(PatchKey::of(cell)).unwrap();
     (p.moisture_frost(cell).unwrap().0, p.puddle_nm(cell).unwrap())
 }

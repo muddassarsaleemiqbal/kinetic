@@ -2,7 +2,7 @@
 
 use kn_math::DVec3;
 use kn_physics::{BodyDesc, BodyId, ExternalKind, ExternalRowId, Material, Pose, RowSide, Settings, Shape, World};
-use kn_terrain::{Commit, Edit, Terrain, Weather};
+use kn_terrain::{Ahead, Commit, Edit, Terrain, Weather};
 use kn_terrain_soil::{Footing, SoilKind, capacity, wetted};
 use kn_terrain_world::{CellPos, GRAVITY, MacroMap, PatchKey, SnowCover, Strata, UNIT};
 use kn_units::{KilogramsPerCubicMeter, KilogramsPerSquareMeter, Meters, Pascals, PascalsPerMeter, Radians, Seconds};
@@ -241,7 +241,7 @@ fn a_rut_pressed_into_the_clay_under_a_loam_reads_its_datum_where_the_ground_sto
         let cell = CellPos::under(Meters::new(x), Meters::new(LANE));
         let floor = f64::from(i32::try_from(ground.solid_units(cell)).unwrap()) * UNIT.value();
         assert!(floor < -0.1, "the rut at {x} is not in the clay: {floor}");
-        for (_, datum) in kn_terrain::ground_ahead(ground, (at, DVec3::Z), Meters::new(WIDTH)) {
+        for Ahead { datum, .. } in kn_terrain::ground_ahead(ground, (at, DVec3::Z), Meters::new(WIDTH)) {
             assert!(datum.value().abs() < 1e-3, "the datum at {x} reads {datum:?}, the rut's floor {floor}");
         }
     }

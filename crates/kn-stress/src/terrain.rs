@@ -11,6 +11,7 @@ pub(crate) mod dozer;
 pub(crate) mod drawn;
 mod dusty;
 pub(crate) mod everything;
+pub(crate) mod halved;
 pub mod harrow;
 pub(crate) mod hauler;
 pub mod keep;
@@ -26,5 +27,6 @@ pub(crate) mod trench;
 mod wells;
 
 pub use budget::{TerrainBudget, TerrainKind};
+pub use halved::Halved;
 pub use site::{Machine, Site, SiteSplit, Trace, Works};
 pub use wells::{Pump, Wells};

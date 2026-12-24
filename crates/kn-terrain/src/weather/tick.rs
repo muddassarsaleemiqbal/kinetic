@@ -4,14 +4,17 @@
 //! ([`super::ground`]); ground under the water table is saturated. What a wheel pressed into a cell stays as deep as it was when the weather
 //! wets or dries the soil: the pressure the cell remembers it by changes with its law.
 
-use kn_terrain_soil::{REFERENCE_WIDTH, SoilKind};
-use kn_terrain_world::{CELL, CellPos, Depths, PATCH_CELLS, PUDDLE_MAX_NM, PatchKey, World};
-use kn_units::{Kelvin, Meters, MetersPerSecond, Seconds, floor_u64};
+use kn_terrain_soil::{Condition, REFERENCE_WIDTH, SoilKind};
+use kn_terrain_world::{
+    CELL, CellPos, Depths, FinePatch, Laid, PATCH_CELLS, PUDDLE_MAX_NM, PatchKey, World, as_remembered, least,
+};
+use kn_units::{Kelvin, Meters, MetersPerSecond, Pascals, Seconds, floor_u64};
+use rayon::prelude::*;
 
 use super::ground::{Cell, Falls};
 use super::heave::{Heave, heave};
 use super::paved::{Lay, standing};
-use crate::contact::bank_law;
+use crate::contact::bank_laws;
 
 /// The weather over the terrain, as the weather systems (plan 1.30, 1.31) will pass it; for now the caller's.
 #[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -114,57 +117,107 @@ pub(crate) fn weather_over(
     dt: Seconds,
     keys: &[PatchKey],
 ) -> Vec<(PatchKey, f64)> {
-    let mut slumped = Vec::new();
     let base = nanometres(weather.rain, dt);
     let under =
         weather.front.map_or(base, |f| nanometres(MetersPerSecond::new(weather.rain.value() + f.rain.value()), dt));
     let evaporation = nanometres(weather.evaporation, dt);
-    for &key in keys {
-        let origin = key.origin();
-        let middle = CellPos::new(origin.x + PATCH_CELLS / 2, origin.z + PATCH_CELLS / 2);
-        let mut cells = Vec::with_capacity(1024);
-        let mut lay = None;
-        let behind = weather.shades.light.map(|light| hidden(world, origin, light));
-        for z in 0..PATCH_CELLS {
-            for x in 0..PATCH_CELLS {
-                let cell = CellPos::new(origin.x + x, origin.z + z);
-                let rain = if weather.front.is_some_and(|f| f.covers(cell)) { under } else { base };
-                let mut falls = Falls { rain, evaporation, skin: weather.skin, dt };
-                if !world.roofs().is_empty() || !world.casters().is_empty() || behind.is_some_and(|b| b != 0) {
-                    let hill = behind.is_some_and(|b| b & bit(x, z) != 0);
-                    falls = kept_off(world, weather, (cell, hill), falls);
-                }
-                if surface_kind(world, cell).is_none() {
-                    cells.extend(on_paving(world, &mut lay, cell, &falls));
-                } else {
-                    cells.extend(weathered(world, weather, cell, &falls));
-                }
-            }
-        }
-        for (cell, now, standing) in cells {
-            if let Some(thaw) = thawed(world, cell, now) {
-                // The ground forgets the loads that packed it as it loosens.
-                world.remould(cell, |p| p * kn_math::det::exp(-thaw.strength));
-                if cell == middle && thaw.shape > 0.0 {
-                    slumped.push((key, thaw.shape));
-                }
-            }
-            set_ground(world, cell, now);
-            if let Some(patch) = world.patch_mut(key) {
-                patch.set_puddle_nm(cell, standing);
-            }
-        }
+    let falls = Falls { rain: base, evaporation, skin: weather.skin, dt };
+    let mut slumped = Vec::new();
+    for keys in keys.chunks(AT_ONCE) {
+        let seen: &World = world;
+        let each: Vec<Ticked> = keys
+            .par_iter()
+            .with_min_len(least(keys.len(), 30))
+            .map(|&key| ticked(seen, weather, key, (falls, under)))
+            .collect();
+        let (mut laid, shapes): (Vec<_>, Vec<_>) = each.into_iter().unzip();
+        slumped.extend(keys.iter().copied().zip(shapes).filter_map(|(key, shape)| Some((key, shape?))));
+        laid.sort_unstable_by_key(|(key, _)| *key);
+        world.lay_grounds(&laid);
     }
     slumped
 }
 
-/// What a thaw does to `cell` as its ground goes to `now`.
-fn thawed(world: &World, cell: CellPos, (moisture, now): (u8, Depths)) -> Option<Heave> {
-    let was = world.patch(PatchKey::of(cell))?.depths(cell);
+/// How many patches' cells are found before they are laid: enough to share out, and no more of them held than that.
+const AT_ONCE: usize = 256;
+
+/// What a tick makes of a patch: its cells that change, and the exponent of a rut's shape that a thaw takes at its middle, where one does.
+type Ticked = ((PatchKey, Vec<Laid>), Option<f64>);
+
+/// The patch `key` of `world` after `weather`, whose rain is `under` where its front is and the rest `falls` everywhere.
+fn ticked(world: &World, weather: &Weather, key: PatchKey, (falls, under): (Falls, u32)) -> Ticked {
+    let origin = key.origin();
+    let middle = CellPos::new(origin.x + PATCH_CELLS / 2, origin.z + PATCH_CELLS / 2);
+    let (mut cells, mut slumped, mut lay) = (Vec::new(), None, None);
+    let Some(patch) = world.patch(key) else { return ((key, cells), slumped) };
+    let behind = weather.shades.light.map(|light| hidden(world, origin, light));
+    let kept = !world.roofs().is_empty() || !world.casters().is_empty() || behind.is_some_and(|b| b != 0);
+    for z in 0..PATCH_CELLS {
+        for x in 0..PATCH_CELLS {
+            let cell = CellPos::new(origin.x + x, origin.z + z);
+            let rain = if weather.front.is_some_and(|f| f.covers(cell)) { under } else { falls.rain };
+            let mut falls = Falls { rain, ..falls };
+            if kept {
+                let hill = behind.is_some_and(|b| b & bit(x, z) != 0);
+                falls = kept_off(world, weather, (cell, hill), falls);
+            }
+            let kind = surface_kind(world, cell);
+            let now = match kind {
+                Some(kind) => weathered(world, weather, (cell, patch, kind), &falls),
+                None => on_paving(world, &mut lay, (cell, patch), &falls),
+            };
+            let Some(((moisture, depths), puddle_nm)) = now else { continue };
+            let thaw = thawed(patch, (cell, kind), (moisture, depths));
+            if let Some(thaw) = thaw.filter(|t| cell == middle && t.shape > 0.0) {
+                slumped = Some(thaw.shape);
+            }
+            let laid =
+                Laid { cell, moisture, depths, puddle_nm, pressure: remembers(world, (cell, patch), moisture, thaw) };
+            if !laid.is_on(patch) {
+                cells.push(laid);
+            }
+        }
+    }
+    ((key, cells), slumped)
+}
+
+/// The pressure `cell` remembers once its moisture byte is `moisture` and it has been through `thaw`: none where it stays as it was.
+///
+/// The ground forgets the loads that packed it as it loosens; and the depth it was pressed to stays as it was, so where its law changes the
+/// pressure that stands for it does.
+fn remembers(
+    world: &World,
+    (cell, patch): (CellPos, &FinePatch),
+    moisture: u8,
+    thaw: Option<Heave>,
+) -> Option<Pascals> {
+    if patch.compaction(cell).is_none_or(|c| c == 0) {
+        return None;
+    }
+    let loosened = thaw.map(|t| world.preconsolidation(cell) * kn_math::det::exp(-t.strength));
+    if patch.moisture_frost(cell).is_none_or(|(was, _)| was == moisture) {
+        return loosened;
+    }
+    let states = [world.moisture(cell), moisture].map(|byte| Condition::wet(f64::from(byte) / 255.0));
+    let [old, new] = bank_laws(world, (cell, world.solid_units(cell)), states);
+    if old == new {
+        return loosened;
+    }
+    let from = loosened.map_or_else(|| world.preconsolidation(cell), as_remembered);
+    Some(new.pressure(REFERENCE_WIDTH, old.sinkage(REFERENCE_WIDTH, from)))
+}
+
+/// What a thaw does to `cell`, its surface of `kind`, as its ground goes to `now`.
+fn thawed(
+    patch: &FinePatch,
+    (cell, kind): (CellPos, Option<SoilKind>),
+    (moisture, now): (u8, Depths),
+) -> Option<Heave> {
+    let was = patch.depths(cell);
     if was.frozen == 0 {
         return None;
     }
-    heave(surface_kind(world, cell)?, f64::from(moisture) / 255.0, (was, now))
+    heave(kind?, f64::from(moisture) / 255.0, (was, now))
 }
 
 /// How many cells across the squares are that a hill's shadow is found for: a metre.
@@ -216,27 +269,26 @@ fn kept_off(world: &World, weather: &Weather, (cell, hill): (CellPos, bool), mut
 }
 
 /// The ground of `cell` after `falls`, its moisture byte and the rest of it, and the water standing on it; none where nothing soaks, on bare rock.
-fn weathered(world: &World, weather: &Weather, cell: CellPos, falls: &Falls) -> Option<(CellPos, (u8, Depths), u32)> {
-    let patch = world.patch(PatchKey::of(cell))?;
+fn weathered(
+    world: &World,
+    weather: &Weather,
+    (cell, patch, kind): (CellPos, &FinePatch, SoilKind),
+    falls: &Falls,
+) -> Option<((u8, Depths), u32)> {
     let (moisture, _) = patch.moisture_frost(cell)?;
-    let was = Cell {
-        kind: surface_kind(world, cell)?,
-        moisture,
-        depths: patch.depths(cell),
-        standing: patch.puddle_nm(cell)?,
-        snow: patch.snow(cell)?,
-    };
+    let was =
+        Cell { kind, moisture, depths: patch.depths(cell), standing: patch.puddle_nm(cell)?, snow: patch.snow(cell)? };
     if patch.flood_mm(cell) > 0 {
         // Under a sea or a lake rain and drying are that water's.
-        return Some((cell, (SATURATED, Depths { damp: 0, ..was.depths }), was.standing));
+        return Some(((SATURATED, Depths { damp: 0, ..was.depths }), was.standing));
     }
     if world.table(cell).or(weather.water_table).is_some_and(|t| world.surface(cell) <= t.value()) {
         // Drowned ground is full and takes in nothing more.
         let standing = was.standing.saturating_add(falls.rain).saturating_sub(falls.evaporation);
-        return Some((cell, (SATURATED, Depths { damp: 0, ..was.depths }), standing));
+        return Some(((SATURATED, Depths { damp: 0, ..was.depths }), standing));
     }
     let now = was.weathered(falls);
-    Some((cell, (now.moisture, now.depths), now.standing))
+    Some(((now.moisture, now.depths), now.standing))
 }
 
 /// The ground of `cell`, bare rock or paving, as it was, and the water standing on it after `falls`; none where it is dry and
@@ -244,33 +296,15 @@ fn weathered(world: &World, weather: &Weather, cell: CellPos, falls: &Falls) -> 
 fn on_paving(
     world: &World,
     lay: &mut Option<Lay>,
-    cell: CellPos,
+    (cell, patch): (CellPos, &FinePatch),
     falls: &Falls,
-) -> Option<(CellPos, (u8, Depths), u32)> {
-    let key = PatchKey::of(cell);
-    let patch = world.patch(key)?;
+) -> Option<((u8, Depths), u32)> {
     let was = patch.puddle_nm(cell)?;
     if (was == 0 && falls.rain == 0) || patch.flood_mm(cell) > 0 {
         return None;
     }
-    let lay = lay.get_or_insert_with(|| Lay::of(world, key));
-    Some((cell, (patch.moisture_frost(cell)?.0, patch.depths(cell)), standing(lay, cell, was, falls)))
-}
-
-/// Sets `cell`'s ground, the depth it was pressed to left as it was.
-fn set_ground(world: &mut World, cell: CellPos, (moisture, depths): (u8, Depths)) {
-    let key = PatchKey::of(cell);
-    let Some(patch) = world.patch(key) else { return };
-    let changed = patch.moisture_frost(cell).is_some_and(|(was, _)| was != moisture);
-    let pressed = changed && patch.compaction(cell).is_some_and(|c| c > 0);
-    let solid = world.solid_units(cell);
-    let before = pressed.then(|| bank_law(world, cell, solid));
-    world.set_ground(cell, moisture, depths);
-    let Some(old) = before else { return };
-    let new = bank_law(world, cell, solid);
-    if old != new {
-        world.remould(cell, |p| new.pressure(REFERENCE_WIDTH, old.sinkage(REFERENCE_WIDTH, p)));
-    }
+    let lay = lay.get_or_insert_with(|| Lay::of(world, PatchKey::of(cell)));
+    Some(((patch.moisture_frost(cell)?.0, patch.depths(cell)), standing(lay, cell, was, falls)))
 }
 
 impl Front {

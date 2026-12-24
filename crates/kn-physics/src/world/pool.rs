@@ -10,6 +10,10 @@
 //! pool of its own) runs there, whatever its size: a caller that asks for one thread gets one (decisions §487). The
 //! results never depend on the pool (`tests::one_thread_and_many_give_the_same_bits`).
 
+mod quicker;
+
+pub use quicker::Quicker;
+
 use std::cell::OnceCell;
 use std::sync::OnceLock;
 

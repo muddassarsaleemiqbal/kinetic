@@ -15,10 +15,8 @@ libm.workspace = true
 kn-save.workspace = true
 kn-terrain-soil.workspace = true
 kn-terrain-world.workspace = true
+rayon.workspace = true
 serde.workspace = true
 
 [lints]
 workspace = true
-
-[dev-dependencies]
-rayon.workspace = true
