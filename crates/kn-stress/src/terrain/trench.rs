@@ -24,7 +24,7 @@ use kn_terrain_tool::circular_discharge;
 use kn_terrain_world::{CellPos, Design, MacroMap, Strata, World as Ground};
 use kn_units::{CubicMeters, KilogramMetersSquared, Kilograms, Meters, MetersPerSecondSquared, Radians, SquareMeters};
 
-mod drawn;
+pub(crate) mod drawn;
 
 use super::{Machine, Site};
 use crate::Hasher;

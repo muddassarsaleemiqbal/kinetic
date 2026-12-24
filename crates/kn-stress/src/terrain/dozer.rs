@@ -42,7 +42,7 @@ pub(crate) const GAUGE: f64 = 1.4;
 pub(crate) const WIDTH: f64 = 4.0;
 pub(crate) const HEIGHT: f64 = 1.7;
 pub(crate) const RAKE: f64 = 55.0;
-const EDGE: DVec3 = DVec3::new(3.1, -0.7, 0.0);
+pub(crate) const EDGE: DVec3 = DVec3::new(3.1, -0.7, 0.0);
 /// Pushing, backing and travelling speeds, m/s, and the turning rate, rad/s.
 pub(crate) const PUSHING: f64 = 1.2;
 pub(crate) const BACKING: f64 = 1.5;

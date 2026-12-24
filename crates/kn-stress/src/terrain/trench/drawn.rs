@@ -49,7 +49,7 @@ pub(crate) fn over(stand: &Pose, bucket: &Pose, out: &mut Moving) {
 
 /// The bucket at `on`, a shell round the solver's box, with its teeth on its lip, its ears up to the pin it hangs on and the one a link turns
 /// it by, and `soil` in it: its kind and how deep it lies, m.
-pub(super) fn bucket(on: &Pose, ears: Option<[DVec3; 2]>, (soil, deep): (SoilKind, f64), out: &mut Moving) {
+pub(crate) fn bucket(on: &Pose, ears: Option<[DVec3; 2]>, (soil, deep): (SoilKind, f64), out: &mut Moving) {
     let [x, y, z] = (0.5 * BUCKET).to_array();
     let at = |a: f64, b: f64| DVec3::new(a, b, 0.0);
     let plate = Piece::Painted;

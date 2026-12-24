@@ -127,11 +127,12 @@ impl Rig {
     }
 
     /// The tracks its crawlers go on and what else of them is no body, each with the place among [`Self::views`] of the world it is in. Bench 3 draws
-    /// its own.
+    /// its tracks itself.
     pub(crate) fn moving(&self) -> Vec<(usize, Moving)> {
         match self {
             // A few tractors are drawn finer, by the yard.
             Self::Monster(m) if crate::yard::own(self).is_empty() => m.moving(),
+            Self::Crawl(c) => vec![(0, c.moving())],
             _ => Vec::new(),
         }
     }

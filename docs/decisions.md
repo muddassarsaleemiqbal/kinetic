@@ -32837,6 +32837,9 @@ stand under the frame's, over which they were written in a narrow window. A scen
 The traction lab took only the tracks from what a machine says of itself (`Moving`), so its dozers, and its tractors where there are more than a few, were their solver's boxes with nothing on them. It draws the pieces now and leaves out the bodies they show whole. The digger on
 tracks there has its upper works and its massless arm in one box; it is given the house and the arm that T1's ideal one has.
 
+Its bench 3 has one box over each pair of tracks too, slimmed so that the tracks are seen. The digger there carries its bucket curled under its stick, the dozer its blade up, as such machines do on their way, and the belted tractor has its cab and hood (`crawl/look.rs`). The bars
+that show each road wheel's load stand beside the track now, where the machine over it cannot hide them.
+
 
 ## 1333. Gear teeth that stop short of the gear they mesh with, and a bath whose liquid clears its walls (`kn_shell::works::gears`, `kn_lab_machines::works::power`; the flicker check's CK-5; F7) (2026-12-24)
 

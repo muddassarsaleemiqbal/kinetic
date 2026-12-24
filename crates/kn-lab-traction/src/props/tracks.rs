@@ -1,7 +1,6 @@
 //! Bench 3's tracks, which the solver has as rows and no bodies: each road wheel on its shoes, coloured by its load, the
 //! shoes' grousers running back under it as its sprocket turns; the top run running forward, hanging over its two carrier rollers by its sag, red and swung out from the end it came off; the idler; and
-//! over each wheel a bar as tall as its load, [`BAR`] for the mean of them. Its hull is drawn between them, where its belly
-//! is: the solver's shape stands over the tracks as the whole machine does, and would hide them.
+//! beside each wheel a bar as tall as its load, [`BAR`] for the mean of them, clear of the machine over the tracks.
 
 use bevy::prelude::*;
 use kn_math::DVec3;
@@ -25,9 +24,8 @@ const SHOE: f64 = 0.86;
 const THICK: f64 = 0.05;
 const ROLLER: f64 = 0.16;
 const ASIDE: f64 = 0.35;
-/// Between the hull and the shoes, m.
-const GAP: f64 = 0.05;
-const HULL: [u8; 3] = [214, 168, 46];
+/// The bars from the shoes' outer edge, m.
+const GAP: f64 = 0.12;
 const STEEL: [u8; 3] = [92, 88, 86];
 const CHAIN: [u8; 3] = [64, 62, 60];
 const OFF: [u8; 3] = [208, 52, 40];
@@ -37,8 +35,7 @@ pub(super) fn props(rig: &Crawl) -> Vec<Prop> {
     let Some(frame) = rig.frame() else { return Vec::new() };
     let r = rig.reading();
     let mean = r.loads.iter().sum::<f64>() / f64::from(u32::try_from(r.loads.len()).unwrap_or(1).max(1));
-    let inside = 2.0 * (frame.gauge - 0.5 * frame.width - GAP);
-    let mut out = vec![frame.block(HULL, [frame.hull.x, frame.hull.y, inside], [0.0, -frame.bottom, 0.0], 0.0)];
+    let mut out = Vec::new();
     let each = r.loads.len().div_ceil(2).max(1);
     let sides = r.sides.iter().zip(frame.turned).zip(r.loads.chunks(each)).zip([-frame.gauge, frame.gauge]);
     for (((side, turned), loads), z) in sides {
@@ -58,7 +55,12 @@ pub(super) fn props(rig: &Crawl) -> Vec<Prop> {
             out.push(frame.drum([ROLLER, 0.44 * frame.width], [x, THICK + ROLLER, z], ran / ROLLER));
             let high = BAR * share;
             let foot = 2.0 * frame.radius + 0.15 + 0.5 * high;
-            out.push(frame.block(heat(share), [0.1, high, 0.1], [x, foot, z], 0.0));
+            out.push(frame.block(
+                heat(share),
+                [0.1, high, 0.1],
+                [x, foot, z + z.signum() * (0.5 * frame.width + GAP)],
+                0.0,
+            ));
         }
         out.push(frame.drum([frame.radius, 0.5 * frame.width], [0.5 * frame.run, frame.radius, z], ran / frame.radius));
         top(&mut out, &frame, side, (z, ran));

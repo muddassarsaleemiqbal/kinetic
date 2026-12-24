@@ -128,9 +128,12 @@ fn bench_three_drives_its_crawlers_and_puts_a_track_back() {
         lab.frame();
         assert!(lab.rig.views().iter().all(|v| v.soil.is_some()) && lab.rig.round().len() == 2);
         assert_eq!(props::props(&lab.rig, 1.0).len(), drawn.len());
-        // Its hull; each wheel's shoes, roller and bar; on either track an idler, three spans of six pieces and 24 grousers.
+        // The hull is shown whole by what the machine says of itself.
+        let moving = lab.rig.moving();
+        assert!(moving.iter().all(|(_, m)| m.clad.len() == 1 && m.pieces.len() > 5) && moving.len() == 1);
+        // Each wheel's shoes, roller and bar; on either track an idler, three spans of six pieces and 24 grousers.
         let Rig::Crawl(rig) = &lab.rig else { unreachable!() };
-        assert_eq!(drawn.len(), 1 + 3 * rig.reading().loads.len() + 2 * (1 + 18 + 24));
+        assert_eq!(drawn.len(), 3 * rig.reading().loads.len() + 2 * (1 + 18 + 24));
         let keys = [Act::Puncture, Act::Deflate, Act::Wear, Act::Ground, Act::Sweep];
         assert_eq!(keys.map(|a| lab.act(a)), [false, false, false, true, true]);
         assert!(lab.act(Act::Next));

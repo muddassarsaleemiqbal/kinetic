@@ -4,6 +4,7 @@
 //! the slope, as TR-05 has it (`tracks.md` §8).
 
 mod gear;
+mod look;
 mod run;
 
 #[cfg(test)]

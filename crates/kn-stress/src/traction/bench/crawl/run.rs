@@ -13,6 +13,8 @@ use kn_track::steer::pivot_moment;
 use kn_units::{CubicMeters, Meters, NewtonMeters, Newtons, Seconds};
 
 use super::gear::{self, guides};
+use super::look;
+use crate::seen::Moving;
 use crate::terrain::dozer::HULL as DOZER_HULL;
 use crate::traction::crawler::{Spec, Undercarriage, body, box_inertia, set_down};
 use crate::traction::{dozer, excavator};
@@ -131,8 +133,6 @@ pub struct Reading {
 pub struct Frame {
     /// The hull's pose.
     pub pose: Pose,
-    /// The hull's size: its shape stands over the tracks too.
-    pub hull: DVec3,
     /// The tracks' centres either side of the hull's middle, m.
     pub gauge: f64,
     /// The height of their bottoms in the hull's frame, m.
@@ -386,10 +386,20 @@ impl Crawl {
     pub fn frame(&self) -> Option<Frame> {
         let Spec { run, radius, gauge, plate, .. } = self.spec;
         let bottom = self.tracks.feet().first()?.y;
-        let hull = 2.0 * self.world.shape(self.hull)?.local_half_extents();
         let pose = self.world.pose(self.hull)?;
         let turned = self.tracks.turned(&self.world);
-        Some(Frame { pose, hull, gauge, bottom, run, radius, width: plate.width.value(), turned })
+        Some(Frame { pose, gauge, bottom, run, radius, width: plate.width.value(), turned })
+    }
+
+    /// What its machine is over its tracks, which its box stands for.
+    #[must_use]
+    pub fn moving(&self) -> Moving {
+        let mut out = Moving::default();
+        if let Some((hull, foot)) = self.world.pose(self.hull).zip(self.tracks.feet().first()) {
+            look::show(self.setting.0, &hull, (&self.spec, foot.y), &mut out);
+            out.clad.push(self.hull);
+        }
+        out
     }
 
     /// Its bodies' world, to draw.

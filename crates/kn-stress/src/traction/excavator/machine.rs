@@ -27,7 +27,7 @@ const SPROCKET: f64 = 300.0;
 /// The carrier's box: 4.5 m long, 1.2 m tall, 2.9 m wide.
 pub(crate) const HULL: DVec3 = DVec3::new(4.5, 1.2, 2.9);
 /// How far under its middle what is drawn of it stands, m ([`over`]).
-const LOWER: f64 = 0.4;
+pub(crate) const LOWER: f64 = 0.4;
 /// Each track: nine road-wheel stations over 3.65 m on the ground, 1.2 m either side of the middle, 0.6 m shoes with
 /// triple grousers 26 mm tall at 0.19 m pitch: about 45 kPa under the 20 t, as a 20 t excavator on 600 mm shoes
 /// carries 40-50 kPa (Wong, *Theory of Ground Vehicles*, 4th ed., 2008, ch. 5). Its sprocket of 0.35 m pitch radius
