@@ -4,7 +4,7 @@
 
 use kn_math::{DQuat, DVec3, det, rotation_vector};
 
-use super::Rows;
+use super::{Rows, Spook, dot6};
 use crate::body::Body;
 use crate::model::{Kind, Settings};
 
@@ -50,14 +50,29 @@ pub(crate) struct Joint {
     pub reaction_moment: DVec3,
 }
 
-/// The joint's geometry this tick, world.
-struct Frames {
+/// The joint's geometry this tick, world: its anchor on each body, the levers of body `b`'s anchor from each body's
+/// centre, and its frame on each body.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Frames {
     pa: DVec3,
     pb: DVec3,
-    ra: DVec3,
-    rb: DVec3,
+    pub ra: DVec3,
+    pub rb: DVec3,
     fa: DQuat,
     fb: DQuat,
+    /// The poses it was made from: the geometry a step ends with is the next one's start, unless a body was moved
+    /// between them.
+    of: [(DVec3, DQuat); 2],
+}
+
+impl Frames {
+    /// The directions of the joint's anchor rows, world (two for a slider, three otherwise).
+    pub(crate) fn anchor_axes(&self, kind: Kind) -> ([DVec3; 3], usize) {
+        match kind {
+            Kind::Slider => ([self.fa * DVec3::Y, self.fa * DVec3::Z, DVec3::ZERO], 2),
+            _ => ([DVec3::X, DVec3::Y, DVec3::Z], 3),
+        }
+    }
 }
 
 impl Joint {
@@ -75,30 +90,28 @@ impl Joint {
         bodies.get(self.b).map_or(DVec3::ZERO, |b| b.x + b.q * self.ab)
     }
 
-    /// Its anchor's levers from body `a`'s and body `b`'s centres, world.
-    pub(crate) fn levers(&self, bodies: &[Body]) -> (DVec3, DVec3) {
-        self.frames(bodies).map_or((DVec3::ZERO, DVec3::ZERO), |f| (f.ra, f.rb))
-    }
-
-    /// The directions of its anchor rows, world (stack-allocated: 2 for slider, 3 otherwise).
-    pub(crate) fn anchor_axes(&self, bodies: &[Body]) -> ([DVec3; 3], usize) {
-        let fa = bodies.get(self.a).map_or(self.fa, |a| a.q * self.fa);
-        match self.kind {
-            Kind::Slider => ([fa * DVec3::Y, fa * DVec3::Z, DVec3::ZERO], 2),
-            _ => ([DVec3::X, DVec3::Y, DVec3::Z], 3),
-        }
-    }
-
-    fn frames(&self, bodies: &[Body]) -> Option<Frames> {
+    /// Its geometry at the bodies' poses; `None` if it names a body there is not.
+    pub(crate) fn frames(&self, bodies: &[Body]) -> Option<Frames> {
         let (a, b) = (bodies.get(self.a)?, bodies.get(self.b)?);
         let pa = a.x + a.q * self.aa;
         let pb = b.x + b.q * self.ab;
-        Some(Frames { pa, pb, ra: pb - a.x, rb: pb - b.x, fa: a.q * self.fa, fb: b.q * self.fb })
+        let of = [(a.x, a.q), (b.x, b.q)];
+        Some(Frames { pa, pb, ra: pb - a.x, rb: pb - b.x, fa: a.q * self.fa, fb: b.q * self.fb, of })
+    }
+
+    /// Whether `f` is its geometry at the bodies' present poses.
+    pub(crate) fn still_at(&self, f: &Frames, bodies: &[Body]) -> bool {
+        let at = |i: usize, (x, q): (DVec3, DQuat)| bodies.get(i).is_some_and(|b| b.x == x && b.q == q);
+        at(self.a, f.of[0]) && at(self.b, f.of[1])
     }
 
     /// The free coordinate measured from the bodies (a hinge's angle unwrapped about the last one) and its rate.
     pub(crate) fn measure(&self, bodies: &[Body]) -> (f64, f64) {
-        let Some(f) = self.frames(bodies) else { return (self.q, self.qd) };
+        self.frames(bodies).map_or((self.q, self.qd), |f| self.measure_in(&f, bodies))
+    }
+
+    /// [`Joint::measure`], its geometry `f` known.
+    pub(crate) fn measure_in(&self, f: &Frames, bodies: &[Body]) -> (f64, f64) {
         let axis = f.fa * DVec3::X;
         let (a, b) = (bodies.get(self.a), bodies.get(self.b));
         let (va, wa) = a.map_or((DVec3::ZERO, DVec3::ZERO), |a| (a.v, a.w));
@@ -121,27 +134,60 @@ impl Joint {
     }
 }
 
-/// Fills `rows` (its group) with the joint's rows this tick; returns the free row and the generalized force along
-/// its Jacobian (the drive's effort, and a held spring's force while a limit holds the row).
-pub(crate) fn joint_rows(j: &Joint, bodies: &[Body], s: &Settings, rows: &mut Rows) -> Option<(usize, f64)> {
-    let f = j.frames(bodies)?;
+/// A joint's rows being written: each row's two Jacobian blocks at once.
+struct Pen<'a> {
+    rows: &'a mut Rows,
+    /// The slots of its bodies `a` and `b`, if they move.
+    slots: [Option<usize>; 2],
+    /// Its bodies' velocities.
+    vel: [(DVec3, DVec3); 2],
+}
+
+impl Pen<'_> {
+    /// Writes row `r`: `lin, ang_b` on body `b` and `−lin, −ang_a` on body `a`; returns its rate `G v` at the bodies'
+    /// velocities. Each number is a sum from zero, as [`Rows::add`] makes it (a plain write would keep a `−0`).
+    fn row(&mut self, r: usize, lin: DVec3, ang_a: DVec3, ang_b: DVec3) -> f64 {
+        let Self { rows, slots, vel } = self;
+        let Some(row) = rows.jac.get_mut(r) else { return 0.0 };
+        let mut rates = [None; 2];
+        for ((lin, ang), ((slot, &(v, w)), rate)) in
+            [(-lin, -ang_a), (lin, ang_b)].into_iter().zip(slots.iter().zip(vel.iter()).zip(&mut rates))
+        {
+            let Some((at, j)) = slot.and_then(|s| row.get_mut(s).map(|j| (s, j))) else { continue };
+            *j = [lin.x, lin.y, lin.z, ang.x, ang.y, ang.z].map(|x| 0.0 + x);
+            *rate = Some((at, dot6(j, v, w)));
+        }
+        // Summed in the order of the group's bodies, from zero, as `Rows::rate` sums them.
+        match rates {
+            [Some((a, x)), Some((b, y))] if b < a => 0.0 + y + x,
+            [x, y] => x.map_or(0.0, |(_, x)| 0.0 + x) + y.map_or(0.0, |(_, y)| y),
+        }
+    }
+}
+
+/// Fills `rows` (its group) with the joint's rows this tick, its geometry `f`; returns the free row and the
+/// generalized force along its Jacobian (the drive's effort, and a held spring's force while a limit holds the row).
+pub(crate) fn joint_rows(
+    j: &Joint,
+    f: &Frames,
+    bodies: &[Body],
+    s: &Settings,
+    rows: &mut Rows,
+) -> Option<(usize, f64)> {
     let h = s.step;
-    let tau = s.relax * h;
-    let mut r = 0;
-    let (point_axes, n_axes) = match j.kind {
-        Kind::Slider => ([f.fa * DVec3::Y, f.fa * DVec3::Z, DVec3::ZERO], 2),
-        _ => ([DVec3::X, DVec3::Y, DVec3::Z], 3),
-    };
-    let wa = bodies.get(j.a).map_or(DVec3::ZERO, |b| b.w);
-    let wb = bodies.get(j.b).map_or(DVec3::ZERO, |b| b.w);
-    let lb = bodies.get(j.b).map_or(DVec3::ZERO, |b| f.pb - b.x);
-    let la = bodies.get(j.a).map_or(DVec3::ZERO, |a| f.pa - a.x);
+    let hold = Spook::new(s.compliance, s.relax * h, h);
+    let at = |i: usize| bodies.get(i).map_or((DVec3::ZERO, DVec3::ZERO, DVec3::ZERO), |b| (b.x, b.v, b.w));
+    let ((xa, va, wa), (xb, vb, wb)) = (at(j.a), at(j.b));
+    let slots = [rows.slot(j.a), rows.slot(j.b)];
+    let mut pen = Pen { rows, slots, vel: [(va, wa), (vb, wb)] };
+    let (lb, la) = (f.pb - xb, f.pa - xa);
     let swing = wb.cross(wb.cross(lb)) - wa.cross(wa.cross(la));
+    let (point_axes, n_axes) = f.anchor_axes(j.kind);
+    let gap = f.pb - f.pa;
+    let mut r = 0;
     for &t in point_axes.iter().take(n_axes) {
-        rows.add(r, j.b, t, f.rb.cross(t));
-        rows.add(r, j.a, -t, -f.ra.cross(t));
-        rows.spook(r, t.dot(f.pb - f.pa), s.compliance, tau, h, bodies);
-        rows.curve(r, t.dot(swing), h);
+        let gv = pen.row(r, t, f.ra.cross(t), f.rb.cross(t));
+        pen.rows.set(r, hold.sigma, hold.target(t.dot(gap), gv) - 0.5 * h * t.dot(swing));
         r += 1;
     }
     match j.kind {
@@ -149,58 +195,54 @@ pub(crate) fn joint_rows(j: &Joint, bodies: &[Body], s: &Settings, rows: &mut Ro
             let b = f.fb * DVec3::X;
             for u in [f.fa * DVec3::Y, f.fa * DVec3::Z] {
                 let w = b.cross(u);
-                rows.add(r, j.b, DVec3::ZERO, w);
-                rows.add(r, j.a, DVec3::ZERO, -w);
-                rows.spook(r, u.dot(b), s.compliance, tau, h, bodies);
+                let gv = pen.row(r, DVec3::ZERO, w, w);
                 let (du, db) = (wa.cross(u), wb.cross(b));
-                rows.curve(r, wa.cross(du).dot(b) + 2.0 * du.dot(db) + u.dot(wb.cross(db)), h);
+                let c = wa.cross(du).dot(b) + 2.0 * du.dot(db) + u.dot(wb.cross(db));
+                pen.rows.set(r, hold.sigma, hold.target(u.dot(b), gv) - 0.5 * h * c);
                 r += 1;
             }
         }
         Kind::Slider | Kind::Fixed => {
             let e = f.fa * rotation_vector(f.fa.inverse() * f.fb);
-            for (k, axis) in [DVec3::X, DVec3::Y, DVec3::Z].into_iter().enumerate() {
-                rows.add(r + k, j.b, DVec3::ZERO, axis);
-                rows.add(r + k, j.a, DVec3::ZERO, -axis);
-                rows.spook(r + k, e.dot(axis), s.compliance, tau, h, bodies);
+            for axis in [DVec3::X, DVec3::Y, DVec3::Z] {
+                let gv = pen.row(r, DVec3::ZERO, axis, axis);
+                pen.rows.set(r, hold.sigma, hold.target(e.dot(axis), gv));
+                r += 1;
             }
-            r += 3;
         }
         Kind::Ball => {
-            if rows.n > 3 {
-                ball_spring(j, &f, bodies, s, rows);
+            if pen.rows.n > 3 {
+                ball_spring(j, f, s, &mut pen);
             }
             return None;
         }
     }
-    free_row(j, &f, bodies, s, rows, r)
+    free_row(j, f, s, &hold, &mut pen, r)
 }
 
 /// A ball's spring and damper about its rest, three angular rows.
-fn ball_spring(j: &Joint, f: &Frames, bodies: &[Body], s: &Settings, rows: &mut Rows) {
+fn ball_spring(j: &Joint, f: &Frames, s: &Settings, pen: &mut Pen<'_>) {
     let e = f.fa * rotation_vector(f.fa.inverse() * f.fb);
     for (k, axis) in [DVec3::X, DVec3::Y, DVec3::Z].into_iter().enumerate() {
         let r = 3 + k;
-        rows.add(r, j.b, DVec3::ZERO, axis);
-        rows.add(r, j.a, DVec3::ZERO, -axis);
+        let gv = pen.row(r, DVec3::ZERO, axis, axis);
         if j.stiffness > 0.0 {
-            rows.spook(r, e.dot(axis), 1.0 / j.stiffness, j.damping / j.stiffness, s.step, bodies);
+            let spring = Spook::new(1.0 / j.stiffness, j.damping / j.stiffness, s.step);
+            pen.rows.set(r, spring.sigma, spring.target(e.dot(axis), gv));
         } else {
-            rows.damper(r, j.damping, s.step);
+            pen.rows.damper(r, j.damping, s.step);
         }
     }
 }
 
 /// The row along a hinge's or slider's free motion.
-fn free_row(j: &Joint, f: &Frames, bodies: &[Body], s: &Settings, rows: &mut Rows, r: usize) -> Option<(usize, f64)> {
+fn free_row(j: &Joint, f: &Frames, s: &Settings, hold: &Spook, pen: &mut Pen<'_>, r: usize) -> Option<(usize, f64)> {
     let axis = f.fa * DVec3::X;
-    let (lin_b, ang_b, lin_a, ang_a) = match j.kind {
-        Kind::Hinge => (DVec3::ZERO, axis, DVec3::ZERO, -axis),
-        _ => (axis, f.rb.cross(axis), -axis, -f.ra.cross(axis)),
-    };
     let sign = if j.limit > 0 { -1.0 } else { 1.0 };
-    rows.add(r, j.b, lin_b * sign, ang_b * sign);
-    rows.add(r, j.a, lin_a * sign, ang_a * sign);
+    let gv = match j.kind {
+        Kind::Hinge => pen.row(r, DVec3::ZERO, axis * sign, axis * sign),
+        _ => pen.row(r, axis * sign, f.ra.cross(axis) * sign, f.rb.cross(axis) * sign),
+    };
     let h = s.step;
     let c = j.damping + j.drive_damping;
     let mut force = j.drive;
@@ -210,14 +252,15 @@ fn free_row(j: &Joint, f: &Frames, bodies: &[Body], s: &Settings, rows: &mut Row
     match (j.limit, j.limits) {
         (l, Some([lo, hi])) if l != 0 => {
             let g = if l < 0 { j.q - lo } else { hi - j.q };
-            rows.spook(r, g, s.compliance, s.relax * h, h, bodies);
-            let v = sign * rows.target(r);
+            let target = hold.target(g, gv);
+            pen.rows.set(r, hold.sigma, target);
+            let v = sign * target;
             force -= j.stiffness * (j.q + h * v) + c * v;
         }
         _ if j.friction > 0.0 && j.fric == 0 => {
             // Sticking dry friction holds `q = q_hold` at the position level with zero creep.
-            rows.hold(r, j.q - j.q_hold, s.compliance, s.relax * h, h);
-            let v = rows.target(r);
+            let v = hold.still(j.q - j.q_hold);
+            pen.rows.set(r, hold.sigma, v);
             force -= j.stiffness * (j.q + h * v) + c * v;
         }
         _ => {
@@ -225,11 +268,12 @@ fn free_row(j: &Joint, f: &Frames, bodies: &[Body], s: &Settings, rows: &mut Row
                 force += f64::from(j.fric) * j.friction;
             }
             if j.stiffness > 0.0 {
-                rows.spook(r, j.q, 1.0 / j.stiffness, c / j.stiffness, h, bodies);
+                let spring = Spook::new(1.0 / j.stiffness, c / j.stiffness, h);
+                pen.rows.set(r, spring.sigma, spring.target(j.q, gv));
             } else if c > 0.0 {
-                rows.damper(r, c, h);
+                pen.rows.damper(r, c, h);
             } else {
-                rows.off(r);
+                pen.rows.off(r);
             }
         }
     }

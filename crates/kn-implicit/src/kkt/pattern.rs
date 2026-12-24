@@ -6,6 +6,37 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::split::{Late, Share};
 
+/// A column as the solves and the factorisation go through it: its unknowns and its diagonal block's slot.
+#[derive(Clone, Copy, Debug, Default, serde::Serialize, serde::Deserialize)]
+pub(crate) struct Column {
+    /// Its group, the first of its unknowns, how many, and its diagonal's slot.
+    pub group: u32,
+    pub offset: u32,
+    pub dims: u32,
+    pub diag: u32,
+}
+
+/// A block below the diagonal with where its other unknowns are: the row's for a column's block, the column's for a
+/// row's.
+#[derive(Clone, Copy, Debug, Default, serde::Serialize, serde::Deserialize)]
+pub(crate) struct Below {
+    /// The first of those unknowns, how many, and the block's slot.
+    pub offset: u32,
+    pub dims: u32,
+    pub slot: u32,
+}
+
+/// An update with all it needs beside it: `T −= s Y_a Y_bᵀ`.
+#[derive(Clone, Copy, Debug, Default, serde::Serialize, serde::Deserialize)]
+pub(crate) struct Update {
+    /// The slots of `T`, `Y_a` and `Y_b`.
+    pub target: u32,
+    pub a: u32,
+    pub b: u32,
+    /// The rows of `Y_b`.
+    pub rb: u8,
+}
+
 /// Where every block of the factor lives, and what each column updates.
 #[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Pattern {
@@ -27,7 +58,8 @@ pub(crate) struct Pattern {
     pub upd: Vec<(usize, usize, usize)>,
     /// Slots in all.
     pub slots: usize,
-    /// For each original edge (row group, body) as given: its slot and whether the block stored there is `Gᵀ`.
+    /// For each original edge (row group, body) as given: its slot and whether the numbers there lie as `Gᵀ`'s do, a column
+    /// block's lying column by column (`dense`).
     pub edge: Vec<(usize, bool)>,
     /// Unknowns in all.
     pub unknowns: usize,
@@ -60,6 +92,12 @@ pub(crate) struct Pattern {
     /// The column blocks by the position of their row, each as (position of its column, its slot), the columns in
     /// elimination order: the order in which a forward solve subtracts them from that row's unknowns.
     pub row: Vec<(usize, usize)>,
+    /// The columns by position, `col` and `upd` in their own order, and `row` in its own, each with the sizes and places
+    /// its use looks up laid beside it: the solves and the factorisation read these, a few numbers a block.
+    pub columns: Vec<Column>,
+    pub below: Vec<Below>,
+    pub updates: Vec<Update>,
+    pub left: Vec<Below>,
     /// Off-diagonal slots by (later position, earlier position), before any split renumbers them.
     slot_of: BTreeMap<(usize, usize), usize>,
 }
@@ -164,9 +202,9 @@ impl Pattern {
             .map(|&(r, b)| {
                 let (pr, pb) = (at(r), at(b));
                 if pr > pb {
-                    (self.slot_of.get(&(pr, pb)).copied().unwrap_or(usize::MAX), false)
+                    (self.slot_of.get(&(pr, pb)).copied().unwrap_or(usize::MAX), true)
                 } else {
-                    (self.slot_of.get(&(pb, pr)).copied().unwrap_or(usize::MAX), true)
+                    (self.slot_of.get(&(pb, pr)).copied().unwrap_or(usize::MAX), false)
                 }
             })
             .collect();
@@ -202,6 +240,40 @@ impl Pattern {
         }
         self.index_fresh();
         self.index_rows();
+        self.lay_beside();
+    }
+
+    /// Lays each column's, block's and update's sizes and places beside it.
+    fn lay_beside(&mut self) {
+        let of = |v: &[usize], i: usize| v.get(i).copied().unwrap_or(0);
+        let narrow = |x: usize| u32::try_from(x).unwrap_or(u32::MAX);
+        let unknowns = |g: usize| (narrow(of(&self.offset, g)), narrow(of(&self.dims, g)));
+        let below = |g: usize, slot: usize| {
+            let (offset, dims) = unknowns(g);
+            Below { offset, dims, slot: narrow(slot) }
+        };
+        self.columns = self
+            .order
+            .iter()
+            .map(|&g| {
+                let (offset, dims) = unknowns(g);
+                Column { group: narrow(g), offset, dims, diag: narrow(of(&self.diag, g)) }
+            })
+            .collect();
+        self.below = self.col.iter().map(|&(g, slot)| below(g, slot)).collect();
+        self.left = self.row.iter().map(|&(k, slot)| below(of(&self.order, k), slot)).collect();
+        let entry = |e: usize| {
+            let (g, slot) = self.col.get(e).copied().unwrap_or_default();
+            (narrow(slot), u8::try_from(of(&self.dims, g)).unwrap_or(0))
+        };
+        self.updates = self
+            .upd
+            .iter()
+            .map(|&(target, a, b)| {
+                let ((a, _), (b, rb)) = (entry(a), entry(b));
+                Update { target: narrow(target), a, b, rb }
+            })
+            .collect();
     }
 
     /// The column blocks by their row's position ([`Pattern::row`]).

@@ -300,25 +300,42 @@ impl PairState {
             self.rot_cache.resize(bodies.len(), DMat3::IDENTITY);
         }
         let grow = 0.5 * (margin + kept::KEEP_SLACK) + 1e-9;
-        for (i, b) in bodies.iter().enumerate() {
-            if b.fixed || b.pieces.is_empty() {
-                continue;
+        // With one linked group, its bodies are paired with the bodies outside it alone: boxed only where they may meet
+        // the box round all of those, which nearly none of a crane's bodies does.
+        let mut round: Option<(DVec3, DVec3)> = None;
+        for in_group in [false, true] {
+            if in_group && (!self.single_group || round.is_none()) {
+                break;
             }
-            if !has_unmerged_loose && b.merged_into.is_some() {
-                continue;
-            }
-            // A pair's shapes are collided out to `reach = margin + KEEP_SLACK`: growing each body's AABB by half of
-            // `reach` guarantees every pair within `reach` overlaps while rejecting bodies farther apart (such as
-            // side-by-side crates 3 cm apart when `reach` is 2.2 cm).
-            let r = DMat3::from_quat(b.q);
-            if let Some(slot) = self.rot_cache.get_mut(i) {
-                *slot = r;
-            }
-            if let Some((lo, hi)) = body_aabb(b, &r, grow) {
-                if self.single_group && b.group != 0 {
-                    self.grp_boxes.push((i, lo, hi));
-                } else {
-                    self.boxes.push((i, lo, hi));
+            for (i, b) in bodies.iter().enumerate() {
+                if b.fixed || b.pieces.is_empty() || (self.single_group && b.group != 0) != in_group {
+                    continue;
+                }
+                if !has_unmerged_loose && b.merged_into.is_some() {
+                    continue;
+                }
+                if in_group
+                    && round.is_some_and(|(lo, hi)| {
+                        let far = DVec3::splat(b.local_center.length() + b.local_half.length() + grow);
+                        (b.x - far).cmpgt(hi).any() || (b.x + far).cmplt(lo).any()
+                    })
+                {
+                    continue;
+                }
+                // A pair's shapes are collided out to `reach = margin + KEEP_SLACK`: growing each body's AABB by half of
+                // `reach` guarantees every pair within `reach` overlaps while rejecting bodies farther apart (such as
+                // side-by-side crates 3 cm apart when `reach` is 2.2 cm).
+                let r = DMat3::from_quat(b.q);
+                if let Some(slot) = self.rot_cache.get_mut(i) {
+                    *slot = r;
+                }
+                if let Some((lo, hi)) = body_aabb(b, &r, grow) {
+                    if in_group {
+                        self.grp_boxes.push((i, lo, hi));
+                    } else {
+                        self.boxes.push((i, lo, hi));
+                        round = Some(round.map_or((lo, hi), |(l, h)| (l.min(lo), h.max(hi))));
+                    }
                 }
             }
         }

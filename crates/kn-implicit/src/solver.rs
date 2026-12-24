@@ -10,7 +10,7 @@ use crate::kkt::{Factor, Pattern};
 use crate::model::{BodyDesc, Kind, Model, Settings};
 use crate::pair::PairState;
 use crate::rope::{Node, Rope, Span};
-use crate::rows::{BODIES, Contact, Joint, Rows, State, Surface};
+use crate::rows::{BODIES, Contact, Frames, Joint, Rows, State, Surface};
 
 /// One reaction load acting on a body (world frame): its point of application, force (N), and moment (N·m).
 #[derive(Clone, Copy, Debug, Default)]
@@ -99,6 +99,9 @@ pub(crate) struct Scratch {
     pub check_vel: Vec<(DVec3, DVec3)>,
     pub body_off: Vec<bool>,
     pub solved_c: Vec<([f64; 3], DVec3)>,
+    /// Each joint's geometry at its bodies' poses, as the last step left it or this one began (`step/assemble.rs`).
+    #[serde(skip)]
+    pub frames: Vec<Frames>,
 }
 
 /// The implicit machine solver.

@@ -9,7 +9,7 @@ use kn_math::DVec3;
 
 use crate::body::Body;
 use crate::model::Settings;
-use crate::rows::{Contact, Rows, coupling_rows, joint_rows};
+use crate::rows::{Contact, Frames, Rows, coupling_rows, joint_rows};
 use crate::rows::{State, dot6};
 use crate::solver::{Owner, Solver};
 
@@ -69,8 +69,9 @@ impl Solver {
         x.fill(0.0);
         let n_body_groups = pattern.dims.len() - rows.len();
         if !again {
+            keep_frames(joints, bodies, &mut scratch.frames);
             fill_bodies(bodies, free, &pairs.kkt_impulses, group_of, pattern, factor, x, scratch, n_body_groups, h, g);
-            stiffen(bodies, joints, ropes, group_of, pattern, factor, &mut scratch.stiffen_k, h);
+            stiffen(bodies, (joints, &scratch.frames), ropes, group_of, pattern, factor, &mut scratch.stiffen_k, h);
             for g_idx in 0..n_body_groups {
                 scratch.base_diag[g_idx] = factor.a[pattern.diag[g_idx]];
             }
@@ -107,8 +108,7 @@ impl Solver {
                 }
             }
             if refill {
-                group.clear();
-                drives[k] = fill(group, *owner, joints, couplings, ropes, bodies, &s);
+                drives[k] = fill(group, *owner, (joints, &scratch.frames), couplings, ropes, bodies, &s);
             }
             let drive = drives[k];
             let gk = first + k;
@@ -142,6 +142,18 @@ impl Solver {
                     }
                 }
             }
+        }
+    }
+}
+
+/// Every joint's geometry at the bodies' present poses, those the last step ended with taken as they are.
+fn keep_frames(joints: &[crate::rows::Joint], bodies: &[Body], frames: &mut Vec<Frames>) {
+    // None made yet: an empty one would read as that of two bodies at the origin.
+    let new = frames.len() != joints.len();
+    frames.resize(joints.len(), Frames::default());
+    for (j, f) in joints.iter().zip(frames) {
+        if new || !j.still_at(f, bodies) {
+            *f = j.frames(bodies).unwrap_or_default();
         }
     }
 }
@@ -268,21 +280,24 @@ fn fold_contacts(
 fn fill(
     group: &mut Rows,
     owner: Owner,
-    joints: &[crate::rows::Joint],
+    (joints, frames): (&[crate::rows::Joint], &[Frames]),
     couplings: &[crate::solver::Coupling],
     ropes: &[crate::rope::Rope],
     bodies: &[Body],
     s: &Settings,
 ) -> Option<(usize, f64)> {
     match owner {
-        Owner::Joint(j) => joints.get(j).and_then(|j| joint_rows(j, bodies, s, group)),
+        // A joint writes every number of its rows.
+        Owner::Joint(j) => joints.get(j).zip(frames.get(j)).and_then(|(j, f)| joint_rows(j, f, bodies, s, group)),
         Owner::Coupling(c) => {
+            group.clear();
             if let Some(c) = couplings.get(c) {
                 coupling_rows(&c.terms, c.rest, joints, bodies, s, group);
             }
             None
         }
         Owner::Span(r, i) => {
+            group.clear();
             if let Some(rope) = ropes.get(r) {
                 rope.span_rows(i, bodies, s.step, group);
             }
@@ -299,7 +314,7 @@ fn fill(
 #[expect(clippy::too_many_arguments, reason = "internal assembly helper over split Solver fields")]
 fn stiffen(
     bodies: &[Body],
-    joints: &[crate::rows::Joint],
+    (joints, frames): (&[crate::rows::Joint], &[Frames]),
     ropes: &[crate::rope::Rope],
     group_of: &[Option<usize>],
     pattern: &crate::kkt::Pattern,
@@ -315,12 +330,11 @@ fn stiffen(
             e.1 += ang;
         }
     };
-    for j in joints {
+    for (j, at) in joints.iter().zip(frames) {
         let f = j.force.length();
         if f > 0.0 {
-            let (ra, rb) = j.levers(bodies);
-            add(j.a, 0.0, h * h * f * ra.length());
-            add(j.b, 0.0, h * h * f * rb.length());
+            add(j.a, 0.0, h * h * f * at.ra.length());
+            add(j.b, 0.0, h * h * f * at.rb.length());
         }
     }
     for rope in ropes {

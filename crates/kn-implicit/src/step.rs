@@ -257,11 +257,11 @@ impl Solver {
         }
         let first = self.pattern.dims.len() - self.rows.len();
         let track_reactions = self.track_reactions;
-        for j in &mut self.joints {
+        for (j, frames) in self.joints.iter_mut().zip(&self.scratch.frames) {
             let moves = [j.a, j.b].iter().any(|&i| self.bodies.get(i).is_some_and(|b| !b.fixed));
             let o = self.pattern.offset.get(first + j.group).copied().unwrap_or(0);
             if moves {
-                let (axes, na) = j.anchor_axes(&self.bodies);
+                let (axes, na) = frames.anchor_axes(j.kind);
                 j.force = axes
                     .iter()
                     .take(na)
@@ -315,10 +315,11 @@ impl Solver {
         }
         self.scratch.moving = moving;
         let bodies = &self.bodies;
-        for j in &mut self.joints {
-            let (q, qd) = j.measure(bodies);
-            j.q = q;
-            j.qd = qd;
+        for (j, frames) in self.joints.iter_mut().zip(&mut self.scratch.frames) {
+            if let Some(f) = j.frames(bodies) {
+                (j.q, j.qd) = j.measure_in(&f, bodies);
+                *frames = f;
+            }
             if j.limit != 0 || j.fric != 0 {
                 j.q_hold = j.q;
             }

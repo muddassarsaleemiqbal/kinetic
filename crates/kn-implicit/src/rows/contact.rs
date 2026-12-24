@@ -83,6 +83,14 @@ fn out_of_reach(piece: &Piece, body: &Body, surfaces: &[Surface], margin: f64, h
     })
 }
 
+/// Whether no piece of `body` can touch any surface this tick: [`out_of_reach`] asked of its bounding sphere, against
+/// the highest surface, `top` (and `far`, the farthest from zero). As it, only a test that skips work.
+fn body_out_of_reach(body: &Body, (top, far): (f64, f64), margin: f64, h: f64) -> bool {
+    let low = body.x.y - body.bound_radius;
+    let closing = h * (body.v.length() + body.w.length() * body.bound_radius);
+    low - top > margin + closing + 1e-9 * (1.0 + low.abs() + far + closing + margin.abs())
+}
+
 /// A shape's lowest features, world: (feature, point, round), stack-allocated (at most 8).
 fn features(p: &Piece, body: &Body) -> ([(usize, DVec3, bool); 8], usize) {
     let mut out = [(0, DVec3::ZERO, false); 8];
@@ -157,8 +165,11 @@ pub(crate) fn find_contacts(
     out: &mut Vec<Contact>,
 ) {
     out.clear();
+    let highest = surfaces.iter().fold((f64::NEG_INFINITY, 0.0_f64), |(top, far), s| {
+        (kn_math::det::max(top, s.top), kn_math::det::max(far, s.top.abs()))
+    });
     for (bi, body) in bodies.iter().enumerate() {
-        if body.fixed || group_of.get(bi).copied().flatten().is_none() {
+        if body.fixed || group_of.get(bi).copied().flatten().is_none() || body_out_of_reach(body, highest, margin, h) {
             continue;
         }
         for (pi, piece) in body.pieces.iter().enumerate() {

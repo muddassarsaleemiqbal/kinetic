@@ -33340,3 +33340,14 @@ A block under 128 rows is solved as it was, bit for bit, and no scene of the cor
 
 **Tests.** `an_inverse_between_a_few_is_each_units_solve_bit_for_bit`, and the networks' own.
 
+## 1365. A machine's step does less for the same numbers (`kn-implicit` `kkt/`, `rows/`, `pair.rs`) (2026-12-24)
+
+Four changes to `kn-implicit`, none of which changes a bit of any scene's hash:
+
+- **A joint's geometry is made once a step.** The poses a step ends with are the next one's start, so the anchors, levers and frames its end measured are kept with the poses they were made from, and made again only if a body
+  was moved between the two. A joint writes its rows' numbers straight into its group rather than summing them into a cleared one. The kept geometry isn't saved: a restored world makes it again from the same poses.
+- **The factorisation's indices are laid out ahead.** Which block each column's elimination updates never changes between two layouts, so `kkt/pattern.rs` keeps it as flat tables in the order they are read, where it was
+  looked up through the block index each time. Column blocks are stored column by column, so the dense kernels (`kkt/dense.rs`) work on two rows at once with `wide::f64x2`, each row's sums in the order they had.
+- **Contacts.** With one linked group (a crane), its bodies are boxed only where they may meet the box round everything outside it. A body whose bounding sphere stays above the ground looks for no ground contacts.
+
+Measured on one cloud machine: the crane alone takes 9 % fewer instructions a step, F-everything 5 to 6 % less time a frame.
