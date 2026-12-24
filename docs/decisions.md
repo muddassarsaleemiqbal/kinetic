@@ -32000,3 +32000,13 @@ The load itself is read each step from the hardest push any one thing lays on th
 **Rejected.** Counting the squeeze as `ImpactEvent` does, half of what the pushes leave once they have cancelled: that reads nothing at all where a body is held up by its own skeleton rather than by the ground, which is most of the cases that matter. The event's own field keeps that meaning, since it is about a blow.
 
 **Left.** The clinic itself: `ImpactEvent::severe` still goes by `HIC₁₅` alone, so a flail load is felt through the airway and not yet as an injury of its own. A crushed chest also stops the blood coming back from the head, which is the other half of traumatic asphyxia; neither it nor the broken ribs are modelled.
+
+## 1332. The winches' own view on the damage lab's bench 1 (`kn_lab_damage::look::framed`; §1091's framing; P7's walk) (2026-12-24)
+
+**Context.** Reading the damage lab's benches in pictures, bench 1's winch station showed two grey blocks on the floor and two ropes running up out of the top of the picture. The winches are there: their drums stand five metres up, and what is worth watching is a loaded turn sinking between the slack ones under it. The camera frames a bench by the span of what moves, and the span of these two loads is a metre and a half of floor, so the drums were always above it.
+
+**Decision.** That station joins the roller shutter and the power pole in `framed`, with its own view nine metres wide about a point just under three metres up, which takes in both drums, both ropes and both loads. The station is no different from the others in what it draws; it only needed to be looked at from far enough back.
+
+**Rejected.** Widening the framing rule itself so it takes in whatever a rope reaches: a rope on a crane runs to its load, and following it would pull every crane bench's camera out until the crane was a speck.
+
+**Left.** The drums are small at this distance: a turn sinking by 65 mm is seen in the load's drop rather than on the drum itself. A camera that follows the drum is for Phase 2's cutaways.
