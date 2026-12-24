@@ -34,7 +34,7 @@ fn rain_soaks_in_as_fast_as_the_soil_drinks() {
     let dry = |kind| Cell { moisture: 0, ..half(kind) };
     let (loam, clay) = (dry(SoilKind::Loam).weathered(&rain), dry(SoilKind::Clay).weathered(&rain));
     assert!(loam.standing == 0 && loam.depths.damp == 10_000, "{loam:?}");
-    assert!(clay.standing.abs_diff(3_657) <= 1 && clay.depths.damp + clay.standing == 10_000, "{clay:?}");
+    assert!(clay.standing.abs_diff(3_657) <= 1 && clay.depths.damp.cast_unsigned() + clay.standing == 10_000, "{clay:?}");
     let full = Cell { moisture: 255, ..half(SoilKind::Sand) };
     let still = Falls { rain: 0, ..rain };
     let lost = held(&full, 0.437) - held(&full.weathered(&still), 0.437);
@@ -101,5 +101,5 @@ fn a_thaw_over_frost_holds_its_water() {
     let free = run(Depths::default());
     println!("{soft:?} {free:?}");
     // The thawed third full and the rest at 0.207 of 0.453: 0.638 of its pores, 162.7 of 255.
-    assert!(soft.moisture == 162 && soft.standing > 0 && free.standing == 0 && free.moisture < 180);
+    assert!(soft.moisture == 163 && soft.standing > 0 && free.standing == 0 && free.moisture < 180);
 }

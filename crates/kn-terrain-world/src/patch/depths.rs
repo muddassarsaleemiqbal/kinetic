@@ -1,11 +1,12 @@
-//! What a cell's moisture byte and frost centimetres are too coarse to keep as the weather's seconds add up: the water its topsoil holds over its
-//! byte, and where the frost in it starts and ends.
+//! What a cell's moisture byte and frost centimetres are too coarse to keep as the weather's seconds add up: how far the water in its topsoil is from what
+//! its byte says, and where the frost in it starts and ends.
 
 /// One cell's, in nanometres.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Depths {
-    /// The water in its topsoil over what its moisture byte stands for.
-    pub damp: u32,
+    /// The water in its topsoil over what its moisture byte stands for, or short of it: half a byte's at the most either way, so the byte is the nearest
+    /// one, and ground that nothing has rained on yet is as wet as it was made.
+    pub damp: i32,
     /// How deep the frost reaches, nothing where there is none.
     pub frozen: u32,
     /// How deep it has thawed again from the top, less than `frozen`.

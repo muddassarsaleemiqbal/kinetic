@@ -12,7 +12,7 @@
 //! The field holds ten lanes 20 m apart, each a closed loop of two 164 m straights joined by half circles of 8 m
 //! radius, driven by ten vehicles spaced evenly round it at 5 m/s: every point of a loop is passed again every 7.6 s,
 //! so the ruts are passed over and over (multi-pass rutting, `terrain.md` §7.1), and every vehicle crosses both soils
-//! twice a lap. The mud is the macro ground's moisture before weather, 225 of 255 (saturation 0.88, Wong's heavy clay
+//! twice a lap. The mud is the macro ground's moisture before weather, 224 of 255 (saturation 0.88, Wong's heavy clay
 //! at 40 % moisture; the loam is past its own upper row, so it is Wong's sandy loam at 22 %: `kn_terrain_soil::wetted`).
 //! The vehicles are let down onto the mud over their first 2 s, as a crane would lower them, while their speed rises:
 //! the soil is rigid-plastic (it takes back nothing it was pressed), so a vehicle dropped onto it would sink to about
@@ -60,7 +60,7 @@ pub(crate) const PER_LANE: u32 = 10;
 pub(crate) const RADIUS: f64 = 8.0;
 pub(crate) const ENDS: [f64; 2] = [18.0, 182.0];
 /// The mud: the macro ground's moisture byte, saturation 0.88.
-pub(crate) const MUD: u8 = 225;
+pub(crate) const MUD: u8 = 224;
 /// The rows' caps: far above any drive, so the drives are ideal.
 const DRIVE: f64 = 1e8;
 

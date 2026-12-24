@@ -34709,6 +34709,11 @@ figure, and a change that quietly adds or takes energy will move the second.
 
 **Decided, with new hashes:**
 - **Weather in turns.** Each patch still has one tick a second, of a second, but in its own of 60 turns, by its key. No step pays for all the ground. A region brought back runs the turns it missed. The second's water reaches a patch up to a second later than it did, and what falls on it is the same.
+- **Wetness to the nearest byte.** The tick kept a cell's water as its moisture byte and what it held over it, so the first nanometre that drained took a whole byte off,
+  a 255th of its pores: every wet field was a shade drier after its first second than it was made. The turns showed it: a dozer in mud at the edge of what it can pull itself through
+  (`a_dozer_sinks_to_its_belly_in_mud_and_wallows_on`) got away only because the tick of the very first step had dried its mud by that byte, and stuck once its patches dried a
+  moment later. The byte is now the nearest one and `Depths::damp` what the water is over or under it, so ground stays as wet as it is made till half a byte has gone; the hand
+  calculation of a thaw over frost, 162.7 of 255, reads 163 and not 162. T2's mud and the crawl bench's are stated at 224, what they have been since their first step.
 - **A change is looked at as far as it reaches.** A changed cell had all nine patches round it checked for faces that cave and all nine blocks of loose soil woken. A crest looks one metre and soil one cell, so mostly one patch and one block are enough. A face that weather weakens by less than a step of moisture (§3.6) was at times looked at early for a change that could not reach it, and now waits for the step.
 - **Soil at rest is down as resting.** A block that nothing flowed in was left out of the pass's writing, so cells that had come to rest stayed marked as sliding, and started again on the slope that stops a slide and not on the steeper one that starts it. Now they are put down as resting. `soil_that_sleeps_has_nowhere_to_go` looks at a whole heap after every pass: no sleeping block would move.
 

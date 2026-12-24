@@ -55,7 +55,7 @@ impl Cell {
     fn soak(&mut self, soil: &SoilWater, falls: &Falls) {
         let step = nanometres(MetersPerSecond::new(soil.full().value() / 255.0), Seconds::new(1.0)).max(1);
         let full = step * 255;
-        let mut held = (u32::from(self.moisture) * step).saturating_add(self.depths.damp).min(full);
+        let mut held = (u32::from(self.moisture) * step).saturating_add_signed(self.depths.damp).min(full);
         let saturation = f64::from(held) / f64::from(full);
         let frost = self.depths.frozen > 0;
         let hard = frost && self.depths.thawed == 0;
@@ -80,8 +80,8 @@ impl Cell {
             held -= nanometres(MetersPerSecond::new(asked * 1e-9), Seconds::new(1.0)).min(held);
         }
         self.standing = standing;
-        self.moisture = u8::try_from(held / step).unwrap_or(u8::MAX);
-        self.depths.damp = held - u32::from(self.moisture) * step;
+        self.moisture = u8::try_from((held + step / 2) / step).unwrap_or(u8::MAX);
+        self.depths.damp = held.cast_signed() - (u32::from(self.moisture) * step).cast_signed();
     }
 
     fn freeze(&mut self, soil: &SoilWater, skin: Kelvin, dt: Seconds) {

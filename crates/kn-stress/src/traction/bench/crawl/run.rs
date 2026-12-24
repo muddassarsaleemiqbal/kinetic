@@ -31,8 +31,8 @@ const HOLD: f64 = 1.0;
 const ASTRAY: f64 = 0.5;
 /// The side slope: TR-05's 25°.
 const SLOPE: f64 = 25.0;
-/// The mud's moisture byte, saturation 0.88: T2's.
-const MUD: u8 = 225;
+/// The mud's moisture byte, saturation 0.88: T2's. A shade wetter, at 225, the 40 t dozer lies too heavily on its belly to pull itself along.
+const MUD: u8 = 224;
 /// The mud under the belted tractor, a loam field's at a saturation of 0.67, wet enough to smear: it rubs at Wong's 38° still, where wet
 /// clay has so little hold that the belts never ask their drums for what mud lets those pass.
 const SMEARING: u8 = 170;
