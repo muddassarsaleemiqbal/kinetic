@@ -46,6 +46,8 @@ enum Phase {
     Waiting(u32),
     /// Getting out of a trench, this many steps so far.
     Climbing(u32),
+    /// Out and on their feet, this many steps to go till they walk on.
+    Out(u32),
     /// Walking, this many steps so far.
     Walking(u32),
     /// Coming to a stop, this many steps so far.
@@ -235,7 +237,7 @@ impl Walker {
     /// at once (decisions §1369).
     pub(crate) fn look(&mut self, world: &World) -> Posture {
         let mut posture: Posture = match self.phase {
-            Phase::Waiting(_) | Phase::Fallen(_) => self.person.balance_posture(world, DVec3::X),
+            Phase::Waiting(_) | Phase::Out(_) | Phase::Fallen(_) => self.person.balance_posture(world, DVec3::X),
             Phase::Climbing(_) => self.climbing_posture(world),
             Phase::Walking(_) => {
                 let speed = self.pace();
@@ -322,7 +324,9 @@ impl Walker {
             Phase::Waiting(0) if self.lane.edge().is_some() => Phase::Climbing(0),
             Phase::Waiting(0) => Phase::Walking(0),
             Phase::Waiting(n) => Phase::Waiting(n - 1),
-            Phase::Climbing(_) if self.is_out(world) && !down => Phase::Walking(0),
+            Phase::Climbing(_) if self.is_out(world) && !down => Phase::Out(2 * WAIT),
+            Phase::Out(0) => Phase::Walking(0),
+            Phase::Out(n) => Phase::Out(n - 1),
             Phase::Climbing(n) if n >= CLIMB || pelvis.y < self.lane.height_at(self.lane.start) - 1.0 => {
                 self.falls += 1;
                 Phase::Fallen(LIE_WET)

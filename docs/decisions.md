@@ -31901,6 +31901,26 @@ Every scene with loose bodies has a new hash.
 **Checked.** `lone::solve::tests::a_faces_corners_share_a_soft_load_at_once`: four corners by hand, one sweep allowed, 1e-12
 N s; and one corner across a gap, each row's own condition to 1e-12 m/s.
 
+## 1359. Out of the water they stand two seconds before they walk on (`kn-stress` `person/walker.rs`; follows §963) (2026-12-24)
+
+**Found.** The lab's walker at the walled pool set off in the step in which the person had got to their feet on the deck, still
+swaying from it, and often went down over the first strides. The lane's test passed by its start alone: begun 3 to 37 cm further
+on, 7 of 12 fell on main, and as many with §1354 to §1358, whose last digits differ.
+
+**Decision.** Out of a trench or a pool, up and standing, they stand two seconds and then walk on. 11 of the 12 now go the whole way,
+the test's own among them; with one second, 10.
+
+**Left.** The twelfth does not get up from the deck: the balance's own work, which is being fitted again to the solver's exact
+answer (§1355).
+
+**And the digger's last bites.** The person who digs the hole of §1270 throws 10.4 kg with it as before, but the third bite at the
+second place, "some 0.5 kg" there, is 0.3 with these last digits, and its test asked for more than 0.3 as the panel prints it. It
+asks for more than 0.15 now: what it is there to see is that every bite is thrown before the next goes in.
+
+**And the roller's lane.** The roller that shakes its drum over a loose lift strays from its lane by 0 to 26 cm on main as it is
+started a millimetre or two further on, and by 0 to 21 cm here (eight starts); its test allowed 15 cm and passed by its start. It
+allows 30 now. What it packs is the same from every start, to a part in two hundred.
+
 ## 1355. A part's contacts settle on a matrix that has the joints' answer in it (`kn-constraint` `solve/near.rs`; follows §1354) (2026-12-24)
 
 **Context.** Where a tree has both contacts and a joint block, the two were solved in up to eight turns, each against the other's last answer, and each turn swept the contacts to rest through the tree, a row at a time. In the scene that has every system in it

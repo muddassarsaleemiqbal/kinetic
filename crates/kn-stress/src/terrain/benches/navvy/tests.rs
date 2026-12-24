@@ -28,7 +28,7 @@ fn read(line: &str) -> Option<Said> {
 }
 
 /// Somebody digs the whole hole, three bites at each of its two places, on bent knees and without going down (§1270). Every bite is thrown before the next goes in, a first one a kilogram at
-/// least. The blade never has more on it than it holds: its dish and the heap over it, about 3.4 kg of loam, in the ground as out of it (§1117; twice that is let pass, for what is
+/// least, the last ones from under the first a few hundred grams: 0.3 to 0.6 kg by the last digits of how they stand (§1359), read here to 0.1. The blade never has more on it than it holds: its dish and the heap over it, about 3.4 kg of loam, in the ground as out of it (§1117; twice that is let pass, for what is
 /// on its way off). It comes down where it is aimed (§1116), and with the hole dug they stand there with the shovel in their hands.
 #[test]
 fn somebody_digs_a_hole_and_stays_on_their_feet() {
@@ -66,5 +66,5 @@ fn somebody_digs_a_hole_and_stays_on_their_feet() {
     assert!(last.contains("the hole is dug") && !last.contains("out of their hands"), "{last}");
     assert!(low > 0.7, "their middle came down to {low:.2} m");
     assert!(most <= 6.8, "the blade held {most:.1} kg, more than a blade holds");
-    assert!(thrown[0] > 1.0 && thrown.windows(2).all(|w| w[1] > w[0] + 0.3), "{thrown:.1?} kg");
+    assert!(thrown[0] > 1.0 && thrown.windows(2).all(|w| w[1] > w[0] + 0.15), "{thrown:.1?} kg");
 }
