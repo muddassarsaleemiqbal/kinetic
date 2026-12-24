@@ -32081,6 +32081,8 @@ wheel stayed as it stood when the vehicle was reduced. A machine that is no whee
 - **The same rule steers whole bodies** near the player: the crowd says which way, their own balance walks it. The tram itself is a body, so whoever does not get out
   of its way is hit by it and thrown by the solver.
 - **The scene** is the person lab's town, bench 6's P3: a 20 t tram 12 m long on a rail through the street, 30 km/h at most, off at 1.0 m/s² and braked at 1.2.
+  The lab draws its rails, its windows and its eight wheels, which turn as far as its way along the rail rolls them (`Tram::parts`).
+  Its street is 120 m from end to end, so that it crosses the town every half minute: over the 360 m it had at first it was out of sight most of the time.
 
 **Found.** Walkers who had come 0.1 m over the edge as they stopped counted themselves as caught on the lane and rushed on in front of the tram: a quarter of a metre
 over now still counts as standing at it. In 45 s nobody comes nearer the tram's outline than 0.51 m, and some do stand and wait.

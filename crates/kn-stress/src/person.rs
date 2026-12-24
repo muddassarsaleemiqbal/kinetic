@@ -59,4 +59,5 @@ pub use tools::{
     Clamping, Doused, Douser, Filled, Filler, Filling, Jacked, Jacking, Jumped, Jumper, Tightened, Tightening,
     ToolPart, Tools, Work,
 };
+pub use tram::{Tram, TramPart};
 pub use walker::{SiteError, Walker};

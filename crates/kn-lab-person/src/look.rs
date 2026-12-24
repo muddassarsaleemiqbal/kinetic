@@ -9,7 +9,7 @@ use kn_person::body::Segment;
 use kn_physics::{BodyId, Material, Pose, Shape};
 use kn_shell::camera::Flyer;
 use kn_shell::{Cast, Moment, Paint, Placed, Stage};
-use kn_stress::person::{ICE, LaneKind, Print, Site, ToolPart};
+use kn_stress::person::{ICE, LaneKind, Print, Site, ToolPart, TramPart};
 use std::collections::{HashMap, HashSet};
 
 use crate::sim::{LabRes, Overlay};
@@ -95,7 +95,18 @@ pub(crate) fn show(lab: Res<LabRes>, mut cast: Cast<Thing>) {
         let n = slot.map_or(0, |n| core::mem::replace(n, *n + 1));
         (Thing::Part(part, n), Placed::of(&pose), (shape, Paint { rgb: colour(part), metal: false }))
     });
-    cast.show(rest.chain(sit).chain(parts), |(shape, paint), wardrobe| Some(wardrobe.plain(shape, paint)));
+    let trams = site.trams().enumerate().flat_map(|(i, t)| {
+        let look = |rgb, metal| Paint { rgb, metal };
+        t.parts(world).into_iter().enumerate().map(move |(n, (part, shape, pose))| {
+            let paint = match part {
+                TramPart::Rail | TramPart::Wheel => look([120, 122, 126], true),
+                TramPart::Window => look([34, 48, 58], false),
+                TramPart::Bar => look([206, 178, 60], false),
+            };
+            (Thing::Tram(i, n), Placed::of(&pose), (shape, paint))
+        })
+    });
+    cast.show(rest.chain(sit).chain(parts).chain(trams), |(shape, paint), wardrobe| Some(wardrobe.plain(shape, paint)));
 }
 
 /// What the lab draws.
@@ -107,6 +118,8 @@ pub(crate) enum Thing {
     Seated(usize, usize),
     /// A part of the tools that is no body, and which of its kind.
     Part(ToolPart, usize),
+    /// A part of the tram of that number that is no body, and which.
+    Tram(usize, usize),
 }
 
 /// An operator's bodies in the world: their block, or their segments.
