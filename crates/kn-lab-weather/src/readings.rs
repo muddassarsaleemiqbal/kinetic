@@ -28,10 +28,10 @@ fn middle(storm: &Storm) -> (Meters, Meters) {
     (half, half)
 }
 
-/// The day of the short year and the time of day, from the storm's clock.
+/// The day of the short year, the first of it day 1 as its METAR counts, and the time of day, from the storm's clock.
 pub(crate) fn clock(storm: &Storm) -> String {
     let now = storm.now().value();
-    let day = (now / 86_400.0).floor().rem_euclid(YEAR);
+    let day = (now / 86_400.0).floor().rem_euclid(YEAR) + 1.0;
     let minutes = (now.rem_euclid(86_400.0) / 60.0).floor();
     format!("day {day:.0} of the short year, {:02.0}:{:02.0}", (minutes / 60.0).floor(), minutes.rem_euclid(60.0))
 }

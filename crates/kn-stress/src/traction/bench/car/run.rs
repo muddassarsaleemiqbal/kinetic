@@ -271,7 +271,7 @@ pub struct Reading {
     pub roll: f64,
     /// Each tyre's load, N.
     pub loads: [f64; 4],
-    /// Each wheel's slip ratio, braking positive.
+    /// Each wheel's slip ratio along its own path, braking positive.
     pub slips: [f64; 4],
     /// The cones struck.
     pub cones: usize,
@@ -701,7 +701,8 @@ impl Cars {
         for (n, c) in self.car.corners.iter().enumerate() {
             if let (Some(load), Some(slip)) = (r.loads.get_mut(n), r.slips.get_mut(n)) {
                 *load = c.tyre.load().value();
-                *slip = if speed > 1.0 { 1.0 - self.car.rim(n) / v.dot(ahead) } else { 0.0 };
+                let goes = self.car.along(n);
+                *slip = if goes > 1.0 { 1.0 - self.car.rim(n) / goes } else { 0.0 };
             }
         }
         r.pulled = self.car.towed.as_ref().map(|t| t.reading(&self.car.world));

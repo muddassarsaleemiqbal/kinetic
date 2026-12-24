@@ -22,6 +22,9 @@ fn it_turns_in_the_circle_the_law_gives_it() {
     let [outer, inner] = r.swept.unwrap();
     println!("{outer:.2} m outside, {inner:.2} m inside, bent {:.3} rad", r.pulled.unwrap().angle);
     assert!((12.3..12.6).contains(&outer) && (5.3..5.9).contains(&inner), "{outer} m, {inner} m");
+    // Its steered wheels are not driven, so each rolls free on a path of its own, the outer's a quarter longer.
+    println!("slips {:.3?} at {:.1} m/s", r.slips, r.speed);
+    assert!(r.speed > 1.0 && r.slips[..2].iter().all(|s| s.abs() < 0.03), "{:?}", r.slips);
 }
 
 /// Parked on 20° it stays where it stands (VH-05: 40 t truck).

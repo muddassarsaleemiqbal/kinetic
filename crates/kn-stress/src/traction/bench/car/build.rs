@@ -332,6 +332,13 @@ impl Car {
     pub fn rim(&self, n: usize) -> f64 {
         self.corners.get(n).map_or(0.0, |c| spun(&self.world, c))
     }
+
+    /// How fast corner `n`'s wheel goes the way it points, m/s: on a bend each runs a path of its own.
+    pub fn along(&self, n: usize) -> f64 {
+        let wheel = self.corners.get(n).and_then(|c| self.world.joint_bodies(c.hub)).map(|(_, wheel)| wheel);
+        let goes = wheel.and_then(|w| Some((self.world.pose(w)?.rotation * DVec3::Z, self.world.velocity(w)?.0)));
+        goes.map_or(0.0, |(axle, v)| v.dot(DVec3::Y.cross(axle).normalize_or_zero()))
+    }
 }
 
 /// The rim speed of a corner's wheel at its loaded rolling radius, m/s.

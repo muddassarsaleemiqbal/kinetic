@@ -624,7 +624,11 @@ pub(crate) fn rebuild(mut lab: ResMut<Lab>, mut cast: Cast<Thing>) {
         }
         2 => Rig::Crash(Box::new(CrashRig::into(lab.speed, lab.against))),
         3 => FatigueRig::new().map_or_else(|| Rig::Scene(Box::default()), |rig| Rig::Fatigue(Box::new(rig))),
-        4 => Rig::Workshop(Box::new(Workshop::new(Stand::Brakes))),
+        // New parts for the stand that is watched, and the first stand for one who comes from another bench.
+        4 => {
+            let stand = if let Rig::Workshop(bay) = &lab.rig { bay.stand } else { Stand::Brakes };
+            Rig::Workshop(Box::new(Workshop::new(stand)))
+        }
         5 => match lab.fifth {
             Fifth::Bay(made) => Rig::Fire(Box::new(FireBay::new(made))),
             Fifth::Yard => Rig::Yard(Box::new(FireYard::new())),

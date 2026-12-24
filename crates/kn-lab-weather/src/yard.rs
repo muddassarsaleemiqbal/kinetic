@@ -170,7 +170,7 @@ pub(crate) fn words(s: &Stands) -> String {
     if let Some(cab) = s.cab {
         out.push_str(&format!(", {:.0} °C in its shut cab", cab.to_celsius()));
     }
-    for (mass, what) in [(water, "dew"), (ice, "ice"), (frost, "hoarfrost")] {
+    for (mass, what) in [(water, "water"), (ice, "ice"), (frost, "hoarfrost")] {
         if mass >= 1.0 {
             out.push_str(&format!(", {mass:.0} g/m² of {what}"));
         }

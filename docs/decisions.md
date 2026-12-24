@@ -32215,6 +32215,13 @@ no test asked about:
   rated voltage nothing in it runs (an estimate), and the panel says that the acid has frozen.
 - **The person lab's key 9** opened nothing: the lab took benches 1 to 8. It asks the benches themselves now, and a test opens each by its number.
 
+## 1239. Three readouts that said what was not so (`kn_stress::traction::bench` `car/run.rs`; damage lab bench 4; weather lab) (2026-12-24)
+
+- **A wheel's slip is taken along its own path.** The traction lab's cars measured each wheel's rim against the middle of the body, so on the 12.5 m circle an articulated truck's free front wheels read 3 % and −16 %. Each is now held against how
+  fast its own hub goes the way the wheel points, and a wheel that nothing drives reads under 3 % there. Only the readout was wrong: the tyres always had their own speeds.
+- **R keeps the stand that is watched.** The damage lab's workshop bay went back to its brake dyno when it was built again, for a person as for the flicker test, which had so filmed the dyno six times and the other five stands never.
+- **The first day of the short year is day 1**, on the weather lab's panel as in the METAR under it.
+
 ## 1250. A machine says what of it a drawing cannot see in the world (`PLAN.md` §14.2; `kn_stress::terrain::Machine::show`) (2026-12-24)
 
 Looking through the terrain lab's benches in pictures I found two tippers (bench 10) whose beds went up with nothing under them, and four diggers (benches 8 and 18) on
