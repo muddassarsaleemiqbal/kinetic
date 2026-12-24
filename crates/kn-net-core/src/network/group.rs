@@ -223,25 +223,16 @@ impl<S: Scalar> Network<S> {
 const DEPARTURE_FLOOR: f64 = 1e5;
 
 /// The part's `G⁻¹` between `nodes` (local nodes, none the reference), row-major: a unit flow solved at each, read at
-/// all of them, with the step's own factorisation (`Lu::solve_at` over their paths alone). `None` if any is not
+/// all of them, with the step's own factorisation (`Lu::inverse_at`, over their paths alone). `None` if any is not
 /// finite or real.
 fn impedance<S: Scalar>(c: &super::component::Component<S>, nodes: &[usize]) -> Option<Vec<f64>> {
-    let n = nodes.len();
-    let mut z = vec![0.0; n * n];
-    let (mut b, mut y, mut rows) = (Vec::new(), Vec::new(), Vec::new());
-    for (col, &unit) in nodes.iter().enumerate() {
-        b.clear();
-        b.extend(nodes.iter().map(|&t| (t - 1, if t == unit { S::ONE } else { S::ZERO })));
-        c.lu.solve_at(&mut b, &mut y, &mut rows);
-        for (row, &(_, x)) in b.iter().enumerate() {
+    let at: Vec<usize> = nodes.iter().filter_map(|&t| t.checked_sub(1)).collect();
+    let mut z = Vec::new();
+    c.lu.inverse_at(&at, &mut z);
+    z.iter()
+        .map(|x| {
             let [re, im] = x.parts();
-            if im != 0.0 || !re.is_finite() {
-                return None;
-            }
-            if let Some(slot) = z.get_mut(row * n + col) {
-                *slot = re;
-            }
-        }
-    }
-    Some(z)
+            (im == 0.0 && re.is_finite()).then_some(re)
+        })
+        .collect()
 }

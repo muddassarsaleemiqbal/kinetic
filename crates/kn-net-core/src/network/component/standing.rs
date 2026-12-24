@@ -125,8 +125,9 @@ impl<S: Scalar> Component<S> {
         }
         for k in self.maybe_changed(|_, _| true) {
             let bends = self.elements.get(k).and_then(|&g| around.all.get(g)).is_some_and(|e| e.nonlinear());
-            if let Some(flag) = self.nl_flags.get_mut(k) {
+            if let Some(flag) = self.nl_flags.get_mut(k).filter(|flag| **flag != bends) {
                 *flag = bends;
+                self.bends.forget();
             }
             if bends {
                 self.nonlinear = Some(true);
@@ -190,12 +191,11 @@ impl<S: Scalar> Component<S> {
         }
         nodes.sort_unstable();
         nodes.dedup();
-        let diagonal = &mut self.linear.diagonal;
         let mut near = Vec::new();
         for &n in &nodes {
             near.extend_from_slice(s.at(n));
-            for v in [s.sums.get_mut(n), diagonal.get_mut(n - 1)].into_iter().flatten() {
-                *v = S::ZERO;
+            if let Some(sum) = s.sums.get_mut(n) {
+                *sum = S::ZERO;
             }
         }
         near.sort_unstable();
@@ -210,7 +210,7 @@ impl<S: Scalar> Component<S> {
                 if let (Some(sum), Some(&f)) = (s.sums.get_mut(row), w.f.get(r)) {
                     *sum += f;
                 }
-                for (c, &col) in t.iter().enumerate() {
+                for c in 0..n {
                     let jrc = w.j.get(r * n + c).copied().unwrap_or(S::ZERO);
                     let slot = slots.get(r * n + c).copied().unwrap_or(usize::MAX);
                     if s.marks.get(slot) == Some(&true)
@@ -218,23 +218,18 @@ impl<S: Scalar> Component<S> {
                     {
                         *v += jrc;
                     }
-                    if col == row
-                        && let Some(d) = diagonal.get_mut(row - 1)
-                    {
-                        *d += jrc;
-                    }
                 }
             }
         }
         for &n in &nodes {
-            let (Some(d), Some(y)) = (self.domains.get(n), diagonal.get(n - 1)) else { continue };
+            // Its diagonal entry, summed again: each element on it has that entry.
+            let entry = self.diagonal.get(n - 1).and_then(|&slot| s.fresh.get_mut(slot));
+            let (Some(d), Some(y)) = (self.domains.get(n), entry) else { continue };
             let shunt = d.gmin() + d.shunt_per_diagonal() * y.magnitude();
             if let Some(kept) = self.shunts.get_mut(n - 1) {
                 *kept = shunt;
             }
-            if let Some(v) = self.diagonal.get(n - 1).and_then(|&slot| s.fresh.get_mut(slot)) {
-                *v += S::real(shunt);
-            }
+            *y += S::real(shunt);
         }
         lu.revise();
         for &slot in &s.slots {

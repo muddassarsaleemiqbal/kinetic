@@ -85,8 +85,11 @@ impl Groups {
         for k in &mut self.kept {
             k.used = false;
         }
+        // Each port by its element, the first of several first.
+        let mut seats = ports.to_vec();
+        seats.sort_by_key(|p| p.0);
         for g in groups {
-            let Some(r) = rows(g, ports) else { continue };
+            let Some(r) = rows(g, &seats) else { continue };
             // Two parts can couple the same joints (a shaft's motor and pump, on two shafts): one coupling each.
             let at = self.kept.iter().position(|k| k.joints == r.joints && !k.used);
             let Some(k) = at.and_then(|at| self.kept.get_mut(at)) else {
@@ -141,12 +144,16 @@ fn give_up(lines: &mut [Line], given: &[Given]) {
 /// Group `g`'s rows over its ports' joints: each node's ports merged by joint, a row on more than
 /// [`MOST_ROW_JOINTS`] joints left out, and then each row whose node is all but tied to the rows kept before it (see
 /// [`INDEPENDENT`]); its admittance the inverse of `Z`'s symmetric part over the rows kept. `None` if fewer than two
-/// joints are left.
-fn rows(g: &PortGroup, ports: &[(usize, JointId)]) -> Option<Rows> {
-    let joint_of = |place: usize| {
-        let element = g.ports.get(place)?.0;
-        ports.iter().find(|p| p.0 == element).map(|p| p.1)
-    };
+/// joints are left. `seats` are the ports sorted by their elements.
+fn rows(g: &PortGroup, seats: &[(usize, JointId)]) -> Option<Rows> {
+    let joints_of: Vec<Option<JointId>> = g
+        .ports
+        .iter()
+        .map(|&(element, _)| {
+            seats.get(seats.partition_point(|p| p.0 < element)).filter(|p| p.0 == element).map(|p| p.1)
+        })
+        .collect();
+    let joint_of = |place: usize| joints_of.get(place).copied().flatten();
     let n = g.rows.len();
     // Each row merged by joint, with its node's place in `Z`.
     let mut merged: Vec<(usize, Vec<(JointId, f64)>)> = Vec::new();
@@ -226,20 +233,15 @@ fn rows(g: &PortGroup, ports: &[(usize, JointId)]) -> Option<Rows> {
     }
     // Each port's diagonal `Σ_ts J_ti Z_ts J_si` over the rows kept, from its own coefficients (not merged by joint:
     // two ports on one joint pushed each other only through the step before, and their cross term is new).
-    let kept_nodes: Vec<usize> = kept.iter().map(|(t, _)| *t).collect();
+    let own = own_coefficients(g, kept.iter().map(|k| k.0));
     let mut given = Vec::new();
-    for (place, &(_, rate)) in g.ports.iter().enumerate() {
+    for ((place, &(_, rate)), own) in g.ports.iter().enumerate().zip(&own) {
         let Some(joint) = joint_of(place) else { continue };
         if joints.binary_search(&joint).is_err() {
             continue;
         }
-        let coefficient =
-            |t: usize| g.rows.get(t).and_then(|row| row.iter().find(|x| x.0 == place)).map_or(0.0, |x| x.1);
-        let d: f64 = kept_nodes
-            .iter()
-            .map(|&t| kept_nodes.iter().map(|&s| coefficient(t) * z(t, s) * coefficient(s)).sum::<f64>())
-            .sum();
-        let push: f64 = kept_nodes.iter().map(|&t| coefficient(t) * potential(t)).sum();
+        let d: f64 = own.iter().map(|&(t, a)| own.iter().map(|&(s, b)| a * z(t, s) * b).sum::<f64>()).sum();
+        let push: f64 = own.iter().map(|&(t, a)| a * potential(t)).sum();
         if d.is_finite() && d > 0.0 && push.is_finite() {
             given.push(Given { joint, fall: d, push, rate });
         }
@@ -247,26 +249,71 @@ fn rows(g: &PortGroup, ports: &[(usize, JointId)]) -> Option<Rows> {
     Some(Rows { joints, rows, admittance, targets, given })
 }
 
-/// The inverse of `L Lᵀ` (`factor` its rows, lower-triangular, `m` by `m`), row-major and exactly symmetric; `None`
-/// if not finite.
-fn inverse(factor: &[Vec<f64>], m: usize) -> Option<Vec<f64>> {
-    let l = |r: usize, c: usize| factor.get(r).and_then(|row| row.get(c)).copied().unwrap_or(0.0);
-    let mut out = vec![0.0; m * m];
-    let mut y = vec![0.0; m];
-    for col in 0..m {
-        // L y = e_col, then Lᵀ x = y.
-        for r in 0..m {
-            let known: f64 = (0..r).map(|c| l(r, c) * y.get(c).copied().unwrap_or(0.0)).sum();
-            let e = if r == col { 1.0 } else { 0.0 };
-            if let Some(slot) = y.get_mut(r) {
-                *slot = (e - known) / l(r, r);
+/// Each port's own coefficients on the rows `kept` (their nodes' places in `Z`, in order), none of them zero.
+fn own_coefficients(g: &PortGroup, kept: impl Iterator<Item = usize>) -> Vec<Vec<(usize, f64)>> {
+    let mut own: Vec<Vec<(usize, f64)>> = vec![Vec::new(); g.ports.len()];
+    for t in kept {
+        for &(place, j) in g.rows.get(t).map_or(&[][..], Vec::as_slice) {
+            if let Some(list) = own.get_mut(place).filter(|l| l.last().is_none_or(|x| x.0 != t)) {
+                list.push((t, j));
             }
         }
-        for r in (0..m).rev() {
-            let known: f64 = (r + 1..m).map(|c| l(c, r) * out.get(c * m + col).copied().unwrap_or(0.0)).sum();
-            let x = (y.get(r).copied().unwrap_or(0.0) - known) / l(r, r);
-            if let Some(slot) = out.get_mut(r * m + col) {
-                *slot = x;
+    }
+    own
+}
+
+/// The inverse of `L Lᵀ` (`factor` its rows, lower-triangular, `m` by `m`), row-major and exactly symmetric; `None`
+/// if not finite. Eight columns are found together, each by its own substitutions in their own order.
+fn inverse(factor: &[Vec<f64>], m: usize) -> Option<Vec<f64>> {
+    const K: usize = 8;
+    // The factor's columns below the diagonal, for `Lᵀ`.
+    let columns: Vec<Vec<f64>> =
+        (0..m).map(|c| factor.iter().skip(c + 1).map(|row| row.get(c).copied().unwrap_or(0.0)).collect()).collect();
+    let mut out = vec![0.0; m * m];
+    let mut y = vec![[0.0; K]; m];
+    for first in (0..m).step_by(K) {
+        // L y = e, one unit a column; nothing stands above the first of them.
+        for (r, row) in factor.iter().enumerate().skip(first) {
+            let mut left = [0.0; K];
+            if let Some(slot) = left.get_mut(r - first) {
+                *slot = 1.0;
+            }
+            let (above, here) = y.split_at_mut(r);
+            let mut known = [0.0; K];
+            for (l, x) in row.iter().zip(above.iter()).skip(first) {
+                for (k, &v) in known.iter_mut().zip(x) {
+                    *k += l * v;
+                }
+            }
+            let pivot = row.get(r).copied().unwrap_or(0.0);
+            if let Some(slot) = here.first_mut() {
+                *slot = core::array::from_fn(|j| {
+                    (left.get(j).copied().unwrap_or(0.0) - known.get(j).copied().unwrap_or(0.0)) / pivot
+                });
+            }
+        }
+        for v in y.iter_mut().take(first) {
+            *v = [0.0; K];
+        }
+        // Then Lᵀ x = y, in y's place.
+        for (r, column) in columns.iter().enumerate().rev() {
+            let (here, below) = y.split_at_mut(r + 1);
+            let mut known = [0.0; K];
+            for (l, x) in column.iter().zip(below.iter()) {
+                for (k, &v) in known.iter_mut().zip(x) {
+                    *k += l * v;
+                }
+            }
+            let pivot = factor.get(r).and_then(|row| row.get(r)).copied().unwrap_or(0.0);
+            if let Some(slot) = here.last_mut() {
+                for (x, k) in slot.iter_mut().zip(known) {
+                    *x = (*x - k) / pivot;
+                }
+            }
+        }
+        for (row, x) in out.chunks_exact_mut(m).zip(&y) {
+            for (slot, &v) in row.iter_mut().skip(first).zip(x) {
+                *slot = v;
             }
         }
     }

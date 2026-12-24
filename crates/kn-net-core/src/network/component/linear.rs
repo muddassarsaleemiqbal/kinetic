@@ -81,7 +81,7 @@ impl<S: Scalar> Component<S> {
         w.sums.clone_from(&linear.sums);
         w.change.clear();
         w.change.resize(lu.len(), S::ZERO);
-        lu.multiply(&linear.values, dx, &mut w.change);
+        self.bends.multiply(&linear.values, dx, &mut w.change);
         for (s, &d) in w.sums.iter_mut().skip(1).zip(&w.change) {
             *s += d;
         }
@@ -148,25 +148,22 @@ impl<S: Scalar> Component<S> {
         self.standing.fall();
         lu.clear();
         let (lin, w) = (&mut self.linear, &mut self.work);
-        lin.diagonal.clear();
-        lin.diagonal.resize(lu.len(), S::ZERO);
         lin.sums.clear();
         lin.sums.resize(self.x.len(), S::ZERO);
-        for ((&g, t), slots) in self.elements.iter().zip(&self.terms).zip(&self.slots) {
-            let Some(e) = around.all.get(g).filter(|e| !e.nonlinear()) else { continue };
+        for &k in &self.bends.straight {
+            let (Some(e), Some(t), Some(slots)) =
+                (self.elements.get(k).and_then(|&g| around.all.get(g)), self.terms.get(k), self.slots.get(k))
+            else {
+                continue;
+            };
             evaluate_at(&self.x, e.as_ref(), around.ctx, t, (&mut w.v, &mut w.f, &mut w.j));
             add_flows(&mut lin.sums, t, &w.f);
             let n = t.len();
-            for (r, &row) in t.iter().enumerate().filter(|&(_, &row)| row != 0) {
+            for (r, _) in t.iter().enumerate().filter(|&(_, &row)| row != 0) {
                 for (c, &col) in t.iter().enumerate() {
                     let jrc = w.j.get(r * n + c).copied().unwrap_or(S::ZERO);
                     if col != 0 {
                         lu.add_at(slots.get(r * n + c).copied().unwrap_or(usize::MAX), jrc);
-                    }
-                    if col == row
-                        && let Some(d) = lin.diagonal.get_mut(row - 1)
-                    {
-                        *d += jrc;
                     }
                 }
             }

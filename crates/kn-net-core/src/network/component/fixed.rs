@@ -10,11 +10,10 @@ use kn_sparse::Lu;
 use crate::Scalar;
 use crate::element::{Ctx, Element, Limit};
 
-/// Where an element's stamp goes: the matrix, the node diagonals and flow sums (both indexed by node, the reference
-/// at 0 in `sums`, absent from `diag`), Newton's right-hand side, and whether a junction limited its step.
+/// Where an element's stamp goes: the matrix, the flow sums (by node, the reference at 0), Newton's right-hand side
+/// (empty where it is the sums turned round, `bends.rs`), and whether a junction limited its step.
 pub(super) struct Into<'a, S: Scalar> {
     pub(super) lu: &'a mut Lu<S>,
-    pub(super) diag: &'a mut [S],
     pub(super) sums: &'a mut [S],
     pub(super) b: &'a mut [S],
     pub(super) limited: &'a mut bool,
@@ -28,6 +27,8 @@ pub(super) struct From<'a, S: Scalar> {
     pub(super) terms: &'a [usize],
     pub(super) slots: &'a [usize],
     pub(super) last: &'a [S],
+    /// Whether any element of the part limits its step: none is asked where none does.
+    pub(super) limits: bool,
 }
 
 /// Stamps `e` as `Component::stamp` does if it has one, two, three, four or six terminals; `false` (nothing done)
@@ -63,7 +64,7 @@ fn stamp<S: Scalar, const N: usize, const NN: usize>(
     let mut v = v0;
     // A junction that limits its step is stamped where it limited to, and its flows at `x` itself are evaluated again
     // for the residual.
-    let limiting = e.limiting();
+    let limiting = if from.limits { e.limiting() } else { Limit::None };
     let mut at_x = false;
     if limiting != Limit::None && from.last.len() == N {
         e.limit(from.last, &mut v);
@@ -88,27 +89,22 @@ fn stamp<S: Scalar, const N: usize, const NN: usize>(
             *s += fi;
         }
     }
-    for (r, (&row, (&fr, jr))) in t.iter().zip(f.iter().zip(j.as_chunks::<N>().0)).enumerate() {
-        if row == 0 {
-            continue;
-        }
+    // The reference's rows and columns have no slot, and go nowhere.
+    for (&slot, &jrc) in from.slots.iter().zip(&j) {
+        into.lu.add_at(slot, jrc);
+    }
+    if into.b.is_empty() {
+        return true;
+    }
+    for (&row, (&fr, jr)) in t.iter().zip(f.iter().zip(j.as_chunks::<N>().0)) {
+        let Some(bi) = row.checked_sub(1).and_then(|i| into.b.get_mut(i)) else { continue };
         let mut rhs = S::ZERO - fr;
-        for (c, ((&col, &jrc), (&before, &at))) in t.iter().zip(jr).zip(v0.iter().zip(&v)).enumerate() {
-            if at_x {
+        if at_x {
+            for (&jrc, (&before, &at)) in jr.iter().zip(v0.iter().zip(&v)) {
                 rhs -= jrc * (before - at);
             }
-            if col != 0 {
-                into.lu.add_at(from.slots.get(r * N + c).copied().unwrap_or(usize::MAX), jrc);
-            }
-            if col == row
-                && let Some(d) = into.diag.get_mut(row - 1)
-            {
-                *d += jrc;
-            }
         }
-        if let Some(bi) = into.b.get_mut(row - 1) {
-            *bi += rhs;
-        }
+        *bi += rhs;
     }
     true
 }

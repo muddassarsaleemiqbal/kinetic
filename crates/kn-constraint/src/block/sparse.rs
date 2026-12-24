@@ -1,0 +1,437 @@
+//! Large blocks, whose rows mostly do not meet: the matrix read row by row over the entries that are not zero, and its
+//! `L D Lᵀ` factorised over those alone.
+//!
+//! A block grows by what joins machines, not by the machines: 32 groups of ten cylinders with a pump each on one shaft
+//! are 704 rows, of which only the pumps' meet other groups'. Dense, its factorisation is `n³/3` and every look at it
+//! `n²`; over its entries it is what the groups cost one by one (George and Liu, "The evolution of the minimum degree
+//! ordering algorithm", *SIAM Review* 31 (1), 1989; Davis, *Direct Methods for Sparse Linear Systems*, SIAM 2006,
+//! chapter 7).
+
+use std::borrow::Cow;
+use std::cell::{OnceCell, RefCell};
+
+use crate::dense::{DEPENDENT, SOFT_ROUNDING, solve_symmetric};
+
+/// The rows from which a block is read and factorised by its entries. Below, the dense solve is as quick, and keeps the
+/// rounding it always had.
+pub(super) const LARGE: usize = 128;
+
+/// One row's entries that are not zero: column and value.
+pub(super) type Entries = Vec<(usize, f64)>;
+
+/// A block's matrix `M`: dense where it is small; where it is large, its entries that are not zero, the dense matrix made only for who asks
+/// for it. A sum over a row comes out the same bit for bit either way.
+pub(super) struct Matrix<'a> {
+    n: usize,
+    dense: OnceCell<Cow<'a, [f64]>>,
+    /// A large matrix's entries that are not zero, by row, in the columns' order; none for a small one.
+    rows: Cow<'a, [Entries]>,
+    /// The last free rows it was factorised over, with their references, and what came of it: the same rows are solved again for
+    /// other bounds, round after round (`series.rs`, `coulomb.rs`).
+    last: RefCell<Option<Last>>,
+}
+
+/// See [`Matrix::last`].
+struct Last {
+    free: Vec<usize>,
+    reference: Vec<f64>,
+    /// None where a row depends on the others.
+    factors: Option<Factors>,
+}
+
+/// The entries of `row` that are not zero, looked for eight at a time: a large block's row is mostly noughts.
+fn kept(row: &[f64]) -> Vec<(usize, f64)> {
+    let mut out = Vec::new();
+    for (at, eight) in row.chunks(8).enumerate() {
+        if eight.iter().fold(0, |bits, v| bits | v.to_bits()) != 0 {
+            out.extend(eight.iter().enumerate().filter(|(_, v)| **v != 0.0).map(|(k, &v)| (at * 8 + k, v)));
+        }
+    }
+    out
+}
+
+/// The entries of the `n × n` matrix `a` at the columns `near` of each row, those that are zero left out.
+pub(super) fn entries_at(a: &[f64], n: usize, near: Vec<Vec<usize>>) -> Vec<Entries> {
+    let entry = |i: usize, k: usize| Some((k, crate::dense::at(a, n, i, k))).filter(|(_, v)| *v != 0.0);
+    near.into_iter().enumerate().map(|(i, near)| near.into_iter().filter_map(|k| entry(i, k)).collect()).collect()
+}
+
+impl<'a> Matrix<'a> {
+    /// Of the `n × n` matrix `m`, row-major.
+    pub(super) fn of(m: &'a [f64], n: usize) -> Self {
+        let rows = if n < LARGE { Vec::new() } else { m.chunks_exact(n).map(kept).collect() };
+        Self { n, dense: OnceCell::from(Cow::Borrowed(m)), rows: Cow::Owned(rows), last: RefCell::new(None) }
+    }
+
+    /// Of `a`, whose entries that are not zero are `entries` if they are known (none given otherwise).
+    pub(super) fn read(a: &'a [f64], entries: &'a [Entries], n: usize) -> Self {
+        if entries.is_empty() {
+            return Self::of(a, n);
+        }
+        Self { n, dense: OnceCell::from(Cow::Borrowed(a)), rows: Cow::Borrowed(entries), last: RefCell::new(None) }
+    }
+
+    /// Of `a`, read as [`Matrix::read`] does, with `more` added at each of its places (row, column, value).
+    pub(super) fn with(
+        (a, entries): (&'a [f64], &'a [Entries]),
+        n: usize,
+        more: impl Iterator<Item = (usize, usize, f64)>,
+    ) -> Self {
+        if n < LARGE {
+            let mut m = a.to_vec();
+            for (i, k, v) in more {
+                if let Some(slot) = m.get_mut(i * n + k) {
+                    *slot += v;
+                }
+            }
+            return Self {
+                n,
+                dense: OnceCell::from(Cow::Owned(m)),
+                rows: Cow::Owned(Vec::new()),
+                last: RefCell::new(None),
+            };
+        }
+        let mut rows = Self::read(a, entries, n).rows.into_owned();
+        for (i, k, v) in more {
+            let Some(row) = rows.get_mut(i) else { continue };
+            match row.binary_search_by_key(&k, |&(c, _)| c) {
+                Ok(at) => {
+                    if let Some((_, slot)) = row.get_mut(at) {
+                        *slot += v;
+                    }
+                }
+                Err(at) => row.insert(at, (k, v)),
+            }
+        }
+        Self { n, dense: OnceCell::new(), rows: Cow::Owned(rows), last: RefCell::new(None) }
+    }
+
+    /// Whether it is large.
+    fn large(&self) -> bool {
+        !self.rows.is_empty()
+    }
+
+    /// The matrix, row-major.
+    pub(super) fn dense(&self) -> &[f64] {
+        self.dense.get_or_init(|| {
+            let mut m = vec![0.0; self.n * self.n];
+            for (row, out) in self.rows.iter().zip(m.chunks_exact_mut(self.n.max(1))) {
+                for &(k, v) in row {
+                    if let Some(slot) = out.get_mut(k) {
+                        *slot = v;
+                    }
+                }
+            }
+            Cow::Owned(m)
+        })
+    }
+
+    /// Its entry in row `i` and column `k`.
+    pub(super) fn at(&self, i: usize, k: usize) -> f64 {
+        if let Some(row) = self.rows.get(i) {
+            let found = row.binary_search_by_key(&k, |&(c, _)| c).ok();
+            return found.and_then(|at| row.get(at)).map_or(0.0, |&(_, v)| v);
+        }
+        self.dense.get().map_or(0.0, |m| crate::dense::at(m, self.n, i, k))
+    }
+
+    /// Calls `each` with row `i`'s entries, column and value.
+    pub(super) fn each(&self, i: usize, mut each: impl FnMut(usize, f64)) {
+        if let Some(row) = self.rows.get(i) {
+            for &(k, v) in row {
+                each(k, v);
+            }
+        } else if let Some(row) = self.dense.get().and_then(|m| m.get(i * self.n..(i + 1) * self.n)) {
+            for (k, &v) in row.iter().enumerate() {
+                each(k, v);
+            }
+        }
+    }
+
+    /// Row `i` times `x`.
+    pub(super) fn times(&self, i: usize, x: &[f64]) -> f64 {
+        // From −0, as an iterator's sum starts.
+        let mut sum = -0.0;
+        self.each(i, |k, v| sum += v * x.get(k).copied().unwrap_or(0.0));
+        sum
+    }
+
+    /// The rows and columns `free` of a large matrix, numbered by their places in `free`.
+    fn among(&self, free: &[usize]) -> Vec<Entries> {
+        let mut place = vec![None; self.n];
+        for (r, &i) in free.iter().enumerate() {
+            if let Some(slot) = place.get_mut(i) {
+                *slot = Some(r);
+            }
+        }
+        let of = |k: usize| place.get(k).copied().flatten();
+        free.iter()
+            .map(|&i| self.rows.get(i).into_iter().flatten().filter_map(|&(k, v)| of(k).map(|c| (c, v))).collect())
+            .collect()
+    }
+
+    /// Solves the rows `free` among themselves for `rhs`, in place, each measured against `reference`: a large matrix by
+    /// its entries, any other, and one whose rows depend on one another, dense ([`solve_symmetric`]). `false` only if an
+    /// entry is not finite.
+    pub(super) fn solve_among(&self, free: &[usize], rhs: &mut [f64], reference: &[f64]) -> bool {
+        if self.large() {
+            let mut last = self.last.borrow_mut();
+            let same = last.as_ref().is_some_and(|l| l.free == free && l.reference == reference);
+            if !same {
+                let factors = Factors::of(self.among(free), reference);
+                *last = Some(Last { free: free.to_vec(), reference: reference.to_vec(), factors });
+            }
+            if let Some(factors) = last.as_ref().and_then(|l| l.factors.as_ref()) {
+                factors.solve(rhs);
+                return true;
+            }
+        }
+        let f = free.len();
+        let mut sub = vec![0.0; f * f];
+        for (&i, row) in free.iter().zip(sub.chunks_exact_mut(f.max(1))) {
+            for (slot, &k) in row.iter_mut().zip(free) {
+                *slot = self.at(i, k);
+            }
+        }
+        solve_symmetric(&mut sub, rhs, reference, f)
+    }
+}
+
+/// A row's entry in column `k`, 0 where it has none.
+fn entry(row: &[(usize, f64)], k: usize) -> f64 {
+    row.iter().find(|(c, _)| *c == k).map_or(0.0, |(_, v)| *v)
+}
+
+/// The next row to eliminate of those `left`: the rigid row whose pivot is the largest share of its `reference` as
+/// long as it is not dependent, then the soft row that meets the fewest others. `None` where one is dependent on
+/// those before it, or lost in rounding.
+///
+/// A soft row needs no order for its accuracy: what stands on its diagonal makes what is left definite, and a definite
+/// matrix is factorised as well in any (Higham, *Accuracy and Stability of Numerical Algorithms*, 2nd ed., section
+/// 10.1). Their order is what the work hangs on: a pump's row taken first joins every group on its shaft to every other.
+///
+/// `least` is what the last soft row met: a row that meets fewer is taken as soon as it is found, once no rigid row is left.
+fn next(
+    (left, rows): (&[usize], &[Entries]),
+    (rigid_left, least): (bool, usize),
+    (pivots, own): (&[f64], &[f64]),
+    reference: &[f64],
+    tiny: f64,
+) -> Option<usize> {
+    let of = |v: &[f64], i: usize| v.get(i).copied().unwrap_or(0.0);
+    let mut rigid: Option<(usize, f64)> = None;
+    let mut soft: Option<(usize, usize)> = None;
+    for (at, &i) in left.iter().enumerate() {
+        let (r, p) = (of(reference, i), of(pivots, i));
+        if r < 0.0 {
+            let meets = rows.get(i).map_or(0, Vec::len);
+            if soft.is_none_or(|(_, fewest)| meets < fewest) {
+                soft = Some((at, meets));
+                if !rigid_left && meets < least {
+                    break;
+                }
+            }
+        } else {
+            let share = if p < tiny { 0.0 } else { p / kn_math::det::max(r, p) };
+            if rigid.is_none_or(|(_, most)| share > most) {
+                rigid = Some((at, share));
+            }
+        }
+    }
+    if let Some((at, _)) = rigid {
+        let i = left.get(at).copied()?;
+        let p = of(pivots, i);
+        return (p >= tiny && p >= DEPENDENT * of(reference, i)).then_some(at);
+    }
+    let (at, _) = soft?;
+    let i = left.get(at).copied()?;
+    let p = of(pivots, i);
+    (p > f64::MIN_POSITIVE * 1e10 && p >= SOFT_ROUNDING * of(own, i)).then_some(at)
+}
+
+/// An eliminated row: its place, its pivot and its column of `L`.
+type Eliminated = (usize, f64, Entries);
+
+/// A large matrix's `L D Lᵀ`: the rows in the order they were eliminated, each with its pivot and its column of `L`.
+struct Factors {
+    done: Vec<Eliminated>,
+}
+
+impl Factors {
+    /// Of the symmetric matrix whose entries `rows` holds, each row measured against `reference` as
+    /// [`solve_symmetric`] measures it. `None` where a row depends on the others or an entry is not finite: that solve
+    /// then finds the least answer.
+    fn of(mut rows: Vec<Entries>, reference: &[f64]) -> Option<Self> {
+        let n = rows.len();
+        if rows.iter().flatten().any(|(_, v)| !v.is_finite()) {
+            return None;
+        }
+        let mut pivots: Vec<f64> = rows.iter().enumerate().map(|(i, row)| entry(row, i)).collect();
+        let own = pivots.clone();
+        let scale = own
+            .iter()
+            .zip(reference)
+            .map(|(d, &r)| if r > 0.0 { kn_math::det::min(d.abs(), r) } else { d.abs() })
+            .fold(0.0, kn_math::det::max);
+        let tiny = kn_math::det::max(scale * 1e-12, f64::MIN_POSITIVE * 1e10);
+        let mut left: Vec<usize> = (0..n).collect();
+        let mut done: Vec<Eliminated> = Vec::with_capacity(n);
+        // The row being changed, its entries by column, and which columns it has.
+        let (mut full, mut has) = (vec![0.0; n], vec![false; n]);
+        let mut rigid_left = reference.iter().filter(|r| **r >= 0.0 || r.is_nan()).count();
+        let mut least = 0;
+        while !left.is_empty() {
+            let p = left.remove(next((&left, &rows), (rigid_left > 0, least), (&pivots, &own), reference, tiny)?);
+            if reference.get(p).is_some_and(|r| *r < 0.0) {
+                least = rows.get(p).map_or(0, Vec::len);
+            } else {
+                rigid_left = rigid_left.saturating_sub(1);
+            }
+            let d = pivots.get(p).copied().unwrap_or(0.0);
+            let column: Vec<(usize, f64)> =
+                core::mem::take(rows.get_mut(p)?).into_iter().filter(|(k, _)| *k != p).collect();
+            for &(i, v) in &column {
+                subtract(rows.get_mut(i)?, (p, v / d, &column), (&mut full, &mut has));
+                if let (Some(slot), Some(row)) = (pivots.get_mut(i), rows.get(i)) {
+                    *slot = entry(row, i);
+                }
+            }
+            done.push((p, d, column.into_iter().map(|(k, v)| (k, v / d)).collect()));
+        }
+        Some(Self { done })
+    }
+
+    /// Solves for `rhs` in place.
+    fn solve(&self, rhs: &mut [f64]) {
+        for (p, _, column) in &self.done {
+            let z = rhs.get(*p).copied().unwrap_or(0.0);
+            for &(k, l) in column {
+                if let Some(slot) = rhs.get_mut(k) {
+                    *slot -= l * z;
+                }
+            }
+        }
+        for (p, d, column) in self.done.iter().rev() {
+            let known: f64 = column.iter().map(|&(k, l)| l * rhs.get(k).copied().unwrap_or(0.0)).sum();
+            if let Some(slot) = rhs.get_mut(*p) {
+                *slot = *slot / d - known;
+            }
+        }
+    }
+}
+
+/// Takes `l` times the pivot's row `column` off `row`, and the pivot's own column `p` out of it. `full` and `has` are
+/// room for one row, all nought before and after.
+fn subtract(
+    row: &mut Vec<(usize, f64)>,
+    (p, l, column): (usize, f64, &[(usize, f64)]),
+    (full, has): (&mut [f64], &mut [bool]),
+) {
+    row.retain(|(k, _)| *k != p);
+    for &(k, v) in &*row {
+        if let (Some(slot), Some(there)) = (full.get_mut(k), has.get_mut(k)) {
+            (*slot, *there) = (v, true);
+        }
+    }
+    for &(k, v) in column {
+        if let (Some(slot), Some(there)) = (full.get_mut(k), has.get_mut(k)) {
+            *slot -= l * v;
+            if !*there {
+                *there = true;
+                row.push((k, 0.0));
+            }
+        }
+    }
+    for (k, v) in row {
+        if let (Some(slot), Some(there)) = (full.get_mut(*k), has.get_mut(*k)) {
+            *v = *slot;
+            (*slot, *there) = (0.0, false);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Factors, LARGE, Matrix, entries_at};
+    use crate::dense::{SOFT, at, solve_symmetric};
+
+    fn count(n: usize) -> f64 {
+        f64::from(u32::try_from(n).unwrap())
+    }
+
+    /// `groups` of `each` rows, every row meeting its group's, and each group's first row meeting every other's.
+    fn block(groups: usize, each: usize, soft: f64) -> (Vec<f64>, usize) {
+        let n = groups * each;
+        let mut m = vec![0.0; n * n];
+        for i in 0..n {
+            for k in 0..n {
+                let (gi, gk) = (i / each, k / each);
+                let first = i % each == 0 && k % each == 0;
+                let shared = if gi == gk { 1.0 / (1.0 + count(i.abs_diff(k))) } else { 0.0 };
+                let shaft = if first { 0.3 } else { 0.0 };
+                m[i * n + k] = shared + shaft + if i == k { soft } else { 0.0 };
+            }
+        }
+        (m, n)
+    }
+
+    #[test]
+    fn a_large_block_is_solved_as_the_dense_solve_does() {
+        for (reference, soft) in [(SOFT, 0.2), (1.5, 0.2)] {
+            let (m, n) = block(20, 8, soft);
+            assert!(n >= LARGE);
+            let rhs: Vec<f64> = (0..n).map(|i| count(i * 37 % 11) - 5.0).collect();
+            let free: Vec<usize> = (0..n).filter(|i| i % 9 != 4).collect();
+            let f = free.len();
+            let mut ours: Vec<f64> = free.iter().map(|&i| rhs[i]).collect();
+            let mut dense = ours.clone();
+            let matrix = Matrix::of(&m, n);
+            assert!(Factors::of(matrix.among(&free), &vec![reference; f]).is_some());
+            assert!(matrix.solve_among(&free, &mut ours, &vec![reference; f]));
+            let mut sub: Vec<f64> =
+                free.iter().flat_map(|&i| free.iter().map(move |&k| (i, k))).map(|(i, k)| at(&m, n, i, k)).collect();
+            assert!(solve_symmetric(&mut sub, &mut dense, &vec![reference; f], f));
+            for (a, b) in ours.iter().zip(&dense) {
+                assert!((a - b).abs() < 1e-10, "{a} against {b}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_row_that_repeats_another_goes_to_the_dense_solve() {
+        let (mut m, n) = block(20, 8, 0.0);
+        for k in 0..n {
+            m[n + k] = m[k];
+        }
+        for i in 0..n {
+            m[i * n + 1] = m[i * n];
+        }
+        let free: Vec<usize> = (0..n).collect();
+        assert!(Factors::of(Matrix::of(&m, n).among(&free), &vec![1.5; n]).is_none());
+        let mut x = vec![1.0; n];
+        assert!(Matrix::of(&m, n).solve_among(&free, &mut x, &vec![1.5; n]));
+        // The two share the push evenly, as the least answer does.
+        assert!((x[0] - x[1]).abs() < 1e-9 * x[0].abs(), "{} and {}", x[0], x[1]);
+    }
+
+    #[test]
+    fn a_matrix_with_more_added_reads_the_same_large_or_dense() {
+        let (a, n) = block(20, 8, 0.0);
+        let more = [(3, 3, 0.5), (3, 157, -0.25), (157, 3, -0.25), (0, 1, 2.0)];
+        let near = (0..n).map(|_| (0..n).collect()).collect();
+        let entries = entries_at(&a, n, near);
+        let large = Matrix::with((&a, &entries), n, more.iter().copied());
+        assert_eq!(large.rows, Matrix::with((&a, &[]), n, more.iter().copied()).rows);
+        let mut dense = a.clone();
+        for (i, k, v) in more {
+            dense[i * n + k] += v;
+        }
+        assert_eq!(large.dense(), &dense[..]);
+        let x: Vec<f64> = (0..n).map(|i| count(i % 7) - 3.0).collect();
+        for i in 0..n {
+            let sum: f64 = (0..n).map(|k| at(&dense, n, i, k) * x[k]).sum();
+            assert_eq!(large.times(i, &x).to_bits(), sum.to_bits());
+            assert_eq!(large.at(i, 3), at(&dense, n, i, 3));
+        }
+    }
+}

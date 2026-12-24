@@ -33302,6 +33302,41 @@ Every number is the whole and serial computation's, bit for bit, whatever the th
 **One change of hash.** For a branch to be one run of rows, a matrix of 4,096 unknowns or more now takes its minimum-degree order in postorder. The fill and the arithmetic are the same, but a row's subtractions come in another order, so
 answers differ in their last digits. Only scenes with a part that large are affected.
 
+
 ## 1410. Phase 1 ends at a quality gate, not at a finished list (`docs/roadmap/phase-1-gate.md`, steps 1.45 to 1.47) (2026-12-24)
 
 The owner wants the engine rock solid, among the best built and as fast as we can make it before Phase 2, even if that takes some weeks more. The gate is a page of rows that pass or fail on one commit: solid, right, fast, well built. Each number has its reason, and a guess is marked. No budget moves.
+
+## 1400. A large block is solved by the entries it has (`kn-constraint` `block/sparse.rs`; speed list S13) (2026-12-24)
+
+**The gap.** After §1289 scene E at sixteen times its size still took 0.9 s of physics a frame, all of it in one block of 704 rows solved dense, 40 times in 8 steps. Its groups of 22 rows meet one another only through their pumps on two shafts, but the dense factorisation takes the largest pivot first, and a pump's row
+taken early joins every group to every other: 58 million multiplications a solve where the groups alone need some hundred thousand.
+
+**Decided.**
+- From 128 rows up a block is read, multiplied and factorised by the entries that are not zero. The dense matrix is still made for who asks for it: a block with ties, one whose active set does not settle, one with a row that depends on the others.
+- Rigid rows go first, the most independent of them first, as before (`dense.rs`). The soft rows then go by how few others each still meets (a minimum-degree order: George and Liu, *SIAM Review* 31 (1), 1989). They need no order for accuracy: what stands on their diagonals makes the rest definite, and a definite matrix is factorised as well in any (Higham,
+  *Accuracy and Stability of Numerical Algorithms*, section 10.1).
+- The factors are kept while the same rows stay free, since the friction and Coulomb rounds solve them again for other bounds.
+
+A block under 128 rows is solved as it was, bit for bit, and no scene of the core gate at scale 1 has a larger one: their hashes are the same. E at 16 rounds otherwise and has another hash, 2182737ad2cc9664 after 4 frames.
+
+**Measured** (cloud machine, other work beside it): E at 16, physics 0.88 s a frame to 0.2 s. It was 25.6 s before §1289.
+
+**Tests.** `a_large_block_is_solved_as_the_dense_solve_does`, `a_row_that_repeats_another_goes_to_the_dense_solve`, `a_matrix_with_more_added_reads_the_same_large_or_dense`.
+
+**Left.** Its budget at 16 is 8 ms a frame and its networks alone take some 60 here, so it stays on the list.
+
+## 1401. A stamp adds nothing up twice and passes no element by (`kn-net-core` `component/bends.rs`, `fixed.rs`; `Lu::inverse_at`; speed list S4) (2026-12-24)
+
+**The gap.** Scene E's four oil networks took 4 million instructions a step, 60 % of them in the stamps: of the 390 a stamp spent on an element, some 130 were the element's own law.
+
+**Decided.** All of it gives the same numbers to the bit.
+- Which elements bend is sorted out once, and again only when one changes. A stamp then goes over those that bend, and the straight ones' flows come from their own entries instead of the whole pattern's.
+- A node's diagonal is read from its entry in the matrix instead of being summed beside it, and Newton's right-hand side is the flows' sum turned round, summed apart only in a part where an element limits its step.
+- A sound hose does not work out the flow through a split it does not have.
+- A group's impedance between its nodes is found eight columns together (`Lu::inverse_at`), and its ports are looked up by halving (`kn-couple` `group.rs`).
+
+**Measured.** Instructions counted by callgrind, scene E, 30 frames: Newton's method on the networks 482 million to 375, its stamps 354 to 244. The hashes of eleven of the core gate's scenes over 40 frames are the same.
+
+**Tests.** `an_inverse_between_a_few_is_each_units_solve_bit_for_bit`, and the networks' own.
+

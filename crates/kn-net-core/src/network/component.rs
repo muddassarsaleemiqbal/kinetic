@@ -8,6 +8,7 @@
 //! are solved side by side, each the same whichever thread runs it.
 
 mod accept;
+mod bends;
 mod fixed;
 mod linear;
 mod radial;
@@ -214,8 +215,10 @@ pub(crate) struct Component<S: Scalar> {
     /// Its last two Newton solves' residuals, as multiples of the tolerance (latency): a linear part's
     /// refinement has stagnated when the newer is not below half the older.
     pub(crate) residuals: [f64; 2],
-    /// Each element's `nonlinear`, found once.
+    /// Each element's `nonlinear`, as last asked, and the elements sorted out by it.
     nl_flags: Vec<bool>,
+    #[serde(skip)]
+    bends: bends::Bends,
     /// Its forest, if it is radial, and the radial solve's buffers (`radial.rs`); the solves the radial path made and
     /// those it handed to the general solver, since the part was made.
     radial: Option<radial::Plan>,
@@ -240,8 +243,7 @@ pub(crate) struct Component<S: Scalar> {
 /// A component's reused buffers.
 #[derive(Default, serde::Serialize, serde::Deserialize)]
 struct Work<S: Scalar> {
-    /// The diagonal and the flows into each node, summed by a stamp.
-    diag: Vec<S>,
+    /// The flows into each node, summed by a stamp.
     sums: Vec<S>,
     /// The potentials' move since the linear stamps, and the linear flows' change along it.
     moved: Vec<S>,
@@ -278,8 +280,6 @@ struct Work<S: Scalar> {
 struct Linear<S: Scalar> {
     /// Their summed matrix entries, as [`Lu::values`] stores them.
     values: Vec<S>,
-    /// Their summed diagonal, each unknown's.
-    diagonal: Vec<S>,
     /// Their flows into each local node at `x`, and `x`.
     sums: Vec<S>,
     x: Vec<S>,
@@ -367,6 +367,7 @@ impl<S: Scalar> Component<S> {
             calm: 0,
             residuals: [f64::INFINITY; 2],
             nl_flags,
+            bends: bends::Bends::default(),
             radial,
             radial_work: radial::Work::default(),
             radial_solves: 0,
@@ -462,28 +463,12 @@ impl<S: Scalar> Component<S> {
         *self.nonlinear.get_or_insert_with(|| self.elements.iter().any(|&g| all.get(g).is_some_and(|e| e.nonlinear())))
     }
 
-    /// Asks every element afresh whether it bends, before a solve. An element can begin bending in the middle of a
-    /// run: a fuse that blows strikes an arc, and its law is a straight gap before and a knee after
-    /// (`docs/decisions.md` §1114). Found once and kept, as they were, the flags leave such a part straight for
-    /// ever, so its solve is the single linear one, a step it cannot balance never reaches Newton's method, and the
-    /// network reports it unconverged every step from then on (the fuzzer's seed 2000274: an arc drawing 96 A with
-    /// the battery behind it giving none).
-    fn ask_what_bends(&mut self, around: Around<'_, S>) {
-        let all = around.all;
-        let mut any = false;
-        for (flag, &g) in self.nl_flags.iter_mut().zip(&self.elements) {
-            *flag = all.get(g).is_some_and(|e| e.nonlinear());
-            any |= *flag;
-        }
-        self.nonlinear = Some(any);
-    }
-
     /// Newton's method from the present potentials.
     pub(crate) fn newton(&mut self, around: Around<'_, S>) -> Result<Report, SolveError> {
         self.residual_here = None;
         self.linear_kept = false;
         if !self.ask_the_changed(around) {
-            self.ask_what_bends(around);
+            self.ask_what_bends(around.all);
         }
         let nonlinear = self.is_nonlinear(around);
         let mut lu = core::mem::replace(&mut self.lu, Lu::symbolic(0, &[]));
@@ -654,6 +639,7 @@ impl<S: Scalar> Component<S> {
     /// ([`Linear`]) when `keep`, as Newton's iterations do; a linear component's one stamp keeps nothing.
     fn stamp(&mut self, lu: &mut Lu<S>, around: Around<'_, S>, keep: bool, b: &mut Vec<S>) -> f64 {
         self.counts.stamps += 1;
+        self.know_what_bends(around.all);
         let kept = self.linear_kept;
         if kept {
             lu.set_values(&self.linear.values);
@@ -662,7 +648,6 @@ impl<S: Scalar> Component<S> {
         }
         self.cached = kept;
         let (linear, w) = (&self.linear, &mut self.work);
-        w.diag.clone_from(&linear.diagonal);
         w.sums.clone_from(&linear.sums);
         if kept {
             // The linear flows here: those at the first potentials and the change since, `J (x − x₀)`.
@@ -670,22 +655,30 @@ impl<S: Scalar> Component<S> {
             w.moved.extend(self.x.iter().zip(&linear.x).skip(1).map(|(&x, &x0)| x - x0));
             w.change.clear();
             w.change.resize(lu.len(), S::ZERO);
-            lu.multiply(&linear.values, &w.moved, &mut w.change);
+            self.bends.multiply(&linear.values, &w.moved, &mut w.change);
             for (s, &d) in w.sums.iter_mut().skip(1).zip(&w.change) {
                 *s += d;
             }
         }
+        // The right-hand side is these sums turned round, summed apart only where an element may be stamped away from `x`.
+        let limits = self.bends.limits;
         b.clear();
-        b.extend(w.sums.iter().skip(1).map(|&s| S::ZERO - s));
+        if limits {
+            b.extend(w.sums.iter().skip(1).map(|&s| S::ZERO - s));
+        }
         self.limited = false;
-        let flags = &self.nl_flags;
-        let parts =
-            self.elements.iter().zip(&self.terms).zip(self.linearised.iter().zip(&mut self.trial)).zip(&self.slots);
-        for (k, (((&g, t), (last, trial)), slots)) in parts.enumerate() {
-            let Some(e) = around.all.get(g).filter(|_| flags.get(k).copied().unwrap_or(false)) else { continue };
+        for &k in &self.bends.bent {
+            let (Some(e), Some(t)) = (self.elements.get(k).and_then(|&g| around.all.get(g)), self.terms.get(k)) else {
+                continue;
+            };
+            let (Some(last), Some(trial), Some(slots)) =
+                (self.linearised.get(k), self.trial.get_mut(k), self.slots.get(k))
+            else {
+                continue;
+            };
             let n = t.len();
-            let from = fixed::From { ctx: around.ctx, x: &self.x, terms: t, slots, last };
-            let into = &mut fixed::Into { lu, diag: &mut w.diag, sums: &mut w.sums, b, limited: &mut self.limited };
+            let from = fixed::From { ctx: around.ctx, x: &self.x, terms: t, slots, last, limits };
+            let into = &mut fixed::Into { lu, sums: &mut w.sums, b, limited: &mut self.limited };
             // The common sizes are stamped on the stack, with the same arithmetic (`fixed.rs`).
             let false = fixed::stamp_any(e.as_ref(), &from, trial, into) else { continue };
             w.v.clear();
@@ -730,11 +723,6 @@ impl<S: Scalar> Component<S> {
                     if col != 0 {
                         lu.add_at(slots.get(r * n + c).copied().unwrap_or(usize::MAX), jrc);
                     }
-                    if col == row
-                        && let Some(d) = w.diag.get_mut(row - 1)
-                    {
-                        *d += jrc;
-                    }
                 }
                 if let Some(bi) = b.get_mut(row - 1) {
                     *bi += rhs;
@@ -742,12 +730,23 @@ impl<S: Scalar> Component<S> {
             }
         }
         self.linear_kept = keep;
+        if !limits {
+            b.extend(w.sums.iter().skip(1).map(|&s| S::ZERO - s));
+        }
+        self.shunt(lu, b)
+    }
+
+    /// Each node's shunt on its diagonal as summed so far, and what leaks through it off the right-hand side `b`; the
+    /// largest scaled residual.
+    fn shunt(&mut self, lu: &mut Lu<S>, b: &mut [S]) -> f64 {
+        let w = &self.work;
         self.shunts.clear();
         let mut residual = 0.0;
-        for (i, (d, y)) in self.domains.iter().skip(1).zip(&w.diag).enumerate() {
+        for (i, (d, &slot)) in self.domains.iter().skip(1).zip(&self.diagonal).enumerate() {
+            let y = lu.values().get(slot).copied().unwrap_or(S::ZERO);
             let shunt = d.gmin() + d.shunt_per_diagonal() * y.magnitude();
             self.shunts.push(shunt);
-            lu.add_at(self.diagonal.get(i).copied().unwrap_or(usize::MAX), S::real(shunt));
+            lu.add_at(slot, S::real(shunt));
             let leak =
                 if d.conserves() { S::ZERO } else { S::real(shunt) * self.x.get(i + 1).copied().unwrap_or(S::ZERO) };
             let sum = w.sums.get(i + 1).copied().unwrap_or(S::ZERO) + leak;

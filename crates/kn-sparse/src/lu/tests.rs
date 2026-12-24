@@ -103,6 +103,44 @@ fn a_solve_at_a_few_unknowns_matches_the_whole_solve_there() {
     }
 }
 
+/// The inverse between a few unknowns, eight columns at a time over their paths, is each unit's own solve bit for bit, and zero once a factorisation failed.
+#[test]
+fn an_inverse_between_a_few_is_each_units_solve_bit_for_bit() {
+    let n = 60;
+    let mut pairs = Vec::new();
+    for i in 0..n {
+        for j in [i + 1, i + 9, (i * i + 3) % n] {
+            if j < n && j != i {
+                pairs.push((i, j));
+                pairs.push((j, i));
+            }
+        }
+    }
+    let mut lu = Lu::symbolic(n, &pairs);
+    for i in 0..n {
+        assert!(lu.add(i, i, 9.0 + f64::from(u32::try_from(i % 5).unwrap())));
+    }
+    for &(i, j) in &pairs {
+        assert!(lu.add(i, j, -0.7 - 0.013 * f64::from(u32::try_from((3 * i + j) % 11).unwrap())));
+    }
+    lu.factor().unwrap();
+    let (mut y, mut rows, mut out) = (Vec::new(), Vec::new(), Vec::new());
+    for at in [vec![5], vec![0, 17, 59, 3], (0..20).map(|k| (7 * k + 2) % n).collect::<Vec<_>>()] {
+        lu.inverse_at(&at, &mut out);
+        for (c, &unit) in at.iter().enumerate() {
+            let mut b: Vec<(usize, f64)> = at.iter().map(|&i| (i, if i == unit { 1.0 } else { 0.0 })).collect();
+            lu.solve_at(&mut b, &mut y, &mut rows);
+            for (r, (i, v)) in b.iter().enumerate() {
+                assert_eq!(out[r * at.len() + c].to_bits(), v.to_bits(), "{i} from {unit}");
+            }
+        }
+    }
+    lu.clear();
+    assert!(lu.factor().is_err());
+    lu.inverse_at(&[1, 2], &mut out);
+    assert!(out.iter().all(|&v| v == 0.0));
+}
+
 #[test]
 fn several_sides_solved_at_once_match_one_solve_each_bit_for_bit() {
     let n = 30;

@@ -327,8 +327,11 @@ impl Element<f64> for Hose {
     fn eval(&self, _: &Ctx, v: &[f64], flows: &mut [f64], jac: &mut [f64]) {
         let (q, g) = self.law(at(v, 0) - at(v, 1));
         between(flows, jac, 3, (0, 1), q, g);
-        let (lost, slope) = self.leaking(at(v, 1) - at(v, 2));
-        between(flows, jac, 3, (1, 2), lost, slope);
+        // A sound hose loses nothing.
+        if self.split || self.crimp > 0.0 {
+            let (lost, slope) = self.leaking(at(v, 1) - at(v, 2));
+            between(flows, jac, 3, (1, 2), lost, slope);
+        }
     }
 
     fn commit(&mut self, _: &Ctx, v: &[f64]) {

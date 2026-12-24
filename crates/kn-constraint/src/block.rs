@@ -7,7 +7,7 @@
 //! section 16.5) settles which limits push and which friction rows slip, each step a dense `L D Lᵀ` solve (Golub & Van
 //! Loan, *Matrix Computations*, 4th ed., algorithm 4.1.2).
 
-use super::dense::{SOFT, at, solve_symmetric};
+use super::dense::{SOFT, at};
 use super::rows::{CONTACT_DAMPING, Kind, Owner, Row, Side, Slid, contact_hertz, row_trees};
 use crate::part::Part;
 use crate::solve::{Soft, speculative};
@@ -19,6 +19,7 @@ mod fallback;
 mod path;
 mod reduce;
 pub(crate) mod slides;
+mod sparse;
 mod tie;
 
 pub use reduce::Reduced;
@@ -52,6 +53,8 @@ pub(super) const REGULARISE: f64 = 1e-10;
 pub struct Block {
     pub(super) rows: Vec<usize>,
     pub(super) a: Vec<f64>,
+    /// `a`'s entries that are not zero, by row, where the block is large (`sparse.rs`); none where it is not.
+    pub(super) entries: Vec<sparse::Entries>,
     pub(super) free: Vec<f64>,
     /// Its equality rows factorised for the substep, if it has any (`reduce.rs`).
     pub(super) reduced: Option<Reduced>,
@@ -469,9 +472,6 @@ impl Part<'_> {
         // needed where the reduction solves the block).
         let ties = self.ties(rows, block, &previous);
         self.free_ties(rows, block, (&ties, &mut terms), h);
-        // The full matrix, for the active-set solve where the reduction does not solve the block and for a sliding
-        // pair's residual (`series::within_ellipses`) in every block.
-        let mut m = block.a.clone();
         // A compliant coupling's compliance across its rows (none where the block has none, and then the reduction
         // may solve it: `Reduced::new`), and its rows marked soft for the dense solves (`dense.rs`, `SOFT`).
         let mut across = self.compliance_across(rows, block, h);
@@ -492,26 +492,17 @@ impl Part<'_> {
             }
             std::borrow::Cow::Owned(alone)
         };
-        for &(i, k, g) in &across.pairs {
-            if let Some(slot) = m.get_mut(i * n + k) {
-                *slot += g;
-            }
-        }
-        let mut base = vec![0.0; n];
-        for (i, a_row) in block.a.chunks_exact(n.max(1)).enumerate() {
-            let t = terms.get(i).copied();
-            let diag = a_row.get(i).copied().unwrap_or(0.0);
-            if let Some(slot) = m.get_mut(i * n + i) {
-                *slot += diag.abs() * REGULARISE + t.map_or(0.0, |t| t.soft);
-            }
-            let ap: f64 = a_row.iter().zip(&previous).map(|(x, y)| x * y).sum();
-            if let Some(slot) = base.get_mut(i) {
-                *slot = t.map_or(0.0, |t| t.r) - ap;
-            }
-        }
+        let own = |i: usize| at(&block.a, n, i, i);
+        let soft = |i: usize| terms.get(i).map_or(0.0, |t| t.soft);
+        // The full matrix, for the active-set solve where the reduction does not solve the block and for a sliding
+        // pair's residual (`series::within_ellipses`) in every block.
+        let more = across.pairs.iter().copied().chain((0..n).map(|i| (i, i, own(i).abs() * REGULARISE + soft(i))));
+        let m = sparse::Matrix::with((&block.a, &block.entries), n, more);
+        let a = sparse::Matrix::read(&block.a, &block.entries, n);
+        let base: Vec<f64> = (0..n).map(|i| terms.get(i).map_or(0.0, |t| t.r) - a.times(i, &previous)).collect();
         // Its paired series rows each within their friction ellipse (`series.rs`); a block with none is solved once.
         let pairs = crate::series::pairs(rows, &block.rows);
-        let diag: Vec<f64> = (0..n).map(|i| m.get(i * n + i).copied().unwrap_or(0.0)).collect();
+        let diag: Vec<f64> = (0..n).map(|i| m.at(i, i)).collect();
         let couples = coulomb::couples(rows, &block.rows, relaxing);
         // A large block is solved again from the answer it last had, a change or two away as its pairs' forces and
         // its caps move, where the substep's start can be thirty (`LARGE`).
@@ -525,21 +516,21 @@ impl Part<'_> {
                         if let (true, Some(r)) = (ties.is_empty(), &block.reduced) {
                             r.solve(&block.a, &base, (terms, &alone), &previous)
                         } else if ties.is_empty() {
-                            let x = active_set(&m, &base, (terms, &alone), &last, n);
+                            let x = active_set_of(&m, &base, (terms, &alone), &last, n);
                             if n >= LARGE {
                                 last.clone_from(&x);
                             }
                             x
                         } else {
                             let mut ties = ties.clone();
-                            let tied = tie::settled(&m, &base, (terms, &alone), &previous, n, &mut ties);
-                            tie::record_slides(rows, block, (&m, &base), &tied, &ties);
+                            let tied = tie::settled(m.dense(), &base, (terms, &alone), &previous, n, &mut ties);
+                            tie::record_slides(rows, block, (m.dense(), &base), &tied, &ties);
                             tied.x
                         }
                     },
-                    (|x: &[f64]| residual(&m, &base, n, x), &diag),
+                    (|x: &[f64]| residual(&m, &base, x), &diag),
                     // A tied block's rows are not all in its matrix (`tie.rs`).
-                    |round, x| ties.is_empty().then(|| slides::settle((&m, &base), (terms, &alone), round, x)),
+                    |round, x| ties.is_empty().then(|| slides::settle((m.dense(), &base), (terms, &alone), round, x)),
                 )
             })
         })
@@ -594,11 +585,8 @@ fn beyond(c: f64, stood: f64) -> f64 {
 
 /// A block's residuals `w = base + M x` at impulses `x`: each row's rate as the solve leaves it (a sliding pair's slip,
 /// `series::within_ellipses`).
-fn residual(m: &[f64], base: &[f64], n: usize, x: &[f64]) -> Vec<f64> {
-    base.iter()
-        .zip(m.chunks_exact(n.max(1)))
-        .map(|(b, row)| b + row.iter().zip(x).map(|(a, y)| a * y).sum::<f64>())
-        .collect()
+fn residual(m: &sparse::Matrix<'_>, base: &[f64], x: &[f64]) -> Vec<f64> {
+    base.iter().enumerate().map(|(i, b)| b + m.times(i, x)).collect()
 }
 
 /// Whether a row is a contact's normal on a lone body a rope holds, solved in its rope's block.
@@ -665,14 +653,25 @@ fn count_blocks(blocks: &[Block], contacts: usize) {
 /// unasked motion, the warm start `start` among them, taken down to the least there is (`fallback.rs`): its last
 /// answer could be anything the cycle passed through, a row capped at `1e8` at its cap among them (issue #126).
 fn active_set(m: &[f64], base: &[f64], (terms, alone): (&[Terms], &[f64]), start: &[f64], n: usize) -> Vec<f64> {
+    active_set_of(&sparse::Matrix::of(m, n), base, (terms, alone), start, n)
+}
+
+/// [`active_set`] on a matrix read as its size asks for.
+fn active_set_of(
+    m: &sparse::Matrix<'_>,
+    base: &[f64],
+    (terms, alone): (&[Terms], &[f64]),
+    start: &[f64],
+    n: usize,
+) -> Vec<f64> {
     let (x, settled, tried) = pivot(m, base, (terms, alone), start, n);
-    if settled { x } else { tried.best((m, base), (terms, alone), n) }
+    if settled { x } else { tried.best((m.dense(), base), (terms, alone), n) }
 }
 
 /// The active set's changes from `start`: its last answer within the bounds, whether it settled, and the best answer
 /// it tried (`fallback.rs`).
 fn pivot(
-    m: &[f64],
+    m: &sparse::Matrix<'_>,
     base: &[f64],
     (terms, alone): (&[Terms], &[f64]),
     start: &[f64],
@@ -715,25 +714,21 @@ fn pivot(
                 *slot = b;
             }
         }
-        let f = free.len();
-        let mut sub = vec![0.0; f * f];
-        let mut rhs = vec![0.0; f];
-        for (r, &i) in free.iter().enumerate() {
-            let fixed: f64 = (0..n)
-                .filter(|&k| !is_free.get(k).copied().unwrap_or(false))
-                .map(|k| at(m, n, i, k) * x.get(k).copied().unwrap_or(0.0))
-                .sum();
-            if let Some(slot) = rhs.get_mut(r) {
-                *slot = -(base.get(i).copied().unwrap_or(0.0) + fixed);
-            }
-            for (c, &k) in free.iter().enumerate() {
-                if let Some(slot) = sub.get_mut(r * f + c) {
-                    *slot = at(m, n, i, k);
-                }
-            }
-        }
+        let mut rhs: Vec<f64> = free
+            .iter()
+            .map(|&i| {
+                // From −0, as an iterator's sum starts.
+                let mut fixed = -0.0;
+                m.each(i, |k, v| {
+                    if !is_free.get(k).copied().unwrap_or(false) {
+                        fixed += v * x.get(k).copied().unwrap_or(0.0);
+                    }
+                });
+                -(base.get(i).copied().unwrap_or(0.0) + fixed)
+            })
+            .collect();
         let reference: Vec<f64> = free.iter().map(|&i| alone.get(i).copied().unwrap_or(0.0)).collect();
-        if !solve_symmetric(&mut sub, &mut rhs, &reference, f) {
+        if !m.solve_among(&free, &mut rhs, &reference) {
             break;
         }
         for (r, &i) in free.iter().enumerate() {
@@ -762,8 +757,7 @@ fn pivot(
                 if t.lo == t.hi {
                     continue;
                 }
-                let w = base.get(i).copied().unwrap_or(0.0)
-                    + (0..n).map(|k| at(m, n, i, k) * x.get(k).copied().unwrap_or(0.0)).sum::<f64>();
+                let w = base.get(i).copied().unwrap_or(0.0) + m.times(i, &x);
                 // At the lower bound the row must push (w ≥ 0); at the upper bound, w ≤ 0.
                 if (b == t.lo && w < 0.0) || (b == t.hi && w > 0.0) {
                     if let Some(s) = state.get_mut(i) {
@@ -789,13 +783,23 @@ fn pivot(
 /// Complementarity Problem*, Academic Press 1992, §4.1: a principal pivot on a singular block moves the dependent
 /// variable to a bound). For a row with no finite bound that way, an equality, the row it all but repeats goes instead
 /// ([`parallel_bound`]); with none it stays free. Returns whether any row moved.
-fn bound_unmet(m: &[f64], base: &[f64], terms: &[Terms], x: &[f64], free: &[usize], state: &mut [State]) -> bool {
-    let n = terms.len();
+fn bound_unmet(
+    m: &sparse::Matrix<'_>,
+    base: &[f64],
+    terms: &[Terms],
+    x: &[f64],
+    free: &[usize],
+    state: &mut [State],
+) -> bool {
     let mut changed = false;
     for &i in free {
         let Some(t) = terms.get(i) else { continue };
-        let parts = (0..n).map(|k| at(m, n, i, k) * x.get(k).copied().unwrap_or(0.0));
-        let (sum, size) = parts.fold((0.0, 0.0), |(s, a), p| (s + p, a + p.abs()));
+        let (mut sum, mut size) = (0.0, 0.0);
+        m.each(i, |k, v| {
+            let part = v * x.get(k).copied().unwrap_or(0.0);
+            sum += part;
+            size += part.abs();
+        });
         let b = base.get(i).copied().unwrap_or(0.0);
         let w = b + sum;
         // Unmet beyond the sum's rounding: a met row's `w` is its terms' sum cancelled to a few ulps.
@@ -824,11 +828,15 @@ fn bound_unmet(m: &[f64], base: &[f64], terms: &[Terms], x: &[f64], free: &[usiz
 /// The solve keeps one row of such a set and drops the rest, and kept the bounded one: a 0.6 kg arm geared to 65 kg, its
 /// stop 0.4 rad off but free since the last substep, was put on that stop with its gear left unmet by 95 rad/s, into
 /// springs that held 69 MJ there (decisions §865).
-fn parallel_bound(m: &[f64], terms: &[Terms], free: &[usize], (i, w): (usize, f64)) -> Option<(usize, f64)> {
-    let n = terms.len();
-    let size = at(m, n, i, i);
+fn parallel_bound(
+    m: &sparse::Matrix<'_>,
+    terms: &[Terms],
+    free: &[usize],
+    (i, w): (usize, f64),
+) -> Option<(usize, f64)> {
+    let size = m.at(i, i);
     free.iter().filter(|&&k| k != i).find_map(|&k| {
-        let (across, other) = (at(m, n, i, k), at(m, n, k, k));
+        let (across, other) = (m.at(i, k), m.at(k, k));
         let t = terms.get(k)?;
         // Met by the equality, the row is left at `−w` along what they share.
         let to = if w * across > 0.0 { t.hi } else { t.lo };
