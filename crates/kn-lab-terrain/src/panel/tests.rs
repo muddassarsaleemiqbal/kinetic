@@ -24,3 +24,14 @@ fn benches_with_their_own_ground_say_m_does_not_apply() {
         }
     }
 }
+
+/// The panel says in red when a tick of soil is missing: no bench may open so. The yard of bench 20 did, whose bed was cut and carted off with no account of it.
+#[test]
+fn every_benchs_soil_is_accounted_for_as_it_opens() {
+    let short = (1..=20).filter_map(Bench::numbered).filter(|b| {
+        let mut site = b.build(Wetness::Moist);
+        site.step();
+        !site.balanced()
+    });
+    assert_eq!(short.collect::<Vec<_>>(), []);
+}

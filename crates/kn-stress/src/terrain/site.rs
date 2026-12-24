@@ -238,6 +238,17 @@ impl Works {
         self
     }
 
+    /// The same works, what its bank lacks as it is built having been carted off to make room for something laid in it: the account of its soil begins with it.
+    #[must_use]
+    pub fn carted(mut self) -> Self {
+        let there = self.terrain.world().total();
+        let gone = self.terrain.world().dug().unwrap_or_default();
+        for kind in SoilKind::ALL {
+            let _ = self.held.add(kind, gone.ticks(kind).saturating_sub(there.ticks(kind)));
+        }
+        self
+    }
+
     /// The same works with `boulders` in its ground.
     #[must_use]
     pub fn stony(self, boulders: Boulders) -> Self {
@@ -738,6 +749,12 @@ impl Site {
     #[must_use]
     pub fn watered(self, at: (Meters, Meters), table: Meters, pumps: Vec<Pump>) -> Self {
         Self { works: self.works.watered(at, table, pumps), ..self }
+    }
+
+    /// The same site, what its bank lacks having been carted off as it was built ([`Works::carted`]).
+    #[must_use]
+    pub fn carted(self) -> Self {
+        Self { works: self.works.carted(), ..self }
     }
 
     /// The same site with `boulders` in its ground ([`Works::stony`]).

@@ -106,7 +106,7 @@ pub(super) fn crossed() -> Option<(Site, loader::Cabs)> {
     let loader = Worker::new(Loader::new(&mut world, (1, Pose::default()), -0.5)?, &world);
     let loader = loader.shuttling(Shuttle::new(WAY, 0.0));
     let cabs = loader::Cabs::of([&loader]);
-    let site = Site::new(world, terrain, Weather::default(), vec![Box::new(loader)]).stony(slabs);
+    let site = Site::new(world, terrain, Weather::default(), vec![Box::new(loader)]).stony(slabs).carted();
     Some((site, cabs))
 }
 
@@ -170,7 +170,7 @@ mod tests {
         }
         println!("on the yard {there:.3?} m, lowest off it {lowest:.3}, slabs sunk {:.2} mm, back {back}", 1e3 * sunk);
         assert!(there[0] > 0.72 && there[1] < 0.85 && lowest < 0.70 && sunk < 1e-3 && back);
-        assert_eq!(site.world.faults(), 0);
+        assert!(site.world.faults() == 0 && site.balanced());
         let kept = crate::save::go_on(crossed().unwrap().0, crossed().unwrap().0, 6, 6).unwrap();
         assert_eq!(kept.after[0], kept.after[1]);
     }

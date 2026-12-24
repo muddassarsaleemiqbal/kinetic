@@ -32966,6 +32966,7 @@ line now says how many of how many are done and about how long the rest will tak
 **Rejected.** Resuming by the bench's name alone: a clean film of an old build says nothing of a new one. Hashing the game: 435 MB in a debug build for every start, to tell apart
 what its size and build time already do.
 
+
 ## 1306. The search for faults runs people too (`kn-stress` `fuzz/people.rs`) (2026-12-24)
 
 **Why.** Every person so far was tested doing one thing in one place that someone had thought of. The search with random worlds (`just fuzz`) had hydraulics, ropes, cars and
@@ -32991,3 +32992,14 @@ builds nearly every car's in time, and at eight times the size that is eight tho
 entity's heavy data counts as not ready again. The distance is the one it would have in view, so a player who looks round on the spot lets nothing go. The town drops the car or the engine run up for it, the monster scene what stands ready. It goes by the entity's place alone, so a save needs nothing new.
 
 **Measured** (cloud machine): the town's save after 1,200, 2,400 and 4,800 frames is 19.6, 23.0 and 19.9 MB, where it was 24.3, 32.3 and 36.7; saved there and read back it goes on bit for bit, and one core and several agree.
+
+## 1286. Soil carted off before a scene opens is in its account (`kn_stress::terrain::site::Works::carted`) (2026-12-24)
+
+**Found** in the picture of ground bench 20: the panel said in red "soil ledger does not balance: 18.5 m³ of bank cut". The yard's slabs lie flush in the ground, and the bed
+for them is taken out of the bank as the scene is built, by nobody and to nowhere. Everything after that was in order; the account began with a hole.
+
+**Decided.** A site built so says `carted`: what its bank has lost by then and nothing holds counts as taken away, tick by tick and kind by kind, with what no machine took. It is asked
+for by the bench and not done for every site, so that a bench that loses soil by mistake as it is built still shows it.
+
+**Test.** `every_benchs_soil_is_accounted_for_as_it_opens` (kn-lab-terrain) opens all 20 benches and looks; `a_loader_drives_over_a_yard` holds it to the end of the drive.
+
