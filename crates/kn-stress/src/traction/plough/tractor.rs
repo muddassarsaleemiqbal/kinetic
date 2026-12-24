@@ -321,7 +321,7 @@ impl Machine for Tractor {
 
     fn describe(&self) -> String {
         let state = if self.working { "ploughing" } else { "turning" };
-        format!("lap {} {state} draft {:.1} kN", self.lap, self.draft / 1e3)
+        format!("tractor with a plough: lap {}, {state}, {:.1} kN of draught", self.lap + 1, self.draft / 1e3)
     }
 
     fn save_state(&self) -> Result<Vec<u8>, String> {

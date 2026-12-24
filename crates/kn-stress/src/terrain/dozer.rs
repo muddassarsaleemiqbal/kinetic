@@ -162,7 +162,7 @@ impl Machine for Dozer {
             2..5 => "going round its heap",
             _ => "turning about",
         };
-        format!("{does}, {:.0} kN on the blade", self.blade.push() / 1e3)
+        format!("dozer: {does}, {:.0} kN on the blade", self.blade.push() / 1e3)
     }
 
     fn save_state(&self) -> Result<Vec<u8>, String> {

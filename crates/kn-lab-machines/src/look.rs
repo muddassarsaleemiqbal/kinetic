@@ -542,11 +542,13 @@ pub(crate) fn draw(
     let dials = dials(&lab);
     let n = dials.len().max(1);
     let width = place(n, n) + PITCH;
+    // The bed reaches under the row's last machine at each end.
+    let bed = width.max(2.0 * (place(n, n) - 0.5 * PITCH)).max(5.0);
     commands.spawn((
         Drawn,
         Mesh3d(made.bed.clone()),
         MeshMaterial3d(made.floor.clone()),
-        Placed::from(Transform::from_xyz(0.0, -0.05, -1.0).with_scale(Vec3::new(width.max(5.0), 1.0, 5.0))),
+        Placed::from(Transform::from_xyz(0.0, -0.05, -1.0).with_scale(Vec3::new(bed, 1.0, 5.0))),
     ));
     for (k, d) in dials.iter().enumerate() {
         let x = place(k, n);

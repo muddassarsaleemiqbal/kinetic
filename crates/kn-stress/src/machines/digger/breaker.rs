@@ -70,6 +70,18 @@ enum Doing {
     Up,
 }
 
+impl Doing {
+    /// What it is called on a panel.
+    const fn name(self) -> &'static str {
+        match self {
+            Self::Over => "over the next stone",
+            Self::Down => "setting its chisel down",
+            Self::Breaks => "breaking",
+            Self::Up => "up again",
+        }
+    }
+}
+
 /// The breaker's steel.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 struct Tool {
@@ -274,8 +286,11 @@ impl Machine for Pecker {
     }
 
     fn describe(&self) -> String {
-        let ([hit, missed, broken], doing) = (self.job.tally, self.job.doing);
-        format!("{doing:?}, {hit} blows on stone, {missed} on none, {broken} stones broken; {}", self.digger.describe())
+        let ([hit, missed, broken], doing) = (self.job.tally, self.job.doing.name());
+        format!(
+            "digger with a breaker: {doing}, {hit} blows on stone, {missed} on none, {broken} stones broken; {}",
+            self.digger.describe()
+        )
     }
 
     fn save_state(&self) -> Result<Vec<u8>, String> {

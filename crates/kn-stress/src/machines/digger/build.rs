@@ -43,7 +43,7 @@ const BUCKET_SIZE: (f64, f64, f64, f64) = (0.115, 0.080, 1.120, 8.0);
 const PINS: [f64; 6] = [0.05, 0.045, 0.04, 0.035, 0.035, 0.04];
 const GREASED: f64 = 0.1;
 /// How far a ram's rod is out where its pins stand nearest over its joint's range, m.
-const SPARE: f64 = 0.03;
+pub(super) const SPARE: f64 = 0.03;
 /// The crank, its flywheel and the pump, kg m², and the crank's mass, kg.
 const CRANK: f64 = 3.0;
 const CRANK_MASS: f64 = 120.0;

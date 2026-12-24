@@ -209,6 +209,7 @@ impl Bench {
             Self::Loading => Some(loading::LOOKS),
             Self::Quarry => Some(loading::QUARRY),
             Self::Paved => Some(paved::LOOKS),
+            Self::Shovel => Some(shovel::LOOKS),
             _ => None,
         }
     }

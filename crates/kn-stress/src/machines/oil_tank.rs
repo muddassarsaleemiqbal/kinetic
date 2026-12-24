@@ -113,6 +113,7 @@ impl OilTank {
 
     /// Leaves it standing for `hours` with its machine off, and gives `circuit` the oil as it is then. Says whether its heat's solves settled.
     pub fn soak(&mut self, circuit: &mut Network<f64>, hours: u32) -> bool {
+        self.oil.rest();
         let settled = (0..6 * hours).all(|_| self.oil.heat.step(Seconds::new(600.0)).is_ok_and(|r| r.converged));
         self.oil.fill(circuit);
         settled

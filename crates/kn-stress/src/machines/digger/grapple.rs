@@ -75,6 +75,22 @@ enum Doing {
     Leaves,
 }
 
+impl Doing {
+    /// What it is called on a panel.
+    const fn name(self) -> &'static str {
+        match self {
+            Self::Over => "over the next stone",
+            Self::Down => "down beside it",
+            Self::Shuts => "closing on it",
+            Self::Lifts => "lifting it",
+            Self::Carries => "carrying it to its place",
+            Self::Sets => "setting it down",
+            Self::Opens => "letting go",
+            Self::Leaves => "up out of the way",
+        }
+    }
+}
+
 /// The grapple's steel.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 struct Tool {
@@ -280,7 +296,12 @@ impl Machine for Grabber {
     }
 
     fn describe(&self) -> String {
-        format!("{:?}, {} stones laid; {}", self.job.doing, self.job.laid.len(), self.digger.describe())
+        format!(
+            "digger with a grapple: {}, {} stones laid; {}",
+            self.job.doing.name(),
+            self.job.laid.len(),
+            self.digger.describe()
+        )
     }
 
     fn save_state(&self) -> Result<Vec<u8>, String> {

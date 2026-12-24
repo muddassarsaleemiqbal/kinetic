@@ -209,6 +209,12 @@ fn a_cold_digger_lugs_its_engine_until_it_has_worked_itself_warm() {
     assert!(still.torque < 20.0 && churns.torque > 200.0);
     assert!(turns.rpm > 1_950.0 && lugs.rpm < turns.rpm - 200.0 && lugs.unsolved == 0);
     assert!(lugs.oil.0 > churns.oil.0 + 0.1);
+    // Taken from its work, its oil is as cold as one that stood: its pump's losses stop with its engine.
+    let mut scene = Scene::new(1).unwrap();
+    hold(&mut scene, [1.0, 0.0, 0.0, 0.0], [0.0; 2], 60);
+    scene.cabs.leave(0, super::Left::Frost);
+    let left = hold(&mut scene, [0.0; 4], [0.0; 2], 1);
+    assert!((-17.0..-13.0).contains(&left.oil.0), "{:?}", left.oil);
 }
 
 /// Its slewing ring, which the fitter measures: digging on its own, the house's own slewing wears the raceways and the

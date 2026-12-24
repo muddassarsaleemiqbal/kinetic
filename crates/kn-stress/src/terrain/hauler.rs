@@ -324,12 +324,12 @@ impl Machine for Crew {
             Round::Tipping => "tipping",
         };
         let bed = self.truck.bed.soil().mass().value();
+        let rig = self.rig.describe();
+        let and = if rig.is_empty() { "" } else { ", " };
         format!(
-            "{}; truck {round} {bed:.0} kg at {:.1} m, {} tipped {}",
+            "{}; truck {round}, {bed:.0} kg in it, {} loads tipped{and}{rig}",
             self.dig.describe(),
-            self.truck.at,
             self.truck.trips,
-            self.rig.describe()
         )
     }
 

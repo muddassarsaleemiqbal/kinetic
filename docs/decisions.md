@@ -32776,3 +32776,13 @@ it finds none.
 
 **Left.** What comes to lie in the soil's face as a bench runs is still the film's to find.
 
+## 1312. A machine left standing puts no more into its oil, and the digger looks like one (`kn-couple-machines` `hydraulic_oil.rs`, `kn-stress` `oil_tank.rs`, `machines/digger/look.rs`, `terrain/trench/drawn.rs`) (2026-12-24)
+
+**The oil.** A digger left out over a weekend came back with its oil at 46 °C after sixty hours of frost, and once at 417 °C. Its oil's heat has a source for what the circuit loses, reckoned four times a second from the circuit's own books, and the weekend was
+reckoned with that source as it last stood: whatever the digger was losing at that moment, its boom going up, went on for sixty hours with the engine off. It showed only where someone pressed the key while it worked; the test left it before its first step.
+`HydraulicOil::rest` stops the source and the cooler's fan, and `OilTank::soak` calls it. The digger's test now takes it from its work first, and finds its oil within 2 K of the frost's −15 °C.
+
+**The drawing.** The real digger, the one a person can drive, was drawn as its solver's boxes, while the ideal one in the monster scene had a house, a cab and a bent boom. It has them too now, on the solver's own pins: each body's parts are placed in that body's frame,
+so the boom, the stick and the bucket go where their hinges are, and each ram's rod is as far out of its barrel as its pins are apart. Both have a bucket of plates with teeth, ears and the soil it holds. The pins' places come from `geometry.rs`; the other sizes are estimates of the class.
+
+**Smaller things** seen in the same pictures: the shovel's bench is seen from where a person would stand; the machines lab's bed reaches under all sixteen of M1's engines; a pickup, a dozer and a digger say what they are, and a tipper's load that has not run "still lies on the bed".

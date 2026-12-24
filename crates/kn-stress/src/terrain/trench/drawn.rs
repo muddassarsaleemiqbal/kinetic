@@ -5,6 +5,7 @@
 
 use kn_math::{DMat3, DQuat, DVec3};
 use kn_physics::{BodyId, Pose};
+use kn_terrain_soil::SoilKind;
 
 use super::{BUCKET, STAND};
 use crate::seen::{Crawling, Moving, Piece};
@@ -18,6 +19,8 @@ const FOOT: [f64; 2] = [1.3, 0.7];
 /// How far the boom's bend stands off the straight line between its ends, m, and the stick's tail past the elbow.
 const BEND: f64 = 0.8;
 const TAIL: f64 = 0.7;
+/// How far over its bucket the pin is that it hangs on, m.
+const HANGS: f64 = 0.12;
 /// The tracks' run, sprocket, gauge, shoes, underside from the box's middle (a centimetre in the ground), and wheels.
 const RUN: f64 = 3.3;
 const SPROCKET: f64 = 0.35;
@@ -32,12 +35,54 @@ pub(super) fn show(body: BodyId, stand: &Pose, bucket: &Pose, out: &mut Moving) 
     let (run, radius, gauge, shoe, bottom, wheels) = (RUN, SPROCKET, GAUGE, SHOE, UNDER, WHEELS);
     let sprockets = Vec::new();
     out.tracks.push(Crawling { hull: body, sprockets, turned, run, radius, gauge, shoe, bottom, wheels });
-    let pin = bucket.transform_point(DVec3::new(0.0, 0.5 * BUCKET.y + 0.12, 0.0));
+    let pin = bucket.transform_point(DVec3::new(0.0, 0.5 * BUCKET.y + HANGS, 0.0));
     let ahead = (pin - stand.position).with_y(0.0).normalize_or(DVec3::NEG_X);
-    house(stand.position, ahead, out);
+    house(&Pose::new(stand.position, facing(ahead)), out);
     arm(stand.position + DVec3::Y * FOOT[0] + ahead * FOOT[1], pin, ahead, out);
-    // The bucket's ears, about the pin.
-    out.pieces.push((Piece::Painted, DVec3::new(0.3, 0.32, 0.5), Pose::new(pin - DVec3::Y * 0.1, bucket.rotation)));
+}
+
+/// The bucket at `on`, a shell round the solver's box, with its teeth on its lip, its ears up to the pin it hangs on and the one a link turns
+/// it by, and `soil` in it: its kind and how deep it lies, m.
+pub(super) fn bucket(on: &Pose, ears: Option<[DVec3; 2]>, (soil, deep): (SoilKind, f64), out: &mut Moving) {
+    let [x, y, z] = (0.5 * BUCKET).to_array();
+    let at = |a: f64, b: f64| DVec3::new(a, b, 0.0);
+    let plate = Piece::Painted;
+    let [floor, heel, back, top] = [at(x, 0.02 - y), at(0.12 - x, 0.02 - y), at(-x, 0.02), at(0.06 - x, y)];
+    for ends in [[floor, heel], [heel, back], [back, top]] {
+        out.beam(on, plate, (ends, DVec3::Z), [0.045, 2.0 * z - 0.05]);
+    }
+    for side in [-z, z] {
+        for (long, low) in [(0.92, 0.0), (0.84, 0.2), (0.76, 0.4)] {
+            out.blocks(on, &[(plate, [long, 0.2, 0.04], [0.5 * long - x + 0.01, low + 0.1 - y, side])]);
+        }
+        // The cutter on its front edge.
+        out.beam(
+            on,
+            Piece::Steel,
+            ([at(x - 0.02, 0.0 - y), at(0.3 * x + 0.1, y)].map(|p| p.with_z(side)), DVec3::Z),
+            [0.09, 0.055],
+        );
+    }
+    for k in [-2.0, -1.0, 0.0, 1.0, 2.0] {
+        out.blocks(on, &[(Piece::Steel, [0.2, 0.05, 0.08], [x + 0.03, 0.02 - y, k * 0.22])]);
+    }
+    let [pin, ear] = ears.unwrap_or([at(0.0, y + HANGS), at(-0.3, y + 0.05)]);
+    let lid = at(0.17 - x, y - 0.01);
+    out.blocks(on, &[(plate, [0.36, 0.05, 2.0 * z - 0.02], [lid.x, lid.y, 0.0])]);
+    for side in [-0.25, 0.25] {
+        for (ends, deep) in [([lid, pin], 0.3), ([lid, ear], 0.2), ([ear, pin], 0.12)] {
+            out.beam(on, plate, (ends.map(|p| p.with_z(side)), DVec3::Z), [deep, 0.05]);
+        }
+        out.round(on, Piece::Steel, [0.075, 0.22], (pin.with_z(side), DVec3::Z));
+    }
+    out.round(on, Piece::Steel, [0.56, 0.08], (ear, DVec3::Z));
+    if deep > 0.01 {
+        let deep = deep.min(2.0 * y + 0.1);
+        out.blocks(
+            on,
+            &[(Piece::Soil(soil), [2.0 * x - 0.14, deep, 2.0 * z - 0.08], [-0.02, 0.04 - y + 0.5 * deep, 0.0])],
+        );
+    }
 }
 
 /// The frame whose own `x` points along `ahead`, level.
@@ -46,19 +91,19 @@ fn facing(ahead: DVec3) -> DQuat {
 }
 
 /// The house on its ring, its engine's hood and counterweight behind and its cab at the left.
-fn house(middle: DVec3, ahead: DVec3, out: &mut Moving) {
-    let on = Pose::new(middle, facing(ahead));
-    let blocks = [
-        (Piece::Steel, [1.3, 0.3, 1.3], [0.0, 0.55, 0.0]),
-        (Piece::Painted, [3.1, 0.34, 2.5], [-0.55, 0.8, 0.0]),
-        (Piece::Painted, [1.7, 0.8, 2.36], [-1.1, 1.3, 0.0]),
-        (Piece::Steel, [0.6, 0.96, 2.6], [-2.2, 1.19, 0.0]),
-        (Piece::Painted, [1.5, 1.6, 0.9], [0.2, 1.7, -0.76]),
-        (Piece::Glass, [1.3, 0.7, 0.93], [0.25, 2.0, -0.76]),
-        (Piece::Glass, [0.1, 1.2, 0.76], [0.92, 1.8, -0.76]),
-    ];
-    let place = |[x, y, z]: [f64; 3]| on.compose(&Pose::at(DVec3::new(x, y, z)));
-    out.pieces.extend(blocks.map(|(what, size, at)| (what, DVec3::from_array(size), place(at))));
+pub(crate) fn house(on: &Pose, out: &mut Moving) {
+    out.blocks(
+        on,
+        &[
+            (Piece::Steel, [1.3, 0.3, 1.3], [0.0, 0.55, 0.0]),
+            (Piece::Painted, [3.1, 0.34, 2.5], [-0.55, 0.8, 0.0]),
+            (Piece::Painted, [1.7, 0.8, 2.36], [-1.1, 1.3, 0.0]),
+            (Piece::Steel, [0.6, 0.96, 2.6], [-2.2, 1.19, 0.0]),
+            (Piece::Painted, [1.5, 1.6, 0.9], [0.2, 1.7, -0.76]),
+            (Piece::Glass, [1.3, 0.7, 0.93], [0.25, 2.0, -0.76]),
+            (Piece::Glass, [0.1, 1.2, 0.76], [0.92, 1.8, -0.76]),
+        ],
+    );
 }
 
 /// The boom from `foot` and the stick to `pin`, in the upright plane along `ahead`, and their three rams.

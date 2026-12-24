@@ -140,6 +140,19 @@ impl HydraulicOil {
         }
     }
 
+    /// Its machine stands: its circuit loses nothing more into it, what that lost since its heat was last reckoned aside, and its cooler's fan is off.
+    pub fn rest(&mut self) {
+        self.owed = (0.0, 0.0);
+        if let Some(s) = self.heat.get_mut(self.lost) {
+            s.power = kn_units::Watts::new(0.0);
+        }
+        if let Some((_, handle)) = self.cooler
+            && let Some(c) = self.heat.get_mut(handle)
+        {
+            c.ua = WattsPerKelvin::new(0.0);
+        }
+    }
+
     /// Blocks `share` of its cooler's core with dust and chaff.
     pub fn block(&mut self, share: f64) {
         self.blocked = share.clamp(0.0, 1.0);

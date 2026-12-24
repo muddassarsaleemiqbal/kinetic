@@ -8,6 +8,7 @@
 //! - `oil`: its pump, its bank and its rams and motors.
 //! - `operator`: the hand on its levers.
 //! - `machine`: all of it together, as the trench's carrier.
+//! - `look`: what a drawing shows of it.
 //! - `breaker`: it with a hydraulic breaker in its bucket's place, breaking stones ([`pecker`]).
 //! - `grapple`: it with a sorting grapple there, laying stones in a row ([`grabber`]); `hung`: what the two share.
 
@@ -16,6 +17,7 @@ mod build;
 pub(super) mod geometry;
 mod grapple;
 mod hung;
+mod look;
 mod machine;
 mod oil;
 mod operator;

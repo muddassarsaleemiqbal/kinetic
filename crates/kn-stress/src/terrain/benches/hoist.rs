@@ -115,7 +115,9 @@ impl Machine for Hoist {
             Lever::Hold => "at rest",
             Lever::Down => "being let down",
         };
-        let ran = self.ran.map_or_else(|| "hangs on".to_owned(), |a| format!("let go at {:.0}°", a.to_degrees()));
+        let ran = self
+            .ran
+            .map_or_else(|| "still lies on the bed".to_owned(), |a| format!("let go at {:.0}°", a.to_degrees()));
         format!(
             "tipper with {}: {does}, {:.0}° at most, ram {out:.2} m out on stage {stage} at {bar:.0} bar; the load {ran}, {:.1} t left",
             self.label,

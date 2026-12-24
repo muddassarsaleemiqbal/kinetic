@@ -30,6 +30,8 @@ use super::{Machine, Site};
 use crate::Hasher;
 use crate::save::part;
 use crate::seen::Moving;
+
+pub(crate) use drawn::house;
 use kn_couple_terrain::{Bucket, Rest};
 
 /// 40 µm units in a metre.
@@ -319,7 +321,7 @@ impl Machine for Excavator {
         };
         let carrier = self.carrier.describe();
         let and = if carrier.is_empty() { "" } else { "; " };
-        format!("pass {}, {does}, load {load:.0} kg{and}{carrier}", self.pass + 1)
+        format!("digger: pass {}, {does}, load {load:.0} kg{and}{carrier}", self.pass + 1)
     }
 
     fn save_state(&self) -> Result<Vec<u8>, String> {
@@ -336,11 +338,15 @@ impl Machine for Excavator {
 
     fn show(&self, world: &World, out: &mut Moving) {
         self.carrier.show(world, out);
-        if let Some((body, stand, bucket)) =
-            self.carrier.stands().and_then(|c| Some((c, world.pose(c)?, world.pose(self.body)?)))
-        {
+        let Some(bucket) = world.pose(self.body) else { return };
+        if let Some((body, stand)) = self.carrier.stands().and_then(|c| Some((c, world.pose(c)?))) {
             drawn::show(body, &stand, &bucket, out);
         }
+        let soil = self.bucket.load().soil();
+        let kind = SoilKind::ALL.into_iter().max_by_key(|&k| soil.ticks(k)).unwrap_or(SoilKind::Loam);
+        let deep = soil.mass().value() / (kind.params().loose_density.value() * BUCKET.x * BUCKET.z);
+        drawn::bucket(&bucket, self.carrier.ears(), (kind, deep), out);
+        out.clad.push(self.body);
     }
 
     fn hash(&self, h: &mut Hasher) {
@@ -517,6 +523,10 @@ pub(crate) trait Carrier: Send + Sync {
     /// The box that stands beside the trench with nothing between it and its bucket, so that a drawing has to give it an
     /// arm.
     fn stands(&self) -> Option<BodyId> {
+        None
+    }
+    /// The pin its bucket hangs on and the ear a link turns it by, in the bucket's frame, where it has them.
+    fn ears(&self) -> Option<[DVec3; 2]> {
         None
     }
     /// What it is doing, for a person reading the bench.

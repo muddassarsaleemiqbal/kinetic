@@ -51,6 +51,9 @@ const STRIPS: u32 = 4;
 const CUTS: u32 = 5;
 /// The trench's far end, x, and its first strip's middle, z.
 const FAR: f64 = 4.0;
+/// From where a person would stand to watch the strokes; and how much of the ground is drawn, m across.
+pub(super) const LOOKS: ([DVec3; 2], f64) =
+    ([DVec3::new(FAR + 0.8, 2.0, SIDE + 3.4), DVec3::new(FAR - 1.0, 0.2, SIDE)], 18.0);
 const SIDE: f64 = 2.0;
 
 /// The bench: 3 m of moist loam.

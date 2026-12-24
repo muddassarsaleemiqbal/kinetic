@@ -20,7 +20,7 @@ use super::super::oil_tank::Site;
 use super::build::{self, BUCKET_MASS, Frame};
 use super::oil::{Oil, RATED, slew_flow, travel_flow};
 use super::operator::{Asked, Leg, Operator, Seen, wrapped};
-use super::pins;
+use super::{look, pins};
 use crate::Hasher;
 use crate::machines::hydrostat::{turning, work};
 use crate::machines::plumbed::Plumbed;
@@ -473,37 +473,24 @@ impl Carrier for Digger {
         out.tracks.push(self.kept.tracks.seen(world));
         // Its engine's crank turns inside the house, where nobody sees the solver's box for it.
         out.clad.extend(world.joint_bodies(self.frame.crank).map(|(_, crank)| crank));
+        look::show(&self.frame, world, out);
+    }
+
+    fn ears(&self) -> Option<[DVec3; 2]> {
+        Some(look::ears())
     }
 
     fn describe(&self) -> String {
         let r = self.gauge.lock().unwrap_or_else(PoisonError::into_inner).reading.clone();
-        let [slew, boom, stick, bucket] = r.angles.map(f64::to_degrees);
-        let rams: Vec<String> = r.rams.iter().map(|f| format!("{:.0}", f / 1e3)).collect();
-        let (t, at) = (r.teeth, r.at);
+        let ring = match (r.ring.3, r.ring.2) {
+            (_, bolts) if bolts > 0 => format!(", its slewing ring condemned, {bolts} bolts gone"),
+            (true, _) => ", its slewing ring condemned".to_owned(),
+            (false, _) => String::new(),
+        };
+        let lost = if r.unsolved > 0 { format!(", {} steps unsolved", r.unsolved) } else { String::new() };
         format!(
-            "teeth {:.2} {:.2} {:.2} lag {:.2}, chassis {:.2} {:.3} {:.2} tilt {:.2} deg, {:.0} rpm, pump {:.0} bar {:.0} L/min {:.0} N m, slew {slew:.1} boom {boom:.1} stick {stick:.1} bucket \
-             {bucket:.1} deg, rams {} kN, ring {:.2} mm {:.2} deg lash{}, {} unsolved",
-            t.x,
-            t.y,
-            t.z,
-            r.lag,
-            at.x,
-            at.y,
-            at.z,
-            r.tilt.to_degrees(),
-            r.rpm,
-            r.bar,
-            r.flow,
-            r.torque,
-            rams.join(" "),
-            r.ring.0,
-            r.ring.1,
-            match (r.ring.3, r.ring.2) {
-                (_, bolts) if bolts > 0 => format!(" condemned, {bolts} bolts gone"),
-                (true, _) => " condemned".to_owned(),
-                (false, _) => String::new(),
-            },
-            r.unsolved
+            "engine {:.0} rpm, pump {:.0} bar {:.0} L/min, oil at {:.0} °C{ring}{lost}",
+            r.rpm, r.bar, r.flow, r.oil.0
         )
     }
 

@@ -168,7 +168,7 @@ impl Haul for Dumper {
 
     fn describe(&self) -> String {
         let way = if self.power.as_ref().is_some_and(Powertrain::reversing) { "backing" } else { "ahead" };
-        format!("{way}, asked {:.1} m/s", self.asked)
+        format!("going {way} at {:.0} km/h", 3.6 * self.asked.abs())
     }
 
     fn save_state(&self) -> Result<Vec<u8>, String> {
