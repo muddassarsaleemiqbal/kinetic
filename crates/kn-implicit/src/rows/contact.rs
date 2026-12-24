@@ -4,7 +4,7 @@
 //! a round feature (a wheel's rim, a sphere) holds its tangential velocity, so it rolls.
 
 use kn_geom::Shape;
-use kn_math::DVec3;
+use kn_math::{DQuat, DVec3};
 
 use crate::body::{Body, Piece};
 
@@ -123,34 +123,35 @@ fn features(p: &Piece, body: &Body) -> ([(usize, DVec3, bool); 8], usize) {
             out[1] = (1, at + axis * half_length.value() - DVec3::Y * radius.value(), true);
             (out, 2)
         }
-        Shape::Cylinder { half_length, radius } => rims(at, rot * DVec3::X, half_length.value(), radius.value()),
+        Shape::Cylinder { half_length, radius } => rims(at, rot, half_length.value(), radius.value()),
     }
 }
 
-/// A cylinder's lowest rim points: one on each end's circle, or four on each when it stands upright.
-fn rims(at: DVec3, axis: DVec3, half: f64, r: f64) -> ([(usize, DVec3, bool); 8], usize) {
+/// A cylinder this near to upright stands on its end, by the height of its axis: within 10 degrees.
+const STANDS: f64 = 0.985;
+
+/// A cylinder's lowest rim points: one on each end's circle, or, standing, eight about its lower end's, fixed on it. A
+/// ring's lowest point is at most `1 - cos 22.5°` = 8 % of its radius times its tilt above the rim's own. (It stood on
+/// four only within a milliradian of upright: a crane's pad tipped past that went round and round its rim's one lowest
+/// point, as a dropped coin does, and stamped 2 cm into the ground, decisions §1314.)
+pub(crate) fn rims(at: DVec3, rot: DQuat, half: f64, r: f64) -> ([(usize, DVec3, bool); 8], usize) {
     let mut out = [(0, DVec3::ZERO, false); 8];
-    let mut n = 0;
-    let down = -DVec3::Y + axis * axis.y;
-    for (e, s) in [-1.0, 1.0].into_iter().enumerate() {
-        let c = at + axis * (s * half);
-        if down.length() > 1e-3 {
-            if let Some(slot) = out.get_mut(n) {
-                *slot = (e, c + down.normalize() * r, true);
-                n += 1;
-            }
-        } else {
-            let u = axis.any_orthonormal_vector();
-            let v = axis.cross(u);
-            for (k, d) in [u, v, -u, -v].into_iter().enumerate() {
-                if let Some(slot) = out.get_mut(n) {
-                    *slot = (2 + 4 * e + k, c + d * r, false);
-                    n += 1;
-                }
-            }
+    let axis = rot * DVec3::X;
+    if axis.y.abs() > STANDS {
+        let e = usize::from(axis.y < 0.0);
+        let c = at - axis * (half * axis.y.signum());
+        let (u, v) = (rot * DVec3::Y * r, rot * DVec3::Z * r);
+        let s = core::f64::consts::FRAC_1_SQRT_2;
+        let ring = [u, (u + v) * s, v, (v - u) * s, -u, -(u + v) * s, -v, (u - v) * s];
+        for (k, (slot, d)) in out.iter_mut().zip(ring).enumerate() {
+            *slot = (2 + 8 * e + k, c + d, false);
         }
+        return (out, 8);
     }
-    (out, n)
+    let down = (-DVec3::Y + axis * axis.y).normalize() * r;
+    out[0] = (0, at - axis * half + down, true);
+    out[1] = (1, at + axis * half + down, true);
+    (out, 2)
 }
 
 /// This tick's contacts: every feature within `margin` of a surface (plus how far it closes this tick), each kept

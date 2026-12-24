@@ -22,12 +22,13 @@
 //!   anchor (no creep but its compliance); a contact that pulls is released and one past its friction cone slides,
 //!   each followed by one more factorisation. Joint limits and slack rope spans are handled the same way.
 //!
-//! What the spike leaves out, stated so no result is read past it: joint dry friction, member stresses and breaking,
+//! What the spike leaves out, stated so no result is read past it: member stresses and breaking,
 //! sleeping, contacts between moving bodies, surfaces other than static boxes' upward faces, and a rope's slip over
 //! its rims.
 
 mod body;
 mod cargo;
+mod hold;
 mod kkt;
 mod model;
 mod pair;

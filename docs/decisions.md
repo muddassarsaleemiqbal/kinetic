@@ -33699,3 +33699,43 @@ for this change:
 The answers do not move: the new test `hertz::tests::a_shape_loaded_afterwards_is_the_patch_the_one_shot_call_gives`
 compares 320 patches, eight curvatures across against eight along at five loads each, and every one is bit for bit
 what the one-shot call gave, and it checks `difference_of` against `difference` at each shape's eccentricity.
+## 1314. The machine solver's dry friction never holds past its breakaway, and a round pad stands on its whole rim (`kn-implicit` `step/check.rs`, `rows/contact.rs`; found on scene L3's parked cranes) (2026-12-24)
+
+**The gap.** A crane parked on its jacks, its valves shut, never stood still on the machine solver: its outriggers' slides jerked at 0.01 to 0.4 m/s and its corners at 40 Hz. Two faults, one hiding the other.
+- **Friction that stopped anything.** A joint could change between sliding and sticking once a step (c5e3a80c). A slide whose motion turned back within a step was found to stop, and the pass that held it could not be answered: it ended the step held dead by whatever that took, 65 kN where its seals give 750 N. The next step let it go, the one after held it again, for ever at half the step rate.
+- **A pad on one point.** A cylinder more than a milliradian off upright touched the ground with its rim's one lowest point. A pad under 130 kN then goes round that point, as a dropped coin does (Euler's disc), and stamped 2 cm into the floor. The first fault had held the crane stiff enough to hide the second.
+
+**Decided.**
+- A joint found stopped may be let go again in the same step, on or back; having gone from sticking to sliding it is through for the step. So a step's friction is at most its breakaway, and the passes still end: slide, stick, slide is the longest way.
+- A cylinder within 10 degrees of upright stands on eight points fixed on its lower end's rim, so its anchors hold and it falls flat. Past that it rolls on its lowest point as before. Loose bodies on the ground (`pair/ground.rs`) take the same points.
+
+**Turned down.** A second damping to quiet the chatter: it would hide a force that is not there. The rim's true lowest point beside the ring: it moves over the pad as the pad tips, so it cannot hold an anchor, and at 10 degrees the ring is at most 1.3 % of the radius above it.
+
+**Tests.** `a_slide_that_turns_back_is_not_held_past_its_friction` (3,747 N of a 100 N friction before) and `a_tipped_pad_falls_flat`; `a_brake_bears_what_is_asked_and_slides_past_its_grip` for the new calls that read and set a joint's friction.
+
+**Measured** on one cloud machine (Xeon 2.8 GHz), old and new in turn. One crane from its 8th second on, its jacks down (`run A-machine --warm 500 --frames 500`, three runs): 12.4 ms a frame to 7.9 (0.64), its worst 26.4 to 15.4; the solver takes 1.4 factorisations a step where it took 2.6. Over the core gate's first 4 seconds, before the jacks bear (five runs): A 0.94, B-fleet 0.99, B-pickups 0.98, F 0.99, no scene slower. New hashes for A-machine, B-fleet and F-everything, by design; A-monster and B-pickups keep theirs. A crane parked for 14 s now stands to 1e-8 m/s and locks 47 of its joints, where 13 locked and came loose.
+## 1315. The building site's cranes step on the machine solver, beside the ground and the sets (scene L3, speed list S42; `kn-stress` `lod/yard/`, `kn-lod-mech` `Lockable`, `kn-implicit` `hold.rs`) (2026-12-24)
+
+**The gap.** L3 took 982 ms a frame for its 6.5. Over half of all the work was its ten cranes, still stepped by the general world, 23 ms a step each, where scene A's same crane takes 0.7 on the machine solver (`examples/implicit`, one thread).
+
+**Decided.**
+- Each crane is an `ImplicitIsland` with its network linearly implicit, as scene A's and the fleet's; the site works its controls (`given.rs`), and draws and saves it as before.
+- `Locker` asks a `Lockable` machine rather than a `World`. On the machine solver a function is locked by dry friction of as much as holds it (its brake, a tenth of its trapped oil's force, its pins' and pads' own), and let go when any of its joints moves. Its oil goes on pushing and its pressure is read as ever, so a gauge reads the same locked or live.
+- The cranes, the ground's world with its works, and the sets share nothing, so they step side by side.
+
+**Turned down.** Merging a locked function's bodies in the solver: the step is one factorisation of 0.2 ms either way, and the pattern would have to be found again at every lock. Keeping the world for parked cranes alone: two solvers' states to hand over at each shift.
+
+**Measured** (Xeon 2.8 GHz, 4 threads, `run l3 --warm 5 --frames 40`): 982 ms a frame at the baseline, 547 with the cranes moved, 428 with the site's step let onto every thread (§1316). New hash, by design. What is left is the ground being dug and driven on, nearly all on one thread.
+
+## 1316. The town's cars are reduced once for all, and the level of detail's scenes use every thread (scenes L1, L2, L3 and L5, speed list S43; `kn-stress` `lod/`) (2026-12-24)
+
+**The gap.** L1 took 81 ms a frame for its 5.8, and as long on one thread as on four.
+- **One thread.** A tiny world's step makes the thread that asks for it a pool of one, and leaves it so (`kn-physics` `world/pool.rs`, §487). The town steps a lone car while it is built, so from then on every loop its thread shared out ran on that thread alone.
+- **The same sum for every car.** A car that comes near is set down as its reduced tree, worked out by sweeping its suspension: 130 million instructions, 28 % of a run's work, each time from the same standing car. A car going from LOD1 to LOD2 did it again on the simulation's own thread.
+
+**Decided.**
+- The steps of L1, L3 and L5 and L2's frame run in `kn_physics::wide`.
+- A car keeps its reduced tree once it is worked out, in use or not, and the standing car all others are copied from has it already. A tree's tables cover its wheels' whole travel, so it serves wherever the car is when it changes.
+
+**Measured** (Xeon 2.8 GHz, 4 threads, `run l1 --warm 20 --frames 40`): 59.0 ms a frame to 32.0, the worst 92 to 56, the same hash on 1 and 4 threads. The nearest cars, whole and stepped 240 times a second at 7 million instructions a step, are what is left; most of that is their joints' blocks.
+

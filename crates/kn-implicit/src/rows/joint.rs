@@ -38,7 +38,7 @@ pub(crate) struct Joint {
     pub fric: i8,
     /// Free-coordinate anchor held while sticking in dry friction (no creep).
     pub q_hold: f64,
-    /// Whether its dry-friction state has already turned (stick to slide or back) in this step's passes.
+    /// Whether its dry friction has already gone from sticking to sliding in this step's passes: it stays so to its end.
     pub turned: bool,
     /// Its row group.
     pub group: usize,

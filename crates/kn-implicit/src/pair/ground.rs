@@ -6,7 +6,8 @@ use kn_math::{DVec3, det};
 use super::PairContact;
 use super::warm::warm_lookup;
 use crate::body::Body;
-use crate::rows::Surface;
+use crate::rows::{Surface, rims};
+
 /// Static upward-surface contacts for a loose body `bi`.
 pub(super) fn collect_loose_ground(
     bi: usize,
@@ -82,29 +83,11 @@ fn piece_ground_points(shape: Shape, at: DVec3, rot: kn_math::DQuat) -> ([DVec3;
             (pts, 2)
         }
         Shape::Cylinder { half_length, radius } => {
-            let ax = rot * DVec3::X;
-            let down = -DVec3::Y + ax * ax.y;
-            if down.length() > 1e-3 {
-                let d = down.normalize() * radius.value();
-                let [p0, p1, ..] = &mut pts;
-                *p0 = at - ax * half_length.value() + d;
-                *p1 = at + ax * half_length.value() + d;
-                (pts, 2)
-            } else {
-                let u = ax.any_orthonormal_vector();
-                let v = ax.cross(u);
-                let mut n = 0_usize;
-                for s in [-1.0, 1.0] {
-                    let c = at + ax * (s * half_length.value());
-                    for d in [u, v, -u, -v] {
-                        if let Some(slot) = pts.get_mut(n) {
-                            *slot = c + d * radius.value();
-                            n += 1;
-                        }
-                    }
-                }
-                (pts, n)
+            let (rim, n) = rims(at, rot, half_length.value(), radius.value());
+            for (slot, (_, point, _)) in pts.iter_mut().zip(rim) {
+                *slot = point;
             }
+            (pts, n)
         }
     }
 }

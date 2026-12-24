@@ -1,4 +1,5 @@
-//! The step's tests: what an articulated body keeps after a contact pushes it out of an overlap.
+//! The step's tests: what an articulated body keeps after a contact pushes it out of an overlap, and a round pad that
+//! falls flat.
 
 use kn_geom::Shape;
 use kn_math::{DQuat, DVec3};
@@ -60,4 +61,30 @@ fn an_articulated_box_pushed_out_of_the_floor_is_not_thrown_clear() {
     assert!(highest < 1e-3, "the cube rose {:.2} mm clear of the floor", highest * 1e3);
     assert!((x.y - 0.15).abs() < 1e-3, "the cube ended {:.2} mm off the floor", (x.y - 0.15) * 1e3);
     assert!(v.length() < 1e-3 && w.length() < 1e-2, "the cube still moves: v {v:?}, w {w:?}");
+}
+
+/// A crane's float pad, a disc 0.8 m across and 0.1 m thick of 395 kg, let go tipped 2 degrees on its rim, falls flat:
+/// in a second it lies within 0.1 mm of its floor all round, still. Held up by the one lowest point of its rim, as it
+/// was, it went on round it.
+#[test]
+fn a_tipped_pad_falls_flat() {
+    let mut model = lone_cube_into_floor(0.0);
+    let tip = 2.0_f64.to_radians();
+    let pad = model.bodies.last_mut().unwrap();
+    let (r, half) = (0.4, 0.05);
+    pad.mass = 395.0;
+    // Its axis is its x: m r² / 2 about it, m (3 r² + (2 half)²) / 12 across it.
+    let across = 395.0 * (3.0 * r * r + 4.0 * half * half) / 12.0;
+    pad.inertia = DVec3::new(395.0 * r * r / 2.0, across, across);
+    pad.shape = Shape::Cylinder { half_length: kn_units::Meters::new(half), radius: kn_units::Meters::new(r) };
+    pad.rotation = DQuat::from_rotation_z(core::f64::consts::FRAC_PI_2 - tip);
+    pad.position = DVec3::Y * (half * tip.cos() + r * tip.sin());
+    let mut s = Solver::new(&model, Settings::default());
+    for _ in 0..240 {
+        s.step();
+    }
+    let (at, turn) = s.body_pose(1);
+    let low = (at.y - half) - r * (turn * DVec3::X).with_y(0.0).length();
+    assert!(low.abs() < 1e-4 && (at.y - half).abs() < 1e-4, "{low} m, its middle {} m", at.y - half);
+    assert!(s.body_velocity(1).1.length() < 1e-3, "{:?}", s.body_velocity(1));
 }

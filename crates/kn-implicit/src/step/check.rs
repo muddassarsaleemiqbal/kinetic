@@ -208,7 +208,9 @@ impl Solver {
                             j.q_hold = j.q;
                         }
                     }
-                    if j.limit == was_limit && j.fric != was_fric {
+                    // A joint may stop and be found to ask more than its friction has, so it slides on or back; once it
+                    // has slid from standing it is through, and no step ends with friction holding past its breakaway.
+                    if j.limit == was_limit && was_fric == 0 && j.fric != 0 {
                         j.turned = true;
                     }
                     if j.limit != was_limit || j.fric != was_fric {
