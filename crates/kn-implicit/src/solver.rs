@@ -4,10 +4,11 @@
 use kn_geom::Shape;
 use kn_math::{DMat3, DQuat, DVec3};
 
-use crate::body::{Body, Member, combine, merge};
+use crate::body::{Body, Light, Member, combine, merge};
 use crate::cargo::CargoState;
 use crate::external::{External, Given};
 use crate::kkt::{Factor, Pattern};
+use crate::layout;
 use crate::model::{BodyDesc, Kind, Model, Settings};
 use crate::pair::PairState;
 use crate::rope::{Node, Rope, Span};
@@ -65,6 +66,8 @@ pub struct Stats {
     pub redone: u64,
     /// Pivots raised to the floor, summed.
     pub raised: u64,
+    /// Steps that ran out of passes before their external rows had settled.
+    pub unsettled: u64,
     /// Seconds spent building rows and blocks.
     #[serde(skip)]
     pub assemble: f64,
@@ -100,6 +103,10 @@ pub(crate) struct Scratch {
     /// Per-body flag set by `check_contacts` when a body's folded contact matrix block changed since last pass.
     pub body_dirty: Vec<bool>,
     pub check_vel: Vec<(DVec3, DVec3)>,
+    /// The velocities the external rows' lines are laid at (`step/check.rs`).
+    pub trial: Vec<(DVec3, DVec3)>,
+    /// How light each body is as the step begins, for the rows on it.
+    pub light: Vec<Light>,
     pub body_off: Vec<bool>,
     pub solved_c: Vec<([f64; 3], DVec3)>,
     /// Each joint's geometry at its bodies' poses, as the last step left it or this one began (`step/assemble.rs`).
@@ -122,6 +129,12 @@ pub struct Solver {
     pub(crate) externals: Vec<External>,
     pub(crate) given: Vec<Given>,
     pub(crate) units: Vec<Unit>,
+    /// The lowest of the moving bodies each body's joints join it with.
+    pub(crate) joined: Vec<usize>,
+    /// The hinge each body goes round on, in its own frame (`motion.rs`).
+    pub(crate) axles: Vec<Option<DVec3>>,
+    /// The bodies that turn fast in this step, in their order: few of a machine's many (`step/spin.rs`).
+    pub(crate) fast: Vec<crate::step::Fast>,
     pub(crate) surfaces: Vec<Surface>,
     pub(crate) contacts: Vec<Contact>,
     pub(crate) pairs: PairState,
@@ -166,6 +179,7 @@ impl Solver {
                 continue;
             }
             let mut j = Joint {
+                carries: [1.0; 2],
                 a: ma.group,
                 b: mb.group,
                 kind: d.kind,
@@ -178,7 +192,7 @@ impl Solver {
                 friction: d.friction.max(0.0),
                 limits: d.limits,
                 zero: 0.0,
-                q: d.start,
+                q: if d.start.is_finite() { d.start } else { 0.0 },
                 qd: 0.0,
                 drive: 0.0,
                 drive_damping: 0.0,
@@ -233,6 +247,9 @@ impl Solver {
             externals: Vec::new(),
             given: Vec::new(),
             units: Vec::new(),
+            joined: Vec::new(),
+            axles: Vec::new(),
+            fast: Vec::new(),
             surfaces,
             contacts: Vec::new(),
             pairs,
@@ -255,7 +272,12 @@ impl Solver {
     /// The system's groups (moving articulated bodies, then row groups) and the factor's pattern.
     pub(crate) fn lay_out(&mut self) {
         let mut connected = vec![false; self.bodies.len()];
+        let mut sets = kn_math::UnionFind::new(self.bodies.len());
+        let moves = |i: usize| self.bodies.get(i).is_some_and(|b| !b.fixed);
         for j in &self.joints {
+            if moves(j.a) && moves(j.b) {
+                sets.join(j.a, j.b);
+            }
             if let Some(c) = connected.get_mut(j.a) {
                 *c = true;
             }
@@ -263,6 +285,9 @@ impl Solver {
                 *c = true;
             }
         }
+        self.joined = (0..self.bodies.len()).map(|i| sets.find(i)).collect();
+        self.axles = layout::axles(self.bodies.len(), &self.joints);
+        layout::carried(&self.bodies, &mut self.joints);
         // A rim the rope has left stays with its rope's bodies, so taking it back joins no new body to the system.
         for rope in &self.ropes {
             for n in rope.nodes.iter().chain(&rope.off) {
@@ -360,6 +385,14 @@ impl Solver {
         self.drives = vec![None; rows.len()];
         self.dirty = vec![true; rows.len()];
         self.rows = rows;
+    }
+
+    /// How many steps in place of one of `h` its fastest gyroscope needs, for its turn to be neither damped nor fed (`step/spin.rs`); a loose
+    /// body has none.
+    #[must_use]
+    pub fn gyroscope_needs(&self, h: f64) -> f64 {
+        let held = self.bodies.iter().zip(&self.group_of).filter(|(b, g)| g.is_some() && !b.fixed && !b.asleep);
+        held.map(|(b, _)| crate::step::spin::needs(b, h)).fold(1.0, kn_math::det::max)
     }
 
     /// Sets joint `joint`'s drive: `effort` (N or N m) at zero rate, falling by `damping` per unit rate.

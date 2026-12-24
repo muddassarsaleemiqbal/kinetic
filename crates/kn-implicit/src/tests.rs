@@ -146,8 +146,7 @@ fn tumbling_body_stays_bounded() {
     let e0 = s.energy();
     run(&mut s, 10.0);
     eprintln!("tumbling: energy ratio {:.4}", s.energy() / e0);
-    assert!(s.energy() <= e0 * (1.0 + 1e-9));
-    assert!(s.energy() > e0 * 0.5);
+    assert!((s.energy() / e0 - 1.0).abs() < 0.02);
 }
 
 #[test]

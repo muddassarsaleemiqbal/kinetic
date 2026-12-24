@@ -8,11 +8,10 @@
 //! the pass is repeated while one moved (a primal-dual active-set method: Hintermüller, Ito and Kunisch, "The
 //! primal-dual active set strategy as a semismooth Newton method", *SIAM J. Optim.* 13(3), 2002).
 //!
-//! **A pair on its ellipse.** Two rows that share a friction ellipse give the impulse of the ellipse nearest to the one
-//! their springs ask, in the springs' own measure: `Γ λ + η E λ = b − u`, `λᵀ E λ = 1`. That is Coulomb's law with the
-//! slip against the friction where the ellipse is a circle and at its normal elsewhere (the associated return mapping:
-//! Simo and Hughes, *Computational Inelasticity*, 1998, §1.4). Its derivative has rank one, `W = w e eᵀ`, `e` along
-//! the ellipse, so a sliding pair is one soft row along `e` beside a constant push.
+//! **A pair on its ellipse.** Two rows that share a friction ellipse give the impulse on it that does the most work against
+//! their slip: Coulomb's law where the ellipse is a circle (the associated return mapping: Simo and Hughes, *Computational
+//! Inelasticity*, 1998, §1.4). A sliding pair is a constant push at the ellipse beside one soft row along it
+//! ([`Unit::slide`]).
 //!
 //! **Where it goes.** A unit (a row, or a pair) that moves one body is folded into that body's diagonal block as a
 //! contact is, which costs the factorisation nothing; one that joins more is a row group of its own.
@@ -24,7 +23,7 @@
 use kn_math::{DVec3, det};
 
 use super::{OFF, Rows, dot6};
-use crate::body::{Body, Member};
+use crate::body::{Body, Light, Member};
 use crate::external::{External, Given, Side};
 use crate::model::Kind;
 use crate::rows::joint::{Frames, Joint};
@@ -32,10 +31,19 @@ use crate::rows::joint::{Frames, Joint};
 /// A rigid row's give, as a share of what its impulse moves its bodies by were they free: it creeps by a millionth of
 /// what it holds back, and its block stays well within what the factorisation's rounding takes.
 const RIGID: f64 = 1e-6;
+/// The same for a row that only pushes, and for friction: the softer, the sooner the passes settle which of a face's corners
+/// stick and which slip.
+const PRESSED: f64 = 1e-4;
+/// The least give there is, as a share of what the row's impulse moves its bodies by were they free: what the rounding of
+/// their blocks bears.
+const LEAST: f64 = 1e-10;
 /// How near a pair's impulse must be to its ellipse's, as a share of the ellipse, for its line to stand.
 const SETTLED: f64 = 1e-5;
 /// How far a bound may move, as a share of itself, before the passes go again for it.
 const MOVED: f64 = 1e-4;
+
+/// The push that bodies may keep, m/s: it lifts them 5 µm, and spares the solve that takes it out.
+const CALM: f64 = 0.01;
 
 /// Its velocities, by body.
 type Velocities<'a> = &'a [(DVec3, DVec3)];
@@ -80,12 +88,16 @@ pub(crate) struct Unit {
     soft: [f64; 2],
     /// The rate each row aims at.
     target: [f64; 2],
-    /// How far a unit impulse along each row moves it, its bodies free, and its give.
-    free: [f64; 2],
-    /// Which piece each row stands on: at its lower bound, `−1`, its upper, `1`, or neither. A pair's first says
-    /// whether it slides.
-    piece: [i8; 2],
+    /// The rates its line was laid at, and the bounds it was laid between: a pair's its ellipse's semi-axes.
+    at: [f64; 2],
+    limits: [[f64; 2]; 2],
+    /// Which piece it stands on: a row's lower bound, `−1`, its upper, `1`, or neither; `1` for a pair that slides.
+    piece: i8,
     line: Line,
+    /// The line the last pass was solved with.
+    solved: Line,
+    /// The rate each row aims at that its bodies do not keep ([`crate::Law::push`]).
+    push: [f64; 2],
 }
 
 /// A row's bounds at the rate `u`.
@@ -123,9 +135,12 @@ impl Unit {
                 group: None,
                 soft: [0.0; 2],
                 target: [0.0; 2],
-                free: [0.0; 2],
-                piece: [0; 2],
+                at: [0.0; 2],
+                limits: [[0.0; 2]; 2],
+                piece: 0,
                 line: Line::default(),
+                solved: Line::default(),
+                push: [0.0; 2],
             })
             .collect()
     }
@@ -155,7 +170,7 @@ impl Unit {
     pub(crate) fn begin(
         &mut self,
         (externals, given): (&[External], &[Given]),
-        (bodies, members): (&[Body], &[Member]),
+        (bodies, members, light): (&[Body], &[Member], &[Light]),
         (joints, frames): (Joints<'_>, &[Frames]),
     ) {
         self.base.clear();
@@ -184,38 +199,41 @@ impl Unit {
                     }
                 }
             }
-            let moves = self.moves(r, bodies);
-            self.soft[r] = det::max(e.law.soft, RIGID * moves);
-            self.free[r] = moves + self.soft[r];
+            let [free, joined] = self.moves(r, light);
+            let rigid = if e.law.grip.is_some() || e.law.least == 0.0 { PRESSED } else { RIGID };
+            let (rigid, least) = (rigid * joined, LEAST * free);
+            self.soft[r] = det::max(e.law.soft, det::max(rigid, least));
             // What a rigid row gives for the impulse it gave last is aimed off beforehand, so that one under a steady load
             // does not creep (the augmented Lagrangian's step: Hestenes, "Multiplier and gradient methods", *J. Optim. Theory
             // Appl.* 4(5), 1969).
-            let was = given.get(self.rows[r]).map_or(0.0, |g| g.impulse);
-            self.target[r] = e.law.target + (self.soft[r] - e.law.soft) * was;
+            // Not where the row gives only for its bodies' lightness, far more than what they carry asks for: its impulse is then a drag that
+            // stops the load in time, and aimed off it is a spring (a gram between a turntable of 25 t and a stop sent it back three times
+            // as fast).
+            let share = if least > rigid { rigid / least } else { 1.0 };
+            let was = given.get(self.rows[r]).map_or(0.0, |g| g.impulse) * share;
+            self.push[r] = e.law.push;
+            self.target[r] = e.law.target + e.law.push + (self.soft[r] - e.law.soft) * was;
         }
-        let was = given.get(self.rows[0]).copied().unwrap_or_default();
-        let u = self.rates(|i| bodies.get(i).map(|b| (b.v, b.w)));
-        // At the bound nearer to what it gave: a spring that only pulls stands at its upper, nought, when it gives nothing. A row
-        // that has none any more, a clutch slipping by oil alone where its plates were let go, stands at neither.
-        let [lower, upper] =
-            externals.get(self.rows[0]).map_or([0.0; 2], |e| bounds(e, u[0], given).map(|b| (was.impulse - b).abs()));
-        self.piece[0] = match (was.bound && (self.n == 2 || det::min(lower, upper).is_finite()), self.n) {
-            (false, _) => 0,
-            (true, 1) if lower < upper || lower == upper && was.impulse <= 0.0 => -1,
-            (true, _) => 1,
-        };
-        self.line = self.on_piece(externals, u, given);
+        // From where the last step left it: at the rate it slips at, or at the one that asks for what it gave.
+        let slips = self.rates(|i| bodies.get(i).map(|b| (b.v, b.w)));
+        self.at = [0, 1].map(|r| {
+            let was = given.get(self.rows[r]).copied().unwrap_or_default();
+            if was.bound { slips[r] } else { self.target[r] - self.soft[r] * was.impulse }
+        });
+        self.lay(externals, given);
     }
 
-    /// How far a unit impulse along row `r` moves it, were its bodies free.
-    fn moves(&self, r: usize, bodies: &[Body]) -> f64 {
+    /// How far a unit impulse along row `r` moves it, were its bodies free, and were each as heavy as all its joints join it to
+    /// ([`Light::share`]): a gram on a slide of a table of 50 t gives as the table does.
+    fn moves(&self, r: usize, light: &[Light]) -> [f64; 2] {
         let slots = self.base.jac[r].iter().zip(&self.base.bodies).take(self.base.nb);
         let each = slots.filter_map(|(j, &i)| {
-            let b = bodies.get(i)?;
+            let b = light.get(i)?;
             let (lin, ang) = (DVec3::new(j[0], j[1], j[2]), DVec3::new(j[3], j[4], j[5]));
-            Some(lin.length_squared() / b.total_mass() + ang.dot(b.world_inv_inertia().mul_vec(ang)))
+            let free = lin.length_squared() / b.mass + ang.dot(b.inverse.mul_vec(ang));
+            Some([free, free * b.share])
         });
-        each.sum()
+        each.fold([0.0; 2], |[a, b], [x, y]| [a + x, b + y])
     }
 
     /// Its rows' rates at the velocities `vel`.
@@ -229,38 +247,47 @@ impl Unit {
         })
     }
 
-    /// The line of the piece it stands on, at the rates `u`.
-    fn on_piece(&self, externals: &[External], u: [f64; 2], given: &[Given]) -> Line {
-        let law = |r: usize| externals.get(self.rows[r]).copied().unwrap_or_default();
+    /// Lays its line at the rates it stands at, between the bounds they and the impulses `given` make.
+    fn lay(&mut self, externals: &[External], given: &[Given]) {
+        self.limits = self.bounds(externals, self.at, given);
+        (self.line, self.piece) = self.line_at(self.at);
+    }
+
+    /// Its bounds at the rates `u`: a pair's its ellipse's semi-axes.
+    fn bounds(&self, externals: &[External], u: [f64; 2], given: &[Given]) -> [[f64; 2]; 2] {
+        [0, 1].map(|r| externals.get(self.rows[r]).map_or([0.0; 2], |e| bounds(e, u[r], given)))
+    }
+
+    /// Its law's line at the rates `u`, and the piece it is of.
+    fn line_at(&self, u: [f64; 2]) -> (Line, i8) {
         let mut line = Line::default();
         if self.n == 2 {
-            let axes = [0, 1].map(|r| bounds(&law(r), u[r], given)[1]);
-            if axes.iter().all(|&a| a > 0.0) {
-                if self.piece[0] == 0 {
-                    line.n = 2;
-                    line.mix = [[1.0, 0.0], [0.0, 1.0]];
-                    line.sigma = self.soft;
-                    line.rhs = self.target;
-                    return line;
-                }
-                return self.along_ellipse(axes, u);
+            let axes = self.limits.map(|[_, a]| a);
+            if axes.iter().any(|&a| a <= 0.0) {
+                // A pair one of whose axes is nothing gives nothing.
+                return (line, 1);
             }
+            let share = [0, 1].map(|r| (self.target[r] - u[r]) / (self.soft[r] * axes[r]));
+            if det::hypot(share[0], share[1]) <= 1.0 {
+                line.n = 2;
+                line.mix = [[1.0, 0.0], [0.0, 1.0]];
+                line.sigma = self.soft;
+                line.rhs = self.target;
+                return (line, 0);
+            }
+            return (self.along_ellipse(axes, u), 1);
         }
-        if self.n == 2 {
-            // A pair one of whose axes is nothing gives nothing.
-            return line;
-        }
-        let e = law(0);
-        let [lo, hi] = bounds(&e, u[0], given);
-        if self.piece[0] == 0 && lo < hi {
+        let [lo, hi] = self.limits[0];
+        let ask = (self.target[0] - u[0]) / self.soft[0];
+        if lo < hi && ask >= lo && ask <= hi {
             line.n = 1;
             line.mix[0] = [1.0, 0.0];
             line.sigma[0] = self.soft[0];
             line.rhs[0] = self.target[0];
-        } else {
-            line.push[0] = if self.piece[0] < 0 || lo >= hi { lo } else { hi };
+            return (line, 0);
         }
-        line
+        (line.push[0], _) = if ask < lo || lo >= hi { (lo, 0) } else { (hi, 0) };
+        (line, if ask < lo || lo >= hi { -1 } else { 1 })
     }
 
     /// The impulse on the ellipse of semi-axes `axes` nearest to what its springs ask at the rates `u`, and how it
@@ -300,43 +327,130 @@ impl Unit {
         line
     }
 
-    /// What it gave at the velocities the last pass found, and the piece each row's rate now asks for. Whether its line
-    /// changed.
-    pub(crate) fn check(&mut self, externals: &[External], given: &mut [Given], vel: Velocities<'_>) -> bool {
+    /// What the step from the rates its line was laid at to those of `vel` changes its impulses' work by along itself, by its line and,
+    /// `share` of the way there, by its law: the two terms of [`search`].
+    pub(crate) fn along(&self, vel: Velocities<'_>, share: f64) -> [f64; 2] {
+        let u = self.rates(|i| vel.get(i).copied());
+        let d = [0, 1].map(|r| u[r] - self.at[r]);
+        let work = |a: [f64; 2], b: [f64; 2]| (0..self.n).map(|r| (a[r] - b[r]) * d[r]).sum::<f64>();
+        let from = self.line.at(self.at);
+        let part = [0, 1].map(|r| self.at[r] + share * d[r]);
+        [work(self.line.at(u), from), work(self.line_at(part).0.at(part), from)]
+    }
+
+    /// Goes `share` of the way from the rates its line was laid at to those of `vel`, which the last pass found, and lays its line there, between the bounds
+    /// it had if they are `fixed`. Whether the passes must go on for it.
+    pub(crate) fn check(
+        &mut self,
+        externals: &[External],
+        given: &mut [Given],
+        (vel, share, fixed): (Velocities<'_>, f64, bool),
+    ) -> bool {
         let u = self.rates(|i| vel.get(i).copied());
         let gave = self.line.at(u);
-        let law = |r: usize| externals.get(self.rows[r]).copied().unwrap_or_default();
-        let limits = [0, 1].map(|r| bounds(&law(r), u[r], given));
+        self.solved = self.line;
         let was = self.piece;
-        // What its rate asks beside what it gave, by how its bodies move at the least: a row that brought its bodies past
-        // where they should stop asks for a little less than its bound, not for the bound the other way.
-        let asks = |r: usize| gave[r] + (self.target[r] - u[r] - self.soft[r] * gave[r]) / self.free[r];
-        if self.n == 2 {
-            let share = |l: [f64; 2]| det::hypot(l[0] / limits[0][1], l[1] / limits[1][1]);
-            let empty = limits.iter().any(|&[_, a]| a <= 0.0);
-            self.piece[0] = i8::from(empty || share([asks(0), asks(1)]) > 1.0);
-        } else {
-            let ([lo, hi], ask) = (limits[0], asks(0));
-            self.piece[0] = if ask < lo { -1 } else { i8::from(ask > hi) };
+        self.at.iter_mut().zip(u).take(self.n).for_each(|(at, u)| *at += share * (u - *at));
+        if !fixed {
+            self.limits = self.bounds(externals, self.at, given);
         }
-        for r in 0..self.n {
-            if let Some(g) = given.get_mut(self.rows[r]) {
-                *g = Given { impulse: gave[r], rate: u[r], bound: self.piece[0] != 0 };
+        let (line, piece) = self.line_at(self.at);
+        let next = line.at(self.at);
+        self.piece = piece;
+        // A row's rest is between what the pass gave it and what its law gives there.
+        for ((&row, impulse), rate) in self.rows.iter().zip(next).zip(u).take(self.n) {
+            if let Some(g) = given.get_mut(row) {
+                *g = Given { impulse, rate, bound: piece != 0 };
             }
         }
-        let line = self.on_piece(externals, u, given);
-        let next = line.at(u);
         // How far its impulse is from the one its rate asks for, by its own bounds.
+        let limits = self.limits;
         let off = |r: usize| {
             let wide = det::max(limits[r][1].abs(), limits[r][0].abs());
             let scale = if wide.is_finite() { wide } else { det::max(next[r].abs(), gave[r].abs()) };
             (next[r] - gave[r]).abs() > scale * if self.n == 2 { SETTLED } else { MOVED }
         };
-        let changed = if was == self.piece && self.piece[0] == 0 && self.n == 1 { false } else { (0..self.n).any(off) };
-        if changed || was != self.piece {
+        let changed = share < 1.0 || !(was == 0 && piece == 0 && self.n == 1) && (0..self.n).any(off);
+        if changed || was != piece {
             self.line = line;
+        } else {
+            for (&row, impulse) in self.rows.iter().zip(gave).take(self.n) {
+                if let Some(g) = given.get_mut(row) {
+                    g.impulse = impulse;
+                }
+            }
         }
         changed
+    }
+
+    /// Finds its bounds afresh where they were fixed; whether they moved, and its line with them.
+    pub(crate) fn rebound(&mut self, externals: &[External], given: &[Given]) -> bool {
+        /// How far they may be off, as a share of themselves.
+        const NEAR: f64 = 0.01;
+        let limits = self.bounds(externals, self.at, given);
+        let pairs = || limits.iter().zip(&self.limits).take(self.n).flat_map(|(to, was)| to.iter().zip(was));
+        let most = pairs().map(|(to, was)| det::max(to.abs(), was.abs())).filter(|m| m.is_finite()).fold(0.0, det::max);
+        if !pairs().any(|(to, was)| to != was && (to - was).abs() > NEAR * most) {
+            return false;
+        }
+        self.limits = limits;
+        (self.line, self.piece) = self.line_at(self.at);
+        true
+    }
+
+    /// Takes what its bodies are not to keep of its push out of the line it was solved with, `free` their velocities were
+    /// nothing to hold them: a body on its way out by itself keeps that. Hands each soft row's change of rate to `put`, by row and by
+    /// its slots' jacobians, as a change of the row's right side; whether there was any.
+    pub(crate) fn let_go(&mut self, free: Velocities<'_>, mut put: impl FnMut(&Self, usize, f64)) -> bool {
+        if self.solved.n != self.n || self.piece != 0 || self.push.iter().all(|p| p.abs() <= CALM) {
+            return false;
+        }
+        let u = self.rates(|i| free.get(i).copied());
+        for r in 0..self.n {
+            let kept = if self.n == 1 { det::clamp(u[0], CALM, det::max(self.push[0], CALM)) } else { 0.0 };
+            let drop = self.push[r] - kept;
+            if drop == 0.0 || self.n == 1 && self.push[0] <= CALM {
+                continue;
+            }
+            self.solved.rhs[r] -= drop;
+            put(self, r, -drop);
+        }
+        true
+    }
+
+    /// Takes a push that got nowhere out of the line it was solved with, but for as fast as it got (`now` are the velocities its bodies
+    /// came to); as [`Unit::let_go`]. A part held from both sides is not drawn out of either: its impulse, carried on, grew every step (a
+    /// wedged tower of 60 kg pressed with 80 kN after ten), and moved all the same, it wound up the joint that held it (a turntable of
+    /// 25 t came back off a stop with two thirds more energy).
+    pub(crate) fn give_up(&mut self, now: Velocities<'_>, mut put: impl FnMut(&Self, usize, f64)) -> bool {
+        if self.n != 1 || self.solved.n != 1 || self.piece != 0 || self.push[0] <= 0.0 {
+            return false;
+        }
+        let u = self.rates(|i| now.get(i).copied());
+        if u[0] >= 0.5 * self.push[0] {
+            return false;
+        }
+        let drop = self.push[0] - det::max(u[0], 0.0);
+        self.push[0] -= drop;
+        self.solved.rhs[0] -= drop;
+        put(self, 0, -drop);
+        true
+    }
+
+    /// Its impulses and rates at the velocities `vel` its bodies keep.
+    pub(crate) fn settle(&self, given: &mut [Given], vel: Velocities<'_>) {
+        let u = self.rates(|i| vel.get(i).copied());
+        let gave = self.solved.at(u);
+        for r in 0..self.n {
+            if let Some(g) = given.get_mut(self.rows[r]) {
+                (g.impulse, g.rate) = (gave[r], u[r]);
+            }
+        }
+    }
+
+    /// The give of soft row `r` of the line it was solved with.
+    pub(crate) const fn give(&self, r: usize) -> f64 {
+        self.solved.sigma[r]
     }
 
     /// Adds it to its one body's block `blk` (where that is being filled) and right side `x`.

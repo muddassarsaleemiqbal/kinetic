@@ -1,66 +1,27 @@
-//! One tick: the bodies' free velocities (gravity, the gyroscopic term implicitly), every row group's rows, the system
+//! One tick: the bodies' free velocities (gravity, the gyroscopic term, `spin.rs`), every row group's rows, the system
 //! assembled and factorised once a pass, the active set (contacts, joint limits, slack spans) checked against the
 //! solution and the pass repeated while it changed, then the move and the free coordinates and ropes after it.
 
 mod assemble;
 mod check;
 mod relax;
+pub(crate) mod spin;
 #[cfg(test)]
 mod tests;
 
 use std::time::Instant;
 
-use kn_math::{DMat3, DQuat, DVec3, det};
+use kn_math::DVec3;
 
-use crate::body::Body;
+use crate::body::{Body, Light};
 use crate::model::Kind;
 use crate::rows::{Joints, Unit, find_contacts};
 use crate::solver::Solver;
+pub(crate) use spin::{Fast, find};
 
-/// The skew matrix of `a` (`[a]× b = a × b`).
-fn skew(a: DVec3) -> DMat3 {
-    DMat3::from_cols(DVec3::new(0.0, a.z, -a.y), DVec3::new(-a.z, 0.0, a.x), DVec3::new(a.y, -a.x, 0.0))
-}
-
-/// The angular velocity after the gyroscopic term over `h`, implicitly: one Newton step on
-/// `I (ω − ω₀) + h ω × I ω = 0` in the body's frame (Catto, "Numerical Methods", GDC 2015).
-fn gyroscopic(b: &Body, h: f64) -> DVec3 {
-    if b.w == DVec3::ZERO {
-        return DVec3::ZERO;
-    }
-    let inertia = b.inertia + b.extra_inertia;
-    if inertia.x_axis.y == 0.0
-        && inertia.x_axis.z == 0.0
-        && inertia.y_axis.x == 0.0
-        && inertia.y_axis.z == 0.0
-        && inertia.z_axis.x == 0.0
-        && inertia.z_axis.y == 0.0
-        && inertia.x_axis.x == inertia.y_axis.y
-        && inertia.y_axis.y == inertia.z_axis.z
-    {
-        return b.w;
-    }
-    let r = DMat3::from_quat(b.q);
-    let w = r.transpose() * b.w;
-    let iw = inertia * w;
-    let f = w.cross(iw) * h;
-    let j = inertia + (skew(w) * inertia - skew(iw)) * h;
-    if j.determinant().abs() <= 0.0 {
-        return b.w;
-    }
-    r * (w - j.inverse() * f)
-}
-
-/// `q` turned by the rotation vector `t` (world), deterministically.
-fn turn(q: DQuat, t: DVec3) -> DQuat {
-    let angle = t.length();
-    if angle <= 0.0 {
-        return q;
-    }
-    let (s, c) = det::sin_cos(0.5 * angle);
-    let a = t / angle * s;
-    (DQuat::from_xyzw(a.x, a.y, a.z, c) * q).normalize()
-}
+/// How many passes find friction's bounds along with the rest, and how many times they are found again after those.
+const TOGETHER: usize = 12;
+const AGAIN: usize = 5;
 
 impl Solver {
     /// Advances one step.
@@ -74,17 +35,19 @@ impl Solver {
         }
         let mut free = core::mem::take(&mut self.scratch.free);
         free.clear();
-        free.extend(self.bodies.iter().map(|b| {
+        self.find_fast(h);
+        free.extend(self.bodies.iter().enumerate().map(|(i, b)| {
             if b.fixed || b.asleep || b.merged_into.is_some() {
                 (DVec3::ZERO, DVec3::ZERO)
             } else {
+                let t = find(&self.fast, i).and_then(|f| f.turning);
                 let mut v = b.v + g * h;
-                let mut w = gyroscopic(b, h);
+                let mut w = t.map_or_else(|| spin::damped(b, h), |t| t.aims);
                 let tm = b.total_mass();
                 if tm > 0.0 && b.ext_force != DVec3::ZERO {
                     v += b.ext_force * (h / tm);
                 }
-                if b.ext_torque != DVec3::ZERO {
+                if t.is_none() && b.ext_torque != DVec3::ZERO {
                     w += b.world_inv_inertia() * (b.ext_torque * h);
                 }
                 (v, w)
@@ -116,7 +79,7 @@ impl Solver {
         if self.pattern.unknowns > 0 {
             kn_math::profile::phase("implicit: kkt", || self.run_kkt_passes(&free, &mut x));
         }
-        self.relax_deep_contacts(&mut x);
+        self.relax_deep_contacts(&free, &mut x);
         let mut vel = core::mem::take(&mut self.scratch.vel);
         vel.clear();
         vel.extend((0..self.bodies.len()).map(|i| {
@@ -213,9 +176,21 @@ impl Solver {
             return;
         }
         assemble::keep_frames(&self.joints, &self.bodies, &mut self.scratch.frames);
+        let mut whole = vec![0.0; self.bodies.len()];
+        for (b, &k) in self.bodies.iter().zip(&self.joined).filter(|(b, _)| !b.fixed) {
+            if let Some(m) = whole.get_mut(k) {
+                *m += b.total_mass();
+            }
+        }
+        self.scratch.light.clear();
+        self.scratch.light.extend(self.bodies.iter().zip(&self.joined).map(|(b, &k)| {
+            let (mass, all) = (b.total_mass(), whole.get(k).copied().unwrap_or(0.0));
+            Light { mass, inverse: b.world_inv_inertia(), share: if all > 0.0 { mass / all } else { 1.0 } }
+        }));
         let joints = Joints { joints: &self.joints, of: &self.joint_of };
         for unit in &mut self.units {
-            let (rows, on) = ((&self.externals[..], &self.given[..]), (&self.bodies[..], &self.members[..]));
+            let on = (&self.bodies[..], &self.members[..], &self.scratch.light[..]);
+            let rows = (&self.externals[..], &self.given[..]);
             unit.begin(rows, on, (joints, &self.scratch.frames));
         }
     }
@@ -225,6 +200,7 @@ impl Solver {
         for j in &mut self.joints {
             j.turned = false;
         }
+        let mut again = 0;
         for pass in 0..passes {
             let t0 = Instant::now();
             kn_math::profile::phase("kkt.assemble", || self.assemble(free, x, pass > 0));
@@ -245,10 +221,32 @@ impl Solver {
             self.stats.factor += (t2 - t1).as_secs_f64();
             self.stats.factorisations += 1;
             self.stats.raised += u64::try_from(self.factor.raised).unwrap_or(u64::MAX);
-            let changed = kn_math::profile::phase("kkt.check", || self.check(x));
+            // Friction's bounds hang on what presses, which hangs on friction. Found together they are soon settled, but for a wedge
+            // they may go round without end. Past the first passes they stand while the rest settles, a convex problem whose passes come
+            // down to its answer, and are then found again (Kaufman et al., "Staggered projections for frictional contact in multibody
+            // systems", *ACM Trans. Graphics* 27(5), 2008).
+            let mut changed = kn_math::profile::phase("kkt.check", || self.check(x, pass == 0, pass >= TOGETHER));
+            if !changed && pass >= TOGETHER && again < AGAIN {
+                again += 1;
+                changed = self.rebound();
+            }
             if !changed || pass + 1 == passes {
+                if changed && !self.units.is_empty() {
+                    self.stats.unsettled += 1;
+                    self.keep_trial(x);
+                }
                 break;
             }
+        }
+    }
+
+    /// Leaves in `x` the velocities the passes got down to, where they ran out before they settled.
+    fn keep_trial(&self, x: &mut [f64]) {
+        for (g, &(v, w)) in self.group_of.iter().zip(&self.scratch.trial) {
+            let Some(at) = g.and_then(|g| self.pattern.offset.get(g)).and_then(|&o| x.get_mut(o..o + 6)) else {
+                continue;
+            };
+            at.copy_from_slice(&[v.x, v.y, v.z, w.x, w.y, w.z]);
         }
     }
 
@@ -326,7 +324,9 @@ impl Solver {
         // articulated one's velocity is the system's, found again after the pair impulses, and it moves by that and
         // by any deep contact's push, which it does not keep (`relax.rs`).
         let moving = core::mem::take(&mut self.scratch.moving);
+        let mut fast = self.fast.iter_mut().peekable();
         for (i, (b, &(v, w))) in self.bodies.iter_mut().zip(vel).enumerate() {
+            let was = b.prev_w;
             b.prev_v = b.v;
             b.prev_w = b.w;
             b.ext_force = DVec3::ZERO;
@@ -340,10 +340,14 @@ impl Solver {
             } else {
                 self.scratch.push.get(i).map_or((v, w), |&(pv, pw)| (v + pv, w + pw))
             };
+            let more = self.scratch.stiffen_k.get(i).map_or(0.0, |k| k.1);
+            if let Some((f, t)) = fast.next_if(|f| f.body == i).and_then(|f| f.turning.map(|t| (f, t))) {
+                f.borne = t.borne(w) + (w - (b.w + was) * 0.5) * more;
+            }
             b.v = v;
             b.w = w;
             b.x += mv * h;
-            b.q = turn(b.q, mw * h);
+            b.q = crate::motion::turned((i, b), &self.axles, mw, h);
         }
         self.scratch.moving = moving;
         let bodies = &self.bodies;

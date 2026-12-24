@@ -435,9 +435,12 @@ fn travel_agrees(mu: f64, speeds: [f64; 2], (tree, share): (bool, f64)) {
     let scale = 2.0 * Settings::default().g().value() * 0.05;
     let settled = if tree { 60 } else { 10 };
     for detect in [1, 4] {
-        for composites in [true, false] {
+        for (machine, composites) in [(false, true), (false, false), (true, true)] {
             let (mut slow, weld) = glide_on(detect, speeds[0], mu, composites, tree);
             let (mut fast, _) = glide_on(detect, speeds[1], mu, composites, tree);
+            for w in [&mut slow, &mut fast] {
+                w.set_machine_solver(machine);
+            }
             for step in 0..settled + 60 {
                 slow.step();
                 fast.step();
@@ -454,7 +457,7 @@ fn travel_agrees(mu: f64, speeds: [f64; 2], (tree, share): (bool, f64)) {
                 };
                 assert!(
                     off <= share * scale,
-                    "mu {mu}, tree {tree}, every {detect} steps, composites {composites}, step {step}: {a:?} at {} \
+                    "mu {mu}, tree {tree}, every {detect} steps, machine {machine}, composites {composites}, step {step}: {a:?} at {} \
                      m/s, {b:?} at {} m/s",
                     speeds[0],
                     speeds[1]

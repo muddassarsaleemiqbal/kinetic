@@ -36,6 +36,8 @@ pub struct Law {
     pub soft: f64,
     /// The rate aimed at.
     pub target: f64,
+    /// A rate more, m/s, that its bodies are moved by and do not keep: what draws an overlap out, or a slipped place back.
+    pub push: f64,
     /// The least impulse and the most.
     pub least: f64,
     /// The most.

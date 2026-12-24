@@ -11,7 +11,7 @@ use kn_math::DVec3;
 /// The most a joint may turn in one substep, in radians.
 const MAX_TURN: f64 = kn_articulation::MAX_TURN;
 /// The most a step's substeps are multiplied by.
-const MAX_SPLIT: usize = 16;
+pub(super) const MAX_SPLIT: usize = 16;
 /// Trees per task on the thread pool, for the passes over every tree that read or set a few flags and speeds: a
 /// task of fewer cost more to hand over than to run (scene A's 607 trees were three tasks a pass, some ten passes a
 /// step; spike `achain`).
@@ -317,7 +317,7 @@ impl World {
     }
 
     /// The fastest anything awake turns that a row reads the angle of.
-    fn fastest_turn(&self) -> f64 {
+    pub(super) fn fastest_turn(&self) -> f64 {
         let awake = || self.trees.par_iter().with_min_len(TREE_CHUNK).filter(|t| !t.asleep && !t.links.is_empty());
         let rate = |t: &kn_articulation::Tree| {
             t.links.iter().map(|l| l.qd.length()).chain([t.root_w.length()]).fold(0.0, kn_math::det::max)
@@ -450,7 +450,7 @@ impl World {
     ///
     /// Also whether the step turns something further than [`MAX_TURN`], which finds its contacts again at each later
     /// substep ([`World::general_substeps`]).
-    fn substeps_needed(&self) -> (usize, bool) {
+    pub(super) fn substeps_needed(&self) -> (usize, bool) {
         let base = self.settings.substeps.max(1);
         let plain = self
             .trees

@@ -396,7 +396,14 @@ fn a_rotor_coasting_a_turn_an_update_does_not_sleep() {
 /// and is pushed on, with contacts found every fourth step.
 #[test]
 fn a_knocked_tree_counting_towards_sleep_wakes_what_it_strikes() {
+    for machine in [false, true] {
+        knock_beside(machine);
+    }
+}
+
+fn knock_beside(machine: bool) {
     let mut w = World::new(crate::Settings { detect_steps: 4, ..crate::Settings::default() });
+    w.set_machine_solver(machine);
     ground(&mut w);
     let cube = Shape::cuboid(DVec3::splat(0.2));
     let still = w.add_body(&BodyDesc::dynamic(cube, Material::STEEL, Pose::at(DVec3::new(0.0, 0.1, 0.0)))).unwrap();

@@ -64,6 +64,16 @@ pub(crate) struct Body {
     pub ext_torque: DVec3,
 }
 
+/// How a body gives way to a row on it, found once a step however many rows are.
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
+pub(crate) struct Light {
+    /// With what it carries, kg.
+    pub mass: f64,
+    pub inverse: InvInertia,
+    /// Its share of the mass of all that its joints join it to.
+    pub share: f64,
+}
+
 /// Compact representation of a body's inverse world inertia tensor so isotropic bodies (cubes, spheres) avoid full 3×3
 /// matrix multiplies during contact preparation.
 #[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]

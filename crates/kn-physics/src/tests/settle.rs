@@ -160,7 +160,14 @@ fn a_woken_pile_takes_the_blow_and_sleeps_again() {
 /// up it as its boxes move, so the top box comes down with the rest (its base gone, by about a box) and never hangs.
 #[test]
 fn a_sleeping_tower_knocked_at_its_base_falls_whole() {
+    for machine in [false, true] {
+        knock_tower(machine);
+    }
+}
+
+fn knock_tower(machine: bool) {
     let mut w = World::default();
+    w.set_machine_solver(machine);
     ground(&mut w);
     let s = 0.3;
     let boxes: Vec<BodyId> = (0..6)

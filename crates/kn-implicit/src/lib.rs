@@ -11,8 +11,8 @@
 //!   right side `−(4/h) Υ g + Υ G v`, with `d = τ/h` and `Υ = 1/(1 + 4d)`. A rigid joint is a row with a tiny,
 //!   stated compliance, which also keeps a redundant loop solvable; a spring-damper is the same row with its own
 //!   `ε` and `τ`; a pure damper (a hydraulic drive's fall of force with rate) is `Σ = 1/(h c)`.
-//! - **Rotation:** positions move on the group, `q ← exp(h ω / 2) q`, and the gyroscopic term is taken implicitly,
-//!   one Newton step in body axes (Catto, "Numerical methods", GDC 2015), so a fast spin needs no step splitting.
+//! - **Rotation:** positions move on the group, `q ← exp(h ω / 2) q`, and the gyroscopic term is taken half way
+//!   through the step (`step/spin.rs`), which neither damps nor feeds a wheel's or a top's turn.
 //! - **Factorisation:** a block `LDLᵀ` over the graph of bodies and row groups (Baraff, "Linear-time dynamics using
 //!   Lagrange multipliers", SIGGRAPH 1996), in a minimum-degree order found once (`kkt`). The matrix is
 //!   quasi-definite (`M ≻ 0`, `Σ ≻ 0`), so any symmetric order factors without pivoting (Vanderbei, "Symmetric
@@ -31,7 +31,9 @@ mod cargo;
 mod external;
 mod hold;
 mod kkt;
+mod layout;
 mod model;
+mod motion;
 mod pair;
 mod rope;
 mod rows;

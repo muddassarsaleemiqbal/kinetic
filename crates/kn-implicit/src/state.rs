@@ -73,6 +73,12 @@ impl Solver {
         BodyState { at, turn, velocity, spin }
     }
 
+    /// Whether every body has a finite place and speed.
+    #[must_use]
+    pub fn whole(&self) -> bool {
+        self.bodies.iter().all(|b| b.x.is_finite() && b.q.is_finite() && b.v.is_finite() && b.w.is_finite())
+    }
+
     /// Puts model body `i` where `state` says, the joints' own books left as they are: for one whose place another keeper of
     /// it found, a hair from the solver's own.
     pub fn put_body(&mut self, i: usize, state: &BodyState) {

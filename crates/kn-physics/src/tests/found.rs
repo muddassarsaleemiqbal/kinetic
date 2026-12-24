@@ -207,10 +207,17 @@ fn a_chain_sliding_off_a_bar_keeps_its_energy() {
 /// a density of 1.5e8 kg/m³) is refused by the core since the owner limited it to real values (2026-12-11).
 #[test]
 fn a_light_chain_holds_a_heavy_load() {
+    for machine in [false, true] {
+        light_chain(machine);
+    }
+}
+
+fn light_chain(machine: bool) {
     const LOAD: f64 = 50_000.0;
     let settings =
         crate::Settings { step: kn_units::Seconds::new(1.0 / 240.0), substeps: 1, ..crate::Settings::default() };
     let mut world = World::new(settings);
+    world.set_machine_solver(machine);
     let top = DVec3::new(0.0, 5.0, 0.0);
     let anchor =
         world.add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::splat(0.1)), Material::STEEL, Pose::at(top))).unwrap();
@@ -531,8 +538,15 @@ fn a_bar_hinged_to_a_light_disc_at_its_stop_does_not_spin_up() {
 /// and velocity must stay finite, and the world must count the fault.
 #[test]
 fn a_packed_body_whose_state_overflows_stops_and_is_counted() {
+    for machine in [false, true] {
+        overflow(machine);
+    }
+}
+
+fn overflow(machine: bool) {
     for on_floor in [false, true] {
         let mut world = World::new(crate::Settings::default());
+        world.set_machine_solver(machine);
         if on_floor {
             let floor = Shape::cuboid(DVec3::new(5.0, 0.5, 5.0));
             world.add_body(&BodyDesc::fixed(floor, Material::STEEL, Pose::at(DVec3::new(0.0, -0.5, 0.0)))).unwrap();

@@ -388,6 +388,15 @@ impl World {
             })
             .collect();
         wake.extend(pushed);
+        // The machine solver holds a sleeper as rigidly as the ground. A tower's lowest box, knocked out, leant the ones above it against
+        // the top two, still asleep, and stuck fast in mid slide; so what rests on the struck wakes with it, whole.
+        if self.machine.is_some() {
+            let islands = self.islands();
+            let struck: Vec<usize> = wake.iter().filter_map(|&t| islands.get(t).copied()).collect();
+            let asleep =
+                self.trees.iter().zip(&islands).enumerate().filter(|(_, (t, i))| t.asleep && struck.contains(i));
+            wake.extend(asleep.map(|(t, _)| t));
+        }
         for t in wake {
             if let Some(t) = self.trees.get_mut(t) {
                 t.asleep = false;

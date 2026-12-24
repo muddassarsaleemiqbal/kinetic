@@ -36,8 +36,9 @@ mod rows;
 mod touches;
 mod welds;
 /// The most a step's system is solved again for a row that changed sides: a car sliding on four tyres settles in
-/// three to six.
-const PASSES: usize = 12;
+/// three to six, a box struck at 1 m/s by another that slides on the ground in 23. A step that ran out of them is counted
+/// ([`World::unsettled`]).
+const PASSES: usize = 60;
 
 /// The bodies from which the factorisation is shared among the threads of the pool it runs in.
 const SHARED: usize = 200;
@@ -132,6 +133,8 @@ struct Part {
     body: usize,
     mass: f64,
     inertia: DVec3,
+    /// Where the world last had it and how it moved there: while it still does, the solver goes on from its own ([`World::lend`]).
+    told: Option<(Pose, kn_body::Sv)>,
 }
 
 /// A hinge's angle or a slider's travel, with its rate.
@@ -171,21 +174,7 @@ impl World {
         machine.refused = self.machine_refuses(&mut machine);
         machine.stepped = machine.refused.is_none();
         if let Some(built) = machine.built.as_mut().filter(|_| machine.stepped) {
-            let substeps = self.settings.substeps.max(1);
-            let h = self.settings.substep_length(substeps).value();
-            // A thread takes whole machines, some tens of bodies at the least.
-            let bodies: usize = built.islands.iter().map(|i| i.bodies.len()).sum();
-            let each = (GRAIN * built.islands.len()).div_ceil(bodies.max(1));
-            for _ in 0..substeps {
-                let (world, seats) = (&*self, &built.seats);
-                built.islands.par_iter_mut().with_min_len(each).for_each(|island| {
-                    island.solver.set_step(h);
-                    world.lend(island, seats);
-                    island.solver.step();
-                });
-                self.take_back(built, h);
-            }
-            (self.substeps_now, self.contact_scale, self.impulse_step) = (substeps, 1.0, h);
+            self.machine_substeps(built);
             // The other solver plans afresh when it is next asked.
             self.lone.planned = false;
             let asleep = self.trees.iter().map(|t| t.asleep).collect();
@@ -194,6 +183,65 @@ impl World {
         let stepped = machine.stepped;
         self.machine = Some(machine);
         stepped
+    }
+
+    /// The step's substeps on the machine solver: as many as the world's own would take for what turns fast or strikes, its
+    /// contacts found again at each where it would, and what is left split finer where something was set turning faster still
+    /// (`World::general_substeps`).
+    fn machine_substeps(&mut self, built: &mut Built) {
+        let (mut count, mut refind) = self.substeps_needed();
+        let most = self.settings.substeps.max(1) * super::step::MAX_SPLIT;
+        let h = self.settings.substep_length(count).value();
+        let mut nods = built.islands.iter().map(|i| i.solver.gyroscope_needs(h)).fold(1.0, kn_math::det::max);
+        while nods > 1.0 && 2 * count <= most {
+            (count, nods) = (2 * count, 0.5 * nods);
+        }
+        (self.substeps_now, self.contact_scale) = (count, 1.0);
+        let (mut left, mut first) = (count, true);
+        while left > 0 {
+            let h = self.settings.substep_length(self.substeps_now).value();
+            self.rescale_impulses(h);
+            if refind && !first {
+                self.detect_contacts();
+                // Those found now may tie two machines together.
+                if !(self.share(built) || self.make_anew(built)) {
+                    break;
+                }
+            }
+            if !(self.step_apart(built, h) || self.make_anew(built)) {
+                break;
+            }
+            (left, first) = (left - 1, false);
+            let mut turn = if left > 0 && 2 * self.substeps_now <= most { self.fastest_turn() * h } else { 0.0 };
+            while turn > kn_articulation::MAX_TURN && 2 * self.substeps_now <= most {
+                (self.substeps_now, left, refind, turn) = (2 * self.substeps_now, 2 * left, true, 0.5 * turn);
+            }
+        }
+    }
+
+    /// The working copy made again of the world as it stands; whether it could be.
+    fn make_anew(&self, built: &mut Built) -> bool {
+        self.machines().is_some_and(|anew| {
+            *built = anew;
+            true
+        })
+    }
+
+    /// Every machine a step of `h` on, side by side, and back in the world; `false` where one was lost ([`World::take_back`]).
+    fn step_apart(&mut self, built: &mut Built, h: f64) -> bool {
+        // A thread takes whole machines, some tens of bodies at the least.
+        let bodies: usize = built.islands.iter().map(|i| i.bodies.len()).sum();
+        let each = (GRAIN * built.islands.len()).div_ceil(bodies.max(1));
+        let unsettled = |built: &Built| built.islands.iter().map(|i| i.solver.stats().unsettled).sum::<u64>();
+        let was = unsettled(built);
+        let (world, seats) = (&*self, &built.seats);
+        built.islands.par_iter_mut().with_min_len(each).for_each(|island| {
+            island.solver.set_step(h);
+            world.lend(island, seats);
+            island.solver.step();
+        });
+        self.unsettled += unsettled(built) - was;
+        self.take_back(built, h)
     }
 
     /// What keeps the machine solver from the world as it stands; its working copy is made anew if the world has changed.

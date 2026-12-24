@@ -11,6 +11,7 @@ use crate::body::Body;
 use crate::model::Settings;
 use crate::rows::{Contact, Frames, Rows, State, coupling_rows, joint_rows};
 use crate::solver::{Owner, Solver};
+use crate::step::{Fast, find};
 
 /// One of a contact's rows this pass: a unit axis of the world, its two turning arms about the body's centre (the
 /// Jacobian's other three numbers are zero, so nothing is multiplied by them), its `Σ` and its right side.
@@ -126,6 +127,7 @@ impl Solver {
             pattern,
             factor,
             scratch,
+            fast,
             ..
         } = self;
         let s = *settings;
@@ -138,21 +140,26 @@ impl Solver {
         let n_body_groups = pattern.dims.len() - rows.len();
         if !again {
             keep_frames(joints, bodies, &mut scratch.frames);
-            fill_bodies(bodies, free, &pairs.kkt_impulses, group_of, pattern, factor, x, scratch, n_body_groups, h, g);
+            fill_bodies(
+                (bodies, fast),
+                free,
+                &pairs.kkt_impulses,
+                group_of,
+                pattern,
+                factor,
+                x,
+                scratch,
+                n_body_groups,
+                h,
+                g,
+            );
             stiffen(bodies, (joints, &scratch.frames), ropes, group_of, pattern, factor, &mut scratch.stiffen_k, h);
+            carry_on(bodies, group_of, (scratch, pattern), x);
             for g_idx in 0..n_body_groups {
                 scratch.base_diag[g_idx] = factor.a[pattern.diag[g_idx]];
             }
         } else {
-            for (i, &g_opt) in group_of.iter().enumerate() {
-                let Some(g_idx) = g_opt else { continue };
-                let o = pattern.offset[g_idx];
-                x[o..o + 6].copy_from_slice(&scratch.base_rhs[g_idx]);
-                if scratch.body_dirty.get(i).copied().unwrap_or(true) {
-                    factor.touch(pattern.diag[g_idx]);
-                    factor.a[pattern.diag[g_idx]] = scratch.base_diag[g_idx];
-                }
-            }
+            start_again(group_of, scratch, pattern, factor, x);
         }
         fold_contacts(contacts, bodies, free, group_of, pattern, factor, x, &s, again, &scratch.body_dirty);
         fold_units(units, group_of, pattern, factor, x, (again, &scratch.body_dirty));
@@ -168,7 +175,7 @@ impl Solver {
                 }
             }
             if refill {
-                drives[k] = fill(group, *owner, (joints, &scratch.frames), couplings, (ropes, units), bodies, &s);
+                drives[k] = fill(group, *owner, (joints, &scratch.frames, fast), couplings, (ropes, units), bodies, &s);
             }
             let drive = drives[k];
             let gk = first + k;
@@ -210,6 +217,26 @@ impl Solver {
     }
 }
 
+/// Puts on the right side what each body brings with the inertia [`stiffen`] added to it, its speed the mean of the last two steps'. With
+/// nothing there it was a brake: a bar swung about its end by 5 N m went no faster than 49 rad/s. With the last speed alone it
+/// neither damps nor holds back what it is there to steady, and a light chain under 50 t gained 140 kJ; the mean damps what swings from
+/// step to step and lets the rest go.
+fn carry_on(
+    bodies: &[Body],
+    group_of: &[Option<usize>],
+    (scratch, pattern): (&mut crate::solver::Scratch, &crate::kkt::Pattern),
+    x: &mut [f64],
+) {
+    for ((b, g), &(lin, ang)) in bodies.iter().zip(group_of).zip(&scratch.stiffen_k) {
+        let Some(g_idx) = *g else { continue };
+        let (p, l) = ((b.v + b.prev_v) * (0.5 * lin), (b.w + b.prev_w) * (0.5 * ang));
+        let to = &mut scratch.base_rhs[g_idx];
+        to.iter_mut().zip([p.x, p.y, p.z, l.x, l.y, l.z]).for_each(|(to, more)| *to += more);
+        let o = pattern.offset[g_idx];
+        x[o..o + 6].copy_from_slice(to);
+    }
+}
+
 /// Every joint's geometry at the bodies' present poses, those the last step ended with taken as they are.
 pub(super) fn keep_frames(joints: &[crate::rows::Joint], bodies: &[Body], frames: &mut Vec<Frames>) {
     // None made yet: an empty one would read as that of two bodies at the origin.
@@ -225,7 +252,7 @@ pub(super) fn keep_frames(joints: &[crate::rows::Joint], bodies: &[Body], frames
 /// Fills pass-0 body mass/spatial-inertia blocks and momentum RHS (including P5 cargo & warm-started pair impulses).
 #[expect(clippy::too_many_arguments, reason = "internal assembly helper over split Solver fields")]
 fn fill_bodies(
-    bodies: &[Body],
+    (bodies, fast): (&[Body], &[Fast]),
     free: &[(DVec3, DVec3)],
     kkt_impulses: &[(DVec3, DVec3)],
     group_of: &[Option<usize>],
@@ -244,7 +271,7 @@ fn fill_bodies(
         let blk = &mut factor.a[pattern.diag[g_idx]];
         *blk = [0.0; 36];
         let m_tot = b.total_mass();
-        let iw = b.world_inertia();
+        let iw = find(fast, i).and_then(|f| f.turning).map_or_else(|| b.world_inertia(), |t| t.inertia);
         for k in 0..3 {
             blk[k * 6 + k] = m_tot;
             for c in 0..3 {
@@ -342,6 +369,25 @@ fn fold_contacts(
     }
 }
 
+/// Each body's right side as the first pass began with it, and its block where its contacts changed.
+fn start_again(
+    group_of: &[Option<usize>],
+    scratch: &crate::solver::Scratch,
+    pattern: &crate::kkt::Pattern,
+    factor: &mut crate::kkt::Factor,
+    x: &mut [f64],
+) {
+    for (i, &g_opt) in group_of.iter().enumerate() {
+        let Some(g_idx) = g_opt else { continue };
+        let o = pattern.offset[g_idx];
+        x[o..o + 6].copy_from_slice(&scratch.base_rhs[g_idx]);
+        if scratch.body_dirty.get(i).copied().unwrap_or(true) {
+            factor.touch(pattern.diag[g_idx]);
+            factor.a[pattern.diag[g_idx]] = scratch.base_diag[g_idx];
+        }
+    }
+}
+
 /// What ropes sliding over fixed rims put on the bodies there.
 fn rub_rims(
     ropes: &[crate::rope::Rope],
@@ -382,7 +428,7 @@ fn fold_units(
 fn fill(
     group: &mut Rows,
     owner: Owner,
-    (joints, frames): (&[crate::rows::Joint], &[Frames]),
+    (joints, frames, fast): (&[crate::rows::Joint], &[Frames], &[Fast]),
     couplings: &[crate::solver::Coupling],
     (ropes, units): (&[crate::rope::Rope], &[crate::rows::Unit]),
     bodies: &[Body],
@@ -390,7 +436,9 @@ fn fill(
 ) -> Option<(usize, f64)> {
     match owner {
         // A joint writes every number of its rows.
-        Owner::Joint(j) => joints.get(j).zip(frames.get(j)).and_then(|(j, f)| joint_rows(j, f, bodies, s, group)),
+        Owner::Joint(j) => {
+            joints.get(j).zip(frames.get(j)).and_then(|(j, f)| joint_rows(j, (f, fast), bodies, s, group))
+        }
         Owner::Coupling(c) => {
             group.clear();
             if let Some(c) = couplings.get(c) {
@@ -418,7 +466,8 @@ fn fill(
 /// multibody dynamics", 2017): each joint's and taut span's last force `F` at lever `r` stiffens its bodies by
 /// `h² |F| |r|` in rotation (a bound on `[F]×[r]×`) and a span its ends by `h² T / L` in translation. Only the part of
 /// a body's total beyond its own inertia (or mass) is added: below that the explicit stiffness is stable at the step
-/// and adding it would only damp the motion; above it a light body carrying a heavy load would go unstable.
+/// and adding it would only slow the motion; above it a light body carrying a heavy load would go unstable. Leaves in
+/// `k` what it added to each body.
 #[expect(clippy::too_many_arguments, reason = "internal assembly helper over split Solver fields")]
 fn stiffen(
     bodies: &[Body],
@@ -459,10 +508,11 @@ fn stiffen(
             }
         }
     }
-    for (i, (b, &(lin, ang))) in bodies.iter().zip(k.iter()).enumerate() {
+    for (i, (b, more)) in bodies.iter().zip(k.iter_mut()).enumerate() {
         let Some(g) = group_of[i] else { continue };
         let least = b.inertia.x_axis.x.min(b.inertia.y_axis.y).min(b.inertia.z_axis.z);
-        let (lin, ang) = ((lin - b.mass).max(0.0), (ang - least).max(0.0));
+        let (lin, ang) = ((more.0 - b.mass).max(0.0), (more.1 - least).max(0.0));
+        *more = (lin, ang);
         let blk = &mut factor.a[pattern.diag[g]];
         for d in 0..3 {
             blk[d * 6 + d] += lin;

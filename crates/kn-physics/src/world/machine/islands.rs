@@ -147,7 +147,7 @@ impl World {
                 for r in &l.riders {
                     *body.get_mut(r.body)? = Some(Seat { island, body: at, on: r.offset });
                 }
-                draft.bodies.push(Part { tree: ti, link: li, body: at, mass: l.mass, inertia: l.inertia });
+                draft.bodies.push(Part { tree: ti, link: li, body: at, mass: l.mass, inertia: l.inertia, told: None });
                 draft.model.bodies.push(moving(l.mass, l.inertia, l.pose));
             }
         }

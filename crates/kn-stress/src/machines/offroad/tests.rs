@@ -71,10 +71,15 @@ fn a_planetary_centre_splits_by_its_teeth() {
         o.run(10.0);
         let [rear, front] = o.reading().axles;
         println!("steer {steer} locked {locked}: {rear:.0} and {front:.0} N·m, {:.2}", rear / (rear + front));
-        rear / (rear + front)
+        [rear, front]
     };
-    assert!((share(0.0, false) - 0.6).abs() < 1e-3 && (share(1.0, false) - 0.6).abs() < 1e-3);
-    assert!(share(1.0, true) > 1.0);
+    for steer in [0.0, 1.0] {
+        let [rear, front] = share(steer, false);
+        assert!((rear / (rear + front) - 0.6).abs() < 1e-3, "{rear} and {front} N·m");
+    }
+    // Wound up against each other they come to next to nothing between them, so it is each that is asked for.
+    let [rear, front] = share(1.0, true);
+    assert!(rear > 1_000.0 && front < -1_000.0, "{rear} and {front} N·m");
 }
 
 /// Over crossed humps two of its wheels hang, one at each end, and take all the torque there is; with its rear axle locked it goes on.

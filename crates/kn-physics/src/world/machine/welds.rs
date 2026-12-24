@@ -57,7 +57,7 @@ impl World {
         }
     }
 
-    /// Adds what the loops' joints and the external rows put on welded parts to those parts' impulses over a step of `h`.
+    /// Adds what the loops' joints, the external rows and the contacts put on welded parts to those parts' impulses over a step of `h`.
     fn bear_on_riders(&mut self, h: f64) {
         let mut bears = Vec::new();
         for j in self.joints.iter().filter(|j| j.place == JointPlace::Loop) {
@@ -71,6 +71,18 @@ impl World {
                 if let ExternalSide::Body { body, force, local, moment } = *side {
                     bears.push((body, self.pose_of(body).transform_point(local), force * e.lambda, moment * e.lambda));
                 }
+            }
+        }
+        for pair in self.contacts.pairs() {
+            let qb = self.pose_of(pair.b);
+            for p in self.contacts.points_of(pair) {
+                let (ra, rb) = p.arms(self.pose_of(pair.a).rotation, qb.rotation);
+                let (xa, xb) = (self.pose_of(pair.a).position + ra, qb.position + rb);
+                let [t, s] = kn_contact::tangents(p.normal);
+                let force = p.normal * p.lambda_n + t * p.lambda_t[0] + s * p.lambda_t[1];
+                // Each where the point is on it: since the step began the one has slid along the other, 5 cm at 12 m/s.
+                bears.push((pair.a, xa, -force, kn_math::DVec3::ZERO));
+                bears.push((pair.b, xb, force, kn_math::DVec3::ZERO));
             }
         }
         for (body, at, force, moment) in bears {

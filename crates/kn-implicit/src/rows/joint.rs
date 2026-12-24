@@ -7,6 +7,8 @@ use kn_math::{DQuat, DVec3, det, rotation_vector};
 use super::{Rows, Spook, dot6};
 use crate::body::Body;
 use crate::model::{Kind, Settings};
+use crate::motion::Motion;
+use crate::step::{Fast, find};
 
 /// A joint between two bodies (static ones included: their rows are left out of the group).
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
@@ -42,6 +44,8 @@ pub(crate) struct Joint {
     pub turned: bool,
     /// Its row group.
     pub group: usize,
+    /// What share each of its bodies is of all that hangs together on that side of it (`layout.rs`).
+    pub carries: [f64; 2],
     /// The force its anchor rows put on body `b` last tick (on `a` the opposite), world, N.
     pub force: DVec3,
     /// World position of the joint anchor and total reaction `(force, moment)` put on body `b` last tick (opposite on `a`).
@@ -170,11 +174,11 @@ impl Pen<'_> {
     }
 }
 
-/// Fills `rows` (its group) with the joint's rows this tick, its geometry `f`; returns the free row and the
+/// Fills `rows` (its group) with the joint's rows this tick, its geometry `f` and the bodies that turn fast in `fast`; returns the free row and the
 /// generalized force along its Jacobian (the drive's effort, and a held spring's force while a limit holds the row).
 pub(crate) fn joint_rows(
     j: &Joint,
-    f: &Frames,
+    (f, fast): (&Frames, &[Fast]),
     bodies: &[Body],
     s: &Settings,
     rows: &mut Rows,
@@ -186,53 +190,83 @@ pub(crate) fn joint_rows(
     let slots = [rows.slot(j.a), rows.slot(j.b)];
     let mut pen = Pen { rows, slots, vel: [(va, wa), (vb, wb)] };
     let (lb, la) = (f.pb - xb, f.pa - xa);
-    let swing = wb.cross(wb.cross(lb)) - wa.cross(wa.cross(la));
+    let (fast_a, fast_b) = (find(fast, j.a), find(fast, j.b));
+    let bend_a = |x: DVec3| fast_a.map_or_else(|| Motion::slow(wa, x, h), |f| f.goes.of(x));
+    let bend_b = |x: DVec3| fast_b.map_or_else(|| Motion::slow(wb, x, h), |f| f.goes.of(x));
+    let swing = bend_b(lb) - bend_a(la);
     let (point_axes, n_axes) = f.anchor_axes(j.kind);
     let gap = f.pb - f.pa;
     let mut r = 0;
     for &t in point_axes.iter().take(n_axes) {
-        let gv = pen.row(r, t, f.ra.cross(t), f.rb.cross(t));
-        pen.rows.set(r, hold.sigma, hold.target(t.dot(gap), gv) - 0.5 * h * t.dot(swing));
+        // None of the rate it has is kept: a held row has none but what the step it was found over left in it, and on a part that has turned
+        // since, that is a push.
+        pen.row(r, t, f.ra.cross(t), f.rb.cross(t));
+        pen.rows.set(r, hold.sigma, hold.still(t.dot(gap)) - t.dot(swing));
         r += 1;
     }
     match j.kind {
         Kind::Hinge => {
-            let b = f.fb * DVec3::X;
+            let (a, b) = (f.fa * DVec3::X, f.fb * DVec3::X);
+            // The two axes along two directions that stand still, so that neither body's spin about them comes into it. Both bodies'
+            // rows are taken about `b`, as the turns they get are then equal and opposite; what that leaves out is put back.
+            let left_out = wa.cross(b - a) + bend_b(b) - bend_a(a);
             for u in [f.fa * DVec3::Y, f.fa * DVec3::Z] {
                 let w = b.cross(u);
-                let gv = pen.row(r, DVec3::ZERO, w, w);
-                let (du, db) = (wa.cross(u), wb.cross(b));
-                let c = wa.cross(du).dot(b) + 2.0 * du.dot(db) + u.dot(wb.cross(db));
-                pen.rows.set(r, hold.sigma, hold.target(u.dot(b), gv) - 0.5 * h * c);
+                pen.row(r, DVec3::ZERO, w, w);
+                pen.rows.set(r, hold.sigma, hold.still(u.dot(b)) - u.dot(left_out));
                 r += 1;
             }
         }
         Kind::Slider | Kind::Fixed => {
             let e = f.fa * rotation_vector(f.fa.inverse() * f.fb);
+            // The misfit goes round with the two.
+            let round = wa.cross(e) + bend_a(e);
             for axis in [DVec3::X, DVec3::Y, DVec3::Z] {
-                let gv = pen.row(r, DVec3::ZERO, axis, axis);
-                pen.rows.set(r, hold.sigma, hold.target(e.dot(axis), gv));
+                pen.row(r, DVec3::ZERO, axis, axis);
+                pen.rows.set(r, hold.sigma, hold.still(e.dot(axis)) - round.dot(axis));
                 r += 1;
             }
         }
         Kind::Ball => {
             if pen.rows.n > 3 {
-                ball_spring(j, f, s, &mut pen);
+                ball_spring(j, f, (s, bodies), &mut pen);
             }
             return None;
         }
     }
-    free_row(j, f, s, &hold, &mut pen, r)
+    free_row(j, f, (s, bodies), &hold, &mut pen, r)
+}
+
+/// The spring's row of a joint along or about `axis` with a damping of `c`, stable at any stiffness.
+///
+/// With no damping it is the trapezoidal rule, which neither damps nor feeds a straight spring, however stiff, and only
+/// turns the sign of one far past the step (`ω h ≫ 1`) from step to step. On a part that turns that is no longer so: a 0.25 g pin on
+/// a ball of 4e8 N m a radian gained energy without end. Such a spring is given the damping of a held row, by how far past
+/// the step it is, `w² / (1 + w²)`, `w = (ω h / 2)²`: none that shows on one the step follows. Each end is as heavy as all that hangs
+/// together on its side: by a strut's few kilograms alone a car taken at 60 Hz pitched a quarter less than at 240.
+fn sprung(j: &Joint, axis: DVec3, c: f64, (s, bodies): (&Settings, &[Body])) -> Spook {
+    let moves = |i: usize, share: f64| {
+        bodies.get(i).filter(|b| !b.fixed).map_or(0.0, |b| {
+            share
+                * match j.kind {
+                    Kind::Slider => 1.0 / b.total_mass(),
+                    _ => axis.dot(b.world_inv_inertia().mul_vec(axis)),
+                }
+        })
+    };
+    let h = s.step;
+    let w = 0.25 * h * h * j.stiffness * (moves(j.a, j.carries[0]) + moves(j.b, j.carries[1]));
+    Spook::new(1.0 / j.stiffness, c / j.stiffness + s.relax * h * w * w / (1.0 + w * w), h)
 }
 
 /// A ball's spring and damper about its rest, three angular rows.
-fn ball_spring(j: &Joint, f: &Frames, s: &Settings, pen: &mut Pen<'_>) {
+fn ball_spring(j: &Joint, f: &Frames, (s, bodies): (&Settings, &[Body]), pen: &mut Pen<'_>) {
     let e = f.fa * rotation_vector(f.fa.inverse() * f.fb);
     for (k, axis) in [DVec3::X, DVec3::Y, DVec3::Z].into_iter().enumerate() {
         let r = 3 + k;
         let gv = pen.row(r, DVec3::ZERO, axis, axis);
         if j.stiffness > 0.0 {
-            let spring = Spook::new(1.0 / j.stiffness, j.damping / j.stiffness, s.step);
+            let spring = sprung(j, axis, j.damping, (s, bodies));
             pen.rows.set(r, spring.sigma, spring.target(e.dot(axis), gv));
         } else {
             pen.rows.damper(r, j.damping, s.step);
@@ -241,7 +275,14 @@ fn ball_spring(j: &Joint, f: &Frames, s: &Settings, pen: &mut Pen<'_>) {
 }
 
 /// The row along a hinge's or slider's free motion.
-fn free_row(j: &Joint, f: &Frames, s: &Settings, hold: &Spook, pen: &mut Pen<'_>, r: usize) -> Option<(usize, f64)> {
+fn free_row(
+    j: &Joint,
+    f: &Frames,
+    (s, bodies): (&Settings, &[Body]),
+    hold: &Spook,
+    pen: &mut Pen<'_>,
+    r: usize,
+) -> Option<(usize, f64)> {
     let axis = f.fa * DVec3::X;
     let sign = if j.limit > 0 { -1.0 } else { 1.0 };
     let gv = match j.kind {
@@ -257,7 +298,8 @@ fn free_row(j: &Joint, f: &Frames, s: &Settings, hold: &Spook, pen: &mut Pen<'_>
     match (j.limit, j.limits) {
         (l, Some([lo, hi])) if l != 0 => {
             let g = if l < 0 { j.q - lo } else { hi - j.q };
-            let target = hold.target(g, gv);
+            // Short of the stop it may come up to it in the step and no more; at it, what it came with is stopped whole.
+            let target = if g > 0.0 { -g / h } else { hold.still(g) };
             pen.rows.set(r, hold.sigma, target);
             let v = sign * target;
             force -= j.stiffness * (j.q + h * v) + c * v;
@@ -273,7 +315,7 @@ fn free_row(j: &Joint, f: &Frames, s: &Settings, hold: &Spook, pen: &mut Pen<'_>
                 force += f64::from(j.fric) * j.friction;
             }
             if j.stiffness > 0.0 {
-                let spring = Spook::new(1.0 / j.stiffness, c / j.stiffness, h);
+                let spring = sprung(j, axis, c, (s, bodies));
                 pen.rows.set(r, spring.sigma, spring.target(j.q, gv));
             } else if c > 0.0 {
                 pen.rows.damper(r, c, h);

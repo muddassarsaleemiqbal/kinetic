@@ -5,7 +5,8 @@
 use kn_math::DVec3;
 
 use super::assemble::{Footing, contact_rows, six};
-use crate::rows::{Rows, State, dot6};
+use crate::external::{External, Given};
+use crate::rows::{Rows, State, Unit, dot6};
 use crate::solver::{Owner, Solver};
 
 /// How far past its stop, in metres or radians, a free joint is let reach within a step before the check holds it
@@ -101,8 +102,8 @@ fn mark(dirty: &mut [bool], k: usize) {
 }
 
 impl Solver {
-    /// Updates the active set from `x`; whether it changed.
-    pub(crate) fn check(&mut self, x: &[f64]) -> bool {
+    /// Updates the active set from `x`, the external rows between the bounds they had if those are `fixed`; whether it changed.
+    pub(crate) fn check(&mut self, x: &[f64], first: bool, fixed: bool) -> bool {
         let mut vel = core::mem::take(&mut self.scratch.check_vel);
         vel.clear();
         vel.extend((0..self.bodies.len()).map(|i| self.velocity(i, x)));
@@ -110,17 +111,79 @@ impl Solver {
         let c = self.check_contacts(&vel);
         let r = self.check_rows(x, &vel);
         let s = self.check_capstan(x, &vel);
-        let e = self.check_externals(&vel);
+        let share = if first || self.units.is_empty() { 1.0 } else { self.search(&vel) };
+        let e = self.check_externals(&vel, share, fixed);
+        if !self.units.is_empty() {
+            if first {
+                self.scratch.trial.clone_from(&vel);
+            } else {
+                for (t, &(v, w)) in self.scratch.trial.iter_mut().zip(&vel) {
+                    *t = (t.0 + (v - t.0) * share, t.1 + (w - t.1) * share);
+                }
+            }
+        }
         self.scratch.check_vel = vel;
         c || r || s || e
     }
 
-    /// Every external row's impulse and rate at the velocities `vel`, and its line for the next pass; whether any
+    /// How far to go from the velocities the external rows' lines were laid at to `vel`, those Newton's step on them found: where the
+    /// convex function the step minimises is least on the way (Castro, Permenter and Han, "An unconstrained convex formulation of
+    /// compliant contact", *IEEE Trans. Robotics* 39(2), 2023), so the passes come down to its least from anywhere, and never go round.
+    ///
+    /// Along the way its slope is `s(a) = −Q + A + a Q − B(a)`: `Q` what the bodies' masses put in, `A` what the rows' lines take
+    /// out at the end and `B` what the rows themselves do at `a`. Joints hold at both ends, and add nothing.
+    fn search(&self, vel: &[(DVec3, DVec3)]) -> f64 {
+        /// The slope that is least enough, as a share of the one it starts with.
+        const FLAT: f64 = 0.05;
+        let mut mass = 0.0;
+        for (i, (b, (&(v, w), t))) in self.bodies.iter().zip(vel.iter().zip(&self.scratch.trial)).enumerate() {
+            if self.group_of.get(i).copied().flatten().is_some() {
+                let turning = super::find(&self.fast, i).and_then(|f| f.turning);
+                let (dv, dw) = (v - t.0, w - t.1);
+                mass += b.total_mass() * dv.length_squared()
+                    + dw.dot(turning.map_or_else(|| b.world_inertia(), |t| t.inertia) * dw);
+            }
+        }
+        let sum = |a: f64| self.units.iter().map(|u| u.along(vel, a)).fold([0.0; 2], |s, [x, y]| [s[0] + x, s[1] + y]);
+        let [line, law] = sum(1.0);
+        let from = line - mass;
+        let enough = FLAT * from.abs();
+        if line - law <= enough {
+            return 1.0;
+        }
+        let (mut lo, mut hi) = ((0.0, from), (1.0, line - law));
+        // The Illinois rule: false position, the end that stays halved.
+        for _ in 0..24 {
+            let a = lo.0 - lo.1 * (hi.0 - lo.0) / (hi.1 - lo.1);
+            let s = from + a * mass - sum(a)[1];
+            if s.abs() <= enough {
+                return a;
+            }
+            if s < 0.0 {
+                (lo, hi.1) = ((a, s), 0.5 * hi.1);
+            } else {
+                (hi, lo.1) = ((a, s), 0.5 * lo.1);
+            }
+        }
+        lo.0
+    }
+
+    /// Every external row's impulse and rate `share` of the way to the velocities `vel`, and its line for the next pass; whether any
     /// changed.
-    fn check_externals(&mut self, vel: &[(DVec3, DVec3)]) -> bool {
+    fn check_externals(&mut self, vel: &[(DVec3, DVec3)], share: f64, fixed: bool) -> bool {
+        self.refill(|unit, externals, given| unit.check(externals, given, (vel, share, fixed)))
+    }
+
+    /// Finds the bounds that were fixed afresh from what the rows they hang on give; whether any moved.
+    pub(super) fn rebound(&mut self) -> bool {
+        !self.units.is_empty() && self.refill(|unit, externals, given| unit.rebound(externals, given))
+    }
+
+    /// Has every external row that `changes` filled again; whether any did.
+    fn refill(&mut self, mut changes: impl FnMut(&mut Unit, &[External], &mut [Given]) -> bool) -> bool {
         let mut changed = false;
         for unit in &mut self.units {
-            if !unit.check(&self.externals, &mut self.given, vel) {
+            if !changes(unit, &self.externals, &mut self.given) {
                 continue;
             }
             changed = true;
