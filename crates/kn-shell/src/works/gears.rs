@@ -55,11 +55,12 @@ impl Works {
         let step = core::f64::consts::TAU / f64::from(n);
         let (there, _) = self.split(spin.rate * f64::from(n) / FOLLOWED);
         let whirl = at.rotation * DVec3::X * spin.rate;
-        // Narrower than the disc, so that no two faces lie in one plane.
-        let tooth = Shape::cuboid(DVec3::new(0.92 * wide, 2.0 * TALL, 0.42 * step * radius));
+        // Narrower than the disc, so that no two faces lie in one plane, and short enough that its tip stops just inside the
+        // pitch circle, where the gear it meshes with brings its own tips.
+        let tooth = Shape::cuboid(DVec3::new(0.92 * wide, 1.5 * TALL, 0.42 * step * radius));
         for k in 0..n {
             let turned = at.rotation * DQuat::from_rotation_x(spin.angle + step * f64::from(k));
-            let out = at.position + turned * (DVec3::Y * (radius - 0.5 * TALL));
+            let out = at.position + turned * (DVec3::Y * (radius - 0.8 * TALL));
             let place = Placed::at(out).turned(turned).whirling_about(whirl, at.position);
             self.put(tooth, paint, place.scaled([1.0, there, there].into()));
         }

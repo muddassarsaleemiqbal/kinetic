@@ -116,7 +116,8 @@ pub(super) fn battery(out: &mut Works, rig: &CrankRig) {
     ] {
         block(out, size, at(x, 0.36, z), STEEL);
     }
-    block(out, [1.46, 0.2, 0.82], at(0.0, 0.31, 0.0), COOL);
+    // Clear of the bath's walls on every side, so that no face of the liquid lies in one of theirs.
+    block(out, [1.42, 0.2, 0.78], at(0.0, 0.31, 0.0), COOL);
     block(out, [1.44, 0.2, 0.8], at(0.0, 0.1, 0.0), VEIL);
     block(out, [0.96, 0.62, 0.5], at(0.0, 0.62, 0.0), CASE);
     block(out, [0.98, 0.05, 0.52], at(0.0, 0.94, 0.0), VEIL);
