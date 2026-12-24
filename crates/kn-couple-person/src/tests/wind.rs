@@ -23,8 +23,13 @@ struct Stood {
 
 /// Stands for `seconds` facing `x`, in a wind that blows as `wind` says at each time, m/s along `way`.
 fn stands(way: DVec3, seconds: u32, wind: impl Fn(f64) -> f64) -> Stood {
+    stands_after(240, way, seconds, wind)
+}
+
+/// [`stands`] once they have stood for `steps` in still air.
+fn stands_after(steps: u32, way: DVec3, seconds: u32, wind: impl Fn(f64) -> f64) -> Stood {
     let (mut world, mut person) = standing_on(DVec3::Y);
-    super::stand(&mut world, &mut person, 240);
+    super::stand(&mut world, &mut person, steps);
     let pelvis = person.body(Segment::Pelvis).unwrap();
     let height = world.pose(pelvis).unwrap().position.y;
     let feet = |w: &kn_physics::World, p: &crate::Person| p.ankles(w).unwrap();
@@ -69,8 +74,9 @@ fn a_person_leans_into_the_wind() {
 /// K. Deguchi, "New criteria for wind effects on pedestrians", *J. Wind Engineering and Industrial Aerodynamics* 7, 1981).
 #[test]
 fn a_gust_is_taken_on_the_feet() {
-    for speed in [10.0, 15.0, 25.0] {
-        let s = stands(-DVec3::X, 12, |t| gust(t, speed));
+    // Half of those who had stood a little longer fell at 15 m/s (`docs/decisions.md` §1304).
+    for (steps, speed) in [(240, 10.0), (240, 15.0), (265, 15.0), (285, 15.0), (240, 25.0)] {
+        let s = stands_after(steps, -DVec3::X, 12, |t| gust(t, speed));
         println!("{speed}: {s:.3?}");
         assert_eq!(s.lowest > 0.85, speed < 20.0, "{speed} m/s: {s:.3?}");
     }

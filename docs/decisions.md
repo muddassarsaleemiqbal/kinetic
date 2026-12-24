@@ -32491,3 +32491,17 @@ Real ones that the films found meanwhile: the long beams' and frames' bodies, th
 It helps where nobody blows, too. Of twelve who got into the cab of PER-11 (a), each setting off 0.03 s after the one before, three came to their seat and nine stood in the cab for good, a foot short of it, on main; now all twelve sit down. The test had one of them, and by luck. It has two now, and asks for 68 % of the weight on the cushion, not 75: 70.6 to 87.6 % sat on it, by how near the seat the feet had come to stand.
 
 **Left.** Against 11 m/s nobody gets onto the step and off again. The lateral law still gives only some half of the shift from foot to foot that it asks for while the legs stand locked one ahead of the other.
+
+## 1304. After a step back people stand on both feet where they are (`kn-couple-person` `stand.rs`; follows §1302) (2026-12-24)
+
+**Context.** Every test of people was run again with them standing 7 to 43 steps longer before what it tests begins. Of ten who met a gust of 15 m/s, up in a second and gone after three more, five fell; the test had one of the others.
+
+**Found.** All ten step back with one foot as the gust comes up. They then stand with their weight 0.10 m ahead of the ankles' middle, where that wind asks for 0.17, their centre of pressure at the back edge of what the law allows: neither falling nor getting any further. The soles' reach was the nearer of the two feet each way, so that a step made it smaller, ahead and behind. Whether they crept forward or back from there was chance, and those who crept back stepped again as the gust let go.
+
+**Decision.** With one foot more than 3 cm ahead of the other each foot's centre of pressure is counted from where the weight stands between the feet, as it is in setting off (§1302).
+
+**Options.** Always so: the pelvis turns 17° over uneven ground (§1302). From 6 cm: four of five fell still.
+
+**Checked.** None of the five that were tried again falls, two of them in the test. At 25 m/s all do, as before (Deguchi 1981). The 119 tests of people here, and those of the stress scenes.
+
+**Left.** The weight is shared evenly between the feet, not put on the one behind.

@@ -29,6 +29,9 @@ const LEAN_MOST: f64 = 0.34;
 /// The share of the feet's reach across (ankle to the outer foot's edge) within which the sideways law's ask lets the
 /// legs come back upright (estimate, §376).
 const LEAN_FROM: f64 = 0.7;
+/// How far ahead of the other a foot must stand for each to be stood on by its own place, m (tried: with 0.06 those whom a gust
+/// has made step back fall as often as before, §1304).
+const STAGGERED: f64 = 0.03;
 /// How fast the legs' lean carries the centre of mass across, m/s (estimate, §376): the truck's 0.2 m in 1 s, slow
 /// enough that the light foot barely slides under a sway.
 const LEAN_RATE: f64 = 0.2;
@@ -128,9 +131,13 @@ impl Person {
         let (shares, offsets) = self.across_feet(world, heading, (ankles, com, rel, omega));
         let ankle = [self.ankle(world, Joint::AnkleLeft), self.ankle(world, Joint::AnkleRight)];
         // Setting off, one foot ahead of the other, each foot's own centre of pressure is as far past where the weight stands
-        // between them as the law asks for, so that they reach back as far as the foot behind does (§1302). Standing still they
-        // share one line across: by their own places the pelvis turned 17° over uneven ground.
-        let between = (self.lean > 0.0).then(|| {
+        // between them as the law asks for, so that they reach back as far as the foot behind does (§1302). So where a step has
+        // left one ahead (§1304). Else they share one line across: by their own places the pelvis turned 17° over uneven ground.
+        let stagger = match ankle {
+            [Some(l), Some(r)] => (l - r).dot(heading).abs(),
+            _ => 0.0,
+        };
+        let between = (self.lean > 0.0 || stagger > STAGGERED).then(|| {
             ankle.iter().zip(shares).filter_map(|(a, s)| a.map(|a| s * (a - ankles).dot(heading))).sum::<f64>()
         });
         let (heel, toe) = between.map_or_else(
