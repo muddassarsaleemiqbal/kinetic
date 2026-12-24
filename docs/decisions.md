@@ -32903,6 +32903,7 @@ their feet, still and upright, and half walked out, 15 of 20 without the wait. G
 
 **Left.** Banks steeper than 1 in 5. Clay and mud: these banks are concrete with a friction of 0.7. Seen on the cloud machine only.
 
+
 ## 1268. A tool feels how hard its ground was rolled, and a plough lifts its slice (`World::packed`, `kn_terrain::dug`, `kn_terrain_tool::plough`; `terrain.md` §3.7, §4.2) (2026-12-24)
 
 **The gap.** Wheels, tracks and feet stood on rolled fill as the dense soil it is (§644), and every digging tool went through it as through the bank it was dug from: a ripper's shank met one draft in fill as it fell and in
@@ -32948,3 +32949,16 @@ own engine take part; the other machines still stand on the ground under a slab,
 machines on paving. A ripper's shank feels the soil under a slab and not the slab.
 
 **Test.** `a_loader_drives_over_a_yard`.
+
+## 1285. A flicker run that is stopped goes on where it left off (`kn-visual-check` `before.rs`, `just flicker --on`) (2026-12-24)
+
+**Why.** There are 295 benches, and at full length each takes minutes on a software renderer (the owner's Mac is not measured yet), so all of them take
+hours, and a run may be stopped at any time. Until now it then began from nothing, and had no page of what it had found.
+
+**Decided.** A bench that films clean leaves a note in its folder with the game's size and build time and the clips' lengths. `--on` leaves out every bench whose note
+matches the game that is there now; another build or other lengths make every note void, and a bench filmed again loses its note first. Benches with faults are always filmed again. Each
+line now says how many of how many are done and about how long the rest will take, and the page is written after every bench.
+
+**Rejected.** Resuming by the bench's name alone: a clean film of an old build says nothing of a new one. Hashing the game: 435 MB in a debug build for every start, to tell apart
+what its size and build time already do.
+

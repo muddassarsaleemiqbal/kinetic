@@ -4,10 +4,11 @@
 //! game's owner saw: a mesh gone for a frame, surfaces that fight, a body drawn out of its place, a black speck where a
 //! number went bad, or nothing at all ([`still`], [`moving`], [`hole`], [`empty`]), and a picture that changes when the same bench stands 60 km from
 //! the world's origin ([`twin`]). What no film shows, a mesh that is not whole or something
-//! left behind, the run itself writes ([`inside`]). [`played`] presses every key of a bench and looks at what each leaves. [`mashed`] presses them in an order nobody chose. [`report`] writes what was found, each with its frames cut out.
+//! left behind, the run itself writes ([`inside`]). [`played`] presses every key of a bench and looks at what each leaves. [`mashed`] presses them in an order nobody chose. [`report`] writes what was found, each with its frames cut out, and [`before`] lets a run that was stopped go on.
 //!
 //! The arithmetic is plain and has no Bevy in it, so it also runs on a film from anywhere else.
 
+pub mod before;
 pub mod cluster;
 pub mod empty;
 pub mod fault;

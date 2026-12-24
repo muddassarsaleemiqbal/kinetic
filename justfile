@@ -76,7 +76,8 @@ play script:
 # The flicker test (docs/design/look-stability.md section 4): films every bench of every lab, or one lab, or one bench, at
 # the world's origin, 60 km from it and with nothing culled, and finds what flickers, what is drawn out of its place and
 # what is left behind: `just flicker`, `just flicker terrain`,
-# `just flicker terrain 3`, `just flicker --quick traction`. `just flicker --played damage 2` presses every key on the bench
+# `just flicker terrain 3`, `just flicker --quick traction`. All of them take hours: `just flicker --on` goes on where a run
+# that was stopped left off, for as long as the build is the same. `just flicker --played damage 2` presses every key on the bench
 # instead and finds what stops the game or flickers after it. `just flicker --mashed 1` presses keys at random on
 # every bench, drawing nothing. The page of what it found is target/flicker/index.html. The
 # window stays in the background. Not part of `ci`.
