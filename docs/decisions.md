@@ -32743,6 +32743,7 @@ the same ground on both sides it goes as before (`roll.rs`).
 **Left.** Edges more than 0.25 m over the water need a ladder. Out of water where the feet reach the bottom they climb as out of a trench only when it is 0.88 m deep or more. Seen on the
 cloud machine only.
 
+
 ## 1341. The digger's boards lie over the soil's plane, and a crouch will not hold a tool yet (`kn_stress::terrain::benches::navvy`)
 
 The flicker film found the digging bench's planks fighting for the picture: their tops were laid at the ground's own
@@ -32760,3 +32761,18 @@ while both hands hold the shovel puts the digger over in the lift: the crouch's 
 and trunk take for a wielded tool (`kn_couple_person::stoop`) both write the trunk and the hips, and the two fight. A
 crouch that composes with a tool in the hands is the person's to build; until then the digger stands to dig, and the
 second stroke goes over sideways as it did.
+
+## 1282. No box lies with its top in the ground's face (2026-12-24)
+
+**Found** by looking at bench 19 of the ground lab once it had a key (§1280): the boards the digger stands on had their top at the ground's own height, and the
+two showed through one another in stripes. CK-5 finds that on a film, but a film of every bench takes hours, and this bench had none.
+
+**Decided.** `no_box_lies_with_its_top_in_the_grounds_face` (kn-lab-terrain, `look/tests.rs`) looks at every bench as it starts: each box that is drawn, a body's, a
+piece's or a panel's, with a face that looks up within 1°, at 16 by 16 places of it against the soil's height there. More than a cell of it within 0.5 mm of the
+soil fails: CK-5's own bounds. It takes 4 s for the 20 benches (cloud machine, films running beside it).
+
+**Measured.** On a6771cf0 it finds two boxes, both of bench 19, the boards and the firm ground behind them, and nothing on the other benches. With §1341's boards, 4 mm over the soil,
+it finds none.
+
+**Left.** What comes to lie in the soil's face as a bench runs is still the film's to find.
+
