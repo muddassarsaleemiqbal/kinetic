@@ -21,7 +21,7 @@ mod soil;
 mod stability;
 mod state;
 
-pub use bearing::{Factors, Footing, Shape, capacity, factors, local_shear};
+pub use bearing::{Factors, Footing, Founded, Shape, capacity, factors, local_shear};
 pub use debris::{Debris, Runs};
 pub use grit::grit;
 pub use ledger::{Ledger, TICK, ticks_in};

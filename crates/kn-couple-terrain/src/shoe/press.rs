@@ -38,8 +38,8 @@
 use kn_math::{DQuat, DVec3};
 use kn_physics::{BodyId, ExternalKind, ExternalRowId, JointError, Pose, RowSide, World};
 use kn_terrain::{
-    Ahead, Commit, Edit, compaction_ahead, firm_beside, ground_ahead, plane_rut_edits, remembered_on, rim_rut_edits,
-    rolled_edits, rut_floor, sample, snow_ahead,
+    Ahead, Commit, Edit, compaction_ahead, firm_beside, founded, ground_ahead, plane_rut_edits, remembered_on,
+    rim_rut_edits, rolled_edits, rut_floor, sample, snow_ahead,
 };
 use kn_terrain_contact::{ContactOwner, MAX_SAMPLES, PatchCommit, PatchQuery, PatchSample};
 use kn_terrain_soil::Bekker;
@@ -479,11 +479,11 @@ impl Shoe {
         let z = ((datum - low.y) * n.y).max(0.0);
         self.depth = z;
         self.beside = firm_beside(ground, &query).value() - lie.rise(patch.centre - low) - datum;
-        let face = self.face(patch);
+        let face = self.face(&found, patch);
         let (load, area) = carried_load(&found, &face, z);
         // Its blows are what the soil must carry: it holds its load at the depth where it bears them.
         let load = load / self.pounds;
-        self.capacity = face.bears(&found, z);
+        self.capacity = face.bears(z);
         // A rolling wheel on its floor deeper than its load presses the ground ahead rides up onto that ground (issue
         // #127): the support is asked to lift it by the climb, no further than the depth at which the soil carries the
         // load the wheel last put on it, and lifts it only while the soil carries more.
@@ -576,9 +576,10 @@ impl Shoe {
     }
 
     /// The contact's face on `patch`.
-    fn face(&self, patch: Patch) -> Face {
+    fn face(&self, found: &PatchSample, patch: Patch) -> Face {
         let radius = self.wheel.then_some(self.length);
-        Face { radius, length: patch.length, width: self.width, beside: self.beside }
+        let on = founded(found, [self.width, patch.length].map(Meters::new));
+        Face { radius, length: patch.length, width: self.width, beside: self.beside, on }
     }
 
     /// The width the soil's law is read at: the patch's lesser side on a shoe, the wheel's width on a wheel (Wong 2008,
@@ -606,7 +607,7 @@ impl Shoe {
         let floor = rut_floor(Meters::new(low.y)).value();
         let width = Meters::new(self.contact_width(*patch));
         // Read at the contact's lowest point: under a wheel's arc the soil there stands deepest beside its walls.
-        let most = self.face(*patch).capacity(found, self.beside + datum - floor);
+        let most = self.face(found, *patch).capacity(self.beside + datum - floor);
         let carried = |law: &Bekker, floor: f64| {
             let reached = Meters::new((datum - floor).max(0.0) * self.lie.normal().y);
             Pascals::new(law.pressure(width, reached).value().min(most).max(0.0))

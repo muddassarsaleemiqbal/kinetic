@@ -81,6 +81,16 @@ impl MacroMap {
         self.nodes(cell).height_units(cell)
     }
 
+    /// [`Self::height_units`] of the cells `at`, which lie next to `cell`: the nodes looked up once where they are round them all.
+    pub(crate) fn heights_at<const N: usize>(&self, cell: CellPos, at: [CellPos; N]) -> [i64; N] {
+        let square = |c: CellPos| (c.x.div_euclid(16), c.z.div_euclid(16));
+        if at.iter().all(|&c| square(c) == square(cell)) {
+            let nodes = self.nodes(cell);
+            return at.map(|c| nodes.height_units(c));
+        }
+        at.map(|c| self.height_units(c))
+    }
+
     /// The four nodes round `cell`'s centre, and round every other's in its 16 by 16: a fine cell's centre is (2x + 1)/16 m east, which is (2x + 1)/32 of
     /// the nodes' 2 m.
     pub(crate) fn nodes(&self, cell: CellPos) -> Nodes {

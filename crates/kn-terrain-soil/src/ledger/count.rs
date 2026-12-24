@@ -122,6 +122,14 @@ impl Ledger {
         if want == 0 {
             return out;
         }
+        // Soil of one kind, as most is, gives all of it.
+        if self.ticks.iter().filter(|&&t| t > 0).count() == 1 {
+            for (t, o) in self.ticks.iter_mut().zip(&mut out.ticks).filter(|(t, _)| **t > 0) {
+                *o = want;
+                *t -= want;
+            }
+            return out;
+        }
         // The share `t want / total` and what it leaves: in 64 bits where the product surely fits, at a tenth of the cost.
         let small = total <= u64::from(u32::MAX);
         let split = |t: u64| {

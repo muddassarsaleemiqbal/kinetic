@@ -7,9 +7,9 @@ use kn_terrain_contact::{
     slip_sinkage_k,
 };
 use kn_terrain_soil::{
-    Footing, MAT_DEPTH, SoilKind, SoilParams, TORN_MAT, buoyant_density, capacity, footing_strength, packed_strength,
+    Footing, Founded, MAT_DEPTH, SoilKind, SoilParams, TORN_MAT, buoyant_density, footing_strength, packed_strength,
 };
-use kn_terrain_world::{CELL, CellPos, FinePatch, GRAVITY, Layer, PatchKey, UNIT, World};
+use kn_terrain_world::{CELL, CellPos, FinePatch, GRAVITY, Layer, PatchKey, Spot, UNIT, World};
 use kn_units::{Kelvin, Meters, MetersPerSecond, Pascals, PascalsPerMeter};
 
 use super::dug::holds;
@@ -33,15 +33,17 @@ pub fn sample(world: &World, q: &PatchQuery) -> PatchSample {
     let mut points: Vec<(f64, f64, f64)> = Vec::with_capacity(MAX_SAMPLES);
     let mut pressed = 0.0;
     let count = usize::from(q.sample_count).min(MAX_SAMPLES);
+    let mut read = reader(world);
     for ((&(f, r), h), l) in q.sample_offsets.iter().take(count).zip(&mut heights).zip(&mut loose) {
         let cell = at(centre + forward * f.value() + right * r.value());
-        let surface = world.surface(cell);
+        let [surface, over, memory] = read(cell);
         *h = Meters::new(surface);
-        *l = Meters::new((surface - units_m(world.solid_units(cell))).max(0.0));
+        *l = Meters::new(over.max(0.0));
         points.push((f.value(), r.value(), surface));
-        pressed += world.preconsolidation(cell).value();
+        pressed += memory;
     }
     let middle = at(centre);
+    let spot = world.spot(middle);
     if points.is_empty() {
         let s = world.surface(middle);
         points.push((0.0, 0.0, s));
@@ -53,18 +55,18 @@ pub fn sample(world: &World, q: &PatchQuery) -> PatchSample {
     let normal = (DVec3::Y - forward * b - right * c).normalize_or(DVec3::Y);
     let edge = |p: DVec3| Meters::new(world.surface(at(p)) - floor);
     let half = 0.5 * CELL.value();
-    let kind = kind_under(world, middle);
+    let kind = kind_under(&spot, world.loose_ticks(middle));
     let patch = world.patch(PatchKey::of(middle));
     let preconsolidation = Pascals::new(pressed / n);
     let width = q.width.min(q.length);
     // What shears and gives way under a footing reaches about its width down.
-    let soil = packed(world, middle, kind, world.condition(middle).soil(kind, width));
+    let state = spot.condition();
+    let soil = packed(world, &spot, kind, state.soil(kind, width));
     let (cohesion, friction) = (soil.cohesion, soil.friction);
-    let state = world.condition(middle);
-    let laid = world.fill(middle).last().filter(|l| l.kind == kind).map(Layer::density);
+    let laid = spot.fill().last().filter(|l| l.kind == kind).map(Layer::density);
     let law = laid_law(&state, (kind, state.hard()), laid);
     // The memory is the unfrozen ground's: under frost the same depth stands for more.
-    let deepest = laid_law(&unfrozen(world, middle), (kind, false), laid).sinkage(width, preconsolidation);
+    let deepest = laid_law(&unfrozen(&spot), (kind, false), laid).sinkage(width, preconsolidation);
     let preconsolidation = if state.hard() { law.pressure(width, deepest) } else { preconsolidation };
     let (held, slides) = laid
         .filter(|_| !state.hard())
@@ -74,7 +76,8 @@ pub fn sample(world: &World, q: &PatchQuery) -> PatchSample {
     let density = if flood > 0.0 { buoyant_density(kind) } else { soil.bank_density };
     let unit_weight = PascalsPerMeter::new(density.value() * GRAVITY);
     let footing = Footing::new(q.width, q.length);
-    let clearance = soil_units(world, middle);
+    let on = Founded::new(&footing, held, slides, unit_weight);
+    let clearance = soil_units(&spot);
     let water = patch.and_then(|p| p.puddle_nm(middle)).map_or(0.0, |nm| f64::from(nm) * 1e-9);
     let cover = world.snow(middle);
     let snow = cover.depth().value();
@@ -114,8 +117,8 @@ pub fn sample(world: &World, q: &PatchQuery) -> PatchSample {
             adhesion: soil.adhesion,
         },
         bearing: BearingLocal {
-            ultimate: capacity(&footing, Meters::new(0.0), held, slides, unit_weight),
-            embedded: capacity(&footing, embedment(&footing, left, right_wall), held, slides, unit_weight),
+            ultimate: on.capacity(Meters::new(0.0)),
+            embedded: on.capacity(embedment(&footing, left, right_wall)),
             cohesion: held,
             friction: slides,
             unit_weight,
@@ -125,17 +128,40 @@ pub fn sample(world: &World, q: &PatchQuery) -> PatchSample {
     }
 }
 
-/// How much soil lies between the bank's top at `cell` and the bedrock, in 40 µm units: nothing, or less, on rock and paving.
-fn soil_units(world: &World, cell: CellPos) -> i64 {
-    let cut = (world.original_units(cell) - world.solid_units(cell)).max(0);
-    world.strata(cell).map_or(0, |s| s.soil_depth() - cut).max(world.fill_units(cell))
+/// Reads cells of the ground for [`sample`]: how high each stands with its loose soil, how much of that is loose, m, and the pressure its bank
+/// remembers, Pa. Several of a small patch's points lie in one cell, which is looked up once.
+fn reader(world: &World) -> impl FnMut(CellPos) -> [f64; 3] + '_ {
+    let mut read: Vec<(CellPos, [f64; 3])> = Vec::with_capacity(MAX_SAMPLES);
+    move |cell| {
+        if let Some(&(_, known)) = read.iter().rev().find(|(c, _)| *c == cell) {
+            return known;
+        }
+        let spot = world.spot(cell);
+        let surface = spot.surface();
+        let all = [surface, surface - units_m(spot.solid_units()), spot.preconsolidation().value()];
+        read.push((cell, all));
+        all
+    }
+}
+
+/// How much soil lies between the bank's top at `spot` and the bedrock, in 40 µm units: nothing, or less, on rock and paving.
+fn soil_units(spot: &Spot<'_>) -> i64 {
+    let [solid, original] = spot.heights();
+    let cut = (original - solid).max(0);
+    spot.strata().map_or(0, |s| s.soil_depth() - cut).max(spot.fill_units())
 }
 
 /// How much soil lies between the bank's top at `cell` and the bedrock: none on rock and paving, which hold a contact without
 /// giving way.
 #[must_use]
 pub fn soil_left(world: &World, cell: CellPos) -> Meters {
-    Meters::new(units_m(soil_units(world, cell).max(0)))
+    Meters::new(units_m(soil_units(&world.spot(cell)).max(0)))
+}
+
+/// Whether the ground at `spot` is rock or paving: no [`soil_left`].
+#[must_use]
+pub fn is_rock(spot: &Spot<'_>) -> bool {
+    soil_units(spot) <= 0
 }
 
 /// The weather's film on the patch (`kn-couple-weather`): its water and ice, m, lie on hard ground only; its
@@ -161,28 +187,26 @@ fn embedment(footing: &Footing, left: Meters, right: Meters) -> Meters {
     Meters::new(left.value().min(right.value()).clamp(0.0, footing.width.value()))
 }
 
-/// `soil`, `kind` as the weather has left it at `cell` where a contact meets it, with what it is packed to: it holds together with more than its bank's
+/// `soil`, `kind` as the weather has left it at `spot` where a contact meets it, with what it is packed to: it holds together with more than its bank's
 /// where it is fill rolled denser than that ([`packed_strength`]), and on peat pressed or cut through its root mat only with what the bog
 /// under it does: the roots were its cohesion ([`TORN_MAT`]).
-fn packed(world: &World, cell: CellPos, kind: SoilKind, soil: SoilParams) -> SoilParams {
+fn packed(world: &World, spot: &Spot<'_>, kind: SoilKind, soil: SoilParams) -> SoilParams {
     let own = kind.params();
-    if kind == SoilKind::Peat && units_m(world.original_units(cell) - world.solid_units(cell)) > MAT_DEPTH.value() {
+    if kind == SoilKind::Peat && units_m(spot.original_units() - spot.solid_units()) > MAT_DEPTH.value() {
         let roots = (1.0 - TORN_MAT) * own.cohesion.value();
         return SoilParams { cohesion: Pascals::new((soil.cohesion.value() - roots).max(0.0)), ..soil };
     }
-    let Some(top) = world.fill(cell).last().filter(|l| l.kind == kind) else { return soil };
-    holds(world, cell, (kind, soil), packed_strength(kind, top.density()))
+    let Some(top) = spot.fill().last().filter(|l| l.kind == kind) else { return soil };
+    holds(world, spot.cell(), (kind, soil), packed_strength(kind, top.density()))
 }
 
-/// The soil a contact meets at `cell`: the loose kind it holds most of, or the bank's kind at its surface.
-fn kind_under(world: &World, cell: CellPos) -> SoilKind {
-    let loose = world.loose_ticks(cell);
+/// The soil a contact meets at `spot`: the kind of the `loose` soil on it that it holds most of, or the bank's kind at its surface.
+fn kind_under(spot: &Spot<'_>, loose: [u32; 8]) -> SoilKind {
     if let Some((kind, _)) = SoilKind::ALL.into_iter().zip(loose).filter(|&(_, n)| n > 0).max_by_key(|&(_, n)| n) {
         return kind;
     }
-    world
-        .kind_at(cell, world.solid_units(cell))
-        .or_else(|| world.strata(cell).and_then(|s| s.layers().last().map(|l| l.0)))
+    spot.kind_at(spot.solid_units())
+        .or_else(|| spot.strata().and_then(|s| s.layers().last().map(|l| l.0)))
         .unwrap_or(SoilKind::Loam)
 }
 

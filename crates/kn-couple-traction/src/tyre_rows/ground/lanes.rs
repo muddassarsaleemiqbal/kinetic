@@ -75,11 +75,10 @@ pub(super) fn rested(
     let grounds: Vec<&GroundPoint> = bearing.iter().map(|&(_, g)| g).collect();
     let count = f64::from(u32::try_from(grounds.len()).ok()?);
     let datum = grounds.iter().map(|g| g.datum.value() - rise(g, slopes)).sum::<f64>() / count;
-    let below = points
+    let below = bearing
         .iter()
-        .enumerate()
-        .filter(|&(i, g)| trailing(i) && bears((i, g)))
-        .map(|(i, g)| g.surface.value() - loose.get(i).map_or(0.0, |l| l.value()) - rise(g, slopes) - datum)
+        .filter(|&&(i, _)| trailing(i))
+        .map(|&(i, g)| g.surface.value() - loose.get(i).map_or(0.0, |l| l.value()) - rise(g, slopes) - datum)
         .fold(f64::INFINITY, f64::min);
     let normal = (DVec3::Y - forward * slopes.0 - right * slopes.1).normalize_or(DVec3::Y);
     Some(Virgin { datum: Meters::new(datum), normal: normal.to_array(), floor: Meters::new(datum + below) })

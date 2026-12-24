@@ -5,7 +5,7 @@ use std::sync::LazyLock;
 use kn_terrain_soil::{Ledger, SoilKind};
 use kn_units::Meters;
 
-use crate::coord::{BLOCK_CELLS, BlockKey, CellPos, DIRS, Dir, UNIT, UNITS_PER_CELL};
+use crate::coord::{BLOCK_CELLS, BlockKey, CellPos, DIRS, UNIT, UNITS_PER_CELL};
 use crate::loose::BLOCK_AREA;
 use crate::relax::floor_u64;
 use crate::relax::share::{apportion, real};
@@ -57,25 +57,23 @@ pub(crate) fn plan_block(world: &World, key: BlockKey) -> Plan {
     let diagonal = real(u64::try_from(UNITS_PER_CELL).unwrap_or(0)) * libm::sqrt(2.0);
     let axial = real(u64::try_from(UNITS_PER_CELL).unwrap_or(0));
     let gentlest = *GENTLEST;
+    let runs = DIRS.map(|d| if d.diagonal { diagonal } else { axial });
+    let least = runs.map(|run| gentlest * run + SETTLE);
+    let wetness = world.wetness(corner);
     let mut last: Option<(Slope, f64, f64)> = None;
     for i in 0..BLOCK_AREA {
         let ticks = block.cell(i);
         let Some(kind) = dominant(ticks) else {
             continue;
         };
-        let (lx, lz) = (local(i % 16), local(i / 16));
-        let loose = loose_units(ticks);
-        let cell = CellPos::new(corner.x + lx, corner.z + lz);
-        let h = window.height(lx, lz);
+        let Some((h, round)) = window.round(i % 16, i / 16) else { continue };
         // Where no link is steeper than the flattest any soil lies at by more than it settles to, none is than its own: most of a heap at rest is not worth the look at its soil.
-        let flat = |d: &Dir| {
-            let run = if d.diagonal { diagonal } else { axial };
-            h - window.height(lx + d.dx, lz + d.dz) <= gentlest * run + SETTLE
-        };
-        if DIRS.iter().all(flat) {
+        if round.iter().zip(&least).all(|(toe, least)| h - toe <= *least) {
             continue;
         }
-        let slope = world.slope(cell, kind, Meters::new(loose * UNIT.value()));
+        let loose = loose_units(ticks);
+        let cell = CellPos::new(corner.x + local(i % 16), corner.z + local(i / 16));
+        let slope = wetness.slope(cell, kind, Meters::new(loose * UNIT.value()));
         let (stop, start) = match last {
             Some((was, stop, start)) if was == slope => (stop, start),
             _ => {
@@ -86,9 +84,8 @@ pub(crate) fn plan_block(world: &World, key: BlockKey) -> Plan {
         last = Some((slope, stop, start));
         let mut excess = [0.0f64; 8];
         let mut starts = false;
-        for (e, d) in excess.iter_mut().zip(&DIRS) {
-            let run = if d.diagonal { diagonal } else { axial };
-            let drop = h - window.height(lx + d.dx, lz + d.dz);
+        for (e, (toe, run)) in excess.iter_mut().zip(round.iter().zip(runs)) {
+            let drop = h - toe;
             starts |= drop > start * run;
             *e = (drop - stop * run).max(0.0);
         }

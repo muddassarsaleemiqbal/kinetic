@@ -1,7 +1,7 @@
 //! The ground read over many cells at once: each patch, each block and each four nodes of the macro ground looked up once for the 16 by 16 cells they
 //! cover, and not once a cell (`docs/decisions.md` §1271).
 
-use crate::coord::{BLOCK_CELLS, BlockKey, CellPos, PATCH_CELLS, PatchKey};
+use crate::coord::{BLOCK_CELLS, BlockKey, CellPos, PatchKey};
 use crate::loose::LooseBlock;
 use crate::macro_tile::Nodes;
 use crate::patch::FinePatch;
@@ -23,7 +23,35 @@ impl Square<'_> {
     }
 }
 
+/// The solid ground's height at one cell after another, its patch or the nodes round it looked up again only where the next cell has others.
+pub(crate) struct Walk<'a> {
+    world: &'a World,
+    /// The block the last cell lay in, with what it lies on.
+    at: Option<BlockKey>,
+    patch: Option<&'a FinePatch>,
+    nodes: Option<Nodes>,
+}
+
+impl Walk<'_> {
+    /// [`World::solid_units`] of `cell`.
+    pub(crate) fn solid_units(&mut self, cell: CellPos) -> i64 {
+        let key = BlockKey::of(cell);
+        if self.at != Some(key) {
+            self.at = Some(key);
+            self.patch = self.world.patches.get(PatchKey::of(cell));
+            self.nodes = self.patch.is_none().then(|| self.world.ground.nodes(cell));
+        }
+        let bank = self.patch.and_then(|p| p.bank(cell)).map(i64::from);
+        bank.or_else(|| self.nodes.map(|n| n.height_units(cell))).unwrap_or_else(|| self.world.solid_units(cell))
+    }
+}
+
 impl World {
+    /// The ground, to be read along some way.
+    pub(crate) const fn walk(&self) -> Walk<'_> {
+        Walk { world: self, at: None, patch: None, nodes: None }
+    }
+
     /// The solid ground's height and how high loose soil lies on it, both in 40 µm units, at each of `across` cells east by `down` south from `from`,
     /// row by row.
     #[must_use]
@@ -50,15 +78,7 @@ impl World {
     /// all in it.
     #[must_use]
     pub fn originals_round(&self, cell: CellPos) -> [i64; 4] {
-        let round = [(-1, 0), (1, 0), (0, -1), (0, 1)].map(|(x, z)| CellPos::new(cell.x + x, cell.z + z));
-        let inside = 1..PATCH_CELLS - 1;
-        if inside.contains(&cell.x.rem_euclid(PATCH_CELLS))
-            && inside.contains(&cell.z.rem_euclid(PATCH_CELLS))
-            && let Some(patch) = self.patches.get(PatchKey::of(cell))
-        {
-            return round.map(|c| patch.original(c).map_or_else(|| self.ground.height_units(c), i64::from));
-        }
-        round.map(|c| self.original_units(c))
+        self.spot(cell).originals_round()
     }
 
     /// The block's square that `cell` lies in.

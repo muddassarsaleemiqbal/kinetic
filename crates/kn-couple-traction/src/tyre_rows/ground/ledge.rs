@@ -28,9 +28,9 @@
 //! the wheel back as far as the wheel's outline is into it.
 
 use kn_math::DVec3;
-use kn_terrain::{pressed_depth, soil_left, yields_to};
+use kn_terrain::{is_rock, pressed_at, yields_to};
 use kn_terrain_soil::wetted;
-use kn_terrain_world::{CELL, CellPos, UNIT, World as Ground};
+use kn_terrain_world::{CELL, CellPos, Spot, UNIT, World as Ground};
 use kn_tyre::envelope::TandemCam;
 use kn_units::{Meters, Pascals};
 
@@ -47,6 +47,8 @@ const PACKED: f64 = 0.3;
 const EDGE: f64 = 1.5;
 /// The highest a face stands over the wheel's lowest point for the wheel to climb it, over its radius.
 const CLIMBS: f64 = 0.8;
+/// Room for the cells a line across a wheel meets: as many as a wheel 1.2 m high does on the diagonal.
+const LINE: usize = 16;
 
 /// A wheel over the ground: its centre, its level heading and the way to its right, its free radius and half its patch's
 /// length.
@@ -85,33 +87,38 @@ impl Presses {
     /// How high the soil at `cell` stands once the tyre has flattened on it, m: down Bekker's virgin curve from the ground as it lay to where it
     /// carries the tyre's ground pressure.
     pub(super) fn stands(self, ground: &Ground, cell: CellPos) -> f64 {
-        self.gives(ground, cell, 1.0)
+        self.gives(ground, &ground.spot(cell), 1.0)
     }
 
     /// The same under so many `times` its ground pressure.
-    fn gives(self, ground: &Ground, cell: CellPos, times: f64) -> f64 {
-        let solid = i32::try_from(ground.solid_units(cell)).map_or(0.0, f64::from) * UNIT.value();
-        let datum = solid + pressed_depth(ground, cell, self.width).value();
-        solid.min(yields_to(ground, cell, datum, self.width, Pascals::new(times * self.pressure.value())))
+    fn gives(self, ground: &Ground, spot: &Spot<'_>, times: f64) -> f64 {
+        let solid = bank(spot);
+        let datum = solid + pressed_at(spot, self.width).value();
+        solid.min(yields_to(ground, spot.cell(), datum, self.width, Pascals::new(times * self.pressure.value())))
     }
 
-    /// How high the soil at `cell` [`Self::stands`], where that is a face over the tyre's `floor` beside it. None
+    /// How high the soil at `spot` [`Self::stands`], where that is a face over the tyre's `floor` beside it. None
     /// where it gives as its native bank does under the tyre's edge: there the tyre is in its own rut, whose front it presses down as it goes, or
     /// in one that a tyre pressed no harder left.
-    pub(super) fn lip(self, ground: &Ground, cell: CellPos, floor: f64) -> Option<f64> {
-        let solid = i32::try_from(ground.solid_units(cell)).map_or(0.0, f64::from) * UNIT.value();
+    pub(super) fn lip(self, ground: &Ground, spot: &Spot<'_>, floor: f64) -> Option<f64> {
+        let solid = bank(spot);
         if solid <= floor + FACE {
             return None;
         }
-        let stands = self.stands(ground, cell);
+        let stands = self.gives(ground, spot, 1.0);
         if stands <= floor + FACE {
             return None;
         }
-        let kind = ground.kind_at(cell, ground.solid_units(cell))?;
+        let kind = spot.kind_at(spot.solid_units())?;
         let edge = Pascals::new(EDGE * self.pressure.value());
-        let virgin = wetted(kind, f64::from(ground.moisture(cell)) / 255.0).sinkage(self.width, edge);
-        (solid - self.gives(ground, cell, EDGE) <= PACKED * virgin.value()).then_some(stands)
+        let virgin = wetted(kind, f64::from(spot.moisture()) / 255.0).sinkage(self.width, edge);
+        (solid - self.gives(ground, spot, EDGE) <= PACKED * virgin.value()).then_some(stands)
     }
+}
+
+/// How high the bank at `spot` stands, m.
+fn bank(spot: &Spot<'_>) -> f64 {
+    i32::try_from(spot.solid_units()).map_or(0.0, f64::from) * UNIT.value()
 }
 
 /// The road a tyre feels.
@@ -159,12 +166,14 @@ pub(super) fn felt(
         if side.0 != 0.0 && steep(ground, wheel, lane, slopes) {
             continue;
         }
-        let mut row = Vec::new();
-        for (cell, from, to) in crossed_cells(wheel, lane, cams.reach()) {
+        let cells = crossed_cells(wheel, lane, cams.reach());
+        let mut row = Vec::with_capacity(cells.len());
+        for (cell, from, to) in cells {
             let mid = 0.5 * (from + to);
             let rise = slopes[0] * mid + slopes[1] * lane;
-            let solid = i32::try_from(ground.solid_units(cell)).map_or(0.0, f64::from) * UNIT.value() - rise;
-            let rigid = soil_left(ground, cell).value() <= 0.0;
+            let spot = ground.spot(cell);
+            let solid = bank(&spot) - rise;
+            let rigid = is_rock(&spot);
             let mut height = if rigid { solid } else { solid.min(floor) };
             if rigid && height > lowest + CLIMBS * wheel.free {
                 let into = into(wheel, height, (from, to));
@@ -174,7 +183,7 @@ pub(super) fn felt(
                 rock |= rigid;
             }
             let climbs = !rigid && solid <= lowest + CLIMBS * wheel.free;
-            let firm = climbs.then(|| presses.lip(ground, cell, floor + rise)).flatten().map(|h| h - rise);
+            let firm = climbs.then(|| presses.lip(ground, &spot, floor + rise)).flatten().map(|h| h - rise);
             row.push(Stretch { from, to, height, firm });
         }
         lip |= lipped(&mut row);
@@ -226,15 +235,16 @@ fn face(heights: &[f64], i: usize) -> bool {
 fn rock(ground: &Ground, wheel: &Wheel, lane: f64, across: f64) -> Option<f64> {
     let at = wheel.centre + wheel.right * lane;
     let cell = CellPos::under(Meters::new(at.x), Meters::new(at.z));
-    let height = i32::try_from(ground.solid_units(cell)).map_or(0.0, f64::from) * UNIT.value();
-    (soil_left(ground, cell).value() <= 0.0).then_some(height - across * lane)
+    let spot = ground.spot(cell);
+    is_rock(&spot).then(|| bank(&spot) - across * lane)
 }
 
 /// Whether the hard ground under `wheel`'s middle lies lower than it was laid: something has broken it out.
 fn broken(ground: &Ground, wheel: &Wheel) -> bool {
     let cell = CellPos::under(Meters::new(wheel.centre.x), Meters::new(wheel.centre.z));
-    let gone = i32::try_from(ground.original_units(cell) - ground.solid_units(cell)).map_or(0.0, f64::from);
-    soil_left(ground, cell).value() <= 0.0 && gone * UNIT.value() > FACE
+    let spot = ground.spot(cell);
+    let [solid, original] = spot.heights();
+    is_rock(&spot) && i32::try_from(original - solid).map_or(0.0, f64::from) * UNIT.value() > FACE
 }
 
 /// Whether the ground `lane` to the right of `wheel`'s middle is hard and too high for the wheel to have rolled onto it.
@@ -280,7 +290,7 @@ fn crossed_cells(wheel: &Wheel, lane: f64, reach: f64) -> Vec<(CellPos, f64, f64
         let next = if along > 0.0 { libm::floor(cells + 1e-9) + 1.0 } else { libm::ceil(cells - 1e-9) - 1.0 };
         (next * CELL.value() - at) / along
     };
-    let (mut out, mut s) = (Vec::new(), -reach);
+    let (mut out, mut s) = (Vec::with_capacity(LINE), -reach);
     while s < reach {
         let to = border(start.x, wheel.forward.x, s).min(border(start.z, wheel.forward.z, s)).min(reach);
         if to.is_nan() || to <= s {

@@ -1,7 +1,7 @@
 //! The law a cell's memory of pressure is written and read through (`docs/decisions.md` §161).
 
 use kn_terrain_soil::{Bekker, Condition, SoilKind, packed_sinkage};
-use kn_terrain_world::{CELL, CellPos, Layer, UNIT, World};
+use kn_terrain_world::{CELL, CellPos, Layer, Spot, UNIT, World};
 use kn_units::{KilogramsPerCubicMeter, Meters, Pascals};
 
 use super::rut::rut_height;
@@ -20,28 +20,25 @@ use super::rut::rut_height;
 /// through a wet sandy loam's `n = 0.2`, is 17 m).
 #[must_use]
 pub fn bank_law(world: &World, cell: CellPos, solid: i64) -> Bekker {
-    let [law] = bank_laws(world, (cell, solid), [unfrozen(world, cell)]);
+    let spot = world.spot(cell);
+    let [law] = bank_laws(&spot, solid, [unfrozen(&spot)]);
     law
 }
 
-/// [`bank_law`] of `cell` in each of `states`.
-pub(crate) fn bank_laws<const N: usize>(
-    world: &World,
-    (cell, solid): (CellPos, i64),
-    states: [Condition; N],
-) -> [Bekker; N] {
-    let laid = world.fill_at(cell, solid).map(Layer::density);
-    let kind = bank_kind(world, cell, solid);
+/// [`bank_law`] of `spot` in each of `states`.
+pub(crate) fn bank_laws<const N: usize>(spot: &Spot<'_>, solid: i64, states: [Condition; N]) -> [Bekker; N] {
+    let laid = spot.fill_at(solid).map(Layer::density);
+    let kind = bank_kind(spot, solid);
     states.map(|state| laid_law(&state, (kind, false), laid))
 }
 
-/// `cell`'s ground without the frost in it, the state its memory of pressure is written and read in.
+/// The ground of `spot` without the frost in it, the state its memory of pressure is written and read in.
 ///
 /// Frost stiffens the ground up to a hundredfold, by the centimetre it deepens and the kelvin it cools, and neither
 /// deepens a rut nor fills it. Were the memory frozen ground's own pressure, every such change would have to change it
 /// to keep the rut's depth, and the most it holds, 10 MPa, is under what a rut 10 cm deep in frozen loam stands for.
-pub(super) fn unfrozen(world: &World, cell: CellPos) -> Condition {
-    Condition::wet(world.condition(cell).saturation)
+pub(super) fn unfrozen(spot: &Spot<'_>) -> Condition {
+    Condition::wet(spot.condition().saturation)
 }
 
 /// The sinkage law of a soil in `state`, frozen or not: its bank's, or where it is fill `laid` as dense as that,
@@ -55,12 +52,9 @@ pub(super) fn laid_law(
     laid.filter(|_| !frozen).map_or(law, |density| packed_sinkage(kind, density, law))
 }
 
-/// The soil in the bank at `cell` with its solid surface at `solid`, as [`bank_law`] reads it.
-fn bank_kind(world: &World, cell: CellPos, solid: i64) -> SoilKind {
-    world
-        .kind_at(cell, solid)
-        .or_else(|| world.strata(cell).and_then(|s| s.layers().last().map(|l| l.0)))
-        .unwrap_or(SoilKind::Loam)
+/// The soil in the bank at `spot` with its solid surface at `solid`, as [`bank_law`] reads it.
+fn bank_kind(spot: &Spot<'_>, solid: i64) -> SoilKind {
+    spot.kind_at(solid).or_else(|| spot.strata().and_then(|s| s.layers().last().map(|l| l.0))).unwrap_or(SoilKind::Loam)
 }
 
 /// How the ground leans at `cell`: the cosine of its slope, by which a depth measured straight down is longer than the
@@ -76,9 +70,14 @@ fn bank_kind(world: &World, cell: CellPos, solid: i64) -> SoilKind {
 /// the rut it measures. Ground graded flat out of a hillside therefore still reads by the hill's own slope.
 #[must_use]
 pub fn lean(world: &World, cell: CellPos) -> f64 {
+    leans(&world.spot(cell))
+}
+
+/// [`lean`] at `spot`.
+fn leans(spot: &Spot<'_>) -> f64 {
     let height = |units: i64| i32::try_from(units).map_or(0.0, f64::from) * UNIT.value();
     let run = 2.0 * CELL.value();
-    let [west, east, north, south] = world.originals_round(cell).map(height);
+    let [west, east, north, south] = spot.originals_round().map(height);
     let (x, z) = ((east - west) / run, (south - north) / run);
     1.0 / libm::sqrt(1.0 + x * x + z * z)
 }
@@ -128,18 +127,19 @@ impl Crossed {
 /// surface, 15 cm of snow over loam held a light truck's wheel back as a wall of loam 20 cm high
 /// (`docs/decisions.md` §518).
 pub fn crossed(world: &World, cell: CellPos, datum: f64, floor: f64) -> impl Iterator<Item = Crossed> + '_ {
-    crossed_in(world, (cell, world.condition(cell)), datum, floor)
+    let spot = world.spot(cell);
+    crossed_in(&spot, spot.condition(), datum, floor)
 }
 
-/// [`crossed`] with the ground of the cell in `state`.
-pub(super) fn crossed_in(
-    world: &World,
-    (cell, state): (CellPos, Condition),
+/// [`crossed`] at `spot`, its ground in `state`.
+pub(super) fn crossed_in<'a>(
+    spot: &Spot<'a>,
+    state: Condition,
     datum: f64,
     floor: f64,
-) -> impl Iterator<Item = Crossed> + '_ {
-    let (floor, lean) = (floor.min(datum), lean(world, cell));
-    let met = strata(world, (cell, state)).filter(move |s| s.met(datum, floor));
+) -> impl Iterator<Item = Crossed> + use<'a> {
+    let (floor, lean) = (floor.min(datum), leans(spot));
+    let met = strata(spot, state).filter(move |s| s.met(datum, floor));
     met.map(move |s| s.crossed(s.law(&state), (datum, floor), lean))
 }
 
@@ -170,17 +170,17 @@ impl Stratum {
     }
 }
 
-/// The layers of `cell`'s bank in `state`, from the top: the soil laid on its native bank, then what that has left under it.
-fn strata(world: &World, (cell, state): (CellPos, Condition)) -> impl Iterator<Item = Stratum> + '_ {
-    let laid = world.fill(cell);
-    let solid = world.solid_units(cell);
+/// The layers of the bank at `spot` in `state`, from the top: the soil laid on its native bank, then what that has left under it.
+fn strata<'a>(spot: &Spot<'a>, state: Condition) -> impl Iterator<Item = Stratum> + use<'a> {
+    let laid = spot.fill();
+    let [solid, original] = spot.heights();
     let native = solid - laid.iter().map(|l| i64::from(l.units)).sum::<i64>();
     let fill = laid.iter().rev().scan(solid, |top, l| {
         *top -= i64::from(l.units);
         Some((l.kind, *top, Some(l.density())))
     });
-    let strata = world.strata(cell).map_or(&[][..], |s| s.layers());
-    let bank = strata.iter().scan(world.original_units(cell), |top, &(kind, thick)| {
+    let strata = spot.strata().map_or(&[][..], |s| s.layers());
+    let bank = strata.iter().scan(original, |top, &(kind, thick)| {
         *top -= thick;
         Some((kind, *top, None))
     });
@@ -221,9 +221,10 @@ pub(super) struct Column {
 impl Column {
     /// The bank of `cell` as it is.
     pub(super) fn of(world: &World, cell: CellPos) -> Self {
-        let state = world.condition(cell);
-        let layers = strata(world, (cell, state)).map(|s| (s, s.law(&state))).collect();
-        Self { layers, lean: lean(world, cell) }
+        let spot = world.spot(cell);
+        let state = spot.condition();
+        let layers = strata(&spot, state).map(|s| (s, s.law(&state))).collect();
+        Self { layers, lean: leans(&spot) }
     }
 
     /// The cosine of the ground's slope there ([`lean`]).
@@ -267,11 +268,14 @@ pub(super) fn kept(
     (datum, floor): (f64, f64),
     (width, most): (Meters, Pascals),
 ) -> Pascals {
-    if world.condition(cell).frost().value() <= 0.0 {
-        return Pascals::new(virgin_pressure(world, cell, (datum, floor), width).value().min(most.value()).max(0.0));
+    let spot = world.spot(cell);
+    let state = spot.condition();
+    if state.frost().value() <= 0.0 {
+        let virgin = greatest(crossed_in(&spot, state, datum, floor), width);
+        return Pascals::new(virgin.value().min(most.value()).max(0.0));
     }
     let floor = floor.max(yields_to(world, cell, datum, width, most));
-    let soft = crossed_in(world, (cell, unfrozen(world, cell)), datum, floor);
+    let soft = crossed_in(&spot, unfrozen(&spot), datum, floor);
     Pascals::new(soft.map(|c| c.pressure(width).value()).fold(0.0, f64::max))
 }
 

@@ -280,7 +280,9 @@ impl GroundTyre {
         let wrap = size.spring.deflection(size.rated, Pascals::new(self.tyre.pressure)).value();
         let (forward, right) = (DVec3::from_array(query.forward), DVec3::from_array(query.right));
         rested(
-            (points, &found.point_loose, |g: &GroundPoint, floor: f64| presses.lip(ground, g.cell, floor).is_some()),
+            (points, &found.point_loose, |g: &GroundPoint, floor: f64| {
+                presses.lip(ground, &ground.spot(g.cell), floor).is_some()
+            }),
             (forward, right, self.way),
             (field(ground, low, forward), field(ground, low, right), (lowest, wrap)),
         )

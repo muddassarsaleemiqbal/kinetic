@@ -90,7 +90,8 @@ pub(crate) fn surface_kind(world: &World, cell: CellPos) -> Option<SoilKind> {
     if let Some((k, _)) = top {
         return Some(*k);
     }
-    world.kind_at(cell, world.solid_units(cell))
+    let spot = world.spot(cell);
+    spot.kind_at(spot.solid_units())
 }
 
 /// Nanometres of water in `rate` over `dt`, rounded to the nearest nanometre (bounded to the puddle's range, so
@@ -148,7 +149,7 @@ type Ticked = ((PatchKey, Vec<Laid>), Option<f64>);
 fn ticked(world: &World, weather: &Weather, key: PatchKey, (falls, under): (Falls, u32)) -> Ticked {
     let origin = key.origin();
     let middle = CellPos::new(origin.x + PATCH_CELLS / 2, origin.z + PATCH_CELLS / 2);
-    let (mut cells, mut slumped, mut lay) = (Vec::new(), None, None);
+    let (mut cells, mut slumped, mut lay, mut last) = (Vec::new(), None, None, None);
     let Some(patch) = world.patch(key) else { return ((key, cells), slumped) };
     let behind = weather.shades.light.map(|light| hidden(world, origin, light));
     let kept = !world.roofs().is_empty() || !world.casters().is_empty() || behind.is_some_and(|b| b != 0);
@@ -163,7 +164,7 @@ fn ticked(world: &World, weather: &Weather, key: PatchKey, (falls, under): (Fall
             }
             let kind = surface_kind(world, cell);
             let now = match kind {
-                Some(kind) => weathered(world, weather, (cell, patch, kind), &falls),
+                Some(kind) => weathered(world, weather, (cell, patch, kind), (&falls, &mut last)),
                 None => on_paving(world, &mut lay, (cell, patch), &falls),
             };
             let Some(((moisture, depths), puddle_nm)) = now else { continue };
@@ -199,7 +200,8 @@ fn remembers(
         return loosened;
     }
     let states = [world.moisture(cell), moisture].map(|byte| Condition::wet(f64::from(byte) / 255.0));
-    let [old, new] = bank_laws(world, (cell, world.solid_units(cell)), states);
+    let spot = world.spot(cell);
+    let [old, new] = bank_laws(&spot, spot.solid_units(), states);
     if old == new {
         return loosened;
     }
@@ -268,12 +270,16 @@ fn kept_off(world: &World, weather: &Weather, (cell, hill): (CellPos, bool), mut
     Falls { evaporation, skin, ..falls }
 }
 
+/// A cell of ground, what fell on it, and what it is after.
+type After = (Cell, Falls, Cell);
+
 /// The ground of `cell` after `falls`, its moisture byte and the rest of it, and the water standing on it; none where nothing soaks, on bare rock.
+/// Most of a patch's cells are as the one before them: `last` is what the last one worked out came to.
 fn weathered(
     world: &World,
     weather: &Weather,
     (cell, patch, kind): (CellPos, &FinePatch, SoilKind),
-    falls: &Falls,
+    (falls, last): (&Falls, &mut Option<After>),
 ) -> Option<((u8, Depths), u32)> {
     let (moisture, _) = patch.moisture_frost(cell)?;
     let was =
@@ -287,7 +293,10 @@ fn weathered(
         let standing = was.standing.saturating_add(falls.rain).saturating_sub(falls.evaporation);
         return Some(((SATURATED, Depths { damp: 0, ..was.depths }), standing));
     }
-    let now = was.weathered(falls);
+    let now = match last {
+        Some((cell, fell, now)) if *cell == was && fell == falls => *now,
+        _ => last.insert((was, *falls, was.weathered(falls))).2,
+    };
     Some(((now.moisture, now.depths), now.standing))
 }
 

@@ -5,7 +5,7 @@
 
 use kn_math::DVec3;
 use kn_terrain_contact::{MAX_SAMPLES, PatchQuery, PatchSample};
-use kn_terrain_world::{CELL, CellPos, UNIT, World};
+use kn_terrain_world::{CELL, CellPos, Spot, UNIT, World};
 use kn_units::{Meters, Newtons, Pascals};
 
 use super::law::{Crossed, crossed, crossed_in, kept, unfrozen, yields_to};
@@ -25,24 +25,33 @@ use crate::Edit;
 /// each tyre leaving a gravel road for it dug the gravel at its edge deeper.
 #[must_use]
 pub fn pressed_depth(world: &World, cell: CellPos, width: Meters) -> Meters {
-    let pressure = world.preconsolidation(cell);
-    let (solid, original) = (world.solid_units(cell), world.original_units(cell));
-    if world.strata(cell).is_some_and(|s| original - solid >= s.soil_depth()) {
+    pressed_at(&world.spot(cell), width)
+}
+
+/// [`pressed_depth`] at `spot`.
+#[must_use]
+pub fn pressed_at(spot: &Spot<'_>, width: Meters) -> Meters {
+    let pressure = spot.preconsolidation();
+    if pressure.value() <= 0.0 {
+        return Meters::new(0.0);
+    }
+    let [solid, original] = spot.heights();
+    if spot.strata().is_some_and(|s| original - solid >= s.soil_depth()) {
         return Meters::new(0.0);
     }
     let solid = units_m(solid);
     let from = units_m(original).max(solid);
-    let Some(bank) = crossed_in(world, (cell, unfrozen(world, cell)), from, solid).last() else {
+    let Some(bank) = crossed_in(spot, unfrozen(spot), from, solid).last() else {
         return Meters::new(0.0);
     };
     let z = bank.sinkage(width, pressure);
-    let dug = units_m(world.dug_units(cell));
-    if pressure.value() <= 0.0 || bank.top <= dug {
+    let dug = units_m(spot.dug_units());
+    if bank.top <= dug {
         return z;
     }
     // Soil laid as fill keeps no height it was laid at: there, a sinkage that reaches up through all it lost of its layer,
     // within a hundredth past the memory's rounding, came from over it.
-    let through = world.fill(cell).is_empty() || z.value() >= 0.99 * (bank.bottom - bank.top) - UNIT.value();
+    let through = spot.fill().is_empty() || z.value() >= 0.99 * (bank.bottom - bank.top) - UNIT.value();
     if through { Meters::new(bank.bottom - dug) } else { z }
 }
 
@@ -67,8 +76,9 @@ pub fn ground_ahead(world: &World, (ahead, right): (DVec3, DVec3), width: Meters
     [-0.375, -0.125, 0.125, 0.375].map(|r| {
         let p = ahead + right * (r * width.value());
         let cell = CellPos::under(Meters::new(p.x), Meters::new(p.z));
-        let yielded = pressed_depth(world, cell, width);
-        let datum = Meters::new(units_m(world.solid_units(cell)) + yielded.value());
+        let spot = world.spot(cell);
+        let yielded = pressed_at(&spot, width);
+        let datum = Meters::new(units_m(spot.solid_units()) + yielded.value());
         Ahead { cell, datum, yielded }
     })
 }
@@ -140,9 +150,9 @@ pub struct GroundPoint {
     pub cell: CellPos,
 }
 
-/// Where the bank at `cell` stood before any wheel, m: its own soil as laid or as a tool left it, and its fill as thick as it was laid.
-fn first(world: &World, cell: CellPos) -> f64 {
-    units_m(world.original_units(cell) - world.dug_units(cell) + world.laid_units(cell))
+/// Where the bank at `spot` stood before any wheel, m: its own soil as laid or as a tool left it, and its fill as thick as it was laid.
+fn first(spot: &Spot<'_>) -> f64 {
+    units_m(spot.original_units() - spot.dug_units() + spot.laid_units())
 }
 
 /// The ground under the patch `q` that `found` answered, at each of its sample points, each placed at the centre of
@@ -163,8 +173,9 @@ pub fn ground_points(world: &World, q: &PatchQuery, found: &PatchSample, width: 
             let p = centre + forward * f.value() + right * r.value();
             let cell = CellPos::under(Meters::new(p.x), Meters::new(p.z));
             let bank = h.value() - l.value();
-            let datum = bank + pressed_depth(world, cell, width).value();
-            let lay = Meters::new(datum.min(first(world, cell).max(bank)));
+            let spot = world.spot(cell);
+            let datum = bank + pressed_at(&spot, width).value();
+            let lay = Meters::new(datum.min(first(&spot).max(bank)));
             GroundPoint { at: cell_middle(cell) - centre, surface: *h, datum: Meters::new(datum), lay, cell }
         })
         .collect()

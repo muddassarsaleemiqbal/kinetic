@@ -15,16 +15,16 @@ mod springing;
 #[cfg(test)]
 mod tests;
 
-pub use bearing::{capacity_at, firm_beside};
+pub use bearing::{carries, firm_beside, founded};
 pub use cover::snow_ahead;
 pub use dug::dug;
 pub(crate) use law::bank_laws;
 pub use law::{Crossed, bank_law, crossed, lean, virgin_pressure, yields_to};
 pub use memory::{
-    Ahead, GroundPoint, Virgin, cell_middle, compaction_ahead, ground_ahead, ground_points, pressed_depth, remembered,
-    remembered_each, remembered_on, standing, virgin, virgin_of, within_capacity,
+    Ahead, GroundPoint, Virgin, cell_middle, compaction_ahead, ground_ahead, ground_points, pressed_at, pressed_depth,
+    remembered, remembered_each, remembered_on, standing, virgin, virgin_of, within_capacity,
 };
 pub use roll::rolled_edits;
 pub use rut::{floor_units, plane_height, plane_rut_edits, rim_rut_edits, rut_edits, rut_floor, rut_height};
-pub use sample::{SURFACE_TEMPERATURE, sample, soil_left};
+pub use sample::{SURFACE_TEMPERATURE, is_rock, sample, soil_left};
 pub use springing::{Springing, compaction_springing};

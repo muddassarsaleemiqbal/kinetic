@@ -142,7 +142,6 @@ impl World {
     /// The surface at `cell`, solid and loose, in metres.
     #[must_use]
     pub fn surface(&self, cell: CellPos) -> f64 {
-        let solid = i32::try_from(self.solid_units(cell)).map_or(0.0, f64::from);
-        (solid + loose_units(self.loose_ticks(cell))) * UNIT.value()
+        self.spot(cell).surface()
     }
 }

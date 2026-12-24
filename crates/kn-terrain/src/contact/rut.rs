@@ -96,6 +96,9 @@ pub(super) struct Under {
     pub along: f64,
 }
 
+/// Room for the cells under a patch, as many as a truck's wheel has under it.
+const ROOM: usize = 32;
+
 /// The cells whose middles lie under a patch at `centre`, `length` along `forward` and `width` along `right`, in cell
 /// order.
 pub(super) fn cells_under(
@@ -109,16 +112,19 @@ pub(super) fn cells_under(
     let reach = half_l.hypot(half_w);
     let under = |p: DVec3| CellPos::under(Meters::new(p.x), Meters::new(p.z));
     let (lo, hi) = (under(centre - DVec3::new(reach, 0.0, reach)), under(centre + DVec3::new(reach, 0.0, reach)));
-    let mut out = Vec::new();
+    let mut out = Vec::with_capacity(ROOM);
     for z in lo.z..=hi.z {
+        let south = (f64_of(z) + 0.5) * CELL.value();
+        let (along_z, across_z) = ((south - centre.z) * forward.z, (south - centre.z) * right.z);
         for x in lo.x..=hi.x {
-            let cell = CellPos::new(x, z);
-            let c = DVec3::new((f64_of(x) + 0.5) * CELL.value(), centre.y, (f64_of(z) + 0.5) * CELL.value());
-            let (along, across) = ((c - centre).dot(forward), (c - centre).dot(right));
+            let east = (f64_of(x) + 0.5) * CELL.value();
+            let along = (east - centre.x) * forward.x + along_z;
+            let across = (east - centre.x) * right.x + across_z;
             if along.abs() > half_l || across.abs() > half_w {
                 continue;
             }
-            out.push(Under { cell, middle: c, on_line: centre + forward * along, along });
+            let (cell, middle) = (CellPos::new(x, z), DVec3::new(east, centre.y, south));
+            out.push(Under { cell, middle, on_line: centre + forward * along, along });
         }
     }
     out

@@ -1,6 +1,8 @@
 //! The pass: plan every awake block in parallel, make the blocks the flows reach, then let every touched block
 //! gather its new ticks in parallel. Only whole ticks move, so the total is exact.
 
+use std::sync::LazyLock;
+
 use rayon::prelude::*;
 
 use kn_terrain_soil::{Ledger, SoilKind};
@@ -63,6 +65,18 @@ pub fn relax_pass(world: &mut World) -> usize {
     usize::try_from(flowed).unwrap_or(usize::MAX)
 }
 
+/// Where a flow lands from each cell of its block in each of [`DIRS`]: which of the nine blocks round its own, row by row, and which cell of that.
+static LANDS: LazyLock<[[(u8, u8); 8]; BLOCK_AREA]> = LazyLock::new(|| {
+    let own = BlockKey::of(CellPos::new(0, 0));
+    core::array::from_fn(|from| {
+        core::array::from_fn(|dir| {
+            let to = target(own, from, dir);
+            let place = 3 * (to.z.div_euclid(BLOCK_CELLS) + 1) + to.x.div_euclid(BLOCK_CELLS) + 1;
+            (u8::try_from(place).unwrap_or(0), u8::try_from(to.in_block()).unwrap_or(0))
+        })
+    })
+});
+
 /// The cell a flow lands on.
 fn target(key: BlockKey, from: usize, dir: usize) -> CellPos {
     let o = key.origin();
@@ -75,37 +89,39 @@ fn target(key: BlockKey, from: usize, dir: usize) -> CellPos {
 /// Returns the ticks no cell could hold, and which of the nine blocks round it something moved in or beside ([`beside`]): they stay awake.
 fn gather(key: BlockKey, block: &mut LooseBlock, plans: &[Plan]) -> (Ledger, u16) {
     // The cells soil leaves or comes to, as they are first met; the rest stay as they are.
-    let mut met: Vec<usize> = Vec::new();
-    let mut cells: Vec<Option<[u64; 8]>> = vec![None; BLOCK_AREA];
-    let mut count = |i: usize, f: &dyn Fn(&mut u64, u64), ticks: &[u32; 8]| {
-        let Some(slot) = cells.get_mut(i) else { return };
-        let cell = slot.get_or_insert_with(|| {
-            met.push(i);
-            block.cell(i).map(u64::from)
-        });
+    let mut met: Vec<(usize, [u64; 8])> = Vec::with_capacity(BLOCK_AREA);
+    let mut places = [u16::MAX; BLOCK_AREA];
+    let mut count = |i: usize, f: fn(&mut u64, u64), ticks: &[u32; 8]| {
+        let Some(place) = places.get_mut(i) else { return };
+        if *place == u16::MAX {
+            *place = u16::try_from(met.len()).unwrap_or(u16::MAX);
+            met.push((i, block.cell(i).map(u64::from)));
+        }
+        let Some((_, cell)) = met.get_mut(usize::from(*place)) else { return };
         for (n, &t) in cell.iter_mut().zip(ticks) {
             f(n, u64::from(t));
         }
     };
     let own = find(plans, key);
     for f in own.iter().flat_map(|p| &p.flows) {
-        count(f.from, &|n, t| *n = n.saturating_sub(t), &f.ticks);
+        count(f.from, |n, t| *n = n.saturating_sub(t), &f.ticks);
     }
-    for (dx, dz) in (-1..=1).flat_map(|dz| (-1..=1).map(move |dx| (dx, dz))) {
+    for (n, (dx, dz)) in (0u8..).zip((-1..=1).flat_map(|dz| (-1..=1).map(move |dx| (dx, dz)))) {
         let Some(p) = find(plans, key.offset(dx, dz)) else {
             continue;
         };
+        // Seen from the block they come from, this one lies the other way.
+        let here = 8 - n;
         for f in &p.flows {
-            let to = target(p.key, f.from, f.dir);
-            if BlockKey::of(to) == key {
-                count(to.in_block(), &|n, t| *n += t, &f.ticks);
+            let lands = LANDS.get(f.from).and_then(|from| from.get(f.dir));
+            if let Some((_, to)) = lands.filter(|(place, _)| *place == here) {
+                count(usize::from(*to), |n, t| *n += t, &f.ticks);
             }
         }
     }
     let mut spill = Ledger::new();
     let mut awake = 0;
-    for &i in &met {
-        let Some(&Some(c)) = cells.get(i) else { continue };
+    for (i, c) in met {
         awake |= beside(i);
         let mut value = [0u32; 8];
         for ((v, n), k) in value.iter_mut().zip(c).zip(SoilKind::ALL) {

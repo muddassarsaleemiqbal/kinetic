@@ -7,6 +7,8 @@ use crate::world::World;
 
 /// Cells along a window's side: the block's 16 and one on each side.
 const SIDE: i64 = BLOCK_CELLS + 2;
+/// The same.
+const ACROSS: usize = 18;
 
 /// The loose soil's height on a cell, in 40 µm units: each kind's ticks over its loose density, since one unit of
 /// soil at `ρ` kg/m³ weighs exactly `ρ` ticks (`terrain.md` §2.4).
@@ -35,9 +37,13 @@ impl Window {
         Self { heights }
     }
 
-    /// The surface at local `lx`, `lz` (each `-1..=16`).
-    pub(crate) fn height(&self, lx: i64, lz: i64) -> f64 {
-        let i = usize::try_from((lz + 1) * SIDE + (lx + 1)).unwrap_or(usize::MAX);
-        self.heights.get(i).copied().unwrap_or(0.0)
+    /// The surface at the block's cell in column `x` and row `z`, and at the eight round it in [`crate::coord::DIRS`]' order.
+    pub(crate) fn round(&self, x: usize, z: usize) -> Option<(f64, [f64; 8])> {
+        let row = |down: usize| {
+            let from = (z + down) * ACROSS + x;
+            self.heights.get(from..from + 3).and_then(|three| <[f64; 3]>::try_from(three).ok())
+        };
+        let ([nw, n, ne], [w, own, e], [sw, s, se]) = (row(0)?, row(1)?, row(2)?);
+        Some((own, [nw, n, ne, w, e, sw, s, se]))
     }
 }

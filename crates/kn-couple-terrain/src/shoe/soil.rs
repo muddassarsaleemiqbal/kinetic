@@ -1,8 +1,9 @@
 //! What the soil under a contact carries and resists, from the ground's own cells (`docs/decisions.md` §142, §144).
 
 use kn_math::DVec3;
-use kn_terrain::{capacity_at, pressed_depth};
+use kn_terrain::{carries, pressed_depth};
 use kn_terrain_contact::{MAX_SAMPLES, PatchSample};
+use kn_terrain_soil::Founded;
 use kn_terrain_world::{CellPos, World as Ground};
 use kn_units::Meters;
 
@@ -49,21 +50,23 @@ pub(super) struct Face {
     pub width: f64,
     /// How high the firm ground beside the patch stands over the virgin datum its depth is measured from.
     pub beside: f64,
+    /// What it stands on.
+    pub on: Founded,
 }
 
 impl Face {
-    /// The mean pressure the soil `found` bears at most with the face `z` under the datum: Terzaghi's `q_u` at the depth
-    /// `D` its base stands under the firm ground beside it ([`kn_terrain::capacity_at`]), on a flat patch its whole
+    /// The mean pressure the soil under it bears at most with the face `z` under the datum: Terzaghi's `q_u` at the depth
+    /// `D` its base stands under the firm ground beside it ([`kn_terrain::carries`]), on a flat patch its whole
     /// depth. Under a wheel's front arc the base rises by `x² / 2r` from its lowest point to the ground it meets, so its
     /// mean depth over the chord is a third of `z` less, and `q_u`, linear in `D`, averaged round the arc as Bekker
     /// averages his plate pressure, is `q_u` at that mean depth.
-    pub(super) fn bears(&self, found: &PatchSample, z: f64) -> f64 {
-        self.capacity(found, self.beside + if self.radius.is_some() { z - z / 3.0 } else { z })
+    pub(super) fn bears(&self, z: f64) -> f64 {
+        self.capacity(self.beside + if self.radius.is_some() { z - z / 3.0 } else { z })
     }
 
-    /// What the soil `found` carries with the face's base `depth` under the firm ground beside it.
-    pub(super) fn capacity(&self, found: &PatchSample, depth: f64) -> f64 {
-        capacity_at(found, [self.width, self.length].map(Meters::new), Meters::new(depth)).value()
+    /// What that soil carries with the face's base `depth` under the firm ground beside it.
+    pub(super) fn capacity(&self, depth: f64) -> f64 {
+        carries(&self.on, Meters::new(depth)).value()
     }
 }
 
@@ -75,7 +78,7 @@ impl Face {
 pub(super) fn carried_load(found: &PatchSample, face: &Face, z: f64) -> (f64, f64) {
     let law = &found.bekker.law;
     let Face { radius, length, width, .. } = *face;
-    let most = face.bears(found, z);
+    let most = face.bears(z);
     let (area, mean) = match radius {
         Some(r) => {
             let chord = libm::sqrt(2.0 * r * z.max(0.0));
@@ -118,10 +121,12 @@ pub(super) fn settled(carries: impl Fn(f64) -> f64, load: f64, deepest: f64) -> 
 /// The height of the highest bedrock under `cells`, each brought to `at` along the hill `lie`: each cell's first surface less its soil's depth (the strata's
 /// soil over bedrock); minus infinity under ground with no strata.
 pub(super) fn bedrock(ground: &Ground, cells: &[CellPos; MAX_SAMPLES], (at, lie): (DVec3, &Lie)) -> f64 {
-    cells
-        .iter()
-        .filter_map(|&cell| {
-            let rock = ground.strata(cell).map(|s| units_m(ground.original_units(cell) - s.soil_depth()))?;
+    let new = |i: usize, cell: &CellPos| !cells.iter().take(i).any(|c| c == cell);
+    let each = cells.iter().enumerate().filter(|&(i, cell)| new(i, cell));
+    each.map(|(_, &cell)| cell)
+        .filter_map(|cell| {
+            let spot = ground.spot(cell);
+            let rock = spot.strata().map(|s| units_m(spot.original_units() - s.soil_depth()))?;
             Some(rock - lie.rise(middle(cell) - at))
         })
         .fold(f64::NEG_INFINITY, f64::max)

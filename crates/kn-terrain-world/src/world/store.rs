@@ -1,6 +1,6 @@
 //! The terrain state and its plain reads and writes.
 
-use kn_terrain_soil::{Condition, Ledger, MELTING_POINT, SoilKind};
+use kn_terrain_soil::{Condition, Ledger, SoilKind};
 use kn_units::Meters;
 
 use crate::cave::MARCH;
@@ -182,20 +182,7 @@ impl World {
     /// kelvin.
     #[must_use]
     pub fn condition(&self, cell: CellPos) -> Condition {
-        let wet = Condition::wet(f64::from(self.moisture(cell)) / 255.0);
-        let Some(patch) = self.patches.get(PatchKey::of(cell)) else { return wet };
-        let depths = patch.depths(cell);
-        if depths.frozen == 0 {
-            return wet;
-        }
-        let skin = f64::from(patch.road().temperature_ck) / 100.0;
-        let under = if skin > 0.0 { 0.5 * (MELTING_POINT.value() - skin) } else { 0.0 };
-        Condition {
-            frozen: Meters::new(f64::from(depths.frozen) * 1e-9),
-            thawed: Meters::new(f64::from(depths.thawed) * 1e-9),
-            chill: under.max(1.0),
-            ..wet
-        }
+        self.spot(cell).condition()
     }
 
     /// Every made patch, in key order.

@@ -150,7 +150,7 @@ impl GroundTyre {
         let mut edits =
             self.left((None, ground), (found, road.normal), (road.point.y, 0.0, found.query.length.value()), false);
         edits.retain(
-            |edit| !matches!(edit, Edit::Press { cell, .. } if presses.lip(ground, *cell, road.point.y).is_some()),
+            |edit| !matches!(edit, Edit::Press { cell, .. } if presses.lip(ground, &ground.spot(*cell), road.point.y).is_some()),
         );
         for edit in &mut edits {
             if let Edit::Press { cell, floor, .. } = edit {

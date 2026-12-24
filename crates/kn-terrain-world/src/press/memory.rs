@@ -35,7 +35,7 @@ const DECADES: f64 = 6.0;
 const ROUNDING: f64 = 0.25;
 
 /// The pressure a word stands for: none for zero.
-fn decode(word: u32) -> Pascals {
+pub(crate) fn decode(word: u32) -> Pascals {
     if word == 0 {
         return Pascals::new(0.0);
     }

@@ -4,7 +4,7 @@
 
 use kn_math::DVec3;
 use kn_terrain_contact::{PatchQuery, PatchSample};
-use kn_terrain_soil::{Footing, capacity};
+use kn_terrain_soil::{Footing, Founded};
 use kn_terrain_world::{CELL, CellPos, World};
 use kn_units::{Meters, Pascals};
 
@@ -33,14 +33,18 @@ pub fn firm_beside(world: &World, q: &PatchQuery) -> Meters {
     Meters::new(side(-out).min(side(out)))
 }
 
-/// What the soil `found` under a contact `width` by `length` carries, its base `depth` under the firm ground beside it
+/// A contact `width` by `length` on the soil `found` under it, for [`carries`] to ask at any depth.
+#[must_use]
+pub fn founded(found: &PatchSample, [width, length]: [Meters; 2]) -> Founded {
+    let b = &found.bearing;
+    Founded::new(&Footing::new(width, length), b.cohesion, b.friction, b.unit_weight)
+}
+
+/// What the soil under a contact `on` it ([`founded`]) carries, its base `depth` under the firm ground beside it
 /// ([`firm_beside`]): `q_u(D) = c N_c s_c + γ D N_q s_q + ½ γ B N_γ s_γ` (Terzaghi 1943; Vesić 1973; Das 2010, ch. 3),
 /// `D` none where that ground lies lower than the base, and no more than the footing's width, the range of Terzaghi's
 /// shallow footing (Das 2010, §3.2).
 #[must_use]
-pub fn capacity_at(found: &PatchSample, [width, length]: [Meters; 2], depth: Meters) -> Pascals {
-    let footing = Footing::new(width, length);
-    let shallow = Meters::new(depth.value().clamp(0.0, footing.width.value().max(0.0)));
-    let b = &found.bearing;
-    capacity(&footing, shallow, b.cohesion, b.friction, b.unit_weight)
+pub fn carries(on: &Founded, depth: Meters) -> Pascals {
+    on.capacity(Meters::new(depth.value().clamp(0.0, on.width().value().max(0.0))))
 }

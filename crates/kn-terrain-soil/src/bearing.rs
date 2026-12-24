@@ -6,4 +6,4 @@ mod capacity;
 #[cfg(test)]
 mod tests;
 
-pub use capacity::{Factors, Footing, Shape, capacity, factors, local_shear};
+pub use capacity::{Factors, Footing, Founded, Shape, capacity, factors, local_shear};

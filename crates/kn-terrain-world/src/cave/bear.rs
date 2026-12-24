@@ -98,7 +98,7 @@ fn worst(world: &World, b: &Bearing, loads: &[Bearing]) -> Option<Block> {
     let shores = world.shores_near(PatchKey::of(b.cell), float(REACH) * CELL.value());
     let mut found: Option<Block> = None;
     for way in DIRS {
-        let line = Line::new(world, b, way, &shores);
+        let Some(line) = Line::new(world, b, way, &shores) else { continue };
         for toe in line.toes() {
             if let Some(block) = line.worst(world, b, loads, toe)
                 && found.is_none_or(|f| block.lacks > f.lacks)
@@ -126,9 +126,17 @@ struct Line {
 }
 
 impl Line {
-    fn new(world: &World, b: &Bearing, way: Dir, shores: &[Shore]) -> Self {
+    /// None where no ground before the load lies low enough under it for a face it can break.
+    fn new(world: &World, b: &Bearing, way: Dir, shores: &[Shore]) -> Option<Self> {
         let pace = pace(way);
         let half = whole(0.5 * b.breadth.value() / pace);
+        // Loose soil and shores only raise a toe.
+        let mut walk = world.walk();
+        let mut solid = |n: i64| float(walk.solid_units(along(b.cell, way, n))) * UNIT.value();
+        let stood = solid(0);
+        if !(half + 1..=REACH).any(|n| stood - solid(n) >= LEAST) {
+            return None;
+        }
         let back = BEHIND + half + 1;
         let cells = || (-back..=REACH).map(|n| (n, along(b.cell, way, n)));
         let units = |c: CellPos| float(world.solid_units(c));
@@ -141,7 +149,7 @@ impl Line {
             })
             .collect();
         let held = RefCell::new(cells().map(|_| Vec::new()).collect());
-        Self { way, pace, bank, front, back, half, held }
+        Some(Self { way, pace, bank, front, back, half, held })
     }
 
     fn at(of: &[f64], back: i64, n: i64) -> f64 {

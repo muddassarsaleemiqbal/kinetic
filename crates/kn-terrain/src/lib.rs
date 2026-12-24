@@ -6,11 +6,11 @@ mod step;
 mod weather;
 
 pub use contact::{
-    Ahead, Crossed, GroundPoint, SURFACE_TEMPERATURE, Springing, Virgin, bank_law, capacity_at, cell_middle,
-    compaction_ahead, compaction_springing, crossed, dug, firm_beside, floor_units, ground_ahead, ground_points, lean,
-    plane_height, plane_rut_edits, pressed_depth, remembered, remembered_each, remembered_on, rim_rut_edits,
-    rolled_edits, rut_edits, rut_floor, rut_height, sample, snow_ahead, soil_left, standing, virgin, virgin_of,
-    virgin_pressure, within_capacity, yields_to,
+    Ahead, Crossed, GroundPoint, SURFACE_TEMPERATURE, Springing, Virgin, bank_law, carries, cell_middle,
+    compaction_ahead, compaction_springing, crossed, dug, firm_beside, floor_units, founded, ground_ahead,
+    ground_points, is_rock, lean, plane_height, plane_rut_edits, pressed_at, pressed_depth, remembered,
+    remembered_each, remembered_on, rim_rut_edits, rolled_edits, rut_edits, rut_floor, rut_height, sample, snow_ahead,
+    soil_left, standing, virgin, virgin_of, virgin_pressure, within_capacity, yields_to,
 };
 pub use kn_terrain_soil as soil;
 pub use kn_terrain_world as world;

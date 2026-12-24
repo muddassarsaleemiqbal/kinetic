@@ -72,13 +72,52 @@ impl Shape {
     /// The shape factors of `footing` at friction angle `friction`.
     #[must_use]
     pub fn of(footing: &Footing, friction: Radians) -> Self {
+        Self::with(footing, &factors(friction), friction)
+    }
+
+    /// The same where the [`factors`] `f` at that friction angle are known.
+    fn with(footing: &Footing, f: &Factors, friction: Radians) -> Self {
         let r = footing.aspect();
-        let f = factors(friction);
         Self {
             s_c: 1.0 + r * f.n_q / f.n_c,
             s_q: 1.0 + r * libm::tan(friction.value().max(0.0)),
             s_gamma: 1.0 - 0.4 * r,
         }
+    }
+}
+
+/// A footing on one soil: what its bearing capacity holds at every depth, worked out once for many depths to be asked of it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Founded {
+    factors: Factors,
+    shape: Shape,
+    cohesion: f64,
+    unit_weight: f64,
+    width: f64,
+}
+
+impl Founded {
+    /// `footing` in soil of cohesion `cohesion`, friction angle `friction` and unit weight `unit_weight` (`γ = ρ g`, N/m³).
+    #[must_use]
+    pub fn new(footing: &Footing, cohesion: Pascals, friction: Radians, unit_weight: PascalsPerMeter) -> Self {
+        let factors = factors(friction);
+        let shape = Shape::with(footing, &factors, friction);
+        let (cohesion, unit_weight) = (cohesion.value(), unit_weight.value());
+        Self { factors, shape, cohesion, unit_weight, width: footing.width.value() }
+    }
+
+    /// The footing's smaller side.
+    #[must_use]
+    pub const fn width(&self) -> Meters {
+        Meters::new(self.width)
+    }
+
+    /// Its ultimate bearing capacity at `depth`.
+    #[must_use]
+    pub fn capacity(&self, depth: Meters) -> Pascals {
+        let (f, s) = (&self.factors, &self.shape);
+        let (c, g, z, b) = (self.cohesion, self.unit_weight, depth.value().max(0.0), self.width);
+        Pascals::new(c * f.n_c * s.s_c + g * z * f.n_q * s.s_q + 0.5 * g * b * f.n_gamma * s.s_gamma)
     }
 }
 
@@ -92,10 +131,7 @@ pub fn capacity(
     friction: Radians,
     unit_weight: PascalsPerMeter,
 ) -> Pascals {
-    let f = factors(friction);
-    let s = Shape::of(footing, friction);
-    let (c, g, z, b) = (cohesion.value(), unit_weight.value(), depth.value().max(0.0), footing.width.value());
-    Pascals::new(c * f.n_c * s.s_c + g * z * f.n_q * s.s_q + 0.5 * g * b * f.n_gamma * s.s_gamma)
+    Founded::new(footing, cohesion, friction, unit_weight).capacity(depth)
 }
 
 /// Terzaghi's reduced strength for local shear failure in loose or soft soil: `c' = ⅔ c`, `tan φ' = ⅔ tan φ`

@@ -128,15 +128,30 @@ impl World {
     /// steep as a damp one.
     #[must_use]
     pub fn lies(&self, cell: CellPos, kind: SoilKind, deep: Meters) -> Radians {
-        self.slope(cell, kind, deep).angle()
+        self.wetness(cell).slope(cell, kind, deep).angle()
     }
 
-    /// [`Self::lies`] as it is found.
+    /// What makes loose soil lie as it does in the block of `cell`: its patch, and the ground's own moisture, which is one for all of it.
+    pub(crate) fn wetness(&self, cell: CellPos) -> Wetness<'_> {
+        Wetness { world: self, patch: self.patches.get(PatchKey::of(cell)), base: self.ground.base_moisture(cell) }
+    }
+}
+
+/// See [`World::wetness`].
+#[derive(Clone, Copy)]
+pub(crate) struct Wetness<'a> {
+    world: &'a World,
+    patch: Option<&'a FinePatch>,
+    base: u8,
+}
+
+impl Wetness<'_> {
+    /// [`World::lies`] on `cell` of its block, as it is found.
     pub(crate) fn slope(&self, cell: CellPos, kind: SoilKind, deep: Meters) -> Slope {
-        let (patch, base) = (self.patches.get(PatchKey::of(cell)), self.ground.base_moisture(cell));
+        let (patch, base) = (self.patch, self.base);
         let moisture = patch.and_then(|p| p.moisture_frost(cell)).map_or(base, |(m, _)| m);
         let frozen = patch.is_some_and(|p| p.depths(cell).frozen > 0);
-        if frozen && kind != SoilKind::Snow && moisture > 0 && self.condition(cell).hard() {
+        if frozen && kind != SoilKind::Snow && moisture > 0 && self.world.condition(cell).hard() {
             return Slope::Stiff(CRUST.max(kind.params().repose.value()));
         }
         let row = lies_table().get(kind.index());
@@ -145,7 +160,9 @@ impl World {
         let wetted = if deep > TOPSOIL { TOPSOIL.value() / deep.value() } else { 1.0 };
         Slope::Rises(core + (skin - core) * wetted)
     }
+}
 
+impl World {
     /// Whether neither water nor frost has changed what `kind` holds together with at `cell` from what it does in its own state.
     #[must_use]
     pub fn plain(&self, cell: CellPos, kind: SoilKind) -> bool {

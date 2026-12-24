@@ -34731,3 +34731,37 @@ figure, and a change that quietly adds or takes energy will move the second.
 - The works' two halves of a step run on the calling thread or on every thread, whichever has been quicker (`kn_physics::Quicker`): the slower way is tried again once in 64 steps. A step held up by something else on the machine counts as twice the mean at most: at its full time one such step had sent the works the slower way for 150 more. The clock chooses the threads and nothing else, as in §1366. Results never depend on them.
 
 **Left.** The dozer's and the digger's time is now nearly all on one thread and in their own sums: the relaxation of the heap, the pile before the blade, the tracks' looks. T2's budget of 2 ms is for one tyre look of 1 to 2.5 µs (`terrain.md` §7), and ours takes about 7 on a thread.
+
+## 1273. A cell is looked up once for all that is asked of it, and a footing worked out once for every depth (2026-12-24)
+
+Third batch on speed-work.md's S15 to S28. It changes no result: the hashes of all eleven scenes are §1272's.
+
+**What cost.** Counted with callgrind on the build before it: one tyre's look at its ground took 212,000 instructions a step in C1, 36 % of the frame,
+and one shoe's 62,000 in T2, 35 %. Almost none of it was soil mechanics. Every question about a cell (its height, its memory, its strata, its fill, its
+frost, how it leans) looked for the cell's patch again, a tyre asks some twenty of each of its cells, and where no patch is made yet each height was
+interpolated anew between the macro ground's four nodes. The bearing capacity's `N_q`, `N_c` and `N_γ`, an exponential and three tangents, were worked out
+twice for each depth asked of one footing, though they depend on the friction angle alone, and a wheel that climbs its rut asks some twenty depths.
+
+**What was done.**
+
+- `Spot` (`kn-terrain-world`, `world/spot.rs`): one cell with its patch, and the macro height where it has none. The world's own questions about a cell are
+  its, so both give one answer. The contact laws, `sample`, `pressed_depth`, the bedrock under a shoe and the tyre's ledges ask it.
+- A patch of sixteen points a hand's breadth across lies in four to six cells: `sample` and `bedrock` read each once.
+- `Founded` (`kn-terrain-soil`): a footing on one soil with its factors and shape, asked for its capacity at any depth. `capacity` is one such question, and
+  `kn_terrain::carries` takes the place of `capacity_at`.
+- The points that bear a tread (`lanes.rs`) are settled once, not once for the slope and again for the floor.
+- **Loads beside faces.** `bear_pass` laid eight lines of 41 cells from each wheel, read three times a cell, to look for the foot of a face 25 cm deep. Loose
+  soil and shores only raise a foot, so where no solid ground before the load lies 25 cm under it there is none: that is read first, along a `Walk` that
+  looks a patch up only where the line comes into another.
+
+- **Weather.** Most of a patch's cells are as the one before them: a cell in the same state under the same weather takes its answer.
+- **Sliding soil.** What makes loose soil lie as it does (its patch, the ground's own moisture) is looked up once a block; a cell's height and its eight
+  neighbours' are read as three rows; where each flow lands comes from a table, so a block takes from its neighbours only what crosses to it; and soil of one
+  kind is shared out without remainders.
+
+**What it bought**, in instructions: a tyre's look 54 % less, a shoe's 42 % less, the weather over tilled land 53 %, a relaxation pass 22 %, the look for
+faces beside loads 91 %. The first six frames of C1 take 19 % less in all, T2's
+23 %, T4's 24 % and T6's 18 %.
+
+**Ideas of the open engines tried here** (`research/open-engines-2026-12.md`): 28, the slope-following method for a shoe's settling, is turned down: with the
+factors kept, all the halvings of T2's wheels are 1 to 2 % of its frame, and the method would give every scene a new result for that.
