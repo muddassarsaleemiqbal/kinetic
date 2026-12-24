@@ -22,6 +22,12 @@ use kn_articulation::Source;
 /// Newton steps at most for the sliding point's multiplier: quadratic from a start that never overshoots.
 const MULTIPLIER_STEPS: usize = 60;
 
+/// The least radius of a disk that friction is found on, N s: below it, its square, and those of the impulses on it, are no
+/// longer numbers with sixteen places, and near 1e-162 are zero. Friction that dies away under a normal that does, by the same
+/// share each substep, came there in 124 steps, and what put it back on its circle was zero over zero (a rod laid
+/// on the ground, decisions §1229).
+const LEAST: f64 = 1e-140;
+
 impl Part<'_> {
     /// `J_a M⁻¹ J_bᵀ`: row `a`'s velocity for a unit impulse along row `b`, two rows of one contact point, on the
     /// same sides.
@@ -76,6 +82,9 @@ impl Part<'_> {
 /// A point's two friction impulses `lambda`, updated together for their rows' velocities `v` with the rows' effective
 /// inverse mass `[k₁₁, k₁₂, k₂₂]`, onto the disk of radius `limit`.
 pub(crate) fn disk_block(lambda: [f64; 2], v: [f64; 2], k: [f64; 3], limit: f64) -> (f64, f64) {
+    if limit <= LEAST {
+        return (0.0, 0.0);
+    }
     let ([k11, k12, k22], [lambda1, lambda2], [v1, v2]) = (k, lambda, v);
     // K's eigenvectors (columns of a rotation) and eigenvalues, the larger first.
     let half = 0.5 * (k11 - k22);
@@ -108,9 +117,6 @@ pub(crate) fn disk_block(lambda: [f64; 2], v: [f64; 2], k: [f64; 3], limit: f64)
     let (tp, tq) = (lp - vp / l1, if k2 > 0.0 { lq - vq / k2 } else { lq });
     if tp * tp + tq * tq <= limit * limit {
         return back(tp, tq);
-    }
-    if limit <= 0.0 {
-        return (0.0, 0.0);
     }
     // Sliding: the disk's point nearest the target in K's metric, `x_i = k_i t_i / (k_i + μ)` with `μ ≥ 0` putting it
     // on the circle. A direction that moves nothing goes to zero for any `μ > 0`; if the moving one alone fits, it

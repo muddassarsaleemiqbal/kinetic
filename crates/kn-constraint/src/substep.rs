@@ -120,18 +120,22 @@ impl Scene<'_> {
         let drives = phase("free.drives", || drives(self.joints));
         let starts = self.starts();
         let free = FreeMotion { drives: &drives, statics, g, base, h };
-        let faults = core::sync::atomic::AtomicU64::new(0);
         let mut work = general_awake(self.trees.as_mut_slice(), &self.lone.general_trees);
-        work.par_iter_mut().with_min_len(TREE_CHUNK).for_each(|(ti, t)| {
-            if !free.of(*ti, t) {
-                // A singular inertia or a state no longer finite: the tree stops where it started, counted.
+        let failed: Vec<usize> = work
+            .par_iter_mut()
+            .with_min_len(TREE_CHUNK)
+            .filter_map(|(ti, t)| (!free.of(*ti, t)).then_some(*ti))
+            .collect();
+        // What the held forces alone flung out of all bounds has its free motion without them.
+        let failed = self.take_back_flung(starts, &free, failed);
+        for tree in failed {
+            // A singular inertia or a state no longer finite: the tree stops where it started, counted.
+            if let Some(t) = self.trees.get_mut(tree) {
                 t.restore_start(statics);
                 sleep(t);
-                faults.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+                *self.faults += 1;
             }
-        });
-        *self.faults += faults.into_inner();
-        self.take_back_flung(starts, &free);
+        }
         self.keep_leaned(h);
     }
 

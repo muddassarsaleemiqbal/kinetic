@@ -31797,6 +31797,21 @@ cable's over an edge has a way of its own.
 **Checked.** Two 63 kg cubes that whirl at 10 rad/s, 1 m apart, on a spring of 8 Hz keep their distance and their energy to 1e-4 over ten seconds, at one substep a step and at four, the spring set once. Of 40,000 new open linkages (seeds from 4000200001, their
 lines let turn by up to a radian a step) 8 gain with it and 23 without. The plough's top link follows its line.
 
+## 1229. A free motion that comes to nothing finite has another try without its held forces; friction that dies away is none (`kn-constraint` `held/flung.rs`, `substep.rs`, `solve/disk.rs`; follows §1300) (2026-12-24)
+
+**Context.** The search for faults stopped two of 25,000 new open linkages for a state that was no number: 4000413945 at its second step, 4000502579 at its 124th.
+
+**What it was.**
+
+1. A 450 kg arm at the end of three light parts met its stop. The gear between the first two passed the blow on, and its impulse was held through the next free motion: 4.5 kN m on a hinge that 1.3 kg turns on. The Runge-Kutta steps, sized to the
+   spin at the substep's start, ran away. §1300 takes back a held force that flings a part, but it looked only at motions that had come to an end; this tree was stopped where it stood and counted as a fault before.
+2. A rod lay on the ground, its friction dying away under four contacts whose pushes did, by the same share each substep. Near 1e-162 N s the square of an impulse is zero, and what puts friction back on its circle divided the one by the other.
+
+**Decision.** A tree with held forces whose free motion fails is one they flung: it goes back to the substep's start with those that share them and moves again without. It is stopped and counted only if that fails too. Friction under a limit of 1e-140 N s or
+less is none.
+
+**Checked.** Both linkages hold, and are tests; the friction block gives a number no longer than its limit for limits down to the smallest there is.
+
 ## 1226. Up to a stair, at a run or from a stand (`kn-couple-person` `run.rs`, `walk.rs`, `walk/high.rs`; person-body-balance.md §2.4; follows §1225, §1265) (2026-12-24)
 
 **Context.** Someone who ran at 2.8 to 3.2 m/s up to a stair fell before its third step in 12 of 24 runs, its first step at 20.00 to 20.35 m; from a stand 0.9 m before a single 170 mm step 4 of 72 fell. The tests' own starts all held.

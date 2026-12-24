@@ -112,12 +112,22 @@ impl Scene<'_> {
         gaps.fold(0.0, kn_math::det::max)
     }
 
-    /// Moves the trees that held forces flung round again without them (module documentation).
-    pub(crate) fn take_back_flung(&mut self, starts: Starts, free: &FreeMotion<'_>) {
-        let far =
-            |trees: &[Tree], (tree, start): &(usize, Tree)| trees.get(*tree).map_or(0.0, |t| turned(start, t, free.h));
+    /// Moves the trees that held forces flung round again without them (module documentation), and those of `failed`, whose
+    /// free motion came to nothing finite. Returns the ones of those that have none without them either.
+    ///
+    /// A gear's push of 4.5 kN m, left from the blow a 450 kg arm had met its stop with, held on a 1.3 kg one turned it so
+    /// far within the substep that its Runge-Kutta steps, sized to its spin at the start, ran away (decisions §1229).
+    pub(crate) fn take_back_flung(&mut self, starts: Starts, free: &FreeMotion<'_>, failed: Vec<usize>) -> Vec<usize> {
+        let far = |trees: &[Tree], (tree, start): &(usize, Tree), failed: &[usize]| match trees.get(*tree) {
+            Some(_) if failed.contains(tree) => f64::INFINITY,
+            Some(t) => turned(start, t, free.h),
+            None => 0.0,
+        };
         let flung = |(tree, start): &&(usize, Tree)| {
             self.trees.get(*tree).is_some_and(|t| {
+                if failed.contains(tree) {
+                    return true;
+                }
                 let (now, was) = (t.kinetic_energy(), start.kinetic_energy());
                 let thrown = turned(start, t, free.h) > TURNED && (now > GREW * was || self.opened(*tree) > OPENED);
                 let pried = |k: &Held| matches!(k.row, Some(HeldRow::External(_)));
@@ -126,7 +136,7 @@ impl Scene<'_> {
         };
         let mut on: Vec<usize> = starts.iter().filter(flung).map(|&(tree, _)| tree).collect();
         if on.is_empty() {
-            return;
+            return failed;
         }
         let all: Vec<usize> = starts.iter().map(|&(tree, _)| tree).collect();
         // Every tree that shares a held force with one of them, and those that share one with these.
@@ -138,10 +148,11 @@ impl Scene<'_> {
         {
             on.push(next);
         }
-        let worst = |trees: &[Tree]| {
-            starts.iter().filter(|(tree, _)| on.contains(tree)).map(|s| far(trees, s)).fold(0.0, kn_math::det::max)
+        let worst = |trees: &[Tree], failed: &[usize]| {
+            let on = starts.iter().filter(|(tree, _)| on.contains(tree));
+            on.map(|s| far(trees, s, failed)).fold(0.0, kn_math::det::max)
         };
-        let was = worst(self.trees);
+        let was = worst(self.trees, &failed);
         let mut first = Vec::new();
         for (tree, start) in starts.iter().filter(|(tree, _)| on.contains(tree)) {
             if let Some(t) = self.trees.get_mut(*tree) {
@@ -156,16 +167,17 @@ impl Scene<'_> {
         for &tree in &on {
             moved &= self.trees.get_mut(tree).is_none_or(|t| free.of(tree, t));
         }
-        if moved && worst(self.trees) < was {
+        if moved && worst(self.trees, &[]) < was {
             for (of, f) in &forces {
                 self.let_go(*of, f, 0.0);
             }
-            return;
+            return failed.into_iter().filter(|tree| !on.contains(tree)).collect();
         }
         for (tree, t) in first {
             if let Some(place) = self.trees.get_mut(tree) {
                 *place = t;
             }
         }
+        failed
     }
 }

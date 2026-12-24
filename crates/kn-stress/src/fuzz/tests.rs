@@ -315,11 +315,12 @@ fn vehicles_land_and_machines_lower_their_loads() {
 /// that held one that had turned away from it (decisions §1301); friction that went by a rate its spring had turned round, and a
 /// damper by one that a gear had taken away (§1303); and arms that a stiff spring's held force and a gear's flung (§1300).
 /// Then two whose springs join members that swing past each other (§1223), and one with a stop damped 190 times over whose rate
-/// its gear had taken up (§1224).
+/// its gear had taken up (§1224). And two whose motion came to no number (§1229): 413,945, a gear's held push that flung a light
+/// arm, and 502,579, a rod on the ground whose friction died away.
 #[test]
 fn linkages_gain_nothing() {
     let mended = [649, 999, 1179, 350, 2265, 6955, 54_216, 50_466, 8_605, 8_713, 110_465, 103_414, 129_630];
-    for seed in mended.into_iter().chain([14_619, 62_730, 213_823]) {
+    for seed in mended.into_iter().chain([14_619, 62_730, 213_823, 413_945, 502_579]) {
         let outcome = super::run(4_000_000_000 + seed, false);
         assert!(outcome.is_ok(), "{seed}: {:?}", outcome.err());
     }
@@ -339,10 +340,11 @@ fn closed_linkages_gain_nothing() {
     }
 }
 
-/// People driven about at random, blown on, pushed, put out and struck stay in one piece and over the ground (§1306).
+/// People driven about at random, blown on, pushed, put out and struck stay in one piece and over the ground (§1306). The last
+/// was flung by its held forces until its motion was no number (§1229).
 #[test]
 fn people_hold() {
-    for seed in super::PEOPLE..super::PEOPLE + 6 {
+    for seed in (super::PEOPLE..super::PEOPLE + 6).chain([super::PEOPLE + 127]) {
         assert_eq!(super::run(seed, false), Ok(()), "{seed}");
     }
 }

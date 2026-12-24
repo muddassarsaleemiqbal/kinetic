@@ -60,3 +60,17 @@ fn a_nearly_isotropic_block_stays_finite() {
     assert!(a.is_finite() && b.is_finite(), "{a}, {b}");
     assert!((a.hypot(b) - 0.383_721_815_650_715_06).abs() < 1e-12, "{a}, {b}");
 }
+
+/// Friction under a normal that has all but died away: whatever the normal, down to the smallest number there is, the answer
+/// is a number, no longer than the disk's radius.
+#[test]
+fn friction_that_dies_away_stays_a_number() {
+    let k = [1.0 / 200.0, 0.0, 1.0 / 1040.0];
+    for power in 0..323 {
+        let limit = 10_f64.powi(-power);
+        for lambda in [[0.0, 0.0], [3.0 * limit, -2.0 * limit], [20.0 * limit, 0.0]] {
+            let (a, b) = disk_block(lambda, [4.0 * limit, 0.5 * limit], k, limit);
+            assert!((a * a + b * b).sqrt() <= limit * (1.0 + 1e-9), "1e-{power}: {a}, {b}");
+        }
+    }
+}
