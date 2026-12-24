@@ -49,7 +49,7 @@ pub use scenario::Scenario;
 pub use shed::{Shed, load};
 pub use snowed::{Lies, Morning, Snowed};
 pub use stand::{Aid, Stand};
-pub use storm::{Gauge, Grounded, Storm, StormSplit, round_trip};
+pub use storm::{Gauge, Grounded, Reached, Storm, StormSplit, round_trip};
 pub use town::{Lines, Tally, Town};
 pub use yard::{Hangs, Item, Stands, Yard};
 

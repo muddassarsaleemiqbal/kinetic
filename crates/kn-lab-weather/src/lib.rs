@@ -46,6 +46,7 @@ mod panel;
 mod plot;
 mod plough;
 mod plugin;
+mod reached;
 mod readings;
 mod river;
 mod sim;

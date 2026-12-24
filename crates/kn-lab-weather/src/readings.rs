@@ -2,7 +2,7 @@
 //! bench is still to carry named.
 
 use kn_stress::machines::cold::Phase;
-use kn_stress::weather::{Item, Lanes, Stand, Storm, WeatherBench};
+use kn_stress::weather::{Item, Lanes, Reached, Stand, Storm, WeatherBench};
 use kn_units::{Kelvin, Meters, MetersPerSecond};
 use kn_weather::Deck;
 use kn_weather_lightning::{LightningStrikeEvent, TargetKind, thunder_delay};
@@ -137,7 +137,8 @@ pub(crate) fn bench(lab: &Lab) -> Vec<String> {
 /// What else a monster scene's weather reaches: its vehicles, its craft offshore and the sea under them, and its parked
 /// vehicles.
 fn reached(storm: &Storm) -> Vec<String> {
-    let mut out = Vec::new();
+    let marked: Vec<Reached> = storm.reaches().into_iter().map(|(_, what, _)| what).collect();
+    let mut out: Vec<String> = crate::reached::told(&marked).into_iter().collect();
     if let Some(site) = storm.site() {
         out.push(format!("{} machines on the site under the rain and the wind", site.machines()));
     }

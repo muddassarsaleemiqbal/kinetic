@@ -32893,6 +32893,9 @@ tracks there has its upper works and its massless arm in one box; it is given th
 Its bench 3 has one box over each pair of tracks too, slimmed so that the tracks are seen. The digger there carries its bucket curled under its stick, the dozer its blade up, as such machines do on their way, and the belted tractor has its cab and hood (`crawl/look.rs`). The bars
 that show each road wheel's load stand beside the track now, where the machine over it cannot hide them.
 
+The weather lab's map showed nothing of the machines, parked cars and craft that its bench 6 is about: at a thousandth of the island's size they are dots of five millimetres. Each has a mark now, half a kilometre and more across, that goes where it does (`Storm::reaches`); machines within a
+kilometre of the site's middle are one mark, since they stand closer than a map can show. The panel says what each colour is.
+
 
 ## 1333. Gear teeth that stop short of the gear they mesh with, and a bath whose liquid clears its walls (`kn_shell::works::gears`, `kn_lab_machines::works::power`; the flicker check's CK-5; F7) (2026-12-24)
 

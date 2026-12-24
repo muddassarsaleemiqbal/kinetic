@@ -90,6 +90,11 @@ impl Parked {
         Self { cars: places.iter().enumerate().map(car).collect(), law: ageing(Chemistry::Nmc) }
     }
 
+    /// Where each stands on the map, and whether in a shed.
+    pub(super) fn places(&self) -> impl Iterator<Item = ((Meters, Meters), bool)> + '_ {
+        self.cars.iter().map(|car| (car.at, car.indoors))
+    }
+
     /// `dt` passes under `weather` as it stands at `now`.
     pub(super) fn stand(&mut self, weather: &WeatherWorld, now: Seconds, dt: Seconds) {
         for car in &mut self.cars {

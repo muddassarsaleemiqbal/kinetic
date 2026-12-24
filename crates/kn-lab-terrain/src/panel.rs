@@ -165,7 +165,7 @@ pub(crate) fn refresh(
     ));
     let spare = lab.site.spare();
     if spare > 0.05 {
-        out.push((format!("{spare:.0} kg of soil on the spade\n"), PLAIN));
+        out.push((format!("{spare:.0} kg of soil dug or carted off and not laid back\n"), PLAIN));
     }
     if let Some((water, soil)) = lab.site.water() {
         out.push((format!("{water:.2} m3 of water on the ground, {soil:.1} kg of soil in it\n"), PLAIN));

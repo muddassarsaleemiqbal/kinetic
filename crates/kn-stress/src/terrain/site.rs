@@ -704,6 +704,11 @@ impl Site {
         Self { world, works: Works::new(terrain, weather, machines) }
     }
 
+    /// Where its machines that say so are on the ground (east, south), in their order ([`Machine::place`]).
+    pub fn places(&self) -> impl Iterator<Item = (Meters, Meters)> + '_ {
+        self.works.machines.iter().filter_map(|m| m.place(&self.world))
+    }
+
     /// A lightning flash on what stands at `at` ([`Works::strike`]).
     pub fn strike(&mut self, at: (Meters, Meters), charge: Coulombs, pick: u64) -> bool {
         self.works.strike(&self.world, at, charge, pick)

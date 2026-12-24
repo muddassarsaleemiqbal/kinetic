@@ -4,8 +4,8 @@ use bevy::prelude::*;
 use kn_shell::{LabPlugin, Roll, camera, tip};
 
 use crate::{
-    avalanche, bridge, bursts, fitted, lanes, map, marks, mast, outlook, panel, plot, plough, river, sim, sky, snowed,
-    stand, tarped, wire, woods, yard,
+    avalanche, bridge, bursts, fitted, lanes, map, marks, mast, outlook, panel, plot, plough, reached, river, sim, sky,
+    snowed, stand, tarped, wire, woods, yard,
 };
 
 /// The weather lab.
@@ -26,6 +26,7 @@ impl Plugin for WeatherLabPlugin {
             .init_resource::<Roll<tarped::Drawn>>()
             .init_resource::<Roll<bursts::Dot>>()
             .init_resource::<Roll<wire::Part>>()
+            .init_resource::<Roll<reached::Mark>>()
             .init_resource::<Roll<fitted::Part>>()
             .add_systems(Startup, (camera::spawn, panel::spawn, kn_shell::daylight::day, sky::spawn, tip::spawn))
             .add_systems(
@@ -43,6 +44,7 @@ impl Plugin for WeatherLabPlugin {
                     tarped::show,
                     bursts::show,
                     wire::show,
+                    reached::show,
                     fitted::show,
                     mast::turn,
                 )

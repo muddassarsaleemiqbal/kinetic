@@ -73,6 +73,11 @@ impl Offshore {
         &self.sea
     }
 
+    /// Where on the map the craft are.
+    pub(super) const fn at(&self) -> (Meters, Meters) {
+        self.at
+    }
+
     /// The craft's world.
     #[must_use]
     pub const fn scene(&self) -> &Scene {
