@@ -15,7 +15,7 @@
 //!   wide, it can reach it (EN 13232-3; Iwnicki, *Handbook of Railway Vehicle Dynamics*, 2006, ch. 4).
 
 use kn_math::DVec3;
-use kn_physics::{ExternalKind, RowSide, World};
+use kn_physics::{Burden, ExternalKind, RowSide};
 use kn_rail::table::ContactTable;
 use kn_rail_network::{CheckRail, Side};
 
@@ -95,7 +95,7 @@ impl Wheelset {
     /// refused the row.
     pub(super) fn set_check(
         &self,
-        world: &mut World,
+        world: &mut impl Burden,
         rails: &Rails<'_>,
         (centre, track): (DVec3, &Track),
         radius: f64,

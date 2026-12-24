@@ -19,17 +19,20 @@ fn millimetres(depth: f64) -> u16 {
 impl Terrain {
     /// Makes the fine patch `key`, where it is not: water stands only on made ground, and rain falls only there.
     pub fn make(&mut self, key: PatchKey) {
+        self.reach(key);
         self.world.make(key);
     }
 
     /// Sets the water standing on `cell`, nm; false, and nothing set, where its patch is not made.
     pub fn set_water(&mut self, cell: CellPos, nm: u32) -> bool {
+        self.reach(PatchKey::of(cell));
         let patch = self.world.patch_mut(PatchKey::of(cell));
         patch.map(|p| p.set_puddle_nm(cell, nm)).is_some()
     }
 
     /// Sets the water standing on every cell of the patch `key`, nm, row by row, as [`Self::set_water`] does on one.
     pub fn set_puddles(&mut self, key: PatchKey, nm: &[u32]) {
+        self.reach(key);
         let Some(patch) = self.world.patch_mut(key).filter(|patch| patch.puddles() != nm) else { return };
         let o = key.origin();
         let cells = (0..PATCH_CELLS).flat_map(|z| (0..PATCH_CELLS).map(move |x| CellPos::new(o.x + x, o.z + z)));
@@ -41,6 +44,7 @@ impl Terrain {
     /// Melts up to `melt` off the loose snow lying on each cell of the patch `key`: a bank a blade threw up. Its water stands
     /// where it lay.
     pub fn thaw(&mut self, key: PatchKey, melt: KilogramsPerSquareMeter) {
+        self.reach(key);
         let area = CELL.value() * CELL.value();
         let Some((most, _)) = ticks_in(Kilograms::new(melt.value() * area)) else { return };
         let most = u32::try_from(most).unwrap_or(u32::MAX);
@@ -70,6 +74,7 @@ impl Terrain {
     /// Lays open water, whose still surface stands at `level(x, z, ground)` where there is any, over every made patch: once a second,
     /// as the weather ticks. What it covers is soaked through, bears by its buoyant weight and caves from under its faces.
     pub fn flood(&mut self, level: impl Fn(Meters, Meters, Meters) -> Option<Meters>) {
+        self.come_abreast();
         for key in self.world.patch_keys() {
             let o = key.origin();
             let mut depths = Vec::with_capacity(1024);
@@ -107,6 +112,7 @@ impl Terrain {
     /// Takes up to `ticks` of `kind` off the top of `cell` and returns how many: its loose soil first, then its bank, which
     /// comes up a whole 40 µm unit at a time, what is not taken of it left lying loose.
     pub fn wash(&mut self, cell: CellPos, kind: SoilKind, ticks: u32) -> u32 {
+        self.reach(PatchKey::of(cell));
         let lying = self.world.loose_ticks(cell).get(kind.index()).copied().unwrap_or(0);
         if ticks > lying {
             self.turn_up(cell, kind, ticks);
@@ -116,6 +122,7 @@ impl Terrain {
 
     /// Lets `ticks` of `kind` down on `cell`.
     pub fn settle(&mut self, cell: CellPos, kind: SoilKind, ticks: u32) {
+        self.reach(PatchKey::of(cell));
         self.world.deposit_wide(cell, kind, u64::from(ticks));
     }
 

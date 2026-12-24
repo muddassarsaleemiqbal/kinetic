@@ -1,6 +1,6 @@
 //! What the soil under a contact carries and resists, from the ground's own cells (`docs/decisions.md` §142, §144).
 
-use kn_math::DVec3;
+use kn_math::{DVec3, halved_by};
 use kn_terrain::{carries, pressed_depth};
 use kn_terrain_contact::{MAX_SAMPLES, PatchSample};
 use kn_terrain_soil::Founded;
@@ -108,13 +108,14 @@ pub(super) fn climb(over: f64, radius: f64, travel: f64) -> f64 {
 }
 
 /// The depth in `0..=deepest` at which `carries`, rising with depth, carries `load`: bisected to a nanometre, far under
-/// the ground's 40 µm unit.
+/// the ground's 40 µm unit, looking only where the answer is not plain (`docs/decisions.md` §1274).
 pub(super) fn settled(carries: impl Fn(f64) -> f64, load: f64, deepest: f64) -> f64 {
-    let (mut lo, mut hi) = (0.0, deepest.max(0.0));
-    while hi - lo > 1e-9 {
-        let mid = 0.5 * (lo + hi);
-        if carries(mid) < load { lo = mid } else { hi = mid }
+    let (deepest, mut steps) = (deepest.max(0.0), 0);
+    let mut left = deepest;
+    while left > 1e-9 {
+        (left, steps) = (0.5 * left, steps + 1);
     }
+    let [_, hi] = halved_by([0.0, deepest], steps, 1e-12, (|z: f64| carries(z) - load, |over: f64| over < 0.0));
     hi
 }
 

@@ -11,7 +11,7 @@
 //!   an unfinished track has none either: its wheelset is derailed there.
 
 use kn_math::DVec3;
-use kn_physics::{Pose, World};
+use kn_physics::{Burden, Pose};
 use kn_rail_network::{EdgeEnd, End, Event, Leg, Link, Network, SwitchState};
 use kn_units::Meters;
 
@@ -63,7 +63,7 @@ impl Wheelset {
     }
 
     /// Pushes it as the blades it is forcing do, `radius` under its axle where its flange meets them.
-    pub(super) fn wedge(&self, world: &mut World, network: &Network, pose: &Pose, u: &Under, radius: f64) {
+    pub(super) fn wedge(&self, world: &mut impl Burden, network: &Network, pose: &Pose, u: &Under, radius: f64) {
         let moving = world.velocity(self.axle.body).map_or(DVec3::ZERO, |v| v.0);
         let along = moving.dot(u.tangent);
         if along == 0.0 {

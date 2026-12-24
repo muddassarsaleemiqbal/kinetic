@@ -16,6 +16,10 @@ pub fn complete(e: f64) -> (f64, f64) {
     let mut sum = k2 / 2.0;
     let mut power = 0.5;
     for _ in 0..STEPS {
+        // Met, they stay so, and nothing more comes to the sum.
+        if a == b {
+            break;
+        }
         let c = (a - b) / 2.0;
         let mean = (a + b) / 2.0;
         b = sqrt(a * b);

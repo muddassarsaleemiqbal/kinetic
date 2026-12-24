@@ -7,11 +7,13 @@
 //! notebook reads the world and writes down what it is told, and [`World::take`] does it all in the same order, craft by
 //! craft. The world is then as it would be had each craft loaded it in turn, bit for bit, however many threads there were.
 
+use kn_articulation::ExternalKind;
 use kn_body::{Place, Pose};
 use kn_constraint::Settings;
 use kn_math::DVec3;
 
-use super::{AddedInertia, BodyDamping, BodyId, JointId, Payload, World};
+use super::external::Sides;
+use super::{AddedInertia, BodyDamping, BodyId, ExternalRowId, JointId, Payload, RowSide, World};
 use crate::{Drive, JointMotion, MassProperties};
 
 /// What a craft's loads for the coming step are put on: the world, or a [`Notebook`] of what is to be put on it.
@@ -30,6 +32,10 @@ pub trait Burden {
     fn set_joint_drive(&mut self, joint: JointId, drive: Drive);
     /// See [`World::set_body_payload`].
     fn set_body_payload(&mut self, body: BodyId, payload: Payload, entry: DVec3) -> bool;
+    /// See [`World::set_external_row`].
+    fn set_external_row(&mut self, row: ExternalRowId, kind: ExternalKind) -> bool;
+    /// See [`World::set_external_row_sides`].
+    fn set_external_row_sides(&mut self, row: ExternalRowId, sides: &[RowSide]) -> bool;
 
     /// See [`World::pose`].
     fn pose(&self, body: BodyId) -> Option<Pose> {
@@ -79,6 +85,12 @@ impl Burden for World {
     fn set_body_payload(&mut self, body: BodyId, payload: Payload, entry: DVec3) -> bool {
         World::set_body_payload(self, body, payload, entry)
     }
+    fn set_external_row(&mut self, row: ExternalRowId, kind: ExternalKind) -> bool {
+        World::set_external_row(self, row, kind)
+    }
+    fn set_external_row_sides(&mut self, row: ExternalRowId, sides: &[RowSide]) -> bool {
+        World::set_external_row_sides(self, row, sides)
+    }
 }
 
 /// One thing to be put on the world.
@@ -90,6 +102,9 @@ enum Note {
     Added(BodyId, AddedInertia),
     Drive(JointId, Drive),
     Payload(BodyId, Payload, DVec3),
+    Row(ExternalRowId, ExternalKind),
+    /// A row's sides as the world keeps them; none where it refuses them.
+    Sides(ExternalRowId, Option<Sides>),
 }
 
 /// What a [`Notebook`] holds, for [`World::take`].
@@ -149,6 +164,15 @@ impl Burden for Notebook<'_> {
         self.notes.push(Note::Payload(body, payload, entry));
         self.takes(body, payload.is_valid() && entry.is_finite())
     }
+    fn set_external_row(&mut self, row: ExternalRowId, kind: ExternalKind) -> bool {
+        self.notes.push(Note::Row(row, kind));
+        self.world.takes_row(row, kind)
+    }
+    fn set_external_row_sides(&mut self, row: ExternalRowId, sides: &[RowSide]) -> bool {
+        let sides = self.world.fitting(row, sides);
+        self.notes.push(Note::Sides(row, sides));
+        sides.is_some()
+    }
 }
 
 impl World {
@@ -169,6 +193,12 @@ impl World {
                 Note::Drive(joint, drive) => self.set_joint_drive(joint, drive),
                 Note::Payload(body, payload, entry) => {
                     let _ = self.set_body_payload(body, payload, entry);
+                }
+                Note::Row(row, kind) => {
+                    let _ = self.set_external_row(row, kind);
+                }
+                Note::Sides(row, sides) => {
+                    let _ = self.lay_sides(row, sides);
                 }
             }
         }

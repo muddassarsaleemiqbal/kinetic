@@ -24,6 +24,7 @@ struct Writer {
 }
 
 impl Writer {
+    #[inline]
     fn bytes(&mut self, b: &[u8]) {
         self.out.extend_from_slice(b);
     }

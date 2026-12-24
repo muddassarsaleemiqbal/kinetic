@@ -112,6 +112,7 @@ struct Move {
 impl Terrain {
     /// Smooths the ruts of patch `key` by `rain` on bare ground.
     pub fn heal(&mut self, key: PatchKey, rain: KilogramsPerSquareMeter) {
+        self.reach(key);
         // The quickest soil's, so that no kind goes too far in a pass.
         let quickest = SoilKind::ALL.into_iter().filter_map(washes).fold(f64::MAX, f64::min);
         let mut left = rain.value().max(0.0);

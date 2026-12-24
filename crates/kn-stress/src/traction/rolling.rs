@@ -264,6 +264,20 @@ impl Rolling {
         }
     }
 
+    /// What [`Self::prepare`] sets, worked out without touching the world, beside other machines' (`GroundTyre::foresee`).
+    pub fn foresee(&mut self, world: &World, ground: &Ground) {
+        if !self.far {
+            GroundTyre::all_foresee(&mut self.tyres, world, ground);
+        }
+    }
+
+    /// The rows it foresaw set, after [`Self::foresee`].
+    pub fn set(&mut self, world: &mut World, ground: &Ground) {
+        for tyre in &mut self.tyres {
+            let _ = if self.far { tyre.prepare_far(world, ground) } else { tyre.prepare(world, ground) };
+        }
+    }
+
     /// [`Self::prepare`] with decks over the ground, such as a bridge's.
     pub fn prepare_over(&mut self, world: &mut World, ground: &Ground, decks: &Laid) {
         let _ = GroundTyre::all_prepare_over(&mut self.tyres, world, ground, decks);

@@ -1,7 +1,6 @@
 //! C1's scene, its budget and its measurement: T2's field laid in bands, with its hundred pickups, `k` fields side by
 //! side at scale `k`.
 
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
 
@@ -54,19 +53,13 @@ pub struct Reading {
     pub power: Option<Power>,
 }
 
-/// What a pickup shows the scene: its tyres' time, ns, summed, and its reading.
+/// What a pickup shows the scene: its reading.
 #[derive(Debug, Default)]
 pub struct Gauge {
-    clock: AtomicU64,
     reading: Mutex<Reading>,
 }
 
 impl Gauge {
-    pub(super) fn add(&self, start: Instant) {
-        let ns = u64::try_from(start.elapsed().as_nanos()).unwrap_or(u64::MAX);
-        self.clock.fetch_add(ns, Ordering::Relaxed);
-    }
-
     pub(super) fn set(&self, reading: Reading) {
         *self.reading.lock().unwrap_or_else(PoisonError::into_inner) = reading;
     }
@@ -149,14 +142,12 @@ impl Scene {
         Some(Self { site: Site::new(world, terrain, Weather::default(), machines), gauges })
     }
 
-    /// One 60 fps frame of four steps: its wall time, ms, the whole and the tyres' share.
+    /// One 60 fps frame of four steps: its wall time, ms, the whole and the pickups' share, which is their tyres' rows and ruts and what little their
+    /// drivers do: every phase of the site beside the solve but the terrain's own step.
     pub fn frame(&mut self) -> (f64, f64) {
-        let before: u64 = self.gauges.iter().map(|g| g.clock.load(Ordering::Relaxed)).sum();
         let start = Instant::now();
-        let _ = self.site.frame();
-        let total = start.elapsed().as_secs_f64() * 1e3;
-        let after: u64 = self.gauges.iter().map(|g| g.clock.load(Ordering::Relaxed)).sum();
-        (total, u32::try_from(after.saturating_sub(before) / 1000).map_or(f64::MAX, f64::from) / 1e3)
+        let split = self.site.frame();
+        (start.elapsed().as_secs_f64() * 1e3, split.terrain - split.ground)
     }
 
     /// What each pickup showed after the last step.

@@ -51,6 +51,7 @@ mod profile;
 mod spread;
 #[cfg(test)]
 mod tests;
+mod together;
 mod welded;
 mod wheelset;
 

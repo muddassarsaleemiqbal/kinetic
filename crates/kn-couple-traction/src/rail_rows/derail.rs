@@ -18,7 +18,7 @@
 //!   for, so a derailed vehicle here may still run further than a real one.
 
 use kn_math::DVec3;
-use kn_physics::{ExternalKind, RowSide, World};
+use kn_physics::{Burden, ExternalKind, RowSide};
 use kn_units::Meters;
 use libm::{hypot, sqrt};
 
@@ -59,7 +59,7 @@ impl Wheelset {
     }
 
     /// Sets the rows of a derailed wheelset: its wheels' flange tips on the bed under `u`, nothing on the rails.
-    pub(super) fn prepare_derailed(&mut self, world: &mut World, rails: &Rails<'_>, u: &Under) -> bool {
+    pub(super) fn prepare_derailed(&mut self, world: &mut impl Burden, rails: &Rails<'_>, u: &Under) -> bool {
         let Some(pose) = world.pose(self.axle.body) else { return false };
         let axle = pose.rotation * self.axle.axis;
         let left = if axle.dot(u.lateral) >= 0.0 { axle } else { -axle };
@@ -126,7 +126,7 @@ fn sleeper(station: f64, height: f64, radius: f64) -> Option<Edge> {
 /// what is crushed stays crushed until the wheel leaves the sleeper: struck at speed, an edge is cut through and throws
 /// the wheel hardly up.
 fn stand(
-    world: &mut World,
+    world: &mut impl Burden,
     patch: &mut Patch,
     (lever, frame): (DVec3, [DVec3; 3]),
     (sunk, radius, edge): (f64, f64, bool),

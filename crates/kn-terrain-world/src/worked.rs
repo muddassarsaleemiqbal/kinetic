@@ -21,7 +21,7 @@ pub struct Worked {
 }
 
 /// The cells of a made patch.
-fn cells(key: PatchKey) -> impl Iterator<Item = CellPos> {
+pub(crate) fn cells(key: PatchKey) -> impl Iterator<Item = CellPos> {
     let (px, pz) = key.coords();
     let (x0, z0) = (px * PATCH_CELLS, pz * PATCH_CELLS);
     (0..PATCH_CELLS).flat_map(move |z| (0..PATCH_CELLS).map(move |x| CellPos::new(x0 + x, z0 + z)))

@@ -20,8 +20,8 @@ use super::plant::{Panel, Plant};
 use crate::Hasher;
 use crate::save::part;
 use crate::scenes::machine::Act;
-use crate::terrain::Machine;
 use crate::terrain::mud::Lane;
+use crate::terrain::{Halved, Machine, halved};
 use crate::traction::bench::haul::Parts;
 use crate::traction::crawler::{body_moving, box_inertia};
 
@@ -364,17 +364,29 @@ impl Hauler {
     }
 }
 
-impl Machine for Hauler {
-    fn prepare(&mut self, world: &mut World, ground: &Ground) {
+impl Halved for Hauler {
+    fn begin(&mut self, world: &mut World) {
         let _ = self.drive(world);
         if let Some(bed) = &mut self.bed {
             let _ = bed.load.prepare(world);
         }
-        let _ = GroundTyre::all_prepare(&mut self.tyres, world, ground);
     }
 
-    fn commits(&mut self, world: &mut World, ground: &Ground, out: &mut Vec<Commit>) {
-        out.extend(GroundTyre::all_after(&mut self.tyres, world, ground));
+    fn look(&mut self, world: &World, ground: &Ground) {
+        GroundTyre::all_foresee(&mut self.tyres, world, ground);
+    }
+
+    fn set(&mut self, world: &mut World, ground: &Ground) {
+        for tyre in &mut self.tyres {
+            let _ = tyre.prepare(world, ground);
+        }
+    }
+
+    fn tell(&mut self, world: &World, ground: &Ground) -> Vec<Commit> {
+        GroundTyre::all_after(&mut self.tyres, world, ground)
+    }
+
+    fn rest(&mut self, world: &mut World, ground: &Ground, out: &mut Vec<Commit>) {
         if let Some(bed) = &mut self.bed {
             out.extend(bed.load.commits(world));
             // What a loader lets go of over it falls into it.
@@ -387,6 +399,20 @@ impl Machine for Hauler {
                 bed.weigh(world, plant.hoists(), h);
             }
         }
+    }
+}
+
+impl Machine for Hauler {
+    fn halved(&mut self) -> Option<&mut dyn Halved> {
+        Some(self)
+    }
+
+    fn prepare(&mut self, world: &mut World, ground: &Ground) {
+        halved::prepare(self, world, ground);
+    }
+
+    fn commits(&mut self, world: &mut World, ground: &Ground, out: &mut Vec<Commit>) {
+        halved::commits(self, world, ground, out);
     }
 
     fn fill(&mut self, world: &mut World, _: u32, soil: &mut Ledger) -> bool {

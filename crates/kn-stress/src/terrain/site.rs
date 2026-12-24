@@ -468,7 +468,7 @@ impl Works {
     fn set(&mut self, world: &mut World) {
         if self.streams {
             let near: Vec<(Meters, Meters)> = self.machines.iter().filter_map(|m| m.place(world)).collect();
-            if let Ok(done) = self.terrain.stream(&near) {
+            if let Ok(done) = self.terrain.stream_on(&near) {
                 self.streamed.brought += done.brought;
                 self.streamed.stowed += done.stowed;
             }
@@ -531,7 +531,12 @@ impl Works {
             self.machines.par_iter_mut().map(|m| m.halved().map(|half| half.tell(seen, ground))).collect();
         for (m, told) in self.machines.iter_mut().zip(told) {
             match told {
-                Some(told) => commits.extend(told),
+                Some(told) => {
+                    commits.extend(told);
+                    if let Some(half) = m.halved() {
+                        half.rest(world, ground, &mut commits);
+                    }
+                }
                 None => m.commits(world, ground, &mut commits),
             }
         }

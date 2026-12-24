@@ -333,11 +333,15 @@ impl GroundTyre {
         tyres.iter_mut().map(|t| t.prepare_over(world, ground, decks)).filter(|set| !set).count() == 0
     }
 
+    /// [`Self::foresee`] of all of `tyres`, at once.
+    pub fn all_foresee(tyres: &mut [Self], world: &World, ground: &Ground) {
+        let least = least(tyres.len(), 40);
+        tyres.par_iter_mut().with_min_len(least).for_each(|t| t.foresee(world, ground));
+    }
+
     /// [`Self::prepare`] of all of `tyres`, their looks at the ground taken at once. False where any's is.
     pub fn all_prepare(tyres: &mut [Self], world: &mut World, ground: &Ground) -> bool {
-        let seen: &World = world;
-        let least = least(tyres.len(), 40);
-        tyres.par_iter_mut().with_min_len(least).for_each(|t| t.foresee(seen, ground));
+        Self::all_foresee(tyres, world, ground);
         tyres.iter_mut().map(|t| t.prepare(world, ground)).filter(|set| !set).count() == 0
     }
 

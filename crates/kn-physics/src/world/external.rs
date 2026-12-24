@@ -21,6 +21,9 @@ use super::{BodyId, JointError, JointId, World};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]
 pub struct ExternalRowId(pub(crate) usize, pub(crate) u32);
 
+/// An external row's sides as the engine keeps them.
+pub(super) type Sides = [Option<ExternalSide>; 3];
+
 /// One side of an external row.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum RowSide {
@@ -111,8 +114,7 @@ impl World {
     /// (as [`World::add_external_row`] takes it); that refusal is counted ([`World::refused`]).
     pub fn set_external_row(&mut self, row: ExternalRowId, kind: ExternalKind) -> bool {
         let ri = self.row_at(row);
-        let live = self.externals.get(ri).is_some_and(|e| e.sides.iter().any(Option::is_some));
-        if !live || !valid(kind) {
+        if !self.takes_row(row, kind) {
             self.refused += 1;
             return false;
         }
@@ -129,6 +131,11 @@ impl World {
         self.measure_line(ri);
         self.wake_external(ri);
         true
+    }
+
+    /// Whether [`World::set_external_row`] takes `kind` for `row`.
+    pub(super) fn takes_row(&self, row: ExternalRowId, kind: ExternalKind) -> bool {
+        self.externals.get(self.row_at(row)).is_some_and(|e| e.sides.iter().any(Option::is_some)) && valid(kind)
     }
 
     /// Sets whether a compliant row's force is its mean over each substep in place of the one at its end: a spring
@@ -223,25 +230,30 @@ impl World {
     /// not valid (as [`World::add_external_row`] takes them) or that are on other bodies or joints; that refusal is
     /// counted ([`World::refused`]).
     pub fn set_external_row_sides(&mut self, row: ExternalRowId, sides: &[RowSide]) -> bool {
-        let ri = self.row_at(row);
-        let Ok(new) = self.external_sides(sides) else {
-            self.refused += 1;
-            return false;
-        };
+        let sides = self.fitting(row, sides);
+        self.lay_sides(row, sides)
+    }
+
+    /// `sides` as they are kept for `row`; none where [`World::set_external_row_sides`] refuses them.
+    pub(super) fn fitting(&self, row: ExternalRowId, sides: &[RowSide]) -> Option<Sides> {
+        let new = self.external_sides(sides).ok()?;
         let same = |a: &Option<ExternalSide>, b: &Option<ExternalSide>| match (a, b) {
             (Some(ExternalSide::Body { body: x, .. }), Some(ExternalSide::Body { body: y, .. })) => x == y,
             (Some(ExternalSide::Dof { joint: x, .. }), Some(ExternalSide::Dof { joint: y, .. })) => x == y,
             (None, None) => true,
             _ => false,
         };
-        let fits = self
-            .externals
-            .get(ri)
-            .is_some_and(|e| e.sides.iter().any(Option::is_some) && e.sides.iter().zip(&new).all(|(a, b)| same(a, b)));
-        if !fits {
+        let old = self.externals.get(self.row_at(row)).map(|e| &e.sides)?;
+        (old.iter().any(Option::is_some) && old.iter().zip(&new).all(|(a, b)| same(a, b))).then_some(new)
+    }
+
+    /// Puts [`World::fitting`]'s sides on `row`; false, and counted, where there are none.
+    pub(super) fn lay_sides(&mut self, row: ExternalRowId, sides: Option<Sides>) -> bool {
+        let ri = self.row_at(row);
+        let Some(new) = sides else {
             self.refused += 1;
             return false;
-        }
+        };
         if let Some(e) = self.externals.get_mut(ri) {
             e.sides = new;
             e.moved = 0.0;
@@ -360,7 +372,7 @@ impl World {
     }
 
     /// The engine's sides for the interface's, checked.
-    fn external_sides(&self, sides: &[RowSide]) -> Result<[Option<ExternalSide>; 3], JointError> {
+    fn external_sides(&self, sides: &[RowSide]) -> Result<Sides, JointError> {
         if sides.is_empty() || sides.len() > 3 {
             return Err(JointError::BadExternalRow);
         }

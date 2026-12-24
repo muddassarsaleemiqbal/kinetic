@@ -34770,3 +34770,58 @@ faces beside loads 91 %. The first six frames of C1 take 19 % less in all, T2's
 
 **Ideas of the open engines tried here** (`research/open-engines-2026-12.md`): 28, the slope-following method for a shoe's settling, is turned down: with the
 factors kept, all the halvings of T2's wheels are 1 to 2 % of its frame, and the method would give every scene a new result for that.
+
+## 1274. A train's wheelsets and the mixed traffic's pickups are set side by side, and halvings look only where they must (2026-12-24)
+
+S14, S19 and S27, C3's, C1's and C4's traction shares. It changes no result: their hashes stay.
+
+**What cost.** The 172 wheelsets found their rails one after another, and of each patch's work seven tenths was the shape of Hertz's ellipse: sixty
+halvings of its axis ratio, each with two elliptic integrals by twelve steps of the arithmetic-geometric mean.
+
+**What was done.**
+
+- `kn_physics::Burden` takes external rows and their sides, so a `Notebook` writes them down over a world that others read (as §1402 has the craft's
+  loads), and `Wheelset::prepare_all` and `finish_all` set and read a train's wheelsets on every thread where that is quicker (`Quicker`, §1272).
+- The mean stops where its two numbers have met, after five steps or so: from there on they stay as they are.
+- `B/A` goes nearly as the axis ratio's power −1.5, so a few secant steps in the logarithms find the ratio to its last digits. The halvings are then gone
+  through as before, but a half that lies far from that place, against what rounding moves it by, is told without a look. The bits are the sixty halvings'
+  own; where the ends of the first half looked at do not hold the answer between them, or it lies where the circle's series meets the integrals, all sixty
+  are done.
+- The same for any rising function is `kn_math::halved_by` (Dekker 1969 for the place): 40 halvings to the depth at which a tread's lugs carry their load
+  (§986) take some ten looks, with the same bits, and so do the 28 to the depth at which a shoe settles. It is no use where the function can fall on the way, as the springing soil's can (§529).
+- C1's pickups and haulers are `Halved` machines (§1272): their tyres look at the ground side by side, and what they set in the world waits for its turn. A
+  machine that does more after the step than tell the ground, as a hauler catching what is let go over its bed, does it in `Halved::rest`, in its turn.
+
+**What it bought.** An ellipse's shape takes 2.2 µs for 7.5 (Xeon 2.8 GHz), and a step of C3 works out 688; a wheelset's look takes 65,000 instructions for the
+128,000 before §1413 and this, and the train's are shared among the threads.
+
+## 1275. A working site brings its ground back a region a step, and runs what it missed over the next five seconds (2026-12-24)
+
+S21, T5's one bad frame, and idea 16 of `docs/research/open-engines-2026-12.md`. The ground ends the same.
+
+**What cost.** T5's ten vehicles come within 512 m of their next regions in the same step, its 1,728th. All ten were read back, and each patch had its seven
+missed ticks of weather, in that step: 376 ms, where a step's ground takes one. After a day away it would have been minutes.
+
+**What was done.** `Terrain::stream_on`, which a site's works call every step, brings back one region a call and puts one away. What the region missed is run a
+few patches a step, as many as get it done in 1,200 steps, and its patches' new ticks wait their turn behind the old. A vehicle at 40 m/s is 12 s from what is
+brought back, so it is long done by then. It is done at once where a machine is within 256 m, where a commit or soil on the move comes within a patch of the
+region, and before anything done to all the ground (a wait, a flood, laid snow). `Terrain::stream` still does everything at once, for setting a site up.
+
+**Why the ground is the same.** A patch's weather asks only its own cells, what stands over it and the weather of that tick, which is kept; so it does not matter
+when the tick is run, if it is run before anything else changes the patch. A save brings a copy up to date first, so no save or hash shows
+which way the ground came. The test holds a third terrain, and its save half way, to the ground that was never away.
+
+**What it does not do.** Ground read before it is up to date, as from a flyer 300 m off, is as it was put away, a few seconds' weather old.
+
+## 1276. A region put away is squeezed small on a thread of its own (2026-12-24)
+
+S21 again. The bytes are the same.
+
+**What cost.** A region of 177 worked patches took 208 million instructions to put away, four fifths of them its compression, in the step that did it. The game
+waits for neither: the region is out of reach, and its bytes are asked for only by a save or by its coming back.
+
+**What was done.** `Stowed` keeps its delta as `stow::packed::Packed`: written down in the step, compressed by one thread that lives as long as the program, or by
+whoever asks for the bytes before that thread has come to them. Either gives the same bytes, so nothing the ground does can show which it was. The patches' deltas
+and the soil dug from them (`World::dug_in`, a look at the patch's own arrays now and not three lookups a cell) are worked out side by side.
+
+**What it does not do.** The writing down, some fifth of the old cost, stays in the step: an error in it must leave the region as it was.

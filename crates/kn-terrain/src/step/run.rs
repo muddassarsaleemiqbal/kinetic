@@ -7,6 +7,7 @@ use kn_terrain_world::{
 };
 use kn_units::{KilogramsPerCubicMeter, Meters, MetersPerSecond, Newtons, Pascals, Seconds};
 
+use super::stream::Behind;
 use crate::contact::bank_law;
 use crate::weather::{Weather, weather_over, weather_tick};
 
@@ -208,7 +209,7 @@ impl Edit {
     }
 
     /// The cell the edit is about: a launch's is the cell under its start.
-    fn cell(&self) -> CellPos {
+    pub(super) fn cell(&self) -> CellPos {
         match self {
             Self::Bank { cell, .. }
             | Self::Cut { cell, .. }
@@ -268,6 +269,8 @@ pub struct Terrain {
     /// The weather of the last ticks, oldest first, back to the earliest a region put away has missed (streaming's
     /// catch-up, `terrain.md` §2.5); empty while no region is away.
     pub(super) history: Vec<Spell>,
+    /// The regions brought back whose missed weather is still being run ([`Self::stream_on`]), in the order they came.
+    pub(super) behind: Vec<Behind>,
     /// The loose snow [`Self::thaw`] has melted, ticks.
     pub(super) thawed: u64,
 }
@@ -276,7 +279,8 @@ impl Terrain {
     /// Fresh terrain over `ground`.
     #[must_use]
     pub fn new(ground: MacroMap) -> Self {
-        Self { world: World::new(ground), step: 0, cut: Vec::new(), ticks: 0, history: Vec::new(), thawed: 0 }
+        let (cut, history, behind) = (Vec::new(), Vec::new(), Vec::new());
+        Self { world: World::new(ground), step: 0, cut, ticks: 0, history, behind, thawed: 0 }
     }
 
     /// The world.
@@ -288,6 +292,7 @@ impl Terrain {
     /// Hands every loaded fine patch, in key order, to the weather to lay its snow depth and road film into
     /// (`kn-couple-weather`). Neither is kept in anything the step rebuilds.
     pub fn lay_weather(&mut self, mut lay: impl FnMut(PatchKey, &mut FinePatch)) {
+        self.come_abreast();
         for key in self.world.patch_keys() {
             if let Some(patch) = self.world.patch_mut(key) {
                 lay(key, patch);
@@ -338,6 +343,7 @@ impl Terrain {
             _ => None,
         };
         let loads: Vec<Bearing> = commits.iter().filter_map(bears).collect();
+        self.meet(&commits);
         for c in commits {
             self.apply(c, dt);
         }
@@ -355,12 +361,13 @@ impl Terrain {
             // A patch's tick stands for every step since its last one.
             let tick = Seconds::new(dt.value() * 240.0);
             let mut keys = self.world.patch_keys();
-            keys.retain(|&key| turn_of(key) == turn);
+            keys.retain(|&key| turn_of(key) == turn && !self.is_behind(key));
             let slumped = weather_over(&mut self.world, weather, tick, &keys);
             self.slump(&slumped);
             self.remember((*weather, tick, Some(turn)));
             self.world.bake_each(&keys);
         }
+        self.catch_on();
         self.step = self.step.wrapping_add(1);
         report
     }
@@ -368,6 +375,7 @@ impl Terrain {
     /// Lets `dt` pass under `weather` and nothing else happen: its ground soaks, drains, dries, freezes and thaws, a minute at a
     /// time. What stands on it stays where it is (`kn_couple_terrain::Drainage::wait` lets it run off).
     pub fn wait(&mut self, weather: &Weather, dt: Seconds) {
+        self.come_abreast();
         let mut left = dt.value();
         while left > 0.0 {
             let tick = Seconds::new(left.min(MINUTE));
@@ -500,11 +508,18 @@ impl Terrain {
         fits
     }
 
-    /// The whole terrain, with its step count and the weather the regions put away have missed.
+    /// The whole terrain, with its step count and the weather the regions put away have missed. A region still behind on its weather is saved
+    /// up to date: it ends the same.
     ///
     /// # Errors
     /// Where the binary form fails.
     pub fn save(&self) -> Result<Vec<u8>, SaveError> {
+        if !self.behind.is_empty() {
+            let mut whole = self.clone();
+            whole.come_abreast();
+            whole.forget();
+            return whole.save();
+        }
         kn_save::to_bytes(&(self.step, self.world.save()?, &self.cut, self.ticks, &self.history, self.thawed))
             .map_err(SaveError::Form)
     }
@@ -515,6 +530,6 @@ impl Terrain {
     /// Where the bytes are not a terrain save.
     pub fn restore(ground: MacroMap, bytes: &[u8]) -> Result<Self, SaveError> {
         let (step, world, cut, ticks, history, thawed): Saved = kn_save::from_bytes(bytes).map_err(SaveError::Form)?;
-        Ok(Self { world: World::restore(ground, &world)?, step, cut, ticks, history, thawed })
+        Ok(Self { world: World::restore(ground, &world)?, step, cut, ticks, history, behind: Vec::new(), thawed })
     }
 }

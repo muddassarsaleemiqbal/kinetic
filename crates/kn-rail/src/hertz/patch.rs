@@ -3,7 +3,7 @@
 use core::f64::consts::PI;
 
 use kn_units::{Meters, Newtons, Pascals};
-use libm::{cbrt, sqrt};
+use libm::{cbrt, log, pow, sqrt};
 
 use super::elliptic::{complete, difference_of};
 
@@ -11,6 +11,8 @@ use super::elliptic::{complete, difference_of};
 const STEPS: u32 = 60;
 /// The flattest ellipse solved for, `b/a`.
 const FLATTEST: f64 = 1e-4;
+/// The most tries for a place near it first.
+const TRIES: u32 = 8;
 
 /// A Hertz contact.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -41,9 +43,60 @@ fn ratio(g: f64) -> f64 {
     (whole.0 - d) / (g * g * d)
 }
 
+/// The axis ratio at which `B/A` is `want`, by halving [`FLATTEST`]..1, which comes to the same bits on every machine. Where the answer is known to
+/// lie `near` a place, a half far from it needs no look; none where the ends of the first one near it say that it does not.
+fn halved(want: f64, near: Option<f64>) -> Option<f64> {
+    // A rounder ellipse (larger b/a) has a smaller B/A.
+    let flatter = |g: f64| ratio(g) > want;
+    // What `B/A` is rounded by moves the answer most by a circle, whose `K − E` is a small difference.
+    let far = near.map(|g| 1e-13 + 1e-14 / (1.0 - g * g).max(1e-4));
+    let known = |g: f64| near.zip(far).filter(|(near, far)| (g - near).abs() > *far).map(|(near, _)| g < near);
+    let (mut lo, mut hi) = (FLATTEST, 1.0);
+    let mut held = near.is_none();
+    for _ in 0..STEPS {
+        let mid = (lo + hi) / 2.0;
+        let above = match known(mid) {
+            Some(above) => above,
+            None => {
+                if !held && ((lo > FLATTEST && !flatter(lo)) || (hi < 1.0 && flatter(hi))) {
+                    return None;
+                }
+                held = true;
+                flatter(mid)
+            }
+        };
+        if above { lo = mid } else { hi = mid }
+    }
+    // A circle's series meets the integrals at `e² = 1e-4` with a step, across which more than one place may answer.
+    let steps = near.is_some_and(|g| (1.0 - g * g - 1e-4).abs() < 1e-6);
+    (!steps).then_some((lo + hi) / 2.0)
+}
+
+/// About the axis ratio at which `B/A` is `want`: `(B/A)^−p`, `p` near 2/3 everywhere (Johnson, §4.2), taken from the last two tries.
+fn near(want: f64) -> f64 {
+    let mut power = 0.65;
+    let mut g = pow(want, -power).clamp(FLATTEST, 1.0);
+    let mut over = ratio(g) / want;
+    for _ in 0..TRIES {
+        let next = (g * pow(over, power)).clamp(FLATTEST, 1.0);
+        if (next - g).abs() < 1e-14 {
+            return next;
+        }
+        let now = ratio(next) / want;
+        let found = -log(next / g) / log(now / over);
+        if found > 0.4 && found < 1.0 {
+            power = found;
+        }
+        (g, over) = (next, now);
+        if (over - 1.0).abs() < 2e-15 {
+            break;
+        }
+    }
+    g
+}
+
 /// The shape a Hertz contact takes, which the curvatures alone decide: under any load the ellipse keeps these
-/// proportions and only its size changes. Working it out costs sixty halvings of the axis ratio, each with a pair
-/// of elliptic integrals, so a caller that asks for more than one load on the same curvatures works it out once.
+/// proportions and only its size changes. Working it out takes some twenty pairs of elliptic integrals, so a caller that asks for more than one load on the same curvatures works it out once.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Shape {
     /// The axis ratio `b/a`, from a circle at one to a sliver near zero.
@@ -78,13 +131,7 @@ pub fn shape(curvature: (f64, f64)) -> Option<Shape> {
     // Johnson's A and B are half the relative curvatures; A the smaller.
     let (small, large) = if kx <= ky { (kx / 2.0, ky / 2.0) } else { (ky / 2.0, kx / 2.0) };
     let want = large / small;
-    let (mut lo, mut hi) = (FLATTEST, 1.0);
-    for _ in 0..STEPS {
-        let mid = (lo + hi) / 2.0;
-        // A rounder ellipse (larger b/a) has a smaller B/A.
-        if ratio(mid) > want { lo = mid } else { hi = mid }
-    }
-    let g = (lo + hi) / 2.0;
+    let g = halved(want, Some(near(want))).or_else(|| halved(want, None))?;
     let e = sqrt((1.0 - g * g).max(0.0));
     let whole = complete(e);
     Some(Shape { ratio: g, small, first: kx <= ky, k: whole.0, d: difference_of(e, whole) })
@@ -118,4 +165,25 @@ pub fn patch_of(shape: &Shape, load: Newtons, modulus: Pascals) -> Option<Patch>
 #[must_use]
 pub fn patch(load: Newtons, curvature: (f64, f64), modulus: Pascals) -> Option<Patch> {
     patch_of(&shape(curvature)?, load, modulus)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{halved, near};
+
+    /// The halvings that a place near the answer spares give the bits that all sixty do, from a circle to a sliver, and past the step of the circle's series.
+    #[test]
+    fn the_halvings_spared_change_no_bit() {
+        let mut spared = 0;
+        for n in 0..4_000 {
+            let x = f64::from(n) / 4_000.0;
+            for want in [1.0 + x, libm::exp(16.0 * x), 1.0 + 2e-4 * x] {
+                if let Some(g) = halved(want, Some(near(want))) {
+                    assert_eq!(g.to_bits(), halved(want, None).unwrap().to_bits(), "{want}");
+                    spared += 1;
+                }
+            }
+        }
+        assert!(spared > 11_800, "{spared} of 12,000");
+    }
 }

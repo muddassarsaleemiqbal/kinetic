@@ -2,11 +2,14 @@
 
 use std::io::Read;
 
-use crate::coord::{BlockKey, PatchKey};
+use rayon::prelude::*;
+
+use crate::coord::{BlockKey, CellPos, PatchKey};
 use crate::fill::Fill;
 use crate::loose::LooseBlock;
 use crate::patch::{Depths, FinePatch, PATCH_AREA};
 use crate::save::rle::{decode, encode};
+use crate::stow::compress;
 use crate::world::World;
 
 /// Patches along a region's side: 256 of 4 m, 1,024 m (`terrain.md` §2.4).
@@ -65,6 +68,29 @@ struct RegionDelta {
     blocks: Vec<(u32, LooseBlock)>,
 }
 
+impl PatchDelta {
+    /// What `patch` at `key` holds that it had not as it was `made`; none where nothing has changed.
+    fn of(key: PatchKey, patch: &FinePatch, made: &FinePatch) -> Option<Self> {
+        let bank = || patch.bank.iter().zip(&patch.original).map(|(b, o)| b.wrapping_sub(*o)).collect::<Vec<_>>();
+        (!patch.untouched(made)).then(|| Self {
+            local: local_patch(key),
+            bank: encode(&bank()),
+            fill: patch.fill.clone(),
+            dug: patch.dug.clone(),
+            laid: patch.laid.clone(),
+            compaction: encode(&patch.compaction),
+            moisture_frost: encode(&patch.moisture_frost),
+            depths: encode(&patch.depths),
+            snow_mm: encode(&patch.snow_mm),
+            snow_density: encode(&patch.snow_density),
+            snow_glaze: encode(&patch.snow_glaze),
+            puddle_nm: encode(&patch.puddle_nm),
+            strata: encode(&patch.strata),
+            soaked_mm: encode(&patch.soaked_mm),
+        })
+    }
+}
+
 impl RegionKey {
     /// The region holding patch `key`.
     #[must_use]
@@ -79,6 +105,14 @@ impl RegionKey {
         let (bx, bz) = key.coords();
         Self { x: bx.div_euclid(REGION_BLOCKS), z: bz.div_euclid(REGION_BLOCKS) }
     }
+
+    /// Whether `cell` lies in it or within a patch of its edge.
+    #[must_use]
+    pub fn touches(self, cell: CellPos) -> bool {
+        let (px, pz) = PatchKey::of(cell).coords();
+        let by = |at: i64, region: i64| (-1..=REGION_PATCHES).contains(&(at - region * REGION_PATCHES));
+        by(px, self.x) && by(pz, self.z)
+    }
 }
 
 impl World {
@@ -87,41 +121,32 @@ impl World {
     /// # Errors
     /// Where the binary form fails.
     pub fn save_region(&self, region: RegionKey) -> Result<Vec<u8>, SaveError> {
+        Ok(self.region_delta(region)?.map_or_else(Vec::new, |raw| compress(&raw)))
+    }
+
+    /// Region `region`'s delta before it is compressed; none where nothing in it has been made.
+    pub(crate) fn region_delta(&self, region: RegionKey) -> Result<Option<Vec<u8>>, SaveError> {
         let mut delta = RegionDelta::default();
-        for (key, patch) in self.patches.iter().filter(|(k, _)| RegionKey::of_patch(*k) == region) {
-            let local = local_patch(key);
-            let made = FinePatch::from_macro(key, &self.ground);
-            if patch.untouched(&made) {
-                delta.made.push(local);
-            } else {
-                delta.patches.push(PatchDelta {
-                    local,
-                    bank: encode(
-                        &patch.bank.iter().zip(&patch.original).map(|(b, o)| b.wrapping_sub(*o)).collect::<Vec<_>>(),
-                    ),
-                    fill: patch.fill.clone(),
-                    dug: patch.dug.clone(),
-                    laid: patch.laid.clone(),
-                    compaction: encode(&patch.compaction),
-                    moisture_frost: encode(&patch.moisture_frost),
-                    depths: encode(&patch.depths),
-                    snow_mm: encode(&patch.snow_mm),
-                    snow_density: encode(&patch.snow_density),
-                    snow_glaze: encode(&patch.snow_glaze),
-                    puddle_nm: encode(&patch.puddle_nm),
-                    strata: encode(&patch.strata),
-                    soaked_mm: encode(&patch.soaked_mm),
-                });
+        let patches: Vec<_> = self.patches.iter().filter(|(k, _)| RegionKey::of_patch(*k) == region).collect();
+        let deltas: Vec<_> = patches
+            .into_par_iter()
+            .map(|(key, patch)| {
+                (local_patch(key), PatchDelta::of(key, patch, &FinePatch::from_macro(key, &self.ground)))
+            })
+            .collect();
+        for (local, changed) in deltas {
+            match changed {
+                Some(patch) => delta.patches.push(patch),
+                None => delta.made.push(local),
             }
         }
         for (key, block) in self.loose.iter().filter(|(k, _)| RegionKey::of_block(*k) == region) {
             delta.blocks.push((local_block(key), block.clone()));
         }
         if delta == RegionDelta::default() {
-            return Ok(Vec::new());
+            return Ok(None);
         }
-        let raw = kn_save::to_bytes(&delta).map_err(SaveError::Form)?;
-        Ok(ruzstd::encoding::compress_to_vec(raw.as_slice(), ruzstd::encoding::CompressionLevel::Fastest))
+        kn_save::to_bytes(&delta).map(Some).map_err(SaveError::Form)
     }
 
     /// Replaces region `region` with the delta `bytes` (empty for an untouched region).
@@ -185,8 +210,13 @@ impl World {
     /// Every region holding a patch or a block, in order.
     #[must_use]
     pub fn regions(&self) -> Vec<RegionKey> {
-        let mut out: Vec<RegionKey> = self.patches.keys().map(RegionKey::of_patch).collect();
-        out.extend(self.loose.keys().map(RegionKey::of_block));
+        let mut out: Vec<RegionKey> = Vec::new();
+        // Keys that follow one another lie mostly in one region.
+        for region in self.patches.keys().map(RegionKey::of_patch).chain(self.loose.keys().map(RegionKey::of_block)) {
+            if out.last() != Some(&region) {
+                out.push(region);
+            }
+        }
         out.sort_unstable();
         out.dedup();
         out

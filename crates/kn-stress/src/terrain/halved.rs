@@ -18,6 +18,8 @@ pub trait Halved: Send {
     fn set(&mut self, world: &mut World, ground: &Ground);
     /// What it did to the ground over the step, beside the others'.
     fn tell(&mut self, world: &World, ground: &Ground) -> Vec<Commit>;
+    /// What else it does after the step, in its turn, its commits put on `out` after what it told.
+    fn rest(&mut self, _world: &mut World, _ground: &Ground, _out: &mut Vec<Commit>) {}
 }
 
 /// The whole of `m`'s [`super::Machine::prepare`].
@@ -25,4 +27,10 @@ pub(crate) fn prepare(m: &mut impl Halved, world: &mut World, ground: &Ground) {
     m.begin(world);
     m.look(world, ground);
     m.set(world, ground);
+}
+
+/// The whole of `m`'s [`super::Machine::commits`].
+pub(crate) fn commits(m: &mut impl Halved, world: &mut World, ground: &Ground, out: &mut Vec<Commit>) {
+    out.extend(m.tell(world, ground));
+    m.rest(world, ground, out);
 }

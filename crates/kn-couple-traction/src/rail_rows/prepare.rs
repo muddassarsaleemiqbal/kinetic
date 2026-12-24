@@ -1,7 +1,7 @@
 //! Setting a wheelset's rows for the coming step from its rails and its last state.
 
 use kn_math::DVec3;
-use kn_physics::{BodyId, ExternalKind, Pose, RowSide, World};
+use kn_physics::{BodyId, Burden, ExternalKind, Pose, RowSide};
 use kn_rail::creep::{Adhesion, Creepage, Rolling, STEEL_SHEAR, force, kalker};
 use kn_rail::hertz::{contact_modulus, patch_of, shape};
 use kn_rail::table::ContactTable;
@@ -199,14 +199,14 @@ impl Wheelset {
 
     /// Sets the rows for the coming step from `rails` under the wheelset. False where the body is gone, the cursor's
     /// edge is not in the network, or the world refused a row.
-    pub fn prepare(&mut self, world: &mut World, rails: &Rails<'_>) -> bool {
+    pub fn prepare(&mut self, world: &mut impl Burden, rails: &Rails<'_>) -> bool {
         let held = ExternalKind::Bounded { cap: self.brake, slope: 0.0, rate: 0.0 };
         if !world.set_external_row(self.hinge, held) {
             return false;
         }
         // A brake hung on a bogie turns with it round a curve.
         if let Some(frame) = self.frame {
-            let Some(sides) = self.axle.turned_from(world, frame) else { return false };
+            let Some(sides) = self.axle.turned_from(world.world(), frame) else { return false };
             if !world.set_external_row_sides(self.hinge, &sides) {
                 return false;
             }
@@ -286,7 +286,7 @@ fn places(table: &ContactTable, offset: f64) -> [Option<(Place, f64)>; 2] {
 
 /// One patch's rows: a Hertz normal, and two creep rows through the contact's tangential stiffness, paired at `μ N`.
 fn set(
-    world: &mut World,
+    world: &mut impl Burden,
     wheel: &mut Patch,
     touch: &Touch,
     (body, centre, (velocity, spin)): (BodyId, DVec3, (DVec3, DVec3)),
@@ -308,7 +308,7 @@ fn set(
     let closing = -(velocity + spin.cross(point - centre)).dot(n);
     // A wheel clear of its rail that this step won't bring to it strikes nothing yet.
     let strikes = closing > 0.0 && touch.approach + closing * world.settings().step.value() > 0.0;
-    let mass = if strikes { world.struck_mass(body, point, n).map_or(0.0, Kilograms::value) } else { 0.0 };
+    let mass = if strikes { world.world().struck_mass(body, point, n).map_or(0.0, Kilograms::value) } else { 0.0 };
     let brings = 0.5 * mass * closing * closing;
     let (stiffness, position, load) = if touch.approach > light {
         let (load, k) = load_at(touch.approach, (REFERENCE, scale), gives);
@@ -384,7 +384,7 @@ fn set(
 }
 
 /// A patch with no contact this step: its rows carry nothing and it forgets.
-pub(super) fn idle(world: &mut World, wheel: &mut Patch) -> bool {
+pub(super) fn idle(world: &mut impl Burden, wheel: &mut Patch) -> bool {
     wheel.state = State::default();
     let [r_normal, r_along, r_across] = wheel.rows;
     world.set_external_row(r_normal, IDLE_NORMAL)

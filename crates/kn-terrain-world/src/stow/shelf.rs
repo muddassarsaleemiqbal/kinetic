@@ -1,9 +1,13 @@
 //! Putting a region away and bringing it back.
 
 use kn_terrain_soil::{Ledger, SoilKind};
+use rayon::prelude::*;
 
-use crate::coord::{CellPos, PATCH_CELLS, PatchKey};
+use super::packed::Packed;
+use crate::coord::{CellPos, PatchKey};
+use crate::patch::FinePatch;
 use crate::save::{RegionKey, SaveError};
+use crate::worked::cells;
 use crate::world::World;
 
 /// A region put away: its delta as [`World::save_region`] writes it, the soil it held (what its bank had lost, and
@@ -11,7 +15,7 @@ use crate::world::World;
 /// missed can be run on it when it comes back.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Stowed {
-    bytes: Vec<u8>,
+    bytes: Packed,
     dug: Ledger,
     loose: Ledger,
     since: u64,
@@ -20,8 +24,8 @@ pub struct Stowed {
 impl Stowed {
     /// Its compressed bytes.
     #[must_use]
-    pub const fn bytes(&self) -> &[u8] {
-        self.bytes.as_slice()
+    pub fn bytes(&self) -> &[u8] {
+        self.bytes.bytes()
     }
 
     /// The weather ticks counted when it was put away.
@@ -43,16 +47,13 @@ impl World {
         if self.stowed.contains(region) || !self.quiet(region) {
             return Ok(false);
         }
-        let bytes = self.save_region(region)?;
-        if bytes.is_empty() {
-            return Ok(false);
-        }
+        let Some(raw) = self.region_delta(region)? else { return Ok(false) };
         let (Some(dug), loose) = (self.dug_in(Some(region)), self.moved_in(Some(region))) else {
             return Ok(false);
         };
         self.patches.retain(|k, _| RegionKey::of_patch(k) != region);
         self.loose.retain(|k, _| RegionKey::of_block(k) != region);
-        let _ = self.stowed.get_or_insert_with(region, || Stowed { bytes, dug, loose, since });
+        let _ = self.stowed.get_or_insert_with(region, || Stowed { bytes: Packed::new(raw), dug, loose, since });
         Ok(true)
     }
 
@@ -64,7 +65,7 @@ impl World {
     pub fn unstow(&mut self, region: RegionKey) -> Result<Option<u64>, SaveError> {
         let Some(stowed) = self.stowed.get(region) else { return Ok(None) };
         let (bytes, since) = (stowed.bytes.clone(), stowed.since);
-        self.load_region(region, &bytes)?;
+        self.load_region(region, bytes.bytes())?;
         let _ = self.stowed.remove(region);
         Ok(Some(since))
     }
@@ -90,7 +91,7 @@ impl World {
     /// The bytes the regions away take.
     #[must_use]
     pub fn stowed_bytes(&self) -> usize {
-        self.stowed.iter().map(|(_, s)| s.bytes.len()).sum()
+        self.stowed.iter().map(|(_, s)| s.bytes().len()).sum()
     }
 
     /// Takes the regions brought back because a change reached into them while they were away, each with the weather
@@ -108,6 +109,14 @@ impl World {
         }
     }
 
+    /// Whether anything in `region` or within a patch of it is settling, due a caving check or in the air.
+    #[must_use]
+    pub fn stirs(&self, region: RegionKey) -> bool {
+        self.active.iter().any(|k| region.touches(k.origin()))
+            || self.unstable.iter().any(|k| region.touches(k.origin()))
+            || self.parcels.iter().any(|p| region.touches(CellPos::under(p.position[0], p.position[2])))
+    }
+
     /// Whether nothing in `region` or its eight neighbours is settling, due a caving check or in the air.
     fn quiet(&self, region: RegionKey) -> bool {
         let near = |r: RegionKey| (r.x - region.x).abs() <= 1 && (r.z - region.z).abs() <= 1;
@@ -122,23 +131,30 @@ impl World {
     /// The native bank dug out below the macro ground over the made patches in `region` (every region for `None`), by kind,
     /// to the tick; `None` where a count passes an integer.
     pub(crate) fn dug_in(&self, region: Option<RegionKey>) -> Option<Ledger> {
+        let patches: Vec<_> =
+            self.patches.iter().filter(|(k, _)| region.is_none_or(|r| RegionKey::of_patch(*k) == r)).collect();
+        let dug: Vec<Option<Ledger>> = patches.into_par_iter().map(|(key, patch)| self.dug_of(key, patch)).collect();
         let mut sum = Ledger::default();
-        for (key, patch) in self.patches.iter().filter(|(k, _)| region.is_none_or(|r| RegionKey::of_patch(*k) == r)) {
-            let origin = key.origin();
-            for z in 0..PATCH_CELLS {
-                for x in 0..PATCH_CELLS {
-                    let cell = CellPos::new(origin.x + x, origin.z + z);
-                    let (Some(bank), Some(original)) = (patch.bank(cell), patch.original(cell)) else { continue };
-                    let native = i64::from(bank) - self.fill_units(cell);
-                    let depth = i64::from(original) - native;
-                    if depth <= 0 {
-                        continue;
-                    }
-                    let ticks = self.strata(cell)?.ticks(0, depth)?;
-                    if !SoilKind::ALL.iter().zip(ticks).all(|(&k, n)| sum.add(k, n)) {
-                        return None;
-                    }
-                }
+        for patch in dug {
+            if !sum.absorb(&mut patch?) {
+                return None;
+            }
+        }
+        Some(sum)
+    }
+
+    /// The native bank dug out of the patch `patch` at `key`.
+    fn dug_of(&self, key: PatchKey, patch: &FinePatch) -> Option<Ledger> {
+        let mut sum = Ledger::default();
+        for ((i, (&bank, &original)), cell) in patch.bank.iter().zip(&patch.original).enumerate().zip(cells(key)) {
+            let fill: i64 = patch.fill.at(i).iter().map(|l| i64::from(l.units)).sum();
+            let depth = i64::from(original) - (i64::from(bank) - fill);
+            if depth <= 0 {
+                continue;
+            }
+            let ticks = self.strata(cell)?.ticks(0, depth)?;
+            if !SoilKind::ALL.iter().zip(ticks).all(|(&k, n)| sum.add(k, n)) {
+                return None;
             }
         }
         Some(sum)

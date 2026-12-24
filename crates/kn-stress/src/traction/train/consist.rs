@@ -4,7 +4,7 @@ use std::time::Instant;
 
 use kn_couple_traction::{Coupler, Hitch, Rails, Wheelset};
 use kn_math::DVec3;
-use kn_physics::{BodyId, Settings, World};
+use kn_physics::{BodyId, Quicker, Settings, World};
 use kn_rail::coupler::{Draft, Knuckle, TYPE_E};
 use kn_rail::creep::{Adhesion, Railhead};
 use kn_rail::table::ContactTable;
@@ -70,6 +70,9 @@ pub struct Train {
     air: Air,
     dt: f64,
     reading: Reading,
+    /// Where setting and reading the wheelsets is the quicker.
+    before: Quicker,
+    after: Quicker,
 }
 
 impl Train {
@@ -97,7 +100,20 @@ impl Train {
         let air = Air::new(&designs, dt)?;
         let (head, flange) = (Railhead::Dry.adhesion(), Railhead::FlangeDry.adhesion());
         let reading = Reading { speed: SPEED, on_route: true, ..Reading::default() };
-        let mut train = Self { world, yard, table, head, flange, vehicles, couplers, air, dt, reading };
+        let mut train = Self {
+            world,
+            yard,
+            table,
+            head,
+            flange,
+            vehicles,
+            couplers,
+            air,
+            dt,
+            reading,
+            before: Quicker::default(),
+            after: Quicker::default(),
+        };
         train.read();
         Some(train)
     }
@@ -122,18 +138,20 @@ impl Train {
         let mut fine = true;
         for (k, v) in self.vehicles.iter_mut().enumerate() {
             self.air.apply(k, &mut v.sets);
-            for s in &mut v.sets {
-                fine &= s.prepare(&mut self.world, &rails);
-            }
         }
+        let mut sets: Vec<&mut Wheelset> = self.vehicles.iter_mut().flat_map(|v| &mut v.sets).collect();
+        let world = &mut self.world;
+        fine &= self.before.run(|| Wheelset::prepare_all(world, &mut sets, &rails));
         for c in &mut self.couplers {
             fine &= c.prepare(&mut self.world);
         }
         let prepared = start.elapsed().as_secs_f64();
         self.world.step();
         let stepped = start.elapsed().as_secs_f64();
-        for s in self.vehicles.iter_mut().flat_map(|v| v.sets.iter_mut()) {
-            s.finish(&self.world);
+        let mut sets: Vec<&mut Wheelset> = self.vehicles.iter_mut().flat_map(|v| &mut v.sets).collect();
+        let world = &self.world;
+        self.after.run(|| Wheelset::finish_all(world, &mut sets));
+        for s in sets {
             s.wear_track(&mut self.yard.network);
         }
         for c in &mut self.couplers {

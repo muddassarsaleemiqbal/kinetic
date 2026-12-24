@@ -2,7 +2,6 @@
 //! the terrain's site.
 
 use std::sync::Arc;
-use std::time::Instant;
 
 use kn_math::DVec3;
 use kn_physics::{BodyId, ExternalKind, ExternalRowId, Pose, RowSide, World};
@@ -17,7 +16,7 @@ use crate::Hasher;
 use crate::machines::powertrain::{Gears, Motor, Powertrain, loaded, saved};
 use crate::save::part;
 use crate::terrain::mud::{Lane, SPEED};
-use crate::terrain::{Machine, drawn};
+use crate::terrain::{Halved, Machine, drawn, halved};
 use crate::traction::rolling::{Make, Rolling, standing};
 
 /// The whole pickup's mass, kg: a full-size 4×4 pickup's kerb weight with its driver.
@@ -134,23 +133,42 @@ impl Pickup {
     }
 }
 
-impl Machine for Pickup {
-    fn prepare(&mut self, world: &mut World, ground: &Ground) {
+impl Halved for Pickup {
+    fn begin(&mut self, world: &mut World) {
         let _ = self.drive(world);
-        let start = Instant::now();
-        self.rig.prepare(world, ground);
-        self.gauge.add(start);
     }
 
-    fn commits(&mut self, world: &mut World, ground: &Ground, out: &mut Vec<Commit>) {
+    fn look(&mut self, world: &World, ground: &Ground) {
+        self.rig.foresee(world, ground);
+    }
+
+    fn set(&mut self, world: &mut World, ground: &Ground) {
+        self.rig.set(world, ground);
+    }
+
+    fn tell(&mut self, world: &World, ground: &Ground) -> Vec<Commit> {
         if let Some(p) = &mut self.power {
             p.after(world);
         }
-        let start = Instant::now();
-        self.rig.commits(world, ground, out);
-        self.gauge.add(start);
+        let mut out = Vec::new();
+        self.rig.commits(world, ground, &mut out);
         let reading = self.reading(world);
         self.gauge.set(reading);
+        out
+    }
+}
+
+impl Machine for Pickup {
+    fn halved(&mut self) -> Option<&mut dyn Halved> {
+        Some(self)
+    }
+
+    fn prepare(&mut self, world: &mut World, ground: &Ground) {
+        halved::prepare(self, world, ground);
+    }
+
+    fn commits(&mut self, world: &mut World, ground: &Ground, out: &mut Vec<Commit>) {
+        halved::commits(self, world, ground, out);
     }
 
     fn fill(&mut self, _world: &mut World, _id: u32, _soil: &mut Ledger) -> bool {

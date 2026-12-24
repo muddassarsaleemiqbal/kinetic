@@ -220,15 +220,17 @@ fn a_front_rains_only_on_the_cells_under_it() {
 #[test]
 fn ground_put_away_and_brought_back_ends_as_ground_kept() {
     // A dug patch on clay under a front that moves on across it at 1 m/s; one terrain keeps it made, the other puts
-    // it away while every machine is far, runs on, and brings it back: the weather it missed is run on it then.
+    // it away while every machine is far, runs on, and brings it back: the weather it missed is run on it then. A third, whose
+    // machine comes back to 400 m, runs what it missed a little each step, behind the other two till something changes the ground there.
     let ground = || MacroMap::flat(0, Strata::new(&[(SoilKind::Clay, 5 * PER_METER)]));
-    let (mut kept, mut away) = (Terrain::new(ground()), Terrain::new(ground()));
+    let [mut kept, mut away, mut slow] = [(); 3].map(|()| Terrain::new(ground()));
     let cell = CellPos::new(5, 5);
     let units = i32::try_from(-PER_METER / 10).unwrap();
-    let dig = || vec![Commit { body: 0, sub: 0, edit: Edit::Bank { cell, units } }];
+    let dig = |units| vec![Commit { body: 0, sub: 0, edit: Edit::Bank { cell, units } }];
     let far = [(Meters::new(9_000.0), Meters::new(0.0))];
     let here = [(Meters::new(0.0), Meters::new(0.0))];
-    let mut stowed = false;
+    let nearing = [(Meters::new(-400.0), Meters::new(0.0))];
+    let (mut stowed, mut behind) = ([false; 2], 0);
     for step in 0..240 * 12 {
         let seconds = f64::from(u32::try_from(step).unwrap()) / 240.0;
         let weather = Weather {
@@ -240,16 +242,27 @@ fn ground_put_away_and_brought_back_ends_as_ground_kept() {
             }),
             ..Weather::default()
         };
-        let work = if step == 0 { dig() } else { Vec::new() };
+        let work = if [0, 240 * 9 + 4].contains(&step) { dig(units * (1 + step / 2_000)) } else { Vec::new() };
         let _ = kept.step(work.clone(), &weather, DT);
-        let _ = away.step(work, &weather, DT);
-        let at = if (240..240 * 9).contains(&step) { &far } else { &here };
-        let done = away.stream(at).unwrap();
-        stowed |= done.stowed > 0;
+        let _ = away.step(work.clone(), &weather, DT);
+        let off = (240..240 * 9).contains(&step);
+        let done = away.stream(if off { &far } else { &here }).unwrap();
+        stowed[0] |= done.stowed > 0;
+        let _ = slow.step(work, &weather, DT);
+        let done = slow.stream_on(if off { &far } else { &nearing }).unwrap();
+        stowed[1] |= done.stowed > 0;
+        if step == 240 * 9 + 2 {
+            // Saved, it is up to date.
+            assert_eq!(Terrain::restore(ground(), &slow.save().unwrap()).unwrap(), kept);
+        }
+        behind += u32::from(!off && slow != kept);
     }
-    assert!(stowed, "the patch never went away");
+    assert_eq!(stowed, [true; 2], "the patch never went away");
     assert_eq!(away.world().stowed_regions(), Vec::new());
     assert_eq!(away, kept);
+    assert_eq!(slow, kept);
+    // Of the eight ticks it missed it had run one a step, till the step it was dug in.
+    assert_eq!(behind, 4);
     // The front crossed the cell while it was away: the plain rain alone soaks in whole.
     let p = kept.world().patch(PatchKey::of(cell)).unwrap();
     assert!(p.puddle_nm(cell).unwrap() > 0);
