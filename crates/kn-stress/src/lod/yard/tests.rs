@@ -56,8 +56,9 @@ fn the_ground_is_worked_and_the_sets_carry_the_site() {
     assert_eq!(yard.faults(), (0, 0, 0));
 }
 
-/// On a small site the foreman's walk brings the first crane within his reach, and frees its joints; a camera set down before the hauler's road holds what drives through its picture, and the flow view what
-/// it is turned on. The gauge on one set takes the other with it.
+/// On a small site the foreman's walk brings the first crane within his reach, and frees its joints; a camera set down
+/// before the hauler's road holds what drives through its picture, and the flow view what it is turned on. The gauge on
+/// one set takes the other with it.
 #[test]
 fn what_is_watched_is_held_whole() {
     use crate::lod::yard::cranes::place;
@@ -76,7 +77,7 @@ fn what_is_watched_is_held_whole() {
     assert_eq!((pins[2], pins[3]), (1, 1), "{pins:?}");
     yard.film(None);
     yard.show_flow(None);
-    // With no crane on the site the gauge's first visit is to a set, 12 s in.
+    // With no crane on the site the gauge's first visit is to a set, 12 s in: the site from a second before that.
     let mut yard = Yard::new(YardSize { cranes: 0, ..YardSize::SMALL }).unwrap();
     yard.steps = 11 * 240;
     while yard.reading().gauge.is_none() {
@@ -89,8 +90,8 @@ fn what_is_watched_is_held_whole() {
     assert!(pins[1] == 1 && pins.iter().sum::<usize>() >= 2, "{pins:?}");
 }
 
-/// The foreman's gauge goes on a crane or a set at 12 s and every 20 s after, for 10 s each, and in time on every one of
-/// the fifteen of a whole site.
+/// The foreman's gauge goes on a crane or a set at 12 s and every 20 s after, for 10 s each, and in time on every one
+/// of the fifteen of a whole site.
 #[test]
 fn the_foreman_gauges_every_crane_and_set() {
     let mut patrol = Patrol::new(YardSize::site(1));

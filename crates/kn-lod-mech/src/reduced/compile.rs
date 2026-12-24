@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use kn_math::{DVec3, UnionFind};
 use kn_physics::{BodyId, Export, JointDesc, JointExport, JointId, JointKind, Pose, World};
 
-use super::{Group, ReduceError, ReducedTree, Strut, Table, Tie, Vehicle, Wheel};
+use super::{Group, Path, ReduceError, ReducedTree, Stand, Steer, Strut, Table, Tie, Vehicle, Wheel};
 use crate::linkage::{Hub, Linkage, Part, Pin, Twist};
 
 /// How far apart a travel's force is read, m, and how far from where the vehicle stands at most.
@@ -33,8 +33,6 @@ struct OnCarrier {
     point: DVec3,
     axle: DVec3,
     radius: f64,
-    /// How far aside its load comes in for each radian it leans, m.
-    crown: f64,
     /// 1 where the hinge's load is the one on this body, −1 where it is the one on the wheel.
     sign: f64,
 }
@@ -46,8 +44,8 @@ impl Vehicle {
 }
 
 impl ReducedTree {
-    /// The reduced tree of `vehicle` as it stands in `world`, its springs' stiffness and its parts' share of each travel
-    /// taken there: on its wheels, at rest or near it.
+    /// The reduced tree of `vehicle` as it stands in `world`, its springs' stiffness and its parts' share of each
+    /// travel taken there: on its wheels, at rest or near it.
     ///
     /// # Errors
     ///
@@ -74,14 +72,21 @@ impl ReducedTree {
             if hubs.is_empty() || bodies.len() == hubs.len() {
                 continue;
             }
-            let bodies: Vec<BodyId> = bodies.iter().filter_map(|b| ids.get(b).copied()).collect();
-            out.add(linkage, &bodies, &hubs)?;
+            let indices = bodies;
+            let bodies: Vec<BodyId> = indices.iter().filter_map(|b| ids.get(b).copied()).collect();
+            let steers = steers(&model, vehicle, &sorted, &indices);
+            out.add((linkage, steers), &bodies, &hubs)?;
         }
         Ok(out)
     }
 
     /// Adds one linkage with its hubs' struts and what ties them.
-    fn add(&mut self, mut linkage: Linkage, bodies: &[BodyId], hubs: &[OnCarrier]) -> Result<(), ReduceError> {
+    fn add(
+        &mut self,
+        (mut linkage, steers): (Linkage, Vec<Steer>),
+        bodies: &[BodyId],
+        hubs: &[OnCarrier],
+    ) -> Result<(), ReduceError> {
         let stands = linkage.read();
         let first = hubs.first().map(|h| h.joint).ok_or(ReduceError::Not)?;
         // Each wheel's travel is along the way it goes from here, not straight up.
@@ -109,7 +114,7 @@ impl ReducedTree {
         }
         let of = |m: &[Vec<f64>], i: usize, j: usize| m.get(i).and_then(|r| r.get(j)).copied().unwrap_or(0.0);
         for (h, ((hub, on), &axis)) in linkage.hubs.iter().zip(hubs).zip(&ways).enumerate() {
-            let [push, bend, rolls] = swept(&linkage, &stands, &travels, (h, on));
+            let (push, path) = swept(&linkage, &stands, &travels, h, axis);
             let travel = travels.get(h).copied().unwrap_or(0.0);
             let stiffness = kn_math::det::max(of(&slopes, h, h), 0.0);
             let free = if stiffness > 0.0 { travel + push.at(travel) / stiffness } else { travel };
@@ -118,6 +123,7 @@ impl ReducedTree {
             self.struts.push(Strut {
                 hub: on.joint,
                 carrier,
+                sign: on.sign,
                 point: hub.point,
                 axis,
                 reads: hub.axis,
@@ -125,10 +131,7 @@ impl ReducedTree {
                 stiffness,
                 damping: of(&damping, h, h),
                 push,
-                across: on.across(hub, &stands).0 * on.sign,
-                bend,
-                above: on.across(hub, &stands).1 * on.sign,
-                rolls,
+                path,
                 lean,
                 load,
             });
@@ -145,7 +148,7 @@ impl ReducedTree {
             }
         }
         let struts = (base..self.struts.len()).collect();
-        self.groups.push(Group { linkage, bodies: bodies.to_vec(), struts });
+        self.groups.push(Group { linkage, bodies: bodies.to_vec(), struts, steers });
         Ok(())
     }
 
@@ -176,7 +179,7 @@ impl Sorted {
         let on: BTreeMap<usize, bool> =
             (0..n).filter(|&b| hangs.find(b) == root).map(|b| (b, one.find(b) == whole)).collect();
         let mut hubs = Vec::new();
-        for &Wheel { hub: id, radius, crown } in &vehicle.wheels {
+        for &Wheel { hub: id, radius } in &vehicle.wheels {
             let j = model.joints.iter().find(|(k, _)| *k == id).map(|(_, j)| j).ok_or(ReduceError::NotAHub(id))?;
             let d = &j.desc;
             let (carrier, point, turn, sign) = match (on.contains_key(&j.parent), on.contains_key(&j.child)) {
@@ -184,8 +187,7 @@ impl Sorted {
                 (false, true) => (j.child, d.anchor_child, d.frame_child, 1.0),
                 _ => return Err(ReduceError::NotAHub(id)),
             };
-            let (radius, crown) = (radius.value(), crown.value());
-            hubs.push(OnCarrier { joint: id, carrier, point, axle: turn * DVec3::X, radius, crown, sign });
+            hubs.push(OnCarrier { joint: id, carrier, point, axle: turn * DVec3::X, radius: radius.value(), sign });
         }
         Ok(Self { on, hubs })
     }
@@ -213,14 +215,8 @@ fn linkage(model: &Export, vehicle: &Vehicle, sorted: &Sorted, bodies: &[usize])
         out.parts.push(Part { mass: b.mass, inertia: b.inertia, pose: from.compose(&b.pose) });
     }
     let part = |b: usize| bodies.iter().position(|&x| x == b);
-    for (id, j) in model.joints.iter().filter(|(id, _)| !vehicle.has_hub(id)) {
+    for (id, j) in pinned(model, vehicle, sorted, bodies) {
         let (parent, child) = (part(j.parent), part(j.child));
-        if (parent.is_none() && child.is_none())
-            || !sorted.on.contains_key(&j.parent)
-            || !sorted.on.contains_key(&j.child)
-        {
-            continue;
-        }
         let mut desc = j.desc;
         let (a, b) = (pose(model, j.parent), pose(model, j.child));
         let meet = a.inverse().compose(&b).compose(&Pose::new(desc.anchor_child, desc.frame_child));
@@ -245,9 +241,73 @@ fn linkage(model: &Export, vehicle: &Vehicle, sorted: &Sorted, bodies: &[usize])
     out
 }
 
-/// The mass hub `h`'s travel moves past its carrier's own, by the linkage's kinetic energy, each other hub's share of it
-/// lumped in (less than none for a carrier that turns on a hinge of the frame's); and what the parts weigh in it past
-/// that (module documentation).
+/// The joints of the linkage of `bodies`, in the order of its pins: each with a body of it, and the vehicle's.
+fn pinned<'a>(
+    model: &'a Export,
+    vehicle: &'a Vehicle,
+    sorted: &'a Sorted,
+    bodies: &'a [usize],
+) -> impl Iterator<Item = &'a (JointId, JointExport)> {
+    let ours = |j: &JointExport| bodies.contains(&j.parent) || bodies.contains(&j.child);
+    let whole = |j: &JointExport| sorted.on.contains_key(&j.parent) && sorted.on.contains_key(&j.child);
+    model.joints.iter().filter(move |(id, j)| !vehicle.has_hub(id) && ours(j) && whole(j))
+}
+
+/// The held slides and hinges that carry an end of the linkage of `bodies`: each between the frame and a body that some
+/// of its joints hold to.
+fn steers(model: &Export, vehicle: &Vehicle, sorted: &Sorted, bodies: &[usize]) -> Vec<Steer> {
+    let from = pose(model, vehicle.frame.index()).inverse();
+    let mut out = Vec::new();
+    for (id, j) in model.joints.iter().filter(|(id, _)| vehicle.held.contains(id)) {
+        // The side that moves, and which way it goes as the joint does.
+        let (moves, still, way) = if j.child == vehicle.frame.index() {
+            (j.parent, Pose::new(j.desc.anchor_child, j.desc.frame_child), -1.0)
+        } else {
+            (j.child, Pose::new(j.desc.anchor_parent, j.desc.frame_parent), 1.0)
+        };
+        let base = if way > 0.0 { j.parent } else { j.child };
+        let at = from.compose(&pose(model, base)).compose(&still);
+        let about = match j.desc.kind {
+            JointKind::Slider { .. } => None,
+            JointKind::Hinge { .. } => Some(at.position),
+            _ => continue,
+        };
+        let pins: Vec<(usize, bool)> = pinned(model, vehicle, sorted, bodies)
+            .enumerate()
+            .filter(|(_, (_, p))| (p.parent == moves) != (p.child == moves))
+            .map(|(k, (_, p))| (k, p.parent == moves))
+            .collect();
+        if !pins.is_empty() {
+            let read = position(model, j);
+            out.push(Steer {
+                joint: *id,
+                read,
+                set: read,
+                axis: at.rotation * DVec3::X * way,
+                about,
+                pins,
+                arms: Vec::new(),
+                felt: None,
+            });
+        }
+    }
+    out
+}
+
+/// How far along or round its axis a slide or a hinge stands.
+fn position(model: &Export, j: &JointExport) -> f64 {
+    let parent = pose(model, j.parent).compose(&Pose::new(j.desc.anchor_parent, j.desc.frame_parent));
+    let child = pose(model, j.child).compose(&Pose::new(j.desc.anchor_child, j.desc.frame_child));
+    if matches!(j.desc.kind, JointKind::Slider { .. }) {
+        (child.position - parent.position).dot(parent.rotation * DVec3::X)
+    } else {
+        kn_math::angle_about(parent.rotation.inverse() * child.rotation, DVec3::X)
+    }
+}
+
+/// The mass hub `h`'s travel moves past its carrier's own, by the linkage's kinetic energy, each other hub's share of
+/// it lumped in (less than none for a carrier that turns on a hinge of the frame's); and what the parts weigh in it
+/// past that (module documentation).
 fn share(linkage: &Linkage, motions: &[Vec<Twist>], h: usize, axis: DVec3) -> (f64, DVec3) {
     let Some((own, hub)) = motions.get(h).zip(linkage.hubs.get(h)) else { return (0.0, DVec3::ZERO) };
     let (mut mass, mut weight) = (0.0, DVec3::ZERO);
@@ -274,14 +334,21 @@ fn push_at(linkage: &Linkage, from: &[Pose], travels: &[f64]) -> Option<Vec<f64>
 }
 
 /// At every travel its joints' limits let hub `h` have, the other hubs where they stand: the linkage's push on it, and
-/// how much more its wheel goes across the vehicle there, for each metre of travel, than where it stands, and how much its load
-/// goes up by coming in to the side of it.
-fn swept(linkage: &Linkage, stands: &[Pose], travels: &[f64], (h, on): (usize, &OnCarrier)) -> [Table; 3] {
+/// how its carrier goes there past a slide along `axis`.
+fn swept(linkage: &Linkage, stands: &[Pose], travels: &[f64], h: usize, axis: DVec3) -> (Table, Path) {
+    let from = travels.get(h).copied().unwrap_or(0.0);
     let read = |poses: &[Pose]| {
         let motions = linkage.motions(poses)?;
-        let (hub, v) = linkage.hubs.get(h).zip(motions.get(h))?;
-        let across = on.way(hub, poses, v).dot(on.across(hub, stands).0);
-        Some([linkage.push(poses, &motions).get(h).copied()?, across, on.rolled(hub, (stands, poses), v)])
+        let hub = linkage.hubs.get(h)?;
+        let (stood, now, v) = (stands.get(hub.part)?, poses.get(hub.part)?, motions.get(h)?.get(hub.part)?);
+        let (was, at) = (stood.transform_point(hub.point), now.transform_point(hub.point));
+        let stand = Stand {
+            lean: kn_math::rotation_vector(now.rotation * stood.rotation.inverse()),
+            aside: at - was - axis * (at.dot(hub.axis) - from),
+            spin: v.turn,
+            strays: v.at(now.rotation * hub.point) - axis,
+        };
+        Some((linkage.push(poses, &motions).get(h).copied()?, stand))
     };
     let go = |way: f64| {
         let mut poses = stands.to_vec();
@@ -298,18 +365,12 @@ fn swept(linkage: &Linkage, stands: &[Pose], travels: &[f64], (h, on): (usize, &
         out
     };
     let mut values = go(-1.0);
-    let first = travels.get(h).copied().unwrap_or(0.0) - values.iter().fold(0.0, |sum, _| sum + APART);
+    let first = from - values.iter().fold(0.0, |sum, _| sum + APART);
     values.reverse();
-    let here = read(stands);
-    values.extend(here);
+    values.extend(read(stands));
     values.extend(go(1.0));
-    let from = here.map_or(0.0, |[_, across, _]| across);
-    let table = |of: fn(&[f64; 3], f64) -> f64| Table {
-        first,
-        step: APART,
-        values: values.iter().map(|v| of(v, from)).collect(),
-    };
-    [table(|v, _| v[0]), table(|v, from| v[1] - from), table(|v, _| v[2])]
+    let (push, at) = values.into_iter().unzip();
+    (Table { first, step: APART, values: push }, Path { first, step: APART, at })
 }
 
 impl OnCarrier {
@@ -320,17 +381,8 @@ impl OnCarrier {
         ((axle - up * axle.dot(up)).normalize_or_zero(), up)
     }
 
-    /// How far its load goes up, for each metre of the motion `v` with its linkage at the second of `poses`, by coming in to the
-    /// side of its wheel that it leans to there: the lean times the way that side goes up as it leans on.
-    fn rolled(&self, hub: &Hub, (stands, poses): (&[Pose], &[Pose]), v: &[Twist]) -> f64 {
-        let (Some(pose), Some(v)) = (poses.get(hub.part), v.get(hub.part)) else { return 0.0 };
-        let (across, up) = self.across(hub, stands);
-        let lean = -(pose.rotation * self.axle).dot(up);
-        self.crown * lean * v.turn.cross(across).dot(up)
-    }
-
-    /// The way its wheel goes in the motion `v`: as its hinge does, but across the vehicle, along its axle, as the point
-    /// it stands on.
+    /// The way its wheel goes in the motion `v`: as its hinge does, but across the vehicle, along its axle, as the
+    /// point it stands on.
     fn way(&self, hub: &Hub, stands: &[Pose], v: &[Twist]) -> DVec3 {
         let (Some(pose), Some(v)) = (stands.get(hub.part), v.get(hub.part)) else { return DVec3::ZERO };
         let (across, up) = self.across(hub, stands);

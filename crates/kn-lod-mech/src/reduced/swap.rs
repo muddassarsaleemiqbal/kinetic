@@ -6,20 +6,23 @@ use kn_physics::{
 };
 use kn_units::{Joules, Kilograms, Meters};
 
-use super::{Group, Out, ReduceError, ReducedTree, Strut};
-use crate::linkage::Twist;
+use super::{Out, ReduceError, ReducedTree, Strut};
+use crate::linkage::{Linkage, Twist};
 
 /// The least a slide's force changes by, as a share of its spring's over a centimetre: less than this wakes nothing.
 const FELT: f64 = 1e-3;
-/// The softest a slide's spring is set, as a share of where the vehicle stood: a linkage that softens with travel is still
-/// held by a spring.
+/// The softest a slide's spring is set, as a share of where the vehicle stood: a linkage that softens with travel is
+/// still held by a spring.
 const SOFTEST: f64 = 0.01;
 /// The most a slide's spring gives, N: past any vehicle's.
 const MOST: f64 = 1e9;
+/// How far a held joint goes, m or rad, before the wheels it steers follow: under a twentieth of a degree of theirs.
+const FOLLOWS: f64 = 1e-4;
 
 impl ReducedTree {
-    /// Puts the reduced tree in the vehicle's place: its linkages' parts out of the world, a slide on each wheel. Returns
-    /// the kinetic energy the parts had in motions of their own, which it cannot carry. The vehicle's momentum stays.
+    /// Puts the reduced tree in the vehicle's place: its linkages' parts out of the world, a slide on each wheel.
+    /// Returns the kinetic energy the parts had in motions of their own, which it cannot carry. The vehicle's momentum
+    /// stays.
     ///
     /// # Errors
     ///
@@ -27,6 +30,7 @@ impl ReducedTree {
     /// external row) or a joint has broken since; the world is unchanged.
     pub fn reduce(&mut self, world: &mut World) -> Result<Joules, ReduceError> {
         let frame = world.pose(self.frame).filter(|_| self.out.is_none()).ok_or(ReduceError::Not)?;
+        self.read_steering(world);
         let mut stood = Vec::new();
         for g in &self.groups {
             let poses: Option<Vec<Pose>> =
@@ -46,9 +50,10 @@ impl ReducedTree {
             self.struts.iter().map(|s| (s.carrier, Payload::point(Kilograms::new(s.load), s.load_at()))).collect();
         loads.push((self.frame, self.frame_load(&stood)));
         let (swapped, slides) = world.swap_out(&self.spared(), &loads, &stands).map_err(ReduceError::Swap)?;
-        let lost = swapped.energy();
-        self.out = Some(Out { swapped, slides, springs: Vec::new(), stood });
+        let (lost, leant) = (swapped.energy(), vec![DVec3::ZERO; slides.len()]);
+        self.out = Some(Out { swapped, slides, springs: Vec::new(), stood, leant });
         self.springs(world)?;
+        self.feel(world)?;
         self.drive(world);
         Ok(lost)
     }
@@ -73,6 +78,8 @@ impl ReducedTree {
     /// wheels stand on: a wheel weighs little, and stepped freely under its spring for a thirtieth of a second it is
     /// centimetres off before the road holds it, the spring's force with it.
     pub fn drive(&mut self, world: &mut World) {
+        self.follow(world, FOLLOWS);
+        self.push_steering(world);
         let (Some(out), Some(frame)) = (&mut self.out, world.pose(self.frame)) else { return };
         let pull = frame.rotation.inverse() * world.settings().gravity;
         let moves: Vec<(f64, f64)> = self.struts.iter().zip(&out.slides).map(|(s, &j)| s.travel(world, j)).collect();
@@ -83,8 +90,8 @@ impl ReducedTree {
                 let (z, rate) = moves.get(t.by).copied().unwrap_or((t.from, 0.0));
                 force -= t.stiffness * (z - t.from) + t.damping * rate;
             }
-            let [side, up] = s.loads(world, &frame);
-            force += side * s.bend.at(z) + up * s.rolls.at(z);
+            let ([load, moment], stand) = (s.load(world, &frame), s.path.at(z));
+            force += load.dot(stand.strays) + moment.dot(stand.spin);
             let stiffness = kn_math::det::max(s.push.fall(z), SOFTEST * s.stiffness);
             let least = FELT * 0.01 * s.stiffness;
             let was = world.external_row_position(*row).map_or(0.0, |x| -*set * x);
@@ -103,15 +110,17 @@ impl ReducedTree {
     /// [`ReduceError::Not`] where it is not reduced, [`ReduceError::NoTravel`] where a wheel has gone where its linkage
     /// cannot, [`ReduceError::Swap`] where the world refused; it stays reduced.
     pub fn restore(&mut self, world: &mut World) -> Result<Joules, ReduceError> {
+        self.follow(world, 0.0);
         let (Some(out), Some(frame)) = (&self.out, world.pose(self.frame)) else { return Err(ReduceError::Not) };
         let (carry, turn) = world.velocity(self.frame).ok_or(ReduceError::Not)?;
         let moves: Vec<(f64, f64)> = self.struts.iter().zip(&out.slides).map(|(s, &j)| s.travel(world, j)).collect();
         let mut placed = Vec::new();
         for (g, stood) in self.groups.iter().zip(&out.stood) {
+            let steered = g.steered();
             let of = |&s: &usize| moves.get(s).copied().unwrap_or_default();
             let (travels, rates): (Vec<f64>, Vec<f64>) = g.struts.iter().map(of).unzip();
             let hub = g.struts.first().and_then(|&s| self.struts.get(s)).map(|s| s.hub).ok_or(ReduceError::Not)?;
-            let (poses, twists) = g.moving(stood, &travels, &rates).ok_or(ReduceError::NoTravel(hub))?;
+            let (poses, twists) = moving(&steered, stood, &travels, &rates).ok_or(ReduceError::NoTravel(hub))?;
             for ((&body, pose), v) in g.bodies.iter().zip(&poses).zip(&twists) {
                 let pose = frame.compose(pose);
                 let arm = pose.position - frame.position;
@@ -123,11 +132,15 @@ impl ReducedTree {
         for (row, _) in out.springs.drain(..) {
             world.remove_external_row(row);
         }
+        for (row, _) in self.groups.iter_mut().flat_map(|g| &mut g.steers).filter_map(|s| s.felt.take()) {
+            world.remove_external_row(row);
+        }
         match world.swap_back(out.swapped, &placed) {
             Ok(lost) => Ok(lost),
             Err((why, swapped)) => {
                 self.out = Some(Out { swapped, ..out });
                 self.springs(world)?;
+                self.feel(world)?;
                 Err(ReduceError::Swap(why))
             }
         }
@@ -170,7 +183,7 @@ impl ReducedTree {
 impl Strut {
     /// The slide that stands in for its linkage, its carrier at `carrier` in the frame's axes: through its hinge, along
     /// its travel.
-    fn slide(&self, carrier: &Pose) -> JointDesc {
+    pub(super) fn slide(&self, carrier: &Pose) -> JointDesc {
         let point = carrier.transform_point(self.point);
         let limits = Some([self.push.first, self.push.end()].map(|z| Meters::new(z - self.free)));
         let along = DQuat::from_rotation_arc(DVec3::X, self.axis);
@@ -187,16 +200,17 @@ impl Strut {
         ExternalKind::Compliant { stiffness, damping: self.damping, position: -force / stiffness, least, most }
     }
 
-    /// How hard its wheel pushed it across the vehicle and up over the last step, N: across by its hinge's load along its axle,
-    /// which the wheel's turning does not turn.
-    fn loads(&self, world: &World, frame: &Pose) -> [f64; 2] {
-        let Some((load, at)) = world.joint_load(self.hub).zip(world.joint_frame(self.hub)) else { return [0.0; 2] };
-        let across = load.force.x * (at.rotation * DVec3::X).dot(frame.rotation * self.across);
-        [across, (at.rotation * load.force).dot(frame.rotation * self.above)]
+    /// What its wheel did to its carrier at their hinge over the last step, in the vehicle's axes: the force, N, and
+    /// the moment, N·m.
+    pub(super) fn load(&self, world: &World, frame: &Pose) -> [DVec3; 2] {
+        let Some((load, at)) = world.joint_load(self.hub).zip(world.joint_frame(self.hub)) else {
+            return [DVec3::ZERO; 2];
+        };
+        [load.force, load.moment].map(|v| frame.rotation.inverse() * (at.rotation * v) * self.sign)
     }
 
     /// Its wheel's travel and how fast it goes, by its slide.
-    fn travel(&self, world: &World, slide: JointId) -> (f64, f64) {
+    pub(super) fn travel(&self, world: &World, slide: JointId) -> (f64, f64) {
         match world.joint_motion(slide) {
             Some(JointMotion::Sliding { travel, rate }) => (self.free + travel.value(), rate.value()),
             _ => (self.free, 0.0),
@@ -204,21 +218,19 @@ impl Strut {
     }
 }
 
-impl Group {
-    /// Where its parts stand, from where they `stood`, with its hubs at `travels`, and how they move as those travel at
-    /// `rates`.
-    fn moving(&self, stood: &[Pose], travels: &[f64], rates: &[f64]) -> Option<(Vec<Pose>, Vec<Twist>)> {
-        let poses = self.linkage.at(stood, travels)?;
-        let motions = self.linkage.motions(&poses)?;
-        let mut out = vec![Twist::default(); poses.len()];
-        for (v, rate) in motions.iter().zip(rates) {
-            for (sum, t) in out.iter_mut().zip(v) {
-                sum.turn += t.turn * *rate;
-                sum.carry += t.carry * *rate;
-            }
+/// Where a linkage's parts stand, from where they `stood`, with its hubs at `travels`, and how they move as those
+/// travel at `rates`.
+fn moving(linkage: &Linkage, stood: &[Pose], travels: &[f64], rates: &[f64]) -> Option<(Vec<Pose>, Vec<Twist>)> {
+    let poses = linkage.at(stood, travels)?;
+    let motions = linkage.motions(&poses)?;
+    let mut out = vec![Twist::default(); poses.len()];
+    for (v, rate) in motions.iter().zip(rates) {
+        for (sum, t) in out.iter_mut().zip(v) {
+            sum.turn += t.turn * *rate;
+            sum.carry += t.carry * *rate;
         }
-        Some((poses, out))
     }
+    Some((poses, out))
 }
 
 /// `(r · r) 1 − r rᵀ`: a point mass's inertia about the origin, by its mass.

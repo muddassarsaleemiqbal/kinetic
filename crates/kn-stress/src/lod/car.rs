@@ -1,7 +1,7 @@
 //! A four-wheel-drive car on double wishbones, every link a body: at each corner a lower and an upper arm hinged to the
-//! frame, a knuckle on a ball joint at each arm's end, a rod that holds its toe, a coil-over strut from the frame to the
-//! lower arm, and a wheel on a tyre: 29 bodies, 36 joints, twelve of them closing loops. One that is to be [steered](Car::steered) has
-//! its front rods on a rack that slides across the frame.
+//! frame, a knuckle on a ball joint at each arm's end, a rod that holds its toe, a coil-over strut from the frame to
+//! the lower arm, and a wheel on a tyre: 29 bodies, 36 joints, twelve of them closing loops. One that is to be
+//! [steered](Car::steered) has its front rods on a rack that slides across the frame.
 //!
 //! Its sizes are a mid-size pickup's (Gillespie, *Fundamentals of Vehicle Dynamics*, SAE 1992, chapter 5: ride rates
 //! of 1 to 1.5 Hz, dampers of 0.2 to 0.4 of critical), estimates for a vehicle of its kind.
@@ -17,7 +17,7 @@ use kn_tyre::patch::rolling_radius;
 use kn_tyre::size::{Designation, Generated};
 use kn_units::{
     Joules, Kelvin, KilogramMetersSquared, Kilograms, Meters, NewtonMeterSecondsPerRadian, NewtonMeters,
-    NewtonSecondsPerMeter, Newtons, NewtonsPerMeter, Pascals, Radians,
+    NewtonSecondsPerMeter, Newtons, NewtonsPerMeter, Pascals,
 };
 
 use crate::rig::{Rig, along, cuboid, cylinder};
@@ -39,8 +39,6 @@ pub(super) const TYRE: &str = "265/70R16";
 const WHEEL: f64 = 28.0;
 /// The steering rack's mass, kg, its stroke either way, m, and how stiffly its box holds it, N/m and N·s/m (estimates).
 const RACK: (f64, f64, f64, f64) = (6.0, 0.075, 4.0e5, 4.0e3);
-/// The lean its tyres' roll on their crowns is read at, rad: what a wheel leans in a few centimetres of travel.
-const LEAN: f64 = 0.02;
 
 #[cfg(test)]
 pub(super) mod tests;
@@ -107,9 +105,9 @@ impl Car {
         }
         let rim = size.rim / 2.0;
         let radius = rolling_radius(size.free, Meters::new(0.02), rim, size.construction);
-        let crown = size.crown().lateral_load(Radians::new(LEAN), Meters::new(0.02)).centre / LEAN;
-        let turning = joints.iter().map(|&hub| Wheel { hub, radius, crown }).collect();
-        let vehicle = Vehicle { frame, wheels: turning, held: Vec::new() };
+        let turning = joints.iter().map(|&hub| Wheel { hub, radius }).collect();
+        let held = rack.iter().map(|&(_, slide)| slide).collect();
+        let vehicle = Vehicle { frame, wheels: turning, held };
         Some(Self { world, frame, vehicle, tyres, reduced: None, rack: rack.map(|(_, slide)| slide) })
     }
 
@@ -126,8 +124,8 @@ impl Car {
         &self.tyres
     }
 
-    /// One step on `road`, `torque` N·m driving each wheel ahead, or its brake pressed for that much where it is negative:
-    /// a brake slows a wheel and then holds it. False where a tyre's row could not be set.
+    /// One step on `road`, `torque` N·m driving each wheel ahead, or its brake pressed for that much where it is
+    /// negative: a brake slows a wheel and then holds it. False where a tyre's row could not be set.
     pub fn step(&mut self, road: &impl Road, torque: f64) -> bool {
         for &Wheel { hub, .. } in &self.vehicle.wheels {
             let drive = Drive::Torque {
@@ -140,8 +138,8 @@ impl Car {
         self.go(road)
     }
 
-    /// Gives each of its tyres air, heat and a tread of its own at the day's 20 °C, less its share of the `slid` work a far
-    /// vehicle's treads have done.
+    /// Gives each of its tyres air, heat and a tread of its own at the day's 20 °C, less its share of the `slid` work a
+    /// far vehicle's treads have done.
     pub fn wear(&mut self, slid: Joules) {
         let warm = Kelvin::STANDARD_AMBIENT;
         let each = slid / count(self.tyres.len().max(1));
@@ -312,7 +310,8 @@ fn rack(rig: &mut Rig<'_>, going: &Going, frame: BodyId, hubs: f64) -> Option<(B
     Some((bar, rig.add(frame, bar, &desc)?))
 }
 
-/// One corner under the frame, its toe rod's inner end on `rods`: its axle's middle at the hubs' height `middle`, on `side` along z. Its wheel and hub.
+/// One corner under the frame, its toe rod's inner end on `rods`: its axle's middle at the hubs' height `middle`, on
+/// `side` along z. Its wheel and hub.
 fn corner(
     rig: &mut Rig<'_>,
     (frame, rods): (BodyId, BodyId),

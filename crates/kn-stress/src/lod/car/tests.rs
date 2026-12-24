@@ -112,6 +112,39 @@ fn lod_02_a_reduced_car_takes_a_bump_as_the_whole_one() {
     assert!((came / far - 1.0).abs() < 5e-3, "at {came} m against {far}");
 }
 
+/// A steered car at 10 m/s turned left by a third of its rack's stroke, then right: whole, and reduced from 1 s to 5 s.
+/// The reduced one goes round as the whole one does, and its linkage goes back in place with its wheels turned.
+#[test]
+fn lod_02_a_reduced_car_steers_as_the_whole_one() {
+    let runs = [false, true].map(|reduced| {
+        let mut car = Car::steered(10.0, 4_000.0).unwrap();
+        let mut turned = Vec::new();
+        for k in 0..6 * SECOND {
+            if reduced && k == SECOND {
+                car.reduce().unwrap();
+            }
+            if reduced && k == 5 * SECOND {
+                car.restore().unwrap();
+            }
+            let t = f64::from(u32::try_from(k).unwrap()) / 240.0;
+            car.steer(if t < 3.0 { 0.3 * (t - 1.0).clamp(0.0, 1.0) } else { 0.3 - 0.6 * (t - 3.0).min(1.0) });
+            assert!(car.step(&Waves::default(), 0.0), "at step {k}");
+            if k % SECOND == SECOND - 1 {
+                let (pose, v, w) = car.motion();
+                turned.push([pose.position.x, pose.position.z, w.y, v.length()]);
+            }
+        }
+        turned
+    });
+    println!("{runs:.3?}");
+    let [whole, reduced] = &runs;
+    assert!(whole[2][2].abs() > 0.2, "turns at {} rad/s", whole[2][2]);
+    for (a, b) in whole.iter().zip(reduced) {
+        assert!((a[2] - b[2]).abs() < 0.02 * whole[2][2].abs(), "turns at {} rad/s against {}", b[2], a[2]);
+        assert!((a[0] - b[0]).hypot(a[1] - b[1]) < 0.3, "at {b:?} against {a:?}");
+    }
+}
+
 /// Two cars at 20 m/s on a wavy road for a minute, one reduced from 20 s to 40 s.
 #[test]
 fn lod_03_a_car_goes_far_and_comes_back() {

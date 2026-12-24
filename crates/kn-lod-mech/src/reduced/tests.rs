@@ -1,8 +1,10 @@
 //! A bed on four trailing arms with stub axles, whose reduced tree a hand calculation gives.
 
 use kn_math::{DQuat, DVec3};
-use kn_physics::{BodyDesc, BodyId, Compliance, JointDesc, JointKind, Material, Pose, Settings, Shape, World};
-use kn_units::{Meters, NewtonMeterSecondsPerRadian, NewtonMetersPerRadian, Radians};
+use kn_physics::{
+    BodyDesc, BodyId, Compliance, JointDesc, JointFriction, JointKind, Material, Pose, Settings, Shape, World,
+};
+use kn_units::{Meters, NewtonMeterSecondsPerRadian, NewtonMeters, NewtonMetersPerRadian, Newtons, Radians};
 
 use super::{ReducedTree, Vehicle, Wheel};
 
@@ -42,11 +44,7 @@ fn bed() -> (World, Vehicle, Vec<BodyId>) {
         let turns = JointDesc::new(JointKind::Hinge { limits: None }, DVec3::ZERO, at(drum, end), DVec3::Z);
         w.add_joint(arm, stub, &welded).unwrap();
         w.add_joint(frame, arm, &held).unwrap();
-        wheels.push(Wheel {
-            hub: w.add_joint(stub, drum, &turns).unwrap(),
-            radius: Meters::new(0.08),
-            crown: Meters::new(0.0),
-        });
+        wheels.push(Wheel { hub: w.add_joint(stub, drum, &turns).unwrap(), radius: Meters::new(0.08) });
         arms.push(arm);
     }
     (w, Vehicle { frame, wheels, held: Vec::new() }, arms)
@@ -55,6 +53,8 @@ fn bed() -> (World, Vehicle, Vec<BodyId>) {
 /// Each arm's travel has the stiffness `k / L²` of its torsion spring where the arm is level (`z = L sin θ`, the
 /// spring's work `k (θ₀ − θ)` a radian), its damping `c / L²`, the push `k (θ₀ − θ) / (L cos θ)` elsewhere, a third of
 /// the arm's mass as its load (`m/4 + I/L²`, its stub axle's turn with it) and the rest of its half weight as a force.
+/// The point its wheel stands on goes ahead by `tan θ − r / (L cos θ)` a metre up: a brake on the arm pulls the bed
+/// down over it.
 #[test]
 fn a_trailing_arms_travel_is_the_hand_calculations() {
     let (world, vehicle, arms) = bed();
@@ -72,8 +72,56 @@ fn a_trailing_arms_travel_is_the_hand_calculations() {
             let push = -STIFF * (WOUND + turn) / (LONG * turn.cos());
             let got = s.push.at(z - 0.2);
             assert!((got / push - 1.0).abs() < 1e-3, "{got} against {push} N at {z}");
+            let (at, tan) = (s.path.at(z - 0.2), turn.tan());
+            assert!((at.strays.x - tan).abs() < 1e-3 && at.strays.y.abs() < 1e-9, "{at:?} at {z}");
+            assert!((at.lean.z + turn).abs() < 1e-4 && (at.spin.z + 1.0 / (LONG * turn.cos())).abs() < 1e-3, "{at:?}");
         }
         assert!((s.load - load).abs() < 1e-9, "{} against {load} kg", s.load);
         assert!((s.lean - DVec3::Y * (0.5 * mass - load)).length() < 1e-9);
     }
+}
+
+/// The bed held still over the road by its middle, its wheels hanging, each pulled back by 1 kN at the road with its
+/// drum locked to its arm as a brake would. Whole and reduced its arms come to stand alike, a centimetre off where they
+/// hang without: a slide that had its hinge's way alone and not the brake's turn would fall a third short.
+#[test]
+fn a_brake_moves_a_reduced_arm_as_the_whole_one() {
+    let stands = |reduced: bool, pull: f64| {
+        let (mut w, vehicle, _) = bed();
+        let anchor = w
+            .add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::splat(0.2)), Material::STEEL, Pose::at(DVec3::Y * 3.0)))
+            .unwrap();
+        let hold = JointDesc::new(JointKind::Fixed, DVec3::Y * -2.2, DVec3::ZERO, DVec3::X);
+        w.add_joint(anchor, vehicle.frame, &hold).unwrap();
+        for wheel in &vehicle.wheels {
+            let torque = NewtonMeters::new(5_000.0);
+            let friction = JointFriction { torque, force: Newtons::new(0.0) };
+            assert!(w.set_joint_friction(wheel.hub, friction));
+        }
+        let drums: Vec<BodyId> = vehicle.wheels.iter().map(|v| w.joint_bodies(v.hub).unwrap().1).collect();
+        for _ in 0..960 {
+            w.step();
+        }
+        let mut tree = ReducedTree::of(&w, &vehicle).unwrap();
+        if reduced {
+            tree.reduce(&mut w).unwrap();
+        }
+        for _ in 0..1_440 {
+            for d in &drums {
+                let at = w.pose(*d).unwrap().position - DVec3::Y * 0.08;
+                w.apply_force(*d, DVec3::X * -pull, at);
+            }
+            if reduced {
+                tree.drive(&mut w);
+            }
+            w.step();
+        }
+        w.pose(drums[0]).unwrap().position.y
+    };
+    let [hangs, whole, reduced] = [stands(false, 0.0), stands(false, 1_000.0), stands(true, 1_000.0)];
+    println!("hangs at {hangs:.4} m, braked {whole:.4}, reduced {reduced:.4}");
+    assert!(
+        (whole - hangs).abs() > 5e-3 && (reduced - whole).abs() < 0.03 * (whole - hangs).abs(),
+        "{hangs} {whole} {reduced}"
+    );
 }

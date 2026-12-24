@@ -32052,3 +32052,24 @@ number of substeps. The pair's friction ellipse then stands about half the held 
 for every car: it halves the fault for twice the work. Holding the rows of bodies that contacts or ropes bear on too: a muscle's held alone drove a foot into the floor (§865).
 
 **Left.** A car whose body also rests on something, or that a rope tows, has the old error while it does.
+## 1178. A far car dives and steers as the near one does (`kn_lod_mech` `reduced/steer.rs`, `reduced/compile.rs`; `World::hold_at`; `lod-mechanical.md` §5)
+
+**Missing.** A reduced vehicle's wheels had one travel each and knew the linkage's push along it. A brake on the carrier turned nothing, so the nose dived as if the arms were level, and a steered
+wheel stayed as it stood when the vehicle was reduced. A machine that is no wheeled vehicle had no reduced tree.
+
+**Decided.**
+- **Dive, and the rest of the road's work.** What a wheel's load does along its linkage's path past what it does along the slide was three tables, each for one thing: the path's bend across the vehicle, the load
+  that comes in to a leaning wheel's side, and nothing for a brake. It is one now, by virtual work with the hinge's whole load: its force along the way the hinge goes past the slide, and its moment along the
+  carrier's turn, both read off the linkage at each travel. A brake's moment is in it, so the nose dives as the arms have it (Gillespie 1992, chapter 7), and the tyre's crown needs no number of its own.
+- **Lean.** A carrier kept the stand it had when the tree was made, so in a bend its wheel leaned with the body. It is stood on its slide as the linkage
+  has it at its travel now, each time that has turned it by a ninth of a degree.
+- **Steering.** The rack, or a steering arm, is a held joint and stays in the world with its own drive. As it moves, the linkage's joints are closed again with the ends it carries moved along, by the same Newton's
+  method that puts the parts back, and each wheel's carrier is stood on its slide as that has it (`World::hold_at`, which holds a joint at other places of its two bodies: a change of shape and no motion). What
+  the road does to the wheels goes back to the rack by virtual work, so one held on a spring gives as it does under the whole linkage.
+- **Other machines.** `Locker` (§4) already is the reduced model of a digger or a crane: it folds every function that is held and leaves one degree of freedom for each that moves, driven by its own circuit, which is
+  the generic rule of §5.1. What a wheeled vehicle's slides do more, taking the rams and links of a moving function out of the world, changes no motion and only saves time. It belongs to
+  the speed work, where a measurement can say whether it is worth its code; nothing here is left of it.
+
+**Held to.** A trailing arm's hinge goes ahead by `tan θ` a metre up and its stub axle turns by `1 / (L cos θ)`, at five travels. Four arms braked with 1 kN each come to stand as far off reduced as whole. A car at 10 m/s, its rack a third of its stroke to the left and then to the right, turns within 2 % of the whole one's rate.
+
+**Left.** A slide's own force tables stay those of the wheel as the tree was made: at full lock the camber and the scrub change them.

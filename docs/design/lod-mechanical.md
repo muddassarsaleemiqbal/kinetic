@@ -146,7 +146,9 @@ the jacks; research estimate).
 **As built (decision §554, plan 1.38).** `kn_lod_mech::ReducedTree` works the slides out from the vehicle's own bodies and
 joints; `World::swap_out` and `World::swap_back` make the exchange. The slide follows the contact patch across the vehicle,
 not the hub, or the side force's lift is wrong and the car rides millimetres off. Held functions are named by the caller or
-locked (§4). The rates of §7 wait for #40.
+locked (§4). A brake on a wheel turns its carrier as the linkage does, and the wheels follow a held rack that moves (decision
+§1178). A machine that is no wheeled vehicle is reduced by `Locker` (§4), one degree of freedom for each function that moves. The
+rates of §7 wait for #40.
 
 At **LOD2** (typically `150 m – 1,500 m` from the player, up to `1,000` vehicles simultaneously in view per `PLAN.md`
 §3.1), simulating individual double-wishbone control arms, steering knuckles, tie rods, live axles, anti-roll bars,
