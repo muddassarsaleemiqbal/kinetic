@@ -32690,3 +32690,10 @@ A jump asked for on the run comes with the next footfall, as a longer flight to 
 **Left.** People reach 30 to 40 cm: the feet here stay flat to the end, so the calves give nothing, and the push goes no harder than they were seen to land from. Along, a standing jump goes 0.3 m, and a leap from a run gains some 15 cm on a stride, for one leg carries no more. Both would grow with a push off the toes. A jump on the spot lands 6 to 17 cm behind it.
 
 **To see.** Bench 10 of the person lab (key `0`) has all three (`kn-stress`'s `person/athletes.rs`): one runs laps, turns the corners, leaps on the long sides and rests after every second lap; one jumps on the spot; one goes back and forth under a beam at 1.62 m, lower than their head, bent under it and upright either side.
+## 1311. What a lab tells a player is written in words (`kn_shell::text::words`; terrain, machines, damage and air labs) (2026-12-24)
+
+Some readouts were the program's own names and counters: "leg 0 way +1", "lap 0 working sunk 0.0 cm draft 0.0 kN" twice for a plough and a ripper, "CrushedRock sheared", "BMS open: OverCurrent". A machine on the ground says what it is and what it does
+("dozer with a ripper: lap 1, at work, 0.0 kN of draught, sunk 0.0 cm", as it sets off), a soil has a name (`SoilKind::name`), and a state that a panel can only take from the program's own name goes through `words`, which makes "over current" of it.
+
+The wheel tester's line had another fault: a tyre in 20 cm of snow read 9 mm deep, since its sinkage starts again from each layer that it breaks through. It is read from the floor it stands on now, 241 mm down and into the dry loam under the snow.
+The bench's dozer was its solver's box on tracks; it has T3's hull, hood and cab, and the arms and rams that were always bodies of their own.

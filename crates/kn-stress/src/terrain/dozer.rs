@@ -156,7 +156,13 @@ impl Machine for Dozer {
     }
 
     fn describe(&self) -> String {
-        format!("leg {} way {:+.0} push {:.0} kN", self.leg, self.way, self.blade.push() / 1e3)
+        let does = match self.leg {
+            0 => "pushing",
+            1 => "backing up",
+            2..5 => "going round its heap",
+            _ => "turning about",
+        };
+        format!("{does}, {:.0} kN on the blade", self.blade.push() / 1e3)
     }
 
     fn save_state(&self) -> Result<Vec<u8>, String> {

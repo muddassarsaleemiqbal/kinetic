@@ -1,6 +1,7 @@
 //! What each bench's instruments read, as the panel's lines: what stands on it, what its act does, and the numbers.
 
 use bevy::prelude::Color;
+use kn_shell::text::words;
 use kn_stress::air_water::{
     Aground, Airstrip, Alongside, Arrival, Balance, Beach, Berthing, Dive, DiveWing, Does, FloatPlane, Ford, Frozen,
     HURRY, Held, Inclining, JetBoat, Leaded, Logjam, Rigged, RunUp, Runabout, Running, ScrewStand, SeaWater, Slipway,
@@ -491,7 +492,7 @@ fn drive(rig: &SternDrive) -> (String, Vec<Line>) {
             d.trim.to_degrees(),
             d.leg.to_degrees()
         )),
-        plain(format!("engine {engine:.0} rev/min, {:?}, screw {screw:.0}", rig.leg.gear)),
+        plain(format!("engine {engine:.0} rev/min, {}, screw {screw:.0}", words(rig.leg.gear))),
         judged(
             format!("thrust {:.1} kN, {:.0} % of it kept near the surface", 1e-3 * d.thrust, 100.0 * d.kept),
             d.kept > 0.8,

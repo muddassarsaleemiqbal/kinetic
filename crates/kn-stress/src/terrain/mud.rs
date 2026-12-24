@@ -207,7 +207,7 @@ impl Machine for Vehicle {
 
     fn describe(&self) -> String {
         let (lap, sunk, kn) = (self.s / self.lane.length(), self.sunk * 100.0, self.resisted / 1e3);
-        format!("{}lap {lap:.2} sunk {sunk:.1} cm resisted {kn:.2} kN", self.label)
+        format!("{}{lap:.2} laps gone, sunk {sunk:.1} cm, held back with {kn:.2} kN", self.label)
     }
 
     fn save_state(&self) -> Result<Vec<u8>, String> {

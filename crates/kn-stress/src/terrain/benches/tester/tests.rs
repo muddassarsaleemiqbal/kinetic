@@ -103,3 +103,14 @@ fn dry_ground_raises_dust() {
         assert_eq!(hangs > 0.0, some, "{wet:?}");
     }
 }
+
+/// Through 20 cm of snow a tyre and a crawler stand on the loam under it, and read so: a tyre's own sinkage starts again from the
+/// layer that bears it, and it read 9 mm.
+#[test]
+fn what_breaks_through_the_snow_reads_the_snow_too() {
+    let (mut site, _) = on("snow", Setting::FIRST);
+    run(&mut site, 5);
+    let [tyre, tracks] = ["a tyre", "tracks"].map(|foot| read(&site, foot)[0][0]);
+    println!("tyre {tyre} mm, tracks {tracks} mm");
+    assert!((200.0..350.0).contains(&tyre) && (200.0..tyre).contains(&tracks), "{tyre} mm, tracks {tracks} mm");
+}

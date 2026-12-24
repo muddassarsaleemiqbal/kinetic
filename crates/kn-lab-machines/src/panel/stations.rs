@@ -1,6 +1,7 @@
 //! The panel's lines for bench 1's engine on its mounts, benches 3 and 5, and bench 4's split-μ axle and PTO.
 
 use kn_couple_machines::{Loss, PowerBalance};
+use kn_shell::text::words;
 use kn_storage::pack::Contactors;
 use kn_stress::machines::axle::{Axle, Gates, Region};
 use kn_stress::machines::cells::{CellLab, Duty, Stage};
@@ -631,9 +632,9 @@ fn contactor_line(a: &Axle) -> (String, Tone) {
     let (wet, through) = a.leak();
     let bad = b.fault().is_some() || b.welded() != [false; 2];
     let line = format!(
-        "contactors {:?}{}, {welded}, inrush {:.0} A; pack {}, a hand on it takes {:.1} mA{}",
-        b.contactors(),
-        b.fault().map_or_else(String::new, |f| format!(" on a fault ({f:?})")),
+        "contactors {}{}, {welded}, inrush {:.0} A; pack {}, a hand on it takes {:.1} mA{}",
+        words(b.contactors()),
+        b.fault().map_or_else(String::new, |f| format!(" on a fault ({})", words(f))),
         b.inrush().value(),
         if wet { "wet" } else { "dry" },
         through.value() * 1e3,
@@ -657,17 +658,17 @@ pub(super) fn cell_lines(c: &CellLab, warp: f64) -> Vec<(String, Tone)> {
         let (volts, amps) = f.gives();
         let told = match f.stage() {
             Stage::Tries(_) => "trying the insulation".to_owned(),
-            Stage::Failed(why) => format!("stopped: {why:?}"),
+            Stage::Failed(why) => format!("stopped: {}", words(why)),
             Stage::Charges => format!("{:.0} kW from the mains", f.draws().value() / 1e3),
-            other => format!("{other:?}").to_lowercase(),
+            other => words(other),
         };
         let pin = f.hottest_pin().to_celsius();
         (format!("fast charger {:.0} V, {:.0} A, pins {pin:.0} °C; {told}", volts.value(), amps.value()), Tone::Busy)
     });
     let bms = match (contactors, fault) {
-        (_, Some(f)) => (format!("BMS open: {f:?}"), Tone::Bad),
+        (_, Some(f)) => (format!("BMS open: {}", words(f)), Tone::Bad),
         (Contactors::Closed, None) => ("BMS closed".to_owned(), Tone::Good),
-        (k, None) => (format!("BMS {k:?}"), Tone::Busy),
+        (k, None) => (format!("BMS {}", words(k)), Tone::Busy),
     };
     [
         (

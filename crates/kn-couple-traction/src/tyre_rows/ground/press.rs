@@ -193,6 +193,12 @@ impl GroundTyre {
         Meters::new(z.max(0.0))
     }
 
+    /// How high the floor it stands on lies, under its wheel's middle; none in the air. Its [`GroundTyre::sinkage`] is under the top of the layer that bears it, which is not the ground's where it has broken through one.
+    #[must_use]
+    pub fn floor(&self) -> Option<Meters> {
+        self.found.as_ref().map(|f| f.plane.road.point.y).map(Meters::new)
+    }
+
     /// The compaction resistance's force along its heading over the last step.
     #[must_use]
     pub fn compaction(&self, world: &World) -> Option<Newtons> {

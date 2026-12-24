@@ -309,7 +309,17 @@ impl Machine for Excavator {
 
     fn describe(&self) -> String {
         let load = self.bucket.load().soil().mass().value();
-        format!("pass {} leg {} load {load:.0} kg {}", self.pass, self.leg, self.carrier.describe())
+        let does = match self.leg {
+            0 => "reaching in",
+            1 => "letting the bucket down",
+            2 => "digging",
+            3 => "lifting out",
+            4 => "swinging over",
+            _ => "tipping",
+        };
+        let carrier = self.carrier.describe();
+        let and = if carrier.is_empty() { "" } else { "; " };
+        format!("pass {}, {does}, load {load:.0} kg{and}{carrier}", self.pass + 1)
     }
 
     fn save_state(&self) -> Result<Vec<u8>, String> {

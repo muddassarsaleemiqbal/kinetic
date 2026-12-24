@@ -122,7 +122,7 @@ impl Machine for Vehicle {
     }
 
     fn describe(&self) -> String {
-        format!("at {:.0} m sunk {:.1} cm", self.x, self.sunk * 100.0)
+        format!("at {:.0} m, sunk {:.1} cm", self.x, self.sunk * 100.0)
     }
 
     fn save_state(&self) -> Result<Vec<u8>, String> {

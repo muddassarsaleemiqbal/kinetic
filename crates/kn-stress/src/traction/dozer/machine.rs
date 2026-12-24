@@ -21,6 +21,7 @@ use crate::machines::hydrostat::{Hydro, Hydrostat, turning};
 use crate::save::part;
 use crate::seen::Moving;
 use crate::terrain::dozer::{GAUGE, HEIGHT, HULL, RAKE, SPACING, WIDTH, ground, heap};
+use crate::terrain::drawn;
 use crate::terrain::{Machine, Site};
 use crate::traction::crawler::{Spec, Undercarriage, body, box_inertia, near, set_down};
 
@@ -232,6 +233,11 @@ impl Machine for Dozer {
     fn show(&self, world: &World, out: &mut Moving) {
         out.tracks.push(self.tracks.seen(world));
         out.clad.extend(self.power.as_ref().and_then(|p| p.hidden(world)));
+        // The blade, its arms and its rams are bodies of their own; the hull is a box to the solver.
+        if let Some(hull) = world.pose(self.body) {
+            drawn::dozer(&hull, out);
+            out.clad.push(self.body);
+        }
     }
 
     fn hash(&self, h: &mut Hasher) {

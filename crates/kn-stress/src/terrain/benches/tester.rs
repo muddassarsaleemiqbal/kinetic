@@ -224,9 +224,9 @@ impl Tester {
             let turns = rate(joint);
             stiff * (-rim / radius - turns) * turns
         };
+        // How far down it stands: a foot's own reading starts again from each layer it breaks through.
         let (put, sunk) = match &self.foot {
-            Foot::Tyre(tyre, hub, radius) => (power(*hub, *radius, MOTOR), tyre.sinkage().value()),
-            // How far the hull has come down: a track's own reading starts again from each layer it breaks through.
+            Foot::Tyre(tyre, hub, radius) => (power(*hub, *radius, MOTOR), tyre.floor().map_or(0.0, |y| -y.value())),
             Foot::Tracks(tracks) => {
                 let down = world.pose(self.carriage).map_or(0.0, |p| self.height - p.position.y);
                 (tracks.hubs().iter().map(|h| power(*h, SPEC.radius, SPEC.motor)).sum(), down)

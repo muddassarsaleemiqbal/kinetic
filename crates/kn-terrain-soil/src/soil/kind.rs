@@ -44,6 +44,21 @@ impl SoilKind {
         }
     }
 
+    /// What a player calls it.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Sand => "sand",
+            Self::Loam => "loam",
+            Self::Clay => "clay",
+            Self::Gravel => "gravel",
+            Self::Peat => "peat",
+            Self::Silt => "silt",
+            Self::Snow => "snow",
+            Self::CrushedRock => "crushed rock",
+        }
+    }
+
     /// Its parameters at its reference state.
     #[must_use]
     pub const fn params(self) -> &'static SoilParams {

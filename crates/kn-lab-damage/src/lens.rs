@@ -14,6 +14,7 @@ use kn_impact::Pane;
 use kn_math::DVec3;
 use kn_physics::{BodyId, World};
 use kn_shell::Paint;
+use kn_shell::text::words;
 use kn_shell::tip::{Pointer, hit_shape};
 use kn_units::Kilograms;
 
@@ -135,7 +136,7 @@ fn told(rig: &Rig) -> BTreeMap<BodyId, Told> {
             let read = rig.reading();
             let mut faults = Vec::new();
             if read.damage >= 0.75 {
-                faults.push(format!("its weld toe is cracked: {:?}", read.stage).to_lowercase());
+                faults.push(format!("its weld toe is cracked: {}", words(read.stage)));
             }
             out.insert(rig.boom(), Told { tired: Some(read.damage), faults });
         }

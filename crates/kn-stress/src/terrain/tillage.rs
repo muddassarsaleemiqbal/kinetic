@@ -350,8 +350,10 @@ impl Machine for Rig {
     }
 
     fn describe(&self) -> String {
-        let state = if self.working { "working" } else { "turning" };
-        format!("lap {} {state} sunk {:.1} cm draft {:.1} kN", self.lap, self.sunk * 100.0, self.draft / 1e3)
+        let what = if self.axles.is_some() { "tractor with a plough" } else { "dozer with a ripper" };
+        let state = if self.working { "at work" } else { "turning" };
+        let (lap, sunk, draft) = (self.lap + 1, self.sunk * 100.0, self.draft / 1e3);
+        format!("{what}: lap {lap}, {state}, {draft:.1} kN of draught, sunk {sunk:.1} cm")
     }
 
     fn save_state(&self) -> Result<Vec<u8>, String> {

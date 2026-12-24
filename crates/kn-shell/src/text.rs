@@ -42,6 +42,19 @@ pub fn ascii(s: &str) -> String {
     unsigned_zeros(&out)
 }
 
+/// What a state is called in a program, as words: `OverCurrent` reads "over current".
+#[must_use]
+pub fn words(name: impl core::fmt::Debug) -> String {
+    let mut out = String::new();
+    for c in format!("{name:?}").chars() {
+        if c.is_uppercase() && !out.is_empty() {
+            out.push(' ');
+        }
+        out.extend(c.to_lowercase());
+    }
+    out
+}
+
 /// Drops the sign of a number that rounds to zero ("-0.00" reads "0.00").
 fn unsigned_zeros(s: &str) -> String {
     let mut out = String::with_capacity(s.len());

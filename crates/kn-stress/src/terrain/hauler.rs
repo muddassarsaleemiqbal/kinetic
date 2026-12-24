@@ -325,7 +325,7 @@ impl Machine for Crew {
         };
         let bed = self.truck.bed.soil().mass().value();
         format!(
-            "{} | truck {round} {bed:.0} kg at x {:.1} m, {} tipped {}",
+            "{}; truck {round} {bed:.0} kg at {:.1} m, {} tipped {}",
             self.dig.describe(),
             self.truck.at,
             self.truck.trips,

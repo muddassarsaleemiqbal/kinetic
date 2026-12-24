@@ -55,7 +55,7 @@ fn met(ground: &Ground, (origin, dir): (DVec3, DVec3)) -> Option<(f64, CellPos)>
 fn soil(ground: &Ground, cell: CellPos) -> String {
     let units = |n: i64| f64::from(i32::try_from(n).unwrap_or(i32::MAX)) * UNIT.value();
     let (surface, solid) = (ground.surface(cell), ground.solid_units(cell));
-    let name = top_soil(ground, cell).map_or_else(|| "bedrock".to_owned(), |k| format!("{k:?}"));
+    let name = top_soil(ground, cell).map_or_else(|| "bedrock".to_owned(), |k| k.name().to_owned());
     let mut out = format!("{name}, {surface:.3} m high");
     let (gone, loose) = (units(ground.original_units(cell) - solid), surface - units(solid));
     if gone.abs() > 5e-4 {

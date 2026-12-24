@@ -43,7 +43,7 @@ pub(super) fn bench(wet: Wetness) -> Site {
     let mut machines: Vec<Box<dyn Machine>> = Vec::new();
     for (i, kind) in (0u32..).zip(SoilKind::ALL) {
         let spec = Spec {
-            label: format!("{kind:?}"),
+            label: kind.name().to_owned(),
             kind,
             saturation,
             at: [X, middle(i)],

@@ -144,8 +144,8 @@ impl Machine for Shear {
 
     fn describe(&self) -> String {
         format!(
-            "{:?} sheared: {:.1} cm at {:.0} kPa, {:.1} kPa of shear, Janosi {:.1} kPa",
-            self.kind,
+            "{} sheared {:.1} cm at {:.0} kPa: {:.1} kPa of shear, by Janosi's curve {:.1} kPa",
+            self.kind.name(),
             100.0 * self.gone,
             self.pressure / 1e3,
             self.shear / 1e3,
@@ -158,7 +158,7 @@ impl Machine for Shear {
             .map(|k| FAR * f64::from(k) / f64::from(POINTS))
             .map(|j| [100.0 * j, self.by_hand(self.mean, j) / 1e3])
             .collect();
-        let name = format!("{:?} sheared", self.kind);
+        let name = format!("{} sheared", self.kind.name());
         Some(Trace { name, axes: ["travel, cm", "shear, kPa"], measured: self.log.clone(), by_hand })
     }
 
