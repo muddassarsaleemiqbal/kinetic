@@ -34300,3 +34300,37 @@ wide, 15 mm inside one another, and the engine spent the run pushing them apart;
 it, and once the push ran on, a 2 kg block dropped on the pile walked the top bar 198 mm sideways and over the edge.
 The crib is built 85 mm apart now, beside itself rather than inside itself. `tests/swing.rs` expected the mast to
 sleep when pushed square at its cone; it does not, because it is still coming round it.
+
+## 1418. Two of the multibody community's benchmark mechanisms (`kn_physics::tests::benchmark`)
+
+Gate row R2 asks for the five basic problems of the Library of Computational Benchmark Problems (Laboratorio de
+Ingeniería Mecánica, Universidade da Coruña; González, Dopico, Lugrís and Cuadrado, *Engineering with Computers* 26,
+2010), which research codes are compared on, at the game's 240 Hz and at a fine step. The row said they were not in
+the repository. Two are now, in `crates/kn-physics/src/tests/benchmark.rs`.
+
+**A01, the simple pendulum.** A kilogram on a massless metre, let go horizontal under 9.81 m/s². Its period is
+`4 K(sin 45°) √(l/g)` exactly, 2.367841948 s, with `K` the complete elliptic integral of the first kind, taken here by
+the arithmetic-geometric mean (Abramowitz & Stegun 17.6.3) and checked against that figure to a billionth. The engine
+reads it from 42 swings as 2.367807540 s at 1/240 s, 15 parts in a million out; 2.367842262 s at 1/2 400 s, 1.3 parts
+in ten million; and 2.367841766 s at 1/24 000 s. The benchmark's own measure is the mass's place over 2,000 s, 845
+swings, allowed 0.1 m at low precision and 0.001 m at high; a period out by `e` puts the mass out by about
+`2π (t/T) e`, so the game's step gives 77 mm and a tenth of it 0.7 mm. Row R2's two questions are answered: bounded
+with its error written down at 240 Hz, and the benchmark's own high-precision limit at a fine step. The swing also
+holds its width to 2 mm over the run, so nothing is fed in or drained.
+
+**A02, the N four-bar mechanism.** Forty four-bars, 81 rods and 121 hinges in forty closed loops, let go with the
+first top point moving along x at 1 m/s, for the benchmark's 20 s. The benchmark uses it because at the pose where the
+cranks lie horizontal every link is on one line and the freedoms jump from one to forty-one. A parallelogram linkage
+has an exact invariant, that every crank stays parallel to every other, and that is what the test reads. The engine
+goes through the pose and on: the cranks sweep 3.1405 rad, right round to hanging, and stay parallel within
+0.000205 rad, a hundredth of a degree, with nothing leaving the mechanism.
+
+Solid rods of their own thickness stop 1.1° short of that pose, because there every link lies on the same line and
+they meet one another. The benchmark's links are lines with no thickness, so the mechanism is built as one group and
+its links pass through each other. That is worth knowing on its own: the stall was the rods touching, not the solver
+losing the pose.
+
+The other three wait on the benchmark's own drawings. A04, Bricard's mechanism, is five rods and six hinges whose
+axes the model file gives (alternately y and z, the loop from the origin to (1, 0, 0)), but its starting pose is given
+only as a figure, and a wrong one makes a loop that cannot close. A03, Andrews' mechanism, and A05, the flyball
+governor, want tables of coordinates and spring rates that the specification shows the same way.

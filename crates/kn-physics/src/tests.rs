@@ -10,6 +10,7 @@ mod active;
 mod added;
 mod averaged;
 mod bearing;
+mod benchmark;
 mod blocked;
 mod branches;
 mod breaks;
