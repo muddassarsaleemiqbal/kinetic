@@ -251,10 +251,18 @@ impl<S: AsRef<[f64]> + AsMut<[f64]>> Factor<S> {
 }
 
 impl<S: AsRef<[f64]>> Factor<S> {
+    /// Whether it dropped a row.
+    pub(super) fn drops(&self) -> bool {
+        kept_first(&self.d) < self.n
+    }
+
     /// An orthonormal basis of the null space its dropped rows leave, each vector in the rows' own order: with every
     /// row dropped (all of them rounding), each row's unit vector.
     pub(super) fn null_vectors(&self) -> Vec<Vec<f64>> {
         let n = self.n;
+        if !self.drops() {
+            return Vec::new();
+        }
         if self.d.iter().all(|&d| d == 0.0) {
             return (0..n).map(|i| (0..n).map(|k| if k == i { 1.0 } else { 0.0 }).collect()).collect();
         }

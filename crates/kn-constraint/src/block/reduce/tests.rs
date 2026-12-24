@@ -1,3 +1,4 @@
+use super::super::super::dense::Factor;
 use super::super::kept::Kept;
 use super::super::{REGULARISE, Terms, active_set};
 use super::Reduced;
@@ -96,4 +97,67 @@ fn a_reduced_block_with_rows_dependent_among_its_others_keeps_its_reduction() {
             assert!((g - w).abs() < 1e-6, "speed {speed}: the block solved {got:?}, the whole block {want:?}");
         }
     }
+}
+
+/// Rows across the parts at random: six bodies that turn on one line, joined by couplings (equalities) and held by dry
+/// friction, each row on one body or two and many of them the sum of others. The reduction gives the whole block's answer,
+/// its least, with every friction row free and with some of them at their bounds.
+#[test]
+fn a_reduction_leans_to_the_whole_blocks_least_answer() {
+    let mut state = 7_u64;
+    let mut next = |most: u64| -> u32 {
+        state = state.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        u32::try_from((state >> 33) % most).unwrap()
+    };
+    let place = |k: u32| usize::try_from(k).unwrap();
+    let mut leaned = 0;
+    for trial in 0..200 {
+        // Each row's Jacobian over the bodies, of inertia 1: the couplings along a chain, the friction on a body or a pair.
+        let (eq, rub) = (2 + place(next(3)), 2 + place(next(5)));
+        let n = eq + rub;
+        let mut j = vec![[0.0; 6]; n];
+        for (k, row) in j.iter_mut().enumerate() {
+            if k < eq {
+                row[k] = 1.0;
+                row[k + 1] = -1.0 - f64::from(next(2));
+            } else {
+                row[place(next(6))] += 1.0;
+                row[place(next(6))] -= f64::from(next(2));
+            }
+        }
+        j.retain(|row| row.iter().any(|v| *v != 0.0));
+        let n = j.len().min(n);
+        let max = if trial % 2 == 0 { 50.0 } else { 0.4 };
+        let kind = |k: usize| if k < eq { Kind::Equality } else { Kind::Bounded { max, slid: Slid::No } };
+        let rows: Vec<Row> = (0..n).map(|k| row(kind(k))).collect();
+        let a: Vec<f64> =
+            j.iter().flat_map(|r| j.iter().map(move |c| r.iter().zip(c).map(|(x, y)| x * y).sum())).collect();
+        let free: Vec<f64> = (0..n).map(|i| a[i * n + i]).collect();
+        // What the rows ask for is what the bodies' own speeds give them, so there is an answer.
+        let speeds: Vec<f64> = (0..6).map(|_| f64::from(next(200)) / 100.0 - 1.0).collect();
+        let terms: Vec<Terms> = j
+            .iter()
+            .enumerate()
+            .map(|(k, r)| {
+                let hi = if k < eq { f64::INFINITY } else { max };
+                Terms { r: r.iter().zip(&speeds).map(|(x, y)| x * y).sum(), lo: -hi, hi, soft: 0.0 }
+            })
+            .collect();
+        let members: Vec<usize> = (0..n).collect();
+        // A null direction of the other rows' own that moves the equality rows too.
+        let across = Reduced::new(&rows, &members, &a, &free).is_some_and(|r| {
+            let factor = Factor::new(&r.s, &free[eq..], n - eq).unwrap();
+            let moves = |v: &Vec<f64>, e: usize| r.w.iter().zip(v).map(|(col, x)| col[e] * x).sum::<f64>().abs();
+            factor.null_vectors().iter().any(|v| (0..eq).any(|e| moves(v, e) > 1e-3))
+        });
+        leaned += usize::from(across);
+        let (ours, theirs) = (solved(&rows, &a, &free, &terms), whole(&a, &free, &terms));
+        let gives = |x: &[f64], i: usize| -> f64 { (0..n).map(|k| a[i * n + k] * x[k]).sum() };
+        for i in 0..n {
+            assert!((gives(&ours, i) - gives(&theirs, i)).abs() < 1e-6, "trial {trial}: {ours:?} against {theirs:?}");
+            // Which rows are at their bounds may differ where rows repeat one another; with all free there is one answer.
+            assert!(max < 1.0 || (ours[i] - theirs[i]).abs() < 1e-6, "trial {trial}: {ours:?} against {theirs:?}");
+        }
+    }
+    assert!(leaned > 50, "{leaned} of the blocks leaned");
 }

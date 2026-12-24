@@ -52,14 +52,16 @@ const SETTLED: f64 = 1e-12;
 /// What the rounds left out could still take off is under `ROUNDS` times this.
 const FLAT: f64 = 1e-11;
 
-/// The block's objective `f(x) = ½ xᵀ M x + baseᵀ x` (see the module's documentation).
-fn objective(m: &[f64], base: &[f64], x: &[f64], n: usize) -> f64 {
-    (0..n)
-        .map(|i| {
-            let mx: f64 = (0..n).map(|k| at(m, n, i, k) * x.get(k).copied().unwrap_or(0.0)).sum();
-            x.get(i).copied().unwrap_or(0.0) * (base.get(i).copied().unwrap_or(0.0) + 0.5 * mx)
-        })
-        .sum()
+/// An answer `x` within its bounds, and what it leaves each row, `w = base + M x`, kept with it: a row that moves costs its
+/// column alone, and `f(x) = ½ xᵀ (base + w)` a row's length. Found from `M` anew each time, a round over 121 rows of which
+/// four moved cost sixteen thousand products some ten times over (decisions §1440).
+struct Stand<'a> {
+    m: &'a [f64],
+    base: &'a [f64],
+    terms: &'a [Terms],
+    alone: &'a [f64],
+    x: Vec<f64>,
+    w: Vec<f64>,
 }
 
 /// `x` within its rows' bounds.
@@ -88,86 +90,151 @@ impl Tried {
     /// is), taken down `f` by rounds of sweeps and subspace steps until it settles or `ROUNDS` have run (`alone`: each
     /// row's diagonal with its bodies free, for finding dependent rows).
     pub(super) fn best(self, (m, base): (&[f64], &[f64]), (terms, alone): (&[Terms], &[f64]), n: usize) -> Vec<f64> {
-        let mut least: Option<(f64, Vec<f64>)> = None;
+        let mut least: Option<(f64, Stand<'_>)> = None;
         for x in self.answers {
-            let f = objective(m, base, &x, n);
+            let stand = Stand::new((m, base), (terms, alone), x);
+            let f = stand.objective();
             if least.as_ref().is_none_or(|(g, _)| f < *g || (g.is_nan() && !f.is_nan())) {
-                least = Some((f, x));
+                least = Some((f, stand));
             }
         }
-        let (mut f, mut x) = least.unwrap_or_else(|| (0.0, vec![0.0; n]));
+        let Some((mut f, mut stand)) = least else { return vec![0.0; n] };
         for _ in 0..ROUNDS {
-            let start = x.clone();
+            let start = stand.x.clone();
             for _ in 0..SWEEPS {
-                sweep((m, base), (terms, alone), &mut x, n);
+                stand.sweep();
             }
-            subspace((m, base), (terms, alone), &mut x, n);
-            let size = x.iter().fold(0.0, |s, v| kn_math::det::max(s, v.abs()));
-            let moved = x.iter().zip(&start).fold(0.0, |s, (a, b)| kn_math::det::max(s, (a - b).abs()));
-            let now = objective(m, base, &x, n);
+            stand.subspace();
+            stand.read();
+            let size = stand.x.iter().fold(0.0, |s, v| kn_math::det::max(s, v.abs()));
+            let moved = stand.x.iter().zip(&start).fold(0.0, |s, (a, b)| kn_math::det::max(s, (a - b).abs()));
+            let now = stand.objective();
             if moved <= SETTLED * size || f - now <= FLAT * now.abs() {
                 break;
             }
             f = now;
         }
-        x
+        stand.x
     }
 }
 
-/// Row `i`'s `w = base + M x`.
-fn residual((m, base): (&[f64], &[f64]), x: &[f64], i: usize, n: usize) -> f64 {
-    base.get(i).copied().unwrap_or(0.0) + (0..n).map(|k| at(m, n, i, k) * x.get(k).copied().unwrap_or(0.0)).sum::<f64>()
-}
-
-/// One projected Gauss-Seidel sweep of `x`: each row in turn moved to the least `f` along it within its bounds.
-///
-/// A row that its trees' own joints hold already (a pin's out of the plane of the linkage it closes) moves nothing, its
-/// diagonal rounding: it is passed over, as [`solve_symmetric`] drops it. Moved, its impulse was one rounding over
-/// another: a nested four-bar at rest on five of its stops was given 1e30 N·s across its plane, and flung (decisions
-/// §866).
-fn sweep((m, base): (&[f64], &[f64]), (terms, alone): (&[Terms], &[f64]), x: &mut [f64], n: usize) {
-    for i in 0..n {
-        let (Some(t), Some(xi)) = (terms.get(i), x.get(i).copied()) else { continue };
-        let d = at(m, n, i, i);
-        if d <= DEPENDENT * kn_math::det::max(alone.get(i).copied().unwrap_or(0.0), 0.0) {
-            continue;
-        }
-        let new = kn_math::det::clamp(xi - residual((m, base), x, i, n) / d, t.lo, t.hi);
-        if let Some(slot) = x.get_mut(i).filter(|_| new.is_finite()) {
-            *slot = new;
-        }
+impl<'a> Stand<'a> {
+    fn new((m, base): (&'a [f64], &'a [f64]), (terms, alone): (&'a [Terms], &'a [f64]), x: Vec<f64>) -> Self {
+        let mut out = Self { m, base, terms, alone, x, w: Vec::new() };
+        out.read();
+        out
     }
-}
 
-/// Moves `x` toward the least `f` over the rows not held at a bound they push against, solved together, as far as
-/// lowers `f` within the bounds: whole, or cut by halves. Leaves `x` where no part of the step does.
-fn subspace((m, base): (&[f64], &[f64]), (terms, alone): (&[Terms], &[f64]), x: &mut Vec<f64>, n: usize) {
-    let w: Vec<f64> = (0..n).map(|i| residual((m, base), x, i, n)).collect();
-    let loose =
-        |((t, xi), wi): ((&Terms, &f64), &f64)| t.lo < t.hi && (*xi > t.lo || *wi < 0.0) && (*xi < t.hi || *wi > 0.0);
-    let free: Vec<usize> =
-        terms.iter().zip(x.iter()).zip(&w).enumerate().filter(|(_, r)| loose(*r)).map(|(i, _)| i).collect();
-    let f = free.len();
-    let mut sub: Vec<f64> = free.iter().flat_map(|&i| free.iter().map(move |&k| at(m, n, i, k))).collect();
-    let mut step: Vec<f64> = free.iter().map(|&i| -w.get(i).copied().unwrap_or(0.0)).collect();
-    let reference: Vec<f64> = free.iter().map(|&i| alone.get(i).copied().unwrap_or(0.0)).collect();
-    if f == 0 || !solve_symmetric(&mut sub, &mut step, &reference, f) {
-        return;
+    /// Row `i` of `M`, its column too.
+    fn row(&self, i: usize) -> &'a [f64] {
+        let n = self.base.len();
+        self.m.get(i * n..(i + 1) * n).unwrap_or(&[])
     }
-    let was = objective(m, base, x, n);
-    let mut share = 1.0;
-    for _ in 0..HALVINGS {
-        let mut to = x.clone();
-        for (&i, d) in free.iter().zip(&step) {
-            if let (Some(slot), Some(t)) = (to.get_mut(i), terms.get(i)) {
-                *slot = kn_math::det::clamp(*slot + share * d, t.lo, t.hi);
+
+    /// Reads `w` anew from `x`.
+    fn read(&mut self) {
+        self.w = (0..self.base.len())
+            .map(|i| {
+                let mx: f64 = self.row(i).iter().zip(&self.x).map(|(a, x)| a * x).sum();
+                self.base.get(i).copied().unwrap_or(0.0) + mx
+            })
+            .collect();
+    }
+
+    /// The block's objective `f(x) = ½ xᵀ M x + baseᵀ x` (see the module's documentation).
+    fn objective(&self) -> f64 {
+        self.x.iter().zip(self.base.iter().zip(&self.w)).map(|(x, (b, w))| 0.5 * x * (b + w)).sum()
+    }
+
+    /// Moves the rows by `by`, `(row, how far)`.
+    fn push(&mut self, by: &[(usize, f64)]) {
+        for &(i, d) in by {
+            if let Some(slot) = self.x.get_mut(i) {
+                *slot += d;
+            }
+            let row = self.row(i);
+            for (w, a) in self.w.iter_mut().zip(row) {
+                *w += a * d;
             }
         }
-        if objective(m, base, &to, n) < was {
-            *x = to;
+    }
+
+    /// One projected Gauss-Seidel sweep of `x`: each row in turn moved to the least `f` along it within its bounds.
+    ///
+    /// A row that its trees' own joints hold already (a pin's out of the plane of the linkage it closes) moves nothing, its
+    /// diagonal rounding: it is passed over, as [`solve_symmetric`] drops it. Moved, its impulse was one rounding over
+    /// another: a nested four-bar at rest on five of its stops was given 1e30 N·s across its plane, and flung (decisions
+    /// §866).
+    fn sweep(&mut self) {
+        let (terms, alone) = (self.terms, self.alone);
+        for (i, t) in terms.iter().enumerate() {
+            let (Some(&xi), Some(&wi)) = (self.x.get(i), self.w.get(i)) else { continue };
+            let d = self.row(i).get(i).copied().unwrap_or(0.0);
+            if d <= DEPENDENT * kn_math::det::max(alone.get(i).copied().unwrap_or(0.0), 0.0) {
+                continue;
+            }
+            let new = kn_math::det::clamp(xi - wi / d, t.lo, t.hi);
+            if new.is_finite() && new != xi {
+                self.push(&[(i, new - xi)]);
+                // To the bound itself, not to the last digit beside it.
+                if let Some(slot) = self.x.get_mut(i) {
+                    *slot = new;
+                }
+            }
+        }
+    }
+
+    /// Moves `x` toward the least `f` over the rows not held at a bound they push against, solved together, as far as
+    /// lowers `f` within the bounds: whole, or cut by halves. Leaves `x` where no part of the step does.
+    fn subspace(&mut self) {
+        let loose = |((t, xi), wi): ((&Terms, &f64), &f64)| {
+            t.lo < t.hi && (*xi > t.lo || *wi < 0.0) && (*xi < t.hi || *wi > 0.0)
+        };
+        let rows = self.terms.iter().zip(&self.x).zip(&self.w).enumerate();
+        let free: Vec<usize> = rows.filter(|(_, r)| loose(*r)).map(|(i, _)| i).collect();
+        let (n, f) = (self.base.len(), free.len());
+        let mut sub: Vec<f64> =
+            free.iter().flat_map(|&i| free.iter().map(move |&k| (i, k))).map(|(i, k)| at(self.m, n, i, k)).collect();
+        let mut step: Vec<f64> = free.iter().map(|&i| -self.w.get(i).copied().unwrap_or(0.0)).collect();
+        let reference: Vec<f64> = free.iter().map(|&i| self.alone.get(i).copied().unwrap_or(0.0)).collect();
+        if f == 0 || !solve_symmetric(&mut sub, &mut step, &reference, f) {
             return;
         }
-        share *= 0.5;
+        let mut share = 1.0;
+        for _ in 0..HALVINGS {
+            let by: Vec<(usize, f64)> = free
+                .iter()
+                .zip(&step)
+                .filter_map(|(&i, d)| {
+                    let (t, x) = (self.terms.get(i)?, *self.x.get(i)?);
+                    let went = kn_math::det::clamp(x + share * d, t.lo, t.hi) - x;
+                    (went != 0.0).then_some((i, went))
+                })
+                .collect();
+            if self.lowers(&by) {
+                self.push(&by);
+                for &(i, _) in &by {
+                    if let (Some(slot), Some(t)) = (self.x.get_mut(i), self.terms.get(i)) {
+                        *slot = kn_math::det::clamp(*slot, t.lo, t.hi);
+                    }
+                }
+                return;
+            }
+            share *= 0.5;
+        }
+    }
+
+    /// Whether the move `by` lowers `f`: `wᵀ δ + ½ δᵀ M δ`.
+    fn lowers(&self, by: &[(usize, f64)]) -> bool {
+        let sum: f64 = by
+            .iter()
+            .map(|&(i, d)| {
+                let row = self.row(i);
+                let md: f64 = by.iter().map(|&(k, e)| row.get(k).copied().unwrap_or(0.0) * e).sum();
+                d * (self.w.get(i).copied().unwrap_or(0.0) + 0.5 * md)
+            })
+            .sum();
+        sum < 0.0
     }
 }
 

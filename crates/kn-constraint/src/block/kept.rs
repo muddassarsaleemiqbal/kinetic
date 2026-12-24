@@ -5,13 +5,17 @@
 //! and, after the first, nearly always its free rows too: each solve factorised them anew, `O(n³)`, to substitute one
 //! right-hand side, `O(n²)` (decisions §1354).
 
+use std::sync::OnceLock;
+
 use super::super::dense::Factor;
+use super::lean::{Lean, Way};
 
 /// The most sets kept for one matrix: a pass goes between two or three.
 const SETS: usize = 4;
 /// The most matrices kept: the biased and the relaxing pass have each its own, by the rows' softness.
 const MATRICES: usize = 3;
-/// The rows up to which a factorisation is kept: past them a block has solves of its own.
+/// The rows up to which a factorisation is kept: past them a block has solves of its own. One that drops rows is kept
+/// whatever its size, for the ways its answers lean (`lean.rs`).
 const MOST: usize = 256;
 
 /// The factorisations of one matrix, by the rows free in it, the latest first.
@@ -19,7 +23,16 @@ const MOST: usize = 256;
 struct Matrix {
     /// What was added to the block's own matrix, and what its pivots are measured against.
     key: Vec<f64>,
-    sets: Vec<(Vec<usize>, Factor)>,
+    sets: Vec<Set>,
+}
+
+/// One set of free rows, factorised.
+#[derive(Debug)]
+struct Set {
+    free: Vec<usize>,
+    factor: Factor,
+    /// What a reduction's answers are leaned by, found when first asked for ([`Lean::ways`]).
+    ways: OnceLock<Vec<Way>>,
 }
 
 /// A block's factorisations, its latest matrix first.
@@ -63,9 +76,9 @@ impl Kept {
             self.0.push(Matrix::default());
         }
         let Some(Matrix { sets, .. }) = self.0.first_mut() else { return false };
-        if first(sets, |s| s.0 == free) {
-            if let Some((_, factor)) = sets.first() {
-                factor.solve(rhs);
+        if first(sets, |s| s.free == free) {
+            if let Some(set) = sets.first() {
+                set.factor.solve(rhs);
             }
             return true;
         }
@@ -77,9 +90,9 @@ impl Kept {
         }
         let Some(factor) = Factor::factorise(sub, reference, f) else { return false };
         factor.solve(rhs);
-        if f <= MOST {
+        if f <= MOST || factor.drops() {
             sets.truncate(SETS - 1);
-            sets.insert(0, (free.to_vec(), factor));
+            sets.insert(0, Set { free: free.to_vec(), factor, ways: OnceLock::new() });
         }
         true
     }
@@ -93,7 +106,14 @@ impl Kept {
 
     /// The rows that were free when the block was last solved, and their factorisation, if that is kept.
     pub(super) fn latest(&self) -> Option<(&[usize], &Factor)> {
-        self.0.first()?.sets.first().map(|(free, factor)| (free.as_slice(), factor))
+        self.0.first()?.sets.first().map(|s| (s.free.as_slice(), &s.factor))
+    }
+
+    /// Leans the answer `x` of a reduction's rows, `free` just solved for, to its block's least (`lean.rs`).
+    pub(super) fn lean(&self, free: &[usize], lean: &Lean<'_>, x: &mut [f64]) {
+        let Some(set) = self.0.first().and_then(|m| m.sets.first()).filter(|s| s.free == free) else { return };
+        let ways = set.ways.get_or_init(|| lean.ways(free, set.factor.null_vectors()));
+        lean.apply(free, ways, x);
     }
 }
 

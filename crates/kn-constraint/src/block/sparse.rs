@@ -16,6 +16,7 @@ use rayon::prelude::*;
 
 use super::groups::{Pieces, Plan};
 use super::kept::Kept;
+use super::lean::Lean;
 use crate::dense::{DEPENDENT, SOFT_ROUNDING};
 
 /// The rows from which a block is read and factorised by its entries. Below, the dense solve is as quick, and keeps the
@@ -37,6 +38,8 @@ pub(super) struct Matrix<'a> {
     /// The last free rows it was factorised over, with their references, and what came of it: the same rows are solved again for
     /// other bounds, round after round (`series.rs`, `coulomb.rs`).
     last: RefCell<Option<Last>>,
+    /// Set where it is a reduction's that leans ([`Matrix::leaning`]).
+    lean: Option<Lean<'a>>,
 }
 
 /// Rows by their entries that are not zero, in the columns' order.
@@ -120,6 +123,17 @@ pub(super) struct Rows<'m> {
 }
 
 impl Rows<'_> {
+    /// Row `i` times `x`, which is nothing but for `held`, by column.
+    pub(super) fn times_held(&self, i: usize, x: &[f64], held: &[(usize, f64)]) -> f64 {
+        match self.dense.get(i * self.n..(i + 1) * self.n) {
+            // From −0, as an iterator's sum starts.
+            Some(row) if self.listed.len() == 0 => {
+                held.iter().fold(-0.0, |sum, &(k, v)| sum + row.get(k).copied().unwrap_or(0.0) * v)
+            }
+            _ => self.times(i, x),
+        }
+    }
+
     /// Calls `each` with row `i`'s entries, column and value.
     pub(super) fn each(&self, i: usize, mut each: impl FnMut(usize, f64)) {
         if self.listed.len() > 0 {
@@ -184,6 +198,7 @@ impl<'a> Matrix<'a> {
             rows: Listed::new(Cow::Owned(rows)),
             pieces: &[],
             last: RefCell::new(None),
+            lean: None,
         }
     }
 
@@ -194,7 +209,7 @@ impl<'a> Matrix<'a> {
             return Self::of(a, n);
         }
         let dense = if a.is_empty() { OnceCell::new() } else { OnceCell::from(Cow::Borrowed(a)) };
-        Self { n, dense, rows: Listed::new(Cow::Borrowed(entries)), pieces: &[], last: RefCell::new(None) }
+        Self { n, dense, rows: Listed::new(Cow::Borrowed(entries)), pieces: &[], last: RefCell::new(None), lean: None }
     }
 
     /// Of `a`, read as [`Matrix::read`] does, with `more` added at each of its places (row, column, value).
@@ -216,11 +231,12 @@ impl<'a> Matrix<'a> {
                 rows: Listed::default(),
                 pieces: &[],
                 last: RefCell::new(None),
+                lean: None,
             };
         }
         let mut rows = Self::read(a, entries, n).rows;
         rows.add(more);
-        Self { n, dense: OnceCell::new(), rows, pieces: &[], last: RefCell::new(None) }
+        Self { n, dense: OnceCell::new(), rows, pieces: &[], last: RefCell::new(None), lean: None }
     }
 
     /// With the piece each of its rows belongs to (`groups.rs`).
@@ -305,6 +321,19 @@ impl<'a> Matrix<'a> {
             return plan.factorise(&self.rows, free, reference, tiny(&own, reference)).map(Large::Pieces);
         }
         Factors::of(self.among(free), reference).map(Large::Whole)
+    }
+
+    /// The matrix, a reduction's.
+    pub(super) fn leaning(self, lean: Lean<'a>) -> Self {
+        Self { lean: Some(lean), ..self }
+    }
+
+    /// Leans `x`, its rows `free` just solved for by [`Matrix::solve_among`], to its block's least answer where it is such
+    /// a reduction's.
+    pub(super) fn lean(&self, free: &[usize], x: &mut [f64], kept: &Kept) {
+        if let Some(lean) = &self.lean {
+            kept.lean(free, lean, x);
+        }
     }
 
     /// Solves the rows `free` among themselves for `rhs`, in place, each measured against `reference`: a large matrix by

@@ -21,6 +21,7 @@ mod groups;
 mod halves;
 mod joined;
 mod kept;
+mod lean;
 mod path;
 mod reduce;
 pub(crate) mod slides;
@@ -775,6 +776,9 @@ fn active_set_of(
     (start, kept): (&[f64], &mut Kept),
     n: usize,
 ) -> Vec<f64> {
+    if kn_body::profile::ENABLED {
+        kn_body::profile::count("active sets", 1);
+    }
     let (x, settled, tried) = pivot(m, base, (terms, alone), (start, kept), n);
     if settled { x } else { tried.best((m.dense(), base), (terms, alone), n) }
 }
@@ -819,22 +823,17 @@ fn pivot(
             kn_body::profile::count("blocks: active-set solves", 1);
         }
         let free: Vec<usize> = (0..n).filter(|&i| state.get(i) == Some(&State::Free)).collect();
-        let is_free: Vec<bool> = state.iter().map(|s| *s == State::Free).collect();
         for (i, s) in state.iter().enumerate() {
             if let (State::Bound(b), Some(slot)) = (*s, x.get_mut(i)) {
                 *slot = b;
             }
         }
+        // What the rows at their bounds give the free ones.
+        let bound: Vec<f64> = state.iter().zip(&x).map(|(s, &v)| if *s == State::Free { 0.0 } else { v }).collect();
+        let held: Vec<(usize, f64)> = bound.iter().copied().enumerate().filter(|(_, v)| *v != 0.0).collect();
         let mut rhs = m.map(free.len(), |m, r| {
             let i = free.get(r).copied().unwrap_or(n);
-            // From −0, as an iterator's sum starts.
-            let mut fixed = -0.0;
-            m.each(i, |k, v| {
-                if !is_free.get(k).copied().unwrap_or(false) {
-                    fixed += v * x.get(k).copied().unwrap_or(0.0);
-                }
-            });
-            -(base.get(i).copied().unwrap_or(0.0) + fixed)
+            -(base.get(i).copied().unwrap_or(0.0) + m.times_held(i, &bound, &held))
         });
         let reference: Vec<f64> = free.iter().map(|&i| alone.get(i).copied().unwrap_or(0.0)).collect();
         if !m.solve_among(&free, &mut rhs, (&reference, kept)) {
@@ -845,6 +844,7 @@ fn pivot(
                 *slot = rhs.get(r).copied().unwrap_or(0.0);
             }
         }
+        m.lean(&free, &mut x, kept);
         tried.offer(terms, &x);
         // A free row the solve left unmet goes to the bound it pushes towards; else a free row past a bound goes to
         // it; else a bound row that pulls inward is freed.

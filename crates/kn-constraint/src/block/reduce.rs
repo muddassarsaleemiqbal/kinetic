@@ -20,13 +20,14 @@
 //! `A_EE⁺` is the factorisation's least answer, its dependent rows dropped (`dense.rs`): a planar linkage's pin rows
 //! out of its plane and a self-stress among slings are dependent within the equality rows alone, and are dropped from
 //! them as before. A limit or friction row dependent on the equalities has a Schur diagonal of rounding: the
-//! dependence then reaches across the two parts, the least answer on `S` alone is not the block's, and the block is
-//! solved whole instead (see [`Reduced::new`]). Rows dependent among the other rows alone (a slider's stops and its
+//! dependence then reaches across the two parts, the least answer on `S` alone is not the block's, and each answer on
+//! `S` is leaned to the block's (`lean.rs`). Rows dependent among the other rows alone (a slider's stops and its
 //! seal friction) are dropped from `S` as before: there its least answer is the block's.
 
-use super::super::dense::{DEPENDENT, Factor, at, solve_symmetric};
+use super::super::dense::{Factor, at, dot};
 use super::kept::Kept;
-use super::{REGULARISE, Terms, active_set};
+use super::lean::Lean;
+use super::{REGULARISE, Terms, active_set_of, sparse};
 use crate::rows::{Kind, Row};
 
 /// A block's equality rows factorised and its other rows' Schur complement (see the module documentation).
@@ -55,8 +56,8 @@ impl Reduced {
     }
 
     /// The reduction of a block of `rows` (`members`, by row index) with matrix `a` and free diagonals `free`, or
-    /// `None` if it has no equality row, its matrix is not finite, or its Schur complement has a dependent row (the
-    /// active set then runs on the whole block).
+    /// `None` if it has no equality row, its matrix is not finite
+    /// (the active set then runs on the whole block).
     pub(super) fn new(rows: &[Row], members: &[usize], a: &[f64], free: &[f64]) -> Option<Self> {
         if !Self::may(rows, members) {
             return None;
@@ -77,62 +78,29 @@ impl Reduced {
         }
         let reference: Vec<f64> = eq.iter().map(|&k| free.get(k).copied().unwrap_or(0.0)).collect();
         let factor = Factor::factorise(aee, &reference, ne)?;
-        let w: Vec<Vec<f64>> = ineq
+        // Each other row's entries beside the equality rows, `A_IE`, and `W = A_EE⁺ A_EI`, a row of each to a row.
+        let beside: Vec<Vec<f64>> = ineq.iter().map(|&i| eq.iter().map(|&e| at(a, n, i, e)).collect()).collect();
+        let w: Vec<Vec<f64>> = beside
             .iter()
-            .map(|&c| {
-                let mut col: Vec<f64> = eq.iter().map(|&i| at(a, n, i, c)).collect();
+            .map(|row| {
+                let mut col = row.clone();
                 factor.solve(&mut col);
                 col
             })
             .collect();
+        // `S` below its diagonal, and the same above it: symmetric to the last digit, as rounding would not leave it.
         let m = ineq.len();
         let mut s = vec![0.0; m * m];
-        for (r, &i) in ineq.iter().enumerate() {
-            for (c, &k) in ineq.iter().enumerate() {
-                let coupled: f64 =
-                    eq.iter().zip(w.get(c).map_or(&[][..], Vec::as_slice)).map(|(&e, &wk)| at(a, n, i, e) * wk).sum();
+        for (r, (&i, row)) in ineq.iter().zip(&beside).enumerate() {
+            for (c, (&k, col)) in ineq.iter().zip(&w).enumerate().take(r + 1) {
                 let extra = if r == c { at(a, n, i, i).abs() * REGULARISE } else { 0.0 };
-                if let Some(slot) = s.get_mut(r * m + c) {
-                    *slot = at(a, n, i, k) + extra - coupled;
+                let v = at(a, n, i, k) + extra - dot(row, col);
+                for place in [r * m + c, c * m + r] {
+                    if let Some(slot) = s.get_mut(place) {
+                        *slot = v;
+                    }
                 }
             }
-        }
-        // Symmetrise: rounding in the two products leaves `S` a few ulps from symmetric, and the factorisation reads
-        // its lower triangle alone.
-        for r in 0..m {
-            for c in 0..r {
-                let v = 0.5 * (at(&s, m, r, c) + at(&s, m, c, r));
-                if let Some(slot) = s.get_mut(r * m + c) {
-                    *slot = v;
-                }
-                if let Some(slot) = s.get_mut(c * m + r) {
-                    *slot = v;
-                }
-            }
-        }
-        // A null direction `δ` of `S` is the block's null direction `(−W δ, δ)`, `W = A_EE⁺ A_EI`. Where `W δ` is
-        // zero (a slider's two stops and its seal friction, all along its one freedom) the least answer on `S` is the
-        // block's. Where it is not, the dependence reaches across the two parts and the least answer on `S` alone is
-        // not the block's, which shares the null direction with the equality rows too (the round 15 review, finding 6:
-        // two shafts' dry friction and the coupling between them, solved on `S`, carried the coupling's impulse 50 %
-        // high); such a block is solved whole. "Not zero" is the equality rows' share of the direction's squared
-        // length past [`DEPENDENT`], the dense solve's own test of dependence.
-        let reference: Vec<f64> = ineq.iter().map(|&k| free.get(k).copied().unwrap_or(0.0)).collect();
-        let schur = Factor::new(&s, &reference, m)?;
-        let crosses = schur.null_vectors().iter().any(|v| {
-            let across: f64 = (0..ne)
-                .map(|r| {
-                    let x: f64 = w.iter().zip(v).map(|(col, &vc)| col.get(r).copied().unwrap_or(0.0) * vc).sum();
-                    x * x
-                })
-                .sum();
-            across > DEPENDENT * (1.0 + across)
-        });
-        if crosses {
-            if kn_body::profile::ENABLED {
-                kn_body::profile::count("blocks: dependent across the reduction, solved whole", 1);
-            }
-            return None;
         }
         Some(Self { eq, ineq, factor, w, s })
     }
@@ -151,6 +119,11 @@ impl Reduced {
             })
             .collect();
         (y, reduced)
+    }
+
+    /// What its answers are leaned by, for the equality rows' own answer `y`.
+    pub(super) fn lean<'a>(&'a self, y: &'a [f64]) -> Lean<'a> {
+        Lean { w: &self.w, y }
     }
 
     /// The block's impulses for `w = base + M x` (`M` the block's regularised matrix `a` with each row's compliance
@@ -190,7 +163,8 @@ impl Reduced {
         let sub_terms: Vec<Terms> = self.ineq.iter().filter_map(|&i| terms.get(i).copied()).collect();
         let sub_alone: Vec<f64> = self.ineq.iter().map(|&i| pick(alone, i)).collect();
         let sub_start: Vec<f64> = self.ineq.iter().map(|&i| pick(start, i)).collect();
-        let xi = active_set(&s, &rhs, (&sub_terms, &sub_alone), (&sub_start, kept), m);
+        let s = sparse::Matrix::of(&s, m).leaning(self.lean(&y));
+        let xi = active_set_of(&s, &rhs, (&sub_terms, &sub_alone), (&sub_start, kept), m);
         self.assemble(&y, &xi, &mut x);
         x
     }
@@ -209,6 +183,7 @@ impl Reduced {
                     *slot = v;
                 }
             }
+            kept.lean(free, &self.lean(&y), &mut xi);
         }
         let mut x = vec![0.0; by.len()];
         self.assemble(&y, &xi, &mut x);
@@ -245,14 +220,15 @@ impl Reduced {
             let mut rhs: Vec<f64> = picked.iter().map(|&p| reduced.get(p).copied().unwrap_or(0.0)).collect();
             let reference: Vec<f64> =
                 picked.iter().map(|&p| self.ineq.get(p).and_then(|&i| alone.get(i)).copied().unwrap_or(0.0)).collect();
-            if !solve_symmetric(&mut sub, &mut rhs, &reference, f) {
-                return false;
-            }
+            let Some(factor) = Factor::factorise(sub, &reference, f) else { return false };
+            factor.solve(&mut rhs);
             for (&p, v) in picked.iter().zip(rhs) {
                 if let Some(slot) = xi.get_mut(p) {
                     *slot = v;
                 }
             }
+            let lean = self.lean(&y);
+            lean.apply(&picked, &lean.ways(&picked, factor.null_vectors()), &mut xi);
         }
         self.assemble(&y, &xi, y_out);
         true
@@ -260,10 +236,15 @@ impl Reduced {
 
     /// The block's answer from `A_EE⁺ b_E` (`y`) and the other rows' `x_I`: `x_E = y − A_EE⁺ A_EI x_I`.
     fn assemble(&self, y: &[f64], xi: &[f64], x: &mut [f64]) {
-        for (r, (&e, &ye)) in self.eq.iter().zip(y).enumerate() {
-            let coupled: f64 = self.w.iter().zip(xi).map(|(col, &v)| col.get(r).copied().unwrap_or(0.0) * v).sum();
+        let mut own = y.to_vec();
+        for (col, &v) in self.w.iter().zip(xi).filter(|(_, v)| **v != 0.0) {
+            for (slot, c) in own.iter_mut().zip(col) {
+                *slot -= c * v;
+            }
+        }
+        for (&e, v) in self.eq.iter().zip(own) {
             if let Some(slot) = x.get_mut(e) {
-                *slot = ye - coupled;
+                *slot = v;
             }
         }
         for (&i, &v) in self.ineq.iter().zip(xi) {

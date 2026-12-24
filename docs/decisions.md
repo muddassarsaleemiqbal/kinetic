@@ -31945,6 +31945,39 @@ and its gains are the same, seen from that end. From the same sixteen starts: 4.
 packs its lift, none is 25 cm off its lane, and on the mean they are under 12. The digger from three: every bite is thrown before the
 next goes in, 0.15 kg at least, and over 6 kg in all.
 
+## 1440. An unsettled block's way down keeps what it knows (`kn-constraint` `block/fallback.rs`; follows §304, §547; speed list S17) (2026-12-24)
+
+**Found.** Scene T6-engines, eight machines with their drive lines on soft ground, one block of 89 to 121 rows each. Some of its
+blocks do not settle: one row of a drive line is let go, runs past its bound and is caught again without end, and §304's way down
+to the least of the objective takes over. It needs 4 to 24 rounds there, and does end at the minimum (checked by hand on 18 of
+the scene's blocks). Those rounds were 16 % of all instructions of the scene: each formed `M x` anew, `n²` products, for every row
+it swept, every trial of a step and every reading of the objective, though a round moves a row or four.
+
+**Decision.** The answer `x` is kept together with what it leaves each row, `w = base + M x`. A row that moves adds its column to
+`w`; a step is weighed by the rows it moves alone, `wᵀ δ + ½ δᵀ M δ`; the objective is `½ xᵀ (base + w)`. `w` is read anew from `x`
+once a round, so rounding does not gather. The rounds, their order and their ends are as they were.
+
+**Result.** T6-engines, one thread, by `callgrind`: 3,066 to 2,540 million instructions a frame. New hashes where a block does not
+settle: the last digits of its answer.
+
+## 1441. A block whose rows depend on one another across its reduction keeps its reduction (`kn-constraint` `block/lean.rs`, `reduce.rs`; follows the round 15 review, finding 6; speed list S17) (2026-12-24)
+
+**Found.** A block's equality rows are eliminated once a substep, and its other rows solved on what is left, `S` (`reduce.rs`).
+Where a row of the others depends on the equality rows, as two shafts' dry friction and the gear between them do, `S`'s least
+answer is not the block's, and such a block was solved whole. To know, `S` was factorised with every row in it and its null space
+found, for every block of every substep: in T6-engines, whose machines have 80 or so springs and frictions on some 22 freedoms,
+that check was most of the cost of the reduction, and the blocks were then solved whole after all.
+
+**Decision.** No check: every answer on `S` is leaned to the block's least. `S`'s null directions `Δ`, which its factorisation
+finds for the rows free at the time, are the block's `(−W Δ, Δ)`, `W = A_EE⁺ A_EI`. Made orthonormal in `G = 1 + Wᵀ W` once a set
+of free rows, one product each way takes from the answer what makes the block's longer than it need be. Where no row was dropped
+there are none, and nothing is done.
+
+**Result.** T6-engines, one thread, by `callgrind`: 2,540 to 2,031 million instructions a frame. Every scene with joint blocks
+is spared the check. New hashes in every scene whose joints have dependent rows: last digits. Tests: the
+two shafts and their gear as before, and 200 random chains of couplings with friction rows on them, more than 50 of them dependent
+across, whose answers are the whole block's to 1e-6.
+
 ## 1355. A part's contacts settle on a matrix that has the joints' answer in it (`kn-constraint` `solve/near.rs`; follows §1354) (2026-12-24)
 
 **Context.** Where a tree has both contacts and a joint block, the two were solved in up to eight turns, each against the other's last answer, and each turn swept the contacts to rest through the tree, a row at a time. In the scene that has every system in it
