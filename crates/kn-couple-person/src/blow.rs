@@ -32,9 +32,32 @@ const SOFTEST: f64 = 0.3;
 pub(crate) struct Before {
     moved: Vec<(DVec3, DVec3)>,
     touching: Vec<bool>,
+    /// The hardest push on the torso last step, N: the load lying on a pinned chest.
+    pressed: f64,
     /// The blows of the last step.
     #[serde(skip)]
     blows: Vec<ImpactEvent>,
+}
+
+/// The hardest push any one thing lays on a body, N: a thing resting on it touches at several points, and its load
+/// is what they carry together.
+fn pressed(touches: &[Touch]) -> f64 {
+    let mut each: Vec<(BodyId, f64)> = Vec::new();
+    for t in touches {
+        let push = t.force.dot(t.normal).abs();
+        if let Some(found) = each.iter_mut().find(|(b, _)| *b == t.other) {
+            found.1 += push;
+        } else {
+            each.push((t.other, push));
+        }
+    }
+    each.iter().map(|(_, push)| *push).fold(0.0, f64::max)
+}
+
+/// What `touches` press a body between two sides with, N: what is left of the pushes once they have cancelled.
+fn squeeze(touches: &[Touch]) -> f64 {
+    let push: DVec3 = touches.iter().map(|t| t.force).sum();
+    0.5 * (touches.iter().map(|t| t.force.length()).sum::<f64>() - push.length())
 }
 
 /// The surface `other` meets a body with.
@@ -54,6 +77,14 @@ impl Person {
     #[must_use]
     pub fn blows(&self) -> &[ImpactEvent] {
         &self.before.blows
+    }
+
+    /// What is pressing on the chest now, N: the hardest push any one thing lays on the torso, which is the load a
+    /// person pinned under something cannot breathe against (`kn_person_physio::crush`). Lying on the ground it is
+    /// their own weight through their back, which is borne; under a slab it is the slab's.
+    #[must_use]
+    pub fn pressed(&self) -> Newtons {
+        Newtons::new(self.before.pressed)
     }
 
     /// A lightning stroke's `shock` goes through the person: their legs give way, or it stops their heart and they are out until
@@ -91,6 +122,9 @@ impl Person {
         for (i, (&b, segment)) in self.bodies.iter().zip(Segment::ALL).enumerate() {
             world.touches(b, &mut touches);
             touches.retain(|t| !self.bodies.contains(&t.other));
+            if segment == Segment::Torso {
+                before.pressed = pressed(&touches);
+            }
             let new = !touches.is_empty() && before.touching.get(i).is_some_and(|t| !t);
             if let (true, Some(&moved)) = (new, before.moved.get(i)) {
                 before.blows.extend(self.blow(world, (b, segment), moved, &touches));
@@ -135,11 +169,10 @@ impl Person {
         }
         let severity =
             surface(world, first.other).severity(MetersPerSecond::new(speed)).between(mass.value(), first.other_mass);
-        let push: DVec3 = touches.iter().map(|t| t.force).sum();
-        let squeezed = 0.5 * (touches.iter().map(|t| t.force.length()).sum::<f64>() - push.length());
+        let squeezed = squeeze(touches);
         let event = ImpactEvent {
             segment,
-            impulse_ns: push.length() * dt.value(),
+            impulse_ns: touches.iter().map(|t| t.force).sum::<DVec3>().length() * dt.value(),
             speed: MetersPerSecond::new(speed),
             severity,
             crush: Newtons::new(squeezed),

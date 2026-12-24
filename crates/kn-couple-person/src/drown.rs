@@ -7,7 +7,7 @@
 
 use kn_person_balance::fall::GOOD;
 use kn_person_body::Segment;
-use kn_person_physio::Airway;
+use kn_person_physio::{Airway, crush};
 use kn_physics::World;
 use kn_units::{Seconds, Watts};
 
@@ -43,6 +43,8 @@ impl Person {
         let under = self.afloat(world).is_some_and(|level| self.mouth(world) < level);
         let work = self.effort() * self.layout.build.mass().value();
         let dt = Seconds::new(world.settings().step.value());
+        // A load lying on the chest takes its share of the breath, as water takes all of it.
+        self.drowning.airway.crushed(crush::breathes(self.pressed()));
         self.drowning.airway.step((under, !self.is_out()), Watts::new(work), dt);
         let (out, before) = (self.drowning.airway.out(), self.drowning.put_out);
         if out && !before && !self.is_out() {

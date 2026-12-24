@@ -6,6 +6,7 @@ mod button;
 mod cab;
 mod carry;
 mod climb;
+mod crush;
 mod deck;
 mod fall;
 mod hands;

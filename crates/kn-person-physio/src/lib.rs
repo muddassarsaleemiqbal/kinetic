@@ -19,6 +19,7 @@
 
 pub mod airway;
 pub mod breath;
+pub mod crush;
 pub mod fatigue;
 pub mod metabolic;
 mod physio;

@@ -31947,7 +31947,7 @@ dials; the traction lab's tipper was two boxes.
 - **The haze has no place of its own** (CK-4): it is made anew for each picture where the stage has its puffs, and the check for things that nobody placed lets it be.
 
 
-## 1116. Where a part that moves could go undrawn, and the tests that now watch those places (`left-before-speed.md` P7; PLAN §14.2; §1099) (2026-12-23)
+## 1330. Where a part that moves could go undrawn, and the tests that now watch those places (`left-before-speed.md` P7; PLAN §14.2; §1099) (2026-12-23)
 
 **Context.** P7 has now been checked twice: session 6 read every lab's draw path, and I walked the machines lab's benches in pictures and found the one thing the code check had passed, the express (§1099). Walking the other seven labs in pictures the same way would take hours and would still only cover the moment each picture was taken. The question worth answering instead is where a gap of this kind can arise at all.
 
@@ -31987,3 +31987,16 @@ goes from the ground up a wall and over a roof has no way that a film shows.
 always stand in the ground. The dump truck's load ended level with its sides behind and with its front wall at the sides. The sprayer's fans stood as a fence of 20 cm strips behind the
 boom's lattice, which no film could follow: half a metre apart as the nozzles are, they are one sheet. `kn-visual-check LAB BENCH` with a bench's whole name films that bench
 alone; `2-station-1` had filmed the eight others whose names begin so.
+## 1331. A load on the chest, and the breath it leaves (`kn_person_physio::crush`; `left-before-speed.md` H14; `person.md` §9.3's clinic trigger, `PLAN.md` §25 Q1 option B) (2026-12-24)
+
+**Context.** `kn_person_body::ImpactEvent` has carried a `crush` field since the impact work, and nothing read it: a person pinned under a load was measured and unharmed, which is H14. The design calls a sustained crush force on the torso one of the three things that send someone to the clinic, beside a severe impact and the airway under water.
+
+**Decision.** `kn_person_physio::crush` holds what a load on the chest leaves of a breath, from Byard and Wick's biomechanical model of fatal compression asphyxia and the historical cases it gathers (*Journal of Forensic and Legal Medicine*, 2017): volunteers under 1,000 N of distributed static chest load lost nothing of their breathing that mattered; about 2,000 N leaves the diaphragm alone, which is Spiggot's 204 kg case, and 180 kg was survived with speech; 2,550 ± 250 N gives an adult male a flail chest, which is what makes a compression asphyxia fatal, and 260 kg killed where 180 kg had not. Between those the breath left falls in straight lines, since the paper gives no curve and none of the cases would settle one.
+
+What kills is then the want of air, not the load, so the load feeds the airway the drowning model already keeps (§961). `Airway::crushed` sets the share of a breath the chest can draw; a chest that cannot draw what the body is burning runs the same oxygen debt as one under water, passes out at the same litre and stops at the same one. A person lying still under 2,000 N lasts, as Spiggot's case did; the same person struggling at 600 W does not; a flail load leaves nothing and takes them in a couple of minutes, as drowning would.
+
+The load itself is read each step from the hardest push any one thing lays on the torso, grouped by the thing: a slab resting on a chest touches at several points, and its load is what they carry together. Lying on the ground, that push is their own weight through their back, which is borne. A 400 kg slab laid on a lying person's chest in the test presses it with 3.0 kN, past the flail load, and their want of air starts at once; a 60 kg one presses with 0.85 kN and does nothing.
+
+**Rejected.** Counting the squeeze as `ImpactEvent` does, half of what the pushes leave once they have cancelled: that reads nothing at all where a body is held up by its own skeleton rather than by the ground, which is most of the cases that matter. The event's own field keeps that meaning, since it is about a blow.
+
+**Left.** The clinic itself: `ImpactEvent::severe` still goes by `HIC₁₅` alone, so a flail load is felt through the airway and not yet as an injury of its own. A crushed chest also stops the blood coming back from the head, which is the other half of traumatic asphyxia; neither it nor the broken ribs are modelled.

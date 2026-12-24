@@ -28,6 +28,8 @@ const COUGHS: f64 = 25.0;
 const FILLS: f64 = 60.0;
 /// The heat a litre of oxygen gives when it is burned, J.
 const OXYGEN: f64 = 20.9e3;
+/// The oxygen a person breathing freely can draw, L/s: three litres a minute, an untrained adult's own most.
+const MOST: f64 = 0.05;
 
 /// A person's airway, stepped with whether it is under water.
 #[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -37,12 +39,46 @@ pub struct Airway {
     filled: f64,
     out: bool,
     stopped: bool,
+    /// The share of a breath a load on the chest takes from them, 0 where nothing presses on it ([`crate::crush`]).
+    squeezed: f64,
 }
 
 impl Airway {
-    /// A step of `dt` with the mouth `under` water or not, `awake` or out, at a metabolic rate of `work`.
+    /// What a load on the chest leaves them of a breath, 1 a whole one and 0 none: [`crate::crush::breathes`] of the
+    /// load pressing on it. It holds until it is set again, and a person who is not pinned draws a whole breath.
+    pub fn crushed(&mut self, share: f64) {
+        self.squeezed = 1.0 - share.clamp(0.0, 1.0);
+    }
+
+    /// How much of a breath a load on their chest leaves them, 1 a whole one.
+    #[must_use]
+    pub fn breath(&self) -> f64 {
+        1.0 - self.squeezed
+    }
+
+    /// A step of `dt` with the mouth `under` water or not, `awake` or out, at a metabolic rate of `work`. A chest
+    /// under a load ([`Self::crushed`]) runs the same want of air as one under water, in the share of it the load
+    /// takes: pinned hard enough, they pass out and the heart stops as a drowning one's would.
     pub fn step(&mut self, (under, awake): (bool, bool), work: Watts, dt: Seconds) {
         let h = det::max(dt.value(), 0.0);
+        if !under && self.squeezed > 0.0 && !self.stopped {
+            // What the chest can draw against the load, against what the body is burning.
+            let draws = (1.0 - self.squeezed) * MOST;
+            let burns = det::max(work.value(), 0.0) / OXYGEN;
+            if burns > draws {
+                self.used += (burns - draws) * h;
+                self.out |= self.used >= OUT;
+                self.stopped |= self.used >= GONE;
+            } else {
+                let eases = det::exp(-h * (draws - burns) / (draws * if self.water { COUGHS } else { BREATHS }));
+                (self.used, self.filled) = (self.used * eases, self.filled * eases);
+                if self.used < 0.5 * HELD {
+                    self.out = false;
+                    self.water = self.filled > 0.1;
+                }
+            }
+            return;
+        }
         if under {
             self.used += det::max(work.value(), 0.0) * h / OXYGEN;
             self.water |= self.used >= HELD || !awake;
@@ -102,6 +138,38 @@ mod tests {
             t += 0.1;
         }
         t
+    }
+
+    /// A chest pinned under a load runs the same want of air as one under water, in the share the load takes: a
+    /// person under 2,000 N breathes with the diaphragm alone and lasts minutes, one under a flail load passes out
+    /// as fast as a drowning one, and the load taken off, they come round.
+    #[test]
+    fn a_pinned_chest_runs_out_of_air_in_the_share_the_load_takes() {
+        let pinned = |load: f64, work: f64| {
+            let mut airway = Airway::default();
+            airway.crushed(crate::crush::breathes(kn_units::Newtons::new(load)));
+            let mut t = 0.0;
+            while !airway.out() && t < 2_000.0 {
+                airway.step((false, true), Watts::new(work), Seconds::new(0.1));
+                t += 0.1;
+            }
+            (t, airway)
+        };
+        // Borne: 1,000 N takes nothing from the breath, so they lie there.
+        assert!(pinned(1_000.0, 150.0).0 >= 2_000.0, "under 1,000 N they went out");
+        // The diaphragm alone carries a man lying still, as Spiggot's 204 kg case did, but not one who struggles.
+        assert!(pinned(2_000.0, 150.0).0 >= 2_000.0, "under 2,000 N, lying still, they went out");
+        let fighting = pinned(2_000.0, 600.0).0;
+        assert!((60.0..900.0).contains(&fighting), "under 2,000 N, struggling, they went out after {fighting:.0} s");
+        // A flail load leaves no breath at all: out in a couple of minutes, as a drowning one would be.
+        let (all, mut airway) = pinned(2_600.0, 150.0);
+        assert!((60.0..200.0).contains(&all), "under 2,600 N they went out after {all:.0} s");
+        // The load off, they come round.
+        airway.crushed(1.0);
+        for _ in 0..600 {
+            airway.step((false, false), Watts::new(100.0), Seconds::new(0.1));
+        }
+        assert!(!airway.out() && !airway.stopped(), "they did not come round with the load off");
     }
 
     /// A breath lasts over a minute at rest and some 12 s at hard work; then they pass out, and in minutes the heart stops.
