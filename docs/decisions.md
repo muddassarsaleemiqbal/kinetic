@@ -32742,3 +32742,21 @@ the same ground on both sides it goes as before (`roll.rs`).
 
 **Left.** Edges more than 0.25 m over the water need a ladder. Out of water where the feet reach the bottom they climb as out of a trench only when it is 0.88 m deep or more. Seen on the
 cloud machine only.
+
+## 1341. The digger's boards lie over the soil's plane, and a crouch will not hold a tool yet (`kn_stress::terrain::benches::navvy`)
+
+The flicker film found the digging bench's planks fighting for the picture: their tops were laid at the ground's own
+height, so two surfaces stood in one plane (§676's case, and the only flicker left in the terrain lab). The boards now
+lie 4 mm over the soil's plane and the firm ground behind them 4 mm under it, which is enough that no two surfaces
+there are in one plane and little enough that they stand as they did: the first stroke still comes down within 0.08
+rad and 0.14 m of its aim and throws its 2.1 kg.
+
+Bedding the boards deeper, and standing the digger on top of them rather than in the soil's plane, was tried first and
+is wrong: a 40 mm change in the footing threw the first stroke's lever a metre sideways. The bench is that sensitive,
+which is worth knowing before anyone tunes it.
+
+Crouching (§1266) landed the same hour and is what the second stroke waits on, and it cannot be used yet. Asking for it
+while both hands hold the shovel puts the digger over in the lift: the crouch's own posture and the posture the hands
+and trunk take for a wielded tool (`kn_couple_person::stoop`) both write the trunk and the hips, and the two fight. A
+crouch that composes with a tool in the hands is the person's to build; until then the digger stands to dig, and the
+second stroke goes over sideways as it did.

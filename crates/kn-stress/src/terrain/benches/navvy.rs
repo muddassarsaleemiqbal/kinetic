@@ -26,6 +26,9 @@ mod tests;
 /// How far ahead of their middle the ground is left bare for the blade, m, and how far back the firm ground runs.
 const BARE: f64 = 0.70;
 const STANDS: f64 = 2.5;
+/// How far the boards lie over the soil's own plane, and the firm ground under it, m: enough that no two surfaces
+/// there are in one plane, and little enough to stand on as before (§676).
+const CLEARS: f64 = 0.004;
 /// How many units of depth a metre of soil is, as the terrain counts them.
 const PER_METER: i64 = 25_000;
 /// The shovel's number in the terrain's commits.
@@ -144,14 +147,16 @@ impl Navvy {
     pub(super) fn new(world: &mut World, at: DVec3, group: u32) -> Option<Self> {
         // Two planks' width of staging, as one lays beside a hole: they work their feet about as they dig, and a
         // digger who steps off the boards is a digger in the hole (§1118).
+        // The boards lie a few millimetres over the soil's own plane and the firm ground a few under it, because two
+        // surfaces in one plane fight for the picture (§676, §1120).
         let size = DVec3::new(1.3, 0.05, 1.4);
-        let board = at + DVec3::new(0.5 * size.x - BARE, -0.5 * size.y, 0.0);
+        let board = at + DVec3::new(0.5 * size.x - BARE, CLEARS - 0.5 * size.y, 0.0);
         let plank = BodyDesc::fixed(Shape::cuboid(size), Material::WOOD, Pose::at(board));
         world.add_body(&plank).ok()?;
         // The ground they stand on, up to the line they dig along: the terrain's soil is cut by the blade and holds
         // nothing up, so the side they stand on is a body of its own (§1116).
         let firm = DVec3::new(STANDS, 0.4, 3.0);
-        let back = at + DVec3::new(BARE - size.x - 0.5 * STANDS, -0.5 * firm.y, 0.0);
+        let back = at + DVec3::new(BARE - size.x - 0.5 * STANDS, -0.5 * firm.y - CLEARS, 0.0);
         world.add_body(&BodyDesc::fixed(Shape::cuboid(firm), Material::CONCRETE, Pose::at(back))).ok()?;
         let person = Person::spawn(world, Layout::standing(Build::REFERENCE), Pose::at(at), DVec3::Y, group).ok()?;
         let foot = person.ankles(world)?.with_y(at.y);
