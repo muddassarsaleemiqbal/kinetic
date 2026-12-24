@@ -26,26 +26,29 @@ pub(crate) fn apportion<const N: usize>(total: u64, weights: [u64; N]) -> [u64; 
         let share = u128::from(w) * u128::from(total);
         (u64::try_from(share / sum).unwrap_or(0), share % sum)
     };
-    let mut rems = [(0u128, 0usize); N];
-    let mut given = 0u64;
-    for (i, (&w, (o, r))) in weights.iter().zip(out.iter_mut().zip(rems.iter_mut())).enumerate() {
-        let (floor, rem) = split(w);
-        *o = floor;
-        *r = (rem, i);
-        given = given.saturating_add(*o);
+    let mut rems = [None::<u128>; N];
+    let mut left = total;
+    for (&w, (o, r)) in weights.iter().zip(out.iter_mut().zip(rems.iter_mut())) {
+        if w > 0 {
+            let (floor, rem) = split(w);
+            (*o, *r) = (floor, Some(rem));
+            left = left.saturating_sub(floor);
+        }
     }
-    rems.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
-    let mut left = total.saturating_sub(given);
-    for &(rem, i) in &rems {
-        if left == 0 {
-            break;
+    // The floors leave less than one each: the largest remainder is looked for that often, and seldom more than once or twice.
+    while left > 0 {
+        let mut most: Option<(u128, usize)> = None;
+        for (i, rem) in rems.iter().enumerate() {
+            if let Some(rem) = *rem
+                && most.is_none_or(|(was, _)| rem > was)
+            {
+                most = Some((rem, i));
+            }
         }
-        if let Some(o) = out.get_mut(i)
-            && (rem > 0 || weights.get(i).is_some_and(|&w| w > 0))
-        {
-            *o += 1;
-            left -= 1;
-        }
+        let Some((o, r)) = most.and_then(|(_, i)| out.get_mut(i).zip(rems.get_mut(i))) else { break };
+        *o += 1;
+        *r = None;
+        left -= 1;
     }
     out
 }

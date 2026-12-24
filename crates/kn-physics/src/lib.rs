@@ -43,8 +43,8 @@ pub use world::{
     AbsorbError, Absorbed, AddedInertia, BallLimits, BodyDamping, BodyDesc, BodyExport, BodyId, BodyKind, BodyLoad,
     Burden, Cargo, CargoCounts, ContactLayers, CouplingDesc, CouplingId, Export, Extent, ExternalRowId, JointError,
     JointExport, JointId, LoadCount, LoadIndex, LockError, MOST_ROW_JOINTS, MachineRefusal, MountForce, Notebook,
-    Notes, Payload, Piece, Placed, PlainBearing, Quicker, RopeDesc, RopeExport, RopeId, RowPush, RowSide, StandIn, SwapError,
-    Swapped, TeleportError, Touch, World, set_thread_start, wide,
+    Notes, Payload, Piece, Placed, PlainBearing, Quicker, RopeDesc, RopeExport, RopeId, RowPush, RowSide, StandIn,
+    SwapError, Swapped, TeleportError, Touch, World, set_thread_start, wide,
 };
 
 #[cfg(test)]

@@ -30,7 +30,15 @@ pub fn relax_pass(world: &mut World) -> usize {
     let stirring: Vec<&Plan> = plans.iter().filter(stirs).collect();
     for p in stirring {
         touched.push(p.key);
+        let mut made = 0u128;
         for f in &p.flows {
+            // One look for all the flows that land in the same part of a block.
+            let part =
+                LANDS.get(f.from).and_then(|from| from.get(f.dir)).map_or(0, |&(place, cell)| 1 << part(place, cell));
+            if made & part != 0 {
+                continue;
+            }
+            made |= part;
             let to = target(p.key, f.from, f.dir);
             world.make_near(to);
             let key = BlockKey::of(to);
@@ -76,6 +84,13 @@ static LANDS: LazyLock<[[(u8, u8); 8]; BLOCK_AREA]> = LazyLock::new(|| {
         })
     })
 });
+
+/// Which part of the nine blocks round a flow's own its `cell` in block `place` lies in: a block has nine, those along its edges as wide as the seam
+/// ([`World::make_near`]), so that all of one part's cells have the same patches near.
+fn part(place: u8, cell: u8) -> u8 {
+    let edge = |n: u8| u8::from(n >= 4) + u8::from(n >= 12);
+    9 * place + 3 * edge(cell / 16) + edge(cell % 16)
+}
 
 /// The cell a flow lands on.
 fn target(key: BlockKey, from: usize, dir: usize) -> CellPos {

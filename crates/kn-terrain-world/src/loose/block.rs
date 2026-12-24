@@ -2,6 +2,8 @@
 
 use kn_terrain_soil::SoilKind;
 
+use crate::relax::loose_units;
+
 /// Cells in a block: 16 × 16.
 pub const BLOCK_AREA: usize = 256;
 
@@ -57,6 +59,22 @@ impl LooseBlock {
             }
         }
         out
+    }
+
+    /// How high the soil at cell `i` lies, in 40 µm units ([`loose_units`]).
+    pub(crate) fn units(&self, i: usize) -> f64 {
+        if let Store::Palette { kinds, ticks } = &self.store
+            && let Some(t) = ticks.get(i)
+        {
+            // Bare ground, or soil of one kind, as most is.
+            let mut held = kinds.iter().zip(t).filter(|&(_, &n)| n > 0);
+            match (held.next(), held.next()) {
+                (None, _) => return 0.0,
+                (Some((k, &n)), None) => return f64::from(n) / k.params().loose_density.value(),
+                _ => {}
+            }
+        }
+        loose_units(self.cell(i))
     }
 
     /// Sets the ticks of every kind at cell `i`, moving to the eight-kind form where a fifth kind arrives.

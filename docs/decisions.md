@@ -34828,3 +34828,17 @@ whoever asks for the bytes before that thread has come to them. Either gives the
 and the soil dug from them (`World::dug_in`, a look at the patch's own arrays now and not three lookups a cell) are worked out side by side.
 
 **What it does not do.** The writing down, some fifth of the old cost, stays in the step: an error in it must leave the region as it was.
+
+## 1277. Sliding soil makes the ground it lands on once a pass, and splits by its largest remainder without sorting (2026-12-24)
+
+S14 again: T1's trench, where 64 % of the step is loose soil on its way to rest. Every number stays as it was, bit for bit.
+
+**What cost.** Of 4.35 million instructions a pass, 1.1 million went on each of 1,900 trickles making the patches near where it lands, one after another on one
+thread; a sixth on sorting eight remainders to find the one or two largest, for each cell that slides and again for each trickle's kinds of soil.
+
+**What was done.** A trickle's landing place names one of 81 parts of the nine blocks round its own (`relax::gather::part`: three by three a block, its edges as
+wide as the seam): what one trickle made there serves every later one of that block. `share::apportion` and `Ledger::take` look for the largest remainder as often
+as the floors leave a tick over, which gives Hamilton's split tick for tick. `World::heights` reads a patch's banks as a run and a cell of one kind of soil with one
+division, and a box's or a ball's way out of a column of ground is folded as it is found and not listed first.
+
+**What it bought.** T1's step from 3.49 to 2.80 million instructions with the first two.

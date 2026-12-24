@@ -141,27 +141,22 @@ impl Ledger {
             let part = |n: u128| u64::try_from(n).unwrap_or(0);
             (part(share / u128::from(total)), part(share % u128::from(total)))
         };
-        let mut rems = [(0u64, 0usize); 8];
-        let mut given = 0u64;
-        for (k, (&t, (o, r))) in self.ticks.iter().zip(out.ticks.iter_mut().zip(rems.iter_mut())).enumerate() {
-            let (floor, rem) = split(t);
-            *o = floor;
-            *r = (rem, k);
-            given = given.saturating_add(*o);
+        let mut rems = [0u64; 8];
+        let mut left = want;
+        for (&t, (o, r)) in self.ticks.iter().zip(out.ticks.iter_mut().zip(rems.iter_mut())) {
+            if t > 0 {
+                (*o, *r) = split(t);
+                left = left.saturating_sub(*o);
+            }
         }
-        // Largest remainder first, the lower kind first on a tie.
-        rems.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
-        let mut left = want.saturating_sub(given);
-        for &(_, k) in &rems {
-            if left == 0 {
-                break;
-            }
-            if let (Some(o), Some(&t)) = (out.ticks.get_mut(k), self.ticks.get(k))
-                && *o < t
-            {
-                *o += 1;
-                left -= 1;
-            }
+        // The floors leave less than one each, and more kinds than that have a remainder: the largest is looked for that often, seldom more than
+        // once or twice, the lower kind first on a tie. A kind with a remainder has not given all it has.
+        while left > 0 {
+            let most = rems.iter().enumerate().fold((0, 8), |most, (k, &r)| if r > most.0 { (r, k) } else { most }).1;
+            let (Some(o), Some(r)) = (out.ticks.get_mut(most), rems.get_mut(most)) else { break };
+            *o += 1;
+            *r = 0;
+            left -= 1;
         }
         for (t, &o) in self.ticks.iter_mut().zip(&out.ticks) {
             *t -= o;

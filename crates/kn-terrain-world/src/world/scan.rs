@@ -5,7 +5,6 @@ use crate::coord::{BLOCK_CELLS, BlockKey, CellPos, PatchKey};
 use crate::loose::LooseBlock;
 use crate::macro_tile::Nodes;
 use crate::patch::FinePatch;
-use crate::relax::loose_units;
 use crate::world::World;
 
 /// What the 16 by 16 cells of a loose block lie on and under.
@@ -16,10 +15,22 @@ struct Square<'a> {
 }
 
 impl Square<'_> {
-    /// `cell`'s solid height and its loose soil's, in 40 µm units, as [`World::solid_units`] and [`World::surface`] have them.
-    fn at(&self, cell: CellPos) -> (i64, f64) {
-        let solid = self.patch.and_then(|p| p.bank(cell)).map_or_else(|| self.nodes.height_units(cell), i64::from);
-        (solid, self.loose.map_or(0.0, |b| loose_units(b.cell(cell.in_block()))))
+    /// The solid heights and the loose soil's of the `cells` cells from `from` east, all in the square, in 40 µm units, as [`World::solid_units`] and
+    /// [`World::surface`] have them, put at the end of `out`.
+    fn read(&self, from: CellPos, cells: usize, out: &mut Vec<(i64, f64)>) {
+        let start = out.len();
+        let at = from.in_patch();
+        if let Some(banks) = self.patch.and_then(|p| p.bank.get(at..at + cells)) {
+            out.extend(banks.iter().map(|&b| (i64::from(b), 0.0)));
+        } else {
+            let east = (from.x..).take(cells);
+            out.extend(east.map(|x| (self.nodes.height_units(CellPos::new(x, from.z)), 0.0)));
+        }
+        if let (Some(loose), Some(read)) = (self.loose, out.get_mut(start..)) {
+            for ((_, high), i) in read.iter_mut().zip(from.in_block()..) {
+                *high = loose.units(i);
+            }
+        }
     }
 }
 
@@ -67,8 +78,8 @@ impl World {
                 row = (first..=last).map(|x| self.square(CellPos::new(x * BLOCK_CELLS, z))).collect();
             }
             for (x, square) in (first..).zip(&row) {
-                let cells = (x * BLOCK_CELLS).max(from.x)..((x + 1) * BLOCK_CELLS).min(from.x + across);
-                out.extend(cells.map(|x| square.at(CellPos::new(x, z))));
+                let (west, east) = ((x * BLOCK_CELLS).max(from.x), ((x + 1) * BLOCK_CELLS).min(from.x + across));
+                square.read(CellPos::new(west, z), usize::try_from(east - west).unwrap_or(0), &mut out);
             }
         }
         out

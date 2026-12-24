@@ -97,19 +97,19 @@ impl Prism {
         [whole(self.cell.x) * SIDE, whole(self.cell.z) * SIDE]
     }
 
-    /// The exposed faces' outward normals at height `y`, with the distance from `p` (inside the prism) to each.
-    fn exits(&self, p: DVec3) -> Vec<(DVec3, f64)> {
+    /// The outward normal of the exposed face nearest to `p` (inside the prism), with its distance: the top's before a side's as near.
+    fn exit(&self, p: DVec3) -> (DVec3, f64) {
         let [x0, z0] = self.lo();
-        let mut out = vec![(DVec3::Y, self.top - p.y)];
         let faces =
             [(-DVec3::X, p.x - x0), (DVec3::X, x0 + SIDE - p.x), (-DVec3::Z, p.z - z0), (DVec3::Z, z0 + SIDE - p.z)];
-        for (&(n, d), &next) in faces.iter().zip(&self.sides) {
-            if next < p.y {
-                out.push((n, d));
-            }
-        }
-        out
+        let open = faces.into_iter().zip(self.sides).filter(|&(_, next)| next < p.y).map(|(face, _)| face);
+        open.fold((DVec3::Y, self.top - p.y), nearer)
     }
+}
+
+/// The nearer of two ways out, the first where they are as near.
+fn nearer(a: (DVec3, f64), b: (DVec3, f64)) -> (DVec3, f64) {
+    if b.1 < a.1 { b } else { a }
 }
 
 /// Every touch of a box of half extents `half` at `position`, `rotation`, with the ground, out to `margin` apart.
@@ -155,17 +155,10 @@ pub(crate) fn box_touches(ground: Columns, half: DVec3, position: DVec3, rotatio
                 continue;
             }
             // The box moves along `d` to free the corner: up, or out past an exposed side at that corner.
-            let mut ways = vec![DVec3::Y];
-            if side_x < prism.top {
-                ways.push(if cx == 0 { -DVec3::X } else { DVec3::X });
-            }
-            if side_z < prism.top {
-                ways.push(if cz == 0 { -DVec3::Z } else { DVec3::Z });
-            }
-            let best = ways
-                .into_iter()
-                .map(|d| (d, exit(q, inverse * -d, half)))
-                .fold((DVec3::Y, f64::INFINITY), |a, b| if b.1 < a.1 { b } else { a });
+            let east = (side_x < prism.top).then_some(if cx == 0 { -DVec3::X } else { DVec3::X });
+            let south = (side_z < prism.top).then_some(if cz == 0 { -DVec3::Z } else { DVec3::Z });
+            let ways = [Some(DVec3::Y), east, south].into_iter().flatten();
+            let best = ways.map(|d| (d, exit(q, inverse * -d, half))).fold((DVec3::Y, f64::INFINITY), nearer);
             let key = (1 + u8::try_from(k).unwrap_or(0), mm(g));
             out.push(Touch { point: g, normal: best.0, gap: -best.1, key });
         }
@@ -195,8 +188,7 @@ pub(crate) fn sphere_touches(ground: Columns, radius: f64, centre: DVec3, margin
             (d / d.length(), d.length() - radius)
         } else {
             // The centre is inside the prism: out by the nearest exposed face.
-            let (n, depth) =
-                prism.exits(centre).into_iter().fold((DVec3::Y, f64::INFINITY), |a, b| if b.1 < a.1 { b } else { a });
+            let (n, depth) = prism.exit(centre);
             (n, -depth - radius)
         };
         if gap < margin {
@@ -217,8 +209,7 @@ fn point_in_ground(ground: &Window, p: DVec3, margin: f64) -> Option<Touch> {
     if p.y >= prism.top {
         return Some(Touch { point: p, normal: DVec3::Y, gap: p.y - prism.top, key: (0, [0; 3]) });
     }
-    let (normal, depth) =
-        prism.exits(p).into_iter().fold((DVec3::Y, f64::INFINITY), |a, b| if b.1 < a.1 { b } else { a });
+    let (normal, depth) = prism.exit(p);
     Some(Touch { point: p, normal, gap: -depth, key: (0, [0; 3]) })
 }
 
