@@ -28,7 +28,7 @@ use kn_terrain_soil::{Ledger, SoilKind};
 use kn_terrain_world::{CellPos, GRAVITY, MacroMap, Strata, World as Ground};
 use kn_units::{KilogramsPerCubicMeter, Meters, Pascals, Radians, Seconds};
 
-use super::{Machine, Site};
+use super::{Machine, Site, drawn};
 use crate::Hasher;
 use crate::save::part;
 use crate::seen::{Crawling, Moving};
@@ -203,6 +203,9 @@ pub(super) struct Rig {
     /// far each stands across the body.
     axles: Option<[f64; 2]>,
     steered: Vec<(usize, f64)>,
+    /// Its tines' lips at their work, in the body's frame, and how high they are seen over it, m.
+    shares: Vec<DVec3>,
+    up: f64,
 }
 
 impl Rig {
@@ -309,6 +312,7 @@ fn level(v: DVec3) -> DVec3 {
 impl Machine for Rig {
     fn prepare(&mut self, world: &mut World, ground: &Ground) {
         let _ = self.drive(world);
+        self.up = drawn::lifted(self.up, !self.working, world.settings().step.value());
         for contact in &mut self.contacts {
             let _ = contact.prepare(world, ground);
         }
@@ -364,6 +368,21 @@ impl Machine for Rig {
             out.roll(world, &self.contacts);
         } else {
             out.tracks.extend(Crawling::of(self.body, &self.contacts));
+        }
+        let Some(body) = world.pose(self.body) else { return };
+        out.clad.push(self.body);
+        if let Some([rear, front]) = self.axles {
+            // Where each axle's wheels have it, in the middle between them.
+            let axle = |x: f64| {
+                let height = |s: &&Shoe| (s.local().x - x).abs() < 0.1;
+                DVec3::new(x, self.contacts.iter().find(height).map_or(0.0, |s| s.local().y), 0.0)
+            };
+            drawn::tractor(&body, [axle(rear), axle(front)], out);
+            drawn::guards(&body, axle(rear), out);
+            drawn::plough(&body, &self.shares, (0.35, 40f64.to_radians()), self.up, out);
+        } else {
+            drawn::dozer(&body, out);
+            drawn::ripper(&body, &self.shares, self.up, out);
         }
     }
 
@@ -433,6 +452,8 @@ fn rig(world: &mut World, id: u32, kind: &Kind, path: Path) -> Option<Rig> {
         sunk: 0.0,
         axles: kind.axles,
         steered,
+        shares: kind.tines.iter().map(|t| t.at).collect(),
+        up: drawn::CARRIED,
     })
 }
 

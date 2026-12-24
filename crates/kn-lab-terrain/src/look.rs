@@ -122,10 +122,12 @@ pub(crate) fn frame(mut lab: ResMut<Lab>, mut follow: ResMut<Follow>, mut camera
 /// Draws the bench's bodies, and the soil in flight as small cubes, the first [`PARCELS`] parcels, where they are.
 pub(crate) fn show(lab: Res<Lab>, mut cast: Cast<Thing>) {
     let world = &lab.site.world;
-    let Moving { wheels, tracks: crawling, flows, rods, trees, panels, pieces } = lab.site.moving();
+    let Moving { wheels, tracks: crawling, flows, rods, trees, panels, pieces, clad } = lab.site.moving();
     // The sprockets are drawn as part of the tracks, and a loader by `loader`.
     let mut elsewhere: Vec<BodyId> = crawling.iter().flat_map(|c| c.sprockets.iter().copied()).collect();
     elsewhere.extend(loader::own(lab.cabs()));
+    // And a body that pieces show whole.
+    elsewhere.extend(clad);
     let bodies = world.bodies().filter(|b| !elsewhere.contains(b)).flat_map(|b| {
         let mut parts = drawn(world, b);
         // The solver's hull stands over the tracks as the whole undercarriage does, and would hide them: it is drawn
@@ -162,12 +164,14 @@ pub(crate) fn show(lab: Res<Lab>, mut cast: Cast<Thing>) {
         .map(|(i, (at, size))| (Thing::Flow(i), Placed::at(at).scaled(size.as_vec3()), (unit, grain)));
     let rods = rods.into_iter().enumerate().map(|(i, (rod, [a, b], width))| {
         let place = Pose::new(0.5 * (a + b), DQuat::from_rotation_arc(DVec3::X, (b - a).normalize_or(DVec3::X)));
-        let [radius, half_length] = [0.5 * width, 0.5 * (b - a).length()].map(Meters::new);
+        // A line is let out and hauled in: it is one length of itself, drawn as long as it is.
+        let long = DVec3::new((b - a).length(), 1.0, 1.0);
+        let [radius, half_length] = [0.5 * width, 0.5].map(Meters::new);
         let paint = match rod {
             Rod::Root => Paint { rgb: BARK, metal: false },
             Rod::Line => Paint { rgb: WIRE, metal: true },
         };
-        (Thing::Rod(i), Placed::of(&place), (Shape::Cylinder { radius, half_length }, paint))
+        (Thing::Rod(i), Placed::of(&place).scaled(long.as_vec3()), (Shape::Cylinder { radius, half_length }, paint))
     });
     let leaves = trees.into_iter().flatten().enumerate().map(|(i, (look, shape, pose))| {
         let rgb = if look.is_crown() { NEEDLES } else { BARK };

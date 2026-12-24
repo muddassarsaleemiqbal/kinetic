@@ -261,3 +261,71 @@ fn an_angled_blade_casts_its_soil_aside() {
         );
     }
 }
+
+/// A blade 4 m wide and 1.7 m tall driven at `speed` through a heap of loose `kind` 6 m long, 4 m wide and 2 m tall that starts 1 m ahead of it: every
+/// half second, how far it has gone, m, and how high the soil stands along its middle at each metre ahead of the face.
+fn heaped(kind: SoilKind, speed: f64, seconds: u32) -> Vec<(f64, [f64; 8])> {
+    let mut terrain = Terrain::new(MacroMap::flat(0, Strata::new(&[(SoilKind::Loam, 50_000)])));
+    let deep = 2.0 * CELL.value() * CELL.value() * kind.params().loose_density.value();
+    let ticks = u32::try_from(kn_terrain_soil::ticks_in(kn_units::Kilograms::new(deep)).unwrap().0).unwrap();
+    let mut layer = Vec::new();
+    for z in -16..16 {
+        for x in 8..56 {
+            let sub = u32::try_from(layer.len()).unwrap();
+            layer.push(Commit { body: 0, sub, edit: Edit::Deposit { cell: CellPos::new(x, z), kind, ticks } });
+        }
+    }
+    let _ = terrain.step(layer, &Weather::default(), DT);
+    let mut w = World::new(Settings::default());
+    let start = DVec3::new(-0.51, 0.85 + 0.01, 0.0);
+    let body = w
+        .add_body(&BodyDesc::dynamic(Shape::cuboid(DVec3::new(1.0, 1.7, 4.0)), Material::STEEL, Pose::at(start)))
+        .unwrap();
+    let ends = [DVec3::new(0.5, -0.85, -2.0), DVec3::new(0.5, -0.85, 2.0)];
+    let mut b = Blade::new(&mut w, (body, 3), ends, Radians::new(55f64.to_radians()), Meters::new(1.7)).unwrap();
+    for (force, moment, rate) in [
+        (DVec3::X, DVec3::ZERO, speed),
+        (DVec3::Y, DVec3::ZERO, 0.0),
+        (DVec3::Z, DVec3::ZERO, 0.0),
+        (DVec3::ZERO, DVec3::X, 0.0),
+        (DVec3::ZERO, DVec3::Y, 0.0),
+        (DVec3::ZERO, DVec3::Z, 0.0),
+    ] {
+        let side = [RowSide::Body { body, force, point: start, moment }];
+        w.add_external_row(&side, ExternalKind::Bounded { cap: 1e9, slope: 0.0, rate }).unwrap();
+    }
+    let mut out = Vec::new();
+    for step in 0..seconds * 240 {
+        assert!(b.prepare(&mut w, terrain.world()));
+        w.step();
+        let commits = b.commits(&w, terrain.world());
+        let _ = terrain.step(commits, &Weather::default(), DT);
+        for (_, mut soil) in terrain.take_cut() {
+            assert!(b.fill(&mut soil));
+        }
+        if step % 120 == 119 {
+            let face = w.pose(body).unwrap().position.x + 0.5;
+            let at = |ahead: f64| terrain.world().surface(CellPos::under(Meters::new(face + ahead), Meters::new(0.0)));
+            out.push((face, [0.1, 0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 6.0].map(at)));
+        }
+    }
+    out
+}
+
+/// A heap 2 m tall goes ahead of a blade 1.7 m tall as a heap 2 m tall, whatever its soil and speed, until its ends have run off as windrows; then what
+/// is left stands against the blade no higher than its top, but for a clod's height, and down from there no steeper than its soil lies.
+#[test]
+fn a_heap_goes_ahead_of_a_blade_no_taller_than_it_holds() {
+    for (kind, speed) in [(SoilKind::Gravel, 1.2), (SoilKind::Loam, 1.2), (SoilKind::Sand, 2.5)] {
+        let went = heaped(kind, speed, 10);
+        for (face, high) in &went {
+            assert!(high.iter().all(|h| *h < 2.35), "{kind:?}, {face:.2} m on: {high:.2?}");
+        }
+        let (face, high) = went.last().unwrap();
+        let falls = (high[2] - high[5]) / 2.0;
+        assert!(
+            high[0] > 1.0 && falls < 1.15 * libm::tan(kind.params().repose.value()),
+            "{kind:?}, {face:.2} m on: {high:.2?}"
+        );
+    }
+}

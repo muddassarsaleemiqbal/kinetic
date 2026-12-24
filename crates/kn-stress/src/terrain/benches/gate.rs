@@ -14,7 +14,7 @@ use kn_tyre::thermal::{LEGAL_DEPTH, Tread};
 use kn_units::{Kelvin, Kilograms, Meters, NewtonMeterSecondsPerRadian, NewtonMeters};
 
 use super::super::steering::{Aim, stanley};
-use super::super::{Machine, Site};
+use super::super::{Machine, Site, drawn};
 use super::ground::f64_of;
 use super::hillside::{NODE, NODES, PER_METER};
 use crate::Hasher;
@@ -319,6 +319,16 @@ impl Machine for Gate {
         for rig in &self.rigs {
             let Some(body) = world.pose(rig.rig.body) else { continue };
             out.guarded(&body, &rig.dirt);
+            out.clad.push(rig.rig.body);
+            // Its body as high over its axles as the shape it is given has them.
+            let hub = rig.rig.wheels.first().map_or(0.0, |w| w.place.y);
+            if rig.tractor {
+                let on = body.compose(&Pose::at(DVec3::Y * (hub + drawn::AXLE)));
+                let axles = TRACTOR.axles.map(|x| DVec3::new(x, -drawn::AXLE, 0.0));
+                drawn::tractor(&on, axles, out);
+            } else {
+                drawn::pickup(&body.compose(&Pose::at(DVec3::Y * (hub + drawn::SILL))), out);
+            }
         }
     }
 

@@ -148,6 +148,8 @@ pub struct Moving {
     pub panels: Vec<(DVec3, Pose, Looks)>,
     /// The parts of a machine whose solver has only what they join: what each is, its size, m, and where it is.
     pub pieces: Vec<(Piece, DVec3, Pose)>,
+    /// The bodies whose [`Self::pieces`] show them whole: the solver's box for one is not drawn.
+    pub clad: Vec<BodyId>,
 }
 
 impl Moving {
@@ -187,5 +189,6 @@ impl Moving {
     }
 }
 
+pub(crate) mod build;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

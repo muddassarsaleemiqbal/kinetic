@@ -24,6 +24,7 @@ use kn_units::{Kilograms, KilogramsPerCubicMeter, Meters, Newtons, RadiansPerSec
 
 use super::Machine;
 use super::dozer::cell;
+use super::drawn::{self, Rolls};
 use crate::Hasher;
 use crate::save::part;
 use crate::traction::crawler::{body, box_inertia};
@@ -281,7 +282,19 @@ impl Machine for Roller {
         Ledger::default()
     }
 
-    fn show(&self, _: &World, _: &mut crate::seen::Moving) {}
+    fn show(&self, world: &World, out: &mut crate::seen::Moving) {
+        let (Some(front), Some(rear)) = (world.pose(self.front), world.pose(self.rear)) else { return };
+        let near = DVec3::X * (0.5 - JOINT);
+        let free = self.tyres.first().map_or(0.7, |t| t.tyre().size().free.value());
+        let rolls = Rolls {
+            drum: DVec3::X * 0.5,
+            joint: [near, rear.inverse().transform_point(front.transform_point(near))],
+            axle: DVec3::new(MIDDLE - AXLE, free - 1.2, 0.0),
+            size: [DRUM.radius.value(), DRUM.width.value()],
+        };
+        drawn::roller([&front, &rear], &rolls, out);
+        out.clad.extend([self.front, self.rear]);
+    }
 
     fn describe(&self) -> String {
         let r = &self.reading;

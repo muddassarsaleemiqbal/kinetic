@@ -21,6 +21,7 @@ use kn_terrain_world::World as Ground;
 use kn_units::{KilogramsPerCubicMeter, Meters, Pascals};
 
 use super::super::{Machine, Trace};
+use super::stands;
 use crate::Hasher;
 use crate::save::part;
 use kn_couple_terrain::Shoe;
@@ -148,7 +149,11 @@ impl Machine for Press {
     /// sinkage Bekker's equation gives at its pressure; pressed by depth, the pressure it gives at its sinkage, no more
     /// than `q_u`. The two agree while it presses soil it has not pressed before, and part when it is drawn back,
     /// where the soil keeps its rut.
-    fn show(&self, _: &World, _: &mut crate::seen::Moving) {}
+    fn show(&self, world: &World, out: &mut crate::seen::Moving) {
+        if let Some(pad) = world.pose(self.body) {
+            stands::pressing(pad.position + DVec3::Y * (0.5 * THICK), self.size, out);
+        }
+    }
 
     fn describe(&self) -> String {
         let area = self.size[0] * self.size[1];

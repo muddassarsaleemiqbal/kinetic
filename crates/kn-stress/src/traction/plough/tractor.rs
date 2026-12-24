@@ -25,6 +25,7 @@ use crate::machines::field::FINAL;
 use crate::machines::powertrain::{Gears, Motor, Powertrain, loaded, saved};
 use crate::save::part;
 use crate::terrain::Machine;
+use crate::terrain::drawn;
 use crate::terrain::tillage::{LOCK, Path, WORKED};
 use crate::traction::crawler::{body, box_inertia};
 
@@ -310,7 +311,13 @@ impl Machine for Tractor {
         all
     }
 
-    fn show(&self, _: &World, _: &mut crate::seen::Moving) {}
+    fn show(&self, world: &World, out: &mut crate::seen::Moving) {
+        let Some(on) = world.pose(self.frame) else { return };
+        let axle = |k: usize| self.wheels.get(k).map_or(DVec3::ZERO, |w| w.place.with_z(0.0));
+        drawn::tractor(&on, [axle(0), axle(2)], out);
+        drawn::guards(&on, axle(0), out);
+        out.clad.push(self.frame);
+    }
 
     fn describe(&self) -> String {
         let state = if self.working { "ploughing" } else { "turning" };

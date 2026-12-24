@@ -11,6 +11,10 @@
 //! raised one ([`Blade::raise`]) neither resists nor shoves. What lies loose under its edge the blade passes over: it
 //! takes the top off a heap, as its operator does with one too big for his machine.
 //!
+//! A mouldboard holds its pile up to its top and no higher. What it shoves up on soil as high as that goes over it, and what it shoves up where the
+//! pile's far side is steeper than it lies goes down that side ([`rolls`], `docs/decisions.md` §1257): the relaxation alone, two passes a tick, carries
+//! soil off the face no faster than a slope far steeper than any soil's drives it, and stood a heap up as a spike against a blade at 1.2 m/s.
+//!
 //! The blade's resistance is one row capped at `kn_terrain_tool::blade`'s draft: Reece's cut at the edge, with the
 //! loose soil over its wedge as surcharge, plus Coulomb's sliding friction of the pile on its base, `m g tan φ + c A`,
 //! from the loose soil within reach of the face and above its edge. Its reach is two mouldboard heights: a pile against the
@@ -33,7 +37,7 @@ use kn_units::{
 };
 
 use super::cast::Face;
-use super::pile::{behind, drag, left, over, pile, pushed, swept};
+use super::pile::{Laid, behind, drag, left, over, pile, pushed, rolls, swept};
 use crate::climb::climbs;
 use crate::cutter::{f64_of, forward, whole};
 use crate::{Cutter, Teeth};
@@ -42,6 +46,27 @@ use crate::{Cutter, Teeth};
 const STILL: f64 = 1e-6;
 /// Under this speed, m/s, soil has no way along the blade to speak of.
 const CREEP: f64 = 1e-3;
+
+/// What a blade shoves off a cell goes down its pile in layers no thicker than this, m, each where it comes to rest.
+const LAYER: f64 = 0.25;
+
+/// The loose soil on `cell` above `leave` m of it, shoved onto `to` ahead of a face whose top is `top` high, layer by layer from its own top
+/// ([`rolls`]).
+fn carried(
+    ground: &Ground,
+    (cell, leave): (CellPos, f64),
+    (to, ahead, top): (CellPos, DVec3, f64),
+    laid: &mut Laid,
+) -> Vec<Edit> {
+    let deep = ground.surface(cell) - f64_of(ground.solid_units(cell)) * UNIT.value() - leave;
+    let layers = (1u32..16).find(|n| f64::from(*n) * LAYER >= deep).unwrap_or(16);
+    let each = (deep / f64::from(layers)).max(0.0);
+    let layer = |k: u32| {
+        let to = rolls(ground, to, (ahead, top), laid, each);
+        Edit::Shift { cell, leave: Meters::new(leave + f64::from(k) * each), to }
+    };
+    (0..layers).rev().map(layer).collect()
+}
 
 /// A blade on a body.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -268,6 +293,8 @@ impl Blade {
                 shoved.insert(at, cell);
             }
         }
+        let top = 0.5 * (to[0].y + to[1].y) + self.height;
+        let mut laid = Laid::new();
         for cell in shoved {
             // The cover goes first: a pile stands on it, and is shoved on after.
             let ends = to;
@@ -282,10 +309,10 @@ impl Blade {
                 out.push(Edit::Clear { cell, leave, to });
             }
             if share > 0.0 {
-                out.push(Edit::Shift { cell, leave: Meters::new(left(ground, ends, cell)), to });
+                out.extend(carried(ground, (cell, left(ground, ends, cell)), (to, face.ahead, top), &mut laid));
             }
         }
-        out.extend(self.drop_cut(to, &face));
+        out.extend(self.drop_cut(ground, to, &face, &mut laid));
         out.into_iter()
             .map(|edit| {
                 self.sub = self.sub.wrapping_add(1);
@@ -295,16 +322,17 @@ impl Blade {
     }
 
     /// The bank the edge cut, dropped in equal shares on the cells just ahead of the face along its width.
-    fn drop_cut(&mut self, to: [DVec3; 2], face: &Face) -> Vec<Edit> {
+    fn drop_cut(&mut self, ground: &Ground, to: [DVec3; 2], face: &Face, laid: &mut Laid) -> Vec<Edit> {
         let mut out = Vec::new();
         if self.cut.total() == 0 {
             return out;
         }
         let mut cells: Vec<CellPos> = Vec::new();
+        let top = 0.5 * (to[0].y + to[1].y) + self.height;
         let n = (1u32..).take(4096).find(|&k| f64::from(k) * CELL.value() >= (to[1] - to[0]).length()).unwrap_or(1);
         for k in 0..n {
             let p = to[0] + (to[1] - to[0]) * ((f64::from(k) + 0.5) / f64::from(n));
-            let c = face.front(p);
+            let c = rolls(ground, face.front(p), (face.ahead, top), laid, 0.0);
             if cells.last() != Some(&c) {
                 cells.push(c);
             }

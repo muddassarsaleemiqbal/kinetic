@@ -3,8 +3,10 @@ use core::f64::consts::TAU;
 use kn_math::DVec3;
 use kn_physics::Pose;
 
-use super::Roll;
-use crate::terrain::TerrainKind;
+use super::build::reach;
+use super::{Moving, Piece, Roll};
+use crate::terrain::benches::{Bench, Wetness};
+use crate::terrain::{Site, TerrainKind};
 
 /// A wheel rolling ahead turns as one on the ground does: its lowest point stands still.
 #[test]
@@ -63,4 +65,52 @@ fn a_machine_on_rows_goes_on_wheels_and_tracks() {
     );
     let (wheels, _) = moving(TerrainKind::Streaming, 5);
     assert_eq!(wheels, 40);
+}
+
+/// Every rod in `seen` stands in its barrel and comes out of it: how many there are.
+pub(crate) fn rams(seen: &Moving) -> usize {
+    let of = |what| move |p: &(Piece, DVec3, Pose)| p.0 == what;
+    let pairs = seen.pieces.windows(2).filter(|w| of(Piece::Barrel)(&w[0]) && of(Piece::Plunger)(&w[1]));
+    pairs
+        .map(|w| {
+            let ((_, barrel, a), (_, rod, b)) = (w[0], w[1]);
+            let along = a.rotation * DVec3::X;
+            let (foot, eye) = (a.position - along * (0.5 * barrel.x), b.position + along * (0.5 * rod.x));
+            let long = (eye - foot).dot(along);
+            assert!(long > barrel.x && long < reach(barrel.x / 0.94), "a ram {long} m long, its barrel {}", barrel.x);
+        })
+        .count()
+}
+
+/// Runs `site` for `seconds` and looks at it five times a second: its rams hold, its parts stay as many, and none is nowhere.
+fn holds(mut site: Site, seconds: u32) -> usize {
+    let (parts, many) = (site.moving().pieces.len(), rams(&site.moving()));
+    for _ in 0..5 * seconds {
+        for _ in 0..12 {
+            let _ = site.frame();
+        }
+        let seen = site.moving();
+        assert_eq!((seen.pieces.len(), rams(&seen)), (parts, many));
+        assert!(seen.pieces.iter().all(|(_, size, at)| size.min_element() > 0.0 && at.position.is_finite()));
+    }
+    many
+}
+
+/// What the benches' tools hang in has a ram for every push the solver gives them, each as long as it must be all through their work: two and
+/// two a bucket, the hoppers' gates and one hammer and the tippers' own; one a plate pressed and two a plate drawn; the pads and the trench box; and the rollers.
+#[test]
+fn a_benchs_tools_hang_in_what_moves_them() {
+    let on = |bench: Bench| bench.build(Wetness::Moist);
+    assert_eq!(holds(on(Bench::Tipped), 15), 4 * 2 + 3 + 1 + 2);
+    assert_eq!(holds(on(Bench::Plates), 9), 8 * 3);
+    assert_eq!(holds(on(Bench::Slopes), 18), 2);
+    assert_eq!(holds(on(Bench::Lifts), 5), 2 * 2);
+    assert_eq!(holds(on(Bench::Gate), 1), 0);
+}
+
+/// The scenes' dozers have their blades on two rams, and the tractors and rippers their tools.
+#[test]
+fn a_scenes_tool_hangs_on_rams() {
+    assert_eq!(holds(TerrainKind::Dozer.build(1), 1), 2);
+    assert_eq!(holds(TerrainKind::Tillage.build(1), 1), 6 * 2);
 }

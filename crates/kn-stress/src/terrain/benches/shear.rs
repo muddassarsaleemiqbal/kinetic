@@ -20,6 +20,7 @@ use kn_units::{Meters, NewtonMeters};
 
 use super::super::{Machine, Trace};
 use super::press::{POINTS, due};
+use super::stands;
 use crate::Hasher;
 use crate::save::part;
 
@@ -127,7 +128,12 @@ impl Machine for Shear {
         Ledger::default()
     }
 
-    fn show(&self, _: &World, _: &mut crate::seen::Moving) {}
+    fn show(&self, world: &World, out: &mut crate::seen::Moving) {
+        if let Some(plate) = world.pose(self.body) {
+            // Its ram stands on the belt's drum.
+            stands::drawing(plate.position + DVec3::Y * (0.5 * THICK + 0.02 + DRUM), self.from, out);
+        }
+    }
 
     fn describe(&self) -> String {
         format!(

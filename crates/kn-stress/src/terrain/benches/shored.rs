@@ -12,6 +12,7 @@ use kn_terrain_soil::Ledger;
 use kn_terrain_world::{Shore, World as Ground};
 
 use super::super::Machine;
+use super::stands;
 use crate::Hasher;
 use crate::save::part;
 
@@ -123,7 +124,14 @@ impl Machine for TrenchBox {
         self.shoring.shores(world)
     }
 
-    fn show(&self, _: &World, _: &mut crate::seen::Moving) {}
+    fn show(&self, world: &World, out: &mut crate::seen::Moving) {
+        if let Some(pose) = world.pose(self.shoring.body) {
+            let holds = self.holds.map(|at| pose.transform_point(at));
+            let [(x, z), (across, along)] = TRENCH.map(|(a, b)| (0.125 * f(a), 0.125 * f(b)));
+            let middle = DVec3::new(x + 0.5 * across, 0.0, z + 0.5 * along);
+            stands::hoisting(holds, middle, self.drawn(), out);
+        }
+    }
 
     fn describe(&self) -> String {
         let pressed: Vec<f64> = self.shoring.pressed().iter().map(|p| 1e-3 * p.x.abs()).collect();

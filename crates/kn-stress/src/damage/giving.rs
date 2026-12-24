@@ -13,7 +13,7 @@ use kn_physics::{
 };
 use kn_units::{Meters, Pascals, Seconds};
 
-use super::unheld::{beam, plates};
+use super::unheld::{PROUD, beam, plates};
 
 /// A frame, s.
 const FRAME: f64 = 1.0 / 60.0;
@@ -261,7 +261,7 @@ impl Giving {
         for ladder in &self.ladders {
             for (k, (body, section)) in ladder.pieces.iter().enumerate() {
                 let Some(at) = ladder.flex.pose(*body) else { continue };
-                lay(section, if k < 2 * PIECES { PIECE } else { 2.0 * HALF - 0.08 }, at);
+                lay(section, PROUD + if k < 2 * PIECES { PIECE } else { 2.0 * HALF - 0.08 }, at);
             }
         }
         let (body, _, flex) = &self.boom;

@@ -24,6 +24,7 @@ mod shored;
 mod shovel;
 mod slopes;
 mod spade;
+mod stands;
 mod stony;
 mod stumps;
 mod tester;

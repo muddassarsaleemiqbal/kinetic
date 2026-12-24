@@ -489,7 +489,8 @@ fn plant(world: &mut World) -> Option<(BodyId, JointId)> {
 fn string(world: &mut World, pole: BodyId, (x, side): (f64, f64)) -> Option<RopeId> {
     let (tension, stiff, mass, radius, _) = WIRE;
     let far = Pose::at(DVec3::new(x, POLE.0, side * SPAN));
-    let post = world.add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::splat(0.1)), Material::WOOD, far)).ok()?;
+    // It is inside the arm that the neighbour is drawn with, 0.1 m thick.
+    let post = world.add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::splat(0.08)), Material::WOOD, far)).ok()?;
     world
         .add_rope(&RopeDesc {
             start: (post, Anchor::Point(DVec3::ZERO)),

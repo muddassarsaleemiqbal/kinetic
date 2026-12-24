@@ -25,8 +25,9 @@ const APART: f64 = 0.8;
 const HIGH: f64 = 1.8;
 /// How many there are.
 pub const COUNT: usize = 7;
-/// The gap at the weld, m.
+/// The gap at the weld, m, and how much longer than its body a beam's plates are drawn.
 const GAP: f64 = 0.01;
+pub(super) const PROUD: f64 = 0.006;
 
 /// What the station shows.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -173,7 +174,8 @@ impl LongBeams {
             for (size, at) in plates(&b.section) {
                 let [y, z] = size;
                 let part = Pose::new(turned.transform_point(DVec3::new(0.0, at[0], at[1])), turned.rotation);
-                out.push((DVec3::new(LONG, y, z), part));
+                // A few millimetres over the body in it, so that their ends do not lie in one plane.
+                out.push((DVec3::new(LONG + PROUD, y, z), part));
             }
             let [_, z] = b.hung;
             if z.abs() > 0.005 {

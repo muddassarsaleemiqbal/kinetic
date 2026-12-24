@@ -13,6 +13,7 @@ use kn_terrain_world::World as Ground;
 use kn_units::{Kilograms, Meters};
 
 use super::super::Machine;
+use super::stands;
 use super::tipped::rig;
 use crate::Hasher;
 use crate::save::part;
@@ -31,6 +32,8 @@ const LADEN: Kilograms = Kilograms::new(800.0);
 const SIDE: f64 = 1.0;
 const PLATE: f64 = 0.02;
 const OPENS: f64 = 1.0;
+/// How long its ram is seen to take over it, s: the soil has the whole slot at once.
+const SLIDES: f64 = 0.25;
 
 /// A hopper on its rig.
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -38,6 +41,9 @@ pub(super) struct Hung {
     label: String,
     hopper: Hopper,
     struck: Option<f64>,
+    /// Where it hangs, and how wide its slot is, m.
+    at: DVec3,
+    wide: f64,
     time: f64,
     /// When it was empty, s.
     empty: Option<f64>,
@@ -72,7 +78,7 @@ pub(super) fn hopper(world: &mut World, i: u32, at: DVec3) -> Option<Hung> {
         return None;
     }
     rig(world, body, at)?;
-    Some(Hung { label: label.to_owned(), hopper, struck, time: 0.0, empty: None })
+    Some(Hung { label: label.to_owned(), hopper, struck, at, wide, time: 0.0, empty: None })
 }
 
 impl Machine for Hung {
@@ -100,7 +106,17 @@ impl Machine for Hung {
         *self.hopper.load().soil()
     }
 
-    fn show(&self, _: &World, _: &mut crate::seen::Moving) {}
+    fn show(&self, _: &World, out: &mut crate::seen::Moving) {
+        let gate = ((self.time - OPENS) / SLIDES).clamp(0.0, 1.0);
+        stands::hanging(self.at, SIDE, (self.wide, gate), out);
+        if let Some(every) = self.struck {
+            let half = 0.5 * SIDE;
+            let lean = kn_math::det::atan2(half - 0.5 * self.wide, SIDE);
+            let away = DQuat::from_rotation_z(lean) * DVec3::NEG_X;
+            let wall = self.at - DVec3::X * (0.5 * (half + 0.5 * self.wide)) + away * (0.5 * PLATE);
+            stands::striking(wall, away, self.time.rem_euclid(every), SIDE, out);
+        }
+    }
 
     fn describe(&self) -> String {
         let state = match self.empty {

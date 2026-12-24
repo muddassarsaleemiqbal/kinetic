@@ -20,7 +20,7 @@ use kn_terrain_soil::{Ledger, SoilKind, ticks_in};
 use kn_terrain_world::{CELL, CellPos, MacroCell, MacroMap, MacroTile, Strata, UNIT, World as Ground};
 use kn_units::{Kilograms, KilogramsPerCubicMeter, Meters, Radians, Seconds};
 
-use super::{Machine, Site};
+use super::{Machine, Site, drawn};
 use crate::Hasher;
 use crate::save::part;
 use crate::seen::{Crawling, Moving};
@@ -79,6 +79,8 @@ pub(super) struct Dozer {
     way: f64,
     /// The hull's x where this push began.
     anchor: f64,
+    /// How high its blade is seen over its work, m.
+    up: f64,
 }
 
 impl Dozer {
@@ -134,6 +136,7 @@ impl Machine for Dozer {
         for shoe in &mut self.shoes {
             let _ = shoe.prepare(world, ground);
         }
+        self.up = drawn::lifted(self.up, self.leg != 0, world.settings().step.value());
         let _ = if self.leg == 0 { self.blade.prepare(world, ground) } else { self.blade.raise(world) };
     }
 
@@ -165,8 +168,13 @@ impl Machine for Dozer {
         Ok(())
     }
 
-    fn show(&self, _: &World, out: &mut Moving) {
+    fn show(&self, world: &World, out: &mut Moving) {
         out.tracks.extend(Crawling::of(self.body, &self.shoes));
+        if let Some(hull) = world.pose(self.body) {
+            drawn::dozer(&hull, out);
+            drawn::blade(&hull, (EDGE, WIDTH), self.up, out);
+            out.clad.push(self.body);
+        }
     }
 
     fn hash(&self, h: &mut Hasher) {
@@ -275,7 +283,7 @@ pub(super) fn dozer(world: &mut World, map: &MacroMap, id: u32, line: f64) -> Op
         row(world, body, at, DVec3::Z, DVec3::ZERO)?,
         row(world, body, at, DVec3::ZERO, DVec3::Y)?,
     ];
-    Some(Dozer { line, body, blade, shoes, drive, leg: 0, way: 1.0, anchor: 0.0 })
+    Some(Dozer { line, body, blade, shoes, drive, leg: 0, way: 1.0, anchor: 0.0, up: 0.0 })
 }
 
 /// An ideal drive's row on `body` through `at`: a force along `force` or a moment about `moment`, held still for now.

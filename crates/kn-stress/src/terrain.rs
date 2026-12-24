@@ -8,6 +8,7 @@ pub mod bench;
 pub mod benches;
 mod budget;
 pub(crate) mod dozer;
+pub(crate) mod drawn;
 mod dusty;
 pub(crate) mod everything;
 pub mod harrow;

@@ -15,7 +15,7 @@ use kn_terrain_world::{MacroMap, Strata, World as Ground};
 use kn_units::{Kilograms, Meters, Radians, SquareMeters};
 
 use super::super::{Machine, Site};
-use super::{hoist, hoppers};
+use super::{hoist, hoppers, stands};
 use crate::Hasher;
 use crate::save::part;
 
@@ -167,7 +167,13 @@ impl Machine for Tipper {
         *self.bucket.load().soil()
     }
 
-    fn show(&self, _: &World, _: &mut crate::seen::Moving) {}
+    fn show(&self, world: &World, out: &mut crate::seen::Moving) {
+        if let Some(bucket) = world.pose(self.body) {
+            stands::tipping(&bucket, HIGH, out);
+            let area = [1.0 - PLATE, 1.0 - 2.0 * PLATE];
+            stands::laden(&bucket, self.bucket.load(), area, 0.5 * (PLATE - DEEP), out);
+        }
+    }
 
     fn describe(&self) -> String {
         let ran = self.ran.map_or_else(|| "has not run yet".to_owned(), |a| format!("ran at {a:.0} degrees"));

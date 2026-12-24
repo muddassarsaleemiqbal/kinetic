@@ -1,6 +1,8 @@
 //! The loose soil a blade meets: the pile within its reach, what of it stands above the edge, and the ground's cells its
 //! foot sweeps.
 
+use std::collections::BTreeMap;
+
 use kn_math::DVec3;
 use kn_terrain_soil::{SoilKind, TICK};
 use kn_terrain_tool::Pile;
@@ -12,6 +14,11 @@ use crate::cutter::{centre, f64_of, forward};
 /// A layer under the edge no thicker than this, m, goes with what is above it: about a clod's size, which the edge
 /// catches and drags along.
 const FILM: f64 = 0.005;
+/// The farthest that soil goes over a pile in a step, cells: 8 m.
+const FARTHEST: u32 = 64;
+
+/// How much higher cells stand, by their `z` and `x`, m.
+pub(super) type Laid = BTreeMap<(i64, i64), f64>;
 
 /// How far the edge at `ends` passes over the ground (its bank) at `cell`, m; negative where it is under it.
 pub(super) fn over(ground: &Ground, [a, b]: [DVec3; 2], cell: CellPos) -> f64 {
@@ -46,6 +53,42 @@ pub(super) fn drag(loose: [u32; 8]) -> f64 {
     } else {
         tan(SoilKind::Snow)
     }
+}
+
+/// The steepest that the `loose` soil on `cell` lies, as a tangent, by its kinds' shares.
+fn lies(ground: &Ground, cell: CellPos, loose: [u32; 8]) -> f64 {
+    let deep = ground.loose_deep(cell);
+    let (sum, all) =
+        SoilKind::ALL.into_iter().zip(loose).filter(|(_, n)| *n > 0).fold((0.0, 0.0), |(sum, all), (kind, n)| {
+            (sum + f64::from(n) * libm::tan(ground.lies(cell, kind, deep).value()), all + f64::from(n))
+        });
+    if all > 0.0 { sum / all } else { 0.0 }
+}
+
+/// Where soil shoved up on `cell` ahead of a mouldboard comes to rest, whose top is `top` high: over what stands as high as that, since nothing
+/// holds it there, and down the pile's far side while that is steeper than it lies.
+/// `laid` is how much higher each cell stands by what this step has shoved there already, m, and `deep` how much more comes with this.
+pub(super) fn rolls(ground: &Ground, cell: CellPos, (ahead, top): (DVec3, f64), laid: &mut Laid, deep: f64) -> CellPos {
+    let size = CELL.value();
+    let next = |c: CellPos| {
+        let p = centre(c) + ahead * size;
+        CellPos::under(Meters::new(p.x), Meters::new(p.z))
+    };
+    let height = |c: CellPos| ground.surface(c) + laid.get(&(c.z, c.x)).copied().unwrap_or(0.0);
+    let (mut at, mut high) = (cell, height(cell));
+    for _ in 0..FARTHEST {
+        let on = next(at);
+        let there = height(on);
+        // What it rolls over is the pile: on bank that falls away it stays where it was shoved, for the relaxation to take down.
+        let loose = ground.loose_ticks(at);
+        let steep = high - there > size * lies(ground, at, loose) && loose.iter().any(|&n| n > 0);
+        if high < top && !steep {
+            break;
+        }
+        (at, high) = (on, there);
+    }
+    *laid.entry((at.z, at.x)).or_insert(0.0) += deep;
+    at
 }
 
 /// The loose soil within `reach` ahead of an edge from `a` to `b` and above it, along its width: its mass, base, and repose angle

@@ -27,7 +27,7 @@ use kn_terrain_world::{GRAVITY, MacroCell, MacroMap, MacroTile, Strata, World as
 use kn_units::{Kilograms, KilogramsPerCubicMeter, Meters, MetersPerSecond, Radians};
 
 use super::steering::{Aim, ackermann, level, stanley};
-use super::{Machine, Site};
+use super::{Machine, Site, drawn};
 use crate::Hasher;
 use crate::save::part;
 use crate::seen::Moving;
@@ -221,6 +221,10 @@ impl Machine for Vehicle {
 
     fn show(&self, world: &World, out: &mut Moving) {
         out.roll(world, &self.wheels);
+        if let Some(body) = world.pose(self.body) {
+            drawn::pickup(&body, out);
+            out.clad.push(self.body);
+        }
     }
 
     fn hash(&self, h: &mut Hasher) {

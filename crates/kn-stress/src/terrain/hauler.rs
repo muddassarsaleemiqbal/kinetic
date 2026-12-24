@@ -23,8 +23,8 @@ use kn_terrain_tool::circular_discharge;
 use kn_terrain_world::{GRAVITY, Strata, World as Ground};
 use kn_units::{Kilograms, KilogramsPerCubicMeter, Meters, MetersPerSecond, MetersPerSecondSquared};
 
-use super::Machine;
 use super::trench::Excavator;
+use super::{Machine, drawn};
 use crate::Hasher;
 use crate::save::part;
 use crate::seen::Moving;
@@ -120,6 +120,8 @@ pub(super) struct Truck {
     sub: u32,
     /// Where it stood along x after its last drive, m.
     at: f64,
+    /// How far its bed is seen up, rad.
+    up: f64,
 }
 
 /// A truck's rig of ideal drives on four rigid test wheels.
@@ -274,6 +276,7 @@ impl Machine for Crew {
         if let Some(pose) = world.pose(self.rig.body()) {
             self.truck.at = pose.position.x;
         }
+        self.truck.up = drawn::tipped(self.truck.up, self.truck.round == Round::Tipping, world.settings().step.value());
         self.there = self.rig.drive(world, mark, self.truck.bed.soil().mass().value());
         self.dig.ready = self.truck.round == Round::Loading && self.there;
         self.dig.prepare(world, ground);
@@ -345,6 +348,14 @@ impl Machine for Crew {
     fn show(&self, world: &World, out: &mut Moving) {
         self.dig.show(world, out);
         self.rig.show(world, out);
+        let body = self.rig.body();
+        if let Some(on) = world.pose(body) {
+            let soil = self.truck.bed.soil();
+            let kind = SoilKind::ALL.into_iter().max_by_key(|&k| soil.ticks(k)).unwrap_or(SoilKind::Loam);
+            let deep = soil.mass().value() / (kind.params().loose_density.value() * BED[0] * BED[1]);
+            drawn::truck(&on, (kind, deep), self.truck.up, out);
+            out.clad.push(body);
+        }
     }
 
     fn hash(&self, h: &mut Hasher) {
@@ -372,7 +383,7 @@ pub(super) fn crew(world: &mut World, dig: Excavator, id: u32) -> Option<Crew> {
 pub(crate) fn crew_on(dig: Excavator, rig: Box<dyn Haul>, id: u32) -> Option<Crew> {
     let bed = Load::new(rig.body(), DVec3::Y * (0.5 * BODY.y), Meters::new(BED[0]), Meters::new(BED[1]))?;
     let (at, _) = dig.chute();
-    let truck = Truck { id, bed, round: Round::Loading, trips: 0, spare: 0.0, sub: 0, at };
+    let truck = Truck { id, bed, round: Round::Loading, trips: 0, spare: 0.0, sub: 0, at, up: 0.0 };
     Some(Crew { dig, rig, truck, there: false })
 }
 

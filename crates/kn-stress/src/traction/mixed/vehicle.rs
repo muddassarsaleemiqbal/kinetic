@@ -16,8 +16,8 @@ use super::scene::{Gauge, Reading};
 use crate::Hasher;
 use crate::machines::powertrain::{Gears, Motor, Powertrain, loaded, saved};
 use crate::save::part;
-use crate::terrain::Machine;
 use crate::terrain::mud::{Lane, SPEED};
+use crate::terrain::{Machine, drawn};
 use crate::traction::rolling::{Make, Rolling, standing};
 
 /// The whole pickup's mass, kg: a full-size 4×4 pickup's kerb weight with its driver.
@@ -161,7 +161,13 @@ impl Machine for Pickup {
         Ledger::default()
     }
 
-    fn show(&self, _: &World, _: &mut crate::seen::Moving) {}
+    fn show(&self, world: &World, out: &mut crate::seen::Moving) {
+        let Some(body) = world.pose(self.rig.body) else { return };
+        // Its body as high over its axles as the shape it is given has them.
+        let hub = self.rig.wheels.first().map_or(0.0, |w| w.place.y);
+        drawn::pickup(&body.compose(&Pose::at(DVec3::Y * (hub + drawn::SILL))), out);
+        out.clad.push(self.rig.body);
+    }
 
     fn describe(&self) -> String {
         format!("{:?} at {:.1} m", self.phase, self.s)

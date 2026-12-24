@@ -32283,6 +32283,7 @@ those keys, saw parts leap by three times the 24 pixels it follows a thing for a
 
 **The decision.** A camera set within 5 m of what it looks at flies at that distance's share of its speed, a tenth at least, and faster again as it leaves it. One set farther off flies as it did.
 
+
 ## 1116. A hand leads the tool it drives (`kn_couple_person::stoop`; `kn_stress::terrain::benches::navvy`)
 
 A person wielding a tool was given two hands on the shaft and a place for each hand to be. The trunk leaned toward
@@ -32312,3 +32313,43 @@ The surplus now goes back every step, in the ground as out of it: soil beyond th
 the blade as it goes and falls into the ground it came from, which is what the pour already does. In the bench the
 blade holds 1.9 kg through the first stroke and about 5 kg at the worst of a bite it is dragging, against the 3.4 kg
 its 0.28 m by 0.2 m dish and ISO 7451's heap hold, and the ground's grip on it stays in the hundreds of newtons.
+
+---
+
+## 1256. The ground lab's tools hang in what moves them, and its scenes' machines have their shapes (`kn_stress::seen`) (2026-12-24)
+
+By the rule that whatever turns, pushes or pulls in sight is seen at it (`PLAN.md` §14.2), the terrain lab still had tools that moved by themselves: bench 10's four buckets turned over and shook in the air
+and its hoppers' slots opened with no gate; bench 1's plates went into eight soils and along them, and bench 5's pads down, under nothing; its trench box rose out of its trench on no hoist. Bench 12's rollers, T2's and T5's pickups,
+T3's dozer and T4's tractors and rippers were a box each on their wheels, tracks or drum, with no blade, no plough and no shanks where the soil was cut.
+
+**The decision.** The solver keeps what it had, ideal rows and one box a machine. What such rows stand for is drawn from where the tool is: rams from a frame to the tool (`terrain/benches/stands.rs`), each as long as that makes it,
+a rotary actuator whose axle turns with the bucket, a drum that has turned as far as its rope is wound in. A machine's pieces stand where its own wheels, joint and cutting edges are (`terrain/drawn.rs`), and it says which of its
+bodies they show whole (`Moving::clad`), whose box is then not drawn. A test runs each bench and scene through its work and holds every ram to its stroke, and the pieces to their number.
+
+Three things are drawn otherwise than they are solved. A scene's blade or plough leaves the ground at once where the solver raises it; it is seen going up 0.8 m at half a metre a second. A hopper's slot is open at once,
+and its gate is seen to take a quarter of a second. And the eccentric in a roller's drum, inside it as a real one is, turns 30 times a second: at 60 pictures a second a mark on its shaft would stand at two places by turns
+and flicker, so only its motor's case is seen.
+
+A line's length is now a stretch of one shape and no new shape each frame, so a rope that is wound in does not lose its place from one picture to the next.
+
+The scenes' dump trucks, tractors and pickups with engines, and bench 16's, are drawn with the same shapes on their own axles; a truck's bed is seen going up on its ram of four tubes while its soil runs out.
+
+Found on the way, by films: in the damage lab each long beam's body ended in one plane with its web and flanges (they are drawn 6 mm longer than it), the forklift's frame was as wide as its rear wheels stand apart (it is 1 cm narrower),
+and the ends of the pole's wires lay in the faces of its neighbours' arms (they are inside them). In T6's scene the dump trucks' plain bodies did so with their wheels.
+
+---
+
+## 1257. A blade's heap stands no taller than the blade holds it (`kn_couple_terrain::blade`) (2026-12-24)
+
+Seen in a picture of T3's dozer, the first with its blade drawn (§1256): the heap it pushed stood up at the blade as a spike. Measured on a blade 4 m wide and 1.7 m tall in a heap 2 m tall and 6 m long: loam at 1.2 m/s stood 6.7 m
+high against it, and sand at 2.5 m/s 11.3 m, falling away by 4 m in the first 0.4 m.
+
+Each step the soil on the cells that the face swept went onto the one cell just ahead of it, and the relaxation was to spread it. That moves soil at most a cell a pass, two passes a tick, and only for the excess over its repose: to carry off
+what a blade brings at a metre a second it needs a slope several times steeper than any soil lies at.
+
+**The decision.** What a blade shoves goes where soil shoved up there would come to rest (`rolls`): on over what stands as high as the mouldboard's top, since nothing holds it higher, and down the pile's far side while
+that is steeper than the soil lies, up to 8 m in a step, in layers of a quarter of a metre at the most. A heap taller than the blade so goes ahead of it as a block, what the face takes from its rear laid on at its front, and a small one stands against the face as the wedge at its repose that it is.
+The bank the edge cuts is laid down so too. No soil is made or lost, and a blade that has no such pile before it does what it did.
+
+By the same runs the heaps now stand 2.0 to 2.2 m at the most, as they were laid, and the sand after 25 m, its ends run off as windrows, 1.7 m with a front at repose.
+
