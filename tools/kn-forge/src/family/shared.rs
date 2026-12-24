@@ -14,6 +14,7 @@ pub const FAMILY: Family = Family {
     find: |s| (s.eq_ignore_ascii_case(G1) || s.eq_ignore_ascii_case("g1")).then_some(G1),
     defaults: |_| (600, 60),
     measure: run,
+    soak: None,
     hashes,
     save,
 };

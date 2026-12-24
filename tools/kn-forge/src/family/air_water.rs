@@ -16,6 +16,7 @@ pub const FAMILY: Family = Family {
     find: |s| AirWaterKind::by_name(s).map(AirWaterKind::name),
     defaults: |_| (600, 60),
     measure: run,
+    soak: None,
     hashes,
     save,
 };

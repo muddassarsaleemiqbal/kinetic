@@ -1,7 +1,8 @@
 //! Machines' scenes M1, M3, M4 and M5 (`machines.md` §5, plan 1.19): the machines' share of a frame and the whole,
 //! against their budgets.
 
-use kn_stress::machines::scenes::{MachineKind, determinism, measure, round_trip};
+use kn_stress::machines::scenes::{MachineKind, determinism, measure, round_trip, soak};
+use kn_stress::soak::{Soak, Soaked};
 
 use super::{Family, Opts};
 use crate::report::{Check, Line, Report, Trip};
@@ -14,6 +15,7 @@ pub const FAMILY: Family = Family {
     find: |s| MachineKind::by_name(s).map(MachineKind::name),
     defaults: |_| (300, 60),
     measure: run,
+    soak: Some(hours),
     hashes,
     save,
 };
@@ -62,4 +64,9 @@ fn save(name: &str, scale: u32, [before, after]: [u32; 2]) -> super::Saved {
     let kind = MachineKind::by_name(name)?;
     let r = round_trip(kind, usize::try_from(scale).ok()?, before, after)?;
     Some(r.map(|r| Trip::new(r.bytes, [before, after], r.saved, r.after)))
+}
+
+/// A machines scene built once and stepped for as long as `want` says (`roadmap/phase-1-gate.md` row S3).
+fn hours(name: &str, scale: u32, want: &Soak) -> Option<Soaked> {
+    soak(MachineKind::by_name(name)?, usize::try_from(scale).ok()?, want)
 }

@@ -15,6 +15,7 @@ pub const FAMILY: Family = Family {
     find,
     defaults: |name| if name == PLOUGH { (60, 700) } else { (60, 10) },
     measure: run,
+    soak: None,
     hashes,
     save,
 };

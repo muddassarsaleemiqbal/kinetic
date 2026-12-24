@@ -1,6 +1,8 @@
 //! The forge's commands: list the scenes, run them against their budgets, check their hashes; each run contained,
 //! each report printed as it finishes, and every report written as JSON when asked.
 
+use kn_stress::soak::Soak;
+
 use std::process::ExitCode;
 use std::time::Instant;
 
@@ -25,6 +27,7 @@ pub fn main(args: Vec<String>) -> ExitCode {
         Ok(Command::Run(ask)) => finish(&ask, run(&ask, Mode::Measure)),
         Ok(Command::Hash(ask)) => finish(&ask, run(&ask, Mode::Hash)),
         Ok(Command::Save(ask)) => finish(&ask, run(&ask, Mode::Save)),
+        Ok(Command::Soak(ask)) => finish(&ask, run(&ask, Mode::Soak)),
         Err(why) => {
             eprintln!("kn-forge: {why}\n\n{}", args::USAGE);
             ExitCode::from(2)
@@ -48,6 +51,8 @@ enum Mode {
     Hash,
     /// Saves it part way through and checks the copy read back goes on bit for bit.
     Save,
+    /// Builds it once and steps it for hours, for the quality gate's long runs.
+    Soak,
 }
 
 /// Every scene the ask names, each at each scale, as `mode` says, contained.
@@ -86,6 +91,9 @@ fn one(family: &Family, scene: &str, scale: u32, ask: &Ask, mode: Mode) -> Repor
         cap_s: ask.cap_s,
     };
     let start = Instant::now();
+    if mode == Mode::Soak {
+        return soaked(family, scene, scale, ask, start);
+    }
     let measured = if mode != Mode::Measure {
         let bare =
             Report { family: family.name, scene: scene.to_owned(), scale, frames: o.frames, ..Report::default() };
@@ -181,6 +189,41 @@ fn finish(ask: &Ask, runs: Result<Vec<Report>, String>) -> ExitCode {
     if faulted > 0 || (ask.strict && over > 0) { ExitCode::FAILURE } else { ExitCode::SUCCESS }
 }
 
+/// One scene stepped for hours, judged by the quality gate's row S3: no fault, the memory at the end within 1 %
+/// of the memory after the first stretch, and the last stretch's average frame within 10 % of the first's.
+fn soaked(family: &Family, scene: &str, scale: u32, ask: &Ask, start: Instant) -> Report {
+    let bare = Report { family: family.name, scene: scene.to_owned(), scale, ..Report::default() };
+    let Some(run) = family.soak else {
+        let note = ("soak".to_owned(), "this design's scenes are not wired for long runs yet".to_owned());
+        return Report { notes: vec![note], wall_s: start.elapsed().as_secs_f64(), ..bare };
+    };
+    let want = Soak { seconds: ask.hours.0 * 3600.0, stretch: ask.hours.1 * 3600.0 };
+    let mut report = match contained(|| run(scene, scale, &want)) {
+        Ok(Some(out)) => {
+            let mut notes = vec![("ran".to_owned(), format!("{:.2} hours", out.seconds / 3600.0))];
+            for (k, s) in out.stretches.iter().enumerate() {
+                let memory = s.resident_mb.map_or_else(|| "memory unknown".to_owned(), |mb| format!("{mb:.0} MB"));
+                notes.push((
+                    format!("stretch {}", k + 1),
+                    format!("{} frames, {:.3} ms a frame, worst {:.3} ms, {memory}", s.frames, s.average, s.worst),
+                ));
+            }
+            let lines = vec![
+                Line::ratio("memory from the first stretch", out.memory_drift().unwrap_or(0.0).abs(), Some(0.01)),
+                Line::ratio("frame from the first stretch", out.frame_drift().unwrap_or(0.0).abs(), Some(0.1)),
+            ];
+            let frames = out.stretches.iter().map(|s| s.frames).sum::<u64>();
+            notes.push(("frames".to_owned(), format!("{frames}")));
+            Report { lines, notes, frames: u32::try_from(frames).unwrap_or(u32::MAX), ..bare }
+        }
+        Ok(None) => Report::failed(family.name, scene, scale, "could not be built".to_owned()),
+        Err(why) => Report::failed(family.name, scene, scale, format!("soak {why}")),
+    };
+    report.wall_s = start.elapsed().as_secs_f64();
+    report.memory_mb = kn_stress::bench::resident_mb();
+    report
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -207,6 +250,7 @@ mod tests {
             defaults: |_| (1, 0),
             measure: |_, _| -> Option<Report> { panic!("the scene broke") },
             hashes: |_, _, _| Vec::new(),
+            soak: None,
             save: |_, _, _| None,
         };
         let silent = std::panic::take_hook();
@@ -215,5 +259,15 @@ mod tests {
         std::panic::set_hook(silent);
         assert!(r.faulted());
         assert_eq!(r.fault.as_deref(), Some("panicked: the scene broke"));
+        // A design not wired for long runs says so rather than failing, and one that is gives its stretches.
+        let bare = one(&family, "X", 1, &Ask::default(), Mode::Soak);
+        assert!(!bare.faulted(), "{bare:?}");
+        assert!(bare.notes.iter().any(|(k, v)| k == "soak" && v.contains("not wired")), "{bare:?}");
+        let wired = Family { soak: Some(|_, _, want| Some(kn_stress::soak::soak(want, || 1.0))), ..family };
+        let ask = Ask { hours: (0.002, 0.001), ..Ask::default() };
+        let long = one(&wired, "X", 1, &ask, Mode::Soak);
+        assert!(!long.faulted(), "{long:?}");
+        assert_eq!(long.lines.len(), 2, "{long:?}");
+        assert!(long.notes.iter().any(|(k, _)| k == "stretch 2"), "{long:?}");
     }
 }

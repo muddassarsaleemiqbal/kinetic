@@ -11,6 +11,8 @@ pub enum Command {
     Hash(Ask),
     /// Save scenes part way through, read them back, and check they go on bit for bit.
     Save(Ask),
+    /// Run scenes for hours against the wall clock, for the quality gate's long runs.
+    Soak(Ask),
     /// Print how to use it.
     Help,
 }
@@ -36,6 +38,8 @@ pub struct Ask {
     pub strict: bool,
     /// Where to write the JSON report.
     pub json: Option<String>,
+    /// How long a soak runs, hours, and how long each of its stretches is, hours.
+    pub hours: (f64, f64),
     /// Make each run panic once its scene is measured: the fault the forge must contain (plan 1.42).
     pub inject: bool,
 }
@@ -52,6 +56,7 @@ impl Default for Ask {
             check: false,
             strict: false,
             json: None,
+            hours: (4.0, 1.0),
             inject: false,
         }
     }
@@ -70,6 +75,10 @@ kn-forge, the game's command line, headless (plan 1.42)
       each scene's hash after N frames on one thread and on several
   kn-forge save <scene | design | all>... [--scale K] [--warm N] [--frames M]
       each scene saved after N frames, read back into a copy, and both run M more: bit for bit, or a fault
+  kn-forge soak <scene | design | all>... [--hours H] [--stretch H] [--scale K]
+      each scene built once and stepped for H hours, cut into stretches of H hours, for the quality gate's
+      long runs: no fault, the memory at the end within 1 % of the memory after the first stretch, and the
+      last stretch's average frame within 10 % of the first's
 
 options:
   --scale 1,2,4,8   scales (default 1)
@@ -79,7 +88,9 @@ options:
   --cap S           wall-clock limit on one core gate run, s (default 180; 0 for none)
   --check           run: also check each scene's hash on one thread and several
   --strict          run: a budget over fails the run
-  --json FILE       run, hash: also write every report as JSON
+  --hours H         soak: how long each scene runs (default 4)
+  --stretch H       soak: how long each stretch is (default 1)
+  --json FILE       run, hash, soak: also write every report as JSON
   --inject-panic    run: each run panics once measured, to show the fault contained and its crash report
 
 A scene is named in full (T1-trench), by its number (t1) or its word (trench); a design by its name (terrain).";
@@ -99,6 +110,7 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
         "run" => ask(rest).map(Command::Run),
         "hash" => ask(rest).map(Command::Hash),
         "save" => ask(rest).map(Command::Save),
+        "soak" => ask(rest).map(Command::Soak),
         other => Err(format!("unknown command {other:?}")),
     }
 }
@@ -118,6 +130,10 @@ fn ask(args: &[String]) -> Result<Ask, String> {
             "--seed" => a.seed = value("--seed")?.parse().map_err(|_| "--seed needs a number".to_owned())?,
             "--cap" => a.cap_s = value("--cap")?.parse().map_err(|_| "--cap needs a number".to_owned())?,
             "--json" => a.json = Some(value("--json")?),
+            "--hours" => a.hours.0 = value("--hours")?.parse().map_err(|_| "--hours needs a number".to_owned())?,
+            "--stretch" => {
+                a.hours.1 = value("--stretch")?.parse().map_err(|_| "--stretch needs a number".to_owned())?;
+            }
             "--check" => a.check = true,
             "--strict" => a.strict = true,
             "--inject-panic" => a.inject = true,

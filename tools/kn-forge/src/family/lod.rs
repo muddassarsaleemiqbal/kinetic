@@ -20,6 +20,7 @@ pub const FAMILY: Family = Family {
         _ => (600, 1800),
     },
     measure: run,
+    soak: None,
     hashes,
     save,
 };

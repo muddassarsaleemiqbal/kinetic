@@ -18,6 +18,7 @@ pub const FAMILY: Family = Family {
     // default, after the workers have set off.
     defaults: |_| (120, 240),
     measure: run,
+    soak: None,
     hashes,
     save,
 };

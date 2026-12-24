@@ -15,6 +15,7 @@ pub const FAMILY: Family = Family {
     find: |s| Kind::by_name(s).map(Kind::name),
     defaults: |_| (600, 0),
     measure: run,
+    soak: None,
     hashes,
     save,
 };

@@ -2,6 +2,8 @@
 //! how long a run is by default, how a scene is measured against its budget, and how its hash is checked on one
 //! thread and several. The scenes themselves are built by `kn-stress`, the same code the game's labs run.
 
+use kn_stress::soak::{Soak, Soaked};
+
 mod air_water;
 mod budget;
 mod core;
@@ -48,10 +50,17 @@ pub struct Family {
     pub measure: fn(&str, &Opts) -> Option<Report>,
     /// A scene's hash after a number of frames on one thread and on several, at a scale.
     pub hashes: fn(&str, u32, u32) -> Vec<Check>,
+    /// A scene built once and stepped for hours against the wall clock, for the quality gate's long runs
+    /// (`roadmap/phase-1-gate.md` row S3); `None` where the design's scenes are not wired for it yet.
+    pub soak: Option<Soaking>,
     /// A scene at a scale saved after a number of frames, read back, and stepped on a number more beside the
     /// original; `None` where the design's scenes do not save yet.
     pub save: fn(&str, u32, [u32; 2]) -> Saved,
 }
+
+/// A design's long run: its scene at a scale, stepped for as long as the soak says; `None` for a scene that
+/// cannot be built.
+pub type Soaking = fn(&str, u32, &Soak) -> Option<Soaked>;
 
 /// A save round trip's outcome: `None` where the design does not save yet, else the trip or why it failed.
 pub type Saved = Option<Result<Trip, String>>;

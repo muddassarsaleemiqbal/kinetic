@@ -16,6 +16,7 @@ pub const FAMILY: Family = Family {
     find: |s| WeatherKind::by_name(s).map(WeatherKind::name),
     defaults: |_| (600, 60),
     measure: run,
+    soak: None,
     hashes,
     save,
 };

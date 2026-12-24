@@ -17,6 +17,8 @@
 //! (engines, alternators with their regulators and links, packs, tanks); **total**, the whole step with the world's
 //! (drivelines on their stands, whose parts run inside it) and the networks' solves.
 
+use crate::soak::{Soak, Soaked};
+
 pub mod fleet;
 pub mod ground;
 pub mod yard;
@@ -293,6 +295,14 @@ pub fn measure(kind: MachineKind, scale: usize, warm: u32, frames: u32) -> Optio
     (m.machines.0, m.total.0) = (m.machines.0 / n, m.total.0 / n);
     m.peak_mb = peak_mb();
     Some(m)
+}
+
+/// Builds `kind` at `scale` and steps it for as long as `want` says, for the quality gate's long runs (row S3):
+/// its stretches' frames, average and worst frame and memory as each ended. `None` for a scene not built yet.
+#[must_use]
+pub fn soak(kind: MachineKind, scale: usize, want: &Soak) -> Option<Soaked> {
+    let mut scene = kind.build(scale)?;
+    Some(crate::soak::soak(want, || scene.frame().total))
 }
 
 /// The process's peak resident set, MB, from `/proc/self/status` (Linux); `None` elsewhere.

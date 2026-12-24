@@ -44,6 +44,12 @@ impl Line {
         Self { what: what.to_owned(), value, limit: Some(0.0), measure: Measure::Faults }
     }
 
+    /// A ratio against a limit (the drift of a long run's last stretch from its first, as a fraction).
+    #[must_use]
+    pub fn ratio(what: &str, value: f64, limit: Option<f64>) -> Self {
+        Self { what: what.to_owned(), value, limit, measure: Measure::Ratio }
+    }
+
     /// Whether the value is within its limit (a line with no limit always is).
     #[must_use]
     pub fn pass(&self) -> bool {

@@ -40,6 +40,7 @@ mod scene;
 mod scenes;
 pub mod seen;
 pub mod shared;
+pub mod soak;
 mod stage;
 pub mod terrain;
 mod tipper;

@@ -34346,3 +34346,25 @@ The other three wait on the benchmark's own drawings. A04, Bricard's mechanism, 
 axes the model file gives (alternately y and z, the loop from the origin to (1, 0, 0)), but its starting pose is given
 only as a figure, and a wrong one makes a loop that cannot close. A03, Andrews' mechanism, and A05, the flyball
 governor, want tables of coordinates and spring rates that the specification shows the same way.
+## 1443. Long runs are measured by stretches of an hour (`roadmap/phase-1-gate.md` row S3) (2026-12-24)
+
+The quality gate's row S3 asks for four-hour runs of eight scenes and judges each by three things: that nothing
+faults, that the memory at the end is within 1 % of the memory after the first hour, and that the last hour's
+average frame is within 10 % of the first's. No file held that test and none had been run.
+
+A long run cannot be had from `kn-forge run` with a large frame count: a leak and a drift only show against the
+clock, and the row's limits are written against hours, not frames. So the run is cut into stretches by the clock.
+`kn_stress::soak` builds nothing itself: it takes a closure that steps one frame and gives back its whole frame in
+ms, steps it until each stretch's time is spent, and keeps that stretch's frames, average frame, worst frame and
+the resident set as it ended (`/proc/self/status`, `VmRSS`, beside the peak the benches already read). The first
+stretch is what the other two are judged against, because a scene goes on filling its caches and streaming its
+world in for a while after it starts.
+
+`kn-forge soak <scene | design | all> --hours 4 --stretch 1` runs it and prints the two drifts as budget lines
+against 1 % and 10 %, with a note for each stretch. A design is wired by giving its `Family` a `soak`, two lines
+that build the scene and hand `soak` its `frame()`; the machines design is wired here, and the other nine say
+plainly that they are not wired yet rather than failing. Nothing of `run`, `hash` or `save` changes.
+
+Why the first stretch rather than the whole run's average: a drift against an average that includes the drift
+hides it. Why the resident set rather than the peak: the peak cannot come down, so it says nothing about a leak
+once a scene has touched its high-water mark.

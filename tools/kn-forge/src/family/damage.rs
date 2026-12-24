@@ -16,6 +16,7 @@ pub const FAMILY: Family = Family {
     find: |s| DamageKind::by_name(s).map(DamageKind::name),
     defaults: |_| (600, 60),
     measure: run,
+    soak: None,
     hashes,
     save,
 };
