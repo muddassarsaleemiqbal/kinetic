@@ -152,3 +152,160 @@ fn a_square_stack_settles_once_and_then_does_not_sink() {
     assert!(second < 0.01, "the stack settled {second} m in its first second");
     assert!((minutes - second).abs() < 1e-6, "it sank {} m more over the four minutes after", minutes - second);
 }
+
+/// The corners of a cube of half-side `a` where it meets the floor, as `(x, z)` offsets from its centre.
+fn corners(a: f64) -> [(f64, f64); 4] {
+    [(a, a), (a, -a), (-a, a), (-a, -a)]
+}
+
+/// The friction of four equally loaded corner points on a square sliding at `v = (vx, vz)` and turning at `spin`
+/// about the upright: the acceleration of the centre, m/s², and the angular acceleration, rad/s², for friction `mu`
+/// and a squared radius of gyration `k2`. Each point carries a quarter of the weight and its friction opposes its own
+/// slip, so force and torque are an exact sum of four terms rather than an integral over the face.
+fn corner_friction(v: (f64, f64), spin: f64, (mu, a, k2): (f64, f64, f64)) -> ((f64, f64), f64) {
+    let share = mu * G / 4.0;
+    let (mut force, mut torque) = ((0.0, 0.0), 0.0);
+    for (x, z) in corners(a) {
+        // The material point's own velocity: the centre's, and the turn's `ω ŷ × r`.
+        let (ux, uz) = (v.0 + spin * z, v.1 - spin * x);
+        let speed = ux.hypot(uz);
+        if speed <= 0.0 {
+            continue;
+        }
+        let (dx, dz) = (ux / speed, uz / speed);
+        force = (force.0 - share * dx, force.1 - share * dz);
+        torque -= share * (z * dx - x * dz) / k2;
+    }
+    (force, torque)
+}
+
+/// A sliding and turning square: its centre's velocity in its own axes, its turn rate, the angle it has turned and
+/// where its centre has got to in the world.
+#[derive(Clone, Copy, Default)]
+struct Spun {
+    v: (f64, f64),
+    spin: f64,
+    turned: f64,
+    at: (f64, f64),
+}
+
+impl Spun {
+    /// Its rates of change: the friction of the four corners in the body's own axes, the turn carrying those axes
+    /// round with it, and the centre's velocity read back into the world.
+    fn rates(self, body: (f64, f64, f64)) -> Self {
+        let (force, torque) = corner_friction(self.v, self.spin, body);
+        let (sin, cos) = self.turned.sin_cos();
+        Self {
+            // The body's axes turn under it, so the centre's velocity in them loses `ω ŷ × v`.
+            v: (force.0 - self.spin * self.v.1, force.1 + self.spin * self.v.0),
+            spin: torque,
+            turned: self.spin,
+            at: (self.v.0 * cos + self.v.1 * sin, -self.v.0 * sin + self.v.1 * cos),
+        }
+    }
+
+    /// This state carried `part` seconds along `rates`.
+    fn along(self, rates: Self, part: f64) -> Self {
+        Self {
+            v: (self.v.0 + rates.v.0 * part, self.v.1 + rates.v.1 * part),
+            spin: self.spin + rates.spin * part,
+            turned: self.turned + rates.turned * part,
+            at: (self.at.0 + rates.at.0 * part, self.at.1 + rates.at.1 * part),
+        }
+    }
+}
+
+/// Where a square that starts sliding at `v0` along x and turning at `spin0` about the upright comes to rest, m from
+/// where it started, by fourth-order Runge-Kutta at `h` seconds on [`corner_friction`]. Sliding and turning die away
+/// together and reach zero at the same instant, so the walk ends when both are spent (Voyenli and Eriksen,
+/// *Am. J. Phys.* 53, 1985; Farkas, Bartels, Unger and Wolf, *Phys. Rev. Lett.* 90, 2003).
+fn spun_by_hand(v0: f64, spin0: f64, body: (f64, f64, f64), h: f64) -> ((f64, f64), f64) {
+    let mut now = Spun { v: (v0, 0.0), spin: spin0, ..Spun::default() };
+    for _ in 0..4_000_000_u32 {
+        if now.v.0.hypot(now.v.1) < 1e-7 && now.spin.abs() < 1e-7 {
+            break;
+        }
+        let one = now.rates(body);
+        let two = now.along(one, h / 2.0).rates(body);
+        let three = now.along(two, h / 2.0).rates(body);
+        let four = now.along(three, h).rates(body);
+        let mean = |a: f64, b: f64, c: f64, d: f64| (a + 2.0 * b + 2.0 * c + d) / 6.0;
+        let rates = Spun {
+            v: (mean(one.v.0, two.v.0, three.v.0, four.v.0), mean(one.v.1, two.v.1, three.v.1, four.v.1)),
+            spin: mean(one.spin, two.spin, three.spin, four.spin),
+            turned: mean(one.turned, two.turned, three.turned, four.turned),
+            at: (mean(one.at.0, two.at.0, three.at.0, four.at.0), mean(one.at.1, two.at.1, three.at.1, four.at.1)),
+        };
+        now = now.along(rates, h);
+    }
+    (now.at, now.turned)
+}
+
+/// A 1 m square plate `thick` m thick, of friction `mu`, set sliding at `v0` along x and turning at `spin0` about the
+/// upright on a floor of the same friction: where its centre ends up, m from where it started, and how far it turned,
+/// rad. A plate, not a cube: friction acts at the floor and the body's weight through its centre, so a tall body's
+/// load shifts to its leading corners as it slows (a quarter of it for a cube at `μ = 0.5`), and then the four
+/// corners no longer carry equal shares.
+fn spun(v0: f64, spin0: f64, (mu, thick): (f64, f64), steps: u32) -> ((f64, f64), f64) {
+    let mut w = World::default();
+    let grip = Material { friction: mu, ..Material::WOOD };
+    w.add_body(&BodyDesc::fixed(
+        Shape::cuboid(DVec3::new(100.0, 1.0, 100.0)),
+        grip,
+        Pose::at(DVec3::new(0.0, -0.5, 0.0)),
+    ))
+    .unwrap();
+    let start = DVec3::new(0.0, thick / 2.0, 0.0);
+    let shape = Shape::cuboid(DVec3::new(1.0, thick, 1.0));
+    let body = w.add_body(&BodyDesc::dynamic(shape, grip, Pose::at(start))).unwrap();
+    w.launch(body, Pose::at(start), (DVec3::new(v0, 0.0, 0.0), DVec3::new(0.0, spin0, 0.0)), &[]).unwrap();
+    for _ in 0..steps {
+        sixtieth(&mut w);
+    }
+    let pose = w.pose(body).unwrap();
+    let moved = pose.position - start;
+    // The turn about the upright, from the rotated x axis.
+    let turned = (pose.rotation * DVec3::X).z.atan2((pose.rotation * DVec3::X).x);
+    ((moved.x, moved.z), -turned)
+}
+
+/// A plate set sliding and turning at once comes to rest where the four corners' own friction says it should, and
+/// having turned as far. Gate row R3's last case that can be built: the slide and the turn die away together and stop
+/// at the same instant, so the path depends on both at every moment and no part of it can be worked out from either
+/// alone.
+///
+/// The answer is the exact sum over four equally loaded corner points, not the integral over a continuous face: a
+/// rigid square on a rigid floor is statically indeterminate, and the engine's own contact carries the load at the
+/// four corners of the face, so that is the body this case is about. It is a 10 mm plate and not a cube because
+/// friction acts at the floor while the weight acts through the centre: a cube at `μ = 0.5` shifts a quarter of its
+/// load to its leading corners as it slows, and the four shares are then not equal. The cube ends 1.6 % further out
+/// than equal shares would put it, which is the load shift and not the solver.
+///
+/// Two starts, each stepped three seconds: a slide-led one (2 m/s, 2 rad/s) and a turn-led one (0.5 m/s, 6 rad/s).
+/// The engine ends the first 0.4441 m out where the hand answer says 0.4442, and turned 0.3103 rad where it says
+/// 0.3090, so both starts hold within half a percent where the row asks for one.
+#[test]
+fn a_plate_sliding_and_turning_stops_where_the_corners_say() {
+    let (mu, a, thick) = (0.5, 0.5, 0.01);
+    // A square's squared radius of gyration about the upright, `(sx² + sz²) / 12` for a 1 m square.
+    let k2 = 1.0 / 6.0;
+    for (v0, spin0) in [(2.0, 2.0), (0.5, 6.0)] {
+        let (want, turn) = spun_by_hand(v0, spin0, (mu, a, k2), 1e-5);
+        let (got, turned) = spun(v0, spin0, (mu, thick), 180);
+        let (far, aim) = (got.0.hypot(got.1), want.0.hypot(want.1));
+        assert!(
+            (far - aim).abs() <= 0.01 * aim,
+            "from {v0} m/s and {spin0} rad/s the plate's centre ended {far:.4} m away ({:.4}, {:.4}), where the \
+             corners' friction says {aim:.4} m ({:.4}, {:.4})",
+            got.0,
+            got.1,
+            want.0,
+            want.1
+        );
+        assert!(
+            (turned - turn).abs() <= 0.01 * turn.abs(),
+            "from {v0} m/s and {spin0} rad/s the plate turned {turned:.4} rad, where the corners' friction says \
+             {turn:.4}"
+        );
+    }
+}

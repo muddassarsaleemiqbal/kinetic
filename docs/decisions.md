@@ -33677,6 +33677,16 @@ Tried and turned down: asking for the machine with the most work left after ever
 
 **Left.** The fix itself: the weld check runs once a step, so a break found at its end cannot be undone back into the substeps it should have landed in. The step loop would have to check the welds each substep and carry on with the broken one gone, which is `world/step.rs` and `world/breaks.rs`, and it changes every scene's hash where a break falls mid-step.
 
+## 1452. The gate's last buildable contact case: a plate that slides and turns to rest (`docs/roadmap/phase-1-gate.md` R3; `kn_physics::tests::exact`) (2026-12-24)
+
+**Context.** Row R3 asks for seven contact cases with answers known rather than measured. Four were in `tests/exact.rs` (§1415, §1416); the arch cannot be built until the engine has a convex shape, and the block that slides and turns at once was missing. It is the case that matters most to the friction solver: the slide and the turn die away together and stop at the same instant, so neither can be worked out from the other (Voyenli and Eriksen, *Am. J. Phys.* 53, 1985; Farkas, Bartels, Unger and Wolf, *Phys. Rev. Lett.* 90, 2003).
+
+**Decision.** The case is a 1 m square plate on four corner points, and the answer is the exact sum over those four points rather than the integral over a continuous face: a rigid square on a rigid floor is statically indeterminate, and the engine's own contact carries the load at the corners, so that is the body the case is about. The test integrates the four corners' own friction by fourth-order Runge-Kutta at 10 µs in the body's own axes, the turn carrying those axes with it, and compares where the centre ends up and how far it turned. From 2 m/s and 2 rad/s the engine ends 0.4441 m out where the hand answer says 0.4442, having turned 0.3103 rad where it says 0.3090; a turn-led start (0.5 m/s, 6 rad/s) holds as well. Both are inside half a percent, where the row asks for one.
+
+**Rejected.** A cube, which is what the row's words suggest: friction acts at the floor and the weight through the centre, so a cube at `μ = 0.5` shifts a quarter of its load to its leading corners as it slows and the four shares stop being equal. Measured, the cube ends 1.6 % further out than equal shares put it. That is the load shift and not the solver, and a 10 mm plate puts it under a part in four hundred instead. A continuum disc, which has the cleaner published answer: the engine has no convex shape yet, which is why the arch cannot be built either.
+
+**Left.** The arch, and the spinning block's stopping *distance* against a continuum pressure rather than four points, both of which wait for a convex shape. The simultaneity itself is not asserted: the engine's sleep brings both to zero in the same step, so the test would pass for the wrong reason.
+
 ## 1412. The whole part of a float is read from its bits, not searched for bit by bit (`terrain.md` §2.4) (2026-12-24)
 
 The house rules forbid `as`, so `relax/share.rs` found the whole part of a float by trying each of 32 bits in turn
