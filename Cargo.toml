@@ -127,6 +127,8 @@ libm = "0.2"
 # Pure-Rust Zstandard (MIT), already in the tree through Bevy; terrain region saves (`terrain.md` §2.5).
 ruzstd = "0.9"
 memory-stats = "=1.2.0"
+# The game's and the forge's allocator (decisions §1375).
+mimalloc = { version = "0.1", default-features = false }
 rayon = "1.12"
 parry3d-f64 = { version = "=0.31.1", features = ["enhanced-determinism"] }
 wide = "=1.7.1"

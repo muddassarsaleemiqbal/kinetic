@@ -27,6 +27,7 @@ kn-lab-traction.workspace = true
 kn-lab-person.workspace = true
 kn-look-check.workspace = true
 kn-shell.workspace = true
+mimalloc.workspace = true
 
 [features]
 # `just run` uses Bevy's dynamic linking so a change to the game relinks in seconds.

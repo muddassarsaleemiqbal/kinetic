@@ -10,6 +10,7 @@ publish.workspace = true
 [dependencies]
 kn-crash.workspace = true
 kn-stress.workspace = true
+mimalloc.workspace = true
 rayon.workspace = true
 serde.workspace = true
 serde_json.workspace = true

@@ -33875,3 +33875,36 @@ box, sphere, capsule, rounded box and cylinder; a ring of boxes meets corner to 
 fail for a geometric reason and not a physical one. The row needs a convex shape in `kn-geom` and its narrow phase,
 which is a plan step of its own, not a test's business. The leaning stack above is the nearest severe case the present
 vocabulary can state: like the arch it stands only while every joint finds its thrust within the section.
+
+## §1375 Memory is handed out by mimalloc (2026-12-24, speed S16, P1 and every scene on several threads)
+
+**What was found.** A hundred people's islands (P1-site, with §1370 to §1374 on a copy) kept one thread busy for 48 ms a frame
+and four threads for 80 between them, though four separate processes side by side lost nothing. The four threads waited for one
+another in glibc's allocator: what one thread asks for and another gives back goes back to the first one's store, under its lock.
+With one store for all of them (`arena_max=1`) the frame took 142 ms instead of 53; with an allocator that keeps a store a thread
+and takes back other threads' frees without a lock, 47. The same shows wherever a parallel loop makes small vectors.
+
+**Decision.** `mimalloc` 0.1.52 (MIT; Leijen, Zorn and de Moura, *Mimalloc: Free List Sharding in Action*, 2019) is the
+allocator of `apps/kinetic` and of `tools/kn-forge`, which measures what the game will have. The user said yes to the package on
+2026-12-24. It is two lines in each binary's root and no `unsafe` of ours; no crate of the engine knows of it. `just run`'s build
+goes without: its Bevy is a library loaded beside the game, with an allocator already in it.
+
+**Measured** on the cloud machine (four threads, 5 runs in turn, 20 frames each, medians, ms a frame), every hash the same:
+
+| Scene | Before | After |
+| --- | ---: | ---: |
+| M1-engines | 476 | 330 |
+| M5-yard | 44.0 | 41.1 |
+| AW1-boats | 9.5 | 9.1 |
+| L3-site | 164 | 159 |
+| P1-site | 228 | 222 |
+| T2, G1, F, B-fleet, H, A, C3, DW6 | | within 3 %, DW6 0.57 to 0.53 |
+
+G-collapse does not gain (286 and 292 over its first minute, one run each). It takes more memory: 60 to 140 MB more at the peak in six scenes (P1 51 to 123 MB, H 167 to
+308), and 18 less in M1; small beside the 5.7 GB the game may use.
+
+**Not known yet.** Whether it helps on the owner's Mac, whose own allocator is another: it is to be timed there with the rest of the
+speed work, and left out there if it does not. The package has code of its own for macOS on Apple silicon, but nothing here can
+build that.
+
+**Also.** It does not replace asking for less memory: a vector made inside a parallel loop each step is still work.

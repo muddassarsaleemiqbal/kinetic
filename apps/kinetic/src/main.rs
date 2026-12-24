@@ -15,6 +15,13 @@ use kn_agent::Bench;
 /// The build this binary was made from (`build.rs`).
 const STAMP: &str = env!("KINETIC_STAMP");
 
+/// Hands out memory to the game's threads without one waiting on another: the systems' own allocators share what they give out
+/// under a lock (decisions §1375). Not in `just run`'s build, whose Bevy is a library loaded beside the game with an allocator of
+/// its own already in it.
+#[cfg(not(feature = "dev"))]
+#[global_allocator]
+static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 /// A lab the game can boot into (plan, section 13.2).
 struct Lab {
     /// Its name after `--lab`.
