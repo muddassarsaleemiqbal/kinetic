@@ -231,8 +231,8 @@ impl Machine for Slopes {
     }
 
     fn show(&self, _world: &World, out: &mut Moving) {
-        for slide in &self.slides {
-            out.flows.extend(slide.columns());
+        for (which, slide) in self.slides.iter().enumerate() {
+            out.flows.extend(slide.slabs().into_iter().map(|(n, at, size)| ([which, n], at, size)));
         }
     }
 }

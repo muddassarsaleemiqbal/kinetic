@@ -84,8 +84,8 @@ fn rear(out: &mut Works, f: &Held, [crank, output]: [Spin; 2]) {
     out.shaft((0.07, 0.21), IRON, &wheel, crank);
     // The pump on the box's far end turns with the crank.
     out.shaft((0.16, 0.09), STEEL, &along(0.95, height + 0.05), crank);
-    out.put(Shape::cuboid(DVec3::new(0.02, 0.5, 0.5)), VEIL, along(0.38, height));
-    out.put(Shape::cuboid(DVec3::new(0.02, 0.5, 0.5)), VEIL, along(0.82, height));
+    out.put(Shape::cuboid(DVec3::new(0.02, 0.48, 0.48)), VEIL, along(0.38, height));
+    out.put(Shape::cuboid(DVec3::new(0.02, 0.48, 0.48)), VEIL, along(0.82, height));
     out.shaft((0.4, 0.08), STEEL, &along(0.60, height - 0.20), output);
     // The parking brake's disc on the box's output, in its housing; and the brakes' two accumulators on the rail.
     out.shaft((0.03, 0.17), STEEL, &along(0.32, height - 0.27), output);

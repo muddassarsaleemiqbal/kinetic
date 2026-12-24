@@ -138,8 +138,8 @@ pub struct Moving {
     pub wheels: Vec<Roll>,
     /// Their tracks.
     pub tracks: Vec<Crawling>,
-    /// Soil that runs down a hill, in upright columns: where the middle of each stands, and its size, m.
-    pub flows: Vec<(DVec3, DVec3)>,
+    /// Soil that runs down a hill, in slabs along its face: which slab of which slide each is, where it lies and its size, m.
+    pub flows: Vec<([usize; 2], Pose, DVec3)>,
     /// Straight round things: what each is, its two ends and its width midway, m.
     pub rods: Vec<(Rod, [DVec3; 2], f64)>,
     /// The parts of trees that are no bodies.

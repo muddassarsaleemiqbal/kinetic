@@ -9,8 +9,8 @@
 //!
 //! While it runs the soil is with the slide and not on the ground, so other machines drive through it as through air but for its push; it is over in under a minute.
 
-use kn_math::DVec3;
-use kn_physics::{BodyId, Shape, World};
+use kn_math::{DQuat, DVec3};
+use kn_physics::{BodyId, Pose, Shape, World};
 use kn_terrain::{Commit, Edit};
 use kn_terrain_soil::{Debris, Hillside, Ledger, Runs, SoilKind};
 use kn_terrain_world::{CellPos, UNIT, World as Ground};
@@ -182,23 +182,34 @@ impl Landslide {
         flow.map_or(Meters::new(0.0), |(flow, (i, j))| flow.depth(i, j))
     }
 
-    /// What runs, to draw: an upright column to each square metre of it, its middle and its size, each let into the ground a little.
+    /// What runs, to draw: a slab to each square metre of it, by the square's own number, where its middle is and how it leans with the flow's face, and its size. Each is let into the ground a little. Where the flow
+    /// thins out it goes down into the ground, so that none comes or goes while it is seen.
     #[must_use]
-    pub fn columns(&self) -> Vec<(DVec3, DVec3)> {
+    pub fn slabs(&self) -> Vec<(usize, Pose, DVec3)> {
         const SUNK: f64 = 0.2;
+        /// The depth it is seen whole at, and how far under the ground its top is where there is none of it, m.
+        const WHOLE: f64 = 0.12;
+        const UNDER: f64 = 0.2;
         let Some(flow) = self.flow() else { return Vec::new() };
-        let four = |i: usize, j: usize| [(i, j), (i + 1, j), (i, j + 1), (i + 1, j + 1)];
-        let column = |(i, j): (usize, usize)| {
-            let mean =
-                |of: &dyn Fn(usize, usize) -> f64| four(i, j).into_iter().map(|(i, j)| of(i, j)).sum::<f64>() / 4.0;
-            let deep = mean(&|i, j| flow.depth(i, j).value());
-            let ground = mean(&|i, j| flow.ground(i, j).unwrap_or(0.0));
+        let slab = |(i, j): (usize, usize)| {
+            let corners = [(i, j), (i + 1, j), (i, j + 1), (i + 1, j + 1)];
+            let deep = corners.map(|(i, j)| flow.depth(i, j).value()).into_iter().sum::<f64>() / 4.0;
+            let [a, b, c, d] = corners.map(|(i, j)| flow.ground(i, j).unwrap_or(0.0) + flow.depth(i, j).value());
+            // The front of a flow is steep: a slab leans with it no further than half upright.
+            let leans = [b + d - a - c, c + d - a - b].map(|rise| (0.5 * rise / SQUARE.value()).clamp(-1.0, 1.0));
+            let up = DVec3::new(-leans[0], 1.0, -leans[1]).normalize();
             let [x, z] = self.middle(i, j).map(|m| m + 0.5 * SQUARE.value());
-            let tall = deep + SUNK;
-            let wide = 2.0 * SQUARE.value();
-            (deep > SPRAY).then(|| (DVec3::new(x, ground + deep - 0.5 * tall, z), DVec3::new(wide, tall, wide)))
+            let hidden = UNDER * (1.0 - deep / WHOLE).max(0.0);
+            let top = DVec3::new(x, 0.25 * (a + b + c + d) - hidden, z);
+            let size = DVec3::new(
+                2.0 * SQUARE.value() * leans[0].hypot(1.0),
+                deep + SUNK,
+                2.0 * SQUARE.value() * leans[1].hypot(1.0),
+            );
+            let lies = Pose::new(top - up * (0.5 * size.y), DQuat::from_rotation_arc(DVec3::Y, up));
+            (deep > 0.0).then_some((i / 2 + j / 2 * self.count[0], lies, size))
         };
-        self.squares().filter(|(i, j)| i % 2 == 0 && j % 2 == 0).filter_map(column).collect()
+        self.squares().filter(|(i, j)| i % 2 == 0 && j % 2 == 0).filter_map(slab).collect()
     }
 
     /// The soil that runs.

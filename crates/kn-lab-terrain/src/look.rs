@@ -53,7 +53,7 @@ pub(crate) enum Thing {
     /// A parcel of soil in flight.
     Parcel(ParcelId),
     /// A column of soil running down a hill, by its place in their list.
-    Flow(usize),
+    Flow([usize; 2]),
     /// A root or a line, by its place in their list.
     Rod(usize),
     /// A part of a tree that is no body, by its place in their list.
@@ -160,8 +160,7 @@ pub(crate) fn show(lab: Res<Lab>, mut cast: Cast<Thing>) {
     let unit = Shape::cuboid(DVec3::ONE);
     let flows = flows
         .into_iter()
-        .enumerate()
-        .map(|(i, (at, size))| (Thing::Flow(i), Placed::at(at).scaled(size.as_vec3()), (unit, grain)));
+        .map(|(which, at, size)| (Thing::Flow(which), Placed::of(&at).scaled(size.as_vec3()), (unit, grain)));
     let rods = rods.into_iter().enumerate().map(|(i, (rod, [a, b], width))| {
         let place = Pose::new(0.5 * (a + b), DQuat::from_rotation_arc(DVec3::X, (b - a).normalize_or(DVec3::X)));
         // A line is let out and hauled in: it is one length of itself, drawn as long as it is.

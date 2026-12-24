@@ -92,6 +92,17 @@ fn after(kind: TerrainKind) -> TerrainKind {
     all.get(at + 1).copied().unwrap_or(TerrainKind::Trench)
 }
 
+/// The bench that key `n` opens from `now`: the loader's key, the breaker's and the shovel's go between their two benches.
+fn pressed(now: Bench, n: u32) -> Option<Bench> {
+    let bench = Bench::numbered(n)?;
+    Some(match bench {
+        Bench::Loading if now == bench => Bench::Quarry,
+        Bench::Stony if now == bench => Bench::Paved,
+        Bench::Shovel if now == bench => Bench::Navvy,
+        bench => bench,
+    })
+}
+
 /// The keys: a bench by its number, the monster scene and its scale, the ground's wetness, the bench built again.
 pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>) {
     let digits = [
@@ -114,15 +125,9 @@ pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>) {
     ];
     for (n, key) in (1..).zip(digits) {
         if keys.just_pressed(key)
-            && let Some(bench) = Bench::numbered(n)
+            && let Some(bench) = pressed(lab.bench, n)
         {
-            // The loader's key and the breaker's go between their two benches.
-            lab.bench = match bench {
-                Bench::Loading if lab.bench == bench => Bench::Quarry,
-                Bench::Stony if lab.bench == bench => Bench::Paved,
-                bench => bench,
-            };
-            lab.rebuild = true;
+            (lab.bench, lab.rebuild) = (bench, true);
         }
     }
     if let Some((kind, k)) = lab.monster() {
@@ -193,5 +198,22 @@ pub(crate) fn step(mut lab: ResMut<Lab>) {
     lab.frames.push(Frame { total, physics: s.physics, terrain: s.terrain, ground: s.ground });
     if lab.frames.len() > WINDOW {
         lab.frames.remove(0);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// No bench is without its key, nor missing from the list that the flicker test films.
+    #[test]
+    fn every_bench_has_its_key_and_is_filmed() {
+        let filmed: Vec<String> = crate::benches::benches().into_iter().map(|b| b.name).collect();
+        for (number, bench) in (1..100).filter_map(|n| Some((n, Bench::numbered(n)?))) {
+            let once = |n: u32| pressed(Bench::Monster(TerrainKind::Trench, 1), n);
+            let opens = (1..=16).any(|n| once(n) == Some(bench) || once(n).and_then(|b| pressed(b, n)) == Some(bench));
+            assert!(opens, "bench {number} has no key");
+            assert!(filmed.iter().any(|name| name.starts_with(&format!("{number}-"))), "bench {number} is not filmed");
+        }
     }
 }

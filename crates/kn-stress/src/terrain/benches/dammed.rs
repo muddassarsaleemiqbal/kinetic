@@ -184,7 +184,7 @@ impl Machine for Slope {
     }
 
     fn show(&self, _world: &World, out: &mut Moving) {
-        out.flows.extend(self.slide.columns());
+        out.flows.extend(self.slide.slabs().into_iter().map(|(n, at, size)| ([0, n], at, size)));
     }
 }
 

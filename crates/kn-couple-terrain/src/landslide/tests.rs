@@ -84,3 +84,44 @@ fn it_comes_down_lies_on_the_flat_and_carries_a_hut() {
     assert!((300e3..600e3).contains(&dug.mass().value()));
     assert!(reached > 44.0 && deep(40.0) > 0.2 && on.x > 46.0, "{reached} {on}");
 }
+
+/// What is drawn of it neither jumps nor comes and goes in sight: from one picture to the next a slab's top moves no further than the flow could take it, and one that is
+/// new or gone was under the ground's face.
+#[test]
+fn its_slabs_come_out_of_the_ground_and_go_back_into_it() {
+    let (mut terrain, mut slide) = hillside();
+    slide.release();
+    let calm = Weather::default();
+    let mut last: std::collections::BTreeMap<usize, DVec3> = std::collections::BTreeMap::new();
+    let (mut most, mut seen) = (0.0_f64, 0);
+    for frame in 0..60 * 12 {
+        for _ in 0..4 {
+            slide.step(DT);
+            let commits = slide.commits(terrain.world());
+            let _ = terrain.step(commits, &calm, DT);
+            for (id, mut soil) in terrain.take_cut() {
+                assert!(slide.fill(id, &mut soil));
+            }
+        }
+        let tops: std::collections::BTreeMap<usize, DVec3> =
+            slide.slabs().into_iter().map(|(n, at, size)| (n, at.transform_point(DVec3::Y * (0.5 * size.y)))).collect();
+        let face = |p: DVec3| {
+            let cell = CellPos::under(Meters::new(p.x), Meters::new(p.z));
+            f64_of(terrain.world().solid_units(cell)) * UNIT.value()
+        };
+        for (n, top) in &tops {
+            match last.get(n) {
+                Some(was) => most = most.max((*top - *was).length()),
+                None if frame > 20 => assert!(top.y < face(*top) + 0.03, "frame {frame}: slab {n} came at {top:.2}"),
+                None => {}
+            }
+        }
+        for (n, was) in last.iter().filter(|(n, _)| !tops.contains_key(n)) {
+            assert!(was.y < face(*was) + 0.03, "frame {frame}: slab {n} went at {was:.2}");
+        }
+        seen = seen.max(tops.len());
+        last = tops;
+    }
+    println!("{seen} slabs at the most, one moved {most:.3} m in a frame");
+    assert!(seen > 200 && most < 0.25);
+}

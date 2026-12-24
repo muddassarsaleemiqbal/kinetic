@@ -25,5 +25,6 @@ pub fn benches() -> Vec<Bench> {
         TerrainBench::numbered(17).map(|bench| Bench::new(format!("17-{bench:?}"), &["Semicolon", "Semicolon"])),
     );
     out.extend(TerrainBench::numbered(18).map(|bench| Bench::new(format!("18-{bench:?}"), &["Digit8", "Digit8"])));
+    out.extend(TerrainBench::numbered(19).map(|bench| Bench::new(format!("19-{bench:?}"), &["Digit9", "Digit9"])));
     out
 }

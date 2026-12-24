@@ -32430,6 +32430,7 @@ soil seen between them was what had been seen beside them two frames before. Suc
 
 Real ones that the films found meanwhile: the long beams' and frames' bodies, thin plates of the solver's, still showed at their webs' and flanges' faces when the longer plates of §1256 were laid round them, so such a body is no longer drawn where its beam is shown whole
 (`TestingMachine::clad`; under a lens it is, since it has the colour); and the wheels of the truck at the power pole were two blocks as wide as it is. They are four tyres on hubs now, locked as the solver has them. The stub axles of bench 10's buckets began at their flanges' inner faces, and its hoppers' rails lay with their undersides at the crossbeam's; each is moved by a centimetre. Bench 16's tractors stood past the edge of the drawn ground, which reaches further.
+
 ## 1300. A free motion that flings a light part is taken back, and a loop that stood open is not forced shut (`kn-constraint` `held/flung.rs`, `view.rs`, `block.rs`; follows §866) (2026-12-24)
 
 **Context.** The two closed linkages §866 left open, and nine more in 2,829 new ones (seeds from 5000010000): closed four-bars and cylinders on springs of 100 to 1,000 radians a substep that gained up to 10⁵ times their energy.
@@ -32532,6 +32533,7 @@ does. With all of this, the first stroke cuts, lifts and throws cleanly, and the
 into its lift before the digger goes over sideways. That last is open, and it waits on a person who can work their
 feet while they dig; nothing in the body can step or shuffle under load yet.
 
+
 ## 962. Standing up and turning round in shallow water (`swim.rs`, `fall/machine.rs`, `walk/spot.rs`; `person-body-balance.md` §3; `left-before-speed.md` H1) (2026-12-24)
 
 **Decision.** Someone who goes down in water to the knees, the waist or the chest gets up as a swimmer does: a stroke or two of the crawl the way
@@ -32570,3 +32572,18 @@ the hands, and softer steps out of the crouch: nobody more stood up.
 
 **Left.** Banks: 4 of 12 get out at 1 in 14 (they stand up, and fall as they wade off), none at 1 in 7. In 0.1 to 0.2 m the bottom knocks most out. Seen on
 the cloud machine only.
+
+
+---
+
+## 1280. A landslide's soil is drawn along its own face and goes into the ground where it thins out (`kn_couple_terrain::Landslide::slabs`) (2026-12-24)
+
+A film of the ground lab's bench 13 told a flash: where a hillside runs down over the stream, blocks of its soil went and came again for a frame. The running soil was drawn as an upright column to each square metre of it, there from 2 cm of depth on.
+A level top a metre wide stands 0.29 m out of a slope of 30° at its lower edge, so a square whose depth went to and fro about 2 cm put a wedge that high in and out of the picture. And the columns were numbered as they came, so that one that went gave its place to the next.
+
+**The decision.** The soil is drawn as slabs that lean with its face, each by its square's number. A slab stands 20 cm under the ground's face where there is next to no soil and comes out as the soil deepens, whole from 12 cm on: it is never put into the picture or taken out of it while it is seen.
+A flow's front, which is near upright, a slab follows to 45°. Over the first twelve seconds of a slide of 259 m³ on 1,174 such squares no slab goes further than 3.5 cm from one picture to the next, and none comes or goes above the ground.
+
+On the way: the wheel loader's radiator screens are 1 cm smaller each way than its axle's housing, in whose sides they lay; and every fourth stave of a drawn drum brake, the marked one, is a little wider than its neighbours, which it overlaps. And bench 19, somebody with a shovel, had no key and was in no film: `9` pressed again opens it now, and a test asks both of every bench of that lab.
+
+
