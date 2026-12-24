@@ -8,6 +8,8 @@
 //! fixed places its influence table (`kn_structure::Influence`).
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
+use std::thread::JoinHandle;
 
 use kn_math::DVec3;
 use kn_physics::{BodyLoad, MassProperties, Material, Member, Pose, Section};
@@ -179,14 +181,40 @@ pub(super) fn frame_parts(
 /// Steps after a group's re-split before its new frame is used: its factorisation runs on a thread of its own over
 /// the world's step, and the frame is taken up at the next step's checks, waited for if still unfinished, so the
 /// results do not depend on how fast it was built. It was 480 steps (2 s), when a chassis's frame took 1.2 s to
-/// build; the body's welds went unchecked meanwhile, right after a break, when a cascade is likeliest (#93). A
-/// chassis's frame now takes 0.13 s and its table 0.04 s on a 4-core cloud machine: the step after a break waits for
-/// that (decisions §99; an exact check from the intact frame's factors is the way to win it back).
+/// build; the body's welds went unchecked meanwhile, right after a break, when a cascade is likeliest (#93).
 const FRAME_DELAY: u64 = 1;
+
+/// Steps after a re-split before the new frame's modes and table are used, found on the same thread after it: two frames
+/// at four steps each. Until then its welds are solved for directly, the same answers without the table's screen, and
+/// its motion is its static response: it starts at rest under its loads whenever its modes come. Waited for with the
+/// frame, they were four fifths of what the step after a break waited (decisions §1352).
+const MODES_DELAY: u64 = 8;
 
 /// A frame; for a body whose loads act at fixed places (a chassis's axles and drawbar eyes), its influence table
 /// ([`Influence`]), so its checks need no solve; and its lowest elastic modes, which the table carries too.
-pub(super) type Built = (Frame, Option<Influence>, Vec<Mode>);
+#[derive(Clone)]
+pub(super) struct Built {
+    frame: Arc<Frame>,
+    more: More,
+}
+
+/// What a frame's checks go without for a while after a re-split: its table and its modes.
+type More = (Option<Influence>, Vec<Mode>);
+
+/// A frame being built: its slot, the step its group was split at, and the thread it is on.
+struct Pending {
+    slot: usize,
+    asked: u64,
+    job: Job,
+}
+
+/// The thread a frame being built is on.
+enum Job {
+    /// The frame's own factorisation; it goes on to the table and the modes on a second one.
+    Frame(JoinHandle<Option<(Arc<Frame>, JoinHandle<More>)>>),
+    /// The table and the modes of a frame taken up.
+    More(JoinHandle<More>),
+}
 
 /// The elastic modes a frame's checks follow: the design's one to three (`damage-wear-structure.md` §7.2 (2)).
 const MODES: usize = 3;
@@ -200,15 +228,20 @@ pub(super) struct Ports {
     pub(super) reference: Vec<PointLoad>,
 }
 
-/// The frame of `nodes` and `beams`, and its table at `ports` if given (one the table refuses is left without).
-fn build(nodes: Vec<Node>, beams: &[Beam], ports: Option<Ports>) -> Option<Built> {
-    let frame = Frame::new(nodes, beams).ok()?;
-    let modes = frame.modes(MODES, &mut Scratch::default());
-    let mut table = ports.and_then(|p| Influence::new(&frame, &p.at, p.common, &p.reference).ok());
+/// The table of `frame` at `ports` if given (one the table refuses is left without), and its modes.
+///
+/// On threads of their own, not the pool's: a worker of the pool that waited here would take up other work meanwhile, and
+/// that can be the step that waits for these.
+fn more(frame: &Frame, ports: Option<Ports>) -> More {
+    let (modes, mut table) = std::thread::scope(|threads| {
+        let modes = threads.spawn(|| frame.modes(MODES, &mut Scratch::default()));
+        let table = ports.and_then(|p| Influence::new(frame, &p.at, p.common, &p.reference).ok());
+        (modes.join().unwrap_or_default(), table)
+    });
     if let Some(t) = &mut table {
-        t.vibrate(&frame, &modes);
+        t.vibrate(frame, &modes);
     }
-    Some((frame, table, modes))
+    (table, modes)
 }
 
 /// The frames built so far, by key: groups of the same parts and welds, with the same ports, share one. A slot is
@@ -217,14 +250,13 @@ fn build(nodes: Vec<Node>, beams: &[Beam], ports: Option<Ports>) -> Option<Built
 pub(super) struct Frames {
     pub(super) frames: Vec<Option<Built>>,
     keys: BTreeMap<Vec<u64>, usize>,
-    /// Frames being built: their slot, the step they are taken up at, and their thread.
-    pending: Vec<(usize, u64, std::thread::JoinHandle<Option<Built>>)>,
+    pending: Vec<Pending>,
 }
 
 impl Frames {
     /// The slot of the frame for `nodes` and `beams` with `key` and its table at `ports`, unless one with that key
     /// exists already. At load (`now` is `None`) it is built at once; at step `now` it is built on a thread and taken
-    /// up `FRAME_DELAY` steps later ([`Frames::take_up`]).
+    /// up `FRAME_DELAY` steps later, its table and modes `MODES_DELAY` steps later ([`Frames::take_up`]).
     pub(super) fn get(
         &mut self,
         mut key: Vec<u64>,
@@ -240,10 +272,18 @@ impl Frames {
         }
         let i = self.frames.len();
         match now {
-            None => self.frames.push(Some(build(nodes, &beams, ports)?)),
-            Some(step) => {
-                let job = std::thread::spawn(move || build(nodes, &beams, ports));
-                self.pending.push((i, step + FRAME_DELAY, job));
+            None => {
+                let frame = Arc::new(Frame::new(nodes, &beams).ok()?);
+                let more = more(&frame, ports);
+                self.frames.push(Some(Built { frame, more }));
+            }
+            Some(asked) => {
+                let job = std::thread::spawn(move || {
+                    let frame = Arc::new(Frame::new(nodes, &beams).ok()?);
+                    let its = frame.clone();
+                    Some((frame, std::thread::spawn(move || more(&its, ports))))
+                });
+                self.pending.push(Pending { slot: i, asked, job: Job::Frame(job) });
                 self.frames.push(None);
             }
         }
@@ -251,30 +291,42 @@ impl Frames {
         Some(i)
     }
 
-    /// Takes up every frame due by step `now`, waiting for any still being built.
+    /// Takes up every frame, and every frame's table and modes, due by step `now`, waiting for any still being built.
     pub(super) fn take_up(&mut self, now: u64) {
-        let (due, waiting): (Vec<_>, Vec<_>) = core::mem::take(&mut self.pending).into_iter().partition(|p| p.1 <= now);
-        self.pending = waiting;
-        for (slot, _, job) in due {
-            if let (Some(place), Ok(built)) = (self.frames.get_mut(slot), job.join()) {
-                *place = built;
+        for mut p in core::mem::take(&mut self.pending) {
+            let Some(place) = self.frames.get_mut(p.slot) else { continue };
+            if let Job::Frame(job) = p.job {
+                if p.asked + FRAME_DELAY > now {
+                    self.pending.push(Pending { job: Job::Frame(job), ..p });
+                    continue;
+                }
+                // One that could not be built leaves its slot empty: its body's welds are not checked.
+                let Some((frame, more)) = job.join().ok().flatten() else { continue };
+                *place = Some(Built { frame, more: More::default() });
+                p.job = Job::More(more);
+            }
+            let Job::More(job) = p.job else { continue };
+            if p.asked + MODES_DELAY > now {
+                self.pending.push(Pending { job: Job::More(job), ..p });
+            } else if let (Some(place), Ok(more)) = (place, job.join()) {
+                place.more = more;
             }
         }
     }
 
-    /// The step the frame in slot `i` is taken up at, if it is still being built.
+    /// The step the frame in slot `i` is taken up at, if it or its table or modes are still being built.
     pub(super) fn due(&self, i: usize) -> Option<u64> {
-        self.pending.iter().find(|p| p.0 == i).map(|p| p.1)
+        self.pending.iter().find(|p| p.slot == i).map(|p| p.asked + FRAME_DELAY)
     }
 
     /// The frame in slot `i` and its table, if it is built and taken up.
     pub(super) fn frame(&self, i: usize) -> Option<(&Frame, Option<&Influence>)> {
-        self.frames.get(i).and_then(Option::as_ref).map(|(f, t, _)| (f, t.as_ref()))
+        self.frames.get(i).and_then(Option::as_ref).map(|b| (&*b.frame, b.more.0.as_ref()))
     }
 
-    /// The elastic modes of the frame in slot `i`, none if it is not built and taken up.
+    /// The elastic modes of the frame in slot `i`, none if they are not found and taken up.
     pub(super) fn modes(&self, i: usize) -> &[Mode] {
-        self.frames.get(i).and_then(Option::as_ref).map_or(&[], |(_, _, m)| m.as_slice())
+        self.frames.get(i).and_then(Option::as_ref).map_or(&[], |b| b.more.1.as_slice())
     }
 }
 

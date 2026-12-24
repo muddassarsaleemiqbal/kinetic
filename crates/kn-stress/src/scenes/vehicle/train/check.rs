@@ -67,8 +67,9 @@ pub(super) fn assess<K: Copy + PartialEq>(
     let modes = frames.modes(f);
     let (loads, impact) = check_loads(frame, body.pose, (body.read, body.held, body.touches), body.pulled, scratch);
     // A body starts its motion (spawned, woken, or on a new frame) at rest under its loads: still, at its static
-    // response, not undeformed, which would ring as if they had been dropped on it (§7.2 (3)).
-    let fresh = motion.frame != Some(f);
+    // response, not undeformed, which would ring as if they had been dropped on it (§7.2 (3)). So does one whose frame's
+    // modes are found only now (`Frames::take_up`).
+    let fresh = motion.frame != Some(f) || motion.response.len() != modes.len();
     let turn = body.pose.rotation.inverse();
     let (omega, g) = (turn * body.omega, turn * body.g);
     if !modes.is_empty() {

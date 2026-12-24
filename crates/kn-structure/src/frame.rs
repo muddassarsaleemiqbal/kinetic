@@ -20,10 +20,11 @@
 //! same parts and welds may share one [`Frame`].
 
 use kn_math::{DMat3, DQuat, DVec3};
-use kn_sparse::{Lu, SolveError, minimum_degree};
+use kn_sparse::SolveError;
 use kn_units::{KilogramMetersSquared, Kilograms, Meters};
 
 use crate::Member;
+use factor::Factor;
 
 /// A part of a frame: where its centre is in the group's frame (m), its mass and its own principal inertia along
 /// the group's axes.
@@ -96,7 +97,7 @@ pub struct Frame {
     mass: f64,
     centre: DVec3,
     inertia: DMat3,
-    lu: Option<Lu<f64>>,
+    lu: Option<Factor>,
 }
 
 /// A 6 × 6 stiffness as 3 × 3 blocks, `[[ff, fm], [mf, mm]]`.
@@ -196,42 +197,18 @@ impl Frame {
         let lu = if unknowns == 0 {
             None
         } else {
-            let mut pairs = Vec::with_capacity(elements.len() * 144);
-            let mut joined = Vec::with_capacity(elements.len());
+            // Node 0 is held: the others' unknowns, node by node.
+            let mut entries: Vec<factor::Entry> = Vec::with_capacity(3 * elements.len());
             for e in &elements {
-                for (p, q) in [(e.a, e.a), (e.a, e.b), (e.b, e.a), (e.b, e.b)] {
-                    if let (Some(fp), Some(fq)) = (first(p), first(q)) {
-                        pairs.extend((0..6).flat_map(|i| (0..6).map(move |j| (fp + i, fq + j))));
-                    }
-                }
-                if let (Some(fa), Some(fb)) = (first(e.a), first(e.b)) {
-                    joined.push((fa / 6, fb / 6));
-                }
-            }
-            // Ordered node by node, each node's six unknowns together: on plates of 400 to 1,600 nodes, the same fill
-            // as a minimum degree over the unknowns, found in 22 ms rather than 1.7 s at 1,600.
-            let order = minimum_degree(nodes.len().saturating_sub(1), &joined)
-                .into_iter()
-                .flat_map(|k| (0..6).map(move |i| 6 * k + i))
-                .collect();
-            let mut lu = Lu::ordered(order, &pairs);
-            for e in &elements {
-                for (p, q) in [(0, 0), (0, 1), (1, 0), (1, 1)] {
+                for (p, q) in [(0, 0), (0, 1), (1, 1)] {
                     let (np, nq) = (if p == 0 { e.a } else { e.b }, if q == 0 { e.a } else { e.b });
-                    let (Some(fp), Some(fq)) = (first(np), first(nq)) else { continue };
-                    for (bi, row) in e.global(p, q).iter().enumerate() {
-                        for (bj, block) in row.iter().enumerate() {
-                            for (j, col) in block.to_cols_array_2d().iter().enumerate() {
-                                for (i, &v) in col.iter().enumerate() {
-                                    lu.add(fp + 3 * bi + i, fq + 3 * bj + j, v);
-                                }
-                            }
-                        }
+                    if let (Some(fp), Some(fq)) = (first(np), first(nq)) {
+                        entries.push(((fp / 6, fq / 6), e.global(p, q)));
                     }
                 }
             }
-            lu.factor()?;
-            Some(lu)
+            let at: Vec<DVec3> = nodes.iter().skip(1).map(|n| n.at).collect();
+            Some(Factor::new(&at, &entries)?)
         };
         Ok(Self { nodes, elements, mass, centre, inertia, lu })
     }
@@ -356,7 +333,7 @@ impl Frame {
     /// The number of unknowns stored in the factorisation, for its memory.
     #[must_use]
     pub fn stored(&self) -> usize {
-        self.lu.as_ref().map_or(0, Lu::stored)
+        self.lu.as_ref().map_or(0, Factor::stored)
     }
 
     /// The rigid acceleration that `loads` and gravity `g` give the frame turning at `omega` (rad/s), group frame.
@@ -393,6 +370,7 @@ fn outer(a: DVec3, b: DVec3) -> DMat3 {
     DMat3::from_cols(a * b.x, a * b.y, a * b.z)
 }
 
+mod factor;
 mod held;
 mod impact;
 mod modes;

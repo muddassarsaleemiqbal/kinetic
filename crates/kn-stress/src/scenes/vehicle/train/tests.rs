@@ -128,3 +128,35 @@ fn a_body_re_split_by_a_break_is_checked_within_its_watchs_period() {
         assert_ne!(b.watch, kn_structure::Watch::default(), "body {k} unchecked {every} steps after its break");
     }
 }
+
+/// A re-split body's new frame is there at the next step, and its table and modes two frames after the split, on the step
+/// they are due whatever the machine's speed (decisions §1352): till then its welds are solved for directly, and its modes
+/// start at rest.
+#[test]
+fn a_re_split_bodys_table_and_modes_follow_its_frame() {
+    let mut stage = Stage::new(crate::scenes::machine::coupled_world());
+    let mut train = Train::add(&mut stage, 1, DVec3::new(0.0, 0.0, -10.0)).unwrap();
+    for step in 0..=13_u64 {
+        let t = if step == 4 { 2.0 } else { f64::from(u32::try_from(step).unwrap()) / 240.0 };
+        crate::composite::Part::control(&mut train, &mut stage, t, step);
+        stage.step();
+        if step < 4 {
+            continue;
+        }
+        let slot = train.bodies[0].frame.unwrap();
+        let (frame, modes) = (train.frames.frame(slot), train.frames.modes(slot).len());
+        let (built, table) = (frame.is_some(), frame.is_some_and(|(_, t)| t.is_some()));
+        let want = if step == 4 {
+            (false, false, 0)
+        } else if step < 12 {
+            (true, false, 0)
+        } else {
+            (true, true, 3)
+        };
+        assert_eq!((built, table, modes), want, "step {step}");
+        if built {
+            let response = train.bodies[0].motion.on(slot).unwrap();
+            assert_eq!(response.len(), modes, "step {step}");
+        }
+    }
+}
