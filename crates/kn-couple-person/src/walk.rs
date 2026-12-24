@@ -61,6 +61,10 @@ pub(crate) use high::high_step;
 /// How far past the ankles' midpoint the capture point runs before the first foot lifts, m (estimate,
 /// `docs/decisions.md` §416).
 const LAUNCH: f64 = 0.10;
+/// How far past the ankles' midpoint it may run toward the foot about to lift before that foot lifts sooner, m, and how far
+/// ahead it has to be for that, m (estimates, §1302: tried from −0.02 to 0.02, and from nothing to 0.06).
+const ASTRAY: f64 = 0.005;
+const SOONER: f64 = 0.04;
 /// How far ahead of the quiet-stance point the standing law aims while launching, m (estimate, §416).
 const LAUNCH_LEAN: f64 = 0.15;
 /// The longest a launch waits for the capture point, s (estimate, §416).
@@ -459,7 +463,10 @@ impl Person {
         let (xi, _) = self.whole_capture(world, self.ground_height(world, 1 - side));
         let ahead = (xi - flat(mid)).dot(heading);
         let Gait::Reacting { left, .. } = self.gait else { return };
-        if ahead >= LAUNCH || left <= 2 {
+        // One who waits longer, against a wind or with one foot ahead of the other, drifts sideways off the foot they stand on.
+        let out = DVec3::Y.cross(heading) * if side == 0 { 1.0 } else { -1.0 };
+        let sooner = ahead > SOONER && (xi - flat(mid)).dot(out) > ASTRAY;
+        if ahead >= LAUNCH || sooner || left <= 2 {
             self.lean = 0.0;
             self.lift_planned(world, side, heading, next);
         }

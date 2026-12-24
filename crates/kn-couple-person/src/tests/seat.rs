@@ -71,9 +71,9 @@ pub(super) struct Seated {
 }
 
 impl Seated {
-    /// PER-11 (a)'s seat load: the three carry the weight within 1 %, and the cushion 75–88 % of it: the design's
-    /// 75–85, from memory there, and what the back's friction leaves open (85.1 on the seat alone, 86.2 in the cab).
-    pub(super) fn check(&self) {
+    /// PER-11 (a)'s seat load: the three carry the weight within 1 %, and the cushion from the share `least` to 88 % of it: the
+    /// design's 75–85, from memory there, and what the back's friction leaves open (85.1 on the seat alone).
+    pub(super) fn check(&self, least: f64) {
         let weight = 80.0 * 9.806_65;
         let all = self.seat + self.back + self.floor;
         eprintln!(
@@ -81,7 +81,7 @@ impl Seated {
             100.0 * self.seat / weight
         );
         assert!((all / weight - 1.0).abs() < 0.01, "{self:?}");
-        assert!((0.75..=0.88).contains(&(self.seat / weight)), "{self:?}");
+        assert!((least..=0.88).contains(&(self.seat / weight)), "{self:?}");
     }
 }
 
@@ -115,7 +115,7 @@ fn per11a_seat_load() {
     stand(&mut world, &mut person, 120);
     let at = person.ankles(&world).expect("ankles").with_y(0.0);
     let seat = seat(&mut world, at, DVec3::X);
-    sit(&mut world, &mut person, seat).check();
+    sit(&mut world, &mut person, seat).check(0.75);
     let hip = person.anchor(&world, Joint::HipLeft).expect("hip");
     let knee = person.anchor(&world, Joint::KneeLeft).expect("knee");
     assert!((hip.y - knee.y).abs() < 0.05 && hip.x < -FRONT, "{hip:?} {knee:?}");

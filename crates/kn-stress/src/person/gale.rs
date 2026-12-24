@@ -83,7 +83,7 @@ pub(super) fn storm<'a>(world: &mut World, riders: impl Iterator<Item = &'a mut 
 mod tests {
     use crate::person::PersonBench;
 
-    /// Ten seconds in a fresh breeze of 10 m/s and in a near gale of 15: the breeze takes nobody down who keeps their feet in still air but one who mounts the 380 mm step, off which it blows them (§1291), and the gale walkers in mud, in snow or up the ramp too; those who stand, on the ground or on a moving deck, and those who walk on hard ground lean into some 90 N. On the bed of a truck that drives into it at 6 m/s, off and to a stop at 3 m/s², two hands on a rail may not be enough.
+    /// Ten seconds in a fresh breeze of 10 m/s and in a near gale of 15: the breeze takes nobody down who keeps their feet in still air but one who mounts the 380 mm step, off which it blows them (§1302), and the gale walkers in mud, in snow or up the ramp too; those who stand, on the ground or on a moving deck, and those who walk on hard ground lean into some 90 N. On the bed of a truck that drives into it at 6 m/s, off and to a stop at 3 m/s², two hands on a rail may not be enough.
     #[test]
     fn a_near_gale_leaves_them_on_their_feet() {
         for bench in [PersonBench::Balance, PersonBench::Platforms] {
@@ -106,6 +106,26 @@ mod tests {
                     site.tally().falls - (driven + mounts) * u32::from(turns > 0) - if turns == 2 { mired } else { 0 };
                 assert_eq!(falls, 0, "{} at {turns}: {}", bench.name(), site.status());
             }
+        }
+    }
+
+    /// Two who set off at other times go up the 380 mm step and home again against 5 m/s (§1302): they fell on its top, where they stood with one foot ahead and could not lean on into it.
+    #[test]
+    fn a_high_step_is_mounted_in_a_gentle_wind() {
+        use crate::person::{Lane, LaneKind, Walker};
+        let lane = Lane { kind: LaneKind::Step(0.38), start: 0.0, z: 0.0, floor: 0.0 };
+        for wait in [0, 60] {
+            let mut world = kn_physics::World::new(kn_physics::Settings::default());
+            lane.build(&mut world).unwrap();
+            let mut walker = Walker::new(&mut world, lane, 2, wait).unwrap();
+            for k in 0..240 * 30 {
+                let wind = -kn_math::DVec3::X * (f64::from(k) / 96.0).min(5.0);
+                walker.person.in_wind(&mut world, |_| wind, super::AIR);
+                walker.control(&mut world);
+                world.step();
+                walker.advance(&mut world).unwrap();
+            }
+            assert_eq!((walker.laps, walker.falls), (1, 0), "waiting {wait}");
         }
     }
 

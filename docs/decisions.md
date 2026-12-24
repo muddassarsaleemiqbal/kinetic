@@ -31994,7 +31994,7 @@ is MS-5's case and not this one.
 - **Bench 2** has a boat's deck that pitches (§1198), beside the one that heaves.
 
 **Checked.** 32 laps of 32 over mud and snow, in still air and against 10 m/s of wind, each print as deep as Bekker's law says. The truck takes the muscles' 250 N against the 191 N its wheels resist. A rung broken at the hands, and the feet are four rungs higher ten seconds on. Every lane walked to its end.
-**Left.** One who mounts the 380 mm step against 5 m/s of wind or more falls back off it: the lunge leans into the wind now (`lunge/carry.rs`, `lunge/push.rs`), but ends with the body some 8 cm short of where it would stand. On hard ground walkers finish their laps against 12 m/s, 6 of 8 against 13.5 and none against 15. Walking after a load as it rolls away; feet that keep to a print's bottom on its slope; the 20° ramp dry and icy (with H7).
+**Left.** One who mounts the 380 mm step against 5 m/s of wind or more falls (§1302). On hard ground walkers finish their laps against 12 m/s, 6 of 8 against 13.5 and none against 15. Walking after a load as it rolls away; feet that keep to a print's bottom on its slope; the 20° ramp dry and icy (with H7).
 **Left.** One who mounts the 380 mm step against 5 m/s of wind or more falls back off it: the lunge leans into the wind now (`lunge/carry.rs`, `lunge/push.rs`), but ends with the body some 8 cm short of where it would stand. In snow, and up the 10° ramp, none finishes a lap against 15 m/s, where all do against 10. Walking after a load as it rolls away; feet that keep to a print's bottom on its slope; the 20° ramp dry and icy (with H7).
 
 ---
@@ -32474,4 +32474,20 @@ Real ones that the films found meanwhile: the long beams' and frames' bodies, th
 
 **Left.** 4000007673: a 1.3 kg slide between a spring and a 112 kg one that strikes the ground; the contact's sweeps and the spring's block take turns eight times and are still far from settled. 4000014619: a spring between two arms that turn past each other at 17 m/s, 0.24 radians in a step, along a line that is set once a step. 4000017047: two arms on a spring that swing at 50 rad/s and whose held force throws them within one free motion. 4000108507: a 0.5 kg slide on a spring of 7.5 radians a substep, geared 6.6 to 1, which the projection moves by 4 cm. Of thirteen in 24,372 more that §1300 and §1301 left, five hold with §1300's wider net and this one's mends. Of the other eight, seven have springs between points of two bodies that swing past each other, whose line is set once a step, and gain a few percent a second. None is near what a machine of ours does.
 
-**Checked.** CHECKED
+**Checked.** With §1300 to §1303 together 1 of 11,659 new open linkages gains (seeds from 4000140000) and none of 3,068 closed ones (from 5000020000); before them it was about 1 in 1,100 and 1 in 300. The solver's own tests, and all of the machines, vehicles, trains, ropes, damage and people: 1,040.
+## 1302. People who set off with one foot ahead of the other push off the foot behind (`kn-couple-person` `stand.rs`, `walk.rs`; follows §416, §1291) (2026-12-24)
+
+**Context.** Of eight who mounted the 380 mm step against 5 m/s of wind seven fell on its top. The lunge was not to blame: they stood there, the left foot 7 cm ahead of the right, and could not set off. A walk starts when the capture point is 10 cm past the ankles' midpoint, and the ankles push it there with the centre of pressure at the soles' rear edge. Both feet were asked for one centre of pressure, so the edge was that of the foot ahead, 1 cm behind the midpoint: enough in still air, and in a wind that asks 1.4 cm for itself the body stood still. They waited the second a launch may last, drifted sideways off the foot they stood on meanwhile, lifted the other from there, and two steps on it landed too far out.
+
+**Decision.**
+
+- Setting off, each foot has its own centre of pressure, as far past the place where the weight stands between the two as the law asks for. The two together then reach back by the sole's whole rear part, 4.7 cm, however far apart the feet are. Feet side by side reach as they did.
+- A foot lifts sooner than at 10 cm where the capture point has gone past the midpoint toward it by 5 mm and is 4 cm ahead: whoever waits longer only drifts further off the foot they stand on.
+
+**Options.** The first for everyone who stands: over ground 12 cm lower under one foot the pelvis turned by 17°, for the two feet then push at two places. A shorter wait alone: 7 of 8 at 5 m/s, none at 8. The second alone: 8 of 8 at 5, none at 8.
+
+**Checked.** Eight who set off at different times: 8 of 8 at 0, 2 and 5 m/s, 5 of 8 at 8 m/s, none at 11; on hard ground against 12 m/s and in mud and snow against 10 all still finish. `a_high_step_is_mounted_in_a_gentle_wind`, and the 189 tests of people.
+
+It helps where nobody blows, too. Of twelve who got into the cab of PER-11 (a), each setting off 0.03 s after the one before, three came to their seat and nine stood in the cab for good, a foot short of it, on main; now all twelve sit down. The test had one of them, and by luck. It has two now, and asks for 68 % of the weight on the cushion, not 75: 70.6 to 87.6 % sat on it, by how near the seat the feet had come to stand.
+
+**Left.** Against 11 m/s nobody gets onto the step and off again. The lateral law still gives only some half of the shift from foot to foot that it asks for while the legs stand locked one ahead of the other.

@@ -125,7 +125,18 @@ impl Person {
         let omega = kn_person_balance::lipm::omega(self.gravity(world), com.y - ankles.y);
         let rel = vel - self.support.velocity;
         let xi = (com.x - ankles.x + rel.x / omega) * heading.x + (com.z - ankles.z + rel.z / omega) * heading.z;
-        let (heel, toe) = self.reach_along(world, heading);
+        let (shares, offsets) = self.across_feet(world, heading, (ankles, com, rel, omega));
+        let ankle = [self.ankle(world, Joint::AnkleLeft), self.ankle(world, Joint::AnkleRight)];
+        // Setting off, one foot ahead of the other, each foot's own centre of pressure is as far past where the weight stands
+        // between them as the law asks for, so that they reach back as far as the foot behind does (§1302). Standing still they
+        // share one line across: by their own places the pelvis turned 17° over uneven ground.
+        let between = (self.lean > 0.0).then(|| {
+            ankle.iter().zip(shares).filter_map(|(a, s)| a.map(|a| s * (a - ankles).dot(heading))).sum::<f64>()
+        });
+        let (heel, toe) = between.map_or_else(
+            || self.reach_along(world, heading),
+            |b| (b - stance.foot.behind.value(), b + stance.foot.ahead.value()),
+        );
         // On a support that accelerates, the lean over the resting centre of pressure: `ξ* = x_rest + a_ff / ω²`,
         // and the law `p = ξ − a_ff/ω² − ξ̇*/ω + k (ξ − ξ*)` (§342).
         let dt = world.settings().step.value();
@@ -135,16 +146,15 @@ impl Person {
         self.support.shift = shift;
         let target = stance.lead.value() + shift + self.lean;
         let p = det::clamp(xi - shift - rate / omega + GAIN * (xi - target), heel, toe);
-        let (shares, offsets) = self.across_feet(world, heading, (ankles, com, rel, omega));
         let weight = (stance.mass.value() + self.carried_mass()) * self.gravity(world);
-        let ankle = [self.ankle(world, Joint::AnkleLeft), self.ankle(world, Joint::AnkleRight)];
         let across = DVec3::Y.cross(heading);
         // Each foot's centre of pressure: `p` along the heading from the ankles' midpoint, and across, under its own
         // ankle or past it toward the side the law leans to; the ground's push there turns the shank about the ankle
         // by `d × (N ŷ)`.
         let cop = |i: usize| {
             let a = ankle.get(i).copied().flatten()?;
-            let d = heading * (p + (ankles - a).dot(heading)) + across * offsets.get(i).copied().unwrap_or(0.0);
+            let along = between.map_or_else(|| (ankles - a).dot(heading), |b| -b);
+            let d = heading * (p + along) + across * offsets.get(i).copied().unwrap_or(0.0);
             Some((a, d, weight * shares.get(i).copied().unwrap_or(0.5)))
         };
         let soles = [Segment::FootLeft, Segment::FootRight].map(|f| self.sole_support(world, f, &stance, 0.5));
