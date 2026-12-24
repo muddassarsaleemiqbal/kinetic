@@ -12,7 +12,7 @@ use kn_stress::air_water::{Lane, Logjam, Washout};
 use kn_units::Meters;
 
 use crate::rig::Rig;
-use crate::scenery::{GRID, Scenery, coloured_mesh, grid, shades, spawn_mesh};
+use crate::scenery::{GRID, Scenery, coloured_mesh, grid, shades, slab, spawn_mesh};
 use crate::sim::Lab;
 
 /// The benches' water, trough and crest, and the rise between them, m.
@@ -55,12 +55,10 @@ pub(crate) fn lay(
     {
         spawn_mesh(&mut commands, (&mut meshes, &mut materials), DVec2::ZERO, fields());
         if rig.dust().is_some() {
-            spawn_mesh(
-                &mut commands,
-                (&mut meshes, &mut materials),
-                DVec2::splat(-FIELD),
-                field(rig.lane == Lane::Snow),
-            );
+            // Lit, unlike the country beyond: the helicopter's shadow on it is what shows its height.
+            let [r, g, b] = if rig.lane == Lane::Snow { [0.9, 0.92, 0.95] } else { [0.62, 0.53, 0.4] };
+            let (lo, hi) = (DVec3::new(-FIELD, 0.0, -FIELD), DVec3::new(FIELD, f64::from(HIGH), FIELD));
+            slab(&mut commands, (&mut meshes, &mut materials), (lo, hi), Color::linear_rgb(r, g, b));
         }
     }
     if lab.rig.followed().is_some() {
@@ -79,13 +77,6 @@ pub(crate) fn lay(
             };
         }
     }
-}
-
-/// The dry field the helicopter settles over, of silt, or the one under snow.
-fn field(snowed: bool) -> (Vec<[f32; 3]>, Vec<u32>, Vec<[f32; 4]>) {
-    let wide = f32_of(2.0 * FIELD);
-    let at = [[0.0, 0.0], [0.0, wide], [wide, wide], [wide, 0.0]].map(|[x, z]| [x, HIGH, z]);
-    (at.to_vec(), vec![0, 1, 2, 0, 2, 3], vec![if snowed { [0.9, 0.92, 0.95, 1.0] } else { [0.62, 0.53, 0.4, 1.0] }; 4])
 }
 
 /// The country round the helicopter's strip as its pilot sees it from 150 m, by which it is seen to fly on and to sink: fields a

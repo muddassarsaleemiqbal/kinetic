@@ -84,7 +84,7 @@ fn people(site: &Site) -> String {
         let (far, slid) = p.best;
         parts.push(format!(
             "a 1,500 kg truck pushed {ground}: {:.0} N, rolled {:.2} m ({far:.2} at best, the boots slid {slid:.2})",
-            p.pushing(site.world()),
+            p.pushing(site.world()).round() + 0.0,
             p.rolled(site.world())
         ));
     }

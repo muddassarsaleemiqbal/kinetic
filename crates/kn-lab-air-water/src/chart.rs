@@ -11,6 +11,8 @@ const LAND: Paint = Paint { rgb: [104, 128, 74], metal: false };
 const FLOAT: Paint = Paint { rgb: [240, 120, 30], metal: false };
 const LIT: Paint = Paint { rgb: [236, 232, 216], metal: false };
 const DARK: Paint = Paint { rgb: [58, 60, 68], metal: false };
+/// Water torn into drops, white as foam is.
+const DROPS: Paint = Paint { rgb: [228, 238, 244], metal: false };
 const SUN: Paint = Paint { rgb: [255, 206, 70], metal: false };
 /// The moon's radius and the sun's, as drawn, m, and the share of a turn between the moon's lit side and its dark one.
 const ROUND: [f64; 2] = [0.7, 1.0];
@@ -47,7 +49,7 @@ pub(crate) fn streaks(water: Vec<(DVec3, Pose)>, speed: f64) -> Vec<Bit> {
     let mut works = Works::new(speed);
     let cube = Shape::cuboid(DVec3::ONE);
     for (size, pose) in water {
-        works.put(cube, MARK, Placed::of(&pose).scaled(size.as_vec3()));
+        works.put(cube, DROPS, Placed::of(&pose).scaled(size.as_vec3()));
     }
     works.bits
 }

@@ -97,7 +97,7 @@ pub(crate) fn spawn_mesh(
 }
 
 /// A flat box from `lo` to `hi` in `colour`, laid as scenery.
-fn slab(
+pub(crate) fn slab(
     commands: &mut Commands,
     (meshes, materials): (&mut Assets<Mesh>, &mut Assets<StandardMaterial>),
     (lo, hi): (DVec3, DVec3),
