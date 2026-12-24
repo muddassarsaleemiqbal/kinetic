@@ -17,7 +17,7 @@ fn dump_on(map: MacroMap, kind: SoilKind, cubic_meters: f64) -> World {
     // One cell's 0.015625 m² times 40 µm is 625 mm³; a unit of loose soil weighs its loose density in ticks.
     let rho = kind.params().loose_density.value();
     let units_per_cell = cubic_meters / 16.0 / 0.015625 / 40e-6;
-    let ticks = crate::relax::share::floor_u64(libm::round(units_per_cell * rho)).unwrap().try_into().unwrap();
+    let ticks = crate::relax::floor_u64(libm::round(units_per_cell * rho)).unwrap().try_into().unwrap();
     for z in 0..4 {
         for x in 0..4 {
             assert!(w.deposit(CellPos::new(x, z), kind, ticks));

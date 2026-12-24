@@ -13,7 +13,7 @@ use kn_units::{Meters, Pascals, PascalsPerMeter, Radians};
 use crate::cave::face::{GRAVITY, stable_height, stands};
 use crate::cave::shore::{Shore, toe_height};
 use crate::coord::{CELL, CellPos, DIRS, PATCH_CELLS, PatchKey, UNIT};
-use crate::relax::{SETTLE, floor_u64, loose_units};
+use crate::relax::{SETTLE, floor_u64};
 use crate::world::{Held, World};
 
 /// The moisture byte from which rain runs off a crest, and into the crack behind it: all but 3 % of its pores full, the step its faces are
@@ -37,6 +37,13 @@ struct Holds {
     /// The flattest slope of friction each kind has however wet it is. A face no steeper stands whatever its water and its frost, short of
     /// ground water seeping out of it, and most of a beach's, a river bed's or a wet field's are not.
     gentle: [f64; 8],
+}
+
+impl Holds {
+    /// The flattest of all kinds' slopes.
+    fn gentlest(&self) -> f64 {
+        self.gentle.iter().copied().fold(f64::INFINITY, f64::min)
+    }
 }
 
 /// Checks every crest in the unstable patches, drops the ones that fail, and returns the ticks of bank they turned
@@ -136,26 +143,78 @@ impl Weathered {
 /// A patch's cells across with the march's reach on both sides.
 const ACROSS: i64 = PATCH_CELLS + 2 * MARCH;
 
-/// The surfaces a patch's crests look at, in units: the patch's own and its neighbours' within the march, each read
+/// The solid heights and the surfaces a patch's crests look at, in units: the patch's own and its neighbours' within the march, each read
 /// once. Every crest looks at 64, so a patch read each cell 64 times over, and a wheel test's ruts spent half their
 /// step looking the same cells up.
 struct Around {
     from: CellPos,
-    surfaces: Vec<Option<f64>>,
+    solids: Vec<i64>,
+    /// No number where the solid is past any height.
+    surfaces: Vec<f64>,
+    lowest: f64,
 }
 
 impl Around {
     fn new(world: &World, key: PatchKey) -> Self {
         let o = key.origin();
         let from = CellPos::new(o.x - MARCH, o.z - MARCH);
-        let cells = (0..ACROSS).flat_map(|z| (0..ACROSS).map(move |x| CellPos::new(from.x + x, from.z + z)));
-        let surface = |c: CellPos| exact(world.solid_units(c)).map(|s| s + loose_units(world.loose_ticks(c)));
-        Self { from, surfaces: cells.map(surface).collect() }
+        let read = world.heights(from, [ACROSS, ACROSS]);
+        let solids = read.iter().map(|r| r.0).collect();
+        let surfaces: Vec<f64> =
+            read.into_iter().map(|(solid, loose)| exact(solid).map_or(f64::NAN, |s| s + loose)).collect();
+        let lowest = surfaces.iter().copied().fold(f64::INFINITY, f64::min);
+        Self { from, solids, surfaces, lowest }
     }
 
+    /// `cell`'s place in the lists.
+    fn place(&self, cell: CellPos) -> Option<usize> {
+        usize::try_from((cell.z - self.from.z) * ACROSS + (cell.x - self.from.x)).ok()
+    }
+
+    /// The solid height at `cell`.
+    fn solid(&self, cell: CellPos) -> Option<i64> {
+        self.solids.get(self.place(cell)?).copied()
+    }
+
+    /// The surface at `cell`.
     fn at(&self, cell: CellPos) -> Option<f64> {
-        let i = usize::try_from((cell.z - self.from.z) * ACROSS + (cell.x - self.from.x)).ok()?;
-        self.surfaces.get(i).copied().flatten()
+        self.surfaces.get(self.place(cell)?).copied().filter(|s| !s.is_nan())
+    }
+
+    /// Whether some toe that `cell`'s crest, `top` units high, looks at lies under it by more than soil settles to and more steeply than `gentle`: no
+    /// other crest is worth a look at what it is made of.
+    fn stands_over(&self, cell: CellPos, top: f64, gentle: f64) -> bool {
+        if top - self.lowest <= SETTLE {
+            return false;
+        }
+        let (Some(at), Some(across)) = (self.place(cell), usize::try_from(ACROSS).ok()) else { return true };
+        DIRS.iter().any(|d| {
+            let step = if d.diagonal { core::f64::consts::SQRT_2 } else { 1.0 };
+            let low = top - if gentle > 0.0 { 0.999 * step * gentle * CELL.value() / UNIT.value() } else { 0.0 };
+            // Each toe further out may lie as much lower again before it is steep.
+            let fall = top - low;
+            let next = |i: usize| match (d.dx, d.dz) {
+                (x, z) if x < 0 && z < 0 => i.checked_sub(across + 1),
+                (0, z) if z < 0 => i.checked_sub(across),
+                (_, z) if z < 0 => i.checked_sub(across - 1),
+                (x, 0) if x < 0 => i.checked_sub(1),
+                (_, 0) => Some(i + 1),
+                (x, _) if x < 0 => Some(i + across - 1),
+                (0, _) => Some(i + across),
+                _ => Some(i + across + 1),
+            };
+            let (mut i, mut under) = (at, top);
+            for _ in 0..MARCH {
+                let Some(toe) = next(i) else { return true };
+                i = toe;
+                under -= fall;
+                match self.surfaces.get(i) {
+                    Some(&s) if top - s <= SETTLE || s >= under => {}
+                    _ => return true,
+                }
+            }
+            false
+        })
     }
 }
 
@@ -184,7 +243,10 @@ fn plan_cell(
     shores: &[Shore],
     around: &Around,
 ) -> Option<Cave> {
-    let bank = world.solid_units(cell);
+    let bank = around.solid(cell)?;
+    if !around.stands_over(cell, exact(bank)?, if dry { holds.gentlest() } else { 0.0 }) {
+        return None;
+    }
     let kind = world.kind_at(cell, bank)?;
     let table = holds.heights.get(kind.index())?;
     let gentle = if dry { *holds.gentle.get(kind.index())? } else { 0.0 };

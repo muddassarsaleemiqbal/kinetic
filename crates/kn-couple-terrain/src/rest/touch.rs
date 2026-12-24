@@ -9,7 +9,7 @@
 
 use kn_math::{DQuat, DVec3};
 use kn_terrain_world::{CELL, CellPos, UNIT, World};
-use kn_units::Meters;
+use kn_units::{Meters, floor_i64};
 
 use crate::cutter::f64_of;
 
@@ -35,15 +35,49 @@ pub(crate) struct Columns<'a> {
     pub firm: bool,
 }
 
-impl Columns<'_> {
-    /// The height of `cell`'s column, m.
-    fn height(self, cell: CellPos) -> f64 {
-        if self.firm { f64_of(self.ground.solid_units(cell)) * UNIT.value() } else { self.ground.surface(cell) }
+/// The heights of the columns under a body and one cell round it, each read once (`docs/decisions.md` §1271).
+struct Window {
+    from: CellPos,
+    across: i64,
+    heights: Vec<f64>,
+}
+
+impl Window {
+    /// The columns of `ground` from `lo` to `hi` (x and z) and one cell round them.
+    fn over(ground: Columns, lo: DVec3, hi: DVec3) -> Self {
+        // No further out than any world goes, for a body that has gone there.
+        let bounded = |p: DVec3| p.clamp(DVec3::splat(-FARTHEST), DVec3::splat(FARTHEST));
+        let [a, b] = [lo, hi].map(bounded).map(|p| CellPos::under(Meters::new(p.x), Meters::new(p.z)));
+        let from = CellPos::new(a.x - 1, a.z - 1);
+        let (across, down) = (b.x - a.x + 3, b.z - a.z + 3);
+        let height = |(solid, loose): (i64, f64)| {
+            let units = if ground.firm { f64_of(solid) } else { i32::try_from(solid).map_or(0.0, f64::from) + loose };
+            units * UNIT.value()
+        };
+        let heights = ground.ground.heights(from, [across, down]).into_iter().map(height).collect();
+        Self { from, across, heights }
+    }
+
+    /// The height of `cell`'s column, m; no ground outside the window.
+    fn height(&self, cell: CellPos) -> f64 {
+        let (x, z) = (cell.x - self.from.x, cell.z - self.from.z);
+        let at = if (0..self.across).contains(&x) { usize::try_from(z * self.across + x).ok() } else { None };
+        at.and_then(|i| self.heights.get(i)).copied().unwrap_or(f64::NEG_INFINITY)
+    }
+
+    /// The highest of them.
+    fn highest(&self) -> f64 {
+        self.heights.iter().copied().fold(f64::NEG_INFINITY, f64::max)
     }
 }
 
 /// The cell side, m.
 const SIDE: f64 = CELL.value();
+
+/// How far outside a box's own bounds a point of it may come by rounding, m, with room to spare.
+const SLACK: f64 = 1e-6;
+/// Past any world, m.
+const FARTHEST: f64 = 1e9;
 
 /// A prism's height and its four neighbours', for its exposed faces.
 struct Prism {
@@ -54,7 +88,7 @@ struct Prism {
 }
 
 impl Prism {
-    fn at(ground: Columns, cell: CellPos) -> Self {
+    fn at(ground: &Window, cell: CellPos) -> Self {
         let h = |dx: i64, dz: i64| ground.height(CellPos::new(cell.x + dx, cell.z + dz));
         Self { cell, top: h(0, 0), sides: [h(-1, 0), h(1, 0), h(0, -1), h(0, 1)] }
     }
@@ -81,6 +115,14 @@ impl Prism {
 /// Every touch of a box of half extents `half` at `position`, `rotation`, with the ground, out to `margin` apart.
 pub(crate) fn box_touches(ground: Columns, half: DVec3, position: DVec3, rotation: DQuat, margin: f64) -> Vec<Touch> {
     let mut out = Vec::new();
+    let r = kn_math::DMat3::from_quat(rotation);
+    let extent = r.x_axis.abs() * half.x + r.y_axis.abs() * half.y + r.z_axis.abs() * half.z;
+    // A little over it, for a point's own rounding.
+    let ground =
+        &Window::over(ground, position - extent - DVec3::splat(SLACK), position + extent + DVec3::splat(SLACK));
+    if position.y - extent.y - SLACK > ground.highest() + margin {
+        return out;
+    }
     let world_of = |l: DVec3| position + rotation * l;
     // The body's points: along its twelve edges, at most half a cell apart.
     for (a, b) in edges(half) {
@@ -94,8 +136,6 @@ pub(crate) fn box_touches(ground: Columns, half: DVec3, position: DVec3, rotatio
     }
     // The ground's exposed top corners inside the box.
     let inverse = rotation.inverse();
-    let r = kn_math::DMat3::from_quat(rotation);
-    let extent = r.x_axis.abs() * half.x + r.y_axis.abs() * half.y + r.z_axis.abs() * half.z;
     for cell in cells_under(position - extent, position + extent) {
         // A prism that ends under the box has no corner in it.
         if ground.height(cell) < position.y - extent.y {
@@ -136,6 +176,7 @@ pub(crate) fn box_touches(ground: Columns, half: DVec3, position: DVec3, rotatio
 /// The touch of a sphere of `radius` centred at `centre` with each prism under it, out to `margin` apart.
 pub(crate) fn sphere_touches(ground: Columns, radius: f64, centre: DVec3, margin: f64) -> Vec<Touch> {
     let reach = DVec3::new(radius + margin, 0.0, radius + margin);
+    let ground = &Window::over(ground, centre - reach, centre + reach);
     let mut out = Vec::new();
     for cell in cells_under(centre - reach, centre + reach) {
         let prism = Prism::at(ground, cell);
@@ -167,7 +208,7 @@ pub(crate) fn sphere_touches(ground: Columns, radius: f64, centre: DVec3, margin
 }
 
 /// The touch of the body's point `p` with the prism it is over, if it is within `margin` of it.
-fn point_in_ground(ground: Columns, p: DVec3, margin: f64) -> Option<Touch> {
+fn point_in_ground(ground: &Window, p: DVec3, margin: f64) -> Option<Touch> {
     let cell = CellPos::under(Meters::new(p.x), Meters::new(p.z));
     if p.y >= ground.height(cell) + margin {
         return None;
@@ -241,17 +282,9 @@ fn mm(p: DVec3) -> [i64; 3] {
     [integer(p.x * 1000.0), integer(p.y * 1000.0), integer(p.z * 1000.0)]
 }
 
-/// `v` rounded to a whole number, by its bits (|v| bounded to 2⁵²).
+/// `v` rounded to a whole number, (|v| bounded to 2⁵²).
 fn integer(v: f64) -> i64 {
-    let a = libm::round(v.abs()).min(4_503_599_627_370_496.0);
-    let mut out = 0i64;
-    let mut left = if a.is_finite() { a } else { 0.0 };
-    for bit in (0..52).rev() {
-        let w = libm::ldexp(1.0, bit);
-        if left >= w {
-            left -= w;
-            out |= 1 << bit;
-        }
-    }
-    if v < 0.0 { -out } else { out }
+    let a = libm::round(v.abs()).min(4_503_599_627_370_495.0);
+    let n = floor_i64(a).unwrap_or(0);
+    if v < 0.0 { -n } else { n }
 }

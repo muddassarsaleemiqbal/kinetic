@@ -1,6 +1,6 @@
 //! Cells and their neighbours.
 
-use kn_units::Meters;
+use kn_units::{Meters, floor_i64};
 
 /// The side of one cell: 0.125 m, exact in binary (`terrain.md` §2.4).
 pub const CELL: Meters = Meters::new(0.125);
@@ -38,12 +38,8 @@ impl CellPos {
     #[must_use]
     pub fn under(x: Meters, z: Meters) -> Self {
         let c = |m: f64| {
-            let f = libm::floor(m / CELL.value());
-            if f >= 0.0 {
-                crate::relax::floor_u64(f).and_then(|n| i64::try_from(n).ok()).unwrap_or(i64::MAX)
-            } else {
-                crate::relax::floor_u64(-f).and_then(|n| i64::try_from(n).ok()).map_or(i64::MIN, |n| -n)
-            }
+            let cells = m / CELL.value();
+            floor_i64(cells).unwrap_or(if cells >= 0.0 { i64::MAX } else { i64::MIN })
         };
         Self::new(c(x.value()), c(z.value()))
     }

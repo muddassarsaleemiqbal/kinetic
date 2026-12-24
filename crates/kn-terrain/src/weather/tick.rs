@@ -6,7 +6,7 @@
 
 use kn_terrain_soil::{REFERENCE_WIDTH, SoilKind};
 use kn_terrain_world::{CELL, CellPos, Depths, PATCH_CELLS, PUDDLE_MAX_NM, PatchKey, World};
-use kn_units::{Kelvin, Meters, MetersPerSecond, Seconds};
+use kn_units::{Kelvin, Meters, MetersPerSecond, Seconds, floor_u64};
 
 use super::ground::{Cell, Falls};
 use super::heave::{Heave, heave};
@@ -94,16 +94,7 @@ pub(crate) fn surface_kind(world: &World, cell: CellPos) -> Option<SoilKind> {
 /// the conversion is exact).
 pub(crate) fn nanometres(rate: MetersPerSecond, dt: Seconds) -> u32 {
     let nm = (rate.value() * dt.value() * 1e9).clamp(0.0, f64::from(PUDDLE_MAX_NM));
-    let mut out = 0u32;
-    let mut left = libm::round(nm);
-    for bit in (0..32).rev() {
-        let w = f64::from(1u32 << bit);
-        if left >= w {
-            left -= w;
-            out |= 1 << bit;
-        }
-    }
-    out
+    floor_u64(libm::round(nm)).and_then(|n| u32::try_from(n).ok()).unwrap_or(0)
 }
 
 /// Runs the weather over every made patch, in patch order, for a tick of `dt`; what [`weather_over`] gives back.

@@ -69,13 +69,18 @@ impl FinePatch {
         let mut original = Vec::with_capacity(PATCH_AREA);
         let mut strata = Vec::with_capacity(PATCH_AREA);
         let mut moisture_frost = Vec::with_capacity(PATCH_AREA);
+        let half = PATCH_CELLS / 2;
         for z in 0..PATCH_CELLS {
-            for x in 0..PATCH_CELLS {
-                let cell = CellPos::new(o.x + x, o.z + z);
-                let h = ground.height_units(cell);
-                original.push(i32::try_from(h).unwrap_or(if h < 0 { i32::MIN } else { i32::MAX }));
-                strata.push(ground.strata_index(cell));
-                moisture_frost.push(u16::from_be_bytes([ground.base_moisture(cell), 0]));
+            for square in [0, half] {
+                // The macro ground is read once for the 16 cells a square of its nodes covers.
+                let first = CellPos::new(o.x + square, o.z + z);
+                let (nodes, under) = (ground.nodes(first), (ground.strata_index(first), ground.base_moisture(first)));
+                for x in 0..half {
+                    let h = nodes.height_units(CellPos::new(first.x + x, first.z));
+                    original.push(i32::try_from(h).unwrap_or(if h < 0 { i32::MIN } else { i32::MAX }));
+                    strata.push(under.0);
+                    moisture_frost.push(u16::from_be_bytes([under.1, 0]));
+                }
             }
         }
         Self {

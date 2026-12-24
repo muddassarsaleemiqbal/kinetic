@@ -5,6 +5,7 @@ mod map;
 mod tile;
 
 pub use map::MacroMap;
+pub(crate) use map::Nodes;
 pub use tile::{MACRO_CELLS_PER_TILE, MacroCell, MacroTile};
 
 #[cfg(test)]

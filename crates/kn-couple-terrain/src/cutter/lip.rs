@@ -3,7 +3,7 @@
 
 use kn_math::DVec3;
 use kn_terrain_world::{CELL, CellPos, UNIT};
-use kn_units::Meters;
+use kn_units::{Meters, floor_u64};
 
 /// A lip's forward direction from its ends: `+y × (ends[1] − ends[0])`, level, a unit vector (zero for a lip
 /// standing upright).
@@ -42,17 +42,8 @@ pub(crate) fn share(total: u64, part: f64) -> u64 {
     u64::try_from(u128::from(total) * millionths / 1_000_000).unwrap_or(total)
 }
 
-/// A whole `f` in `i32`'s range as an `i32`, by halving.
+/// A whole `f` in `i32`'s range as an `i32`.
 fn to_i32(f: f64) -> i32 {
-    let neg = f < 0.0;
-    let mut left = libm::fabs(f);
-    let mut out: i32 = 0;
-    for bit in (0..31).rev() {
-        let w = libm::ldexp(1.0, bit);
-        if left >= w {
-            left -= w;
-            out |= 1 << bit;
-        }
-    }
-    if neg { -out } else { out }
+    let n = floor_u64(libm::fabs(f).clamp(0.0, 2_147_483_647.0)).and_then(|n| i32::try_from(n).ok()).unwrap_or(0);
+    if f < 0.0 { -n } else { n }
 }

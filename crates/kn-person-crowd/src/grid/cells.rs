@@ -10,24 +10,9 @@ pub struct Grid {
     entries: Vec<(i64, i64, usize)>,
 }
 
-/// The floor of `v` as a whole number, bounded to ±2⁴⁰ (far past any world at any cell size), by its bits.
+/// The floor of `v` as a whole number, bounded to ±2⁴⁰ (far past any world at any cell size).
 fn floor_whole(v: f64) -> i64 {
-    let f = v.clamp(-1_099_511_627_776.0, 1_099_511_627_776.0).floor();
-    let mut left = f.abs();
-    let mut out = 0_i64;
-    for bit in (0..41).rev() {
-        let w = libm_ldexp(bit);
-        if left >= w {
-            left -= w;
-            out |= 1_i64 << bit;
-        }
-    }
-    if f < 0.0 { -out } else { out }
-}
-
-/// `2^bit` for `bit` in 0..64.
-fn libm_ldexp(bit: u32) -> f64 {
-    f64::from(1_u32 << (bit % 32)) * if bit >= 32 { 4_294_967_296.0 } else { 1.0 }
+    kn_units::floor_i64(v.clamp(-1_099_511_627_776.0, 1_099_511_627_776.0)).unwrap_or(0)
 }
 
 impl Grid {

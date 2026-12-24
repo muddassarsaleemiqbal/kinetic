@@ -1,6 +1,6 @@
 //! A ledger of soil by kind, in ticks.
 
-use kn_units::Kilograms;
+use kn_units::{Kilograms, floor_u64};
 
 use crate::SoilKind;
 
@@ -37,21 +37,9 @@ pub fn ticks_in(mass: Kilograms) -> Option<(u64, Kilograms)> {
     Some((ticks, Kilograms::new(rest)))
 }
 
-/// A whole number in `0..2³²` as a `u32`, by bisection on its bits (no float-to-integer cast).
+/// A whole number in `0..2³²` as a `u32`.
 fn u32_of(x: f64) -> Option<u32> {
-    if !(0.0..4_294_967_296.0).contains(&x) || libm::floor(x) != x {
-        return None;
-    }
-    let mut out = 0u32;
-    let mut left = x;
-    for bit in (0..32).rev() {
-        let w = f64::from(1u32 << bit);
-        if left >= w {
-            left -= w;
-            out |= 1 << bit;
-        }
-    }
-    Some(out)
+    floor_u64(x).filter(|_| libm::floor(x) == x).and_then(|n| u32::try_from(n).ok())
 }
 
 /// The mass of `ticks` whole ticks, exact below 2⁵³ ticks.

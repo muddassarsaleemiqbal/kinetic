@@ -11,7 +11,7 @@ use kn_math::DVec3;
 use kn_terrain::{Edit, TRODDEN, cell_middle, snow_ahead};
 use kn_terrain_contact::PatchQuery;
 use kn_terrain_world::{CELL, CellPos, World as Ground};
-use kn_units::{Meters, Seconds};
+use kn_units::{Meters, Seconds, floor_u64};
 
 use super::super::wheel::State;
 
@@ -37,13 +37,7 @@ pub(super) fn due(owed: &mut f64, glazed: f64) -> u8 {
         *owed = 0.0;
         return 0;
     }
-    let mut steps = 0_u8;
-    for bit in (0..8).rev() {
-        let next = steps | (1 << bit);
-        if f64::from(next) <= left * *owed {
-            steps = next;
-        }
-    }
+    let steps = floor_u64((left * *owed).clamp(0.0, 255.0)).and_then(|n| u8::try_from(n).ok()).unwrap_or(0);
     *owed -= f64::from(steps) / left;
     steps
 }

@@ -4,6 +4,7 @@
 mod cover;
 mod hold;
 mod roof;
+mod scan;
 mod shadow;
 mod store;
 mod surfaces;

@@ -78,14 +78,7 @@ impl SnowCover {
 
 /// The nearest whole number to `x`, none below nought.
 fn whole(x: f64) -> u32 {
-    let mut n = 0u32;
-    for bit in (0..17).rev() {
-        let next = n | (1 << bit);
-        if f64::from(next) <= x + 0.5 {
-            n = next;
-        }
-    }
-    n
+    kn_units::floor_u64((x + 0.5).clamp(0.0, 131_071.0)).and_then(|n| u32::try_from(n).ok()).unwrap_or(0)
 }
 
 #[cfg(test)]

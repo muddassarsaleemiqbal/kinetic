@@ -7,7 +7,7 @@
 use kn_math::DVec3;
 use kn_terrain_contact::PatchCommit;
 use kn_terrain_world::{CELL, CellPos, UNIT};
-use kn_units::Meters;
+use kn_units::{Meters, floor_i64, floor_u64};
 
 use crate::Edit;
 
@@ -70,7 +70,7 @@ fn edits(commit: &PatchCommit, floor_at: impl Fn(DVec3) -> i64) -> Vec<Edit> {
     let right = DVec3::new(commit.right[0], 0.0, commit.right[2]).normalize_or_zero();
     let berm = |p: DVec3| CellPos::under(Meters::new(p.x), Meters::new(p.z));
     let share = ((commit.lateral_berm_bias.clamp(-1.0, 1.0) + 1.0) * 0.5 * 65_535.0).clamp(0.0, 65_535.0);
-    let right_share = (0u16..=u16::MAX).find(|&k| f64::from(k) >= libm::floor(share)).unwrap_or(u16::MAX);
+    let right_share = floor_u64(share).and_then(|n| u16::try_from(n).ok()).unwrap_or(u16::MAX);
     let side = right * (0.5 * (commit.width.value() + CELL.value()));
     cells_under((commit.centre, commit.forward, commit.right), (commit.length, commit.width))
         .into_iter()
@@ -141,17 +141,7 @@ pub fn floor_units(height: f64) -> i64 {
 
 /// The floor of `v` as a whole number, saturating near ±2³¹ (±86 km of 40 µm units, past any ground).
 fn whole(v: f64) -> i64 {
-    let f = libm::floor(v.clamp(-2_147_483_647.0, 2_147_483_647.0));
-    let (neg, mut left) = (f < 0.0, libm::fabs(f));
-    let mut out: i64 = 0;
-    for bit in (0..31).rev() {
-        let w = libm::ldexp(1.0, bit);
-        if left >= w {
-            left -= w;
-            out |= 1 << bit;
-        }
-    }
-    if neg { -out } else { out }
+    floor_i64(v.clamp(-2_147_483_647.0, 2_147_483_647.0)).unwrap_or(0)
 }
 
 /// `n` as an `f64` (exact for any cell index here).

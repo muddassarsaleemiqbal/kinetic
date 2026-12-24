@@ -11,7 +11,7 @@
 //! pass and cuts what stands there then, at the depth it then has, and a stroke that runs for hours holds no more than
 //! the cells about its lip.
 
-use kn_units::Meters;
+use kn_units::{Meters, floor_i64};
 
 use super::clip::area_in_square;
 
@@ -167,19 +167,10 @@ fn cell_of(v: f64) -> i64 {
     whole(libm::floor(v.clamp(-1_099_511_627_776.0, 1_099_511_627_776.0)))
 }
 
-/// A whole `v` (|v| ≤ 2⁵²) as an `i64`, toward zero, by its bits.
+/// A whole `v` (|v| ≤ 2⁵²) as an `i64`, toward zero.
 fn whole(v: f64) -> i64 {
-    let a = libm::trunc(v.abs()).min(4_503_599_627_370_496.0);
-    let mut out = 0i64;
-    let mut left = a;
-    for bit in (0..52).rev() {
-        let w = libm::ldexp(1.0, bit);
-        if left >= w {
-            left -= w;
-            out |= 1 << bit;
-        }
-    }
-    if v < 0.0 { -out } else { out }
+    let n = floor_i64(v.abs().min(4_503_599_627_370_495.0)).unwrap_or(0);
+    if v < 0.0 { -n } else { n }
 }
 
 /// `n` as an `f64`, exact for |n| < 2⁵³.

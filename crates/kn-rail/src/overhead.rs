@@ -8,7 +8,7 @@
 //!
 //! Its spans close on themselves, so a train can run on it for ever; a little damping takes its own waves out before it meets them.
 
-use kn_units::{Meters, Newtons, Seconds};
+use kn_units::{Meters, Newtons, Seconds, floor_u64};
 
 /// A node each half metre.
 const DX: f64 = 0.5;
@@ -144,14 +144,8 @@ impl Overhead {
         let n = self.nodes.len().max(1);
         let along = libm::fmod(at / DX, self.length().value() / DX);
         let whole = libm::floor(along);
-        let mut first = 0_usize;
-        // The node below, without a cast.
-        for bit in (0..20).rev() {
-            let with = first | (1 << bit);
-            if f64::from(u32::try_from(with).unwrap_or(u32::MAX)) <= whole {
-                first = with;
-            }
-        }
+        // The node below.
+        let first = floor_u64(whole.clamp(0.0, 1_048_575.0)).and_then(|n| usize::try_from(n).ok()).unwrap_or(0);
         weights(along - whole).into_iter().zip(0..).map(move |(w, k): (f64, usize)| ((first + n + k - 1) % n, w))
     }
 

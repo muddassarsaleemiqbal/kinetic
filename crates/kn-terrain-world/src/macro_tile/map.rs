@@ -78,13 +78,27 @@ impl MacroMap {
     /// bilinearly in exact integers and rounded down, so every machine gives the same number.
     #[must_use]
     pub fn height_units(&self, cell: CellPos) -> i64 {
-        // A fine cell's centre is (2x + 1)/16 m east, which is (2x + 1)/32 of the 2 m node spacing.
-        let (ux, uz) = (2 * cell.x + 1, 2 * cell.z + 1);
-        let (i, fx) = (ux.div_euclid(32), ux.rem_euclid(32));
-        let (j, fz) = (uz.div_euclid(32), uz.rem_euclid(32));
-        let e = |di: i64, dj: i64| i64::from(self.node(i + di, j + dj).elevation_mm);
-        let sum =
-            (32 - fx) * (32 - fz) * e(0, 0) + fx * (32 - fz) * e(1, 0) + (32 - fx) * fz * e(0, 1) + fx * fz * e(1, 1);
+        self.nodes(cell).height_units(cell)
+    }
+
+    /// The four nodes round `cell`'s centre, and round every other's in its 16 by 16: a fine cell's centre is (2x + 1)/16 m east, which is (2x + 1)/32 of
+    /// the nodes' 2 m.
+    pub(crate) fn nodes(&self, cell: CellPos) -> Nodes {
+        let (i, j) = ((2 * cell.x + 1).div_euclid(32), (2 * cell.z + 1).div_euclid(32));
+        Nodes([(0, 0), (1, 0), (0, 1), (1, 1)].map(|(di, dj)| i64::from(self.node(i + di, j + dj).elevation_mm)))
+    }
+}
+
+/// The heights of the four nodes round a square of 16 by 16 fine cells, north-west, north-east, south-west, south-east, mm.
+#[derive(Clone, Copy)]
+pub(crate) struct Nodes([i64; 4]);
+
+impl Nodes {
+    /// The ground's height at the centre of `cell`, one of theirs, in 40 µm units ([`MacroMap::height_units`]).
+    pub(crate) fn height_units(self, cell: CellPos) -> i64 {
+        let (fx, fz) = ((2 * cell.x + 1).rem_euclid(32), (2 * cell.z + 1).rem_euclid(32));
+        let [nw, ne, sw, se] = self.0;
+        let sum = (32 - fx) * (32 - fz) * nw + fx * (32 - fz) * ne + (32 - fx) * fz * sw + fx * fz * se;
         (sum * UNITS_PER_MM).div_euclid(1024)
     }
 }

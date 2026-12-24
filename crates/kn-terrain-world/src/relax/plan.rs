@@ -5,7 +5,8 @@ use kn_units::Meters;
 
 use crate::coord::{BLOCK_CELLS, BlockKey, CellPos, DIRS, UNIT, UNITS_PER_CELL};
 use crate::loose::BLOCK_AREA;
-use crate::relax::share::{apportion, floor_u64, real};
+use crate::relax::floor_u64;
+use crate::relax::share::{apportion, real};
 use crate::relax::window::{Window, loose_units};
 use crate::world::World;
 

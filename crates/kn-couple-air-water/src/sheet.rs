@@ -289,16 +289,9 @@ impl IceSheet {
     }
 }
 
-/// The whole number at or under `v`, from 0 to 65,535, bit by bit.
+/// The whole number at or under `v`, from 0 to 65,535.
 fn whole_under(v: f64) -> u32 {
-    let mut out = 0_u32;
-    for bit in (0..16).rev() {
-        let more = out | 1 << bit;
-        if f64::from(more) <= v {
-            out = more;
-        }
-    }
-    out
+    kn_units::floor_u64(v.clamp(0.0, 65_535.0)).and_then(|n| u32::try_from(n).ok()).unwrap_or(0)
 }
 
 #[cfg(test)]

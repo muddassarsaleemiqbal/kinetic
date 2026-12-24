@@ -182,15 +182,9 @@ pub fn under(at: DVec3, heading: DVec3, sole: &Sole, ground: &impl Ground) -> (f
 }
 
 /// The whole number of pieces, at least one and at most 2¹⁶, that cut a span `x` units long into pieces of at most
-/// one unit, by bisection on its bits (no float-to-integer cast).
+/// one unit.
 fn pieces(x: f64) -> u32 {
     let x = det::clamp(x, 1.0, 65_536.0);
-    let mut out = 0_u32;
-    for bit in (0..17).rev() {
-        let w = 1_u32 << bit;
-        if f64::from(out | w) <= x {
-            out |= w;
-        }
-    }
+    let out = kn_units::floor_u64(x).and_then(|n| u32::try_from(n).ok()).unwrap_or(0);
     if f64::from(out) < x { out.saturating_add(1) } else { out }
 }
