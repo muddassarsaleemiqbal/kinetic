@@ -111,6 +111,7 @@ impl World {
         let unchanged = self.planned.as_ref().is_some_and(|(_, e, _)| *e == self.edits) && !self.sleep_unsearched;
         if unchanged && !self.trees.par_iter().with_min_len(TREE_CHUNK).any(|t| !t.asleep && !t.links.is_empty()) {
             self.steps += 1;
+            self.asked.forget();
             return false;
         }
         // Contacts are found every `detect_steps` steps, with a speculative margin for that many steps' motion
@@ -246,6 +247,7 @@ impl World {
         self.pushes.clear();
         self.kicks.clear();
         self.steps += 1;
+        self.asked.forget();
     }
 
     /// The step's substeps through the general solver. The loops' armature, set before the step from their weight

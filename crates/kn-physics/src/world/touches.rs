@@ -35,11 +35,12 @@ impl World {
         if h <= 0.0 {
             return;
         }
-        for pair in self.contacts.pairs() {
+        self.each_pair_of(bi, |k| {
+            let Some(pair) = self.contacts.pairs().get(k) else { return };
             let (sign, own, other) = match (pair.a == bi, pair.b == bi) {
                 (_, true) => (1.0, pair.b, pair.a),
                 (true, false) => (-1.0, pair.a, pair.b),
-                _ => continue,
+                _ => return,
             };
             let pose = self.pose_of(own);
             for p in self.contacts.points_of(pair) {
@@ -54,7 +55,7 @@ impl World {
                     other_mass: self.mass_at(other, at, normal),
                 });
             }
-        }
+        });
     }
 
     /// Body `b`'s own link's mass at `at` along `n`; infinite for a fixed or removed body.

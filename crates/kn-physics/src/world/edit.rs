@@ -225,11 +225,7 @@ impl World {
             }
         }
         let joints = out.len();
-        for (k, pair) in self.contacts.pairs().iter().enumerate() {
-            if pair.a == bi || pair.b == bi {
-                self.pair_loads_on(k, body, out);
-            }
-        }
+        self.each_pair_of(bi, |k| self.pair_loads_on(k, body, out));
         let contacts = out.len() - joints;
         for e in &self.externals {
             self.row_loads_on(e, bi, out);

@@ -219,9 +219,21 @@ impl Walker {
 
     /// Sets the drives for the next step of the world.
     pub fn control(&mut self, world: &mut World) {
+        self.press_down(world);
+        let posture = self.look(world);
+        self.act(world, &posture);
+    }
+
+    /// What is soft under them takes their boots' load of the last step.
+    pub(crate) fn press_down(&mut self, world: &mut World) {
         if let Some(mire) = &mut self.mire {
             mire.prepare(world, &self.person);
         }
+    }
+
+    /// The posture they go for, from the world as the last step left it: nothing in it is touched, so that everyone looks
+    /// at once (decisions §1369).
+    pub(crate) fn look(&mut self, world: &World) -> Posture {
         let mut posture: Posture = match self.phase {
             Phase::Waiting(_) | Phase::Fallen(_) => self.person.balance_posture(world, DVec3::X),
             Phase::Climbing(_) => self.climbing_posture(world),
@@ -235,9 +247,6 @@ impl Walker {
                 self.person.walking_posture(world, DVec3::X, MetersPerSecond::new(0.0), &under)
             }
         };
-        if let Some(water) = self.lane.water() {
-            let _ = self.person.wet(world, &water);
-        }
         if let (Some(c), Some(grips), false) = (self.carried, self.grips(world), self.is_down()) {
             for (side, grip) in &grips {
                 let _ = self.person.reach_posture(world, *side, grip, Radians::new(0.3), &mut posture);
@@ -245,7 +254,15 @@ impl Walker {
             let share = 0.5 * foot_load(self.load).value();
             posture.hands = c.grasps.map(|g| g.and_then(|g| g.load(world, share)));
         }
-        self.person.hold(world, &posture);
+        posture
+    }
+
+    /// Sets the drives for `posture`, in what water their lane has.
+    pub(crate) fn act(&mut self, world: &mut World, posture: &Posture) {
+        if let Some(water) = self.lane.water() {
+            let _ = self.person.wet(world, &water);
+        }
+        self.person.hold(world, posture);
     }
 
     /// The posture of getting out of a walled pool: along to its wall, out over the edge, and up again after it.

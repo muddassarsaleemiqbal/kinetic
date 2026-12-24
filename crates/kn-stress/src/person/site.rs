@@ -10,6 +10,7 @@ pub use keep::round_trip;
 
 use std::time::Instant;
 
+use kn_couple_person::Posture;
 use kn_couple_person::lod::Near;
 use kn_math::DVec3;
 use kn_person::body::Segment;
@@ -21,6 +22,7 @@ use kn_person::{PersonId, PersonWorld};
 use kn_physics::{BodyDesc, Material, Pose, Shape, World};
 use kn_units::{Amps, Kelvin, Kilograms, Meters, MetersPerSecond};
 use kn_weather_lightning::{Earth, Shock, Stroke};
+use rayon::prelude::*;
 
 use self::heated::Heated;
 use super::athletes::Athletes;
@@ -42,6 +44,8 @@ use crate::Hasher;
 
 /// The steps in a 60 fps frame: four of 240 Hz.
 pub const STEPS_PER_FRAME: u32 = 4;
+/// The least people a thread looks round for: a look takes some 100 µs.
+const ASIDE: usize = 2;
 /// Steps in a second.
 const SECOND: u64 = 240;
 /// The river's and the ford's water: a stream in spring, 6 °C.
@@ -573,10 +577,19 @@ impl Party {
             super::gale::storm(world, self.riders.iter_mut().map(|(r, _)| r), t);
         }
         for (w, _) in &mut self.walkers {
-            w.control(world);
+            w.press_down(world);
         }
-        for (r, _) in &mut self.riders {
-            r.control(world);
+        // Everyone looks at the world side by side, then each sets their own drives, in order: the same as one after another,
+        // since no one's drives are anything another looks at (decisions §1369).
+        let postures: Vec<Posture> =
+            self.walkers.par_iter_mut().with_min_len(ASIDE).map(|(w, _)| w.look(world)).collect();
+        for ((w, _), posture) in self.walkers.iter_mut().zip(&postures) {
+            w.act(world, posture);
+        }
+        let postures: Vec<Posture> =
+            self.riders.par_iter_mut().with_min_len(ASIDE).map(|(r, _)| r.look(world)).collect();
+        for ((r, _), posture) in self.riders.iter_mut().zip(postures) {
+            r.act(world, posture);
         }
         for (d, _) in &mut self.drivers {
             d.control(world);

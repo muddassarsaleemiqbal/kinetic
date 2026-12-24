@@ -6,7 +6,7 @@
 //! (`F = c (v_want − v)`, implicit), as PER-03's tests build it. The worker joins the deck's island (two-way): the
 //! one-way staggered coupling of `person.md` §5 is not built yet.
 
-use kn_couple_person::Person;
+use kn_couple_person::{Person, Posture};
 use kn_math::{DQuat, DVec3, det};
 use kn_person::body::{Build, Layout, Segment};
 use kn_physics::{
@@ -281,7 +281,17 @@ impl Rider {
 
     /// Sets the drives for the next step.
     pub fn control(&mut self, world: &mut World) {
-        let mut posture = self.person.balance_posture(world, self.facing);
+        let posture = self.look(world);
+        self.act(world, posture);
+    }
+
+    /// The posture they balance in, from the world as the last step left it ([`super::walker::Walker::look`]).
+    pub(crate) fn look(&mut self, world: &World) -> Posture {
+        self.person.balance_posture(world, self.facing)
+    }
+
+    /// Sets the drives for `posture`, their hands on the rail where there is one.
+    pub(crate) fn act(&mut self, world: &mut World, mut posture: Posture) {
         let top = self.deck.top(world);
         if let Some(rail) = self.rail.as_mut().filter(|_| self.fallen.is_none()) {
             rail.hold(world, &mut self.person, (self.facing, top), &mut posture);

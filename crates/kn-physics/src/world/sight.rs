@@ -12,8 +12,7 @@ impl World {
     /// collides with and that are not in `except`, and the share of the way it meets it at. A body the way starts in
     /// is passed over. `None` with nothing between, or for a `mover` not in this world.
     ///
-    /// Every body is looked at, most by their distance from the way alone: for a question asked now and then, not of
-    /// every body every step.
+    /// Every body is looked at, nearly all by a ball about it alone, found once a step for all who ask (`asked.rs`).
     #[must_use]
     pub fn first_between(
         &self,
@@ -26,17 +25,18 @@ impl World {
         self.bodies.get(mover)?;
         let except: Vec<usize> = except.iter().map(|&b| self.at(b)).collect();
         let mut first: Option<(usize, f64)> = None;
-        for (i, body) in self.bodies.iter().enumerate() {
+        self.each_body_along((from, to), radius.value(), |i| {
+            let Some(body) = self.bodies.get(i) else { return };
             if i == mover || matches!(body.place, Place::Removed) || except.contains(&i) {
-                continue;
+                return;
             }
             let Some(share) = kn_contact::probe::struck(body, self.pose_of(i), (from, to), radius.value()) else {
-                continue;
+                return;
             };
             if first.is_none_or(|(_, s)| share < s) && self.collidable((mover.min(i), mover.max(i))) {
                 first = Some((i, share));
             }
-        }
+        });
         first.map(|(i, share)| (self.body_id(i), share))
     }
 

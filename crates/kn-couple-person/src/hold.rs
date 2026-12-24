@@ -133,8 +133,9 @@ impl Person {
             let g = posture.gravity.unwrap_or(world.settings().gravity);
             self.static_torques_under(world, &posture.feet, &posture.hands, g)
         };
+        let grounds = [Segment::FootLeft, Segment::FootRight].map(|foot| self.ground_under(world, foot));
         for (joint, torque) in Joint::ALL.iter().zip(statics) {
-            self.hold_joint(world, *joint, posture, torque);
+            self.hold_joint(world, (*joint, torque), posture, grounds);
         }
         self.hold_stops(world);
     }
@@ -186,7 +187,14 @@ impl Person {
         }
     }
 
-    fn hold_joint(&mut self, world: &mut World, joint: Joint, posture: &Posture, statics: DVec3) {
+    /// Sets `joint`'s rows for `posture` over its static torque, each foot on its ground in `grounds`, if it has one.
+    fn hold_joint(
+        &mut self,
+        world: &mut World,
+        (joint, statics): (Joint, DVec3),
+        posture: &Posture,
+        grounds: [Option<BodyId>; 2],
+    ) {
         let i = joint.index();
         let gains = self.gains_for(joint, posture);
         let (Some(e), Some(rows), Some(axes), Some(gain), Some(&id), Some(&parent)) = (
@@ -217,15 +225,14 @@ impl Person {
             _ => None,
         };
         let standing = match joint {
-            Joint::AnkleLeft => self.stance(world, 0, posture.ankle_torques.first().copied().flatten()),
-            Joint::AnkleRight => self.stance(world, 1, posture.ankle_torques.get(1).copied().flatten()),
+            Joint::AnkleLeft => self.stance(world, 0, posture.ankle_torques.first().copied().flatten().zip(grounds[0])),
+            Joint::AnkleRight => self.stance(world, 1, posture.ankle_torques.get(1).copied().flatten().zip(grounds[1])),
             _ => false,
         };
         // A twist spring is slack only while both feet stand, asked to and down: on one foot, the ground's grip alone
         // would let the swinging leg turn the body about the stance foot, as it did a foot still in the air after a
         // closing step (§375).
-        let both = posture.ankle_torques.iter().all(Option::is_some)
-            && [Segment::FootLeft, Segment::FootRight].iter().all(|f| self.ground_under(world, *f).is_some());
+        let both = posture.ankle_torques.iter().all(Option::is_some) && grounds.iter().all(Option::is_some);
         let gives = posture.gives(joint).is_some();
         let turning = self
             .bodies
@@ -296,13 +303,11 @@ impl Person {
         }
     }
 
-    /// Sets foot `side`'s stance row to `torque` on its shank against the ground it stands on, making the row if the
+    /// Sets foot `side`'s stance row to a torque on its shank against the ground it stands on, making the row if the
     /// ground is new; slackens it if there is no torque or no ground. Whether the torque is carried.
-    fn stance(&mut self, world: &mut World, side: usize, torque: Option<DVec3>) -> bool {
-        let (foot, shank) =
-            if side == 0 { (Segment::FootLeft, Segment::ShankLeft) } else { (Segment::FootRight, Segment::ShankRight) };
-        let ground = torque.and_then(|_| self.ground_under(world, foot));
-        let (Some(t), Some(ground), Some(shank)) = (torque, ground, self.body(shank)) else {
+    fn stance(&mut self, world: &mut World, side: usize, torque: Option<(DVec3, BodyId)>) -> bool {
+        let shank = if side == 0 { Segment::ShankLeft } else { Segment::ShankRight };
+        let (Some((t, ground)), Some(shank)) = (torque, self.body(shank)) else {
             if let Some((row, _)) = self.stance_rows.get(side).copied().flatten() {
                 world.set_external_row(row, slack());
             }

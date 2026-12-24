@@ -33547,3 +33547,37 @@ Nothing else changes: every sum is taken in the same order, and the hashes of th
 | T3 dozer | 30.3 (22.8 at its best) | 18.0 (15.4) |
 
 **Left.** All of it still runs on one thread of four, which is the next piece.
+
+## 1368. What a world finds once a step for all who ask (`kn_physics::world::asked`; the people's scenes, S37 to S40) (2026-12-24)
+
+**Context.** The hundred workers of scene P1 took 21.7 ms a frame to look at the world and set their muscles, on one
+thread, and 18 of it was two questions. `World::touches`, what presses on this foot, hand or trunk, went over every
+touching pair of the site; `World::first_between`, what stands before this hand, over every body. Each worker asks the
+first some fifteen times a step and, with a load in hand, the second six times.
+
+**Decision.** Each is found for every body at once, the first time anyone asks after a step: the places of the pairs each
+body is the higher one of (the ones it is the lower of already lie together, sorted), by one count and one pass; and
+the ball about each body, its coordinates side by side, eight looked at together. `touches`, `body_loads` and
+`first_between` read them. The answers are the same to the bit and come in the same order: the balls only leave out what
+the exact test would, a hair wider than its own first look. Neither is part of the world's state, in a save, a hash or a
+comparison: they are dropped when a step ends, and read only while the count of steps, edits, moves, bodies and pairs is
+what it was when they were made. Asked of a world edited since, the question goes over everything, as it did.
+
+**Rejected.** The broad phase's grid for the bodies: its boxes hold what a body can reach in the step after the search,
+and a body struck in that step may stand outside its own, so a hand could reach through it. Asking the caller to carry an
+index, as `load_index` has it: every law of a person's would have to pass it on.
+
+## 1369. The people of a site look side by side and act in turn (`kn_stress::person::site`) (2026-12-24)
+
+**Context.** After §1368 the same workers took 12.5 ms, still one after another.
+
+**Decision.** A walker's or a rider's step is a look, which reads the world as the last step left it and works out the
+posture they go for, and an act, which sets their own muscles' rows and the water's push on them. Nothing one of them
+sets is anything another looks at, so all look at once, on the thread pool, and then act in the order they always did.
+A foot's ground is found once a step for the fifteen joints, not for each.
+
+Measured on the cloud machine, 20 frames after 10, controllers alone: P1-site 21.7, then 12.5 (§1368), then 8.1 ms a
+frame; P5-everything 15.8, 11.3, 9.4; P2 and P3, whose people carry nothing, 3.4 and 2.0 to 2.8 and 1.8. All four scenes
+end on the same hash as before.
+
+**Left.** The acts, some 6 ms of the 8: setting thirty rows a person, one after another.
