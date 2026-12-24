@@ -32232,3 +32232,15 @@ tube, a car's door and the hull of a machine came out as brown as wood, and the 
 **The decision.** `Paint::named` knows a metal, and glass, by its stiffness first, which thinning leaves as it is: steel from 150 GPa, iron from 90, aluminium from 60, and glass there if it is
 brittle; wood from 5 GPa, and ice there if it is as weak and light as ice. The rest it knows by its density as before, with concrete, stone and soil from 1500 kg/m³. The labels of the damage lab and the paints of the physics lab, which had their
 own copies of the rule, ask it. The spade's ash shaft and the car door's side window were steel but for their weight; they have ash's and glass's stiffness now.
+
+---
+
+## 1254. Two surfaces in one plane are told where more than a pixel or two shows them (`kn_look_check` `search.rs`; CK-5) (2026-12-24)
+
+The largest person scene was reported for five pairs of surfaces in one plane: arms and legs of people more than a kilometre off, each drawn a little over a pixel wide (`kn_shell::Slim`),
+two metres there, whose widened sides fell by chance in the plane of a lane's edge.
+
+**The decision.** A patch that two surfaces share is told if it covers 2.5 pixels of the picture or more from where the camera stands. What is less is one pixel's own colour, and the check on held
+pictures sees it if it changes. Nothing within reach is let off by it: a pixel of a 45° lens on 720 lines is 23 mm wide at 20 m, and the patch as small as 13 cm².
+
+The same films told of a ram's rod that began in the very plane its barrel does (`Works::ram`): it begins a tenth of the barrel further in.

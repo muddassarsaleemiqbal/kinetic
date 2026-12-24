@@ -79,7 +79,7 @@ fn a_belt_is_as_long_as_it_is_and_its_marks_go_with_it() {
     assert!(low.1.x > low.0.x);
 }
 
-/// A ram's eye is where it is put, its barrel stays by its foot.
+/// A ram's eye is where it is put, its barrel stays by its foot, and its rod runs from within the barrel to the eye.
 #[test]
 fn a_ram_s_rod_follows_its_eye() {
     let ram = |out: f64| {
@@ -88,7 +88,10 @@ fn a_ram_s_rod_follows_its_eye() {
         works.bits
     };
     let (shut, open) = (ram(0.7), ram(1.2));
-    assert!(shut[0] == open[0] && open[3].at.position == DVec3::Y * 1.2 && (open[1].at.scale.x - 1.2).abs() < 1e-6);
+    assert!(shut[0] == open[0] && open[3].at.position == DVec3::Y * 1.2);
+    let rod = &open[1].at;
+    let [near, far] = [-0.5, 0.5].map(|end| rod.position.y + end * f64::from(rod.scale.x));
+    assert!((near - 0.07).abs() < 1e-6 && (far - 1.2).abs() < 1e-6, "{near} {far}");
 }
 
 /// A nine-cylinder radial: a cam ring and nine pushrods stand in the camshaft's and its belt's place, its pistons lie as far apart as they

@@ -53,7 +53,8 @@ impl Slim {
 }
 
 /// What a pixel of the camera's picture covers a metre away, m.
-pub(crate) fn pixel(camera: Option<&Camera>, projection: Option<&Projection>) -> f32 {
+#[must_use]
+pub fn pixel(camera: Option<&Camera>, projection: Option<&Projection>) -> f32 {
     let high = camera.and_then(Camera::physical_viewport_size).map_or(720.0, |s| s.as_vec2().y);
     let Some(Projection::Perspective(lens)) = projection else { return 0.0 };
     2.0 * (0.5 * lens.fov).tan() / high.max(1.0)

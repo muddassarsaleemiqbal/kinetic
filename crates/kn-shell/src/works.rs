@@ -522,8 +522,10 @@ impl Works {
         let turned = DQuat::from_rotation_arc(DVec3::X, along);
         self.put(rod_of(closed, 0.6 * bore), IRON, Placed::at(foot + along * (0.5 * closed)).turned(turned));
         let out = (eye - foot).length().max(closed);
-        let shank = Placed::at(foot + along * (0.5 * out)).turned(turned);
-        self.put(rod_of(1.0, 0.5 * rod), STEEL, shank.scaled([f32_of(out), 1.0, 1.0].into()));
+        // Its near end is in the barrel, not in one plane with the barrel's own.
+        let within = 0.1 * closed;
+        let shank = Placed::at(foot + along * (0.5 * (out + within))).turned(turned);
+        self.put(rod_of(1.0, 0.5 * rod), STEEL, shank.scaled([f32_of(out - within), 1.0, 1.0].into()));
         for end in [foot, eye] {
             self.put(Shape::Sphere { radius: Meters::new(0.62 * rod) }, STEEL, Placed::at(end));
         }

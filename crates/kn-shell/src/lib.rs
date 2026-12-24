@@ -49,6 +49,6 @@ pub use kn_agent::{Bench, round};
 pub use lab::LabPlugin;
 pub use overlay::{OverlayLines, OverlayPlugin};
 pub use scene::ScenePlugin;
-pub use slim::Slim;
+pub use slim::{Slim, pixel};
 pub use stage::{Placed, Stage};
 pub use stamp::StampPlugin;

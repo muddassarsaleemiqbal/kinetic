@@ -3,7 +3,7 @@
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 use kn_math::DVec3;
-use kn_shell::Stage;
+use kn_shell::{Stage, pixel};
 
 use crate::finding::Book;
 use crate::plane::{Triangle, bounds, meet, over};
@@ -11,6 +11,10 @@ use crate::{mesh, plane};
 
 /// The most pairs of triangles looked at: a scene with more says so.
 const MOST: usize = 50_000_000;
+
+/// The least of the picture that a shared patch covers for it to be told, pixels: a slim thing far off is widened to a little over a pixel ([`kn_shell::Slim`]), so
+/// that its sides stand where no side of it is, and by chance in another's plane; a patch no larger than that is one pixel's own colour.
+const SEEN: f64 = 2.5;
 
 /// Whether the scene held now has been searched.
 #[derive(Resource, Default)]
@@ -64,6 +68,14 @@ fn near(s: &Surface, other: [DVec3; 2]) -> Vec<(Triangle, [DVec3; 2])> {
     s.triangles.iter().filter(|(_, b)| meet(*b, other)).copied().collect()
 }
 
+/// The eye and what a pixel covers a metre before it, m; none where no camera looks.
+type Eye = Option<(DVec3, f64)>;
+
+/// Whether a patch of `area` m² about `at` covers enough of the picture to be told.
+fn told(eye: Eye, at: DVec3, area: f64) -> bool {
+    eye.is_none_or(|(eye, pixel)| area >= SEEN * (pixel * (at - eye).length()).powi(2))
+}
+
 /// Searches a scene once when it is held.
 pub(crate) fn planes(
     time: Res<Time<Virtual>>,
@@ -71,7 +83,7 @@ pub(crate) fn planes(
     mut book: ResMut<Book>,
     (meshes, paints): (Res<Assets<Mesh>>, Res<Assets<StandardMaterial>>),
     stage: Res<Stage>,
-    drawn: Query<Shown>,
+    (drawn, cameras): (Query<Shown>, Query<(&Camera, &Projection, &GlobalTransform)>),
 ) {
     if !time.is_paused() {
         searched.0 = false;
@@ -80,6 +92,10 @@ pub(crate) fn planes(
     if core::mem::replace(&mut searched.0, true) {
         return;
     }
+    let eye: Eye = cameras
+        .iter()
+        .next()
+        .map(|(camera, lens, at)| (stage.lab(at.translation()), f64::from(pixel(Some(camera), Some(lens)))));
     let mut looks = Looks::default();
     let mut all: Vec<Surface> =
         drawn.iter().filter_map(|s| surface(s, looks.number(s.1, &paints), &meshes, &stage)).collect();
@@ -109,7 +125,7 @@ pub(crate) fn planes(
                     }
                 }
             }
-            if let Some(at) = at {
+            if let Some(at) = at.filter(|at| told(eye, *at, shared)) {
                 let [one, other] = [a, b].map(|s| s.round[1] - s.round[0]);
                 let what = format!(
                     "two surfaces lie in one plane over {shared:.4} m², about {at:.3}, of things {one:.2} and {other:.2}"
@@ -117,5 +133,19 @@ pub(crate) fn planes(
                 book.fault("CK-5", what);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The same patch of a crate's side is told from 20 m and is less than a pixel from 2 km; with no camera all are.
+    #[test]
+    fn a_patch_within_a_pixel_is_not_told() {
+        let pixel = 2.0 * kn_math::det::tan(core::f64::consts::FRAC_PI_8) / 720.0;
+        let from = |away: f64| told(Some((DVec3::Z * away, pixel)), DVec3::ZERO, 3.7);
+        assert!(from(20.0) && from(500.0) && !from(2_000.0));
+        assert!(told(None, DVec3::ZERO, 1e-3));
     }
 }
