@@ -374,6 +374,8 @@ pub enum HeldRow {
     Coupling(usize),
     /// An external row that binds, or whose spring is too stiff for the substep to follow.
     External(usize),
+    /// A spring's external row soft enough for the substep to follow, by index.
+    Spring(usize),
 }
 
 /// The free root's Runge-Kutta bookkeeping for one substep (centre-of-mass position and velocity, rotation and

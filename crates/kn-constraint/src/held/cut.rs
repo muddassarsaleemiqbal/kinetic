@@ -39,7 +39,7 @@ const SETTLED: f64 = 1e-6;
 
 /// Whose a held force is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-enum Of {
+pub(super) enum Of {
     /// A joint's: its loop's or its stop's.
     Joint(usize),
     /// A gear's, or an external row's that binds.
@@ -47,18 +47,18 @@ enum Of {
 }
 
 /// A loop's, a stop's or such a row's force among the held ones: on which trees, at which places in their `held`, and as it was kept.
-struct Force {
-    parts: Vec<(usize, usize, Held)>,
+pub(super) struct Force {
+    pub(super) parts: Vec<(usize, usize, Held)>,
     /// Its size, N or N·m.
     size: f64,
 }
 
 impl Force {
     /// Holds the share `share` of it.
-    fn hold(&self, trees: &mut [Tree], share: f64) {
+    pub(super) fn hold(&self, trees: &mut [Tree], share: f64) {
         for &(tree, at, whole) in &self.parts {
             if let Some(k) = trees.get_mut(tree).and_then(|t| t.held.get_mut(at)) {
-                (k.force, k.tau) = (whole.force * share, whole.tau * share);
+                (k.force, k.moment, k.tau) = (whole.force * share, whole.moment * share, whole.tau * share);
             }
         }
     }
@@ -122,7 +122,7 @@ impl Scene<'_> {
         if on.is_empty() {
             return;
         }
-        let (owners, forces): (Vec<Of>, Vec<Force>) = self.forces_on(&on).into_iter().unzip();
+        let (owners, forces): (Vec<Of>, Vec<Force>) = self.forces_on(&on, false).into_iter().unzip();
         self.ready_passes(&on);
         let with = (self.statics, self.settings.gravity, h);
         let whole = partings(self.trees, &on, &forces, with);
@@ -142,41 +142,50 @@ impl Scene<'_> {
         }
         for ((share, f), of) in needed(&free, &answers).into_iter().zip(&forces).zip(owners) {
             f.hold(self.trees, share);
-            let joint = match of {
-                Of::Joint(joint) => joint,
-                Of::Row(row) => {
-                    let let_go = match row {
-                        HeldRow::Coupling(c) => self.couplings.get_mut(c).map(|c| &mut c.let_go),
-                        HeldRow::External(e) => self.externals.get_mut(e).map(|e| &mut e.let_go),
-                    };
-                    if let Some(let_go) = let_go {
-                        *let_go = 1.0 - (1.0 - *let_go) * share;
-                    }
-                    continue;
+            self.let_go(of, f, share);
+        }
+    }
+
+    /// Takes down that only the share `share` of the force `f`, whose it is `of`, is held.
+    pub(super) fn let_go(&mut self, of: Of, f: &Force, share: f64) {
+        let joint = match of {
+            Of::Joint(joint) => joint,
+            Of::Row(row) => {
+                let let_go = match row {
+                    HeldRow::Coupling(c) => self.couplings.get_mut(c).map(|c| &mut c.let_go),
+                    HeldRow::External(e) | HeldRow::Spring(e) => self.externals.get_mut(e).map(|e| &mut e.let_go),
+                };
+                if let Some(let_go) = let_go {
+                    *let_go = 1.0 - (1.0 - *let_go) * share;
                 }
-            };
-            let Some(j) = self.joints.get_mut(joint) else { continue };
-            if j.place == JointPlace::Loop {
-                j.let_go = 1.0 - share;
-            } else {
-                j.held = j.held.map(|x| x * share);
+                return;
             }
-            // Found here, the stop is a constant force like the rest: its joint does not lean on it (`lean.rs`).
-            for &(tree, at, _) in &f.parts {
-                if let Some(k) = self.trees.get_mut(tree).and_then(|t| t.held.get_mut(at)) {
-                    k.stop = false;
-                }
+        };
+        let Some(j) = self.joints.get_mut(joint) else { return };
+        if j.place == JointPlace::Loop {
+            j.let_go = 1.0 - (1.0 - j.let_go) * share;
+        } else {
+            j.held = j.held.map(|x| x * share);
+        }
+        // Found here, the stop is a constant force like the rest: its joint does not lean on it (`lean.rs`).
+        for &(tree, at, _) in &f.parts {
+            if let Some(k) = self.trees.get_mut(tree).and_then(|t| t.held.get_mut(at)) {
+                k.stop = false;
             }
         }
     }
 
-    /// The loops', stops' and binding rows' forces held on the trees `on`, by whose they are.
-    fn forces_on(&self, on: &[usize]) -> BTreeMap<Of, Force> {
+    /// The loops', stops' and binding rows' forces held on the trees `on`, by whose they are, and with `springs` those of the
+    /// springs that the substep can follow too.
+    pub(super) fn forces_on(&self, on: &[usize], springs: bool) -> BTreeMap<Of, Force> {
         let mut forces: BTreeMap<Of, Force> = BTreeMap::new();
         for &tree in on {
             let held = self.trees.get(tree).map_or(&[][..], |t| &t.held);
             for (at, k) in held.iter().enumerate() {
                 let Some(of) = k.joint.map(Of::Joint).or(k.row.map(Of::Row)) else { continue };
+                if !springs && matches!(of, Of::Row(HeldRow::Spring(_))) {
+                    continue;
+                }
                 let size = k.force.length() + k.tau.length();
                 let f = forces.entry(of).or_insert(Force { parts: Vec::new(), size });
                 f.size = kn_math::det::max(f.size, size);

@@ -8,7 +8,10 @@ use kn_body::{BodyEntry, Place, Pose};
 use kn_math::DVec3;
 
 use crate::Scene;
-use crate::rows::{Kind, Row, Side};
+use crate::rows::{Kind, Owner, Row, Side};
+
+/// How far open a loop may stand for what it stands open by to count as closed, m: the projection shuts one to far less.
+const STOOD_OPEN: f64 = 1e-4;
 
 /// How far two links of one tree may sit in each other before their contact pushes them apart, in metres: a
 /// machine's own fit. The builder takes a machine whose parts overlap by up to 1 mm (decisions §29 finding 9, §69:
@@ -48,6 +51,30 @@ pub(crate) trait View {
                 .zip(self.bodies().get(body))
                 .map_or(Pose::IDENTITY, |(l, b)| b.pose_in(l.pose)),
             _ => Pose::IDENTITY,
+        }
+    }
+
+    /// How far open a loop's row stood at the substep's start, m, beyond what the solver leaves of a loop that shuts
+    /// ([`STOOD_OPEN`]). Its anchors' gap there, along the row: that of a loop that no pose of its linkage shuts, or none that
+    /// the projection found. 0 for any other row, and where a side keeps no start.
+    fn stood_open(&self, row: &Row) -> f64 {
+        let Owner::Loop { joint, row: axis @ 0..3 } = row.owner else { return 0.0 };
+        let gap = || {
+            let j = self.joints().get(joint)?;
+            let anchor = |body: usize, at: DVec3| Some(self.start_of(body)?.transform_point(at));
+            Some(anchor(j.child, j.desc.anchor_child)? - anchor(j.parent, j.desc.anchor_parent)?)
+        };
+        gap().filter(|g| g.length() > STOOD_OPEN).map_or(0.0, |g| g.to_array().get(axis).copied().unwrap_or(0.0))
+    }
+
+    /// A body's pose at the substep's start, `None` where its tree keeps none.
+    fn start_of(&self, body: usize) -> Option<Pose> {
+        match self.bodies().get(body).map(|b| b.place)? {
+            Place::Link { tree, link } => {
+                let t = self.tree(tree).filter(|t| self.holds(tree) && !t.is_lone())?;
+                Some(self.bodies().get(body)?.pose_in(t.links.get(link)?.rk.pose_start))
+            }
+            _ => Some(self.pose_of(body)),
         }
     }
 

@@ -31,6 +31,14 @@ const MAX_CHANGES: usize = 32;
 /// last answer in place of the impulses the substep began with. The problem has one answer either way; a small block
 /// finds it at once from both, and keeps the rounding it always had.
 const LARGE: usize = 64;
+/// `(ω h)²` of a spring past which the rate it leaves a row says nothing of the way the row went: 2 radians a substep.
+const TURNS: f64 = 4.0;
+/// How far a row must go in a substep by the rate a stiff spring left it for that to say the spring threw it round, rad or m: a
+/// track that lies still in the sun has springs that turn rates of nothing round.
+const THROWN: f64 = 0.01;
+/// How many times the rate that would bring it to its stop in a substep a joint may have once the positions are moved, where it
+/// did not push on the stop and stands clear of it: as good as any.
+const CLEAR: f64 = 1e3;
 /// The most times a block is solved again for its averaged rows' bends (`Part::means_off`), and how near the straight line
 /// a rate has to stand, over itself.
 const MEANS: usize = 16;
@@ -87,10 +95,16 @@ impl Block {
         self.rows.iter().any(|&i| rows.get(i).is_some_and(|r| matches!(r.kind, Kind::External { .. })))
     }
 
-    /// Whether a spring too stiff for the substep to follow is among its rows: its joints' stops and their
-    /// friction are then met where the positions will be too, and held there in the projection.
+    /// Whether a spring too stiff for the substep to follow is among its rows: its joints' stops are
+    /// then met where the positions will be too, and held there in the projection.
     pub(crate) fn has_stiff(&self, rows: &[Row], h: f64) -> bool {
         self.rows.iter().any(|&i| rows.get(i).is_some_and(|r| crate::external::is_stiff(&r.kind, h)))
+    }
+
+    /// Whether a spring that turns its row round within the substep ([`TURNS`]) is among its rows: its joints' friction is
+    /// then met where the positions will be, and held there in the projection.
+    pub(crate) fn has_turning(&self, rows: &[Row], h: f64) -> bool {
+        self.rows.iter().any(|&i| rows.get(i).is_some_and(|r| crate::external::is_past(&r.kind, h, TURNS)))
     }
 }
 
@@ -205,10 +219,14 @@ impl Part<'_> {
     /// substep on the stop still moving out, and a free pair spinning on it gained 0.0217 J at once (the round 19
     /// review, finding 1). Such a stop then allows no rate past it. A stop that did not push and stands clear keeps its
     /// answer: read where it now stands it would allow only what closes its gap in a substep, and braked a joint a
-    /// substep early, 38.6 m/s to 2.2 m/s, short of a stop it would not reach (the round 19 review's finding 6 rig).
+    /// substep early, 38.6 m/s to 2.2 m/s, short of a stop it would not reach (the round 19 review's finding 6 rig). Nor
+    /// does that answer hold where a stiff spring turns the joint round within the substep: a slide that the free motion
+    /// had carried past its stop and the spring back to 42 mm from it was allowed no rate, and its stop held it there
+    /// against the spring through the next substep (decisions §1301). So a clear stop stays out of it ([`CLEAR`]).
     pub(crate) fn stop_gap(&self, row: &Row, relaxing: bool) -> f64 {
         match self.row_position(row) {
             Some(p) if relaxing && (row.lambda > 0.0 || p < 0.0) => p,
+            Some(p) if relaxing && matches!(row.owner, Owner::Limit { .. }) => CLEAR * p,
             _ => row.c,
         }
     }
@@ -299,6 +317,7 @@ impl Part<'_> {
         let n = block.rows.len();
         let closes = !relaxing && h > 0.0 && block.has_external(rows);
         let places = closes && block.has_stiff(rows, h);
+        let rubs = closes && block.has_turning(rows, h);
         for ((k, &ri), t) in block.rows.iter().enumerate().zip(terms.iter_mut()) {
             let Some(row) = rows.get(ri) else { continue };
             if is_tied(row) {
@@ -310,12 +329,14 @@ impl Part<'_> {
             // How far the free motion has taken its joint, beside the `h J v` it left it with.
             let strayed = || self.coordinate_travel(row).map_or(0.0, |went| went - h * self.free_rate(row));
             match (row.kind, row.owner) {
-                (Kind::Equality, _) => t.r += row.c / h,
+                // Not what stood open before it: a linkage drawn straight, its loop 5 mm short, has no motion that shuts it,
+                // and was turned at 640 rad/s to (decisions §1300).
+                (Kind::Equality, _) => t.r += beyond(row.c, self.stood_open(row)) / h,
                 // A stop's gap closed where the positions will be, a real overlap alone left to the projection.
                 (Kind::Limit, _) if places && row.c < 0.0 => {
                     t.r += kn_math::det::min(kn_math::det::max(row.c, strayed()), 0.0) / h
                 }
-                (Kind::Bounded { .. }, Owner::JointFriction { .. }) if places => t.r += strayed() / h,
+                (Kind::Bounded { .. }, Owner::JointFriction { .. }) if rubs => t.r += strayed() / h,
                 _ => {}
             }
         }
@@ -369,6 +390,10 @@ impl Part<'_> {
                 x = self.block_answer(rows, block, h, relaxing);
             }
             changed = kn_math::det::max(changed, self.apply_block(rows, block, &x, touched.as_deref_mut()));
+            if relaxing && self.thrown_round(rows, block, h) {
+                x = self.block_answer(rows, block, h, relaxing);
+                changed = kn_math::det::max(changed, self.apply_block(rows, block, &x, touched.as_deref_mut()));
+            }
             for _ in 0..MEANS {
                 if relaxing || !self.means_off(rows, block, h) {
                     break;
@@ -378,6 +403,34 @@ impl Part<'_> {
             }
         }
         changed
+    }
+
+    /// Marks each spring too stiff for the substep to follow whose force, given whole while relaxing, left its row a greater rate
+    /// the other way than the biased pass said it would go on at, as one that rings (`external.rs`, `ringing`). Returns
+    /// whether any did.
+    ///
+    /// Such a spring is soft as long as what holds its row's lighter side does, and the relaxing pass may let that go: a
+    /// link of 2.4e-5 kg m² that stood on its stop with a spring of 49 N m on it left the stop at 6,400 rad/s
+    /// (decisions §1301).
+    fn thrown_round(&mut self, rows: &mut [Row], block: &Block, h: f64) -> bool {
+        let mut any = false;
+        for &ri in &block.rows {
+            let Some(row) = rows.get(ri).copied().filter(|r| crate::external::is_stiff(&r.kind, h)) else { continue };
+            let Kind::External { start, was, end: Some(end), spring: Some(_), turns: false, .. } = row.kind else {
+                continue;
+            };
+            let said = 2.0 * (end - start) / h - was;
+            let left = self.row_velocity(&row);
+            if said * left < 0.0
+                && left.abs() > said.abs()
+                && left.abs() * h > THROWN
+                && let Some(Kind::External { turns, .. }) = rows.get_mut(ri).map(|r| &mut r.kind)
+            {
+                *turns = true;
+                any = true;
+            }
+        }
+        any
     }
 
     /// Whether a compliant row whose force is its mean over the substep (`external.rs`, `averaged`) has another force at the
@@ -531,6 +584,11 @@ fn start_slipping(rows: &mut [Row], block: &Block, x: &[f64]) -> bool {
         }
     }
     any
+}
+
+/// What of a gap `c` is beyond the `stood` there was already, 0 if it has not grown.
+fn beyond(c: f64, stood: f64) -> f64 {
+    if c * stood > 0.0 { c.signum() * kn_math::det::max(c.abs() - stood.abs(), 0.0) } else { c }
 }
 
 /// A block's residuals `w = base + M x` at impulses `x`: each row's rate as the solve leaves it (a sliding pair's slip,

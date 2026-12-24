@@ -24,7 +24,8 @@ pub(super) fn spring_force(kind: ExternalKind, at: At, lambda: f64, h: f64, (rat
         // Its bound, or nothing: the spring asks for as much or more.
         return Some(stands);
     }
-    let (of_mean, of_start) = if at.whole || at.mean { (1.0, 0.0) } else { damped_at(stiffness, at.gives, h) };
+    let (of_mean, of_start) =
+        if at.whole || at.mean { (1.0, 0.0) } else { damped_at((stiffness, damping), at.gives, h) };
     let solved = force + damping * (of_mean * rate + of_start * at.was);
     // Where the solve went on to leave the row at another rate than the one its impulse was found for (its block's
     // contacts swept after it, another block on its tree), what it would have were it solved again from there.
@@ -38,23 +39,46 @@ pub(crate) const STIFF: f64 = 25.0;
 
 /// Whether a row is a spring's too stiff for a substep `h` to follow ([`STIFF`]).
 pub(crate) fn is_stiff(kind: &Kind, h: f64) -> bool {
+    is_past(kind, h, STIFF)
+}
+
+/// Whether a row is a spring's whose `(ω h)²` is past `most`.
+pub(crate) fn is_past(kind: &Kind, h: f64, most: f64) -> bool {
     match *kind {
         Kind::External { kind: ExternalKind::Compliant { stiffness, .. }, gives, .. } => {
-            h * h * stiffness * gives > STIFF
+            h * h * stiffness * gives > most
         }
         _ => false,
     }
 }
 
-/// How much of the mean rate and of the start's a damper beside a spring reads while the positions are moved: `2` and
+/// How strong a damper may be for the bound that keeps it from giving energy, as `z² / w`, four times the square of its
+/// share of critical: five times critical. Stronger ones are a limb's or a foot's, whose row is judged by its light side
+/// alone: a standing person's ankles have `z = 578` and `w = 8` by their feet, which the ground holds, and people fell on
+/// uneven ground and off high steps with it (decisions §1301).
+const HEAVY: f64 = 100.0;
+
+/// How much of the mean rate and of the start's a damper `c` beside a spring `k` reads while the positions are moved: `2` and
 /// `−1`, the rate the substep ends with, where the substep follows the spring, and `1` and `0`, the mean, where it does
-/// not, the mean in the share `1 − 25 / w` past [`STIFF`], `w = (ω h)²`. By `w / (1 + w)`, which reads some of the mean on
-/// every spring, a walker's knees and hips were damped otherwise than their own law asks, and people fell on a truck bed
-/// that they had kept their feet on (decisions §865).
-pub(super) fn damped_at(stiffness: f64, gives: f64, h: f64) -> (f64, f64) {
-    let w = h * h * stiffness * kn_math::det::max(gives, 0.0);
-    let past = if w > STIFF { 1.0 - STIFF / w } else { 0.0 };
-    (2.0 - past, past - 1.0)
+/// not. Of the end's rate the share `q = min(1, 25 / w, 2 / z + 4 / w)`, `w = (ω h)²` and `z = c h a`, and of the mean the
+/// rest.
+///
+/// By `w / (1 + w)`, which reads some of the mean on every spring, a walker's knees and hips were damped otherwise than their
+/// own law asks, and people fell on a truck bed that they had kept their feet on (decisions §865). The last bound is where the
+/// two begin to give energy: a spring turns the rate round within the substep from `w = 2` on, and a damper that reads the rate
+/// left, `u₁`, then pushes the way the row went, `u`. A row met at its rest by both on a lone body does no work on it as
+/// long as `½ w u + z (q u₁ + (1 − q) u) ≥ 0`, which is `q ≤ 2 / z + 4 / w`. A 24 kg slide on a spring of 4.6 radians a
+/// step and a damper of `z = 7.7` came out of one step with 1.9 times the energy it had had there (decisions §1301).
+pub(super) fn damped_at((k, c): (f64, f64), gives: f64, h: f64) -> (f64, f64) {
+    let a = kn_math::det::max(gives, 0.0);
+    let (w, z) = (h * h * k * a, h * c * a);
+    let follows = if w > STIFF { STIFF / w } else { 1.0 };
+    let q = if z * z < HEAVY * w && w * z > 2.0 * w + 4.0 * z {
+        kn_math::det::min(follows, 2.0 / z + 4.0 / w)
+    } else {
+        follows
+    };
+    (1.0 + q, -q)
 }
 
 /// What a compliant row's spring pushes with, having stood at `start` as the substep began and at `end` now.

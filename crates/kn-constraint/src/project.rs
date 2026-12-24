@@ -506,8 +506,8 @@ impl Part<'_> {
     fn projection(&mut self, rows: &[Row], block: &Block, h: f64, ease: f64) -> Option<Projection> {
         self.refresh_block(rows, block);
         let n = block.rows.len();
-        // A joint that sticks beside a stiff spring was held by its place, not its rate (`Part::block_terms`).
-        let placed = h > 0.0 && block.has_stiff(rows, h);
+        // A joint that sticks beside a spring that turns it round was held by its place, not its rate (`Part::block_terms`).
+        let placed = h > 0.0 && block.has_turning(rows, h);
         let looped = block.rows.iter().any(|&r| rows.get(r).is_some_and(is_loop));
         // Where a pin is to be brought back to its circle (`loose.rs`), the pins' dry friction gives way: held by their places too, two pins that stick leave a
         // four-bar no way to move, and it was asked for one without end. So it does wherever a step was refused: a monster's steering slammed into its stop, its pins held

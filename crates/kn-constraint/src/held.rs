@@ -72,6 +72,7 @@ use crate::rows::Side;
 use crate::view::View;
 
 mod cut;
+mod flung;
 mod shoves;
 
 impl Scene<'_> {
@@ -205,17 +206,18 @@ impl Scene<'_> {
                 .externals
                 .get(ei)
                 .is_some_and(|e| e.stiff || !matches!(e.kind, kn_articulation::ExternalKind::Compliant { .. }));
+            let row = if binds { HeldRow::External(ei) } else { HeldRow::Spring(ei) };
             for side in sides {
                 match side {
                     Side::Dof { tree, link, j } => {
-                        held.push((tree, link, j * (lambda / h), None, false, binds.then_some(HeldRow::External(ei))));
+                        held.push((tree, link, j * (lambda / h), None, false, Some(row)));
                     }
-                    Side::Body { tree, link, j, .. } => shoves.push((tree, link, j * (lambda / h))),
+                    Side::Body { tree, link, j, .. } => shoves.push((tree, link, j * (lambda / h), ei)),
                     Side::Still => {}
                 }
             }
         }
-        for (tree, link, push) in shoves {
+        for (tree, link, push, ei) in shoves {
             let holds = self.holds(tree);
             if let Some(t) = self.trees.get_mut(tree).filter(|_| holds)
                 && let Some(l) = t.links.get(link)
@@ -229,7 +231,7 @@ impl Scene<'_> {
                     tau: DVec3::ZERO,
                     joint: None,
                     stop: false,
-                    row: None,
+                    row: Some(HeldRow::Spring(ei)),
                 });
             }
         }

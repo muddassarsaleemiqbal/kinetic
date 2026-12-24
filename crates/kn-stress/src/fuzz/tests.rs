@@ -311,10 +311,12 @@ fn vehicles_land_and_machines_lower_their_loads() {
 
 /// Linkages whose stiff springs and stops gave energy (decisions §865): 649, a spring that a coupling's projection turned
 /// on another branch; 999, a stop met beside a spring of 893 radians a substep; 1179, gears and such a spring; 350 and
-/// 3668, springs that rang on and grew.
+/// 3668, springs that rang on and grew. Then a strong damper that pushed its row on, and a stop
+/// that held one that had turned away from it (decisions §1301); friction that went by a rate its spring had turned round, and a
+/// damper by one that a gear had taken away (§1303); and arms that a stiff spring's held force and a gear's flung (§1300).
 #[test]
 fn linkages_gain_nothing() {
-    for seed in [649, 999, 1179, 350, 2265, 6955] {
+    for seed in [649, 999, 1179, 350, 2265, 6955, 54_216, 50_466, 8_605, 8_713, 110_465, 103_414, 129_630] {
         let outcome = super::run(4_000_000_000 + seed, false);
         assert!(outcome.is_ok(), "{seed}: {:?}", outcome.err());
     }
@@ -322,10 +324,11 @@ fn linkages_gain_nothing() {
 
 /// Closed linkages that were flung, or gained: at rest on several stops at once, the solve's fallback working out what the
 /// pins across their plane carry as one rounding over another; let go with a gear between two four-bars; and drawn
-/// straight by their load (decisions §866).
+/// straight by their load (decisions §866). Of the last six, five were flung round within one free motion by what
+/// was held on them, and one, drawn straight with its loop 5 mm open, was turned to shut it (decisions §1300).
 #[test]
 fn closed_linkages_gain_nothing() {
-    for seed in [8, 34, 21, 271, 583].map(|k| super::LOOPS + k) {
+    for seed in [8, 34, 21, 271, 583, 99, 126, 11_015, 10_812, 8_803_476, 8_805_680].map(|k| super::LOOPS + k) {
         assert_eq!(super::run(seed, false), Ok(()), "{seed}");
     }
 }

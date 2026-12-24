@@ -58,7 +58,7 @@ use crate::solve::MAX_PUSH;
 use crate::view::View;
 use kn_articulation::{ExternalKind, ExternalSide, JointPlace, JointPos, Parent};
 use kn_body::Pose;
-pub(crate) use spring::{STIFF, is_stiff};
+pub(crate) use spring::{STIFF, is_past, is_stiff};
 use spring::{averaged, damped_at, moved_on, ringing, spring_force};
 
 impl Scene<'_> {
@@ -412,6 +412,12 @@ impl Scene<'_> {
                         // It goes on at `2 u − u₀` where the positions went at the mean rate `u`; and one whose force
                         // is its mean may ring in its place too, its force turning about as its rate does.
                         *turns = *was * (2.0 * rate - *was) < 0.0 || *mean && *start * (*start + h * rate) < 0.0;
+                        // Where something else turned it round, a gear that took up its first rate, the mean of that rate and
+                        // the one it leaves is not the one its place went by: its damper pushed it on, 335 kJ from 228
+                        // (decisions §1303). It then reads the mean of the rate it went by and the one it leaves.
+                        if *mean && *was * rate < 0.0 {
+                            *was = rate;
+                        }
                         let v = if h > 0.0 { rate - (row.c - *start) / h } else { rate };
                         *hold = on_coordinates && holds_in_projection(*kind, at, row.lambda, h, v);
                     }
@@ -601,7 +607,7 @@ pub(crate) fn external_terms(kind: ExternalKind, at: At, lambda: f64, h: f64, v:
             // follows the spring the damper does read `u₁ = 2 u − u₀`, the rate the relaxing pass leaves, so the
             // positions go by the rates kept: a car let fall on its shock absorbers went 5.9 mm off its own law by the
             // mean rate, and 3.3 by this. Between the two, `damped_at` says how much of each.
-            let (of_mean, of_start) = damped_at(stiffness, at.gives, h);
+            let (of_mean, of_start) = damped_at((stiffness, damping), at.gives, h);
             let s = h * stiffness + of_mean * damping;
             if s <= 0.0 {
                 return rigid(true_rate, 0.0, 0.0);

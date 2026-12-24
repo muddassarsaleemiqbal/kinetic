@@ -54,6 +54,55 @@ const STIFF: f64 = 0.5;
 /// How nearly along a slider a contact must push to stand on its line, the cosine of the angle between them: 60°.
 const ALONG: f64 = 0.5;
 
+/// What a tree's free motion over a substep is taken with.
+pub(crate) struct FreeMotion<'a> {
+    /// Each tree's link's drive and its damping.
+    drives: &'a std::collections::BTreeMap<(usize, usize), (f64, f64)>,
+    statics: &'a [kn_body::Pose],
+    /// Gravity, m/s².
+    g: kn_math::DVec3,
+    /// The world's set substep, s.
+    base: f64,
+    /// The substep, s.
+    pub(crate) h: f64,
+}
+
+impl FreeMotion<'_> {
+    /// Takes the tree `ti`, `t`, through it, and finds its operational-space inertia straight after, which reads this tree
+    /// alone (`compute_omega`). False if its inertia is singular or its state is no longer finite.
+    pub(crate) fn of(&self, ti: usize, t: &mut kn_articulation::Tree) -> bool {
+        let &Self { drives, statics, g, base, h } = self;
+        if t.links.is_empty() {
+            // No free motion, but its operational-space inertia as `compute_omega` finds it.
+            omega(t);
+            return true;
+        }
+        for (li, l) in t.links.iter_mut().enumerate() {
+            l.dyn_.impulse = Sv::ZERO;
+            l.dyn_.joint_impulse = kn_math::DVec3::ZERO;
+            l.dyn_.mesh_impulse = kn_math::DVec3::ZERO;
+            for r in &mut l.riders {
+                r.impulse = Sv::ZERO;
+            }
+            let (drive, damping) = drives.get(&(ti, li)).copied().unwrap_or((0.0, 0.0));
+            l.dyn_.drive = drive;
+            l.dyn_.drive_damping = damping;
+        }
+        if !t.is_lone() {
+            t.set_stiffness_armature(g, base);
+        }
+        let lagging: Option<Vec<kn_math::DVec3>> = t.lags().then(|| t.links.iter().map(|l| l.qd).collect());
+        if !t.integrate_free(statics, g, h) {
+            return false;
+        }
+        if let Some(before) = lagging {
+            t.catch(&before, statics, g, h);
+        }
+        omega(t);
+        true
+    }
+}
+
 impl Scene<'_> {
     /// Integrates the free motion of every awake tree the general solver takes, over the substep, on the thread
     /// pool (each tree on its own).
@@ -69,45 +118,20 @@ impl Scene<'_> {
         phase("free.hold", || self.hold_forces(h));
         self.mark_by_end_rate(h);
         let drives = phase("free.drives", || drives(self.joints));
+        let starts = self.starts();
+        let free = FreeMotion { drives: &drives, statics, g, base, h };
         let faults = core::sync::atomic::AtomicU64::new(0);
         let mut work = general_awake(self.trees.as_mut_slice(), &self.lone.general_trees);
         work.par_iter_mut().with_min_len(TREE_CHUNK).for_each(|(ti, t)| {
-            let (ti, t) = (*ti, &mut **t);
-            if t.links.is_empty() {
-                // No free motion, but its operational-space inertia as `compute_omega` finds it.
-                omega(t);
-                return;
-            }
-            for (li, l) in t.links.iter_mut().enumerate() {
-                l.dyn_.impulse = Sv::ZERO;
-                l.dyn_.joint_impulse = kn_math::DVec3::ZERO;
-                l.dyn_.mesh_impulse = kn_math::DVec3::ZERO;
-                for r in &mut l.riders {
-                    r.impulse = Sv::ZERO;
-                }
-                let (drive, damping) = drives.get(&(ti, li)).copied().unwrap_or((0.0, 0.0));
-                l.dyn_.drive = drive;
-                l.dyn_.drive_damping = damping;
-            }
-            if !t.is_lone() {
-                t.set_stiffness_armature(g, base);
-            }
-            let lagging: Option<Vec<kn_math::DVec3>> = t.lags().then(|| t.links.iter().map(|l| l.qd).collect());
-            if t.integrate_free(statics, g, h) {
-                if let Some(before) = lagging {
-                    t.catch(&before, statics, g, h);
-                }
-            } else {
+            if !free.of(*ti, t) {
                 // A singular inertia or a state no longer finite: the tree stops where it started, counted.
                 t.restore_start(statics);
                 sleep(t);
                 faults.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
             }
-            // The tree's own operational-space inertia straight after its own free motion, in the same task: it reads
-            // this tree alone (`compute_omega`).
-            omega(t);
         });
         *self.faults += faults.into_inner();
+        self.take_back_flung(starts, &free);
         self.keep_leaned(h);
     }
 

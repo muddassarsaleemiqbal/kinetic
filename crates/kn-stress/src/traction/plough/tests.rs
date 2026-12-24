@@ -134,7 +134,8 @@ fn draft_control_eases_the_plough_through_clay() {
 /// A plough meets stones of a till with its bodies on legs. On rams the legs give and come back to their work, and the plough goes on at its depth. On shear
 /// bolts, stiffer, a stone's knock takes the bolt, its body trails, and the others plough on. Every tick of soil and rock is accounted for, and a save of it goes on
 /// bit for bit. Which legs a stone knocks, and how hard, hangs on the last bits of the tractor's path, so nothing is asked of any one leg (that a ram lets its leg over a
-/// stone that stands fast, and sets it again, is `kn-couple-terrain`'s `leg.rs`), and the depth and the speed are the means of the last three seconds' work.
+/// stone that stands fast, and sets it again, is `kn-couple-terrain`'s `leg.rs`), and the depth and the speed are the means of the last fourteen seconds' work: that of three
+/// seconds is 18 to 24 cm deep, by the stones there.
 #[test]
 fn a_plough_goes_on_through_stones_its_legs_let_it_over() {
     let through = |guard: Guard| {
@@ -148,7 +149,7 @@ fn a_plough_goes_on_through_stones_its_legs_let_it_over() {
         assert!(scene.site.balanced());
         let mut r = scene.readings().remove(0);
         (r.depth, r.speed) =
-            went.iter().rev().take(180).fold((0.0, 0.0), |(d, v), w| (d + w.0 / 180.0, v + w.1 / 180.0));
+            went.iter().rev().take(840).fold((0.0, 0.0), |(d, v), w| (d + w.0 / 840.0, v + w.1 / 840.0));
         r
     };
     let (bolt, ram) = std::thread::scope(|s| {
