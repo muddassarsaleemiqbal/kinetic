@@ -239,3 +239,75 @@ pub fn inverse(m: DMat3) -> Option<DMat3> {
     let inv = DMat3::from_cols(yz * by, zx * by, xy * by).transpose();
     inv.is_finite().then_some(inv)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The shift written with crosses (§1371) is the shift written with `[d]×` as a matrix, to the bit, over
+    /// inertias and offsets of every size and sign the engine meets. Over the awkward ones besides, zeros and
+    /// signed zeros, the numbers agree and only a zero's sign can differ, where a sum of noughts is `+0` by one
+    /// road and `−0` by the other. Nothing reads the sign of a zero inertia, and no scene's hash moves by it: all
+    /// twelve of the gate's scenes hash the same by either form (§1372).
+    #[test]
+    fn a_shift_by_crosses_is_the_shift_by_matrices_to_the_bit() {
+        fn by_matrices(i: &Si, d: DVec3) -> Si {
+            let dx = skew(d);
+            Si { aa: i.aa - i.al * dx + dx * i.al.transpose() - dx * i.ll * dx, al: i.al + dx * i.ll, ll: i.ll }
+        }
+        const POWERS: [f64; 13] = [1e-6, 1e-5, 1e-4, 1e-3, 1e-2, 0.1, 1.0, 10.0, 100.0, 1e3, 1e4, 1e5, 1e6];
+        let mut seed = 0x2545_f491_4f6c_dd1d_u64;
+        let mut next = |scale: f64| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            scale * f64::from(i32::try_from(seed >> 33).unwrap_or(0)) / 2.147_483_647e9
+        };
+        for k in 0..2_000_usize {
+            let scale = POWERS[k % 13];
+            let mut nine = || {
+                let mut c = [0.0; 9];
+                for x in &mut c {
+                    *x = next(scale);
+                }
+                DMat3::from_cols_array(&c)
+            };
+            let i = Si { aa: nine(), al: nine(), ll: nine() };
+            let d = DVec3::new(next(scale), next(scale), next(scale));
+            let (a, b) = (i.shift(d), by_matrices(&i, d));
+            assert_eq!(bits(&a), bits(&b), "inertia {i:?} shifted by {d:?}");
+        }
+        let awkward = [
+            DVec3::ZERO,
+            DVec3::new(-0.0, 0.0, -0.0),
+            DVec3::new(1.0, 1.0, 1.0),
+            DVec3::new(-1.0, 1.0, -1.0),
+            DVec3::new(1e-300, 1e300, -1e-300),
+        ];
+        let plain = [DMat3::ZERO, DMat3::IDENTITY, -DMat3::IDENTITY, DMat3::from_diagonal(DVec3::new(-0.0, 0.0, 1.0))];
+        for d in awkward {
+            for aa in plain {
+                for ll in plain {
+                    let i = Si { aa, al: plain[1], ll };
+                    let (a, b) = (i.shift(d), by_matrices(&i, d));
+                    for (x, y) in numbers(&a).into_iter().zip(numbers(&b)) {
+                        assert!(
+                            x.to_bits() == y.to_bits() || (x == 0.0 && y == 0.0),
+                            "inertia {i:?} shifted by {d:?}: {x} against {y}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    /// Every number of an inertia, as bits, so that a difference of sign in a zero shows.
+    fn bits(i: &Si) -> Vec<u64> {
+        numbers(i).into_iter().map(f64::to_bits).collect()
+    }
+
+    /// Every number of an inertia, in one order.
+    fn numbers(i: &Si) -> Vec<f64> {
+        (i.aa.to_cols_array().into_iter()).chain(i.al.to_cols_array()).chain(i.ll.to_cols_array()).collect()
+    }
+}

@@ -33739,3 +33739,22 @@ what the one-shot call gave, and it checks `difference_of` against `difference` 
 
 **Measured** (Xeon 2.8 GHz, 4 threads, `run l1 --warm 20 --frames 40`): 59.0 ms a frame to 32.0, the worst 92 to 56, the same hash on 1 and 4 threads. The nearest cars, whole and stepped 240 times a second at 7 million instructions a step, are what is left; most of that is their joints' blocks.
 
+
+## 1372. A test holds the inertia shift's two forms together, and what the cross form bought (`kn_body::spatial`)
+
+§1371 wrote `Si::shift` with cross products instead of 3 × 3 products with `[d]×`, on the argument that the same
+numbers are multiplied and added in the same pairs. The argument is right, and nothing held it: `spatial.rs` had no
+test of its own. It has one now. It works the old form out beside the new over 2,000 inertias and offsets, from
+a millionth to a million, and asserts every one of the 27 numbers equal to the bit.
+
+Over zeros, signed zeros and matrices whose products cancel, the test allows one difference and no other: the sign
+of a zero. A sum of noughts comes out `+0` by one road and `−0` by the other, as `−0 + 0` is `+0` where `−0 − 0`
+stays `−0`. Nothing in the engine reads the sign of a zero inertia, and no scene's answer moves by it: built both
+ways at be47587a, all twelve of the gate's scenes gave the same hash over 60 frames.
+
+What the change bought, measured with callgrind at one thread (the counts are in
+`kinetic-phase1/speed-instructions.md`): nothing a frame, 76,612,865 instructions against 76,609,849 on A-monster,
+which is noise; and 502 million instructions off that scene's building, about 4.8 % of it. The shift is a scene's
+building work, not its frames', because an articulated body's inertias are composed when it is made. The frame's own
+weight on that scene is the implicit solver's dense kernels: `sub_aat` 4.71 M instructions a frame, 
+`right_solve_in_place` 4.23 M, `joint_rows` 2.41 M.
