@@ -6,6 +6,7 @@
 //! is the limbs' weight and the push of the far foot on the ground; nothing holds the body itself.
 
 use kn_math::{DQuat, DVec3, det};
+use kn_person_balance::lipm::G;
 use kn_person_body::{Joint, Segment};
 use kn_physics::World;
 
@@ -61,6 +62,9 @@ const POSES: [Pose; 4] = [
 const TIMES: [f64; 4] = [0.00, 0.12, 0.47, 0.92];
 /// How long the body lies in the last before it pushes itself up, s (estimate, §711).
 const RESTS: f64 = 0.1;
+
+/// The gravity left in water under which the crawl does the turning, over the whole (estimate, §962).
+const CARRIED: f64 = 0.7;
 
 impl Pose {
     /// `share` of the way from this pose to `other`.
@@ -131,6 +135,10 @@ impl Person {
             None => Roll { t: 0.0, side: if self.lying_frame(world).1.y > 0.0 { -1.0 } else { 1.0 } },
         };
         self.roll = Some(roll);
+        // Afloat, the limbs' weight turns nothing: a stroke or two toward the head does (§962).
+        if self.gravity(world) < CARRIED * G {
+            return self.crawl(world, roll.t, self.lying_frame(world).0);
+        }
         self.roll_pose(world, roll.side, &Pose::at(roll.t))
     }
 

@@ -50,6 +50,8 @@ pub struct Sense {
     pub spin: f64,
     /// The body's kinetic energy per kilogram, J/kg.
     pub kinetic: f64,
+    /// Whether water carries half the body's weight or more: it goes on bobbing and drifting, however long it lies.
+    pub afloat: bool,
     /// The trunk's forward axis dotted with up: positive face up.
     pub facing_up: f64,
     /// The centre of mass's height over its standing height.
@@ -101,6 +103,8 @@ pub const GOOD: u64 = u64::MAX;
 /// Lying still: kinetic energy under 0.15 J/kg for 350 ms (§4.2).
 const STILL: f64 = 0.15;
 const STILL_TIME: u64 = 350;
+/// A fall into water is over this long after it began, ms, moving or not (estimate, `docs/decisions.md` §962).
+const AFLOAT_TIME: u64 = 1_000;
 /// A landing's knee bend lasts this long before standing again, ms: estimate (`docs/decisions.md` §344).
 const LANDING_TIME: u64 = 300;
 /// Each stage's shortest and longest durations, ms (§4.4's ranges).
@@ -225,7 +229,8 @@ impl Fall {
                 }
             }
             State::Falling => {
-                self.still = if sense.kinetic < STILL { self.still + 1 } else { 0 };
+                let over = sense.kinetic < STILL || (sense.afloat && self.held >= self.steps(AFLOAT_TIME));
+                self.still = if over { self.still + 1 } else { 0 };
                 // Still at standing height on its feet, the body never went down: it stands, not lies
                 // (`docs/decisions.md` §404).
                 if self.still >= self.steps(STILL_TIME) {

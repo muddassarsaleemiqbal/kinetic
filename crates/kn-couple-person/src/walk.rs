@@ -199,6 +199,7 @@ impl Person {
         let down = rising || matches!(self.fall.state(), State::Falling | State::Lying { .. } | State::GettingUp(_));
         if self.is_out() || down || (!self.is_swimming() && self.went_down(world, (heading, speed), ground)) {
             self.walk = None;
+            self.rose = Some(flat(heading).normalize_or(DVec3::X));
             return self.balance_posture(world, heading);
         }
         self.read_blows(world);
@@ -210,10 +211,18 @@ impl Person {
         }
         // Standing, or in the middle of a step on the spot, the person turns on the spot ([`spot`]).
         if self.is_steadying() {
+            self.rose = Some(toward);
             return self.standing_posture_on(world, self.facing(), ground);
         }
+        let toward = self.as_they_rose(world, toward, speed);
+        let round = self.wades_round(world, toward, speed);
+        let speed = if round == Some(spot::Round::Wades) { spot::ROUND } else { speed };
+        let (faces, place) = match round {
+            Some(spot::Round::Squares(place)) => (self.facing(), Some(place)),
+            _ => (toward, None),
+        };
         if (speed.value() <= 0.0 || self.is_turning())
-            && let Some(heading) = self.stand_facing(world, toward, None, ground)
+            && let Some(heading) = self.stand_facing(world, faces, place, ground)
         {
             return self.standing_posture_on(world, heading, ground);
         }

@@ -7,6 +7,7 @@
 //! there: its straight legs hold no wider or longer stance than the quiet one.
 
 use kn_math::{DQuat, DVec3, det};
+use kn_person_balance::lipm::G;
 use kn_person_body::{Joint, Segment};
 use kn_person_motion::gait::plan::{Envelope, Ground};
 use kn_physics::World;
@@ -22,6 +23,14 @@ use crate::step::{Gait, flat};
 /// The most a foot turns in one step on the spot, rad: 43° (searched, `docs/decisions.md` §582), within the hip's
 /// rotation.
 const PIVOT: f64 = 0.755;
+/// The same standing in water, rad, and the gravity left there from which it holds, over the whole (tried, §962).
+const PIVOT_WET: f64 = 0.23;
+const WET: f64 = 0.95;
+/// How far there is to turn over which one in such water wades round to it in a curve, rad, how near it is enough, and how
+/// fast they go (tried, §962): stepping round on the spot, the foot they bear on has not the weight to stop the body over it.
+const BY_WADING: f64 = 0.35;
+const ROUNDED: f64 = 0.1;
+pub(super) const ROUND: MetersPerSecond = MetersPerSecond::new(0.5);
 /// The farthest a foot comes down from its place beside the other, m (searched, §582).
 const REACH: f64 = 0.211;
 /// The farthest ahead of the other foot, m (tried, `docs/decisions.md` §959): a longer step pushes the body off sideways as it
@@ -45,12 +54,23 @@ const PELVIS_FACING: f64 = 0.3;
 /// The same for a foot of a person who already stands facing that way, rad (estimate, §958): their feet can creep
 /// round by some degrees while they stand, and they don't step for that.
 const FEET_RESTING: f64 = 0.2;
+/// The same in water that carries part of the weight, rad (tried, §962): there each step on the spot may end in a fall.
+const FEET_WET: f64 = 0.35;
 /// How near its place each foot stands once the person is there, m (estimate, §582).
 const PLACED: f64 = 0.04;
 /// How far to a side a place lies for the foot on that side to go first, m (estimate, §958).
 const ASIDE: f64 = 0.02;
 /// How far apart the feet may point, rad, before the one behind follows the other (estimate, §582).
 const APART: f64 = 0.1;
+
+/// How a turn in water goes ([`Person::wades_round`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Round {
+    /// The feet first come side by side about this place: set off from feet wide apart or one behind the other, they fall.
+    Squares(DVec3),
+    /// Then the person wades round.
+    Wades,
+}
 
 /// What is left to do for each foot, left then right, and the pelvis.
 #[derive(Clone, Copy, Debug)]
@@ -93,13 +113,38 @@ impl Person {
         let toward = flat(heading).normalize_or(DVec3::X);
         self.gait == Gait::Standing
             && self.walk.is_none()
-            && self.left(world, toward, Some(place)).nothing(self.enough(toward))
+            && self.left(world, toward, Some(place)).nothing(self.enough(world, toward))
     }
 
     /// Whether the person is stepping on the spot.
     #[must_use]
     pub fn is_turning(&self) -> bool {
         matches!(self.gait, Gait::Lunging(l) if l.kind == Kind::Shift)
+    }
+
+    /// The way one asked to face `asked`, and to go at `speed`, turns to: someone who has got up in water faces as they rose
+    /// until they are to go somewhere, or to face another way than they were asked to while they were down (§962).
+    pub(super) fn as_they_rose(&mut self, world: &World, asked: DVec3, speed: MetersPerSecond) -> DVec3 {
+        let wet = self.gravity(world) < WET * G;
+        self.rose = self.rose.filter(|r| wet && speed.value() <= 0.0 && between(*r, asked).abs() < BY_WADING);
+        if self.rose.is_some() { self.facing() } else { asked }
+    }
+
+    /// How one who stands in water, asked to go nowhere (`speed`), gets round to `asked`; none for a turn made on the spot.
+    pub(super) fn wades_round(&self, world: &World, asked: DVec3, speed: MetersPerSecond) -> Option<Round> {
+        if speed.value() > 0.0 || self.gravity(world) >= WET * G {
+            return None;
+        }
+        let turns = between(self.facing(), asked).abs();
+        if let Some(walk) = self.walk {
+            return (walk.going && turns > ROUNDED).then_some(Round::Wades);
+        }
+        if turns < BY_WADING || !(self.gait == Gait::Standing || self.is_turning()) {
+            return None;
+        }
+        let mid = self.ankles(world)?;
+        let squared = self.gait == Gait::Standing && self.left(world, self.facing(), Some(mid)).nothing(FEET_WET);
+        Some(if squared { Round::Wades } else { Round::Squares(mid) })
     }
 
     /// Turns the standing person on the spot toward `asked`, and brings them to `place` if one is given, moved on by a
@@ -115,7 +160,7 @@ impl Person {
             return None;
         }
         let left = self.left(world, asked, place);
-        let enough = self.enough(asked);
+        let enough = self.enough(world, asked);
         match self.gait {
             Gait::Standing if left.nothing(enough) => {
                 // What is left the pelvis turns over the feet.
@@ -153,9 +198,15 @@ impl Person {
 
     /// How near the heading `asked` each foot has to face, rad: nearer for one still turning to it than for one who has
     /// stood that way before.
-    fn enough(&self, asked: DVec3) -> f64 {
+    fn enough(&self, world: &World, asked: DVec3) -> f64 {
         let stood = self.gait == Gait::Standing && self.course.is_some_and(|c| between(c, asked).abs() < FACED);
-        if stood { FEET_RESTING } else { FEET_FACING }
+        if self.gravity(world) < WET * G {
+            FEET_WET
+        } else if stood {
+            FEET_RESTING
+        } else {
+            FEET_FACING
+        }
     }
 
     /// Whether the body stands still over the middle between its feet, for the standing law to take over.
@@ -184,7 +235,8 @@ impl Person {
     fn step_on_the_spot(&mut self, world: &World, asked: DVec3, left: &Left, ground: &impl Ground) {
         let ([l, r], [wl, wr]) = (left.feet, left.ways);
         let mid = 0.5 * (l + r);
-        let onward = mid - det::clamp(mid, -PIVOT, PIVOT);
+        let most = if self.gravity(world) < WET * G { PIVOT_WET } else { PIVOT };
+        let onward = mid - det::clamp(mid, -most, most);
         let (side, to) = if (l - r).abs() > APART {
             if l.abs() > r.abs() { (0, r) } else { (1, l) }
         } else if mid.abs() > FEET_FACING {

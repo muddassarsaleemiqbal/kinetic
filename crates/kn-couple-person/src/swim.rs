@@ -39,13 +39,22 @@ const SHOAL: f64 = 1.30;
 const STATURE: f64 = 1.755;
 /// The speed asked over which the swimmer swims along instead of treading water, m/s (estimate, §960).
 const SETS_OFF: f64 = 0.1;
-/// The depth, for the reference's stature, where the crawl ends and the legs go down to the bottom, m (estimate, §960).
+/// The depth, for the reference's stature, where the crawl ends and the legs go down to the bottom, m: for one swimming
+/// along (estimate, §960), and for one who goes nowhere (tried, §962).
 const WADES: f64 = 1.0;
+const FOUNDS: f64 = 1.12;
 /// How far through a round of the crawl standing up begins, and how near to it (searched and tried, §960).
 const LETS_GO: f64 = 0.875;
 const NEAR: f64 = 0.03;
 /// How long a swimmer who has stood up stands before walking, s (tried, §960).
 const STEADY: f64 = 3.0;
+/// How far the trunk lies over for its way along the ground to be a heading, as the sine of its tilt (estimate, §962).
+const OWN: f64 = 0.5;
+/// How deep the water is, over which one stands up as from the chest's depth, for those two, and as from the waist's, m
+/// (tried, §962).
+const CHEST: f64 = 0.9;
+const CHEST_STILL: f64 = 1.03;
+const WAIST: f64 = 0.77;
 /// How upright a swimmer is, as the cosine of the trunk's tilt, to stand on the bottom (estimate, §960).
 const UPRIGHT: f64 = 0.8;
 
@@ -62,6 +71,26 @@ pub(crate) struct Swim {
     t: f64,
     /// What the swimmer does.
     way: Way,
+    /// How they stand up, for the depth where it began.
+    stand: Stand,
+}
+
+/// The water one stands up in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+enum Stand {
+    Chest,
+    Waist,
+    Thighs,
+}
+
+impl Stand {
+    const fn stroke(self) -> &'static Stroke {
+        match self {
+            Self::Chest => &STAND,
+            Self::Waist => &STAND_LOWER,
+            Self::Thighs => &STAND_LOWEST,
+        }
+    }
 }
 
 /// What a swimmer does.
@@ -78,11 +107,11 @@ enum Way {
 }
 
 impl Way {
-    const fn stroke(self) -> &'static Stroke {
+    const fn stroke(self, stand: Stand) -> &'static Stroke {
         match self {
             Self::Treads => &TREAD,
             Self::Crawls => &CRAWL,
-            Self::Stands | Self::Steadies => &STAND,
+            Self::Stands | Self::Steadies => stand.stroke(),
         }
     }
 }
@@ -193,6 +222,44 @@ const STAND: Stroke = Stroke {
     most: 1.5,
 };
 
+/// The same in water to the waist, searched over 0.76 to 1.0 m (§962).
+const STAND_LOWER: Stroke = Stroke {
+    round: &[
+        limbs(0.924, [0.26, -0.29, 0.39], [-0.295, 1.163, -0.422], 2.34, -0.34),
+        limbs(1.3, [-0.255, -0.414, 0.074], [2.1, 0.834, 0.463], 1.243, 0.038),
+        limbs(1.269, [0.471, -0.185, 0.367], [-0.417, 0.186, -0.213], 1.107, -0.027),
+    ],
+    again: false,
+    turns: false,
+    back: [0.193, -0.468],
+    pitch: -0.28,
+    thighs: [1.115, -0.475],
+    hands: -0.398,
+    turning: -1.578,
+    rolled: [0.454, 0.003],
+    draws: 0.528,
+    most: 1.5,
+};
+
+/// The same in water to the thighs, searched over 0.63 to 0.78 m (§962).
+const STAND_LOWEST: Stroke = Stroke {
+    round: &[
+        limbs(0.649, [0.195, 0.143, 0.356], [-0.231, 0.989, -0.7], 2.4, -0.33),
+        limbs(1.3, [-0.297, -0.229, 0.1], [2.085, 0.692, 0.697], 1.519, 0.189),
+        limbs(1.285, [0.372, -0.082, 0.341], [-0.541, 0.081, -0.295], 1.325, 0.217),
+    ],
+    again: false,
+    turns: false,
+    back: [0.079, -0.6],
+    pitch: -0.226,
+    thighs: [1.701, -0.6],
+    hands: -0.244,
+    turning: -0.814,
+    rolled: [0.638, 0.661],
+    draws: 0.351,
+    most: 1.5,
+};
+
 impl Limbs {
     /// `share` of the way from these to `next`.
     fn toward(&self, next: &Self, share: f64) -> Self {
@@ -277,10 +344,10 @@ impl Person {
             }
             was = None;
         }
-        let ended = was.is_some_and(|s| s.way == Way::Stands && s.t >= STAND.period());
+        let ended = was.is_some_and(|s| s.way == Way::Stands && s.t >= s.stand.stroke().period());
         let up = was.is_some_and(|s| s.way == Way::Treads);
         if ended && !self.capsized(world, level) || up && self.finds_the_bottom(world, level) {
-            self.swim = Some(Swim { t: 0.0, way: Way::Steadies });
+            self.swim = Some(Swim { t: 0.0, way: Way::Steadies, stand: Stand::Chest });
             self.stands_up_in_water(world);
             return None;
         }
@@ -291,25 +358,41 @@ impl Person {
         if was.is_none() && under <= DEEP * tall && !lost {
             return None;
         }
-        let shoal = bottom.map_or(under, |b| level - b) < WADES * tall;
+        let deep = level - bottom.unwrap_or_else(|| self.lies_on());
+        let goes = speed > SETS_OFF;
+        let (wades, chest) = if goes { (WADES, CHEST) } else { (FOUNDS, CHEST_STILL) };
+        let shoal = deep < wades * tall;
         let way = match was {
             // Once begun, standing up is gone through.
-            Some(s) if s.way == Way::Stands && s.t < STAND.period() => Way::Stands,
+            Some(s) if s.way == Way::Stands && s.t < s.stand.stroke().period() => Way::Stands,
             Some(s) if s.way == Way::Crawls && shoal && CRAWL.comes_to(s.t, LETS_GO) => Way::Stands,
             // Not up yet, or the bottom risen under the crawl: another stroke or two, and again.
             Some(s) if shoal && s.way != Way::Treads => Way::Crawls,
             None if shoal => Way::Crawls,
-            _ if speed > SETS_OFF && !shoal => Way::Crawls,
+            _ if goes && !shoal => Way::Crawls,
             // Under for long, a few strokes up bring the head out sooner than treading water does.
             Some(s) if s.way == Way::Treads && s.t > SINKS && sunk > SUNK => Way::Crawls,
             Some(s) if s.way == Way::Crawls && (s.t < STROKES || sunk > -OUT) => Way::Crawls,
             _ => Way::Treads,
         };
-        let swim = was.filter(|s| s.way == way).unwrap_or(Swim { t: 0.0, way });
+        let stand = match deep / tall {
+            d if d > chest => Stand::Chest,
+            d if d > WAIST => Stand::Waist,
+            _ => Stand::Thighs,
+        };
+        let swim = was.filter(|s| s.way == way).unwrap_or(Swim { t: 0.0, way, stand });
         self.swim = Some(Swim { t: swim.t + dt, ..swim });
         (self.walk, self.getup, self.roll, self.gait) = (None, None, None, Gait::Standing);
-        let toward = flat(heading).normalize_or(DVec3::X);
-        Some(self.stroke(world, way.stroke(), swim.t, toward))
+        // Down in the shallows they stand up the way they lie.
+        let own = flat(self.trunk(world) * DVec3::Y);
+        let toward = if shoal && way != Way::Treads && !goes && own.length() > OWN { own } else { flat(heading) }
+            .normalize_or(DVec3::X);
+        Some(self.stroke(world, way.stroke(swim.stand), swim.t, toward))
+    }
+
+    /// The crawl's posture `t` s into it, bound along `ahead`.
+    pub(crate) fn crawl(&self, world: &World, t: f64, ahead: DVec3) -> Posture {
+        self.stroke(world, &CRAWL, t, ahead)
     }
 
     /// The water's height, world, while [`Person::wet`] is called each step; none on dry land.

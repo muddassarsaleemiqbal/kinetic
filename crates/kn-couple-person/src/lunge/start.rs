@@ -1,6 +1,7 @@
 //! How a lunge starts: a high step's landing, a long step's out of a deep lean, or a rise from hands and feet.
 
 use kn_math::{DVec3, det};
+use kn_person_balance::lipm::G;
 use kn_person_body::{Joint, Segment};
 use kn_person_motion::gait::SwingPath;
 use kn_person_motion::gait::swing::HIGH_FACE;
@@ -10,6 +11,7 @@ use super::{Kind, Lunge, Phase};
 use crate::leg::Leg;
 use crate::rig::Person;
 use crate::step::{Gait, flat};
+use crate::water::AFLOAT;
 
 /// The least a deep step's foot lands ahead of the other for its landing to be a lunge, m (estimate,
 /// `docs/decisions.md` §583).
@@ -85,6 +87,8 @@ impl Person {
         // The ground, under the rear toes.
         let foot = world.pose(self.body(rear.foot)?)?.rotation;
         let level = (self.ankle(world, rear.ankle)? + foot * DVec3::new(sole.toe.value(), -sole.ankle.value(), 0.0)).y;
+        // Water that carries the body lets that foot off the ground (§962).
+        let level = if self.gravity(world) < AFLOAT * G { self.lies_on() } else { level };
         let hip = self.anchor(world, Leg::of(front).hip)?;
         let to = flat(c)
             + heading * ahead

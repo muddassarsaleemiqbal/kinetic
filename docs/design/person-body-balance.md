@@ -313,7 +313,8 @@ for 15 simple primitives!):
      sustained swim speed `~1.0–1.3 m/s` unloaded, impossible while carrying heavy tools — forcing the player to drop
      heavy cargo or wear a life jacket!).
    - **As built** (`kn-couple-person` `swim.rs`, `docs/decisions.md` §960): treading water on the spot, a crawl with the head up at 0.6 to 0.8 m/s, and standing
-     up in about 1 m of water, all searched for in the engine; out up a bank of 1 in 10.
+     up in about 1 m of water, all searched for in the engine; out up a bank of 1 in 10. Someone knocked over in 0.45 to 1.05 m mostly stands up
+     again, and whoever turns round there wades round in a curve (§962).
 
 ---
 

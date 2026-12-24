@@ -161,3 +161,57 @@ fn drowns_under_a_roof() {
         assert!(saved || person.airway().stopped() && low < -1.9, "{low}");
     }
 }
+
+/// A person standing in still water `deep` over a level floor, let go through by `done` until it says so or `seconds` are over; the time, s.
+fn wades(deep: f64, seconds: u32, mut done: impl FnMut(&mut World, &mut Person, f64) -> bool) -> Option<f64> {
+    let pool = Pool { deep, bank: 50.0 };
+    let (mut world, mut person) = let_in(pool, deep - 0.99, DQuat::IDENTITY);
+    (0..seconds * 240).map(|n| f64::from(n) / 240.0).find(|t| done(&mut world, &mut person, *t))
+}
+
+/// Pushed over four ways in water to the thighs, the waist and the chest, more than half stand up again by themselves within 25 s.
+#[test]
+fn stands_up_in_the_shallows() {
+    let mut up = 0;
+    for deep in [0.7, 0.9] {
+        let pool = Pool { deep, bank: 50.0 };
+        for way in [0.0_f64, 90.0, 180.0, 270.0].map(f64::to_radians) {
+            let (mut fell, mut stood) = (false, 0);
+            let when = wades(deep, 27, |world, person, t| {
+                if (2.0..2.15).contains(&t) {
+                    let torso = person.body(Segment::Torso).expect("torso");
+                    let at = world.pose(torso).expect("pose").position;
+                    world.apply_force(torso, DVec3::new(way.cos(), 0.0, way.sin()) * (220.0 / 0.15), at);
+                }
+                go(world, person, pool, (DVec3::X, 0.0));
+                let high = person.centre_of_mass(world).0.y + deep;
+                fell |= high < 0.6;
+                stood = if fell && high > 0.88 && !person.is_swimming() { stood + 1 } else { 0 };
+                stood > 480
+            });
+            eprintln!("{deep} m deep, pushed {way:.2} rad: fell {fell}, stood 2 s by {when:?}");
+            assert!(fell, "{deep}, {way}");
+            up += usize::from(when.is_some());
+        }
+    }
+    assert!(up >= 5, "{up} of 8");
+}
+
+/// Standing in water to the thighs and the waist they turn round on the spot, and mostly stay up: at least 5 of 6 times.
+#[test]
+fn turns_round_in_water() {
+    let mut round = 0;
+    for (deep, turn) in [0.7, 0.85].into_iter().flat_map(|d| [1.2_f64, -2.5, 3.1].map(|t| (d, t))) {
+        let pool = Pool { deep, bank: 50.0 };
+        let to = DVec3::new(turn.cos(), 0.0, -turn.sin());
+        let mut up = true;
+        let when = wades(deep, 20, |world, person, t| {
+            go(world, person, pool, (if t < 2.0 { DVec3::X } else { to }, 0.0));
+            up &= person.centre_of_mass(world).0.y + deep > 0.8;
+            t > 2.0 && !person.is_turning() && person.heading().dot(to) > 0.97
+        });
+        eprintln!("{deep} m deep, turned {turn} rad by {when:?}, stayed up: {up}");
+        round += usize::from(up && when.is_some());
+    }
+    assert!(round >= 5, "{round} of 6");
+}

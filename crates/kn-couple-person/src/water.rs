@@ -118,6 +118,8 @@ impl Person {
     }
 }
 
+/// The gravity left under which water carries the body, over the whole (estimate, §962).
+pub(crate) const AFLOAT: f64 = 0.5;
 /// The least gravity counted on by one the water all but carries, over the whole (estimate, §960).
 const LEAST_GRAVITY: f64 = 0.1;
 

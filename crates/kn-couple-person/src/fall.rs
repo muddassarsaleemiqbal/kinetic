@@ -15,7 +15,7 @@
 
 use kn_math::{DMat3, DQuat, DVec3, det};
 use kn_person_balance::fall::{Fall, Mode, Sense, Stage, State};
-use kn_person_balance::lipm::Stance;
+use kn_person_balance::lipm::{G, Stance};
 use kn_person_body::{Joint, Segment};
 use kn_physics::{BodyId, World};
 
@@ -24,6 +24,7 @@ use crate::leg::Leg;
 use crate::rig::Person;
 use crate::step::Gait;
 use crate::walk::turn::between;
+use crate::water::AFLOAT;
 
 /// How far from the way asked a person may face and still balance about it, rad (estimate, §711): a fall's twist.
 const FACES: f64 = 0.35;
@@ -61,6 +62,9 @@ impl Person {
         self.read_blows(world);
         if let Some(posture) = self.swimming(world, (heading, 0.0), None) {
             return posture;
+        }
+        if self.is_steadying() {
+            return self.standing_posture(world, self.facing());
         }
         if let Some(posture) = self.climbing_over(world, heading) {
             return posture;
@@ -196,6 +200,7 @@ impl Person {
             knock,
             spin,
             kinetic: self.kinetic_per_kg_on(world, self.bearing(world)),
+            afloat: self.gravity(world) < AFLOAT * G,
             facing_up: self.facing_up(world),
             height: if standing > 0.0 { (com.y - ground) / standing } else { 1.0 },
             captured: feet.iter().all(|f| *f) && along >= heel && along <= toe,

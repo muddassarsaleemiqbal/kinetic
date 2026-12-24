@@ -1,7 +1,7 @@
 //! The limbs under a lunge's push: the bearing legs and arms, and the foot in the air.
 
 use kn_math::{DQuat, DVec3, det};
-use kn_person_balance::lipm::Stance;
+use kn_person_balance::lipm::{G, Stance};
 use kn_person_body::{Joint, Segment};
 use kn_physics::World;
 
@@ -82,7 +82,9 @@ impl Person {
             }
             if let Some(slot) = posture.yielding.get_mut(side) {
                 let [stiffness, damping] = k.legs;
-                *slot = Some((stiffness, damping));
+                // Water that leaves them less to bear wants them as much softer to step on the spot (§962).
+                let bears = if standing { self.gravity(world) / G } else { 1.0 };
+                *slot = Some((stiffness * bears, damping));
             }
             if let Some(torque) = self.ankle_torques.get_mut(side) {
                 let last = torque.get_or_insert(moment);

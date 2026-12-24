@@ -131,6 +131,9 @@ pub struct Person {
     pub(crate) wading: Option<(crate::water::Water, u64)>,
     /// What that water lifts each segment with, N ([`Person::wet`]).
     pub(crate) lifted: [f64; 15],
+    /// The way they were asked to face while they were down, for one who has not turned to it since ([`crate::walk`]).
+    #[serde(default)]
+    pub(crate) rose: Option<DVec3>,
     /// The breath held under water ([`crate::drown`]).
     pub(crate) drowning: crate::drown::Drowning,
 }
@@ -288,6 +291,7 @@ impl Person {
             bend: (0.0, 0.0),
             wading: None,
             lifted: [0.0; 15],
+            rose: None,
             drowning: crate::drown::Drowning::default(),
         };
         person.add_stops(world);

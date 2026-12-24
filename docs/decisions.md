@@ -32531,3 +32531,42 @@ blade's width to one side, and left out: turning the whole lean between strokes 
 does. With all of this, the first stroke cuts, lifts and throws cleanly, and the second gets through its lever and
 into its lift before the digger goes over sideways. That last is open, and it waits on a person who can work their
 feet while they dig; nothing in the body can step or shuffle under load yet.
+
+## 962. Standing up and turning round in shallow water (`swim.rs`, `fall/machine.rs`, `walk/spot.rs`; `person-body-balance.md` §3; `left-before-speed.md` H1) (2026-12-24)
+
+**Decision.** Someone who goes down in water to the knees, the waist or the chest gets up as a swimmer does: a stroke or two of the crawl the way
+they lie, then the legs drawn under and the feet put down. To turn round where they stand, they wade round in a curve.
+
+| | before | now |
+|---|---|---|
+| pushed over in 0.45 to 1.05 m, up again and still up 40 s on | 8 of 48 | 34 of 48 |
+| turns on the spot in 0.4 to 0.98 m that end in a fall | 40 of 72 | 13 of 72 |
+| swims to a bank of 1 in 10 that end on dry land | 12 of 12 | 12 of 12 |
+
+"Before" is main ahead of §1221's step to the side; without that step 38 stand and 8 turns fall, which is within the chance of so few. The pushes are 220
+and 300 N·s from four sides. The turns are 0.6 to 3.1 rad, both ways; those at one depth start alike, so they count for less than 72.
+
+**Why they lay there.** Six faults, each enough to keep them down:
+
+- **A fall never ended.** It is over once the body lies still, and a floating body never does. A fall in water that carries over half the weight now
+  ends after 1 s.
+- **The depth was read from the body's lowest part,** which floats. It is now read from the bottom.
+- **They stood up toward where they were asked to face,** and so twisted under water. Lying over, they now go the way they lie, unless they are
+  swimming somewhere.
+- **One way of standing up served every depth.** There are three, for water to the chest (§960's), the waist and the thighs, each searched from a steady
+  crawl. Searched from how people had fallen, nothing came of it: no two falls lie alike, and the crawl makes them alike.
+- **The roll onto the front** works by the limbs' weight, and water takes that away. Under 0.7 of the weight the crawl does the turning.
+- **The step up out of the crouch** put its foot at the level of the other foot, which floated.
+
+**Turning.** On the spot, the body is carried over the foot that stands, and with a third of the weight on it that foot cannot stop it there. Softer
+legs and steps of 13° instead of 43° help, but a search over fourteen of the step's numbers found nothing that holds. A walk carries its turn in the
+next step, so over 20° they go round at 0.5 m/s, their feet first brought side by side. Slower, at 0.2 m/s, a wader in 0.85 m never came to a stop.
+
+**Once up, they face as they rose** until they are to go somewhere or to face another way. Set off round at once, two in five went down again. In water
+they also leave their feet be up to 20° off, for every step to mend it is a risk.
+
+**Rejected.** Slowing the whole step by the square root of the weight left, as a walk on the Moon scales: 11 to 18 of 36 turns still fell. A gentler push off
+the hands, and softer steps out of the crouch: nobody more stood up.
+
+**Left.** Banks: 4 of 12 get out at 1 in 14 (they stand up, and fall as they wade off), none at 1 in 7. In 0.1 to 0.2 m the bottom knocks most out. Seen on
+the cloud machine only.
