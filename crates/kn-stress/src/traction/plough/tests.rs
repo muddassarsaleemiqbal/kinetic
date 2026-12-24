@@ -138,8 +138,8 @@ fn draft_control_eases_the_plough_through_clay() {
 /// seconds is 18 to 24 cm deep, by the stones there.
 #[test]
 fn a_plough_goes_on_through_stones_its_legs_let_it_over() {
-    let through = |guard: Guard| {
-        let mut scene = Scene::stony(&[2], None, guard).unwrap();
+    let through = |guard: Guard, strip: u32| {
+        let mut scene = Scene::stony(&[strip], None, guard).unwrap();
         let mut went = Vec::new();
         for _ in 0..1_200 {
             let _ = scene.frame();
@@ -152,19 +152,21 @@ fn a_plough_goes_on_through_stones_its_legs_let_it_over() {
             went.iter().rev().take(840).fold((0.0, 0.0), |(d, v), w| (d + w.0 / 840.0, v + w.1 / 840.0));
         r
     };
-    let (bolt, ram) = std::thread::scope(|s| {
-        let ram = s.spawn(|| through(Guard::RAM));
-        (through(Guard::BOLT), ram.join().unwrap())
+    // A stone that takes a bolt is met every eighty seconds or so.
+    let (ram, bolts) = std::thread::scope(|s| {
+        let ram = s.spawn(|| through(Guard::RAM, 2));
+        let bolts = [2, 4].map(|strip| s.spawn(move || through(Guard::BOLT, strip)));
+        (ram.join().unwrap(), bolts.map(|b| b.join().unwrap()))
     });
-    for r in [&ram, &bolt] {
+    for r in [&ram, &bolts[0], &bolts[1]] {
         println!("{:.3} m deep at {:.2} m/s, legs {:?}", r.depth, r.speed, r.legs);
         assert!((r.speed - SPEED).abs() < 0.03 * SPEED, "{} m/s", r.speed);
     }
     let up = ram.legs.iter().filter(|l| l.swung.abs() > 0.02).count();
     assert!(up <= 1 && ram.legs.iter().all(|l| !l.snapped), "{:?}", ram.legs);
     assert!((ram.depth - FURROW).abs() < 0.015, "{} m deep", ram.depth);
-    let trail: Vec<bool> = bolt.legs.iter().map(|l| l.snapped && l.swung > 0.3).collect();
-    assert!(trail.contains(&true) && trail.contains(&false), "{:?}", bolt.legs);
+    let trail: Vec<bool> = bolts.iter().flat_map(|b| &b.legs).map(|l| l.snapped && l.swung > 0.3).collect();
+    assert!(trail.contains(&true) && trail.contains(&false), "{bolts:?}");
     let site = || Scene::stony(&[0], None, Guard::RAM).unwrap().site;
     let r = crate::save::go_on(site(), site(), 6, 6).unwrap();
     assert_eq!(r.after[0], r.after[1], "{r:?}");
