@@ -31913,13 +31913,37 @@ the test's own among them; with one second, 10.
 **Left.** The twelfth does not get up from the deck: the balance's own work, which is being fitted again to the solver's exact
 answer (§1355).
 
-**And the digger's last bites.** The person who digs the hole of §1270 throws 10.4 kg with it as before, but the third bite at the
-second place, "some 0.5 kg" there, is 0.3 with these last digits, and its test asked for more than 0.3 as the panel prints it. It
-asks for more than 0.15 now: what it is there to see is that every bite is thrown before the next goes in.
+**Two other tests of a start's chance**, the digger's last bites and the shaken roller's lane, were given room here; their spread
+from sixteen starts, before and after §1354 to §1358, and what the roller's came from are in §1442.
 
-**And the roller's lane.** The roller that shakes its drum over a loose lift strays from its lane by 0 to 26 cm on main as it is
-started a millimetre or two further on, and by 0 to 21 cm here (eight starts); its test allowed 15 cm and passed by its start. It
-allows 30 now. What it packs is the same from every start, to a part in two hundred.
+## 1442. The roller's driver watches the end that leads; two tests are asked from several starts (`kn-stress` `terrain/roller.rs`, `terrain/benches/navvy.rs`; follows §1359, §1270) (2026-12-24)
+
+**Asked.** §1354 to §1358 change every last digit, and two tests failed with them: the shaken roller 18.5 cm off its lane where 15
+were allowed, and the digger's sixth bite 0.3 kg where more than 0.3 was asked. Is that chance, or has the solver lost steadiness?
+
+**Measured**, both scenes from sixteen starts a millimetre apart, on 08fe88de (before) and c34757d0 (after):
+
+| | before | after |
+|---|---|---|
+| the roller off its lane, mean and most | 10.6 cm, 37.1 | 8.9 cm, 20.9 |
+| it packs the lift in four passes to | 0.909 to 0.913 of the greatest | the same |
+| the digger's whole hole | 6.5 to 10.5 kg, 13 of 16 over 10 | 6.5 to 10.6 kg, 12 of 16 over 10 |
+| their least bite | 0.2 to 0.5 kg | 0.3 to 0.5 kg |
+| starts from which the old test failed | roller 3, digger 8 | roller 3, digger's old limit 12 |
+
+The spread is the same. Both tests had passed by the one start they were asked from; the digger's asked for more than 0.3 of what
+the panel prints to 0.1, and bites from under the first one bring just that.
+
+**The roller's straying has a cause**, though not in the solver. Its tyres hop as the drum tips over the crest of its own ramp, one
+side before the other, and are 1 to 14 cm aside for it. Forward its driver steers that out. Backward he went on steering the drum,
+which then trails, and the tyres' axle in front of it swung wider: 4 cm, 12, 10 and on, pass after pass.
+
+**Decision.** The driver watches the end that leads, its place and its heading: the drum forward, the tyres' axle backward. The law
+and its gains are the same, seen from that end. From the same sixteen starts: 4.9 cm on the mean and 16.5 at most.
+
+**The tests** ask for what the scenes are there to show, from more than one start. The roller from four, a millimetre apart: every one
+packs its lift, none is 25 cm off its lane, and on the mean they are under 12. The digger from three: every bite is thrown before the
+next goes in, 0.15 kg at least, and over 6 kg in all.
 
 ## 1355. A part's contacts settle on a matrix that has the joints' answer in it (`kn-constraint` `solve/near.rs`; follows §1354) (2026-12-24)
 

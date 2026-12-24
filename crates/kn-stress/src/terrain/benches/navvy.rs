@@ -510,9 +510,14 @@ impl Machine for Navvy {
 
 /// The bench: somebody on a plank, digging a hole in 3 m of loam.
 pub(super) fn bench() -> Site {
+    bench_at(0.0)
+}
+
+/// The bench with them and their plank `x` m further on over the ground's cells.
+fn bench_at(x: f64) -> Site {
     let mut world = World::new(Settings::default());
     let mut machines: Vec<Box<dyn Machine>> = Vec::new();
-    if let Some(n) = Navvy::new(&mut world, DVec3::ZERO, 1) {
+    if let Some(n) = Navvy::new(&mut world, DVec3::X * x, 1) {
         machines.push(Box::new(n));
     }
     let ground = MacroMap::flat(0, Strata::new(&[(SoilKind::Loam, 3 * PER_METER)]));

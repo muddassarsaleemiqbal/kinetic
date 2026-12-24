@@ -207,9 +207,16 @@ impl Roller {
         let shakes = if self.pace.abs() > 0.5 * self.works.speed { self.works.shakes } else { 0.0 };
         let most = core::f64::consts::TAU * self.works.shakes.max(1.0) * SPINS * dt;
         self.spin += (core::f64::consts::TAU * shakes - self.spin).clamp(-most, most);
-        let ahead = world.pose(self.front)?.rotation * DVec3::X;
+        // The driver steers the end that leads: the drum forward, the tyres' axle backward. Watched from the drum as the machine
+        // backed, the tyres it follows swung wider from pass to pass (decisions §1442).
+        let (lead, off) = if self.way > 0.0 {
+            (world.pose(self.front)?.rotation * DVec3::X, place.position.z - z)
+        } else {
+            let rear = world.pose(self.rear)?;
+            (rear.rotation * DVec3::X, rear.position.z - z)
+        };
         let (heads, holds) = HOLDS;
-        let want = self.way * heads * ahead.z + holds * (place.position.z - z);
+        let want = self.way * heads * lead.z + holds * off;
         let (angle, _) = turning(world, self.bend);
         Some((3.0 * (want.clamp(-BENDS, BENDS) - angle)).clamp(-TURNS, TURNS))
     }
