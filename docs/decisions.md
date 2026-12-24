@@ -33771,3 +33771,21 @@ weight on that scene is the implicit solver's dense kernels: `sub_aat` 4.71 M in
 
 **Measured** (cloud machine, other work beside): C3 811 to 621 million instructions a frame, 151 to 133 ms; E at 16 times, physics 112 to 95 ms, the same hash `8b0e5124728040dc`; AW1's boats 30 to 24 ms.
 
+
+## §1407 Tried and left: a chamber of oil leaving its cavity in one step of Newton's method (2026-12-24, speed S4, S5, S6 and S12)
+
+**Seen.** The oil networks' slowest solves take 13 to 16 rounds where two or three are usual. Each round's worst node shows one cause, a chamber drawn hollow that fills again: its cavity is an exponential of the pressure (`compress.rs`, a softplus 1 kPa wide), and Newton's method climbs an exponential from its flat side one width a round. No long solve hangs on an orifice, so idea 23 of `open-engines-2026-12.md` (an orifice linearised at the flow) would not have helped them.
+
+**Tried.** A junction limit on `Volume`, `Cylinder` and `Telescopic`: on a step up out of a cavity the chamber is linearised at the pressure that holds the volume the step brings, asked for from the fourth round of a solve. The fleet's solves longer than three rounds added up to 3,372 rounds in 120 frames, 12,200 before, none over 12.
+
+**Left out.** No frame got shorter. On a machine held still, in turn: B-fleet 7.7 ms without and 8.1 with (medians of 6 and 5 runs), F-everything 10.7 and 11.5 (of 5). The long solves are parts of 3 to 79 nodes that run beside larger work, and asking every chamber about its limit cost as much as the rounds saved. It would have moved five scenes' hashes for that.
+
+## §1408 The craft of a small scene are loaded on every thread (2026-12-24, speed AW1 to AW6)
+
+**Problem.** §1402 loads craft side by side, yet AW1's hundred boats took as long on four threads as on one. A world of under 128 trees steps on the calling thread, made a pool of one for good (`kn-physics` `world/pool.rs`), so from its first step on the scene's own loops ran there alone too. Nobody saw it because the machine it was timed on was busy with other work: there, four threads are no faster than one.
+
+**Decision.** The scene's part of a step, the sea and the craft's loads, runs in `kn_physics::wide`; the world's step after it goes on as it was. Time threads on a machine held still (`RAYON_NUM_THREADS=1` against 4), not on a busy one.
+
+**Measured** (cloud machine, everything else held still, same hashes): AW1's loads 24.6 to 7.6 ms a frame, AW4's 10.3 to 3.6.
+
+The weather map's isobars fade out at their sides: the map is coloured once a second, and a cell a line crept over went dark at once, 45 pixels in one frame (the flicker check's find in five weather benches).

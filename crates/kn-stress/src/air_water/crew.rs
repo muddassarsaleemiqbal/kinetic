@@ -218,8 +218,8 @@ impl Scene {
         self.step_in(None)
     }
 
-    /// One 240 Hz step in `air`, if a weather blows on the scene.
-    pub fn step_in(&mut self, air: Option<&Air<'_>>) -> FleetSplit {
+    /// The sea of this frame, if it is a new one, and each crew's loads for the step.
+    fn load_in(&mut self, air: Option<&Air<'_>>) -> FleetSplit {
         let now = self.now();
         let started = Instant::now();
         if self.steps.is_multiple_of(u64::from(PER_FRAME))
@@ -232,6 +232,14 @@ impl Scene {
         for crew in &mut self.crews {
             split.add(crew.load(&mut self.world, &step));
         }
+        split
+    }
+
+    /// One 240 Hz step in `air`, if a weather blows on the scene.
+    pub fn step_in(&mut self, air: Option<&Air<'_>>) -> FleetSplit {
+        // On every thread: the step of a small world leaves the calling thread a pool of its own (`kn_physics::wide`), and
+        // the craft, few as they are, were loaded one after another on it.
+        let mut split = kn_physics::wide(|| self.load_in(air));
         let started = Instant::now();
         self.world.step();
         self.steps += 1;

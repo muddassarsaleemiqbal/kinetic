@@ -18,6 +18,10 @@ pub(crate) enum Overlay {
     Storms,
 }
 
+/// Half an isobar's width and half the width of its fading side, in parts of the 4 hPa between two.
+const LINE: f64 = 0.08;
+const EDGE: f64 = 0.06;
+
 /// The sea's and the bare land's colours, sRGB.
 const SEA: [f32; 3] = [0.06, 0.12, 0.26];
 const LOW_LAND: [f32; 3] = [0.24, 0.32, 0.2];
@@ -79,8 +83,11 @@ fn pressure(hpa: f64) -> [f32; 3] {
     } else {
         mix([0.92, 0.92, 0.95], [0.85, 0.2, 0.15], (t - 0.55) / 0.45)
     };
+    // The line fades out at its sides, so that a cell it creeps over darkens little by little and not all at once.
     let band = (hpa / 4.0).rem_euclid(1.0);
-    if !(0.08..=0.92).contains(&band) { scale(c, 0.45) } else { c }
+    let off = kn_math::det::min(band, 1.0 - band);
+    let line = f32_of(((LINE + EDGE - off) / (2.0 * EDGE)).clamp(0.0, 1.0));
+    scale(c, 1.0 - 0.55 * line)
 }
 
 /// `celsius` from −20 (deep blue) through 0 (pale cyan) and 15 (green-yellow) to 35 (red).
