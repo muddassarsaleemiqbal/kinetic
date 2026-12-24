@@ -4,7 +4,7 @@
 use bevy::prelude::*;
 use kn_math::DVec3;
 use kn_physics::{BodyId, Material, Pose, Shape, World};
-use kn_shell::camera::Flyer;
+use kn_shell::camera::{Flyer, crowd};
 use kn_shell::draw::flat_mesh;
 use kn_shell::{Cast, Paint, Placed};
 
@@ -20,6 +20,9 @@ const FRAMED: f64 = 2000.0;
 
 /// The least the camera frames, m, and with a fire in view: its flames stand metres high.
 const NEAREST: f64 = 5.0;
+/// A monster scene wider than this, m, is seen where most of its bodies stand, that far round.
+const SPREAD: f64 = 150.0;
+const CROWD: f64 = 25.0;
 const FIRES: f64 = 11.0;
 
 /// What the bench draws.
@@ -150,9 +153,17 @@ pub(crate) fn frame(
         _ => Vec::new(),
     };
     let field = field.chain(turns.into_iter().map(Pose::at));
+    let mut seen = Vec::new();
     for pose in small.chain(lab.rig.parts().into_iter().map(|(_, pose)| pose)).chain(field) {
         let p = pose.position;
         (lo, hi) = (lo.min(p), hi.max(p));
+        seen.push(p);
+    }
+    if matches!(lab.rig, Rig::Scene(_))
+        && (hi - lo).max_element() > SPREAD
+        && let Some(most) = crowd(&seen, CROWD)
+    {
+        (lo, hi) = (most - DVec3::splat(CROWD), most + DVec3::splat(CROWD));
     }
     if let Rig::Sled(sled) = &lab.rig {
         // Seen where its stop leaves it, not where it is let go.

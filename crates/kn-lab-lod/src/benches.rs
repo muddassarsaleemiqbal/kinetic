@@ -50,14 +50,16 @@ impl LodBench {
     /// The largest scale benches 3 to 5 are built at.
     pub(crate) const LARGEST: u32 = 8;
 
-    /// Its number, the design's.
+    /// Its number, the key it is on.
     pub(crate) const fn number(self) -> u32 {
         match self {
             Self::Twin => 1,
             Self::Kron => 2,
             Self::Train(_) => 3,
             Self::Site(_) => 4,
-            Self::Town(_) | Self::Living(_) | Self::Everything(_) => 5,
+            Self::Town(_) => 5,
+            Self::Living(_) => 6,
+            Self::Everything(_) => 7,
         }
     }
 

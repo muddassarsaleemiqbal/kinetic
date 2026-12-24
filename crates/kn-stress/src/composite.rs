@@ -95,7 +95,7 @@ impl Scene for Composite {
     fn status(&self) -> String {
         let parts: Vec<String> = self.parts.iter().map(|p| p.status(&self.stage)).filter(|s| !s.is_empty()).collect();
         let (fails, unconverged) = self.stage.solve_faults();
-        let mut out = parts.join("; ");
+        let mut out = crate::scene::told(&parts);
         if fails + unconverged > 0 {
             out.push_str(&format!(" [solves failed {fails}, unconverged {unconverged}]"));
         }

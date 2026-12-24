@@ -7,7 +7,7 @@ use kn_couple_person::{BOOT, CLOTHED};
 use kn_math::{DQuat, DVec3};
 use kn_person::body::Segment;
 use kn_physics::{BodyId, Material, Pose, Shape};
-use kn_shell::camera::Flyer;
+use kn_shell::camera::{Flyer, crowd};
 use kn_shell::{Cast, Moment, Paint, Placed, Stage};
 use kn_stress::person::{ICE, LaneKind, Print, Site, ToolPart, TramPart};
 use std::collections::{HashMap, HashSet};
@@ -20,6 +20,9 @@ const SOLE: (f64, f64) = (0.30, 0.11);
 const FRAMED: f64 = 2000.0;
 /// How much of a street is framed each way, m.
 const STREET: f64 = 14.0;
+/// A scene wider than this, m, is seen where most of its bodies stand, that far round.
+const SPREAD: f64 = 80.0;
+const CROWD: f64 = 10.0;
 
 /// A material's paint; a person's clothed limbs and boots (rubber's density) in a work jacket's orange, and mud, snow and ice as they look, by how heavy they are.
 fn paint(material: &Material) -> Paint {
@@ -51,8 +54,14 @@ pub(crate) fn frame(mut lab: ResMut<LabRes>, mut camera: Query<&mut Flyer>) {
         (lo, hi) = (middle - DVec3::splat(STREET), middle + DVec3::splat(STREET));
     } else {
         let small = world.bodies().filter(|b| world.shape(*b).is_some_and(|s| s.volume().value() < FRAMED));
-        for pose in small.filter_map(|b| world.pose(b)) {
-            (lo, hi) = (lo.min(pose.position), hi.max(pose.position));
+        let stand: Vec<DVec3> = small.filter_map(|b| world.pose(b)).map(|p| p.position).collect();
+        for at in &stand {
+            (lo, hi) = (lo.min(*at), hi.max(*at));
+        }
+        if (hi - lo).max_element() > SPREAD
+            && let Some(most) = crowd(&stand, CROWD)
+        {
+            (lo, hi) = (most - DVec3::splat(CROWD), most + DVec3::splat(CROWD));
         }
         // A runner does not stay where they stand.
         for at in lab.site.athletes().into_iter().flat_map(kn_stress::person::Athletes::ground) {

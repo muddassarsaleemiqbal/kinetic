@@ -34,7 +34,11 @@ pub(super) fn petrol_lines(s: &PetrolStand) -> Vec<(String, Tone)> {
             Tone::Plain,
         ),
         (
-            format!("mixture λ {:.2}, spark {:.0}° back from knock", r.lambda, r.retard),
+            if r.lambda < 10.0 {
+                format!("mixture λ {:.2}, spark {:.0}° back from knock", r.lambda, r.retard)
+            } else {
+                "air alone goes through it, no fuel".to_owned()
+            },
             bad(r.key && !(0.86..1.05).contains(&r.lambda)),
         ),
         (format!("water {water:.0} °C, gas {port:.0} °C at its ports"), Tone::Plain),

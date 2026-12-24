@@ -32830,6 +32830,10 @@ so the boom, the stick and the bucket go where their hinges are, and each ram's 
 
 **Smaller things** seen in the same pictures: the shovel's bench is seen from where a person would stand; the machines lab's bed reaches under all sixteen of M1's engines; a pickup, a dozer and a digger say what they are, and a tipper's load that has not run "still lies on the bed".
 
+Later pictures of the same sweep added these. A monster scene of the damage lab is up to a kilometre wide and showed as a few dots on an empty floor; one wider than 150 m (80 m in the person lab, whose eighty platforms stand in one long row) is now seen where most of its
+bodies stand (`kn_shell::camera::crowd`). The check on one thread and on ten says "goes the same to the last bit" and not two numbers in base 16, a petrol engine with its key off says that air alone goes through it and not a mixture of λ 100, and the physics lab's readings
+stand under the frame's, over which they were written in a narrow window. A scene's parts that say the same say it once: scene F's hundred cranes filled the picture with a hundred equal lines. The far-off machines' lab calls its benches by the keys they are on.
+
 
 ## 1333. Gear teeth that stop short of the gear they mesh with, and a bath whose liquid clears its walls (`kn_shell::works::gears`, `kn_lab_machines::works::power`; the flicker check's CK-5; F7) (2026-12-24)
 

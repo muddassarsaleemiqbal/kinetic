@@ -77,6 +77,13 @@ pub fn fly(
     flyer.eye += step;
 }
 
+/// The one of `at` with the most of the others within `far` of it, m, the first of equals: where to look at a scene too wide to be seen whole.
+#[must_use]
+pub fn crowd(at: &[DVec3], far: f64) -> Option<DVec3> {
+    let near = |p: DVec3| at.iter().filter(|q| q.distance_squared(p) < far * far).count();
+    at.iter().rev().copied().max_by_key(|&p| near(p))
+}
+
 impl Flyer {
     /// Puts the camera at `eye`, looking at `target`, both in the lab's coordinates.
     pub fn aim(&mut self, eye: DVec3, target: DVec3) {
@@ -140,6 +147,15 @@ pub fn spot_ahead(flyer: &Flyer) -> DVec3 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Of a row 10 m apart and three that stand within a metre of one another far off, it is the three that are looked at.
+    #[test]
+    fn a_wide_scene_is_seen_where_most_stand() {
+        let row = (0..9).map(|k| DVec3::X * 10.0 * f64::from(k));
+        let all: Vec<_> = row.chain([DVec3::Z * 500.0, DVec3::Z * 500.5, DVec3::Z * 501.0]).collect();
+        assert_eq!(crowd(&all, 5.0), Some(DVec3::Z * 500.0));
+        assert_eq!(crowd(&[], 5.0), None);
+    }
 
     /// Set 0.8 m before a bolt it creeps, 12 m before a machine it flies as ever, and it is as fast again once it has left the bolt.
     #[test]

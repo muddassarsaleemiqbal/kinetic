@@ -274,7 +274,7 @@ impl Scene for IslandScene {
             fails += f;
             unconverged += u;
         }
-        let mut out = parts.join("; ");
+        let mut out = crate::scene::told(&parts);
         if fails + unconverged > 0 {
             out.push_str(&format!(" [solves failed {fails}, unconverged {unconverged}]"));
         }

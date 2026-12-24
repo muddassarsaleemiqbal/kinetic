@@ -374,8 +374,9 @@ pub(crate) fn lines(lab: &Lab) -> Vec<(String, Tone)> {
     out.extend(site.shafts().map(|s| s.read(site.world())).into_iter().flatten().map(reached));
     if let Some((kind, scale, [one, ten])) = lab.checked {
         let same = one.is_some() && one == ten;
+        let does = if same { "goes the same to the last bit" } else { "goes DIFFERENTLY" };
         out.push((
-            format!("{} x{scale} hash 1 thread {one:016x?}, 10 threads {ten:016x?}", kind.name()),
+            format!("{} x{scale} {does} on 1 thread and on 10", kind.name()),
             if same { Tone::Good } else { Tone::Bad },
         ));
     }

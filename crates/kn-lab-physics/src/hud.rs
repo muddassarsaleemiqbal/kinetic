@@ -23,7 +23,8 @@ pub(super) fn spawn(mut commands: Commands) {
         BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.55)),
         Node {
             position_type: PositionType::Absolute,
-            top: px(8.0),
+            // Under the frame's readings, which reach across a narrow window.
+            top: px(140.0),
             right: px(8.0),
             padding: UiRect::all(px(6.0)),
             ..default()

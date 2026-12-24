@@ -142,7 +142,8 @@ fn scene_lines(lab: &Lab, scene: &Scene) -> Vec<(String, Color)> {
     }
     if let Some((kind, scale, [one, ten])) = lab.checked {
         let same = one.is_some() && one == ten;
-        let text = format!("{} x{scale}: hash on 1 thread {one:x?}, on 10 {ten:x?}\n", kind.name());
+        let does = if same { "goes the same to the last bit" } else { "goes DIFFERENTLY" };
+        let text = format!("{} x{scale}: {does} on 1 thread and on 10\n", kind.name());
         out.push((text, tone(same)));
     }
     out.push(("1-7 benches  Tab scene  [ ] scale  R rebuild  T 30 days  Y year  H check  F3".to_owned(), PLAIN));

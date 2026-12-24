@@ -335,3 +335,36 @@ pub fn build(kind: Kind, scale: u32, seed: u64) -> Box<dyn Scene> {
         Kind::Town => Box::new(crate::scenes::town::scene(k, seed)),
     }
 }
+
+/// What a scene's parts say, said once by those that say the same, and only the first few kinds of it: a hundred cranes at one work are one line.
+pub(crate) fn told(parts: &[String]) -> String {
+    const KINDS: usize = 6;
+    let mut kinds: Vec<(&String, u32)> = Vec::new();
+    for part in parts {
+        match kinds.iter_mut().find(|k| k.0 == part) {
+            Some(k) => k.1 += 1,
+            None => kinds.push((part, 1)),
+        }
+    }
+    let mut out: Vec<String> =
+        kinds.iter().take(KINDS).map(|(s, n)| if *n > 1 { format!("{n} × {s}") } else { (*s).clone() }).collect();
+    let more: u32 = kinds.iter().skip(KINDS).map(|k| k.1).sum();
+    if more > 0 {
+        out.push(format!("and {more} more"));
+    }
+    out.join("; ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A hundred cranes that stand alike are one line, and of many that differ the first six and a count.
+    #[test]
+    fn parts_that_say_the_same_say_it_once() {
+        let cranes = vec!["hook at 3.8 m".to_owned(); 100];
+        assert_eq!(told(&[cranes, vec!["2 fuses blown".to_owned()]].concat()), "100 × hook at 3.8 m; 2 fuses blown");
+        let all: Vec<String> = (0..9).map(|k| k.to_string()).collect();
+        assert_eq!(told(&all), "0; 1; 2; 3; 4; 5; and 3 more");
+    }
+}
