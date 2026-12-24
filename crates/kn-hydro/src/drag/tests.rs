@@ -3,7 +3,7 @@
 use kn_math::{DQuat, DVec3};
 use kn_units::{KilogramsPerCubicMeter, Meters, MetersPerSecondSquared, PascalSeconds};
 
-use super::{ACROSS, PLATE, WHOLE, drag};
+use super::{ACROSS, PLATE, Spread, WHOLE, drag};
 use crate::HydroMesh;
 use crate::resist::{Water, friction_line};
 
@@ -66,4 +66,33 @@ fn a_hulls_way_along_its_keel_is_left_to_its_resistance() {
     let (across, _) = d.hold(v, w);
     let (whole, _) = drag(&shell, at, &still, (v, w), (&water(1e-3), WHOLE)).hold(v, w);
     assert!((across.z / whole.z - 1.0).abs() < 0.05 && whole.x > 1_000.0, "{across} against {whole}");
+}
+
+/// What a face holds of a straight field's size and its moments is what 40,000 small pieces of it hold, where the field
+/// changes sign on it and where it does not.
+#[test]
+fn a_faces_moments_are_its_pieces() {
+    let v = [DVec3::new(0.3, -1.0, 2.0), DVec3::new(1.7, 0.4, -0.5), DVec3::new(-0.8, 1.1, 0.6)];
+    let [a, b, c] = v;
+    let area = 0.5 * (b - a).cross(c - a).length();
+    for u in [[1.0, 2.0, 0.5], [-1.0, -2.0, -0.5], [1.0, -2.0, 0.5], [-1.0, 0.0, 2.0]] {
+        let got = Spread::size(v, u, area);
+        let mut want = Spread::default();
+        let n = 200_u32;
+        let part = area / f64::from(n * n);
+        for i in 0..n {
+            for j in 0..n {
+                // The unit square folded onto the triangle, its cells' middles.
+                let (x, y) = ((f64::from(i) + 0.5) / f64::from(n), (f64::from(j) + 0.5) / f64::from(n));
+                let (x, y) = if x + y > 1.0 { (1.0 - x, 1.0 - y) } else { (x, y) };
+                let z = 1.0 - x - y;
+                want.add((u[0] * x + u[1] * y + u[2] * z).abs() * part, a * x + b * y + c * z);
+            }
+        }
+        assert!((got.sum - want.sum).abs() < 1e-3, "{} against {}", got.sum, want.sum);
+        assert!((got.first - want.first).length() < 1e-3, "{} against {}", got.first, want.first);
+        for (g, w) in got.second.iter().zip(want.second) {
+            assert!((*g - w).length() < 2e-3, "{u:?}: {g} against {w}");
+        }
+    }
 }

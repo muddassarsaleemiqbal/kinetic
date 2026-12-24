@@ -11,8 +11,8 @@
 //! Both are `−c(u) u` at each point of the shell, so their sum over the body's motion `(v, ω)` is `−D (v, ω)` with `D`
 //! symmetric and positive semidefinite: a caller can take it implicitly, however light the body. The speed square to a
 //! face runs linearly over it, so each wetted piece is cut where that speed changes sign and `|u_n|` with the arms is a
-//! cubic on what is left, which a rule of six points (D. A. Dunavant, *Int. J. Numer. Meth. Eng.* 21, 1985: exact to the
-//! fourth degree, its weights positive) sums exactly. Friction is read at the same points.
+//! cubic on what is left, whose integral is worked out by hand. Friction is read at three points, each two thirds of the way
+//! to a corner, which is right for a speed that is the same all over a face, and pulls back whatever the speed is.
 //!
 //! A hull under way has its resistance along the keel from §4.2's regression instead. Counted [`ACROSS`] nothing here
 //! acts along the body's x axis: what is left is the cross-flow drag of its drift, its yaw and its roll.
@@ -26,10 +26,6 @@ use crate::wet::{Placed, clip};
 
 /// A flat plate's drag coefficient square to the stream, both its sides (Hoerner 1965, ch. 3).
 pub const PLATE: f64 = 1.17;
-
-/// The six-point rule's barycentric points and weights: each `(a, w)` stands for the three points `(1 − 2a, a, a)`.
-const RULE: [(f64, f64); 2] =
-    [(0.445_948_490_915_965, 0.223_381_589_678_011), (0.091_576_213_509_771, 0.109_951_743_655_322)];
 
 /// How much of the drag along each of the body's axes is counted here, none to one: all of it, for any body at all, a
 /// crate, a wreck or a car.
@@ -61,8 +57,8 @@ impl Drag {
         self.angular += outer(turn, turn) * c;
     }
 
-    /// [`Drag::add`] along `n` for each point of `spread`, each times `c`: the arm's turn `p × n` is linear in `p`.
-    fn spread(&mut self, spread: &Spread, c: f64, n: DVec3) {
+    /// [`Drag::add`] along `n` for each point of `spread`: the arm's turn `p × n` is linear in `p`.
+    fn spread(&mut self, spread: &Spread, n: DVec3) {
         let [square, mixed] = spread.second;
         let second = DMat3::from_cols(
             DVec3::new(square.x, mixed.z, mixed.y),
@@ -71,9 +67,9 @@ impl Drag {
         );
         // `p × n` is `turn · p`.
         let turn = DMat3::from_cols(DVec3::X.cross(n), DVec3::Y.cross(n), DVec3::Z.cross(n));
-        self.linear += outer(n, n) * (c * spread.sum);
-        self.coupling += outer(n, spread.first.cross(n)) * c;
-        self.angular += turn * second * turn.transpose() * c;
+        self.linear += outer(n, n) * spread.sum;
+        self.coupling += outer(n, spread.first.cross(n));
+        self.angular += turn * second * turn.transpose();
     }
 
     /// The force and the moment that would hold the body at `(v, ω)` against it.
@@ -118,35 +114,38 @@ pub fn drag_at(
     let half = 0.5 * water.density.value();
     let reynolds = water.density.value() * speed * 2.0 * reach(shell) / water.viscosity.value();
     let rub = half * friction_line(reynolds);
+    let mut rubbed = Spread::default();
     for (triangle, depth) in shell.triangles().zip(placed.depths(shell)) {
         for (v, _) in clip(triangle, depth).into_iter().flatten() {
-            let [a, b, c] = v;
-            let Some(n) = (b - a).cross(c - a).try_normalize() else { continue };
+            let Some((n, area)) = facing(v) else { continue };
             let across = n * free;
-            let into = |p: DVec3| across.dot(velocity + spin.cross(p));
-            let square @ [x, y, z] = [into(a), into(b), into(c)];
-            let mut pressed = Spread::default();
-            for side in [square, [-x, -y, -z]] {
-                for (part, into) in clip(v, side).into_iter().flatten() {
-                    for (p, u, area) in points(part, into) {
-                        pressed.add(u * area, p);
-                    }
-                }
-            }
-            sum.spread(&pressed, half * 0.5 * PLATE, across);
-            // The face's own plane, less the keel's way: two directions across `n`.
-            let along = n.any_orthonormal_vector();
-            let mut rubbed = Spread::default();
-            for (p, _, area) in points(v, square) {
+            let mut rubs = Spread::default();
+            let [a, b, c] = v;
+            let third = area / 3.0;
+            for p in [a, b, c] {
+                let p = (a + b + c) / 6.0 + p * 0.5;
                 let past = velocity + spin.cross(p);
-                rubbed.add((past - n * n.dot(past)).length() * area, p);
+                let through = n.dot(past);
+                rubs.add(det::sqrt(det::max(past.length_squared() - through * through, 0.0)) * third, p);
             }
-            for t in [along * free, n.cross(along) * free] {
-                sum.spread(&rubbed, rub, t);
-            }
+            let pressed = Spread::size(v, [a, b, c].map(|p| across.dot(velocity + spin.cross(p))), area);
+            // It rubs along the face's own plane, less the keel's way, `F (1 − n nᵀ) F`: along the body's own axes, `F²`, for
+            // all faces together, less what that counts across this one.
+            sum.spread(&pressed.with(half * 0.5 * PLATE, &rubs, -rub), across);
+            rubbed = rubbed.with(1.0, &rubs, rub);
         }
     }
+    for axis in [DVec3::X, DVec3::Y, DVec3::Z] {
+        sum.spread(&rubbed, axis * free);
+    }
     sum
+}
+
+/// Which way `v` faces, and its area; none for one with no area.
+fn facing([a, b, c]: [DVec3; 3]) -> Option<(DVec3, f64)> {
+    let twice = (b - a).cross(c - a);
+    let size = twice.length();
+    (size > 0.0).then(|| (twice / size, 0.5 * size))
 }
 
 /// Damping spread over a face: its sum, its first and its second moments. The points of one face all push one way, so that what each does to the
@@ -168,26 +167,59 @@ impl Spread {
         self.second[0] += first * at;
         self.second[1] += DVec3::new(first.y * at.z, first.z * at.x, first.x * at.y);
     }
+
+    /// `a` times this and `b` times `other`.
+    fn with(&self, a: f64, other: &Self, b: f64) -> Self {
+        let ([s, t], [u, v]) = (self.second, other.second);
+        Self {
+            sum: self.sum * a + other.sum * b,
+            first: self.first * a + other.first * b,
+            second: [s * a + u * b, t * a + v * b],
+        }
+    }
+
+    /// `v`, of `area`, with `u` at its corners running straight over it.
+    fn linear([a, b, c]: [DVec3; 3], [u, v, w]: [f64; 3], area: f64) -> Self {
+        // `∫ λ_i λ_j λ_k` is `A/60` for three corners apart, twice that for two the same and six times for one alone.
+        let round = |p: DVec3| DVec3::new(p.y, p.z, p.x);
+        let (sum, all) = (u + v + w, a + b + c);
+        let (pa, pb, pc) = (a * u, b * v, c * w);
+        let own = pa + pb + pc;
+        // `∫ u p q` for the axes of `p` beside those of `q`, which has these corners.
+        let second = |[qa, qb, qc]: [DVec3; 3]| {
+            let (every, theirs) = (qa + qb + qc, qa * u + qb * v + qc * w);
+            let alone = pa * qa + pb * qb + pc * qc;
+            (all * every + a * qa + b * qb + c * qc) * sum + own * every + all * theirs + alone * 2.0
+        };
+        let (square, xy) = (second([a, b, c]), second([round(a), round(b), round(c)]));
+        Self {
+            sum: sum * area / 3.0,
+            first: (all * sum + own) * (area / 12.0),
+            // `y z`, `z x`, `x y`, from `x y`, `y z`, `z x`.
+            second: [square * (area / 60.0), round(xy) * (area / 60.0)],
+        }
+    }
+
+    /// `v`, of `area`, with the size of what is `u` at its corners: twice what the part has where it is above nothing, less the
+    /// whole.
+    fn size(v: [DVec3; 3], u: [f64; 3], area: f64) -> Self {
+        let [a, b, c] = u;
+        if a >= 0.0 && b >= 0.0 && c >= 0.0 {
+            return Self::linear(v, u, area);
+        }
+        let whole = Self::linear(v, [-a, -b, -c], area);
+        if a <= 0.0 && b <= 0.0 && c <= 0.0 {
+            return whole;
+        }
+        clip(v, u).into_iter().flatten().fold(whole, |sum, (part, u)| {
+            facing(part).map_or(sum, |(_, area)| sum.with(1.0, &Self::linear(part, u, area), 2.0))
+        })
+    }
 }
 
 /// The furthest the shell reaches from its origin, m.
 fn reach(shell: &HydroMesh) -> f64 {
     det::sqrt(shell.vertices().iter().map(|v| v.length_squared()).fold(0.0, det::max))
-}
-
-/// The rule's six points on `v`, the value there of what is `d` at its corners, and the area each stands for.
-fn points([a, b, c]: [DVec3; 3], [da, db, dc]: [f64; 3]) -> [(DVec3, f64, f64); 6] {
-    let area = 0.5 * (b - a).cross(c - a).length();
-    // `(1 − 2 s) a + s b + s c` is `s (a + b + c) + (1 − 3 s) a`.
-    let (whole, sum) = (a + b + c, da + db + dc);
-    let three = |s: f64, w: f64| {
-        let (near, value, own, w) = (whole * s, sum * s, 1.0 - 3.0 * s, w * area);
-        let at = |p: DVec3, d: f64| (near + p * own, value + d * own, w);
-        [at(a, da), at(b, db), at(c, dc)]
-    };
-    let [(s, w), (t, u)] = RULE;
-    let ([p, q, r], [x, y, z]) = (three(s, w), three(t, u));
-    [p, q, r, x, y, z]
 }
 
 #[cfg(test)]

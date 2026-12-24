@@ -33628,3 +33628,21 @@ end on the same hash as before.
 
 All but the drag's sums and the rooms' levels give the same bits as before.
 
+## §1405 The sea by Newton's method, a face's drag by hand, and a body looks at its own forces (2026-12-24, speed AW1 to AW6)
+
+**Problem.** After §1404 a sixth of the boats' work was still undoing the sea's sideways shift, four plain steps of the fixed point for every corner; a quarter was the drag on their skins, read at six points of every wetted face and laid on the body three times over; and in a scene of a hundred lorries every body read for the contacts looked at every force on any of them.
+
+**Decision.**
+- The place the water came from is found by three of Newton's passes, whose slopes the cells already hold, the last step taken within the cells it read. The sea's cells are looked up three times a corner where it was five. In a Force 8 sea the height is then within 0.005 mm at 99 places in a hundred, where four plain steps left 1.3 mm. Where the water folds over itself (its width less than a fifth of what it was, a choice) the plain step is taken.
+- The sea's fields are transformed two at a time: the spectrum of a real field at `−k` is its conjugate at `k`, so `A + iB` comes back with the one in its real part and the other in its imaginary. Four transforms a band where there were seven, whose first two rounds are one, with nothing to multiply. A frame of the sea takes half the time.
+- The pressure drag's moments over a face are worked out by hand, `∫ λ_i λ_j λ_k`, in place of a sum over six points; where the speed changes sign, as twice the part it is above nothing on less the whole. Friction is read at three points, whose weights are positive, so that what it does still never pushes.
+- Friction along a face's own plane is `F (1 − n nᵀ) F`, `F` what is counted along each axis: along the body's axes for all faces together, less across each face what it would count there. A face is laid on the body once, not three times.
+- `World::now_of` and `pushed_escaped` are handed the applied forces sorted by tree. The same bits.
+- A rotor's wash is passed over where nothing of it is left: past three radii of the slipstream (`e^(−81)`), and higher over the ground than nine of the wall jet's half-thicknesses, where `1 − erf` is nothing in double precision.
+- A trailing vortex's turn is worked out for both ways at once. The same bits.
+
+**Measured** (cloud machine, two films and a build beside it, against §1404): boats 54 to 36 ms a frame, the ship 3.7 to 2.0, helicopters 10.9 to 5.4, aircraft 10.2 to 8.2, the coast 29 to 25; lorries the same within the noise. Instructions a frame: boats 464 to 306 million, helicopters 126 to 94, the coast 269 to 191.
+
+**Not taken.** One sea lookup for a whole hull, or a sea sampled on a patch round each boat: the chop's cells are half a metre wide, as small as a hull's faces.
+
+

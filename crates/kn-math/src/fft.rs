@@ -54,7 +54,14 @@ impl Factors {
                 data.swap(i, j);
             }
         }
-        let (mut half, mut rest) = (1, self.twiddles.as_slice());
+        // The first two rounds as one, whose turns are by quarters: nothing to multiply.
+        for [a, b, c, d] in data.as_chunks_mut::<4>().0 {
+            let (sum, less, other, gone) = (*a + *b, *a - *b, *c + *d, *c - *d);
+            let turned = if self.inverse { Complex::new(-gone.im, gone.re) } else { Complex::new(gone.im, -gone.re) };
+            (*a, *b, *c, *d) = (sum + other, less + turned, sum - other, less - turned);
+        }
+        let first = if n < 4 { 1 } else { 4 };
+        let (mut half, mut rest) = (first, self.twiddles.get(first - 1..).unwrap_or_default());
         while half < n {
             let (twiddles, after) = rest.split_at(half.min(rest.len()));
             for chunk in data.chunks_exact_mut(2 * half) {

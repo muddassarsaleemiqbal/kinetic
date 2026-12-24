@@ -16,7 +16,10 @@ impl World {
         let mut now = core::mem::take(&mut self.now);
         let world: &Self = self;
         let dt = world.span();
-        phase("broad.bounds", || broad.refresh(&mut now, &world.bodies, world.moves, dt, |b| world.now_of(b)));
+        phase("broad.bounds", || {
+            let pushed = world.pushed_trees();
+            broad.refresh(&mut now, &world.bodies, world.moves, dt, |b| world.now_of(b, &pushed))
+        });
         self.now = now;
         let shut = self.shut_pairs();
         let mut pairs = broad.pairs(&self.now, shut.as_deref().unwrap_or(&self.jointed), &self.ignored, &self.groups);
@@ -106,7 +109,8 @@ impl World {
         let mut now = core::mem::take(&mut self.now);
         let world: &Self = self;
         let times = world.since_found();
-        let out = world.broad.track(&mut now, &world.bodies, world.moves, times, |b| world.now_of(b));
+        let pushed = world.pushed_trees();
+        let out = world.broad.track(&mut now, &world.bodies, world.moves, times, |b| world.now_of(b, &pushed));
         self.now = now;
         out
     }
@@ -123,11 +127,15 @@ impl World {
     /// (`lone_finish`).
     pub(crate) fn general_escaped(&self) -> bool {
         let (elapsed, step) = self.since_found();
+        let pushed = self.pushed_trees();
         self.lone.general_trees.iter().filter_map(|&t| self.trees.get(t)).any(|t| {
             t.links.iter().any(|l| {
                 let mut out = false;
                 let mut look = |b: usize| {
-                    out |= self.bodies.get(b).is_none_or(|e| self.broad.escaped(b, e, &self.now_of(b), elapsed, step));
+                    out |= self
+                        .bodies
+                        .get(b)
+                        .is_none_or(|e| self.broad.escaped(b, e, &self.now_of(b, &pushed), elapsed, step));
                 };
                 if l.riders.is_empty() {
                     look(l.body);

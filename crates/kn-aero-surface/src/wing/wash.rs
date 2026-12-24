@@ -34,19 +34,21 @@ fn leg(p: DVec3, a: DVec3, d: DVec3, core: f64) -> DVec3 {
 }
 
 /// How [`leg`] goes as `d` turns towards `e`, square to it, and `core` grows by `grows` with it, each radian.
-fn leg_turned((p, a): (DVec3, DVec3), (d, e): (DVec3, DVec3), (core, grows): (f64, f64)) -> DVec3 {
-    let r = p - a;
+fn leg_turned(r: DVec3, (d, ways): (DVec3, [DVec3; 2]), (core, grows): (f64, [f64; 2])) -> [DVec3; 2] {
     let (cross, length) = (d.cross(r), r.length());
     let across = cross.length_squared();
-    let fourth = core * core * core * core;
-    let softened = det::sqrt(across * across + fourth);
+    let softened = det::sqrt(across * across + core * core * core * core);
     if softened <= 1e-20 * length * length || length <= 0.0 {
-        return DVec3::ZERO;
+        return [DVec3::ZERO; 2];
     }
-    let (turned, along) = (e.cross(r), 1.0 + d.dot(r) / length);
-    let wider = 2.0 * across * cross.dot(turned) + 2.0 * core * core * core * grows;
-    let grown = turned * along + cross * (e.dot(r) / length) - cross * (along * wider / (softened * softened));
-    grown / (4.0 * PI * softened)
+    let along = 1.0 + d.dot(r) / length;
+    let one = |e: DVec3, grows: f64| {
+        let turned = e.cross(r);
+        let wider = 2.0 * across * cross.dot(turned) + 2.0 * core * core * core * grows;
+        let grown = turned * along + cross * (e.dot(r) / length) - cross * (along * wider / (softened * softened));
+        grown / (4.0 * PI * softened)
+    };
+    [one(ways[0], grows[0]), one(ways[1], grows[1])]
 }
 
 impl Wing {
@@ -72,17 +74,18 @@ impl Wing {
         let mut turned = [DVec3::ZERO; 2];
         for (s, g) in self.strips.iter().zip(&self.circulation) {
             let chord = det::max(s.chord.value(), 1e-9);
-            let core = |a: DVec3, e: DVec3| {
+            let leg = |a: DVec3| {
                 let behind = (p - a).dot(downstream) / chord;
-                let grows = if (0.0..=1.0).contains(&behind) { (p - a).dot(e) / chord } else { 0.0 };
-                (CORE * widest * det::clamp(behind, 0.0, 1.0), CORE * widest * grows)
+                let grows = |e: DVec3| if (0.0..=1.0).contains(&behind) { (p - a).dot(e) / chord } else { 0.0 };
+                let core = CORE * widest * det::clamp(behind, 0.0, 1.0);
+                let grows = [CORE * widest * grows(ways[0]), CORE * widest * grows(ways[1])];
+                leg_turned(p - a, (downstream, ways), (core, grows))
             };
-            for (sum, e) in turned.iter_mut().zip(ways) {
-                let ends = [s.end, s.start].map(|a| leg_turned((p, a), (downstream, e), core(a, e)));
-                *sum += (ends[0] - ends[1]) * *g;
-            }
+            let (end, start) = (leg(s.end), leg(s.start));
+            turned[0] += (end[0] - start[0]) * *g;
+            turned[1] += (end[1] - start[1]) * *g;
         }
-        turned.map(|v| v * self.ground)
+        [turned[0] * self.ground, turned[1] * self.ground]
     }
 
     /// The velocity at `p` (wing axes) that the wing adds to the air at its last solve, its wake carried off along the

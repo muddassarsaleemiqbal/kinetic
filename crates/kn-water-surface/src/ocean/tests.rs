@@ -70,7 +70,7 @@ fn hydw_02_shallow_water_holds_the_sea_to_the_breaking_limit() {
 
 /// The surface over a point is that of the water that has moved there: with a 0.5 m swell and a 5 cm chop wave, the
 /// water starting at a node `x₀` common to both grids moves to `x₀ + D(x₀)`, and reading the surface there gives the
-/// node's own height and velocity within 1e-5 once the fixed-point passes undo the displacement.
+/// node's own height and velocity within 1e-5 once the passes undo the displacement.
 #[test]
 fn the_surface_is_read_where_the_water_has_moved() {
     let swell = super::Band::regular(256.0, 64, Some(8.0), 4, Complex::real(0.25));

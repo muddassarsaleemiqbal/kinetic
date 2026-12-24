@@ -21,6 +21,10 @@ const DECAY_RADII: f64 = 8.0;
 const SPREAD_START: f64 = 2.0;
 /// How fast it widens, a metre a metre.
 const SPREAD: f64 = 0.08;
+/// How far out, in its own radii, the slipstream is still counted: `e^(−81)` of it is left there.
+const EDGE: f64 = 3.0;
+/// How high, in its half-thicknesses, the wall jet still blows: `1 − erf(0.68 · 9)` is nothing at all in double precision.
+const JET_TOP: f64 = 9.0;
 /// How high above the ground, in radii along the wake, the slipstream still makes a wall jet.
 const JET_REACH: f64 = 4.0;
 /// The wall jet's top speed as a share of the induced velocity.
@@ -81,9 +85,12 @@ impl DownwashEmitter {
         let s = d.dot(self.wake);
         let mut v = DVec3::ZERO;
         if s >= 0.0 && s <= to_ground {
-            let off = (d - self.wake * s).length();
-            let shape = kn_math::det::exp(-kn_math::det::pow(off / self.wake_radius(Meters::new(s)).value(), 4.0));
-            v += self.wake * (self.axial_speed(Meters::new(s)).value() * shape);
+            let radius = self.wake_radius(Meters::new(s)).value();
+            let square = (d - self.wake * s).length_squared() / (radius * radius);
+            if square < EDGE * EDGE {
+                let shape = kn_math::det::exp(-square * square);
+                v += self.wake * (self.axial_speed(Meters::new(s)).value() * shape);
+            }
         }
         if to_ground <= JET_REACH * r {
             v += self.wall_jet(point, ground, self.hub + self.wake * to_ground);
@@ -101,6 +108,9 @@ impl DownwashEmitter {
             return DVec3::ZERO;
         }
         let eta = z_g / (JET_GROWTH * r_g);
+        if eta > JET_TOP {
+            return DVec3::ZERO;
+        }
         let reach = kn_math::det::pow(r / kn_math::det::max(r_g, JET_CORE * r), JET_FALL);
         let speed = JET_PEAK * self.induced.value() * reach * verhoff(eta);
         out * (speed / r_g)

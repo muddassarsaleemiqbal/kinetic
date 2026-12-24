@@ -39,15 +39,16 @@ pub struct Frame {
     pub cells: Vec<Cell>,
 }
 
-/// Where each of [`Band::frame`]'s transforms goes, in their order.
-const FIELDS: [fn(&mut Cell) -> &mut f64; 7] = [
-    |c| &mut c.height,
-    |c| &mut c.shift[0],
-    |c| &mut c.shift[1],
-    |c| &mut c.rise,
-    |c| &mut c.flow[0],
-    |c| &mut c.flow[1],
-    |c| &mut c.lift,
+/// Where a transform's real part goes, and its imaginary one.
+type Pair = [fn(&mut Cell) -> &mut f64; 2];
+
+/// Where [`Band::frame`]'s transforms go, in their order, two fields to a transform but for the last: a field's spectrum at `−k`
+/// is its conjugate at `k`, so `A + iB` comes back as the one in its real part and the other in its imaginary.
+const FIELDS: [Pair; 4] = [
+    [|c| &mut c.height, |c| &mut c.shift[0]],
+    [|c| &mut c.shift[1], |c| &mut c.rise],
+    [|c| &mut c.flow[0], |c| &mut c.flow[1]],
+    [|c| &mut c.lift, |c| &mut c.lift],
 ];
 
 impl Band {
@@ -55,7 +56,7 @@ impl Band {
     #[must_use]
     pub fn frame(&self, t: Seconds) -> Frame {
         let n = self.cells;
-        let mut spectra: [Vec<Complex>; 7] = core::array::from_fn(|_| Vec::with_capacity(n * n));
+        let mut spectra: [Vec<Complex>; 4] = core::array::from_fn(|_| Vec::with_capacity(n * n));
         for b in 0..n * n {
             let (own, other) = self.pair(b);
             if own == Complex::ZERO && other == Complex::ZERO {
@@ -67,13 +68,12 @@ impl Band {
             let turned = Complex::polar(1.0, omega * t.value());
             let (a, c) = (own * turned, other.conj() * turned.conj());
             let h = a + c;
+            let (still, moving) = (h * Complex::J, (c - a).scale(omega));
+            let [x, z] = bin.unit.map(|way| way * bin.lift);
             let fields = [
-                h,
-                (h * Complex::J).scale(bin.lift * bin.unit[0]),
-                (h * Complex::J).scale(bin.lift * bin.unit[1]),
-                ((a - c) * Complex::J).scale(omega),
-                (c - a).scale(omega * bin.lift * bin.unit[0]),
-                (c - a).scale(omega * bin.lift * bin.unit[1]),
+                h + still.scale(x) * Complex::J,
+                still.scale(z) + moving,
+                moving.scale(x) + moving.scale(z) * Complex::J,
                 h.scale(-omega * omega),
             ];
             for (s, f) in spectra.iter_mut().zip(fields) {
@@ -81,14 +81,15 @@ impl Band {
             }
         }
         let whole = count(n * n);
-        let mut fields: [Vec<f64>; 7] = Default::default();
-        fields.par_iter_mut().zip(&mut spectra).for_each(|(field, s)| {
+        spectra.par_iter_mut().for_each(|s| {
             kn_math::fft_grid(s, &[n, n], true);
-            *field = s.iter().map(|c| c.re * whole).collect();
         });
         let mut cells = vec![Cell::default(); n * n];
-        for (field, at) in fields.iter().zip(FIELDS) {
-            cells.iter_mut().zip(field).for_each(|(cell, v)| *at(cell) = *v);
+        for (spectrum, [real, imaginary]) in spectra.iter().zip(FIELDS) {
+            for (cell, c) in cells.iter_mut().zip(spectrum) {
+                *imaginary(cell) = c.im * whole;
+                *real(cell) = c.re * whole;
+            }
         }
         Frame { size: self.size, side: n, cells }
     }
