@@ -32491,7 +32491,7 @@ Real ones that the films found meanwhile: the long beams' and frames' bodies, th
 
 It helps where nobody blows, too. Of twelve who got into the cab of PER-11 (a), each setting off 0.03 s after the one before, three came to their seat and nine stood in the cab for good, a foot short of it, on main; now all twelve sit down. The test had one of them, and by luck. It has two now, and asks for 68 % of the weight on the cushion, not 75: 70.6 to 87.6 % sat on it, by how near the seat the feet had come to stand.
 
-**Left.** Against 11 m/s nobody gets onto the step and off again. The lateral law still gives only some half of the shift from foot to foot that it asks for while the legs stand locked one ahead of the other.
+**Left.** Against 11 m/s nobody gets onto the step and off again. Their weight comes to rest short of the upper foot, which slides back 0.11 m under it on the way, and the wind takes them off backward. Some thirty mixtures of lifting the foot behind later the harder it blows, keeping the lean while on one foot, and moving the weight between the feet were tried: the best got 5 of 8 up for one moment of setting off and 1 of 8 for another. Bringing the weight over the foot that stays before the first one lifts got 31 of 32 up at 8 m/s where 26 of 32 do, but broke five tests, on stairs, in snow and into the cab, and made 5 m/s worse; begun 0.3 s later it did neither harm nor good. The lateral law still gives only some half of the shift from foot to foot that it asks for while the legs stand locked one ahead of the other.
 
 ## 1304. After a step back people stand on both feet where they are (`kn-couple-person` `stand.rs`; follows §1302) (2026-12-24)
 
@@ -32506,6 +32506,18 @@ It helps where nobody blows, too. Of twelve who got into the cab of PER-11 (a), 
 **Checked.** None of the five that were tried again falls, two of them in the test. At 25 m/s all do, as before (Deguchi 1981). The 119 tests of people here, and those of the stress scenes.
 
 **Left.** The weight is shared evenly between the feet, not put on the one behind.
+
+## 1305. Every lab is played with keys in an order nobody chose (`kn-visual-check --mashed`, `kn-look-check` `nowhere`; plan 1.41 to 1.43; follows §659, §1110) (2026-12-24)
+
+**Context.** §659 and §1238 press each key by itself on every bench, and only the machines lab had been given its keys at random (§1110). What a player does is to pile them up.
+
+**Decision.** `just flicker --mashed SEED` opens each bench once and presses 300 keys, or what fits in 90 s, drawn from the seed and the bench's name, most of them tapped and one in four held for a third of a second, from one frame to half a second apart. The next station's key is among them, so all of a bench's stations are played. The game runs with `--blind`: Bevy's renderer is given no backend, and everything else runs as it always does. On the cloud machine a bench so gets some 300 presses in 40 s where it got 12 with the picture drawn in software.
+
+**CK-12, from inside every checked run:** a drawn mesh whose place is not finite, and a panel's line in which a number is none. So `just flicker` and `--played` look for both too.
+
+**Options.** A test in each lab, as §1110's: seven of the labs read their keys in a Bevy system and would each need a harness of their own. This plays the game as it is.
+
+**Found.** One round of the 88 benches that a key opens (up to 350 presses each; the largest scenes some 10): nothing stopped a game, nothing written as an error, no mesh without a place. The fire bay's meadow told its driver that they saw `inf m` through no smoke: from 10 km on it says as far as on any day. On the tyre bench a kerb and the belt's marks it runs over had their sides in one plane; the kerb is drawn 4 mm smaller.
 
 ## 1118. A bite shears into the hole the last one left (`kn_stress::terrain::benches::navvy`)
 

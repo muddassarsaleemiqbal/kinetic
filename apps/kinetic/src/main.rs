@@ -89,6 +89,7 @@ fn main() -> AppExit {
     let lab = after("--lab").and_then(|name| LABS.iter().find(|lab| lab.name == name));
     let steady = agent.as_ref().is_some_and(kn_agent_host::Link::steady);
     let silent = std::env::var("KINETIC_SILENT").is_ok_and(|v| v == "1");
+    let blind = agent.is_some() && std::env::args().any(|arg| arg == "--blind");
     let mut window = kn_shell::boot::window(STAMP);
     if agent.is_some() {
         // Agent runs stay in the background, on the second display (owner, 2026-12-10).
@@ -96,7 +97,7 @@ fn main() -> AppExit {
     }
     let mut app = App::new();
     app.insert_resource(kn_shell::Steady(steady))
-        .add_plugins(kn_shell::boot::plugins(window, silent, steady))
+        .add_plugins(kn_shell::boot::plugins(window, silent, steady, blind))
         .add_plugins((kn_shell::StampPlugin(STAMP), kn_shell::OverlayPlugin));
     if let Some(metres) = after("--far").and_then(|m| m.parse().ok()) {
         app.insert_resource(kn_shell::Stage::far(metres));

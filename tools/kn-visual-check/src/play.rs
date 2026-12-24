@@ -1,12 +1,14 @@
-//! One bench played: every key pressed, and what came of each.
+//! One bench played: every key pressed, and what came of each; or keys pressed at random.
 
 use std::path::{Path, PathBuf};
+use std::time::Instant;
 
 use kn_agent::Bench;
 use kn_play::{Game, Options};
 use kn_visual_check::fault::Fault;
 use kn_visual_check::frame::{Frame, clip};
 use kn_visual_check::inside::Book;
+use kn_visual_check::mashed::Mash;
 use kn_visual_check::moving::{Motion, faults};
 use kn_visual_check::played::{CLIPS, KEYS, Press, opening, pressing};
 use kn_visual_check::report::{Outcome, Shown, cut};
@@ -16,6 +18,13 @@ use crate::bench::Settings;
 
 /// Faults of one press shown, the worst.
 const SHOWN: usize = 2;
+/// How many keys a bench takes at random, and the last of them told with a fault.
+const MASHED: usize = 300;
+const LAST: usize = 8;
+/// The longest that may take, s: the largest scenes give a few pictures a second.
+const LONGEST: f64 = 90.0;
+/// What Bevy writes as an error when nothing is to be drawn, which is what was asked for.
+const BLIND: &str = "Sub app did not exist";
 
 /// One run of the game on a bench, and what it writes.
 struct Run {
@@ -27,14 +36,17 @@ struct Run {
 }
 
 impl Run {
-    fn start(s: &Settings, bench: &Bench, folder: &Path, n: usize) -> Result<Self, String> {
+    fn start(s: &Settings, bench: &Bench, folder: &Path, (n, blind): (usize, bool)) -> Result<Self, String> {
         let (log, book) = (folder.join(format!("log-{n}.txt")), folder.join(format!("inside-{n}.jsonl")));
         let options = Options {
             game: s.game.clone(),
             port: s.port,
             lab: Some(bench.lab.clone()),
             steady: true,
-            arguments: vec!["--check".into(), book.to_string_lossy().into_owned()],
+            arguments: ["--check".into(), book.to_string_lossy().into_owned()]
+                .into_iter()
+                .chain(blind.then(|| "--blind".into()))
+                .collect(),
             log: Some(log.clone()),
             old: false,
         };
@@ -49,7 +61,7 @@ impl Run {
         let text = String::from_utf8_lossy(&text);
         let new: Vec<&str> = text.lines().skip(self.told).collect();
         self.told += new.len();
-        let bad = |l: &&&str| ["ERROR", "panicked at"].iter().any(|word| l.contains(word));
+        let bad = |l: &&&str| ["ERROR", "panicked at"].iter().any(|word| l.contains(word)) && !l.contains(BLIND);
         let mut out: Vec<String> = new.iter().filter(bad).map(|l| (*l).trim().to_owned()).collect();
         out.dedup();
         out
@@ -74,12 +86,39 @@ fn look(folder: &Path) -> Result<Vec<(usize, Fault, Vec<Frame>)>, String> {
 
 /// Plays `bench` and says what went wrong and on which key.
 pub(crate) fn play(s: &Settings, bench: &Bench) -> Outcome {
+    within(s, bench, |folder, outcome| presses(s, bench, folder, outcome))
+}
+
+/// Presses keys on `bench` in an order drawn from `seed`, and says what went wrong and after which.
+pub(crate) fn mash(s: &Settings, bench: &Bench, (benches, seed): (&[Bench], u64)) -> Outcome {
+    within(s, bench, |folder, outcome| {
+        let mut run = Run::start(s, bench, folder, (0, true))?;
+        let began = Instant::now();
+        let mut last: Vec<&str> = Vec::new();
+        for (n, (code, pressing)) in Mash::new(bench, benches, seed).take(MASHED).enumerate() {
+            last.push(code);
+            let ended = run.game.play(&pressing).err();
+            let mut wrong = run.errors();
+            wrong.extend(run.book.news().unwrap_or_default());
+            wrong.extend(ended.clone());
+            let after = last.iter().rev().take(LAST).rev().copied().collect::<Vec<_>>().join(" ");
+            outcome.inside.faults.extend(wrong.into_iter().map(|e| format!("press {n}, after {after}: {e}")));
+            if ended.is_some() || began.elapsed().as_secs_f64() > LONGEST {
+                break;
+            }
+        }
+        Ok(())
+    })
+}
+
+/// The outcome of `plays` in a folder of the bench's own.
+fn within(s: &Settings, bench: &Bench, plays: impl FnOnce(&Path, &mut Outcome) -> Result<(), String>) -> Outcome {
     let mut outcome = Outcome { bench: format!("{}/{}", bench.lab, bench.name), ..Outcome::default() };
     let folder = s.out.join(&bench.lab).join(&bench.name);
     let _ = std::fs::remove_dir_all(&folder);
     if let Err(e) = std::fs::create_dir_all(&folder).map_err(|e| e.to_string()).and_then(|()| {
         let folder = std::path::absolute(&folder).map_err(|e| e.to_string())?;
-        presses(s, bench, &folder, &mut outcome)
+        plays(&folder, &mut outcome)
     }) {
         outcome.error = Some(e);
     }
@@ -88,7 +127,7 @@ pub(crate) fn play(s: &Settings, bench: &Bench) -> Outcome {
 
 fn presses(s: &Settings, bench: &Bench, folder: &Path, outcome: &mut Outcome) -> Result<(), String> {
     let mut runs = 0;
-    let mut run = Run::start(s, bench, folder, runs)?;
+    let mut run = Run::start(s, bench, folder, (runs, false))?;
     let mut opened = run.errors();
     opened.extend(run.book.news()?);
     outcome.inside.faults.extend(opened.into_iter().map(|e| format!("opened: {e}")));
@@ -104,7 +143,7 @@ fn presses(s: &Settings, bench: &Bench, folder: &Path, outcome: &mut Outcome) ->
                 // The bench is opened afresh for the keys left.
                 runs += 1;
                 drop(run);
-                run = Run::start(s, bench, folder, runs)?;
+                run = Run::start(s, bench, folder, (runs, false))?;
                 break;
             }
             let found = look(&at)?;

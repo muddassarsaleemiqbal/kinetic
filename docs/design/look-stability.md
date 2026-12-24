@@ -145,6 +145,7 @@ CK-5 have a few small unit tests of their own arithmetic, which do.
 | **CK-9** | **Bad numbers** | Count non-finite values per pass on the GPU | 0 |
 | **CK-10** | **The far twin** | Draw the same scene at the origin and moved 60 km away, by whole steps of the anchor's grid | Identical, but for a stray pixel: 60 km out a place is rounded at 7 pm |
 | **CK-11** | **The moving test** | Every mechanical motion the solver holds against what is drawn of it, from inside and in two pictures a known number of frames apart (§4.4) | Each seen mover moves as its physics does; none stands still, and none moves on its own |
+| **CK-12** | **Nowhere** | From inside, every picture: a drawn mesh whose place is not finite, and a panel's line with a number that is none (`NaN`, `inf`) | None |
 
 ### 4.1 The flicker test, now, on every lab (step 1.43)
 

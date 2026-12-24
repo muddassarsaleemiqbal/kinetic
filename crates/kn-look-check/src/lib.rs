@@ -7,6 +7,7 @@
 //!   one way there is ([`kn_shell::Placed`]).
 //! - [`plane`] (CK-5): in a held scene no two surfaces of different paint lie in one plane, one over the other.
 //! - `life` (CK-7): what is drawn is counted every picture.
+//! - `nowhere` (CK-12): every drawn mesh has a place, and every number a panel gives is one.
 //! - The culling twin (CK-8) is drawn by `--uncull`, which draws everything whether in view or not.
 //!
 //! Each finding is a line of JSON in the file ([`Finding`]); `kn-visual-check` reads it. The agent player never can: it is
@@ -15,6 +16,7 @@
 mod finding;
 mod life;
 pub mod mesh;
+mod nowhere;
 pub mod plane;
 mod plugin;
 mod pose;

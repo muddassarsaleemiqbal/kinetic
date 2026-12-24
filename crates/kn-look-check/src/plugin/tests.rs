@@ -55,6 +55,19 @@ fn a_whole_scene_is_clean() {
 }
 
 #[test]
+fn a_piece_with_no_place_and_a_line_with_no_number_are_found() {
+    let lost = found("nowhere", |world| {
+        let slab = slab(world, Vec3::ONE);
+        world.spawn((slab, Placed::at(DVec3::ZERO.with_y(f64::NAN))));
+        world.spawn(Text::new(format!("sees {:.0} m, inflated to {:.0} bar", f64::INFINITY, 2.0)));
+        world.spawn(Text::new("inflated to 2 bar"));
+    });
+    let told: Vec<&str> = lost.iter().filter(|(check, _)| check == "CK-12").map(|(_, what)| what.as_str()).collect();
+    assert!(told.iter().any(|w| w.contains("stands nowhere")), "{lost:?}");
+    assert_eq!(told.iter().filter(|w| w.starts_with("a panel says")).count(), 1, "{lost:?}");
+}
+
+#[test]
 fn a_mesh_nothing_placed_a_broken_one_and_two_in_one_plane_are_found() {
     let stray = found("stray", |world| {
         let slab = slab(world, Vec3::ONE);

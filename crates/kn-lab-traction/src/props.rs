@@ -91,6 +91,9 @@ const fn belt(ground: Ground) -> [u8; 3] {
     }
 }
 
+/// How much smaller the kerb is drawn than it is, m.
+const WITHIN: f32 = 0.004;
+
 /// Bench 1's props. The wheel's heading is `+x` and its left `−z`.
 fn tyre(rig: &FlatTrack, speed: f64) -> Vec<Prop> {
     let (w, r) = (rig.wheel(), rig.reading());
@@ -112,7 +115,8 @@ fn tyre(rig: &FlatTrack, speed: f64) -> Vec<Prop> {
         let (rise, [from, to]) = rig.kerb_at().map_or((0.0, [0.0; 2]), |(h, e)| (f32_of(h), e.map(f32_of)));
         let ends = [from + next, to + next].map(on);
         let [a, b] = ends;
-        let size = Vec3::new((b - a).max(0.0), rise, SEEN * width);
+        // A little less than the marks on the belt, which it runs over: no two faces in one plane (§1305).
+        let size = Vec3::new((b - a - WITHIN).max(0.0), rise, SEEN * width - WITHIN);
         out.push(block(
             [168, 164, 154],
             if size.x > 0.0 { size } else { Vec3::ZERO },

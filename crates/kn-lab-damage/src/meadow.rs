@@ -6,6 +6,9 @@ use kn_stress::damage::Meadow;
 
 use crate::sim::{Lab, Rig};
 
+/// The farthest sight the panel gives in metres: past it no smoke is noticed, and with none at all it has no end (estimate).
+const CLEAR: f64 = 10_000.0;
+
 /// Draws the smoke over it, and none over any other bench.
 pub(crate) fn smoke(lab: Res<Lab>, mut haze: ResMut<Haze>) {
     haze.0.clear();
@@ -110,9 +113,10 @@ pub(crate) fn lines(meadow: &Meadow) -> Vec<(String, bool)> {
         ),
         {
             let (ppm, taken, sees, warned) = r.driver;
+            let sees = if sees < CLEAR { format!("{sees:.0} m through the smoke") } else { "as far as on any day".to_owned() };
             (
                 format!(
-                    "the driver in the cab breathes {ppm:.0} ppm CO, {taken:.2} % of their blood taken, and sees {sees:.0} m through the smoke\n"
+                    "the driver in the cab breathes {ppm:.0} ppm CO, {taken:.2} % of their blood taken, and sees {sees}\n"
                 ),
                 warned,
             )

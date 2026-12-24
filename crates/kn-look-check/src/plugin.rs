@@ -8,7 +8,7 @@ use bevy::prelude::*;
 use kn_shell::Stage;
 
 use crate::finding::Book;
-use crate::{life, mesh, pose, search};
+use crate::{life, mesh, nowhere, pose, search};
 
 /// Checks every picture and writes what it finds to a file.
 pub struct LookCheckPlugin(pub String);
@@ -19,7 +19,9 @@ impl Plugin for LookCheckPlugin {
             Ok(file) => {
                 app.insert_resource(Book::new(file)).init_resource::<search::Searched>().add_systems(
                     Last,
-                    (whole, pose::stand, search::planes, life::count).chain().run_if(resource_exists::<Stage>),
+                    (whole, pose::stand, nowhere::told, search::planes, life::count)
+                        .chain()
+                        .run_if(resource_exists::<Stage>),
                 );
             }
             // The file missing tells its reader.
