@@ -41,6 +41,8 @@ pub enum Kind {
     Step,
     /// Getting up from hands and feet.
     Up,
+    /// The same on a slope ([`crate::slope`]).
+    UpSlope,
     /// The front foot landed a long step out of a deep lean.
     Catch,
     /// The same out of the deepest leans, the body lower and faster.
@@ -82,7 +84,7 @@ pub(crate) struct Lunge {
     pub(crate) path: Option<SwingPath>,
     /// The wrists as planted, left then right, while they bear.
     pub(crate) wrists: [Option<DVec3>; 2],
-    /// A standing step's place for the ankle of the foot that goes, world.
+    /// A standing step's place for the ankle of the foot that goes, world, or in a rise the foot's first place while it steps.
     pub(crate) place: Option<DVec3>,
     /// Seconds in the phase [`Phase::Both`].
     pub(crate) t: f64,

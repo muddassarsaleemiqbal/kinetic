@@ -187,7 +187,7 @@ impl Person {
         let level = self.level(leg);
         match self.course.filter(|_| lunge.kind == Kind::Shift) {
             Some(course) => DQuat::from_rotation_arc(self.facing(), course) * level,
-            None => level,
+            None => self.sole_tilt(lunge.kind) * level,
         }
     }
 
@@ -196,6 +196,7 @@ impl Person {
     fn lunge_arms(&self, world: &World, lunge: &mut Lunge, shared: &Shared, heading: DVec3, posture: &mut Posture) {
         let k = lunge.kind.tuning();
         let across = DVec3::Y.cross(heading);
+        let stands = (lunge.kind, lunge.foot);
         let level = lunge.foot.y - self.sole_plan().ankle.value();
         let high = self.centre_of_mass(world).0.y - level > k.hands_off;
         let reaching = matches!(lunge.phase, Phase::Reach(_));
@@ -210,7 +211,7 @@ impl Person {
             };
             let (force, ..) = shared.on(From::Hand(i), at);
             if let (Some(slot), Some(p)) = (posture.hands.get_mut(i), self.body(*hand).and_then(|b| world.pose(b))) {
-                *slot = Some((p.position.with_y(level), force));
+                *slot = Some((p.position.with_y(self.lunge_ground(stands, p.position)), force));
             }
             if let Some(bears) = posture.bearing.get_mut(i) {
                 *bears = true;

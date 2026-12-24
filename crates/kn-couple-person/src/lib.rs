@@ -71,6 +71,7 @@ pub mod run;
 pub mod scramble;
 pub mod seat;
 pub mod slide;
+mod slope;
 pub mod snag;
 pub mod soles;
 pub mod stand;

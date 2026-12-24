@@ -33041,7 +33041,7 @@ none is more than 12 cm in the ground. Falling is no fault. `KN_FZ_SAY=1 just fu
 
 **Measured.** Over a hundred seeds hold. One hand was 12 cm in the ground: they had slid down the slope to the ground's end, which is 200 m off now. `people_hold` runs six.
 
-**Left.** Left alone afterwards, people on a slope of 5 to 20 % often do not come up again: 21 of 55 rose at the first go, against 51 of 57 on the level. That is its own piece of work.
+**Left.** Left alone afterwards, people on a slope of 5 to 20 % often do not come up again: 21 of 55 rose at the first go, against 51 of 57 on the level. Mended in §1308.
 
 ## 1307. What was built for a car nobody came near is let go (`kn-lod-manager`, `kn-stress` `lod/living.rs`, `lod/monster.rs`) (2026-12-24)
 
@@ -33089,3 +33089,23 @@ Not done: a solver that cannot be caught this way at all. A line search that ref
 written, measured and thrown out under §1119, because the small step is a way out of a fold and refusing it cost 145
 of 2,649 oil machines where none failed before. A node with nowhere to put a drop of oil is a fault in the machine
 that is drawn, not in the arithmetic, and the generator is where it belongs.
+
+## 1308. Who falls on a slope gets up again (`kn-couple-person` `slope.rs`, `lunge`) (2026-12-24)
+
+**Found** by the random people of §1306: left alone after a fall on level ground everyone who was not knocked out stood again; on slopes of 7 to 20 % most rose and fell, over and over.
+
+**The causes.** The hands, the foot that steps up and the one that comes beside it were all put at one height, 10 cm out over a step on a slope of 1 in 5, and so was the ground the body's own height is judged by. And a push-up square to a slope carries
+the body down it, so that it hung behind the foot that had stepped up, or drifted past its side faster than one foot holds.
+
+**Decided.**
+
+- **The plane.** While someone lies, the ground is read where the body bears on it: the mean of the places and of their normals, each by its push, faces steeper than 45° left out (`slope.rs`). The palms, the shanks, both feet's places and soles, the hands' forces and
+  the body's height go by it. On the level it gives what was there before, bit for bit.
+- **A rise of its own** (`Kind::UpSlope`) past 3 % and out of water. Its numbers were searched for as the level's were (§539), by a separable covariance matrix adaptation of 32 of them over 150 falls on slopes of 3 to 22 %, ten drawn at a time, from the level's. The level keeps its own.
+- **Two things more it does**, their gains in the same search: the push-up's limbs are set a little against the slope, and the foot that steps up follows where the body is going while it is in the air, by up to 25 cm, as a walker's does.
+
+**Measured** (cloud machine, a push of 500 to 800 N for 0.3 s any way). Falls the search never saw, slopes of 5 to 20 %: 77 of 108 stand at the first go, 37 of 109 before. On the level 33 of 37 with both. Left alone for 25 s, on 10 and 20 %: 28 of 32 stand, and the four others are knocked out; 11 of 32 before.
+
+**Tried and dropped:** a second search with twice the falls a turn (79 of 109 against 79); setting the limbs against the sideways speed of the push-up; the other foot first where the drift is fast; waiting on hands and feet until the drift is gone, which left 6 to 11 of 55 up with these numbers.
+
+**Left.** Those who fall again mostly come out of the push-up at more than 0.45 m/s sideways. Slopes past 22 %, and slopes on ice, were not looked at.

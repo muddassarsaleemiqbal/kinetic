@@ -81,21 +81,20 @@ impl Person {
         let (c, v) = self.centre_of_mass(world);
         let front = usize::from(v.dot(across) > -DRIFTS);
         let (rear, side) = (Leg::of(1 - front), if front == 0 { 1.0 } else { -1.0 });
-        let kind = Kind::Up;
+        let kind = self.rises_as(world);
         let [ahead, inward] = kind.tuning().step;
         let sole = self.sole_plan();
         // The ground, under the rear toes.
         let foot = world.pose(self.body(rear.foot)?)?.rotation;
-        let level = (self.ankle(world, rear.ankle)? + foot * DVec3::new(sole.toe.value(), -sole.ankle.value(), 0.0)).y;
+        let toe = self.ankle(world, rear.ankle)? + foot * DVec3::new(sole.toe.value(), -sole.ankle.value(), 0.0);
         // Water that carries the body lets that foot off the ground (§962).
-        let level = if self.gravity(world) < AFLOAT * G { self.lies_on() } else { level };
+        let toe = if self.gravity(world) < AFLOAT * G { toe.with_y(self.lies_at(toe)) } else { toe };
+        let ground = |x: f64, z: f64| self.on_slope(kind, toe, DVec3::new(x, toe.y, z)).y;
         let hip = self.anchor(world, Leg::of(front).hip)?;
-        let to = flat(c)
-            + heading * ahead
-            + across * ((hip - c).dot(across) - side * inward)
-            + DVec3::Y * (level + sole.ankle.value());
+        let to = flat(c) + heading * ahead + across * ((hip - c).dot(across) - side * inward);
+        let to = to.with_y(ground(to.x, to.z) + sole.ankle.value());
         let from = self.ankle(world, Leg::of(front).ankle)?;
-        let path = SwingPath::over(from, to, heading, &sole, &|_: f64, _: f64| level);
+        let path = SwingPath::over(from, to, heading, &sole, &ground);
         let lunge = self.lunge(world, (kind, Phase::Reach(0.0)), front, to, self.leaning(world, heading));
         let wrists = [Joint::WristLeft, Joint::WristRight].map(|j| self.anchor(world, j));
         Some(Lunge { path: Some(path), wrists, ..lunge })

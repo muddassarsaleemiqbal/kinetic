@@ -58,6 +58,12 @@ pub struct Tuning {
     pub reaching: [f64; 3],
     /// Getting up: the centre of mass's height past which the hands let go, m.
     pub hands_off: f64,
+    /// Getting up on a slope: how much steeper than upright against the slope the push-up's limbs are set, over the slope.
+    pub leans: f64,
+    /// Getting up on a slope, how the foot follows the body as it steps ([`crate::slope`]): the shares of the way the capture
+    /// point stands off its place across the heading and along it, how far past the foot it is wanted, m, and the share
+    /// of the time left that it is led by.
+    pub follows: [f64; 4],
 }
 
 /// A step up a face higher than a stair's.
@@ -88,6 +94,8 @@ const STEP: Tuning = Tuning {
     step: [0.0, 0.0],
     reaching: [0.0, 0.0, 0.0],
     hands_off: 0.0,
+    leans: 0.0,
+    follows: [0.0; 4],
 };
 
 /// Getting up from hands and feet, or hands and knees.
@@ -119,6 +127,40 @@ const UP: Tuning = Tuning {
     step: [-0.188, 0.0927],
     reaching: [0.16, 0.673, 1.68],
     hands_off: 0.695,
+    leans: 0.0,
+    follows: [0.0; 4],
+};
+
+/// The same on a slope, searched for on slopes of 3 to 22 % (§1308).
+const UP_SLOPE: Tuning = Tuning {
+    along: 9.09,
+    up: 7.11,
+    fastest: 11.0,
+    over: 0.0501,
+    aside: 0.014,
+    alone: 0.0234,
+    inward: 0.0262,
+    rise: [0.072, 0.839],
+    height: 0.964,
+    body: [9.38, 0.485],
+    pelvis: [8.09, 1.49],
+    lean: [0.868, 1.44],
+    trunk: -0.0181,
+    legs: [0.03, 0.278],
+    lever: 0.447,
+    inside: 0.0715,
+    heed: 2.25,
+    press: 62.0,
+    lifts: 0.0384,
+    lifts_above: 0.14,
+    swing: 0.24,
+    beside: -0.111,
+    toes: 0.0171,
+    step: [-0.25, 0.102],
+    reaching: [0.146, 0.627, 1.74],
+    hands_off: 0.637,
+    leans: 0.0469,
+    follows: [0.792, 0.485, -0.0143, -0.139],
 };
 
 /// Landing a long step out of a deep lean.
@@ -149,6 +191,8 @@ const CATCH: Tuning = Tuning {
     step: [0.0, 0.0],
     reaching: [0.0, 0.0, 0.0],
     hands_off: 0.0,
+    leans: 0.0,
+    follows: [0.0; 4],
 };
 
 /// Landing the longest steps, out of the deepest leans.
@@ -179,6 +223,8 @@ const CATCH_FAR: Tuning = Tuning {
     step: [0.0, 0.0],
     reaching: [0.0, 0.0, 0.0],
     hands_off: 0.0,
+    leans: 0.0,
+    follows: [0.0; 4],
 };
 
 /// A standing step.
@@ -209,6 +255,8 @@ const SHIFT: Tuning = Tuning {
     step: [0.0, 0.0],
     reaching: [0.0, 0.0, 0.0],
     hands_off: 0.0,
+    leans: 0.0,
+    follows: [0.0; 4],
 };
 
 impl Kind {
@@ -218,6 +266,7 @@ impl Kind {
         match self {
             Self::Step => &STEP,
             Self::Up => &UP,
+            Self::UpSlope => &UP_SLOPE,
             Self::Catch => &CATCH,
             Self::CatchFar => &CATCH_FAR,
             Self::Shift => &SHIFT,

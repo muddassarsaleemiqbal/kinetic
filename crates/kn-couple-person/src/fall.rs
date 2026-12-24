@@ -22,6 +22,7 @@ use kn_physics::{BodyId, World};
 use crate::hold::Posture;
 use crate::leg::Leg;
 use crate::rig::Person;
+use crate::slope::Slope;
 use crate::step::Gait;
 use crate::walk::turn::between;
 use crate::water::AFLOAT;
@@ -51,6 +52,8 @@ pub(crate) struct Senses {
     falling: f64,
     /// The ground's height and the centre of mass's height over it, standing.
     standing: Option<(f64, f64)>,
+    /// The ground the body lies on, or came up from (§1308).
+    pub(crate) lies: Option<Slope>,
 }
 
 impl Senses {
@@ -186,7 +189,12 @@ impl Person {
             State::Standing if feet.iter().all(|f| *f) && self.walk.is_none() && !self.is_lunging() => {
                 Some(det::min(self.ground_height(world, 0), self.ground_height(world, 1)))
             }
-            State::Lying { .. } => self.level_under(world),
+            State::Lying { .. } => {
+                self.senses.lies = self.bears_on(world).or(self.senses.lies);
+                self.senses.lies.map(|s| s.height(com))
+            }
+            // Getting up it may slide, or turn, down a slope.
+            State::GettingUp(_) => self.senses.lies.map(|s| s.height(com)),
             _ => None,
         };
         let (ground, standing) = *self.senses.standing.get_or_insert(first.unwrap_or_default());
@@ -278,22 +286,6 @@ impl Person {
                 _ => Some((b, p)),
             })
             .map(|(b, _)| b)
-    }
-
-    /// The height of what the body lies on, m: the mean of the places it touches, each by its push; none in the air.
-    fn level_under(&self, world: &World) -> Option<f64> {
-        let mut touches = Vec::new();
-        let (mut sum, mut pushes) = (0.0, 0.0);
-        for &b in &self.bodies {
-            touches.clear();
-            world.touches(b, &mut touches);
-            for t in touches.iter().filter(|t| !self.bodies.contains(&t.other)) {
-                let push = det::max(t.force.dot(t.normal) * det::max(t.normal.y, 0.0), 0.0);
-                sum += push * t.at.y;
-                pushes += push;
-            }
-        }
-        (pushes > 0.0).then(|| sum / pushes)
     }
 
     /// The height of the ground the person last stood or came to lie on, world, m.

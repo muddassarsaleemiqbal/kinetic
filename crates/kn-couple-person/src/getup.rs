@@ -102,11 +102,14 @@ impl Person {
             }
             return posture;
         }
+        let (normal, along) = self.lies_along(ahead);
+        // A push square to a slope carries the body down it: the limbs are set to lean against that.
+        let down = (down + flat(normal) * self.rises_as(world).tuning().leans).normalize_or(down);
         for joint in [Joint::ShoulderLeft, Joint::ShoulderRight, Joint::HipLeft, Joint::HipRight] {
             set(joint, self.child_toward(world, joint, down));
         }
         for joint in [Joint::KneeLeft, Joint::KneeRight] {
-            set(joint, self.child_toward(world, joint, -ahead));
+            set(joint, self.child_toward(world, joint, -along));
         }
         for (_, _, wrist, side) in ARMS {
             set(wrist, self.palm_flat(world, wrist, ahead, side));
@@ -126,7 +129,8 @@ impl Person {
     pub(crate) fn palm_flat(&self, world: &World, wrist: Joint, ahead: DVec3, side: f64) -> Option<DQuat> {
         let forearm = world.pose(self.body(wrist.parent())?)?.rotation;
         // The hand hangs with its long axis (local x) down, its thumb (y) forward and its palm (∓z) toward the body.
-        let palm = DVec3::NEG_Y * side;
+        let (normal, ahead) = self.lies_along(ahead);
+        let palm = -normal * side;
         let want = DQuat::from_mat3(&DMat3::from_cols(ahead, palm.cross(ahead), palm));
         Some(forearm.inverse() * want * self.rest.get(wrist.index())?.inverse())
     }
@@ -138,7 +142,8 @@ impl Person {
 
     /// Where the hand of `shoulder` is placed for the push, its wrist's, the body's side toward `out`.
     fn palm_place(&self, world: &World, shoulder: Joint, ahead: DVec3, out: DVec3) -> Option<DVec3> {
-        Some(flat(self.anchor(world, shoulder)?) + out * OUT - ahead * BACK + DVec3::Y * (self.lies_on() + WRIST))
+        let at = flat(self.anchor(world, shoulder)?) + out * OUT - ahead * BACK;
+        Some(at + DVec3::Y * (self.lies_at(at) + WRIST))
     }
 
     /// The time into the push-up a step of the world after `t`, run slow while the push waits for the hands ([`SETTLES`]).

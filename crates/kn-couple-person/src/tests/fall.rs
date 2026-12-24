@@ -4,7 +4,7 @@ use kn_math::{DQuat, DVec3};
 use kn_person_balance::fall::{Stage, State};
 use kn_person_body::{Build, Joint, Layout, Segment};
 use kn_physics::{BodyDesc, Material, Pose, Settings, Shape, World};
-use kn_units::Pascals;
+use kn_units::{MetersPerSecond, Pascals};
 
 use super::{stand, standing_with};
 use crate::Person;
@@ -250,4 +250,38 @@ fn gets_up_on_lower_ground() {
         assert_eq!(states.last(), Some(&State::Standing), "{drop} {ahead}: {states:?}");
         assert!(c.y - sole + drop > 0.85, "{drop} {ahead}");
     }
+}
+
+/// Pushed over on slopes of 6 to 16 %, any way across them, most stand again for a second within 14 (`docs/decisions.md`
+/// §1308).
+#[test]
+fn most_get_up_on_a_slope() {
+    let falls = (0_u32..12).map(|k| (f64::from(k % 3) * 0.05 + 0.06, f64::from(k) * 2.4, f64::from(k) * 1.1));
+    let up = falls.filter(|&(grade, uphill, push)| {
+        let rises = DVec3::new(kn_math::det::cos(uphill), 0.0, kn_math::det::sin(uphill)) * grade;
+        let (mut world, mut person) = standing_with(DVec3::Y - rises, Settings::default());
+        let ankles = person.ankles(&world).expect("ankles");
+        let foot = ankles.y - rises.dot(ankles) - person.layout().joint(Joint::AnkleLeft).expect("ankle").anchor.y;
+        let ground = |x: f64, z: f64| foot + rises.dot(DVec3::new(x, 0.0, z));
+        stand(&mut world, &mut person, 240);
+        let pelvis = person.body(Segment::Pelvis).expect("pelvis");
+        let at = world.pose(pelvis).expect("pose").position;
+        let push = DVec3::new(kn_math::det::cos(push), 0.0, kn_math::det::sin(push)) * 215.0;
+        world.apply_force(pelvis, push * 240.0, at);
+        let (mut stood, mut down) = (0, false);
+        for _ in 0..(14 * 240) {
+            let posture = person.walking_posture(&world, DVec3::X, MetersPerSecond::new(0.0), &ground);
+            person.hold(&mut world, &posture);
+            world.step();
+            stood = if person.fall_state() == State::Standing { stood + 1 } else { 0 };
+            down |= person.fall_state() == State::Falling;
+            if down && stood == 240 {
+                return true;
+            }
+        }
+        eprintln!("{grade:.2} up {uphill:.1}, pushed {push:.0}: {:?}", person.fall_state());
+        false
+    });
+    let up = up.count();
+    assert!(up >= 9, "{up} of 12");
 }

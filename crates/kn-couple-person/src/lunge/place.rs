@@ -44,7 +44,7 @@ impl Person {
             return place;
         }
         let across = self.rear_side(lunge, heading) * self.layout.stance_width().value();
-        lunge.foot + across + heading * lunge.kind.tuning().beside
+        self.on_slope(lunge.kind, lunge.foot, lunge.foot + across + heading * lunge.kind.tuning().beside)
     }
 
     /// The way across `heading` from the front foot to the rear one's place, a unit vector.
@@ -80,7 +80,8 @@ impl Person {
         let edge = crate::stand::SIDE_REACH * stance.sole_width.value();
         let aside = runs_out(side, edge) - flat(to - lunge.foot).dot(side);
         let [far, wide] = FARTHEST;
-        to + heading * det::clamp(ahead, 0.0, far) + side * det::clamp(aside, 0.0, wide)
+        let to = to + heading * det::clamp(ahead, 0.0, far) + side * det::clamp(aside, 0.0, wide);
+        self.on_slope(lunge.kind, lunge.foot, to)
     }
 
     /// Whether the capture point stands over the front foot across `heading`, its ankle at `fa`, or near enough inside it

@@ -77,7 +77,6 @@ impl Person {
         let mass = stance.mass.value() + self.carried_mass();
         // And against what pushes the body steadily, a wind, or the ground's own acceleration (§1290).
         let force = (toward.clamp_length_max(HARDEST) + self.support.feed + DVec3::Y * self.gravity(world)) * mass;
-        let level = lunge.foot.y - self.sole_plan().ankle.value();
         let mut places: Vec<(From, Contact)> = Vec::with_capacity(10);
         if !matches!(lunge.phase, Phase::Reach(_)) {
             let near = self.ankle(world, Leg::of(lunge.front).ankle).is_some_and(|a| a.y < lunge.foot.y + DOWN);
@@ -85,7 +84,7 @@ impl Person {
         }
         for (i, (hand, wrist)) in [Segment::HandLeft, Segment::HandRight].into_iter().zip(lunge.wrists).enumerate() {
             if let (Some(_), Some(p)) = (wrist, self.body(hand).and_then(|b| world.pose(b))) {
-                let at = p.position.with_y(level);
+                let at = p.position.with_y(self.lunge_ground((lunge.kind, lunge.foot), p.position));
                 places.push((From::Hand(i), Contact { at, normal: DVec3::Y, friction: PALM_FRICTION }));
             }
         }

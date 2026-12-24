@@ -40,7 +40,6 @@ use kn_units::{Meters, MetersPerSecond, Seconds};
 use crate::crouch;
 use crate::hold::Posture;
 use crate::leg::Leg;
-use crate::lunge::Kind;
 use crate::rig::Person;
 use crate::step::{Gait, flat};
 use crate::swim::Bottom;
@@ -223,7 +222,7 @@ impl Person {
         ground: &impl Ground,
     ) -> Posture {
         // Out, or down and getting up: that first.
-        let rising = matches!(self.gait, Gait::Lunging(l) if l.kind == Kind::Up);
+        let rising = matches!(self.gait, Gait::Lunging(l) if l.uses_hands());
         let down = rising || matches!(self.fall.state(), State::Falling | State::Lying { .. } | State::GettingUp(_));
         if self.is_out() || down || (!self.is_swimming() && self.went_down(world, (heading, speed), ground)) {
             self.walk = None;

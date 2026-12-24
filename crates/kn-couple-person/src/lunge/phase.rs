@@ -45,11 +45,24 @@ impl Person {
         match lunge.phase {
             Phase::Reach(t) => {
                 if t <= LANDS_FROM * swing || self.ground_under(world, Leg::of(lunge.front).foot).is_none() {
-                    return Some(Lunge { phase: Phase::Reach(t + dt), ..lunge });
+                    return Some(Lunge {
+                        phase: Phase::Reach(t + dt),
+                        ..self.placed_to_catch(world, lunge, heading, t)
+                    });
                 }
                 let foot = fa.with_y(det::min(lunge.foot.y, fa.y));
                 let (c, v) = self.centre_of_mass(world);
-                Some(Lunge { phase: Phase::Both, foot, from: c, at: c, going: v, path: None, t: 0.0, ..lunge })
+                Some(Lunge {
+                    phase: Phase::Both,
+                    foot,
+                    from: c,
+                    at: c,
+                    going: v,
+                    path: None,
+                    t: 0.0,
+                    place: None,
+                    ..lunge
+                })
             }
             // A standing step whose weight goes the wrong way is left for the standing law, and its own steps.
             Phase::Both if lunge.kind == Kind::Shift && self.past_both_feet(world, &lunge, heading, (fa, ra)) => None,
@@ -58,9 +71,8 @@ impl Person {
                     return Some(lunge);
                 }
                 let path = lunge.path.unwrap_or_else(|| {
-                    let level = lunge.foot.y - self.sole_plan().ankle.value();
-                    let flat_ground = |_: f64, _: f64| level;
-                    SwingPath::over(ra, self.beside(&lunge, heading), heading, &self.sole_plan(), &flat_ground)
+                    let ground = |x: f64, z: f64| self.lunge_ground((lunge.kind, lunge.foot), DVec3::new(x, 0.0, z));
+                    SwingPath::over(ra, self.beside(&lunge, heading), heading, &self.sole_plan(), &ground)
                 });
                 Some(Lunge { phase: Phase::Alone(0.0), path: Some(path), ..lunge })
             }
