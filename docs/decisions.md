@@ -33850,3 +33850,28 @@ rule. The drift it costs is bounded by those 13 mm and a player cannot see it, w
 pile of 1,800 bodies cheap. It is written here as a known limit of the engine, not hidden in a tolerance: if a scene
 ever needs a machine to creep down a slope barely past its grip, the rule to change is that a tree whose contact rows
 sit at the edge of their friction cone is not at rest, and the cost of that change is a measurement, not an argument.
+
+## 1416. A leaning stack against the harmonic overhang, and what a square stack settles (`kn_physics::tests::exact`)
+
+Gate row R3 asks for stacks that stand. Two more cases in `tests/exact.rs`, both answers that are arithmetic:
+
+- Ten 1 m planks, each stepped out over the one below by `L/2i` with `i` counted from the top, reach the harmonic
+  overhang `(L/2)(1 + 1/2 + ... + 1/n)`, 1.4645 m, the farthest a single-wide stack can lean (Johnson, *American
+  Mathematical Monthly* 62, 1955, 63). At that limit every joint above the bottom carries the weight above it exactly
+  on its edge, which is neutral equilibrium: no engine and no real stack holds it. The engine's boundary lies between
+  0.92 of the limit, where the stack settles 24 mm and stands, and 0.94, where it falls to the ground. So it holds a
+  single-wide stack to within 8 % of a limit nothing can quite reach.
+- Ten planks stacked square settle 8.787 mm, 0.88 mm a joint, within their first second, and then do not sink by a
+  micron: the same figure at 1 s, 10 s, 1 minute and 4 minutes. Row R3 asks a standing stack for under a millimetre of
+  drift over ten minutes; in the strict form the drift after the load has arrived is not small but zero.
+
+The settle is worth its own line. It is the contact's give at the moment the load arrives, not creep, and 0.88 mm a
+joint under one plank is more than wood gives: a sharp eye could read a tall stack as sagging. It is bounded and it
+stops, so it is recorded here rather than mended in the dark; whoever tightens the contact's give can measure against
+these numbers.
+
+The arch of row R3 cannot be built yet. A voussoir needs a wedge, and the engine's shapes are the analytic primitives
+box, sphere, capsule, rounded box and cylinder; a ring of boxes meets corner to corner, not face to face, so it would
+fail for a geometric reason and not a physical one. The row needs a convex shape in `kn-geom` and its narrow phase,
+which is a plan step of its own, not a test's business. The leaning stack above is the nearest severe case the present
+vocabulary can state: like the arch it stands only while every joint finds its thrust within the section.

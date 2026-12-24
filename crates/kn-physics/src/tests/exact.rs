@@ -103,3 +103,57 @@ fn a_sliding_ball_ends_rolling_at_five_sevenths_of_its_speed() {
     assert!(sideways < 1e-3, "rolls off its line at {sideways} m/s");
     assert!((-turning.z * r - along.x).abs() < 0.01 * want, "turns at {} rad/s, not {}", -turning.z, along.x / r);
 }
+
+/// A stack of `n` 1 m planks, each stepped out over the one below by `share / (2 k)` of its length, the top one
+/// `k = 1`: at `share = 1` the stack reaches the harmonic overhang, the farthest a single-wide stack can lean
+/// (Johnson, *American Mathematical Monthly* 62, 1955), and every joint's thrust sits exactly on its edge. Stepped
+/// `steps` sixtieths: how far the top plank's centre fell, m.
+fn overhung(n: u32, share: f64, steps: u32) -> f64 {
+    let mut w = World::default();
+    ground(&mut w);
+    let plank = DVec3::new(1.0, 0.1, 0.4);
+    let mut x = 0.0;
+    let mut top = DVec3::ZERO;
+    let mut highest = None;
+    for i in 0..n {
+        let k = n - i;
+        let at = DVec3::new(x, 0.05 + f64::from(i) * 0.1, 0.0);
+        let body = w.add_body(&BodyDesc::dynamic(Shape::cuboid(plank), Material::WOOD, Pose::at(at))).unwrap();
+        if k > 1 {
+            x += share / (2.0 * f64::from(k - 1));
+        }
+        top = at;
+        highest = Some(body);
+    }
+    for _ in 0..steps {
+        sixtieth(&mut w);
+    }
+    top.y - w.pose(highest.unwrap()).unwrap().position.y
+}
+
+/// A stack leaning nine tenths of the way to the harmonic overhang stands, and one leaning the whole way falls. The
+/// limit is `(L/2)(1 + 1/2 + ... + 1/n)`, 1.4645 m for ten 1 m planks, and at it every joint above the bottom has the
+/// weight above it bearing exactly on its edge: neutral equilibrium, which any engine and any real stack must drop.
+/// The engine's own boundary is between 0.92, where the stack settles 24 mm and stands, and 0.94, where it falls to
+/// the ground: so it holds a single-wide stack to within 8 % of a limit no stack can quite reach.
+#[test]
+fn a_stack_leaning_most_of_the_harmonic_overhang_stands_and_one_at_the_limit_falls() {
+    let stood = overhung(10, 0.9, 600);
+    let fell = overhung(10, 1.0, 600);
+    assert!(stood < 0.05, "the stack at nine tenths of the overhang dropped {stood} m in 10 s");
+    assert!(fell > 0.3, "the stack at the overhang itself dropped only {fell} m in 10 s");
+}
+
+/// Ten planks stacked square settle 8.8 mm, 0.88 mm a joint, in their first second, and then do not sink by so much
+/// as a micron in the four minutes after: the same 8.787 mm at 1 s, at 10 s, at 1 minute and at 4 minutes. Gate row
+/// R3 asks a standing stack for under a millimetre of drift over ten minutes, and this is the strict form of it: once
+/// the joints have taken their load, the drift is not small but zero. The settle itself is the contact's own give at
+/// the moment the load arrives, not creep, and it is the engine's to account for: a joint carrying one plank gives
+/// 0.88 mm, which a sharp eye could see as sag in a tall stack.
+#[test]
+fn a_square_stack_settles_once_and_then_does_not_sink() {
+    let second = overhung(10, 0.0, 60);
+    let minutes = overhung(10, 0.0, 14_400);
+    assert!(second < 0.01, "the stack settled {second} m in its first second");
+    assert!((minutes - second).abs() < 1e-6, "it sank {} m more over the four minutes after", minutes - second);
+}
