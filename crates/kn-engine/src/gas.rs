@@ -55,15 +55,17 @@ pub fn gamma(t: f64) -> f64 {
     1.0 + R / cv(t)
 }
 
-/// The flow function `Ψ(Π, γ)` for `Π = p_d/p_u ∈ [0, 1]`.
+/// The flow function `Ψ(Π, γ)` for `Π = p_d/p_u ∈ [0, 1]`: `√(2γ/(γ − 1) (Π^(2/γ) − Π^((γ+1)/γ)))`, and past the critical
+/// ratio, where the gas is let through at its speed of sound, what it is there. By the one power `q = Π^(1/γ)`: the difference is
+/// `q (q − Π)`, and `Π/q`, the gas's share of its warmth left, falls to `2/(γ + 1)` where it chokes (Heywood, *Internal
+/// Combustion Engine Fundamentals*, appendix C).
 fn psi(ratio: f64, gamma: f64) -> f64 {
-    let critical = det::pow(2.0 / (gamma + 1.0), gamma / (gamma - 1.0));
-    if ratio <= critical {
-        det::sqrt(gamma * det::pow(2.0 / (gamma + 1.0), (gamma + 1.0) / (gamma - 1.0)))
+    let q = det::pow(ratio, 1.0 / gamma);
+    let least = 2.0 / (gamma + 1.0);
+    if ratio <= least * q {
+        det::sqrt(gamma * det::pow(least, (gamma + 1.0) / (gamma - 1.0)))
     } else {
-        let a = det::pow(ratio, 2.0 / gamma);
-        let b = det::pow(ratio, (gamma + 1.0) / gamma);
-        det::sqrt((2.0 * gamma / (gamma - 1.0) * (a - b)).max(0.0))
+        det::sqrt((2.0 * gamma / (gamma - 1.0) * q * (q - ratio)).max(0.0))
     }
 }
 
@@ -93,6 +95,25 @@ mod tests {
             assert!((temperature(energy(t)) - t).abs() < 1e-9);
         }
         assert!((cv(300.0) - 718.0).abs() < 1e-9);
+    }
+
+    /// The one power gives what the three of the formula as it is printed give.
+    #[test]
+    fn the_flow_function_is_the_printed_one() {
+        for gamma in [1.2, 1.3, 1.35, 1.4, 1.66] {
+            let critical = det::pow(2.0 / (gamma + 1.0), gamma / (gamma - 1.0));
+            for k in 0..=1000 {
+                let ratio = f64::from(k) / 1000.0;
+                let at = ratio.max(critical);
+                let (a, b) = (det::pow(at, 2.0 / gamma), det::pow(at, (gamma + 1.0) / gamma));
+                let printed = det::sqrt((2.0 * gamma / (gamma - 1.0) * (a - b)).max(0.0));
+                assert!(
+                    (psi(ratio, gamma) - printed).abs() < 1e-11,
+                    "{ratio} {gamma}: {} {printed}",
+                    psi(ratio, gamma)
+                );
+            }
+        }
     }
 
     #[test]

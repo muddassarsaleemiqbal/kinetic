@@ -58,8 +58,10 @@ impl Turbine {
     /// The flows and power at `(p3, t3)` into `p4`, shaft speed `omega`, vanes `u_vgt` and wastegate `u_wg`.
     #[must_use]
     pub fn point(&self, p3: f64, t3: f64, p4: f64, omega: f64, u_vgt: f64, u_wg: f64) -> TurbinePoint {
-        let wheel = gas::orifice(self.open_area(u_vgt), p3, t3, p4, t3, GAMMA_EXHAUST).max(0.0);
-        let bypass = gas::orifice(self.wastegate * u_wg.clamp(0.0, 1.0), p3, t3, p4, t3, GAMMA_EXHAUST).max(0.0);
+        // Wheel and wastegate stand between the same two pressures: what a square metre lets through is one number.
+        let passes = gas::orifice(1.0, p3, t3, p4, t3, GAMMA_EXHAUST).max(0.0);
+        let (wheel, bypass) =
+            (self.open_area(u_vgt).max(0.0) * passes, self.wastegate.max(0.0) * u_wg.clamp(0.0, 1.0) * passes);
         let expansion = if p3 > p4 { 1.0 - det::pow(p4 / p3, (GAMMA_EXHAUST - 1.0) / GAMMA_EXHAUST) } else { 0.0 };
         let spouting = det::sqrt(2.0 * CP_EXHAUST * t3 * expansion);
         let power = if spouting > 1.0 {

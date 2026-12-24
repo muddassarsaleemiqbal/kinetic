@@ -34166,5 +34166,16 @@ Machines, piles, vehicles, trains, ploughs and diggers (A, C, E, F, H, I, C1 to 
 
 **Decision.** Where a part has 128 joint rows or more, those whose least and greatest force are both nought, and that bear nothing from before, stand in no block (`is_idle`); they are built, moved on and read as before, so what reads their rate or their place finds it. A large block's trees, its rows' entries and its pieces are worked out side by side, and the scene's frame runs under `kn_physics::wide`.
 
+
 **Result.** With both the train's frame goes from 57 to 40 ms on four processors, and to 24 with its wheelsets worked out side by side too (§1273).
+
+**Result.** With both the train's frame goes from 57 to 40 ms on four processors, and to 24 with its wheelsets worked out side by side too (§1274).
+
+## §1422 The gas through an opening is worked out with one power (2026-12-24, speed S16 and the engines of every scene)
+
+**Problem.** `kn_engine::gas::orifice` is asked for by every valve, throttle, turbine, blower and leak at every step: 92,000 powers a frame for the seven engines of AW1's boats, a tenth of all they do. The flow function took three a call, one of them for the critical ratio, and a turbine asked for its wheel's and its wastegate's flow apart, between the same two pressures.
+
+**Decision.** With `q = Π^(1/γ)` the function's difference is `q (q − Π)`, and the gas chokes where `Π/q ≤ 2/(γ + 1)`: one power where it does not choke, two where it does. A turbine asks once for what a square metre lets through.
+
+**Result.** The engines scene's own time 34.5 to 30.5 ms a frame. A test compares 5,005 points with the formula as it is printed, within 10⁻¹¹. Scenes with a piston engine or a turbine have new hashes, from the last digits.
 
