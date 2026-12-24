@@ -171,7 +171,8 @@ impl Part<'_> {
                 }
                 let mut parts: std::collections::BTreeMap<usize, Vec<usize>> = std::collections::BTreeMap::new();
                 for &r in block.rows.iter().filter(|&&r| !compliant(r)) {
-                    let place = members.iter().position(|&m| m == r);
+                    // The members are in the rows' order.
+                    let place = members.binary_search(&r).ok();
                     parts.entry(place.and_then(|k| alone.get(k)).copied().unwrap_or(r)).or_default().push(r);
                 }
                 block.parts = self.prepare_all(rows, parts.into_values().collect());

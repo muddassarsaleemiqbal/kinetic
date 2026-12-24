@@ -10,7 +10,7 @@ pub(crate) const SOFT: f64 = -1.0;
 
 /// A soft row's pivot below this fraction of its own diagonal is rounding: its compliance is lost in its diagonal's
 /// last digits.
-const SOFT_ROUNDING: f64 = 1e-12;
+pub(super) const SOFT_ROUNDING: f64 = 1e-12;
 
 /// A square matrix stored row-major, read without panicking.
 pub(super) fn at(m: &[f64], n: usize, i: usize, j: usize) -> f64 {
@@ -192,9 +192,12 @@ impl<S: AsRef<[f64]> + AsMut<[f64]>> Factor<S> {
                     *c = v;
                 }
                 let l = v / dj;
-                let (Some(trail), Some(c)) = (row.get_mut(j + 1..=k), col.get(j + 1..=k)) else { continue };
-                for (x, &ck) in trail.iter_mut().zip(c) {
-                    *x -= l * ck;
+                // A row the pivot's does not reach loses nothing: a block of many parts on one shaft is mostly such rows.
+                if v != 0.0 {
+                    let (Some(trail), Some(c)) = (row.get_mut(j + 1..=k), col.get(j + 1..=k)) else { continue };
+                    for (x, &ck) in trail.iter_mut().zip(c) {
+                        *x -= l * ck;
+                    }
                 }
                 if let Some(slot) = row.get_mut(j) {
                     *slot = l;

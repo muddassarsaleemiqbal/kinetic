@@ -33272,3 +33272,13 @@ flies on from there and comes down, 14 throws at the most, one every 25 steps. T
 for every picture. A clip of 64 pictures sees more of them than one of 8, so the still test (CK-1) lets off one for every eight pictures, and three at the least as before.
 
 **Tested.** `its_spray_comes_down_whatever_it_does`, `a_held_scene_stands_still_and_a_black_speck_is_a_hole`; the full-length film of bench 3's station 8 is clean (cloud machine).
+
+## 1289. A block's matrix is put together from what each tree acts on (`kn-constraint` `block/path.rs`; speed list S13) (2026-12-24)
+
+**The gap.** Scene E at sixteen times its size took 49 s a frame. Its two pump shafts join 32 groups of ten cylinders in one block of 704 rows and 642 trees, and `immutable_matrix` made a matrix of the whole block for every tree, 4 MB each, though a cylinder's rod has two rows in it: gigabytes of zeros written and read in
+every substep.
+
+**Decided.** Each tree's part covers only the rows that act on it, and goes into the block's matrix at their places. The sums are the same in the same order, so nothing changes by a bit. Beside it, a row that has nothing in the pivot's column is passed over in the dense factorisation (`dense.rs`), and a row's place among the joint
+rows is found by halving, since they are in order (`block.rs`).
+
+**Measured** (cloud machine, 4 cores, other work beside it): E at 16, physics 25.6 s a frame to 0.88 s. The hashes of eleven of the core gate's twelve scenes over 40 frames and of E at 16 are the same before and after; G-collapse has no such block and is left to its owner.

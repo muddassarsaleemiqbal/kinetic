@@ -40,7 +40,32 @@ enum Term {
     Joint(usize, DVec3),
 }
 
+/// One tree's part of a block's matrix, over the rows that act on it: their places in the block, in order.
+struct TreePart {
+    places: Vec<usize>,
+    a: Vec<f64>,
+}
+
 impl Part<'_> {
+    /// Tree `tree`'s part of the block of rows `members`; the block's paths on the tree go to `spans`.
+    fn tree_part(
+        &self,
+        rows: &[Row],
+        members: &[usize],
+        (tree, spans): (usize, &mut Vec<(usize, Vec<usize>)>),
+    ) -> TreePart {
+        let on = |r: usize| rows.get(r).is_some_and(|row| row_trees(row).into_iter().flatten().any(|t| t == tree));
+        let (places, own): (Vec<usize>, Vec<usize>) =
+            members.iter().enumerate().filter(|&(_, &r)| on(r)).map(|(k, &r)| (k, r)).unzip();
+        let mut a = vec![0.0; own.len() * own.len()];
+        if self.trees.slot(tree).is_some()
+            && let Some(t) = self.trees.get(tree)
+        {
+            spans.push((tree, assemble(t, tree, rows, &own, &mut a)));
+        }
+        TreePart { places, a }
+    }
+
     /// Each group of rows as a block, its matrix assembled over its own links and its equality rows factorised: the
     /// groups side by side, each in its own scratch, in their order.
     pub(super) fn prepare_all(&self, rows: &[Row], groups: Vec<Vec<usize>>) -> Vec<Block> {
@@ -66,23 +91,19 @@ impl Part<'_> {
         trees.dedup();
         let mut spans = Vec::new();
         if mixed {
-            // A column's sum over its trees, in its row's order of them: each tree's part apart, then added.
-            let mut parts: Vec<Vec<f64>> = Vec::with_capacity(trees.len());
-            for &tree in &trees {
-                let mut part = vec![0.0; n * n];
-                if self.trees.slot(tree).is_some()
-                    && let Some(t) = self.trees.get(tree)
-                {
-                    spans.push((tree, assemble(t, tree, rows, &members, &mut part)));
-                }
-                parts.push(part);
-            }
+            // A column's sum over its trees, in its row's order of them: each tree's part apart, over the rows that act on it
+            // alone, then added. A part as large as the block for every tree was gigabytes of zeros a substep where one shaft's
+            // pumps join a hundred cylinders (decisions §1289).
+            let parts: Vec<TreePart> =
+                trees.iter().map(|&tree| self.tree_part(rows, &members, (tree, &mut spans))).collect();
             for (c, row) in members.iter().enumerate().filter_map(|(c, &r)| rows.get(r).map(|row| (c, row))) {
                 for tree in row_trees(row).into_iter().flatten() {
                     let Some(part) = trees.binary_search(&tree).ok().and_then(|k| parts.get(k)) else { continue };
-                    for (slot, &v) in a.iter_mut().skip(c).step_by(n.max(1)).zip(part.iter().skip(c).step_by(n.max(1)))
-                    {
-                        *slot += v;
+                    let Ok(at) = part.places.binary_search(&c) else { continue };
+                    for (&r, values) in part.places.iter().zip(part.a.chunks_exact(part.places.len().max(1))) {
+                        if let (Some(slot), Some(v)) = (a.get_mut(r * n + c), values.get(at)) {
+                            *slot += v;
+                        }
                     }
                 }
             }
