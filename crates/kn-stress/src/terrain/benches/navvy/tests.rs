@@ -68,6 +68,9 @@ fn the_first_stroke_cuts_lifts_and_throws_and_the_blade_holds_what_a_blade_holds
             off = off.max(said.rake.abs());
             short = short.max(det_length(away));
         }
+        if std::env::var("KN_TRACE").is_ok() && said.high > -1.0 {
+            println!("{line}");
+        }
         last = line;
         // The second stroke is not right yet: it goes in where no face is free, and nobody can lift a bite like
         // that. So the watching stops where they go down, and only the first stroke is held to.

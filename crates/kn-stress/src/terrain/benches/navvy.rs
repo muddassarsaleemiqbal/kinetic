@@ -16,7 +16,7 @@ use kn_terrain_world::{CellPos, MacroMap, Strata, UNIT, World as Ground};
 use kn_units::Meters;
 
 use super::super::{Machine, Site};
-use super::spade::{BLADE, ORIGIN, made};
+use super::spade::{BLADE, ORIGIN, WIDE, made};
 use crate::Hasher;
 use crate::save::part;
 
@@ -24,7 +24,7 @@ use crate::save::part;
 mod tests;
 
 /// How far ahead of their middle the ground is left bare for the blade, m, and how far back the firm ground runs.
-const BARE: f64 = 0.45;
+const BARE: f64 = 0.70;
 const STANDS: f64 = 2.5;
 /// How many units of depth a metre of soil is, as the terrain counts them.
 const PER_METER: i64 = 25_000;
@@ -50,9 +50,13 @@ const THROWN: f64 = 0.8;
 const WEIGHS: (f64, f64) = (2.2, 0.48);
 /// How long they wait before they begin, s.
 const STARTS: f64 = 1.0;
-/// Where the edge goes in: how far ahead of them for each of a row, m, and how far round for each of the rows, rad.
-const ALONG: [f64; 3] = [0.94, 0.86, 0.78];
-const ROUND: [f64; 2] = [0.10, -0.10];
+/// Where the edge goes in: how far ahead of them the first row is, m, how much nearer each row after it, how far
+/// round the first of the two places is, rad, how many places they work turn and turn about, and the gap between
+/// them, m.
+const FIRST: f64 = 0.94;
+const ROUND0: f64 = 0.10;
+const ROW: u32 = 2;
+const GAP: f64 = 0.01;
 /// How far a hand is behind, m, for the stroke to wait.
 const BEHIND: f64 = 0.07;
 /// How long it does at most, s.
@@ -138,17 +142,20 @@ pub(super) struct Navvy {
 impl Navvy {
     /// On a plank at `at`, facing +x, the shovel standing in the bank before them. `None` for a body or a row the world refuses.
     pub(super) fn new(world: &mut World, at: DVec3, group: u32) -> Option<Self> {
-        let size = DVec3::new(0.5, 0.05, 1.2);
-        let plank = BodyDesc::fixed(Shape::cuboid(size), Material::WOOD, Pose::at(at - DVec3::Y * (0.5 * size.y)));
+        // Two planks' width of staging, as one lays beside a hole: they work their feet about as they dig, and a
+        // digger who steps off the boards is a digger in the hole (§1118).
+        let size = DVec3::new(1.3, 0.05, 1.4);
+        let board = at + DVec3::new(0.5 * size.x - BARE, -0.5 * size.y, 0.0);
+        let plank = BodyDesc::fixed(Shape::cuboid(size), Material::WOOD, Pose::at(board));
         world.add_body(&plank).ok()?;
         // The ground they stand on, up to the line they dig along: the terrain's soil is cut by the blade and holds
         // nothing up, so the side they stand on is a body of its own (§1116).
         let firm = DVec3::new(STANDS, 0.4, 3.0);
-        let back = at + DVec3::new(BARE - 0.5 * STANDS, -0.5 * firm.y, 0.0);
+        let back = at + DVec3::new(BARE - size.x - 0.5 * STANDS, -0.5 * firm.y, 0.0);
         world.add_body(&BodyDesc::fixed(Shape::cuboid(firm), Material::CONCRETE, Pose::at(back))).ok()?;
         let person = Person::spawn(world, Layout::standing(Build::REFERENCE), Pose::at(at), DVec3::Y, group).ok()?;
         let foot = person.ankles(world)?.with_y(at.y);
-        let entry = Aim { far: ALONG[0], high: 0.0, rake: STEEP, round: ROUND[0] };
+        let entry = Aim { far: FIRST, high: 0.0, rake: STEEP, round: ROUND0 };
         let aim = entry.sunk(IN_THE_BANK);
         let (turn, _) = aim.placed(foot);
         let (body, shovel) = made(world, GRIP, ID, Pose::new(aim.at(foot, ORIGIN), turn))?;
@@ -185,28 +192,41 @@ impl Navvy {
     /// Where the next stroke's edge goes in: on the ground as it stands there.
     fn enters(&self, ground: &Ground) -> Aim {
         let next = self.stroke + 1;
-        let rows = u32::try_from(ROUND.len()).unwrap_or(1);
-        let far = usize::try_from(next / rows).map_or(0, |n| n % ALONG.len());
-        let round = usize::try_from(next % rows).unwrap_or(0);
-        let far = ALONG.get(far).copied().unwrap_or(FAR);
-        let aim = Aim { far, high: 0.0, rake: STEEP, round: ROUND.get(round).copied().unwrap_or(0.0) };
+        let along = next % ROW;
+        // A bite shears into the hole the last one left, so the strokes go turn and turn about between two places a
+        // blade's width apart, deepening a pit between them: a bite in the middle of flat ground has no face to shear
+        // to and cannot be lifted at all, one taken nearer than arm's length brings the handle back over their own
+        // feet and pulls them over backward, and one off to the side twists them as they lift it (§1118). The pit's
+        // own floor gives each bite its height, so no bite is deeper than the one before.
+        let far = FIRST;
+        let round = ROUND0 - f64::from(along) * (WIDE + GAP) / FIRST;
+        self.grounded(Aim { far, high: 0.0, rake: STEEP, round }, ground)
+    }
+
+    /// `aim` with its height taken from the ground under its own edge.
+    fn grounded(&self, aim: Aim, ground: &Ground) -> Aim {
         let (_, edge) = aim.placed(self.foot);
         let units = ground.solid_units(CellPos::under(Meters::new(edge.x), Meters::new(edge.z)));
         Aim { high: i32::try_from(units).map_or(0.0, f64::from) * UNIT.value() - self.foot.y, ..aim }
     }
 
-    /// The place on the ground under the edge as it is, from the plank, the shaft as it leans.
-    fn over(&self, world: &World, ground: &Ground) -> Aim {
-        let Some(pose) = world.pose(self.hands.tool) else { return self.entry };
+    /// Where the blade really is, from the plank: its own height, and the shaft as it leans.
+    fn held(&self, world: &World) -> Aim {
+        let Some(pose) = world.pose(self.hands.tool) else { return self.aim };
         let edge = pose.transform_point(DVec3::X * ORIGIN);
-        let rake = det::asin(det::clamp((pose.rotation * DVec3::NEG_X).y, 0.0, 0.98));
-        let units = ground.solid_units(CellPos::under(Meters::new(edge.x), Meters::new(edge.z)));
-        let high = i32::try_from(units).map_or(0.0, f64::from) * UNIT.value() - self.foot.y;
+        let rake = det::asin(det::clamp((pose.rotation * DVec3::NEG_X).y, -1.0, 1.0));
         let off = edge - self.foot;
         // `far` and `round` with the shaft `ASIDE` to the right: the circle's tangent.
         let far = det::sqrt((off.x * off.x + off.z * off.z - ASIDE * ASIDE).max(0.0));
         let round = det::atan2(-off.z, off.x) + det::atan2(ASIDE, far);
-        Aim { far, high, rake, round }
+        Aim { far, high: off.y, rake, round }
+    }
+
+    /// The place on the ground under the edge as it is, from the plank, the shaft as it leans.
+    fn over(&self, world: &World, ground: &Ground) -> Aim {
+        let held = self.held(world);
+        let rake = det::clamp(held.rake, 0.0, 0.98);
+        self.grounded(Aim { rake, ..held }, ground)
     }
 
     /// Where the blade should be `part` of the way through its leg.
@@ -247,7 +267,12 @@ impl Navvy {
             let lasts = LEGS.get(self.leg).copied().unwrap_or(1.0);
             // A stroke that the ground holds up waits for the shovel.
             let hold = [GRIP, LOWER].map(|up| self.aim.at(self.foot, up));
-            self.waits = self.leg < 2 && self.waited < PATIENCE && self.hands.behind(world, hold) > BEHIND;
+            // The stroke goes on at the pace the shovel keeps: its clock runs only while the hands are near their
+            // marks, so a bite that will not come, or a shovel still going from the throw, holds the stroke up
+            // instead of running away from it and hauling them after it (§1118). Two legs wait for nothing: the throw
+            // lets go on purpose, and the push-in has a boot on the tread, which must come off it in its own time.
+            let patient = matches!(self.leg, 0 | 1 | 3 | 4);
+            self.waits = patient && self.waited < PATIENCE && self.hands.behind(world, hold) > BEHIND;
             self.waited = if self.waits { self.waited + step } else { self.waited };
             let next = if self.waits { self.aim } else { self.aimed(((self.time + step) / lasts).min(1.0)) };
             // In the air they watch the edge, and turn the shaft between their hands until it is where they mean it.
@@ -312,7 +337,9 @@ impl Navvy {
                 self.leg = 3;
             }
             4 => {
-                // It goes in where it has come down.
+                // It goes in where it has come down: a blade pushed in anywhere else is dragged there through the
+                // ground it is already in, which throws them over. The next bite is planned beside this real place,
+                // not beside the one that was meant (§1118).
                 (self.entry, self.leg) = (self.over(world, ground), 5);
                 let up = world.pose(self.hands.tool).map_or(0.0, |p| p.transform_point(DVec3::X * ORIGIN).y);
                 self.from = self.entry.sunk((self.entry.high + self.foot.y - up) / det::sin(self.entry.rake).max(0.5));
@@ -358,7 +385,9 @@ impl Navvy {
 impl Machine for Navvy {
     fn prepare(&mut self, world: &mut World, ground: &Ground) {
         if !self.begun {
-            self.entry = self.enters(ground);
+            // The first bite is the place it was made with, at the ground's own height there; `enters` plans the one
+            // after a stroke, so it is not the one to ask here.
+            self.entry = self.grounded(self.entry, ground);
             self.aim = self.entry.sunk(IN_THE_BANK);
             self.begun = true;
         }

@@ -32505,3 +32505,29 @@ It helps where nobody blows, too. Of twelve who got into the cab of PER-11 (a), 
 **Checked.** None of the five that were tried again falls, two of them in the test. At 25 m/s all do, as before (Deguchi 1981). The 119 tests of people here, and those of the stress scenes.
 
 **Left.** The weight is shared evenly between the feet, not put on the one behind.
+
+## 1118. A bite shears into the hole the last one left (`kn_stress::terrain::benches::navvy`)
+
+The first stroke of a hand shovel worked and the second never could, and the reason was the places the bites were
+taken in. The first went in at the bank's lip, where the slice could shear away to the open face in front of it. Every
+one after it went in wherever the blade had come down, in the middle of flat ground, confined on all sides: the lever
+turned the blade but the lift had nothing to break toward, so the bite stayed where it was while the hands pulled at
+up to the 400 N their grip holds, and the digger was hauled forward off their boards and into the hole.
+
+Three things came out of that, and all three are now how the bench digs.
+
+The strokes go turn and turn about between two places a blade's width apart, deepening a pit between them, so each
+bite shears into the hole the other left and the pit's own floor gives the next bite its height. A bite nearer than
+arm's length was tried and is wrong: it brings the handle back over their own feet and pulls them over backward. The
+staging is two planks' width now, because they work their feet about as they dig, and a digger who steps off the
+boards is a digger in the hole.
+
+And the stroke goes on at the pace the shovel keeps: its clock runs only while the hands are within 70 mm of their
+marks, for a second and a half at most. Before that, the marks ran away from a shovel that was stuck or still flying,
+and the swing back flung it to shoulder height, 0.5 m over where it was aimed, from where nothing came down straight.
+
+Standing square to each bite, rather than square to the first, was tried for the sideways twist of a bite that is a
+blade's width to one side, and left out: turning the whole lean between strokes unsettles them more than the twist
+does. With all of this, the first stroke cuts, lifts and throws cleanly, and the second gets through its lever and
+into its lift before the digger goes over sideways. That last is open, and it waits on a person who can work their
+feet while they dig; nothing in the body can step or shuffle under load yet.
