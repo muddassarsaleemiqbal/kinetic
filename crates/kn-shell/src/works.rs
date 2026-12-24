@@ -36,6 +36,9 @@ pub const MARK: Paint = Paint { rgb: [214, 150, 40], metal: false };
 
 /// The least a hidden bit is drawn at: too thin to see, and still a size.
 const GONE: f32 = 0.01;
+/// How far out the middle of a disc's mark is, of its radius: to a little past its rim, or well inside it.
+const OUT: f64 = 0.78;
+const INSIDE: f64 = 0.62;
 /// How many straight pieces a belt lies round a pulley in.
 const ROUND: u32 = 8;
 
@@ -176,17 +179,17 @@ impl Works {
     /// A round shaft or wheel along `frame`'s x, `long` and of `radius`, turned by `spin` about it, with a bar on it to follow.
     pub fn shaft(&mut self, (long, radius): (f64, f64), paint: Paint, frame: &Placed, spin: Spin) {
         // Standing out of its ends, so that no face of the two lies in one plane, seen from afar neither.
-        self.barred((long, radius, 1.03 * long + 0.06 * radius), paint, frame, spin);
+        self.barred((long, radius, 1.03 * long + 0.06 * radius), OUT, paint, frame, spin);
     }
 
-    /// The same with its bar `bar` long.
-    fn barred(&mut self, (long, radius, bar): (f64, f64, f64), paint: Paint, frame: &Placed, spin: Spin) {
+    /// The same with its bar `bar` long, its middle `far` of the radius out.
+    fn barred(&mut self, (long, radius, bar): (f64, f64, f64), far: f64, paint: Paint, frame: &Placed, spin: Spin) {
         let turned = frame.rotation * DQuat::from_rotation_x(spin.angle);
         let whirl = frame.rotation * DVec3::X * spin.rate;
         self.put(rod_of(long, radius), paint, frame.turned(turned).whirling(whirl));
         let (there, _) = self.split(spin.rate);
         let bar = Shape::cuboid(DVec3::new(bar, 0.5 * radius, 0.28 * radius));
-        let out = frame.position + turned * (DVec3::Y * (0.78 * radius));
+        let out = frame.position + turned * (DVec3::Y * (far * radius));
         let at = Placed::at(out).turned(turned).whirling_about(whirl, frame.position);
         self.put(bar, MARK, at.scaled([1.0, there, there].into()));
     }
@@ -368,7 +371,9 @@ impl Works {
             let face = Placed::at(within(frame, DVec3::new(p.at.0, p.at.1, 0.0)))
                 .turned(frame.rotation * DQuat::from_rotation_y(-core::f64::consts::FRAC_PI_2));
             let spin = p.spin.unwrap_or(Spin { angle: gone / p.radius, rate: going / p.radius });
-            self.barred((0.72 * wide, p.rim.unwrap_or(p.radius - 0.5 * thick), 1.24 * wide), IRON, &face, spin);
+            // Its bar ends well inside the belt: at the rim it would lie in the face of a piece of belt that cuts the corner there.
+            let far = if p.rim.is_some() { OUT } else { INSIDE };
+            self.barred((0.72 * wide, p.rim.unwrap_or(p.radius - 0.5 * thick), 1.24 * wide), far, IRON, &face, spin);
         }
         let path = loop_round(pulleys);
         let points: Vec<DVec3> = path.iter().map(|&(x, y)| within(frame, DVec3::new(x, y, 0.0))).collect();

@@ -114,3 +114,51 @@ fn a_radial_has_a_ring_and_pushrods() {
     // No belt: nothing of it is drawn.
     assert!(works.bits.iter().filter(|b| b.paint == MARK).count() <= 1);
 }
+
+/// Whether a face of one box lies in a face of the other, looking the same way, where the two are near: the flicker check's CK-5.
+fn flush(a: &Bit, b: &Bit) -> bool {
+    let faces = |b: &Bit| {
+        let h = b.shape.local_half_extents() * b.at.scale.as_dvec3();
+        [(DVec3::Y, h.y), (DVec3::NEG_Y, h.y), (DVec3::Z, h.z), (DVec3::NEG_Z, h.z), (DVec3::X, h.x)]
+            .map(|(way, out)| (b.at.rotation * way, b.at.position + b.at.rotation * (way * out)))
+    };
+    let reach = |b: &Bit| (b.shape.local_half_extents() * b.at.scale.as_dvec3()).length();
+    let (ours, theirs) = (faces(a), faces(b));
+    a.at.position.distance(b.at.position) < reach(a) + reach(b)
+        && ours.iter().any(|(n, p)| theirs.iter().any(|(m, q)| n.dot(*m) > 0.999_85 && n.dot(*q - *p).abs() < 5e-4))
+}
+
+/// The bits of `works` that are boxes.
+fn boxes(works: &Works) -> Vec<&Bit> {
+    works.bits.iter().filter(|b| matches!(b.shape, Shape::Box { .. })).collect()
+}
+
+/// The mark of a gear lies in no tooth's face, whatever the gear's size.
+#[test]
+fn a_gears_mark_lies_in_no_tooths_face() {
+    for mm in 30..400 {
+        let mut works = Works::new(1.0);
+        works.gear(&Placed::at(DVec3::ZERO), [f64::from(mm) * 1e-3, 0.05], IRON, Spin { angle: 0.3, rate: 0.0 });
+        let boxes = boxes(&works);
+        let [mark, teeth @ ..] = boxes.as_slice() else { panic!("a mark and teeth") };
+        assert!(!teeth.iter().any(|t| flush(mark, t)), "a gear of {mm} mm");
+    }
+}
+
+/// A pulley's mark lies in the face of no piece of the belt round it, as it goes round, whatever the pulley's size.
+#[test]
+fn a_pulleys_mark_lies_in_no_face_of_its_belt() {
+    for (mm, turn) in (60..400).step_by(5).flat_map(|mm| (0..90).map(move |k| (mm, f64::from(k) * TAU / 90.0))) {
+        let (radius, wide) = (f64::from(mm) * 1e-3, 0.27 * f64::from(mm) * 1e-3);
+        let mut works = Works::new(1.0);
+        let pulleys = [Pulley::new((0.0, 0.0), 0.5 * radius), Pulley::new((0.0, 4.0 * radius), radius)];
+        works.belt(&pulleys, &Placed::at(DVec3::ZERO), (turn * radius, 0.0), wide);
+        let boxes = boxes(&works);
+        // The pulleys come before their belt.
+        let marks = boxes.iter().take(2);
+        let belt: Vec<_> = boxes.iter().filter(|b| b.paint == RUBBER).collect();
+        for mark in marks {
+            assert!(!belt.iter().any(|b| flush(mark, b)), "a pulley of {mm} mm at {turn}");
+        }
+    }
+}

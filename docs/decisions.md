@@ -32846,9 +32846,22 @@ so the boom, the stick and the bucket go where their hinges are, and each ram's 
 **Bench 19's picture** showed a small black figure from far off, a shovel that was always empty and a line of numbers for a programmer. Now its camera stands 4 m
 off (`navvy::LOOKS`), a person in the ground lab wears the person lab's orange (rubber that slips as clothes do, `kn_couple_person::CLOTHED`), the soil on a
 shovel's blade is drawn as a heap as thick as its mass makes it at bank density (`spade::laden`, bench 9 too), and the panel says in words what they do, what they
-have thrown and how far the edge is from where they mean it. The bench's test reads that line.
+have thrown and how far the edge is from where they mean it. The bench's test reads that line. The first two millimetres of soil are not drawn: the film found the
+heap in the blade's own face there (CK-5, bench 9).
 
 **CK-10 and a last level.** Bench 4 failed on four pixels of the laser's turning head, one of them off by one level in 256. The still test has let that last bit of a
 pixel's mean off since it was written; the twins (CK-8, CK-10) counted it as a pixel of the place. They let it off too now: three pixels are left there, fewer
 than the four that make a place.
 
+## 1284. A turning thing's mark lies in the face of nothing round it (`kn_shell::works`; the flicker check's CK-5; F7) (2026-12-24)
+
+**Found** by the films of §1333's two left places. On the lorry's gearbox (machines 4-station-5) it was a gear's own mark, the bar across its disc, against its first
+tooth: both stood at the same angle, and at a pitch radius of about 0.2 m the bar's outer face is as far out as the tooth's tip. On the scooter's bench (4-station-13) it was no
+part of the scooter but its engine's cam pulley: a belt goes round a pulley in eight straight pieces, each of which cuts the corner by a few millimetres, and there its outer
+face met the pulley's mark, which stood 3 % past the rim.
+
+**Decided.** A gear's teeth stand half a step round from its mark, so that no tooth is parallel to it, whatever the gear's size. A pulley's mark ends at 87 % of its rim, well inside
+its belt; a pulley of changing radius, whose cheeks stand over its belt, keeps its own.
+
+**Tests.** `a_gears_mark_lies_in_no_tooths_face` (gears of 30 to 400 mm, each millimetre) and `a_pulleys_mark_lies_in_no_face_of_its_belt` (60 to 400 mm, 90 places round) look at
+every face with the check's own bounds; without the two changes they fail at 38 mm and at 185 mm.

@@ -58,8 +58,9 @@ impl Works {
         // Narrower than the disc, so that no two faces lie in one plane, and short enough that its tip stops just inside the
         // pitch circle, where the gear it meshes with brings its own tips.
         let tooth = Shape::cuboid(DVec3::new(0.92 * wide, 1.5 * TALL, 0.42 * step * radius));
+        // The disc's mark stands between two teeth, never along one: a gear of some 0.2 m has its mark as high as their tips.
         for k in 0..n {
-            let turned = at.rotation * DQuat::from_rotation_x(spin.angle + step * f64::from(k));
+            let turned = at.rotation * DQuat::from_rotation_x(spin.angle + step * (f64::from(k) + 0.5));
             let out = at.position + turned * (DVec3::Y * (radius - 0.8 * TALL));
             let place = Placed::at(out).turned(turned).whirling_about(whirl, at.position);
             self.put(tooth, paint, place.scaled([1.0, there, there].into()));
