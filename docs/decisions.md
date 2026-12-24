@@ -33186,3 +33186,45 @@ long, had missed it.
 
 **Tested.** `what_turns_goes_by_its_benchs_time`.
 
+## 1360. The search for faults runs hulls and buckets too (`kn-stress` `fuzz/afloat.rs`, `fuzz/diggers.rs`) (2026-12-24)
+
+**Why.** The random worlds had oil, ropes, cars, linkages and people in them, and nothing that floats or digs.
+
+**Decided.**
+
+- **Hulls**, seeds from 11,000,000,000 on: 1 to 120 m long, a box with a bow or a vee, 8 to 85 % of their volume's weight in fresh or salt water, their weight off their middle, with a body's drag, a ship's or a planing
+  bottom's; afloat, tipped, dropped from up to three times their height or thrown at up to 25 m/s, on still water or in waves of up to 8 m, two in five with rooms that hold water or let it in. Now and then one is pushed anywhere with up to
+  five times its weight. Always finite and never flung; no room holds more than it can; and on still water, with no rooms, a hull's energy never passes what it had and was given by more than a twentieth of the scale of it: its motion's
+  with the water it carries, its height's, and that of the water it has lifted, `ρ g V d`. Waves it has made give back no more than they took, so this holds at every step, not only in the end.
+- **Buckets**, seeds from 12,000,000,000 on: 0.2 to 4 m wide, raked 20 to 90°, driven by rows of 2 to 15 times their full weight ahead, aside, up, down, tilted and turned at up to 3 m/s in one to four layers of six soils, dry to sodden, and
+  emptied now and then. Always finite, never faster than three times what drives them, and kind by kind, to the tick, what the bank has lost is what lies loose, flies and is carried.
+
+**Found.** Three faults in how a hull is driven by its own waves: §1361 to §1363.
+
+## 1361. The wave a hull climbs lifts its bow no more than a hull can be righted (`kn-couple-air-water` `hull/drag.rs`) (2026-12-24)
+
+**Found** by the random hulls: a flat box of 4.3 m and 112 kg pushed off at 1.3 m/s went on to lift its bow, roll on its side and climb out of the water, gaining 1,000 J in a second and a quarter.
+
+**The cause.** The waves' push is square to the slope of the wave a hull climbs, so it goes through its longitudinal metacentre and trims it by that slope. The moment was that slope times the metacentric height of the
+hull level, 45 m for this one, whatever its trim. A flat hull is righted so only until its water lies under one end: a lever of a third of its length, here at 2° of trim.
+
+**Decided.** The moment is the difference between the righting levers at the hull's trim and at its trim less the slope, the lever growing as `θ / √(1 + (3 GM θ / L)²)`: near level what it was, to 0.1 % for the boats we have, and little once a
+hull has pitched past what rights it. It turns the hull about the level way across it, not about its own cross axis, which on a hull on its side is upright. On the plane its lift rights it, and the moment stays whole.
+
+## 1362. A very flat hull meets no endless waves as it comes to rest (`kn-hydro` `resist/wave.rs`) (2026-12-24)
+
+**Found** by the random hulls: canoe-long plates drawing 1 to 2 cm stopped with a tree fault or left at 160 m/s.
+
+**The cause.** Holtrop and Mennen's `m₁` has `0.014 L/T` in it. Past about a hundred draughts to the length it turns positive, and `exp(m₁ Fn^(−0.9))` grows without end as the hull slows: 10¹¹⁷ N at 3 mm/s.
+
+**Decided.** `L/T` is read at 60 at the most, the edge of the hulls the regression was made from (15 beams long, 4 draughts broad), as its other particulars already are. `m₁` is then negative for every hull. Our boats have 14 to 25.
+
+## 1363. A hull makes waves only as far as it is in the water (`kn-couple-air-water` `hull.rs`) (2026-12-24)
+
+**Found** by the random hulls: a plate of 4 kg dropped from 0.9 m struck, stopped, and was then thrown up again with half its fall's energy.
+
+**The cause.** The radiation memory was told the hull's speed also while it fell through the air, and its force was cut by the share of the hull in the water only as it came out. A hull in the water for one step was so pushed by the
+waves of a fall of 0.4 s that it had never made.
+
+**Decided.** The share goes in with the speed and out with the force. The two together keep the memory passive, `∫ (s v)(K ∗ s v) dt ≥ 0` for any share `s(t)`, as neither alone does. A hull that floats has a share of one and moves as before, bit for bit.
+`hydw_11` read a struck plate's speed after the first step in which it was wet at all, where the old memory made up for the half of it still dry; it reads it now once all of it is in.

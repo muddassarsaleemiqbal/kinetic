@@ -51,7 +51,7 @@ mod scene;
 mod screwstand;
 mod seawater;
 mod seen;
-mod shell;
+pub(crate) mod shell;
 mod ship;
 mod skiff;
 mod slipway;

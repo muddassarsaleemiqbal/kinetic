@@ -192,7 +192,8 @@ fn hydw_11_a_light_plate_dropped_flat_gains_nothing() {
     let water = (KilogramsPerCubicMeter::new(SEA), MetersPerSecondSquared::new(G));
     let mut hull = HullBody::estimated(body, HydroMesh::cuboid(size), floating, water);
     let carried = hull.added.mass.y_axis.y;
-    let (mut most, mut struck) = (0.0_f64, None);
+    // How fast it was before it met the water, and once all of it that it carries goes with it.
+    let (mut most, mut struck, mut going) = (0.0_f64, None, None);
     for _ in 0..240 * 20 {
         let before = world.velocity(body).unwrap().0.y;
         assert!(hull.load(&mut world, water.0, &|_| Meters::new(0.0)));
@@ -200,11 +201,14 @@ fn hydw_11_a_light_plate_dropped_flat_gains_nothing() {
         let (y, v) = (world.pose(body).unwrap().position.y, world.velocity(body).unwrap().0.y);
         let share = hull.set.mass.y_axis.y;
         if struck.is_none() && share > 0.0 {
-            struck = Some((before, v));
+            struck = Some(before);
+        }
+        if going.is_none() && share >= carried {
+            going = Some(v);
         }
         most = most.max(0.5 * (1.0 + share) * v * v + G * (y - 0.1));
     }
-    let (before, after) = struck.unwrap();
+    let (before, after) = (struck.unwrap(), going.unwrap());
     let (y, v) = (world.pose(body).unwrap().position.y, world.velocity(body).unwrap().0.y);
     println!("carries {carried:.1} kg: {before:.3} m/s to {after:.4}; most {most:.3} J; at {y:.4} m, {v:.2e} m/s");
     assert!((after - before / (1.0 + carried)).abs() < 0.05, "struck at {before}, went on at {after} m/s");
@@ -572,5 +576,45 @@ fn pushed_to_and_fro_a_barge_makes_waves_sideways() {
         println!("{omega} rad/s: {most:?} against {hand:?}; {} {}", hull.added.mass.z_axis.z, hull.late.mass.z_axis.z);
         let [sway, roll] = [0, 1].map(|i| most[i] / hand[i] - 1.0);
         assert!(sway.abs() < 0.005 && roll.abs() < 0.05, "{omega}: {most:?} against {hand:?}");
+    }
+}
+
+/// Two flat hulls that gained from their own waves, on still water: one that falls 0.9 m on its corner, which the memory of its
+/// fall threw up again (§1363), and one going ahead and aside at 1.9 m/s, whose bow the wave it climbed lifted until it stood
+/// on its side (§1361). Neither ever has more than it began with, but for a fiftieth.
+#[test]
+fn flat_hulls_gain_nothing_from_their_own_waves() {
+    let falls = (DVec3::new(1.61, 0.07, 0.23), 3.94, 0.9, DVec3::ZERO, DVec3::new(-0.4, -0.6, -0.15));
+    let runs = (DVec3::new(4.27, 0.3, 0.89), 112.0, 0.12, DVec3::new(1.6, 0.0, 1.0), DVec3::new(0.08, 0.0, 0.05));
+    for (size, mass, high, velocity, tilt) in [falls, runs] {
+        let mut world = World::new(Settings { gravity: DVec3::Y * -G, ..Settings::default() });
+        let density = KilogramsPerCubicMeter::new(mass / (size.x * size.y * size.z));
+        let material = Material { density, ..Material::WOOD };
+        let pose = Pose::new(DVec3::Y * high, DQuat::from_scaled_axis(tilt));
+        let desc = BodyDesc { velocity, ..BodyDesc::dynamic(Shape::cuboid(size), material, pose) };
+        let body = world.add_body(&desc).unwrap();
+        let water = (KilogramsPerCubicMeter::new(SEA), MetersPerSecondSquared::new(G));
+        let to = size / DVec3::new(8.0, 2.0, 2.0);
+        let corners: Vec<DVec3> = stemmed(0.0).triangles().flatten().map(|v| v * to).collect();
+        let faces = (0..corners.len() / 3).map(|i| [3 * i, 3 * i + 1, 3 * i + 2]).collect();
+        let shell = HydroMesh::new(corners, faces).unwrap();
+        let mut hull = HullBody::estimated(body, shell.clone(), CubicMeters::new(mass / SEA), water)
+            .keeled(PascalSeconds::new(1.2e-3));
+        // Its motion's energy with the water it carries, its height's, and that of the water it has lifted.
+        let weigh = |world: &World| {
+            let pose = world.pose(body).unwrap();
+            let placed = (pose.position, pose.rotation);
+            let wet = kn_hydro::wet(&shell, placed, water, &|_| Meters::new(0.0), DVec3::ZERO);
+            world.kinetic_energy().value() + G * (mass * pose.position.y - SEA * wet.volume.value() * wet.centre.y)
+        };
+        let mut had = None;
+        for step in 0..240 * 10 {
+            assert!(hull.load(&mut world, water.0, &|_| Meters::new(0.0)));
+            world.step();
+            let now = weigh(&world);
+            let had = *had.get_or_insert(now);
+            let scale = 0.5 * mass * velocity.length_squared() + mass * G * (high + size.y);
+            assert!(now <= had + 0.02 * scale, "{size} at step {step}: {now} J, {had} at first");
+        }
     }
 }

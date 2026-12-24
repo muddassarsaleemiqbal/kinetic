@@ -348,3 +348,20 @@ fn people_hold() {
         assert_eq!(super::run(seed, false), Ok(()), "{seed}");
     }
 }
+
+/// Hulls of any size and weight, dropped, thrown, pushed and flooded, gain nothing from the water and are not flung (§1360). The
+/// first kept lifting its own bow (§1361).
+#[test]
+fn hulls_hold() {
+    for seed in [645, 0, 1, 2, 3, 4].map(|k| super::AFLOATS + k) {
+        assert_eq!(super::run(seed, false), Ok(()), "{seed}");
+    }
+}
+
+/// Buckets driven about at random in random ground make and lose no soil, to the tick (§1360).
+#[test]
+fn buckets_hold() {
+    for seed in super::DIGGERS..super::DIGGERS + 6 {
+        assert_eq!(super::run(seed, false), Ok(()), "{seed}");
+    }
+}

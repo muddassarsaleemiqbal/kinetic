@@ -14,7 +14,7 @@ use kn_hydro::drag::{ACROSS, WHOLE};
 use kn_hydro::resist::{allowance, form_factor, transom, viscous, wave_making};
 use kn_hydro::squat::deep_speed;
 use kn_hydro::{Behind, Bottom, Drag, Fouling, Hull, HydroMesh, Squat, Water, Wetted, drag, resist};
-use kn_math::{DQuat, DVec3};
+use kn_math::{DQuat, DVec3, det};
 use kn_physics::{BodyDamping, BodyId, World};
 use kn_units::{KilogramsPerCubicMeter, Meters, MetersPerSecond, MetersPerSecondSquared, PascalSeconds, SquareMeters};
 
@@ -80,6 +80,20 @@ impl HullBody {
             dragged.fouling = fouling;
         }
     }
+}
+
+/// How much of `slope` times a hull's metacentric height the wave it climbs turns it by at `pitch`, bow up, `stiff` that
+/// height over its length: the lever that rights a hull grows no further than a third of its length, where its water lies
+/// under one end, so once it has pitched past that the slope adds little (`docs/decisions.md` §1360).
+fn climbed(slope: f64, pitch: f64, stiff: f64) -> f64 {
+    let share = |angle: f64| 1.0 + 9.0 * stiff * stiff * angle * angle;
+    // The least slope whose two levers still differ by more than their rounding: under it, how the lever grows there.
+    if slope.abs() < 1e-6 {
+        let within = share(pitch);
+        return slope.signum() / (within * det::sqrt(within));
+    }
+    let lever = |angle: f64| angle / det::sqrt(share(angle));
+    (lever(pitch) - lever(pitch - slope)) / slope.abs()
 }
 
 impl Dragged {
@@ -153,19 +167,26 @@ impl Dragged {
             let above =
                 hull.waterplane * hull.waterplane * beam * length * length * length / (12.0 * hull.volume.value());
             let [lift, trim] = self.squat.load(&water, depth, MetersPerSecond::new(past.x));
-            climb = waves * above * past.x.signum() + trim * making;
+            let slope =
+                wave_making(&hull, &water, v).value() / (density.value() * gravity.value() * hull.volume.value());
+            let pitch = det::asin(det::clamp((rotation * DVec3::X).y, -1.0, 1.0));
+            // On the plane it is its lift that rights it, however it is trimmed.
+            let felt = afloat * climbed(slope * past.x.signum(), pitch, above / length) + plane.share * past.x.signum();
+            climb = waves * above * felt + trim * making;
             drawn = lift * making;
         }
         sum.add(plane.drag * plane.share, DVec3::X, plane.at);
         sum.angular.x_axis.x += plane.roll * plane.share;
+        // The level way across it, about which its bow lifts.
+        let across = DVec3::X.cross(rotation.inverse() * DVec3::Y);
         let Drag { linear, coupling, angular } = sum;
         if world.set_body_drag(body, BodyDamping { linear, coupling, angular }) {
             let (force, moment) = sum.hold(speed - past, DVec3::ZERO);
-            (force + DVec3::Y * drawn, moment + DVec3::Z * climb)
+            (force + DVec3::Y * drawn, moment + across * climb)
         } else {
             // Not taken: pushed at the motion it starts the step with.
             let (force, moment) = sum.hold(past, turn);
-            (DVec3::Y * drawn - force, DVec3::Z * climb - moment)
+            (DVec3::Y * drawn - force, across * climb - moment)
         }
     }
 }

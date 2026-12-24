@@ -6,6 +6,7 @@
 //! - no explosion: no body faster than ten times the fastest at the start (and 200 m/s), and no tree fault;
 //! - conservation: the mechanical energy never gains more than 5 % of the case's energy scale (contacts and joints
 //!   only dissipate); every network converges, its imbalance within tolerance at every commit;
+//!   a hull on still water gains nothing from it, and no soil is made or lost by a bucket;
 //! - determinism: the same seed gives the same hash, and on one thread.
 //!
 //! The cases ([`Case`]) cover floating nodes, zero-length parts, stiffness ratios of 1e9 and more, singular
@@ -14,7 +15,9 @@
 //! bodies (100 m/s) and topology changes mid-run. A body outside those ranges is the fuzzer's fault (owner,
 //! 2026-12-11; `docs/decisions.md` §19). A case's seed reproduces it exactly: `just fuzz-seed <seed>`.
 
+mod afloat;
 pub(crate) mod circuits;
+mod diggers;
 mod linkages;
 mod loops;
 mod oil;
@@ -46,6 +49,12 @@ pub const LOOPS: u64 = 5_000_000_000;
 /// Seeds from here on run people.
 pub const PEOPLE: u64 = 10_000_000_000;
 
+/// Seeds from here on run hulls.
+pub const AFLOATS: u64 = 11_000_000_000;
+
+/// Seeds from here on run buckets.
+pub const DIGGERS: u64 = 12_000_000_000;
+
 /// A case's kind.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Case {
@@ -69,11 +78,15 @@ pub enum Case {
     Loops,
     /// Someone walking, running, jumping or bent low on a yard with blocks, blown on, pushed and struck (seeds from [`PEOPLE`]).
     People,
+    /// A hull of any size and weight afloat, dropped or thrown at the sea, pushed about and flooded (seeds from [`AFLOATS`]).
+    Afloat,
+    /// A bucket of any size pushed, sunk, tilted and emptied in ground of random layers (seeds from [`DIGGERS`]).
+    Dig,
 }
 
 impl Case {
     /// Every case.
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 12] = [
         Self::Chain,
         Self::Pile,
         Self::Circuit,
@@ -84,6 +97,8 @@ impl Case {
         Self::Linkage,
         Self::Loops,
         Self::People,
+        Self::Afloat,
+        Self::Dig,
     ];
 
     /// Its name.
@@ -100,12 +115,20 @@ impl Case {
             Self::Linkage => "linkage",
             Self::Loops => "loops",
             Self::People => "people",
+            Self::Afloat => "afloat",
+            Self::Dig => "dig",
         }
     }
 
     /// The case a seed runs.
     #[must_use]
     pub fn of(seed: u64) -> Self {
+        if seed >= DIGGERS {
+            return Self::Dig;
+        }
+        if seed >= AFLOATS {
+            return Self::Afloat;
+        }
         if seed >= PEOPLE {
             return Self::People;
         }
@@ -163,6 +186,8 @@ fn trial(seed: u64) -> Result<Box<dyn Trial>, String> {
         Case::Linkage => Box::new(linkages::linkage(&mut rng)?),
         Case::Loops => Box::new(loops::closed(&mut rng)?),
         Case::People => Box::new(people::someone(&mut rng)?),
+        Case::Afloat => Box::new(afloat::afloat(&mut rng)?),
+        Case::Dig => Box::new(diggers::digger(&mut rng)?),
         Case::Drive => Box::new(crate::traction::bench::car::wild(&mut rng)?),
     })
 }

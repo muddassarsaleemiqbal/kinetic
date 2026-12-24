@@ -133,3 +133,26 @@ fn a_screw_works_in_its_hulls_wake() {
         "{weed}"
     );
 }
+
+/// A plate 1.8 m long that draws 1 cm meets less than a thousandth of its weight in waves at a crawl, not waves without end
+/// (`docs/decisions.md` §1362).
+#[test]
+fn a_flat_hull_at_a_crawl_makes_no_waves() {
+    let plate = Hull {
+        length: Meters::new(1.84),
+        beam: Meters::new(0.26),
+        draft: Meters::new(0.01),
+        volume: CubicMeters::new(1.84 * 0.26 * 0.01),
+        wetted: SquareMeters::new(0.5),
+        prismatic: 0.93,
+        midship: 1.0,
+        waterplane: 0.93,
+        centre: 0.0,
+        transom: SquareMeters::new(0.0),
+    };
+    let weight = plate.volume.value() * SEA.density.value() * SEA.gravity.value();
+    for speed in [1e-6, 3e-3, 0.05, 0.2] {
+        let waves = wave_making(&plate, &SEA, MetersPerSecond::new(speed)).value();
+        assert!((0.0..1e-3 * weight).contains(&waves), "{waves} N at {speed} m/s");
+    }
+}

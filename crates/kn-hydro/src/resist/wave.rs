@@ -89,12 +89,19 @@ fn c1(hull: &Hull) -> f64 {
         * det::pow(positive(90.0 - entrance(hull)), -1.37565)
 }
 
+/// The most lengths to a draught of the hulls the regression was made from: 15 beams long by 4 draughts broad. Past 100 or so
+/// `m₁` would turn about, and a flat hull that came to rest would meet waves without end (`docs/decisions.md` §1361).
+const SHALLOWEST: f64 = 60.0;
+
 /// `m₁`, the coefficient of `Fn^(−0.9)`.
 fn m1(hull: &Hull) -> f64 {
     let (l, b, t, v) = (hull.length.value(), hull.beam.value(), hull.draft.value(), hull.volume.value());
     let cp = hull.prismatic;
     let c16 = if cp < 0.8 { 8.07981 * cp - 13.8673 * cp * cp + 6.984388 * cp * cp * cp } else { 1.73014 - 0.7067 * cp };
-    0.0140407 * l / t - 1.75254 * det::pow(positive(v), 1.0 / 3.0) / l - 4.79323 * b / l - c16
+    0.0140407 * det::min(l / positive(t), SHALLOWEST)
+        - 1.75254 * det::pow(positive(v), 1.0 / 3.0) / l
+        - 4.79323 * b / l
+        - c16
 }
 
 /// `c₁₅`, which scales the cosine term with slenderness `L³ / ∇`.

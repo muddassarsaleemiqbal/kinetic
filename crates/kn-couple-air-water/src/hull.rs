@@ -257,13 +257,17 @@ impl HullBody {
         wetted.force = wetted.force * afloat + plane.force * plane.share;
         wetted.moment = wetted.moment * afloat + plane.moment * plane.share;
         let step = world.settings().step.value();
-        let heave = self.heave.push(self.radiation.heave, by.y + turn.z * self.radiation.heaves, step) * share * afloat;
-        let pitch = self.pitch.push(self.radiation.pitch, turn.z, step) * share * afloat;
+        // It makes waves only as far as it lies in the water, and only so far do they act on it: remembered whole, a fall
+        // through the air would come back as a push from waves it never made (§1362).
+        let waving = share * afloat;
+        let sinks = (by.y + turn.z * self.radiation.heaves) * waving;
+        let heave = self.heave.push(self.radiation.heave, sinks, step) * waving;
+        let pitch = self.pitch.push(self.radiation.pitch, turn.z * waving, step) * waving;
         wetted.force -= pose.rotation * (DVec3::Y * heave);
         wetted.moment -= pose.rotation * (DVec3::Z * (pitch + heave * self.radiation.heaves));
-        let (push, twist) = self.sideways(by, turn, step);
-        wetted.force += pose.rotation * push * (share * afloat);
-        wetted.moment += pose.rotation * twist * (share * afloat);
+        let (push, twist) = self.sideways(by, turn, (waving, step));
+        wetted.force += pose.rotation * push * waving;
+        wetted.moment += pose.rotation * twist * waving;
         // What the trailing end's section leaves in the wake.
         let [aft, fore] = self.ends;
         let end = if by.x >= 0.0 { aft } else { fore };
@@ -307,10 +311,10 @@ impl HullBody {
     }
 
     /// The force and the moment on it, body axes, of the waves it has made going sideways past the water at `by` and turning at
-    /// `turn`, a `step` on; and of its way on the water those waves bring with them.
-    fn sideways(&mut self, by: DVec3, turn: DVec3, step: f64) -> (DVec3, DVec3) {
+    /// `turn`, a `step` on, `waving` of it making them; and of its way on the water those waves bring with them.
+    fn sideways(&mut self, by: DVec3, turn: DVec3, (waving, step): (f64, f64)) -> (DVec3, DVec3) {
         let Radiation { sway, yaw, roll, sways: [ahead, up], .. } = self.radiation;
-        let speeds = [by.z + turn.x * up - turn.y * ahead, turn.y, turn.x];
+        let speeds = [by.z + turn.x * up - turn.y * ahead, turn.y, turn.x].map(|speed| speed * waving);
         let mut back = [0.0; 3];
         for ((back, memory), (kernel, speed)) in
             back.iter_mut().zip(&mut self.sideways).zip([sway, yaw, roll].into_iter().zip(speeds))
