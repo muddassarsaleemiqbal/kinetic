@@ -99,13 +99,13 @@ fn arm(foot: DVec3, pin: DVec3, ahead: DVec3, out: &mut Moving) {
     ram(tail + face * 0.45, pin - along * 0.35 + face * 0.4, [0.15, 1.7], out);
 }
 
-/// A ram between its pins, its barrel `thick` across and `long`.
+/// A ram between its pins, its barrel `thick` across and `long`, its rod about as long as that and so far into it as the pins are near.
 fn ram(foot: DVec3, head: DVec3, [thick, long]: [f64; 2], out: &mut Moving) {
     let way = head - foot;
     let (x, whole) = (way.normalize_or(DVec3::X), way.length());
     let turn = DQuat::from_rotation_arc(DVec3::X, x);
     let long = long.min(0.95 * whole);
-    let rod = whole - 0.5 * long;
+    let rod = (long - 0.04).max(whole - long + 0.05);
     out.pieces.push((Piece::Barrel, DVec3::new(long, thick, thick), Pose::new(foot + x * (0.5 * long), turn)));
     let thin = 0.6 * thick;
     out.pieces.push((Piece::Plunger, DVec3::new(rod, thin, thin), Pose::new(head - x * (0.5 * rod), turn)));

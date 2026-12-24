@@ -380,6 +380,11 @@ impl Works {
         self.machines.iter().for_each(|m| m.show(world, &mut out));
         let roots = self.rooted.iter().flat_map(Rooted::roots);
         out.rods.extend(roots.map(|r| (Rod::Root, r.ends, 0.5 * (r.widths[0].value() + r.widths[1].value()))));
+        // To the tenth of a millimetre: a part between ends that turn comes out another length by the last digit at each picture, and
+        // each would be a shape of its own, made for that picture alone.
+        for (_, size, _) in &mut out.pieces {
+            *size = (*size * 1e4).round() * 1e-4;
+        }
         out
     }
 

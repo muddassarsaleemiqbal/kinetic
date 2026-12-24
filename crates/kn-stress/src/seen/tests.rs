@@ -114,3 +114,30 @@ fn a_scenes_tool_hangs_on_rams() {
     assert_eq!(holds(TerrainKind::Dozer.build(1), 1), 2);
     assert_eq!(holds(TerrainKind::Tillage.build(1), 1), 6 * 2);
 }
+/// A scene's machines have as many shapes after a while as at first: what moves is moved, and no picture has shapes made for it alone.
+#[test]
+fn a_scene_makes_no_shapes_as_it_runs() {
+    for kind in [TerrainKind::Trench, TerrainKind::Tillage, TerrainKind::Everything] {
+        let mut site = kind.build(1);
+        let mut shapes: Vec<(Piece, DVec3)> = Vec::new();
+        let mut first = 0;
+        for frame in 0..16 {
+            for _ in 0..4 {
+                site.step();
+            }
+            for (piece, size, _) in site.moving().pieces {
+                if !matches!(piece, Piece::Soil(_)) && !shapes.contains(&(piece, size)) {
+                    shapes.push((piece, size));
+                }
+            }
+            if frame == 5 {
+                first = shapes.len();
+            }
+        }
+        assert!(
+            first > 0 && shapes.len() <= first + 2,
+            "{kind:?}: {first} shapes and these more: {:?}",
+            shapes.get(first..)
+        );
+    }
+}

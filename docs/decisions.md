@@ -32586,7 +32586,6 @@ A flow's front, which is near upright, a slab follows to 45°. Over the first tw
 
 On the way: the wheel loader's radiator screens are 1 cm smaller each way than its axle's housing, in whose sides they lay; and every fourth stave of a drawn drum brake, the marked one, is a little wider than its neighbours, which it overlaps. And bench 19, somebody with a shovel, had no key and was in no film: `9` pressed again opens it now, and a test asks both of every bench of that lab.
 
-
 ## 1310. A bench shows the ground under everything on it, and a drum's staves do not share a side (`kn_shell::works::drum`; terrain lab) (2026-12-24)
 
 - **Two tractors stood in the sky** at the terrain lab's muddy gate: 128 m of ground were asked for round the braking line, and they start 100 m from it and park 90 m past it. §1259 widened it too; it asks for 206 m now, and a bench that asks for more than 140 m
@@ -32595,3 +32594,15 @@ On the way: the wheel loader's radiator screens are 1 cm smaller each way than i
   second and finds no box left that turns about its square side. (A digger's crank and a dozer's were two, inside their hulls: they are not drawn.)
 - **A drum brake's rim is sixteen staves that lie over each other at the inside**, and their sides were in one plane, so the seams flickered (damage lab, bench 4). Every other one is 7 % narrower. None of the bay's five later stands had been
   filmed before §1239; all five are clean now.
+
+
+---
+
+## 1281. No picture has shapes made for it alone, and a struck bar's glint is no flicker (`kn_stress::terrain`, `kn-lab-stress` `benches.rs`; CK-7, CK-2) (2026-12-24)
+
+**Shapes.** The film of the ground lab's largest scene no longer found two faces in one plane, but more meshes after it was built again than before: some twenty new ones a picture. A digger's boom is drawn between two pins that turn, and its length came out another in its last digit each time
+(2.9968615520714863 m and 2.9968615520714867), so that each was a shape of its own. The parts that a scene shows now have their sizes to the tenth of a millimetre where they are gathered. A test runs three scenes and holds them to the shapes they began with.
+
+**Glints.** In scene G a broken arm of the mast lit up for one picture. Measured over its first 105 pictures: up to 530 of the 1,920 arm members roll by more than 8° from one to the next, the fastest by 40° to 90°, and each by the same from picture to picture until something strikes it (67.0° seven times running), so that it is no trembling of the solver's.
+12.5 kg of bar 8 cm thick has 33 J at that. A steel face so passes through the sun's reflection within one picture, and a film cannot tell it from a flicker. The scene is marked as one that something sweeps over (`Bench::sweeps`), as the propeller's was: its running clip is not searched for flashes by itself, but still held against the ones from far out and with nothing culled, and its standing clips are searched as every other's.
+
