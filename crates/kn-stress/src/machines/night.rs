@@ -48,6 +48,8 @@ pub struct NightReading {
     pub burnt: f64,
     /// The batteries' voltage and charge, 0 to 1.
     pub battery: (f64, f64),
+    /// Whether the acid in them has frozen, which a flat battery's does by −10 °C: they carry nothing.
+    pub frozen: bool,
 }
 
 /// The cab.
@@ -185,6 +187,7 @@ impl NightCab {
             soot: 1e3 * self.heater.soot().value(),
             burnt: self.burnt,
             battery: (self.volts, self.battery.cells().first().map_or(0.0, kn_storage::cell::Cell::state_of_charge)),
+            frozen: self.battery.cells().iter().any(kn_storage::cell::Cell::frozen),
         }
     }
 

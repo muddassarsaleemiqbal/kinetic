@@ -474,9 +474,10 @@ impl Backhoe {
         c.join(Newtons::new(ARMS))
     }
 
-    /// Fills the fuel tank to `litres`, or drains it to nothing with 0.
+    /// Fills the fuel tank to `litres`, or drains it to nothing with 0: with its cap off, so the air over the fuel is the air outside.
     pub fn refuel(&mut self, litres: f64) {
         self.diesel.set_liquid(CubicMeters::new(1e-3 * litres.clamp(0.0, FUEL)));
+        self.breather.open(&self.diesel, &outside(self.cold));
     }
 
     /// Works the hand primer at `hard`, 0 to 1, which drives the air out through the bleed after the tank has run dry.
@@ -762,7 +763,12 @@ impl Backhoe {
     fn fuel_step(&mut self, omega: f64) -> f64 {
         let _ = self.pour();
         let air = outside(self.cold);
-        self.breather.step(&self.diesel, &air, self.cold, Seconds::new(DT));
+        // The nozzle stands in the open neck, so the air that the fuel drives out goes past it, whatever blocks the cap.
+        if self.filling.2 > 0.0 {
+            self.breather.open(&self.diesel, &air);
+        } else {
+            self.breather.step(&self.diesel, &air, self.cold, Seconds::new(DT));
+        }
         let inputs = FuelInputs {
             omega,
             asked: self.asked,

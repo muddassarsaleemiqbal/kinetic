@@ -18,8 +18,9 @@ fn run(n: u8, frames: usize) -> Lab {
 
 #[test]
 fn every_bench_fits_the_panel_and_names_its_keys() {
-    for n in 1..=5 {
+    for n in kn_stress::person::PersonBench::ALL.map(kn_stress::person::PersonBench::number) {
         let lab = run(n, 2);
+        assert_eq!(lab.bench, n, "its key does not open it");
         let l = lines(&lab);
         assert!(l.len() <= LINES, "bench {n}: {} lines", l.len());
         assert!(l.last().is_some_and(|(t, _)| t.starts_with("keys:")), "bench {n}");

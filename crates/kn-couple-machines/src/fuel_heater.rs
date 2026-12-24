@@ -33,6 +33,8 @@ const CLOCK: [f64; 4] = [15.0, 40.0, 120.0, 180.0];
 const TRIES: u8 = 3;
 const HOTTEST: f64 = 520.0;
 const SAGS: (f64, f64) = (0.875, 20.0);
+/// The share of its rated supply under which its electronics, its pump and its fan all stand still (estimate).
+const DEAD: f64 = 0.3;
 
 /// A make of heater.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -260,6 +262,11 @@ impl FuelHeater {
             self.fault = stops;
             self.goes(Firing::Cooling);
         }
+        // With no supply nothing in it runs, its fan after the flame no more than its pump.
+        if on.volts.value() < DEAD * self.spec.volts.value() {
+            self.fault = self.fault.or(Some(HeaterFault::LowVolts));
+            self.goes(Firing::Off);
+        }
     }
 
     /// Its clock and its flame.
@@ -416,6 +423,11 @@ mod tests {
         let mut h = new();
         runs(&mut h, &HeaterInputs { volts: Volts::new(20.0), ..on(Some(1.0)) }, 60);
         assert_eq!(h.fault(), Some(HeaterFault::LowVolts));
+        // Its supply gone, not even the fan that cools its burner runs on.
+        let mut h = new();
+        runs(&mut h, &on(Some(1.0)), 600);
+        let gone = h.step(&HeaterInputs { volts: Volts::ZERO, ..on(None) }, DT);
+        assert!(gone.draws.value() == 0.0 && gone.turns == 0.0 && gone.fuel.value() == 0.0, "{gone:?}");
         let mut h = new();
         let dry = HeaterInputs { fuel: false, ..on(Some(1.0)) };
         runs(&mut h, &dry, 300);

@@ -314,6 +314,30 @@ fn a_blocked_cap_pulls_a_vacuum_over_the_fuel_and_stops_it() {
     assert!(clear.engine.0 > 2_100.0, "with its cap clear it ran at {:.0} rpm", clear.engine.0);
 }
 
+/// A tank is filled through its open neck, so the air that the fuel drives out leaves by it: with 130 L let into the dry tank, or 20 L more
+/// poured from a nozzle, under a cap whose valves are blocked, no pressure is shut in. Shut in, the dry tank's air would stand at ten bar.
+#[test]
+fn filling_a_tank_with_a_blocked_cap_shuts_no_pressure_in() {
+    let mut b = machine();
+    b.cap(true);
+    b.refuel(0.0);
+    b.run(1.0);
+    b.refuel(110.0);
+    b.run(1.0);
+    assert!(b.reading().fuel_tank.0.abs() < 5.0, "{:+.0} mbar", b.reading().fuel_tank.0);
+    b.fuel_up(true);
+    b.run(10.0);
+    b.fuel_up(false);
+    let r = b.reading();
+    println!("{:.1} L in it, {:+.1} mbar", r.fuel.0, r.fuel_tank.0);
+    assert!(
+        r.fuel.0 > 115.0 && r.fuel_tank.2 && r.fuel_tank.0.abs() < 5.0,
+        "{:.1} L, {:+.0} mbar",
+        r.fuel.0,
+        r.fuel_tank.0
+    );
+}
+
 /// Water lies under the fuel, where the pick-up finds it. Two litres of it reach the filter within a minute of work
 /// and stop the engine; and the pick-up, standing 5 mm off the floor, draws air while a litre is still in the tank.
 #[test]

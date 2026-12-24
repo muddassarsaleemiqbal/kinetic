@@ -50,8 +50,9 @@ pub(super) fn night_lines(c: &NightCab) -> Vec<(String, Tone)> {
         ),
         (
             format!(
-                "batteries {volts:.1} V, {:.0} % full; the heater draws {:.0} W",
+                "batteries {volts:.1} V, {:.0} % full{}; the heater draws {:.0} W",
                 100.0 * charge,
+                if r.frozen { ", their acid FROZEN" } else { "" },
                 r.gives.draws.value()
             ),
             warn(volts < 22.0),

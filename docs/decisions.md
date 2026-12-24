@@ -32201,6 +32201,20 @@ The chained guard keeps still and nothing catches. The seized one, turning, tear
 
 ---
 
+## 1238. What pressing every key on every bench found (`kn_shell::cast`; `kn_stress::machines` `backhoe.rs`, `night.rs`; `kn_couple_machines::fuel_heater`; person lab) (2026-12-24)
+
+One game a bench, every key its lab has pressed twice, and a picture at the end that a person reads: some 170 benches. Nothing stopped a game or wrote an error. The pictures showed four things that
+no test asked about:
+
+- **Meshes that nothing wears are let go of.** The wardrobe kept a mesh for every shape ever drawn, so that bodies of one shape share one. A hose's pieces, flames and a powder jet are another shape at every beat: the
+  person lab's bench 8 left 1.4 GiB behind in 300 frames, and looked through all of them for each new one. Past 512 meshes those that only the wardrobe still holds go, and it does not look again
+  until there are twice as many as were left. Rejected: rounding such shapes to a step (the pieces would not meet), and a mesh of its own for each changing body from its lab (every lab would have to know).
+- **A tank is filled with its cap off.** `Backhoe::refuel` set the fuel and not the air over it, so a dry tank filled under a cap that dirt had blocked shut its 140 L of air into ten: 13.5 bar. The air is now what is outside, and
+  so it is while a nozzle stands in the neck.
+- **With no supply a heater's fan stands still too.** The cab heater ran its fan after the flame on batteries that had frozen (a lead-acid battery at 12 % freezes at −15 °C) and gave 0 V. Under three tenths of its
+  rated voltage nothing in it runs (an estimate), and the panel says that the acid has frozen.
+- **The person lab's key 9** opened nothing: the lab took benches 1 to 8. It asks the benches themselves now, and a test opens each by its number.
+
 ## 1250. A machine says what of it a drawing cannot see in the world (`PLAN.md` §14.2; `kn_stress::terrain::Machine::show`) (2026-12-24)
 
 Looking through the terrain lab's benches in pictures I found two tippers (bench 10) whose beds went up with nothing under them, and four diggers (benches 8 and 18) on

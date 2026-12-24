@@ -7,6 +7,7 @@
 
 use core::any::Any;
 use core::hash::Hash;
+use std::sync::Arc;
 
 use bevy::ecs::system::SystemParam;
 use bevy::platform::collections::HashMap;
@@ -144,6 +145,23 @@ pub(crate) fn fade(clock: Res<Time<Virtual>>, mut drums: Query<Fading, Changed<P
 pub(crate) struct Made {
     shapes: Vec<(Cut, Handle<Mesh>)>,
     paints: Vec<(Paint, Handle<StandardMaterial>)>,
+    /// How many meshes it may come to before those that nothing wears are let go of.
+    full: usize,
+}
+
+/// How many meshes are kept whether anything wears them or not: a bench built again finds its own.
+const KEEPS: usize = 512;
+
+impl Made {
+    /// Keeps `mesh` for `cut`. A hose, a flame or a jet is another shape at every beat, so past [`KEEPS`] the meshes that nothing but
+    /// this holds are let go of, and are not looked through again until there are twice as many as were left.
+    fn keep(&mut self, cut: Cut, mesh: Handle<Mesh>) {
+        self.shapes.push((cut, mesh));
+        if self.shapes.len() > self.full.max(KEEPS) {
+            self.shapes.retain(|(_, h)| !matches!(h, Handle::Strong(held) if Arc::strong_count(held) == 1));
+            self.full = 2 * self.shapes.len();
+        }
+    }
 }
 
 /// Where a body's dress comes from.
@@ -191,7 +209,7 @@ impl Wardrobe<'_> {
             (shape, _) => shape_mesh(shape),
         };
         let h = self.meshes.add(mesh);
-        self.made.shapes.push((wanted, h.clone()));
+        self.made.keep(wanted, h.clone());
         h
     }
 
@@ -229,7 +247,7 @@ struct On {
     again: u32,
 }
 
-/// How often a body may be dressed again before it is said, once: each new shape is a mesh that is kept, so one that changes at every beat
+/// How often a body may be dressed again before it is said, once: each new shape is a mesh that is made and sent to the card, so one that changes at every beat
 /// should be scaled ([`Placed::scale`]) or wear a mesh of its own ([`Cast::wear`]).
 const AGAIN: u32 = 240;
 
@@ -478,6 +496,33 @@ mod tests {
         assert!(cut.0 == first.0 && cut.1 != first.1 && cut.2 == painted.2 && cut.3.is_none());
         let back = look(Said(tall, green, DVec3::X * 4.0));
         assert!(back.1 == first.1);
+    }
+
+    /// A hose's end that is another length at every beat leaves no more meshes behind than are kept anyway, and wears its own all the while.
+    #[test]
+    fn a_shape_that_changes_at_every_beat_leaves_no_meshes_behind() {
+        let mut app = App::new();
+        app.insert_resource(Time::<Virtual>::default())
+            .init_resource::<Assets<Mesh>>()
+            .init_resource::<Assets<StandardMaterial>>()
+            .init_resource::<Made>()
+            .init_resource::<Roll<u8>>()
+            .insert_resource(Spin(0.0))
+            .add_systems(Update, |spin: Res<Spin>, mut cast: Cast<u8>| {
+                let hose = |long: f64| Shape::Cylinder { radius: Meters::new(0.01), half_length: Meters::new(long) };
+                let paint = Paint { rgb: [34, 34, 38], metal: false };
+                let both =
+                    [(0, 1.0), (1, 0.1 + 1e-4 * spin.0)].map(|(k, long)| (k, Placed::at(DVec3::ZERO), hose(long)));
+                cast.show(both, |shape, wardrobe| Some(wardrobe.plain(shape, paint)));
+            });
+        for n in 0..2_000 {
+            app.insert_resource(Spin(f64::from(n)));
+            app.update();
+        }
+        let made = app.world().resource::<Made>().shapes.clone();
+        assert!(made.len() <= KEEPS, "{} meshes", made.len());
+        let mut worn = app.world_mut().query::<&Mesh3d>();
+        assert!(worn.iter(app.world()).all(|m| made.iter().any(|(_, h)| *h == m.0)));
     }
 
     /// The least and the greatest shade of the drum that is on.

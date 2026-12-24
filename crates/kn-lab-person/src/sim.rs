@@ -155,7 +155,7 @@ impl Lab {
     /// Does what `act` asks; whether the bench must be built again.
     pub(crate) fn act(&mut self, act: Act) -> bool {
         let rebuild = match act {
-            Act::Bench(n) if (1..=8).contains(&n) && n != self.bench => {
+            Act::Bench(n) if (n == 6 || PersonBench::numbered(n).is_some()) && n != self.bench => {
                 self.bench = n;
                 true
             }
