@@ -69,16 +69,16 @@ fn pump(at: DVec3, foot: DVec3, spin: Spin, speed: f64) -> Vec<Bit> {
 }
 
 /// Draws the pumps, running or not.
-pub(crate) fn show(lab: Res<Lab>, clock: Res<Time<Virtual>>, mut cast: Cast<Piece>, mut turned: Local<f64>) {
+pub(crate) fn show(lab: Res<Lab>, clock: Res<Time<Virtual>>, mut cast: Cast<Piece>) {
     let mut parts = Vec::new();
     if let Some(wells) = lab.site.wells().filter(|_| lab.drawn) {
-        *turned = (*turned + RUNS * kn_shell::beat::BEAT.as_secs_f64()).rem_euclid(core::f64::consts::TAU);
+        let turned = lab.turned(RUNS);
         let ground = lab.site.terrain().world();
         for (n, p) in wells.pumps().iter().enumerate() {
             let cell = p.at();
             let middle = |k: i64| (i32::try_from(k).map_or(0.0, f64::from) + 0.5) * CELL.value();
             let foot = on(ground, middle(cell.x), middle(cell.z));
-            let spin = if p.on { Spin { angle: *turned, rate: RUNS } } else { Spin { angle: 0.6, rate: 0.0 } };
+            let spin = if p.on { Spin { angle: turned, rate: RUNS } } else { Spin { angle: 0.6, rate: 0.0 } };
             let bits = pump(stands(ground, foot), foot, spin, clock.relative_speed_f64());
             parts.extend(bits.into_iter().enumerate().map(|(k, bit)| (Piece(n, k), bit.at, (bit.shape, bit.paint))));
         }

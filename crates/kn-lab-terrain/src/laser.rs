@@ -53,13 +53,12 @@ fn bits(guided: &Guided, [head, finder]: &[Pose; 2], turned: f64) -> Vec<Bit> {
 }
 
 /// Draws it where the bench has one.
-pub(crate) fn show(lab: Res<Lab>, mut cast: Cast<Piece>, mut turned: Local<f64>) {
-    *turned = (*turned + ROUND * kn_shell::beat::BEAT.as_secs_f64()).rem_euclid(core::f64::consts::TAU);
+pub(crate) fn show(lab: Res<Lab>, mut cast: Cast<Piece>) {
     let guide = match &lab.hold {
         Some(Hold::Cabs(Cabs::Dozers(c))) if lab.drawn => c.readings().first().and_then(|r| r.guide),
         _ => None,
     };
-    let parts = guide.map(|(guided, places)| bits(&guided, &places, *turned)).unwrap_or_default();
+    let parts = guide.map(|(guided, places)| bits(&guided, &places, lab.turned(ROUND))).unwrap_or_default();
     let parts = parts.into_iter().enumerate().map(|(k, bit)| (Piece(k), bit.at, (bit.shape, bit.paint)));
     cast.show(parts, |(shape, paint), wardrobe| {
         let mesh = wardrobe.shape(shape);

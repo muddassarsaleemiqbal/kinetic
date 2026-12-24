@@ -60,6 +60,13 @@ impl Lab {
         Self { site, hold, cab: 0, bench, wet, frames: Vec::new(), rebuild: false, at: None, spade: None, drawn: false }
     }
 
+    /// How far a thing that goes round at `rate`, rad/s, has turned on this bench, rad: by the bench's own time, so that it is drawn alike however
+    /// long the lab was open before.
+    pub(crate) fn turned(&self, rate: f64) -> f64 {
+        let time = kn_stress::time_of(self.site.world.steps(), kn_stress::DT_COUPLED);
+        (rate * time).rem_euclid(core::f64::consts::TAU)
+    }
+
     /// The cabs of the diggers or the dozers on it.
     pub(crate) const fn cabs(&self) -> Option<&Cabs> {
         if let Some(Hold::Cabs(cabs)) = &self.hold { Some(cabs) } else { None }
@@ -205,6 +212,15 @@ pub(crate) fn step(mut lab: ResMut<Lab>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What goes round is drawn by its bench's own time: at its start when the bench opens, a sixtieth of a second on after a frame.
+    #[test]
+    fn what_turns_goes_by_its_benchs_time() {
+        let mut lab = Lab::new();
+        assert!(lab.turned(3.0).abs() < 1e-12);
+        lab.site.frame();
+        assert!((lab.turned(3.0) - 3.0 / 60.0).abs() < 1e-12, "{}", lab.turned(3.0));
+    }
 
     /// No bench is without its key, nor missing from the list that the flicker test films.
     #[test]

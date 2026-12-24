@@ -33144,6 +33144,7 @@ the body down it, so that it hung behind the foot that had stepped up, or drifte
 
 **Left.** No scene has another build than the reference yet, and only the fuzz spawns them. All of this crate's tests run once with a person of 1.60 m, 58 kg: 95 of 150 pass. Many of the 55 push, load or blow on them as on 80 kg, and those say nothing; but turning on the spot, a step to a place near by, uneven ground, presses on a button, and climbing over a wall also use lengths or gains found for 1.75 m, and are to be scaled when a scene brings in other builds (Phase 2).
 
+
 ## 1270. Somebody digs a whole hole on bent knees (`kn-couple-terrain` `shovel/blade.rs`, `kn-couple-person` `crouch.rs`, `stoop.rs`, `wield.rs`, `kn-stress` `terrain/benches/navvy.rs`; `person-motion-interaction.md` §3.4, `terrain.md` §4.2 E; H17) (2026-12-24)
 
 **The gap.** The digger of the terrain lab's bench 19 threw one shovelful (§1117) and went over at the second. A crouch (§1266) with the shovel in their hands put them over too, because the crouch and the hold set the same joints (§1341).
@@ -33173,3 +33174,15 @@ the body down it, so that it hung behind the foot that had stepped up, or drifte
 kneels or steps into the hole. The second and third bites at the second place bring up only some 0.5 kg each, where the others bring 1.8 to 2.9. A pick, and shovelling a loose heap.
 
 **Tests.** `somebody_digs_a_hole_and_stays_on_their_feet`, `a_shovel_goes_in_as_far_as_its_push_and_comes_up_with_what_it_cut` (the wedge broken out keeps under a quarter of its push).
+
+## 1287. What goes round in the ground lab goes by its bench's own time (`kn-lab-terrain` `Lab::turned`; the flicker check's CK-10) (2026-12-24)
+
+**Found** by the first full-length film of bench 4, the dozers: the head of the laser on its tripod did not look the same near the origin and 60 km off, 4 to 7 pixels of it, up to 24 levels, over and over as the camera went by. The quick films, a third as
+long, had missed it.
+
+**The cause.** Its angle was added up picture by picture from the moment the program opened, over every other bench too, so it hung on how long the lab had been open before. The engines of bench 7's pumps were turned the same way.
+
+**Decided.** Both read their angle from the steps their bench has taken: at its start when the bench opens, and the same at the same moment of the scene whenever and wherever it is opened. No other lab turns a thing by the program's time.
+
+**Tested.** `what_turns_goes_by_its_benchs_time`.
+
