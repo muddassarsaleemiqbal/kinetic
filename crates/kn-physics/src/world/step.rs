@@ -183,10 +183,10 @@ impl World {
             phase("loops.clear", || self.scene().clear_rigid_loops());
             self.raise_loop_design();
         });
-        let (turned, refind) = self.substeps_needed();
+        let (turned, refind) = phase("turns", || self.substeps_needed());
         let base = self.settings.substeps.max(1);
         // A body pressed far above its weight splits the step too, its contacts stiffer with it (`loaded.rs`).
-        let (loads, k) = self.load_splits(MAX_SPLIT);
+        let (loads, k) = phase("loads", || self.load_splits(MAX_SPLIT));
         let scale = f64::from(u32::try_from(k).unwrap_or(1));
         self.substeps_now = turned.max(base * k);
         self.contact_scale = scale;
@@ -197,7 +197,7 @@ impl World {
         phase("substeps", || {
             if self.scene().lone_alone() {
                 let n = self.substeps_now;
-                if let Some(set) = self.fast_set(&loads) {
+                if let Some(set) = phase("fast", || self.fast_set(&loads)) {
                     // Only the fast or pressed bodies and the neighbours they could fling take the finer substeps
                     // (`kn-constraint`, `lone/multirate.rs`); the rest of the world steps once.
                     (self.substeps_now, self.contact_scale) = (base, 1.0);
@@ -297,8 +297,7 @@ impl World {
         if plain * h <= MAX_TURN {
             return plain;
         }
-        let read = self.read_bodies();
-        awake().map(|t| turning(t, &read)).reduce(|| 0.0, kn_math::det::max)
+        self.fastest_read(MAX_TURN / h)
     }
 
     /// Scales the kept contact, limit and coupling impulses, which warm-start the next substep, from the substep
@@ -425,25 +424,43 @@ impl World {
             .map(|t| t.links.iter().map(|l| l.qd.length()).chain([t.root_w.length()]).fold(0.0, kn_math::det::max))
             .reduce(|| 0.0, kn_math::det::max);
         // A body that strikes something in the step may leave the impact turning as it did not at the step's start.
-        let impact = self.impact_turn();
-        let plain = kn_math::det::max(plain, impact);
         let step = self.settings.step.value();
+        let impact = self.impact_turn(MAX_TURN / step);
+        let plain = kn_math::det::max(plain, impact);
         if self.substeps_for(plain) == base && plain * step <= MAX_TURN {
             return (base, false);
         }
         // Something turns fast enough to split the step or to outrun its contacts: unless it is a shaft spinning on
         // its own axis that nothing touches. Found only then, so a pile of 80,000 boxes pays nothing for it.
-        let read = self.read_bodies();
-        let fastest = self
-            .trees
-            .par_iter()
-            .with_min_len(TREE_CHUNK)
-            .filter(|t| !t.asleep && !t.links.is_empty())
-            .map(|t| turning(t, &read))
-            .reduce(|| 0.0, kn_math::det::max);
-        let fastest = kn_math::det::max(fastest, impact);
+        let fastest = kn_math::det::max(self.fastest_read(MAX_TURN / step), impact);
         let split = if self.substeps_for(plain) == base { base } else { self.substeps_for(fastest) };
         (split, fastest * step > MAX_TURN)
+    }
+
+    /// The awake trees something of which turns faster than `limit` (rad/s), whether or not anything reads its angle, in
+    /// order: a slower one splits no step.
+    fn turning_over(&self, limit: f64) -> Vec<usize> {
+        self.trees
+            .par_iter()
+            .enumerate()
+            .with_min_len(TREE_CHUNK)
+            .filter(|(_, t)| !t.asleep && !t.links.is_empty())
+            .filter(|(_, t)| t.links.iter().map(|l| l.qd.length()).chain([t.root_w.length()]).any(|w| w > limit))
+            .map(|(i, _)| i)
+            .collect()
+    }
+
+    /// The fastest anything awake turns that a row reads the angle of, of what turns faster than `limit` (rad/s); else 0.
+    fn fastest_read(&self, limit: f64) -> f64 {
+        let turns = self.turning_over(limit);
+        let read = self.read_among(&turns);
+        turns.iter().filter_map(|&t| self.trees.get(t)).map(|t| turning(t, &read)).fold(0.0, kn_math::det::max)
+    }
+
+    /// [`World::read_bodies`] where one of `trees` is asked about; nothing is read where none is, so a pile whose every
+    /// body turns slowly pays for no pass over its contacts.
+    fn read_among(&self, trees: &[usize]) -> Vec<bool> {
+        if trees.is_empty() { Vec::new() } else { self.read_bodies() }
     }
 
     /// When the step is split, the packed solver's fast bodies and their neighbours, if they can take the finer
@@ -454,15 +471,23 @@ impl World {
         if self.substeps_now <= base {
             return None;
         }
-        let read = self.read_bodies();
+        let limit = MAX_TURN / self.settings.step.value();
+        let turns = self.turning_over(limit);
+        let read = self.read_among(&turns);
+        let mut turns = turns
+            .into_iter()
+            .filter(|&t| self.trees.get(t).is_some_and(|tree| self.substeps_for(turning(tree, &read)) > base));
+        let mut next = turns.next();
         let fast: Vec<usize> = self
             .trees
             .iter()
             .enumerate()
             .filter(|(i, t)| {
-                !t.asleep
-                    && !t.links.is_empty()
-                    && (loads.get(*i).is_some_and(|&k| k > 1) || self.substeps_for(turning(t, &read)) > base)
+                let turns_fast = next == Some(*i);
+                if turns_fast {
+                    next = turns.next();
+                }
+                !t.asleep && !t.links.is_empty() && (turns_fast || loads.get(*i).is_some_and(|&k| k > 1))
             })
             .map(|(i, _)| i)
             .collect();

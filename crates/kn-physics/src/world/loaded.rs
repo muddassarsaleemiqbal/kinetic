@@ -7,8 +7,15 @@
 //! substep failed seven tests). Here a step is split `k` ways for such a body and its contacts' frequency raised
 //! `k` times with it: `h ω` a substep is what it always is, as stable, and the sag falls `k²` times.
 
+use core::sync::atomic::{AtomicUsize, Ordering};
+
+use rayon::prelude::*;
+
 use super::World;
 use kn_body::Place;
+
+/// Contact pairs, or trees, a thread takes at a time.
+const PAIR_CHUNK: usize = 256;
 
 /// Standard gravity, m/s²: a load is counted in weights of the body it presses, whatever the world's gravity.
 const G0: f64 = 9.806_65;
@@ -43,32 +50,47 @@ impl World {
     /// the kept impulses, before they are rescaled to this step's substep.
     pub(super) fn load_splits(&mut self, most: usize) -> (Vec<usize>, usize) {
         let h = self.impulse_step;
-        let mut held = vec![0_usize; self.trees.len()];
-        for pair in self.contacts.pairs() {
+        // Each pair's force on the thread pool, each tree keeping the most any of its pairs asks for (a maximum, the same in
+        // any order).
+        let held: Vec<AtomicUsize> = (0..self.trees.len()).map(|_| AtomicUsize::new(0)).collect();
+        self.contacts.pairs().par_iter().with_min_len(PAIR_CHUNK).for_each(|pair| {
             let force = self.contacts.points_of(pair).iter().map(|p| p.lambda_n.max(0.0)).sum::<f64>();
             let force = if h > 0.0 { force / h } else { 0.0 };
             for body in [pair.a, pair.b] {
                 let Some((tree, mass)) = self.lone_mass(body) else { continue };
-                if let Some(s) = held.get_mut(tree) {
-                    *s = (*s).max(split_for(force / (mass * G0), most));
+                if let Some(s) = held.get(tree) {
+                    s.fetch_max(split_for(force / (mass * G0), most), Ordering::Relaxed);
                 }
             }
-        }
+        });
         let mut window = 1_u32;
         while f64::from(window) * self.settings.step.value() < HOLD {
             window += 1;
         }
+        // Then each tree with a load, side by side: the split its load has earned, and what its body keeps of it.
+        let (trees, pressed) = (&self.trees, &self.pressed);
+        let earned: Vec<Option<(usize, Pressed, usize)>> = held
+            .into_par_iter()
+            .enumerate()
+            .with_min_len(PAIR_CHUNK)
+            .map(|(tree, k)| {
+                let k = k.into_inner();
+                let root = trees.get(tree).filter(|_| k > 0)?.links.first()?;
+                let p = pressed.get(root.body).copied().unwrap_or_default();
+                let p = p.after(u32::try_from(k).unwrap_or(u32::MAX), window);
+                let applied = split_for(root.force.length() / (root.mass * G0), most);
+                Some((root.body, p, usize::try_from(p.split).unwrap_or(1).max(applied).clamp(1, most)))
+            })
+            .collect();
         let mut splits = vec![1; self.trees.len()];
-        for (tree, (&k, s)) in held.iter().zip(splits.iter_mut()).enumerate() {
-            let Some(t) = self.trees.get(tree).filter(|_| k > 0) else { continue };
-            let Some(root) = t.links.first() else { continue };
-            if self.pressed.len() <= root.body {
-                self.pressed.resize(root.body + 1, Pressed::default());
+        for ((body, p, split), s) in earned.into_iter().zip(splits.iter_mut()).filter_map(|(e, s)| Some((e?, s))) {
+            if self.pressed.len() <= body {
+                self.pressed.resize(body + 1, Pressed::default());
             }
-            let Some(p) = self.pressed.get_mut(root.body) else { continue };
-            *p = p.after(u32::try_from(k).unwrap_or(u32::MAX), window);
-            let applied = split_for(root.force.length() / (root.mass * G0), most);
-            *s = usize::try_from(p.split).unwrap_or(1).max(applied).clamp(1, most);
+            if let Some(kept) = self.pressed.get_mut(body) {
+                *kept = p;
+            }
+            *s = split;
         }
         let top = splits.iter().copied().fold(1, usize::max);
         (splits, top)
