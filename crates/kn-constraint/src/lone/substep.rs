@@ -108,11 +108,11 @@ impl Clone for Lone {
 }
 
 impl Lone {
-    /// The contact rows the last step solved on jointed trees outside the island with the most of them: the work other
+    /// The work the last step had on jointed trees outside the island with the most of it, in contact rows: what other
     /// threads can take from the one with that island. None before the first step, and after a restore.
     #[must_use]
-    pub fn contact_rows_apart(&self) -> usize {
-        self.islands.contact_rows_apart()
+    pub fn work_apart(&self) -> usize {
+        self.islands.work_apart()
     }
 
     /// Whether packed body `i` is held by a rope the general solver takes ([`Lone::tied`]).

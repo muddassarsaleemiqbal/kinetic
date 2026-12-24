@@ -48,12 +48,19 @@ pub(crate) struct Islands {
 }
 
 impl Islands {
-    /// The contact rows the last step solved on jointed trees outside the island with the most of them: the work other
+    /// The work the last step had on jointed trees outside the island with the most of it, in contact rows: what other
     /// threads can take from the one with that island. A person standing on the ground brings some 120, and each costs
-    /// tens of times a joint's row (every sweep walks its tree). None before the first step, and after a restore.
-    pub(crate) fn contact_rows_apart(&self) -> usize {
-        let contact = |r: &&Row| matches!(r.owner, crate::rows::Owner::Contact { .. });
-        let each = || self.rows.iter().map(|rows| rows.iter().filter(contact).count());
+    /// tens of times a joint's row (every sweep walks its tree). The rows of joints and of what drives them are solved
+    /// together, so theirs grows with their number's square: a car's 25 come to 10, a machine's 120 with its drive line
+    /// and its tracks to 225 (decisions §1444). None before the first step, and after a restore.
+    pub(crate) fn work_apart(&self) -> usize {
+        let each = || {
+            self.rows.iter().map(|rows| {
+                let contacts = rows.iter().filter(|r| matches!(r.owner, crate::rows::Owner::Contact { .. })).count();
+                let joints = rows.len() - contacts;
+                contacts + joints * joints / TOGETHER
+            })
+        };
         each().sum::<usize>() - each().max().unwrap_or(0)
     }
 
@@ -68,6 +75,9 @@ impl Islands {
         counts
     }
 }
+
+/// The joint rows of an island each of which costs what a contact row does (an estimate, from scene T6-engines').
+const TOGETHER: usize = 64;
 
 impl Scene<'_> {
     /// The awake tree a body is a link of, if any.

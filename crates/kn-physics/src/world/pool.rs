@@ -21,7 +21,7 @@ const SMALL: usize = 4_000;
 /// Below this many trees in all a step runs on the calling thread.
 const TINY: usize = 128;
 
-/// From this many contact rows apart on, a step runs on all the threads, however few its links and trees
+/// From this many contact rows apart on, or joints' to match,, a step runs on all the threads, however few its links and trees
 /// ([`Load::apart`]).
 const APART: usize = 200;
 
@@ -32,8 +32,8 @@ pub(super) struct Load {
     pub(super) awake: usize,
     /// Its trees in all.
     pub(super) trees: usize,
-    /// The contact rows its last step solved on jointed bodies outside the island with the most of them: what other
-    /// threads could take. A person standing brings some 50 to 120, and each costs tens of times a joint's row, as
+    /// The work its last step had on jointed bodies outside the island with the most of it, in contact rows, those of
+    /// joints counted as what they cost: what other threads could take. A person standing brings some 50 to 120, and each costs tens of times a joint's row, as
     /// every sweep walks its body's joints: fifty of them, 850 links, kept a step of 45 ms to two threads of four
     /// (decisions §969).
     pub(super) apart: usize,

@@ -378,11 +378,7 @@ impl World {
     /// What the next step weighs, for the threads it runs on (`pool.rs`).
     pub(super) fn load(&self) -> super::pool::Load {
         let added = self.trees.iter().skip(self.trees_counted).map(|t| t.links.len()).sum::<usize>();
-        super::pool::Load {
-            awake: self.awake_links + added,
-            trees: self.trees.len(),
-            apart: self.lone.contact_rows_apart(),
-        }
+        super::pool::Load { awake: self.awake_links + added, trees: self.trees.len(), apart: self.lone.work_apart() }
     }
 
     /// Advances the world by one step.

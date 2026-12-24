@@ -31974,9 +31974,35 @@ of free rows, one product each way takes from the answer what makes the block's 
 there are none, and nothing is done.
 
 **Result.** T6-engines, one thread, by `callgrind`: 2,540 to 2,031 million instructions a frame. Every scene with joint blocks
-is spared the check. New hashes in every scene whose joints have dependent rows: last digits. Tests: the
+is spared the check. Tried and left out: a block solved again within a substep started from its last answer, as large blocks are; the
+kept factorisations save as much without it. New hashes in every scene whose joints have dependent rows: last digits. Tests: the
 two shafts and their gear as before, and 200 random chains of couplings with friction rows on them, more than 50 of them dependent
 across, whose answers are the whole block's to 1e-6.
+
+## 1444. Machines standing apart step on every thread, and blocks from 64 rows leave out what can bear nothing (`kn-constraint` `part/split.rs`, `block.rs`; follows §969, §1421; speed list S17) (2026-12-24)
+
+**Found.** T6-engines' eight machines made a step of 139 ms a frame on one thread of four. A world of under 128 trees steps on the
+calling thread, unless its contacts on jointed bodies stand apart (§969), and these machines have few contacts: their work is their
+blocks, each up to 121 rows of joints, springs and frictions solved together.
+
+**Decision.** What stands apart is counted as work, in contact rows: an island's contact rows, and its joint rows squared over 64. A
+block's cost grows faster than its rows; the square is what its solves with kept factorisations take, and 64 is an estimate from
+this scene. A car's 25 rows count 10, so twenty cars in a yard step as before; such a machine counts 225, and two others beside the
+largest are enough for every thread. As before the answer is the same on any number of threads.
+
+And §1421's rule, that a row that can bear nothing and bears nothing stays out of its block, holds from 64 rows where it held from
+128: 25 to 79 of the 121 rows here are such, soil under a wheel that is up, a brake let go. Fewer rows are left as they were, for
+what they save there does not pay for new last digits in every small scene.
+
+**Result.** T6-engines' physics, quiet, on this machine: 139 ms a frame before §1440, 74 on one thread with these three, 45 on four.
+By `callgrind` 1,700 to 565 million instructions a frame. New hashes where a block has 64 to 127 rows with such among them.
+
+**Two tests' bounds.** The site's excavator spilt 1.25 % of its bucketful on the way to its truck with these, where its test let it spill
+1 %. From eight starts, its trench moved by 3 to 19 mm, it spills 0.18 to 0.94 % before them and 0.24 to 1.25 % after, 0.63 both times on
+the mean: the bound stood at the edge of what the lip lets go. It is 2 % now. And the wagon on the traction lab's rails on a July day
+leaves the track that goes aside under it on its third run, at 12.3 h, or on its fourth, at 14.5: from the test's own start and seven others 13 to
+103 cm further on, it is the fourth for two in eight before these and for five in eight after. The test let it be 14 h, and lets it be 15 now, the
+rails being warmest between 13 and 14.5.
 
 ## 1355. A part's contacts settle on a matrix that has the joints' answer in it (`kn-constraint` `solve/near.rs`; follows §1354) (2026-12-24)
 

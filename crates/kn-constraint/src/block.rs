@@ -39,7 +39,8 @@ const MAX_CHANGES: usize = 32;
 
 /// The rows from which a block solved again, for its friction pairs' directions or its Coulomb caps, starts from its
 /// last answer in place of the impulses the substep began with. The problem has one answer either way; a small block
-/// finds it at once from both, and keeps the rounding it always had.
+/// finds it at once from both, and keeps the rounding it always had. From as many a block leaves out the rows that can bear
+/// nothing (`is_idle`).
 const LARGE: usize = 64;
 /// `(ω h)²` of a spring past which the rate it leaves a row says nothing of the way the row went: 2 radians a substep.
 const TURNS: f64 = 4.0;
@@ -186,9 +187,9 @@ impl Part<'_> {
         // The rows that form blocks: the joint rows, then the tied normals, by their places in `rows`.
         let mut members: Vec<usize> =
             (0..count).chain(rows.iter().enumerate().skip(count).filter(|(_, r)| is_tied(r)).map(|(i, _)| i)).collect();
-        // Among many, a row that can bear nothing and bears nothing is only read: it is never free, and adds nothing to what is. More
+        // Among many (`LARGE`), a row that can bear nothing and bears nothing is only read: it is never free, and adds nothing to what is. More
         // than half of a train's rows are such, its flanges clear of the rails and its brakes let go.
-        if members.len() >= sparse::LARGE {
+        if members.len() >= LARGE {
             let idle = |row: &Row| row.lambda == 0.0 && row.held == 0.0 && is_idle(&row.kind);
             members.retain(|&r| !rows.get(r).is_some_and(idle));
         }
