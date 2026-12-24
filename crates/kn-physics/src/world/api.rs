@@ -159,6 +159,7 @@ impl World {
             edits: 0,
             slots: super::slots::Slots::default(),
             cargo: Some(super::cargo::CargoState::new(super::Cargo::default())),
+            machine: None,
             asked: super::asked::Asked::default(),
         }
     }

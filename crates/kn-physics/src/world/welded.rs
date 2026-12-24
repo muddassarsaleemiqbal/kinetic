@@ -33,7 +33,7 @@ impl World {
     }
 
     /// One tree's welds' loads, composite by composite.
-    fn tree_weld_loads(&self, t: &Tree, h: f64) -> Vec<(usize, JointLoad)> {
+    pub(super) fn tree_weld_loads(&self, t: &Tree, h: f64) -> Vec<(usize, JointLoad)> {
         // The links hanging from each composite, each with the rider its joint's parent body is.
         let mut children: Vec<Vec<(usize, usize)>> = vec![Vec::new(); t.links.len()];
         for (k, l) in t.links.iter().enumerate() {

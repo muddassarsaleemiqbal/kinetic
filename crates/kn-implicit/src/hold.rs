@@ -5,7 +5,7 @@ use kn_math::DVec3;
 
 use crate::model::Kind;
 use crate::rows::Joint;
-use crate::solver::Solver;
+use crate::solver::{Owner, ReactionLoad, Solver};
 
 impl Solver {
     fn joint(&self, joint: usize) -> Option<&Joint> {
@@ -26,6 +26,23 @@ impl Solver {
             (j.fric, j.q_hold) = (0, j.q);
         }
         j.friction = friction.max(0.0);
+    }
+
+    /// What joint `joint` put on its second body over the last step, world, all six of it, and where (on its first the
+    /// opposite); read only where they are tracked ([`Solver::set_track_reactions`]). A coupling's effort is not in it.
+    #[must_use]
+    pub fn joint_reaction(&self, joint: usize) -> Option<ReactionLoad> {
+        let j = self.joint(joint)?;
+        Some(ReactionLoad { at: j.reaction_at, force: j.reaction_force, moment: j.reaction_moment })
+    }
+
+    /// Coupling `coupling`'s effort over the last step: what it put on each of its joints is that times its ratio there.
+    #[must_use]
+    pub fn coupling_effort(&self, coupling: usize) -> f64 {
+        let first = self.pattern.dims.len() - self.rows.len();
+        let group = self.rows.iter().position(|(_, o)| matches!(o, Owner::Coupling(c) if *c == coupling));
+        let row = group.and_then(|k| self.pattern.offset.get(first + k));
+        row.and_then(|&r| self.scratch.x.get(r)).map_or(0.0, |x| -x / self.settings.step)
     }
 
     /// The effort joint `joint`'s drive gives at rest ([`Solver::set_drive`]), N or N m.

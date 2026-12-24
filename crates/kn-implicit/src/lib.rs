@@ -28,6 +28,7 @@
 
 mod body;
 mod cargo;
+mod external;
 mod hold;
 mod kkt;
 mod model;
@@ -41,6 +42,7 @@ mod state;
 mod step;
 mod touches;
 
+pub use external::{External, Given, Grip, Law, Side};
 pub use model::{BodyDesc, CouplingDesc, JointDesc, Kind, Model, RopeDesc, RopeNode, RopePlace, Settings, Spool};
 pub use solver::{ReactionIndex, ReactionLoad, Solver, Stats};
 pub use state::BodyState;

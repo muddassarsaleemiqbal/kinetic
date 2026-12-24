@@ -108,6 +108,8 @@ impl Car {
         let radius = rolling_radius(size.free, Meters::new(0.02), rim, size.construction);
         let turning = joints.iter().map(|&hub| Wheel { hub, radius }).collect();
         let held = rack.iter().map(|&(_, slide)| slide).collect();
+        // Its twelve loops are the machine solver's work (docs/decisions.md §1318).
+        world.set_machine_solver(true);
         let vehicle = Vehicle { frame, wheels: turning, held };
         Some(Self { world, frame, vehicle, tyres, tree: None, rack: rack.map(|(_, slide)| slide) })
     }

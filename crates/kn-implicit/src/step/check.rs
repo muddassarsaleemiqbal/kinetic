@@ -110,8 +110,27 @@ impl Solver {
         let c = self.check_contacts(&vel);
         let r = self.check_rows(x, &vel);
         let s = self.check_capstan(x, &vel);
+        let e = self.check_externals(&vel);
         self.scratch.check_vel = vel;
-        c || r || s
+        c || r || s || e
+    }
+
+    /// Every external row's impulse and rate at the velocities `vel`, and its line for the next pass; whether any
+    /// changed.
+    fn check_externals(&mut self, vel: &[(DVec3, DVec3)]) -> bool {
+        let mut changed = false;
+        for unit in &mut self.units {
+            if !unit.check(&self.externals, &mut self.given, vel) {
+                continue;
+            }
+            changed = true;
+            if let Some(k) = unit.group {
+                mark(&mut self.dirty, k);
+            } else if let Some(d) = self.scratch.body_dirty.get_mut(unit.base.bodies[0]) {
+                *d = true;
+            }
+        }
+        changed
     }
 
     fn check_contacts(&mut self, vel: &[(DVec3, DVec3)]) -> bool {
@@ -245,7 +264,7 @@ impl Solver {
                         mark(&mut self.dirty, k);
                     }
                 }
-                Owner::Coupling(_) => {}
+                Owner::Coupling(_) | Owner::External(_) => {}
             }
         }
         changed

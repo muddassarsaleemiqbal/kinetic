@@ -15,6 +15,7 @@ kn-body.workspace = true
 kn-constraint.workspace = true
 kn-contact.workspace = true
 kn-geom.workspace = true
+kn-implicit.workspace = true
 kn-limits.workspace = true
 kn-math.workspace = true
 kn-rope.workspace = true

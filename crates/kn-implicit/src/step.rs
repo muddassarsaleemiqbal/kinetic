@@ -13,7 +13,8 @@ use std::time::Instant;
 use kn_math::{DMat3, DQuat, DVec3, det};
 
 use crate::body::Body;
-use crate::rows::find_contacts;
+use crate::model::Kind;
+use crate::rows::{Joints, Unit, find_contacts};
 use crate::solver::Solver;
 
 /// The skew matrix of `a` (`[a]× b = a × b`).
@@ -108,6 +109,7 @@ impl Solver {
             self.pairs.sync_kkt_warm(&self.bodies, &self.group_of);
         });
         self.prepare_constraints(h);
+        self.prepare_externals();
         let mut x = core::mem::take(&mut self.scratch.x);
         x.clear();
         x.resize(self.pattern.unknowns, 0.0);
@@ -205,6 +207,19 @@ impl Solver {
         }
     }
 
+    /// Each external row laid on the bodies and joints as they stand, on the piece of its law it ended the last step on.
+    fn prepare_externals(&mut self) {
+        if self.units.is_empty() {
+            return;
+        }
+        assemble::keep_frames(&self.joints, &self.bodies, &mut self.scratch.frames);
+        let joints = Joints { joints: &self.joints, of: &self.joint_of };
+        for unit in &mut self.units {
+            let (rows, on) = ((&self.externals[..], &self.given[..]), (&self.bodies[..], &self.members[..]));
+            unit.begin(rows, on, (joints, &self.scratch.frames));
+        }
+    }
+
     fn run_kkt_passes(&mut self, free: &[(DVec3, DVec3)], x: &mut [f64]) {
         let passes = self.settings.passes.max(1);
         for j in &mut self.joints {
@@ -243,6 +258,20 @@ impl Solver {
         let o = self.pattern.offset.get(g).copied().unwrap_or(0);
         let at = |k: usize| x.get(o + k).copied().unwrap_or(0.0);
         (DVec3::new(at(0), at(1), at(2)), DVec3::new(at(3), at(4), at(5)))
+    }
+
+    /// Adds what the external rows put on the joints' free motions to those joints' reactions: it goes through them.
+    fn carry_efforts(&mut self, h: f64) {
+        for (joint, effort) in Unit::efforts(&self.externals, &self.given) {
+            let Some(at) = self.joint_of.get(joint).copied().flatten() else { continue };
+            let Some((j, f)) = self.joints.get_mut(at).zip(self.scratch.frames.get(at)) else { continue };
+            match j.kind {
+                Kind::Slider => j.reaction_force += f.axis() * (effort.x / h),
+                Kind::Hinge => j.reaction_moment += f.axis() * (effort.x / h),
+                Kind::Ball => j.reaction_moment += effort / h,
+                Kind::Fixed => {}
+            }
+        }
     }
 
     /// The move: new velocities, poses, free coordinates, ropes, cargo merging, and sleeping.
@@ -289,6 +318,9 @@ impl Solver {
                     j.reaction_moment = DVec3::ZERO;
                 }
             }
+        }
+        if track_reactions {
+            self.carry_efforts(h);
         }
         // A loose body moves by the pair sweeps' biased pass and keeps their relaxed velocity (`pair/face.rs`); an
         // articulated one's velocity is the system's, found again after the pair impulses, and it moves by that and

@@ -66,6 +66,11 @@ pub(crate) struct Frames {
 }
 
 impl Frames {
+    /// The axis of its free motion, world: a hinge's or a slider's.
+    pub(crate) fn axis(&self) -> DVec3 {
+        self.fa * DVec3::X
+    }
+
     /// The directions of the joint's anchor rows, world (two for a slider, three otherwise).
     pub(crate) fn anchor_axes(&self, kind: Kind) -> ([DVec3; 3], usize) {
         match kind {

@@ -1,0 +1,239 @@
+//! A machine on the implicit solver against hand calculation: a trapeze's swing and its links' loads, a brake on it, and
+//! that its world saves, wakes and goes back to its own solver.
+
+use kn_articulation::{ExternalKind, JointKind};
+use kn_math::DVec3;
+use kn_units::{KilogramMetersSquared, Kilograms};
+
+use crate::{BodyDesc, BodyId, JointDesc, JointId, MassProperties, Material, Pose, RowSide, Settings, Shape, World};
+
+const LONG: f64 = 2.0;
+const BAR: f64 = 40.0;
+const LINK: f64 = 1.0;
+const G: f64 = 9.806_65;
+
+fn straight(at: DVec3) -> Pose {
+    Pose::new(at, kn_math::DQuat::IDENTITY)
+}
+
+fn part(world: &mut World, at: Pose, half: DVec3, mass: f64) -> BodyId {
+    let shape = Shape::Box { half_extents: half };
+    let inertia = [0.01, 0.01, 0.01].map(KilogramMetersSquared::new);
+    let mass = MassProperties { mass: Kilograms::new(mass), inertia, volume: shape.volume() };
+    let id = world.add_body(&BodyDesc::dynamic(shape, Material::STEEL, at).with_mass(mass)).unwrap();
+    world.set_group(id, 1);
+    id
+}
+
+/// A 40 kg bar on two upright links of 2 m and 1 kg, hinged to a beam and to it along z, hanging `aside` rad: three links in
+/// a tree and a loop, and its bar goes round without turning. The links' top hinges and the bar.
+fn trapeze(aside: f64) -> (World, [JointId; 4], BodyId) {
+    let mut world = World::new(Settings::default());
+    let steel = Material::STEEL;
+    let beam = Shape::Box { half_extents: DVec3::new(2.0, 0.05, 0.05) };
+    let beam = world.add_body(&BodyDesc::fixed(beam, steel, straight(DVec3::ZERO))).unwrap();
+    world.set_group(beam, 1);
+    let down = DVec3::new(aside.sin(), -aside.cos(), 0.0) * LONG;
+    let bar = part(&mut world, straight(down), DVec3::new(0.8, 0.02, 0.02), BAR);
+    let turned = kn_math::DQuat::from_rotation_z(aside);
+    let hinge = JointKind::Hinge { limits: None };
+    let mut joints = Vec::new();
+    for x in [-0.5, 0.5] {
+        let top = DVec3::X * x;
+        let link = part(&mut world, Pose::new(top + down * 0.5, turned), DVec3::new(0.02, 0.9, 0.02), LINK);
+        // Each hinge's axis is z in the link and in the world.
+        let desc = |a: DVec3, b: DVec3| JointDesc::new(hinge, a, b, DVec3::Z);
+        let mut upper = desc(top, DVec3::Y * (0.5 * LONG));
+        upper.frame_child = turned.inverse() * upper.frame_parent;
+        let mut lower = desc(-DVec3::Y * (0.5 * LONG), top);
+        lower.frame_parent = turned.inverse() * lower.frame_child;
+        joints.push(world.add_joint(beam, link, &upper).unwrap());
+        joints.push(world.add_joint(link, bar, &lower).unwrap());
+    }
+    (world, [joints[0], joints[1], joints[2], joints[3]], bar)
+}
+
+/// How far it hangs aside, rad.
+fn angle(world: &World, bar: BodyId) -> f64 {
+    let p = world.pose(bar).unwrap().position;
+    p.x.atan2(-p.y)
+}
+
+/// It swings as `θ'' = −(g / L) (M + m) / (M + 2 m / 3 + 2 I / L²) sin θ`, its two links rods of 1 kg turned about their tops
+/// (`m L² / 4 + 0.01` each), and at rest each top hinge carries half of all its weight.
+#[test]
+fn a_trapeze_swings_and_hangs_by_its_laws() {
+    let (mut world, joints, bar) = trapeze(0.05);
+    world.set_machine_solver(true);
+    let turning = BAR * LONG * LONG + 2.0 * (LINK * 0.25 * LONG * LONG + 0.01);
+    let pull = (BAR + LINK) * G * LONG;
+    let period = core::f64::consts::TAU * (turning / pull).sqrt() * (1.0 + 0.05_f64.powi(2) / 16.0);
+    let mut crossings = Vec::new();
+    let mut was = angle(&world, bar);
+    for k in 1..=4_800 {
+        world.step();
+        assert!(world.on_machine_solver());
+        let now = angle(&world, bar);
+        if was < 0.0 && now >= 0.0 {
+            crossings.push((f64::from(k) - now / (now - was)) / 240.0);
+        }
+        was = now;
+    }
+    let took = (crossings.last().unwrap() - crossings[0]) / f64::from(u32::try_from(crossings.len() - 1).unwrap());
+    assert!((took / period - 1.0).abs() < 1e-4, "a swing of {took} s for {period}");
+    let (mut still, tops, _) = trapeze(0.0);
+    still.set_machine_solver(true);
+    for _ in 0..240 {
+        still.step();
+    }
+    for joint in [tops[0], tops[2]] {
+        let load = still.joint_load(joint).unwrap().force.length();
+        assert!((load - 0.5 * (BAR + 2.0 * LINK) * G).abs() < 1e-2, "a hinge carries {load} N");
+    }
+    let _ = joints;
+}
+
+/// A brake of 50 N·m on one top hinge holds it at 0.05 rad, where its weight turns it back by 40.2 N·m (804 N·m a radian), and slips
+/// at 0.15: it swings to where the brake has taken what the weight gave, `804 (cos θ − cos 0.15) = 50 (0.15 + θ)`, `θ` = 0.0254 on the
+/// other side, and stays.
+#[test]
+fn a_brake_holds_it_and_slips() {
+    for (aside, rests) in [(0.05, 0.05), (0.15, -0.0254)] {
+        let (mut world, joints, bar) = trapeze(aside);
+        world.set_machine_solver(true);
+        let brake = ExternalKind::Bounded { cap: 50.0, slope: 0.0, rate: 0.0 };
+        let row = world.add_external_row(&[RowSide::Joint { joint: joints[0], j: DVec3::X }], brake).unwrap();
+        for k in 0..1_200 {
+            world.step();
+            // Once it stands it sleeps, and no solver steps it.
+            assert!(k > 60 || world.on_machine_solver());
+        }
+        let at = angle(&world, bar);
+        let pull = (BAR + LINK) * G * LONG * at.sin().abs();
+        assert!((at - rests).abs() < 2e-4, "it hangs at {at}");
+        let force = world.external_row_force(row).unwrap().abs();
+        assert!((force - pull).abs() < 1e-2, "the brake gives {force} for {pull}");
+    }
+}
+
+/// A world saved in the middle of its swing goes on bit for bit, one that is told to goes on with its own solver from where it
+/// hung, and one whose bar meets a post stops at it, and stays on the solver.
+#[test]
+fn it_saves_and_goes_back_to_its_own_solver() {
+    let (mut world, _, bar) = trapeze(0.1);
+    world.set_machine_solver(true);
+    for _ in 0..100 {
+        world.step();
+    }
+    let mut read = World::restore(&world.save().unwrap()).unwrap();
+    for _ in 0..100 {
+        world.step();
+        read.step();
+    }
+    assert!(read.on_machine_solver());
+    assert_eq!(world.save().unwrap(), read.save().unwrap());
+    // Two solvers a second apart at most by what each is off the law.
+    let mut own = world.clone();
+    own.set_machine_solver(false);
+    for _ in 0..240 {
+        world.step();
+        own.step();
+    }
+    assert!(!own.on_machine_solver());
+    assert!((angle(&world, bar) - angle(&own, bar)).abs() < 1e-3);
+    let post = Shape::Box { half_extents: DVec3::new(0.1, 0.5, 0.5) };
+    let post = BodyDesc::fixed(post, Material::STEEL, straight(DVec3::new(0.95, -LONG, 0.0)));
+    world.add_body(&post).unwrap();
+    let mut met = 0.0_f64;
+    for _ in 0..960 {
+        world.step();
+        assert!(world.on_machine_solver());
+        met = met.max(world.pose(bar).unwrap().position.x);
+    }
+    // The post's near face is at 0.85 m, the bar's end 0.8 m from its middle.
+    assert!((met - 0.05).abs() < 1e-4, "it went to {met}");
+}
+
+/// A 40 kg crate on a floor of friction 0.5 pushed sideways: at 180 N, less than its 196 N of grip, it stands where it stood for
+/// ten seconds; at 220 N it goes off at (220 − 196.1) / 40 = 0.597 m/s². Two crates, one on the other, press the floor with both
+/// weights.
+#[test]
+fn crates_stand_and_slide_by_coulombs_law() {
+    let crate_on = |world: &mut World, y: f64| {
+        let shape = Shape::Box { half_extents: DVec3::splat(0.25) };
+        let mass = MassProperties {
+            mass: Kilograms::new(BAR),
+            inertia: [BAR * 0.25 / 6.0; 3].map(KilogramMetersSquared::new),
+            volume: shape.volume(),
+        };
+        let desc = BodyDesc::dynamic(shape, Material { friction: 0.5, ..Material::STEEL }, straight(DVec3::Y * y));
+        world.add_body(&desc.with_mass(mass)).unwrap()
+    };
+    let floor = |world: &mut World| {
+        let shape = Shape::Box { half_extents: DVec3::new(20.0, 0.5, 20.0) };
+        let material = Material { friction: 0.5, ..Material::STEEL };
+        world.add_body(&BodyDesc::fixed(shape, material, straight(DVec3::Y * -0.5))).unwrap()
+    };
+    let mut world = World::new(Settings::default());
+    world.set_machine_solver(true);
+    let ground = floor(&mut world);
+    let _ = [0.25, 0.75].map(|y| crate_on(&mut world, y));
+    for _ in 0..60 {
+        world.step();
+    }
+    assert!(world.on_machine_solver(), "{:?}", world.machine_refusal());
+    let mut touches = Vec::new();
+    world.touches(ground, &mut touches);
+    let carried = touches.iter().map(|t| t.force).sum::<DVec3>().length();
+    assert!((carried - 2.0 * BAR * G).abs() < 0.5, "the floor carries {carried} N");
+    for (push, a) in [(180.0, 0.0), (220.0, (220.0 - 0.5 * BAR * G) / BAR)] {
+        let mut world = World::new(Settings::default());
+        world.set_machine_solver(true);
+        let _ = floor(&mut world);
+        let body = crate_on(&mut world, 0.25);
+        let steps = 480;
+        for _ in 0..steps {
+            let at = world.pose(body).unwrap().position;
+            // Low on it, so that it does not tip.
+            world.apply_force(body, DVec3::X * push, at - DVec3::Y * 0.2);
+            world.step();
+            assert!(world.on_machine_solver());
+        }
+        let (v, w) = world.velocity(body).unwrap();
+        let want = a * f64::from(steps) / 240.0;
+        assert!((v.x - want).abs() < 0.01 && w.length() < 1e-3, "{v} {w} for {want}");
+        if a == 0.0 {
+            assert!(world.pose(body).unwrap().position.x.abs() < 1e-4);
+        }
+    }
+}
+
+/// A bar of two halves of 20 kg and 0.8 m welded end to end, hung by a hinge 0.5 m either side of the weld from two links: each
+/// link lifts its half's 196.1 N, 0.1 m outside its middle, so the weld carries no force and 19.6 N·m.
+#[test]
+fn a_weld_carries_what_its_halves_pass() {
+    let mut world = World::new(Settings::default());
+    let shape = Shape::Box { half_extents: DVec3::new(2.0, 0.05, 0.05) };
+    let beam = world.add_body(&BodyDesc::fixed(shape, Material::STEEL, straight(DVec3::ZERO))).unwrap();
+    world.set_group(beam, 1);
+    let hinge = JointKind::Hinge { limits: None };
+    let half = |side: f64| Pose::new(DVec3::new(0.4 * side, -LONG, 0.0), kn_math::DQuat::IDENTITY);
+    let halves = [-1.0, 1.0].map(|s| part(&mut world, half(s), DVec3::new(0.4, 0.02, 0.02), 0.5 * BAR));
+    let weld = JointDesc::new(JointKind::Fixed, DVec3::X * 0.4, DVec3::X * -0.4, DVec3::X);
+    let weld = world.add_joint(halves[0], halves[1], &weld).unwrap();
+    for (side, half) in [-1.0, 1.0].into_iter().zip(halves) {
+        let (top, up) = (DVec3::X * (0.5 * side), DVec3::Y * (0.5 * LONG));
+        let link = part(&mut world, straight(top - up), DVec3::new(0.02, 0.9, 0.02), LINK);
+        world.add_joint(beam, link, &JointDesc::new(hinge, top, up, DVec3::Z)).unwrap();
+        world.add_joint(link, half, &JointDesc::new(hinge, -up, DVec3::X * (0.1 * side), DVec3::Z)).unwrap();
+    }
+    world.set_machine_solver(true);
+    for _ in 0..30 {
+        world.step();
+        assert!(world.on_machine_solver());
+    }
+    let load = world.joint_load(weld).unwrap();
+    let want = 0.5 * BAR * G * 0.1;
+    assert!(load.force.length() < 0.05, "{load:?}");
+    assert!((load.moment.length() - want).abs() < 0.05, "{load:?} for {want}");
+}

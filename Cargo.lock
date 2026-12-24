@@ -4524,6 +4524,7 @@ dependencies = [
  "kn-constraint",
  "kn-contact",
  "kn-geom",
+ "kn-implicit",
  "kn-limits",
  "kn-math",
  "kn-rope",

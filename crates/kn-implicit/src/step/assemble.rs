@@ -49,6 +49,7 @@ impl Solver {
             joints,
             couplings,
             ropes,
+            units,
             contacts,
             pairs,
             group_of,
@@ -87,16 +88,8 @@ impl Solver {
             }
         }
         fold_contacts(contacts, bodies, free, group_of, pattern, factor, x, &s, again, &scratch.body_dirty);
-        for rope in ropes.iter() {
-            for (bi, f, tau) in rope.capstan_forces(bodies) {
-                let Some(gb) = group_of[bi] else { continue };
-                let ob = pattern.offset[gb];
-                let d = [f.x, f.y, f.z, tau.x, tau.y, tau.z];
-                for c in 0..6 {
-                    x[ob + c] += h * d[c];
-                }
-            }
-        }
+        fold_units(units, group_of, pattern, factor, x, (again, &scratch.body_dirty));
+        rub_rims(ropes, bodies, group_of, pattern, x, h);
         let first = pattern.dims.len() - rows.len();
         let mut e = 0;
         for (k, (group, owner)) in rows.iter_mut().enumerate() {
@@ -108,7 +101,7 @@ impl Solver {
                 }
             }
             if refill {
-                drives[k] = fill(group, *owner, (joints, &scratch.frames), couplings, ropes, bodies, &s);
+                drives[k] = fill(group, *owner, (joints, &scratch.frames), couplings, (ropes, units), bodies, &s);
             }
             let drive = drives[k];
             let gk = first + k;
@@ -141,13 +134,17 @@ impl Solver {
                         x[ob + c] += h * force * group.jac[fr][slot][c];
                     }
                 }
+                if let Owner::External(u) = *owner {
+                    let ob = pattern.offset[gb];
+                    units[u].push_on(slot, &mut x[ob..ob + 6]);
+                }
             }
         }
     }
 }
 
 /// Every joint's geometry at the bodies' present poses, those the last step ended with taken as they are.
-fn keep_frames(joints: &[crate::rows::Joint], bodies: &[Body], frames: &mut Vec<Frames>) {
+pub(super) fn keep_frames(joints: &[crate::rows::Joint], bodies: &[Body], frames: &mut Vec<Frames>) {
     // None made yet: an empty one would read as that of two bodies at the origin.
     let new = frames.len() != joints.len();
     frames.resize(joints.len(), Frames::default());
@@ -276,13 +273,49 @@ fn fold_contacts(
     }
 }
 
+/// What ropes sliding over fixed rims put on the bodies there.
+fn rub_rims(
+    ropes: &[crate::rope::Rope],
+    bodies: &[Body],
+    group_of: &[Option<usize>],
+    pattern: &crate::kkt::Pattern,
+    x: &mut [f64],
+    h: f64,
+) {
+    for (bi, f, tau) in ropes.iter().flat_map(|r| r.capstan_forces(bodies)) {
+        let Some(gb) = group_of[bi] else { continue };
+        let ob = pattern.offset[gb];
+        for (x, d) in x[ob..ob + 6].iter_mut().zip([f.x, f.y, f.z, tau.x, tau.y, tau.z]) {
+            *x += h * d;
+        }
+    }
+}
+
+/// Each external row on one body alone folded into its body's block and right side.
+fn fold_units(
+    units: &[crate::rows::Unit],
+    group_of: &[Option<usize>],
+    pattern: &crate::kkt::Pattern,
+    factor: &mut crate::kkt::Factor,
+    x: &mut [f64],
+    (again, body_dirty): (bool, &[bool]),
+) {
+    for unit in units.iter().filter(|u| u.group.is_none() && u.base.nb > 0) {
+        let body = unit.base.bodies[0];
+        let Some(g) = group_of[body] else { continue };
+        let filling = !again || body_dirty.get(body).copied().unwrap_or(true);
+        let o = pattern.offset[g];
+        unit.fold(filling.then_some(&mut factor.a[pattern.diag[g]]), &mut x[o..o + 6]);
+    }
+}
+
 /// A row group's rows from what it is; a joint's free row and drive effort.
 fn fill(
     group: &mut Rows,
     owner: Owner,
     (joints, frames): (&[crate::rows::Joint], &[Frames]),
     couplings: &[crate::solver::Coupling],
-    ropes: &[crate::rope::Rope],
+    (ropes, units): (&[crate::rope::Rope], &[crate::rows::Unit]),
     bodies: &[Body],
     s: &Settings,
 ) -> Option<(usize, f64)> {
@@ -300,6 +333,12 @@ fn fill(
             group.clear();
             if let Some(rope) = ropes.get(r) {
                 rope.span_rows(i, bodies, s.step, group);
+            }
+            None
+        }
+        Owner::External(u) => {
+            if let Some(unit) = units.get(u) {
+                unit.fill(group);
             }
             None
         }

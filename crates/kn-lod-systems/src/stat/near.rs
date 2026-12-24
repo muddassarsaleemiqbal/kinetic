@@ -27,6 +27,9 @@ pub struct Drawn {
     pub alternator: NewtonMeters,
 }
 
+/// The speed below which a vehicle whose driver wants to stand is held by its brakes, m/s: slower than an automatic creeps.
+const CRAWL: f64 = 0.02;
+
 impl StatWorld {
     /// Brings vehicle `k` near at master tick `now`: moved on to that tick and returned, to be set down as a whole
     /// vehicle where it is, and left out of the statistical steps until [`StatWorld::send_far`]. `None` if there is no
@@ -57,8 +60,10 @@ impl StatWorld {
         let h = seconds(now - a.last);
         let (kind, around) = (self.kind(&a)?, self.around(k)?);
         let asked = asks(&a, kind, around, self.ahead(k), h);
-        // Standing with no wish to go on, its driver keeps the brakes pressed, on a hill too.
-        let torque = if a.speed.value() == 0.0 && asked.force <= 0.0 {
+        // Standing with no wish to go on, its driver keeps the brakes pressed, on a hill too; and one who wants to stand
+        // presses them once all but still, and does not follow a wish of a millimetre a second.
+        let halts = a.speed.value() <= CRAWL && kind.driver.desired.value() <= CRAWL;
+        let torque = if halts || a.speed.value() == 0.0 && asked.force <= 0.0 {
             -kind.weighs(&a) * kind.braking.value() * kind.radius.value()
         } else {
             asked.at_wheels(kind)

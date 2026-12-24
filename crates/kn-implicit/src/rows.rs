@@ -1,12 +1,15 @@
 //! A row group: up to six rows over up to six bodies, each row's Jacobian, its SPOOK compliance and right side.
-//! Built by each feature: joints (`joint`), couplings (`coupling`), contacts (`contact`).
+//! Built by each feature: joints (`joint`), couplings (`coupling`), contacts (`contact`), a caller's
+//! own (`external`).
 
 mod contact;
 mod coupling;
+mod external;
 mod joint;
 
 pub(crate) use contact::{Contact, State, Surface, find_contacts, rims};
 pub(crate) use coupling::coupling_rows;
+pub(crate) use external::{Joints, Unit};
 pub(crate) use joint::{Frames, Joint, joint_rows};
 
 use kn_math::DVec3;

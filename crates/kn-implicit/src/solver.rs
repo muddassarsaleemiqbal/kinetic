@@ -6,11 +6,12 @@ use kn_math::{DMat3, DQuat, DVec3};
 
 use crate::body::{Body, Member, combine, merge};
 use crate::cargo::CargoState;
+use crate::external::{External, Given};
 use crate::kkt::{Factor, Pattern};
 use crate::model::{BodyDesc, Kind, Model, Settings};
 use crate::pair::PairState;
 use crate::rope::{Node, Rope, Span};
-use crate::rows::{BODIES, Contact, Frames, Joint, Rows, State, Surface};
+use crate::rows::{BODIES, Contact, Frames, Joint, Joints, Rows, State, Surface, Unit};
 
 /// One reaction load acting on a body (world frame): its point of application, force (N), and moment (N·m).
 #[derive(Clone, Copy, Debug, Default)]
@@ -40,6 +41,8 @@ pub(crate) enum Owner {
     Coupling(usize),
     /// A rope span: rope, span.
     Span(usize, usize),
+    /// An external row, or two sharing an ellipse, that join more than one body, by unit.
+    External(usize),
 }
 
 /// A coupling: its terms (solver joint, ratio) and the value held.
@@ -115,6 +118,10 @@ pub struct Solver {
     pub(crate) joint_of: Vec<Option<usize>>,
     pub(crate) couplings: Vec<Coupling>,
     pub(crate) ropes: Vec<Rope>,
+    /// The caller's rows, what each did last, and how the system takes them (`rows/external.rs`).
+    pub(crate) externals: Vec<External>,
+    pub(crate) given: Vec<Given>,
+    pub(crate) units: Vec<Unit>,
     pub(crate) surfaces: Vec<Surface>,
     pub(crate) contacts: Vec<Contact>,
     pub(crate) pairs: PairState,
@@ -136,7 +143,7 @@ pub struct Solver {
 }
 
 /// The moving bodies among `list`, each once, at most six.
-fn moving(list: &[usize], bodies: &[Body]) -> Vec<usize> {
+pub(crate) fn moving(list: &[usize], bodies: &[Body]) -> Vec<usize> {
     let mut out: Vec<usize> = Vec::new();
     for &i in list {
         if bodies.get(i).is_some_and(|b| !b.fixed) && !out.contains(&i) && out.len() < BODIES {
@@ -223,6 +230,9 @@ impl Solver {
             joint_of,
             couplings,
             ropes,
+            externals: Vec::new(),
+            given: Vec::new(),
+            units: Vec::new(),
             surfaces,
             contacts: Vec::new(),
             pairs,
@@ -243,7 +253,7 @@ impl Solver {
     }
 
     /// The system's groups (moving articulated bodies, then row groups) and the factor's pattern.
-    fn lay_out(&mut self) {
+    pub(crate) fn lay_out(&mut self) {
         let mut connected = vec![false; self.bodies.len()];
         for j in &self.joints {
             if let Some(c) = connected.get_mut(j.a) {
@@ -259,6 +269,12 @@ impl Solver {
                 if let Some(c) = connected.get_mut(n.body) {
                     *c = true;
                 }
+            }
+        }
+        let joints = Joints { joints: &self.joints, of: &self.joint_of };
+        for i in self.units.iter().flat_map(|u| u.named(&self.externals, &self.members, joints)) {
+            if let Some(c) = connected.get_mut(i) {
+                *c = true;
             }
         }
         let mut groups = 0;
@@ -317,6 +333,11 @@ impl Solver {
                 }
             }
         }
+        let groups = self.unit_groups();
+        for u in &mut self.units {
+            u.group = u.group.map(|k| rows.len() + k);
+        }
+        rows.extend(groups);
         let first = dims.len();
         let mut edges = Vec::new();
         let mut sign = vec![1.0; first];

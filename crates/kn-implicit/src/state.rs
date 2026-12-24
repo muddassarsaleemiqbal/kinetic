@@ -44,6 +44,9 @@ impl Solver {
         for (p, l) in &mut self.pairs.kkt_impulses {
             (*p, *l) = (*p * ratio, *l * ratio);
         }
+        for g in &mut self.given {
+            g.impulse *= ratio;
+        }
         for s in self.ropes.iter_mut().flat_map(|r| &mut r.spans) {
             s.impulse *= ratio;
         }
@@ -68,6 +71,25 @@ impl Solver {
     pub fn body_state(&self, i: usize) -> BodyState {
         let ((at, turn), (velocity, spin)) = (self.body_pose(i), self.body_velocity(i));
         BodyState { at, turn, velocity, spin }
+    }
+
+    /// Puts model body `i` where `state` says, the joints' own books left as they are: for one whose place another keeper of
+    /// it found, a hair from the solver's own.
+    pub fn put_body(&mut self, i: usize, state: &BodyState) {
+        let Some(&m) = self.members.get(i) else { return };
+        let Some(b) = self.bodies.get_mut(m.group).filter(|b| !b.fixed) else { return };
+        b.q = (state.turn * m.rot.inverse()).normalize();
+        b.x = state.at - b.q * m.at;
+        b.w = state.spin;
+        b.v = state.velocity + state.spin.cross(b.x - state.at);
+        (b.asleep, b.still) = (false, 0.0);
+    }
+
+    /// Puts joint `joint`'s free coordinate and its rate, as [`Solver::put_body`] puts a body.
+    pub fn put_joint(&mut self, joint: usize, (q, qd): (f64, f64)) {
+        if let Some(j) = self.joint_of.get(joint).copied().flatten().and_then(|j| self.joints.get_mut(j)) {
+            (j.q, j.qd) = (q, qd);
+        }
     }
 
     /// Puts model bodies where `states` says (a body and its state each), awake; a fixed body stays. The joints are

@@ -48,6 +48,7 @@ mod lined;
 mod lock;
 mod loop_shares;
 mod loose;
+mod machine;
 mod momentum;
 mod mounting;
 mod parked;

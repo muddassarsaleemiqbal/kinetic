@@ -1,0 +1,130 @@
+//! The world's external rows as the machine solver takes them: each kind as a line `J v + soft λ = target` between
+//! bounds ([`kn_implicit::Law`]).
+//!
+//! - **Compliant**, `F = −k x − c u` on the position `x` half way through the step: `soft = 1 / h (h k / 2 + c)`, `target =
+//!   −k x₀ / (h k / 2 + c)`. The solver moves places by the rates it ends with, and a spring read half way loses `ω h / 4` of
+//!   critical a radian, what the world's own rows lose (`kn-constraint`, `external.rs`), and is stable at any step: the
+//!   recurrence's determinant is `1 / (1 + ω² h² / 2)`.
+//! - **Series**, a carcass in series with a tread, by backward Euler as `kn-constraint`'s `series.rs` has it: `soft = 1 / h (h k +
+//!   c) + tread / h`, `target = drift − k u₀ / (h k + c)`.
+//! - **Unilateral**: `J v ≥ −gap / h`, and an overlap taken out as the solver takes out a stop's (SPOOK).
+//! - **Crush**: held at no more than its cap while the stroke lasts, rigid at its end.
+//! - **Bounded**, **OneWay**, **Resist**: a rate, and its bounds.
+
+use kn_articulation::{ExternalEntry, ExternalKind, ExternalSide};
+use kn_implicit::{External, Given, Grip, Law, Side};
+use kn_math::det;
+
+use super::Built;
+use crate::world::World;
+
+/// How fast the solver takes out an overlap, a share a step, and what it keeps of the rate it came in at (`kn-implicit`,
+/// `rows.rs`, `Spook` at its relaxation of two steps).
+const OUT: f64 = 4.0 / 9.0;
+const KEPT: f64 = 1.0 / 9.0;
+
+/// Whether the solver takes this row's kind.
+pub(super) fn taken(e: &ExternalEntry) -> bool {
+    e.line.is_none() && !e.mean
+}
+
+impl World {
+    /// The world's rows for a step of `h`, put to the solver.
+    pub(super) fn lend_rows(&self, built: &mut Built, h: f64) {
+        let mut rows = core::mem::take(&mut built.rows);
+        rows.clear();
+        rows.extend(self.externals.iter().map(|e| External {
+            sides: e.sides.map(|s| s.and_then(|s| self.lent_side(built, &s))),
+            law: law(e, h),
+            partner: e.partner,
+            was: Given {
+                impulse: if e.lambda_step > 0.0 { e.lambda * h / e.lambda_step } else { 0.0 },
+                rate: e.rate,
+                bound: e.saturated,
+            },
+        }));
+        self.lend_touches(built, h, &mut rows);
+        built.solver.set_externals(&rows);
+        built.rows = rows;
+    }
+
+    /// A side of a row on the working copy; `None` for one that is gone.
+    fn lent_side(&self, built: &Built, side: &ExternalSide) -> Option<Side> {
+        match *side {
+            ExternalSide::Body { body, force, local, moment } => {
+                let seat = built.seat(body)?;
+                // From the model body's centre, the composite's where it is welded into one.
+                let turn = self.pose_of(body).rotation * seat.on.rotation.inverse();
+                let lever = turn * seat.on.transform_point(local);
+                Some(Side::Body { body: seat.body, force, moment: lever.cross(force) + moment })
+            }
+            ExternalSide::Dof { joint, j } => {
+                let joint = built.joint_of.get(joint).copied().flatten()?;
+                Some(Side::Joint { joint, effort: j })
+            }
+        }
+    }
+}
+
+/// The row `e`'s law over a step of `h`.
+fn law(e: &ExternalEntry, h: f64) -> Law {
+    let grip = e.coulomb.map(|c| Grip { normal: c.normal, mu: c.mu, hold: h * c.cohesion });
+    let within = |most: f64| Law { least: -most, most, grip, ..Law::default() };
+    let pushing = |target: f64, most: f64| Law { target, least: 0.0, most, ..Law::default() };
+    // Closing `c` at most to nothing.
+    let closing = |c: f64, most: f64| {
+        let target = if c > 0.0 { -c / h } else { KEPT * e.rate - OUT * c / h };
+        pushing(target, most)
+    };
+    match e.kind {
+        ExternalKind::Bounded { cap, slope, rate } => {
+            Law { target: rate, slope: h * slope, ..within(h * det::max(cap, 0.0)) }
+        }
+        ExternalKind::OneWay { rate } => pushing(rate, f64::INFINITY),
+        ExternalKind::Resist { cap, rate } => pushing(rate, h * det::max(cap, 0.0)),
+        ExternalKind::Unilateral { gap } => closing(gap + e.moved, f64::INFINITY),
+        ExternalKind::Compliant { stiffness, damping, position, least, most } => {
+            let s = 0.5 * h * stiffness + damping;
+            if s <= 0.0 {
+                return Law::default();
+            }
+            Law {
+                soft: 1.0 / (h * s),
+                target: -stiffness * (position + e.moved) / s,
+                least: h * least,
+                most: h * most,
+                ..Law::default()
+            }
+        }
+        ExternalKind::Crush { gap, cap, stroke } => {
+            let left = gap + e.moved + stroke;
+            if left + h * e.rate <= 0.0 {
+                return closing(left, f64::INFINITY);
+            }
+            pushing(-det::max(gap + e.moved, 0.0) / h, h * det::max(cap, 0.0))
+        }
+        ExternalKind::Series { stiffness, damping, deflection, tread, drift, cap } => {
+            let s = h * stiffness + damping;
+            let (soft, back) = if s > 0.0 { (1.0 / (h * s), stiffness * deflection / s) } else { (0.0, 0.0) };
+            Law { soft: soft + det::max(tread, 0.0) / h, target: drift - back, ..within(h * det::max(cap, 0.0)) }
+        }
+    }
+}
+
+/// Keeps in the row `e` what the solver gave it over a step of `h`.
+pub(super) fn keep(e: &mut ExternalEntry, given: Given, h: f64) {
+    (e.lambda, e.lambda_step, e.load) = (given.impulse, h, given.impulse / h);
+    (e.rate, e.saturated, e.let_go) = (given.rate, given.bound, 0.0);
+    e.moved += h * given.rate;
+    if let ExternalKind::Series { stiffness, damping, deflection, tread, drift, .. } = &mut e.kind {
+        let s = h * *stiffness + *damping;
+        // While its tread holds, its carcass goes with the rim; once it slides, by its force alone (`series.rs`).
+        *deflection = if s <= 0.0 {
+            0.0
+        } else if given.bound {
+            (*damping * *deflection - given.impulse) / s
+        } else {
+            *deflection + h * (given.rate - *drift) + det::max(*tread, 0.0) * given.impulse
+        };
+    }
+}

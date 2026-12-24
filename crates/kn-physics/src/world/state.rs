@@ -210,6 +210,8 @@ pub struct World {
     pub(crate) slots: super::slots::Slots,
     /// Cargo merging's state, while it is on (`cargo.rs`).
     pub(crate) cargo: Option<super::cargo::CargoState>,
+    /// The solver a machine of many loops is stepped by whole, where the world was told to (`machine.rs`).
+    pub(crate) machine: Option<Box<super::machine::Machine>>,
     /// What was found for those who asked since the last step (`asked.rs`): no part of the world's state.
     #[serde(skip)]
     pub(crate) asked: super::asked::Asked,

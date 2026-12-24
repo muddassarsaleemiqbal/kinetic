@@ -155,6 +155,9 @@ impl World {
         }
         // The ropes' own weight on the bodies awake now, read before the lone bodies are gathered.
         phase("ropes.weight", || self.hang_rope_weights());
+        if phase("machine", || self.machine_step()) {
+            return true;
+        }
         // Who slept as the last step was solved, against who is awake now: woken by the wake above or from outside
         // (a force, a drive, a new mass) since.
         // Only a tree asleep then and awake now has walls to forget.
@@ -223,7 +226,11 @@ impl World {
         // span's, which every early search restarts, a world edited each step never slept, and the next update then
         // credited all the time since to whatever was there, a body just added too (round 13 review, finding 10).
         let sleeps = self.sleep_steps + 1 >= span;
-        phase("finish", || self.finish_step(h, sleeps));
+        if self.on_machine_solver() {
+            phase("finish", || self.machine_finish());
+        } else {
+            phase("finish", || self.finish_step(h, sleeps));
+        }
         // The ropes' mass nodes split in and merged out for the next step, before the sleep update reads the trees.
         phase("ropes.nodes", || self.update_rope_nodes());
         if self.cargo.is_some() {
