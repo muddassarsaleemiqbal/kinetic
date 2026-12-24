@@ -21,6 +21,10 @@ const PRESSING: f64 = 0.1;
 const LANDS_FROM: f64 = 0.5;
 /// The share of the swing after which the foot's placement across the heading is held (estimate, §416).
 const HOLD_FROM: f64 = 0.5;
+/// How far the aim leans out on a slope against the foot's miss across the heading from there on, over the miss, and the share of the swing over which
+/// the lean comes in (searched, §1222: 2, 3, 4, 5, 7 and 10 times).
+const LEANS: f64 = 7.0;
+const LEANING: f64 = 0.2;
 /// The share of the swing after which the foot's placement along the heading is held (estimate, §428).
 const HOLD_ALONG: f64 = 0.75;
 /// The longest a walking swing may last, over its planned time, before it is counted down.
@@ -94,11 +98,14 @@ impl Person {
             Some(least) => ankle.with_y(det::max(ankle.y, least)),
             None => ankle,
         };
-        // The leg's swing twists the pelvis, which carries the foot in across the heading (by up to 0.1 m, §582). In a
-        // turn, where the body falls to the outside, and onto a tread the aim leans out by the miss once the placement is held.
+        // The leg's swing twists the pelvis, and the knee, straightening out of its plane, carries the foot in across the heading, by up to
+        // 0.1 m (§582). In a turn, where the body falls to the outside, and onto a tread the aim leans out by the miss once the placement is
+        // held; on a slope, where the body falls over a foot that lands nearer than it was placed, by [`LEANS`] times it (§1222).
+        let sloping = sw.slope != DVec3::ZERO && path.tread.is_none() && path.nose.is_none();
         let ankle = match here {
-            Some(a) if (walk.turned || path.tread.is_some()) && s >= HOLD_FROM => {
-                ankle + across * (ankle - a).dot(across)
+            Some(a) if s >= HOLD_FROM && (sloping || walk.turned || path.tread.is_some()) => {
+                let leans = if sloping { LEANS * det::min((s - HOLD_FROM) / LEANING, 1.0) } else { 1.0 };
+                ankle + across * ((ankle - a).dot(across) * leans)
             }
             _ => ankle,
         };

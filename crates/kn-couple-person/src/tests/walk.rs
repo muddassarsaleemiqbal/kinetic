@@ -260,9 +260,18 @@ fn walks_in_snow() {
     }
 }
 
-/// How fast 8 s of walking at `speed` along x, the last four of them told to stop if it `stops`, get a person on over ground that rises `gx`
+/// What a walk of [`along`] does on its way: goes on along x, is told to stop after 4 s, or turns after 3 s and again after 6 s, by so many
+/// degrees from x toward z each time.
+#[derive(Clone, Copy, Debug)]
+enum Course {
+    On,
+    Stops,
+    Turns(f64, f64),
+}
+
+/// How fast 8 s of walking at `speed` along x, or another `course`, get a person on along x over ground that rises `gx`
 /// and `gz` m for each metre along x and z, set off standing on it, m/s; none if they fall.
-fn along((gx, gz): (f64, f64), speed: f64, stops: bool) -> Option<f64> {
+fn along((gx, gz): (f64, f64), speed: f64, course: Course) -> Option<f64> {
     let mut world = World::new(Settings::default());
     let normal = DVec3::new(-gx, 1.0, -gz).normalize();
     let layout = Layout::standing(Build::REFERENCE);
@@ -279,8 +288,14 @@ fn along((gx, gz): (f64, f64), speed: f64, stops: bool) -> Option<f64> {
     }
     let from = person.centre_of_mass(&world).0.x;
     for k in 0..240 * 8 {
-        let speed = if stops && k > 240 * 4 { 0.0 } else { speed };
-        let posture = person.walking_posture(&world, DVec3::X, MetersPerSecond::new(speed), &ground);
+        let (faces, speed) = match course {
+            Course::Stops if k > 240 * 4 => (0.0, 0.0),
+            Course::Turns(first, _) if (240 * 3..240 * 6).contains(&k) => (first, speed),
+            Course::Turns(first, second) if k >= 240 * 6 => (first + second, speed),
+            _ => (0.0, speed),
+        };
+        let heading = DQuat::from_rotation_y(-f64::to_radians(faces)) * DVec3::X;
+        let posture = person.walking_posture(&world, heading, MetersPerSecond::new(speed), &ground);
         person.hold(&mut world, &posture);
         world.step();
         let c = person.centre_of_mass(&world).0;
@@ -292,9 +307,9 @@ fn along((gx, gz): (f64, f64), speed: f64, stops: bool) -> Option<f64> {
 }
 
 /// Runs [`along`] over each, side by side.
-fn all_along<const N: usize>(runs: [((f64, f64), f64, bool); N]) -> Vec<((f64, f64), f64, Option<f64>)> {
+fn all_along<const N: usize>(runs: [((f64, f64), f64, Course); N]) -> Vec<((f64, f64), f64, Option<f64>)> {
     std::thread::scope(|all| {
-        let runs = runs.map(|(grade, speed, stops)| (grade, speed, all.spawn(move || along(grade, speed, stops))));
+        let runs = runs.map(|(grade, speed, course)| (grade, speed, all.spawn(move || along(grade, speed, course))));
         runs.into_iter().map(|(grade, speed, run)| (grade, speed, run.join().unwrap())).collect()
     })
 }
@@ -318,7 +333,7 @@ fn walks_along_ramps_at_any_speed() {
         (-0.12, 1.3),
         (-0.18, 1.2),
     ];
-    let gone = all_along(runs.map(|(grade, speed)| ((grade, 0.0), speed, false)));
+    let gone = all_along(runs.map(|(grade, speed)| ((grade, 0.0), speed, Course::On)));
     assert!(gone.iter().all(|(_, _, v)| v.is_some()), "{gone:?}");
     assert!(gone[0].2.is_some_and(|v| v < 0.5), "{gone:?}");
 }
@@ -329,7 +344,7 @@ fn walks_along_ramps_at_any_speed() {
 fn walks_along_the_side_of_a_slope_and_stops_on_it() {
     let walks =
         [((0.0, -0.12), 0.8), ((0.0, -0.17), 1.2), ((0.0, -0.02), 0.5), ((0.0, -0.13), 0.4), ((0.0, 0.15), 0.7)];
-    let gone = all_along(walks.map(|(grade, speed)| (grade, speed, false)));
+    let gone = all_along(walks.map(|(grade, speed)| (grade, speed, Course::On)));
     assert!(gone.iter().all(|(_, _, v)| v.is_some()), "{gone:?}");
     let stops = [
         ((-0.113, -0.025), 1.11),
@@ -339,6 +354,29 @@ fn walks_along_the_side_of_a_slope_and_stops_on_it() {
         ((-0.12, -0.08), 0.6),
         ((0.1, 0.08), 0.9),
     ];
-    let gone = all_along(stops.map(|(grade, speed)| (grade, speed, true)));
+    let gone = all_along(stops.map(|(grade, speed)| (grade, speed, Course::Stops)));
     assert!(gone.iter().all(|(_, _, v)| v.is_some()), "{gone:?}");
+}
+
+/// Turning twice on a slope of up to 14 % one walk in four ended on the ground: all of these. One in twelve still does, so some of them may, but
+/// not a half (§1222).
+#[test]
+fn turns_on_a_slope() {
+    let walks = [
+        ((-0.06, -0.05), 1.29, (-28.0, -26.0)),
+        ((-0.07, 0.05), 1.1, (58.0, -36.0)),
+        ((-0.07, -0.11), 0.79, (-21.0, 9.0)),
+        ((0.06, 0.02), 1.0, (33.0, -40.0)),
+        ((-0.07, 0.09), 0.93, (-69.0, 0.0)),
+        ((-0.08, -0.05), 1.21, (-16.0, 37.0)),
+        ((-0.07, -0.11), 0.73, (-28.0, 70.0)),
+        ((-0.07, 0.12), 1.2, (6.0, 44.0)),
+        ((0.12, -0.06), 0.43, (-68.0, 64.0)),
+        ((-0.11, -0.04), 0.81, (-76.0, 9.0)),
+        ((0.1, 0.0), 0.58, (-47.0, -52.0)),
+        ((0.01, 0.03), 0.74, (-49.0, -16.0)),
+    ];
+    let gone = all_along(walks.map(|(grade, speed, (first, second))| (grade, speed, Course::Turns(first, second))));
+    let fell = gone.iter().filter(|(_, _, v)| v.is_none()).count();
+    assert!(fell < 6, "{fell} fell: {gone:?}");
 }

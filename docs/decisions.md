@@ -31754,6 +31754,29 @@ the wrist will not go further, and an arm that the work is out of reach of goes 
 
 **Left:** a person who digs with it. One stroke goes well; at the second the shaft comes back too steep and they tip over it. It takes knees that bend with the trunk, or a lower hand that slides on the shaft.
 
+## 1222. On a slope the swinging foot is held to its place across the heading (`kn-couple-person` `walk/swing.rs`; person-body-balance.md §2.4) (2026-12-24)
+
+Walks that turned twice on a slope of up to 12 % each way ended on the ground 17 and 20 times in two draws of 64; none did on the level, and along the side of a slope a walk was only just steady (§1221).
+
+**What it was.** Read at each footfall and each lift: how far the foot lands from where it was placed, when, and how far inside of it the capture point lies.
+
+- *The foot came down too near.* As the knee straightens out of the plane the twisted pelvis has put it in, the foot is carried in across the heading: by 15 mm on the level, 35 mm for
+  the uphill foot, 70 to 90 mm for a foot that starts wide. The steady gait has the capture point 12 mm inside of the foot as it lands, so the body went over it. In a turn the aim leaned out by
+  the miss (§582), once.
+
+**The decision.** Where the stance foot's contacts say slope, the aim leans out in the second half of the swing by seven times the foot's miss; elsewhere it leans as before.
+
+**What it does.** Of the same two draws 7 and 5 fall, and 3 of a third (some 45 of 64 have come round to their last heading three seconds after it is asked). Along the side of a slope 1 of
+128 walks falls.
+
+**Not taken.** The same lean on the level and on steps: it upset the climb of high steps. A turn that waits for the capture point to be back inside of the front foot: 0 or 1 of 64 fell, but 27 to 43 of them
+had not come round by the end, for 17, and corners on the level were missed. Along the side of a slope, without the lean: the rear foot lifted sooner or its knee giving, feet set farther apart (34 of 64 fell
+for 15) or nearer, a wider limit to the step, the placement moved until the foot lands (22), the ankle's rest turned to the slope (no change), a shift of the weight onto the standing foot before the first
+step (it sets off with a sideways speed and falls), each leg reaching its own ground until the first foot lifts (15 of 192 turning walks fell with it and without).
+
+**Left open.** What still falls does so in a turn: the heading changes with both feet down, and the foot ahead then lies farther across the body's way than it was placed. Setting that foot wider by as much
+(all of it, or half: corners on the level were fallen out of; a third: no fewer fell) and a placement low-passed over 0.05 or 0.1 s (8 and 5 of 64) did not mend it.
+
 ## 1221. On the side of a slope a walk begins and ends with the uphill foot; the step that catches a stumble knows the slope (`kn-couple-person` `walk.rs`, `stand.rs`, `step`; person-body-balance.md §2.1, §2.4) (2026-12-24)
 
 Walks set off along the side of a slope of up to 20 % ended downhill 27 times in 64, and walks that stopped on a slope of up to 15 %, whichever way it ran, 25 times in 64, within five seconds.
@@ -31777,7 +31800,7 @@ and a foot already farther out comes down there.
 **Not taken.** Leaning the capture point's law by the ground's cross slope (55 of 64 fell), setting the footfall higher or lower as it is moved across (more fell), the stance knee bent for a step to
 the side (nothing gained), the hips arched back by 20° at most and not the 60° they flex by (fewer stops fell, but a gust of 15 m/s and a truck that drives off at 2 m/s² put people on the ground), a step that lands farther out than the capture point (no change).
 
-**Left open.** Walks that turn on a slope still fall 15 times in 64, none on the level: a walk that comes to be on the wrong foot along the hill is only just steady.
+**Left open.** Walks that turn on a slope still fall 15 times in 64, none on the level: a walk that comes to be on the wrong foot along the hill is only just steady (§1222 mends it).
 
 ## 1220. Walking down a slope, the foot goes on after the capture point until it lands (`kn-couple-person` `walk/swing.rs`; person-body-balance.md §2.4) (2026-12-24)
 
