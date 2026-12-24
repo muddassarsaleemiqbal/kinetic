@@ -33667,6 +33667,16 @@ Tried and turned down: asking for the machine with the most work left after ever
 
 **Left.** Scene G's ordinary frame is the lone solver's, not the breaking's. The pieces are read by walking every link of the tree twice, once for each side, which is the whole tree's links for a break in a large piece; a weld that handed out its members would need no walk.
 
+## 1451. The quality gate's row R7 is measured and left failing, with its test ignored (`docs/roadmap/phase-1-gate.md` R7; `kn_physics::tests::break_step`) (2026-12-24)
+
+**Context.** Row R7 asks that a ram which breaks a weld on its way lose to it the weld's breaking energy and no more, within 5 %, at 240 Hz and at 960 Hz, and the row read "by the code as read it fails; not run". A weld is checked at the end of a step and removed for the next one (§105, §109), so whatever breaks it is held by it for the whole of the step it breaks in.
+
+**Decision.** The row is now run, by a test of its own: a 50 kg ram at 5 m/s into a 20 mm weld loses 2.3378 m/s at 240 Hz and 0.6814 m/s at 960 Hz, 243 % apart, which is the step's own ratio and not a physical cost. The test stays in the tree and is ignored, so that the measurement and its numbers sit next to the code rather than in a note, and whoever lands a break inside its own step has the check ready: taking the ignore off is how the row is answered.
+
+**Rejected.** Leaving the row unrun until the fix: the row's own evidence column asked for a measurement, and the size of the gap (more than twice over, not a few percent) tells whoever takes it that nothing but breaking inside the step will do. A test that fails outright: it would stop every test run in the project until the fix lands.
+
+**Left.** The fix itself: the weld check runs once a step, so a break found at its end cannot be undone back into the substeps it should have landed in. The step loop would have to check the welds each substep and carry on with the broken one gone, which is `world/step.rs` and `world/breaks.rs`, and it changes every scene's hash where a break falls mid-step.
+
 ## 1412. The whole part of a float is read from its bits, not searched for bit by bit (`terrain.md` §2.4) (2026-12-24)
 
 The house rules forbid `as`, so `relax/share.rs` found the whole part of a float by trying each of 32 bits in turn
