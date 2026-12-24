@@ -265,6 +265,9 @@ pub(super) fn hung(
         }
         let row = world.add_external_row(&sides, part.kind(at - rest)).map_err(|e| format!("no row: {e:?}"))?;
         world.average_external_row(row, mean);
+        if matches!(on, On::Between(_)) && !off("LINE") {
+            world.follow_external_row(row, true);
+        }
         *made += &format!(
             "\n  row {on:?}: k {stiffness:.2e} ({beats:.2} rad a step), c {damping:.2e}, {ways:?}, mean {mean}, off by {:.4}",
             at - rest

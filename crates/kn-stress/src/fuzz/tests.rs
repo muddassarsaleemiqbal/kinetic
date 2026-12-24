@@ -314,9 +314,12 @@ fn vehicles_land_and_machines_lower_their_loads() {
 /// 3668, springs that rang on and grew. Then a strong damper that pushed its row on, and a stop
 /// that held one that had turned away from it (decisions §1301); friction that went by a rate its spring had turned round, and a
 /// damper by one that a gear had taken away (§1303); and arms that a stiff spring's held force and a gear's flung (§1300).
+/// Then two whose springs join members that swing past each other (§1223), and one with a stop damped 190 times over whose rate
+/// its gear had taken up (§1224).
 #[test]
 fn linkages_gain_nothing() {
-    for seed in [649, 999, 1179, 350, 2265, 6955, 54_216, 50_466, 8_605, 8_713, 110_465, 103_414, 129_630] {
+    let mended = [649, 999, 1179, 350, 2265, 6955, 54_216, 50_466, 8_605, 8_713, 110_465, 103_414, 129_630];
+    for seed in mended.into_iter().chain([14_619, 62_730, 213_823]) {
         let outcome = super::run(4_000_000_000 + seed, false);
         assert!(outcome.is_ok(), "{seed}: {:?}", outcome.err());
     }
@@ -325,10 +328,13 @@ fn linkages_gain_nothing() {
 /// Closed linkages that were flung, or gained: at rest on several stops at once, the solve's fallback working out what the
 /// pins across their plane carry as one rounding over another; let go with a gear between two four-bars; and drawn
 /// straight by their load (decisions §866). Of the last six, five were flung round within one free motion by what
-/// was held on them, and one, drawn straight with its loop 5 mm open, was turned to shut it (decisions §1300).
+/// was held on them, and one, drawn straight with its loop 5 mm open, was turned to shut it (decisions §1300). Four more
+/// were pried open by a millimetre or a few by the held force of a spring as stiff as a closed valve's oil (§1224).
 #[test]
 fn closed_linkages_gain_nothing() {
-    for seed in [8, 34, 21, 271, 583, 99, 126, 11_015, 10_812, 8_803_476, 8_805_680].map(|k| super::LOOPS + k) {
+    let mended = [8, 34, 21, 271, 583, 99, 126, 11_015, 10_812, 8_803_476, 8_805_680];
+    let pried = [8_802_482, 1_000_006_139, 2_000_004_113, 2_000_005_461];
+    for seed in mended.into_iter().chain(pried).map(|k| super::LOOPS + k) {
         assert_eq!(super::run(seed, false), Ok(()), "{seed}");
     }
 }

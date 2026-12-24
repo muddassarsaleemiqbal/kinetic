@@ -176,6 +176,7 @@ impl Hitch {
         let slack = ExternalKind::Bounded { cap: 0.0, slope: 0.0, rate: 0.0 };
         let (rod_sides, _) = rod(world, (frame, plough_body), eyes)?;
         let rod = world.add_external_row(&rod_sides, slack).ok()?;
+        world.follow_external_row(rod, true);
         let side = [RowSide::Joint { joint, j: DVec3::NEG_X }];
         let lift = world.add_external_row(&side, ExternalKind::Resist { cap: 0.0, rate: 0.0 }).ok()?;
         let (mut tines, mut heels, mut legs) = (Vec::new(), Vec::new(), Vec::new());

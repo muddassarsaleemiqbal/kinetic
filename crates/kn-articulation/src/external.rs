@@ -185,6 +185,11 @@ pub struct ExternalEntry {
     /// holds its force as it holds a rigid row's (`kn-constraint`, `held/cut.rs`).
     #[serde(default)]
     pub stiff: bool,
+    /// Whether the row acts along the line between its two body sides' points, and how far apart they stood when its
+    /// kind was set, m: a spring or a strut between two bodies, whose way and length are then read anew each substep
+    /// (`kn-constraint`, `external/line.rs`). `None` for a row that keeps the way it was given.
+    #[serde(default)]
+    pub line: Option<f64>,
 }
 
 impl ExternalEntry {
@@ -206,6 +211,7 @@ impl ExternalEntry {
             carried: false,
             let_go: 0.0,
             stiff: false,
+            line: None,
         }
     }
 }

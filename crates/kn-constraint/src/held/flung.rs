@@ -32,6 +32,13 @@ const GREW: f64 = 1.5;
 /// and stopped by the same push on its other side, its loop 15 cm open. A car's struts open theirs by a millimetre or two.
 const OPENED: f64 = 0.01;
 
+/// The same two, of a tree with the force of a row that binds held on it, or of a spring's too stiff for the substep: a closed
+/// valve's ram of 588 radians a substep beside the loops it holds. Its row undoes no more of what that force has done than
+/// the way along it. So held, a linkage all but at rest gained a tenth to a half of its energy in every substep, its loops
+/// opened by 1 to 5 mm in each, and jumped (decisions §1224).
+const PRIED: f64 = 1e-3;
+const PRIED_GREW: f64 = 1.1;
+
 /// The farthest from its hinge's axis a shaft's centre of mass may lie for it to spin in balance, m.
 const BALANCED: f64 = 1e-6;
 
@@ -111,8 +118,10 @@ impl Scene<'_> {
             |trees: &[Tree], (tree, start): &(usize, Tree)| trees.get(*tree).map_or(0.0, |t| turned(start, t, free.h));
         let flung = |(tree, start): &&(usize, Tree)| {
             self.trees.get(*tree).is_some_and(|t| {
-                turned(start, t, free.h) > TURNED
-                    && (t.kinetic_energy() > GREW * start.kinetic_energy() || self.opened(*tree) > OPENED)
+                let (now, was) = (t.kinetic_energy(), start.kinetic_energy());
+                let thrown = turned(start, t, free.h) > TURNED && (now > GREW * was || self.opened(*tree) > OPENED);
+                let pried = |k: &Held| matches!(k.row, Some(HeldRow::External(_)));
+                thrown || now > PRIED_GREW * was && start.held.iter().any(pried) && self.opened(*tree) > PRIED
             })
         };
         let mut on: Vec<usize> = starts.iter().filter(flung).map(|&(tree, _)| tree).collect();

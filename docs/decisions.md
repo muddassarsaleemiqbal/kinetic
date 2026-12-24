@@ -31754,6 +31754,49 @@ the wrist will not go further, and an arm that the work is out of reach of goes 
 
 **Left:** a person who digs with it. One stroke goes well; at the second the shaft comes back too steep and they tip over it. It takes knees that bend with the trunk, or a lower hand that slides on the shaft.
 
+## 1224. What a spring as stiff as a closed valve holds may not pry a loop open; a very strong damper on a mean force (`kn-constraint` `held/flung.rs`, `external/spring.rs`; follows §1300, §1303) (2026-12-24)
+
+**Context.** Three closed linkages that newer seeds found (6000006139, 7000004113, 7000005461), the one that §1300 left (5008802482), and an open one (4000213823) gained 14 to 105 % in a step or a few.
+
+**What it was.**
+
+1. *The loops.* Each has a row of 50 to 730 radians a substep, a stop or a ram behind a closed valve. Its force is held through the free motion, as a rigid row's is. All but at rest, the held forces balance only as
+   nearly as the linkage lies where they were solved: one opened its loops by 0.2 to 3.6 mm in every free motion, its energy up by a third to three times there, and kept a tenth to a half of it each substep, until
+   it flew. Another did so by 4.9 mm at once, from 0.6 J to 500. §1300's net asks for a part turned by 0.03 rad, and none was.
+2. *The damper.* A stop with a damper of `z = h c / m = 190` on a row whose force is its mean stood 6 cm clear of its joint, which slid at 7 m/s. The trapezoid reads the mean of the rate met and the rate left. Its joint's gear
+   and stop had taken all but half a percent of that rate away while the positions were moved; the damper still pushed for half of what had been met, and the pair left with twice its energy.
+
+**Decision.**
+
+- Where the force of a row that binds, or of a spring too stiff for the substep, is held on a tree, a free motion that opens a loop by more than 1 mm and leaves 1.1 times the kinetic energy is taken back as §1300's are.
+- On a mean force a damper reads the rate it leaves in the share `max(1/2, 1 - 1/z)` and the one it met in the rest: from `z = 2` on it stops what it met and turns none of it round. Below, the trapezoid stands, and with it
+  the couplers of trains, for which mean forces were made (#129).
+
+**Options.** 0.5 mm: cures the same, but an off-road car that winds up round a dry turn was taken back 13 times in three tests, by 0.51 to 0.93 mm. A limit of 1.2 times the energy left 7000004113. The backward rate for every damper on a mean force: it
+damps a train's slow swing more than its law asks. Stiff springs kept in the projection of blocks without a loop: it cured one linkage of eight that are left and let another go sooner.
+
+**Checked.** The five linkages of the context hold, and are tests. All 561 tests of `kn-constraint`, `kn-articulation`, `kn-physics`, `kn-couple-traction` and `kn-lod-mech` and all 754 of `kn-stress` pass on 9b091c2d with this and
+§1223.
+
+**Left.** Of the eight of §1223's 40,000 open linkages, run again with this, 6 still gain, each once in an otherwise calm run: 4000202537, 4000208067, 4000210756, 4000216620, 4000228157 and 4000228174; and of the older ones 4000017047, 4000050809, 4000053850,
+4000108507 and 4000151558. In 4000050809 a gear, a stop and a spring stand on three joints that all turn one light part, 4.3e-5 kg m² beside 60: what tells the gear's row from the stop's is 7e-7 of either, less than the solve
+takes for rounding (`dense.rs`, `DEPENDENT`), and it lets the gear go. Pivoting one row at a time where the set goes round in a circle (Júdice and Pires, 1994) changed nothing there or in any other of these. In 4000216620 a stop meets a
+spring of 328 radians a substep. None is like a machine.
+
+## 1223. A spring between two bodies acts along the line between them as they stand (`kn-constraint` `external/line.rs`, `kn-physics` `World::follow_external_row`; follows §1303) (2026-12-24)
+
+**Context.** Of the open linkages that still gained energy after §1303 most had a spring between points of two members that swing past each other, and gained a few percent a second.
+
+**What it was.** A row's direction is given with its sides, once a step, and kept in world axes. The way between two arms that pass each other at 17 m/s turns by a quarter of a radian in a step. The spring went on along the old way, and
+pushed them on along theirs; its length was off by the turn's square.
+
+**Decision.** A row between two bodies may be told to follow the line between its points. Each substep its direction and its position are then read from where the two stand, as a loop joint's are. Where its force is its mean over the substep, the
+direction is the one halfway through the substep: along the start's, two cubes that whirl about each other on a spring gained 0.17 % of their energy a substep at 0.04 rad in each. It is asked for, not the rule: a tool's row on soil or a
+cable's over an edge has a way of its own.
+
+**Checked.** Two 63 kg cubes that whirl at 10 rad/s, 1 m apart, on a spring of 8 Hz keep their distance and their energy to 1e-4 over ten seconds, at one substep a step and at four, the spring set once. Of 40,000 new open linkages (seeds from 4000200001, their
+lines let turn by up to a radian a step) 8 gain with it and 23 without. The plough's top link follows its line.
+
 ## 1222. On a slope the swinging foot is held to its place across the heading (`kn-couple-person` `walk/swing.rs`; person-body-balance.md §2.4) (2026-12-24)
 
 Walks that turned twice on a slope of up to 12 % each way ended on the ground 17 and 20 times in two draws of 64; none did on the level, and along the side of a slope a walk was only just steady (§1221).

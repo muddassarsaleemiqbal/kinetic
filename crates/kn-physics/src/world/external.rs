@@ -126,6 +126,7 @@ impl World {
             e.kind = kind;
             e.moved = 0.0;
         }
+        self.measure_line(ri);
         self.wake_external(ri);
         true
     }
@@ -146,6 +147,73 @@ impl World {
             self.wake_external(ri);
         }
         true
+    }
+
+    /// Has an external row follow the line between its two bodies' points, a spring's or a strut's: which way it acts and
+    /// how long it is are then read anew each substep from where the two stand, in place of kept as they were when its
+    /// sides were set. Its position goes by how far apart the points stand. Holds until it is called with `follows`
+    /// false. False, and counted ([`World::refused`]), for a row not in this world or one that is not on two bodies,
+    /// with opposite forces along the way between its points and no moment.
+    pub fn follow_external_row(&mut self, row: ExternalRowId, follows: bool) -> bool {
+        let ri = self.row_at(row);
+        let way = self.line_way(ri);
+        let Some(e) = self.externals.get_mut(ri).filter(|e| e.sides.iter().any(Option::is_some)) else {
+            self.refused += 1;
+            return false;
+        };
+        let along = way.filter(|_| match e.sides {
+            [
+                Some(ExternalSide::Body { force: f, moment: m, .. }),
+                Some(ExternalSide::Body { force: g, moment: n, .. }),
+                None,
+            ] => {
+                let turned = way.map_or(DVec3::ZERO, |w| g.cross(w));
+                m == DVec3::ZERO
+                    && n == DVec3::ZERO
+                    && g != DVec3::ZERO
+                    && (f + g).length() <= 1e-9 * g.length()
+                    && way.is_some_and(|w| turned.length() <= 1e-6 * g.length() * w.length())
+            }
+            _ => false,
+        });
+        if follows && along.is_none() {
+            self.refused += 1;
+            return false;
+        }
+        if e.line.is_some() != follows {
+            e.line = along.filter(|_| follows).map(DVec3::length);
+            // Its position as it stands is measured from here on.
+            e.kind = moved_kind(e.kind, e.moved);
+            e.moved = 0.0;
+            self.wake_external(ri);
+        }
+        true
+    }
+
+    /// The way from the first point of a row between two bodies to its second, as they stand; `None` for any other row
+    /// or where the two points are one.
+    fn line_way(&self, ri: usize) -> Option<DVec3> {
+        let [
+            Some(ExternalSide::Body { body: a, local: x, .. }),
+            Some(ExternalSide::Body { body: b, local: y, .. }),
+            None,
+        ] = self.externals.get(ri)?.sides
+        else {
+            return None;
+        };
+        let way = self.pose_of(b).transform_point(y) - self.pose_of(a).transform_point(x);
+        (way != DVec3::ZERO).then_some(way)
+    }
+
+    /// Reads how far apart a line row's points stand, as its position is set from now.
+    fn measure_line(&mut self, ri: usize) {
+        if self.externals.get(ri).is_none_or(|e| e.line.is_none()) {
+            return;
+        }
+        let length = self.line_way(ri).map_or(0.0, DVec3::length);
+        if let Some(e) = self.externals.get_mut(ri) {
+            e.line = Some(length);
+        }
     }
 
     /// Moves an external row onto `sides`: the same bodies and joints, in the same order, along new directions or
@@ -178,6 +246,7 @@ impl World {
             e.sides = new;
             e.moved = 0.0;
         }
+        self.measure_line(ri);
         self.wake_external(ri);
         true
     }
@@ -413,4 +482,14 @@ fn holds_position(kind: ExternalKind) -> bool {
         | ExternalKind::Resist { .. }
         | ExternalKind::Series { .. } => false,
     }
+}
+
+/// `kind` with its gap or position moved on by `moved`.
+const fn moved_kind(mut kind: ExternalKind, moved: f64) -> ExternalKind {
+    match &mut kind {
+        ExternalKind::Unilateral { gap } | ExternalKind::Crush { gap, .. } => *gap += moved,
+        ExternalKind::Compliant { position, .. } => *position += moved,
+        _ => {}
+    }
+    kind
 }

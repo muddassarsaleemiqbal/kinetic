@@ -46,6 +46,7 @@
 //! beyond `h J v`, which is what moves the positions (a body held still under gravity reads still), and `J v` alone
 //! while relaxing, the velocity kept.
 
+mod line;
 mod spring;
 
 use crate::Scene;
@@ -189,9 +190,9 @@ impl Scene<'_> {
     pub(crate) fn external_sides(&self, ei: usize) -> [Side; 3] {
         let mut sides = [Side::Still; 3];
         if let Some(e) = self.externals.get(ei) {
-            for (slot, side) in sides.iter_mut().zip(&e.sides) {
+            for (slot, side) in sides.iter_mut().zip(self.sides_now(e)) {
                 if let Some(side) = side {
-                    *slot = self.external_side(side);
+                    *slot = self.external_side(&side);
                 }
             }
         }
@@ -444,7 +445,10 @@ impl Scene<'_> {
     pub(crate) fn measure_externals(&mut self, rows: &mut [Vec<Row>], h: f64) {
         for row in rows.iter_mut().flatten() {
             let Owner::External(ei) = row.owner else { continue };
-            let Some(travel) = self.coordinate_travel(row) else {
+            let Some(at) = self.line_place(ei).or_else(|| match row.kind {
+                Kind::External { start, .. } => self.coordinate_travel(row).map(|travel| start + travel),
+                _ => None,
+            }) else {
                 if let (Some(e), Kind::External { end: Some(at), stuck, .. }) = (self.externals.get_mut(ei), row.kind) {
                     let shift = at - (base(e.kind) + e.moved);
                     e.moved += shift;
@@ -457,7 +461,6 @@ impl Scene<'_> {
             if let (Some(e), Kind::External { kind, start, curve, end, spring, gives, mean, .. }) =
                 (self.externals.get_mut(ei), &mut row.kind)
             {
-                let at = *start + travel;
                 e.moved = at - base(e.kind);
                 *curve += end.map_or(0.0, |end| at - end);
                 if let (Some(force), Some(was)) = (spring.as_mut(), *end) {

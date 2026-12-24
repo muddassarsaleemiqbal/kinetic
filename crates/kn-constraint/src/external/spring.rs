@@ -154,9 +154,11 @@ pub(super) fn averaged((k, c): (f64, f64), (least, most): (f64, f64), at: At, h:
         let both = least < 0.0 && most > 0.0;
         let rings =
             if both && at.turns && w > FAR_BEYOND { ringing(k, at.gives, h) * (1.0 - FAR_BEYOND / w) } else { 0.0 };
-        // Its damper at the mean of the rates it had and leaves, or on sides that move by their end rates, at that.
-        let (damps, was) = if at.whole { (c, 0.0) } else { (0.5 * c, at.was) };
-        let push = force - damps * was - rings * at.curve / h;
+        // Its damper at the mean of the rates it had and leaves, the nearer to the one it leaves the stronger it is
+        // ([`ends`]), or on sides that move by their end rates, at that.
+        let end = if at.whole { 1.0 } else { ends(h * c * kn_math::det::max(at.gives, 0.0)) };
+        let damps = end * c;
+        let push = force - (1.0 - end) * c * at.was - rings * at.curve / h;
         let damps = damps + rings;
         if damps > 0.0 {
             return Terms { r: v - push / damps, lo: h * least, hi: h * most, soft: 1.0 / (h * damps) };
@@ -176,6 +178,16 @@ pub(super) fn averaged((k, c): (f64, f64), (least, most): (f64, f64), at: At, h:
         hi: part * (most + held),
         soft: 1.0 / (part * s),
     }
+}
+
+/// How much of the rate a damper leaves it reads, the rest being the one it met, where its row's force is a mean: the half,
+/// a trapezoid's, up to `z = h c a = 2`, and from there on `1 - 1 / z`, by which it stops what it met and no more.
+///
+/// At the half, a damper of `z = 190` turned round the rate it met, and in one substep in which a gear had taken up all but
+/// half a percent of that rate, it pushed for all of it still: a stop of 1.8e7 N·s/m, clear of its joint by 6 cm, gave the
+/// two slides of a gear twice the energy they had (decisions §1224).
+fn ends(z: f64) -> f64 {
+    if z > 2.0 { 1.0 - 1.0 / z } else { 0.5 }
 }
 
 /// The mean of a force held within `least` and `most` as its unheld value goes evenly from `a` to `b`, and that mean's
