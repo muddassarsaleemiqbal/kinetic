@@ -11,6 +11,8 @@ use kn_math::{DQuat, DVec3, det};
 use kn_physics::{BodyDesc, BodyId, JointDesc, JointId, JointKind, Material, Pose, Settings, Shape, World};
 use kn_units::{Kilograms, Meters, Newtons, Radians};
 
+use super::rams::ram;
+
 /// A frame, s, and how fast the pulls grow, N/s.
 const FRAME: f64 = 1.0 / 60.0;
 const GROWS: f64 = 3e3;
@@ -99,6 +101,14 @@ impl Rigged {
             world.ignore_contacts(beam, body);
             let ball = JointDesc::new(JointKind::Ball, eye, DVec3::Y * (0.5 * long), DVec3::X);
             hung.push((body, world.add_joint(beam, body, &ball).ok()?, piece));
+            // The barrel of the ram under it, which it falls on: a little slimmer than the one that is seen.
+            let up = eye.with_y(HIGH + eye.y) - stands(piece, k);
+            let barrel = Shape::Cylinder { half_length: Meters::new(0.24), radius: Meters::new(0.05) };
+            let at = Pose::new(
+                stands(piece, k) + up.normalize_or(DVec3::Y) * 0.25,
+                DQuat::from_rotation_arc(DVec3::X, up.normalize_or(DVec3::Y)),
+            );
+            world.add_body(&BodyDesc::fixed(barrel, Material::STEEL, at)).ok()?;
         }
         let chain = Chain::new(Meters::new(BAR));
         Some(Self { world, hung, chain, shown: Pulled { pull: FIRST, ..Pulled::default() } })
@@ -161,6 +171,19 @@ impl Rigged {
         }
     }
 
+    /// The rams that pull the links: foot and eye.
+    #[must_use]
+    pub fn rams(&self) -> Vec<[DVec3; 2]> {
+        let hung = self.hung.iter().zip(self.shown.gave_at).zip(0_u8..);
+        hung.map(|(((body, _, piece), gave), k)| {
+            let end = DVec3::Y * (0.02 - 0.5 * LINK.0);
+            let eye = self.world.pose(*body).filter(|_| gave.is_none()).map(|p| p.transform_point(end));
+            let foot = stands(*piece, k);
+            ram(foot, eye, (DVec3::new(0.0, HIGH - 0.15, foot.z) - foot).normalize_or(DVec3::Y))
+        })
+        .collect()
+    }
+
     /// What they show.
     #[must_use]
     pub const fn standing(&self) -> Pulled {
@@ -182,6 +205,12 @@ impl Rigged {
         });
         held.collect()
     }
+}
+
+/// Where the ram stands that pulls the `k`th piece: 2.1 m from its eye along its pull.
+fn stands(piece: Piece, k: u8) -> DVec3 {
+    let (sin, cos) = det::sin_cos(aside(piece));
+    DVec3::new(0.0, HIGH - 0.15, (f64::from(k) - 3.0) * APART) + DVec3::new(sin, -cos, 0.0) * (LINK.0 + 1.55)
 }
 
 /// How far off its line a piece is pulled, rad.

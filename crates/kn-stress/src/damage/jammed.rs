@@ -15,6 +15,8 @@ use kn_physics::{
 };
 use kn_units::{KilogramsPerCubicMeter, Meters, Newtons, NewtonsPerMeter, Radians};
 
+use super::rams::ram;
+
 /// The door: across, high and thick, m, and its mass, kg; how high its middle stands, m.
 const DOOR: (DVec3, f64) = (DVec3::new(1.0, 1.1, 0.05), 25.0);
 const MIDDLE: f64 = 1.0;
@@ -222,6 +224,23 @@ impl CarDoor {
         {
             self.world.remove_body(pane);
         }
+    }
+
+    /// The ram that racks the frame's head and the one that opens the door and shuts it: foot and eye.
+    #[must_use]
+    pub fn rams(&self) -> Vec<[DVec3; 2]> {
+        let (head, stood, _) = self.head;
+        let (size, _) = DOOR;
+        let w = 0.5 * size.x + 0.052;
+        let end = DVec3::X * (0.5 * (2.0 * w + WINDOW.x + 0.22) - 0.02);
+        let racks = self.world.pose(head).map(|p| p.transform_point(end));
+        // By its latch's edge.
+        let handle = DVec3::new(0.06 - 0.5 * size.x, 0.0, 0.5 * size.z + 0.02);
+        let pulls = self.world.pose(self.door).map(|p| p.transform_point(handle));
+        vec![
+            ram(stood + end + DVec3::X * 0.7, racks, DVec3::NEG_X),
+            ram(DVec3::new(-0.75, MIDDLE, 1.75), pulls, DVec3::NEG_Z),
+        ]
     }
 
     /// How it stands.

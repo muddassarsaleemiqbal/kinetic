@@ -18,6 +18,8 @@ use kn_physics::{
 use kn_structure::{Curve, Ductility, Profile, Tempered, Unbraced};
 use kn_units::{Meters, NewtonMeters, Pascals, Radians};
 
+use super::rams::ram;
+
 /// A frame, s.
 const FRAME: f64 = 1.0 / 60.0;
 /// The steel beams' length, m, and between the held one's braces.
@@ -116,16 +118,34 @@ impl Tip {
         }
     }
 
-    /// Both beams as boxes: size, m, and place.
-    #[must_use]
-    pub fn parts(&self) -> Vec<(DVec3, Pose)> {
+    /// How far the beams sag at their middles, and how far aside the free one goes there for each radian it rolls, m.
+    fn sways(&self) -> [f64; 2] {
         let [modulus, _, _] = STEEL;
         let section = &self.free.section;
         let sag = self.push * SPAN.powi(3) / (48.0 * modulus * section.major.second_moment.value());
-        // The buckled shape: how far aside for each radian it rolls.
+        // The buckled shape.
         let pi = core::f64::consts::PI;
         let sideways = pi * pi * modulus * section.minor.second_moment.value() / (SPAN * SPAN);
-        let aside = self.free.critical().value() / sideways;
+        [sag, self.free.critical().value() / sideways]
+    }
+
+    /// The rams on their middles: foot and eye.
+    #[must_use]
+    pub fn rams(&self) -> Vec<[DVec3; 2]> {
+        let [sag, aside] = self.sways();
+        let beam = |(z, roll): (f64, f64)| {
+            let foot = DVec3::new(0.0, HIGH + 1.0, z);
+            let up = DQuat::from_rotation_x(roll) * (DVec3::Y * (0.5 * IPE[0] + 0.02));
+            ram(foot, Some(DVec3::new(0.0, HIGH - sag, z + aside * roll) + up), DVec3::NEG_Y)
+        };
+        [(-0.5 * APART, 0.0), (0.5 * APART, self.standing().roll)].map(beam).to_vec()
+    }
+
+    /// Both beams as boxes: size, m, and place.
+    #[must_use]
+    pub fn parts(&self) -> Vec<(DVec3, Pose)> {
+        let [sag, aside] = self.sways();
+        let pi = core::f64::consts::PI;
         let [depth, width, web, flange, _] = IPE;
         let mut out = Vec::new();
         for (z, roll) in [(-0.5 * APART, 0.0), (0.5 * APART, self.standing().roll)] {
@@ -238,6 +258,19 @@ impl Alloys {
                 *off |= self.world.is_broken(weld);
             }
         }
+    }
+
+    /// The rams on their ends: foot and eye.
+    #[must_use]
+    pub fn rams(&self) -> Vec<[DVec3; 2]> {
+        let tubes = self.tubes.iter().zip(self.shown.off).zip([-0.8, 0.0, 0.8]);
+        tubes
+            .map(|((&(tube, _), off), z)| {
+                let end = DVec3::new(0.5 * TUBE[0] - 0.03, 0.5 * TUBE[1] + 0.02, 0.0);
+                let eye = self.world.pose(tube).filter(|_| !off).map(|p| p.transform_point(end));
+                ram(DVec3::new(0.18 + TUBE[0], 2.5, z), eye, DVec3::NEG_Y)
+            })
+            .collect()
     }
 
     /// What they show.

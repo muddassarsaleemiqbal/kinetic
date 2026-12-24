@@ -474,6 +474,23 @@ impl TestingMachine {
         if let Test::Giving(all) = &self.test { all.drawn(body) } else { None }
     }
 
+    /// The rams on its specimens, but for the first four stations': the foot and the eye of each, [`super::SHUT`] apart where it holds nothing.
+    #[must_use]
+    pub fn rams(&self) -> Vec<[DVec3; 2]> {
+        match &self.test {
+            Test::Tip(tip) => tip.rams(),
+            Test::Alloy(tubes) => tubes.rams(),
+            Test::Door(door) => door.rams(),
+            Test::Sections(beams) => beams.rams(),
+            Test::Unheld(beams) => beams.rams(),
+            Test::Lashed(deck) => deck.rams(),
+            Test::Rigged(gear) => gear.rams(),
+            Test::Parting(ropes) => ropes.rams(),
+            Test::Snapping(arms) => arms.rams(),
+            _ => Vec::new(),
+        }
+    }
+
     /// Where the drums of its winches stand, and how far each has turned about x, rad, and how fast, rad/s; none at another station.
     #[must_use]
     pub fn drums(&self) -> Vec<(DVec3, [f64; 2])> {

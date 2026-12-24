@@ -9,6 +9,8 @@ use kn_math::{DQuat, DVec3};
 use kn_physics::{Anchor, BodyDesc, BodyId, Material, Pose, RopeDesc, Settings, Shape, World};
 use kn_units::{Meters, Newtons, Seconds};
 
+use super::rams::ram;
+
 /// A frame, s, and how fast the pulls grow, N/s.
 const FRAME: f64 = 1.0 / 60.0;
 const GROWS: f64 = 8e3;
@@ -96,6 +98,18 @@ impl Parting {
                 }
             }
         }
+    }
+
+    /// The rams that draw the blocks: foot and eye.
+    #[must_use]
+    pub fn rams(&self) -> Vec<[DVec3; 2]> {
+        let blocks = self.ropes.iter().zip([-APART, 0.0, APART]);
+        blocks
+            .map(|((block, ..), z)| {
+                let eye = self.world.pose(*block).map(|p| p.transform_point(DVec3::X * 0.22));
+                ram(DVec3::new(0.5 * LONG + 2.6, HIGH, z), eye, DVec3::NEG_X)
+            })
+            .collect()
     }
 
     /// What they show.

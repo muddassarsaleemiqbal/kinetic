@@ -110,6 +110,13 @@ fn framed(lab: &Lab) -> Option<(DVec3, DVec3)> {
             Station::Bolt | Station::Weld => across(DVec3::new(0.0, 1.5, 0.0), 0.8),
             // The winches' drums stand five metres up, so the span of what moves leaves them off the top of the picture.
             Station::Wound => across(DVec3::new(0.6, 2.9, 0.0), 9.0),
+            Station::Skin => across(DVec3::new(0.0, 1.35, 0.0), 3.2),
+            Station::Tip => Some((DVec3::new(4.4, 3.2, 5.2), DVec3::new(0.0, 1.4, 0.0))),
+            // Beside one another along z: seen from before their ends.
+            Station::Alloy | Station::Sections => Some((DVec3::new(4.6, 2.6, 3.0), DVec3::new(0.8, 1.45, 0.0))),
+            Station::Unheld => Some((DVec3::new(8.0, 3.6, 5.2), DVec3::new(1.8, 1.5, 0.0))),
+            Station::Snapping => Some((DVec3::new(3.4, 2.4, 2.8), DVec3::new(-0.1, 1.2, 0.0))),
+            Station::Rigged => Some((DVec3::new(6.2, 3.0, 4.2), DVec3::new(0.6, 1.25, 0.0))),
             _ => None,
         },
         Rig::Crash(_) if lab.against != Against::Wall => Some((DVec3::new(9.0, 3.6, 5.5), DVec3::new(4.0, 0.9, 0.0))),

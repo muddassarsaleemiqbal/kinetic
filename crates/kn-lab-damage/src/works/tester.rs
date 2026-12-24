@@ -42,7 +42,18 @@ pub(super) const fn which(machine: &TestingMachine) -> u8 {
         Station::Bolt => 202,
         Station::Weld => 203,
         Station::Wound => 204,
-        _ => 0,
+        Station::Tip => 205,
+        Station::Alloy => 206,
+        Station::Door => 207,
+        Station::Sections => 208,
+        Station::Unheld => 209,
+        Station::Lashed => 210,
+        Station::Rigged => 211,
+        Station::Parting => 212,
+        Station::Snapping => 213,
+        Station::Skin => 214,
+        // Their weights, their wrenches and their lifting ram are the stations' own.
+        Station::Jib | Station::Giving | Station::Seizing => 0,
     }
 }
 
@@ -55,7 +66,7 @@ pub(super) fn bits(machine: &TestingMachine, speed: f64) -> Vec<Bit> {
         Gauge::Bolt { state, .. } => bolt(&mut out, state),
         Gauge::Weld { utilisation, .. } => weld(&mut out, utilisation >= 1.0),
         Gauge::Wound(_) => winches(&mut out, machine),
-        _ => {}
+        _ => super::presses::show(&mut out, machine),
     }
     out.bits
 }

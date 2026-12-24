@@ -9,6 +9,8 @@ use kn_math::{DQuat, DVec3, det};
 use kn_physics::{BodyDesc, BodyId, Drive, JointDesc, JointId, JointKind, Material, Pose, Settings, Shape, World};
 use kn_units::{CubicMeters, Kilograms, Meters, NewtonMeterSecondsPerRadian, NewtonMeters, Newtons};
 
+use super::rams::ram;
+
 /// The crates' size, m, their mass, kg, and wood's friction on wood (EN 12195-1, planed wood on a wooden floor).
 const CRATE: DVec3 = DVec3::new(1.2, 0.7, 1.2);
 const HEAVY: f64 = 1000.0;
@@ -133,6 +135,13 @@ impl Lashed {
             }
             *pull = strap.iter().flat_map(Lashing::pulls).map(Newtons::value).fold(0.0, f64::max);
         }
+    }
+
+    /// The ram under the deck: foot and eye.
+    #[must_use]
+    pub fn rams(&self) -> Vec<[DVec3; 2]> {
+        let eye = self.world.pose(self.deck).map(|p| p.transform_point(DVec3::new(0.3, -0.5 * DECK.y - 0.025, 0.0)));
+        vec![ram(DVec3::new(0.3, 0.06, 0.0), eye, DVec3::Y)]
     }
 
     /// What they show.

@@ -3,7 +3,6 @@
 
 use kn_geom::Shape;
 use kn_math::{DQuat, DVec3};
-use kn_shell::draw::f32_of;
 use kn_shell::works::{IRON, STEEL, VEIL, Works, rod};
 use kn_shell::{Paint, Placed};
 use kn_stress::damage::{SHUT, Station, TestingMachine};
@@ -14,6 +13,8 @@ const BARREL: f64 = SHUT - 0.05;
 /// The deck's ram: its tubes' widths, the outermost first, how long each is, m, and how far each comes out.
 const TUBES: [f64; 5] = [0.20, 0.17, 0.14, 0.11, 0.08];
 const EACH: [f64; 2] = [0.40, 0.44];
+/// The door skin's frame: its half breadth and length to its legs, and the height of its underside, m.
+const FRAME: [f64; 3] = [0.54, 0.44, 0.8];
 /// How high the air gun's muzzle stands, how long its barrel is and how wide, m.
 const MUZZLE: f64 = 1.39;
 const GUN: [f64; 2] = [0.75, 0.07];
@@ -22,14 +23,29 @@ const GUN: [f64; 2] = [0.75, 0.07];
 pub(super) fn show(out: &mut Works, machine: &TestingMachine) {
     let rams = machine.rams();
     match machine.station {
-        Station::Tip | Station::Alloy | Station::Sections | Station::Unheld => overhead(out, &rams),
+        Station::Tip => {
+            overhead(out, &rams);
+            // The rail that the held beam's braces are bolted to, on its posts.
+            out.put(Shape::cuboid(DVec3::new(5.6, 0.14, 0.09)), IRON, Placed::at(DVec3::new(0.0, 1.6, -1.42)));
+            for x in [-2.5, 2.5] {
+                out.put(Shape::cuboid(DVec3::new(0.12, 1.55, 0.07)), VEIL, Placed::at(DVec3::new(x, 0.77, -1.42)));
+            }
+        }
+        Station::Alloy | Station::Sections | Station::Unheld => overhead(out, &rams),
         Station::Snapping => {
             // The arms' three, and the two on the posts behind.
             let (arms, posts) = rams.split_at_checked(3).unwrap_or((&rams, &[]));
             overhead(out, arms);
             overhead(out, posts);
         }
-        Station::Rigged | Station::Parting | Station::Door => beside(out, &rams),
+        Station::Rigged => {
+            beside(out, &rams);
+            // The beam it all hangs from, on its legs.
+            for z in [-2.8, 2.8] {
+                out.put(Shape::cuboid(DVec3::new(0.14, 2.32, 0.14)), VEIL, Placed::at(DVec3::new(0.0, 1.155, z)));
+            }
+        }
+        Station::Parting | Station::Door => beside(out, &rams),
         Station::Lashed => rams.iter().for_each(|r| under(out, *r)),
         Station::Skin => gun(out),
         _ => {}
@@ -58,7 +74,8 @@ fn beside(out: &mut Works, rams: &[[DVec3; 2]]) {
         out.ram([foot, eye], RAM, BARREL);
         let tall = foot.y + 0.1;
         let away = (foot - eye).with_y(0.0).normalize_or_zero();
-        let (size, off) = if tall > 0.2 { (DVec3::new(0.22, tall, 0.22), 0.09) } else { (DVec3::new(0.3, 0.06, 0.3), 0.0) };
+        let (size, off) =
+            if tall > 0.2 { (DVec3::new(0.22, tall, 0.22), 0.09) } else { (DVec3::new(0.3, 0.06, 0.3), 0.0) };
         let turn = DQuat::from_rotation_arc(DVec3::X, if off > 0.0 { away } else { DVec3::X });
         let at = (foot + away * off).with_y(0.5 * size.y - 0.004);
         out.put(Shape::cuboid(size), VEIL, Placed::at(at).turned(turn));
@@ -88,7 +105,7 @@ fn under(out: &mut Works, [foot, eye]: [DVec3; 2]) {
     out.put(rod(0.3, 0.05), IRON, Placed::at(eye).turned(kn_shell::works::across()));
 }
 
-/// The air gun over the door's skin: its barrel, its breech and tank, and the frame it hangs in.
+/// The air gun over the door's skin: its barrel, its breech and tank, and the frame it hangs in; and the legs of the skin's own.
 fn gun(out: &mut Works) {
     let [long, radius] = GUN;
     let upright = DQuat::from_rotation_z(core::f64::consts::FRAC_PI_2);
@@ -99,20 +116,24 @@ fn gun(out: &mut Works) {
     let top = MUZZLE + long + 0.14;
     out.put(rod(0.6, 0.14), blue, Placed::at(DVec3::new(0.0, top + 0.2, 0.0)));
     out.put(Shape::cuboid(DVec3::new(1.9, 0.12, 0.16)), IRON, Placed::at(DVec3::Y * top));
+    let [x, z, under] = FRAME;
+    for (x, z) in [(-x, -z), (-x, z), (x, -z), (x, z)] {
+        let leg = Shape::cuboid(DVec3::new(0.07, under + 0.02, 0.07));
+        out.put(leg, IRON, Placed::at(DVec3::new(x, 0.5 * under, z)));
+    }
     for x in [-0.88, 0.88] {
         out.put(Shape::cuboid(DVec3::new(0.11, top, 0.11)), VEIL, Placed::at(DVec3::new(x, 0.5 * top - 0.005, 0.0)));
     }
 }
 
-/// How far a ram's rod is out over its barrel, for the test.
-#[cfg(test)]
-fn out_by([foot, eye]: [DVec3; 2]) -> f32 {
-    f32_of((eye - foot).length())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// How long a ram is from its foot to its eye, m.
+    fn long([foot, eye]: [DVec3; 2]) -> f64 {
+        (eye - foot).length()
+    }
 
     /// Every ram's rod reaches from its barrel to what it works on, moves as the station is worked, and is drawn in once that is off.
     #[test]
@@ -131,16 +152,16 @@ mod tests {
             let mut machine = TestingMachine::new(station);
             let first = machine.rams();
             assert!(!first.is_empty(), "{station:?}");
-            let mut moved = vec![0.0_f32; first.len()];
+            let mut moved = vec![0.0_f64; first.len()];
             for _ in 0..(seconds * 60) {
                 machine.frame();
                 let now = machine.rams();
                 assert_eq!(now.len(), first.len(), "{station:?}");
                 for ((now, first), moved) in now.iter().zip(&first).zip(&mut moved) {
-                    *moved = moved.max((out_by(*now) - out_by(*first)).abs());
+                    *moved = moved.max((long(*now) - long(*first)).abs());
                     let most = if station == Station::Lashed { 2.05 } else { 3.0 };
                     let least = if station == Station::Lashed { 0.40 } else { SHUT - 0.03 };
-                    assert!((least..most).contains(&f64::from(out_by(*now))), "{station:?} {}", out_by(*now));
+                    assert!((least..most).contains(&long(*now)), "{station:?} {}", long(*now));
                 }
             }
             assert!(moved.iter().any(|m| *m > 0.02), "{station:?} {moved:?}");

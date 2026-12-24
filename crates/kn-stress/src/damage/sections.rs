@@ -15,6 +15,8 @@ use kn_physics::{
 use kn_structure::Ductility;
 use kn_units::{CubicMeters, KilogramMetersSquared, Kilograms, Meters};
 
+use super::rams::ram;
+
 /// A frame, s.
 const FRAME: f64 = 1.0 / 60.0;
 /// How far out they stand, m, how fast the loads grow, N/s, and how far to the side the arm reaches, m.
@@ -132,6 +134,29 @@ impl Sections {
                 }
             }
         }
+    }
+
+    /// The rams on their ends: foot and eye.
+    #[must_use]
+    pub fn rams(&self) -> Vec<[DVec3; 2]> {
+        let beams = self.beams.iter().zip(self.shown.off_at).zip([-2.5, -1.5, -0.5, 0.5, 1.5, 2.5]);
+        beams
+            .map(|((b, off), z)| {
+                let half = match b.section {
+                    _ if b.aside > 0.0 => 0.025,
+                    Section::I { width, .. } if (z + 1.5_f64).abs() < 0.1 => 0.5 * width.value(),
+                    Section::I { depth, .. } => 0.5 * depth.value(),
+                    Section::Box { height, .. } => 0.5 * height.value(),
+                    _ => 0.5 * BAR,
+                };
+                // The one that lies flat has its own y along the wall.
+                let up = |p: Pose| {
+                    p.position + p.rotation * DVec3::new(0.5 * LONG - 0.03, 0.0, b.aside) + DVec3::Y * (half + 0.02)
+                };
+                let eye = self.world.pose(b.body).filter(|_| off.is_none()).map(up);
+                ram(DVec3::new(0.18 + LONG, HIGH + 1.0, z * APART + b.aside), eye, DVec3::NEG_Y)
+            })
+            .collect()
     }
 
     /// What they show.

@@ -32192,4 +32192,17 @@ The person lab's panel wrote a degree sign that the font does not have; it goes 
 **Found by the films.** A planing boat's spray lost each streak as its middle went under, so that the row's end stood in the water, over it and in it again from one picture to the next: a
 streak goes once its higher end is under (`runabout.rs`). A rail whose last gap at a frog ends where its line does was laid with no length, a mesh with no points (CK-3).
 
+---
+
+## 1252. Every other ram of the testing machine is seen too (`damage-wear.md` §8.2, bench 1; `PLAN.md` §14.2) (2026-12-24)
+
+Ten more of its stations pushed, pulled, tipped or struck their specimens with a force and nothing to see that made it; the session that read the damage lab in pictures (§1332)
+found the same.
+
+**The decision.** A station says where its rams stand and what their eyes are on (`TestingMachine::rams`, `damage/rams.rs`), since it alone knows where it puts its force; the lab draws them
+and what holds them (`works/presses.rs`). Gantries over the beams, tubes and arms that are pushed down, posts beside the lifting gear, the ropes, the racked frame and its door, a lorry's
+ram of four plungers under the deck that tips, and an air gun whose balls strike the door's skin. A ram whose specimen has broken off is drawn in. The rods over the two pressed posts, which hung
+in the air, are those rams' now. The barrels under the lifting gear are bodies, a little slimmer than they are seen, so that what falls lies on them and not in them.
+
+**Left as they are:** the jib, whose load hangs from its head; the frames and the boom, whose ram was a body already; and the nuts, each with its wrench.
 

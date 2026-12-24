@@ -11,6 +11,8 @@ use kn_physics::{BodyDesc, BodyId, JointDesc, JointId, JointKind, Material, Pose
 use kn_structure::{Ductility, JointLoad, Member, Section};
 use kn_units::Meters;
 
+use super::rams::ram;
+
 /// A frame, s, and the arms' length and section, m.
 const FRAME: f64 = 1.0 / 60.0;
 const ARM: f64 = 0.5;
@@ -130,6 +132,21 @@ impl Snapping {
         }
     }
 
+    /// The rams on the arms' tips and on the posts: foot and eye.
+    #[must_use]
+    pub fn rams(&self) -> Vec<[DVec3; 2]> {
+        let arms = self.arms.iter().zip(self.shown.broke_at).zip(PLACES).map(|(((arm, ..), broke), z)| {
+            let end = DVec3::new(0.5 * ARM - 0.02, 0.5 * SECTION.0 + 0.02, 0.0);
+            let eye = self.world.pose(*arm).filter(|_| broke.is_none()).map(|p| p.transform_point(end));
+            ram(DVec3::new(0.135 + ARM, HIGH + 0.9, z), eye, DVec3::NEG_Y)
+        });
+        let posts = self.shown.crushed_at.iter().zip([-0.4, 0.4]).map(|(crushed, z)| {
+            let tall = if crushed.is_some() { 0.05 } else { 0.5 };
+            ram(DVec3::new(-0.9, HIGH + 0.9, z), Some(DVec3::new(-0.9, 0.21 + tall, z)), DVec3::NEG_Y)
+        });
+        arms.chain(posts).collect()
+    }
+
     /// What they show.
     #[must_use]
     pub const fn standing(&self) -> Snapped {
@@ -147,7 +164,6 @@ impl Snapping {
             out.push((DVec3::new(0.4, 0.1, 0.4), Pose::at(foot + DVec3::Y * 0.06)));
             out.push((DVec3::new(wide, tall, wide), Pose::at(foot + DVec3::Y * (0.11 + 0.5 * tall))));
             out.push((DVec3::new(0.3, 0.08, 0.3), Pose::at(foot + DVec3::Y * (0.15 + tall))));
-            out.push((DVec3::new(0.12, 0.5, 0.12), Pose::at(foot + DVec3::Y * (0.44 + tall))));
         }
         out
     }

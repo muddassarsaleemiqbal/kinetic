@@ -13,6 +13,8 @@ use kn_physics::{
 use kn_structure::Ductility;
 use kn_units::{CubicMeters, KilogramMetersSquared, Kilograms, Meters};
 
+use super::rams::ram;
+
 /// A frame, s.
 const FRAME: f64 = 1.0 / 60.0;
 /// How far out they stand, m, and how fast the loads grow, N/s.
@@ -132,6 +134,26 @@ impl LongBeams {
                 *rolled = bent.roll;
             }
         }
+    }
+
+    /// The rams on their ends: foot and eye.
+    #[must_use]
+    pub fn rams(&self) -> Vec<[DVec3; 2]> {
+        let shown = self.shown.off_at.iter().zip(self.shown.rolled);
+        let beams = self.beams.iter().zip(shown).zip([-3.0, -2.0, -1.0, 0.0, 1.0, 2.0, 3.0]);
+        beams
+            .map(|((b, (off, roll)), z)| {
+                let [_, side] = b.hung;
+                // On the bracket it hangs from, or on the beam's own top.
+                let top = plates(&b.section).iter().map(|(size, at)| at[0] + 0.5 * size[0]).fold(0.0, f64::max);
+                let (up, turn) = if side.abs() > 0.005 { (0.01, 0.0) } else { (top, roll) };
+                let at = DVec3::X * (0.5 * LONG - 0.02);
+                let over = kn_math::DQuat::from_rotation_x(turn) * (DVec3::Y * (up + 0.02));
+                let eye = self.world.pose(b.body).filter(|_| off.is_none());
+                let eye = eye.map(|p| p.transform_point(at + over + DVec3::Z * side));
+                ram(DVec3::new(0.2 + LONG, HIGH + 1.0, z * APART + side), eye, DVec3::NEG_Y)
+            })
+            .collect()
     }
 
     /// What they show.

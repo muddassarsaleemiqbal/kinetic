@@ -14,6 +14,7 @@ use kn_stress::damage::{Instruments, Shutter, Stand, Workshop, Wreck};
 use crate::sim::{Lab, Rig};
 
 mod loom;
+mod presses;
 mod tester;
 
 /// Where the workshop's stand is, before the car, and how high its shaft lies, m. Its parts are drawn five times their size.
