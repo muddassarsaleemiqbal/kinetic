@@ -47,6 +47,15 @@ pub(crate) struct Stamp<S: Scalar> {
     jac: Vec<S>,
 }
 
+/// What a commit reads of a part ([`Network::commit_elements`]).
+#[derive(Clone, Copy, Debug, Default)]
+struct PartCommit {
+    skipped: bool,
+    track: bool,
+    newton: bool,
+    dt: Option<f64>,
+}
+
 /// An element handed out to change, and its stamp before.
 #[derive(serde::Serialize, serde::Deserialize)]
 pub(crate) struct Touch<S: Scalar> {
@@ -90,7 +99,15 @@ fn stamp_of<S: Scalar>(e: &dyn Element<S>, ctx: &Ctx, x: &[S], v: &mut Vec<S>, o
 /// Gathers terminal potentials `terms` from `x` into stack buffer `stack` (falling back to heap `vec` above 8 terms).
 #[inline]
 fn gather_terms<'a, S: Scalar>(terms: &[crate::Node], x: &[S], stack: &'a mut [S; 8], vec: &'a mut Vec<S>) -> &'a [S] {
-    if let Some(dst) = stack.get_mut(..terms.len()) {
+    let at = |n: &crate::Node| x.get(n.index()).copied().unwrap_or(S::ZERO);
+    // Nearly every element has two or three.
+    if let [a, b] = terms {
+        [stack[0], stack[1]] = [at(a), at(b)];
+        &stack[..2]
+    } else if let [a, b, c] = terms {
+        [stack[0], stack[1], stack[2]] = [at(a), at(b), at(c)];
+        &stack[..3]
+    } else if let Some(dst) = stack.get_mut(..terms.len()) {
         for (slot, n) in dst.iter_mut().zip(terms) {
             *slot = x.get(n.index()).copied().unwrap_or(S::ZERO);
         }
@@ -274,7 +291,19 @@ impl<S: Scalar> Network<S> {
         let any_track = latency && self.components.iter().any(|c| c.cooldown == 0);
         let changed: Vec<AtomicBool> =
             if any_track { (0..self.components.len()).map(|_| AtomicBool::new(false)).collect() } else { Vec::new() };
-        let (ctx, x, owner, components) = (self.ctx, &self.x, &self.owner, &self.components);
+        let (ctx, x, owner) = (self.ctx, &self.x, &self.owner);
+        // What the commit asks of each element's part, read once: whether it was skipped, whether its stamps are
+        // compared, whether a linear network solved it by Newton's method, and its own step if it has one.
+        let parts: Vec<PartCommit> = self
+            .components
+            .iter()
+            .map(|c| PartCommit {
+                skipped: latency && c.skipped,
+                track: any_track && c.cooldown == 0,
+                newton: c.newton,
+                dt: c.commit_dt,
+            })
+            .collect();
         let (touched, steady, changed_ref) = (&self.touched, &self.steady, &changed);
         let parked = &self.parked;
         let (linear, x_start) = (self.settings.linear, &self.x_start);
@@ -285,30 +314,25 @@ impl<S: Scalar> Network<S> {
                 return;
             }
             let part = owner.get(g).copied().unwrap_or(usize::MAX);
-            let c = components.get(part);
-            if latency {
-                let is_steady = steady.get(g).copied().unwrap_or(false);
-                if is_steady && c.is_some_and(|c| c.skipped) && touched.get(g).is_none_or(|&t| t & DIRTY == 0) {
-                    return;
-                }
+            let c = parts.get(part).copied().unwrap_or_default();
+            let is_steady = latency && steady.get(g).copied().unwrap_or(false);
+            if is_steady && c.skipped && touched.get(g).is_none_or(|&t| t & DIRTY == 0) {
+                return;
             }
-            let track = any_track
-                && c.is_some_and(|c| c.cooldown == 0)
-                && !steady.get(g).copied().unwrap_or(false)
-                && changed_ref.get(part).is_some_and(|b| !b.load(Ordering::Relaxed));
+            let track = c.track && !is_steady && changed_ref.get(part).is_some_and(|b| !b.load(Ordering::Relaxed));
             if track {
                 stamp_of(e.as_ref(), &ctx, x, v_vec, before);
             }
             let terms = e.terminals();
             let mut v_stack = [S::ZERO; 8];
             let v_slice = gather_terms(terms, x, &mut v_stack, v_vec);
-            if linear && !c.is_some_and(|c| c.newton) {
+            if linear && !c.newton {
                 let mut f_stack = [S::ZERO; 8];
                 let f_slice = gather_terms(terms, x_start, &mut f_stack, from_vec);
                 e.commit_linear(&ctx, f_slice, v_slice);
                 return;
             }
-            match c.and_then(|c| c.commit_dt) {
+            match c.dt {
                 Some(h) => e.commit(&Ctx { dt: kn_units::Seconds::new(h), ..ctx }, v_slice),
                 None => e.commit(&ctx, v_slice),
             }

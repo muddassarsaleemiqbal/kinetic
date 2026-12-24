@@ -7,7 +7,7 @@
 
 use super::plan::{Kind, LinEdge, MOST_TERMINALS, Plan, Shape};
 use crate::Scalar;
-use crate::element::{Ctx, Element};
+use crate::element::{Ctx, Element, Line};
 
 /// One node's branches of one kind: those to its parent (the flow from the parent into them, `g (x_p − x) + c`), its
 /// shunts (the flow out, `g x + b`), its share of the Jacobian's diagonal, and the flows out of it where they were
@@ -58,16 +58,24 @@ impl<S: Scalar> Part<S> {
         }
         let mut e = Evaluated::default();
         let mut edges = plan.records.lin_edges.iter();
+        // Zero while every branch told so far is finite: anything else times zero is not a number, and stays in the sum.
+        let mut sound = S::ZERO;
         for lin in &plan.records.lins {
             let n = usize::from(lin.n);
-            for (vi, &node) in e.v.get_mut(..n)?.iter_mut().zip(&lin.nodes) {
-                *vi = *x.get(index(node))?;
+            // A terminal the element has not got reads the reference.
+            let [a, b, c, d] = lin.nodes.map(index);
+            e.v = [*x.get(a)?, *x.get(b)?, *x.get(c)?, *x.get(d)?];
+            let element = all.get(index(lin.element))?;
+            let mut lines = [Line::default(); 2];
+            if lin.in_order && element.lines(ctx, e.v.get(..n)?, &mut lines) {
+                self.add_lines(&mut edges, lin.edges, &e.v, (&lines, &lines), &mut sound)?;
+                continue;
             }
             // Whole fixed arrays, zeroed by a few stores where a slice's fill calls `memset`; only the first `n`
             // and `n * n` are read.
             e.f = [S::ZERO; MOST_TERMINALS];
             e.j = [S::ZERO; MOST_TERMINALS * MOST_TERMINALS];
-            all.get(index(lin.element))?.eval(ctx, e.v.get(..n)?, e.f.get_mut(..n)?, e.j.get_mut(..n * n)?);
+            element.eval(ctx, e.v.get(..n)?, e.f.get_mut(..n)?, e.j.get_mut(..n * n)?);
             e.n = n;
             let ok = match lin.kind {
                 Kind::General => holds(plan.shapes.get(index(lin.k))?, &e),
@@ -77,6 +85,55 @@ impl<S: Scalar> Part<S> {
                 return None;
             }
             self.add_edges(&mut edges, lin.edges, &e, &e.f)?;
+        }
+        sound.finite().then_some(())
+    }
+
+    /// Adds the next `count` of `edges`, one element's branches as [`Element::lines`] gave them at its terminal
+    /// potentials `v`: each sum the one [`Part::add_edges`] makes from the same numbers read out of a Jacobian.
+    /// `here` holds their flows where the iteration stands. `None` if a slope is below zero; `sound` stops being zero
+    /// if a number is not finite.
+    #[inline(always)]
+    pub(super) fn add_lines<'a>(
+        &mut self,
+        edges: &mut impl Iterator<Item = &'a LinEdge>,
+        count: u8,
+        v: &[S; MOST_TERMINALS],
+        (lines, here): (&[Line<S>; 2], &[Line<S>; 2]),
+        sound: &mut S,
+    ) -> Option<()> {
+        // Terminal `t`'s branch's slope, and the flow into the element there, out at a pair's second: as linearised, and
+        // where the iteration stands.
+        let mut side = |t: u8| {
+            let into = |l: &Line<S>| if t.is_multiple_of(2) { l.flow } else { S::ZERO - l.flow };
+            let k = usize::from(t / 2);
+            let (l, x) = (lines.get(k)?, here.get(k)?);
+            *sound += (l.slope + l.flow + x.flow) * S::ZERO;
+            (l.slope.parts()[0] >= 0.0).then_some((l.slope, into(l), into(x)))
+        };
+        for _ in 0..count {
+            match *edges.next()? {
+                LinEdge::Up { child, parent, parent_side, child_side } => {
+                    let ((g, f, xp), (_, _, xc)) = (side(parent_side)?, side(child_side)?);
+                    let c = f - g * (*v.get(usize::from(parent_side))? - *v.get(usize::from(child_side))?);
+                    let s = self.at.get_mut(index(child))?;
+                    s.up_g += g;
+                    s.up_c += c;
+                    s.diag += g;
+                    s.sums += xc;
+                    let q = self.at.get_mut(index(parent))?;
+                    q.diag += g;
+                    q.sums += xp;
+                }
+                LinEdge::Shunt { node, t } => {
+                    let (g, f, x) = side(t)?;
+                    let s = self.at.get_mut(index(node))?;
+                    s.shunt_g += g;
+                    s.shunt_b += f - g * *v.get(usize::from(t))?;
+                    s.diag += g;
+                    s.sums += x;
+                }
+            }
         }
         Some(())
     }

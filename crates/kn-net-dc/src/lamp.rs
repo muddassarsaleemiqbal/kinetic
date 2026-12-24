@@ -11,8 +11,8 @@
 
 use kn_units::{Amps, Kelvin, Ohms, Volts, Watts};
 
-use kn_net_core::stamp::{at, between};
-use kn_net_core::{Branch, Ctx, Element, Node};
+use kn_net_core::stamp::{at, conductance, whole};
+use kn_net_core::{Branch, Ctx, Element, Line, Node};
 
 /// Tungsten's resistance exponent.
 const EXPONENT: f64 = 1.2;
@@ -107,9 +107,13 @@ impl Element<f64> for Lamp {
         &[Branch::Pair(0, 1)]
     }
 
-    fn eval(&self, _: &Ctx, v: &[f64], flows: &mut [f64], jac: &mut [f64]) {
-        let g = 1.0 / self.resistance;
-        between(flows, jac, 2, (0, 1), g * (at(v, 0) - at(v, 1)), g);
+    fn eval(&self, ctx: &Ctx, v: &[f64], flows: &mut [f64], jac: &mut [f64]) {
+        whole(self, ctx, v, flows, jac);
+    }
+
+    fn lines(&self, _: &Ctx, v: &[f64], lines: &mut [Line<f64>; 2]) -> bool {
+        lines[0] = conductance(v, (0, 1), 1.0 / self.resistance);
+        true
     }
 
     fn commit(&mut self, ctx: &Ctx, v: &[f64]) {

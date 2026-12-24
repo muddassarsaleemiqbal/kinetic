@@ -14,8 +14,8 @@
 
 use kn_units::{Amps, Henries, Ohms, Seconds, Volts};
 
-use kn_net_core::stamp::{at, between};
-use kn_net_core::{Branch, Ctx, Element, Node};
+use kn_net_core::stamp::{at, conductance, line, whole};
+use kn_net_core::{Branch, Ctx, Element, Line, Node};
 
 /// A relay. Terminals: coil +, coil −, contact a, contact b (normally open).
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
@@ -161,10 +161,13 @@ impl Element<f64> for Relay {
     }
 
     fn eval(&self, ctx: &Ctx, v: &[f64], flows: &mut [f64], jac: &mut [f64]) {
+        whole(self, ctx, v, flows, jac);
+    }
+
+    fn lines(&self, ctx: &Ctx, v: &[f64], lines: &mut [Line<f64>; 2]) -> bool {
         let (i, g) = self.coil_branch(ctx, at(v, 0) - at(v, 1));
-        between(flows, jac, 4, (0, 1), i, g);
-        let gc = self.contact_conductance();
-        between(flows, jac, 4, (2, 3), gc * (at(v, 2) - at(v, 3)), gc);
+        *lines = [line(i, g), conductance(v, (2, 3), self.contact_conductance())];
+        true
     }
 
     fn commit(&mut self, ctx: &Ctx, v: &[f64]) {

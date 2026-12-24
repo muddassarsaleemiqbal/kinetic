@@ -7,8 +7,8 @@
 
 use kn_units::{Amps, Kelvin, Meters, Ohms, SquareMeters, Watts};
 
-use kn_net_core::stamp::{at, between, shunt};
-use kn_net_core::{Branch, Ctx, Element, Node};
+use kn_net_core::stamp::{at, conductance, line, whole};
+use kn_net_core::{Branch, Ctx, Element, Line, Node};
 
 /// Copper's resistivity at 20 °C, Ω·m (IEC 60028).
 const RHO_20: f64 = 1.7241e-8;
@@ -82,11 +82,14 @@ impl Element<f64> for Cable {
         &[Branch::Pair(0, 1), Branch::Shunt(2)]
     }
 
-    fn eval(&self, _: &Ctx, v: &[f64], flows: &mut [f64], jac: &mut [f64]) {
-        let g = 1.0 / self.resistance().value();
-        between(flows, jac, 3, (0, 1), g * (at(v, 0) - at(v, 1)), g);
+    fn eval(&self, ctx: &Ctx, v: &[f64], flows: &mut [f64], jac: &mut [f64]) {
+        whole(self, ctx, v, flows, jac);
+    }
+
+    fn lines(&self, _: &Ctx, v: &[f64], lines: &mut [Line<f64>; 2]) -> bool {
         // Heat into the heat node is a flow out of the element there.
-        shunt(flows, jac, 3, 2, -self.heat.value(), 0.0);
+        *lines = [conductance(v, (0, 1), 1.0 / self.resistance().value()), line(-self.heat.value(), 0.0)];
+        true
     }
 
     fn commit(&mut self, _: &Ctx, v: &[f64]) {

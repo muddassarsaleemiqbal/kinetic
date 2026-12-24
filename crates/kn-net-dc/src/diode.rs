@@ -5,8 +5,8 @@
 
 use kn_units::{Amps, Volts};
 
-use kn_net_core::stamp::{at, between};
-use kn_net_core::{Branch, Ctx, Element, Limit, Node};
+use kn_net_core::stamp::{at, line, whole};
+use kn_net_core::{Branch, Ctx, Element, Limit, Line, Node};
 
 /// The thermal voltage at 300 K, `k T / q`, V (CODATA 2018 constants).
 const THERMAL: f64 = 1.380_649e-23 * 300.0 / 1.602_176_634e-19;
@@ -133,11 +133,16 @@ impl Element<f64> for Diode {
         }
     }
 
-    fn eval(&self, _: &Ctx, v: &[f64], flows: &mut [f64], jac: &mut [f64]) {
+    fn eval(&self, ctx: &Ctx, v: &[f64], flows: &mut [f64], jac: &mut [f64]) {
+        whole(self, ctx, v, flows, jac);
+    }
+
+    fn lines(&self, _: &Ctx, v: &[f64], lines: &mut [Line<f64>; 2]) -> bool {
         // A conductance of 1e-12 S across it, as every real junction leaks, keeps a reversed diode's node solvable.
         let d = at(v, 0) - at(v, 1);
         let (i, g) = self.law(d);
-        between(flows, jac, 2, (0, 1), i + 1e-12 * d, g + 1e-12);
+        lines[0] = line(i + 1e-12 * d, g + 1e-12);
+        true
     }
 
     // Its commit is a function of its potentials alone (exact latency).

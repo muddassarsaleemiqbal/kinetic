@@ -13,8 +13,8 @@
 
 use kn_units::{Amps, Coulombs, Ohms, Volts, Watts};
 
-use kn_net_core::stamp::{at, between};
-use kn_net_core::{Branch, Ctx, Element, Node};
+use kn_net_core::stamp::{at, line, whole};
+use kn_net_core::{Branch, Ctx, Element, Line, Node};
 
 /// Rest voltage per cell, charged and discharged.
 const CELL_FULL: f64 = 2.12;
@@ -119,11 +119,15 @@ impl Element<f64> for Battery {
         &[Branch::Pair(0, 1)]
     }
 
-    fn eval(&self, _: &Ctx, v: &[f64], flows: &mut [f64], jac: &mut [f64]) {
+    fn eval(&self, ctx: &Ctx, v: &[f64], flows: &mut [f64], jac: &mut [f64]) {
+        whole(self, ctx, v, flows, jac);
+    }
+
+    fn lines(&self, _: &Ctx, v: &[f64], lines: &mut [Line<f64>; 2]) -> bool {
         // The flow into the battery at its positive terminal: (V − E) / R.
-        let volts = at(v, 0) - at(v, 1);
-        let g = self.conductance();
-        between(flows, jac, 2, (0, 1), g * (volts - self.emf().value()), g);
+        let (volts, g) = (at(v, 0) - at(v, 1), self.conductance());
+        lines[0] = line(g * (volts - self.emf().value()), g);
+        true
     }
 
     fn commit(&mut self, ctx: &Ctx, v: &[f64]) {

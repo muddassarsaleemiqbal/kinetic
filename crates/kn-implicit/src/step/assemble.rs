@@ -9,33 +9,100 @@ use kn_math::DVec3;
 
 use crate::body::Body;
 use crate::model::Settings;
-use crate::rows::{Contact, Frames, Rows, coupling_rows, joint_rows};
-use crate::rows::{State, dot6};
+use crate::rows::{Contact, Frames, Rows, State, coupling_rows, joint_rows};
 use crate::solver::{Owner, Solver};
 
-/// A contact's active rows this pass: (Jacobian, `Σ`, right side) and how many (three sticking, one sliding).
-pub(crate) fn contact_rows(c: &Contact, b: &Body, s: &Settings) -> ([([f64; 6], f64, f64); 3], usize) {
-    let h = s.step;
-    let ups = 1.0 / (1.0 + 4.0 * s.relax);
-    // Keep ground contact stiffness well-conditioned across mass scales (<= 0.1 mm static deflection under body weight,
-    // never stiffer than `s.contact_compliance`), preventing redundant contacts on light jointed links from fighting.
-    let weight = b.total_mass() * s.gravity.length();
-    let comp = if weight > 0.0 { s.contact_compliance.max(1e-4 / weight) } else { s.contact_compliance };
-    let sigma = 4.0 * ups * comp / (h * h);
-    let rows = c.rows(b);
-    let out = rows.map(|(j, g)| (j, sigma, -4.0 / h * ups * g + ups * dot6(&j, b.v, b.w)));
-    let n = match c.state {
-        State::Stick => 3,
-        State::Slip => 1,
-        State::Off => 0,
-    };
-    (out, n)
+/// One of a contact's rows this pass: a unit axis of the world, its two turning arms about the body's centre (the
+/// Jacobian's other three numbers are zero, so nothing is multiplied by them), its `Σ` and its right side.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct ContactRow {
+    /// Where its three numbers stand among the body's six unknowns, in order.
+    pub at: [usize; 3],
+    /// The three: one along the axis, then the arms.
+    pub j: [f64; 3],
+    pub sigma: f64,
+    pub rhs: f64,
 }
 
-/// A unit tangent's Jacobian at a contact.
-pub(crate) fn tangent_row(c: &Contact, b: &Body, t: DVec3) -> [f64; 6] {
-    let a = (c.point - b.x).cross(t);
-    [t.x, t.y, t.z, a.x, a.y, a.z]
+impl ContactRow {
+    /// `j · (v, w)`, the velocities given as the body's six unknowns.
+    pub(crate) fn rate(&self, u: &[f64; 6]) -> f64 {
+        let ([a, b, c], [x, y, z]) = (self.at, self.j);
+        x * u[a] + y * u[b] + z * u[c]
+    }
+}
+
+/// What every contact of a body shares this pass.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Footing {
+    /// SPOOK's damping share, and its right side's factor on a row's violation.
+    ups: f64,
+    push: f64,
+    /// The rows' `Σ`.
+    sigma: f64,
+    /// The body's centre and velocities.
+    x: DVec3,
+    u: [f64; 6],
+}
+
+impl Footing {
+    pub(crate) fn new(b: &Body, s: &Settings) -> Self {
+        let h = s.step;
+        let ups = 1.0 / (1.0 + 4.0 * s.relax);
+        // Keep ground contact stiffness well-conditioned across mass scales (<= 0.1 mm static deflection under body
+        // weight, never stiffer than `s.contact_compliance`), preventing redundant contacts on light jointed links
+        // from fighting.
+        let weight = b.total_mass() * s.gravity.length();
+        let comp = if weight > 0.0 { s.contact_compliance.max(1e-4 / weight) } else { s.contact_compliance };
+        let u = six(b.v, b.w);
+        Self { ups, push: -4.0 / h * ups, sigma: 4.0 * ups * comp / (h * h), x: b.x, u }
+    }
+}
+
+/// A body's linear and angular velocity (or its force and moment) as its six unknowns.
+pub(crate) const fn six(v: DVec3, w: DVec3) -> [f64; 6] {
+    [v.x, v.y, v.z, w.x, w.y, w.z]
+}
+
+/// A contact's active rows this pass and how many: its normal's (up), then, sticking, those along x and z.
+pub(crate) fn contact_rows(c: &Contact, on: &Footing) -> ([ContactRow; 3], usize) {
+    let r = c.point - on.x;
+    let (gx, gz) = if c.round { (0.0, 0.0) } else { (c.point.x - c.anchor.x, c.point.z - c.anchor.z) };
+    let make = |k: usize, g: f64| {
+        let mut row = ContactRow { at: PLACES[k], j: arms(r, k), sigma: on.sigma, rhs: 0.0 };
+        row.rhs = on.push * g + on.ups * row.rate(&on.u);
+        row
+    };
+    let off = ContactRow::default();
+    let up = c.point.y - c.anchor.y;
+    match c.state {
+        State::Stick => ([make(0, up), make(1, gx), make(2, gz)], 3),
+        State::Slip => ([make(0, up), off, off], 1),
+        State::Off => ([off; 3], 0),
+    }
+}
+
+/// Where the numbers of a contact's rows along y, x and z stand among a body's six unknowns: the axis itself, then the
+/// two turns that move the point along it.
+const PLACES: [[usize; 3]; 3] = [[1, 3, 5], [0, 4, 5], [2, 3, 4]];
+
+/// The numbers of a contact's row `k` ([`PLACES`]) at `r` from the body's centre: 1 and the parts of `r × t`.
+const fn arms(r: DVec3, k: usize) -> [f64; 3] {
+    match k {
+        0 => [1.0, -r.z, r.x],
+        1 => [1.0, r.z, -r.y],
+        _ => [1.0, r.y, -r.x],
+    }
+}
+
+/// Adds `f(j_a, j_b)` to `blk` for each two of a contact row `k`'s three numbers `j`.
+#[inline(always)]
+fn add_row(blk: &mut [f64; 36], k: usize, j: &[f64; 3], f: impl Fn(f64, f64) -> f64) {
+    for (&r, &jr) in PLACES[k].iter().zip(j) {
+        for (&c, &jc) in PLACES[k].iter().zip(j) {
+            blk[r * 6 + c] += f(jr, jc);
+        }
+    }
 }
 
 impl Solver {
@@ -230,26 +297,32 @@ fn fold_contacts(
     again: bool,
     body_dirty: &[bool],
 ) {
-    for c in contacts.iter() {
+    let mut on: Option<(usize, Footing)> = None;
+    for c in contacts {
         let Some(g) = group_of[c.body] else { continue };
+        if c.state == State::Off {
+            continue;
+        }
         let b = &bodies[c.body];
-        let (list, n) = contact_rows(c, b, s);
+        // The contacts come body by body.
+        let footing = match on {
+            Some((i, f)) if i == c.body => f,
+            _ => Footing::new(b, s),
+        };
+        on = Some((c.body, footing));
+        let (list, n) = contact_rows(c, &footing);
         let fill_mat = !again || body_dirty.get(c.body).copied().unwrap_or(true);
         let blk = &mut factor.a[pattern.diag[g]];
         let o = pattern.offset[g];
-        for (j, sigma, rhs) in list.iter().take(n) {
-            let inv_sigma = 1.0 / sigma;
+        let x = &mut x[o..o + 6];
+        for (k, row) in list.iter().enumerate().take(n) {
+            let inv_sigma = 1.0 / row.sigma;
             if fill_mat {
-                for r in 0..6 {
-                    let jr = j[r] * inv_sigma;
-                    for k in 0..6 {
-                        blk[r * 6 + k] += jr * j[k];
-                    }
-                }
+                add_row(blk, k, &row.j, |a, b| a * inv_sigma * b);
             }
-            let scale = rhs * inv_sigma;
-            for r in 0..6 {
-                x[o + r] += j[r] * scale;
+            let scale = row.rhs * inv_sigma;
+            for (&at, j) in row.at.iter().zip(row.j) {
+                x[at] += j * scale;
             }
         }
         if fill_mat && c.state == State::Slip {
@@ -257,16 +330,12 @@ fn fold_contacts(
             if n_imp > 0.0 && c.friction > 0.0 {
                 let pv = b.point_velocity(c.point);
                 let (fv, fw) = free[c.body];
-                let pvf = fv + fw.cross(c.point - b.x);
+                let r = c.point - b.x;
+                let pvf = fv + fw.cross(r);
                 let speed = kn_math::det::hypot(pv.x, pv.z).max(kn_math::det::hypot(pvf.x, pvf.z)).max(1e-3);
                 let coeff = (c.friction * n_imp) / speed;
-                for t in [DVec3::X, DVec3::Z] {
-                    let j = tangent_row(c, b, t);
-                    for r in 0..6 {
-                        for k in 0..6 {
-                            blk[r * 6 + k] += j[r] * j[k] * coeff;
-                        }
-                    }
+                for k in [1, 2] {
+                    add_row(blk, k, &arms(r, k), |a, b| a * b * coeff);
                 }
             }
         }

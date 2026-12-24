@@ -26,8 +26,8 @@ mod norton;
 pub mod stamp;
 
 pub use element::{
-    Branch, Ctx, Domain, Element, ElementClone, ElementSave, Handle, Limit, Node, PortDrive, PortKind, PortMotion,
-    Store,
+    Branch, Ctx, Domain, Element, ElementClone, ElementSave, Handle, Limit, Line, Node, PortDrive, PortKind,
+    PortMotion, Store,
 };
 pub use kn_sparse::{Scalar, SolveError};
 pub use network::{Network, PortGroup, Report, Settings};

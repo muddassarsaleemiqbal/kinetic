@@ -66,6 +66,16 @@ struct SupportCandidate {
     mu_count: u32,
 }
 
+/// What a merged body and all the cargo riding on it weigh, in the carrier's axes about the carrier's centre: fixed
+/// from one merge or split to the next, so the load on the body's patch is read off the carrier's motion alone.
+#[derive(Clone, Copy, Debug)]
+struct Pile {
+    mass: f64,
+    /// First moment, kg·m.
+    moment: DVec3,
+    inertia: DMat3,
+}
+
 /// Persistent P5 cargo-merging state inside `Solver`.
 #[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub(crate) struct CargoState {
@@ -74,10 +84,11 @@ pub(crate) struct CargoState {
     since: u32,
     pub merges: u64,
     pub splits: u64,
+    /// By merged body: its pile. Empty when out of date, and in no save: made again from the bodies.
+    #[serde(skip)]
+    piles: Vec<Pile>,
+    /// Scratch: each body's place in `merged`, and which merged bodies split this step.
     slot_of: Vec<usize>,
-    req_f: Vec<DVec3>,
-    req_m: Vec<DVec3>,
-    mass_above: Vec<f64>,
     cut: Vec<bool>,
 }
 
@@ -98,32 +109,118 @@ impl CargoState {
         if self.merged.is_empty() {
             return;
         }
+        if self.piles.len() != self.merged.len() {
+            self.pile_up(bodies);
+        }
+        if self.evaluate_cuts(bodies, g, h) {
+            self.spread_cuts(bodies.len());
+            self.apply_cuts(bodies);
+            self.rebuild_carriers(bodies);
+        }
+    }
+
+    /// The piles are to be made again: a body's mass changed.
+    pub(crate) fn reweigh(&mut self) {
+        self.piles.clear();
+    }
+
+    /// Each body's place among the merged ones.
+    fn index(&mut self, bodies: usize) {
         self.slot_of.clear();
-        self.slot_of.resize(bodies.len(), usize::MAX);
+        self.slot_of.resize(bodies, usize::MAX);
         for (idx, m) in self.merged.iter().enumerate() {
             if let Some(s) = self.slot_of.get_mut(m.body) {
                 *s = idx;
             }
         }
-        accumulate_loads(
-            &self.merged,
-            &self.slot_of,
-            bodies,
-            g,
-            h,
-            (&mut self.req_f, &mut self.req_m, &mut self.mass_above),
-        );
-        let any_cut = evaluate_cuts(
-            &mut self.merged,
-            &self.slot_of,
-            bodies,
-            (&self.req_f, &self.req_m, &self.mass_above),
-            h,
-            &mut self.cut,
-        );
-        if any_cut {
-            self.apply_cuts(bodies);
-            self.rebuild_carriers(bodies);
+    }
+
+    /// Weighs each merged body with all that rides on it, top down: a support is merged before what it holds, so
+    /// a pile is whole by the time it is added to the one under it.
+    fn pile_up(&mut self, bodies: &[Body]) {
+        self.index(bodies.len());
+        self.piles.clear();
+        self.piles.extend(self.merged.iter().map(|m| {
+            let (mass, inertia) = bodies.get(m.body).map_or((0.0, DMat3::ZERO), |b| (b.mass, b.inertia));
+            let (moment, inertia) = about_carrier(m, mass, inertia);
+            Pile { mass, moment, inertia }
+        }));
+        for idx in (0..self.merged.len()).rev() {
+            let under = self.merged.get(idx).and_then(|m| self.slot_of.get(m.support)).filter(|&&under| under < idx);
+            if let (Some(&under), Some(&top)) = (under, self.piles.get(idx))
+                && let Some(p) = self.piles.get_mut(under)
+            {
+                p.mass += top.mass;
+                p.moment += top.moment;
+                p.inertia += top.inertia;
+            }
+        }
+    }
+
+    /// Marks each merged body whose patch can no longer hold its pile's load; whether any is.
+    ///
+    /// A carrier's centre accelerating at `a` and turning at `α` and `ω` gives a pile of mass `m`, first moment `s` and
+    /// inertia `J` about that centre the force `F = m (a − g) + α × s + ω × (ω × s)` and the moment about it
+    /// `s × (a − g) + J α + ω × J ω` (Newton–Euler for a rigid part: Featherstone, *Rigid Body Dynamics Algorithms*,
+    /// 2008, section 2.14), all in the carrier's axes, where `m`, `s`, `J` and the patches stand still.
+    fn evaluate_cuts(&mut self, bodies: &[Body], g: DVec3, h: f64) -> bool {
+        self.cut.clear();
+        self.cut.resize(self.merged.len(), false);
+        let mut any_cut = false;
+        let alpha_ema = (h / REACT_TIME).min(1.0);
+        let mut on: Option<(usize, [DVec3; 3])> = None;
+        for ((m, pile), cut) in self.merged.iter_mut().zip(&self.piles).zip(&mut self.cut) {
+            if m.fresh {
+                m.fresh = false;
+                continue;
+            }
+            let [a, alpha, w] = match on {
+                Some((carrier, motion)) if carrier == m.carrier => motion,
+                _ => {
+                    let Some(car) = bodies.get(m.carrier) else { continue };
+                    let back = DMat3::from_quat(car.q).transpose();
+                    let motion =
+                        [back * ((car.v - car.prev_v) / h - g), back * ((car.w - car.prev_w) / h), back * car.w];
+                    on = Some((m.carrier, motion));
+                    motion
+                }
+            };
+            let f = a * pile.mass + alpha.cross(pile.moment) + w.cross(w.cross(pile.moment));
+            let mom = pile.moment.cross(a) + pile.inertia * alpha + w.cross(pile.inertia * w) - m.patch_local.cross(f);
+            let n_dir = m.normal_local;
+            let normal_push = f.dot(n_dir);
+            if normal_push <= 0.0 {
+                *cut = true;
+                any_cut = true;
+                continue;
+            }
+            let shear = (f - n_dir * normal_push).length();
+            let cap = (m.mu * normal_push).max(1e-9);
+            let ratio = shear / cap;
+            m.share += alpha_ema * (ratio - m.share);
+            let twist = mom.dot(n_dir).abs();
+            let tip = (mom - n_dir * mom.dot(n_dir)).length();
+            let reach = m.reach.max(1e-3);
+            let over_tip = tip / reach - normal_push;
+            let over_twist = twist / (reach * TWIST) - cap;
+            let excess = over_tip.max(over_twist);
+            m.rock = if excess > 0.0 { m.rock + excess * h } else { 0.0 };
+            if ratio > BLOW_MARGIN || m.share > SHEAR_MARGIN || m.rock > pile.mass * ROCK_SPEED {
+                *cut = true;
+                any_cut = true;
+            }
+        }
+        any_cut
+    }
+
+    /// What rides on a body that splits splits too, bottom up.
+    fn spread_cuts(&mut self, bodies: usize) {
+        self.index(bodies);
+        for (idx, m) in self.merged.iter().enumerate() {
+            let under = self.slot_of.get(m.support).and_then(|&s| self.cut.get(s)).copied().unwrap_or(false);
+            if under && let Some(c) = self.cut.get_mut(idx) {
+                *c = true;
+            }
         }
     }
 
@@ -159,7 +256,7 @@ impl CargoState {
     /// A body's stillness is timed against the carrier it rests on, directly or through loose bodies under it, so a
     /// crate on a stack is timed from when it came to rest on the carrier, not from when the crate under it merged:
     /// it merges once what it rests on has merged, in the same scan, bottom-up (each support is merged before what
-    /// it holds, which `accumulate_loads` relies on).
+    /// it holds, which `pile_up` relies on).
     pub(crate) fn scan(
         &mut self,
         bodies: &mut [Body],
@@ -179,6 +276,11 @@ impl CargoState {
         }
         let up = (-g).normalize_or_zero();
         if up == DVec3::ZERO {
+            return;
+        }
+        if contacts.is_empty() {
+            // Nothing rests on anything it has not merged with: no body is timed.
+            self.still.fill(0.0);
             return;
         }
         let mut best = find_supports(bodies, group_of, contacts, up);
@@ -257,7 +359,8 @@ impl CargoState {
     }
 
     /// Recomputes each carrier's exact `extra_mass`, `extra_moment`, and `extra_inertia` from all merged cargo.
-    fn rebuild_carriers(&self, bodies: &mut [Body]) {
+    fn rebuild_carriers(&mut self, bodies: &mut [Body]) {
+        self.piles.clear();
         for b in bodies.iter_mut() {
             b.extra_mass = 0.0;
             b.extra_moment = DVec3::ZERO;
@@ -266,13 +369,10 @@ impl CargoState {
         for m in &self.merged {
             let Some((mass, inertia)) = bodies.get(m.body).map(|b| (b.mass, b.inertia)) else { continue };
             let Some(car) = bodies.get_mut(m.carrier) else { continue };
-            let r_mat = DMat3::from_quat(m.local_rot);
-            let rot_i = r_mat * inertia * r_mat.transpose();
-            let o = m.local_pos;
-            let shift = DMat3::from_diagonal(DVec3::splat(o.length_squared())) - outer(o, o);
+            let (moment, inertia) = about_carrier(m, mass, inertia);
             car.extra_mass += mass;
-            car.extra_moment += o * mass;
-            car.extra_inertia += rot_i + shift * mass;
+            car.extra_moment += moment;
+            car.extra_inertia += inertia;
         }
     }
 
@@ -291,129 +391,13 @@ impl CargoState {
     }
 }
 
-fn accumulate_loads(
-    merged: &[MergedCargo],
-    slot_of: &[usize],
-    bodies: &[Body],
-    g: DVec3,
-    h: f64,
-    (req_f, req_m, mass_above): (&mut Vec<DVec3>, &mut Vec<DVec3>, &mut Vec<f64>),
-) {
-    let n = merged.len();
-    req_f.clear();
-    req_f.resize(n, DVec3::ZERO);
-    req_m.clear();
-    req_m.resize(n, DVec3::ZERO);
-    mass_above.clear();
-    mass_above.resize(n, 0.0);
-    for idx in (0..n).rev() {
-        let Some(m) = merged.get(idx).copied() else { continue };
-        let (Some(car), Some(cb)) = (bodies.get(m.carrier), bodies.get(m.body)) else { continue };
-        let a_car = (car.v - car.prev_v) / h;
-        let alpha_car = (car.w - car.prev_w) / h;
-        let r = car.q * m.local_pos;
-        let a_c = a_car + alpha_car.cross(r) + car.w.cross(car.w.cross(r));
-        let patch = car.x + car.q * m.patch_local;
-        let com = car.x + r;
-        let f_self = cb.mass * (a_c - g);
-        let iw = cb.world_inertia();
-        let m_self = iw * alpha_car + car.w.cross(iw * car.w) + (com - patch).cross(f_self);
-        let f_tot = req_f.get(idx).copied().unwrap_or(DVec3::ZERO) + f_self;
-        let m_tot = req_m.get(idx).copied().unwrap_or(DVec3::ZERO) + m_self;
-        let m_tot_mass = mass_above.get(idx).copied().unwrap_or(0.0) + cb.mass;
-        if let Some(slot) = req_f.get_mut(idx) {
-            *slot = f_tot;
-        }
-        if let Some(slot) = req_m.get_mut(idx) {
-            *slot = m_tot;
-        }
-        if let Some(slot) = mass_above.get_mut(idx) {
-            *slot = m_tot_mass;
-        }
-        if let Some(&sup_idx) = slot_of.get(m.support)
-            && sup_idx < idx
-            && let Some(sup_m) = merged.get(sup_idx)
-        {
-            let sup_patch = car.x + car.q * sup_m.patch_local;
-            if let Some(sf) = req_f.get_mut(sup_idx) {
-                *sf += f_tot;
-            }
-            if let Some(sm) = req_m.get_mut(sup_idx) {
-                *sm += m_tot + (patch - sup_patch).cross(f_tot);
-            }
-            if let Some(sma) = mass_above.get_mut(sup_idx) {
-                *sma += m_tot_mass;
-            }
-        }
-    }
-}
-
-fn evaluate_cuts(
-    merged: &mut [MergedCargo],
-    slot_of: &[usize],
-    bodies: &[Body],
-    (req_f, req_m, mass_above): (&[DVec3], &[DVec3], &[f64]),
-    h: f64,
-    cut: &mut Vec<bool>,
-) -> bool {
-    let n = merged.len();
-    cut.clear();
-    cut.resize(n, false);
-    let mut any_cut = false;
-    let alpha_ema = (h / REACT_TIME).min(1.0);
-    for idx in 0..n {
-        let Some(m) = merged.get_mut(idx) else { continue };
-        if m.fresh {
-            m.fresh = false;
-            continue;
-        }
-        let Some(car) = bodies.get(m.carrier) else { continue };
-        let n_dir = (car.q * m.normal_local).normalize_or_zero();
-        let f = req_f.get(idx).copied().unwrap_or(DVec3::ZERO);
-        let mom = req_m.get(idx).copied().unwrap_or(DVec3::ZERO);
-        let carried = mass_above.get(idx).copied().unwrap_or(1.0);
-        let normal_push = f.dot(n_dir);
-        if normal_push <= 0.0 {
-            if let Some(c) = cut.get_mut(idx) {
-                *c = true;
-                any_cut = true;
-            }
-            continue;
-        }
-        let shear = (f - n_dir * normal_push).length();
-        let cap = (m.mu * normal_push).max(1e-9);
-        let ratio = shear / cap;
-        m.share += alpha_ema * (ratio - m.share);
-        let twist = mom.dot(n_dir).abs();
-        let tip = (mom - n_dir * mom.dot(n_dir)).length();
-        let reach = m.reach.max(1e-3);
-        let over_tip = tip / reach - normal_push;
-        let over_twist = twist / (reach * TWIST) - cap;
-        let excess = over_tip.max(over_twist);
-        m.rock = if excess > 0.0 { m.rock + excess * h } else { 0.0 };
-        if (ratio > BLOW_MARGIN || m.share > SHEAR_MARGIN || m.rock > carried * ROCK_SPEED)
-            && let Some(c) = cut.get_mut(idx)
-        {
-            *c = true;
-            any_cut = true;
-        }
-    }
-    if any_cut {
-        for idx in 0..n {
-            if cut.get(idx).copied().unwrap_or(false) {
-                continue;
-            }
-            if let Some(m) = merged.get(idx)
-                && let Some(&sup_idx) = slot_of.get(m.support)
-                && sup_idx < n
-                && cut.get(sup_idx).copied().unwrap_or(false)
-                && let Some(c) = cut.get_mut(idx)
-            {
-                *c = true;
-            }
-        }
-    }
-    any_cut
+/// A merged body's first moment and inertia about its carrier's centre, in the carrier's axes, by the parallel-axis
+/// theorem from its `mass` and its own `inertia`.
+fn about_carrier(m: &MergedCargo, mass: f64, inertia: DMat3) -> (DVec3, DMat3) {
+    let r = DMat3::from_quat(m.local_rot);
+    let o = m.local_pos;
+    let shift = DMat3::from_diagonal(DVec3::splat(o.length_squared())) - outer(o, o);
+    (o * mass, r * inertia * r.transpose() + shift * mass)
 }
 
 fn find_supports(

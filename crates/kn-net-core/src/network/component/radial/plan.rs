@@ -32,6 +32,8 @@ pub(super) struct Lin {
     pub(super) n: u8,
     pub(super) kind: Kind,
     pub(super) edges: u8,
+    /// Whether its branches lie on its terminals in order, as [`Element::lines`] tells them.
+    pub(super) in_order: bool,
 }
 
 /// An element's branch other than one to the reference alone, as its radial solve reads it: its terminals and the
@@ -57,6 +59,8 @@ pub(super) enum Kind {
 #[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub(super) struct Shape {
     pub(super) kind: Kind,
+    /// Whether branch `k` is on terminals `2k` and `2k + 1` ([`Element::lines`]), two branches at most.
+    pub(super) in_order: bool,
     pub(super) n: usize,
     pub(super) between: u16,
     pub(super) pairs: [(usize, usize); MOST_TERMINALS / 2],
@@ -69,6 +73,11 @@ impl Shape {
     fn new(n: usize, group: &[u8; MOST_TERMINALS], declared: &[Branch]) -> Option<Self> {
         let mut shape = Self {
             kind: Kind::General,
+            in_order: declared.len() <= 2
+                && declared.iter().enumerate().all(|(k, b)| match *b {
+                    Branch::Pair(p, q) => (p, q) == (2 * k, 2 * k + 1),
+                    Branch::Shunt(p) => p == 2 * k,
+                }),
             n,
             between: 0,
             pairs: [(0, 0); MOST_TERMINALS / 2],
@@ -300,6 +309,7 @@ fn records(
             nodes,
             n: tiny(t.len())?,
             kind: shapes.get(k)?.kind,
+            in_order: shapes.get(k)?.in_order,
             edges: tiny(lin_edges.len() - before)?,
         });
     }

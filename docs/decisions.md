@@ -34115,3 +34115,21 @@ A second search of an hour, on the game's own ice, found nothing better: 0.750 a
 **Left.** Two falls in three on ice still end lying there. In which part of getting up they fail is not counted yet; that comes before any more searching. Floors of 0.25 to 0.35 are at about one in three. Ice on a slope.
 
 **Tests.** `gets_up_on_ice`: four pushes over that end standing.
+
+## 968. A pickup's step does a sixth less for the same numbers (`kn-implicit` `cargo.rs`, `rows/contact.rs`, `step/`; `kn-net-core` `component/radial/`) (2026-12-24)
+
+Scene B's pickups once their crates have merged, and four changes, none of which changes a bit of its hash:
+
+- **Merged cargo is weighed once.** Every step, each merged crate's load on what it rests on was summed crate by crate, top down, in the world's axes. In the carrier's own axes a crate and all that rides on it are one rigid pile that stands still: its mass, first moment and inertia
+  about the carrier's centre are found when a crate merges or splits, and its load is read off the carrier's motion (Newton–Euler for a rigid part; Featherstone, *Rigid Body Dynamics Algorithms*, 2008, section 2.14). The load is the same but for its last digits, and only decides whether the crate splits.
+- **A ground contact's rows are along the world's axes**, so half of each row is zero: only its three numbers are multiplied into the body's block, and what a body's contacts share is found once a body. The last step's contacts are walked beside this step's, not searched.
+- **An element tells its branches** (`Element::lines`): a flow and a slope each, where a radial part had a Jacobian written, checked entry by entry and read out again. The fuses, switches, cables, lamps, motors, relays, diodes, batteries and heat elements do; an element that does not is read as before.
+- **A pair's impulses on the articulated bodies** are looked up once a pair of bodies, not once a point.
+
+**Measured** against the commit before it. In instructions, which compare across machines, one pickup's step: 1,138,000 to 950,000 once its crates have merged (frames 120 to 160), 2,264,000 to 2,087,000 while they land (frames 40 to 60). In time, the scene's 600 frames on a cloud machine's four threads, five runs each in turn: 25.1 to
+20.9 ms a frame on average, 56.9 to 51.3 the worst. The fleet is not measurably changed (20.6 to 20.3).
+
+**Tried and turned down: faces solved two at a time.** Two faces of a colour side by side in `f64x2`, the same numbers to the bit (Catto, "SIMD Matters", box2d.org, 2024). No fewer instructions and no less time (72.6 to 71.3 ms for 40 landing frames, inside the runs' own spread). A truck bed touches 24 crates, so 24 of the
+96 faces are each alone in their colour, and the sweeps skip what has settled, so of two faces side by side one is often idle.
+
+**Left.** The landing frames (13 to about 70), where 96 crates a pickup are loose: each face's preparation is some 1,850 instructions, its sweeps 2,000 a step.

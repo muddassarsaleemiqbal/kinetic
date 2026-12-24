@@ -7,8 +7,8 @@
 
 use kn_units::{Amps, Joules, Ohms, Seconds, Volts};
 
-use kn_net_core::stamp::{at, between};
-use kn_net_core::{Branch, Ctx, Element, Node};
+use kn_net_core::stamp::{at, conductance, line, whole};
+use kn_net_core::{Branch, Ctx, Element, Line, Node};
 use kn_net_protection::{BLADE_FUSE, GG_FUSE, InverseTime};
 
 /// A fuse.
@@ -148,14 +148,18 @@ impl Element<f64> for Fuse {
         self.arcing
     }
 
-    fn eval(&self, _: &Ctx, v: &[f64], flows: &mut [f64], jac: &mut [f64]) {
-        if self.arcing {
+    fn eval(&self, ctx: &Ctx, v: &[f64], flows: &mut [f64], jac: &mut [f64]) {
+        whole(self, ctx, v, flows, jac);
+    }
+
+    fn lines(&self, _: &Ctx, v: &[f64], lines: &mut [Line<f64>; 2]) -> bool {
+        lines[0] = if self.arcing {
             let (i, slope) = self.arc(at(v, 0) - at(v, 1));
-            between(flows, jac, 2, (0, 1), i, slope);
-            return;
-        }
-        let g = self.conductance();
-        between(flows, jac, 2, (0, 1), g * (at(v, 0) - at(v, 1)), g);
+            line(i, slope)
+        } else {
+            conductance(v, (0, 1), self.conductance())
+        };
+        true
     }
 
     fn commit(&mut self, ctx: &Ctx, v: &[f64]) {

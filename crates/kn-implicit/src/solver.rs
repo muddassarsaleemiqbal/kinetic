@@ -551,6 +551,9 @@ impl Solver {
         let r = DMat3::from_quat(m.rot);
         b.mass = mass;
         b.inertia = r * DMat3::from_diagonal(inertia) * r.transpose();
+        if b.merged_into.is_some() {
+            self.cargo.reweigh();
+        }
         b.asleep = false;
         b.still = 0.0;
     }

@@ -244,6 +244,15 @@ impl<T: serde::Serialize + serde::de::DeserializeOwned> ElementSave for T {
     }
 }
 
+/// One branch of an element, linearised ([`Element::lines`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Line<S: Scalar> {
+    /// The flow into it at its first terminal.
+    pub flow: S,
+    /// How that flow grows with the potential across it (a shunt's: with its terminal's potential).
+    pub slope: S,
+}
+
 /// A network element.
 pub trait Element<S: Scalar>: Any + Send + Sync + ElementClone<S> + ElementSave + core::fmt::Debug {
     /// The nodes it connects, in its own terminal order.
@@ -252,6 +261,15 @@ pub trait Element<S: Scalar>: Any + Send + Sync + ElementClone<S> + ElementSave 
     /// At terminal potentials `v`, writes the flow from each terminal's node into the element (`flows[i]`) and
     /// its Jacobian (`jac[i · n + j] = ∂flows[i]/∂v[j]`, `n` terminals). Both arrive zeroed.
     fn eval(&self, ctx: &Ctx, v: &[S], flows: &mut [S], jac: &mut [S]);
+
+    /// [`Element::eval`] told branch by branch: `lines[k]` takes the `k`th of [`Element::branches`] at the potentials
+    /// `v`, the same numbers to the bit, and nothing need be written into a Jacobian and read out of it again. The
+    /// `k`th branch must then be on terminals `2k` and `2k + 1` (a shunt on `2k`), at most two in all. An element gives
+    /// them always (`true`) or, the default, never. One that does may write its `eval` with [`crate::stamp::whole`].
+    fn lines(&self, ctx: &Ctx, v: &[S], lines: &mut [Line<S>; 2]) -> bool {
+        let _ = (ctx, v, lines);
+        false
+    }
 
     /// [`Element::eval`]'s flows alone, the same to the bit, for a residual: `flows` arrives zeroed, `jac` is scratch.
     /// An element of many terminals of which a network holds thousands (a cable) may give them without its Jacobian.

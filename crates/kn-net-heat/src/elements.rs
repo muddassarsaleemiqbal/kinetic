@@ -5,8 +5,8 @@ use kn_units::{
     WattsPerSquareMeter,
 };
 
-use kn_net_core::stamp::{add, at, between, shunt};
-use kn_net_core::{Branch, Ctx, Element, Node};
+use kn_net_core::stamp::{add, at, conductance, line, shunt, whole};
+use kn_net_core::{Branch, Ctx, Element, Line, Node};
 
 /// A body's heat capacity at a node, `C dT/dt`, by backward Euler.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
@@ -44,8 +44,13 @@ impl Element<f64> for HeatCapacity {
     }
 
     fn eval(&self, ctx: &Ctx, v: &[f64], flows: &mut [f64], jac: &mut [f64]) {
+        whole(self, ctx, v, flows, jac);
+    }
+
+    fn lines(&self, ctx: &Ctx, v: &[f64], lines: &mut [Line<f64>; 2]) -> bool {
         let g = self.capacity.value() / ctx.dt.value();
-        shunt(flows, jac, 1, 0, g * (at(v, 0) - self.previous), g);
+        lines[0] = line(g * (at(v, 0) - self.previous), g);
+        true
     }
 
     fn commit(&mut self, _: &Ctx, v: &[f64]) {
@@ -89,9 +94,13 @@ impl Element<f64> for Conductance {
         &[Branch::Pair(0, 1)]
     }
 
-    fn eval(&self, _: &Ctx, v: &[f64], flows: &mut [f64], jac: &mut [f64]) {
-        let g = self.g.value();
-        between(flows, jac, 2, (0, 1), g * (at(v, 0) - at(v, 1)), g);
+    fn eval(&self, ctx: &Ctx, v: &[f64], flows: &mut [f64], jac: &mut [f64]) {
+        whole(self, ctx, v, flows, jac);
+    }
+
+    fn lines(&self, _: &Ctx, v: &[f64], lines: &mut [Line<f64>; 2]) -> bool {
+        lines[0] = conductance(v, (0, 1), self.g.value());
+        true
     }
 
     // Its commit is a function of its potentials alone (exact latency).
@@ -141,9 +150,14 @@ impl Element<f64> for Convection {
         &[Branch::Shunt(0)]
     }
 
-    fn eval(&self, _: &Ctx, v: &[f64], flows: &mut [f64], jac: &mut [f64]) {
+    fn eval(&self, ctx: &Ctx, v: &[f64], flows: &mut [f64], jac: &mut [f64]) {
+        whole(self, ctx, v, flows, jac);
+    }
+
+    fn lines(&self, _: &Ctx, v: &[f64], lines: &mut [Line<f64>; 2]) -> bool {
         let g = self.ua.value();
-        shunt(flows, jac, 1, 0, g * (at(v, 0) - self.air.value()), g);
+        lines[0] = line(g * (at(v, 0) - self.air.value()), g);
+        true
     }
 
     // Its commit is a function of its potentials alone (exact latency).

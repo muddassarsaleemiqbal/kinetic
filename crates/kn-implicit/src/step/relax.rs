@@ -15,8 +15,8 @@
 //! take out (a stiff row's rate follows its right side, its impulse taking up the rest). The articulated bodies move
 //! by `x` and keep `x'`.
 
-use super::assemble::contact_rows;
-use crate::rows::{State, dot6};
+use super::assemble::{Footing, contact_rows, six};
+use crate::rows::State;
 use crate::solver::Solver;
 
 /// The overlap a contact may hold before its push is moved by and not kept, m: the pair sweeps' slop
@@ -48,17 +48,19 @@ impl Solver {
             let Some(&o) = self.group_of.get(c.body).copied().flatten().and_then(|i| self.pattern.offset.get(i)) else {
                 continue;
             };
-            let ([(j, sigma, _), ..], _) = contact_rows(c, b, &s);
+            let ([row, ..], _) = contact_rows(c, &Footing::new(b, &s));
             let (v, w) = self.velocity(c.body, x);
             // The push beyond the slop, `k (−g − slop)`, and of it the separating speed past what may be kept.
-            let out = (k * (-g - SLOP)).min(dot6(&j, v, w) - keep);
+            let out = (k * (-g - SLOP)).min(row.rate(&six(v, w)) - keep);
             if out <= 0.0 {
                 continue;
             }
-            let scale = -out / sigma;
+            let scale = -out / row.sigma;
             if let Some(dst) = dx.get_mut(o..o + 6) {
-                for (d, jr) in dst.iter_mut().zip(j) {
-                    *d += jr * scale;
+                for (at, j) in row.at.into_iter().zip(row.j) {
+                    if let Some(d) = dst.get_mut(at) {
+                        *d += j * scale;
+                    }
                 }
                 deep += 1;
             }

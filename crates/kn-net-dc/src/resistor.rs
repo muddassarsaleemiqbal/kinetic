@@ -2,8 +2,8 @@
 
 use kn_units::{Amps, Ohms, Volts};
 
-use kn_net_core::stamp::{at, between};
-use kn_net_core::{Branch, Ctx, Element, Node};
+use kn_net_core::stamp::{at, conductance, whole};
+use kn_net_core::{Branch, Ctx, Element, Line, Node};
 
 /// A fixed resistance (Ohm's law).
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
@@ -57,9 +57,13 @@ impl Element<f64> for Resistor {
         &[Branch::Pair(0, 1)]
     }
 
-    fn eval(&self, _: &Ctx, v: &[f64], flows: &mut [f64], jac: &mut [f64]) {
-        let g = 1.0 / self.resistance.value();
-        between(flows, jac, 2, (0, 1), g * (at(v, 0) - at(v, 1)), g);
+    fn eval(&self, ctx: &Ctx, v: &[f64], flows: &mut [f64], jac: &mut [f64]) {
+        whole(self, ctx, v, flows, jac);
+    }
+
+    fn lines(&self, _: &Ctx, v: &[f64], lines: &mut [Line<f64>; 2]) -> bool {
+        lines[0] = conductance(v, (0, 1), 1.0 / self.resistance.value());
+        true
     }
 
     // Its commit is a function of its potentials alone (exact latency).
@@ -105,9 +109,13 @@ impl Element<f64> for Switch {
         &[Branch::Pair(0, 1)]
     }
 
-    fn eval(&self, _: &Ctx, v: &[f64], flows: &mut [f64], jac: &mut [f64]) {
-        let g = if self.closed { 1.0 / self.contact.value() } else { 0.0 };
-        between(flows, jac, 2, (0, 1), g * (at(v, 0) - at(v, 1)), g);
+    fn eval(&self, ctx: &Ctx, v: &[f64], flows: &mut [f64], jac: &mut [f64]) {
+        whole(self, ctx, v, flows, jac);
+    }
+
+    fn lines(&self, _: &Ctx, v: &[f64], lines: &mut [Line<f64>; 2]) -> bool {
+        lines[0] = conductance(v, (0, 1), if self.closed { 1.0 / self.contact.value() } else { 0.0 });
+        true
     }
 
     // Its commit is a function of its potentials alone (exact latency).

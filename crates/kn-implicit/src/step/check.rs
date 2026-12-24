@@ -4,7 +4,7 @@
 
 use kn_math::DVec3;
 
-use super::assemble::contact_rows;
+use super::assemble::{Footing, contact_rows, six};
 use crate::rows::{Rows, State, dot6};
 use crate::solver::{Owner, Solver};
 
@@ -142,6 +142,7 @@ impl Solver {
         body_off.resize(self.bodies.len(), false);
         let mut solved = core::mem::take(&mut self.scratch.solved_c);
         solved.clear();
+        let mut on: Option<(usize, Footing)> = None;
         for c in &self.contacts {
             let Some(b) = self.bodies.get(c.body) else {
                 solved.push(([0.0; 3], DVec3::ZERO));
@@ -149,10 +150,16 @@ impl Solver {
             };
             let (v, w) = vel.get(c.body).copied().unwrap_or((DVec3::ZERO, DVec3::ZERO));
             let pv = v + w.cross(c.point - b.x);
-            let (rows, n) = contact_rows(c, b, &s);
+            let footing = match on {
+                Some((i, f)) if i == c.body => f,
+                _ => Footing::new(b, &s),
+            };
+            on = Some((c.body, footing));
+            let (rows, n) = contact_rows(c, &footing);
+            let u = six(v, w);
             let mut mu = [0.0; 3];
-            for (m, (j, sigma, rhs)) in mu.iter_mut().zip(rows).take(n) {
-                *m = (rhs - dot6(&j, v, w)) / sigma;
+            for (m, row) in mu.iter_mut().zip(rows).take(n) {
+                *m = (row.rhs - row.rate(&u)) / row.sigma;
             }
             if c.state != State::Off
                 && mu[0] < 0.0

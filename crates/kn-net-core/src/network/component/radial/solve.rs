@@ -32,7 +32,7 @@ use super::super::{Around, Component, WHOLE_LIMITED_STEPS};
 use super::part::{Evaluated, Part, holds, holds_kind, index};
 use super::plan::{Kind, MOST_TERMINALS, Plan};
 use crate::Scalar;
-use crate::element::Limit;
+use crate::element::{Limit, Line};
 use crate::network::Report;
 
 /// What the radial solve keeps between its iterations and its steps; every vector by local node.
@@ -243,7 +243,7 @@ impl<S: Scalar> Component<S> {
         if plan.records.nl_bound > w.nl.at.len() {
             return None;
         }
-        let mut limited = false;
+        let (mut limited, mut sound) = (false, S::ZERO);
         let mut edges = plan.records.nl_edges.iter();
         for rec in &plan.records.nls {
             let (e, k, n) = (around.all.get(index(rec.element))?.as_ref(), index(rec.k), usize::from(rec.n));
@@ -265,6 +265,15 @@ impl<S: Scalar> Component<S> {
                 trial.clear();
                 trial.extend_from_slice(v.get(..n)?);
             }
+            let mut lines = [Line::default(); 2];
+            if rec.in_order && e.lines(around.ctx, v.get(..n)?, &mut lines) {
+                let mut here = lines;
+                if at_x && !e.lines(around.ctx, before.get(..n)?, &mut here) {
+                    return None;
+                }
+                w.nl.add_lines(&mut edges, rec.edges, &v, (&lines, &here), &mut sound)?;
+                continue;
+            }
             let mut ev = Evaluated::at(e, around.ctx, v, n)?;
             let ok = match rec.kind {
                 Kind::General => holds(plan.shapes.get(k)?, &ev),
@@ -281,6 +290,9 @@ impl<S: Scalar> Component<S> {
                 ev.fx = here.f;
             }
             w.nl.add_edges(&mut edges, rec.edges, &ev, &ev.fx)?;
+        }
+        if !sound.finite() {
+            return None;
         }
         core::mem::swap(&mut self.linearised, &mut self.trial);
         Some(limited)

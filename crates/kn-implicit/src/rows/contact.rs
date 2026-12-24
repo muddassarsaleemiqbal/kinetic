@@ -3,8 +3,10 @@
 //! its body's diagonal block. A sticking corner holds an anchor on the surface, so it creeps only by its compliance;
 //! a round feature (a wheel's rim, a sphere) holds its tangential velocity, so it rolls.
 
+use core::cmp::Ordering;
+
 use kn_geom::Shape;
-use kn_math::{DQuat, DVec3};
+use kn_math::{DQuat, DVec3, det};
 
 use crate::body::{Body, Piece};
 
@@ -53,26 +55,11 @@ pub(crate) struct Contact {
     pub slipped: bool,
 }
 
-impl Contact {
-    /// Its three rows' Jacobians on its body (normal, x, z) and violations.
-    pub(crate) fn rows(&self, body: &Body) -> [([f64; 6], f64); 3] {
-        let r = self.point - body.x;
-        let row = |t: DVec3| {
-            let a = r.cross(t);
-            [t.x, t.y, t.z, a.x, a.y, a.z]
-        };
-        let (gx, gz) =
-            if self.round { (0.0, 0.0) } else { (self.point.x - self.anchor.x, self.point.z - self.anchor.z) };
-        [(row(DVec3::Y), self.point.y - self.anchor.y), (row(DVec3::X), gx), (row(DVec3::Z), gz)]
-    }
-}
-
 /// Whether no feature of `piece` can touch any surface this tick: its lowest possible point (its centre less the
 /// farthest any feature lies from it) is above every surface by more than the margin and the most it can close in a
 /// step (`h` times its body's speed plus spin times the farthest a feature lies from the body's centre). Only a
 /// test that skips work: a piece it passes is searched as before, and one it skips could have made no contact.
-fn out_of_reach(piece: &Piece, body: &Body, surfaces: &[Surface], margin: f64, h: f64) -> bool {
-    let at = body.x + body.q * piece.at;
+fn out_of_reach((piece, at): (&Piece, DVec3), body: &Body, surfaces: &[Surface], margin: f64, h: f64) -> bool {
     let reach = piece.radius;
     let low = at.y - reach;
     let closing = h * (body.v.length() + body.w.length() * ((at - body.x).length() + reach));
@@ -91,10 +78,9 @@ fn body_out_of_reach(body: &Body, (top, far): (f64, f64), margin: f64, h: f64) -
     low - top > margin + closing + 1e-9 * (1.0 + low.abs() + far + closing + margin.abs())
 }
 
-/// A shape's lowest features, world: (feature, point, round), stack-allocated (at most 8).
-fn features(p: &Piece, body: &Body) -> ([(usize, DVec3, bool); 8], usize) {
+/// The lowest features of piece `p`, its centre `at`, world: (feature, point, round), stack-allocated (at most 8).
+fn features(p: &Piece, at: DVec3, body: &Body) -> ([(usize, DVec3, bool); 8], usize) {
     let mut out = [(0, DVec3::ZERO, false); 8];
-    let at = body.x + body.q * p.at;
     let rot = body.q * p.rot;
     match p.shape {
         Shape::Box { half_extents: e } => {
@@ -166,44 +152,53 @@ pub(crate) fn find_contacts(
     out: &mut Vec<Contact>,
 ) {
     out.clear();
-    let highest = surfaces.iter().fold((f64::NEG_INFINITY, 0.0_f64), |(top, far), s| {
-        (kn_math::det::max(top, s.top), kn_math::det::max(far, s.top.abs()))
-    });
+    let mut next = 0;
+    let highest = surfaces
+        .iter()
+        .fold((f64::NEG_INFINITY, 0.0_f64), |(top, far), s| (det::max(top, s.top), det::max(far, s.top.abs())));
     for (bi, body) in bodies.iter().enumerate() {
         if body.fixed || group_of.get(bi).copied().flatten().is_none() || body_out_of_reach(body, highest, margin, h) {
             continue;
         }
         for (pi, piece) in body.pieces.iter().enumerate() {
-            if out_of_reach(piece, body, surfaces, margin, h) {
+            let at = body.x + body.q * piece.at;
+            // A lone piece's body was asked for already.
+            if body.pieces.len() > 1 && out_of_reach((piece, at), body, surfaces, margin, h) {
                 continue;
             }
-            let (feats, nf) = features(piece, body);
+            let (feats, nf) = features(piece, at, body);
             for &(fi, point, round) in feats.iter().take(nf) {
-                let closing = -body.point_velocity(point).y * h;
+                let pv = body.point_velocity(point);
+                let closing = -pv.y * h;
                 for (si, s) in surfaces.iter().enumerate() {
                     let inside =
                         point.x >= s.min[0] && point.x <= s.max[0] && point.z >= s.min[1] && point.z <= s.max[1];
                     if !inside || point.y - s.top > margin + closing.max(0.0) {
                         continue;
                     }
-                    // The contacts are made in this order, so the last tick's are sorted by these keys.
-                    let kept = old
-                        .binary_search_by(|c| (c.body, c.piece, c.feature, c.surface).cmp(&(bi, pi, fi, si)))
-                        .ok()
-                        .and_then(|k| old.get(k));
+                    // Both ticks' contacts are made in this order, so the last tick's are walked beside these.
+                    let key = (bi, pi, fi, si);
+                    let kept = loop {
+                        let Some(c) = old.get(next) else { break None };
+                        match (c.body, c.piece, c.feature, c.surface).cmp(&key) {
+                            Ordering::Less => next += 1,
+                            Ordering::Equal => break Some(c),
+                            Ordering::Greater => break None,
+                        }
+                    };
                     let gap = point.y - s.top;
-                    let friction = kn_math::det::sqrt(piece.friction * s.friction);
-                    let pv = body.point_velocity(point);
-                    let speed = kn_math::det::hypot(pv.x, pv.z);
-                    let mut c = kept.copied().unwrap_or_else(|| {
-                        let active = gap - closing < 0.0;
-                        let (state, dir) = if !active {
+                    let start = |active: bool| {
+                        let speed = if active { det::hypot(pv.x, pv.z) } else { 0.0 };
+                        if !active {
                             (State::Off, DVec3::ZERO)
                         } else if speed > 0.02 {
                             (State::Slip, DVec3::new(-pv.x / speed, 0.0, -pv.z / speed))
                         } else {
                             (State::Stick, DVec3::ZERO)
-                        };
+                        }
+                    };
+                    let mut c = kept.copied().unwrap_or_else(|| {
+                        let (state, dir) = start(gap - closing < 0.0);
                         Contact {
                             body: bi,
                             piece: pi,
@@ -213,7 +208,7 @@ pub(crate) fn find_contacts(
                             round,
                             anchor: DVec3::new(point.x, s.top, point.z),
                             state,
-                            friction,
+                            friction: det::sqrt(piece.friction * s.friction),
                             impulse: [0.0; 3],
                             dir,
                             dropped: false,
@@ -226,11 +221,11 @@ pub(crate) fn find_contacts(
                     c.dropped = false;
                     c.slipped = false;
                     if c.state == State::Off && ((gap - closing < 0.0 && closing > 1e-4 * h) || gap < -5e-4) {
-                        if speed > 0.02 {
-                            c.state = State::Slip;
-                            c.dir = DVec3::new(-pv.x / speed, 0.0, -pv.z / speed);
+                        let (state, dir) = start(true);
+                        c.state = state;
+                        if state == State::Slip {
+                            c.dir = dir;
                         } else {
-                            c.state = State::Stick;
                             c.anchor = DVec3::new(point.x, s.top, point.z);
                         }
                     }

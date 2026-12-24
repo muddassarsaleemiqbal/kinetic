@@ -582,32 +582,35 @@ impl PairState {
         if self.contacts.is_empty() {
             return;
         }
-        for c in &self.contacts {
-            let imp = c.normal * c.impulse[0] + c.t1 * c.impulse[1] + c.t2 * c.impulse[2];
-            if imp == DVec3::ZERO {
+        self.press_linked(bodies, group_of);
+    }
+
+    /// Adds every contact's impulse to the articulated bodies it presses (a merged crate's to its carrier).
+    fn press_linked(&mut self, bodies: &[Body], group_of: &[Option<usize>]) {
+        let Self { contacts, kkt_impulses, kkt_touched, .. } = self;
+        let linked = |raw: usize| {
+            let i = if raw == usize::MAX { raw } else { carrier_of(bodies, raw) };
+            group_of.get(i).copied().flatten().and_then(|_| bodies.get(i)).map(|b| (i, b.x))
+        };
+        for pair in pairs_of(contacts) {
+            let sides = pair.first().map_or([None; 2], |c| [linked(c.body_a), linked(c.body_b)]);
+            if sides == [None; 2] {
                 continue;
             }
-            if c.body_a != usize::MAX {
-                let ea = carrier_of(bodies, c.body_a);
-                if group_of.get(ea).copied().flatten().is_some()
-                    && let (Some(b), Some(slot)) = (bodies.get(ea), self.kkt_impulses.get_mut(ea))
-                {
+            for c in pair {
+                let imp = c.normal * c.impulse[0] + c.t1 * c.impulse[1] + c.t2 * c.impulse[2];
+                if imp == DVec3::ZERO {
+                    continue;
+                }
+                for (side, point, imp) in [(sides[0], c.point_a, -imp), (sides[1], c.point_b, imp)] {
+                    let Some((i, x)) = side else { continue };
+                    let Some(slot) = kkt_impulses.get_mut(i) else { continue };
                     if *slot == (DVec3::ZERO, DVec3::ZERO) {
-                        self.kkt_touched.push(ea);
+                        kkt_touched.push(i);
                     }
-                    slot.0 -= imp;
-                    slot.1 -= (c.point_a - b.x).cross(imp);
+                    slot.0 += imp;
+                    slot.1 += (point - x).cross(imp);
                 }
-            }
-            let eb = carrier_of(bodies, c.body_b);
-            if group_of.get(eb).copied().flatten().is_some()
-                && let (Some(b), Some(slot)) = (bodies.get(eb), self.kkt_impulses.get_mut(eb))
-            {
-                if *slot == (DVec3::ZERO, DVec3::ZERO) {
-                    self.kkt_touched.push(eb);
-                }
-                slot.0 += imp;
-                slot.1 += (c.point_b - b.x).cross(imp);
             }
         }
     }
@@ -638,7 +641,7 @@ impl PairState {
             self.inv_m_gen = 1;
         }
         let gen_id = self.inv_m_gen;
-        for c in &self.contacts {
+        for c in pairs_of(&self.contacts).filter_map(<[PairContact]>::first) {
             for raw in [c.body_a, c.body_b] {
                 if raw == usize::MAX {
                     continue;
@@ -665,34 +668,7 @@ impl PairState {
         // once a step (`face.rs`), which also applies loose-body warm starts directly to `vel`.
         self.face_sweeps.run(&mut self.contacts, bodies, group_of, &self.inv_m, gen_id, inv_h, vel, moving, PGS_ITERS);
         // Record net pair-contact impulses on articulated KKT bodies for bidirectional coupling.
-        for c in &self.contacts {
-            let imp = c.normal * c.impulse[0] + c.t1 * c.impulse[1] + c.t2 * c.impulse[2];
-            if imp == DVec3::ZERO {
-                continue;
-            }
-            if c.body_a != usize::MAX {
-                let ea = carrier_of(bodies, c.body_a);
-                if group_of.get(ea).copied().flatten().is_some()
-                    && let (Some(b), Some(slot)) = (bodies.get(ea), self.kkt_impulses.get_mut(ea))
-                {
-                    if *slot == (DVec3::ZERO, DVec3::ZERO) {
-                        self.kkt_touched.push(ea);
-                    }
-                    slot.0 -= imp;
-                    slot.1 -= (c.point_a - b.x).cross(imp);
-                }
-            }
-            let eb = carrier_of(bodies, c.body_b);
-            if group_of.get(eb).copied().flatten().is_some()
-                && let (Some(b), Some(slot)) = (bodies.get(eb), self.kkt_impulses.get_mut(eb))
-            {
-                if *slot == (DVec3::ZERO, DVec3::ZERO) {
-                    self.kkt_touched.push(eb);
-                }
-                slot.0 += imp;
-                slot.1 += (c.point_b - b.x).cross(imp);
-            }
-        }
+        self.press_linked(bodies, group_of);
     }
 
     /// Updates loose-body sleeping timers.
@@ -719,8 +695,13 @@ impl PairState {
     }
 }
 
+/// The contacts pair by pair: they stand sorted by their bodies.
+fn pairs_of(contacts: &[PairContact]) -> impl Iterator<Item = &[PairContact]> {
+    contacts.chunk_by(|p, q| (p.body_a, p.body_b) == (q.body_a, q.body_b))
+}
+
 fn wake_touching(contacts: &[PairContact], bodies: &mut [Body]) {
-    for c in contacts {
+    for c in pairs_of(contacts).filter_map(<[PairContact]>::first) {
         if c.body_a == usize::MAX {
             continue;
         }

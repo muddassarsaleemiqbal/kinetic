@@ -1,6 +1,7 @@
 //! Small helpers the domain crates' elements use to fill their flows and Jacobians.
 
 use crate::Scalar;
+use crate::element::{Branch, Ctx, Element, Line};
 
 /// `v[k] += x`, ignoring an index out of range.
 pub fn add<S: Scalar>(v: &mut [S], k: usize, x: S) {
@@ -29,6 +30,32 @@ pub fn between<S: Scalar>(flows: &mut [S], jac: &mut [S], n: usize, (p, q): (usi
 pub fn shunt<S: Scalar>(flows: &mut [S], jac: &mut [S], n: usize, p: usize, i: S, g: S) {
     add(flows, p, i);
     add(jac, p * n + p, g);
+}
+
+/// The branch of slope `g` carrying `i`.
+pub const fn line<S: Scalar>(i: S, g: S) -> Line<S> {
+    Line { flow: i, slope: g }
+}
+
+/// A plain conductance `g` across the terminals `(p, q)` at the potentials `v`.
+pub fn conductance<S: Scalar>(v: &[S], (p, q): (usize, usize), g: S) -> Line<S> {
+    line(g * (at(v, p) - at(v, q)), g)
+}
+
+/// [`Element::eval`] of an element that gives its [`Element::lines`], from them.
+#[inline(always)]
+pub fn whole<S: Scalar, E: Element<S>>(e: &E, ctx: &Ctx, v: &[S], flows: &mut [S], jac: &mut [S]) {
+    let mut lines = [Line::default(); 2];
+    if !e.lines(ctx, v, &mut lines) {
+        return;
+    }
+    let n = v.len();
+    for (branch, l) in e.branches().iter().zip(&lines) {
+        match *branch {
+            Branch::Pair(p, q) => between(flows, jac, n, (p, q), l.flow, l.slope),
+            Branch::Shunt(p) => shunt(flows, jac, n, p, l.flow, l.slope),
+        }
+    }
 }
 
 /// `(x + √(x² + ε²)) / 2`: a smooth `max(x, 0)` with its derivative, for valves opening past a set point.
