@@ -32697,3 +32697,6 @@ Some readouts were the program's own names and counters: "leg 0 way +1", "lap 0 
 
 The wheel tester's line had another fault: a tyre in 20 cm of snow read 9 mm deep, since its sinkage starts again from each layer that it breaks through. It is read from the floor it stands on now, 241 mm down and into the dry loam under the snow.
 The bench's dozer was its solver's box on tracks; it has T3's hull, hood and cab, and the arms and rams that were always bodies of their own.
+
+The power harrow beside it was pulled by a box with no wheels: it has T4's tractor now, its wheels turning as far as it has gone, its lower links to the harrow's pins and the shaft that turns the first rotor. A car whose weather has not come yet sees by its lamps
+what a clear night shows, not 0 m, and a vehicle in T2's mud is held back by so much, not by minus so much.

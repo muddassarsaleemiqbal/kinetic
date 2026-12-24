@@ -23,9 +23,10 @@ use kn_terrain_world::{CellPos, World as Ground};
 use kn_tyre::soft::Mud;
 use kn_units::{Meters, Radians, RadiansPerSecond};
 
-use super::Machine;
+use super::{Machine, drawn};
 use crate::Hasher;
 use crate::save::part;
+use crate::seen::{Moving, Piece, Roll};
 use crate::traction::crawler::{body, box_inertia};
 
 /// The tractor's mass, kg, and size, m, its belly's height, and its lower links' pins from its middle.
@@ -54,6 +55,13 @@ const PULLS: f64 = 6.0e4;
 const TEETH: f64 = 0.06;
 const FULL: f64 = 0.95;
 const HELD: f64 = 3.0e4;
+/// Its tractor as it is drawn, T4's: each axle's place from its middle and its wheels' radius and width, m, how far aside they stand, how high its middle, and its links.
+const WHEELS: [(f64, [f64; 2]); 2] = [(-1.0, [0.85, 0.6]), (1.6, [0.6, 0.4])];
+const ASIDE: f64 = 0.95;
+const HIGH: f64 = 1.65;
+const LINKS: f64 = 0.4;
+/// The harrow's gears: turns of its input shaft to one of the rotors.
+const GEARED: f64 = 1_000.0 / 411.0;
 /// How fast the drives come up, 1/s.
 const COMES: f64 = 1.0;
 
@@ -329,7 +337,37 @@ impl Machine for Harrow {
         *self.tine.held()
     }
 
-    fn show(&self, _: &World, _: &mut crate::seen::Moving) {}
+    fn show(&self, world: &World, out: &mut Moving) {
+        let (Some(body), Some(trough)) = (world.pose(self.tractor), world.pose(self.trough)) else { return };
+        out.clad.push(self.tractor);
+        // T4's tractor, whose wheels stand on the ground here: this one's body rides at its height by itself.
+        let ([rear, front], [big, small]) = (WHEELS.map(|(x, _)| x), WHEELS.map(|(_, size)| size));
+        let on = body.compose(&Pose::at(DVec3::Y * (HIGH - body.position.y)));
+        let axles = [(rear, big), (front, small)].map(|(x, [radius, _])| DVec3::new(x, radius - HIGH, 0.0));
+        drawn::tractor(&on, axles, out);
+        drawn::guards(&on, axles[0], out);
+        let goes = world.velocity(self.tractor).map_or(0.0, |(v, _)| v.x);
+        for (axle, size) in axles.into_iter().zip([big, small]) {
+            for z in [-ASIDE, ASIDE] {
+                let at = on.compose(&Pose::at(axle.with_z(z)));
+                out.wheels.push(Roll::new(size, at, ((body.position.x - self.from) / size[0], goes / size[0])));
+            }
+        }
+        // Its lower links to the pins the harrow hangs on, and the shaft that turns the first rotor.
+        let pins = body.transform_point(PINS);
+        for z in [-LINKS, LINKS] {
+            let ends = [axles[0] - DVec3::Y * 0.25, on.inverse().transform_point(pins)].map(|p| p.with_z(z));
+            out.beam(&on, Piece::Steel, (ends, DVec3::Z), [0.09, 0.05]);
+        }
+        let ends = [on.transform_point(axles[0]), trough.position + DVec3::Y * TROUGH.1.y];
+        let way = ends[1] - ends[0];
+        let turned = DQuat::from_rotation_x(self.angle(world, self.shaft).0 * GEARED);
+        let shaft = Pose::new(
+            0.5 * (ends[0] + ends[1]),
+            DQuat::from_rotation_arc(DVec3::X, way.normalize_or(DVec3::X)) * turned,
+        );
+        out.blocks(&shaft, &[(Piece::Steel, [way.length(), 0.09, 0.05], [0.0; 3])]);
+    }
 
     fn describe(&self) -> String {
         let r = &self.reading;

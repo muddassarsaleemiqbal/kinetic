@@ -31,6 +31,8 @@ const CARRIES: f64 = 300.0;
 const BLOWS: f64 = 0.08;
 /// The sight, m, and the daylight, W/m², under which drivers light their lamps.
 const HAZE: f64 = 1_000.0;
+/// The sight of clear air, m.
+const CLEAR: f64 = 10_000.0;
 const DUSK: f64 = 50.0;
 /// The harnesses' step, s.
 const STEP: Seconds = Seconds::new(1.0 / 240.0);
@@ -85,6 +87,8 @@ impl Cabs {
         let mut stage = Stage::new(World::new(Settings::default()));
         let electrics = Electrics::add(&mut stage, drivers, HARNESSES);
         let mut ones = Vec::new();
+        // Until the weather's first second they see what a clear night shows.
+        let (_, [clear, _]) = Beam::best(Meters::new(CLEAR), 1.0);
         for ((n, bus), k) in electrics.buses().zip(0..vehicles.len()) {
             let start = Kelvin::STANDARD_AMBIENT;
             let front = Front::pickup(if k.is_multiple_of(2) { Light::Filament } else { Light::Diode }, start);
@@ -92,7 +96,7 @@ impl Cabs {
             let wired = Wired::lay(&mut net.net, bus, &front);
             let mut cab = Cab::new(CabSpec::PICKUP, start);
             cab.adjust(heated());
-            ones.push(One { front, wired, cab, net: n, lamps: false, beam: (Beam::Full, Meters::ZERO) });
+            ones.push(One { front, wired, cab, net: n, lamps: false, beam: (Beam::Full, clear.far) });
         }
         Self { windage: Windage::new(vehicles.iter().copied()), vehicles: vehicles.to_vec(), electrics, stage, ones }
     }
