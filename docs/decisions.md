@@ -31797,6 +31797,17 @@ cable's over an edge has a way of its own.
 **Checked.** Two 63 kg cubes that whirl at 10 rad/s, 1 m apart, on a spring of 8 Hz keep their distance and their energy to 1e-4 over ten seconds, at one substep a step and at four, the spring set once. Of 40,000 new open linkages (seeds from 4000200001, their
 lines let turn by up to a radian a step) 8 gain with it and 23 without. The plough's top link follows its line.
 
+## 1350. A branch that is light but hard to turn is solved with the root that turns on the world (`kn-constraint` `block/branch.rs`; follows §22, §1227) (2026-12-24)
+
+**Context.** One of 6,200 new open linkages, 4000525371, went from 32.7 to 52.8 kJ in a step after §1227 to §1229.
+
+**What it was.** A crank of 7.6 kg and 0.14 m hinged to the world carried an arm of 1.5 kg and 0.8 m, geared to a third part of 196 kg. By its mass the arm is a light branch, solved apart (§22). But the crank's turning weighs a sixth of the arm's, and goes where
+the arm lets it: the crank's rows were met at -4.5 rad/s, the arm's then took it back to 22.9, in every pass, and the projection, which had to make up for it, turned the 196 kg part by 0.08 rad at once, into a stop of 34 radians a substep.
+
+**Decision.** In a tree whose root turns on the world, a branch is light only if what it resists turning with about its own joint is at most a quarter of what the root does about its. A tree on a slide, or that nothing holds, goes by mass alone as before.
+
+**Checked.** The linkage holds, and is a test.
+
 ## 1229. A free motion that comes to nothing finite has another try without its held forces; friction that dies away is none (`kn-constraint` `held/flung.rs`, `substep.rs`, `solve/disk.rs`; follows §1300) (2026-12-24)
 
 **Context.** The search for faults stopped two of 25,000 new open linkages for a state that was no number: 4000413945 at its second step, 4000502579 at its 124th.
@@ -31811,6 +31822,41 @@ lines let turn by up to a radian a step) 8 gain with it and 23 without. The plou
 less is none.
 
 **Checked.** Both linkages hold, and are tests; the friction block gives a number no longer than its limit for limits down to the smallest there is.
+
+## 1228. A mean force along a line goes through where its point is halfway through the substep (`kn-constraint` `external/line.rs`; follows §1223) (2026-12-24)
+
+**Context.** An arm of 370 kg on a hinge gained 15 % of its energy in a second from two springs between its end and the frame, in 4000208067.
+
+**What it was.** Both springs' line runs through the hinge, so neither can turn the arm. One gives its mean force over the substep, and since §1223 along the way halfway through. But that push was laid on the arm's end where the substep had taken it, and
+there the halfway line passes the hinge at `½ ω h` times the arm: 70 kN fed an arm that turned at 7 rad/s with 4 kW.
+
+**Decision.** On a tree that hangs from the world, such a push goes through where its point is halfway through the substep too. For a hinge on the world that is the line's true lever. On a body or a tree that nothing holds the point stays as it was: there
+the lever is from the body's own centre, which has gone on as far, and §1223's whirling cubes keep their energy as they did. For a joint further out the lever is off by as much as that joint itself goes in half a substep.
+
+**Checked.** A 47 kg arm at 10 rad/s with 72 kN through its hinge keeps its speed to 5e-4 for ten seconds (new test). The linkage holds.
+
+## 1227. A spring that beats fast has its whole tree, its stops and its contacts solved with it (`kn-constraint` `block/branch.rs`, `block.rs`, `solve.rs`; follows §865, §1303) (2026-12-24)
+
+**Context.** Of the open linkages that §1223 and §1224 left, one gained 24 % in a single step with two bodies in it: a slide of 24 kg ran into its stop at 6 m/s on an arm of 100 kg that a spring of 3.4 radians a substep held.
+
+**What it was.** Each time a small speed was left between two solves that should have agreed, and the spring made a large force of it: a speed `δ` left on its row changes by `(ω h)² δ` in what follows.
+
+1. *Another branch.* A light branch of a tree is solved apart from the rest (§22), and only a spring past 5 radians kept its tree together. The arm's spring was solved for an arm that stood, then the slide's stop gave the arm 1.7 rad/s, and the spring,
+   read where that had put it, came back with 820 N m s where 1 had been asked: 8.7 rad/s the other way.
+2. *The solve's own softness.* Each row has a ten-billionth of itself added so that rows that repeat one another can be solved. A stop on a hinge that 1.4e-5 kg m² turns on, 1,100 kg behind it, was left 0.04 rad/s by it, which is 81 kJ in a spring of 328 radians.
+3. *The ground.* Contacts and joint rows take turns, eight at the most. A leg between the ground and a stop of 47 radians went from one to the other, faster each time.
+
+**Decision.** On a tree that hangs from the world a spring from 1 radian a substep on keeps its tree in one block: below it what is left shrinks, above it grows. A block with a spring too stiff for the substep adds 1e-14 in place of 1e-10 there. And the
+contacts and the joint rows take up to 64 turns where such a spring is among them; they end as soon as they agree, as before.
+
+What nothing holds to the world, a vehicle or a person, is solved as it was. No case was found that wanted more, and with it two tests of people who scramble up a slope failed that had passed, and a telehandler's chains read 6 % off what they carry, for the 5
+allowed. That may say that those lean on an answer that is not quite solved; it is not this decision's to settle.
+
+**Checked.** Of the twelve linkages left, 4000202537, 4000210756, 4000108507, 4000151558 and 4000308990 hold with the first, 4000216620 with the second, 4000228157 and 4000228174 with the third; they are tests. Of 9,450 open linkages (from 4000200001 and 4000500001) and
+1,100 closed ones none gains.
+
+**Left.** 4000017047, a spring at its mean force that turns a part about by 2 radians a substep while the part it stands on spins at 20 rad/s, its energy up and down by 5 % each step; and 4000050809 and 4000053850, whose parts are a million times lighter than
+what they carry, so that the solve cannot tell a gear from a stop.
 
 ## 1226. Up to a stair, at a run or from a stand (`kn-couple-person` `run.rs`, `walk.rs`, `walk/high.rs`; person-body-balance.md §2.4; follows §1225, §1265) (2026-12-24)
 
@@ -31863,7 +31909,9 @@ are fitted to the centre's speed alone: up a 380 mm step at 0.4 m/s 3 of 48 stop
 body was rather than where it was going. Three cures saved some and lost others: the rear foot lifted from the first (7 of 64, with the arms' help 17); the last foot's margin at 2 cm in place of 3 (3 for 7 of 64, 10 for 10 of another 64); the rear foot
 aimed at the capture point of the moment it lands (10 of 64), with 3 cm more (9). One ordinary step more where the capture point is inside
 the last foot's inner edge: 15 for 22 of 192 with one such step at the most, and 0.2 m further to a stand; from 2 cm outside that edge on, and as many steps as it took, 3 for 17 of 128 fell, but 54 of 64 were still walking after five seconds.
-It takes a standing law that shares the push between two feet that are far apart.
+It takes a standing law that shares the push between two feet that are far apart. Tried since, on the ten of 64 that fell in one group: in seven the rear foot took 0.45 to 0.6 s to come beside the front one, landed a few centimetres
+inside the capture point, and the step that then caught them lifted the foot they stood over. The foot put down at once when the body falls to its side (9 of 64), pressed deeper there (10), the hips holding the legs apart (9), all the lift, aim and
+landing sooner together (6); that foot 5 cm past the capture point of its landing, put down at once, with the unloaded leg up to 4 cm shorter while the feet stand wide: 5, 9 and 6 of 64 in three groups for 10, 7 and 5 without. No gain, so none is in.
 
 ## 1222. On a slope the swinging foot is held to its place across the heading (`kn-couple-person` `walk/swing.rs`; person-body-balance.md §2.4) (2026-12-24)
 

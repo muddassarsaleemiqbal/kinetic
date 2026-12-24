@@ -192,7 +192,7 @@ impl Scene<'_> {
         if let Some(e) = self.externals.get(ei) {
             for (slot, side) in sides.iter_mut().zip(self.sides_now(e)) {
                 if let Some(side) = side {
-                    *slot = self.external_side(&side);
+                    *slot = self.halfway_side(e, &side).unwrap_or_else(|| self.external_side(&side));
                 }
             }
         }

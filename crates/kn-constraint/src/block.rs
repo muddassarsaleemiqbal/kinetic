@@ -46,6 +46,10 @@ const MEANS: usize = 16;
 const STRAIGHT: f64 = 1e-6;
 /// Added to each diagonal, relative to it, so redundant rows (a closed loop of gears) stay solvable.
 pub(super) const REGULARISE: f64 = 1e-10;
+/// The same where a spring too stiff for the substep to follow is among the rows, which makes a force of what [`REGULARISE`]
+/// leaves of a rate: 5 kN s on the stop of a hinge that 1.4e-5 kg m² turns on, 1,100 kg behind it, left 0.04 rad/s there, and
+/// 81 kJ in a spring of 328 radians a substep that the stop was to spare (decisions §1227).
+const REGULARISE_STIFF: f64 = 1e-14;
 
 /// A connected group of joint rows, its dense `A` (row-major), and each row's diagonal with its bodies free (what a
 /// row's pivot is measured against to find whether it is dependent, `dense.rs`).
@@ -492,11 +496,12 @@ impl Part<'_> {
             }
             std::borrow::Cow::Owned(alone)
         };
+        let regularise = if self.hangs_stiff(rows, block) { REGULARISE_STIFF } else { REGULARISE };
         let own = |i: usize| at(&block.a, n, i, i);
         let soft = |i: usize| terms.get(i).map_or(0.0, |t| t.soft);
         // The full matrix, for the active-set solve where the reduction does not solve the block and for a sliding
         // pair's residual (`series::within_ellipses`) in every block.
-        let more = across.pairs.iter().copied().chain((0..n).map(|i| (i, i, own(i).abs() * REGULARISE + soft(i))));
+        let more = across.pairs.iter().copied().chain((0..n).map(|i| (i, i, own(i).abs() * regularise + soft(i))));
         let m = sparse::Matrix::with((&block.a, &block.entries), n, more);
         let a = sparse::Matrix::read(&block.a, &block.entries, n);
         let base: Vec<f64> = (0..n).map(|i| terms.get(i).map_or(0.0, |t| t.r) - a.times(i, &previous)).collect();

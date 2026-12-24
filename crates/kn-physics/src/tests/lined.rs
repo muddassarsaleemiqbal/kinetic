@@ -87,3 +87,37 @@ fn a_row_off_the_line_does_not_follow_it() {
     assert_eq!(w.refused(), 2_u64);
     assert!(w.follow_external_row(row, true) && w.follow_external_row(row, false));
 }
+
+/// An arm that swings about its hinge, a taut spring between its end and the hinge's own middle: the spring's pull goes through
+/// the hinge and turns the arm no way, so in ten seconds, at 0.03 rad a step, it loses and gains a thousandth of its energy at
+/// the most. Its pull laid along the way halfway through the step, but through where the arm ended it, sped the arm up by a
+/// tenth of its energy a second (decisions §1228).
+#[test]
+fn a_spring_through_a_hinge_does_not_turn_it() {
+    let mut w = World::new(Settings { gravity: DVec3::ZERO, substeps: 1, ..Settings::default() });
+    let post =
+        w.add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::splat(0.1)), Material::STEEL, Pose::at(DVec3::ZERO))).unwrap();
+    let mut desc =
+        BodyDesc::dynamic(Shape::cuboid(DVec3::new(0.1, 0.6, 0.1)), Material::STEEL, Pose::at(-DVec3::Y * 0.3));
+    desc.angular_velocity = DVec3::Z * WHIRL;
+    desc.velocity = DVec3::X * (0.3 * WHIRL);
+    let arm = w.add_body(&desc).unwrap();
+    let hinge = super::joint_here(&w, crate::JointKind::Hinge { limits: None }, post, arm, DVec3::ZERO, DVec3::Z);
+    w.add_joint(post, arm, &hinge).unwrap();
+    w.ignore_contacts(post, arm);
+    let on = |body, force, y| RowSide::Body { body, force, point: DVec3::Y * y, moment: DVec3::ZERO };
+    let spring = ExternalKind::Compliant {
+        stiffness: 3.6e6,
+        damping: 0.0,
+        position: 0.02,
+        least: f64::NEG_INFINITY,
+        most: f64::INFINITY,
+    };
+    let row = w.add_external_row(&[on(post, DVec3::Y, 0.0), on(arm, -DVec3::Y, -0.6)], spring).unwrap();
+    assert!(w.average_external_row(row, true) && w.follow_external_row(row, true));
+    let spin = |w: &World| w.velocity(arm).unwrap().1.z;
+    for n in 0..2_400 {
+        w.step();
+        assert!((spin(&w) / WHIRL - 1.0).abs() < 5e-4, "step {n}: {} rad/s", spin(&w));
+    }
+}

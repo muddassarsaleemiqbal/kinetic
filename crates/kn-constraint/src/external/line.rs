@@ -5,12 +5,13 @@
 //! they had turned it through since, and its length by half that angle's square: it pushed them on along their way, and
 //! gained a few percent of their energy a second (decisions §1223).
 
-use kn_articulation::{ExternalEntry, ExternalSide};
+use kn_articulation::{ExternalEntry, ExternalSide, Parent};
 use kn_body::Place;
 use kn_math::DVec3;
 
 use super::base;
 use crate::Scene;
+use crate::rows::Side;
 use crate::view::View;
 
 /// The least length that has a way, m.
@@ -54,6 +55,22 @@ impl Scene<'_> {
         let Some(Place::Link { tree, link }) = self.bodies.get(body).map(|b| b.place) else { return now };
         let Some(l) = self.trees.get(tree).and_then(|t| t.links.get(link)) else { return now };
         now + (l.v.lin + l.v.ang.cross(now - l.dyn_.at)) * (0.5 * self.substep())
+    }
+
+    /// A side of a line row whose force is its mean over the substep, on a tree that hangs from the world: its push goes through
+    /// where its point is halfway through the substep, as its way is the one there. `None` for any other side.
+    ///
+    /// Through the point at the substep's end that way had a lever on a hinge that its line runs through: 70 kN along a 370 kg
+    /// arm that swung at 7 rad/s fed it 4 kW (decisions §1228). A body or a tree that nothing holds has its lever from its own
+    /// centre, which has gone on as its point has.
+    pub(super) fn halfway_side(&self, e: &ExternalEntry, side: &ExternalSide) -> Option<Side> {
+        let ExternalSide::Body { body, local, force, moment } = *side else { return None };
+        if e.line.is_none() || !e.mean {
+            return None;
+        }
+        let Some(Place::Link { tree, .. }) = self.bodies.get(body).map(|b| b.place) else { return None };
+        let hangs = self.trees.get(tree)?.links.first().is_some_and(|l| matches!(l.parent, Parent::World(_)));
+        hangs.then(|| self.body_side(body, force, self.halfway(body, local), moment))
     }
 
     /// A row's sides as they stand: a line row's along the line now, any other's as set.

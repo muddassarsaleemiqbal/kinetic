@@ -32,6 +32,10 @@ pub(crate) const MAX_PUSH: f64 = 3.0;
 /// The most turns the contacts and the joint blocks take in one pass of a part where a block's rows stand on a tree a
 /// contact's rows stand on too (`Part::sweep`).
 const AGREE_TURNS: usize = 8;
+/// The same where a spring too stiff for the substep to follow is among a block's rows ([`Part::hangs_stiff`]): what the turns
+/// leave between them is a small speed, and to such a spring a large force. A 100 kg leg between the ground and a stop of 47
+/// radians a substep went back and forth between the two, 3 m/s and then 9.5, until it was thrown (decisions §1227).
+const STIFF_TURNS: usize = 64;
 /// The joint blocks agree with the contacts once a solve of them changes no row's own velocity by more than this, in m/s
 /// (rad/s on a joint's coordinate): a micrometre a second.
 const AGREED: f64 = 1e-6;
@@ -371,7 +375,7 @@ impl Part<'_> {
     ///
     /// Where a block's rows stand on a tree a contact's rows stand on too, the contacts are swept again against the
     /// blocks' answer, and the blocks solved again against theirs, until the blocks' answer stands (`AGREED`) or for
-    /// `AGREE_TURNS` turns: block Gauss-Seidel between the two sets (Saad, *Iterative Methods for Sparse Linear
+    /// `AGREE_TURNS` turns (`STIFF_TURNS` with a stiff spring among them): block Gauss-Seidel between the two sets (Saad, *Iterative Methods for Sparse Linear
     /// Systems*, 2nd ed., 2003, chapter 4, block relaxation; over contacts, Jean, "The non-smooth contact dynamics
     /// method", *CMAME* 177, 1999), each set solved as before, the contacts' later sweeps once each. Solved once each, a
     /// pass left them disagreeing (issue #132). The contacts were solved against the blocks' kept impulses, which are
@@ -402,7 +406,7 @@ impl Part<'_> {
         // the same, to rounding: a push and a read along the path to the root each row cost the solve nine tenths of
         // a 100,000-part vehicle's physics (decisions §26); the clusters and the chain took the train's physics from
         // 3.26 to 1.22 ms a step (spike `train`, decisions §34).
-        let turns = if self.blocks_reach_contacts(rows, blocks, first_contact) { AGREE_TURNS } else { 1 };
+        let turns = if self.blocks_reach_contacts(rows, blocks, first_contact) { STIFF_TURNS } else { 1 };
         for turn in 0..turns {
             let mut st = Sweep { h, contact, bias, cl: None, second: None, touched, friction: false, once: turn > 0 };
             // The normals settle first, the friction held as it stands (last step's, or none), and then the normals and
@@ -423,7 +427,7 @@ impl Part<'_> {
             let changed =
                 phase("sweep.blocks", || self.solve_blocks(rows, blocks, h, (!bias).then_some(touched.as_mut_slice())));
             // The blocks' answer stood: the contacts took it already.
-            if changed <= AGREED {
+            if changed <= AGREED || turn + 1 >= AGREE_TURNS && !blocks.iter().any(|b| self.hangs_stiff(rows, b)) {
                 break;
             }
         }
