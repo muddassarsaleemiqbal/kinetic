@@ -8,6 +8,14 @@ use super::World;
 use kn_articulation::JointPlace;
 
 impl World {
+    /// The loop joints: the step's, where its roster stands ([`kn_constraint::Roster`]), else looked for among all.
+    pub(crate) fn loops(&self) -> impl Iterator<Item = &kn_articulation::JointEntry> {
+        let roster = &self.lone.roster;
+        let known = roster.called.then(|| roster.loops.iter().filter_map(|&ji| self.joints.get(ji)));
+        let all = (!roster.called).then_some(&self.joints);
+        known.into_iter().flatten().chain(all.into_iter().flatten()).filter(|j| j.place == JointPlace::Loop)
+    }
+
     /// Each tree's island, named by its lowest tree index.
     pub(crate) fn islands(&self) -> Vec<usize> {
         self.islands_joined(|_, _| true)
@@ -40,7 +48,7 @@ impl World {
                 }
             }
         }
-        for j in self.joints.iter().filter(|j| j.place == JointPlace::Loop) {
+        for j in self.loops() {
             if let (Some(a), Some(b)) = (self.tree_of(j.parent), self.tree_of(j.child)) {
                 sets.join(a, b);
             }

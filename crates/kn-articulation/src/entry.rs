@@ -136,9 +136,9 @@ pub struct Compliant {
 
 /// Each driven joint's drive and its damping, by (tree, link).
 #[must_use]
-pub fn drives(joints: &[JointEntry]) -> BTreeMap<(usize, usize), (f64, f64)> {
+pub fn drives<'j>(joints: impl IntoIterator<Item = &'j JointEntry>) -> BTreeMap<(usize, usize), (f64, f64)> {
     joints
-        .iter()
+        .into_iter()
         .filter_map(|j| match j.place {
             JointPlace::Tree { tree, link } if j.drive != 0.0 || j.drive_damping != 0.0 => {
                 Some(((tree, link), (j.drive, j.drive_damping)))

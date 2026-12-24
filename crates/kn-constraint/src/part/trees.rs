@@ -1,12 +1,13 @@
 //! One island's view of a world for a pass: its trees borrowed mutably, the rest of what its rows read shared.
 
-use kn_articulation::{CouplingEntry, JointEntry, Tree};
+use kn_articulation::{CouplingEntry, ExternalEntry, JointEntry, Tree};
 use kn_body::{BodyEntry, Pose};
 
+use crate::lone::Lone;
 use crate::view::View;
 
 /// No part: a tree no row of the substep touches, read shared by every part.
-pub(super) const NO_PART: u32 = u32::MAX;
+pub(crate) const NO_PART: u32 = u32::MAX;
 
 /// One island's view of a world for a pass of the general solver.
 pub(crate) struct Part<'p> {
@@ -22,12 +23,16 @@ pub(crate) struct Part<'p> {
     pub(crate) joints: &'p [JointEntry],
     /// The ratio couplings.
     pub(crate) couplings: &'p [CouplingEntry],
+    /// The external rows' entries.
+    pub(crate) externals: &'p [ExternalEntry],
     /// The ropes.
     pub(crate) ropes: &'p [kn_rope::Rope<usize>],
     /// Whether a tree's light branches have joint blocks of their own (`block/branch.rs`).
     pub(crate) branches: bool,
     /// The most sweeps a contact's rows take in a pass (`Settings::contact_sweeps`).
     pub(crate) contact_sweeps: usize,
+    /// The packed solver, for the bodies it shares.
+    pub(crate) lone: &'p Lone,
     /// The awake trees the general solver integrates, sorted.
     pub(crate) general_trees: &'p [usize],
     /// The trees of the packed bodies the general solver's rows also touch (`lone.rs`).
@@ -109,6 +114,10 @@ impl View for Part<'_> {
 
     fn couplings(&self) -> &[CouplingEntry] {
         self.couplings
+    }
+
+    fn externals(&self) -> &[ExternalEntry] {
+        self.externals
     }
 
     fn general_trees(&self) -> &[usize] {

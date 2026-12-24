@@ -274,6 +274,12 @@ impl Tree {
         }
     }
 
+    /// Whether it has impulses pending ([`Tree::flush`]).
+    #[must_use]
+    pub const fn is_pushed(&self) -> bool {
+        self.pending
+    }
+
     /// Adds the pending impulses' velocity changes to every link and the free root, and clears them.
     pub fn flush(&mut self) {
         if !self.pending {

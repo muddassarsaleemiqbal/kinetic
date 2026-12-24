@@ -39,7 +39,8 @@ pub(crate) fn slot(kind: JointKind, dof: usize) -> usize {
 impl Scene<'_> {
     /// Keeps how each loop joint with friction stands turned, at a substep's start.
     pub(crate) fn keep_turned(&mut self) {
-        for ji in 0..self.joints.len() {
+        for at in 0..self.lone.roster.loops.len() {
+            let Some(&ji) = self.lone.roster.loops.get(at) else { continue };
             let Some(turned) = self.joints.get(ji).filter(|j| torque(j).is_some()).map(|j| {
                 let (a, b) = frames(self, j);
                 a.inverse() * b

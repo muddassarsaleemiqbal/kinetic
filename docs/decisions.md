@@ -34378,3 +34378,76 @@ plainly that they are not wired yet rather than failing. Nothing of `run`, `hash
 Why the first stretch rather than the whole run's average: a drift against an average that includes the drift
 hides it. Why the resident set rather than the peak: the peak cannot come down, so it says nothing about a leak
 once a scene has touched its high-water mark.
+
+## §1373 A substep's rows are moved on, recorded, kept and read an island's side by side (2026-12-24, speed P1 to P5)
+
+A substep went through every external row and every kept impulse on one thread, in six passes of their own: moving rows on by their
+rate, measuring them after the projection, recording the impulses on the links, writing them back, and looking for the trees nothing
+outside acts on. A hundred people have 3,700 muscle rows. Each of these reads an island's own trees, so each island does its own
+now (`external/moves.rs`, `keep.rs`, `closed.rs`); what the world keeps of them, a few numbers a row, is put down after, in order.
+Same bits.
+
+## §1374 An island takes all its passes of a substep at once (2026-12-24, speed P1 to P5)
+
+**What was slow.** The general solver handed each pass over the islands to the thread pool and waited for it: rows prepared, warm
+start and biased sweep, positions, projection, relaxing sweep, momenta, records. Each hand-over takes some 80 µs on the cloud machine
+and goes through every island's rows and trees again, nine megabytes for a hundred people, which no core's own two hold.
+
+**Decision.** Where the packed solver has no constraint on a body the two share (a crate in someone's hands), no row says something
+of itself that the world must know mid-substep (one along a line, a tread's pair) and no group of trees flies free on loops, an island
+takes them all in one go (`part/passes.rs`). The passes and their order within an island are as before, and no island reads another's
+trees, so the bits are the same: the test `an_islands_passes_at_once_are_its_passes_in_turn` runs a world both ways. Elsewhere they
+are taken in turn, as before.
+
+## §1376 A step asks its joints and external rows what they are once (2026-12-24, speed P1 to P5)
+
+A joint's entry is some 800 bytes, an external row's 440, and a step looked through all of them some two dozen times on one thread:
+for the loops among them, the driven ones, the trees they are on, the bodies rows act on. `Roster` (`kn-constraint`, `roster.rs`)
+finds all of that in one pass, side by side, as the step begins; it stands to the step's end, since joints break after the last
+substep and every other change comes between steps (it is called again after a break). The forces and drives' effect on their trees
+over the step (`World::find_kicks`), a whole articulated pass a tree, is found side by side too. Same bits.
+
+## §1377 The pool's threads stay awake through a step (2026-12-24, speed, every scene on several threads)
+
+A step is a dozen parallel loops and more with short stretches between them on one thread. Rayon's threads fall asleep within
+microseconds of having nothing to do, and waking one takes the system 50 to 100, one waking the next. The others are now asked in as
+the step begins, and look for work without sleeping until it is over (`world/pool/attend.rs`). They come in only at its start: one that
+came later could do so inside a piece of the step it waits in, and never finish it. A pool busy with something else is not waited for.
+A step called inside a loop or a pool of the caller's own is as before.
+
+## §1378 Each core keeps its own pieces from loop to loop (2026-12-24, speed, every scene on several threads)
+
+**What was slow.** Four threads together spent 15.0 ms on the islands of a hundred people in one substep, one alone 10.8, though each had
+its own trees to work on. Work stealing hands a piece to whoever asks first, so a person's 90 kilobytes went from core to core with
+every loop.
+
+**Decision.** `kn_constraint::at_home(pieces, work)`: the pieces fall in as many runs as there are threads, each thread does its own run
+first, the same one in every loop whose pieces stand in the same order, then what the others have left. The free motion, the rows'
+building and the islands' passes use it. Busy time came to 11.3 ms a substep. The order in which pieces are done changes nothing they
+give, so the bits are the same.
+
+**Measured** (§1373, 1374, 1376 to 1378 together on a5a14492, against a5a14492; cloud Xeon 2.8 GHz, 4 threads, medians of 5 runs of each in
+turn, average ms a frame):
+
+| Scene | Before | After |
+|---|---|---|
+| M1, 60 engines | 373 | 277 |
+| P1-site, a hundred people | 85.7 | 67.5 |
+| P2-platforms | 24.9 | 20.2 |
+| P3-crowd | 18.9 | 14.3 |
+| P4-cabs | 8.3 | 6.2 |
+| P5-everything | 95.0 | 66.2 |
+| G1-frame | 67.5 | 64.6 |
+| L3-site | 158.9 | 154.3 |
+| B-fleet, B-pickups, F, H, I, AW1, C1, C3, M5, T2, T4 | | 3 % faster to 1 % slower |
+| L1-town | 7.0 | 7.2 |
+
+**What it costs.** The town (L1) is some 2 % slower: five sets of nine runs gave -1, +3, 0, +4 and +4 %. It is many small worlds of one car
+each, side by side, which gain nothing from any of this. Earlier sets of 3 to 7 runs on this branch had read it 4 to 16 % slower, with and
+without small loops kept on their thread (`held.rs`, `roster.rs`, `home::islands_a_task`); that these cured it was never shown, and the
+machine's own speed changed twofold between sets, so only runs taken in turn say anything here.
+
+**Same bits.** Hashes on one thread and on several, 8d64e3be against this on it, are the same in the 36 scenes compared: all of
+the core gate's that were run (A to C, F to I), M, C, P and G1, T1 to T4 and T6, DW1, DW2, AW1, AW4, W5, L1, L3 and L5, 30 frames each. (`kn-forge run`
+prints no hash for the M and C scenes, so a comparison of its output says nothing about them.) The one test of 922 that fails with this, the
+loader's scales (`the_loader_fills_the_truck_over_its_side`), fails on 8d64e3be too, by the same digits: 4789.410604909842 of 4430.08426875 kg.

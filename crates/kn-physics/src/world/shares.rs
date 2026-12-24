@@ -35,7 +35,7 @@ impl World {
     pub(crate) fn share_loops(&mut self) {
         let fixed =
             |j: &kn_articulation::JointEntry| j.place != JointPlace::Broken && matches!(j.desc.kind, JointKind::Fixed);
-        if !self.joints.iter().any(|j| fixed(j) && j.place == JointPlace::Loop) {
+        if !self.loops().any(fixed) {
             return;
         }
         let moving = |b: usize| matches!(self.bodies.get(b).map(|e| e.place), Some(Place::Link { .. }));

@@ -63,6 +63,8 @@
 //! a contact's hold still carried, a welded box sticking on a 20° slope, is held by its friction cancelling the free
 //! motion's drift in its biased pass instead, as the packed solver's does (`solve.rs`, `drift.rs`).
 
+use rayon::prelude::*;
+
 use kn_articulation::{Held, HeldRow, JointEntry, JointPlace, Tree};
 use kn_body::Place;
 use kn_math::DVec3;
@@ -71,20 +73,25 @@ use crate::Scene;
 use crate::rows::Side;
 use crate::view::View;
 
+/// Trees and joints a task goes through, at least.
+const TREES: usize = 128;
+const ENTRIES: usize = 512;
+
 mod cut;
 mod flung;
 mod shoves;
+
+pub(crate) use shoves::shoves;
 
 impl Scene<'_> {
     /// Gives each tree that holds forces ([`Scene::holds`]) the loop joints' last linear impulses on its links, as
     /// forces held through this substep's free motion of `h`.
     pub(crate) fn hold_forces(&mut self, h: f64) {
-        for t in self.trees.iter_mut() {
-            t.held.clear();
-        }
+        self.trees.par_iter_mut().with_min_len(TREES).for_each(|t| t.held.clear());
         // (body, point in its frame, force, joint)
         let mut held = Vec::new();
-        for (joint, j) in self.joints.iter_mut().enumerate() {
+        for &joint in &self.lone.roster.loops {
+            let Some(j) = self.joints.get_mut(joint) else { continue };
             if j.place != JointPlace::Loop || j.lambda_step <= 0.0 {
                 continue;
             }
@@ -93,8 +100,8 @@ impl Scene<'_> {
             held.push((j.child, j.desc.anchor_child, force, joint));
             held.push((j.parent, j.desc.anchor_parent, -force, joint));
         }
-        self.carry_externals();
-        self.hold_joint_forces(h);
+        let holding = self.carry_externals();
+        self.hold_joint_forces(&holding, h);
         for (body, local, force, joint) in held {
             if force == DVec3::ZERO || !force.is_finite() {
                 continue;
@@ -113,11 +120,9 @@ impl Scene<'_> {
         // A composite link's riders' applied forces, each at its own centre of mass with its moment (`Rider::torque`
         // in `kn-articulation`).
         let general = &self.lone.general_trees;
-        for (ti, t) in self.trees.iter_mut().enumerate() {
-            if t.asleep || general.binary_search(&ti).is_err() {
-                continue;
-            }
+        self.trees.par_iter_mut().enumerate().with_min_len(TREES).for_each(|(ti, t)| {
             let Tree { links, held, .. } = t;
+            let links = if t.asleep || general.binary_search(&ti).is_err() { &[][..] } else { links.as_slice() };
             for (link, l) in links.iter().enumerate() {
                 for r in l.riders.iter().filter(|r| r.force != DVec3::ZERO || r.torque != DVec3::ZERO) {
                     held.push(Held {
@@ -132,10 +137,8 @@ impl Scene<'_> {
                     });
                 }
             }
-        }
-        for t in self.trees.iter_mut() {
-            t.held.sort_by_key(|k| k.link);
-        }
+            held.sort_by_key(|k| k.link);
+        });
         self.cut_held(h);
     }
 
@@ -143,25 +146,26 @@ impl Scene<'_> {
     /// coordinates, as generalized forces held through this substep's free motion of `h`: a cylinder's rod driven at 30
     /// kN against its stop was thrown off it by the drive in every free motion after the stop's impulse, and came back
     /// past it (`kn-physics` test `a_boom_lifted_by_its_cylinder_stays_within_its_stops_and_on_its_pin`).
-    fn hold_joint_forces(&mut self, h: f64) {
+    fn hold_joint_forces(&mut self, holding: &[usize], h: f64) {
         if h <= 0.0 {
             return;
         }
-        let (mut held, mut shoves) = (Vec::new(), Vec::new());
-        for (joint, j) in self.joints.iter_mut().enumerate() {
-            let JointPlace::Tree { tree, link } = j.place else { continue };
+        let stop = |(joint, j): (usize, &mut JointEntry)| {
+            let JointPlace::Tree { tree, link } = j.place else { return None };
             j.held = [Self::held_stop(j, 3, h), Self::held_stop(j, 4, h)];
             let [lower, upper] = j.held;
             if lower == 0.0 && upper == 0.0 {
-                continue;
+                return None;
             }
             // The lower stop pushes along the coordinate, the upper against it (`rows.rs`).
             let push = (lower - upper) / h;
             // Both at once (a joint with no travel) hold it from either side: neither is let go of. Nor is one solved
             // with a loop, already held only as far as it persisted, as the loop is.
             let stop = (lower == 0.0 || upper == 0.0) && !j.persist;
-            held.push((tree, link, DVec3::new(push, 0.0, 0.0), Some(joint), stop, None));
-        }
+            Some((tree, link, DVec3::new(push, 0.0, 0.0), Some(joint), stop, None))
+        };
+        let mut held: Vec<_> = self.joints.par_iter_mut().enumerate().with_min_len(ENTRIES).filter_map(stop).collect();
+        let mut shoves = Vec::new();
         for (ci, c) in self.couplings.iter().enumerate() {
             let place = |joint: usize| self.joints.get(joint).and_then(crate::rows::moving);
             match c.compliant.as_deref() {
@@ -196,7 +200,7 @@ impl Scene<'_> {
             }
         }
         // An external row on joints' coordinates holds its impulse as a stop does (`external.rs`, `held_external`).
-        for ei in 0..self.externals.len() {
+        for &ei in holding {
             let sides = self.external_sides(ei);
             let lambda = self.held_external(ei, &sides, h);
             if lambda == 0.0 {
@@ -217,6 +221,28 @@ impl Scene<'_> {
                 }
             }
         }
+        self.shove(shoves);
+        for (tree, link, tau, joint, stop, row) in held {
+            if tau == DVec3::ZERO || !tau.is_finite() || !self.holds(tree) {
+                continue;
+            }
+            if let Some(t) = self.trees.get_mut(tree) {
+                t.held.push(Held {
+                    link,
+                    local: DVec3::ZERO,
+                    force: DVec3::ZERO,
+                    moment: DVec3::ZERO,
+                    tau,
+                    joint,
+                    stop,
+                    row,
+                });
+            }
+        }
+    }
+
+    /// Holds what carried rows push the links of their trees with (`held/shoves.rs`): tree, link, push and row.
+    fn shove(&mut self, shoves: Vec<(usize, usize, kn_body::Sv, usize)>) {
         for (tree, link, push, ei) in shoves {
             let holds = self.holds(tree);
             if let Some(t) = self.trees.get_mut(tree).filter(|_| holds)
@@ -232,23 +258,6 @@ impl Scene<'_> {
                     joint: None,
                     stop: false,
                     row: Some(HeldRow::Spring(ei)),
-                });
-            }
-        }
-        for (tree, link, tau, joint, stop, row) in held {
-            if tau == DVec3::ZERO || !tau.is_finite() || !self.holds(tree) {
-                continue;
-            }
-            if let Some(t) = self.trees.get_mut(tree) {
-                t.held.push(Held {
-                    link,
-                    local: DVec3::ZERO,
-                    force: DVec3::ZERO,
-                    moment: DVec3::ZERO,
-                    tau,
-                    joint,
-                    stop,
-                    row,
                 });
             }
         }

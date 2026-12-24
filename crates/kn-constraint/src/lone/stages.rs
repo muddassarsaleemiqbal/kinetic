@@ -312,7 +312,7 @@ fn loose(block: usize, cx: &Context<'_>) {
 }
 
 /// A body's displacement and turn over the substep, from its velocities at the substep's end.
-fn place_body(s: &BodyState, m: &BodyMass, h: f64) {
+pub(super) fn place_body(s: &BodyState, m: &BodyMass, h: f64) {
     let (dp, dth) = m.displacement(s.v.get(), s.w.get(), h);
     s.dp.set(dp);
     s.dth.set(dth);

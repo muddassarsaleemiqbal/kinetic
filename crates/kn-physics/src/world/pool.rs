@@ -129,13 +129,13 @@ pub(super) fn run<R: Send>(load: Load, step: impl FnOnce() -> R + Send) -> R {
         && load.awake < SMALL
         && let Some(half) = HALF.get_or_init(|| pool(threads / 2))
     {
-        return half.install(step);
+        return half.install(|| attend::attended(step));
     }
     if !on_pool {
-        return rayon::join(step, || ()).0;
+        return rayon::join(|| attend::attended(step), || ()).0;
     }
     match FULL.get_or_init(|| pool(threads)) {
-        Some(full) => full.install(step),
+        Some(full) => full.install(|| attend::attended(step)),
         None => step(),
     }
 }
@@ -171,5 +171,6 @@ fn here<R: Send>(on_pool: bool, step: impl FnOnce() -> R + Send) -> R {
     })
 }
 
+mod attend;
 #[cfg(test)]
 mod tests;

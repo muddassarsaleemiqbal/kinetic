@@ -8,6 +8,7 @@ use crate::*;
 mod absorb;
 mod active;
 mod added;
+mod at_once;
 mod averaged;
 mod bearing;
 mod benchmark;

@@ -64,3 +64,22 @@ fn people_standing_apart_step_on_every_thread() {
     .join()
     .unwrap();
 }
+
+/// A step whose pool is kept awake gives what it gives, inside another's loop and after a panic too, and never waits for a thread
+/// that is not coming.
+#[test]
+fn a_kept_awake_pool_ends_with_its_step() {
+    use rayon::prelude::*;
+    let sum = || super::attend::attended(|| (0..1_000_u64).into_par_iter().sum::<u64>());
+    for threads in [1, 2, 4] {
+        let pool = pool(threads);
+        assert_eq!(pool.install(sum), 499_500);
+        let many: Vec<u64> = pool.install(|| (0..64).into_par_iter().map(|_| sum()).collect());
+        assert!(many.iter().all(|&s| s == 499_500), "{threads} threads");
+        let fell = std::panic::catch_unwind(core::panic::AssertUnwindSafe(|| {
+            pool.install(|| super::attend::attended(|| assert_eq!(1, 2)));
+        }));
+        assert!(fell.is_err());
+        assert_eq!(pool.install(sum), 499_500);
+    }
+}

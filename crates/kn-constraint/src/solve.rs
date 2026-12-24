@@ -6,12 +6,10 @@ use kn_body::profile::phase;
 use kn_math::det::max;
 
 use super::block::Block;
-use super::rows::{CONTACT_DAMPING, Kind, NO_FAST, Owner, Row, Side, contact_hertz, row_trees, sources};
-use crate::Scene;
-use crate::held::persisted;
+use super::rows::{CONTACT_DAMPING, Kind, NO_FAST, Row, Side, contact_hertz, row_trees, sources};
 use crate::part::Part;
 use crate::view::View;
-use kn_articulation::{JointPlace, Source, Tree};
+use kn_articulation::{Source, Tree};
 use kn_body::Sv;
 
 mod chain;
@@ -552,115 +550,6 @@ impl Part<'_> {
             if let Some(slot) = self.trees.slot(t).and_then(|s| touched.get_mut(s)) {
                 *slot = true;
             }
-        }
-    }
-}
-
-impl Scene<'_> {
-    /// Keeps each row's impulse for the next substep and step.
-    pub(crate) fn store_impulses(&mut self, rows: &[Vec<Row>]) {
-        let h = View::substep(self);
-        for island in rows {
-            // Stops, couplings and external rows kept with a loop joint's rows are held only as far as they persisted (`held.rs`).
-            let looped = island.iter().any(|r| matches!(r.owner, Owner::Loop { .. } | Owner::Loose { .. }));
-            for row in island {
-                self.store_impulse(row, h, looped);
-            }
-        }
-    }
-
-    /// Keeps one row's impulse (`store_impulses`), its island `looped` if it has a loop joint's rows.
-    fn store_impulse(&mut self, row: &Row, h: f64, looped: bool) {
-        match row.owner {
-            Owner::Contact { point, axis } => {
-                if let Some(p) = self.contacts.points_mut().get_mut(point) {
-                    match axis {
-                        0 => {
-                            let kept = persisted(row.lambda * p.lambda_n, row.lambda * row.lambda);
-                            p.blow = if row.lambda == 0.0 { 0.0 } else { 1.0 - kept };
-                            p.lambda_n = row.lambda;
-                        }
-                        k => {
-                            if let Some(t) = p.lambda_t.get_mut(k - 1) {
-                                *t = row.lambda;
-                            }
-                        }
-                    }
-                }
-            }
-            Owner::Loop { joint, row: r } => {
-                if let Some(j) = self.joints.get_mut(joint) {
-                    // A linear row's force before, for what persisted (`held.rs`), at its own substep.
-                    let step = j.lambda_step;
-                    if let (Some(before), Some(&last)) = (j.before.get_mut(r), j.lambda.get(r)) {
-                        *before = if step > 0.0 { last / step } else { 0.0 };
-                    }
-                    if let Some(slot) = j.lambda.get_mut(r) {
-                        *slot = row.lambda;
-                    }
-                    // Set by the last linear row, after the three have read the step before (`loop_rows` builds
-                    // them in order).
-                    if r == 2 {
-                        j.lambda_step = h;
-                    }
-                }
-            }
-            Owner::Loose { joint, row: r } => self.store_loose(joint, r, row, h),
-            Owner::Limit { joint, upper } => {
-                if let Some(j) = self.joints.get_mut(joint) {
-                    let at = if upper { 4 } else { 3 };
-                    // The force before, at this substep's length (`World::rescale_impulses`).
-                    if let (Some(before), Some(&last)) = (j.before.get_mut(at), j.lambda.get(at)) {
-                        *before = if h > 0.0 { last / h } else { 0.0 };
-                    }
-                    if let Some(slot) = j.lambda.get_mut(at) {
-                        *slot = row.lambda;
-                    }
-                    j.persist = looped;
-                }
-            }
-            // A tree joint's is not kept: its slots are its stops'.
-            Owner::JointFriction { joint, dof } => {
-                if let (Kind::Bounded { max, .. }, Some(slot)) =
-                    (row.kind, self.joints.get_mut(joint).and_then(|j| j.slid.get_mut(dof)))
-                {
-                    *slot = row.lambda.abs() >= max * (1.0 - 1e-9);
-                }
-                if let Some(j) = self.joints.get_mut(joint).filter(|j| j.place == JointPlace::Loop)
-                    && let at = crate::turning::slot(j.desc.kind, dof)
-                    && let (Some(slot), Some(before)) = (j.lambda.get_mut(at), j.before.get_mut(at))
-                {
-                    *before = if h > 0.0 { *slot / h } else { 0.0 };
-                    *slot = row.lambda;
-                }
-            }
-            Owner::Rope { rope, segment } => {
-                if let Some(s) = self.ropes.get_mut(rope).and_then(|r| r.segments.get_mut(segment)) {
-                    s.lambda = row.lambda;
-                    s.lambda_step = h;
-                    s.slide = match row.kind {
-                        Kind::Rope { slide, .. } => slide,
-                        _ => 0.0,
-                    };
-                }
-            }
-            Owner::Coupling(c) => {
-                if let Some(c) = self.couplings.get_mut(c) {
-                    match (row.kind, c.compliant.as_deref_mut()) {
-                        (Kind::Compliant { row: t, .. }, Some(compliant)) => {
-                            if let Some(slot) = compliant.lambda.get_mut(t) {
-                                *slot = row.lambda;
-                            }
-                        }
-                        _ => {
-                            let kept = persisted(row.lambda * c.lambda, row.lambda * row.lambda);
-                            c.let_go = if looped { 1.0 - kept } else { 0.0 };
-                            c.lambda = row.lambda;
-                        }
-                    }
-                }
-            }
-            Owner::External(ei) => self.store_external(ei, row, h, looped),
         }
     }
 }

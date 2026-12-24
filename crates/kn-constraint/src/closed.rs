@@ -3,11 +3,15 @@
 //! other by loop joints alone are kept as one in `flight.rs`.
 
 use kn_articulation::{JointPlace, Tree};
-use kn_body::Place;
 use kn_math::DVec3;
 
+use rayon::prelude::*;
+
 use crate::Scene;
-use crate::rows::{Owner, Row, Side};
+use crate::home::islands_a_task;
+use crate::part::Islands;
+use crate::rows::{Owner, Row, Side, row_trees};
+use crate::view::View;
 
 impl Scene<'_> {
     /// Marks each awake general tree [`Tree::closed`] or not, from this substep's rows and the forces held through its
@@ -20,7 +24,7 @@ impl Scene<'_> {
     /// row act from outside.
     ///
     /// [`Tree::closed`]: kn_articulation::Tree::closed
-    pub(crate) fn mark_closed(&mut self, rows: &[Vec<Row>]) {
+    pub(crate) fn mark_closed(&mut self, islands: &Islands) {
         let general = &self.lone.general_trees;
         let mut closed: Vec<bool> = self
             .trees
@@ -28,46 +32,15 @@ impl Scene<'_> {
             .enumerate()
             .map(|(ti, t)| general.binary_search(&ti).is_ok() && !t.asleep && free_and_unpushed(t))
             .collect();
-        for row in rows.iter().flatten() {
-            let mut trees = row.sides.iter().filter_map(|s| match *s {
-                Side::Body { tree, .. } | Side::Dof { tree, .. } => Some(tree),
-                Side::Still => None,
-            });
-            let Some(first) = trees.next() else { continue };
-            let one = trees.all(|t| t == first);
-            if !(one && self.own_row(row, first)) {
-                for s in &row.sides {
-                    if let Side::Body { tree, .. } | Side::Dof { tree, .. } = *s
-                        && let Some(c) = closed.get_mut(tree)
-                    {
-                        *c = false;
-                    }
-                }
-            }
-        }
-        // A loop joint's force held through the free motion (`held.rs`) acts though its row may not stand this
-        // substep, and a coupling's too.
-        for j in self.joints.iter().filter(|j| j.place == JointPlace::Loop && j.lambda_step > 0.0) {
-            if self.tree_of(j.parent).is_none() || self.tree_of(j.parent) != self.tree_of(j.child) {
-                for t in [self.tree_of(j.parent), self.tree_of(j.child)].into_iter().flatten() {
-                    if let Some(c) = closed.get_mut(t) {
-                        *c = false;
-                    }
-                }
-            }
-        }
-        for (ci, c) in self.couplings.iter().enumerate() {
-            if c.lambda == 0.0 && c.compliant.is_none() {
-                continue;
-            }
-            if self.coupling_tree(ci).is_none() {
-                for &(joint, _) in &c.terms {
-                    if let Some(JointPlace::Tree { tree, .. }) = self.joints.get(joint).map(|j| j.place)
-                        && let Some(slot) = closed.get_mut(tree)
-                    {
-                        *slot = false;
-                    }
-                }
+        let is_closed = |t: usize| closed.get(t).copied().unwrap_or(false);
+        let (scene, counts) = (&*self, islands.count(is_closed));
+        let acted: Vec<usize> = (islands.rows.par_iter().with_min_len(islands_a_task(&islands.rows)).zip(&counts))
+            .map(|(rows, &count)| acted_on(scene, rows, is_closed, count))
+            .flatten_iter()
+            .collect();
+        for t in acted.into_iter().chain(self.joined_outside()) {
+            if let Some(c) = closed.get_mut(t) {
+                *c = false;
             }
         }
         for (t, c) in self.trees.iter_mut().zip(closed) {
@@ -75,44 +48,70 @@ impl Scene<'_> {
         }
     }
 
-    /// Whether a row whose sides are all on tree `tree` is the tree's own (see [`Scene::mark_closed`]).
-    fn own_row(&self, row: &Row, tree: usize) -> bool {
-        match row.owner {
-            Owner::Contact { .. } => row.sides.iter().filter(|s| matches!(s, Side::Body { .. })).count() == 2,
-            Owner::Loop { joint, .. }
-            | Owner::Loose { joint, .. }
-            | Owner::Limit { joint, .. }
-            | Owner::JointFriction { joint, .. } => self
-                .joints
-                .get(joint)
-                .is_some_and(|j| self.tree_of(j.parent) == Some(tree) && self.tree_of(j.child) == Some(tree)),
-            Owner::Coupling(ci) => self.coupling_tree(ci) == Some(tree),
-            Owner::Rope { .. } | Owner::External(_) => false,
+    /// The trees that a loop joint or a coupling with another tree, or with the world, holds. A loop joint's force held through the
+    /// free motion (`held.rs`) acts though its row may not stand this substep, and a coupling's too.
+    pub(crate) fn joined_outside(&self) -> Vec<usize> {
+        let mut out = Vec::new();
+        for j in self.loop_joints().filter(|j| j.lambda_step > 0.0) {
+            let (parent, child) = (self.tree_of(j.parent), self.tree_of(j.child));
+            if parent.is_none() || parent != child {
+                out.extend(parent.into_iter().chain(child));
+            }
+        }
+        for (ci, c) in self.couplings.iter().enumerate() {
+            if c.lambda == 0.0 && c.compliant.is_none() || self.coupling_tree(ci).is_some() {
+                continue;
+            }
+            let of = |&(joint, _): &(usize, f64)| match self.joints.get(joint).map(|j| j.place) {
+                Some(JointPlace::Tree { tree, .. }) => Some(tree),
+                _ => None,
+            };
+            out.extend(c.terms.iter().filter_map(of));
+        }
+        out
+    }
+}
+
+/// The trees of an island that are `closed` so far, `count` of them, and that one of its `rows` acts on from outside. The rows are
+/// read until none of its trees is left.
+pub(crate) fn acted_on(view: &impl View, rows: &[Row], closed: impl Fn(usize) -> bool, count: usize) -> Vec<usize> {
+    let mut out: Vec<usize> = Vec::new();
+    for row in rows {
+        if out.len() >= count {
+            break;
+        }
+        let [a, b, c] = row_trees(row);
+        let Some(first) = a.or(b).or(c) else { continue };
+        if [b, c].into_iter().flatten().all(|t| t == first) && own_row(view, row, first) {
+            continue;
+        }
+        for t in [a, b, c].into_iter().flatten().filter(|&t| closed(t)) {
+            if !out.contains(&t) {
+                out.push(t);
+            }
         }
     }
+    out
+}
 
-    /// The tree a body is a link of (or rides on one of).
-    pub(crate) fn tree_of(&self, body: usize) -> Option<usize> {
-        match self.bodies.get(body).map(|b| b.place) {
-            Some(Place::Link { tree, .. }) => Some(tree),
-            _ => None,
-        }
-    }
-
-    /// The one tree all of a coupling's joints are joints of, if there is one.
-    pub(crate) fn coupling_tree(&self, ci: usize) -> Option<usize> {
-        let c = self.couplings.get(ci)?;
-        let mut trees = c.terms.iter().map(|&(joint, _)| match self.joints.get(joint).map(|j| j.place) {
-            Some(JointPlace::Tree { tree, .. }) => Some(tree),
-            _ => None,
-        });
-        let first = trees.next()??;
-        trees.all(|t| t == Some(first)).then_some(first)
+/// Whether a row whose sides are all on tree `tree` is the tree's own (see [`Scene::mark_closed`]).
+fn own_row(view: &impl View, row: &Row, tree: usize) -> bool {
+    match row.owner {
+        Owner::Contact { .. } => row.sides.iter().filter(|s| matches!(s, Side::Body { .. })).count() == 2,
+        Owner::Loop { joint, .. }
+        | Owner::Loose { joint, .. }
+        | Owner::Limit { joint, .. }
+        | Owner::JointFriction { joint, .. } => view
+            .joints()
+            .get(joint)
+            .is_some_and(|j| view.tree_of(j.parent) == Some(tree) && view.tree_of(j.child) == Some(tree)),
+        Owner::Coupling(ci) => view.coupling_tree(ci) == Some(tree),
+        Owner::Rope { .. } | Owner::External(_) => false,
     }
 }
 
 /// Whether a tree is free, more than one link, and nothing but gravity pushes its links (see [`Scene::mark_closed`]).
-fn free_and_unpushed(t: &Tree) -> bool {
+pub(crate) fn free_and_unpushed(t: &Tree) -> bool {
     t.links.len() >= 2 && unpushed(t)
 }
 

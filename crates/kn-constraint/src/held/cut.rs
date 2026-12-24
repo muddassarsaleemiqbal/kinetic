@@ -22,7 +22,7 @@
 
 use std::collections::BTreeMap;
 
-use kn_articulation::{Held, HeldRow, JointPlace, Tree, drives};
+use kn_articulation::{Held, HeldRow, JointPlace, Tree};
 use kn_body::Pose;
 use kn_math::DVec3;
 
@@ -198,7 +198,7 @@ impl Scene<'_> {
     /// Readies the trees `on` for articulated-body passes at the substep's start: their drives, and the rates their dampers
     /// read, as the free motion will set them.
     fn ready_passes(&mut self, on: &[usize]) {
-        let drives = drives(self.joints);
+        let drives = self.drives();
         for &tree in on {
             let Some(t) = self.trees.get_mut(tree) else { continue };
             for (link, l) in t.links.iter_mut().enumerate() {

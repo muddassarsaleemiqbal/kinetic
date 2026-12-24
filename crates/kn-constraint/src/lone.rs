@@ -28,6 +28,7 @@ mod substep;
 mod wide;
 
 pub use multirate::FastSet;
+pub(crate) use substep::Hand;
 pub use substep::Lone;
 
 /// No packed body: a still or static side, or a tree the packed solver does not take.

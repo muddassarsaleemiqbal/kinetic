@@ -35,14 +35,13 @@ impl World {
     /// body's is `push_on`'s own, exactly, and is not repeated.
     pub(super) fn find_kicks(&mut self) {
         self.kicks.clear();
-        let h = self.settings.step.value();
         let mut sources: BTreeMap<usize, Sources> = BTreeMap::new();
         for &(body, point, force) in &self.pushes {
             if let Some(Place::Link { tree, link }) = self.bodies.get(body).map(|b| b.place) {
                 sources.entry(tree).or_default().0.push((link, point, force));
             }
         }
-        for j in &self.joints {
+        for j in self.lone.roster.driven.iter().filter_map(|&ji| self.joints.get(ji)) {
             let JointPlace::Tree { tree, link } = j.place else { continue };
             let one_axis = matches!(j.desc.kind, JointKind::Hinge { .. } | JointKind::Slider { .. });
             let awake = self.trees.get(tree).is_some_and(|t| !t.asleep);
@@ -50,36 +49,38 @@ impl World {
                 sources.entry(tree).or_default().1.push((link, j.drive, j.drive_damping));
             }
         }
-        for (tree, (pushes, drives)) in sources {
-            let Some(t) = self.trees.get(tree) else { continue };
-            if t.is_lone() {
-                continue;
+        // Each tree's from it alone, side by side.
+        let world: &Self = self;
+        let kicks = kn_constraint::at_home(sources, |(tree, sources)| Some((tree, world.kick_of(tree, sources)?)));
+        self.kicks.extend(kicks.into_iter().flatten());
+    }
+
+    /// Each link's velocity change of tree `tree` over the coming step from its forces and drives; none for a lone body's, or where
+    /// its inertia is singular.
+    fn kick_of(&self, tree: usize, (pushes, drives): Sources) -> Option<Vec<(DVec3, Sv)>> {
+        let h = self.settings.step.value();
+        let mut t = self.trees.get(tree).filter(|t| !t.is_lone())?.clone();
+        for &(link, _, damping) in &drives {
+            if let Some(l) = t.links.get_mut(link) {
+                l.dyn_.drive_damping = damping;
             }
-            let mut t = t.clone();
-            for &(link, _, damping) in &drives {
-                if let Some(l) = t.links.get_mut(link) {
-                    l.dyn_.drive_damping = damping;
-                }
-            }
-            if !t.articulated_body(&self.statics, DVec3::ZERO, h) {
-                continue;
-            }
-            let at = |link: usize| t.links.get(link).map(|l| l.dyn_.at);
-            let mut impulses: Vec<Source> = pushes
-                .iter()
-                .filter_map(|&(link, point, force)| {
-                    Some(Source::Link(link, Sv::force_at(force * h, point - at(link)?)))
-                })
-                .collect();
-            // The drive's effort and its damper's at the step's start, `τ − c q̇`: the damper's own armature `h c`,
-            // which the step solves with, is in the articulated inertia.
-            impulses.extend(drives.iter().filter_map(|&(link, drive, damping)| {
-                let rate = t.links.get(link)?.qd.x;
-                Some(Source::Joint(link, DVec3::X * ((drive - damping * rate) * h)))
-            }));
-            t.propagate(&impulses);
-            self.kicks.insert(tree, t.links.iter().map(|l| (l.dyn_.at, l.dyn_.dv)).collect());
         }
+        if !t.articulated_body(&self.statics, DVec3::ZERO, h) {
+            return None;
+        }
+        let at = |link: usize| t.links.get(link).map(|l| l.dyn_.at);
+        let mut impulses: Vec<Source> = pushes
+            .iter()
+            .filter_map(|&(link, point, force)| Some(Source::Link(link, Sv::force_at(force * h, point - at(link)?))))
+            .collect();
+        // The drive's effort and its damper's at the step's start, `τ − c q̇`: the damper's own armature `h c`,
+        // which the step solves with, is in the articulated inertia.
+        impulses.extend(drives.iter().filter_map(|&(link, drive, damping)| {
+            let rate = t.links.get(link)?.qd.x;
+            Some(Source::Joint(link, DVec3::X * ((drive - damping * rate) * h)))
+        }));
+        t.propagate(&impulses);
+        Some(t.links.iter().map(|l| (l.dyn_.at, l.dyn_.dv)).collect())
     }
 
     /// The most the forces and drives found by `find_kicks` change the speed of a point within `reach` of `at`, on link

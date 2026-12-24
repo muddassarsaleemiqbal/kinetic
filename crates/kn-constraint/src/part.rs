@@ -8,10 +8,11 @@
 //! Within an island the rows keep their order, so every tree sees the same sequence of impulses, responses and
 //! displacements as in one serial pass over all the rows, and the results do not depend on the number of threads.
 
+mod passes;
 mod split;
 mod trees;
 
 pub(crate) use split::Islands;
-pub(crate) use trees::Part;
 #[cfg(test)]
 pub(crate) use trees::Trees;
+pub(crate) use trees::{NO_PART, Part};

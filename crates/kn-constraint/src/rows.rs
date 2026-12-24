@@ -3,8 +3,6 @@
 
 use kn_math::{DQuat, DVec3};
 
-use rayon::prelude::*;
-
 use crate::Scene;
 use crate::part::Islands;
 use crate::solve::MAX_PUSH;
@@ -332,7 +330,7 @@ impl Scene<'_> {
         let Islands { parts, rows, .. } = islands;
         rows.truncate(parts.len());
         rows.resize_with(parts.len(), Vec::new);
-        rows.par_iter_mut().zip(parts.par_iter()).for_each(|(rows, m)| {
+        crate::home::at_home(rows.iter_mut().zip(parts.iter()), |(rows, m)| {
             rows.clear();
             // In an island that holds a coupling, a loop joint, a rope or a contact, every joint's stops can be reached
             // by what those rows do, not by its own free motion (see `joint_rows`): a row's impulse moves its trees'

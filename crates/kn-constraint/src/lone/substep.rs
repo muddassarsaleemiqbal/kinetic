@@ -6,10 +6,11 @@ use rayon::prelude::*;
 
 use super::STILL;
 use super::bundle::{Bundle, Lanes, MAX_POINTS};
-use super::stages::{Blocks, Context, Stage};
+use super::stages::{Blocks, Context, Stage, place_body};
 use super::state::{BodyMass, BodyState};
 use super::wide::LANES;
 use crate::Scene;
+use crate::part::{Islands, Part};
 use crate::rows::{CONTACT_DAMPING, contact_hertz};
 use crate::solve::Soft;
 use crate::view::View;
@@ -87,6 +88,8 @@ pub struct Lone {
     pub resident: bool,
     /// Whether its constraints have been packed since it was made (a clone's are not: it is made afresh).
     pub planned: bool,
+    /// What the step asks of every joint and external row, asked once (`roster.rs`).
+    pub roster: crate::Roster,
     /// The general solver's islands for the step, found at its first substep (`part.rs`).
     pub(crate) islands: crate::part::Islands,
     /// A step whose fast bodies took finer substeps of their own (`multirate.rs`): their contact points' impulses,
@@ -136,6 +139,12 @@ impl Lone {
         Some((self.state.get(i)?, self.mass.get(i)?, *self.trees.get(i)?))
     }
 
+    /// Whether no constraint of the packed solver's holds any body it shares with the general one.
+    pub(crate) fn shares_loose_alone(&self) -> bool {
+        let free = self.ropes.is_empty() || self.shared.is_empty();
+        free && self.shared.iter().all(|i| u32::try_from(*i).is_ok_and(|i| self.loose.binary_search(&i).is_ok()))
+    }
+
     /// Packed body `i`'s free motion's drift over `h` beyond its velocities ([`BodyMass::drift`]).
     pub(crate) fn body_drift(&self, i: u32, h: f64) -> Option<(DVec3, DVec3)> {
         self.mass.get(usize::try_from(i).ok()?).map(|m| m.drift(h))
@@ -144,6 +153,44 @@ impl Lone {
     /// Lone body `i`'s velocity at the substep's start, `(ω, v)`.
     pub(crate) fn body_start(&self, i: u32) -> Option<Sv> {
         self.mass.get(usize::try_from(i).ok()?).map(super::state::BodyMass::start_velocity)
+    }
+}
+
+/// What a body shared with the general solver hands over between that one's passes, where no constraint of the packed solver's holds
+/// it (`part/passes.rs`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Hand {
+    /// Its velocities, to its tree.
+    Out,
+    /// They come back.
+    Back,
+    /// They come back, it takes its position by them, and its tree has that.
+    Placed,
+    /// Its pose comes back, and its velocities go out again.
+    Posed,
+}
+
+impl Part<'_> {
+    /// Hands over the packed bodies `shared` with this part.
+    pub(crate) fn hand(&mut self, shared: &[usize], what: Hand) {
+        let (lone, h) = (self.lone, self.h);
+        for &i in shared {
+            let Some((s, m, t)) = lone.body(i) else { continue };
+            let Some(t) = self.trees.get_mut(t) else { continue };
+            match what {
+                Hand::Out => s.write_velocity(t),
+                Hand::Back => s.read_velocity(t),
+                Hand::Placed => {
+                    s.read_velocity(t);
+                    place_body(s, m, h);
+                    s.write_pose(m, t);
+                }
+                Hand::Posed => {
+                    s.read_pose(m, t);
+                    s.write_velocity(t);
+                }
+            }
+        }
     }
 }
 
@@ -180,6 +227,20 @@ impl Scene<'_> {
                 s.hand_out_start(m, t);
             }
         }
+    }
+
+    /// The bodies shared with the general solver, by the part that has each one's tree.
+    pub(crate) fn shared_by_part(&self, islands: &Islands) -> Vec<Vec<usize>> {
+        let mut out = vec![Vec::new(); islands.parts.len()];
+        for &i in &self.lone.shared {
+            let part = self.lone.trees.get(i).and_then(|&t| islands.place.get(t)).map(|p| usize::try_from(p.0));
+            if let Some(Ok(part)) = part
+                && let Some(list) = out.get_mut(part)
+            {
+                list.push(i);
+            }
+        }
+        out
     }
 
     /// Hands the shared bodies' velocities (`velocity`) or poses to the general solver's trees.

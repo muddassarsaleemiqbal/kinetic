@@ -9,7 +9,6 @@ use super::{Lone, STILL};
 use kn_math::DVec3;
 
 use crate::Scene;
-use kn_articulation::JointPlace;
 use kn_body::Place;
 use kn_body::Pose;
 use kn_contact::ContactPoint;
@@ -166,14 +165,15 @@ impl Scene<'_> {
     /// start the step at zero, for its welds' readout: the general solver's rows add theirs over the last substep, the
     /// packed constraints theirs at the step's end (`lone_finish`).
     pub fn plan_lone(&mut self) {
+        self.call_roster();
+        // Trees touched by a loop joint stay with the general solver even if fixed to the world.
+        let looped_tree = self.looped_trees();
         let mut lone = core::mem::take(&mut *self.lone);
         lone.index.clear();
         lone.index.resize(self.trees.len(), STILL);
         lone.trees.clear();
         lone.general_trees.clear();
         lone.shared.clear();
-        // Trees touched by a loop joint stay with the general solver even if fixed to the world.
-        let looped_tree = self.looped_trees();
         // Each tree's kind, and whether the packed solver moves it whole (`rigid`, its kept impulses cleared), found
         // on the thread pool (each a look into a tree, scattered in memory: one after another, a 10,000-box pile's
         // first step spent 1 ms here), then numbered in order.
@@ -258,17 +258,7 @@ impl Scene<'_> {
         let mut heads = core::mem::take(&mut lone.heads);
         self.write_heads(&lone, &plan, &mut heads);
         lone.plan = plan;
-        // A loop joint's rows are the general solver's, on whichever bodies it joins.
-        for j in self.joints.iter().filter(|j| j.place == JointPlace::Loop) {
-            for body in [j.parent, j.child] {
-                if let Role::Lone(i) = self.role(body, &lone)
-                    && let Ok(i) = usize::try_from(i)
-                {
-                    lone.shared.push(i);
-                }
-            }
-        }
-        self.plan_externals(&mut lone);
+        self.plan_joined(&mut lone);
         lone.shared.sort_unstable();
         lone.shared.dedup();
         kn_body::profile::phase("plan.colour", || lone.colour(&heads, self.contacts.point_count()));
@@ -314,7 +304,7 @@ impl Scene<'_> {
 
     fn looped_trees(&self) -> Vec<bool> {
         let mut looped = vec![false; self.trees.len()];
-        for j in self.joints.iter().filter(|j| j.place == JointPlace::Loop) {
+        for j in self.loop_joints() {
             for b in [j.parent, j.child] {
                 if let Some(Place::Link { tree, .. }) = self.bodies.get(b).map(|e| e.place)
                     && let Some(slot) = looped.get_mut(tree)
@@ -357,16 +347,17 @@ impl Scene<'_> {
         }
     }
 
-    /// Gives every lone body on an external row's side to the general solver, which solves the row (`external.rs`).
-    fn plan_externals(&self, lone: &mut Lone) {
-        for side in self.externals.iter().flat_map(|e| e.sides.iter().flatten()) {
-            if let kn_articulation::ExternalSide::Body { body, .. } = *side
-                && let Role::Lone(i) = self.role(body, lone)
-                && let Ok(i) = usize::try_from(i)
-            {
-                lone.shared.push(i);
-            }
-        }
+    /// Shares the packed bodies that a loop joint or an external row acts on: their rows are the general solver's, on whichever
+    /// bodies they act.
+    fn plan_joined(&self, lone: &mut Lone) {
+        let loops = lone.roster.loops.iter().filter_map(|&ji| self.joints.get(ji)).flat_map(|j| [j.parent, j.child]);
+        let bodies = loops.chain(lone.roster.on_bodies.iter().copied());
+        let packed = bodies.filter_map(|body| match self.role(body, lone) {
+            Role::Lone(i) => usize::try_from(i).ok(),
+            _ => None,
+        });
+        let packed: Vec<usize> = packed.collect();
+        lone.shared.extend(packed);
     }
 
     /// The packed constraints in pair order, written on the thread pool, each chunk of pairs into its own run.

@@ -4,15 +4,15 @@
 
 use rayon::prelude::*;
 
-use kn_articulation::{JointKind, JointPlace, drives, sleep};
+use kn_articulation::{JointKind, JointPlace, sleep};
 use kn_body::profile::phase;
 use kn_body::{Place, Sv};
 use kn_math::DVec3;
 
 use crate::Scene;
-use crate::rows::{Kind, Owner, Row, Side, moving};
-use crate::solve::first_contact;
-use crate::view::View;
+use crate::closed::free_and_unpushed;
+use crate::part::{Islands, NO_PART};
+use crate::rows::moving;
 
 /// Trees per task on the thread pool, at least: one, because a tree's cost runs with its links, from one (a wheel)
 /// to a thousand (a crane), and twenty cranes' trees in chunks of 64 ran on one thread. Rayon splits the work only
@@ -53,6 +53,23 @@ fn finite(t: &kn_articulation::Tree) -> bool {
 const STIFF: f64 = 0.5;
 /// How nearly along a slider a contact must push to stand on its line, the cosine of the angle between them: 60°.
 const ALONG: f64 = 0.5;
+
+/// Keeps a tree's solved momenta (and a free root's velocities) through a substep `h` under gravity `g`. A state the solve left not
+/// finite goes no further: the tree stops where the substep started, and 1 is returned, as for a failed free motion (the fuzzer
+/// found non-finite velocities read out).
+pub(crate) fn settle_momenta(t: &mut kn_articulation::Tree, statics: &[kn_body::Pose], g: DVec3, h: f64) -> u64 {
+    if t.is_free() {
+        t.root_w = t.root_sv.ang;
+        t.root_v = t.root_sv.lin;
+    }
+    t.keep_momenta(statics, g, h);
+    if finite(t) {
+        return 0;
+    }
+    t.restore_start(statics);
+    sleep(t);
+    1
+}
 
 /// What a tree's free motion over a substep is taken with.
 pub(crate) struct FreeMotion<'a> {
@@ -117,15 +134,12 @@ impl Scene<'_> {
         let statics = self.statics;
         phase("free.hold", || self.hold_forces(h));
         self.mark_by_end_rate(h);
-        let drives = phase("free.drives", || drives(self.joints));
+        let drives = phase("free.drives", || self.drives());
         let starts = self.starts();
         let free = FreeMotion { drives: &drives, statics, g, base, h };
-        let mut work = general_awake(self.trees.as_mut_slice(), &self.lone.general_trees);
-        let failed: Vec<usize> = work
-            .par_iter_mut()
-            .with_min_len(TREE_CHUNK)
-            .filter_map(|(ti, t)| (!free.of(*ti, t)).then_some(*ti))
-            .collect();
+        let work = general_awake(self.trees.as_mut_slice(), &self.lone.general_trees);
+        let failed = crate::home::at_home(work, |(ti, t)| (!free.of(ti, t)).then_some(ti));
+        let failed: Vec<usize> = failed.into_iter().flatten().collect();
         // What the held forces alone flung out of all bounds has its free motion without them.
         let failed = self.take_back_flung(starts, &free, failed);
         for tree in failed {
@@ -143,6 +157,7 @@ impl Scene<'_> {
     /// each pass; the bodies they share are handed across between them (see `lone.rs`). The general solver's
     /// passes run island by island on the thread pool (`part.rs`), and its per-tree work tree by tree.
     pub fn substep_once(&mut self, h: f64, first: bool, last: bool) {
+        self.call_roster();
         let flights = self.flights();
         self.keep_turned();
         // Each tree's free motion and then its operational-space inertia, in one pass (`integrate_trees`).
@@ -156,21 +171,12 @@ impl Scene<'_> {
             self.advance_ropes();
             self.build_rows(&mut islands);
         });
-        phase("sub.prepare", || {
-            self.run_parts(&mut islands, |p, rows, blocks| {
-                phase("prep.rows", || {
-                    for row in rows.iter_mut() {
-                        p.prepare_row(row);
-                    }
-                });
-                // The joint rows' blocks are formed every substep. They were once kept through a step's substeps
-                // while the same joint rows stood, the impulses applied through the trees' true responses; but a
-                // block aged by a substep's motion is wrong by that motion times its impulses, and near a dependent
-                // set of rows (four taut slings) it carried a 576 kg block's slings off at 30 rad/s within two
-                // substeps (`kn-physics` test `a_slung_load_holds_at_the_set_substeps`).
-                *blocks = phase("prep.blocks", || p.joint_blocks(rows, first_contact(rows)));
-            });
-        });
+        if flights.is_empty() && !islands.told && self.lone.shares_loose_alone() {
+            self.passes_at_once(&mut islands, h, (first, last));
+            self.lone.islands = islands;
+            return;
+        }
+        phase("sub.prepare", || self.run_parts(&mut islands, |p, rows, blocks| p.prepare(rows, blocks)));
         self.lone_begin(first);
         self.lone_hand_out(true);
         phase("sub.biased", || {
@@ -187,18 +193,7 @@ impl Scene<'_> {
         phase("sub.positions", || self.integrate_positions(h));
         self.lone_hand_out(false);
         phase("sub.project", || {
-            self.run_parts(&mut islands, |p, rows, blocks| {
-                // A rope reads where the loop joints' projection moved its ends (`ropes.rs`, `Part::rope_moves`), not
-                // where the contacts' projection did: that projection corrects a few micrometres of overlap a
-                // substep, which a heavily damped rope's damper read as a rate of stretch and answered with up to five
-                // times its load (#104).
-                let ends = p.rope_ends(rows);
-                let places = p.external_places(rows);
-                p.project_blocks(rows, blocks, h);
-                p.rope_moves(rows, &ends);
-                p.external_moves(rows, &places, h);
-                p.project_contacts(rows, h);
-            });
+            self.run_parts(&mut islands, |p, rows, blocks| p.project(rows, blocks, h));
         });
         if !self.externals.is_empty() {
             self.measure_externals(&mut islands.rows, h);
@@ -209,16 +204,46 @@ impl Scene<'_> {
         phase("sub.relax", || self.run_parts(&mut islands, |p, rows, blocks| p.sweep(rows, blocks, false)));
         self.lone_take_back(true);
         phase("sub.momenta", || {
-            self.mark_closed(&islands.rows);
+            self.mark_closed(&islands);
             self.keep_momenta(h);
             self.keep_flights(flights, &islands.rows, h);
         });
         // Before the impulses are stored: the loop joints still hold what this substep's free motion applied.
         if last {
-            self.record_impulses(&islands.rows);
+            self.run_parts(&mut islands, |p, rows, _| p.record_impulses(rows));
         }
         self.store_impulses(&islands.rows);
         self.lone.islands = islands;
+    }
+
+    /// A substep's passes from its rows on where the general solver shares no body with the packed one but such as no constraint of
+    /// that one's holds, a crate in someone's hands: the packed solver's own, then each island's all at once (`part/passes.rs`), with
+    /// what those bodies take from pass to pass, then the trees no row touches.
+    fn passes_at_once(&mut self, islands: &mut Islands, h: f64, (first, last): (bool, bool)) {
+        self.lone_begin(first);
+        self.lone_push();
+        self.lone_settle();
+        let (joined, g, statics) = (self.joined_outside(), self.settings.gravity, self.statics);
+        let shared = self.shared_by_part(islands);
+        let left = phase("sub.passes", || {
+            self.run_parts(islands, |p, rows, blocks| p.passes((rows, blocks), (&joined, &shared), (g, h, last)))
+        });
+        *self.faults += left.iter().map(|l| l.faults).sum::<u64>();
+        let place = &islands.place;
+        let alone = |i: usize| place.get(i).is_none_or(|p| p.0 == NO_PART);
+        let mut rest = general_awake(self.trees.as_mut_slice(), &self.lone.general_trees);
+        rest.retain(|(i, _)| alone(*i));
+        let faults: u64 = rest
+            .par_iter_mut()
+            .with_min_len(TREE_CHUNK)
+            .map(|(i, t)| {
+                t.integrate_positions(statics, h);
+                t.closed = free_and_unpushed(t) && !joined.contains(i);
+                settle_momenta(t, statics, g, h)
+            })
+            .sum();
+        *self.faults += faults;
+        phase("sub.store", || self.put_down(&islands.rows, left.into_iter().map(|l| l.kept).collect(), h));
     }
 
     /// Clears, before a step's substeps, the impulses the last step's rows left on the packed solver's composite
@@ -289,7 +314,7 @@ impl Scene<'_> {
         };
         let mut any = false;
         let bears = self.bearing_contacts();
-        for (j, (tree, link)) in self.joints.iter().filter_map(|j| Some((j, moving(j)?))) {
+        for (j, (tree, link)) in self.driven_joints().filter_map(|j| Some((j, moving(j)?))) {
             // The inverse of the joint's inertia with the line's in it, as the last substep left it.
             let dinv = || self.trees.get(tree).and_then(|t| t.links.get(link)).map_or(0.0, |l| l.dyn_.dinv.x_axis.x);
             let axis = || self.trees.get(tree).and_then(|t| t.links.get(link)).map_or(DVec3::ZERO, |l| l.dyn_.s[0].lin);
@@ -367,86 +392,9 @@ impl Scene<'_> {
         let faults: u64 = general_awake(self.trees.as_mut_slice(), general)
             .par_iter_mut()
             .with_min_len(TREE_CHUNK)
-            .map(|(_, t)| {
-                if t.is_free() {
-                    t.root_w = t.root_sv.ang;
-                    t.root_v = t.root_sv.lin;
-                }
-                t.keep_momenta(statics, g, h);
-                if finite(t) {
-                    0
-                } else {
-                    t.restore_start(statics);
-                    sleep(t);
-                    1
-                }
-            })
+            .map(|(_, t)| settle_momenta(t, statics, g, h))
             .sum();
         *self.faults += faults;
-    }
-
-    /// Adds the last substep's row impulses to the links and joints they acted on. A force held through the
-    /// free motion (a loop joint's, a contact's) is already in its links' bias forces (`held.rs`), so only the rest
-    /// is added there.
-    fn record_impulses(&mut self, rows: &[Vec<Row>]) {
-        for row in rows.iter().flatten() {
-            for s in &row.sides {
-                match *s {
-                    Side::Body { tree, link, j, body } => {
-                        let held = self.applied_in_free_motion(row, tree);
-                        let lambda = if held { row.lambda - row.held } else { row.lambda };
-                        let rider = self.bodies.get(body).and_then(|b| b.rider).map(|r| r.index);
-                        // What was held through the free motion, as the link's bias force took it.
-                        let held_part =
-                            if held && rider.is_some() { self.held_on(row, body, j, tree, link) } else { j };
-                        if let Some(l) = self.trees.get_mut(tree).and_then(|t| t.links.get_mut(link)) {
-                            l.dyn_.impulse += j * lambda;
-                            // A rider's share, whole: its weld's readout counts what was held through the free
-                            // motion here too (`kn-articulation`, `composite.rs`).
-                            if let Some(r) = rider.and_then(|i| l.riders.get_mut(i)) {
-                                r.impulse += j * lambda + held_part * if held { row.held } else { 0.0 };
-                            }
-                        }
-                    }
-                    Side::Dof { tree, link, j } => {
-                        let lambda =
-                            if self.applied_in_free_motion(row, tree) { row.lambda - row.held } else { row.lambda };
-                        if let Some(l) = self.trees.get_mut(tree).and_then(|t| t.links.get_mut(link)) {
-                            // The mesh's whole load: its held part is in the joint's generalized force too.
-                            l.dyn_.joint_impulse += j * lambda;
-                            // A compliant coupling's push is a damper's, as a drive's is: no mesh carries it.
-                            if matches!(row.owner, Owner::Coupling(_)) && !matches!(row.kind, Kind::Compliant { .. }) {
-                                l.dyn_.mesh_impulse += j * row.lambda;
-                            }
-                        }
-                    }
-                    Side::Still => {}
-                }
-            }
-        }
-    }
-
-    /// The direction a row's held impulse acted along on `body`, a link `link` of `tree`, as the link's bias force took
-    /// it (`held.rs`, `kn-articulation` `dynamics.rs`): a loop joint's linear row at its anchor fixed in the body, where
-    /// the position correction left it, about the link's reference point; any other row as it was built, `j`. The row
-    /// was built at the free motion's end, its lever there: a rider given the whole impulse at that lever read its
-    /// weld's load apart from the link's transmitted force by the held force times the lever's turn (round 13 review,
-    /// finding 5).
-    fn held_on(&self, row: &Row, body: usize, j: Sv, tree: usize, link: usize) -> Sv {
-        let (joint, axis) = match row.owner {
-            Owner::Loop { joint, row } => (joint, row),
-            Owner::Loose { joint, .. } => (joint, 0),
-            _ => return j,
-        };
-        let (Some(e), Some(l)) = (self.joints.get(joint), self.trees.get(tree).and_then(|t| t.links.get(link))) else {
-            return j;
-        };
-        if axis >= 3 {
-            return j;
-        }
-        let anchor = if body == e.child { e.desc.anchor_child } else { e.desc.anchor_parent };
-        let at = self.pose_of(body).transform_point(anchor);
-        Sv::new((at - l.dyn_.at).cross(j.lin), j.lin)
     }
 }
 

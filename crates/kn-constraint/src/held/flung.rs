@@ -102,13 +102,12 @@ impl Scene<'_> {
     /// How much farther the free motion has opened a loop joint on tree `tree` than it stood, the most of them, m.
     fn opened(&self, tree: usize) -> f64 {
         let on = |body: usize| matches!(self.bodies.get(body).map(|b| b.place), Some(Place::Link { tree: t, .. }) if t == tree);
-        let gaps =
-            self.joints.iter().filter(|j| j.place == JointPlace::Loop && (on(j.child) || on(j.parent))).map(|j| {
-                let (c, p) = (j.desc.anchor_child, j.desc.anchor_parent);
-                let now = self.pose_of(j.child).transform_point(c) - self.pose_of(j.parent).transform_point(p);
-                let was = self.start_of(j.child).zip(self.start_of(j.parent));
-                was.map_or(0.0, |(a, b)| now.length() - (a.transform_point(c) - b.transform_point(p)).length())
-            });
+        let gaps = self.loop_joints().filter(|j| on(j.child) || on(j.parent)).map(|j| {
+            let (c, p) = (j.desc.anchor_child, j.desc.anchor_parent);
+            let now = self.pose_of(j.child).transform_point(c) - self.pose_of(j.parent).transform_point(p);
+            let was = self.start_of(j.child).zip(self.start_of(j.parent));
+            was.map_or(0.0, |(a, b)| now.length() - (a.transform_point(c) - b.transform_point(p)).length())
+        });
         gaps.fold(0.0, kn_math::det::max)
     }
 

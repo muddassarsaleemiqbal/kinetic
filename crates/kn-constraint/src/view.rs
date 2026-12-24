@@ -3,7 +3,7 @@
 //! the thread pool. The reads that both need (a body's pose, a contact's separation, a coupling's error, whether a
 //! tree holds forces) are written once here.
 
-use kn_articulation::{CouplingEntry, JointEntry, JointPlace, JointPos, Tree};
+use kn_articulation::{CouplingEntry, ExternalEntry, JointEntry, JointPlace, JointPos, Tree};
 use kn_body::{BodyEntry, Place, Pose};
 use kn_math::DVec3;
 
@@ -34,12 +34,33 @@ pub(crate) trait View {
     fn joints(&self) -> &[JointEntry];
     /// The ratio couplings.
     fn couplings(&self) -> &[CouplingEntry];
+    /// The external rows' entries.
+    fn externals(&self) -> &[ExternalEntry];
     /// The awake trees the general solver integrates, sorted.
     fn general_trees(&self) -> &[usize];
     /// The substep length, in seconds.
     fn substep(&self) -> f64;
     /// What the contacts' natural frequency is scaled by ([`crate::Scene::contact_scale`]).
     fn contact_scale(&self) -> f64;
+
+    /// The tree a body is a link of (or rides on one of).
+    fn tree_of(&self, body: usize) -> Option<usize> {
+        match self.bodies().get(body).map(|b| b.place) {
+            Some(Place::Link { tree, .. }) => Some(tree),
+            _ => None,
+        }
+    }
+
+    /// The one tree all of a coupling's joints are joints of, if there is one.
+    fn coupling_tree(&self, ci: usize) -> Option<usize> {
+        let c = self.couplings().get(ci)?;
+        let mut trees = c.terms.iter().map(|&(joint, _)| match self.joints().get(joint).map(|j| j.place) {
+            Some(JointPlace::Tree { tree, .. }) => Some(tree),
+            _ => None,
+        });
+        let first = trees.next()??;
+        trees.all(|t| t == Some(first)).then_some(first)
+    }
 
     /// A body's current pose (static or link).
     fn pose_of(&self, body: usize) -> Pose {
@@ -202,6 +223,10 @@ impl View for Scene<'_> {
 
     fn couplings(&self) -> &[CouplingEntry] {
         self.couplings
+    }
+
+    fn externals(&self) -> &[ExternalEntry] {
+        self.externals
     }
 
     fn general_trees(&self) -> &[usize] {

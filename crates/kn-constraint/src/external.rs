@@ -47,11 +47,14 @@
 //! while relaxing, the velocity kept.
 
 mod line;
+mod moves;
+
+pub(crate) use moves::{external_rate, measured_external, moved_external};
 mod spring;
 
 use crate::Scene;
 use crate::block::Terms;
-use crate::held::persisted;
+use crate::held::shoves;
 use crate::lone::STILL;
 use crate::part::Part;
 use crate::rows::{Kind, NO_FAST, Owner, Row, Side};
@@ -59,8 +62,12 @@ use crate::solve::MAX_PUSH;
 use crate::view::View;
 use kn_articulation::{ExternalKind, ExternalSide, JointPlace, JointPos, Parent};
 use kn_body::Pose;
+use rayon::prelude::*;
 pub(crate) use spring::{STIFF, is_past, is_stiff};
 use spring::{averaged, damped_at, moved_on, ringing, spring_force};
+
+/// The least external entries a task takes.
+const ENTRIES: usize = 256;
 
 impl Scene<'_> {
     /// External row `ei`'s row, its kept impulse rescaled to this substep.
@@ -218,10 +225,7 @@ impl Scene<'_> {
     /// passes by their integration (`external_terms`). A row on bodies that carries on with their loops is held whole
     /// (`held/shoves.rs`).
     pub(crate) fn held_external(&self, ei: usize, sides: &[Side; 3], h: f64) -> f64 {
-        let Some(e) = self.externals.get(ei) else { return 0.0 };
-        if e.lambda_step <= 0.0 || h <= 0.0 {
-            return 0.0;
-        }
+        let Some(e) = self.externals.get(ei).filter(|e| h > 0.0 && may_hold(e)) else { return 0.0 };
         let kept = e.lambda * h / e.lambda_step;
         if e.carried && sides.iter().any(|s| matches!(s, Side::Body { .. })) {
             let held = kept * (1.0 - e.let_go);
@@ -251,14 +255,39 @@ impl Scene<'_> {
     /// drove a standing foot into the floor in every free motion, for the floor to push back after, and a walker fell
     /// within three seconds (decisions §865). One on a joint that a gear turns holds its force wherever its tree
     /// stands: the gear's push is held, and flung such a joint off alone.
-    pub(crate) fn carry_externals(&mut self) {
+    ///
+    /// Returns the rows that may hold anything at all ([`may_hold`]).
+    pub(crate) fn carry_externals(&mut self) -> Vec<usize> {
+        let loops = self.shoved_trees();
         let soft = |e: &kn_articulation::ExternalEntry| matches!(e.kind, ExternalKind::Compliant { .. });
-        self.carry_shoves();
-        if !self.externals.iter().any(soft) {
-            return;
-        }
+        let any = self.lone.roster.soft;
         let geared: std::collections::BTreeSet<usize> =
-            self.couplings.iter().flat_map(|c| c.terms.iter().map(|t| t.0)).collect();
+            self.couplings.iter().filter(|_| any).flat_map(|c| c.terms.iter().map(|t| t.0)).collect();
+        let bears = if any { self.bearing_trees() } else { Vec::new() };
+        let (bodies, joints) = (self.bodies, &*self.joints);
+        let carries = |e: &kn_articulation::ExternalEntry| {
+            shoves(e, bodies, &loops)
+                || soft(e)
+                    && e.sides.iter().flatten().all(|s| match *s {
+                        ExternalSide::Body { .. } => false,
+                        ExternalSide::Dof { joint, .. } => match joints.get(joint).map(|j| j.place) {
+                            Some(JointPlace::Tree { tree, .. }) => {
+                                !bears.get(tree).copied().unwrap_or(true) || geared.contains(&joint)
+                            }
+                            _ => false,
+                        },
+                    })
+        };
+        let hold = |(ei, e): (usize, &mut kn_articulation::ExternalEntry)| {
+            e.carried = carries(e);
+            may_hold(e).then_some(ei)
+        };
+        self.externals.par_iter_mut().enumerate().with_min_len(ENTRIES).filter_map(hold).collect()
+    }
+
+    /// Which trees do not hang from the world by a joint alone: they are free, or a contact, a rope or an external row bears on
+    /// one of their bodies.
+    fn bearing_trees(&self) -> Vec<bool> {
         let hangs = |t: &kn_articulation::Tree| t.links.first().is_some_and(|l| matches!(l.parent, Parent::World(_)));
         let mut bears: Vec<bool> = self.trees.iter().map(|t| !hangs(t)).collect();
         let mut mark = |body: usize| {
@@ -275,22 +304,8 @@ impl Scene<'_> {
         for node in self.ropes.iter().flat_map(|r| &r.nodes) {
             mark(node.body);
         }
-        for side in self.externals.iter().flat_map(|e| e.sides.iter().flatten()) {
-            if let ExternalSide::Body { body, .. } = *side {
-                mark(body);
-            }
-        }
-        for e in self.externals.iter_mut().filter(|e| soft(e) && !e.carried) {
-            e.carried = e.sides.iter().flatten().all(|s| match *s {
-                ExternalSide::Body { .. } => false,
-                ExternalSide::Dof { joint, .. } => match self.joints.get(joint).map(|j| j.place) {
-                    Some(JointPlace::Tree { tree, .. }) => {
-                        !bears.get(tree).copied().unwrap_or(true) || geared.contains(&joint)
-                    }
-                    _ => false,
-                },
-            });
-        }
+        self.lone.roster.on_bodies.iter().for_each(|&body| mark(body));
+        bears
     }
 
     /// Whether a row's sides are joints' coordinates alone, on trees that hold forces (at least one): a row whose
@@ -317,178 +332,6 @@ impl Scene<'_> {
                 _ => Side::Still,
             },
         }
-    }
-
-    /// Keeps an external row's impulse, its force and its rate, `J v` at the velocities kept (`store_impulses`).
-    pub(crate) fn store_external(&mut self, ei: usize, row: &Row, h: f64, looped: bool) {
-        let rate = self.external_rate(row, None);
-        // A Coulomb row's cap is its normal's push (`block/coulomb.rs`), as its normal's impulse stands kept.
-        let coulomb = self.externals.get(ei).and_then(|e| e.coulomb).map(|c| {
-            let push = self
-                .externals
-                .get(c.normal)
-                .map_or(0.0, |n| if n.lambda_step > 0.0 { n.lambda * h / n.lambda_step } else { 0.0 });
-            h * c.cohesion + c.mu * kn_math::det::max(push, 0.0)
-        });
-        if let Some(e) = self.externals.get_mut(ei) {
-            let was = if e.lambda_step > 0.0 { e.lambda * h / e.lambda_step } else { 0.0 };
-            e.let_go = if looped { 1.0 - persisted(row.lambda * was, row.lambda * row.lambda) } else { 0.0 };
-            e.stiff = is_stiff(&row.kind, h);
-            e.lambda = row.lambda;
-            e.lambda_step = h;
-            e.load = if h > 0.0 { row.lambda / h } else { 0.0 };
-            e.rate = rate;
-            // At its cap, to the rounding of the impulses: the cap it was solved with, before the next substep's kind
-            // may move it (a cutter's bank deepening as it cuts).
-            let most = match e.kind {
-                ExternalKind::Bounded { slope: 0.0, .. } if coulomb.is_some() => coulomb.unwrap_or(0.0),
-                ExternalKind::Bounded { cap, slope: 0.0, .. } => h * cap,
-                ExternalKind::Resist { cap, .. } => h * cap,
-                _ => 0.0,
-            };
-            e.saturated = most > 0.0 && row.lambda.abs() >= most * (1.0 - 1e-9);
-        }
-    }
-
-    /// Moves each external row's gap or position on to where the substep leaves it, `c + h J v` at the velocities the
-    /// positions are about to be moved with (after the biased pass), with the free motion's drift in `c` (`drift.rs`),
-    /// so it follows its sides as the joints' coordinates do. Read from `h J v` alone, a free body's spring missed the
-    /// free motion's own travel and held a 62.8 kg cube 16 mm short of its `m g / k`.
-    /// The row keeps that end for the relaxing pass. Each series row's carcass is carried on with it (`series::carry`).
-    ///
-    /// A rigid row on joints' coordinates alone that bound its sides here is held there by the projection too
-    /// (`holds_in_projection`).
-    pub(crate) fn move_externals(&mut self, rows: &mut [Vec<Row>], h: f64) {
-        let mut carried = Vec::new();
-        for row in rows.iter_mut().flatten() {
-            if let Owner::External(ei) = row.owner {
-                let rate = self.external_rate(row, Some(h));
-                let on_coordinates = self.coordinate_travel(row).is_some();
-                if let Some(e) = self.externals.get_mut(ei) {
-                    e.moved += h * rate;
-                    if matches!(e.kind, ExternalKind::Series { .. }) {
-                        let (curve, whole) = match row.kind {
-                            Kind::External { curve, whole, .. } => (curve, whole),
-                            _ => (0.0, false),
-                        };
-                        carried.push(crate::series::Carried {
-                            row: ei,
-                            end: if whole { row.lambda } else { 2.0 * row.lambda - row.held },
-                            curve,
-                            travel: h * rate,
-                        });
-                    }
-                    let at_end = base(e.kind) + e.moved;
-                    if let Kind::External {
-                        kind,
-                        start,
-                        was,
-                        curve,
-                        end,
-                        spring,
-                        gives,
-                        turns,
-                        saturated,
-                        mean,
-                        whole,
-                        hold,
-                        ..
-                    } = &mut row.kind
-                    {
-                        *end = Some(at_end);
-                        let at = At {
-                            c: row.c,
-                            start: *start,
-                            was: *was,
-                            curve: *curve,
-                            spring: None,
-                            held: if h > 0.0 { row.held / h } else { 0.0 },
-                            gives: *gives,
-                            turns: false,
-                            saturated: *saturated,
-                            mean: *mean,
-                            whole: *whole,
-                        };
-                        *spring = spring_force(*kind, at, row.lambda, h, (rate, at_end));
-                        // It goes on at `2 u − u₀` where the positions went at the mean rate `u`; and one whose force
-                        // is its mean may ring in its place too, its force turning about as its rate does.
-                        *turns = *was * (2.0 * rate - *was) < 0.0 || *mean && *start * (*start + h * rate) < 0.0;
-                        // Where something else turned it round, a gear that took up its first rate, the mean of that rate and
-                        // the one it leaves is not the one its place went by: its damper pushed it on, 335 kJ from 228
-                        // (decisions §1303). It then reads the mean of the rate it went by and the one it leaves.
-                        if *mean && *was * rate < 0.0 {
-                            *was = rate;
-                        }
-                        let v = if h > 0.0 { rate - (row.c - *start) / h } else { rate };
-                        *hold = on_coordinates && holds_in_projection(*kind, at, row.lambda, h, v);
-                    }
-                }
-            }
-        }
-        let mut stuck = crate::series::carry(self.externals, &carried, h);
-        stuck.sort_unstable();
-        for row in rows.iter_mut().flatten() {
-            if let (Owner::External(ei), Kind::External { stuck: held, .. }) = (row.owner, &mut row.kind) {
-                *held = stuck.binary_search(&ei).is_ok();
-            }
-        }
-    }
-
-    /// Reads each external row on joints' coordinates alone where the substep's projection left its joints (a
-    /// coupling's, a stop's or a loop's, `project.rs`): its position at the substep's start and its joints' travel
-    /// since, `start + Σ jₓ (q − q_start)`, both its carried position and the end its spring is read at while relaxing.
-    /// Moved on by `h J v` alone, it missed what the projection moved its joints by: a spring across a shaft in a ratio
-    /// coupling read its twist short by the coupling's share of each substep's correction, which built up over the
-    /// steps, and a stop on a coupled shaft read a gap the coupling had taken (issue #114). A row with a body's side
-    /// has no coordinate to read its travel from: where the loops' and couplings' projection moved its bodies, its end
-    /// was read again after it ([`Part::external_moves`]), and the difference goes to its move and, while its tread
-    /// holds, to its carcass.
-    pub(crate) fn measure_externals(&mut self, rows: &mut [Vec<Row>], h: f64) {
-        for row in rows.iter_mut().flatten() {
-            let Owner::External(ei) = row.owner else { continue };
-            let Some(at) = self.line_place(ei).or_else(|| match row.kind {
-                Kind::External { start, .. } => self.coordinate_travel(row).map(|travel| start + travel),
-                _ => None,
-            }) else {
-                if let (Some(e), Kind::External { end: Some(at), stuck, .. }) = (self.externals.get_mut(ei), row.kind) {
-                    let shift = at - (base(e.kind) + e.moved);
-                    e.moved += shift;
-                    if let (true, ExternalKind::Series { deflection, .. }) = (stuck, &mut e.kind) {
-                        *deflection += shift;
-                    }
-                }
-                continue;
-            };
-            if let (Some(e), Kind::External { kind, start, curve, end, spring, gives, mean, .. }) =
-                (self.externals.get_mut(ei), &mut row.kind)
-            {
-                e.moved = at - base(e.kind);
-                *curve += end.map_or(0.0, |end| at - end);
-                if let (Some(force), Some(was)) = (spring.as_mut(), *end) {
-                    *force = moved_on(*force, *kind, (*mean, *gives, h), *start, (was, at));
-                }
-                *end = Some(at);
-            }
-        }
-    }
-
-    /// A row's `J v` now, with every tree's pending impulses applied; over a substep `h`, its true rate, with the free
-    /// motion's travel beyond `h J v` (`Kind::External`).
-    fn external_rate(&mut self, row: &Row, h: Option<f64>) -> f64 {
-        let mut v = match (row.kind, h) {
-            (Kind::External { start, .. }, Some(h)) if h > 0.0 => (row.c - start) / h,
-            _ => 0.0,
-        };
-        for s in &row.sides {
-            v += match *s {
-                Side::Still => 0.0,
-                Side::Body { tree, link, j, .. } => {
-                    self.trees.get_mut(tree).map_or(0.0, |t| t.velocity_at(link).0.dot(j))
-                }
-                Side::Dof { tree, link, j } => self.trees.get_mut(tree).map_or(0.0, |t| t.velocity_at(link).1.dot(j)),
-            };
-        }
-        v
     }
 }
 
@@ -624,6 +467,13 @@ pub(crate) fn external_terms(kind: ExternalKind, at: At, lambda: f64, h: f64, v:
             }
         }
     }
+}
+
+/// Whether external entry `e` may hold an impulse through the free motion at all, whatever its sides ([`Scene::held_external`]).
+pub(crate) fn may_hold(e: &kn_articulation::ExternalEntry) -> bool {
+    let soft =
+        matches!(e.kind, ExternalKind::Compliant { .. } | ExternalKind::Crush { .. } | ExternalKind::Series { .. });
+    e.lambda_step > 0.0 && (e.carried || !soft)
 }
 
 /// Whether an external row of kind `kind`, standing `at`, with impulse `lambda` after the biased pass at the velocity

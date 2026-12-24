@@ -10,20 +10,21 @@
 //! Only on a tree with a loop, and only where nothing else bears on that tree from outside: a contact's push and a
 //! rope's are not held, and a muscle's held alone drove a standing foot into the floor (decisions §865).
 
-use kn_articulation::{ExternalKind, ExternalSide, JointPlace};
+use kn_articulation::{ExternalEntry, ExternalKind, ExternalSide};
 use kn_body::{BodyEntry, Place};
 
 use crate::Scene;
 
 impl Scene<'_> {
     /// Says which rows on bodies alone hold their force through the free motion (module documentation).
-    pub(crate) fn carry_shoves(&mut self) {
+    ///
+    /// Returns which trees those are, for [`shoves`] to say it of each row.
+    pub(crate) fn shoved_trees(&self) -> Vec<bool> {
         let mut loops = vec![false; self.trees.len()];
-        let tree_of = |bodies: &[BodyEntry], body: usize| match bodies.get(body).map(|b| b.place) {
-            Some(Place::Link { tree, .. }) => Some(tree),
-            _ => None,
-        };
-        for j in self.joints.iter().filter(|j| j.place == JointPlace::Loop && j.lambda_step > 0.0) {
+        if self.lone.roster.loops.is_empty() {
+            return loops;
+        }
+        for j in self.loop_joints().filter(|j| j.lambda_step > 0.0) {
             for tree in [j.parent, j.child].into_iter().filter_map(|b| tree_of(self.bodies, b)) {
                 if let Some(l) = loops.get_mut(tree) {
                     *l = true;
@@ -37,14 +38,25 @@ impl Scene<'_> {
                 *l = false;
             }
         }
-        for e in self.externals.iter_mut() {
-            let mut trees = e.sides.iter().flatten().map(|s| match *s {
-                ExternalSide::Body { body, .. } => tree_of(self.bodies, body).map(|t| loops.get(t).copied()),
-                ExternalSide::Dof { .. } => Some(Some(false)),
-            });
-            e.carried = e.sides.iter().flatten().any(|s| matches!(s, ExternalSide::Body { .. }))
-                && trees.all(|t| t.is_none_or(|l| l == Some(true)))
-                && !matches!(e.kind, ExternalKind::Crush { .. });
-        }
+        loops
+    }
+}
+
+/// Whether external row `e` acts on bodies alone that carry on with their loops ([`Scene::shoved_trees`]).
+pub(crate) fn shoves(e: &ExternalEntry, bodies: &[BodyEntry], loops: &[bool]) -> bool {
+    let mut trees = e.sides.iter().flatten().map(|s| match *s {
+        ExternalSide::Body { body, .. } => tree_of(bodies, body).map(|t| loops.get(t).copied()),
+        ExternalSide::Dof { .. } => Some(Some(false)),
+    });
+    e.sides.iter().flatten().any(|s| matches!(s, ExternalSide::Body { .. }))
+        && trees.all(|t| t.is_none_or(|l| l == Some(true)))
+        && !matches!(e.kind, ExternalKind::Crush { .. })
+}
+
+/// The tree body `body` is a link of.
+fn tree_of(bodies: &[BodyEntry], body: usize) -> Option<usize> {
+    match bodies.get(body).map(|b| b.place) {
+        Some(Place::Link { tree, .. }) => Some(tree),
+        _ => None,
     }
 }

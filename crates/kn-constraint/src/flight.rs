@@ -20,6 +20,7 @@ use kn_math::{DMat3, DVec3, UnionFind};
 use crate::Scene;
 use crate::closed::unpushed;
 use crate::rows::{Owner, Row, Side};
+use crate::view::View;
 
 /// The groups of free trees joined by loop joints at a substep's start.
 #[derive(Debug, Default)]
@@ -52,6 +53,13 @@ impl Flights {
     }
 }
 
+impl Flights {
+    /// Whether there is none.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.groups.is_empty()
+    }
+}
+
 impl Scene<'_> {
     /// The groups of awake free trees nothing pushes, joined to each other by loop joints, with what they have now.
     pub(crate) fn flights(&self) -> Flights {
@@ -60,17 +68,17 @@ impl Scene<'_> {
         let joined = |j: &&kn_articulation::JointEntry| {
             j.place == JointPlace::Loop && matches!(ends(j), (Some(a), Some(b)) if a != b)
         };
-        if !self.joints.iter().any(|j| joined(&j)) {
+        if !self.loop_joints().any(|j| joined(&j)) {
             return out;
         }
         let mut sets = UnionFind::new(self.trees.len());
-        for j in self.joints.iter().filter(joined) {
+        for j in self.loop_joints().filter(joined) {
             if let (Some(a), Some(b)) = ends(j) {
                 sets.join(a, b);
             }
         }
         let mut members: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
-        for j in self.joints.iter().filter(joined) {
+        for j in self.loop_joints().filter(joined) {
             for t in [ends(j).0, ends(j).1].into_iter().flatten() {
                 let list = members.entry(sets.find(t)).or_default();
                 if let Err(at) = list.binary_search(&t) {
@@ -113,7 +121,7 @@ impl Scene<'_> {
                 sides.by_ref().for_each(|t| flights.open(t));
             }
         }
-        for j in self.joints.iter().filter(|j| j.place == JointPlace::Loop) {
+        for j in self.loop_joints() {
             let ends = [tree(j.parent), tree(j.child)];
             if !flights.together(ends.into_iter()) {
                 ends.into_iter().flatten().for_each(|t| flights.open(t));

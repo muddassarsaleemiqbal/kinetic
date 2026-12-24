@@ -98,6 +98,10 @@ impl World {
         self.follow_ball_stops();
         phase("merge", || self.merge_marked());
         phase("reload", || self.reload_step(self.settings.detect_steps.max(1)));
+        phase("roster", || {
+            self.lone.roster.called = false;
+            self.scene().call_roster();
+        });
         // A world with nothing awake and nothing changed through its interface since its last step moves nothing in
         // this one: a sleeper wakes only when an awake body touches it, and every input from outside (a force, a
         // drive, a teleport) wakes its tree or counts as an edit. A settled pile of 10,000 boxes paid 0.65 ms a step
@@ -111,6 +115,7 @@ impl World {
         if unchanged && !self.trees.par_iter().with_min_len(TREE_CHUNK).any(|t| !t.asleep && !t.links.is_empty()) {
             self.steps += 1;
             self.asked.forget();
+            self.lone.roster.called = false;
             return false;
         }
         // Contacts are found every `detect_steps` steps, with a speculative margin for that many steps' motion
@@ -252,6 +257,7 @@ impl World {
         // The applied forces were this step's.
         self.pushes.clear();
         self.kicks.clear();
+        self.lone.roster.called = false;
         self.steps += 1;
         self.asked.forget();
     }
@@ -405,7 +411,12 @@ impl World {
             .for_each(|t| t.sync_velocities(statics));
         // Loop welds' shares by their frames' stiffness (#144), before the members are judged.
         self.share_loops();
+        let was = self.structure();
         self.break_members();
+        if self.structure() != was {
+            self.lone.roster.called = false;
+            self.scene().call_roster();
+        }
     }
 
     /// The settings' substeps, or more so that no joint or free body turns more than [`MAX_TURN`] in a
@@ -542,7 +553,7 @@ impl World {
                 }
             }
         }
-        for j in self.joints.iter().filter(|j| j.place == kn_articulation::JointPlace::Loop) {
+        for j in self.loops() {
             mark(j.parent);
             mark(j.child);
         }
