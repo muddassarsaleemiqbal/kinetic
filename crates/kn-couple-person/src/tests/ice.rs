@@ -2,7 +2,7 @@
 
 use kn_math::DVec3;
 use kn_person_balance::fall::State;
-use kn_person_body::{Build, Joint, Layout};
+use kn_person_body::{Build, Joint, Layout, Segment};
 use kn_person_motion::gait::plan::Ground;
 use kn_physics::{BodyDesc, BodyId, Film, Material, Pose, Settings, Shape, World};
 use kn_units::MetersPerSecond;
@@ -111,4 +111,38 @@ fn takes_short_steps_on_a_slippery_floor() {
         assert!((person.grip() - 0.3).abs() < 1e-9, "{}", person.grip());
         assert!(!fell && far > 4.0 && far < 8.0, "at {speed} m/s: {far} m in 12 s, fell: {fell}");
     }
+}
+
+/// Four pushes over on ice that end standing again within 24 s (§967). Of 32 pushes 10 do, and none did before; three
+/// of these four are asked for, so that a change elsewhere may cost one.
+#[test]
+fn gets_up_on_ice() {
+    let mut stood = 0;
+    for k in [4.0, 8.0, 12.0, 13.0_f64] {
+        let part = |a: f64| (a * k + 0.3).fract();
+        let (push, way) = (220.0 + 120.0 * part(0.754_877_666_2), core::f64::consts::TAU * part(0.569_840_291));
+        let (mut world, mut person, slabs, height) = standing(&[[-30.0, 30.0]], 0.7);
+        assert!(world.set_film(slabs[0], Film::ICED));
+        let torso = person.body(Segment::Torso).expect("torso");
+        let dt = world.settings().step.value();
+        let (mut fell, mut stands) = (false, 0.0);
+        for n in 0..24 * 240 {
+            let posture = person.balance_posture(&world, DVec3::X);
+            person.hold(&mut world, &posture);
+            if (240..276).contains(&n) {
+                let at = world.pose(torso).expect("torso").position;
+                world.apply_force(torso, DVec3::new(way.cos(), 0.0, way.sin()) * (push / 0.15), at);
+            }
+            world.step();
+            let tall = person.centre_of_mass(&world).0.y - height;
+            fell |= tall < 0.5;
+            stands = if fell && tall > 0.85 && person.fall_state() == State::Standing { stands + dt } else { 0.0 };
+            if stands > 2.0 {
+                stood += 1;
+                break;
+            }
+        }
+        assert!(fell, "push {k}");
+    }
+    assert!(stood >= 3, "{stood} of 4 stand again");
 }

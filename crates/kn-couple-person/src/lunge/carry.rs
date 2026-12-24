@@ -114,6 +114,6 @@ impl Person {
 impl Lunge {
     /// Whether the hands may bear in this lunge.
     pub(crate) fn uses_hands(&self) -> bool {
-        matches!(self.kind, Kind::Up | Kind::UpSlope)
+        matches!(self.kind, Kind::Up | Kind::UpSlope | Kind::UpSlick)
     }
 }

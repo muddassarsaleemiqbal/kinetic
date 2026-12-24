@@ -43,6 +43,8 @@ pub enum Kind {
     Up,
     /// The same on a slope ([`crate::slope`]).
     UpSlope,
+    /// The same on a floor that holds the boots and palms poorly (§967).
+    UpSlick,
     /// The front foot landed a long step out of a deep lean.
     Catch,
     /// The same out of the deepest leans, the body lower and faster.
@@ -58,6 +60,12 @@ impl Kind {
     #[must_use]
     pub const fn is_standing_step(self) -> bool {
         matches!(self, Self::Shift | Self::Careful)
+    }
+
+    /// Whether it goes by the plane of the ground the body lay on, and its foot by where the body goes ([`crate::slope`]).
+    #[must_use]
+    pub const fn goes_by_the_ground(self) -> bool {
+        matches!(self, Self::UpSlope | Self::UpSlick)
     }
 }
 

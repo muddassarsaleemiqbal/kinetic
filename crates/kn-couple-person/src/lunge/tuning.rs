@@ -163,6 +163,38 @@ const UP_SLOPE: Tuning = Tuning {
     follows: [0.792, 0.485, -0.0143, -0.139],
 };
 
+/// The same on a floor that holds the boots by 0.1 to 0.25, searched for there (§967).
+const UP_SLICK: Tuning = Tuning {
+    along: 6.43,
+    up: 8.72,
+    fastest: 6.9,
+    over: 0.0734,
+    aside: 0.0245,
+    alone: 0.0887,
+    inward: -0.0225,
+    rise: [0.197, 0.789],
+    height: 0.96,
+    body: [8.5, 0.416],
+    pelvis: [8.61, 1.19],
+    lean: [0.589, 0.867],
+    trunk: 0.243,
+    legs: [0.197, 0.518],
+    lever: 0.573,
+    inside: 0.1,
+    heed: 2.38,
+    press: 33.9,
+    lifts: -0.036,
+    lifts_above: 0.0719,
+    swing: 0.204,
+    beside: -0.0674,
+    toes: 0.0597,
+    step: [0.0714, 0.0656],
+    reaching: [0.0603, 0.691, 1.53],
+    hands_off: 0.641,
+    leans: 0.0783,
+    follows: [0.959, 0.658, 0.0106, 0.00177],
+};
+
 /// Landing a long step out of a deep lean.
 const CATCH: Tuning = Tuning {
     along: 2.62,
@@ -290,6 +322,7 @@ impl Kind {
             Self::Step => &STEP,
             Self::Up => &UP,
             Self::UpSlope => &UP_SLOPE,
+            Self::UpSlick => &UP_SLICK,
             Self::Catch => &CATCH,
             Self::CatchFar => &CATCH_FAR,
             Self::Shift => &SHIFT,

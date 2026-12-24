@@ -5,7 +5,7 @@ use kn_person_balance::lipm::{Contact, Push, Stance, share};
 use kn_person_body::{Build, Segment};
 use kn_physics::World;
 
-use super::{Lunge, Phase};
+use super::{Kind, Lunge, Phase};
 use crate::leg::Leg;
 use crate::rig::Person;
 
@@ -15,6 +15,8 @@ const SOLE_FRICTION: f64 = 0.5;
 const PALM_FRICTION: f64 = 0.35;
 /// The share of the grip there is that is asked for: `person-body-balance.md` §2.2's 0.75.
 const ASKED: f64 = 0.75;
+/// The same of a rise from hands and feet (searched, §967).
+const ASKED_RISING: f64 = 0.979;
 /// The inertia the pelvis's spring turns, kg·m², world: about the trunk's about the hips (estimate, §539), and about the
 /// upright, turning on the spot, the trunk's and the thighs' (estimate, §582).
 const TURNED: f64 = 8.0;
@@ -83,19 +85,20 @@ impl Person {
         let mass = stance.mass.value() + self.carried_mass();
         // And against what pushes the body steadily, a wind, or the ground's own acceleration (§1290).
         let force = (toward.clamp_length_max(HARDEST) + self.support.feed + DVec3::Y * self.gravity(world)) * mass;
+        let [soles, palms] = [SOLE_FRICTION, PALM_FRICTION].map(|most| self.asked(lunge.kind, most));
         let mut places: Vec<(From, Contact)> = Vec::with_capacity(10);
         if !matches!(lunge.phase, Phase::Reach(_)) {
             let near = self.ankle(world, Leg::of(lunge.front).ankle).is_some_and(|a| a.y < lunge.foot.y + DOWN);
-            self.sole_corners(world, lunge.front, (false, near), &mut places);
+            self.sole_corners(world, lunge.front, (false, near), soles, &mut places);
         }
         for (i, (hand, wrist)) in [Segment::HandLeft, Segment::HandRight].into_iter().zip(lunge.wrists).enumerate() {
             if let (Some(_), Some(p)) = (wrist, self.body(hand).and_then(|b| world.pose(b))) {
                 let at = p.position.with_y(self.lunge_ground((lunge.kind, lunge.foot), p.position));
-                places.push((From::Hand(i), Contact { at, normal: DVec3::Y, friction: PALM_FRICTION }));
+                places.push((From::Hand(i), Contact { at, normal: DVec3::Y, friction: palms }));
             }
         }
         if !matches!(lunge.phase, Phase::Alone(_)) {
-            self.sole_corners(world, 1 - lunge.front, (toes, lunge.phase == Phase::Beside), &mut places);
+            self.sole_corners(world, 1 - lunge.front, (toes, lunge.phase == Phase::Beside), soles, &mut places);
         }
         // The front foot's least load is given first, and the rest of the push shared.
         let least =
@@ -111,9 +114,26 @@ impl Person {
         Shared(places.iter().zip(forces).map(|((from, p), f)| (*from, p.at, f + least(*from))).collect())
     }
 
+    /// The friction asked for in a lunge of `kind`, `most` on dry ground: no more than the floor holds where the lunge was found on
+    /// a slippery one. A rise found on a dry floor got up less often held to that (tried, §966).
+    fn asked(&self, kind: Kind, most: f64) -> f64 {
+        match kind {
+            Kind::Careful | Kind::Shift => det::min(most, ASKED * self.grip()),
+            Kind::UpSlick => det::min(most, ASKED_RISING * self.grip()),
+            _ => most,
+        }
+    }
+
     /// The corners of foot `side`'s functional sole (its toe's alone standing on its `toes`), if it stands on something or
     /// is taken to (`stands`).
-    fn sole_corners(&self, world: &World, side: usize, (toes, stands): (bool, bool), out: &mut Vec<(From, Contact)>) {
+    fn sole_corners(
+        &self,
+        world: &World,
+        side: usize,
+        (toes, stands): (bool, bool),
+        friction: f64,
+        out: &mut Vec<(From, Contact)>,
+    ) {
         let leg = Leg::of(side);
         let stance = Stance::of(&self.layout);
         let (Some(ankle), Some(pose)) = (self.ankle(world, leg.ankle), self.body(leg.foot).and_then(|b| world.pose(b)))
@@ -127,9 +147,6 @@ impl Person {
         let under = ankle - up * self.sole_plan().ankle.value();
         let half = ahead.cross(up) * (crate::stand::SIDE_REACH * stance.sole_width.value());
         let (heel, toe) = (-stance.foot.behind.value(), stance.foot.ahead.value());
-        // A rise from hands and feet asked for no more than a slippery floor holds got up less often (tried, §966).
-        let standing = matches!(self.gait, crate::step::Gait::Lunging(l) if l.kind.is_standing_step());
-        let friction = if standing { det::min(SOLE_FRICTION, ASKED * self.grip()) } else { SOLE_FRICTION };
         for d in [heel, toe] {
             if toes && d < 0.0 {
                 continue;

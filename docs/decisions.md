@@ -34092,3 +34092,26 @@ build that.
 **What it is not good for yet.** The world's own 349 tests with the machine solver forced on: 260 pass, 89 do not. Some miss a mark set for the other solver by a hair. The rest are true: a body spinning fast precesses wrongly (the gyroscopic term is taken once, at the step's start, and implicitly); a step is never split for a fast part or a near stop, as the world's is; a light part pressed by far more than its own weight sinks in, since a contact's give goes by its own weight; a weld's load misses what the ground gives a welded rider. They are next (§1319), and until then only L1's cars ask for it.
 
 **Tests.** `kn-implicit` `external/tests.rs`: a pair sliding on an ellipse takes the most work it can, a clutch slips at its cap and then holds, a row over three shafts is a differential, a block rests on its spring while its grip follows its weight. `kn-physics` `tests/machine.rs`: a trapeze (a loop) swings at the rate its law gives and hangs by it; a brake holds it at 0.05 rad and slips at 0.15; it saves in mid swing, and goes back to the world's solver; crates stand at 180 N and slide at 0.597 m/s² at 220; a weld carries what its halves pass. The car tests of `kn-stress` drive on it, and `a_car_stands_on_a_hill_and_pulls_away` moves 0.01 mm in 3 s.
+
+## 967. Some who fall on ice get up again by themselves (`Kind::UpSlick`, `kn-couple-person` `lunge/`, `slope.rs`; `person-body-balance.md` §2.2) (2026-12-24)
+
+**The gap.** §966's own "Left": of 16 knocked over on ice nobody stood again. The rise from hands and feet (§598) was searched on a dry floor, and there its boots and palms push along the floor harder than ice holds.
+
+**Decided.** Where what the person lies on holds a boot at under 0.28, they rise by numbers of their own, `UP_SLICK`: the same rise, its 40 numbers searched again on ice, the boots and palms asked for no more push along the floor than the grip gives
+(0.98 of it). Above 0.28, and on slopes, nothing changes.
+
+**Found.** Pushed over with 220 to 340 N·s any way round, then left to themselves for 25 s:
+
+| Floor against the boot | Stood again before | Now |
+|---|---|---|
+| ice as the game has it (`Film::ICED`: boots and clothes at 0.1) | 0 of 32 | 10 of 32 |
+| 0.1 under the boots, clothes as on a dry floor | not counted | about 18 of 32 |
+| 0.2 | not counted | 9 of 16 |
+| 0.25 | 1 of 16 | 5 or 6 of 16 |
+| 0.3 | 5 of 16 | as before |
+
+A second search of an hour, on the game's own ice, found nothing better: 0.750 against 0.753 by its own measure.
+
+**Left.** Two falls in three on ice still end lying there. In which part of getting up they fail is not counted yet; that comes before any more searching. Floors of 0.25 to 0.35 are at about one in three. Ice on a slope.
+
+**Tests.** `gets_up_on_ice`: four pushes over that end standing.

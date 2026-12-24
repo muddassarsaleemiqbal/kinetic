@@ -22,6 +22,8 @@ const STEEPEST: f64 = core::f64::consts::FRAC_1_SQRT_2;
 /// body, as from the level (by trials, §1308).
 const LEAST: f64 = 0.03;
 const DRY: f64 = 0.98;
+/// The grip under which they get up as on ice (tried, §967: at 0.35 the level's way does as well).
+const SLICK: f64 = 0.28;
 /// The farthest the foot that steps up is moved from where it was first to land, along and across, m (estimate).
 const FARTHEST: f64 = 0.25;
 /// The share of its way over which its place still follows the body (estimate, §539's).
@@ -85,7 +87,7 @@ impl Person {
     /// `to`, a place beside or ahead of `from`, at the height the ground there has over `from`'s, in a rise from lying;
     /// every other lunge is found on its own ground and keeps `to`.
     pub(crate) fn on_slope(&self, kind: Kind, from: DVec3, to: DVec3) -> DVec3 {
-        match self.senses.lies.filter(|_| kind == Kind::UpSlope) {
+        match self.senses.lies.filter(|_| kind.goes_by_the_ground()) {
             Some(s) => to.with_y(from.y + s.height(to) - s.height(from)),
             None => to,
         }
@@ -99,21 +101,26 @@ impl Person {
 
     /// The turn of a foot from level to flat on the ground of a lunge of `kind`.
     pub(crate) fn sole_tilt(&self, kind: Kind) -> DQuat {
-        let normal = self.senses.lies.filter(|_| kind == Kind::UpSlope).map_or(DVec3::Y, |s| s.normal);
+        let normal = self.senses.lies.filter(|_| kind.goes_by_the_ground()).map_or(DVec3::Y, |s| s.normal);
         if normal == DVec3::Y { DQuat::IDENTITY } else { DQuat::from_rotation_arc(DVec3::Y, normal) }
     }
 
     /// The kind of rise the ground asks for.
     pub(crate) fn rises_as(&self, world: &World) -> Kind {
         let dry = self.gravity(world) > DRY * G;
-        if dry && self.senses.lies.is_some_and(|s| s.grade() > LEAST) { Kind::UpSlope } else { Kind::Up }
+        match () {
+            () if !dry => Kind::Up,
+            () if self.grip() < SLICK => Kind::UpSlick,
+            () if self.senses.lies.is_some_and(|s| s.grade() > LEAST) => Kind::UpSlope,
+            () => Kind::Up,
+        }
     }
 
     /// `lunge` with the foot that steps up, `t` s on its way, brought to where the body is going rather than where it was as
     /// the foot left the ground: pushed up square to a slope the body goes down it meanwhile, and would hang behind the foot or tip over its side.
     pub(crate) fn placed_to_catch(&self, world: &World, lunge: Lunge, heading: DVec3, t: f64) -> Lunge {
         let k = lunge.kind.tuning();
-        let Some(path) = lunge.path.filter(|_| lunge.kind == Kind::UpSlope && t < FOLLOWS * k.swing) else {
+        let Some(path) = lunge.path.filter(|_| lunge.kind.goes_by_the_ground() && t < FOLLOWS * k.swing) else {
             return lunge;
         };
         let first = lunge.place.unwrap_or(lunge.foot);

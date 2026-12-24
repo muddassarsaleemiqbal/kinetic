@@ -214,7 +214,8 @@ body's non-inertial frame:
      boots **physically slip**!
      As built (`kn-couple-person` `walk/careful.rs`, `docs/decisions.md` §966): under a friction of 0.42 the steps are
      quick and short, and under 0.29 the walk gives way to one careful step at a time, at about 0.35 m/s. Ice they can
-     see they stop before and step onto; ice they cannot see fells them.
+     see they stop before and step onto; ice they cannot see fells them. Of those who fall on ice about one in three gets
+     up again by themselves (§967).
 
 ### 2.3 Whole-body torque generation: why it is cheap, robust and never jittery
 
