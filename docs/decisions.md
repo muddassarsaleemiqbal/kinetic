@@ -33520,3 +33520,30 @@ and the same dug-tick count as before, and the new test
 `relax::tests::the_whole_part_of_a_float_is_read_exactly` checks the new answer against the old loop over more
 than 24,000 floats, including every power of two to 2⁶³ and its neighbours, the ends of the range, the negatives,
 the infinities and a NaN.
+
+## 1271. The terrain is read a square at a time, and a float's whole number is read off its bits (`kn_units::floor_u64`, `World::heights`, `Directory`; S15, S19, S22, S24, S25, S27, S28) (2026-12-24)
+
+**The gap.** At 45ceb940 the trench scene's ground took 6.2 ms a frame on a 2.8 GHz cloud machine, the dozer's 23 to 30, a hundred vehicles in mud 366, against budgets of 0.6, 0.8 and 2.
+
+**Where it went**, by instructions:
+- **12 to 19 % in turning a float into a whole number.** With no `as` in library code, 14 places had each written their own loop that finds it bit by bit, 178 ns a number. Everything asks which cell a point is in.
+- **15 % of the mud scene in one line** of `rim_rut_edits`, which found the whole part of a number under 65,536 by trying them all.
+- **18 to 28 % in the look for faces that cave**, and as much again in how high the ground stands under a box: both asked the ground cell by cell, each time finding the patch, the block of loose soil and the four macro nodes again.
+
+**Decided.**
+- `kn_units::floor_u64` and `floor_i64` take the float's exponent and fraction as they stand (IEEE 754) and shift. The 14 loops go through them. They agree with the old loop on 20,000,334 numbers, at 5 ns. The terrain's own copy, which §1364 had put on the same footing the same day, is this one now, and its test stays.
+- `World::heights` gives the solid height and the loose soil's over a rectangle of cells, each patch, block and four nodes found once for the 16 by 16 cells they cover. The look for faces and the rest of a box on the ground read by it.
+- A crest is looked at closely only where some toe lies under it by more than soil settles to and more steeply than the gentlest friction any soil has: a comparison of heights already read, done before the soil's kind is asked for.
+- `Directory` keeps its keys in a list of their own, so a look for one goes through a few cache lines and not through the values. It is saved as before.
+
+Nothing else changes: every sum is taken in the same order, and the hashes of the 11 terrain and traction scenes are the same to the last bit.
+
+**Found**, on one machine, 3 runs each in turn, 120 frames after 30:
+
+| Scene | Before, ms a frame | Now |
+|---|---|---|
+| T1 trench | 6.24 | 2.86 |
+| T2 mud | 366 | 211 |
+| T3 dozer | 30.3 (22.8 at its best) | 18.0 (15.4) |
+
+**Left.** All of it still runs on one thread of four, which is the next piece.

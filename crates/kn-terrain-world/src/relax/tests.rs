@@ -172,7 +172,7 @@ fn steepest(w: &World) -> f64 {
 /// range the terrain uses: ticks, cell counts, heights in 40 µm units and the far ends of the range.
 #[test]
 fn the_whole_part_of_a_float_is_read_exactly() {
-    use crate::relax::share::floor_u64;
+    use crate::relax::floor_u64;
     /// The old way: the whole part found by halving, kept here as the answer to check against.
     fn by_search(x: f64) -> Option<u64> {
         fn whole_u32(x: f64) -> Option<u32> {
