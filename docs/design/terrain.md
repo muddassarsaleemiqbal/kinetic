@@ -87,7 +87,7 @@ as `f64`. The house rules forbid `as`, which would also round silently, so the w
 own bits (`relax/share.rs`, `floor_u64`): a finite float is a whole mantissa times a power of two, so its whole
 part is that mantissa shifted by its exponent, in integer arithmetic alone. It is exact, it is the same on every
 machine, and it costs about ten instructions; the bit-by-bit search it replaced cost about sixty-four, and the
-terrain asks for the conversion over a million times a frame in the heaviest scenes (decision §1364).
+terrain asks for the conversion over a million times a frame in the heaviest scenes (decision §1412).
 
 **Why `0.125 m` (125 mm) cells:**
 1. Exact binary float (`2⁻³ m`) — zero rounding drift converting cell indices to world metres.

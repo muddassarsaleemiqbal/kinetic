@@ -33494,7 +33494,7 @@ Tried and turned down: asking for the machine with the most work left after ever
 
 **Left.** The ordinary frame of scene G is untouched by this: it is the lone solver's, not the breaking's. The threads that idle in it and the friction disk's Newton loop are the next two pieces.
 
-## 1364. The whole part of a float is read from its bits, not searched for bit by bit (`terrain.md` §2.4) (2026-12-24)
+## 1412. The whole part of a float is read from its bits, not searched for bit by bit (`terrain.md` §2.4) (2026-12-24)
 
 The house rules forbid `as`, so `relax/share.rs` found the whole part of a float by trying each of 32 bits in turn
 (`whole_u32`), subtracting the ones that fit; `floor_u64` did that twice, once for each half of a `u64`. Every
@@ -33665,3 +33665,37 @@ contact sweeps', are no faster by it yet.
 
 **Rejected.** The joint-space matrix and its factor (RBDA section 6) in place of the articulated pass: fewer products for short branches,
 but another order of sums, so every scene's motion would move by rounding for a gain not yet shown.
+## 1413. The contact ellipse is solved once and loaded twice (`rail.md` §1.2) (2026-12-24)
+
+`hertz::patch` found the ellipse's axis ratio by sixty halvings against Johnson's `B/A`, and every halving called
+`complete(e)` for `K` and then `difference(e)`, which ran the arithmetic–geometric mean a second time for the same
+`e`. So one patch cost about 120 runs of the mean, twelve square roots each.
+
+The rail rows need two patches a wheel a step: one at a reference load, which fixes the normal row's stiffness
+scale, and one at the step's own load. Both have the same curvatures, and the axis ratio depends on the curvatures
+alone, so the solve was being done twice for the same answer.
+
+Two changes, neither of which moves a digit:
+
+- `elliptic::difference_of(e, complete(e))` takes the integrals already in hand, so a caller that needs `K` and
+  the difference runs the mean once. `difference(e)` keeps its small-`e` series and now defers to it.
+- `hertz::Shape` holds what the curvatures decide (the axis ratio, Johnson's `A`, which direction is the smaller,
+  `K` and the difference). `shape(curvature)` solves it; `patch_of(&shape, load, modulus)` loads it, which is a
+  cube root and a few multiplications. `patch(load, curvature, modulus)` is now those two in a row, so every other
+  caller is unchanged, and `rail_rows::prepare::set` solves the shape once for its two loads.
+
+Together those take the mean's runs for a wheel's step from about 240 to about 60.
+
+Measured on the cloud machine at this commit, five runs of each program turn and turn about, the same binary but
+for this change:
+
+| scene | what | before | after | change |
+| --- | --- | --- | --- | --- |
+| M5, the yard | machines average | 36.897 ms | 27.984 ms | **−24.2 %** |
+| M5, the yard | machines worst | 52.345 ms | 36.168 ms | −30.9 % |
+| M5, the yard | whole frame average | 54.109 ms | 46.258 ms | −14.5 % |
+| M5, the yard | wall clock, 300 frames | 18.648 s | 16.037 s | −14.0 % |
+
+The answers do not move: the new test `hertz::tests::a_shape_loaded_afterwards_is_the_patch_the_one_shot_call_gives`
+compares 320 patches, eight curvatures across against eight along at five loads each, and every one is bit for bit
+what the one-shot call gave, and it checks `difference_of` against `difference` at each shape's eccentricity.

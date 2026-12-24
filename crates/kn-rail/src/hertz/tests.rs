@@ -4,6 +4,7 @@ use core::f64::consts::PI;
 
 use kn_units::{Newtons, Pascals};
 
+use super::elliptic::difference_of;
 use super::*;
 
 #[test]
@@ -48,4 +49,33 @@ fn a_circle_follows_hertz_and_an_ellipse_its_own_equations() {
     let q = patch(Newtons::new(n), (1.0 / 0.3, 1.0 / 0.46), steel()).unwrap();
     assert!((q.along - p.across).value().abs() < 1e-15 && (q.across - p.along).value().abs() < 1e-15);
     assert!(patch(Newtons::new(0.0), (1.0, 1.0), steel()).is_none());
+}
+
+/// Working the ellipse's proportions out once and loading it afterwards gives the patch the one-shot call gives,
+/// to the last bit, and the difference taken from integrals already in hand matches the one that works them out
+/// again. Both are what makes the saving safe: the rail rows ask for two loads on one pair of curvatures, and the
+/// answers may not move.
+#[test]
+fn a_shape_loaded_afterwards_is_the_patch_the_one_shot_call_gives() {
+    let modulus = contact_modulus((Pascals::new(2.1e11), 0.3), (Pascals::new(2.1e11), 0.3));
+    let mut seen = 0u32;
+    for &kx in &[0.0025, 0.004, 0.02, 0.1, 1.0, 3.3, 20.0, 1000.0] {
+        for &ky in &[0.0025, 0.004, 0.02, 0.1, 1.0, 3.3, 20.0, 1000.0] {
+            let form = shape((kx, ky)).expect("positive curvatures have a shape");
+            for &load in &[1.0, 17.5, 1e3, 8.5e4, 1.2e6] {
+                let one = patch(Newtons::new(load), (kx, ky), modulus);
+                let split = patch_of(&form, Newtons::new(load), modulus);
+                assert_eq!(one, split, "{kx} {ky} {load}");
+                seen += 1;
+            }
+            let e = libm::sqrt((1.0 - form.ratio() * form.ratio()).max(0.0));
+            assert_eq!(difference(e), difference_of(e, complete(e)), "{kx} {ky}");
+        }
+    }
+    assert_eq!(seen, 320);
+    assert_eq!(shape((0.0, 1.0)), None);
+    assert_eq!(shape((1.0, f64::NAN)), None);
+    let form = shape((1.0, 2.0)).expect("positive curvatures have a shape");
+    assert_eq!(patch_of(&form, Newtons::new(0.0), modulus), None);
+    assert_eq!(patch_of(&form, Newtons::new(1.0), Pascals::new(0.0)), None);
 }

@@ -35,6 +35,17 @@ pub fn difference(e: f64) -> f64 {
     if e2 < 1e-4 {
         return PI / 4.0 * (1.0 + 3.0 * e2 / 8.0 + 45.0 * e2 * e2 / 256.0);
     }
-    let (k, ee) = complete(e);
+    difference_of(e, complete(e))
+}
+
+/// The same difference where `K` and `E` are already in hand, so that the means are not run twice: pass
+/// `complete(e)` as `whole`. The answer is `difference(e)` to the last bit.
+#[must_use]
+pub fn difference_of(e: f64, whole: (f64, f64)) -> f64 {
+    let e2 = e * e;
+    if e2 < 1e-4 {
+        return PI / 4.0 * (1.0 + 3.0 * e2 / 8.0 + 45.0 * e2 * e2 / 256.0);
+    }
+    let (k, ee) = whole;
     (k - ee) / e2
 }

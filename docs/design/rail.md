@@ -59,6 +59,14 @@ Contact ellipse:     a = m(θ_c) · (3 N / (4 E* (A + B)))^(1/3)
                      b = n(θ_c) · (3 N / (4 E* (A + B)))^(1/3)
 ```
 
+**How the ellipse is worked out, and worked out once.** The axis ratio `b/a` is found by sixty halvings of the
+range against Johnson's `B/A`, and each halving needs `K(e)` and `(K(e) − E(e))/e²`, which the
+arithmetic–geometric mean gives in twelve steps apiece. The ratio depends on the curvatures alone, so it is solved
+once as a shape (`kn_rail::hertz::shape`) and then loaded as often as wanted (`patch_of`): the rail rows ask for
+two loads on the same wheel every step, a reference load and the step's own, and before this they solved the
+ellipse twice over and ran the means twice within each halving. The answers are the same to the last bit, which a
+test checks over every curvature against every load (decision §1413).
+
 where `(m, n)` are the standard Hertz ellipticity coefficients tabulated against `cos θ_c = |B − A| / (A + B)` (32-entry
 compile-time table). For a 100 kN wheel load (`20 t` axle), `a ≈ 6–8 mm`, `b ≈ 4–6 mm`, static Hertzian deflection
 `δ_n ≈ 0.09 mm`, and tangent stiffness `K_n = 1.5 K_H √δ_n ≈ 1.6 × 10⁹ N/m` — **far too stiff for explicit forces at

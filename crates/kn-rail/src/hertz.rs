@@ -19,4 +19,4 @@ mod patch;
 mod tests;
 
 pub use elliptic::{complete, difference};
-pub use patch::{Patch, contact_modulus, patch};
+pub use patch::{Patch, Shape, contact_modulus, patch, patch_of, shape};

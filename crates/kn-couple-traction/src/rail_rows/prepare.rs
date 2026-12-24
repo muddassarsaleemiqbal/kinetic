@@ -3,7 +3,7 @@
 use kn_math::DVec3;
 use kn_physics::{BodyId, ExternalKind, Pose, RowSide, World};
 use kn_rail::creep::{Adhesion, Creepage, Rolling, STEEL_SHEAR, force, kalker};
-use kn_rail::hertz::{contact_modulus, patch};
+use kn_rail::hertz::{contact_modulus, patch_of, shape};
 use kn_rail::table::ContactTable;
 use kn_rail_network::Heading;
 use kn_units::{Kilograms, Meters, MetersPerSecond, Newtons, Pascals, RadiansPerMeter};
@@ -294,7 +294,11 @@ fn set(
     head: Adhesion,
 ) -> bool {
     let modulus = contact_modulus((Pascals::new(STEEL.0), STEEL.1), (Pascals::new(STEEL.0), STEEL.1));
-    let Some(reference) = patch(Newtons::new(REFERENCE), touch.curvature, modulus) else { return idle(world, wheel) };
+    // The ellipse's proportions come from the curvatures alone, so they are worked out once and used for both
+    // the reference load and this step's (`kn_rail::shape`): the solve is sixty halvings with a pair of elliptic
+    // integrals each, and only the load differs between the two patches below.
+    let Some(form) = shape(touch.curvature) else { return idle(world, wheel) };
+    let Some(reference) = patch_of(&form, Newtons::new(REFERENCE), modulus) else { return idle(world, wheel) };
     let scale = reference.approach.value();
     // The load at an approach, `N = N_ref (δ / δ_ref)^(3/2)`, and the normal row's stiffness its tangent `3 N / (2 δ)`;
     // a wheel clear of its rail by a gap is held off until the gap closes, at the stiffness of a light touch.
@@ -315,7 +319,7 @@ fn set(
     };
     let position = position - touch.swung * world.settings().step.value();
     let normal = ExternalKind::Compliant { stiffness, damping: 0.0, position, least: 0.0, most: f64::INFINITY };
-    let Some(contact) = patch(Newtons::new(load.max(LIGHT)), touch.curvature, modulus) else {
+    let Some(contact) = patch_of(&form, Newtons::new(load.max(LIGHT)), modulus) else {
         return idle(world, wheel);
     };
     let (a, b) = (contact.along.value(), contact.across.value());
