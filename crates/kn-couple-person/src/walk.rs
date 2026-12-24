@@ -109,6 +109,10 @@ const PACE_LEVEL: f64 = 0.02;
 /// rise, m/s (tried, §960): 1.2 m/s up 1 in 10, 0.6 up 1 in 4; about 1.8 W/kg.
 const LIFTS: f64 = 0.18;
 const LEVEL: f64 = 0.05;
+/// How far to each side of the body the ground is read for the foot to set off with, m, and the rise over its run from which one side counts
+/// as uphill (estimates, §1221).
+const BESIDE: f64 = 0.3;
+const TILTED: f64 = 0.005;
 /// How far ahead the slope is read for it, m (estimate, §960).
 const AHEAD: f64 = 0.6;
 /// The height of the centre of mass under which a walker has fallen, over its standing height (estimate, §960).
@@ -202,21 +206,23 @@ impl Person {
         }
         // Standing, or in the middle of a step on the spot, the person turns on the spot ([`spot`]).
         if self.is_steadying() {
-            return self.standing_posture(world, self.facing());
+            return self.standing_posture_on(world, self.facing(), ground);
         }
         if (speed.value() <= 0.0 || self.is_turning())
             && let Some(heading) = self.stand_facing(world, toward, None, ground)
         {
-            return self.standing_posture(world, heading);
+            return self.standing_posture_on(world, heading, ground);
         }
         let speed = self.turning_speed(toward, speed);
         let heading = self.step_heading(world, toward);
         let asked = speed.value() > 0.0;
-        // Commanded to stop, but carried on past the foot that landed, or with the next step's weight on its way already.
+        // Commanded to stop, but carried on past the foot that landed, with the next step's weight on its way already, or with the downhill
+        // foot the one to close up, which leaves the body falling after it: a step more (§1221).
+        let uphill = self.uphill_foot(world, heading, ground);
         if let (false, Gait::Swinging(sw), Some(w)) = (asked, self.gait, self.walk.as_mut())
             && w.going
             && sw.phase == crate::step::Phase::Shift
-            && w.next.is_some()
+            && (w.next.is_some() || uphill.is_some_and(|foot| foot != sw.side))
         {
             w.more = w.more.or(Some(w.cadence.speed.value()));
         }
@@ -235,7 +241,7 @@ impl Person {
             self.walk = Some(Walk::begun(cadence, going));
         }
         let Some(mut walk) = self.walk else {
-            return self.standing_posture(world, heading);
+            return self.standing_posture_on(world, heading, ground);
         };
         walk.going = going;
         if going {
@@ -255,11 +261,12 @@ impl Person {
         self.walk = Some(walk);
         match self.gait {
             Gait::Standing if going && walk.footfalls == 0 && walk.next.is_none() => {
-                // Launch: the right foot first, half a step.
-                self.plan_step(world, 1, heading, true, ground);
+                // Launch: the uphill foot first, half a step.
+                let first = self.uphill_foot(world, heading, ground).unwrap_or(1);
+                self.plan_step(world, first, heading, true, ground);
                 let dt = world.settings().step.value();
                 let left = (1_u32..100_000).find(|n| f64::from(*n) * dt >= LONGEST_LAUNCH).unwrap_or(1);
-                self.gait = Gait::Reacting { side: 1, left };
+                self.gait = Gait::Reacting { side: first, left };
                 self.lean = LAUNCH_LEAN;
             }
             Gait::Standing if walk.footfalls > 0 || !going => {
@@ -276,7 +283,16 @@ impl Person {
             }
             _ => {}
         }
-        self.standing_posture(world, heading)
+        self.standing_posture_on(world, heading, ground)
+    }
+
+    /// The uphill foot of a person facing `heading`; none on the level across it. A walk sets off with it and stops with it (§1221): the body
+    /// falls away from the foot it stands on until the other lands, toward lower ground faster and longer than it can be caught.
+    fn uphill_foot(&self, world: &kn_physics::World, heading: DVec3, ground: &impl Ground) -> Option<usize> {
+        let c = self.centre_of_mass(world).0;
+        let left = DVec3::Y.cross(heading) * BESIDE;
+        let rises = ground.height(c.x + left.x, c.z + left.z) - ground.height(c.x - left.x, c.z - left.z);
+        (rises.abs() > 2.0 * BESIDE * TILTED).then_some(if rises > 0.0 { 0 } else { 1 })
     }
 
     /// Whether the person falls (§960): one who stands, as the fall machine reads it; one who walks, once the trunk has tipped or

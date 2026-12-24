@@ -46,6 +46,9 @@ pub(crate) struct Swing {
     pub(crate) from: DVec3,
     /// The ground's height under the stance foot.
     pub(crate) ground: f64,
+    /// Where on the ground plane that foot stands, and the ground's rise there for each metre along x and z, as its contacts have it.
+    pub(crate) stands: DVec3,
+    pub(crate) slope: DVec3,
     /// Its offset across the heading from the stance ankle, where it lands.
     pub(crate) aside: DVec3,
     /// The capture point predicted at lift-off for the planned touchdown, on the ground plane.
@@ -63,6 +66,17 @@ pub(crate) struct Swing {
     pub(crate) deep: Option<crate::lunge::Kind>,
     /// A walking step's planned swing, lift-off to footfall, ankle to ankle ([`crate::walk`]).
     pub(crate) plan: Option<kn_person_motion::gait::SwingPath>,
+}
+
+/// The ground's rise over its run that a step takes for level, and from which it is no ground to step on (estimates, §1221).
+const LEVEL: f64 = 0.01;
+const STEEPEST: f64 = 0.6;
+
+impl Swing {
+    /// The ground's height at `at`, on the slope the stance foot stands on.
+    pub(crate) fn under(&self, at: DVec3) -> f64 {
+        self.ground + self.slope.dot(at - self.stands)
+    }
 }
 
 /// The stance knee's return to straight after a capture step's landing: the leg that landed is bent by the
@@ -141,6 +155,24 @@ impl Person {
         self.ankle(world, Leg::of(side).ankle).map_or(0.0, |a| a.y - lift)
     }
 
+    /// The ground's rise for each metre along x and z under foot `side`, as its contacts' push has it; none on what is as good as level, or
+    /// too steep to be stood on.
+    fn slope_under(&self, world: &World, side: usize) -> DVec3 {
+        let Some(foot) = self.body(Leg::of(side).foot) else { return DVec3::ZERO };
+        let mut touches = Vec::new();
+        world.touches(foot, &mut touches);
+        let push = touches
+            .iter()
+            .filter(|t| !self.bodies.contains(&t.other))
+            .map(|t| t.normal * kn_math::det::max(t.force.dot(t.normal), 0.0))
+            .fold(DVec3::ZERO, |a, b| a + b);
+        if push.y <= 0.0 {
+            return DVec3::ZERO;
+        }
+        let slope = DVec3::new(-push.x, 0.0, -push.z) / push.y;
+        if (LEVEL..STEEPEST).contains(&slope.length()) { slope } else { DVec3::ZERO }
+    }
+
     /// Calls a capture step toward the whole body's capture point.
     pub(crate) fn call_step(&mut self, world: &World, heading: DVec3) {
         let stance = Stance::of(&self.layout);
@@ -184,6 +216,8 @@ impl Person {
             t: 0.0,
             from,
             ground,
+            stands: flat(st),
+            slope: self.slope_under(world, 1 - side),
             aside,
             predicted,
             phase: Phase::Tuck,
@@ -235,7 +269,9 @@ impl Person {
             side: 1 - swing.side,
             t: 0.0,
             from,
-            ground: swing.ground,
+            ground: swing.under(ankle),
+            stands: ankle,
+            slope: swing.slope,
             aside: -swing.aside,
             predicted: swing.predicted,
             phase: Phase::Shift,

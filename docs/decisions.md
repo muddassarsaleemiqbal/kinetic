@@ -31754,6 +31754,31 @@ the wrist will not go further, and an arm that the work is out of reach of goes 
 
 **Left:** a person who digs with it. One stroke goes well; at the second the shaft comes back too steep and they tip over it. It takes knees that bend with the trunk, or a lower hand that slides on the shaft.
 
+## 1221. On the side of a slope a walk begins and ends with the uphill foot; the step that catches a stumble knows the slope (`kn-couple-person` `walk.rs`, `stand.rs`, `step`; person-body-balance.md §2.1, §2.4) (2026-12-24)
+
+Walks set off along the side of a slope of up to 20 % ended downhill 27 times in 64, and walks that stopped on a slope of up to 15 %, whichever way it ran, 25 times in 64, within five seconds.
+
+**What it was.**
+
+- *The first foot.* Every walk began with the right foot. Until that foot lands the body falls away from the other one, and downhill it lands later than on the level, while the capture
+  point runs off as `e^{ωt}`. Begun with the uphill foot, the body falls toward the hill first and the gait's own sway is set the right way round.
+- *The last.* The same holds of the foot that closes up: the downhill one, lifted, lets the body fall after it.
+- *The pose.* Once a walk was over the person stood as on level ground, both legs as long as each other, and so on the uphill foot alone.
+- *The step.* The step that catches a stumble, and the one that closes the feet up, took the ground everywhere for as high as under the stance foot.
+- *To the side.* Nothing answered a capture point past the outer foot: the law asked for the outer foot's edge until the body lay on the ground.
+
+**The decision.** A walk sets off with the uphill foot, the right one on the level. Told to stop with the downhill foot to close up, it takes one step more. A person who stands after a walk stands
+with each foot on its own ground (§417). A step reads the slope from what its stance foot's contacts push along, and lands on it. Someone standing still, on a support that
+keeps still and with no hand to anything, steps to the side once the capture point is past the outer foot's reach there: with the foot on that side, to where the body will be when the foot is down,
+and a foot already farther out comes down there.
+
+**What it does.** Along the side of a slope 0 of the 64 walks fall, and 1 of 64 others. Of those that stop on one 2 of the same 64 do, and 4 and 8 of 64 in two draws more.
+
+**Not taken.** Leaning the capture point's law by the ground's cross slope (55 of 64 fell), setting the footfall higher or lower as it is moved across (more fell), the stance knee bent for a step to
+the side (nothing gained), the hips arched back by 20° at most and not the 60° they flex by (fewer stops fell, but a gust of 15 m/s and a truck that drives off at 2 m/s² put people on the ground), a step that lands farther out than the capture point (no change).
+
+**Left open.** Walks that turn on a slope still fall 15 times in 64, none on the level: a walk that comes to be on the wrong foot along the hill is only just steady.
+
 ## 1220. Walking down a slope, the foot goes on after the capture point until it lands (`kn-couple-person` `walk/swing.rs`; person-body-balance.md §2.4) (2026-12-24)
 
 **Before.** Set off on slopes of 5 % to 18 % down, 8 of 60 walks of 8 s ended in a fall to the side, most at 1.1 to 1.3 m/s; of 72 random walks from the level onto slopes of 4 % to 24 % down, 2 (5 before §1219).

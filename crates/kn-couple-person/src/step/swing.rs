@@ -31,6 +31,8 @@ const OVER: f64 = 0.03;
 /// How long the foot takes to come down from its clearance onto the ground, s: the place it is lowered from is its
 /// ankle carried on this long at its speed (estimate, `docs/decisions.md` §366).
 const LOWERING: f64 = 0.1;
+/// How much farther apart than they stood a capture step sets the feet for it to be one to the side, m (estimate, §1221).
+const SIDESTEP: f64 = 0.02;
 /// How long the stance knee takes to come back straight from the dip a capture step's landing leaves it in, s
 /// (estimate, `docs/decisions.md` §375).
 const RISE: f64 = 0.4;
@@ -95,7 +97,8 @@ impl Person {
         let dt = world.settings().step.value();
         // The foot's place at lift-off rides with the support, so a rear foot left where it stood stays there on a
         // moving deck.
-        let sw = Swing { from: sw.from + self.support.velocity * dt, ..sw };
+        let rides = self.support.velocity * dt;
+        let sw = Swing { from: sw.from + rides, stands: sw.stands + rides, ..sw };
         if sw.plan.is_some() && sw.phase != Phase::Shift {
             return self.walk_swing(world, &sw, heading);
         }
@@ -157,7 +160,7 @@ impl Person {
         }
         let swing = stance.swing.value();
         let now = self.ankle(world, leg.ankle).and_then(|a| self.bend_to(world, leg, a));
-        let high = self.over(world, leg, target, sw.ground, 0.0);
+        let high = self.over(world, leg, target, sw.under(target), 0.0);
         let near = |f: fn(&Bend) -> f64| matches!((now, high), (Some(a), Some(b)) if (f(&a) - f(&b)).abs() < NEAR);
         // Over the target where the foot would come down: its ankle carried on by its own speed over the support for
         // the time lowering takes, so a foot sweeping past at a hip's full swing is not lowered on the way through.
@@ -167,10 +170,10 @@ impl Person {
             .is_some_and(|(a, v)| (flat(a + (v - self.support.velocity) * LOWERING) - target).length() < OVER);
         // Clear of the ground before the knee reaches out: a foot that starts ahead of its target (closing up behind
         // a step back) has its hip near its aim at once, and reached out at once it scuffs the ground (§378).
-        let level = sw.ground + self.layout.joint(Joint::AnkleLeft).map_or(0.0, |p| p.anchor.y);
+        let lift = self.layout.joint(Joint::AnkleLeft).map_or(0.0, |p| p.anchor.y);
         let clear = self
             .ankle(world, leg.ankle)
-            .is_some_and(|a| a.y - level >= CLEAR * CLEARANCE * self.layout.build.stature().value());
+            .is_some_and(|a| a.y - lift - sw.under(flat(a)) >= CLEAR * CLEARANCE * self.layout.build.stature().value());
         // A deep step's foot comes down as soon as it nears its place ([`super::deep`]).
         let nears = sw.deep.is_some() && here.is_some_and(|p| (target - p).dot(heading) < deep::NEAR);
         let phase = match sw.phase {
@@ -235,6 +238,18 @@ impl Person {
             let width = sw.aside.length();
             let out = sw.aside.normalize_or(DVec3::ZERO);
             let wide = det::clamp((end - base).dot(out), width, det::max(width, longest));
+            // A step to the side goes where the body will be once the foot is down, the time it takes to come down
+            // counted, and a foot already farther out comes down there and is not brought back in (§1221).
+            let wide = if wide > width + SIDESTEP {
+                let left = if sw.phase == Phase::Lower { det::max(LOWERING - sw.lowering, 0.0) } else { LOWERING };
+                let time = Seconds::new(det::max(remaining.value(), left));
+                let end = capture_step(xi, toe + aside, w, time, DVec3::ZERO);
+                let there = det::clamp((end - base).dot(out), width, longest);
+                let foot = self.ankle(world, Leg::of(sw.side).ankle).map_or(0.0, |a| (flat(a) - base).dot(out));
+                if sw.phase == Phase::Tuck { there } else { det::max(there, det::min(foot, longest)) }
+            } else {
+                wide
+            };
             return (base + heading * reach + out * wide, toe + aside);
         }
         // The weight shifting onto the stance foot, or the other foot closing up beside it: its centre of pressure
@@ -290,18 +305,18 @@ impl Person {
         // minimum-jerk path over [`LOWERING`] (Flash & Hogan 1985), not dropped at once.
         let bend = match sw.phase {
             Phase::Tuck => {
-                self.over(world, leg, aim, sw.ground, 0.0).map(|b| Bend { knee: det::max(b.knee, TUCK), ..b })
+                self.over(world, leg, aim, sw.under(aim), 0.0).map(|b| Bend { knee: det::max(b.knee, TUCK), ..b })
             }
-            Phase::Reach => self.over(world, leg, aim, sw.ground, 0.0),
+            Phase::Reach => self.over(world, leg, aim, sw.under(aim), 0.0),
             Phase::Lower => {
                 let time = if sw.deep.is_some() { deep::LOWERING } else { LOWERING };
-                self.over(world, leg, aim, sw.ground, minimum_jerk(sw.lowering / time))
+                self.over(world, leg, aim, sw.under(aim), minimum_jerk(sw.lowering / time))
             }
             // Resting on the ground, not pressed into it: pressed, the foot that closes up carries the weight, and
             // ahead of the stance foot after a step back it holds the body falling back over the heel (§378).
             Phase::Shift => {
                 let raised = CLEARANCE * self.layout.build.stature().value();
-                self.over(world, leg, aim, sw.ground, raised / (raised + PRESS))
+                self.over(world, leg, aim, sw.under(aim), raised / (raised + PRESS))
             }
         };
         let mut set = |j: Joint, q: Option<DQuat>| {
@@ -324,7 +339,7 @@ impl Person {
         // bends to bring the hip down until it reaches, as far as [`SINK`]; only for a step back, which a straight
         // stance leg may leave the free foot short of the ground behind it (§378).
         let want = if back && sw.capture && matches!(sw.phase, Phase::Reach | Phase::Lower) {
-            let level = sw.ground + self.layout.joint(Joint::AnkleLeft).map_or(0.0, |p| p.anchor.y) - PRESS;
+            let level = sw.under(target) + self.layout.joint(Joint::AnkleLeft).map_or(0.0, |p| p.anchor.y) - PRESS;
             let short = self.anchor(world, leg.hip).map_or(0.0, |h| self.shortfall(leg, h, target + DVec3::Y * level));
             det::min(short + self.sink, SINK)
         } else {

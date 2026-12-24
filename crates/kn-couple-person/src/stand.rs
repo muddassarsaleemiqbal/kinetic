@@ -39,6 +39,8 @@ pub(crate) const SMOOTHING: f64 = 8.0;
 /// How far the hips flex in the hip strategy, degrees: estimate, past §2.1's low end of 40° (`docs/decisions.md`
 /// §346).
 const PIKE: f64 = 60.0;
+/// The support's acceleration under which it keeps still, m/s² (estimate, §1221).
+const STILL: f64 = 0.05;
 /// How long the hips hold the pike, s: estimate (§346).
 const PIKE_TIME: f64 = 0.25;
 
@@ -55,6 +57,10 @@ impl Person {
                 let (mut posture, xi, heel, toe) = self.both_feet(world, heading);
                 let margin = Stance::of(&self.layout).hip_margin();
                 if self.stepping && (xi > toe + margin || xi < heel - margin) {
+                    self.call_step(world, heading);
+                    return posture;
+                }
+                if self.stepping && self.topples_aside(world, heading) {
                     self.call_step(world, heading);
                     return posture;
                 }
@@ -259,6 +265,26 @@ impl Person {
         }
         self.pike = (out, 2.0 * PIKE_TIME - step);
         out * PIKE.to_radians()
+    }
+
+    /// Whether, on a support that keeps still and with no hand to anything, the capture point has gone past the outer foot's reach to the
+    /// side, from where only a step to that side stops it (§1221).
+    fn topples_aside(&self, world: &World, heading: DVec3) -> bool {
+        let (Some(mid), Some(l), Some(r)) =
+            (self.ankles(world), self.ankle(world, Joint::AnkleLeft), self.ankle(world, Joint::AnkleRight))
+        else {
+            return false;
+        };
+        if self.support.feed.length() > STILL || self.brace_across.abs() > 0.0 {
+            return false;
+        }
+        let across = DVec3::Y.cross(heading);
+        let (com, vel) = self.centre_above_ankles(world);
+        let omega = kn_person_balance::lipm::omega(self.gravity(world), com.y - mid.y);
+        let out = (com - mid + (vel - self.support.velocity) / omega).dot(across);
+        let side = SIDE_REACH * Stance::of(&self.layout).sole_width.value();
+        let (l, r) = ((l - mid).dot(across), (r - mid).dot(across));
+        out > det::max(l, r) + side || out < det::min(l, r) - side
     }
 
     /// How far behind and ahead of the ankles' midpoint, along `heading`, the soles' functional reach goes: the

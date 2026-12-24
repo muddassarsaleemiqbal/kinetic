@@ -260,30 +260,43 @@ fn walks_in_snow() {
     }
 }
 
-/// How fast 8 s of walking at `speed` get a person on along ground that rises `grade` m for each metre, set off standing on it, m/s; none if
-/// they fall.
-fn along(grade: f64, speed: f64) -> Option<f64> {
+/// How fast 8 s of walking at `speed` along x, the last four of them told to stop if it `stops`, get a person on over ground that rises `gx`
+/// and `gz` m for each metre along x and z, set off standing on it, m/s; none if they fall.
+fn along((gx, gz): (f64, f64), speed: f64, stops: bool) -> Option<f64> {
     let mut world = World::new(Settings::default());
-    let normal = DVec3::new(-grade, 1.0, 0.0).normalize();
+    let normal = DVec3::new(-gx, 1.0, -gz).normalize();
     let layout = Layout::standing(Build::REFERENCE);
     let mut person = Person::spawn(&mut world, layout, Pose::at(DVec3::ZERO), normal, 1).unwrap();
     let sole = person.ankles(&world).unwrap() - normal * super::layout_ankle(&person);
     let made = Material { friction: 0.7, ..Material::CONCRETE };
     let pose = Pose { position: sole - normal * 0.5, rotation: DQuat::from_rotation_arc(DVec3::Y, normal) };
     world.add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::new(60.0, 1.0, 20.0)), made, pose)).unwrap();
-    stand(&mut world, &mut person, 240);
-    let ground = move |x: f64, _: f64| sole.y + (x - sole.x) * grade;
+    let ground = move |x: f64, z: f64| sole.y + (x - sole.x) * gx + (z - sole.z) * gz;
+    for _ in 0..240 {
+        let posture = person.standing_posture_on(&world, DVec3::X, &ground);
+        person.hold(&mut world, &posture);
+        world.step();
+    }
     let from = person.centre_of_mass(&world).0.x;
-    for _ in 0..240 * 8 {
+    for k in 0..240 * 8 {
+        let speed = if stops && k > 240 * 4 { 0.0 } else { speed };
         let posture = person.walking_posture(&world, DVec3::X, MetersPerSecond::new(speed), &ground);
         person.hold(&mut world, &posture);
         world.step();
         let c = person.centre_of_mass(&world).0;
-        if c.y - ground(c.x, 0.0) < 0.7 {
+        if c.y - ground(c.x, c.z) < 0.7 {
             return None;
         }
     }
     Some((person.centre_of_mass(&world).0.x - from) / 8.0)
+}
+
+/// Runs [`along`] over each, side by side.
+fn all_along<const N: usize>(runs: [((f64, f64), f64, bool); N]) -> Vec<((f64, f64), f64, Option<f64>)> {
+    std::thread::scope(|all| {
+        let runs = runs.map(|(grade, speed, stops)| (grade, speed, all.spawn(move || along(grade, speed, stops))));
+        runs.into_iter().map(|(grade, speed, run)| (grade, speed, run.join().unwrap())).collect()
+    })
 }
 
 /// Up and down ramps, slowly and fast, nobody falls, where they fell after 3 to 10 s at one speed and not at the next (§1219, §1220); and a slow
@@ -305,10 +318,27 @@ fn walks_along_ramps_at_any_speed() {
         (-0.12, 1.3),
         (-0.18, 1.2),
     ];
-    let gone: Vec<_> = std::thread::scope(|all| {
-        let runs = runs.map(|(grade, speed)| (grade, speed, all.spawn(move || along(grade, speed))));
-        runs.into_iter().map(|(grade, speed, run)| (grade, speed, run.join().unwrap())).collect()
-    });
+    let gone = all_along(runs.map(|(grade, speed)| ((grade, 0.0), speed, false)));
     assert!(gone.iter().all(|(_, _, v)| v.is_some()), "{gone:?}");
     assert!(gone[0].2.is_some_and(|v| v < 0.5), "{gone:?}");
+}
+
+/// Along the side of a slope nobody falls, where one walk in three or four did that set off with the downhill foot; nor does one who stops on a
+/// slope, whichever way it runs (§1221).
+#[test]
+fn walks_along_the_side_of_a_slope_and_stops_on_it() {
+    let walks =
+        [((0.0, -0.12), 0.8), ((0.0, -0.17), 1.2), ((0.0, -0.02), 0.5), ((0.0, -0.13), 0.4), ((0.0, 0.15), 0.7)];
+    let gone = all_along(walks.map(|(grade, speed)| (grade, speed, false)));
+    assert!(gone.iter().all(|(_, _, v)| v.is_some()), "{gone:?}");
+    let stops = [
+        ((-0.113, -0.025), 1.11),
+        ((-0.138, -0.132), 0.81),
+        ((0.079, -0.110), 1.02),
+        ((-0.132, 0.001), 1.09),
+        ((-0.12, -0.08), 0.6),
+        ((0.1, 0.08), 0.9),
+    ];
+    let gone = all_along(stops.map(|(grade, speed)| (grade, speed, true)));
+    assert!(gone.iter().all(|(_, _, v)| v.is_some()), "{gone:?}");
 }
