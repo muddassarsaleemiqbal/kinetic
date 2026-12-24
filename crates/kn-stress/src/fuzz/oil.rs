@@ -61,11 +61,17 @@ fn passes(flow: f64, drop: f64) -> SquareMeters {
     SquareMeters::new(flow / (0.62 * (2.0 * drop / 870.0).sqrt()))
 }
 
-/// A hose from `from` that carries `flow` at 1 to 8 m/s, and the node at its far end.
+/// A hose from `from` that carries `flow` at 1 to 8 m/s, and the node at its far end, which holds the hose's own oil:
+/// a line between a valve and the actuator is full of it, and a node with none has none to pull apart, so one shut in
+/// at both ends by a check and a seated poppet had nothing to take the hose's weep and no pressure would balance it
+/// (`docs/decisions.md` §1119).
 fn hosed(rng: &mut Rng, net: &mut Network<f64>, nodes: &mut Vec<Node>, from: Node, flow: f64) -> Node {
     let to = node(net, nodes);
     let bore = (flow / rng.range(1.0, 8.0) / core::f64::consts::FRAC_PI_4).sqrt();
-    net.add(Hose::new(from, to, Meters::new(bore), Meters::new(rng.log_range(0.2, 20.0)), HYDRAULIC_OIL));
+    let length = rng.log_range(0.2, 20.0);
+    net.add(Hose::new(from, to, Meters::new(bore), Meters::new(length), HYDRAULIC_OIL));
+    let held = core::f64::consts::FRAC_PI_4 * bore * bore * length;
+    net.add(Volume::new(to, CubicMeters::new(held), HYDRAULIC_OIL));
     to
 }
 

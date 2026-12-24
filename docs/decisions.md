@@ -32606,3 +32606,27 @@ On the way: the wheel loader's radiator screens are 1 cm smaller each way than i
 **Glints.** In scene G a broken arm of the mast lit up for one picture. Measured over its first 105 pictures: up to 530 of the 1,920 arm members roll by more than 8° from one to the next, the fastest by 40° to 90°, and each by the same from picture to picture until something strikes it (67.0° seven times running), so that it is no trembling of the solver's.
 12.5 kg of bar 8 cm thick has 33 J at that. A steel face so passes through the sun's reflection within one picture, and a film cannot tell it from a flicker. The scene is marked as one that something sweeps over (`Bench::sweeps`), as the propeller's was: its running clip is not searched for flashes by itself, but still held against the ones from far out and with nothing culled, and its standing clips are searched as every other's.
 
+## 1119. A line holds its own oil (`kn_stress::fuzz::oil`)
+
+A fuzzed hydraulic machine (seed 2000003802: a 32 cc pump at 277 bar, a 27 cc motor on a 0.44 m wheel, held by a
+counterbalance valve and fed through hoses) would not solve: 30 iterations and a residual 648 times the tolerance.
+
+The worst node was the one between a hose and the counterbalance's valve port, and only two things touched it: the
+hose, weeping 8.26e-8 m³/s from a crimp pulled out, and the poppet, seated shut because the load's pressure and the
+pilot's together were under its setting, with its check shut too because the valve port stood 0.47 bar above the load.
+Nothing there could take the weep. The seat's own leak would have needed the port 1,650 bar below the load to carry
+it, which is how far the solver was hunting. The fuzzer gave the motor's two sides their oil but not the hoses' far
+ends, so that node held no oil at all, and a node with none has none to pull apart. Each hose's far end now holds the
+hose's own oil, `π d² L / 4`, which is what a line between a valve and an actuator is full of. The machine solves, and
+2,649 fuzzed machines in three minutes hold every invariant.
+
+The solver was watched doing it, and it behaved as it should. Its backtracking line search halves its step until the
+residual falls enough ([`SUFFICIENT`]), down to a thirty-second, and where even that does not help it takes the
+thirty-second step anyway. On this circuit that threw the answer 2,000 times past its own residual every fifth
+iteration, and the four after it crept back to where it had started, over and over: 8.1655e2, 8.1652e2, 8.1650e2,
+8.1648e2, 1.6750e6, and round again. Refusing such a step, and going back to the best point the search has seen as
+Dennis and Schnabel have it (*Numerical Methods for Unconstrained Optimization and Nonlinear Equations*, 1983, section
+6.3), was tried and is wrong here: 145 of the same 2,649 machines then failed to solve at all, where none had before.
+The small step is not a mistake but a way out: it perturbs a Newton stuck in a fold, and most of the time the next
+iteration finds the answer from there. The oscillation is what that costs, and it ends honestly in a solve reported
+unconverged.
