@@ -180,7 +180,9 @@ pub(crate) fn show(lab: Res<Lab>, floor: Res<Floor>, mut skins: ResMut<Skins>, m
     let world = lab.rig.world();
     // Under a lens a body is another thing, by its step: a thing keeps its paint.
     let steps = lab.lens.steps(&lab.rig);
-    let bodies = world.bodies().filter_map(|b| {
+    // Under a lens a beam's own plate is what has its colour.
+    let clad = if lab.lens == Lens::Off { lab.rig.clad() } else { Vec::new() };
+    let bodies = world.bodies().filter(|b| !clad.contains(b)).filter_map(|b| {
         let at = Placed::of(&lab.rig.drawn(b)?).whirling(world.velocity(b)?.1);
         if lab.lens == Lens::Off {
             return Some((Thing::Body(b), at, (world.shape(b)?, Paint::of(&world.material(b)?))));

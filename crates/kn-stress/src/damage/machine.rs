@@ -468,6 +468,17 @@ impl TestingMachine {
         }
     }
 
+    /// The beams that their [`Self::parts`] show whole: the thin plate that the solver has for one stands within them, and drawn too it would show
+    /// at their faces.
+    #[must_use]
+    pub fn clad(&self) -> Vec<BodyId> {
+        match &self.test {
+            Test::Unheld(beams) => beams.clad(),
+            Test::Giving(all) => all.clad(),
+            _ => Vec::new(),
+        }
+    }
+
     /// Where a body is drawn, where it gives under its load; `None` for one drawn where it is.
     #[must_use]
     pub fn drawn(&self, body: BodyId) -> Option<Pose> {

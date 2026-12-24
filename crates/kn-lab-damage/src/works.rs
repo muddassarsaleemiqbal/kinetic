@@ -1,7 +1,7 @@
 //! What turns on the damage lab's benches and is no body of its solver (`PLAN.md` §14.2): in the workshop the stand that is watched, a
 //! disc between its pads, a disc and two drums, a bearing on its shaft beside its filter, a hose, or a motor in its winding, each
 //! turning at its own speed while it wears at the stand's pace; and beside the car that is driven into the wall its engine, with
-//! the belt that takes its pump, fan and alternator round until the crash takes it off; a roller shutter's barrel and its motor; and the testing machine's rams with what
+//! the belt that takes its pump, fan and alternator round until the crash takes it off; a roller shutter's barrel and its motor; the wheels of the truck at the power pole; and the testing machine's rams with what
 //! they bend, press and pull, and its winches' motors.
 
 use bevy::prelude::*;
@@ -9,7 +9,7 @@ use kn_geom::Shape;
 use kn_math::{DQuat, DVec3};
 use kn_shell::works::{Bit, Crank, IRON, Pulley, RUBBER, STEEL, Spin, VEIL, Works};
 use kn_shell::{Cast, Dress, Leap, Paint, Placed};
-use kn_stress::damage::{Instruments, Shutter, Stand, Workshop, Wreck};
+use kn_stress::damage::{Instruments, PoleCrash, Shutter, Stand, Workshop, Wreck};
 
 use crate::sim::{Lab, Rig};
 
@@ -40,6 +40,7 @@ pub(crate) fn show(lab: Res<Lab>, clock: Res<Time<Virtual>>, mut cast: Cast<Piec
             (engine(wreck, speed), if belted { 10 } else { 11 }, 0)
         }
         Rig::Shutter(door) => (barrel(door, speed), 12, 0),
+        Rig::Pole(crash) => (wheels(crash, speed), 13, 0),
         Rig::Machine(machine) => (tester::bits(machine, speed), tester::which(machine), 0),
         _ => (Vec::new(), 0, 0),
     };
@@ -59,6 +60,19 @@ fn barrel(door: &Shutter, speed: f64) -> Vec<Bit> {
     out.shaft((long + 0.3, 0.11), STEEL, &Placed::at(axis), spin);
     let end = axis + DVec3::X * (0.5 * long + 0.45);
     out.electric(&Placed::at(end), 0.6, spin.geared(50.0));
+    out.bits
+}
+
+/// The truck's wheels, locked, with their hubs.
+fn wheels(crash: &PoleCrash, speed: f64) -> Vec<Bit> {
+    let mut out = Works::new(speed);
+    let still = Spin { angle: 0.0, rate: 0.0 };
+    for (pose, [radius, wide]) in crash.wheels() {
+        let along =
+            Placed::at(pose.position).turned(pose.rotation * DQuat::from_rotation_y(-core::f64::consts::FRAC_PI_2));
+        out.shaft((wide, radius), RUBBER, &along, still);
+        out.shaft((wide + 0.04, 0.5 * radius), STEEL, &along, still);
+    }
     out.bits
 }
 

@@ -35,6 +35,12 @@ fn across([a, b, c]: Triangle) -> DVec3 {
     (b - a).cross(c - a)
 }
 
+/// The way a triangle faces; nothing for one with no area.
+#[must_use]
+pub fn faces(t: Triangle) -> DVec3 {
+    across(t).normalize_or_zero()
+}
+
 /// How much of `t` lies over `u`, m², where both face the same way, in one plane to within [`GAP`]; 0 otherwise.
 #[must_use]
 pub fn over(t: Triangle, u: Triangle) -> f64 {

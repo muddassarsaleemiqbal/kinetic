@@ -48,9 +48,9 @@ pub(super) fn tipping(bucket: &Pose, high: f64, out: &mut Moving) {
         let foot = floor.position + DVec3::new(0.0, 0.06, z);
         let eye = middle + DVec3::new(0.0, -0.17, z);
         out.ram([foot, eye], [high - 0.4, 0.13]);
-        // The stub axle and its flange go round with the bucket.
-        let long = BEARINGS - SIDES + 0.02;
-        let at = DVec3::Z * (side * (SIDES - 0.01 + 0.5 * long));
+        // The stub axle and its flange go round with the bucket; the axle begins inside its flange.
+        let long = BEARINGS - SIDES;
+        let at = DVec3::Z * (side * (SIDES + 0.01 + 0.5 * long));
         out.round(bucket, Piece::Plunger, [long, 0.09], (at, DVec3::Z));
         out.blocks(bucket, &[(Piece::Steel, [0.3, 0.16, 0.05], [0.0, 0.0, side * (SIDES + 0.015)])]);
         if motor {
@@ -166,7 +166,7 @@ pub(super) fn hanging(at: DVec3, side: f64, (wide, open): (f64, f64), out: &mut 
         ],
     );
     for z in [-out_z, out_z] {
-        out.blocks(&on, &[(Piece::Steel, [1.5, 0.06, 0.06], [1.2, y - 0.08, z])]);
+        out.blocks(&on, &[(Piece::Steel, [1.5, 0.06, 0.06], [1.2, y - 0.09, z])]);
     }
     let foot = at + DVec3::new(1.9, y - 0.03, 0.0);
     let eye = at + DVec3::new(slid + 0.5 * gate + 0.02, y - 0.03, 0.0);

@@ -74,7 +74,7 @@ const MOTOR: [f64; 2] = [5.0e3, 4.0e4];
 const CLODS: u32 = 960;
 
 /// From beside the braking line, the road and the gate in sight; and how much of the ground is drawn, m across.
-pub(super) const LOOKS: ([DVec3; 2], f64) = ([DVec3::new(140.0, 16.0, 62.0), DVec3::new(100.0, 0.0, 20.0)], 128.0);
+pub(super) const LOOKS: ([DVec3; 2], f64) = ([DVec3::new(140.0, 16.0, 62.0), DVec3::new(100.0, 0.0, 20.0)], 200.0);
 
 /// The bench.
 pub(super) fn bench() -> Site {

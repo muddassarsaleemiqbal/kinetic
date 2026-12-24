@@ -405,7 +405,21 @@ impl PoleCrash {
         }
     }
 
-    /// What its world does not show, as boxes: the neighbours, the wires, the truck's cab and wheels, and the person.
+    /// The truck's locked wheels, a metre's tyres a little out of its sides: where each stands, its axle along its own z, and its radius and width, m.
+    #[must_use]
+    pub fn wheels(&self) -> Vec<(Pose, [f64; 2])> {
+        let Some(pose) = self.world.pose(self.truck) else { return Vec::new() };
+        let (size, ..) = TRUCK;
+        let (radius, wide) = (0.45, 0.3);
+        let at = |x: f64, side: f64| DVec3::new(x * size.x, -0.5 * size.y, side * (0.5 * (size.z - wide) + 0.03));
+        [-0.32, 0.36]
+            .into_iter()
+            .flat_map(|x| [-1.0, 1.0].map(|side| at(x, side)))
+            .map(|p| (Pose::new(pose.transform_point(p), pose.rotation), [radius, wide]))
+            .collect()
+    }
+
+    /// What its world does not show, as boxes: the neighbours, the wires, the truck's cab, and the person.
     #[must_use]
     pub fn parts(&self) -> Vec<(DVec3, Pose)> {
         let mut out = Vec::new();
@@ -448,9 +462,6 @@ impl PoleCrash {
             let (size, ..) = TRUCK;
             let mut put = |of: DVec3, at: DVec3| out.push((of, Pose::new(pose.transform_point(at), pose.rotation)));
             put(DVec3::new(1.9, 1.3, size.z), DVec3::new(0.5 * size.x - 1.0, 0.5 * size.y + 0.65, 0.0));
-            for x in [-0.32, 0.36] {
-                put(DVec3::new(0.9, 0.9, size.z), DVec3::new(x * size.x, -0.5 * size.y, 0.0));
-            }
         }
         out
     }

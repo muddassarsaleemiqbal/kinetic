@@ -119,14 +119,15 @@ pub(super) fn normal_law(footing: &Footing, area: f64, gap: f64, share: f64) -> 
 ///
 /// Shoes clear of their ground touch nothing to shear: the soil's cohesion grips only the face it touches
 /// (Mohr–Coulomb over the contact area, Janosi & Hanamoto 1961). Held at its cohesion with no load on it, a station
-/// hanging over its ground slid at its cap and crept its whole frame down a slope with it.
+/// hanging over its ground slid at its cap and crept its whole frame down a slope with it. Shoes that dig stand clear of the floor they
+/// have just thrown out from under them, by as much as they come down on it in the step: those that bore a load are on their ground.
 pub(super) fn shear_laws(plate: &Plate, cell: f64, state: &State, footing: &Footing, gap: f64) -> [ExternalKind; 2] {
     let g = footing.road;
     let area = cell * plate.width.value();
     // The shoes' shear spring is the soil's, so the waves its motion sends into the ground damp it.
     let damping = waves(footing, area)[1];
     let sunk = footing.soil.map_or_else(|| (-gap).max(0.0), |y| y.sunk.max(0.0));
-    let shear = if gap > 0.0 {
+    let shear = if gap > 0.0 && state.load <= 0.0 {
         [IDLE_SHEAR; 2]
     } else {
         g.soil.filter(|s| s.class != SurfaceClass::Rigid).map_or_else(

@@ -107,7 +107,10 @@ pub fn faults(clip: &[Frame], motion: Motion) -> Vec<Fault> {
         add(&mut found, Kind::Flash, k, &solid(&marks, frame.size.0, 2), frame.size, flash);
         if let Some(mut gone) = returned.get(k + 1).cloned().flatten() {
             settle(k, &mut gone);
-            add(&mut found, Kind::Flash, k, &solid(&gone, frame.size.0, 2), frame.size, flash);
+            // Two things that part open a gap between them that was not there: it is no wider than they moved.
+            let apart = each.get(k + 1).and_then(|[back, _]| back.as_ref()).map_or(0, |news| news.apart);
+            let side = usize::try_from(apart).unwrap_or(SIDE).clamp(2, SIDE);
+            add(&mut found, Kind::Flash, k, &solid(&gone, frame.size.0, side), frame.size, flash);
         }
         if motion == Motion::Glide {
             // What came with this frame, and what the frame before had last.

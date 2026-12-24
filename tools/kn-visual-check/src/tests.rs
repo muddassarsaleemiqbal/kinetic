@@ -47,6 +47,21 @@ fn a_camera_sliding_past_a_still_scene_is_clean() {
     assert_eq!(kinds(&glide(), Motion::Glide), []);
 }
 
+/// A post goes by before a thinner one of its own colour, 4.6 pixels a frame against 2, as the two of a roller's cab do: the one behind comes out at its side,
+/// and the wall is seen between them all at once, as it was beside them two frames ago.
+#[test]
+fn a_post_passing_before_its_like_is_clean() {
+    let one = |k: u32| {
+        let (mut f, k) = (Frame::plain(SIZE, [108, 80, 57]), f64::from(k));
+        paint(&mut f, (0.0, 0), (74.0 - 4.6 * k, 64), [148, 117, 45]);
+        paint(&mut f, (82.7 - 2.0 * k, 5), (2.5, 59), [41, 43, 46]);
+        paint(&mut f, (74.0 - 4.6 * k, 0), (16.4, 64), [41, 43, 46]);
+        f
+    };
+    let clip: Vec<Frame> = (0..10).map(one).collect();
+    assert_eq!(kinds(&clip, Motion::Glide), []);
+}
+
 #[test]
 fn a_mesh_gone_for_a_frame_is_a_flash_moving_or_not() {
     let mut clip = glide();

@@ -37,8 +37,9 @@ const DRAWN: f64 = 2.0;
 /// How fast it is drawn, m/s, and how far, m: four times the slowest soil's shear modulus but peat's.
 const SPEED: f64 = 0.03;
 const FAR: f64 = 0.15;
-/// How fast its load may move it, m/s, and the guides' and the brake's hold: far above any load.
-const RAM: f64 = 0.1;
+/// What the oil in the ram that loads it resists it with, N·s/m: near the critical damping of the plate's 160 kg on sand, which gives 2 mm at 50 kPa and
+/// back; and the guides' and the brake's hold: far above any load.
+const OIL: f64 = 4e4;
 const GUIDE: f64 = 1e8;
 
 /// A shear plate at its work.
@@ -87,19 +88,25 @@ impl Machine for Shear {
             let soil = ground.condition(cell).soil(self.kind, Meters::new(PLATE));
             self.strength = [soil.cohesion.value(), libm::tan(soil.friction.value())];
             let rows = [
-                (DVec3::Y, DVec3::ZERO, -RAM, load),
                 (DVec3::X, DVec3::ZERO, speed, GUIDE),
                 (DVec3::Z, DVec3::ZERO, 0.0, GUIDE),
                 (DVec3::ZERO, DVec3::X, 0.0, GUIDE),
                 (DVec3::ZERO, DVec3::Y, 0.0, GUIDE),
                 (DVec3::ZERO, DVec3::Z, 0.0, GUIDE),
             ];
-            for (row, (force, moment, rate, cap)) in self.rows.iter().zip(rows) {
+            for (row, (force, moment, rate, cap)) in self.rows.iter().skip(1).zip(rows) {
                 let side = [RowSide::Body { body: self.body, force, point: pose.position, moment }];
                 let _ = world.set_external_row_sides(*row, &side)
                     && world.set_external_row(*row, ExternalKind::Bounded { cap, slope: 0.0, rate });
             }
         }
+        // The ram pushes with the load, less what its oil takes to move, and never pulls.
+        let ram =
+            ExternalKind::Compliant { stiffness: 1.0, damping: OIL, position: load, least: -4.0 * load, most: 0.0 };
+        let _ = world.pose(self.body).is_some_and(|pose| {
+            let side = [RowSide::Body { body: self.body, force: DVec3::Y, point: pose.position, moment: DVec3::ZERO }];
+            world.set_external_row_sides(self.rows[0], &side) && world.set_external_row(self.rows[0], ram)
+        });
         let _ = self.track.prepare(world, ground);
     }
 
@@ -233,12 +240,12 @@ mod tests {
     use kn_terrain::{Terrain, Weather};
     use kn_terrain_world::Strata;
 
-    /// Loam, brittle, and peat, soft and four times as slow to shear, answer the plate with Janosi and Hanamoto's curve
-    /// (Wong 2008, eqs. 2.28 and 2.29) within 8 % past the first centimetre, over which the waves its start sends into
-    /// the ground die away.
+    /// Every soil answers the plate with Janosi and Hanamoto's curve (Wong 2008, eqs. 2.28 and 2.29) within 8 % past the first centimetre, over
+    /// which the waves its start sends into the ground die away: loam, brittle, peat, soft and four times as slow to shear, sand and gravel, which
+    /// give 2 mm and throw the plate back if nothing damps it, and snow, which the plate digs itself down in as it goes.
     #[test]
-    fn the_plate_reads_janosis_curve_on_loam_and_on_peat() {
-        for kind in [SoilKind::Loam, SoilKind::Peat] {
+    fn the_plate_reads_janosis_curve_on_every_soil() {
+        for kind in SoilKind::ALL {
             let map = banded(Strata::new(&[(kind, 75_000)]), 153, Vec::new());
             let mut world = World::new(Settings::default());
             let plate = shear(&mut world, 1, kind, [4.0, 2.0]).expect("built");

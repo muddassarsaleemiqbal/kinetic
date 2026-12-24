@@ -32397,3 +32397,36 @@ The bank the edge cuts is laid down so too. No soil is made or lost, and a blade
 
 By the same runs the heaps now stand 2.0 to 2.2 m at the most, as they were laid, and the sand after 25 m, its ends run off as windrows, 1.7 m with a front at repose.
 
+
+---
+
+## 1258. Shoes that dig themselves down still shear their soil (`kn_couple_traction::track_rows`) (2026-12-24)
+
+Seen in the ground lab's bench 1, whose shear plate is one shoe of a track with its belt held (`terrain/benches/shear.rs`): on snow its chart lay at zero, where Janosi and Hanamoto's curve goes to 14 kPa. On sand and gravel it leapt
+to and fro by two thirds of the curve.
+
+**Snow.** A tread that slips digs itself down (§740): at the end of each step the ground's floor is that much lower than the shoes. The next step so found them clear of their floor, and shoes clear of their ground shear nothing. Where the soil's
+elasticity is not cited (snow, crushed rock) no spring's press hides so small a gap, and a locked or spinning track had no grip at all there for as long as it dug. The rule was made for a station that hangs over its ground and bears nothing
+(it held at its cohesion, and slid the frame down a slope with it). It now asks for just that: clear of the ground **and** no load on it in the last step. Shoes that dig come down on their floor within the step and bore their load.
+
+**Sand and gravel.** Here the soil was right and the bench was not: its ram pressed the plate with a set force and no damping, and 160 kg on sand that gives 2 mm rode up and down on it, 32 to 54 kPa about its 50. The ram has oil in it now, 40 kN s/m,
+near the plate's critical damping on its sand.
+
+The test holds all eight soils to 8 % of the curve past the first centimetre, where it held loam and peat. Before, 112 of snow's 120 readings, 29 of sand's and 15 of gravel's lay outside it.
+
+---
+
+## 1259. Surfaces in one plane are looked for at a thing's own thickness (`kn_look_check` `search.rs`; CK-5) (2026-12-24)
+
+A thing no more than 0.4 m across is drawn a little over a pixel wide from afar (`kn_shell::Slim`, MS-19). From 800 m a person's arm is so drawn 2 m thick, and a 2 cm cheek of a trolley 4 cm from 10 m; and by chance the face that this makes
+lay in some other thing's plane in the one picture that is searched. It is no fault: it is a pixel past the thing's own face, and the next picture, taken from elsewhere, has it elsewhere, so that it goes through the plane once and does not stay in it.
+The search now takes such a thing as thick as it is itself, where it is drawn. A pair that shares a plane by its own faces is found from any distance, as before, if the patch covers 2.5 pixels.
+
+Nor is it one if the two go through each other's plane: half a millimetre or more along it in the last beat, one against the other. One shoe of a crawler's fifty, on its way up behind it, had its top in the ground's face in the picture that was searched. It is under it in the
+one before and over it in the next.
+
+The films' own check of a glide (`kn-visual-check` `moving.rs`) had one of the kind too. It told a thing that is seen, gone for a frame and seen again as a flash if it was two pixels wide. Two posts of a roller's cab, one before the other, parted between two frames, and the
+soil seen between them was what had been seen beside them two frames before. Such a gap is no wider than the two moved apart, and now what comes back has to be as wide as that, up to 6 pixels; over a still picture two are enough, as before.
+
+Real ones that the films found meanwhile: the long beams' and frames' bodies, thin plates of the solver's, still showed at their webs' and flanges' faces when the longer plates of §1256 were laid round them, so such a body is no longer drawn where its beam is shown whole
+(`TestingMachine::clad`; under a lens it is, since it has the colour); and the wheels of the truck at the power pole were two blocks as wide as it is. They are four tyres on hubs now, locked as the solver has them. The stub axles of bench 10's buckets began at their flanges' inner faces, and its hoppers' rails lay with their undersides at the crossbeam's; each is moved by a centimetre. Bench 16's tractors stood past the edge of the drawn ground, which reaches further.

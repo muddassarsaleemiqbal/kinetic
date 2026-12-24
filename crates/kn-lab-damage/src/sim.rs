@@ -165,6 +165,11 @@ impl Rig {
         }
     }
 
+    /// The bodies that [`Self::parts`] show whole.
+    pub(crate) fn clad(&self) -> Vec<BodyId> {
+        if let Self::Machine(machine) = self { machine.clad() } else { Vec::new() }
+    }
+
     /// What its world does not show, as boxes: size, m, and place.
     pub(crate) fn parts(&self) -> Vec<(DVec3, Pose)> {
         match self {

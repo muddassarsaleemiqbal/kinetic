@@ -248,6 +248,12 @@ impl Giving {
         Drooped { open, closed, tip }
     }
 
+    /// The pieces' and the boom's bodies, which [`Self::parts`] show whole.
+    #[must_use]
+    pub fn clad(&self) -> Vec<BodyId> {
+        self.ladders.iter().flat_map(|l| l.pieces.iter().map(|(b, _)| *b)).chain([self.boom.0]).collect()
+    }
+
     /// What no body shows, as boxes: each piece's plates where it is drawn, and the boom in short lengths along its bow.
     #[must_use]
     pub fn parts(&self) -> Vec<(DVec3, Pose)> {

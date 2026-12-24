@@ -163,7 +163,13 @@ impl LongBeams {
         self.shown
     }
 
-    /// What no body shows, as boxes: each one's plates but the one its body is, rolled as it has rolled, and the bracket its load hangs from.
+    /// The beams' bodies, which [`Self::parts`] show whole.
+    #[must_use]
+    pub fn clad(&self) -> Vec<BodyId> {
+        self.beams.iter().map(|b| b.body).collect()
+    }
+
+    /// Each beam as the boxes it is of, rolled as it has rolled, and the bracket its load hangs from.
     #[must_use]
     pub fn parts(&self) -> Vec<(DVec3, Pose)> {
         let mut out = Vec::new();
