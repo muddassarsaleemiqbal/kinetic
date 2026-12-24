@@ -81,7 +81,6 @@ impl Part<'_> {
     /// order of trees, as the trees' own responses add them.
     pub(crate) fn immutable_matrix(&self, rows: &[Row], members: Vec<usize>) -> Block {
         let n = members.len();
-        let mut a = vec![0.0; n * n];
         let listed: Vec<usize> =
             members.iter().filter_map(|&r| rows.get(r)).flat_map(|r| row_trees(r).into_iter().flatten()).collect();
         let mixed = listed.iter().any(|t| Some(t) != listed.first());
@@ -89,7 +88,12 @@ impl Part<'_> {
         trees.sort_unstable();
         trees.dedup();
         let mut spans = Vec::new();
-        let mut entries = Vec::new();
+        let mut entries: Vec<super::sparse::Entries> = Vec::new();
+        // A large block that nothing reads whole has its entries alone: a train of forty wagons is 2,449 rows with 61 entries
+        // each, and its matrix was 48 MB of noughts asked of the system every substep, cleared, written across and given back.
+        let large = mixed && n >= super::sparse::LARGE;
+        let whole = !large || Reduced::may(rows, &members);
+        let mut a = vec![0.0; if whole { n * n } else { 0 }];
         if mixed {
             // A column's sum over its trees, in its row's order of them: each tree's part apart, over the rows that act on it
             // alone, then added. A part as large as the block for every tree was gigabytes of zeros a substep where one shaft's
@@ -108,23 +112,27 @@ impl Part<'_> {
                 .zip(acting)
                 .map(|(&tree, places)| self.tree_part(rows, (&members, places), (tree, &mut spans)))
                 .collect();
-            let mut near: Vec<Vec<usize>> = vec![Vec::new(); if n < super::sparse::LARGE { 0 } else { n }];
+            entries.resize_with(if large { n } else { 0 }, Vec::new);
             for (c, row) in members.iter().enumerate().filter_map(|(c, &r)| rows.get(r).map(|row| (c, row))) {
                 for tree in row_trees(row).into_iter().flatten() {
                     let Some(part) = trees.binary_search(&tree).ok().and_then(|k| parts.get(k)) else { continue };
                     let Ok(at) = part.places.binary_search(&c) else { continue };
                     for (&r, values) in part.places.iter().zip(part.a.chunks_exact(part.places.len().max(1))) {
-                        if let (Some(slot), Some(v)) = (a.get_mut(r * n + c), values.get(at)) {
+                        let Some(&v) = values.get(at) else { continue };
+                        if let Some(slot) = a.get_mut(r * n + c).filter(|_| whole) {
                             *slot += v;
                         }
                         // The columns come in order, so a row's do.
-                        if let Some(near) = near.get_mut(r).filter(|near| near.last() != Some(&c)) {
-                            near.push(c);
+                        if let Some(row) = entries.get_mut(r) {
+                            match row.last_mut().filter(|last| last.0 == c) {
+                                Some(last) => last.1 += v,
+                                None => row.push((c, v)),
+                            }
                         }
                     }
                 }
             }
-            entries = super::sparse::entries_at(&a, n, near);
+            entries.iter_mut().for_each(|row| row.retain(|e| e.1 != 0.0));
         } else {
             for tree in trees {
                 if self.trees.slot(tree).is_some()
@@ -138,7 +146,7 @@ impl Part<'_> {
             .iter()
             .enumerate()
             .map(|(k, &r)| {
-                let own = a.get(k * n + k).copied().unwrap_or(0.0);
+                let own = if whole { super::at(&a, n, k, k) } else { super::sparse::entry_of(&entries, k, k) };
                 kn_math::det::max(rows.get(r).map_or(0.0, |row| self.free_diagonal(row)), own)
             })
             .collect();

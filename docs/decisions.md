@@ -33789,3 +33789,11 @@ weight on that scene is the implicit solver's dense kernels: `sub_aat` 4.71 M in
 **Measured** (cloud machine, everything else held still, same hashes): AW1's loads 24.6 to 7.6 ms a frame, AW4's 10.3 to 3.6.
 
 The weather map's isobars fade out at their sides: the map is coloured once a second, and a cell a line crept over went dark at once, 45 pixels in one frame (the flicker check's find in five weather benches).
+
+## §1409 A large block keeps its entries alone (2026-12-24, speed S14)
+
+**Problem.** A train of forty wagons is one block of 2,449 rows with 61 entries each. Since §1400 it is solved by those entries, but its whole matrix was still made beside them: six million numbers, 48 MB, nearly all nought, asked of the system every substep, cleared, written across and given back. A quarter of the train's time was the system's own.
+
+**Decision.** Where a block is large (`sparse::LARGE`) and no reduction will read it (`Reduced::may`: it needs an equality row and no compliant coupling), `Part::immutable_matrix` adds up each row's entries as they come, column by column, and makes no matrix. `Block::entry` reads either kind. The sums are made in the same order, so every bit is the same.
+
+**Measured** (cloud machine, everything else held still, in turn): C3-train 131, 129, 132 ms a frame to 84, 82, 82.

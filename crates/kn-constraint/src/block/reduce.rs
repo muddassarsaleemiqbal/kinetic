@@ -43,22 +43,27 @@ pub struct Reduced {
 }
 
 impl Reduced {
+    /// Whether a block of `rows` (`members`, by row index) may have one: it has an equality row, and no compliant coupling's.
+    ///
+    /// A compliant coupling's rows are always free, as the equalities are, but their compliance reaches across its
+    /// rows (`Part::solve_blocks`) and they are never projected: such a block is solved whole, and projected by its
+    /// parts (`Block::parts`).
+    pub(super) fn may(rows: &[Row], members: &[usize]) -> bool {
+        let any = |is: fn(&Kind) -> bool| members.iter().filter_map(|&r| rows.get(r)).any(|row| is(&row.kind));
+        any(|k| matches!(k, Kind::Equality)) && !any(|k| matches!(k, Kind::Compliant { .. }))
+    }
+
     /// The reduction of a block of `rows` (`members`, by row index) with matrix `a` and free diagonals `free`, or
     /// `None` if it has no equality row, its matrix is not finite, or its Schur complement has a dependent row (the
     /// active set then runs on the whole block).
     pub(super) fn new(rows: &[Row], members: &[usize], a: &[f64], free: &[f64]) -> Option<Self> {
+        if !Self::may(rows, members) {
+            return None;
+        }
         let n = members.len();
         let (eq, ineq): (Vec<usize>, Vec<usize>) = (0..n).partition(|&k| {
             members.get(k).and_then(|&r| rows.get(r)).is_some_and(|row| matches!(row.kind, Kind::Equality))
         });
-        // A compliant coupling's rows are always free, as the equalities are, but their compliance reaches across its
-        // rows (`Part::solve_blocks`) and they are never projected: such a block is solved whole, and projected by its
-        // parts (`Block::parts`).
-        if eq.is_empty()
-            || members.iter().filter_map(|&r| rows.get(r)).any(|row| matches!(row.kind, Kind::Compliant { .. }))
-        {
-            return None;
-        }
         let ne = eq.len();
         let mut aee = vec![0.0; ne * ne];
         for (r, &i) in eq.iter().enumerate() {

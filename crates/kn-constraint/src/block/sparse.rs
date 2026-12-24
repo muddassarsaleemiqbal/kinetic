@@ -52,10 +52,11 @@ fn kept(row: &[f64]) -> Vec<(usize, f64)> {
     out
 }
 
-/// The entries of the `n × n` matrix `a` at the columns `near` of each row, those that are zero left out.
-pub(super) fn entries_at(a: &[f64], n: usize, near: Vec<Vec<usize>>) -> Vec<Entries> {
-    let entry = |i: usize, k: usize| Some((k, crate::dense::at(a, n, i, k))).filter(|(_, v)| *v != 0.0);
-    near.into_iter().enumerate().map(|(i, near)| near.into_iter().filter_map(|k| entry(i, k)).collect()).collect()
+/// The entry of `rows` in row `i` and column `k`.
+pub(super) fn entry_of(rows: &[Entries], i: usize, k: usize) -> f64 {
+    let Some(row) = rows.get(i) else { return 0.0 };
+    let found = row.binary_search_by_key(&k, |&(c, _)| c).ok();
+    found.and_then(|at| row.get(at)).map_or(0.0, |&(_, v)| v)
 }
 
 impl<'a> Matrix<'a> {
@@ -65,12 +66,14 @@ impl<'a> Matrix<'a> {
         Self { n, dense: OnceCell::from(Cow::Borrowed(m)), rows: Cow::Owned(rows), last: RefCell::new(None) }
     }
 
-    /// Of `a`, whose entries that are not zero are `entries` if they are known (none given otherwise).
+    /// Of `a`, whose entries that are not zero are `entries` if they are known (none given otherwise). With the entries `a` may be
+    /// empty.
     pub(super) fn read(a: &'a [f64], entries: &'a [Entries], n: usize) -> Self {
         if entries.is_empty() {
             return Self::of(a, n);
         }
-        Self { n, dense: OnceCell::from(Cow::Borrowed(a)), rows: Cow::Borrowed(entries), last: RefCell::new(None) }
+        let dense = if a.is_empty() { OnceCell::new() } else { OnceCell::from(Cow::Borrowed(a)) };
+        Self { n, dense, rows: Cow::Borrowed(entries), last: RefCell::new(None) }
     }
 
     /// Of `a`, read as [`Matrix::read`] does, with `more` added at each of its places (row, column, value).
@@ -130,9 +133,8 @@ impl<'a> Matrix<'a> {
 
     /// Its entry in row `i` and column `k`.
     pub(super) fn at(&self, i: usize, k: usize) -> f64 {
-        if let Some(row) = self.rows.get(i) {
-            let found = row.binary_search_by_key(&k, |&(c, _)| c).ok();
-            return found.and_then(|at| row.get(at)).map_or(0.0, |&(_, v)| v);
+        if self.large() {
+            return entry_of(&self.rows, i, k);
         }
         self.dense.get().map_or(0.0, |m| crate::dense::at(m, self.n, i, k))
     }
@@ -395,7 +397,7 @@ fn subtract(
 
 #[cfg(test)]
 mod tests {
-    use super::{Factors, LARGE, Matrix, entries_at};
+    use super::{Factors, LARGE, Matrix, kept};
     use crate::dense::{SOFT, at, solve_symmetric};
 
     fn count(n: usize) -> f64 {
@@ -461,8 +463,7 @@ mod tests {
     fn a_matrix_with_more_added_reads_the_same_large_or_dense() {
         let (a, n) = block(20, 8, 0.0);
         let more = [(3, 3, 0.5), (3, 157, -0.25), (157, 3, -0.25), (0, 1, 2.0)];
-        let near = (0..n).map(|_| (0..n).collect()).collect();
-        let entries = entries_at(&a, n, near);
+        let entries: Vec<_> = a.chunks_exact(n).map(kept).collect();
         let large = Matrix::with((&a, &entries), n, more.iter().copied());
         assert_eq!(large.rows, Matrix::with((&a, &[]), n, more.iter().copied()).rows);
         let mut dense = a.clone();

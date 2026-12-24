@@ -56,6 +56,7 @@ const REGULARISE_STIFF: f64 = 1e-14;
 #[derive(Clone, Debug, Default)]
 pub struct Block {
     pub(super) rows: Vec<usize>,
+    /// Its matrix, row-major; empty where the block is large and no reduction reads it: its entries are all there is of it then.
     pub(super) a: Vec<f64>,
     /// `a`'s entries that are not zero, by row, where the block is large (`sparse.rs`); none where it is not.
     pub(super) entries: Vec<sparse::Entries>,
@@ -96,6 +97,11 @@ pub(crate) struct Terms {
 }
 
 impl Block {
+    /// What a unit impulse along its row `k` gives its row `i`.
+    pub(super) fn entry(&self, i: usize, k: usize) -> f64 {
+        if self.a.is_empty() { sparse::entry_of(&self.entries, i, k) } else { at(&self.a, self.rows.len(), i, k) }
+    }
+
     /// Whether an external row is among its rows: its terms are then read where the positions will be
     /// (`Part::block_terms`), and it holds its joints there.
     pub(crate) fn has_external(&self, rows: &[Row]) -> bool {
@@ -322,14 +328,13 @@ impl Part<'_> {
         } else {
             self.span_terms(rows, block, h, relaxing)
         };
-        let n = block.rows.len();
         let closes = !relaxing && h > 0.0 && block.has_external(rows);
         let places = closes && block.has_stiff(rows, h);
         let rubs = closes && block.has_turning(rows, h);
         for ((k, &ri), t) in block.rows.iter().enumerate().zip(terms.iter_mut()) {
             let Some(row) = rows.get(ri) else { continue };
             if is_tied(row) {
-                t.soft *= at(&block.a, n, k, k);
+                t.soft *= block.entry(k, k);
             }
             if !closes {
                 continue;
@@ -448,7 +453,6 @@ impl Part<'_> {
     /// Solved once, a stop 244 radians a step stiff that a 2.5 kg block met at 9.5 m/s let it 7 mm in, with 12 kJ in its
     /// spring where the block had brought 113 J (decisions §865).
     fn means_off(&mut self, rows: &[Row], block: &Block, h: f64) -> bool {
-        let n = block.rows.len();
         block.rows.iter().enumerate().any(|(k, &ri)| {
             let Some(row) = rows.get(ri).copied().filter(|r| matches!(r.kind, Kind::External { mean: true, .. }))
             else {
@@ -456,7 +460,7 @@ impl Part<'_> {
             };
             let v = self.row_velocity(&row);
             let t = self.terms_at(&row, h, v, false);
-            let a = at(&block.a, n, k, k);
+            let a = block.entry(k, k);
             let asked = kn_math::det::clamp(row.lambda - (t.r + t.soft * row.lambda) / (a + t.soft), t.lo, t.hi);
             a > 0.0 && (asked - row.lambda).abs() * a > STRAIGHT * (v.abs() + 1e-3)
         })
@@ -467,7 +471,7 @@ impl Part<'_> {
         let n = block.rows.len();
         for (k, &ri) in block.rows.iter().enumerate() {
             if let Some(Kind::External { gives, .. }) = rows.get_mut(ri).map(|r| &mut r.kind) {
-                *gives = at(&block.a, n, k, k);
+                *gives = block.entry(k, k);
             }
         }
         let mut terms = kn_body::profile::phase("blk.terms", || self.block_terms(rows, block, h, relaxing));
@@ -497,7 +501,7 @@ impl Part<'_> {
             std::borrow::Cow::Owned(alone)
         };
         let regularise = if self.hangs_stiff(rows, block) { REGULARISE_STIFF } else { REGULARISE };
-        let own = |i: usize| at(&block.a, n, i, i);
+        let own = |i: usize| block.entry(i, i);
         let soft = |i: usize| terms.get(i).map_or(0.0, |t| t.soft);
         // The full matrix, for the active-set solve where the reduction does not solve the block and for a sliding
         // pair's residual (`series::within_ellipses`) in every block.
@@ -544,14 +548,13 @@ impl Part<'_> {
     /// Gives a block's rows their new impulses `x` and applies each change, marking the trees it moves in `touched`.
     /// Returns the largest change of a row's own velocity by its change of impulse, `|Δλ| A_ii`.
     fn apply_block(&mut self, rows: &mut [Row], block: &Block, x: &[f64], mut touched: Option<&mut [bool]>) -> f64 {
-        let n = block.rows.len();
         let mut changed = 0.0_f64;
         for (k, &ri) in block.rows.iter().enumerate() {
             let new = x.get(k).copied().unwrap_or(0.0);
             let Some(row) = rows.get_mut(ri) else { continue };
             let delta = new - row.lambda;
             row.lambda = new;
-            changed = kn_math::det::max(changed, delta.abs() * at(&block.a, n, k, k));
+            changed = kn_math::det::max(changed, delta.abs() * block.entry(k, k));
             let copy = *row;
             if delta != 0.0 {
                 self.apply_row(&copy, delta);

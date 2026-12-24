@@ -17,7 +17,7 @@
 mod replay;
 
 use super::block::{Block, REGULARISE};
-use super::dense::{at, solve_symmetric};
+use super::dense::solve_symmetric;
 use super::rows::{Kind, Owner, Row, Side, Slid, rotation_error, row_trees, sources};
 use crate::part::Part;
 use crate::view::View;
@@ -505,7 +505,6 @@ impl Part<'_> {
     /// where nothing is to be moved); eased by `ease` of each row's diagonal with its bodies free ([`Part::shut_loops`]).
     fn projection(&mut self, rows: &[Row], block: &Block, h: f64, ease: f64) -> Option<Projection> {
         self.refresh_block(rows, block);
-        let n = block.rows.len();
         // A joint that sticks beside a spring that turns it round was held by its place, not its rate (`Part::block_terms`).
         let placed = h > 0.0 && block.has_turning(rows, h);
         let looped = block.rows.iter().any(|&r| rows.get(r).is_some_and(is_loop));
@@ -557,9 +556,9 @@ impl Part<'_> {
         for (r, &(i, ref row, _)) in active.iter().enumerate() {
             for (c, &(k, ..)) in active.iter().enumerate() {
                 let extra =
-                    if r == c { at(&block.a, n, i, i).abs() * REGULARISE + gives_in_projection(row, h) } else { 0.0 };
+                    if r == c { block.entry(i, i).abs() * REGULARISE + gives_in_projection(row, h) } else { 0.0 };
                 if let Some(slot) = sub.get_mut(r * f + c) {
-                    *slot = at(&block.a, n, i, k) + extra;
+                    *slot = block.entry(i, k) + extra;
                 }
             }
             if ease > 0.0
