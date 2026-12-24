@@ -414,3 +414,37 @@ fn a_coupling_does_not_drive_a_joint_past_its_stop_through_a_loop() {
         assert!(x <= 0.12 + 1e-9, "step {n}: A at {x} m, past its stop at 0.12 m");
     }
 }
+
+/// A beam hinged to a thin pin along the pin's own axis, the pin hinged so to a post, both at their stops: the beam's 60 kg
+/// press on its stop on the pin, and through the pin on the pin's own. The pin turns on 3.9e-6 kg·m², the beam on some 20,
+/// so the beam's stop leaves next to nothing of its diagonal beside the pin's, and it was taken for the same row and left
+/// out (decisions §1357): the beam was 1.3e-4 rad past its stop after one step, and went on. Both stay at their stops.
+#[test]
+fn a_beam_on_a_thin_pin_at_its_stop_stays_at_its_own() {
+    use kn_units::Radians;
+    let mut w = World::default();
+    let post = w
+        .add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::splat(0.1)), Material::STEEL, Pose::at(DVec3::Y * 5.0)))
+        .unwrap();
+    let pin = Shape::cuboid(DVec3::new(0.01, 0.01, 0.3));
+    let pin = w.add_body(&BodyDesc::dynamic(pin, Material::STEEL, Pose::at(DVec3::new(0.0, 5.0, 0.2)))).unwrap();
+    let beam = Shape::cuboid(DVec3::new(1.0, 0.1, 0.0765));
+    let beam = w.add_body(&BodyDesc::dynamic(beam, Material::STEEL, Pose::at(DVec3::new(-0.5, 5.0, 0.4)))).unwrap();
+    for (a, b) in [(post, pin), (pin, beam), (post, beam)] {
+        w.ignore_contacts(a, b);
+    }
+    // The beam's weight, on −x, turns it up about z.
+    let limits = Some([Radians::new(-1.0), Radians::new(0.0)]);
+    let on = |w: &mut World, a, b, z| {
+        let at = super::joint_here(w, JointKind::Hinge { limits }, a, b, DVec3::new(0.0, 5.0, z), DVec3::Z);
+        w.add_joint(a, b, &at).unwrap()
+    };
+    let hinges = [on(&mut w, post, pin, 0.05), on(&mut w, pin, beam, 0.35)];
+    for step in 0..480 {
+        w.step();
+        for (joint, whose) in hinges.into_iter().zip(["pin", "beam"]) {
+            let Some(JointMotion::Turning { angle, .. }) = w.joint_motion(joint) else { unreachable!() };
+            assert!(angle.value().abs() < 1e-6, "step {step}: the {whose} at {angle:?}, its stop at 0");
+        }
+    }
+}

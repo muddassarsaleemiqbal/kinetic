@@ -21,6 +21,16 @@ use super::{Block, Reduced, Terms};
 use crate::part::Part;
 use crate::rows::{Row, Side, row_trees};
 
+/// What a row's pivot is measured against in a block of rows on joints' coordinates alone, over the row's own diagonal.
+///
+/// Rows that act on bodies are told apart to a milliradian (`dense.rs`, `DEPENDENT`), since that is how well their
+/// directions are known. A joint's stop, its friction and a gear are known to the last digit: two of them are the same
+/// row, and then all that [`super::REGULARISE`] leaves is `1e-10`, or they are not, however light the part between them. A
+/// 60 kg member on a pin of 6.7e-6 kg·m² leaves a millionth of its stop's diagonal beside the pin's own stop, and that stop
+/// was left out as the pin's again: the member turned 0.37 rad past it, and was thrown back with 1.5 MJ (decisions
+/// §1357). This puts the line at `1e-9`, between the two.
+const ALONE: f64 = 1e-3;
+
 /// A link's scratch for one column's response: its articulated impulse and joint-space impulse inward, its velocity
 /// and rate change outward, and whether an impulse reached it.
 #[derive(Clone, Copy, Default)]
@@ -144,11 +154,17 @@ impl Part<'_> {
                 }
             }
         }
+        // Rows on joints' coordinates alone repeat one another in full or not at all (`ALONE`).
+        let on_a_body = |row: &Row| row.sides.iter().any(|s| matches!(s, Side::Body { .. }));
+        let alone = !members.iter().filter_map(|&r| rows.get(r)).any(on_a_body);
         let free: Vec<f64> = members
             .iter()
             .enumerate()
             .map(|(k, &r)| {
                 let own = if whole { super::at(&a, n, k, k) } else { super::sparse::entry_of(&entries, k, k) };
+                if alone {
+                    return ALONE * own;
+                }
                 kn_math::det::max(rows.get(r).map_or(0.0, |row| self.free_diagonal(row)), own)
             })
             .collect();

@@ -564,7 +564,8 @@ impl Part<'_> {
             if ease > 0.0
                 && let Some(slot) = sub.get_mut(r * f + r)
             {
-                *slot += ease * block.free.get(i).copied().unwrap_or(0.0);
+                let own = block.entry(i, i);
+                *slot += ease * kn_math::det::max(block.free.get(i).copied().unwrap_or(0.0), own);
             }
         }
         let reference: Vec<f64> = active.iter().map(|&(k, ..)| block.free.get(k).copied().unwrap_or(0.0)).collect();

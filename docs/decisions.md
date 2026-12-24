@@ -31840,6 +31840,37 @@ matrix (Rodriguez, Jain and Kreutz-Delgado, *Int. J. Robotics Research* 10(4), 1
 
 **Checked.** The solver's tests, those of people and those of the labs.
 
+
+## 1357. Rows on joints' own coordinates are told apart to the last digits, not to a milliradian (`kn-constraint` `block/path.rs`, `ALONE`; issue #43) (2026-12-24)
+
+**Found.** Two of the last three random linkages that gained energy (seeds 4000053850 and 4000050809 of issue #43). In the
+first a 60 kg member hangs by a hinge on a 0.7 kg bar that is hinged along its own length, both at their stops. The bar turns
+on 6.7e-6 kg·m², so its stop's diagonal is 1.49e5 and so is the member's stop's, which goes through it; what the second
+leaves beside the first is the member's own 0.15, a millionth. The dense solve calls a row dependent on the rest under that
+share (`DEPENDENT`, 1e-6): the member's stop was left out as the bar's again. The active set found no answer, the stop let the
+member 0.37 rad through in a hundred steps while it pushed, and then a set that kept the row took all of it back at once:
+1.54 MJ, where the linkage had 54 kJ.
+
+**Why the line is where it is.** 1e-6 is a milliradian squared: how well the directions of a loop's rows, which act on bodies
+in the world, are known. A pin that closes a planar linkage has a row out of the plane that its own hinges hold but for the
+geometry's error, and kept it throws the arm (issues #58, #61). That stays.
+
+**Decision.** A block none of whose rows acts on a body, only on joints' coordinates (stops, dry friction, gears, springs on a
+joint), has no such error: two of its rows are the same row, and then the solve's own regularisation leaves 1e-10 of it, or they
+are not, however light the part between them. There a row is dependent under 1e-9. A pin may now be a thousand times lighter
+to turn than before, 1e-9 of what hangs on it, before its stop hides the other's.
+
+**What it changes.** The order in which such a block's rows are eliminated, so the last digits of every machine with two such
+rows in a block; no scene's cost. A block that a loop's rows share with a stop keeps the milliradian line.
+
+**Checked.** Both seeds hold every invariant. `kn-physics`
+`stops::a_beam_on_a_thin_pin_at_its_stop_stays_at_its_own` (60 kg on a pin of 3.9e-6 kg·m²): both at their stops within 1e-6 rad
+for two seconds; before, the beam was 1.3e-4 rad past its own after one step.
+
+**Left of #43: one seed, 4000017047, and not of this kind.** 690 kg slides at 50 m/s on a spring of 0.41 rad a step, across a
+921 kg member on a hinge; hinge and slide together turn near 3 rad a step, which one step cannot follow, and with nothing to
+damp it the linkage goes from 188 to 320 kJ in a second and wanders about there. It is not thrown. Following it needs shorter
+steps, not another solve.
 ## 1355. A part's contacts settle on a matrix that has the joints' answer in it (`kn-constraint` `solve/near.rs`; follows §1354) (2026-12-24)
 
 **Context.** Where a tree has both contacts and a joint block, the two were solved in up to eight turns, each against the other's last answer, and each turn swept the contacts to rest through the tree, a row at a time. In the scene that has every system in it
