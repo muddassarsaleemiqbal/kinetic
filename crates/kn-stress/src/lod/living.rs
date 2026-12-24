@@ -456,8 +456,13 @@ impl LivingTown {
         }
     }
 
-    /// One 240 Hz step.
+    /// One 240 Hz step, on every thread there is: a lone car's step, as those it is built with, leaves its thread by
+    /// itself ([`kn_physics::wide`]).
     pub fn step(&mut self) {
+        kn_physics::wide(|| self.tick());
+    }
+
+    fn tick(&mut self) {
         let started = Instant::now();
         let now = self.reading.steps;
         self.choose(now);

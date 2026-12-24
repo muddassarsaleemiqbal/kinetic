@@ -185,10 +185,10 @@ impl Scene for Everything {
         }
         let now = self.steps;
         let (town, site, grid, stream) = (&mut self.town, &mut self.site, &mut self.grid, &mut self.stream);
-        rayon::join(
-            || town.step(),
-            || rayon::join(|| site.step(), || rayon::join(|| grid.step(), || stream.step(now))),
-        );
+        kn_physics::wide(|| {
+            let rest = || rayon::join(|| grid.step(), || stream.step(now));
+            rayon::join(|| town.step(), || rayon::join(|| site.step(), rest))
+        });
         lod += self.town.reading().lod + self.grid.reading().lod + self.site.reading().lod * 1e-3;
         self.steps += 1;
         self.times = (lod, start.elapsed().as_secs_f64());

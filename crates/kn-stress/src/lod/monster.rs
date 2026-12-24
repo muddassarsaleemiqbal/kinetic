@@ -136,7 +136,7 @@ impl RoadTrain {
         let start = Instant::now();
         let (from, to) = (self.now, self.now + FRAME);
         let was = self.vehicles.first().map_or(0.0, |v| v.place(from).0);
-        self.vehicles.par_iter_mut().for_each(|v| v.go(from, to));
+        kn_physics::wide(|| self.vehicles.par_iter_mut().for_each(|v| v.go(from, to)));
         self.now = to;
         let (at, speed) = self.vehicles.first().map_or((0.0, 0.0), |v| v.place(to));
         self.visit(ahead(at - was), speed);

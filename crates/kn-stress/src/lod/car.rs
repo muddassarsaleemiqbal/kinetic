@@ -57,7 +57,8 @@ pub struct Car {
     /// Its suspension's hubs and frame, as its reduced tree is made from.
     pub vehicle: Vehicle,
     tyres: Vec<Tyre>,
-    reduced: Option<ReducedTree>,
+    /// The reduced tree that stands in for its suspension, once it has been worked out.
+    tree: Option<ReducedTree>,
     /// Its steering rack's slide, if it is steered.
     rack: Option<JointId>,
 }
@@ -108,7 +109,7 @@ impl Car {
         let turning = joints.iter().map(|&hub| Wheel { hub, radius }).collect();
         let held = rack.iter().map(|&(_, slide)| slide).collect();
         let vehicle = Vehicle { frame, wheels: turning, held };
-        Some(Self { world, frame, vehicle, tyres, reduced: None, rack: rack.map(|(_, slide)| slide) })
+        Some(Self { world, frame, vehicle, tyres, tree: None, rack: rack.map(|(_, slide)| slide) })
     }
 
     /// Slides its rack to `share` of its stroke, 1 all the way to turn left; nothing where it has none.
@@ -169,7 +170,7 @@ impl Car {
 
     /// One step on `road` with its wheels driven as they are. False where a tyre's row could not be set.
     pub(crate) fn go(&mut self, road: &impl Road) -> bool {
-        if let Some(r) = &mut self.reduced {
+        if let Some(r) = self.tree.as_mut().filter(|t| t.is_reduced()) {
             r.drive(&mut self.world);
         }
         let mut fine = true;
@@ -183,17 +184,27 @@ impl Car {
         fine
     }
 
-    /// Swaps its suspension for its reduced tree, worked out from it as it stands. Returns the kinetic energy the parts
-    /// had of their own.
+    /// Works out the reduced tree that can stand in for its suspension, from it as it stands: what [`Car::reduce`]
+    /// otherwise does the first time it is asked, most of its work.
+    ///
+    /// # Errors
+    ///
+    /// [`ReduceError`]; it stays as it was.
+    pub(super) fn compile(&mut self) -> Result<(), ReduceError> {
+        if self.tree.is_none() {
+            self.tree = Some(ReducedTree::of(&self.world, &self.vehicle)?);
+        }
+        Ok(())
+    }
+
+    /// Swaps its suspension for its reduced tree. Returns the kinetic energy the parts had of their own.
     ///
     /// # Errors
     ///
     /// [`ReduceError`]; it stays as it was.
     pub fn reduce(&mut self) -> Result<Joules, ReduceError> {
-        let mut tree = ReducedTree::of(&self.world, &self.vehicle)?;
-        let lost = tree.reduce(&mut self.world)?;
-        self.reduced = Some(tree);
-        Ok(lost)
+        self.compile()?;
+        self.tree.as_mut().ok_or(ReduceError::Not)?.reduce(&mut self.world)
     }
 
     /// Puts its suspension back. Returns the kinetic energy that took.
@@ -202,31 +213,28 @@ impl Car {
     ///
     /// [`ReduceError`]; it stays reduced.
     pub fn restore(&mut self) -> Result<Joules, ReduceError> {
-        let tree = self.reduced.as_mut().ok_or(ReduceError::Not)?;
-        let lost = tree.restore(&mut self.world)?;
-        self.reduced = None;
-        Ok(lost)
+        self.tree.as_mut().ok_or(ReduceError::Not)?.restore(&mut self.world)
     }
 
-    /// It as bytes: its world, its tyres and its reduced tree.
+    /// It as bytes: its world, its tyres and its reduced tree, in use or not.
     pub(super) fn save(&self) -> Result<Vec<u8>, String> {
         let world = self.world.save().map_err(|e| format!("saving a car: {e}"))?;
-        part::write(&(world, &self.tyres, &self.reduced), "a car")
+        part::write(&(world, &self.tyres, &self.tree), "a car")
     }
 
     /// Reads [`Car::save`]'s bytes over this one, another of the same.
     pub(super) fn read_back(&mut self, bytes: &[u8]) -> Result<(), String> {
-        let (world, tyres, reduced): (Vec<u8>, _, _) = part::read(bytes, "a car")?;
+        let (world, tyres, tree): (Vec<u8>, _, _) = part::read(bytes, "a car")?;
         self.world = World::restore(&world).map_err(|e| format!("reading a car: {e}"))?;
-        (self.tyres, self.reduced) = (tyres, reduced);
+        (self.tyres, self.tree) = (tyres, tree);
         Ok(())
     }
 
     /// This car in `world`, a copy of its own.
     #[must_use]
     pub(super) fn over(&self, world: World) -> Self {
-        let (vehicle, tyres, reduced) = (self.vehicle.clone(), self.tyres.clone(), self.reduced.clone());
-        Self { world, frame: self.frame, vehicle, tyres, reduced, rack: self.rack }
+        let (vehicle, tyres, tree) = (self.vehicle.clone(), self.tyres.clone(), self.tree.clone());
+        Self { world, frame: self.frame, vehicle, tyres, tree, rack: self.rack }
     }
 
     /// Its whole mass, kg, and its wheels' inertia about their axles, all of them, kg·m².

@@ -53,9 +53,11 @@ fn polar() -> Option<AeroPolar> {
 }
 
 impl Car {
-    /// This car, standing settled on a level road at height 0. `None` if its world cannot be saved.
+    /// This car, standing settled on a level road at height 0, its reduced tree worked out once for all that are set
+    /// down as it. `None` if its world cannot be saved or it cannot be reduced.
     #[must_use]
-    pub fn standing(self) -> Option<Standing> {
+    pub fn standing(mut self) -> Option<Standing> {
+        self.compile().ok()?;
         let frame = self.motion().0;
         let over = Pose::new(DVec3::Y * frame.position.y, frame.rotation);
         Some(Standing { world: self.world.save().ok()?, frame: over, car: self })
