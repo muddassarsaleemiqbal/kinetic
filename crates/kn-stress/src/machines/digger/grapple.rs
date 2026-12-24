@@ -275,6 +275,10 @@ impl Machine for Grabber {
         Ledger::default()
     }
 
+    fn show(&self, world: &World, out: &mut crate::seen::Moving) {
+        self.digger.show(world, out);
+    }
+
     fn describe(&self) -> String {
         format!("{:?}, {} stones laid; {}", self.job.doing, self.job.laid.len(), self.digger.describe())
     }

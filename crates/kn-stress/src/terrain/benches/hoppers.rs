@@ -100,6 +100,8 @@ impl Machine for Hung {
         *self.hopper.load().soil()
     }
 
+    fn show(&self, _: &World, _: &mut crate::seen::Moving) {}
+
     fn describe(&self) -> String {
         let state = match self.empty {
             Some(at) => format!("empty after {at:.1} s"),

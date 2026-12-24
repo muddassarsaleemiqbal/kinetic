@@ -281,6 +281,8 @@ impl Machine for Roller {
         Ledger::default()
     }
 
+    fn show(&self, _: &World, _: &mut crate::seen::Moving) {}
+
     fn describe(&self) -> String {
         let r = &self.reading;
         let goes = match r.goes {

@@ -1,7 +1,8 @@
 //! What turns on the damage lab's benches and is no body of its solver (`PLAN.md` §14.2): in the workshop the stand that is watched, a
 //! disc between its pads, a disc and two drums, a bearing on its shaft beside its filter, a hose, or a motor in its winding, each
 //! turning at its own speed while it wears at the stand's pace; and beside the car that is driven into the wall its engine, with
-//! the belt that takes its pump, fan and alternator round until the crash takes it off; and a roller shutter's barrel and its motor.
+//! the belt that takes its pump, fan and alternator round until the crash takes it off; a roller shutter's barrel and its motor; and the testing machine's rams with what
+//! they bend, press and pull, and its winches' motors.
 
 use bevy::prelude::*;
 use kn_geom::Shape;
@@ -13,6 +14,7 @@ use kn_stress::damage::{Instruments, Shutter, Stand, Workshop, Wreck};
 use crate::sim::{Lab, Rig};
 
 mod loom;
+mod tester;
 
 /// Where the workshop's stand is, before the car, and how high its shaft lies, m. Its parts are drawn five times their size.
 pub(crate) const STAND: DVec3 = DVec3::new(0.0, 0.0, 2.6);
@@ -37,6 +39,7 @@ pub(crate) fn show(lab: Res<Lab>, clock: Res<Time<Virtual>>, mut cast: Cast<Piec
             (engine(wreck, speed), if belted { 10 } else { 11 }, 0)
         }
         Rig::Shutter(door) => (barrel(door, speed), 12, 0),
+        Rig::Machine(machine) => (tester::bits(machine, speed), tester::which(machine), 0),
         _ => (Vec::new(), 0, 0),
     };
     let bodies = bits.into_iter().enumerate().map(|(k, bit)| (Piece(k, which, hot), bit.at, (bit.shape, bit.paint)));

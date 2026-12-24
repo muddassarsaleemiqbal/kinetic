@@ -27,7 +27,7 @@
 //! - **Parting:** wire and nylon ropes drawn until they part and whip back ([`super::parting`]).
 //! - **Wound:** two winches, one of whose ropes was put on slack ([`super::wound`]).
 //!
-//! The first four specimens stand in the world to be seen; their response is read, not drawn.
+//! The first four specimens are no bodies: a lab draws them, and the rams on them, from what the machine reads.
 
 use kn_math::DVec3;
 use kn_physics::{BodyDesc, BodyId, Material, Pose, Settings, Shape, World};
@@ -426,16 +426,6 @@ impl TestingMachine {
             let _ = world.add_body(&fixed(DVec3::new(0.2, 2.6, 0.2), DVec3::new(x, 1.6, 0.0)));
         }
         let _ = world.add_body(&fixed(DVec3::new(2.6, 0.3, 0.4), DVec3::Y * 3.05));
-        if station == Station::Seizing {
-            return Self { world, test, station };
-        }
-        let specimen = match station {
-            Station::Bend => (DVec3::new(ARM, 0.1, 0.1), DVec3::new(-0.6 + ARM / 2.0, 1.5, 0.0)),
-            Station::Press => (DVec3::new(0.0603, 2.0, 0.0603), DVec3::Y * 1.3),
-            Station::Bolt => (DVec3::new(0.4, 0.02, 0.1), DVec3::Y * 1.5),
-            _ => (DVec3::new(0.2, 0.1, 0.1), DVec3::Y * 1.5),
-        };
-        let _ = world.add_body(&fixed(specimen.0, specimen.1));
         Self { world, test, station }
     }
 
@@ -482,6 +472,12 @@ impl TestingMachine {
     #[must_use]
     pub fn drawn(&self, body: BodyId) -> Option<Pose> {
         if let Test::Giving(all) = &self.test { all.drawn(body) } else { None }
+    }
+
+    /// Where the drums of its winches stand, and how far each has turned about x, rad, and how fast, rad/s; none at another station.
+    #[must_use]
+    pub fn drums(&self) -> Vec<(DVec3, [f64; 2])> {
+        if let Test::Wound(two) = &self.test { two.drums() } else { Vec::new() }
     }
 
     /// One 60 fps frame of the ram.

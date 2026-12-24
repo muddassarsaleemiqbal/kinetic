@@ -14,6 +14,7 @@ use kn_terrain_world::World as Ground;
 use super::super::Machine;
 use crate::Hasher;
 use crate::save::part;
+use crate::seen::{Moving, Piece};
 use crate::tipper::{BED, Bed, HINGE, Laden, Lever};
 
 /// What each carries, its soil and how much, kg; and what its relief valve opens at, bar: the second's is worn.
@@ -32,6 +33,8 @@ const PATIENCE: f64 = 3.0;
 pub(super) struct Hoist {
     label: String,
     bed: Bed,
+    /// Where its hinge is, m.
+    hinge: DVec3,
     lever: Lever,
     time: f64,
     /// How long it has stood still, s, and the steepest it has been, rad.
@@ -53,7 +56,8 @@ pub(super) fn hoist(world: &mut World, i: u32, at: DVec3) -> Option<Hoist> {
     world.set_group(frame, group);
     let laden = Laden { kind, mass, id: 990 + i, relief };
     let bed = Bed::new(world, (frame, group), Pose::new(hinge, DQuat::IDENTITY), laden)?;
-    Some(Hoist { label: label.to_owned(), bed, lever: Lever::Hold, time: 0.0, stood: 0.0, most: 0.0, ran: None })
+    let (time, stood, most) = (0.0, 0.0, 0.0);
+    Some(Hoist { label: label.to_owned(), bed, hinge, lever: Lever::Hold, time, stood, most, ran: None })
 }
 
 impl Hoist {
@@ -118,6 +122,25 @@ impl Machine for Hoist {
             self.most.to_degrees(),
             self.bed.load.soil().mass().value() / 1e3
         )
+    }
+
+    fn show(&self, world: &World, out: &mut Moving) {
+        // Its frame on four legs, and its ram, whose eye goes where the bed takes it.
+        for (x, z) in [(-0.4, -0.36), (-0.4, 0.36), (-4.6, -0.36), (-4.6, 0.36)] {
+            let leg = DVec3::new(0.12, HINGE - 0.4, 0.12);
+            let at = self.hinge + DVec3::new(x, 0.5 * leg.y - HINGE - 0.02, z);
+            out.pieces.push((Piece::Steel, leg, Pose::at(at)));
+        }
+        let ([foot, eye], shut, plungers) = self.bed.seen(world);
+        let place = |[ahead, up]: [f64; 2]| self.hinge + DVec3::new(-ahead, up, 0.0);
+        out.telescopic([place(foot), place(eye)], shut, plungers);
+        if let (Some((middle, turn, size)), Some(bed)) = (self.bed.load.lies(), world.pose(self.bed.body())) {
+            // A little into its floor and clear of its sides.
+            let size = DVec3::new(size.x - 0.03, size.y + 0.02, size.z - 0.04);
+            let soil = self.bed.load.soil();
+            let kind = SoilKind::ALL.into_iter().max_by_key(|&k| soil.ticks(k)).unwrap_or(SoilKind::Clay);
+            out.pieces.push((Piece::Soil(kind), size, bed.compose(&Pose::new(middle, turn))));
+        }
     }
 
     fn save_state(&self) -> Result<Vec<u8>, String> {

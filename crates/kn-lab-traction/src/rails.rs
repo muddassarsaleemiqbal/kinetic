@@ -154,7 +154,8 @@ fn lay(commands: &mut Commands, network: &Network, wardrobe: &mut Wardrobe) {
     };
     let (steel, stone) = (both([176, 180, 186]), both([116, 110, 102]));
     let level = Placed::at(DVec3::ZERO);
-    for (rail, points, triangles) in strips(network) {
+    // A rail whose last gap ends where its line does has no length left to lay.
+    for (rail, points, triangles) in strips(network).into_iter().filter(|(.., t)| !t.is_empty()) {
         let material = if rail { steel.clone() } else { stone.clone() };
         commands.spawn((
             (Laid, Strip),

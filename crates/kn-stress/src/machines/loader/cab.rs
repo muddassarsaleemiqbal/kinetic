@@ -239,6 +239,8 @@ impl Machine for Worker {
         Some((Meters::new(x), Meters::new(z)))
     }
 
+    fn show(&self, _: &World, _: &mut crate::seen::Moving) {}
+
     fn describe(&self) -> String {
         let load = self.loader.dug().load().soil().mass().value();
         format!(

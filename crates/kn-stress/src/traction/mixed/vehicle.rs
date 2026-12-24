@@ -161,6 +161,8 @@ impl Machine for Pickup {
         Ledger::default()
     }
 
+    fn show(&self, _: &World, _: &mut crate::seen::Moving) {}
+
     fn describe(&self) -> String {
         format!("{:?} at {:.1} m", self.phase, self.s)
     }

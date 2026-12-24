@@ -105,8 +105,13 @@ fn framed(lab: &Lab) -> Option<(DVec3, DVec3)> {
         Rig::Shutter(_) => across(DVec3::new(0.0, 2.0, 0.0), 11.0),
         Rig::Pole(_) => across(DVec3::new(3.0, 3.5, 0.0), 26.0),
         Rig::Machine(machine) if machine.station == Station::Seizing => across(DVec3::new(0.1, 1.5, 0.0), 2.0),
-        // The winches' drums stand five metres up, so the span of what moves leaves them off the top of the picture.
-        Rig::Machine(machine) if machine.station == Station::Wound => across(DVec3::new(0.6, 2.9, 0.0), 9.0),
+        Rig::Machine(machine) => match machine.station {
+            Station::Bend | Station::Press => across(DVec3::new(0.0, 1.7, 0.0), 3.2),
+            Station::Bolt | Station::Weld => across(DVec3::new(0.0, 1.5, 0.0), 0.8),
+            // The winches' drums stand five metres up, so the span of what moves leaves them off the top of the picture.
+            Station::Wound => across(DVec3::new(0.6, 2.9, 0.0), 9.0),
+            _ => None,
+        },
         Rig::Crash(_) if lab.against != Against::Wall => Some((DVec3::new(9.0, 3.6, 5.5), DVec3::new(4.0, 0.9, 0.0))),
         _ => None,
     }

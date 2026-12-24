@@ -278,6 +278,8 @@ impl Machine for Digger {
         *self.shovel.load().soil()
     }
 
+    fn show(&self, _: &World, _: &mut crate::seen::Moving) {}
+
     fn describe(&self) -> String {
         let doing = ["reaching", "pushing in", "levering", "lifting", "throwing", "coming back"];
         let doing = doing.get(self.leg).copied().unwrap_or("done");

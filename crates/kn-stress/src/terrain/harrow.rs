@@ -329,6 +329,8 @@ impl Machine for Harrow {
         *self.tine.held()
     }
 
+    fn show(&self, _: &World, _: &mut crate::seen::Moving) {}
+
     fn describe(&self) -> String {
         let r = &self.reading;
         let clutch = if r.slips { ", its clutch slipping on a stone" } else { "" };

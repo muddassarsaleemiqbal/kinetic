@@ -74,6 +74,8 @@ impl Machine for Quarry {
         self.loader.place(world)
     }
 
+    fn show(&self, _: &World, _: &mut crate::seen::Moving) {}
+
     fn describe(&self) -> String {
         let Rounds { leg, tipped, .. } = self.rounds;
         let does = match leg {

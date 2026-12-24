@@ -35,6 +35,8 @@ const PLATE: [f64; 2] = [0.074, 0.002];
 /// Wider than the kerf, since a thing this small is drawn widened from afar and the bar in its midst is too: a third of the difference between them is left then, which has to tell them apart.
 const TOOTH: DVec3 = DVec3::new(0.018, 0.012, 0.016);
 const PITCH: f64 = 0.06;
+/// How far a cutter leans back on its chain, rad: its face is never in one plane with the bar's end as it goes by it.
+const RAKE: f64 = 0.06;
 /// More parts of a kind than one log has.
 pub(super) const MANY: usize = 100;
 const ENGINE: DVec3 = DVec3::new(0.42, 0.24, 0.2);
@@ -273,7 +275,7 @@ impl Held {
             if (p[0] - axis).abs() < hides + PITCH {
                 continue;
             }
-            let pose = place(DVec3::new(p[0], p[1], 0.0), about);
+            let pose = place(DVec3::new(p[0], p[1], 0.0), about + RAKE);
             out.push(Bit {
                 kind: Kind::Cutter,
                 number: first + n,

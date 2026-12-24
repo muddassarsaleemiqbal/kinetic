@@ -123,6 +123,8 @@ impl Machine for TrenchBox {
         self.shoring.shores(world)
     }
 
+    fn show(&self, _: &World, _: &mut crate::seen::Moving) {}
+
     fn describe(&self) -> String {
         let pressed: Vec<f64> = self.shoring.pressed().iter().map(|p| 1e-3 * p.x.abs()).collect();
         let [left, right] = [0, 1].map(|k| pressed.get(k).copied().unwrap_or(0.0));

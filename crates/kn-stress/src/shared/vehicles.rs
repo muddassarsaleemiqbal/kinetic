@@ -144,6 +144,8 @@ impl Machine for Ploughing {
         Ledger::default()
     }
 
+    fn show(&self, _: &World, _: &mut crate::seen::Moving) {}
+
     fn describe(&self) -> String {
         format!("field machine, {:.1} s in", self.time)
     }

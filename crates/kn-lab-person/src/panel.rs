@@ -418,7 +418,7 @@ pub(crate) fn refresh(
     let l = lines(&lab.0);
     for (line, mut span, mut colour) in &mut spans {
         let (text, tone) = l.get(line.0).cloned().unwrap_or_default();
-        **span = if text.is_empty() { String::new() } else { format!("{text}\n") };
+        **span = if text.is_empty() { String::new() } else { kn_shell::text::ascii(&text) + "\n" };
         colour.0 = tone.colour();
     }
 }

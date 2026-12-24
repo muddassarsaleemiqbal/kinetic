@@ -8,6 +8,7 @@ use kn_couple_terrain::Shoe;
 use kn_couple_tree::Look;
 use kn_math::{DQuat, DVec3};
 use kn_physics::{BodyId, Pose, Shape, World};
+use kn_terrain_soil::SoilKind;
 use kn_units::Meters;
 
 /// The drawn sprocket's pitch radius under a crawler whose tracks are shoes on ideal drives, and its shoes' pitch, m: the
@@ -126,6 +127,8 @@ pub enum Piece {
     Barrel,
     /// Its plunger, round about its `x`.
     Plunger,
+    /// Soil that lies in it, a block that grows less as it goes.
+    Soil(SoilKind),
 }
 
 /// What machines move that is no body.
@@ -148,6 +151,28 @@ pub struct Moving {
 }
 
 impl Moving {
+    /// Adds a ram of several plungers from its foot to its eye, `shut` long when none is out: its barrel, and the plungers one in the
+    /// other with their diameters and the travel of `each`, the widest out first, as the oil sends them.
+    pub(crate) fn telescopic(&mut self, [foot, eye]: [DVec3; 2], shut: f64, (plungers, each): ([f64; 4], f64)) {
+        let way = (eye - foot).normalize_or(DVec3::Y);
+        let turn = DQuat::from_rotation_arc(DVec3::X, way);
+        let mut out = (eye - foot).length() - shut;
+        let barrel = 0.94 * shut;
+        let widest = plungers.iter().copied().fold(0.0, f64::max) + 0.024;
+        let size = DVec3::new(barrel, widest, widest);
+        self.pieces.push((Piece::Barrel, size, Pose::new(foot + way * (0.5 * barrel), turn)));
+        let mut end = barrel;
+        for (k, wide) in (1_u32..).zip(plungers) {
+            let more = out.clamp(0.0, each);
+            out -= more;
+            // Shut, each still stands a finger out of the one round it.
+            end += more + 0.012;
+            let long = barrel - 0.02 * f64::from(k);
+            let at = Pose::new(foot + way * (end - 0.5 * long), turn);
+            self.pieces.push((Piece::Plunger, DVec3::new(long, wide, wide), at));
+        }
+    }
+
     /// Adds a machine's panels as dirty as they are, its body at `body`.
     pub fn guarded(&mut self, body: &Pose, dirt: &Dirt) {
         self.panels.extend(dirt.panels.iter().map(|p| {

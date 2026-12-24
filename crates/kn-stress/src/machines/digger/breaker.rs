@@ -269,6 +269,10 @@ impl Machine for Pecker {
         Ledger::default()
     }
 
+    fn show(&self, world: &World, out: &mut crate::seen::Moving) {
+        self.digger.show(world, out);
+    }
+
     fn describe(&self) -> String {
         let ([hit, missed, broken], doing) = (self.job.tally, self.job.doing);
         format!("{doing:?}, {hit} blows on stone, {missed} on none, {broken} stones broken; {}", self.digger.describe())

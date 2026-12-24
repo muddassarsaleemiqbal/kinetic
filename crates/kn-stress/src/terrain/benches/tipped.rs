@@ -167,6 +167,8 @@ impl Machine for Tipper {
         *self.bucket.load().soil()
     }
 
+    fn show(&self, _: &World, _: &mut crate::seen::Moving) {}
+
     fn describe(&self) -> String {
         let ran = self.ran.map_or_else(|| "has not run yet".to_owned(), |a| format!("ran at {a:.0} degrees"));
         let left = self.bucket.load().soil().mass().value();

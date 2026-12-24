@@ -187,6 +187,8 @@ impl Machine for Banks {
         })
     }
 
+    fn show(&self, _: &World, _: &mut crate::seen::Moving) {}
+
     fn describe(&self) -> String {
         let one = |s: &Slump| match (s.going(), s.slips()) {
             (_, Some((circle, turn))) => {

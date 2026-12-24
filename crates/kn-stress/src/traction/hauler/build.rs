@@ -402,6 +402,8 @@ impl Machine for Hauler {
         self.bed.as_ref().map_or_else(Ledger::default, |bed| *bed.load.soil())
     }
 
+    fn show(&self, _: &World, _: &mut crate::seen::Moving) {}
+
     fn describe(&self) -> String {
         format!("hauler {:.1} m round its road", self.s)
     }

@@ -304,11 +304,13 @@ impl Runabout {
                 let from = bow + DVec3::new(-n * long - speed * age, 0.0, side * 0.5 * n * SIZE.z);
                 let velocity = DVec3::new(ahead, up - GRAVITY * age, side * out);
                 let at = from + DVec3::new(ahead, up - 0.5 * GRAVITY * age, side * out) * age;
-                if at.y < self.surface(at.x) {
+                let thick = 0.03 + 0.05 * n;
+                // There until its higher end is under too, so that none goes out while half of it is still in the air.
+                let over = 0.5 * velocity.y.abs() * every + thick;
+                if at.y + over < self.surface(at.x) {
                     break;
                 }
                 let turn = DQuat::from_rotation_arc(DVec3::X, velocity.normalize_or(DVec3::X));
-                let thick = 0.03 + 0.05 * n;
                 list.push((DVec3::new(velocity.length() * every, thick, thick), Pose::new(at, turn)));
             }
         }

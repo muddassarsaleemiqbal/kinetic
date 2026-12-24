@@ -26174,9 +26174,6 @@ battery's available share**, 0.4, for 0.37 in a fit to a 115 Ah battery. **A gea
 as a warm one, for 2.1 in Sandoval's MIT model. **The class 10 relay:** 4 to 10 s at 7.2 times its setting (Siemens). **Winding rises** of 80,
 105 and 125 K (Toshiba, for NEMA's same figures).
 
-
-
-
 ## 830. The weather on vehicles that drive in it (`kn_couple_weather::Front`, `Wired`, `Lens`; `weather-precip.md` §4) (2026-12-22)
 
 **Context.** §694's windscreen, wipers and wet filter stood in the weather lab's yard and on no vehicle that drives; headlamps' lenses
@@ -26342,10 +26339,6 @@ without one go where they are told as before, to the bit. The transient part (th
 maker's sheet has.
 
 **Shown** on bench 4's log splitter: `H` puts a small solenoid valve in place of its lever's.
-
-
-
-
 
 ## 820. A tyre and a crawler's tracks tested by hand on five grounds (T2's bench; `terrain.md` §9.2, #116) (2026-12-22)
 
@@ -27702,8 +27695,6 @@ draws: no ram air.
 - **Used** by the weather scene's parked cars, in the hour's own air; the lab's panel gives the wettest and what it boils at. The truck's three-year-old fluid keeps `soak`.
 - **Left out:** the rubber's permeability changing with its own temperature, the hoses warmer than the air behind hot brakes, the reservoir's vent, and hoses standing in salt water (the US Army's tests found 6 to 12 % in weeks, AD-748083).
 
-
-
 ## 887. The machines lab shows its machines' works, moving from the solver (`kn_shell::works`, `kn-lab-machines` `works`, `PLAN.md` §14.2) (2026-12-22)
 
 **Context.** The owner (2026-12-22): "any engine, motor and any torque mechanical thing in this whole game if player sees it, it needs to
@@ -28830,9 +28821,6 @@ and runs over it, and WEPP's erosion cuts it.
 - **Estimates:** when the wood comes and how much of it; a raft is as wide as its longest log is long, 8 m, which is what the same authors saw on real bridges.
 - **Left:** logs that float down the river as bodies and catch on each other; a raft that shuts a low bridge's opening.
 
-
-
-
 ## 995. An electric window, its cable, its anti-trap controller and the ice that holds it (`kn_couple_weather::window`, `body.md` `window_regulator`) (2026-12-23)
 
 **Decision.** A `Window` is a motor on the vehicle's harness, a 73 to 1 worm that is never driven from its far end, a drum, a cable that stretches and parts, and a glass in
@@ -29387,8 +29375,6 @@ not ice.
 - **It lights the grass within seconds**, on the dry day and on the damp one too, because its sparks are burning metal and not merely hot metal. That is the rule that fire services write: on a fire-risk day grinding in the open stops.
 - **Left:** the post itself, which neither heats nor is cut; the grinder as a machine with a motor.
 
-
-
 ## 1066. A gas turbine with a free power turbine (`kn_engine::turboshaft`, `docs/catalogue/engines.md` `gas_turbine`; machines lab, bench 1, fifth station) (2026-12-23)
 
 **Decision.** Two shafts with nothing but gas between them. The compressor is the turbochargers' speed line with a surge line and a reversed branch, the two turbines are two nozzles in a row, and the air between them is a volume. The makers' figures (flow, pressure
@@ -29936,8 +29922,6 @@ the box, still hanging in the frame on its springs, lands on the sleepers and pl
 key L makes the bearing sound. The axle's end is drawn as steel looks: dull red from 525 °C, then cherry, then orange.
 
 **Rejected:** a burning axle for every wagon of a train by default, each with its own two rows and heat, for nothing a player would see.
-
-
 
 ## 1160. Where an engine's fuel goes, against a real one's test sheet (Dec 23, 2026; `kn-engine` `engine/c9.rs`)
 
@@ -30549,8 +30533,6 @@ The damage lab's crane carries both (bench 7, key P for the next load): a 3 t pi
 
 **Left.** The sling's creep is counted and told, not drawn: the rope's end stays where it was rigged until the choke comes off the end. Double chokers, a choke on a bundle, and the load turning in the sling as it creeps.
 
-
-
 ## 1135. A half-full milk tanker, and liquid that ends where its tank does (`kn-storage` `tank/reach.rs`, `kn_stress::traction::bench` `car/semi.rs`; `machines-storage.md` §5; §684, §975) (2026-12-23)
 
 **Context.** `CarriedTank` stood in no machine that drives. Put on the articulated truck of §975 it found that nothing kept a mode's liquid inside its tank along it: at 0.8 g its centre went 11 m ahead in a barrel of 12.4 m, was lifted 30 m, and stood the truck on its nose. The two
@@ -30876,8 +30858,6 @@ give 90 to 93 at such points for units sized to larger engines.
 
 **Test.** `a_split_changes_range_with_nothing_slipping`.
 
-
-
 ## 1136. The baler's PTO shaft, bent by the tractor that turns (`kn_couple_machines::PtoShaft`, `kn_stress::machines` `pto.rs`, `baler.rs`; `machines-drivetrain.md` §5.3) (2026-12-23)
 
 **Decision.** `PtoShaft`, two Hooke joints and telescoping tubes between two bodies, had no machine. The round baler's PTO rig now can have one in place of its stiff shaft (`PtoRig::between`), from the tractor's stub half a metre ahead of the hitch to the baler's gearbox 0.6 m behind it. The driver can turn the tractor on the
@@ -31096,8 +31076,6 @@ So the express is drawn: three masts with their cantilever arms running past at 
 **Rejected.** Drawing the lift life-size: it would be true and invisible, and a part nobody can see moving is what P7 is against. Magnifying is already how the labs draw an engine's shake on its mounts (§14.2's MAGNIFIED), and the panel still gives the true millimetres.
 
 **Left.** Three things the walk found that are not mine to fix or not for Phase 1. The traction lab's bench 2 vehicles (sedan, coupe, pickup) are drawn as a body with four black blocks for wheels, with no mark and no roundness, so their turning cannot be seen; that lab is the main build's. Bench 5's two tank wagons show no tank and no slosh, though the solver moves the liquid and pushes 56 kN with it. The machines lab's bench 6 yard and the fleet scenes stay plain blocks until Phase 2, as #159 says. I read the machines lab and the traction lab's first benches; the other labs' walks are filmed and not yet read.
-
-
 
 ## 1114. A part that begins to bend is asked again (`kn_net_core::network::component`)
 
@@ -31421,8 +31399,6 @@ through 1 km by 9 m on the mean and half as much again in midstream. The bench r
 at the chart's own reading point beside it, goes slack at high and low water (0.003 m/s at least, 0.01 at the high), and on
 neaps runs 0.95 m/s. That is the sort of stream a narrow mouth really runs, and the mouth now beats the coast's general
 flow there, as the law is meant to. The panel reads it out.
-
-
 
 ---
 
@@ -32025,6 +32001,7 @@ goes from the ground up a wall and over a roof has no way that a film shows.
 always stand in the ground. The dump truck's load ended level with its sides behind and with its front wall at the sides. The sprayer's fans stood as a fence of 20 cm strips behind the
 boom's lattice, which no film could follow: half a metre apart as the nozzles are, they are one sheet. `kn-visual-check LAB BENCH` with a bench's whole name films that bench
 alone; `2-station-1` had filmed the eight others whose names begin so.
+
 ## 1331. A load on the chest, and the breath it leaves (`kn_person_physio::crush`; `left-before-speed.md` H14; `person.md` §9.3's clinic trigger, `PLAN.md` §25 Q1 option B) (2026-12-24)
 
 **Context.** `kn_person_body::ImpactEvent` has carried a `crush` field since the impact work, and nothing read it: a person pinned under a load was measured and unharmed, which is H14. The design calls a sustained crush force on the torso one of the three things that send someone to the clinic, beside a severe impact and the airway under water.
@@ -32048,6 +32025,7 @@ The load itself is read each step from the hardest push any one thing lays on th
 **Rejected.** Widening the framing rule itself so it takes in whatever a rope reaches: a rope on a crane runs to its load, and following it would pull every crane bench's camera out until the crane was a speck.
 
 **Left.** The drums are small at this distance: a turn sinking by 65 mm is seen in the load's drop rather than on the drum itself. A camera that follows the drum is for Phase 2's cutaways.
+
 ## 1177. A tyre's push is held with the loops that carry it, and a car in a bend turns as its tyres have it (`kn-constraint` `held/shoves.rs`)
 
 **Found.** A car reduced to slides (§1178) turned 6 % less than the whole one on the same rack. Its tyres' moments at the hub added up; the whole car's were 36 N·m short on every wheel. The whole car was wrong, by the
@@ -32181,3 +32159,37 @@ The chained guard keeps still and nothing catches. The seized one, turning, tear
 **The scene.** Person lab bench 5 has two more standing in an autumn wind at 5 °C, one of them in the rain, and bench 2's river and ford are 6 °C; the comfort lines (`O`) say how wet each one's clothes are.
 
 **Left.** Rain seen on them, hands too cold for fine work, and the gasp of cold water, which goes with swimming.
+
+---
+
+## 1250. A machine says what of it a drawing cannot see in the world (`PLAN.md` §14.2; `kn_stress::terrain::Machine::show`) (2026-12-24)
+
+Looking through the terrain lab's benches in pictures I found two tippers (bench 10) whose beds went up with nothing under them, and four diggers (benches 8 and 18) on
+two yellow blocks where bench 3's stands on tracks that turn. The breaker's and the grapple's diggers are bench 3's with another tool, and passed on to it all it was
+asked but that: `Machine::show` had an empty answer to fall back on.
+
+**The decision.**
+
+- **`show` has nothing to fall back on.** Each machine answers it, most with nothing, since all they move are bodies; one that holds another has to pass it on or say that it does not.
+- **The tippers** have their ram, whose plungers come out widest first as the oil sends them, their frame on legs and their load, which grows less as it runs out
+  (`Moving::telescopic`, `Piece::Soil`).
+- **A chainsaw's cutters lean back by 0.06 rad** on their chain, as cutters do. One that went by the bar's end just as a picture was held lay in one plane with it (CK-5).
+
+---
+
+## 1251. The testing machine is seen to work (`damage-wear.md` §8.2, bench 1; `PLAN.md` §14.2) (2026-12-24)
+
+Four of the damage lab's stations read a specimen's response out and drew a block that hung in a frame and never moved. The winches' drums hung five metres up, out of the
+picture, with nothing to turn them.
+
+**The decision.** The lab draws the four from the machine's gauge (`works/tester.rs`), so they are no bodies any more. A ram comes down from the crosshead on the tube, which has the
+cantilever's own curve over what its root has turned for good, and springs back to that when it is let go; the column bows as a sine and its ends come nearer by `π² b² / 4 L`; the
+lap joint and the weld are held in grips, one on a ram, the joint slips by its hole's millimetre until the bolt bears, and what has parted stands 50 mm apart, the
+bolt's head with one plate and its nut with the other. The winches have a gantry and a geared motor each. A test works each station through and holds its pieces to their shapes.
+
+The person lab's panel wrote a degree sign that the font does not have; it goes through `kn_shell::text::ascii` now as every other panel does.
+
+**Found by the films.** A planing boat's spray lost each streak as its middle went under, so that the row's end stood in the water, over it and in it again from one picture to the next: a
+streak goes once its higher end is under (`runabout.rs`). A rail whose last gap at a frog ends where its line does was laid with no length, a mesh with no points (CK-3).
+
+

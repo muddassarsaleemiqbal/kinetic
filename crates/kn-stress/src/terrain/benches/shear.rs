@@ -127,6 +127,8 @@ impl Machine for Shear {
         Ledger::default()
     }
 
+    fn show(&self, _: &World, _: &mut crate::seen::Moving) {}
+
     fn describe(&self) -> String {
         format!(
             "{:?} sheared: {:.1} cm at {:.0} kPa, {:.1} kPa of shear, Janosi {:.1} kPa",

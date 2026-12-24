@@ -140,7 +140,7 @@ pub(crate) fn show(lab: Res<Lab>, mut cast: Cast<Thing>) {
         parts
     });
     let cube = Shape::cuboid(DVec3::splat(GRAIN));
-    let grain = Paint { rgb: soil(), metal: false };
+    let grain = Paint { rgb: soil(SoilKind::Loam), metal: false };
     let flying = lab.site.terrain().world().parcels().iter().take(PARCELS).map(|p| {
         let at = Placed::at(DVec3::from_array(p.position.map(Meters::value)));
         (Thing::Parcel(p.id), at, (cube, grain))
@@ -177,10 +177,16 @@ pub(crate) fn show(lab: Res<Lab>, mut cast: Cast<Thing>) {
         .into_iter()
         .enumerate()
         .map(|(i, (size, pose, looks))| (Thing::Panel(i), Placed::of(&pose), (Shape::cuboid(size), dirtied(&looks))));
-    let pieces = pieces
-        .into_iter()
-        .enumerate()
-        .map(|(i, (what, size, pose))| (Thing::Piece(i), Placed::of(&pose), built(what, size)));
+    let pieces = pieces.into_iter().enumerate().map(|(i, (what, size, pose))| {
+        let at = Placed::of(&pose);
+        match what {
+            Piece::Soil(kind) => {
+                let paint = Paint { rgb: soil(kind), metal: false };
+                (Thing::Piece(i), at.scaled(size.as_vec3()), (unit, paint))
+            }
+            made => (Thing::Piece(i), at, built(made, size)),
+        }
+    });
     let laid = flying.chain(flows).chain(rods).chain(leaves).chain(panels).chain(pieces);
     cast.show(bodies.chain(tracks).chain(wheels).chain(laid), |(shape, paint), wardrobe| {
         Some(wardrobe.plain(shape, paint))
@@ -191,7 +197,7 @@ pub(crate) fn show(lab: Res<Lab>, mut cast: Cast<Thing>) {
 fn built(what: Piece, size: DVec3) -> (Shape, Paint) {
     let round = Shape::Cylinder { radius: Meters::new(0.5 * size.y), half_length: Meters::new(0.5 * size.x) };
     match what {
-        Piece::Painted => (Shape::cuboid(size), paint(&Material::STEEL)),
+        Piece::Painted | Piece::Soil(_) => (Shape::cuboid(size), paint(&Material::STEEL)),
         Piece::Steel => (Shape::cuboid(size), Paint { rgb: DARK, metal: true }),
         Piece::Glass => (Shape::cuboid(size), Paint { rgb: PANE, metal: false }),
         Piece::Barrel => (round, Paint { rgb: DARK, metal: true }),
@@ -204,7 +210,7 @@ fn dirtied(looks: &Looks) -> Paint {
     let hidden = 1.0 - (1.0 - looks.dust) * (1.0 - looks.mud);
     let steps = (0..16_u16).take_while(|k| f64::from(k + 1) <= 16.0 * hidden).fold(0, |_, k| k + 1);
     let mut rgb = Paint::of(&Material::ALUMINIUM).rgb;
-    for (c, dirt) in rgb.iter_mut().zip(soil()) {
+    for (c, dirt) in rgb.iter_mut().zip(soil(SoilKind::Loam)) {
         *c = u8::try_from((u16::from(*c) * (16 - steps) + u16::from(dirt) * steps) / 16).unwrap_or(*c);
     }
     Paint { rgb, metal: false }
@@ -261,9 +267,9 @@ fn drawn(world: &World, body: BodyId) -> Vec<(Thing, Placed, (Shape, Paint))> {
     }
 }
 
-/// Loam's colour.
-fn soil() -> [u8; 3] {
-    let [r, g, b] = palette::soil(SoilKind::Loam);
+/// A soil's colour.
+fn soil(kind: SoilKind) -> [u8; 3] {
+    let [r, g, b] = palette::soil(kind);
     let [r, g, b, _] = Srgba::rgb(r, g, b).to_u8_array();
     [r, g, b]
 }

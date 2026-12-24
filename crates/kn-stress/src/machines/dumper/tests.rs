@@ -75,6 +75,8 @@ impl Machine for Alone {
         *self.bed.soil()
     }
 
+    fn show(&self, _: &World, _: &mut crate::seen::Moving) {}
+
     fn describe(&self) -> String {
         self.truck.describe()
     }

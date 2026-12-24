@@ -148,6 +148,8 @@ impl Machine for Press {
     /// sinkage Bekker's equation gives at its pressure; pressed by depth, the pressure it gives at its sinkage, no more
     /// than `q_u`. The two agree while it presses soil it has not pressed before, and part when it is drawn back,
     /// where the soil keeps its rut.
+    fn show(&self, _: &World, _: &mut crate::seen::Moving) {}
+
     fn describe(&self) -> String {
         let area = self.size[0] * self.size[1];
         let p = self.support / area;

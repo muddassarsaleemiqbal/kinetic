@@ -310,6 +310,8 @@ impl Machine for Tractor {
         all
     }
 
+    fn show(&self, _: &World, _: &mut crate::seen::Moving) {}
+
     fn describe(&self) -> String {
         let state = if self.working { "ploughing" } else { "turning" };
         format!("lap {} {state} draft {:.1} kN", self.lap, self.draft / 1e3)

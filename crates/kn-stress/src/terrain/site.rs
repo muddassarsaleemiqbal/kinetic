@@ -96,8 +96,9 @@ pub trait Machine: Send + Sync {
     fn struck(&mut self, _charge: Coulombs, _pick: u64) -> bool {
         false
     }
-    /// Adds what it moves that is no body of the world's to `out`, for a drawing.
-    fn show(&self, _world: &World, _out: &mut Moving) {}
+    /// Adds what it moves that is no body of the world's to `out`, for a drawing. Asked of every machine, with nothing to fall back on: one that
+    /// had another inside it and passed all else on to that left its tracks undrawn.
+    fn show(&self, world: &World, out: &mut Moving);
     /// Its wheels or tracks rolling on the ground now, whose dust the site raises where it is dry; none unless said.
     fn rolling(&self, _world: &World) -> Vec<Wheel> {
         Vec::new()

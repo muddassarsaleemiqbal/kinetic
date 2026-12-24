@@ -8,8 +8,8 @@
 use kn_couple_rigging::{Cable, Make, Winding};
 use kn_math::{DQuat, DVec3};
 use kn_physics::{
-    Anchor, BodyDesc, BodyId, Drive, Drum, JointDesc, JointId, JointKind, Material, Pose, RopeDesc, Sense, Settings,
-    Shape, World,
+    Anchor, BodyDesc, BodyId, Drive, Drum, JointDesc, JointId, JointKind, JointMotion, Material, Pose, RopeDesc, Sense,
+    Settings, Shape, World,
 };
 use kn_units::{Kilograms, Meters, NewtonMeterSecondsPerRadian, NewtonMeters, Newtons, Seconds};
 
@@ -135,6 +135,21 @@ impl Winches {
                 (*h, *harm, *bears) = (high, winding.harm(), cable.bears().value());
             }
         }
+    }
+
+    /// Where each drum's middle is, and how far it has turned about x, rad, and how fast, rad/s.
+    #[must_use]
+    pub fn drums(&self) -> Vec<(DVec3, [f64; 2])> {
+        let drum = |(hinge, ..): &(JointId, BodyId, Cable, Winding)| {
+            let (_, drum) = self.world.joint_bodies(*hinge)?;
+            match self.world.joint_motion(*hinge)? {
+                JointMotion::Turning { angle, rate } => {
+                    Some((self.world.pose(drum)?.position, [angle.value(), rate.value()]))
+                }
+                _ => None,
+            }
+        };
+        self.lines.iter().filter_map(drum).collect()
     }
 
     /// What they show.
