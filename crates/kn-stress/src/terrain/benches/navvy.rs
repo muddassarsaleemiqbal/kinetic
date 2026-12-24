@@ -16,7 +16,7 @@ use kn_terrain_world::{CellPos, MacroMap, Strata, UNIT, World as Ground};
 use kn_units::Meters;
 
 use super::super::{Machine, Site};
-use super::spade::{BLADE, ORIGIN, WIDE, made};
+use super::spade::{BLADE, ORIGIN, WIDE, laden, made};
 use crate::Hasher;
 use crate::save::part;
 
@@ -29,6 +29,8 @@ const STANDS: f64 = 2.5;
 /// How far the boards lie over the soil's own plane, and the firm ground under it, m: enough that no two surfaces
 /// there are in one plane, and little enough to stand on as before (§676).
 const CLEARS: f64 = 0.004;
+/// The camera's eye and what it looks at, and the ground drawn round that, m.
+pub(super) const LOOKS: ([DVec3; 2], f64) = ([DVec3::new(3.5, 2.1, 3.1), DVec3::new(0.6, 0.95, -0.1)], 24.0);
 /// How many units of depth a metre of soil is, as the terrain counts them.
 const PER_METER: i64 = 25_000;
 /// The shovel's number in the terrain's commits.
@@ -354,35 +356,19 @@ impl Navvy {
         }
     }
 
+    /// How they do, in words.
     pub(super) fn told(&self, world: &World) -> String {
         let pose = world.pose(self.hands.tool).unwrap_or_default();
-        let edge = pose.transform_point(DVec3::X * ORIGIN) - self.foot;
-        let (_, aim) = self.aim.placed(DVec3::ZERO);
-        let off = self.person.centre_of_mass(world).0 - self.foot;
-        let ([a, b], boot) = self.hands.forces(world);
-        let up = pose.rotation * DVec3::NEG_X;
-        let miss = [(0, kn_person::body::skeleton::Side::Right), (1, kn_person::body::skeleton::Side::Left)].map(
-            |(k, side)| {
-                let at = self.hands.holds.get(k).map(|&h| pose.transform_point(h));
-                match (at, self.person.grip_point(world, side)) {
-                    (Some(at), Some(p)) => at - p,
-                    _ => DVec3::ZERO,
-                }
-            },
-        );
+        let edge = pose.transform_point(DVec3::X * ORIGIN);
+        let off = 100.0 * (edge - self.aim.placed(self.foot).1).length();
+        let leans = det::asin(det::clamp((pose.rotation * DVec3::NEG_X).y, -1.0, 1.0));
+        let turned = (leans - self.aim.rake).to_degrees().abs();
+        let high = (self.person.centre_of_mass(world).0 - self.foot).y;
+        let soil = self.shovel.load().soil().mass().value();
+        let thrown = self.thrown.mass().value();
+        let slipped = if self.hands.held() { "" } else { ", the shovel out of their hands" };
         format!(
-            "miss {:.2} {:.2} s{} l{} held {} edge {edge:.2} aim {aim:.2} rake {:.2}/{:.2} bend {:.2} com {off:.2} hands {a:.0} {b:.0} boot {boot:.0} soil {:.1} hold {:.0?} thrown {:.1}",
-            miss[0],
-            miss[1],
-            self.stroke,
-            self.leg,
-            self.hands.held(),
-            det::asin(up.y),
-            self.aim.rake,
-            self.person.bent(),
-            self.shovel.load().soil().mass().value(),
-            self.shovel.hold(),
-            self.thrown.mass().value()
+            "{soil:.1} kg on the blade, {thrown:.1} kg thrown; the edge {off:.0} cm and {turned:.0}° from where they mean it, their middle {high:.2} m over the boards{slipped}"
         )
     }
 }
@@ -410,7 +396,10 @@ impl Machine for Navvy {
 
     // The shovel, the plank and the ground they stand on are bodies of the world's, and the person's own segments are
     // drawn with every other person's, so nothing of this one is drawn by hand.
-    fn show(&self, _: &World, _: &mut crate::seen::Moving) {}
+    // But the soil on its blade.
+    fn show(&self, world: &World, out: &mut crate::seen::Moving) {
+        laden(world, (self.hands.tool, &self.shovel), out);
+    }
 
     fn carried(&self) -> Ledger {
         *self.shovel.load().soil()
@@ -418,8 +407,8 @@ impl Machine for Navvy {
 
     fn describe(&self) -> String {
         let doing = ["levering", "lifting", "throwing", "swinging back", "coming down", "pushing in"];
-        let doing = doing.get(self.leg).copied().unwrap_or("done");
-        format!("navvy: stroke {}, {doing}; {}", self.stroke + 1, self.said)
+        let doing = if self.done() { "the hole is dug" } else { doing.get(self.leg).copied().unwrap_or("resting") };
+        format!("digging with a shovel, stroke {} of {STROKES}, {doing}: {}", (self.stroke + 1).min(STROKES), self.said)
     }
 
     fn save_state(&self) -> Result<Vec<u8>, String> {

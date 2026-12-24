@@ -140,6 +140,21 @@ fn a_stray_pixel_of_a_twin_is_not_a_fault() {
     }
 }
 
+/// A seam on a turning laser's head, 60 km out: one pixel a sample off, two by two levels, and one beside them by a mean's last level, which counts for nothing.
+#[test]
+fn a_last_level_makes_no_place_of_stray_pixels() {
+    let clip = glide();
+    let twin = |last: u8| {
+        let mut twin = clip.clone();
+        for (x, y, by) in [(70, 20, 7), (71, 20, last), (70, 21, 2), (70, 22, 2)] {
+            let p = &mut twin[2].pixels[y * SIZE.0 + x];
+            p[1] = p[1].wrapping_add(by);
+        }
+        twin::differs(&clip, &twin, Kind::Far).len()
+    };
+    assert_eq!((twin(1), twin(2)), (0, 1));
+}
+
 #[test]
 fn a_far_twin_is_the_same_and_a_shaken_block_shows() {
     let near = glide();

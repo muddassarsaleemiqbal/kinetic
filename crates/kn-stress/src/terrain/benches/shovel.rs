@@ -17,7 +17,7 @@ use kn_terrain_world::{CellPos, MacroMap, Strata, UNIT, World as Ground};
 use kn_units::Meters;
 
 use super::super::{Machine, Site};
-use super::spade::{BLADE, ORIGIN, WIDE, made};
+use super::spade::{BLADE, ORIGIN, WIDE, laden, made};
 use crate::Hasher;
 use crate::save::part;
 
@@ -281,7 +281,9 @@ impl Machine for Digger {
         *self.shovel.load().soil()
     }
 
-    fn show(&self, _: &World, _: &mut crate::seen::Moving) {}
+    fn show(&self, world: &World, out: &mut crate::seen::Moving) {
+        laden(world, (self.body, &self.shovel), out);
+    }
 
     fn describe(&self) -> String {
         let doing = ["reaching", "pushing in", "levering", "lifting", "throwing", "coming back"];

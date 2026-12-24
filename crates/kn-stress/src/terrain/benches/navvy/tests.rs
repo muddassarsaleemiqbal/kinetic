@@ -2,38 +2,28 @@ use super::bench;
 
 /// What the panel's own line says, as a test reads it.
 struct Said {
-    /// What is on the blade, kg.
+    /// What is on the blade and what has been thrown, kg.
     soil: f64,
-    /// How far the shaft's rake is from the rake it is aimed at, rad.
-    rake: f64,
-    /// Where the edge is and where it should be, m.
-    edge: [f64; 3],
-    aim: [f64; 3],
-    /// How high their middle is over the plank, m.
+    thrown: f64,
+    /// How far the edge is from where it is aimed, m, and the shaft's rake from its own, rad.
+    short: f64,
+    off: f64,
+    /// How high their middle is over the boards, m.
     high: f64,
 }
 
 /// The line as the panel prints it.
 fn read(line: &str) -> Option<Said> {
-    let three = |s: &str| -> Option<[f64; 3]> {
-        let mut it = s.trim_start_matches('[').split(',').map(|p| p.trim().trim_end_matches(']').parse::<f64>());
-        Some([it.next()?.ok()?, it.next()?.ok()?, it.next()?.ok()?])
+    let before = |mark: &str| -> Option<f64> {
+        let (left, _) = line.split_once(mark)?;
+        left.rsplit(' ').next()?.parse().ok()
     };
-    let (_, after) = line.split_once("edge [")?;
-    let (edge, after) = after.split_once("] aim [")?;
-    let (aim, after) = after.split_once("] rake ")?;
-    let (rake, after) = after.split_once(' ')?;
-    let (now, want) = rake.split_once('/')?;
-    let (before, soil) = after.split_once("soil ")?;
-    let soil = soil.split_whitespace().next()?.parse().ok()?;
-    let (_, com) = before.split_once("com [")?;
-    let high: f64 = com.split(',').nth(1)?.trim().parse().ok()?;
     Some(Said {
-        soil,
-        rake: now.parse::<f64>().ok()? - want.parse::<f64>().ok()?,
-        edge: three(edge)?,
-        aim: three(aim)?,
-        high,
+        soil: before(" kg on the blade")?,
+        thrown: before(" kg thrown")?,
+        short: before(" cm and")? / 100.0,
+        off: before("° from where")?.to_radians(),
+        high: before(" m over the boards")?,
     })
 }
 
@@ -59,14 +49,10 @@ fn the_first_stroke_cuts_lifts_and_throws_and_the_blade_holds_what_a_blade_holds
         let line = site.describe().join("; ");
         let Some(said) = read(&line) else { continue };
         most = most.max(said.soil);
-        if let Some((_, after)) = line.split_once("thrown ") {
-            thrown = thrown.max(after.trim().parse().unwrap_or(0.0));
-        }
+        thrown = thrown.max(said.thrown);
         if line.contains("coming down") {
-            let away =
-                [0, 1, 2].map(|k| said.edge.get(k).copied().unwrap_or(0.0) - said.aim.get(k).copied().unwrap_or(0.0));
-            off = off.max(said.rake.abs());
-            short = short.max(det_length(away));
+            off = off.max(said.off);
+            short = short.max(said.short);
         }
         if std::env::var("KN_TRACE").is_ok() && said.high > -1.0 {
             println!("{line}");
@@ -84,9 +70,4 @@ fn the_first_stroke_cuts_lifts_and_throws_and_the_blade_holds_what_a_blade_holds
     assert!(off <= 0.15, "it came down {off:.2} rad from its rake");
     assert!(short <= 0.22, "it came down {short:.2} m from its place");
     assert!(thrown >= 1.0, "only {thrown:.1} kg was thrown");
-}
-
-/// How long a way is, m.
-fn det_length(way: [f64; 3]) -> f64 {
-    kn_math::det::sqrt(way.iter().map(|v| v * v).sum::<f64>())
 }

@@ -32830,6 +32830,7 @@ so the boom, the stick and the bucket go where their hinges are, and each ram's 
 
 **Smaller things** seen in the same pictures: the shovel's bench is seen from where a person would stand; the machines lab's bed reaches under all sixteen of M1's engines; a pickup, a dozer and a digger say what they are, and a tipper's load that has not run "still lies on the bed".
 
+
 ## 1333. Gear teeth that stop short of the gear they mesh with, and a bath whose liquid clears its walls (`kn_shell::works::gears`, `kn_lab_machines::works::power`; the flicker check's CK-5; F7) (2026-12-24)
 
 **Context.** Filming the machines lab for flicker turned up three places where two surfaces lie in one plane, which is what makes a picture fight with itself. Two of them had one cause each. A gear's teeth were drawn two tooth-heights tall about a point half a height inside its pitch radius, so every tooth stood seven millimetres proud of that circle; `mesh` sets two gears exactly a pitch radius apart, so the teeth of the pair overlapped by fourteen millimetres and, whenever one of each lined up, their faces met in one plane. It showed on the articulated lorry's gearbox at all three of its meshes, and the same geometry is in every gearbox, planetary and differential the game draws. Separately, the crank rig's bath held a liquid 0.82 m across between walls whose inner faces stand 0.81 m apart, so the liquid pushed five millimetres into each wall and shared its underside with them: the check gave the area as 0.0073 m², which is the 1.46 m length times exactly that five millimetres.
@@ -32839,3 +32840,15 @@ so the boom, the stick and the bucket go where their hinges are, and each ram's 
 **Rejected.** Setting the two gears of a mesh further apart than their pitch radii: the teeth would no longer reach each other and the pair would read as two wheels that do not drive. Phasing one gear's teeth into the other's gaps: their tooth counts come from their circumferences and their speeds from the ratio, so the two agree only by chance and would drift apart within a second.
 
 **Left.** Two surfaces in one plane are still on the list for someone: a tooth against a thing [0.09, 0.10, 0.06] in the same gearbox, a fifth of the old area, and one on the scooter's bench at [-1.694, 2.152, -1.976] that is no gear.
+
+## 1283. Whoever digs is seen: clothes, soil on the blade, words, and a last level is no fault (`kn_stress::terrain::benches::{navvy, spade}`, `kn-lab-terrain`, `kn-visual-check` `twin.rs`) (2026-12-24)
+
+**Bench 19's picture** showed a small black figure from far off, a shovel that was always empty and a line of numbers for a programmer. Now its camera stands 4 m
+off (`navvy::LOOKS`), a person in the ground lab wears the person lab's orange (rubber that slips as clothes do, `kn_couple_person::CLOTHED`), the soil on a
+shovel's blade is drawn as a heap as thick as its mass makes it at bank density (`spade::laden`, bench 9 too), and the panel says in words what they do, what they
+have thrown and how far the edge is from where they mean it. The bench's test reads that line.
+
+**CK-10 and a last level.** Bench 4 failed on four pixels of the laser's turning head, one of them off by one level in 256. The still test has let that last bit of a
+pixel's mean off since it was written; the twins (CK-8, CK-10) counted it as a pixel of the place. They let it off too now: three pixels are left there, fewer
+than the four that make a place.
+

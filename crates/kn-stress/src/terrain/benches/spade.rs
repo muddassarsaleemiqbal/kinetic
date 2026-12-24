@@ -3,7 +3,10 @@
 use kn_couple_terrain::{Shovel, ShovelBlade};
 use kn_math::DVec3;
 use kn_physics::{Assembly, BodyDesc, BodyId, Material, Part, Pose, Shape, World};
+use kn_terrain_soil::SoilKind;
 use kn_units::{KilogramsPerCubicMeter, Meters};
+
+use crate::seen::{Moving, Piece};
 
 /// The blade: 0.2 m wide and 0.28 m long, of 3 mm steel ground to 2 mm at its edge; the shaft, ash, 34 mm thick.
 pub(super) const BLADE: ShovelBlade =
@@ -17,6 +20,8 @@ const SHAFT: f64 = 0.034;
 const ASH: KilogramsPerCubicMeter = KilogramsPerCubicMeter::new(600.0);
 /// The body's origin, m from the edge.
 pub(super) const ORIGIN: f64 = 0.5;
+/// How high over its middle the heap on an empty blade is drawn, m: under its face, where nobody sees it.
+const HIDDEN: f64 = 0.001;
 
 /// A shovel whose grip is `grip` m from its edge, numbered `id` in the terrain's commits, its origin at `pose`: +x to the edge, +y out of the blade's face.
 pub(super) fn made(world: &mut World, grip: f64, id: u32, pose: Pose) -> Option<(BodyId, Shovel)> {
@@ -38,4 +43,16 @@ pub(super) fn made(world: &mut World, grip: f64, id: u32, pose: Pose) -> Option<
     }
     let ends = [-0.5, 0.5].map(|z| DVec3::new(ORIGIN, 0.0, z * WIDE));
     Some((body, Shovel::new(world, (body, id), ends, BLADE).ok()?))
+}
+
+/// Draws the soil on the blade of `shovel`, whose body is `body`: a heap over most of its face, as thick as what is on it. Empty, the heap lies inside the plate.
+pub(super) fn laden(world: &World, (body, shovel): (BodyId, &Shovel), out: &mut Moving) {
+    let Some(pose) = world.pose(body) else { return };
+    let soil = shovel.load().soil();
+    let kind = SoilKind::Loam;
+    let (long, wide) = (0.85 * BLADE.length.value(), 0.88 * WIDE);
+    let heap = soil.mass().value() / kind.params().bank_density.value() / (long * wide);
+    let size = DVec3::new(long, HIDDEN + heap, wide);
+    let at = DVec3::new(ORIGIN - 0.5 * BLADE.length.value(), 0.5 * size.y, 0.0);
+    out.pieces.push((Piece::Soil(kind), size, pose.compose(&Pose::at(at))));
 }

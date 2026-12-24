@@ -67,7 +67,8 @@ pub(crate) enum Thing {
     Piece(usize),
 }
 
-/// A material's paint: steel in a machine's yellow, and anything lighter than rubber (a bench's light rigs) in grey.
+/// A material's paint: steel in a machine's yellow, anything lighter than rubber (a bench's light rigs) in grey, and a person's clothed limbs and boots, which are
+/// rubber that slips more easily (`kn_couple_person`), in a work jacket's orange as in the person lab.
 fn paint(material: &Material) -> Paint {
     let d = material.density.value();
     let own = Paint::of(material);
@@ -75,6 +76,8 @@ fn paint(material: &Material) -> Paint {
         own.coloured([214, 168, 46])
     } else if d <= 800.0 && *material != Material::WOOD {
         own.coloured([120, 124, 132])
+    } else if (d - Material::RUBBER.density.value()).abs() < 200.0 && material.friction <= 0.7 {
+        own.coloured([226, 120, 40])
     } else {
         own
     }

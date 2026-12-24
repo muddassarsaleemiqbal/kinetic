@@ -11,7 +11,7 @@ use crate::fault::{Fault, Kind};
 use crate::frame::{Frame, apart};
 
 /// The most two frames of a held scene may differ by, levels.
-const LAST_BIT: u8 = 1;
+pub(crate) const LAST_BIT: u8 = 1;
 /// What a pixel standing alone may change by, levels, and how many such a scene may have: one of its four samples falls on the line where two solids of one
 /// paint cross, the lit side of the one against the shaded side of the other.
 const SAMPLE: u8 = 16;
