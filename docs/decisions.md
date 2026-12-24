@@ -33823,3 +33823,30 @@ happens inside the step, which the whole-frame figure counts and the family's ow
 gensets, is too small to read: its runs are 44 to 60 % apart, so its 0.67 to 0.63 ms says nothing either way.
 
 All twelve scenes of the core gate give the same hash as before, 120 frames each with no time cap.
+
+## 1415. Contact against answers that are arithmetic, and what sleep does just past the angle of friction (`kn_physics::tests::exact`)
+
+Gate row R3 asks for contact cases whose answer is known exactly rather than measured. The first two are in
+`crates/kn-physics/src/tests/exact.rs`:
+
+- A block holds on a slope up to the angle of friction, `arctan μ`, and lets go past it. A tenth of a degree either
+  side of 30.9638°, the angle for `μ = 0.6`: below it the block stands (under 0.1 mm), above it it creeps away at the
+  0.02 m/s² the slope has left over, and two degrees past it slides for good, going `½ g cos θ (tan θ − μ) t²`, 4.989
+  m in five seconds, to a part in thirty thousand of the hand value.
+- A ball thrown along the ground with no spin ends rolling at five sevenths of the speed it was thrown at, whatever
+  the friction under it (Routh, *Dynamics of a System of Rigid Bodies*, Part I; Meriam & Kraige, *Dynamics*, section
+  6/8). The engine reads 2.857 m/s from 4 m/s, and its spin is the rolling one, both within 1 %.
+
+Measuring the first turned up something worth writing down. Between about a tenth of a degree and about a degree past
+its angle of friction, a block slides a few millimetres and then stops dead: 2.6 mm at a tenth of a degree past, 12.8
+mm at half a degree, the same to the millimetre after five seconds as after two. That is not friction. A tree whose
+every point has moved slower than 0.05 m/s for half a second falls asleep (`kn-articulation` `rest.rs`
+`SLEEP_SPEED`, `world/sleep.rs` `SLEEP_TIME`, §37), and gravity on a slope is a steady pull, which does not wake it.
+Past about a degree the block reaches 0.05 m/s inside that window and slides on, which is why the two-degree case
+agrees so closely.
+
+The tests watch the first four tenths of a second, before the sleep window closes, rather than changing the sleep
+rule. The drift it costs is bounded by those 13 mm and a player cannot see it, while sleeping is what keeps scene G's
+pile of 1,800 bodies cheap. It is written here as a known limit of the engine, not hidden in a tolerance: if a scene
+ever needs a machine to creep down a slope barely past its grip, the rule to change is that a tree whose contact rows
+sit at the edge of their friction cone is not at rest, and the cost of that change is a measurement, not an argument.

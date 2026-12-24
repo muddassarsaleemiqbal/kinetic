@@ -24,6 +24,7 @@ mod damping;
 mod detect;
 mod drive_sleep;
 mod edit;
+mod exact;
 mod external;
 mod external_coupled;
 mod external_looped;
