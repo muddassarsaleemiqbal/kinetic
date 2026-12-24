@@ -143,7 +143,7 @@ impl Circuit {
         if let Some(r) = self.net.get_mut(self.starter) {
             r.set_resistance(Ohms::new(if starts { STARTER } else { OPEN }));
         }
-        for (link, pack) in self.links.iter().zip(&self.packs) {
+        for (link, pack) in self.links.iter().zip(&mut self.packs) {
             link.before(&mut self.net, pack, h);
         }
         let _ = self.net.step(h);

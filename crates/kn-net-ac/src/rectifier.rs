@@ -23,6 +23,8 @@ const DISPLACEMENT: f64 = 0.95;
 /// The current's total harmonic distortion with a choke on the link or the line: a bridge's square wave of 120° has
 /// `√(π²/9 − 1)` = 0.311 (Mohan et al. §5.6).
 const CHOKED: f64 = 0.311;
+/// How far from its power a held one may draw, as a share of it.
+const HOLDS: f64 = 1e-3;
 /// The voltage, per unit of rated, under which it is an impedance.
 const FLOOR: f64 = 0.5;
 
@@ -36,6 +38,9 @@ pub struct Rectifier {
     power: f64,
     /// The mean square phase voltage at the last commit, V².
     square: f64,
+    /// The one its impedance is made for, and whether it keeps to that until its power is set again.
+    against: f64,
+    held: bool,
     currents: [Complex; 3],
     drawn: Complex,
 }
@@ -57,6 +62,8 @@ impl Rectifier {
             distortion: CHOKED,
             power: 0.0,
             square: rated * rated,
+            against: rated * rated,
+            held: false,
             currents: [Complex::ZERO; 3],
             drawn: Complex::ZERO,
         }
@@ -71,13 +78,25 @@ impl Rectifier {
     /// Sets the power its link took from it over the last step, to draw over the next. A diode bridge gives none back.
     pub fn set_power(&mut self, power: Watts) {
         self.power = kn_math::det::max(power.value(), 0.0);
+        self.against = self.square;
+    }
+
+    /// Has it keep, or no longer keep, the impedance that draws its power at the voltage it had when that was last set,
+    /// while its voltage is within [`HOLDS`] of that one's square. One stepped seldom, far from anybody, then changes
+    /// nothing in its network between its own steps while the supply is quiet.
+    pub const fn hold(&mut self, held: bool) {
+        self.held = held;
     }
 
     fn admittance(&self) -> Complex {
-        let floor = FLOOR * self.rated;
-        let square = 3.0 * kn_math::det::max(self.square, floor * floor);
         let tan = kn_math::det::sqrt(1.0 - DISPLACEMENT * DISPLACEMENT) / DISPLACEMENT;
-        Complex::new(1.0, -tan).scale(self.power / square)
+        Complex::new(1.0, -tan).scale(self.conductance())
+    }
+
+    /// Its conductance a phase, S: all its stamp reads of its state.
+    fn conductance(&self) -> f64 {
+        let floor = FLOOR * self.rated;
+        self.power / (3.0 * kn_math::det::max(self.against, floor * floor))
     }
 
     /// The line-to-line voltage it stands on: what its link's feed is made of.
@@ -142,11 +161,18 @@ impl Element<Complex> for Rectifier {
         }
     }
 
+    fn stamp_key(&self) -> Option<u64> {
+        Some(self.conductance().to_bits())
+    }
+
     fn commit(&mut self, _: &Ctx, v: &[Complex]) {
         let (y, u) = (self.admittance(), phases(v));
         self.currents = u.map(|u| y * u);
         self.drawn = u.iter().zip(&self.currents).fold(Complex::ZERO, |s, (&u, &i)| s + u * i.conj());
         self.square = u.iter().map(|u| u.norm_sqr()).sum::<f64>() / 3.0;
+        if !self.held || (self.square - self.against).abs() > HOLDS * self.against {
+            self.against = self.square;
+        }
     }
 }
 
@@ -208,5 +234,31 @@ mod tests {
         net.get_mut(r).unwrap().set_power(Watts::new(-5e3));
         net.step(DT).unwrap();
         assert!(net.get(r).unwrap().input().abs() < 1e-9);
+    }
+
+    /// Held, it is one impedance while its voltage stays by the one its power was set at: set to 11 kW at 400 V, then at
+    /// 0.02 % less it draws 0.04 % less than that, and at 360 V its 11 kW again.
+    #[test]
+    fn held_it_draws_by_the_voltage_squared_until_that_is_a_thousandth_off() {
+        let mut net = Network::<Complex>::default();
+        let [a, b, c] = [0; 3].map(|_| net.node(Domain::Electric));
+        let supply = [a, b, c, Node::REFERENCE];
+        let source = net.add(Source::balanced(supply, Volts::new(PHASE), 0.0, Ohms::new(1e-6), Henries::new(0.0)));
+        net.set_frequency(RadiansPerSecond::new(OMEGA));
+        let r = net.add(Rectifier::new([a, b, c], Volts::new(400.0)));
+        let mut drawn = |lines: f64, sets: bool| {
+            net.get_mut(source).unwrap().set_balanced(Volts::new(lines * PHASE), 0.0);
+            net.step(DT).unwrap();
+            if sets {
+                let r = net.get_mut(r).unwrap();
+                r.hold(true);
+                r.set_power(Watts::new(11e3));
+            }
+            net.step(DT).unwrap();
+            net.get(r).unwrap().input().re
+        };
+        assert!(close(drawn(1.0, true), 11e3, 1e-6));
+        assert!(close(drawn(0.9998, false), 0.9998 * 0.9998 * 11e3, 1e-6));
+        assert!(close(drawn(0.9, false), 11e3, 1e-6));
     }
 }

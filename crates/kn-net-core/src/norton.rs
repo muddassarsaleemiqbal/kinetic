@@ -113,13 +113,9 @@ impl<S: Scalar> NortonEquivalent<S> {
 
     /// The flows into its terminals at potentials `v`, `Y v − I`.
     pub fn flows(&self, v: &[S], out: &mut [S]) {
-        let n = self.size;
-        for (i, f) in out.iter_mut().enumerate().take(n) {
-            let mut sum = S::ZERO - self.current(i);
-            for j in 0..n {
-                sum += at(&self.admittance, i * n + j) * at(v, j);
-            }
-            *f = sum;
+        let rows = self.admittance.chunks_exact(self.size.max(1));
+        for ((f, row), &source) in out.iter_mut().zip(rows).zip(&self.current) {
+            *f = row.iter().zip(v).fold(S::ZERO - source, |sum, (&y, &x)| sum + y * x);
         }
     }
 
@@ -216,6 +212,11 @@ impl<S: Scalar + serde::Serialize + serde::de::DeserializeOwned> Element<S> for 
         for (j, y) in jac.iter_mut().zip(&self.equivalent.admittance) {
             *j = *y;
         }
+    }
+
+    // A reduced street has some thirty terminals: its flows without its thousand admittances copied out.
+    fn flows(&self, _ctx: &Ctx, v: &[S], flows: &mut [S], _: &mut Vec<S>) {
+        self.equivalent.flows(v, flows);
     }
 
     fn branches(&self) -> &[Branch] {

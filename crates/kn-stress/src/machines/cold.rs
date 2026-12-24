@@ -409,10 +409,10 @@ impl ColdStart {
             s.closed = glowing;
         }
         let glowing = self.glows();
-        for (pack, link) in &self.packs {
+        for (pack, link) in &mut self.packs {
             link.before(&mut self.net, pack, dt);
         }
-        if let Some(donor) = &self.donor {
+        if let Some(donor) = &mut self.donor {
             donor.before(&mut self.net, dt);
         }
         let n = if engaged { STARTER_RATIO } else { 0.0 };

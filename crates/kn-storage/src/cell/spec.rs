@@ -63,7 +63,16 @@ impl CellSpec {
     /// Its impedance at temperature `t` (K, held inside [`super::FITTED`]), each resistance times `scale` (a cell's own spread and its ageing).
     #[must_use]
     pub fn impedance(&self, t: f64, scale: f64) -> Impedance {
-        let a = kn_math::det::exp(self.activation * (1.0 / fitted(t) - 1.0 / T_REF));
+        self.slowed(self.slowing(t), scale)
+    }
+
+    /// How many times its impedance at 25 °C its impedance is at `t` K (Arrhenius).
+    pub(crate) fn slowing(&self, t: f64) -> f64 {
+        kn_math::det::exp(self.activation * (1.0 / fitted(t) - 1.0 / T_REF))
+    }
+
+    /// Its impedance `a` times its own at 25 °C, each resistance times `scale`.
+    pub(crate) fn slowed(&self, a: f64, scale: f64) -> Impedance {
         Impedance {
             r0: self.r0.value() * a * scale,
             r1: self.r1.value() * a * scale,

@@ -422,7 +422,7 @@ impl Axle {
         if let Some(b) = self.pack.bms_mut() {
             b.sense(self.link.voltage());
         }
-        let line = self.pack.companion(dt);
+        let line = self.pack.stamp(dt);
         if line.is_none() && self.omega.abs() < CRAWL {
             self.link.discharge(Ohms::new(DISCHARGE), dt);
         }

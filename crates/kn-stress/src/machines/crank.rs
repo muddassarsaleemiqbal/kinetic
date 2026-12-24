@@ -141,7 +141,7 @@ impl CrankRig {
             Load::Draw(_) if spent => 0.0,
             Load::Draw(a) => a,
             Load::Charge(volts) => {
-                let line = self.battery.companion(Seconds::new(dt));
+                let line = self.battery.stamp(Seconds::new(dt));
                 line.map_or(0.0, |(e, r)| ((e.value() - volts) / r.value()).clamp(-ALTERNATOR, 0.0))
             }
         };

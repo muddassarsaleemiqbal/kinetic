@@ -118,12 +118,12 @@ impl Yard {
         let start = Instant::now();
         let dt = Seconds::new(DT);
         let mut models = 0.0;
-        for l in self.packs.iter().chain(&self.rigs) {
+        for l in self.packs.iter_mut().chain(&mut self.rigs) {
             let phase = (self.time - l.at).rem_euclid(l.period);
             if let Some(s) = self.net.get_mut(l.switch) {
                 s.closed = self.time >= l.at && phase < l.on;
             }
-            l.link.before(&mut self.net, &l.pack, dt);
+            l.link.before(&mut self.net, &mut l.pack, dt);
         }
         let mark = Instant::now();
         if self.net.solve(dt).is_ok() {

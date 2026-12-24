@@ -77,7 +77,7 @@ fn mkr_05_a_runaway_trailer_holds_its_brakes_for_twenty_minutes() {
     let (mut t, mut first, mut charge) = (0.0, 0.0, 0.0);
     // Until the magnets fall under 9 V: 2.25 A each, three quarters of their rating.
     loop {
-        battery.before(&mut net, &pack, dt);
+        battery.before(&mut net, &mut pack, dt);
         net.step(dt).unwrap();
         let reading = battery.after(&net, &mut pack, dt);
         if t == 0.0 {

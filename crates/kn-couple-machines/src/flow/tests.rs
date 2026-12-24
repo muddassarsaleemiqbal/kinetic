@@ -163,7 +163,7 @@ fn a_packs_balance_closes_against_the_network() {
     let mut meters = [PackMeter::new(), PackMeter::new()];
     let mut heat = 0.0;
     for _ in 0..240 * 20 {
-        for (l, p) in links.iter().zip(&packs) {
+        for (l, p) in links.iter().zip(&mut packs) {
             l.before(&mut net, p, DT);
         }
         net.step(DT).unwrap();

@@ -261,6 +261,9 @@ pub struct Network<S: Scalar> {
     /// block's Norton equivalent (`kn-lod-net`).
     #[serde(default)]
     pub(crate) parked: Vec<bool>,
+    /// The elements not parked, in order, as the parts were last found; empty where that is all of them, or not known.
+    #[serde(skip)]
+    pub(crate) awake: Vec<usize>,
 }
 
 impl<S: Scalar> Default for Network<S> {
@@ -311,6 +314,7 @@ impl<S: Scalar> Network<S> {
             in_solve: false,
             misses: 0,
             parked: Vec::new(),
+            awake: Vec::new(),
         }
     }
 

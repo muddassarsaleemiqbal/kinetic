@@ -105,8 +105,13 @@ impl Reactants {
         let had = self.electrodes(reactions);
         let lithium = if had > 0.0 { kn_math::det::clamp(charge / had, 0.0, 1.0) } else { 0.0 };
         let mut energy = 0.0;
+        // The first two share an activation, and so its exponential.
+        let mut last = (f64::NAN, 0.0);
         for ((c, r), fuel) in self.left.iter_mut().zip(reactions).zip([1.0, lithium, lithium]) {
-            let k = r.frequency * kn_math::det::exp(-r.activation / t);
+            if r.activation != last.0 {
+                last = (r.activation, kn_math::det::exp(-r.activation / t));
+            }
+            let k = r.frequency * last.1;
             let left = *c * kn_math::det::exp(-k * dt) * (1.0 - front);
             energy += (*c - left) * r.heat * amp_hours * fuel;
             *c = left;

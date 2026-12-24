@@ -168,7 +168,7 @@ impl Shed {
         if let Some(inverter) = self.net.get_mut(self.inverter) {
             inverter.set_load(load);
         }
-        self.link.before(&mut self.net, &self.pack, dt);
+        self.link.before(&mut self.net, &mut self.pack, dt);
         if self.net.step(dt).is_err() {
             return;
         }

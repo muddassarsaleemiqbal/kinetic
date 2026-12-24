@@ -95,16 +95,15 @@ impl Ocv {
     #[must_use]
     pub fn volts(&self, z: f64, t: f64) -> f64 {
         let z = kn_math::det::clamp(z, 0.0, 1.0);
-        // The segment holding z, by bisection on the uniform grid.
-        let (mut lo, mut hi) = (0_usize, POINTS - 1);
-        while hi - lo > 1 {
-            let mid = (lo + hi) / 2;
-            if real(mid) * STEP <= z {
-                lo = mid;
-            } else {
-                hi = mid;
-            }
+        // The segment holding z: the uniform grid's own by division, put right where the quotient rounded over a point.
+        let near = kn_units::floor_u64(z / STEP).and_then(|k| usize::try_from(k).ok()).unwrap_or(0);
+        let mut lo = near.min(POINTS - 2);
+        if real(lo) * STEP > z {
+            lo = lo.saturating_sub(1);
+        } else if lo + 2 < POINTS && real(lo + 1) * STEP <= z {
+            lo += 1;
         }
+        let hi = lo + 1;
         let s = (z - real(lo) * STEP) / STEP;
         let (s2, s3) = (s * s, s * s * s);
         let h00 = 2.0 * s3 - 3.0 * s2 + 1.0;

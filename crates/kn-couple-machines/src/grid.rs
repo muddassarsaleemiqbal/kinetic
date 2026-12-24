@@ -53,8 +53,8 @@ impl PackLink {
     }
 
     /// Before the network's step: stamps the pack's Thevenin line over `dt`, or nothing while it is open.
-    pub fn before(&self, net: &mut Network<f64>, pack: &Pack, dt: Seconds) {
-        self.stamp(net, pack.companion(dt));
+    pub fn before(&self, net: &mut Network<f64>, pack: &mut Pack, dt: Seconds) {
+        self.stamp(net, pack.stamp(dt));
     }
 
     /// Before the network's step: stamps any store's Thevenin line there in a pack's place, a string of supercapacitors' for one, or nothing.

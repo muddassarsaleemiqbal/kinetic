@@ -33908,3 +33908,24 @@ speed work, and left out there if it does not. The package has code of its own f
 build that.
 
 **Also.** It does not replace asking for less memory: a vector made inside a parallel loop each step is still work.
+
+## 1317. A pack's cells are worked out once a step, and the town's grid only where it changed (scene L4, speed list S44; `kn-storage` `pack.rs`, `cell/`, `kn-net-core` `standing.rs`, `kn-stress` `lod/ev.rs`) (2026-12-24)
+
+**The gap.** L4 took 28 to 34 ms a frame for its 2.8. Three quarters of that was the packs of cars on their charging posts that were not charging yet; the rest, the same grid stamped and factorised whole every step.
+
+**Decided, same bits.**
+- **Each cell once.** A pack asks every cell for its line three times a step: for the stamp, at the start of its own step, and inside the cell's. They are one sum (`cell::state::Start`), so `Pack::stamp` works them out ahead and the step after it takes them; anything that touches a cell throws them away. What a temperature does (an exponential and a power) is kept from one cell to the next, and a voltage table's segment is found by a division, not a search. `PackLink::before` takes the pack to change.
+- **A heavy part keeps its stamp.** A large part already restamps only what changed (`standing.rs`); now one of fewer than 1,000 unknowns does too where its elements are dense, as a station's reduced streets are (sixteen terminals each). Whether it is worth it is judged by the matrix entries summed again, not by how many elements changed. A rectifier says when its stamp is the same (`stamp_key`), an equivalent gives its flows without its matrix, and a network with parked elements commits the others alone.
+- A solve's scratch is no part of a save: two networks alike in all that matters saved different bytes.
+
+**Decided, new results.**
+- A car waiting for its supply has its pack stepped as seldom as one that charges: every change is still met on its own tick, and rest is exact at any step.
+- A car stepped seldom holds its charger's impedance between its steps (`Rectifier::hold`), so its power goes by the voltage squared while that is within a thousandth of what its power was set at. Before, the last digits of every post's voltage changed the whole matrix every step.
+
+**Turned down.** Holding the impedance for a car near by, or in the yard: there it is stepped every tick anyway.
+
+**Measured** (cloud Xeon 2.8 GHz, 4 threads, five runs of each in turn, 07668b14 against this on it): L4 over its first second 24.6 to 4.6 ms a frame, its worst 32.1 to 11.2; from its tenth second, 71 cars charging, 10.2 to 5.0, worst 17.2 to 11.9. Its budget is 2.8 and 8.5, so S44 stays open: what is left is the packs and chargers of the cars that charge.
+
+**Hashes.** L4's is new by design. The machine scenes (M3, M5) hash their save's bytes, which no longer hold the solves' scratch, so theirs are new too; with the scratch still in the save they were the same. C, D and DW5 keep theirs.
+
+**Tests:** `a_small_part_heavy_with_equivalents_is_stamped_from_its_last_stamp_bit_for_bit` (`kn-net-ac`, against `Settings::check`), `held_it_draws_by_the_voltage_squared_until_that_is_a_thousandth_off` (`rectifier.rs`), and the ones there: the reduced town against its whole twin, and the town bit for bit from a save.

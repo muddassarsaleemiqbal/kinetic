@@ -152,11 +152,11 @@ impl Donor {
         self.now = Jumping { help, sparked, lights, blown: self.now.blown, ..Jumping::default() };
     }
 
-    pub(super) fn before(&self, net: &mut Network<f64>, dt: Seconds) {
+    pub(super) fn before(&mut self, net: &mut Network<f64>, dt: Seconds) {
         if self.now.help == Help::Module {
             self.link.stamp(net, Some(self.module.companion(dt)));
         } else {
-            self.link.before(net, &self.pack, dt);
+            self.link.before(net, &mut self.pack, dt);
         }
     }
 

@@ -3,7 +3,9 @@
 //! grid; it lets go when the supply leaves its band and starts again a while after it returns.
 //!
 //! Far away the pack is stepped at 60 or 10 Hz, each step covering the ticks since its last (`lod-networks.md` §5), so
-//! it takes every coulomb it is given at any rate; a supply that leaves its band brings it back to every tick at once.
+//! it takes every coulomb it is given at any rate; whatever changes, a supply that leaves its band or comes back to it, is
+//! met on its own tick. Its charger stands as one impedance between two of its steps, so a street of cars charging
+//! leaves the grid's matrix as it was at most ticks.
 
 use kn_lod_net::Cadence;
 use kn_math::Complex;
@@ -97,8 +99,8 @@ impl Ev {
             self.good = if within(COMES_BACK) { self.good.or(Some(now)) } else { None };
             self.on = self.good.is_some_and(|since| now >= since + WAITS + self.key * 37 % WAITS);
         }
-        // Whatever changes brings the pack up to now at the current it has carried since its last step.
-        let divisor = if self.on { divisor } else { 1 };
+        // Whatever changes brings the pack up to now at the current it has carried since its last step; at rest, waiting
+        // for its supply, it is stepped no oftener than it is charging.
         let mut due = if divisor < self.divisor { self.cadence.set_divisor(divisor, self.key, now) } else { None };
         if divisor > self.divisor {
             let _ = self.cadence.set_divisor(divisor, self.key, now);
@@ -109,6 +111,7 @@ impl Ev {
         self.cadence.stepped(now);
         self.charge(tick * f64::from(u32::try_from(ticks).unwrap_or(u32::MAX)));
         if let Some(post) = net.get_mut(self.post) {
+            post.hold(divisor > 1);
             post.set_power(Watts::new(self.asks));
         }
     }
@@ -121,7 +124,7 @@ impl Ev {
         self.taken += volts * self.current * dt;
         self.coulombs += self.current * dt;
         let allowed = self.pack.limits().map_or(CURRENT, |(_, c)| kn_math::det::min(c.value(), CURRENT));
-        self.current = match self.pack.companion(h).filter(|_| self.on) {
+        self.current = match self.pack.stamp(h).filter(|_| self.on) {
             Some((e, r)) if r.value() > 0.0 => kn_math::det::clamp((TOP - e.value()) / r.value(), 0.0, allowed),
             _ => 0.0,
         };

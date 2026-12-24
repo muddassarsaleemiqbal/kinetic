@@ -63,6 +63,10 @@ const DIRTY: u8 = 2;
 /// the circuit fuzz's worst element current differed from an every-step solve's by 1.5e-11 A).
 const REFINE: u32 = 2;
 
+/// The most elements awake, where others are parked, that commit one after another: a town of 26,000 cables has some
+/// 1,500 awake, and going over all of them side by side to find those cost more than their commits.
+const IN_TURN: usize = 2048;
+
 /// The longest a part goes untracked after a commit changed its stamp, steps.
 const LONGEST_COOLDOWN: u32 = 64;
 
@@ -317,7 +321,14 @@ impl<S: Scalar> Network<S> {
                 }
             }
         };
-        if self.settings.parallel && self.elements.len() > commits_per_task {
+        if self.built && (1..=IN_TURN).contains(&self.awake.len()) {
+            let mut state = (Vec::new(), Vec::new(), Stamp::default(), Stamp::default());
+            for &g in &self.awake {
+                if let Some(e) = self.elements.get_mut(g) {
+                    commit_one(&mut state, (g, e));
+                }
+            }
+        } else if self.settings.parallel && self.elements.len() > commits_per_task {
             self.elements
                 .par_iter_mut()
                 .enumerate()

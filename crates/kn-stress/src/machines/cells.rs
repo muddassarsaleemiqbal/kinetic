@@ -292,7 +292,7 @@ impl CellLab {
             c.set(charger);
         }
         self.talk();
-        self.link.before(&mut self.net, &self.pack, dt);
+        self.link.before(&mut self.net, &mut self.pack, dt);
         if self.net.solve(dt).is_ok() {
             self.net.commit();
         }

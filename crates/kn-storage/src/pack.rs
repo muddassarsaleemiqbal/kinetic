@@ -25,6 +25,7 @@ pub use thermal::Thermal;
 
 use kn_units::{Amps, Ohms, Seconds, Volts, Watts};
 
+use crate::cell::state::{Start, Warmth};
 use crate::cell::{Cell, CellSpec, Chemistry};
 use crate::lithium::{Aged, Ageing, Reactants, ageing, reactions, stress};
 
@@ -60,6 +61,12 @@ pub struct Pack {
     power: Power,
     #[serde(skip)]
     scratch: Vec<(f64, f64)>,
+    /// Where each cell's next step begins, worked out ahead for a step this long (s), as long as nothing has touched the
+    /// cells since.
+    #[serde(skip)]
+    ahead: Option<f64>,
+    #[serde(skip)]
+    starts: Vec<Start>,
 }
 
 impl Pack {
@@ -87,6 +94,8 @@ impl Pack {
             outside: 0.0,
             power: Power::default(),
             scratch: Vec::with_capacity(count),
+            ahead: None,
+            starts: Vec::new(),
             spec,
         }
     }
@@ -117,6 +126,7 @@ impl Pack {
     /// Gives every cell a manufacturing spread, drawn from `seed`: capacity within ±`capacity` and resistance within
     /// ±`resistance` of the spec (fractions), uniformly (`machines.md` §4: seeded, never the wall clock).
     pub fn spread(&mut self, seed: u64, capacity: f64, resistance: f64) {
+        self.ahead = None;
         let mut rng = SplitMix64::new(seed);
         for cell in &mut self.cells {
             let (a, b) = (rng.symmetric(), rng.symmetric());
@@ -128,14 +138,34 @@ impl Pack {
     /// `E_eq − R_eq I` (discharge positive). `None` while its contactors are open, its fuse has blown or a cell is frozen.
     #[must_use]
     pub fn companion(&self, dt: Seconds) -> Option<(Volts, Ohms)> {
+        self.line(|_, cell| cell.companion(&self.spec, dt.value()))
+    }
+
+    /// Its line as [`Pack::companion`] gives it, its cells' part of the step after it kept: a pack whose next step is
+    /// `dt` long is stamped and then stepped for the cost of one of them.
+    pub fn stamp(&mut self, dt: Seconds) -> Option<(Volts, Ohms)> {
+        let dt = dt.value();
+        if self.ahead != Some(dt) {
+            let mut starts = core::mem::take(&mut self.starts);
+            starts.clear();
+            let mut warmth = Warmth::new(&self.spec, self.cells.first().map_or(crate::cell::T_REF, Cell::temperature));
+            starts.extend(self.cells.iter().map(|c| c.start(&self.spec, dt, &mut warmth)));
+            (self.starts, self.ahead) = (starts, Some(dt));
+        }
+        let open = (0.0, f64::INFINITY);
+        self.line(|k, c| self.starts.get(k).filter(|_| !c.open()).map_or(open, |s| c.terminals(s)))
+    }
+
+    /// Its line from its cells' own.
+    fn line(&self, each: impl Fn(usize, &Cell) -> (f64, f64)) -> Option<(Volts, Ohms)> {
         let mut r_extra = 0.0;
         if let Some(b) = &self.bms {
             r_extra = b.path()?;
         }
         let bleed = self.bms.as_ref().map_or(f64::INFINITY, |b| b.bleed);
         let (mut e, mut r) = (0.0, r_extra);
-        for ((cell, &bleeding), &v) in self.cells.iter().zip(&self.bleeding).zip(&self.volts) {
-            let (ei, ri) = cell.companion(&self.spec, dt.value());
+        for (k, ((cell, &bleeding), &v)) in self.cells.iter().zip(&self.bleeding).zip(&self.volts).enumerate() {
+            let (ei, ri) = each(k, cell);
             if !ri.is_finite() {
                 return None;
             }
@@ -153,7 +183,7 @@ impl Pack {
     pub fn advance(&mut self, current: Amps, dt: Seconds) -> Volts {
         let dt = dt.value();
         let extra = self.bms.as_ref().map_or(0.0, |b| b.path().unwrap_or(0.0));
-        let line = self.companion(Seconds::new(dt)).map(|(e, r)| (e.value(), r.value() - extra));
+        let line = self.stamp(Seconds::new(dt)).map(|(e, r)| (e.value(), r.value() - extra));
         let open = line.is_none();
         if let Some(b) = &mut self.bms {
             // The pre-charge resistor stands in the way of an inrush, and so does an open contactor.
@@ -177,9 +207,11 @@ impl Pack {
         self.spots.resize(self.cells.len(), Spot::default());
         let mut total = 0.0;
         let mut power = Power::default();
-        for ((((((cell, v), q), r), &bleeding), aged), spot) in self
+        self.ahead = None;
+        for (((((((cell, start), v), q), r), &bleeding), aged), spot) in self
             .cells
             .iter_mut()
+            .zip(&self.starts)
             .zip(&mut self.volts)
             .zip(&mut self.heat)
             .zip(&mut self.reactants)
@@ -188,7 +220,7 @@ impl Pack {
             .zip(&mut self.spots)
         {
             let b = if bleeding { *v / bleed } else { 0.0 };
-            let step = cell.advance(&self.spec, i + b, dt);
+            let step = cell.advance_from(start, &self.spec, i + b, dt);
             *v = step.terminal;
             *q = step.heat;
             let mut stays = 0.0;
@@ -259,6 +291,7 @@ impl Pack {
 
     /// The cells, to change (a short, a state of charge, a temperature).
     pub fn cells_mut(&mut self) -> &mut [Cell] {
+        self.ahead = None;
         &mut self.cells
     }
 
@@ -276,6 +309,7 @@ impl Pack {
 
     /// Sets every cell's temperature, K (and the row the heat steps from).
     pub fn set_temperature(&mut self, t: f64) {
+        self.ahead = None;
         for (cell, slot) in self.cells.iter_mut().zip(&mut self.temperatures) {
             cell.set_temperature(&self.spec, t);
             *slot = t;

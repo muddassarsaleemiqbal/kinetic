@@ -142,6 +142,10 @@ impl<S: Scalar> Network<S> {
                 c.ports = true;
             }
         }
+        self.awake.clear();
+        if self.parked.contains(&true) {
+            self.awake.extend((0..self.elements.len()).filter(|&g| !parked(g)));
+        }
         self.store_elements.clear();
         for (g, e) in self.elements.iter().enumerate() {
             if let Some(super::Store(s)) = e.store().filter(|_| !parked(g)) {

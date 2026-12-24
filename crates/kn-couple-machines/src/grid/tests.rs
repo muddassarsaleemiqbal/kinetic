@@ -46,7 +46,7 @@ fn a_pack_on_the_network_is_the_pack_stepped_with_the_current_it_carries() {
     let (mut pack, mut twin) = (battery(), battery());
     let mut last = (0.0, 0.0);
     for _ in 0..240 * 30 {
-        link.before(&mut net, &pack, DT);
+        link.before(&mut net, &mut pack, DT);
         net.step(DT).unwrap();
         let reading = link.after(&net, &mut pack, DT);
         let by_hand = twin.advance(reading.current, DT);

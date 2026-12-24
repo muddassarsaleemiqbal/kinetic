@@ -20,13 +20,22 @@ use crate::Scalar;
 use crate::element::Ctx;
 use kn_sparse::Lu;
 
-/// The unknowns from which a part keeps its stamp: below it a whole stamp costs less than the bookkeeping.
+/// The unknowns from which a part keeps its stamp, and the matrix entries, in all and to an element, that its elements
+/// add to from which one of fewer does (a town's station, whose reduced streets are equivalents of some sixteen
+/// terminals each): below them a whole stamp costs less than the bookkeeping.
 const LARGE: usize = 1000;
-/// The most of its elements stamped again, as one in this many; past it the whole part is.
-const FEW: usize = 8;
+const HEAVY: (usize, usize) = (4_000, 32);
+/// The most stamped again, as one of its elements' matrix entries in this many; past it the whole part is.
+const FEW: usize = 2;
 /// The elements a part's flows are summed side by side from, and those a task takes.
 const MANY: usize = 4096;
 const TASK: usize = 512;
+
+/// The nodes, ascending, that a stamp changes at, and the elements on them, in the elements' order.
+struct Near {
+    nodes: Vec<usize>,
+    elements: Vec<usize>,
+}
 
 /// What the last solve left.
 #[derive(Default)]
@@ -39,6 +48,8 @@ pub(super) struct Standing<S: Scalar> {
     /// The elements (by their place in the part) that may change by themselves at a commit, each with its
     /// `Element::stamp_key` at the solve.
     loose: Vec<(usize, Option<u64>)>,
+    /// The matrix entries its elements add to, found once; none for a part neither large nor heavy, which keeps nothing.
+    entries: Option<usize>,
     /// The elements on each local node: `on[starts[n]..starts[n + 1]]`, ascending; found once.
     starts: Vec<usize>,
     on: Vec<usize>,
@@ -85,7 +96,15 @@ impl<S: Scalar> Standing<S> {
 impl<S: Scalar> Component<S> {
     /// Keeps the solve just made, whose residual was found last, for the next to start from.
     pub(super) fn stand(&mut self, around: Around<'_, S>) {
-        if !around.latency || !around.lean || self.nodes.len() < LARGE {
+        if !around.latency || !around.lean {
+            return;
+        }
+        let entries = *self.standing.entries.get_or_insert_with(|| {
+            let entries = self.terms.iter().map(|t| t.len() * t.len()).sum();
+            let heavy = entries >= HEAVY.0 && entries >= HEAVY.1 * self.terms.len();
+            if heavy || self.nodes.len() >= LARGE { entries } else { 0 }
+        });
+        if entries == 0 {
             return;
         }
         let mut s = core::mem::take(&mut self.standing);
@@ -146,11 +165,14 @@ impl<S: Scalar> Component<S> {
         // One whose key is what it was at that solve reads the same state, a breaker no commit has opened.
         let element = |k: usize| self.elements.get(k).and_then(|&g| around.all.get(g));
         let changed = self.maybe_changed(|k, key| key.is_none() || element(k).and_then(|e| e.stamp_key()) != key);
-        if changed.len() * FEW > self.elements.len() {
+        let mut s = core::mem::take(&mut self.standing);
+        let near = self.near(&s, &changed);
+        let entries: usize = near.elements.iter().filter_map(|&k| self.terms.get(k)).map(|t| t.len() * t.len()).sum();
+        if entries * FEW > s.entries.unwrap_or(0) {
+            self.standing = s;
             return false;
         }
-        let mut s = core::mem::take(&mut self.standing);
-        self.sum_again(&mut s, lu, around, &changed);
+        self.sum_again(&mut s, lu, around, (&changed, &near));
         b.clear();
         // Written as the whole stamp's arithmetic goes: the flows taken from zero, then the shunt's.
         b.extend(
@@ -173,15 +195,32 @@ impl<S: Scalar> Component<S> {
         self.misses += u64::from(!same_bits(&matrix, lu.values()) || !same_bits(&rhs, b));
     }
 
-    /// Sums again the matrix entries, the shunts and the flows that the elements `changed` add to, from every element on
-    /// their nodes.
-    fn sum_again(&mut self, s: &mut Standing<S>, lu: &mut Lu<S>, around: Around<'_, S>, changed: &[usize]) {
+    /// The nodes the elements `changed` are on, and every element on those.
+    fn near(&self, s: &Standing<S>, changed: &[usize]) -> Near {
+        let on = |&k: &usize| self.terms.get(k).map_or(&[][..], Vec::as_slice).iter().copied();
+        let mut nodes: Vec<usize> = changed.iter().flat_map(on).filter(|&n| n != 0).collect();
+        nodes.sort_unstable();
+        nodes.dedup();
+        let mut elements: Vec<usize> = nodes.iter().flat_map(|&n| s.at(n)).copied().collect();
+        elements.sort_unstable();
+        elements.dedup();
+        Near { nodes, elements }
+    }
+
+    /// Sums again the matrix entries, the shunts and the flows that the elements `changed` add to, from every element
+    /// `near` them.
+    fn sum_again(
+        &mut self,
+        s: &mut Standing<S>,
+        lu: &mut Lu<S>,
+        around: Around<'_, S>,
+        (changed, near): (&[usize], &Near),
+    ) {
         s.fresh.resize(lu.stored(), S::ZERO);
         s.marks.resize(lu.stored(), false);
         s.slots.clear();
-        let mut nodes = Vec::new();
+        let nodes = &near.nodes;
         for &k in changed {
-            nodes.extend(self.terms.get(k).map_or(&[][..], Vec::as_slice).iter().copied().filter(|&n| n != 0));
             for &slot in self.slots.get(k).map_or(&[][..], Vec::as_slice) {
                 if let Some(mark) = s.marks.get_mut(slot).filter(|m| !**m) {
                     *mark = true;
@@ -189,19 +228,13 @@ impl<S: Scalar> Component<S> {
                 }
             }
         }
-        nodes.sort_unstable();
-        nodes.dedup();
-        let mut near = Vec::new();
-        for &n in &nodes {
-            near.extend_from_slice(s.at(n));
+        for &n in nodes {
             if let Some(sum) = s.sums.get_mut(n) {
                 *sum = S::ZERO;
             }
         }
-        near.sort_unstable();
-        near.dedup();
         let w = &mut self.work;
-        for &k in &near {
+        for &k in &near.elements {
             let (Some(t), Some(slots)) = (self.terms.get(k), self.slots.get(k)) else { continue };
             let Some(e) = self.elements.get(k).and_then(|&g| around.all.get(g)) else { continue };
             evaluate_at(&self.x, e.as_ref(), around.ctx, t, (&mut w.v, &mut w.f, &mut w.j));
@@ -221,7 +254,7 @@ impl<S: Scalar> Component<S> {
                 }
             }
         }
-        for &n in &nodes {
+        for &n in nodes {
             // Its diagonal entry, summed again: each element on it has that entry.
             let entry = self.diagonal.get(n - 1).and_then(|&slot| s.fresh.get_mut(slot));
             let (Some(d), Some(y)) = (self.domains.get(n), entry) else { continue };
@@ -281,7 +314,10 @@ impl<S: Scalar> Component<S> {
         w.sums.resize(x.len(), S::ZERO);
         for (&g, t) in self.elements.iter().zip(&self.terms) {
             let Some(e) = around.all.get(g) else { continue };
-            evaluate_at(x, e.as_ref(), around.ctx, t, (&mut w.v, &mut w.f, &mut w.j));
+            w.v.clear();
+            w.v.extend(t.iter().map(|&k| x.get(k).copied().unwrap_or(S::ZERO)));
+            super::zeroed(&mut w.f, t.len());
+            e.flows(around.ctx, &w.v, &mut w.f, &mut w.j);
             add_flows(&mut w.sums, t, &w.f);
         }
     }

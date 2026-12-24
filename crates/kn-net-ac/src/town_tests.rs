@@ -4,8 +4,8 @@
 use kn_math::Complex;
 use kn_units::{Amps, Henries, Ohms, RadiansPerSecond, Seconds, VoltAmperes, Volts, Watts};
 
-use crate::{Breaker, Fault, FaultKind, Line, Load, Source, Transformer};
-use kn_net_core::{Domain, Handle, Network, Node, Settings};
+use crate::{Breaker, Fault, FaultKind, Line, Load, Rectifier, Source, Transformer};
+use kn_net_core::{Domain, Handle, Network, Node, Norton, NortonEquivalent, Settings};
 
 const DT: Seconds = Seconds::new(1.0 / 240.0);
 const OMEGA: f64 = 100.0 * core::f64::consts::PI;
@@ -70,4 +70,41 @@ fn a_town_stamped_from_its_last_stamp_is_the_whole_stamp_bit_for_bit() {
     for (i, (made, whole)) in run(true).iter().zip(&run(false)).enumerate() {
         assert!((made - whole).abs() < 1e-7 * whole.max(1.0), "street {i}: {made} A against {whole}");
     }
+}
+
+/// So is a small part's that is heavy with equivalents: twenty-four reduced streets of thirty terminals, each with a
+/// car's charger on it, one of which changes its power every other step while the rest draw nothing.
+#[test]
+fn a_small_part_heavy_with_equivalents_is_stamped_from_its_last_stamp_bit_for_bit() {
+    let settings = Settings { latency: true, check: true, ..Settings::default() };
+    let mut net = Network::<Complex>::new(settings);
+    net.set_frequency(RadiansPerSecond::new(OMEGA));
+    let [a, b, c] = nodes(&mut net);
+    let star = [a, b, c, Node::REFERENCE];
+    net.add(Source::balanced(star, Volts::new(231.0), 0.0, Ohms::new(0.001), Henries::new(0.01 / OMEGA)));
+    let mut posts = Vec::new();
+    for street in 0..24_u32 {
+        let own: [Node; 27] = nodes(&mut net);
+        let terminals: Vec<Node> = [a, b, c].into_iter().chain(own).collect();
+        let mut e = NortonEquivalent::open(30);
+        for k in 3..30 {
+            let y = Complex::new(20.0 + f64::from(street), -3.0 - f64::from(u32::try_from(k).unwrap()));
+            e.add_branch(k % 3, k, y);
+            e.add_branch(k, 3 + (k + 4) % 27, y.scale(0.01));
+        }
+        let handle = net.add(Norton::new(&terminals));
+        net.get_mut(handle).unwrap().set(e);
+        posts.push(net.add(Rectifier::new([own[0], own[1], own[2]], Volts::new(400.0))));
+    }
+    for (step, &post) in posts.iter().take(12).enumerate() {
+        if step % 2 == 1 {
+            net.get_mut(post).unwrap().set_power(Watts::new(11_000.0));
+        }
+        net.solve(DT).unwrap();
+        assert!(net.report().converged, "step {step}");
+        net.commit();
+    }
+    assert_eq!(net.latency_misses(), 0);
+    let given = |k: usize| net.get(posts[k]).unwrap().input().re;
+    assert!(given(3) > 1_000.0 && given(4) == 0.0, "{} W and {}", given(3), given(4));
 }

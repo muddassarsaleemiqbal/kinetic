@@ -78,7 +78,7 @@ impl Wiring {
         self.turned += rate * dt;
         let turning = PortMotion::Turning { angle: Radians::new(self.turned), rate: RadiansPerSecond::new(rate) };
         self.net.set_motion(self.alternator, turning);
-        for (pack, link) in &self.batteries {
+        for (pack, link) in &mut self.batteries {
             link.before(&mut self.net, pack, Seconds::new(dt));
         }
         let _ = self.net.step(Seconds::new(dt));

@@ -70,7 +70,7 @@ const SUFFICIENT: f64 = 5e-3;
 const FRACTIONS: [f64; 6] = [1.0, 0.5, 0.25, 0.125, 0.0625, 0.03125];
 
 /// The work a component's solves did since the profile last took it (`kn_math::profile`).
-#[derive(Clone, Copy, Debug, Default, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Counts {
     pub(crate) solves: u64,
     pub(crate) iterations: u64,
@@ -157,10 +157,13 @@ pub(crate) struct Component<S: Scalar> {
     /// them) and nothing has moved them since.
     pub(crate) residual_here: Option<f64>,
     /// The linear elements' part of this solve's stamps, from its first (see [`Linear`]), and whether the last stamp
-    /// took its flows from it.
+    /// took its flows from it. A solve's own, so no part of a save.
+    #[serde(skip)]
     linear: Linear<S>,
     /// Whether `linear` holds this solve's linear stamps.
+    #[serde(skip)]
     linear_kept: bool,
+    #[serde(skip)]
     cached: bool,
     /// Whether a junction whose limit is its damping limited its step at the last stamp ([`Limit::Junction`]).
     limited: bool,
@@ -183,7 +186,8 @@ pub(crate) struct Component<S: Scalar> {
     /// The length of the last of the shorter steps its elements were stepped in, when the step's own length had no
     /// root its Newton's method reached: they commit over it (`network::substep`).
     pub(crate) commit_dt: Option<f64>,
-    /// Its work, for the profile.
+    /// Its work, for the profile, so no part of a save: how a stamp was made changes it and nothing else.
+    #[serde(skip)]
     pub(crate) counts: Counts,
     /// Whether its next solve may be skipped: its last solve left it where it was and nothing it reads has changed
     /// since (exact latency, `network/latency.rs`).
@@ -237,11 +241,12 @@ pub(crate) struct Component<S: Scalar> {
     #[serde(skip)]
     pub(crate) misses: u64,
     /// Buffers reused by every stamp and iteration, so a solve allocates nothing after its first.
+    #[serde(skip)]
     work: Work<S>,
 }
 
 /// A component's reused buffers.
-#[derive(Default, serde::Serialize, serde::Deserialize)]
+#[derive(Default)]
 struct Work<S: Scalar> {
     /// The flows into each node, summed by a stamp.
     sums: Vec<S>,
@@ -276,7 +281,7 @@ struct Work<S: Scalar> {
 /// the floating nodes' gigohm paths that moved its Newton steps 80 to 400 times their tolerance, and it ran out its
 /// iterations. So a solve whose residual is within tolerance while its step is not stamps its linear elements again,
 /// from where it is.
-#[derive(Default, serde::Serialize, serde::Deserialize)]
+#[derive(Default)]
 struct Linear<S: Scalar> {
     /// Their summed matrix entries, as [`Lu::values`] stores them.
     values: Vec<S>,

@@ -15,7 +15,7 @@
 
 use super::Chemistry;
 use super::ocv::{T_REF, fitted};
-use super::spec::CellSpec;
+use super::spec::{CellSpec, Impedance};
 use crate::lead_acid::{
     Condition, Kibam, OVER_DISCHARGE, THAW_MARGIN, THERMONEUTRAL, Wells, acceptance, freezing_point, given,
 };
@@ -41,6 +41,34 @@ pub struct Step {
     pub gassing: f64,
     /// The power the gas carries off, W.
     pub gas: f64,
+}
+
+/// What a cell's step begins from, worked out once for the network's stamp and the step after it: its line without a
+/// short, its open-circuit voltage without hysteresis, its impedance and what its pairs keep of themselves over the step.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Start {
+    line: (f64, f64),
+    equilibrium: f64,
+    impedance: Impedance,
+    keeps: (f64, f64),
+    /// How much faster it ages and leaks than at 25 °C.
+    warm: f64,
+}
+
+/// What a temperature does to a cell of one spec, kept from one cell of a pack to the next: a pack at rest is all one
+/// temperature.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Warmth {
+    at: f64,
+    slowing: f64,
+    warm: f64,
+}
+
+impl Warmth {
+    /// At `t` K.
+    pub(crate) fn new(spec: &CellSpec, t: f64) -> Self {
+        Self { at: t, slowing: spec.slowing(t), warm: kn_math::det::pow(2.0, (fitted(t) - T_REF) / 10.0) }
+    }
 }
 
 /// One cell's state.
@@ -128,13 +156,18 @@ impl Cell {
         spec.wells.as_ref().map_or(self.wells.total() <= 0.0, |k| self.wells.level(k, self.temperature) <= 0.0)
     }
 
-    /// The Thevenin line of its chemistry over a step of `dt` seconds, `(E_eq, R_eq)` in V and Ω, without a short.
-    fn line(&self, spec: &CellSpec, dt: f64) -> (f64, f64) {
-        let z = spec.impedance(self.temperature, self.scale() * self.thin(spec));
+    /// Where a step of `dt` seconds begins, its line `(E_eq, R_eq)` in V and Ω.
+    pub(crate) fn start(&self, spec: &CellSpec, dt: f64, warmth: &mut Warmth) -> Start {
+        if warmth.at.to_bits() != self.temperature.to_bits() {
+            *warmth = Warmth::new(spec, self.temperature);
+        }
+        let z = spec.slowed(warmth.slowing, self.scale() * self.thin(spec));
         let a1 = kn_math::det::exp(-dt / z.tau1);
         let a2 = kn_math::det::exp(-dt / z.tau2);
-        let e = self.open_circuit(spec) - a1 * self.v1 - a2 * self.v2;
-        (e, z.r0 + z.r1 * (1.0 - a1) + z.r2 * (1.0 - a2))
+        let equilibrium = self.equilibrium(spec);
+        let e = equilibrium + spec.hysteresis.value() * self.h - a1 * self.v1 - a2 * self.v2;
+        let line = (e, z.r0 + z.r1 * (1.0 - a1) + z.r2 * (1.0 - a2));
+        Start { line, equilibrium, impedance: z, keeps: (a1, a2), warm: warmth.warm }
     }
 
     /// Its resistances against its spec's: its spread, its age, and the plates it has left.
@@ -153,14 +186,13 @@ impl Cell {
     }
 
     /// Whether it carries nothing: frozen, or its plates all dry.
-    fn open(&self) -> bool {
+    pub(crate) fn open(&self) -> bool {
         self.frozen || self.condition.active() < 1e-3
     }
 
     /// A lead-acid cell given `amps` over a step of `dt`: its terminal voltage and its gassing current.
-    fn charge(&self, spec: &CellSpec, wells: &Kibam, amps: f64, dt: f64) -> (f64, f64) {
-        let ((e, r), thin) = (self.line(spec, dt), self.thin(spec));
-        let z = spec.impedance(self.temperature, self.scale() * thin);
+    fn charge(&self, spec: &CellSpec, wells: &Kibam, amps: f64, start: &Start) -> (f64, f64) {
+        let ((e, r), z, thin) = (start.line, start.impedance, self.thin(spec));
         // The charge law's resistance is the whole of the cell's, cold and worn as its own is.
         let cold = z.r0 / (thin * kn_math::det::max(spec.r0.value(), f64::MIN_POSITIVE));
         let whole = acceptance(self.amp_hours(spec), self.wells.plates(wells)) * cold;
@@ -175,36 +207,52 @@ impl Cell {
     #[must_use]
     pub fn companion(&self, spec: &CellSpec, dt: f64) -> (f64, f64) {
         if self.open() {
-            return (0.0, f64::INFINITY);
+            (0.0, f64::INFINITY)
+        } else {
+            self.terminals(&self.start(spec, dt, &mut Warmth::new(spec, self.temperature)))
         }
-        let (e, r) = self.line(spec, dt);
+    }
+
+    /// The line at the terminals of a cell that is not open, from its step's start.
+    pub(crate) fn terminals(&self, start: &Start) -> (f64, f64) {
+        let (e, r) = start.line;
         let k = 1.0 + r * self.short;
         (e / k, self.charging.unwrap_or(r / k))
     }
 
     /// Advances it over `dt` seconds carrying `current` at its terminals (discharge positive).
     pub fn advance(&mut self, spec: &CellSpec, current: f64, dt: f64) -> Step {
+        let start = self.start(spec, dt, &mut Warmth::new(spec, self.temperature));
+        self.advance_from(&start, spec, current, dt)
+    }
+
+    /// Advances it from its step's `start`, which must be its own at this `dt` as it stands.
+    pub(crate) fn advance_from(&mut self, start: &Start, spec: &CellSpec, current: f64, dt: f64) -> Step {
         let t = self.temperature;
-        let warm = kn_math::det::pow(2.0, (fitted(t) - T_REF) / 10.0);
+        let warm = start.warm;
         if self.open() {
             if spec.wells.is_some() && !self.frozen {
                 self.condition.step(self.wells.total(), warm, 0.0, dt);
             }
             return Step::default();
         }
-        let given = spec.wells.as_ref().filter(|_| current < 0.0).map(|k| self.charge(spec, k, -current, dt));
+        let given = spec.wells.as_ref().filter(|_| current < 0.0).map(|k| self.charge(spec, k, -current, start));
         self.charging = None;
-        let (e_t, r_t) = self.companion(spec, dt);
+        let (e_t, r_t) = self.terminals(start);
         let (terminal, gassing) = given.unwrap_or((e_t - r_t * current, 0.0));
         self.charging = given.map(|(v, _)| (v - e_t) / -current);
         let i = current + terminal * self.short + gassing;
-        let u = self.equilibrium(spec);
+        let u = start.equilibrium;
         let reversible = -i * t * spec.ocv.entropic(t);
         let heat =
             i * (u - terminal) + reversible + terminal * terminal * self.short + gassing * (terminal - THERMONEUTRAL);
-        let z = spec.impedance(t, self.scale());
-        let a1 = kn_math::det::exp(-dt / z.tau1);
-        let a2 = kn_math::det::exp(-dt / z.tau2);
+        // Its pairs relax at their own rate, whatever acid its plates have used up.
+        let (z, (a1, a2)) = if spec.wells.is_none() {
+            (start.impedance, start.keeps)
+        } else {
+            let z = spec.impedance(t, self.scale());
+            (z, (kn_math::det::exp(-dt / z.tau1), kn_math::det::exp(-dt / z.tau2)))
+        };
         self.v1 = a1 * self.v1 + z.r1 * (1.0 - a1) * i;
         self.v2 = a2 * self.v2 + z.r2 * (1.0 - a2) * i;
         let q = self.capacity(spec);
