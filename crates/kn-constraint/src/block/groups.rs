@@ -1,0 +1,388 @@
+//! A large block factorised tree by tree.
+//!
+//! Most of a large block's rows act on one tree each, and meet only the rows of that tree: a wagon's wheels on its rails, its
+//! suspension's stops. The few that act on two, its couplers, are all that joins it to the next. So each tree's own free rows
+//! are eliminated first, as one small dense matrix, which leaves a matrix over the rows they share, and that one is factorised
+//! by its entries (`sparse.rs`). It is the same `L D Lᵀ` in another order of the rows: George's nested dissection with the
+//! trees for its pieces and their couplings for its separators ("Nested dissection of a regular finite element mesh", *SIAM J.
+//! Numer. Anal.* 10 (2), 1973; Davis, *Direct Methods for Sparse Linear Systems*, SIAM 2006, section 7.6). A dense piece is worked
+//! through in whole rows, where a row of entries is looked through for each place.
+//!
+//! **The order within.** As in the whole matrix, the rigid rows go first, by the largest share of what they are measured against, so
+//! that a row that repeats others shows as a pivot too small. A piece's soft rows go before the rows it shares only where those
+//! are all soft too: a rigid row is told from its likes before any soft one is taken.
+
+use rayon::prelude::*;
+
+use super::sparse::{Entries, Factors, Listed, ROW_CHUNK};
+use crate::dense::{DEPENDENT, SOFT_ROUNDING};
+
+/// Pieces to a task, at least.
+const PIECES: usize = 4;
+
+/// A row that belongs to no piece.
+pub(super) const SHARED: usize = usize::MAX;
+
+/// One piece's rows, eliminated.
+struct Piece {
+    /// Its own rows by their places among the free ones, then the shared rows they meet by theirs among the shared.
+    own: Vec<usize>,
+    across: Vec<usize>,
+    /// Its rows in the order they were eliminated, each its place in `own`, and its pivot.
+    order: Vec<(usize, f64)>,
+    /// What stood in each of those rows as it was eliminated, over `own` and `across`, nought where the row was done.
+    upper: Vec<f64>,
+}
+
+/// A large matrix's `L D Lᵀ`, piece by piece, and that of what is left over the shared rows.
+pub(super) struct Pieces {
+    pieces: Vec<Piece>,
+    shared: Vec<usize>,
+    rest: Factors,
+}
+
+/// Which of the rows `free` go to which piece.
+pub(super) struct Plan {
+    /// Each free row's piece, or [`SHARED`].
+    piece: Vec<usize>,
+    shared: Vec<usize>,
+    /// Each row of the whole matrix by its place in `free`.
+    place: Vec<usize>,
+}
+
+fn get(v: &[f64], i: usize) -> f64 {
+    v.get(i).copied().unwrap_or(0.0)
+}
+
+fn set<T>(v: &mut [T], i: usize, to: T) {
+    if let Some(slot) = v.get_mut(i) {
+        *slot = to;
+    }
+}
+
+impl Plan {
+    /// Of the rows `free` of the matrix whose entries are `rows`, each row's piece in `pieces`: a row that meets one of another piece
+    /// is shared. `None` where there is nothing to gain or a rigid shared row would come after a soft row.
+    pub(super) fn new(rows: &Listed<'_>, pieces: &[usize], free: &[usize], reference: &[f64]) -> Option<Self> {
+        if pieces.is_empty() {
+            return None;
+        }
+        let mut place = vec![SHARED; rows.len()];
+        for (r, &i) in free.iter().enumerate() {
+            set(&mut place, i, r);
+        }
+        let of = |i: usize| pieces.get(i).copied().unwrap_or(SHARED);
+        let is_free = |k: usize| place.get(k).is_some_and(|&p| p != SHARED);
+        let piece: Vec<usize> = free
+            .par_iter()
+            .with_min_len(ROW_CHUNK)
+            .map(|&i| {
+                let own = of(i);
+                let mut near = rows.row(i).map(|(k, _)| k);
+                if near.any(|k| of(k) != own && of(k) != SHARED && is_free(k)) { SHARED } else { own }
+            })
+            .collect();
+        let shared: Vec<usize> = (0..free.len()).filter(|&r| piece.get(r) == Some(&SHARED)).collect();
+        let soft = |r: usize| get(reference, r) < 0.0;
+        if 2 * shared.len() > free.len()
+            || shared.iter().any(|&r| !soft(r)) && (0..free.len()).any(|r| soft(r) && piece.get(r) != Some(&SHARED))
+        {
+            return None;
+        }
+        Some(Self { piece, shared, place })
+    }
+
+    /// Factorises it: `None` where a row depends on the others or an entry is not finite. A pivot under `tiny` is nought.
+    pub(super) fn factorise(self, rows: &Listed<'_>, free: &[usize], reference: &[f64], tiny: f64) -> Option<Pieces> {
+        let Self { piece, shared, place } = self;
+        let mut by_piece: Vec<(usize, usize)> =
+            piece.iter().enumerate().filter(|(_, p)| **p != SHARED).map(|(r, &p)| (p, r)).collect();
+        by_piece.sort_unstable();
+        // Each shared row's place among the shared, and the matrix over them, an entry added to as the pieces go.
+        let mut among = vec![SHARED; free.len()];
+        for (s, &r) in shared.iter().enumerate() {
+            set(&mut among, r, s);
+        }
+        let shared_at = |k: usize| place.get(k).and_then(|&r| among.get(r)).copied().unwrap_or(SHARED);
+        let mut rest: Vec<Entries> = shared
+            .iter()
+            .filter_map(|&r| free.get(r))
+            .map(|&i| rows.row(i).map(|(k, v)| (shared_at(k), v)).filter(|e| e.0 != SHARED).collect())
+            .collect();
+        let chunks: Vec<&[(usize, usize)]> = by_piece.chunk_by(|a, b| a.0 == b.0).collect();
+        // Each piece on its own, with where a free row stands in it; then what they leave, in their order.
+        let made: Vec<Option<(Piece, Vec<f64>)>> = chunks
+            .into_par_iter()
+            .with_min_len(PIECES)
+            .map_init(
+                || vec![SHARED; free.len()],
+                |spot, chunk| {
+                    let own: Vec<usize> = chunk.iter().map(|c| c.1).collect();
+                    let made = Piece::new(own, rows, free, (&place, spot), (reference, tiny));
+                    if let Some((piece, _)) = &made {
+                        for &r in piece.own.iter().chain(&piece.across) {
+                            set(spot, r, SHARED);
+                        }
+                    }
+                    made
+                },
+            )
+            .collect();
+        let mut pieces = Vec::with_capacity(made.len());
+        for made in made {
+            let (mut piece, left) = made?;
+            for r in &mut piece.across {
+                *r = among.get(*r).copied().unwrap_or(SHARED);
+            }
+            for (row, &s) in left.chunks_exact(piece.across.len().max(1)).zip(&piece.across) {
+                let Some(to) = rest.get_mut(s) else { continue };
+                for (&v, &k) in row.iter().zip(&piece.across) {
+                    match to.binary_search_by_key(&k, |e| e.0) {
+                        Ok(at) => to.get_mut(at)?.1 += v,
+                        Err(at) => to.insert(at, (k, v)),
+                    }
+                }
+            }
+            pieces.push(piece);
+        }
+        let reference: Vec<f64> = shared.iter().map(|&r| get(reference, r)).collect();
+        Some(Pieces { pieces, shared, rest: Factors::within(rest, &reference, tiny)? })
+    }
+}
+
+impl Piece {
+    /// The rows `own` eliminated, and what that adds to the matrix over the shared rows they meet (given by their places among the
+    /// free rows for now).
+    fn new(
+        own: Vec<usize>,
+        rows: &Listed<'_>,
+        free: &[usize],
+        (place, spot): (&[usize], &mut [usize]),
+        (reference, tiny): (&[f64], f64),
+    ) -> Option<(Self, Vec<f64>)> {
+        let p = own.len();
+        let row_of = |r: usize| free.get(r).into_iter().flat_map(|&i| rows.row(i));
+        let place = |k: usize| place.get(k).copied().filter(|&r| r != SHARED);
+        for (k, &r) in own.iter().enumerate() {
+            set(spot, r, k);
+        }
+        let mut across = Vec::new();
+        for r in own.iter().flat_map(|&r| row_of(r)).filter_map(|(k, _)| place(k)) {
+            if spot.get(r) == Some(&SHARED) {
+                set(spot, r, p + across.len());
+                across.push(r);
+            }
+        }
+        let q = p + across.len();
+        let mut m = vec![0.0; q * q];
+        for (at, &r) in own.iter().enumerate() {
+            for (k, v) in row_of(r).filter_map(|(k, v)| place(k).and_then(|k| spot.get(k)).map(|&k| (k, v))) {
+                if !v.is_finite() {
+                    return None;
+                }
+                set(&mut m, at * q + k, v);
+                set(&mut m, k * q + at, v);
+            }
+        }
+        let own_pivot: Vec<f64> = (0..p).map(|k| get(&m, k * q + k)).collect();
+        let against: Vec<f64> = own.iter().map(|&r| get(reference, r)).collect();
+        let mut left = vec![true; q];
+        let mut order = Vec::with_capacity(p);
+        let mut upper = Vec::with_capacity(p * q);
+        for _ in 0..p {
+            let k = next(&m, q, (&left, &against), tiny)?;
+            let d = get(&m, k * q + k);
+            let r = get(&against, k);
+            let stands = if r < 0.0 {
+                d > f64::MIN_POSITIVE * 1e10 && d >= SOFT_ROUNDING * get(&own_pivot, k)
+            } else {
+                d >= tiny && d >= DEPENDENT * r
+            };
+            if !stands {
+                return None;
+            }
+            set(&mut left, k, false);
+            let row: Vec<f64> =
+                m.get(k * q..(k + 1) * q)?.iter().zip(&left).map(|(&v, &left)| if left { v } else { 0.0 }).collect();
+            for ((to, &v), _) in
+                m.chunks_exact_mut(q).zip(&row).zip(&left).filter(|((_, v), left)| **left && **v != 0.0)
+            {
+                let l = v / d;
+                for (slot, u) in to.iter_mut().zip(&row) {
+                    *slot -= l * u;
+                }
+            }
+            order.push((k, d));
+            upper.extend(row);
+        }
+        let left = m.chunks_exact(q.max(1)).skip(p).flat_map(|row| row.iter().skip(p).copied()).collect();
+        Some((Self { own, across, order, upper }, left))
+    }
+
+    /// Takes what its rows ask for off the others' in `x`, its own rows' and then those it shares.
+    fn down(&self, x: &mut [f64]) {
+        for (&(k, d), row) in self.order.iter().zip(self.rows()) {
+            let z = get(x, k) / d;
+            for (slot, u) in x.iter_mut().zip(row) {
+                *slot -= u * z;
+            }
+        }
+    }
+
+    /// Its own rows' answers, those of the rows it shares known in `x`.
+    fn up(&self, x: &mut [f64]) {
+        for (&(k, d), row) in self.order.iter().zip(self.rows()).rev() {
+            let known: f64 = row.iter().zip(&*x).map(|(u, x)| u * x).sum();
+            // `known` has nothing of the row's own: its place in `row` is nought.
+            let to = (get(x, k) - known) / d;
+            set(x, k, to);
+        }
+    }
+
+    fn rows(&self) -> core::slice::ChunksExact<'_, f64> {
+        self.upper.chunks_exact((self.own.len() + self.across.len()).max(1))
+    }
+}
+
+/// The next row of a piece: the rigid row whose pivot is the largest share of what it is measured against, the first of two alike;
+/// with none left, the first soft one.
+fn next(m: &[f64], q: usize, (left, against): (&[bool], &[f64]), tiny: f64) -> Option<usize> {
+    let mut best: Option<(usize, f64)> = None;
+    let mut soft = None;
+    for (k, (&r, _)) in against.iter().zip(left).enumerate().filter(|(_, (_, left))| **left) {
+        if r < 0.0 {
+            soft = soft.or(Some(k));
+            continue;
+        }
+        let p = get(m, k * q + k);
+        let share = if p < tiny { 0.0 } else { p / kn_math::det::max(r, p) };
+        if best.is_none_or(|(_, most)| share > most) {
+            best = Some((k, share));
+        }
+    }
+    best.map(|b| b.0).or(soft)
+}
+
+impl Pieces {
+    /// Solves for `rhs` in place.
+    pub(super) fn solve(&self, rhs: &mut [f64]) {
+        let mut rest: Vec<f64> = self.shared.iter().map(|&r| get(rhs, r)).collect();
+        let mut x: Vec<f64> = Vec::new();
+        for piece in &self.pieces {
+            x.clear();
+            x.extend(piece.own.iter().map(|&r| get(rhs, r)));
+            x.resize(piece.own.len() + piece.across.len(), 0.0);
+            piece.down(&mut x);
+            for (&r, &v) in piece.own.iter().zip(&x) {
+                set(rhs, r, v);
+            }
+            for (&s, &v) in piece.across.iter().zip(x.iter().skip(piece.own.len())) {
+                if let Some(slot) = rest.get_mut(s) {
+                    *slot += v;
+                }
+            }
+        }
+        self.rest.solve(&mut rest);
+        for piece in &self.pieces {
+            x.clear();
+            x.extend(piece.own.iter().map(|&r| get(rhs, r)));
+            x.extend(piece.across.iter().map(|&s| get(&rest, s)));
+            piece.up(&mut x);
+            for (&r, &v) in piece.own.iter().zip(&x) {
+                set(rhs, r, v);
+            }
+        }
+        for (&r, &v) in self.shared.iter().zip(&rest) {
+            set(rhs, r, v);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::borrow::Cow;
+
+    use super::super::kept::Kept;
+    use super::super::sparse::{Entries, Listed, Matrix};
+    use super::{Plan, SHARED};
+    use crate::dense::{SOFT, at, solve_symmetric};
+
+    /// `bodies` in a row of six freedoms each, `each` rows on every one alone and one on each two neighbours: the rows' matrix by
+    /// their entries and whole, `soft` on its diagonal, and each row's piece.
+    fn train(bodies: usize, each: usize, soft: f64) -> (Vec<Entries>, Vec<f64>, Vec<usize>) {
+        let mut seed = 7_u64;
+        let mut draw = || {
+            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+            f64::from(u32::try_from(seed >> 40).unwrap()) / f64::from(1 << 23) - 1.0
+        };
+        let (mut rows, mut pieces) = (Vec::new(), Vec::new());
+        for b in 0..bodies {
+            for k in 0..=each {
+                let couples = k == each;
+                if couples && b + 1 == bodies {
+                    continue;
+                }
+                let mut j = vec![0.0; 6 * bodies];
+                for slot in j.iter_mut().skip(6 * b).take(if couples { 12 } else { 6 }) {
+                    *slot = draw();
+                }
+                rows.push(j);
+                pieces.push(if couples { SHARED } else { b });
+            }
+        }
+        let n = rows.len();
+        let mut m = Vec::with_capacity(n * n);
+        for (i, a) in rows.iter().enumerate() {
+            for (k, b) in rows.iter().enumerate() {
+                let meet: f64 = a.iter().zip(b).map(|(x, y)| x * y).sum();
+                m.push(meet + if i == k { soft } else { 0.0 });
+            }
+        }
+        let entries =
+            m.chunks_exact(n).map(|r| r.iter().copied().enumerate().filter(|e| e.1 != 0.0).collect()).collect();
+        (entries, m, pieces)
+    }
+
+    #[test]
+    fn a_train_is_solved_piece_by_piece_as_whole() {
+        // Four rigid rows a body and its couplers; nine a body with a compliance, more than it has freedoms.
+        for (each, soft, reference) in [(4, 0.0, 6.0), (9, 0.05, SOFT)] {
+            let (entries, m, pieces) = train(30, each, soft);
+            let n = pieces.len();
+            let free: Vec<usize> = (0..n).filter(|i| i % 7 != 3).collect();
+            let f = free.len();
+            let against = vec![reference; f];
+            assert!(Plan::new(&Listed::new(Cow::Borrowed(&entries)), &pieces, &free, &against).is_some());
+            let mut ours: Vec<f64> =
+                free.iter().map(|&i| f64::from(u32::try_from(i * 37 % 11).unwrap()) - 5.0).collect();
+            let mut whole = ours.clone();
+            let matrix = Matrix::read(&[], &entries, n).in_pieces(&pieces);
+            assert!(matrix.solve_among(&free, &mut ours, (&against, &mut Kept::default())));
+            let mut sub: Vec<f64> =
+                free.iter().flat_map(|&i| free.iter().map(move |&k| (i, k))).map(|(i, k)| at(&m, n, i, k)).collect();
+            assert!(solve_symmetric(&mut sub, &mut whole, &against, f));
+            let most = whole.iter().fold(0.0_f64, |a, b| a.max(b.abs()));
+            for (a, b) in ours.iter().zip(&whole) {
+                assert!((a - b).abs() < 1e-8 * most, "{a} against {b}");
+            }
+        }
+    }
+
+    #[test]
+    fn rows_that_repeat_one_another_go_to_the_whole_solve() {
+        // Seven rigid rows on a body of six freedoms.
+        let (entries, _, pieces) = train(30, 7, 0.0);
+        let free: Vec<usize> = (0..pieces.len()).collect();
+        let against = vec![6.0; free.len()];
+        let plan = Plan::new(&Listed::new(Cow::Borrowed(&entries)), &pieces, &free, &against).unwrap();
+        assert!(plan.factorise(&Listed::new(Cow::Borrowed(&entries)), &free, &against, 1e-12).is_none());
+    }
+
+    #[test]
+    fn a_rigid_coupler_does_not_wait_for_soft_rows() {
+        let (entries, _, pieces) = train(30, 4, 0.1);
+        let free: Vec<usize> = (0..pieces.len()).collect();
+        let against: Vec<f64> = pieces.iter().map(|&p| if p == SHARED { 6.0 } else { SOFT }).collect();
+        assert!(Plan::new(&Listed::new(Cow::Borrowed(&entries)), &pieces, &free, &against).is_none());
+    }
+}

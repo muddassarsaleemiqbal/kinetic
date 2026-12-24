@@ -12,6 +12,9 @@ use std::cell::{OnceCell, RefCell};
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 
+use rayon::prelude::*;
+
+use super::groups::{Pieces, Plan};
 use super::kept::Kept;
 use crate::dense::{DEPENDENT, SOFT_ROUNDING};
 
@@ -27,11 +30,116 @@ pub(super) type Entries = Vec<(usize, f64)>;
 pub(super) struct Matrix<'a> {
     n: usize,
     dense: OnceCell<Cow<'a, [f64]>>,
-    /// A large matrix's entries that are not zero, by row, in the columns' order; none for a small one.
-    rows: Cow<'a, [Entries]>,
+    /// A large matrix's entries that are not zero; none for a small one.
+    rows: Listed<'a>,
+    /// The piece each of its rows belongs to, where they are known (`groups.rs`).
+    pieces: &'a [usize],
     /// The last free rows it was factorised over, with their references, and what came of it: the same rows are solved again for
     /// other bounds, round after round (`series.rs`, `coulomb.rs`).
     last: RefCell<Option<Last>>,
+}
+
+/// Rows by their entries that are not zero, in the columns' order.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(super) struct Listed<'a> {
+    rows: Cow<'a, [Entries]>,
+    /// What stands on the diagonal in place of the rows' own entries there; none where theirs do. A block is solved with something
+    /// added on its diagonal alone, and its entries are not written out again for that.
+    diagonal: Vec<f64>,
+}
+
+impl<'a> Listed<'a> {
+    /// The matrix whose rows are `rows`.
+    pub(super) const fn new(rows: Cow<'a, [Entries]>) -> Self {
+        Self { rows, diagonal: Vec::new() }
+    }
+
+    /// How many rows there are.
+    pub(super) fn len(&self) -> usize {
+        self.rows.len()
+    }
+
+    /// Row `i`'s entries, column and value.
+    pub(super) fn row(&self, i: usize) -> impl Iterator<Item = (usize, f64)> + '_ {
+        // No row is as long as the last number there is.
+        let (at, own) = self.diagonal.get(i).map_or((usize::MAX, 0.0), |&own| (i, own));
+        let row = self.rows.get(i).map_or(&[][..], Vec::as_slice);
+        row.iter().map(move |&(k, v)| (k, if k == at { own } else { v }))
+    }
+
+    /// Its entry in row `i` and column `k`.
+    fn at(&self, i: usize, k: usize) -> f64 {
+        match self.diagonal.get(i) {
+            Some(&own) if i == k => own,
+            _ => entry_of(&self.rows, i, k),
+        }
+    }
+
+    /// Adds `more` at each of its places (row, column, value).
+    fn add(&mut self, more: impl Iterator<Item = (usize, usize, f64)>) {
+        self.diagonal = (0..self.len()).map(|i| self.at(i, i)).collect();
+        for (i, k, v) in more {
+            let here = self.rows.get(i).map(|row| row.binary_search_by_key(&k, |&(c, _)| c));
+            match here {
+                Some(Ok(_)) if i == k => {
+                    if let Some(slot) = self.diagonal.get_mut(i) {
+                        *slot += v;
+                    }
+                }
+                Some(at) => {
+                    let Some(row) = self.rows.to_mut().get_mut(i) else { continue };
+                    match at {
+                        Ok(at) => {
+                            if let Some((_, slot)) = row.get_mut(at) {
+                                *slot += v;
+                            }
+                        }
+                        Err(at) => {
+                            row.insert(at, (k, v));
+                            if let Some(slot) = self.diagonal.get_mut(i).filter(|_| i == k) {
+                                *slot = v;
+                            }
+                        }
+                    }
+                }
+                None => {}
+            }
+        }
+    }
+}
+
+/// Rows of a large matrix to a task as something is read off each.
+pub(super) const ROW_CHUNK: usize = 128;
+
+/// A matrix's rows, which several threads may read at once.
+#[derive(Clone, Copy)]
+pub(super) struct Rows<'m> {
+    n: usize,
+    dense: &'m [f64],
+    listed: &'m Listed<'m>,
+}
+
+impl Rows<'_> {
+    /// Calls `each` with row `i`'s entries, column and value.
+    pub(super) fn each(&self, i: usize, mut each: impl FnMut(usize, f64)) {
+        if self.listed.len() > 0 {
+            for (k, v) in self.listed.row(i) {
+                each(k, v);
+            }
+        } else if let Some(row) = self.dense.get(i * self.n..(i + 1) * self.n) {
+            for (k, &v) in row.iter().enumerate() {
+                each(k, v);
+            }
+        }
+    }
+
+    /// Row `i` times `x`.
+    pub(super) fn times(&self, i: usize, x: &[f64]) -> f64 {
+        // From −0, as an iterator's sum starts.
+        let mut sum = -0.0;
+        self.each(i, |k, v| sum += v * x.get(k).copied().unwrap_or(0.0));
+        sum
+    }
 }
 
 /// See [`Matrix::last`].
@@ -39,7 +147,13 @@ struct Last {
     free: Vec<usize>,
     reference: Vec<f64>,
     /// None where a row depends on the others.
-    factors: Option<Factors>,
+    factors: Option<Large>,
+}
+
+/// A large matrix's factors: tree by tree, or all its rows as one.
+enum Large {
+    Pieces(Pieces),
+    Whole(Factors),
 }
 
 /// The entries of `row` that are not zero, looked for eight at a time: a large block's row is mostly noughts.
@@ -64,7 +178,13 @@ impl<'a> Matrix<'a> {
     /// Of the `n × n` matrix `m`, row-major.
     pub(super) fn of(m: &'a [f64], n: usize) -> Self {
         let rows = if n < LARGE { Vec::new() } else { m.chunks_exact(n).map(kept).collect() };
-        Self { n, dense: OnceCell::from(Cow::Borrowed(m)), rows: Cow::Owned(rows), last: RefCell::new(None) }
+        Self {
+            n,
+            dense: OnceCell::from(Cow::Borrowed(m)),
+            rows: Listed::new(Cow::Owned(rows)),
+            pieces: &[],
+            last: RefCell::new(None),
+        }
     }
 
     /// Of `a`, whose entries that are not zero are `entries` if they are known (none given otherwise). With the entries `a` may be
@@ -74,7 +194,7 @@ impl<'a> Matrix<'a> {
             return Self::of(a, n);
         }
         let dense = if a.is_empty() { OnceCell::new() } else { OnceCell::from(Cow::Borrowed(a)) };
-        Self { n, dense, rows: Cow::Borrowed(entries), last: RefCell::new(None) }
+        Self { n, dense, rows: Listed::new(Cow::Borrowed(entries)), pieces: &[], last: RefCell::new(None) }
     }
 
     /// Of `a`, read as [`Matrix::read`] does, with `more` added at each of its places (row, column, value).
@@ -93,36 +213,32 @@ impl<'a> Matrix<'a> {
             return Self {
                 n,
                 dense: OnceCell::from(Cow::Owned(m)),
-                rows: Cow::Owned(Vec::new()),
+                rows: Listed::default(),
+                pieces: &[],
                 last: RefCell::new(None),
             };
         }
-        let mut rows = Self::read(a, entries, n).rows.into_owned();
-        for (i, k, v) in more {
-            let Some(row) = rows.get_mut(i) else { continue };
-            match row.binary_search_by_key(&k, |&(c, _)| c) {
-                Ok(at) => {
-                    if let Some((_, slot)) = row.get_mut(at) {
-                        *slot += v;
-                    }
-                }
-                Err(at) => row.insert(at, (k, v)),
-            }
-        }
-        Self { n, dense: OnceCell::new(), rows: Cow::Owned(rows), last: RefCell::new(None) }
+        let mut rows = Self::read(a, entries, n).rows;
+        rows.add(more);
+        Self { n, dense: OnceCell::new(), rows, pieces: &[], last: RefCell::new(None) }
+    }
+
+    /// With the piece each of its rows belongs to (`groups.rs`).
+    pub(super) fn in_pieces(self, pieces: &'a [usize]) -> Self {
+        Self { pieces, ..self }
     }
 
     /// Whether it is large.
     fn large(&self) -> bool {
-        !self.rows.is_empty()
+        self.rows.len() > 0
     }
 
     /// The matrix, row-major.
     pub(super) fn dense(&self) -> &[f64] {
         self.dense.get_or_init(|| {
             let mut m = vec![0.0; self.n * self.n];
-            for (row, out) in self.rows.iter().zip(m.chunks_exact_mut(self.n.max(1))) {
-                for &(k, v) in row {
+            for (i, out) in m.chunks_exact_mut(self.n.max(1)).enumerate() {
+                for (k, v) in self.rows.row(i) {
                     if let Some(slot) = out.get_mut(k) {
                         *slot = v;
                     }
@@ -135,30 +251,23 @@ impl<'a> Matrix<'a> {
     /// Its entry in row `i` and column `k`.
     pub(super) fn at(&self, i: usize, k: usize) -> f64 {
         if self.large() {
-            return entry_of(&self.rows, i, k);
+            return self.rows.at(i, k);
         }
         self.dense.get().map_or(0.0, |m| crate::dense::at(m, self.n, i, k))
     }
 
-    /// Calls `each` with row `i`'s entries, column and value.
-    pub(super) fn each(&self, i: usize, mut each: impl FnMut(usize, f64)) {
-        if let Some(row) = self.rows.get(i) {
-            for &(k, v) in row {
-                each(k, v);
-            }
-        } else if let Some(row) = self.dense.get().and_then(|m| m.get(i * self.n..(i + 1) * self.n)) {
-            for (k, &v) in row.iter().enumerate() {
-                each(k, v);
-            }
-        }
+    /// Its rows, to read.
+    fn rows(&self) -> Rows<'_> {
+        Rows { n: self.n, dense: self.dense.get().map_or(&[], |m| m), listed: &self.rows }
     }
 
-    /// Row `i` times `x`.
-    pub(super) fn times(&self, i: usize, x: &[f64]) -> f64 {
-        // From −0, as an iterator's sum starts.
-        let mut sum = -0.0;
-        self.each(i, |k, v| sum += v * x.get(k).copied().unwrap_or(0.0));
-        sum
+    /// `of` its rows and each number under `count`, in their order: a large matrix's side by side.
+    pub(super) fn map<T: Send>(&self, count: usize, of: impl Fn(Rows<'_>, usize) -> T + Sync + Send) -> Vec<T> {
+        let rows = self.rows();
+        if self.large() {
+            return (0..count).into_par_iter().with_min_len(ROW_CHUNK).map(|k| of(rows, k)).collect();
+        }
+        (0..count).map(|k| of(rows, k)).collect()
     }
 
     /// Every row times `x`, and the sum of its terms' sizes.
@@ -166,11 +275,15 @@ impl<'a> Matrix<'a> {
         if !self.large() {
             return crate::dense::products(self.dense(), x);
         }
-        let of = |row: &Entries| {
-            let parts = row.iter().map(|&(k, v)| v * x.get(k).copied().unwrap_or(0.0));
-            parts.fold((0.0, 0.0), |(sum, size), p| (sum + p, size + p.abs()))
-        };
-        self.rows.iter().map(of).collect()
+        self.map(self.n, |rows, i| {
+            let (mut sum, mut size) = (0.0, 0.0);
+            rows.each(i, |k, v| {
+                let push = v * x.get(k).copied().unwrap_or(0.0);
+                sum += push;
+                size += push.abs();
+            });
+            (sum, size)
+        })
     }
 
     /// The rows and columns `free` of a large matrix, numbered by their places in `free`.
@@ -182,9 +295,16 @@ impl<'a> Matrix<'a> {
             }
         }
         let of = |k: usize| place.get(k).copied().flatten();
-        free.iter()
-            .map(|&i| self.rows.get(i).into_iter().flatten().filter_map(|&(k, v)| of(k).map(|c| (c, v))).collect())
-            .collect()
+        free.iter().map(|&i| self.rows.row(i).filter_map(|(k, v)| of(k).map(|c| (c, v))).collect()).collect()
+    }
+
+    /// A large matrix's rows `free` factorised, each measured against `reference`; `None` where one depends on the others.
+    fn factors(&self, free: &[usize], reference: &[f64]) -> Option<Large> {
+        if let Some(plan) = Plan::new(&self.rows, self.pieces, free, reference) {
+            let own: Vec<f64> = free.iter().map(|&i| self.at(i, i)).collect();
+            return plan.factorise(&self.rows, free, reference, tiny(&own, reference)).map(Large::Pieces);
+        }
+        Factors::of(self.among(free), reference).map(Large::Whole)
     }
 
     /// Solves the rows `free` among themselves for `rhs`, in place, each measured against `reference`: a large matrix by
@@ -195,11 +315,14 @@ impl<'a> Matrix<'a> {
             let mut last = self.last.borrow_mut();
             let same = last.as_ref().is_some_and(|l| l.free == free && l.reference == reference);
             if !same {
-                let factors = Factors::of(self.among(free), reference);
+                let factors = self.factors(free, reference);
                 *last = Some(Last { free: free.to_vec(), reference: reference.to_vec(), factors });
             }
             if let Some(factors) = last.as_ref().and_then(|l| l.factors.as_ref()) {
-                factors.solve(rhs);
+                match factors {
+                    Large::Pieces(f) => f.solve(rhs),
+                    Large::Whole(f) => f.solve(rhs),
+                }
                 return true;
             }
         }
@@ -306,11 +429,21 @@ impl<'a> Order<'a> {
     }
 }
 
+/// Under this a pivot of a matrix with the diagonal `own` is nought, its rows measured against `reference`.
+fn tiny(own: &[f64], reference: &[f64]) -> f64 {
+    let scale = own
+        .iter()
+        .zip(reference)
+        .map(|(d, &r)| if r > 0.0 { kn_math::det::min(d.abs(), r) } else { d.abs() })
+        .fold(0.0, kn_math::det::max);
+    kn_math::det::max(scale * 1e-12, f64::MIN_POSITIVE * 1e10)
+}
+
 /// An eliminated row: its place, its pivot and its column of `L`.
 type Eliminated = (usize, f64, Entries);
 
 /// A large matrix's `L D Lᵀ`: the rows in the order they were eliminated, each with its pivot and its column of `L`.
-struct Factors {
+pub(super) struct Factors {
     done: Vec<Eliminated>,
 }
 
@@ -318,19 +451,19 @@ impl Factors {
     /// Of the symmetric matrix whose entries `rows` holds, each row measured against `reference` as
     /// `solve_symmetric` measures it. `None` where a row depends on the others or an entry is not finite: that solve
     /// then finds the least answer.
-    fn of(mut rows: Vec<Entries>, reference: &[f64]) -> Option<Self> {
+    fn of(rows: Vec<Entries>, reference: &[f64]) -> Option<Self> {
+        let own: Vec<f64> = rows.iter().enumerate().map(|(i, row)| entry(row, i)).collect();
+        Self::within(rows, reference, tiny(&own, reference))
+    }
+
+    /// [`Factors::of`] a matrix that is part of a larger one, in which a pivot under `tiny` is nought.
+    pub(super) fn within(mut rows: Vec<Entries>, reference: &[f64], tiny: f64) -> Option<Self> {
         let n = rows.len();
         if rows.iter().flatten().any(|(_, v)| !v.is_finite()) {
             return None;
         }
         let mut pivots: Vec<f64> = rows.iter().enumerate().map(|(i, row)| entry(row, i)).collect();
         let own = pivots.clone();
-        let scale = own
-            .iter()
-            .zip(reference)
-            .map(|(d, &r)| if r > 0.0 { kn_math::det::min(d.abs(), r) } else { d.abs() })
-            .fold(0.0, kn_math::det::max);
-        let tiny = kn_math::det::max(scale * 1e-12, f64::MIN_POSITIVE * 1e10);
         let mut order = Order::new(&pivots, reference, tiny);
         let mut done: Vec<Eliminated> = Vec::with_capacity(n);
         // The row being changed, its entries by column, and which columns it has.
@@ -353,7 +486,7 @@ impl Factors {
     }
 
     /// Solves for `rhs` in place.
-    fn solve(&self, rhs: &mut [f64]) {
+    pub(super) fn solve(&self, rhs: &mut [f64]) {
         for (p, _, column) in &self.done {
             let z = rhs.get(*p).copied().unwrap_or(0.0);
             for &(k, l) in column {
@@ -480,7 +613,7 @@ mod tests {
         let x: Vec<f64> = (0..n).map(|i| count(i % 7) - 3.0).collect();
         for i in 0..n {
             let sum: f64 = (0..n).map(|k| at(&dense, n, i, k) * x[k]).sum();
-            assert_eq!(large.times(i, &x).to_bits(), sum.to_bits());
+            assert_eq!(large.rows().times(i, &x).to_bits(), sum.to_bits());
             assert_eq!(large.at(i, 3), at(&dense, n, i, 3));
         }
     }

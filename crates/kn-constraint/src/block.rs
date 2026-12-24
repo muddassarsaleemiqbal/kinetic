@@ -12,10 +12,12 @@ use super::rows::{CONTACT_DAMPING, Kind, Owner, Row, Side, Slid, contact_hertz, 
 use crate::part::Part;
 use crate::solve::{Soft, speculative};
 use crate::view::View;
+use kn_articulation::ExternalKind;
 
 mod branch;
 mod coulomb;
 mod fallback;
+mod groups;
 mod halves;
 mod joined;
 mod kept;
@@ -66,6 +68,9 @@ pub struct Block {
     pub(crate) a: Vec<f64>,
     /// `a`'s entries that are not zero, by row, where the block is large (`sparse.rs`); none where it is not.
     pub(super) entries: Vec<sparse::Entries>,
+    /// Where the block is large, the tree each row acts on, or [`groups::SHARED`] for one on two
+    /// (`groups.rs`).
+    pub(super) pieces: Vec<usize>,
     pub(super) free: Vec<f64>,
     /// Its equality rows factorised for the substep, if it has any (`reduce.rs`).
     pub(super) reduced: Option<Reduced>,
@@ -178,8 +183,14 @@ impl Part<'_> {
     /// `tied`) joins the rows on that body, so the rope and the contacts it pulls against are solved together.
     pub(crate) fn joint_blocks(&mut self, rows: &[Row], count: usize) -> Vec<Block> {
         // The rows that form blocks: the joint rows, then the tied normals, by their places in `rows`.
-        let members: Vec<usize> =
+        let mut members: Vec<usize> =
             (0..count).chain(rows.iter().enumerate().skip(count).filter(|(_, r)| is_tied(r)).map(|(i, _)| i)).collect();
+        // Among many, a row that can bear nothing and bears nothing is only read: it is never free, and adds nothing to what is. More
+        // than half of a train's rows are such, its flanges clear of the rails and its brakes let go.
+        if members.len() >= sparse::LARGE {
+            let idle = |row: &Row| row.lambda == 0.0 && row.held == 0.0 && is_idle(&row.kind);
+            members.retain(|&r| !rows.get(r).is_some_and(idle));
+        }
         // No joint row, or one: no sets to find. Scene I's sixteen hydraulic rigs are 640 islands of one cylinder's
         // row a substep, and each paid for the maps below and a parallel pass over one block.
         if members.len() <= 1 {
@@ -567,7 +578,7 @@ impl Part<'_> {
         // The full matrix, for the active-set solve where the reduction does not solve the block and for a sliding
         // pair's residual (`series::within_ellipses`) in every block.
         let more = across.pairs.iter().copied().chain((0..n).map(|i| (i, i, own(i).abs() * regularise + soft(i))));
-        let m = sparse::Matrix::with((&block.a, &block.entries), n, more);
+        let m = sparse::Matrix::with((&block.a, &block.entries), n, more).in_pieces(&block.pieces);
         let pushes = sparse::Matrix::read(&block.a, &block.entries, n).products(&previous);
         let base: Vec<f64> = terms.iter().zip(pushes).map(|(t, (push, _))| t.r - push).collect();
         // What tells that matrix, or its reduction's, from the block's others (`kept.rs`).
@@ -577,6 +588,12 @@ impl Part<'_> {
         // Its paired series rows each within their friction ellipse (`series.rs`); a block with none is solved once.
         let pairs = crate::series::pairs(rows, &block.rows);
         let diag: Vec<f64> = (0..n).map(|i| m.at(i, i)).collect();
+        let mut paired = vec![false; n];
+        for k in pairs.iter().flat_map(|&(i, j)| [i, j]) {
+            if let Some(slot) = paired.get_mut(k) {
+                *slot = true;
+            }
+        }
         let couples = coulomb::couples(rows, &block.rows, relaxing);
         // A large block is solved again from the answer it last had, a change or two away as its pairs' forces and
         // its caps move, where the substep's start can be thirty (`LARGE`).
@@ -602,7 +619,7 @@ impl Part<'_> {
                             tied.x
                         }
                     },
-                    (|x: &[f64]| residual(&m, &base, x), &diag),
+                    (|x: &[f64]| residual(&m, &base, x, &paired), &diag),
                     // A tied block's rows are not all in its matrix (`tie.rs`).
                     |round, x| ties.is_empty().then(|| slides::settle((m.dense(), &base), (terms, &alone), round, x)),
                 )
@@ -639,6 +656,17 @@ impl Part<'_> {
     }
 }
 
+/// Whether a row of `kind` can bear no force at all: its least and its greatest are both nought, and no other row moves them.
+fn is_idle(kind: &Kind) -> bool {
+    let Kind::External { kind, coulomb: None, .. } = kind else { return false };
+    match *kind {
+        ExternalKind::Compliant { least, most, .. } => least == 0.0 && most == 0.0,
+        ExternalKind::Bounded { cap, slope, .. } => cap == 0.0 && slope == 0.0,
+        ExternalKind::Resist { cap, .. } | ExternalKind::Series { cap, .. } => cap == 0.0,
+        ExternalKind::Unilateral { .. } | ExternalKind::OneWay { .. } | ExternalKind::Crush { .. } => false,
+    }
+}
+
 /// Marks a block's joints whose friction the answer `x` holds at its most, and that stood till now, as slipping. True where
 /// one was, and the block is to be solved again with its half (`Slid`).
 fn start_slipping(rows: &mut [Row], block: &Block, x: &[f64]) -> bool {
@@ -659,10 +687,11 @@ fn beyond(c: f64, stood: f64) -> f64 {
     if c * stood > 0.0 { c.signum() * kn_math::det::max(c.abs() - stood.abs(), 0.0) } else { c }
 }
 
-/// A block's residuals `w = base + M x` at impulses `x`: each row's rate as the solve leaves it (a sliding pair's slip,
+/// A block's residuals `w = base + M x` at impulses `x`, for its `paired` rows, nought for the others: each row's rate as the solve leaves it (a sliding pair's slip,
 /// `series::within_ellipses`).
-fn residual(m: &sparse::Matrix<'_>, base: &[f64], x: &[f64]) -> Vec<f64> {
-    base.iter().enumerate().map(|(i, b)| b + m.times(i, x)).collect()
+fn residual(m: &sparse::Matrix<'_>, base: &[f64], x: &[f64], paired: &[bool]) -> Vec<f64> {
+    let own = |i: usize| paired.get(i).copied().unwrap_or(false);
+    m.map(base.len(), |m, i| if own(i) { base.get(i).copied().unwrap_or(0.0) + m.times(i, x) } else { 0.0 })
 }
 
 /// Whether a row is a contact's normal on a lone body a rope holds, solved in its rope's block.
@@ -796,19 +825,17 @@ fn pivot(
                 *slot = b;
             }
         }
-        let mut rhs: Vec<f64> = free
-            .iter()
-            .map(|&i| {
-                // From −0, as an iterator's sum starts.
-                let mut fixed = -0.0;
-                m.each(i, |k, v| {
-                    if !is_free.get(k).copied().unwrap_or(false) {
-                        fixed += v * x.get(k).copied().unwrap_or(0.0);
-                    }
-                });
-                -(base.get(i).copied().unwrap_or(0.0) + fixed)
-            })
-            .collect();
+        let mut rhs = m.map(free.len(), |m, r| {
+            let i = free.get(r).copied().unwrap_or(n);
+            // From −0, as an iterator's sum starts.
+            let mut fixed = -0.0;
+            m.each(i, |k, v| {
+                if !is_free.get(k).copied().unwrap_or(false) {
+                    fixed += v * x.get(k).copied().unwrap_or(0.0);
+                }
+            });
+            -(base.get(i).copied().unwrap_or(0.0) + fixed)
+        });
         let reference: Vec<f64> = free.iter().map(|&i| alone.get(i).copied().unwrap_or(0.0)).collect();
         if !m.solve_among(&free, &mut rhs, (&reference, kept)) {
             break;

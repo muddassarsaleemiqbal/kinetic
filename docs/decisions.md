@@ -33936,6 +33936,7 @@ The weather map's isobars fade out at their sides: the map is coloured once a se
 **Decision.** Where a block is large (`sparse::LARGE`) and no reduction will read it (`Reduced::may`: it needs an equality row and no compliant coupling), `Part::immutable_matrix` adds up each row's entries as they come, column by column, and makes no matrix. `Block::entry` reads either kind. The sums are made in the same order, so every bit is the same.
 
 **Measured** (cloud machine, everything else held still, in turn): C3-train 131, 129, 132 ms a frame to 84, 82, 82.
+
 ## 1414. The fastest shaft is found once a step, not once a part (`machines-drivetrain.md`) (2026-12-24)
 
 Every clutch, gearbox and converter asks `Motion::fastest` for the fastest shaft in the driveline: it is the scale
@@ -34069,6 +34070,7 @@ build that.
 
 **Tests:** `a_small_part_heavy_with_equivalents_is_stamped_from_its_last_stamp_bit_for_bit` (`kn-net-ac`, against `Settings::check`), `held_it_draws_by_the_voltage_squared_until_that_is_a_thousandth_off` (`rectifier.rs`), and the ones there: the reduced town against its whole twin, and the town bit for bit from a save.
 
+
 ## 1318. A machine of many loops is stepped whole by the sparse solver, inside the world (scene L1, speed list S43; `kn-physics` `world/machine.rs`, `kn-implicit` `rows/external.rs`) (2026-12-24)
 
 **The gap.** Seven tenths of L1's frame were the steps of its eleven whole cars. A car on double wishbones is 29 bodies on 36 joints, 12 of them closing loops; the world takes it as a tree whose loops, brakes, tyres and shafts are one dense block of some 120 rows, found and factorised every step. The implicit machine solver (`kn-implicit`, §22's spike, the cranes' at LOD) takes every body and joint as an unknown and factorises one sparse matrix: the same car took 1.44 ms a step on the one and 0.14 on the other.
@@ -34092,6 +34094,7 @@ build that.
 **What it is not good for yet.** The world's own 349 tests with the machine solver forced on: 260 pass, 89 do not. Some miss a mark set for the other solver by a hair. The rest are true: a body spinning fast precesses wrongly (the gyroscopic term is taken once, at the step's start, and implicitly); a step is never split for a fast part or a near stop, as the world's is; a light part pressed by far more than its own weight sinks in, since a contact's give goes by its own weight; a weld's load misses what the ground gives a welded rider. They are next (§1319), and until then only L1's cars ask for it.
 
 **Tests.** `kn-implicit` `external/tests.rs`: a pair sliding on an ellipse takes the most work it can, a clutch slips at its cap and then holds, a row over three shafts is a differential, a block rests on its spring while its grip follows its weight. `kn-physics` `tests/machine.rs`: a trapeze (a loop) swings at the rate its law gives and hangs by it; a brake holds it at 0.05 rad and slips at 0.15; it saves in mid swing, and goes back to the world's solver; crates stand at 180 N and slide at 0.597 m/s² at 220; a weld carries what its halves pass. The car tests of `kn-stress` drive on it, and `a_car_stands_on_a_hill_and_pulls_away` moves 0.01 mm in 3 s.
+
 
 ## 967. Some who fall on ice get up again by themselves (`Kind::UpSlick`, `kn-couple-person` `lunge/`, `slope.rs`; `person-body-balance.md` §2.2) (2026-12-24)
 
@@ -34147,3 +34150,21 @@ Machines, piles, vehicles, trains, ploughs and diggers (A, C, E, F, H, I, C1 to 
 **Left.** P4's braking is 270 ms a frame on two threads because each operator's contacts and joints take turns to agree, some 1.3 ms of work a person a step: that is the row solve itself (§1354 to §1356).
 
 **Test.** `people_standing_apart_step_on_every_thread`.
+
+
+## §1420 A large block is factorised tree by tree (2026-12-24, speed S14)
+
+**Problem.** After §1400, §1406 and §1409 the train of forty wagons spent half its step solving one block of 2,449 rows, some 700 to 1,000 of them free, though its `L` has only 5,000 to 12,000 entries. The work was in finding them: every row's entries looked through for each place, the heap of pivots filled and emptied 10,000 times a solve.
+
+**Decision.** Most rows act on one tree and meet only that tree's rows; the few that act on two (a wagon's couplers) are all that joins one tree to the next. `block/groups.rs` eliminates each tree's own free rows first, as one small dense matrix worked through in whole rows, and adds what that leaves to the matrix over the shared rows, which `sparse.rs` factorises as before. It is George's nested dissection (1973) with the trees for its pieces. Within a piece the order is the old one: rigid rows by the largest share of what they are measured against, then the soft ones, with the same tests for a row that repeats others. A piece's soft rows would go before a rigid shared row there, so a block with both, or with more shared rows than its own, or with a row that repeats others, goes to the whole solve as before. A block's entries are also no longer written out again for what the solve adds on the diagonal (`Listed::diagonal`), and the stuck series rows are found by halves in a sorted list, not by going through it (20 M of the train's 430 M instructions a frame).
+
+**Result.** C3-train's whole frame 69 to 57 ms here, all else held still. Blocks of 128 rows and more round otherwise, so C3-train has a new hash.
+
+## §1421 A row that can bear nothing is left out of a large block, and a train is worked on every thread (2026-12-24, speed S14)
+
+**Problem.** Of the 56 rows a wagon has, more than half can bear no force: the creep rows of flanges clear of their rails, whose cap is nought, the check rails' where there is none, the brakes let go. They are never free, so they never changed an answer, but each was assembled, kept and read with the rest: the block's matrix was five times as large as what it is solved for, 2.4 MB read some ten times a solve. And the train has 42 trees, where a world of under 128 steps on its caller's thread alone (§487), whatever its rows cost.
+
+**Decision.** Where a part has 128 joint rows or more, those whose least and greatest force are both nought, and that bear nothing from before, stand in no block (`is_idle`); they are built, moved on and read as before, so what reads their rate or their place finds it. A large block's trees, its rows' entries and its pieces are worked out side by side, and the scene's frame runs under `kn_physics::wide`.
+
+**Result.** With both the train's frame goes from 57 to 40 ms on four processors, and to 24 with its wheelsets worked out side by side too (§1273).
+

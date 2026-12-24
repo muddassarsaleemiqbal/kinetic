@@ -102,13 +102,15 @@ impl Train {
 
     /// One 60 fps frame: four steps, timed.
     pub fn frame(&mut self) -> Split {
-        let mut split = Split::default();
-        for _ in 0..4 {
-            let s = self.step();
-            split.traction += s.traction;
-            split.total += s.total;
-        }
-        split
+        kn_physics::wide(|| {
+            let mut split = Split::default();
+            for _ in 0..4 {
+                let s = self.step();
+                split.traction += s.traction;
+                split.total += s.total;
+            }
+            split
+        })
     }
 
     /// One step, timed.

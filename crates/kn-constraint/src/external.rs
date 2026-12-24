@@ -425,10 +425,11 @@ impl Scene<'_> {
                 }
             }
         }
-        let stuck = crate::series::carry(self.externals, &carried, h);
+        let mut stuck = crate::series::carry(self.externals, &carried, h);
+        stuck.sort_unstable();
         for row in rows.iter_mut().flatten() {
             if let (Owner::External(ei), Kind::External { stuck: held, .. }) = (row.owner, &mut row.kind) {
-                *held = stuck.contains(&ei);
+                *held = stuck.binary_search(&ei).is_ok();
             }
         }
     }

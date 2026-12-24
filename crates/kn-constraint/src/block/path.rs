@@ -58,23 +58,23 @@ struct TreePart {
     a: Vec<f64>,
 }
 
+/// Rows of a large block to a task as their entries are gathered.
+const ROW_CHUNK: usize = 64;
+
 impl Part<'_> {
-    /// Tree `tree`'s part of the block of rows `members`, of which those at `places` act on it; the block's paths on the
-    /// tree go to `spans`.
+    /// Tree `tree`'s part of the block of rows `members`, of which those at `places` act on it, and the block's paths on the
+    /// tree.
     fn tree_part(
         &self,
         rows: &[Row],
         (members, places): (&[usize], Vec<usize>),
-        (tree, spans): (usize, &mut Vec<(usize, Vec<usize>)>),
-    ) -> TreePart {
+        tree: usize,
+    ) -> (TreePart, Option<Vec<usize>>) {
         let own: Vec<usize> = places.iter().filter_map(|&k| members.get(k)).copied().collect();
         let mut a = vec![0.0; own.len() * own.len()];
-        if self.trees.slot(tree).is_some()
-            && let Some(t) = self.trees.get(tree)
-        {
-            spans.push((tree, assemble(t, tree, rows, (&own, 0), &mut a)));
-        }
-        TreePart { places, a }
+        let on = self.trees.get(tree).filter(|_| self.trees.slot(tree).is_some());
+        let span = on.map(|t| assemble(t, tree, rows, (&own, 0), &mut a));
+        (TreePart { places, a }, span)
     }
 
     /// Each group of rows as a block, its matrix assembled over its own links and its equality rows factorised: the
@@ -119,32 +119,38 @@ impl Part<'_> {
                     }
                 }
             }
-            let parts: Vec<TreePart> = trees
-                .iter()
-                .zip(acting)
-                .map(|(&tree, places)| self.tree_part(rows, (&members, places), (tree, &mut spans)))
-                .collect();
-            entries.resize_with(if large { n } else { 0 }, Vec::new);
+            let part = |(&tree, places)| self.tree_part(rows, (&members, places), tree);
+            let made: Vec<(TreePart, Option<Vec<usize>>)> = if large {
+                trees.par_iter().zip(acting).with_max_len(1).map(part).collect()
+            } else {
+                trees.iter().zip(acting).map(part).collect()
+            };
+            let mut parts = Vec::with_capacity(made.len());
+            for (&tree, (part, span)) in trees.iter().zip(made) {
+                spans.extend(span.map(|span| (tree, span)));
+                parts.push(part);
+            }
+            let part_of = |tree: usize| trees.binary_search(&tree).ok().and_then(|k| parts.get(k));
+            if large {
+                entries = (0..n)
+                    .into_par_iter()
+                    .with_min_len(ROW_CHUNK)
+                    .map(|c| {
+                        let on = members.get(c).and_then(|&r| rows.get(r)).map(row_trees);
+                        entries_at(c, on.into_iter().flatten().flatten().filter_map(part_of))
+                    })
+                    .collect();
+            }
             for (c, row) in members.iter().enumerate().filter_map(|(c, &r)| rows.get(r).map(|row| (c, row))) {
-                for tree in row_trees(row).into_iter().flatten() {
-                    let Some(part) = trees.binary_search(&tree).ok().and_then(|k| parts.get(k)) else { continue };
+                for part in row_trees(row).into_iter().flatten().filter_map(part_of).filter(|_| whole) {
                     let Ok(at) = part.places.binary_search(&c) else { continue };
                     for (&r, values) in part.places.iter().zip(part.a.chunks_exact(part.places.len().max(1))) {
-                        let Some(&v) = values.get(at) else { continue };
-                        if let Some(slot) = a.get_mut(r * n + c).filter(|_| whole) {
+                        if let (Some(&v), Some(slot)) = (values.get(at), a.get_mut(r * n + c)) {
                             *slot += v;
-                        }
-                        // The columns come in order, so a row's do.
-                        if let Some(row) = entries.get_mut(r) {
-                            match row.last_mut().filter(|last| last.0 == c) {
-                                Some(last) => last.1 += v,
-                                None => row.push((c, v)),
-                            }
                         }
                     }
                 }
             }
-            entries.iter_mut().for_each(|row| row.retain(|e| e.1 != 0.0));
         } else {
             for tree in trees {
                 if self.trees.slot(tree).is_some()
@@ -157,6 +163,14 @@ impl Part<'_> {
         // Rows on joints' coordinates alone repeat one another in full or not at all (`ALONE`).
         let on_a_body = |row: &Row| row.sides.iter().any(|s| matches!(s, Side::Body { .. }));
         let alone = !members.iter().filter_map(|&r| rows.get(r)).any(on_a_body);
+        let pieces: Vec<usize> = members
+            .iter()
+            .take(if large { n } else { 0 })
+            .map(|&r| {
+                let mut on = rows.get(r).into_iter().flat_map(row_trees).flatten();
+                on.next().filter(|_| on.next().is_none()).unwrap_or(super::groups::SHARED)
+            })
+            .collect();
         let free: Vec<f64> = members
             .iter()
             .enumerate()
@@ -169,7 +183,18 @@ impl Part<'_> {
             })
             .collect();
         let reduced = kn_body::profile::phase("blk.factor", || Reduced::new(rows, &members, &a, &free));
-        Block { rows: members, a, entries, free, reduced, spans, parts: Vec::new(), kept: Kept::default(), near: None }
+        Block {
+            rows: members,
+            a,
+            entries,
+            pieces,
+            free,
+            reduced,
+            spans,
+            parts: Vec::new(),
+            kept: Kept::default(),
+            near: None,
+        }
     }
 
     /// The contact rows of `rows` from `first` on as a block, and what a unit impulse along each gives each row of `beside`, a
@@ -267,6 +292,38 @@ impl Part<'_> {
         let of = |(&r, v): (&usize, f64)| rows.get(r).map_or(none, |row| self.terms_at(row, h, v, relaxing));
         block.rows.iter().zip(velocities).map(of).collect()
     }
+}
+
+/// Row `r` of a large block's matrix by its entries that are not nought: those of `parts`, the trees it acts on, added where
+/// they meet.
+fn entries_at<'a>(r: usize, parts: impl Iterator<Item = &'a TreePart>) -> super::sparse::Entries {
+    let mut out: super::sparse::Entries = Vec::new();
+    for part in parts {
+        let m = part.places.len();
+        let Some(values) = part.places.binary_search(&r).ok().and_then(|at| part.a.get(at * m..(at + 1) * m)) else {
+            continue;
+        };
+        let theirs = part.places.iter().copied().zip(values.iter().copied()).filter(|e| e.1 != 0.0);
+        if out.is_empty() {
+            out.reserve_exact(m);
+            out.extend(theirs);
+            continue;
+        }
+        let ours = core::mem::take(&mut out);
+        out.reserve_exact(ours.len() + m);
+        let mut ours = ours.into_iter().peekable();
+        for (k, v) in theirs {
+            while let Some(e) = ours.next_if(|e| e.0 < k) {
+                out.push(e);
+            }
+            let sum = v + ours.next_if(|e| e.0 == k).map_or(0.0, |e| e.1);
+            if sum != 0.0 {
+                out.push((k, sum));
+            }
+        }
+        out.extend(ours);
+    }
+    out
 }
 
 /// Tree `tree`'s part of a block's `A` (rows `members`, the columns from `from` on) added into `a`, and the block's paths
