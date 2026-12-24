@@ -41,7 +41,7 @@ pub mod wake;
 pub mod waterjet;
 pub mod wet;
 
-pub use drag::{Drag, drag};
+pub use drag::{Drag, drag, drag_at};
 pub use drogue::{Drogue, Streamed};
 pub use foil::{Carries, Foil, Run};
 pub use mesh::{HydroMesh, MeshError};
@@ -54,4 +54,4 @@ pub use slam::{Impact, Slamming};
 pub use squat::Squat;
 pub use strip::{AddedMass, End, added_mass, ends, spread, waterline};
 pub use wake::{Wake, WakeSample};
-pub use wet::{Wetted, wet};
+pub use wet::{Placed, Wetted, wet, wet_at};

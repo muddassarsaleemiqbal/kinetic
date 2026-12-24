@@ -1,0 +1,181 @@
+//! Loads noted down for the coming step and put on the world afterwards, so that many craft can work theirs out side by
+//! side.
+//!
+//! What acts on a craft in a step (the water on its hull, the air on its skin, its screws and wheels) is worked out from
+//! how the world stands when the step begins, and touches nothing but that craft's own bodies and joints. Only putting
+//! it on needs the world to itself. So a load asks for [`Burden`], which the [`World`] is and a [`Notebook`] is too: the
+//! notebook reads the world and writes down what it is told, and [`World::take`] does it all in the same order, craft by
+//! craft. The world is then as it would be had each craft loaded it in turn, bit for bit, however many threads there were.
+
+use kn_body::{Place, Pose};
+use kn_constraint::Settings;
+use kn_math::DVec3;
+
+use super::{AddedInertia, BodyDamping, BodyId, JointId, Payload, World};
+use crate::{Drive, JointMotion, MassProperties};
+
+/// What a craft's loads for the coming step are put on: the world, or a [`Notebook`] of what is to be put on it.
+pub trait Burden {
+    /// The world as it stands.
+    fn world(&self) -> &World;
+    /// See [`World::apply_force`].
+    fn apply_force(&mut self, body: BodyId, force: DVec3, point: DVec3);
+    /// See [`World::set_body_damping`].
+    fn set_body_damping(&mut self, body: BodyId, damping: BodyDamping) -> bool;
+    /// See [`World::set_body_drag`].
+    fn set_body_drag(&mut self, body: BodyId, drag: BodyDamping) -> bool;
+    /// See [`World::set_added_inertia`].
+    fn set_added_inertia(&mut self, body: BodyId, added: AddedInertia) -> bool;
+    /// See [`World::set_joint_drive`].
+    fn set_joint_drive(&mut self, joint: JointId, drive: Drive);
+    /// See [`World::set_body_payload`].
+    fn set_body_payload(&mut self, body: BodyId, payload: Payload, entry: DVec3) -> bool;
+
+    /// See [`World::pose`].
+    fn pose(&self, body: BodyId) -> Option<Pose> {
+        self.world().pose(body)
+    }
+    /// See [`World::velocity`].
+    fn velocity(&self, body: BodyId) -> Option<(DVec3, DVec3)> {
+        self.world().velocity(body)
+    }
+    /// See [`World::mass`].
+    fn mass(&self, body: BodyId) -> Option<MassProperties> {
+        self.world().mass(body)
+    }
+    /// See [`World::body_payload`].
+    fn body_payload(&self, body: BodyId) -> Option<Payload> {
+        self.world().body_payload(body)
+    }
+    /// See [`World::joint_motion`].
+    fn joint_motion(&self, joint: JointId) -> Option<JointMotion> {
+        self.world().joint_motion(joint)
+    }
+    /// See [`World::settings`].
+    fn settings(&self) -> &Settings {
+        self.world().settings()
+    }
+}
+
+impl Burden for World {
+    fn world(&self) -> &World {
+        self
+    }
+    fn apply_force(&mut self, body: BodyId, force: DVec3, point: DVec3) {
+        World::apply_force(self, body, force, point);
+    }
+    fn set_body_damping(&mut self, body: BodyId, damping: BodyDamping) -> bool {
+        World::set_body_damping(self, body, damping)
+    }
+    fn set_body_drag(&mut self, body: BodyId, drag: BodyDamping) -> bool {
+        World::set_body_drag(self, body, drag)
+    }
+    fn set_added_inertia(&mut self, body: BodyId, added: AddedInertia) -> bool {
+        World::set_added_inertia(self, body, added)
+    }
+    fn set_joint_drive(&mut self, joint: JointId, drive: Drive) {
+        World::set_joint_drive(self, joint, drive);
+    }
+    fn set_body_payload(&mut self, body: BodyId, payload: Payload, entry: DVec3) -> bool {
+        World::set_body_payload(self, body, payload, entry)
+    }
+}
+
+/// One thing to be put on the world.
+#[derive(Clone, Debug)]
+enum Note {
+    Force(BodyId, DVec3, DVec3),
+    Damping(BodyId, BodyDamping),
+    Drag(BodyId, BodyDamping),
+    Added(BodyId, AddedInertia),
+    Drive(JointId, Drive),
+    Payload(BodyId, Payload, DVec3),
+}
+
+/// What a [`Notebook`] holds, for [`World::take`].
+#[derive(Clone, Debug, Default)]
+pub struct Notes(Vec<Note>);
+
+/// Loads written down over a world that others read too. What is written is not read back: a payload noted here is not
+/// yet what [`Burden::body_payload`] gives.
+pub struct Notebook<'w> {
+    world: &'w World,
+    notes: Vec<Note>,
+}
+
+impl<'w> Notebook<'w> {
+    /// An empty one over `world`.
+    #[must_use]
+    pub const fn new(world: &'w World) -> Self {
+        Self { world, notes: Vec::new() }
+    }
+
+    /// What was written.
+    #[must_use]
+    pub fn close(self) -> Notes {
+        Notes(self.notes)
+    }
+
+    /// Whether the world will take something for `body`, `valid` in itself: it moves.
+    fn takes(&self, body: BodyId, valid: bool) -> bool {
+        valid && self.world.moves(body)
+    }
+}
+
+impl Burden for Notebook<'_> {
+    fn world(&self) -> &World {
+        self.world
+    }
+    fn apply_force(&mut self, body: BodyId, force: DVec3, point: DVec3) {
+        self.notes.push(Note::Force(body, force, point));
+    }
+    // One the world will refuse is noted too: it counts it ([`World::refused`]).
+    fn set_body_damping(&mut self, body: BodyId, damping: BodyDamping) -> bool {
+        self.notes.push(Note::Damping(body, damping));
+        self.takes(body, damping.is_valid())
+    }
+    fn set_body_drag(&mut self, body: BodyId, drag: BodyDamping) -> bool {
+        self.notes.push(Note::Drag(body, drag));
+        self.takes(body, drag.is_valid())
+    }
+    fn set_added_inertia(&mut self, body: BodyId, added: AddedInertia) -> bool {
+        self.notes.push(Note::Added(body, added));
+        self.takes(body, added.is_valid())
+    }
+    fn set_joint_drive(&mut self, joint: JointId, drive: Drive) {
+        self.notes.push(Note::Drive(joint, drive));
+    }
+    fn set_body_payload(&mut self, body: BodyId, payload: Payload, entry: DVec3) -> bool {
+        self.notes.push(Note::Payload(body, payload, entry));
+        self.takes(body, payload.is_valid() && entry.is_finite())
+    }
+}
+
+impl World {
+    /// Puts on the world what a [`Notebook`] holds, in the order it was written.
+    pub fn take(&mut self, notes: Notes) {
+        for note in notes.0 {
+            match note {
+                Note::Force(body, force, point) => self.apply_force(body, force, point),
+                Note::Damping(body, damping) => {
+                    let _ = self.set_body_damping(body, damping);
+                }
+                Note::Drag(body, drag) => {
+                    let _ = self.set_body_drag(body, drag);
+                }
+                Note::Added(body, added) => {
+                    let _ = self.set_added_inertia(body, added);
+                }
+                Note::Drive(joint, drive) => self.set_joint_drive(joint, drive),
+                Note::Payload(body, payload, entry) => {
+                    let _ = self.set_body_payload(body, payload, entry);
+                }
+            }
+        }
+    }
+
+    /// Whether `body` moves: it is there, and is neither static nor removed.
+    fn moves(&self, body: BodyId) -> bool {
+        self.bodies.get(self.at(body)).is_some_and(|b| matches!(b.place, Place::Link { .. }))
+    }
+}

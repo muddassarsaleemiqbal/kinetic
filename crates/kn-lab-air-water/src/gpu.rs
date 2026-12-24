@@ -178,15 +178,14 @@ pub(crate) fn compare(
     let mut gap = Gap { height: 0.0, shift: 0.0, crest: 0.0 };
     for band in &ocean.bands {
         let (ours, theirs) = (band.frame(t), card.surface(device, queue, band, t)?);
-        if theirs.len() != ours.height.len() {
-            return Err(format!("the card gave {} cells of {}", theirs.len(), ours.height.len()));
+        if theirs.len() != ours.cells.len() {
+            return Err(format!("the card gave {} cells of {}", theirs.len(), ours.cells.len()));
         }
-        let [sx, sz] = &ours.shift;
-        for (((height, x), z), found) in ours.height.iter().zip(sx).zip(sz).zip(&theirs) {
-            let [gh, gx, gz] = found.map(f64::from);
-            gap.height = kn_math::det::max(gap.height, (gh - height).abs());
+        for (own, found) in ours.cells.iter().zip(&theirs) {
+            let ([gh, gx, gz], [x, z]) = (found.map(f64::from), own.shift);
+            gap.height = kn_math::det::max(gap.height, (gh - own.height).abs());
             gap.shift = kn_math::det::max(gap.shift, kn_math::det::max((gx - x).abs(), (gz - z).abs()));
-            gap.crest = kn_math::det::max(gap.crest, *height);
+            gap.crest = kn_math::det::max(gap.crest, own.height);
         }
     }
     Ok(gap)

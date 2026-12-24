@@ -13,9 +13,9 @@
 use kn_hydro::drag::{ACROSS, WHOLE};
 use kn_hydro::resist::{allowance, form_factor, transom, viscous, wave_making};
 use kn_hydro::squat::deep_speed;
-use kn_hydro::{Behind, Bottom, Drag, Fouling, Hull, HydroMesh, Squat, Water, Wetted, drag, resist};
+use kn_hydro::{Behind, Bottom, Drag, Fouling, Hull, HydroMesh, Placed, Squat, Water, Wetted, drag_at, resist};
 use kn_math::{DQuat, DVec3, det};
-use kn_physics::{BodyDamping, BodyId, World};
+use kn_physics::{BodyDamping, BodyId, Burden};
 use kn_units::{KilogramsPerCubicMeter, Meters, MetersPerSecond, MetersPerSecondSquared, PascalSeconds, SquareMeters};
 
 use super::HullBody;
@@ -131,11 +131,10 @@ impl Dragged {
     /// water at `past`, turning at `turn` (body axes).
     pub(super) fn set(
         &self,
-        world: &mut World,
+        world: &mut impl Burden,
         body: BodyId,
-        (shell, placed, wetted): (&HydroMesh, (DVec3, DQuat), &Wetted),
+        ((shell, wet), placed, wetted): ((&HydroMesh, &Placed), (DVec3, DQuat), &Wetted),
         (density, gravity): (KilogramsPerCubicMeter, MetersPerSecondSquared),
-        surface: &impl Fn(DVec3) -> Meters,
         (speed, past, turn, (plane, depth)): (DVec3, DVec3, DVec3, (&Plane, Meters)),
     ) -> (DVec3, DVec3) {
         let water = Water { density, viscosity: self.viscosity, gravity };
@@ -144,7 +143,7 @@ impl Dragged {
         let hull = self.hull.filter(|_| afloat && (rotation * DVec3::X).y.abs() < LEVEL);
         // On the plane, what its bottom feels in heave and pitch is its lift's.
         let free = if hull.is_some() { ACROSS - DVec3::Y * plane.share } else { WHOLE };
-        let mut sum = drag(shell, placed, surface, (past, turn), (&water, free));
+        let mut sum = drag_at(wet, shell, (past, turn), (&water, free));
         let (mut climb, mut drawn) = (0.0, 0.0);
         if let Some(hull) = hull
             && past.x != 0.0

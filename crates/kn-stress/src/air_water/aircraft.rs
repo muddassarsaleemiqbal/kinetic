@@ -14,7 +14,7 @@ use kn_atmo::turbulence::scales;
 use kn_atmo::wake::{Over, Shedding, Trail, VortexSegment, tips};
 use kn_couple_air_water::{AeroBody, CableRun, CrankNose, Governor, Hub, Jet, Medium, RotorMount, Wire};
 use kn_math::{DQuat, DVec3, det};
-use kn_physics::{BodyId, Drive, JointId, JointMotion, Material, Pose, Shape, World};
+use kn_physics::{BodyId, Burden, Drive, JointId, JointMotion, Material, Pose, Shape, World};
 use kn_suspension::gas::Strut as Leg;
 use kn_tyre::castor::Castor;
 use kn_units::{
@@ -372,6 +372,20 @@ impl Aircraft {
     /// Flies the coming step at time `now`, s, over `ridge` and through `wakes` (other aircraft's segments near it),
     /// shedding its own wake if `shed`.
     pub fn fly(&mut self, world: &mut World, (now, ridge): (f64, &Ridge), wakes: &[VortexSegment], shed: bool) {
+        let whole = self.broken();
+        self.load(world, (now, ridge), wakes, shed);
+        self.breaks(world, ridge, whole);
+    }
+
+    /// What comes off it in the coming step, its loads on: its propeller's blades on the ground, and the halves of its wing
+    /// that broke since they were `whole` ([`Aircraft::broken`]).
+    pub fn breaks(&mut self, world: &mut World, ridge: &Ridge, whole: [bool; 2]) {
+        self.strike(world, ridge);
+        self.shed_halves(world, whole);
+    }
+
+    /// Its loads for the coming step ([`Aircraft::fly`]), which touch nothing but itself.
+    pub fn load(&mut self, world: &mut impl Burden, (now, ridge): (f64, &Ridge), wakes: &[VortexSegment], shed: bool) {
         let body = self.body();
         let (Some(pose), Some((velocity, spin))) = (world.pose(body), world.velocity(body)) else { return };
         let dt = world.settings().step.value();
@@ -418,17 +432,14 @@ impl Aircraft {
         }
         let ahead = pose.rotation * DVec3::X;
         let jet = self.engine(world, &medium, commands.throttle, ahead);
-        self.strike(world, ridge);
         let field = |at: DVec3| induced(wakes, at, now);
         let jets: Vec<Jet> = jet.into_iter().collect();
-        let whole = self.broken();
         let _ = self.aero.load_with(world, &medium, &jets, &field);
-        self.shed_halves(world, whole);
         self.read_hinges();
         self.wind_trim(dt);
         let speed = (wind - velocity).length();
         if matches!(self.pilot.sortie, Sortie::Icing { .. }) && pose.position.y > CLOUD.0 && pose.position.y < CLOUD.1 {
-            self.ice(world, dt);
+            self.ice(world.world(), dt);
         }
         if shed {
             let wing = pose.position + pose.rotation * WING.3;
@@ -440,7 +451,7 @@ impl Aircraft {
     /// rad to port.
     fn stand(
         &mut self,
-        world: &mut World,
+        world: &mut impl Burden,
         (pose, velocity, spin): (Pose, DVec3, DVec3),
         ridge: &Ridge,
         (brakes, steer): (f64, f64),
@@ -461,7 +472,7 @@ impl Aircraft {
     }
 
     /// The engine's torque, the governor's pitch and the propeller's load; returns its slipstream.
-    fn engine(&mut self, world: &mut World, medium: &Medium, throttle: f64, ahead: DVec3) -> Option<Jet> {
+    fn engine(&mut self, world: &mut impl Burden, medium: &Medium, throttle: f64, ahead: DVec3) -> Option<Jet> {
         let (radius, .., speed, place, _) = PROPELLER;
         let rate = match world.joint_motion(self.propeller.shaft) {
             Some(JointMotion::Turning { rate, .. }) => rate.value(),

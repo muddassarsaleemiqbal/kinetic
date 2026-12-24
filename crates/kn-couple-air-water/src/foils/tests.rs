@@ -1,6 +1,6 @@
 //! Wings in the water, by hand.
 
-use kn_physics::{BodyDesc, MassProperties, Material, Pose, Settings, Shape};
+use kn_physics::{BodyDesc, MassProperties, Material, Pose, Settings, Shape, World};
 use kn_units::{KilogramMetersSquared, Kilograms, KilogramsPerCubicMeter, MetersPerSecondSquared, PascalSeconds};
 
 use super::*;

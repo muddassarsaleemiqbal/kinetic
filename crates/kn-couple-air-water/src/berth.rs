@@ -13,7 +13,7 @@
 //! **The cleat** tears out of the deck where the line's pull on its bolts passes what the deck under them bears.
 
 use kn_math::{DVec3, det};
-use kn_physics::{BodyId, World};
+use kn_physics::{BodyId, Burden};
 use kn_units::{Meters, Newtons, Pascals};
 
 /// Standard air, Pa, and its exponent.
@@ -53,7 +53,7 @@ impl Fender {
     }
 
     /// Puts its push on `boat` in `world` for the coming step, against a wall through `wall` that faces along `faces`; how far it is squeezed.
-    pub fn press(&self, world: &mut World, boat: BodyId, (wall, faces): (DVec3, DVec3)) -> Meters {
+    pub fn press(&self, world: &mut impl Burden, boat: BodyId, (wall, faces): (DVec3, DVec3)) -> Meters {
         let (Some(pose), Some((v, w))) = (world.pose(boat), world.velocity(boat)) else { return Meters::ZERO };
         // Its outer side, hung against her own.
         let at = pose.transform_point(self.at);
@@ -103,7 +103,7 @@ impl Line {
     }
 
     /// Puts its pull on `boat` in `world` for the coming step, and parts or tears out its cleat where that is too much; the pull.
-    pub fn haul(&mut self, world: &mut World, boat: BodyId) -> Newtons {
+    pub fn haul(&mut self, world: &mut impl Burden, boat: BodyId) -> Newtons {
         let (Some(pose), Some((v, w))) = (world.pose(boat), world.velocity(boat)) else { return Newtons::ZERO };
         if self.state != Held::Whole {
             return Newtons::ZERO;
@@ -131,7 +131,7 @@ impl Line {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use kn_physics::{BodyDesc, Material, Pose, Settings, Shape};
+    use kn_physics::{BodyDesc, Material, Pose, Settings, Shape, World};
 
     fn fender() -> Fender {
         Fender { at: DVec3::ZERO, size: [0.3, 1.0].map(Meters::new), blown: Pascals::new(1.5e4) }

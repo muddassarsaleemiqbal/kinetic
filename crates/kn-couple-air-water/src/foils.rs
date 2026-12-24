@@ -11,7 +11,7 @@ mod tests;
 
 use kn_hydro::{Foil, Run, Water};
 use kn_math::{DVec3, det};
-use kn_physics::{BodyId, World};
+use kn_physics::{BodyId, Burden};
 use kn_units::{Meters, MetersPerSecond, Newtons, Radians};
 
 /// The angle a strip's back breaks away from the water at, next to air, and the one it takes the water back at, rad: 12° and 4°, this project's
@@ -107,7 +107,7 @@ impl Hydrofoil {
     /// Puts the water's forces of the coming step on `body`: its surface `surface` metres up under a point, moving by `flow` at one.
     pub fn load(
         &mut self,
-        world: &mut World,
+        world: &mut impl Burden,
         body: BodyId,
         water: &Water,
         surface: &dyn Fn(DVec3) -> Meters,

@@ -141,7 +141,7 @@ impl Roadstead {
                     let here = sea.surface(p.x, p.z);
                     (here.lift, here.velocity)
                 });
-                let _ = m.boat.load(world, &|p: DVec3| Meters::new(sea.surface(p.x, p.z).height), swell, dt);
+                let _ = m.boat.load(world, &|p: DVec3| Meters::new(sea.level(p.x, p.z)), swell, dt);
                 let body = m.boat.body();
                 blow(world, body, BREEZE.0);
                 let Some(pose) = world.pose(body) else { continue };
@@ -185,7 +185,7 @@ impl Roadstead {
     /// The sea's height at a place, m.
     #[must_use]
     pub fn surface(&self, x: f64, z: f64) -> f64 {
-        self.frame.surface(x, z).height
+        self.frame.level(x, z)
     }
 
     /// The world.

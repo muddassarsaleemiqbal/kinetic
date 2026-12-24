@@ -14,7 +14,7 @@ use kn_flood::{Cylinder, Intake};
 use kn_hydro::HydroMesh;
 use kn_math::{DQuat, DVec3, det};
 use kn_physics::{
-    AddedInertia, BodyDesc, BodyId, Drive, JointId, JointMotion, MassProperties, Material, Pose, Shape, World,
+    AddedInertia, BodyDesc, BodyId, Burden, Drive, JointId, JointMotion, MassProperties, Material, Pose, Shape, World,
 };
 use kn_units::{
     CubicMeters, KilogramMetersSquared, Kilograms, KilogramsPerCubicMeter, Meters, MetersPerSecondSquared,
@@ -229,7 +229,7 @@ impl Truck {
 
     /// The air for the coming step: the wind on its panels in `medium` (its gust and shelter already in the wind) and
     /// the cooling loop stepped `dt` s, its fan in what water of `course` reaches it.
-    pub fn air(&mut self, world: &mut World, medium: &Medium, course: Course<'_>, dt: f64) {
+    pub fn air(&mut self, world: &mut impl Burden, medium: &Medium, course: Course<'_>, dt: f64) {
         let _ = self.aero.load(world, medium);
         let (Some(pose), Some((v, _))) = (world.pose(self.chassis), world.velocity(self.chassis)) else { return };
         let pulley = match world.joint_motion(self.crank) {
@@ -248,18 +248,29 @@ impl Truck {
         let _ = self.cooling.step((air, medium.density), wet, pulley, heat, dt);
     }
 
-    /// The water for the coming step: the sealed underbody's lift and drag, the drag on its wheels, and the intake.
+    /// The water for the coming step: [`Truck::swim`] and [`Truck::breathe`].
     pub fn wade(&mut self, world: &mut World, course: Course<'_>) {
+        self.breathe(world, course);
+        self.swim(world, course);
+    }
+
+    /// What its intake draws in the coming step: water once its mouth is under, which stops the crank.
+    pub fn breathe(&mut self, world: &mut World, course: Course<'_>) {
         let density = KilogramsPerCubicMeter::new(WATER.0);
-        let at = world.pose(self.chassis).map_or(DVec3::ZERO, |p| p.position);
-        let swell = Swell { current: course(at).flow, ..Swell::CALM };
-        let _ = self.hull.load_in(world, density, &|p| Meters::new(course(p).level), swell);
         let _ = self.intake.sample(
             world,
             &|p| Meters::new(course(p).level),
             Pascals::new(VACUUM),
             (density, MetersPerSecondSquared::new(WATER.1)),
         );
+    }
+
+    /// The water on it for the coming step: the sealed underbody's lift and drag, and the drag on its wheels.
+    pub fn swim(&mut self, world: &mut impl Burden, course: Course<'_>) {
+        let density = KilogramsPerCubicMeter::new(WATER.0);
+        let at = world.pose(self.chassis).map_or(DVec3::ZERO, |p| p.position);
+        let swell = Swell { current: course(at).flow, ..Swell::CALM };
+        let _ = self.hull.load_in(world, density, &|p| Meters::new(course(p).level), swell);
         let (Some(pose), Some((v, _))) = (world.pose(self.chassis), world.velocity(self.chassis)) else { return };
         let here = course(pose.position);
         let depth = here.depth();
@@ -291,9 +302,9 @@ impl Truck {
 
     /// The driver and the road for the coming step: the governor on the crank, the steering toward its lane, and
     /// each wheel's spring, tyre and drive on `course`'s ground, wet where water stands on it.
-    pub fn drive(&mut self, world: &mut World, course: Course<'_>) {
+    pub fn drive(&mut self, world: &mut impl Burden, course: Course<'_>) {
         // The road or the water under its floor, for its air.
-        self.aero.above(world, |p| Some(Meters::new(det::max(course(p).level, course(p).bed))));
+        self.aero.above(world.world(), |p| Some(Meters::new(det::max(course(p).level, course(p).bed))));
         let running = self.running();
         let torque = match world.joint_motion(self.crank) {
             Some(JointMotion::Turning { rate, .. }) if running => {

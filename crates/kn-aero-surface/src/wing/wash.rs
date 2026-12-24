@@ -33,6 +33,22 @@ fn leg(p: DVec3, a: DVec3, d: DVec3, core: f64) -> DVec3 {
     cross * ((1.0 + d.dot(r) / length) / (4.0 * PI * softened))
 }
 
+/// How [`leg`] goes as `d` turns towards `e`, square to it, and `core` grows by `grows` with it, each radian.
+fn leg_turned((p, a): (DVec3, DVec3), (d, e): (DVec3, DVec3), (core, grows): (f64, f64)) -> DVec3 {
+    let r = p - a;
+    let (cross, length) = (d.cross(r), r.length());
+    let across = cross.length_squared();
+    let fourth = core * core * core * core;
+    let softened = det::sqrt(across * across + fourth);
+    if softened <= 1e-20 * length * length || length <= 0.0 {
+        return DVec3::ZERO;
+    }
+    let (turned, along) = (e.cross(r), 1.0 + d.dot(r) / length);
+    let wider = 2.0 * across * cross.dot(turned) + 2.0 * core * core * core * grows;
+    let grown = turned * along + cross * (e.dot(r) / length) - cross * (along * wider / (softened * softened));
+    grown / (4.0 * PI * softened)
+}
+
 impl Wing {
     /// Fills `weights`, one a strip, with the velocity at `p` (wing axes) that each strip adds for a unit of its
     /// circulation, the wake carried off along the unit vector `downstream`.
@@ -46,6 +62,27 @@ impl Wing {
             *w = vortex::segment(p, s.start, s.end) + leg(p, s.end, downstream, core(s.end))
                 - leg(p, s.start, downstream, core(s.start));
         }
+    }
+
+    /// How [`Wing::wash`] at `p` goes as its wake, carried off along the unit vector `downstream`, turns towards each of `ways` (unit, square
+    /// to it), each radian.
+    #[must_use]
+    pub fn wash_turned(&self, p: DVec3, downstream: DVec3, ways: [DVec3; 2]) -> [DVec3; 2] {
+        let widest = self.frames.iter().map(|f| f.length).fold(0.0, det::max);
+        let mut turned = [DVec3::ZERO; 2];
+        for (s, g) in self.strips.iter().zip(&self.circulation) {
+            let chord = det::max(s.chord.value(), 1e-9);
+            let core = |a: DVec3, e: DVec3| {
+                let behind = (p - a).dot(downstream) / chord;
+                let grows = if (0.0..=1.0).contains(&behind) { (p - a).dot(e) / chord } else { 0.0 };
+                (CORE * widest * det::clamp(behind, 0.0, 1.0), CORE * widest * grows)
+            };
+            for (sum, e) in turned.iter_mut().zip(ways) {
+                let ends = [s.end, s.start].map(|a| leg_turned((p, a), (downstream, e), core(a, e)));
+                *sum += (ends[0] - ends[1]) * *g;
+            }
+        }
+        turned.map(|v| v * self.ground)
     }
 
     /// The velocity at `p` (wing axes) that the wing adds to the air at its last solve, its wake carried off along the

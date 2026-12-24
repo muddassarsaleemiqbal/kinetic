@@ -34,6 +34,38 @@ pub struct Wetted {
     pub area: SquareMeters,
 }
 
+/// A shell placed in the world, and how deep each of its vertices lies: read once, however many of its triangles meet there and
+/// however many laws ask.
+#[derive(Clone, Debug, Default)]
+pub struct Placed {
+    /// Its vertices, world axes.
+    pub points: Vec<DVec3>,
+    /// How far the surface is above each, m.
+    pub depths: Vec<f64>,
+}
+
+impl Placed {
+    /// `shell` at `position` turned by `rotation`, under a surface whose height at a point's `(x, z)` is `surface`.
+    #[must_use]
+    pub fn new(shell: &HydroMesh, (position, rotation): (DVec3, DQuat), surface: &impl Fn(DVec3) -> Meters) -> Self {
+        let points: Vec<DVec3> = shell.vertices().iter().map(|&v| position + rotation * v).collect();
+        let depths = points.iter().map(|&v| surface(v).value() - v.y).collect();
+        Self { points, depths }
+    }
+
+    /// Each triangle of `shell`, its corners in the world and how deep each lies.
+    pub fn triangles<'a>(&'a self, shell: &'a HydroMesh) -> impl Iterator<Item = Piece> + 'a {
+        let of = |i: usize| self.points.get(i).copied().unwrap_or(DVec3::ZERO);
+        shell.corners().iter().zip(self.depths(shell)).map(move |(&[a, b, c], d)| ([of(a), of(b), of(c)], d))
+    }
+
+    /// How deep each triangle's corners lie.
+    pub fn depths<'a>(&'a self, shell: &'a HydroMesh) -> impl Iterator<Item = [f64; 3]> + 'a {
+        let of = |i: usize| self.depths.get(i).copied().unwrap_or(0.0);
+        shell.corners().iter().map(move |&[a, b, c]| [of(a), of(b), of(c)])
+    }
+}
+
 /// The hydrostatic pressure on `shell` placed at `position` turned by `rotation`, in water of `density` under
 /// `gravity` (acting down `−y`) whose surface height at a point's `(x, z)` is `surface`; the moment about `about`.
 #[must_use]
@@ -44,12 +76,23 @@ pub fn wet(
     surface: &impl Fn(DVec3) -> Meters,
     about: DVec3,
 ) -> Wetted {
+    wet_at(&Placed::new(shell, (position, rotation), surface), shell, position, (density, gravity), surface, about)
+}
+
+/// [`wet`] where the shell is `placed` already, its origin at `position`.
+#[must_use]
+pub fn wet_at(
+    placed: &Placed,
+    shell: &HydroMesh,
+    position: DVec3,
+    (density, gravity): (KilogramsPerCubicMeter, MetersPerSecondSquared),
+    surface: &impl Fn(DVec3) -> Meters,
+    about: DVec3,
+) -> Wetted {
     let rho_g = density.value() * gravity.value();
     let apex = DVec3::new(position.x, surface(position).value(), position.z);
     let mut sum = Sum::default();
-    for triangle in shell.triangles() {
-        let world = triangle.map(|v| position + rotation * v);
-        let depth = world.map(|v| surface(v).value() - v.y);
+    for (world, depth) in placed.triangles(shell) {
         for (v, d) in clip(world, depth).into_iter().flatten() {
             sum.add(v, d, rho_g, apex, about);
         }
@@ -100,7 +143,8 @@ pub type Piece = ([DVec3; 3], [f64; 3]);
 /// is. Any flat level works: a compartment's water is its shell clipped at the water's level the same way.
 #[must_use]
 pub fn clip(v: [DVec3; 3], d: [f64; 3]) -> [Option<Piece>; 2] {
-    let wet = d.map(|x| x > 0.0);
+    let [a, b, c] = d;
+    let wet = [a > 0.0, b > 0.0, c > 0.0];
     match wet {
         [false, false, false] => [None, None],
         [true, true, true] => [Some((v, d)), None],

@@ -27,15 +27,18 @@
 mod bluff;
 pub mod lattice;
 mod prism;
+mod slopes;
 
 use kn_math::{DVec3, det};
 use kn_units::{KilogramsPerCubicMeter, Meters, PascalSeconds, SquareMeters};
 
+use crate::occlusion::View;
 use crate::{Occlusion, Over};
 
 pub use bluff::Cylinder;
 pub use lattice::Lattice;
 pub use prism::Prism;
+pub use slopes::Slopes;
 
 /// The face-averaged windward pressure of a sharp-edged face.
 const SHARP: f64 = 0.80;
@@ -169,55 +172,36 @@ impl Shape {
     ) -> Wrench {
         let mut total = self.rod_loads(flow, field);
         let local: Vec<DVec3> = self.panels.iter().map(|p| field(p.centroid)).collect();
-        let area: f64 = self.panels.iter().map(|p| p.area().value()).sum();
-        let mean: DVec3 = self.panels.iter().zip(&local).map(|(p, &v)| v * p.area().value()).sum();
+        let areas = self.areas();
+        let area: f64 = areas.iter().sum();
+        let mean: DVec3 = areas.iter().zip(&local).map(|(a, &v)| v * *a).sum();
         let flow = &Flow { air: flow.air + mean / area.max(1e-12), ..*flow };
-        let speed2 = flow.air.length_squared();
-        if speed2 <= STILL {
-            return total;
-        }
-        let along = flow.air / det::sqrt(speed2);
-        let (length, width) = self.extent(along, occlusion);
-        let base = base_pressure(length / width.max(1e-9)) * (1.0 - RECOVERS * self.drawn_in(along, occlusion));
+        let Some(around) = Around::new(self, &areas, flow, occlusion) else { return total };
         let closed = over.map_or(0.0, Over::closed);
         if let Some(over) = over {
-            total += over.loads(flow, base);
+            total += over.loads(flow, around.base);
         }
-        let reynolds = flow.density.value() * det::sqrt(speed2) * length / flow.viscosity.value().max(1e-12);
-        let friction = rough_friction(reynolds, self.rough.value() / length.max(1e-9));
-        for (i, (p, extra)) in self.panels.iter().zip(&local).enumerate() {
+        for (i, ((p, extra), area_own)) in self.panels.iter().zip(&local).zip(&areas).enumerate() {
             let v = flow.air + (*extra - mean / area) - flow.spin.cross(p.centroid);
             let v2 = v.length_squared();
             if v2 <= STILL {
                 continue;
             }
             let cn = -v.dot(p.normal) / det::sqrt(v2);
-            // A windward face is seen from upstream; a leeward face from downstream, where its wake is.
-            let view = if cn > 0.0 { along } else { -along };
-            let exposure = occlusion.map_or(1.0, |o| o.exposure(i, view));
-            let q_area = 0.5 * flow.density.value() * v2 * p.area().value() * exposure * (1.0 - p.porosity);
-            let pressure =
-                if cn > 0.0 { windward(p.edge.value() / width.max(1e-9)) * cn * cn } else { tail(-cn, base) };
+            let q_area =
+                0.5 * flow.density.value() * v2 * area_own * around.reaches(i, cn, occlusion) * (1.0 - p.porosity);
             let open = if over.is_some_and(|o| o.floor.has(i)) { 1.0 - closed } else { 1.0 };
             let tangential = v - p.normal * v.dot(p.normal);
-            let force = -p.normal * (q_area * pressure * open) + tangential.normalize_or_zero() * (q_area * friction);
+            let force = -p.normal * (q_area * around.pressure(p, cn) * open)
+                + tangential.normalize_or_zero() * (q_area * around.friction);
             total += Wrench { force, moment: p.centroid.cross(force) };
         }
         total
     }
 
-    /// The share of the shape's leeward outline in a flow along `along` that is a tail the flow follows, over what the flow is
-    /// turned onto as gently elsewhere: a tail drawn in, and not a long side turned to the wind, whose other side faces it.
-    fn drawn_in(&self, along: DVec3, occlusion: Option<&Occlusion>) -> f64 {
-        let (mut followed, mut all) = (0.0, 0.0);
-        for (i, p) in self.panels.iter().enumerate() {
-            let sine = p.normal.dot(along);
-            let view = if sine < 0.0 { along } else { -along };
-            let seen = occlusion.map_or(1.0, |o| o.exposure(i, view)) * (1.0 - p.porosity) * p.area().value() * sine;
-            followed += seen * (1.0 - let_go(sine.abs()));
-            all += det::max(seen, 0.0);
-        }
-        det::clamp(followed / all.max(1e-12), 0.0, 1.0)
+    /// Each panel's area, m².
+    fn areas(&self) -> Vec<f64> {
+        self.panels.iter().map(|p| p.area().value()).collect()
     }
 
     /// The middles its air is read at: every panel's, rod's, bar's and lattice's.
@@ -227,25 +211,33 @@ impl Shape {
         self.panels.iter().map(|p| p.centroid).chain(bars)
     }
 
-    /// The shape's length along `along` (corner to corner) and its frontal width, the square root of the windward
-    /// area the air reaches.
-    fn extent(&self, along: DVec3, occlusion: Option<&Occlusion>) -> (f64, f64) {
+    /// What the shape is in a flow along `along`, its panels' `areas` known, seen from upstream and downstream.
+    fn outline(
+        &self,
+        areas: &[f64],
+        along: DVec3,
+        (up, down): (&View, &View),
+        occlusion: Option<&Occlusion>,
+    ) -> Outline {
         let (mut lo, mut hi, mut frontal) = (f64::MAX, f64::MIN, 0.0);
-        for (i, p) in self.panels.iter().enumerate() {
+        let (mut followed, mut all) = (0.0, 0.0);
+        for (i, (p, area)) in self.panels.iter().zip(areas).enumerate() {
             let [a, b] = p.half;
             let (middle, reach) = (p.centroid.dot(along), a.dot(along).abs() + b.dot(along).abs());
-            lo = lo.min(middle - reach);
-            hi = hi.max(middle + reach);
-            let facing = det::max(-p.normal.dot(along), 0.0);
-            if facing > 0.0 {
-                let reached = occlusion.map_or(1.0, |o| o.exposure(i, along)) * (1.0 - p.porosity);
-                frontal += p.area().value() * facing * reached;
+            lo = det::min(lo, middle - reach);
+            hi = det::max(hi, middle + reach);
+            let sine = p.normal.dot(along);
+            let reached = occlusion.map_or(1.0, |o| o.seen(i, if sine < 0.0 { up } else { down }));
+            let seen = reached * (1.0 - p.porosity) * area * sine;
+            if seen < 0.0 {
+                frontal -= seen;
+            } else {
+                all += seen;
             }
+            followed += seen * (1.0 - let_go(sine.abs()));
         }
-        if lo > hi {
-            return (0.0, 1.0);
-        }
-        (hi - lo, det::sqrt(frontal))
+        let (length, width) = if lo > hi { (0.0, 1.0) } else { (hi - lo, det::sqrt(frontal)) };
+        Outline { length, width, drawn: det::clamp(followed / all.max(1e-12), 0.0, 1.0) }
     }
 
     /// The rods', square bars' and lattices' share.
@@ -258,6 +250,57 @@ impl Shape {
                 sum += w;
                 sum
             })
+    }
+}
+
+/// A shape as a flow meets it.
+struct Outline {
+    /// Its length along the flow, corner to corner, m.
+    length: f64,
+    /// Its frontal width, the square root of the windward area the air reaches, m.
+    width: f64,
+    /// The share of its leeward outline that is a tail the flow follows, over what the flow is turned onto as gently elsewhere: a tail
+    /// drawn in, and not a long side turned to the wind, whose other side faces it.
+    drawn: f64,
+}
+
+/// What the whole shape makes of the air about it, which each of its panels then feels.
+struct Around {
+    /// What is seen from upstream and from downstream.
+    up: View,
+    down: View,
+    /// Its frontal width, m.
+    width: f64,
+    /// The pressure in its wake and the friction on its skin, coefficients.
+    base: f64,
+    friction: f64,
+}
+
+impl Around {
+    /// About `shape` in `flow`, whose panels have `areas`; `None` in still air.
+    fn new(shape: &Shape, areas: &[f64], flow: &Flow, occlusion: Option<&Occlusion>) -> Option<Self> {
+        let speed2 = flow.air.length_squared();
+        if speed2 <= STILL {
+            return None;
+        }
+        let along = flow.air / det::sqrt(speed2);
+        let (up, down) = (View::along(along), View::along(-along));
+        let Outline { length, width, drawn } = shape.outline(areas, along, (&up, &down), occlusion);
+        let base = base_pressure(length / width.max(1e-9)) * (1.0 - RECOVERS * drawn);
+        let reynolds = flow.density.value() * det::sqrt(speed2) * length / flow.viscosity.value().max(1e-12);
+        let friction = rough_friction(reynolds, shape.rough.value() / length.max(1e-9));
+        Some(Self { up, down, width, base, friction })
+    }
+
+    /// How much of panel `i` the air reaches that meets it at `cn`, the cosine from its inward normal: a windward face is seen from
+    /// upstream; a leeward face from downstream, where its wake is.
+    fn reaches(&self, i: usize, cn: f64, occlusion: Option<&Occlusion>) -> f64 {
+        occlusion.map_or(1.0, |o| o.seen(i, if cn > 0.0 { &self.up } else { &self.down }))
+    }
+
+    /// The pressure on `p` there, a coefficient.
+    fn pressure(&self, p: &Panel, cn: f64) -> f64 {
+        if cn > 0.0 { windward(p.edge.value() / self.width.max(1e-9)) * cn * cn } else { tail(-cn, self.base) }
     }
 }
 

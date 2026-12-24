@@ -22,7 +22,7 @@ use kn_units::Meters;
 
 use crate::HydroMesh;
 use crate::resist::{Water, friction_line};
-use crate::wet::clip;
+use crate::wet::{Placed, clip};
 
 /// A flat plate's drag coefficient square to the stream, both its sides (Hoerner 1965, ch. 3).
 pub const PLATE: f64 = 1.17;
@@ -61,6 +61,21 @@ impl Drag {
         self.angular += outer(turn, turn) * c;
     }
 
+    /// [`Drag::add`] along `n` for each point of `spread`, each times `c`: the arm's turn `p × n` is linear in `p`.
+    fn spread(&mut self, spread: &Spread, c: f64, n: DVec3) {
+        let [square, mixed] = spread.second;
+        let second = DMat3::from_cols(
+            DVec3::new(square.x, mixed.z, mixed.y),
+            DVec3::new(mixed.z, square.y, mixed.x),
+            DVec3::new(mixed.y, mixed.x, square.z),
+        );
+        // `p × n` is `turn · p`.
+        let turn = DMat3::from_cols(DVec3::X.cross(n), DVec3::Y.cross(n), DVec3::Z.cross(n));
+        self.linear += outer(n, n) * (c * spread.sum);
+        self.coupling += outer(n, spread.first.cross(n)) * c;
+        self.angular += turn * second * turn.transpose() * c;
+    }
+
     /// The force and the moment that would hold the body at `(v, ω)` against it.
     #[must_use]
     pub fn hold(&self, velocity: DVec3, spin: DVec3) -> (DVec3, DVec3) {
@@ -79,8 +94,19 @@ fn outer(a: DVec3, b: DVec3) -> DMat3 {
 #[must_use]
 pub fn drag(
     shell: &HydroMesh,
-    (position, rotation): (DVec3, DQuat),
+    placed: (DVec3, DQuat),
     surface: &impl Fn(DVec3) -> Meters,
+    motion: (DVec3, DVec3),
+    of: (&Water, DVec3),
+) -> Drag {
+    drag_at(&Placed::new(shell, placed, surface), shell, motion, of)
+}
+
+/// [`drag`] where the shell is `placed` already.
+#[must_use]
+pub fn drag_at(
+    placed: &Placed,
+    shell: &HydroMesh,
     (velocity, spin): (DVec3, DVec3),
     (water, free): (&Water, DVec3),
 ) -> Drag {
@@ -92,36 +118,56 @@ pub fn drag(
     let half = 0.5 * water.density.value();
     let reynolds = water.density.value() * speed * 2.0 * reach(shell) / water.viscosity.value();
     let rub = half * friction_line(reynolds);
-    for triangle in shell.triangles() {
-        let depth = triangle.map(|v| {
-            let at = position + rotation * v;
-            surface(at).value() - at.y
-        });
+    for (triangle, depth) in shell.triangles().zip(placed.depths(shell)) {
         for (v, _) in clip(triangle, depth).into_iter().flatten() {
             let [a, b, c] = v;
             let Some(n) = (b - a).cross(c - a).try_normalize() else { continue };
             let across = n * free;
-            let square = v.map(|p| across.dot(velocity + spin.cross(p)));
-            for side in [clip(v, square), clip(v, square.map(|s| -s))] {
-                for (part, into) in side.into_iter().flatten() {
+            let into = |p: DVec3| across.dot(velocity + spin.cross(p));
+            let square @ [x, y, z] = [into(a), into(b), into(c)];
+            let mut pressed = Spread::default();
+            for side in [square, [-x, -y, -z]] {
+                for (part, into) in clip(v, side).into_iter().flatten() {
                     for (p, u, area) in points(part, into) {
-                        sum.add(half * 0.5 * PLATE * u * area, across, p);
+                        pressed.add(u * area, p);
                     }
                 }
             }
+            sum.spread(&pressed, half * 0.5 * PLATE, across);
             // The face's own plane, less the keel's way: two directions across `n`.
             let along = n.any_orthonormal_vector();
-            let plane = [along * free, n.cross(along) * free];
+            let mut rubbed = Spread::default();
             for (p, _, area) in points(v, square) {
                 let past = velocity + spin.cross(p);
-                let past = (past - n * n.dot(past)).length();
-                for t in plane {
-                    sum.add(rub * past * area, t, p);
-                }
+                rubbed.add((past - n * n.dot(past)).length() * area, p);
+            }
+            for t in [along * free, n.cross(along) * free] {
+                sum.spread(&rubbed, rub, t);
             }
         }
     }
     sum
+}
+
+/// Damping spread over a face: its sum, its first and its second moments. The points of one face all push one way, so that what each does to the
+/// whole body need not be worked out apart.
+#[derive(Clone, Copy, Debug, Default)]
+struct Spread {
+    sum: f64,
+    first: DVec3,
+    /// `Σ c x²`, `Σ c y²`, `Σ c z²`, then `Σ c y z`, `Σ c z x` and `Σ c x y`.
+    second: [DVec3; 2],
+}
+
+impl Spread {
+    /// Adds `c` at `at`.
+    fn add(&mut self, c: f64, at: DVec3) {
+        let first = at * c;
+        self.sum += c;
+        self.first += first;
+        self.second[0] += first * at;
+        self.second[1] += DVec3::new(first.y * at.z, first.z * at.x, first.x * at.y);
+    }
 }
 
 /// The furthest the shell reaches from its origin, m.
@@ -130,12 +176,18 @@ fn reach(shell: &HydroMesh) -> f64 {
 }
 
 /// The rule's six points on `v`, the value there of what is `d` at its corners, and the area each stands for.
-fn points([a, b, c]: [DVec3; 3], [da, db, dc]: [f64; 3]) -> impl Iterator<Item = (DVec3, f64, f64)> {
+fn points([a, b, c]: [DVec3; 3], [da, db, dc]: [f64; 3]) -> [(DVec3, f64, f64); 6] {
     let area = 0.5 * (b - a).cross(c - a).length();
-    RULE.into_iter().flat_map(move |(s, w)| {
-        let r = 1.0 - 2.0 * s;
-        [[r, s, s], [s, r, s], [s, s, r]].map(|[x, y, z]| (a * x + b * y + c * z, da * x + db * y + dc * z, w * area))
-    })
+    // `(1 − 2 s) a + s b + s c` is `s (a + b + c) + (1 − 3 s) a`.
+    let (whole, sum) = (a + b + c, da + db + dc);
+    let three = |s: f64, w: f64| {
+        let (near, value, own, w) = (whole * s, sum * s, 1.0 - 3.0 * s, w * area);
+        let at = |p: DVec3, d: f64| (near + p * own, value + d * own, w);
+        [at(a, da), at(b, db), at(c, dc)]
+    };
+    let [(s, w), (t, u)] = RULE;
+    let ([p, q, r], [x, y, z]) = (three(s, w), three(t, u));
+    [p, q, r, x, y, z]
 }
 
 #[cfg(test)]

@@ -11,10 +11,11 @@ use kn_atmo::turbulence::{DrydenState, scales};
 use kn_atmo::wind::{ShelterBox, shelter};
 use kn_couple_air_water::Medium;
 use kn_math::DVec3;
-use kn_physics::World;
+use kn_physics::{Burden, World};
 use kn_units::{KilogramsPerCubicMeter, Meters, MetersPerSecond, PascalSeconds};
+use rayon::prelude::*;
 
-use super::crew::{Count, Crew, Scene, Step};
+use super::crew::{Count, Crew, Scene, Step, side_by_side};
 use super::fleet::SEED;
 use super::scene::FleetSplit;
 use super::seen::Seen;
@@ -123,23 +124,25 @@ impl Crew for Convoy {
         let scale = scales(Meters::new(2.0), mean, MetersPerSecond::new(ALOFT));
         let origin = self.origin;
         let here = |p: DVec3| road(p - origin);
-        for (index, (truck, dryden)) in self.trucks.iter_mut().enumerate() {
+        let (still, shelters) = (self.medium, &self.shelters);
+        side_by_side(world, self.trucks.par_iter_mut().enumerate(), |world, (index, (truck, dryden))| {
             let Some((pose, (v, _))) = world.pose(truck.chassis).zip(world.velocity(truck.chassis)) else {
-                continue;
+                return;
             };
-            let speed = MetersPerSecond::new((self.medium.wind - v).length());
+            let speed = MetersPerSecond::new((still.wind - v).length());
             let key = (SEED, u64::try_from(index).unwrap_or(u64::MAX), step.number);
             let [u, side, up] = dryden.step(key, &scale, speed, Meters::new(5.2), dt).linear;
-            let lee = shelter(&self.shelters, pose.position, Meters::new(pose.position.y), self.medium.wind);
-            let wind = (self.medium.wind + along * u + across * side + DVec3::Y * up) * lee;
-            truck.air(world, &Medium { wind, ..self.medium }, &here, dt.value());
-            truck.wade(world, &here);
+            let lee = shelter(shelters, pose.position, Meters::new(pose.position.y), still.wind);
+            let wind = (still.wind + along * u + across * side + DVec3::Y * up) * lee;
+            truck.air(world, &Medium { wind, ..still }, &here, dt.value());
+            truck.swim(world, &here);
+        });
+        for (truck, _) in &mut self.trucks {
+            truck.breathe(world, &here);
         }
         let air = started.elapsed().as_secs_f64() * 1e3;
         let started = Instant::now();
-        for (truck, _) in &mut self.trucks {
-            truck.drive(world, &here);
-        }
+        side_by_side(world, self.trucks.par_iter_mut(), |world, (truck, _)| truck.drive(world, &here));
         FleetSplit { water: air, physics: started.elapsed().as_secs_f64() * 1e3, edit: 0.0 }
     }
 

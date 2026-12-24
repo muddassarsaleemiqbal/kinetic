@@ -9,7 +9,7 @@
 use kn_aero_surface::{Section, Wing, WingLoads};
 use kn_couple_air_water::Jet;
 use kn_math::{DQuat, DVec3, det};
-use kn_physics::{BodyId, Pose, World};
+use kn_physics::{BodyId, Burden, Pose, World};
 use kn_units::{KilogramsPerCubicMeter, Meters, MetersPerSecond, PascalSeconds, Radians};
 
 use super::boat::{SEA, VISCOSITY};
@@ -130,7 +130,7 @@ impl Rudders {
     /// blade that are out of the water feel nothing.
     pub fn steer(
         &mut self,
-        world: &mut World,
+        world: &mut impl Burden,
         (off, swing): (f64, f64),
         surface: &impl Fn(DVec3) -> Meters,
         (orbit, jets): (DVec3, &[Jet]),

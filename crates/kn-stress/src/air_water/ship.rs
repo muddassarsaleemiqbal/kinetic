@@ -76,7 +76,7 @@ impl Crew for Ships {
         let started = Instant::now();
         let dt = world.settings().step;
         let (frame, k, wind) = (sea.frame(), sea.wavenumber(), sea.wind());
-        let surface = |p: DVec3| Meters::new(frame.surface(p.x, p.z).height);
+        let surface = |p: DVec3| Meters::new(frame.level(p.x, p.z));
         for (ship, plant) in self.ships.iter_mut().zip(&mut self.plants) {
             let centre = world.pose(ship.body()).map_or(DVec3::ZERO, |p| p.position);
             let here = frame.surface(centre.x, centre.z);

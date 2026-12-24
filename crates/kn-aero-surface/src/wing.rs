@@ -22,10 +22,13 @@
 
 mod dense;
 mod ground;
+mod joined;
 mod vortex;
 mod wash;
 
+pub use dense::Factors;
 pub use ground::wieselsberger;
+pub use joined::{Pull, Sway};
 
 use kn_math::{DVec3, det};
 use kn_units::{KilogramsPerCubicMeter, Meters, MetersPerSecond, NewtonMeters, PascalSeconds, Radians};
@@ -108,6 +111,9 @@ pub struct Wing {
     /// Its sections as they were in the last solve's air, flaps set and ice on.
     #[serde(default, skip)]
     sections: Vec<Section>,
+    /// Its sections with their flaps set and ice on, before the air's Reynolds number; empty when one was set since.
+    #[serde(default, skip)]
+    dressed: Vec<Section>,
 }
 
 /// A strip's control point and section axes, in the wing's.
@@ -153,6 +159,7 @@ impl Wing {
             trails: aft(),
             viscosity: thin(),
             sections: Vec::new(),
+            dressed: Vec::new(),
         }
     }
 
@@ -179,6 +186,7 @@ impl Wing {
     /// Parts the wing at strip `at`: it keeps the strips before it and the rest are given back, each part in its own wake alone.
     #[must_use]
     pub fn split_off(&mut self, at: usize) -> Self {
+        self.dressed.clear();
         let n = self.strips.len();
         let at = at.min(n);
         let block = |from: usize, to: usize| -> Vec<DVec3> {
@@ -207,6 +215,7 @@ impl Wing {
             trails: self.trails,
             viscosity: self.viscosity,
             sections: Vec::new(),
+            dressed: Vec::new(),
         }
     }
 
@@ -269,6 +278,7 @@ impl Wing {
     /// Sets strip `i`'s flap deflection (trailing edge down positive), as its hinge joint reads it; nothing if it has
     /// no flap.
     pub fn set_flap(&mut self, i: usize, deflection: Radians) {
+        self.dressed.clear();
         if let Some(f) = self.strips.get_mut(i).and_then(|s| s.flap.as_mut()) {
             f.deflection = deflection;
         }
@@ -276,6 +286,7 @@ impl Wing {
 
     /// Fits strip `i`'s flap with a trim tab of `chord_ratio` of the section's chord; nothing if it has no flap.
     pub fn fit_tab(&mut self, i: usize, chord_ratio: f64) {
+        self.dressed.clear();
         if let Some(flap) = self.strips.get_mut(i).and_then(|s| s.flap.as_mut()) {
             flap.tab = Some(Tab { chord_ratio, deflection: Radians::new(0.0) });
         }
@@ -283,6 +294,7 @@ impl Wing {
 
     /// Sets the trim tab on strip `i`'s flap `deflection` to it; nothing if it has none.
     pub fn set_tab(&mut self, i: usize, deflection: Radians) {
+        self.dressed.clear();
         if let Some(tab) = self.strips.get_mut(i).and_then(|s| s.flap.as_mut()).and_then(|f| f.tab.as_mut()) {
             tab.deflection = deflection;
         }
@@ -299,6 +311,7 @@ impl Wing {
 
     /// Strip `i`'s ice, to grow each icing tick; `None` past the last strip.
     pub fn ice_mut(&mut self, i: usize) -> Option<&mut Ice> {
+        self.dressed.clear();
         self.strips.get_mut(i).map(|s| &mut s.ice)
     }
 
@@ -345,6 +358,7 @@ impl Wing {
 
     /// Strip `i` comes off: from now on nothing is there.
     pub fn tear(&mut self, i: usize) {
+        self.dressed.clear();
         if let Some(s) = self.strips.get_mut(i) {
             (s.chord, s.flap, s.ice) = (Meters::new(0.0), None, Ice::default());
         }
@@ -362,10 +376,7 @@ impl Wing {
             return WingLoads::default();
         }
         let sound = sound.value().max(1.0);
-        let thick = density.value() / self.viscosity.max(1e-9);
-        let each = self.strips.iter().zip(air).map(|(s, v)| s.section().at(thick * v.length() * s.chord.value()));
-        self.sections = each.collect();
-        self.trails = self.wake(air);
+        self.face(air, density);
         let most = self.most(air);
         let mut matrix = vec![0.0; n * n];
         let mut step = vec![0.0; n];
@@ -399,6 +410,18 @@ impl Wing {
             self.creep(air, sound, &most);
         }
         self.loads(air, density.value(), sound)
+    }
+
+    /// Sets its sections for the Reynolds numbers they have in `air` of `density`, and the way its wake trails.
+    fn face(&mut self, air: &[DVec3], density: KilogramsPerCubicMeter) {
+        let thick = density.value() / self.viscosity.max(1e-9);
+        if self.dressed.len() != self.strips.len() {
+            self.dressed = self.strips.iter().map(Strip::section).collect();
+        }
+        let each = self.strips.iter().zip(&self.dressed).zip(air);
+        self.sections.clear();
+        self.sections.extend(each.map(|((s, own), v)| own.at(thick * v.length() * s.chord.value())));
+        self.trails = self.wake(air);
     }
 
     /// Which way its wake goes in `air`. A stream from behind carries it over the leading edge, and what it induces at the bound vortex turns round with
@@ -440,7 +463,7 @@ impl Wing {
         let (vn, vc) = (v.dot(frame.normal), v.dot(frame.chord));
         let speed = det::sqrt((vn * vn + vc * vc).max(STILL));
         let Some(section) = self.section(i) else { return 0.0 };
-        let lift = section.coefficients(Radians::new(det::atan2(vn, vc)), speed / sound).lift;
+        let lift = section.lift(det::atan2(vn, vc), speed / sound);
         0.5 * strip.chord.value() * speed * lift
     }
 
@@ -476,9 +499,9 @@ impl Wing {
         let alpha = det::atan2(vn, vc);
         let mach = speed / sound;
         let Some(section) = self.section(i) else { return 0.0 };
-        let lift = section.coefficients(Radians::new(alpha), mach).lift;
-        let ahead = section.coefficients(Radians::new(alpha + SLOPE_STEP), mach).lift;
-        let behind = section.coefficients(Radians::new(alpha - SLOPE_STEP), mach).lift;
+        let lift = section.lift(alpha, mach);
+        let ahead = section.lift(alpha + SLOPE_STEP, mach);
+        let behind = section.lift(alpha - SLOPE_STEP, mach);
         let slope = ((ahead - behind) / (2.0 * SLOPE_STEP)).max(0.0);
         let half_chord = 0.5 * strip.chord.value();
         let n = self.strips.len();

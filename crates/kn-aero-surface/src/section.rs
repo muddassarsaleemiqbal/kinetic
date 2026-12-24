@@ -134,6 +134,19 @@ impl Section {
         c
     }
 
+    /// The lift alone of [`Section::coefficients`].
+    pub(crate) fn lift(&self, alpha: f64, mach: f64) -> f64 {
+        let alpha = wrap(alpha);
+        let held = det::min(det::max(mach, 0.0), MACH_HOLD);
+        let slope = self.lift_slope / det::sqrt(1.0 - held * held);
+        let zero = self.zero_lift.value();
+        if alpha >= zero {
+            self.side(alpha - zero, slope, self.lift_max).lift
+        } else {
+            -self.side(zero - alpha, slope, -self.lift_min).lift
+        }
+    }
+
     /// The angle of attack at the positive stall, measured from zero lift, at Mach `mach`.
     #[must_use]
     pub fn stall(&self, mach: f64) -> Radians {
@@ -145,6 +158,11 @@ impl Section {
     /// is the separated flow's alone (the attached moment is added by the caller, weighted).
     fn side(&self, x: f64, slope: f64, top: f64) -> Coefficients {
         let stall = top / slope;
+        // Short of the blend it is the attached flow's alone.
+        if x <= stall - BLEND {
+            let lift = slope * x;
+            return Coefficients { lift, drag: self.drag_min + self.drag_lift * lift * lift, moment: 0.0 };
+        }
         let drag_at = |lift: f64| self.drag_min + self.drag_lift * lift * lift;
         let viterna = Viterna::new(stall, top, drag_at(top), self.aspect);
         let attached = Coefficients { lift: slope * x, drag: drag_at(slope * x), moment: 0.0 };

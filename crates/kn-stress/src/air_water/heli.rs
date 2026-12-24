@@ -14,8 +14,8 @@ use kn_aero_surface::{Section, Shape as AeroShape};
 use kn_couple_air_water::{Medium, RotorMount, Wash};
 use kn_math::{DMat3, DQuat, DVec3, det};
 use kn_physics::{
-    BodyDesc, BodyId, Drive, ExternalKind, JointDesc, JointId, JointKind, MassProperties, Material, Pose, RowSide,
-    Shape, World,
+    BodyDesc, BodyId, Burden, Drive, ExternalKind, JointDesc, JointId, JointKind, MassProperties, Material, Pose,
+    RowSide, Shape, World,
 };
 use kn_units::{
     KilogramMetersSquared, Kilograms, KilogramsPerCubicMeter, Meters, NewtonMeterSecondsPerRadian, NewtonMeters,
@@ -239,7 +239,7 @@ impl Helicopter {
     /// is the next.
     pub fn fly(
         &mut self,
-        world: &mut World,
+        world: &mut impl Burden,
         medium: &Medium,
         gust: DVec3,
         (ground, (wash, place)): (f64, (&Wash, usize)),

@@ -5,7 +5,7 @@
 //! tyre, its spring and its damper have it (`kn_tyre::castor`). It keeps how far it has rolled, for a drawing ([`Wheel::seen`]).
 
 use kn_math::{DQuat, DVec3, det};
-use kn_physics::{BodyId, Pose, World};
+use kn_physics::{BodyId, Burden, Pose};
 use kn_suspension::gas::Strut as Leg;
 use kn_tyre::brush::{Brush, Slip};
 use kn_tyre::castor::{Castor, Drawn, Swing};
@@ -167,7 +167,7 @@ impl Wheel {
     /// Returns the wheel's load, N.
     pub fn press(
         &mut self,
-        world: &mut World,
+        world: &mut impl Burden,
         (chassis, pose, (v, w)): (BodyId, Pose, (DVec3, DVec3)),
         (ground, normal): (f64, DVec3),
         (steer, drive, mu): (f64, f64, f64),

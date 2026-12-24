@@ -15,6 +15,8 @@
 //! At run time the table answers for any direction by blending the three nearest of the 26, weighted by how much
 //! nearer each is than the fourth (continuous as the nearest three change; exact on each of the 26).
 
+use std::sync::LazyLock;
+
 use kn_math::{DVec3, det};
 
 use crate::{Panel, Shape};
@@ -66,26 +68,51 @@ impl Occlusion {
     /// Panel `i`'s exposure (0 to 1) to air seen along `view` (body axes; it need not be a unit vector).
     #[must_use]
     pub fn exposure(&self, i: usize, view: DVec3) -> f64 {
-        let u = view.normalize_or_zero();
-        let mut dots: [(f64, usize); 26] = [(0.0, 0); 26];
-        for (k, (slot, d)) in dots.iter_mut().zip(directions()).enumerate() {
-            *slot = (d.dot(u), k);
-        }
-        dots.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
-        let fourth = dots.get(3).map_or(0.0, |d| d.0);
-        let (mut sum, mut weights) = (0.0, 0.0);
-        for &(dot, k) in dots.iter().take(3) {
-            let w = dot - fourth;
-            let e = self.exposed.get(i * 26 + k).map_or(1.0, |&b| f64::from(b) / 255.0);
-            sum += w * e;
-            weights += w;
-        }
-        if weights > 0.0 { sum / weights } else { dots.first().map_or(1.0, |d| self.at(i, d.1)) }
+        self.seen(i, &View::along(view))
     }
 
-    /// Panel `i`'s stored exposure from direction `k`.
-    fn at(&self, i: usize, k: usize) -> f64 {
-        self.exposed.get(i * 26 + k).map_or(1.0, |&b| f64::from(b) / 255.0)
+    /// [`Occlusion::exposure`] along a view worked out once for all the panels.
+    pub(crate) fn seen(&self, i: usize, view: &View) -> f64 {
+        let row = self.exposed.get(i * 26..(i + 1) * 26);
+        view.nearest.iter().map(|&(w, k)| w * row.and_then(|r| r.get(k)).map_or(255.0, |&b| f64::from(b))).sum()
+    }
+}
+
+/// A direction the air is seen along: the three nearest of the 26, the nearest first, and how much nearer each is than the
+/// fourth, as shares of the three together over the 255 a stored exposure is of.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct View {
+    nearest: [(f64, usize); 3],
+}
+
+impl View {
+    /// Along `view`, which need not be a unit vector.
+    pub(crate) fn along(view: DVec3) -> Self {
+        static DIRECTIONS: LazyLock<[DVec3; 26]> = LazyLock::new(directions);
+        let u = view.normalize_or_zero();
+        // The four largest, the first of equals first.
+        let mut best = [(f64::NEG_INFINITY, 0); 4];
+        for (k, d) in DIRECTIONS.iter().enumerate() {
+            // In its place, and those it passes each one down.
+            let mut next = (d.dot(u), k);
+            if next.0.total_cmp(&best[3].0).is_le() {
+                continue;
+            }
+            let place = best.iter().position(|b| next.0.total_cmp(&b.0).is_gt()).unwrap_or(best.len());
+            for slot in best.iter_mut().skip(place) {
+                core::mem::swap(slot, &mut next);
+            }
+        }
+        let [a, b, c, fourth] = best;
+        let nearest = [a, b, c].map(|(dot, k)| (dot - fourth.0, k));
+        let whole = 255.0 * nearest.iter().map(|n| n.0).sum::<f64>();
+        // All four as near as each other: any one of them will do.
+        let whole = if whole > 0.0 {
+            nearest.map(|(w, k)| (w / whole, k))
+        } else {
+            [(1.0 / 255.0, a.1), (0.0, b.1), (0.0, c.1)]
+        };
+        Self { nearest: whole }
     }
 }
 

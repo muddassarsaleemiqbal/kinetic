@@ -4,7 +4,7 @@
 use kn_math::Complex;
 use kn_units::{Meters, Seconds};
 
-use super::Band;
+use super::{Band, FIELDS};
 use crate::ocean::Ocean;
 use crate::spectrum::tests::hydw_02_sea;
 
@@ -21,9 +21,9 @@ fn hydw_02_one_wave_moves_the_water_as_airy_theory_says() {
     for i in [0_u32, 7, 21, 40] {
         let x = f64::from(i) * 4.0;
         let (c, s) = (kn_math::det::cos(k * x + omega * t), kn_math::det::sin(k * x + omega * t));
-        let node = |v: &Vec<f64>| v.get(usize::try_from(i).unwrap_or(0) + 64 * 9).copied().unwrap_or(f64::NAN);
+        let node = f.cells[usize::try_from(i).unwrap() + 64 * 9];
         let want = [a * c, -a * coth * s, 0.0, -omega * a * s, -omega * a * coth * c, 0.0, -omega * omega * a * c];
-        let got = [&f.height, &f.shift[0], &f.shift[1], &f.rise, &f.flow[0], &f.flow[1], &f.lift].map(node);
+        let got = FIELDS.map(|at| *at(&mut node.clone()));
         for (g, w) in got.iter().zip(want) {
             assert!((g - w).abs() < 1e-8, "x = {x}: {got:?} against {want:?}");
         }
@@ -38,22 +38,21 @@ fn the_motion_is_the_surface_s_own_time_derivative() {
     let ocean = Ocean::new(11, &hydw_02_sea(), Some(Meters::new(8.0)));
     let (t, dt) = (20.0, 1e-3);
     for band in &ocean.bands {
-        let [before, now, after] = [t - dt, t, t + dt].map(|s| band.frame(Seconds::new(s)));
+        let [before, now, after] = [t - dt, t, t + dt].map(|s| {
+            let mut cells = band.frame(Seconds::new(s)).cells;
+            FIELDS.map(|at| cells.iter_mut().map(|c| *at(c)).collect::<Vec<f64>>())
+        });
         let check = |got: &Vec<f64>, want: Vec<f64>| {
             let top = want.iter().fold(0.0_f64, |m, v| kn_math::det::max(m, v.abs()));
             assert!(got.iter().zip(&want).all(|(g, w)| (g - w).abs() <= 1e-4 * top), "largest {top}");
         };
         let diff = |a: &Vec<f64>, b: &Vec<f64>| a.iter().zip(b).map(|(a, b)| (b - a) / (2.0 * dt)).collect::<Vec<_>>();
-        check(&now.rise, diff(&before.height, &after.height));
-        check(&now.flow[0], diff(&before.shift[0], &after.shift[0]));
-        check(&now.flow[1], diff(&before.shift[1], &after.shift[1]));
-        let second = before
-            .height
-            .iter()
-            .zip(&now.height)
-            .zip(&after.height)
-            .map(|((a, b), c)| (a - 2.0 * b + c) / (dt * dt))
-            .collect::<Vec<_>>();
-        check(&now.lift, second);
+        // In the order of [`FIELDS`]: the height, its shift, its rise, its flow and its lift.
+        check(&now[3], diff(&before[0], &after[0]));
+        check(&now[4], diff(&before[1], &after[1]));
+        check(&now[5], diff(&before[2], &after[2]));
+        let heights = before[0].iter().zip(&now[0]).zip(&after[0]);
+        let second = heights.map(|((a, b), c)| (a - 2.0 * b + c) / (dt * dt)).collect::<Vec<_>>();
+        check(&now[6], second);
     }
 }

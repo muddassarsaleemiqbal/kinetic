@@ -623,8 +623,7 @@ High-speed wings, tailplanes and spinning rotor blades create stiff aerodynamic 
   using analytical $-\partial Q / \partial \Omega$.
 
 **As built (decision §274, plan 1.21).** `kn-couple-air-water`'s `AeroBody` reads the wrench `F₀` at the body's motion
-and `C = −∂F/∂(v, ω)` by central differences (six extra wrench evaluations; the analytic Jacobian waits for the speed
-phase). It takes the positive part of `sym(C)` in the units `(v, L ω)`, `L` the body's size, by cyclic Jacobi with the
+and `C = −∂F/∂(v, ω)` by hand (decision §1403; by central differences while a wing is stalled). It takes the positive part of `sym(C)` in the units `(v, L ω)`, `L` the body's size, by cyclic Jacobi with the
 negative eigenvalues dropped (Higham 1988), and hands it to `kn-physics` as `BodyDamping`; the force applied is
 `F₀ + P x₀`, so that with the implicit `−P x` the body feels `F₀` at the start of the step plus only the remainder's
 change. The moment goes on as a couple. If the world refuses the damping, `F₀` alone is applied. `CoolingPath` sets

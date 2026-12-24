@@ -21,7 +21,7 @@
 use kn_aero_surface::panel::lattice::{Lattice, Steel};
 use kn_aero_surface::{Flow, Wrench};
 use kn_math::{DVec3, det};
-use kn_physics::{BodyId, World};
+use kn_physics::{BodyId, Burden, World};
 use kn_units::{Kilograms, KilogramsPerCubicMeter, Meters, PascalSeconds, SquareMeters};
 
 /// How far off a face's plane, over the boom's width, a member's end may lie and be on it.
@@ -222,7 +222,7 @@ impl LatticeBoom {
     /// `density` and `viscosity`, and with the weight of its glaze. Returns the whole load, about the world's origin.
     pub fn load(
         &self,
-        world: &mut World,
+        world: &mut impl Burden,
         wind: &dyn Fn(DVec3) -> DVec3,
         (density, viscosity): (KilogramsPerCubicMeter, PascalSeconds),
     ) -> Wrench {
@@ -292,7 +292,7 @@ impl Length {
     }
 
     /// Hangs the weight of `ice` metres of glaze on its members.
-    fn weigh(&self, world: &mut World, ice: f64) -> Wrench {
+    fn weigh(&self, world: &mut impl Burden, ice: f64) -> Wrench {
         let mut total = Wrench::default();
         if ice <= 0.0 {
             return total;
@@ -309,7 +309,7 @@ impl Length {
     }
 
     /// Loads its members for the coming step.
-    fn load(&self, world: &mut World, wind: &dyn Fn(DVec3) -> DVec3, still: &Flow, ice: f64) -> Wrench {
+    fn load(&self, world: &mut impl Burden, wind: &dyn Fn(DVec3) -> DVec3, still: &Flow, ice: f64) -> Wrench {
         let lattice = self.iced(ice);
         let standing: Vec<Seen<'_>> = self
             .parts

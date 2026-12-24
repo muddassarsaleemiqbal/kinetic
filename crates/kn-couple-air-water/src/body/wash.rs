@@ -19,6 +19,15 @@ const SETTLED: f64 = 1e-10;
 pub(super) struct Wash {
     /// By reader, then by the wing that washes it: rows of control points, a weight a strip.
     pairs: Vec<Vec<Vec<DVec3>>>,
+    /// Where each wing's wake trails and two ways square to it, its own axes.
+    wakes: Vec<(DVec3, [DVec3; 2])>,
+    /// As `pairs`, how the wash at each control point goes as that wake turns towards either way, once [`Wash::turned`] has found it.
+    slopes: Vec<Vec<Vec<[DVec3; 2]>>>,
+}
+
+/// The way the wake of `m` trails, its own axes, in `air` at the body's centre as it turns at `spin`.
+fn wake(m: &Mounted, air: DVec3, spin: DVec3) -> DVec3 {
+    m.turn.inverse() * (air - spin.cross(m.origin)).normalize_or_zero()
 }
 
 impl Wash {
@@ -26,14 +35,14 @@ impl Wash {
     /// `spin` gives the wing's origin.
     pub(super) fn new(wings: &[Mounted], air: DVec3, spin: DVec3) -> Self {
         if wings.len() < 2 {
-            return Self { pairs: Vec::new() };
+            return Self { pairs: Vec::new(), wakes: Vec::new(), slopes: Vec::new() };
         }
         let pair = |k: usize, reader: &Mounted, j: usize, m: &Mounted| {
             if j == k {
                 return Vec::new();
             }
             let (back, strips) = (m.turn.inverse(), m.wing.strips().len());
-            let wake = back * (air - spin.cross(m.origin)).normalize_or_zero();
+            let wake = wake(m, air, spin);
             let mut weights = vec![DVec3::ZERO; reader.wing.strips().len() * strips];
             for (p, row) in reader.wing.control_points().zip(weights.chunks_mut(strips.max(1))) {
                 let at = reader.origin + reader.turn * p;
@@ -45,7 +54,77 @@ impl Wash {
             weights
         };
         let row = |(k, reader)| wings.iter().enumerate().map(|(j, m)| pair(k, reader, j, m)).collect();
-        Self { pairs: wings.iter().enumerate().map(row).collect() }
+        let ways = |m: &Mounted| {
+            let wake = wake(m, air, spin);
+            let ways = if wake == DVec3::ZERO { [DVec3::ZERO; 2] } else { wake.any_orthonormal_pair().into() };
+            (wake, ways)
+        };
+        Self {
+            pairs: wings.iter().enumerate().map(row).collect(),
+            wakes: wings.iter().map(ways).collect(),
+            slopes: Vec::new(),
+        }
+    }
+
+    /// With how it goes as the wakes turn, `wings` solved.
+    pub(super) fn turned(mut self, wings: &[Mounted]) -> Self {
+        let pair = |k: usize, reader: &Mounted, j: usize, m: &Mounted, (wake, ways): (DVec3, [DVec3; 2])| {
+            if j == k {
+                return Vec::new();
+            }
+            let back = m.turn.inverse();
+            let at = |p: DVec3| back * (reader.origin + reader.turn * p - m.origin);
+            let points = reader.wing.control_points();
+            points.map(|p| m.wing.wash_turned(at(p), wake, ways).map(|v| m.turn * v)).collect()
+        };
+        let sources = || wings.iter().zip(&self.wakes).enumerate();
+        if !self.pairs.is_empty() {
+            let row = |(k, reader)| sources().map(|(j, (m, &wake))| pair(k, reader, j, m, wake)).collect();
+            self.slopes = wings.iter().enumerate().map(row).collect();
+        }
+        self
+    }
+
+    /// How it goes at each control point of each wing, body axes, as the wakes turn with a change `(dv, dw)` of the `(air, spin)` past
+    /// the body, for each unit of it.
+    pub(super) fn tilted(
+        &self,
+        wings: &[Mounted],
+        (air, spin): (DVec3, DVec3),
+        (dv, dw): (DVec3, DVec3),
+    ) -> Vec<Vec<DVec3>> {
+        let turns: Vec<[f64; 2]> = wings
+            .iter()
+            .zip(&self.wakes)
+            .map(|(m, (_, ways))| {
+                let speed = (air - spin.cross(m.origin)).length().max(1e-9);
+                let moved = m.turn.inverse() * (dv - dw.cross(m.origin)) / speed;
+                ways.map(|e| moved.dot(e))
+            })
+            .collect();
+        let mut out: Vec<Vec<DVec3>> = wings.iter().map(|m| vec![DVec3::ZERO; m.wing.strips().len()]).collect();
+        for (points, row) in out.iter_mut().zip(&self.slopes) {
+            for (slopes, [a, b]) in row.iter().zip(&turns) {
+                points.iter_mut().zip(slopes).for_each(|(v, [u, w])| *v += *u * *a + *w * *b);
+            }
+        }
+        out
+    }
+
+    /// What circulations of `each` wing's strips give control point `i` of wing `k`, body axes, its own wing's apart.
+    pub(super) fn adds(&self, wings: &[Mounted], each: &[&[f64]], k: usize, i: usize) -> DVec3 {
+        let others = wings.iter().zip(each).enumerate().filter(|&(j, _)| j != k);
+        others
+            .map(|(j, (m, g))| {
+                let weights = self.weights(k, j, i, g.len());
+                weights.iter().zip(*g).fold(DVec3::ZERO, |sum, (w, g)| sum + *w * *g) * m.wing.spared()
+            })
+            .sum()
+    }
+
+    /// The velocity a unit of each of wing `j`'s `count` strips gives control point `i` of wing `k`, body axes, in free air.
+    pub(super) fn weights(&self, k: usize, j: usize, i: usize, count: usize) -> &[DVec3] {
+        self.pairs.get(k).and_then(|r| r.get(j)).and_then(|w| w.get(i * count..(i + 1) * count)).unwrap_or(&[])
     }
 
     /// The wash of the other wings at control point `i` of wing `k`, body axes.

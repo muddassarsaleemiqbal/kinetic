@@ -36,9 +36,9 @@
 //! its own wetted faces, and for a hull its resistance along the keel (`hull/drag.rs`).
 //! One made to plane ([`HullBody::planing`]) rises on its bottom's lift as its transom runs dry (`hull/planing.rs`).
 
-use kn_hydro::{AddedMass, End, HydroMesh, Impact, Memory, Radiation, Wetted, wet};
+use kn_hydro::{AddedMass, End, HydroMesh, Impact, Memory, Placed, Radiation, Wetted, wet_at};
 use kn_math::{DQuat, DVec3};
-use kn_physics::{AddedInertia, BodyId, World};
+use kn_physics::{AddedInertia, BodyId, Burden};
 use kn_units::{
     CubicMeters, Joules, Kilograms, KilogramsPerCubicMeter, Meters, MetersPerSecond, MetersPerSecondSquared,
 };
@@ -209,7 +209,7 @@ impl HullBody {
     /// move.
     pub fn load(
         &mut self,
-        world: &mut World,
+        world: &mut impl Burden,
         density: KilogramsPerCubicMeter,
         surface: &impl Fn(kn_math::DVec3) -> Meters,
     ) -> bool {
@@ -220,7 +220,7 @@ impl HullBody {
     /// the water the hull carries going with them.
     pub fn load_in(
         &mut self,
-        world: &mut World,
+        world: &mut impl Burden,
         density: KilogramsPerCubicMeter,
         surface: &impl Fn(kn_math::DVec3) -> Meters,
         swell: Swell,
@@ -229,7 +229,8 @@ impl HullBody {
         let half = 0.5 * world.settings().step.value();
         let (position, rotation) = (pose.position + v * half, DQuat::from_scaled_axis(w * half) * pose.rotation);
         let gravity = MetersPerSecondSquared::new(world.settings().gravity.length());
-        let mut wetted = wet(&self.shell, (position, rotation), (density, gravity), surface, position);
+        let shell = Placed::new(&self.shell, (position, rotation), surface);
+        let mut wetted = wet_at(&shell, &self.shell, position, (density, gravity), surface, position);
         let (push, couple) = swell.push(&wetted, (position, self.spread), density, surface);
         wetted.force += push;
         wetted.moment += couple;
@@ -293,13 +294,12 @@ impl HullBody {
         }
         (self.set, self.share) = (added, Some(share));
         if let Some(dragged) = &self.dragged {
-            let placed = (&self.shell, (position, rotation), &wetted);
+            let placed = ((&self.shell, &shell), (position, rotation), &wetted);
             let (push, twist) = dragged.set(
                 world,
                 self.body,
                 placed,
                 (density, gravity),
-                surface,
                 (speed, by, turn, (&plane, Meters::new(swell.depth))),
             );
             wetted.force += pose.rotation * push;

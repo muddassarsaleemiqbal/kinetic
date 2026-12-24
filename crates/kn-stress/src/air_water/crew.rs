@@ -9,9 +9,10 @@ use std::time::Instant;
 
 use kn_atmo::Air;
 use kn_math::{DVec3, det};
-use kn_physics::{Settings, World};
+use kn_physics::{Notebook, Notes, Settings, World};
 use kn_units::{Meters, Seconds};
 use kn_water_surface::{Ocean, OceanFrame, SeaState};
+use rayon::prelude::*;
 
 use super::boat::GRAVITY;
 use super::fleet::{PER_FRAME, SEED, STEPS, storm};
@@ -89,6 +90,25 @@ pub struct Step<'a> {
     /// The air over the scene, if a weather blows on it: each craft reads its own place's. Without one the crews keep
     /// the wind they were made in.
     pub air: Option<&'a Air<'a>>,
+}
+
+/// Works out every craft's loads for the coming step side by side, each on a [`Notebook`] over `world` as it stands, and
+/// puts them on it craft by craft, in their order: the same to the bit as one after another.
+pub(super) fn side_by_side<C: IndexedParallelIterator>(
+    world: &mut World,
+    craft: C,
+    load: impl Fn(&mut Notebook<'_>, C::Item) + Sync,
+) {
+    let before = &*world;
+    let notes: Vec<Notes> = craft
+        .with_max_len(1)
+        .map(|craft| {
+            let mut notes = Notebook::new(before);
+            load(&mut notes, craft);
+            notes.close()
+        })
+        .collect();
+    notes.into_iter().for_each(|notes| world.take(notes));
 }
 
 /// The time at step `steps`.

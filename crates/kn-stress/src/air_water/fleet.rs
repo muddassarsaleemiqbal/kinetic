@@ -8,13 +8,13 @@ use std::time::Instant;
 use kn_couple_air_water::Swell;
 use kn_hydro::Wake;
 use kn_math::DVec3;
-use kn_physics::World;
+use kn_physics::{Burden, World};
 use kn_units::{Meters, MetersPerSecond, MetersPerSecondSquared, Radians, Seconds};
 use kn_water_surface::SeaState;
 use rayon::prelude::*;
 
 use super::boat::{Boat, Class, Felt, GRAVITY, SEA, water};
-use super::crew::{Count, Crew, Scene, Sea, Step};
+use super::crew::{Count, Crew, Scene, Sea, Step, side_by_side};
 use super::scene::FleetSplit;
 use super::seen::Seen;
 use crate::hash::Hasher;
@@ -123,17 +123,17 @@ impl Crew for Fleet {
         }
         let dt = world.settings().step;
         let (frame, k) = (sea.frame(), sea.wavenumber());
-        for boat in &mut self.boats {
+        side_by_side(world, self.boats.par_iter_mut(), |world, boat| {
             let felt = boat.felt;
-            let surface = |p: DVec3| Meters::new(frame.surface(p.x, p.z).height + felt.at(p));
-            let mut swell = Swell::under(&boat.hull, world, k, |p| {
+            let surface = |p: DVec3| Meters::new(frame.level(p.x, p.z) + felt.at(p));
+            let mut swell = Swell::under(&boat.hull, world.world(), k, |p| {
                 let here = frame.surface(p.x, p.z);
                 (here.lift, here.velocity)
             });
             swell.orbit += felt.orbit;
             swell.turns += felt.turns;
             let _ = boat.load(world, &surface, swell, dt);
-        }
+        });
         self.emit(world, step.now);
         FleetSplit { water: started.elapsed().as_secs_f64() * 1e3, ..FleetSplit::default() }
     }

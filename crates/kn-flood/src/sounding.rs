@@ -8,9 +8,9 @@
 //! `∫ f n_y dA`, a sum over their plan projections, exact for the quadratics the second moments need
 //! (`∫ x² dA = A (x₀² + x₁² + x₂² + x₀x₁ + x₁x₂ + x₂x₀)/6` over a triangle).
 //!
-//! The level that holds a given volume is found by bisection on the clipped volume, which rises monotonically with
-//! the level. The design's sounding tables against volume, heel and trim are a speed measure for later (plan 1.23's
-//! speed work is deferred by the owner); the clipped answer is the one the tables would hold.
+//! The level that holds a given volume is found by Newton's method on the clipped volume, whose slope by the level is the free surface's own
+//! area, held between levels known to be too low and too high (the volume rises with the level). It settles in a handful of soundings; the design's
+//! tables against volume, heel and trim are not needed.
 //!
 //! The water's centre at a heel already carries the free-surface moment `ρ g V (I_FS tan φ / V)`: a wall-sided tank's
 //! water moves across by `B² tan φ / (12 d)` (Rawson & Tupper, *Basic Ship Theory*, 5th ed., 2001), which the
@@ -63,12 +63,18 @@ pub struct Sounding {
 /// The water in `shell`, placed at `position` turned by `rotation`, below the flat `level`.
 #[must_use]
 pub fn sound(shell: &HydroMesh, (position, rotation): (DVec3, DQuat), level: Meters) -> Sounding {
-    let h = level.value();
+    let points: Vec<DVec3> = shell.vertices().iter().map(|v| position + rotation * *v).collect();
+    sound_at(shell, &points, position, level.value())
+}
+
+/// [`sound`] below the level `h` with the shell's vertices at `points`, its origin at `position`.
+fn sound_at(shell: &HydroMesh, points: &[DVec3], position: DVec3, h: f64) -> Sounding {
     let apex = DVec3::new(position.x, h, position.z);
     let mut sum = Sum::default();
-    for triangle in shell.triangles() {
-        let world = triangle.map(|v| position + rotation * v);
-        for (piece, _) in clip(world, world.map(|v| h - v.y)).into_iter().flatten() {
+    let at = |i: usize| points.get(i).copied().unwrap_or(DVec3::ZERO);
+    for &[a, b, c] in shell.corners() {
+        let world = [at(a), at(b), at(c)];
+        for (piece, _) in clip(world, [h - world[0].y, h - world[1].y, h - world[2].y]).into_iter().flatten() {
             sum.add(piece, apex);
         }
     }
@@ -143,9 +149,11 @@ pub struct Compartment {
     pub(crate) warmth: (Joules, CubicMeters),
 }
 
-/// How many halvings the level's bisection takes at most: `2⁻⁶⁰` of the compartment's height is below `f64`'s
-/// resolution of a level.
-const HALVINGS: usize = 60;
+/// How many soundings the level takes at most: as many halvings would leave `2⁻⁶⁰` of the compartment's height, below `f64`'s
+/// resolution of a level, and Newton's steps need a tenth of them.
+const SOUNDINGS: usize = 60;
+/// The level is found when it would move by no more than this share of the compartment's height.
+const FOUND: f64 = 1e-14;
 
 impl Compartment {
     /// A compartment of `shell` holding `water`, kept between empty and full.
@@ -199,24 +207,35 @@ impl Compartment {
         self.water = CubicMeters::new(water);
     }
 
-    /// Its water at the pose `(position, rotation)`: the level that holds it, found by bisection, and that level's
+    /// Its water at the pose `(position, rotation)`: the level that holds it and that level's
     /// sounding. A dry compartment's level is a hair above its lowest point, so its free surface is its floor.
     #[must_use]
     pub fn sound(&self, pose: (DVec3, DQuat)) -> Sounding {
         let (position, rotation) = pose;
-        let heights = self.shell.vertices().iter().map(|v| (position + rotation * *v).y);
-        let (mut low, mut high) = heights.fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), y| (a.min(y), b.max(y)));
-        let floor = low + (high - low) * 1e-9;
+        let points: Vec<DVec3> = self.shell.vertices().iter().map(|v| position + rotation * *v).collect();
+        let (mut low, mut high) =
+            points.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), p| (a.min(p.y), b.max(p.y)));
+        let (height, floor) = (high - low, low + (high - low) * 1e-9);
         let target = self.water.value();
-        for _ in 0..HALVINGS {
-            let mid = 0.5 * (low + high);
-            if sound(&self.shell, pose, Meters::new(mid)).volume.value() < target {
-                low = mid;
+        let mut level = low + height * target / self.capacity.value().max(1e-300);
+        for _ in 0..if target > 0.0 { SOUNDINGS } else { 0 } {
+            let here = sound_at(&self.shell, &points, position, level);
+            let short = target - here.volume.value();
+            if short > 0.0 {
+                low = level;
             } else {
-                high = mid;
+                high = level;
+            }
+            // As far as the free surface's area says; or half way, where that would leave what is known.
+            let next = level + short / here.area.value();
+            let next = if next > low && next < high { next } else { 0.5 * (low + high) };
+            let moved = (next - level).abs();
+            level = next;
+            if moved <= FOUND * height {
+                break;
             }
         }
-        sound(&self.shell, pose, Meters::new((0.5 * (low + high)).max(floor)))
+        sound_at(&self.shell, &points, position, level.max(floor))
     }
 }
 

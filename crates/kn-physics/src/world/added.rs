@@ -47,7 +47,7 @@ impl AddedInertia {
     /// complement of its angular block, `A₂₂ − A₁₂ᵀ A₁₁⁻¹ A₁₂`, with nothing negative beyond rounding (Boyd and
     /// Vandenberghe, *Convex Optimization*, 2004, appendix A.5.5). A linear block that is singular is taken with a
     /// rounding's regularisation.
-    fn is_valid(&self) -> bool {
+    pub(super) fn is_valid(&self) -> bool {
         is_symmetric_psd(self.mass, self.coupling, self.inertia)
     }
 }

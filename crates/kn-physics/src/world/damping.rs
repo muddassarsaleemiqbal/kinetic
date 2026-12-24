@@ -40,6 +40,11 @@ impl BodyDamping {
     fn spatial(&self) -> Si {
         Si { aa: self.angular, al: self.coupling.transpose(), ll: self.linear }
     }
+
+    /// Whether it is finite, symmetric and positive semidefinite.
+    pub(super) fn is_valid(&self) -> bool {
+        is_symmetric_psd(self.linear, self.coupling, self.angular)
+    }
 }
 
 impl World {
@@ -58,7 +63,7 @@ impl World {
 
     /// Sets one of `body`'s two dampings, and their sum on its link.
     fn set_damped(&mut self, body: BodyId, damping: &BodyDamping, which: usize) -> bool {
-        let valid = is_symmetric_psd(damping.linear, damping.coupling, damping.angular);
+        let valid = damping.is_valid();
         let bi = self.at(body);
         let mut both = self.damped.get(&bi).copied().unwrap_or([Si::ZERO; 2]);
         if let Some(one) = both.get_mut(which) {

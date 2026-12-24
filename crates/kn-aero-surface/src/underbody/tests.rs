@@ -41,7 +41,7 @@ fn a_wave_of_the_channel_is_the_closed_forms() {
     let dx = 0.7 / f64::from(n);
     let steps = vec![dx; 200];
     let gaps: Vec<f64> = (0..=n).map(|i| 0.04 * det::exp(a * dx * f64::from(i))).collect();
-    let phi = wave(&steps, &gaps, (k, c, leaves));
+    let phi = wave(&steps, &gaps, (k, c)).into_iter().map(|[still, by]| still + leaves * by);
     let root = det::sqrt(a * a / 4.0 + k * k);
     let (r1, r2) = (-a / 2.0 + root, -a / 2.0 - root);
     let far = c * a / (k * k);
@@ -49,7 +49,7 @@ fn a_wave_of_the_channel_is_the_closed_forms() {
     let (e1, e2) = (r1 * det::exp(r1 * 0.7), r2 * det::exp(r2 * 0.7));
     let big = (c * leaves + far * e2) / (e1 - e2);
     let exact = |x: f64| far + big * det::exp(r1 * x) + (-far - big) * det::exp(r2 * x);
-    for (i, p) in phi.iter().enumerate().step_by(40) {
+    for (i, p) in phi.enumerate().step_by(40) {
         let x = dx * f64::from(u32::try_from(i).unwrap());
         assert!((p - exact(x)).abs() < 1e-3 * far, "{p} against {} at {x} m", exact(x));
     }

@@ -15,39 +15,65 @@ pub fn fft(data: &mut [Complex], inverse: bool) -> bool {
     if !n.is_power_of_two() {
         return false;
     }
-    let bits = n.trailing_zeros();
-    if bits == 0 {
-        return true;
-    }
-    for i in 0..n {
-        let j = i.reverse_bits() >> (usize::BITS - bits);
-        if j > i {
-            data.swap(i, j);
+    Factors::new(n, inverse).transform(data);
+    true
+}
+
+/// The twiddle factors of every pass over lines of one length, worked out once however many lines there are.
+struct Factors {
+    /// Of the passes in turn, one after another: 1, 2, 4 … of them.
+    twiddles: Vec<Complex>,
+    inverse: bool,
+}
+
+impl Factors {
+    /// For lines of `n`, a power of two.
+    fn new(n: usize, inverse: bool) -> Self {
+        let sign = if inverse { 1.0 } else { -1.0 };
+        let mut twiddles = Vec::with_capacity(n);
+        let mut half = 1;
+        while half < n {
+            let span = 2.0 * count(half);
+            let angle = |j: usize| sign * 2.0 * core::f64::consts::PI * count(j) / span;
+            twiddles.extend((0..half).map(|j| Complex::polar(1.0, angle(j))));
+            half *= 2;
         }
+        Self { twiddles, inverse }
     }
-    let sign = if inverse { 1.0 } else { -1.0 };
-    let mut half = 1;
-    while half < n {
-        let span = 2.0 * count(half);
-        let twiddles: Vec<Complex> =
-            (0..half).map(|j| Complex::polar(1.0, sign * 2.0 * core::f64::consts::PI * count(j) / span)).collect();
-        for chunk in data.chunks_exact_mut(2 * half) {
-            let (low, high) = chunk.split_at_mut(half);
-            for ((a, b), w) in low.iter_mut().zip(high.iter_mut()).zip(&twiddles) {
-                let t = *b * *w;
-                *b = *a - t;
-                *a += t;
+
+    /// Transforms `data`, of the length they are for.
+    fn transform(&self, data: &mut [Complex]) {
+        let n = data.len();
+        let bits = n.trailing_zeros();
+        if bits == 0 {
+            return;
+        }
+        for i in 0..n {
+            let j = i.reverse_bits() >> (usize::BITS - bits);
+            if j > i {
+                data.swap(i, j);
             }
         }
-        half *= 2;
-    }
-    if inverse {
-        let scale = 1.0 / count(n);
-        for x in data.iter_mut() {
-            *x = x.scale(scale);
+        let (mut half, mut rest) = (1, self.twiddles.as_slice());
+        while half < n {
+            let (twiddles, after) = rest.split_at(half.min(rest.len()));
+            for chunk in data.chunks_exact_mut(2 * half) {
+                let (low, high) = chunk.split_at_mut(half);
+                for ((a, b), w) in low.iter_mut().zip(high.iter_mut()).zip(twiddles) {
+                    let t = *b * *w;
+                    *b = *a - t;
+                    *a += t;
+                }
+            }
+            (half, rest) = (2 * half, after);
+        }
+        if self.inverse {
+            let scale = 1.0 / count(n);
+            for x in data.iter_mut() {
+                *x = x.scale(scale);
+            }
         }
     }
-    true
 }
 
 /// Transforms a grid of `dims` (first axis fastest) in place along every axis. Returns `false`, leaving `data` as it
@@ -59,12 +85,17 @@ pub fn fft_grid(data: &mut [Complex], dims: &[usize], inverse: bool) -> bool {
     }
     let mut stride = 1;
     let mut line = Vec::new();
+    let mut factors: Option<(usize, Factors)> = None;
     for &len in dims {
         let block = stride * len;
+        let (_, factors) = match factors.take() {
+            Some(last) if last.0 == len => factors.insert(last),
+            _ => factors.insert((len, Factors::new(len, inverse))),
+        };
         for start in (0..data.len()).filter(|i| i % block < stride) {
             line.clear();
             line.extend(data.iter().skip(start).step_by(stride).take(len).copied());
-            fft(&mut line, inverse);
+            factors.transform(&mut line);
             for (x, y) in data.iter_mut().skip(start).step_by(stride).take(len).zip(&line) {
                 *x = *y;
             }

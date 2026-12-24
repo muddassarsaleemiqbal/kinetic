@@ -11,11 +11,12 @@ use kn_atmo::wake::{Over, VortexSegment, effective_span, initial_circulation, si
 use kn_math::{DQuat, DVec3};
 use kn_physics::{Pose, World};
 use kn_units::{KilogramsPerCubicMeter, Meters, MetersPerSecond, Newtons, Seconds};
+use rayon::prelude::*;
 
 use super::aircraft::{Aircraft, shedding};
 use super::airframe::{FUSELAGE, Parts, WING};
 use super::boat::GRAVITY;
-use super::crew::{Count, Crew, Scene, Step};
+use super::crew::{Count, Crew, Scene, Step, side_by_side};
 use super::pilot::{Course, Pilot, Sortie};
 use super::ridge::{self, Ridge};
 use super::scene::FleetSplit;
@@ -38,7 +39,7 @@ const SPACING: f64 = 400.0;
 pub struct Airfield {
     craft: Vec<Aircraft>,
     ridge: Ridge,
-    near: Vec<VortexSegment>,
+    near: Vec<Vec<VortexSegment>>,
 }
 
 /// AW5 at `scale`: 20 × `scale` aircraft in a 12 m/s wind across the ridge.
@@ -150,19 +151,23 @@ impl Crew for Airfield {
         let dt = world.settings().step.value();
         let now = f64::from(u32::try_from(step.number).unwrap_or(u32::MAX)) * dt;
         let shed = step.number.is_multiple_of(SHED_STEPS);
-        for k in 0..self.craft.len() {
-            self.near.clear();
-            let Some(centre) = self.craft.get(k).and_then(|a| world.pose(a.body())).map(|p| p.position) else {
-                continue;
-            };
-            for (j, other) in self.craft.iter().enumerate() {
-                if j != k {
-                    other.wake.near(centre, Meters::new(REACH), Seconds::new(now), &mut self.near);
-                }
+        let (craft, before): (&[Aircraft], &World) = (&self.craft, world);
+        // The others' wakes near each as the step finds them, then each one's loads, side by side.
+        self.near.resize(craft.len(), Vec::new());
+        self.near.par_iter_mut().enumerate().for_each(|(k, near)| {
+            near.clear();
+            let Some(pose) = craft.get(k).and_then(|a| before.pose(a.body())) else { return };
+            for (_, other) in craft.iter().enumerate().filter(|&(j, _)| j != k) {
+                other.wake.near(pose.position, Meters::new(REACH), Seconds::new(now), near);
             }
-            if let Some(aircraft) = self.craft.get_mut(k) {
-                aircraft.fly(world, (now, &self.ridge), &self.near, shed);
-            }
+        });
+        let ridge = &self.ridge;
+        let whole: Vec<[bool; 2]> = self.craft.iter().map(Aircraft::broken).collect();
+        side_by_side(world, self.craft.par_iter_mut().zip(&self.near), |notes, (aircraft, near)| {
+            aircraft.load(notes, (now, ridge), near, shed);
+        });
+        for (aircraft, whole) in self.craft.iter_mut().zip(whole) {
+            aircraft.breaks(world, ridge, whole);
         }
         FleetSplit { water: started.elapsed().as_secs_f64() * 1e3, ..FleetSplit::default() }
     }

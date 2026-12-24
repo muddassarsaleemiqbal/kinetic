@@ -33444,6 +33444,7 @@ A block under 128 rows is solved as it was, bit for bit, and no scene of the cor
 
 **Tests.** `an_inverse_between_a_few_is_each_units_solve_bit_for_bit`, and the networks' own.
 
+
 ## 1365. A machine's step does less for the same numbers (`kn-implicit` `kkt/`, `rows/`, `pair.rs`) (2026-12-24)
 
 Four changes to `kn-implicit`, none of which changes a bit of any scene's hash:
@@ -33455,6 +33456,7 @@ Four changes to `kn-implicit`, none of which changes a bit of any scene's hash:
 - **Contacts.** With one linked group (a crane), its bodies are boxed only where they may meet the box round everything outside it. A body whose bounding sphere stays above the ground looks for no ground contacts.
 
 Measured on one cloud machine: the crane alone takes 9 % fewer instructions a step, F-everything 5 to 6 % less time a frame.
+
 
 ## 1366. A free body's halves are factorised apart, and a thread keeps the machine it steps (`kn-implicit` `kkt/dense.rs`, `kn-stress` `implicit/scene.rs`) (2026-12-24)
 
@@ -33491,6 +33493,7 @@ Tried and turned down: asking for the machine with the most work left after ever
 **Rejected.** A tree over the boxes: the sets are hundreds of bodies, not thousands, and the pairwise test over boxes is already a tenth of a millisecond for the whole break. Dropping the exact overlap and parting on boxes alone: it would part pairs that only pass near each other, and the hash would move.
 
 **Left.** The ordinary frame of scene G is untouched by this: it is the lone solver's, not the breaking's. The threads that idle in it and the friction disk's Newton loop are the next two pieces.
+
 ## 1364. The whole part of a float is read from its bits, not searched for bit by bit (`terrain.md` §2.4) (2026-12-24)
 
 The house rules forbid `as`, so `relax/share.rs` found the whole part of a float by trying each of 32 bits in turn
@@ -33521,6 +33524,7 @@ and the same dug-tick count as before, and the new test
 than 24,000 floats, including every power of two to 2⁶³ and its neighbours, the ends of the range, the negatives,
 the infinities and a NaN.
 
+
 ## 1271. The terrain is read a square at a time, and a float's whole number is read off its bits (`kn_units::floor_u64`, `World::heights`, `Directory`; S15, S19, S22, S24, S25, S27, S28) (2026-12-24)
 
 **The gap.** At 45ceb940 the trench scene's ground took 6.2 ms a frame on a 2.8 GHz cloud machine, the dozer's 23 to 30, a hundred vehicles in mud 366, against budgets of 0.6, 0.8 and 2.
@@ -33547,6 +33551,7 @@ Nothing else changes: every sum is taken in the same order, and the hashes of th
 | T3 dozer | 30.3 (22.8 at its best) | 18.0 (15.4) |
 
 **Left.** All of it still runs on one thread of four, which is the next piece.
+
 
 ## 1368. What a world finds once a step for all who ask (`kn_physics::world::asked`; the people's scenes, S37 to S40) (2026-12-24)
 
@@ -33581,3 +33586,45 @@ frame; P5-everything 15.8, 11.3, 9.4; P2 and P3, whose people carry nothing, 3.4
 end on the same hash as before.
 
 **Left.** The acts, some 6 ms of the 8: setting thirty rows a person, one after another.
+
+
+## §1402 Craft are loaded side by side, each on a notebook over the world as it stands (2026-12-24, speed AW1 to AW6)
+
+**Problem.** The air and water scenes worked out one craft's loads after another on one thread, each handed `&mut World` for its forces: 160 to 380 ms a frame against budgets of 1 to 4.
+
+**Decision.** What acts on a craft in a step is worked out from the world as the step finds it and touches nothing but that craft. So a load asks for `kn_physics::Burden`, which the `World` is and a `Notebook` over a shared `&World` is too: the notebook reads the world and writes down what it is told (forces, dampings, added inertia, drives, payloads), and `World::take` puts it on afterwards, craft by craft, in their order. The world is then the same to the bit as had each loaded it in turn, on any number of threads. What changes the world's structure (a wing that breaks off, a cylinder that locks its crank) comes after, one by one.
+
+**Not done.** A lock or a cell per body: it would make the order forces are summed in the threads', and the sums' last bits with it.
+
+**Consequence.** An aircraft's wake is read as every aircraft left it at the last step, where the later ones used to read the earlier ones' newest node a step sooner.
+
+## §1403 The air on a body and its velocity Jacobian by hand (2026-12-24, speed AW4 and AW5)
+
+**Problem.** `AeroBody` evaluated its whole model thirteen times a step, the Jacobian of `air-water-aero.md` §6.1 by central differences, and an aeroplane's wings were each time solved in turn in each other's wash, several rounds of several Newton steps. Each panel sorted 26 directions for its exposure at each evaluation.
+
+**Decision.**
+- *Wings as one* (`body/lines.rs`, `wing/joined.rs`). Newton's method on every strip of every wing together, from the last step's circulation. The matrix it ends with gives how every circulation answers a change of the air, and each strip's own slopes (`Sway`) the rest: the Jacobian without another solve. The wakes' turning with the air is differentiated too. Where a section carries less at a higher angle (past the stall), a strip as much as it can, or a wing stands square on, the wings are solved in turn and differenced as before.
+- *The skin* (`panel/slopes.rs`). Each panel's force is differentiated in the air at its middle. Four numbers belong to the whole shape and go with the air's direction alone, not with the body's turning; they are asked for again a little to either side along three axes, which is cheap. A floor's channel is a square in how fast the air leaves at its tail, so it is solved once (`Channel`).
+- *Exposure.* The three nearest of the 26 directions are found once a view, not once a panel.
+- *Two places differ on purpose from the differences.* At a face met head on, friction's direction turns without end with the least side wind, and the differences read that as a damping some ten times the pressure's; it is held to what it is at a tenth of the air going over the face. At a face the air passes along, the pressure's slope is the mean of the windward and the leeward one.
+
+**Measured** (instructions, callgrind, one thread). An aircraft's air 16.0 million a step to 1.1; a lorry's 0.9 million to 0.4 before the channel's change.
+
+**Tests.** `by_hand_they_are_the_differences_of_the_whole_model` (skin, to 1 part in 2,000) and `as_one_they_feel_what_they_do_in_turn` (wings: loads to a part in 10⁹, Jacobian to a part in 10⁵).
+
+**Consequence.** The hashes of scenes with wind on a skin or a wing change in their last digits.
+
+## §1404 The sea is read once for each corner of a hull, and its fields lie together (2026-12-24, speed AW1, AW2 and AW6)
+
+**Problem.** A boat asked the ocean for its surface some 2,600 times a step: for each triangle's three corners, once for the pressure, once for the drag, once for slamming.
+
+**Decision.**
+- `kn_hydro::Placed` places a shell and reads the surface once a vertex; the pressure and the drag share it. `HydroMesh::new` keeps each vertex once, however many faces were built with their own.
+- The ocean's seven fields of a cell lie beside each other (`Cell`), as a point on the sea asks for them together; `OceanFrame::level` reads the height alone. A place's cell is found by adding 1.5 · 2⁵² instead of by `floor`.
+- The transforms' twiddle factors are worked out once a grid, not once a line, and the seven fields of both bands are transformed side by side. A bin with no wave in it is passed over.
+- The drag of a face's points is summed as its moments about the body's origin first, as they all push one way.
+- A class of boat works out its hull's waves and draught once.
+- The level of the water in a flooded room is found by Newton's method, whose slope is the free surface's own area, inside a bracket: some six soundings where the bisection took 61. It is the same level to the last bit or two, so two rooms that stand level may pass 10⁻¹⁷ m³ to and fro.
+
+All but the drag's sums and the rooms' levels give the same bits as before.
+

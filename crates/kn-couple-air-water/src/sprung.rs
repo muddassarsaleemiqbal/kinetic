@@ -26,7 +26,7 @@
 
 use kn_aero_surface::{Axes, Lag, Rates, Wing};
 use kn_math::{DMat3, DQuat, DVec3, det};
-use kn_physics::{AddedInertia, BodyDamping, BodyId, Pose, World};
+use kn_physics::{AddedInertia, BodyDamping, BodyId, Burden, Pose, World};
 
 use kn_units::{NewtonMeters, Radians};
 
@@ -137,9 +137,10 @@ impl SprungWing {
 
     /// Puts the air's forces on the panels for the coming step, in `medium` with `field` added to its wind (world axes, m/s, at a point), and hands their
     /// stiff part to the physics as damping. A panel that is gone is flown as if it stood still, and gets nothing.
-    pub fn load(&mut self, world: &mut World, medium: &Medium, field: &dyn Fn(DVec3) -> DVec3) {
+    pub fn load(&mut self, world: &mut impl Burden, medium: &Medium, field: &dyn Fn(DVec3) -> DVec3) {
         let h = world.settings().step.value();
-        let motions: Vec<Option<Motion>> = self.panels.iter_mut().map(|p| p.ahead(world, medium.wind)).collect();
+        let motions: Vec<Option<Motion>> =
+            self.panels.iter_mut().map(|p| p.ahead(world.world(), medium.wind)).collect();
         let density = medium.density.value();
         let set = (density - self.density).abs() > DENSER * self.density;
         let mut airs = Vec::with_capacity(self.rides.len());
@@ -244,7 +245,7 @@ impl Panel {
     }
 
     /// Puts what it is given on the body.
-    fn push(&self, world: &mut World, motion: &Motion, g: &Given, set: bool) {
+    fn push(&self, world: &mut impl Burden, motion: &Motion, g: &Given, set: bool) {
         if set && let Some(added) = g.added {
             world.set_added_inertia(self.body, added);
         }

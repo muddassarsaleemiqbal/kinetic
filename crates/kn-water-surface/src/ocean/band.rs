@@ -2,7 +2,7 @@
 
 mod motion;
 
-pub use motion::Frame;
+pub use motion::{Cell, Frame};
 
 use kn_math::Complex;
 use kn_units::{Meters, RadiansPerMeter, RadiansPerSecond, Seconds};

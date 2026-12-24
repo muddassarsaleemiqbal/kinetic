@@ -4,6 +4,8 @@
 //! built here for floats, pontoons and the validation cases. Its enclosed volume is the divergence theorem's
 //! `V = Σ (1/6) v₀ · (v₁ × v₂)` (positive for an outward winding), which the checks use.
 
+use std::collections::BTreeMap;
+
 use kn_math::DVec3;
 use kn_units::CubicMeters;
 
@@ -33,8 +35,26 @@ impl HydroMesh {
         if triangles.iter().flatten().any(|&i| i >= vertices.len()) {
             return Err(MeshError::Index);
         }
-        let mesh = Self { vertices, triangles };
+        let mesh = Self::shared(&vertices, &triangles);
         if mesh.volume().value() > 0.0 { Ok(mesh) } else { Err(MeshError::Volume) }
+    }
+
+    /// Those triangles with every vertex once, however many faces built it for themselves: what is asked at the vertices (the sea's height) is
+    /// asked once.
+    fn shared(vertices: &[DVec3], triangles: &[[usize; 3]]) -> Self {
+        let mut places = BTreeMap::new();
+        let mut kept = Vec::with_capacity(vertices.len());
+        let to: Vec<usize> = vertices
+            .iter()
+            .map(|v| {
+                *places.entry((*v + DVec3::ZERO).to_array().map(f64::to_bits)).or_insert_with(|| {
+                    kept.push(*v);
+                    kept.len() - 1
+                })
+            })
+            .collect();
+        let of = |i: usize| to.get(i).copied().unwrap_or(0);
+        Self { vertices: kept, triangles: triangles.iter().map(|t| t.map(of)).collect() }
     }
 
     /// A box of `size` centred on the origin: 8 corners, 12 triangles.
@@ -69,12 +89,16 @@ impl HydroMesh {
         &self.vertices
     }
 
+    /// Every triangle as the places of its corners in [`HydroMesh::vertices`].
+    #[must_use]
+    pub fn corners(&self) -> &[[usize; 3]] {
+        &self.triangles
+    }
+
     /// Each triangle's three vertices, body axes.
     pub fn triangles(&self) -> impl Iterator<Item = [DVec3; 3]> + '_ {
-        self.triangles.iter().filter_map(|t| {
-            let [a, b, c] = t.map(|i| self.vertices.get(i).copied());
-            Some([a?, b?, c?])
-        })
+        let of = |i: usize| self.vertices.get(i).copied();
+        self.triangles.iter().filter_map(move |&[a, b, c]| Some([of(a)?, of(b)?, of(c)?]))
     }
 
     /// The volume it encloses.

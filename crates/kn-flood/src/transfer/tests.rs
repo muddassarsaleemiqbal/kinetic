@@ -107,8 +107,9 @@ fn two_rooms_equalise_through_a_door_without_reversing() {
     for step in 0..3000_u32 {
         let flows = flooding.step(IDENTITY, Meters::new(-10.0), Seconds::new(dt), gravity());
         let flow = flows.first().map_or(0.0, |v| v.value());
-        assert!(flow >= 0.0, "the flow reversed at step {step}: {flow}");
-        if flow == 0.0 && stopped.is_none() {
+        // Once level, what is left is the last bit of either level.
+        assert!(flow >= -1e-14, "the flow reversed at step {step}: {flow}");
+        if flow < 1e-14 && stopped.is_none() {
             stopped = Some(f64::from(step) * dt);
         }
     }

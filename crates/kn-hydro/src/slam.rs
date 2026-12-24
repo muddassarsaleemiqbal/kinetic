@@ -20,7 +20,7 @@
 use kn_math::{DQuat, DVec3, det};
 use kn_units::{KilogramsPerCubicMeter, Meters, MetersPerSecond, Pascals, Radians, SquareMeters};
 
-use crate::HydroMesh;
+use crate::{HydroMesh, Placed};
 
 /// The least deadrise Wagner's factor is taken at, 4°: `C_s ≈ 505`. HYDW-06's 10° keeps Wagner's own value.
 pub const FLOOR: Radians = Radians::new(0.069_813_170_079_773_18);
@@ -94,9 +94,9 @@ impl Slamming {
     ) -> Vec<Impact> {
         let mut impacts = Vec::new();
         let mut wet = Vec::with_capacity(self.wet.len());
-        for (index, triangle) in shell.triangles().enumerate() {
-            let [a, b, c] = triangle.map(|v| position + rotation * v);
-            let now = [a, b, c].iter().any(|v| surface(*v).value() > v.y);
+        let placed = Placed::new(shell, (position, rotation), surface);
+        for (index, ([a, b, c], depths)) in placed.triangles(shell).enumerate() {
+            let now = depths.iter().any(|&d| d > 0.0);
             let before = self.wet.get(index).copied().unwrap_or(now);
             wet.push(now);
             let area_normal = (b - a).cross(c - a) * 0.5;

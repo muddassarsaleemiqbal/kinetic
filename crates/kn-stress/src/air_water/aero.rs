@@ -4,7 +4,7 @@
 
 use kn_aero_surface::{Flow, Panel, Shape, Wrench};
 use kn_math::{DQuat, DVec3};
-use kn_physics::{BodyId, World};
+use kn_physics::{BodyId, Burden, World};
 use kn_units::{KilogramsPerCubicMeter, Meters, PascalSeconds};
 
 /// Air's density at sea level, kg/m³ (ISA).
@@ -62,7 +62,7 @@ pub fn blow_in(world: &mut World, body: BodyId, shape: &Shape, air: (DVec3, Kilo
 /// [`blow_in`] with `field` added to the wind at each of the shape's panels: a velocity, m/s, at a point, both the world's
 /// axes, a rotor's wash.
 pub fn blow_through(
-    world: &mut World,
+    world: &mut impl Burden,
     body: BodyId,
     shape: &Shape,
     (wind, density, viscosity): (DVec3, KilogramsPerCubicMeter, PascalSeconds),
@@ -77,7 +77,7 @@ pub fn blow_through(
 
 /// Puts a wrench given in the body's axes about its origin on `body` at `(position, rotation)`: its force through the
 /// origin, and its moment as a couple of two equal and opposite forces a metre apart across it.
-fn apply(world: &mut World, body: BodyId, (position, rotation): (DVec3, DQuat), load: Wrench) {
+fn apply(world: &mut impl Burden, body: BodyId, (position, rotation): (DVec3, DQuat), load: Wrench) {
     let force = rotation * load.force;
     world.apply_force(body, force, position);
     let moment = rotation * load.moment;

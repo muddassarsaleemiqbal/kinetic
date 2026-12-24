@@ -11,10 +11,11 @@ use kn_atmo::wind::Orography;
 use kn_atmo::{Air, AtmoQuery, sample_atmo};
 use kn_couple_air_water::{Medium, Wash};
 use kn_math::DVec3;
-use kn_physics::World;
+use kn_physics::{Burden, World};
 use kn_units::{KilogramsPerCubicMeter, Meters, MetersPerSecond, PascalSeconds, Seconds};
+use rayon::prelude::*;
 
-use super::crew::{Count, Crew, Scene, Sea, Step};
+use super::crew::{Count, Crew, Scene, Sea, Step, side_by_side};
 use super::fleet::SEED;
 use super::heli::{Helicopter, MAIN, Role, airframe};
 use super::scene::FleetSplit;
@@ -84,7 +85,7 @@ impl Rotorcraft {
 fn under(sea: &Sea, at: DVec3) -> f64 {
     let out = 2.0 / 3.0 * MAIN.0;
     let points = [(0.0, 0.0), (out, 0.0), (-out, 0.0), (0.0, out), (0.0, -out)];
-    points.iter().map(|&(x, z)| 0.2 * sea.frame.surface(at.x + x, at.z + z).height).sum()
+    points.iter().map(|&(x, z)| 0.2 * sea.frame.level(at.x + x, at.z + z)).sum()
 }
 
 /// The mean air of `air` at `at` over the sea.
@@ -114,11 +115,12 @@ impl Crew for Rotorcraft {
         // Every rotor's wash as the step finds it: each machine flies in all the others' and hangs in its own.
         let mut wash = Wash::default();
         wash.read(world, self.craft.iter().flat_map(|(h, _)| [(&h.main, self.medium), (&h.tail, self.medium)]));
-        for (index, (h, dryden)) in self.craft.iter_mut().enumerate() {
+        let still = self.medium;
+        side_by_side(world, self.craft.par_iter_mut().enumerate(), |world, (index, (h, dryden))| {
             let Some((pose, (v, _))) = world.pose(h.fuselage()).zip(world.velocity(h.fuselage())) else {
-                continue;
+                return;
             };
-            let medium = step.air.map_or(self.medium, |air| medium(air, pose.position, step.now));
+            let medium = step.air.map_or(still, |air| medium(air, pose.position, step.now));
             let along = medium.wind.normalize_or_zero();
             let across = DVec3::Y.cross(along);
             let mean = MetersPerSecond::new(medium.wind.length());
@@ -130,7 +132,7 @@ impl Crew for Rotorcraft {
             let [u, side, up] = g;
             let under = step.sea.map_or(0.0, |sea| under(sea, pose.position));
             h.fly(world, &medium, along * u + across * side + DVec3::Y * up, (under, (&wash, 2 * index)));
-        }
+        });
         FleetSplit { water: started.elapsed().as_secs_f64() * 1e3, ..FleetSplit::default() }
     }
 

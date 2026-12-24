@@ -35,7 +35,7 @@ use kn_aero_rotor::lag::{Lag, LagHinge, Swayed};
 use kn_aero_rotor::{Controls, Hub, Motion, Rotor, State};
 use kn_aero_surface::Wrench;
 use kn_math::DVec3;
-use kn_physics::{BodyId, ExternalKind, ExternalRowId, JointError, JointId, JointMotion, Pose, RowSide, World};
+use kn_physics::{BodyId, Burden, ExternalKind, ExternalRowId, JointError, JointId, JointMotion, Pose, RowSide, World};
 use kn_units::{Meters, NewtonMeters, Radians};
 
 use crate::Medium;
@@ -139,8 +139,14 @@ impl RotorMount {
     /// Steps the rotor over the world's coming step at the carrier's motion, with `controls` and the hub `height` above
     /// the ground or water if near it, and puts its wrench and its ice's weight on the leaf. Returns `false`, doing
     /// nothing, if the carrier, the leaf or the shaft is not in the world or the shaft is not a hinge in a tree.
-    pub fn load(&mut self, world: &mut World, medium: &Medium, controls: &Controls, height: Option<Meters>) -> bool {
-        let Some((mut motion, hub, azimuth)) = self.motion(world, medium, height) else { return false };
+    pub fn load(
+        &mut self,
+        world: &mut impl Burden,
+        medium: &Medium,
+        controls: &Controls,
+        height: Option<Meters>,
+    ) -> bool {
+        let Some((mut motion, hub, azimuth)) = self.motion(world.world(), medium, height) else { return false };
         if world.pose(self.leaf).is_none() {
             return false;
         }
@@ -157,7 +163,7 @@ impl RotorMount {
         let middle = turning + motion.acceleration * (0.5 * dt.value());
         let precession = middle.cross(DVec3::Z * (hinged * motion.spin.value()));
         let weight = world.settings().gravity * self.state.ice(&self.rotor).value();
-        let lagging = self.lagging(world, (&motion, hub, azimuth), wrench.moment.z);
+        let lagging = self.lagging(world.world(), (&motion, hub, azimuth), wrench.moment.z);
         let force = hub.rotation * (wrench.force + lagging.force) + weight;
         apply(world, self.leaf, hub.position, force, hub.rotation * (wrench.moment + precession + lagging.moment));
         self.last = wrench;

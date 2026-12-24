@@ -9,27 +9,46 @@
 
 use kn_math::Complex;
 use kn_units::Seconds;
+use rayon::prelude::*;
 
 use super::{Band, count, wave};
 
-/// One band's surface fields on its grid at one time, cell `(i, j)` at `(i L / N, j L / N)`, first axis fastest.
+/// What a band's surface does at one cell of its grid, its fields beside each other, as a point on the sea asks for them together.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Cell {
+    /// Horizontal displacement along x and z, m.
+    pub shift: [f64; 2],
+    /// Elevation `η`, m.
+    pub height: f64,
+    /// Vertical velocity `∂η/∂t`, m/s.
+    pub rise: f64,
+    /// Vertical acceleration `∂²η/∂t²`, m/s².
+    pub lift: f64,
+    /// Horizontal velocity along x and z, m/s.
+    pub flow: [f64; 2],
+}
+
+/// One band's surface on its grid at one time, cell `(i, j)` at `(i L / N, j L / N)`, first axis fastest.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Frame {
     /// The patch size, m.
     pub size: f64,
     /// The grid's side.
-    pub cells: usize,
-    /// Elevation `η`, m.
-    pub height: Vec<f64>,
-    /// Horizontal displacement along x and z, m.
-    pub shift: [Vec<f64>; 2],
-    /// Vertical velocity `∂η/∂t`, m/s.
-    pub rise: Vec<f64>,
-    /// Horizontal velocity along x and z, m/s.
-    pub flow: [Vec<f64>; 2],
-    /// Vertical acceleration `∂²η/∂t²`, m/s².
-    pub lift: Vec<f64>,
+    pub side: usize,
+    /// Its cells.
+    pub cells: Vec<Cell>,
 }
+
+/// Where each of [`Band::frame`]'s transforms goes, in their order.
+const FIELDS: [fn(&mut Cell) -> &mut f64; 7] = [
+    |c| &mut c.height,
+    |c| &mut c.shift[0],
+    |c| &mut c.shift[1],
+    |c| &mut c.rise,
+    |c| &mut c.flow[0],
+    |c| &mut c.flow[1],
+    |c| &mut c.lift,
+];
 
 impl Band {
     /// The band's surface fields at `t`.
@@ -38,10 +57,15 @@ impl Band {
         let n = self.cells;
         let mut spectra: [Vec<Complex>; 7] = core::array::from_fn(|_| Vec::with_capacity(n * n));
         for b in 0..n * n {
-            let (own, other, bin) = self.bin(b);
+            let (own, other) = self.pair(b);
+            if own == Complex::ZERO && other == Complex::ZERO {
+                spectra.iter_mut().for_each(|s| s.push(Complex::ZERO));
+                continue;
+            }
+            let bin = self.way(b);
             let omega = self.omega.get(b).copied().unwrap_or(0.0);
-            let a = own * Complex::polar(1.0, omega * t.value());
-            let c = other.conj() * Complex::polar(1.0, -omega * t.value());
+            let turned = Complex::polar(1.0, omega * t.value());
+            let (a, c) = (own * turned, other.conj() * turned.conj());
             let h = a + c;
             let fields = [
                 h,
@@ -57,26 +81,42 @@ impl Band {
             }
         }
         let whole = count(n * n);
-        let [height, sx, sz, rise, fx, fz, lift] = spectra.map(|mut s| {
-            kn_math::fft_grid(&mut s, &[n, n], true);
-            s.iter().map(|c| c.re * whole).collect::<Vec<f64>>()
+        let mut fields: [Vec<f64>; 7] = Default::default();
+        fields.par_iter_mut().zip(&mut spectra).for_each(|(field, s)| {
+            kn_math::fft_grid(s, &[n, n], true);
+            *field = s.iter().map(|c| c.re * whole).collect();
         });
-        Frame { size: self.size, cells: n, height, shift: [sx, sz], rise, flow: [fx, fz], lift }
+        let mut cells = vec![Cell::default(); n * n];
+        for (field, at) in fields.iter().zip(FIELDS) {
+            cells.iter_mut().zip(field).for_each(|(cell, v)| *at(cell) = *v);
+        }
+        Frame { size: self.size, side: n, cells }
     }
 
     /// Bin `b`'s own `h₀(k)`, its mirror's `h₀(−k)`, and its direction and depth factor.
     pub(super) fn bin(&self, b: usize) -> (Complex, Complex, Bin) {
+        let (own, other) = self.pair(b);
+        (own, other, self.way(b))
+    }
+
+    /// Bin `b`'s own `h₀(k)` and its mirror's `h₀(−k)`.
+    fn pair(&self, b: usize) -> (Complex, Complex) {
         let n = self.cells;
-        let dk = 2.0 * core::f64::consts::PI / self.size;
         let (i, j) = (b % n, b / n);
         let mirror = (n - i) % n + n * ((n - j) % n);
-        let own = self.amplitude.get(b).copied().unwrap_or(Complex::ZERO);
-        let other = self.amplitude.get(mirror).copied().unwrap_or(Complex::ZERO);
-        let k = match (wave(i, n), wave(j, n)) {
+        let at = |b: usize| self.amplitude.get(b).copied().unwrap_or(Complex::ZERO);
+        (at(b), at(mirror))
+    }
+
+    /// Bin `b`'s direction and depth factor.
+    fn way(&self, b: usize) -> Bin {
+        let n = self.cells;
+        let dk = 2.0 * core::f64::consts::PI / self.size;
+        let k = match (wave(b % n, n), wave(b / n, n)) {
             (Some(a), Some(c)) => [a * dk, c * dk],
             _ => [0.0; 2],
         };
-        (own, other, Bin::new(k, self.depth))
+        Bin::new(k, self.depth)
     }
 }
 

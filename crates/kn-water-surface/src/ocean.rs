@@ -85,7 +85,9 @@ impl Ocean {
     #[must_use]
     pub fn frame(&self, t: Seconds) -> OceanFrame {
         let means = self.bands.each_ref().map(Band::mean);
-        OceanFrame { bands: self.bands.each_ref().map(|b| b.frame(t)), means, breaking: shoal::breaking_depth(&means) }
+        let [swell, chop] = &self.bands;
+        let (swell, chop) = rayon::join(|| swell.frame(t), || chop.frame(t));
+        OceanFrame { bands: [swell, chop], means, breaking: shoal::breaking_depth(&means) }
     }
 
     /// Each band's surface grid at `t`.

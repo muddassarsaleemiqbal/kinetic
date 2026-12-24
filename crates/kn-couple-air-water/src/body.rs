@@ -3,23 +3,25 @@
 //!
 //! Each step, at the body's motion `x₀ = (v, ω)` (its own axes, about its centre of mass, which is its origin), the
 //! wrench `F₀` is worked out with the shape's occlusion table and every wing's lifting line, and so is its velocity
-//! Jacobian `C = −∂F/∂x`, here by central differences of the same model (12 more evaluations; the analytic form of
-//! §6.1 is speed work). The wings sit in each other's wash (`wash.rs`). Its symmetric positive semidefinite part `P` ([`crate::Split`]) goes to the physics as the
+//! Jacobian `C = −∂F/∂x`, by hand ([`Shape::slopes_in`] and `lines.rs`) and, where wings are stalled, by central differences of the
+//! same model. The wings sit in each other's wash (`wash.rs`). Its symmetric positive semidefinite part `P` ([`crate::Split`]) goes to the physics as the
 //! body's damping, which takes `−P x₁` at the end of the step implicitly; the explicit wrench applied is `F₀ + P x₀`,
 //! so over the step the body feels `F₀ − P (x₁ − x₀)`: the whole force at `x₀`, its stiff part backward Euler, and the
 //! rest of the Jacobian (the skew and negative parts that make galloping and stall flutter) explicit.
 
-use kn_aero_surface::{Floor, Flow, Occlusion, Over, Shape, Wing, WingLoads, Wrench};
+use kn_aero_surface::{Floor, Flow, Occlusion, Over, Shape, Slopes, Wing, WingLoads, Wrench};
 use kn_math::{DQuat, DVec3};
-use kn_physics::{BodyDamping, BodyId, World};
+use kn_physics::{BodyDamping, BodyId, Burden, World};
 use kn_units::{KilogramsPerCubicMeter, Meters, MetersPerSecond, PascalSeconds};
 
 use crate::Split;
 
 mod bends;
+mod lines;
 mod wash;
 
 use bends::Bends;
+use lines::{Lines, Points};
 use wash::Wash;
 
 /// The velocity step of the central differences, as a fraction of the air's speed (at least 1 mm/s).
@@ -160,12 +162,12 @@ impl AeroBody {
     /// Works out the air's wrench and its damping and puts both on the body for the coming step, with the weight of the
     /// ice on its wings. Returns `false`,
     /// doing nothing, for a body the world does not move.
-    pub fn load(&mut self, world: &mut World, medium: &Medium) -> bool {
+    pub fn load(&mut self, world: &mut impl Burden, medium: &Medium) -> bool {
         self.load_in(world, medium, &[])
     }
 
     /// [`AeroBody::load`] with its wings in `jets` as well: a rudder in a screw's slipstream.
-    pub fn load_in(&mut self, world: &mut World, medium: &Medium, jets: &[Jet]) -> bool {
+    pub fn load_in(&mut self, world: &mut impl Burden, medium: &Medium, jets: &[Jet]) -> bool {
         self.load_with(world, medium, jets, &|_| DVec3::ZERO)
     }
 
@@ -175,7 +177,7 @@ impl AeroBody {
     /// pose, and held through the Jacobian's probes, which move the body's velocity and not its place.
     pub fn load_with(
         &mut self,
-        world: &mut World,
+        world: &mut impl Burden,
         medium: &Medium,
         jets: &[Jet],
         field: &dyn Fn(DVec3) -> DVec3,
@@ -205,21 +207,7 @@ impl AeroBody {
             .collect();
         let medium = &Moving { medium, jets: &jets, extra: &extra, skin: &skin };
         let mut wings = self.wings.clone();
-        let applied = self.wrench(&mut wings, medium, wind - v, w);
-        let dv = PROBE * kn_math::det::max((wind - v).length(), 10.0);
-        let dw = dv / self.length;
-        let mut c = Split::default();
-        for k in 0..6 {
-            let (sv, sw) = if k < 3 { (unit(k) * dv, DVec3::ZERO) } else { (DVec3::ZERO, unit(k - 3) * dw) };
-            let up = self.wrench(&mut wings.clone(), medium, wind - v - sv, w + sw);
-            let down = self.wrench(&mut wings.clone(), medium, wind - v + sv, w - sw);
-            let h = 2.0 * if k < 3 { dv } else { dw };
-            for (block, d) in [up.force - down.force, up.moment - down.moment].iter().enumerate() {
-                for (r, x) in [d.x, d.y, d.z].iter().enumerate() {
-                    c.set(block * 3 + r, k, -x / h);
-                }
-            }
-        }
+        let (applied, c) = self.answers(&mut wings, medium, (wind - v, w), true);
         // The solve at the body's own motion warms the wings' circulation for the next step.
         self.wings = wings;
         let moves = (pose, world.velocity(self.body).unwrap_or_default(), world.settings().gravity);
@@ -243,43 +231,105 @@ impl AeroBody {
         true
     }
 
-    /// The wrench, body axes about the centre, with the air at `air` relative to the centre and the body turning at
-    /// `spin`.
-    fn wrench(&self, wings: &mut [Mounted], moving: &Moving<'_>, air: DVec3, spin: DVec3) -> Wrench {
-        let medium = moving.medium;
-        let flow = Flow { air, spin, density: medium.density, viscosity: medium.viscosity };
-        let skin = |at: DVec3| moving.skin.iter().find(|(p, _)| *p == at).map_or(DVec3::ZERO, |&(_, v)| v);
-        let over = self.floor.as_ref().filter(|_| !self.gaps.is_empty()).map(|floor| Over { floor, gaps: &self.gaps });
-        let mut total = self.shape.loads_in(&flow, Some(&self.occlusion), &skin, over.as_ref());
-        // Each wing in the others' wash (`wash.rs`), as they were last solved, until all have settled.
-        let wash = Wash::new(wings, air, spin);
-        let mut loads = vec![WingLoads::default(); wings.len()];
-        wash.settle(wings, |m, k, washed| {
-            let back = m.turn.inverse();
-            let extra = moving.extra.get(k).map_or(&[][..], Vec::as_slice);
-            let local: Vec<DVec3> = m
-                .wing
-                .control_points()
-                .enumerate()
-                .map(|(i, p)| {
-                    let at = m.origin + m.turn * p;
-                    let jet: DVec3 = moving.jets.iter().map(|j| j.at(at)).sum();
-                    let more = [extra, washed].iter().filter_map(|v| v.get(i)).copied().sum::<DVec3>();
-                    back * (air + jet + more - spin.cross(at))
-                })
-                .collect();
-            if let Some(l) = loads.get_mut(k) {
-                m.wing.meets(medium.viscosity);
-                *l = m.wing.solve(&local, medium.density, medium.sound);
+    /// The wrench on it in air moving at `still` past its centre as it turns at `w`, `wings` solved there, and its velocity Jacobian `−∂F/∂(v, ω)`: the
+    /// wings solved `as_one` where they can be, or each in turn.
+    fn answers(
+        &self,
+        wings: &mut [Mounted],
+        medium: &Moving<'_>,
+        (still, w): (DVec3, DVec3),
+        as_one: bool,
+    ) -> (Wrench, Split) {
+        let skin = if as_one { self.skin_slopes(medium, still, w) } else { None };
+        let (feels, lines) =
+            if as_one { settle(wings, medium, still, w) } else { (in_turn(wings, medium, still, w), None) };
+        let mut applied = skin.map_or_else(|| self.skin(medium, still, w), |(feels, _)| feels);
+        applied += feels;
+        let lifts = lines.and_then(|lines| lines.slopes(wings, (still, w), medium.medium));
+        let mut c = Split::default();
+        // The body's own velocity takes from the air's.
+        for slopes in skin.iter().map(|(_, slopes)| slopes).chain(&lifts) {
+            let columns = slopes.air.iter().map(|w| (w, 1.0)).chain(slopes.spin.iter().map(|w| (w, -1.0)));
+            for (k, (w, sign)) in columns.enumerate() {
+                let six = w.force.to_array().into_iter().chain(w.moment.to_array());
+                six.enumerate().for_each(|(r, x)| c.set(r, k, c.at(r, k) + sign * x));
             }
-        });
-        for (m, loads) in wings.iter().zip(&loads) {
-            let force = m.turn * loads.force;
-            total.force += force;
-            total.moment += m.turn * loads.moment + m.origin.cross(force);
         }
-        total
+        if skin.is_some() && (lifts.is_some() || wings.is_empty()) {
+            return (applied, c);
+        }
+        // What is not worked out by hand, by central differences.
+        let dv = PROBE * kn_math::det::max(still.length(), 10.0);
+        let dw = dv / self.length;
+        let probe = |air: DVec3, spin: DVec3| {
+            let mut total = if skin.is_some() { Wrench::default() } else { self.skin(medium, air, spin) };
+            if lifts.is_none() {
+                total += in_turn(&mut wings.to_vec(), medium, air, spin);
+            }
+            total
+        };
+        for k in 0..6 {
+            let (sv, sw) = if k < 3 { (unit(k) * dv, DVec3::ZERO) } else { (DVec3::ZERO, unit(k - 3) * dw) };
+            let (up, down) = (probe(still - sv, w + sw), probe(still + sv, w - sw));
+            let h = 2.0 * if k < 3 { dv } else { dw };
+            let d = Wrench { force: up.force - down.force, moment: up.moment - down.moment };
+            for (r, x) in d.force.to_array().into_iter().chain(d.moment.to_array()).enumerate() {
+                c.set(r, k, c.at(r, k) - x / h);
+            }
+        }
+        (applied, c)
     }
+
+    /// What its shape feels, body axes about the centre, with the air at `air` relative to the centre and the body turning at `spin`.
+    fn skin(&self, moving: &Moving<'_>, air: DVec3, spin: DVec3) -> Wrench {
+        self.shape.loads_in(&moving.flow(air, spin), Some(&self.occlusion), &|p| moving.beside(p), self.over().as_ref())
+    }
+
+    /// [`AeroBody::skin`] and how it goes with that motion; `None` in still air.
+    fn skin_slopes(&self, moving: &Moving<'_>, air: DVec3, spin: DVec3) -> Option<(Wrench, Slopes)> {
+        let (flow, over) = (moving.flow(air, spin), self.over());
+        self.shape.slopes_in(&flow, Some(&self.occlusion), &|p| moving.beside(p), over.as_ref(), self.length)
+    }
+
+    /// The road close under its floor, where it has one.
+    fn over(&self) -> Option<Over<'_>> {
+        self.floor.as_ref().filter(|_| !self.gaps.is_empty()).map(|floor| Over { floor, gaps: &self.gaps })
+    }
+}
+
+/// What `wings` feel solved as one, and what tells how it changes near there; or solved in turn, and nothing.
+fn settle(wings: &mut [Mounted], moving: &Moving<'_>, air: DVec3, spin: DVec3) -> (Wrench, Option<Lines>) {
+    wings.iter_mut().for_each(|m| m.wing.meets(moving.medium.viscosity));
+    let (still, wash) = (moving.still(wings, air, spin), Wash::new(wings, air, spin));
+    match Lines::solve(wings, &still, wash, moving.medium) {
+        Some((lines, feels)) => (feels, Some(lines)),
+        None => (in_turn(wings, moving, air, spin), None),
+    }
+}
+
+/// What `wings` feel, body axes about the centre, with the air at `air` relative to the centre and the body turning at `spin`, each solved in
+/// the others' wash (`wash.rs`), as they were last solved, until all have settled.
+fn in_turn(wings: &mut [Mounted], moving: &Moving<'_>, air: DVec3, spin: DVec3) -> Wrench {
+    let medium = moving.medium;
+    let still = moving.still(wings, air, spin);
+    let wash = Wash::new(wings, air, spin);
+    let mut loads = vec![WingLoads::default(); wings.len()];
+    wash.settle(wings, |m, k, washed| {
+        let back = m.turn.inverse();
+        let air = still.get(k).map_or(&[][..], Vec::as_slice).iter().enumerate();
+        let local: Vec<DVec3> = air.map(|(i, v)| back * (*v + washed.get(i).copied().unwrap_or(DVec3::ZERO))).collect();
+        if let Some(l) = loads.get_mut(k) {
+            m.wing.meets(medium.viscosity);
+            *l = m.wing.solve(&local, medium.density, medium.sound);
+        }
+    });
+    let mut total = Wrench::default();
+    for (m, loads) in wings.iter().zip(&loads) {
+        let force = m.turn * loads.force;
+        total.force += force;
+        total.moment += m.turn * loads.moment + m.origin.cross(force);
+    }
+    total
 }
 
 /// The medium, the jets in it and the field at each wing's control points and the skin's middles, the body's axes.
@@ -288,6 +338,32 @@ struct Moving<'a> {
     jets: &'a [Jet],
     extra: &'a [Vec<DVec3>],
     skin: &'a [(DVec3, DVec3)],
+}
+
+impl Moving<'_> {
+    /// The air past the shape at `air` as it turns at `spin`.
+    fn flow(&self, air: DVec3, spin: DVec3) -> Flow {
+        Flow { air, spin, density: self.medium.density, viscosity: self.medium.viscosity }
+    }
+
+    /// What the field adds at the skin's middle `at`.
+    fn beside(&self, at: DVec3) -> DVec3 {
+        self.skin.iter().find(|(p, _)| *p == at).map_or(DVec3::ZERO, |&(_, v)| v)
+    }
+
+    /// The air at the control points of each of `wings` less what the wings add to it, body axes.
+    fn still(&self, wings: &[Mounted], air: DVec3, spin: DVec3) -> Points {
+        let each = |(k, m): (usize, &Mounted)| {
+            let extra = self.extra.get(k).map_or(&[][..], Vec::as_slice);
+            let points = m.wing.control_points().map(|p| m.origin + m.turn * p).enumerate();
+            let air = points.map(|(i, at)| {
+                let jet: DVec3 = self.jets.iter().map(|j| j.at(at)).sum();
+                air + jet + extra.get(i).copied().unwrap_or(DVec3::ZERO) - spin.cross(at)
+            });
+            air.collect()
+        };
+        wings.iter().enumerate().map(each).collect()
+    }
 }
 
 /// The unit vector along axis `k`.
@@ -300,7 +376,7 @@ fn unit(k: usize) -> DVec3 {
 }
 
 /// Puts `force` at the body's centre and `moment` as a couple of two equal and opposite forces (world axes).
-pub(crate) fn apply(world: &mut World, body: BodyId, centre: DVec3, force: DVec3, moment: DVec3) {
+pub(crate) fn apply(world: &mut impl Burden, body: BodyId, centre: DVec3, force: DVec3, moment: DVec3) {
     world.apply_force(body, force, centre);
     let m2 = moment.length_squared();
     if m2 > 0.0 {

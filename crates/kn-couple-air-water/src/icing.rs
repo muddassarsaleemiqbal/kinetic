@@ -8,7 +8,7 @@
 use kn_aero_surface::{Icing, LeadingEdge};
 use kn_atmo::AtmoSample;
 use kn_math::DVec3;
-use kn_physics::World;
+use kn_physics::{Burden, World};
 use kn_units::{Kilograms, MetersPerSecond, Seconds};
 
 use crate::{AeroBody, Medium, RotorMount};
@@ -73,7 +73,7 @@ impl AeroBody {
     }
 
     /// Puts the ice's weight on the body for the coming step.
-    pub(crate) fn weigh(&self, world: &mut World) {
+    pub(crate) fn weigh(&self, world: &mut impl Burden) {
         let (mass, at) = self.iced();
         if mass.value() > 0.0
             && let Some(pose) = world.pose(self.body)

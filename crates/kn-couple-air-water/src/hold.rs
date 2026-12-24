@@ -13,7 +13,7 @@
 
 use kn_flood::{Flooding, Motion, Slosh, slosh};
 use kn_math::{DMat3, DVec3, det};
-use kn_physics::{BodyId, Payload, World};
+use kn_physics::{BodyId, Burden, Payload};
 use kn_units::{
     Kilograms, KilogramsPerCubicMeter, Meters, MetersPerSecondSquared, Radians, RadiansPerSecondSquared, Seconds,
 };
@@ -64,7 +64,7 @@ impl Hold {
     /// that does not move.
     pub fn load(
         &mut self,
-        world: &mut World,
+        world: &mut impl Burden,
         body: BodyId,
         (density, sea): (KilogramsPerCubicMeter, Meters),
         dt: Seconds,

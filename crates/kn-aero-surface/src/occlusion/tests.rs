@@ -83,7 +83,7 @@ fn aero_03_a_taller_box_behind_a_shorter_one_is_two_thirds_hidden() {
 fn a_convex_box_hides_nothing() {
     let truck = Shape::cuboid(DVec3::new(8.0, 3.2, 2.5), Meters::new(0.15));
     let table = Occlusion::build(&truck);
-    assert!((0..6).all(|i| (0..26).all(|k| table.at(i, k) == 1.0)), "{table:?}");
+    assert!((0..6).all(|i| table.exposed[i * 26..(i + 1) * 26].iter().all(|&b| b == 255)), "{table:?}");
     for wind in [DVec3::new(25.0, 0.0, 0.0), DVec3::new(20.0, 9.0, -4.0), DVec3::new(21.3, 12.3, 4.3)] {
         let with = truck.loads(&air(wind), Some(&table));
         let without = truck.loads(&air(wind), None);

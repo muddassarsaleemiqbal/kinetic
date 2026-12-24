@@ -8,13 +8,15 @@
 //! The boats are generic, not built vehicles (R1): the scene times the water's models on the design's counts
 //! (about 128 triangles, 4–6 compartments, one or two screws), not a particular boat.
 
+use std::sync::OnceLock;
+
 use kn_couple_air_water::{Hold, HullBody, Jet, Swell};
 use kn_engine::engine::EngineSpec;
 use kn_engine::governor::Governor;
 use kn_flood::{Compartment, Flooding, Opening, Room};
 use kn_hydro::{BSeries, Ducted, Hull, HydroMesh, Immersion, Screw, Slamming, Water, propeller::slipstream};
 use kn_math::{DQuat, DVec3, det};
-use kn_physics::{BodyDesc, BodyId, MassProperties, Material, Pose, Shape, World};
+use kn_physics::{BodyDesc, BodyId, Burden, MassProperties, Material, Pose, Shape, World};
 use kn_units::{
     CubicMeters, KilogramMetersSquared, Kilograms, KilogramsPerCubicMeter, Meters, MetersPerSecond,
     MetersPerSecondSquared, PascalSeconds, Pascals, Seconds,
@@ -80,7 +82,13 @@ impl Class {
     /// Its centre of mass's height over still water, afloat and level, m.
     #[must_use]
     pub fn rides(self) -> f64 {
-        -kn_hydro::waterline(&self.shell(), CubicMeters::new(self.mass() / SEA)).value()
+        static FLOATS: [OnceLock<f64>; 2] = [const { OnceLock::new() }; 2];
+        let [workboat, trawler] = &FLOATS;
+        let class = match self {
+            Self::Workboat => workboat,
+            Self::Trawler => trawler,
+        };
+        *class.get_or_init(|| -kn_hydro::waterline(&self.shell(), CubicMeters::new(self.mass() / SEA)).value())
     }
 
     /// Its hull's shell, about its centre of mass.
@@ -91,6 +99,27 @@ impl Class {
             Self::Workboat => vee(self.size(), DEADRISE, 12, 0.5 * self.size() - self.amidships()),
             Self::Trawler => shell(self.size()),
         }
+    }
+
+    /// Its hull on `body`: how it makes waves is worked out for the first of a class, and its sisters are the same.
+    fn hull(self, body: BodyId) -> HullBody {
+        static HULLS: [OnceLock<HullBody>; 2] = [const { OnceLock::new() }; 2];
+        let made = || {
+            let sea = (KilogramsPerCubicMeter::new(SEA), MetersPerSecondSquared::new(GRAVITY));
+            let hull = HullBody::estimated(body, self.shell(), CubicMeters::new(self.mass() / SEA), sea);
+            match self {
+                Self::Workboat => hull.planing(PascalSeconds::new(VISCOSITY)),
+                Self::Trawler => hull.keeled(PascalSeconds::new(VISCOSITY)),
+            }
+        };
+        let [workboat, trawler] = &HULLS;
+        let class = match self {
+            Self::Workboat => workboat,
+            Self::Trawler => trawler,
+        };
+        let mut hull = class.get_or_init(made).clone();
+        hull.body = body;
+        hull
     }
 
     /// Its screws: the workboat's open, of Wageningen's B-series; the trawler's in a nozzle, for its pull on a net.
@@ -234,8 +263,6 @@ impl Boat {
         breached: bool,
     ) -> Result<Self, kn_physics::BodyError> {
         let (size, mass) = (class.size(), Kilograms::new(class.mass()));
-        let hull_shell = class.shell();
-        let floating = CubicMeters::new(class.mass() / SEA);
         let rotation = DQuat::from_rotation_y(-heading);
         // A solid box's about its middle.
         let square = size * size;
@@ -247,12 +274,7 @@ impl Boat {
         if let Some(made) = weighed((size, class.amidships()), mass, DVec3::ZERO, inertia) {
             let _ = world.reshape(body, &made);
         }
-        let sea = (KilogramsPerCubicMeter::new(SEA), MetersPerSecondSquared::new(GRAVITY));
-        let hull = HullBody::estimated(body, hull_shell, floating, sea);
-        let hull = match class {
-            Class::Workboat => hull.planing(PascalSeconds::new(VISCOSITY)),
-            Class::Trawler => hull.keeled(PascalSeconds::new(VISCOSITY)),
-        };
+        let hull = class.hull(body);
         let behind = DVec3::X * (0.5 * class.screw().diameter().value());
         let stocks: Vec<DVec3> = class.shafts().iter().map(|&z| screw_at(class, z) - behind).collect();
         Ok(Self {
@@ -285,7 +307,13 @@ impl Boat {
     /// Puts the water's forces on the body for the coming step: the shell's pressure under `surface` with the
     /// waves' `swell`, the drag of the water it moves through, the screws' thrust, the rudders in their wash, and the flooded water's weight;
     /// runs its engines and steps the flooding over `dt`. Returns `false` for a body the world no longer moves.
-    pub fn load(&mut self, world: &mut World, surface: &impl Fn(DVec3) -> Meters, swell: Swell, dt: Seconds) -> bool {
+    pub fn load(
+        &mut self,
+        world: &mut impl Burden,
+        surface: &impl Fn(DVec3) -> Meters,
+        swell: Swell,
+        dt: Seconds,
+    ) -> bool {
         let density = KilogramsPerCubicMeter::new(SEA);
         if !self.hull.load_in(world, density, surface, swell) {
             return false;

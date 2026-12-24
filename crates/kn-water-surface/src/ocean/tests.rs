@@ -79,15 +79,15 @@ fn the_surface_is_read_where_the_water_has_moved() {
     let [s, c] = &frame.bands;
     for (i, j) in [(5_usize, 9_usize), (30, 41), (63, 0)] {
         let nodes = [i + 64 * j, (8 * i) % 64 + 64 * ((8 * j) % 64)];
-        let both = |f: fn(&super::Frame) -> &Vec<f64>| {
-            [s, c].iter().zip(nodes).map(|(b, n)| f(b).get(n).copied().unwrap_or(f64::NAN)).sum::<f64>()
+        let both = |f: fn(&super::band::Cell) -> f64| {
+            [s, c].iter().zip(nodes).map(|(b, n)| b.cells.get(n).map_or(f64::NAN, f)).sum::<f64>()
         };
         let [x0, z0] = [i, j].map(|v| f64::from(u32::try_from(v).unwrap_or(0)) * 4.0);
-        let (x, z) = (x0 + both(|f| &f.shift[0]), z0 + both(|f| &f.shift[1]));
+        let (x, z) = (x0 + both(|c| c.shift[0]), z0 + both(|c| c.shift[1]));
         let got = frame.surface(x, z);
-        assert!((got.height - both(|f| &f.height)).abs() < 1e-5, "{} against {}", got.height, both(|f| &f.height));
-        assert!((got.velocity.x - both(|f| &f.flow[0])).abs() < 1e-5);
-        assert!((got.velocity.y - both(|f| &f.rise)).abs() < 1e-5);
+        assert!((got.height - both(|c| c.height)).abs() < 1e-5, "{} against {}", got.height, both(|c| c.height));
+        assert!((got.velocity.x - both(|c| c.flow[0])).abs() < 1e-5);
+        assert!((got.velocity.y - both(|c| c.rise)).abs() < 1e-5);
     }
 }
 
@@ -116,10 +116,13 @@ fn hydw_12_the_sea_is_the_same_on_any_thread() {
         let ocean = Ocean::new(42, &hydw_02_sea(), None);
         (0..60_u32).fold(0xcbf2_9ce4_8422_2325_u64, |hash, k| {
             let frame = ocean.frame(Seconds::new(f64::from(k) / 60.0));
-            let read = |hash: u64, x: &f64| (hash ^ x.to_bits()).wrapping_mul(0x0100_0000_01b3);
+            let read = |hash: u64, x: f64| (hash ^ x.to_bits()).wrapping_mul(0x0100_0000_01b3);
             frame.bands.iter().fold(hash, |hash, b| {
-                let fields = [&b.height, &b.rise, &b.lift, &b.flow[0], &b.flow[1], &b.shift[0], &b.shift[1]];
-                fields.into_iter().flatten().fold(hash, read)
+                let fields = b
+                    .cells
+                    .iter()
+                    .flat_map(|c| [c.height, c.rise, c.lift, c.flow[0], c.flow[1], c.shift[0], c.shift[1]]);
+                fields.fold(hash, read)
             })
         })
     };
@@ -143,8 +146,7 @@ fn a_sea_runs_the_way_it_heads() {
         let ocean = Ocean::new(9, &sea, None);
         let frame = ocean.frame(Seconds::new(50.0));
         let (band, mean) = (&frame.bands[0], frame.means[0]);
-        let along = |u: &[f64]| band.height.iter().zip(u).map(|(h, u)| h * u).sum::<f64>() / 4096.0;
-        let [x, z] = [along(&band.flow[0]), along(&band.flow[1])];
+        let [x, z] = [0, 1].map(|k: usize| band.cells.iter().map(|c| c.height * c.flow[k]).sum::<f64>() / 4096.0);
         let (sin, cos) = kn_math::det::sin_cos(heading);
         let whole = mean.omega * mean.variance;
         let [ahead, aside] = [(x * cos + z * sin) / whole, (z * cos - x * sin) / whole];
