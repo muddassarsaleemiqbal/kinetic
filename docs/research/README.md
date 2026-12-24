@@ -25,6 +25,8 @@ the design is the source of truth. Each design file records the corrections it t
 - [network-solvers.md](network-solvers.md): where a 5–10× speed-up for the network solvers could come from.
 - [contact-model.md](contact-model.md): design of a physical, fast, bit-deterministic contact model.
 - [gpu-compute.md](gpu-compute.md): why the deterministic simulation stays off the GPU.
+- [open-engines-2026-12.md](open-engines-2026-12.md): what the open-source physics projects do better than Kinetic,
+  ranked for trial (roadmap step 1.45), and where Kinetic is already as good (2026-12-24).
 - [crate-audit.md](crate-audit.md): build-versus-buy audit of every subsystem against permissive crates.
 
 ## Audits

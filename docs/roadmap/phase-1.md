@@ -502,10 +502,13 @@ owner's Mac, then the gate, then CP-3.
 
 ### 1.45 What the open engines do better
 
-- **Builds:** a trial of each idea in `docs/research/open-engines-2026-12.md`, in its order, by whoever owns the scene. Ideas and published methods only; the code is ours.
-- **Status:** the reading is under way (2026-12-24); the page lands with it.
-- **Done when:** every idea on the page is tried, or turned down with a reason, in one line beside it.
-- **Size:** set by the page. **Owner can try:** nothing new on screen; scenes that run faster.
+- **Builds:** a trial of each idea in [what the open engines do better](../research/open-engines-2026-12.md), in its order,
+  by whoever owns the scene: 22 that leave every number the same, 13 that move the last digits, 3 larger bets. Then two
+  pieces of physics that others have and we lack (§1411): a weld that gives way inside the step that breaks it, and a
+  car's crush curve held against measured crashes. Ideas and published methods only; the code is ours.
+- **Status:** read and ranked 2026-12-24; some of the first ideas are being tried in the speed phase.
+- **Done when:** every idea on the page is tried, or turned down with a reason, in one line beside it; R1 holds the two pieces of physics.
+- **Size:** L, **10–15 agent-days**, most of it shared with the speed phase. **Owner can try:** nothing new on screen; scenes that run faster.
 
 ### 1.46 Beside the best open engines
 

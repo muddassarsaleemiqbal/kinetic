@@ -33307,6 +33307,18 @@ answers differ in their last digits. Only scenes with a part that large are affe
 
 The owner wants the engine rock solid, among the best built and as fast as we can make it before Phase 2, even if that takes some weeks more. The gate is a page of rows that pass or fail on one commit: solid, right, fast, well built. Each number has its reason, and a guess is marked. No budget moves.
 
+## 1411. What is taken from the open engines, and what is not (`docs/research/open-engines-2026-12.md`; steps 1.45, 1.46) (2026-12-24)
+
+**Asked.** The owner wants the open-source physics projects searched for what they do better, in speed and in physics. About 75 were fetched, 27 of them read in source and some 30 opened; none was built or run.
+
+**Decided.**
+- **Method over borrowing.** Ideas and published methods only, our own code, no new package. The page names each source and its licence.
+- **Order.** The 22 ideas that leave every bit alone come before the 13 that move the last digits, and those before the three larger bets. A gain is believed only from the scene.
+- **Two pieces of physics join the gate** (rows R7 and R8): a weld that gives way inside the step that breaks it, and a car's crush curve held against measured crashes. Both are small, and a player who drives into things can feel both.
+- **The rest waits,** each with its reason in the page's section 4: motor iron that saturates, stall that lags and soil pressed below the surface are next in line if their owners have time before the gate; waves' steady push, moving mooring lines and ropes on the ground come after Phase 1; concrete and masonry come with the buildings.
+- **The measure for loose bodies is Box3D,** in its own benchmark scenes (row F4). A scene of its own that we build in it must first come within 25 % of its own program's time on the same machine, or the comparison is not fair.
+- **Not taken:** Box3D's and Jolt's one friction point a face, since a face could then hold more than Coulomb's law allows; single precision; the graphics card; 4-point patches only as a trial.
+
 ## 1400. A large block is solved by the entries it has (`kn-constraint` `block/sparse.rs`; speed list S13) (2026-12-24)
 
 **The gap.** After §1289 scene E at sixteen times its size still took 0.9 s of physics a frame, all of it in one block of 704 rows solved dense, 40 times in 8 steps. Its groups of 22 rows meet one another only through their pumps on two shafts, but the dense factorisation takes the largest pivot first, and a pump's row
