@@ -1,0 +1,152 @@
+//! A step over a band of rows. Its stages (the slopes, the fluxes they give, what those would leave, the same again from
+//! there, and the whole nanometres poured) each want the rows beside the one they fill, so they follow one another down the
+//! band a row or two apart, and each finds what it wants still at hand. A band works out a few rows of its neighbours' again
+//! rather than wait for them.
+
+use wide::f64x4;
+
+use super::faces::{Asks, Ends, Faces, Row, Slopes, asks, faces, slopes};
+use super::pour::{Laden, Sent};
+use super::push::{Round, Step, add_up, lean, over, settle, share};
+use super::ring::Ring;
+use super::sheet::{Sheet, Water};
+use super::window::Edges;
+
+/// The rows before a band's own that its first one takes something from, stage by stage; and as many after.
+const LEAD: usize = 4;
+
+/// The rows each stage has filled of late.
+#[derive(Clone, Debug)]
+pub(super) struct Rings {
+    /// The slopes of the water as it stands, the fluxes they give, and the water as those would leave it.
+    slopes: Ring<Slopes>,
+    first: Ring<Faces>,
+    then: Ring<Water>,
+    /// The slopes of that, and the mean of the fluxes they give and the first.
+    again: Ring<Slopes>,
+    mean: Ring<Faces>,
+    /// The whole nanometres through the faces, and how much each cell is asked for by them.
+    asks: Ring<Asks>,
+    asked: Ring<f64x4>,
+}
+
+impl Rings {
+    /// Rings of rows of `wide` blocks.
+    pub(super) fn new(wide: usize) -> Self {
+        Self {
+            slopes: Ring::new(wide),
+            first: Ring::new(wide),
+            then: Ring::new(wide),
+            again: Ring::new(wide),
+            mean: Ring::new(wide),
+            asks: Ring::new(wide),
+            asked: Ring::new(wide),
+        }
+    }
+}
+
+/// What a band moved out of its cells: the water over the window's sides, nm on one cell, and the soil with its water.
+#[derive(Clone, Debug, Default)]
+pub(super) struct Moves {
+    pub(super) lost: u64,
+    pub(super) sent: Vec<Sent>,
+}
+
+/// A step over a sheet.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Band<'a> {
+    pub(super) sheet: &'a Sheet,
+    pub(super) edges: Edges,
+    pub(super) step: Step,
+    pub(super) laden: Laden<'a>,
+}
+
+/// The row before `r`: before the first, one that is nowhere.
+const fn before(r: usize) -> usize {
+    r.wrapping_sub(1)
+}
+
+/// The rows of `ring` from the one before `r` to the second after it.
+fn round<T: Copy + Default>(ring: &Ring<T>, r: usize) -> [&[T]; 4] {
+    [ring.row(before(r)), ring.row(r), ring.row(r + 1), ring.row(r + 2)]
+}
+
+impl Band<'_> {
+    /// Moves the water of the rows of cells from `from` on, as many as `water` and their velocities, `moving`, hold.
+    pub(super) fn run(&self, rings: &mut Rings, from: usize, water: &mut [u32], moving: &mut [[f64; 2]]) -> Moves {
+        let nx = self.sheet.grid.size[0].max(1);
+        let mut moves = Moves::default();
+        let mut own = water.chunks_mut(nx).zip(moving.chunks_mut(nx));
+        let top = from.saturating_sub(LEAD);
+        for lead in top.. {
+            self.first(rings, lead, from);
+            self.second(rings, lead, from);
+            let Some(r) = lead.checked_sub(LEAD).filter(|r| r + 1 >= from) else { continue };
+            let cells = [self.sheet.row(r), self.sheet.row(r + 1)];
+            share(rings.asks.kept(r), cells, [rings.asked.row(r), rings.asked.row(r + 1)]);
+            if r < from {
+                continue;
+            }
+            let Some(own) = own.next() else { break };
+            self.settle(rings, r, own, &mut moves);
+        }
+        moves
+    }
+
+    /// The sides row `r` of faces meets, and the cells of its own row and the next that are in the sheet.
+    fn ends(&self, r: usize) -> (Ends, (&[u64], &[u64])) {
+        (Ends { edges: self.edges, grid: self.sheet.grid, r }, (self.sheet.on(r), self.sheet.on(r + 1)))
+    }
+
+    /// The second of four rows of faces' own rows of cells, with the one before it and the two after.
+    fn rows<'a>(&'a self, water: [&'a [Water]; 4], slopes: &'a Ring<Slopes>, r: usize) -> [Row<'a>; 4] {
+        let ([a, b, c, d], [e, f, g, h]) = (water, round(slopes, r));
+        let row = |r: usize, water: &'a [Water], slopes: &'a [Slopes]| Row { cells: self.sheet.row(r), water, slopes };
+        [row(before(r), a, e), row(r, b, f), row(r + 1, c, g), row(r + 2, d, h)]
+    }
+
+    /// The first fluxes and what they would leave, for the rows that come to be done when the slopes of row `lead` are, in a
+    /// band from row `from`.
+    fn first(&self, rings: &mut Rings, lead: usize, from: usize) {
+        let standing = [before(lead), lead, lead + 1].map(|r| self.sheet.water(r));
+        slopes(rings.slopes.fresh(lead, self.sheet.on(lead)), standing, self.sheet.on(lead));
+        let Some(r) = lead.checked_sub(1).filter(|r| r + LEAD >= from) else { return };
+        let (ends, on) = self.ends(r);
+        let water = [before(r), r, r + 1, r + 2].map(|r| self.sheet.water(r));
+        let filled = if r == 0 { on.1 } else { on.0 };
+        faces(rings.first.fresh(r, filled), &self.rows(water, &rings.slopes, r), on, ends, None);
+        let round = Round { own: rings.first.row(r), before: rings.first.row(before(r)) };
+        lean(rings.then.fresh(r, on.0), (self.sheet.water(r), self.sheet.row(r), on.0), &round, self.step);
+    }
+
+    /// The second fluxes, their mean with the first and what they ask of each cell, for the rows that come to be done then.
+    fn second(&self, rings: &mut Rings, lead: usize, from: usize) {
+        let Some(r) = lead.checked_sub(2).filter(|r| r + 2 >= from) else { return };
+        let [left @ .., _] = round(&rings.then, r);
+        slopes(rings.again.fresh(r, self.sheet.on(r)), left, self.sheet.on(r));
+        let Some(r) = lead.checked_sub(3).filter(|r| r + 2 >= from) else { return };
+        let (ends, on) = self.ends(r);
+        let first = Some(rings.first.row(r));
+        let filled = if r == 0 { on.1 } else { on.0 };
+        faces(rings.mean.fresh(r, filled), &self.rows(round(&rings.then, r), &rings.again, r), on, ends, first);
+        asks(rings.asks.fresh(r, filled), rings.mean.row(r), on, ends, self.step.r);
+        let round = Round { own: rings.asks.row(r), before: rings.asks.row(before(r)) };
+        add_up(rings.asked.fresh(r, on.0), on.0, &round);
+    }
+
+    /// Pours row `r`'s water into its `own` cells.
+    fn settle(&self, rings: &Rings, r: usize, own: (&mut [u32], &mut [[f64; 2]]), moves: &mut Moves) {
+        let (sheet, grid) = (self.sheet, self.sheet.grid);
+        let (cells, on) = (sheet.row(r), sheet.on(r));
+        let asks = Round { own: rings.asks.row(r), before: rings.asks.row(before(r)) };
+        let faces = Round { own: rings.mean.row(r), before: rings.mean.row(before(r)) };
+        moves.lost += settle((sheet.water(r), cells, on), (&faces, &asks, self.step), own, grid);
+        if r == 1 {
+            moves.lost += over(asks.before);
+        }
+        if r == grid.size[1] {
+            moves.lost += over(asks.own);
+        }
+        self.laden.sends(&asks, (cells, on), r, &mut moves.sent);
+    }
+}

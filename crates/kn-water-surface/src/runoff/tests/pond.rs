@@ -67,7 +67,15 @@ fn it_agrees_with_the_water_that_runs() {
     (0..40).for_each(|i| run.set_water(i, nm(0.020)));
     let mut rests = run.clone();
     for _ in 0..ticks(300.0) {
-        let _ = run.tick(&Ground { heights: &ground, soils: &soils, kinds: &super::ROCK, roughness: 0.03, rain: &[] });
+        let _ = run.tick(&Ground {
+            heights: &ground,
+            soils: &|i, _| soils[i],
+            films: true,
+            least: 0.0,
+            kinds: &super::ROCK,
+            roughness: 0.03,
+            rain: &[],
+        });
     }
     rests.rest(&ground);
     let deep =

@@ -14,7 +14,15 @@ fn still_water_stays_still_over_any_bed() {
     }
     let before = w.clone();
     let soils = vec![None; bed.len()];
-    let ground = Ground { heights: &bed, soils: &soils, kinds: &ROCK, roughness: 0.03, rain: &[] };
+    let ground = Ground {
+        heights: &bed,
+        soils: &|i, _| soils[i],
+        films: true,
+        least: 0.0,
+        kinds: &ROCK,
+        roughness: 0.03,
+        rain: &[],
+    };
     for _ in 0..300 {
         assert!(w.tick(&ground).is_empty());
     }
@@ -42,7 +50,15 @@ fn ro_2_a_dam_breaks_on_a_dry_bed() {
     }
     let full = w.volume();
     let soils = vec![None; bed.len()];
-    let ground = Ground { heights: &bed, soils: &soils, kinds: &ROCK, roughness: 0.0, rain: &[] };
+    let ground = Ground {
+        heights: &bed,
+        soils: &|i, _| soils[i],
+        films: true,
+        least: 0.0,
+        kinds: &ROCK,
+        roughness: 0.0,
+        rain: &[],
+    };
     let t = 2.0;
     for _ in 0..ticks(t) {
         let _ = w.tick(&ground);
@@ -81,7 +97,15 @@ fn ro_3_and_4_a_sheet_runs_at_mannings_normal_depth() {
         let bed = heights(size, |x, _| 10.0 - slope * x);
         let mut w = Runoff::new(size, CELL, TICK, CHUTE);
         let soils = vec![None; bed.len()];
-        let ground = Ground { heights: &bed, soils: &soils, kinds: &ROCK, roughness: n, rain: &[] };
+        let ground = Ground {
+            heights: &bed,
+            soils: &|i, _| soils[i],
+            films: true,
+            least: 0.0,
+            kinds: &ROCK,
+            roughness: n,
+            rain: &[],
+        };
         let feed = nm(q / CELL / f64::from(TICK_RATE));
         for _ in 0..ticks(60.0) {
             for row in 0..size[1] {
@@ -120,7 +144,15 @@ fn ro_7_a_pit_fills_level_and_spills() {
     });
     let mut w = Runoff::new(size, CELL, TICK, OPEN);
     let soils = vec![None; bed.len()];
-    let ground = Ground { heights: &bed, soils: &soils, kinds: &ROCK, roughness: 0.03, rain: &[] };
+    let ground = Ground {
+        heights: &bed,
+        soils: &|i, _| soils[i],
+        films: true,
+        least: 0.0,
+        kinds: &ROCK,
+        roughness: 0.03,
+        rain: &[],
+    };
     let inlets: Vec<usize> = (10..14).flat_map(|z| (6..10).map(move |x| z * 48 + x)).collect();
     let pit: Vec<usize> = (0..bed.len()).filter(|&i| bed[i] == -0.8).collect();
     // 60 L/s: full to the lip in about 70 s.
@@ -175,7 +207,15 @@ fn a_restored_window_goes_on_as_the_one_it_was_kept_from() {
     let soils = vec![Some(Top::loose(1, 1_000)); bed.len()];
     let mut kinds = ROCK;
     kinds[1] = Erodible { rill: 0.02, critical: 1.0, fall: 0.01, drops: 0.0 };
-    let ground = Ground { heights: &bed, soils: &soils, kinds: &kinds, roughness: 0.03, rain: &[] };
+    let ground = Ground {
+        heights: &bed,
+        soils: &|i, _| soils[i],
+        films: true,
+        least: 0.0,
+        kinds: &kinds,
+        roughness: 0.03,
+        rain: &[],
+    };
     let mut a = Runoff::new(size, CELL, TICK, OPEN);
     let rain = |w: &mut Runoff| (0..bed.len()).for_each(|i| w.set_water(i, w.water(i) + 1_000_000));
     for _ in 0..20 {
@@ -210,7 +250,15 @@ fn a_pits_slosh_keeps_its_period_and_never_grows() {
         w.set_water(i, nm(depth + 0.02 * libm::cos(core::f64::consts::PI * x / length)));
     }
     let soils = vec![None; 72];
-    let ground = Ground { heights: &bed, soils: &soils, kinds: &ROCK, roughness: 0.0, rain: &[] };
+    let ground = Ground {
+        heights: &bed,
+        soils: &|i, _| soils[i],
+        films: true,
+        least: 0.0,
+        kinds: &ROCK,
+        roughness: 0.0,
+        rain: &[],
+    };
     let (mut last, mut crossings, mut tops) = (0.02, Vec::new(), [0.0_f64; 12]);
     for t in 0..12 * 150_usize {
         let _ = w.tick(&ground);
@@ -225,4 +273,46 @@ fn a_pits_slosh_keeps_its_period_and_never_grows() {
     let period = 2.0 * (crossings[8] - crossings[0]) / 8.0;
     let merian = 2.0 * length / libm::sqrt(G * depth);
     assert!((period / merian - 1.0).abs() < 0.02, "{period} s against {merian}");
+}
+
+/// Where a pond lies in the window changes nothing of how it runs: not which cells are worked out four at a time, nor where
+/// one band of rows ends and the next begins.
+#[test]
+fn a_pond_runs_the_same_wherever_it_lies() {
+    let of = |[dx, dz]: [usize; 2]| {
+        let size = [61, 97];
+        let place = |i: usize| (i % size[0]).checked_sub(dx).zip((i / size[0]).checked_sub(dz));
+        let inside = |i: usize| place(i).filter(|(x, z)| *x < 40 && *z < 40);
+        let bed: Vec<f64> = (0..size[0] * size[1])
+            .map(|i| {
+                inside(i).map_or(3.0, |(x, z)| {
+                    let (x, z) = (real(x), real(z));
+                    0.3 * libm::sin(0.31 * x) * libm::cos(0.23 * z) + 0.02 * libm::sin(3.1 * x + 1.7 * z)
+                })
+            })
+            .collect();
+        let mut w = Runoff::new(size, CELL, TICK, WALLS);
+        for (i, z) in bed.iter().enumerate() {
+            let heap = if inside(i).is_some_and(|(x, z)| x < 12 && z < 25) { 0.9 } else { 0.05 };
+            w.set_water(i, nm((heap - z).max(0.0)));
+        }
+        let ground = Ground {
+            heights: &bed,
+            soils: &|_, _| Some(Top::loose(1, 400)),
+            films: true,
+            least: 0.0,
+            kinds: &[Erodible { rill: 0.01, critical: 1.0, fall: 2e-3, drops: 0.0 }; KINDS],
+            roughness: 0.03,
+            rain: &[],
+        };
+        let moved: i64 = (0..20).flat_map(|_| w.tick(&ground)).map(|m| m.ticks.abs()).sum();
+        let cells = (0..bed.len()).filter(|&i| inside(i).is_some());
+        (cells.map(|i| (w.water(i), w.velocity(i), w.load(i))).collect::<Vec<_>>(), moved)
+    };
+    // Off the window's sides: a wall there is not a bank.
+    let there = of([2, 2]);
+    assert!(there.1 > 1_000, "{} ticks of soil cut and laid", there.1);
+    for to in [[3, 5], [8, 38], [19, 55]] {
+        assert_eq!(of(to), there, "{to:?}");
+    }
 }

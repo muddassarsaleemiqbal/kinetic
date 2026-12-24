@@ -3,133 +3,147 @@
 //! of soil a pour is short of waits at its giver for the next: a film gives a thousandth of its water at a time, and with
 //! each share rounded down on its own a sixth of its soil stayed behind.
 
-use super::sheet::{Faces, Sheet};
-use super::soil::KINDS;
-use super::window::{NM, Runoff};
+use rayon::prelude::*;
+use wide::f64x4;
 
-/// A signed count of whole units in `x` (rounded towards none), within a `u32`'s range.
-pub(super) fn whole(x: f64) -> i64 {
-    const TWO52: f64 = 4_503_599_627_370_496.0;
-    let size = libm::floor(x.abs()).min(4_294_967_295.0);
-    let count = i64::try_from((size + TWO52).to_bits() - TWO52.to_bits()).unwrap_or(0);
-    if x < 0.0 { -count } else { count }
+use super::band::{Band, Moves, Rings};
+use super::faces::Asks;
+use super::push::{Round, Step, gives};
+use super::sheet::{Cells, Sheet, block, blocks, row};
+use super::soil::KINDS;
+use super::wide::{LANES, whole};
+use super::window::Runoff;
+
+/// The rows of a band: enough that the few worked out twice are a small part of them.
+const BAND: usize = 40;
+
+/// A cell's soil going out with its water: the cell, the ticks to those before it along x and z and after it along x and z,
+/// and the parts of a tick it is then short of.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Sent {
+    cell: usize,
+    out: [[u32; KINDS]; 4],
+    short: [f64; KINDS],
 }
 
-/// Whole nanometres going from one cell to another, by their places among the running cells, or out of the window.
+/// The soil in the window's water, ticks by kind, and the parts of a tick each cell's is short of, `nx` cells to a row.
 #[derive(Clone, Copy, Debug)]
-struct Pour {
-    from: usize,
-    to: Option<usize>,
-    nm: u64,
+pub(super) struct Laden<'a> {
+    load: &'a [[u32; KINDS]],
+    short: &'a [[f64; KINDS]],
+    nx: usize,
+}
+
+impl Laden<'_> {
+    /// Adds to `sent` the soil that goes with the water `asks` takes out of row `r`'s `cells`, those `on`, in the same share.
+    pub(super) fn sends(
+        &self,
+        asks: &Round<'_, Asks>,
+        (cells, on): (&[Cells], &[u64]),
+        r: usize,
+        sent: &mut Vec<Sent>,
+    ) {
+        let z = r - 1;
+        let (load, short) = (row(self.load, z, self.nx), row(self.short, z, self.nx));
+        for i in blocks(on) {
+            let from = (i - 1) * LANES;
+            let four = load.get(from..(from + LANES).min(self.nx)).unwrap_or_default();
+            if four.iter().flatten().fold(0, |all, &t| all | t) == 0 {
+                continue;
+            }
+            let (gives, has) = (gives(asks, i).map(f64x4::to_array), block(cells, i).nm.to_array());
+            for ((k, load), has) in four.iter().enumerate().zip(has) {
+                if load.iter().all(|&t| t == 0) {
+                    continue;
+                }
+                let x = from + k;
+                // The faces in turn: a part of a tick left at one goes with the next. The window's low sides come last.
+                let turns = match (x == 0, z == 0) {
+                    (false, false) => [1, 0, 2, 3],
+                    (true, false) => [1, 2, 3, 0],
+                    (false, true) => [0, 2, 3, 1],
+                    (true, true) => [2, 3, 0, 1],
+                };
+                let faces = gives.map(|four| four.get(k).copied().unwrap_or(0.0));
+                let short = short.get(x).copied().unwrap_or_default();
+                sent.extend(share((z * self.nx + x, load, short), (faces, has), turns));
+            }
+        }
+    }
 }
 
 impl Runoff {
-    /// Moves `r` seconds a metre of `faces`' water over `sheet`'s cells.
-    pub(super) fn pour(&mut self, sheet: &Sheet, faces: &Faces, r: f64) {
-        let mut pours: Vec<Pour> = Vec::with_capacity(2 * sheet.cells.len());
-        // From cell `k` towards +, or from the cell past it back where the water comes that way; the window's own sides
-        // give nothing back.
-        let mut give = |k: usize, water: f64, next: Option<usize>, up: bool| {
-            let nm = whole(water * r * NM) * if up { 1 } else { -1 };
-            let from = if nm > 0 { Some(k) } else { next };
-            let to = if nm > 0 { next } else { Some(k) };
-            if let Some(from) = from
-                && nm != 0
-            {
-                pours.push(Pour { from, to, nm: nm.unsigned_abs() });
-            }
-        };
-        let beside = sheet.beside.iter().zip(&sheet.ends);
-        for (k, ((low, high), (near, ends))) in faces.low.iter().zip(&faces.high).zip(beside).enumerate() {
-            let [_, east, _, south] = *near;
-            let ([x_low, _, z_low, _], [x, z]) = (*ends, *high);
-            give(k, x.water, east, true);
-            give(k, z.water, south, true);
-            // A face between two cells is the lower one's; the window's low sides are nobody else's.
-            let [x, z] = *low;
-            if x_low {
-                give(k, x.water, None, false);
-            }
-            if z_low {
-                give(k, z.water, None, false);
-            }
-        }
-        self.shared(sheet, &mut pours);
-        self.carry(sheet, &pours);
-    }
-
-    /// Cuts each pour to its share of what its giver holds.
-    fn shared(&self, sheet: &Sheet, pours: &mut [Pour]) {
-        let mut asked = vec![0u64; sheet.cells.len()];
-        for p in pours.iter() {
-            if let Some(a) = asked.get_mut(p.from) {
-                *a = a.saturating_add(p.nm);
-            }
-        }
-        for p in pours {
-            let has = sheet.cells.get(p.from).map_or(0, |&i| u64::from(self.water(i)));
-            let asked = asked.get(p.from).copied().unwrap_or(0);
-            if asked > has {
-                p.nm = u64::try_from(u128::from(p.nm) * u128::from(has) / u128::from(asked)).unwrap_or(0);
-            }
+    /// One `step` of the water over `sheet`: through the faces where it stands and where that would leave it, and by the mean
+    /// of the two for good, its soil with it. Each band of rows works in its own of `rings`.
+    pub(super) fn pour(&mut self, sheet: &Sheet, rings: &mut Vec<Rings>, step: Step) {
+        let nx = self.size[0].max(1);
+        rings.resize_with(self.size[1].div_ceil(BAND), || Rings::new(sheet.grid.wide));
+        let laden = Laden { load: &self.load, short: &self.short, nx };
+        let band = Band { sheet, edges: self.edges, step, laden };
+        let rows = self.water.par_chunks_mut(BAND * nx).zip(self.moving.par_chunks_mut(BAND * nx)).zip(rings);
+        let least = if sheet.many { 1 } else { usize::MAX };
+        let one = |(i, ((water, moving), rings))| band.run(rings, i * BAND + 1, water, moving);
+        let all: Vec<Moves> = rows.enumerate().with_min_len(least).map(one).collect();
+        for moves in all {
+            self.left.water += moves.lost;
+            self.carry(&moves.sent);
         }
     }
 
-    /// Moves the water and, with it, each giver's soil in the same share.
-    fn carry(&mut self, sheet: &Sheet, pours: &[Pour]) {
-        let held: Vec<(u32, [u32; KINDS])> = sheet.cells.iter().map(|&i| (self.water(i), self.load(i))).collect();
-        // What each has still to give, and the part of a tick it is short of.
-        let mut still: Vec<([u32; KINDS], [f64; KINDS])> =
-            sheet.cells.iter().map(|&i| (self.load(i), self.short.get(i).copied().unwrap_or_default())).collect();
-        let mut change = vec![(0i64, [0i64; KINDS]); sheet.cells.len()];
-        for p in pours {
-            let (has, load) = held.get(p.from).copied().unwrap_or_default();
-            let share = real(p.nm) / f64::from(has.max(1));
-            let mut soil = [0u32; KINDS];
-            if let Some((left, short)) = still.get_mut(p.from) {
-                for (((out, left), short), t) in soil.iter_mut().zip(left).zip(short).zip(load) {
-                    let due = *short + f64::from(t) * share;
-                    *out = u32::try_from(whole(due)).unwrap_or(0).min(*left);
-                    *left -= *out;
-                    *short = (due - f64::from(*out)).min(1.0);
+    /// Moves what is `sent` from cell to cell, or out of the window.
+    fn carry(&mut self, sent: &[Sent]) {
+        let [nx, nz] = self.size;
+        for s in sent {
+            if let (Some(load), Some(short)) = (self.load.get_mut(s.cell), self.short.get_mut(s.cell)) {
+                for out in &s.out {
+                    load.iter_mut().zip(out).for_each(|(t, o)| *t = t.saturating_sub(*o));
+                }
+                *short = s.short;
+            }
+        }
+        for s in sent {
+            let (x, z) = (s.cell % nx.max(1), s.cell / nx.max(1));
+            let to = [
+                (x > 0).then(|| s.cell - 1),
+                (z > 0).then(|| s.cell - nx),
+                (x + 1 < nx).then_some(s.cell + 1),
+                (z + 1 < nz).then_some(s.cell + nx),
+            ];
+            for (out, to) in s.out.iter().zip(to) {
+                if let Some(load) = to.and_then(|to| self.load.get_mut(to)) {
+                    load.iter_mut().zip(out).for_each(|(t, o)| *t = t.saturating_add(*o));
+                } else {
+                    self.left.soil.iter_mut().zip(out).for_each(|(t, o)| *t += u64::from(*o));
                 }
             }
-            let soil = soil.map(u64::from);
-            if let Some((w, s)) = change.get_mut(p.from) {
-                *w -= signed(p.nm);
-                s.iter_mut().zip(soil).for_each(|(a, b)| *a -= signed(b));
-            }
-            if let Some((w, s)) = p.to.and_then(|to| change.get_mut(to)) {
-                *w += signed(p.nm);
-                s.iter_mut().zip(soil).for_each(|(a, b)| *a += signed(b));
-            } else {
-                self.left.water += p.nm;
-                self.left.soil.iter_mut().zip(soil).for_each(|(a, b)| *a += b);
-            }
-        }
-        for ((&i, (dw, ds)), (_, short)) in sheet.cells.iter().zip(change).zip(still) {
-            if let Some(s) = self.short.get_mut(i) {
-                *s = short;
-            }
-            if let Some(w) = self.water.get_mut(i) {
-                // A cell counts 4.29 m of water: what would stand over that has left.
-                let now = u64::try_from(i64::from(*w) + dw).unwrap_or(0);
-                *w = u32::try_from(now).unwrap_or(u32::MAX);
-                self.left.water += now - u64::from(*w);
-            }
-            if let Some(l) = self.load.get_mut(i) {
-                l.iter_mut().zip(ds).for_each(|(t, d)| *t = u32::try_from(i64::from(*t) + d).unwrap_or(0));
-            }
         }
     }
 }
 
-/// A count within a `u32`'s range as a double.
-fn real(n: u64) -> f64 {
-    f64::from(u32::try_from(n).unwrap_or(u32::MAX))
-}
-
-/// A count within a `u32`'s range, signed.
-fn signed(n: u64) -> i64 {
-    i64::try_from(n).unwrap_or(0)
+/// What of a cell's `load` goes out through its `faces`, nm each, of the water it `has`, in `turns`; none where none runs out.
+fn share(
+    (cell, load, mut short): (usize, &[u32; KINDS], [f64; KINDS]),
+    (faces, has): ([f64; 4], f64),
+    turns: [usize; 4],
+) -> Option<Sent> {
+    let mut out = [[0; KINDS]; 4];
+    let mut left = *load;
+    let mut any = false;
+    for turn in turns {
+        let (Some(&nm), Some(out)) = (faces.get(turn), out.get_mut(turn)) else { continue };
+        if nm <= 0.0 {
+            continue;
+        }
+        any = true;
+        let share = nm / has.max(1.0);
+        for (((out, left), short), t) in out.iter_mut().zip(&mut left).zip(&mut short).zip(load) {
+            let due = *short + f64::from(*t) * share;
+            // `due` is no less than none: its whole part by the bits.
+            let down = u32::try_from(whole(libm::floor(due))).unwrap_or(u32::MAX);
+            *out = down.min(*left);
+            *left -= *out;
+            *short = (due - f64::from(*out)).min(1.0);
+        }
+    }
+    any.then_some(Sent { cell, out, short })
 }

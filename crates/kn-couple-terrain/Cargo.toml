@@ -20,6 +20,7 @@ kn-units.workspace = true
 kn-water-surface.workspace = true
 kn-wear.workspace = true
 libm.workspace = true
+rayon.workspace = true
 serde.workspace = true
 
 [lints]

@@ -33373,3 +33373,19 @@ Measured on one cloud machine: the crane alone takes 9 % fewer instructions a st
   machine, so the results do not.
 
 Tried and turned down: asking for the machine with the most work left after every step (frame 9 % slower than the old way: the caches), and running other threads' waiting pieces between two steps (5 % slower than without).
+## 1313. Water runs over the ground four cells at a time and band by band, to the same nanometre (`kn-water-surface` `runoff/`, `kn-couple-terrain` `drainage/`; speed list S30) (2026-12-24)
+
+**The gap.** The ground's running water was the farthest over its share of the shared frame: 100 ms a frame on average and 360 at worst for 0.2 and 0.35. A tick of it, 30 a second, moves some 27,000 cells in two or three steps on one thread. Each step looked every cell's neighbours up by halving, worked each slope out for both of its faces, and gave every stage of the step a row of memory as long as the site.
+
+**Decided.** All of it gives the same water, soil and hash to the last bit.
+- **Four cells at a time** (`wide::f64x4`). Every case of a face is worked out and the right one picked, in the order of sums the one-by-one way had. The cube root in Manning's friction is the double nearest the true one either way: a fast root carries what it is short of, and where that could round otherwise `libm::cbrt` is asked (`runoff/wide.rs`).
+- **Bands of 40 rows on every thread** (`band.rs`). The stages follow one another down a band a row or two apart, each finding the last one's rows still near the processor. A band works four rows of its neighbours' out again instead of waiting for them. Which cells are in the sheet is a bit a cell, so the dry ones are never visited.
+- **The ground is asked for less.** A cell's top soil is looked up only where the shear is over the least that cuts any soil, or where rain reaches the bed, and how it has settled only where the shear cuts. A patch's heights are read together (`World::surfaces`), and water is written back only to the patches it can have reached.
+
+**Turned down.** Letting still ponds sleep, and one long step for shallow water: both change the numbers, and a pond that sleeps has to be woken by everything that can touch it. They stay for later, if the budget needs them.
+
+**Measured** on one cloud machine (Xeon 2.8 GHz), the shared frame, five runs of each in turn: the ground's water 105 ms a frame on average to 12.6 and 320 at worst to 33, the whole frame 341 to 252. The hash is the same.
+
+**Tests.** `a_pond_runs_the_same_wherever_it_lies` (lanes and bands), `cube_roots_are_exact` against `libm::cbrt`, `a_patchs_heights_are_its_cells`, and RO-1 to RO-7 as they were. Before the old way was taken out, 61 random grounds with rain, soil, walls and open sides, up to 416 by 416 cells, ran both ways side by side for 6 to 60 ticks each: no cell differed in any of them.
+
+**Left.** 12.6 ms a frame is still 60 times its share. The flow itself is some 40 % of that, and the soil under it 20 %.

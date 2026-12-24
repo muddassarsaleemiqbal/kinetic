@@ -4,10 +4,12 @@ use kn_terrain::{Terrain, Weather};
 use kn_terrain_soil::{SoilKind, TICK};
 use kn_terrain_world::{CELL, CellPos, PATCH_CELLS, PatchKey};
 use kn_units::{CubicMetersPerSecond, Meters, Seconds, SquareMeters};
-use kn_water_surface::runoff::{Erodible, FILM, Ground, KINDS, Left, Moved, OPEN, Runoff, RunoffSaved, Top};
+use rayon::prelude::*;
+
+use kn_water_surface::runoff::{Erodible, Ground, KINDS, Left, Moved, OPEN, Runoff, RunoffSaved, Top};
 
 use super::above::Above;
-use super::soils::{every, stands};
+use super::soils::{every, least, stands};
 
 /// The site's side, patches: 52 m, the design's 50 m round what is worked, in whole patches.
 const SIDE: i64 = 13;
@@ -16,6 +18,8 @@ const STRAYS: i64 = 2;
 /// Physics steps between two of the water's ticks: 240 Hz to 30 Hz.
 pub(super) const EVERY: u64 = 8;
 const BETWEEN: f64 = 1.0 / 30.0;
+/// The cells of a patch's row.
+const ROW: usize = 32;
 /// Bare ground's roughness, s/m^(1/3): the top of Chow's 0.020 to 0.040 for ground worked and without a crop (*Open-Channel
 /// Hydraulics*, 1959, Table 5-6 D-2b), which gives a rill the shear Elliot et al. measured in WEPP's (RO-5).
 const ROUGH: f64 = 0.04;
@@ -139,11 +143,22 @@ impl Drainage {
         if !wet.iter().any(|&w| w) {
             return false;
         }
-        let (heights, soils) = self.ground(terrain, &wet);
+        let near = self.near(&wet);
+        let heights = self.heights(terrain, &near);
         let rain = self.rain(weather);
-        let ground = Ground { heights: &heights, soils: &soils, kinds: &self.kinds, roughness: ROUGH, rain: &rain };
+        let (kinds, corner) = (self.kinds, self.corner);
+        let soils = |i: usize, cuts: bool| on_top(terrain, at(corner, i)?, &kinds, cuts);
+        let ground = Ground {
+            heights: &heights,
+            soils: &soils,
+            films: false,
+            least: least(&kinds),
+            kinds: &kinds,
+            roughness: ROUGH,
+            rain: &rain,
+        };
         let moved = self.run.tick(&ground);
-        self.write(terrain);
+        self.write(terrain, &near);
         self.settle(terrain, &moved);
         true
     }
@@ -162,7 +177,7 @@ impl Drainage {
                 let heights: Vec<f64> =
                     (0..nx * nz).map(|i| self.cell(i).map_or(0.0, |cell| ground.surface(cell))).collect();
                 self.run.rest(&heights);
-                self.write(terrain);
+                self.write(terrain, &self.patches().collect::<Vec<_>>());
             }
         }
     }
@@ -208,47 +223,37 @@ impl Drainage {
             terrain.make(key);
             let mut runs = false;
             let Some(patch) = terrain.world().patch(key) else { continue };
-            for (&nm, i) in patch.puddles().iter().zip(places(at)) {
-                self.run.set_water(i, nm);
-                runs |= nm > FILM || self.run.load(i).iter().any(|&t| t > 0);
+            for (first, row) in rows(at).zip(patch.puddles().chunks(ROW)) {
+                runs |= self.run.set_row(first, row);
             }
             wet.push(runs);
         }
         wet
     }
 
-    /// The ground's heights on the `wet` patches and those beside them, which is as far as water runs in a tick; and the
-    /// soil that can be washed off where it runs.
-    fn ground(&self, terrain: &Terrain, wet: &[bool]) -> (Vec<f64>, Vec<Option<Top>>) {
-        let [nx, nz] = self.run.size();
-        let (mut heights, mut soils) = (vec![0.0; nx * nz], vec![None; nx * nz]);
+    /// The `wet` patches and those beside them, which is as far as water runs in a tick.
+    fn near(&self, wet: &[bool]) -> Vec<[i64; 2]> {
         let wet_at = |x: i64, z: i64| {
             let inside = (0..SIDE).contains(&x) && (0..SIDE).contains(&z);
             inside && usize::try_from(z * SIDE + x).ok().and_then(|i| wet.get(i).copied()).unwrap_or(false)
         };
-        for at in self.patches() {
-            let [x, z] = at;
-            if !(-1..=1).any(|dz| (-1..=1).any(|dx| wet_at(x + dx, z + dz))) {
-                continue;
-            }
-            for (cell, i) in cells(self.key(at)).zip(places(at)) {
-                if let Some(h) = heights.get_mut(i) {
-                    *h = terrain.world().surface(cell);
-                }
-                if self.run.water(i) > FILM
-                    && let Some(s) = soils.get_mut(i)
-                {
-                    *s = terrain
-                        .washable(cell)
-                        .filter(|(kind, _)| self.kinds.get(kind.index()).is_some_and(|k| k.rill > 0.0))
-                        .map(|(kind, ticks)| Top {
-                            stands: stands(terrain, cell, kind),
-                            ..Top::loose(kind.index(), ticks)
-                        });
+        self.patches().filter(|[x, z]| (-1..=1).any(|dz| (-1..=1).any(|dx| wet_at(x + dx, z + dz)))).collect()
+    }
+
+    /// The ground's heights on the patches `near` the water.
+    fn heights(&self, terrain: &Terrain, near: &[[i64; 2]]) -> Vec<f64> {
+        let [nx, nz] = self.run.size();
+        let world = terrain.world();
+        let found: Vec<Vec<f64>> = near.par_iter().map(|at| world.surfaces(self.key(*at))).collect();
+        let mut heights = vec![0.0; nx * nz];
+        for (&at, found) in near.iter().zip(&found) {
+            for (first, row) in rows(at).zip(found.chunks(ROW)) {
+                if let Some(to) = heights.get_mut(first..first + ROW) {
+                    to.copy_from_slice(row);
                 }
             }
         }
-        (heights, soils)
+        heights
     }
 
     /// The rain on each cell, m/s; nothing where none falls anywhere.
@@ -260,16 +265,11 @@ impl Drainage {
         (0..nx * nz).map(|i| self.cell(i).map_or(0.0, |cell| weather.on(cell).value())).collect()
     }
 
-    /// Gives the terrain back its water.
-    fn write(&self, terrain: &mut Terrain) {
-        for at in self.patches() {
-            let key = self.key(at);
-            let Some(patch) = terrain.world().patch(key) else { continue };
-            let now = cells(key).zip(places(at)).map(|(cell, i)| (cell, self.run.water(i)));
-            let changed: Vec<_> = now.zip(patch.puddles()).filter(|((_, a), b)| a != *b).map(|(now, _)| now).collect();
-            for (cell, nm) in changed {
-                let _ = terrain.set_water(cell, nm);
-            }
+    /// Gives the terrain back the water of the `patches`.
+    fn write(&self, terrain: &mut Terrain, patches: &[[i64; 2]]) {
+        for &at in patches {
+            let water: Vec<u32> = rows(at).flat_map(|first| self.run.row(first, ROW)).copied().collect();
+            terrain.set_puddles(self.key(at), &water);
         }
     }
 
@@ -289,10 +289,7 @@ impl Drainage {
 
     /// The cell at `i` in the window.
     fn cell(&self, i: usize) -> Option<CellPos> {
-        let side = SIDE * PATCH_CELLS;
-        let i = i64::try_from(i).ok()?;
-        let [x, z] = self.corner.map(|c| c * PATCH_CELLS);
-        Some(CellPos::new(x + i % side, z + i / side))
+        at(self.corner, i)
     }
 
     /// `cell`'s place in the window, where it is on the site.
@@ -315,17 +312,26 @@ fn corner(at: [i64; 2]) -> [i64; 2] {
     at.map(|c| c - SIDE / 2)
 }
 
-/// A patch's cells, row by row.
-fn cells(key: PatchKey) -> impl Iterator<Item = CellPos> {
-    let o = key.origin();
-    (0..PATCH_CELLS).flat_map(move |z| (0..PATCH_CELLS).map(move |x| CellPos::new(o.x + x, o.z + z)))
-}
-
-/// The places in the window of the cells of the site's patch `[x, z]`, row by row.
-fn places([x, z]: [i64; 2]) -> impl Iterator<Item = usize> {
+/// The place in the window of the first cell of each row of the site's patch `[x, z]`.
+fn rows([x, z]: [i64; 2]) -> impl Iterator<Item = usize> {
     let side = SIDE * PATCH_CELLS;
     let first = (z * side + x) * PATCH_CELLS;
-    (0..PATCH_CELLS)
-        .flat_map(move |row| (0..PATCH_CELLS).map(move |col| first + row * side + col))
-        .filter_map(|i| usize::try_from(i).ok())
+    (0..PATCH_CELLS).filter_map(move |row| usize::try_from(first + row * side).ok())
+}
+
+/// The cell at `i` in the window whose low corner is the patch `corner`.
+fn at(corner: [i64; 2], i: usize) -> Option<CellPos> {
+    let side = SIDE * PATCH_CELLS;
+    let i = i64::try_from(i).ok()?;
+    let [x, z] = corner.map(|c| c * PATCH_CELLS);
+    Some(CellPos::new(x + i % side, z + i / side))
+}
+
+/// The soil on top of `cell` that water running there can wash off, where it can cut its kind; and how it stands where the
+/// flow `cuts`.
+fn on_top(terrain: &Terrain, cell: CellPos, kinds: &[Erodible; KINDS], cuts: bool) -> Option<Top> {
+    let (kind, ticks) = terrain.washable(cell)?;
+    kinds.get(kind.index()).filter(|k| k.rill > 0.0)?;
+    let top = Top::loose(kind.index(), ticks);
+    Some(if cuts { Top { stands: stands(terrain, cell, kind), ..top } } else { top })
 }

@@ -50,18 +50,30 @@ impl Top {
 }
 
 /// The ground under the window, for one tick: each cell row by row, x first.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy)]
 pub struct Ground<'a> {
     /// Each cell's height, m.
     pub heights: &'a [f64],
-    /// Each cell's top soil; `None` for ground water does not cut.
-    pub soils: &'a [Option<Top>],
+    /// A cell's top soil; `None` for ground water does not cut. It is asked for only where the flow or the rain may loosen it,
+    /// and how it stands counts only where the flow may, which comes with the cell.
+    pub soils: &'a (dyn Fn(usize, bool) -> Option<Top> + Sync),
+    /// Whether soil is loosened under water no deeper than the film too: where not, none is asked for but where water ran as
+    /// the tick began.
+    pub films: bool,
+    /// The least shear that cuts any of it, however it stands, Pa: under slower water no cell's soil is asked for.
+    pub least: f64,
     /// The kinds.
     pub kinds: &'a [Erodible; KINDS],
     /// Manning's roughness, s/m^(1/3).
     pub roughness: f64,
     /// The rain falling on each cell, as a depth of water a second, m/s; empty where none falls.
     pub rain: &'a [f64],
+}
+
+impl core::fmt::Debug for Ground<'_> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("Ground").field("roughness", &self.roughness).field("least", &self.least).finish_non_exhaustive()
+    }
 }
 
 /// What has left the window over its open sides.
@@ -110,6 +122,8 @@ pub struct Runoff {
     /// How much deeper each cell's water was set than it was, since the last tick, nm: rain the ground did not take in, or a
     /// stream let out there.
     pub(super) fed: Vec<u32>,
+    /// Room its ticks work in.
+    pub(super) sheet: super::sheet::Sheet,
 }
 
 impl Runoff {
@@ -129,6 +143,7 @@ impl Runoff {
             short: vec![[0.0; KINDS]; n],
             left: Left::default(),
             fed: vec![0; n],
+            sheet: super::sheet::Sheet::default(),
         }
     }
 
@@ -153,6 +168,29 @@ impl Runoff {
             }
             *w = nm;
         }
+    }
+
+    /// Sets the water on the cells of one row from cell `first` on, as [`Self::set_water`] does on one. Whether any of it runs
+    /// or holds soil.
+    pub fn set_row(&mut self, first: usize, nm: &[u32]) -> bool {
+        let on = first..first.saturating_add(nm.len());
+        if let (Some(water), Some(fed)) = (self.water.get_mut(on.clone()), self.fed.get_mut(on.clone()))
+            && water != nm
+        {
+            for ((water, fed), &nm) in water.iter_mut().zip(fed).zip(nm) {
+                *fed = fed.saturating_add(nm.saturating_sub(*water));
+                *water = nm;
+            }
+        }
+        let clear = self.sheet.muddy.get(first / self.size[0].max(1)).is_some_and(|muddy| !muddy);
+        nm.iter().any(|&nm| nm > FILM)
+            || !clear && self.load.get(on).is_some_and(|load| load.iter().flatten().fold(0, |all, &t| all | t) > 0)
+    }
+
+    /// The water on `many` cells of one row from cell `first` on, nm.
+    #[must_use]
+    pub fn row(&self, first: usize, many: usize) -> &[u32] {
+        self.water.get(first..first.saturating_add(many)).unwrap_or_default()
     }
 
     /// Counts the water set since the last tick as having stood there: the window came over it.

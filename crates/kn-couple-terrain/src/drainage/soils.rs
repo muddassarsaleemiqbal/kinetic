@@ -76,6 +76,12 @@ pub(super) fn stands(terrain: &Terrain, cell: CellPos, kind: SoilKind) -> [f64; 
     })
 }
 
+/// The least shear that cuts any of `kinds` however it stands, Pa: a settled bank takes no less than loose soil, and one that
+/// thaws no less than 0.875 of it ([`stands`]).
+pub(super) fn least(kinds: &[Erodible; KINDS]) -> f64 {
+    kinds.iter().filter(|k| k.rill > 0.0).fold(f64::MAX, |least, k| least.min(k.critical * 0.875))
+}
+
 /// The suction the water in ground at `saturation` is held at, kPa, as WEPP has it: 1 when full, 33 when drained, and as
 /// many times again as it dries.
 fn pull(water: &SoilWater, saturation: f64) -> f64 {

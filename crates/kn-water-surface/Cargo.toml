@@ -11,7 +11,9 @@ publish.workspace = true
 kn-units.workspace = true
 kn-math.workspace = true
 libm.workspace = true
+rayon.workspace = true
 serde.workspace = true
+wide.workspace = true
 
 [lints]
 workspace = true

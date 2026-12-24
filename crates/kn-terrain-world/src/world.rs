@@ -6,6 +6,7 @@ mod hold;
 mod roof;
 mod shadow;
 mod store;
+mod surfaces;
 mod table;
 
 pub(crate) use hold::Held;

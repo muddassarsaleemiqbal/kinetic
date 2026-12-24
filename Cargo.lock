@@ -3838,6 +3838,7 @@ dependencies = [
  "kn-water-surface",
  "kn-wear",
  "libm",
+ "rayon",
  "serde",
 ]
 
@@ -4860,7 +4861,9 @@ dependencies = [
  "kn-math",
  "kn-units",
  "libm",
+ "rayon",
  "serde",
+ "wide",
 ]
 
 [[package]]

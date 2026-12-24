@@ -46,6 +46,12 @@ fn drop(rain: f64) -> f64 {
     3.67 / 4.1 * libm::pow(rain * 3.6e6, 0.21) * 1e-3
 }
 
+/// Whether raindrops in rain of `rain` m/s reach the bed through water `deep` m deep.
+pub(super) fn splashes(rain: f64, deep: f64) -> bool {
+    // Water a decimetre deep is past any rain's three diameters, so the power is not asked for.
+    rain > 0.0 && deep < 0.1 && deep < 3.0 * drop(rain)
+}
+
 /// The soil raindrops keep hanging in water `deep` m deep over `soil`, on a slope whose angle's sine is `slope`, in rain of
 /// `rain` m/s: kg a m³.
 pub(super) fn splashed(soil: Erodible, (rain, slope, deep): (f64, f64, f64)) -> f64 {
@@ -78,33 +84,39 @@ pub struct Moved {
     pub ticks: i64,
 }
 
-/// The flow over a cell: its depth, m, and speed, m/s.
+/// The flow over a cell.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Over {
+    /// Its depth, m.
     pub(super) h: f64,
-    pub(super) speed: f64,
-    pub(super) n: f64,
+    /// The bed's shear, Pa.
+    pub(super) shear: f64,
+    /// The most soil it can carry, kg a m³ of it.
+    holds: f64,
 }
 
 impl Over {
-    /// The bed's shear, Pa.
-    pub(super) fn shear(&self) -> f64 {
-        if self.h <= 0.0 {
-            return 0.0;
-        }
-        WATER * super::flow::G * (self.n * self.speed) * (self.n * self.speed) / libm::cbrt(self.h)
+    /// Water `h` m deep going at `speed` m/s over a bed of roughness `n`.
+    pub(super) fn of(h: f64, speed: f64, n: f64) -> Self {
+        let shear = if h <= 0.0 || speed <= 0.0 {
+            0.0
+        } else {
+            WATER * super::flow::G * (n * speed) * (n * speed) / libm::cbrt(h)
+        };
+        let q = h * speed;
+        let holds = if q <= 0.0 { 0.0 } else { TRANSPORT * shear * libm::sqrt(shear) / q };
+        Self { h, shear, holds }
     }
 
-    /// The most soil it can carry, kg a m³ of it.
-    fn holds(&self) -> f64 {
-        let q = self.h * self.speed;
-        if q <= 0.0 { 0.0 } else { TRANSPORT * self.shear() * libm::sqrt(self.shear()) / q }
+    /// Whether it can take up more soil than the `load` kg a m³ it carries.
+    pub(super) fn takes(&self, load: f64) -> bool {
+        load < self.holds
     }
 
     /// What `soil` gives it over a second and a square metre, kg, while it carries `load` kg a m³; and no more than fills
     /// it over `dt`.
     pub(super) fn cuts(&self, soil: Erodible, load: f64, dt: f64) -> f64 {
-        let (over, holds) = (self.shear() - soil.critical, self.holds());
+        let (over, holds) = (self.shear - soil.critical, self.holds);
         if over <= 0.0 || load >= holds {
             return 0.0;
         }
@@ -114,6 +126,6 @@ impl Over {
     /// What settles out of it a second and a square metre, kg, of a kind falling at `fall` that is `share` of its `load`
     /// kg a m³, `splashed` of which raindrops keep up.
     pub(super) fn drops(&self, fall: f64, (load, splashed): (f64, f64), share: f64) -> f64 {
-        TURBULENCE * fall * (load - self.holds().max(splashed)).max(0.0) * share
+        TURBULENCE * fall * (load - self.holds.max(splashed)).max(0.0) * share
     }
 }

@@ -35,6 +35,16 @@ impl Terrain {
         patch.map(|p| p.set_puddle_nm(cell, nm)).is_some()
     }
 
+    /// Sets the water standing on every cell of the patch `key`, nm, row by row, as [`Self::set_water`] does on one.
+    pub fn set_puddles(&mut self, key: PatchKey, nm: &[u32]) {
+        let Some(patch) = self.world.patch_mut(key).filter(|patch| patch.puddles() != nm) else { return };
+        let o = key.origin();
+        let cells = (0..PATCH_CELLS).flat_map(|z| (0..PATCH_CELLS).map(move |x| CellPos::new(o.x + x, o.z + z)));
+        for (cell, &nm) in cells.zip(nm) {
+            patch.set_puddle_nm(cell, nm);
+        }
+    }
+
     /// Melts up to `melt` off the loose snow lying on each cell of the patch `key`: a bank a blade threw up. Its water stands
     /// where it lay.
     pub fn thaw(&mut self, key: PatchKey, melt: KilogramsPerSquareMeter) {

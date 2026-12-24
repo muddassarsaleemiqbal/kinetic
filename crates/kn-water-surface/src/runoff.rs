@@ -6,15 +6,24 @@
 //! ([`Moved`]). Water is held in whole nanometres of depth and soil in the caller's whole ticks, so both ledgers close to
 //! the unit whatever the flow does.
 //!
-//! The water runs by the shallow-water equations, sub- and supercritical alike (`flow.rs`, `sheet.rs`), and cuts, carries
+//! The water runs by the shallow-water equations, sub- and supercritical alike (`flow.rs`, `faces.rs`), and cuts, carries
 //! and lets down soil by WEPP's rill detachment, transport capacity and settling (`soil.rs`).
+//!
+//! A step goes over the cells water runs on (`sheet.rs`) four at a time, in bands of rows side by side on every thread
+//! (`band.rs`). Every number is the one the cells would give one by one, so neither the bands nor the threads show.
 
+mod band;
+mod faces;
 mod flow;
 mod pond;
 mod pour;
+mod push;
+mod ring;
+mod scour;
 mod sheet;
 mod soil;
 mod step;
+mod wide;
 mod window;
 
 pub use soil::{Erodible, KINDS, Moved, fall_speed};
