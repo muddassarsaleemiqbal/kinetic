@@ -25,7 +25,7 @@ pub use coord::{
     BLOCK_CELLS, BlockKey, CELL, CellPos, DIRS, Dir, PATCH_CELLS, PatchKey, TileKey, UNIT, UNITS_PER_CELL,
 };
 pub use directory::Directory;
-pub use fill::{Fill, Layer};
+pub use fill::{Fill, Layer, Packed};
 pub use loose::{BLOCK_AREA, LooseBlock};
 pub use macro_tile::{MACRO_CELLS_PER_TILE, MacroCell, MacroMap, MacroTile};
 pub use parcel::{Parcel, ParcelId, advance_parcels};

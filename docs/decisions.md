@@ -30809,7 +30809,7 @@ A bay is one body and not a layer of the ground's strata. Paving is laid in bays
 
 **In the lab.** Terrain lab, `8` twice: that digger on two bays, and the one with the grapple laying a third's plates in a row. Either can be taken in hand, as on bench 8.
 
-**Left.** Bars, which hold the pieces together. Asphalt, which is soft in the heat. A ripper's shank feels the soil under a slab and not the slab. Wheels and tracks stand on the ground under it, so machines keep off it.
+**Left.** Bars, which hold the pieces together. Asphalt, which is soft in the heat. A ripper's shank feels the soil under a slab and not the slab. (Wheels and tracks stood on the ground under it too, until §1269.)
 
 **Tests.** `a_breaker_breaks_a_slab_across`, `a_long_strip_breaks_as_it_is_lifted`, `a_breaker_takes_a_yard_apart`.
 
@@ -32902,3 +32902,49 @@ their feet, still and upright, and half walked out, 15 of 20 without the wait. G
 1 in 14 (within 65 s; more than §960 counted), with the new one 10, 2 and 5.
 
 **Left.** Banks steeper than 1 in 5. Clay and mud: these banks are concrete with a friction of 0.7. Seen on the cloud machine only.
+
+## 1268. A tool feels how hard its ground was rolled, and a plough lifts its slice (`World::packed`, `kn_terrain::dug`, `kn_terrain_tool::plough`; `terrain.md` §3.7, §4.2) (2026-12-24)
+
+**The gap.** Wheels, tracks and feet stood on rolled fill as the dense soil it is (§644), and every digging tool went through it as through the bank it was dug from: a ripper's shank met one draft in fill as it fell and in
+fill rolled to a road. And the plough left out what its furrow slice weighs (§131), its pull 0.42 of ASABE D497.5's when that was last held against it (§411).
+
+**Decided.**
+- **One reading for every tool.** `World::packed` takes the fill over the depth that a tool goes in, layer by layer at its own density, and gives the mean density, cohesion and `tan φ` that `packed_strength` has for them; under the
+  fill is the bank. `kn_terrain::dug` puts that into the soil as the weather has left it, by the same rule as a wheel's contact does, and buckets, blades, tines, ploughs, discs, the hand shovel, roots and stones in the ground read it. A
+  tool that breaks the ground it is in reads it a cell ahead, where it has not been yet. So a road is hard to dig up again, and loose fill weighs what it weighs.
+- **The slice's weight.** The mouldboard tips the slice over its lower far corner to its balance, `atan(w / d)` round; the rest it falls. That lifts its middle by `(√(w² + d²) − d) / 2`, which the plough pays for in draft. On the way the board
+  carries `cos θ − (d / w) sin θ` of the slice's weight, which rubs, and half of it bears the plough down. Saunders, Godwin and O'Dogherty have the lift as one of seven parts of a plough's draft (*Prediction of soil forces acting on
+  mouldboard ploughs*, 2000; the parts as R. J. Godwin showed them at the ISTVS in 2003). The two sums are this design's own statics.
+
+**Found.**
+- C4's six furrows in loam at 9 km/h, 0.2 m deep, draw 23.5 kN, 0.75 of D497.5's 31.3 for medium soil; without the slice's weight they drew 22.0, 0.70.
+- **The driver's hand on the lift swung.** The slice bears the plough down by 2 kN, and the bodies then ran 0.18 to 0.25 m deep for 20 s after they were let in, about the 0.2 m asked for: the hand that resets the lever added up the miss, and
+  took no account of the depth already coming back. It now also goes by how fast the depth changes, a second ahead (an estimate), and the bodies are within 6 mm of 0.2 m some 5 s after they go in.
+- **Draft control lifted the plough out of clay.** Its valve followed the pull in the lower links' pins alone. A six-furrow plough hangs some 5 m behind them, so they feel the moment of its weight as well, and now of its slices': coming into clay it went from 0.21 m to 0.05 m
+  deep and stayed there, at 11 kN for the 25 it was set to. The valve now follows the pull and the plough's place half and half, the middle of the knob that real hitch controls have (Deere & Company, EP 0 280 376 B1, 1990: from full draft to full position). Now it eases up from 0.21 m to 0.14 m and pulls 35 kN, where holding its place takes 62 kN and stops the tractor.
+
+**Rejected.** Ground that its traffic has pressed, as dense as fill under the same load. Native ground remembers the greatest pressure on it and not how close that packed it. Taken as fully packed, C4's field, pressed at 200 kPa, holds
+together with 20 kPa over the plough's depth for 5: six bodies pulled 50 kN where D497.5 has 31 for medium soil and 45 for fine, the tyres slipping by half, and the disc harrow went in 8.5 cm and pulled 53 % over the standard. It
+stays as strong as its bank until something says how dense a pass leaves it.
+
+**Left.** A headland that is harder to plough than its field, for that reason. The share's point, a narrow tine ahead of the share in Saunders's model. The slowing of the slice by its own friction.
+
+**Tests.** `fill_is_as_strong_to_dig_as_it_has_been_rolled`, `a_shank_feels_how_hard_its_fill_is_rolled` (12.0 kN in rolled loam for 1.1 as it fell, Godwin and Spoor's own by hand), `a_plough_adds_the_slices_turning_and_friction_to_its_share`,
+`a_slice_lies_on_the_board_that_tips_it_over`, `c4_a_tractor_pulls_its_plough_steadily_against_its_draft`.
+
+## 1269. Wheels and tracks stand on paving, and a loader goes over a yard (`Machine::paved`, `Boulders::slabs`; `terrain.md` §10.2; terrain lab bench 20) (2026-12-24)
+
+**The gap.** A bay of concrete was a stone on the ground (§1262): a machine that drove onto one stood on the soil beneath it, its wheels' boxes bumping over the slab. So machines kept off their own yards.
+
+**Decision.** The slabs of a site are decks (`tyres-tracks-rail.md` §9 Q5): before its machines prepare a step, a site with paving in it gives each the slabs as they lie, whole or broken, and a tyre or a track's station over one that stands higher than the ground stands on
+that by the rows it has for a ferry's deck. The slab gets back what it gives, and bears on the soil under it over its whole face. The wheel's own solid shape, a box, leaves the slabs alone, for its corners stand out past the tread. The wheel loader, the diggers and the dozer on its
+own engine take part; the other machines still stand on the ground under a slab, and keep off.
+
+**Effect.** The 16 t loader goes over a yard of 4 by 3 bays, 0.2 m thick, and back: its wheels' middles stand 0.73 to 0.80 m over the slabs' tops, as on rolled gravel, and the bays sink 0.01 mm. It lifts its bucket clear first, for a bucket carried low caught the edge of a slab.
+
+**In the lab.** Terrain lab, `;` three times: the loader goes back and forth over a yard of twelve bays that lie level with rolled gravel. It can be taken in hand as on bench 15.
+
+**Left.** A slab that stands proud of the ground is a step that the tyre takes all at once when its middle comes over the edge: a kerb's climb is the ground's alone (§943), and the loader jumps out of its own ruts as it comes onto the yard. A slab does not crack under a wheel. Other
+machines on paving. A ripper's shank feels the soil under a slab and not the slab.
+
+**Test.** `a_loader_drives_over_a_yard`.

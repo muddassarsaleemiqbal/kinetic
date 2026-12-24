@@ -201,6 +201,53 @@ fn fold(o: &Off, way: f64) -> f64 {
     (2.0 * libm::atan(turn * PIVOT)).clamp(-FOLD, FOLD)
 }
 
+/// How fast he goes back and forth, m/s; how far toward his line he turns for each metre he is off it, rad, and his fold for each radian he looks the wrong way.
+const SHUTTLES: f64 = 2.5;
+const COMES: f64 = 0.15;
+const TURNS_TO: f64 = 0.8;
+
+/// A driver who goes back and forth along x on a line, his bucket carried empty.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Shuttle {
+    /// The ends of his way, x of his front axle, and the line's z, m.
+    ends: [f64; 2],
+    line: f64,
+    /// 1 going ahead, −1 going back.
+    way: f64,
+}
+
+impl Shuttle {
+    /// Between `ends` along x on the line at `line`, ahead first.
+    #[must_use]
+    pub const fn new(ends: [f64; 2], line: f64) -> Self {
+        Self { ends, line, way: 1.0 }
+    }
+
+    /// What he does with the loader at `r`, its front frame at `front`.
+    pub fn drive(&mut self, front: Pose, r: &Reading) -> Hands {
+        let [near, far] = self.ends;
+        if front.position.x > far {
+            self.way = -1.0;
+        } else if front.position.x < near {
+            self.way = 1.0;
+        }
+        let ahead = front.rotation * DVec3::X;
+        let looks = libm::atan2(-ahead.z, ahead.x);
+        let off = (front.position.z - self.line).clamp(-3.0, 3.0);
+        let levers = [toward(CARRIES, r.arms), toward(CARRIED, r.tilt)];
+        // He goes once his bucket is off the ground.
+        let low = r.arms < CARRIES - 0.1;
+        Hands {
+            speed: (!low).then_some(self.way * SHUTTLES),
+            revs: if low { REVS } else { 0.0 },
+            fold: (TURNS_TO * (COMES * off - self.way * looks)).clamp(-FOLD, FOLD),
+            levers,
+            group: GROUPS[1],
+            ..Hands::default()
+        }
+    }
+}
+
 /// A lever toward `want` from `now`.
 fn toward(want: f64, now: f64) -> f64 {
     let miss = want - now;

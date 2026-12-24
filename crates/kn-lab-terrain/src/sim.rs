@@ -92,11 +92,12 @@ fn after(kind: TerrainKind) -> TerrainKind {
     all.get(at + 1).copied().unwrap_or(TerrainKind::Trench)
 }
 
-/// The bench that key `n` opens from `now`: the loader's key, the breaker's and the shovel's go between their two benches.
+/// The bench that key `n` opens from `now`: the loader's key, the breaker's and the shovel's go between their benches.
 fn pressed(now: Bench, n: u32) -> Option<Bench> {
     let bench = Bench::numbered(n)?;
     Some(match bench {
         Bench::Loading if now == bench => Bench::Quarry,
+        Bench::Loading if now == Bench::Quarry => Bench::Crossed,
         Bench::Stony if now == bench => Bench::Paved,
         Bench::Shovel if now == bench => Bench::Navvy,
         bench => bench,
@@ -210,8 +211,10 @@ mod tests {
     fn every_bench_has_its_key_and_is_filmed() {
         let filmed: Vec<String> = crate::benches::benches().into_iter().map(|b| b.name).collect();
         for (number, bench) in (1..100).filter_map(|n| Some((n, Bench::numbered(n)?))) {
-            let once = |n: u32| pressed(Bench::Monster(TerrainKind::Trench, 1), n);
-            let opens = (1..=16).any(|n| once(n) == Some(bench) || once(n).and_then(|b| pressed(b, n)) == Some(bench));
+            // Pressed once, twice or three times.
+            let start = Bench::Monster(TerrainKind::Trench, 1);
+            let opens = (1..=16)
+                .any(|n| core::iter::successors(pressed(start, n), |b| pressed(*b, n)).take(3).any(|b| b == bench));
             assert!(opens, "bench {number} has no key");
             assert!(filmed.iter().any(|name| name.starts_with(&format!("{number}-"))), "bench {number} is not filmed");
         }

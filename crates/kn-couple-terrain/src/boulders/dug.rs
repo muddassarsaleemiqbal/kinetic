@@ -13,7 +13,7 @@ use std::collections::BTreeSet;
 
 use kn_math::{DMat3, DQuat, DVec3};
 use kn_physics::{BodyDesc, BodyId, Material, Pose, Shape, World};
-use kn_terrain::{Commit, Edit};
+use kn_terrain::{Commit, Edit, dug};
 use kn_terrain_soil::{Ledger, SoilKind};
 use kn_terrain_world::{CELL, CellPos, UNIT, World as Ground};
 use kn_units::{KilogramsPerCubicMeter, Meters};
@@ -148,6 +148,11 @@ impl Boulders {
     /// The stones dug up, in the order they were met.
     pub fn bodies(&self) -> impl Iterator<Item = BodyId> + '_ {
         self.dug.iter().map(|d| d.body)
+    }
+
+    /// Its slabs of paving, whole or broken.
+    pub fn slabs(&self) -> impl Iterator<Item = BodyId> + '_ {
+        self.dug.iter().filter(|d| d.slab.is_some()).map(|d| d.body)
     }
 
     /// The soil from its last pits, to be laid back at the next [`Self::reach`].
@@ -372,7 +377,7 @@ fn passive(gravity: f64, ground: &Ground, stone: &Stone, toward: DVec3) -> f64 {
     let surface = f64_of(ground.solid_units(cell)) * UNIT.value();
     let depth = (surface - stone.span()[0]).max(0.0);
     let Some(kind) = ground.kind_at(cell, whole((surface - 0.5 * depth) / UNIT.value())) else { return ROCK_WALL };
-    let soil = ground.condition(cell).soil(kind, Meters::new(depth));
+    let soil = dug(ground, cell, kind, Meters::new(depth));
     let root = libm::tan(core::f64::consts::FRAC_PI_4 + 0.5 * soil.friction.value());
     let weight = 0.5 * soil.bank_density.value() * gravity * depth * depth * root * root;
     2.0 * reach(beside) * (weight + 2.0 * soil.cohesion.value() * depth * root)

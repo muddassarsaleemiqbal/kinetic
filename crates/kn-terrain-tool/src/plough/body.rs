@@ -13,16 +13,25 @@
 //! ```text
 //! H_turn = ṁ v (1 − cos ψ),                        L_turn = ṁ v sin ψ
 //! H_face = (μ_f ṁ v + τ_f w ℓ / ψ) sin ψ,          L_face = (μ_f ṁ v + τ_f w ℓ / ψ) (1 − cos ψ)
-//! L = L_turn + L_face,                             H = H_share + H_turn + H_face + μ L
+//! L = L_turn + L_face,                             H = H_share + H_turn + H_face + H_lift + H_lies + μ L
 //! ```
+//!
+//! **The slice's weight** (`docs/decisions.md` §1268). The board tips the slice over its lower far corner, which lies on the furrow's floor, until its middle stands over that corner, `θ = atan(w / d)` round;
+//! from there it falls by itself. That raises its middle by `(√(w² + d²) − d) / 2`, and the plough pays for it in draft, metre by metre. Pushing at the middle of the slice's underside, the board carries
+//! `cos θ − (d / w) sin θ` of its weight on the way, `(sin θ − (d / w)(1 − cos θ)) / θ` on the mean, which rubs on it, and half of the weight bears down on the plough:
+//!
+//! ```text
+//! H_lift = γ w d (√(w² + d²) − d) / 2,   H_lies = μ_f γ w d ℓ (sin θ − (d / w)(1 − cos θ)) / θ,   V_lies = γ w d ℓ / 2
+//! ```
+//!
+//! R. Saunders, R. J. Godwin and M. J. O'Dogherty's model of 2000 has the lift among its seven parts of a plough's draft (as Godwin showed it at the ISTVS in 2003).
 //!
 //! **A board that does not scour** (`docs/decisions.md` §902). Over the share `s` of the board that soil sticks to, or rust
 //! roughens, the slice shears over soil: `μ_f = μ + s (tan φ − μ)` and `τ_f = c_a + s (c − c_a)`. And the share of the slice
 //! that a clogged board holds is not turned but pushed along at the plough's own speed: `H_turn` is `ṁ v` for it, and `L_turn`
 //! nothing.
 //!
-//! The slowing of the stream by its own friction (the capstan factor `e^(−μψ)`) and the work of lifting the slice
-//! over are left out; `docs/decisions.md` §131 records both and the check against ASABE D497 this leaves open.
+//! The slowing of the stream by its own friction (the capstan factor `e^(−μψ)`) is left out (`docs/decisions.md` §131).
 
 use kn_units::{Meters, Newtons, Radians};
 
@@ -85,6 +94,23 @@ pub fn plough(body: &PloughBody) -> Option<PloughForce> {
     let face = rubs * flux * v + (sticks + rough * (holds - sticks)) * area / bend;
     let turned = 1.0 - clogged;
     let lateral = flux * v * turned * sin_p + face * (1.0 - cos_p);
-    let draft = share_cut.draft.value() + flux * v * (1.0 - turned * cos_p) + face * sin_p + mu * lateral;
-    Some(PloughForce { draft: Newtons::new(draft), vertical: share_cut.vertical, lateral: Newtons::new(lateral) })
+    let [lift, lies, down] = weighs(share, body.board).map(|f| turned * f.value());
+    let draft =
+        share_cut.draft.value() + flux * v * (1.0 - turned * cos_p) + face * sin_p + lift + rubs * lies + mu * lateral;
+    Some(PloughForce {
+        draft: Newtons::new(draft),
+        vertical: Newtons::new(share_cut.vertical.value() + down),
+        lateral: Newtons::new(lateral),
+    })
+}
+
+/// What the weight of the slice `share` cuts does on a `board` that tips it over its corner: the draft that lifts it, what presses the board for its friction, and what bears down.
+fn weighs(share: &Tool, board: Meters) -> [Newtons; 3] {
+    let (w, d) = (share.width.value(), share.depth.value());
+    let along = share.unit_weight.value() * w * d;
+    let lift = along * 0.5 * (libm::hypot(w, d) - d);
+    let (tips, on) = (libm::atan2(w, d), along * board.value().max(0.0));
+    let (sin, cos) = libm::sincos(tips);
+    let presses = if tips > 0.0 && w > 0.0 { (sin - d / w * (1.0 - cos)) / tips } else { 0.0 };
+    [lift, on * presses, 0.5 * on].map(Newtons::new)
 }

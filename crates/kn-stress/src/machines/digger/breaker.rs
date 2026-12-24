@@ -10,6 +10,7 @@
 use std::sync::PoisonError;
 
 use kn_couple_terrain::{Boulders, Rest};
+use kn_couple_traction::Laid;
 use kn_math::DVec3;
 use kn_net::fluid::BreakerSpec;
 use kn_physics::{BodyId, JointDesc, JointId, JointKind, JointMotion, Pose, Shape, World};
@@ -231,6 +232,10 @@ impl Pecker {
 }
 
 impl Machine for Pecker {
+    fn paved(&mut self, _: &mut World, laid: &Laid) {
+        self.digger.paved(laid);
+    }
+
     fn prepare(&mut self, world: &mut World, ground: &Ground) {
         let h = world.settings().step.value();
         self.works(world, h);

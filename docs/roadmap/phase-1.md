@@ -147,8 +147,8 @@ Every lab, bench and scene is built, and more besides (`decisions.md` §523 on).
 - **Implements:** `terrain.md` §4, §5. **Done when:** `terrain.md` §8's tool and contact cases green.
 - **Size:** M, **2–4 agent-days**. **Owner can try:** nothing on screen yet.
 - **Status:** done for what has public numbers (`decisions.md` §131): §8 tests 6, 11, 14 and 15 pass against closed
-  forms, and the contact laws, blade and plough against hand calculations. The plough draws 0.36–0.63 of ASABE D497
-  in loam and is not tuned up; Godwin–Spoor's lower zone and the measured halves of tests 5, 7, 8, 9 and 10 wait
+  forms, and the contact laws, blade and plough against hand calculations. The plough draws 0.75 of ASABE D497
+  in loam at 9 km/h (`decisions.md` §1268) and is not tuned up; Godwin–Spoor's lower zone and the measured halves of tests 5, 7, 8, 9 and 10 wait
   for their data in issue #109.
 
 ### 1.10 [1c.4] Coupling, the terrain lab and scenes T1–T6

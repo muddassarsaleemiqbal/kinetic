@@ -734,6 +734,9 @@ rakes), so the tests cover edge minima.
 - **Mouldboard friction and landside** (pre-validation 2026-12-12): the share alone gives 0.45–0.58 of ASABE D497's
   draft in the prototype. The soil–steel friction along the mouldboard and the landside's friction against the furrow
   wall must be added before the ±15 % plough test (§8 test 10) can pass.
+- **The slice's weight** (`decisions.md` §1268): the board tips the slice over its lower far corner to its balance, `atan(w / d)` round, and lifts its middle by `(√(w² + d²) − d) / 2`, which is draft. On the way it carries
+  `cos θ − (d / w) sin θ` of the slice's weight, which rubs along it, and half the slice's weight bears the body down.
+- **Packed ground** (`decisions.md` §1268): a body, like every other digging tool, meets fill as dense as its passes have rolled it.
 - **A board that does not scour** (`decisions.md` §902): sticky clay, soaked loam or a rusty board hold the slice, which shears over
   soil instead of steel and is pushed along its furrow instead of turned.
 - **Terrain effect:** Cuts bank strip at the share, resets compaction `κ → 0`, and leaves the inverted furrow slice as
@@ -1212,6 +1215,7 @@ point-and-read on every cell/tool):
 15. **Bench 15 — Wheel loader (decisions §1052 to §1058):** a 16 t loader on a rolled gravel yard takes a stockpile away bucket by bucket and tips it on a heap
     beside, on its own engine and oil; its driver loads on a Y, or a person has it (`Y` `H` drive, `B` `N` steer, `I` `K` arms, `J` `L` bucket, `Z` parking brake, `O` engine off or on, `G` back to its driver).
 16. **Bench 16 — A Field's Gate (§3.14, `'`):** tractors bring wet clay out onto a dry road, and three pickups behind them brake from 50 km/h at one line: on the clean lane, on the mud, and on the mud with worn tyres.
+20. **Bench 20 — A Concrete Yard Driven Over (`decisions.md` §1269, `;` three times):** the wheel loader goes back and forth over a yard of twelve bays that lie level with rolled gravel, its wheels on the slabs and not on the ground under them.
 
 **Visual overlays (`V`):** PBR surface → soil kind & loose depth → moisture & frost depth → compaction/pre-consolidation
 stress → live tool force vectors (`H`, `V`, McKyes failure wedge `β*`, Terzaghi `p / q_u`).

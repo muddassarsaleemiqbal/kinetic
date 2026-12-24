@@ -242,16 +242,16 @@ impl World {
     }
 
     /// Stops two bodies touching, for a contact that another model carries: a pair of gears whose teeth are a
-    /// coupling, not colliding shapes.
+    /// coupling, not colliding shapes. Of two that are kept apart already it changes nothing.
     pub fn ignore_contacts(&mut self, a: BodyId, b: BodyId) {
         let ai = self.at(a);
         let bi = self.at(b);
         let pair = (ai.min(bi), ai.max(bi));
         if let Err(at) = self.ignored.binary_search(&pair) {
             self.ignored.insert(at, pair);
+            self.contacts.retain(|a, b| (a, b) != pair);
+            self.edits += 1;
         }
-        self.contacts.retain(|a, b| (a, b) != pair);
-        self.edits += 1;
     }
 
     /// Lets two bodies touch again that [`World::ignore_contacts`] kept apart; what they touch with is found at the next

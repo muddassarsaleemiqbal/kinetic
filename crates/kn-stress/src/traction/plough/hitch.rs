@@ -77,6 +77,8 @@ const FLOW: f64 = 0.35;
 /// half-second, so the driver's slow hand and the valve's quick one do not fight (an estimate).
 const RESET: f64 = 2.0;
 
+/// How far ahead he looks by the way the depth is going, s: without it his hand swung the plough 2 cm up and down for 20 s after it was let in (tried, `docs/decisions.md` §1268).
+const FORESEES: f64 = 1.0;
 /// How quickly the links' pins and their amplifier follow the pull, s, and how slowly the driver takes what is usual, s (estimates).
 const FEELS: f64 = 0.15;
 const USUAL: f64 = 1.0;
@@ -84,6 +86,9 @@ const USUAL: f64 = 1.0;
 const WORTH: f64 = 1.25e5;
 /// How far under the lever draft control lets the plough go, rad: some 5 cm.
 const DEEPER: f64 = 0.05;
+/// How much of what the valve follows on draft control is the plough's place and not its pull: the driver's knob for the mix, in its middle. The pins of a plough that
+/// hangs 5 m behind them feel the moment of its weight and its slices' too, and the pull alone lifted it nearly out of clay (`docs/decisions.md` §1268).
+const MIX: f64 = 0.5;
 
 /// What the lift's valve follows while ploughing.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -286,7 +291,7 @@ impl Hitch {
         let raised = self.raised(world);
         let h = world.settings().step.value();
         self.felt += (self.links(world) - self.felt) * (h / FEELS).min(1.0);
-        self.depth = 0.0;
+        let was = core::mem::take(&mut self.depth);
         if !up {
             let front = world.pose(self.plough);
             let (mut miss, mut n) = (0.0, 0.0);
@@ -316,7 +321,8 @@ impl Hitch {
             }
             let place = self.holds == Holds::Place;
             if n > 0.0 && place {
-                self.held += miss / n / LINK.x * h / RESET;
+                let goes = if was > 0.0 { self.depth - was } else { 0.0 };
+                self.held += (miss / n * h + goes * FORESEES) / LINK.x / RESET;
                 let spread = square - back * back / n;
                 if n > 1.0 && spread > 0.0 {
                     let steep = (both - back * miss / n) / spread;
@@ -338,7 +344,10 @@ impl Hitch {
             // Let right down: a harrow lies on its discs, and goes as deep as its weight takes it.
             _ if !self.gangs.is_empty() => raised - FLOW / RAISING,
             Holds::Place => self.held,
-            Holds::Pull => (raised + (self.felt - self.wanted) / WORTH).clamp(self.held - DEEPER, self.held + FURROW),
+            Holds::Pull => {
+                let miss = (self.felt - self.wanted) / WORTH * (1.0 - MIX) + (self.held - raised) * MIX;
+                (raised + miss).clamp(self.held - DEEPER, self.held + FURROW)
+            }
         };
         let rate = ((held - raised) * RAISING).clamp(-FLOW, FLOW);
         let holds = self.legs.iter_mut().filter_map(|leg| (!leg.prepare(world)).then_some(())).count() == 0;

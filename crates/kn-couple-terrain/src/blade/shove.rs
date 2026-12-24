@@ -28,7 +28,7 @@
 
 use kn_math::DVec3;
 use kn_physics::{BodyId, ExternalKind, ExternalRowId, JointError, RowSide, World};
-use kn_terrain::{Commit, Edit};
+use kn_terrain::{Commit, Edit, dug};
 use kn_terrain_soil::{Ledger, SoilKind};
 use kn_terrain_tool::{CellIndex, Cut, Stroke, Tool, blade, cut};
 use kn_terrain_world::{CELL, CellPos, UNIT, World as Ground};
@@ -226,7 +226,10 @@ impl Blade {
         let depth = if covered { depth + cover.depth().value() } else { depth };
         let under = ground.kind_at(cell, whole(edge.y / UNIT.value())).unwrap_or(SoilKind::Loam);
         let kind = if covered { SoilKind::Snow } else { under };
-        let soil = if covered { *kind.params() } else { ground.condition(cell).soil(kind, Meters::new(depth)) };
+        // How it is packed is read a cell on, which the edge has not been in yet.
+        let on = edge + ahead * CELL.value();
+        let on = CellPos::under(Meters::new(on.x), Meters::new(on.z));
+        let soil = if covered { *kind.params() } else { dug(ground, on, kind, Meters::new(depth)) };
         let density = if covered { cover.density().value() } else { soil.bank_density.value() };
         let surcharge = if pile.base.value() > 0.0 { pile.mass.value() * g / pile.base.value() } else { 0.0 };
         let bank = |c: CellPos| {

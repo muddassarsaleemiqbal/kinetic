@@ -4,7 +4,7 @@
 //! on the ground's map, its stations just clear of it.
 
 use kn_couple_terrain::Shoe;
-use kn_couple_traction::{Drum, Gear, GroundTrack, Run, Track};
+use kn_couple_traction::{Drum, Gear, GroundTrack, Laid, Run, Track};
 use kn_math::{DQuat, DVec3};
 use kn_physics::{
     BodyDesc, BodyId, Drive, ExternalKind, ExternalRowId, JointDesc, JointId, JointKind, JointMotion, MassProperties,
@@ -78,6 +78,9 @@ pub struct Undercarriage {
     hand: Option<[ExternalRowId; 3]>,
     weight: f64,
     lowered: u32,
+    /// The paving under it for the coming step.
+    #[serde(skip)]
+    laid: Laid,
 }
 
 impl Undercarriage {
@@ -119,7 +122,23 @@ impl Undercarriage {
         let hand =
             [row(DVec3::Y, DVec3::ZERO, weight)?, row(DVec3::ZERO, DVec3::X, tip)?, row(DVec3::ZERO, DVec3::Z, tip)?];
         let belly = belly(world, (hull, id), &spec)?;
-        Some(Self { spec, tracks, hubs, hull, belly, feet, hand: Some(hand), weight, lowered: 0 })
+        Some(Self {
+            spec,
+            tracks,
+            hubs,
+            hull,
+            belly,
+            feet,
+            hand: Some(hand),
+            weight,
+            lowered: 0,
+            laid: Laid::default(),
+        })
+    }
+
+    /// The paving that lies on the ground for the coming step.
+    pub fn paved(&mut self, laid: &Laid) {
+        self.laid.clone_from(laid);
     }
 
     /// Sets each sprocket's motor toward the hull's `speed` along its heading, m/s, and its `yaw` rate, rad/s.
@@ -236,7 +255,7 @@ impl Undercarriage {
             }
         }
         for t in &mut self.tracks {
-            let _ = t.prepare(world, ground);
+            let _ = t.prepare_over(world, ground, &self.laid);
         }
         let Some(pose) = world.pose(self.hull) else { return };
         for pan in &mut self.belly {

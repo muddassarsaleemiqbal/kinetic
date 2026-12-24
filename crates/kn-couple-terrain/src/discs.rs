@@ -12,7 +12,7 @@
 
 use kn_math::DVec3;
 use kn_physics::{BodyId, ExternalKind, ExternalRowId, JointError, RowSide, World};
-use kn_terrain::Commit;
+use kn_terrain::{Commit, dug};
 use kn_terrain_soil::{Ledger, SoilKind};
 use kn_terrain_tool::{Disc, DiscForce, Tool};
 use kn_terrain_world::{CELL, CellPos, UNIT, World as Ground};
@@ -149,11 +149,11 @@ impl Discs {
         let speed = flat.length();
         let r = self.disc.radius.value();
         let bottom = middle.y - r;
-        let Some((stands, kind, state)) = self.meets(ground, middle, axle, plane) else { return false };
+        let Some((stands, kind, cell)) = self.meets(ground, middle, axle, plane) else { return false };
         self.depth = (stands - bottom).clamp(0.0, r);
         let turned = if speed > STILL { libm::asin((flat.dot(axle) / speed).abs().min(1.0)) } else { 0.0 };
         let disc = Disc { angle: Radians::new(turned.max(TRUE)), ..self.disc };
-        let soil = state.soil(kind, Meters::new(self.depth));
+        let soil = dug(ground, cell, kind, Meters::new(self.depth));
         let density = soil.bank_density.value();
         let tool = Tool {
             rake: Radians::new(core::f64::consts::FRAC_PI_2),
@@ -212,14 +212,8 @@ impl Discs {
         ok
     }
 
-    /// The ground they come onto: its height, a cell ahead of the last that they have turned over, on the mean along the shaft, and what it is of there and how it lies.
-    fn meets(
-        &self,
-        ground: &Ground,
-        middle: DVec3,
-        axle: DVec3,
-        plane: DVec3,
-    ) -> Option<(f64, SoilKind, kn_terrain_soil::Condition)> {
+    /// The ground they come onto: its height, a cell ahead of the last that they have turned over, on the mean along the shaft, what it is of there, and the cell that was read in.
+    fn meets(&self, ground: &Ground, middle: DVec3, axle: DVec3, plane: DVec3) -> Option<(f64, SoilKind, CellPos)> {
         let r = self.disc.radius.value();
         let places = self.count.clamp(1, PLACES);
         let long = f64::from(self.count.saturating_sub(1)) * self.pitch;
@@ -235,7 +229,7 @@ impl Discs {
         let cell = at(places / 2);
         let under = 0.5 * (high(cell) + (middle.y - r).min(high(cell)));
         let kind = ground.kind_at(cell, whole(under / UNIT.value()))?;
-        Some((stands, kind, ground.condition(cell)))
+        Some((stands, kind, cell))
     }
 
     /// Phase 3: the ground they turned over.

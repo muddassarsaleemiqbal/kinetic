@@ -7,6 +7,7 @@
 use std::sync::PoisonError;
 
 use kn_couple_terrain::Boulders;
+use kn_couple_traction::Laid;
 use kn_math::{DQuat, DVec3};
 use kn_physics::{Assembly, BodyDesc, BodyId, CouplingDesc, JointId, JointKind, Material, Part, Pose, Shape, World};
 use kn_terrain::Commit;
@@ -258,6 +259,10 @@ impl Grabber {
 }
 
 impl Machine for Grabber {
+    fn paved(&mut self, _: &mut World, laid: &Laid) {
+        self.digger.paved(laid);
+    }
+
     fn prepare(&mut self, world: &mut World, ground: &Ground) {
         let h = world.settings().step.value();
         let own = self.works(world, h);

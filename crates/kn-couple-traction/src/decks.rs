@@ -103,6 +103,14 @@ impl Laid {
         self.surfaces.is_empty()
     }
 
+    /// Has the solid shape of `wheel` leave every deck alone: its tyre stands on them for it. (A world draws and collides a wheel as whatever shape it was given, often a box whose
+    /// corners stand out past the tread.)
+    pub fn clear(&self, world: &mut World, wheel: BodyId) {
+        for s in &self.surfaces {
+            world.ignore_contacts(wheel, s.body);
+        }
+    }
+
     /// The highest deck under `at`, a wheel's middle or a shoe's bottom, as `tread` meets it.
     #[must_use]
     pub fn under(&self, at: DVec3, tread: Tread) -> Option<RoadPoint> {

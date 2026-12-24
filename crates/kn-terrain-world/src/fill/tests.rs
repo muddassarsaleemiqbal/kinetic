@@ -205,3 +205,25 @@ fn fill_keeps_its_kind_over_the_native_ground_and_comes_back_from_a_save() {
     assert!(w.unstow(region).unwrap().is_some());
     assert_eq!(w.fill(CellPos::new(5, 40)), kept.fill(CellPos::new(5, 40)));
 }
+
+/// By hand: 0.1 m of loam dug and laid back stands 0.125 m thick at 1,400 kg/m³ over ground of 1,750, so over 0.25 m it weighs 1,575 and holds together as the bank does, with 5 kPa.
+/// Rolled to `ρ` it is `t = (ρ − 1,750) / 309.2` of the way to Proctor's greatest, 2,059.2, where it has 65 kPa and 32°: a tool in it alone meets `5 + 60 t` kPa.
+#[test]
+fn fill_is_as_strong_to_dig_as_it_has_been_rolled() {
+    let cell = CellPos::new(3, 4);
+    let mut w = ploughed(cell);
+    w.till(cell);
+    let laid = w.packed(cell, SoilKind::Loam, Meters::new(0.25)).unwrap();
+    assert!((laid.density.value() - 1_575.0).abs() < 0.1, "{laid:?}");
+    assert!((laid.cohesion.value() - 5_000.0).abs() < 1e-6, "{laid:?}");
+    for _ in 0..12 {
+        w.knead(cell, (Pascals::new(650e3), [BREADTH, BREADTH]), Seconds::new(0.4));
+    }
+    let rolled = w.fill(cell)[0].density().value();
+    let t = (rolled - 1_750.0) / 309.2;
+    assert!(t > 0.5, "rolled to {rolled} kg/m³");
+    let hard = w.packed(cell, SoilKind::Loam, Meters::new(0.05)).unwrap();
+    assert!((hard.cohesion.value() - (5_000.0 + 60_000.0 * t)).abs() < 1.0, "{hard:?}");
+    assert!((hard.friction.value().to_degrees() - (28.0 + 4.0 * t)).abs() < 1e-3, "{hard:?}");
+    assert_eq!(w.packed(cell, SoilKind::Sand, Meters::new(0.05)), None);
+}

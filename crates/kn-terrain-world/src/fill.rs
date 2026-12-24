@@ -3,8 +3,10 @@
 
 mod layer;
 mod roll;
+mod strength;
 
 #[cfg(test)]
 mod tests;
 
 pub use layer::{Fill, Layer};
+pub use strength::Packed;

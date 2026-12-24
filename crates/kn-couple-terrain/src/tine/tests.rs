@@ -255,3 +255,51 @@ fn a_shank_goes_through_loose_soil_and_under_it() {
     println!("under {got_under:.0} N against {under:.0}, through {got_through:.1} against {through:.1}");
     assert!((got_under - under).abs() < 2e-3 * under && (got_through - through).abs() < 1e-2 * through);
 }
+
+/// Half a metre of loam spread as fill, and rolled at 650 kPa: a shank 0.2 m deep in it is held by Godwin and Spoor's draft for loam that holds together with `5 + 60 t` kPa at `28 + 4 t`°,
+/// `t` how far it stands from its bank's density to Proctor's greatest (`docs/decisions.md` §644). In the same fill as it fell it is held by the bank's strength.
+#[test]
+fn a_shank_feels_how_hard_its_fill_is_rolled() {
+    let g = Settings::default().gravity.length();
+    let ticks = 0.5 * CELL.value() * CELL.value() * SoilKind::Loam.params().loose_density.value();
+    let ticks = u32::try_from(crate::cutter::whole(ticks / kn_terrain_soil::TICK.value())).unwrap();
+    let held = |passes: u32| {
+        let map = MacroMap::flat(0, Strata::new(&[(SoilKind::Clay, 50_000)])).with_moisture(89);
+        let mut ground = kn_terrain_world::World::new(map);
+        for cell in (0..24).flat_map(|x| (0..16).map(move |z| CellPos::new(x, z))) {
+            ground.deposit_wide(cell, SoilKind::Loam, u64::from(ticks));
+            ground.till(cell);
+            for _ in 0..passes {
+                ground.knead(cell, (Pascals::new(650e3), [Meters::new(1.0); 2]), Seconds::new(0.4));
+            }
+        }
+        let (cell, mut w) = (CellPos::under(Meters::new(1.5), Meters::new(LINE)), World::new(Settings::default()));
+        let top = crate::cutter::f64_of(ground.solid_units(cell)) * kn_terrain_world::UNIT.value();
+        let at = Pose::at(DVec3::new(1.0, top - 0.2 + 0.5, LINE));
+        let shape = Shape::cuboid(DVec3::splat(1.0));
+        let desc = BodyDesc { velocity: DVec3::X, ..BodyDesc::dynamic(shape, Material::STEEL, at) };
+        let body = w.add_body(&desc).unwrap();
+        let ends = [DVec3::new(0.5, -0.5, -0.05), DVec3::new(0.5, -0.5, 0.05)];
+        let mut tine = Tine::new(&mut w, (body, 5), ends, Radians::new(60f64.to_radians()), Throw::InPlace).unwrap();
+        let density = ground.fill(cell)[0].density().value();
+        (tine.force(&w, &ground).unwrap().draft.value(), density)
+    };
+    for passes in [0, 12] {
+        let (draft, density) = held(passes);
+        let t = ((density - 1_750.0) / 309.2).max(0.0);
+        let own = loam(0.2, 0.1, 60.0);
+        let damp = kn_terrain_soil::Condition::wet(89.0 / 255.0).soil(SoilKind::Loam, own.depth);
+        let tool = Tool {
+            cohesion: Pascals::new(5_000.0 + 60_000.0 * t),
+            friction: Radians::new((28.0 + 4.0 * t).to_radians()),
+            unit_weight: PascalsPerMeter::new(density * g),
+            density: KilogramsPerCubicMeter::new(density),
+            adhesion: damp.adhesion,
+            ..own
+        };
+        let want = rip(&tool).unwrap().draft.value();
+        println!("{passes} passes, {density:.0} kg/m³: {draft:.0} N against {want:.0}");
+        assert!((draft / want - 1.0).abs() < 1e-3, "{draft} N against {want}");
+        assert!(passes == 0 || t > 0.5, "{density} kg/m³");
+    }
+}

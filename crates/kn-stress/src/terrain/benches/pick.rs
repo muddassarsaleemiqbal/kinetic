@@ -105,6 +105,8 @@ pub enum Bench {
     Loading,
     /// Bench 17: that loader filling an articulated hauler over its side, which takes each load round, tips it and comes back.
     Quarry,
+    /// Bench 20: a wheel loader back and forth over a concrete yard that lies flush in rolled gravel.
+    Crossed,
     /// Bench 18: a concrete yard that a digger's breaker takes apart, and its plates carried off by a grapple.
     Paved,
     /// Bench 19: somebody on a plank digging a hole in loam with a long-handled shovel.
@@ -146,6 +148,7 @@ impl Bench {
             17 => Some(Self::Quarry),
             18 => Some(Self::Paved),
             19 => Some(Self::Navvy),
+            20 => Some(Self::Crossed),
             _ => None,
         }
     }
@@ -169,6 +172,7 @@ impl Bench {
             Self::Dammed => "<-  A hillside that dams a stream".to_owned(),
             Self::Loading => ";  A wheel loader and its stockpile".to_owned(),
             Self::Paved => "88  A concrete yard broken up".to_owned(),
+            Self::Crossed => ";;;  A wheel loader over a concrete yard".to_owned(),
             Self::Navvy => "99  Somebody digging with a shovel".to_owned(),
             Self::Quarry => ";;  A wheel loader fills a hauler".to_owned(),
             Self::Banks => "\\  A bare clay bank and one with a berm".to_owned(),
@@ -177,7 +181,7 @@ impl Bench {
     }
 
     /// Whether [`Self::build`] wets its ground as asked: benches 1, 2, 5, 7, 11, 13 and 14 build their own ground at that wetness;
-    /// benches 3, 4, 8 to 10, 12 and 15 to 18 and the monster scenes build theirs as their scenes set it, and take no wetness.
+    /// benches 3, 4, 8 to 10, 12 and 15 to 20 and the monster scenes build theirs as their scenes set it, and take no wetness.
     #[must_use]
     pub const fn wets(self) -> bool {
         match self {
@@ -194,6 +198,7 @@ impl Bench {
             | Self::Loading
             | Self::Quarry
             | Self::Paved
+            | Self::Crossed
             | Self::Navvy
             | Self::Gate => false,
         }
@@ -211,12 +216,13 @@ impl Bench {
             Self::Paved => Some(paved::LOOKS),
             Self::Shovel => Some(shovel::LOOKS),
             Self::Navvy => Some(navvy::LOOKS),
+            Self::Crossed => Some(paved::OVER),
             _ => None,
         }
     }
 
     /// Its site as [`Self::build`] has it, and what a person can work on it by hand: the levers of bench 3's digger, of benches 8's and 18's
-    /// with the breaker and the grapple, of the monster scene's and of bench 4's dozer, bench 15's and 17's loader, and the dials of bench 2's testers.
+    /// with the breaker and the grapple, of the monster scene's and of bench 4's dozer, bench 15's, 17's and 20's loader, and the dials of bench 2's testers.
     #[must_use]
     pub fn open(self, wet: Wetness) -> (Site, Option<Hold>) {
         let k = match self {
@@ -242,6 +248,10 @@ impl Bench {
             }
             Self::Quarry => {
                 let (site, cabs) = loading::quarry(Ledger::new()).unwrap_or_else(loading::bench);
+                return (site, Some(Hold::Cabs(Cabs::Loaders(cabs))));
+            }
+            Self::Crossed => {
+                let (site, cabs) = paved::crossed().unwrap_or_else(loading::bench);
                 return (site, Some(Hold::Cabs(Cabs::Loaders(cabs))));
             }
             Self::Trench => 1,
@@ -274,6 +284,7 @@ impl Bench {
             Self::Loading => loading::bench().0,
             Self::Quarry => loading::quarry(Ledger::new()).unwrap_or_else(loading::bench).0,
             Self::Paved => paved::bench().map_or_else(|| stony::bench().0, |b| b.0),
+            Self::Crossed => paved::crossed().unwrap_or_else(loading::bench).0,
             Self::Navvy => navvy::bench(),
         }
     }

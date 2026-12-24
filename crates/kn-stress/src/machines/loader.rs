@@ -23,5 +23,5 @@ pub(crate) mod yard;
 
 pub use build::{Bodies, Frame};
 pub use cab::{Cabs, Grip, Truck, Worker};
-pub use driver::{Driver, Leg, down_to};
+pub use driver::{Driver, Leg, Shuttle, down_to};
 pub use machine::{Hands, Loader, MASS, Reading};

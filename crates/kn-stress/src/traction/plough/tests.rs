@@ -84,7 +84,8 @@ fn c4_a_tractor_ploughs_on_its_own_engine() {
         speed / n,
         plough / axles
     );
-    assert!((speed / n - SPEED).abs() < 0.02 * SPEED, "{} m/s", speed / n);
+    // The driver has the engine at its governor's stop, 5 % over its rated speed; what the converter and the tyres slip under this pull is off their speed.
+    assert!((-0.04..0.01).contains(&(speed / n / SPEED - 1.0)), "{} m/s", speed / n);
     assert!((0.85..1.0).contains(&(axles / into)), "{axles} of {into} W");
     assert!((plough / axles / standard - 1.0).abs() < 0.05, "{plough} of {axles} W, where the standard has {standard}");
 }
@@ -101,7 +102,8 @@ fn draft_control_eases_the_plough_through_clay() {
         for f in 0..1_600 {
             let _ = scene.frame();
             let r = scene.readings().remove(0);
-            if f == 900 {
+            // Once the plough has settled at its depth: the pull it is set to is what has been usual.
+            if f == 1000 {
                 scene.follow(holds);
             }
             // The bodies stand 3 to 7 m behind the rear axle.
@@ -109,7 +111,7 @@ fn draft_control_eases_the_plough_through_clay() {
             for (m, (from, to)) in
                 means.iter_mut().zip([(CLAY[0] - 8.0, CLAY[0] - 3.0), (CLAY[0] + 6.0, CLAY[1] - 3.0)])
             {
-                if (from..to).contains(&bodies) && r.working && f > 960 {
+                if (from..to).contains(&bodies) && r.working && f > 1060 {
                     *m = [m[0] + r.depth, m[1] + r.draft, m[2] + 1.0];
                 }
             }

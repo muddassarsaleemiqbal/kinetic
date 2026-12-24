@@ -4,6 +4,7 @@
 
 mod bearing;
 mod cover;
+mod dug;
 mod law;
 mod memory;
 mod roll;
@@ -16,6 +17,7 @@ mod tests;
 
 pub use bearing::{capacity_at, firm_beside};
 pub use cover::snow_ahead;
+pub use dug::dug;
 pub use law::{Crossed, bank_law, crossed, lean, virgin_pressure, yields_to};
 pub use memory::{
     GroundPoint, Virgin, cell_middle, compaction_ahead, ground_ahead, ground_points, pressed_depth, remembered,

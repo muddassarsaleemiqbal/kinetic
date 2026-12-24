@@ -3,7 +3,7 @@
 
 use kn_couple_machines::Weigher;
 use kn_couple_terrain::{Bucket, Shoe};
-use kn_couple_traction::GroundTyre;
+use kn_couple_traction::{GroundTyre, Laid};
 use kn_math::DVec3;
 use kn_physics::{BodyId, ExternalKind, ExternalRowId, Pose, RowSide, World};
 use kn_terrain::Commit;
@@ -140,6 +140,8 @@ pub struct Loader {
     brakes: Brakes,
     power: Powertrain,
     kept: Kept,
+    /// The paving under it for the coming step.
+    laid: Laid,
 }
 
 impl Loader {
@@ -188,7 +190,7 @@ impl Loader {
             asked: 0.0,
             weigher: scale::weigher()?,
         };
-        Some(Self { frame, oil, brakes, power, kept })
+        Some(Self { frame, oil, brakes, power, kept, laid: Laid::default() })
     }
 
     /// Its bucket.
@@ -331,6 +333,12 @@ impl Loader {
         self.power.pumped(world, &mut [&mut self.oil.coupled, &mut self.brakes.coupled], h);
     }
 
+    /// The paving that lies on the ground for the coming step.
+    pub fn paved(&mut self, world: &mut World, laid: &Laid) {
+        self.frame.bodies.wheels.iter().for_each(|w| laid.clear(world, *w));
+        self.laid.clone_from(laid);
+    }
+
     /// Phase 1: its driver's hands and feet, its oil, its engine, and its tyres' and its bucket's rows from the ground.
     pub fn prepare(&mut self, world: &mut World, ground: &Ground) {
         let h = world.settings().step.value();
@@ -338,7 +346,7 @@ impl Loader {
         self.oils(world, h);
         self.drives(world, h);
         for t in &mut self.kept.tyres {
-            let _ = t.prepare(world, ground);
+            let _ = t.prepare_over(world, ground, &self.laid);
         }
         let _ = self.kept.bucket.prepare(world, ground);
         if let Some(pose) = world.pose(self.frame.bodies.bucket) {

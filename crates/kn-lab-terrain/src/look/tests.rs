@@ -13,7 +13,7 @@ use kn_units::Meters;
 fn no_wheel_is_drawn_as_its_solvers_box() {
     let mut square = Vec::new();
     let benches = (1..=20).filter_map(Bench::numbered);
-    for bench in benches.filter(|b| !matches!(b, Bench::Loading | Bench::Quarry)) {
+    for bench in benches.filter(|b| !matches!(b, Bench::Loading | Bench::Quarry | Bench::Crossed)) {
         let mut site = bench.build(Wetness::Moist);
         for _ in 0..240 {
             site.step();

@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use kn_couple_damage::{CentreJoint, WornPin};
 use kn_couple_terrain::Shoe;
+use kn_couple_traction::Laid;
 use kn_engine::engine::Engine;
 use kn_engine::governor::Governor;
 use kn_math::{DQuat, DVec3};
@@ -240,6 +241,11 @@ impl Digger {
             Self { frame, oil, line, room, kept, gauge: Gauge::default(), felt: None, ring, through: 0.0, turned: 0.0 },
             bucket,
         ))
+    }
+
+    /// The paving that lies on the ground for the coming step.
+    pub(super) fn paved(&mut self, laid: &Laid) {
+        self.kept.tracks.paved(laid);
     }
 
     /// Fits it with a breaker of `spec` in its bucket's place.

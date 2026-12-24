@@ -6,6 +6,7 @@ use std::time::Instant;
 use kn_couple_dust::{Dirt, Wheel};
 use kn_couple_machines::IntakeAir;
 use kn_couple_terrain::{Boulders, Bucket, Drainage, DrainageSaved, Rooted};
+use kn_couple_traction::{Decks, Laid};
 use kn_dust::Cloud;
 use kn_math::DVec3;
 use kn_physics::{BodyId, World};
@@ -49,6 +50,9 @@ pub struct Trace {
 pub trait Machine: Send + Sync {
     /// Phase 1: its controls for the coming step, and its rows set from the ground.
     fn prepare(&mut self, world: &mut World, ground: &Ground);
+    /// The paving that lies on the ground for the coming step, before [`Self::prepare`]: its wheels or tracks stand on that where it is under them. Asked only where
+    /// there is some; a machine that stands on the ground beneath it all the same keeps off it.
+    fn paved(&mut self, _: &mut World, _: &Laid) {}
     /// The plates it holds in the ground, that its faces do not cave across: none for most.
     fn shores(&self, _: &World) -> Vec<Shore> {
         Vec::new()
@@ -448,6 +452,14 @@ impl Works {
         if let Some(r) = &mut self.rooted {
             for bucket in self.machines.iter_mut().filter_map(|m| m.bucket()) {
                 r.hold(world, self.terrain.world(), bucket);
+            }
+        }
+        if let Some(b) = &self.boulders {
+            let mut slabs = Decks::default();
+            b.slabs().for_each(|s| slabs.add(s));
+            if !slabs.bodies().is_empty() {
+                let laid = slabs.look(world);
+                self.machines.iter_mut().for_each(|m| m.paved(world, &laid));
             }
         }
         for m in &mut self.machines {

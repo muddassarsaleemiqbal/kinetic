@@ -23,8 +23,8 @@ fn an_excavator_tips_its_first_bucketful_into_its_truck() {
         let _ = site.frame();
         full = full.max(site.carried());
         let now = site.describe().join("");
-        assert!(now.contains(" 0 unsolved"), "{frame}: {now}");
-        if now.contains("load 0 kg") && !now.contains("loading 0 kg") {
+        assert!(!now.contains("unsolved"), "{frame}: {now}");
+        if now.contains("load 0 kg") && !now.contains("loading, 0 kg") {
             break;
         }
     }
@@ -32,7 +32,7 @@ fn an_excavator_tips_its_first_bucketful_into_its_truck() {
     assert!(site.balanced(), "the soil's ledger: {now}");
     assert!(full > 600.0 && (site.carried() - full).abs() < 0.01 * full, "dug {full} kg, carries {}", site.carried());
     // A little of it runs over the bucket's lip on the way.
-    let (_, load) = now.split_once("loading ").unwrap();
+    let (_, load) = now.split_once("loading, ").unwrap();
     let load: f64 = load.split_once(" kg").unwrap().0.parse().unwrap();
     assert!((0.98 * full..=full + 0.5).contains(&load), "{full} kg: {now}");
 }

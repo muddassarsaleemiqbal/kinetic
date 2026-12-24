@@ -13,6 +13,7 @@
 //! - **Pressed down,** the lip's own thickness bears on the bank under it at Terzaghi's capacity at its depth.
 
 use kn_math::DVec3;
+use kn_terrain::dug;
 use kn_terrain_soil::{Footing, SoilKind, SoilParams, capacity};
 use kn_terrain_tool::{Cut, Tool, cut};
 use kn_terrain_world::{CELL, CellPos, UNIT, World as Ground};
@@ -97,7 +98,7 @@ fn flank(ground: &Ground, way: &Way, (end, out): (DVec3, DVec3), stood: &impl Fn
     let cell = CellPos::under(Meters::new(at.x), Meters::new(at.z));
     let depth = stood(cell) - end.y;
     let Some(kind) = ground.kind_at(cell, whole(end.y / UNIT.value())).filter(|_| depth > 0.0) else { return 0.0 };
-    let soil = ground.condition(cell).soil(kind, Meters::new(depth));
+    let soil = dug(ground, cell, kind, Meters::new(depth));
     let weight = soil.bank_density.value() * way.gravity;
     let (sin, cos) = libm::sincos(way.rake.value());
     let along = if way.face * sin > depth { depth * cos / sin } else { way.face * cos };
@@ -148,7 +149,7 @@ pub(super) fn dig(ground: &Ground, way: &Way, stood: impl Fn(CellPos) -> f64) ->
         if s.depth > 0.0
             && let Some(kind) = ground.kind_at(s.at, whole(s.height / UNIT.value()))
         {
-            let soil = ground.condition(s.at).soil(kind, Meters::new(s.depth));
+            let soil = dug(ground, s.ahead, kind, Meters::new(s.depth));
             let on = Pascals::new(lies * way.gravity * s.loose);
             let bank = |c: CellPos| f64_of(ground.solid_units(c)) * UNIT.value();
             let slope = climbs((s.lip, way.ahead), (s.height + s.depth, s.depth), soil.friction, bank);
@@ -194,7 +195,7 @@ pub(super) fn bears(ground: &Ground, way: &Way, thick: Meters, stood: impl Fn(Ce
     let wide = long / f64::from(u32::try_from(strips(long).count()).unwrap_or(1));
     let under = |s: &Strip| {
         let kind = ground.kind_at(s.at, whole(s.height / UNIT.value()))?;
-        let soil = ground.condition(s.at).soil(kind, Meters::new(s.depth));
+        let soil = dug(ground, s.ahead, kind, Meters::new(s.depth));
         let weight = PascalsPerMeter::new(soil.bank_density.value() * way.gravity);
         let strip = Footing::new(thick, Meters::new(long));
         let holds = capacity(&strip, Meters::new(s.depth), soil.cohesion, soil.friction, weight);

@@ -23,7 +23,7 @@
 
 use kn_math::DVec3;
 use kn_physics::{BodyId, JointError, World};
-use kn_terrain::{Commit, Edit};
+use kn_terrain::{Commit, Edit, dug};
 use kn_terrain_soil::{Ledger, SoilKind};
 use kn_terrain_tool::{CellIndex, Cut, Rotors, Stirred, Stroke, Tool, cut, rip};
 use kn_terrain_world::{CELL, CellPos, UNIT, World as Ground};
@@ -276,7 +276,7 @@ impl Tine {
         let stood = ground.solid_units(cell) + self.stroke.removed(CellIndex { x: cell.x, z: cell.z });
         let depth = f64_of(stood) * UNIT.value() - tip.y;
         let g = world.settings().gravity.length();
-        // What lies loose is read a cell on, where the tine has laid none of its own yet.
+        // What lies loose and how the bank is packed are read a cell on, where the tine has broken and laid none yet.
         let on = tip + forward([a, b]) * CELL.value();
         let on = CellPos::under(Meters::new(on.x), Meters::new(on.z));
         let heap = Heap::on(ground, on, tip.y, g);
@@ -284,7 +284,7 @@ impl Tine {
         let in_bank = depth > 0.0;
         let (kind, depth, soil, density) = if in_bank {
             let kind = ground.kind_at(cell, whole(tip.y / UNIT.value())).unwrap_or(SoilKind::Loam);
-            let soil = state.soil(kind, Meters::new(depth));
+            let soil = dug(ground, on, kind, Meters::new(depth));
             (kind, depth, soil, soil.bank_density.value())
         } else {
             let heap = heap.filter(|h| h.depth > 0.0)?;

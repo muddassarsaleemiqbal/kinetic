@@ -3,6 +3,7 @@
 use std::sync::{Arc, Mutex, PoisonError};
 
 use kn_couple_terrain::Bucket;
+use kn_couple_traction::Laid;
 use kn_math::DVec3;
 use kn_physics::{BodyId, World};
 use kn_terrain::Commit;
@@ -11,7 +12,7 @@ use kn_terrain_world::{CellPos, World as Ground};
 use kn_units::Meters;
 
 use super::build::{Bodies, FOLD};
-use super::driver::{Driver, Leg, Tip, toe};
+use super::driver::{Driver, Leg, Shuttle, Tip, toe};
 use super::geometry::ARM_RANGE;
 use super::machine::{Hands, Loader, Reading};
 use crate::Hasher;
@@ -162,6 +163,8 @@ pub struct Worker {
     taken: bool,
     /// The truck he tips into, where he does and not on the ground: how far down the tip's arm its middle line lies, m, once it stands there.
     truck: Option<Option<f64>>,
+    /// The way he goes back and forth on, where he does that and loads nothing.
+    shuttle: Option<Shuttle>,
 }
 
 impl Worker {
@@ -174,7 +177,13 @@ impl Worker {
             reading: Mutex::new(loader.read(world)),
             grip: Mutex::new(None),
         });
-        Self { loader, driver: Driver::default(), gauge, aim: 0.0, taken: false, truck: None }
+        Self { loader, driver: Driver::default(), gauge, aim: 0.0, taken: false, truck: None, shuttle: None }
+    }
+
+    /// The same, going back and forth on `shuttle` with nothing to load.
+    #[must_use]
+    pub fn shuttling(self, shuttle: Shuttle) -> Self {
+        Self { shuttle: Some(shuttle), ..self }
     }
 
     /// He tips into a truck from now on, whose middle line lies `down` the tip's arm, m, or that is still to come.
@@ -196,6 +205,11 @@ impl Worker {
                 self.driver.comes_back();
             }
             let Some(front) = world.pose(self.loader.frame.bodies.front) else { return };
+            if let Some(s) = &mut self.shuttle {
+                self.taken = false;
+                self.loader.take(s.drive(front, &r));
+                return;
+            }
             // Only on his way there does he look at the tip.
             let looks = matches!(self.driver.leg, Leg::Over | Leg::Onto);
             let over = |x: f64, z: f64| ground.surface(CellPos::under(Meters::new(x), Meters::new(z))) > HEAP;
@@ -211,6 +225,10 @@ impl Worker {
 }
 
 impl Machine for Worker {
+    fn paved(&mut self, world: &mut World, laid: &Laid) {
+        self.loader.paved(world, laid);
+    }
+
     fn prepare(&mut self, world: &mut World, ground: &Ground) {
         let h = world.settings().step.value();
         self.steer(world, ground, h);
@@ -242,6 +260,9 @@ impl Machine for Worker {
     fn show(&self, _: &World, _: &mut crate::seen::Moving) {}
 
     fn describe(&self) -> String {
+        if self.shuttle.is_some() {
+            return "a loader, back and forth".to_owned();
+        }
         let load = self.loader.dug().load().soil().mass().value();
         format!(
             "leg {:?}, {} bucketfuls tipped, {:.1} t in the bucket",
@@ -252,13 +273,14 @@ impl Machine for Worker {
     }
 
     fn save_state(&self) -> Result<Vec<u8>, String> {
-        part::write(&(self.loader.save()?, self.driver, self.aim, self.taken), "a loader's driver")
+        part::write(&(self.loader.save()?, self.driver, self.aim, self.taken, self.shuttle), "a loader's driver")
     }
 
     fn load_state(&mut self, bytes: &[u8]) -> Result<(), String> {
-        let (loader, driver, aim, taken): (Vec<u8>, Driver, f64, bool) = part::read(bytes, "a loader's driver")?;
+        type Saved = (Vec<u8>, Driver, f64, bool, Option<Shuttle>);
+        let (loader, driver, aim, taken, shuttle): Saved = part::read(bytes, "a loader's driver")?;
         self.loader.load(&loader)?;
-        (self.driver, self.aim, self.taken) = (driver, aim, taken);
+        (self.driver, self.aim, self.taken, self.shuttle) = (driver, aim, taken, shuttle);
         Ok(())
     }
 

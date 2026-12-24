@@ -20,7 +20,7 @@
 
 use kn_math::DVec3;
 use kn_physics::{BodyId, ExternalKind, ExternalRowId, JointError, RowSide, World};
-use kn_terrain::Commit;
+use kn_terrain::{Commit, dug};
 use kn_terrain_soil::{Footing, Ledger, SoilParams, capacity};
 use kn_terrain_tool::{Tool, cut, heaped_volume};
 use kn_terrain_world::{CELL, CellPos, UNIT, World as Ground};
@@ -198,7 +198,7 @@ impl Shovel {
         // Flat or pointing down, all of it is under.
         let buried = if up.y * self.blade.length.value() > depth { depth / up.y } else { self.blade.length.value() };
         let kind = ground.kind_at(cell(lip), whole(lip.y / UNIT.value()))?;
-        let soil = &ground.condition(cell(lip)).soil(kind, Meters::new(depth));
+        let soil = &dug(ground, cell(lip), kind, Meters::new(depth));
         let gravity = world.settings().gravity.length();
         let hold = Hold {
             edge: self.edge(soil, gravity, depth),

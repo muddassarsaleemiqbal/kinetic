@@ -9,6 +9,7 @@
 
 use kn_math::DVec3;
 use kn_physics::World;
+use kn_terrain::dug;
 use kn_terrain_soil::{Footing, capacity};
 use kn_terrain_tool::{RootWood, Snag};
 use kn_terrain_world::{CELL, CellPos, UNIT, World as Ground};
@@ -209,7 +210,7 @@ fn snag(root: &Root, s: f64, ground: &Ground, gravity: f64) -> Snag {
     let cell = CellPos::under(Meters::new(at.x), Meters::new(at.z));
     let depth = (f64_of(ground.original_units(cell)) * UNIT.value() - at.y).max(0.0);
     let soil = ground.kind_at(cell, whole(at.y / UNIT.value())).map(|kind| {
-        let soil = ground.condition(cell).soil(kind, Meters::new(depth));
+        let soil = dug(ground, cell, kind, Meters::new(depth));
         let weight = PascalsPerMeter::new(soil.bank_density.value() * gravity);
         let strip = Footing::new(width, Meters::new(long.max(width.value())));
         let across = capacity(&strip, Meters::new(depth), soil.cohesion, soil.friction, weight);

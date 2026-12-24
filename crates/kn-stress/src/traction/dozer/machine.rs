@@ -4,6 +4,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use kn_couple_terrain::{Blade, Shoe};
+use kn_couple_traction::Laid;
 use kn_math::{DQuat, DVec3};
 use kn_physics::{BodyId, Pose, Settings, World};
 use kn_terrain::{Commit, Terrain, Weather};
@@ -174,6 +175,10 @@ impl Dozer {
 }
 
 impl Machine for Dozer {
+    fn paved(&mut self, _: &mut World, laid: &Laid) {
+        self.tracks.paved(laid);
+    }
+
     fn prepare(&mut self, world: &mut World, ground: &Ground) {
         self.steer(world, ground);
         let start = Instant::now();
