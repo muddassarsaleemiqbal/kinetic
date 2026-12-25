@@ -35,6 +35,14 @@ pub enum Shape {
     /// `-y` face and `2 taper` narrower at its `+y` face, `2 half_extents.y` tall and `2 half_extents.z` deep. An
     /// arch's voussoir, a ramp, a plough's share, a bucket's tooth. Its origin is its centre of mass, which lies
     /// toward the wide face, not the middle of its height: [`Shape::centroid_rise`] gives how far.
+    ///
+    /// Three things still treat a wedge as nothing, each by a `let Shape::Box ... else` of its own
+    /// and each silently: `kn_geom::Skin::fits`, so a wedge takes no dent; `find_surfaces` in
+    /// `kn-implicit`'s solver, so a rope finds no surface on a fixed wedge; and `box_face` in
+    /// `kn-contact`'s `narrow/side.rs`, which left two wedges resting exactly face to face with no
+    /// face to push along and was what made the stone arch fall too soon (§1482 and after). The
+    /// first two are limits nothing needs yet; whoever builds a wedge ramp or a dented wedge should
+    /// start there.
     Wedge {
         /// Half the wide face's width, half the height and half the depth, in metres.
         half_extents: DVec3,
