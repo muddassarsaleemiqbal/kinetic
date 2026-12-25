@@ -320,3 +320,49 @@ fn a_matrix_changed_in_a_few_rows_and_solved_by_branches_is_the_same_bit_for_bit
         assert_eq!(bits(&x), bits(&y));
     }
 }
+
+/// A lattice, a star about its last unknown and a chain that touches neither, no entry the same as the one across from it.
+#[test]
+fn units_squares_found_together_are_the_whole_solves() {
+    let (grid, star, chain) = (24, 9, 5);
+    let n = grid + star + chain;
+    let mut one_way = Vec::new();
+    for i in 0..grid {
+        if i % 4 != 3 {
+            one_way.push((i, i + 1));
+        }
+        if i + 4 < grid {
+            one_way.push((i, i + 4));
+        }
+    }
+    one_way.extend((grid..grid + star - 1).map(|i| (i, grid + star - 1)));
+    one_way.push((3, grid + star - 1));
+    one_way.extend((grid + star..n - 1).map(|i| (i, i + 1)));
+    let pairs: Vec<(usize, usize)> = one_way.iter().flat_map(|&(i, j)| [(i, j), (j, i)]).collect();
+    let real = |k: usize| f64::from(u32::try_from(k).unwrap());
+    let mut lu = Lu::symbolic(n, &pairs);
+    for i in 0..n {
+        assert!(lu.add(i, i, 5.0 + real(i % 7)));
+    }
+    for &(i, j) in &pairs {
+        assert!(lu.add(i, j, real((3 * i + 5 * j) % 11) * 0.17 - 1.1));
+    }
+    let weights: Vec<f64> = (0..n).map(|i| if i % 3 == 0 { 0.0 } else { 0.5 + real(i * i % 13) }).collect();
+    let at: Vec<usize> = (0..n).rev().collect();
+    let (mut work, mut found) = (Squares::default(), Vec::new());
+    lu.squares_at(&weights, &at, &mut work, &mut found);
+    assert!(found.len() == n && found.iter().all(|&f| f == (0.0, 0.0)), "not factorised yet");
+    lu.factor().unwrap();
+    // The second time with the scratch of the first.
+    for _ in 0..2 {
+        lu.squares_at(&weights, &at, &mut work, &mut found);
+        for (&i, &(raised, sum)) in at.iter().zip(&found) {
+            let mut x = vec![0.0; n];
+            x[i] = 1.0;
+            lu.solve(&mut x);
+            let want: f64 = x.iter().zip(&weights).map(|(x, w)| w * x * x).sum();
+            assert!((raised - x[i]).abs() <= 1e-15 * x[i].abs(), "{i}: {raised} for {}", x[i]);
+            assert!((sum - want).abs() <= 1e-13 * want.max(x[i] * x[i]), "{i}: {sum} for {want}");
+        }
+    }
+}

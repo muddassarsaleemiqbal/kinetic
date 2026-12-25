@@ -271,34 +271,28 @@ impl<S: Scalar> Network<S> {
             shares: &self.shares,
         };
         let (moved, served) = (&self.moved, &served);
-        let found: Vec<(PortLine<S>, Option<Point>)> = if !self.settings.parallel || count <= NUDGES_PER_TASK {
+        // Those of the elements from `first` on, a chunk's in a list of its own: a filter over all of a harness's elements
+        // side by side passed the scratch on from each to the next, 57,000 copies a step for 640 ports.
+        let of = |first: usize, elements: &mut [Box<dyn Element<S>>]| {
             let mut w = Scratch::default();
-            let mut out = Vec::with_capacity(count);
-            for (g, e) in self.elements.iter_mut().enumerate() {
-                if moved.get(g).copied().unwrap_or(false)
-                    && !served.get(g).copied().unwrap_or(false)
-                    && let Some(item) = line_of(g, e.as_mut(), &around, &mut w)
-                {
-                    out.push(item);
-                }
-            }
-            out
+            let ports = elements
+                .iter_mut()
+                .zip(first..)
+                .filter(|(_, g)| moved.get(*g).copied().unwrap_or(false) && !served.get(*g).copied().unwrap_or(false));
+            ports.filter_map(|(e, g)| line_of(g, e.as_mut(), &around, &mut w)).collect::<Vec<_>>()
+        };
+        let found: Vec<Vec<(PortLine<S>, Option<Point>)>> = if !self.settings.parallel || count <= NUDGES_PER_TASK {
+            vec![of(0, &mut self.elements)]
         } else {
             // Elements a task: about `NUDGES_PER_TASK` moved ports' worth, wherever they lie among the elements.
             let per_task = (self.elements.len() * NUDGES_PER_TASK / count).max(NUDGES_PER_TASK);
-            self.elements
-                .par_iter_mut()
-                .enumerate()
-                .with_min_len(per_task)
-                .filter(|(g, _)| moved.get(*g).copied().unwrap_or(false) && !served.get(*g).copied().unwrap_or(false))
-                .map_init(Scratch::default, |w, (g, e)| line_of(g, e.as_mut(), &around, w))
-                .flatten()
-                .collect()
+            let chunks = self.elements.par_chunks_mut(per_task).enumerate();
+            chunks.map(|(k, elements)| of(k * per_task, elements)).collect()
         };
-        let mut points = Vec::with_capacity(if self.settings.secant { found.len() } else { 0 });
+        let mut points = Vec::with_capacity(if self.settings.secant { count } else { 0 });
         let reused = reused_count > 0;
-        self.lines.reserve(found.len());
-        for (line, point) in found {
+        self.lines.reserve(count);
+        for (line, point) in found.into_iter().flatten() {
             self.lines.push(line);
             points.extend(point);
         }

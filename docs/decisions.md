@@ -36286,6 +36286,23 @@ Counted by callgrind, a frame of AW5 (twenty aircraft) is 85 million instruction
 - **AW5.** One wing's wash on another is the largest piece, 10 %: a leg and a segment of vortex for every strip and point. Two strips that meet share an end, so its distance and direction were found once for both. Same bits, 2 % fewer instructions, and no time to be measured (2.34 s of processor time before, 2.41 after, medians of four). Not kept. Newton's matrix from the step before in place of two made afresh saves 5 % and costs a round or two more of everything else: not tried further. The weights kept while the wake turns by less than some thousandths of a radian would save 7 %, and give the tail's air small jumps: not for that.
 - **AW4.** The panels' pressures, what each sees upstream and down, and the channel under the floor are 25 % together, each asked for once a truck a step; a third is the trucks' own joints.
 
+## 1584. What a circuit's oil holds back of each ram's push is found in one sweep for all its rams (`kn-sparse` `Lu::squares_at`; `kn-net-core` `network/shares.rs`, `network/ports.rs`; follows §1516) (2026-12-25)
+
+**Context.** Scene I, the big vehicle, is over its frame's budget twice, and four fifths of its step is networks. Counted afresh, 15 % of the step's instructions found the shares of §1516: how much of the power that a port's flow takes goes into what the oil stores, `Σ_k s_k Δ_k²` over `e · Δ`. For that the potentials `Δ` that a unit at each node of a port raises were solved for in full: 22 solves of 160 unknowns in each of 64 circuits, every step.
+
+**Decision.** Neither number needs `Δ`.
+
+1. The squares are summed once for all the ports, from the leaves of the elimination tree up. A row that nothing stands on is a fixed mix of the rows above it, whichever port pushes, so its square goes onto them; the sum keeps the factor's own pattern.
+2. The answers come from the root down: a unit at a row stands on the rows above it, whose answers are known by then. For the answers alone this is Takahashi's sparse inverse (1973), as a grid's fault levels are found; the squares go with them by the same recurrence, written out in `squares.rs`.
+
+A row costs the square of the two or three above it, however many ports there are, and in a network's matrix every term has the same sign, so nothing cancels. The scratch and the places in the pattern are kept from step to step. A first way, each port's own path up the tree over the squares summed once, was right too and won only a third of this.
+
+**Beside it.** The ports' lines were found by a filter over all of a network's elements side by side, and that passed the scratch on from each element to the next: 54,000 copies a step for 640 rams. They go in runs of elements now, each with its own.
+
+**What changes.** The shares to their last digits, so every scene with a ram or a motor on a network has a new hash. The test holds both numbers to the full solves within 1e-13 on a lattice, a star and a chain whose matrix is not symmetric.
+
+**Result.** Instructions a step: I-vehicle 101.6 to 89.8 million (12 %), A-monster 23.7 to 22.0 (7 %), A-machine 6.02 to 5.81 (3 %). I-vehicle's step on four threads 9.3 to 8.0 ms, its networks 7.4 to 6.0 (the quietest of five in turn on a busy cloud machine).
+
 ## 1520. A far propeller's single-speed table is allowed 4 % at an off-design shaft speed (`kn-couple-lod`) (2026-12-25, a test's allowance, gate row W3)
 
 **What this is.** The statistical tier holds a screw as `K_T` and `K_Q` against the advance ratio alone (`compile/screw.rs`), read from the near blade's own elements at one shaft

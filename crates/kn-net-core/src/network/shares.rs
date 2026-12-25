@@ -36,6 +36,7 @@ use super::Network;
 use super::component::Component;
 use crate::Scalar;
 use crate::element::{Ctx, Element, Handle};
+use kn_sparse::Squares;
 
 /// Where the solver that steps a port's joint keeps its rate, by how it moves the joint from its place `x₀` to `x₁` over a
 /// step `h` with the rate going from `v₀` to `v₁`.
@@ -60,9 +61,6 @@ impl PortRates {
     }
 }
 
-/// Unknowns solved for in one pass over a part's factors.
-const SIDES: usize = 8;
-
 /// Up to this many parts are found in turn: a crane's one part of sixty nodes takes some twenty microseconds, less than
 /// waking other threads for a few such.
 const PARTS_IN_TURN: usize = 4;
@@ -83,9 +81,9 @@ pub(crate) struct Shares<S> {
     /// again begins with the same.
     means: Vec<Option<f64>>,
     taken: bool,
-    /// Each part's elements that store, by their places in it; empty until found again for new parts.
+    /// Each part's own; empty until found again for new parts.
     #[serde(skip)]
-    storing: Vec<Vec<usize>>,
+    kept: Vec<Kept<S>>,
     /// The potential each stored node a port moves pushes with, by the network's nodes in order.
     pushes: Vec<(usize, S)>,
 }
@@ -99,7 +97,7 @@ impl<S: Scalar> Shares<S> {
             known: 0,
             means: Vec::new(),
             taken: false,
-            storing: Vec::new(),
+            kept: Vec::new(),
             pushes: Vec::new(),
         }
     }
@@ -128,7 +126,7 @@ impl<S: Scalar> Network<S> {
 
     /// The network's parts were made again.
     pub(super) fn new_parts(&mut self) {
-        self.shares.storing.clear();
+        self.shares.kept.clear();
     }
 
     /// Before a solve: the potentials it starts from, and each port's rate taken into its running mean.
@@ -171,31 +169,37 @@ impl<S: Scalar> Network<S> {
         if self.shares.held.is_empty() {
             return;
         }
-        if self.shares.storing.len() != self.components.len() {
-            self.shares.storing = self
-                .components
-                .iter()
-                .map(|c| (0..c.elements.len()).filter(|&k| element(c, k, &self.elements).is_some_and(|e| e.stores())))
-                .map(Iterator::collect)
-                .collect();
+        if self.shares.kept.len() != self.components.len() {
+            let stores = |c: &Component<S>, k: usize| element(c, k, &self.elements).is_some_and(|e| e.stores());
+            let storing = |c: &Component<S>| (0..c.elements.len()).filter(|&k| stores(c, k)).collect();
+            self.shares.kept =
+                self.components.iter().map(|c| Kept { storing: storing(c), ..Kept::default() }).collect();
         }
         let moves = self.moves();
+        let mut kept = core::mem::take(&mut self.shares.kept);
         let around = Around { elements: &self.elements, ctx: &self.ctx, shares: &self.shares };
-        let of = |part: usize| -> &[Move<S>] {
-            let from = moves.partition_point(|m| m.part < part);
-            let to = moves.partition_point(|m| m.part <= part);
-            moves.get(from..to).unwrap_or(&[])
-        };
-        let mut parts: Vec<usize> = moves.iter().map(|m| m.part).collect();
-        parts.dedup();
-        let find = |part: usize| self.components.get(part).map_or_else(Vec::new, |c| around.pushes(c, part, of(part)));
-        let mut found: Vec<(usize, S)> = if self.settings.parallel && parts.len() > PARTS_IN_TURN {
-            parts.par_iter().map(|&p| find(p)).flatten().collect()
+        // The parts moved, each with its own ports' moves.
+        let mut parts: Vec<Moved<'_, S>> = Vec::new();
+        let mut left = moves.as_slice();
+        for (part, (c, kept)) in self.components.iter().zip(&mut kept).enumerate() {
+            let (own, rest) = left.split_at(left.partition_point(|m| m.part <= part));
+            left = rest;
+            if !own.is_empty() {
+                parts.push((c, own, kept));
+            }
+        }
+        let find = |(c, own, kept): &mut Moved<'_, S>| around.pushes(c, own, kept);
+        if self.settings.parallel && parts.len() > PARTS_IN_TURN {
+            parts.par_iter_mut().for_each(find);
         } else {
-            parts.iter().flat_map(|&p| find(p)).collect()
-        };
-        found.sort_unstable_by_key(|p| p.0);
-        self.shares.pushes = found;
+            parts.iter_mut().for_each(find);
+        }
+        let mut pushes = core::mem::take(&mut self.shares.pushes);
+        pushes.clear();
+        pushes.extend(parts.iter().flat_map(|(.., kept)| &kept.pushes));
+        pushes.sort_unstable_by_key(|p| p.0);
+        self.shares.pushes = pushes;
+        self.shares.kept = kept;
     }
 
     /// What each port of a part that stores draws from its nodes for its rate's lead over its running mean, by part.
@@ -206,7 +210,7 @@ impl<S: Scalar> Network<S> {
             let Some(mean) = self.shares.means.get(g).copied().flatten() else { continue };
             let Some(part) = self.owner.get(g).copied() else { continue };
             let Some(c) = self.components.get(part).filter(|c| c.ports && !c.skipped) else { continue };
-            if self.shares.storing.get(part).is_none_or(Vec::is_empty) {
+            if self.shares.kept.get(part).is_none_or(|k| k.storing.is_empty()) {
                 continue;
             }
             let Some(terms) = c.elements.binary_search(&g).ok().and_then(|k| c.terms.get(k)) else { continue };
@@ -253,6 +257,9 @@ struct Move<S> {
     held: f64,
 }
 
+/// A part that ports move, what they give it, and its own.
+type Moved<'a, S> = (&'a Component<S>, &'a [Move<S>], &'a mut Kept<S>);
+
 /// What a part's shares are found from.
 struct Around<'a, S: Scalar> {
     elements: &'a [Box<dyn Element<S>>],
@@ -271,98 +278,137 @@ struct Read<S> {
 impl<S: Scalar> Read<S> {
     /// Element `e`'s, its terminals at part `c`'s local nodes `terms`.
     fn at(&mut self, e: &dyn Element<S>, ctx: &Ctx, c: &Component<S>, terms: &[usize]) {
-        self.with(e, ctx, terms, |t| c.x.get(t).copied());
-    }
-
-    /// Element `e`'s, its terminals at the local nodes `terms` with the potentials that `x` gives those.
-    fn with(&mut self, e: &dyn Element<S>, ctx: &Ctx, terms: &[usize], x: impl Fn(usize) -> Option<S>) {
         let n = terms.len();
         self.v.clear();
-        self.v.extend(terms.iter().map(|&t| x(t).unwrap_or(S::ZERO)));
+        self.v.extend(terms.iter().map(|&t| c.x.get(t).copied().unwrap_or(S::ZERO)));
         self.flows.clear();
         self.flows.resize(n, S::ZERO);
         self.jac.clear();
         self.jac.resize(n * n, S::ZERO);
         e.eval(ctx, &self.v, &mut self.flows, &mut self.jac);
     }
+}
 
-    /// Each terminal's flow's slope with its own potential, added to its unknown's in `slopes`.
-    fn slopes(&self, terms: &[usize], slopes: &mut [f64]) {
-        for (j, slot) in terms.iter().enumerate().filter_map(|(j, t)| Some((j, t.checked_sub(1)?))) {
-            let [slope, _] = self.jac.get(j * terms.len() + j).copied().unwrap_or(S::ZERO).parts();
-            if let Some(s) = slopes.get_mut(slot).filter(|_| slope > 0.0) {
-                *s += slope;
+/// What finding a part's shares keeps from one step to the next: the part's elements that store, by their places in it, and scratch.
+#[derive(Clone, Debug, Default)]
+struct Kept<S> {
+    storing: Vec<usize>,
+    /// The unknowns its ports move, and by how much for their rates' leads.
+    at: Vec<usize>,
+    rises: Vec<(usize, S)>,
+    y: Vec<S>,
+    rows: Vec<usize>,
+    /// The slopes at the step's start and end.
+    slopes: (Vec<f64>, Vec<f64>),
+    squares: Squares<S>,
+    found: Vec<(S, S)>,
+    /// What each of `at` pushes with, by the network's node.
+    pushes: Vec<(usize, S)>,
+}
+
+impl<S: Scalar> Around<'_, S> {
+    /// The nodes of part `c` that its ports move (`moves`), by the network's nodes, each with what it pushes with, into `kept`.
+    fn pushes(&self, c: &Component<S>, moves: &[Move<S>], kept: &mut Kept<S>) {
+        let Kept { storing, at, rises, y, rows, slopes, squares, found, pushes } = kept;
+        pushes.clear();
+        let held = moves.iter().fold(1.0, |least: f64, m| kn_math::det::min(least, m.held));
+        if held <= 0.0 {
+            return;
+        }
+        at.clear();
+        at.extend(moves.iter().filter_map(|m| m.slot.checked_sub(1)));
+        at.sort_unstable();
+        at.dedup();
+        rises.clear();
+        rises.extend(at.iter().map(|&k| (k, S::ZERO)));
+        for m in moves {
+            let place = m.slot.checked_sub(1).and_then(|k| at.binary_search(&k).ok());
+            if let Some((_, r)) = place.and_then(|k| rises.get_mut(k)) {
+                *r += m.flow;
+            }
+        }
+        c.lu.solve_at(rises, y, rows);
+        self.slopes(c, storing, (&mut slopes.0, &mut slopes.1));
+        c.lu.squares_at(&slopes.1, at, squares, found);
+        for ((&k, &(whole, stored)), &(_, rise)) in at.iter().zip(found.iter()).zip(rises.iter()) {
+            let ([whole, _], [stored, _]) = (whole.parts(), stored.parts());
+            let share = stored / whole;
+            let end = c.x.get(k + 1).copied().unwrap_or(S::ZERO);
+            let node = c.nodes.get(k).and_then(|&n| Some((n, *self.shares.from.get(n)?)));
+            if let Some((n, from)) = node.filter(|_| whole > 0.0 && share.is_finite()) {
+                let start = from + rise;
+                let share = held * kn_math::det::clamp(share, 0.0, 1.0);
+                pushes.push((n, end + (start - end) * S::real(share)));
+            }
+        }
+    }
+
+    /// The slope of what the elements of part `c` that store (`storing`) hold at each of its unknowns over the step's length, as far as
+    /// the step's start has it too: `2 s₀ s₁ / (s₀ + s₁)` where it was `s₀` there and is more, `s₁`, at the end.
+    fn slopes(&self, c: &Component<S>, storing: &[usize], (starts, ends): (&mut Vec<f64>, &mut Vec<f64>)) {
+        for s in [&mut *starts, &mut *ends] {
+            s.clear();
+            s.resize(c.nodes.len(), 0.0);
+        }
+        let from = |t: usize| self.shares.from.get(*c.nodes.get(t.checked_sub(1)?)?).copied();
+        let end = |t: usize| c.x.get(t).copied();
+        for &k in storing {
+            let (Some(e), Some(terms)) = (element(c, k, self.elements), c.terms.get(k)) else { continue };
+            let stored = Stored { e, ctx: self.ctx, terms };
+            stored.slopes(from, starts);
+            stored.slopes(end, ends);
+        }
+        for (end, &start) in ends.iter_mut().zip(starts.iter()) {
+            if start < *end {
+                *end = 2.0 * start * *end / (start + *end);
             }
         }
     }
 }
 
-impl<S: Scalar> Around<'_, S> {
-    /// The nodes of part `c`, the `part`th, that its ports move (`moves`), by the network's nodes, each with what it
-    /// pushes with.
-    fn pushes(&self, c: &Component<S>, part: usize, moves: &[Move<S>]) -> Vec<(usize, S)> {
-        let held = moves.iter().fold(1.0, |least: f64, m| kn_math::det::min(least, m.held));
-        if held <= 0.0 {
-            return Vec::new();
-        }
-        let slopes = self.slopes(c, part);
-        let (mut rises, mut y) = (vec![S::ZERO; c.nodes.len()], Vec::new());
-        for m in moves {
-            if let Some(r) = m.slot.checked_sub(1).and_then(|k| rises.get_mut(k)) {
-                *r += m.flow;
+/// An element that stores, its terminals at a part's local nodes `terms`, and what the step it is asked over is.
+struct Stored<'a, S: Scalar> {
+    e: &'a dyn Element<S>,
+    ctx: &'a Ctx,
+    terms: &'a [usize],
+}
+
+impl<S: Scalar> Stored<'_, S> {
+    /// Adds the slope of each terminal's flow with its own potential, where it is above nothing, to its unknown's in `slopes`, at the
+    /// potentials that `x` gives the nodes.
+    fn slopes(&self, x: impl Fn(usize) -> Option<S>, slopes: &mut [f64]) {
+        match self.terms.len() {
+            1 => self.few::<1, 1>(x, slopes),
+            2 => self.few::<2, 4>(x, slopes),
+            3 => self.few::<3, 9>(x, slopes),
+            4 => self.few::<4, 16>(x, slopes),
+            n => {
+                let v: Vec<S> = self.terms.iter().map(|&t| x(t).unwrap_or(S::ZERO)).collect();
+                let (mut flows, mut jac) = (vec![S::ZERO; n], vec![S::ZERO; n * n]);
+                self.e.eval(self.ctx, &v, &mut flows, &mut jac);
+                self.add(&jac, slopes);
             }
         }
-        c.lu.solve_using(&mut rises, &mut y);
-        let mut at: Vec<usize> = moves.iter().filter_map(|m| m.slot.checked_sub(1)).collect();
-        at.sort_unstable();
-        at.dedup();
-        let mut out = Vec::with_capacity(at.len());
-        let (mut sides, mut y) = (Vec::new(), Vec::new());
-        for some in at.chunks(SIDES) {
-            sides.clear();
-            sides.resize(c.nodes.len(), [S::ZERO; SIDES]);
-            for (j, &k) in some.iter().enumerate() {
-                if let Some(x) = sides.get_mut(k).and_then(|row| row.get_mut(j)) {
-                    *x = S::real(1.0);
-                }
-            }
-            c.lu.solve_block(&mut sides, &mut y);
-            let mut kept = [0.0; SIDES];
-            for (row, &slope) in sides.iter().zip(&slopes).filter(|(_, s)| **s > 0.0) {
-                for (sum, x) in kept.iter_mut().zip(row) {
-                    let [rise, _] = x.parts();
-                    *sum += slope * rise * rise;
-                }
-            }
-            for (j, (&k, kept)) in some.iter().zip(kept).enumerate() {
-                let [whole, _] = sides.get(k).and_then(|row| row.get(j)).copied().unwrap_or(S::ZERO).parts();
-                let share = kept / whole;
-                let end = c.x.get(k + 1).copied().unwrap_or(S::ZERO);
-                let node = c.nodes.get(k).and_then(|&n| Some((n, *self.shares.from.get(n)?)));
-                if let Some((n, from)) = node.filter(|_| whole > 0.0 && share.is_finite()) {
-                    let start = from + rises.get(k).copied().unwrap_or(S::ZERO);
-                    let share = held * kn_math::det::clamp(share, 0.0, 1.0);
-                    out.push((n, end + (start - end) * S::real(share)));
-                }
-            }
-        }
-        out
     }
 
-    /// The slope of what the elements of part `c`, the `part`th, hold at each of its unknowns over the step's length, as far as the
-    /// step's start has it too: `2 s₀ s₁ / (s₀ + s₁)` where it was `s₀` there and is more, `s₁`, at the end.
-    fn slopes(&self, c: &Component<S>, part: usize) -> Vec<f64> {
-        let (mut starts, mut ends) = (vec![0.0; c.nodes.len()], vec![0.0; c.nodes.len()]);
-        let mut read = Read::default();
-        let from = |t: usize| self.shares.from.get(*c.nodes.get(t.checked_sub(1)?)?).copied();
-        for &k in self.shares.storing.get(part).map_or(&[][..], Vec::as_slice) {
-            let (Some(e), Some(terms)) = (element(c, k, self.elements), c.terms.get(k)) else { continue };
-            read.with(e, self.ctx, terms, from);
-            read.slopes(terms, &mut starts);
-            read.at(e, self.ctx, c, terms);
-            read.slopes(terms, &mut ends);
+    /// [`Self::slopes`] of an element of `N` terminals (`NN` = `N²`), on the stack.
+    fn few<const N: usize, const NN: usize>(&self, x: impl Fn(usize) -> Option<S>, slopes: &mut [f64]) {
+        let mut v = [S::ZERO; N];
+        for (v, &t) in v.iter_mut().zip(self.terms) {
+            *v = x(t).unwrap_or(S::ZERO);
         }
-        let both = starts.into_iter().zip(ends);
-        both.map(|(start, end)| if start < end { 2.0 * start * end / (start + end) } else { end }).collect()
+        let mut jac = [S::ZERO; NN];
+        self.e.eval(self.ctx, &v, &mut [S::ZERO; N], &mut jac);
+        self.add(&jac, slopes);
+    }
+
+    /// Adds the diagonal of `jac`, where it is above nothing.
+    fn add(&self, jac: &[S], slopes: &mut [f64]) {
+        let own = jac.iter().step_by(self.terms.len() + 1);
+        for (slot, slope) in self.terms.iter().zip(own).filter_map(|(t, s)| Some((t.checked_sub(1)?, s.parts()[0]))) {
+            if let Some(s) = slopes.get_mut(slot).filter(|_| slope > 0.0) {
+                *s += slope;
+            }
+        }
     }
 }

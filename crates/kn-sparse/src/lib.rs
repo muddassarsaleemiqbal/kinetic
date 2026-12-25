@@ -18,7 +18,7 @@ mod order;
 mod scalar;
 mod schur;
 
-pub use lu::{Lu, SolveError};
+pub use lu::{Lu, SolveError, Squares};
 pub use order::minimum_degree;
 pub use scalar::Scalar;
 pub use schur::Schur;

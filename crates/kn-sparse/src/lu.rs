@@ -7,7 +7,10 @@ mod many;
 mod partial;
 mod pattern;
 mod program;
+mod squares;
 mod tree;
+
+pub use squares::Squares;
 
 /// The unknowns from which a minimum-degree order is put into the order of its elimination tree (`tree`).
 const LARGE: usize = 4096;
@@ -54,6 +57,9 @@ pub struct Lu<S: Scalar> {
     /// The runs of rows solved side by side (`branches`), once looked for.
     #[serde(skip)]
     branches: Option<branches::Branches>,
+    /// Where the factors are that a unit's squares go through (`squares`), once asked for.
+    #[serde(skip)]
+    places: std::sync::OnceLock<squares::Places>,
 }
 
 impl<S: Scalar> Lu<S> {
@@ -96,6 +102,7 @@ impl<S: Scalar> Lu<S> {
             recorded: program::Recorded::Unknown,
             partial: partial::Partial::default(),
             branches: None,
+            places: std::sync::OnceLock::new(),
         }
     }
 
