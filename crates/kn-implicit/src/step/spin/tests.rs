@@ -98,3 +98,38 @@ fn a_shaft_runs_true_however_fast_it_turns() {
         );
     }
 }
+
+/// The same disc in light gimbals, yaw about the vertical and pitch about the level, goes round at `m g l / (I ω)` over two seconds and
+/// hardly nods, in one step however far it turns in it: at 400 rad/s 1.7 radians, or 6.7 at a quarter of the rate, and at 4,000 rad/s 17.
+/// Its spin left behind in the world while its axle moved, each step fed the nod, and it tumbled within twenty.
+#[test]
+fn a_wheel_in_light_gimbals_does_not_tumble() {
+    let (spun, across) = (0.5 * 10.0 * 0.0225, 10.0 * (3.0 * 0.0225 + 0.0004) / 12.0);
+    for (hz, fast, near) in [(240, 400.0, 1e-3), (60, 400.0, 0.03), (240, 4000.0, 0.02)] {
+        let mut model = hung(0.5, DVec3::splat(1.3e-4), DVec3::ZERO, Kind::Hinge);
+        let y = DQuat::from_rotation_arc(DVec3::X, DVec3::Y);
+        (model.joints[0].frame_parent, model.joints[0].frame_child) = (y, y);
+        let (gimbal, first) = (model.bodies[1], model.joints[0]);
+        let z = DQuat::from_rotation_arc(DVec3::X, DVec3::Z);
+        model.joints.push(JointDesc { parent: 1, child: 2, frame_parent: z, frame_child: z, ..first });
+        let (lever, x) = (DVec3::X * 0.025, DQuat::IDENTITY);
+        let frames = JointDesc { frame_parent: x, frame_child: x, ..first };
+        model.joints.push(JointDesc { parent: 2, child: 3, anchor_parent: lever, ..frames });
+        model.bodies.push(gimbal);
+        let inertia = DVec3::new(spun, across, across);
+        let angular_velocity = DVec3::X * fast;
+        model.bodies.push(BodyDesc { mass: 10.0, inertia, position: lever, angular_velocity, ..gimbal });
+        let settings = Settings { step: 1.0 / f64::from(hz), ..Settings::default() };
+        let expected = 10.0 * settings.gravity.length() * 0.025 / (spun * fast);
+        let mut s = Solver::new(&model, settings);
+        let mut low: f64 = 0.0;
+        for _ in 0..2 * hz {
+            s.step();
+            low = low.max(s.body_pose(3).0.y.abs());
+        }
+        let (at, _) = s.body_pose(3);
+        let round = kn_math::det::atan2(at.z, at.x).abs() / 2.0;
+        assert!((round / expected - 1.0).abs() < near, "{hz} Hz, {fast}: {round} rad/s round, expected {expected}");
+        assert!(low < 2e-4 && (s.body_velocity(3).1.length() / fast - 1.0).abs() < 1e-4, "it nodded {low} m");
+    }
+}

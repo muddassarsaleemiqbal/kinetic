@@ -392,14 +392,6 @@ impl Solver {
         self.rows = rows;
     }
 
-    /// How many steps in place of one of `h` its fastest gyroscope needs, for its turn to be neither damped nor fed (`step/spin.rs`); a loose
-    /// body has none.
-    #[must_use]
-    pub fn gyroscope_needs(&self, h: f64) -> f64 {
-        let held = self.bodies.iter().zip(&self.group_of).filter(|(b, g)| g.is_some() && !b.fixed && !b.asleep);
-        held.map(|(b, _)| crate::step::spin::needs(b, h)).fold(1.0, kn_math::det::max)
-    }
-
     /// Sets joint `joint`'s drive: `effort` (N or N m) at zero rate, falling by `damping` per unit rate.
     pub fn set_drive(&mut self, joint: usize, effort: f64, damping: f64) {
         if let Some(j) = self.solver_joint(joint).and_then(|j| self.joints.get_mut(j)) {

@@ -58,14 +58,6 @@ impl Works {
         }
     }
 
-    /// How many steps `h` must be split in for its bodies' gyroscopes; one for shafts, whose axes stand still.
-    pub(super) fn gyroscope_needs(&self, h: f64) -> f64 {
-        match self {
-            Self::Whole(solver) => solver.gyroscope_needs(h),
-            Self::Axles(_) => 1.0,
-        }
-    }
-
     /// Joint `k`'s free coordinate and its rate.
     fn joint_motion(&self, k: usize) -> (f64, f64) {
         match self {

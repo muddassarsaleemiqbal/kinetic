@@ -227,13 +227,8 @@ impl World {
     /// contacts found again at each where it would, and what is left split finer where something was set turning faster still
     /// (`World::general_substeps`).
     fn machine_substeps(&mut self, built: &mut Built) {
-        let (mut count, mut refind) = self.substeps_needed();
+        let (count, mut refind) = self.substeps_needed();
         let most = self.settings.substeps.max(1) * super::step::MAX_SPLIT;
-        let h = self.settings.substep_length(count).value();
-        let mut nods = built.islands.iter().map(|i| i.works.gyroscope_needs(h)).fold(1.0, kn_math::det::max);
-        while nods > 1.0 && 2 * count <= most {
-            (count, nods) = (2 * count, 0.5 * nods);
-        }
         (self.substeps_now, self.contact_scale) = (count, 1.0);
         let (mut left, mut first) = (count, true);
         while left > 0 {

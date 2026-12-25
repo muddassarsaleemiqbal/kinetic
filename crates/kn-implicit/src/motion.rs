@@ -84,12 +84,19 @@ fn split(b: &Body, axle: Option<DVec3>, w: DVec3) -> (DVec3, DVec3) {
     (spin, w - spin)
 }
 
-/// The attitude after `h` at the speed `w` of body `i`, `b`, on its axle of `axles`.
-pub(crate) fn turned((i, b): (usize, &Body), axles: &[Option<DVec3>], w: DVec3, h: f64) -> DQuat {
+/// How far body `b`'s axle goes round in a step of `h` at `w`: its spin goes with it. Left behind in the world, a wheel's spin was out of
+/// line with its axle by all the axle had turned, and in a light gimbal, which cannot hold it back, that fed the axle's nod by
+/// `√(1 + (h ω)²)` a step: it tumbled within twenty. What is on no axle turns about its speed, which stays.
+pub(crate) fn carried((b, axle): (&Body, Option<DVec3>), w: DVec3, h: f64) -> DQuat {
+    if axle.is_none() { DQuat::IDENTITY } else { turn(DQuat::IDENTITY, split(b, axle, w).1 * h) }
+}
+
+/// The attitude after `h` at the speed `w` of body `b` on its axle.
+pub(crate) fn turned((b, axle): (&Body, Option<DVec3>), w: DVec3, h: f64) -> DQuat {
     if calm(w, h) {
         return turn(b.q, w * h);
     }
-    let (spin, rest) = split(b, axles.get(i).copied().flatten(), w);
+    let (spin, rest) = split(b, axle, w);
     turn(turn(b.q, spin * h), rest * h)
 }
 

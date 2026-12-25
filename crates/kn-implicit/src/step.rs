@@ -46,7 +46,7 @@ impl Solver {
             } else {
                 let t = find(&self.fast, i).and_then(|f| f.turning);
                 let mut v = b.v + g * h;
-                let mut w = t.map_or_else(|| spin::damped(b, h), |t| t.aims);
+                let mut w = t.map_or_else(|| spin::damped((b, self.axles.get(i).copied().flatten()), h), |t| t.aims);
                 let tm = b.total_mass();
                 if tm > 0.0 && b.ext_force != DVec3::ZERO {
                     v += b.ext_force * (h / tm);
@@ -275,16 +275,8 @@ impl Solver {
         }
     }
 
-    /// The move: new velocities, poses, free coordinates, ropes, cargo merging, and sleeping.
-    fn advance(&mut self, x: &[f64], vel: &[(DVec3, DVec3)]) {
-        let h = self.settings.step;
-        let g = self.settings.gravity;
-        let has_ropes = !self.ropes.is_empty();
-        let mut before = core::mem::take(&mut self.scratch.before);
-        if has_ropes {
-            before.clear();
-            before.extend(self.bodies.iter().map(|b| (b.x, b.q)));
-        }
+    /// What each joint bore over the step of `h` whose rows' impulses are in `x`.
+    fn bear(&mut self, x: &[f64], h: f64) {
         let first = self.pattern.dims.len() - self.rows.len();
         let track_reactions = self.track_reactions;
         for (j, frames) in self.joints.iter_mut().zip(&self.scratch.frames) {
@@ -323,6 +315,19 @@ impl Solver {
         if track_reactions {
             self.carry_efforts(h);
         }
+    }
+
+    /// The move: new velocities, poses, free coordinates, ropes, cargo merging, and sleeping.
+    fn advance(&mut self, x: &[f64], vel: &[(DVec3, DVec3)]) {
+        let h = self.settings.step;
+        let g = self.settings.gravity;
+        let has_ropes = !self.ropes.is_empty();
+        let mut before = core::mem::take(&mut self.scratch.before);
+        if has_ropes {
+            before.clear();
+            before.extend(self.bodies.iter().map(|b| (b.x, b.q)));
+        }
+        self.bear(x, h);
         // A loose body moves by the pair sweeps' biased pass and keeps their relaxed velocity (`pair/face.rs`); an
         // articulated one's velocity is the system's, found again after the pair impulses, and it moves by that and
         // by any deep contact's push, which it does not keep (`relax.rs`).
@@ -344,13 +349,18 @@ impl Solver {
                 self.scratch.push.get(i).map_or((v, w), |&(pv, pw)| (v + pv, w + pw))
             };
             let more = self.scratch.stiffen_k.get(i).map_or(0.0, |k| k.1);
-            if let Some((f, t)) = fast.next_if(|f| f.body == i).and_then(|f| f.turning.map(|t| (f, t))) {
-                f.borne = t.borne(w) + (w - (b.w + was) * 0.5) * more;
-            }
+            let axle = self.axles.get(i).copied().flatten();
+            let took = fast.next_if(|f| f.body == i).map(|f| {
+                let carried = crate::motion::carried((b, axle), mw, h);
+                if let Some(t) = &f.turning {
+                    f.borne = carried * t.borne(w, (w - (b.w + was) * 0.5) * more);
+                }
+                carried * w
+            });
             b.v = v;
-            b.w = w;
+            b.w = took.unwrap_or(w);
             b.x += mv * h;
-            b.q = crate::motion::turned((i, b), &self.axles, mw, h);
+            b.q = crate::motion::turned((b, axle), mw, h);
         }
         self.scratch.moving = moving;
         let bodies = &self.bodies;

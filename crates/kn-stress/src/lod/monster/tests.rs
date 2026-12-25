@@ -30,8 +30,8 @@ fn a_vehicle_left_and_met_again_is_the_one_that_was_left() {
     let mut tiers = vec![3];
     let mut last = scene.reading();
     let mut tail = drawn(&scene);
-    // Its worst weld at its last check on the way out.
-    let mut left = 0.0;
+    // The least and the most its worst weld was worked at on the way out: rolling off, it jolts.
+    let mut left = (f64::INFINITY, 0.0_f64);
     // The charge and the frame at each end of the time it is near and at rest on its way out, and since it came back.
     let (mut near, mut back) = ([(0.0, 0); 2], 0);
     let mut met = TrainReading::default();
@@ -54,7 +54,7 @@ fn a_vehicle_left_and_met_again_is_the_one_that_was_left() {
             tiers.push(r.tier);
         }
         if r.tier == 1 && r.phase == Phase::Leaving {
-            left = r.worst;
+            left = (left.0.min(r.worst), left.1.max(r.worst));
         }
         if r.tier == 2 && r.phase == Phase::Leaving {
             near = [if near[0].1 == 0 { (r.charge, frame) } else { near[0] }, (r.charge, frame)];
@@ -73,7 +73,8 @@ fn a_vehicle_left_and_met_again_is_the_one_that_was_left() {
     }
     assert_eq!(tiers, [3, 2, 1, 0, 1, 2, 3, 2, 1]);
     assert!(met.broken == 19 && met.pieces == (0, 1), "{met:?}");
-    assert!((met.worst / left - 1.0).abs() < 0.05, "{} of ultimate, {left} before", met.worst);
+    assert!(left.0 < met.worst && met.worst < left.1, "{} of ultimate, {left:?} before", met.worst);
+    assert!(left.1 < 1.35 * left.0, "{left:?} of ultimate on the way out");
 }
 
 /// Saved with its bodies being built off the thread, and again on the frame its end breaks off with new frames being
