@@ -6,6 +6,10 @@ export KINETIC_SILENT := "1"
 # The packages whose tests `ci` leaves to `test-slow`: the labs, the scene benches and the coupling crates.
 SLOW := "package(/^kn-lab-/) or package(kn-stress) or package(kn-forge) or package(/^kn-couple/)"
 
+# `ci` alone is enough only for a change nothing slow depends on, such as documentation. For a change to the
+# engine's own crates, run `test-dependents` for the crate you changed before you push: the labs, the scene benches
+# and the coupling crates are built on kn-constraint, kn-physics, kn-contact, kn-implicit, kn-units and the rest,
+# so a change there can break them without touching them. When in doubt, `test`; the gate's own runs use `test`.
 # Everything a merge needs: format, lints, the quick test set, licences. 77 s warm (gate row W1).
 ci: fmt-check lint test-quick licences
 
@@ -19,14 +23,15 @@ lint:
 test:
     cargo nextest run --workspace --no-tests=pass
 
-# What `ci` runs: 2,293 tests in about a minute, measured 2026-12-25 on a four-core cloud machine. The two filters
-# are each other's complement, so every test is in exactly one of `test-quick` and `test-slow` and none is
-# forgotten. The two minutes is a warm cache: from cold, building the test binaries alone takes twenty minutes.
+# The two filters are each other's complement, so every test is in exactly one of `test-quick` and `test-slow` and
+# none is forgotten. The two minutes is a warm cache: from cold, building the test binaries alone takes 22 minutes.
+# What `ci` runs: 2,293 tests in about a minute, measured 2026-12-25 on a four-core cloud machine.
 test-quick:
     cargo nextest run --workspace --no-tests=pass -E 'not ({{SLOW}})'
 
-# The 1,765 tests `ci` leaves out, to be run by hand before a push that touches them, and nightly: forty minutes,
-# of which the labs and the scene benches are 33 and the coupling crates 6.
+# Forty minutes, of which the labs and the scene benches are 33 and the coupling crates 6. A push that changes what
+# these are built on wants `test-dependents` for the crate it changed, or `test`, rather than this.
+# The 1,765 tests `ci` leaves out, to run by hand before a push that changes these crates, and nightly.
 test-slow:
     cargo nextest run --workspace --no-tests=pass -E '{{SLOW}}'
 
@@ -41,6 +46,13 @@ check:
 # One crate's tests while working on it.
 test-crate crate:
     cargo nextest run -p {{crate}} --no-tests=pass
+
+# `ci` leaves the labs, the scene benches and the coupling crates to `test-slow`, and they are built on the engine,
+# so a change to kn-constraint, kn-physics, kn-contact, kn-implicit, kn-units and the like can break them without
+# touching them. `just test-dependents kn-constraint` is 2,243 tests, kn-wear 1,228, kn-units all of them.
+# Every test of every crate that depends on `crate`: run it for what you changed before you push.
+test-dependents crate:
+    cargo nextest run --workspace --no-tests=pass -E 'rdeps({{crate}})'
 
 # The core stress gate's bench, optimised: every scene or one, at each scale, against its budget (kn-stress example
 # `stress`; `just stress c 1,2 240 60`). Not part of `ci`.
