@@ -7,13 +7,12 @@ Read whole by a session that wrote none of the four (the main build), 2026-12-25
 ## 1. Faults, mended
 
 - **A brittle member that was pulled was judged as one that is pressed**, and the other way round (`kn-structure/src/member.rs`): cast iron and concrete by a factor of three and ten. `docs/decisions.md` §1478; `a_concrete_post_bears_what_a_hanger_of_it_does_not`.
-- **One of the 47 torque coefficients of the Wageningen B-series** had two digits changed over: `0.0035895` for `0.0035985` (`J³ (A_E/A_0) Z`; `kn-hydro/src/propeller/table.rs`). It is 0.0035985 in Bernitsas, Ray and Kinley's table (University of Michigan report 237, 1981) as six open programs have it.
-  A four-bladed screw's torque was too small by a tenth of a per cent at `J` = 1. The other 85 coefficients agree, as recalled.
 - **The hauler's engine was drawn with four of its six throws in one another's places** (`kn-shell/src/works/body.rs`): four pistons were at their tops 120° from where they fired. The engine that the solver runs has them right (`kn-engine`'s own `ψ = β − φ`). `a_six_fires_each_piston_at_its_top`.
 - **A drawn camshaft opened its valves half way down the power stroke**, and a radial's pushrods rose once a turn in place of once in two (`kn-shell/src/works.rs`). Both have the exhaust valve open the furthest 250° after its cylinder fires.
 
 ## 2. Notes
 
+- **One of the 47 torque coefficients of the Wageningen B-series** is in doubt, and the code keeps its cited source's value. `kn-hydro/src/propeller/table.rs` has `0.0035895` for `J³ (A_E/A_0) Z` in `K_Q`, which is what the table it cites prints: Roddy, Hess and Faller's NSWCCD-50-TR-2006/004, table A1, whose line reads `-4.98190E-03 1 0 0 2 3.58950E-03 3 0 1 1`, the `K_T` term and the `K_Q` term on one line. I first read it as two digits changed over, from the `0.0035985` I remember in Bernitsas, Ray and Kinley's table (University of Michigan report 237, 1981) and in several open programs, and changed it; reading the cited table itself put that right, and the change is taken back (`docs/decisions.md` §1521). Which of the two tabulations has the 1975 paper's own digit is not settled here: the paper is not to hand. It is worth a tenth of a per cent of a four-bladed screw's torque at `J` = 1, and nothing at all at rest.
 - **The whisker spray's drag** (`planing.rs`) says itself that its formula is from memory of the paper. Its area follows from the geometry; its friction's length is read as the spray's mean path, `b / (4 sin 2α cos β)`.
 - **The chords of a B-series screw at 0.75 R** (`pitting.rs`) are 2.15 of the area ratio; the series' own table, as recalled, has 2.14 at 0.7 and 1.97 at 0.8, so 2.07 between them. It scales what pits cost, itself an estimate.
 - **5083-H116 beside a weld** (`fastening/heated.rs`) falls to plate O's 125 MPa. As recalled, EN 1999-1-1's table 3.2a has 155 for the hardened tempers. Left on the safe side until the table is to hand.

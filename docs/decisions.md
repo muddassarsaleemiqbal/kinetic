@@ -35403,7 +35403,7 @@ Every number stays as it was, bit for bit, in all eleven terrain and traction sc
 
 **What it bought**, the least of three or four runs in turn, before the last three: T2's ground 13.4 to 11.6 ms a frame, T6's 25.9 to 19.5 (main's 25.5).
 
-## §1479 A float just under 2⁵¹ read as its own negative (`kn-units`, `whole.rs`) (2026-12-25, a fault, gate row W3)
+## 1479. A float just under 2⁵¹ read as its own negative (`kn-units`, `whole.rs`) (2026-12-25, a fault, gate row W3)
 
 **What was wrong.** §1271 reads the whole number at or under a float off the float's own bits, so that the ground's cells are the same on every machine. Most numbers take
 the quick way (Warren, *Hacker's Delight*, 2nd ed., 2013, §17-3): add 1.5·2⁵² and the nearest whole number is left in the sum's own last 52 bits. That holds while the sum
@@ -35845,7 +35845,7 @@ its pressed posts a push of the wrong sign, so nothing showed.
 Steel, aluminium and rubber are judged by von Mises, which has no sign: nothing of theirs changes, and no scene of the core list holds a member that is brittle. `a_concrete_post_bears_what_a_hanger_of_it_does_not` has 100 kg on, and under, a post of 10 × 10 mm, by all eight ways of laying the joint: 9.8 MPa,
 a third of what crushes it and three times what tears it.
 
-## §1520 A far propeller's single-speed table is allowed 4 % at an off-design shaft speed (`kn-couple-lod`) (2026-12-25, a test's allowance, gate row W3)
+## 1520. A far propeller's single-speed table is allowed 4 % at an off-design shaft speed (`kn-couple-lod`) (2026-12-25, a test's allowance, gate row W3)
 
 **What this is.** The statistical tier holds a screw as `K_T` and `K_Q` against the advance ratio alone (`compile/screw.rs`), read from the near blade's own elements at one shaft
 speed. That is exact as long as the air is incompressible, where both coefficients depend on the advance ratio and nothing else. The tip of a light aircraft's propeller runs at
@@ -35861,3 +35861,13 @@ the mended one. At this tier an aircraft is over 300 m away and its propeller is
 
 **What was not done.** The far screw could carry the tip's Mach number as a second dimension, or a first-order `∂K/∂M` taken at the compile point, and then follow the shaft
 speed. That is a change to `kn-lod-systems`' `Screw` and to everyone who holds one, and it buys nothing anybody can see; it is written here for whoever owns that crate.
+
+## 1521. A B-series torque coefficient stays as its cited table prints it (`kn-hydro` `propeller/table.rs`; gate row W3) (2026-12-25)
+
+**What happened.** The fresh review of the hulls called one of the 47 Wageningen B-series torque coefficients a typo: `0.0035895` for `J³ (A_E/A_0) Z`, where I remembered `0.0035985` from Bernitsas, Ray and Kinley's table (University of Michigan report 237, 1981) and from open programs that copy it. The two differ by a swap of digits, which is what a typo looks like, and the change went in on that reading alone.
+
+**What put it right.** The file says where its numbers come from: Oosterveld and van Oossanen's 1975 polynomials as tabulated by Roddy, Hess and Faller, NSWCCD-50-TR-2006/004, table A1. That report is public, and its own line reads `-4.98190E-03 1 0 0 2 3.58950E-03 3 0 1 1`, the thrust term and the torque term side by side. So the code was a faithful copy of the table it names, and the change moved it away from its source on a memory. Two of this crate's own tests, whose numbers were worked out from the polynomial as the code holds it, failed on it, which is how it came back up.
+
+**What was done.** The coefficient is `0.0035895` again, as the cited table prints it, and the doubt is written in the review instead (`docs/research/review-hulls-structures-and-suspension.md`): the 1975 paper itself would settle which tabulation carries its digit, and the paper is not to hand. It is worth about a tenth of a per cent of a four-bladed screw's torque at `J` = 1 and nothing at rest, so nothing anybody sails changes either way.
+
+**The rule it leaves.** A constant is changed only against the source the file cites, or by changing the citation with it. A second tabulation remembered is a note, not a mend.
