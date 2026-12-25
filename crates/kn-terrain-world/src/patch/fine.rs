@@ -6,6 +6,7 @@ use super::snow::SnowCover;
 use crate::coord::{CellPos, PATCH_CELLS, PatchKey};
 use crate::fill::Fill;
 use crate::macro_tile::MacroMap;
+use kn_terrain_soil::SoilKind;
 
 /// The deepest standing water a cell holds, in nanometres: 4.29 m, so a flooded pit is a pit full of puddles.
 pub const PUDDLE_MAX_NM: u32 = u32::MAX;
@@ -172,6 +173,25 @@ impl FinePatch {
     #[must_use]
     pub fn strata(&self, cell: CellPos) -> Option<u16> {
         self.strata.get(cell.in_patch()).copied()
+    }
+
+    /// The kinds of soil its cells' ground may be of over `ground`, whatever has been dug off them or laid on them: a bit for each, by [`SoilKind::index`].
+    pub(crate) fn kinds(&self, ground: &MacroMap) -> u8 {
+        let one = |kinds: u8, kind: SoilKind| kinds | 1 << kind.index();
+        let mut kinds = self.fill.layers().map(|l| l.kind).fold(0, one);
+        let mut last = None;
+        for &index in &self.strata {
+            if last != Some(index) {
+                last = Some(index);
+                kinds = ground.strata(index).into_iter().flat_map(|s| s.layers()).map(|l| l.0).fold(kinds, one);
+            }
+        }
+        kinds
+    }
+
+    /// The moisture of its wettest cell.
+    pub(crate) fn wettest(&self) -> u8 {
+        self.moisture_frost.iter().fold(0, |most, &m| most.max(m)).to_be_bytes()[0]
     }
 
     /// The moisture byte (`0..=255` for saturation `0..=1`) and the frozen depth in centimetres at `cell`.

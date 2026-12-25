@@ -398,8 +398,18 @@ impl Works {
             }
         }
         let seen: &World = world;
-        self.machines.par_iter_mut().filter_map(|m| m.halved()).for_each(|half| half.look(seen, ground));
-        self.machines.iter_mut().filter_map(|m| m.halved()).for_each(|half| half.set(world, ground));
+        let noted: Vec<_> = self
+            .machines
+            .par_iter_mut()
+            .with_max_len(1)
+            .map(|m| m.halved().map(|half| half.look(seen, ground)))
+            .collect();
+        for (m, notes) in self.machines.iter_mut().zip(noted) {
+            if let (Some(half), Some(notes)) = (m.halved(), notes) {
+                world.take(notes);
+                half.set(world, ground);
+            }
+        }
         self.shore(world);
     }
 
@@ -426,12 +436,17 @@ impl Works {
     fn take(&mut self, world: &mut World) -> f64 {
         let mut commits = core::mem::take(&mut self.commits);
         let (seen, ground): (&World, &Ground) = (world, self.terrain.world());
-        let told: Vec<_> =
-            self.machines.par_iter_mut().map(|m| m.halved().map(|half| half.tell(seen, ground))).collect();
+        let told: Vec<_> = self
+            .machines
+            .par_iter_mut()
+            .with_max_len(1)
+            .map(|m| m.halved().map(|half| half.tell(seen, ground)))
+            .collect();
+        let mut lists = Vec::with_capacity(told.len());
         for (m, told) in self.machines.iter_mut().zip(told) {
             match told {
                 Some(told) => {
-                    commits.extend(told);
+                    lists.push(told);
                     if let Some(half) = m.halved() {
                         half.rest(world, ground, &mut commits);
                     }
@@ -440,11 +455,11 @@ impl Works {
             }
         }
         if let Some(b) = &mut self.boulders {
-            b.watch(&commits);
+            b.watch(lists.iter().flatten().chain(&commits));
         }
         let dt = Seconds::new(world.settings().step.value());
         let stepping = Instant::now();
-        let _ = self.terrain.step(core::mem::take(&mut commits), &self.weather, dt);
+        let _ = self.terrain.step_told(lists, core::mem::take(&mut commits), &self.weather, dt);
         if let Some(front) = &mut self.weather.front {
             front.lead = Meters::new(front.lead.value() + self.drift * dt.value());
         }

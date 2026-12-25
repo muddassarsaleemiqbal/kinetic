@@ -5,8 +5,9 @@
 //! order on its own patches: the ground comes out the same to the last tick.
 
 use kn_terrain_soil::Ledger;
-use kn_terrain_world::{CellPos, Plot};
+use kn_terrain_world::{CellPos, Plot, least};
 use kn_units::Seconds;
+use rayon::prelude::*;
 
 use super::apply::Hands;
 use super::run::{Commit, Edit, Terrain};
@@ -19,6 +20,9 @@ const MANY: usize = 200;
 
 /// About how long an edit takes, µs.
 const EACH: usize = 2;
+
+/// About how many edits' cells are read in one.
+const READ: usize = 50;
 
 impl Edit {
     /// The first and the last cell, east and south, of those it names; none for what only the air holds.
@@ -43,27 +47,21 @@ fn round([first, last]: [CellPos; 2], [from, to]: [CellPos; 2]) -> [CellPos; 2] 
     [CellPos::new(first.x.min(from.x), first.z.min(from.z)), CellPos::new(last.x.max(to.x), last.z.max(to.z))]
 }
 
-/// A body's edits as they are sorted into parties: the body, the ground they reach, and the party they are in, by the number of its first body.
-struct Reach {
-    body: u32,
-    cells: [CellPos; 2],
-    party: usize,
-}
-
-/// One party's work: its edits in order, and what its bodies have cut before.
-type Share = (Vec<Commit>, Vec<(u32, Ledger)>);
+/// What one party does: its lists of edits.
+type Share = Vec<Vec<Commit>>;
 
 impl Terrain {
-    /// Does `commits` as their turns come, however they lie.
-    pub(super) fn change(&mut self, commits: Vec<Commit>, dt: Seconds) {
-        let mut commits = if commits.len() < MANY || rayon::current_num_threads() < 2 {
-            commits
-        } else {
-            match self.change_apart(commits, dt) {
-                Ok(()) => return,
-                Err(left) => left,
-            }
-        };
+    /// Does the commits of `told` as their turns come, however they lie.
+    pub(super) fn change(&mut self, told: Vec<Vec<Commit>>, dt: Seconds) {
+        let all = told.iter().map(Vec::len).sum::<usize>();
+        let left = if all < MANY || rayon::current_num_threads() < 2 { Err(told) } else { self.change_apart(told, dt) };
+        if let Err(told) = left {
+            self.in_turn(told.into_iter().flatten().collect(), dt);
+        }
+    }
+
+    /// Does `commits` one after another, as their turns come.
+    fn in_turn(&mut self, mut commits: Vec<Commit>, dt: Seconds) {
         commits.sort_by_cached_key(Commit::turn);
         let mut hands = Hands { world: &mut self.world, cut: &mut self.cut };
         for commit in commits {
@@ -71,128 +69,111 @@ impl Terrain {
         }
     }
 
-    /// Does `commits` a party of bodies at a time, side by side; gives them back where they are all one party's, or some of their ground is put away.
-    fn change_apart(&mut self, commits: Vec<Commit>, dt: Seconds) -> Result<(), Vec<Commit>> {
-        let bodies = parties(&commits);
-        // The parties in the order of their first bodies, each with its place in the list.
-        let mut first: Vec<usize> = bodies.iter().map(|r| r.party).collect();
+    /// Does the lists of `told` a party at a time, side by side; gives them back where they are all one party's, or some of their ground is put away.
+    fn change_apart(&mut self, told: Vec<Vec<Commit>>, dt: Seconds) -> Result<(), Vec<Vec<Commit>>> {
+        let all = told.iter().map(Vec::len).sum::<usize>();
+        let reach = |list: &Vec<Commit>| list.iter().filter_map(|c| c.edit.names()).reduce(round);
+        let least = least(told.len(), all.checked_div(told.len()).unwrap_or(0).div_ceil(READ));
+        let reaches: Vec<Option<[CellPos; 2]>> = told.par_iter().with_min_len(least).map(reach).collect();
+        let heads = parties(&reaches);
+        // The parties in the order of their first lists, each with its place among them.
+        let mut first = heads.clone();
         first.sort_unstable();
         first.dedup();
         if first.len() < 2 {
-            return Err(commits);
+            return Err(told);
         }
-        // Each body's party's place, in the bodies' order.
-        let places: Vec<(u32, usize)> =
-            bodies.iter().filter_map(|r| Some((r.body, first.binary_search(&r.party).ok()?))).collect();
-        let of = |body: u32| places.binary_search_by_key(&body, |p| p.0).ok().and_then(|n| places.get(n)).map(|p| p.1);
         let mut shares: Vec<(Vec<Plot>, Share)> = first.iter().map(|_| Default::default()).collect();
-        for (r, &(_, place)) in bodies.iter().zip(&places) {
-            if let Some((plots, _)) = shares.get_mut(place) {
-                let [from, to] = r.cells;
-                plots.push(Plot::reached(from, to));
+        for ((list, reach), head) in told.into_iter().zip(reaches).zip(heads) {
+            if let Some((plots, lists)) = first.binary_search(&head).ok().and_then(|n| shares.get_mut(n)) {
+                plots.extend(reach.map(|[from, to]| Plot::reached(from, to)));
+                lists.push(list);
             }
         }
-        let each = EACH * commits.len() / shares.len().max(1);
-        // What flies is nobody's ground: it goes first, in its own order.
-        let mut air = Vec::new();
-        // A body's edits mostly come one after another.
-        let mut last: Option<(u32, Option<usize>)> = None;
-        for commit in commits {
-            let place = match last {
-                Some((body, place)) if body == commit.body => place,
-                _ => last.insert((commit.body, of(commit.body))).1,
-            };
-            match place.filter(|_| commit.edit.on_ground()) {
-                Some(n) => {
-                    if let Some((_, (edits, _))) = shares.get_mut(n) {
-                        edits.push(commit);
-                    }
-                }
-                None => air.push(commit),
-            }
-        }
-        for held in core::mem::take(&mut self.cut) {
-            match of(held.0).and_then(|n| shares.get_mut(n)) {
-                Some((_, (_, cut))) => cut.push(held),
-                None => self.cut.push(held),
-            }
-        }
-        air.sort_by_cached_key(Commit::turn);
-        let done = self.world.apart(&mut shares, each, |world, (mut edits, mut cut)| {
+        let each = EACH * all / shares.len().max(1);
+        let done = self.world.apart(&mut shares, each, |world, lists| {
+            // What flies is nobody's ground: it goes afterwards, in its own order.
+            let (mut edits, air): (Vec<Commit>, Vec<Commit>) =
+                lists.into_iter().flatten().partition(|c| c.edit.on_ground());
             edits.sort_by_cached_key(Commit::turn);
+            let mut cut = Vec::new();
             let mut hands = Hands { world, cut: &mut cut };
             for commit in edits {
                 hands.apply(commit, dt);
             }
-            cut
+            (air, cut)
         });
-        let mut hands = Hands { world: &mut self.world, cut: &mut self.cut };
-        for commit in air {
-            hands.apply(commit, dt);
-        }
-        match done {
-            Some(cut) => self.cut.extend(cut.into_iter().flatten()),
-            None => {
-                // Some of the ground is put away: one after another.
-                let mut all = Vec::new();
-                for (_, (edits, cut)) in shares {
-                    all.extend(edits);
-                    self.cut.extend(cut);
-                }
-                self.cut.sort_unstable_by_key(|(body, _)| *body);
-                return Err(all);
+        // Some of the ground is put away: one after another.
+        let Some(done) = done else { return Err(shares.into_iter().flat_map(|(_, lists)| lists).collect()) };
+        let mut flies = Vec::new();
+        for (air, cut) in done {
+            flies.extend(air);
+            for (body, mut soil) in cut {
+                self.keep(body, &mut soil);
             }
         }
-        self.cut.sort_unstable_by_key(|(body, _)| *body);
+        self.in_turn(flies, dt);
         Ok(())
+    }
+
+    /// Puts `soil` with what `body` has cut.
+    fn keep(&mut self, body: u32, soil: &mut Ledger) {
+        match self.cut.binary_search_by_key(&body, |(b, _)| *b) {
+            Ok(at) => {
+                if let Some((_, held)) = self.cut.get_mut(at) {
+                    let _ = held.absorb(soil);
+                }
+            }
+            Err(at) => self.cut.insert(at, (body, *soil)),
+        }
     }
 }
 
-/// The bodies that change the ground with `commits`, by number, each with the party it is in: any two whose edits could meet are in one.
-fn parties(commits: &[Commit]) -> Vec<Reach> {
-    let mut bodies: Vec<Reach> = Vec::new();
-    // The last body met and its place: its edits mostly come one after another.
-    let mut last = 0;
+/// `commits` as one list for each body, in the order the bodies first come.
+pub(super) fn by_body(commits: Vec<Commit>) -> Vec<Vec<Commit>> {
+    let mut out: Vec<Vec<Commit>> = Vec::new();
+    let mut places: Vec<(u32, usize)> = Vec::new();
+    // A body's edits mostly come one after another.
+    let mut last: Option<(u32, usize)> = None;
     for commit in commits {
-        let Some(cells) = commit.edit.names() else { continue };
-        if let Some(r) = bodies.get_mut(last).filter(|r| r.body == commit.body) {
-            r.cells = round(r.cells, cells);
-            continue;
-        }
-        let found = bodies.binary_search_by_key(&commit.body, |r| r.body);
-        last = found.unwrap_or_else(|n| n);
-        match found {
-            Ok(n) => {
-                if let Some(r) = bodies.get_mut(n) {
-                    r.cells = round(r.cells, cells);
+        let place = match last.filter(|l| l.0 == commit.body) {
+            Some((_, place)) => place,
+            None => match places.binary_search_by_key(&commit.body, |p| p.0) {
+                Ok(n) => places.get(n).map_or(0, |p| p.1),
+                Err(n) => {
+                    places.insert(n, (commit.body, out.len()));
+                    out.push(Vec::new());
+                    out.len() - 1
                 }
-            }
-            Err(n) => bodies.insert(n, Reach { body: commit.body, cells, party: 0 }),
+            },
+        };
+        last = Some((commit.body, place));
+        if let Some(list) = out.get_mut(place) {
+            list.push(commit);
         }
     }
-    let plots: Vec<Plot> = bodies.iter().map(|r| Plot::reached(r.cells[0], r.cells[1])).collect();
+    out
+}
+
+/// The party that each list of edits is in, by the number of its first list, `reaches` the cells each names: any two whose edits could meet are in one.
+fn parties(reaches: &[Option<[CellPos; 2]>]) -> Vec<usize> {
+    let plots: Vec<Option<Plot>> = reaches.iter().map(|r| r.map(|[from, to]| Plot::reached(from, to))).collect();
     // From west to east, each against those that still reach as far as it begins.
-    let mut order: Vec<usize> = (0..plots.len()).collect();
-    order.sort_by_key(|&n| plots.get(n).map(Plot::across));
+    let mut order: Vec<(usize, &Plot)> = plots.iter().enumerate().filter_map(|(n, p)| Some((n, p.as_ref()?))).collect();
+    order.sort_by_key(|(_, plot)| plot.across());
     let mut party: Vec<usize> = (0..plots.len()).collect();
-    let mut open: Vec<usize> = Vec::new();
-    for n in order {
-        let Some(plot) = plots.get(n) else { continue };
-        open.retain(|&o| plots.get(o).is_some_and(|p| p.across()[1] >= plot.across()[0]));
-        for &o in &open {
-            if plots.get(o).is_some_and(|p| p.meets(plot)) {
-                let (a, b) = (head(&party, o), head(&party, n));
-                if let Some(slot) = party.get_mut(a.max(b)) {
-                    *slot = a.min(b);
-                }
+    let mut open: Vec<(usize, &Plot)> = Vec::new();
+    for (n, plot) in order {
+        open.retain(|(_, o)| o.across()[1] >= plot.across()[0]);
+        for &(o, _) in open.iter().filter(|(_, o)| o.meets(plot)) {
+            let (a, b) = (head(&party, o), head(&party, n));
+            if let Some(slot) = party.get_mut(a.max(b)) {
+                *slot = a.min(b);
             }
         }
-        open.push(n);
+        open.push((n, plot));
     }
-    for (n, r) in bodies.iter_mut().enumerate() {
-        r.party = head(&party, n);
-    }
-    bodies
+    (0..party.len()).map(|n| head(&party, n)).collect()
 }
 
 /// The first of the party that `n` is in.

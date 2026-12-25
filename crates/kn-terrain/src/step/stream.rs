@@ -171,14 +171,14 @@ impl Terrain {
     }
 
     /// Brings up to date what the step's `commits`, or soil on the move, come to.
-    pub(super) fn meet(&mut self, commits: &[Commit]) {
+    pub(super) fn meet(&mut self, told: &[Vec<Commit>]) {
         if self.behind.is_empty() {
             return;
         }
         let met: Vec<bool> = self
             .behind
             .iter()
-            .map(|b| self.world.stirs(b.region) || commits.iter().any(|c| b.region.touches(c.edit.cell())))
+            .map(|b| self.world.stirs(b.region) || told.iter().flatten().any(|c| b.region.touches(c.edit.cell())))
             .collect();
         let regions: Vec<RegionKey> =
             self.behind.iter().zip(met).filter_map(|(b, met)| met.then_some(b.region)).collect();

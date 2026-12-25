@@ -2,7 +2,7 @@
 //! support under them.
 
 use kn_math::DVec3;
-use kn_physics::{BodyId, ExternalKind, ExternalRowId, JointError, JointId, RowSide, World};
+use kn_physics::{BodyId, Burden, ExternalKind, ExternalRowId, JointError, JointId, Notebook, Notes, RowSide, World};
 use kn_terrain::{
     Ahead, Commit, GroundPoint, Virgin, cell_middle, compaction_ahead, crossed, ground_ahead, ground_points,
     plane_height, pressed_depth, sample, virgin_of,
@@ -291,8 +291,8 @@ impl GroundTyre {
 
     /// Sets the rows for the coming step from what lies under the patch on `ground`. False where the wheel is gone or
     /// the world refused a row.
-    pub fn prepare(&mut self, world: &mut World, ground: &Ground) -> bool {
-        let Some(seen) = self.foreseen.take().or_else(|| self.look(world, ground)) else { return false };
+    pub fn prepare(&mut self, world: &mut impl Burden, ground: &Ground) -> bool {
+        let Some(seen) = self.foreseen.take().or_else(|| self.look(world.world(), ground)) else { return false };
         let hold = |cap: f64| ExternalKind::Bounded { cap: cap.max(0.0), slope: 0.0, rate: 0.0 };
         let (Some((rides, felt)), Some(found)) = (seen.stands, seen.found) else {
             (self.found, self.stood) = (None, None);
@@ -306,7 +306,7 @@ impl GroundTyre {
         let (force, resist) = seen.drag;
         let side = [RowSide::Body { body: self.tyre.wheel, force, point: rides.centre, moment: DVec3::ZERO }];
         let touching = self.tyre.prepare_held(world, &found.plane, found.cap);
-        self.muddied(world, seen.mud.0.then_some((ground, rides.centre)), seen.mud.1);
+        self.muddied(world.world(), seen.mud.0.then_some((ground, rides.centre)), seen.mud.1);
         touching
             && self.walled(world, &found.sample, rides.right, seen.deep)
             && world.set_external_row_sides(self.resist, &side)
@@ -337,6 +337,46 @@ impl GroundTyre {
     pub fn all_foresee(tyres: &mut [Self], world: &World, ground: &Ground) {
         let least = least(tyres.len(), 40);
         tyres.par_iter_mut().with_min_len(least).for_each(|t| t.foresee(world, ground));
+    }
+
+    /// [`Self::foresee`] of all of `tyres` at once, and what [`Self::prepare`] sets of each written down too, for [`World::take`]. One that meets its first wall or kerb,
+    /// or comes off a deck, wants rows made in the world and is left to [`Self::prepare_left`].
+    #[must_use]
+    pub fn all_noted(tyres: &mut [Self], world: &World, ground: &Ground) -> Notes {
+        let least = least(tyres.len(), 40);
+        let each: Vec<Option<Notes>> = tyres
+            .par_iter_mut()
+            .with_min_len(least)
+            .map(|t| {
+                t.foresee(world, ground);
+                t.is_made().then(|| {
+                    let mut book = Notebook::new(world);
+                    let _ = t.prepare(&mut book, ground);
+                    book.close()
+                })
+            })
+            .collect();
+        each.into_iter().flatten().fold(Notes::default(), |mut all, next| {
+            all.append(next);
+            all
+        })
+    }
+
+    /// Whether every row that what it has foreseen could want is there.
+    fn is_made(&self) -> bool {
+        let Some(seen) = &self.foreseen else { return false };
+        let upright = |k: usize| self.upright.get(k).is_some_and(Option::is_some);
+        self.tyre.deck().is_none()
+            && seen
+                .stands
+                .as_ref()
+                .is_none_or(|(_, felt)| (felt.wall == 0.0 || upright(0)) && (felt.side.0 == 0.0 || upright(1)))
+            && seen.found.as_ref().is_none_or(|found| !self.wants_walls(&found.sample, seen.deep))
+    }
+
+    /// [`Self::prepare`] where [`Self::all_noted`] left it to the world.
+    pub fn prepare_left(&mut self, world: &mut World, ground: &Ground) -> bool {
+        self.foreseen.is_none() || self.prepare(world, ground)
     }
 
     /// [`Self::prepare`] of all of `tyres`, their looks at the ground taken at once. False where any's is.
@@ -483,7 +523,7 @@ impl GroundTyre {
     /// Sets the rows of the wall the wheel `rides` into and of the kerb against its side (`super::ledge`). The wall pushes it
     /// back by its spring, as the road does; the kerb by its carcass's side stiffness, and by its rim past the sidewall's
     /// bulge. False if the world refused one.
-    fn stops(&mut self, world: &mut World, rides: &Wheel, felt: &Felt) -> bool {
+    fn stops(&mut self, world: &mut impl Burden, rides: &Wheel, felt: &Felt) -> bool {
         let spring = self.tyre.size.spring;
         let pressure = Pascals::new(self.tyre.pressure);
         let (into, (beside, bears)) = (felt.wall, felt.side);
@@ -521,7 +561,7 @@ impl GroundTyre {
     /// centre with a stiffness and by a load, or not at all.
     pub(super) fn leans(
         &mut self,
-        world: &mut World,
+        world: &mut impl Burden,
         k: usize,
         (way, low): (DVec3, DVec3),
         push: Option<(f64, f64)>,
@@ -534,7 +574,7 @@ impl GroundTyre {
         let Some(point) = world.pose(wheel).map(|p| p.position) else { return false };
         let side = [RowSide::Body { body: wheel, force: way, point, moment: low.cross(way) }];
         if slot.is_none() {
-            *slot = world.add_external_row(&side, IDLE_NORMAL).ok();
+            *slot = world.whole().and_then(|world| world.add_external_row(&side, IDLE_NORMAL).ok());
         }
         let Some(row) = *slot else { return false };
         let kind = push.map_or(IDLE_NORMAL, |(stiffness, load)| ExternalKind::Compliant {

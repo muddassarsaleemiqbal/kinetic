@@ -4,18 +4,18 @@
 //! A machine's reads see its own bodies and rows and the ground, and none of them changes between the first machine's turn and the last's, so
 //! the result is the same to the last bit as each machine's whole step in its turn, on any number of threads.
 
-use kn_physics::World;
+use kn_physics::{Notes, World};
 use kn_terrain::Commit;
 use kn_terrain_world::World as Ground;
 
 /// A [`super::Machine`] in halves.
 pub trait Halved: Send {
-    /// Its controls for the coming step, in its turn.
-    fn begin(&mut self, world: &mut World);
-    /// Its look at the ground where its controls have it, beside the others'.
-    fn look(&mut self, world: &World, ground: &Ground);
-    /// Its rows set from what it saw, in its turn.
-    fn set(&mut self, world: &mut World, ground: &Ground);
+    /// What it does before every machine looks, in its turn.
+    fn begin(&mut self, _world: &mut World) {}
+    /// Its look at the ground, beside the others', and what of its rows for the coming step it wrote down there: its controls too, where they read nothing but itself.
+    fn look(&mut self, world: &World, ground: &Ground) -> Notes;
+    /// Its other rows set from what it saw, in its turn, once what it wrote down is on the world.
+    fn set(&mut self, _world: &mut World, _ground: &Ground) {}
     /// What it did to the ground over the step, beside the others'.
     fn tell(&mut self, world: &World, ground: &Ground) -> Vec<Commit>;
     /// What else it does after the step, in its turn, its commits put on `out` after what it told.
@@ -25,7 +25,8 @@ pub trait Halved: Send {
 /// The whole of `m`'s [`super::Machine::prepare`].
 pub(crate) fn prepare(m: &mut impl Halved, world: &mut World, ground: &Ground) {
     m.begin(world);
-    m.look(world, ground);
+    let notes = m.look(world, ground);
+    world.take(notes);
     m.set(world, ground);
 }
 

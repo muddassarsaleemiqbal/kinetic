@@ -1,6 +1,6 @@
 //! Values by key, walked in ascending key order and looked up through a table of the keys' places.
 
-use crate::spread::least;
+use crate::spread::{least, most};
 use rayon::prelude::*;
 use serde::ser::{Serialize, SerializeStruct, Serializer};
 
@@ -193,6 +193,27 @@ impl<K: Key, V> Directory<K, V> {
     }
 }
 
+impl<K: Key, V> Directory<K, V> {
+    /// The values at `wanted`, each to change by itself, in the lists that stand first in them, `lists` in all; none for a key that is not here, and one asked for
+    /// twice goes to the first list that asks.
+    pub fn lend(&mut self, lists: usize, wanted: impl Iterator<Item = (usize, K)>) -> Vec<Vec<(K, &mut V)>> {
+        let mut at: Vec<(usize, usize, K)> =
+            wanted.filter_map(|(list, key)| Some((self.places.get(key)?, list, key))).collect();
+        at.sort_unstable_by_key(|&(place, list, _)| (place, list));
+        at.dedup_by_key(|&mut (place, ..)| place);
+        let mut out: Vec<Vec<(K, &mut V)>> = (0..lists).map(|_| Vec::new()).collect();
+        let (mut values, mut next) = (self.values.iter_mut(), 0);
+        for (place, list, key) in at {
+            let Some(value) = values.nth(place - next) else { break };
+            next = place + 1;
+            if let Some(out) = out.get_mut(list) {
+                out.push((key, value));
+            }
+        }
+        out
+    }
+}
+
 impl<K: Key + Send + Sync, V: Send + Sync> Directory<K, V> {
     /// Every entry, to change, in parallel: each call sees one entry, so the writes are disjoint and the result does
     /// not depend on the number of threads.
@@ -222,8 +243,13 @@ impl<K: Key + Send + Sync, V: Send + Sync> Directory<K, V> {
             })
             .collect();
         let least = least(picked.len(), each);
-        let did: Vec<(usize, R)> =
-            picked.into_par_iter().with_min_len(least).map(|(n, key, value)| (n, f(key, value))).collect();
+        let most = most(picked.len(), least);
+        let did: Vec<(usize, R)> = picked
+            .into_par_iter()
+            .with_min_len(least)
+            .with_max_len(most)
+            .map(|(n, key, value)| (n, f(key, value)))
+            .collect();
         let mut out: Vec<Option<R>> = wanted.iter().map(|_| None).collect();
         for (n, r) in did {
             if let Some(slot) = out.get_mut(n) {

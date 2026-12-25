@@ -17,13 +17,25 @@ pub fn least(n: usize, each: usize) -> usize {
     if n.saturating_mul(each) < WORTH { n.max(1) } else { PIECE.checked_div(each).unwrap_or(1).max(1) }
 }
 
+/// How many pieces a split loop comes to at least where its turns are uneven, a few for each thread of a large machine.
+const PIECES: usize = 40;
+
+/// The longest run of a loop of `n` turns that one thread takes at a time, for rayon's `with_max_len`, where some turns are many times others and lie side by side:
+/// left to itself rayon cuts a loop into as many pieces as there are threads, and the piece with four dozers in it is waited for by all the rest
+/// (`docs/decisions.md` §1472). No less than the `least` that is worth fetching.
+#[must_use]
+pub fn most(n: usize, least: usize) -> usize {
+    n.div_ceil(PIECES).max(least)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::least;
+    use super::{least, most};
 
     /// By hand: ten turns of 20 µs stay together, a hundred go in pieces of two and a half, whole, and long turns one by one.
     #[test]
     fn small_loops_stay_together() {
         assert_eq!([least(10, 20), least(100, 20), least(0, 20), least(9, 80)], [10, 2, 1, 1]);
+        assert_eq!([most(400, 2), most(36, 1), most(60, 5)], [10, 1, 5]);
     }
 }

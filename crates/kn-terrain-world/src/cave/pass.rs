@@ -12,13 +12,13 @@ use rayon::prelude::*;
 use kn_terrain_soil::{SoilKind, buoyant_density, flooded_crack, saturated_density, wet_strength};
 use kn_units::{Meters, Pascals, PascalsPerMeter, Radians};
 
-use crate::cave::around::{Around, exact};
+use crate::cave::around::{Around, ROWS, exact};
 use crate::cave::face::{GRAVITY, stable_height, stands};
 use crate::cave::shore::{Shore, toe_height};
 use crate::cave::stir::{Cells, crests};
 use crate::coord::{CELL, CellPos, DIRS, PATCH_CELLS, PatchKey, UNIT};
 use crate::relax::{SETTLE, floor_u64};
-use crate::spread::least;
+use crate::spread::{least, most};
 use crate::world::{Held, World};
 
 /// The moisture byte from which rain runs off a crest, and into the crack behind it: all but 3 % of its pores full, the step its faces are
@@ -48,9 +48,12 @@ struct Holds {
 }
 
 impl Holds {
-    /// The flattest of all kinds' slopes.
-    fn gentlest(&self) -> f64 {
-        self.gentle.iter().copied().fold(f64::INFINITY, f64::min)
+    /// The flattest slope of friction of the `kinds` whose bits are set, and the least height a face of any of them holds, in the rain's reach if it `pours`.
+    fn least(&self, kinds: u8, pours: bool) -> (f64, f64) {
+        let all = self.gentle.iter().zip(&self.sure).enumerate().filter(|(n, _)| kinds >> n & 1 == 1);
+        all.fold((f64::INFINITY, f64::INFINITY), |(flat, low), (_, (&gentle, &[dry, wet]))| {
+            (flat.min(gentle), low.min(if pours { wet } else { dry }))
+        })
     }
 }
 
@@ -60,12 +63,13 @@ pub fn cave_pass(world: &mut World) -> u64 {
     if world.unstable.is_empty() {
         return 0;
     }
-    let mut looks: Vec<(PatchKey, Cells)> = crests(&core::mem::take(&mut world.unstable)).into_values().collect();
+    let mut looks = crests(&core::mem::take(&mut world.unstable));
     looks.retain(|&(key, _)| world.patches.contains(key));
-    looks.sort_unstable_by_key(|look| look.0);
     let plans: Vec<Vec<Cave>> = {
         let w: &World = world;
-        looks.par_iter().with_min_len(least(looks.len(), 20)).map(|look| plan_patch(w, look, &HOLDS)).collect()
+        let least = least(looks.len(), 20);
+        let each = looks.par_iter().with_min_len(least).with_max_len(most(looks.len(), least));
+        each.map(|look| plan_patch(w, look, &HOLDS)).collect()
     };
     let mut caved = 0u64;
     for cave in plans.iter().flatten() {
@@ -167,11 +171,20 @@ impl Weathered {
 fn plan_patch(world: &World, &(key, ref looks): &(PatchKey, Cells), holds: &Holds) -> Vec<Cave> {
     let mut out = Vec::new();
     let o = key.origin();
+    let Some(patch) = world.patches.get(key) else { return out };
     let around = Around::new(world, key, looks);
     let dry = world.table(o).is_none();
-    let mut steep = around.steep(if dry { holds.gentlest() } else { 0.0 });
-    steep.iter_mut().zip(looks).for_each(|(row, &look)| *row &= u64::from(look));
-    if steep.iter().all(|&row| row == 0) {
+    // What no crest of the patch is less than, whatever soil it is of.
+    let (gentle, sure) =
+        if dry { holds.least(patch.kinds(&world.ground), patch.wettest() >= POURING) } else { (0.0, 0.0) };
+    let mut left = around.high(sure.max(SETTLE));
+    left.iter_mut().zip(looks).for_each(|(row, look)| *row &= look);
+    if left == [0; ROWS] {
+        return out;
+    }
+    let mut steep = around.steep(gentle);
+    steep.iter_mut().zip(left).for_each(|(row, look)| *row &= u64::from(look));
+    if steep == [0; ROWS] {
         return out;
     }
     let shores = world.shores_near(key, 1.5);

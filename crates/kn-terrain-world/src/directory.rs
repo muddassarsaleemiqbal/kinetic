@@ -4,4 +4,5 @@
 mod places;
 mod sorted;
 
+pub(crate) use places::Key;
 pub use sorted::Directory;

@@ -23,7 +23,7 @@ use super::face::GRAVITY;
 use super::shore::{Shore, toe_height};
 use crate::coord::{CELL, CellPos, DIRS, Dir, PATCH_CELLS, PatchKey, UNIT};
 use crate::relax::floor_u64;
-use crate::spread::least;
+use crate::spread::{least, most};
 use crate::world::{Held, World};
 
 /// How far from a load a toe is looked for, cells: 4 m.
@@ -83,7 +83,8 @@ pub fn bear_pass(world: &mut World, loads: &[Bearing]) -> u64 {
         let w: &World = world;
         let falls = near_falls(w, loads);
         let each = |(b, falls): (&Bearing, &bool)| if *falls { worst(w, b, loads) } else { None };
-        loads.par_iter().zip(&falls).with_min_len(least(loads.len(), 10)).map(each).collect()
+        let least = least(loads.len(), 10);
+        loads.par_iter().zip(&falls).with_min_len(least).with_max_len(most(loads.len(), least)).map(each).collect()
     };
     let mut fallen = 0u64;
     for block in blocks.into_iter().flatten() {

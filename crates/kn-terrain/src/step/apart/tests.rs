@@ -73,7 +73,8 @@ fn bodies_apart_change_the_ground_side_by_side_as_in_turn() {
             let mut most = 0;
             for step in 0..40 {
                 let commits = edits(step, &mut seed);
-                let mut heads: Vec<usize> = parties(&commits).iter().map(|r| r.party).collect();
+                let reach = |list: &Vec<Commit>| list.iter().filter_map(|c| c.edit.names()).reduce(round);
+                let mut heads = parties(&by_body(commits.clone()).iter().map(reach).collect::<Vec<_>>());
                 heads.sort_unstable();
                 heads.dedup();
                 most = most.max(heads.len());

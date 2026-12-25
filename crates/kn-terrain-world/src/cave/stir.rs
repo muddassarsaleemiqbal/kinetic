@@ -7,6 +7,8 @@
 use super::around::{Bits, REACH, ROWS, along};
 use crate::coord::{CellPos, PATCH_CELLS, PatchKey};
 use crate::directory::Directory;
+use crate::spread::least;
+use rayon::prelude::*;
 
 /// A patch's cells, a bit each, a word for each row.
 pub(super) type Cells = [u32; ROWS];
@@ -69,27 +71,28 @@ fn merge(into: &mut Cells, from: &Cells) {
 }
 
 /// The crests to look at in each patch, in key order, by all that is `stirred`.
-pub(super) fn crests(stirred: &Directory<PatchKey, Stir>) -> Directory<PatchKey, Cells> {
-    let mut out: Directory<PatchKey, Cells> = Directory::new();
-    let mut add = |key: PatchKey, cells: Cells| {
-        if cells != [0; ROWS]
-            && let Some(all) = out.get_or_insert_with(key, || [0; ROWS])
-        {
-            merge(all, &cells);
+pub(super) fn crests(stirred: &Directory<PatchKey, Stir>) -> Vec<(PatchKey, Cells)> {
+    let all: Vec<(PatchKey, &Stir)> = stirred.iter().collect();
+    let mut looks: Vec<(PatchKey, Cells)> = all
+        .par_iter()
+        .with_min_len(least(all.len(), 2))
+        .flat_map_iter(|&(key, stir)| {
+            let (seen, (x, z)) = (seen(&stir.moved), key.coords());
+            let round = (-1..=1).flat_map(|dz| (-1..=1).map(move |dx| (dx, dz)));
+            let sees = round.map(move |(dx, dz)| (PatchKey::at(x + dx, z + dz), part(&seen, (dx, dz))));
+            sees.chain([(key, stir.weaker)]).filter(|(_, cells)| *cells != [0; ROWS])
+        })
+        .collect();
+    looks.sort_unstable_by_key(|look| look.0);
+    // What a patch sees for each of those round it goes together.
+    looks.dedup_by(|(key, cells), (last, all)| {
+        let same = key == last;
+        if same {
+            merge(all, cells);
         }
-    };
-    for (key, stir) in stirred.iter() {
-        add(key, stir.weaker);
-        if stir.moved == [0; ROWS] {
-            continue;
-        }
-        let seen = seen(&stir.moved);
-        let (x, z) = key.coords();
-        for (dx, dz) in (-1..=1).flat_map(|dz| (-1..=1).map(move |dx| (dx, dz))) {
-            add(PatchKey::at(x + dx, z + dz), part(&seen, (dx, dz)));
-        }
-    }
-    out
+        same
+    });
+    looks
 }
 
 /// The cells within the march of `moved` on the eight lines from each, themselves among them, in a square the march wider than the patch each way.
@@ -140,7 +143,7 @@ mod tests {
                 want.extend((1..=MARCH).map(|n| CellPos::new(cell.x + d.dx * n, cell.z + d.dz * n)));
             }
             let mut got = Vec::new();
-            for (key, cells) in crests(&stirred).iter() {
+            for (key, cells) in crests(&stirred) {
                 let o = key.origin();
                 for (z, row) in (0..).zip(cells) {
                     got.extend((0..32).filter(|x| row >> x & 1 == 1).map(|x| CellPos::new(o.x + x, o.z + z)));

@@ -5,7 +5,8 @@
 use kn_couple_traction::{GroundTyre, Laid, Life};
 use kn_math::{DQuat, DVec3};
 use kn_physics::{
-    BodyId, Compliance, ExternalKind, ExternalRowId, JointDesc, JointId, JointKind, JointMotion, Pose, RowSide, World,
+    BodyId, Compliance, ExternalKind, ExternalRowId, JointDesc, JointId, JointKind, JointMotion, Notes, Pose, RowSide,
+    World,
 };
 use kn_terrain::Commit;
 use kn_terrain_world::{GRAVITY, World as Ground};
@@ -265,16 +266,15 @@ impl Rolling {
     }
 
     /// What [`Self::prepare`] sets, worked out without touching the world, beside other machines' (`GroundTyre::foresee`).
-    pub fn foresee(&mut self, world: &World, ground: &Ground) {
-        if !self.far {
-            GroundTyre::all_foresee(&mut self.tyres, world, ground);
-        }
+    #[must_use]
+    pub fn foresee(&mut self, world: &World, ground: &Ground) -> Notes {
+        if self.far { Notes::default() } else { GroundTyre::all_noted(&mut self.tyres, world, ground) }
     }
 
-    /// The rows it foresaw set, after [`Self::foresee`].
+    /// The rest of its rows set, after what [`Self::foresee`] wrote down is on the world.
     pub fn set(&mut self, world: &mut World, ground: &Ground) {
         for tyre in &mut self.tyres {
-            let _ = if self.far { tyre.prepare_far(world, ground) } else { tyre.prepare(world, ground) };
+            let _ = if self.far { tyre.prepare_far(world, ground) } else { tyre.prepare_left(world, ground) };
         }
     }
 

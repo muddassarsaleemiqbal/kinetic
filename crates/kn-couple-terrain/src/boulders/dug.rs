@@ -206,8 +206,8 @@ impl Boulders {
     }
 
     /// Notes where a step's `commits` lower the bank, for the next [`Self::reach`].
-    pub fn watch(&mut self, commits: &[Commit]) {
-        self.cut.extend(commits.iter().filter_map(|c| match c.edit {
+    pub fn watch<'a>(&mut self, commits: impl IntoIterator<Item = &'a Commit>) {
+        self.cut.extend(commits.into_iter().filter_map(|c| match c.edit {
             Edit::Cut { cell, .. } => Some(cell),
             _ => None,
         }));

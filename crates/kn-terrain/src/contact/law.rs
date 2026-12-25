@@ -239,6 +239,12 @@ impl Column {
         met.map(move |(s, law)| s.crossed(*law, (datum, floor), self.lean))
     }
 
+    /// The power of its depth that the pressure of a contact pressed from `datum` to `floor` rises with, where it meets one layer alone and that is 1 or less.
+    pub(super) fn power(&self, datum: f64, floor: f64) -> Option<f64> {
+        let mut met = self.crossed(datum, floor);
+        met.next().map(|c| c.law.n).filter(|&n| n <= 1.0 && met.next().is_none())
+    }
+
     /// [`virgin_pressure`] of it.
     pub(super) fn virgin_pressure(&self, (datum, floor): (f64, f64), width: Meters) -> Pascals {
         greatest(self.crossed(datum, floor), width)

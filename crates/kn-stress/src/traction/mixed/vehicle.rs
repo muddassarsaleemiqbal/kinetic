@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use kn_math::DVec3;
-use kn_physics::{BodyId, ExternalKind, ExternalRowId, Pose, RowSide, World};
+use kn_physics::{BodyId, ExternalKind, ExternalRowId, Notes, Pose, RowSide, World};
 use kn_terrain::Commit;
 use kn_terrain_soil::Ledger;
 use kn_terrain_world::World as Ground;
@@ -138,8 +138,8 @@ impl Halved for Pickup {
         let _ = self.drive(world);
     }
 
-    fn look(&mut self, world: &World, ground: &Ground) {
-        self.rig.foresee(world, ground);
+    fn look(&mut self, world: &World, ground: &Ground) -> Notes {
+        self.rig.foresee(world, ground)
     }
 
     fn set(&mut self, world: &mut World, ground: &Ground) {

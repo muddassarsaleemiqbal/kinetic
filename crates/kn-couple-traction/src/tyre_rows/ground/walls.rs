@@ -9,7 +9,7 @@
 //! term counts two thirds of its middle's and the second eight fifteenths.
 
 use kn_math::DVec3;
-use kn_physics::{ExternalKind, RowSide, World};
+use kn_physics::{Burden, ExternalKind, RowSide, World};
 use kn_terrain_contact::{PatchSample, passive_coefficients};
 use kn_units::{Meters, Newtons};
 
@@ -33,9 +33,14 @@ pub(super) fn holds(sample: &PatchSample, radius: Meters, deep: Meters) -> Newto
 }
 
 impl GroundTyre {
+    /// Whether the rut's walls may want a row on the wheel that is not there yet ([`Self::walled`]).
+    pub(super) fn wants_walls(&self, sample: &PatchSample, depth: f64) -> bool {
+        self.walls.is_none() && sample.side_rut_left.value().max(sample.side_rut_right.value()).min(depth) > LEAST
+    }
+
     /// Sets the row of the rut's walls on the wheel, its heading's `right` a level unit vector: the one it moves towards holds it by what
     /// it can, `depth` metres sunk under the ground as it first lay. False if the world refused.
-    pub(super) fn walled(&mut self, world: &mut World, sample: &PatchSample, right: DVec3, depth: f64) -> bool {
+    pub(super) fn walled(&mut self, world: &mut impl Burden, sample: &PatchSample, right: DVec3, depth: f64) -> bool {
         let wheel = self.tyre.wheel;
         let (Some(pose), Some((v, _))) = (world.pose(wheel), world.velocity(wheel)) else { return false };
         let wall = if v.dot(right) > 0.0 { sample.side_rut_right } else { sample.side_rut_left };
@@ -53,7 +58,7 @@ impl GroundTyre {
         let side = [RowSide::Body { body: wheel, force: right, point: pose.position, moment: low.cross(right) }];
         let kind = ExternalKind::Bounded { cap, slope: 0.0, rate: 0.0 };
         if self.walls.is_none() {
-            self.walls = world.add_external_row(&side, kind).ok();
+            self.walls = world.whole().and_then(|world| world.add_external_row(&side, kind).ok());
         }
         self.walls.is_some_and(|row| world.set_external_row_sides(row, &side) && world.set_external_row(row, kind))
     }

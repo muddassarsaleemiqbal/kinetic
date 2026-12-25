@@ -57,12 +57,19 @@ pub(super) fn bear(
 ) -> Bearing {
     let up = n.y.max(1e-6);
     let (mut sum, mut pressed, mut sunk, mut depth) = (0.0, 0.0, 0.0_f64, 0.0);
+    let mut asked: Vec<(CellPos, f64)> = Vec::with_capacity(points.len());
     for g in points {
         let face = point.y - (n.x * g.at.x + n.z * g.at.z) / up;
         let floor = face + highest / up;
         let low = face.min(floor);
         let clear = low - g.surface.value();
-        let bearing = pressure(g.cell, g.datum.value(), low).max(0.0);
+        // The points of one cell are one ([`kn_terrain::ground_points`]).
+        let known = asked.iter().rev().find(|(c, _)| *c == g.cell).map(|c| c.1);
+        let bearing = known.unwrap_or_else(|| {
+            let bearing = pressure(g.cell, g.datum.value(), low).max(0.0);
+            asked.push((g.cell, bearing));
+            bearing
+        });
         let reach = give.map_or(0.0, |c| c * bearing);
         let part = if clear <= UNIT.value() { 1.0 } else { 1.0 - ((clear - UNIT.value()) / reach).min(1.0) };
         if part <= 0.0 {

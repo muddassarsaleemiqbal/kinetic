@@ -11,8 +11,9 @@ use kn_articulation::ExternalKind;
 use kn_body::{Place, Pose};
 use kn_constraint::Settings;
 use kn_math::DVec3;
+use kn_units::Newtons;
 
-use super::external::Sides;
+use super::external::{Sides, rubs};
 use super::{AddedInertia, BodyDamping, BodyId, ExternalRowId, JointId, Payload, RowSide, World};
 use crate::{Drive, JointMotion, MassProperties};
 
@@ -20,6 +21,8 @@ use crate::{Drive, JointMotion, MassProperties};
 pub trait Burden {
     /// The world as it stands.
     fn world(&self) -> &World;
+    /// The world itself, where something is to be made in it or taken out: none of a notebook's.
+    fn whole(&mut self) -> Option<&mut World>;
     /// See [`World::apply_force`].
     fn apply_force(&mut self, body: BodyId, force: DVec3, point: DVec3);
     /// See [`World::set_body_damping`].
@@ -36,6 +39,8 @@ pub trait Burden {
     fn set_external_row(&mut self, row: ExternalRowId, kind: ExternalKind) -> bool;
     /// See [`World::set_external_row_sides`].
     fn set_external_row_sides(&mut self, row: ExternalRowId, sides: &[RowSide]) -> bool;
+    /// See [`World::tie_friction`].
+    fn tie_friction(&mut self, row: ExternalRowId, normal: ExternalRowId, mu: f64, cohesion: Newtons) -> bool;
 
     /// See [`World::pose`].
     fn pose(&self, body: BodyId) -> Option<Pose> {
@@ -67,6 +72,9 @@ impl Burden for World {
     fn world(&self) -> &World {
         self
     }
+    fn whole(&mut self) -> Option<&mut World> {
+        Some(self)
+    }
     fn apply_force(&mut self, body: BodyId, force: DVec3, point: DVec3) {
         World::apply_force(self, body, force, point);
     }
@@ -91,6 +99,9 @@ impl Burden for World {
     fn set_external_row_sides(&mut self, row: ExternalRowId, sides: &[RowSide]) -> bool {
         World::set_external_row_sides(self, row, sides)
     }
+    fn tie_friction(&mut self, row: ExternalRowId, normal: ExternalRowId, mu: f64, cohesion: Newtons) -> bool {
+        World::tie_friction(self, row, normal, mu, cohesion)
+    }
 }
 
 /// One thing to be put on the world.
@@ -105,6 +116,8 @@ enum Note {
     Row(ExternalRowId, ExternalKind),
     /// A row's sides as the world keeps them; none where it refuses them.
     Sides(ExternalRowId, Option<Sides>),
+    /// A row, the one it rubs under, how and with what cohesion.
+    Friction([ExternalRowId; 2], f64, Newtons),
 }
 
 /// What a [`Notebook`] holds, for [`World::take`].
@@ -141,6 +154,9 @@ impl Burden for Notebook<'_> {
     fn world(&self) -> &World {
         self.world
     }
+    fn whole(&mut self) -> Option<&mut World> {
+        None
+    }
     fn apply_force(&mut self, body: BodyId, force: DVec3, point: DVec3) {
         self.notes.push(Note::Force(body, force, point));
     }
@@ -173,6 +189,18 @@ impl Burden for Notebook<'_> {
         self.notes.push(Note::Sides(row, sides));
         sides.is_some()
     }
+    // The kind the row has by then may be among the notes, so whether it takes a cap is seen when they are taken.
+    fn tie_friction(&mut self, row: ExternalRowId, normal: ExternalRowId, mu: f64, cohesion: Newtons) -> bool {
+        self.notes.push(Note::Friction([row, normal], mu, cohesion));
+        row != normal && rubs(mu, cohesion)
+    }
+}
+
+impl Notes {
+    /// Puts what `next` holds behind it.
+    pub fn append(&mut self, mut next: Self) {
+        self.0.append(&mut next.0);
+    }
 }
 
 impl World {
@@ -199,6 +227,9 @@ impl World {
                 }
                 Note::Sides(row, sides) => {
                     let _ = self.lay_sides(row, sides);
+                }
+                Note::Friction([row, normal], mu, cohesion) => {
+                    let _ = self.tie_friction(row, normal, mu, cohesion);
                 }
             }
         }

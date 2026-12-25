@@ -1,7 +1,7 @@
 //! Setting a tyre's rows for the coming step from its road and its last state.
 
 use kn_math::DVec3;
-use kn_physics::{ExternalKind, RowSide, World};
+use kn_physics::{Burden, ExternalKind, RowSide, World};
 use kn_terrain_contact::SurfaceClass;
 use kn_tyre::gas::runflat;
 use kn_tyre::patch::{half_length, rolling_radius};
@@ -79,19 +79,19 @@ impl Tyre {
 
     /// Sets the rows for the coming step from `road` under the wheel: all idle where it stands clear. False where the
     /// wheel is gone or the world refused a row.
-    pub fn prepare(&mut self, world: &mut World, road: &impl Road) -> bool {
+    pub fn prepare(&mut self, world: &mut impl Burden, road: &impl Road) -> bool {
         self.prepare_held(world, road, f64::INFINITY)
     }
 
     /// [`Self::prepare`] on a road that carries no more than `most` newtons along its normal: the gas spring in series
     /// with a ground that yields at that load and pushes nothing back (`super::ground`).
-    pub(super) fn prepare_held(&mut self, world: &mut World, road: &impl Road, most: f64) -> bool {
+    pub(super) fn prepare_held(&mut self, world: &mut impl Burden, road: &impl Road, most: f64) -> bool {
         let Some(pose) = world.pose(self.wheel) else { return false };
         let found = road.under(pose.position);
         if !self.stand_on(world, found.and_then(|f| f.on)) {
             return false;
         }
-        let Some(c) = found.and_then(|f| self.contact_on(world, f)) else { return self.idle(world) };
+        let Some(c) = found.and_then(|f| self.contact_on(world.world(), f)) else { return self.idle(world) };
         let Some((_, spin)) = world.velocity(self.wheel) else { return false };
         let h = world.settings().step.value();
         let size = self.size;
@@ -249,7 +249,7 @@ impl Tyre {
     }
 
     /// The rows for a tyre clear of its road: nothing but its brake. Its carcass springs back and its tread forgets.
-    fn idle(&mut self, world: &mut World) -> bool {
+    fn idle(&mut self, world: &mut impl Burden) -> bool {
         let transport = self.state.transport;
         self.state = State { transport, ..State::default() };
         let [r_normal, r_along, r_across, r_rolling, r_brake, r_turn] = self.rows;

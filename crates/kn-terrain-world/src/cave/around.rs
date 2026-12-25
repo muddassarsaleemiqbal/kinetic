@@ -100,6 +100,32 @@ impl Around {
         self.surfaces.get(self.place(cell)?).copied().filter(|s| !s.is_nan())
     }
 
+    /// The patch's cells, a bit each in its rows, that may stand more than `least` over some cell within the march: all of an eighth of a patch square whose
+    /// highest does over the lowest of the nine such squares round it.
+    pub(super) fn high(&self, least: f64) -> Cells {
+        const SIDE: usize = WIDE / REACH;
+        let (mut highest, mut lowest) = ([[f64::NEG_INFINITY; SIDE]; SIDE], [[f64::INFINITY; SIDE]; SIDE]);
+        for (z, row) in self.surfaces.as_chunks::<WIDE>().0.iter().enumerate() {
+            let (Some(highest), Some(lowest)) = (highest.get_mut(z / REACH), lowest.get_mut(z / REACH)) else { break };
+            for ((most, low), cells) in highest.iter_mut().zip(lowest).zip(row.as_chunks::<REACH>().0) {
+                // A cell with no number is neither.
+                *most = cells.iter().fold(*most, |most, &s| if s > most { s } else { most });
+                *low = cells.iter().fold(*low, |low, &s| if s < low { s } else { low });
+            }
+        }
+        let round = |z: usize, x: usize| {
+            let rows = lowest.iter().skip(z.saturating_sub(1)).take(3);
+            rows.flat_map(|row| row.iter().skip(x.saturating_sub(1)).take(3)).copied().fold(f64::INFINITY, f64::min)
+        };
+        let squares: [u32; ROWS / REACH] = core::array::from_fn(|z| {
+            let row = highest.get(z + 1).into_iter().flat_map(|row| row.iter().skip(1).take(ROWS / REACH));
+            let bits = row.zip((0..).step_by(REACH)).enumerate();
+            bits.filter(|&(x, (&most, _))| most - round(z + 1, x + 1) > least)
+                .fold(0, |all, (_, (_, at))| all | 0xffu32 << at)
+        });
+        core::array::from_fn(|z| squares.get(z / REACH).copied().unwrap_or(0))
+    }
+
     /// The patch's cells, a bit each in its rows from north to south, along some line from which the ground falls more steeply than `gentle` between two
     /// cells next to each other within the march. No other crest has a toe steeper than that under it, for a toe as far down as that is reached in
     /// steps one of which is as steep.

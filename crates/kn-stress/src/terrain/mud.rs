@@ -20,7 +20,10 @@
 //! is eased on for the same reason, §144).
 
 use kn_math::{DQuat, DVec3};
-use kn_physics::{BodyDesc, BodyId, ExternalKind, ExternalRowId, Material, Pose, RowSide, Settings, Shape, World};
+use kn_physics::{
+    BodyDesc, BodyId, Burden, ExternalKind, ExternalRowId, Material, Notebook, Notes, Pose, RowSide, Settings, Shape,
+    World,
+};
 use kn_terrain::{Commit, Terrain, Weather};
 use kn_terrain_soil::{Ledger, SoilKind};
 use kn_terrain_world::{GRAVITY, MacroCell, MacroMap, MacroTile, Strata, World as Ground};
@@ -129,7 +132,7 @@ impl Vehicle {
     /// front wheels steered to it by the Stanley rule, and its drive pushing every wheel along its own heading with the
     /// same force, at its axle. Its wheels hold it across and to its heading; no row twists it or pushes it sideways
     /// (§265).
-    fn drive(&mut self, world: &mut World) -> bool {
+    fn drive(&mut self, world: &mut impl Burden) -> bool {
         let Some(pose) = world.pose(self.body) else { return false };
         let h = world.settings().step.value();
         self.time += h;
@@ -176,18 +179,14 @@ impl Vehicle {
 }
 
 impl Halved for Vehicle {
-    fn begin(&mut self, world: &mut World) {
-        let _ = self.drive(world);
-    }
-
-    fn look(&mut self, world: &World, ground: &Ground) {
+    fn look(&mut self, world: &World, ground: &Ground) -> Notes {
+        let mut book = Notebook::new(world);
+        let _ = self.drive(&mut book);
         Shoe::all_foresee(&mut self.wheels, world, ground);
-    }
-
-    fn set(&mut self, world: &mut World, ground: &Ground) {
         for wheel in &mut self.wheels {
-            let _ = wheel.prepare(world, ground);
+            let _ = wheel.prepare(&mut book, ground);
         }
+        book.close()
     }
 
     fn tell(&mut self, world: &World, ground: &Ground) -> Vec<Commit> {

@@ -22,7 +22,10 @@
 //! 1994).
 
 use kn_math::{DQuat, DVec3};
-use kn_physics::{BodyDesc, BodyId, ExternalKind, ExternalRowId, Material, Pose, RowSide, Settings, Shape, World};
+use kn_physics::{
+    BodyDesc, BodyId, Burden, ExternalKind, ExternalRowId, Material, Notebook, Notes, Pose, RowSide, Settings, Shape,
+    World,
+};
 use kn_terrain::{Commit, Edit, Terrain, Weather};
 use kn_terrain_soil::{Ledger, SoilKind};
 use kn_terrain_world::{CellPos, GRAVITY, MacroMap, Strata, World as Ground};
@@ -212,7 +215,7 @@ pub(super) struct Rig {
 
 impl Rig {
     /// Sets the drive rows to follow its path, the coming step's point on it moved on at the speed of the moment.
-    fn drive(&mut self, world: &mut World) -> bool {
+    fn drive(&mut self, world: &mut impl Burden) -> bool {
         let Some(pose) = world.pose(self.body) else { return false };
         let h = world.settings().step.value();
         self.time += h;
@@ -230,7 +233,7 @@ impl Rig {
         let facing = libm::atan2(-f.z, f.x);
         let crane = (DVec3::Y, DVec3::ZERO, 0.0, self.mass * GRAVITY * (1.0 - ease));
         let rows = if let Some([rear, front]) = self.axles {
-            let rate = self.steer(world, [rear, front], speed);
+            let rate = self.steer(world.world(), [rear, front], speed);
             // Its wheels hold it to its heading and across it; the drive only pushes it along.
             let ahead = level(pose.rotation * DVec3::X);
             [
@@ -318,21 +321,20 @@ fn cuts(tine: &Tine, working: bool, world: &World) -> bool {
 }
 
 impl Halved for Rig {
-    fn begin(&mut self, world: &mut World) {
-        let _ = self.drive(world);
+    fn look(&mut self, world: &World, ground: &Ground) -> Notes {
+        let mut book = Notebook::new(world);
+        let _ = self.drive(&mut book);
         self.up = drawn::lifted(self.up, !self.working, world.settings().step.value());
-    }
-
-    fn look(&mut self, world: &World, ground: &Ground) {
         Shoe::all_foresee(&mut self.contacts, world, ground);
+        for contact in &mut self.contacts {
+            let _ = contact.prepare(&mut book, ground);
+        }
         let working = self.working;
         self.tines.par_iter_mut().filter(|t| cuts(t, working, world)).for_each(|t| t.foresee(world, ground));
+        book.close()
     }
 
     fn set(&mut self, world: &mut World, ground: &Ground) {
-        for contact in &mut self.contacts {
-            let _ = contact.prepare(world, ground);
-        }
         for tine in &mut self.tines {
             let _ = if cuts(tine, self.working, world) { tine.prepare(world, ground) } else { tine.raise(world) };
         }

@@ -35313,3 +35313,32 @@ Every number stays as it was, bit for bit.
 **Found.** Instructions in T2's step, four frames after 40: 11.56 to 10.86 thousand million, of which the caving pass 0.75 and the wheels' looks 31,300 each for 34,500. A tyre's look
 in C1 takes 64,200 for 91,000. `no_load_near_a_face_is_told_it_has_none` asks four hundred loads among pits and finds no face passed over. Shortening the cells under a wheel by a span along each
 row was tried and cost half as much again as it saved, so it is not in.
+
+## 1472. What waited its turn in a ground's step goes to its machines, and uneven loops go out in small pieces (`kn-terrain` `step/apart.rs`, `kn-terrain-world` `world/apart.rs`, `spread.rs`, `cave/`, `kn-physics` `world/notes.rs`, `kn-couple-traction`, `kn-stress` `terrain/site.rs`; S15, S17 to S19, S25) (2026-12-25)
+
+Every number stays as it was, bit for bit.
+
+**What cost.** Four threads took T2's ground 1.6 times as fast as one, T6's 1.3 times. Clocks in the step showed why:
+
+- Sorting a step's edits by the bodies that made them, lending each party of bodies its ground and taking it back were one thread's work: 0.75 of T2's 8.8 ms a step.
+- Setting the 400 tyres of C1 took one thread 2 of 6.6 ms a step.
+- Rayon cuts a loop into as many pieces as there are threads, and of T6's 36 machines the four dozers, each worth a dozen of the others, stand side by side in its list: three threads waited
+  for the one that had them.
+
+**What was done.**
+
+- `Terrain::step_told` takes each machine's edits as the list that machine told, and the list is what parties are made of: the ground it reaches is found beside the others', and no edit is
+  moved from list to list.
+- `World::apart` finds the patches and blocks each party is lent in one walk over the directory (`Directory::lend`), and the party's own thread moves them out and back.
+- `Halved::look` writes down the rows a machine wants for the coming step in a `Notebook`, and only putting them on the world is done in turn. A tyre that wants a row that is not there yet (its first
+  kerb, wall or deep rut) is left to its turn (`GroundTyre::all_noted`, `prepare_left`), for the world gives a row its number.
+- Loops whose turns are uneven go out in forty pieces or more (`most`): machines, parties, banks, heaps.
+
+**What else was found on the way.**
+
+- **A bank that is nowhere high enough.** Of the crests that could see what a wheel had moved, 263 a patch were asked what soil they hold, for the flattest slope any soil has let them through. The flattest slope
+  and the least height are now those of the kinds the patch is made of (`FinePatch::kinds`), and an eighth of a patch square whose highest cell stands no more than that height over the lowest near it is passed over whole
+  (`Around::high`). The look at T2's banks takes 0.36 ms a step for 0.60.
+- **Springing soil.** How deep a rut was pressed before the soil came back (§529) was found by forty halvings of a curve with a power in it. Under one layer the root is found by secants, or in closed form where the ground was
+  not pressed yet, and only the middles near it are looked at (`halved_near`, §1274): 6 to 19 looks, the same bits over 144 soils and depths.
+- **A track's points.** A station's sixteen points lie in some five cells, and what a cell yields at is asked once.

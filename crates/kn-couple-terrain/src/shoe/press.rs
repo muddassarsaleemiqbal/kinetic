@@ -36,7 +36,7 @@
 //! sinks no further (Holm 1969, multi-pass).
 
 use kn_math::{DQuat, DVec3};
-use kn_physics::{BodyId, ExternalKind, ExternalRowId, JointError, Pose, RowSide, World};
+use kn_physics::{BodyId, Burden, ExternalKind, ExternalRowId, JointError, Pose, RowSide, World};
 use kn_terrain::{
     Ahead, Commit, Edit, compaction_ahead, firm_beside, founded, ground_ahead, plane_rut_edits, remembered_on,
     rim_rut_edits, rolled_edits, rut_floor, sample, snow_ahead,
@@ -378,8 +378,8 @@ impl Shoe {
 
     /// Sets the rows for the coming step from what lies under the patch on `ground`. False where the body is gone or
     /// the world refused a row.
-    pub fn prepare(&mut self, world: &mut World, ground: &Ground) -> bool {
-        let Some(holds) = self.foreseen.take().or_else(|| self.look(world, ground)) else { return false };
+    pub fn prepare(&mut self, world: &mut impl Burden, ground: &Ground) -> bool {
+        let Some(holds) = self.foreseen.take().or_else(|| self.look(world.world(), ground)) else { return false };
         let side = |(force, moment)| [RowSide::Body { body: self.body, force, point: holds.at, moment }];
         let mut rows = self.rows.into_iter().zip(holds.ways).zip(holds.kinds);
         let set = rows.all(|((row, way), kind)| {

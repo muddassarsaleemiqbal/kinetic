@@ -14,7 +14,9 @@
 //! gravel by volume; its first seconds are its slump to repose.
 
 use kn_math::DVec3;
-use kn_physics::{BodyDesc, BodyId, ExternalKind, ExternalRowId, Material, Pose, RowSide, Settings, Shape, World};
+use kn_physics::{
+    BodyDesc, BodyId, ExternalKind, ExternalRowId, Material, Notes, Pose, RowSide, Settings, Shape, World,
+};
 use kn_terrain::{Commit, Edit, Terrain, Weather};
 use kn_terrain_soil::{Ledger, SoilKind, ticks_in};
 use kn_terrain_world::{CELL, CellPos, MacroCell, MacroMap, MacroTile, Strata, UNIT, World as Ground};
@@ -136,11 +138,12 @@ impl Halved for Dozer {
         }
     }
 
-    fn look(&mut self, world: &World, ground: &Ground) {
+    fn look(&mut self, world: &World, ground: &Ground) -> Notes {
         Shoe::all_foresee(&mut self.shoes, world, ground);
         if self.leg == 0 {
             self.blade.foresee(world, ground);
         }
+        Notes::default()
     }
 
     fn set(&mut self, world: &mut World, ground: &Ground) {

@@ -305,13 +305,11 @@ impl World {
             .externals
             .get(ri)
             .is_some_and(|e| matches!(e.kind, ExternalKind::Bounded { .. } | ExternalKind::Series { .. }));
-        let c = cohesion.value();
-        let valid = mu.is_finite() && mu >= 0.0 && c.is_finite() && c >= 0.0;
-        if row == normal || !live(row) || !live(normal) || !capped || !valid {
+        if row == normal || !live(row) || !live(normal) || !capped || !rubs(mu, cohesion) {
             self.refused += 1;
             return false;
         }
-        let law = Some(kn_articulation::Coulomb { normal: normali, mu, cohesion: c });
+        let law = Some(kn_articulation::Coulomb { normal: normali, mu, cohesion: cohesion.value() });
         // Set again unchanged each step by a contact whose ground is the same, it leaves a sleeping body asleep.
         if let Some(e) = self.externals.get_mut(ri).filter(|e| e.coulomb != law) {
             e.coulomb = law;
@@ -506,4 +504,10 @@ const fn moved_kind(mut kind: ExternalKind, moved: f64) -> ExternalKind {
         _ => {}
     }
     kind
+}
+
+/// Whether friction of coefficient `mu` with `cohesion` is a law at all.
+pub(super) fn rubs(mu: f64, cohesion: Newtons) -> bool {
+    let holds = |n: f64| n.is_finite() && n >= 0.0;
+    holds(mu) && holds(cohesion.value())
 }

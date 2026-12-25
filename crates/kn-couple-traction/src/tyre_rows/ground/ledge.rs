@@ -165,14 +165,19 @@ pub(super) fn felt(
     let over = |lane: f64, along: f64| slopes[0] * along + slopes[1] * lane;
     let mut walk = ground.walk();
     let mut known: Vec<(CellPos, f64, bool)> = Vec::with_capacity(4 * LINE);
-    let mut smooth = |lane: f64, &(cell, from, to): &(CellPos, f64, f64)| {
-        let known = known.iter().rev().find(|k| k.0 == cell).copied().unwrap_or_else(|| {
+    // How high each cell stands and whether it is hard, each looked up once.
+    let mut look = |cell: CellPos| {
+        let new = known.iter().rev().find(|k| k.0 == cell).copied().unwrap_or_else(|| {
             let spot = walk.spot(cell);
             let new = (cell, bank(&spot), is_rock(&spot));
             known.push(new);
             new
         });
-        !known.2 && known.1 <= floor + over(lane, 0.5 * (from + to)) + FACE
+        (new.1, new.2)
+    };
+    let mut smooth = |lane: f64, &(cell, from, to): &(CellPos, f64, f64)| {
+        let (stands, rigid) = look(cell);
+        !rigid && stands <= floor + over(lane, 0.5 * (from + to)) + FACE
     };
     if side.0 == 0.0 && lines.iter().all(|(lane, line)| line.iter().all(|at| smooth(*lane, at))) {
         return Felt { road: None, wall, rock, side, split };
@@ -187,9 +192,8 @@ pub(super) fn felt(
         for (cell, from, to) in cells {
             let mid = 0.5 * (from + to);
             let rise = over(lane, mid);
-            let spot = ground.spot(cell);
-            let solid = bank(&spot) - rise;
-            let rigid = is_rock(&spot);
+            let (stands, rigid) = look(cell);
+            let solid = stands - rise;
             let mut height = if rigid { solid } else { solid.min(floor) };
             if rigid && height > lowest + CLIMBS * wheel.free {
                 let into = into(wheel, height, (from, to));
@@ -198,8 +202,10 @@ pub(super) fn felt(
             } else {
                 rock |= rigid;
             }
-            let climbs = !rigid && solid <= lowest + CLIMBS * wheel.free;
-            let firm = climbs.then(|| presses.lip(ground, &spot, floor + rise)).flatten().map(|h| h - rise);
+            // Most soil stands no face over the floor, and has no lip.
+            let climbs = !rigid && solid <= lowest + CLIMBS * wheel.free && stands > floor + rise + FACE;
+            let firm =
+                climbs.then(|| presses.lip(ground, &ground.spot(cell), floor + rise)).flatten().map(|h| h - rise);
             row.push(Stretch { from, to, height, firm });
         }
         lip |= lipped(&mut row);

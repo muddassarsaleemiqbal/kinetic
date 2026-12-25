@@ -4,7 +4,8 @@ use kn_couple_traction::GroundTyre;
 use kn_math::{DQuat, DVec3};
 use kn_net::fluid::DIESEL;
 use kn_physics::{
-    BodyId, Compliance, ExternalKind, ExternalRowId, JointDesc, JointId, JointKind, JointMotion, Pose, RowSide, World,
+    BodyId, Compliance, ExternalKind, ExternalRowId, JointDesc, JointId, JointKind, JointMotion, Notes, Pose, RowSide,
+    World,
 };
 use kn_storage::tank::{Shape as TankShape, TankSpec};
 use kn_terrain::Commit;
@@ -372,13 +373,13 @@ impl Halved for Hauler {
         }
     }
 
-    fn look(&mut self, world: &World, ground: &Ground) {
-        GroundTyre::all_foresee(&mut self.tyres, world, ground);
+    fn look(&mut self, world: &World, ground: &Ground) -> Notes {
+        GroundTyre::all_noted(&mut self.tyres, world, ground)
     }
 
     fn set(&mut self, world: &mut World, ground: &Ground) {
         for tyre in &mut self.tyres {
-            let _ = tyre.prepare(world, ground);
+            let _ = tyre.prepare_left(world, ground);
         }
     }
 

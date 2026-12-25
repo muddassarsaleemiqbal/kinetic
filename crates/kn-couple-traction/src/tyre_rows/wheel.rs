@@ -1,7 +1,7 @@
 //! A tyre on a wheel: its size, its rows and the state its last step left.
 
 use kn_math::DVec3;
-use kn_physics::{BodyId, ExternalKind, ExternalRowId, JointError, JointId, RowSide, World};
+use kn_physics::{BodyId, Burden, ExternalKind, ExternalRowId, JointError, JointId, RowSide, World};
 use kn_tyre::load::{Alignment, Camber};
 use kn_tyre::relax::{CarcassStiffness, Transport};
 use kn_tyre::size::Generated;
@@ -183,12 +183,13 @@ impl Tyre {
 
     /// Puts its road's rows on deck `on` or, with none, on the ground alone, where they are not there already. The wheel's
     /// own shape and the deck's leave each other alone meanwhile. False if the world refused a row.
-    pub(super) fn stand_on(&mut self, world: &mut World, on: Option<BodyId>) -> bool {
+    pub(super) fn stand_on(&mut self, world: &mut impl Burden, on: Option<BodyId>) -> bool {
         let [normal, along, across, rolling, brake, turn] = self.rows;
         // A deck taken out of the world took the rows on it along.
-        if on == self.on && (on.is_none() || world.external_row_rate(normal).is_some()) {
+        if on == self.on && (on.is_none() || world.world().external_row_rate(normal).is_some()) {
             return true;
         }
+        let Some(world) = world.whole() else { return false };
         let Some(pose) = world.pose(self.wheel) else { return false };
         for row in [normal, along, across, rolling, turn] {
             world.remove_external_row(row);

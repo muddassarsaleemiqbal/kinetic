@@ -7,6 +7,7 @@ use kn_terrain_world::{
 };
 use kn_units::{KilogramsPerCubicMeter, Meters, MetersPerSecond, Newtons, Pascals, Seconds};
 
+use super::apart::by_body;
 use super::stream::Behind;
 use crate::weather::{Weather, weather_over, weather_tick};
 
@@ -342,17 +343,30 @@ impl Terrain {
     ///
     /// The result is the same however `commits` arrives and on any number of threads.
     pub fn step(&mut self, commits: Vec<Commit>, weather: &Weather, dt: Seconds) -> StepReport {
+        self.step_told(Vec::new(), commits, weather, dt)
+    }
+
+    /// [`Self::step`] with most of the commits `told` in lists, one for each machine, and the `rest` as they come. Lists, and bodies among the rest, that cannot
+    /// reach one another's ground are done side by side.
+    pub fn step_told(
+        &mut self,
+        mut told: Vec<Vec<Commit>>,
+        rest: Vec<Commit>,
+        weather: &Weather,
+        dt: Seconds,
+    ) -> StepReport {
+        told.append(&mut by_body(rest));
         // What bears on the ground is asked for in the steps that check its faces, so a contact gives its load in every step.
         let bears = |c: &Commit| match c.edit {
             Edit::Bear { cell, load, breadth } => Some((c.turn(), Bearing { cell, load, breadth })),
             _ => None,
         };
         let checks = self.step.is_multiple_of(RELAX_EVERY);
-        let mut loads: Vec<_> = commits.iter().filter(|_| checks).filter_map(bears).collect();
+        let mut loads: Vec<_> = told.iter().flatten().filter(|_| checks).filter_map(bears).collect();
         loads.sort_by_key(|load| load.0);
         let loads: Vec<Bearing> = loads.into_iter().map(|load| load.1).collect();
-        self.meet(&commits);
-        self.change(commits, dt);
+        self.meet(&told);
+        self.change(told, dt);
         let mut report = StepReport::default();
         if checks {
             report.caved = cave_pass(&mut self.world).saturating_add(bear_pass(&mut self.world, &loads));

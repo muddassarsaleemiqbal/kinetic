@@ -10,7 +10,7 @@ use kn_terrain_soil::{Ledger, SoilKind};
 use crate::coord::{BLOCK_CELLS, BlockKey, CellPos, DIRS};
 use crate::loose::{BLOCK_AREA, LooseBlock};
 use crate::relax::plan::{Plan, plan_block};
-use crate::spread::least;
+use crate::spread::{least, most};
 use crate::world::World;
 
 /// Runs one relaxation pass over the awake blocks and returns how many cells flowed.
@@ -20,7 +20,9 @@ pub fn relax_pass(world: &mut World) -> usize {
     }
     let plans: Vec<Plan> = {
         let w: &World = world;
-        w.active.par_iter().with_min_len(least(w.active.len(), 80)).map(|&k| plan_block(w, k)).collect()
+        let least = least(w.active.len(), 12);
+        let each = w.active.par_iter().with_min_len(least).with_max_len(most(w.active.len(), least));
+        each.map(|&k| plan_block(w, k)).collect()
     };
     let flowed = plans.iter().map(|p| p.moving.iter().map(|w| w.count_ones()).sum::<u32>()).sum::<u32>();
     // Make every block a flow reaches, and the patches around it, before anything is written.

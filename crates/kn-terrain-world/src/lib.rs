@@ -34,7 +34,7 @@ pub use patch::{Depths, FinePatch, PATCH_AREA, PUDDLE_MAX_NM, RoadFilm, SnowCove
 pub use press::{PRESSURE_HIGH, PRESSURE_LOW, as_remembered};
 pub use relax::{SETTLE, START_MARGIN, relax_pass};
 pub use save::{REGION_PATCHES, RegionKey, SaveError};
-pub use spread::least;
+pub use spread::{least, most};
 pub use stow::Stowed;
 pub use strata::Strata;
 pub use worked::{Design, Worked};
