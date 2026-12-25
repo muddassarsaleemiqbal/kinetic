@@ -109,6 +109,21 @@ fn at_most_four_are_pinned_and_a_synchronous_pin_promotes_at_once() {
     assert_eq!(m.tier(SimEntityId(5)), Some(SimLod::Lumped));
 }
 
+/// A camera turned on a machine a long way off has it built first, off the simulation's threads, and at full detail as soon
+/// as that is taken up.
+#[test]
+fn a_cameras_pin_waits_for_the_build() {
+    let id = SimEntityId(1);
+    let mut m = Manager::new(WorkUnits(10_000));
+    m.add(id, costs(6_000), SimLod::Lumped);
+    let filmed = [(id, Inputs { pins: PinMask::CAMERA_FOCUS_ZOOM, ..at(250_000) })];
+    let e = m.evaluate(4, [0; 3], &filmed);
+    assert_eq!((e.prefetch, m.tier(id)), (vec![(id, SimLod::Reduced)], Some(SimLod::Lumped)));
+    m.prepared(id, SimLod::Reduced);
+    let _ = m.evaluate(16, [0; 3], &filmed);
+    assert_eq!(m.tier(id), Some(SimLod::Full));
+}
+
 #[test]
 fn a_build_is_taken_up_at_its_tick_whatever_its_workers_speed() {
     let run = |threads: usize| {

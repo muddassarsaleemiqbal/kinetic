@@ -1,4 +1,4 @@
-# A fresh review of thirty-one small crates (quality gate row W3)
+# A fresh review of thirty-six small crates (quality gate row W3)
 
 Static review at 12e2142b by a session that wrote none of them (session 5), reading the code against the sources it cites and working the
 limits by hand. Locations are under each crate's `src/`.
@@ -237,3 +237,21 @@ Notes, left as they are:
 Checked and right: the Jacobi rotation and its scale; the radix-2 passes and the grid's strides; the secant's nought and the proof that no look was spared wrongly; Smith's quotient; disjoint sets under their lowest member; every product of units; a frame's cant and grade; a diamond's Newton step and its flangeways; a frog's throat; a bed's least movement;
 the joints' cusps; the roughness's spectra and their sum of waves; the grease that a flange and a rail share, metre for metre; a rotor's rings and their areas; a sensor's lag, wander and white noise; the laser's servo and its slopes' signs; a gyro's drift with the earth's turn; a split stem's inertia; a cone's and a capsule's frontal area;
 the wire under a fallen stem; Feyrer's lives with their two factors; a whipping end's speed; the strap's slip, a quadratic with one root in range; the overrun brake's threshold and gain; the choke's table; a turn that sinks.
+
+## The third round: kn-lod-core, kn-lod-net, kn-lod-manager, kn-lod-mech and kn-lod-systems
+
+Read at c3bda01d by the same session, which wrote none of them. Two small faults, both mended.
+
+- **A gauge's or a camera's pin did not wait for its build** (kn-lod-manager, `plan.rs`). The design has two kinds of pin (`lod.md` §3.1): one seen on the step promotes at once, one that the player puts there promotes from a prepared tier, its heavy data built off the simulation's threads in the quarter of a second
+  it takes to put it on. The manager held only the unpinned to that, so a camera turned on a machine 250 m off promoted it in one step with nothing built, and asked for no build. It asks now, and holds it where it is until the build is taken up.
+- **A near vehicle rolled back left its wheel at an angle under nought** (kn-lod-systems, `step.rs`), where its field promises 0 to a turn.
+
+Notes, left as they are:
+
+1. A `Reduction` finds which nodes are its own when it is attached. An element put on one of those later, or one that was parked elsewhere and comes back, is not seen by `renew`: whoever does that attaches it anew. Its one caller, the street, does neither.
+2. A budget demotion that the frame's allowance puts off counts as made in that evaluation's total. The next evaluation counts it again, so the total is right a sixtieth of a second later.
+3. A statistical vehicle behind one that has foundered or waits aloft takes nothing for its leader, not the next one on. Only one route in a lane has either, and nothing overtakes there.
+
+Checked and right: the integer square root and priority, whose products stay under 2¹²⁷ at a thousand kilometres; the pins' axis test in whole numbers; the bands' edges and dwells; the queue's allowances; the preparation pool's order; Kron's reduction, its injections and what it restores; the Ward equivalent's band and its catching up;
+the linkage's rows, its least motion and its virtual work; a slide's stiffness and strays; what a reduced frame carries of the parts taken out; the locker's waits; the truck's balance over a step with its wheels and flywheel in it; the car-following law and the signals' braking curve; Bekker's sinkage and what two ruts hold back; the screw's turns, a quadratic on
+the interval that holds them; the heat's three stretches; the hull's cubics and its metacentre; a shown pose between steps.

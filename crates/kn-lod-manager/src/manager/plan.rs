@@ -46,8 +46,9 @@ impl Manager {
             let Some((_, i)) = inputs.iter().find(|(id, _)| *id == e.id) else { continue };
             (s.to, s.urgency) = self.propose(e, s, i, tick);
             let ready = if e.prepared <= SimLod::Reduced { SimLod::Full } else { e.prepared };
-            if !s.pinned && s.urgency != Urgency::Now && s.to < e.current && needs_prep(e.current, s.to) {
-                // Held at what is ready until the build is taken up.
+            if s.urgency != Urgency::Now && s.to < e.current && needs_prep(e.current, s.to) {
+                // Held at what is ready until the build is taken up; a gauge's or a camera's pin too, which promotes from a
+                // prepared tier (`lod.md` §3.1).
                 if s.to < ready {
                     prefetch.push((e.id, s.to.max(SimLod::Reduced)));
                     s.to = ready.max(s.to);

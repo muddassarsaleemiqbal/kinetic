@@ -220,6 +220,8 @@ pub(crate) fn booked(a: &StatAgent, kind: &Archetype, around: Around<'_>, asked:
 /// Vehicle `a` having gone `run` metres on along `ring`, now at speed `v`.
 pub(crate) fn moved(a: &StatAgent, ring: &Ring, radius: f64, (run, v): (f64, f64)) -> StatAgent {
     let turn = libm::fmod(a.wheel.value() + run / radius, core::f64::consts::TAU);
+    // A near one's body may have rolled back.
+    let turn = if turn < 0.0 { turn + core::f64::consts::TAU } else { turn };
     StatAgent {
         at: Meters::new(ring.wrap(a.at.value() + run)),
         speed: MetersPerSecond::new(v),
