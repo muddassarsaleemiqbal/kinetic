@@ -151,10 +151,8 @@ impl World {
     pub(super) fn detect_active(&mut self) {
         let dt = self.span();
         let epoch = (self.touching(), self.moves);
-        let stable = !self.active.full
-            && self.active.valid
-            && self.active.epoch == epoch
-            && self.active.mask.iter().copied().eq(self.trees.iter().map(|t| t.asleep));
+        let stable =
+            !self.active.full && self.active.valid && self.active.epoch == epoch && self.sleep_as(&self.active.mask);
         if !stable {
             let pairs = phase("broad", || self.broad_phase());
             phase("narrow", || self.narrow_phase(&pairs));
@@ -204,7 +202,7 @@ impl World {
         {
             return;
         }
-        self.active.mask = self.trees.iter().map(|t| t.asleep).collect();
+        self.active.mask = self.sleepers();
         self.active.bodies = bodies;
         self.active.edges = self.active_edges();
         self.active.runs = self.awake_runs();

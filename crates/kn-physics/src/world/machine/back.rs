@@ -12,8 +12,8 @@ use rayon::prelude::*;
 
 /// The trees worth a thread's while, their places read back.
 const TREES: usize = 64;
-/// The islands worth one's while, their parts looked over.
-const ISLANDS: usize = 64;
+/// The machines worth one's while, only looked at.
+const MACHINES: usize = 64;
 /// The joints or the rows worth one's while, their loads read back.
 const LISTED: usize = 512;
 
@@ -148,10 +148,10 @@ impl World {
             return false;
         }
         self.take_loads(built, h);
-        let trees = &self.trees;
-        built.islands.par_iter_mut().with_min_len(ISLANDS).for_each(|island| {
+        let whole = built.islands.par_iter_mut().filter(|i| matches!(i.works, Works::Whole(_)));
+        whole.for_each(|island| {
             for part in &mut island.bodies {
-                part.told = trees.get(part.tree).and_then(|t| t.links.get(part.link)).map(|l| (l.pose, l.v));
+                part.told = self.trees.get(part.tree).and_then(|t| t.links.get(part.link)).map(|l| (l.pose, l.v));
             }
         });
         true
@@ -168,13 +168,12 @@ impl World {
             };
             i.bodies.iter().filter(|p| !stands(p)).map(|p| p.tree).collect::<Vec<_>>()
         };
-        let mut lost: Vec<usize> = built
-            .islands
-            .par_iter()
-            .with_min_len(ISLANDS)
-            .filter(|i| !matches!(&i.works, Works::Whole(s) if s.whole()))
-            .flat_map_iter(gone)
-            .collect();
+        let stand = |i: &&Island| match &i.works {
+            Works::Whole(solver) => solver.whole(),
+            Works::Axles(axles) => axles.all_stand(),
+        };
+        let mut lost: Vec<usize> =
+            built.islands.par_iter().with_min_len(MACHINES).filter(|i| !stand(i)).flat_map_iter(gone).collect();
         lost.dedup();
         for &t in &lost {
             self.faults += 1;
@@ -293,12 +292,12 @@ impl World {
 
     /// The end of a step the machine solver took: the forces put on it spent, and its pins' friction by their load.
     pub(crate) fn machine_finish(&mut self) {
-        for l in self.trees.iter_mut().flat_map(|t| &mut t.links) {
+        self.trees.par_iter_mut().with_min_len(LISTED).flat_map_iter(|t| &mut t.links).for_each(|l| {
             (l.force, l.torque) = (DVec3::ZERO, DVec3::ZERO);
             for r in &mut l.riders {
                 (r.force, r.torque) = (DVec3::ZERO, DVec3::ZERO);
             }
-        }
+        });
         self.update_anchors();
         self.rub_bearings();
     }

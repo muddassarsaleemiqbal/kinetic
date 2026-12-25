@@ -56,7 +56,7 @@ impl World {
     /// by what its bodies' speeds could at most give ([`World::could_turn`]); of a pile's settling pairs, that is all.
     ///
     /// Only pairs with a body of `whose` count.
-    pub(super) fn impact_turn(&self, limit: f64, whose: Whose) -> f64 {
+    pub(super) fn impact_turn(&self, limit: f64, whose: Whose<'_>) -> f64 {
         let step = self.settings.step.value();
         // On the thread pool, in chunks: one after another, scene H's 10,000 settling boxes took 12 % longer a step.
         self.contacts

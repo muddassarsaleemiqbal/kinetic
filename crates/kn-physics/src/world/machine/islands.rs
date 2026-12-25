@@ -324,11 +324,20 @@ impl World {
             })
             .collect();
         let mut built = Built { islands, seats };
-        (self.share_rows(&mut built) && self.share_touches(&mut built)).then_some(built)
+        if !(self.share_rows(&mut built) && self.share_touches(&mut built)) {
+            return None;
+        }
+        for island in &mut built.islands {
+            if let Works::Axles(axles) = &mut island.works {
+                self.mark_steady(axles, &island.own);
+            }
+        }
+        Some(built)
     }
 
     /// The machine of a draft, by its shafts alone where it is `axles`.
     fn island(&self, draft: Draft, axles: Option<Axles>) -> Island {
+        let usual = kn_implicit::Settings::default();
         let settings = kn_implicit::Settings {
             step: self.settings.step.value(),
             gravity: self.settings.gravity,
@@ -336,8 +345,8 @@ impl World {
             cargo: false,
             sleep: false,
             // Handing a car's few columns to other threads costs more than they do.
-            shares: usize::from(draft.bodies.len() < SHARED),
-            ..kn_implicit::Settings::default()
+            shares: if draft.bodies.len() < SHARED { 1 } else { usual.shares },
+            ..usual
         };
         let whole = || {
             let mut solver = Solver::new(&draft.model, settings);

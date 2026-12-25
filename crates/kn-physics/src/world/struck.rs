@@ -13,7 +13,7 @@
 //! long as its section is deep. Until it breaks it holds the struck side to the other, so the blow's impulse goes through it
 //! whole: what struck pays that energy against the side that was not struck, and strikes the freed one with what is left.
 
-use kn_articulation::{JointPlace, Tree};
+use kn_articulation::{JointEntry, JointPlace, Tree};
 use kn_body::{Place, Pose, Sv};
 use kn_contact::PairEntry;
 use kn_math::DVec3;
@@ -50,13 +50,15 @@ impl World {
     /// holds, and hard enough that some member of it could break: the whole blow, of all the mass on each side, met within
     /// one step at its full lever about the member's joint, on top of what the member carries. No blow loads a member more.
     pub(super) fn blow_foreseen(&self) -> bool {
+        // Most worlds have no member at all.
+        let holds = |j: &JointEntry| j.desc.member.is_some() && j.place != JointPlace::Broken;
+        if !self.joints.par_iter().with_min_len(PAIR_CHUNK).any(holds) {
+            return false;
+        }
         // Each tree's members, by their joints.
         let mut held: Vec<Vec<usize>> = vec![Vec::new(); self.trees.len()];
         let mut any = false;
-        for (ji, j) in self.joints.iter().enumerate().filter(|(_, j)| j.desc.member.is_some()) {
-            if j.place == JointPlace::Broken {
-                continue;
-            }
+        for (ji, _) in self.joints.iter().enumerate().filter(|(_, j)| holds(j)) {
             for t in self.joint_trees(ji) {
                 if let Some(slot) = held.get_mut(t) {
                     slot.push(ji);

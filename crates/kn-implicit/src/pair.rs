@@ -17,6 +17,8 @@ mod face;
 mod ground;
 mod kept;
 mod reduce;
+#[cfg(test)]
+mod tests;
 mod warm;
 
 use ground::collect_loose_ground;
@@ -80,9 +82,12 @@ pub(crate) struct PairState {
     pub kkt_impulses: Vec<(DVec3, DVec3)>,
     /// Indices into `kkt_impulses` currently holding non-zero reactions (avoids scanning/zeroing all bodies).
     kkt_touched: Vec<usize>,
-    /// Reusable broad-phase AABB scratch buffers (`boxes` for group-0 or all, `grp_boxes` when `single_group`).
-    boxes: Vec<(usize, DVec3, DVec3)>,
-    grp_boxes: Vec<(usize, DVec3, DVec3)>,
+    /// Reusable broad-phase AABB scratch buffers (`boxes` for group-0 or all, `grp_boxes` when `single_group`), filled anew each step
+    /// (left out of a save).
+    #[serde(skip)]
+    boxes: Vec<Boxed>,
+    #[serde(skip)]
+    grp_boxes: Vec<Boxed>,
     /// Per-step cached world rotation matrices `DMat3::from_quat(b.q)`, shared by broad and narrow phase.
     rot_cache: Vec<DMat3>,
     /// Reusable candidate pair scratch buffer.
@@ -121,6 +126,18 @@ fn tangents(n: DVec3) -> (DVec3, DVec3) {
 /// Effective carrier body index (itself unless merged as P5 cargo onto a carrier).
 fn carrier_of(bodies: &[Body], idx: usize) -> usize {
     bodies.get(idx).and_then(|b| b.merged_into).unwrap_or(idx)
+}
+
+/// A body and the corners of the box round it, the least and the greatest.
+type Boxed = (usize, DVec3, DVec3);
+
+/// The axis that `boxes` are spread the widest along: rows of machines stand along one, and swept along another every box meets every other.
+fn widest(boxes: &[Boxed]) -> usize {
+    let none = (DVec3::INFINITY, DVec3::NEG_INFINITY);
+    let (lo, hi) = boxes.iter().fold(none, |(lo, hi), b| (lo.min(b.1), hi.max(b.1)));
+    let spread = hi - lo;
+    let wider = |a: usize, b: usize| if spread[b] > spread[a] { b } else { a };
+    wider(wider(0, 1), 2)
 }
 
 /// O(1) tight world-space AABB `(min, max)` of body `b` expanded by `grow` from its precomputed local AABB and
@@ -340,14 +357,25 @@ impl PairState {
                 }
             }
         }
-        self.boxes.sort_unstable_by(|x, y| x.1.x.total_cmp(&y.1.x).then_with(|| x.0.cmp(&y.0)));
+        self.sweep_boxes(bodies, group_of);
+        self.pairs_buf.sort_unstable();
+    }
+
+    /// The pairs of boxes that overlap and may collide, along the axis the boxes are spread the widest on (`docs/decisions.md` §1549).
+    fn sweep_boxes(&mut self, bodies: &[Body], group_of: &[Option<usize>]) {
+        let k = widest(&self.boxes);
+        let apart = |(lo_a, hi_a): (DVec3, DVec3), (lo_b, hi_b): (DVec3, DVec3)| {
+            lo_b.cmpgt(hi_a).any() || hi_b.cmplt(lo_a).any()
+        };
+        let in_order = |x: &Boxed, y: &Boxed| x.1[k].total_cmp(&y.1[k]).then_with(|| x.0.cmp(&y.0));
+        self.boxes.sort_unstable_by(in_order);
         for idx in 0..self.boxes.len() {
             let Some(&(ia, lo_a, hi_a)) = self.boxes.get(idx) else { continue };
             for &(ib, lo_b, hi_b) in self.boxes.iter().skip(idx + 1) {
-                if lo_b.x > hi_a.x {
+                if lo_b[k] > hi_a[k] {
                     break;
                 }
-                if lo_b.y > hi_a.y || hi_b.y < lo_a.y || lo_b.z > hi_a.z || hi_b.z < lo_a.z {
+                if apart((lo_a, hi_a), (lo_b, hi_b)) {
                     continue;
                 }
                 let (a, b) = if ia < ib { (ia, ib) } else { (ib, ia) };
@@ -357,17 +385,17 @@ impl PairState {
             }
         }
         if self.single_group && !self.boxes.is_empty() && !self.grp_boxes.is_empty() {
-            self.grp_boxes.sort_unstable_by(|x, y| x.1.x.total_cmp(&y.1.x).then_with(|| x.0.cmp(&y.0)));
+            self.grp_boxes.sort_unstable_by(in_order);
             let mut g_start = 0_usize;
             for &(ia, lo_a, hi_a) in &self.boxes {
-                while g_start < self.grp_boxes.len() && self.grp_boxes.get(g_start).is_some_and(|g| g.2.x < lo_a.x) {
+                while g_start < self.grp_boxes.len() && self.grp_boxes.get(g_start).is_some_and(|g| g.2[k] < lo_a[k]) {
                     g_start += 1;
                 }
                 for &(ib, lo_b, hi_b) in self.grp_boxes.iter().skip(g_start) {
-                    if lo_b.x > hi_a.x {
+                    if lo_b[k] > hi_a[k] {
                         break;
                     }
-                    if hi_b.x < lo_a.x || lo_b.y > hi_a.y || hi_b.y < lo_a.y || lo_b.z > hi_a.z || hi_b.z < lo_a.z {
+                    if apart((lo_a, hi_a), (lo_b, hi_b)) {
                         continue;
                     }
                     let (a, b) = if ia < ib { (ia, ib) } else { (ib, ia) };
@@ -377,7 +405,6 @@ impl PairState {
                 }
             }
         }
-        self.pairs_buf.sort_unstable();
     }
 
     fn pair_eligible(&self, a: usize, b: usize, bodies: &[Body], group_of: &[Option<usize>]) -> bool {

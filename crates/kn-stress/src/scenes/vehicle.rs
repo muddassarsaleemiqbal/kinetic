@@ -21,21 +21,26 @@ use crate::composite::{Composite, Part};
 use crate::implicit::scene::{FleetIsland, ImplicitIsland, ImplicitScene};
 use crate::scenes::{harness, hydraulics};
 
-/// Scene I at scale `k`: `k` rows of wagons, `k` times the hydraulics (on `kn-implicit` + P2 linear/secant) and
-/// harness, stepped as whole-frame parallel islands.
+/// Scene I at scale `k`: `k` such vehicles side by side, each its train, its hydraulics and its harness, on `kn-implicit` with P2's
+/// linear and secant networks, stepped as whole-frame parallel islands. Nothing joins one vehicle to the next, nor a vehicle's three
+/// parts: solved as one island of each sort, a scene of eight went eight times through more than a core's cache holds.
 #[must_use]
 pub fn scene(k: u32, seed: u64) -> ImplicitScene {
-    let k = k.max(1);
     let mut islands = Vec::new();
-    if let Some(train) = ImplicitIsland::build_train(k, DVec3::new(0.0, 0.0, -10.0), 1) {
-        islands.push(FleetIsland::Implicit(Box::new(train)));
+    for v in 0..k.max(1) {
+        // Beside the one before: the trains' rows as `Train::lay_down` lays them, the rigs well clear of each other.
+        let (row, beside, seed) =
+            (DVec3::NEG_Z * (4.0 * f64::from(v)), DVec3::X * (50.0 * f64::from(v)), seed.wrapping_add(v.into()));
+        if let Some(train) = ImplicitIsland::build_train(1, DVec3::new(0.0, 0.0, -10.0) + row, 1) {
+            islands.push(FleetIsland::Implicit(Box::new(train)));
+        }
+        if let Some(rig) = ImplicitIsland::build_hydraulics(beside, 16, seed, 1) {
+            islands.push(FleetIsland::Implicit(Box::new(rig)));
+        }
+        let mut stage = Stage::new(crate::scenes::machine::coupled_world());
+        let harness: Box<dyn Movable> = Box::new(harness::Harness::add(&mut stage, 2, seed));
+        islands.push(FleetIsland::Stage(Box::new(Island::new(stage, vec![harness]))));
     }
-    if let Some(rig) = ImplicitIsland::build_hydraulics(DVec3::ZERO, 16 * k, seed, 1) {
-        islands.push(FleetIsland::Implicit(Box::new(rig)));
-    }
-    let mut harness_stage = Stage::new(crate::scenes::machine::coupled_world());
-    let h_part: Box<dyn Movable> = Box::new(harness::Harness::add(&mut harness_stage, 2 * k, seed));
-    islands.push(FleetIsland::Stage(Box::new(Island::new(harness_stage, vec![h_part]))));
     ImplicitScene::new(islands, 4)
 }
 

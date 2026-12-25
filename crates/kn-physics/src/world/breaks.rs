@@ -1,14 +1,42 @@
 //! Members past their ultimate strength break one load path at a time, the worst first, at most
 //! [`BREAKS_A_STEP`] a step (event to event: `docs/research/prevalidate-damage-wear.md` §3.2).
 
-use kn_articulation::JointPlace;
+use kn_articulation::{JointEntry, JointPlace};
+use rayon::prelude::*;
 
 use super::World;
+
+/// Joints a thread takes at a time, to see whether it is a member's.
+const JOINTS_A_TASK: usize = 256;
 
 /// Members broken in one step at most, the worst first; the rest wait for the next. A deterministic cap on the work
 /// a collapse puts on one step (a split and a re-merge each): about 30 a 60 Hz frame, the low end of the 30 to 60 small
 /// breaks a frame `docs/research/prevalidate-damage-wear.md` §1.3 finds a collapse's frame budget allows.
 pub(crate) const BREAKS_A_STEP: usize = 8;
+
+/// Counts, for the welded-fragments design, how near its limit a member sits (`u`, its utilisation): a 32-bit solve moves a load by about a part in
+/// ten million, so only a member inside that band could break a step early or late. And how much of its strength it uses at all, which is what a
+/// margin for the fast path would be set against.
+fn count_nearness(u: f64) {
+    if !kn_math::profile::ENABLED {
+        return;
+    }
+    let band = match (u - 1.0).abs() {
+        d if d <= 1e-7 => "members within a ten-millionth of breaking",
+        d if d <= 1e-5 => "members within a hundred-thousandth of breaking",
+        d if d <= 1e-3 => "members within a thousandth of breaking",
+        d if d <= 1e-2 => "members within a hundredth of breaking",
+        _ => "members further from breaking",
+    };
+    kn_math::profile::count(band, 1);
+    let load = match u {
+        _ if u < 0.1 => "members under a tenth of their strength",
+        _ if u < 0.5 => "members under half their strength",
+        _ if u < 0.9 => "members under nine tenths of their strength",
+        _ => "members over nine tenths of their strength",
+    };
+    kn_math::profile::count(load, 1);
+}
 
 impl World {
     /// Breaks a joint now, as a member past its ultimate breaks (`break_members`), its bodies parted the same way:
@@ -71,41 +99,15 @@ impl World {
         // (utilisation, joint) of every member past ultimate, with those kept from earlier steps; of every tough one
         // that yields, its moment over its plastic moment (`yielding.rs`).
         let mut over: Vec<(f64, usize)> = self.judge_tough();
-        for (ji, j) in self.joints.iter_mut().enumerate() {
-            if j.place == JointPlace::Broken || self.yielding.contains_key(&ji) {
-                continue;
-            }
-            if let Some(m) = j.desc.member {
-                let stress = m.section.stress(&j.desc.on_member(&j.load), &m.material);
-                j.stress = Some(stress);
-                // How near its limit each member sits, for the welded-fragments design: a 32-bit solve moves a load
-                // by about a part in ten million, so only a member inside that band could break a step early or late.
-                if kn_math::profile::ENABLED {
-                    let d = (stress.utilisation - 1.0).abs();
-                    let band = match d {
-                        _ if d <= 1e-7 => "members within a ten-millionth of breaking",
-                        _ if d <= 1e-5 => "members within a hundred-thousandth of breaking",
-                        _ if d <= 1e-3 => "members within a thousandth of breaking",
-                        _ if d <= 1e-2 => "members within a hundredth of breaking",
-                        _ => "members further from breaking",
-                    };
-                    kn_math::profile::count(band, 1);
-                    // And how much of its strength it is using at all, which is what a margin for the fast path
-                    // would be set against.
-                    let u = stress.utilisation;
-                    let load = match u {
-                        _ if u < 0.1 => "members under a tenth of their strength",
-                        _ if u < 0.5 => "members under half their strength",
-                        _ if u < 0.9 => "members under nine tenths of their strength",
-                        _ => "members over nine tenths of their strength",
-                    };
-                    kn_math::profile::count(load, 1);
-                }
-                if stress.utilisation >= 1.0 {
-                    over.push((stress.utilisation, ji));
-                }
-            }
-        }
+        let yielding = &self.yielding;
+        let judge = |(ji, j): (usize, &mut JointEntry)| {
+            let m = j.desc.member.filter(|_| j.place != JointPlace::Broken && !yielding.contains_key(&ji))?;
+            let stress = m.section.stress(&j.desc.on_member(&j.load), &m.material);
+            j.stress = Some(stress);
+            count_nearness(stress.utilisation);
+            (stress.utilisation >= 1.0).then_some((stress.utilisation, ji))
+        };
+        over.par_extend(self.joints.par_iter_mut().enumerate().with_min_len(JOINTS_A_TASK).filter_map(judge));
         for (u, ji) in core::mem::take(&mut self.deferred_breaks) {
             if self.joints.get(ji).is_none_or(|j| j.place == JointPlace::Broken) {
                 continue;

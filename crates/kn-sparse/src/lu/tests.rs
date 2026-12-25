@@ -99,7 +99,39 @@ fn a_solve_at_a_few_unknowns_matches_the_whole_solve_there() {
         for &(i, v) in &few {
             assert!((v - whole[i]).abs() <= 1e-15 * whole[i].abs().max(1.0), "{i}: {v} against {}", whole[i]);
         }
-        assert!(y.iter().all(|&v| v == 0.0), "the scratch is left zero");
+        assert_eq!(y.len(), rows.len(), "a value for each row on the paths and no others");
+    }
+}
+
+/// Two hundred feeders of three unknowns on one busbar: a solve on a feeder reads its own three rows and the busbar's, a few of the
+/// hundreds of factors in that, and gives what the whole solve gives there.
+#[test]
+fn a_solve_on_one_of_many_feeders_reads_that_one_and_the_busbar() {
+    let feeders = 200;
+    let mut pairs = Vec::new();
+    for f in 0..feeders {
+        for (i, j) in [(0, 3 * f + 1), (3 * f + 1, 3 * f + 2), (3 * f + 2, 3 * f + 3)] {
+            pairs.extend([(i, j), (j, i)]);
+        }
+    }
+    let n = 3 * feeders + 1;
+    let mut lu = Lu::symbolic(n, &pairs);
+    for i in 0..n {
+        assert!(lu.add(i, i, if i == 0 { 900.0 } else { 3.0 + 0.1 * f64::from(u32::try_from(i % 9).unwrap()) }));
+    }
+    for &(i, j) in &pairs {
+        assert!(lu.add(i, j, -1.0 - 0.001 * f64::from(u32::try_from((i + 2 * j) % 13).unwrap())));
+    }
+    lu.factor().unwrap();
+    let (mut y, mut rows) = (Vec::new(), Vec::new());
+    for at in [vec![(3, 1.0)], vec![(450, 2.0), (451, 1.0)], vec![(0, 1.0)]] {
+        let mut whole = vec![0.0; n];
+        at.iter().for_each(|&(i, v)| whole[i] = v);
+        lu.solve(&mut whole);
+        let mut few = at;
+        lu.solve_at(&mut few, &mut y, &mut rows);
+        assert!(few.iter().all(|&(i, v)| (v - whole[i]).abs() <= 1e-15 * whole[i].abs()), "{few:?}");
+        assert!(rows.len() <= 10, "{} rows for a feeder or two of two hundred", rows.len());
     }
 }
 

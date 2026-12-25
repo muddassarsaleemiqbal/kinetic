@@ -328,17 +328,13 @@ impl<S: Scalar> Lu<S> {
     /// entries (original index, value) are replaced by `x` there. Only the rows on their paths to the root of the
     /// elimination tree are touched (Gilbert & Peierls, *Sparse partial pivoting in time proportional to arithmetic
     /// operations*, SIAM J. Sci. Stat. Comput. 9(5), 1988), so a port's few terminals cost the depth of the tree, not
-    /// the whole matrix. `y` and `rows` are scratch, `y` left all zero (it grows to the matrix's size).
+    /// the whole matrix: nor all of a row that many others end in, a bus's, of which only the rows on the paths are read.
+    /// `y` (a value for each of the rows) and `rows` are scratch.
     pub fn solve_at(&self, b: &mut [(usize, S)], y: &mut Vec<S>, rows: &mut Vec<usize>) {
-        y.resize(self.len(), S::ZERO);
         rows.clear();
-        for &(i, v) in b.iter() {
-            let Some(&k) = self.pos.get(i) else { continue };
-            if let Some(slot) = y.get_mut(k) {
-                *slot += v;
-            }
+        for &(i, _) in b.iter() {
             // Its path to the root, whose places rise, in among those found: from where it meets one of them it is theirs.
-            let mut at = Some(k);
+            let mut at = self.pos.get(i).copied();
             let first = rows.is_empty();
             while let Some(r) = at {
                 if first {
@@ -351,38 +347,53 @@ impl<S: Scalar> Lu<S> {
                 at = self.parent(r);
             }
         }
-        for &i in rows.iter() {
+        let place = |r: usize| rows.binary_search(&r).ok();
+        y.clear();
+        y.resize(rows.len(), S::ZERO);
+        for &(i, v) in b.iter() {
+            if let Some(slot) = self.pos.get(i).and_then(|&k| y.get_mut(place(k)?)) {
+                *slot += v;
+            }
+        }
+        for (at, &i) in rows.iter().enumerate() {
             let (s, _) = self.range(i);
             let d = self.diag.get(i).copied().unwrap_or(s);
-            let mut acc = y.get(i).copied().unwrap_or(S::ZERO);
-            for (&c, &l) in self.cols.get(s..d).unwrap_or(&[]).iter().zip(self.factors.get(s..d).unwrap_or(&[])) {
-                acc -= l * y.get(c).copied().unwrap_or(S::ZERO);
-            }
-            if let Some(v) = y.get_mut(i) {
-                *v = acc;
+            let (cols, factors) = (self.cols.get(s..d).unwrap_or(&[]), self.factors.get(s..d).unwrap_or(&[]));
+            let (known, rest) = y.split_at_mut(at);
+            let Some(acc) = rest.first_mut() else { break };
+            if cols.len() <= known.len() {
+                for (c, &l) in cols.iter().zip(factors) {
+                    if let Some(&v) = rows.get(..at).and_then(|r| known.get(r.binary_search(c).ok()?)) {
+                        *acc -= l * v;
+                    }
+                }
+            } else {
+                for (r, &v) in rows.iter().zip(known.iter()) {
+                    if let Some(&l) = cols.binary_search(r).ok().and_then(|k| factors.get(k)) {
+                        *acc -= l * v;
+                    }
+                }
             }
         }
-        for &i in rows.iter().rev() {
+        for (at, &i) in rows.iter().enumerate().rev() {
             let (_, e) = self.range(i);
             let d = self.diag.get(i).copied().unwrap_or(e);
-            let mut acc = y.get(i).copied().unwrap_or(S::ZERO);
+            let (known, done) = y.split_at_mut(at + 1);
+            let Some(acc) = known.last_mut() else { break };
+            // What a row's upper part reads is all on its path, in order.
+            let mut later = rows.iter().skip(at + 1).zip(done.iter());
             let upper = d + 1..e;
-            for (&c, &u) in
+            for (c, &u) in
                 self.cols.get(upper.clone()).unwrap_or(&[]).iter().zip(self.factors.get(upper).unwrap_or(&[]))
             {
-                acc -= u * y.get(c).copied().unwrap_or(S::ZERO);
+                if let Some((_, &v)) = later.find(|(r, _)| *r == c) {
+                    *acc -= u * v;
+                }
             }
-            if let Some(v) = y.get_mut(i) {
-                *v = acc * self.inverse.get(i).copied().unwrap_or(S::ZERO);
-            }
+            *acc = *acc * self.inverse.get(i).copied().unwrap_or(S::ZERO);
         }
         for (i, v) in b.iter_mut() {
-            *v = self.pos.get(*i).and_then(|&k| y.get(k)).copied().unwrap_or(S::ZERO);
-        }
-        for &i in rows.iter() {
-            if let Some(v) = y.get_mut(i) {
-                *v = S::ZERO;
-            }
+            *v = self.pos.get(*i).and_then(|&k| y.get(place(k)?)).copied().unwrap_or(S::ZERO);
         }
     }
 

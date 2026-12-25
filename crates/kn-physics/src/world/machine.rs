@@ -24,12 +24,14 @@
 
 use kn_articulation::{JointKind, JointPlace, JointPos, Parent};
 use kn_body::Pose;
+use kn_body::profile::phase;
 use kn_implicit::{BodyDesc, BodyState, JointDesc, Kind, Solver};
 use kn_math::DVec3;
 use kn_structure::JointLoad;
 use rayon::prelude::*;
 
 use super::World;
+use super::step::Whose;
 
 mod axles;
 mod back;
@@ -201,7 +203,7 @@ impl World {
     /// its sleepers woken, its loads and breaks still to come ([`World::machine_finish`]).
     pub(super) fn machine_step(&mut self) -> Taken {
         let Some(mut machine) = self.machine.take() else { return Taken::Own };
-        self.look_over(&mut machine);
+        phase("machine.look", || self.look_over(&mut machine));
         let last = core::mem::take(&mut machine.aside);
         let taken = match (machine.built.as_mut(), machine.refused) {
             (None, _) => Taken::Own,
@@ -209,7 +211,7 @@ impl World {
                 self.machine_substeps(built);
                 // The other solver plans afresh when it is next asked.
                 self.lone.planned = false;
-                let asleep = self.trees.iter().map(|t| t.asleep).collect();
+                let asleep = self.sleepers();
                 self.planned = Some((asleep, self.edits, self.structure()));
                 Taken::Whole
             }
@@ -227,7 +229,20 @@ impl World {
     /// contacts found again at each where it would, and what is left split finer where something was set turning faster still
     /// (`World::general_substeps`).
     fn machine_substeps(&mut self, built: &mut Built) {
-        let (count, mut refind) = self.substeps_needed(super::step::Whose::All);
+        let (count, mut refind) = phase("machine.count", || {
+            // What is nothing but steady shafts splits no step, and is not looked at for it.
+            let steady = |i: &Island| matches!(&i.works, Works::Axles(axles) if axles.steady());
+            let among = built.islands.iter().any(steady).then(|| {
+                let trees = built.islands.iter().filter(|i| !steady(i)).flat_map(|i| i.bodies.iter().map(|p| p.tree));
+                let mut trees: Vec<usize> = trees.collect();
+                trees.sort_unstable();
+                trees.dedup();
+                trees
+            });
+            let needed = self.substeps_needed(among.as_deref().map_or(Whose::All, Whose::Among));
+            debug_assert_eq!(needed, self.substeps_needed(Whose::All), "a shaft taken for steady splits the step");
+            needed
+        });
         let most = self.settings.substeps.max(1) * super::step::MAX_SPLIT;
         (self.substeps_now, self.contact_scale) = (count, 1.0);
         let (mut left, mut first) = (count, true);
@@ -246,7 +261,7 @@ impl World {
             }
             (left, first) = (left - 1, false);
             let mut turn = if left > 0 && 2 * self.substeps_now <= most {
-                self.fastest_turn(super::step::Whose::All) * h
+                self.fastest_turn(Whose::All) * h
             } else {
                 0.0
             };
@@ -274,12 +289,14 @@ impl World {
         let was = unsettled(built);
         let (world, seats) = (&*self, &built.seats);
         let machines = built.islands.par_iter_mut().with_min_len(each);
-        machines.for_each_init(axles::Desk::default, |desk, island| match &mut island.works {
-            Works::Axles(axles) => world.turn(axles, &island.own, seats, desk, h),
-            Works::Whole(_) => world.step_whole(island, seats, h),
+        phase("machine.solve", || {
+            machines.for_each_init(axles::Desk::default, |desk, island| match &mut island.works {
+                Works::Axles(axles) => world.turn(axles, &island.own, seats, desk, h),
+                Works::Whole(_) => world.step_whole(island, seats, h),
+            });
         });
         self.unsettled += unsettled(built) - was;
-        self.take_back(built, h)
+        phase("machine.back", || self.take_back(built, h))
     }
 
     /// A number for what may keep the solver from a machine and is no edit of the world's structure: which bodies something slows or
@@ -303,17 +320,16 @@ impl World {
         let rows = self.active.tie_edits;
         let of = (self.structure() - rows, self.moves, self.kept_from());
         let alike = machine.of.as_ref().is_some_and(|(was, _)| *was == of);
-        let slept = machine.of.as_ref().map(|(_, asleep)| asleep.iter().copied());
         let same = alike
             && core::mem::replace(&mut machine.rows, rows) == rows
-            && slept.is_some_and(|a| a.eq(self.trees.iter().map(|t| t.asleep)));
+            && machine.of.as_ref().is_some_and(|(_, asleep)| self.sleep_as(asleep));
         // A touch between two machines makes them one from here on.
         if !(same && machine.built.as_mut().is_none_or(|b| self.share_touches(b))) {
             machine.rows = rows;
             // Rows that came or went, as a tyre's do on rough ground, or a thing that fell asleep leave the others their solvers.
             let old = machine.built.take().filter(|_| alike);
             (machine.built, machine.refused) = self.machines(old);
-            machine.of = Some((of, self.trees.iter().map(|t| t.asleep).collect()));
+            machine.of = Some((of, self.sleepers()));
         }
     }
 }

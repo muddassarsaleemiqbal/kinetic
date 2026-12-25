@@ -50,6 +50,17 @@ struct Seen {
 }
 
 impl World {
+    /// Whether each tree sleeps, in their order.
+    pub(super) fn sleepers(&self) -> Vec<bool> {
+        self.trees.par_iter().with_min_len(TREES_A_TASK).map(|t| t.asleep).collect()
+    }
+
+    /// Whether those trees sleep that slept in `then`, and no others.
+    pub(super) fn sleep_as(&self, then: &[bool]) -> bool {
+        let both = self.trees.par_iter().with_min_len(TREES_A_TASK).zip(then);
+        self.trees.len() == then.len() && both.all(|(t, &was)| t.asleep == was)
+    }
+
     /// Each tree's link group: trees joined by couplings, ropes and loop joints alone.
     fn link_groups(&self) -> Vec<usize> {
         self.islands_joined(|_, _| false)
@@ -128,13 +139,12 @@ impl World {
                     }
                 });
             }
-            self.awake_links =
-                self.trees.iter().zip(&fast).filter(|(_, f)| f.is_some()).map(|(t, _)| t.links.len()).sum();
             self.trees_counted = self.trees.len();
-            self.trees.par_iter_mut().with_min_len(TREES_A_TASK).for_each(|t| {
-                t.poked = false;
-                t.touched = false;
+            let links = self.trees.par_iter_mut().zip(&fast).with_min_len(TREES_A_TASK).map(|(t, f)| {
+                (t.poked, t.touched) = (false, false);
+                if f.is_some() { t.links.len() } else { 0 }
             });
+            self.awake_links = links.sum();
             self.blocking_last = fast.iter().map(|f| f.is_some()).collect();
             return;
         }

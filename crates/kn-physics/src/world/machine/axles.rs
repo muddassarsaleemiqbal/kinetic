@@ -24,6 +24,9 @@ pub(super) struct Axles {
     given: Vec<Given>,
     /// How many of its steps ran out of passes before they settled.
     unsettled: u64,
+    /// Whether nothing of it reads an angle, so that it splits no step however fast it turns ([`World::mark_steady`]).
+    #[serde(default)]
+    steady: bool,
 }
 
 /// A shaft of a machine, by its place among the machine's joints.
@@ -71,6 +74,16 @@ impl Axles {
         self.axles.iter().filter(|a| a.tree == tree).all(|a| a.motion.0.is_finite() && a.motion.1.is_finite())
     }
 
+    /// Whether every shaft turns at a finite rate.
+    pub(super) fn all_stand(&self) -> bool {
+        self.axles.iter().all(|a| a.motion.0.is_finite() && a.motion.1.is_finite())
+    }
+
+    /// See [`World::mark_steady`].
+    pub(super) const fn steady(&self) -> bool {
+        self.steady
+    }
+
     pub(super) const fn unsettled(&self) -> u64 {
         self.unsettled
     }
@@ -89,7 +102,15 @@ impl World {
             return None;
         }
         let axles: Option<Vec<_>> = joints.iter().map(|&(j, _)| self.axle(j)).collect();
-        Some(Axles { axles: axles?, given: Vec::new(), unsettled: 0 })
+        Some(Axles { axles: axles?, given: Vec::new(), unsettled: 0, steady: false })
+    }
+
+    /// Notes of the shafts `on` under the rows `own` whether each spins on its own axis in balance and every row acts through their joints:
+    /// a row's sides stay on what they were made on, so it stands while the machine does.
+    pub(super) fn mark_steady(&self, on: &mut Axles, own: &[usize]) {
+        let through = |e: &ExternalEntry| e.sides.iter().flatten().all(|s| matches!(s, ExternalSide::Dof { .. }));
+        on.steady = on.axles.iter().all(|a| self.on_axle(a).is_some_and(|(l, _)| l.spins_on_its_axis()))
+            && own.iter().filter_map(|&i| self.externals.get(i)).all(through);
     }
 
     /// Joint `joint` as a bearing: a hinge without stops or spring, a body alone on it, on something that does not move.
@@ -118,7 +139,7 @@ impl World {
     /// A step of `h` of the machine `on` of shafts under the world's rows `own`.
     pub(super) fn turn(&self, on: &mut Axles, own: &[usize], seats: &Seats, desk: &mut Desk, h: f64) {
         let Desk { shafts, turning, ties, borne } = desk;
-        let Axles { axles, given, unsettled } = on;
+        let Axles { axles, given, unsettled, .. } = on;
         turning.clear();
         turning.extend(axles.iter().map(|a| self.turning(a).unwrap_or_default()));
         let of = |i: usize| self.externals.get(i);

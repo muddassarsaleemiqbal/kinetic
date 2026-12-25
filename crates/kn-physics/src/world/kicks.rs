@@ -20,8 +20,12 @@ use std::collections::BTreeMap;
 use kn_articulation::{JointKind, JointPlace, Parent, Source, Tree};
 use kn_body::{Place, Si, Sv};
 use kn_math::DVec3;
+use rayon::prelude::*;
 
 use super::World;
+
+/// The driven joints worth a thread's while, only looked at.
+const DRIVES: usize = 256;
 
 /// Each link's velocity change over the coming step from its tree's applied forces and drives, by tree: the link's
 /// reference point and its change about that point.
@@ -41,15 +45,18 @@ impl World {
                 sources.entry(tree).or_default().0.push((link, point, force));
             }
         }
-        for j in self.lone.roster.driven.iter().filter_map(|&ji| self.joints.get(ji)) {
-            let JointPlace::Tree { tree, link } = j.place else { continue };
+        let driven = |&ji: &usize| {
+            let j = self.joints.get(ji)?;
+            let JointPlace::Tree { tree, link } = j.place else { return None };
             let one_axis = matches!(j.desc.kind, JointKind::Hinge { .. } | JointKind::Slider { .. });
-            if one_axis
+            let kicks = one_axis
                 && (j.drive != 0.0 || j.drive_damping != 0.0)
-                && self.trees.get(tree).is_some_and(|t| !t.asleep && !self.all_untouched(t))
-            {
-                sources.entry(tree).or_default().1.push((link, j.drive, j.drive_damping));
-            }
+                && self.trees.get(tree).is_some_and(|t| !t.asleep && !self.all_untouched(t));
+            kicks.then_some((tree, (link, j.drive, j.drive_damping)))
+        };
+        let driven: Vec<_> = self.lone.roster.driven.par_iter().with_min_len(DRIVES).filter_map(driven).collect();
+        for (tree, drive) in driven {
+            sources.entry(tree).or_default().1.push(drive);
         }
         // Each tree's from it alone, side by side.
         let world: &Self = self;

@@ -37532,3 +37532,41 @@ no end along its axis and was counted out to `e^(−81)` across, and a wall jet 
 
 **Tests.** `a_wash_ends`; `a_place_out_of_the_wash_feels_none_of_it` asks the boxes too.
 
+## 1547. A world's long lists are gone through by every thread, and a fleet's rows are set at once (`kn-physics`, `world/many.rs`, `machine.rs`, `machine/axles.rs`; `kn-couple-machines`) (2026-12-25, gate row F2, speed M1, M3, I)
+
+**Context.** M1's engines, 8,000 for 1,000, took 13 times as long, and its instructions 8.03 times as many. The rest was waiting for memory: a thousand engines have 12,000 rows and 4,000 shafts, 440 bytes and some 5,000 each, and what
+one thread reads of them comes from another core's cache or from beyond it. Passes that look at every shaft or row, a few instructions each, were left to one thread on the ground that they did no work.
+
+**Decision.** They go side by side:
+- `World::set_many` takes what many couplings ask of their world (`Wants`: rows' sides and kinds, joints' drives) and sets it on all threads. A coupling's rows and joints stand together in the world, those of one before those of the
+  next, so each thread writes a stretch of its own; asked in another order, or with a locked joint in the world, they are set in turn as before. `DrivelineLink::ask` fills it; a fleet's bays use it.
+- A machine of nothing but shafts, each in balance on its own axis, all its rows through their joints, splits no step however fast it turns (nothing of it reads an angle), so it is not asked (`Axles::steady`). A build with debug
+  assertions asks all the same and compares.
+- The look for drives that kick, members that could break or have broken, trees that sleep, fell asleep or stray while driven, and the machines whose shafts turn at no finite rate.
+
+**Left.** How large an entry is. A shaft's link and tree are 4.3 kB, of which such a step reads a few lines; what is left of the growth is every core waiting for memory at once.
+
+**Effect.** M1 at ×8: 241 to 140 ms a frame, 10.2 times ×1's, itself 20 to 13.7 ms. No answer moves.
+
+## 1548. A solve at a few unknowns reads no more of a busbar's row than it has rows (`kn-sparse`, `lu.rs`, `Lu::solve_at`) (2026-12-25, gate row F2, scene M3)
+
+**Context.** M3's farm of gensets on one busbar took 12.6 times as long for eight times the sets: each set's own answer to its current is a solve along its path in the elimination tree, four rows of its own and the busbar's, but the busbar's row
+holds a factor for every set, and all were gone through, for each set again. The scratch, a zero for each unknown of the whole farm, was made and wiped each time besides.
+
+**Decision.** A value is kept for each row on the paths and no other. Where a row has more factors than there are rows before it on the paths, those rows are looked for among its factors, not its factors gone through. What is left out is a factor times
+zero.
+
+**Effect.** M3 at ×8: 57 to 33 million instructions a frame, 4.2 to 3.2 ms, 9.6 times ×1's 0.33. The sums that are left are done in the order they were.
+
+## 1549. The machine solver sweeps for touching bodies along the axis they are spread on (`kn-implicit`, `pair.rs`; scene I) (2026-12-25, gate row F2)
+
+**Context.** Scene I's search for what may touch grew 30 times for eight times the machine. The boxes round the bodies are sorted along an axis and each is held against those that begin before it ends. That axis was x; its hydraulic
+sets stand one behind the other along z, so every box met every other.
+
+**Decision.** They are swept along the axis on which their nearer corners are spread the widest. The pairs are sorted by body after, so they come out in the same order whichever axis it was. The boxes, made anew each step, are left out of a save.
+
+Scene I at ×8 is eight vehicles now, each its own train, hydraulics and harness, in place of one island of each sort eight times as long. Nothing joined the eight, and one thread went through ten times what its core's cache holds for each
+pass of each step.
+
+**Effect.** The scene at ×8: 122 to 112 ms a frame by the search alone, and 73 by vehicles, 6.8 times ×1's 10.7. The search takes 0.8 of the 73 where it took 6.4. ×1 is as it was.
+

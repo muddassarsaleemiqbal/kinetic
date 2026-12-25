@@ -24,10 +24,12 @@ const TREE_CHUNK: usize = 1024;
 /// Which awake trees are asked about: the loose heaps', solved on substeps of their own (`kn-constraint`, `lone/single.rs`), the others, or all, where a solver takes
 /// them all alike.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Whose {
+pub(super) enum Whose<'a> {
     Heaps,
     Rest,
     All,
+    /// These trees' alone, in order: the others are known to split no step.
+    Among(&'a [usize]),
 }
 
 impl World {
@@ -198,7 +200,7 @@ impl World {
         }
         // The lone bodies' constraints packed again when the contacts were found, the world edited or a tree's sleep
         // changed: else the last packing, its pairs and roles all as they were, holds.
-        let asleep: Vec<bool> = self.trees.iter().map(|t| t.asleep).collect();
+        let asleep = self.sleepers();
         let structure = self.structure();
         let replan = detect
             || !self.lone.planned
@@ -263,11 +265,12 @@ impl World {
     }
 
     /// Whether tree `t` is one of `whose`.
-    pub(super) fn is_whose(&self, whose: Whose, t: usize) -> bool {
+    pub(super) fn is_whose(&self, whose: Whose<'_>, t: usize) -> bool {
         match whose {
             Whose::All => true,
             Whose::Heaps => self.lone.is_heaped(t),
             Whose::Rest => !self.lone.is_heaped(t),
+            Whose::Among(some) => some.binary_search(&t).is_ok(),
         }
     }
 
@@ -335,13 +338,15 @@ impl World {
             self.sleep_steps = 0;
             phase("sleep", || self.update_sleep(dt));
             // Asleep now and not as the step began: its pairs were last searched before this step's motion.
-            let was = self.slept.iter().copied().chain(core::iter::repeat(false));
-            self.sleep_unsearched |= self.trees.iter().zip(was).any(|(t, was)| t.asleep && !was && !t.links.is_empty());
+            let fell = |(i, t): (usize, &kn_articulation::Tree)| {
+                t.asleep && self.slept.get(i) != Some(&true) && !t.links.is_empty()
+            };
+            let trees = self.trees.par_iter().enumerate().with_min_len(self.trees_a_task(TREE_CHUNK));
+            self.sleep_unsearched |= trees.any(fell);
         } else {
             self.sleep_steps += 1;
         }
-        self.slept.clear();
-        self.slept.extend(self.trees.iter().map(|t| t.asleep));
+        self.slept = self.sleepers();
         // The applied forces were this step's.
         self.pushes.clear();
         self.kicks.clear();
@@ -389,7 +394,7 @@ impl World {
     }
 
     /// The fastest anything awake turns that a row reads the angle of.
-    pub(super) fn fastest_turn(&self, whose: Whose) -> f64 {
+    pub(super) fn fastest_turn(&self, whose: Whose<'_>) -> f64 {
         let grain = self.trees_a_task(TREE_CHUNK);
         let awake = || {
             let trees = self.trees.par_iter().enumerate().with_min_len(grain);
@@ -558,16 +563,22 @@ impl World {
     /// substep ([`World::general_substeps`]).
     ///
     /// Only `whose` bodies count: the loose heaps take substeps of their own ([`World::step_heaps`]).
-    pub(super) fn substeps_needed(&self, whose: Whose) -> (usize, bool) {
+    pub(super) fn substeps_needed(&self, whose: Whose<'_>) -> (usize, bool) {
         let base = self.settings.substeps.max(1);
-        let plain = self
-            .trees
-            .par_iter()
-            .with_min_len(self.trees_a_task(TREE_CHUNK))
-            .enumerate()
-            .filter(|(i, t)| !t.asleep && !t.links.is_empty() && self.is_whose(whose, *i))
-            .map(|(_, t)| t.links.iter().map(|l| l.qd.length()).chain([t.root_w.length()]).fold(0.0, kn_math::det::max))
-            .reduce(|| 0.0, kn_math::det::max);
+        let rate = |t: &kn_articulation::Tree| {
+            if t.asleep || t.links.is_empty() {
+                return 0.0;
+            }
+            t.links.iter().map(|l| l.qd.length()).chain([t.root_w.length()]).fold(0.0, kn_math::det::max)
+        };
+        let most = kn_math::det::max;
+        let plain = if let Whose::Among(some) = whose {
+            let some = some.par_iter().with_min_len(TREE_CHUNK).filter_map(|&t| self.trees.get(t));
+            some.map(rate).reduce(|| 0.0, most)
+        } else {
+            let all = self.trees.par_iter().enumerate().with_min_len(self.trees_a_task(TREE_CHUNK));
+            all.filter(|(i, _)| self.is_whose(whose, *i)).map(|(_, t)| rate(t)).reduce(|| 0.0, most)
+        };
         // A body that strikes something in the step may leave the impact turning as it did not at the step's start.
         let step = self.settings.step.value();
         let impact = self.impact_turn(MAX_TURN / step, whose);
@@ -583,20 +594,22 @@ impl World {
     }
 
     /// The awake trees something of which turns faster than `limit` (rad/s), whether or not anything reads its angle, in
-    /// order: a slower one splits no step.
-    fn turning_over(&self, limit: f64, whose: Whose) -> Vec<usize> {
-        self.trees
-            .par_iter()
-            .enumerate()
-            .with_min_len(self.trees_a_task(TREE_CHUNK))
-            .filter(|(i, t)| !t.asleep && !t.links.is_empty() && self.is_whose(whose, *i))
-            .filter(|(_, t)| t.links.iter().map(|l| l.qd.length()).chain([t.root_w.length()]).any(|w| w > limit))
-            .map(|(i, _)| i)
-            .collect()
+    /// order: a slower one splits no step. Of `whose` trees.
+    fn turning_over(&self, limit: f64, whose: Whose<'_>) -> Vec<usize> {
+        let over = |t: &kn_articulation::Tree| {
+            let turns = || t.links.iter().map(|l| l.qd.length()).chain([t.root_w.length()]).any(|w| w > limit);
+            !t.asleep && !t.links.is_empty() && turns()
+        };
+        if let Whose::Among(some) = whose {
+            let some = some.par_iter().with_min_len(TREE_CHUNK).copied();
+            return some.filter(|&i| self.trees.get(i).is_some_and(over)).collect();
+        }
+        let all = self.trees.par_iter().enumerate().with_min_len(self.trees_a_task(TREE_CHUNK));
+        all.filter(|(i, t)| over(t) && self.is_whose(whose, *i)).map(|(i, _)| i).collect()
     }
 
     /// The fastest anything awake turns that a row reads the angle of, of what turns faster than `limit` (rad/s); else 0.
-    fn fastest_read(&self, limit: f64, whose: Whose) -> f64 {
+    fn fastest_read(&self, limit: f64, whose: Whose<'_>) -> f64 {
         let turns = self.turning_over(limit, whose);
         let read = self.read_among(&turns);
         let turns = turns.par_iter().with_min_len(self.trees_a_task(TREE_CHUNK)).filter_map(|&t| self.trees.get(t));
