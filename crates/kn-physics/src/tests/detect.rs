@@ -233,12 +233,13 @@ fn a_cylinder_placed_exactly_touching_rests_from_its_first_step() {
 /// the flywheel with 2,500 N·m: the flywheel speeds up by 1 rad/s, and the arm, its drive's reaction, by 40 rad/s the
 /// other way, its tip by 20 m/s, 83 mm in that step. The drive's reaction on the rest of its tree is counted by the
 /// path check and the search's reach from the tree's articulated inertias (#102; Featherstone 2008, §7.3), so the arm
-/// stops on a ball, never more than 1 mm into it and never past it, contacts found every step or every fourth.
+/// stops on a ball, never more than 1 mm into it and never past it, contacts found every step or every fourth, or beside
+/// the network whose drive it is, before that is known ([`World::step_coupled`]).
 /// Counted on the driven link and its outboard links alone (#83), the arm's reach stayed its rest's and it swept 15
 /// mm into the ball within the step.
 #[test]
 fn a_drives_reaction_on_the_rest_of_its_tree_is_not_passed_through() {
-    for every in [4, 1] {
+    for (every, coupled) in [(4, false), (1, false), (1, true)] {
         let mut w = World::new(Settings { gravity: DVec3::ZERO, detect_steps: every, ..Settings::default() });
         let (half, r) = (DVec3::new(0.5, 0.01, 0.01), 0.005);
         let arm = w.add_body(&BodyDesc::dynamic(Shape::cuboid(half * 2.0), Material::STEEL, Pose::IDENTITY)).unwrap();
@@ -257,12 +258,17 @@ fn a_drives_reaction_on_the_rest_of_its_tree_is_not_passed_through() {
             torque: kn_units::NewtonMeters::new(t),
             damping: kn_units::NewtonMeterSecondsPerRadian::new(0.0),
         };
-        w.set_joint_drive(hinge, torque(2500.0));
         let mut deepest = f64::INFINITY;
         for k in 0..20 {
-            w.step();
-            if k == 0 {
-                w.set_joint_drive(hinge, torque(0.0));
+            let drive = torque(if k == 0 { 2500.0 } else { 0.0 });
+            if coupled {
+                let set = |w: &mut World, (): &mut ()| {
+                    w.set_joint_drive(hinge, drive);
+                };
+                w.step_coupled(w.drive_awake(hinge), || (), set, |_, ()| (), |()| ());
+            } else {
+                w.set_joint_drive(hinge, drive);
+                w.step();
             }
             let pose = w.pose(arm).unwrap();
             for at in balls {
@@ -274,7 +280,8 @@ fn a_drives_reaction_on_the_rest_of_its_tree_is_not_passed_through() {
                 }
             }
         }
-        assert!(deepest > -1e-3, "every {every}: the arm went {} mm into or past a ball", -deepest * 1e3);
+        let how = if coupled { "coupled" } else { "alone" };
+        assert!(deepest > -1e-3, "every {every}, {how}: the arm went {} mm into or past a ball", -deepest * 1e3);
     }
 }
 

@@ -92,14 +92,14 @@ impl World {
 
     /// Whether a body of a tree a force was applied to for the coming step, or of an awake tree with a driven joint,
     /// will stray from the path its contacts were found for, or leave its bounds, by that force or drive: those bodies
-    /// are looked at before the step, as every body is after one (round 14 review, finding 1; #83).
-    pub(super) fn pushed_escaped(&self) -> bool {
+    /// are looked at before the step, as every body is after one (round 14 review, finding 1; #83). The search was `elapsed`
+    /// seconds before the step, `step` seconds long.
+    pub(super) fn pushed_escaped(&self, (elapsed, step): (f64, f64)) -> bool {
         let driven = self.trees.iter().filter(|t| !t.asleep && self.driven(t) && !self.all_untouched(t));
         let by = self.pushed_trees();
         let mut trees: Vec<usize> = by.0.iter().map(|&(t, _)| t).collect();
         trees.dedup();
         let pushed = trees.iter().filter_map(|&t| self.trees.get(t));
-        let (elapsed, step) = self.since_found();
         pushed.chain(driven).any(|t| {
             t.links.iter().any(|l| {
                 core::iter::once(l.body).chain(l.riders.iter().map(|r| r.body)).any(|b| {

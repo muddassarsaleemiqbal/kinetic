@@ -1,7 +1,7 @@
 //! Joints with play (plan 1.25): a hinge or ball worn loose in its bush ([`World::set_joint_clearance`]), as a dry pin
 //! wears (`kn-wear`, `Bush`). Its rows are `kn-constraint`'s `loose.rs`.
 
-use kn_articulation::JointPlace;
+use kn_articulation::{Compliance, JointPlace};
 use kn_math::DVec3;
 use kn_units::{Meters, Radians, RadiansPerSecond};
 
@@ -18,13 +18,13 @@ impl World {
     /// has stops, a spring, a drive, or a coupling or external row on it, and for a clearance that is not finite or is
     /// negative; the refusal is counted ([`World::refused`]).
     pub fn set_joint_clearance(&mut self, joint: JointId, clearance: Meters) -> bool {
-        self.unlock_joint(joint);
         let ji = self.joint_at(joint);
         let sound = clearance.value().is_finite() && clearance.value() >= 0.0;
         let Some(kind) = self.loose_kind(ji, clearance).filter(|_| sound) else {
             self.refused += 1;
             return false;
         };
+        self.unlock(ji);
         if let Some(JointPlace::Tree { .. }) = self.joints.get(ji).map(|j| j.place) {
             self.let_part(ji, |world| world.cut_to_loop(ji));
         }
@@ -39,8 +39,10 @@ impl World {
     /// The kind joint `ji` is with play `clearance`, if it may have any.
     fn loose_kind(&self, ji: usize, clearance: Meters) -> Option<JointKind> {
         let j = self.joints.get(ji).filter(|j| j.place != JointPlace::Broken)?;
-        match j.desc.kind {
-            _ if self.is_driven(ji) => None,
+        // A locked one's own, not the weld that holds it.
+        let desc = self.unlocked(ji).unwrap_or(j.desc);
+        match desc.kind {
+            _ if self.is_driven(ji) || desc.compliance != Compliance::default() => None,
             JointKind::Hinge { limits: None } | JointKind::Pin { .. } => Some(JointKind::Pin { clearance }),
             JointKind::Ball | JointKind::Socket { .. } => Some(JointKind::Socket { clearance }),
             _ => None,

@@ -120,3 +120,50 @@ fn a_world_asleep_keeps_the_contacts_of_one_still_awake() {
     assert!(alone.bodies().skip(1).all(|b| alone.is_asleep(b)), "both scenes sleep");
     assert!(!beside.is_asleep(faller), "the far box still falls");
 }
+
+/// A light cube under a block 27 times as heavy, and six more cubes beside it, for a tenth of a second: long enough for its
+/// load to count as held (`world/loaded.rs`). The world, and the cube.
+fn pressed() -> (World, crate::BodyId) {
+    let mut w = World::default();
+    ground(&mut w);
+    let cube = |size: f64, x: f64, y: f64| {
+        BodyDesc::dynamic(Shape::cuboid(DVec3::splat(size)), Material::STEEL, Pose::at(DVec3::new(x, y, 0.0)))
+    };
+    let light = w.add_body(&cube(0.1, 0.0, 0.05)).unwrap();
+    w.add_body(&cube(0.3, 0.0, 0.25)).unwrap();
+    for k in 0..6 {
+        w.add_body(&cube(0.1, 1.0 + f64::from(k), 0.05)).unwrap();
+    }
+    for _ in 0..24 {
+        w.step();
+    }
+    assert!(w.pressed[light.0] != Default::default(), "the cube carries 28 times its weight");
+    (w, light)
+}
+
+/// A world takes in what the other's bodies have carried, and for how long.
+#[test]
+fn a_load_held_until_the_worlds_joined_is_held_on() {
+    let (other, light) = pressed();
+    let mut w = World::default();
+    ground(&mut w);
+    let high = Pose::at(DVec3::new(0.0, 100.0, 0.0));
+    for _ in 0..3 {
+        w.add_body(&BodyDesc::dynamic(Shape::cuboid(DVec3::splat(0.1)), Material::STEEL, high)).unwrap();
+    }
+    for _ in 0..24 {
+        w.step();
+    }
+    let joined = w.absorb(&other).unwrap();
+    assert_eq!(w.pressed[joined.body(light).0], other.pressed[light.0]);
+}
+
+/// Lifted off, a cube carries nothing more: the load it had held is not the first of the blow it comes down with, which would
+/// split the step for it at once, and stiffen the contact that throws it back.
+#[test]
+fn a_load_is_let_go_in_the_air() {
+    let (mut w, light) = pressed();
+    w.teleport(light, Pose::at(DVec3::new(0.0, 5.0, 0.0)), DVec3::ZERO, DVec3::ZERO).unwrap();
+    w.step();
+    assert!(w.pressed[light.0] == Default::default(), "{:?}", w.pressed[light.0]);
+}

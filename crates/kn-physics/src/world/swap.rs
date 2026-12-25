@@ -17,6 +17,7 @@ use kn_body::{Place, Pose, Sv};
 use kn_math::{DMat3, DVec3};
 use kn_units::Joules;
 
+use super::given::Given;
 use super::{BodyId, JointId, Payload, World};
 
 /// A joint that stands in for the parts between two bodies.
@@ -63,8 +64,9 @@ pub enum SwapError {
 pub struct Swapped {
     /// Each part's body, mass and principal inertia.
     parts: Vec<(usize, f64, DVec3)>,
-    /// Their joints as they were, in the order they hung, those that closed loops last.
-    joints: Vec<(usize, JointEntry)>,
+    /// Their joints as they were and what each was given besides (`given.rs`), in the order they hung, those that closed
+    /// loops last.
+    joints: Vec<(usize, JointEntry, Given)>,
     /// The joints standing in for them.
     stands: Vec<usize>,
     /// The bodies carrying their weight.
@@ -109,7 +111,7 @@ impl World {
             self.explode_of(b);
         }
         let joints = self.joints_of(&out);
-        for &(j, _) in &joints {
+        for &(j, ..) in &joints {
             self.break_joint(j);
         }
         let parts = out.iter().map(|&b| self.take_out(b)).collect();
@@ -174,9 +176,10 @@ impl World {
             }
         }
         let (loops, trees): (Vec<_>, Vec<_>) =
-            swapped.joints.into_iter().partition(|(_, e)| e.place == JointPlace::Loop);
-        for (j, e) in trees.into_iter().chain(loops) {
+            swapped.joints.into_iter().partition(|(_, e, _)| e.place == JointPlace::Loop);
+        for (j, e, given) in trees.into_iter().chain(loops) {
             self.tie_back(j, e);
+            self.give_again(j, given);
         }
         let after = self.settle_motion(&bodies, &before);
         Ok(Joules::new(before.energy - after))
@@ -234,13 +237,13 @@ impl World {
         }
         let there = |b: usize| self.bodies.get(b).is_some_and(|e| e.place != Place::Removed);
         let part = |b: usize| swapped.parts.iter().any(|p| p.0 == b);
-        let ends = swapped.joints.iter().flat_map(|(_, e)| [e.parent, e.child]);
+        let ends = swapped.joints.iter().flat_map(|(_, e, _)| [e.parent, e.child]);
         if ends.chain(swapped.loaded.iter().copied()).any(|b| !part(b) && !there(b)) {
             return Err(SwapError::NoSuchBody);
         }
         let pose = |b: usize| at(b).map_or_else(|| self.pose_of(b), |p| p.pose);
         let meets = |e: &JointEntry| super::topology::meet(&pose(e.parent), &pose(e.child), &e.desc);
-        if swapped.joints.iter().all(|(_, e)| meets(e)) { Ok(()) } else { Err(SwapError::BadPlace) }
+        if swapped.joints.iter().all(|(_, e, _)| meets(e)) { Ok(()) } else { Err(SwapError::BadPlace) }
     }
 
     /// Whether a rope, an external row or a coupling holds a body or one of its joints.
@@ -319,8 +322,8 @@ impl World {
         self.motion_of(bodies).energy
     }
 
-    /// The unbroken joints of `parts`, unlocked: those of the trees in the order they hang, then those closing loops.
-    fn joints_of(&mut self, parts: &[usize]) -> Vec<(usize, JointEntry)> {
+    /// The unbroken joints of `parts`, unlocked, with what they were given: those of the trees in the order they hang, then those closing loops.
+    fn joints_of(&mut self, parts: &[usize]) -> Vec<(usize, JointEntry, Given)> {
         let of: Vec<usize> = (0..self.joints.len())
             .filter(|&j| {
                 self.joints.get(j).is_some_and(|e| {
@@ -334,9 +337,9 @@ impl World {
         for &b in parts {
             self.explode_of(b);
         }
-        let mut out: Vec<(usize, JointEntry)> =
-            of.into_iter().filter_map(|j| Some((j, self.joints.get(j)?.clone()))).collect();
-        out.sort_by_key(|(j, e)| match e.place {
+        let mut out: Vec<(usize, JointEntry, Given)> =
+            of.into_iter().filter_map(|j| Some((j, self.joints.get(j)?.clone(), self.given_to(j)))).collect();
+        out.sort_by_key(|(j, e, _)| match e.place {
             JointPlace::Tree { tree, link } | JointPlace::Welded { tree, link } => (0, tree, link, *j),
             JointPlace::Loop | JointPlace::Broken => (1, 0, 0, *j),
         });

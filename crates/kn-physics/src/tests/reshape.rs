@@ -1,12 +1,12 @@
 //! Bodies of several parts ([`crate::Parts`]): what they touch, and their parts cut away while the world runs.
 
 use kn_math::{DMat3, DQuat, DVec3};
-use kn_units::{Meters, NewtonMeterSecondsPerRadian, NewtonMeters};
+use kn_units::{Meters, NewtonMeterSecondsPerRadian, NewtonMeters, NewtonsPerMeter};
 
 use super::sixtieth;
 use crate::{
-    Assembly, BodyDesc, BodyId, Drive, JointDesc, JointKind, JointMotion, Material, Part, Piece, Pose, Settings, Shape,
-    World,
+    Assembly, BodyDesc, BodyId, Drive, Effort, JointDesc, JointFriction, JointKind, JointMotion, Material, Mount,
+    Mounting, Part, Piece, Pose, Settings, Shape, World,
 };
 
 /// Boxes of steel of these sizes at these places.
@@ -249,6 +249,42 @@ fn a_joint_goes_with_the_part_it_is_on() {
         let here = p.inverse().transform_point(q.position);
         assert!((here.abs() - at.abs()).length() < 1e-6, "{here}");
     }
+}
+
+/// What a joint was given goes with it to the part cut off: a hinge locked when the cut is made turns there again, and is no
+/// weld; one that lets its two bodies touch past a radius still does; and an engine on two mounts still hangs on the two.
+#[test]
+fn a_joint_keeps_what_it_was_given_on_the_part_it_is_on() {
+    let mut w = World::new(Settings { gravity: DVec3::ZERO, ..Settings::default() });
+    let (rear, front) = ((DVec3::new(1.0, 0.1, 0.4), DVec3::X * -0.5), (DVec3::new(1.0, 0.1, 0.4), DVec3::X * 0.5));
+    let (cart, _) = w.add_assembly(&boxes(&[rear, front]), &like(Pose::IDENTITY, (DVec3::ZERO, DVec3::ZERO))).unwrap();
+    let block = Shape::cuboid(DVec3::splat(0.1));
+    let flap = w.add_body(&BodyDesc::dynamic(block, Material::STEEL, Pose::at(DVec3::X * -1.2))).unwrap();
+    let hinge = JointDesc::new(JointKind::Hinge { limits: None }, DVec3::X * -1.1, DVec3::X * 0.1, DVec3::Z);
+    let torque = NewtonMeters::new(5.0);
+    let hinge = hinge.with_friction(JointFriction { torque, ..JointFriction::default() });
+    let hinge = w.add_joint(cart, flap, &hinge).unwrap();
+    assert!(w.set_joint_folding(hinge, Some(Meters::new(0.3))));
+    let engine = w.add_body(&BodyDesc::dynamic(block, Material::STEEL, Pose::at(DVec3::new(-0.5, 0.3, 0.0)))).unwrap();
+    let stiffness = [NewtonsPerMeter::new(1e5); 3];
+    let mounts = [-0.05, 0.05].map(|x| Mount { at: DVec3::new(-0.5 + x, 0.2, 0.0), stiffness, ..Mount::default() });
+    let mounting = w.add_mounting(cart, engine, &Mounting::new(&mounts).unwrap()).unwrap();
+    w.step();
+    w.lock_joint(hinge, Effort::Torque(torque)).unwrap();
+    let pieces = [Piece { made: boxes(&[rear]), joints: vec![hinge, mounting] }];
+    w.split_body(cart, &boxes(&[front]), &pieces).unwrap();
+    assert_eq!(w.joint_folding(hinge), Some(Meters::new(0.3)));
+    assert_eq!(w.mount_forces(mounting).len(), 2);
+    let turned = |w: &World| match w.joint_motion(hinge) {
+        Some(JointMotion::Turning { angle, .. }) => angle.value(),
+        other => panic!("{other:?}"),
+    };
+    let before = turned(&w);
+    w.set_joint_drive(hinge, Drive::Torque { torque: torque * 4.0, damping: NewtonMeterSecondsPerRadian::new(0.0) });
+    for _ in 0..24 {
+        w.step();
+    }
+    assert!(turned(&w) - before > 0.05, "the flap turned by {}", turned(&w) - before);
 }
 
 /// Parts thinner than a real part, or a mass no material has, are refused and counted, and nothing changes.

@@ -235,6 +235,15 @@ impl World {
                 }
             }
         }
+        for (b, &p) in other.pressed.iter().enumerate().filter(|(_, p)| **p != super::loaded::Pressed::default()) {
+            let b = body(b);
+            if self.pressed.len() <= b && b < self.bodies.len() {
+                self.pressed.resize(b + 1, super::loaded::Pressed::default());
+            }
+            if let Some(slot) = self.pressed.get_mut(b) {
+                *slot = p;
+            }
+        }
         self.trees.extend(other.trees.iter().map(|t| {
             let mut t = t.clone();
             for link in &mut t.links {

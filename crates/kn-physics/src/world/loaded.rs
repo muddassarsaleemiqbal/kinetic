@@ -29,7 +29,7 @@ const LOAD_OK: f64 = 2.5;
 const HOLD: f64 = 0.05;
 
 /// A body's load as its contacts have held it (`World::pressed`).
-#[derive(Clone, Copy, Debug, Default, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Pressed {
     /// Steps its contacts have held a load that splits the step, in a row.
     steps: u32,
@@ -75,8 +75,12 @@ impl World {
             .with_min_len(PAIR_CHUNK)
             .map(|(tree, k)| {
                 let k = k.into_inner();
-                let root = trees.get(tree).filter(|_| k > 0)?.links.first()?;
+                let root = trees.get(tree).filter(|t| !t.asleep)?.links.first()?;
                 let p = pressed.get(root.body).copied().unwrap_or_default();
+                if k == 0 {
+                    // Off the ground, nothing holds a load: what it comes down with next is a strike's.
+                    return (p.steps > 0).then_some((root.body, Pressed::default(), 1));
+                }
                 let p = p.after(u32::try_from(k).unwrap_or(u32::MAX), window);
                 // What is put on a composite's bodies is kept on them (`kn-articulation`, `Rider`).
                 let force = root.riders.iter().fold(root.force, |sum, r| sum + r.force);

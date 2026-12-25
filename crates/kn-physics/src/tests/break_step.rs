@@ -70,6 +70,39 @@ fn a_break_costs_the_ram_the_same_at_either_rate() {
     );
 }
 
+/// A steel ball flying at 0.5 m/s from a wall against the middle of a steel plate that a 20 mm square concrete tie holds
+/// back: it pulls on the tie with some 3 kN, which parts it (1.2 kN does) and would not crush it (12 kN would). The
+/// ball's and the plate's speeds after a step past the blow, with the tie's `x` running from the wall or back to it.
+fn tie_pulled(back: bool) -> [f64; 2] {
+    let mut w = World::new(Settings { gravity: DVec3::ZERO, substeps: 1, ..Settings::default() });
+    let at = |x: f64| Pose::at(DVec3::X * x);
+    let wall = w.add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::splat(0.1)), Material::CONCRETE, at(0.0))).unwrap();
+    let plate = Shape::cuboid(DVec3::new(0.05, 0.1, 0.1));
+    let plate = w.add_body(&BodyDesc::dynamic(plate, Material::STEEL, at(1.0))).unwrap();
+    let side = Meters::new(SIDE);
+    let member = Member { section: Section::Rectangle { y: side, z: side }, material: Material::CONCRETE };
+    let axis = if back { -DVec3::X } else { DVec3::X };
+    let tie = JointDesc::new(JointKind::Fixed, DVec3::X * 0.5, DVec3::X * -0.5, axis).with_member(member);
+    let tie = w.add_joint(wall, plate, &tie).unwrap();
+    let ball = Shape::Sphere { radius: Meters::new(0.09) };
+    let ball = w.add_body(&BodyDesc::dynamic(ball, Material::STEEL, at(0.859))).unwrap();
+    w.launch(ball, at(0.859), (DVec3::X * 0.5, DVec3::ZERO), &[]).unwrap();
+    for _ in 0..12 {
+        w.step();
+    }
+    assert!(w.is_broken(tie), "the tie holds, back {back}: {:?}", w.joint_stress(tie));
+    [ball, plate].map(|b| w.velocity(b).unwrap().0.x)
+}
+
+/// A tie that parts under a blow costs the same whichever way its joint's `x` runs along it.
+#[test]
+fn a_tie_pulled_apart_costs_the_same_whichever_way_its_x_runs() {
+    let (from, back) = (tie_pulled(false), tie_pulled(true));
+    for (a, b) in from.iter().zip(back) {
+        assert!((a - b).abs() < 1e-9, "the ball and the plate at {from:?} m/s, with x back at {back:?}");
+    }
+}
+
 /// The ram and its welded bar, or a heap of blocks falling on a floor 20 m off, or both in one world: where
 /// each body stands and how fast it goes after 40 steps, the ram's and the bar's first, and whether a weld broke.
 fn beside(ram: bool, heap: bool) -> (Vec<[DVec3; 3]>, bool) {

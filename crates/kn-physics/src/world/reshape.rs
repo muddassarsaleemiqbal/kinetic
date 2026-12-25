@@ -141,9 +141,11 @@ impl World {
     }
 
     /// Takes joint `ji` off body `from` and puts it on body `to`, whose axes are `frame` in `from`'s, where it is: the
-    /// same joint, at the same angle, with its drive. `false` for a broken joint, one not on `from`, or one that cannot be
+    /// same joint, at the same angle, with its drive; a locked one is let go. `false` for a broken joint, one not on `from`, or one that cannot be
     /// made there, which is left broken.
     fn rehang(&mut self, ji: usize, (from, to): (usize, usize), frame: &Pose) -> bool {
+        // Locked, what it is now is the weld that holds it, and it would be one for good.
+        self.unlock(ji);
         let Some(old) = self.joints.get(ji).filter(|j| j.place != JointPlace::Broken).cloned() else { return false };
         if old.parent != from && old.child != from {
             return false;
@@ -152,8 +154,7 @@ impl World {
             Some(JointPlace::Tree { tree, link }) => w.trees.get(tree).and_then(|t| t.links.get(link)).map(|l| l.q),
             _ => None,
         };
-        let (q, bent, rubs) = (at(self), self.yielding.get(&ji).copied(), self.bearings.get(&ji).copied());
-        let limits = self.ball_stops.get(&ji).map(super::swing::Stops::limits);
+        let (q, given) = (at(self), self.given_to(ji));
         self.break_joint(ji);
         let (back, mut desc) = (frame.inverse(), old.desc);
         let (mut parent, mut child) = (old.parent, old.child);
@@ -173,15 +174,7 @@ impl World {
             (j.drive, j.drive_damping) = (old.drive, old.drive_damping);
             self.lone.roster.forget();
         }
-        if let Some(bent) = bent {
-            self.yielding.insert(ji, bent);
-        }
-        if let Some(rubs) = rubs {
-            self.bearings.insert(ji, rubs);
-        }
-        if let Some(limits) = limits {
-            self.stop_ball(ji, limits);
-        }
+        self.give_again(ji, given);
         // A hinge counts its turns: found again from its frames, it had lost the whole ones.
         if let (Some(JointPos::Angle(was)), Some(JointPlace::Tree { tree, link })) =
             (q, self.joints.get(ji).map(|j| j.place))

@@ -1,7 +1,7 @@
 //! A body hung from another on several isolators (`kn-articulation`, `mounts.rs`): one bushing joint at the mounts'
 //! elastic centre whose force is the mounts' own, each at its place with its own snubber.
 
-use kn_articulation::{JointPlace, JointPos, Mounting};
+use kn_articulation::{JointPlace, JointPos, Mount, Mounting};
 use kn_body::Pose;
 use kn_math::DVec3;
 
@@ -35,13 +35,25 @@ impl World {
         desc.anchor_child = c.inverse().transform_point(frame.position);
         desc.frame_child = c.rotation.inverse() * frame.rotation;
         let joint = self.add_joint(parent, child, &desc)?;
+        self.put_mounts(self.joint_at(joint), &mounting.mounts);
+        Ok(joint)
+    }
+
+    /// Hangs joint `ji`, by index, a bushing in a tree, on `mounts`, given in its frame.
+    pub(super) fn put_mounts(&mut self, ji: usize, mounts: &[Mount]) {
         let substep = self.settings.step.value() / f64::from(u32::try_from(self.settings.substeps.max(1)).unwrap_or(1));
-        if let Some(JointPlace::Tree { tree, link }) = self.joints.get(self.joint_at(joint)).map(|j| j.place)
+        if let Some(JointPlace::Tree { tree, link }) = self.joints.get(ji).map(|j| j.place)
             && let Some(t) = self.trees.get_mut(tree)
         {
-            t.hold_on_mounts(link, &mounting.mounts, substep);
+            t.hold_on_mounts(link, mounts, substep);
         }
-        Ok(joint)
+    }
+
+    /// The mounts joint `ji`, by index, hangs on; none for any other joint.
+    pub(super) fn mounts_of(&self, ji: usize) -> Vec<Mount> {
+        let Some(JointPlace::Tree { tree, link }) = self.joints.get(ji).map(|j| j.place) else { return Vec::new() };
+        let slide = self.trees.get(tree).and_then(|t| t.links.get(link)).and_then(|l| l.slide.as_deref());
+        slide.map_or_else(Vec::new, |s| s.mounts.clone())
     }
 
     /// What each mount of a mounting's joint carries now, in the order the mounts were given; empty for any other

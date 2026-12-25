@@ -5,7 +5,9 @@ use kn_math::DVec3;
 use kn_units::{Meters, NewtonMeters, Newtons};
 
 use super::joint_here;
-use crate::{BodyDesc, BodyId, JointFriction, JointId, JointKind, JointMotion, Material, Pose, Settings, Shape, World};
+use crate::{
+    BodyDesc, BodyId, Effort, JointFriction, JointId, JointKind, JointMotion, Material, Pose, Settings, Shape, World,
+};
 
 const G: f64 = 9.806_65;
 
@@ -193,4 +195,19 @@ fn a_loose_joint_rubs() {
             }
         }
     }
+}
+
+/// A locked hinge refused its play stays locked; given it, it is let go for it.
+#[test]
+fn a_locked_hinge_refused_its_play_stays_locked() {
+    let mut w = World::new(Settings { gravity: DVec3::ZERO, ..Settings::default() });
+    let small = Shape::cuboid(DVec3::splat(0.1));
+    let post = w.add_body(&BodyDesc::fixed(small, Material::STEEL, Pose::IDENTITY)).unwrap();
+    let door = cube(&mut w, 0.2, DVec3::X);
+    let rubs = JointFriction { torque: NewtonMeters::new(1.0), force: Newtons::ZERO };
+    let desc = joint_here(&w, JointKind::Hinge { limits: None }, post, door, DVec3::X * 0.5, DVec3::Y);
+    let hinge = w.add_joint(post, door, &desc.with_friction(rubs)).unwrap();
+    w.lock_joint(hinge, Effort::Torque(NewtonMeters::new(1.0))).unwrap();
+    assert!(!w.set_joint_clearance(hinge, Meters::new(f64::NAN)) && w.is_locked(hinge));
+    assert!(w.set_joint_clearance(hinge, Meters::new(1e-3)) && !w.is_locked(hinge) && w.is_loop(hinge));
 }

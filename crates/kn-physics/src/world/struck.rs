@@ -182,7 +182,8 @@ impl World {
         self.joints.iter().enumerate().any(|(ji, j)| {
             j.place != JointPlace::Broken
                 && j.desc.member.is_some_and(|m| {
-                    self.yielding.contains_key(&ji) || m.section.stress(&j.load, &m.material).utilisation >= 1.0
+                    let past = || m.section.stress(&j.desc.on_member(&j.load), &m.material).utilisation >= 1.0;
+                    self.yielding.contains_key(&ji) || past()
                 })
                 && before.struck_on(ji, due).is_some()
         })

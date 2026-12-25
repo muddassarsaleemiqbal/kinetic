@@ -170,7 +170,9 @@ impl World {
     pub(super) fn bends_rather(&self, ji: usize) -> bool {
         let Some((y, j)) = self.yielding.get(&ji).zip(self.joints.get(ji)) else { return false };
         let Some(m) = j.desc.member else { return false };
-        !y.bent.ruptured() && tearing(&m, &y.member_load(&j.load)) < 1.0 && j.place != JointPlace::Loop
+        !y.bent.ruptured()
+            && tearing(&m, &y.member_load(&j.desc.on_member(&j.load))) < 1.0
+            && j.place != JointPlace::Loop
     }
 
     /// Lets joint `ji`'s member turn on: its fixed joint a hinge about the axis its moment bends it on, taking its

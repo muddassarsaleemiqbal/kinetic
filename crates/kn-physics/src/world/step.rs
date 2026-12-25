@@ -34,7 +34,7 @@ pub(super) enum Whose<'a> {
 
 impl World {
     pub(crate) fn step_once(&mut self) {
-        if self.advance(false) {
+        if self.advance(None) {
             self.finish();
         }
     }
@@ -53,9 +53,10 @@ impl World {
     /// One step coupled to a network, on the world's pool (the `aframe` spike, decisions §38): `solve` the network
     /// (beside the contact search, when `awake` says every drive's bodies are awake and the search is certain to run
     /// this step), `apply` its drives, step, `settle` the network on the motion, and `commit` it beside the step's
-    /// readout and sleep. The results are those of solving, applying, stepping, settling and committing in turn: the
-    /// drives touch only awake trees, which the search does not read, and the settlement reads only joint positions,
-    /// which the readout and sleep leave (where a joint could break in the readout, it waits for it).
+    /// readout and sleep. The search looks as far as the drives before took their bodies; where the new ones, or what was
+    /// applied beside them, take a body further from the path it was searched along than the search's margin allows for,
+    /// or changed what may touch what, the contacts are searched again ([`World::advance`]). The settlement reads only
+    /// joint positions, which the readout and sleep leave (where a joint could break in the readout, it waits for it).
     pub fn step_coupled<T: Send>(
         &mut self,
         awake: bool,
@@ -72,8 +73,9 @@ impl World {
                 && self.settings.detect_steps <= 1
                 && self.trees.iter().any(|t| !t.asleep && !t.links.is_empty());
             let mut result = if early { rayon::join(solve, || self.detect_contacts()).0 } else { solve() };
+            let searched = early.then(|| self.touching());
             apply(self, &mut result);
-            let advanced = self.advance(early);
+            let advanced = self.advance(searched);
             if advanced && self.deferred_breaks.is_empty() && self.joints.iter().all(|j| j.desc.member.is_none()) {
                 settle(self, &mut result);
                 rayon::join(|| commit(result), || self.finish());
@@ -107,8 +109,9 @@ impl World {
         }
     }
 
-    /// The step up to its substeps' end (its contacts already found if `detected`); `false` if nothing moved.
-    fn advance(&mut self, detected: bool) -> bool {
+    /// The step up to its substeps' end; `false` if nothing moved. Its contacts may have been `searched` already, when the
+    /// world's edits stood there ([`World::touching`]): before the forces and drives of the step were known.
+    fn advance(&mut self, searched: Option<u64>) -> bool {
         self.release_locks();
         self.follow_ball_stops();
         phase("merge", || self.merge_marked());
@@ -154,10 +157,12 @@ impl World {
         let detect = self.since_detect + 1 >= span
             || edited
             || self.escape_pending
-            || self.pushed_escaped()
+            || self.pushed_escaped(self.since_found())
             || phase("track", || if every { self.escaped() } else { self.general_escaped() });
         if detect {
-            if !detected && !apart {
+            let holds = searched == Some(self.touching())
+                && !phase("track", || self.pushed_escaped((0.0, self.settings.step.value())));
+            if !holds && !apart {
                 self.detect_contacts();
             }
             self.since_detect = 0;

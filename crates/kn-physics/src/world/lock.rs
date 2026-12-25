@@ -276,6 +276,11 @@ impl World {
         true
     }
 
+    /// What joint `ji`, by index, is once unlocked, where it is locked.
+    pub(super) fn unlocked(&self, ji: usize) -> Option<JointDesc> {
+        self.locks.get(&ji).map(|lock| lock.desc)
+    }
+
     /// Whether a joint is locked ([`World::lock_joint`]).
     #[must_use]
     pub fn is_locked(&self, joint: JointId) -> bool {

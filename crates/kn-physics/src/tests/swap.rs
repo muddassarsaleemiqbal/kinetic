@@ -6,8 +6,8 @@ use kn_units::{Kilograms, Meters};
 use super::joint_here;
 use crate::World;
 use crate::{
-    BodyDamping, BodyDesc, BodyId, JointId, JointKind, Material, Payload, Placed, Pose, Settings, Shape, StandIn,
-    SwapError,
+    BodyDamping, BodyDesc, BodyId, JointId, JointKind, Material, Payload, Placed, PlainBearing, Pose, Settings, Shape,
+    StandIn, SwapError,
 };
 
 const ARM: DVec3 = DVec3::new(0.8, 0.06, 0.06);
@@ -198,4 +198,25 @@ fn a_part_put_back_has_its_drag_again() {
     let mass = Material::STEEL.density.value() * ARM.x * ARM.y * ARM.z;
     let law = (-c * 0.1 / mass).exp();
     assert!((kept / law - 1.0).abs() < 0.01, "it kept {kept} of its speed for {law}");
+}
+
+/// What a part's joints were given comes back with it: a drum's hub in its bearing, and touching its arm past a radius.
+#[test]
+fn a_part_back_has_its_joints_as_they_were_given() {
+    let (mut w, frame, arms, _, hubs) = rig();
+    let bearing = PlainBearing { radius: Meters::new(0.02), friction: 0.12 };
+    assert!(w.set_joint_bearing(hubs[0], Some(bearing)));
+    assert!(w.set_joint_folding(hubs[0], Some(Meters::new(0.25))));
+    let placed = arms.iter().map(|&body| {
+        let (pose, (velocity, spin)) = (w.pose(body).unwrap(), w.velocity(body).unwrap());
+        Placed { body, pose, velocity, spin }
+    });
+    let placed: Vec<Placed> = placed.collect();
+    let mass = Material::STEEL.density.value() * ARM.x * ARM.y * ARM.z;
+    let load = Payload::point(Kilograms::new(4.0 * mass), DVec3::ZERO);
+    let (out, _) = w.swap_out(&arms, &[(frame, load)], &[]).unwrap();
+    assert_eq!(w.joint_bearing(hubs[0]), None);
+    w.swap_back(out, &placed).unwrap();
+    assert_eq!(w.joint_bearing(hubs[0]), Some(bearing));
+    assert_eq!(w.joint_folding(hubs[0]), Some(Meters::new(0.25)));
 }
