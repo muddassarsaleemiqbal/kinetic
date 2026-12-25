@@ -35563,3 +35563,43 @@ Sampling in the frame loop costs one `/proc/self/status` read every ten seconds,
 of a machines scene, and it is skipped where the machine does not keep that file. The alternative, a thread that
 samples alongside, was rejected: it would read the memory of a run it cannot see the stretches of, and the row
 wants the two told apart.
+
+
+## 1483. Mechanics joins the comparison tool (`kn-validate`, `cases/mech.rs`)
+
+The comparison tool has only ever checked the networks: circuits, fluid, heat and protection. The
+engine's own mechanics, which is most of what the player sees, had its exact-answer cases in
+`kn-physics`'s tests and nothing in the tool, so no outside solver ever saw it. Three cases now do,
+and each is held to two independent answers at once: a closed form, and SciPy's own integration of
+the same published equations.
+
+- **MCH-01, a pendulum.** A 1 kg point mass on a 1 m massless rod, let go horizontal. The exact
+  angle at any time is Jacobi's `sn`, `θ = 2 arcsin(k sn(K(k) − t √(g/l), k))` with
+  `k = sin(θ₀/2)` (Landau & Lifshitz §11; Abramowitz & Stegun 16.4 and 17.6), so the tool now
+  carries `K` by the arithmetic-geometric mean and `sn` by the descending Landen transformation.
+  At 2 s the engine's angle, its speed from energy, and the energy itself all agree with the exact
+  answer and with SciPy's Radau.
+- **MCH-02, a block on a slope.** A 1 m cube on 30° with friction 0.3, which it cannot hold on, so
+  it slides `½ g cos θ (tan θ − μ) t²`. Over 3 s the engine's distance and speed agree with the hand
+  value and with SciPy. The third reading is how far it sank into the slab: 0.478 mm, which is the
+  contact's own allowance of half a millimetre and not drift, so the reading is a bound rather than
+  a figure to match. That is the first time the tool has looked at a contact at all.
+- **MCH-03, a body spinning free.** A brick in no gravity with moments 0.4, 0.4 and 0.8 kg·m²,
+  spun 9 rad/s about its long axis and 1.2 about another. Euler's equations give a steady walk of
+  the spin round the body at `ω₃(I₃ − I₁)/I₁`, exactly 9 rad/s here. After 4 s the engine's
+  cross spin, axial spin and the cosine and sine of its phase agree with that and with SciPy's
+  integration of the three equations.
+
+The phase is compared as its cosine and sine rather than as an angle, because the model's phase
+integrates past a turn and an angle has to be wrapped before two answers can be compared; the cosine
+and sine need no wrapping and say the same thing.
+
+These are not `design/validation.md`'s `MECH-01` to `MECH-08`, which are a longer and different list
+(a physical pendulum with a sphere's inertia, cantilever stress, gear trains, an engine on a
+dynamometer, a genset, a winch, a vehicle) and still to be written. The three here were chosen
+because each has an answer in closed form and can be put to SciPy as well, so each is checked twice
+over by things that know nothing about the engine.
+
+The tool is now 37 cases, 0 failed, 0 skipped for want of a tool, 32 of them checked by ngspice or
+SciPy beside the engine, and it runs in 15 seconds.
+

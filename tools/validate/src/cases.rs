@@ -4,13 +4,14 @@ mod ac;
 mod dc;
 mod fluid;
 mod heat;
+mod mech;
 mod protection;
 
 use crate::case::Case;
 
 /// Every case, in `validation.md`'s order.
 pub fn all() -> impl Iterator<Item = &'static Case> {
-    [dc::CASES, protection::CASES, ac::CASES, fluid::CASES, heat::CASES].into_iter().flatten()
+    [dc::CASES, protection::CASES, ac::CASES, fluid::CASES, heat::CASES, mech::CASES].into_iter().flatten()
 }
 
 #[cfg(test)]

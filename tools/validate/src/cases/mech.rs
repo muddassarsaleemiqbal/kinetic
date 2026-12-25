@@ -1,0 +1,285 @@
+//! Mechanics: the parts of the engine the network cases never touch, each against an answer in
+//! closed form and against SciPy's own integration of the same published equations. The three are
+//! the articulated solver (a pendulum), contact friction (a block on a slope) and the turning
+//! integrator (a body spinning free in space).
+
+use kn_math::{DQuat, DVec3};
+use kn_physics::Shape;
+use kn_physics::{BodyDesc, JointDesc, JointKind, MassProperties, Material, Pose, Settings, World};
+use kn_units::{CubicMeters, KilogramMetersSquared, Kilograms, Seconds};
+
+use crate::case::{Case, Run, near, within};
+use crate::outside::Outside;
+
+/// Gravity, m/s², as the engine takes it (ISO 80000-3).
+const G: f64 = 9.806_65;
+
+/// The pendulum: a 1 kg point mass on a massless rod of this length, m, let go from rest at this
+/// angle from the downward vertical, rad, and read after this long, s.
+const ROD: f64 = 1.0;
+const FROM: f64 = core::f64::consts::FRAC_PI_2;
+const AFTER: f64 = 2.0;
+
+/// The slope: its angle in degrees, the friction either side of it, and how long the block slides.
+const SLOPE: f64 = 30.0;
+const GRIP: f64 = 0.3;
+const SLIDES: f64 = 3.0;
+
+/// The spinning body: its three principal moments, kg·m², the spin it is given about each of its
+/// axes, rad/s, and how long it turns for, s.
+const MOMENTS: [f64; 3] = [0.4, 0.4, 0.8];
+const SPIN: [f64; 3] = [1.2, 0.0, 9.0];
+const TURNS: f64 = 4.0;
+
+pub(super) const CASES: &[Case] = &[
+    Case {
+        id: "MCH-01",
+        about: "a pendulum's angle and speed, against the elliptic solution",
+        source: "Landau & Lifshitz, Mechanics, §11; Abramowitz & Stegun 16.4 and 17.6",
+        tier: crate::case::Tier::Ci,
+        run: pendulum,
+        outside: &[Outside::Modelica("MCH01", pendulum_model)],
+    },
+    Case {
+        id: "MCH-02",
+        about: "a block sliding down a slope it cannot hold on",
+        source: "Coulomb's law; Meriam & Kraige, Dynamics, section 3/4",
+        tier: crate::case::Tier::Ci,
+        run: slope,
+        outside: &[Outside::Modelica("MCH02", slope_model)],
+    },
+    Case {
+        id: "MCH-03",
+        about: "a free body's spin, against Euler's equations",
+        source: "Landau & Lifshitz, Mechanics, §37; Goldstein, Classical Mechanics, 3rd ed., 5.6",
+        tier: crate::case::Tier::Ci,
+        run: spin,
+        outside: &[Outside::Modelica("MCH03", spin_model)],
+    },
+];
+
+/// The complete elliptic integral of the first kind by the arithmetic-geometric mean (Abramowitz &
+/// Stegun 17.6.3): the mean doubles its digits each round, so eight rounds give every digit of an
+/// `f64` for the `k` here.
+fn elliptic_k(k: f64) -> f64 {
+    let mut a = 1.0;
+    let mut b = libm::sqrt(1.0 - k * k);
+    for _ in 0..8 {
+        let next = 0.5 * (a + b);
+        b = libm::sqrt(a * b);
+        a = next;
+    }
+    core::f64::consts::PI / (2.0 * a)
+}
+
+/// Jacobi's `sn(u, k)` by the descending Landen transformation (Abramowitz & Stegun 16.4): the
+/// means are taken until the third sequence vanishes, then the angle is brought back down.
+fn jacobi_sn(u: f64, k: f64) -> f64 {
+    let mut means = vec![(1.0_f64, k)];
+    let mut b = libm::sqrt(1.0 - k * k);
+    let mut power = 1.0;
+    while means.len() < 12 && means.last().is_some_and(|&(_, c)| libm::fabs(c) > 1e-15) {
+        let a = means.last().map_or(1.0, |&(a, _)| a);
+        means.push((0.5 * (a + b), 0.5 * (a - b)));
+        b = libm::sqrt(a * b);
+        power *= 2.0;
+    }
+    let mut phi = power * means.last().map_or(1.0, |&(a, _)| a) * u;
+    for &(a, c) in means.iter().skip(1).rev() {
+        phi = 0.5 * (phi + libm::asin((c / a) * libm::sin(phi)));
+    }
+    libm::sin(phi)
+}
+
+/// The pendulum's angle from the downward vertical at time `t`, rad, in closed form: with `k` the
+/// sine of half the angle it was let go at, `θ = 2 arcsin(k sn(K(k) − t √(g/l), k))`.
+fn pendulum_angle(t: f64) -> f64 {
+    let k = libm::sin(0.5 * FROM);
+    let u = elliptic_k(k) - t * libm::sqrt(G / ROD);
+    2.0 * libm::asin(k * jacobi_sn(u, k))
+}
+
+/// The engine's pendulum: a 1 kg point mass on a hinge, let go horizontal.
+fn pendulum() -> Run {
+    let mut w = World::default();
+    let anchor = Shape::cuboid(DVec3::splat(0.05));
+    let post =
+        w.add_body(&BodyDesc::fixed(anchor, Material::STEEL, Pose::at(DVec3::ZERO))).map_err(|e| format!("{e:?}"))?;
+    let bob = BodyDesc::dynamic(anchor, Material::STEEL, Pose::at(DVec3::X * ROD)).with_mass(MassProperties {
+        mass: Kilograms::new(1.0),
+        inertia: [KilogramMetersSquared::new(1e-9); 3],
+        volume: CubicMeters::new(1.25e-4),
+    });
+    let mass = w.add_body(&bob).map_err(|e| format!("{e:?}"))?;
+    let desc = JointDesc::new(JointKind::Hinge { limits: None }, DVec3::ZERO, DVec3::X * -ROD, DVec3::Z);
+    w.add_joint(post, mass, &desc).map_err(|e| format!("{e:?}"))?;
+    let step = w.settings().step.value();
+    let mut t = 0.0;
+    while t < AFTER - 0.5 * step {
+        w.step();
+        t += step;
+    }
+    let at = w.pose(mass).ok_or("the bob is still there")?.position;
+    let (v, _) = w.velocity(mass).ok_or("the bob still moves")?;
+    let angle = libm::atan2(at.x, -at.y);
+    let exact = pendulum_angle(t);
+    // Energy per kilogram: `v²/2 − g l cos θ`, which starts at `−g l cos θ₀` = 0.
+    let energy = 0.5 * v.length_squared() - G * ROD * libm::cos(angle);
+    Ok(vec![
+        near("angle", angle, exact, 2e-3, "rad"),
+        near("speed", v.length(), speed_at(exact), 2e-3, "m/s"),
+        near("energy", energy + G * ROD * libm::cos(FROM) + 1.0, 1.0, 1e-4, "J/kg + 1"),
+    ])
+}
+
+/// The speed a 1 m pendulum has at `angle` from the vertical, m/s, by energy: `√(2 g l (cos θ −
+/// cos θ₀))`.
+fn speed_at(angle: f64) -> f64 {
+    libm::sqrt(2.0 * G * ROD * (libm::cos(angle) - libm::cos(FROM)))
+}
+
+/// The same pendulum for SciPy, which integrates `θ'' = −(g/l) sin θ` with Radau.
+fn pendulum_model() -> String {
+    format!(
+        "model MCH01 \"A pendulum's angle and speed\"\n\
+         \x20 parameter Real g = {G};\n\
+         \x20 parameter Real l = {ROD};\n\
+         \x20 Real th(start = {FROM}, fixed = true);\n\
+         \x20 Real om(start = 0.0, fixed = true);\n\
+         \x20 Real angle;\n\
+         \x20 Real speed;\n\
+         \x20 Real energy;\n\
+         equation\n\
+         \x20 der(th) = om;\n\
+         \x20 der(om) = -(g/l)*sin(th);\n\
+         \x20 angle = th;\n\
+         \x20 speed = l*abs(om);\n\
+         \x20 energy = 0.5*l*l*om*om - g*l*cos(th) + g*l*cos({FROM}) + 1.0;\n\
+         \x20 annotation(experiment(StopTime = {AFTER}));\n\
+         end MCH01;\n"
+    )
+}
+
+/// How far the block should have slid: `½ g cos θ (tan θ − μ) t²`.
+fn slid_by_hand(seconds: f64) -> f64 {
+    let a = SLOPE.to_radians();
+    0.5 * G * libm::cos(a) * (libm::tan(a) - GRIP) * seconds * seconds
+}
+
+/// The engine's block: a 1 m cube on a slab of the same stuff, both tilted, starting at rest and
+/// exactly touching, so it neither sinks nor bounces.
+fn slope() -> Run {
+    let mut w = World::new(Settings { step: Seconds::new(1.0 / 60.0), ..Settings::default() });
+    let tilt = DQuat::from_rotation_z(SLOPE.to_radians());
+    let grip = Material { friction: GRIP, ..Material::WOOD };
+    let slab = Pose { position: DVec3::ZERO, rotation: tilt };
+    w.add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::new(40.0, 1.0, 10.0)), grip, slab))
+        .map_err(|e| format!("{e:?}"))?;
+    let start = tilt * DVec3::Y;
+    let block = Shape::cuboid(DVec3::splat(1.0));
+    let body = w
+        .add_body(&BodyDesc::dynamic(block, grip, Pose { position: start, rotation: tilt }))
+        .map_err(|e| format!("{e:?}"))?;
+    let step = w.settings().step.value();
+    let mut t = 0.0;
+    while t < SLIDES - 0.5 * step {
+        w.step();
+        t += step;
+    }
+    let moved = w.pose(body).ok_or("the block is still there")?.position - start;
+    let normal = tilt * DVec3::Y;
+    let along = (moved - normal * moved.dot(normal)).length();
+    let (v, _) = w.velocity(body).ok_or("the block still moves")?;
+    let a = SLOPE.to_radians();
+    Ok(vec![
+        near("slid", along, slid_by_hand(t), 5e-3, "m"),
+        near("speed", v.length(), G * libm::cos(a) * (libm::tan(a) - GRIP) * t, 5e-3, "m/s"),
+        within("sunk", -moved.dot(normal), 0.0, 6e-4, "m"),
+    ])
+}
+
+/// The same block for SciPy: one state, `x'' = g cos θ (tan θ − μ)`, which is what Coulomb's law
+/// leaves once the block is sliding.
+fn slope_model() -> String {
+    let a = SLOPE.to_radians();
+    format!(
+        "model MCH02 \"A block sliding down a slope\"\n\
+         \x20 parameter Real a = {};\n\
+         \x20 Real x(start = 0.0, fixed = true);\n\
+         \x20 Real v(start = 0.0, fixed = true);\n\
+         \x20 Real slid;\n\
+         \x20 Real speed;\n\
+         \x20 Real sunk;\n\
+         equation\n\
+         \x20 der(x) = v;\n\
+         \x20 der(v) = a;\n\
+         \x20 slid = x;\n\
+         \x20 speed = v;\n\
+         \x20 sunk = 0.0;\n\
+         \x20 annotation(experiment(StopTime = {SLIDES}));\n\
+         end MCH02;\n",
+        G * libm::cos(a) * (libm::tan(a) - GRIP),
+    )
+}
+
+/// The engine's free body: a brick in space, no gravity, spun about its long axis and nudged about
+/// another, which makes its axis of spin walk round its body at a steady rate.
+fn spin() -> Run {
+    let mut w = World::new(Settings { gravity: DVec3::ZERO, ..Settings::default() });
+    let mut desc = BodyDesc::dynamic(Shape::cuboid(DVec3::splat(0.4)), Material::STEEL, Pose::at(DVec3::ZERO));
+    desc = desc.with_mass(MassProperties {
+        mass: Kilograms::new(10.0),
+        inertia: MOMENTS.map(KilogramMetersSquared::new),
+        volume: CubicMeters::new(0.064),
+    });
+    desc.angular_velocity = DVec3::from_array(SPIN);
+    let body = w.add_body(&desc).map_err(|e| format!("{e:?}"))?;
+    let step = w.settings().step.value();
+    let mut t = 0.0;
+    while t < TURNS - 0.5 * step {
+        w.step();
+        t += step;
+    }
+    let (_, omega) = w.velocity(body).ok_or("the body still turns")?;
+    let pose = w.pose(body).ok_or("the body is still there")?;
+    let local = pose.rotation.inverse() * omega;
+    let rate = SPIN[2] * (MOMENTS[2] - MOMENTS[0]) / MOMENTS[0];
+    let turned = rate * t;
+    let ahead = libm::atan2(local.y, local.x);
+    Ok(vec![
+        near("cross_spin", libm::sqrt(local.x * local.x + local.y * local.y), SPIN[0], 2e-3, "rad/s"),
+        near("axial_spin", local.z, SPIN[2], 1e-4, "rad/s"),
+        near("phase_cos", libm::cos(ahead), libm::cos(turned), 5e-3, ""),
+        near("phase_sin", libm::sin(ahead), libm::sin(turned), 5e-3, ""),
+    ])
+}
+
+/// The same body for SciPy, which integrates Euler's three equations for a free body.
+fn spin_model() -> String {
+    format!(
+        "model MCH03 \"A free body's spin\"\n\
+         \x20 parameter Real i1 = {};\n\
+         \x20 parameter Real i2 = {};\n\
+         \x20 parameter Real i3 = {};\n\
+         \x20 Real w1(start = {}, fixed = true);\n\
+         \x20 Real w2(start = {}, fixed = true);\n\
+         \x20 Real w3(start = {}, fixed = true);\n\
+         \x20 Real phase(start = 0.0, fixed = true);\n\
+         \x20 Real cross_spin;\n\
+         \x20 Real phase_cos;\n\
+         \x20 Real phase_sin;\n\
+         \x20 Real axial_spin;\n\
+         equation\n\
+         \x20 der(w1) = (i2 - i3)*w2*w3/i1;\n\
+         \x20 der(w2) = (i3 - i1)*w3*w1/i2;\n\
+         \x20 der(w3) = (i1 - i2)*w1*w2/i3;\n\
+         \x20 der(phase) = (w1*((i3 - i1)*w3*w1/i2) - w2*((i2 - i3)*w2*w3/i1))/(w1*w1 + w2*w2);\n\
+         \x20 cross_spin = sqrt(w1*w1 + w2*w2);\n\
+         \x20 phase_cos = cos(phase);\n\
+         \x20 phase_sin = sin(phase);\n\
+         \x20 axial_spin = w3;\n\
+         \x20 annotation(experiment(StopTime = {TURNS}));\n\
+         end MCH03;\n",
+        MOMENTS[0], MOMENTS[1], MOMENTS[2], SPIN[0], SPIN[1], SPIN[2],
+    )
+}

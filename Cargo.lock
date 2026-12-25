@@ -4849,6 +4849,7 @@ dependencies = [
  "kn-net-fluid",
  "kn-net-heat",
  "kn-net-protection",
+ "kn-physics",
  "kn-units",
  "kn-wear",
  "serde",
