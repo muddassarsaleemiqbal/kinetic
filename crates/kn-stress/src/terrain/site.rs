@@ -5,13 +5,12 @@ use std::time::Instant;
 
 use rayon::prelude::*;
 
-use kn_couple_dust::{Dirt, Wheel};
 use kn_couple_machines::IntakeAir;
-use kn_couple_terrain::{Boulders, Bucket, Drainage, DrainageSaved, Rooted};
-use kn_couple_traction::{Decks, Laid};
+use kn_couple_terrain::{Boulders, Drainage, Rooted};
+use kn_couple_traction::Decks;
 use kn_dust::Cloud;
 use kn_math::DVec3;
-use kn_physics::{BodyId, Quicker, World};
+use kn_physics::{Quicker, World};
 use kn_terrain::Streamed;
 use kn_terrain::{Commit, Terrain, Weather};
 use kn_terrain_soil::{Ledger, SoilKind, TICK};
@@ -19,111 +18,18 @@ use kn_terrain_world::{CELL, CellPos, Design, PatchKey, Shore, World as Ground};
 use kn_units::{Coulombs, Meters, Seconds};
 use kn_weather_synoptic::Sample;
 
-use crate::Hasher;
-use crate::save::part;
 use crate::seen::{Moving, Rod};
 
 use super::dusty::Dusty;
-use super::halved::Halved;
 use super::spade;
 use super::wells::{Pump, Wells};
 
-/// Works' save as read back: the terrain's bytes, each machine's, the weather, the soil no machine took and the soil
-/// laid when they were built, what streaming has done, the water running over it, and the [`Rest`].
-type Kept = (Vec<u8>, Vec<Vec<u8>>, Weather, [Ledger; 2], Streamed, Option<DrainageSaved>, Rest);
-/// What only some works have: boulders, water under them, dust over them, roots.
-type Rest = (Option<Boulders>, Option<Wells>, Option<Dusty>, Option<Rooted>);
+mod keep;
+mod machine;
+mod one;
 
-/// A measured curve beside the one its law draws by hand: a Bevameter's pressure against its sinkage, its shear against
-/// its travel.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Trace {
-    /// What it is of.
-    pub name: String,
-    /// What lies along x and up y, with their units.
-    pub axes: [&'static str; 2],
-    /// The points measured, in the order they were.
-    pub measured: Vec<[f64; 2]>,
-    /// The law's curve, by hand.
-    pub by_hand: Vec<[f64; 2]>,
-}
-
-/// A machine working the ground: a rig's bodies, rows and controls. Shared between threads (`Sync`) so a site can be
-/// a resource of the terrain lab (`kn-lab-terrain`).
-pub trait Machine: Send + Sync {
-    /// Phase 1: its controls for the coming step, and its rows set from the ground.
-    fn prepare(&mut self, world: &mut World, ground: &Ground);
-    /// The paving that lies on the ground for the coming step, before [`Self::prepare`]: its wheels or tracks stand on that where it is under them. Asked only where
-    /// there is some; a machine that stands on the ground beneath it all the same keeps off it.
-    fn paved(&mut self, _: &mut World, _: &Laid) {}
-    /// The plates it holds in the ground, that its faces do not cave across: none for most.
-    fn shores(&self, _: &World) -> Vec<Shore> {
-        Vec::new()
-    }
-    /// It in halves, where its step comes so: [`Self::prepare`] and [`Self::commits`] are then theirs together.
-    fn halved(&mut self) -> Option<&mut dyn Halved> {
-        None
-    }
-    /// Phase 3: what it did to the ground over the step, as the terrain's commits.
-    fn commits(&mut self, world: &mut World, ground: &Ground, out: &mut Vec<Commit>);
-    /// Phase 4: takes in the soil the terrain cut for its tool numbered `id`; false, and nothing taken, where it has
-    /// no such tool or cannot carry it.
-    fn fill(&mut self, world: &mut World, id: u32, soil: &mut Ledger) -> bool;
-    /// The air its engine breathes from now on, where it has one.
-    fn breathe(&mut self, _: &IntakeAir) {}
-    /// `dt` of the weather `sample` on it, once a second: what its air filter draws in, where it has one.
-    fn weathered(&mut self, _: &Sample, _: &World, _: Seconds) {}
-    /// The soil it carries.
-    fn carried(&self) -> Ledger;
-    /// Its digging bucket, which small stones go into with the soil (`terrain.md` §3.9).
-    fn bucket(&mut self) -> Option<&mut Bucket> {
-        None
-    }
-    /// After a step: what it does to the `stones` of the ground, blow by blow, and the look it takes at them for the next.
-    fn breaks(&mut self, _: &mut World, _: &mut Boulders) {}
-    /// Where it is in its work, for a person reading the bench.
-    fn describe(&self) -> String;
-    /// What it has measured so far beside the hand formula, for an instrument that plots a curve.
-    fn trace(&self) -> Option<Trace> {
-        None
-    }
-    /// Its state as bytes, all the coming steps read of it: its rows, its tools and its controls' place in their
-    /// cycle (the world and the terrain save their own).
-    ///
-    /// # Errors
-    ///
-    /// A part that cannot be written.
-    fn save_state(&self) -> Result<Vec<u8>, String>;
-    /// Reads [`Machine::save_state`]'s bytes back into a machine built the same way.
-    ///
-    /// # Errors
-    ///
-    /// Bytes that are not such a machine's save.
-    fn load_state(&mut self, bytes: &[u8]) -> Result<(), String>;
-    /// Adds its own state (its controls' place in their cycle) to a hash.
-    fn hash(&self, h: &mut Hasher);
-    /// A lightning flash of `charge` goes through it to the ground, `pick` choosing by which of its wheels: whether it did it
-    /// harm. A machine that nothing of it can harm takes it so.
-    fn struck(&mut self, _charge: Coulombs, _pick: u64) -> bool {
-        false
-    }
-    /// Adds what it moves that is no body of the world's to `out`, for a drawing. Asked of every machine, with nothing to fall back on: one that
-    /// had another inside it and passed all else on to that left its tracks undrawn.
-    fn show(&self, world: &World, out: &mut Moving);
-    /// Its wheels or tracks rolling on the ground now, whose dust the site raises where it is dry; none unless said.
-    fn rolling(&self, _world: &World) -> Vec<Wheel> {
-        Vec::new()
-    }
-    /// Its outside and the body it is on, for the site's dust to settle on and its rain to wash; none unless said.
-    fn outside(&mut self) -> Option<(BodyId, &mut Dirt)> {
-        None
-    }
-    /// Where it is on the ground (east, south), for a site that streams its ground (`terrain.md` §2.5); `None` for a
-    /// machine that never leaves its site.
-    fn place(&self, _world: &World) -> Option<(Meters, Meters)> {
-        None
-    }
-}
+pub use machine::{Machine, Trace};
+pub use one::Site;
 
 /// One step's or frame's wall time by side, ms.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -170,13 +76,6 @@ pub struct Works {
     /// Whether [`Self::before`], and [`Self::after`] by which of the four steps from one settling of the soil to the next it is, are quicker here or on every thread.
     before: Quicker,
     after: [Quicker; 4],
-}
-
-/// A terrain scene: a multibody world and the works in it.
-pub struct Site {
-    /// The multibody world.
-    pub world: World,
-    works: Works,
 }
 
 impl Works {
@@ -638,253 +537,6 @@ impl Works {
     #[must_use]
     pub fn dug(&self) -> u64 {
         self.terrain.world().dug().map_or(0, |l| l.total())
-    }
-
-    /// The works' save: the terrain (the ground, the soil in flight, the cut not yet taken, the regions put away and
-    /// the weather they missed), the weather, the soil no machine took and each machine's state (`terrain.md` §8
-    /// test 13).
-    ///
-    /// # Errors
-    ///
-    /// A part that cannot be written.
-    pub fn save(&self) -> Result<Vec<u8>, String> {
-        let terrain = self.terrain.save().map_err(|e| format!("saving the terrain: {e:?}"))?;
-        let machines = self.machines.iter().map(|m| m.save_state()).collect::<Result<Vec<_>, _>>()?;
-        let laid = [&self.held, &self.placed];
-        let water = self.drainage.as_ref().map(Drainage::save);
-        let whole = (
-            &terrain,
-            &machines,
-            &self.weather,
-            laid,
-            &self.streamed,
-            water,
-            (&self.boulders, &self.wells, &self.dusty, &self.rooted),
-        );
-        part::write(&whole, "the works")
-    }
-
-    /// Reads [`Works::save`]'s bytes back into works built the same way: the terrain made afresh from them over its own
-    /// macro ground.
-    ///
-    /// # Errors
-    ///
-    /// Bytes that are not such works' save.
-    pub fn load(&mut self, bytes: &[u8]) -> Result<(), String> {
-        let (terrain, machines, weather, [held, placed], streamed, water, (boulders, wells, dusty, rooted)): Kept =
-            part::read(bytes, "the works")?;
-        part::same("the machines", machines.len(), self.machines.len())?;
-        let ground = self.terrain.world().ground().clone();
-        self.terrain = Terrain::restore(ground, &terrain).map_err(|e| format!("reading the terrain: {e:?}"))?;
-        for (machine, bytes) in self.machines.iter_mut().zip(&machines) {
-            machine.load_state(bytes)?;
-        }
-        self.drainage = match water {
-            Some(saved) => Some(Drainage::restore(&saved).ok_or("the save's running water is not this site's")?),
-            None => None,
-        };
-        (self.weather, self.held, self.placed, self.streamed) = (weather, held, placed, streamed);
-        (self.boulders, self.wells, self.dusty, self.rooted) = (boulders, wells, dusty, rooted);
-        Ok(())
-    }
-
-    /// Adds the terrain's save and each machine's own state to a hash.
-    pub fn mix(&self, h: &mut Hasher) {
-        match self.terrain.save() {
-            Ok(bytes) => h.bytes(&bytes),
-            Err(_) => h.text("unsaved"),
-        }
-        for m in &self.machines {
-            m.hash(h);
-        }
-        if let Some(b) = &self.boulders {
-            match part::write(b, "the boulders") {
-                Ok(bytes) => h.bytes(&bytes),
-                Err(_) => h.text("unsaved"),
-            }
-        }
-        if let Some(r) = &self.rooted {
-            match part::write(r, "the roots") {
-                Ok(bytes) => h.bytes(&bytes),
-                Err(_) => h.text("unsaved"),
-            }
-        }
-        if let Some(w) = &self.wells {
-            match part::write(w, "the ground water") {
-                Ok(bytes) => h.bytes(&bytes),
-                Err(_) => h.text("unsaved"),
-            }
-        }
-        if let Some(d) = &self.drainage {
-            match part::write(&d.save(), "the running water") {
-                Ok(bytes) => h.bytes(&bytes),
-                Err(_) => h.text("unsaved"),
-            }
-        }
-    }
-}
-
-impl core::ops::Deref for Site {
-    type Target = Works;
-
-    fn deref(&self) -> &Works {
-        &self.works
-    }
-}
-
-impl core::ops::DerefMut for Site {
-    fn deref_mut(&mut self) -> &mut Works {
-        &mut self.works
-    }
-}
-
-impl Site {
-    /// Its bodies, to load, over its terrain, to read.
-    pub(crate) fn over(&mut self) -> (&mut World, &Terrain) {
-        (&mut self.world, self.works.terrain())
-    }
-
-    /// A site of `world` and `terrain` under `weather`, worked by `machines`.
-    #[must_use]
-    pub fn new(world: World, terrain: Terrain, weather: Weather, machines: Vec<Box<dyn Machine>>) -> Self {
-        Self { world, works: Works::new(terrain, weather, machines) }
-    }
-
-    /// Where its machines that say so are on the ground (east, south), in their order ([`Machine::place`]).
-    pub fn places(&self) -> impl Iterator<Item = (Meters, Meters)> + '_ {
-        self.works.machines.iter().filter_map(|m| m.place(&self.world))
-    }
-
-    /// A lightning flash on what stands at `at` ([`Works::strike`]).
-    pub fn strike(&mut self, at: (Meters, Meters), charge: Coulombs, pick: u64) -> bool {
-        self.works.strike(&self.world, at, charge, pick)
-    }
-
-    /// The same site keeping only the ground near its machines made ([`Works::streaming`]).
-    #[must_use]
-    pub fn streaming(self, drift: f64) -> Self {
-        Self { works: self.works.streaming(drift), ..self }
-    }
-
-    /// The same site, its weather's front moving east at `drift` m/s.
-    #[must_use]
-    pub fn drifting(self, drift: f64) -> Self {
-        Self { works: self.works.drifting(drift), ..self }
-    }
-
-    /// The same site with dust in its air ([`Works::dusty`]).
-    #[must_use]
-    pub fn dusty(self, wind: DVec3) -> Self {
-        Self { works: self.works.dusty(wind), ..self }
-    }
-
-    /// The same site, `placed` loose soil having been laid on its ground from no bank when it was built.
-    #[must_use]
-    pub fn with_placed(self, placed: Ledger) -> Self {
-        Self { works: self.works.with_placed(placed), ..self }
-    }
-
-    /// The same site, its water running ([`Works::draining`]).
-    #[must_use]
-    pub fn draining(self, x: Meters, z: Meters) -> Self {
-        Self { works: self.works.draining(x, z), ..self }
-    }
-
-    /// The same site with water let out on it ([`Works::pouring`]).
-    #[must_use]
-    pub fn pouring(self, cell: CellPos, each: u32) -> Self {
-        Self { works: self.works.pouring(cell, each), ..self }
-    }
-
-    /// The same site on ground with water in it ([`Works::watered`]).
-    #[must_use]
-    pub fn watered(self, at: (Meters, Meters), table: Meters, pumps: Vec<Pump>) -> Self {
-        Self { works: self.works.watered(at, table, pumps), ..self }
-    }
-
-    /// The same site, what its bank lacks having been carted off as it was built ([`Works::carted`]).
-    #[must_use]
-    pub fn carted(self) -> Self {
-        Self { works: self.works.carted(), ..self }
-    }
-
-    /// The same site with `boulders` in its ground ([`Works::stony`]).
-    #[must_use]
-    pub fn stony(self, boulders: Boulders) -> Self {
-        Self { works: self.works.stony(boulders), ..self }
-    }
-
-    /// The same site, to be worked to `design` ([`Works::to_design`]).
-    #[must_use]
-    pub fn to_design(self, design: Option<Design>) -> Self {
-        Self { works: self.works.to_design(design), ..self }
-    }
-
-    /// The same site with tree `roots` in its ground ([`Works::with_roots`]).
-    #[must_use]
-    pub fn with_roots(self, roots: Rooted) -> Self {
-        Self { works: self.works.with_roots(roots), ..self }
-    }
-
-    /// One 240 Hz step: the machines read the ground and set their rows, the multibody world steps, the machines
-    /// commit their changes, the terrain steps, and the cut soil goes to its machines.
-    pub fn step(&mut self) -> SiteSplit {
-        let start = Instant::now();
-        self.works.before(&mut self.world);
-        let solve = Instant::now();
-        self.world.step();
-        let solved = Instant::now();
-        let ground = self.works.after(&mut self.world);
-        self.works.drain();
-        SiteSplit { physics: ms(solve, solved), terrain: ms(start, solve) + ms(solved, Instant::now()), ground }
-    }
-
-    /// One 60 fps frame: four steps.
-    pub fn frame(&mut self) -> SiteSplit {
-        let mut sum = SiteSplit::default();
-        for _ in 0..4 {
-            let s = self.step();
-            sum.physics += s.physics;
-            sum.terrain += s.terrain;
-            sum.ground += s.ground;
-        }
-        sum
-    }
-
-    /// What its machines move that is no body of its world's, for a drawing.
-    #[must_use]
-    pub fn moving(&self) -> Moving {
-        self.works.moving(&self.world)
-    }
-
-    /// The site's save: its multibody world's and its works' ([`Works::save`]).
-    ///
-    /// # Errors
-    ///
-    /// A part that cannot be written.
-    pub fn save(&self) -> Result<Vec<u8>, String> {
-        let world = self.world.save().map_err(|e| format!("saving the world: {e}"))?;
-        part::write(&(&world, &self.works.save()?), "the site")
-    }
-
-    /// Reads [`Site::save`]'s bytes back into a site built the same way.
-    ///
-    /// # Errors
-    ///
-    /// Bytes that are not a site's save.
-    pub fn load(&mut self, bytes: &[u8]) -> Result<(), String> {
-        let (world, works): (Vec<u8>, Vec<u8>) = part::read(bytes, "the site")?;
-        self.world = World::restore(&world).map_err(|e| format!("reading the world: {e}"))?;
-        self.works.load(&works)
-    }
-
-    /// The site's state hash: the multibody world's, the terrain's save, and each machine's own.
-    #[must_use]
-    pub fn hash(&self) -> u64 {
-        let mut h = Hasher::default();
-        h.world(&self.world);
-        self.works.mix(&mut h);
-        h.finish()
     }
 }
 
