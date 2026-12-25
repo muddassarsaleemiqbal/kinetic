@@ -262,9 +262,16 @@ fn the_trains_rails_lie_under_its_wheels() {
     // in two and a check rail lies by the other.
     assert_eq!(strips.len(), 14 * 3 + 12 * 2);
     // Standard gauge between the rail heads' inner faces, at the track's height.
-    let (_, points, triangles) = strips.first().unwrap();
-    assert!((f64::from(points[0][2]).abs() - 0.7175).abs() < 1e-6 && points[0][1].abs() < 1e-6);
-    assert!(triangles.iter().all(|i| usize::try_from(*i).unwrap() < points.len()));
+    let (_, points, _) = strips.first().unwrap();
+    let inner = points[0][2].abs().min(points[1][2].abs());
+    assert!((f64::from(inner) - 0.7175).abs() < 1e-6 && points[0][1].abs() < 1e-6);
+    // Each faces up: one that faced down would lie in a wheel's own under side.
+    for (_, points, triangles) in &strips {
+        for t in triangles.as_chunks::<3>().0 {
+            let [a, b, c] = t.map(|i| bevy::prelude::Vec3::from(points[usize::try_from(i).unwrap()]));
+            assert!((b - a).cross(c - a).y > 0.0, "{a} {b} {c}");
+        }
+    }
 }
 
 #[test]

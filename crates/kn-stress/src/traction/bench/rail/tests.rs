@@ -242,6 +242,9 @@ fn rough_track_shakes_a_wagon_by_its_class() {
 #[test]
 fn a_coach_on_air_is_brought_back_level_as_it_fills() {
     let mut s = Ride::new(Riding { speed: 40.0 / 3.6, load: Load::Air, class: None }).unwrap();
+    // Before its first step it reads as it was built: every wheel at its load, the springs under theirs.
+    let r = s.reading();
+    assert!(r.lightest == 1.0 && r.pressed.iter().all(|p| p.is_finite()) && r.pressed[0] <= r.pressed[1], "{r:?}");
     let level = |s: &Ride| s.reading().air.unwrap().0.map(|a| a[1]);
     let bars = |s: &Ride| s.reading().air.unwrap().0.map(|a| a[0] / 1e5);
     let run = |s: &mut Ride, seconds: usize| {

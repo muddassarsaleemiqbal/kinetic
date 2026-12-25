@@ -3,7 +3,7 @@
 use core::f64::consts::PI;
 
 use kn_units::{Meters, Newtons, Pascals};
-use libm::{cbrt, pow, sqrt};
+use libm::{cbrt, pow};
 
 use super::elliptic::by_ratio;
 

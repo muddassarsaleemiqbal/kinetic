@@ -29,7 +29,7 @@ const LANDS: f64 = 25.0;
 /// The level land's side, m.
 const LAND: f32 = 14e3;
 
-/// A strip's points between two stations of `edge`: at each cross-section, a `pitch` apart, the pair of sides across the
+/// A strip's points between two stations of `edge`, and its triangles, which face up: at each cross-section, a `pitch` apart, the pair of sides across the
 /// track that `sides` gives there, `height` over the rails' top.
 fn strip(
     (edge, off): (&Edge, impl Fn(f64) -> f64),
@@ -43,7 +43,13 @@ fn strip(
         let origin = DVec3::from(f.position.map(Meters::value));
         let (across, up) = (DVec3::from(f.lateral), DVec3::from(f.up));
         let gone = off(at);
-        for side in sides(at) {
+        // One way round, so that every strip faces up: a rail that faced the bed lay in one plane with a wheel's under side on it.
+        let mut pair = sides(at);
+        pair.sort_by(f64::total_cmp);
+        if across.cross(DVec3::from(f.tangent)).dot(up) < 0.0 {
+            pair.reverse();
+        }
+        for side in pair {
             points.push((origin + across * (side + gone) + up * height).as_vec3().to_array());
         }
         if n > 0 {

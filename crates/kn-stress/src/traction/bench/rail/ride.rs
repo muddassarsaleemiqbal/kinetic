@@ -206,16 +206,12 @@ impl Ride {
         let shook = (v - self.was) / dt;
         self.was = v;
         let rest = 9.806_65 * self.setting.design().mass() / 8.0;
-        let mut now =
-            Moment { shook: [shook.y, shook.z], lightest: f64::INFINITY, pressed: [f64::INFINITY, 0.0], sway: 0.0 };
+        let (shook, pressed) = ([shook.y, shook.z], self.pressed());
+        let mut now = Moment { shook, lightest: f64::INFINITY, pressed, sway: 0.0 };
         for set in self.stock.sets() {
             for wheel in self.stock.wheels(set).into_iter().flatten() {
                 now.lightest = now.lightest.min((wheel.load / rest).max(0.0));
             }
-        }
-        for pressed in self.stock.vehicles.iter().flat_map(Vehicle::pressed) {
-            let [least, most] = now.pressed;
-            now.pressed = [least.min(pressed), most.max(pressed)];
         }
         now.sway = self.stock.sets().next().and_then(|s| self.stock.shift(s)).map_or(0.0, f64::abs);
         self.past.push(now);
@@ -225,7 +221,13 @@ impl Ride {
         self.stock.front().0.x > BEFORE + TRACK - START || (self.braked && v.x < HALT)
     }
 
-    /// What it shows.
+    /// The least and the most any of its springs are pressed now, m.
+    fn pressed(&self) -> [f64; 2] {
+        let springs = self.stock.vehicles.iter().flat_map(Vehicle::pressed);
+        springs.fold([f64::INFINITY, 0.0], |[least, most], p| [least.min(p), most.max(p)])
+    }
+
+    /// What it shows. Before its first step it stands as it was built.
     #[must_use]
     pub fn reading(&self) -> Reading {
         let mean = |k: usize| {
@@ -234,11 +236,14 @@ impl Ride {
         };
         let least = |f: fn(&Moment) -> f64| self.past.iter().map(f).fold(f64::INFINITY, f64::min);
         let most = |f: fn(&Moment) -> f64| self.past.iter().map(f).fold(0.0, f64::max);
+        let past = [least(|m| m.pressed[0]), most(|m| m.pressed[1])];
+        let (lightest, pressed) =
+            if self.past.is_empty() { (1.0, self.pressed()) } else { (least(|m| m.lightest), past) };
         Reading {
             speed: self.stock.front().1.value(),
             shakes: [mean(0), mean(1)],
-            lightest: least(|m| m.lightest),
-            pressed: [least(|m| m.pressed[0]), most(|m| m.pressed[1])],
+            lightest,
+            pressed,
             sway: most(|m| m.sway),
             derailed: self.stock.derailed(),
             air: self.air(),
