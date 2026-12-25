@@ -156,7 +156,7 @@ impl<'w> Notebook<'w> {
     /// a list that grows copies them all.
     #[must_use]
     pub fn with_room(world: &'w World, notes: usize) -> Self {
-        Self { world, notes: Vec::with_capacity(notes) }
+        Self { world, held: Notes { notes: Vec::with_capacity(notes), sides: Vec::new() } }
     }
 
     /// What was written.
