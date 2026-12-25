@@ -61,6 +61,7 @@ mod sleep;
 mod slots;
 mod state;
 mod step;
+mod struck;
 mod swap;
 mod swing;
 mod topology;

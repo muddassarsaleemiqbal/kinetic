@@ -212,6 +212,9 @@ pub struct World {
     pub(crate) cargo: Option<super::cargo::CargoState>,
     /// The solver a machine of many loops is stepped by whole, where the world was told to (`machine.rs`).
     pub(crate) machine: Option<Box<super::machine::Machine>>,
+    /// The world as it stood before this step's solve, where a blow could break a member in it (`struck.rs`).
+    #[serde(skip)]
+    pub(crate) before: Option<Box<World>>,
     /// What was found for those who asked since the last step (`asked.rs`): no part of the world's state.
     #[serde(skip)]
     pub(crate) asked: super::asked::Asked,

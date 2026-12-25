@@ -20,7 +20,7 @@ const TREE_CHUNK: usize = 1024;
 impl World {
     pub(crate) fn step_once(&mut self) {
         if self.advance(false) {
-            self.complete();
+            self.finish();
         }
     }
 
@@ -64,7 +64,7 @@ impl World {
                 rayon::join(|| commit(result), || self.complete());
             } else {
                 if advanced {
-                    self.complete();
+                    self.finish();
                 }
                 settle(self, &mut result);
                 commit(result);
@@ -74,7 +74,7 @@ impl World {
 
     /// This step's contact search: the scheduled one when contacts are found every step, else a full search whose
     /// pairs, if all keep their manifolds, are turned without colliding them again (`kn-contact`, `refresh_kept`).
-    fn detect_contacts(&mut self) {
+    pub(super) fn detect_contacts(&mut self) {
         if self.settings.detect_steps.max(1) == 1 {
             self.detect_active();
         } else {
@@ -157,10 +157,18 @@ impl World {
                 phase("wake.quiet", || self.wake_quiet());
             });
         }
+        // A blow that could break a member: the step can be taken again without it (`struck.rs`).
+        self.before = phase("struck", || self.blow_foreseen().then(|| Box::new(self.clone())));
+        self.solve_step(detect);
+        true
+    }
+
+    /// The step's solve, its contacts found and its sleepers woken: afresh if `detect` says the contacts are new.
+    pub(super) fn solve_step(&mut self, detect: bool) {
         // The ropes' own weight on the bodies awake now, read before the lone bodies are gathered.
         phase("ropes.weight", || self.hang_rope_weights());
         if phase("machine", || self.machine_step()) {
-            return true;
+            return;
         }
         // Who slept as the last step was solved, against who is awake now: woken by the wake above or from outside
         // (a force, a drive, a new mass) since.
@@ -173,6 +181,7 @@ impl World {
         // The lone bodies' constraints packed again when the contacts were found, the world edited or a tree's sleep
         // changed: else the last packing, its pairs and roles all as they were, holds.
         let asleep: Vec<bool> = self.trees.iter().map(|t| t.asleep).collect();
+        let structure = self.structure();
         let replan = detect
             || !self.lone.planned
             || self.planned.as_ref().is_none_or(|(was, _, s)| *was != asleep || *s != structure);
@@ -219,11 +228,19 @@ impl World {
                 self.general_substeps(refind);
             }
         });
-        true
+    }
+
+    /// The step's end, and the step again from its solve where a blow broke a member in it (`struck.rs`).
+    fn finish(&mut self) {
+        let before = self.before.take();
+        self.complete();
+        if let Some(before) = before {
+            self.take_again(*before);
+        }
     }
 
     /// The step's end: readout, breaks and sleep.
-    fn complete(&mut self) {
+    pub(super) fn complete(&mut self) {
         let span = self.settings.detect_steps.max(1);
         let h = self.settings.substep_length(self.substeps_now).value();
         // The sleep update once every `detect_steps` steps, over their time, on a count of its own: on the detection

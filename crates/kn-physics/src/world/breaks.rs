@@ -153,7 +153,7 @@ impl World {
     }
 
     /// The trees a joint's load acts on: a tree joint's or a composite's weld's tree, a loop's both moving sides'.
-    fn joint_trees(&self, ji: usize) -> Vec<usize> {
+    pub(super) fn joint_trees(&self, ji: usize) -> Vec<usize> {
         let Some(j) = self.joints.get(ji) else { return Vec::new() };
         match j.place {
             JointPlace::Tree { tree, .. } | JointPlace::Welded { tree, .. } => vec![tree],

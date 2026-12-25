@@ -33763,6 +33763,27 @@ Tried and turned down: asking for the machine with the most work left after ever
 
 **Left.** Scene G's ordinary frame is the lone solver's, not the breaking's. The pieces are read by walking every link of the tree twice, once for each side, which is the whole tree's links for a break in a large piece; a weld that handed out its members would need no walk.
 
+## 1446. A weld that a blow breaks gives way inside the step it breaks in, and takes its breaking energy (`kn-physics` `world/struck.rs`, `world/step.rs`; `docs/roadmap/phase-1-gate.md` R7; §1451) (2026-12-25)
+
+**Context.** A member is judged at the step's end by the load it carried through the step, and is gone from the next step on. Whatever strikes it is stopped by it, whole, until then: a 27 kg ram at 5 m/s that breaks a 20 mm weld lost 2.34 m/s
+to it at 240 Hz and 0.68 at 960 Hz (§1451), the step's push and nothing of the weld's.
+
+**Decision.** Where a contact is about to close on a tree that a member holds, hard enough that some member of it could break (the whole blow, of all the mass on both sides, met within one step at its full lever, on top of the load the member carries),
+the world is kept as it stands before the solve. If the step then breaks a member, it is taken back to there, the member is broken, the contacts are found again and the step is solved again, up to four times: event to event within the step, as the breaks
+of one load path went from step to step.
+
+Until it broke, the member held the struck side to the other, so the blow went through it whole. What struck therefore pays the breaking energy against the side that was *not* struck, by one impulse `p` along the blow with `p u − p² k / 2 = E`, before the step is solved
+again, and strikes the freed side with what it has left. `E` is what the member can hold before it breaks: the modulus of resilience at its ultimate strength, `σ² / 2E` (Gere and Goodno, *Mechanics of Materials*, 8th ed., section 2.7), in a length of it as long as its section
+is deep (an estimate; a brittle weld. A tough member's yielding is §105's own and stays so).
+
+**Result.** The ram loses 0.0661 m/s at 240 Hz and 0.0639 at 960, 3.5 % apart where row R7 allows 5. The weld takes 4.15 and 4.17 J, 4.21 by hand; without the weld, the bar alone costs the ram 0.0343 and 0.0324 m/s. In G-collapse, where blows break 830 welds in 167 frames and 312 steps are taken again, the frame costs 361.6 ms for 357.6,
+and the worst one 1,323 for 1,199. New hashes where a blow breaks a member.
+
+**Rejected.** *Judging the members each substep and going on without the broken one* (§1451's "left"): the substep it breaks in still holds the ram, and at one substep a step nothing changes. *Taking the energy from the two sides as they part, after the step:* the freed bar carries less
+of its own than the weld takes, so most of it was never paid, or paid over as many steps as the ram needed to push the bar up again.
+
+**Left.** A step with such a break costs a second solve. A break by a load that stands is judged at the step's end as before: there a step more is a step's length of a load that was there anyway.
+
 ## 1451. The quality gate's row R7 is measured and left failing, with its test ignored (`docs/roadmap/phase-1-gate.md` R7; `kn_physics::tests::break_step`) (2026-12-24)
 
 **Context.** Row R7 asks that a ram which breaks a weld on its way lose to it the weld's breaking energy and no more, within 5 %, at 240 Hz and at 960 Hz, and the row read "by the code as read it fails; not run". A weld is checked at the end of a step and removed for the next one (§105, §109), so whatever breaks it is held by it for the whole of the step it breaks in.
