@@ -43,7 +43,7 @@ fn strip(
         let origin = DVec3::from(f.position.map(Meters::value));
         let (across, up) = (DVec3::from(f.lateral), DVec3::from(f.up));
         let gone = off(at);
-        // One way round, so that every strip faces up: a rail that faced the bed lay in one plane with a wheel's under side on it.
+        // One way round, so that every strip faces up.
         let mut pair = sides(at);
         pair.sort_by(f64::total_cmp);
         if across.cross(DVec3::from(f.tangent)).dot(up) < 0.0 {
@@ -172,6 +172,12 @@ fn lay(commands: &mut Commands, network: &Network, wardrobe: &mut Wardrobe) {
     }
 }
 
+/// The leaves on a rail's head for `long` m along `x`: their top alone, for the under side of a sheet lay in one plane with the lowest flat of a
+/// wheel's rim.
+pub(crate) fn leaves_mesh(long: f32) -> Mesh {
+    Plane3d::default().mesh().size(long, f32_of(RAIL.0)).build()
+}
+
 /// Lays the rails of a bench just built.
 pub(crate) fn draw(mut commands: Commands, lab: Res<Lab>, mut wardrobe: Wardrobe) {
     let Some(network) = lab.rig.rails() else { return };
@@ -194,11 +200,10 @@ pub(crate) fn draw(mut commands: Commands, lab: Res<Lab>, mut wardrobe: Wardrobe
     let Some([from, to]) = railway.leaves() else { return };
     // Their track is straight along `x` from the origin.
     let (film, half) = (wardrobe.paint(matt([58, 40, 26])), 0.5 * 1.435 + 0.5 * RAIL.0);
-    let size = Vec3::new(f32_of(to - from), 0.004, f32_of(RAIL.0));
     for side in [half, -half] {
         commands.spawn((
             Laid,
-            Mesh3d(wardrobe.meshes.add(Cuboid::from_size(size))),
+            Mesh3d(wardrobe.meshes.add(leaves_mesh(f32_of(to - from)))),
             MeshMaterial3d(film.clone()),
             Placed::at(DVec3::new(0.5 * (from + to), 0.004, side)),
         ));

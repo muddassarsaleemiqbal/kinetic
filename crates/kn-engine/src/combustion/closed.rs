@@ -42,6 +42,9 @@ const STILL: f64 = 6.0;
 /// Woschni's combustion term, m/(s·K).
 const C2: f64 = 3.24e-3;
 
+/// The share of the charge burned past which no end gas is left to follow.
+const LAST: f64 = 0.999_9;
+
 /// How long a full load's spray lasts, s (Heywood 2018, §10.5: some 20 to 25° of crank at a truck diesel's 2,000 rpm). A
 /// lighter load's is shorter, but cools its charge the less anyway.
 pub const SPRAY: f64 = 6.0e-3;
@@ -223,8 +226,10 @@ impl Closed {
         self.available = available;
         let omega = env.omega.abs().max(SLOWEST);
         let until = until.min(EVO);
+        // What had burned as a step begins is what had as the last one ended: a burn that lights within a step has none before it.
+        let mut burned = self.burned(burn, at(&table.theta, self.index));
         while self.index < until {
-            self.step(table, burn, env, omega, p, work);
+            burned = self.step(table, (burn, burned), env, omega, p, work);
         }
     }
 
@@ -237,8 +242,16 @@ impl Closed {
         }
     }
 
-    /// One table step.
-    fn step(&mut self, table: &Table, burn: Burn, env: &Surroundings, omega: f64, p: &mut [f64], work: &mut [f64]) {
+    /// One table step, `was` of the charge burned as it begins; how much has as it ends.
+    fn step(
+        &mut self,
+        table: &Table,
+        (burn, was): (Burn, f64),
+        env: &Surroundings,
+        omega: f64,
+        p: &mut [f64],
+        work: &mut [f64],
+    ) -> f64 {
         let i = self.index;
         let (th0, th1) = (at(&table.theta, i), at(&table.theta, i + 1));
         let (v0, v1) = (at(&table.volume, i), at(&table.volume, i + 1));
@@ -246,7 +259,7 @@ impl Closed {
         let (m, t, p0) = (self.mass, self.temperature, at(p, i));
         self.ignite(burn, th0, th1, p0, t, dt);
         let fired = self.ignition.is_some() || matches!(burn, Burn::Spark { .. });
-        let (was, burned) = (self.burned(burn, th0), self.burned(burn, th1));
+        let burned = self.burned(burn, th1);
         let dq = self.available * (burned - was).max(0.0);
         // Woschni, semi-implicit over the step.
         let p_mot = self.p_ivc * at(&table.motored, i);
@@ -290,6 +303,7 @@ impl Closed {
         put(p, i + 1, p1);
         put(work, i + 1, at(work, i) + dw);
         self.index = i + 1;
+        burned
     }
 
     /// Advances the diesel's ignition-delay integral over a step and marks its ignition.
@@ -323,12 +337,15 @@ impl Closed {
         }
     }
 
-    /// Carries the end gas to the step's end, with `burned` of the charge burned by then: the charge's temperature `t1` while nothing has burned; once
+    /// Carries the end gas to the step's end, with `burned` of the charge burned by then, while there is any: the charge's temperature `t1` while nothing has burned; once
     /// burning, compressed isentropically from `p0` to `p1` at its own `γ` and cooled to the walls (at `wall`) at the
     /// charge's Woschni rate per unit mass, `hAΔt/m` (`loss`), semi-implicitly.
     fn end_gas(&mut self, burned: f64, (p0, p1): (f64, f64), t1: f64, loss: f64, wall: f64) {
         if burned <= 0.0 || p0 <= 0.0 {
             self.t_end = t1;
+            return;
+        }
+        if burned > LAST {
             return;
         }
         let t = self.t_end;

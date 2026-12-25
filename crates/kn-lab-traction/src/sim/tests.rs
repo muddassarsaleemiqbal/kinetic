@@ -265,13 +265,21 @@ fn the_trains_rails_lie_under_its_wheels() {
     let (_, points, _) = strips.first().unwrap();
     let inner = points[0][2].abs().min(points[1][2].abs());
     assert!((f64::from(inner) - 0.7175).abs() < 1e-6 && points[0][1].abs() < 1e-6);
-    // Each faces up: one that faced down would lie in a wheel's own under side.
+    // Each faces up.
     for (_, points, triangles) in &strips {
         for t in triangles.as_chunks::<3>().0 {
             let [a, b, c] = t.map(|i| bevy::prelude::Vec3::from(points[usize::try_from(i).unwrap()]));
             assert!((b - a).cross(c - a).y > 0.0, "{a} {b} {c}");
         }
     }
+}
+
+#[test]
+fn the_leaves_on_a_rail_face_up_only() {
+    use bevy::mesh::{Mesh, VertexAttributeValues};
+    let mesh = rails::leaves_mesh(30.0);
+    let Some(VertexAttributeValues::Float32x3(ways)) = mesh.attribute(Mesh::ATTRIBUTE_NORMAL) else { unreachable!() };
+    assert!(ways.len() == 4 && ways.iter().all(|way| *way == [0.0, 1.0, 0.0]), "{ways:?}");
 }
 
 #[test]
