@@ -5,7 +5,7 @@ use kn_units::{Meters, Pascals};
 
 use crate::coord::{CellPos, PATCH_CELLS, PatchKey, UNIT};
 use crate::fill::Layer;
-use crate::patch::FinePatch;
+use crate::patch::{FinePatch, SnowCover};
 use crate::press::decode;
 use crate::strata::Strata;
 use crate::world::World;
@@ -32,7 +32,7 @@ impl World {
 
 impl<'a> Spot<'a> {
     /// `cell` of `world` on its `patch`, or where that is not made on the macro ground, `macro_units` high there.
-    pub(super) const fn on(world: &'a World, cell: CellPos, patch: Option<&'a FinePatch>, macro_units: i64) -> Self {
+    pub(crate) const fn on(world: &'a World, cell: CellPos, patch: Option<&'a FinePatch>, macro_units: i64) -> Self {
         Self { world, cell, patch, macro_units }
     }
 
@@ -120,6 +120,12 @@ impl<'a> Spot<'a> {
     #[must_use]
     pub fn laid_units(&self) -> i64 {
         self.patch.map_or(0, |p| i64::from(p.laid(self.cell)))
+    }
+
+    /// [`World::snow`].
+    #[must_use]
+    pub fn snow(&self) -> SnowCover {
+        self.patch.and_then(|p| p.snow(self.cell)).unwrap_or_default()
     }
 
     /// [`World::fill`].

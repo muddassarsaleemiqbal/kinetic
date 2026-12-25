@@ -52,9 +52,10 @@ impl Square<'_> {
 /// The ground at one cell after another, its patch or the nodes round it looked up again only where the next cell has others.
 pub struct Walk<'a> {
     world: &'a World,
-    /// The block the last cell lay in, with what it lies on.
-    at: Option<BlockKey>,
+    /// The column and the row of blocks the last cell lay in, with what it lies on and under.
+    at: Option<[i64; 2]>,
     patch: Option<&'a FinePatch>,
+    loose: Option<&'a LooseBlock>,
     nodes: Option<Nodes>,
 }
 
@@ -73,11 +74,24 @@ impl<'a> Walk<'a> {
         bank.or_else(|| self.nodes.map(|n| n.height_units(cell))).unwrap_or_else(|| self.world.solid_units(cell))
     }
 
+    /// How high the loose soil on `cell` lies ([`World::loose_high`]).
+    pub(crate) fn loose_high(&mut self, cell: CellPos) -> f64 {
+        self.come(cell);
+        self.loose.map_or(0.0, |b| b.units(cell.in_block()))
+    }
+
+    /// [`World::loose_ticks`] of `cell`.
+    pub fn loose_ticks(&mut self, cell: CellPos) -> [u32; 8] {
+        self.come(cell);
+        self.loose.map_or([0; 8], |b| b.cell(cell.in_block()))
+    }
+
     /// Looks up what `cell` lies on, where it is another's block than the last one's.
     fn come(&mut self, cell: CellPos) {
-        let key = BlockKey::of(cell);
-        if self.at != Some(key) {
-            self.at = Some(key);
+        let block = [cell.x, cell.z].map(|at| at.div_euclid(BLOCK_CELLS));
+        if self.at != Some(block) {
+            self.at = Some(block);
+            self.loose = self.world.loose.get(BlockKey::of(cell));
             self.patch = self.world.patches.get(PatchKey::of(cell));
             self.nodes = self.patch.is_none().then(|| self.world.ground.nodes(cell));
         }
@@ -88,7 +102,7 @@ impl World {
     /// The ground, to be read along some way.
     #[must_use]
     pub const fn walk(&self) -> Walk<'_> {
-        Walk { world: self, at: None, patch: None, nodes: None }
+        Walk { world: self, at: None, patch: None, loose: None, nodes: None }
     }
 
     /// The solid ground's height and how high loose soil lies on it, both in 40 µm units, at each of `across` cells east by `down` south from `from`,

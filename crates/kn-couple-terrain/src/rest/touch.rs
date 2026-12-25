@@ -65,6 +65,22 @@ impl Window {
         at.and_then(|i| self.heights.get(i)).copied().unwrap_or(f64::NEG_INFINITY)
     }
 
+    /// The prisms not in the outermost ring that end no lower than `least` and stand over a neighbour, row by row: what others have of corners is shared.
+    fn stepped(&self, least: f64) -> impl Iterator<Item = Prism> {
+        let across = usize::try_from(self.across).unwrap_or(1);
+        let row = move |n: usize| self.heights.get(n * across..(n + 1) * across).unwrap_or(&[]);
+        let rows = self.heights.len() / across;
+        (1..rows.saturating_sub(1)).zip(1i64..).flat_map(move |(n, z)| {
+            let round = row(n - 1).iter().zip(row(n + 1)).skip(1);
+            row(n).windows(3).zip(round).zip(1i64..).filter_map(move |((own, (&north, &south)), x)| {
+                let &[west, top, east] = own else { return None };
+                let sides = [west, east, north, south];
+                let cell = CellPos::new(self.from.x + x, self.from.z + z);
+                (top >= least && sides.iter().any(|&side| side < top)).then_some(Prism { cell, top, sides })
+            })
+        })
+    }
+
     /// The highest of them.
     fn highest(&self) -> f64 {
         self.heights.iter().copied().fold(f64::NEG_INFINITY, f64::max)
@@ -120,12 +136,17 @@ pub(crate) fn box_touches(ground: Columns, half: DVec3, position: DVec3, rotatio
     // A little over it, for a point's own rounding.
     let ground =
         &Window::over(ground, position - extent - DVec3::splat(SLACK), position + extent + DVec3::splat(SLACK));
-    if position.y - extent.y - SLACK > ground.highest() + margin {
+    // Nothing over this touches the ground, a point's own rounding let in.
+    let over = ground.highest() + margin + SLACK;
+    if position.y - extent.y > over {
         return out;
     }
     let world_of = |l: DVec3| position + rotation * l;
     // The body's points: along its twelve edges, at most half a cell apart.
     for (a, b) in edges(half) {
+        if world_of(a).y > over && world_of(b).y > over {
+            continue;
+        }
         let n = steps((b - a).length() / (0.5 * SIDE));
         for i in 0..=n {
             let l = a.lerp(b, f64::from(i) / f64::from(n));
@@ -136,12 +157,10 @@ pub(crate) fn box_touches(ground: Columns, half: DVec3, position: DVec3, rotatio
     }
     // The ground's exposed top corners inside the box.
     let inverse = rotation.inverse();
-    for cell in cells_under(position - extent, position + extent) {
-        // A prism that ends under the box has no corner in it.
-        if ground.height(cell) < position.y - extent.y {
-            continue;
-        }
-        let prism = Prism::at(ground, cell);
+    let [lo, hi] = [position - extent, position + extent].map(|p| CellPos::under(Meters::new(p.x), Meters::new(p.z)));
+    let under = |c: CellPos| (lo.x..=hi.x).contains(&c.x) && (lo.z..=hi.z).contains(&c.z);
+    // A prism that ends under the box has no corner in it.
+    for prism in ground.stepped(position.y - extent.y).filter(|prism| under(prism.cell)) {
         let [x0, z0] = prism.lo();
         for (k, (cx, cz)) in [(0, 0), (1, 0), (0, 1), (1, 1)].into_iter().enumerate() {
             let side_x = if cx == 0 { prism.sides[0] } else { prism.sides[1] };

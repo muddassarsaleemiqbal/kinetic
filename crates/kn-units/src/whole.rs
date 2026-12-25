@@ -6,6 +6,19 @@ const OFFSET: u64 = 1023;
 /// 2⁶⁴, past which nothing fits a `u64`.
 const PAST: f64 = 18_446_744_073_709_551_616.0;
 
+/// 2⁵² and half as much again: added to a number under [`NEAR`], either way, it leaves the nearest whole number in the last bits of the sum's fraction, past
+/// the first, which stands for 2⁵¹ (Warren, *Hacker's Delight*, 2nd ed., 2013, §17-3).
+const HALFWAY: f64 = 6_755_399_441_055_744.0;
+const NEAR: f64 = 2_251_799_813_685_248.0;
+
+/// The whole number at or under `x`, which is less than [`NEAR`] either way: most are, and this takes a fifth of the work of reading its bits.
+#[inline]
+fn near(x: f64) -> i64 {
+    let sum = x + HALFWAY;
+    let nearest = (sum.to_bits() & ((1 << FRACTION) - 1)).cast_signed() - (1 << (FRACTION - 1));
+    nearest - i64::from(sum - HALFWAY > x)
+}
+
 /// The whole number at or under `x`, and whether anything is left over it; `None` for one that no `u64` holds, or none at all.
 #[inline]
 fn split(x: f64) -> Option<(u64, bool)> {
@@ -26,6 +39,9 @@ fn split(x: f64) -> Option<(u64, bool)> {
 #[inline]
 #[must_use]
 pub fn floor_u64(x: f64) -> Option<u64> {
+    if (0.0..NEAR).contains(&x) {
+        return Some(near(x).cast_unsigned());
+    }
     split(x).map(|(n, _)| n)
 }
 
@@ -33,6 +49,9 @@ pub fn floor_u64(x: f64) -> Option<u64> {
 #[inline]
 #[must_use]
 pub fn floor_i64(x: f64) -> Option<i64> {
+    if x.abs() < NEAR {
+        return Some(near(x));
+    }
     if x >= 0.0 {
         return i64::try_from(floor_u64(x)?).ok();
     }

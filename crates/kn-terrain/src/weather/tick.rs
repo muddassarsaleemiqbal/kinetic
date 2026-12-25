@@ -128,7 +128,7 @@ pub(crate) fn weather_over(
         let seen: &World = world;
         let each: Vec<Ticked> = keys
             .par_iter()
-            .with_min_len(least(keys.len(), 30))
+            .with_min_len(least(keys.len(), 150))
             .map(|&key| ticked(seen, weather, key, (falls, under)))
             .collect();
         let (mut laid, shapes): (Vec<_>, Vec<_>) = each.into_iter().unzip();

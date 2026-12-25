@@ -297,6 +297,11 @@ impl FinePatch {
         self.soaked_mm.get(cell.in_patch()).copied().unwrap_or(0)
     }
 
+    /// Whether open water stands on none of its cells, nor has left any of them full.
+    pub(crate) const fn is_dry(&self) -> bool {
+        self.soaked_mm.is_empty()
+    }
+
     /// Soaks what stands beside `cell` up to `mm`.
     pub(crate) fn soak(&mut self, cell: CellPos, mm: u16) {
         if self.soaked_mm.is_empty() && mm > 0 {

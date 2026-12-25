@@ -139,10 +139,16 @@ impl Halved for Dozer {
     }
 
     fn look(&mut self, world: &World, ground: &Ground) -> Notes {
-        Shoe::all_foresee(&mut self.shoes, world, ground);
-        if self.leg == 0 {
-            self.blade.foresee(world, ground);
-        }
+        let Self { shoes, blade, leg, .. } = self;
+        // Its blade's look is as long as its tracks' and its belly's together.
+        rayon::join(
+            || Shoe::all_foresee(shoes, world, ground),
+            || {
+                if *leg == 0 {
+                    blade.foresee(world, ground);
+                }
+            },
+        );
         Notes::default()
     }
 
@@ -155,8 +161,9 @@ impl Halved for Dozer {
     }
 
     fn tell(&mut self, world: &World, ground: &Ground) -> Vec<Commit> {
-        let mut out = self.blade.commits(world, ground);
-        out.extend(Shoe::all_commits(&mut self.shoes, world, ground));
+        let Self { shoes, blade, .. } = self;
+        let (mut out, shod) = rayon::join(|| blade.commits(world, ground), || Shoe::all_commits(shoes, world, ground));
+        out.extend(shod);
         out
     }
 }

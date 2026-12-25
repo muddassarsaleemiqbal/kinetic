@@ -99,7 +99,19 @@ impl LooseBlock {
 
     /// Sets the ticks of every kind at cell `i`, moving to the eight-kind form where a fifth kind arrives.
     pub fn set_cell(&mut self, i: usize, value: [u32; 8]) {
-        if let Store::Palette { kinds, .. } = &self.store {
+        if let Store::Palette { kinds, ticks } = &mut self.store {
+            // Mostly it holds no kind that the palette has not.
+            let mut slots = [0; 4];
+            for (slot, k) in slots.iter_mut().zip(kinds.iter()) {
+                *slot = value.get(k.index()).copied().unwrap_or(0);
+            }
+            let met = |of: &[u32]| of.iter().map(|&n| usize::from(n > 0)).sum::<usize>();
+            if met(&slots) == met(&value) {
+                if let Some(t) = ticks.get_mut(i) {
+                    *t = slots;
+                }
+                return;
+            }
             let new = SoilKind::ALL.iter().zip(value).filter(|&(k, n)| n > 0 && !kinds.contains(k)).count();
             if kinds.len() + new > 4 {
                 self.widen();

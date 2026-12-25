@@ -35342,3 +35342,24 @@ Every number stays as it was, bit for bit.
 - **Springing soil.** How deep a rut was pressed before the soil came back (§529) was found by forty halvings of a curve with a power in it. Under one layer the root is found by secants, or in closed form where the ground was
   not pressed yet, and only the middles near it are looked at (`halved_near`, §1274): 6 to 19 looks, the same bits over 144 soils and depths.
 - **A track's points.** A station's sixteen points lie in some five cells, and what a cell yields at is asked once.
+
+**What it bought**, on a cloud machine whose own noise is a sixth of a scene, the least of four runs in turn: T2's ground 12.6 to 11.1 ms a frame. T6's and C1's gain is under the noise, so none is claimed;
+what is lent out in turn or side by side is the same there, and a machine with more cores has more of them waiting.
+
+## 1473. A step's cells are looked up once a square, and a load by no face is not asked for (`kn-terrain-world` `cave/`, `relax/plan.rs`, `press/heap.rs`, `world/scan.rs`, `kn-terrain` `contact/`, `weather/tick.rs`, `kn-couple-terrain` `rest/touch.rs`, `kn-units` `whole.rs`; S15, S18) (2026-12-25)
+
+Every number stays as it was, bit for bit, in all eleven terrain and traction scenes. A count of instructions, function by function, over T2 and T6 gave the list:
+
+- **The floor of a float.** `floor_i64` read a number's bits, some 25 instructions, 3 million times in 4 frames of T2 under `CellPos::under`. Under 2⁵¹ it is now one addition of 1.5 · 2⁵², whose last bits are the nearest whole
+  number, and one comparison (Warren, *Hacker's Delight*, 2nd ed., 2013, §17-3). Larger numbers go by their bits as before.
+- **Which patches and blocks lie round a cell** was found by making a Morton key and taking it apart again, on every tick laid and every cell pressed. It is a division by 16 or 32 of the cell's own place.
+- **A walk** (`World::walk`) now keeps the loose block beside the patch, and compares places, not keys. Heaping a rut's soil (`World::heap`, 7 % of T2), a contact's loose soil (`rolled_edits`, 3 %) and a blade's pile go by one.
+- **What lies ahead of a contact.** The work that ground ahead takes to press is nought where it has yielded as deep already, as in a leader's rut: its layers are not made then.
+- **A crest** is read off its own patch, and what open water does to a face is asked only where some patch round it has had any.
+- **A heap** of one kind, as most is, has no shares by kind to work out, and the slope its cells stop and start at is worked out by way once.
+- **A loaded edge** (`cave/bear.rs`) keeps the cells its slips go through and what lies on each; the loads that stand by a face, few and side by side in the list, are found first and shared out alone.
+- **A box on the ground** (`rest/touch.rs`) tries no point of an edge that lies over all of the ground, and no corner of a cell that stands over none of its neighbours. An excavator took 520,000 instructions a step.
+- **A patch's weather** takes 200 µs where soil lies loose, not the 30 it was shared out by: T6's was one thread's.
+- **A dozer's** blade and tracks look, and tell what they did, side by side, for a site with fewer machines than the computer has cores.
+
+**What it bought**, the least of three or four runs in turn, before the last three: T2's ground 13.4 to 11.6 ms a frame, T6's 25.9 to 19.5 (main's 25.5).

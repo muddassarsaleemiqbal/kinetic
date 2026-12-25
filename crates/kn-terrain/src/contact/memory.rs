@@ -111,9 +111,15 @@ pub fn compaction_ahead(
                 return work;
             }
             let Ahead { cell, datum, yielded } = point;
-            let work = crossed(world, cell, datum.value(), low(cell, datum).value())
-                .map(|c| work_between(&c, width, yielded.value()))
-                .sum::<f64>();
+            let floor = low(cell, datum);
+            // Pressed no deeper than it has yielded already, as in its leader's rut, no layer of it takes any work.
+            let work = if datum.value() - floor.value() <= yielded.value().max(0.0) {
+                0.0
+            } else {
+                crossed(world, cell, datum.value(), floor.value())
+                    .map(|c| work_between(&c, width, yielded.value()))
+                    .sum::<f64>()
+            };
             last.insert((point, work)).1
         })
         .sum();

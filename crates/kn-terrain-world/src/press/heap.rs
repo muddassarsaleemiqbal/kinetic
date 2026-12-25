@@ -19,6 +19,10 @@ impl World {
     /// `edge`. Every tick is left somewhere.
     pub fn heap(&mut self, edge: CellPos, out: [i64; 2], ticks: [u64; 8]) {
         let Some(kind) = most(ticks) else { return };
+        let mut walk = self.walk();
+        // The surface, solid and loose, in 40 µm units.
+        let mut top =
+            |cell: CellPos| f64_of(walk.solid_units(cell)) + walk.loose_high(cell) * UNIT.value() / UNIT.value();
         let repose = self.lies(edge, kind, self.loose_deep(edge)).value();
         let steps = out[0].abs().max(out[1].abs());
         let at = |n: i64| match steps {
@@ -26,21 +30,16 @@ impl World {
             _ => CellPos::new(edge.x + nearest(out[0] * n, steps), edge.z + nearest(out[1] * n, steps)),
         };
         let slope = libm::tan(repose) * f64_of(UNITS_PER_CELL);
-        let mut here = (edge, self.top(edge));
+        let mut here = (edge, top(edge));
         for next in (1..=HEAPED).map(at) {
             let run = f64_of(next.x - here.0.x).hypot(f64_of(next.z - here.0.z));
-            let top = self.top(next);
-            if here.1 - top <= slope * run {
+            let high = top(next);
+            if here.1 - high <= slope * run {
                 break;
             }
-            here = (next, top);
+            here = (next, high);
         }
         self.deposit_all(here.0, ticks);
-    }
-
-    /// The surface at `cell`, solid and loose, in 40 µm units.
-    fn top(&self, cell: CellPos) -> f64 {
-        f64_of(self.solid_units(cell)) + self.loose_deep(cell).value() / UNIT.value()
     }
 }
 

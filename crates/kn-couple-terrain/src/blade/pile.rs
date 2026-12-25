@@ -35,12 +35,12 @@ fn over_bank([a, b]: [DVec3; 2], cell: CellPos, solid: i64) -> f64 {
 /// How deep a layer of the loose soil on `cell`, which lies on the snow cover there, an edge at `ends` passes over, m: none of
 /// it where that is no more than a [`FILM`].
 pub(super) fn left(ground: &Ground, ends: [DVec3; 2], cell: CellPos) -> f64 {
-    left_on(ground, ends, cell, ground.solid_units(cell))
+    left_on(ends, cell, (ground.solid_units(cell), ground.snow(cell).depth().value()))
 }
 
-/// [`left`] where the bank at `cell` stands `solid` units high.
-fn left_on(ground: &Ground, ends: [DVec3; 2], cell: CellPos, solid: i64) -> f64 {
-    let leave = over_bank(ends, cell, solid) - ground.snow(cell).depth().value();
+/// [`left`] where the bank at `cell` stands `solid` units high and the snow cover `snow` deep on it, m.
+fn left_on(ends: [DVec3; 2], cell: CellPos, (solid, snow): (i64, f64)) -> f64 {
+    let leave = over_bank(ends, cell, solid) - snow;
     if leave > FILM { leave } else { 0.0 }
 }
 
@@ -50,14 +50,15 @@ pub(super) fn pushed(ground: &Ground, ends: [DVec3; 2], cell: CellPos) -> ([u32;
     if loose.iter().all(|&n| n == 0) {
         return (loose, 0.0);
     }
-    let solid = ground.solid_units(cell);
-    (loose, share(ground, ends, cell, (solid, ground.surface(cell))))
+    let spot = ground.spot(cell);
+    let on = (spot.solid_units(), spot.snow().depth().value());
+    (loose, share(ends, cell, on, spot.surface()))
 }
 
-/// The share of the loose soil on `cell`, up to `surface`, m, over a bank `solid` units high, that an edge at `ends` pushes.
-fn share(ground: &Ground, ends: [DVec3; 2], cell: CellPos, (solid, surface): (i64, f64)) -> f64 {
-    let depth = surface - f64_of(solid) * UNIT.value();
-    (1.0 - left_on(ground, ends, cell, solid) / depth.max(f64::MIN_POSITIVE)).max(0.0)
+/// The share of the loose soil on `cell`, up to `surface`, m, over a bank and a snow cover as [`left_on`] has them, that an edge at `ends` pushes.
+fn share(ends: [DVec3; 2], cell: CellPos, on: (i64, f64), surface: f64) -> f64 {
+    let depth = surface - f64_of(on.0) * UNIT.value();
+    (1.0 - left_on(ends, cell, on) / depth.max(f64::MIN_POSITIVE)).max(0.0)
 }
 
 /// The friction of `loose` soil on the face, `tan δ`, by its kinds' shares: snow's where there is none.
@@ -127,7 +128,7 @@ pub(super) fn pile(ground: &Ground, [a, b]: [DVec3; 2], reach: f64) -> (Pile, f6
     let (mut ticks, mut cells, mut tan_sum, mut face_sum) = (0.0, 0u32, 0.0, 0.0);
     let read = ground.heights(CellPos::new(x0, z0), [hi_cell.x - x0 + 1, hi_cell.z - z0 + 1]);
     let mut read = read.into_iter();
-    let mut lying = ground.lying();
+    let (mut lying, mut walk) = (ground.lying(), ground.walk());
     for z in z0..=hi_cell.z {
         for x in x0..=hi_cell.x {
             let cell = CellPos::new(x, z);
@@ -141,8 +142,8 @@ pub(super) fn pile(ground: &Ground, [a, b]: [DVec3; 2], reach: f64) -> (Pile, f6
             if high <= 0.0 {
                 continue;
             }
-            let loose = ground.loose_ticks(cell);
-            let share = share(ground, [a, b], cell, (solid, (f64_of(solid) + high) * UNIT.value()));
+            let (loose, snow) = (walk.loose_ticks(cell), walk.spot(cell).snow().depth().value());
+            let share = share([a, b], cell, (solid, snow), (f64_of(solid) + high) * UNIT.value());
             let deep = Meters::new(high * UNIT.value());
             for ((&n, &kind), &face) in loose.iter().zip(&SoilKind::ALL).zip(&faces) {
                 if n > 0 {

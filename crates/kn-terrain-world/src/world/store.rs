@@ -6,7 +6,7 @@ use kn_terrain_soil::{Condition, Ledger, SoilKind};
 use kn_units::Meters;
 
 use crate::cave::Stir;
-use crate::coord::{BlockKey, CellPos, PATCH_CELLS, PatchKey, UNIT};
+use crate::coord::{BLOCK_CELLS, BlockKey, CellPos, PATCH_CELLS, PatchKey, UNIT};
 use crate::directory::Directory;
 use crate::loose::LooseBlock;
 use crate::macro_tile::MacroMap;
@@ -463,7 +463,10 @@ impl World {
         for ((slot, n), kind) in held.iter_mut().zip(ticks).zip(SoilKind::ALL) {
             let sum = u64::from(*slot).saturating_add(n);
             *slot = u32::try_from(sum).unwrap_or(u32::MAX);
-            let _ = self.overflow.add(kind, sum - u64::from(*slot));
+            let spill = sum - u64::from(*slot);
+            if spill > 0 {
+                let _ = self.overflow.add(kind, spill);
+            }
         }
         block.set_cell(cell.in_block(), held);
         self.wake_round(cell);
@@ -501,7 +504,7 @@ impl World {
     pub(crate) fn make_near(&mut self, cell: CellPos) {
         // One patch for most cells, and four at most: the seam is far narrower than a patch.
         let [(west, north), (east, south)] =
-            [-SEAM, SEAM].map(|n| PatchKey::of(CellPos::new(cell.x + n, cell.z + n)).coords());
+            [-SEAM, SEAM].map(|n| ((cell.x + n).div_euclid(PATCH_CELLS), (cell.z + n).div_euclid(PATCH_CELLS)));
         for z in north..=south {
             for x in west..=east {
                 self.make(PatchKey::at(x, z));
@@ -512,7 +515,7 @@ impl World {
     /// Wakes the loose soil that `cell`, or a cell next to it, lies in for the next pass: soil moves by how high its neighbours stand.
     pub(crate) fn wake_round(&mut self, cell: CellPos) {
         let [(west, north), (east, south)] =
-            [-1, 1].map(|n| BlockKey::of(CellPos::new(cell.x + n, cell.z + n)).coords());
+            [-1, 1].map(|n| ((cell.x + n).div_euclid(BLOCK_CELLS), (cell.z + n).div_euclid(BLOCK_CELLS)));
         for z in north..=south {
             for x in west..=east {
                 self.wake(BlockKey::at(x, z));

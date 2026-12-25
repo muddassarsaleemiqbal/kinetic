@@ -111,7 +111,12 @@ pub(super) fn cells_under(
     let (half_l, half_w) = (0.5 * length.value(), 0.5 * width.value());
     let reach = half_l.hypot(half_w);
     let under = |p: DVec3| CellPos::under(Meters::new(p.x), Meters::new(p.z));
-    let (lo, hi) = (under(centre - DVec3::new(reach, 0.0, reach)), under(centre + DVec3::new(reach, 0.0, reach)));
+    // No cell of the patch lies further out east or south than its corners, with a micrometre for the roundings: the two axes are a tilted body's, seen
+    // from above, and need not stand quite square.
+    let square = (forward.x * right.z - forward.z * right.x).abs();
+    let out = |f: f64, r: f64| ((r.abs() * half_l + f.abs() * half_w) / square + 1e-6).min(reach);
+    let far = DVec3::new(out(forward.z, right.z), 0.0, out(forward.x, right.x));
+    let (lo, hi) = (under(centre - far), under(centre + far));
     let mut out = Vec::with_capacity(ROOM);
     for z in lo.z..=hi.z {
         let south = (f64_of(z) + 0.5) * CELL.value();

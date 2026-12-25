@@ -19,7 +19,7 @@ use crate::cave::stir::{Cells, crests};
 use crate::coord::{CELL, CellPos, DIRS, PATCH_CELLS, PatchKey, UNIT};
 use crate::relax::{SETTLE, floor_u64};
 use crate::spread::{least, most};
-use crate::world::{Held, World};
+use crate::world::{Held, Spot, World};
 
 /// The moisture byte from which rain runs off a crest, and into the crack behind it: all but 3 % of its pores full, the step its faces are
 /// looked at again on.
@@ -188,12 +188,20 @@ fn plan_patch(world: &World, &(key, ref looks): &(PatchKey, Cells), holds: &Hold
         return out;
     }
     let shores = world.shores_near(key, 1.5);
-    let holds = (holds, dry);
+    // Every toe lies in one of the nine patches round the crest's.
+    const { assert!(MARCH <= PATCH_CELLS) };
+    let mut near = (-1..=1).flat_map(|z| (-1..=1).map(move |x| CellPos::new(x * PATCH_CELLS, z * PATCH_CELLS)));
+    let soaked = near.any(|by| {
+        let near = PatchKey::of(CellPos::new(o.x + by.x, o.z + by.z));
+        world.patches.get(near).is_some_and(|patch| !patch.is_dry())
+    });
+    let holds = (holds, dry, soaked);
     for (z, mut row) in (0..PATCH_CELLS).zip(steep) {
         while row != 0 {
             let x = i64::from(row.trailing_zeros());
             row &= row - 1;
-            if let Some(c) = plan_cell(world, CellPos::new(o.x + x, o.z + z), holds, &shores, &around) {
+            let spot = Spot::on(world, CellPos::new(o.x + x, o.z + z), Some(patch), 0);
+            if let Some(c) = plan_cell(world, &spot, holds, &shores, &around) {
                 out.push(c);
             }
         }
@@ -201,22 +209,23 @@ fn plan_patch(world: &World, &(key, ref looks): &(PatchKey, Cells), holds: &Hold
     out
 }
 
-/// Whether the crest at `cell` fails, and by how much; `dry` where no ground water stands behind it.
+/// Whether the crest at `spot` fails, and by how much; `dry` where no ground water stands behind it, `soaked` where open water stands by it or has left
+/// the ground there full.
 fn plan_cell(
     world: &World,
-    cell: CellPos,
-    (holds, dry): (&Holds, bool),
+    spot: &Spot,
+    (holds, dry, soaked): (&Holds, bool, bool),
     shores: &[Shore],
     around: &Around,
 ) -> Option<Cave> {
-    let bank = world.solid_units(cell);
-    let kind = world.kind_at(cell, bank)?;
+    let (cell, bank) = (spot.cell(), spot.solid_units());
+    let kind = spot.kind_at(bank)?;
     let table = holds.heights.get(kind.index())?;
     let gentle = if dry { *holds.gentle.get(kind.index())? } else { 0.0 };
     // Most crests of a heap or a hollow lie flatter than their own kind of soil rubs.
     let top = exact(bank)?;
     // Nor does one fail that is lower than any face of its kind holds: a rut's.
-    let cracked = usize::from(world.moisture(cell) >= POURING);
+    let cracked = usize::from(spot.moisture() >= POURING);
     let sure = if dry { *holds.sure.get(kind.index())?.get(cracked)? } else { 0.0 };
     if !around.stands_over(cell, top, (gentle, sure.max(SETTLE))) {
         return None;
@@ -241,7 +250,8 @@ fn plan_cell(
             }
             let state =
                 state.get_or_insert_with(|| (!world.plain(cell, kind)).then(|| Weathered::of(world, cell, kind)));
-            let hold = match Weathered::over(world, [cell, toe], kind, top - surface) {
+            let over = if soaked { Weathered::over(world, [cell, toe], kind, top - surface) } else { None };
+            let hold = match over {
                 Some(wet) => wet.holds(world, [cell, toe], face),
                 None => state.as_ref().map_or(hold, |s| s.holds(world, [cell, toe], face)),
             };

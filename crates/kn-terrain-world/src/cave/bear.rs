@@ -24,7 +24,7 @@ use super::shore::{Shore, toe_height};
 use crate::coord::{CELL, CellPos, DIRS, Dir, PATCH_CELLS, PatchKey, UNIT};
 use crate::relax::floor_u64;
 use crate::spread::{least, most};
-use crate::world::{Held, World};
+use crate::world::{Held, Spot, World};
 
 /// How far from a load a toe is looked for, cells: 4 m.
 pub const REACH: i64 = 32;
@@ -81,10 +81,16 @@ pub fn bear_pass(world: &mut World, loads: &[Bearing]) -> u64 {
     }
     let blocks: Vec<Option<Block>> = {
         let w: &World = world;
-        let falls = near_falls(w, loads);
-        let each = |(b, falls): (&Bearing, &bool)| if *falls { worst(w, b, loads) } else { None };
-        let least = least(loads.len(), 10);
-        loads.par_iter().zip(&falls).with_min_len(least).with_max_len(most(loads.len(), least)).map(each).collect()
+        // Few of many loads stand by a face, and those take a tenth of a millisecond each, side by side in the list as they are.
+        let by_faces: Vec<&Bearing> =
+            loads.iter().zip(near_falls(w, loads)).filter_map(|(b, falls)| falls.then_some(b)).collect();
+        let least = least(by_faces.len(), 60);
+        by_faces
+            .par_iter()
+            .with_min_len(least)
+            .with_max_len(most(by_faces.len(), least))
+            .map(|b| worst(w, b, loads))
+            .collect()
     };
     let mut fallen = 0u64;
     for block in blocks.into_iter().flatten() {
@@ -136,7 +142,7 @@ fn worst(world: &World, b: &Bearing, loads: &[Bearing]) -> Option<Block> {
 }
 
 /// The ground along a line from behind a load out past the faces before it.
-struct Line {
+struct Line<'a> {
     way: Dir,
     pace: f64,
     /// The bank's height at each cell from [`BEHIND`] (and half the load) behind to [`REACH`] out, m.
@@ -146,13 +152,16 @@ struct Line {
     /// Cells behind the load that `bank` starts at, and how many of them the load covers each way.
     back: i64,
     half: i64,
-    /// What the soils met in each cell of `bank` hold together with, as they are first asked for: every slip tried asks again.
+    /// The cells of `bank`, and what the loose soil on each weighs on it, Pa: every slip tried asks for them again.
+    spots: Vec<Spot<'a>>,
+    over: Vec<f64>,
+    /// What the soils met in each cell of `bank` hold together with, as they are first asked for.
     held: RefCell<Vec<Vec<(SoilKind, Held)>>>,
 }
 
-impl Line {
+impl<'a> Line<'a> {
     /// None where no ground before the load lies low enough under it for a face it can break.
-    fn new(world: &World, b: &Bearing, way: Dir, shores: &[Shore]) -> Option<Self> {
+    fn new(world: &'a World, b: &Bearing, way: Dir, shores: &[Shore]) -> Option<Self> {
         let pace = pace(way);
         let half = whole(0.5 * b.breadth.value() / pace);
         // Loose soil and shores only raise a toe.
@@ -164,17 +173,19 @@ impl Line {
         }
         let back = BEHIND + half + 1;
         let cells = || (-back..=REACH).map(|n| (n, along(b.cell, way, n)));
-        let units = |c: CellPos| float(world.solid_units(c));
-        let bank = cells().map(|(_, c)| units(c) * UNIT.value()).collect();
+        let spots: Vec<Spot> = cells().map(|(_, c)| walk.spot(c)).collect();
+        let bank: Vec<f64> = spots.iter().map(|spot| float(spot.solid_units()) * UNIT.value()).collect();
         let front = cells()
-            .map(|(n, c)| {
-                let surface = units(c) + world.loose_high(c);
+            .zip(&spots)
+            .map(|((n, c), spot)| {
+                let surface = float(spot.solid_units()) + world.loose_high(c);
                 let toe = if n > 0 { toe_height(shores, b.cell, c, surface) } else { surface };
                 toe * UNIT.value()
             })
             .collect();
+        let over = cells().map(|(_, c)| loose_weight(world, c)).collect();
         let held = RefCell::new(cells().map(|_| Vec::new()).collect());
-        Some(Self { way, pace, bank, front, back, half, held })
+        Some(Self { way, pace, bank, front, back, half, spots, over, held })
     }
 
     fn at(of: &[f64], back: i64, n: i64) -> f64 {
@@ -197,10 +208,10 @@ impl Line {
         let width = b.breadth.value() + (Self::at(&self.bank, self.back, 0) - foot);
         let mut found: Option<Block> = None;
         for behind in self.half + 1..=self.back {
-            let slices = self.slices(world, b, loads, (behind, toe, width));
+            let slices = self.slices(b, loads, (behind, toe, width));
             let soil = |k: usize, height: f64| {
                 let n = i64::try_from(k).unwrap_or(0) - behind;
-                self.strength(world, (along(b.cell, self.way, n), n), height)
+                self.strength(world, n, height)
             };
             let weight: f64 = slices.iter().map(|s| (s.load + 18e3 * (s.top - foot).max(0.0)) * self.pace).sum();
             for bow in BOWS {
@@ -220,43 +231,30 @@ impl Line {
         found
     }
 
-    /// The unit weight, cohesion and slope of friction of the bank at `cell`, the line's `n`th, `height` metres up; rock, which nothing slips in,
-    /// where there is none.
-    fn strength(&self, world: &World, (cell, n): (CellPos, i64), height: f64) -> (f64, f64, f64) {
+    /// The unit weight, cohesion and slope of friction of the bank at the line's `n`th cell, `height` metres up; rock, which nothing slips in, where there
+    /// is none.
+    fn strength(&self, world: &World, n: i64, height: f64) -> (f64, f64, f64) {
+        const ROCK: (f64, f64, f64) = (22e3, 1e9, 1.0);
         let units = libm::floor(height / UNIT.value());
         let units = if units >= 0.0 { whole(units) } else { -whole(-units) };
-        let Some(kind) = world.kind_at(cell, units) else { return (22e3, 1e9, 1.0) };
-        let under = (Self::at(&self.bank, self.back, n) - height).max(0.0);
         let mut met = self.held.borrow_mut();
-        let known = usize::try_from(n + self.back).ok().and_then(|i| met.get_mut(i));
-        let held = match known {
-            Some(known) => match known.iter().find(|(k, _)| *k == kind) {
-                Some((_, held)) => *held,
-                None => {
-                    let held = world.held(cell, kind);
-                    known.push((kind, held));
-                    held
-                }
-            },
-            None => world.held(cell, kind),
-        };
+        let at = usize::try_from(n + self.back).ok();
+        let Some((spot, known)) = at.and_then(|i| self.spots.get(i).zip(met.get_mut(i))) else { return ROCK };
+        let Some(kind) = spot.kind_at(units) else { return ROCK };
+        let under = (Self::at(&self.bank, self.back, n) - height).max(0.0);
+        let held = known.iter().find(|(k, _)| *k == kind).map(|(_, held)| *held).unwrap_or_else(|| {
+            let held = world.held(spot.cell(), kind);
+            known.push((kind, held));
+            held
+        });
         let (cohesion, rubs) = held.mean([under, under]);
         (kind.params().bank_density.value() * GRAVITY, cohesion, rubs)
     }
 
     /// The ground from `behind` cells behind the load to the one before `toe`, with what stands on it over `width`.
-    fn slices(
-        &self,
-        world: &World,
-        b: &Bearing,
-        loads: &[Bearing],
-        (behind, toe, width): (i64, i64, f64),
-    ) -> Vec<Slice> {
+    fn slices(&self, b: &Bearing, loads: &[Bearing], (behind, toe, width): (i64, i64, f64)) -> Vec<Slice> {
         let mut out: Vec<Slice> = (-behind..toe)
-            .map(|n| Slice {
-                top: Self::at(&self.bank, self.back, n),
-                load: loose_weight(world, along(b.cell, self.way, n)),
-            })
+            .map(|n| Slice { top: Self::at(&self.bank, self.back, n), load: Self::at(&self.over, self.back, n) })
             .collect();
         // Each load whose middle stands on the block, over the cells its contact covers along the line.
         let (dx, dz) = (float(self.way.dx), float(self.way.dz));

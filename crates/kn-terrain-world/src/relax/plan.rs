@@ -6,6 +6,7 @@ use kn_terrain_soil::{Ledger, SoilKind};
 use kn_units::Meters;
 
 use crate::coord::{BLOCK_CELLS, BlockKey, CellPos, DIRS, UNIT, UNITS_PER_CELL};
+use crate::loose::BLOCK_AREA;
 use crate::relax::floor_u64;
 use crate::relax::gather::{LANDS, part};
 use crate::relax::share::{apportion, real};
@@ -62,7 +63,8 @@ pub(crate) fn plan_block(world: &World, key: BlockKey) -> Plan {
     let runs = DIRS.map(|d| if d.diagonal { diagonal } else { axial });
     let least = runs.map(|run| gentlest * run + SETTLE);
     let wetness = world.wetness(corner);
-    let mut last: Option<(Slope, f64, f64)> = None;
+    // The last cell's slope, and how far over a cell each way it lets one stand and starts it sliding.
+    let mut last: Option<(Slope, [[f64; 8]; 2])> = None;
     // Where no link is steeper than the flattest any soil lies at by more than it settles to, none is than its own: most of a heap at rest is not worth the look at its soil.
     let steep = window.steep(&least);
     let cells = (0..)
@@ -78,23 +80,26 @@ pub(crate) fn plan_block(world: &World, key: BlockKey) -> Plan {
         let loose = loose_units(ticks);
         let cell = CellPos::new(corner.x + local(i % 16), corner.z + local(i / 16));
         let slope = wetness.slope(cell, kind, Meters::new(loose * UNIT.value()));
-        let (stop, start) = match last {
-            Some((was, stop, start)) if was == slope => (stop, start),
+        let [stops, starts] = match last {
+            Some((was, both)) if was == slope => both,
             _ => {
                 let repose = slope.angle().value();
-                (libm::tan(repose), libm::tan(repose + START_MARGIN))
+                [repose, repose + START_MARGIN].map(|angle| {
+                    let tan = libm::tan(angle);
+                    runs.map(|run| tan * run)
+                })
             }
         };
-        last = Some((slope, stop, start));
+        last = Some((slope, [stops, starts]));
         let mut excess = [0.0f64; 8];
-        let mut starts = false;
-        for (e, (toe, run)) in excess.iter_mut().zip(round.iter().zip(runs)) {
+        let mut slides = false;
+        for ((e, toe), (stop, start)) in excess.iter_mut().zip(round).zip(stops.into_iter().zip(starts)) {
             let drop = h - toe;
-            starts |= drop > start * run;
-            *e = (drop - stop * run).max(0.0);
+            slides |= drop > start;
+            *e = (drop - stop).max(0.0);
         }
         let most = excess.iter().copied().fold(0.0, f64::max);
-        if !(starts || block.moving(i)) || most <= SETTLE {
+        if !(slides || block.moving(i)) || most <= SETTLE {
             continue;
         }
         let total: u64 = ticks.iter().map(|&n| u64::from(n)).sum();
@@ -105,13 +110,25 @@ pub(crate) fn plan_block(world: &World, key: BlockKey) -> Plan {
             continue;
         }
         let weights = excess.map(|e| floor_u64(e * 1024.0).unwrap_or(0));
+        if plan.flows.is_empty() {
+            plan.flows.reserve(BLOCK_AREA / 4);
+        }
+        // Soil of one kind, as most is, has nothing to share out among its kinds.
+        let pure = ticks.iter().filter(|&&n| n > 0).count() == 1;
         let mut ledger = Ledger::new();
-        for (k, n) in SoilKind::ALL.iter().zip(ticks) {
-            let _ = ledger.add(*k, u64::from(n));
+        if !pure {
+            for (k, n) in SoilKind::ALL.iter().zip(ticks) {
+                let _ = ledger.add(*k, u64::from(n));
+            }
         }
         for (dir, share) in apportion(leave, weights).into_iter().enumerate() {
             if share > 0 {
-                let taken = ledger.take(share).all().map(|n| u32::try_from(n).unwrap_or(0));
+                let taken = if pure {
+                    let share = u32::try_from(share).unwrap_or(0);
+                    ticks.map(|n| if n > 0 { share } else { 0 })
+                } else {
+                    ledger.take(share).all().map(|n| u32::try_from(n).unwrap_or(0))
+                };
                 plan.flows.push(Flow { from: i, dir, ticks: taken });
                 plan.lands |=
                     LANDS.get(i).and_then(|from| from.get(dir)).map_or(0, |&(place, cell)| 1 << part(place, cell));
