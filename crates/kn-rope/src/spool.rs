@@ -23,12 +23,15 @@ pub struct Spool {
 /// The most layers counted: past this the drum is overfull and stays at the last radius.
 const MAX_LAYERS: u32 = 64;
 
+/// What a width may fall short of a whole turn by and still hold it, turns: rounding, `0.344 / 0.008` = 42.999….
+const ROUNDS: f64 = 1e-9;
+
 impl Spool {
     /// The rope's centreline radius where it leaves the drum: that of the layer holding its last turn.
     #[must_use]
     pub fn radius(&self) -> f64 {
         let step = self.diameter * kn_math::det::sqrt(3.0) / 2.0;
-        let turns = kn_math::det::max(1.0, (self.width / self.diameter).floor());
+        let turns = kn_math::det::max(1.0, (self.width / self.diameter + ROUNDS).floor());
         let mut left = self.length;
         let mut layer = 0_u32;
         loop {
@@ -59,5 +62,18 @@ mod tests {
         let first = 20.0 * core::f64::consts::TAU * 0.37;
         s.length = first + 20.0 * core::f64::consts::TAU * second + 1.0;
         assert!((s.radius() - (second + 0.04 * 3.0_f64.sqrt() / 2.0)).abs() < 1e-12);
+    }
+
+    /// A drum 344 mm wide holds 43 turns of an 8 mm rope, though `0.344 / 0.008` falls short of 43 in doubles; one a
+    /// tenth of a turn narrower holds 42.
+    #[test]
+    fn a_drum_of_whole_turns_holds_them_all() {
+        let radius = |width: f64, turns: f64| {
+            let length = turns * core::f64::consts::TAU * 0.2;
+            Spool { root: 0.2, width, diameter: 0.008, length }.radius()
+        };
+        assert!(0.344_f64 / 0.008 < 43.0);
+        assert!(radius(0.344, 42.9) < 0.2 + 1e-12 && radius(0.344, 43.1) > 0.206);
+        assert!(radius(0.3432, 41.9) < 0.2 + 1e-12 && radius(0.3432, 42.1) > 0.206);
     }
 }

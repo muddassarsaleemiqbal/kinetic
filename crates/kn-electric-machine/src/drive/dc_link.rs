@@ -54,7 +54,7 @@ pub struct DcLink {
 }
 
 /// The no-load output of a six-pulse diode rectifier per volt of line-to-line supply, `3√2/π`.
-pub const SIX_PULSE: f64 = 1.350_474_078_087_9;
+pub const SIX_PULSE: f64 = 3.0 * core::f64::consts::SQRT_2 / core::f64::consts::PI;
 
 impl DcLink {
     /// A link of `capacitance` fed by `feed`, tripping above `trip`, charged to `voltage`.
