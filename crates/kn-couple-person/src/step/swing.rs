@@ -97,10 +97,6 @@ impl Person {
         };
         let stance = Stance::of(&self.layout);
         let dt = world.settings().step.value();
-        // The foot's place at lift-off rides with the support, so a rear foot left where it stood stays there on a
-        // moving deck.
-        let rides = self.support.velocity * dt;
-        let sw = Swing { from: sw.from + rides, stands: sw.stands + rides, ..sw };
         if sw.plan.is_some() && sw.phase != Phase::Shift {
             return self.walk_swing(world, &sw, heading);
         }
@@ -152,7 +148,8 @@ impl Person {
             let along = past - stance.lead.value();
             // The stance leg back up from the landing's dip and the body no longer rising or sinking, so the rear foot
             // never lifts while the body is carried up off the stance foot (§375).
-            let risen = self.rise.is_none_or(|r| r.t >= RISE) && self.centre_of_mass(world).1.y.abs() < SETTLED_RISE;
+            let risen = self.rise.is_none_or(|r| r.t >= RISE)
+                && (self.centre_of_mass(world).1.y - self.support.velocity.y).abs() < SETTLED_RISE;
             if (sw.t >= SHIFT_LEAST && along.abs() < SHIFTED && risen) || sw.t > LONGEST_SHIFT {
                 self.lift(world, sw.side, heading, Some((self.wide_to_crouch(sw.aside), sw.sole)));
             } else {

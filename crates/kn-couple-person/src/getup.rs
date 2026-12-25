@@ -161,7 +161,7 @@ impl Person {
             let at = self.palm_place(world, shoulder, ahead, out).zip(self.anchor(world, wrist));
             at.is_none_or(|(place, wrist)| (place - wrist).length() < near)
         };
-        let still = self.centre_of_mass(world).1.length() < STILL;
+        let still = (self.centre_of_mass(world).1 - self.borne_along(world)).length() < STILL;
         t + if still && ARMS.into_iter().all(down) { dt } else { WAITS * dt }
     }
 

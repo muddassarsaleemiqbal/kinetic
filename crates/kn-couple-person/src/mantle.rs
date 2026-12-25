@@ -17,7 +17,7 @@ mod haul;
 use kn_math::{DQuat, DVec3, det};
 use kn_person_balance::fall::State;
 use kn_person_body::{Joint, Segment};
-use kn_physics::World;
+use kn_physics::{BodyId, World};
 use kn_units::{Meters, Newtons, Pascals, Radians};
 
 use crate::hold::Posture;
@@ -163,13 +163,37 @@ pub enum Refusal {
     NotBefore,
 }
 
+/// Where the wrists go, left then right: in the frame of what they lie on, which may move, or world with nothing found there.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+struct Rests {
+    on: Option<BodyId>,
+    at: [DVec3; 2],
+}
+
+impl Rests {
+    /// At `at`, world, on the body `on`.
+    fn on(world: &World, on: Option<BodyId>, at: [DVec3; 2]) -> Self {
+        match on.and_then(|b| Some((b, world.pose(b)?.inverse()))) {
+            Some((b, pose)) => Self { on: Some(b), at: at.map(|p| pose.transform_point(p)) },
+            None => Self { on: None, at },
+        }
+    }
+
+    /// Where they are now, world; none once what they lay on is gone.
+    fn now(&self, world: &World) -> Option<[DVec3; 2]> {
+        let Some(on) = self.on else { return Some(self.at) };
+        let pose = world.pose(on)?;
+        Some(self.at.map(|p| pose.transform_point(p)))
+    }
+}
+
 /// A climb under way.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Mantle {
     /// Since it began, s.
     t: f64,
-    /// Where the wrists go on the edge, left then right, world.
-    wrists: [DVec3; 2],
+    /// Where the wrists go on the edge.
+    wrists: Rests,
     /// The most the edge bears under each hand, N.
     bears: Option<f64>,
     /// How long neither hand has borne on anything, s.
@@ -224,6 +248,12 @@ impl Person {
         let middle = flat(mid + over * before) + DVec3::Y * edge.at.y;
         let left = DVec3::Y.cross(over);
         let wrists = [OUT, -OUT].map(|out| middle + over * PAST + left * out + DVec3::Y * OVER);
+        // What the palms will lie on: it may be a vehicle's bed, or a boat's deck.
+        let above = middle + over * PAST;
+        let hand = self.body(Segment::HandLeft).ok_or(Refusal::NotBefore)?;
+        let under = above - DVec3::Y * HAND[0];
+        let seen = world.first_between(hand, (above + DVec3::Y * HAND[0], under), Meters::new(0.0), &self.bodies);
+        let wrists = Rests::on(world, seen.map(|(on, _)| on), wrists);
         self.mantle = Some(Mantle { t: 0.0, wrists, bears: edge.bears.map(Newtons::value), loose: 0.0, out: false });
         Ok(())
     }
@@ -256,7 +286,8 @@ impl Person {
         let loose = if holding { 0.0 } else { climb.loose + dt };
         let broken = climb.bears.is_some_and(|most| pushes.iter().any(|p| *p > most));
         let pose = if climb.t < REACHES { Some(Pose::default()) } else { Pose::at(climb.t - REACHES, climb.out) };
-        let Some(pose) = pose.filter(|_| loose < LETS_GO && !broken && !self.is_out()) else {
+        let goes_on = pose.zip(climb.wrists.now(world)).filter(|_| loose < LETS_GO && !broken && !self.is_out());
+        let Some((pose, wrists)) = goes_on else {
             self.mantle = None;
             self.gait = Gait::Standing;
             (self.getup, self.roll) = (None, None);
@@ -265,7 +296,7 @@ impl Person {
         };
         self.mantle = Some(Mantle { t: climb.t + dt, loose, ..climb });
         if climb.t >= REACHES {
-            return Some(self.over_pose(world, &pose, climb.wrists));
+            return Some(self.over_pose(world, &pose, wrists));
         }
         let mut posture = self.standing_posture(world, heading);
         if climb.t >= STANDS {
@@ -277,7 +308,7 @@ impl Person {
             } else {
                 DVec3::ZERO
             };
-            self.arms_to(world, climb.wrists.map(|w| w + by), &mut posture);
+            self.arms_to(world, wrists.map(|w| w + by), &mut posture);
         }
         Some(posture)
     }

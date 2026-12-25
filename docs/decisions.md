@@ -36560,3 +36560,43 @@ the cubes are measured in the tenth session's own harness, not in ours.
 **Beside it.** A cloth caught in a turning part held on to its rope after the world had dropped it with the part or the limb: read as a pull of nought, it never tore and never let go, and that cloth could be caught by nothing else. It is let go when the rope is gone.
 
 **Tests.** `a_brick_on_a_head_on_the_ground_puts_a_person_out` (HIC 4,714; 0 and awake without the change), `a_sleeve_is_free_once_its_shaft_is_gone`.
+
+## 1509. What a person lays out in the world goes along with what they stand on (`along.rs`) (2026-12-25)
+
+**The gap.** People stood on a deck that moves (§342), but could not walk on one. A step's lift-off and footfall, a walk's next step, a rise's hands and foot, a standing step's place and a run's lift-off were kept as places in the world; on a deck at 1 m/s a footfall planned half a second ago is half a metre behind. On a deck at 0.3 m/s one of two fell; at 1, 5 and 20 m/s all six fell within a step or two. So nobody could walk on a boat, a train, a lift or a truck's bed, or get up again on one.
+
+**Decision.** Once a step of the world, before a posture is worked out, every place that is laid out is moved as the ground under the feet has moved since: by its velocity under the ankles, and round with its turning about the upright. The plane of the ground a body lies on, and the height it last stood at, go up and down with a lift. Off the ground in a run's stride, a jump or a hop of up to 0.15 s it goes on as what they left did, and no difference is started over it. And each law that read the body's own speed reads its speed over that ground: a rise's reference and its choice of foot, whether a body lies still enough to push itself up, a run's speed, feet and turning, where the legs go in a landing. On ground that keeps still nothing is moved and no bit changes.
+
+**Not chosen.** Keeping the places in the deck's own frame: a swing crosses from one body to another (the quay to the boat), a run is off both, and every law that reads a place would have to ask which frame it is in. Moving them is one place in the code, and exact for a deck that does not turn; for one that does, to the first order of a step's turn.
+
+**Found.** On decks at 0.3, 5, 20 and −5 m/s, against still ground: 6 s of walking and a stop go 7.1 to 7.6 m (7.4), a turn of 90° and a walk 2.3 to 4.9 m (3.7), a run at 3 m/s and a stop 11.6 to 12.1 m (11.7), a jump lands within 0.3 m (0.24), and from a fall they stand up again. None falls. In a lift at 0.5 and 3 m/s, up and down, the same.
+
+**Tests.** `people_go_about_on_a_moving_deck`, `people_go_about_in_a_lift`.
+
+**Left.** The ground handed to a walk is read as it lies now, so a deck's own ground has to be handed over as the deck is. The decks were brought to their speed at 0.5 m/s²; standing on one that pulls away side-on at 1 m/s² for five seconds a person can still fall.
+
+## 1590. A jump is made then, or not at all (`leap.rs`) (2026-12-25)
+
+**The gap.** `Person::jump` says that nothing happens off the feet or in a step, but the ask was kept: made in a walk, it was jumped a second or more later as they stopped, and one who fell out of the dip went on with it once they had got up. And one whose posture is a walker's (`walking_posture` at speed nought, a player standing between walks) never jumped at all, and was said to be jumping for good.
+
+**Decision.** A jump is taken up only standing on both feet, out of a walk, a swim or a climb, or in a run; it is forgotten in a fall, afloat and where a run ends. A walker's posture goes through a jump and its landing first and walks on after.
+
+**Tests.** `a_jump_asked_for_off_their_feet_is_forgotten`, `jumps_between_walks`.
+
+## 1591. The wind has hold of what is over the water (`wind.rs`) (2026-12-25)
+
+**The gap.** `in_wind` pushed on every segment whole, water or no, so a swimmer was driven by the wind on 0.7 m² of which the air met a head.
+
+**Decision.** Each segment catches the wind by the share of it that is not under the water last put on the body.
+
+**Tests.** `the_wind_blows_over_the_water`.
+
+## 1592. An edge climbed over goes along with what it belongs to (`mantle.rs`, `mantle/haul.rs`) (2026-12-25)
+
+**The gap.** The edge a swimmer hauls themselves over, and the places for the hands on a trench's or a bed's, were kept in the world. Onto a barge that drifts with the water, at 0.1 to 0.6 m/s, 1 of 16 got out; on one that keeps still both did.
+
+**Decision.** They are kept in the frame of the body the palms lie on, found by looking down onto the edge as before (§963); over ground that is no body, in the world. Once that body is gone the hands let go.
+
+**Found.** With §1505's numbers under it, 4 of 4 get out onto a barge of 150 t at 0.1, 0.3 and −0.3 m/s toward and from it and 0.6 m/s along it, in 24 to 62 s, with §1509 for getting up on it.
+
+**Tests.** `hauls_out_onto_a_barge_that_drifts`.

@@ -39,6 +39,11 @@ pub(crate) struct Slope {
 }
 
 impl Slope {
+    /// The same plane where the ground has moved it.
+    pub(crate) fn moved(self, by: impl Fn(DVec3) -> DVec3) -> Self {
+        Self { at: by(self.at), ..self }
+    }
+
     /// Its height under `at`, world, m.
     pub(crate) fn height(&self, at: DVec3) -> f64 {
         self.at.y - self.normal.with_y(0.0).dot(at - self.at) / self.normal.y
@@ -127,7 +132,7 @@ impl Person {
         let (c, v) = self.centre_of_mass(world);
         let (_, w) = self.whole_capture(world, lunge.foot.y - self.sole_plan().ankle.value());
         let [aside, along, past, leads] = k.follows;
-        let off = flat(c) + flat(v) * (1.0 / w + (k.swing - t) * leads) - flat(first);
+        let off = flat(c) + flat(v - self.support.velocity) * (1.0 / w + (k.swing - t) * leads) - flat(first);
         let across = DVec3::Y.cross(heading);
         let shift = across * det::clamp(off.dot(across) * aside, -FARTHEST, FARTHEST)
             + heading * det::clamp((off.dot(heading) - past) * along, -FARTHEST, FARTHEST);

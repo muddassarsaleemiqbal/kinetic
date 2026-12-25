@@ -93,7 +93,7 @@ pub(crate) struct Lunge {
     pub(crate) foot: DVec3,
     /// The centre of mass as the weight began to pass.
     pub(crate) from: DVec3,
-    /// The reference's place and velocity.
+    /// The reference's place, and its velocity over the ground.
     pub(crate) at: DVec3,
     pub(crate) going: DVec3,
     /// The pelvis's lean asked, forward, rad.

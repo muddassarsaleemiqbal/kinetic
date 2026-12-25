@@ -17,10 +17,10 @@ use crate::hands::arm_of;
 use crate::hold::Posture;
 use crate::rig::Person;
 
-/// How much of an arm is left over once the trunk is bent, m, and the most the trunk bends, rad (estimates).
 /// How far a hand leads the tool it is driving, m: the arm reaches for where the tool is going, not where it is, and
 /// the grip carries it along (an estimate, §1116).
 const LEADS: f64 = 0.12;
+/// How much of an arm is left over once the trunk is bent, m, and the most the trunk bends, rad (estimates).
 const SPARE: f64 = 0.04;
 const MOST: f64 = 0.7;
 /// How far the back bends before the hips do, how far they do at most, rad, and how fast, rad/s (estimates).

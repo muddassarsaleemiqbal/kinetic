@@ -10,6 +10,7 @@
 //!   ([`crate::run`]).
 
 use kn_math::{DVec3, det};
+use kn_person_balance::fall::State;
 use kn_person_balance::lipm::{G, Stance};
 use kn_person_body::limits::strength_of;
 use kn_person_body::{Joint, Segment};
@@ -80,7 +81,12 @@ impl Person {
     /// Asks for a jump that leaves the ground at `up` and, from standing, `along` the way they face: `up² / 2g` high. They do
     /// what their legs can of it. Nothing happens off their feet or in a step.
     pub fn jump(&mut self, up: MetersPerSecond, along: MetersPerSecond) {
-        if self.leap.is_none() && self.drop.is_none() && !self.is_out() {
+        let stands = self.gait == Gait::Standing
+            && self.fall_state() == State::Standing
+            && self.walk.is_none()
+            && self.swim.is_none()
+            && !self.is_climbing_over();
+        if (stands || self.is_running()) && self.leap.is_none() && self.drop.is_none() && !self.is_out() {
             let (up, along) = (det::clamp(up.value(), 0.0, MOST), det::clamp(along.value(), 0.0, ALONG));
             self.leap = Some(Leap { up, along, phase: Phase::Dip(0.0) });
         }

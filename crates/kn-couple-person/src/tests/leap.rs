@@ -102,3 +102,81 @@ fn jumps_off_a_sill() {
     let (c, _) = person.centre_of_mass(&world);
     assert!(j.went > 0.2 && c.y - sole.y < 0.55, "{j:?} {c:?}");
 }
+
+/// Balances for `steps`, up to where `until` holds.
+fn balances(world: &mut World, person: &mut Person, steps: u32, until: impl Fn(&Person) -> bool) {
+    for _ in 0..steps {
+        let posture = person.balance_posture(world, DVec3::X);
+        person.hold(world, &posture);
+        world.step();
+        if until(person) {
+            return;
+        }
+    }
+}
+
+/// A jump asked for in a walk, or by someone who lies on the ground, is not made up for once they stand; nor does one go on
+/// that they fell out of.
+#[test]
+fn a_jump_asked_for_off_their_feet_is_forgotten() {
+    let asks = |person: &mut Person| person.jump(MetersPerSecond::new(1.5), MetersPerSecond::ZERO);
+    let (mut world, mut person) = standing_on(DVec3::Y);
+    let level = person.ground_height(&world, 0);
+    for n in 0..240 * 4 {
+        let speed = MetersPerSecond::new(if n < 240 * 3 { 1.2 } else { 0.0 });
+        let posture = person.walking_posture(&world, DVec3::X, speed, &|_: f64, _: f64| level);
+        person.hold(&mut world, &posture);
+        world.step();
+        if n == 240 * 2 {
+            asks(&mut person);
+            assert!(!person.is_jumping());
+        }
+    }
+    let lies = |p: &Person| matches!(p.fall_state(), State::Lying { .. });
+    let stands = |p: &Person| p.fall_state() == State::Standing;
+    for dips in [false, true] {
+        let (mut world, mut person) = standing_on(DVec3::Y);
+        stand(&mut world, &mut person, 120);
+        if dips {
+            asks(&mut person);
+            balances(&mut world, &mut person, 40, |_| false);
+            assert!(person.is_jumping());
+        }
+        person.put_out(2_000);
+        balances(&mut world, &mut person, 240 * 4, lies);
+        assert!(lies(&person) && !person.is_jumping(), "{dips}");
+        asks(&mut person);
+        balances(&mut world, &mut person, 240 * 12, stands);
+        assert!(stands(&person) && !person.is_jumping(), "{dips}");
+    }
+}
+
+/// One whose posture is a walker's jumps too: from a stand at speed nought, and asked to walk meanwhile they walk on once they
+/// have landed.
+#[test]
+fn jumps_between_walks() {
+    for speed in [0.0, 1.2] {
+        let (mut world, mut person) = standing_on(DVec3::Y);
+        let level = person.ground_height(&world, 0);
+        let walks = |world: &mut World, person: &mut Person, speed: f64, steps: u32| {
+            let start = person.centre_of_mass(world).0;
+            let mut top = start.y;
+            for _ in 0..steps {
+                let speed = MetersPerSecond::new(speed);
+                let posture = person.walking_posture(world, DVec3::X, speed, &|_: f64, _: f64| level);
+                person.hold(world, &posture);
+                world.step();
+                top = top.max(person.centre_of_mass(world).0.y);
+            }
+            (top - start.y, person.centre_of_mass(world).0.x - start.x)
+        };
+        walks(&mut world, &mut person, 0.0, 240);
+        person.jump(MetersPerSecond::new(1.5), MetersPerSecond::ZERO);
+        let (rose, went) = walks(&mut world, &mut person, speed, 240 * 6);
+        assert!((0.09..0.14).contains(&rose) && !person.is_jumping(), "{speed}: rose {rose}");
+        assert!(
+            person.fall_state() == State::Standing && (went - 3.6 * speed).abs() < 0.9 * speed + 0.2,
+            "{speed}: went {went}"
+        );
+    }
+}

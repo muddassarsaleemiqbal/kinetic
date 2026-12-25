@@ -43,11 +43,13 @@ impl Person {
         density: KilogramsPerCubicMeter,
     ) -> DVec3 {
         let mut all = DVec3::ZERO;
+        let water = self.afloat(world);
         for (s, &body) in self.layout.segments.iter().zip(&self.bodies) {
             let (Some(pose), Some((v, _))) = (world.pose(body), world.velocity(body)) else { continue };
             let piece = Piece::of(s, pose.position, pose.rotation, BODY_DENSITY);
-            // All of it is in the air: the surface it is under stands far over it.
-            let push = piece.drag(f64::from(u32::MAX), wind(pose.position) - v, density.value()) * COAT;
+            // The air meets what is not under water, and has no surface near: this one is far over it.
+            let dry = water.map_or(1.0, |level| 1.0 - piece.submerged(level));
+            let push = piece.drag(f64::from(u32::MAX), wind(pose.position) - v, density.value()) * (COAT * dry);
             world.apply_force(body, push, pose.position);
             all += push;
         }

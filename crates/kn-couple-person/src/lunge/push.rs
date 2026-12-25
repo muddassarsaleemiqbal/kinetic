@@ -81,7 +81,7 @@ impl Person {
         let moment =
             if lunge.kind.is_standing_step() { moment.with_y(moment.y * TURNED_ROUND / TURNED) } else { moment };
         let [w, ratio] = k.body;
-        let toward = reference + (lunge.at - c) * w * w + (lunge.going - v) * 2.0 * w * ratio;
+        let toward = reference + (lunge.at - c) * w * w + (lunge.going + self.support.velocity - v) * 2.0 * w * ratio;
         let mass = stance.mass.value() + self.carried_mass();
         // And against what pushes the body steadily, a wind, or the ground's own acceleration (§1290).
         let force = (toward.clamp_length_max(HARDEST) + self.support.feed + DVec3::Y * self.gravity(world)) * mass;

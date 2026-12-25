@@ -4,7 +4,7 @@
 //! Each step the body the feet stand on is read (the one its contacts press hardest); its velocity under the ankles,
 //! `v + ω × r`, is the frame the capture point is measured in, and its change over the step, the acceleration the
 //! gate passes once it has lasted 40 ms, low-passed at 4 Hz (`docs/decisions.md` §342). A foot that changes body, or
-//! no foot down, starts the difference again. On a fixed floor everything is zero and the law is §345's.
+//! no foot down for longer than a hop, starts the difference again. On a fixed floor everything is zero and the law is §345's.
 
 use kn_math::DVec3;
 use kn_person_balance::platform::Gate;
@@ -13,6 +13,10 @@ use kn_physics::{BodyId, World};
 use kn_units::Seconds;
 
 use crate::rig::Person;
+
+/// How long the support is taken to go on as it did once no foot bears on it, s: a two-footed hop's flight, 0.1 s at
+/// the longest seen (estimate, §1509).
+const REMEMBERS: f64 = 0.15;
 
 /// The support's motion as the person last read it.
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -36,20 +40,40 @@ pub(crate) struct Support {
     #[serde(default)]
     pub(crate) braced: crate::wind::Braced,
     gate: Gate,
+    /// Its acceleration as last read, horizontal, world.
+    #[serde(default)]
+    pulls: DVec3,
+    /// How long no foot has borne on it, s.
+    #[serde(default)]
+    off: f64,
+    /// The world's step up to which what they have laid out has gone along with it ([`crate::along`]).
+    #[serde(default)]
+    pub(crate) along: Option<u64>,
+}
+
+impl Support {
+    /// Forgets how it moved before a while in which nobody read it, so that no jolt is made of the difference.
+    pub(crate) const fn starts_again(&mut self) {
+        self.last = None;
+    }
+
+    /// The body last stood on and its velocity `dt` later, while no foot has borne on it for less than
+    /// [`REMEMBERS`]: it goes on as it did (`docs/decisions.md` §1509).
+    pub(crate) fn carries_on(&self, dt: f64) -> Option<(BodyId, DVec3)> {
+        let (body, v) = self.last?;
+        (self.off < REMEMBERS).then(|| (body, v + self.pulls * dt))
+    }
 }
 
 impl Person {
     /// Reads the support under the feet for this step of the world: its velocity under the ankles, and the gated
     /// feed-forward of its acceleration.
     pub(crate) fn read_support(&mut self, world: &World) {
+        self.goes_along(world);
         let dt = world.settings().step;
-        let under = [Segment::FootLeft, Segment::FootRight].iter().find_map(|f| self.ground_under(world, *f));
-        let at = self.ankles(world).unwrap_or(DVec3::ZERO);
-        let now = under.and_then(|b| {
-            let (v, w) = world.velocity(b)?;
-            let p = world.pose(b)?.position;
-            Some((b, v + w.cross(at - p)))
-        });
+        let now = self.under_the_ankles(world).map(|(b, v, _)| (b, v));
+        self.support.off = if now.is_some() { 0.0 } else { self.support.off + dt.value() };
+        let now = now.or_else(|| self.support.carries_on(dt.value()));
         let accel = match (self.support.last, now) {
             (Some((a, v0)), Some((b, v1))) if a == b && dt.value() > 0.0 => (v1 - v0) / dt.value(),
             _ => DVec3::ZERO,
@@ -59,6 +83,21 @@ impl Person {
         self.support.feed = self.support.gate.push(world.steps(), flat, Seconds::new(dt.value())) + drag;
         self.support.velocity = now.map_or(DVec3::ZERO, |(_, v)| v);
         self.support.last = now;
+    }
+
+    /// The body under the feet, its velocity under the ankles and its rate of turn.
+    pub(crate) fn under_the_ankles(&self, world: &World) -> Option<(BodyId, DVec3, DVec3)> {
+        let b = [Segment::FootLeft, Segment::FootRight].iter().find_map(|f| self.ground_under(world, *f))?;
+        let at = self.ankles(world).unwrap_or(DVec3::ZERO);
+        let (v, w) = world.velocity(b)?;
+        Some((b, v + w.cross(at - world.pose(b)?.position), w))
+    }
+
+    /// The velocity of what they lie, kneel or stand on, under their ankles; none in the air, or in water.
+    pub(crate) fn borne_along(&self, world: &World) -> DVec3 {
+        let at = self.ankles(world).unwrap_or(DVec3::ZERO);
+        let on = self.bearing(world).and_then(|b| Some((world.pose(b)?.position, world.velocity(b)?)));
+        on.map_or(DVec3::ZERO, |(p, (v, w))| v + w.cross(at - p))
     }
 
     /// The support's velocity under the ankles, as last read.

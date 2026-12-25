@@ -30,7 +30,7 @@ impl Person {
             foot,
             from: c,
             at: c,
-            going: v,
+            going: v - self.support.velocity,
             lean,
             path: None,
             wrists: [None; 2],
@@ -80,7 +80,7 @@ impl Person {
     pub(crate) fn rising(&self, world: &World, heading: DVec3) -> Option<Lunge> {
         let across = DVec3::Y.cross(heading);
         let (c, v) = self.centre_of_mass(world);
-        let front = usize::from(v.dot(across) > -DRIFTS);
+        let front = usize::from((v - self.support.velocity).dot(across) > -DRIFTS);
         let (rear, side) = (Leg::of(1 - front), if front == 0 { 1.0 } else { -1.0 });
         let kind = self.rises_as(world);
         let [ahead, inward] = kind.tuning().step;

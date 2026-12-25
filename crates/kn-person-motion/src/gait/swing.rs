@@ -153,6 +153,24 @@ fn minimum_jerk(t: f64) -> f64 {
 }
 
 impl SwingPath {
+    /// The same swing on ground that has moved meanwhile: `by` where each point of it is now, and `up` how much higher it all is, m.
+    #[must_use]
+    pub fn moved(&self, by: impl Fn(DVec3) -> DVec3, up: f64) -> Self {
+        let on_plane = |p: DVec3| flat_of(by(p));
+        Self {
+            from: by(self.from),
+            to: by(self.to),
+            apex: self.apex + up,
+            nose: self.nose.map(|(at, level, face)| (on_plane(at), level + up, face)),
+            tread: self.tread.map(|t| Tread {
+                begins: on_plane(t.begins),
+                ends: on_plane(t.ends),
+                above: t.above + up,
+            }),
+            slope: self.slope,
+        }
+    }
+
     /// The swing from ankle `from` to ankle `to` facing `heading` (a horizontal unit vector) over `ground`, the sole
     /// clearing it by [`CLEARANCE`] at each probe and the apex at least that over the higher end.
     #[must_use]

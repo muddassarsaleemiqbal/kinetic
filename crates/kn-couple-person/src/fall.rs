@@ -57,6 +57,12 @@ pub(crate) struct Senses {
 }
 
 impl Senses {
+    /// Takes the ground they stood or lie on along as it has moved, `up` higher, m.
+    pub(crate) fn go_along(&mut self, by: impl Fn(DVec3) -> DVec3, up: f64) {
+        self.standing = self.standing.map(|(ground, tall)| (ground + up, tall));
+        self.lies = self.lies.map(|s| s.moved(by));
+    }
+
     /// Forgets the last step's: after a gait that did not sense it.
     pub(crate) fn forget(&mut self) {
         (self.velocity, self.lost_at, self.falling) = (None, None, 0.0);
@@ -70,6 +76,7 @@ impl Person {
     #[must_use]
     pub fn balance_posture(&mut self, world: &World, heading: DVec3) -> Posture {
         self.read_blows(world);
+        self.goes_along(world);
         if let Some(posture) = self.hanging(world) {
             return posture;
         }
@@ -77,6 +84,7 @@ impl Person {
             return posture;
         }
         if let Some(posture) = self.swimming(world, (heading, 0.0), None) {
+            self.leap = None;
             return posture;
         }
         if self.is_steadying() {
@@ -95,6 +103,10 @@ impl Person {
         let sense = self.sense(world, heading);
         let mode = self.fall.step(&sense);
         self.fall_mode = mode;
+        // A jump they fell out of is over.
+        if !matches!(mode.state, State::Standing | State::Airborne | State::Landing) {
+            self.leap = None;
+        }
         if let Some(posture) = self.landing_posture(world, heading, mode.state) {
             return posture;
         }
@@ -127,6 +139,7 @@ impl Person {
             // On hands and feet, a foot steps up under the chest and the body comes up over it (`crate::lunge`).
             State::GettingUp(Stage::Rise) => {
                 if !matches!(self.gait, Gait::Lunging(_)) {
+                    self.support.velocity = self.borne_along(world);
                     match self.rising(world, heading) {
                         Some(lunge) => self.gait = Gait::Lunging(lunge),
                         None => return self.braced(world, &mode),
@@ -266,7 +279,7 @@ impl Person {
 
     /// The body the person bears on hardest, not one of their own: the ground they stand or lie on, whose motion
     /// the senses read the body's own against (§377).
-    fn bearing(&self, world: &World) -> Option<BodyId> {
+    pub(crate) fn bearing(&self, world: &World) -> Option<BodyId> {
         let mut touches = Vec::new();
         let mut pushes: Vec<(BodyId, f64)> = Vec::new();
         for &b in &self.bodies {

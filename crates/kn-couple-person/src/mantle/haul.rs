@@ -14,7 +14,7 @@ use kn_person_interact::grip::pull_off;
 use kn_physics::{BodyId, World};
 use kn_units::Meters;
 
-use super::{Edge, Mantle, OUT, OVER, PAST, Pose, REACHES, Refusal, pose};
+use super::{Edge, Mantle, OUT, OVER, PAST, Pose, REACHES, Refusal, Rests, pose};
 use crate::hands::Grasp;
 use crate::hold::Posture;
 use crate::rig::Person;
@@ -64,7 +64,7 @@ pub(super) const HAUL: [Pose; 9] = [
 pub(crate) struct Haul {
     /// What the edge belongs to.
     on: BodyId,
-    /// A point on the edge and the way over it, world.
+    /// A point on the edge and the way over it, in its frame: a boat goes on with the water.
     at: DVec3,
     over: DVec3,
     /// Each hand's hold on it, left then right.
@@ -82,6 +82,14 @@ enum Stage {
     Hangs(f64),
     /// Up and over: the climb has it ([`super::Mantle`]).
     Climbs(f64),
+}
+
+impl Haul {
+    /// The point on the edge and the way over it, world; none once what it belonged to is gone.
+    fn edge(&self, world: &World) -> Option<(DVec3, DVec3)> {
+        let pose = world.pose(self.on)?;
+        Some((pose.transform_point(self.at), flat(pose.rotation * self.over).normalize_or(DVec3::X)))
+    }
 }
 
 impl Person {
@@ -111,7 +119,9 @@ impl Person {
         let hand = self.body(Segment::HandLeft).ok_or(Refusal::NotBefore)?;
         let seen = world.first_between(hand, (above, above - DVec3::Y * (2.0 * PROBE)), Meters::new(0.0), &self.bodies);
         let (on, _) = seen.ok_or(Refusal::NotBefore)?;
-        self.haul = Some(Haul { on, at: edge.at, over, holds: [None; 2], stage: Stage::Reaches(0.0) });
+        let pose = world.pose(on).ok_or(Refusal::NotBefore)?;
+        let (at, over) = (pose.inverse().transform_point(edge.at), pose.rotation.inverse() * over);
+        self.haul = Some(Haul { on, at, over, holds: [None; 2], stage: Stage::Reaches(0.0) });
         Ok(())
     }
 
@@ -125,6 +135,7 @@ impl Person {
     /// or once the climb has them.
     pub(crate) fn hanging(&mut self, world: &World) -> Option<Posture> {
         let haul = self.haul?;
+        let (edge, over) = haul.edge(world)?;
         let dt = world.settings().step.value();
         let stage = match haul.stage {
             _ if self.is_out() => return None,
@@ -133,48 +144,53 @@ impl Person {
             Stage::Hangs(t) if t < HANGS => Stage::Hangs(t + dt),
             Stage::Hangs(_) => {
                 (self.swim, self.walk, self.gait) = (None, None, Gait::Standing);
-                self.face(between(self.facing(), haul.over));
-                let [l, r] = self.on_the_edge(world, &haul);
+                self.face(between(self.facing(), over));
+                let [l, r] = self.on_the_edge(world, &haul, (edge, over));
                 let held = |wrist, else_at: DVec3| self.anchor(world, wrist).map_or(else_at, |w| w.with_y(else_at.y));
-                self.mantle = Some(Mantle::out([held(Joint::WristLeft, l), held(Joint::WristRight, r)]));
+                let wrists = [held(Joint::WristLeft, l), held(Joint::WristRight, r)];
+                self.mantle = Some(Mantle::out(Rests::on(world, Some(haul.on), wrists)));
                 Stage::Climbs(0.0)
             }
             Stage::Climbs(t) => Stage::Climbs(t + dt),
         };
         self.haul = Some(Haul { stage, ..haul });
-        let wrists = self.on_the_edge(world, &haul);
+        let wrists = self.on_the_edge(world, &haul, (edge, over));
         let by = match stage {
             Stage::Climbs(_) => return None,
             Stage::Hangs(_) => return Some(self.over_pose(world, &HANGING, wrists)),
-            Stage::Reaches(t) if t < LIFTS => DVec3::Y * 0.25 - haul.over * 0.12,
+            Stage::Reaches(t) if t < LIFTS => DVec3::Y * 0.25 - over * 0.12,
             Stage::Reaches(t) if t < OVERS => DVec3::Y * 0.25,
             Stage::Reaches(_) => DVec3::ZERO,
         };
         // The legs kick on, which keeps them square to the edge and at it till both hands hold.
-        let mut posture = self.swimming(world, (haul.over, 1.0), None)?;
+        let mut posture = self.swimming(world, (over, 1.0), None)?;
         self.arms_to(world, wrists.map(|w| w + by), &mut posture);
         Some(posture)
     }
 
     /// Where the wrists go on the edge, left then right: abreast of the body.
-    fn on_the_edge(&self, world: &World, haul: &Haul) -> [DVec3; 2] {
+    fn on_the_edge(&self, world: &World, haul: &Haul, (at, over): (DVec3, DVec3)) -> [DVec3; 2] {
         let c = self.centre_of_mass(world).0;
-        let left = DVec3::Y.cross(haul.over);
+        let left = DVec3::Y.cross(over);
         // Once a hand holds, the other goes beside it.
         let [l, r] = &haul.holds;
         let held =
             |hold: &Option<Grasp>, wrist, out| hold.as_ref().and(self.anchor(world, wrist)).map(|w| w - left * out);
         let middle = held(l, Joint::WristLeft, OUT).or(held(r, Joint::WristRight, -OUT)).unwrap_or(c);
-        let middle = flat(middle + haul.over * (haul.at - middle).dot(haul.over)) + DVec3::Y * haul.at.y;
-        [OUT, -OUT].map(|out| middle + haul.over * PAST + left * out + DVec3::Y * OVER)
+        let middle = flat(middle + over * (at - middle).dot(over)) + DVec3::Y * at.y;
+        [OUT, -OUT].map(|out| middle + over * PAST + left * out + DVec3::Y * OVER)
     }
 
     /// Takes hold of the edge with each hand that has reached it, and lets go as the haul is over, or given up.
     pub(crate) fn hold_the_edge(&mut self, world: &mut World) {
         let Some(mut haul) = self.haul else { return };
-        if matches!(haul.stage, Stage::Climbs(t) if t > LETS_GO) && !self.is_out() {
-            let c = self.centre_of_mass(world).0 - haul.at;
-            if c.dot(haul.over) < PAST_IT || c.y < 0.0 {
+        let edge = haul.edge(world);
+        if let (Stage::Climbs(t), Some((at, over))) = (haul.stage, edge)
+            && t > LETS_GO
+            && !self.is_out()
+        {
+            let c = self.centre_of_mass(world).0 - at;
+            if c.dot(over) < PAST_IT || c.y < 0.0 {
                 // Not over yet: letting go now they would slide back in. They hang on and pull again.
                 self.mantle = None;
                 self.haul = Some(Haul { stage: Stage::Hangs(0.0), ..haul });
@@ -186,24 +202,22 @@ impl Person {
             Stage::Hangs(_) => false,
             Stage::Climbs(t) => t > LETS_GO || self.mantle.is_none(),
         };
-        if over || self.is_out() {
+        let Some((edge, way)) = edge.filter(|_| !over && !self.is_out()) else {
             for grasp in haul.holds.into_iter().flatten() {
                 grasp.release(world);
             }
             self.haul = None;
             return;
-        }
+        };
         if !matches!(haul.stage, Stage::Reaches(_)) {
             return;
         }
         let grip = pull_off(1.0, 1.0, false).value();
         for (side, hold) in [Side::Left, Side::Right].into_iter().zip(&mut haul.holds) {
             let Some(point) = self.grip_point(world, side).filter(|_| hold.is_none()) else { continue };
-            let past = (point - haul.at).dot(haul.over);
-            if (point.y - haul.at.y).abs() < HOLDS && past > -SHORT {
-                let at = point
-                    + haul.over * (kn_math::det::max(past, 0.02) - past)
-                    + DVec3::Y * (haul.at.y + 0.01 - point.y);
+            let past = (point - edge).dot(way);
+            if (point.y - edge.y).abs() < HOLDS && past > -SHORT {
+                let at = point + way * (kn_math::det::max(past, 0.02) - past) + DVec3::Y * (edge.y + 0.01 - point.y);
                 *hold = self.grasp(world, side, haul.on, at, [grip; 3]).ok();
             }
         }
@@ -213,7 +227,7 @@ impl Person {
 
 impl Mantle {
     /// The climb out of the water, from the hands on the edge at `wrists`.
-    const fn out(wrists: [DVec3; 2]) -> Self {
+    const fn out(wrists: Rests) -> Self {
         Self { t: REACHES, wrists, bears: None, loose: 0.0, out: true }
     }
 }

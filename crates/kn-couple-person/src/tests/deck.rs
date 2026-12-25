@@ -11,6 +11,7 @@ use kn_physics::{
 };
 
 use crate::Person;
+use kn_person_balance::fall::State;
 
 /// The deck's mass, kg: far above the person's, so their reaction barely moves it.
 const DECK_MASS: f64 = 20_000.0;
@@ -30,6 +31,11 @@ struct Deck {
 /// The reference person standing on a deck whose surface gives the boot a friction of `mu` (the pair's, geometric
 /// mean with the boot's 0.7), facing `facing` (a horizontal unit vector), the deck sliding along `x`.
 fn on_deck(mu: f64, facing: DVec3, width: Option<f64>, substeps: usize) -> Deck {
+    on_deck_that_goes(DVec3::X, (mu, facing), width, substeps)
+}
+
+/// The same, the deck sliding along `way`.
+fn on_deck_that_goes(way: DVec3, (mu, facing): (f64, DVec3), width: Option<f64>, substeps: usize) -> Deck {
     let mut world = World::new(Settings { substeps, ..Settings::default() });
     let standing = Layout::standing(Build::REFERENCE);
     let layout = match width {
@@ -42,7 +48,7 @@ fn on_deck(mu: f64, facing: DVec3, width: Option<f64>, substeps: usize) -> Deck 
     let lift = person.layout().joint(kn_person_body::Joint::AnkleLeft).map_or(0.0, |p| p.anchor.y);
     let top = ankles.y - lift;
     let surface = Material { friction: mu * mu / crate::BOOT.friction, ..Material::STEEL };
-    let size = DVec3::new(12.0, 0.2, 6.0);
+    let size = DVec3::new(400.0, 0.2, 40.0);
     let shape = Shape::cuboid(size);
     let mut mass = MassProperties::of(&shape, &surface);
     let scale = DECK_MASS / mass.mass.value();
@@ -50,20 +56,21 @@ fn on_deck(mu: f64, facing: DVec3, width: Option<f64>, substeps: usize) -> Deck 
     mass.inertia = mass.inertia.map(|i| kn_units::KilogramMetersSquared::new(i.value() * scale));
     let centre = DVec3::new(0.0, top - 0.1, 0.0);
     let deck = world.add_body(&BodyDesc::dynamic(shape, surface, Pose::at(centre)).with_mass(mass)).expect("deck");
+    // Off to the side, where no deck comes down on it.
+    let aside = DVec3::Y + DVec3::Z * 25.0;
     let anchor = world
-        .add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::splat(0.2)), Material::STEEL, Pose::at(centre - DVec3::Y)))
+        .add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::splat(0.2)), Material::STEEL, Pose::at(centre - aside)))
         .expect("anchor");
     world.ignore_contacts(anchor, deck);
-    let mut desc = JointDesc::new(JointKind::Slider { limits: None }, DVec3::Y, DVec3::ZERO, DVec3::X);
-    desc.anchor_parent = DVec3::Y;
+    let mut desc = JointDesc::new(JointKind::Slider { limits: None }, aside, DVec3::ZERO, way);
+    desc.anchor_parent = aside;
     let slider = world.add_joint(anchor, deck, &desc).expect("slider");
     Deck { world, person, deck, slider, posture: crate::Posture::default() }
 }
 
 impl Deck {
-    /// Steps the world once with the deck servoed to `v` m/s along `x`, the person held by the fall machine and the
-    /// balance law, facing `facing`.
-    fn step(&mut self, v: f64, facing: DVec3) {
+    /// Servoes the deck to `v` m/s along `x`.
+    fn drive(&mut self, v: f64) {
         self.world.set_joint_drive(
             self.slider,
             Drive::Force {
@@ -71,6 +78,12 @@ impl Deck {
                 damping: kn_units::NewtonSecondsPerMeter::new(SERVO),
             },
         );
+    }
+
+    /// Steps the world once with the deck servoed to `v` m/s along `x`, the person held by the fall machine and the
+    /// balance law, facing `facing`.
+    fn step(&mut self, v: f64, facing: DVec3) {
+        self.drive(v);
         self.posture = self.person.balance_posture(&self.world, facing);
         self.person.hold(&mut self.world, &self.posture);
         self.world.step();
@@ -362,4 +375,121 @@ fn per02c_lying_still_on_a_moving_deck() {
     let speed = d.person.centre_of_mass(&d.world).1.x;
     eprintln!("on a deck at 3 m/s: lying at {lying:?} s, the centre of mass at {speed:.3} m/s");
     assert!(lying.is_some_and(|t| t <= 3.0), "{lying:?}");
+}
+
+/// Where the person's centre of mass is over the deck, m.
+fn over(d: &Deck) -> DVec3 {
+    d.person.centre_of_mass(&d.world).0 - d.world.pose(d.deck).unwrap().position
+}
+
+/// A deck that goes `v` m/s, brought to it at 0.5 m/s², with the person standing on it and facing `heading`.
+fn under_way(v: f64, heading: DVec3) -> Deck {
+    let mut deck = on_deck(0.7, heading, None, Settings::default().substeps);
+    let mut time = 0.0;
+    while time < 2.0 * v.abs() + 3.0 {
+        deck.step((0.5 * (time - 1.0)).clamp(0.0, v.abs()).copysign(v), heading);
+        time += 1.0 / 240.0;
+    }
+    assert_eq!(deck.person.fall_state(), State::Standing, "still up at {v} m/s");
+    deck
+}
+
+/// Goes on for `seconds` as `posture` says, on a deck at `v`: how far that took them over it along `heading` and across, m, and
+/// whether they fell.
+fn goes(
+    deck: &mut Deck,
+    (v, heading, seconds): (f64, DVec3, u32),
+    posture: impl Fn(&mut Person, &World, f64) -> crate::Posture,
+) -> ([f64; 2], bool) {
+    let (from, mut fell) = (over(deck), false);
+    for n in 0..240 * seconds {
+        deck.drive(v);
+        let posture = posture(&mut deck.person, &deck.world, f64::from(n) / 240.0);
+        deck.person.hold(&mut deck.world, &posture);
+        deck.world.step();
+        fell |= deck.person.fall_state() != State::Standing;
+    }
+    let gone = over(deck) - from;
+    ([gone.dot(heading), gone.dot(DVec3::Y.cross(heading))], fell)
+}
+
+/// On a deck that moves people walk, stop, turn on the spot, run, jump and get up after a fall as on one that keeps still, where these
+/// ways are 7.4, 3.7 and 11.7 m (and 9.6 where the run comes after the walk alone).
+#[test]
+fn people_go_about_on_a_moving_deck() {
+    let goes_about = |v: f64, heading: DVec3| {
+        let mut deck = under_way(v, heading);
+        let level = deck.person.ground_height(&deck.world, 0);
+        let flat = move |_: f64, _: f64| level;
+        let mps = kn_units::MetersPerSecond::new;
+        let walked = goes(&mut deck, (v, heading, 8), |p, w, t| {
+            p.walking_posture(w, heading, mps(if t < 6.0 { 1.2 } else { 0.0 }), &flat)
+        });
+        let side = DVec3::Y.cross(heading);
+        let turned = goes(&mut deck, (v, side, 9), |p, w, t| {
+            p.walking_posture(w, side, mps(if (3.0..7.0).contains(&t) { 1.2 } else { 0.0 }), &flat)
+        });
+        let ran = goes(&mut deck, (v, side, 7), |p, w, t| {
+            p.running_posture(w, side, mps(if t < 4.0 { 3.0 } else { 0.0 }), &flat)
+        });
+        deck.person.jump(mps(1.5), mps(0.0));
+        let jumped = goes(&mut deck, (v, side, 4), |p, w, _| p.balance_posture(w, side));
+        for (what, ([on, aside], fell), least, most) in [
+            ("walk", walked, 6.5, 8.0),
+            ("turn", turned, 2.0, 5.2),
+            ("run", ran, 8.5, 13.0),
+            ("jump", jumped, -0.4, 0.4),
+        ] {
+            let there = (least..most).contains(&on) && aside.abs() < 0.4;
+            assert!(there && !fell, "{what} at {v} facing {heading}: {on} m on, {aside} m aside, fell {fell}");
+        }
+        deck.person.put_out(2_000);
+        let (_, fell) = goes(&mut deck, (v, side, 14), |p, w, _| p.balance_posture(w, side));
+        assert!(fell && deck.person.fall_state() == State::Standing, "up again at {v} facing {heading}");
+    };
+    std::thread::scope(|s| {
+        for (v, heading) in [(5.0, DVec3::X), (20.0, DVec3::Z), (-5.0, DVec3::Z), (0.3, DVec3::X)] {
+            s.spawn(move || goes_about(v, heading));
+        }
+    });
+}
+
+/// And in a lift, up and down.
+#[test]
+fn people_go_about_in_a_lift() {
+    let mps = kn_units::MetersPerSecond::new;
+    let goes_about = |v: f64| {
+        let mut lift = on_deck_that_goes(DVec3::Y, (0.7, DVec3::X), None, Settings::default().substeps);
+        let mut time = 0.0;
+        while time < v.abs() + 3.0 {
+            lift.step((time - 1.0).clamp(0.0, v.abs()).copysign(v), DVec3::X);
+            time += 1.0 / 240.0;
+        }
+        let id = lift.deck;
+        let floor = move |w: &World| w.pose(id).unwrap().position.y + 0.1;
+        let walked = goes(&mut lift, (v, DVec3::X, 8), |p, w, t| {
+            let y = floor(w);
+            p.walking_posture(w, DVec3::X, mps(if t < 6.0 { 1.2 } else { 0.0 }), &move |_: f64, _: f64| y)
+        });
+        let ran = goes(&mut lift, (v, DVec3::X, 7), |p, w, t| {
+            let y = floor(w);
+            p.running_posture(w, DVec3::X, mps(if t < 4.0 { 3.0 } else { 0.0 }), &move |_: f64, _: f64| y)
+        });
+        lift.person.jump(mps(1.5), mps(0.0));
+        let jumped = goes(&mut lift, (v, DVec3::X, 4), |p, w, _| p.balance_posture(w, DVec3::X));
+        for (what, ([on, aside], fell), least, most) in
+            [("walk", walked, 6.5, 8.0), ("run", ran, 8.5, 13.0), ("jump", jumped, -0.4, 0.4)]
+        {
+            let there = (least..most).contains(&on) && aside.abs() < 0.4;
+            assert!(there && !fell, "{what} at {v}: {on} m on, {aside} m aside, fell {fell}");
+        }
+        lift.person.put_out(2_000);
+        let (_, fell) = goes(&mut lift, (v, DVec3::X, 14), |p, w, _| p.balance_posture(w, DVec3::X));
+        assert!(fell && lift.person.fall_state() == State::Standing, "up again at {v}");
+    };
+    std::thread::scope(|s| {
+        for v in [0.5, 3.0, -0.5, -3.0] {
+            s.spawn(move || goes_about(v));
+        }
+    });
 }

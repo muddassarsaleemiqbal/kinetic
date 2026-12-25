@@ -5,6 +5,7 @@ use kn_person_body::Segment;
 use kn_units::KilogramsPerCubicMeter;
 
 use super::standing_on;
+use crate::water::Water;
 
 const AIR: KilogramsPerCubicMeter = KilogramsPerCubicMeter::new(1.225);
 
@@ -116,4 +117,22 @@ fn a_person_walks_in_the_wind() {
             "{way}: {went:.2} of {calm:.2}, lowest {lowest:.3}"
         );
     }
+}
+
+/// The wind has hold of what is over the water: of one who stands in it to the hips the upper half, and nothing of one who is
+/// under it.
+#[test]
+fn the_wind_blows_over_the_water() {
+    let push = |level: Option<f64>| {
+        let (mut world, mut person) = standing_on(DVec3::Y);
+        let pelvis = world.pose(person.body(Segment::Pelvis).unwrap()).unwrap().position.y;
+        if let Some(over) = level {
+            let (level, density) = (pelvis + over, kn_person_balance::water::FRESH_WATER);
+            person.wet(&mut world, &Water { level, density, current: DVec3::ZERO, jacket: 0.0 });
+        }
+        person.in_wind(&mut world, |_| DVec3::X * 15.0, AIR).x
+    };
+    let (dry, hips, under) = (push(None), push(Some(0.0)), push(Some(2.0)));
+    assert!((95.0..105.0).contains(&dry) && under == 0.0, "{dry} N, {under} N under water");
+    assert!((0.5..0.75).contains(&(hips / dry)), "{hips} N of {dry}");
 }

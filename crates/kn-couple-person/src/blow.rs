@@ -44,6 +44,9 @@ pub(crate) struct Before {
     pressed: f64,
     /// The same as it has stayed on them, N: over [`STAYS`].
     pinned: f64,
+    /// The world's step it was last read after.
+    #[serde(default)]
+    read: Option<u64>,
     /// The blows of the last step.
     #[serde(skip)]
     blows: Vec<ImpactEvent>,
@@ -135,8 +138,12 @@ impl Person {
         self.fall.fell(0);
     }
 
-    /// Reads the last step's blows from the bodies, and puts the person out by a severe one to the head.
+    /// Reads the last step's blows from the bodies, once, and puts the person out by a severe one to the head.
     pub(crate) fn read_blows(&mut self, world: &World) {
+        // One who runs or climbs and falls out of it goes through two postures in that step.
+        if self.before.read.replace(world.steps()) == Some(world.steps()) {
+            return;
+        }
         let mut before = core::mem::take(&mut self.before);
         before.blows.clear();
         let mut touches = Vec::new();

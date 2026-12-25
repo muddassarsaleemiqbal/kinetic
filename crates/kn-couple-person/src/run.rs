@@ -53,9 +53,19 @@ pub(crate) struct Run {
     /// How much nearer the centre of mass than its neutral point the foot is placed to hold the speed, m.
     trim: f64,
     footfalls: u32,
+    /// How fast what they last stood on goes, world, m/s: the run is over it.
+    #[serde(default)]
+    pub(crate) over: DVec3,
 }
 
-/// The body as it runs: its centre of mass, velocity and heading, world.
+impl Run {
+    /// The same run with its places on the ground moved: each `by` where it is now, and `up` higher, m.
+    pub(crate) fn moved(self, by: impl Fn(DVec3) -> DVec3, up: f64) -> Self {
+        Self { air: self.air.map(|a| Air { from: by(a.from), ..a }), ground: self.ground + up, ..self }
+    }
+}
+
+/// The body as it runs: its centre of mass, its velocity over the ground and its heading, world.
 #[derive(Clone, Copy, Debug)]
 struct Body {
     at: DVec3,
@@ -153,8 +163,14 @@ impl Person {
             return self.setting_off(world, toward, speed, ground);
         };
         self.read_blows(world);
+        self.goes_along(world);
         let dt = world.settings().step.value();
+        run = self.run.unwrap_or(run);
+        if let Some((_, v, _)) = self.under_the_ankles(world) {
+            run.over = v;
+        }
         let (at, v) = self.centre_of_mass(world);
+        let v = v - run.over;
         if self.tips(world, at.y - run.ground) {
             self.stop_running();
             return self.balance_posture(world, toward);
@@ -198,7 +214,8 @@ impl Person {
 
     /// The run is over: the balance laws take the body as it is.
     fn stop_running(&mut self) {
-        self.run = None;
+        (self.run, self.leap) = (None, None);
+        self.support.starts_again();
         self.gait = Gait::Standing;
         self.ankle_torques = [None; 2];
         self.senses.forget();
@@ -216,7 +233,7 @@ impl Person {
         // Before a step or an edge a run comes to a stand first.
         let halts = self.walk.is_some_and(|w| w.after_run) && {
             let (at, v) = self.centre_of_mass(world);
-            !lies(&Body { at, v, heading }, ground).1
+            !lies(&Body { at, v: v - self.support.velocity, heading }, ground).1
         };
         let speed = if halts { MetersPerSecond::new(0.0) } else { speed };
         if speed.value() <= 0.0 {
@@ -235,6 +252,7 @@ impl Person {
             return self.balance_posture(world, heading);
         }
         let (at, v) = self.centre_of_mass(world);
+        let v = v - self.support.velocity;
         let even = lies(&Body { at, v, heading }, ground).1;
         let posture = self.walking_posture(world, heading, if even { WALKS } else { CLIMBS }, ground);
         if let Gait::Swinging(sw) = self.gait
@@ -254,7 +272,17 @@ impl Person {
         self.stop_running();
         (self.lean, self.walk, self.rise) = (0.0, None, None);
         let push = Some(Push::new(side, Running::at(MetersPerSecond::new(speed)).aerial.value()));
-        self.run = Some(Run { speed, push, next: side, air: [air; 2], ground, rise: 0.0, trim: 0.0, footfalls: 0 });
+        self.run = Some(Run {
+            speed,
+            push,
+            next: side,
+            air: [air; 2],
+            ground,
+            rise: 0.0,
+            trim: 0.0,
+            footfalls: 0,
+            over: self.support.velocity,
+        });
     }
 
     /// The foot that has pushed its time leaves the ground, and the one that comes down begins to push. Whether one has.

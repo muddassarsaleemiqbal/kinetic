@@ -57,7 +57,7 @@ impl Person {
                     foot,
                     from: c,
                     at: c,
-                    going: v,
+                    going: v - self.support.velocity,
                     path: None,
                     t: 0.0,
                     place: None,
@@ -96,7 +96,7 @@ impl Person {
             Phase::Beside => {
                 let [near, still, upright] = STANDS;
                 let (c, v) = self.centre_of_mass(world);
-                let up = c.y > top - near && v.y.abs() < still && lunge.lean < upright;
+                let up = c.y > top - near && (v.y - self.support.velocity.y).abs() < still && lunge.lean < upright;
                 let [ahead, aside] = self.off_centre(world, &lunge, heading, (fa, ra));
                 // A standing step ends as its walker says ([`crate::walk`]).
                 let stands = !lunge.kind.is_standing_step() && up && ahead > -CENTRED && aside < CENTRED;
@@ -118,7 +118,7 @@ impl Person {
             && (self.ground_under(world, Leg::of(1 - lunge.front).foot).is_none()
                 || self.over_across(world, lunge, heading, fa))
             && lunge.wrists.iter().all(Option::is_none)
-            && v.y > -SINKING
+            && v.y - self.support.velocity.y > -SINKING
             && c.y - level > k.lifts_above * stance.height.value()
     }
 }

@@ -73,11 +73,14 @@ impl Person {
             return None;
         }
         let touching = [0, 1].map(|s| self.ground_under(world, Leg::of(s).foot).is_some());
-        let falling = -self.centre_of_mass(world).1.y;
+        let falling = self.support.velocity.y - self.centre_of_mass(world).1.y;
         let drop = match self.drop {
             None if self.gait == Gait::Standing && !touching.iter().any(|t| *t) && falling > DROPPING => Phase::Air,
             None => return None,
-            Some(Phase::Air) if touching.iter().any(|t| *t) => Phase::Absorb,
+            Some(Phase::Air) if touching.iter().any(|t| *t) => {
+                self.support.starts_again();
+                Phase::Absorb
+            }
             Some(Phase::Absorb) if -falling >= STOPPED => {
                 let from = [0, 1].map(|s| self.flexion(world, Leg::of(s).knee).unwrap_or(0.0));
                 Phase::Rise { from, t: 0.0 }
@@ -88,6 +91,9 @@ impl Person {
             }
             Some(d) => d,
         };
+        if drop != Phase::Air {
+            self.read_support(world);
+        }
         let dt = world.settings().step.value();
         self.drop = Some(match drop {
             Phase::Rise { from, t } => Phase::Rise { from, t: t + dt },
@@ -110,9 +116,9 @@ impl Person {
     /// In the air: each ankle under its hip, the hip brought [`AIR_LOWER`] toward it, the feet level as they spawned.
     pub(crate) fn crouched_in_air(&self, world: &World, heading: DVec3) -> Posture {
         let mut posture = Posture::default();
-        // As far ahead as the body flies on while the legs give.
+        // As far ahead as the body flies on over what they left, which goes on too, while the legs give.
         let (c, v) = self.centre_of_mass(world);
-        let v = crate::step::flat(v);
+        let v = crate::step::flat(v - self.support.velocity);
         let ahead = (v * AHEAD).clamp_length_max(AHEAD_MOST);
         for side in [0, 1] {
             let leg = Leg::of(side);
