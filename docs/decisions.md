@@ -37517,3 +37517,18 @@ With a hundred vehicles the pool had not gone to sleep yet from the frame's othe
 
 **Effect.** DW4 at ×8: 68 to 5.2 ms, ten times ×1's 0.51. No answer moves: a part's solve is its own whatever thread runs it.
 
+## 1546. A rotor's wash ends (`kn-atmo`, `wake/downwash.rs`; `kn-couple-air-water`, `wash.rs`; AW3's helicopters) (2026-12-25, gate row F2)
+
+**Context.** AW3's air took 1.6 ms a frame with fifty helicopters and 31 with four hundred. Each asked every rotor of the scene three times a step whether it blew there, once for each of its two hubs and once for its skin, and nearly every one did, in the last digits: a slipstream had
+no end along its axis and was counted out to `e^(−81)` across, and a wall jet along the ground falls as `r^(−0.85)` for ever, 0.3 m/s half a kilometre from a hovering machine.
+
+**Decision.**
+
+- The slipstream ends 80 radii along, where `2 e^(−10)` of the induced speed is left, under a millimetre a second, and at two of its own radii across, a ten-millionth.
+- **The wall jet is lost** in the air about it between 20 and 40 radii from its foot, straight down to nothing. Its law was made for the ground near a rotor; how far out it holds is an estimate, 80 to 150 m for these.
+- `Wash::read` lays a box about each eight slipstreams, and `Wash::within` asks only those of the boxes that come near. A helicopter asks once a step for the few that blow on it at all, with its hubs, and reads them for all it asks after.
+
+**Effect.** AW3's air at ×8: 31 to 8.7 ms, seven times ×1's, which went from 1.6 to 1.25. New hashes where helicopters fly near one another; a lone one's own wash over its skin moves by under a millionth.
+
+**Tests.** `a_wash_ends`; `a_place_out_of_the_wash_feels_none_of_it` asks the boxes too.
+

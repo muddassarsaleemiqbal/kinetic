@@ -293,7 +293,7 @@ Every active rotor (`kn-aero-rotor`) publishes a compact `DownwashEmitter` (`64 
     at the disk to $R / \sqrt{2}$ in the far wake, then expanding linearly by turbulent entrainment $+0.08 s$ beyond
     $s > 2 R$).
   - Centreline downwash speed: $v_{\text{ax}}(s) = v_i \bigl(1 + (s/R) / \sqrt{1 + (s/R)^2}\bigr) \cdot \exp(-s / (8 R))$
-    with smooth radial profile $\exp(-(r / R_w)^4)$ (top-hat core with smooth shear layer).
+    with smooth radial profile $\exp(-(r / R_w)^4)$ (top-hat core with smooth shear layer). It is counted to two of its radii across and 80 rotor radii along (`docs/decisions.md` §1546).
 - **Ground-impinging radial outwash (wall jet):** When the slipstream axis meets terrain or water at height $h_g < 4 R$,
   momentum redirects radially outward along the ground surface as a **radial wall jet** (Glauert 1956; Ferguson 1994
   rotorcraft downwash handbook):
@@ -301,6 +301,7 @@ Every active rotor (`kn-aero-rotor`) publishes a compact `DownwashEmitter` (`64 
   v_radial(r_g, z_g) = v_out_max · (R / max(r_g, 1.2 R))^0.85 · f_wall(z_g / δ(r_g))
   where v_out_max ≈ 1.45 · v_i,  δ(r_g) ≈ 0.08 · r_g  (jet thickness growing with distance)
   ```
+  From 20 to 40 R out it is lost in the air about it, an estimate (`docs/decisions.md` §1546).
   Effects emerge automatically: hovering a helicopter over dry dirt kicks up a visible brownout dust ring; hovering
   over water depresses the surface and raises a circular spray ring; hovering near loose crates or another light
   aircraft pushes them radially outward!

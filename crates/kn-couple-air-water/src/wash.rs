@@ -19,10 +19,15 @@ use crate::{Medium, RotorMount};
 /// The slowest mean flow through a disc that makes a slipstream, m/s.
 const LEAST: f64 = 0.1;
 
+/// How many slipstreams a box is laid about: rotors read one after another mostly stand near one another.
+const TOGETHER: usize = 8;
+
 /// The wash of a step's rotors.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Wash {
     emitters: Vec<(usize, DownwashEmitter)>,
+    /// The box that each [`TOGETHER`] of them in turn blow within.
+    boxes: Vec<[DVec3; 2]>,
 }
 
 impl RotorMount {
@@ -52,6 +57,14 @@ impl Wash {
         self.emitters.extend(
             rotors.into_iter().enumerate().filter_map(|(i, (r, medium))| Some((i, r.slipstream(world, &medium)?))),
         );
+        self.boxes.clear();
+        self.boxes.extend(self.emitters.chunks(TOGETHER).map(|some| {
+            let none = [DVec3::splat(f64::INFINITY), DVec3::splat(f64::NEG_INFINITY)];
+            some.iter().fold(none, |[low, high], (_, e)| {
+                let [l, h] = e.extent();
+                [low.min(l), high.max(h)]
+            })
+        }));
     }
 
     /// The slipstreams, for [`kn_atmo::Air::emitters`].
@@ -63,8 +76,18 @@ impl Wash {
     /// at its own rotor's place: anywhere in there it reads the same as the whole wash, and asks only the rotors near.
     #[must_use]
     pub fn within(&self, centre: DVec3, reach: Meters, ground: Meters) -> Self {
-        let near = self.emitters.iter().filter(|(_, e)| e.blows_within(centre, reach, ground));
-        Self { emitters: near.copied().collect() }
+        let about = DVec3::splat(reach.value());
+        let near = |[low, high]: &[DVec3; 2]| (centre + about).cmpge(*low).all() && (centre - about).cmple(*high).all();
+        let some = self
+            .emitters
+            .chunks(TOGETHER)
+            .enumerate()
+            .filter(|(i, _)| self.boxes.get(*i).is_none_or(near))
+            .flat_map(|(_, some)| some);
+        Self {
+            emitters: some.filter(|(_, e)| e.blows_within(centre, reach, ground)).copied().collect(),
+            boxes: Vec::new(),
+        }
     }
 
     /// What the wash adds to the air at `point` over ground or water standing at `ground`, m/s.

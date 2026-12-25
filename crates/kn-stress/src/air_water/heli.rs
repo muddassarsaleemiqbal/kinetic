@@ -68,7 +68,7 @@ pub struct Helicopter {
     /// Its tail rotor.
     pub tail: RotorMount,
     body: AeroShape,
-    /// How far from its origin its fuselage's skin reaches, where the wash is asked.
+    /// How far from its origin its fuselage's skin and its hubs reach, where the wash is asked.
     reach: Meters,
     /// The height it holds, m, and its heading, rad.
     hold: (f64, f64),
@@ -221,7 +221,8 @@ impl Helicopter {
         let tail =
             RotorMount::new(tail_rotor, fuselage, tail_leaf, tail_shaft, Pose::new(place, side), Radians::new(0.0));
         let body = AeroShape::cuboid(size, Meters::new(0.3));
-        let reach = body.panels.iter().map(|p| p.centroid.length()).fold(0.0, det::max);
+        let reach =
+            body.panels.iter().map(|p| p.centroid.length()).fold(MAIN.4.length().max(TAIL.4.length()), det::max);
         let reach = Meters::new(reach);
         Some(Self { role, main, tail, body, reach, hold: (at.y, 0.0), engine: true, governed: share * MAIN.3 })
     }
@@ -262,6 +263,8 @@ impl Helicopter {
         let hub = pose.position.y + MAIN.4.y - ground;
         let near = (hub < 2.0 * MAIN.0).then_some(Meters::new(hub.max(0.5)));
         let level = Meters::new(ground);
+        // Every rotor there is, asked once a step whether it blows on this machine at all.
+        let wash = wash.within(pose.position, self.reach, level);
         let through = |own: usize, hub: DVec3| {
             let wind = air.wind + wash.at_rotor(Some(own), pose.transform_point(hub), level);
             Medium { wind, ..air }
@@ -269,8 +272,7 @@ impl Helicopter {
         let _ = self.main.load(world, &through(place, MAIN.4), &main, near);
         let _ = self.tail.load(world, &through(place + 1, TAIL.4), &pedal, None);
         let skin = (air.wind, air.density, air.viscosity);
-        let near = wash.within(pose.position, self.reach, level);
-        blow_through(world, self.fuselage(), &self.body, skin, &|at| near.at(at, level));
+        blow_through(world, self.fuselage(), &self.body, skin, &|at| wash.at(at, level));
     }
 
     /// The swashplate's and the pedals' settings for its role from its pose and motion `(v, w)`: collective on its

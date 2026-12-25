@@ -90,6 +90,21 @@ fn a_hovering_rotor_blows_a_wall_jet_along_the_ground() {
     assert!(high.velocity_at(DVec3::new(5.0 * r, 0.08 * 5.0 * r, 0.0), Meters::ZERO) == DVec3::ZERO);
 }
 
+/// Far from its foot the jet is lost: at 20 R it blows by its law, at 30 R half of it, at 40 R and past it not at all; and 80 R down its axis, at a
+/// ten-thousandth of what it was at the disc, the slipstream ends.
+#[test]
+fn a_wash_ends() {
+    let r = 3.85;
+    let low = rotor(2.0 * r);
+    let by_law = |k: f64| 1.45 * 7.3 * k.powf(-0.85) * 1.48 * (1.0 - libm::erf(0.68));
+    let at = |k: f64| low.velocity_at(DVec3::new(k * r, 0.08 * k * r, 0.0), Meters::ZERO).x;
+    assert!(close(at(20.0), by_law(20.0), 1e-9) && close(at(30.0), 0.5 * by_law(30.0), 1e-9), "{}", at(30.0));
+    assert!(at(39.0) > 0.0 && at(40.0) == 0.0 && at(200.0) == 0.0);
+    let high = rotor(1_000.0);
+    let down = |k: f64| -high.velocity_at(DVec3::new(0.0, 1_000.0 - k * r, 0.0), Meters::ZERO).y;
+    assert!(down(79.9) > 0.0 && down(79.9) < 1e-4 * 7.3 && down(80.1) == 0.0, "{}", down(79.9));
+}
+
 /// Where [`DownwashEmitter::blows_within`] says a place is still, no point of it feels anything; and it says so of most of
 /// a field with a leaning rotor over it, near the ground and far above.
 #[test]
@@ -102,6 +117,12 @@ fn a_place_out_of_the_wash_feels_none_of_it() {
             let (x, y, z) = (f64::from(i % 20), f64::from(i / 20 % 12), f64::from(i / 240));
             let centre = DVec3::new(8.0 * x - 76.0, 6.5 * y + 0.5, 8.0 * z - 76.0);
             all += 1;
+            let [low, high] = emitter.extent();
+            let boxed = (centre + 3.0).cmpge(low).all() && (centre - 3.0).cmple(high).all();
+            assert!(
+                boxed || !emitter.blows_within(centre, Meters::new(3.0), Meters::ZERO),
+                "{centre}: {low} to {high}"
+            );
             if emitter.blows_within(centre, Meters::new(3.0), Meters::ZERO) {
                 continue;
             }
