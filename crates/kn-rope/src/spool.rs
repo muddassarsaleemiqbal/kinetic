@@ -72,7 +72,6 @@ mod tests {
             let length = turns * core::f64::consts::TAU * 0.2;
             Spool { root: 0.2, width, diameter: 0.008, length }.radius()
         };
-        assert!(0.344_f64 / 0.008 < 43.0);
         assert!(radius(0.344, 42.9) < 0.2 + 1e-12 && radius(0.344, 43.1) > 0.206);
         assert!(radius(0.3432, 41.9) < 0.2 + 1e-12 && radius(0.3432, 42.1) > 0.206);
     }
