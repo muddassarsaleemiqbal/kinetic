@@ -18,6 +18,8 @@ pub struct Stage {
     pub ac: Vec<Coupled<Complex>>,
     /// The step, s.
     pub dt: f64,
+    /// How many of its steps make one of the scene's controls' (1 but for [`Stage::make_finer`]).
+    finer: u64,
     lines: Vec<Line>,
 }
 
@@ -29,7 +31,19 @@ impl Stage {
     /// the wrong time, and a light rotor on a 60 Hz world coupled at 1/240 s rang to 1e8 rad/s (issue #70).
     pub fn new(world: World) -> Self {
         let dt = world.settings().step.value();
-        Self { world, nets: Vec::new(), ac: Vec::new(), dt, lines: Vec::new() }
+        Self { world, nets: Vec::new(), ac: Vec::new(), dt, finer: 1, lines: Vec::new() }
+    }
+
+    /// Cuts each step from the next on in `times`, its controls as often as before.
+    pub fn make_finer(&mut self, times: u32) {
+        self.dt /= f64::from(times.max(1));
+        self.world.set_step(kn_units::Seconds::new(self.dt));
+        self.finer *= u64::from(times.max(1));
+    }
+
+    /// The number its parts' controls know the `step`-th of its steps by, if they have their turn before it.
+    pub(crate) const fn tick(&self, step: u64) -> Option<u64> {
+        if step.is_multiple_of(self.finer) { Some(step / self.finer) } else { None }
     }
 
     /// One coupled step, in the one step driver's order (`kn_couple_lod::step`): the networks sense, solve and

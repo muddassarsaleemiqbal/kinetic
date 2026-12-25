@@ -61,8 +61,13 @@ impl Island {
         let t = crate::time_of(self.steps, self.stage.dt);
         let mut event = false;
         let started = Instant::now();
+        let tick = self.stage.tick(self.steps);
         for p in &mut self.parts {
-            event |= p.control(&mut self.stage, t, self.steps);
+            if p.each_step() {
+                event |= p.control(&mut self.stage, t, self.steps);
+            } else if let Some(tick) = tick {
+                event |= p.control(&mut self.stage, t, tick);
+            }
         }
         let control = started.elapsed().as_secs_f64() * 1e3;
         self.steps += 1;

@@ -63,6 +63,10 @@ impl Shod {
 }
 
 impl Part for Shod {
+    fn each_step(&self) -> bool {
+        true
+    }
+
     fn control(&mut self, stage: &mut Stage, t: f64, step: u64) -> bool {
         if self.ran {
             self.settle(stage);

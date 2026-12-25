@@ -33763,6 +33763,50 @@ Tried and turned down: asking for the machine with the most work left after ever
 
 **Left.** Scene G's ordinary frame is the lone solver's, not the breaking's. The pieces are read by walking every link of the tree twice, once for each side, which is the whole tree's links for a break in a large piece; a weld that handed out its members would need no walk.
 
+## 1448. The fuzzer runs its worlds as long as asked (`kn-stress` `fuzz.rs`, `examples/fuzz.rs`; `just fuzz-long`; `docs/roadmap/phase-1-gate.md` S2) (2026-12-25)
+
+**Context.** Row S2 asks for 100 new seeds of each of the fuzzer's twelve kinds at ten minutes each. The fuzzer ran every world for one second, twice, and once more on one thread for one seed in eight: right for a blow or a race, blind to
+what gathers slowly.
+
+**Decision.** `just fuzz-long <seconds> <count> <first>` runs `count` seeds of each kind from its `first` on, each once, for `seconds` of its own time, with every invariant asked after every step as ever, and prints each world's outcome, hash and
+time as it ends. Determinism is not asked again there: a second run would cost as much as another seed, and the short runs and the scenes' hashes hold it. The worlds run side by side, one to a thread, so that what a world costs is its own.
+
+**The gate's own run** waits for the freeze, as S1's does, on seeds nobody has run; what runs before it finds faults and strikes no row.
+
+**First run.** Of the first fourteen chains and four hoists at ten minutes each, three chains failed, and by the check: flung or rolled off the edge of the 200 m ground they fell, and past 370 m/s met the limit on a body's speed, which knew nothing
+of a fall. The limit now has what a body has fallen on top of it. None of the three gained energy: they had lost 0.6 to 2.3 % of their scale by then.
+## 1447. The core scenes are read at 240 Hz and at 960, and the step does not decide what they read; what it does decide is how long a crane rocks (`kn-stress` `readings.rs`; `docs/roadmap/phase-1-gate.md` R4) (2026-12-25)
+
+**Context.** Row R4 asks that each core scene's own readings, its loads, pressures, voltages and where things come to rest, agree within 5 % at 240 Hz and at 960, over the time before its first break. It was held for single parts, never for a scene.
+
+**Decision.** A scene can have each of its steps cut in any number (`Scene::make_finer`), its controls still taken 240 times a second, so that a switch thrown at random is the same switch at both rates; only what pushes on bodies, the road train's haulage, is asked each step.
+`readings.rs` takes the force in every joint, the potential of every network node, and every body's speed and place, on the mean over the last part of a run. Two figures are held to 5 %: all the differences over all the readings, the scene's, and each reading of at least
+a tenth of the scene's greatest, its own. The tenth is an estimate that leaves out what no one reads: a slack sling's last link lying on the load, a lamp's wire at 3 V beside a 300 V bus.
+
+**Result.** The whole scene's loads and potentials, and the worst single great one, at 240 Hz against 960:
+
+| Scene, read over | Loads | worst | Potentials | worst |
+|---|---|---|---|---|
+| A-machine, 8 to 10 s | 0.9 % | 1.7 % | 1.3 % | 18.8 %, shut in |
+| B-fleet, 5 to 6 s | 1.1 % | 1.4 % | 1.5 % | 34 %, shut in |
+| B-pickups, 3 to 4 s | 0.3 % | 2.3 % | 0.3 % | under 5 % |
+| C-harness, 1 to 1.5 s | | | 0.01 % | 3.6 % |
+| D-grid, 1 to 1.5 s | | | 0.06 % | 0.3 % |
+| E-hydraulics, 3 to 4 s | 0.02 % | 0.2 % | 0.7 % | 3.3 % |
+| F-everything, 4 to 5 s | 0.6 % | 0.8 % | 1.9 % | 45 %, shut in |
+| G-collapse, its first 0.05 s | 4.9 % | 3.4 % | | |
+| I-vehicle, 1.5 to 1.9 s | 0.01 % | 0.1 % | 0.002 % | 0.002 % |
+
+H-pile's boxes stand within 0.5 mm of the same place, ten high, by the softness a contact has at each step.
+
+**What does not agree, and why.** *Oil shut in behind a valve.* Where a counterbalance valve closes while the pressure rings, the pressure it shuts in is the one of that instant: behind a winch of the crane 19.1, 17.1, 16.4 and 19.0 MPa at 240, 480, 960 and 1,920 Hz, with no trend, and in a cylinder
+0.54 and 0.72 MPa from the settling of its first quarter second. A real machine's differs as much from one lift to the next. The crane's potentials are therefore held as a whole, not each. *A chain that falls about* on the ground agrees on no link until it lies still.
+
+**Left.** *How long the crane rocks.* The networks hold every stored quantity by backward Euler (`kn-net-core`), whose own damping grows with the step, about `ω h / 2` of critical: 5 % at 240 Hz for the 4 Hz at which a crane rocks on its oil, 1 % at 960. Put down on its struts, its joints still move
+at 0.070 m/s after 1.5 s at 960 Hz and at 0.003 at 240. The mean loads do not see it; a player at the hook would. A second-order rule for the oil's volumes would answer it.
+*How fast a collapse runs* (answered since by §1457). Scene G's first 80 welds go at once at both rates. From there on one weld a load path broke in a step (`world/breaks.rs`), so a front that runs through the frame runs four times as fast at 960 Hz:
+248 welds are gone after a second at 240 and 486 at 960. The row asks for nothing after the first break, but a front should run by the frame's own loads and not by the step's count.
+
 ## 1446. A weld that a blow breaks gives way inside the step it breaks in, and takes its breaking energy (`kn-physics` `world/struck.rs`, `world/step.rs`; `docs/roadmap/phase-1-gate.md` R7; §1451) (2026-12-25)
 
 **Context.** A member is judged at the step's end by the load it carried through the step, and is gone from the next step on. Whatever strikes it is stopped by it, whole, until then: a 27 kg ram at 5 m/s that breaks a 20 mm weld lost 2.34 m/s

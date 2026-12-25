@@ -33,6 +33,7 @@ pub mod lattice;
 pub mod lod;
 pub mod machines;
 pub mod person;
+pub mod readings;
 pub mod rig;
 mod rng;
 pub mod save;

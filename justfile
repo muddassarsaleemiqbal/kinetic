@@ -60,6 +60,10 @@ validate *args:
 fuzz minutes first="1":
     cargo run --release -p kn-stress --example fuzz -- {{minutes}} {{first}}
 
+# `count` seeds of each kind of random world, `seconds` of its time each (the quality gate's row S2: 600 and 100).
+fuzz-long seconds="600" count="100" first="0":
+    cargo run --release -p kn-stress --example fuzz -- long {{seconds}} {{count}} {{first}}
+
 # Replays one fuzz seed.
 fuzz-seed seed:
     cargo run --release -p kn-stress --example fuzz -- seed {{seed}}

@@ -11,6 +11,10 @@ pub trait Part: Send + Sync {
     /// Moves its controls for the step about to run at time `t` (s), the `step`-th; returns whether it changed a
     /// network's topology (a switch, fuse, relay, breaker or fault).
     fn control(&mut self, stage: &mut Stage, t: f64, step: u64) -> bool;
+    /// Whether it takes its controls at every step, however short ([`Stage::make_finer`]): one that pushes on its bodies does.
+    fn each_step(&self) -> bool {
+        false
+    }
     /// Its bodies, joints, loop joints and couplings.
     fn counts(&self) -> (usize, usize, usize, usize);
     /// What has happened in it.
@@ -51,8 +55,13 @@ impl Scene for Composite {
         let t = crate::time_of(self.steps, self.stage.dt);
         let mut event = false;
         let started = std::time::Instant::now();
+        let tick = self.stage.tick(self.steps);
         for p in &mut self.parts {
-            event |= p.control(&mut self.stage, t, self.steps);
+            if p.each_step() {
+                event |= p.control(&mut self.stage, t, self.steps);
+            } else if let Some(tick) = tick {
+                event |= p.control(&mut self.stage, t, tick);
+            }
         }
         let control = started.elapsed().as_secs_f64() * 1e3;
         self.steps += 1;

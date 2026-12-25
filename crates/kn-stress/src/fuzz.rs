@@ -28,7 +28,7 @@ mod ropes;
 use crate::hash::Hasher;
 use crate::rng::Rng;
 
-/// Steps a case runs.
+/// Steps a case runs: a second.
 pub const STEPS: u32 = 240;
 
 /// Seeds from here on run hoists: those below keep the cases they have always run.
@@ -217,6 +217,35 @@ pub fn run_on(seed: u64, threads: usize) -> Result<(u64, usize), Failure> {
         what: format!("no pool of {threads}: {e}"),
     })?;
     pool.install(|| run_for(seed, STEPS).map(|hash| (hash, rayon::current_num_threads())))
+}
+
+/// Runs the case for `seed` for `seconds` of its own time, once (the gate's row S2: most faults that a second does not show are slow
+/// ones, a drift or something that gathers); its state's hash.
+///
+/// # Errors
+///
+/// The first invariant broken.
+pub fn run_long(seed: u64, seconds: u32) -> Result<u64, Failure> {
+    run_for(seed, seconds * STEPS)
+}
+
+/// The seeds of `case`, from its `first` on.
+pub fn seeds(case: Case, first: u64) -> impl Iterator<Item = u64> {
+    let (base, every) = match case {
+        Case::Chain => (0, 4),
+        Case::Pile => (1, 4),
+        Case::Circuit => (2, 4),
+        Case::Coupled => (3, 4),
+        Case::Hoist => (HOISTS, 1),
+        Case::Oil => (OILS, 1),
+        Case::Drive => (DRIVES, 1),
+        Case::Linkage => (LINKAGES, 1),
+        Case::Loops => (LOOPS, 1),
+        Case::People => (PEOPLE, 1),
+        Case::Afloat => (AFLOATS, 1),
+        Case::Dig => (DIGGERS, 1),
+    };
+    (first..).map(move |n| base + n * every)
 }
 
 /// Runs the case for `seed`, and again (on one thread too when `one_thread`) to check its determinism.

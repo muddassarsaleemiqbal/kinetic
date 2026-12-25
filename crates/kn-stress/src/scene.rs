@@ -2,6 +2,7 @@
 
 use crate::Stage;
 use crate::hash::Hasher;
+use crate::readings::Readings;
 use crate::stage::Split;
 
 /// What a budget's average and worst measure.
@@ -227,6 +228,16 @@ pub trait Scene: Send + Sync {
     fn stages(&self) -> Vec<&Stage>;
     /// Its worlds and networks, to change (a gate's reference settings).
     fn stages_mut(&mut self) -> Vec<&mut Stage>;
+    /// Cuts each of its steps from the next on in `times`, its controls as often as before (the gate's row R4).
+    fn make_finer(&mut self, times: u32) {
+        self.stages_mut().into_iter().for_each(|s| s.make_finer(times));
+    }
+    /// What it reads now ([`Readings`]).
+    fn readings(&self) -> Readings {
+        let mut out = Readings::default();
+        self.stages().into_iter().for_each(|s| out.stage(s));
+        out
+    }
     /// Its worlds', solvers' and networks' saves, in order (plan 1.06, `save.rs`).
     ///
     /// # Errors

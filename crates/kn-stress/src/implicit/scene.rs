@@ -19,6 +19,7 @@ use kn_physics::{JointKind, Material, Pose, Shape};
 use super::model::{self, Map, View};
 use crate::archipelago::Island;
 use crate::hash::Hasher;
+use crate::readings::Readings;
 use crate::scene::{Info, Metrics, Scene};
 use crate::scenes::hydraulics::{self, Rig240};
 use crate::scenes::machine::{Machine, coupled_world};
@@ -53,6 +54,8 @@ pub struct ImplicitIsland {
     moving: [usize; 2],
     steps: u64,
     dt: f64,
+    /// How many of its steps make one of its controls' ([`Scene::make_finer`]).
+    finer: u64,
     loop_gap: f64,
     lines: Vec<Line>,
 }
@@ -159,6 +162,7 @@ impl ImplicitIsland {
             moving: [parts, real],
             steps: 0,
             dt,
+            finer: 1,
             loop_gap: 0.0,
             lines: Vec::new(),
         }
@@ -176,7 +180,11 @@ impl ImplicitIsland {
     }
 
     fn step(&mut self) -> Split {
-        let split = self.go(time_of(self.steps, self.dt), self.steps);
+        let split = if self.steps.is_multiple_of(self.finer) || matches!(self.driver, Driver::Train(_)) {
+            self.go(time_of(self.steps, self.dt), self.steps)
+        } else {
+            self.carry_on()
+        };
         self.steps += 1;
         split
     }
@@ -517,6 +525,29 @@ impl Scene for ImplicitScene {
                 FleetIsland::Implicit(_) => None,
             })
             .collect()
+    }
+
+    fn make_finer(&mut self, times: u32) {
+        for isl in &mut self.islands {
+            match isl {
+                FleetIsland::Implicit(imp) => {
+                    imp.set_step(imp.dt / f64::from(times.max(1)));
+                    imp.finer *= u64::from(times.max(1));
+                }
+                FleetIsland::Stage(s) => s.stage.make_finer(times),
+            }
+        }
+    }
+
+    fn readings(&self) -> Readings {
+        let mut out = Readings::default();
+        for isl in &self.islands {
+            match isl {
+                FleetIsland::Implicit(imp) => imp.read(&mut out),
+                FleetIsland::Stage(s) => out.stage(&s.stage),
+            }
+        }
+        out
     }
 
     fn info(&self) -> Info {

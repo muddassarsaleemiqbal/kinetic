@@ -577,6 +577,10 @@ mod tests;
 pub(crate) use shod::Shod;
 
 impl Part for Train {
+    fn each_step(&self) -> bool {
+        true
+    }
+
     fn control(&mut self, stage: &mut Stage, t: f64, step: u64) -> bool {
         self.frames.take_up(step);
         // The welds' loads are solved on the steps their watches call for, and those past steel's ultimate strength

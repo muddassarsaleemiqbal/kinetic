@@ -166,7 +166,8 @@ pub(crate) fn grafted(world: &mut World, onto: BodyId) -> Result<Option<BodyId>,
 }
 
 /// Every body finite and no faster than ten times `fastest` at the start (and 200 m/s), or than `energy` J would drive its
-/// ends, turning end over end (`½ I ω²` of a rod is `m v² / 6` of its ends' speed); no tree fault.
+/// ends, turning end over end (`½ I ω²` of a rod is `m v² / 6` of its ends' speed), and what it has fallen below the ground on
+/// top; no tree fault.
 ///
 /// A chain cracks like a whip: a load that jerks its links straight can leave a fair part of its energy in a few grams of
 /// them, at any speed. Seed 200596, 2.5 kJ on links of 5 g, passes 225 m/s at four times its substeps, where it gains no
@@ -181,8 +182,12 @@ pub(crate) fn bounded(world: &World, bodies: &[BodyId], fastest: f64, energy: f6
             return Err(format!("body {b:?} not finite: {p:?} {v} {w}"));
         }
         let limit = kn_math::det::max(limit, (6.0 * energy / mass(world, b)).sqrt());
+        // What rolled off the ground's edge falls for good, and has what the fall gives it on top.
+        let fallen = kn_math::det::max(-p.position.y, 0.0);
+        let limit = (limit * limit + 2.0 * world.settings().g().value() * fallen).sqrt();
         if point_speed(world, b) > limit {
-            return Err(format!("body {b:?}'s fastest point at {:.1} m/s, past {limit:.1}", point_speed(world, b)));
+            let (at, y) = (point_speed(world, b), p.position.y);
+            return Err(format!("body {b:?}'s fastest point at {at:.1} m/s, past {limit:.1}, {y:.1} m up"));
         }
     }
     if world.faults() > 0 {

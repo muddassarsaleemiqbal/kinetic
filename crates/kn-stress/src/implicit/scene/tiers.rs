@@ -43,6 +43,16 @@ impl ImplicitIsland {
         }
     }
 
+    /// Adds its joints' loads, its bodies and its network to `out`.
+    pub(crate) fn read(&self, out: &mut crate::readings::Readings) {
+        out.loads.extend(self.map.iter().flatten().map(|&(k, _)| self.solver.joint_force(k).length()));
+        for i in 0..self.shapes.len() {
+            out.places.push(self.solver.body_pose(i).0);
+            out.speeds.push(self.solver.body_velocity(i).0.length());
+        }
+        out.potentials.extend(self.coupled.net.nodes().map(|n| self.coupled.net.potential(n)));
+    }
+
     /// One step, its driver at its own time `t` (s), numbered `step`.
     pub(crate) fn go_at(&mut self, t: f64, step: u64) -> Split {
         self.go(t, step)
