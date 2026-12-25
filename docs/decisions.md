@@ -36084,6 +36084,20 @@ speed. That is a change to `kn-lod-systems`' `Screw` and to everyone who holds o
 **What moved it.** The review of the drivetrains gave a wet pack's `torque()` the oil drag its own words say it holds, and a powershift's meshes are loaded by what came through all of a stage's packs, open ones included (`gearbox/powershift.rs`, `came`). That is a newton metre or two more through each mesh, so a little more loss, so the loader meets each slab's edge a hair sooner or later than it did. Driving over a step is chaotic in that way: the bounce that follows is set by where in its roll the tyre meets the edge, so centimetres of bounce follow from a hair of drive. Nothing of the ride is wrong: the loader stays level, the slabs carry it without sinking a millimetre, and it comes back, which is what the bench is for.
 
 **What was done.** The lower bound is 0.71 m, which is 100 mm of squash on a 0.81 m centre, and the reason stands beside it. The upper bound, the sinking and the return are as they were. A bench whose answer is chaotic cannot be held to a millimetre; what can be held is that the machine does its work, and that is what the rest of the assertion says.
+## 1530. Multirate pays where the quick things sit in small islands, and G's pile is one island (`kn-constraint`, `lone/multirate.rs`; `design-fine-ropes.md`; §1419) (2026-12-25)
+
+**Context.** The fine-ropes design would let a multirate split be taken on a set that holds a rope, by carrying the set's ropes into the fine plan and closing the set under its islands. It was built whole, measured as no change at all, and reverted (`design-fine-ropes.md`, 04:55Z). The first reading covered G's first 400 steps, and the dear steps are after 950, so the design was measured again over the whole 600-frame bench.
+
+**Decision.** Close it, with the reason rather than the shrug, because the reason holds for every scene. Measured on `df685302` over 2,400 steps of G-collapse:
+- The fast set is asked for about once a step (2,537 asks in 2,400 steps). **95.6 trees a step want splitting**, and closing those under their islands makes **450.6 trees of the 689.7 awake**, two thirds of the world.
+- The step takes **4.47 substeps** on average, five in the late steps.
+- A multirate step costs the whole world once plus the set `n` times, so at two thirds and 4.47 substeps the ceiling is a saving of **11 per cent** of the solve, and 14 per cent at five substeps. That is the whole prize before the path's own bookkeeping, which is why the built change measured as nothing.
+- The size rule refuses such a set anyway: of 2,528 refusals, 1,769 are refused for size as well as for a rope, and only **759 for a rope alone**, on sets averaging **17.7 per cent**, which is the small minority where it would have paid.
+
+**Rejected.** Building it again to measure the late steps with it in: the ceiling above is an upper bound on what that measurement could have shown, and it is smaller than the bench's own spread over four runs (120.5 to 127.2 ms a step, 141.2 to 150.0 over the late window). Dropping the island closure to keep the set small: the closure is what makes the split exact, and a rope across the set's edge is the fault it was written to avoid.
+
+**Left.** The sentence to carry forward, which is about the engine and not about this design: **multirate pays where the quick things sit in small islands** (a vehicle on open ground, a load swinging clear of its heap) and not in a pile where everything is one island. Whoever reaches for it on a new scene should count the island-closed share first, which is six lines of profile counters in `World::fast_set`, before building anything.
+
 ## 1524. Every design's scenes can be run for four hours, not only two (`roadmap/phase-1-gate.md` row S3) (2026-12-25)
 
 Row S3 asks for four-hour runs of eight scenes across eight designs. The reader was wired for two of them, the
