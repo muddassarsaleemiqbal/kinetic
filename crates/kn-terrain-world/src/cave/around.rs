@@ -8,8 +8,49 @@ use crate::world::World;
 /// A patch's cells across with the march's reach on both sides.
 const ACROSS: i64 = PATCH_CELLS + 2 * MARCH;
 
-/// A patch's rows.
+/// The same as a count, [`MARCH`] as one, and a patch's rows.
+const WIDE: usize = 48;
+const REACH: usize = 8;
 const ROWS: usize = 32;
+const _: () = assert!(ACROSS == 48 && MARCH == 8 && PATCH_CELLS == 32);
+
+/// A bit for each cell of a patch and its reach, row by row.
+type Bits = [u64; WIDE];
+
+/// Every bit that lies on one of `bits` or up to seven steps of `(dx, dz)` short of it.
+fn along(mut bits: Bits, (dx, dz): (i64, i64)) -> Bits {
+    // Seven steps in three looks: each reaches as far again as those before it.
+    for step in [1usize, 2, 4] {
+        let last = bits;
+        for (z, row) in bits.iter_mut().enumerate() {
+            let from = match dz {
+                0 => Some(z),
+                d if d > 0 => Some(z + step),
+                _ => z.checked_sub(step),
+            };
+            let there = from.and_then(|z| last.get(z)).copied().unwrap_or(0);
+            *row |= match dx {
+                0 => there,
+                d if d > 0 => there >> step,
+                _ => there << step,
+            };
+        }
+    }
+    bits
+}
+
+/// Where `here` stands over `there` by more than `least`, and where `there` over `here`: each cell's of `bits`. A height that is no number is no fall:
+/// no crest that looks at one fails.
+fn steeper(bits: &Bits, here: &[f64], there: &[f64], least: f64) -> (u64, u64) {
+    let (mut from, mut to) = (0u64, 0u64);
+    // Without a branch or a shift by a count, so that it goes several cells at a time.
+    for ((a, b), &bit) in here.iter().zip(there).zip(bits) {
+        let falls = a - b;
+        from |= u64::from(falls > least).wrapping_neg() & bit;
+        to |= u64::from(falls < -least).wrapping_neg() & bit;
+    }
+    (from, to)
+}
 
 /// The solid heights and the surfaces a patch's crests look at, in units: the patch's own and its neighbours' within the march, each read
 /// once. Every crest looks at 64, so a patch read each cell 64 times over, and a wheel test's ruts spent half their
@@ -59,12 +100,9 @@ impl Around {
             // A millionth of a unit less than [`Self::stands_over`] goes by, which is more than its sums round off.
             let least = 0.999 * step * gentle * CELL.value() / UNIT.value() - 1e-6;
             let (down, up) = self.falls((dx, dz), least);
-            for (n, row) in (MARCH..).zip(out.iter_mut()) {
-                for j in 0..MARCH {
-                    let at = |of: &[u64], z: i64| usize::try_from(z).ok().and_then(|z| of.get(z)).copied().unwrap_or(0);
-                    let near = |bits: u64, along: i64| if along < 0 { bits << -along } else { bits >> along };
-                    *row |= near(at(&down, n + j * dz), j * dx) | near(at(&up, n - j * dz), -j * dx);
-                }
+            let (down, up) = (along(down, (dx, dz)), along(up, (-dx, -dz)));
+            for ((row, down), up) in out.iter_mut().zip(down.iter().skip(REACH)).zip(up.iter().skip(REACH)) {
+                *row |= down | up;
             }
         }
         out.map(|row| row >> MARCH & 0xffff_ffff)
@@ -72,26 +110,19 @@ impl Around {
 
     /// Where the ground falls by more than `least` units from a cell to the one `(dx, dz)` from it, and where to the one the other way: a bit a
     /// cell, row by row.
-    fn falls(&self, (dx, dz): (i64, i64), least: f64) -> (Vec<u64>, Vec<u64>) {
-        let across = usize::try_from(ACROSS).unwrap_or(1);
-        let rows: Vec<&[f64]> = self.surfaces.chunks_exact(across).collect();
-        let (mut down, mut up) = (vec![0u64; rows.len()], vec![0u64; rows.len()]);
-        let below = usize::try_from(dz).unwrap_or(0);
-        for (z, (&here, &there)) in rows.iter().zip(rows.iter().skip(below)).enumerate() {
-            // The cell each bit stands for, in its own row and in the other's.
-            let (skip, on) = if dx < 0 { (1, 0) } else { (0, usize::try_from(dx).unwrap_or(0)) };
-            let (mut from, mut to) = (0u64, 0u64);
-            for (i, (a, b)) in here.iter().skip(skip).zip(there.iter().skip(on)).enumerate() {
-                // A height that is no number is no fall: no crest that looks at one fails.
-                from |= u64::from(a - b > least) << i;
-                to |= u64::from(b - a > least) << i;
-            }
-            if let Some(row) = down.get_mut(z) {
-                *row |= from << skip;
-            }
-            if let Some(row) = up.get_mut(z + below) {
-                *row |= to << on;
-            }
+    fn falls(&self, (dx, dz): (i64, i64), least: f64) -> (Bits, Bits) {
+        let (mut down, mut up) = ([0; WIDE], [0; WIDE]);
+        let rows = || self.surfaces.as_chunks::<WIDE>().0.iter();
+        let below = usize::from(dz != 0);
+        let bits = core::array::from_fn(|n| 1 << n);
+        // The cell each bit stands for, in its own row and in the other's.
+        let (skip, on) = (usize::from(dx < 0), usize::from(dx > 0));
+        for ((here, there), (down, up)) in
+            rows().zip(rows().skip(below)).zip(down.iter_mut().zip(up.iter_mut().skip(below)))
+        {
+            let (from, to) = steeper(&bits, here.get(skip..).unwrap_or(&[]), there.get(on..).unwrap_or(&[]), least);
+            *down = from << skip;
+            *up = to << on;
         }
         (down, up)
     }
