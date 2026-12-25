@@ -33763,6 +33763,21 @@ Tried and turned down: asking for the machine with the most work left after ever
 
 **Left.** Scene G's ordinary frame is the lone solver's, not the breaking's. The pieces are read by walking every link of the tree twice, once for each side, which is the whole tree's links for a break in a large piece; a weld that handed out its members would need no walk.
 
+## 1449. The estimates are listed by a program from the source's own words (`tools/plan/estimates.py`, `docs/research/estimates.md`; `docs/roadmap/phase-1-gate.md` R9) (2026-12-25)
+
+**Context.** Row R9 asks for every constant without a source on one list, with what it moves. There were three, on issues #109, #113 and #115, each of one design, and all behind the source by the next day.
+
+**Decision.** The list is made from the source. The house style already has a constant say in its doc comment that it is an estimate, so a program finds each, with its value, what it says of itself and its place, and the numbers inside functions and
+structures that say so too. The engine's crates only: a lab's or a stress scene's numbers are choices of a scene. `--check` says whether the page is what the source holds; it is asked at the freeze and not at every push, where it
+would have nine sessions rewriting one page.
+
+What a number moves is measured, not argued: each is made a quarter more, then a fifth less, and its crate's tests are run. A test that fails then hinges on the estimate, and the list names it.
+
+**Rejected.** *A guard test that fails while the list is behind:* every new estimate would then conflict with every other. *A list by hand:* that is what the three were.
+
+**Result.** 677 constants and 196 numbers inside functions, in 55 crates: 292 of the constants are how a person moves (`kn-couple-person`), each a choice of the controller and not of the world, and were not moved, since that crate's tests take ten
+minutes a time. Of the other 385, 303 are moved so far and four are counts, which cannot be a quarter more; 160 tests hinge on one or more of those. 78 wait their turn, the couplings of machines, traction, terrain and rigging, whose tests take minutes each, and the page is written again as they are done.
+
 ## 1448. The fuzzer runs its worlds as long as asked (`kn-stress` `fuzz.rs`, `examples/fuzz.rs`; `just fuzz-long`; `docs/roadmap/phase-1-gate.md` S2) (2026-12-25)
 
 **Context.** Row S2 asks for 100 new seeds of each of the fuzzer's twelve kinds at ten minutes each. The fuzzer ran every world for one second, twice, and once more on one thread for one seed in eight: right for a blow or a race, blind to
