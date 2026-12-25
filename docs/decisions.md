@@ -35351,6 +35351,19 @@ test in 208 showed it, and would have passed for luck; so the rates are counted 
 each goes as well as before (stairs 86 of 96 and 87 before, the wall 74 and 80, the water 37 of 48 and 40, ice 22 of 48 and 21, a run up to a stair 55 of 64 and
 58, up again from a hard shove on the run 30 of 48 both ways), so each asks now for most of several.
 
+## §1388 The upright body's balance is a moment, not rows (2026-12-25, speed, scene P3; `kn-couple-person` `reduced.rs`)
+
+**Where it stood.** A person near the camera but not the nearest is one upright body (LOD1). Two rows held its tilt and a third damped its turn, implicit and
+exact, and for them each such body was solved as a machine is, with its blocks and its turns between those and its contact: 26 µs a step, a
+third of what someone with fifteen segments takes, for one capsule that slides without friction.
+
+**Decision.** The spring and the dampers are worked out beside the walk's force, before the step, as an implicit step of them on the body's own inertia
+gives them, `(k (θ − h ω) − c ω) / (1 + h (c + h k) / I)`, and put on it as a moment. At 15 rad/s a step is a sixteenth of a radian, so this is as good
+as the rows were: nothing about it needs a solve. The body is then a loose one like any crate, and is packed and stepped with those.
+The tilt is read from how it stands, not added up from its rates, so it no longer creeps.
+
+**Not to the bit**: the crowd scenes have new hashes.
+
 ## 1455. The biased pass's sweeps get their own cap, left at the relaxing pass's 32 (`kn_constraint::Settings::bias_sweeps`; `lone/stages.rs`; scene G) (2026-12-25)
 
 **Context.** Four of every five solver sweeps a step belong to the BIASED pass: 10,296 a step against the relaxing

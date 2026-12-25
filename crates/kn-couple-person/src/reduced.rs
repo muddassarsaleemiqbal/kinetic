@@ -6,9 +6,12 @@
 //!   foot on the ground; its mass the build's and its inertia the fifteen segments' about their common centre of mass
 //!   (each segment's own principal inertia turned into the world and moved by the parallel-axis theorem), so the
 //!   whole mass `M` and `I_yy` match the full body's as §5 asks.
-//! - **The balance's wrench.** Two implicit rows hold its tilt about the world's horizontal axes to zero, a rotational
-//!   spring and damper standing in for the ankles' and hips' balance (their stiffness four times the toppling
-//!   stiffness `M g h` and critically damped: estimates); a third damps its turn about the vertical.
+//! - **The balance's wrench.** A rotational spring and damper about the world's horizontal axes brings its tilt back to
+//!   zero, standing in for the ankles' and hips' balance (their stiffness four times the toppling stiffness `M g h`
+//!   and critically damped: estimates), and a damper slows its turn about the vertical. Each is what an implicit step of
+//!   them on its own inertia gives, `(k (θ − h ω) − c ω) / (1 + h (c + h k) / I)`, put on it as a moment for the step: rows of
+//!   the world's own said the same and had each such body solved as a machine is, forty times as dear as a loose
+//!   body (decisions §1388).
 //! - **The walk.** A horizontal force drives its velocity toward the walk's, `F = M (v* − v) / τ` with the social
 //!   force's `τ = 0.5 s` (Helbing & Molnár 1995), no more than the boots' friction carries, `μ M g` with the dry
 //!   floor's 0.7. The capsule itself slides without friction: the ground's grip on the feet is that force.
@@ -16,7 +19,7 @@
 use kn_math::{DQuat, DVec3, det};
 use kn_person_body::skeleton::SegmentBody;
 use kn_person_body::{Build, Layout};
-use kn_physics::{BodyDesc, BodyId, ExternalKind, ExternalRowId, MassProperties, Pose, RowSide, Shape, World};
+use kn_physics::{BodyDesc, BodyId, MassProperties, Pose, Shape, World};
 use kn_units::{CubicMeters, KilogramMetersSquared, Meters};
 
 use crate::rig::{CLOTHED, SpawnError};
@@ -75,8 +78,9 @@ pub(crate) fn lumped(layout: &Layout, at: impl Fn(&SegmentBody) -> Option<Pose>)
 pub struct Reduced {
     /// The body.
     pub body: BodyId,
-    rows: [ExternalRowId; 3],
     mass: f64,
+    /// Its inertia about the world's axes, standing, kg·m².
+    inertia: DVec3,
     /// The centre of mass's height over the ground standing, m.
     pub height: f64,
 }
@@ -114,39 +118,14 @@ impl Reduced {
         let body = world.add_body(&desc).map_err(|_| SpawnError::Body)?;
         world.set_push_out(body, Some(crate::soles::PUSHED));
         world.set_group(body, group);
-        let topple = STIFFER * mass * kn_person_balance::lipm::G * height;
-        let mut rows = Vec::with_capacity(3);
-        for (axis, i) in [(DVec3::X, ix), (DVec3::Z, iz)] {
-            let damping = 2.0 * det::sqrt(topple * i);
-            let kind = ExternalKind::Compliant {
-                stiffness: topple,
-                damping,
-                position: 0.0,
-                least: -MOST_MOMENT,
-                most: MOST_MOMENT,
-            };
-            let side = RowSide::Body { body, force: DVec3::ZERO, point: at, moment: axis };
-            rows.push(world.add_external_row(&[side], kind).map_err(|_| SpawnError::Joint)?);
-        }
-        let turn = ExternalKind::Compliant {
-            stiffness: 0.0,
-            damping: TURN_DAMPING,
-            position: 0.0,
-            least: -MOST_MOMENT,
-            most: MOST_MOMENT,
-        };
-        let side = RowSide::Body { body, force: DVec3::ZERO, point: at, moment: DVec3::Y };
-        rows.push(world.add_external_row(&[side], turn).map_err(|_| SpawnError::Joint)?);
-        let rows: [ExternalRowId; 3] = rows.try_into().map_err(|_| SpawnError::Joint)?;
         let flat = DVec3::new(velocity.x, 0.0, velocity.z);
         world.teleport(body, Pose::new(at, upright), flat, DVec3::ZERO).map_err(|_| SpawnError::Body)?;
-        Ok(Self { body, rows, mass, height })
+        Ok(Self { body, mass, inertia: DVec3::new(ix, iy, iz), height })
     }
 
-    /// Drives the walk toward `velocity` (horizontal) for the next step of `world`.
+    /// Drives the walk toward `velocity` (horizontal) for the next step of `world`, and holds it upright.
     pub fn walk(&self, world: &mut World, velocity: DVec3) {
-        let Some((v, _)) = world.velocity(self.body) else { return };
-        let Some(at) = world.pose(self.body).map(|p| p.position) else { return };
+        let (Some((v, spin)), Some(pose)) = (world.velocity(self.body), world.pose(self.body)) else { return };
         let want = DVec3::new(velocity.x, 0.0, velocity.z);
         let mut force = (want - DVec3::new(v.x, 0.0, v.z)) * (self.mass / TAU);
         let most = GRIP * self.mass * kn_person_balance::lipm::G;
@@ -154,7 +133,31 @@ impl Reduced {
         if size > most {
             force *= most / size;
         }
-        world.apply_force(self.body, force, at);
+        let moment = self.balance(pose.rotation, spin, world.settings().step.value());
+        // The moment as a couple: two forces across an arm of a metre square to it.
+        let arm = moment.any_orthogonal_vector().normalize_or(DVec3::X);
+        let couple = moment.cross(arm);
+        for (end, push) in [(0.5, couple), (-0.5, -couple)] {
+            world.apply_force(self.body, 0.5 * force + push, pose.position + end * arm);
+        }
+    }
+
+    /// The balance's moment on it over a step `h`, turned as `rotation` has it and turning at `spin`.
+    fn balance(&self, rotation: DQuat, spin: DVec3, h: f64) -> DVec3 {
+        let topple = STIFFER * self.mass * kn_person_balance::lipm::G * self.height;
+        let up = rotation * DVec3::X;
+        let across = up.cross(DVec3::Y);
+        let back = across.normalize_or_zero() * det::atan2(across.length(), up.y);
+        let about = |k: f64, c: f64, (back, spin, i): (f64, f64, f64)| {
+            let asks = (k * (back - h * spin) - c * spin) / (1.0 + h * (c + h * k) / i);
+            asks.clamp(-MOST_MOMENT, MOST_MOMENT)
+        };
+        let upright = |back: f64, spin: f64, i: f64| about(topple, 2.0 * det::sqrt(topple * i), (back, spin, i));
+        DVec3::new(
+            upright(back.x, spin.x, self.inertia.x),
+            about(0.0, TURN_DAMPING, (0.0, spin.y, self.inertia.y)),
+            upright(back.z, spin.z, self.inertia.z),
+        )
     }
 
     /// The ground point under the centre of mass, `ground`'s height under it, and the horizontal velocity, world.
@@ -174,11 +177,8 @@ impl Reduced {
         })
     }
 
-    /// Takes the body and its rows out of `world`.
+    /// Takes the body out of `world`.
     pub fn remove(&self, world: &mut World) {
-        for r in self.rows {
-            world.remove_external_row(r);
-        }
         world.remove_body(self.body);
     }
 }
