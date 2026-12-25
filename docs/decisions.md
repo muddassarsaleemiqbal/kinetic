@@ -36322,6 +36322,34 @@ A row costs the square of the two or three above it, however many ports there ar
 - **AW6-coast**, 133 million: the sea's lookups 8 % and its transforms 9, both after §1585; the rest is spread over nine kinds of craft.
 - **E-hydraulics**, 11.3 million a step, 4.6 of them its circuits. A step stamps its circuits 17 times: five solves, and four finished again by Newton's method once the rams' rates are known, each two or so rounds. A first guess drawn out from the last two answers was tried twice before (6.14 to 6.06 stamps) and not again. The bending elements' terminals and slots laid one after another, in place of five lists looked up for each: the same bits, 4 % more instructions, no time won. Not kept.
 
+## 1587. A crest is passed over by how wet its soil is and by how far off each toe lies (`kn-terrain-world` `cave/pass.rs`, `cave/around.rs`) (2026-12-25)
+
+**The gap.** In T1-trench, read afresh for `docs/roadmap/phase-1-gate.md` F5, a quarter of all instructions went on crests that nothing was wrong with: 1,230 a frame, each looked at along eight lines of eight toes twice, once to see whether any toe lay under its soil's gentlest slope and least height by any water, once to work out what the face over each holds. The trench's walls are steeper than that slope and stand all the same.
+
+**Decision.** The first look asks more closely. Each kind of soil has a table of how far down each toe may lie, by the cells to it, along a row or across, by each eighth step of the moisture byte and with rain in its crack or none, from the least cohesion and least friction the soil has in that step. A crest takes the lesser of its topsoil's row and the ground's own. Its layers' mean holds whatever both hold: Culmann's balance is linear in cohesion and in the slope of friction on every plane, so the soils that a face stands in are convex. Frost only adds. Where water stands in the ground, on it or by it, the old bounds stay.
+
+**The height in one sum.** `stable_height` closes in on the height by sixty halvings. With `K = (4 c / γ + r) cos φ` the same balance is a quadratic, `h = (K sin φ + √(K² − r² cos² φ)) / cos² φ`. The table is made with it, 1 % under. The faces themselves still use the halvings: their last digits are in every hash.
+
+**What it buys.** T1-trench 11.4 to 9.7 million instructions a frame (15 %). Same hashes in T1 to T4.
+
+**Tests.** `a_face_passed_over_for_its_run_holds` (every kind, moistures mixed, both directions, and for most no more than 3 % under what holds), `each_direction_steps_to_its_own_next_cell`.
+
+## 1588. A sliding cell's soil is shared out in floats that hold whole numbers, by the kinds its block has (`kn-terrain-world` `relax/`, `loose/block.rs`) (2026-12-25)
+
+**The gap.** A cell of loose soil that slides cost some 720 ns, and T3-dozer has 3,200 of them a frame. Its ticks went out to eight ways by eight kinds with a division in integers for each, wherever the block held two or three kinds; the slope a cell lies at had its angle and two tangents worked out again whenever the next cell was mostly of another kind; and every cell steeper than the flattest soil there is was looked at, though one at rest starts to slide only 2° over its own.
+
+**Decision.**
+
+- The largest-remainder split is made in `f64`s that hold whole numbers, without a branch: exact while the products stay under 2⁵², since no quotient of whole numbers whose product with the divisor does is rounded up onto a whole one. Past that it goes by integers as before. It shares a cell's outflow among the ways and each way's among the kinds.
+- A cell is planned by the kinds its block has, four at most, the lowest first; a block that holds all eight goes by eight.
+- Each kind keeps its last slope with its tangents.
+- A cell is looked at only if it stands over the flattest that its block's kinds lie at, where it is sliding, or the flattest they start at, where it rests.
+- What a cell gathers is added up without a call for each flow.
+
+**What it buys.** A sliding cell 720 to 450 ns in a heap of mixed soils; T3-dozer 31.9 to 29.8 million instructions a frame (6.5 %), 4.6 to 4.3 ms at its quietest; with §1587 T1-trench 11.4 to 9.1 million (20 %), its own share 0.70 to 0.53 ms on one thread. T3's own cells are mostly of one slope, so that the tangents buy nothing there. Same bits: the same hashes in T1 to T4, and in a heap of three kinds shovelled on for 2,000 passes.
+
+**Tests.** `a_total_splits_in_floats_as_in_integers`, `no_soil_lies_flatter_than_its_kinds_gentlest`, `a_blocks_steep_cells_are_those_found_one_by_one` (asked for both slopes now), `a_heap_slides_the_same_in_a_block_of_all_kinds`.
+
 ## 1520. A far propeller's single-speed table is allowed 4 % at an off-design shaft speed (`kn-couple-lod`) (2026-12-25, a test's allowance, gate row W3)
 
 **What this is.** The statistical tier holds a screw as `K_T` and `K_Q` against the advance ratio alone (`compile/screw.rs`), read from the near blade's own elements at one shaft

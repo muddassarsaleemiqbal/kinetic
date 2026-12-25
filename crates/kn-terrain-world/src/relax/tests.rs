@@ -1,9 +1,12 @@
 use kn_terrain_soil::SoilKind;
+use kn_units::Meters;
 
-use crate::coord::{BlockKey, CellPos, DIRS, UNITS_PER_CELL};
+use crate::coord::{BlockKey, CellPos, DIRS, PatchKey, UNITS_PER_CELL};
 use crate::macro_tile::MacroMap;
+use crate::patch::Depths;
 use crate::relax::gather::{part, within};
-use crate::relax::plan::plan_block;
+use crate::relax::plan::{GENTLEST, plan_block};
+use crate::relax::share::{apportion, split, splits, whole};
 use crate::relax::window::{Window, loose_units};
 use crate::relax::{SETTLE, START_MARGIN, relax_pass};
 use crate::strata::Strata;
@@ -267,8 +270,8 @@ fn soil_that_sleeps_has_nowhere_to_go() {
     assert!(slept > 400, "{slept}");
 }
 
-/// On rough ground whose steps sit about the slopes asked for, the cells told as steep a row at a time are those that asking each cell for its eight
-/// neighbours finds.
+/// On rough ground whose steps sit about the slopes asked for, the cells told as worth a look a row at a time are those that asking each cell for its
+/// eight neighbours finds, by the one slope where it moves and by the other where it rests.
 #[test]
 fn a_blocks_steep_cells_are_those_found_one_by_one() {
     let mut w = World::new(MacroMap::flat(0, Strata::new(&[(SoilKind::Sand, 125_000)])));
@@ -279,13 +282,16 @@ fn a_blocks_steep_cells_are_those_found_one_by_one() {
     }
     let window = Window::around(&w, BlockKey::of(CellPos::new(0, 0)));
     for scale in [300.0, 1_000.0, 2_500.0] {
-        let least = [1.4, 1.0, 1.5, 0.9, 1.1, 1.3, 1.2, 1.6].map(|n| n * scale);
-        let steep = window.steep(&least);
+        let [flows, starts] = [[1.0, 1.4], [1.2, 1.5]].map(|both| both.map(|n| n * scale));
+        let moving = [0x0123_4567_89AB_CDEF, u64::MAX, 0, 0xF0F0_F0F0_0F0F_0F0F];
+        let steep = window.steep(moving, [flows, starts]);
         let mut told = 0;
         for (z, row) in steep.iter().enumerate() {
             for x in 0..16 {
                 let (h, round) = window.round(x, z).unwrap();
-                let is = round.iter().zip(&least).any(|(toe, least)| h - toe > *least);
+                let i = 16 * z + x;
+                let [axial, diagonal] = if moving[i / 64] >> (i % 64) & 1 == 1 { flows } else { starts };
+                let is = round.iter().zip(&DIRS).any(|(toe, d)| h - toe > if d.diagonal { diagonal } else { axial });
                 assert_eq!(row >> x & 1 == 1, is, "{x} {z}");
                 told += u32::from(is);
             }
@@ -304,4 +310,77 @@ fn a_parts_one_cell_lies_in_it() {
         assert_eq!(BlockKey::of(to), key.offset(i64::from(place % 3) - 1, i64::from(place / 3) - 1), "{place} {cell}");
         assert_eq!(part(place, u8::try_from(to.in_block()).unwrap()), part_of, "{place} {cell}");
     }
+}
+
+/// In floats a total splits just as in integers, up to where the products stop being exact, with ties, parts of nothing and totals over the parts' sum.
+#[test]
+fn a_total_splits_in_floats_as_in_integers() {
+    let mut seed = 7u64;
+    let mut next = |bits: u64| {
+        seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        (seed >> 20) & ((1 << bits) - 1)
+    };
+    let real = |n: u64| f64::from(u32::try_from(n).unwrap());
+    let mut split_exactly = 0;
+    for n in 0..60_000 {
+        let bits = 1 + next(5) % 27;
+        let mut parts = [0; 8].map(|_| if next(2) == 0 { 0 } else { next(bits) });
+        if n % 5 == 0 {
+            parts = parts.map(|p| if p > 0 { parts[0] } else { 0 });
+        }
+        let size = 1 + next(5) % 31;
+        let (sum, total) = (parts.iter().sum::<u64>(), next(size));
+        if splits(real(total), real(sum)) {
+            split_exactly += 1;
+            let out = split(real(total), &parts.map(real), real(sum));
+            assert_eq!(out.map(|x| u64::from(whole(x))), apportion(total, parts), "{total} among {parts:?}");
+        }
+    }
+    assert!(split_exactly > 50_000, "{split_exactly}");
+}
+
+/// No soil of any kind lies flatter than the slope its cells are passed over by, or starts to slide at a flatter one than that, by any water in its
+/// skin and in its core, however deep it lies, frozen or not.
+#[test]
+fn no_soil_lies_flatter_than_its_kinds_gentlest() {
+    let mut w = World::new(MacroMap::flat(0, Strata::new(&[(SoilKind::Loam, 125_000)])));
+    let cell = CellPos::new(3, 3);
+    w.make(PatchKey::of(cell));
+    for (kind, [stops, starts]) in SoilKind::ALL.into_iter().zip(*GENTLEST) {
+        let mut flattest = f64::INFINITY;
+        for (moisture, frozen) in (0..=u8::MAX).flat_map(|byte| [(byte, 0), (byte, 400_000_000)]) {
+            w.set_ground(cell, moisture, Depths { frozen, ..Depths::default() });
+            for deep in [0.01, 0.3, 2.0] {
+                let angle = w.lies(cell, kind, Meters::new(deep)).value();
+                assert!(libm::tan(angle) > stops && libm::tan(angle + START_MARGIN) > starts, "{kind:?} {moisture}");
+                flattest = flattest.min(libm::tan(angle));
+            }
+        }
+        assert!(stops > 0.99 * flattest, "{kind:?}: {stops} {flattest}");
+    }
+}
+
+/// A heap of three kinds slides the same whether or not its blocks keep all eight, for two more that lie in the next block and in a corner of its own.
+#[test]
+fn a_heap_slides_the_same_in_a_block_of_all_kinds() {
+    let heap = |wide: bool| {
+        let mut w = World::new(MacroMap::flat(100_000, Strata::new(&[])));
+        for (n, kind) in (0..).zip([SoilKind::Silt, SoilKind::Clay, SoilKind::Sand, SoilKind::Clay, SoilKind::Silt]) {
+            assert!(w.deposit(CellPos::new(5 + n % 2, 5), kind, 20_000_000 + 5_000_000 * u32::try_from(n).unwrap()));
+        }
+        for kind in [SoilKind::Gravel, SoilKind::Peat].into_iter().filter(|_| wide) {
+            assert!(w.deposit(CellPos::new(15, 15), kind, 50));
+        }
+        for _ in 0..12 {
+            let _ = relax_pass(&mut w);
+        }
+        (w.loose.get(BlockKey::of(CellPos::new(5, 5))).unwrap().few().is_some(), w)
+    };
+    let ((few, narrow), (still_few, wide)) = (heap(false), heap(true));
+    assert!(few && !still_few);
+    for (x, z) in (-4..14).flat_map(|z| (-4..14).map(move |x| (x, z))) {
+        let cell = CellPos::new(x, z);
+        assert_eq!(narrow.loose_ticks(cell), wide.loose_ticks(cell), "{cell:?}");
+    }
+    assert!(narrow.loose_ticks(CellPos::new(4, 4)) != [0; 8]);
 }

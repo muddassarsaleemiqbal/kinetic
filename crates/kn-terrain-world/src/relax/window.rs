@@ -1,5 +1,7 @@
 //! A block's cells and the ring of cells around it, as surface heights: what one block's plan reads.
 
+use std::sync::LazyLock;
+
 use kn_terrain_soil::SoilKind;
 
 use crate::coord::{BLOCK_CELLS, BlockKey, CellPos};
@@ -15,14 +17,16 @@ const _: () = assert!(ACROSS == INNER + 2 && SIDE == 18);
 
 /// The loose soil's height on a cell, in 40 µm units: each kind's ticks over its loose density, since one unit of
 /// soil at `ρ` kg/m³ weighs exactly `ρ` ticks (`terrain.md` §2.4).
+#[inline]
 pub(crate) fn loose_units(ticks: [u32; 8]) -> f64 {
-    SoilKind::ALL
-        .iter()
-        .zip(ticks)
-        .filter(|&(_, n)| n > 0)
-        .map(|(k, n)| f64::from(n) / k.params().loose_density.value())
-        .sum()
+    // A kind it has none of adds nothing: all of them without a branch, two at a time.
+    let mut each = ticks.map(f64::from);
+    each.iter_mut().zip(&*LOOSE).for_each(|(n, density)| *n /= density);
+    each.into_iter().fold(0.0, |sum, n| sum + n)
 }
+
+/// Each kind's loose density, kg/m³, in [`SoilKind::ALL`]'s order.
+pub(crate) static LOOSE: LazyLock<[f64; 8]> = LazyLock::new(|| SoilKind::ALL.map(|k| k.params().loose_density.value()));
 
 /// Surface heights on a block and its ring.
 pub(crate) struct Window {
@@ -36,23 +40,36 @@ impl Window {
         Self { heights: world.tops(CellPos::new(o.x - 1, o.z - 1), [SIDE; 2]) }
     }
 
-    /// The block's cells that stand over one of the eight round them by more than that one's of `least`, in [`crate::coord::DIRS`]' order: a bit each, row
-    /// by row.
-    pub(crate) fn steep(&self, least: &[f64; 8]) -> [u16; INNER] {
+    /// The block's cells worth a look, a bit each, row by row: those of `moving` that stand over one of the eight round them by more than the first of
+    /// `least`, and those at rest that do by more than the second, each along a row or a column and across them.
+    pub(crate) fn steep(&self, moving: [u64; 4], [flows, starts]: [[f64; 2]; 2]) -> [u16; INNER] {
         let mut out = [0; INNER];
         let rows = self.heights.as_chunks::<ACROSS>().0;
-        for (bits, near) in out.iter_mut().zip(rows.windows(3)) {
+        let moves = moving.iter().flat_map(|word| (0..4).map(move |n| word >> (16 * n) & 0xFFFF));
+        for ((bits, moves), near) in out.iter_mut().zip(moves).zip(rows.windows(3)) {
             let [north, own, south] = near else { continue };
-            let toes = [(north, 0), (north, 1), (north, 2), (own, 0), (own, 2), (south, 0), (south, 1), (south, 2)];
-            // Without a branch, so that it goes several cells at a time.
-            let mut over = [0u64; INNER];
-            for ((toes, skip), &least) in toes.into_iter().zip(least) {
-                let here = own.iter().skip(1);
-                for ((over, h), toe) in over.iter_mut().zip(here).zip(toes.iter().skip(skip)) {
-                    *over |= u64::from(h - toe > least);
+            // The lowest that each cell looks at, without a branch, so that it goes several cells at a time.
+            let lowest = |toes: [(&[f64; ACROSS], usize); 4]| {
+                let mut low = [f64::INFINITY; INNER];
+                for (toes, skip) in toes {
+                    for (low, &toe) in low.iter_mut().zip(toes.iter().skip(skip)) {
+                        *low = if toe < *low { toe } else { *low };
+                    }
                 }
+                low
+            };
+            let axial = lowest([(north, 1), (own, 0), (own, 2), (south, 1)]);
+            let diagonal = lowest([(north, 0), (north, 2), (south, 0), (south, 2)]);
+            let (mut flow, mut start) = ([0u64; INNER], [0u64; INNER]);
+            for ((((flow, start), h), a), d) in
+                flow.iter_mut().zip(&mut start).zip(own.iter().skip(1)).zip(&axial).zip(&diagonal)
+            {
+                let (a, d) = (h - a, h - d);
+                *flow = u64::from(a > flows[0]) | u64::from(d > flows[1]);
+                *start = u64::from(a > starts[0]) | u64::from(d > starts[1]);
             }
-            *bits = (0u32..).zip(over).fold(0, |bits, (x, over)| bits | u16::from(over != 0) << x);
+            let bits_of = |over: [u64; INNER]| (0..).zip(over).fold(0, |bits, (x, over)| bits | over << x);
+            *bits = u16::try_from((bits_of(flow) & moves) | bits_of(start)).unwrap_or(u16::MAX);
         }
         out
     }

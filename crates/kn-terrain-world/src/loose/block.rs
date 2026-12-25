@@ -25,6 +25,61 @@ pub struct LooseBlock {
     moving: [u64; 4],
 }
 
+/// The soil of a block that holds four kinds at most, by those kinds, the lowest first, which is the order [`loose_units`] sums them in.
+#[derive(Clone, Copy)]
+pub(crate) struct Few<'a> {
+    /// Each kind's index, its place in the palette and its loose density; past the last kind there is, a place that holds nothing.
+    order: [(usize, usize, f64); 4],
+    ticks: &'a [[u32; 4]],
+}
+
+impl Few<'_> {
+    /// Which kinds they are, by index: past the last there is, one that is none.
+    pub(crate) fn kinds(&self) -> [usize; 4] {
+        self.order.map(|(kind, ..)| kind)
+    }
+
+    /// The kinds' loose densities, kg/m³.
+    pub(crate) fn densities(&self) -> [f64; 4] {
+        self.order.map(|(.., density)| density)
+    }
+
+    /// The ticks of each at cell `i`.
+    #[inline]
+    pub(crate) fn cell(&self, i: usize) -> [u32; 4] {
+        let held = self.ticks.get(i).copied().unwrap_or([0; 4]);
+        self.order.map(|(_, slot, _)| held.get(slot).copied().unwrap_or(0))
+    }
+}
+
+/// How high a block's soil lies, to be asked for row by row.
+pub(crate) struct Heights<'a> {
+    block: &'a LooseBlock,
+    few: Option<Few<'a>>,
+}
+
+impl<'a> Heights<'a> {
+    pub(crate) fn of(block: &'a LooseBlock) -> Self {
+        Self { block, few: block.few() }
+    }
+
+    /// Adds to each of `out` how high the soil lies ([`LooseBlock::units`]), cell by cell from `from` on.
+    pub(crate) fn add_units(&self, from: usize, out: &mut [f64]) {
+        let Some(few) = &self.few else {
+            out.iter_mut().zip(from..).for_each(|(high, i)| *high += self.block.units(i));
+            return;
+        };
+        for (high, held) in out.iter_mut().zip(few.ticks.get(from..).unwrap_or(&[])) {
+            // Most ground is bare.
+            if *held != [0; 4] {
+                let units =
+                    few.order.map(|(_, slot, density)| f64::from(held.get(slot).copied().unwrap_or(0)) / density);
+                *high += units.into_iter().fold(0.0, |sum, n| sum + n);
+            }
+        }
+    }
+}
+
 impl Default for LooseBlock {
     fn default() -> Self {
         Self::new()
@@ -82,25 +137,15 @@ impl LooseBlock {
         loose_units(self.cell(i))
     }
 
-    /// Adds to each of `out` how high the soil lies ([`Self::units`]), cell by cell from `from` on.
-    pub(crate) fn add_units(&self, from: usize, out: &mut [f64]) {
-        let Store::Palette { kinds, ticks } = &self.store else {
-            out.iter_mut().zip(from..).for_each(|(high, i)| *high += self.units(i));
-            return;
-        };
-        // The palette's places in the order of their kinds, which is the order [`loose_units`] sums them in; a place with no kind holds nothing.
+    /// Its soil by the up to four kinds in its palette; `None` where it holds all eight.
+    pub(crate) fn few(&self) -> Option<Few<'_>> {
+        let Store::Palette { kinds, ticks } = &self.store else { return None };
         let mut order: [(usize, usize, f64); 4] = core::array::from_fn(|slot| {
             let kind = kinds.get(slot);
             (kind.map_or(usize::MAX, |k| k.index()), slot, kind.map_or(1.0, |k| k.params().loose_density.value()))
         });
         order.sort_unstable_by_key(|&(kind, slot, _)| (kind, slot));
-        for (high, held) in out.iter_mut().zip(ticks.get(from..).unwrap_or(&[])) {
-            // Most ground is bare.
-            if *held != [0; 4] {
-                let units = order.map(|(_, slot, density)| f64::from(held.get(slot).copied().unwrap_or(0)) / density);
-                *high += units.into_iter().fold(0.0, |sum, n| sum + n);
-            }
-        }
+        Some(Few { order, ticks })
     }
 
     /// Sets the ticks of every kind at cell `i`, moving to the eight-kind form where a fifth kind arrives.

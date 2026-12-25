@@ -52,3 +52,50 @@ pub(crate) fn apportion<const N: usize>(total: u64, weights: [u64; N]) -> [u64; 
     }
     out
 }
+
+/// Two to the 52nd: whole numbers up to it add and take away exactly as `f64`s, and any number from nought up to it is rounded to a whole one by adding it.
+const WHOLE: f64 = 4_503_599_627_370_496.0;
+
+/// Whether [`split`] is exact for `total` among parts that come to `sum`.
+pub(crate) const fn splits(total: f64, sum: f64) -> bool {
+    total * sum < WHOLE && sum < WHOLE
+}
+
+/// [`apportion`] in floats that hold whole numbers, all the parts at a time and so in a quarter of the work, for a `total` and parts that [`splits`]: every
+/// product is exact, and no quotient of whole numbers whose product with the divisor is under 2⁵² is rounded up onto a whole one.
+#[inline]
+pub(crate) fn split<const N: usize>(total: f64, parts: &[f64; N], sum: f64) -> [f64; N] {
+    let (mut out, mut rems) = ([0.0; N], [0.0; N]);
+    if sum <= 0.0 || total <= 0.0 {
+        return out;
+    }
+    for ((o, r), part) in out.iter_mut().zip(&mut rems).zip(parts) {
+        let share = part * total;
+        let quotient = share / sum;
+        *o = floored(quotient);
+        *r = share - *o * sum;
+    }
+    // The floors leave less than one each, and more parts than that have a remainder: what is left is the remainders' own sum.
+    let mut left = total - out.iter().sum::<f64>();
+    while left > 0.0 {
+        let largest = rems.iter().enumerate().fold((0.0, N), |most, (i, &r)| if r > most.0 { (r, i) } else { most }).1;
+        let (Some(o), Some(r)) = (out.get_mut(largest), rems.get_mut(largest)) else { break };
+        *o += 1.0;
+        *r = 0.0;
+        left -= 1.0;
+    }
+    out
+}
+
+/// The whole number at or under `x`, which lies from nought up to 2⁵²: without a branch, so that several go at a time.
+#[inline]
+pub(crate) fn floored(x: f64) -> f64 {
+    let nearest = (x + WHOLE) - WHOLE;
+    nearest - if nearest > x { 1.0 } else { 0.0 }
+}
+
+/// A whole number from nought up to 2³² less one, as the integer it is.
+#[inline]
+pub(crate) fn whole(x: f64) -> u32 {
+    u32::try_from((x + WHOLE).to_bits() & 0xFFFF_FFFF).unwrap_or(u32::MAX)
+}

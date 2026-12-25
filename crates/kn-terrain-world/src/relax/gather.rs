@@ -111,23 +111,11 @@ fn target(key: BlockKey, from: usize, dir: usize) -> CellPos {
 /// Block `key`'s new ticks: its own less what leaves, plus what its own and its eight neighbours' flows bring, in `plans`.
 /// Returns the ticks no cell could hold, and which of the nine blocks round it something moved in or beside ([`beside`]): they stay awake.
 fn gather(key: BlockKey, block: &mut LooseBlock, plans: &[Plan]) -> (Ledger, u16) {
-    // The cells soil leaves or comes to, as they are first met; the rest stay as they are.
-    let mut met: Vec<(usize, [u64; 8])> = Vec::with_capacity(BLOCK_AREA);
-    let mut places = [u16::MAX; BLOCK_AREA];
-    let mut count = |i: usize, f: fn(&mut u64, u64), ticks: &[u32; 8]| {
-        let Some(place) = places.get_mut(i) else { return };
-        if *place == u16::MAX {
-            *place = u16::try_from(met.len()).unwrap_or(u16::MAX);
-            met.push((i, block.cell(i).map(u64::from)));
-        }
-        let Some((_, cell)) = met.get_mut(usize::from(*place)) else { return };
-        for (n, &t) in cell.iter_mut().zip(ticks) {
-            f(n, u64::from(t));
-        }
-    };
+    let mut met = Met { cells: Vec::with_capacity(BLOCK_AREA), places: [u16::MAX; BLOCK_AREA] };
     let own = find(plans, key);
     for f in own.iter().flat_map(|p| &p.flows) {
-        count(f.from, |n, t| *n = n.saturating_sub(t), &f.ticks);
+        let Some(cell) = met.cell(block, f.from) else { continue };
+        cell.iter_mut().zip(f.ticks).for_each(|(n, t)| *n = n.saturating_sub(u64::from(t)));
     }
     for (n, (dx, dz)) in (0u8..).zip((-1..=1).flat_map(|dz| (-1..=1).map(move |dx| (dx, dz)))) {
         // Seen from the block they come from, this one lies the other way.
@@ -138,18 +126,21 @@ fn gather(key: BlockKey, block: &mut LooseBlock, plans: &[Plan]) -> (Ledger, u16
         for f in &p.flows {
             let lands = LANDS.get(f.from).and_then(|from| from.get(f.dir));
             if let Some((_, to)) = lands.filter(|(place, _)| *place == here) {
-                count(usize::from(*to), |n, t| *n += t, &f.ticks);
+                let Some(cell) = met.cell(block, usize::from(*to)) else { continue };
+                cell.iter_mut().zip(f.ticks).for_each(|(n, t)| *n += u64::from(t));
             }
         }
     }
     let mut spill = Ledger::new();
     let mut awake = 0;
-    for (i, c) in met {
+    for (i, c) in met.cells {
         awake |= beside(i);
-        let mut value = [0u32; 8];
-        for ((v, n), k) in value.iter_mut().zip(c).zip(SoilKind::ALL) {
-            *v = u32::try_from(n).unwrap_or(u32::MAX);
-            let _ = spill.add(k, n.saturating_sub(u64::from(*v)));
+        let value = c.map(|n| u32::try_from(n).unwrap_or(u32::MAX));
+        // Hardly ever is there more of a kind than a cell counts.
+        if c.iter().fold(0, |all, n| all | n) > u64::from(u32::MAX) {
+            for ((v, n), k) in value.iter().zip(c).zip(SoilKind::ALL) {
+                let _ = spill.add(k, n.saturating_sub(u64::from(*v)));
+            }
         }
         block.set_cell(i, value);
     }
@@ -157,6 +148,27 @@ fn gather(key: BlockKey, block: &mut LooseBlock, plans: &[Plan]) -> (Ledger, u16
         block.set_flowing(p.moving);
     }
     (spill, if block.flowing() == [0; 4] { awake } else { awake | OWN })
+}
+
+/// The cells of a block that soil leaves or comes to, as they are first met; the rest stay as they are.
+struct Met {
+    /// Which cell, and its ticks by kind.
+    cells: Vec<(usize, [u64; 8])>,
+    /// Where each cell of the block is among them; the last number of all where it is not.
+    places: [u16; BLOCK_AREA],
+}
+
+impl Met {
+    /// The ticks of `block`'s cell `i`, what it held when first asked for.
+    #[inline]
+    fn cell(&mut self, block: &LooseBlock, i: usize) -> Option<&mut [u64; 8]> {
+        let place = self.places.get_mut(i)?;
+        if *place == u16::MAX {
+            *place = u16::try_from(self.cells.len()).unwrap_or(u16::MAX);
+            self.cells.push((i, block.cell(i).map(u64::from)));
+        }
+        self.cells.get_mut(usize::from(*place)).map(|(_, cell)| cell)
+    }
 }
 
 /// The block itself, among the nine round it, row by row.

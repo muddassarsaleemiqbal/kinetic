@@ -164,42 +164,40 @@ impl Around {
         (down, up)
     }
 
-    /// Whether some toe that `cell`'s crest, `top` units high, looks at lies under it by more than `least` and more steeply than `gentle`: no other
-    /// crest is worth a look at what it is made of.
-    pub(super) fn stands_over(&self, cell: CellPos, top: f64, (gentle, least): (f64, f64)) -> bool {
-        if top - self.lowest <= least {
+    /// Whether some toe that `cell`'s crest, `top` units high, looks at lies under it by more than its place in `limits`: no other crest is worth a
+    /// look at what it is made of.
+    pub(super) fn stands_over(&self, cell: CellPos, top: f64, limits: &Limits) -> bool {
+        // No limit is less than that of the nearest toe along a row.
+        let [[least, ..], _] = limits;
+        if top - self.lowest <= *least {
             return false;
         }
-        let (Some(at), Some(across)) = (self.place(cell), usize::try_from(ACROSS).ok()) else { return true };
-        DIRS.iter().any(|d| {
-            let step = if d.diagonal { core::f64::consts::SQRT_2 } else { 1.0 };
-            let low = top - if gentle > 0.0 { 0.999 * step * gentle * CELL.value() / UNIT.value() } else { 0.0 };
-            // Each toe further out may lie as much lower again before it is steep.
-            let fall = top - low;
-            let next = |i: usize| match (d.dx, d.dz) {
-                (x, z) if x < 0 && z < 0 => i.checked_sub(across + 1),
-                (0, z) if z < 0 => i.checked_sub(across),
-                (_, z) if z < 0 => i.checked_sub(across - 1),
-                (x, 0) if x < 0 => i.checked_sub(1),
-                (_, 0) => Some(i + 1),
-                (x, _) if x < 0 => Some(i + across - 1),
-                (0, _) => Some(i + across),
-                _ => Some(i + across + 1),
-            };
-            let (mut i, mut under) = (at, top);
-            for _ in 0..MARCH {
-                let Some(toe) = next(i) else { return true };
-                i = toe;
-                under -= fall;
-                match self.surfaces.get(i) {
-                    Some(&s) if top - s <= least || s >= under => {}
-                    _ => return true,
-                }
-            }
-            false
+        let Some(at) = self.place(cell) else { return true };
+        let [axial, diagonal] = limits;
+        DIRS.iter().zip(NEXT).any(|(d, next)| {
+            let mut i = at;
+            (if d.diagonal { diagonal } else { axial }).iter().any(|&limit| {
+                i = i.wrapping_add_signed(next);
+                self.surfaces.get(i).is_none_or(|&s| top - s > limit)
+            })
         })
     }
 }
+
+/// How far under a crest each toe it looks at may lie before the crest is worth a look, in units: along a row or a column and across them, by the
+/// cells between.
+pub(super) type Limits = [[f64; REACH]; 2];
+
+/// The [`Limits`] of crests that stand over no toe that is not both more than `least` units under them and further down than `gentle`'s slope.
+pub(super) fn limits(gentle: f64, least: f64) -> Limits {
+    [1.0, core::f64::consts::SQRT_2].map(|step| {
+        let fall = 0.999 * step * gentle * CELL.value() / UNIT.value();
+        [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0].map(|cells| least.max(cells * fall))
+    })
+}
+
+/// How far on in the lists the next cell lies in each of [`DIRS`].
+const NEXT: [isize; 8] = [-49, -48, -47, -1, 1, 47, 48, 49];
 
 /// A height in units as a float (exact: heights are far below 2⁵³ units).
 pub(super) fn exact(units: i64) -> Option<f64> {

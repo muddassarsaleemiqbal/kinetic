@@ -9,14 +9,14 @@ use std::sync::LazyLock;
 
 use rayon::prelude::*;
 
-use kn_terrain_soil::{SoilKind, buoyant_density, flooded_crack, saturated_density, wet_strength};
+use kn_terrain_soil::{Condition, SoilKind, buoyant_density, flooded_crack, saturated_density, wet_strength};
 use kn_units::{Meters, Pascals, PascalsPerMeter, Radians};
 
-use crate::cave::around::{Around, ROWS, exact};
+use crate::cave::around::{Around, Limits, ROWS, exact, limits};
 use crate::cave::face::{GRAVITY, stable_height, stands};
 use crate::cave::shore::{Shore, toe_height};
 use crate::cave::stir::{Cells, crests};
-use crate::coord::{CELL, CellPos, DIRS, PATCH_CELLS, PatchKey, UNIT};
+use crate::coord::{BLOCK_CELLS, CELL, CellPos, DIRS, PATCH_CELLS, PatchKey, UNIT};
 use crate::patch::FinePatch;
 use crate::relax::{SETTLE, floor_u64};
 use crate::spread::{least, most};
@@ -46,7 +46,17 @@ struct Holds {
     /// The height each kind's face holds at whatever its water and its frost, in 40 µm units, with no ground water seeping out of it: with
     /// the crack behind it dry, and with it full of rain ([`surest`]).
     sure: [[f64; 2]; 8],
+    /// How far under a crest of each kind, by each [`STEP`] of its moisture byte, each toe may lie at the least before the face over it can fail, dry
+    /// and with rain in its crack, where no water stands in the ground or on it anywhere near.
+    dry: [[[Limits; 2]; STEPS]; 8],
+    /// The same by any water, and by its weight in the soil where open water stands or has stood: the look itself says there.
+    wet: [[Limits; 2]; 8],
 }
+
+/// How many of a moisture byte's steps are taken together, and how many such there are. [`POURING`] is where the last of them begins.
+const STEP: u8 = 8;
+const STEPS: usize = 32;
+const _: () = assert!(POURING == 248);
 
 impl Holds {
     /// The flattest slope of friction of the `kinds` whose bits are set, and the least height a face of any of them holds, in the rain's reach if it `pours`.
@@ -149,7 +159,49 @@ fn holds() -> Holds {
     // Friction only falls, or only rises, with its water: the least is at one end.
     let slope = |kind: SoilKind, full: f64| libm::tan(wet_strength(kind, full).1.value());
     let gentle = SoilKind::ALL.map(|kind| 0.999 * slope(kind, 0.0).min(slope(kind, 1.0)));
-    Holds { heights, gentle, sure: SoilKind::ALL.map(surest) }
+    let sure = SoilKind::ALL.map(surest);
+    let mut wet = [[[[0.0; 8]; 2]; 2]; 8];
+    for ((out, sure), &gentle) in wet.iter_mut().zip(&sure).zip(&gentle) {
+        *out = sure.map(|sure| limits(gentle, sure.max(SETTLE)));
+    }
+    Holds { heights, gentle, sure, dry: SoilKind::ALL.map(by_moisture), wet }
+}
+
+/// See [`Holds::dry`] (`docs/decisions.md` §1587): the height a face holds by the least cohesion and the least friction that the soil has in each step,
+/// for it rises with both. Frost only adds to them.
+pub(super) fn by_moisture(kind: SoilKind) -> [[Limits; 2]; STEPS] {
+    let gamma = kind.params().bank_density.value() * GRAVITY;
+    let mut out = [[[[0.0; 8]; 2]; 2]; STEPS];
+    for (out, first) in out.iter_mut().zip((0..=u8::MAX).step_by(usize::from(STEP))) {
+        let (mut cohesion, mut slope, mut most) = (f64::INFINITY, f64::INFINITY, 0.0_f64);
+        for byte in first..=first + (STEP - 1) {
+            let soil = Condition::wet(f64::from(byte) / 255.0).soil(kind, Meters::new(1.0));
+            let rubs = libm::tan(soil.friction.value());
+            (cohesion, slope, most) = (cohesion.min(soil.cohesion.value()), slope.min(rubs), most.max(rubs));
+        }
+        // The water in a crack takes the most from the soil that rubs the most, and in the crack of a crest it may be soil of any other step's.
+        let left = flooded_crack(Radians::new(libm::atan(most.max(STEEPEST))), PascalsPerMeter::new(gamma));
+        *out = [1.0, left].map(|left| {
+            [1.0, core::f64::consts::SQRT_2].map(|step| {
+                [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0].map(|cells| {
+                    // A face that is more than the settling higher than it holds is one that fails.
+                    0.99 * planar((cohesion * left, slope), gamma, cells * step * CELL.value()) / UNIT.value() + SETTLE
+                })
+            })
+        });
+    }
+    out
+}
+
+/// A slope of friction no soil has more of: 60°'s.
+const STEEPEST: f64 = 1.733;
+
+/// [`stable_height`] in one sum, in soil whose friction has the slope `rubs`: with `K = 4 c cos φ / γ + r cos φ` Culmann's balance
+/// `γ (L − r cos φ − h sin φ) = 4 c cos φ`, `L² = h² + r²`, is a quadratic in the height.
+fn planar((cohesion, rubs): (f64, f64), unit_weight: f64, run: f64) -> f64 {
+    let cos = 1.0 / libm::sqrt(1.0 + rubs * rubs);
+    let k = (4.0 * cohesion / unit_weight + run) * cos;
+    (rubs * cos * k + libm::sqrt((k * k - run * run * cos * cos).max(0.0))) / (cos * cos)
 }
 
 /// See [`Holds::sure`]: Culmann's height of a vertical face with no friction, `4 c / γ`, which no face of the same cohesion and weight holds less
@@ -272,18 +324,60 @@ fn plan_patch(
         let near = PatchKey::of(CellPos::new(o.x + by.x, o.z + by.z));
         world.patches.get(near).is_some_and(|patch| !patch.is_dry())
     });
+    let by_water = soaked || !shores.is_empty();
+    // The ground's own moisture under each of the patch's blocks, looked up once.
+    let under = [(0, 0), (1, 0), (0, 1), (1, 1)]
+        .map(|(x, z)| world.ground.base_moisture(CellPos::new(o.x + x * BLOCK_CELLS, o.z + z * BLOCK_CELLS)));
+    let mut bounds = Bounds { holds, dry, by_water, last: None };
     let holds = (holds, dry, soaked);
     for (z, mut row) in (0..PATCH_CELLS).zip(steep) {
         while row != 0 {
             let x = i64::from(row.trailing_zeros());
             row &= row - 1;
             let spot = Spot::on(world, CellPos::new(o.x + x, o.z + z), Some(patch), 0);
-            if let Some(c) = plan_cell(world, &spot, holds, &shores, &around) {
+            let block = usize::try_from(2 * (z / BLOCK_CELLS) + x / BLOCK_CELLS).unwrap_or(0);
+            let under = under.get(block).copied().unwrap_or(0);
+            if let Some(c) = plan_cell(world, &spot, holds, (&mut bounds, under), &shores, &around) {
                 out.push(c);
             }
         }
     }
     out
+}
+
+/// How far down the toes round one crest of a patch after another may lie before it is worth a look ([`Holds::dry`]).
+struct Bounds<'a> {
+    holds: &'a Holds,
+    /// Whether no ground water stands behind the patch's faces, and whether open water stands by them or has.
+    dry: bool,
+    by_water: bool,
+    /// The last crest's, by its kind, the steps of the moisture in its topsoil and under it, and the rain in its crack: most are the next one's too.
+    last: Option<([usize; 4], Limits)>,
+}
+
+impl Bounds<'_> {
+    /// Those of a crest of `kind` with this moisture in its topsoil and `under` it.
+    fn of(&mut self, kind: SoilKind, [topsoil, under]: [u8; 2]) -> Option<&Limits> {
+        let (kind, cracked) = (kind.index(), usize::from(topsoil >= POURING));
+        let step = |byte: u8| usize::from(byte / STEP);
+        let key = [kind, step(topsoil), step(under), cracked];
+        if self.last.is_none_or(|(last, _)| last != key) {
+            let limits = if !self.dry {
+                [[SETTLE; 8]; 2]
+            } else if self.by_water {
+                *self.holds.wet.get(kind)?.get(cracked)?
+            } else {
+                // The weather's water in the topsoil and the ground's own under it: a face that holds by both holds by any mean of them.
+                let rows = self.holds.dry.get(kind)?;
+                let [mut limits, under] =
+                    [*rows.get(step(topsoil))?.get(cracked)?, *rows.get(step(under))?.get(cracked)?];
+                limits.as_flattened_mut().iter_mut().zip(under.as_flattened()).for_each(|(a, b)| *a = a.min(*b));
+                limits
+            };
+            self.last = Some((key, limits));
+        }
+        self.last.as_ref().map(|(_, limits)| limits)
+    }
 }
 
 /// Whether the crest at `spot` fails, and by how much; `dry` where no ground water stands behind it, `soaked` where open water stands by it or has left
@@ -292,6 +386,7 @@ fn plan_cell(
     world: &World,
     spot: &Spot,
     (holds, dry, soaked): (&Holds, bool, bool),
+    (bounds, under): (&mut Bounds<'_>, u8),
     shores: &[Shore],
     around: &Around,
 ) -> Option<Cave> {
@@ -301,10 +396,9 @@ fn plan_cell(
     let gentle = if dry { *holds.gentle.get(kind.index())? } else { 0.0 };
     // Most crests of a heap or a hollow lie flatter than their own kind of soil rubs.
     let top = exact(bank)?;
-    // Nor does one fail that is lower than any face of its kind holds: a rut's.
-    let cracked = usize::from(spot.moisture() >= POURING);
-    let sure = if dry { *holds.sure.get(kind.index())?.get(cracked)? } else { 0.0 };
-    if !around.stands_over(cell, top, (gentle, sure.max(SETTLE))) {
+    // Nor does one fail that is lower than any face of its kind holds by its water: a rut's.
+    let limits = bounds.of(kind, [spot.moisture(), under])?;
+    if !around.stands_over(cell, top, limits) {
         return None;
     }
     // Read once a face stands under it, and nothing of it where its kind's own table holds.

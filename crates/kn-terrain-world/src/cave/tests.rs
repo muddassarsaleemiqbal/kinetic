@@ -1,7 +1,9 @@
-use kn_terrain_soil::{SoilKind, buoyant_density, culmann_height, flooded_crack, saturated_density, wet_strength};
+use kn_terrain_soil::{
+    Condition, SoilKind, buoyant_density, culmann_height, flooded_crack, saturated_density, wet_strength,
+};
 use kn_units::{Meters, Pascals, PascalsPerMeter, Radians};
 
-use crate::cave::pass::{sure, surest};
+use crate::cave::pass::{by_moisture, sure, surest};
 use crate::cave::{GRAVITY, cave_pass, stable_height};
 use crate::coord::{CELL, CellPos};
 use crate::macro_tile::MacroMap;
@@ -272,5 +274,39 @@ fn the_shortest_run_a_crest_looks_along_holds_more_than_a_vertical_face() {
                 }
             }
         }
+    }
+}
+
+/// No face of any kind, by any water in its topsoil and any other's under it and at any run and way the march looks, holds less than what its crest
+/// is passed over by; and where it is of one moisture, that is within 3 % of what it holds for most.
+#[test]
+fn a_face_passed_over_for_its_run_holds() {
+    for kind in SoilKind::ALL {
+        let (bounds, gamma) = (by_moisture(kind), gamma(kind));
+        let at = |byte: u8| {
+            let soil = Condition::wet(f64::from(byte) / 255.0).soil(kind, Meters::new(1.0));
+            (soil.cohesion.value(), libm::tan(soil.friction.value()))
+        };
+        let (mut near, mut looked) = (0, 0);
+        for (over, under) in (3..=u8::MAX).step_by(12).flat_map(|a| [a, 0, 100, 255].map(|b| (a, b))) {
+            let ((c0, t0), (c1, t1)) = (at(over), at(under));
+            let (c, friction) = (0.5 * (c0 + c1), Radians::new(libm::atan(0.5 * (t0 + t1))));
+            let bounds = [over, under].map(|byte| &bounds[usize::from(byte / 8)]);
+            for (n, c) in [c, c * flooded_crack(friction, gamma)].into_iter().enumerate() {
+                for (diagonal, cells) in [(0, 0_u8), (0, 3), (0, 7), (1, 0), (1, 7)] {
+                    let step = [1.0, core::f64::consts::SQRT_2][diagonal] * CELL.value();
+                    let run = Meters::new((f64::from(cells) + 1.0) * step);
+                    let holds = stable_height(Pascals::new(c), friction, gamma, run).value() * 25_000.0;
+                    let bound =
+                        bounds.map(|b| b[n][diagonal][usize::from(cells)]).into_iter().fold(f64::INFINITY, f64::min);
+                    assert!(holds + 25.0 >= bound, "{kind:?} {over} {under} over {cells}: {holds} {bound}");
+                    if over == under && n == 0 {
+                        looked += 1;
+                        near += u32::from(bound >= 0.97 * holds);
+                    }
+                }
+            }
+        }
+        assert!(2 * near >= looked, "{kind:?}: {near} of {looked}");
     }
 }

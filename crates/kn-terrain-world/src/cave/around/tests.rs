@@ -18,7 +18,7 @@ fn every_crest_over_a_steep_toe_is_told() {
             for x in 0..PATCH_CELLS {
                 let cell = CellPos::new(MARCH + x, z);
                 let is = row >> x & 1 == 1;
-                let does = around.stands_over(cell, around.at(cell).unwrap(), (0.25, 25.0));
+                let does = around.stands_over(cell, around.at(cell).unwrap(), &limits(0.25, 25.0));
                 assert!(is || !does, "{cell:?}");
                 told += i32::from(is);
                 stand += i32::from(does);
@@ -47,7 +47,7 @@ fn every_crest_high_over_a_toe_is_told() {
         for (z, row) in (MARCH..).zip(high) {
             for x in 0..PATCH_CELLS {
                 let cell = CellPos::new(MARCH + x, z);
-                let does = around.stands_over(cell, around.at(cell).unwrap(), (0.0, least));
+                let does = around.stands_over(cell, around.at(cell).unwrap(), &limits(0.0, least));
                 assert!(row >> x & 1 == 1 || !does, "{cell:?}");
                 stand += u32::from(does);
             }
@@ -55,5 +55,13 @@ fn every_crest_high_over_a_toe_is_told() {
         let told: u32 = high.iter().map(|row| row.count_ones()).sum();
         // The pit's cells lie in four squares of eight by eight at most, and sixteen see those.
         assert!(stand > 0 && told < 1_024, "{stand} {told}");
+    }
+}
+
+/// The steps through the lists are those of the directions.
+#[test]
+fn each_direction_steps_to_its_own_next_cell() {
+    for (d, next) in DIRS.iter().zip(NEXT) {
+        assert_eq!(i64::try_from(next).unwrap(), d.dz * ACROSS + d.dx);
     }
 }

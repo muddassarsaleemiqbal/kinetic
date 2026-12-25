@@ -4,7 +4,7 @@
 use kn_units::Meters;
 
 use crate::coord::{BLOCK_CELLS, BlockKey, CellPos, PatchKey, UNIT};
-use crate::loose::LooseBlock;
+use crate::loose::{Heights, LooseBlock};
 use crate::macro_tile::Nodes;
 use crate::patch::FinePatch;
 use crate::world::{Spot, World};
@@ -16,7 +16,7 @@ const _: () = assert!(BLOCK_CELLS == 16);
 /// What the 16 by 16 cells of a loose block lie on and under.
 struct Square<'a> {
     patch: Option<&'a FinePatch>,
-    loose: Option<&'a LooseBlock>,
+    loose: Option<Heights<'a>>,
     nodes: Nodes,
 }
 
@@ -32,7 +32,7 @@ impl Square<'_> {
             let east = (from.x..).take(cells);
             out.extend(east.map(|x| (self.nodes.height_units(CellPos::new(x, from.z)), 0.0)));
         }
-        if let (Some(loose), Some(read)) = (self.loose, out.get_mut(start..)) {
+        if let (Some(loose), Some(read)) = (&self.loose, out.get_mut(start..)) {
             let mut heights = [0.0; BLOCK_ROW];
             loose.add_units(from.in_block(), heights.get_mut(..cells).unwrap_or(&mut []));
             read.iter_mut().zip(heights).for_each(|((_, high), units)| *high = units);
@@ -49,7 +49,7 @@ impl Square<'_> {
             let units = self.nodes.heights_from(from).map(|units| i32::try_from(units).map_or(f64::NAN, f64::from));
             out.iter_mut().zip(units).for_each(|(high, units)| *high = units);
         }
-        if let Some(loose) = self.loose {
+        if let Some(loose) = &self.loose {
             loose.add_units(from.in_block(), out);
         }
     }
@@ -211,7 +211,7 @@ impl World {
     fn square(&self, cell: CellPos) -> Square<'_> {
         Square {
             patch: self.patches.get(PatchKey::of(cell)),
-            loose: self.loose.get(BlockKey::of(cell)),
+            loose: self.loose.get(BlockKey::of(cell)).map(Heights::of),
             nodes: self.ground.nodes(cell),
         }
     }

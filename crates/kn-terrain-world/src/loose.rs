@@ -3,4 +3,5 @@
 
 mod block;
 
+pub(crate) use block::Heights;
 pub use block::{BLOCK_AREA, LooseBlock};
