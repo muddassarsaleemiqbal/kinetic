@@ -35600,6 +35600,19 @@ dynamometer, a genset, a winch, a vehicle) and still to be written. The three he
 because each has an answer in closed form and can be put to SciPy as well, so each is checked twice
 over by things that know nothing about the engine.
 
-The tool is now 37 cases, 0 failed, 0 skipped for want of a tool, 32 of them checked by ngspice or
-SciPy beside the engine, and it runs in 15 seconds.
+- **MCH-04, a cylinder rolling down a slope.** A 0.25 m solid cylinder on 20° with steel's friction,
+  far above the third of the slope's tangent that rolling without slipping needs. A free solid
+  cylinder's centre takes `g sin θ / (1 + I/mr²)`, two thirds of `g sin θ` (Meriam & Kraige, section
+  6/4). After 2 s the engine has rolled 4.472096 m at 4.472096 m/s against the hand values
+  4.472096 and 4.472096, and the difference between its speed and its rim's is zero to six decimal
+  places. The engine's rolling contact, which every wheel in the game stands on, is right.
+
+The readings came back far inside the tolerances they were written with, so all four cases were
+then tightened to what the engine actually achieves with about a hundredfold of headroom: the
+pendulum and the free body's cross spin to 0.02 % and 0.01 %, the sliding and rolling distances and
+speeds to 0.1 %. A case that passes by a factor of a thousand is not a check, and these now have to
+be met rather than merely cleared.
+
+The tool is now 38 cases, 0 failed, 0 skipped for want of a tool, 33 of them checked by ngspice or
+SciPy beside the engine, and it runs in 16 seconds.
 

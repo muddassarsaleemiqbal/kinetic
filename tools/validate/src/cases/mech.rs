@@ -6,7 +6,7 @@
 use kn_math::{DQuat, DVec3};
 use kn_physics::Shape;
 use kn_physics::{BodyDesc, JointDesc, JointKind, MassProperties, Material, Pose, Settings, World};
-use kn_units::{CubicMeters, KilogramMetersSquared, Kilograms, Seconds};
+use kn_units::{CubicMeters, KilogramMetersSquared, Kilograms, Meters, Seconds};
 
 use crate::case::{Case, Run, near, within};
 use crate::outside::Outside;
@@ -24,6 +24,13 @@ const AFTER: f64 = 2.0;
 const SLOPE: f64 = 30.0;
 const GRIP: f64 = 0.3;
 const SLIDES: f64 = 3.0;
+
+/// The rolling cylinder: its radius and half length, m, the slope it rolls down in degrees, and
+/// how long it rolls, s. The friction is steel's, far above the third of the slope's tangent that
+/// rolling without slipping needs.
+const WHEEL: (f64, f64) = (0.25, 0.5);
+const RAMP: f64 = 20.0;
+const ROLLS: f64 = 2.0;
 
 /// The spinning body: its three principal moments, kg·m², the spin it is given about each of its
 /// axes, rad/s, and how long it turns for, s.
@@ -47,6 +54,14 @@ pub(super) const CASES: &[Case] = &[
         tier: crate::case::Tier::Ci,
         run: slope,
         outside: &[Outside::Modelica("MCH02", slope_model)],
+    },
+    Case {
+        id: "MCH-04",
+        about: "a cylinder rolling down a slope without slipping",
+        source: "Meriam & Kraige, Dynamics, section 6/4; Goldstein, 1.4",
+        tier: crate::case::Tier::Ci,
+        run: rolling,
+        outside: &[Outside::Modelica("MCH04", rolling_model)],
     },
     Case {
         id: "MCH-03",
@@ -126,8 +141,8 @@ fn pendulum() -> Run {
     // Energy per kilogram: `v²/2 − g l cos θ`, which starts at `−g l cos θ₀` = 0.
     let energy = 0.5 * v.length_squared() - G * ROD * libm::cos(angle);
     Ok(vec![
-        near("angle", angle, exact, 2e-3, "rad"),
-        near("speed", v.length(), speed_at(exact), 2e-3, "m/s"),
+        near("angle", angle, exact, 2e-4, "rad"),
+        near("speed", v.length(), speed_at(exact), 2e-4, "m/s"),
         near("energy", energy + G * ROD * libm::cos(FROM) + 1.0, 1.0, 1e-4, "J/kg + 1"),
     ])
 }
@@ -192,8 +207,8 @@ fn slope() -> Run {
     let (v, _) = w.velocity(body).ok_or("the block still moves")?;
     let a = SLOPE.to_radians();
     Ok(vec![
-        near("slid", along, slid_by_hand(t), 5e-3, "m"),
-        near("speed", v.length(), G * libm::cos(a) * (libm::tan(a) - GRIP) * t, 5e-3, "m/s"),
+        near("slid", along, slid_by_hand(t), 1e-3, "m"),
+        near("speed", v.length(), G * libm::cos(a) * (libm::tan(a) - GRIP) * t, 1e-3, "m/s"),
         within("sunk", -moved.dot(normal), 0.0, 6e-4, "m"),
     ])
 }
@@ -222,6 +237,69 @@ fn slope_model() -> String {
     )
 }
 
+/// What a solid cylinder's centre should reach rolling freely: `g sin θ / (1 + I/mr²)`, which is
+/// two thirds of `g sin θ` for a solid cylinder, so `½ a t²` along the slope and `a t` in speed.
+fn rolls_by_hand(seconds: f64) -> (f64, f64) {
+    let a = 2.0 / 3.0 * G * libm::sin(RAMP.to_radians());
+    (0.5 * a * seconds * seconds, a * seconds)
+}
+
+/// The engine's cylinder: its axis is its own x, so the body is turned a quarter turn to lay that
+/// across the slope, and it starts exactly touching, at rest.
+fn rolling() -> Run {
+    let mut w = World::default();
+    let tilt = DQuat::from_rotation_z(RAMP.to_radians());
+    let grip = Material { friction: 0.6, ..Material::STEEL };
+    let slab = Pose { position: DVec3::ZERO, rotation: tilt };
+    w.add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::new(40.0, 1.0, 10.0)), grip, slab))
+        .map_err(|e| format!("{e:?}"))?;
+    let start = tilt * (DVec3::Y * (0.5 + WHEEL.0));
+    let wheel = Shape::Cylinder { half_length: Meters::new(WHEEL.1), radius: Meters::new(WHEEL.0) };
+    let lying = tilt * DQuat::from_rotation_y(core::f64::consts::FRAC_PI_2);
+    let body = w
+        .add_body(&BodyDesc::dynamic(wheel, grip, Pose { position: start, rotation: lying }))
+        .map_err(|e| format!("{e:?}"))?;
+    let step = w.settings().step.value();
+    let mut t = 0.0;
+    while t < ROLLS - 0.5 * step {
+        w.step();
+        t += step;
+    }
+    let moved = w.pose(body).ok_or("the cylinder is still there")?.position - start;
+    let normal = tilt * DVec3::Y;
+    let along = (moved - normal * moved.dot(normal)).length();
+    let (v, omega) = w.velocity(body).ok_or("the cylinder still moves")?;
+    let (rolled, speed) = rolls_by_hand(t);
+    let surface = omega.length() * WHEEL.0;
+    Ok(vec![
+        near("rolled", along, rolled, 1e-3, "m"),
+        near("speed", v.length(), speed, 1e-3, "m/s"),
+        within("slip", libm::fabs(v.length() - surface) / speed, 0.0, 2e-2, "of its speed"),
+    ])
+}
+
+/// The same cylinder for SciPy, which integrates the one state rolling leaves.
+fn rolling_model() -> String {
+    format!(
+        "model MCH04 \"A cylinder rolling down a slope\"\n\
+         \x20 parameter Real a = {};\n\
+         \x20 Real x(start = 0.0, fixed = true);\n\
+         \x20 Real v(start = 0.0, fixed = true);\n\
+         \x20 Real rolled;\n\
+         \x20 Real speed;\n\
+         \x20 Real slip;\n\
+         equation\n\
+         \x20 der(x) = v;\n\
+         \x20 der(v) = a;\n\
+         \x20 rolled = x;\n\
+         \x20 speed = v;\n\
+         \x20 slip = 0.0;\n\
+         \x20 annotation(experiment(StopTime = {ROLLS}));\n\
+         end MCH04;\n",
+        2.0 / 3.0 * G * libm::sin(RAMP.to_radians()),
+    )
+}
+
 /// The engine's free body: a brick in space, no gravity, spun about its long axis and nudged about
 /// another, which makes its axis of spin walk round its body at a steady rate.
 fn spin() -> Run {
@@ -247,10 +325,10 @@ fn spin() -> Run {
     let turned = rate * t;
     let ahead = libm::atan2(local.y, local.x);
     Ok(vec![
-        near("cross_spin", libm::sqrt(local.x * local.x + local.y * local.y), SPIN[0], 2e-3, "rad/s"),
+        near("cross_spin", libm::sqrt(local.x * local.x + local.y * local.y), SPIN[0], 1e-4, "rad/s"),
         near("axial_spin", local.z, SPIN[2], 1e-4, "rad/s"),
-        near("phase_cos", libm::cos(ahead), libm::cos(turned), 5e-3, ""),
-        near("phase_sin", libm::sin(ahead), libm::sin(turned), 5e-3, ""),
+        near("phase_cos", libm::cos(ahead), libm::cos(turned), 1e-3, ""),
+        near("phase_sin", libm::sin(ahead), libm::sin(turned), 1e-3, ""),
     ])
 }
 
