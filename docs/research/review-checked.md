@@ -45,6 +45,8 @@ What is shown agrees with what is solved. Three faults of the labs (decision 157
 1. **Fault: a grip with give that may hold nothing stayed bent** (`series.rs`). With no load on it a tyre's or a track's grip was kept at whatever the wheel had moved since, and pushed the wrong way for a step when the load came back (decision 1544).
 2. **Fault: the same for one whose limit goes by its load.** The two threw a wagon with a burnt-off axle clear of its rails from each of 12 starts, where three of its axles should stay on (decision 1544).
 
+3. **Fault: a ball joint's dry friction was held about each of three axes for itself**, up to 1.73 times the torque it has, and held a spinning ball against a push across its spin (`turning.rs`, `rows.rs`; decision 1571).
+
 Read besides: `rows.rs`, `loose.rs`, `held.rs` and what is under it, `keep.rs`. Nothing wrong there.
 
 ## What went back

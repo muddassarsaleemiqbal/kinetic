@@ -2,7 +2,7 @@
 //!
 //! A tree joint's friction row is on its coordinate (`rows.rs`, `joint_rows`). A loop joint has none: its row turns its
 //! two bodies against each other, about the pin's axis or, for a ball, about each of the world's, bounded by the
-//! breakaway torque. Sticking, it holds the turn between them where its velocity takes it from the substep's start,
+//! breakaway torque, a ball's three together (`block/ball.rs`). Sticking, it holds the turn between them where its velocity takes it from the substep's start,
 //! as a tree joint's does (`project.rs`), so a linkage held by its pins' friction does not creep; the turn at the
 //! start is kept with the joint (`JointEntry::turned`), a body having no coordinate to read it from. Slipping, it
 //! leaves its place to the rows that keep the loop shut.

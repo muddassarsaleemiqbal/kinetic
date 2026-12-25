@@ -104,7 +104,7 @@ pub struct Compliance {
 /// Dry (Coulomb) friction in a joint's free motion: the torque or force needed to move it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct JointFriction {
-    /// Breakaway torque for hinges and balls.
+    /// Breakaway torque for hinges and balls: a ball's whole, about whatever axis it turns.
     pub torque: NewtonMeters,
     /// Breakaway force for sliders.
     pub force: Newtons,

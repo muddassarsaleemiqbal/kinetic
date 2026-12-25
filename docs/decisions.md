@@ -37609,3 +37609,13 @@ Second readings of `kn-lab-person` and `kn-lab-air-water`, two of the crates dra
 3. **A craft that starts again was out of the picture.** After a bench's last act its craft goes back to its start; it was drawn there while the camera stood where the craft had been until the next beat, a sixtieth of a second later, or for good while the lab was held. And three boats (the stern drive's, the one cooled by the sea, the one at the
    quay) and the coast's chart were not drawn afresh at all, so one picture showed them on their way back. The camera is put by the craft in the same picture (`Flyer::jump`), and an act after which the craft stands elsewhere draws it afresh.
 
+## 1571. A ball joint's dry friction is one torque against its turn (`kn-constraint` `block/ball.rs`; `docs/roadmap/phase-1-gate.md` W4) (2026-12-25)
+
+A ball joint's breakaway torque was held about each of three axes for itself, a tree's in its frame and a loop's in the world's. So a hitch of 250 N·m held up to 433 on the slant, by how it stood to the axes; a ball that ran down turned its axis on the way; and one that spun about one axis held any push across it, where a
+real one's friction is all spent on its spin. The contacts' friction had the same fault once (round 12, finding 4).
+
+**Now** the three rows are solved together. Free first: within the torque, it sticks. Else it slides with all of it against its slip, the point of the sphere `|x| <= T h` where the block's energy is least, turned there by proximal steps (`series.rs` does a tyre's ellipse so). What a sliding row then has is its bound, so the projection and the
+half impulse of a slide (`Slid`) go by it as before; a sticking one's bound is the room that the two others leave it. A hinge and a slider have one axis and are as they were.
+
+**By hand**, for a joint in a tree and one that closes a loop: a steel ball of 0.2 m that spins at 10 rad/s about (3, 4, 12) against 40 N·m is slowed at `T / I` about that axis at every step of a second, to 0.02 rad/s, and then stands. Spinning at 20 rad/s and pushed across by a tenth of `T`, it turns across at a tenth of its rate; before, never.
+

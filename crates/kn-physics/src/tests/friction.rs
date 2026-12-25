@@ -469,3 +469,69 @@ fn a_hinge_breaks_away_the_way_it_is_pushed() {
         assert!((angle.value() / (0.5 * alpha * t * t) - 1.0).abs() < 2e-3, "{angle:?} at {t}");
     }
 }
+
+/// A steel ball of 0.2 m on a ball joint to a fixed post, in no gravity, the joint a tree's or closing a loop, with `torque` of
+/// dry friction in N·m, spinning at `rate`: the world, the ball and its moment of inertia about any axis.
+fn spinner(looped: bool, torque: f64, rate: DVec3) -> (World, crate::BodyId, f64) {
+    let mut w = World::new(crate::Settings { gravity: DVec3::ZERO, ..crate::Settings::default() });
+    let post = w.add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::splat(0.1)), Material::STEEL, Pose::IDENTITY)).unwrap();
+    let ball = Shape::Sphere { radius: Meters::new(0.2) };
+    let ball = BodyDesc { angular_velocity: rate, ..BodyDesc::dynamic(ball, Material::STEEL, Pose::IDENTITY) };
+    let ball = w.add_body(&ball).unwrap();
+    w.ignore_contacts(post, ball);
+    let mut d = joint_here(&w, JointKind::Ball, post, ball, DVec3::ZERO, DVec3::X);
+    if looped {
+        let _ = w.add_joint(post, ball, &d).unwrap();
+    }
+    d.friction =
+        crate::JointFriction { torque: kn_units::NewtonMeters::new(torque), ..crate::JointFriction::default() };
+    let _ = w.add_joint(post, ball, &d).unwrap();
+    let mass = 4.0 / 3.0 * core::f64::consts::PI * 0.2_f64.powi(3) * Material::STEEL.density.value();
+    (w, ball, 0.4 * mass * 0.2 * 0.2)
+}
+
+/// A ball joint's dry friction is one torque of `T`, however it turns: it points against the turn. A steel ball of 263 kg that
+/// spins about an oblique axis is slowed at `T / I` about that same axis, and stands still `I w / T` later. Bounded about
+/// each of three axes for itself, the friction was up to 1.73 times what the joint has, and turned the axis on its way.
+#[test]
+fn a_balls_friction_is_one_torque_against_its_turn() {
+    for looped in [false, true] {
+        let way = DVec3::new(3.0, 4.0, 12.0) / 13.0;
+        let (mut w, ball, inertia) = spinner(looped, 40.0, way * 10.0);
+        let slows = 40.0 / inertia;
+        for step in 1..=240 {
+            w.step();
+            let spin = w.velocity(ball).unwrap().1;
+            let hand = way * (10.0 - slows * f64::from(step) / 240.0);
+            assert!((spin - hand).length() < 0.02, "loop {looped}, step {step}: it turns at {spin}, by hand {hand}");
+        }
+        for _ in 0..240 * 2 {
+            w.step();
+        }
+        let left = w.velocity(ball).unwrap().1.length();
+        assert!(left < 1e-9, "loop {looped}: it still turns at {left}");
+    }
+}
+
+/// What spins one way gives way to any push the other: a ball that spins at 20 rad/s in a joint with 40 N·m of friction, pushed
+/// across its spin by a tenth of that torque, turns that way until the friction's share there is that tenth, at 2 rad/s. Held
+/// about each axis for itself it never moved.
+#[test]
+fn a_ball_that_spins_gives_way_across_its_spin() {
+    for looped in [false, true] {
+        let (mut w, ball, _) = spinner(looped, 40.0, DVec3::X * 20.0);
+        for _ in 0..240 * 6 {
+            // The spin kept up, and 4 N·m across it.
+            for (torque, lever) in [(DVec3::X * 40.0, DVec3::Y), (DVec3::Y * 4.0, DVec3::Z)] {
+                // Two forces as far to either side of its middle.
+                let force = torque.cross(lever) * 0.5;
+                w.apply_force(ball, force, lever);
+                w.apply_force(ball, -force, -lever);
+            }
+            w.step();
+        }
+        let spin = w.velocity(ball).unwrap().1;
+        let share = spin.y / spin.length();
+        assert!((share - 0.1).abs() < 0.01, "loop {looped}: it turns at {spin}");
+    }
+}

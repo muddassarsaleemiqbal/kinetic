@@ -13,6 +13,7 @@ use crate::part::Part;
 use kn_articulation::ExternalKind;
 
 mod active;
+mod ball;
 mod branch;
 mod contacts;
 pub(crate) mod coulomb;
@@ -454,11 +455,15 @@ impl Part<'_> {
             }
         }
         let couples = coulomb::couples(rows, &block.rows, relaxing);
+        // A ball joint's friction is one torque (`block/ball.rs`).
+        let friction = |j: usize| self.joints.get(j).map(|j| h * j.desc.friction.torque.value());
+        let balls = ball::balls(rows, &block.rows, relaxing, friction);
+        let round: Vec<bool> = (0..n).map(|k| balls.iter().any(|b| b.has(k))).collect();
         // A large block is solved again from the answer it last had, a change or two away as its pairs' forces and
         // its caps move, where the substep's start can be thirty (`LARGE`).
         let mut last = previous.clone();
-        kn_body::profile::phase("blk.dense", || {
-            coulomb::solve(&terms, &couples, (&previous, h), |terms| {
+        let mut answer = |terms: &[Terms]| {
+            coulomb::solve(terms, &couples, (&previous, h), |terms| {
                 crate::series::within_ellipses(
                     terms,
                     &pairs,
@@ -483,7 +488,13 @@ impl Part<'_> {
                     |round, x| ties.is_empty().then(|| slides::settle((m.dense(), &base), (terms, &alone), round, x)),
                 )
             })
-        })
+        };
+        let x = kn_body::profile::phase("blk.dense", || {
+            let rates = |x: &[f64]| ties.is_empty().then(|| residual(&m, &base, x, &round));
+            ball::solve(&terms, &balls, (rates, &diag), &mut answer)
+        });
+        ball::keep(rows, &block.rows, &balls, &x);
+        x
     }
 
     /// Gives a block's rows their new impulses `x` and applies each change, marking the trees it moves in `touched`.
