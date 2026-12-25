@@ -36489,3 +36489,18 @@ five runs in turn, the ground falls from 28.92 ms to 25.72 (a ninth). The relaxa
 which is right: it is doing real work, 5,800 cells flowing a pass in that scene. Every one of the eleven hashed
 scenes comes out to the same hash as main, and the pass's own tests, which include a trench in sand that must cave
 and a look that must miss no face, still pass.
+
+## 1610. Loose bodies' contacts are to be solved in single precision, with every place kept relative (`kn-constraint` `lone/`; a design, not yet built; gate row F4) (2026-12-25)
+
+**Context.** With two sweeps and even substeps Box3D was still 25 to 30 times faster on its pyramid (§1560, the factors report), nearly all of it in the cost of one contact. The question was whether double precision makes that unavoidable.
+
+**Decision.** It does not. Islands of loose bodies alone are to be solved in 32 bits, eight contacts at a time, with rows made once a step and friction point by point, and everything a sweep reads kept relative to the bodies and to the step's start. The world's poses, and everything with a joint, a rope or a machine, stay in 64 bits.
+The design, its files and its order are in `docs/design/loose-contacts.md`; the private copy that was measured is `tools/beside/factors/single.patch`.
+
+**Why.** At the same error the pyramid falls from 125 to 24 ms a frame, 5,120 cubes from 32 to 13 and Kinetic's pile from 6.8 to 2.1. The slope, plate, arch, big card tower and heavy-on-light stacks read as in 64 bits, or better with a third sweep. The bits are the same on 1, 2 and 4 threads and with registers of either width, and places 6,378 km from the origin change nothing that they do not change in 64 bits.
+
+**Corrected.** The factors report said that rows made once a step drop the arch and the tower, and that friction point by point lets a block slide. Both were faults of the trial. The first is traced: the sticking anchor's error was read once and applied in every substep. The second is not traced; done as in the design it does not happen.
+
+**Rejected.** *Wider registers in 64 bits:* 96 to 88 ms on the pyramid and nothing on the cubes. *The whole engine in 32 bits:* places far from the origin and the machines' solves need 64, and neither is what a pile pays for.
+
+**Left.** The split by island is not tried (the copy switches the whole world), nor is the Mac. Row F4 still fails, by 5.4, 4.8 and 2.7, and half to three quarters of a frame is now finding contacts and making lists.

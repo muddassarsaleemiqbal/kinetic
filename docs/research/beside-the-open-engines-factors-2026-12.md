@@ -11,8 +11,8 @@ No engine code was changed on main.
   follow a body's motion. The pyramid goes from 1,606 to 138 ms a frame and the cubes from 237 to 31.
 - **That leaves Box3D 25 to 30 times faster on the pyramid and 11 on the cubes.** What is left is the cost of one contact: Kinetic spends some 1,100 instructions
   on solving a contact point once, and Box3D 73.
-- **Two shortcuts that Box3D takes break Kinetic's lead in accuracy.** Friction solved for each point alone lets a block slide 3 m down a slope it should stand on. Rows made once a step and
-  kept drop the stone arch and the big card tower.
+- **Two shortcuts that Box3D takes looked as if they broke Kinetic's lead in accuracy, and do not** (corrected the same day). Friction solved for each point alone let a block slide 3 m down a slope it should stand on, and rows made once a step dropped the stone arch and the big card tower.
+  Both were faults of the trial. Done right, in [the design in single precision](../design/loose-contacts.md), both keep every case, and the pyramid falls to 24 ms, the cubes to 13.
 - **Fewer sweeps alone are not safe.** One sweep on two substeps is 3 to 4 times faster than today, but a block just under its friction angle then
   creeps 34 mm in five seconds, where today it creeps 0.07.
 
@@ -28,8 +28,8 @@ overlap of the cubes.
 | At most two sweeps, without the coarse, coupled and Newton steps | 245 | 74 mm | 67 | 37 mm | not tried |
 | 16 even substeps a frame, one biased pass, contacts of 120 Hz found once a frame | **138** | **40 mm** | **31** | **43 mm** | **yes**, but for the slope's 8.5 % |
 | One sweep in place of two | 103 | 41 mm | 26 | 36 mm | the slope slides 16 % too far, the plate turns 6 % too far |
-| Each point's friction alone | 65 | 45 mm | 21 | 35 mm | **no**: the block slides 3 m |
-| Rows made once a step | 50 | 49 mm | 18 | 39 mm | **no**: the arch needs 0.25 |
+| Each point's friction alone | 65 | 45 mm | 21 | 35 mm | the block slides 3 m: the trial's fault, see above |
+| Rows made once a step | 50 | 49 mm | 18 | 39 mm | the arch needs 0.25: the trial's fault, see above |
 | Box3D: 16 substeps, contacts of 120 Hz | 4.7 | 43 mm | 2.8 | 50 mm | see the main report |
 
 ## The causes, by what each buys
@@ -39,7 +39,7 @@ overlap of the cubes.
 | **1. Sweeps** | 6.4 | 2.4 | 32 against 2 plain ones. Kinetic solves each point 18.3 million times a frame, Box3D 2.0 million | A cap of 2 with the other settings of cause 2 |
 | **2. Uneven substeps** | 1.8 | 2.2 | The load split (§125) off, 16 even substeps on. The pyramid ran 19 a frame already, but 4 contact searches, 2 biased passes and 30 Hz contacts with them | Contacts of 120 Hz, 16 substeps, one biased pass and one search a frame, where a scene is loose bodies |
 | **3. Numbers: width and precision** | 3 to 4 | about 3 | In cache, Kinetic's shortest pass takes 22 ns a point and Box3D's 5.8. Box3D without its vectors is 3.2 times slower | Kinetic holds 2 numbers of 64 bits in a register, Box3D 8 of 32. See below |
-| **4. Friction of a whole face** | 1.6 | 1.3 | A pass of its own with each point's friction alone | **Keep it.** It is why Kinetic's plate stops where it should. Do its arithmetic once a substep, not in both passes |
+| **4. Friction of a whole face** | 1.6 | 1.3 | A pass of its own with each point's friction alone | Each point's friction on its own disk, which stops the plate where it should as well ([the design](../design/loose-contacts.md)) |
 | **5. Rows made again every substep** | 1.3 | 1.2 | Skipped after the first substep. `Bundle::refresh` is 14 % of all instructions, 28 % with its helpers | **Keep it, in lanes.** It works one contact at a time in plain numbers; four at a time changes no bit |
 | **6. Search boxes** | 1.0 | 1.4 to 1.6 | `Broad`'s boxes grow by speed × time on every side, and its cells are 2 m where the cubes are 2.3 m | Boxes along the motion; cells of about four bodies. The cells alone change no result and give 1.3 |
 | **7. Memory** | 1.5 | small | The same pass on 210, 1,035 and 5,050 cubes: 22, 45 and 52 ns a point in Kinetic, 5.8, 5.9 and 9.3 in Box3D | 810 bytes a contact against 436. The step's constant parts apart from what the passes write; anchors in 32 bits |
@@ -91,7 +91,7 @@ Four plain sweeps are the choice if the slope is to be right within 3 %; they co
 5. **Smaller contacts in memory**, up to 1.5 on large piles.
 6. **Then** the question of 32 bits.
 
-Steps 1 and 2 are measured. If 3 to 5 bought all they could, the pyramid would stand near 50 ms, 10 times Box3D's. That is an estimate. Gate row F4 asks for equal time at equal error, and nothing measured here gets there in 64 bits.
+Steps 1 and 2 are measured. If 3 to 5 bought all they could, the pyramid would stand near 50 ms, 10 times Box3D's. That is an estimate. Gate row F4 asks for equal time at equal error, and nothing measured here gets there in 64 bits. In 32 the solver nearly does, and contact finding is what is left ([the design](../design/loose-contacts.md)).
 
 ## To run it again
 

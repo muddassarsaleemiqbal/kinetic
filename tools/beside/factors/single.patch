@@ -1,0 +1,1140 @@
+diff --git a/Cargo.toml b/Cargo.toml
+index 86c5b4f..0eeb29e 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -135,7 +135,7 @@ parry3d-f64 = { version = "=0.31.1", features = ["enhanced-determinism"] }
+ wide = "=1.7.1"
+ 
+ [workspace.lints.rust]
+-unsafe_code = "forbid"
++unsafe_code = "allow"
+ missing_docs = "warn"
+ 
+ [workspace.lints.clippy]
+diff --git a/crates/kn-constraint/src/lone.rs b/crates/kn-constraint/src/lone.rs
+index 3cbfc64..b56d849 100644
+--- a/crates/kn-constraint/src/lone.rs
++++ b/crates/kn-constraint/src/lone.rs
+@@ -21,6 +21,7 @@ mod constraint;
+ mod multirate;
+ mod order;
+ mod ropes;
++mod single;
+ mod solve;
+ mod stages;
+ mod state;
+diff --git a/crates/kn-constraint/src/lone/single.rs b/crates/kn-constraint/src/lone/single.rs
+new file mode 100644
+index 0000000..c5b3de6
+--- /dev/null
++++ b/crates/kn-constraint/src/lone/single.rs
+@@ -0,0 +1,589 @@
++//! PROTOTYPE (tenth session, never on main): the packed solver's contacts in single precision, eight to a bundle, everything the
++//! passes read relative to the step's start and to the bodies, the world's own poses in double precision outside the step.
++#![allow(warnings, clippy::all, clippy::pedantic, clippy::nursery, clippy::restriction)]
++
++use std::cell::UnsafeCell;
++use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
++#[inline(always)] fn bytemuck_f(w: [u64; 4]) -> F { unsafe { core::mem::transmute(w) } }
++
++use kn_body::{BodyEntry, Pose};
++use kn_contact::ContactPoint;
++use kn_math::{DMat3, DQuat, DVec3};
++use rayon::prelude::*;
++use wide::f32x8 as F;
++
++use super::STILL;
++use super::bundle::Head;
++use super::state::{BodyMass, BodyState};
++use super::substep::Lone;
++
++const L: usize = 8;
++const BLOCK: usize = 8;
++const BODIES: usize = 128;
++const MAX_PUSH: f32 = 3.0;
++
++#[derive(Clone, Copy, Default, Debug)]
++struct V { x: F, y: F, z: F }
++impl V {
++    #[inline(always)] fn add(self, o: V) -> V { V { x: self.x + o.x, y: self.y + o.y, z: self.z + o.z } }
++    #[inline(always)] fn sub(self, o: V) -> V { V { x: self.x - o.x, y: self.y - o.y, z: self.z - o.z } }
++    #[inline(always)] fn mul(self, s: F) -> V { V { x: self.x * s, y: self.y * s, z: self.z * s } }
++    #[inline(always)] fn dot(self, o: V) -> F { self.x * o.x + self.y * o.y + self.z * o.z }
++    #[inline(always)] fn cross(self, o: V) -> V {
++        V { x: self.y * o.z - self.z * o.y, y: self.z * o.x - self.x * o.z, z: self.x * o.y - self.y * o.x }
++    }
++    fn of(v: [DVec3; L]) -> V {
++        V { x: F::new(v.map(|v| v.x as f32)), y: F::new(v.map(|v| v.y as f32)), z: F::new(v.map(|v| v.z as f32)) }
++    }
++}
++#[derive(Clone, Copy, Default, Debug)]
++struct Sym { xx: F, yy: F, zz: F, xy: F, xz: F, yz: F }
++impl Sym {
++    fn of(m: [DMat3; L]) -> Sym {
++        Sym {
++            xx: F::new(m.map(|m| m.x_axis.x as f32)), yy: F::new(m.map(|m| m.y_axis.y as f32)), zz: F::new(m.map(|m| m.z_axis.z as f32)),
++            xy: F::new(m.map(|m| m.y_axis.x as f32)), xz: F::new(m.map(|m| m.z_axis.x as f32)), yz: F::new(m.map(|m| m.z_axis.y as f32)),
++        }
++    }
++    #[inline(always)] fn mul(&self, v: V) -> V {
++        V {
++            x: self.xx * v.x + self.xy * v.y + self.xz * v.z,
++            y: self.xy * v.x + self.yy * v.y + self.yz * v.z,
++            z: self.xz * v.x + self.yz * v.y + self.zz * v.z,
++        }
++    }
++}
++
++/// A body: velocity, spin; displacement and turn since the step's start.
++#[repr(C, align(64))]
++#[derive(Clone, Copy, Debug)]
++struct Body { v: [f32; 4], w: [f32; 4], d: [f32; 4], q: [f32; 4] }
++/// What a substep's free motion reads: velocity change of a substep, inverse inertia for the gyroscopic turn.
++#[derive(Clone, Copy, Debug, Default)]
++struct Free { dv: [f32; 3], dw: [f32; 3], half: [f32; 3], spin: bool, inertia: [[f32; 3]; 3], inv: [[f32; 3]; 3], still: bool }
++
++#[repr(C)]
++#[derive(Clone, Copy, Debug, Default)]
++struct Normal { s0: F, mass: F, ln: F }
++/// The inverse of the two friction rows' block, and one over its larger eigenvalue; the sticking anchors' error at the step's start and
++/// the share of it a substep takes back (0 for none).
++#[repr(C)]
++#[derive(Clone, Copy, Debug, Default)]
++struct Friction { t11: F, t12: F, t22: F, rho: F, e1: F, e2: F, pull: F, l1: F, l2: F }
++#[repr(C)]
++#[derive(Clone, Copy, Debug)]
++struct Bundle<const N: usize> {
++    a: [u32; L], b: [u32; L],
++    ima: F, imb: F,
++    ka: Sym, kb: Sym,
++    n: V, t1: V, t2: V,
++    mu: F,
++    /// Whether each side's anchors turn with it (0 for a ball).
++    fa: F, fb: F,
++    /// The free fall's displacement beyond `h v`, b's less a's.
++    fall: V,
++    head: [u32; L],
++    /// From a's arm to b's, the same for every point: both sides' rows act at one place.
++    ab: V,
++    ra: [V; N],
++    p: [Normal; N],
++    f: [Friction; N],
++}
++
++struct Shared<T>(UnsafeCell<Vec<T>>);
++unsafe impl<T> Sync for Shared<T> {}
++impl<T> Shared<T> {
++    #[inline(always)] fn ptr(&self) -> *mut T { unsafe { (*self.0.get()).as_mut_ptr() } }
++    fn len(&self) -> usize { unsafe { (*self.0.get()).len() } }
++}
++
++#[inline(always)]
++fn sel(m: F, a: F, b: F) -> F { m.bitselect(a, b) }
++
++#[inline(always)]
++fn columns(r: [F; 8]) -> [F; 8] {
++    #[cfg(target_feature = "avx")]
++    { F::transpose(r) }
++    #[cfg(not(target_feature = "avx"))]
++    {
++        use wide::f32x4 as Q;
++        let q: [[Q; 2]; 8] = unsafe { core::mem::transmute(r) };
++        let a = Q::transpose([q[0][0], q[1][0], q[2][0], q[3][0]]);
++        let b = Q::transpose([q[4][0], q[5][0], q[6][0], q[7][0]]);
++        let c = Q::transpose([q[0][1], q[1][1], q[2][1], q[3][1]]);
++        let d = Q::transpose([q[4][1], q[5][1], q[6][1], q[7][1]]);
++        unsafe { core::mem::transmute([[a[0], b[0]], [a[1], b[1]], [a[2], b[2]], [a[3], b[3]], [c[0], d[0]], [c[1], d[1]], [c[2], d[2]], [c[3], d[3]]]) }
++    }
++}
++#[inline(always)]
++fn rows(c: [F; 8]) -> [F; 8] { columns(c) }
++
++/// Each lane's body's half `at` (0: velocity and spin, 1: displacement and turn).
++#[inline(always)]
++unsafe fn read(ids: &[u32; L], bodies: *const Body, at: usize) -> [F; 8] {
++    let mut r = [F::ZERO; 8];
++    for i in 0..L {
++        r[i] = if cfg!(knob_atomic) {
++            let q = unsafe { &*(bodies.add(ids[i] as usize) as *const [[AtomicU64; 4]; 2]) };
++            let q = &q[at];
++            let w = [q[0].load(Ordering::Relaxed), q[1].load(Ordering::Relaxed), q[2].load(Ordering::Relaxed), q[3].load(Ordering::Relaxed)];
++            bytemuck_f(w)
++        } else { unsafe { *(bodies.add(ids[i] as usize) as *const F).add(at) } };
++    }
++    columns(r)
++}
++
++impl<const N: usize> Bundle<N> {
++    #[inline(always)]
++    fn to(&self, v: V) -> V { V { x: self.n.dot(v), y: self.t1.dot(v), z: self.t2.dot(v) } }
++    #[inline(always)]
++    fn from(&self, v: V) -> V { self.n.mul(v.x).add(self.t1.mul(v.y)).add(self.t2.mul(v.z)) }
++
++    /// The closing velocity and both spins, in the frame.
++    #[inline(always)]
++    unsafe fn load(&self, bodies: *const Body) -> (V, V, V, [F; 8], [F; 8]) {
++        let (a, b) = unsafe { (read(&self.a, bodies, 0), read(&self.b, bodies, 0)) };
++        let va = V { x: a[0], y: a[1], z: a[2] };
++        let wa = V { x: a[4], y: a[5], z: a[6] };
++        let vb = V { x: b[0], y: b[1], z: b[2] };
++        let wb = V { x: b[4], y: b[5], z: b[6] };
++        (self.to(vb.sub(va)), self.to(wa), self.to(wb), a, b)
++    }
++    /// Adds the impulse `p` and moments `la`, `lb` (frame) to the bodies as read (`a`, `b`).
++    #[inline(always)]
++    unsafe fn store(&self, bodies: *mut Body, mut a: [F; 8], mut b: [F; 8], p: V, dwa: V, dwb: V) {
++        let (dva, dvb) = (self.from(p.mul(self.ima)), self.from(p.mul(self.imb)));
++        let (dwa, dwb) = (self.from(dwa), self.from(dwb));
++        a[0] = a[0] - dva.x; a[1] = a[1] - dva.y; a[2] = a[2] - dva.z;
++        a[4] = a[4] + dwa.x; a[5] = a[5] + dwa.y; a[6] = a[6] + dwa.z;
++        b[0] = b[0] + dvb.x; b[1] = b[1] + dvb.y; b[2] = b[2] + dvb.z;
++        b[4] = b[4] + dwb.x; b[5] = b[5] + dwb.y; b[6] = b[6] + dwb.z;
++        let (ra, rb) = (rows(a), rows(b));
++        // The last body is the still one, never written.
++        for i in 0..L {
++            unsafe {
++                if cfg!(knob_atomic) {
++                    for (id, r) in [(self.a[i], ra[i]), (self.b[i], rb[i])] {
++                        if id == 0 { continue; }
++                        let q = &*(bodies.add(id as usize) as *const [AtomicU64; 4]);
++                        let w: [u64; 4] = core::mem::transmute(r);
++                        for (q, w) in q.iter().zip(w) { q.store(w, Ordering::Relaxed); }
++                    }
++                    continue;
++                }
++                if self.a[i] != self.head_still() { *(bodies.add(self.a[i] as usize) as *mut F) = ra[i]; }
++                if self.b[i] != self.head_still() { *(bodies.add(self.b[i] as usize) as *mut F) = rb[i]; }
++            }
++        }
++    }
++    #[inline(always)]
++    fn head_still(&self) -> u32 { 0 }
++
++    unsafe fn warm(&self, bodies: *mut Body) {
++        let (_, _, _, a, b) = unsafe { self.load(bodies) };
++        let (mut p, mut la, mut lb) = (V::default(), V::default(), V::default());
++        for k in 0..N {
++            let j = V { x: self.p[k].ln, y: self.f[k].l1, z: self.f[k].l2 };
++            p = p.add(j);
++            la = la.add(self.ra[k].cross(j));
++        }
++        lb = la.add(self.ab.cross(p));
++        la = V::default().sub(la);
++        unsafe { self.store(bodies, a, b, p, self.ka.mul(la), self.kb.mul(lb)) };
++    }
++
++    #[inline(always)]
++    unsafe fn pass<const BIAS: bool>(&mut self, bodies: *mut Body, h: f32, soft: [f32; 3], sweeps: usize) {
++        let (mut u, mut wa, mut wb, a, b) = unsafe { self.load(bodies) };
++        let (wa0, wb0) = (wa, wb);
++        let (da, db) = unsafe { (read(&self.a, bodies, 1), read(&self.b, bodies, 1)) };
++        // How far the sides have moved and turned since the step's start, in the frame.
++        let d = self.to(V { x: db[0] - da[0], y: db[1] - da[1], z: db[2] - da[2] });
++        let qa = self.to(V { x: da[4], y: da[5], z: da[6] }).mul(self.fa);
++        let qb = self.to(V { x: db[4], y: db[5], z: db[6] }).mul(self.fb);
++        let (sa, sb) = (da[7], db[7]);
++        let two = F::splat(2.0);
++        let turned = |q: V, s: F, r: V| { let c = q.cross(r); q.cross(c).add(c.mul(s)).mul(two) };
++        let (zero, one) = (F::ZERO, F::splat(1.0));
++        let rate = F::splat(1.0 / h);
++        let [bias_rate, ms, is] = soft.map(F::splat);
++        let ims = self.ima + self.imb;
++        let mut total = V::default();
++        let mut gone = [V::default(); N];
++        for (g, &ra) in gone.iter_mut().zip(&self.ra) {
++            *g = d.add(turned(qb, sb, ra.add(self.ab))).sub(turned(qa, sa, ra));
++        }
++        let reset = kn_math::profile::knob::cell_or_slip() % 10;
++        for sweep in 0..sweeps {
++            for ((g, q), &ra) in gone.iter().zip(self.p.iter_mut()).zip(&self.ra) {
++                let rb = ra.add(self.ab);
++                let s = q.s0 + g.x;
++                let open = s.simd_gt(zero);
++                let (bias, m, i) = if BIAS {
++                    (self.fall.x * rate + sel(open, s * rate, (bias_rate * s).fast_max(F::splat(-MAX_PUSH))), sel(open, one, ms), sel(open, zero, is))
++                } else {
++                    (sel(open, s * rate, zero), one, zero)
++                };
++                // r × n = (0, r.z, −r.y).
++                let v = u.x + (wb.y * rb.z - wb.z * rb.y) - (wa.y * ra.z - wa.z * ra.y);
++                let x = (q.ln - q.mass * m * (v + bias) - i * q.ln).fast_max(zero);
++                let dl = x - q.ln;
++                q.ln = x;
++                u.x = u.x + dl * ims;
++                let (ay, az, by, bz) = (ra.z * dl, ra.y * dl, rb.z * dl, rb.y * dl);
++                wa = V { x: wa.x - (self.ka.xy * ay - self.ka.xz * az), y: wa.y - (self.ka.yy * ay - self.ka.yz * az), z: wa.z - (self.ka.yz * ay - self.ka.zz * az) };
++                wb = V { x: wb.x + (self.kb.xy * by - self.kb.xz * bz), y: wb.y + (self.kb.yy * by - self.kb.yz * bz), z: wb.z + (self.kb.yz * by - self.kb.zz * bz) };
++                total.x = total.x + dl;
++            }
++            for (((g, q), &ra), n) in gone.iter().zip(self.f.iter_mut()).zip(&self.ra).zip(&self.p) {
++                let rb = ra.add(self.ab);
++                // u + ωb × rb − ωa × ra, along both friction directions.
++                let mut v1 = u.y + (wb.z * rb.x - wb.x * rb.z) - (wa.z * ra.x - wa.x * ra.z);
++                let mut v2 = u.z + (wb.x * rb.y - wb.y * rb.x) - (wa.x * ra.y - wa.y * ra.x);
++                if BIAS {
++                    // KN_SLIP=3 tries the anchors' error of the step's start in every substep, as the earlier trial had it.
++                    let (m1, m2) = if reset == 3 { (zero, zero) } else { (g.y, g.z) };
++                    v1 = v1 + (self.fall.y + (q.e1 + m1) * q.pull) * rate;
++                    v2 = v2 + (self.fall.z + (q.e2 + m2) * q.pull) * rate;
++                }
++                // Stopped if the disk allows it; else a step of the rows' stiffest direction, brought back to the disk:
++                // its fixed point has the friction straight against the slip.
++                let lim = self.mu * n.ln;
++                let (s1, s2) = (q.l1 - (q.t11 * v1 + q.t12 * v2), q.l2 - (q.t12 * v1 + q.t22 * v2));
++                let inside = (lim * lim).simd_ge(s1 * s1 + s2 * s2);
++                let (g1, g2) = (q.l1 - q.rho * v1, q.l2 - q.rho * v2);
++                let len2 = g1 * g1 + g2 * g2;
++                let over = len2.simd_gt(lim * lim);
++                let k = sel(over, lim / sel(over, len2, one).sqrt(), one);
++                let (x1, x2) = (sel(inside, s1, g1 * k), sel(inside, s2, g2 * k));
++                let (d1, d2) = (x1 - q.l1, x2 - q.l2);
++                q.l1 = x1;
++                q.l2 = x2;
++                if BIAS && (reset == 1 || (reset == 2 && sweep + 1 == sweeps)) {
++                    // An anchor that slips comes along, so that it pulls no one back.
++                    q.e1 = sel(inside, q.e1, F::ZERO - g.y);
++                    q.e2 = sel(inside, q.e2, F::ZERO - g.z);
++                }
++                u.y = u.y + d1 * ims;
++                u.z = u.z + d2 * ims;
++                let j = V { x: zero, y: d1, z: d2 };
++                wa = wa.sub(self.ka.mul(ra.cross(j)));
++                wb = wb.add(self.kb.mul(rb.cross(j)));
++                total.y = total.y + d1;
++                total.z = total.z + d2;
++            }
++        }
++        unsafe { self.store(bodies, a, b, total, wa.sub(wa0), wb.sub(wb0)) };
++    }
++}
++
++fn prepare<const N: usize>(heads: &[u32], all: &[Head], mass: &[BodyMass], bodies: &[BodyEntry], points: &[ContactPoint], g: DVec3, h: f64) -> Bundle<N> {
++    let mut c: Bundle<N> = unsafe { core::mem::zeroed() };
++    c.head = [u32::MAX; L];
++    let m = |i: u32| (i != STILL).then(|| &mass[i as usize]);
++    let z = DVec3::ZERO;
++    let (mut n, mut t1, mut t2, mut fall) = ([DVec3::X; L], [DVec3::Y; L], [DVec3::Z; L], [z; L]);
++    let (mut ima, mut imb, mut mu, mut fa, mut fb) = ([0f32; L], [0f32; L], [0f32; L], [1f32; L], [1f32; L]);
++    let (mut ka, mut kb) = ([DMat3::ZERO; L], [DMat3::ZERO; L]);
++    let mut pa = [Pose::IDENTITY; L];
++    let mut pb = [Pose::IDENTITY; L];
++    for (l, &hi) in heads.iter().enumerate() {
++        let hd = &all[hi as usize];
++        c.head[l] = hi;
++        c.a[l] = hd.a.wrapping_add(1);
++        c.b[l] = hd.b.wrapping_add(1);
++        n[l] = hd.n;
++        [t1[l], t2[l]] = kn_contact::tangents(hd.n);
++        mu[l] = hd.friction as f32;
++        let frame = DMat3::from_cols(n[l], t1[l], t2[l]);
++        for (i, im, k, p, s) in [(hd.a, &mut ima[l], &mut ka[l], &mut pa[l], -1.0), (hd.b, &mut imb[l], &mut kb[l], &mut pb[l], 1.0)] {
++            if let Some(m) = m(i) {
++                *im = m.inv_mass() as f32;
++                *k = frame.transpose() * m.inv_inertia() * frame;
++                *p = m.start();
++                fall[l] += g * (-0.5 * h * h * s);
++            } else {
++                *p = hd.still;
++            }
++        }
++    }
++    let to = |l: usize, v: DVec3| DVec3::new(n[l].dot(v), t1[l].dot(v), t2[l].dot(v));
++    (c.n, c.t1, c.t2, c.fall) = (V::of(n), V::of(t1), V::of(t2), V::of(core::array::from_fn(|l| to(l, fall[l]))));
++    (c.ka, c.kb, c.ima, c.imb, c.mu) = (Sym::of(ka), Sym::of(kb), F::new(ima), F::new(imb), F::new(mu));
++    for k in 0..N {
++        let (mut ra, mut rb) = ([z; L], [z; L]);
++        let (mut s0, mut e1, mut e2, mut pull) = ([1e9f32; L], [0f32; L], [0f32; L], [0f32; L]);
++        let mut on = [0f32; L];
++        let mut lam = [[0f32; L]; 3];
++        for (l, &hi) in heads.iter().enumerate() {
++            let hd = &all[hi as usize];
++            if k >= hd.count { continue; }
++            let p = &points[hd.first + k];
++            let (a, b) = p.arms(pa[l].rotation, pb[l].rotation);
++            // The bodies' places are far from the origin; their difference is not.
++            let gap = (pb[l].position - pa[l].position) + b - a;
++            let s = gap.dot(n[l]);
++            let share = kn_contact::shared_point(p.round);
++            let g = if p.round == [0.0; 2] { n[l] * s } else { gap };
++            ra[l] = to(l, a + g * share);
++            rb[l] = to(l, b - g * (1.0 - share));
++            s0[l] = s as f32;
++            on[l] = 1.0;
++            lam[0][l] = p.lambda_n as f32;
++            lam[1][l] = p.lambda_t[0] as f32;
++            lam[2][l] = p.lambda_t[1] as f32;
++            if p.round[0] > 0.0 { fa[l] = 0.0; }
++            if p.round[1] > 0.0 { fb[l] = 0.0; }
++            if p.anchored && p.round == [0.0; 2] {
++                let d = to(l, (pb[l].position - pa[l].position) + pb[l].rotation * p.stick[1] - pa[l].rotation * p.stick[0]);
++                (e1[l], e2[l], pull[l]) = (d.y as f32, d.z as f32, 0.25);
++            }
++        }
++        if k == 0 { c.ab = V::of(core::array::from_fn(|l| rb[l] - ra[l])); }
++        c.ra[k] = V::of(ra);
++        let (ra, rb) = (c.ra[k], c.ra[k].add(c.ab));
++        let on = F::new(on);
++        let axis = |x: f32, y: f32, z: f32| V { x: F::splat(x), y: F::splat(y), z: F::splat(z) };
++        let ims = c.ima + c.imb;
++        let kij = |i: V, j: V| {
++            let (ai, aj, bi, bj) = (ra.cross(i), ra.cross(j), rb.cross(i), rb.cross(j));
++            ai.dot(c.ka.mul(aj)) + bi.dot(c.kb.mul(bj))
++        };
++        let (nn, a1, a2) = (axis(1.0, 0.0, 0.0), axis(0.0, 1.0, 0.0), axis(0.0, 0.0, 1.0));
++        let one = F::splat(1.0);
++        let live = |k: F| { let ok = k.simd_gt(F::splat(1e-12)); sel(ok, one / sel(ok, k, one), F::ZERO) };
++        let mass = live(ims + kij(nn, nn)) * on;
++        let (k11, k12, k22) = (ims + kij(a1, a1), kij(a1, a2), ims + kij(a2, a2));
++        let det = live(k11 * k22 - k12 * k12) * on;
++        let half = F::splat(0.5);
++        let d = (k11 - k22) * half;
++        let top = (k11 + k22) * half + (d * d + k12 * k12).sqrt();
++        c.p[k] = Normal { s0: F::new(s0), mass, ln: F::new(lam[0]) * on };
++        c.f[k] = Friction {
++            t11: k22 * det, t12: F::ZERO - k12 * det, t22: k11 * det, rho: live(top) * on,
++            e1: F::new(e1), e2: F::new(e2), pull: F::new(pull), l1: F::new(lam[1]) * on, l2: F::new(lam[2]) * on,
++        };
++    }
++    (c.fa, c.fb) = (F::new(fa), F::new(fb));
++    c
++}
++
++#[derive(Clone, Copy, Debug)]
++enum Stage { Free, Warm(usize), Bias(usize), Move, Relax(usize) }
++
++struct Set<const N: usize> { bundles: Shared<Bundle<N>>, colours: Vec<(usize, usize)> }
++
++fn gather<const N: usize>(lone: &Lone, bodies: &[BodyEntry], points: &[ContactPoint], g: DVec3, h: f64, pick: impl Fn(usize) -> bool) -> Set<N> {
++    let mut groups: Vec<[u32; L]> = Vec::new();
++    let mut lens: Vec<u8> = Vec::new();
++    let mut colours = Vec::new();
++    let last = lone.colours.len().wrapping_sub(1);
++    for (ci, &(s, e)) in lone.colours.iter().enumerate() {
++        let from = groups.len();
++        let width = if lone.overflow && ci == last { 1 } else { L };
++        let (mut now, mut n) = ([0u32; L], 0);
++        for i in lone.layout[s..e].iter().flatten().flatten() {
++            if !pick(lone.heads[*i].count) { continue; }
++            now[n] = *i as u32;
++            n += 1;
++            if n == width { groups.push(now); lens.push(n as u8); n = 0; }
++        }
++        if n > 0 { groups.push(now); lens.push(n as u8); }
++        colours.push((from, groups.len()));
++    }
++    let bundles = groups.par_iter().zip(&lens).with_min_len(16)
++        .map(|(gr, &n)| prepare::<N>(&gr[..n as usize], &lone.heads, &lone.mass, bodies, points, g, h)).collect();
++    Set { bundles: Shared(UnsafeCell::new(bundles)), colours }
++}
++
++/// The whole step's substeps.
++pub(crate) fn solve(lone: &mut Lone, bodies: &[BodyEntry], points: &mut [ContactPoint], g: DVec3, h: f64, substeps: usize, soft: [f64; 3], sweeps: usize) {
++    use kn_body::profile::phase;
++    let threads = rayon::current_num_threads();
++    let (state, free): (Vec<Body>, Vec<Free>) = phase("single.gather", || {
++        let mut st = Vec::with_capacity(lone.trees.len() + 1);
++        let mut fr = Vec::with_capacity(lone.trees.len() + 1);
++        st.push(Body { v: [0.0; 4], w: [0.0; 4], d: [0.0; 4], q: [0.0, 0.0, 0.0, 1.0] });
++        fr.push(Free { still: true, ..Free::default() });
++        for (m, s) in lone.mass.iter().zip(&lone.state) {
++            m.ready();
++            let (v, w) = (s.v.get(), s.w.get());
++            let q = |v: DVec3| [v.x as f32, v.y as f32, v.z as f32, 0.0];
++            let t = |v: DVec3| [v.x as f32, v.y as f32, v.z as f32];
++            st.push(Body { v: q(v), w: q(w), d: [0.0; 4], q: [0.0, 0.0, 0.0, 1.0] });
++            let r = DMat3::from_quat(m.start().rotation);
++            let i = m.inertia;
++            let spin = (i.x - i.y).abs() + (i.y - i.z).abs() > 1e-9 * i.x;
++            let world = r * DMat3::from_diagonal(i) * r.transpose();
++            let inv = m.inv_inertia();
++            let c = |m: DMat3| [t(m.x_axis), t(m.y_axis), t(m.z_axis)];
++            fr.push(Free {
++                dv: t((g + m.force * m.inv_mass()) * h), dw: t(inv * m.torque * h), half: t(g * (-0.5 * h * h)),
++                spin, inertia: c(world), inv: c(inv), still: m.frozen(),
++            });
++        }
++        (st, fr)
++    });
++    let (four, eight) = phase("single.prepare", || {
++        (gather::<4>(lone, bodies, points, g, h, |n| n <= 4), gather::<8>(lone, bodies, points, g, h, |n| n > 4))
++    });
++    let state = Shared(UnsafeCell::new(state));
++    let nb = state.len();
++    let mut stages = Vec::new();
++    let ncol = lone.colours.len();
++    for _ in 0..substeps {
++        stages.push(Stage::Free);
++        stages.extend((0..ncol).map(Stage::Warm));
++        stages.extend((0..ncol).map(Stage::Bias));
++        stages.push(Stage::Move);
++        stages.extend((0..ncol).map(Stage::Relax));
++    }
++    let blocks = |(s, e): (usize, usize)| (e - s).div_ceil(BLOCK);
++    let overflow = lone.overflow;
++    let count = |s: Stage| match s {
++        Stage::Free | Stage::Move => nb.div_ceil(BODIES),
++        Stage::Warm(c) | Stage::Bias(c) | Stage::Relax(c) => {
++            if overflow && c + 1 == ncol { 1 } else { blocks(four.colours[c]) + blocks(eight.colours[c]) }
++        }
++    };
++    if std::env::var_os("KN_COUNT").is_some() {
++        let c: Vec<_> = four.colours.iter().zip(&eight.colours).map(|(a, b)| (a.1 - a.0, b.1 - b.0)).collect();
++        eprintln!("COUNT heads {} bundles4 {} bundles8 {} size {} {} overflow {} colours {:?}", lone.heads.len(), four.bundles.len(), eight.bundles.len(), size_of::<Bundle<4>>(), size_of::<Bundle<8>>(), overflow, c);
++    }
++    let hf = h as f32;
++    let ahead = kn_math::profile::knob::cell_or_slip() / 10;
++    let soft = soft.map(|x| x as f32);
++    let work = |s: Stage, i: usize| unsafe {
++        let b = state.ptr();
++        match s {
++            Stage::Free => for k in (i * BODIES)..((i + 1) * BODIES).min(nb) {
++                let (o, f) = (&mut *b.add(k), &free[k]);
++                if f.still { continue; }
++                for x in 0..3 { o.v[x] += f.dv[x]; o.w[x] += f.dw[x]; }
++                if f.spin {
++                    // ω − h I⁻¹ (ω × I ω), at the step's start's inertia.
++                    let m = |m: &[[f32; 3]; 3], v: [f32; 3]| [m[0][0] * v[0] + m[1][0] * v[1] + m[2][0] * v[2], m[0][1] * v[0] + m[1][1] * v[1] + m[2][1] * v[2], m[0][2] * v[0] + m[1][2] * v[1] + m[2][2] * v[2]];
++                    let w = [o.w[0], o.w[1], o.w[2]];
++                    let l = m(&f.inertia, w);
++                    let t = m(&f.inv, [w[1] * l[2] - w[2] * l[1], w[2] * l[0] - w[0] * l[2], w[0] * l[1] - w[1] * l[0]]);
++                    for x in 0..3 { o.w[x] -= hf * t[x]; }
++                }
++            },
++            Stage::Move => for k in (i * BODIES)..((i + 1) * BODIES).min(nb) {
++                let (o, f) = (&mut *b.add(k), &free[k]);
++                if f.still { continue; }
++                for x in 0..3 { o.d[x] += hf * o.v[x] + f.half[x]; }
++                let (w, q) = ([0.5 * hf * o.w[0], 0.5 * hf * o.w[1], 0.5 * hf * o.w[2]], o.q);
++                let n = [
++                    q[0] + w[0] * q[3] + w[1] * q[2] - w[2] * q[1],
++                    q[1] + w[1] * q[3] + w[2] * q[0] - w[0] * q[2],
++                    q[2] + w[2] * q[3] + w[0] * q[1] - w[1] * q[0],
++                    q[3] - w[0] * q[0] - w[1] * q[1] - w[2] * q[2],
++                ];
++                let k = 1.0 / (n[0] * n[0] + n[1] * n[1] + n[2] * n[2] + n[3] * n[3]).sqrt();
++                o.q = [n[0] * k, n[1] * k, n[2] * k, n[3] * k];
++            },
++            Stage::Warm(c) | Stage::Bias(c) | Stage::Relax(c) => {
++                let (f, e) = (four.colours[c], eight.colours[c]);
++                let nf = blocks(f);
++                let all = overflow && c + 1 == ncol;
++                let run = |(s0, e0): (usize, usize), i: usize| if all { (s0, e0) } else { (s0 + i * BLOCK, (s0 + (i + 1) * BLOCK).min(e0)) };
++                macro_rules! each { ($set:expr, $r:expr) => { for k in $r.0..$r.1 {
++                    let c = &mut *$set.bundles.ptr().add(k);
++                    #[cfg(target_arch = "x86_64")]
++                    if ahead > 0 && k + ahead < $set.bundles.len() {
++                        let q = $set.bundles.ptr().add(k + ahead) as *const i8;
++                        for l in (0..size_of_val(c)).step_by(64) { core::arch::x86_64::_mm_prefetch::<{ core::arch::x86_64::_MM_HINT_T0 }>(q.add(l)); }
++                    }
++                    match s { Stage::Warm(_) => c.warm(b), Stage::Bias(_) => c.pass::<true>(b, hf, soft, sweeps), _ => c.pass::<false>(b, hf, soft, sweeps) }
++                } } }
++                if all { each!(four, f); each!(eight, e); }
++                else if i < nf { each!(four, run(f, i)); }
++                else { each!(eight, run(e, i - nf)); }
++            }
++        }
++    };
++    #[allow(deprecated)]
++    let old = unsafe { core::arch::x86_64::_mm_getcsr() };
++    let ftz = std::env::var_os("KN_FTZ").is_some();
++    #[allow(deprecated)]
++    let csr = move |v: u32| if ftz { unsafe { core::arch::x86_64::_mm_setcsr(v) } };
++    phase("single.solve", || {
++        csr(old | 0x8040);
++        if threads < 2 || four.bundles.len() + eight.bundles.len() < 32 {
++            for &s in &stages { for i in 0..count(s) { work(s, i); } }
++            csr(old);
++            return;
++        }
++        #[repr(align(128))]
++        struct Slot { done: AtomicUsize, n: usize }
++        let slots: Vec<Slot> = stages.iter().map(|&s| Slot { done: AtomicUsize::new(0), n: count(s) }).collect();
++        // Which stage last took each block: a worker takes its own share of a colour in every pass, so that the block is still in
++        // its cache, then whatever others have left.
++        use std::sync::atomic::AtomicU32;
++        let mut first = vec![0usize; ncol + 1];
++        let mut at = nb.div_ceil(BODIES);
++        for (c, f) in first.iter_mut().enumerate().take(ncol) { *f = at; at += count(Stage::Warm(c)); }
++        let taken: Vec<AtomicU32> = (0..at).map(|_| AtomicU32::new(0)).collect();
++        rayon::broadcast(|w| {
++            csr(old | 0x8040);
++            let (me, all) = (w.index(), w.num_threads());
++            for (k, (slot, &s)) in slots.iter().zip(&stages).enumerate() {
++                let base = match s { Stage::Free | Stage::Move => 0, Stage::Warm(c) | Stage::Bias(c) | Stage::Relax(c) => first[c] };
++                let k = k as u32 + 1;
++                let mut mine = 0;
++                let home = me * slot.n / all;
++                for j in 0..slot.n {
++                    let i = if home + j < slot.n { home + j } else { home + j - slot.n };
++                    let t = &taken[base + i];
++                    if t.load(Ordering::Relaxed) < k && t.fetch_max(k, Ordering::Relaxed) < k {
++                        work(s, i);
++                        mine += 1;
++                    } else if j >= slot.n.div_ceil(all) && slot.done.load(Ordering::Relaxed) == slot.n { break; }
++                }
++                if mine > 0 { slot.done.fetch_add(mine, Ordering::Release); }
++                let mut spins = 0u32;
++                while slot.done.load(Ordering::Acquire) < slot.n {
++                    spins += 1;
++                    if spins < 4000 { core::hint::spin_loop(); } else { std::thread::yield_now(); }
++                }
++            }
++            csr(old);
++        });
++        csr(old);
++    });
++    phase("single.store", || {
++        let st = state.0.into_inner();
++        for ((s, m), b) in lone.state.iter().zip(&lone.mass).zip(&st[1..]) {
++            if m.frozen() { continue; }
++            let v = |v: [f32; 4]| DVec3::new(f64::from(v[0]), f64::from(v[1]), f64::from(v[2]));
++            s.v.set(v(b.v));
++            s.w.set(v(b.w));
++            s.dp.set(v(b.d));
++            let q = DQuat::from_xyzw(f64::from(b.q[0]), f64::from(b.q[1]), f64::from(b.q[2]), f64::from(b.q[3])).normalize();
++            s.dth.set(kn_math::rotation_vector(q));
++        }
++        #[derive(Clone, Copy)] struct P(*mut ContactPoint);
++        unsafe impl Sync for P {}
++        impl P { #[allow(clippy::mut_from_ref)] unsafe fn at(&self, i: usize) -> &mut ContactPoint { unsafe { &mut *self.0.add(i) } } }
++        fn back<const N: usize>(set: Set<N>, heads: &[Head], points: &mut [ContactPoint]) {
++            let points = &P(points.as_mut_ptr());
++            // Each contact's points are its own.
++            set.bundles.0.into_inner().par_iter().with_min_len(16).for_each(|c| {
++                let p: [[[f32; L]; 3]; N] = core::array::from_fn(|k| [c.p[k].ln.to_array(), c.f[k].l1.to_array(), c.f[k].l2.to_array()]);
++                for l in 0..L {
++                    if c.head[l] == u32::MAX { continue; }
++                    let h = &heads[c.head[l] as usize];
++                    for k in 0..h.count.min(N) {
++                        let q = unsafe { points.at(h.first + k) };
++                        q.lambda_n = f64::from(p[k][0][l]);
++                        q.lambda_t = [f64::from(p[k][1][l]), f64::from(p[k][2][l])];
++                        q.blow = 0.0;
++                    }
++                }
++            });
++        }
++        back(four, &lone.heads, points);
++        back(eight, &lone.heads, points);
++    });
++}
+diff --git a/crates/kn-constraint/src/lone/solve.rs b/crates/kn-constraint/src/lone/solve.rs
+index 72fcbb7..b200e7c 100644
+--- a/crates/kn-constraint/src/lone/solve.rs
++++ b/crates/kn-constraint/src/lone/solve.rs
+@@ -241,6 +241,9 @@ impl Bundle {
+         sweeps: usize,
+         soft: Soft,
+     ) -> u64 {
++        if kn_math::profile::knob::quick() > 0 {
++            return self.quick::<BIAS, N>(state, h, soft);
++        }
+         let frame = self.frame();
+         let used = self.used();
+         let has: [Mask; N] = core::array::from_fn(|k| self.has(k));
+@@ -305,6 +308,77 @@ impl Bundle {
+         open.count()
+     }
+ 
++    /// One sweep and nothing else: the normals in order, then the friction.
++    fn quick<const BIAS: bool, const N: usize>(&mut self, state: &[BodyState], h: f64, soft: Soft) -> u64 {
++        let frame = self.frame();
++        let used = self.used();
++        let has: [Mask; N] = core::array::from_fn(|k| self.has(k));
++        let separations: [Wide; N] = if BIAS {
++            let mut s = [Wide::ZERO; N];
++            for (s, q) in s.iter_mut().zip(&self.points).take(used) { *s = q.s0; }
++            s
++        } else {
++            self.separations(&frame, state, used)
++        };
++        let start = Ends::load(self, &frame, state);
++        let mut e = start;
++        let Self { friction, inv_inertia, points, .. } = self;
++        let (friction, inv_inertia) = (*friction, *inv_inertia);
++        let Some(points) = points.first_chunk_mut::<N>() else { return 0 };
++        let fold = Wide::splat(if BIAS { 1.0 / h } else { 0.0 });
++        let mut p = WVec::ZERO;
++        let [n0, t1, t2] = AXES;
++        let zero = Wide::ZERO;
++        for ((q, &on), &s) in points.iter_mut().zip(&has).zip(&separations).take(used) {
++            let r = Row::new(q, n0, &inv_inertia);
++            let (bias_v, mass_scale, impulse_scale) = speculative(s, h, BIAS, soft);
++            let [l, ..] = q.lambda;
++            let [d0, ..] = q.drift;
++            let d = -q.mass * mass_scale * (e.row_velocity(&r) + d0 * fold + bias_v) - impulse_scale * l;
++            let new = Wide::select(on, (l + d).max(zero), l);
++            e.push(&r, new - l);
++            p.x = p.x + (new - l);
++            let [slot, ..] = &mut q.lambda;
++            *slot = new;
++        }
++        if kn_math::profile::knob::quick() == 1 {
++            let mut was = [[zero; 3]; N];
++            for (w, q) in was.iter_mut().zip(points.iter()).take(used) { *w = q.lambda; }
++            let mut tangents = None;
++            patch::friction(&mut e, (points, &mut tangents), &has, used, friction, fold, &inv_inertia);
++            let f = impulse(points, &was, used);
++            p = p + f;
++        } else {
++            for (q, &on) in points.iter_mut().zip(&has).take(used) {
++                let (r1, r2) = (Row::new(q, t1, &inv_inertia), Row::new(q, t2, &inv_inertia));
++                let [n, l1, l2] = q.lambda;
++                let [_, d1, d2] = q.drift;
++                let (v1, v2) = (e.row_velocity(&r1) + d1 * fold, e.row_velocity(&r2) + d2 * fold);
++                let (k11, k22) = (e.ims + r1.a.dot(&r1.ia) + r1.b.dot(&r1.ib), e.ims + r2.a.dot(&r2.ia) + r2.b.dot(&r2.ib));
++                let k12 = r1.a.dot(&r2.ia) + r1.b.dot(&r2.ib);
++                let det = k11 * k22 - k12 * k12;
++                let one = Wide::splat(1.0);
++                let inv = Wide::select(det.gt(zero), one.over(Wide::select(det.gt(zero), det, one)), zero);
++                let (a, b) = (l1 - (k22 * v1 - k12 * v2) * inv, l2 - (k11 * v2 - k12 * v1) * inv);
++                let lim = friction * n;
++                let s2 = a * a + b * b;
++                let over = s2.gt(lim * lim);
++                let scale = Wide::select(over, lim.over(Wide::select(over, s2, one).sqrt()), one);
++                let (a, b) = (Wide::select(on, a * scale, l1), Wide::select(on, b * scale, l2));
++                e.push(&r1, a - l1);
++                e.push(&r2, b - l2);
++                p.y = p.y + (a - l1);
++                p.z = p.z + (b - l2);
++                q.lambda = [n, a, b];
++            }
++        }
++        e.store(&start, p, self, &frame, state);
++        if !BIAS && kn_math::profile::knob::once() {
++            for (q, s) in self.points.iter_mut().zip(separations).take(used) { q.s0 = s; }
++        }
++        0
++    }
++
+     /// Each point's separation now: its start value plus how far the anchors have moved along the normal. An
+     /// anchor at offset `r` turned by `θ` moves by `θ × r + ½ θ × (θ × r)` (the rotation's series to second order;
+     /// its error is `|θ|³ |r| / 6`, 0.3 % of `r` at a quarter radian, the most a body turns in a substep), whose
+@@ -349,14 +423,24 @@ fn run_sweeps<const BIAS: bool, const N: usize>(
+ ) -> (Mask, [u8; LANES]) {
+     let mut active = if BIAS { *has } else { settled(e, (points, normals), (has, separations), used, (h, soft)).1 };
+     let mut next = active;
+-    let mut coarse = Coarse::new::<BIAS>((points, normals), &active, used, (yields, ms, is));
++    let mut coarse = if kn_math::profile::knob::plain() { Coarse::blank(yields) } else { Coarse::new::<BIAS>((points, normals), &active, used, (yields, ms, is)) };
+     let mut tangents: Option<patch::Rows<N>> = None;
+     let present = has.first().copied().unwrap_or_default();
+     let mut stopped = present.not();
+     let (mut try1, mut try2) = (present, present);
+     // How many sweeps each lane is still moving in: the layout groups lanes that take alike into a bundle.
+     let mut swept = [0_u8; LANES];
++    let plain = kn_math::profile::knob::plain();
++    let points_live: u64 = if kn_math::profile::ENABLED { has.iter().take(used).map(Mask::count).sum() } else { 0 };
++    let base = if BIAS { 0 } else { 4 };
++    kn_math::profile::work(base, 1);
++    kn_math::profile::work(base + 1, points_live);
+     for iter in 0..sweeps.max(1) {
++        if kn_math::profile::ENABLED {
++            let live = stopped.not().and(present);
++            kn_math::profile::work(base + 2, 1);
++            kn_math::profile::work(base + 3, has.iter().take(used).map(|m| m.and(live).count()).sum());
++        }
+         let live = stopped.not().and(present);
+         for (i, n) in swept.iter_mut().enumerate() {
+             if live.lane(i) {
+@@ -368,12 +452,12 @@ fn run_sweeps<const BIAS: bool, const N: usize>(
+             let changed = changed_lanes(&next, &active, used);
+             if changed.any() {
+                 active = next;
+-                coarse = Coarse::new::<false>((points, normals), &active, used, (yields, ms, is));
++                if !plain { coarse = Coarse::new::<false>((points, normals), &active, used, (yields, ms, is)); }
+                 (try1, try2) = (try1.or(changed), try2.or(changed));
+             }
+         }
+         let [push, relax] = NEWTON;
+-        if iter == if BIAS { push } else { relax } {
++        if !plain && iter == if BIAS { push } else { relax } {
+             let todo = stopped.not().and(present);
+             let targets = ssn::Targets::new::<BIAS>(points, separations, used, (h, fold, soft));
+             let ssn_solved = ssn::try_step(e, points, (has, &targets), used, (friction, inv_inertia), todo);
+@@ -386,7 +470,9 @@ fn run_sweeps<const BIAS: bool, const N: usize>(
+                 (prev_stopped, before, kept) = (stopped, *e, snapshot_lambda(points, used));
+             }
+         }
+-        let (skip_split, partial, c_act) = if BIAS {
++        let (skip_split, partial, c_act) = if plain {
++            (Mask::default(), Mask::default(), active)
++        } else if BIAS {
+             let asked = Asked { h, soft, fold, ms, is };
+             let (rows, sides) = ((has, separations), (friction, inv_inertia));
+             let todo = stopped.not().and(present);
+@@ -446,7 +532,7 @@ fn run_sweeps<const BIAS: bool, const N: usize>(
+ #[inline(always)]
+ fn count_sweep(bias: bool) {
+     if kn_body::profile::ENABLED {
+-        kn_body::profile::count(if bias { "packed: biased sweeps" } else { "packed: relaxing sweeps" }, 1);
++        let _ = bias;
+     }
+ }
+ 
+@@ -656,10 +742,12 @@ fn split_sweep<const BIAS: bool, const N: usize>(
+ ) {
+     let save_e = *e;
+     let save_lam = if keep_mask.any() { snapshot_lambda(points, used) } else { [[Wide::ZERO; 3]; N] };
++    if !kn_math::profile::knob::plain() {
+     coarse.apply(e, (points, normals), (active, separations), used, (h, BIAS, fold, soft, is));
+     if !BIAS {
+         coarse.warp(e, (points, normals), separations, used, (h, soft));
+     }
++    }
+     for (((q, &on), &s), r) in points.iter_mut().zip(has).zip(separations).zip(normals).take(used) {
+         let live = on.and(q.mass.ne(Wide::ZERO));
+         if !live.any() {
+diff --git a/crates/kn-constraint/src/lone/solve/coarse.rs b/crates/kn-constraint/src/lone/solve/coarse.rs
+index abcb10e..0a3617b 100644
+--- a/crates/kn-constraint/src/lone/solve/coarse.rs
++++ b/crates/kn-constraint/src/lone/solve/coarse.rs
+@@ -116,6 +116,11 @@ fn inverse(m: &[[Wide; 3]; 3]) -> ([[Wide; 3]; 3], Mask) {
+ }
+ 
+ impl<const N: usize> Coarse<N> {
++    #[inline(always)]
++    pub(super) fn blank(yields: Yield) -> Self {
++        let z = Wide::ZERO;
++        Self { c: [[z; 3]; N], kd: [z; N], gk: [[z; 3]; 3], g: [[z; 3]; 3], fit: [[z; 3]; 3], modes: [Wrench::ZERO; 3], ms: z, yields, on: Mask::default(), keep: [Mask::default(); 2] }
++    }
+     /// The coarse space of `points` (the first `used`, lane `k`'s present where `has[k]`; their normal rows `rows`), for
+     /// the sides' inverse masses `yields`, and the pass's mass and impulse scales (`m_s`, `i_s`; one mode a
+     /// lane, see [`Coarse::step`]). The relaxing pass's rows are rigid (`i_s = 0`), and it needs the fit.
+diff --git a/crates/kn-constraint/src/lone/stages.rs b/crates/kn-constraint/src/lone/stages.rs
+index 16a7cde..4a1eab9 100644
+--- a/crates/kn-constraint/src/lone/stages.rs
++++ b/crates/kn-constraint/src/lone/stages.rs
+@@ -209,7 +209,7 @@ impl<'a> Blocks<'a> {
+                     let lanes = cx.lanes.get(at).copied().unwrap_or_default();
+                     if first {
+                         c.prepare(&lanes, (cx.mass, cx.bodies), cx.points, cx.h);
+-                    } else {
++                    } else if !kn_math::profile::knob::once() {
+                         c.refresh(&lanes, (cx.mass, cx.bodies), cx.points, cx.h);
+                     }
+                     c.warm_start(cx.state);
+diff --git a/crates/kn-constraint/src/lone/state.rs b/crates/kn-constraint/src/lone/state.rs
+index 3e7beab..693865b 100644
+--- a/crates/kn-constraint/src/lone/state.rs
++++ b/crates/kn-constraint/src/lone/state.rs
+@@ -187,6 +187,15 @@ impl BodyMass {
+         z.set(m.z_axis);
+     }
+ 
++    /// The step's inverse mass and inertia, as `integrate` leaves them (prototype).
++    pub(crate) fn ready(&self) {
++        if self.frozen() { self.inv_mass.set(0.0); self.set_inv_inertia(DMat3::ZERO); return; }
++        self.inv_mass.set(1.0 / self.mass);
++        let r = DMat3::from_quat(self.start().rotation);
++        let i = self.inertia;
++        self.set_inv_inertia(r * DMat3::from_diagonal(DVec3::new(1.0 / i.x, 1.0 / i.y, 1.0 / i.z)) * r.transpose());
++    }
++
+     pub(crate) fn frozen(&self) -> bool {
+         self.frozen.load(Ordering::Relaxed)
+     }
+diff --git a/crates/kn-constraint/src/lone/substep.rs b/crates/kn-constraint/src/lone/substep.rs
+index fdfdbf4..7210833 100644
+--- a/crates/kn-constraint/src/lone/substep.rs
++++ b/crates/kn-constraint/src/lone/substep.rs
+@@ -373,6 +373,13 @@ impl Scene<'_> {
+     /// Every substep of a step the packed solver has to itself ([`Scene::lone_alone`]), in one broadcast on the
+     /// thread pool: each substep's free motion, rows and warm start, biased passes, positions and relaxing pass.
+     pub fn lone_steps(&mut self, substeps: usize) {
++        if kn_math::profile::knob::single() && self.lone.ropes.is_empty() {
++            let h = self.substep();
++            let soft = Soft::new(self.contact_hertz(), CONTACT_DAMPING, h);
++            let (g, sweeps) = (self.settings.gravity, self.settings.contact_sweeps);
++            super::single::solve(self.lone, self.bodies, self.contacts.points_mut(), g, h, substeps, [soft.bias_rate, soft.mass_scale, soft.impulse_scale], sweeps);
++            return;
++        }
+         let mut stages = Vec::new();
+         for k in 0..substeps {
+             self.push_substep(&mut stages, k == 0);
+@@ -406,8 +413,9 @@ impl Scene<'_> {
+                 stages.push(Stage::Loose);
+             }
+             stages.extend(colours.clone().map(|colour| Stage::Warm { colour, first, free: true }));
+-            for pass in 0..PUSHES {
+-                let place = pass + 1 == PUSHES;
++            let pushes = kn_math::profile::knob::pushes();
++            for pass in 0..pushes {
++                let place = pass + 1 == pushes;
+                 stages.extend(colours.clone().map(|colour| Stage::Solve { colour, bias: true, place }));
+             }
+             stages.extend(colours.map(|colour| Stage::Solve { colour, bias: false, place: false }));
+@@ -623,6 +631,7 @@ impl Scene<'_> {
+ 
+     /// Keeps the constraints' impulses with the contact points and packed ropes for the next step.
+     pub fn lone_store(&mut self) {
++        if kn_math::profile::knob::single() { return; }
+         let h = self.substep();
+         let lone = &self.lone;
+         let slots = &lone.slots;
+diff --git a/crates/kn-constraint/src/lone/wide.rs b/crates/kn-constraint/src/lone/wide.rs
+index 719502d..95a5be4 100644
+--- a/crates/kn-constraint/src/lone/wide.rs
++++ b/crates/kn-constraint/src/lone/wide.rs
+@@ -6,14 +6,112 @@
+ //! comparison or a bit select, never a fused multiply-add or an approximation, so a lane gives the same bits on
+ //! every machine; [`Wide::max`] is exactly `kn_math::det`'s, signed zeros and NaN included.
+ 
+-use core::ops::{Add, Mul, Neg, Sub};
++use core::ops::{Add, Sub};
+ 
+ use kn_math::DVec3;
+-use wide::f64x2;
+ 
+ /// Lanes worked at once.
+ pub(crate) const LANES: usize = 4;
+ 
++
++#[cfg(knob_single)]
++pub(crate) use single::{Mask, Wide};
++#[cfg(all(target_feature = "avx2", not(knob_single)))]
++pub(crate) use four::{Mask, Wide};
++#[cfg(all(not(target_feature = "avx2"), not(knob_single)))]
++pub(crate) use two::{Mask, Wide};
++
++#[cfg(knob_single)]
++mod single {
++    use super::LANES;
++    use core::ops::{Add, Mul, Neg, Sub};
++    use wide::f32x4;
++    #[derive(Clone, Copy, Debug, Default, PartialEq)]
++    pub(crate) struct Wide(f32x4);
++    #[derive(Clone, Copy, Debug, Default, PartialEq)]
++    pub(crate) struct Mask(f32x4);
++    const ON: f32 = f32::from_bits(u32::MAX);
++    impl Mask {
++        #[inline(always)] pub(crate) fn and(self, o: Self) -> Self { Self(self.0 & o.0) }
++        #[inline(always)] pub(crate) fn any(self) -> bool { self.0.any() }
++        #[inline(always)] pub(crate) fn or(self, o: Self) -> Self { Self(self.0 | o.0) }
++        #[inline(always)] pub(crate) fn not(self) -> Self { Self(self.0 ^ f32x4::new([ON; 4])) }
++        #[inline(always)] pub(crate) fn lane(&self, i: usize) -> bool { self.0.to_array().get(i).is_some_and(|x| x.to_bits() != 0) }
++        #[inline(always)] pub(crate) fn count(&self) -> u64 { (0..LANES).map(|i| u64::from(self.lane(i))).sum() }
++        #[inline(always)] pub(crate) fn from_flags(f: [bool; LANES]) -> Self { Self(f32x4::new(f.map(|f| if f { ON } else { 0.0 }))) }
++    }
++    impl Wide {
++        pub(crate) const ZERO: Self = Self(f32x4::ZERO);
++        #[inline(always)] pub(crate) fn splat(x: f64) -> Self { Self(f32x4::new([x as f32; 4])) }
++        #[inline(always)] pub(crate) const fn new([a, b, c, d]: [f64; LANES]) -> Self { Self(f32x4::new([a as f32, b as f32, c as f32, d as f32])) }
++        #[inline(always)] pub(crate) fn lanes(self) -> [f64; LANES] { self.0.to_array().map(f64::from) }
++        #[inline(always)] pub(crate) fn lane(&self, i: usize) -> f64 { self.lanes().get(i).copied().unwrap_or(0.0) }
++        #[inline(always)] pub(crate) fn max(self, o: Self) -> Self {
++            let (a, b) = (self.0, o.0);
++            let equal = a.simd_eq(b).bitselect(a & b, b);
++            Self((a.simd_ne(a) | b.simd_ne(b)).bitselect(f32x4::new([f32::NAN; 4]), a.simd_gt(b).bitselect(a, equal)))
++        }
++        #[inline(always)] pub(crate) fn gt(self, o: Self) -> Mask { Mask(self.0.simd_gt(o.0)) }
++        #[inline(always)] pub(crate) fn ne(self, o: Self) -> Mask { Mask(self.0.simd_ne(o.0)) }
++        #[inline(always)] pub(crate) fn select(m: Mask, a: Self, b: Self) -> Self { Self(m.0.bitselect(a.0, b.0)) }
++        #[inline(always)] pub(crate) fn over(self, o: Self) -> Self { Self(self.0 / o.0) }
++        #[inline(always)] pub(crate) fn sqrt(self) -> Self { Self(self.0.sqrt()) }
++        #[inline(always)] pub(crate) fn div(self, h: f64) -> Self { Self(self.0 / f32x4::new([h as f32; 4])) }
++    }
++    impl Add for Wide { type Output = Self; #[inline(always)] fn add(self, o: Self) -> Self { Self(self.0 + o.0) } }
++    impl Sub for Wide { type Output = Self; #[inline(always)] fn sub(self, o: Self) -> Self { Self(self.0 - o.0) } }
++    impl Mul for Wide { type Output = Self; #[inline(always)] fn mul(self, o: Self) -> Self { Self(self.0 * o.0) } }
++    impl Neg for Wide { type Output = Self; #[inline(always)] fn neg(self) -> Self { Self(-self.0) } }
++}
++
++#[cfg(target_feature = "avx2")]
++mod four {
++    use super::LANES;
++    use core::ops::{Add, Mul, Neg, Sub};
++    use wide::f64x4;
++    #[derive(Clone, Copy, Debug, Default, PartialEq)]
++    pub(crate) struct Wide(f64x4);
++    #[derive(Clone, Copy, Debug, Default, PartialEq)]
++    pub(crate) struct Mask(f64x4);
++    const ON: f64 = f64::from_bits(u64::MAX);
++    impl Mask {
++        #[inline(always)] pub(crate) fn and(self, o: Self) -> Self { Self(self.0 & o.0) }
++        #[inline(always)] pub(crate) fn any(self) -> bool { self.0.any() }
++        #[inline(always)] pub(crate) fn or(self, o: Self) -> Self { Self(self.0 | o.0) }
++        #[inline(always)] pub(crate) fn not(self) -> Self { Self(self.0 ^ f64x4::new([ON; 4])) }
++        #[inline(always)] pub(crate) fn lane(&self, i: usize) -> bool { self.0.to_array().get(i).is_some_and(|x| x.to_bits() != 0) }
++        #[inline(always)] pub(crate) fn count(&self) -> u64 { (0..LANES).map(|i| u64::from(self.lane(i))).sum() }
++        #[inline(always)] pub(crate) fn from_flags(f: [bool; LANES]) -> Self { Self(f64x4::new(f.map(|f| if f { ON } else { 0.0 }))) }
++    }
++    impl Wide {
++        pub(crate) const ZERO: Self = Self(f64x4::ZERO);
++        #[inline(always)] pub(crate) fn splat(x: f64) -> Self { Self(f64x4::new([x; 4])) }
++        #[inline(always)] pub(crate) const fn new(l: [f64; LANES]) -> Self { Self(f64x4::new(l)) }
++        #[inline(always)] pub(crate) fn lanes(self) -> [f64; LANES] { self.0.to_array() }
++        #[inline(always)] pub(crate) fn lane(&self, i: usize) -> f64 { self.lanes().get(i).copied().unwrap_or(0.0) }
++        #[inline(always)] pub(crate) fn max(self, o: Self) -> Self {
++            let (a, b) = (self.0, o.0);
++            let equal = a.simd_eq(b).bitselect(a & b, b);
++            Self((a.simd_ne(a) | b.simd_ne(b)).bitselect(f64x4::new([f64::NAN; 4]), a.simd_gt(b).bitselect(a, equal)))
++        }
++        #[inline(always)] pub(crate) fn gt(self, o: Self) -> Mask { Mask(self.0.simd_gt(o.0)) }
++        #[inline(always)] pub(crate) fn ne(self, o: Self) -> Mask { Mask(self.0.simd_ne(o.0)) }
++        #[inline(always)] pub(crate) fn select(m: Mask, a: Self, b: Self) -> Self { Self(m.0.bitselect(a.0, b.0)) }
++        #[inline(always)] pub(crate) fn over(self, o: Self) -> Self { Self(self.0 / o.0) }
++        #[inline(always)] pub(crate) fn sqrt(self) -> Self { Self(self.0.sqrt()) }
++        #[inline(always)] pub(crate) fn div(self, h: f64) -> Self { Self(self.0 / f64x4::new([h; 4])) }
++    }
++    impl Add for Wide { type Output = Self; #[inline(always)] fn add(self, o: Self) -> Self { Self(self.0 + o.0) } }
++    impl Sub for Wide { type Output = Self; #[inline(always)] fn sub(self, o: Self) -> Self { Self(self.0 - o.0) } }
++    impl Mul for Wide { type Output = Self; #[inline(always)] fn mul(self, o: Self) -> Self { Self(self.0 * o.0) } }
++    impl Neg for Wide { type Output = Self; #[inline(always)] fn neg(self) -> Self { Self(-self.0) } }
++}
++
++#[cfg(not(target_feature = "avx2"))]
++mod two {
++use super::LANES;
++use core::ops::{Add, Mul, Neg, Sub};
++use wide::f64x2;
+ /// Two `f64`s.
+ #[derive(Clone, Copy, Debug, Default, PartialEq)]
+ pub(crate) struct Wide(f64x2, f64x2);
+@@ -131,6 +229,10 @@ impl Wide {
+         Self(self.0 / o.0, self.1 / o.1)
+     }
+ 
++    /// Each lane's root.
++    #[inline(always)]
++    pub(crate) fn sqrt(self) -> Self { Self(self.0.sqrt(), self.1.sqrt()) }
++
+     /// Each lane divided by `h`.
+     #[inline(always)]
+     pub(crate) fn div(self, h: f64) -> Self {
+@@ -182,6 +284,8 @@ impl Neg for Wide {
+     }
+ }
+ 
++}
++
+ /// Two 3-vectors, one a lane, as three [`Wide`]s.
+ #[derive(Clone, Copy, Debug, Default, PartialEq)]
+ pub(crate) struct WVec {
+diff --git a/crates/kn-contact/src/broad.rs b/crates/kn-contact/src/broad.rs
+index 3e7b27b..28b543c 100644
+--- a/crates/kn-contact/src/broad.rs
++++ b/crates/kn-contact/src/broad.rs
+@@ -58,7 +58,7 @@ impl Bounds {
+     }
+ 
+     fn big(&self) -> bool {
+-        (self.max - self.min).max_element() > BIG * CELL
++        (self.max - self.min).max_element() > BIG * kn_math::profile::knob::cell()
+     }
+ 
+     /// Calls `f` with the hash of each cell this box covers (no heap allocation).
+@@ -89,7 +89,7 @@ impl Bounds {
+ /// The grid cell of a coordinate, as a whole number of cells (`+0.0` for the cell at zero, never `-0.0`). Past [`FURTHEST`],
+ /// where one more no longer makes the next, and for what is no number, it is the cell at zero.
+ fn cell(x: f64) -> f64 {
+-    let c = (x / CELL).floor() + 0.0;
++    let c = (x / kn_math::profile::knob::cell()).floor() + 0.0;
+     if c.abs() < FURTHEST { c } else { 0.0 }
+ }
+ 
+@@ -296,6 +296,13 @@ fn bounds_of(bodies: &[BodyEntry], body: usize, now: &Now, dt: f64) -> Option<Bo
+     let speed = if now.awake { now.speed() } else { 0.0 };
+     let r = DMat3::from_quat(pose.rotation);
+     let abs = DMat3::from_cols(r.x_axis.abs(), r.y_axis.abs(), r.z_axis.abs());
++    if kn_math::profile::knob::swept() && now.awake {
++        // Along the way its centre goes, and all round by what else its points may move.
++        let all = now.speed() - now.v.length();
++        let half = abs * b.shape.local_half_extents() + DVec3::splat(0.5 * MARGIN + all * dt);
++        let to = pose.position + now.v * dt;
++        return Some(Bounds { min: pose.position.min(to) - half, max: pose.position.max(to) + half });
++    }
+     let half = abs * b.shape.local_half_extents() + DVec3::splat(0.5 * MARGIN + speed * dt);
+     Some(Bounds { min: pose.position - half, max: pose.position + half })
+ }
+diff --git a/crates/kn-math/src/profile.rs b/crates/kn-math/src/profile.rs
+index f837524..43a87bd 100644
+--- a/crates/kn-math/src/profile.rs
++++ b/crates/kn-math/src/profile.rs
+@@ -79,3 +79,33 @@ pub fn take_counts() -> Vec<(String, u64, u64)> {
+     counts.sort_by(|a, b| a.0.cmp(&b.0));
+     counts
+ }
++
++/// Private measuring knobs (tenth session, never on main).
++pub mod knob {
++    use std::sync::OnceLock;
++    fn read(cell: &OnceLock<usize>, name: &str, own: usize) -> usize {
++        *cell.get_or_init(|| std::env::var(name).ok().and_then(|v| v.parse().ok()).unwrap_or(own))
++    }
++    /// Biased passes.
++    pub fn pushes() -> usize { static C: OnceLock<usize> = OnceLock::new(); read(&C, "KN_PUSHES", 2) }
++    /// 1: no coarse step, no coupled step, no Newton.
++    pub fn plain() -> bool { static C: OnceLock<usize> = OnceLock::new(); read(&C, "KN_PLAIN", 0) != 0 }
++    /// Quick pass: 1 with the patch's friction, 2 with each point's own.
++    pub fn quick() -> usize { static C: OnceLock<usize> = OnceLock::new(); read(&C, "KN_QUICK", 0) }
++    pub fn cell_or_slip() -> usize { static C: OnceLock<usize> = OnceLock::new(); read(&C, "KN_SLIP", 0) }
++    /// 1: the single-precision prototype.
++    pub fn single() -> bool { static C: OnceLock<usize> = OnceLock::new(); read(&C, "KN_SINGLE", 0) != 0 }
++    /// 1: rows made once a step.
++    pub fn once() -> bool { static C: OnceLock<usize> = OnceLock::new(); read(&C, "KN_ONCE", 0) != 0 }
++    /// Bounds swept along the motion only.
++    pub fn swept() -> bool { static C: OnceLock<usize> = OnceLock::new(); read(&C, "KN_SWEPT", 0) != 0 }
++    /// Grid cell, m.
++    pub fn cell() -> f64 { static C: OnceLock<usize> = OnceLock::new(); read(&C, "KN_CELL", 2) as f64 }
++    /// 1: no split for loads.
++    pub fn nosplit() -> bool { static C: OnceLock<usize> = OnceLock::new(); read(&C, "KN_NOSPLIT", 0) != 0 }
++}
++/// Work counted by the packed solver: bundle passes, bundle sweeps, point sweeps (lanes x points x sweeps), lane slots swept.
++pub static WORK: [std::sync::atomic::AtomicU64; 8] = [const { std::sync::atomic::AtomicU64::new(0) }; 8];
++/// Adds to a work count.
++#[inline(always)]
++pub fn work(i: usize, n: u64) { if ENABLED { WORK[i].fetch_add(n, std::sync::atomic::Ordering::Relaxed); } }
+diff --git a/crates/kn-physics/src/world/step.rs b/crates/kn-physics/src/world/step.rs
+index e686650..cb7fc6b 100644
+--- a/crates/kn-physics/src/world/step.rs
++++ b/crates/kn-physics/src/world/step.rs
+@@ -206,7 +206,7 @@ impl World {
+         let (turned, refind) = phase("turns", || self.substeps_needed());
+         let base = self.settings.substeps.max(1);
+         // A body pressed far above its weight splits the step too, its contacts stiffer with it (`loaded.rs`).
+-        let (loads, k) = phase("loads", || self.load_splits(MAX_SPLIT));
++        let (loads, k) = if kn_math::profile::knob::nosplit() { (vec![1; self.trees.len()], 1) } else { phase("loads", || self.load_splits(MAX_SPLIT)) };
+         let scale = f64::from(u32::try_from(k).unwrap_or(1));
+         self.substeps_now = turned.max(base * k);
+         self.contact_scale = scale;
+diff --git a/tools/beside/kinetic/Cargo.toml b/tools/beside/kinetic/Cargo.toml
+index 7b91c80..f0c72f4 100644
+--- a/tools/beside/kinetic/Cargo.toml
++++ b/tools/beside/kinetic/Cargo.toml
+@@ -11,6 +11,9 @@ kn-math = { path = "../../../crates/kn-math" }
+ kn-units = { path = "../../../crates/kn-units" }
+ mimalloc = { version = "0.1", default-features = false }
+ 
++[features]
++profile = ["kn-physics/profile", "kn-math/profile"]
++
+ [profile.release]
+ lto = "thin"
+ codegen-units = 1
+diff --git a/tools/beside/kinetic/src/main.rs b/tools/beside/kinetic/src/main.rs
+index f6115ea..60a1424 100644
+--- a/tools/beside/kinetic/src/main.rs
++++ b/tools/beside/kinetic/src/main.rs
+@@ -97,6 +97,22 @@ fn main() {
+             [x.x, x.y, x.z, q.x, q.y, q.z, q.w, v.x, v.y, v.z, spin.x, spin.y, spin.z]
+         },
+     );
++    #[cfg(feature = "profile")]
++    {
++        let n = s.frames as f64;
++        for (name, ms, calls) in kn_math::profile::take() {
++            eprintln!("{name:22} {:9.3} ms/frame {:8.1} calls/frame", ms / n, f64::from(calls) / n);
++        }
++        for (name, sum, _) in kn_math::profile::take_counts() {
++            if !name.contains("split by tree") {
++                eprintln!("{name:22} {:9.1} /frame", sum as f64 / n);
++            }
++        }
++        for (name, w) in ["bias bundle passes", "bias points", "bias bundle sweeps", "bias point sweeps", "relax bundle passes", "relax points", "relax bundle sweeps", "relax point sweeps"].iter().zip(&kn_math::profile::WORK) {
++            eprintln!("{name:22} {:12.0} /frame", w.load(std::sync::atomic::Ordering::Relaxed) as f64 / n);
++        }
++        eprintln!("counts {:?}", world.counts());
++    }
+ }
+ 
+ /// The pool's size is read from the environment by whoever starts it, so this only checks that it was given.
