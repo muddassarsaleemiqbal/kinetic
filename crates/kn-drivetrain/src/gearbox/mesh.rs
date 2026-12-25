@@ -18,6 +18,9 @@ pub struct MeshLoss {
     shaft: Shaft,
     efficiency: f64,
     heat: f64,
+    /// Its shaft's rate at the step's start, rad/s.
+    #[serde(default)]
+    start: f64,
 }
 
 impl MeshLoss {
@@ -25,7 +28,7 @@ impl MeshLoss {
     pub fn new(line: &mut Driveline, shaft: Shaft, efficiency: f64) -> Self {
         let efficiency = if efficiency.is_finite() { efficiency.clamp(0.05, 1.0) } else { 1.0 };
         let row = (efficiency < 1.0).then(|| line.row((shaft, 1.0), None, RowKind::OPEN));
-        Self { row, shaft, efficiency, heat: 0.0 }
+        Self { row, shaft, efficiency, heat: 0.0, start: 0.0 }
     }
 
     /// The efficiency.
@@ -36,7 +39,8 @@ impl MeshLoss {
 
     /// Sets the loss for a step from the mesh torque `torque` on its shaft over the last step and the shaft's rate
     /// `rate`: driving (the mesh holds the shaft back, `τ ω < 0`) or back-driven.
-    pub fn prepare(&self, plan: &mut Plan<'_>, torque: f64, rate: f64) {
+    pub fn prepare(&mut self, plan: &mut Plan<'_>, torque: f64, rate: f64) {
+        self.start = rate;
         let Some(row) = self.row else { return };
         let share = if torque * rate < 0.0 { 1.0 / self.efficiency - 1.0 } else { 1.0 - self.efficiency };
         plan.set(row, RowKind::friction(share * torque.abs()));
@@ -44,7 +48,8 @@ impl MeshLoss {
 
     /// After a step: counts what it rubbed away.
     pub fn settle(&mut self, motion: &Motion<'_>, solved: &Solved<'_>) {
-        self.heat += (-self.force(solved) * motion.rate(self.shaft) * motion.step()).max(0.0);
+        let mean = 0.5 * (self.start + motion.rate(self.shaft));
+        self.heat += (-self.force(solved) * mean * motion.step()).max(0.0);
     }
 
     /// The heat it has made since it was built, J, for a part that settles it.

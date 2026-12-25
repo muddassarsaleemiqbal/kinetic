@@ -117,10 +117,12 @@ impl SoftStarter {
         self.reactance = [BLOCKING; 3];
     }
 
-    /// Stops: the bypass opens and the thyristors block, at once or, with a soft stop, at the end of its ramp down.
+    /// Stops: the bypass opens and the thyristors block, at once or, with a soft stop, at the end of its ramp down. The ramp
+    /// goes down from where its voltage stands, so a start broken off half-way does not first go up to the whole of it.
     pub fn stop(&mut self) {
         if self.down > 0.0 && self.running {
-            self.stopping.get_or_insert(0.0);
+            let gone = (1.0 - self.alpha) / kn_math::det::max(1.0 - self.start, 1e-9);
+            self.stopping.get_or_insert(self.down * kn_math::det::clamp(gone, 0.0, 1.0));
         } else {
             self.running = false;
         }

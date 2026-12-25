@@ -77,5 +77,10 @@ impl Part for PowerSplit {
     fn settle(&mut self, motion: &Motion<'_>, solved: &Solved<'_>) {
         self.set.settle(motion, solved);
         self.torque = -solved.force(self.leg);
+        self.loss.settle(motion, solved);
+    }
+
+    fn heat(&self) -> f64 {
+        self.loss.heat()
     }
 }

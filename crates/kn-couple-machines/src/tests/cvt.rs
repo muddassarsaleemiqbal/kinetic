@@ -3,7 +3,8 @@
 //! still with the engine turning, and is most efficient where its leg turns no power. The belt's friction, sheave
 //! angle and the leg's efficiency are **estimates** (`docs/decisions.md` §212).
 
-use kn_drivetrain::gearbox::{Cvt, CvtSpec, PowerSplit};
+use kn_drivetrain::Shaft;
+use kn_drivetrain::gearbox::{Cvt, CvtSpec, Planetary, PowerSplit};
 use kn_units::{Meters, Newtons, Radians};
 
 use super::rig::Rig;
@@ -71,6 +72,37 @@ fn a_cvt_loses_its_share() {
     let hand = 2.5 * 87.0 / (5.0 + 6.25 * 0.2 * 0.87);
     let gained = rig.rate(b) - 40.0;
     assert!((gained / hand - 1.0).abs() < 1e-2, "{gained} rad/s against {hand}");
+}
+
+/// What goes into a belt's shaft and is in neither shaft's speed is its heat, by its bearings and creep and by its slip: 100 N·m on 30 kN of clamp,
+/// where it holds, and on 1 kN, where it slips. A planetary set's mesh the same.
+#[test]
+fn what_a_box_loses_is_its_heat() {
+    let books = |mut rig: Rig, [a, b]: [Shaft; 2], [ja, jb]: [f64; 2]| {
+        rig.line.apply(a, 100.0, 0.0);
+        let energy = |rig: &Rig| 0.5 * (ja * rig.rate(a) * rig.rate(a) + jb * rig.rate(b) * rig.rate(b));
+        let (before, mut given) = (energy(&rig), 0.0);
+        for _ in 0..240 {
+            let start = rig.rate(a);
+            rig.step();
+            given += 100.0 * 0.5 * (start + rig.rate(a)) * rig.h();
+        }
+        let (heat, lost) = (rig.line.heat(), given - (energy(&rig) - before));
+        assert!(heat > 0.05 * given && (heat / lost - 1.0).abs() < 1e-3, "{heat} J of {lost}, {given} given");
+    };
+    for clamp in [30e3, 1e3] {
+        let mut rig = Rig::new();
+        let shafts = [rig.shaft(0.2, 100.0), rig.shaft(5.0, 40.0)];
+        let mut cvt = Cvt::new(&mut rig.line, shafts[0], shafts[1], CvtSpec { efficiency: 0.87, ..cvt_spec() });
+        cvt.set_clamp(Newtons::new(clamp));
+        rig.line.add(cvt);
+        books(rig, shafts, [0.2, 5.0]);
+    }
+    let mut rig = Rig::new();
+    let shafts = [rig.shaft(0.2, 100.0), rig.shaft(5.0, 25.0)];
+    let set = Planetary::new(&mut rig.line, (Some(shafts[0]), None, Some(shafts[1])), (30.0, 90.0), 0.9);
+    rig.line.add(set);
+    books(rig, shafts, [0.2, 5.0]);
 }
 
 /// The split's bench: the engine 2 kg·m² held near 200 rad/s by a stiff droop line, the sun 0.05, the ring 10 under

@@ -267,7 +267,7 @@ impl Part for Powershift {
             came(&self.groups, &self.spec.group),
             came(&self.ranges, &self.spec.range),
         ];
-        for ((mesh, torque), shaft) in self.meshes.iter().zip(through).zip(self.after) {
+        for ((mesh, torque), shaft) in self.meshes.iter_mut().zip(through).zip(self.after) {
             mesh.prepare(plan, torque, motion.rate(shaft));
         }
     }

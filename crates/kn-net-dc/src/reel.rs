@@ -72,6 +72,15 @@ fn layers(spec: &ReelSpec, out: f64) -> Vec<f64> {
     out
 }
 
+/// Its wound layers' lengths and then the paid-out length, if there is any: the cable from the drum's end on, m.
+fn lies(spec: &ReelSpec, out: f64) -> Vec<f64> {
+    let mut lengths = layers(spec, out);
+    if out > 0.0 {
+        lengths.push(out);
+    }
+    lengths
+}
+
 /// A drum on its stand.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Reel {
@@ -87,14 +96,28 @@ impl Reel {
     /// A cold drum, `out` m of it paid out.
     #[must_use]
     pub fn new(spec: ReelSpec, out: Meters, around: Kelvin) -> Self {
-        let count = layers(&spec, out.value()).len() + usize::from(out.value() > 0.0);
+        let count = lies(&spec, out.value()).len();
         Self { spec, out: out.value(), heat: vec![around.value(); count.max(1)], cut: false }
     }
 
-    /// Pays `by` m out or in; the cable's heat goes with it.
-    pub fn pay(&mut self, by: Meters, around: Kelvin) {
+    /// Pays `by` m out or in; the cable's heat goes with it, and its cut-out stays as it is.
+    pub fn pay(&mut self, by: Meters) {
         let out = (self.out + by.value()).clamp(0.0, self.spec.length.value());
-        *self = Self::new(self.spec, Meters::new(out), Kelvin::new(around.value()).unwrap_or(around));
+        let was = lies(&self.spec, self.out);
+        // From the drum's end on: what each new length's metres stood at, on the mean.
+        let mut from = 0.0;
+        let heat = lies(&self.spec, out).into_iter().map(|length| {
+            let (start, end) = (from, from + length);
+            from = end;
+            let (mut at, mut sum) = (0.0, 0.0);
+            for (long, heat) in was.iter().zip(&self.heat) {
+                sum += heat * (end.min(at + long) - start.max(at)).max(0.0);
+                at += long;
+            }
+            sum / length
+        });
+        self.heat = heat.collect();
+        self.out = out;
     }
 
     /// How much is paid out.
@@ -118,10 +141,9 @@ impl Reel {
     /// A step of `dt` s carrying `amps` in air at `around`.
     pub fn step(&mut self, amps: Amps, around: Kelvin, dt: f64) -> Reeled {
         let spec = self.spec;
-        let mut lengths = layers(&spec, self.out);
-        if self.out > 0.0 {
-            lengths.push(self.out);
-        }
+        let lengths = lies(&spec, self.out);
+        // What is paid out lies in the air by itself: the outermost layer gives its heat to the air too.
+        let wound = lengths.len() - usize::from(self.out > 0.0);
         if lengths.len() != self.heat.len() {
             self.heat.resize(lengths.len(), around.value());
         }
@@ -139,15 +161,16 @@ impl Reel {
             let holds = length
                 * (COPPER.0 * COPPER.1 * spec.area.value() * 2.0 + PVC.0 * PVC.1 * SHEATH * spec.area.value() * 2.0);
             let skin = core::f64::consts::PI * spec.thick * length;
-            let over = self.heat.get(i + 1).copied().unwrap_or(around.value());
-            let gives = if i + 1 < lengths.len() { BETWEEN } else { AIR };
+            let covered = i + 1 < wound;
+            let next = self.heat.get(i + 1).copied().filter(|_| covered);
+            let (over, gives) = next.map_or((around.value(), AIR), |over| (over, BETWEEN));
             let heat = self.heat.get(i).copied().unwrap_or(around.value());
             let watts = amps * amps * ohms(*length, heat);
             let lost = gives * skin * (heat - over);
             if let Some(k) = self.heat.get_mut(i) {
                 *k += (watts + carried - lost) / holds.max(1.0) * dt;
             }
-            carried = lost;
+            carried = if covered { lost } else { 0.0 };
         }
         let hottest = self.heat.iter().fold(0.0_f64, |m, k| m.max(*k));
         self.cut |= hottest > CUTS.0;
@@ -200,6 +223,31 @@ mod tests {
         let (little, cut) = carries(0.0, 3.1, 60);
         println!("wound at 3.1 A: {little:.0} C");
         assert!(little < 70.0 && !cut);
+    }
+
+    /// A hot drum pulled half out keeps its heat and its open cut-out: the metres that come off are the outer, cooler
+    /// ones, and the mean over the cable stays. What lies out in the air then takes none of the drum's heat.
+    #[test]
+    fn paid_out_it_keeps_its_heat() {
+        let mut reel = Reel::new(ReelSpec::EXTENSION, Meters::ZERO, ROOM);
+        while !reel.step(Amps::new(13.0), ROOM, 1.0).cut {}
+        let mean = |r: &Reel| {
+            let lengths = lies(&r.spec, r.out);
+            lengths.iter().zip(&r.heat).map(|(l, k)| l * k).sum::<f64>() / 50.0
+        };
+        let (before, inmost) = (mean(&reel), reel.temperatures()[0]);
+        reel.pay(Meters::new(20.0));
+        println!("{:.0?}", reel.temperatures());
+        assert!((mean(&reel) - before).abs() < 1e-9 && reel.temperatures()[0] == inmost);
+        assert!(reel.temperatures().last().unwrap() < &inmost && reel.step(Amps::ZERO, ROOM, 1.0).cut);
+        for _ in 0..3_600 {
+            reel.step(Amps::ZERO, ROOM, 1.0);
+        }
+        let after = reel.temperatures();
+        assert!(
+            after.last().unwrap().value() - ROOM.value() < 1.0 && after[0].value() - ROOM.value() > 5.0,
+            "{after:.0?}"
+        );
     }
 
     /// Its cut-out holds in until it has cooled, and its layers cool from the outside in.

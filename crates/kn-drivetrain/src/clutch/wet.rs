@@ -71,6 +71,9 @@ pub struct WetClutch {
     pressure: f64,
     drag_start: f64,
     drag_heat: f64,
+    /// What its drag put on its input over the last step, N·m.
+    #[serde(default)]
+    dragged: f64,
 }
 
 impl WetClutch {
@@ -83,7 +86,7 @@ impl WetClutch {
     pub fn geared(line: &mut Driveline, input: Shaft, output: Option<(Shaft, f64)>, spec: WetSpec) -> Self {
         let plates = Clutch::geared(line, input, output, spec.plates);
         let drag = line.row((input, 1.0), output.map(|(o, i)| (o, -i)), RowKind::OPEN);
-        Self { spec, plates, drag, pressure: 0.0, drag_start: 0.0, drag_heat: 0.0 }
+        Self { spec, plates, drag, pressure: 0.0, drag_start: 0.0, drag_heat: 0.0, dragged: 0.0 }
     }
 
     /// Sets the viscosity of the oil between its plates, at the oil's temperature now.
@@ -121,7 +124,7 @@ impl WetClutch {
     /// The torque the pack carried over the last step on its input, friction and drag.
     #[must_use]
     pub fn torque(&self) -> NewtonMeters {
-        self.plates.torque()
+        self.plates.torque() + NewtonMeters::new(self.dragged)
     }
 
     /// The heat made by slip and by oil shear.
@@ -143,6 +146,7 @@ impl Part for WetClutch {
     fn settle(&mut self, motion: &Motion<'_>, solved: &Solved<'_>) {
         self.plates.settle(motion, solved);
         let f = solved.force(self.drag);
+        self.dragged = f;
         self.drag_heat += (-f * 0.5 * (self.drag_start + solved.rate(self.drag)) * motion.step()).max(0.0);
     }
 

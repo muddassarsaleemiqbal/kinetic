@@ -361,9 +361,10 @@ impl Part for Automatic {
             }
         }
         self.carried = carried;
+        self.loss.settle(motion, solved);
     }
 
     fn heat(&self) -> f64 {
-        self.packs.iter().map(Part::heat).sum()
+        self.packs.iter().map(Part::heat).sum::<f64>() + self.loss.heat()
     }
 }

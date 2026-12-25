@@ -51,12 +51,19 @@ impl Planetary {
 
 impl Part for Planetary {
     fn prepare(&mut self, motion: &Motion<'_>, plan: &mut Plan<'_>) {
-        if let (Some(loss), Some(sun)) = (&self.loss, self.sun) {
+        if let (Some(loss), Some(sun)) = (&mut self.loss, self.sun) {
             loss.prepare(plan, self.force, motion.rate(sun));
         }
     }
 
-    fn settle(&mut self, _motion: &Motion<'_>, solved: &Solved<'_>) {
+    fn settle(&mut self, motion: &Motion<'_>, solved: &Solved<'_>) {
         self.force = solved.coupling(self.coupling);
+        if let Some(loss) = &mut self.loss {
+            loss.settle(motion, solved);
+        }
+    }
+
+    fn heat(&self) -> f64 {
+        self.loss.map_or(0.0, |l| l.heat())
     }
 }

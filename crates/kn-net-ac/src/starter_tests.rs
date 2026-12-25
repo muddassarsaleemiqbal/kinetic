@@ -234,3 +234,29 @@ fn a_kick_breaks_a_stuck_load_away_and_a_soft_stop_lets_it_down() {
     assert!((ratios[360] - 0.75).abs() < 0.02 && !on, "half way down: {}", ratios[360]);
     assert!(ratios[..718].windows(2).all(|w| (w[1] - w[0]).abs() < 0.02), "no step on the way down");
 }
+
+/// A start broken off half a second into its 5 s ramp goes down from the 0.55 of the line's voltage it had come to, not
+/// from the whole of it, and is off after the 0.3 s that a tenth of the way leaves of 3.
+#[test]
+fn a_start_broken_off_goes_down_from_where_it_stands() {
+    let mut b = bus(PHASE, OMEGA);
+    let [l1, l2, l3] = b.lines;
+    let [a, bb, c, n] = [0; 4].map(|_| b.net.node(Domain::Electric));
+    let m = b.net.add(InductionMotor::star([a, bb, c, n], AC04));
+    let made = SoftStarter::new([l1, l2, l3, a, bb, c], 0.5, Seconds::new(5.0)).with_soft_stop(Seconds::new(3.0));
+    let s = b.net.add(made);
+    b.net.get_mut(s).unwrap().start();
+    b.net.set_motion(m, PortMotion::Turning { angle: Radians::ZERO, rate: RadiansPerSecond::ZERO });
+    for _ in 0..120 {
+        b.net.step(DT).unwrap();
+    }
+    assert!((b.net.get(s).unwrap().alpha() - 0.55).abs() < 1e-3);
+    b.net.get_mut(s).unwrap().stop();
+    let mut on = 0_u32;
+    while b.net.get(s).unwrap().running() {
+        b.net.step(DT).unwrap();
+        assert!(b.net.get(s).unwrap().alpha() < 0.551);
+        on += 1;
+    }
+    assert!((f64::from(on) / 240.0 - 0.3).abs() < 0.02, "{on} steps");
+}

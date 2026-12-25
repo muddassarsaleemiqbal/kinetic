@@ -116,7 +116,8 @@ fn shift(overlap: Overlap) -> Shift {
         if out.lock.is_none() {
             out.least = out.least.min(torque);
             out.ring = out.ring.min(rig.rate(ring));
-            if b.torque().value() != 0.0 {
+            // While the brake's plates hold: let go, it still drags through its oil.
+            if b.plates().torque().value() != 0.0 {
                 out.overlap.push(torque);
             }
             if c.plates().sticking() {

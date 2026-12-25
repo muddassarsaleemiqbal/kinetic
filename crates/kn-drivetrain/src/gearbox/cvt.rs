@@ -46,6 +46,9 @@ pub struct Cvt {
     clamp: f64,
     torque: f64,
     slipping: bool,
+    /// Its belt's slip at the last step's start, rad/s, and the heat its slip has made, J.
+    #[serde(default)]
+    slid: (f64, f64),
     /// What feeds its pulleys' cylinders, and how deep its faces are scored, m.
     valve: Solenoid,
     scored: f64,
@@ -75,6 +78,7 @@ impl Cvt {
             clamp: 0.0,
             torque: 0.0,
             slipping: false,
+            slid: (0.0, 0.0),
             valve: Solenoid::Sound,
             scored: 0.0,
         }
@@ -155,6 +159,10 @@ impl Cvt {
         NewtonMeters::new(self.torque)
     }
 
+    fn slip(&self, motion: &Motion<'_>) -> f64 {
+        motion.rate(self.input) - self.ratio * motion.rate(self.output)
+    }
+
     /// Whether the belt slipped over the last step.
     #[must_use]
     pub const fn slipping(&self) -> bool {
@@ -167,16 +175,23 @@ impl Part for Cvt {
         plan.set_ratios(self.row, 1.0, -self.ratio);
         plan.set(self.row, RowKind::friction(self.capacity().value()));
         self.loss.prepare(plan, self.torque, motion.rate(self.input));
+        self.slid.0 = self.slip(motion);
     }
 
     fn settle(&mut self, motion: &Motion<'_>, solved: &Solved<'_>) {
         self.torque = solved.force(self.row);
-        let slip = motion.rate(self.input) - self.ratio * motion.rate(self.output);
+        let slip = self.slip(motion);
+        self.slid.1 += (-self.torque * 0.5 * (self.slid.0 + slip) * motion.step()).max(0.0);
+        self.loss.settle(motion, solved);
         self.slipping = !stuck(slip, motion.fastest());
         let slides = slip.abs() * self.pitch().value();
         if slip.abs() > CREEPS * motion.rate(self.input).abs() && slides > SLIDES {
             let area = core::f64::consts::TAU * self.pitch().value() * self.spec.track.value();
             self.scored += TEARS * self.clamp * slides * motion.step() / area.max(f64::MIN_POSITIVE);
         }
+    }
+
+    fn heat(&self) -> f64 {
+        self.slid.1 + self.loss.heat()
     }
 }

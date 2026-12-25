@@ -177,7 +177,11 @@ impl Workshop {
             Some(out) if out < DRUM.1 => Some(DRUM.1),
             Some(_) => None,
         };
-        self.reel = next.map(|out| Reel::new(ReelSpec::EXTENSION, Meters::new(out), air));
+        match (&mut self.reel, next.map(Meters::new)) {
+            // The drum that stands there keeps its heat.
+            (Some(reel), Some(out)) => reel.pay(out - reel.paid()),
+            (_, out) => self.reel = out.map(|out| Reel::new(ReelSpec::EXTENSION, out, air)),
+        }
         self.reading.paid = next;
         self.reading.drum = (AIR, 0.0, false);
     }

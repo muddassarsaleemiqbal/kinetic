@@ -139,7 +139,7 @@ impl Jack {
         self.screw.lead.value() / (TAU * self.gear.0)
     }
 
-    /// Goes on by `dt` with its motor's `torque`, which falls by `damping` a rad/s of what it gains, and `load` pushing its rod in.
+    /// Goes on by `dt` with its motor's `torque` at rest, which falls by `damping` a rad/s that it turns at, and `load` pushing its rod in.
     pub fn step(&mut self, torque: NewtonMeters, damping: f64, load: Newtons, dt: Seconds) {
         let (torque, load, dt) = (torque.value(), load.value(), dt.value());
         let (ratio, eta) = self.gear;
