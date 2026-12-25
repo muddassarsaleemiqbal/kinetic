@@ -5,12 +5,12 @@ use super::*;
 const DT: Seconds = Seconds::new(1e-4);
 const AIR: Kelvin = Kelvin::STANDARD_AMBIENT;
 
-/// The boundary is Urban's: 2 mm at 1,100 °C does not light cellulose with 7 % water in it, and 11 mm at 600 °C does.
+/// The boundary is Urban's: 2 mm at 1,100 °C does not light cellulose with 7 % water in it, and 11 mm at 600 °C does, where nothing tried lit at 575.
 #[test]
 fn the_boundary_runs_between_urbans_two_ends() {
     let at = |mm: f64| lights_at(Meters::new(mm * 1e-3), 0.07).to_celsius();
     println!("{:.0} °C at 2 mm, {:.0} at 6, {:.0} at 11", at(2.0), at(6.0), at(11.0));
-    assert!((at(2.0) - 1_100.0).abs() < 10.0 && (at(11.0) - 673.0).abs() < 10.0);
+    assert!((at(2.0) - 1_100.0).abs() < 10.0 && (at(11.0) - 600.0).abs() < 10.0);
     // Wetter fuel takes more: cheatgrass at 40 % water takes about a third more.
     let wet = lights_at(Meters::new(6e-3), 0.40).to_celsius();
     println!("{wet:.0} °C at 6 mm in fuel 40 % full of water");

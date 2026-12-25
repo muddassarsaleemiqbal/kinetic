@@ -1,11 +1,11 @@
-# A fresh review of seventeen small crates (quality gate row W3)
+# A fresh review of twenty-one small crates (quality gate row W3)
 
 Static review at 12e2142b by a session that wrote none of them (session 5), reading the code against the sources it cites and working the
 limits by hand. Locations are under each crate's `src/`.
 
-**Seven small faults, all mended in the same commit, and seventeen notes.** The rest agrees with its sources. An air conditioner's coil gained heat as its frost thawed; a relay had two reset times of another
+**Nine small faults, all mended, and seventeen notes.** The rest agrees with its sources. An air conditioner's coil gained heat as its frost thawed; a relay had two reset times of another
 standard; a weld already broken said that it had broken before a time skip began; in very clear air the light doubled in the last minutes before sunset; a panel in the shade of a building still got the bright ring round the
-sun; a shut, holed room lifted out of the sea never drained; and air that bubbled from one shut room into the next was lost.
+sun; a shut, holed room lifted out of the sea never drained; air that bubbled from one shut room into the next was lost; the size a hot fleck must have to light a fire missed one of the two tests it is drawn through; and a powder extinguisher's gas forgot the air's own pressure.
 
 ## kn-fatigue
 
@@ -163,3 +163,29 @@ themselves by more than that.
 
 Checked and right: Kelvin's functions by their series, the plate's sag and moment, the critical speed; `1.5 / 6^⅓`; Li and Pomeroy, Pomeroy and Gray, the suspended snow's 1.546; Penman's units; Gallaway's 0.01487; the brine's quadratic and the salt's deepest; Jones' glaze; Stefan's ice under its
 blankets; the linear reservoirs; Föhn's skier.
+
+## kn-aero-rotor
+
+Nothing found. Checked: momentum on each annulus with Prandtl's loss; the flap's exact step in its three branches and the series that takes over; Pitt and Peters' matrix against its closed inverse, term by term, and the mass flows; the quartic, whose lowered `k₄` meets the
+windmill brake at 1; the lift's and drag's directions; the drag hinge's pendulum and what it hands the hub; Cheeseman and Bennett; the ice's bond, 9.1 kPa where its line gives way.
+
+## kn-net-control
+
+Nothing found. Checked: the three timers through their edges, a pulse asked for again while it runs, a reset; the list's stack as it is read against how it is run, blocks left over, a rung that has ended; the capacitor steps' two thirds, their draining and their turns; the transfer switch with either supply lost in every position.
+
+## kn-suspension
+
+Nothing found. Worked again by hand: the damper's force from its two chambers' pressures, in and out, and where it cavitates; the anti-roll bar's twist and bend one after the other; a cranked rod's hinge in a push and in a pull; the leaf stack's friction and its two given shares; the coil's set, its creep over ten years (4.0 %), its life's line and what a break leaves of its length; a wound spring's life from the book's 0.53; the foam's slope; the steering valve's two edges with the rack moving; the vane pump's leak and what an open hose holds.
+
+## kn-track
+
+Nothing found. Worked again by hand: the belt over soft soil (its equation's sign, the half cell's sum, the brackets of both searches); a chain's sag against its slack, and a rubber band's with its cords; the recoil spring's balance at its two ends; a stone's and mud's longer way round; the sprocket's seat, flanks and tips, and how many teeth hold what; the flange's normal and its crest; the belt of pins round its circles; a joint's drag over a wheel, its wear, and that a greased chain does come to about 3 % in the 4,000 hours it is set by; the flat on a stuck roller; the shoe's share of the ground as it comes and goes; the shear's exact step and the brittle soil's hump; the turn's three closed forms.
+
+## kn-fire
+
+Two faults, both mended:
+
+- **The boundary of what a hot fleck lights** is said to run through Urban's two ends, 2 mm at 1,100 °C and 11 mm at 600, and did not: at 11 mm it asked 673 °C, and its test had been written to the number and not to the words over it. Through both ends it is `489 + 1,222 / d` °C, `d` in mm: an 8 mm fleck lights dry grass from 642 °C, where it took 708.
+- **A powder extinguisher's gas** was kept as the pressure its gauge shows times its room. A gas keeps `p V` over nothing: emptied, its gauge stands at 3.3 bar and not 4.0, and a slow leak brings it to the air's pressure and no lower. Its jet is set again to empty it in the same 15 s.
+
+Worked again by hand and right: Rothermel's sums with their ten fuel beds, Albini's green fuel and Anderson's ellipse; Alpert's jet under a ceiling and the soot that goes with its warmth; Van Wagner's crown and Schroeder's brands; Kinney and Graham's blast; the sealed room's hydrogen and its 6.8 bar; the dust's flame from its two figures, and its panels by EN 14491; Babrauskas's pools; the room's oxygen; the thick solid's warming; EN 1993-1-2's steel; the sparks' drag and cooling.

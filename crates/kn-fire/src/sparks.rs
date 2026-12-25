@@ -23,9 +23,9 @@
 use kn_math::det;
 use kn_units::{Kelvin, Meters, MetersPerSecond, Seconds};
 
-/// The boundary's two numbers: the temperature the largest flecks light from, °C, and how much hotter a fleck of 1 mm must be, °C·mm. From Urban's two ends: 2 mm does not light at 1,100 °C, 11 mm lights at 600.
-const COOLEST: f64 = 578.0;
-const SMALLER: f64 = 1_044.0;
+/// The boundary's two numbers: the temperature it falls to for a large fleck, °C, and how much hotter a fleck of 1 mm must be, °C·mm. From Urban's two ends: 2 mm does not light at 1,100 °C, 11 mm lights at 600.
+const COOLEST: f64 = 488.9;
+const SMALLER: f64 = 1_222.2;
 /// The water in the fuel of those tests, and what drying and lighting a kilogram of it take, kJ (Rothermel's, as `kindling` has them).
 const TRIED: f64 = 0.07;
 const LIGHTS: [f64; 2] = [581.0, 2_596.0];
