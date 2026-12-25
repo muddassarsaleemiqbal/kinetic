@@ -35186,7 +35186,7 @@ say.
 - `libm::sqrt` and `libm::fabs` there are the processor's own, exact by IEEE 754.
 - The tables come from Python's `decimal` at 60 digits.
 
-**Effect.** A `pow` is 107 instructions, an `exp` 34, an `ln` 54. Beside 50 digits, 12,000 numbers each: a power is within 0.54 of the last place of the true one, an `exp` within 0.51, an `ln` within 0.75, where `libm`'s are within one. @TIMES@ Every scene that asks for one gets a new hash.
+**Effect.** A `pow` is 107 instructions, an `exp` 34, an `ln` 54. Beside 50 digits, 12,000 numbers each: a power is within 0.54 of the last place of the true one, an `exp` within 0.51, an `ln` within 0.75, where `libm`'s are within one. Scene M1 takes 840 million instructions a frame where it took 918, AW1 231 for 241, M4 132 for 138; AW1's own share of a frame 6.9 to 6.4 ms, M4's whole frame 12.5 to 11.0, C1's 21.4 to 20.6 (cloud Xeon, four threads, twice in turn, with §1427 and §1466 in). Every scene that asks for one gets a new hash.
 
 **Rejected.** The platform's own (not the same everywhere). Fused products (a call to a function on processors without them). A shorter `pow` good to seven digits for the engines alone: two kinds of the same function, and the check of the energy accounts asks for more.
 
@@ -35212,9 +35212,24 @@ sum of positive terms, so the series that stood in for it by a circle, and the s
 - `Stand::apart` takes a driveline just made off the stand as a `Bay`, its shafts and rows still in the stand's world. A bay's parts read what its own shafts did and work out the next step (`solve`) and what came of it (`after`) without writing to the world, so all go side by side. Only the rows and drives they found are put in the world one bay after another (`put`), in the order they were made. The numbers are the same.
 - The kick a drive gives its shaft within a step (#102), found for every driven tree by a copy of it and the articulated-body algorithm, is found by hand for a body alone on a hinge to what stands still: the moment about the axis over the inertia about it.
 
-**Effect.** @M1@
+**Effect.** M1's whole frame 50.7 to 41.2 ms (cloud Xeon, four threads, twice in turn), with the powers of §1465, which are some 4 of it; the scene's own share of it 7.6 to 5.1. The same hash on one thread and on four.
 
 **Rejected.** A world for each engine, which would share the work with no such seam: the machines of the game stand in one world, and the scene is to time that.
 
 **Tests.** `a_body_on_a_hinge_is_kicked_as_its_tree_is`; the fleet's own, its save among them.
+
+## §1469 What stills a ringing spring goes by a steady motion, not by one fling; a mended case holds however it is rounded (`kn-constraint`, `external/spring.rs`; `kn-stress`, `rng.rs`, `fuzz.rs`) (2026-12-25; follows §865, §1301)
+
+**Context.** The new `exp` and `ln` (§1465) change the sizes of the fuzzer's cases in their last digit, and with them linkage 4000103414, mended in §1301, gained a fifth of its energy in one step. It was no fault of theirs: with its sizes 1 to 60 last digits larger or smaller it failed for 18 of 121 of them. The one that the tests tried happened to hold.
+
+**What it was.** An arm of 15 kg stands between a slide of 1.7 t and an arm of 892 kg, on two springs of 291 and 150 radians a substep. The force held through the free motion flung it 0.2 rad there and back in one substep, and the springs brought it back to within 0.0004. While relaxing, a spring that rings is stilled by a damper on its rate beside `curve / h`, the free motion's curvature: a body that rests under its weight on such a spring keeps that rate, which the curvature takes back each substep. Here the curvature was the one fling, 53 rad/s of it, and the arm was left at 47 rad/s with 486 kN m.
+
+**Decision.**
+- The rate a curvature may leave is no more than the rate its row had as the substep began, and a hundredth of a radian or a metre a substep (2.4 m/s at 240 Hz; what a weight bends is 0.09 mm).
+- `Rng::nudged` draws a case with its sizes a number of last digits larger, `fuzz::hold_nudged` runs it, and `just fuzz-seed SEED WAYS` tries that many either way. A case counts as mended when it holds however it is rounded.
+
+**Checked.** The linkage holds for all 121 ways, and for 25 of them in the tests. The other 27 linkages of `linkages_gain_nothing` and nine closed ones hold for nine ways each. Of 6,123 new open ones (from 4000700001) none gains.
+
+**Rejected.** To leave the curvature out: a machine that stands on a stiff closed cylinder would creep by it (§865).
+
 

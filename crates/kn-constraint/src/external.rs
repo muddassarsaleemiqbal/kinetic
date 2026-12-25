@@ -64,7 +64,7 @@ use kn_articulation::{ExternalKind, ExternalSide, JointPlace, JointPos, Parent};
 use kn_body::Pose;
 use rayon::prelude::*;
 pub(crate) use spring::{STIFF, is_past, is_stiff};
-use spring::{averaged, damped_at, moved_on, ringing, spring_force};
+use spring::{averaged, damped_at, moved_on, ringing, spring_force, steady};
 
 /// The least external entries a task takes.
 const ENTRIES: usize = 256;
@@ -428,7 +428,7 @@ pub(crate) fn external_terms(kind: ExternalKind, at: At, lambda: f64, h: f64, v:
                 // which the curvature takes back each substep.
                 let within = least < spring && spring < most;
                 let rings = if at.turns && within { ringing(stiffness, at.gives, h) } else { 0.0 };
-                let (spring, damping) = (spring - rings * at.curve / h, damping + rings);
+                let (spring, damping) = (spring - rings * steady(at, h), damping + rings);
                 if damping > 0.0 {
                     return Terms { r: v - spring / damping, lo: h * least, hi: h * most, soft: 1.0 / (h * damping) };
                 }

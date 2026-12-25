@@ -3,19 +3,43 @@
 
 /// SplitMix64.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
-pub struct Rng(u64);
+#[serde(from = "u64", into = "u64")]
+pub struct Rng {
+    state: u64,
+    /// What every size drawn over decades is multiplied by ([`Rng::nudged`]).
+    by: f64,
+}
+
+impl From<u64> for Rng {
+    fn from(state: u64) -> Self {
+        Self::new(state)
+    }
+}
+
+impl From<Rng> for u64 {
+    fn from(rng: Rng) -> Self {
+        rng.state
+    }
+}
 
 impl Rng {
     /// A source seeded with `seed`.
     #[must_use]
     pub const fn new(seed: u64) -> Self {
-        Self(seed)
+        Self { state: seed, by: 1.0 }
+    }
+
+    /// The same with every size it draws over decades `last` of its last digits larger: the same case, but for what a rounding
+    /// makes of it. One that a solver holds should hold so too.
+    #[must_use]
+    pub fn nudged(seed: u64, last: i32) -> Self {
+        Self { state: seed, by: 1.0 + f64::from(last) * f64::EPSILON }
     }
 
     /// The next 64 random bits.
     pub fn next_u64(&mut self) -> u64 {
-        self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
-        let mut z = self.0;
+        self.state = self.state.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut z = self.state;
         z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
         z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
         z ^ (z >> 31)
@@ -50,7 +74,7 @@ impl Rng {
 
     /// A number spread evenly over the decades from `lo` to `hi` (both positive).
     pub fn log_range(&mut self, lo: f64, hi: f64) -> f64 {
-        libm::exp(self.range(libm::log(lo), libm::log(hi)))
+        libm::exp(self.range(libm::log(lo), libm::log(hi))) * self.by
     }
 
     /// `first` or one of `others`, each as likely.

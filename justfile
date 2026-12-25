@@ -65,8 +65,8 @@ fuzz-long seconds="600" count="100" first="0":
     cargo run --release -p kn-stress --example fuzz -- long {{seconds}} {{count}} {{first}}
 
 # Replays one fuzz seed.
-fuzz-seed seed:
-    cargo run --release -p kn-stress --example fuzz -- seed {{seed}}
+fuzz-seed seed ways="0":
+    cargo run --release -p kn-stress --example fuzz -- seed {{seed}} {{ways}}
 
 # Play the game yourself (dynamic linking: changes relink in seconds).
 run:

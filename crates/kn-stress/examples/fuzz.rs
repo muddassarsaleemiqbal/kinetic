@@ -1,4 +1,4 @@
-//! The fuzzer (`just fuzz <minutes> [first seed]`, `just fuzz-seed <seed>`): runs seeded cases one after another for
+//! The fuzzer (`just fuzz <minutes> [first seed]`, `just fuzz-seed <seed> [ways]`): runs seeded cases one after another for
 //! the given minutes, every invariant checked after every step (`kn_stress::fuzz`), and prints each failure with the
 //! seed that reproduces it, then a summary by case. One seed in eight is also run on one thread.
 //!
@@ -7,7 +7,7 @@
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::time::Instant;
 
-use kn_stress::fuzz::{Case, run, run_long, seeds};
+use kn_stress::fuzz::{Case, hold_nudged, run, run_long, seeds};
 use rayon::prelude::*;
 
 /// Runs `count` seeds of each kind that `kinds` names (all for none) from its `first` on, `seconds` long each, side by side, and prints
@@ -41,6 +41,14 @@ fn main() {
             Ok(Ok(())) => println!("seed {seed} ({}): every invariant held", Case::of(seed).name()),
             Ok(Err(f)) => println!("seed {seed} ({}): step {}: {}", f.case.name(), f.step, f.what),
             Err(_) => println!("seed {seed} ({}): PANIC", Case::of(seed).name()),
+        }
+        // A third number: again with its sizes that many last digits larger and smaller, each way to round them apart.
+        let ways: i32 = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(0);
+        if ways > 0 {
+            let bad: Vec<i32> = (-ways..=ways)
+                .filter(|&last| !matches!(catch_unwind(AssertUnwindSafe(|| hold_nudged(seed, last))), Ok(Ok(()))))
+                .collect();
+            println!("  of {} ways to round its sizes {} fail: {bad:?}", 2 * ways + 1, bad.len());
         }
         return;
     }

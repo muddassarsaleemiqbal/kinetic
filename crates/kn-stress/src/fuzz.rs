@@ -173,9 +173,10 @@ pub(crate) trait Trial {
     fn hash(&self, h: &mut Hasher);
 }
 
-/// Builds the case for `seed`; what the core refused, if it refused a body (the fuzzer draws only real values).
-fn trial(seed: u64) -> Result<Box<dyn Trial>, String> {
-    let mut rng = Rng::new(seed);
+/// Builds the case for `seed`, its sizes `last` of their last digits larger ([`Rng::nudged`]); what the core refused, if it
+/// refused a body (the fuzzer draws only real values).
+fn trial(seed: u64, last: i32) -> Result<Box<dyn Trial>, String> {
+    let mut rng = Rng::nudged(seed, last);
     Ok(match Case::of(seed) {
         Case::Chain => Box::new(physics::chain(&mut rng)?),
         Case::Pile => Box::new(physics::pile(&mut rng)?),
@@ -194,7 +195,21 @@ fn trial(seed: u64) -> Result<Box<dyn Trial>, String> {
 
 /// Runs the case for `seed` for `steps` steps; its hash, or the first invariant it broke.
 fn run_for(seed: u64, steps: u32) -> Result<u64, Failure> {
-    let mut t = trial(seed).map_err(|what| Failure { seed, case: Case::of(seed), step: 0, what })?;
+    run_nudged(seed, 0, steps)
+}
+
+/// Runs the case for `seed` once, each of its sizes `last` of its last digits larger. A case that was mended and holds only as it
+/// was drawn is not mended.
+///
+/// # Errors
+///
+/// The first invariant broken.
+pub fn hold_nudged(seed: u64, last: i32) -> Result<(), Failure> {
+    run_nudged(seed, last, STEPS).map(|_| ())
+}
+
+fn run_nudged(seed: u64, last: i32, steps: u32) -> Result<u64, Failure> {
+    let mut t = trial(seed, last).map_err(|what| Failure { seed, case: Case::of(seed), step: 0, what })?;
     for step in 0..steps {
         t.step(step).map_err(|what| Failure { seed, case: Case::of(seed), step, what })?;
     }

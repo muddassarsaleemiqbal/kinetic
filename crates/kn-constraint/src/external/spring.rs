@@ -123,6 +123,20 @@ pub(super) fn ringing(stiffness: f64, gives: f64, h: f64) -> f64 {
     if w > STIFF { 0.125 * h * stiffness * (1.0 - STIFF / w) } else { 0.0 }
 }
 
+/// The free motion's curvature along a row as a rate, `curve / h`, as far as it can be one that comes back each substep, whose
+/// opposite a row at rest under it keeps: no more than the rate the row had, and a hundredth of a radian or a metre a substep.
+/// Held forces that fling a light arm between two hard springs bend its free motion by a fifth of a radian once, and what
+/// stills the springs' ringing took that for the rate to leave it at: 47 rad/s, with a third of a ton on it (decisions §1469).
+pub(super) fn steady(at: At, h: f64) -> f64 {
+    let bends = at.curve / h;
+    let had = at.was - 2.0 * bends;
+    let most = had.abs() + BENDS / h;
+    kn_math::det::clamp(bends, -most, most)
+}
+
+/// How far a free motion may bend in a substep whatever its row's rate, rad or m ([`steady`]).
+const BENDS: f64 = 0.01;
+
 /// The share of what the projection moved it by ([`moved_on`]) that a compliant row on sides that `gives` takes up within
 /// the substep, `1 / (1 + ½ (h² k a − 25))`, all of it up to `h² k a = 25` ([`STIFF`]) and past it near
 /// `1 / (1 + ½ h² k a)`, what it would have were its joint solved again from where the projection left it. The rest is its
@@ -158,7 +172,7 @@ pub(super) fn averaged((k, c): (f64, f64), (least, most): (f64, f64), at: At, h:
         // ([`ends`]), or on sides that move by their end rates, at that.
         let end = if at.whole { 1.0 } else { ends(h * c * kn_math::det::max(at.gives, 0.0)) };
         let damps = end * c;
-        let push = force - (1.0 - end) * c * at.was - rings * at.curve / h;
+        let push = force - (1.0 - end) * c * at.was - rings * steady(at, h);
         let damps = damps + rings;
         if damps > 0.0 {
             return Terms { r: v - push / damps, lo: h * least, hi: h * most, soft: 1.0 / (h * damps) };

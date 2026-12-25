@@ -331,6 +331,15 @@ fn linkages_gain_nothing() {
     }
 }
 
+/// One of them held as it was drawn, and gained for 18 of 121 ways to round its sizes: a light arm between two springs of 291 and 150
+/// radians a step that a force held through one free motion had flung (decisions §1469).
+#[test]
+fn a_linkage_holds_however_its_sizes_are_rounded() {
+    for last in -12..=12 {
+        assert_eq!(super::hold_nudged(4_000_103_414, last), Ok(()), "{last}");
+    }
+}
+
 /// Closed linkages that were flung, or gained: at rest on several stops at once, the solve's fallback working out what the
 /// pins across their plane carry as one rounding over another; let go with a gear between two four-bars; and drawn
 /// straight by their load (decisions §866). Of the last six, five were flung round within one free motion by what
