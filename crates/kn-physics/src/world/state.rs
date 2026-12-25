@@ -187,6 +187,9 @@ pub struct World {
     pub(crate) kicks: super::kicks::Kicks,
     /// Each joint's loop weight share (`World::loop_weight_shares`) and the edits count it was found at.
     pub(crate) loop_shares: Option<(u64, Vec<f64>)>,
+    /// Whether none of its bodies may touch another ([`World::all_apart`]), and the structure's count it was found at.
+    #[serde(skip)]
+    pub(crate) apart: Option<(u64, bool)>,
     /// Members past ultimate that were free to break but over the step's cap, with their utilisation: they break
     /// in a later step (`breaks.rs`).
     pub(crate) deferred_breaks: Vec<(f64, usize)>,

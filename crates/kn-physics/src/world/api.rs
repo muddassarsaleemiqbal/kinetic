@@ -148,6 +148,7 @@ impl World {
             pushes: Vec::new(),
             kicks: Default::default(),
             loop_shares: None,
+            apart: None,
             deferred_breaks: Vec::new(),
             sleep_steps: 0,
             since_sleep: 0.0,

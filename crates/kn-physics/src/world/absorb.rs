@@ -349,6 +349,7 @@ impl World {
         self.active = super::active::Active::default();
         self.planned = None;
         self.loop_shares = None;
+        self.apart = None;
         self.edits += 1;
     }
 }

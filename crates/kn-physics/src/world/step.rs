@@ -113,7 +113,11 @@ impl World {
         // else is still awake: else whether a world's sleepers kept the normals of the pose they were last searched
         // at depended on whether the rest of their world slept too, and two worlds stepped apart, then joined,
         // differed from one that held both (`tests/absorb.rs`).
-        phase("kicks", || self.find_kicks());
+        // Nor does a machine alone in its world, nothing on which may touch the rest of it, look for contacts.
+        let apart = phase("apart", || self.all_apart());
+        if !apart {
+            phase("kicks", || self.find_kicks());
+        }
         let unchanged = self.planned.as_ref().is_some_and(|(_, e, _)| *e == self.edits) && !self.sleep_unsearched;
         if unchanged && !self.trees.par_iter().with_min_len(TREE_CHUNK).any(|t| !t.asleep && !t.links.is_empty()) {
             self.steps += 1;
@@ -140,7 +144,7 @@ impl World {
             || self.pushed_escaped()
             || phase("track", || if every { self.escaped() } else { self.general_escaped() });
         if detect {
-            if !detected {
+            if !detected && !apart {
                 self.detect_contacts();
             }
             self.since_detect = 0;
