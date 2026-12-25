@@ -49,7 +49,8 @@ pub struct FirstPerson {
     fallen: Option<View>,
     down: bool,
     blend: f64,
-    last: View,
+    /// Where the eye was last; none before the first frame.
+    last: Option<DVec3>,
 }
 
 /// `3x² − 2x³` on [0, 1].
@@ -93,7 +94,7 @@ impl FirstPerson {
         };
         view.fov = fov;
         view.near = NEAR;
-        self.last = view;
+        self.last = Some(view.eye);
         view
     }
 
@@ -129,15 +130,16 @@ impl FirstPerson {
     fn falling(&mut self, frame: &Frame, settings: &Settings, dt: f64) -> View {
         if !self.down {
             self.down = true;
-            self.follow = self.last.eye;
+            self.follow = self.last.unwrap_or(frame.head_eye);
             self.follow_v = DVec3::ZERO;
             self.blend = 0.0;
         }
-        let h = dt.max(0.0);
-        let w = FALL_FOLLOW;
-        let a = (frame.head_eye - self.follow) * (w * w) - self.follow_v * (2.0 * w);
-        self.follow_v += a * h;
-        self.follow += self.follow_v * h;
+        // Critically damped, exactly over the frame: summed by Euler's rule it swung out further each frame past 83 ms.
+        let (w, h) = (FALL_FOLLOW, dt.max(0.0));
+        let (from, fades) = (self.follow - frame.head_eye, det::exp(-w * h));
+        let quick = self.follow_v + from * w;
+        self.follow = frame.head_eye + (from + quick * h) * fades;
+        self.follow_v = (self.follow_v - quick * (w * h)) * fades;
         let tilt = frame.head_tilt.minus(frame.reference);
         let (roll, pitch) = if settings.horizon_lock {
             (0.0, frame.look.pitch)

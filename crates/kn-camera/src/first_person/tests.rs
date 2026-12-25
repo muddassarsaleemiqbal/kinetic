@@ -199,3 +199,33 @@ fn fov_zoom_and_clearance() {
     let v = cam.update(&touching, &Settings::default(), DT);
     assert!((v.eye.x + 0.03).abs() < 1e-12);
 }
+
+/// A long frame, as a heavy scene gives, never throws the eye about: at a quarter of a second it nears a still head each
+/// frame and does not pass it, and where it is after half a second is the same in two frames as in thirty.
+#[test]
+fn a_long_frame_never_throws_the_falling_eye() {
+    let standing = Frame { plan_eye: DVec3::Y * 1.64, head_eye: DVec3::Y * 1.64, ..Frame::default() };
+    let lying = Frame { head_eye: DVec3::Y * 0.2, fall: Fall::Falling, ..Frame::default() };
+    let settings = Settings::default();
+    let half = |frames: u32| {
+        let mut cam = FirstPerson::new();
+        cam.update(&standing, &settings, DT);
+        let mut high = 1.64;
+        for _ in 0..frames {
+            let y = cam.update(&lying, &settings, 0.5 / f64::from(frames)).eye.y;
+            assert!(y > 0.2 && y < high, "{y} after {high}, {frames} frames");
+            high = y;
+        }
+        high
+    };
+    assert!((half(2) - half(30)).abs() < 1e-12);
+}
+
+/// A camera whose first sight is of a fall, as in a world just loaded, starts at the head and not at the world's origin.
+#[test]
+fn a_camera_that_wakes_to_a_fall_starts_at_the_head() {
+    let head = DVec3::new(4_000.0, 0.3, -900.0);
+    let frame = Frame { plan_eye: head, head_eye: head, fall: Fall::Falling, ..Frame::default() };
+    let v = FirstPerson::new().update(&frame, &Settings::default(), DT);
+    assert!((v.eye - head).length() < 1e-9, "{v:?}");
+}
