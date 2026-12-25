@@ -24,6 +24,10 @@ pub struct Settings {
     /// solver's relaxing pass counting a constraint unsettled past it (`World::unsettled`; `lone/solve.rs`, `solve.rs`).
     /// At least one.
     pub contact_sweeps: usize,
+    /// The most sweeps the packed solver's biased pass gives one contact's rows, where `contact_sweeps` caps its
+    /// relaxing pass (`lone/stages.rs`). At least one. Four of every five sweeps a step are the biased pass's, so a
+    /// pile's worst frame hangs on this one number; what it costs in holding a slope is measured in decision §1455.
+    pub bias_sweeps: usize,
 }
 
 impl Default for Settings {
@@ -38,6 +42,7 @@ impl Default for Settings {
             branch_blocks: true,
             detect_steps: 1,
             contact_sweeps: 32,
+            bias_sweeps: 32,
         }
     }
 }
@@ -56,6 +61,7 @@ impl Settings {
             branch_blocks: self.branch_blocks,
             detect_steps: self.detect_steps.max(1),
             contact_sweeps: self.contact_sweeps.max(1),
+            bias_sweeps: self.bias_sweeps.max(1),
         }
     }
 

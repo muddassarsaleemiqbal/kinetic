@@ -34903,3 +34903,37 @@ edge and crosses once it has gone by, where it asked for one who stands still: t
 and stroll along the lane while they wait.
 
 **Not done.** Full bodies turn and stop, and don't sidestep yet.
+## 1455. The biased pass's sweeps get their own cap, left at the relaxing pass's 32 (`kn_constraint::Settings::bias_sweeps`; `lone/stages.rs`; scene G) (2026-12-25)
+
+**Context.** Four of every five solver sweeps a step belong to the BIASED pass: 10,296 a step against the relaxing
+pass's 2,380 in the stress collapse. One number, `Settings::contact_sweeps`, capped both at 32, and a minority of hard
+constraints run all the way to it. Capping the biased pass alone is the largest lever measured on scene G this phase,
+and the first that touches what the solver answers rather than how it is scheduled.
+
+What it buys, binaries alternated in turn on one cloud machine, scene G at `--cap 0`: with the biased cap at 32 the
+worst frame is 911, 884, 850 and 910 ms over four runs; with it at 16, 607, 613, 738 and 641 ms. That is about a
+quarter off the worst frame with no overlap between the two sets, and the worst frame is the budget G is furthest
+from. The AVERAGE frame cannot be claimed either way: the same binary at 16 gave 336, 360, 443 and 380 ms, a thirty
+per cent spread, so the average's apparent gain is inside this machine's own scatter. At 24 the worst frame is 974 and
+939 ms, which is no better than 32, so the lever is all between 16 and 24.
+
+What it costs is measured too. `kn_physics::tests::pour::a_ladder_its_foot_friction_holds_does_not_creep` holds a
+ladder's foot by friction while gravel pours on it, and allows its centre 10 µm of travel in four seconds. At a
+biased cap of 8 the ladder creeps away and the test fails; at 14 its centre moves 12 µm, just over the line; at 16, 20,
+24 and 32 it holds. So sixteen sweeps is two above where the engine's own suite says the slope stops holding.
+
+**Decision.** `Settings::bias_sweeps`, defaulting to 32, caps the biased pass, and `contact_sweeps` keeps the relaxing
+pass. Nothing changes for any scene today: the default is the old number, so every hash stands. The knob is here with
+its measurement so that the choice between a quarter of a pile's worst frame and two sweeps of margin on a holding
+slope is made where scene budgets are set, and on these figures rather than on a guess.
+
+**Rejected.** Making 16 the engine's default, which is what the figures tempt you to do. Two sweeps above a failing
+test is not the margin this engine is being built to, the gain is in the worst frame alone, and the same change would
+quietly move every scene's answer in the tree. Also 24 as a middle course: it keeps the margin and buys nothing.
+
+**Left.** A scene cannot choose its own settings yet: the stress harness builds every world from `Settings::default()`,
+so scene G cannot take 16 without the whole tree taking it. A per-scene settings hook is the next step for whoever
+owns the harness, and with it G's worst frame drops a quarter for the cost written above. Also left: why the biased
+pass needs four times the sweeps at all. Its residual is measured against a moving target, so a constraint may never
+read as settled; a convergence test made relative to the bias would cut the sweeps without capping them, and that is
+the better cure if it holds up.

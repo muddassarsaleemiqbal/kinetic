@@ -85,6 +85,8 @@ pub(crate) struct Context<'a> {
     pub(crate) soft: crate::solve::Soft,
     /// The most sweeps the relaxing pass gives a constraint (`Settings::contact_sweeps`).
     pub(crate) sweeps: usize,
+    /// The most sweeps the biased pass gives a constraint (`Settings::bias_sweeps`).
+    pub(crate) bias_sweeps: usize,
     /// Constraints left unsettled at their last sweep, counted (a sum, the same in any order).
     pub(crate) unsettled: &'a AtomicU64,
 }
@@ -211,7 +213,8 @@ impl<'a> Blocks<'a> {
                     c.warm_start(cx.state);
                 }
                 Stage::Solve { bias, place, .. } => {
-                    cx.unsettled.fetch_add(c.solve(cx.state, (cx.h, cx.sweeps), bias, cx.soft), Ordering::Relaxed);
+                    let cap = if bias { cx.bias_sweeps } else { cx.sweeps };
+                    cx.unsettled.fetch_add(c.solve(cx.state, (cx.h, cap), bias, cx.soft), Ordering::Relaxed);
                     if place {
                         each_body(c, at, cx.last, cx, |s, m| place_body(s, m, cx.h));
                     }

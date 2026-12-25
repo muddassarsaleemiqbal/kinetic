@@ -291,6 +291,7 @@ impl Scene<'_> {
             h,
             soft,
             sweeps: self.settings.contact_sweeps,
+            bias_sweeps: self.settings.bias_sweeps,
             unsettled: &unsettled,
         };
         Blocks::new(&mut lone.bundles, &lone.colours, lone.overflow, &mut lone.ropes).run(stages, &cx);
