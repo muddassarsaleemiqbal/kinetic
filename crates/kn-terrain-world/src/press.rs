@@ -8,6 +8,7 @@ mod rut;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use heap::HEAPED;
 pub(crate) use memory::decode;
 pub use memory::{PRESSURE_HIGH, PRESSURE_LOW, as_remembered};
 

@@ -7,6 +7,7 @@ mod bear;
 mod face;
 mod pass;
 mod shore;
+mod stir;
 
 #[cfg(test)]
 mod bear_tests;
@@ -17,3 +18,4 @@ pub use bear::{Bearing, bear_pass};
 pub use face::{GRAVITY, stable_height};
 pub use pass::{MARCH, cave_pass};
 pub use shore::Shore;
+pub(crate) use stir::Stir;

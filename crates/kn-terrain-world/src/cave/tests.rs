@@ -1,11 +1,12 @@
-use kn_terrain_soil::{SoilKind, culmann_height};
+use kn_terrain_soil::{SoilKind, buoyant_density, culmann_height, flooded_crack, saturated_density, wet_strength};
 use kn_units::{Meters, Pascals, PascalsPerMeter, Radians};
 
+use crate::cave::pass::sure;
 use crate::cave::{GRAVITY, cave_pass, stable_height};
 use crate::coord::CellPos;
 use crate::macro_tile::MacroMap;
 use crate::patch::Depths;
-use crate::relax::relax_pass;
+use crate::relax::{floor_u64, relax_pass};
 use crate::strata::Strata;
 use crate::world::World;
 
@@ -155,4 +156,95 @@ fn a_frozen_sand_face_stands_until_it_thaws() {
     assert_eq!(settle(&mut w), 0);
     ground(&mut w, Depths { frozen: 1_500_000_000, thawed: 1_200_000_000, ..Depths::default() });
     assert!(settle(&mut w) > 0);
+}
+
+/// A loam bank 2.4 m high, higher than the 1.94 m it stands by itself, stands while loose soil fills the trench before it to 1.5 m, and caves when that is
+/// lifted out: nothing of the bank itself has changed then.
+#[test]
+fn a_bank_caves_when_the_soil_it_leant_on_is_taken() {
+    let cells = || (-20..20).flat_map(|z| (0..8).map(move |x| CellPos::new(x, z)));
+    let mut w = World::new(MacroMap::flat(0, Strata::new(&[(SoilKind::Loam, 5 * PER_METER)])));
+    // A unit of loose soil at a whole density ρ is ρ ticks.
+    let heaped = u32::try_from(floor_u64(37_500.0 * SoilKind::Loam.params().loose_density.value()).unwrap()).unwrap();
+    for c in cells() {
+        w.set_bank(c, i32::try_from(-12 * PER_METER / 5).unwrap());
+        assert!(w.deposit(c, SoilKind::Loam, heaped));
+    }
+    assert_eq!(cave_pass(&mut w), 0);
+    assert_eq!((cave_pass(&mut w), w.unstable_count()), (0, 0));
+    for c in cells() {
+        let _ = w.lift_loose(c);
+    }
+    assert!(cave_pass(&mut w) > 0);
+}
+
+/// Whatever is dug, dropped, lifted, wetted or slides, the pass that looks only at the crests that see a change leaves none that a look at every crest
+/// would bring down.
+#[test]
+fn a_look_near_what_changed_misses_no_face() {
+    let mut w =
+        World::new(MacroMap::flat(0, Strata::new(&[(SoilKind::Loam, PER_METER), (SoilKind::Sand, 4 * PER_METER)])));
+    let mut seed = 0x9E37_79B9_7F4A_7C15_u64;
+    let mut next = |below: i64| {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        i64::try_from(seed >> 33).unwrap() % below
+    };
+    let mut caved = 0;
+    for round in 0..60 {
+        for _ in 0..25 {
+            // The same few places over and over: soil is lifted where it was dropped, before banks that were dug.
+            let at = CellPos::new(3 * next(12) - 18, 3 * next(12) - 18);
+            let near = |x: i64, z: i64| CellPos::new(at.x + x, at.z + z);
+            let (what, by) = (next(5), next(PER_METER / 2));
+            for c in (0..4).flat_map(|z| (0..3).map(move |x| near(x, z))) {
+                match what {
+                    0 | 1 => w.set_bank(c, i32::try_from((w.solid_units(c) - by).max(-3 * PER_METER)).unwrap()),
+                    2 => w.deposit_wide(c, SoilKind::Loam, u64::try_from(by).unwrap() * 1_300),
+                    3 => {
+                        let _ = w.lift_loose(c);
+                    }
+                    _ => w.set_ground(c, [60, 150, 240][usize::try_from(by % 3).unwrap()], Depths::default()),
+                }
+            }
+        }
+        for _ in 0..=round % 3 {
+            caved += cave_pass(&mut w);
+            relax_pass(&mut w);
+        }
+        // Until only what slides on its own is left, and nothing of that has moved since the last look.
+        while w.unstable_count() > 0 {
+            caved += cave_pass(&mut w);
+        }
+        for key in w.patch_keys() {
+            w.unsettle(key);
+        }
+        assert_eq!(cave_pass(&mut w), 0, "round {round}");
+    }
+    assert!(caved > 0);
+}
+
+/// Loam's least cohesion is Wong's 1.38 kPa of its wet row: `4 c / γ` is 0.268 m at the 2,102 kg/m³ it weighs full, 0.265 with a hundredth off. And no
+/// kind's face, by any water in it, as heavy or as buoyant as it gets and over any run, holds less than what it is said to hold for sure.
+#[test]
+fn a_low_face_holds_whatever_its_water() {
+    let full = saturated_density(SoilKind::Loam).value() * GRAVITY;
+    let [dry, _] = sure(SoilKind::Loam).map(|units| units / 25_000.0);
+    assert!((dry - 0.99 * 4.0 * 1_380.0 / full).abs() < 1e-4, "{dry} {full}");
+    for kind in SoilKind::ALL {
+        let sure = sure(kind).map(|units| units / 25_000.0);
+        let weights = [saturated_density(kind), kind.params().bank_density, buoyant_density(kind)];
+        for byte in (0..=u8::MAX).step_by(15) {
+            let (cohesion, friction) = wet_strength(kind, f64::from(byte) / 255.0);
+            for (weight, run) in weights.iter().flat_map(|w| [0.125, 0.5, 1.414].map(|run| (w, run))) {
+                let gamma = PascalsPerMeter::new(weight.value() * GRAVITY);
+                let cracked = Pascals::new(cohesion.value() * flooded_crack(friction, gamma));
+                for (c, sure) in [cohesion, cracked].into_iter().zip(sure) {
+                    let holds = stable_height(c, friction, gamma, Meters::new(run)).value();
+                    assert!(holds >= sure, "{kind:?} at {byte}: {holds} {sure}");
+                }
+            }
+        }
+    }
 }

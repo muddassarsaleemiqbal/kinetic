@@ -1,4 +1,4 @@
-//! One caving pass over the patches marked unstable: every crest planned from one snapshot in parallel, then
+//! One caving pass over the crests that something has stirred (`stir`): every one planned from one snapshot in parallel, then
 //! applied in patch order.
 //!
 //! Water weakens a face (`terrain.md` §3.6): beside open water, or where it has just stood, a bank is soaked through as far up as the water
@@ -15,6 +15,7 @@ use kn_units::{Meters, Pascals, PascalsPerMeter, Radians};
 use crate::cave::around::{Around, exact};
 use crate::cave::face::{GRAVITY, stable_height, stands};
 use crate::cave::shore::{Shore, toe_height};
+use crate::cave::stir::{Cells, crests};
 use crate::coord::{CELL, CellPos, DIRS, PATCH_CELLS, PatchKey, UNIT};
 use crate::relax::{SETTLE, floor_u64};
 use crate::spread::least;
@@ -41,6 +42,9 @@ struct Holds {
     /// The flattest slope of friction each kind has however wet it is. A face no steeper stands whatever its water and its frost, short of
     /// ground water seeping out of it, and most of a beach's, a river bed's or a wet field's are not.
     gentle: [f64; 8],
+    /// The height each kind's face holds at whatever its water and its frost, in 40 µm units, with no ground water seeping out of it: with
+    /// the crack behind it dry, and with it full of rain ([`sure`]).
+    sure: [[f64; 2]; 8],
 }
 
 impl Holds {
@@ -50,16 +54,18 @@ impl Holds {
     }
 }
 
-/// Checks every crest in the unstable patches, drops the ones that fail, and returns the ticks of bank they turned
+/// Checks every crest that sees what has changed, drops the ones that fail, and returns the ticks of bank they turned
 /// into loose soil.
 pub fn cave_pass(world: &mut World) -> u64 {
-    let unstable = core::mem::take(&mut world.unstable);
-    if unstable.is_empty() {
+    if world.unstable.is_empty() {
         return 0;
     }
+    let mut looks: Vec<(PatchKey, Cells)> = crests(&core::mem::take(&mut world.unstable)).into_values().collect();
+    looks.retain(|&(key, _)| world.patches.contains(key));
+    looks.sort_unstable_by_key(|look| look.0);
     let plans: Vec<Vec<Cave>> = {
         let w: &World = world;
-        unstable.par_iter().with_min_len(least(unstable.len(), 40)).map(|&k| plan_patch(w, k, &HOLDS)).collect()
+        looks.par_iter().with_min_len(least(looks.len(), 20)).map(|look| plan_patch(w, look, &HOLDS)).collect()
     };
     let mut caved = 0u64;
     for cave in plans.iter().flatten() {
@@ -89,7 +95,20 @@ fn holds() -> Holds {
     }
     // Friction only falls, or only rises, with its water: the least is at one end.
     let slope = |kind: SoilKind, full: f64| libm::tan(wet_strength(kind, full).1.value());
-    Holds { heights, gentle: SoilKind::ALL.map(|kind| 0.999 * slope(kind, 0.0).min(slope(kind, 1.0))) }
+    let gentle = SoilKind::ALL.map(|kind| 0.999 * slope(kind, 0.0).min(slope(kind, 1.0)));
+    Holds { heights, gentle, sure: SoilKind::ALL.map(sure) }
+}
+
+/// See [`Holds::sure`]: Culmann's height of a vertical face with no friction, `4 c / γ`, which no face of the same cohesion and weight holds less
+/// than, at the least cohesion `kind` has by any water, as heavy as it gets; over it, the most that water in the crack takes. Frost and the damp
+/// between a sand's grains only add to what holds.
+pub(super) fn sure(kind: SoilKind) -> [f64; 2] {
+    let wet = || (0..=u8::MAX).map(|byte| wet_strength(kind, f64::from(byte) / 255.0));
+    let cohesion = wet().map(|(c, _)| c.value()).fold(f64::INFINITY, f64::min);
+    let friction = wet().map(|(_, phi)| phi.value()).fold(0.0, f64::max);
+    let dry = 0.99 * 4.0 * cohesion / (saturated_density(kind).value() * GRAVITY) / UNIT.value();
+    let light = PascalsPerMeter::new(buoyant_density(kind).value() * GRAVITY);
+    [dry, dry * flooded_crack(Radians::new(friction), light)]
 }
 
 /// A crest as the water and the frost in it leave it.
@@ -144,13 +163,14 @@ impl Weathered {
     }
 }
 
-/// The crests of patch `key` that fail.
-fn plan_patch(world: &World, key: PatchKey, holds: &Holds) -> Vec<Cave> {
+/// Those of the crests `looks` of patch `key` that fail.
+fn plan_patch(world: &World, &(key, ref looks): &(PatchKey, Cells), holds: &Holds) -> Vec<Cave> {
     let mut out = Vec::new();
     let o = key.origin();
     let around = Around::new(world, key);
     let dry = world.table(o).is_none();
-    let steep = around.steep(if dry { holds.gentlest() } else { 0.0 });
+    let mut steep = around.steep(if dry { holds.gentlest() } else { 0.0 });
+    steep.iter_mut().zip(looks).for_each(|(row, &look)| *row &= u64::from(look));
     if steep.iter().all(|&row| row == 0) {
         return out;
     }
@@ -176,13 +196,16 @@ fn plan_cell(
     shores: &[Shore],
     around: &Around,
 ) -> Option<Cave> {
-    let bank = around.solid(cell)?;
+    let bank = world.solid_units(cell);
     let kind = world.kind_at(cell, bank)?;
     let table = holds.heights.get(kind.index())?;
     let gentle = if dry { *holds.gentle.get(kind.index())? } else { 0.0 };
     // Most crests of a heap or a hollow lie flatter than their own kind of soil rubs.
     let top = exact(bank)?;
-    if !around.stands_over(cell, top, gentle) {
+    // Nor does one fail that is lower than any face of its kind holds: a rut's.
+    let cracked = usize::from(world.moisture(cell) >= POURING);
+    let sure = if dry { *holds.sure.get(kind.index())?.get(cracked)? } else { 0.0 };
+    if !around.stands_over(cell, top, (gentle, sure.max(SETTLE))) {
         return None;
     }
     // Read once a face stands under it, and nothing of it where its kind's own table holds.

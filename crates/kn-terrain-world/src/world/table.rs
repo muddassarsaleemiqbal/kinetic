@@ -35,7 +35,7 @@ impl World {
         if self.tables.is_empty() { None } else { self.under(PatchKey::of(cell)) }
     }
 
-    fn under(&self, key: PatchKey) -> Option<Meters> {
+    pub(super) fn under(&self, key: PatchKey) -> Option<Meters> {
         let at = self.tables.binary_search_by_key(&key, |t| t.0).ok()?;
         self.tables.get(at).map(|t| t.1)
     }

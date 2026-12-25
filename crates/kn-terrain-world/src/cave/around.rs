@@ -2,25 +2,24 @@
 
 use crate::cave::pass::MARCH;
 use crate::coord::{CELL, CellPos, DIRS, PATCH_CELLS, PatchKey, UNIT};
-use crate::relax::SETTLE;
 use crate::world::World;
 
 /// A patch's cells across with the march's reach on both sides.
 const ACROSS: i64 = PATCH_CELLS + 2 * MARCH;
 
 /// The same as a count, [`MARCH`] as one, and a patch's rows.
-const WIDE: usize = 48;
-const REACH: usize = 8;
-const ROWS: usize = 32;
+pub(super) const WIDE: usize = 48;
+pub(super) const REACH: usize = 8;
+pub(super) const ROWS: usize = 32;
 const _: () = assert!(ACROSS == 48 && MARCH == 8 && PATCH_CELLS == 32);
 
 /// A bit for each cell of a patch and its reach, row by row.
-type Bits = [u64; WIDE];
+pub(super) type Bits = [u64; WIDE];
 
-/// Every bit that lies on one of `bits` or up to seven steps of `(dx, dz)` short of it.
-fn along(mut bits: Bits, (dx, dz): (i64, i64)) -> Bits {
-    // Seven steps in three looks: each reaches as far again as those before it.
-    for step in [1usize, 2, 4] {
+/// Every bit that lies on one of `bits` or up to as many steps of `(dx, dz)` short of it as `strides` come to together.
+pub(super) fn along(mut bits: Bits, (dx, dz): (i64, i64), strides: &[usize]) -> Bits {
+    // Each look reaches on from all those before it: 1, 2 and 4 are seven steps in three.
+    for &step in strides {
         let last = bits;
         for (z, row) in bits.iter_mut().enumerate() {
             let from = match dz {
@@ -52,12 +51,11 @@ fn steeper(bits: &Bits, here: &[f64], there: &[f64], least: f64) -> (u64, u64) {
     (from, to)
 }
 
-/// The solid heights and the surfaces a patch's crests look at, in units: the patch's own and its neighbours' within the march, each read
+/// The surfaces a patch's crests look at, in units: the patch's own and its neighbours' within the march, each read
 /// once. Every crest looks at 64, so a patch read each cell 64 times over, and a wheel test's ruts spent half their
 /// step looking the same cells up.
 pub(super) struct Around {
     from: CellPos,
-    solids: Vec<i64>,
     /// No number where the solid is past any height.
     surfaces: Vec<f64>,
     lowest: f64,
@@ -67,22 +65,14 @@ impl Around {
     pub(super) fn new(world: &World, key: PatchKey) -> Self {
         let o = key.origin();
         let from = CellPos::new(o.x - MARCH, o.z - MARCH);
-        let read = world.heights(from, [ACROSS, ACROSS]);
-        let solids = read.iter().map(|r| r.0).collect();
-        let surfaces: Vec<f64> =
-            read.into_iter().map(|(solid, loose)| exact(solid).map_or(f64::NAN, |s| s + loose)).collect();
+        let surfaces = world.tops(from, [ACROSS, ACROSS]);
         let lowest = surfaces.iter().copied().fold(f64::INFINITY, f64::min);
-        Self { from, solids, surfaces, lowest }
+        Self { from, surfaces, lowest }
     }
 
     /// `cell`'s place in the lists.
     fn place(&self, cell: CellPos) -> Option<usize> {
         usize::try_from((cell.z - self.from.z) * ACROSS + (cell.x - self.from.x)).ok()
-    }
-
-    /// The solid height at `cell`.
-    pub(super) fn solid(&self, cell: CellPos) -> Option<i64> {
-        self.solids.get(self.place(cell)?).copied()
     }
 
     /// The surface at `cell`.
@@ -100,7 +90,7 @@ impl Around {
             // A millionth of a unit less than [`Self::stands_over`] goes by, which is more than its sums round off.
             let least = 0.999 * step * gentle * CELL.value() / UNIT.value() - 1e-6;
             let (down, up) = self.falls((dx, dz), least);
-            let (down, up) = (along(down, (dx, dz)), along(up, (-dx, -dz)));
+            let (down, up) = (along(down, (dx, dz), &[1, 2, 4]), along(up, (-dx, -dz), &[1, 2, 4]));
             for ((row, down), up) in out.iter_mut().zip(down.iter().skip(REACH)).zip(up.iter().skip(REACH)) {
                 *row |= down | up;
             }
@@ -127,10 +117,10 @@ impl Around {
         (down, up)
     }
 
-    /// Whether some toe that `cell`'s crest, `top` units high, looks at lies under it by more than soil settles to and more steeply than `gentle`: no
-    /// other crest is worth a look at what it is made of.
-    pub(super) fn stands_over(&self, cell: CellPos, top: f64, gentle: f64) -> bool {
-        if top - self.lowest <= SETTLE {
+    /// Whether some toe that `cell`'s crest, `top` units high, looks at lies under it by more than `least` and more steeply than `gentle`: no other
+    /// crest is worth a look at what it is made of.
+    pub(super) fn stands_over(&self, cell: CellPos, top: f64, (gentle, least): (f64, f64)) -> bool {
+        if top - self.lowest <= least {
             return false;
         }
         let (Some(at), Some(across)) = (self.place(cell), usize::try_from(ACROSS).ok()) else { return true };
@@ -155,7 +145,7 @@ impl Around {
                 i = toe;
                 under -= fall;
                 match self.surfaces.get(i) {
-                    Some(&s) if top - s <= SETTLE || s >= under => {}
+                    Some(&s) if top - s <= least || s >= under => {}
                     _ => return true,
                 }
             }

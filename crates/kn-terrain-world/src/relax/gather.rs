@@ -33,7 +33,10 @@ pub fn relax_pass(world: &mut World) -> usize {
     for (n, p) in stirring {
         touched.push(p.key);
         let mut made = 0u128;
+        let o = p.key.origin();
         for f in &p.flows {
+            // A face may have leant on what goes.
+            world.sunk(CellPos::new(o.x + local(f.from % 16), o.z + local(f.from / 16)));
             // One look for all the flows that land in the same part of a block.
             let part =
                 LANDS.get(f.from).and_then(|from| from.get(f.dir)).map_or(0, |&(place, cell)| 1 << part(place, cell));

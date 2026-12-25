@@ -182,6 +182,11 @@ impl<K: Key, V> Directory<K, V> {
         self.keys.iter().filter_map(|&k| Some((k, self.get(k)?)))
     }
 
+    /// Every value with its key, in the order they lie in: the same from run to run.
+    pub fn into_values(self) -> impl Iterator<Item = (K, V)> {
+        self.owners.into_iter().zip(self.values)
+    }
+
     /// Every key, in order.
     pub fn keys(&self) -> impl Iterator<Item = K> + '_ {
         self.keys.iter().copied()

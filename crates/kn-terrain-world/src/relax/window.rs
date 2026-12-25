@@ -30,11 +30,7 @@ impl Window {
     /// The window around block `key`.
     pub(crate) fn around(world: &World, key: BlockKey) -> Self {
         let o = key.origin();
-        let read = world.heights(CellPos::new(o.x - 1, o.z - 1), [SIDE; 2]);
-        // A solid height is at most ±2⁵³ units: exact as a float.
-        let heights =
-            read.into_iter().map(|(solid, loose)| i32::try_from(solid).map_or(0.0, f64::from) + loose).collect();
-        Self { heights }
+        Self { heights: world.tops(CellPos::new(o.x - 1, o.z - 1), [SIDE; 2]) }
     }
 
     /// The surface at the block's cell in column `x` and row `z`, and at the eight round it in [`crate::coord::DIRS`]' order.

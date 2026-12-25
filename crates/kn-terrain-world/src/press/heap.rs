@@ -10,7 +10,7 @@ use crate::press::f64_of;
 use crate::world::World;
 
 /// How far soil rolls from the rut's edge at most, cells: 3.2 m, the foot of a heap over 2 m high.
-const REACH: i32 = 26;
+pub(crate) const HEAPED: i64 = 26;
 
 impl World {
     /// Heaps `ticks` of soil, by kind, pushed out over `edge` away from the rut, along `out` (cells east and south; its
@@ -21,16 +21,13 @@ impl World {
         let Some(kind) = most(ticks) else { return };
         let repose = self.lies(edge, kind, self.loose_deep(edge)).value();
         let steps = out[0].abs().max(out[1].abs());
-        let at = |n: i32| match steps {
+        let at = |n: i64| match steps {
             0 => edge,
-            _ => CellPos::new(
-                edge.x + nearest(out[0] * i64::from(n), steps),
-                edge.z + nearest(out[1] * i64::from(n), steps),
-            ),
+            _ => CellPos::new(edge.x + nearest(out[0] * n, steps), edge.z + nearest(out[1] * n, steps)),
         };
         let slope = libm::tan(repose) * f64_of(UNITS_PER_CELL);
         let mut here = (edge, self.top(edge));
-        for next in (1..=REACH).map(at) {
+        for next in (1..=HEAPED).map(at) {
             let run = f64_of(next.x - here.0.x).hypot(f64_of(next.z - here.0.z));
             let top = self.top(next);
             if here.1 - top <= slope * run {

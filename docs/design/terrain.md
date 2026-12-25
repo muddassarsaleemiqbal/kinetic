@@ -794,6 +794,8 @@ rakes), so the tests cover edge minima.
   above a softening threshold, or which carry a new surcharge (below). Looks up to `MARCH = 8` cells (1.0 m horizontal
   run; extended to `16` for tall >2 m faces via two-stage coarse check) across patch halos, lowers unstable bank to
   `H*(L)`, and converts the collapsed bank into swelled loose soil at exact integer mass.
+  - **What is looked at, as built** (decision §1470): what changed is kept by the cell, and only the crests that have it on one of the eight lines
+    they march are checked, those of them that stand higher over a toe than any face of their soil holds whatever its water.
   - **Water, as built (decision §666):** a face beside open water, or where it has just stood, is soaked through as far up as the water
     reached: it holds there by its wet strength, by its buoyant weight for the share of it under water and its saturated weight
     above, and by the weather's ground over that (decision §721). A flooded trench stands and caves as it is

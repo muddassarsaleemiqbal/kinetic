@@ -113,7 +113,7 @@ impl World {
     #[must_use]
     pub fn stirs(&self, region: RegionKey) -> bool {
         self.active.iter().any(|k| region.touches(k.origin()))
-            || self.unstable.iter().any(|k| region.touches(k.origin()))
+            || self.unstable.keys().any(|k| region.touches(k.origin()))
             || self.parcels.iter().any(|p| region.touches(CellPos::under(p.position[0], p.position[2])))
     }
 
@@ -121,7 +121,7 @@ impl World {
     fn quiet(&self, region: RegionKey) -> bool {
         let near = |r: RegionKey| (r.x - region.x).abs() <= 1 && (r.z - region.z).abs() <= 1;
         !self.active.iter().any(|&k| near(RegionKey::of_block(k)))
-            && !self.unstable.iter().any(|&k| near(RegionKey::of_patch(k)))
+            && !self.unstable.keys().any(|k| near(RegionKey::of_patch(k)))
             && !self.parcels.iter().any(|p| {
                 let [x, _, z] = p.position;
                 near(RegionKey::of_patch(PatchKey::of(CellPos::under(x, z))))

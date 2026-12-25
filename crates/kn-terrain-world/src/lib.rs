@@ -38,4 +38,4 @@ pub use spread::least;
 pub use stow::Stowed;
 pub use strata::Strata;
 pub use worked::{Design, Worked};
-pub use world::{Caster, Laid, Lying, Roof, Spot, World};
+pub use world::{CHANGE_REACH, Caster, Laid, Lying, Plot, Roof, Spot, World};

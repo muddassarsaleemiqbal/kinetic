@@ -1,14 +1,13 @@
 //! The five phases of a terrain step (`terrain.md` §6.5).
 
-use kn_terrain_soil::{Ledger, REFERENCE_WIDTH, SoilKind};
+use kn_terrain_soil::{Ledger, SoilKind};
 use kn_terrain_world::{
-    Bearing, CELL, Caster, CellPos, FinePatch, MacroMap, ParcelId, PatchKey, Roof, SaveError, Shore, World,
-    advance_parcels, bear_pass, cave_pass, relax_pass,
+    Bearing, Caster, CellPos, FinePatch, MacroMap, ParcelId, PatchKey, Roof, SaveError, Shore, World, advance_parcels,
+    bear_pass, cave_pass, relax_pass,
 };
 use kn_units::{KilogramsPerCubicMeter, Meters, MetersPerSecond, Newtons, Pascals, Seconds};
 
 use super::stream::Behind;
-use crate::contact::bank_law;
 use crate::weather::{Weather, weather_over, weather_tick};
 
 /// Physics steps between two relaxation and caving ticks: 240 Hz to 60 Hz (`terrain.md` §4.3).
@@ -243,6 +242,13 @@ pub struct Commit {
     pub edit: Edit,
 }
 
+impl Commit {
+    /// When its turn comes.
+    pub(super) fn turn(&self) -> (PatchKey, u32, u32) {
+        (PatchKey::of(self.edit.cell()), self.body, self.sub)
+    }
+}
+
 /// A terrain save: the step count, the world's save, the cut soil, the weather ticks run and their remembered weather.
 type Saved = (u64, Vec<u8>, Vec<(u32, Ledger)>, u64, Vec<Spell>, u64);
 
@@ -263,7 +269,7 @@ pub struct Terrain {
     pub(super) world: World,
     step: u64,
     /// Each body's cut soil, by body.
-    cut: Vec<(u32, Ledger)>,
+    pub(super) cut: Vec<(u32, Ledger)>,
     /// Weather ticks run so far.
     pub(super) ticks: u64,
     /// The weather of the last ticks, oldest first, back to the earliest a region put away has missed (streaming's
@@ -335,20 +341,20 @@ impl Terrain {
     ///    is baked, where it is dug, into the macro layer.
     ///
     /// The result is the same however `commits` arrives and on any number of threads.
-    pub fn step(&mut self, mut commits: Vec<Commit>, weather: &Weather, dt: Seconds) -> StepReport {
-        commits.sort_by_cached_key(|c| (PatchKey::of(c.edit.cell()), c.body, c.sub));
+    pub fn step(&mut self, commits: Vec<Commit>, weather: &Weather, dt: Seconds) -> StepReport {
         // What bears on the ground is asked for in the steps that check its faces, so a contact gives its load in every step.
         let bears = |c: &Commit| match c.edit {
-            Edit::Bear { cell, load, breadth } => Some(Bearing { cell, load, breadth }),
+            Edit::Bear { cell, load, breadth } => Some((c.turn(), Bearing { cell, load, breadth })),
             _ => None,
         };
-        let loads: Vec<Bearing> = commits.iter().filter_map(bears).collect();
+        let checks = self.step.is_multiple_of(RELAX_EVERY);
+        let mut loads: Vec<_> = commits.iter().filter(|_| checks).filter_map(bears).collect();
+        loads.sort_by_key(|load| load.0);
+        let loads: Vec<Bearing> = loads.into_iter().map(|load| load.1).collect();
         self.meet(&commits);
-        for c in commits {
-            self.apply(c, dt);
-        }
+        self.change(commits, dt);
         let mut report = StepReport::default();
-        if self.step.is_multiple_of(RELAX_EVERY) {
+        if checks {
             report.caved = cave_pass(&mut self.world).saturating_add(bear_pass(&mut self.world, &loads));
             for _ in 0..RELAX_PASSES {
                 report.settling = relax_pass(&mut self.world);
@@ -398,118 +404,6 @@ impl Terrain {
     /// Takes the soil cut for every body, by body, leaving none.
     pub fn take_cut(&mut self) -> Vec<(u32, Ledger)> {
         core::mem::take(&mut self.cut)
-    }
-
-    fn apply(&mut self, commit: Commit, dt: Seconds) {
-        match commit.edit {
-            Edit::Bank { cell, units } => self.world.set_bank(cell, units),
-            Edit::Cut { cell, units } => self.cut_bank(commit.body, cell, units),
-            Edit::Scoop { cell, floor, part } => {
-                let out = self.world.scoop(cell, floor, part);
-                if !self.keep(commit.body, out.map(u64::from)) {
-                    self.world.deposit_all(cell, out.map(u64::from));
-                }
-            }
-            Edit::Shift { cell, leave, to } => {
-                let moved = self.world.skim_loose(cell, leave);
-                self.world.deposit_all(to, moved.map(u64::from));
-            }
-            Edit::Press { cell, floor, pressure, berms: [left, right], right: share } => {
-                self.world.pack_snow(cell, TRODDEN, 0);
-                // The berms lie a cell's middle out from either edge of the contact.
-                let [x, z] = [right.x - left.x, right.z - left.z].map(|n| i32::try_from(n).map_or(0.0, f64::from));
-                let breadth = Meters::new((x.hypot(z) - 1.0).max(1.0) * CELL.value());
-                let out = self.packing(cell, |world| world.press(cell, floor, (pressure, breadth)));
-                if out == [0; 8] {
-                    return;
-                }
-                let to_right =
-                    out.map(|n| u64::try_from(u128::from(n) * u128::from(share) / 65_535).unwrap_or(n).min(n));
-                let mut to_left = out;
-                for (left, right) in to_left.iter_mut().zip(to_right) {
-                    *left -= right;
-                }
-                let across = [right.x - left.x, right.z - left.z];
-                self.world.heap(right, across, to_right);
-                self.world.heap(left, across.map(|n| -n), to_left);
-            }
-            Edit::Dig { cell, floor, pressure, to } => {
-                let out = self.packing(cell, |world| world.press(cell, floor, (pressure, CELL)));
-                self.world.heap(to, [to.x - cell.x, to.z - cell.z], out);
-            }
-            Edit::Loosen { cell } => self.world.forget(cell),
-            Edit::Till { cell } => self.world.till(cell),
-            Edit::TreadIn { cell, breadth } => self.world.tread_in(cell, breadth),
-            Edit::Knead { cell, pressure, sides } => {
-                self.packing(cell, |world| world.knead(cell, (pressure, sides), dt));
-            }
-            Edit::Clear { cell, leave, to } => self.world.clear_snow(cell, leave, to),
-            Edit::Pack { cell, density, glaze } => self.world.pack_snow(cell, density, glaze),
-            Edit::Deposit { cell, kind, ticks } => self.world.deposit_wide(cell, kind, u64::from(ticks)),
-            // The step hands the loads to the faces' check.
-            Edit::Bear { .. } => {}
-            Edit::Launch { kind, ticks, position, velocity } => {
-                let _ = self.world.launch(kind, ticks, position, velocity);
-            }
-            Edit::Catch { parcel, .. } => {
-                let _ = self.world.catch_parcel(parcel);
-            }
-        }
-    }
-
-    /// Does `press` to `cell`'s ground. Fill it packs is stiffer after, so the pressure the cell remembers is made over to stand for
-    /// the depth it stood for: read through the denser fill's law as it was, each packing had the ground's memory shallower and
-    /// what stood on it on fresh ground again, and a tyre fell through a ploughed field. Where the press goes through a layer, all of
-    /// it pushed out, what the ground stands in is another soil, not the same one denser, and its memory stays the pressure it is.
-    fn packing<T>(&mut self, cell: CellPos, press: impl FnOnce(&mut World) -> T) -> T {
-        let law = |world: &World| bank_law(world, cell, world.solid_units(cell));
-        let fill = |world: &World| {
-            let layers = world.fill(cell);
-            (layers.len(), layers.iter().map(|l| u64::from(l.ticks)).sum::<u64>())
-        };
-        let (layers, ticks) = fill(&self.world);
-        // On native ground alone nothing grows denser, and its law is asked for by nobody.
-        if layers == 0 {
-            return press(&mut self.world);
-        }
-        let old = law(&self.world);
-        let done = press(&mut self.world);
-        let (left, still) = fill(&self.world);
-        if left > 0 && (left == layers || still == ticks) {
-            let new = law(&self.world);
-            if new != old {
-                self.world.remould(cell, |p| new.pressure(REFERENCE_WIDTH, old.sinkage(REFERENCE_WIDTH, p)));
-            }
-        }
-        done
-    }
-
-    /// Lowers `cell` by up to `units` into `body`'s cut soil; a cell whose count would not fit the ledger is left as
-    /// it is, so no tick is lost.
-    fn cut_bank(&mut self, body: u32, cell: CellPos, units: i64) {
-        let Some((lower, ticks)) = self.world.cut_ticks(cell, units) else { return };
-        let Ok(bank) = i32::try_from(self.world.solid_units(cell) - lower) else { return };
-        if self.keep(body, ticks) {
-            self.world.set_bank(cell, bank);
-        }
-    }
-
-    /// Puts `ticks` with what `body` has cut; false, and nothing kept, where its ledger would not hold them.
-    fn keep(&mut self, body: u32, ticks: [u64; 8]) -> bool {
-        let at = match self.cut.binary_search_by_key(&body, |(b, _)| *b) {
-            Ok(at) => at,
-            Err(at) => {
-                self.cut.insert(at, (body, Ledger::default()));
-                at
-            }
-        };
-        let Some((_, held)) = self.cut.get_mut(at) else { return false };
-        let mut more = *held;
-        let fits = SoilKind::ALL.iter().zip(ticks).all(|(&k, n)| more.add(k, n));
-        if fits {
-            *held = more;
-        }
-        fits
     }
 
     /// The whole terrain, with its step count and the weather the regions put away have missed. A region still behind on its weather is saved

@@ -12,13 +12,13 @@ fn every_crest_over_a_steep_toe_is_told() {
         };
         let surfaces: Vec<f64> = (0..ACROSS * ACROSS).map(|_| next()).collect();
         let lowest = surfaces.iter().copied().fold(f64::INFINITY, f64::min);
-        let around = Around { from, solids: Vec::new(), surfaces, lowest };
+        let around = Around { from, surfaces, lowest };
         let steep = around.steep(0.25);
         for (z, row) in (MARCH..).zip(steep) {
             for x in 0..PATCH_CELLS {
                 let cell = CellPos::new(MARCH + x, z);
                 let is = row >> x & 1 == 1;
-                let does = around.stands_over(cell, around.at(cell).unwrap(), 0.25);
+                let does = around.stands_over(cell, around.at(cell).unwrap(), (0.25, 25.0));
                 assert!(is || !does, "{cell:?}");
                 told += i32::from(is);
                 stand += i32::from(does);

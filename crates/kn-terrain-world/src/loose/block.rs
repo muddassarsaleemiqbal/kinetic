@@ -38,6 +38,11 @@ impl LooseBlock {
         Self { store: Store::Palette { kinds: Vec::new(), ticks: vec![[0; 4]; BLOCK_AREA] }, moving: [0; 4] }
     }
 
+    /// No block at all, nothing kept for its cells: what stands in the place of one that is lent out.
+    pub(crate) const fn hole() -> Self {
+        Self { store: Store::Palette { kinds: Vec::new(), ticks: Vec::new() }, moving: [0; 4] }
+    }
+
     /// The ticks of every kind at cell `i`, in [`SoilKind::ALL`]'s order.
     #[must_use]
     pub fn cell(&self, i: usize) -> [u32; 8] {

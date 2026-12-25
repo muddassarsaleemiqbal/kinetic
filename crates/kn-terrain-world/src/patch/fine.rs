@@ -17,7 +17,7 @@ const UNIT_NM: i64 = 40_000;
 pub const PATCH_AREA: usize = 1024;
 
 /// A 4 m square of deformable ground (`terrain.md` §2.4).
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct FinePatch {
     /// The ground as the macro map gave it, in 40 µm units: cached, never saved (it is the macro map's).
     pub(crate) original: Vec<i32>,

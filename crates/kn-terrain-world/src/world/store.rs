@@ -1,9 +1,11 @@
 //! The terrain state and its plain reads and writes.
 
+use std::sync::Arc;
+
 use kn_terrain_soil::{Condition, Ledger, SoilKind};
 use kn_units::Meters;
 
-use crate::cave::MARCH;
+use crate::cave::Stir;
 use crate::coord::{BlockKey, CellPos, PATCH_CELLS, PatchKey, UNIT};
 use crate::directory::Directory;
 use crate::loose::LooseBlock;
@@ -14,18 +16,19 @@ use crate::strata::Strata;
 
 /// How far around a change the neighbouring patches are made: 0.5 m, four cells, so a patch's edge never meets
 /// unmade ground mid-change and the surface never cracks (`terrain.md` §2.5, seam-free stitching).
-const SEAM: i64 = 4;
+pub(super) const SEAM: i64 = 4;
 
 /// The terrain.
-#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct World {
-    pub(crate) ground: MacroMap,
+    /// Shared with the pieces of it that are lent out ([`Self::apart`]).
+    pub(crate) ground: Arc<MacroMap>,
     pub(crate) patches: Directory<PatchKey, FinePatch>,
     pub(crate) loose: Directory<BlockKey, LooseBlock>,
     /// The blocks to relax on the next pass, in key order.
     pub(crate) active: Vec<BlockKey>,
-    /// The patches whose faces to check for caving on the next pass, in key order.
-    pub(crate) unstable: Vec<PatchKey>,
+    /// What has been stirred in the ground since its faces were last checked for caving, by patch.
+    pub(crate) unstable: Directory<PatchKey, Stir>,
     /// Soil in the air, in number order.
     pub(crate) parcels: Vec<crate::parcel::Parcel>,
     /// The next parcel's number.
@@ -40,7 +43,6 @@ pub struct World {
     /// Regions brought back because a change reached into them while away, for the caller's weather catch-up.
     pub(crate) strays: Vec<(crate::save::RegionKey, u64)>,
     /// The plates standing in the ground, as what holds them set them for the coming pass: not part of a save.
-    #[serde(skip)]
     pub(crate) shores: Vec<crate::cave::Shore>,
     /// The height of the water table under each patch that has one, in key order, as what keeps the ground water sets it.
     pub(crate) tables: Vec<(PatchKey, Meters)>,
@@ -54,12 +56,17 @@ impl World {
     /// Terrain over `ground`, untouched.
     #[must_use]
     pub fn new(ground: MacroMap) -> Self {
+        Self::over(Arc::new(ground))
+    }
+
+    /// The same over a macro ground others may stand on too.
+    pub(crate) fn over(ground: Arc<MacroMap>) -> Self {
         Self {
             ground,
             patches: Directory::new(),
             loose: Directory::new(),
             active: Vec::new(),
-            unstable: Vec::new(),
+            unstable: Directory::new(),
             parcels: Vec::new(),
             next_parcel: 0,
             baked: crate::bake::BakedLayer::default(),
@@ -75,7 +82,7 @@ impl World {
 
     /// The macro ground.
     #[must_use]
-    pub const fn ground(&self) -> &MacroMap {
+    pub fn ground(&self) -> &MacroMap {
         &self.ground
     }
 
@@ -296,25 +303,25 @@ impl World {
         sum.absorb(&mut away).then_some(sum)
     }
 
-    /// Marks patch `key`, if it is made, for a caving check.
+    /// Has all of patch `key`, if it is made, checked for caving.
     pub(crate) fn unsettle(&mut self, key: PatchKey) {
         if self.patches.contains(key)
-            && let Err(at) = self.unstable.binary_search(&key)
+            && let Some(stir) = self.unstable.get_or_insert_with(key, Stir::default)
         {
-            self.unstable.insert(at, key);
+            stir.weaken();
         }
     }
 
-    /// Marks the patches whose faces `cell` can reach for a caving check, and wakes the loose soil around it.
-    pub(crate) fn shaken(&mut self, cell: CellPos) {
-        // A crest looks no further than its march: one patch for most cells, and four at most.
-        let [(west, north), (east, south)] =
-            [-MARCH, MARCH].map(|n| PatchKey::of(CellPos::new(cell.x + n, cell.z + n)).coords());
-        for z in north..=south {
-            for x in west..=east {
-                self.unsettle(PatchKey::at(x, z));
-            }
+    /// Has the faces that can see `cell` checked for caving, for what stands on it has gone lower, or its water is another.
+    pub(crate) fn sunk(&mut self, cell: CellPos) {
+        if let Some(stir) = self.unstable.get_or_insert_with(PatchKey::of(cell), Stir::default) {
+            stir.move_at(cell);
         }
+    }
+
+    /// [`Self::sunk`], and wakes the loose soil around `cell`.
+    pub(crate) fn shaken(&mut self, cell: CellPos) {
+        self.sunk(cell);
         self.wake_round(cell);
     }
 
@@ -372,7 +379,8 @@ impl World {
         let i = cell.in_block();
         let out = block.cell(i);
         block.set_cell(i, [0; 8]);
-        self.wake_round(cell);
+        // A face may have leant on it.
+        self.shaken(cell);
         out
     }
 
@@ -462,7 +470,7 @@ impl World {
         if taken > 0 {
             *slot -= taken;
             block.set_cell(i, held);
-            self.wake_round(cell);
+            self.shaken(cell);
         }
         taken
     }

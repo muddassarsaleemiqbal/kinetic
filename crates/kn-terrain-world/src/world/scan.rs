@@ -32,6 +32,24 @@ impl Square<'_> {
             }
         }
     }
+
+    /// The surface's height, solid ground and loose soil together, at the same cells, put at the end of `out`: no number where the solid is past any
+    /// height.
+    fn tops(&self, from: CellPos, cells: usize, out: &mut Vec<f64>) {
+        let start = out.len();
+        let at = from.in_patch();
+        if let Some(banks) = self.patch.and_then(|p| p.bank.get(at..at + cells)) {
+            out.extend(banks.iter().map(|&b| f64::from(b)));
+        } else {
+            let units = |x| i32::try_from(self.nodes.height_units(CellPos::new(x, from.z)));
+            out.extend((from.x..).take(cells).map(|x| units(x).map_or(f64::NAN, f64::from)));
+        }
+        if let (Some(loose), Some(read)) = (self.loose, out.get_mut(start..)) {
+            for (high, i) in read.iter_mut().zip(from.in_block()..) {
+                *high += loose.units(i);
+            }
+        }
+    }
 }
 
 /// The solid ground's height at one cell after another, its patch or the nodes round it looked up again only where the next cell has others.
@@ -66,7 +84,22 @@ impl World {
     /// The solid ground's height and how high loose soil lies on it, both in 40 µm units, at each of `across` cells east by `down` south from `from`,
     /// row by row.
     #[must_use]
-    pub fn heights(&self, from: CellPos, [across, down]: [i64; 2]) -> Vec<(i64, f64)> {
+    pub fn heights(&self, from: CellPos, size: [i64; 2]) -> Vec<(i64, f64)> {
+        self.scan(from, size, |square, from, cells, out| square.read(from, cells, out))
+    }
+
+    /// The surface's height at the same cells, as [`Self::surface`] has it, in 40 µm units: no number where the solid is past any height.
+    pub(crate) fn tops(&self, from: CellPos, size: [i64; 2]) -> Vec<f64> {
+        self.scan(from, size, |square, from, cells, out| square.tops(from, cells, out))
+    }
+
+    /// What `read` finds in the cells of each square's row there, row by row.
+    fn scan<T>(
+        &self,
+        from: CellPos,
+        [across, down]: [i64; 2],
+        read: impl Fn(&Square, CellPos, usize, &mut Vec<T>),
+    ) -> Vec<T> {
         let mut out = Vec::with_capacity(usize::try_from(across.max(0) * down.max(0)).unwrap_or(0));
         let blocks = |at: i64| at.div_euclid(BLOCK_CELLS);
         let (first, last) = (blocks(from.x), blocks(from.x + across - 1));
@@ -79,7 +112,7 @@ impl World {
             }
             for (x, square) in (first..).zip(&row) {
                 let (west, east) = ((x * BLOCK_CELLS).max(from.x), ((x + 1) * BLOCK_CELLS).min(from.x + across));
-                square.read(CellPos::new(west, z), usize::try_from(east - west).unwrap_or(0), &mut out);
+                read(square, CellPos::new(west, z), usize::try_from(east - west).unwrap_or(0), &mut out);
             }
         }
         out

@@ -7,6 +7,7 @@ use kn_terrain_soil::{Condition, SoilKind, TOPSOIL, repose};
 use kn_units::{Meters, Pascals, Radians};
 
 use super::World;
+use crate::cave::Stir;
 use crate::coord::{BLOCK_CELLS, BlockKey, CellPos, PatchKey, UNIT};
 use crate::patch::{Depths, FinePatch};
 
@@ -218,8 +219,8 @@ impl World {
         let key = PatchKey::of(cell);
         let Some(patch) = self.patches.get_mut(key) else { return };
         let [faces, soil] = change(patch, cell, moisture, depths);
-        if faces {
-            self.unsettle(key);
+        if faces && let Some(stir) = self.unstable.get_or_insert_with(key, Stir::default) {
+            stir.weaken_at(cell);
         }
         if soil {
             self.wake(BlockKey::of(cell));
@@ -230,11 +231,13 @@ impl World {
     pub fn lay_grounds(&mut self, each: &[(PatchKey, Vec<Laid>)]) {
         let keys: Vec<PatchKey> = each.iter().filter(|(_, cells)| !cells.is_empty()).map(|(key, _)| *key).collect();
         let lay = |key: PatchKey, patch: &mut FinePatch| {
-            let (mut faces, mut soil) = (false, Vec::new());
+            let (mut faces, mut soil) = (Stir::default(), Vec::new());
             let at = each.binary_search_by_key(&key, |e| e.0).ok();
             for laid in at.and_then(|at| each.get(at)).map_or(&[][..], |e| &e.1) {
                 let [looked, wakes] = change(patch, laid.cell, laid.moisture, laid.depths);
-                faces |= looked;
+                if looked {
+                    faces.weaken_at(laid.cell);
+                }
                 let block = BlockKey::of(laid.cell);
                 if wakes && !soil.contains(&block) {
                     soil.push(block);
@@ -247,8 +250,10 @@ impl World {
             (key, faces, soil)
         };
         for (key, faces, soil) in self.patches.par_pick_mut(&keys, 10, lay).into_iter().flatten() {
-            if faces {
-                self.unsettle(key);
+            if faces != Stir::default()
+                && let Some(stir) = self.unstable.get_or_insert_with(key, Stir::default)
+            {
+                stir.join(&faces);
             }
             soil.into_iter().for_each(|block| self.wake(block));
         }

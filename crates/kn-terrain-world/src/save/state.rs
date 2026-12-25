@@ -8,7 +8,9 @@ use kn_terrain_soil::Ledger;
 use kn_units::Meters;
 
 use crate::bake::BakedLayer;
+use crate::cave::Stir;
 use crate::coord::{BlockKey, PatchKey};
+use crate::directory::Directory;
 use crate::macro_tile::MacroMap;
 use crate::parcel::Parcel;
 use crate::patch::{PATCH_AREA, RoadFilm};
@@ -22,7 +24,7 @@ use crate::world::World;
 struct Saved {
     regions: Vec<(RegionKey, Vec<u8>)>,
     active: Vec<BlockKey>,
-    unstable: Vec<PatchKey>,
+    unstable: Directory<PatchKey, Stir>,
     parcels: Vec<Parcel>,
     next_parcel: u64,
     overflow: Ledger,
