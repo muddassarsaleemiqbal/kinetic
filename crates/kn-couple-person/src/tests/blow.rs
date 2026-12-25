@@ -69,3 +69,38 @@ fn a_brick_on_the_head_puts_a_person_out() {
         assert_eq!(person.is_out(), puts_out, "{mass}");
     }
 }
+
+/// The same block onto the head of one who lies with it on the ground: a head that touches something already is struck all the same
+/// (`docs/decisions.md` §1508).
+#[test]
+fn a_brick_on_a_head_on_the_ground_puts_a_person_out() {
+    let (mut world, mut person) = standing_with(DVec3::Y, Settings::default());
+    stand(&mut world, &mut person, 120);
+    person.put_out(4_000);
+    wait(&mut world, &mut person, 3);
+    let head = person.body(Segment::HeadNeck).unwrap();
+    let (at, mut touches) = (world.pose(head).unwrap().position, Vec::new());
+    world.touches(head, &mut touches);
+    assert!(!touches.is_empty(), "the head lies on the ground");
+    let size = DVec3::splat(0.1);
+    let density = KilogramsPerCubicMeter::new(5.0 / (size.x * size.y * size.z));
+    let material = Material { density, ..Material::CONCRETE };
+    // Over the head, clear of the chest beside it.
+    let chest = world.pose(person.body(Segment::Torso).unwrap()).unwrap().position;
+    let out = (at - chest).with_y(0.0).normalize();
+    let mut brick = BodyDesc::dynamic(Shape::cuboid(size), material, Pose::at(at + out * 0.06 + DVec3::Y * 0.2));
+    brick.velocity = DVec3::Y * -7.0;
+    world.add_body(&brick).unwrap();
+    let mut worst = 0.0_f64;
+    for _ in 0..60 {
+        let posture = person.balance_posture(&world, DVec3::X);
+        person.hold(&mut world, &posture);
+        world.step();
+        let heads = person.blows().iter().filter(|b| b.segment == Segment::HeadNeck);
+        worst = heads.map(|b| b.severity.hic15).fold(worst, f64::max);
+    }
+    println!("HIC {worst:.0}");
+    // Past the four seconds that they were out for.
+    wait(&mut world, &mut person, 3);
+    assert!(worst > 1_000.0 && person.is_out(), "{worst}");
+}

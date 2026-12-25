@@ -105,7 +105,11 @@ impl Clothes {
     pub fn step(&mut self, world: &mut World, person: &Person, parts: &[Turning], dt: Seconds) {
         for (cloth, segment) in self.limbs.iter_mut().zip(WEARS) {
             if let Some(rope) = cloth.caught {
-                let pull = world.rope_tension(rope, 0).map_or(0.0, Newtons::value);
+                // Gone with the part or the limb it held: nothing holds the cloth any more.
+                let Some(pull) = world.rope_tension(rope, 0).map(Newtons::value) else {
+                    cloth.caught = None;
+                    continue;
+                };
                 self.most = det::max(self.most, pull);
                 if pull > TEARS.value() {
                     world.part_rope(rope);
@@ -201,38 +205,51 @@ fn wind(
 mod tests {
     use kn_math::{DQuat, DVec3};
     use kn_person_body::Segment;
-    use kn_physics::{BodyDesc, Material, Pose, Shape};
+    use kn_physics::{BodyDesc, Material, Pose, Shape, World};
     use kn_units::{Meters, Seconds};
 
     use super::{Clothes, Turning, nearest};
+    use crate::rig::Person;
     use crate::tests::standing_on;
+
+    const DT: Seconds = Seconds::new(0.01);
+
+    /// Someone whose left sleeve a shaft lies by for three steps, three quarters of a turn in each, off its end in the second
+    /// where it `slips`; with the shaft.
+    fn worn(slips: bool) -> (World, Person, Clothes, Turning) {
+        let (mut world, person) = standing_on(DVec3::Y);
+        let arm = world.pose(person.body(Segment::ForearmLeft).unwrap()).unwrap().position;
+        let (radius, half) = (Meters::new(0.02), Meters::new(0.3));
+        let shape = Shape::Capsule { half_length: half, radius };
+        let across = DQuat::from_rotation_arc(DVec3::X, DVec3::Z);
+        let beside = Pose::new(arm + DVec3::X * 0.08, across);
+        let off = Pose::new(beside.position + DVec3::Z, across);
+        let body = world.add_body(&BodyDesc::dynamic(shape, Material::STEEL, beside)).unwrap();
+        let part = Turning { body, centre: DVec3::ZERO, axis: DVec3::X, radius, half };
+        let mut clothes = Clothes::default();
+        let spin = DVec3::Z * (1.5 * core::f64::consts::PI / DT.value());
+        for at in [beside, if slips { off } else { beside }, beside] {
+            world.teleport(body, at, DVec3::ZERO, spin).unwrap();
+            clothes.step(&mut world, &person, &[part], DT);
+        }
+        (world, person, clothes, part)
+    }
 
     /// A sleeve that lies on a shaft for three quarters of a turn, slips off its end and comes back for as much is not
     /// drawn round it, as one that lies there for the turn and a half together is.
     #[test]
     fn a_sleeve_that_slips_off_a_shafts_end_starts_again() {
-        let caught = |slips: bool| {
-            let (mut world, person) = standing_on(DVec3::Y);
-            let arm = world.pose(person.body(Segment::ForearmLeft).unwrap()).unwrap().position;
-            let (radius, half) = (0.02, 0.3);
-            let shape = Shape::Capsule { half_length: Meters::new(half), radius: Meters::new(radius) };
-            let across = DQuat::from_rotation_arc(DVec3::X, DVec3::Z);
-            let beside = Pose::new(arm + DVec3::X * 0.08, across);
-            let off = Pose::new(beside.position + DVec3::Z, across);
-            let body = world.add_body(&BodyDesc::dynamic(shape, Material::STEEL, beside)).unwrap();
-            let (centre, axis) = (DVec3::ZERO, DVec3::X);
-            let part = Turning { body, centre, axis, radius: Meters::new(radius), half: Meters::new(half) };
-            let mut clothes = Clothes::default();
-            // Three quarters of a turn in each of the two steps on it.
-            let dt = Seconds::new(0.01);
-            let spin = DVec3::Z * (1.5 * core::f64::consts::PI / dt.value());
-            for at in [beside, if slips { off } else { beside }, beside] {
-                world.teleport(body, at, DVec3::ZERO, spin).unwrap();
-                clothes.step(&mut world, &person, &[part], dt);
-            }
-            clothes.count()[0]
-        };
+        let caught = |slips| worn(slips).2.count()[0];
         assert_eq!((caught(true), caught(false)), (0, 1));
+    }
+
+    /// The shaft gone, its cloth is held by nothing, whole, and to be caught again.
+    #[test]
+    fn a_sleeve_is_free_once_its_shaft_is_gone() {
+        let (mut world, person, mut clothes, part) = worn(false);
+        assert!(world.remove_body(part.body));
+        clothes.step(&mut world, &person, &[], DT);
+        assert_eq!((clothes.count(), clothes.strips().count()), ([0, 0], 0));
     }
 
     /// Two bars crossing 0.3 m apart are nearest where they cross; one whose end stops short, at its end.

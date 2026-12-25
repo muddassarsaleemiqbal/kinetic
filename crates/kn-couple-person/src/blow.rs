@@ -32,12 +32,14 @@ const STAYS: f64 = 0.3;
 /// (Hopkins and others 1993, as Fruin quotes it).
 const LIFTS: f64 = 800.0;
 
-/// What the body keeps from step to step to read a blow by: each segment's velocity, linear and about its middle, and whether it
-/// touched anything.
+/// What the body keeps from step to step to read a blow by: each segment's velocity, linear and about its middle, and what it
+/// touched.
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Before {
     moved: Vec<(DVec3, DVec3)>,
-    touching: Vec<bool>,
+    /// The things each segment touched, by its place among the segments; none known before the first look.
+    #[serde(default)]
+    touching: Option<Vec<(usize, BodyId)>>,
     /// The hardest push on the torso last step, N: the load lying on a pinned chest.
     pressed: f64,
     /// The same as it has stayed on them, N: over [`STAYS`].
@@ -138,6 +140,8 @@ impl Person {
         let mut before = core::mem::take(&mut self.before);
         before.blows.clear();
         let mut touches = Vec::new();
+        let had = before.touching.take();
+        let mut have: Vec<(usize, BodyId)> = Vec::new();
         for (i, (&b, segment)) in self.bodies.iter().zip(Segment::ALL).enumerate() {
             world.touches(b, &mut touches);
             touches.retain(|t| !self.bodies.contains(&t.other));
@@ -146,29 +150,33 @@ impl Person {
                 let dt = world.settings().step.value();
                 before.pinned += (before.pressed - before.pinned) * dt / (STAYS + dt);
             }
-            let new = !touches.is_empty() && before.touching.get(i).is_some_and(|t| !t);
-            if let (true, Some(&moved)) = (new, before.moved.get(i)) {
-                before.blows.extend(self.blow(world, (b, segment), moved, &touches));
+            for t in &touches {
+                if !have.contains(&(i, t.other)) {
+                    have.push((i, t.other));
+                }
             }
-            if let Some(t) = before.touching.get_mut(i) {
-                *t = !touches.is_empty();
+            // A head on the ground is struck by what comes down on it all the same: what it lay on already gives no blow.
+            if let (Some(had), Some(&moved)) = (&had, before.moved.get(i)) {
+                let new: Vec<Touch> = touches.iter().filter(|t| !had.contains(&(i, t.other))).copied().collect();
+                before.blows.extend(self.blow(world, (b, segment), moved, (&touches, &new)));
             }
         }
+        before.touching = Some(have);
         before.moved = self.bodies.iter().map(|b| world.velocity(*b).unwrap_or_default()).collect();
-        before.touching.resize(before.moved.len(), true);
         if before.blows.iter().any(|b| b.segment == Segment::HeadNeck && b.severe()) {
             self.fall.fell(GOOD);
         }
         self.before = before;
     }
 
-    /// The blow `segment`'s body took as it met `touches`, having `moved` so before; none where it is not worth telling.
+    /// The blow `segment`'s body took from the `new` ones of its `touches`, having moved so before; none where it is not worth
+    /// telling.
     fn blow(
         &self,
         world: &World,
         (body, segment): (BodyId, Segment),
         (v, w): (DVec3, DVec3),
-        touches: &[Touch],
+        (touches, new): (&[Touch], &[Touch]),
     ) -> Option<ImpactEvent> {
         let dt = world.settings().step;
         let middle = world.pose(body)?.position;
@@ -184,7 +192,7 @@ impl Person {
             let theirs = their.dot(t.normal) + push * dt.value() / t.other_mass;
             theirs - here.dot(t.normal)
         };
-        let (speed, first) = touches.iter().map(|t| (met(t), t)).max_by(|a, b| a.0.total_cmp(&b.0))?;
+        let (speed, first) = new.iter().map(|t| (met(t), t)).max_by(|a, b| a.0.total_cmp(&b.0))?;
         if speed < SOFTEST {
             return None;
         }
@@ -193,7 +201,7 @@ impl Person {
         let squeezed = squeeze(touches);
         let event = ImpactEvent {
             segment,
-            impulse_ns: touches.iter().map(|t| t.force).sum::<DVec3>().length() * dt.value(),
+            impulse_ns: new.iter().map(|t| t.force).sum::<DVec3>().length() * dt.value(),
             speed: MetersPerSecond::new(speed),
             severity,
             crush: Newtons::new(squeezed),

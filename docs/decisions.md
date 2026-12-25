@@ -36550,3 +36550,13 @@ the cubes are measured in the tenth session's own harness, not in ours.
 **Measured.** (cloud Xeon 2.1 GHz, 4 threads, five runs of each in turn, 60 frames after 60, medians.) G1's surface water 6.8 to 4.7 ms a frame and 17.8 to 10.7 at worst, its whole frame 24.5 to 22.5 and 39.0 to 30.3. New hash, by design: any scene where water runs at two depths.
 
 **Tests.** `runoff/tests/reach.rs`: a still lake over a trench stays still to 2 nm where the parts meet; water running laden down a slope into a sloshing trench is within 0.02 mm on average and 0.2 at worst of the whole window on the short steps after four seconds, and closes to the nanometre and the grain. The crate's own, RO-1 to RO-9 among them, hold as they were.
+
+## 1508. A blow is read from what a part newly meets, not from whether it touched anything (`blow.rs`, `snag.rs`) (2026-12-25)
+
+**The gap.** A segment took a blow only in the step it went from touching nothing to touching something. A head on the ground touches the ground, so nothing that came down on it was ever a blow: 5 kg at 7 m/s on the head of a person lying there read as nothing, where the same brick on a standing head put them out. The same held for a foot on the floor, a back against a wall and a body in a seat, which are how people mostly are when something hits them.
+
+**Decision.** Each segment remembers what it touched last step, body by body. A blow is read from the touches with a body it did not touch then; its speed and its impulse come from those alone, so the ground's push under a head does not count toward the brick's. The squeeze between what lies on both sides (`crush`) still reads all of them, since it takes two. One who has just been made or loaded knows of no step before, and takes no blow from what they already lie on.
+
+**Beside it.** A cloth caught in a turning part held on to its rope after the world had dropped it with the part or the limb: read as a pull of nought, it never tore and never let go, and that cloth could be caught by nothing else. It is let go when the rope is gone.
+
+**Tests.** `a_brick_on_a_head_on_the_ground_puts_a_person_out` (HIC 4,714; 0 and awake without the change), `a_sleeve_is_free_once_its_shaft_is_gone`.
