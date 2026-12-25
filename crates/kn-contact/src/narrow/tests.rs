@@ -489,3 +489,101 @@ fn a_round_box_is_flat_on_its_face_and_round_on_its_edge() {
         }
     }
 }
+
+/// The points of `b` found against `a`, each at its pose, over one step of a sixtieth of a second.
+fn met(a: (Shape, Pose), b: (Shape, Pose)) -> ContactSet {
+    let (mut contacts, mut spare) = (ContactSet::default(), ContactSet::default());
+    let now = [now(a.1, &a.0), now(b.1, &b.0)];
+    narrow_phase(&mut contacts, &mut spare, &[(0, 1)], &now, &[body(a.0), body(b.0)], 1.0 / 60.0);
+    contacts
+}
+
+/// Two shapes laid face to face at no distance at all touch along that face, by its corners, whichever way they are turned. The
+/// stones of an arch did not: five joints of twenty-one were found by one corner and along the arch's depth.
+#[test]
+fn faces_laid_together_at_no_distance_meet_along_themselves() {
+    let laid = |a: (Shape, Pose), b: (Shape, Pose), n: DVec3, what: &str| {
+        let set = met(a, b);
+        assert!(set.points().len() >= 3, "{what}: {} points", set.points().len());
+        for p in set.points() {
+            assert!((p.normal - n).length() < 1e-6, "{what}: found along {} where it is {n}", p.normal);
+        }
+    };
+    // An arch of twenty stones, 1 m in radius, between two springers.
+    let (span, thick) = (core::f64::consts::PI / 20.0, 0.12);
+    let slant = (span / 2.0).tan();
+    let half = DVec3::new((1.0 + thick / 2.0) * slant, thick / 2.0, 0.3);
+    let stone = Shape::Wedge { half_extents: half, taper: Meters::new(thick * slant) };
+    let at = |k: u32| {
+        let (sin, cos) = ((f64::from(k) - 0.5) * span).sin_cos();
+        let turn = kn_math::DMat3::from_cols(DVec3::new(-sin, cos, 0.0), DVec3::new(-cos, -sin, 0.0), DVec3::Z);
+        (stone, Pose::new(DVec3::new(cos, sin, 0.0) * (1.0 - stone.centroid_rise()), DQuat::from_mat3(&turn)))
+    };
+    for k in 0..21 {
+        let (sin, cos) = (f64::from(k) * span).sin_cos();
+        laid(at(k), at(k + 1), DVec3::new(-sin, cos, 0.0), &format!("joint {k}"));
+    }
+    // Two bricks, end to end and side by side, turned every way.
+    let brick = Shape::cuboid(DVec3::new(0.2, 0.1, 0.06));
+    for k in 0..600_u32 {
+        let f = f64::from(k);
+        let turn =
+            DQuat::from_rotation_x(0.37 * f) * DQuat::from_rotation_y(0.91 * f) * DQuat::from_rotation_z(1.7 * f);
+        let (way, far) = match k % 3 {
+            0 => (DVec3::X, 0.2),
+            1 => (DVec3::Y, 0.1),
+            _ => (DVec3::Z, 0.06),
+        };
+        let n = turn * way;
+        let beside = turn * DVec3::new(0.01, 0.02, 0.005) * f64::from(k % 2);
+        let off = beside - n * beside.dot(n);
+        let place = DVec3::new(3.0, 1.0, -2.0);
+        laid(
+            (brick, Pose::new(place, turn)),
+            (brick, Pose::new(place + n * far + off, turn)),
+            n,
+            &format!("bricks {k}"),
+        );
+    }
+}
+
+/// Two equal crates or two equal wedges, one square on the other, a third of a millimetre into each other, laid just so or a
+/// millimetre apart, touch by all four corners however they are turned: their outlines lie on one another, and by the last bit of a rounding
+/// one pair in ten was found by three corners or two, or by one of them twice.
+#[test]
+fn equal_crates_square_on_one_another_meet_by_all_four_corners() {
+    let crate_ = Shape::cuboid(DVec3::new(0.2, 0.1, 0.06));
+    let wedge = Shape::Wedge { half_extents: DVec3::new(0.1, 0.05, 0.03), taper: Meters::new(0.02) };
+    for shape in [crate_, wedge] {
+        for gap in [0.0, -3e-4, 1e-3] {
+            for k in 0..500_u32 {
+                let f = f64::from(k);
+                let turn = DQuat::from_rotation_x(0.37 * f)
+                    * DQuat::from_rotation_y(0.91 * f)
+                    * DQuat::from_rotation_z(1.7 * f);
+                let (n, place) = (turn * DVec3::Z, DVec3::new(3.0, 1.0, -2.0));
+                let set = met((shape, Pose::new(place, turn)), (shape, Pose::new(place + n * (0.06 + gap), turn)));
+                let middle = set.points().iter().map(|p| p.local_a).sum::<DVec3>() / 4.0;
+                assert_eq!(set.points().len(), 4, "{shape:?} {gap} {k}");
+                assert!((middle - DVec3::new(0.0, middle.y, 0.03)).length() < 1e-9, "{shape:?} {gap} {k}: {middle}");
+                assert!(set.points().iter().all(|p| (p.normal - n).length() < 1e-9));
+            }
+        }
+    }
+}
+
+/// The patch that two faces share is what they share: a small crate across a corner of a large one's top, turned on it, by hand.
+#[test]
+fn a_crate_half_over_an_edge_is_held_by_the_part_that_is_not() {
+    let table = Shape::cuboid(DVec3::new(2.0, 0.1, 2.0));
+    let small = Shape::cuboid(DVec3::splat(0.4));
+    // Its middle on the table's edge: half of it is held, from the edge inward.
+    let set = met((table, Pose::IDENTITY), (small, Pose::at(DVec3::new(1.0, 0.25, 0.0))));
+    let mut held: Vec<[f64; 2]> = set.points().iter().map(|p| [p.local_a.x, p.local_a.z]).collect();
+    held.sort_by(|a, b| a[0].total_cmp(&b[0]).then(a[1].total_cmp(&b[1])));
+    let want = [[0.8, -0.2], [0.8, 0.2], [1.0, -0.2], [1.0, 0.2]];
+    assert!(
+        held.len() == 4 && held.iter().zip(want).all(|(a, b)| (a[0] - b[0]).abs() + (a[1] - b[1]).abs() < 1e-9),
+        "{held:?}"
+    );
+}

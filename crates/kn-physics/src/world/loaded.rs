@@ -23,7 +23,7 @@ const G0: f64 = 9.806_65;
 /// bodies carries two at the bottom one, and a little more while something light rests on it.
 const LOAD_OK: f64 = 2.5;
 /// How long a contact's load is to be held before it splits the step, s: one and a half periods of a contact at
-/// its base frequency (`kn-constraint`, `CONTACT_HERTZ`, 30 Hz). A strike's force lasts about half a period; made
+/// its base frequency (`Settings::contact_hertz`, 30 Hz). A strike's force lasts about half a period; made
 /// stiffer while it pressed a body deep, a contact threw it out with the energy its new spring held there (a woken
 /// pile held three times the energy of the block that struck it).
 const HOLD: f64 = 0.05;

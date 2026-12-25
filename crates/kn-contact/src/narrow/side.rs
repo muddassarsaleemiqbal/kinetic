@@ -68,36 +68,81 @@ impl<'a> Side<'a> {
 /// top; two planks crossed, every corner of their square on an edge of each, are on the lower's top (the round 18
 /// review, finding 3: taken only where every point lay inside one face, an edge point sent the normal back to parry's
 /// search direction, degenerate at zero distance, #59). A lone point on an edge or a corner decides nothing.
+///
+/// A wedge's six faces are read the same way: a voussoir laid against the next at no distance has the same degenerate
+/// search.
 pub(super) fn box_face(shape: &Shape, points: impl Iterator<Item = DVec3>) -> Option<DVec3> {
-    let Shape::Box { half_extents: h } = *shape else { return None };
-    let tol = 1e-9 * h.max_element();
-    // The faces every point so far lies on, as a set of six (+x, −x, +y, −y, +z, −z).
+    let faces = faces(shape)?;
+    let tol = 1e-9 * shape.local_half_extents().max_element();
+    // The faces every point so far lies on.
     let mut common = [true; 6];
     let mut any = false;
     for p in points {
         any = true;
-        let mut on = [false; 6];
-        for (k, (c, half)) in [(p.x, h.x), (p.y, h.y), (p.z, h.z)].into_iter().enumerate() {
-            if (c.abs() - half).abs() <= tol
-                && let Some(slot) = on.get_mut(2 * k + usize::from(c < 0.0))
-            {
-                *slot = true;
-            }
-        }
-        for (all, here) in common.iter_mut().zip(on) {
-            *all &= here;
+        for (all, (n, off)) in common.iter_mut().zip(faces) {
+            *all &= (n.dot(p) - off).abs() <= tol;
         }
     }
-    let axes = [DVec3::X, -DVec3::X, DVec3::Y, -DVec3::Y, DVec3::Z, -DVec3::Z];
-    let mut shared = common.iter().zip(axes).filter(|(on, _)| **on).map(|(_, n)| n);
+    let mut shared = common.iter().zip(faces).filter(|(on, _)| **on).map(|(_, (n, _))| n);
     match (any, shared.next(), shared.next()) {
         (true, Some(n), None) => Some(n),
         _ => None,
     }
 }
 
+/// The six flat faces of a box or a wedge, in its own axes: each one's outward normal and how far along it the face
+/// stands.
+pub(super) fn faces(shape: &Shape) -> Option<[(DVec3, f64); 6]> {
+    match *shape {
+        Shape::Box { half_extents: h } => Some([
+            (DVec3::X, h.x),
+            (-DVec3::X, h.x),
+            (DVec3::Y, h.y),
+            (-DVec3::Y, h.y),
+            (DVec3::Z, h.z),
+            (-DVec3::Z, h.z),
+        ]),
+        // Its sides lean in by the taper over its height. Its origin is its centre of mass, `rise` over the middle of
+        // that.
+        Shape::Wedge { half_extents: h, taper } if h.y > 0.0 => {
+            let rise = shape.centroid_rise();
+            let side = DVec3::new(2.0 * h.y, taper.value(), 0.0).normalize();
+            let out = side.dot(DVec3::new(h.x, -h.y - rise, 0.0));
+            Some([
+                (side, out),
+                (DVec3::new(-side.x, side.y, 0.0), out),
+                (DVec3::Y, h.y - rise),
+                (-DVec3::Y, h.y + rise),
+                (DVec3::Z, h.z),
+                (-DVec3::Z, h.z),
+            ])
+        }
+        _ => None,
+    }
+}
+
+/// The eight corners of a box or a wedge, in its own axes.
+pub(super) fn corners(shape: &Shape) -> Option<[DVec3; 8]> {
+    let (h, taper, rise) = match *shape {
+        Shape::Box { half_extents } => (half_extents, 0.0, 0.0),
+        Shape::Wedge { half_extents, taper } => (half_extents, taper.value(), shape.centroid_rise()),
+        _ => return None,
+    };
+    let (low, high, narrow) = (-h.y - rise, h.y - rise, h.x - taper);
+    Some([
+        DVec3::new(-h.x, low, -h.z),
+        DVec3::new(-h.x, low, h.z),
+        DVec3::new(h.x, low, -h.z),
+        DVec3::new(h.x, low, h.z),
+        DVec3::new(-narrow, high, -h.z),
+        DVec3::new(-narrow, high, h.z),
+        DVec3::new(narrow, high, -h.z),
+        DVec3::new(narrow, high, h.z),
+    ])
+}
+
 /// The outward normal of `shape`'s flat face nearest the outward direction `n` (its own axes), if it has one there: a
-/// box's face along its nearest axis, a cylinder's end along its axis (x) when `n` is within about 8° of it (past that a
+/// box's face along its nearest axis, a wedge's likewise, a cylinder's end along its axis (x) when `n` is within about 8° of it (past that a
 /// cylinder's point is on its side or its rim).
 pub(super) fn flat(shape: &Shape, n: DVec3) -> Option<DVec3> {
     let sign = |v: f64| if v < 0.0 { -1.0 } else { 1.0 };
@@ -122,6 +167,9 @@ pub(super) fn flat(shape: &Shape, n: DVec3) -> Option<DVec3> {
                 DVec3::Z * sign(n.z)
             };
             (along.dot(n) > ON_FACE).then_some(along)
+        }
+        Shape::Wedge { .. } => {
+            faces(shape)?.into_iter().map(|(f, _)| f).reduce(|best, f| if f.dot(n) > best.dot(n) { f } else { best })
         }
         Shape::Cylinder { .. } if n.x.abs() > 0.99 => Some(DVec3::X * sign(n.x)),
         _ => None,

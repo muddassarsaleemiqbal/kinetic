@@ -57,7 +57,7 @@ fn creep_on_a_slope(welded: bool) -> (f64, f64) {
 /// slides at most 1 mm along the slope in 10 s, whichever solver steps it (measured: 0.18 mm packed, 8 µm general),
 /// where friction on the velocity alone let it creep by the exact integration's `½ g h² sin θ` a substep. Along its
 /// normal it settles into the slab no deeper than the contact's own compliance allows: a soft contact is a spring
-/// of natural frequency `ω` (`CONTACT_HERTZ`, 30 Hz), whose static deflection under the normal part of gravity is
+/// of natural frequency `ω` (`Settings::contact_hertz`, 30 Hz), whose static deflection under the normal part of gravity is
 /// `g cos θ / ω²`, 0.259 mm (measured: 0.169 mm packed, 14 µm out general), and no more than that out of it. The two
 /// were one 1 mm bound on the whole displacement, which read the settling as creep (#79, the parent's decision in
 /// decisions §30).

@@ -184,7 +184,7 @@ fn rows_on_their_own_matrix_read_what_the_tree_would() {
 fn part<'a>(place: &'a [(u32, u32)], tree: &'a mut Tree) -> Part<'a> {
     Part {
         h: 1.0 / 240.0,
-        contact_scale: 1.0,
+        contact_hertz: 30.0,
         bodies: &[],
         statics: &[],
         joints: &[],

@@ -6,7 +6,7 @@ use kn_stress::damage::{
 };
 use kn_structure::Bolted;
 
-use super::{GREEN, PLAIN, RED};
+use super::{PLAIN, alloyed, racked, tipped};
 
 /// Bench 1's lines.
 pub(super) fn machine_lines(machine: &TestingMachine) -> Vec<(String, Color)> {

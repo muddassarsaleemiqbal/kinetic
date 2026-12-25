@@ -1,6 +1,5 @@
 //! What the keys ask of bench 3's motor starts, its workshop's motor, its water main and its chainsaw.
 
-use kn_stress::machines::axle::Gates;
 use kn_stress::machines::chainsaw::Chainsaw;
 use kn_stress::machines::starter::MotorStart;
 use kn_stress::machines::water::WaterMain;

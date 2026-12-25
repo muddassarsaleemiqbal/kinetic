@@ -1,0 +1,62 @@
+# The reviews themselves checked (quality gate row W4)
+
+One crate in ten, drawn by `random.Random(20261225).sample(sorted(crates), 11)` from the 110 of 2026-12-25: kn-constraint, kn-contact, kn-couple-person, kn-engine, kn-geom, kn-lab-air-water, kn-lab-person, kn-person, kn-physics,
+kn-terrain-contact and kn-terrain-tool. Each is read again by somebody who neither wrote it nor reviewed it before. A wrong answer that the first review missed sends that review's whole group back.
+
+| Crate | First read by | Read again by | Found |
+| --- | --- | --- | --- |
+| kn-geom | the collapse session | session 5 | nothing |
+| kn-engine | the main build, session 6 in part | session 5 | four faults, one of them large |
+| kn-contact | the main build | session 5 | two faults, both large |
+| kn-terrain-contact, kn-terrain-tool | session 5 | the collapse session, taken | — |
+| the other six | session 5 | — | — |
+
+## kn-engine
+
+1. **Fault: a flat engine's pistons all went the same way.** `spec/layout.rs` laid a boxer out as a 180° vee and fired it evenly, left and right in turn, which puts all four throws of a flat four at one angle: its pistons went left together and right together, and the block took four
+   pistons' forces where a real boxer's cancel. Opposite pistons now have throws of their own across the crank, and fire a turn apart.
+2. **Fault: a V6's and a V10's pins were split the wrong way.** With no order of its own such an engine fired its left bank first, while the crank comes by the right one first: the partners' pins stood 150° apart in a 90° V6 where the real ones stand 30°. Torque and sound were right, the
+   rocking couple was not.
+3. **Fault, small: past the speed its valves float at**, the air path drew what the cylinders no longer trapped.
+4. **Fault, small: exhaust let back in behind a throttle** mixed with the air before the throttle too, and so came through late.
+
+Read whole: the gas's laws, the closed cycle and its books, the end gas and knock, the delay, the exchange, friction, oil, bearings, the crank's sensor and tables, the balance, the compressor, turbine, blower, runners and air path with its surge, the governor and its weights, the turboshaft, every fault an engine can
+have, the exhaust from the formation of its smoke to its steam, its filter, its catalysts and the cap on its stack. The rest agrees with its sources.
+
+## kn-contact
+
+1. **Fault: faces laid together at no distance at all** were found by one corner, along whichever way the distance search ended. Five of the twenty-one joints of a stone arch began so, with nothing to hold them until they had fallen 2 mm (decision 1514).
+2. **Fault: equal faces square on one another lost a corner** in one pair of ten, however they were turned and at any distance: of 3,000 pairs of equal crates 281 were found by three corners and 3 by two; of equal wedges one in four had a corner twice (decision 1514).
+
+## What went back
+
+A fault that the first reading missed sends that reader's group back. The main build's two groups with these crates in them were read again whole by session 5: kn-aero-surface, kn-aero-rotor, kn-net-fluid; kn-body, kn-articulation, kn-couple-impact and kn-couple-damage. Ten faults, in four of the seven (decision 1515).
+
+### kn-body, kn-couple-impact, kn-couple-damage
+
+Nothing in what they compute.
+
+### kn-articulation
+
+1. **Fault: a crane under water was dragged by the speed it had once had.** A machine of more than 512 joints steps its branches side by side, and that way never cleared the joint speeds from which the damping of its links in water is reckoned at a step's start: every later step was damped by
+   the first one's. With water on one link in five the two ways of stepping now agree to the bit; they did not in the first step.
+2. **Fault: a bushing stiffer about one axis than another made energy.** Its moment was taken as its stiffness times the turn, which is only right where the turn is about one of its axes or the three stiffnesses are equal. An engine mount turned in a cone went between 78 and 112 % of its own energy within a minute; with
+   the energy's true slope it keeps it within 0.05 %.
+
+### kn-net-fluid
+
+3. **Fault: a pipe's water that parted left no gap.** Where a surge falls to the vapour's pressure the column comes apart; the head was held there but the gap had no size, so water was made and lost, nothing ran together again and the second blow, which can pass the first, never came. The gap has a volume now: in a 200 m main at 2 m/s it stands for 1.26 s, 0.93 of what the
+   reservoir's head takes to turn the column round, and the blow when it shuts is 36 bar after a first of 32.
+4. **Fault, small: an iced air line's flow** was solved with a slope that left the ice out: more Newton steps, the same answer.
+
+### kn-aero-surface
+
+5. **Fault: a flap's hinge moment ran on past the stall and jumped at half a turn.** It went by the attached flow's slope at any angle, so a parked aircraft's rudder in a tail wind was thrown from side to side by 3.5 times the wind's pressure as the wind passed from one side of dead astern to the other. It is a stalled plate's past the stall and a nose flap's from behind.
+6. **Fault, small: how much of each panel the wind reaches was blended wrongly** between the 26 directions it is worked out for: straight along a face's diagonal, one of the 26, only 57 % of the answer was that direction's own. It is exact on all of them now, and quicker.
+
+### kn-aero-rotor
+
+7. **Fault: a hovering helicopter was jolted when its drift turned round.** The unevenness of the inflow over the disc is kept along the wind and across it, and was not turned when the wind was: a centimetre a second one way and then the other moved a stiff rotor's hub moment from 4.6 to 8.1 kN m in one step.
+8. **Fault: a blade broken off a hinge out from the shaft** was a rod from the shaft in one place and from its hinge in another: the pull that shakes the hub was a sixth too small at a twentieth of the radius out, and what the stub kept too large.
+9. **Fault: a broken blade went on swinging whole on its drag hinge**, and a blade that was gone still pulled.
+10. **Fault, small: the leaf that carries the rotor lost the piece's inertia about its hinge**, not about the shaft.

@@ -317,7 +317,11 @@ fn a_plate_sliding_and_turning_stops_where_the_corners_say() {
 /// Each stone is a wedge, wider at its outer face than its inner by the thickness times the tangent of half its own
 /// angle, and placed about its centre of mass, which sits a little outside the mean radius.
 fn arch(blocks: u32, radius: f64, thick: f64, steps: u32, grip: f64) -> f64 {
-    let mut w = World::default();
+    arch_in(World::default(), blocks, radius, thick, steps, grip)
+}
+
+/// [`arch`] in the empty world `w`, stepped as it is set.
+fn arch_in(mut w: World, blocks: u32, radius: f64, thick: f64, steps: u32, grip: f64) -> f64 {
     let stone = Material { friction: grip, ..Material::CONCRETE };
     let span = core::f64::consts::PI / f64::from(blocks);
     let half_angle = (span / 2.0).tan();
@@ -341,8 +345,9 @@ fn arch(blocks: u32, radius: f64, thick: f64, steps: u32, grip: f64) -> f64 {
             free.push((body, at));
         }
     }
-    for _ in 0..steps {
-        sixtieth(&mut w);
+    let (step, until) = (w.settings().step.value(), f64::from(steps) / 60.0);
+    for _ in (0_u32..).take_while(|&k| (f64::from(k) + 0.5) * step < until) {
+        w.step();
     }
     free.iter().map(|&(b, at)| (w.pose(b).unwrap().position - at).length()).fold(0.0, kn_math::det::max)
 }
@@ -352,18 +357,27 @@ fn arch(blocks: u32, radius: f64, thick: f64, steps: u32, grip: f64) -> f64 {
 /// 0.1075 (Heyman's simpler analysis gives 0.106), and the arch is the severest contact case there is: it holds only
 /// if every joint finds its thrust and its friction together.
 ///
-/// The engine's own threshold, with twenty stones, lies between 0.13, where the arch falls, and 0.15, where it stands
-/// with 16 mm of settle: it needs stones about four tenths thicker than the mathematics says. Gate row R3 asks for it
-/// to stand at 0.115 and fall at 0.100, which it does not do yet, so this test reads only the two sides it is sure
-/// of. What the gap is NOT is in §1419 and §1454: not the manifold (a settled joint carries four to eight points,
-/// sitting on the stones' faces), not the step, not the contacts' own give, not the sweeps, and not friction, because
-/// a grip of 0.8 and a grip of 5 give the same threshold to the millimetre. It is per joint, because eight stones and
-/// twelve stand at 0.13 where twenty and forty fall, and about a fifth of it is left once the step is made fine.
-///
-/// §1482 has what it IS, in part: the contacts' softness and the load coming on all at once, which have to be taken
-/// away together, because either alone leaves the threshold where it was. With the contacts at their stiffest and
-/// gravity brought up over four seconds, twenty stones stand at 0.125 and fall at 0.12 (0.115 at a radius of 16 m).
-/// Twenty stones are not the excuse: a thrust line through this arch's own joints gives 0.1088.
+/// Gate row R3: twenty stones stand at 0.115 and fall at 0.100, with the contacts sixteen times stiffer than a game's and the step as
+/// much finer. At 30 Hz a contact sags 0.28 mm under its own body's weight, the thrust carries several stones', and twenty-one joints
+/// that each give lower the crown by 17 mm: such an arch has another shape than the one the mathematics is about, and falls at 0.14. At 480 Hz
+/// it settles a tenth of a millimetre. Twenty stones are not the excuse: a thrust line through this arch's own joints gives 0.1088 (§1482). What had it fall at
+/// 0.12 at any stiffness was five joints of twenty-one that began with one corner (§1514).
+#[test]
+fn a_round_arch_stands_and_falls_where_the_mathematics_says() {
+    let fine = || {
+        World::new(crate::Settings {
+            step: kn_units::Seconds::new(1.0 / 3_840.0),
+            contact_hertz: 480.0,
+            ..crate::Settings::default()
+        })
+    };
+    let (stands, falls) = (arch_in(fine(), 20, 1.0, 0.115, 120, 0.8), arch_in(fine(), 20, 1.0, 0.100, 90, 0.8));
+    println!("0.115 of its radius: {:.3} mm; 0.100: {falls:.3} m", 1e3 * stands);
+    assert!(stands < 5e-4, "0.115 of its radius, the arch moved {stands} m in 2 s");
+    assert!(falls > 0.5, "0.100 of its radius, the arch moved only {falls} m in 1.5 s");
+}
+
+/// At the settings a game runs at, twenty stones stand from 0.15 and settle 18 mm.
 #[test]
 fn a_round_arch_stands_when_it_is_thick_and_falls_when_it_is_thin() {
     let thick = arch(20, 1.0, 0.20, 180, 0.8);

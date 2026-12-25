@@ -2,7 +2,7 @@
 
 use super::{Block, beyond, is_tied};
 use crate::part::Part;
-use crate::rows::{CONTACT_DAMPING, Kind, Owner, Row, Side, Slid, contact_hertz};
+use crate::rows::{CONTACT_DAMPING, Kind, Owner, Row, Side, Slid};
 use crate::solve::{Soft, speculative};
 use crate::view::View;
 
@@ -96,7 +96,7 @@ impl Part<'_> {
             // + b) / A_ii − i λ`, is `J v + b + γ λ = 0`), here relative to its diagonal, which `solve_blocks` scales.
             Kind::Normal { tied: true, push, .. } => {
                 let s = if relaxing { self.gap(&row.kind) } else { row.c };
-                let soft = Soft::new(contact_hertz(h, self.contact_scale()), CONTACT_DAMPING, h);
+                let soft = Soft::new(self.contact_hertz(), CONTACT_DAMPING, h);
                 let (b, soft) = speculative(s, h, !relaxing, (soft, push));
                 let relative = if soft.mass_scale > 0.0 { soft.impulse_scale / soft.mass_scale } else { 0.0 };
                 Terms { r: v + b, lo: 0.0, hi: f64::INFINITY, soft: relative }

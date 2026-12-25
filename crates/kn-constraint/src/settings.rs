@@ -28,6 +28,16 @@ pub struct Settings {
     /// relaxing pass (`lone/stages.rs`). At least one. Four of every five sweeps a step are the biased pass's, so a
     /// pile's worst frame hangs on this one number; what it costs in holding a slope is measured in decision §1455.
     pub bias_sweeps: usize,
+    /// How fast a contact pressed out of rest swings back, Hz: its stiffness. A load `F` on a body of mass `m` sags it by `F / (m ω²)`,
+    /// 0.28 mm for a body under its own weight at 30 Hz. The solver takes at most a quarter of its substeps' rate, so stiffer contacts than
+    /// 60 Hz need a finer step. A structure that stands by its shape alone, as a stone arch does, needs both (decision §1514).
+    #[serde(default = "contact_hertz")]
+    pub contact_hertz: f64,
+}
+
+/// Box2D v3's (Catto, "Solver2D", 2024).
+const fn contact_hertz() -> f64 {
+    30.0
 }
 
 impl Default for Settings {
@@ -43,6 +53,7 @@ impl Default for Settings {
             detect_steps: 1,
             contact_sweeps: 32,
             bias_sweeps: 32,
+            contact_hertz: contact_hertz(),
         }
     }
 }
@@ -62,6 +73,11 @@ impl Settings {
             detect_steps: self.detect_steps.max(1),
             contact_sweeps: self.contact_sweeps.max(1),
             bias_sweeps: self.bias_sweeps.max(1),
+            contact_hertz: if self.contact_hertz > 0.0 && self.contact_hertz.is_finite() {
+                self.contact_hertz
+            } else {
+                default.contact_hertz
+            },
         }
     }
 

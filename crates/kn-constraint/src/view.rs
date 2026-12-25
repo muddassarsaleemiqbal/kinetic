@@ -40,8 +40,8 @@ pub(crate) trait View {
     fn is_general(&self) -> &[bool];
     /// The substep length, in seconds.
     fn substep(&self) -> f64;
-    /// What the contacts' natural frequency is scaled by ([`crate::Scene::contact_scale`]).
-    fn contact_scale(&self) -> f64;
+    /// The contacts' natural frequency in the substep, Hz ([`crate::rows::contact_hertz`]).
+    fn contact_hertz(&self) -> f64;
 
     /// The tree a body is a link of (or rides on one of).
     fn tree_of(&self, body: usize) -> Option<usize> {
@@ -236,7 +236,7 @@ impl View for Scene<'_> {
         self.settings.substep_length(self.substeps_now).value()
     }
 
-    fn contact_scale(&self) -> f64 {
-        self.contact_scale
+    fn contact_hertz(&self) -> f64 {
+        crate::rows::contact_hertz(self.substep(), self.settings.contact_hertz, self.contact_scale)
     }
 }

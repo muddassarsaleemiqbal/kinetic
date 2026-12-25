@@ -7,6 +7,7 @@ use super::trees::{NO_PART, Part, Trees};
 use crate::Scene;
 use crate::block::Block;
 use crate::rows::Row;
+use crate::view::View;
 
 /// What one island's rows are built from, each in the order the serial build takes them.
 #[derive(Clone, Debug, Default)]
@@ -245,6 +246,7 @@ impl Scene<'_> {
         let mut mine: Vec<Vec<(usize, &mut Tree)>> =
             islands.parts.iter().map(|m| Vec::with_capacity(m.trees)).collect();
         let mut others: Vec<Option<&Tree>> = Vec::with_capacity(self.trees.len());
+        let contact_hertz = self.contact_hertz();
         for (i, t) in self.trees.iter_mut().enumerate() {
             let part = islands
                 .place
@@ -262,14 +264,13 @@ impl Scene<'_> {
         let (bodies, statics, joints, couplings) = (self.bodies, self.statics, &*self.joints, &*self.couplings);
         let (ropes, externals) = (&*self.ropes, &*self.externals);
         let (branches, contact_sweeps) = (self.settings.branch_blocks, self.settings.contact_sweeps);
-        let contact_scale = self.contact_scale;
         let (place, others, shared_trees) = (&islands.place, &others, &shared_trees);
         let parts: Vec<Part<'_>> = mine
             .into_iter()
             .enumerate()
             .map(|(p, mine)| Part {
                 h,
-                contact_scale,
+                contact_hertz,
                 bodies,
                 statics,
                 joints,

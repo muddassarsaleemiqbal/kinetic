@@ -51,7 +51,8 @@ fn it_keeps_the_time_it_is_asked_for() {
     for _ in 0..count {
         pieces.run(piece);
     }
-    run(&mut steps, piece * f64::from(count) - steps.dt());
+    let short = steps.dt();
+    run(&mut steps, piece * f64::from(count) - short);
     let [a, b] = [&pieces, &steps].map(|m| m.reading().line);
     assert!((0.45..0.55).contains(&a.open), "half its three seconds on, its valve stands {:.2} open", a.open);
     assert!((a.open - b.open).abs() < 0.01, "{} {}", a.open, b.open);

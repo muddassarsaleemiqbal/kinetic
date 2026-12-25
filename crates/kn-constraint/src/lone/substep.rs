@@ -12,7 +12,7 @@ use super::wide::LANES;
 use crate::Scene;
 use crate::home::split;
 use crate::part::{Islands, Part};
-use crate::rows::{CONTACT_DAMPING, contact_hertz};
+use crate::rows::CONTACT_DAMPING;
 use crate::solve::Soft;
 use crate::view::View;
 use kn_body::Sv;
@@ -294,7 +294,7 @@ impl Scene<'_> {
     /// Runs a sequence of the packed solver's stages on the thread pool.
     fn lone_run(&mut self, stages: &[Stage]) {
         let h = self.substep();
-        let soft = Soft::new(contact_hertz(h, self.contact_scale), CONTACT_DAMPING, h);
+        let soft = Soft::new(self.contact_hertz(), CONTACT_DAMPING, h);
         let lone = &mut self.lone;
         let unsettled = std::sync::atomic::AtomicU64::new(0);
         let cx = Context {

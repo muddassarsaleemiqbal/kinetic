@@ -6,7 +6,7 @@ use kn_body::profile::phase;
 use kn_math::det::max;
 
 use super::block::Block;
-use super::rows::{CONTACT_DAMPING, Kind, NO_FAST, Row, Side, contact_hertz, row_trees, sources};
+use super::rows::{CONTACT_DAMPING, Kind, NO_FAST, Row, Side, row_trees, sources};
 use crate::part::Part;
 use crate::view::View;
 use kn_articulation::{Source, Tree};
@@ -407,7 +407,7 @@ impl Part<'_> {
     /// it slid (`kn-physics`, `tests/pushed_foot.rs`).
     pub(crate) fn sweep(&mut self, rows: &mut [Row], blocks: &mut [Block], bias: bool) {
         let h = self.substep();
-        let contact = Soft::new(contact_hertz(h, self.contact_scale()), CONTACT_DAMPING, h);
+        let contact = Soft::new(self.contact_hertz(), CONTACT_DAMPING, h);
         let first_contact = first_contact(rows);
         // In the relaxing sweep a block's answer from the biased one still holds unless a velocity it reads has
         // changed since: a contact row here, or the packed solver's relaxing pass on a body it shares.

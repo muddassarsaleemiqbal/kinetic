@@ -10,7 +10,7 @@ use parry3d_f64::shape::Shape as PShape;
 /// own threshold for keeping a manifold's normal (`COS_1_DEGREES`). The search's tolerance tilts its direction by
 /// microradians on a face (the round 14 review, risk 6), which [`super::face_normal`] puts right and which picks the
 /// same features; a direction off by tens of degrees can pick others.
-const SAME_DIRECTION: f64 = 0.999_847_695_156_391_2;
+pub(super) const SAME_DIRECTION: f64 = 0.999_847_695_156_391_2;
 
 /// The manifold `m` found again with its support features taken along `n` (a's axes, from a to b), where `n`, the
 /// face's normal that [`super::face_normal`] put in place of parry's `found`, differs from it by more than about 1°;

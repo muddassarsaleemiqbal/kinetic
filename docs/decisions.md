@@ -33889,13 +33889,15 @@ of its own than the weld takes, so most of it was never paid, or paid over as ma
 - **Not the manifold's count.** A settled joint carries four to eight points, 5.4 to 5.8 on average over the twenty-one joints; only the first frame reads about three, before the contacts are all found (several joints hold one point there). The guess in §1419 was the first frame's state.
 - **Not the points' places.** A four-point joint's points sit at local −0.0731 and +0.0768 of a stone whose faces are at −0.0731 and +0.0769: on the faces themselves, spanning the whole thickness. What looks like a 2 mm inset is the wedge's own centroid offset ([`kn_geom::Shape::centroid_rise`], −1.9 mm here), not a margin.
 - **Not the step.** Sixteen substeps at 240 Hz, 3,840 a second against the default 240, moves the threshold only from about 0.147 to about 0.130.
-- **Not the contacts' give.** The crown settles 17 mm in the first six frames and then holds, at every step size, which is the soft contact at 30 Hz compressing each of twenty-one joints by about 0.8 mm. With [`kn_constraint::rows::CONTACT_HERTZ`] at 240 instead of 30 the settle is 0.36 mm, and the threshold still lies between 0.125 and 0.15.
+- **Not the contacts' give.** The crown settles 17 mm in the first six frames and then holds, at every step size, which is the soft contact at 30 Hz compressing each of twenty-one joints by about 0.8 mm. With the contacts' natural frequency (`Settings::contact_hertz`) at 240 instead of 30 the settle is 0.36 mm, and the threshold still lies between 0.125 and 0.15.
 - **Not the sweeps.** Two hundred and fifty-six sweeps a pass against the default thirty-two changes the fall at 0.135 from 34.04 m to 33.94 m, which is nothing.
 - **And what the arch is doing at 0.15, where it stands:** its thrust, taken joint by joint as the centre of its points' normal impulses, acts at −0.97, +0.80, −1.00, +0.69 and −0.99 of the half thickness at the springing, the haunch, the crown, the other haunch and the other springing, with the smooth classical curve between. That is exactly the five-hinge pattern of a semicircular arch at its minimum thickness: extrados at the crown and the springings, intrados at the haunches. So at 0.15 this solver's arch is already at ITS limit state, and the same measurement with the contacts eight times stiffer gives the same five places.
 
 **Rejected.** Widening the test's bounds to match the engine, which would hide the gap; and tuning any of the five above to make the row pass, which would be tuning to a test.
 
 **Left.** The gap itself, about a fifth after the step is made fine. Chattering is ruled out for a standing arch: over sixty frames at 0.15 and at 0.20, not one joint-frame carried nothing. What is left, and it is this session's reading rather than a measurement: an arch above its minimum thickness is statically indeterminate, so many thrust lines are admissible and a limit analysis may pick the best of them, while a projected Gauss-Seidel solver lands on whichever one its sweeps and its warm start lead to. The measurement above says this solver's line is at the faces at 0.15, so the question is not whether an admissible line exists at 0.115 (the mathematics says it does) but whether a contact solver can be led to it. Anyone taking that on should look at the normal impulses' distribution within a joint, not at the contact geometry, which is sound.
+
+**Answered by §1514.** It was the geometry, at the first frame, which the first point above took for settling: the joints found by one point there had a normal along the arch's depth, and the crown fell freely until they were searched again.
 
 ## 1412. The whole part of a float is read from its bits, not searched for bit by bit (`terrain.md` §2.4) (2026-12-24)
 
@@ -36022,3 +36024,46 @@ latest *kept* set of a large block was the last small one it had met, from whate
 alone; only what is foretold does.
 
 **Not chosen.** To keep the last large set apart, as before, and have it answer too: two places to ask, and it was made anew in each pass, where the biased and the relaxing pass each come back to their own matrix every substep.
+
+## 1514. Two flat faces meet by every corner they share, whatever a rounding says, and a world may have stiffer contacts (`kn-contact` `narrow/laid.rs`, `kn-constraint` `settings.rs`; #59, #107, §1419, §1454; `docs/roadmap/phase-1-gate.md` R3, W4) (2026-12-25)
+
+**Context.** The stone arch fell at 0.13 of its radius where it should stand down to 0.1075, and §1454 had ruled out everything but the solver's choice of a thrust line. Reading kn-contact again for row W4 found two faults in how a joint's points are found, both parry's, both at places where a rounding decides:
+- **At no distance at all the search's direction is nothing in particular.** Two voussoirs laid against one another were found by one corner and along the arch's depth. `box_face` puts such a normal right from the points it is given, and one point on a corner of both says nothing. Five joints of
+  twenty-one began so, one of them with its stones 0.6 m "into" each other. Nothing held those joints until they had moved 2 mm and were searched again, so the crown fell freely for its first 5 mm, at any step and any stiffness, and came down on an arch that was no longer round.
+- **Where two outlines lie on one another, each common corner is on every edge at once,** and by the last bit parry's clipping takes it to be outside both. Of 3,000 pairs of equal crates, square on one another and turned every way, 281 were found by three corners and 3 by two; of equal wedges one in four had a
+  corner twice. It happens at any distance, so in every stack of equal things. A crate on three corners has its own middle on the edge of what holds it, and one with a corner twice stands on a spring twice as stiff there.
+
+**Decision.**
+1. **A normal along which two flat-faced shapes would overlap, where a face of either just parts them, is not the normal.** That face's is taken. It costs sixteen products where a pair of boxes or wedges is searched again, and only there.
+2. **A pair found on fewer than four corners, or on one of them twice, is counted against the patch its two faces share**, one face cut by the other's edges, an edge having a width of a billionth of the shapes' size. Where the patch has more corners they are used; else parry's manifold stands to the bit. The new points
+   keep their impulses from the old by place, as any new feature's do.
+3. **The contacts' natural frequency is a setting,** 30 Hz as before. A load sags a body by `F / (m ω²)`; an arch's thrust is several stones' weight and there are as many joints as stones, so at 30 Hz its crown comes down 17 mm and its shape with it. The solver still takes at most a quarter of the substeps' rate.
+
+| Contacts, steps a second | Falls at | Stands at |
+| --- | --- | --- |
+| 30 Hz, 240 | 0.14 | 0.15 |
+| 120 Hz, 960 | 0.115 | 0.12 |
+| 240 Hz, 960 | 0.115 | 0.12 |
+| 240 Hz, 3,840 | 0.11 | 0.115 |
+| 480 Hz, 3,840 | 0.11 (26 mm out after 1.3 s) | 0.115 |
+
+The exact answer is 0.1075, so the threshold goes to it as the contacts stiffen, and row R3's two sides hold in a test of their own.
+
+**Rejected.** Our own clipping for every flat pair: the counts agree in nine of ten, and those keep their points, features and hashes. Drawing the two shapes a little apart along the right normal and asking parry again: it gives the right normal and still loses the corners. Stiffer contacts for every world: they
+need a step as much finer, and a blow would come out of them harder.
+
+**Left.** Bodies of several parts (`narrow/parts.rs`) join their parts' points by faces and are not counted against a patch.
+
+## 1515. What the second reading of seven crates found (`kn-articulation` `slide.rs`, `dynamics/branches.rs`; `kn-net-fluid` `surge.rs`, `gas/hammer.rs`; `kn-aero-surface` `flap.rs`, `occlusion.rs`; `kn-aero-rotor` `rotor/step.rs`, `rotor/broken.rs`, `lag.rs`; `docs/roadmap/phase-1-gate.md` W4) (2026-12-25)
+
+Gate row W4 sends a reviewer's whole group back where a second reader finds a wrong answer in one of its crates. Two of three did, and the seven crates beside them had ten faults more. The list is in `docs/research/review-checked.md`; what was decided on the way is here.
+
+- **A bushing's moment is its energy's slope.** Its energy is `½ θ·K θ` by the turn `θ` as a vector, and the moment that this gives is not `K θ` but `J⁻ᵀ K θ`, with `J⁻ᵀ f = f + ½ θ × f + (1 − ½ θ cot ½ θ) / θ² · θ × (θ × f)`. The two are one where `K θ` lies along `θ`. Every scene with a bushing has a new hash, from the last digits where the
+  stiffnesses are equal.
+- **A parted column is the discrete vapour cavity model** (Wylie & Streeter §8.3; Bergant, Simpson & Tijsseling 2006): a node held at the vapour's pressure with a volume that grows by what leaves it less what comes. Its known weakness, spikes where many small cavities shut one after another on a fine grid, is held down by the 16 reaches; the gas
+  cavity model that cures it asks for a free gas content nobody has given the pipe.
+- **A flap's hinge moment has three flows in it,** blended as the section's own lift is: thin-airfoil theory's while attached; half of Viterna and Corrigan's flat plate at the flap's own angle where it has let go; and thin-airfoil theory again with the flap as the nose where the stream comes from behind, with the 0.7 that a section keeps backwards. A flap set down is
+  then driven further down, which is what a gust lock is for.
+- **The 26 directions are blended by the triangles they make,** an axis, a face's diagonal and a corner's: the direction is a sum of the three and each counts by its share. The three nearest, weighed by how much nearer than the fourth, is not the direction's own answer on the face diagonals, whose neighbours stand unevenly.
+- **The inflow's harmonics are the air's, not the wind's.** They stay in wind axes, where the wake's skew is, and are turned by as much as the wind's azimuth in space has changed since the last piece of a step: by nothing for a hub that yaws in a steady wind.
+- **A broken blade is a rod from its hinge everywhere:** what is left of its length, its mass, its first moment and its inertia all go by `(l R − e) / (R − e)`.
