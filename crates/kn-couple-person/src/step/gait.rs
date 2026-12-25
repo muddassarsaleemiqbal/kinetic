@@ -182,7 +182,8 @@ impl Person {
     /// The ground's rise for each metre along x and z under foot `side`, as its contacts' push has it; none on what is as good as level, or
     /// too steep to be stood on.
     fn slope_under(&self, world: &World, side: usize) -> DVec3 {
-        let Some(foot) = self.body(Leg::of(side).foot) else { return DVec3::ZERO };
+        let foot = Leg::of(side).foot;
+        let Some(foot) = self.body(foot).filter(|_| self.may_touch(world, foot.index())) else { return DVec3::ZERO };
         let mut touches = Vec::new();
         world.touches(foot, &mut touches);
         let push = touches

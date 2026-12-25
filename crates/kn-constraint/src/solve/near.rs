@@ -265,7 +265,8 @@ impl Part<'_> {
             _ => What::Tied,
         };
         let point = |r: &Row| Point { what: what(r), lambda: r.lambda, mass: f64::NAN, moved: false };
-        let mut points: Vec<Point> = rows.get(first..).unwrap_or(&[]).iter().map(point).collect();
+        let mut points: Vec<Point> = Vec::with_capacity(n);
+        points.extend(rows.get(first..).unwrap_or(&[]).iter().map(point));
         for (k, row) in held.iter().enumerate().filter_map(|(k, &r)| rows.get(r).map(|row| (k, row))) {
             let gives = own(contacts + k);
             let mass = if gives > 0.0 { 1.0 / gives } else { 0.0 };

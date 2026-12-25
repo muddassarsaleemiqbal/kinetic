@@ -141,45 +141,68 @@ pub(super) fn back(l: &[Square], f: &mut [Six]) {
     }
 }
 
-/// The product of two runs of as many numbers, two at a time.
-fn product(a: &[f64], b: &[f64]) -> f64 {
-    let ((a, last), (b, end)) = (a.as_chunks::<2>(), b.as_chunks::<2>());
-    let [x, y] = a.iter().zip(b).fold([0.0; 2], |[x, y], ([a, b], [c, d])| [x + a * c, y + b * d]);
-    x + y + last.iter().zip(end).map(|(a, b)| a * b).sum::<f64>()
+/// The lower triangular factor `L` of a block, `a = L Lᵀ`, of which the lower triangle is read, its columns as rows, and what each is divided by:
+/// nothing in the column of a coordinate that moves only as those before it do, `was` the diagonal it had before others were taken from it.
+fn halved_block(a: &Square, was: &Six) -> (Square, Six) {
+    // What is left of each column below the ones done, and those: of a symmetric block, the rows of the upper triangle.
+    let (mut left, mut by) = (turned(a), NONE);
+    let mut out = EMPTY;
+    for c in 0..6 {
+        let Some(mut row) = left.get(c).copied() else { break };
+        row.iter_mut().take(c).for_each(|x| *x = 0.0);
+        let (own, was) = (row.get(c).copied().unwrap_or(0.0), was.get(c).copied().unwrap_or(0.0));
+        if own.is_nan() || own <= SINGULAR * was {
+            continue;
+        }
+        let inverse = 1.0 / own.sqrt();
+        let column = row.map(|x| x * inverse);
+        for (left, x) in left.iter_mut().zip(&column).skip(c + 1) {
+            add(left, &column, -x);
+        }
+        if let (Some(slot), Some(by)) = (out.get_mut(c), by.get_mut(c)) {
+            (*slot, *by) = (column, inverse);
+        }
+    }
+    (out, by)
 }
 
 /// `L` of `w = L Lᵀ`, `n` by `n` blocks, of which the lower triangle is read: nothing in the column of a coordinate that moves only as those
-/// before it do, or not at all, for a `w` that is symmetric and takes no energy from anything.
-pub(super) fn halved(w: &[Square], n: usize) -> Vec<Square> {
-    let size = 6 * n;
-    // A coordinate's row at a time, and what each column is divided by.
-    let mut l = vec![0.0; size * size];
-    let mut by = vec![0.0; size];
-    for r in 0..size {
-        let (done, rest) = l.split_at_mut(r * size);
-        let Some(row) = rest.get_mut(..size) else { break };
-        let given = w.get(r / 6 * n..(r / 6 + 1) * n).unwrap_or(&[]).iter().filter_map(|square| square.get(r % 6));
-        row.as_chunks_mut::<6>().0.iter_mut().zip(given).for_each(|(to, given)| *to = *given);
-        for (c, (above, by)) in done.chunks_exact(size).zip(&by).enumerate() {
-            let Some((before, [x, ..])) = row.split_at_mut_checked(c) else { break };
-            *x = (*x - product(before, above.get(..c).unwrap_or(&[]))) * by;
+/// before it do, or not at all, for a `w` that is symmetric and takes no energy from anything. In place.
+pub(super) fn halved(mut w: Vec<Square>, n: usize) -> Vec<Square> {
+    let mut across = Vec::with_capacity(n);
+    for j in 0..n {
+        across.clear();
+        let (above, rest) = w.split_at_mut(j * n);
+        for row in above.chunks_exact_mut(n) {
+            // Above the diagonal nothing.
+            row.iter_mut().skip(j).take(1).for_each(|x| *x = EMPTY);
         }
-        let Some((before, [x, after @ ..])) = row.split_at_mut_checked(r) else { break };
-        let left = *x - product(before, before);
-        *x = if left > SINGULAR * *x { left.sqrt() } else { 0.0 };
-        if let Some(by) = by.get_mut(r).filter(|_| *x > 0.0) {
-            *by = 1.0 / *x;
+        let Some((row, below)) = rest.split_at_mut_checked(n) else { break };
+        across.extend(row.iter().take(j).map(turned));
+        let Some((before, [own, ..])) = row.split_at_mut_checked(j) else { break };
+        let was: Six = core::array::from_fn(|k| own.get(k).and_then(|row| row.get(k)).copied().unwrap_or(0.0));
+        for (l, by) in before.iter().zip(&across) {
+            add_product(own, l, by, -1.0);
         }
-        after.fill(0.0);
-    }
-    let mut out = vec![EMPTY; n * n];
-    for (r, row) in l.chunks_exact(size.max(1)).enumerate() {
-        let squares = out.get_mut(r / 6 * n..).unwrap_or(&mut []).iter_mut();
-        for (square, six) in squares.zip(row.as_chunks::<6>().0).take(r / 6 + 1) {
-            if let Some(slot) = square.get_mut(r % 6) {
-                *slot = *six;
+        let (columns, by) = halved_block(own, &was);
+        *own = turned(&columns);
+        for row in below.chunks_exact_mut(n) {
+            let Some((before, [x, ..])) = row.split_at_mut_checked(j) else { break };
+            for (l, by) in before.iter().zip(&across) {
+                add_product(x, l, by, -1.0);
+            }
+            // `x Lᵀ = a`, a column after another.
+            for a in x.iter_mut() {
+                let mut left = *a;
+                for (c, (column, by)) in columns.iter().zip(&by).enumerate() {
+                    let to = left.get(c).map_or(0.0, |a| a * by);
+                    add(&mut left, column, -to);
+                    if let Some(slot) = a.get_mut(c) {
+                        *slot = to;
+                    }
+                }
             }
         }
     }
-    out
+    w
 }

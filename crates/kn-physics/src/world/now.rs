@@ -6,26 +6,56 @@
 use super::World;
 use kn_body::Place;
 use kn_contact::Now;
+use kn_math::DVec3;
 
-/// Each applied force's tree and its place in `World::pushes`, sorted: a body looks at its own tree's alone, where every body
-/// of a scene of a hundred lorries looked at all their thousand.
-pub(super) struct Pushed(Vec<(usize, usize)>);
+/// Each applied force's tree and what it does to its own link, by tree and then in the order they were applied: a body looks at its own
+/// tree's alone, where every body of a scene of a hundred lorries looked at all their thousand, and each force's is worked out once, not
+/// again for each body of its tree.
+pub(super) struct Pushed(Vec<(usize, Shove)>);
+
+/// What a force does to its link over the coming step, taken by itself: the most it changes its velocity and its turning, and the link's
+/// centre.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Shove {
+    dv: f64,
+    dw: f64,
+    centre: DVec3,
+}
 
 impl Pushed {
     /// Those on `tree`.
-    fn on(&self, tree: usize) -> &[(usize, usize)] {
+    fn on(&self, tree: usize) -> &[(usize, Shove)] {
         let from = self.0.partition_point(|&(t, _)| t < tree);
         let rest = self.0.get(from..).unwrap_or_default();
         rest.get(..rest.partition_point(|&(t, _)| t == tree)).unwrap_or_default()
     }
 }
 
+/// The most the forces applied for the coming step, `pushes` of them on its tree, change the speed of a point within `reach` of
+/// `at` over it (`World::apply_force`): each force's link's velocity change `|F| h / m` and its rate's change `|r ×
+/// F| h / I_min` times the point's distance from the link's centre, from the link's mass and inertia as they are
+/// now, as the step will use them (the round 15 review, finding 3: found when the force was applied, a mass set
+/// after it left the search ten times short). Exact for a lone body; for a body on another link of a pushed tree
+/// it is the pushed link's motion carried to the body's place as if the tree were rigid, an estimate (#83), and the
+/// tree's own response (`kicks.rs`, #102) counts where it is larger.
+fn push_on(pushes: &[(usize, Shove)], at: DVec3, reach: f64) -> f64 {
+    pushes.iter().map(|(_, p)| p.dv + p.dw * ((at - p.centre).length() + reach)).sum()
+}
+
 impl World {
     /// The forces applied for the coming step by the trees they push on as those stand now, in the order they were applied.
     pub(super) fn pushed_trees(&self) -> Pushed {
-        let mut by: Vec<(usize, usize)> =
-            self.pushes.iter().enumerate().filter_map(|(i, p)| Some((self.pushed(p.0)?.0, i))).collect();
-        by.sort_unstable();
+        let h = self.settings.step.value();
+        let shove = |&(body, point, force): &(usize, DVec3, DVec3)| {
+            let (tree, l) = self.pushed(body)?;
+            let centre = l.pose.position;
+            let least = kn_math::det::min(l.inertia.x, kn_math::det::min(l.inertia.y, l.inertia.z));
+            let dv = if l.mass > 0.0 { force.length() * h / l.mass } else { 0.0 };
+            let dw = if least > 0.0 { (point - centre).cross(force).length() * h / least } else { 0.0 };
+            Some((tree, Shove { dv, dw, centre }))
+        };
+        let mut by: Vec<(usize, Shove)> = self.pushes.iter().filter_map(shove).collect();
+        by.sort_by_key(|p| p.0);
         Pushed(by)
     }
 
@@ -51,37 +81,14 @@ impl World {
                         push: 0.0,
                     };
                 }
-                let own = self.push_on(pushed.on(tree), pose.position, reach)
-                    + self.drive_on(tree, link, pose.position, reach);
+                let own =
+                    push_on(pushed.on(tree), pose.position, reach) + self.drive_on(tree, link, pose.position, reach);
                 // The tree's response, where it has more than one link (#102): the larger counts.
                 let push = kn_math::det::max(own, self.kick_on(tree, link, pose.position, reach));
                 Now { pose: Some(pose), v, w: l.v.ang, reach, tree: Some(tree), awake: !t.asleep, push }
             }
             Place::Removed => Now::default(),
         }
-    }
-
-    /// The most the forces applied for the coming step, `pushes` of them on its tree, change the speed of a point within `reach` of
-    /// `at` over it (`World::apply_force`): each force's link's velocity change `|F| h / m` and its rate's change `|r ×
-    /// F| h / I_min` times the point's distance from the link's centre, from the link's mass and inertia as they are
-    /// now, as the step will use them (the round 15 review, finding 3: found when the force was applied, a mass set
-    /// after it left the search ten times short). Exact for a lone body; for a body on another link of a pushed tree
-    /// it is the pushed link's motion carried to the body's place as if the tree were rigid, an estimate (#83), and the
-    /// tree's own response (`kicks.rs`, #102) counts where it is larger.
-    fn push_on(&self, pushes: &[(usize, usize)], at: kn_math::DVec3, reach: f64) -> f64 {
-        let h = self.settings.step.value();
-        pushes
-            .iter()
-            .filter_map(|&(_, i)| {
-                let &(body, point, force) = self.pushes.get(i)?;
-                let (_, l) = self.pushed(body)?;
-                let centre = l.pose.position;
-                let least = kn_math::det::min(l.inertia.x, kn_math::det::min(l.inertia.y, l.inertia.z));
-                let dv = if l.mass > 0.0 { force.length() * h / l.mass } else { 0.0 };
-                let dw = if least > 0.0 { (point - centre).cross(force).length() * h / least } else { 0.0 };
-                Some(dv + dw * ((at - centre).length() + reach))
-            })
-            .sum()
     }
 
     /// A pushed body's tree and link now.

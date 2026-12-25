@@ -34,8 +34,8 @@ pub(crate) struct Onto {
     sixes: usize,
     /// The rows' directions on them, `Lᵀ ĉ`, a row after another.
     along: Vec<Six>,
-    /// Up to which six each row's go.
-    to: Vec<usize>,
+    /// Where each row's begin in that, from which six they go, and up to which: from the first of its body's tree to its own.
+    lines: Vec<(usize, usize, usize)>,
     /// How fast a unit impulse along each row moves it along itself.
     own: Vec<f64>,
 }
@@ -67,20 +67,42 @@ fn add(to: &mut Six, x: &Six, by: f64) {
     *f += by * z;
 }
 
+/// Adds `x yᵀ` to a square on the diagonal, two of its columns at a time as far as its lower triangle goes.
+#[inline]
+fn lower([a, b, c, d, e, f]: &mut Square, [r, s, t, u, v, w]: &Six, y: &Six) {
+    let &[k, l, m, n, _, _] = y;
+    for (to, x) in [(a, r), (b, s)] {
+        to[0] += x * k;
+        to[1] += x * l;
+    }
+    for (to, x) in [(c, t), (d, u)] {
+        to[0] += x * k;
+        to[1] += x * l;
+        to[2] += x * m;
+        to[3] += x * n;
+    }
+    add(e, y, *v);
+    add(f, y, *w);
+}
+
 impl Onto {
     /// The `contacts` rows on the bodies `on` (tree, link) and then `held` rows that are a coordinate each, `w` the matrix of the sixes:
-    /// first those of the `held`, and then the bodies'.
-    pub(crate) fn new(contacts: &[Row], on: &[(usize, usize)], held: usize, w: &[Square]) -> Self {
-        let first = held.div_ceil(6);
-        let sixes = first + on.len();
+    /// first the bodies', which most rows are on, and then those of the `held`. A row then goes no further than its body's.
+    pub(crate) fn new(contacts: &[Row], on: &[(usize, usize)], held: usize, w: Vec<Square>) -> Self {
+        let sixes = on.len() + held.div_ceil(6);
         let half = halved(w, sixes);
-        let mut out = Self { sixes, ..Self::default() };
-        out.along.reserve((contacts.len() + held) * sixes);
+        let rows = contacts.len() + held;
+        let mut out =
+            Self { sixes, along: Vec::with_capacity(rows * sixes), lines: Vec::with_capacity(rows), own: Vec::new() };
+        // Which sixes a body's or a held one's goes to: none before those of its own tree.
+        let goes = |six: usize| {
+            let line = half.get(six * sixes..=six * sixes + six).unwrap_or(&[]);
+            (line.iter().position(|l| *l != EMPTY).unwrap_or(six), line)
+        };
         let mut last = 0;
         for row in contacts {
-            let from = out.along.len();
-            out.along.resize(from + sixes, NONE);
-            let mut to = 0;
+            let start = out.along.len();
+            let (mut first, mut end) = (sixes, 0);
             for side in &row.sides {
                 let Side::Body { tree, link, j, .. } = *side else { continue };
                 if on.get(last) != Some(&(tree, link)) {
@@ -88,21 +110,29 @@ impl Onto {
                     last = at;
                 }
                 let part = [j.ang.x, j.ang.y, j.ang.z, j.lin.x, j.lin.y, j.lin.z];
-                let six = first + last;
-                let along = out.along.get_mut(from..).unwrap_or(&mut []).iter_mut();
-                along.zip(half.get(six * sixes..).unwrap_or(&[])).take(six + 1).for_each(|(along, l)| {
-                    add(along, &through(&part, l), 1.0);
-                });
-                to = to.max(six + 1);
+                let (from, line) = goes(last);
+                let line = line.get(from..).unwrap_or(&[]).iter().map(|l| through(&part, l));
+                if first >= end {
+                    // Its only side, as a rule.
+                    (first, end) = (from, last + 1);
+                    out.along.extend(line);
+                    continue;
+                }
+                let (was, before) = (first, out.along.split_off(start));
+                (first, end) = (first.min(from), end.max(last + 1));
+                out.along.resize(start + end - first, NONE);
+                let to = out.along.get_mut(start..).unwrap_or(&mut []);
+                to.iter_mut().skip(was - first).zip(before).for_each(|(to, by)| add(to, &by, 1.0));
+                to.iter_mut().skip(from - first).zip(line).for_each(|(to, by)| add(to, &by, 1.0));
             }
-            out.to.push(to);
+            out.lines.push((start, first.min(end), end));
         }
         for k in 0..held {
-            let line = half.get(k / 6 * sixes..(k / 6 + 1) * sixes).unwrap_or(&[]);
-            out.along.extend(line.iter().map(|l| l.get(k % 6).copied().unwrap_or(NONE)));
-            out.to.push(k / 6 + 1);
+            let (first, line) = goes(on.len() + k / 6);
+            out.lines.push((out.along.len(), first, on.len() + k / 6 + 1));
+            out.along.extend(line.iter().skip(first).map(|l| l.get(k % 6).copied().unwrap_or(NONE)));
         }
-        out.own = (0..out.to.len()).map(|k| out.pair(k, k)).collect();
+        out.own = (0..out.lines.len()).map(|k| out.pair(k, k)).collect();
         out
     }
 
@@ -118,7 +148,7 @@ impl Onto {
                 }
             }
         }
-        Self::new(&[], &[], n, &squares)
+        Self::new(&[], &[], n, squares)
     }
 
     /// How many sixes of coordinates.
@@ -126,10 +156,10 @@ impl Onto {
         self.sixes
     }
 
-    /// Row `k`'s direction, six by six, as far as it goes.
-    fn row(&self, k: usize) -> &[Six] {
-        let from = k * self.sixes;
-        self.to.get(k).and_then(|to| self.along.get(from..from + to)).unwrap_or(&[])
+    /// Row `k`'s direction, six by six, from the first it goes to, which that is, and as far as it goes.
+    fn row(&self, k: usize) -> (usize, &[Six]) {
+        let (start, first, end) = self.lines.get(k).copied().unwrap_or_default();
+        (first, self.along.get(start..start + end - first).unwrap_or(&[]))
     }
 
     /// How fast a unit impulse along each row moves it along itself.
@@ -139,23 +169,27 @@ impl Onto {
 
     /// How fast a unit impulse along row `a` moves row `b`.
     fn pair(&self, a: usize, b: usize) -> f64 {
-        self.row(a).iter().zip(self.row(b)).map(|(a, b)| dot(a, b)).sum()
+        let ((from, a), (at, b)) = (self.row(a), self.row(b));
+        let (a, b) = (a.iter().skip(at.saturating_sub(from)), b.iter().skip(from.saturating_sub(at)));
+        a.zip(b).map(|(a, b)| dot(a, b)).sum()
     }
 
     /// The rows' own matrix, for whoever sweeps them one by one.
     pub(super) fn full(&self) -> Vec<f64> {
-        let count = self.to.len();
+        let count = self.lines.len();
         (0..count).flat_map(|a| (0..count).map(move |b| self.pair(a, b))).collect()
     }
 
     /// Adds an impulse of `by` along row `k` to the coordinates' `f`.
     pub(super) fn push(&self, f: &mut [Six], k: usize, by: f64) {
-        f.iter_mut().zip(self.row(k)).for_each(|(f, j)| add(f, j, by));
+        let (from, row) = self.row(k);
+        f.iter_mut().skip(from).zip(row).for_each(|(f, j)| add(f, j, by));
     }
 
     /// How fast row `k` moves by the coordinates' impulse `f`.
     pub(super) fn read(&self, k: usize, f: &[Six]) -> f64 {
-        self.row(k).iter().zip(f).map(|(j, f)| dot(j, f)).sum()
+        let (from, row) = self.row(k);
+        row.iter().zip(f.get(from..).unwrap_or(&[])).map(|(j, f)| dot(j, f)).sum()
     }
 
     /// Adds to each row's velocity what the coordinates' impulse `f` gives it.
@@ -171,12 +205,19 @@ impl Onto {
         k.normals.clear();
     }
 
-    /// Adds `by a bᵀ` to the symmetric part of the rows' compliances `k`, `a` and `b` two rows' directions, where `by b aᵀ` is added too.
+    /// Adds `by a bᵀ` to the symmetric part of the rows' compliances `k`, `a` and `b` two rows' directions, where `by b aᵀ` is added too: to its
+    /// lower triangle, which is all that is read of it.
     pub(super) fn outer(&self, k: &mut Gives, (a, b): (usize, usize), by: f64) {
-        for (i, x) in self.row(a).iter().enumerate().filter(|(_, x)| **x != NONE) {
-            let line = k.symmetric.get_mut(i * self.sixes..).unwrap_or(&mut []);
-            for (square, y) in line.iter_mut().zip(self.row(b)).take(i + 1).filter(|(_, y)| **y != NONE) {
-                square.iter_mut().zip(x).for_each(|(to, x)| add(to, y, by * x));
+        let ((from, a), (at, b)) = (self.row(a), self.row(b));
+        for (i, x) in (from..).zip(a).skip(at.saturating_sub(from)) {
+            let x = x.map(|x| by * x);
+            let line = k.symmetric.get_mut(i * self.sixes + at..=i * self.sixes + i).unwrap_or(&mut []);
+            let Some((own, before)) = line.split_last_mut() else { continue };
+            for (square, y) in before.iter_mut().zip(b) {
+                square.iter_mut().zip(x).for_each(|(to, x)| add(to, y, x));
+            }
+            if let Some(y) = b.get(i - at) {
+                lower(own, &x, y);
             }
         }
     }

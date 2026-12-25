@@ -295,7 +295,7 @@ impl Scene<'_> {
     }
 
     /// A side of an external row: a body's (its point placed where the body is now) or a joint's coordinates.
-    fn external_side(&self, side: &ExternalSide) -> Side {
+    pub(crate) fn external_side(&self, side: &ExternalSide) -> Side {
         match *side {
             ExternalSide::Body { body, force, local, moment } => {
                 let pose = crate::pose_of(self.bodies, self.statics, self.trees, body);

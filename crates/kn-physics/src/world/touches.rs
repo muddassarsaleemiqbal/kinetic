@@ -1,5 +1,5 @@
 //! Reading each contact point on a body with what an impact rule needs beside its force: the point's normal, the body
-//! it touches and that body's mass at the point (`kn-structure`'s energy-equivalent impact load, #59). An impact's
+//! it touches and, asked for ([`World::mass_at`]), that body's mass at the point (`kn-structure`'s energy-equivalent impact load, #59). An impact's
 //! closing speed is the touching bodies' relative velocity at the point along the normal at the start of the step, so a
 //! caller reads their velocities ([`World::velocity`]) before stepping.
 
@@ -19,10 +19,6 @@ pub struct Touch {
     pub force: DVec3,
     /// The body it touches.
     pub other: BodyId,
-    /// The other body's mass at the point along the normal (kg), `1 / (1/m + (r × n)ᵀ I⁻¹ (r × n))` of its own link
-    /// alone (Featherstone, *Rigid Body Dynamics Algorithms*, 2008, §11.3, a free body's apparent mass): infinite for a
-    /// fixed body.
-    pub other_mass: f64,
 }
 
 impl World {
@@ -47,20 +43,18 @@ impl World {
                 let local = if sign > 0.0 { p.local_b } else { p.local_a };
                 let at = pose.transform_point(local);
                 let normal = p.normal * sign;
-                out.push(Touch {
-                    at,
-                    normal,
-                    force: p.force(h) * sign,
-                    other: self.body_id(other),
-                    other_mass: self.mass_at(other, at, normal),
-                });
+                out.push(Touch { at, normal, force: p.force(h) * sign, other: self.body_id(other) });
             }
         });
     }
 
-    /// Body `b`'s own link's mass at `at` along `n`; infinite for a fixed or removed body.
-    fn mass_at(&self, b: usize, at: DVec3, n: DVec3) -> f64 {
-        let Some(Place::Link { tree, link }) = self.bodies.get(b).map(|body| body.place) else { return f64::INFINITY };
+    /// The mass at `at` along the unit `n` (kg) of `body`, `1 / (1/m + (r × n)ᵀ I⁻¹ (r × n))` of its own link alone (Featherstone, *Rigid Body
+    /// Dynamics Algorithms*, 2008, §11.3, a free body's apparent mass): infinite for a fixed or removed body.
+    #[must_use]
+    pub fn mass_at(&self, body: BodyId, at: DVec3, n: DVec3) -> f64 {
+        let Some(Place::Link { tree, link }) = self.bodies.get(self.at(body)).map(|body| body.place) else {
+            return f64::INFINITY;
+        };
         let Some(l) = self.trees.get(tree).and_then(|t| t.links.get(link)) else { return f64::INFINITY };
         if l.mass <= 0.0 {
             return f64::INFINITY;

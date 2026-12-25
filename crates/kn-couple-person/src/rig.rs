@@ -122,9 +122,9 @@ pub struct Person {
     /// An item carried in the hands and its mass, kg, counted in the centre of mass the balance laws hold
     /// ([`Person::carry`]).
     pub(crate) carried: Option<(BodyId, f64)>,
-    /// The centre of mass and its velocity while one posture is worked out, for the laws that each ask for it ([`Person::at_one_look`]).
+    /// What the laws of one posture each ask for, while it is worked out ([`Person::at_one_look`]).
     #[serde(skip)]
-    pub(crate) centre: Option<(DVec3, DVec3)>,
+    pub(crate) look: Option<Look>,
     /// A walk under way ([`crate::walk`]).
     pub(crate) walk: Option<crate::walk::Walk>,
     /// How low they crouch ([`crate::crouch`]).
@@ -201,6 +201,15 @@ pub(crate) fn stands(layout: &Layout, at: Pose, ground_normal: DVec3) -> ([Pose;
         *pose = Pose { position: ankle + tilt * (pose.position - ankle), rotation: tilt * pose.rotation };
     }
     (poses, (at, lean, pivot))
+}
+
+/// What a person's laws ask for again and again while the world stands still.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Look {
+    /// The centre of mass and its velocity.
+    centre: (DVec3, DVec3),
+    /// What the left foot stands on, and the right.
+    pub(crate) grounds: [Option<BodyId>; 2],
 }
 
 impl Person {
@@ -315,7 +324,7 @@ impl Person {
             lean: 0.0,
             course: None,
             carried: None,
-            centre: None,
+            look: None,
             reach_trim: [(DVec3::ZERO, None); 2],
             brace: 0.0,
             brace_across: 0.0,
@@ -357,15 +366,16 @@ impl Person {
     /// The whole body's centre of mass and its velocity, world, with what it carries.
     #[must_use]
     pub fn centre_of_mass(&self, world: &World) -> (DVec3, DVec3) {
-        self.centre.unwrap_or_else(|| self.centre_of(world, |_| true))
+        self.look.map_or_else(|| self.centre_of(world, |_| true), |look| look.centre)
     }
 
-    /// Works out what `look` does at `world` as it stands, the centre of mass found once for all of it.
+    /// Works out what `look` does at `world` as it stands, the centre of mass and what each foot stands on found once for all of it.
     pub(crate) fn at_one_look<T>(&mut self, world: &World, look: impl FnOnce(&mut Self) -> T) -> T {
-        let before = self.centre;
-        self.centre = Some(self.centre_of_mass(world));
+        let before = self.look;
+        let grounds = [Segment::FootLeft, Segment::FootRight].map(|foot| self.ground_under(world, foot));
+        self.look = Some(Look { centre: self.centre_of_mass(world), grounds });
         let out = look(self);
-        self.centre = before;
+        self.look = before;
         out
     }
 

@@ -72,7 +72,7 @@ pub(super) fn world_touches(
             normal: t.normal,
             force: t.force,
             other: t.other,
-            other_mass: t.other_mass,
+            other_mass: world.mass_at(t.other, t.at, t.normal),
             closing: (at(t.other, t.at) - at(body, t.at)).dot(t.normal),
         })
         .collect()

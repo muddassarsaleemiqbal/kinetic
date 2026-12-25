@@ -66,38 +66,45 @@ impl Person {
     ) -> [DVec3; 14] {
         let lifted = self.lifted(world);
         let mut out = [DVec3::ZERO; 14];
-        // Where each segment's weight acts: a standing foot's is a load at its ankle (§367).
-        let centres = Segment::ALL.map(|s| match s {
-            Segment::FootLeft if feet.first().is_some_and(Option::is_some) => self.ankle(world, Joint::AnkleLeft),
-            Segment::FootRight if feet.get(1).is_some_and(Option::is_some) => self.ankle(world, Joint::AnkleRight),
-            _ => self.body(s).and_then(|b| world.pose(b)).map(|p| p.position),
-        });
-        for (joint, slot) in Joint::ALL.iter().zip(out.iter_mut()) {
-            let Some(a) = self.anchor(world, *joint) else { continue };
-            let mut moment = DVec3::ZERO;
-            for (s, c) in Segment::ALL.iter().zip(centres) {
-                if beyond(*s, *joint)
-                    && let (Some(c), Some(body)) = (c, self.layout.segment(*s))
-                {
-                    let lift = lifted.get(s.index()).copied().unwrap_or(0.0);
-                    moment += (c - a).cross(g * body.mass.value() + DVec3::Y * lift);
-                }
+        // What acts on each segment, a moment about one point and a force, and by the walk inward what acts on all beyond it too.
+        let near = self.body(Segment::Pelvis).and_then(|b| world.pose(b)).map_or(DVec3::ZERO, |p| p.position);
+        let mut on = [(DVec3::ZERO, DVec3::ZERO); 15];
+        let mut load = |s: Segment, at: DVec3, force: DVec3, twist: f64| {
+            if let Some((moment, sum)) = on.get_mut(s.index()) {
+                *moment += (at - near).cross(force) + DVec3::Y * twist;
+                *sum += force;
             }
-            for (foot, support) in [Segment::FootLeft, Segment::FootRight].iter().zip(feet) {
-                if let Some(sp) = support
-                    && beyond(*foot, *joint)
-                {
-                    moment += (sp.at - a).cross(sp.force) + DVec3::Y * sp.twist;
-                }
+        };
+        for (s, lift) in Segment::ALL.into_iter().zip(lifted) {
+            // Where its weight acts: a standing foot's is a load at its ankle (§367).
+            let at = match s {
+                Segment::FootLeft if feet.first().is_some_and(Option::is_some) => self.ankle(world, Joint::AnkleLeft),
+                Segment::FootRight if feet.get(1).is_some_and(Option::is_some) => self.ankle(world, Joint::AnkleRight),
+                _ => self.body(s).and_then(|b| world.pose(b)).map(|p| p.position),
+            };
+            if let (Some(at), Some(body)) = (at, self.layout.segment(s)) {
+                load(s, at, g * body.mass.value() + DVec3::Y * lift, 0.0);
             }
-            for (hand, load) in [Segment::HandLeft, Segment::HandRight].iter().zip(hands) {
-                if let Some((at, force)) = load
-                    && beyond(*hand, *joint)
-                {
-                    moment += (*at - a).cross(*force);
-                }
+        }
+        for (foot, support) in [Segment::FootLeft, Segment::FootRight].into_iter().zip(feet) {
+            if let Some(sp) = support {
+                load(foot, sp.at, sp.force, sp.twist);
             }
-            *slot = -moment;
+        }
+        for (hand, held) in [Segment::HandLeft, Segment::HandRight].into_iter().zip(hands) {
+            if let Some((at, force)) = *held {
+                load(hand, at, force, 0.0);
+            }
+        }
+        // The joints' list goes outward.
+        for (joint, slot) in Joint::ALL.iter().zip(out.iter_mut()).rev() {
+            let (moment, force) = on.get(joint.child().index()).copied().unwrap_or_default();
+            if let Some(a) = self.anchor(world, *joint) {
+                *slot = (a - near).cross(force) - moment;
+            }
+            if let Some(up) = on.get_mut(joint.parent().index()) {
+                *up = (up.0 + moment, up.1 + force);
+            }
         }
         out
     }

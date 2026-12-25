@@ -391,14 +391,9 @@ impl Part<'_> {
                 self.apply_row(row, row.lambda);
                 continue;
             }
-            for tree in row_trees(row).into_iter().flatten() {
-                let lambda =
-                    if holds && self.applied_in_free_motion(row, tree) { row.lambda - row.held } else { row.lambda };
-                if lambda == 0.0 {
-                    continue;
-                }
-                let (sources, n) = sources(&row.sides, tree, lambda);
-                all.extend(sources.iter().take(n).map(|&s| (tree, s)));
+            for side in &row.sides {
+                let had = |tree| holds && self.applied_in_free_motion(row, tree);
+                gather(&mut all, side, |tree| if had(tree) { row.lambda - row.held } else { row.lambda });
             }
         }
         self.push_all(all);
@@ -406,16 +401,13 @@ impl Part<'_> {
 
     /// Gives each of `pushes`' rows its impulse.
     pub(crate) fn push_rows<'r>(&mut self, pushes: impl Iterator<Item = (&'r Row, f64)>) {
-        let mut all: Vec<(usize, Source)> = Vec::new();
+        let mut all: Vec<(usize, Source)> = Vec::with_capacity(pushes.size_hint().1.unwrap_or(0));
         for (row, lambda) in pushes.filter(|p| p.1 != 0.0) {
             if matches!(row.fast, [Some(_), _]) {
                 self.apply_row(row, lambda);
                 continue;
             }
-            for tree in row_trees(row).into_iter().flatten() {
-                let (sources, n) = sources(&row.sides, tree, lambda);
-                all.extend(sources.iter().take(n).map(|&s| (tree, s)));
-            }
+            row.sides.iter().for_each(|side| gather(&mut all, side, |_| lambda));
         }
         self.push_all(all);
     }
@@ -423,7 +415,7 @@ impl Part<'_> {
     /// Gives each tree its impulses of `all` in one push: there is no read between them.
     fn push_all(&mut self, mut all: Vec<(usize, Source)>) {
         all.sort_by_key(|&(tree, _)| tree);
-        let mut batch: Vec<Source> = Vec::new();
+        let mut batch: Vec<Source> = Vec::with_capacity(all.len());
         for same in all.chunk_by(|a, b| a.0 == b.0) {
             batch.clear();
             batch.extend(same.iter().map(|&(_, s)| s));
@@ -644,6 +636,28 @@ fn on_trees_of_their_own(blocks: &[Block]) -> bool {
     trees.sort_unstable();
     trees.dedup();
     trees.len() == all
+}
+
+/// Adds to `all` what an impulse along a row, `of` it by tree, gives the tree of its `side`: to what the row before it gave the same link, where it
+/// did, as a sole's thirty-six rows do.
+fn gather(all: &mut Vec<(usize, Source)>, side: &Side, of: impl Fn(usize) -> f64) {
+    let (tree, source) = match *side {
+        Side::Body { tree, link, j, .. } => (tree, Source::Link(link, j * of(tree))),
+        Side::Dof { tree, link, j } => (tree, Source::Joint(link, j * of(tree))),
+        Side::Still => return,
+    };
+    if let Source::Link(link, by) = source {
+        // A row between two bodies has the one's before the other's.
+        for (on, before) in all.iter_mut().rev().take(2) {
+            if let Source::Link(l, sum) = before
+                && (*on, *l) == (tree, link)
+            {
+                *sum += by;
+                return;
+            }
+        }
+    }
+    all.push((tree, source));
 }
 
 /// The index of the first contact row: the joint rows come first.

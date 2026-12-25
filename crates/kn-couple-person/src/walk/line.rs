@@ -1,4 +1,4 @@
-//! The line a walk keeps (`docs/decisions.md` §1364).
+//! The line a walk keeps (`docs/decisions.md` §1620).
 //!
 //! A walk is balanced step by step, each foot where the capture point asks for it, and nothing in that says where across its way it goes: a
 //! small bias of every step adds up, and a slow walk against a wind of 10 m/s came 1.2 m aside in 12 m. People see where they are going. So

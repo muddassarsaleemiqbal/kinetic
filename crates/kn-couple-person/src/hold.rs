@@ -217,6 +217,10 @@ impl Person {
 
     /// The drives, stops and soles for `posture`, as orders.
     fn set_out(&mut self, world: &World, posture: &Posture) -> Vec<Order> {
+        self.at_one_look(world, |person| person.sets_out(world, posture))
+    }
+
+    fn sets_out(&mut self, world: &World, posture: &Posture) -> Vec<Order> {
         // A step's own: some ten rows, those of the feet above all.
         let mut orders = Vec::with_capacity(16);
         self.tread(world, &mut orders);
@@ -454,8 +458,12 @@ impl Person {
     /// The body a foot stands on: the one its contacts press hardest, not one of the person's own.
     #[must_use]
     pub fn ground_under(&self, world: &World, foot: Segment) -> Option<BodyId> {
+        if let (Some(look), Segment::FootLeft | Segment::FootRight) = (&self.look, foot) {
+            let [left, right] = look.grounds;
+            return if foot == Segment::FootRight { right } else { left };
+        }
         let mut touches = Vec::new();
-        world.touches(self.body(foot)?, &mut touches);
+        world.touches(self.body(foot).filter(|_| self.may_touch(world, foot.index()))?, &mut touches);
         let mut best: Option<(BodyId, f64)> = None;
         for t in &touches {
             if self.bodies.contains(&t.other) {

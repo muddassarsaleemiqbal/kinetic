@@ -20,6 +20,9 @@ struct Joint {
     q: [DMat3; 2],
 }
 
+/// The joints there are between a limb's end and the root, as a rule.
+const LONG: usize = 4;
+
 /// Six impulses on their way in, a column each: their turning parts, the first three's and the last three's, and their pushing ones.
 type Impulses = [DMat3; 4];
 
@@ -133,6 +136,7 @@ impl Way {
             }
         }
         let mut way = Self::default();
+        way.joints.reserve(LONG);
         for at in from {
             let (mut p, mut turns) = ([DMat3::ZERO; 4], None);
             for (k, side) in sides() {
@@ -162,7 +166,7 @@ impl Way {
 /// The links of `tree` among `spans`.
 fn span_of(spans: &mut Vec<(usize, Vec<usize>)>, tree: usize) -> Option<&mut Vec<usize>> {
     if !spans.iter().any(|s| s.0 == tree) {
-        spans.push((tree, Vec::with_capacity(8)));
+        spans.push((tree, Vec::with_capacity(2 * LONG)));
     }
     spans.iter_mut().find(|s| s.0 == tree).map(|s| &mut s.1)
 }
@@ -170,19 +174,20 @@ fn span_of(spans: &mut Vec<(usize, Vec<usize>)>, tree: usize) -> Option<&mut Vec
 impl Feet {
     /// The ways in of the bodies `on` (tree, link); none where a joint slides in a bushing.
     pub(super) fn new(part: &Part<'_>, on: &[(usize, usize)]) -> Option<Self> {
-        let mut out = Self { ways: Vec::with_capacity(on.len()), spans: Vec::new() };
+        let mut out = Self { ways: Vec::with_capacity(on.len()), spans: Vec::with_capacity(2) };
         out.bodies(part, on)?;
         Some(out.in_order())
     }
 
-    /// The ways in of the rows `held`, by sixes, and after them those of the bodies `on`.
+    /// The ways in of the bodies `on`, and after them those of the rows `held`, by sixes.
     pub(super) fn beside(part: &Part<'_>, held: &[&Row], on: &[(usize, usize)]) -> Option<Self> {
-        let mut out = Self { ways: Vec::with_capacity(held.len().div_ceil(6) + on.len()), spans: Vec::new() };
+        let mut out =
+            Self { ways: Vec::with_capacity(held.len().div_ceil(6) + on.len()), spans: Vec::with_capacity(2) };
+        out.bodies(part, on)?;
         for six in held.chunks(6) {
             let way = Way::along(part, six.iter().copied(), &mut out.spans)?;
             out.ways.push(way);
         }
-        out.bodies(part, on)?;
         Some(out.in_order())
     }
 
@@ -191,7 +196,7 @@ impl Feet {
         for &body in on {
             // What six unit impulses at the body are where the walk stands: `−1` at the body itself.
             let still = -DMat3::IDENTITY;
-            let mut way = Way { joints: Vec::with_capacity(4), roots: Vec::new() };
+            let mut way = Way { joints: Vec::with_capacity(LONG), roots: Vec::with_capacity(1) };
             way.walk(part, body, ([still, DMat3::ZERO, DMat3::ZERO, still], None), span_of(&mut self.spans, body.0)?)?;
             self.ways.push(way);
         }

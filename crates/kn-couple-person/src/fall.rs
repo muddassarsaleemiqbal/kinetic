@@ -286,7 +286,7 @@ impl Person {
     pub(crate) fn bearing(&self, world: &World) -> Option<BodyId> {
         let mut touches = Vec::new();
         let mut pushes: Vec<(BodyId, f64)> = Vec::new();
-        for &b in &self.bodies {
+        for (_, &b) in self.bodies.iter().enumerate().filter(|(i, _)| self.may_touch(world, *i)) {
             world.touches(b, &mut touches);
             for t in touches.iter().filter(|t| !self.bodies.contains(&t.other)) {
                 let push = det::max(t.force.dot(t.normal), 0.0);
@@ -341,7 +341,7 @@ impl Person {
 
     /// Whether `segment` touches anything that is not the person's own.
     fn touches_ground(&self, world: &World, segment: Segment) -> bool {
-        let Some(body) = self.body(segment) else { return false };
+        let Some(body) = self.body(segment).filter(|_| self.may_touch(world, segment.index())) else { return false };
         let mut touches = Vec::new();
         world.touches(body, &mut touches);
         touches.iter().any(|t| !self.bodies.contains(&t.other))

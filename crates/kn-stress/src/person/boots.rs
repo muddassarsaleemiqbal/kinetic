@@ -287,8 +287,9 @@ mod tests {
                 mire.sinks()
             );
             assert!(w.laps == 1 && w.falls == 0 && deep.len() > 12, "{kind:?}");
-            let last = mire.prints().last().unwrap();
-            assert!(mire.height(last.at.x, last.at.z) < -0.5 * last.deep, "{last:?}");
+            // The deepest: a print of a boot that only touched the ground is no deeper than the ground's own steps.
+            let most = mire.prints().iter().max_by(|a, b| a.deep.total_cmp(&b.deep)).unwrap();
+            assert!(mire.height(most.at.x, most.at.z) < -0.5 * most.deep, "{most:?}");
         }
     }
 }

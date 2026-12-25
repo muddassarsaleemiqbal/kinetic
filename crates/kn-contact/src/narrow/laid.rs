@@ -88,34 +88,46 @@ pub(super) fn edges(
     points: impl Iterator<Item = (DVec3, DVec3, f64)> + Clone,
 ) -> Option<(DVec3, Edge)> {
     let radius = ROUNDED * size(a, b);
+    // A pair with no point yet, as most are whose boxes meet, lies along nothing.
+    points.clone().next()?;
     let least = points.clone().fold(f64::INFINITY, |least, p| kn_math::det::min(least, p.2));
     let near = points.filter(|p| p.2 <= least + radius);
-    let of_a = edges_of(a, near.clone().map(|p| p.0), radius);
-    if of_a.is_empty() {
-        return None;
-    }
-    let of_b = edges_of(b, near.map(|p| p.1), radius);
-    let turned = |(faces, ends): Rim| (faces.map(|n| relative.rotation * n), ends.map(|p| relative.transform_point(p)));
-    let of_b: Vec<Rim> = of_b.into_iter().map(turned).collect();
+    let on_a = Faces::met(a, near.clone().map(|p| p.0), radius)?;
+    let on_b = Faces::met(b, near.map(|p| p.1), radius)?;
+    let of_a = on_a.edges();
+    let turned = |rim: Rim| {
+        let faces = rim.faces.map(|n| relative.rotation * n);
+        Rim { faces, ends: rim.ends.map(|p| relative.transform_point(p)), along: way(faces) }
+    };
+    let of_b: Vec<Rim> = on_b.edges().into_iter().map(turned).collect();
     // At a corner of each, those two of their edges that run alike.
     let mut found = of_a.iter().flat_map(|a| of_b.iter().map(move |b| (a, b)));
     let (normal, ends) = found.find_map(|(of_a, of_b)| along(of_a, of_b, relative, radius))?;
     Some((normal, Edge { ends, near: least + radius }))
 }
 
-/// An edge: the outward normals of the two faces that meet there, and its two ends.
-type Rim = ([DVec3; 2], [DVec3; 2]);
+/// An edge: the outward normals of the two faces that meet there, its two ends, and its direction ([`way`]).
+#[derive(Clone, Copy)]
+struct Rim {
+    faces: [DVec3; 2],
+    ends: [DVec3; 2],
+    along: DVec3,
+}
+
+/// The direction of the edge where two faces of these outward normals meet; zero where they are parallel.
+fn way([one, two]: [DVec3; 2]) -> DVec3 {
+    one.cross(two).normalize_or_zero()
+}
 
 /// The normal between edge `a` and edge `b`, `relative` to it but given in a's axes, each rounded by `radius`, and the ends of the length they share:
 /// `None` where they cross or share none.
 fn along(
-    &([a1, a2], ends_a): &Rim,
-    &([b1, b2], ends_b): &Rim,
+    &Rim { faces: [a1, a2], ends: ends_a, along }: &Rim,
+    &Rim { faces: [b1, b2], ends: ends_b, along: of_b }: &Rim,
     relative: Pose,
     radius: f64,
 ) -> Option<(DVec3, [Corner; 2])> {
-    let along = a1.cross(a2).normalize_or_zero();
-    if along.dot(b1.cross(b2).normalize_or_zero()).abs() < SAME_DIRECTION {
+    if along.dot(of_b).abs() < SAME_DIRECTION {
         return None;
     }
     // The length they share, and both edges' places at its ends.
@@ -167,29 +179,51 @@ fn along(
 /// The mark of a contact's end where two edges lie along one another, among the features.
 const ALONG: u32 = 1 << 16;
 
-/// The edges of a box or a wedge that `points` all lie along, to within `width` (its own axes): one, or at a corner three. None for
-/// other shapes.
-fn edges_of(shape: &Shape, points: impl Iterator<Item = DVec3>, width: f64) -> Vec<Rim> {
-    let (Some(faces), Some(corners)) = (faces(shape), corners(shape).filter(|_| rounded(shape) == 0.0)) else {
-        return Vec::new();
-    };
-    let mut common = [true; 6];
-    for p in points {
-        for (on, (n, off)) in common.iter_mut().zip(faces) {
-            *on &= (n.dot(p) - off).abs() <= width;
+/// The flat faces of a box or a wedge that some points all lie on, to within a width.
+struct Faces {
+    faces: [(DVec3, f64); 6],
+    corners: [DVec3; 8],
+    /// A bit a face.
+    on: u8,
+    width: f64,
+}
+
+impl Faces {
+    /// Those that `points` all lie on, to within `width` (the shape's own axes): none where that is fewer than two, whose points lie along no
+    /// edge, as those of a face on a face do, and none for other shapes.
+    fn met(shape: &Shape, points: impl Iterator<Item = DVec3>, width: f64) -> Option<Self> {
+        let (faces, corners) = (faces(shape)?, corners(shape).filter(|_| rounded(shape) == 0.0)?);
+        let mut met = Self { faces, corners, on: 0b11_1111, width };
+        for p in points {
+            met.on &= met.under(p);
         }
+        (met.on.count_ones() > 1).then_some(met)
     }
-    let mut out = Vec::new();
-    for (i, (one, _)) in faces.iter().zip(common).enumerate().filter(|(_, (_, on))| *on) {
-        for (two, _) in faces.iter().zip(common).skip(i + 1).filter(|(_, on)| *on) {
-            let holds = |p: &DVec3| [one, two].iter().all(|(n, off)| (n.dot(*p) - off).abs() <= width);
-            let mut ends = corners.into_iter().filter(holds);
-            if let (Some(p), Some(q)) = (ends.next(), ends.next()) {
-                out.push(([one.0, two.0], [p, q]));
+
+    /// The faces that `p` lies on.
+    fn under(&self, p: DVec3) -> u8 {
+        let on = |(n, off): &(DVec3, f64)| (n.dot(p) - off).abs() <= self.width;
+        self.faces.iter().rev().fold(0, |bits, face| bits << 1 | u8::from(on(face)))
+    }
+
+    /// The edges where two of them meet: one, or at a corner three.
+    fn edges(&self) -> Vec<Rim> {
+        let corners = self.corners.map(|p| (p, self.under(p)));
+        let met = || self.faces.iter().enumerate().map(|(k, face)| (1_u8 << k, face.0)).filter(|f| self.on & f.0 != 0);
+        let mut out = Vec::with_capacity(3);
+        for (one, n) in met() {
+            for (two, m) in met().filter(|f| f.0 > one) {
+                let along = way([n, m]);
+                let mut ends = corners.iter().filter(|c| c.1 & (one | two) == one | two);
+                if along != DVec3::ZERO
+                    && let (Some(p), Some(q)) = (ends.next(), ends.next())
+                {
+                    out.push(Rim { faces: [n, m], ends: [p.0, q.0], along });
+                }
             }
         }
+        out
     }
-    out
 }
 
 /// A corner that two faces meet by.

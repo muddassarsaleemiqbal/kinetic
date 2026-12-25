@@ -316,7 +316,7 @@ impl Person {
     /// How hard `segment` is pushed up by what it lies on, N.
     pub(crate) fn pushed_up(&self, world: &World, segment: Segment) -> f64 {
         let mut touches = Vec::new();
-        if let Some(b) = self.body(segment) {
+        if let Some(b) = self.body(segment).filter(|_| self.may_touch(world, segment.index())) {
             world.touches(b, &mut touches);
         }
         touches.iter().filter(|t| !self.bodies.contains(&t.other)).map(|t| det::max(t.force.y, 0.0)).sum()

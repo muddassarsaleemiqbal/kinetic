@@ -7,7 +7,7 @@
 //! joint's rate and its bounds alone; here it keeps those. The numbers are `external.rs`'s own for a
 //! [`ExternalKind::Compliant`] row that the substep can follow (decisions §1370).
 
-use kn_articulation::{ExternalKind, JointPos, Kept, Source, Tree};
+use kn_articulation::{ExternalKind, ExternalSide, JointPos, Kept, Source, Tree};
 use kn_math::DVec3;
 
 use crate::Scene;
@@ -164,14 +164,19 @@ impl Scene<'_> {
         }
         let mut left = Vec::new();
         for &ei in &m.externals {
-            let sides = self.external_sides(ei);
             let Some(e) = self.externals.get(ei) else { continue };
             let spring = matches!(e.kind, ExternalKind::Compliant { .. });
             let plain = spring && !e.mean && e.partner.is_none() && e.coulomb.is_none();
-            if let ([Side::Dof { tree, link, j }, Side::Still, Side::Still], true) = (sides, plain) {
+            // A muscle's, nearly all there are: on one joint's coordinates.
+            let alone = match e.sides {
+                [Some(side @ ExternalSide::Dof { .. }), None, None] if plain => Some(self.external_side(&side)),
+                _ => None,
+            };
+            if let Some(Side::Dof { tree, link, j }) = alone {
                 found.push((tree, ei, link, j));
                 continue;
             }
+            let sides = self.external_sides(ei);
             left.push((ei, 0.0));
             if !spring {
                 barred.extend(sides.iter().filter_map(|s| match *s {

@@ -26,7 +26,7 @@ fn bodies(part: &Part<'_>, contacts: &[Row]) -> Option<Vec<(usize, usize)>> {
 
 /// The bodies the contact rows stand on; none for a contact on a joint's own coordinates.
 fn touched(part: &Part<'_>, contacts: &[Row]) -> Option<Vec<(usize, usize)>> {
-    let mut on: Vec<(usize, usize)> = Vec::new();
+    let mut on: Vec<(usize, usize)> = Vec::with_capacity(4);
     for side in contacts.iter().flat_map(|r| &r.sides) {
         match *side {
             // Its neighbour's, most often.
@@ -161,7 +161,9 @@ impl Part<'_> {
     /// how they stand on the few coordinates they act on; none for a contact on a joint's own.
     pub(crate) fn contacts_onto(&self, rows: &[Row], first: usize, held: &[usize]) -> Option<(Block, Onto)> {
         let contacts = rows.get(first..).unwrap_or(&[]);
-        let on = touched(self, contacts)?;
+        let mut on = touched(self, contacts)?;
+        // Those of a tree together: its rows go to no other tree's coordinates (`onto.rs`).
+        on.sort_by_key(|on| on.0);
         let of = |spans| Block {
             rows: (first..rows.len()).chain(held.iter().copied()).collect(),
             spans,
@@ -169,7 +171,7 @@ impl Part<'_> {
         };
         let beside: Vec<&Row> = held.iter().filter_map(|&r| rows.get(r)).collect();
         if let Some(feet) = Feet::beside(self, &beside, &on) {
-            let onto = Onto::new(contacts, &on, held.len(), &feet.among());
+            let onto = Onto::new(contacts, &on, held.len(), feet.among());
             return Some((of(feet.spans), onto));
         }
         let units: Vec<[Side; 3]> = on.iter().flat_map(|&b| units(b)).collect();
@@ -189,9 +191,9 @@ impl Part<'_> {
                 spans.push((tree, assemble(t, tree, sides, (n, 0), &mut w)));
             }
         }
-        // By sixes, the held rows' own first, what is left of their last standing idle.
-        let (first, sixes) = (held.len().div_ceil(6), held.len().div_ceil(6) + on.len());
-        let place = |k: usize| if k < held.len() { k } else { k - held.len() + 6 * first };
+        // By sixes, the bodies' first and then the held rows' own, what is left of their last standing idle.
+        let sixes = on.len() + held.len().div_ceil(6);
+        let place = |k: usize| if k < held.len() { k + units.len() } else { k - held.len() };
         let mut squares = vec![EMPTY; sixes * sixes];
         for (r, line) in w.chunks_exact(n.max(1)).enumerate() {
             for (c, x) in line.iter().enumerate() {
@@ -202,7 +204,7 @@ impl Part<'_> {
                 }
             }
         }
-        Some((of(spans), Onto::new(contacts, &on, held.len(), &squares)))
+        Some((of(spans), Onto::new(contacts, &on, held.len(), squares)))
     }
 
     /// The contact rows of `rows` from `first` on and the rows `beside` them as one block, the contacts first.

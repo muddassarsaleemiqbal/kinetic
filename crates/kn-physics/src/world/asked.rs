@@ -7,6 +7,7 @@
 //! while the world is as it was then ([`World::told_at`]). Asked of a world edited since, the question passes over
 //! everything, as before.
 
+use core::ops::Range;
 use std::sync::OnceLock;
 
 use kn_contact::PairEntry;
@@ -73,70 +74,100 @@ impl Highers {
     }
 }
 
-/// The ball about each body, whichever way it is turned, coordinate by coordinate.
+/// The ball about each body, whichever way it is turned, and one about each run of [`RUN`] of them.
 #[derive(Clone, Debug, Default)]
 struct Balls {
+    each: Rows,
+    runs: Rows,
+}
+
+/// Balls, coordinate by coordinate.
+#[derive(Clone, Debug, Default)]
+struct Rows {
     x: Vec<f64>,
     y: Vec<f64>,
     z: Vec<f64>,
     radius: Vec<f64>,
 }
 
-/// Bodies whose balls are looked at together.
+/// Balls that are looked at together.
 const TOGETHER: usize = 8;
+/// Bodies one after another that share a ball: a person's stand together, and a machine's.
+const RUN: usize = 2 * TOGETHER;
+/// How much larger than it is a ball is taken for, of its size and in metres, so that no rounding leaves one out.
+const HAIR: f64 = 1e-9;
 
-impl Balls {
-    fn of(world: &World) -> Self {
-        let n = world.bodies.len();
-        let mut balls = Self {
-            x: Vec::with_capacity(n),
-            y: Vec::with_capacity(n),
-            z: Vec::with_capacity(n),
-            radius: Vec::with_capacity(n),
-        };
-        for (i, body) in world.bodies.iter().enumerate() {
-            let at = world.pose_of(i).position;
-            balls.x.push(at.x);
-            balls.y.push(at.y);
-            balls.z.push(at.z);
-            balls.radius.push(body.shape.local_half_extents().length());
-        }
-        balls
+/// Those of `all` that are `of` a range, together and the last ones left.
+fn part<'a>(all: &'a [f64], of: &Range<usize>) -> (&'a [[f64; TOGETHER]], &'a [f64]) {
+    all.get(of.clone()).unwrap_or(&[]).as_chunks()
+}
+
+impl Rows {
+    fn push(&mut self, at: DVec3, radius: f64) {
+        self.x.push(at.x);
+        self.y.push(at.y);
+        self.z.push(at.z);
+        self.radius.push(radius);
     }
 
-    /// Calls `near` with each body, in order, whose ball grown by `radius` and a hair the straight way from `from` to
-    /// `to` meets: none that [`kn_contact::probe::struck`] would find is left out, a body whose place is not a number
-    /// among them.
-    fn along(&self, (from, to): (DVec3, DVec3), radius: f64, mut near: impl FnMut(usize)) {
-        let way = to - from;
+    /// Calls `near` with the place of each of the balls `of`, in order, that a ball of `radius` going straight from `from` along `way`
+    /// meets: one that is not a number among them.
+    fn along(&self, of: Range<usize>, (from, way, radius): (DVec3, DVec3, f64), mut near: impl FnMut(usize)) {
         let over = 1.0 / way.length_squared().max(1e-300);
-        let (xs, ys, zs) =
-            (self.x.as_chunks::<TOGETHER>(), self.y.as_chunks::<TOGETHER>(), self.z.as_chunks::<TOGETHER>());
         let clear = |x: f64, y: f64, z: f64, r: f64| {
             let (x, y, z) = (x - from.x, y - from.y, z - from.z);
             let along = ((x * way.x + y * way.y + z * way.z) * over).clamp(0.0, 1.0);
             let (x, y, z) = (x - way.x * along, y - way.y * along, z - way.z * along);
-            let reach = (r + radius) * (1.0 + 1e-9) + 1e-9;
+            let reach = (r + radius) * (1.0 + HAIR) + HAIR;
             x * x + y * y + z * z > reach * reach
         };
-        let radii = self.radius.as_chunks::<TOGETHER>();
-        for (k, (((x, y), z), r)) in xs.0.iter().zip(ys.0).zip(zs.0).zip(radii.0).enumerate() {
+        let mut first = of.start;
+        let (xs, ys, zs) = (part(&self.x, &of), part(&self.y, &of), part(&self.z, &of));
+        let radii = part(&self.radius, &of);
+        for (((x, y), z), r) in xs.0.iter().zip(ys.0).zip(zs.0).zip(radii.0) {
             let mut out = [false; TOGETHER];
             for ((((out, x), y), z), r) in out.iter_mut().zip(x).zip(y).zip(z).zip(r) {
                 *out = clear(*x, *y, *z, *r);
             }
             if out != [true; TOGETHER] {
-                for (i, _) in out.iter().enumerate().filter(|o| !o.1) {
-                    near(k * TOGETHER + i);
-                }
+                out.iter().enumerate().filter(|o| !o.1).for_each(|(i, _)| near(first + i));
             }
+            first += TOGETHER;
         }
-        let first = xs.0.len() * TOGETHER;
         for (i, (((x, y), z), r)) in xs.1.iter().zip(ys.1).zip(zs.1).zip(radii.1).enumerate() {
             if !clear(*x, *y, *z, *r) {
                 near(first + i);
             }
         }
+    }
+}
+
+impl Balls {
+    fn of(world: &World) -> Self {
+        let bodies = world.bodies.iter().enumerate();
+        let all: Vec<(DVec3, f64)> =
+            bodies.map(|(i, b)| (world.pose_of(i).position, b.shape.local_half_extents().length())).collect();
+        let mut balls = Self::default();
+        for run in all.chunks(RUN) {
+            let (low, high) = run.iter().fold((DVec3::MAX, DVec3::MIN), |(low, high), b| (low.min(b.0), high.max(b.0)));
+            let middle = low.midpoint(high);
+            // One that is not a number is met by every way, and so is its run.
+            let about = run.iter().map(|&(at, radius)| ((at - middle).length() + radius) * (1.0 + HAIR) + HAIR);
+            let radius = about.fold(0.0, |most: f64, r| if r <= most { most } else { r });
+            let whole = run.iter().all(|b| b.0.is_finite() && b.1.is_finite());
+            balls.runs.push(middle, if whole { radius } else { f64::INFINITY });
+            run.iter().for_each(|&(at, radius)| balls.each.push(at, radius));
+        }
+        balls
+    }
+
+    /// Calls `near` with each body, in order, whose ball the straight way of a ball of `radius` from `from` to `to` meets: none that
+    /// [`kn_contact::probe::struck`] would find is left out.
+    fn along(&self, (from, to): (DVec3, DVec3), radius: f64, mut near: impl FnMut(usize)) {
+        let (way, bodies) = ((from, to - from, radius), self.each.x.len());
+        self.runs.along(0..self.runs.x.len(), way, |run| {
+            self.each.along(run * RUN..((run + 1) * RUN).min(bodies), way, &mut near);
+        });
     }
 }
 

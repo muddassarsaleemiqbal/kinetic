@@ -35299,7 +35299,7 @@ exact at once, and the dense part of the solve grows with the cube of its rows.
 **Checked.** The loader's test takes 14.7 s where main without §1384 takes 15.2. The two arms on a floating trunk still stand within 1e-7 m/s
 of the whole answer, and an arm held on its stop turns by less than 1e-9 rad/s there: 478 tests of the solver.
 
-## 1364. Against a wind the hips stay where the rear leg reaches, and a walk keeps to its line (`kn-couple-person` `lunge/carry.rs`, `walk/line.rs`; follows §966, §1290, §1505) (2026-12-25)
+## 1620. Against a wind the hips stay where the rear leg reaches, and a walk keeps to its line (`kn-couple-person` `lunge/carry.rs`, `walk/line.rs`; follows §966, §1290, §1505) (2026-12-25)
 
 **Context.** With the muscles in the body's own equations and the balance fitted to them (§1370, §1505, §1507) two tests of the stress scenes' gale failed, and
 counted over many moments of setting off it was no chance: 33 of 64 fell off the 0.38 m step in 5 m/s, and 54 of 96 who came to ice against 10 m/s; before, none.
@@ -35349,7 +35349,8 @@ test in 208 showed it, and would have passed for luck; so the rates are counted 
 
 **Six tests stood on one start or two** and changed with the rounding: up 180 mm stairs, up to a trench's wall and out, out of the water, and up again on ice. Counted over many starts
 each goes as well as before (stairs 86 of 96 and 87 before, the wall 74 and 80, the water 37 of 48 and 40, ice 22 of 48 and 21, a run up to a stair 55 of 64 and
-58, up again from a hard shove on the run 30 of 48 both ways), so each asks now for most of several.
+58, up again from a hard shove on the run 30 of 48 both ways), so each asks now for most of several. Of 640 walkers up the site's stairs,
+each pushed a little another way first, 44 miss a tread and fall where 48 did.
 
 ## §1388 The upright body's balance is a moment, not rows (2026-12-25, speed, scene P3; `kn-couple-person` `reduced.rs`)
 
@@ -35363,6 +35364,38 @@ as the rows were: nothing about it needs a solve. The body is then a loose one l
 The tilt is read from how it stands, not added up from its rates, so it no longer creeps.
 
 **Not to the bit**: the crowd scenes have new hashes.
+
+## 1621. What a step of a hundred people still did for nothing (2026-12-25, speed, scenes P1 to P5)
+
+Read instruction by instruction on P1 (`callgrind`, frames 60 to 62, one thread), 422 million a frame, 400 steps of a person in it. Nothing here changes
+an equation; the sums that are taken in another order change last digits.
+
+- **Pairs with no point were looked at for edges** (`kn-contact` `narrow/laid.rs`), 17.5 million a frame, 72 % of the narrow phase. A hand beside a
+  platform's box has a manifold without a point, all of its no points lie on all six faces of both, and every edge of the one was held against every
+  edge of the other. Now a pair with no point has none, and an edge is looked for only where the points lie on two faces of each.
+- **What stands before a hand** (`World::first_between`, 16 million) went over a ball about each of 1,500 bodies. Sixteen bodies in a row, a person's as a rule,
+  share a ball now, and of those left a way that passes over the box about a body is out before parry is asked.
+- **The feet's solve** (§1387): the bodies' coordinates come before the held rows', so that a foot's rows stop at its own, and the bodies of a tree together, so that a row begins at its own tree's; `Ŵ`'s half is found by blocks of six;
+  of a diagonal block only the lower half is added to.
+- **What a contact's rows push** is summed link by link before it goes up the tree: thirty-six rows of two soles are two pushes (`solve.rs` `gather`).
+- **What the laws of one posture each ask** of the feet, the body each stands on, is found once with the centre of mass (`Person::at_one_look`), and the
+  joints' static torques by one walk inward over the segments in place of every segment for every joint.
+- **What each segment touches** is asked by five of a person's laws; the look for blows goes over all fifteen once a step, and the others ask only those it
+  found touching something (`Person::may_touch`).
+- A muscle's place is found without building a row's sides for it, lists are asked for at the size they come to, and the mass that a touched body has at a
+  point is worked out only for who asks (`World::mass_at`; it stood in every `Touch`).
+- **What a push would set going**, which widens the contact search (`kicks.rs`, #102): for a tree in the wind the whole tree was copied and its inertias
+  found once more, 9.4 million a frame in P5. The last substep left them, laid out, where the tree now stands: they are read there (`Tree::shoved`) where
+  nothing has moved it since and no joint has a damper or a drive. And each push's own bound is worked out once, not again for every body of its tree.
+
+**Measured** (instructions a frame, one thread, frames 60 to 62, against §1388): P1 422 to 368 million, P2 127 to 109, P3 112 to 111, P5 390 to 344.
+
+**The same people.** Rounding another way sends a fall or a swim another way, and four tests of single starts failed. Counted over many, before | after:
+stops on 480 slopes to 14 % 25 | 31 end on the ground; falls in six directions, 32 a hair apart each, 3 | 3 of 192 take a second try; 48 swims 10 | 8 not out
+in 75 s; 162 pushes of 60 to 100 N·s none falls, 2 | 2 still sway after 3 s. Those tests now say how many of their starts may miss.
+
+**Tried and left** (1 % of P1, a loss of 1 % in P3): summing a foot's rows on the foot's own six numbers, `K = Lᵀ (Σ s ĉ ĉᵀ) L`, so that no row's `c` is found. The
+blocks' products cost what the outer products saved. A cheaper way in needs four numbers added at a time; the engine is built for two.
 
 ## 1455. The biased pass's sweeps get their own cap, left at the relaxing pass's 32 (`kn_constraint::Settings::bias_sweeps`; `lone/stages.rs`; scene G) (2026-12-25)
 

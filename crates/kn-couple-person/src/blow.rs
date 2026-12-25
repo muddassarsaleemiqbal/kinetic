@@ -176,6 +176,13 @@ impl Person {
         self.before = before;
     }
 
+    /// Whether segment `i` may have touched anything but the body itself this step: not where the look for blows, which goes over all of
+    /// them once a step, found nothing.
+    pub(crate) fn may_touch(&self, world: &World, i: usize) -> bool {
+        let seen = self.before.touching.as_ref().filter(|_| self.before.read == Some(world.steps()));
+        seen.is_none_or(|seen| seen.iter().any(|(s, _)| *s == i))
+    }
+
     /// The blow `segment`'s body took from the `new` ones of its `touches`, having moved so before; none where it is not worth
     /// telling.
     fn blow(
@@ -198,15 +205,15 @@ impl Person {
                 .zip(world.velocity(t.other))
                 .map_or(DVec3::ZERO, |(p, (v, w))| v + w.cross(t.at - p.position));
             // It had not yet been slowed by what it gave.
-            let theirs = their.dot(t.normal) + push * dt.value() / t.other_mass;
+            let theirs = their.dot(t.normal) + push * dt.value() / world.mass_at(t.other, t.at, t.normal);
             theirs - here.dot(t.normal)
         };
         let (speed, first) = new.iter().map(|t| (met(t), t)).max_by(|a, b| a.0.total_cmp(&b.0))?;
         if speed < SOFTEST {
             return None;
         }
-        let severity =
-            surface(world, first.other).severity(MetersPerSecond::new(speed)).between(mass.value(), first.other_mass);
+        let theirs = world.mass_at(first.other, first.at, first.normal);
+        let severity = surface(world, first.other).severity(MetersPerSecond::new(speed)).between(mass.value(), theirs);
         let squeezed = squeeze(touches);
         let event = ImpactEvent {
             segment,

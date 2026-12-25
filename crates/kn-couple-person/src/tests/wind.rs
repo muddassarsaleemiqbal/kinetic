@@ -119,7 +119,7 @@ fn a_person_walks_in_the_wind() {
     }
 }
 
-/// A slow walk against the wind keeps to its line: within 0.4 m of it over 20 s, where it came 0.9 and 1.2 m aside (§1364).
+/// A slow walk against the wind keeps to its line: within 0.4 m of it over 20 s, where it came 0.9 and 1.2 m aside (§1620).
 #[test]
 fn a_slow_walk_keeps_its_line() {
     for blows in [5.0, 10.0] {

@@ -15,7 +15,7 @@ const LEAST_WAY: f64 = 0.05;
 /// How far short of straight the rear leg is held, how short the leg must run and how far the heel must have risen for
 /// the foot to stand on its toes, m and rad (estimates, §539).
 const NEARLY_STRAIGHT: f64 = 0.005;
-/// The same for a standing step, whose rear foot stays flat (tried, §1364: 0.005, 0.01 and 0.02 alike).
+/// The same for a standing step, whose rear foot stays flat (tried, §1620: 0.005, 0.01 and 0.02 alike).
 const REACHES: f64 = 0.01;
 const RUNS_OUT: f64 = 0.01;
 const RISEN: f64 = 0.08;
@@ -95,7 +95,7 @@ impl Person {
                 let share = det::clamp((way - begins) / det::max(ends - begins, LEAST_WAY), 0.0, 1.0);
                 lunge.from.y + (top - lunge.from.y) * share
             }
-            // A standing step's hips no higher than the rear leg reaches (§1364).
+            // A standing step's hips no higher than the rear leg reaches (§1620).
             Phase::Both => det::min(top, self.reached_height(world, lunge, ra)),
             _ => top,
         };

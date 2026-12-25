@@ -72,6 +72,10 @@ impl World {
         if let Some(kick) = self.kick_of_one(t, &pushes, &drives) {
             return Some(vec![kick]);
         }
+        let at_once = || t.shoved(pushes.iter().map(|&(link, point, force)| (link, point, force * h)));
+        if let Some(kicks) = drives.is_empty().then(at_once).flatten() {
+            return Some(kicks);
+        }
         let mut t = t.clone();
         for &(link, _, damping) in &drives {
             if let Some(l) = t.links.get_mut(link) {

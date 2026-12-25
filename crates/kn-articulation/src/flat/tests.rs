@@ -115,6 +115,16 @@ fn a_tree_laid_out_flat_goes_as_it_did() {
             for (a, b) in flat.links.iter().zip(&old.links) {
                 assert!((a.dyn_.qdd - b.dyn_.qdd).length() < 1e-9 || !whole, "{} against {}", a.dyn_.qdd, b.dyn_.qdd);
             }
+            // What blows would set going, read off it as it stands, and found on the other.
+            let blows =
+                [4, 2].map(|link: usize| (link, old.links[link].pose.position + G * 0.02, DVec3::new(0.5, 0.2, -0.3)));
+            let shoved = flat.flat.0.as_deref().unwrap().shoved(blows.into_iter()).unwrap();
+            old.propagate(
+                &blows.map(|(link, at, by)| Source::Link(link, Sv::force_at(by, at - old.links[link].pose.position))),
+            );
+            for ((at, dv), l) in shoved.iter().zip(&old.links) {
+                assert!(at.distance(l.dyn_.at) < 1e-12 && off(*dv, l.dyn_.dv) < 1e-9, "{dv:?} against {:?}", l.dyn_.dv);
+            }
             flat.transmitted_forces(H);
             old.transmitted_forces(H);
             for (a, b) in flat.links.iter().zip(&old.links) {

@@ -80,6 +80,8 @@ pub(crate) fn kept_of(view: &impl View, (island, sprung): (&[Row], &[Sprung]), m
         (s.entry(), KeptExternal { lambda: s.lambda, let_go, rate, stiff: false, moved: Some(s.went()) })
     };
     let mut kept = Kept { looped, coulomb, ..Kept::default() };
+    kept.externals.all.reserve(sprung.iter().map(|s| s.springs.len()).sum());
+    kept.contacts.all.reserve(island.len());
     for (ei, e) in sprung.iter().flat_map(|s| s.springs.iter().map(|spring| (s.tree, spring))).map(spring) {
         kept.externals.push(ei, e);
     }

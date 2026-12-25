@@ -98,7 +98,7 @@ fn crosses_ice_they_see() {
 }
 
 /// Into a fresh breeze they walk up to ice, stop before it and go on over it a careful step at a time. Their hips stood so high in those
-/// steps that the leg behind, leaned away from, left the ground: of 96 who set off at different moments 17 fell (§1364).
+/// steps that the leg behind, leaned away from, left the ground: of 96 who set off at different moments 17 fell (§1620).
 #[test]
 fn stops_before_ice_in_a_breeze() {
     for wait in [9, 18, 27, 72] {

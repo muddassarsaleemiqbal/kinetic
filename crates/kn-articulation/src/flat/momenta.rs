@@ -36,7 +36,7 @@ const NONE: Work = Work {
 
 impl Part {
     /// `Sᵀ f`.
-    fn onto(&self, f: Sv) -> DVec3 {
+    pub(super) fn onto(&self, f: Sv) -> DVec3 {
         match self.turn {
             Turn::Ball => f.ang,
             Turn::Hinge => DVec3::new(self.axis.dot(f.ang), 0.0, 0.0),
@@ -46,7 +46,7 @@ impl Part {
     }
 
     /// `U x`.
-    fn pull(&self, x: DVec3) -> Sv {
+    pub(super) fn pull(&self, x: DVec3) -> Sv {
         match self.turn {
             Turn::Ball => {
                 let al = &self.ia.al;
@@ -58,7 +58,7 @@ impl Part {
     }
 
     /// `D⁻¹ (u − Uᵀ v)`.
-    fn answer(&self, u: DVec3, v: Sv) -> DVec3 {
+    pub(super) fn answer(&self, u: DVec3, v: Sv) -> DVec3 {
         match self.turn {
             Turn::Ball => self.dinv.mul(u - self.ia.aa.mul(v.ang) - self.ia.al * v.lin),
             Turn::Hinge | Turn::Slider => DVec3::new(self.dinv.on.x * (u.x - self.u.dot(v)), 0.0, 0.0),
@@ -192,7 +192,8 @@ impl Flat {
 
     /// Puts what [`Flat::settle`] left into `tree`, whose links stand where they stood: its rates and velocities, what it answers with, and
     /// what its joints' loads are read from (`transmitted.rs`).
-    fn settle_into(self: Box<Self>, tree: &mut Tree) {
+    fn settle_into(mut self: Box<Self>, tree: &mut Tree) {
+        self.settled = true;
         for (l, p) in tree.links.iter_mut().zip(&self.parts) {
             let dy = &mut l.dyn_;
             let r = p.reach;

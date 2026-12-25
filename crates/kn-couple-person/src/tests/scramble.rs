@@ -65,7 +65,7 @@ fn hands_and_feet_go_up_thirty_three_degrees_on_rough_rock() {
 }
 
 /// Over the top of 20° they lie down on the level and get up, at the second try if the first roll fails (§1505). Told to stay on the way,
-/// they stay. From 48 places to start from 46 stand within 38 s, 41 before the balance was fitted anew (§1364); of these four one may not.
+/// they stay. From 48 places to start from 46 stand within 38 s, 41 before the balance was fitted anew (§1620); of these four one may not.
 #[test]
 fn over_the_top_they_stand_up() {
     let up = [1.42, 1.5, 1.53, 1.57].map(|far| {

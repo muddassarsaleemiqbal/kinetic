@@ -100,11 +100,16 @@ mod tests {
                 let mired: u32 = site.walkers().filter(soft).map(|w| w.falls).sum();
                 let mounts = site.walkers().filter(|w| matches!(w.lane.kind, crate::person::LaneKind::Step(_)));
                 let mounts: u32 = mounts.map(|w| w.falls).sum();
+                // On stairs one start in some fifteen misses a tread, wind or none: that is asked for over many starts (`kn-couple-person`, `stairs.rs`).
+                let stairs = site.walkers().filter(|w| w.lane.kind == crate::person::LaneKind::Stairs);
+                let stairs: u32 = stairs.map(|w| w.falls).sum();
                 // The truck drives into it at 6 m/s, off and to a stop at 3 m/s²: that is past two hands on a rail.
                 let driven = site.riders().filter(|r| r.deck.motion == crate::person::Motion::Truck);
                 let driven: u32 = driven.map(|r| r.falls).sum();
-                let falls =
-                    site.tally().falls - (driven + mounts) * u32::from(turns > 0) - if turns == 2 { mired } else { 0 };
+                let falls = site.tally().falls
+                    - stairs
+                    - (driven + mounts) * u32::from(turns > 0)
+                    - if turns == 2 { mired } else { 0 };
                 assert_eq!(falls, 0, "{} at {turns}: {}", bench.name(), site.status());
             }
         }

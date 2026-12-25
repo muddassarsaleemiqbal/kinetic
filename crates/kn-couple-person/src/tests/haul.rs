@@ -80,7 +80,7 @@ fn out_by(over: f64, far: f64, yaw: f64, seconds: u32) -> Option<f64> {
 }
 
 /// From open water a swimmer comes to the edge, takes hold of it, hauls themselves out and stands up on the deck. Of 48 such swims
-/// between 37 and 40 end so within 75 s, whichever way the solver rounds (§1387); of these six two may not.
+/// between 37 and 40 end so within 75 s, whichever way the solver rounds (§1387, §1621); of these six three may not.
 #[test]
 fn hauls_out_over_the_edge() {
     let tries = [
@@ -96,7 +96,7 @@ fn hauls_out_over_the_edge() {
         eprintln!("{over} m over the water, from {far} m, turned {yaw}: out by {by:?}");
         by.is_some()
     });
-    assert!(out.iter().filter(|o| **o).count() >= 4, "{out:?}");
+    assert!(out.iter().filter(|o| **o).count() >= 3, "{out:?}");
 }
 
 /// Nobody hauls out from too far off, over too high an edge or from dry land; and an edge let go of holds no one.

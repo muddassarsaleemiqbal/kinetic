@@ -30,9 +30,17 @@ pub fn overlap(a: &BodyEntry, pa: Pose, b: &BodyEntry, pb: Pose) -> Option<f64> 
 pub fn struck(body: &BodyEntry, pose: Pose, (from, to): (DVec3, DVec3), radius: f64) -> Option<f64> {
     let way = to - from;
     // Clear of the ball about the body whichever way it is turned: most of a scene's bodies.
-    let reach = body.shape.local_half_extents().length() + radius;
+    let half = body.shape.local_half_extents();
+    let reach = half.length() + radius;
     let along = kn_math::det::clamp((pose.position - from).dot(way) / way.length_squared().max(1e-300), 0.0, 1.0);
     if (from + way * along - pose.position).length() > reach {
+        return None;
+    }
+    // Or all of it beyond one side of the box about it: a floor under the hand that passes over it.
+    let near = half + DVec3::splat(radius * (1.0 + 1e-9) + 1e-9);
+    let into = |p: DVec3| pose.rotation.conjugate() * (p - pose.position);
+    let (a, b) = (into(from), into(to));
+    if a.min(b).cmpgt(near).any() || a.max(b).cmplt(-near).any() {
         return None;
     }
     let shape = body.collider.as_ref();

@@ -23,6 +23,7 @@ use inertia::{Inertia, Sym, across};
 mod inertia;
 mod momenta;
 mod omega;
+mod shoved;
 mod sprung;
 
 /// How a link hangs on.
@@ -121,6 +122,8 @@ pub(crate) struct Flat {
     ended: bool,
     answers: bool,
     joints: bool,
+    /// Whether its parts are as [`Flat::settle`] left them, their inertias found where the tree then stood.
+    settled: bool,
 }
 
 /// Where a tree keeps itself laid out ([`Tree::flat`]).
@@ -409,7 +412,7 @@ impl Flat {
             });
         }
         (flat.w, flat.v) = (tree.root_w, tree.root_v);
-        (flat.ended, flat.answers, flat.joints) = (false, false, false);
+        (flat.ended, flat.answers, flat.joints, flat.settled) = (false, false, false, false);
         flat.held = core::mem::take(&mut tree.held);
         Some(flat)
     }
@@ -424,7 +427,7 @@ impl Flat {
             (p.q, p.qd, p.pose) = (l.q, l.qd, l.pose);
         }
         (flat.w, flat.v) = (tree.root_w, tree.root_v);
-        (flat.ended, flat.answers, flat.joints) = (false, false, false);
+        (flat.ended, flat.answers, flat.joints, flat.settled) = (false, false, false, false);
         flat.held = core::mem::take(&mut tree.held);
         Some(flat)
     }
