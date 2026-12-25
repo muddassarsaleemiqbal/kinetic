@@ -58,6 +58,8 @@ pub struct ImplicitIsland {
     finer: u64,
     loop_gap: f64,
     lines: Vec<Line>,
+    /// Whether a part of it has no finite place or speed any more: it stands still from then on, and is a fault.
+    lost: bool,
 }
 
 impl ImplicitIsland {
@@ -165,6 +167,7 @@ impl ImplicitIsland {
             finer: 1,
             loop_gap: 0.0,
             lines: Vec::new(),
+            lost: false,
         }
     }
 
@@ -180,12 +183,17 @@ impl ImplicitIsland {
     }
 
     fn step(&mut self) -> Split {
+        // One crane of F's twenty-one flew apart and went on for hours at forty times a whole one's cost, and no run said so.
+        if self.lost {
+            return Split::default();
+        }
         let split = if self.steps.is_multiple_of(self.finer) || matches!(self.driver, Driver::Train(_)) {
             self.go(time_of(self.steps, self.dt), self.steps)
         } else {
             self.carry_on()
         };
         self.steps += 1;
+        self.lost = !self.solver.whole();
         split
     }
 
@@ -598,8 +606,10 @@ impl Scene for ImplicitScene {
                 FleetIsland::Implicit(imp) => {
                     m.network_size[0] += imp.coupled.net.node_count();
                     m.network_size[1] += imp.coupled.net.element_count();
+                    m.faults[0] += u64::from(imp.lost);
                     m.faults[1] += u64::from(imp.coupled.failures);
                     m.faults[2] += u64::from(imp.coupled.unconverged);
+                    m.faults[3] += imp.solver.stats().unsettled;
                     m.loop_gap = kn_math::det::max(m.loop_gap, imp.loop_gap);
                     m.folds[0] += u64::from(imp.coupled.short_stepped);
                     m.folds[1] += u64::from(imp.coupled.singular);

@@ -1,4 +1,5 @@
-use super::{Driver, ImplicitIsland};
+use super::{Driver, FleetIsland, ImplicitIsland, ImplicitScene};
+use crate::scene::Scene;
 use kn_math::DVec3;
 
 /// Scene A's crane alone, on the linearly implicit network step, is jerked by its hook, 5 MN down for a tenth of a second
@@ -23,4 +24,51 @@ fn a_jerked_crane_commits_its_fold_converged() {
     let c = &island.coupled;
     assert!(c.short_stepped > 0, "no fold");
     assert_eq!((c.failures, c.unconverged), (0, 0), "failed and unconverged solves");
+}
+
+/// Scene F's fourteenth crane, the one that flew apart 73 s in while light parts of its sling were not steadied for the load they come
+/// out with (decisions §1319 to §1551): run past that, its joints stay shut to half a millimetre, no part of it flies, and a step of its
+/// last ten seconds takes no more passes than one of the first ten once its hook is down. So a long run costs what a short one does.
+#[test]
+fn a_crane_that_works_for_long_stays_whole_and_costs_the_same() {
+    let mut island = ImplicitIsland::build(DVec3::new(90.0, 0.0, 60.0), 1, 14, 14, 1).unwrap();
+    let mut passes = [0; 2];
+    for step in 0_u32..18_000 {
+        let before = island.solver.stats().factorisations;
+        island.step();
+        let took = island.solver.stats().factorisations - before;
+        match step {
+            2_400..4_800 => passes[0] += took,
+            15_600.. => passes[1] += took,
+            _ => {}
+        }
+        if step % 40 == 0 {
+            let fastest =
+                (0..island.shapes.len()).map(|b| island.solver.body_velocity(b).0.length()).fold(0.0, f64::max);
+            let gap = island.solver.widest_gap();
+            assert!(gap < 5e-4 && fastest < 8.0, "step {step}: {gap} m open, {fastest} m/s");
+        }
+    }
+    assert!(passes[1] * 5 <= passes[0] * 6, "passes in ten seconds, first and last: {passes:?}");
+}
+
+/// A machine a part of which is nowhere is a fault, and takes no more time.
+#[test]
+fn a_machine_that_is_lost_is_counted_and_stands() {
+    let mut scene = ImplicitScene::new(
+        vec![FleetIsland::Implicit(Box::new(ImplicitIsland::build(DVec3::ZERO, 1, 1, 1, 1).unwrap()))],
+        4,
+    );
+    let _ = scene.step_frame();
+    assert_eq!(scene.metrics().faults[0], 0);
+    let FleetIsland::Implicit(crane) = &mut scene.islands[0] else { panic!("not a crane") };
+    let Driver::Crane { watch: (hook, _), .. } = crane.driver else { panic!("not a crane") };
+    let at = crane.solver.body_pose(hook).0;
+    crane.solver.apply_force(hook, DVec3::splat(f64::NAN), at);
+    let _ = scene.step_frame();
+    let FleetIsland::Implicit(crane) = &scene.islands[0] else { panic!("not a crane") };
+    let steps = crane.solver.stats().steps;
+    let _ = scene.step_frame();
+    let FleetIsland::Implicit(crane) = &scene.islands[0] else { panic!("not a crane") };
+    assert_eq!((scene.metrics().faults[0], crane.solver.stats().steps), (1, steps));
 }

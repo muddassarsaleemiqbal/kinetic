@@ -37334,3 +37334,27 @@ wants the time to do properly rather than the end of a long day. Reverted whole;
 **Measured** (cloud Xeon 2.1 GHz, 4 threads, runs in turn, 60 frames after 60). A-monster 9.9 to 8.7 ms a frame (five of each), its physics 7.0 to 6.2; B-fleet 12.0 to 11.6 (five); I-vehicle's physics 3.27 to 3.16 (three); A-machine 3.03 to 2.99 (five). Every one of them, and F-everything, comes to the same hash.
 
 **Tests.** The factor split in three solves bit for bit as the whole one, by the shares in turn and side by side (`kkt/tests.rs`); a chain whose pins have no idle row swings bit for bit as one whose pins have it, before one of them is driven and after (`hold/tests.rs`).
+
+## 1557. A machine that is lost is a fault, and stands (`kn-stress` `implicit/scene.rs`; gate row S3) (2026-12-25)
+
+**The question.** F-everything took 20 ms a frame at first and 42 on the average of its first 5,000 frames, then 190 to 326 over four hours, in the
+builds from §1319 (a87d87ba) on, and main of the same afternoon did not. What grew?
+
+**What was found.** Not sleep: its cranes stand on `kn-implicit` by themselves, in no world. A trace of every fiftieth frame named one of
+its twenty-one: the fourteenth's sling swung its shackles at 4, 6, then 10 m/s from frame 3,300 on, its joints up to 1.4 mm open, and at
+4,350 it flew apart, 5·10⁹ m/s and a step later no numbers at all. A crane of no numbers goes through every pass of every step: 33 ms each,
+forty times a whole one. Over hours one crane after another went. It is what §1551 mended the same day, found there with a jerked sling:
+light parts steadied for the load of the step before. With it the same crane stays shut to a tenth of a millimetre.
+
+The other half was ours to mend still: every one of those runs said "0 faulted". A world counts a tree whose motion is lost and stops it; the
+scenes that step `kn-implicit` alone never asked.
+
+**What it does now.** After each step a machine is asked whether every part of it has a finite place and speed. One that has not stands from
+then on, takes no time, and is a fault in the scene's count, which the bench allows none of; steps that ran out of passes are counted beside
+the worlds' unsettled ones. Asking costs one look at each of a crane's 800 parts a step.
+
+**What the scene's own rise is.** On main a crane takes 317 factorisations in 200 steps over the first 500 frames, 508 over the next 500 and
+500 to 530 from there to frame 4,700: its hook comes down and its load lies. So the first minutes of a long run are cheaper than the rest.
+
+**Tests.** `implicit/scene/tests.rs`: that crane for 75 s, its joints shut to half a millimetre, no part over 8 m/s, and no more passes a step in its
+last ten seconds than a fifth over those of its first; a crane pushed by a force that is no number is one fault and is not stepped again.

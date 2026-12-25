@@ -30,6 +30,7 @@ impl ImplicitScene {
                 FleetIsland::Implicit(imp) => {
                     let bytes = reader.next().ok_or("too few saves")?;
                     imp.solver = Solver::restore(bytes).map_err(|e| format!("reading a machine solver: {e}"))?;
+                    imp.lost = !imp.solver.whole();
                     load_network(&mut imp.coupled.net, &mut reader)?;
                 }
                 FleetIsland::Stage(s) => load_stage(&mut s.stage, &mut reader)?,
