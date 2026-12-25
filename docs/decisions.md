@@ -37165,3 +37165,25 @@ measurements are taken, and a change that buys nothing there costs them all a re
 **Left.** The vector form of this, where the eight lanes' arms and drifts are computed as `Wide`s rather than
 gathered from scalars, is a different piece of work and is not measured here. What this says is only that the
 gather is not what the time goes on.
+## §1650 The settling clock is not ours to halve (2026-12-25, speed T2; decision numbers 1650 to 1659 are the main build's)
+
+Soil settles twice in each tick of 60 Hz (`RELAX_PASSES = 2`), and the settling is 19.3 % of T2's whole run, 620
+passes over its bench. One pass a tick instead of two measures well: T2's ground step 84,254,983 instructions to
+77,399,665 (−8.1 %), its clock 21.8 to 19.5 ms (−10.5 %), T3-dozer 4.24 to 4.06 (−4 %), T1 and T4 inside the noise.
+That is the second largest lever I have found in T2 and it passes the 8 % bar.
+
+It is still refused, because the design already chose this number for what a player sees. `design/terrain.md` §4.3
+records why the transfer rule was changed in the first place: under the old rule a heap "visibly melted for seconds",
+7.4 s of game time for a 1.2 m³ bucket dump and 46 s for an 18 m³ truck load AT ONE PASS A TICK. The half-excess rule
+brought those to 1.2 s and 7.4 s at one pass, and to 0.6 s and 3.7 s at two. So two passes is half of what the eye was
+given, and going back to one doubles the melting that the rule was written to stop: a bucket dump slumping for 1.2 s
+and a truck load for 7.4 s.
+
+A berm is not a heap, and that is why the lever looked free in T2. Measured on its own: a 0.05 m berm of the size a
+tyre throws up settles in ONE pass, a 0.15 m pile in six (loam; five for clay, six for sand), with 60 % of its fall in
+the first pass. So in T2 nothing visible would change. But the constant is the whole engine's, and the scenes that
+dump and dig are the ones it was set for.
+
+Refused, and not by a feeling: the gain is 10 % of one scene's ground, against doubling a settling time that the design
+tuned by eye and wrote down. The way to T2's budget is level of detail, which is the user's to decide, and that is
+where it stands.
