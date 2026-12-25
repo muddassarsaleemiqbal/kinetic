@@ -13,7 +13,7 @@
 
 use kn_math::{DQuat, DVec3, rotation_vector};
 use kn_person_body::{Joint, Segment};
-use kn_physics::{BodyId, ExternalKind, ExternalRowId, RowSide, World};
+use kn_physics::{BodyId, ExternalKind, ExternalRowId, Film, RowSide, World};
 
 use crate::rig::{Person, RowSet, is_arm};
 use crate::statics::Support;
@@ -121,6 +121,40 @@ const CAP: f64 = 0.05;
 /// How much more a muscle holds while it is drawn out than standing: 1.4 (Zajac, *Crit. Rev. Biomed. Eng.* 17, 1989).
 pub(crate) const DRAWN: f64 = 1.4;
 
+/// What a person's drives, and the soles of their boots, are set to for the coming step: worked out from the world as it
+/// stands ([`Person::orders`]), each person's beside the others', and put on it in turn ([`Person::follow`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Orders(Set);
+
+/// How orders are given.
+#[derive(Clone, Debug, PartialEq)]
+enum Set {
+    /// Each thing to be set, in turn.
+    Each(Vec<Order>),
+    /// A posture, whose drives are worked out only as it is held.
+    Posture(Box<Posture>),
+}
+
+impl From<Posture> for Orders {
+    /// To hold `posture` ([`Person::hold`]) once they are followed: for one whose world changes before that.
+    fn from(posture: Posture) -> Self {
+        Self(Set::Posture(Box::new(posture)))
+    }
+}
+
+/// One thing to be set.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Order {
+    /// What is on a boot's sole.
+    Film(BodyId, Film),
+    /// A row's direction.
+    Side(ExternalRowId, RowSide),
+    /// A row's kind.
+    Row(ExternalRowId, ExternalKind),
+    /// The stance row of the left foot (0) or the right (1) against the ground it stands on.
+    Stance(usize, BodyId, [RowSide; 2], ExternalKind),
+}
+
 impl Person {
     /// Sets every drive row for `posture`, from the bodies' poses now. A row is set again only when its gains or
     /// caps change, its axis has turned with the parent, or the position it carries has strayed from the error:
@@ -128,16 +162,63 @@ impl Person {
     pub fn hold(&mut self, world: &mut World, posture: &Posture) {
         self.breathe(world);
         self.hold_the_edge(world);
-        self.tread(world);
+        let orders = self.set_out(world, posture);
+        self.set(world, orders);
+    }
+
+    /// What [`Person::hold`] would set for `posture`, the world not touched, for [`Person::follow`] to set: the two are
+    /// the same as `hold`, bit for bit, whoever else's orders are worked out or followed in between (decisions §1380).
+    /// One who is hauling themselves out of the water, whose hands take hold of the world as they go, only holds the
+    /// posture later.
+    pub fn orders(&mut self, world: &World, posture: Posture) -> Orders {
+        if self.haul.is_some() {
+            return posture.into();
+        }
+        self.breathe(world);
+        Orders(Set::Each(self.set_out(world, &posture)))
+    }
+
+    /// Sets what [`Person::orders`] worked out.
+    pub fn follow(&mut self, world: &mut World, orders: Orders) {
+        match orders.0 {
+            Set::Each(orders) => self.set(world, orders),
+            Set::Posture(posture) => self.hold(world, &posture),
+        }
+    }
+
+    /// Sets each of `orders`.
+    fn set(&mut self, world: &mut World, orders: Vec<Order>) {
+        for order in orders {
+            match order {
+                Order::Film(body, film) => {
+                    world.set_film(body, film);
+                }
+                Order::Side(row, side) => {
+                    world.set_external_row_sides(row, &[side]);
+                }
+                Order::Row(row, kind) => {
+                    world.set_external_row(row, kind);
+                }
+                Order::Stance(side, ground, sides, kind) => self.stand_on(world, (side, ground), &sides, kind),
+            }
+        }
+    }
+
+    /// The drives, stops and soles for `posture`, as orders.
+    fn set_out(&mut self, world: &World, posture: &Posture) -> Vec<Order> {
+        // A step's own: some ten rows, those of the feet above all.
+        let mut orders = Vec::with_capacity(16);
+        self.tread(world, &mut orders);
         let statics = {
             let g = posture.gravity.unwrap_or(world.settings().gravity);
             self.static_torques_under(world, &posture.feet, &posture.hands, g)
         };
         let grounds = [Segment::FootLeft, Segment::FootRight].map(|foot| self.ground_under(world, foot));
         for (joint, torque) in Joint::ALL.iter().zip(statics) {
-            self.hold_joint(world, (*joint, torque), posture, grounds);
+            self.hold_joint((world, &mut orders), (*joint, torque), posture, grounds);
         }
-        self.hold_stops(world);
+        self.hold_stops(world, &mut orders);
+        orders
     }
 
     /// The error of `joint` from `posture`, world rotation vector.
@@ -187,10 +268,10 @@ impl Person {
         }
     }
 
-    /// Sets `joint`'s rows for `posture` over its static torque, each foot on its ground in `grounds`, if it has one.
+    /// Orders `joint`'s rows for `posture` over its static torque, each foot on its ground in `grounds`, if it has one.
     fn hold_joint(
         &mut self,
-        world: &mut World,
+        (world, orders): (&World, &mut Vec<Order>),
         (joint, statics): (Joint, DVec3),
         posture: &Posture,
         grounds: [Option<BodyId>; 2],
@@ -225,8 +306,12 @@ impl Person {
             _ => None,
         };
         let standing = match joint {
-            Joint::AnkleLeft => self.stance(world, 0, posture.ankle_torques.first().copied().flatten().zip(grounds[0])),
-            Joint::AnkleRight => self.stance(world, 1, posture.ankle_torques.get(1).copied().flatten().zip(grounds[1])),
+            Joint::AnkleLeft => {
+                self.stance(orders, 0, posture.ankle_torques.first().copied().flatten().zip(grounds[0]))
+            }
+            Joint::AnkleRight => {
+                self.stance(orders, 1, posture.ankle_torques.get(1).copied().flatten().zip(grounds[1]))
+            }
             _ => false,
         };
         // A twist spring is slack only while both feet stand, asked to and down: on one foot, the ground's grip alone
@@ -258,7 +343,7 @@ impl Person {
             // A standing foot's pitch is the stance row's and its yaw the ground's: a twist spring there fights the
             // other foot's through the pelvis, and the preload walked the person 1.7 mm in 9 s on its friction.
             if standing && (k == 0 || (k == 2 && both)) {
-                self.slacken(world, (i, k), (row, along));
+                self.slacken(orders, (i, k), (row, along));
                 continue;
             }
             let want = RowSet { axis: along, stiffness: g.stiffness, damping: g.damping, least, most };
@@ -274,10 +359,10 @@ impl Person {
                 continue;
             }
             if turned && !hinge {
-                world.set_external_row_sides(row, &[RowSide::Joint { joint: id, j: along }]);
+                orders.push(Order::Side(row, RowSide::Joint { joint: id, j: along }));
             }
             let kind = ExternalKind::Compliant { stiffness: g.stiffness, damping: g.damping, position: x, least, most };
-            world.set_external_row(row, kind);
+            orders.push(Order::Row(row, kind));
             if let Some(slot) = self.set.get_mut(i).and_then(|r| r.get_mut(k)) {
                 *slot = Some(if turned || last.is_none() {
                     want
@@ -291,25 +376,25 @@ impl Person {
 
 impl Person {
     /// Makes the drive row `row` (joint `i`'s `k`th) about `along` slack: a token spring held at no force.
-    fn slacken(&mut self, world: &mut World, (i, k): (usize, usize), (row, along): (ExternalRowId, DVec3)) {
-        let slack = RowSet { axis: along, stiffness: f64::NAN, damping: 0.0, least: 0.0, most: 0.0 };
+    fn slacken(&mut self, orders: &mut Vec<Order>, (i, k): (usize, usize), (row, along): (ExternalRowId, DVec3)) {
+        let loose = RowSet { axis: along, stiffness: f64::NAN, damping: 0.0, least: 0.0, most: 0.0 };
         let last = self.set.get(i).and_then(|r| r.get(k)).copied().flatten();
         if last.is_none_or(|l| l.most != 0.0 || !l.stiffness.is_nan()) {
-            let kind = ExternalKind::Compliant { stiffness: 1.0, damping: 0.0, position: 0.0, least: 0.0, most: 0.0 };
-            world.set_external_row(row, kind);
+            orders.push(Order::Row(row, slack()));
             if let Some(slot) = self.set.get_mut(i).and_then(|r| r.get_mut(k)) {
-                *slot = Some(slack);
+                *slot = Some(loose);
             }
         }
     }
 
-    /// Sets foot `side`'s stance row to a torque on its shank against the ground it stands on, making the row if the
-    /// ground is new; slackens it if there is no torque or no ground. Whether the torque is carried.
-    fn stance(&mut self, world: &mut World, side: usize, torque: Option<(DVec3, BodyId)>) -> bool {
+    /// Orders foot `side`'s stance row to a torque on its shank against the ground it stands on, or slack if there is no
+    /// torque or no ground. Whether the torque will be carried: a row on two bodies that touch is refused only for
+    /// a torque that is no number.
+    fn stance(&self, orders: &mut Vec<Order>, side: usize, torque: Option<(DVec3, BodyId)>) -> bool {
         let shank = if side == 0 { Segment::ShankLeft } else { Segment::ShankRight };
         let (Some((t, ground)), Some(shank)) = (torque, self.body(shank)) else {
             if let Some((row, _)) = self.stance_rows.get(side).copied().flatten() {
-                world.set_external_row(row, slack());
+                orders.push(Order::Row(row, slack()));
             }
             return false;
         };
@@ -320,10 +405,21 @@ impl Person {
             RowSide::Body { body: ground, force: DVec3::ZERO, point: DVec3::ZERO, moment: -axis },
         ];
         let kind = ExternalKind::Compliant { stiffness: 1.0, damping: 0.0, position: 0.0, least: size, most: size };
-        let existing = self.stance_rows.get(side).copied().flatten();
-        let row = match existing {
+        orders.push(Order::Stance(side, ground, sides, kind));
+        t.is_finite()
+    }
+
+    /// Sets foot `side`'s stance row on `ground`, making it if the ground is new.
+    fn stand_on(
+        &mut self,
+        world: &mut World,
+        (side, ground): (usize, BodyId),
+        sides: &[RowSide; 2],
+        kind: ExternalKind,
+    ) {
+        let row = match self.stance_rows.get(side).copied().flatten() {
             Some((row, on)) if on == ground => {
-                world.set_external_row_sides(row, &sides);
+                world.set_external_row_sides(row, sides);
                 world.set_external_row(row, kind);
                 Some(row)
             }
@@ -331,13 +427,12 @@ impl Person {
                 if let Some((old, _)) = other {
                     world.remove_external_row(old);
                 }
-                world.add_external_row(&sides, kind).ok()
+                world.add_external_row(sides, kind).ok()
             }
         };
         if let Some(slot) = self.stance_rows.get_mut(side) {
             *slot = row.map(|r| (r, ground));
         }
-        row.is_some()
     }
 
     /// The body a foot stands on: the one its contacts press hardest, not one of the person's own.

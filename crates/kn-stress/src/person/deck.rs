@@ -6,7 +6,7 @@
 //! (`F = c (v_want − v)`, implicit), as PER-03's tests build it. The worker joins the deck's island (two-way): the
 //! one-way staggered coupling of `person.md` §5 is not built yet.
 
-use kn_couple_person::{Person, Posture};
+use kn_couple_person::{Orders, Person, Posture};
 use kn_math::{DQuat, DVec3, det};
 use kn_person::body::{Build, Layout, Segment};
 use kn_physics::{
@@ -252,6 +252,15 @@ pub struct Rider {
     pub falls: u32,
 }
 
+/// What a rider goes to do in a step.
+#[derive(Clone, Debug)]
+pub(crate) enum Look {
+    /// Hold a posture.
+    Holds(Orders),
+    /// Take hold of the rail a hand has come to, and then hold the posture.
+    Takes(Box<Posture>),
+}
+
 impl Rider {
     /// A worker standing on `deck` at `spot` from its centre, facing `facing` (a horizontal unit vector; side-on to
     /// a truck's motion with the feet 0.30 m apart when `wide`), in collision group `group`. Facing along
@@ -281,20 +290,31 @@ impl Rider {
 
     /// Sets the drives for the next step.
     pub fn control(&mut self, world: &mut World) {
-        let posture = self.look(world);
-        self.act(world, posture);
+        let look = self.look(world);
+        self.act(world, look);
     }
 
-    /// The posture they balance in, from the world as the last step left it ([`super::walker::Walker::look`]).
-    pub(crate) fn look(&mut self, world: &World) -> Posture {
-        self.person.balance_posture(world, self.facing)
+    /// The posture they balance in, their hands on the rail where there is one, and what it sets their drives to, from
+    /// the world as the last step left it ([`super::walker::Walker::look`]).
+    pub(crate) fn look(&mut self, world: &World) -> Look {
+        let mut posture = self.person.balance_posture(world, self.facing);
+        if let Some(rail) = self.rail.as_ref().filter(|_| self.fallen.is_none())
+            && rail.reach(world, &mut self.person, (self.facing, self.deck.top(world)), &mut posture)
+        {
+            return Look::Takes(Box::new(posture));
+        }
+        Look::Holds(self.person.orders(world, posture))
     }
 
-    /// Sets the drives for `posture`, their hands on the rail where there is one.
-    pub(crate) fn act(&mut self, world: &mut World, mut posture: Posture) {
+    /// Does what they looked to do.
+    pub(crate) fn act(&mut self, world: &mut World, look: Look) {
+        let mut posture = match look {
+            Look::Holds(orders) => return self.person.follow(world, orders),
+            Look::Takes(posture) => posture,
+        };
         let top = self.deck.top(world);
-        if let Some(rail) = self.rail.as_mut().filter(|_| self.fallen.is_none()) {
-            rail.hold(world, &mut self.person, (self.facing, top), &mut posture);
+        if let Some(rail) = &mut self.rail {
+            rail.take_hold(world, &mut self.person, (self.facing, top), &mut posture);
         }
         self.person.hold(world, &posture);
     }

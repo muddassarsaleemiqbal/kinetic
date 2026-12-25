@@ -3800,6 +3800,7 @@ dependencies = [
  "kn-terrain-soil",
  "kn-units",
  "kn-weather-lightning",
+ "rayon",
  "serde",
 ]
 

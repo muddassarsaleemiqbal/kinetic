@@ -5,6 +5,10 @@
 //! joints and 3,700 muscle rows, brought back each time from the core that last wrote them. They are looked through once now, side
 //! by side, as the step begins, and what was found is read from there (decisions §1376). None of it changes before the step's
 //! end: a joint breaks after the last substep, and every change from outside comes between steps.
+//!
+//! Most steps change none of it, so it stands from step to step until the world's structure is edited or a row or a drive
+//! becomes another kind of thing ([`Roster::told_of`], [`Roster::drives`]): a muscle row set anew each step to a new position is
+//! a spring still (decisions §1380). A debug build looks through them all the same, and compares.
 
 use rayon::prelude::*;
 
@@ -24,6 +28,8 @@ pub(crate) const NO_TREE: u32 = u32::MAX;
 pub struct Roster {
     /// Whether it stands for the step under way.
     pub called: bool,
+    /// The world's structure it was called at, while it still tells the truth.
+    at: Option<u64>,
     /// The loop joints.
     pub loops: Vec<usize>,
     /// The joints in trees with a drive or a drive's damping.
@@ -141,6 +147,60 @@ impl Roster {
         self.called = true;
     }
 
+    /// Takes the roster of a world of this `structure` for the step under way: the last one, if it still stands.
+    pub fn keep_or_call(
+        &mut self,
+        structure: u64,
+        joints: &[JointEntry],
+        externals: &[ExternalEntry],
+        bodies: &[BodyEntry],
+    ) {
+        if self.at == Some(structure) {
+            self.called = true;
+            debug_assert!(self.agrees(joints, externals, bodies), "a kept roster is not the step's");
+        } else {
+            self.call(joints, externals, bodies);
+            self.at = Some(structure);
+        }
+    }
+
+    /// Whether looking through them all again finds the same.
+    fn agrees(&self, joints: &[JointEntry], externals: &[ExternalEntry], bodies: &[BodyEntry]) -> bool {
+        let mut fresh = Self::default();
+        fresh.call(joints, externals, bodies);
+        self.loops == fresh.loops
+            && self.driven == fresh.driven
+            && self.in_trees == fresh.in_trees
+            && self.sides == fresh.sides
+            && self.on_bodies == fresh.on_bodies
+            && self.rated == fresh.rated
+            && (self.soft, self.told) == (fresh.soft, fresh.told)
+    }
+
+    /// No longer trusted: the next step looks through them all.
+    pub const fn forget(&mut self) {
+        (self.called, self.at) = (false, None);
+    }
+
+    /// An external row of kind `was` is now of kind `is`: another roster only if it is another sort of row.
+    pub fn told_of(&mut self, was: ExternalKind, is: ExternalKind) {
+        let sort = |k: ExternalKind| {
+            (holds_rate(k), matches!(k, ExternalKind::Compliant { .. }), matches!(k, ExternalKind::Series { .. }))
+        };
+        if sort(was) != sort(is) {
+            self.at = None;
+        }
+    }
+
+    /// A joint's drive and its damping were `was` and now are `is`: another roster only if it is driven now and was not, or the
+    /// other way round.
+    pub fn drives(&mut self, was: (f64, f64), is: (f64, f64)) {
+        let any = |(effort, damping): (f64, f64)| effort != 0.0 || damping != 0.0;
+        if any(was) != any(is) {
+            self.at = None;
+        }
+    }
+
     /// Forgets the step.
     fn clear(&mut self) {
         self.loops.clear();
@@ -149,7 +209,7 @@ impl Roster {
         self.sides.clear();
         self.on_bodies.clear();
         self.rated.clear();
-        (self.called, self.soft, self.told) = (false, false, false);
+        (self.called, self.at, self.soft, self.told) = (false, None, false, false);
     }
 }
 

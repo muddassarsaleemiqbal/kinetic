@@ -35019,6 +35019,35 @@ edge and crosses once it has gone by, where it asked for one who stands still: t
 and stroll along the lane while they wait.
 
 **Not done.** Full bodies turn and stop, and don't sidestep yet.
+## §1380 People are told what their muscles do side by side, and what a world is made of is asked again only when it has changed (2026-12-25, speed, the people's scenes)
+
+**Where a step's time stands.** A timeline of one step of P1 (a hundred people, 1,500 links) on four threads, built with the
+profile feature: 31.4 ms, of which 23.4 are the solver's passes, shared well, and about 8 lie in some fifteen small parts between the
+big loops that one thread does alone while three wait. The largest of those were two.
+
+**The people's orders.** §1369 let everyone look at the world side by side, but each then set their own drives in turn, since
+setting them needs the world: 1.4 ms a step of one thread, nearly all of it spent working out what to set, not setting it (the
+joints' errors, the static torques, which rows have strayed). So `Person::orders(&World, Posture) -> Orders` works out what
+`Person::hold` would set and touches nothing, side by side, and `Person::follow(&mut World, Orders)` sets it, in turn: some ten
+rows a person. `hold` is the two in one, so there is one law. What anybody sets is nothing that another's look reads, within one step.
+Someone who hauls themselves out of the water, whose hands take hold of the world as they go, is given the posture to hold later.
+The crowd's near bodies, the walkers of the site, the riders of the platforms and those on the rails go by it.
+
+**The roster.** §1374 asked every joint and external row once a step what it is. A world whose joints and rows are what they
+were a step ago is not asked at all now: the roster is kept with the world's structure number, and what changes a row's kind or
+a joint's drive says so to it where that makes it another sort of row (a spring that becomes a clutch, a drive switched on). A debug
+build looks through them all the same each step and compares.
+
+**What it does**, medians of two rounds in turn on one cloud machine with four cores, after 60 frames, 16 frames, against main
+f92ff4d5: P1 95.6 to 88.8 ms a frame, P2 28.5 to 25.3, P3 28.4 both. The statics cost less by the way: the table of
+which segments hang beyond each joint is made once, and the centres are read once.
+
+**The same results** to the bit in the scenes compared, on one thread and on four: P1 to P5, and thirty others (the engines, the
+machines, the pile, the collapse's neighbours, the ground, the weather, the town).
+
+**Not done.** The other small parts: the forces held through the free motion, what is put down after a substep, the sleep
+update, the search's lists; and the balance itself, which reads the centre of mass eight times a step.
+
 ## 1455. The biased pass's sweeps get their own cap, left at the relaxing pass's 32 (`kn_constraint::Settings::bias_sweeps`; `lone/stages.rs`; scene G) (2026-12-25)
 
 **Context.** Four of every five solver sweeps a step belong to the BIASED pass: 10,296 a step against the relaxing

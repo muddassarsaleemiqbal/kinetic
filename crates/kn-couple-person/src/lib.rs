@@ -88,7 +88,7 @@ pub mod water;
 pub mod wield;
 pub mod wind;
 
-pub use hold::Posture;
+pub use hold::{Orders, Posture};
 pub use rig::{BOOT, CLOTHED, Gain, Person, SpawnError};
 pub use step::Landing;
 

@@ -99,8 +99,8 @@ impl World {
         phase("merge", || self.merge_marked());
         phase("reload", || self.reload_step(self.settings.detect_steps.max(1)));
         phase("roster", || {
-            self.lone.roster.called = false;
-            self.scene().call_roster();
+            let structure = self.structure();
+            self.lone.roster.keep_or_call(structure, &self.joints, &self.externals, &self.bodies);
         });
         // A world with nothing awake and nothing changed through its interface since its last step moves nothing in
         // this one: a sleeper wakes only when an awake body touches it, and every input from outside (a force, a
@@ -431,7 +431,7 @@ impl World {
         let was = self.structure();
         self.break_members();
         if self.structure() != was {
-            self.lone.roster.called = false;
+            self.lone.roster.forget();
             self.scene().call_roster();
         }
     }

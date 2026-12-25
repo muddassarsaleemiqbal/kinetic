@@ -325,8 +325,10 @@ impl World {
         }
         // The packed bodies' state no longer matches the trees.
         self.lone.resident = false;
+        let was = (j.drive, j.drive_damping);
         j.drive = if finite { effort } else { 0.0 };
         j.drive_damping = if finite { kn_math::det::max(damping, 0.0) } else { 0.0 };
+        self.lone.roster.drives(was, (j.drive, j.drive_damping));
         if !finite {
             self.refused += 1;
         }

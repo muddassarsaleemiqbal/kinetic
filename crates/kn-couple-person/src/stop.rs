@@ -15,6 +15,7 @@ use kn_math::{DVec3, det, rotation_vector};
 use kn_person_body::Joint;
 use kn_physics::{ExternalKind, RowSide, World};
 
+use crate::hold::Order;
 use crate::rig::Person;
 
 /// How far the carried gap may stray from the ankle's measured one before the row is set again, rad.
@@ -92,9 +93,9 @@ impl Person {
         }
     }
 
-    /// Sets each ankle's stop from the ankle as it stands: again only when its axis has turned or the gap it carries
+    /// Orders each ankle's stop from the ankle as it stands: again only when its axis has turned or the gap it carries
     /// has strayed from the ankle's own, as [`crate::hold`] sets the drives.
-    pub(crate) fn hold_stops(&mut self, world: &mut World) {
+    pub(crate) fn hold_stops(&mut self, world: &World, orders: &mut Vec<Order>) {
         for (side, joint) in [Joint::AnkleLeft, Joint::AnkleRight].into_iter().enumerate() {
             let (Some(Some((row, last))), Some((sides, axis, gap))) =
                 (self.stops.get(side).copied(), self.stop_now(world, joint))
@@ -104,10 +105,10 @@ impl Person {
             let carried = world.external_row_position(row).unwrap_or(f64::INFINITY);
             let turned = last.angle_between(axis) > TURN;
             if turned {
-                world.set_external_row_sides(row, &[sides]);
+                orders.push(Order::Side(row, sides));
             }
             if turned || (carried - gap).abs() > STRAY {
-                world.set_external_row(row, stop(gap));
+                orders.push(Order::Row(row, stop(gap)));
             }
             if turned && let Some(slot) = self.stops.get_mut(side) {
                 *slot = Some((row, axis));

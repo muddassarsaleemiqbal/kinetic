@@ -8,6 +8,8 @@
 //! ankle's pitch drive being slack and the balance torque passing from the ground to the shank ([`crate::hold`]), so
 //! the leg feels the foot's weight only as a load through the ankle.
 
+use std::sync::LazyLock;
+
 use kn_math::DVec3;
 use kn_person_body::{Joint, Segment};
 use kn_physics::World;
@@ -64,24 +66,18 @@ impl Person {
     ) -> [DVec3; 14] {
         let lifted = self.lifted(world);
         let mut out = [DVec3::ZERO; 14];
-        let centres: Vec<Option<DVec3>> =
-            Segment::ALL.iter().map(|s| self.body(*s).and_then(|b| world.pose(b)).map(|p| p.position)).collect();
+        // Where each segment's weight acts: a standing foot's is a load at its ankle (§367).
+        let centres = Segment::ALL.map(|s| match s {
+            Segment::FootLeft if feet.first().is_some_and(Option::is_some) => self.ankle(world, Joint::AnkleLeft),
+            Segment::FootRight if feet.get(1).is_some_and(Option::is_some) => self.ankle(world, Joint::AnkleRight),
+            _ => self.body(s).and_then(|b| world.pose(b)).map(|p| p.position),
+        });
         for (joint, slot) in Joint::ALL.iter().zip(out.iter_mut()) {
             let Some(a) = self.anchor(world, *joint) else { continue };
             let mut moment = DVec3::ZERO;
-            for (s, c) in Segment::ALL.iter().zip(&centres) {
-                // A standing foot's weight is a load at its ankle (§367).
-                let at = match s {
-                    Segment::FootLeft if feet.first().is_some_and(Option::is_some) => {
-                        self.ankle(world, Joint::AnkleLeft)
-                    }
-                    Segment::FootRight if feet.get(1).is_some_and(Option::is_some) => {
-                        self.ankle(world, Joint::AnkleRight)
-                    }
-                    _ => *c,
-                };
-                if let (Some(c), Some(body)) = (at, self.layout.segment(*s))
-                    && beyond(*s, *joint)
+            for (s, c) in Segment::ALL.iter().zip(centres) {
+                if beyond(*s, *joint)
+                    && let (Some(c), Some(body)) = (c, self.layout.segment(*s))
                 {
                     let lift = lifted.get(s.index()).copied().unwrap_or(0.0);
                     moment += (c - a).cross(g * body.mass.value() + DVec3::Y * lift);
@@ -117,6 +113,14 @@ impl Person {
 
 /// Whether `segment` lies beyond `joint` in the tree rooted at the pelvis.
 pub(crate) fn beyond(segment: Segment, joint: Joint) -> bool {
+    /// By segment, then by joint: it is asked some 300 times for each person each step.
+    static BEYOND: LazyLock<[[bool; 14]; 15]> =
+        LazyLock::new(|| Segment::ALL.map(|s| Joint::ALL.map(|j| climbs(s, j))));
+    BEYOND.get(segment.index()).and_then(|of| of.get(joint.index())).copied().unwrap_or(false)
+}
+
+/// The same, found by going up the tree from `segment`.
+fn climbs(segment: Segment, joint: Joint) -> bool {
     let mut s = segment;
     for _ in 0..15 {
         if s == joint.child() {

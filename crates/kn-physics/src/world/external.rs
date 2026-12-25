@@ -125,6 +125,7 @@ impl World {
             if e.kind == kind && (e.moved == 0.0 || !holds_position(kind)) {
                 return true;
             }
+            self.lone.roster.told_of(e.kind, kind);
             e.kind = kind;
             e.moved = 0.0;
         }
@@ -189,6 +190,7 @@ impl World {
         }
         if e.line.is_some() != follows {
             e.line = along.filter(|_| follows).map(DVec3::length);
+            self.lone.roster.forget();
             // Its position as it stands is measured from here on.
             e.kind = moved_kind(e.kind, e.moved);
             e.moved = 0.0;

@@ -156,7 +156,7 @@ impl World {
                 }
             }
             before.merge_marked();
-            before.lone.roster.called = false;
+            before.lone.roster.forget();
             before.scene().call_roster();
             before.find_kicks();
             before.detect_contacts();

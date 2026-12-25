@@ -37,6 +37,11 @@ pub struct Rail {
     grasps: [Option<Grasp>; 2],
 }
 
+/// Whether `person`'s hand has come to its grip `at`.
+fn comes_to(world: &World, person: &Person, at: &(Side, Grip)) -> bool {
+    person.grip_point(world, at.0).is_some_and(|p| (p - at.1.point).length() < CLOSES)
+}
+
 impl Rail {
     /// A rail fixed on `bed` (its top `top` up, world) across the way `facing` of a rider standing at `at`, which their
     /// collision group `group` passes through as the hands close on it.
@@ -85,16 +90,40 @@ impl Rail {
         Some([(Side::Left, middle - right), (Side::Right, middle + right)].map(|(s, point)| (s, Grip { point, hand })))
     }
 
-    /// Reaches `person`'s hands to the rail in `posture`, takes hold with each as it comes to it, and has the hands
-    /// carry what the feet on the bed (its top `top` up) cannot.
-    pub fn hold(&mut self, world: &mut World, person: &mut Person, (facing, top): (DVec3, f64), posture: &mut Posture) {
+    /// Reaches `person`'s hands to the rail in `posture`, and has the hands that hold it carry what the feet on the bed
+    /// (its top `top` up) cannot. Whether one has come to it and is still to take hold ([`Rail::take_hold`]).
+    #[must_use]
+    pub fn reach(
+        &self,
+        world: &World,
+        person: &mut Person,
+        (facing, top): (DVec3, f64),
+        posture: &mut Posture,
+    ) -> bool {
+        let Some(grips) = self.grips(world, facing) else { return false };
+        for (side, grip) in &grips {
+            let _ = person.reach_posture(world, *side, grip, Radians::new(LEAN), posture);
+        }
+        if grips.iter().zip(&self.grasps).any(|(at, held)| held.is_none() && comes_to(world, person, at)) {
+            return true;
+        }
+        posture.hands = person.hold_on(world, facing, &self.grasps, top);
+        false
+    }
+
+    /// Takes hold with each of `person`'s hands that has come to the rail, and has them carry their part in `posture`.
+    pub fn take_hold(
+        &mut self,
+        world: &mut World,
+        person: &mut Person,
+        (facing, top): (DVec3, f64),
+        posture: &mut Posture,
+    ) {
         let Some(grips) = self.grips(world, facing) else { return };
         let [bar, ..] = self.bodies;
-        for ((side, grip), held) in grips.iter().zip(&mut self.grasps) {
-            let _ = person.reach_posture(world, *side, grip, Radians::new(LEAN), posture);
-            let miss = person.grip_point(world, *side).map_or(f64::INFINITY, |p| (p - grip.point).length());
-            if miss < CLOSES && held.is_none() {
-                *held = person.grasp(world, *side, bar, grip.point, [GRASP_CAP; 3]).ok();
+        for (at, held) in grips.iter().zip(&mut self.grasps) {
+            if held.is_none() && comes_to(world, person, at) {
+                *held = person.grasp(world, at.0, bar, at.1.point, [GRASP_CAP; 3]).ok();
             }
         }
         posture.hands = person.hold_on(world, facing, &self.grasps, top);

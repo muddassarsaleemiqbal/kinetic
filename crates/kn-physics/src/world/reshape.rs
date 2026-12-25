@@ -171,6 +171,7 @@ impl World {
         }
         if let Some(j) = self.joints.get_mut(ji) {
             (j.drive, j.drive_damping) = (old.drive, old.drive_damping);
+            self.lone.roster.forget();
         }
         if let Some(bent) = bent {
             self.yielding.insert(ji, bent);

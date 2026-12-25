@@ -21,6 +21,7 @@ kn-person-physio.workspace = true
 kn-terrain-soil.workspace = true
 kn-terrain-contact.workspace = true
 kn-weather-lightning.workspace = true
+rayon.workspace = true
 serde.workspace = true
 
 [dev-dependencies]

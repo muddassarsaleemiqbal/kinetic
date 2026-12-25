@@ -10,7 +10,7 @@ pub use keep::round_trip;
 
 use std::time::Instant;
 
-use kn_couple_person::Posture;
+use kn_couple_person::Orders;
 use kn_couple_person::lod::Near;
 use kn_math::DVec3;
 use kn_person::body::Segment;
@@ -28,7 +28,7 @@ use self::heated::Heated;
 use super::athletes::Athletes;
 use super::cab::Cab;
 use super::climber::Climber;
-use super::deck::{Deck, Rider};
+use super::deck::{Deck, Look, Rider};
 use super::doorman::Doorman;
 use super::driver::Driver;
 use super::lane::LaneKind;
@@ -580,16 +580,14 @@ impl Party {
             w.press_down(world);
         }
         // Everyone looks at the world side by side, then each sets their own drives, in order: the same as one after another,
-        // since no one's drives are anything another looks at (decisions §1369).
-        let postures: Vec<Posture> =
-            self.walkers.par_iter_mut().with_min_len(ASIDE).map(|(w, _)| w.look(world)).collect();
-        for ((w, _), posture) in self.walkers.iter_mut().zip(&postures) {
-            w.act(world, posture);
+        // since no one's drives are anything another looks at (decisions §1369, §1380).
+        let orders: Vec<Orders> = self.walkers.par_iter_mut().with_min_len(ASIDE).map(|(w, _)| w.look(world)).collect();
+        for ((w, _), orders) in self.walkers.iter_mut().zip(orders) {
+            w.act(world, orders);
         }
-        let postures: Vec<Posture> =
-            self.riders.par_iter_mut().with_min_len(ASIDE).map(|(r, _)| r.look(world)).collect();
-        for ((r, _), posture) in self.riders.iter_mut().zip(postures) {
-            r.act(world, posture);
+        let looks: Vec<Look> = self.riders.par_iter_mut().with_min_len(ASIDE).map(|(r, _)| r.look(world)).collect();
+        for ((r, _), look) in self.riders.iter_mut().zip(looks) {
+            r.act(world, look);
         }
         for (d, _) in &mut self.drivers {
             d.control(world);

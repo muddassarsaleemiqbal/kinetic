@@ -17,6 +17,7 @@ use kn_physics::Film;
 use kn_physics::World;
 use kn_units::MetersPerSecond;
 
+use crate::hold::Order;
 use crate::rig::Person;
 
 /// How fast a person's body is pushed out of what overlaps it, m/s: the design's.
@@ -74,8 +75,8 @@ impl Person {
         self.soles.grips.iter().flatten().copied().fold(f64::INFINITY, det::min).min(DRY)
     }
 
-    /// Takes up what lies under the feet as they come down, and tells the world what is on the soles.
-    pub(crate) fn tread(&mut self, world: &mut World) {
+    /// Takes up what lies under the feet as they come down, and orders what is on the soles.
+    pub(crate) fn tread(&mut self, world: &World, orders: &mut Vec<Order>) {
         let wades =
             self.wading.filter(|(_, step)| world.steps().saturating_sub(*step) <= 1).map(|(water, _)| water.level);
         self.soles.wades = false;
@@ -97,7 +98,7 @@ impl Person {
                 self.soles.wades = true;
             }
             if *film != was {
-                world.set_film(body, *film);
+                orders.push(Order::Film(body, *film));
             }
             // Felt anew at every step of the world: a floor may freeze or thaw under one who stands on it.
             if let (Some(floor), Some(grip)) = (under, self.soles.grips.get_mut(side))

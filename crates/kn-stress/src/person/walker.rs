@@ -5,7 +5,7 @@
 
 use kn_couple_person::hands::Grasp;
 use kn_couple_person::mantle::Edge;
-use kn_couple_person::{Person, Posture};
+use kn_couple_person::{Orders, Person, Posture};
 use kn_math::{DQuat, DVec3};
 use kn_person::balance::fall::State;
 use kn_person::body::skeleton::Side;
@@ -222,8 +222,8 @@ impl Walker {
     /// Sets the drives for the next step of the world.
     pub fn control(&mut self, world: &mut World) {
         self.press_down(world);
-        let posture = self.look(world);
-        self.act(world, &posture);
+        let orders = self.look(world);
+        self.act(world, orders);
     }
 
     /// What is soft under them takes their boots' load of the last step.
@@ -233,9 +233,9 @@ impl Walker {
         }
     }
 
-    /// The posture they go for, from the world as the last step left it: nothing in it is touched, so that everyone looks
-    /// at once (decisions §1369).
-    pub(crate) fn look(&mut self, world: &World) -> Posture {
+    /// The posture they go for and what it sets their drives to, from the world as the last step left it: nothing in it is
+    /// touched, so that everyone looks at once (decisions §1369, §1380).
+    pub(crate) fn look(&mut self, world: &World) -> Orders {
         let mut posture: Posture = match self.phase {
             Phase::Waiting(_) | Phase::Out(_) | Phase::Fallen(_) => self.person.balance_posture(world, DVec3::X),
             Phase::Climbing(_) => self.climbing_posture(world),
@@ -256,15 +256,16 @@ impl Walker {
             let share = 0.5 * foot_load(self.load).value();
             posture.hands = c.grasps.map(|g| g.and_then(|g| g.load(world, share)));
         }
-        posture
+        // Water loads them first.
+        if self.lane.water().is_some() { posture.into() } else { self.person.orders(world, posture) }
     }
 
     /// Sets the drives for `posture`, in what water their lane has.
-    pub(crate) fn act(&mut self, world: &mut World, posture: &Posture) {
+    pub(crate) fn act(&mut self, world: &mut World, orders: Orders) {
         if let Some(water) = self.lane.water() {
             let _ = self.person.wet(world, &water);
         }
-        self.person.hold(world, posture);
+        self.person.follow(world, orders);
     }
 
     /// The posture of getting out of a walled pool: along to its wall, out over the edge, and up again after it.

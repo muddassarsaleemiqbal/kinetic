@@ -25,8 +25,10 @@ use kn_person_motion::Cadence;
 use kn_person_motion::gait::Ground;
 use kn_physics::{Pose, World};
 use kn_units::{Meters, MetersPerSecond};
+use rayon::prelude::*;
 
 use crate::Person;
+use crate::hold::Orders;
 use crate::reduced::Reduced;
 use crate::rig::SpawnError;
 
@@ -40,6 +42,8 @@ const FASTEST: f64 = 1.3;
 const TURNS: f64 = core::f64::consts::FRAC_PI_4;
 /// Below this a body stands, m/s.
 const STANDING: f64 = 0.1;
+/// The least people a thread looks round for: a full body's look takes some 40 µs.
+const ASIDE: usize = 2;
 
 /// A near person's body.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
@@ -154,28 +158,39 @@ impl Embodied {
         }
     }
 
-    /// Sets the body's drives and forces for the next step of `world`, and carries the phase on a step.
-    pub fn control(&mut self, world: &mut World, ground: &impl Ground) {
+    /// The way they go as they look at the world as it stands, and carries the phase on a step of it: a full body's
+    /// orders for that step, and none for a reduced body, which only pushes itself along.
+    fn look(&mut self, world: &World, ground: &impl Ground) -> Option<Orders> {
         let dt = world.settings().step.value();
         // A full body goes on the way it faces or stands: it turns, and does not sidestep.
         let speed = match self.body {
             Body::Reduced(_) => self.goes.length(),
             Body::Full(_) => self.goes.dot(facing(self.heading)).max(0.0),
         };
-        match &mut self.body {
-            Body::Reduced(r) => r.walk(world, self.goes),
+        let orders = match &mut self.body {
+            Body::Reduced(_) => None,
             Body::Full(p) => {
                 let asked = if speed > STANDING { speed.min(FASTEST) } else { 0.0 };
                 let posture = p.walking_posture(world, facing(self.heading), MetersPerSecond::new(asked), ground);
-                p.hold(world, &posture);
+                Some(p.orders(world, posture))
             }
-        }
+        };
         if speed > STANDING {
             let cadence = Cadence::at(MetersPerSecond::new(speed), Meters::new(self.stature));
             let cycle = 2.0 * cadence.time.value();
             if cycle > 0.0 {
                 self.phase = (self.phase + dt / cycle).rem_euclid(1.0);
             }
+        }
+        orders
+    }
+
+    /// Sets the body's drives and forces for the next step of `world`, as `orders` have them.
+    fn act(&mut self, world: &mut World, orders: Option<Orders>) {
+        match (&mut self.body, orders) {
+            (Body::Reduced(r), _) => r.walk(world, self.goes),
+            (Body::Full(p), Some(orders)) => p.follow(world, orders),
+            (Body::Full(_), None) => {}
         }
     }
 
@@ -301,10 +316,13 @@ impl Near {
         Ok(())
     }
 
-    /// Sets every near body's drives for the next step, in id order.
-    pub fn control(&mut self, world: &mut World, ground: &impl Ground) {
-        for e in &mut self.people {
-            e.control(world, ground);
+    /// Sets every near body's drives for the next step: all look at the world side by side, then each sets their own, in
+    /// id order (decisions §1380).
+    pub fn control(&mut self, world: &mut World, ground: &(impl Ground + Sync)) {
+        let look = |e: &mut Embodied| e.look(world, ground);
+        let orders: Vec<_> = self.people.par_iter_mut().with_min_len(ASIDE).map(look).collect();
+        for (e, orders) in self.people.iter_mut().zip(orders) {
+            e.act(world, orders);
         }
     }
 
