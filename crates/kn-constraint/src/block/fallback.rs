@@ -55,12 +55,12 @@ const FLAT: f64 = 1e-11;
 /// An answer `x` within its bounds, and what it leaves each row, `w = base + M x`, kept with it: a row that moves costs its
 /// column alone, and `f(x) = ½ xᵀ (base + w)` a row's length. Found from `M` anew each time, a round over 121 rows of which
 /// four moved cost sixteen thousand products some ten times over (decisions §1440).
-struct Stand<'a> {
+pub(super) struct Stand<'a> {
     m: &'a [f64],
     base: &'a [f64],
     terms: &'a [Terms],
     alone: &'a [f64],
-    x: Vec<f64>,
+    pub(super) x: Vec<f64>,
     w: Vec<f64>,
 }
 
@@ -86,10 +86,12 @@ impl Tried {
         self.answers.push(clamped(x, terms));
     }
 
-    /// The tried answer with the least `f` (the earliest of equals; one whose `f` is not a number, never over one whose
-    /// is), taken down `f` by rounds of sweeps and subspace steps until it settles or `ROUNDS` have run (`alone`: each
-    /// row's diagonal with its bodies free, for finding dependent rows).
-    pub(super) fn best(self, (m, base): (&[f64], &[f64]), (terms, alone): (&[Terms], &[f64]), n: usize) -> Vec<f64> {
+    /// The tried answer with the least `f`, and that: the earliest of equals; one whose `f` is not a number, never over one whose is.
+    pub(super) fn least<'a>(
+        self,
+        (m, base): (&'a [f64], &'a [f64]),
+        (terms, alone): (&'a [Terms], &'a [f64]),
+    ) -> Option<(f64, Stand<'a>)> {
         let mut least: Option<(f64, Stand<'_>)> = None;
         for x in self.answers {
             let stand = Stand::new((m, base), (terms, alone), x);
@@ -98,7 +100,13 @@ impl Tried {
                 least = Some((f, stand));
             }
         }
-        let Some((mut f, mut stand)) = least else { return vec![0.0; n] };
+        least
+    }
+
+    /// Its least taken down `f` by rounds of sweeps and subspace steps until it settles or `ROUNDS` have run (`alone`: each
+    /// row's diagonal with its bodies free, for finding dependent rows).
+    pub(super) fn best(self, problem: (&[f64], &[f64]), rows: (&[Terms], &[f64]), n: usize) -> Vec<f64> {
+        let Some((mut f, mut stand)) = self.least(problem, rows) else { return vec![0.0; n] };
         for _ in 0..ROUNDS {
             let start = stand.x.clone();
             for _ in 0..SWEEPS {

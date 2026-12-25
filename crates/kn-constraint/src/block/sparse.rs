@@ -237,7 +237,7 @@ impl<'a> Matrix<'a> {
     }
 
     /// Whether it is large.
-    fn large(&self) -> bool {
+    pub(super) fn large(&self) -> bool {
         self.rows.len() > 0
     }
 

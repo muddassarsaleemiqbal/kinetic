@@ -7,7 +7,8 @@
 //! taken there as `fallback.rs` takes a block of boxes, by rounds of sweeps, which find who sticks, who slides and which rows are at
 //! their bounds, and one step for all the rest together, cut back until `f` falls (Moré and Toraldo 1991). In that step a sliding
 //! pair has one unknown, how far its force turns round its ellipse, whose curvature `−g · u` (`g` its slip and `u` its force, both
-//! in the axes that make the ellipse a circle) stands on the step's diagonal: Newton's method on the circle.
+//! in the axes that make the ellipse a circle) stands on the step's diagonal: Newton's method on the circle. A ball joint's friction is
+//! three rows in a sphere (`ball.rs`): where it slides it has two, across its force, with that curvature on both.
 //!
 //! **When it has settled.** Rows that repeat one another (the two sides of a track's shoes on one hull) can trade force for ever
 //! without moving anything, so the forces need not stand still: an excavator turning with both its tracks sliding moved them for
@@ -15,7 +16,9 @@
 //! did next to no work, `Δᵀ M Δ`, against the block's own, which a trade of forces leaves nought.
 
 use super::Terms;
-use crate::dense::{DEPENDENT, SOFT, at, solve_symmetric};
+use super::ball::length;
+use crate::dense::{DEPENDENT, SOFT, at, dot, solve_symmetric};
+use kn_math::DVec3;
 
 /// The most rounds.
 const ROUNDS: usize = 64;
@@ -38,8 +41,10 @@ enum Role {
     Alone,
     /// A pair's first row.
     First(Pair),
-    /// Its second, taken with its first.
-    Second,
+    /// A ball's first row: its three, and the most they have together.
+    Ball([usize; 3], f64),
+    /// A pair's second row or a ball's other two, taken with its first.
+    Taken,
 }
 
 /// The problem.
@@ -68,17 +73,41 @@ fn within([p, q]: [f64; 2]) -> [f64; 2] {
     if n > 1.0 { [p / n, q / n] } else { [p, q] }
 }
 
-/// The block's impulses, each pair of `pairs` within its ellipse and every other row within its bounds in `terms`, from `start`.
+/// Two directions across `f`, each of length one and across the other.
+fn across(f: [f64; 3]) -> [[f64; 3]; 2] {
+    let f = DVec3::from_array(f);
+    let size = f.abs();
+    // The axis that lies the least along it.
+    let axis = if size.x <= size.y && size.x <= size.z {
+        DVec3::X
+    } else if size.y <= size.z {
+        DVec3::Y
+    } else {
+        DVec3::Z
+    };
+    let unit = |v: DVec3| v * (1.0 / length(v.to_array()));
+    let first = unit(f.cross(axis));
+    [first.to_array(), unit(f.cross(first)).to_array()]
+}
+
+/// The block's impulses, each pair of `pairs` within its ellipse, each ball's three rows in its sphere and every other row within its bounds in `terms`, from `start`.
 /// An ellipse stands about the middle of its rows' bounds, so a pair's impulses are solved for from there.
 pub(super) fn settle(
     (m, base): (&[f64], &[f64]),
     (terms, alone): (&[Terms], &[f64]),
-    pairs: &[Pair],
+    (pairs, balls): (&[Pair], &[([usize; 3], f64)]),
     start: &[f64],
 ) -> Vec<f64> {
     let mut roles = vec![Role::Alone; base.len()];
     for &pair in pairs {
-        for (k, role) in [(pair.0, Role::First(pair)), (pair.1, Role::Second)] {
+        for (k, role) in [(pair.0, Role::First(pair)), (pair.1, Role::Taken)] {
+            if let Some(slot) = roles.get_mut(k) {
+                *slot = role;
+            }
+        }
+    }
+    for &(rows @ [i, j, k], most) in balls {
+        for (k, role) in [(i, Role::Ball(rows, most)), (j, Role::Taken), (k, Role::Taken)] {
             if let Some(slot) = roles.get_mut(k) {
                 *slot = role;
             }
@@ -107,35 +136,46 @@ impl Problem<'_> {
         let mut w = self.slips(&x);
         for _ in 0..ROUNDS {
             kn_body::profile::count("slides: whole", 1);
-            let (was, had) = (x.clone(), w);
+            let (was, had) = (x.clone(), w.clone());
             for _ in 0..SWEEPS {
-                self.sweep(&mut x);
+                self.sweep((&mut x, &mut w));
             }
-            self.step(&mut x);
-            w = self.slips(&x);
+            if self.step(&mut x, &mut w) {
+                break;
+            }
             let did: f64 = x.iter().zip(&was).zip(w.iter().zip(&had)).map(|((x, y), (w, v))| (x - y) * (w - v)).sum();
-            let work: f64 = x.iter().zip(self.base).map(|(x, b)| x * b).sum();
-            if did.abs() <= SETTLED * work.abs() {
+            if did.abs() <= SETTLED * self.work(&x) {
                 break;
             }
         }
         x
     }
 
-    /// `base + M x`: each row's rate, a pair's slip.
-    fn slip(&self, x: &[f64], i: usize) -> f64 {
+    /// Row `i` of `M`, its column too.
+    fn row(&self, i: usize) -> &[f64] {
         let n = self.base.len();
-        let row = self.m.get(i * n..(i + 1) * n).unwrap_or(&[]);
-        get(self.base, i) + row.iter().zip(x).map(|(m, x)| m * x).sum::<f64>()
+        self.m.get(i * n..(i + 1) * n).unwrap_or(&[])
     }
 
+    /// `base + M x`: each row's rate, a pair's slip.
     fn slips(&self, x: &[f64]) -> Vec<f64> {
-        (0..x.len()).map(|i| self.slip(x, i)).collect()
+        self.base.iter().enumerate().map(|(i, b)| b + dot(self.row(i), x)).collect()
     }
 
-    /// The block's objective at `x`, its slips there `w`.
-    fn objective(&self, x: &[f64], w: &[f64]) -> f64 {
-        0.5 * x.iter().zip(w).zip(self.base).map(|((x, w), b)| x * (w + b)).sum::<f64>()
+    /// Moves row `i`'s impulse to `to`, and the slips `w` with it.
+    fn push(&self, (x, w): (&mut [f64], &mut [f64]), i: usize, to: f64) {
+        let by = to - get(x, i);
+        if by != 0.0 {
+            set(x, i, to);
+            for (w, a) in w.iter_mut().zip(self.row(i)) {
+                *w += a * by;
+            }
+        }
+    }
+
+    /// What the impulses `x` do against the rates the block's rows start with: what a change of it is measured by.
+    fn work(&self, x: &[f64]) -> f64 {
+        dot(x, self.base).abs()
     }
 
     /// `x` within its bounds and its ellipses.
@@ -149,7 +189,14 @@ impl Problem<'_> {
                     set(&mut to, i, a * p);
                     set(&mut to, j, b * q);
                 }
-                Role::Second => {}
+                Role::Ball(rows, most) => {
+                    let f = rows.map(|k| get(x, k));
+                    let far = length(f);
+                    for (k, f) in rows.into_iter().zip(f).filter(|_| far > most) {
+                        set(&mut to, k, f * (most / far));
+                    }
+                }
+                Role::Taken => {}
             }
         }
         to
@@ -157,11 +204,11 @@ impl Problem<'_> {
 
     /// Each row in turn, and each pair, moved to the least `f` it can have with the rest as they are (a pair by the step its larger
     /// stiffness allows, which never raises `f`).
-    fn sweep(&self, x: &mut [f64]) {
+    fn sweep(&self, (x, slips): (&mut [f64], &mut [f64])) {
         let n = self.base.len();
         let entry = |i: usize, k: usize| at(self.m, n, i, k);
         for (i, (role, t)) in self.roles.iter().zip(self.terms).enumerate() {
-            let w = self.slip(x, i);
+            let w = get(slips, i);
             match *role {
                 Role::Alone => {
                     let d = entry(i, i);
@@ -169,7 +216,7 @@ impl Problem<'_> {
                     // One that its trees' own joints hold already is passed over, as `fallback.rs` does.
                     let held = d <= DEPENDENT * kn_math::det::max(get(self.alone, i), 0.0);
                     if !held && to.is_finite() {
-                        set(x, i, to);
+                        self.push((x, slips), i, to);
                     }
                 }
                 Role::First((_, j, a, b)) => {
@@ -178,19 +225,32 @@ impl Problem<'_> {
                     if most <= 0.0 || !most.is_finite() {
                         continue;
                     }
-                    let v = self.slip(x, j);
+                    let v = get(slips, j);
                     let [p, q] = within([get(x, i) / a - a * w / most, get(x, j) / b - b * v / most]);
                     if p.is_finite() && q.is_finite() {
-                        set(x, i, a * p);
-                        set(x, j, b * q);
+                        self.push((x, slips), i, a * p);
+                        self.push((x, slips), j, b * q);
                     }
                 }
-                Role::Second => {}
+                Role::Ball(rows, most) => {
+                    let stiff: f64 = rows.iter().map(|&k| entry(k, k)).sum();
+                    let alone: f64 = rows.iter().map(|&k| kn_math::det::max(get(self.alone, k), 0.0)).sum();
+                    let f = rows.map(|k| get(x, k) - get(slips, k) / stiff);
+                    let far = length(f);
+                    if stiff <= DEPENDENT * alone || !far.is_finite() {
+                        continue;
+                    }
+                    let share = if far > most { most / far } else { 1.0 };
+                    for (k, f) in rows.into_iter().zip(f) {
+                        self.push((x, slips), k, share * f);
+                    }
+                }
+                Role::Taken => {}
             }
         }
     }
 
-    /// The ways `x` may go from where it is, its slips there `w`: each a row, or two for a sliding pair's turn, with how fast they go
+    /// The ways `x` may go from where it is, its slips there `w`: each a row, two for a sliding pair's turn, or three for a sliding ball's, with how fast they go
     /// and the curvature the ellipse adds.
     fn ways(&self, x: &[f64], w: &[f64]) -> Vec<Way> {
         let mut ways = Vec::new();
@@ -204,75 +264,118 @@ impl Problem<'_> {
                     let (p, q) = (xi / a, get(x, j) / b);
                     let inward = a * wi * p + b * get(w, j) * q;
                     if kn_math::det::hypot(p, q) >= 1.0 - ON && inward < 0.0 {
-                        ways.push(Way { rows: [(i, -q * a), (j, p * b)], bend: -inward });
+                        ways.push(Way { rows: [(i, -q * a), (j, p * b), (j, 0.0)], count: 2, bend: -inward });
                     } else {
                         ways.push(Way::row(i));
                         ways.push(Way::row(j));
                     }
                 }
-                Role::Alone | Role::Second => {}
+                Role::Ball(rows, most) if most > 0.0 => {
+                    let f = rows.map(|k| get(x, k) / most);
+                    let inward: f64 = rows.iter().zip(f).map(|(&k, f)| get(w, k) * f).sum::<f64>() * most;
+                    if length(f) >= 1.0 - ON && inward < 0.0 {
+                        let [i, j, k] = rows;
+                        for [p, q, r] in across(f) {
+                            ways.push(Way {
+                                rows: [(i, p * most), (j, q * most), (k, r * most)],
+                                count: 3,
+                                bend: -inward,
+                            });
+                        }
+                    } else {
+                        ways.extend(rows.map(Way::row));
+                    }
+                }
+                Role::Alone | Role::Ball(..) | Role::Taken => {}
             }
         }
         ways
     }
 
     /// Moves `x` toward the least `f` over all that may move together, as far as lowers `f` within the bounds and ellipses: whole, or
-    /// cut by halves. Leaves it where no part of the step does.
-    fn step(&self, x: &mut Vec<f64>) {
-        let n = self.base.len();
-        let w = self.slips(x);
-        let ways = self.ways(x, &w);
+    /// cut by halves. Leaves it where no part of the step does. `w`, the slips, goes with it. Whether it
+    /// was there already: the whole step would take off nothing that shows beside the block's own work.
+    fn step(&self, x: &mut Vec<f64>, w: &mut Vec<f64>) -> bool {
+        let ways = self.ways(x, w);
         let count = ways.len();
         let mut sub = Vec::with_capacity(count * count);
         for (r, one) in ways.iter().enumerate() {
             for (c, other) in ways.iter().enumerate() {
+                // Only the lower half is read.
+                if c > r {
+                    sub.push(0.0);
+                    continue;
+                }
                 let mut sum = if r == c { one.bend } else { 0.0 };
-                for &(i, p) in &one.rows {
-                    for &(k, q) in other.rows.iter().filter(|_| p != 0.0) {
-                        sum += if q == 0.0 { 0.0 } else { p * q * at(self.m, n, i, k) };
+                for &(i, p) in one.rows() {
+                    let row = self.row(i);
+                    for &(k, q) in other.rows() {
+                        sum += p * q * get(row, k);
                     }
                 }
                 sub.push(sum);
             }
         }
-        let mut by: Vec<f64> = ways.iter().map(|o| -o.rows.iter().map(|&(i, p)| p * get(&w, i)).sum::<f64>()).collect();
-        let soft = |o: &Way| o.rows.iter().any(|&(i, _)| get(self.alone, i) < 0.0);
-        let own = |o: &Way| o.bend + o.rows.iter().map(|&(i, p)| p * p * get(self.alone, i)).sum::<f64>();
+        let against: Vec<f64> =
+            ways.iter().map(|o| -o.rows().iter().map(|&(i, p)| p * get(w, i)).sum::<f64>()).collect();
+        let mut by = against.clone();
+        let soft = |o: &Way| o.rows().iter().any(|&(i, _)| get(self.alone, i) < 0.0);
+        let own = |o: &Way| o.bend + o.rows().iter().map(|&(i, p)| p * p * get(self.alone, i)).sum::<f64>();
         let free: Vec<f64> = ways.iter().map(|o| if soft(o) { SOFT } else { own(o) }).collect();
         if count == 0 || !solve_symmetric(&mut sub, &mut by, &free, count) {
-            return;
+            *w = self.slips(x);
+            return false;
         }
-        let was = self.objective(x, &w);
+        // Twice what the step takes off `f` if nothing cuts it. Where that is nothing beside the block's own work, `x` is there: no part of
+        // the step would show in `f`.
+        let gain: f64 = by.iter().zip(&against).map(|(d, g)| d * g).sum();
+        let least = SETTLED * self.work(x);
+        if gain <= least {
+            return true;
+        }
         let mut share = 1.0;
         for _ in 0..HALVINGS {
+            if share * gain <= least {
+                break;
+            }
             let mut to = x.clone();
             for (o, d) in ways.iter().zip(&by) {
-                for &(i, p) in o.rows.iter().filter(|r| r.1 != 0.0) {
+                for &(i, p) in o.rows() {
                     let v = get(&to, i) + share * d * p;
                     set(&mut to, i, v);
                 }
             }
             let to = self.project(&to);
-            if self.objective(&to, &self.slips(&to)) < was {
-                *x = to;
-                return;
+            let slips = self.slips(&to);
+            let change: f64 =
+                to.iter().zip(x.iter()).zip(slips.iter().zip(w.iter())).map(|((a, b), (v, w))| (a - b) * (v + w)).sum();
+            if change < 0.0 {
+                (*x, *w) = (to, slips);
+                return false;
             }
             share *= 0.5;
         }
+        *w = self.slips(x);
+        false
     }
 }
 
 /// A way the block's impulses may go together.
 struct Way {
-    /// The rows it moves and how fast; a row alone has a second that moves nothing.
-    rows: [(usize, f64); 2],
+    /// The rows it moves and how fast, the first `count` of these.
+    rows: [(usize, f64); 3],
+    count: usize,
     /// The curvature its ellipse adds.
     bend: f64,
 }
 
 impl Way {
     const fn row(i: usize) -> Self {
-        Self { rows: [(i, 1.0), (i, 0.0)], bend: 0.0 }
+        Self { rows: [(i, 1.0); 3], count: 1, bend: 0.0 }
+    }
+
+    fn rows(&self) -> &[(usize, f64)] {
+        self.rows.get(..self.count).unwrap_or(&[])
     }
 }
 

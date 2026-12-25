@@ -1,5 +1,7 @@
 //! Blocks of pairs against what Coulomb's law asks of them.
 
+use kn_math::{DMat3, DQuat, DVec3};
+
 use super::*;
 
 /// `settle` on `pairs` of rows alone, every row's own ellipse in `axes`, and what is left wrong with its answer: how far a pair that
@@ -14,7 +16,7 @@ fn left(m: &[f64], base: &[f64], pairs: &[Pair], start: &[f64]) -> (Vec<f64>, f6
         })
         .collect();
     let alone: Vec<f64> = (0..n).map(|k| m[k * n + k]).collect();
-    let x = settle((m, base), (&terms, &alone), pairs, start);
+    let x = settle((m, base), (&terms, &alone), (pairs, &[]), start);
     let w: Vec<f64> = (0..n).map(|i| base[i] + (0..n).map(|k| m[i * n + k] * x[k]).sum::<f64>()).collect();
     let mut wrong = 0.0_f64;
     for &(i, j, a, b) in pairs {
@@ -85,6 +87,27 @@ fn a_row_held_already_is_given_nothing() {
     let base = [-1.0, 0.0, 1e-16];
     let of = |most: f64| Terms { r: 0.0, lo: -most, hi: most, soft: 0.0 };
     let terms = [of(1.0), of(1.0), of(f64::INFINITY)];
-    let x = settle((&m, &base), (&terms, &[1.0; 3]), &[(0, 1, 1.0, 1.0)], &[0.0; 3]);
+    let x = settle((&m, &base), (&terms, &[1.0; 3]), (&[(0, 1, 1.0, 1.0)], &[]), &[0.0; 3]);
     assert!((x[0] - 1.0).abs() < 1e-12 && x[1].abs() < 1e-12 && x[2].abs() < 1e-9, "{x:?}");
+}
+
+/// A ball's three rows, their inertias 1, 60 and 4,000 about axes that stand askew: all it has against its slip, from nothing and from the
+/// wrong side; and no more than holds it where that is less.
+#[test]
+fn a_balls_friction_stands_against_its_slip() {
+    let axes = DMat3::from_quat(DQuat::from_rotation_x(0.7) * DQuat::from_rotation_z(0.4));
+    let stiff = axes * DMat3::from_diagonal(DVec3::new(1.0, 60.0, 4000.0)) * axes.transpose();
+    let base = DVec3::new(3.0, -40.0, 500.0);
+    let terms = [Terms { r: 0.0, lo: 0.0, hi: 0.0, soft: 0.0 }; 3];
+    let settled = |most: f64, start: [f64; 3]| {
+        let ball = [([0, 1, 2], most)];
+        let m = (&stiff.to_cols_array()[..], &base.to_array()[..]);
+        DVec3::from_slice(&settle(m, (&terms, &[4e3; 3]), (&[], &ball), &start))
+    };
+    for start in [[0.0; 3], [0.03, 0.03, 0.03]] {
+        let x = settled(0.05, start);
+        let slip = base + stiff * x;
+        assert!((x.length() - 0.05).abs() < 1e-12 && x.dot(slip) < -(1.0 - 1e-12) * 0.05 * slip.length(), "{x} {slip}");
+    }
+    assert!((base + stiff * settled(1e4, [0.0; 3])).length() < 1e-8);
 }

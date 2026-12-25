@@ -7,13 +7,15 @@
 //! section 16.5) settles which limits push and which friction rows slip, each step a dense `L D Lᵀ` solve (Golub & Van
 //! Loan, *Matrix Computations*, 4th ed., algorithm 4.1.2).
 
+use std::cell::RefCell;
+
 use super::dense::{SOFT, at};
 use super::rows::{Kind, Owner, Row, Slid, row_trees};
 use crate::part::Part;
 use kn_articulation::ExternalKind;
 
 mod active;
-mod ball;
+pub(crate) mod ball;
 mod branch;
 mod contacts;
 pub(crate) mod coulomb;
@@ -457,43 +459,53 @@ impl Part<'_> {
         let couples = coulomb::couples(rows, &block.rows, relaxing);
         // A ball joint's friction is one torque (`block/ball.rs`).
         let friction = |j: usize| self.joints.get(j).map(|j| h * j.desc.friction.torque.value());
-        let balls = ball::balls(rows, &block.rows, relaxing, friction);
-        let round: Vec<bool> = (0..n).map(|k| balls.iter().any(|b| b.has(k))).collect();
+        let mut balls =
+            ball::Balls::new(ball::balls(rows, &block.rows, relaxing, friction), (&previous, &diag), ties.is_empty());
+        kept.whole = ties.is_empty() && !(pairs.is_empty() && balls.is_empty());
+        for (k, slot) in paired.iter_mut().enumerate() {
+            *slot |= balls.has(k);
+        }
         // A large block is solved again from the answer it last had, a change or two away as its pairs' forces and
         // its caps move, where the substep's start can be thirty (`LARGE`).
-        let mut last = previous.clone();
-        let mut answer = |terms: &[Terms]| {
-            coulomb::solve(terms, &couples, (&previous, h), |terms| {
+        let last = RefCell::new(previous.clone());
+        let answer = || {
+            coulomb::solve(&terms, &couples, (&previous, h), |terms| {
                 crate::series::within_ellipses(
                     terms,
                     &pairs,
                     |terms| {
                         if let (true, Some(r)) = (ties.is_empty(), &block.reduced) {
-                            r.solve(&block.a, &base, (terms, &alone), (&previous, &mut *kept))
+                            let x = r.solve(&block.a, &base, (terms, &alone), (&last.borrow(), &mut *kept));
+                            (x, !kept.round)
                         } else if ties.is_empty() {
-                            let x = active_set_of(&m, &base, (terms, &alone), (&last, &mut *kept), n);
-                            if n >= LARGE {
-                                last.clone_from(&x);
+                            let x = active_set_of(&m, &base, (terms, &alone), (&last.borrow(), &mut *kept), n);
+                            if n >= LARGE || kept.round {
+                                last.borrow_mut().clone_from(&x);
                             }
-                            x
+                            (x, !kept.round)
                         } else {
                             let mut ties = ties.clone();
                             let tied = tie::settled(m.dense(), &base, (terms, &alone), &previous, n, &mut ties);
                             tie::record_slides(rows, block, (m.dense(), &base), &tied, &ties);
-                            tied.x
+                            (tied.x, true)
                         }
                     },
                     (|x: &[f64]| residual(&m, &base, x, &paired), &diag),
                     // A tied block's rows are not all in its matrix (`tie.rs`).
-                    |round, x| ties.is_empty().then(|| slides::settle((m.dense(), &base), (terms, &alone), round, x)),
+                    |balls, round, x| {
+                        let (terms, within) = ((terms, alone.as_ref()), (round, balls.spheres()));
+                        let x = ties
+                            .is_empty()
+                            .then(|| slides::settle((m.dense(), &base), terms, (within.0, &within.1), x))?;
+                        last.borrow_mut().clone_from(&x);
+                        Some(x)
+                    },
+                    &mut balls,
                 )
             })
         };
-        let x = kn_body::profile::phase("blk.dense", || {
-            let rates = |x: &[f64]| ties.is_empty().then(|| residual(&m, &base, x, &round));
-            ball::solve(&terms, &balls, (rates, &diag), &mut answer)
-        });
-        ball::keep(rows, &block.rows, &balls, &x);
+        let x = kn_body::profile::phase("blk.dense", answer);
+        balls.keep(rows, &block.rows, &x);
         x
     }
 

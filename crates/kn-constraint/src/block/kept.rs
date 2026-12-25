@@ -64,6 +64,10 @@ pub struct Kept {
     current: bool,
     /// Each row's place in the last answer that settled.
     stood: Vec<Stood>,
+    /// The last solve's set went round and did not settle.
+    pub(super) round: bool,
+    /// What its set does not settle is taken down whole after it (`slides.rs`): it need not be here (`fallback.rs`).
+    pub(super) whole: bool,
 }
 
 impl Clone for Kept {

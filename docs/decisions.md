@@ -37252,6 +37252,7 @@ chasing a tenth with today's interface, and that the 64 % needs two islands in c
 different rates, which is the research and not the plumbing.
 
 **Left.** The counter itself stays in `step.rs` under the profile, so whoever builds this can see the gap close.
+
 ## 1486. Where the everything scene's climb came from (`kn-physics::world::sleep`)
 
 The four-hour run of F-everything on 2026-12-25 held 54,805 frames with no fault and memory flat at
@@ -37388,7 +37389,6 @@ measurements are taken, and a change that buys nothing there costs them all a re
 **Left.** The vector form of this, where the eight lanes' arms and drifts are computed as `Wide`s rather than
 gathered from scalars, is a different piece of work and is not measured here. What this says is only that the
 gather is not what the time goes on.
-
 ## §1650 The settling clock is not ours to halve (2026-12-25, speed T2; decision numbers 1650 to 1659 are the main build's)
 
 Soil settles twice in each tick of 60 Hz (`RELAX_PASSES = 2`), and the settling is 19.3 % of T2's whole run, 620
@@ -37411,7 +37411,6 @@ dump and dig are the ones it was set for.
 Refused, and not by a feeling: the gain is 10 % of one scene's ground, against doubling a settling time that the design
 tuned by eye and wrote down. The way to T2's budget is level of detail, which is the user's to decide, and that is
 where it stands.
-
 
 ## §1651 The weather reads a whole field that cannot change, and what it would take to stop it (2026-12-25, speed T4)
 
@@ -37446,6 +37445,7 @@ tick's, is exact and needs no new bookkeeping inside the world.
 Left to whoever owns the weather, with the numbers above. Not built here: a missed stir leaves a patch's water, frost
 or snow standing where it should have moved, which is a wrong answer in the thing the whole terrain rests on, and that
 wants the time to do properly rather than the end of a long day. Reverted whole; nothing of it is on main.
+
 
 ## 1555. A big machine's rows and solves go to every thread, a joint's numbers lie together, and an idle pin has no idle row (`kn-implicit` `kkt/solve.rs`, `step/assemble.rs`, `rows.rs`, `rows/joint.rs`; gate row F5, speed list S9 and S11) (2026-12-25)
 
@@ -37679,7 +37679,7 @@ Second readings of `kn-lab-person` and `kn-lab-air-water`, two of the crates dra
 A ball joint's breakaway torque was held about each of three axes for itself, a tree's in its frame and a loop's in the world's. So a hitch of 250 N·m held up to 433 on the slant, by how it stood to the axes; a ball that ran down turned its axis on the way; and one that spun about one axis held any push across it, where a
 real one's friction is all spent on its spin. The contacts' friction had the same fault once (round 12, finding 4).
 
-**Now** the three rows are solved together. Free first: within the torque, it sticks. Else it slides with all of it against its slip, the point of the sphere `|x| <= T h` where the block's energy is least, turned there by proximal steps (`series.rs` does a tyre's ellipse so). What a sliding row then has is its bound, so the projection and the
+**Now** the three rows are solved together. Free first: within the torque, it sticks. Else it slides with all of it against its slip, the point of the sphere `|x| <= T h` where the block's energy is least (how it is found: §1605). What a sliding row then has is its bound, so the projection and the
 half impulse of a slide (`Slid`) go by it as before; a sticking one's bound is the room that the two others leave it. A hinge and a slider have one axis and are as they were.
 
 **By hand**, for a joint in a tree and one that closes a loop: a steel ball of 0.2 m that spins at 10 rad/s about (3, 4, 12) against 40 N·m is slowed at `T / I` about that axis at every step of a second, to 0.02 rad/s, and then stands. Spinning at 20 rad/s and pushed across by a tenth of `T`, it turns across at a tenth of its rate; before, never.
@@ -37788,12 +37788,6 @@ in one step, for 16 kN of load, and took the roller from 1.1 m/s to nothing in h
 asked it never went on. The step is a lip that the tyre climbs (§943), but its cams meet it only when it comes under the
 patch, and the ground ahead is asked for half a cell before that.
 
-
-A cell ahead that is a lip over the floor there counts as pressed as far as the tyre's own ground pressure presses it,
-which is hardly at all, for the compaction and for the lugs' dents. Soil that gives is as it was. All eight starts do
-their four passes, and `a_tyre_climbs_the_lip_of_a_packed_lift` asks that a tyre drawn onto a lip is held back by less than half
-its load.
-
 Soil ahead that hardly gives to the tyre, by the same measure as a lip (§943), counts as pressed as far as the tyre's own
 ground pressure presses it, for the compaction and for the lugs' dents, however little it stands over the floor. Soil that
 gives is as it was, and so is ground that nothing has pressed, which is not asked. The roller does its four passes from each
@@ -37801,4 +37795,22 @@ of its eight starts (and of 32 where only a lip is spared), 7 cm off its lane on
 test's limit for one start is 35 now), and
 `a_step_in_packed_soil_is_climbed_and_not_pressed_flat` draws a soft tyre over steps of 2 to 5 cm in packed loam: a step of 2 cm held it back by 4.6 kN,
 more than its load of 3.8.
+
+## 1605. Rows that hold the same thing between them are found all together, a ball's friction with them (`kn-constraint` `block/active.rs`, `block/slides.rs`, `block/ball.rs`, `series.rs`) (2026-12-25)
+
+A wheel loader's test took 19 minutes with §1571 where it had taken one: a ball in its bucket's linkage slides nearly always, and each try of its friction solved the whole block again, 24 to 64 tries an answer. Counted, main itself was not well there either. The pins of a linkage with two ways to move rub at nine joints, so any few of them
+hold it between them, and which of them slip has many answers that are all but the same. The active set went round among them: 13 sets an answer on main, and six solves in ten ended without one that stood, so the fallback began from there.
+
+**A set that goes round is let go after three changes** that turn over no fewer rows than the fewest so far (Júdice and Pires 1994, *Computers & Operations Research* 21 (5), whose block pivoting takes to its safe steps so). Before, it went on until a set came twice or 32 had been tried. For the rest of the substep a small block that went round isn't pivoted again, if it is taken down whole after it as below. Where it isn't (no tyre, no sliding ball), the set is tried each time: the fallback ends where little energy is left to gain, and taken at once it let a closed four-bar with a spring as stiff as a shut valve's oil gain 27 of its 122 kJ in one step (fuzzer seed 7,000,004,113, which `closed_linkages_gain_nothing` holds).
+
+**What follows is one method for all of it.** `slides.rs` already took a block's boxes and friction ellipses to the least of its convex energy together, by sweeps and Newton steps that only ever lower it (§974). It takes a ball's sphere too now, whose slide has two directions across its force, each with the sphere's curvature. It is asked for as soon as
+the set goes round, not after eight turns. Its sweeps carry the slips along instead of adding each up afresh, and it ends where a whole Newton step would take less than 1e-16 of the block's own work off the energy: there, twelve halvings of the step had found nothing and were most of its cost.
+
+**A ball beside rows that do settle** is turned along with the ellipses, not outside them, and learns from its steps what its slip answers (BFGS, damped as Powell has it; the first step says how stiff every way is until it is tried). By hand, inertias of 1, 60 and 4,000 about axes that stand askew: 7 or 8 solves. Stepped by the rows' own diagonal, as §1571 had it,
+the loader's ball closed 0.3 to 0.6 of what was left a solve.
+
+Counted over `it_tips_at_its_moments` on this cloud machine, 42,000 answers: 540,000 sets on main, 129,000 now; 50.5 s on main and 49.5 s now side by side, the ball's friction in it, where §1571 alone took 1,116 s beside other tests. The large scenes M4, C2, T1 and A-machine take the same instructions a frame as before: none of their blocks goes round in the frames counted (20 to 40).
+
+**Turned down:** sharing what dependent rows hold along the directions that move nothing (tried on 20 solves written out: as many went round); freeing or holding one row at a time (sure to end, a factorisation for each change).
+
 

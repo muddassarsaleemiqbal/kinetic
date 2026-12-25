@@ -8,6 +8,12 @@ use super::{Terms, fallback, sparse};
 /// down to the least of the problem's objective (`fallback.rs`).
 const MAX_CHANGES: usize = 32;
 
+/// The most changes in a row that turn over no fewer rows than the fewest so far did, before the same: a set on its way to
+/// its answer turns over fewer and fewer, one that goes round does not (Júdice and Pires, "A block principal pivoting algorithm for
+/// large-scale strictly monotone linear complementarity problems", *Computers & Operations Research* 21 (5), 1994, whose method
+/// takes to its safe steps so).
+const PATIENCE: usize = 3;
+
 /// Two rows all but repeat one another where the square of the cosine between them, in the bodies' inverse mass, is over
 /// this.
 const REPEATS: f64 = 1.0 - 1e-4;
@@ -67,8 +73,26 @@ pub(super) fn active_set_of(
     if kn_body::profile::ENABLED {
         kn_body::profile::count("active sets", 1);
     }
-    let (x, settled, tried) = pivot(m, base, (terms, alone), (start, kept), n);
-    if settled { x } else { tried.best((m.dense(), base), (terms, alone), n) }
+    // A set that went round will again: a few rows of a small block that hold the same thing between them. Only where the block is taken down
+    // whole after it: `fallback.rs` stops where little is left to gain, short of what a stiff spring's row asks for, and a set that settles
+    // is exact.
+    let (x, settled, tried) = if kept.round && kept.whole && !m.large() {
+        (Vec::new(), false, fallback::Tried::new(terms, start))
+    } else {
+        pivot(m, base, (terms, alone), (start, kept), n)
+    };
+    kept.round = !settled;
+    if settled {
+        return x;
+    }
+    if kept.whole {
+        return tried.least((m.dense(), base), (terms, alone)).map_or_else(|| vec![0.0; n], |(_, stand)| stand.x);
+    }
+    let x = tried.best((m.dense(), base), (terms, alone), n);
+    // The next solve in this substep starts where this one ends.
+    let at = |(&x, t): (&f64, &Terms)| if x <= t.lo || x >= t.hi { State::Bound(x) } else { State::Free };
+    kept.settled(x.iter().zip(terms).map(|p| Stood::of(at(p), p.1)).collect());
+    x
 }
 
 /// The active set's changes from `start`: its last answer within the bounds, whether it settled, and the best answer
@@ -87,9 +111,20 @@ fn pivot(
     // Which rows are free, and at which bound the others are, decides the answer and the changes after it: a set met
     // before is a cycle, which more changes would only go round again.
     let mut met: Vec<Vec<State>> = Vec::new();
+    let (mut fewest, mut patience) = (n + 1, PATIENCE);
     for _ in 0..MAX_CHANGES {
         if met.contains(&state) {
             break;
+        }
+        if let Some(was) = met.last() {
+            let turned = was.iter().zip(&state).filter(|(a, b)| a != b).count();
+            if turned < fewest {
+                (fewest, patience) = (turned, PATIENCE);
+            } else if patience > 0 {
+                patience -= 1;
+            } else {
+                break;
+            }
         }
         met.push(state.clone());
         if kn_body::profile::ENABLED {

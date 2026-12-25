@@ -44,6 +44,7 @@
 //! (`block/slides.rs`), or by proximal steps on the pairs ([`stepped`]).
 
 use crate::block::Terms;
+use crate::block::ball::Balls;
 use crate::block::slides::Pair;
 use crate::external::At;
 use crate::rows::{Kind, Owner, Row};
@@ -207,7 +208,7 @@ pub(crate) fn pairs(rows: &[Row], block_rows: &[usize]) -> Vec<(usize, usize)> {
     out
 }
 
-/// Solves a block with `solve` (its impulses for its rows' terms), each pair of `pairs` within its friction ellipse,
+/// Solves a block with `solve` (its impulses for its rows' terms, and whether its set settled), each pair of `pairs` within its friction ellipse,
 /// the semi-axes the pair's bounds in `terms` (module documentation). A pair with a zero semi-axis keeps its box.
 ///
 /// **A sliding pair opposes its own slip.** The radial return finds which pairs slide, but the direction it returns
@@ -225,14 +226,17 @@ pub(crate) fn pairs(rows: &[Row], block_rows: &[usize]) -> Vec<(usize, usize)> {
 /// slip is zero, so Coulomb's law puts its force on the ellipse in the stuck force's direction, the limit of both, and
 /// it is held there for the rest of the solve.
 ///
-/// **Where turning them does not settle** in [`TURNS`] passes the block's rows and pairs are taken together by `whole` (`block/slides.rs`), given the pairs with
-/// their ellipses and the impulses so far. Where that is not to be had they are turned on, and then taken on by [`stepped`].
+/// **The block's `balls`** are turned beside its pairs, each in its sphere (`block/ball.rs`).
+///
+/// **Where turning them does not settle** in [`TURNS`] passes, or the rows' own set does not in one (`block/active.rs`), the block's rows, pairs
+/// and balls are taken together by `whole` (`block/slides.rs`), given the pairs with their ellipses and the impulses so far. Where that is not to be had they are turned on, and then taken on by [`stepped`].
 pub(crate) fn within_ellipses(
     terms: &[Terms],
     pairs: &[(usize, usize)],
-    mut solve: impl FnMut(&[Terms]) -> Vec<f64>,
+    mut solve: impl FnMut(&[Terms]) -> (Vec<f64>, bool),
     (residual, diag): (impl Fn(&[f64]) -> Vec<f64>, &[f64]),
-    whole: impl Fn(&[Pair], &[f64]) -> Option<Vec<f64>>,
+    whole: impl Fn(&Balls, &[Pair], &[f64]) -> Option<Vec<f64>>,
+    balls: &mut Balls,
 ) -> Vec<f64> {
     // Where each pair's ellipse stands, half of what its rows held through the free motion (`terms`): solved about there.
     let mut about = vec![0.0; terms.len()];
@@ -242,7 +246,7 @@ pub(crate) fn within_ellipses(
         }
     }
     if about.iter().all(|&c| c == 0.0) {
-        return returned(terms, pairs, solve, (residual, diag), whole);
+        return returned(terms, pairs, solve, (residual, diag), whole, balls);
     }
     let on = |x: &[f64], sign: f64| -> Vec<f64> { x.iter().zip(&about).map(|(x, c)| x + sign * c).collect() };
     let by = |terms: &[Terms], sign: f64| -> Vec<Terms> {
@@ -251,9 +255,13 @@ pub(crate) fn within_ellipses(
     let x = returned(
         &by(terms, -1.0),
         pairs,
-        |t| on(&solve(&by(t, 1.0)), -1.0),
+        |t| {
+            let (x, settled) = solve(&by(t, 1.0));
+            (on(&x, -1.0), settled)
+        },
         (|x: &[f64]| residual(&on(x, 1.0)), diag),
-        |round, x| whole(round, &on(x, 1.0)).map(|x| on(&x, -1.0)),
+        |balls, round, x| whole(balls, round, &on(x, 1.0)).map(|x| on(&x, -1.0)),
+        balls,
     );
     on(&x, 1.0)
 }
@@ -268,15 +276,17 @@ pub(crate) fn middle(t: &Terms) -> f64 {
 fn returned(
     terms: &[Terms],
     pairs: &[(usize, usize)],
-    mut solve: impl FnMut(&[Terms]) -> Vec<f64>,
+    mut solve: impl FnMut(&[Terms]) -> (Vec<f64>, bool),
     (residual, diag): (impl Fn(&[f64]) -> Vec<f64>, &[f64]),
-    whole: impl Fn(&[Pair], &[f64]) -> Option<Vec<f64>>,
+    whole: impl Fn(&Balls, &[Pair], &[f64]) -> Option<Vec<f64>>,
+    balls: &mut Balls,
 ) -> Vec<f64> {
     let axis = |k: usize| terms.get(k).map_or(0.0, |t| t.hi);
     let round: Vec<Pair> =
         pairs.iter().map(|&(i, j)| (i, j, axis(i), axis(j))).filter(|&(_, _, a, b)| a > 0.0 && b > 0.0).collect();
-    if round.is_empty() {
-        return solve(terms);
+    if round.is_empty() && balls.is_empty() {
+        let (x, settled) = solve(terms);
+        return if settled { x } else { whole(balls, &round, &x).unwrap_or(x) };
     }
     let mut trial = terms.to_vec();
     let free = |trial: &mut [Terms], k: usize| {
@@ -289,25 +299,27 @@ fn returned(
         free(&mut trial, i);
         free(&mut trial, j);
     }
+    balls.hold(&mut trial);
     let hold = |trial: &mut [Terms], k: usize, value: f64| {
         if let Some(t) = trial.get_mut(k) {
             t.lo = value;
             t.hi = value;
         }
     };
-    let mut x = solve(&trial);
+    let (mut x, mut settled) = solve(&trial);
     // Each pair's history this solve: whether it was let stick after sliding, and whether it then left its ellipse
     // again and so stands at the limit, held on its stuck trial's ray.
     let mut released = vec![false; round.len()];
     let mut limit = vec![false; round.len()];
     for n in 0..MAX_SLIDES {
-        if n == TURNS
-            && let Some(x) = whole(&round, &x)
+        if (n == TURNS || !settled)
+            && let Some(x) = whole(balls, &round, &x)
         {
             return x;
         }
         kn_body::profile::count("slides: rounds", 1);
-        let w = if round.iter().any(|&(i, ..)| held(&trial, i)) { residual(&x) } else { Vec::new() };
+        let slides = !balls.is_empty() || round.iter().any(|&(i, ..)| held(&trial, i));
+        let w = if slides { residual(&x) } else { Vec::new() };
         let at = |v: &[f64], k: usize| v.get(k).copied().unwrap_or(0.0);
         let mut moved: f64 = 0.0;
         for (r, &(i, j, a, b)) in round.iter().enumerate() {
@@ -357,12 +369,16 @@ fn returned(
             hold(&mut trial, i, li);
             hold(&mut trial, j, lj);
         }
-        if moved <= SLIDE_SETTLED {
+        let rest = balls.turn(&x, &w);
+        if moved <= SLIDE_SETTLED && rest {
             return x;
         }
-        x = solve(&trial);
+        balls.hold(&mut trial);
+        (x, settled) = solve(&trial);
     }
-    stepped(&round, (terms, x), solve, (residual, diag))
+    let mut terms = terms.to_vec();
+    balls.hold(&mut terms);
+    stepped(&round, (&terms, x), solve, (residual, diag))
 }
 
 /// How many proximal steps [`stepped`] takes at most.
@@ -380,7 +396,7 @@ const MAX_STEPS: usize = 256;
 fn stepped(
     round: &[Pair],
     (terms, mut x): (&[Terms], Vec<f64>),
-    mut solve: impl FnMut(&[Terms]) -> Vec<f64>,
+    mut solve: impl FnMut(&[Terms]) -> (Vec<f64>, bool),
     (residual, diag): (impl Fn(&[f64]) -> Vec<f64>, &[f64]),
 ) -> Vec<f64> {
     let at = |v: &[f64], k: usize| v.get(k).copied().unwrap_or(0.0);
@@ -401,7 +417,7 @@ fn stepped(
                 }
             }
         }
-        x = solve(&trial);
+        x = solve(&trial).0;
         let w = residual(&x);
         let mut moved: f64 = 0.0;
         for (&(i, j, a, b), f) in round.iter().zip(force.iter_mut()) {
