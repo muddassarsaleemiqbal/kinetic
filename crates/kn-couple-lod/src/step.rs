@@ -52,14 +52,17 @@ pub fn step<A: Domain, B: Domain>(
         && one.ports() > 0
     {
         if !keeping {
-            alone(world, one, lines, dt, &mut split, false);
+            alone(world, one, lines, dt, &mut split, None);
             return split;
         }
-        let t = Instant::now();
-        let start = kn_physics::profile::phase("coupling: world kept", || world.clone());
-        split.coupling += ms(t);
-        if !alone(world, one, lines, dt, &mut split, true) {
-            retake(world, (a, b), (&keep_a, &keep_b), lines, dt, &mut split, &start);
+        let mut start = None;
+        let committed = alone(world, one, lines, dt, &mut split, Some(&mut start));
+        if let Some(start) = start {
+            if !committed {
+                retake(world, (a, b), (&keep_a, &keep_b), lines, dt, &mut split, &start);
+            }
+            // Given back by whichever thread has nothing to do: a yard's is some thousands of pieces of memory.
+            rayon::spawn(move || drop(start));
         }
         return split;
     }
@@ -209,7 +212,7 @@ fn retry_where<D: Domain>(domains: &mut [D], kept: &[bool], departed: &[bool], w
 }
 
 /// One domain alone, with ports: solved beside the world's contact search and committed beside its readout
-/// (`World::step_coupled`). If it kept (`kept`, `Domain::keep`), it finishes there instead,
+/// (`World::step_coupled`). If it kept (`Domain::keep`), the world goes into `keep` as the step finds it, and it finishes there instead
 /// and commits only if it did not depart (`Domain::departed`). Whether it committed.
 fn alone<D: Domain>(
     world: &mut World,
@@ -217,9 +220,10 @@ fn alone<D: Domain>(
     lines: &mut Vec<Line>,
     dt: f64,
     split: &mut Split,
-    kept: bool,
+    keep: Option<&mut Option<World>>,
 ) -> bool {
-    // What the step has spent before this, which `split` holds already: keeping the world, say.
+    let kept = keep.is_some();
+    // What the step has spent before this, which `split` holds already.
     let before = split.networks + split.coupling;
     let start = Instant::now();
     one.sense(world);
@@ -230,6 +234,7 @@ fn alone<D: Domain>(
     let mut committed = false;
     world.step_coupled(
         awake,
+        keep,
         || {
             let t = Instant::now();
             one.solve(dt);

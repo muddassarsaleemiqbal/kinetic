@@ -19,7 +19,7 @@ mod replay;
 use super::block::{Apart, Block, REGULARISE};
 use super::dense::solve_symmetric;
 use super::rows::{Kind, Owner, Row, Side, Slid, rotation_error, row_trees, sources};
-use crate::part::Part;
+use crate::part::{Part, SIDE_BY_SIDE};
 use crate::view::View;
 use kn_articulation::JointKind;
 use kn_articulation::JointPlace;
@@ -29,6 +29,7 @@ use kn_articulation::Source;
 use kn_body::Pose;
 use kn_body::Sv;
 use kn_math::DVec3;
+use rayon::prelude::*;
 use replay::Replay;
 
 /// How far a loop may stand open after a pass over the blocks before its block is projected again, m (its misalignment,
@@ -230,9 +231,10 @@ impl Part<'_> {
         self.shut_loops(rows, blocks, firsts, h);
         // The blocks left their trees' poses behind their joints (`displace_block`); the ropes and the contacts read them all.
         let statics = self.statics;
-        for (_, t) in self.trees.mine_mut() {
+        self.trees.each_mut(|_, t| {
             t.refresh_poses(statics);
-        }
+            0
+        });
     }
 
     /// The blocks the projection takes: each block, or where a compliant coupling joined one its parts, those that hold a row
@@ -246,22 +248,21 @@ impl Part<'_> {
                 _ => true,
             })
         };
-        let mut out = Vec::new();
-        for block in blocks {
-            if block.parts.is_empty() {
-                out.push(block.clone());
+        let whole = |block: &Block| block.parts.is_empty().then(|| block.clone());
+        let part = |(block, part): (&Block, &Apart)| match part {
+            Apart::Made(part) => Some((**part).clone()),
+            Apart::Of(places) => places
+                .iter()
+                .any(|&k| moves(block.rows.get(k).and_then(|&r| rows.get(r))))
+                .then(|| self.share_of(rows, block, places)),
+        };
+        let parts = |b: &Block| -> Vec<Block> {
+            if b.parts.len() < SIDE_BY_SIDE {
+                return b.parts.iter().filter_map(|p| part((b, p))).collect();
             }
-            out.extend(block.parts.iter().filter_map(|part| {
-                match part {
-                    Apart::Made(part) => Some((**part).clone()),
-                    Apart::Of(places) => places
-                        .iter()
-                        .any(|&k| moves(block.rows.get(k).and_then(|&r| rows.get(r))))
-                        .then(|| self.share_of(rows, block, places)),
-                }
-            }));
-        }
-        out
+            b.parts.par_iter().with_min_len(SIDE_BY_SIDE / 4).filter_map(|p| part((b, p))).collect()
+        };
+        blocks.iter().flat_map(|b| whole(b).into_iter().chain(parts(b))).collect()
     }
 
     /// Projects again the blocks whose loops still stand open by more than [`OPEN`]: Newton's method on the positions,

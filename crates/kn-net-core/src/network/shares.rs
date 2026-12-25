@@ -63,7 +63,7 @@ impl PortRates {
 
 /// Up to this many parts are found in turn: a crane's one part of sixty nodes takes some twenty microseconds, less than
 /// waking other threads for a few such.
-const PARTS_IN_TURN: usize = 4;
+pub(super) const PARTS_IN_TURN: usize = 4;
 
 /// A port's rate within this of its running mean (m/s or rad/s, and as a share of the rate) is at it.
 const SAME: f64 = 1e-9;

@@ -265,7 +265,7 @@ fn a_drives_reaction_on_the_rest_of_its_tree_is_not_passed_through() {
                 let set = |w: &mut World, (): &mut ()| {
                     w.set_joint_drive(hinge, drive);
                 };
-                w.step_coupled(w.drive_awake(hinge), || (), set, |_, ()| (), |()| ());
+                w.step_coupled(w.drive_awake(hinge), None, || (), set, |_, ()| (), |()| ());
             } else {
                 w.set_joint_drive(hinge, drive);
                 w.step();

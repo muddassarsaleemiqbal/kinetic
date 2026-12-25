@@ -12,6 +12,7 @@ kn-math.workspace = true
 kn-net-core.workspace = true
 kn-physics.workspace = true
 kn-units.workspace = true
+rayon.workspace = true
 serde.workspace = true
 
 [lints]

@@ -10,8 +10,7 @@ use kn_sparse::Lu;
 use crate::Scalar;
 use crate::element::{Ctx, Element, Limit};
 
-/// Where an element's stamp goes: the matrix, the flow sums (by node, the reference at 0), Newton's right-hand side
-/// (empty where it is the sums turned round, `bends.rs`), and whether a junction limited its step.
+/// Where an element's stamp goes: the matrix, the flow sums (by node, the reference at 0), Newton's right-hand side, and whether a junction limited its step.
 pub(super) struct Into<'a, S: Scalar> {
     pub(super) lu: &'a mut Lu<S>,
     pub(super) sums: &'a mut [S],
@@ -27,8 +26,6 @@ pub(super) struct From<'a, S: Scalar> {
     pub(super) terms: &'a [usize],
     pub(super) slots: &'a [usize],
     pub(super) last: &'a [S],
-    /// Whether any element of the part limits its step: none is asked where none does.
-    pub(super) limits: bool,
 }
 
 /// Stamps `e` as `Component::stamp` does if it has one, two, three, four or six terminals; `false` (nothing done)
@@ -64,7 +61,7 @@ fn stamp<S: Scalar, const N: usize, const NN: usize>(
     let mut v = v0;
     // A junction that limits its step is stamped where it limited to, and its flows at `x` itself are evaluated again
     // for the residual.
-    let limiting = if from.limits { e.limiting() } else { Limit::None };
+    let limiting = e.limiting();
     let mut at_x = false;
     if limiting != Limit::None && from.last.len() == N {
         e.limit(from.last, &mut v);
@@ -92,9 +89,6 @@ fn stamp<S: Scalar, const N: usize, const NN: usize>(
     // The reference's rows and columns have no slot, and go nowhere.
     for (&slot, &jrc) in from.slots.iter().zip(&j) {
         into.lu.add_at(slot, jrc);
-    }
-    if into.b.is_empty() {
-        return true;
     }
     for (&row, (&fr, jr)) in t.iter().zip(f.iter().zip(j.as_chunks::<N>().0)) {
         let Some(bi) = row.checked_sub(1).and_then(|i| into.b.get_mut(i)) else { continue };

@@ -2,9 +2,13 @@
 
 use kn_articulation::{CouplingEntry, ExternalEntry, JointEntry, Tree};
 use kn_body::{BodyEntry, Pose};
+use rayon::prelude::*;
 
 use crate::lone::Lone;
 use crate::view::View;
+
+/// From so many trees on, a part's are gone through side by side.
+pub(crate) const SIDE_BY_SIDE: usize = 64;
 
 /// No part: a tree no row of the substep touches, read shared by every part.
 pub(crate) const NO_PART: u32 = u32::MAX;
@@ -94,6 +98,15 @@ impl Trees<'_> {
     /// This part's trees, with their world index.
     pub(crate) fn mine_mut(&mut self) -> impl Iterator<Item = (usize, &mut Tree)> {
         self.mine.iter_mut().map(|(i, t)| (*i, &mut **t))
+    }
+
+    /// Does `each` to every one of this part's trees, given with its world index, and sums what they give: side by side where there are
+    /// many, for an island may be a whole scene, 640 cylinders whose pumps sit on two shafts.
+    pub(crate) fn each_mut(&mut self, each: impl Fn(usize, &mut Tree) -> u64 + Sync) -> u64 {
+        if self.mine.len() < SIDE_BY_SIDE {
+            return self.mine_mut().map(|(i, t)| each(i, t)).sum();
+        }
+        self.mine.par_iter_mut().with_min_len(SIDE_BY_SIDE / 4).map(|(i, t)| each(*i, t)).sum()
     }
 }
 

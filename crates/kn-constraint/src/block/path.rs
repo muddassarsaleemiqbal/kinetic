@@ -164,14 +164,7 @@ impl Part<'_> {
         // Rows on joints' coordinates alone repeat one another in full or not at all (`ALONE`).
         let on_a_body = |row: &Row| row.sides.iter().any(|s| matches!(s, Side::Body { .. }));
         let alone = !members.iter().filter_map(|&r| rows.get(r)).any(on_a_body);
-        let pieces: Vec<usize> = members
-            .iter()
-            .take(if large { n } else { 0 })
-            .map(|&r| {
-                let mut on = rows.get(r).into_iter().flat_map(row_trees).flatten();
-                on.next().filter(|_| on.next().is_none()).unwrap_or(super::groups::SHARED)
-            })
-            .collect();
+        let pieces = if large { super::groups::pieces(rows, &members) } else { Vec::new() };
         let free: Vec<f64> = members
             .iter()
             .enumerate()

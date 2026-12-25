@@ -15,12 +15,16 @@
 
 use kn_net_core::PortGroup;
 use kn_physics::{Absorbed, CouplingId, JointId, MOST_ROW_JOINTS, World};
+use rayon::prelude::*;
 
 use crate::Line;
 
 /// A pivot of `Z` below this fraction of its diagonal leaves its row out: the node is all but tied to the rows
 /// before it (two ends of an open valve), and its admittance would be their difference's rounding.
 const INDEPENDENT: f64 = 1e-9;
+
+/// From so many groups on, their rows are found side by side.
+const SIDE_BY_SIDE: usize = 4;
 
 /// A group's coupling in the world, by the joints its rows act on (sorted).
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
@@ -88,8 +92,17 @@ impl Groups {
         // Each port by its element, the first of several first.
         let mut seats = ports.to_vec();
         seats.sort_by_key(|p| p.0);
-        for g in groups {
-            let Some(r) = rows(g, &seats) else { continue };
+        // And each joint's line, the first of several first.
+        let mut line_of: Vec<(JointId, usize)> = lines.iter().enumerate().map(|(k, l)| (l.joint, k)).collect();
+        line_of.sort_by_key(|l| l.0);
+        // Each group's rows are its own work, a quarter of a million instructions for ten cylinders' twenty-two; what they do to
+        // the world goes one after another.
+        let made: Vec<Option<Rows>> = if groups.len() < SIDE_BY_SIDE {
+            groups.iter().map(|g| rows(g, &seats)).collect()
+        } else {
+            groups.par_iter().map(|g| rows(g, &seats)).collect()
+        };
+        for r in made.into_iter().flatten() {
             // Two parts can couple the same joints (a shaft's motor and pump, on two shafts): one coupling each.
             let at = self.kept.iter().position(|k| k.joints == r.joints && !k.used);
             let Some(k) = at.and_then(|at| self.kept.get_mut(at)) else {
@@ -101,7 +114,7 @@ impl Groups {
             world.set_compliant_coupling(coupling, &r.rows, &r.admittance, &r.targets);
             // The lines give up only what the coupling took: one the world left slack carries nothing.
             if world.compliant_coupling(coupling).is_some_and(|c| !c.rows.is_empty()) {
-                give_up(lines, &r.given);
+                give_up((&mut *lines, &line_of), &r.given);
             }
         }
         for k in self.kept.iter().filter(|k| !k.used) {
@@ -130,10 +143,11 @@ impl Groups {
 
 /// The lines on joints with ports in a group, each given up its ports' part that the group's rows carry: its value
 /// at the rate it was solved at by the nodes' push, and its fall with its rate. A fall would go below zero only by
-/// rounding.
-fn give_up(lines: &mut [Line], given: &[Given]) {
+/// rounding. `line_of` has the lines' places by their joints.
+fn give_up((lines, line_of): (&mut [Line], &[(JointId, usize)]), given: &[Given]) {
     for g in given {
-        if let Some(l) = lines.iter_mut().find(|l| l.joint == g.joint) {
+        let at = line_of.get(line_of.partition_point(|l| l.0 < g.joint)).filter(|l| l.0 == g.joint).map(|l| l.1);
+        if let Some(l) = at.and_then(|at| lines.get_mut(at)) {
             let value = l.effort - l.damping * g.rate - g.push;
             l.damping = kn_math::det::max(l.damping - g.fall, 0.0);
             l.effort = value + l.damping * g.rate;

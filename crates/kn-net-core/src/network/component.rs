@@ -4,12 +4,12 @@
 //! shut, a check valve at its knee) cannot overshoot.
 //!
 //! Parts that share no node but the reference have block-diagonal matrices, so each is solved on its own: a part
-//! that has converged stops iterating while another (a switch just thrown, a fuse just blown) goes on, and the parts
-//! are solved side by side, each the same whichever thread runs it.
+//! that has converged stops iterating while others go on, side by side, each the same whichever thread runs it.
 
 mod accept;
 mod bends;
 mod fixed;
+mod laid;
 mod linear;
 mod radial;
 mod standing;
@@ -673,7 +673,12 @@ impl<S: Scalar> Component<S> {
             b.extend(w.sums.iter().skip(1).map(|&s| S::ZERO - s));
         }
         self.limited = false;
-        for &k in &self.bends.bent {
+        if !limits {
+            let room = (&mut w.v, &mut w.f, &mut w.j);
+            self.bends.laid.stamp((around.all, around.ctx), &self.x, (&mut w.sums, lu), room);
+            b.extend(w.sums.iter().skip(1).map(|&s| S::ZERO - s));
+        }
+        for &k in self.bends.bent.iter().filter(|_| limits) {
             let (Some(e), Some(t)) = (self.elements.get(k).and_then(|&g| around.all.get(g)), self.terms.get(k)) else {
                 continue;
             };
@@ -683,7 +688,7 @@ impl<S: Scalar> Component<S> {
                 continue;
             };
             let n = t.len();
-            let from = fixed::From { ctx: around.ctx, x: &self.x, terms: t, slots, last, limits };
+            let from = fixed::From { ctx: around.ctx, x: &self.x, terms: t, slots, last };
             let into = &mut fixed::Into { lu, sums: &mut w.sums, b, limited: &mut self.limited };
             // The common sizes are stamped on the stack, with the same arithmetic (`fixed.rs`).
             let false = fixed::stamp_any(e.as_ref(), &from, trial, into) else { continue };
@@ -736,9 +741,6 @@ impl<S: Scalar> Component<S> {
             }
         }
         self.linear_kept = keep;
-        if !limits {
-            b.extend(w.sums.iter().skip(1).map(|&s| S::ZERO - s));
-        }
         self.shunt(lu, b)
     }
 

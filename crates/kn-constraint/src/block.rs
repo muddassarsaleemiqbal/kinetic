@@ -14,6 +14,7 @@ use super::rows::{Kind, Owner, Row, Slid, row_trees};
 use crate::part::Part;
 use kn_articulation::ExternalKind;
 
+mod across;
 mod active;
 pub(crate) mod ball;
 mod branch;
@@ -208,44 +209,54 @@ impl Part<'_> {
         }
         // Sets of rows through the keys they stand on, by their places in `members`.
         let mut owner = kn_math::UnionFind::new(members.len());
-        let mut cache = std::collections::BTreeMap::new();
-        let mut first_row_of_key = std::collections::BTreeMap::new();
+        let mut cache = branch::Branches::default();
+        let mut standing: Vec<(branch::Key, usize)> = Vec::with_capacity(2 * members.len());
         let loaded = self.loaded_branches(members.iter().filter_map(|&r| rows.get(r)), self.branches, &mut cache);
         for (i, row) in members.iter().enumerate().filter_map(|(i, &r)| rows.get(r).map(|row| (i, row))) {
-            for key in self.row_keys(row, self.branches, &loaded, &mut cache) {
-                match first_row_of_key.get(&key).copied() {
-                    None => {
-                        first_row_of_key.insert(key, i);
-                    }
-                    Some(other) => {
-                        owner.join(i, other);
-                    }
-                }
+            standing.extend(self.row_keys(row, self.branches, &loaded, &mut cache).map(|key| (key, i)));
+        }
+        standing.sort_unstable();
+        // The set a row belongs to is named by its lowest row, whatever the order of the joins.
+        for pair in standing.windows(2) {
+            if let [(key, i), (other, k)] = pair
+                && key == other
+            {
+                owner.join(*i, *k);
             }
         }
         // The blocks the rows form alone, for the projection of a block a compliant coupling joins (`Block::parts`).
         let alone: Vec<usize> = (0..members.len()).map(|i| owner.find(i)).collect();
         // A compliant coupling's rows are one block, whatever trees they stand on: its compliance joins them.
-        let mut first_row_of_coupling = std::collections::BTreeMap::new();
+        let mut coupled: Vec<(usize, usize)> = Vec::new();
         for (i, row) in members.iter().enumerate().filter_map(|(i, &r)| rows.get(r).map(|row| (i, row))) {
             if let (Kind::Compliant { .. }, Owner::Coupling(ci)) = (row.kind, row.owner) {
-                match first_row_of_coupling.get(&ci).copied() {
-                    None => {
-                        first_row_of_coupling.insert(ci, i);
-                    }
-                    Some(other) => {
-                        owner.join(i, other);
-                    }
-                }
+                coupled.push((ci, i));
             }
         }
-        let mut groups: std::collections::BTreeMap<usize, Vec<usize>> = std::collections::BTreeMap::new();
+        coupled.sort_unstable();
+        for pair in coupled.windows(2) {
+            if let [(ci, i), (other, k)] = pair
+                && ci == other
+            {
+                owner.join(*i, *k);
+            }
+        }
+        // The sets in the order of their lowest rows, which is the order they are met in.
+        let mut group_of: Vec<Option<usize>> = vec![None; members.len()];
+        let mut groups: Vec<Vec<usize>> = Vec::new();
         for (i, &r) in members.iter().enumerate() {
-            groups.entry(owner.find(i)).or_default().push(r);
+            let Some(at) = group_of.get_mut(owner.find(i)) else { continue };
+            let at = *at.get_or_insert_with(|| {
+                groups.push(Vec::new());
+                groups.len() - 1
+            });
+            if let Some(group) = groups.get_mut(at) {
+                group.push(r);
+            }
         }
         let mut quiet: Vec<Vec<usize>> = Vec::with_capacity(groups.len());
         let mut lists: Vec<Vec<usize>> = Vec::with_capacity(groups.len());
-        for group in groups.into_values() {
+        for group in groups {
             let (none, bears): (Vec<usize>, Vec<usize>) = group.into_iter().partition(|&r| idle(r));
             if !bears.is_empty() {
                 quiet.push(none);
@@ -256,7 +267,7 @@ impl Part<'_> {
         for (block, none) in blocks.iter_mut().zip(quiet) {
             block.idle = none;
         }
-        if !first_row_of_coupling.is_empty() {
+        if !coupled.is_empty() {
             for block in &mut blocks {
                 let compliant = |r: usize| rows.get(r).is_some_and(|row| matches!(row.kind, Kind::Compliant { .. }));
                 if !block.rows.iter().any(|&r| compliant(r)) {
@@ -416,7 +427,7 @@ impl Part<'_> {
         self.free_ties(rows, block, (&ties, &mut terms), h);
         // A compliant coupling's compliance across its rows (none where the block has none, and then the reduction
         // may solve it: `Reduced::new`), and its rows marked soft for the dense solves (`dense.rs`, `SOFT`).
-        let mut across = self.compliance_across(rows, block, h);
+        let mut across = across::Across::of(self.couplings, rows, block, h);
         // A spring too stiff for the substep to follow is marked soft too: its compliance is all that tells it from a rigid
         // row, and beside one on the far side of a light part it was judged to repeat it (`dense.rs`, `DEPENDENT`) and
         // dropped: 0.8 kg between a frame and 670 kg, each on a spring, met neither, and 32 MJ went into one of them in the
@@ -439,14 +450,18 @@ impl Part<'_> {
         let soft = |i: usize| terms.get(i).map_or(0.0, |t| t.soft);
         // The full matrix, for the active-set solve where the reduction does not solve the block and for a sliding
         // pair's residual (`series::within_ellipses`) in every block.
-        let more = across.pairs.iter().copied().chain((0..n).map(|i| (i, i, own(i).abs() * regularise + soft(i))));
-        let m = sparse::Matrix::with((&block.a, &block.entries), n, more).in_pieces(&block.pieces);
+        let more: Vec<f64> = (0..n).map(|i| own(i).abs() * regularise + soft(i)).collect();
+        let others = across.any().then_some(|k| across.row(k));
+        let m = sparse::Matrix::with((&block.a, &block.entries), n, (&more, others)).in_pieces(&block.pieces);
         let pushes = sparse::Matrix::read(&block.a, &block.entries, n).products(&previous);
         let base: Vec<f64> = terms.iter().zip(pushes).map(|(t, (push, _))| t.r - push).collect();
         // What tells that matrix, or its reduction's, from the block's others (`kept.rs`).
         let reduced = if block.reduced.is_some() && ties.is_empty() { 1.0 } else { 0.0 };
-        let added = across.pairs.iter().map(|p| p.2).chain(terms.iter().map(|t| t.soft));
-        kept.take_up(alone.iter().copied().chain(added).chain([regularise, reduced]).collect());
+        let mut key = alone.to_vec();
+        across.tell(&mut key);
+        key.extend(terms.iter().map(|t| t.soft));
+        key.extend([regularise, reduced]);
+        kept.take_up(key);
         // Its paired series rows each within their friction ellipse (`series.rs`); a block with none is solved once.
         let pairs = crate::series::pairs(rows, &block.rows);
         let diag: Vec<f64> = (0..n).map(|i| m.at(i, i)).collect();
@@ -585,45 +600,6 @@ fn residual(m: &sparse::Matrix<'_>, base: &[f64], x: &[f64], paired: &[bool]) ->
 /// Whether a row is a contact's normal on a lone body a rope holds, solved in its rope's block.
 pub(crate) fn is_tied(row: &Row) -> bool {
     matches!(row.kind, Kind::Normal { tied: true, .. })
-}
-
-/// A block's compliant rows: their places in it, marked soft for its dense solves, and their compliance across one
-/// another (place, place, `Γ_ts`), off the diagonal.
-#[derive(Default)]
-struct Across {
-    soft: Vec<usize>,
-    pairs: Vec<(usize, usize, f64)>,
-}
-
-impl Part<'_> {
-    /// Block `block`'s compliant rows (see [`Across`]): each pair of rows of one compliant coupling takes the
-    /// coupling's admittance between them over the substep `h` (`kn-articulation`, `Compliant`).
-    fn compliance_across(&self, rows: &[Row], block: &Block, h: f64) -> Across {
-        let mut out = Across::default();
-        let compliant: Vec<(usize, usize, usize)> = block
-            .rows
-            .iter()
-            .enumerate()
-            .filter_map(|(k, &r)| match rows.get(r).map(|row| (row.kind, row.owner)) {
-                Some((Kind::Compliant { row, .. }, Owner::Coupling(ci))) => Some((k, ci, row)),
-                _ => None,
-            })
-            .collect();
-        if compliant.is_empty() || h <= 0.0 {
-            return out;
-        }
-        for &(k, ci, t) in &compliant {
-            out.soft.push(k);
-            let Some(c) = self.couplings.get(ci).and_then(|c| c.compliant.as_deref()) else { continue };
-            let n = c.rows.len();
-            for &(l, cj, s) in &compliant {
-                if cj == ci && l != k {
-                    out.pairs.push((k, l, c.admittance.get(t * n + s).copied().unwrap_or(0.0) / h));
-                }
-            }
-        }
-        out
-    }
 }
 
 /// The profile's counts of a substep's blocks (`kn_body::profile`): how many, their rows, the largest, and the dense

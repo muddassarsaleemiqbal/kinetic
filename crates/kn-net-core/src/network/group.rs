@@ -22,7 +22,10 @@
 //! not positive (a motor's back-EMF behind its own resistance, a source behind its impedance) has no row there and
 //! keeps its old line.
 
+use rayon::prelude::*;
+
 use super::Network;
+use super::shares::PARTS_IN_TURN;
 use crate::Scalar;
 
 /// A part's ports coupled through its nodes (see the module documentation), found at each solve for every part with
@@ -85,18 +88,20 @@ impl<S: Scalar> Network<S> {
             }
         }
         parts.sort_unstable_by_key(|p| p.0);
-        let mut groups = Vec::new();
-        for (_, part, lines) in parts {
-            let skipped = self.components.get(part).is_some_and(|c| c.skipped);
-            if skipped {
-                groups.extend(kept.iter().filter(|g| g.component == part).cloned());
-            } else if lines.len() >= 2
-                && let Some(g) = self.group_of(part, &lines)
-            {
-                groups.push(g);
+        let asleep = |part: usize| self.components.get(part).is_some_and(|c| c.skipped);
+        parts.retain(|(_, part, lines)| lines.len() >= 2 || asleep(*part));
+        let of = |(_, part, lines): &(usize, usize, Vec<usize>)| -> Vec<PortGroup> {
+            if asleep(*part) {
+                return kept.iter().filter(|g| g.component == *part).cloned().collect();
             }
-        }
-        self.groups = groups;
+            self.group_of(*part, lines).into_iter().collect()
+        };
+        // A part with ten cylinders on its manifold takes some twenty microseconds, and a yard has 32 such.
+        self.groups = if self.settings.parallel && parts.iter().filter(|p| !asleep(p.1)).count() > PARTS_IN_TURN {
+            parts.par_iter().flat_map_iter(of).collect()
+        } else {
+            parts.iter().flat_map(of).collect()
+        };
     }
 
     /// Part `part`'s group (`lines`: its ports' lines), if it has two or more ports that move charge or oil at its nodes in proportion to their

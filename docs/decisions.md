@@ -37826,6 +37826,7 @@ the loader's ball closed 0.3 to 0.6 of what was left a solve.
 Counted over `it_tips_at_its_moments` on this cloud machine, 42,000 answers: 540,000 sets on main, 129,000 now; 50.5 s on main and 49.5 s now side by side, the ball's friction in it, where §1571 alone took 1,116 s beside other tests. The large scenes M4, C2, T1 and A-machine take the same instructions a frame as before: none of their blocks goes round in the frames counted (20 to 40).
 
 **Turned down:** sharing what dependent rows hold along the directions that move nothing (tried on 20 solves written out: as many went round); freeing or holding one row at a time (sure to end, a factorisation for each change).
+
 ## 1693. What the collapse allocates in a step, and where the big copies come from (`kn-physics`) (2026-12-27)
 
 **Context.** The speed-tricks list (`docs/research/speed-tricks-2026-12.md` §2.1) names copying and allocation as
@@ -37868,6 +37869,7 @@ step. Both are nothing. The counters stay under the profile so that the next ses
 scratch buffer that lives across steps is the answer there, and it touches many files, so it wants one owner and
 a quiet morning.
 
+
 ## 1694. The collapse's four cores give it two, and every phase scales alike (`kn-physics`) (2026-12-28)
 
 **Context.** §1693 counted the collapse allocating 55,079 times and 82.9 MB a step, against H-pile's 698 and
@@ -37898,6 +37900,7 @@ the engine: it is the measurement that says where the next change belongs.
 **What would say it is wrong.** Memory bandwidth was not measured directly, only inferred from two scenes and the
 uniform scaling, so it is a reading and not a proof. The test that would settle it is the allocation work itself:
 if the copies are pooled and the scaling does not move, the ceiling is somewhere else.
+
 
 ---
 
@@ -37987,3 +37990,58 @@ being slow. Dropping the snapshot where the budget is tight, for the same reason
 **What was done to measure it.** `blow_foreseen` was made to answer no behind an environment variable, the
 figures above taken, and the change reverted: nothing of it is on main, and the no-snapshot column is not a
 version of the engine anyone may ship, since it loses the in-step break the row R3's cases rest on.
+
+## 1600. Groups of rams on one shaft are solved group by group (`kn-constraint` `block/groups.rs`, `block/path.rs`) (2026-12-25)
+
+A hundred times the first game's hydraulics (scene E at ×16, gate row F3) is 32 pumps on two shafts, each with a
+manifold and ten or so cylinders: 640 cylinders. Every coupling between a pump and its rams joins their trees' rows,
+so all 1,344 rows are one block. Section 1410 had a block's trees eliminated one by one and what they share after
+them, but a row of a compliant coupling acts on several trees, so here every row was shared and the block was
+factorised by its entries, 27 million instructions a frame for each of its eight factorisations.
+
+A compliant coupling now joins the trees it acts on into one piece. A tree that several couplings act on, the shaft,
+belongs to none, and its rows are the shared ones: 64 of 1,344. What the pieces leave over the shared rows is full
+where every pump meets every other, and is factorised as one more dense piece where at least half of it is there. 217
+to 34 million instructions a frame for the factorisations. The answer is the same matrix's in another order, so blocks
+of 128 rows and more with such couplings end in other last digits (E from ×4 on); a test sets twenty groups on one
+shaft against the dense solve.
+
+## 1601. What one processor did for a whole island (`kn-constraint` `block/across.rs`, `block/branch.rs`, `part/trees.rs`, `project.rs`; `kn-couple` `group.rs`; `kn-net-core` `network/group.rs`) (2026-12-25)
+
+Islands are solved side by side, each on one thread. Where the scene is one island that is one thread for everything.
+Shared out now, or made cheaper, with the same bits:
+
+- The compliance between a coupling's rows was written down pair by pair, 14,784 of them twice a step, and sorted into
+  the matrix again. It is read off the coupling's own admittance row by row (`Across`), each row of the matrix written
+  once, side by side.
+- Moving the trees on, settling their momenta, reading their poses again after the projection, and the projection's
+  own small blocks: from 64 trees on, side by side (`Trees::each_mut`).
+- Which rows stand on what was found through three ordered maps; it is one sorted list. The sets come out the same,
+  for a set is named by its lowest row (`kn_math::UnionFind`).
+- The groups' rows (`kn-couple`) and the parts' port groups with their impedances (`kn-net-core`) are each their own
+  group's work.
+
+## 1602. A part's bent elements lie side by side (`kn-net-core` `network/component/laid.rs`) (2026-12-25)
+
+A stamp goes through every element that bends, four and a half times a step, and found each one's terminals, places,
+last and next potentials in five lists of lists: 195 instructions an element beside the 240 that evaluate and add it.
+A part none of whose elements limits its step has them laid out one after another, terminals and places in one run of
+numbers. 163 to 88 million instructions a frame on E at ×16, same bits. A part with a diode in it goes the old way.
+
+## 1603. The world is kept beside the solve; a start from where the potentials are heading, turned down (`kn-couple-lod` `step.rs`, `kn-physics` `World::step_coupled`) (2026-12-25)
+
+A step that may be taken again (§138) keeps the world as it found it. That copy was made before anything else, on one
+thread: 1.1 ms a step for E at ×16 on a busy cloud machine. It is made beside the networks' solve now, before the
+contact search, and the last one is given back by whichever thread is idle.
+
+Turned down: Newton's method started from `x + (x − x₋₁)` and not from `x`. The parts take 2.47 iterations a solve so,
+against 2.12: the pressures of rams on hoses swing from step to step, and a line through the last two points leads
+away.
+
+## 1604. A yard of 640 rams, what it comes to (gate row F3) (2026-12-25)
+
+E at ×16 on a cloud machine with four threads: 1,077 to 788 million instructions a frame with §1600 to §1603 and
+the lines of moved ports put together task by task, which §1584 brought to main first. The hash is the same on one thread and on four, and of the scenes in the hash list none but E from ×4 on
+has a new one.
+
+

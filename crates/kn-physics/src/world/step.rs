@@ -54,13 +54,15 @@ impl World {
     /// One step coupled to a network, on the world's pool (the `aframe` spike, decisions §38): `solve` the network
     /// (beside the contact search, when `awake` says every drive's bodies are awake and the search is certain to run
     /// this step), `apply` its drives, step, `settle` the network on the motion, and `commit` it beside the step's
-    /// readout and sleep. The search looks as far as the drives before took their bodies; where the new ones, or what was
+    /// readout and sleep. `keep` is filled with the world as this step finds it, for whoever may take the step again: copied beside the
+    /// solve too, before the search, for it reads two megabytes of a yard of 640 cylinders. The search looks as far as the drives before took their bodies; where the new ones, or what was
     /// applied beside them, take a body further from the path it was searched along than the search's margin allows for,
     /// or changed what may touch what, the contacts are searched again ([`World::advance`]). The settlement reads only
     /// joint positions, which the readout and sleep leave (where a joint could break in the readout, it waits for it).
     pub fn step_coupled<T: Send>(
         &mut self,
         awake: bool,
+        keep: Option<&mut Option<Self>>,
         solve: impl FnOnce() -> T + Send,
         apply: impl FnOnce(&mut Self, &mut T) + Send,
         settle: impl FnOnce(&Self, &mut T) + Send,
@@ -73,7 +75,19 @@ impl World {
                 && self.reloads.is_empty()
                 && self.settings.detect_steps <= 1
                 && self.trees.iter().any(|t| !t.asleep && !t.links.is_empty());
-            let mut result = if early { rayon::join(solve, || self.detect_contacts()).0 } else { solve() };
+            let mut result = if early || keep.is_some() {
+                let beside = || {
+                    if let Some(kept) = keep {
+                        *kept = Some(phase("coupling: world kept", || self.clone()));
+                    }
+                    if early {
+                        self.detect_contacts();
+                    }
+                };
+                rayon::join(solve, beside).0
+            } else {
+                solve()
+            };
             let searched = early.then(|| self.touching());
             apply(self, &mut result);
             let advanced = self.advance(searched);

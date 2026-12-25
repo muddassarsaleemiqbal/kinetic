@@ -15,4 +15,4 @@ mod trees;
 pub(crate) use split::{Islands, Members};
 #[cfg(test)]
 pub(crate) use trees::Trees;
-pub(crate) use trees::{NO_PART, Part};
+pub(crate) use trees::{NO_PART, Part, SIDE_BY_SIDE};

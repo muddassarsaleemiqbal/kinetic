@@ -82,11 +82,12 @@ impl Part<'_> {
         self.move_springs(h);
         let (statics, general) = (self.statics, self.is_general);
         let steps = |i: usize, t: &kn_articulation::Tree| !t.asleep && general.get(i) == Some(&true);
-        for (i, t) in self.trees.mine_mut() {
+        self.trees.each_mut(|i, t| {
             if steps(i, t) {
                 t.integrate_positions(statics, h);
             }
-        }
+            0
+        });
         self.hand(shared, Hand::Placed);
         self.project(rows, blocks, h);
         for (row, moved) in rows.iter_mut().zip(&mut moved) {
@@ -105,14 +106,11 @@ impl Part<'_> {
         let sprung: Vec<usize> = self.sprung.iter().map(Sprung::tree).collect();
         closed.retain(|t| !sprung.contains(t));
         let acted = acted_on(self, rows, |t| closed.contains(&t), closed.len());
-        let mut faults = 0;
-        for (i, t) in self.trees.mine_mut() {
+        let faults = self.trees.each_mut(|i, t| {
             t.closed = closed.contains(&i) && !acted.contains(&i);
-            if steps(i, t) {
-                let smooth = if sprung.contains(&i) { Smooth::Held } else { Smooth::Free };
-                faults += settle_momenta(t, statics, (g, h), smooth);
-            }
-        }
+            let smooth = if sprung.contains(&i) { Smooth::Held } else { Smooth::Free };
+            if steps(i, t) { settle_momenta(t, statics, (g, h), smooth) } else { 0 }
+        });
         if last {
             self.record_impulses(rows);
         }

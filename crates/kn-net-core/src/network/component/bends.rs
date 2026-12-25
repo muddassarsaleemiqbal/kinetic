@@ -8,6 +8,7 @@
 //! Nothing is added up twice either. A node's diagonal is what its diagonal entry in the matrix holds, and Newton's right-hand side is the
 //! flows' sum turned round, as long as no element limits its step and is stamped elsewhere than at the potentials (`Limit`).
 
+use super::laid::Laid;
 use super::{Component, radial};
 use crate::Scalar;
 use crate::element::{Element, Limit};
@@ -24,6 +25,8 @@ pub(super) struct Bends {
     entries: Vec<(usize, usize, usize)>,
     /// Whether any bent element limits its step.
     pub(super) limits: bool,
+    /// The bent elements laid out to be stamped, where none limits its step.
+    pub(super) laid: Laid,
 }
 
 impl Bends {
@@ -100,6 +103,12 @@ impl<S: Scalar> Component<S> {
             let places = t.iter().flat_map(|&row| t.iter().map(move |&col| (row, col)));
             for ((row, col), &slot) in places.zip(slots).filter(|(_, slot)| **slot != usize::MAX) {
                 b.entries.push((row - 1, col - 1, slot));
+            }
+        }
+        b.laid.clear();
+        for &k in b.bent.iter().filter(|_| !b.limits) {
+            if let (Some(&g), Some(t), Some(slots)) = (self.elements.get(k), self.terms.get(k), self.slots.get(k)) {
+                b.laid.push(g, t, slots);
             }
         }
         // The slots go row by row, each row's columns in order, so the sums come out as the whole pattern's do.

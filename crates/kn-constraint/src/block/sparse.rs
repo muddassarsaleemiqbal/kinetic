@@ -75,37 +75,43 @@ impl<'a> Listed<'a> {
         }
     }
 
-    /// Adds `more` at each of its places (row, column, value).
-    fn add(&mut self, more: impl Iterator<Item = (usize, usize, f64)>) {
-        self.diagonal = (0..self.len()).map(|i| self.at(i, i)).collect();
-        for (i, k, v) in more {
-            let here = self.rows.get(i).map(|row| row.binary_search_by_key(&k, |&(c, _)| c));
-            match here {
-                Some(Ok(_)) if i == k => {
-                    if let Some(slot) = self.diagonal.get_mut(i) {
-                        *slot += v;
-                    }
-                }
-                Some(at) => {
-                    let Some(row) = self.rows.to_mut().get_mut(i) else { continue };
-                    match at {
-                        Ok(at) => {
-                            if let Some((_, slot)) = row.get_mut(at) {
-                                *slot += v;
-                            }
-                        }
-                        Err(at) => {
-                            row.insert(at, (k, v));
-                            if let Some(slot) = self.diagonal.get_mut(i).filter(|_| i == k) {
-                                *slot = v;
-                            }
-                        }
-                    }
-                }
-                None => {}
+    /// Adds `own` along the diagonal, and to each row what `others` gives for it off the diagonal, in the columns' order.
+    fn add<I: Iterator<Item = (usize, f64)>>(&mut self, own: &[f64], others: Option<impl Fn(usize) -> I + Sync>) {
+        self.diagonal = own.iter().enumerate().map(|(i, v)| self.at(i, i) + v).collect();
+        // A diagonal's place that has no entry gets one, for its value to be read there.
+        let has = |(i, row): (usize, &Entries)| row.binary_search_by_key(&i, |e| e.0).is_ok();
+        if others.is_none() && self.rows.iter().enumerate().all(has) {
+            return;
+        }
+        let whole = |(i, row): (usize, &Entries)| {
+            let mut out = match &others {
+                Some(others) => merged(row, others(i)),
+                None => row.clone(),
+            };
+            if let Err(at) = out.binary_search_by_key(&i, |e| e.0) {
+                out.insert(at, (i, 0.0));
             }
+            out
+        };
+        self.rows = Cow::Owned(self.rows.par_iter().with_min_len(ROW_CHUNK).enumerate().map(whole).collect());
+    }
+}
+
+/// A row's entries with `more`, in the columns' order, added.
+fn merged(row: &[(usize, f64)], more: impl Iterator<Item = (usize, f64)>) -> Entries {
+    let mut out = Vec::with_capacity(row.len());
+    let mut left = row.iter().copied().peekable();
+    for (k, v) in more {
+        while let Some(e) = left.next_if(|e| e.0 <= k) {
+            out.push(e);
+        }
+        match out.last_mut().filter(|e| e.0 == k) {
+            Some((_, slot)) => *slot += v,
+            None => out.push((k, v)),
         }
     }
+    out.extend(left);
+    out
 }
 
 /// Rows of a large matrix to a task as something is read off each.
@@ -211,23 +217,30 @@ impl<'a> Matrix<'a> {
         Self { n, dense, rows: Listed::new(Cow::Borrowed(entries)), pieces: &[], lean: None }
     }
 
-    /// Of `a`, read as [`Matrix::read`] does, with `more` added at each of its places (row, column, value).
-    pub(super) fn with(
+    /// Of `a`, read as [`Matrix::read`] does, with `own` added along its diagonal and to each row what `others` gives for it off the diagonal,
+    /// in the columns' order.
+    pub(super) fn with<I: Iterator<Item = (usize, f64)>>(
         (a, entries): (&'a [f64], &'a [Entries]),
         n: usize,
-        more: impl Iterator<Item = (usize, usize, f64)>,
+        (own, others): (&[f64], Option<impl Fn(usize) -> I + Sync>),
     ) -> Self {
         if n < LARGE {
             let mut m = a.to_vec();
-            for (i, k, v) in more {
+            let mut add = |i: usize, k: usize, v: f64| {
                 if let Some(slot) = m.get_mut(i * n + k) {
                     *slot += v;
                 }
+            };
+            for (i, &v) in own.iter().enumerate() {
+                for (k, v) in others.iter().flat_map(|others| others(i)) {
+                    add(i, k, v);
+                }
+                add(i, i, v);
             }
             return Self { n, dense: OnceCell::from(Cow::Owned(m)), rows: Listed::default(), pieces: &[], lean: None };
         }
         let mut rows = Self::read(a, entries, n).rows;
-        rows.add(more);
+        rows.add(own, others);
         Self { n, dense: OnceCell::new(), rows, pieces: &[], lean: None }
     }
 
@@ -621,8 +634,10 @@ mod tests {
         let (a, n) = block(20, 8, 0.0);
         let more = [(3, 3, 0.5), (3, 157, -0.25), (157, 3, -0.25), (0, 1, 2.0)];
         let entries: Vec<_> = a.chunks_exact(n).map(kept).collect();
-        let large = Matrix::with((&a, &entries), n, more.iter().copied());
-        assert_eq!(large.rows, Matrix::with((&a, &[]), n, more.iter().copied()).rows);
+        let own: Vec<f64> = (0..n).map(|i| if i == 3 { 0.5 } else { 0.0 }).collect();
+        let others = |i: usize| more.iter().filter(move |m| m.0 == i && m.1 != i).map(|m| (m.1, m.2));
+        let large = Matrix::with((&a, &entries), n, (&own, Some(others)));
+        assert_eq!(large.rows, Matrix::with((&a, &[]), n, (&own, Some(others))).rows);
         let mut dense = a.clone();
         for (i, k, v) in more {
             dense[i * n + k] += v;

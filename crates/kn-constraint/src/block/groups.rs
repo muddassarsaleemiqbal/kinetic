@@ -12,10 +12,14 @@
 //! that a row that repeats others shows as a pivot too small. A piece's soft rows go before the rows it shares only where those
 //! are all soft too: a rigid row is told from its likes before any soft one is taken.
 
+use std::borrow::Cow;
+use std::collections::BTreeMap;
+
 use rayon::prelude::*;
 
 use super::sparse::{Entries, Factors, Listed, ROW_CHUNK};
 use crate::dense::{DEPENDENT, SOFT_ROUNDING};
+use crate::rows::{Kind, Owner, Row, row_trees};
 
 /// Pieces to a task, at least.
 const PIECES: usize = 4;
@@ -49,7 +53,45 @@ struct Pivot {
 pub(super) struct Pieces {
     pieces: Vec<Piece>,
     shared: Vec<usize>,
-    rest: Factors,
+    rest: Rest,
+}
+
+/// What is left over the shared rows, factorised.
+#[derive(Debug)]
+enum Rest {
+    /// By its entries, where most are nought.
+    Listed(Factors),
+    /// As one more piece, where most are not.
+    Full(Piece),
+}
+
+impl Rest {
+    /// Of the matrix whose entries are `rows`: `None` where a row depends on the others or an entry is not finite.
+    fn of(rows: Vec<Entries>, reference: &[f64], tiny: f64) -> Option<Self> {
+        let n = rows.len();
+        if 2 * rows.iter().map(Vec::len).sum::<usize>() < n * n {
+            return Factors::within(rows, reference, tiny).map(Self::Listed);
+        }
+        let all: Vec<usize> = (0..n).collect();
+        let rows = Listed::new(Cow::Owned(rows));
+        let made = Piece::new(all.clone(), &rows, &all, (&all, &mut vec![SHARED; n]), (reference, tiny));
+        made.map(|(piece, _)| Self::Full(piece))
+    }
+
+    /// Solves for `rhs` in place.
+    fn solve(&self, rhs: &mut [f64]) {
+        match self {
+            Self::Listed(f) => f.solve(rhs),
+            Self::Full(piece) => {
+                let mut x: Vec<f64> = piece.own().map(|r| get(rhs, r)).collect();
+                piece.down(&mut x);
+                piece.up(&mut x);
+                for (r, &v) in piece.own().zip(&x) {
+                    set(rhs, r, v);
+                }
+            }
+        }
+    }
 }
 
 /// Which of the rows `free` go to which piece.
@@ -59,6 +101,38 @@ pub(super) struct Plan {
     shared: Vec<usize>,
     /// Each row of the whole matrix by its place in `free`.
     place: Vec<usize>,
+}
+
+/// The piece each of a large block's rows `members` belongs to: its tree's, or none where it acts on two. A compliant coupling joins the trees
+/// its rows act on into one piece, but for a tree that several couplings act on, whose rows none of them has: of pumps on one shaft, each with ten
+/// cylinders on its manifold, only the pumps' rows meet another manifold's.
+pub(super) fn pieces(rows: &[Row], members: &[usize]) -> Vec<usize> {
+    let row = |r: &usize| rows.get(*r);
+    let coupling = |row: &Row| match (row.kind, row.owner) {
+        (Kind::Compliant { .. }, Owner::Coupling(ci)) => Some(ci),
+        _ => None,
+    };
+    // Each tree that a coupling acts on: which, and none where several do.
+    let mut joined: BTreeMap<usize, Option<usize>> = BTreeMap::new();
+    for (row, ci) in members.iter().filter_map(row).filter_map(|row| Some((row, coupling(row)?))) {
+        for tree in row_trees(row).into_iter().flatten() {
+            let of = joined.entry(tree).or_insert(Some(ci));
+            if *of != Some(ci) {
+                *of = None;
+            }
+        }
+    }
+    // A coupling's piece is numbered from the top, under the one that says none: no block has as many trees.
+    let piece = |tree: usize| match joined.get(&tree) {
+        None => tree,
+        Some(None) => SHARED,
+        Some(Some(ci)) => SHARED - 1 - ci,
+    };
+    let of = |row: &Row| {
+        let mut on = row_trees(row).into_iter().flatten().map(piece);
+        on.next().filter(|first| on.all(|p| p == *first)).unwrap_or(SHARED)
+    };
+    members.iter().map(|r| row(r).map_or(SHARED, of)).collect()
 }
 
 fn get(v: &[f64], i: usize) -> f64 {
@@ -157,7 +231,7 @@ impl Plan {
             pieces.push(piece);
         }
         let reference: Vec<f64> = shared.iter().map(|&r| get(reference, r)).collect();
-        Some(Pieces { pieces, shared, rest: Factors::within(rest, &reference, tiny)? })
+        Some(Pieces { pieces, shared, rest: Rest::of(rest, &reference, tiny)? })
     }
 }
 
@@ -343,7 +417,7 @@ mod tests {
 
     use super::super::kept::Kept;
     use super::super::sparse::{Entries, Listed, Matrix};
-    use super::{Plan, SHARED};
+    use super::{Plan, Rest, SHARED};
     use crate::dense::{SOFT, at, solve_symmetric};
 
     /// `bodies` in a row of six freedoms each, `each` rows on every one alone and one on each two neighbours: the rows' matrix by
@@ -380,6 +454,36 @@ mod tests {
         let entries =
             m.chunks_exact(n).map(|r| r.iter().copied().enumerate().filter(|e| e.1 != 0.0).collect()).collect();
         (entries, m, pieces)
+    }
+
+    /// Twenty groups of seven rows and a pump's each, the pumps on one shaft: the groups are its pieces, and what they leave over the pumps' rows, full,
+    /// one more. Its answer is the dense solve's.
+    #[test]
+    fn groups_on_one_shaft_are_solved_group_by_group_as_whole() {
+        let (groups, each) = (20_usize, 8_usize);
+        let n = groups * each;
+        let near = |i: usize, k: usize| 1.0 / f64::from(1 + u32::try_from(i.abs_diff(k)).unwrap());
+        let value = |i: usize, k: usize| {
+            let own = if i / each == k / each { near(i, k) } else { 0.0 };
+            own + if i.is_multiple_of(each) && k.is_multiple_of(each) { 0.3 } else { 0.0 }
+                + if i == k { 0.2 } else { 0.0 }
+        };
+        let m: Vec<f64> = (0..n * n).map(|at| value(at / n, at % n)).collect();
+        let entries: Vec<Entries> =
+            m.chunks_exact(n).map(|r| r.iter().copied().enumerate().filter(|e| e.1 != 0.0).collect()).collect();
+        let pieces: Vec<usize> = (0..n).map(|i| if i % each == 0 { SHARED } else { i / each }).collect();
+        let (free, against): (Vec<usize>, Vec<f64>) = ((0..n).collect(), vec![SOFT; n]);
+        let listed = Listed::new(Cow::Borrowed(&entries));
+        let made = Plan::new(&listed, &pieces, &free, &against).unwrap().factorise(&listed, &free, &against, 1e-12);
+        let made = made.unwrap();
+        assert!(matches!(made.rest, Rest::Full(_)) && made.shared.len() == groups);
+        let mut ours: Vec<f64> = (0..n).map(|i| f64::from(u32::try_from(i * 37 % 11).unwrap()) - 5.0).collect();
+        let mut whole = ours.clone();
+        made.solve(&mut ours);
+        assert!(solve_symmetric(&mut m.clone(), &mut whole, &against, n));
+        for (a, b) in ours.iter().zip(&whole) {
+            assert!((a - b).abs() < 1e-10, "{a} against {b}");
+        }
     }
 
     #[test]

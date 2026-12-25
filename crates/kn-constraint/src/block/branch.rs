@@ -50,6 +50,13 @@ const TOGETHER: f64 = 1.0;
 /// every branch too heavy to stand apart), or a rope.
 pub(super) type Key = (usize, usize);
 
+/// Trees' links' branch keys, found when first asked for: the part's own by their slots, and any other's by its number.
+#[derive(Default)]
+pub(super) struct Branches {
+    own: Vec<Option<Vec<usize>>>,
+    others: BTreeMap<usize, Vec<usize>>,
+}
+
 /// The key of a tree's root, and of a rope (keyed past every tree, so its spans share a block, `tie.rs`).
 const WHOLE: usize = usize::MAX;
 
@@ -136,13 +143,22 @@ fn from_outside(row: &Row, tree: usize, parent_of: impl Fn(usize) -> Option<Pare
 }
 
 impl Part<'_> {
+    /// Tree `tree`'s links' branch keys.
+    fn keys_of<'k>(&self, tree: usize, cache: &'k mut Branches) -> &'k [usize] {
+        let find = || self.trees.get(tree).map_or_else(Vec::new, branch_keys);
+        let Some(slot) = self.trees.slot(tree) else { return cache.others.entry(tree).or_insert_with(find) };
+        if cache.own.len() <= slot {
+            cache.own.resize_with(self.trees.len().max(slot + 1), || None);
+        }
+        cache.own.get_mut(slot).map_or(&[], |at| at.get_or_insert_with(find))
+    }
+
     /// A link's branch key: its branch's head, or [`WHOLE`] (always when `split` is off).
-    fn branch_of(&self, tree: usize, link: usize, split: bool, cache: &mut BTreeMap<usize, Vec<usize>>) -> usize {
+    fn branch_of(&self, tree: usize, link: usize, split: bool, cache: &mut Branches) -> usize {
         if !split {
             return WHOLE;
         }
-        let keys = cache.entry(tree).or_insert_with(|| self.trees.get(tree).map_or_else(Vec::new, branch_keys));
-        keys.get(link).copied().unwrap_or(WHOLE)
+        self.keys_of(tree, cache).get(link).copied().unwrap_or(WHOLE)
     }
 
     /// `(ω h)²` of a row's spring on what it moves, 0 for any other row: one block's leftover speed `δ` on another branch's
@@ -173,7 +189,7 @@ impl Part<'_> {
         &self,
         rows: impl Iterator<Item = &'r Row>,
         split: bool,
-        cache: &mut BTreeMap<usize, Vec<usize>>,
+        cache: &mut Branches,
     ) -> BTreeSet<Key> {
         let mut out = BTreeSet::new();
         if !split {
@@ -182,10 +198,7 @@ impl Part<'_> {
         for row in rows {
             // Told only where there is a branch to keep in its tree's whole block: a wheel or a shaft that is a tree of its own
             // has none (decisions §1445).
-            let mut branched = |t: usize| {
-                let keys = cache.entry(t).or_insert_with(|| self.trees.get(t).map_or_else(Vec::new, branch_keys));
-                keys.iter().any(|&k| k != WHOLE)
-            };
+            let mut branched = |t: usize| self.keys_of(t, cache).iter().any(|&k| k != WHOLE);
             let beats = if crate::rows::row_trees(row).into_iter().flatten().any(&mut branched) {
                 self.beats(row)
             } else {
@@ -194,8 +207,7 @@ impl Part<'_> {
             if beats > TOGETHER {
                 let on = crate::rows::row_trees(row).into_iter().flatten();
                 for tree in on.filter(|&t| beats > STIFF || self.tree_hangs(t)) {
-                    let keys =
-                        cache.entry(tree).or_insert_with(|| self.trees.get(tree).map_or_else(Vec::new, branch_keys));
+                    let keys = self.keys_of(tree, cache);
                     out.extend(keys.iter().filter(|&&k| k != WHOLE).map(|&k| (tree, k)));
                 }
             }
@@ -215,22 +227,22 @@ impl Part<'_> {
 
     /// The keys a row stands on: each side's tree and branch (only its tree's when `split` is off, or when its branch
     /// is `loaded`), and its rope.
-    pub(super) fn row_keys(
-        &self,
-        row: &Row,
+    pub(super) fn row_keys<'k>(
+        &'k self,
+        row: &'k Row,
         split: bool,
-        loaded: &BTreeSet<Key>,
-        cache: &mut BTreeMap<usize, Vec<usize>>,
-    ) -> Vec<Key> {
-        let mut out = Vec::with_capacity(3);
-        for s in &row.sides {
-            let (Side::Body { tree, link, .. } | Side::Dof { tree, link, .. }) = *s else { continue };
+        loaded: &'k BTreeSet<Key>,
+        cache: &'k mut Branches,
+    ) -> impl Iterator<Item = Key> + 'k {
+        let rope = match row.owner {
+            Owner::Rope { rope, .. } => Some((WHOLE, rope)),
+            _ => None,
+        };
+        let sides = row.sides.iter().filter_map(move |s| {
+            let (Side::Body { tree, link, .. } | Side::Dof { tree, link, .. }) = *s else { return None };
             let branch = self.branch_of(tree, link, split, cache);
-            out.push((tree, if loaded.contains(&(tree, branch)) { WHOLE } else { branch }));
-        }
-        if let Owner::Rope { rope, .. } = row.owner {
-            out.push((WHOLE, rope));
-        }
-        out
+            Some((tree, if loaded.contains(&(tree, branch)) { WHOLE } else { branch }))
+        });
+        sides.chain(rope)
     }
 }
