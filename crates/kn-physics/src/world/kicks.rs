@@ -17,8 +17,8 @@
 
 use std::collections::BTreeMap;
 
-use kn_articulation::{JointKind, JointPlace, Source};
-use kn_body::{Place, Sv};
+use kn_articulation::{JointKind, JointPlace, Parent, Source, Tree};
+use kn_body::{Place, Si, Sv};
 use kn_math::DVec3;
 
 use super::World;
@@ -59,7 +59,11 @@ impl World {
     /// its inertia is singular.
     fn kick_of(&self, tree: usize, (pushes, drives): Sources) -> Option<Vec<(DVec3, Sv)>> {
         let h = self.settings.step.value();
-        let mut t = self.trees.get(tree).filter(|t| !t.is_lone())?.clone();
+        let t = self.trees.get(tree).filter(|t| !t.is_lone())?;
+        if let Some(kick) = self.kick_of_one(t, &pushes, &drives) {
+            return Some(vec![kick]);
+        }
+        let mut t = t.clone();
         for &(link, _, damping) in &drives {
             if let Some(l) = t.links.get_mut(link) {
                 l.dyn_.drive_damping = damping;
@@ -83,10 +87,86 @@ impl World {
         Some(t.links.iter().map(|l| (l.dyn_.at, l.dyn_.dv)).collect())
     }
 
+    /// The velocity change of the one link of a tree that is a body on a hinge to what stands still, with no spring, damper or water of its
+    /// own: its impulses' moment about the axis over its inertia there, as [`World::kick_of`] finds it by a copy of the tree. A driveline's
+    /// shafts are such, two thousand of them in scene M1 four times a frame.
+    fn kick_of_one(
+        &self,
+        t: &Tree,
+        pushes: &[(usize, DVec3, DVec3)],
+        drives: &[(usize, f64, f64)],
+    ) -> Option<(DVec3, Sv)> {
+        let [l] = t.links.as_slice() else { return None };
+        let (_, desc) = l.joint.as_ref()?;
+        let given = &desc.compliance;
+        let bare = l.added == Si::ZERO && l.damping == Si::ZERO && t.held.is_empty();
+        let free = bare && given.angular_stiffness.value() == 0.0 && given.angular_damping.value() == 0.0;
+        if !matches!((desc.kind, l.parent), (JointKind::Hinge { .. }, Parent::World(_))) || !free {
+            return None;
+        }
+        let h = self.settings.step.value();
+        let own = desc.frame_child * DVec3::X;
+        let (axis, at) = (l.pose.rotation * own, l.pose.transform_point(desc.anchor_child));
+        let out = l.pose.position - at;
+        let damping: f64 = drives.iter().map(|d| d.2).sum();
+        let inertia = (l.inertia * own).dot(own) + l.mass * out.cross(axis).length_squared() + h * damping;
+        let pushed: f64 = pushes.iter().map(|&(_, point, force)| axis.dot((point - at).cross(force))).sum();
+        let driven: f64 = drives.iter().map(|&(_, drive, c)| drive - c * l.qd.x).sum();
+        let turn = axis * (h * (pushed + driven) / inertia);
+        (inertia > 0.0).then(|| (l.pose.position, Sv::new(turn, turn.cross(out))))
+    }
+
     /// The most the forces and drives found by `find_kicks` change the speed of a point within `reach` of `at`, on link
     /// `link` of tree `tree`, over the coming step.
     pub(super) fn kick_on(&self, tree: usize, link: usize, at: DVec3, reach: f64) -> f64 {
         let Some(&(centre, dv)) = self.kicks.get(&tree).and_then(|k| k.get(link)) else { return 0.0 };
         dv.point_velocity(at - centre).length() + dv.ang.length() * reach
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use kn_articulation::{Drive, JointDesc};
+    use kn_body::Pose;
+    use kn_geom::Shape;
+    use kn_math::{DQuat, DVec3};
+
+    use crate::{BodyDesc, Material, Settings, World};
+
+    /// A bar on a hinge to a wall, pushed and driven, and the same with a spring too soft to feel, which goes by the whole algorithm: the
+    /// same change of its speed.
+    #[test]
+    fn a_body_on_a_hinge_is_kicked_as_its_tree_is() {
+        let kick = |spring: f64| {
+            let mut world = World::new(Settings::default());
+            let shape = |x: f64| Shape::Box { half_extents: DVec3::new(x, 0.1, 0.05) };
+            let wall = Pose::new(DVec3::X * 3.0, DQuat::IDENTITY);
+            let wall = world.add_body(&BodyDesc::fixed(shape(0.1), Material::STEEL, wall)).unwrap();
+            let at = Pose::new(DVec3::ZERO, DQuat::from_scaled_axis(DVec3::new(0.3, 0.7, -0.4)));
+            let bar = world.add_body(&BodyDesc::dynamic(shape(0.4), Material::STEEL, at)).unwrap();
+            let far = DVec3::new(-0.35, 0.02, 0.01);
+            let mut hinge =
+                JointDesc::new(kn_articulation::JointKind::Hinge { limits: None }, DVec3::ZERO, far, DVec3::Z);
+            hinge.anchor_parent = at.transform_point(far) - DVec3::X * 3.0;
+            hinge.frame_parent = at.rotation * hinge.frame_child;
+            hinge.compliance.angular_stiffness = kn_units::NewtonMetersPerRadian::new(spring);
+            let joint = world.add_joint(wall, bar, &hinge).unwrap();
+            for _ in 0..3 {
+                world.step();
+            }
+            let torque = kn_units::NewtonMeters::new(700.0);
+            world.set_joint_drive(
+                joint,
+                Drive::Torque { torque, damping: kn_units::NewtonMeterSecondsPerRadian::new(30.0) },
+            );
+            world.apply_force(bar, DVec3::new(900.0, -400.0, 300.0), DVec3::new(0.2, 0.3, 0.1));
+            world.find_kicks();
+            let (_, kicks) = world.kicks.iter().next().unwrap();
+            kicks[0]
+        };
+        let ((at, one), (same, whole)) = (kick(0.0), kick(1e-9));
+        assert!((at - same).length() < 1e-9 && one.ang.length() > 0.01, "{at} and {same}, {one:?}");
+        let apart = (one.ang - whole.ang).length() + (one.lin - whole.lin).length();
+        assert!(apart < 1e-6 * one.ang.length(), "{one:?} against {whole:?}");
     }
 }

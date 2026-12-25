@@ -35204,4 +35204,17 @@ sum of positive terms, so the series that stood in for it by a circle, and the s
 
 **Measured** (cloud Xeon, one thread): C3's wheelsets 18.6 to 3.6 ms a frame. New hashes for every scene with a wheel on a rail, from the last digits.
 
+## §1466 The drivelines of a fleet work side by side too (`machines/stand.rs`, `machines/scenes/fleet.rs`; `kn-physics`, `world/kicks.rs`) (2026-12-25, speed S16)
+
+**Context.** With its engines burning side by side (§1463) a fifth of scene M1's work was still done by one thread while the others waited: the clutches, gears and converters of its 1,000 engines were parts of one driveline, gone through one by one before and after each step of the world. On a processor of ten cores that alone is longer than the scene's budget.
+
+**Decision.**
+- `Stand::apart` takes a driveline just made off the stand as a `Bay`, its shafts and rows still in the stand's world. A bay's parts read what its own shafts did and work out the next step (`solve`) and what came of it (`after`) without writing to the world, so all go side by side. Only the rows and drives they found are put in the world one bay after another (`put`), in the order they were made. The numbers are the same.
+- The kick a drive gives its shaft within a step (#102), found for every driven tree by a copy of it and the articulated-body algorithm, is found by hand for a body alone on a hinge to what stands still: the moment about the axis over the inertia about it.
+
+**Effect.** @M1@
+
+**Rejected.** A world for each engine, which would share the work with no such seam: the machines of the game stand in one world, and the scene is to time that.
+
+**Tests.** `a_body_on_a_hinge_is_kicked_as_its_tree_is`; the fleet's own, its save among them.
 

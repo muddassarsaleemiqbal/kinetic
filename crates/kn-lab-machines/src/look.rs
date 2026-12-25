@@ -417,10 +417,8 @@ fn turbine_dials(s: &TestStand) -> [Dial; 3] {
 fn scene_dials(scene: &MachineScene, out: &mut Vec<Dial>) {
     match scene {
         MachineScene::Fleet(f) => {
-            let (stand, units) = f.parts();
-            for u in units.iter().take(MOST) {
-                let rpm = stand.motion(u.ends().0).1 * 30.0 / core::f64::consts::PI;
-                out.push(Dial { rpm, tone: Tone::Good });
+            for rate in f.cranks().take(MOST) {
+                out.push(Dial { rpm: rate * 30.0 / core::f64::consts::PI, tone: Tone::Good });
             }
         }
         MachineScene::Ground(g) => {

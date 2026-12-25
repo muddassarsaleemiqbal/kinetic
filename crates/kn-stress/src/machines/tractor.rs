@@ -150,7 +150,7 @@ impl Tractor {
 
     /// Steps the group by `by` (+1 up, −1 down) under load, inside 1 to 6.
     pub fn shift(&mut self, by: isize) {
-        self.unit.shift(&mut self.stand, by);
+        self.unit.shift(&mut self.stand.line, by);
     }
 
     /// Lets the loader's lock-up clutch work or holds it open, and says which. `None` on the tractor.
@@ -199,7 +199,7 @@ impl Tractor {
         let (_, w_out) = self.stand.motion(output);
         let (_, w_eng) = self.stand.motion(crank);
         self.finals.step(&mut self.stand, w_out, DT);
-        let b = self.unit.gearbox(&self.stand);
+        let b = self.unit.gearbox(&self.stand.line);
         let [_, g, r] = b.map_or([0, 0, 0], Powershift::gear);
         let engine = self.unit.engine();
         self.reading = TractorReading {

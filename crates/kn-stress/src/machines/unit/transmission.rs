@@ -11,7 +11,7 @@ use kn_couple_machines::{GearOil, GearOilSpec};
 use kn_drivetrain::clutch::{ClutchSpec, Stribeck, WetSpec};
 use kn_drivetrain::converter::{Converter, LockUp, LockUpSpec};
 use kn_drivetrain::gearbox::Powershift;
-use kn_drivetrain::{Handle, Part, Shaft};
+use kn_drivetrain::{Driveline, Handle, Part, Shaft};
 use kn_units::{
     Joules, JoulesPerKelvin, Kelvin, KilogramMetersSquared, Meters, Newtons, PascalSeconds, Pascals, RadiansPerSecond,
     Seconds, SquareMeters, SquareMetersPerSecond, WattsPerKelvin,
@@ -151,29 +151,29 @@ impl Transmission {
     }
 
     /// The torque its lock-up clutch carries past the converter, N·m.
-    pub(super) fn carried(&self, stand: &Stand) -> f64 {
-        self.lock.and_then(|l| stand.line.get(l.0)).map_or(0.0, |l| l.clutch().torque().value().abs())
+    pub(super) fn carried(&self, line: &Driveline) -> f64 {
+        self.lock.and_then(|l| line.get(l.0)).map_or(0.0, |l| l.clutch().torque().value().abs())
     }
 
     /// Before the stand's step: the last one's heat into the oil, and the oil's pressure to the box's packs and
-    /// to the clutch's valve.
-    pub(super) fn drive(&mut self, stand: &mut Stand, dt: f64) {
+    /// to the clutch's valve, its pump turning at `rate` rad/s.
+    pub(super) fn drive(&mut self, line: &mut Driveline, rate: f64, dt: f64) {
         let locks = self.lock.map_or(0.0, |(lock, converter)| {
-            stand.line.get(converter).map_or(0.0, Part::heat) + stand.line.get(lock).map_or(0.0, Part::heat)
+            line.get(converter).map_or(0.0, Part::heat) + line.get(lock).map_or(0.0, Part::heat)
         });
-        let made = locks + stand.line.get(self.gearbox).map_or(0.0, Part::heat);
+        let made = locks + line.get(self.gearbox).map_or(0.0, Part::heat);
         self.heat += ((made - self.made) / dt - self.heat) * dt / (0.1 + dt);
         self.made = made;
         if let Some(air) = Kelvin::from_celsius(AIR) {
             self.oil.step(Joules::new(made), air, Seconds::new(dt));
         }
-        let supply = self.oil.pressure(RadiansPerSecond::new(stand.motion(self.pump).1));
+        let supply = self.oil.pressure(RadiansPerSecond::new(rate));
         let viscosity = self.oil.viscosity();
-        if let Some(b) = stand.line.get_mut(self.gearbox) {
+        if let Some(b) = line.get_mut(self.gearbox) {
             b.set_oil(supply, viscosity);
         }
-        let shifting = stand.line.get(self.gearbox).is_some_and(Powershift::shifting);
-        if let Some(l) = self.lock.and_then(|l| stand.line.get_mut(l.0)) {
+        let shifting = line.get(self.gearbox).is_some_and(Powershift::shifting);
+        if let Some(l) = self.lock.and_then(|l| line.get_mut(l.0)) {
             l.set_supply(supply);
             l.allow(self.allowed && !shifting);
         }

@@ -10,7 +10,7 @@ use core::f64::consts::PI;
 
 use kn_drivetrain::converter::{Converter, ConverterLaw};
 use kn_drivetrain::gearbox::Powershift;
-use kn_drivetrain::{Handle, Shaft};
+use kn_drivetrain::{Driveline, Handle, Shaft};
 use kn_engine::engine::{Engine, Inputs, Outputs};
 use kn_engine::governor::Governor;
 use kn_units::{NewtonMeters, SquareMeters};
@@ -158,8 +158,8 @@ impl Unit {
 
     /// The box.
     #[must_use]
-    pub fn gearbox<'a>(&self, stand: &'a Stand) -> Option<&'a Powershift> {
-        stand.line.get(self.gearbox)
+    pub fn gearbox<'a>(&self, line: &'a Driveline) -> Option<&'a Powershift> {
+        line.get(self.gearbox)
     }
 
     /// The torque its controller knows at the box's input, N·m.
@@ -221,8 +221,8 @@ impl Unit {
     }
 
     /// Steps the group by `by` (+1 up, −1 down) under load, inside 1 to 6, unless a step is under way.
-    pub fn shift(&mut self, stand: &mut Stand, by: isize) {
-        if let Some(b) = stand.line.get_mut(self.gearbox) {
+    pub fn shift(&mut self, line: &mut Driveline, by: isize) {
+        if let Some(b) = line.get_mut(self.gearbox) {
             let to = b.gear()[1].checked_add_signed(by).filter(|&t| t < 6);
             if let Some(to) = to
                 && !b.shifting()
@@ -235,22 +235,23 @@ impl Unit {
     /// The engine's step and the drives it puts on the stand for the next world step (the step itself is the
     /// stand's, once for every unit on it).
     pub fn drive(&mut self, stand: &mut Stand, dt: f64) {
-        let out = self.fire(stand, dt);
-        self.pull(stand, &out, dt);
+        let (crank, output) = self.ends();
+        let out = self.fire(stand.motion(crank), dt);
+        let rates = [crank, output].map(|s| stand.motion(s).1);
+        self.pull(&mut stand.line, rates, &out, dt);
     }
 
-    /// The engine's step alone, on the stand as it turns: many units' may go side by side.
-    pub fn fire(&mut self, stand: &Stand, dt: f64) -> Outputs {
-        let (theta, omega) = stand.motion(self.crank);
+    /// The engine's step alone, its crank at the angle and the rate given.
+    pub fn fire(&mut self, (theta, omega): (f64, f64), dt: f64) -> Outputs {
         self.engine.step(&Inputs::warm(theta, omega, dt, 1.0))
     }
 
-    /// Puts what its engine gives, and what its absorber and its box take, on the stand for the next world step.
-    pub fn pull(&mut self, stand: &mut Stand, out: &Outputs, dt: f64) {
-        let omega = stand.motion(self.crank).1;
-        let at_input = match self.converter.and_then(|c| stand.line.get(c)) {
+    /// Puts what its engine gives, and what its absorber and its box take, on its driveline for the next world step, its crank and its
+    /// output turning at the rates given.
+    pub fn pull(&mut self, line: &mut Driveline, [omega, turning]: [f64; 2], out: &Outputs, dt: f64) {
+        let at_input = match self.converter.and_then(|c| line.get(c)) {
             Some(c) => {
-                let locked = self.transmission.as_ref().map_or(0.0, |t| t.carried(stand));
+                let locked = self.transmission.as_ref().map_or(0.0, |t| t.carried(line));
                 c.turbine_torque().value().abs() + locked
             }
             None => out.torque - out.damping * omega,
@@ -258,19 +259,18 @@ impl Unit {
         if at_input.is_finite() {
             self.known += (at_input - self.known) * dt / KNOWN;
         }
-        stand.line.apply(self.crank, out.torque, out.damping);
+        line.apply(self.crank, out.torque, out.damping);
         let [_, _, _, output] = self.shafts;
         // The absorber holds back what turns and never turns it: at a crawl its torque goes as the speed.
-        let turning = stand.motion(output).1;
         if turning.abs() < CRAWL {
-            stand.line.apply(output, 0.0, self.load / CRAWL);
+            line.apply(output, 0.0, self.load / CRAWL);
         } else {
-            stand.line.apply(output, -self.load * turning.signum(), 0.0);
+            line.apply(output, -self.load * turning.signum(), 0.0);
         }
         if let Some(t) = &mut self.transmission {
-            t.drive(stand, dt);
+            t.drive(line, omega, dt);
         }
-        if let Some(b) = stand.line.get_mut(self.gearbox) {
+        if let Some(b) = line.get_mut(self.gearbox) {
             b.set_input_torque(NewtonMeters::new(self.known));
             let share = self.creep.map_or(1.0, |want| {
                 let short = want - turning;

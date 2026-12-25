@@ -70,6 +70,62 @@ pub struct Stand {
     link: Option<DrivelineLink>,
     joints: Vec<JointId>,
     housing: BodyId,
+    /// How many of its shafts stand in bays of their own.
+    apart: usize,
+}
+
+/// A driveline of its own in a stand's world, beside others ([`Stand::apart`]): only [`Self::put`] writes to the world, so the parts of
+/// many work side by side.
+#[derive(Default)]
+pub struct Bay {
+    /// The driveline.
+    pub line: Driveline,
+    link: DrivelineLink,
+}
+
+impl Bay {
+    /// A shaft's angle and rate as the last step left them.
+    #[must_use]
+    pub fn motion(&self, shaft: Shaft) -> (f64, f64) {
+        self.link.motion(shaft)
+    }
+
+    /// Its parts work out the coming step of `dt` seconds.
+    pub fn solve(&mut self, dt: f64) {
+        self.link.solve(&mut self.line, dt);
+    }
+
+    /// Sets what they found in the world.
+    pub fn put(&mut self, world: &mut World) {
+        self.link.put(world, &mut self.line);
+    }
+
+    /// After the world's step: its parts read what was solved.
+    pub fn after(&mut self, world: &World) {
+        self.link.after(world, &mut self.line);
+    }
+
+    /// Its save.
+    ///
+    /// # Errors
+    ///
+    /// A part that cannot be written.
+    pub fn save(&self) -> Result<Vec<u8>, String> {
+        let line = self.line.save().map_err(|e| format!("saving a bay's driveline: {e}"))?;
+        part::write(&(line, &self.link), "a bay")
+    }
+
+    /// Reads [`Self::save`]'s bytes back into a bay with the same shafts and parts.
+    ///
+    /// # Errors
+    ///
+    /// Bytes that are not such a save.
+    pub fn load(&mut self, bytes: &[u8]) -> Result<(), String> {
+        let (line, link): (Vec<u8>, DrivelineLink) = part::read(bytes, "a bay")?;
+        self.line.load(&line).map_err(|e| format!("reading a bay's driveline: {e}"))?;
+        self.link = link;
+        Ok(())
+    }
 }
 
 impl Stand {
@@ -80,12 +136,12 @@ impl Stand {
         let mut world = World::new(settings);
         let housing = BodyDesc::fixed(Shape::cuboid(DVec3::splat(0.2)), Material::STEEL, Pose::at(DVec3::ZERO));
         let housing = world.add_body(&housing).ok()?;
-        Some(Self { world, line: Driveline::new(), link: None, joints: Vec::new(), housing })
+        Some(Self { world, line: Driveline::new(), link: None, joints: Vec::new(), housing, apart: 0 })
     }
 
     /// A shaft of `inertia` kg·m² about its axis, turning at `rate` rad/s. `None` if the world will not take it.
     pub fn shaft(&mut self, inertia: f64, rate: f64) -> Option<Shaft> {
-        let k = f64::from(u32::try_from(self.joints.len()).unwrap_or(u32::MAX));
+        let k = f64::from(u32::try_from(self.apart + self.joints.len()).unwrap_or(u32::MAX));
         let at = DVec3::new(0.0, 2.0 + k, 0.0);
         let mass = MassProperties {
             mass: Kilograms::new(1.0),
@@ -101,6 +157,17 @@ impl Stand {
         let j = self.world.add_joint(self.housing, body, &joint).ok()?;
         self.joints.push(j);
         Some(self.line.shaft())
+    }
+
+    /// Takes the driveline made so far off the stand, its shafts and rows in the stand's world still, and leaves the stand an empty one
+    /// for the next. `None` if the world refuses a row of it.
+    pub fn apart(&mut self) -> Option<Bay> {
+        let mut line = core::mem::take(&mut self.line);
+        let joints = core::mem::take(&mut self.joints);
+        self.apart += joints.len();
+        let mut link = DrivelineLink::new(&mut self.world, &mut line, &joints).ok()?;
+        link.sense(&self.world);
+        Some(Bay { line, link })
     }
 
     /// One step: links the driveline first if it is not yet, or syncs rows made since.

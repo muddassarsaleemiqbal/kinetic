@@ -76,6 +76,11 @@ impl DrivelineLink {
     pub fn before(&mut self, world: &mut World, line: &mut Driveline) {
         self.sense(world);
         self.solve(line, world.settings().step.value());
+        self.put(world, line);
+    }
+
+    /// Sets in the world what [`Self::solve`] found: the rows the parts changed ([`Self::set_rows`]), and each shaft's drive.
+    pub fn put(&self, world: &mut World, line: &mut Driveline) {
         self.set_rows(world, line);
         for (joint, effort, damping) in self.lines(line) {
             let drive =
@@ -97,6 +102,13 @@ impl DrivelineLink {
             self.angle.push(a);
             self.rate.push(r);
         }
+    }
+
+    /// A shaft's angle and rate as last read.
+    #[must_use]
+    pub fn motion(&self, shaft: kn_drivetrain::Shaft) -> (f64, f64) {
+        let of = |v: &[f64]| v.get(shaft.index()).copied().unwrap_or(0.0);
+        (of(&self.angle), of(&self.rate))
     }
 
     /// The parts set their rows and torques for a step of `step` seconds from the motion last read.

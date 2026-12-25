@@ -6,7 +6,7 @@ use std::time::Instant;
 use rayon::prelude::*;
 
 use super::Split;
-use crate::machines::stand::Stand;
+use crate::machines::stand::{Bay, Stand};
 use crate::machines::unit::{Unit, UnitSpec};
 use crate::save::part;
 
@@ -47,7 +47,8 @@ pub struct FleetReading {
 /// Engines and drivelines on one stand.
 pub struct Fleet {
     stand: Stand,
-    units: Vec<Unit>,
+    /// Each with the driveline it stands on.
+    units: Vec<(Unit, Bay)>,
     mix: Mix,
     /// Each unit's load step's phase in the period, s.
     phases: Vec<f64>,
@@ -75,16 +76,15 @@ impl Fleet {
                 Mix::Machines if k % 2 == 1 => UnitSpec::loader(0.3 * FULL * LOADER_RATIO),
                 _ => UnitSpec::tractor(0.3 * FULL * TRACTOR_RATIO),
             };
-            units.push(Unit::new(&mut stand, spec)?);
+            units.push((Unit::new(&mut stand, spec)?, stand.apart()?));
         }
         let phases = (0..count).map(|k| share(k, count)).collect();
         Some(Self { stand, units, mix, phases, time: 0.0, shifts: 0, reading: FleetReading::default() })
     }
 
-    /// The stand and the units on it, for drawing.
-    #[must_use]
-    pub fn parts(&self) -> (&Stand, &[Unit]) {
-        (&self.stand, &self.units)
+    /// How fast each unit's crank turns, rad/s, for drawing.
+    pub fn cranks(&self) -> impl Iterator<Item = f64> {
+        self.units.iter().map(|(unit, bay)| bay.motion(unit.ends().0).1)
     }
 
     /// The last reading.
@@ -100,7 +100,7 @@ impl Fleet {
             let k = libm::floor((t1 - at) / PERIOD);
             k >= 0.0 && t0 - at < k * PERIOD
         };
-        for (k, (unit, &phase)) in self.units.iter_mut().zip(&self.phases).enumerate() {
+        for (k, ((unit, bay), &phase)) in self.units.iter_mut().zip(&self.phases).enumerate() {
             let tractor = !(self.mix == Mix::Machines && k % 2 == 1);
             let ratio = if tractor { TRACTOR_RATIO } else { LOADER_RATIO };
             let at = 1.0 + phase;
@@ -110,8 +110,8 @@ impl Fleet {
             }
             // M4's tractors step up half a period after a load step, and down again a period later.
             if self.mix == Mix::Machines && tractor && crossed(at + 0.5 * PERIOD) {
-                let up = unit.gearbox(&self.stand).is_some_and(|b| matches!(b.gear(), [_, 2, _]));
-                unit.shift(&mut self.stand, if up { 1 } else { -1 });
+                let up = unit.gearbox(&bay.line).is_some_and(|b| matches!(b.gear(), [_, 2, _]));
+                unit.shift(&mut bay.line, if up { 1 } else { -1 });
                 self.shifts += 1;
             }
         }
@@ -121,20 +121,25 @@ impl Fleet {
     pub fn step(&mut self) -> (f64, f64) {
         let start = Instant::now();
         self.events();
-        // Each engine burns by itself; what they give goes on the stand in their order.
-        let stand = &self.stand;
-        let given: Vec<_> = self.units.par_iter_mut().with_min_len(ENGINES).map(|unit| unit.fire(stand, DT)).collect();
-        for (unit, out) in self.units.iter_mut().zip(&given) {
-            unit.pull(&mut self.stand, out, DT);
-        }
+        // Each engine burns and each driveline's parts work by themselves; what they give goes in the world in their order.
+        self.units.par_iter_mut().with_min_len(ENGINES).for_each(|(unit, bay)| {
+            let (crank, output) = unit.ends();
+            let out = unit.fire(bay.motion(crank), DT);
+            let rates = [crank, output].map(|s| bay.motion(s).1);
+            unit.pull(&mut bay.line, rates, &out, DT);
+            bay.solve(DT);
+        });
         let driven = Instant::now();
-        self.stand.step();
+        let world = &mut self.stand.world;
+        self.units.iter_mut().for_each(|(_, bay)| bay.put(world));
+        world.step();
+        self.units.par_iter_mut().with_min_len(ENGINES).for_each(|(_, bay)| bay.after(world));
         self.time += DT;
         let end = Instant::now();
         let mut r = FleetReading { time: self.time, rpm: (f64::INFINITY, 0.0), shifts: self.shifts, finite: true };
-        for unit in &self.units {
+        for (unit, bay) in &self.units {
             let (crank, output) = unit.ends();
-            let (w, o) = (self.stand.motion(crank).1, self.stand.motion(output).1);
+            let (w, o) = (bay.motion(crank).1, bay.motion(output).1);
             r.finite &= w.is_finite() && o.is_finite();
             let rpm = w * 30.0 / core::f64::consts::PI;
             r.rpm = (r.rpm.0.min(rpm), r.rpm.1.max(rpm));
@@ -160,7 +165,8 @@ impl Fleet {
     ///
     /// A part that cannot be written.
     pub fn save(&self) -> Result<Vec<u8>, String> {
-        part::write(&(self.stand.save()?, &self.units, (self.time, self.shifts), self.reading), "the fleet")
+        let units: Vec<_> = self.units.iter().map(|(u, b)| Ok((u, b.save()?))).collect::<Result<_, String>>()?;
+        part::write(&(self.stand.save()?, units, (self.time, self.shifts), self.reading), "the fleet")
     }
 
     /// Reads [`Self::save`]'s bytes back into a fleet of the same mix and size.
@@ -169,9 +175,12 @@ impl Fleet {
     ///
     /// Bytes that are not such a save; what was read before the error is then kept, and it is not to be stepped.
     pub fn load(&mut self, bytes: &[u8]) -> Result<(), String> {
-        let (stand, units, at, reading): (Vec<u8>, _, _, _) = part::read(bytes, "the fleet")?;
+        let (stand, units, at, reading): (Vec<u8>, Vec<(Unit, Vec<u8>)>, _, _) = part::read(bytes, "the fleet")?;
         self.stand.load(&stand)?;
-        self.units = units;
+        for ((unit, bay), (was, line)) in self.units.iter_mut().zip(units) {
+            *unit = was;
+            bay.load(&line)?;
+        }
         ((self.time, self.shifts), self.reading) = (at, reading);
         Ok(())
     }

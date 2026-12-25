@@ -15,7 +15,7 @@
 //!
 //! A frame's time is split as `machines.md` §5.2 asks, as near as the code allows: **machines**, the models' own steps
 //! (engines, alternators with their regulators and links, packs, tanks); **total**, the whole step with the world's
-//! (drivelines on their stands, whose parts run inside it) and the networks' solves.
+//! (M1's drivelines' parts, each beside its engine, count with the machines) and the networks' solves.
 
 use crate::soak::{Soak, Soaked};
 
