@@ -1,6 +1,6 @@
 //! The soak's own reading of its stretches (`roadmap/phase-1-gate.md` row S3).
 
-use super::{Frame, Soak, Soaked, Stretch, soak};
+use super::{Frame, Soak, Soaked, Stretch, log_line, soak};
 
 #[test]
 fn it_cuts_the_run_into_whole_stretches() {
@@ -109,4 +109,27 @@ fn the_floor_is_read_even_where_the_ends_match() {
     let out = Soaked { stretches: vec![swung(100.0, 120.0), swung(110.0, 120.0)], seconds: 2.0, peak_mb: Some(120.0) };
     assert_eq!(out.memory_drift(), Some(0.0));
     assert!((out.floor_drift().expect("both floors read") - 0.1).abs() < 1e-12, "{out:?}");
+}
+
+/// A run the machine cuts short still leaves every stretch it finished, so four hours are not lost for want of a
+/// line written as each hour ends (row S3, 2026-12-25). The line says the same as the report's own.
+#[test]
+fn a_finished_stretch_reads_as_the_report_does() {
+    let at = Stretch {
+        frames: 38_243,
+        checked: 38_243,
+        unbalanced: 2,
+        energy_drift: Some(0.0004),
+        average: 94.067,
+        worst: 247.894,
+        resident_mb: Some(72.3),
+        resident_low: Some(65.1),
+        resident_high: Some(90.4),
+    };
+    let line = log_line(3, &at);
+    assert!(line.starts_with("stretch 3: 38243 frames, 94.067 ms a frame, worst 247.894 ms, "), "{line}");
+    assert!(line.contains("memory 65.1 to 90.4 MB, 72.3 at its end"), "{line}");
+    assert!(line.ends_with("2 of 38243 frames did not balance\n"), "{line}");
+    let blind = log_line(1, &Stretch { frames: 4, ..Stretch::default() });
+    assert!(blind.contains("memory NaN to NaN MB"), "a machine that does not say still gets a line: {blind}");
 }

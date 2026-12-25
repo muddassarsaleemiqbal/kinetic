@@ -162,7 +162,9 @@ impl Soaked {
 
 /// Steps `frame` until `want` is spent, keeping each stretch's frames, average and worst frame, how many of its
 /// frames left the scene's accounts balanced, the worst energy no account explained, and the resident set as it
-/// ended. `frame` steps the scene once and gives back that frame: `Frame::plain` where the scene keeps no
+/// ended. Each finished stretch is also written to the file [`LOG_VAR`] names, if it names one, so that a run
+/// the machine cuts short still leaves every hour it finished. `frame` steps the scene once and gives back that
+/// frame: `Frame::plain` where the scene keeps no
 /// account, `Frame::checked` where it keeps accounts, `Frame::accounted` where it keeps an energy account too.
 pub fn soak(want: &Soak, mut frame: impl FnMut() -> Frame) -> Soaked {
     let start = Instant::now();
@@ -200,6 +202,7 @@ pub fn soak(want: &Soak, mut frame: impl FnMut() -> Frame) -> Soaked {
         }
         s.resident_mb = resident_mb();
         out.stretches.push(s);
+        logged(out.stretches.len(), &s);
     }
     out.seconds = start.elapsed().as_secs_f64();
     out.peak_mb = peak_mb();
@@ -208,6 +211,33 @@ pub fn soak(want: &Soak, mut frame: impl FnMut() -> Frame) -> Soaked {
 
 /// How often a stretch reads the process's resident set, s.
 pub const SAMPLE_S: f64 = 10.0;
+
+/// The environment variable naming a file each finished stretch is written to, one line each.
+pub const LOG_VAR: &str = "KINETIC_SOAK_LOG";
+
+/// Appends one line for `at`, the stretch just finished, to the file [`LOG_VAR`] names, if it names one. A long
+/// run can be cut short by the machine it runs on, and four hours is too much to lose for want of a line written
+/// as each hour ends; what is read back is the same as the report's own per-stretch line. Any trouble writing it
+/// is passed over: the run matters more than its log.
+fn logged(number: usize, at: &Stretch) {
+    use std::io::Write as _;
+    let Ok(path) = std::env::var(LOG_VAR) else { return };
+    if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+        let _ = file.write_all(log_line(number, at).as_bytes());
+    }
+}
+
+/// The line [`logged`] writes for the stretch `at`, which is `number` in its run, counting from one.
+fn log_line(number: usize, at: &Stretch) -> String {
+    let low = at.resident_low.unwrap_or(f64::NAN);
+    let high = at.resident_high.unwrap_or(f64::NAN);
+    let end = at.resident_mb.unwrap_or(f64::NAN);
+    format!(
+        "stretch {number}: {} frames, {:.3} ms a frame, worst {:.3} ms, memory {low:.1} to {high:.1} MB, \
+         {end:.1} at its end, {} of {} frames did not balance\n",
+        at.frames, at.average, at.worst, at.unbalanced, at.checked
+    )
+}
 
 /// The process's resident set now, MB, from `/proc/self/status`; `None` where the machine does not say.
 #[must_use]
