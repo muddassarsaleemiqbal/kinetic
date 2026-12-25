@@ -13,6 +13,9 @@ use kn_units::{KilogramsPerCubicMeter, KilogramsPerSecond, NewtonMeters, Radians
 const DT: f64 = 1.0 / 240.0;
 /// The rack its governor turns a cycle for a torque that misses by the whole.
 const GAIN: f64 = 0.1;
+/// The same for one that has run before and only has to follow its car, and the share it may miss by.
+const HASTE: f64 = 0.2;
+const NEAR: f64 = 0.05;
 /// The least torque its governor takes a miss as a share of, N·m.
 const LEAST: f64 = 100.0;
 
@@ -210,11 +213,32 @@ impl Running {
     /// governor on what the mean torque misses, its walls kept as warm as long running at that load would have them (they
     /// take a minute or so to get there). The mean torque it gives by then: less where its turbocharger still lags.
     pub fn brought(&mut self, speed: RadiansPerSecond, torque: NewtonMeters, settle: Seconds) -> NewtonMeters {
+        self.governed((speed, torque), settle, (GAIN, 0.0))
+    }
+
+    /// One that has run before, run on to `speed` and `torque` for at most `settle` seconds, as [`Running::brought`] does
+    /// but only until a cycle's mean is near enough: whoever drives it trims the rest.
+    pub fn taken_up(&mut self, speed: RadiansPerSecond, torque: NewtonMeters, settle: Seconds) -> NewtonMeters {
+        self.governed((speed, torque), settle, (HASTE, NEAR))
+    }
+
+    /// Runs it at a speed for a torque over `settle` seconds, its rack turned by `gain`, or until a cycle whose mean misses
+    /// by less than the share `near`. That cycle's mean torque.
+    fn governed(
+        &mut self,
+        (speed, torque): (RadiansPerSecond, NewtonMeters),
+        settle: Seconds,
+        (gain, near): (f64, f64),
+    ) -> NewtonMeters {
         let (w, want) = (speed.value(), torque.value());
         let (mut mean, mut spent) = (0.0, 0.0);
         while spent < settle.value() {
             (mean, _) = self.hold(w, 1.0);
-            self.rack = kn_math::det::clamp(self.rack + GAIN * (want - mean) / want.abs().max(LEAST), 0.0, 1.0);
+            let miss = (want - mean) / want.abs().max(LEAST);
+            if miss.abs() < near {
+                break;
+            }
+            self.rack = kn_math::det::clamp(self.rack + gain * miss, 0.0, 1.0);
             spent += libm::ceil(cycle(w) / DT) * DT;
         }
         NewtonMeters::new(mean)

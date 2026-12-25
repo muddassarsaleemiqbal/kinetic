@@ -36315,6 +36315,6 @@ made to work over what has moved rather than over all that is awake.
 
 **Decided.** It is run on cycle by cycle until one's mean torque is within 5 % of what the driver asks (5 N·m at least), half a second at most, with twice the governor's gain. Its driver trims the rest as it goes, as ever. Most are right after one cycle or two.
 
-**Turned down.** The same stop for an engine first run up or put on its map (`brought`): that one is measured, not driven, and `a_far_engines_map_burns_what_the_engine_burns` holds it to its fuel. Three times the gain: at light load it hunts.
+**Turned down.** The same stop for an engine first run up or put on its map (`brought`): that one is measured, not driven, and `a_far_engines_map_burns_what_the_engine_burns` holds it to its fuel. Three times the gain: at light load it hunts. The cars that change tier in one frame set up side by side: five runs of L1 in turn, 600 frames each, read the same within their spread (worst 14.6 ms and 15.9).
 
 **Tests.** `lod/power/tests.rs`. The car that changes gear was held to its crank's speed at single instants, which swing 5 % between two firings at 850 r/min; it is held to its mean over half a second now, within 3 %.

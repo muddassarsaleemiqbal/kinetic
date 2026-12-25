@@ -181,6 +181,8 @@ fn a_car_changes_gear_through_its_clutch_and_box() {
     }
     let (mut changes, mut was) = (Vec::new(), None);
     let (mut least, mut most) = (f64::INFINITY, 0.0_f64);
+    // What its crank and its wheels have turned in the gear it holds since the last look, and over how many steps.
+    let mut turned = (0.0, 0.0, 0);
     for step in 0..32 * SECOND {
         let now = u64::try_from(step + 1).unwrap();
         near.step(&road, &kind, now, true);
@@ -206,10 +208,13 @@ fn a_car_changes_gear_through_its_clutch_and_box() {
                 b.gear
             );
         }
-        if held && step % 60 == 0 {
-            let turns = v * kind.gears[gear] / kind.radius.value();
-            // Read at one instant, 2 to 5 % over: the crank swings between its firings at 850 rpm.
-            assert!((crank / turns - 1.0).abs() < 0.06, "in gear {gear} at {v} m/s its crank turns at {crank} rad/s");
+        let turns = v * kind.gears[gear] / kind.radius.value();
+        turned = if held { (turned.0 + crank, turned.1 + turns, turned.2 + 1) } else { (0.0, 0.0, 0) };
+        if turned.2 == 120 {
+            // Over half a second, as the crank swings between its firings, by 5 % at 850 rpm.
+            println!("in gear {gear} at {v:.2} m/s its crank turns {:.4} of its wheels", turned.0 / turned.1);
+            assert!((turned.0 / turned.1 - 1.0).abs() < 0.03, "in gear {gear} at {v} m/s: {turned:?}");
+            turned = (0.0, 0.0, 0);
         }
     }
     let gears: Vec<usize> = changes.iter().map(|c| c.1).collect();

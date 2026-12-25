@@ -37,7 +37,7 @@ const HEARD: f64 = 0.1;
 const TRIM: f64 = 0.004;
 /// How long the engine is run up before it is fitted, s.
 const RUN_UP: f64 = 6.0;
-/// How long one that has run before is run again to where the car is now, s.
+/// How long at most one that has run before is run on to where the car is now, s.
 const SETTLES: f64 = 0.5;
 /// A shaft's inertia about its axis past the crank, kg·m², and any shaft's mass, kg.
 const SHAFT: (f64, f64) = (0.05, 1.0);
@@ -146,7 +146,7 @@ impl Power {
         let gear = nearest(kind, drawn.ratio);
         let speed = (wheel * kind.gears.get(gear)?).max(IDLES);
         // Where its turbocharger lags what is asked now, it goes on from what it gives.
-        let heard = run.brought(RadiansPerSecond::new(speed), drawn.engine, Seconds::new(SETTLES)).value();
+        let heard = run.taken_up(RadiansPerSecond::new(speed), drawn.engine, Seconds::new(SETTLES)).value();
         let (mut joints, mut bodies) = (Vec::new(), Vec::new());
         let shafts =
             [(kind.flywheel.value(), speed), (SHAFT.0, speed), (SHAFT.0, wheel), (SHAFT.0, wheel), (SHAFT.0, wheel)];
