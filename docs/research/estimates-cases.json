@@ -1,0 +1,42 @@
+{
+ "kn-net-ac a quarter more": {
+  "moved": 7,
+  "ok": true,
+  "said": "41 cases, 0 failed, 0 not compared for want of a tool"
+ },
+ "kn-net-ac a fifth less": {
+  "moved": 7,
+  "ok": true,
+  "said": "41 cases, 0 failed, 0 not compared for want of a tool"
+ },
+ "kn-net-dc a quarter more": {
+  "moved": 9,
+  "ok": true,
+  "said": "41 cases, 0 failed, 0 not compared for want of a tool"
+ },
+ "kn-net-dc a fifth less": {
+  "moved": 9,
+  "ok": true,
+  "said": "41 cases, 0 failed, 0 not compared for want of a tool"
+ },
+ "kn-net-fluid a quarter more": {
+  "moved": 19,
+  "ok": true,
+  "said": "41 cases, 0 failed, 0 not compared for want of a tool"
+ },
+ "kn-net-fluid a fifth less": {
+  "moved": 19,
+  "ok": true,
+  "said": "41 cases, 0 failed, 0 not compared for want of a tool"
+ },
+ "kn-wear a quarter more": {
+  "moved": 9,
+  "ok": true,
+  "said": "41 cases, 0 failed, 0 not compared for want of a tool"
+ },
+ "kn-wear a fifth less": {
+  "moved": 9,
+  "ok": true,
+  "said": "41 cases, 0 failed, 0 not compared for want of a tool"
+ }
+}

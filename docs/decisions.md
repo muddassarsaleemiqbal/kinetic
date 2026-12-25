@@ -37116,3 +37116,28 @@ So that 2.52 % is the BODY of those passes, not the walking of them: it is Bekke
 cell's bank, which is the work itself. Reverted, both of them, and the leftover is closed: there is no allocation
 lever in the ground's edits. What is left in T2 is the clock, which changes the answer, and level of detail, which is
 the user's to decide.
+
+## 1489. The estimates the cases had never been tried against (`tools/plan/estimates_cases.py`)
+
+Row R9 asks two things: that every constant without a source be on one list, and that none of them
+can move a case of row R1 out of its tolerance unseen. The list has been there since §1449, and
+`estimates.py` moves each of the 678 estimates a quarter up and a fifth down and runs its own
+crate's tests. The cases live in `tools/validate`, which is nobody's own crate, so they were never
+among those tests: the second half of the row had not been answered at all.
+
+Only 44 of the 678 lie in the ten crates `tools/validate/Cargo.toml` names, which are the only ones
+a case can be reading: 19 in kn-net-fluid, 9 each in kn-net-dc and kn-wear, 7 in kn-net-ac, and none
+in kn-physics, kn-net-core, kn-net-heat, kn-net-protection, kn-math or kn-units. The new script
+moves a whole crate's estimates at once rather than one at a time, which is the hard way round: if
+every case still reads its value with all nineteen of a crate's estimates a quarter out, no single
+one of them can move a case. All eight runs pass, 41 cases and 0 failed each time, against the
+tolerances as §1487 tightened them.
+
+Moving a crate's estimates together could in principle let two of them cancel, so kn-net-fluid's
+nineteen were read in full: with all of them a quarter up, every one of the 205 readings comes out
+the same to the last digit printed. They are not on the cases' path at all, which is what one would
+hope: a case is built from its own published data, and an estimate is what the engine falls back on
+where a source is silent.
+
+The script restores every file it touches, including after a failure, and writes nothing to the tree
+but its own report in `docs/research/estimates-cases.json`.
