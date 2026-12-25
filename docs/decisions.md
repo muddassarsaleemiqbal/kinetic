@@ -36897,3 +36897,28 @@ which is where §1455 left the lever and gives back more than half of what four 
 
 **Left.** The pyramid's remaining gap to Box3D, which is the loose-contact work of `docs/design/loose-contacts.md`,
 and the scene budgets on the Mac, which are set from runs there and not from this machine.
+## §1527 A test that compares the library with itself proves nothing (gate row W4, kn-libm)
+
+`kn-libm`'s `steep_powers_are_the_library_s_to_the_last_place` picked a base near one, then set the exponent to
+`±300 / ln(base)` so that the answer stayed in range. As the base closes on one its logarithm goes to nought and that
+exponent grows without bound, and `pow` hands any exponent past `STEEP`, 64, to `libm`. Counted: 49,911 of the test's
+50,000 points had an exponent past the guard, so the test asserted that `libm::pow` equals `libm::pow`. Only 89 points
+went through the code the test is named for.
+
+Mended by choosing the exponent first, inside the guard, and the base after it (`exp(target / y)`), which is the same
+family of cases — a steep power of a base near one — with every point through our own code: 49,000 of 50,000 now are.
+The old shape is kept as a test of its own, `an_exponent_past_the_guard_is_the_library_s`, which asserts both that the
+exponent really is past 64 and that the answer is the library's bit for bit, since that handover is what kept the
+answers right while the first test slept.
+
+Two further gaps the review found, both now covered by `the_whole_range_is_the_library_s_to_the_last_place`: `exp` was
+compared with the library only over ±54, though it answers to ±700 itself, and `ln` only over `1e-13` to `1e13`, though
+it answers from the least ordinary number to the largest; `pow` was never tried with an exponent above 6, though the
+guard allows 64. Measured over 200,000 points of each, the worst disagreement with `libm` is one of the last place, at
+`exp(699.13)`, `ln(0.6005)`, `32477.11` to `32.10` and `492909.40` to `52.18`. So the code is right where it was not
+being read; it was the reading that was short.
+
+The crate's own claim that nothing is fused was checked on the forge's build as well: the built `kn_libm::power::pow`
+holds no `vfmadd` or `vfmsub` instruction. That is this build on this machine, not a guarantee for every flag.
+
+No fault in the arithmetic of `exp`, `ln` or `pow`, and none in `sqrt` or `fabs`, which stand on IEEE 754.
