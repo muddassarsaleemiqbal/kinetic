@@ -15,10 +15,15 @@ pub const FAMILY: Family = Family {
     find: |s| Kind::by_name(s).map(Kind::name),
     defaults: |_| (600, 0),
     measure: run,
-    soak: None,
+    soak: Some(hours),
     hashes,
     save,
 };
+
+/// A scene's four-hour run, for the gate's row S3.
+fn hours(name: &str, scale: u32, want: &kn_stress::soak::Soak) -> Option<kn_stress::soak::Soaked> {
+    Some(kn_stress::bench::soak(Kind::by_name(name)?, scale, 0, want))
+}
 
 /// World steps in a 60 fps frame at the coupled step (240 Hz), for the thread check's length.
 const STEPS_PER_FRAME: u32 = 4;
