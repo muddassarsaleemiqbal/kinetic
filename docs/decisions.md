@@ -36261,6 +36261,14 @@ one another edge by edge were then held apart where nothing touched.
 
 **Contacts at a quarter of the substeps' rate rock.** Kept awake, real cards on contacts of 240 Hz at 960 steps a second fall at 10 and 15°, and at 60 Hz and 240 steps, the same quarter, a tower ten times as large goes 9 mm in ten seconds. It is not friction's give: without it they fall too. A tilt of the whole tower to and fro, 1e-11 m/s at first, grows by a fifth or so a step from rounding alone. At 180, 150 and 120 Hz the same tower stands. At a quarter the feet's gaps read zero to a micrometre where their loads should press them two micrometres in, so each foot goes back and forth between a contact that gives and a gap that closes; that they do is seen, why the sag goes is not. The settings say to keep to an eighth, which is what 30 Hz is at 240 steps, 60 with two substeps and 120 with four.
 
+## 1581. A radial part keeps its forest when another of its elements bends (`kn-net-core` `component/bends.rs`, `radial/plan.rs`; `docs/roadmap/phase-1-gate.md` F5) (2026-12-25)
+
+**Context.** Row F5 asks that somebody who has not worked on a scene look at it afresh. Scene C, the harness (10,623 nodes, 15,067 elements in 44 radial parts, 538 of its 2,783 fuses blowing), had been read through and called well tuned. Counted by callgrind, 11 % of its instructions were neither solving nor committing: a fuse that strikes an arc begins to bend and one whose arc is out stops, 2.3 times a step between them, and each time the part made its whole radial plan anew (its forest, every element's shape and branches) and sorted the matrix entries of its straight elements, which only the general solver reads and a radial part never asks for.
+
+**Decision.** The plan keeps where each element's branches lie in the forest, and when only the bending changes it is made from those: which nodes are dirty, the two orders and the records. The straight elements' entries are sorted when the general solver first wants them. Kept places are not saved; after a load the first change makes the plan whole. Same bits.
+
+**Result.** 12.92 to 11.08 million instructions a step, 14 % less. On four threads 0.68 to 0.52 ms a step, 23 % (medians of five in turn, 600 steps, a cloud machine), more than the count says, because the part whose fuse blew was the longest piece of its step and the others waited for it. The budget is 0.5 ms on the owner's Mac.
+
 ## 1520. A far propeller's single-speed table is allowed 4 % at an off-design shaft speed (`kn-couple-lod`) (2026-12-25, a test's allowance, gate row W3)
 
 **What this is.** The statistical tier holds a screw as `K_T` and `K_Q` against the advance ratio alone (`compile/screw.rs`), read from the near blade's own elements at one shaft

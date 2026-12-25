@@ -505,6 +505,7 @@ impl<S: Scalar> Component<S> {
         around: Around<'_, S>,
         report: &mut Report,
     ) -> Result<(), SolveError> {
+        self.know_what_bends(around.all);
         if !nonlinear {
             return self.solve_linear(lu, around, report);
         }

@@ -60,21 +60,22 @@ impl<S: Scalar> Component<S> {
         self.nonlinear = Some(any);
         if changed {
             self.plan_again(all);
-        }
-        if changed || !self.bends.found {
-            self.sort_out(all);
+            self.bends.forget();
         }
     }
 
     /// A radial part's elements sorted out afresh for its own path too ([`radial`]), which goes back only to those that bend: an arc it held for
     /// straight took the one solve made where it had not yet struck, and in that step passed 20 kA that nothing gave it.
     pub(super) fn plan_again(&mut self, all: &[Box<dyn Element<S>>]) {
-        if self.radial.is_some() {
-            self.radial = radial::plan(self.nodes.len(), &self.elements, all, &self.terms, &self.nl_flags);
+        if let Some(plan) = self.radial.take() {
+            self.radial = plan
+                .bent_again(&self.elements, &self.terms, &self.nl_flags)
+                .or_else(|| radial::plan(self.nodes.len(), &self.elements, all, &self.terms, &self.nl_flags));
         }
     }
 
-    /// The part's elements sorted out as they were last asked, if they are not yet.
+    /// The part's elements sorted out as they were last asked, if they are not yet: only the general solver reads it, so a part
+    /// that stays on its radial path never pays for it.
     pub(super) fn know_what_bends(&mut self, all: &[Box<dyn Element<S>>]) {
         if !self.bends.found {
             self.sort_out(all);

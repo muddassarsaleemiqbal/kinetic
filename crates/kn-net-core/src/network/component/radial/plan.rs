@@ -143,6 +143,17 @@ pub(crate) struct Plan {
     pub(super) touched: usize,
     /// The elements as the solve reads them.
     pub(super) records: Records,
+    /// What [`Plan::bent_again`] starts from. Not saved: without it the plan is made whole.
+    #[serde(skip)]
+    laid: Laid,
+}
+
+/// Every element's branches placed in the forest, in the elements' order, and where each element's start (one more than there
+/// are elements): what of a plan does not depend on which elements bend.
+#[derive(Default)]
+struct Laid {
+    edges: Vec<Edge>,
+    spans: Vec<usize>,
 }
 
 /// A radial part's elements as its solve reads them (`part.rs`): the linear elements in their order and their branches
@@ -227,6 +238,35 @@ pub(crate) fn plan<S: Scalar>(
             }
         })
         .collect::<Option<Vec<_>>>()?;
+    bend(Forest { parent, order, shapes, laid: Laid { edges, spans } }, (elements, terms), nonlinear)
+}
+
+/// A plan less what goes by which elements bend.
+struct Forest {
+    parent: Vec<usize>,
+    order: Vec<usize>,
+    shapes: Vec<Shape>,
+    laid: Laid,
+}
+
+impl Plan {
+    /// The same part's plan with other elements bending: its forest and its branches' places are what they were, and laying them
+    /// afresh was two thirds of a new plan, which a harness's fuses, striking an arc and putting it out, ask for twice a step
+    /// (§1581). `None` if there is nothing kept to start from.
+    pub(crate) fn bent_again(self, elements: &[usize], terms: &[Vec<usize>], nonlinear: &[bool]) -> Option<Self> {
+        let Self { parent, order, shapes, laid, .. } = self;
+        if laid.spans.len() != elements.len() + 1 {
+            return None;
+        }
+        bend(Forest { parent, order, shapes, laid }, (elements, terms), nonlinear)
+    }
+}
+
+/// The plan of `forest` where the elements flagged in `nonlinear` bend.
+fn bend(forest: Forest, (elements, terms): (&[usize], &[Vec<usize>]), nonlinear: &[bool]) -> Option<Plan> {
+    let Forest { parent, order, shapes, laid } = forest;
+    let (edges, spans) = (&laid.edges, &laid.spans);
+    let count = order.len();
     let linear: Vec<usize> = (0..elements.len()).filter(|&k| !nonlinear.get(k).copied().unwrap_or(false)).collect();
     let nonlinear: Vec<usize> = (0..elements.len()).filter(|&k| nonlinear.get(k).copied().unwrap_or(false)).collect();
     let mut dirty = vec![false; count + 1];
@@ -256,14 +296,14 @@ pub(crate) fn plan<S: Scalar>(
     for (i, &u) in touched.iter().enumerate() {
         *slot.get_mut(u)? = u32::try_from(i).ok()?;
     }
-    let (lins, lin_edges, lin_bound) = records(&linear, (elements, terms), &spans, &edges, (&parent, &shapes), Some)?;
+    let (lins, lin_edges, lin_bound) = records(&linear, (elements, terms), spans, edges, (&parent, &shapes), Some)?;
     let place = |u: usize| slot.get(u).and_then(|&s| usize::try_from(s).ok()).filter(|&s| s < touched.len());
-    let (nls, nl_edges, nl_bound) = records(&nonlinear, (elements, terms), &spans, &edges, (&parent, &shapes), place)?;
+    let (nls, nl_edges, nl_bound) = records(&nonlinear, (elements, terms), spans, edges, (&parent, &shapes), place)?;
     let records = Records { lins, lin_edges, lin_bound, nls, nl_edges, nl_bound };
     let dirty_order = order.iter().copied().filter(|&u| dirty.get(u).copied().unwrap_or(false)).collect();
     let clean_settle = order.iter().rev().copied().filter(|&u| !dirty.get(u).copied().unwrap_or(true)).collect();
     let touched = touched.len();
-    Some(Plan { parent, order, dirty_order, clean_settle, dirty, shapes, nonlinear, slot, touched, records })
+    Some(Plan { parent, order, dirty_order, clean_settle, dirty, shapes, nonlinear, slot, touched, records, laid })
 }
 
 /// The elements `list` (by their index in the part) as their radial solve reads them, their branches other than those
