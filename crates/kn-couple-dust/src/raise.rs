@@ -192,7 +192,7 @@ fn ring(
     }
 }
 
-/// What rotors and the wind raise off level snow or water: a [`Dust`] with no terrain under it.
+/// What rotors raise off level snow or water, and the wind carries off: a [`Dust`] with no terrain under it.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Skim {
     cloud: Cloud,

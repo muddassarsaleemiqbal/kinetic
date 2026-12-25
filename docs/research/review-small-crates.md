@@ -1,4 +1,4 @@
-# A fresh review of twenty-two small crates (quality gate row W3)
+# A fresh review of thirty-one small crates (quality gate row W3)
 
 Static review at 12e2142b by a session that wrote none of them (session 5), reading the code against the sources it cites and working the
 limits by hand. Locations are under each crate's `src/`.
@@ -216,3 +216,24 @@ Notes, left as they are:
 6. Drizzle and freezing rain wet a road, a roof and a windscreen, and do not wash a parked car's dirt.
 
 Worked again by hand and right: the overhead span's equation of state and its one root; the tapered pole's moment, stiffness and lean; the crank-rocker of the wipers with its give, and the ice on them; the window's cable, implicit in the motor's step, its cut-out's 8 s and 20 s; the beads' and the grains' share of the view; the grille's balance; the heated screen's 75 A on its lead; the filter's drying; the bonnet's levers and its hand; the tarpaulin's threads and ropes as compliant distances, its hem's half cell; the snow on a roof, what the roof feels of it as it slides; hail's distribution, `Γ(4.5)`, its slope and its flux on a driven face; Best's and Marshall and Palmer's rain; the sea's duration, fetch and 17,050; the two tides' phases; the downhill map; drifting snow's lines, its mass to the millimetre; the snow a patch keeps when it no longer lies as the feed left it; the headlamps' veil; SolarCal; the mist by heat and mass; BS 5925's two airings; the crest and lee; the person's half sky and half ground.
+
+## The second round: kn-math, kn-units, kn-limits, kn-camera, kn-rail-network, kn-couple-dust, kn-couple-sensors, kn-couple-tree and kn-couple-rigging
+
+Read at c3bda01d by the same session, which wrote none of them. Four faults and seventeen calls of one kind, all mended.
+
+- **A wheel's pickup could hang the world** (kn-couple-sensors, `pickup.rs`). The next tooth was found from the wheel's angle over the gap, `⌊θ / g⌋ + 1`. For the eleventh tooth of sixteen `11 g / g` rounds to just under 11, so the next was the eleventh again, no time off, for ever. Of rings to 2,000 teeth most have such a tooth; the one tested, of 48, has none. Teeth are counted now, and rings of 1 to 200 are gone round in a test.
+- **Seventeen calls of the platform's own maths** outside the tests, five in the contact solver, whose last bit differs between a Mac and Linux: `docs/decisions.md` §1512, with a check in the build (kn-math's own promise, broken by its users).
+- **The falling eye swung out on a long frame** (kn-camera, `camera.rs`). Its damped follow was summed by Euler's rule, which grows past a frame of 83 ms, and a fall is when a scene is heavy. It is solved exactly over the frame.
+- **A camera whose first frame is a fall began at the world's origin** and flew to the head from there. It begins at the head.
+- **A switch run through just before a buffer stop, in one roll, was not told of** (kn-rail-network, `roll.rs`), so its blades stayed whole. The switch is told of now, and the stop at the next roll, which meets it again.
+
+Notes, left as they are:
+
+1. `powi` is used outside the tests in some forty places. It is multiplication, but Rust does not promise its rounding across releases; the toolchain is pinned.
+2. kn-math's `angle_about` is the twist about an axis with the swing taken off, not the rotation vector's part along it. Its words are put right; its callers want the twist.
+3. kn-couple-dust gives alluvial silt 25 % of silt where its texture has some 65: the road formula's own roads had no more. Its words said the class's middle, and now say so.
+4. A tree whose stump the world takes and whose log it refuses is left standing with a stump in it (kn-couple-tree, `fall.rs`). The world refuses only what is not finite.
+
+Checked and right: the Jacobi rotation and its scale; the radix-2 passes and the grid's strides; the secant's nought and the proof that no look was spared wrongly; Smith's quotient; disjoint sets under their lowest member; every product of units; a frame's cant and grade; a diamond's Newton step and its flangeways; a frog's throat; a bed's least movement;
+the joints' cusps; the roughness's spectra and their sum of waves; the grease that a flange and a rail share, metre for metre; a rotor's rings and their areas; a sensor's lag, wander and white noise; the laser's servo and its slopes' signs; a gyro's drift with the earth's turn; a split stem's inertia; a cone's and a capsule's frontal area;
+the wire under a fallen stem; Feyrer's lives with their two factors; a whipping end's speed; the strap's slip, a quadratic with one root in range; the overrun brake's threshold and gain; the choke's table; a turn that sinks.

@@ -15,7 +15,7 @@ const SKIN: f64 = 0.1;
 const CRUST: f64 = 2.0;
 
 /// The clay and the silt of a soil, per cent: a clean sand, a sandy loam, a firm clay, a dirt road's gravel and an alluvial silt
-/// (a silt loam) by the middles of their classes (USDA's triangle), a quarry's haul road (US EPA, *AP-42* §13.2.2, table 13.2.2-1: 8.3 % of silt, 6.4 on
+/// by the middles of their classes (USDA's triangle), but for that last one's silt, some 65 %, held to the 25 that the dustiest of AP-42's own roads had, a quarry's haul road (US EPA, *AP-42* §13.2.2, table 13.2.2-1: 8.3 % of silt, 6.4 on
 /// gravel roads). Peat's fibres and snow raise no dust.
 const fn fines(kind: SoilKind) -> Option<[f64; 2]> {
     match kind {
