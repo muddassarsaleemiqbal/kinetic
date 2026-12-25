@@ -197,3 +197,22 @@ few old highs too few. The words are put right and the number left: every world'
 
 Checked and right: the seasons' and the soil's waves and the sea's slab (fifty days behind the air); the breeze; the births' chance and the three gradients they are held to; the fronts' two normals and where one runs up on the other; the meander's integral; the floor that stacked lows ease onto; Bourgouin's
 areas in closed form; Stull's, Bolton's and Kunkel's fits; Marshall and Palmer's `π N₀ / Λ³`; Smith and Barstad's two delays, cell by cell, and the föhn; Queney's transform and its sign up the slope and down the lee; the valley's cold pool; the reports' groups, their steps and Beaufort's bounds.
+
+## kn-couple-weather, its own laws
+
+Read: every file of it but its scenes' help (`boards` to `wiper`), some 6,000 lines. Three small faults, all mended:
+
+- **A new pole was as rotten after a load as the one it replaced.** `Taps::mend` sets up a sound pole; the save kept which poles lay down and not which had been renewed, so the rebuilt row gave it its number's rot again. The save now lists the sound ones.
+- **A stroke could mend a failed arrester.** One that has failed short puts its line to earth until another is fitted. A second stroke on that line, its breaker out, laid an arc over that fault, and the arc's end cleared both. An arc now starts only on a line that is not to earth already.
+- **Laying the weather on one more length of track** forgot the rail of every weather cell the new length ran through, and two days of the weather as it is stood in for what had really fallen on it.
+
+Notes, left as they are:
+
+1. Flakes hang in the air by a fall of 1.0 m/s in the engine's air filter and of 1.2 on glass, grilles and roofs. Both are middling flakes'.
+2. A solar panel's light falls from all of it to 0.45 of it as its snow passes 10 mm: the design's own rule, which starts at its tenth millimetre and not at its first.
+3. A salted patch of road goes its own way under the open sky, also where a roof stands over it.
+4. The air that melts a filter's snow gives its warmth down to 0 °C, and dries the paper by its wet bulb besides: up to twice what it has, for the minutes a thaw takes.
+5. A cab's own heater, as its owner last set it, is not in its save: whoever loads one sets it again, as the night scene does each step.
+6. Drizzle and freezing rain wet a road, a roof and a windscreen, and do not wash a parked car's dirt.
+
+Worked again by hand and right: the overhead span's equation of state and its one root; the tapered pole's moment, stiffness and lean; the crank-rocker of the wipers with its give, and the ice on them; the window's cable, implicit in the motor's step, its cut-out's 8 s and 20 s; the beads' and the grains' share of the view; the grille's balance; the heated screen's 75 A on its lead; the filter's drying; the bonnet's levers and its hand; the tarpaulin's threads and ropes as compliant distances, its hem's half cell; the snow on a roof, what the roof feels of it as it slides; hail's distribution, `Γ(4.5)`, its slope and its flux on a driven face; Best's and Marshall and Palmer's rain; the sea's duration, fetch and 17,050; the two tides' phases; the downhill map; drifting snow's lines, its mass to the millimetre; the snow a patch keeps when it no longer lies as the feed left it; the headlamps' veil; SolarCal; the mist by heat and mass; BS 5925's two airings; the crest and lee; the person's half sky and half ground.

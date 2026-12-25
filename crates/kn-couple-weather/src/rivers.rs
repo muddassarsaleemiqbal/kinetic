@@ -104,7 +104,7 @@ impl Catchment {
         Self { cells: (0..grounds.len()).filter(|&cell| comes(cell)).collect() }
     }
 
-    /// How many of the weather's cells it covers.
+    /// The weather's cells it covers, by their places in the grid.
     #[must_use]
     pub fn cells(&self) -> &[usize] {
         &self.cells

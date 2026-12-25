@@ -3,7 +3,7 @@
 Written by `tools/plan/estimates.py` from the source's own words, not by hand: a constant is here because its doc comment calls it
 an estimate, and leaves this list when it gets a source. For the quality gate's row R9 (`docs/roadmap/phase-1-gate.md`; decision §1449).
 
-677 constants and 196 more numbers inside functions and structures, in 55 crates. An estimate is a number no source we could read gives for the
+678 constants and 196 more numbers inside functions and structures, in 55 crates. An estimate is a number no source we could read gives for the
 thing itself: a typical value from experience of like parts, or one fitted to how a thing is known to behave. Labs and stress scenes are left out,
 since their numbers are choices of a scene.
 
@@ -1316,6 +1316,9 @@ with one of them moved: what they show is as good as the estimate, and no better
 
 ## kn-weather-radiation
 
+| Number | Value | What it is | Tests that fail with a quarter more of it, or a fifth less |
+|---|---|---|---|
+| `RING`, `clear.rs` | `10.4` | The air mass past which the bright ring round a low sun is held at what it adds there, that of a sun 5° up. The term that adds it, exp(0.01 m^1.8), outgrows the air's own dimming lower down, and in clear air would double the light in the last minutes before sunset (an estimate; so held, in ordinary air the light of a sun 3° to 5° up is what Kasten & Czeplak (1980) measured, within 12 W/m²). | not moved yet |
 
 - `clear.rs`: The haze over temperate farmland (the aerosol's optical depth at 550 nm) at `season`, from −1 in midwinter to 1 in midsummer: 0.08 to 0.2 (estimates, for what Europe's sun photometers give).
 

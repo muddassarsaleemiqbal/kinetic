@@ -139,7 +139,10 @@ impl Rails {
     ) -> bool {
         let Some(runs) = network.edge(edge).and_then(|laid| runs((edge, laid), weather, place)) else { return false };
         self.runs.retain(|r| r.edge != edge);
-        self.cells.extend(runs.iter().map(|run| (run.cell, None)));
+        for run in &runs {
+            // A cell that another edge runs through already keeps its rail as the weather has left it.
+            self.cells.entry(run.cell).or_insert(None);
+        }
         self.runs.extend(runs);
         network.keep_heads(edge)
     }

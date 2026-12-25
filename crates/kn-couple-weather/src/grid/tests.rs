@@ -87,7 +87,7 @@ fn a_flashover_trips_the_breaker_and_the_arc_goes_out() {
 }
 
 /// An arrester at 30 kV residual takes 30 kV × 30 kA × 50 µs / ln 2 = 64.9 kJ: rated 100 kJ it survives and the
-/// line stays in service; rated 50 kJ it fails short to earth, a fault that stays until another is fitted.
+/// line stays in service; rated 50 kJ it fails short to earth, a fault that stays until another is fitted, whatever strikes the line meanwhile.
 #[test]
 fn an_arrester_clamps_or_fails_short() {
     let arrester = |kj: f64| Arrester { residual: Volts::new(30e3), rated: Joules::new(kj * 1e3) };
@@ -109,6 +109,12 @@ fn an_arrester_clamps_or_fails_short() {
         taps.quench(&mut net);
     }
     assert!(!net.get(breaker).unwrap().closed());
+    // A second stroke while the breaker is out: its arc's end does not mend the arrester.
+    assert!(matches!(taps.strike(&stroke_on(7), &mut net), Some(LineStrike::Flashover { .. })));
+    for _ in 0..3 {
+        net.step(DT).unwrap();
+        taps.quench(&mut net);
+    }
     assert_eq!(net.get(fault).unwrap().kind, FaultKind::LineToEarth);
     assert_eq!(taps.taps()[0].arrester, None);
     taps.fit(|_| Some(arrester(100.0)), &mut net);
@@ -204,6 +210,9 @@ fn a_pole_that_breaks_puts_its_line_to_earth() {
     assert!(other.load(&taps.save()) && other.rows == taps.rows);
     taps.mend(&mut net);
     assert_eq!((taps.fallen(), net.get(fault).unwrap().kind), (0, FaultKind::None));
+    // The new pole is as sound after a load as it was set up.
+    let mut other = stand();
+    assert!(other.load(&taps.save()) && other.rows == taps.rows && other.rows[0].1.poles[1].rot == Meters::ZERO);
 }
 
 /// The same line under an earthed wire on 3 m rods in moist soil: the 30 kA stroke goes to the wire and still flashes back to

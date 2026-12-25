@@ -62,6 +62,8 @@ pub struct TapsSaved {
     pub iced: Vec<(u32, Meters, bool)>,
     /// The poles that have broken: their row, their place in it, and how they fell.
     pub fallen: Vec<(u32, u32, Fall)>,
+    /// The poles with no rot in them, new ones set up for broken ones among them: their row and their place in it.
+    pub sound: Vec<(u32, u32)>,
     /// The earthed wire over them, if one is strung.
     pub shield: Option<Shield>,
 }
@@ -130,7 +132,12 @@ impl Taps {
             .flat_map(|(r, (_, row))| row.poles.iter().enumerate().map(move |(n, pole)| (r, n, pole.down)))
             .filter_map(|(r, n, down)| down.map(|how| (index(r), index(n), how)))
             .collect();
-        TapsSaved { unguarded, arcs, iced, fallen, shield: self.shield }
+        let sound = (self.rows.iter().enumerate())
+            .flat_map(|(r, (_, row))| row.poles.iter().enumerate().map(move |(n, pole)| (r, n, pole.rot.value())))
+            .filter(|&(.., rot)| rot <= 0.0)
+            .map(|(r, n, _)| (index(r), index(n)))
+            .collect();
+        TapsSaved { unguarded, arcs, iced, fallen, sound, shield: self.shield }
     }
 
     /// Reads [`Taps::save`] back into taps built the same way: the arresters that had failed taken off, the arcs lit
@@ -145,13 +152,17 @@ impl Taps {
             return false;
         }
         let place = |i: u32| usize::try_from(i).unwrap_or(usize::MAX);
-        let stands = |&(r, n, _): &(u32, u32, Fall)| {
-            self.rows.get(place(r)).is_some_and(|(_, row)| row.poles.get(place(n)).is_some())
-        };
-        if !saved.fallen.iter().all(stands) {
+        let stands = |r: u32, n: u32| self.rows.get(place(r)).is_some_and(|(_, row)| row.poles.get(place(n)).is_some());
+        let poles = saved.fallen.iter().map(|&(r, n, _)| (r, n)).chain(saved.sound.iter().copied());
+        if !poles.into_iter().all(|(r, n)| stands(r, n)) {
             return false;
         }
         self.shield = saved.shield;
+        for &(r, n) in &saved.sound {
+            if let Some(pole) = self.rows.get_mut(place(r)).and_then(|(_, row)| row.poles.get_mut(place(n))) {
+                pole.rot = Meters::ZERO;
+            }
+        }
         for &(r, n, how) in &saved.fallen {
             if let Some(pole) = self.rows.get_mut(place(r)).and_then(|(_, row)| row.poles.get_mut(place(n))) {
                 pole.down = Some(how);
@@ -288,8 +299,12 @@ impl Taps {
         };
         match struck {
             LineStrike::Flashover { .. } => {
-                net.get_mut(tap.fault)?.kind = FaultKind::LineToEarth;
-                self.arcs.push(Arc { fault: tap.fault, stepped: false });
+                let fault = net.get_mut(tap.fault)?;
+                // On a line that is down to earth already, by an arrester that failed short say, an arc's end mends nothing.
+                if fault.kind == FaultKind::None {
+                    fault.kind = FaultKind::LineToEarth;
+                    self.arcs.push(Arc { fault: tap.fault, stepped: false });
+                }
             }
             LineStrike::Clamped { survived: false, .. } => {
                 net.get_mut(tap.fault)?.kind = FaultKind::LineToEarth;
