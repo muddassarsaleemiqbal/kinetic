@@ -1,6 +1,7 @@
 //! Who and what is on the site: put there, asked for, and told to do something.
 
-use kn_couple_person::lod::Near;
+use kn_couple_person::Person;
+use kn_couple_person::lod::{Body, Near};
 use kn_math::DVec3;
 use kn_person::physio::thermal::{Surroundings, Wet};
 use kn_units::{Amps, Meters};
@@ -23,6 +24,34 @@ use crate::person::tram::Tram;
 use crate::person::walker::Walker;
 
 impl Party {
+    /// Everyone on the site with a full body, whatever they do: the workers first, those of the crowd last, and the
+    /// operators of cabs left out, who are a block as often as a body.
+    pub fn persons(&self) -> impl Iterator<Item = &Person> {
+        let near = self.near.people().filter_map(|e| match &e.body {
+            Body::Full(p) => Some(p.as_ref()),
+            Body::Reduced(_) => None,
+        });
+        self.walkers()
+            .map(|w| &w.person)
+            .chain(self.riders().map(|r| &r.person))
+            .chain(self.drivers().map(|d| &d.person))
+            .chain(self.climbers().map(|c| &c.person))
+            .chain(self.doorman().map(|d| &d.person))
+            .chain(self.pushers().map(|p| &p.person))
+            .chain(self.slopers().map(|s| &s.person))
+            .chain(self.live().into_iter().flat_map(Live::people))
+            .chain(self.shafts().into_iter().flat_map(Shafts::people))
+            .chain(self.tools().into_iter().flat_map(Tools::people))
+            .chain(self.athletes().into_iter().flat_map(Athletes::people))
+            .chain(near)
+    }
+
+    /// The first full body on the site, for the first-person camera.
+    #[must_use]
+    pub fn first_person(&self) -> Option<&Person> {
+        self.persons().next()
+    }
+
     /// The crowd's people in bodies here.
     #[must_use]
     pub fn near(&self) -> &Near {
@@ -98,6 +127,7 @@ impl Party {
 
     /// Has `rain` fall on worker `walker` (by the order added), as a depth of water.
     pub fn set_rain(&mut self, walker: usize, rain: kn_units::MetersPerSecond) {
+        self.rained.retain(|(w, _)| *w != walker);
         self.rained.push((walker, Wet { rain, ..Wet::DRY }));
     }
 

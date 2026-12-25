@@ -23,7 +23,7 @@
 //!   slip (`Enter` lets her down, hauls her out), the planing boat on hydrofoils (`Enter` the carriage's next speed), and the same boat on a stern
 //!   drive (`Enter` trims its leg out, too far, then a boulder, then thrown into gear at full revs).
 //! - **Bench 4, propulsion and damage** (`4`): a screw and the rudder in its wash (`Enter` clean, cavitating, drawing
-//!   air, in still water, stopping a ship, held still), a boat on a waterjet (`Enter` its bucket), three barges holed alike, two boats at anchor (`Enter` more chain), and one
+//!   air, in still water, stopping a ship, held still), a boat on a waterjet (`Enter` its bucket), four barges holed alike, two boats at anchor (`Enter` more chain), and one
 //!   cooled by the sea (`Enter` its shaft's gland nipped dry, then backed off, a bag over its strainer, its seacock shut, opened again, its brass fitting broken off), and one coming alongside a quay
 //!   on fenders (`Enter` made fast as a ship goes by, the same on slack lines, coming in too fast), and one weighing her anchor by her windlass
 //!   (`Enter` in a gale, then with the anchor under a rock), two at anchor in a short sea, one of them on nylon (`Enter` the other too), and two adrift in a gale, one to a sea anchor

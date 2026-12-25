@@ -37570,3 +37570,13 @@ pass of each step.
 
 **Effect.** The scene at ×8: 122 to 112 ms a frame by the search alone, and 73 by vehicles, 6.8 times ×1's 10.7. The search takes 0.8 of the 73 where it took 6.4. ×1 is as it was.
 
+## 1570. The people's and the water's labs read again: who is there, and where a craft starts again (`kn-stress` `person/site/who.rs`; `kn-lab-person` `look.rs`; `kn-lab-air-water` `sim.rs`, `look.rs`; `kn-shell` `camera.rs`; `docs/roadmap/phase-1-gate.md` W4) (2026-12-25)
+
+Second readings of `kn-lab-person` and `kn-lab-air-water`, two of the crates drawn for row W4. What the physics gives is shown as it is. Three things of the labs were wrong.
+
+1. **On five of the person lab's nine benches the panel said "0 full bodies"**, and the first person's eyes (`V`) showed nothing on four: benches with a new sort of worker (at a door, at a truck, on a slope, at a live machine, at a shaft, with tools, running) had each been added by hand to some of the lists of who is
+   there and not to others, and the balance overlay left out the workers at live machines and shafts and the crowd's. `Party::persons` is the one list now, and the tally, the first person and the overlay go by it.
+2. **A second rain on a worker was not heeded**: `set_rain` kept the first (`set_climate` replaced it, as it should).
+3. **A craft that starts again was out of the picture.** After a bench's last act its craft goes back to its start; it was drawn there while the camera stood where the craft had been until the next beat, a sixtieth of a second later, or for good while the lab was held. And three boats (the stern drive's, the one cooled by the sea, the one at the
+   quay) and the coast's chart were not drawn afresh at all, so one picture showed them on their way back. The camera is put by the craft in the same picture (`Flyer::jump`), and an act after which the craft stands elsewhere draws it afresh.
+

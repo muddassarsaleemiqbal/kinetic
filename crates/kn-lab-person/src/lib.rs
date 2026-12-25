@@ -1,5 +1,5 @@
 //! The person lab (`--lab person`, `person.md` §8.2; plan 1.36): the person's benches and monster scenes in the game,
-//! to watch them, to try them and to time them. Its eight benches are picked with `1` to `8`.
+//! to watch them, to try them and to time them. Its ten benches are picked with `1` to `9` and `0`.
 //!
 //! - **Bench 1, balance** (`1`, where the lab opens): a worker standing to be pushed (`P`, 60 N·s at the pelvis,
 //!   PER-02's), struck on the head by a 5 kg block (`B`) or by lightning in the ground 12 m off (`L`), either of which
@@ -30,10 +30,12 @@
 //!   wrench clicks, one fills a tank until the nozzle shuts itself off, one puts out a burning pan with a powder
 //!   extinguisher, and one clips jump leads on until a flat battery's starter turns; `K` lets the jack down and lights
 //!   the pan again.
+//! - **Bench 9, slopes too steep to walk** (`9`): one slides down a smooth slope of 38° sitting, one scrambles up 18° and
+//!   over the top, one up 33° of rough rock.
 //! - **Bench 10, running, jumping and crouching** (`0`): one runs laps, leaps on the long sides and rests after every second
 //!   lap, one jumps on the spot, one goes bent under a beam lower than their head.
 //! - `R` builds the bench again; `V` looks through the first person's eyes (`kn-camera`'s first-person camera) and
-//!   back to the flying camera; `O` cycles the overlays (balance: each body's centre of mass and capture point on the
+//!   back to the flying camera; `O` cycles the overlays (balance: the centre of mass of everyone with a full body and capture point on the
 //!   ground; reach: the hands' lines; comfort: physiology in the panel); `F3` hides and shows the panel.
 //! - **Stepping:** the world goes on in beats of a sixtieth of a second, four 240 Hz steps, in full, and is drawn
 //!   between the last two (`kn_shell::beat`). A bench whose beat costs more than there is time for goes slower than

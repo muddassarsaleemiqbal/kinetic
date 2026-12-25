@@ -107,6 +107,12 @@ impl Flyer {
         self.small = self.small.map(|at| at + way);
     }
 
+    /// Puts the camera `way` further at once: what it goes along with was put elsewhere, and no picture is taken between.
+    pub fn jump(&mut self, way: DVec3) {
+        self.carry(way);
+        self.ride = DVec3::ZERO;
+    }
+
     /// A beat begins: the last one's view is the one before.
     pub(crate) const fn turn_over(&mut self) {
         self.ride = DVec3::ZERO;

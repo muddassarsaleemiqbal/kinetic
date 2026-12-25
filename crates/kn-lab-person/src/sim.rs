@@ -49,7 +49,7 @@ impl Overlay {
 /// What a key asks.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Act {
-    /// Bench 1 to 6.
+    /// Bench 1 to 10.
     Bench(u8),
     /// Bench 6's next scene.
     Next,
@@ -91,7 +91,7 @@ pub(crate) enum Act {
 
 /// The lab's state.
 pub(crate) struct Lab {
-    /// The bench's number, 1 to 7.
+    /// The bench's number, 1 to 10.
     pub(crate) bench: u8,
     /// Bench 6's scene and scale.
     pub(crate) kind: PersonKind,

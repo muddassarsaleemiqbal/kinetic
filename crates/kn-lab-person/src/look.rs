@@ -263,20 +263,8 @@ pub(crate) fn mark(lab: Res<LabRes>, mut marks: ResMut<Marks>) {
     marks.now.clear();
     let lab = &lab.0;
     let world = lab.site.world();
-    let people = lab
-        .site
-        .walkers()
-        .map(|w| &w.person)
-        .chain(lab.site.riders().map(|r| &r.person))
-        .chain(lab.site.drivers().map(|d| &d.person))
-        .chain(lab.site.climbers().map(|c| &c.person))
-        .chain(lab.site.doorman().map(|d| &d.person))
-        .chain(lab.site.pushers().map(|p| &p.person))
-        .chain(lab.site.slopers().map(|s| &s.person))
-        .chain(lab.site.athletes().into_iter().flat_map(kn_stress::person::Athletes::people))
-        .chain(lab.site.tools().into_iter().flat_map(kn_stress::person::Tools::people));
     let (white, yellow, cyan) = (Color::WHITE, Color::srgb(1.0, 0.85, 0.1), Color::srgb(0.3, 0.9, 1.0));
-    for p in people {
+    for p in lab.site.persons() {
         let (c, v) = p.centre_of_mass(world);
         if let Some(feet) = p.ankles(world) {
             let h = (c.y - feet.y).max(0.3);

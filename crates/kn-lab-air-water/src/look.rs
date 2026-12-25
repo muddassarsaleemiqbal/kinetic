@@ -73,7 +73,7 @@ enum Look {
 
 /// Frames a bench just built: the bench's own view, or for a scene the camera back and above the box its bodies span
 /// (anything over 100 m across left out), looking at its middle. A bench whose act stands another model up is drawn
-/// afresh, and the camera stays where it was flown to.
+/// afresh, and the camera stays where it was flown to, or by the craft it goes along with.
 pub(crate) fn frame(mut lab: ResMut<Lab>, mut cast: Cast<Thing>, mut camera: Query<&mut Flyer>) {
     cast.clear();
     let (mut lo, mut hi) = (DVec3::splat(f64::MAX), DVec3::splat(f64::MIN));
@@ -83,9 +83,11 @@ pub(crate) fn frame(mut lab: ResMut<Lab>, mut cast: Cast<Thing>, mut camera: Que
             (lo, hi) = (lo.min(pose.position), hi.max(pose.position));
         }
     }
-    if !lab.laid
-        && let Ok(mut flyer) = camera.single_mut()
-    {
+    if lab.laid {
+        if let Ok(mut flyer) = camera.single_mut() {
+            stay_by(&mut lab, &mut flyer);
+        }
+    } else if let Ok(mut flyer) = camera.single_mut() {
         if let Some((middle, back)) = lab.rig.view() {
             flyer.aim(middle + DVec3::new(0.0, 0.35 * back, 0.95 * back), middle);
         } else if lo.x <= hi.x {
@@ -96,6 +98,15 @@ pub(crate) fn frame(mut lab: ResMut<Lab>, mut cast: Cast<Thing>, mut camera: Que
     }
     lab.span = (lo, hi);
     lab.drawn = true;
+}
+
+/// Puts the camera by the craft it goes along with, where that was put elsewhere, as it was by it before.
+pub(crate) fn stay_by(lab: &mut Lab, flyer: &mut Flyer) {
+    let now = lab.rig.followed();
+    if let (Some(now), Some(before)) = (now, lab.followed) {
+        flyer.jump(now - before);
+    }
+    lab.followed = now;
 }
 
 /// A rotor as an eye sees it: its blades while they turn slowly, narrower as they go faster, and in their place the disc they

@@ -184,11 +184,14 @@ impl Rig {
         }
     }
 
-    /// Whether its act changes what stands in its world, so that it is drawn again.
+    /// Whether its act changes what stands in its world, so that it is drawn again. A craft that is put back to its start
+    /// after its last act is seen by its place ([`act`](crate::sim::act)) and need not be here.
     pub(crate) const fn restands(&self) -> bool {
         matches!(
             self,
             Self::Tunnel(_)
+                | Self::Alongside(_)
+                | Self::Firth(_)
                 | Self::Wakes(_)
                 | Self::Anchorage(_)
                 | Self::Heaving(_)

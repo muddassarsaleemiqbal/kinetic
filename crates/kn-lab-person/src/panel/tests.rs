@@ -27,6 +27,18 @@ fn every_bench_fits_the_panel_and_names_its_keys() {
     }
 }
 
+/// Whatever its people do, a bench counts them, and the first person's view has someone's eyes: on five benches the
+/// panel said that nobody was there, and the key did nothing.
+#[test]
+fn every_bench_counts_its_people_and_has_eyes() {
+    for n in kn_stress::person::PersonBench::ALL.map(kn_stress::person::PersonBench::number) {
+        let lab = run(n, 1);
+        let l = lines(&lab);
+        assert!(!l.iter().any(|(t, _)| t.starts_with("0 full bodies")), "bench {n}: {l:?}");
+        assert!(crate::view::frame_of(lab.site.first_person().unwrap(), lab.site.world()).is_some(), "bench {n}");
+    }
+}
+
 #[test]
 fn a_scene_within_its_budget_is_green_and_past_it_red() {
     let mut lab = run(6, 0);
