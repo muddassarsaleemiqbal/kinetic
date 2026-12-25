@@ -676,6 +676,14 @@ fn one_thread_and_many_give_the_same_bits() {
     assert_eq!(one, run(std::thread::available_parallelism().map_or(8, usize::from)));
 }
 
+/// Each body of `put` stands within `off` metres of its place there: a heap lies as still as a stack, and sleeps as soon (§1580).
+fn stands(w: &World, put: &[(BodyId, DVec3)], off: f64) {
+    for &(b, at) in put {
+        let now = w.pose(b).unwrap().position;
+        assert!((now - at).length() < off, "{b:?} stands at {now}, put at {at}");
+    }
+}
+
 /// A column of three 1 m wooden boxes placed on the ground is in static equilibrium (each face carries the weight
 /// above it; Meriam & Kraige, *Statics*, chapter 3): it must come to rest, and so sleep (still for 0.5 s) within
 /// 1.5 s. With one biased pass a substep the four corners' leftover turning became a sway that never died
@@ -684,14 +692,17 @@ fn one_thread_and_many_give_the_same_bits() {
 fn a_column_of_three_boxes_comes_to_rest_and_sleeps() {
     let mut w = World::default();
     ground(&mut w);
+    let mut put = Vec::new();
     for k in 0..3 {
         let at = DVec3::new(0.0, 0.5 + f64::from(k), 0.0);
-        w.add_body(&BodyDesc::dynamic(Shape::cuboid(DVec3::splat(1.0)), Material::WOOD, Pose::at(at))).unwrap();
+        let b = w.add_body(&BodyDesc::dynamic(Shape::cuboid(DVec3::splat(1.0)), Material::WOOD, Pose::at(at))).unwrap();
+        put.push((b, at));
     }
     for _ in 0..90 {
         sixtieth(&mut w);
     }
     assert_eq!(w.counts().1, 0, "the column is still moving after 1.5 s");
+    stands(&w, &put, 5e-3);
 }
 
 /// The physics lab's pile in small: four layers of 0.4 m crates 4 cm apart, placed 2 cm above each other, is in
@@ -703,11 +714,14 @@ fn a_column_of_three_boxes_comes_to_rest_and_sleeps() {
 fn a_grid_of_crates_a_few_centimetres_apart_comes_to_rest_and_sleeps() {
     let mut w = World::default();
     ground(&mut w);
+    let mut put = Vec::new();
     for k in 0..4 {
         for i in 0..4 {
             for j in 0..4 {
                 let at = DVec3::new(0.44 * f64::from(i), 0.21 + 0.42 * f64::from(k), 0.44 * f64::from(j));
-                w.add_body(&BodyDesc::dynamic(Shape::cuboid(DVec3::splat(0.4)), Material::WOOD, Pose::at(at))).unwrap();
+                let crate_ = BodyDesc::dynamic(Shape::cuboid(DVec3::splat(0.4)), Material::WOOD, Pose::at(at));
+                // It falls the centimetre under it, and the two under each above.
+                put.push((w.add_body(&crate_).unwrap(), DVec3::new(at.x, 0.2 + 0.4 * f64::from(k), at.z)));
             }
         }
     }
@@ -715,4 +729,5 @@ fn a_grid_of_crates_a_few_centimetres_apart_comes_to_rest_and_sleeps() {
         sixtieth(&mut w);
     }
     assert_eq!(w.counts().1, 0, "the crates are still moving after 2 s");
+    stands(&w, &put, 0.01);
 }

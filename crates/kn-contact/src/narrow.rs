@@ -3,7 +3,7 @@
 
 use kn_math::DVec3;
 use parry3d_f64::math::Pose as PPose;
-use parry3d_f64::query::{ContactManifold, DefaultQueryDispatcher, PersistentQueryDispatcher};
+use parry3d_f64::query::{ContactManifold, DefaultQueryDispatcher, PersistentQueryDispatcher, TrackedContact};
 
 use rayon::prelude::*;
 
@@ -227,76 +227,115 @@ impl Narrow<'_> {
             }
             return Some(Found { relative, reach });
         }
+        let pair = Whole { sides: (ea, eb), relative, pa, reach, friction, old };
         for m in manifolds.iter() {
-            // A composite shape's manifold is given in its sub-shape's frame; bring it into the body's.
-            let found_n = m.subshape_pos1().map_or(m.local_n1, |s| s.transform_vector(m.local_n1));
-            let local_n = face_normal(m, (&ea.shape, &eb.shape), relative.rotation, found_n);
-            // Where even its points' face is not the one that parts the two, that one.
-            let shapes = (&ea.shape, &eb.shape);
-            let local_n = laid::parting(shapes, relative, local_n).unwrap_or(local_n);
-            // Found again along that normal where parry's search direction was degenerate (#107).
-            let again = refound::refound(m, (shape_a, shape_b), &pos12, local_n, found_n, reach);
-            // Where it can't be, its points are of the faces that parry's own direction took, which may be the far ones.
-            let astray = again.is_none() && local_n.dot(found_n) < refound::SAME_DIRECTION;
-            let m = again.as_ref().unwrap_or(m);
-            let (sub_a, sub_b) = (m.subshape_pos1().copied(), m.subshape_pos2().copied());
-            // The points and the normal are in the bodies' axes already (a cylinder's collider is its parry cylinder
-            // turned to lie along x, a compound of one part).
-            let facing = Facing::of((Side::whole(ea), Side::whole(eb)), relative, pa, local_n, friction);
-            // parry's polygonal-feature manifold in 3-D adds its distance search's closest point, features unknown,
-            // to the points it clips from the two features: on a face or a line contact the search lands anywhere on
-            // the patch, so the extra point duplicated one rim edge of a wheel rolling on its tread and the edge carried
-            // a few per cent more support than the other, leaning the wheel 0.0035 rad in a second (#82; the round 14
-            // review, finding 4). Inside the clipped points' hull it adds nothing to the support but a lopsided share,
-            // so it is kept only where it stands outside that hull (`pruned`; the round 15 review, risk 7).
-            let mut cand_stack = [0_usize; 32];
-            let mut cand_vec = Vec::new();
-            let candidates: &[usize] = if let Some(dst) = cand_stack.get_mut(..m.points.len()) {
-                for (i, slot) in dst.iter_mut().enumerate() {
-                    *slot = i;
-                }
-                dst
-            } else {
-                cand_vec.extend(0..m.points.len());
-                cand_vec.as_slice()
-            };
-            let at = |i: usize| {
-                m.points.get(i).map(|p| {
-                    let local = sub_a.map_or(p.local_p1, |s| s.transform_point(p.local_p1));
-                    (local, p.dist, known(p.fid1.0, p.fid2.0))
-                })
-            };
-            let stands = pruned(candidates, at, local_n);
-            // Face to face on fewer than four corners, by every one the two faces share, where parry lost one or gave one twice (`laid`).
-            let found = if astray { 0 } else { distinct(&stands, at) };
-            if found < 4
-                && let Some(corners) = laid::shared(shapes, relative, local_n, reach)
-                && corners.len() > found
-            {
-                for c in corners {
-                    let warm = old.and_then(|o| kept(o, c.features, c.at.0, &mut taken));
-                    points.push(facing.point(c.at, c.features, warm));
-                }
-                continue;
-            }
-            for p in stands.into_iter().filter_map(|i| m.points.get(i)) {
-                let features = (sub_feature(p.fid1.0, m.subshape1), sub_feature(p.fid2.0, m.subshape2));
-                let local_a = sub_a.map_or(p.local_p1, |s| s.transform_point(p.local_p1));
-                let local_b = sub_b.map_or(p.local_p2, |s| s.transform_point(p.local_p2));
-                let warm = old.and_then(|o| kept(o, features, local_a, &mut taken));
-                points.push(facing.point((local_a, local_b), features, warm));
-            }
+            pair.met(m, &mut taken, points);
         }
         Some(Found { relative, reach })
     }
 }
 
-/// How many different corners the points `stands` of a manifold are: none for one its clipping did not give, and one for two at one place;
+/// Two bodies of one plain shape each, as their manifold is read.
+struct Whole<'a> {
+    sides: (&'a BodyEntry, &'a BodyEntry),
+    relative: kn_body::Pose,
+    pa: kn_body::Pose,
+    reach: f64,
+    friction: f64,
+    /// The last step's points, whose impulses go on.
+    old: Option<&'a [ContactPoint]>,
+}
+
+impl Whole<'_> {
+    /// The contact points of manifold `m`, into `points`; `taken` marks those of the last step's that one continues.
+    fn met(&self, m: &ContactManifold<(), ()>, taken: &mut u64, points: &mut Vec<ContactPoint>) {
+        let Self { sides: (ea, eb), relative, pa, reach, friction, old } = *self;
+        let (shape_a, shape_b) = (ea.collider.as_ref(), eb.collider.as_ref());
+        let pos12 = PPose::from_parts(relative.position, relative.rotation);
+        // A composite shape's manifold is given in its sub-shape's frame; bring it into the body's.
+        let found_n = m.subshape_pos1().map_or(m.local_n1, |s| s.transform_vector(m.local_n1));
+        // An edge along an edge has the normal between them, and is held by the length they share.
+        let places = m.points.iter().map(|p| (p.local_p1, p.local_p2, p.dist));
+        let edges = m.subshape_pos1().map_or_else(|| laid::edges((&ea.shape, &eb.shape), relative, places), |_| None);
+        let local_n = edges.as_ref().map_or_else(
+            || face_normal(m, (&ea.shape, &eb.shape), relative.rotation, found_n),
+            |(between, _)| *between,
+        );
+        // Where even its points' face is not the one that parts the two, that one.
+        let shapes = (&ea.shape, &eb.shape);
+        let local_n = laid::parting(shapes, relative, local_n).unwrap_or(local_n);
+        // Found again along that normal where parry's search direction was degenerate (#107).
+        let again = refound::refound(m, (shape_a, shape_b), &pos12, local_n, found_n, reach);
+        // Where it can't be, its points are of the faces that parry's own direction took, which may be the far ones.
+        let astray = again.is_none() && local_n.dot(found_n) < refound::SAME_DIRECTION;
+        let m = again.as_ref().unwrap_or(m);
+        let (sub_a, sub_b) = (m.subshape_pos1().copied(), m.subshape_pos2().copied());
+        // The points and the normal are in the bodies' axes already (a cylinder's collider is its parry cylinder
+        // turned to lie along x, a compound of one part).
+        let facing = Facing::of((Side::whole(ea), Side::whole(eb)), relative, pa, local_n, friction);
+        // parry's polygonal-feature manifold in 3-D adds its distance search's closest point, features unknown,
+        // to the points it clips from the two features: on a face or a line contact the search lands anywhere on
+        // the patch, so the extra point duplicated one rim edge of a wheel rolling on its tread and the edge carried
+        // a few per cent more support than the other, leaning the wheel 0.0035 rad in a second (#82; the round 14
+        // review, finding 4). Inside the clipped points' hull it adds nothing to the support but a lopsided share,
+        // so it is kept only where it stands outside that hull (`pruned`; the round 15 review, risk 7).
+        let mut cand_stack = [0_usize; 32];
+        let mut cand_vec = Vec::new();
+        let candidates: &[usize] = if let Some(dst) = cand_stack.get_mut(..m.points.len()) {
+            for (i, slot) in dst.iter_mut().enumerate() {
+                *slot = i;
+            }
+            dst
+        } else {
+            cand_vec.extend(0..m.points.len());
+            cand_vec.as_slice()
+        };
+        let at = |i: usize| {
+            m.points.get(i).map(|p| {
+                let local = sub_a.map_or(p.local_p1, |s| s.transform_point(p.local_p1));
+                (local, p.dist, known(p.fid1.0, p.fid2.0))
+            })
+        };
+        let stands = pruned(candidates, at, local_n);
+        // Where parry lost a corner or gave one twice (`laid`): face to face on fewer than four, by every one the two faces share; on an edge, by both its
+        // ends, and by parry's own points but for the edge's.
+        let found = |near: f64| if astray { 0 } else { distinct(&stands, at, near) };
+        let mut corner = |c: laid::Corner| {
+            let warm = old.and_then(|o| kept(o, c.features, c.at.0, taken));
+            points.push(facing.point(c.at, c.features, warm));
+        };
+        let mut edge = edges.map(|(_, edge)| edge);
+        if edge.is_none() && found(reach) < 4 {
+            match laid::shared(shapes, relative, local_n, reach) {
+                Some(laid::Shared::Face(corners)) if corners.len() > found(reach) => {
+                    corners.into_iter().for_each(corner);
+                    return;
+                }
+                Some(laid::Shared::Edge(of_a_face)) => edge = Some(of_a_face),
+                _ => {}
+            }
+        }
+        let edge = edge.filter(|edge| found(edge.near) < edge.ends.len());
+        if let Some(edge) = &edge {
+            edge.ends.into_iter().for_each(&mut corner);
+        }
+        let beyond = |p: &&TrackedContact<()>| edge.as_ref().is_none_or(|edge| p.dist > edge.near);
+        for p in stands.iter().filter_map(|&i| m.points.get(i)).filter(beyond) {
+            let features = (sub_feature(p.fid1.0, m.subshape1), sub_feature(p.fid2.0, m.subshape2));
+            let local_a = sub_a.map_or(p.local_p1, |s| s.transform_point(p.local_p1));
+            let local_b = sub_b.map_or(p.local_p2, |s| s.transform_point(p.local_p2));
+            let warm = old.and_then(|o| kept(o, features, local_a, taken));
+            points.push(facing.point((local_a, local_b), features, warm));
+        }
+    }
+}
+
+/// How many different corners no farther apart than `reach` the points `stands` of a manifold are: none for one its clipping did not give, and one for two at one place;
 /// fewer than there are, if any is there twice.
-fn distinct(stands: &[usize], at: impl Fn(usize) -> Option<(DVec3, f64, bool)>) -> usize {
+fn distinct(stands: &[usize], at: impl Fn(usize) -> Option<(DVec3, f64, bool)>, reach: f64) -> usize {
     let mut places: Vec<DVec3> = Vec::with_capacity(stands.len());
-    for (p, _, known) in stands.iter().filter_map(|&i| at(i)) {
-        if !known {
+    for (p, dist, known) in stands.iter().filter_map(|&i| at(i)) {
+        if !known || dist > reach {
             continue;
         }
         if places.iter().any(|q| q.distance_squared(p) < TWICE * TWICE) {

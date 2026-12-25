@@ -19,13 +19,16 @@ fn two_small_members_lying_crossed_come_to_rest_and_sleep() {
         let size = DVec3::new(0.24, 0.08, 0.08);
         let lower = Pose::at(DVec3::new(0.0, 0.041, 0.0));
         let upper = Pose::new(DVec3::new(0.0, 0.123, 0.0), kn_math::DQuat::from_rotation_y(angle));
-        for pose in [lower, upper] {
-            w.add_body(&BodyDesc::dynamic(Shape::cuboid(size), Material::STEEL, pose)).unwrap();
-        }
+        let members = [lower, upper]
+            .map(|pose| w.add_body(&BodyDesc::dynamic(Shape::cuboid(size), Material::STEEL, pose)).unwrap());
         for _ in 0..150 {
             sixtieth(&mut w);
         }
         assert_eq!(w.counts().1, 0, "crossed at {angle} rad: still awake after 2.5 s");
+        for (b, want) in members.into_iter().zip([0.04, 0.12]) {
+            let at = w.pose(b).unwrap().position;
+            assert!((at - DVec3::Y * want).length() < 3e-3, "crossed at {angle} rad: {b:?} lies at {at}");
+        }
     }
 }
 

@@ -205,7 +205,7 @@ that too, so it is no excuse either.
 
 1. **Loose bodies:** a pass for bodies in no machine that does what the fast ones do, few sweeps and more substeps with contacts found once a frame,
    judged on these three scenes. It is the only way in sight to F4.
-2. **The card tower:** build it as a Λ in `tests/exact.rs` and find why it falls.
+2. **The card tower:** build it as a Λ in `tests/exact.rs` and find why it falls. *Done (§1580): it stands, and is to be run here again.*
 3. **The arch:** Box3D's stands at 0.11 at the same step and stiffness; Kinetic's does not.
 4. **A free body of any corners** in Kinetic, if the row is to be run as written.
 

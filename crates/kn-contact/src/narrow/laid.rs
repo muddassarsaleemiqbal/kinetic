@@ -54,11 +54,151 @@ pub(super) fn parting((a, b): (&Shape, &Shape), relative: Pose, n: DVec3) -> Opt
         .map(|(n, _)| n)
 }
 
+/// How round an edge is taken to be where it lies along another, by the shapes' size: a millimetre on a metre.
+const ROUNDED: f64 = 1e-3;
+/// How far into each other two edges may be, by their rounding, and still press between their faces: a hundredth of the shapes' size.
+const SAGS: f64 = 10.0;
+
+/// What two shapes meet by where a face of one lies square to the normal.
+pub(super) enum Shared {
+    /// The corners of the patch two faces share.
+    Face(Vec<Corner>),
+    /// The edge by which one leans on the other's face.
+    Edge(Edge),
+}
+
+/// The length of an edge that two shapes meet by.
+pub(super) struct Edge {
+    /// Its ends.
+    pub ends: [Corner; 2],
+    /// A manifold's point no farther apart than this is one of it, m.
+    pub near: f64,
+}
+
+/// The normal (a's axes, from a to b) between two edges that `b`, `relative` to `a`, touches it by, and the length they share, from the manifold's points
+/// (each one's place on a and on b, in their own axes, and distance): `None` where what touches is not an edge of each, or the two cross.
+///
+/// Sharp, such a pair has no normal: any direction between the faces that meet at either edge parts them, and one of those faces' own was taken,
+/// whichever came first. Two cards leaning on one another were then held against sliding along one of them the one way and not the other. Each edge is
+/// taken as round instead, by [`ROUNDED`], as any real one is: the normal runs from the middle of the one's rounding to the middle of the other's,
+/// and turns into a face's own as the edges slide past one another by that much.
+pub(super) fn edges(
+    (a, b): (&Shape, &Shape),
+    relative: Pose,
+    points: impl Iterator<Item = (DVec3, DVec3, f64)> + Clone,
+) -> Option<(DVec3, Edge)> {
+    let radius = ROUNDED * size(a, b);
+    let least = points.clone().fold(f64::INFINITY, |least, p| kn_math::det::min(least, p.2));
+    let near = points.filter(|p| p.2 <= least + radius);
+    let of_a = edges_of(a, near.clone().map(|p| p.0), radius);
+    if of_a.is_empty() {
+        return None;
+    }
+    let of_b = edges_of(b, near.map(|p| p.1), radius);
+    let turned = |(faces, ends): Rim| (faces.map(|n| relative.rotation * n), ends.map(|p| relative.transform_point(p)));
+    let of_b: Vec<Rim> = of_b.into_iter().map(turned).collect();
+    // At a corner of each, those two of their edges that run alike.
+    let mut found = of_a.iter().flat_map(|a| of_b.iter().map(move |b| (a, b)));
+    let (normal, ends) = found.find_map(|(of_a, of_b)| along(of_a, of_b, relative, radius))?;
+    Some((normal, Edge { ends, near: least + radius }))
+}
+
+/// An edge: the outward normals of the two faces that meet there, and its two ends.
+type Rim = ([DVec3; 2], [DVec3; 2]);
+
+/// The normal between edge `a` and edge `b`, `relative` to it but given in a's axes, each rounded by `radius`, and the ends of the length they share:
+/// `None` where they cross or share none.
+fn along(
+    &([a1, a2], ends_a): &Rim,
+    &([b1, b2], ends_b): &Rim,
+    relative: Pose,
+    radius: f64,
+) -> Option<(DVec3, [Corner; 2])> {
+    let along = a1.cross(a2).normalize_or_zero();
+    if along.dot(b1.cross(b2).normalize_or_zero()).abs() < SAME_DIRECTION {
+        return None;
+    }
+    // The length they share, and both edges' places at its ends.
+    let span = |[p, q]: [DVec3; 2]| {
+        (kn_math::det::min(p.dot(along), q.dot(along)), kn_math::det::max(p.dot(along), q.dot(along)))
+    };
+    let ((a_low, a_high), (b_low, b_high)) = (span(ends_a), span(ends_b));
+    let (low, high) = (kn_math::det::max(a_low, b_low), kn_math::det::min(a_high, b_high));
+    if high - low <= radius {
+        return None;
+    }
+    let on = |[p, q]: [DVec3; 2], at: f64| p.lerp(q, (at - p.dot(along)) / (q - p).dot(along));
+    let middle = 0.5 * (low + high);
+    let apart = on(ends_b, middle) - on(ends_a, middle);
+    // From the edge to the middle of its rounding.
+    let inward = |n1: DVec3, n2: DVec3| (n1 + n2) * (-radius / (1.0 + n1.dot(n2)));
+    let between = (inward(b1, b2) - inward(a1, a2)).reject_from_normalized(along);
+    let straight = between.try_normalize()?;
+    // How far into each other they are tells nothing of the way out while it is no more than a load's sag. Farther in, farther apart than they are
+    // round, or past one another, the search's own way holds.
+    let deep = apart.dot(straight);
+    let across = (apart - straight * deep).reject_from_normalized(along);
+    if deep > radius || deep < -SAGS * radius || across.length() > between.length() {
+        return None;
+    }
+    let mut n = between + across;
+    // No further round than the faces beside either edge: what of it leans past one of them, by the direction in the other that is square to it.
+    let past = |n1: DVec3, n2: DVec3| (n1 - n2 * n1.dot(n2)).normalize_or_zero();
+    let sides = [past(a1, a2), past(a2, a1), -past(b1, b2), -past(b2, b1)];
+    for _ in 0..2 {
+        for side in sides {
+            n -= side * kn_math::det::min(n.dot(side), 0.0);
+        }
+    }
+    if n.length() <= ON_EDGE * radius {
+        return None;
+    }
+    let n = n.normalize();
+    // Within 1° of a face, that face's own.
+    let face = [a1, a2, -b1, -b2].into_iter().find(|f| f.dot(n) >= SAME_DIRECTION).unwrap_or(n);
+    let end = |at: f64, k: u32| Corner {
+        at: (on(ends_a, at), relative.inverse().transform_point(on(ends_b, at))),
+        dist: (on(ends_b, at) - on(ends_a, at)).dot(face),
+        features: (ALONG | k, ALONG | k),
+    };
+    Some((face, [end(low, 1), end(high, 2)]))
+}
+
+/// The mark of a contact's end where two edges lie along one another, among the features.
+const ALONG: u32 = 1 << 16;
+
+/// The edges of a box or a wedge that `points` all lie along, to within `width` (its own axes): one, or at a corner three. None for
+/// other shapes.
+fn edges_of(shape: &Shape, points: impl Iterator<Item = DVec3>, width: f64) -> Vec<Rim> {
+    let (Some(faces), Some(corners)) = (faces(shape), corners(shape).filter(|_| rounded(shape) == 0.0)) else {
+        return Vec::new();
+    };
+    let mut common = [true; 6];
+    for p in points {
+        for (on, (n, off)) in common.iter_mut().zip(faces) {
+            *on &= (n.dot(p) - off).abs() <= width;
+        }
+    }
+    let mut out = Vec::new();
+    for (i, (one, _)) in faces.iter().zip(common).enumerate().filter(|(_, (_, on))| *on) {
+        for (two, _) in faces.iter().zip(common).skip(i + 1).filter(|(_, on)| *on) {
+            let holds = |p: &DVec3| [one, two].iter().all(|(n, off)| (n.dot(*p) - off).abs() <= width);
+            let mut ends = corners.into_iter().filter(holds);
+            if let (Some(p), Some(q)) = (ends.next(), ends.next()) {
+                out.push(([one.0, two.0], [p, q]));
+            }
+        }
+    }
+    out
+}
+
 /// A corner that two faces meet by.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Corner {
     /// Its place on a, in a's axes, and on b, in b's.
     pub at: (DVec3, DVec3),
+    /// How far apart the two are along the normal, m.
+    pub dist: f64,
     /// What it is made of: a's edge that cut it (0 for none), and b's corner or edge.
     pub features: (u32, u32),
 }
@@ -72,12 +212,18 @@ struct Cut {
     leaves: u32,
 }
 
-/// The corners of the patch that `a` and `b`, `relative` to it, share where a flat face of each lies along `n` (a's axes, from a to b), to within
-/// 1°, and no farther apart than `reach`: b's face cut by a's edges one after another (Sutherland and Hodgman, *Communications of the ACM* 17(1),
-/// 1974). `None` where they are not face to face or share no patch.
-pub(super) fn shared((a, b): (&Shape, &Shape), relative: Pose, n: DVec3, reach: f64) -> Option<Vec<Corner>> {
+/// The corners of the patch that `a` and `b`, `relative` to it, share where a flat face of the one lies square to `n` (a's axes, from a to b), to within
+/// 1°, no farther apart than `reach`: b's face cut by a's edges one after another (Sutherland and Hodgman, *Communications of the ACM* 17(1), 1974), both
+/// seen along `n`. Where the other's nearest face lies flat on it too, all of them, three or more, and [`Shared::Face`]; where that leans over it, the two
+/// ends of the edge it leans on. `None` where neither has such a face or they share less.
+pub(super) fn shared((a, b): (&Shape, &Shape), relative: Pose, n: DVec3, reach: f64) -> Option<Shared> {
     let (code_a, (out_a, off_a), own) = facing(a, n)?;
-    let (code_b, _, other) = facing(b, -(relative.rotation.conjugate() * n))?;
+    let n_b = -(relative.rotation.conjugate() * n);
+    let (code_b, (out_b, _), other) = facing(b, n_b)?;
+    let lies = [out_a.dot(n), out_b.dot(n_b)].map(|along| along >= SAME_DIRECTION);
+    if lies == [false; 2] {
+        return None;
+    }
     let size = size(a, b);
     let (u, v) = n.normalize_or(DVec3::Z).any_orthonormal_pair();
     let flat = |p: DVec3| (p.dot(u), p.dot(v));
@@ -102,10 +248,15 @@ pub(super) fn shared((a, b): (&Shape, &Shape), relative: Pose, n: DVec3, reach: 
         let on_a = c.on_b - n * dist;
         let near = |q: &Corner| q.at.0.distance_squared(on_a) <= (TOUCHES * size) * (TOUCHES * size);
         if dist <= reach && !met.iter().any(near) {
-            met.push(Corner { at: (on_a, relative.inverse().transform_point(c.on_b)), features: c.made });
+            met.push(Corner { at: (on_a, relative.inverse().transform_point(c.on_b)), dist, features: c.made });
         }
     }
-    (met.len() >= 3).then_some(met)
+    if lies == [true; 2] {
+        return (met.len() >= 3).then_some(Shared::Face(met));
+    }
+    let near = met.iter().fold(f64::INFINITY, |least, c| kn_math::det::min(least, c.dist)) + ROUNDED * size;
+    let mut ends = met.into_iter().filter(|c| c.dist <= near);
+    Some(Shared::Edge(Edge { ends: [ends.next()?, ends.next()?], near }))
 }
 
 /// What of the outline `patch` is on the side of an edge that `inside` gives as positive, m, to within `width`; `edge` names it.
@@ -132,10 +283,12 @@ fn cut(patch: &[Cut], inside: impl Fn(&Cut) -> f64, width: f64, edge: u32) -> Ve
     kept
 }
 
-/// The flat face of a box, rounded or not, or a wedge whose outward normal is within 1° of `n` (its own axes): a number for it, the face, and its corners in turn.
+/// The flat face of a box, rounded or not, or a wedge whose outward normal is nearest to `n` (its own axes): a number for it, the face, and its corners in turn.
 fn facing(shape: &Shape, n: DVec3) -> Option<(u32, (DVec3, f64), [DVec3; 4])> {
     let all = corners(shape)?;
-    let (k, face) = (1_u32..).zip(faces(shape)?).find(|(_, (out, _))| out.dot(n) >= SAME_DIRECTION)?;
+    let (k, face) = (1_u32..)
+        .zip(faces(shape)?)
+        .reduce(|best, next| if next.1.0.dot(n) > best.1.0.dot(n) { next } else { best })?;
     let turn: [usize; 4] = match k {
         1 => [2, 3, 7, 6],
         2 => [0, 1, 5, 4],

@@ -85,6 +85,10 @@ fn a_resting_stack_merges_together() {
     run(&mut s, 0.4);
     assert_eq!(s.cargo_counts().0, 3, "the whole stack should have merged by 0.4 s");
     let top = s.body_pose(4).0.y;
+    assert!(
+        (top - 1.8).abs() < 1e-3,
+        "the top crate's middle stands at {top} m, two and a half crates over a bed at 1.05 m"
+    );
     run(&mut s, 0.5);
     assert!((s.body_pose(4).0.y - top).abs() < 1e-4, "the merged stack should hold still on its bed");
 }

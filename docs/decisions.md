@@ -34768,6 +34768,8 @@ twentieth as thick it falls. Tightening it to the row's own numbers is the measu
 
 ## 1453. The card tower and the ten-to-one stack, for the ten minutes the gate asks (`kn_physics::tests::exact`)
 
+**Wrong, and answered by §1580:** both structures were built falling, and what is measured below is the stillness of two heaps.
+
 Gate row R3's last two standing structures. The card tower is two storeys of two boards leaning in a Λ with a third
 lying across them, 5 mm thick, which is the thinnest body the engine takes (`kn-limits` `SMALLEST_PART`); nothing holds
 its feet but friction, which has to be at least the tangent of their lean. The ten-to-one stack is 10 kg of steel on
@@ -36078,6 +36080,40 @@ networks. At scale 8 it is 5 %.
 
 **Decision.** Left as it is. In a pile there is nothing to win. In a collapse it is at most 6.6 % of the contact rows of a scene whose time goes in its joints, and which four carry is not known before the solve: two faces turned on one another by 45° share eight
 corners, and the patch without half of them is three tenths smaller, so a block near its edge would fall that should stand. An arch stands or falls by where its outermost points are (§1514).
+
+## 1580. A tower of cards stands: an edge is held by both its ends, two edges press between their faces, and friction has the give its contact has (`kn-contact` `narrow/laid.rs`; `kn-constraint` `lone/bundle.rs`; §37, §1453, §1514, §1560; `docs/roadmap/phase-1-gate.md` R3, R6) (2026-12-25)
+
+**Context.** The card tower of §1453 was built as a V, fell at once, and passed on the stillness of the heap (§1560). Its ten-to-one stack was put 50 mm above the ground, each block apart, and passed the same way. Built as a Λ, the tower fell within a second at any size, lean, step, stiffness and
+number of sweeps, but for one ten times a card's size at a lean of 15°, which fell asleep first.
+
+**Why it is hard.** Two leaning cards sway together about their feet with nothing to hold them but the friction where their top edges meet: the one's goes up as the other's goes down, and the flat card on them tips 3.7 times as far as they lean. With all the push their weight can give
+that edge, it holds 0.17° of sway. So it must have its push, and both its ends.
+
+**Found,** in the order they hid one another:
+- *An edge that leans on a face was held by one end.* Where a card's side is flush with the other's, parry's clipping loses a corner by the last bit of a rounding, as §1514 found of faces. A flat card lay on two leaning ones by one corner of each, on the diagonal. The two ends of the edge are now given
+  by the same cutting as a face's corners, where parry gives fewer.
+- *Two edges along one another had one of the four faces' normal,* whichever came first: held against sliding one way with `tan(31° − 15°)` of the push and not with 0.6 of it. Each edge is taken as round by a thousandth of the shapes' size, as any real one is, and the normal runs from the one's middle to the other's.
+  It holds while they touch, no deeper than a hundredth of their size and no farther past one another than they are round; else the search's own stands.
+- *Friction carried all of the load that should have pressed the two together.* A sticking point was drawn back to its anchors by a quarter of its error a substep whatever force that took (§37), while what pushes gives `F / (m ω²)`. So the flat card's grip on the two tops held them apart, their own edge carried a seventh of its
+  share, and the first sway parted it. A sticking point now rests as far from its anchors as its contact would sag under the same force, and comes there at the contact's own rate: a grain is about as stiff across as along (Mindlin, *J. Appl. Mech.* 16, 1949), and Cundall and Strack's tangential spring, which the anchors are, has a stiffness.
+  It is read from the friction of the step before, so the solver's sweeps are as they were. No farther than 0.5 mm, half of where an anchor lets go.
+
+**Result.** From where they were put, at ten minutes: a tower ten times a card's size, at the settings a game runs at, 0.9 to 1.0 mm at leans of 5, 10, 15 and 20°. Real cards of 5 mm fall at contacts of 30 Hz, whose sag of 0.3 mm a load is a sixteenth of a card's thickness, and stand 0.2 to 0.3 mm off
+at 60 Hz with two substeps, at 10, 15 and 20°. At 5° real cards still fall. Kept from
+sleeping, all of these stand the same. The ten-to-one stack sags 4.4 mm and stays.
+
+**The other tests that ask whether things stand.** Read through for the same trap, a test that a heap would pass: eight asked only whether things sleep, or read the place that they compare with after the first seconds. They now ask for the place that each was put at too: the column of three boxes, the grid of crates, the welded pairs, the crossed members, the crates beside the parked crane, the cabin under its falling block and the ladder (`kn-physics`), and the crates merged on a bed (`kn-implicit`). Seven did stand. The cabin did not, and rightly: with four members in a layer the outer two of the top one had their middles past the ends of what they lay on, and rolled off before the block fell. It has three in a layer now, and stands.
+
+**Consequence.** A block on a slope a tenth of a degree under its angle of friction gives 0.54 mm along it as its load arrives, where it gave 0.07, and no more after. New hashes wherever something sticks by friction.
+
+**Rejected.** *Stiffer across than along,* by 2, 4 and 8: the slope's give is less by as much, and real cards at 10° fall again. *The give inside the solver's friction rows:* the same rest, but in six places of its innermost loops, which other work is changing now. *A normal by the edges alone, at any depth or distance:* boxes that pass near
+one another edge by edge were then held apart where nothing touched.
+
+**Why real cards fall at 5°.** So would real ones, nearly. The two leaning cards and the flat one on them are a linkage whose cranks are almost parallel, and what keeps it from swaying is the friction where the two tops meet, on a press of 2.4 mN at most (the load on a card, 2.7 mm inside its foot, held at 88 mm). Swayed by an angle θ, the weight above turns it over by about 0.0135 N m × θ, and that friction, over the 15 mm × θ that the tops slide on one another, gives back at most 0.6 × 2.4 mN × 15 mm: enough for θ of 1.6 thousandths, or 0.14 mm at the top. Ten times larger it is the same angle and 1.4 mm. Contacts that give by some hundredths of a millimetre, and not quite alike on both sides, use that up. At 10° the press is three and a half times as great and the slide twice, so seven times the sway is held.
+
+**Left.** Real cards at a game's settings, for whoever makes substeps the default: at `contact_hertz` 120 with four substeps and two sweeps they stand 0.05 to 0.08 mm off at 10, 15 and 20°, and at 60 with two, 0.2 to 0.3 mm. Kept from sleeping at 120 and four, the tower at 10° goes a quarter of a millimetre in a hundred seconds, the others nothing.
+
+**Contacts at a quarter of the substeps' rate rock.** Kept awake, real cards on contacts of 240 Hz at 960 steps a second fall at 10 and 15°, and at 60 Hz and 240 steps, the same quarter, a tower ten times as large goes 9 mm in ten seconds. It is not friction's give: without it they fall too. A tilt of the whole tower to and fro, 1e-11 m/s at first, grows by a fifth or so a step from rounding alone. At 180, 150 and 120 Hz the same tower stands. At a quarter the feet's gaps read zero to a micrometre where their loads should press them two micrometres in, so each foot goes back and forth between a contact that gives and a gap that closes; that they do is seen, why the sag goes is not. The settings say to keep to an eighth, which is what 30 Hz is at 240 steps, 60 with two substeps and 120 with four.
 
 ## 1520. A far propeller's single-speed table is allowed 4 % at an off-design shaft speed (`kn-couple-lod`) (2026-12-25, a test's allowance, gate row W3)
 

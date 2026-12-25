@@ -208,9 +208,9 @@ impl<'a> Blocks<'a> {
                     }
                     let lanes = cx.lanes.get(at).copied().unwrap_or_default();
                     if first {
-                        c.prepare(&lanes, (cx.mass, cx.bodies), cx.points, cx.h);
+                        c.prepare(&lanes, (cx.mass, cx.bodies), cx.points, (cx.h, cx.soft));
                     } else {
-                        c.refresh(&lanes, (cx.mass, cx.bodies), cx.points, cx.h);
+                        c.refresh(&lanes, (cx.mass, cx.bodies), cx.points, (cx.h, cx.soft));
                     }
                     c.warm_start(cx.state);
                 }

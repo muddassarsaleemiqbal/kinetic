@@ -30,7 +30,8 @@ pub struct Settings {
     pub bias_sweeps: usize,
     /// How fast a contact pressed out of rest swings back, Hz: its stiffness. A load `F` on a body of mass `m` sags it by `F / (m ω²)`,
     /// 0.28 mm for a body under its own weight at 30 Hz. The solver takes at most a quarter of its substeps' rate, so stiffer contacts than
-    /// 60 Hz need a finer step. A structure that stands by its shape alone, as a stone arch does, needs both (decision §1514).
+    /// 60 Hz need a finer step. An eighth is a better limit, as 30 Hz is at 240: at a quarter a slender tower that nothing lets sleep rocks itself over
+    /// (decision §1580). A structure that stands by its shape alone, as a stone arch does, needs both (decision §1514).
     #[serde(default = "contact_hertz")]
     pub contact_hertz: f64,
 }

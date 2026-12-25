@@ -588,3 +588,63 @@ fn a_crate_half_over_an_edge_is_held_by_the_part_that_is_not() {
         "{held:?}"
     );
 }
+
+/// Any way of turning a whole rig, by its number.
+fn turned(k: u32) -> DQuat {
+    let f = f64::from(k);
+    DQuat::from_rotation_x(0.37 * f) * DQuat::from_rotation_y(0.91 * f) * DQuat::from_rotation_z(1.7 * f)
+}
+
+/// A card lying flat across the top edge of one that leans, their sides flush, lies on both ends of that edge, whichever way the two are turned: by the
+/// last bit of a rounding it was held by one end, and a flat card on two leaning ones by a corner of each, on the diagonal.
+#[test]
+fn a_card_across_the_edge_of_one_that_leans_lies_on_both_its_ends() {
+    let (long, thick, deep) = (0.088, 0.005, 0.063);
+    let (stands, lies) = (Shape::cuboid(DVec3::new(thick, long, deep)), Shape::cuboid(DVec3::new(long, thick, deep)));
+    for lean in [3.0_f64, 10.0, 15.0, 40.0] {
+        let tilt = lean.to_radians();
+        let own = DQuat::from_rotation_z(tilt);
+        let edge = own * DVec3::new(0.5 * thick, 0.5 * long, 0.0);
+        for gap in [0.0, -1e-4, 5e-4] {
+            for k in 0..300 {
+                let turn = turned(k);
+                let on = Pose::new(turn * (edge + DVec3::Y * (0.5 * thick + gap)), turn);
+                let set = met((stands, Pose::new(DVec3::ZERO, turn * own)), (lies, on));
+                let n = turn * DVec3::Y;
+                let ends = [-0.5, 0.5].map(|side| own.conjugate() * (edge + DVec3::Z * (side * deep)));
+                for end in ends {
+                    let held = set.points().iter().filter(|p| p.local_a.distance(end) < 1e-6).count();
+                    assert_eq!(held, 1, "{lean}° {gap} {k}: {:?}", set.points());
+                }
+                assert!(set.points().iter().all(|p| (p.normal - n).length() < 1e-9), "{lean}° {gap} {k}");
+            }
+        }
+    }
+}
+
+/// Two cards leaning on one another by their top edges press on one another level, neither along the other's face, and along a face
+/// once one edge has slid past the other by more than an edge's rounding.
+#[test]
+fn two_edges_along_one_another_press_between_their_faces() {
+    let (long, thick, deep) = (0.088, 0.005, 0.063);
+    let card = Shape::cuboid(DVec3::new(thick, long, deep));
+    let lean = 15.0_f64.to_radians();
+    // Each stands so that its inner top edge is at the middle, the right one's `drop` lower.
+    let at = |side: f64, drop: f64| {
+        let own = DQuat::from_rotation_z(side * lean);
+        Pose::new(DVec3::new(0.0, -drop, 0.0) - own * DVec3::new(-0.5 * side * thick, 0.5 * long, 0.0), own)
+    };
+    let face = DQuat::from_rotation_z(-lean) * DVec3::X;
+    for (drop, want) in [(0.0, DVec3::X), (2e-4, face), (-2e-4, DVec3::new(face.x, -face.y, 0.0))] {
+        for k in 0..300 {
+            let turn = turned(k);
+            let whole = |p: Pose| Pose::new(turn * p.position, turn * p.rotation);
+            let set = met((card, whole(at(-1.0, 0.0))), (card, whole(at(1.0, drop))));
+            let touching: Vec<_> = set.points().iter().filter(|p| p.local_a.y > 0.4 * long).collect();
+            assert!(touching.len() >= 2, "{drop} {k}: {:?}", set.points());
+            for p in touching {
+                assert!((p.normal - turn * want).length() < 1e-6, "{drop} {k}: {} for {}", p.normal, turn * want);
+            }
+        }
+    }
+}

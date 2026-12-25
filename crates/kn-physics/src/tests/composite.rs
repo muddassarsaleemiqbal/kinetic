@@ -265,10 +265,12 @@ fn welded_pairs_resting_on_each_other_fall_asleep() {
     for _ in 0..240 {
         sixtieth(&mut w);
     }
-    for body in bodies {
+    for (k, body) in bodies.into_iter().enumerate() {
         let (v, spin) = w.velocity(body).unwrap();
         assert!(w.is_asleep(body), "{body:?} awake at {v} m/s, {spin} rad/s");
         assert_eq!((v, spin), (DVec3::ZERO, DVec3::ZERO), "{body:?} asleep but moving");
+        let (stands, want) = (w.pose(body).unwrap().position.y, if k < 2 { 0.04 } else { 0.12 });
+        assert!((stands - want).abs() < 2e-3, "{body:?} stands at {stands}");
     }
 }
 

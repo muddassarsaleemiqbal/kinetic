@@ -18,6 +18,7 @@ use kn_math::DVec3;
 use super::STILL;
 use super::state::{BodyMass, Swing};
 use super::wide::{Frame, LANES, Mask, WSym, WVec, Wide, part, part_mut};
+use crate::solve::Soft;
 use kn_body::{BodyEntry, Pose};
 use kn_contact::ContactPoint;
 
@@ -232,7 +233,7 @@ impl Bundle {
         lanes: &Lanes,
         (mass, bodies): (&[BodyMass], &[BodyEntry]),
         points: &[ContactPoint],
-        h: f64,
+        (h, soft): (f64, Soft),
     ) {
         let mut inv_mass = [[0.0; LANES]; 2];
         let mut inv_inertia = [[kn_math::DMat3::ZERO; LANES]; 2];
@@ -262,7 +263,7 @@ impl Bundle {
         for (q, k) in self.points.iter_mut().zip(kept).take(used) {
             q.lambda = k.map(Wide::new);
         }
-        self.refresh(lanes, (mass, bodies), points, h);
+        self.refresh(lanes, (mass, bodies), points, (h, soft));
     }
 
     /// Sets each point's anchors, start separation and drifts from the bodies' poses and free motion at the
@@ -273,7 +274,7 @@ impl Bundle {
         lanes: &Lanes,
         (mass, bodies): (&[BodyMass], &[BodyEntry]),
         points: &[ContactPoint],
-        h: f64,
+        (h, soft): (f64, Soft),
     ) {
         // Each lane's sides once: their poses at the substep's start (a composite's rider's, in its link), their
         // free motion's swing, and its points. The points are then filled one place at a time across the lanes, so the
@@ -292,15 +293,16 @@ impl Bundle {
                 _ => link,
             };
             let (qa, qb) = (rider(pa, ma, body_a), rider(pb, mb, body_b));
-            (pa, pb, qa, qb, swing(ma), swing(mb), found)
+            (pa, pb, qa, qb, swing(ma), swing(mb), found, (ma, mb))
         });
+        let grip = Grip::new(soft, h);
         let frame = self.frame();
         let used = self.used();
         for (k, q) in self.points.iter_mut().enumerate().take(used) {
             let (mut ras, mut rbs, mut drifts) = ([DVec3::ZERO; LANES], [DVec3::ZERO; LANES], [DVec3::ZERO; LANES]);
             let mut gaps = [DVec3::ZERO; LANES];
             let (mut s0, mut oa, mut ob) = ([0.0; LANES], [0.0; LANES], [0.0; LANES]);
-            for (lane, ((pa, pb, qa, qb, sa, sb, found), n)) in sides.iter().zip(normals).enumerate() {
+            for (lane, ((pa, pb, qa, qb, sa, sb, found, (ma, mb)), n)) in sides.iter().zip(normals).enumerate() {
                 let Some(p) = found.get(k) else { continue };
                 let (ra, rb) = p.arms(qa.rotation, qb.rotation);
                 let (ra, rb) = (ra + (qa.position - pa.position), rb + (qb.position - pb.position));
@@ -323,8 +325,10 @@ impl Bundle {
                     (*x, *y, *z) = (ra, rb, gap.dot(n));
                     *g = if p.round == [0.0; 2] { DVec3::ZERO } else { gap };
                     *e = drift(sb, rb, rho_b, n) - drift(sa, ra, rho_a, -n);
-                    if p.anchored {
-                        *e += anchor_pull(p, qa, qb, n);
+                    if p.anchored && p.round == [0.0; 2] {
+                        let rest = yields(p.friction(), [*ma, *mb], [ra, rb]) * grip.give;
+                        let rest = rest.clamp_length_max(MOST_GIVE);
+                        *e += anchor_pull(p, (qa, qb), n, rest, grip);
                     }
                     (*u, *w) = (rho_a, rho_b);
                 }
@@ -369,30 +373,63 @@ impl Bundle {
     }
 }
 
-/// The share of a sticking point's anchor error its friction rows take back over a substep, in the biased pass only:
-/// Baumgarte's position feedback at `β = 0.25 / h` (Baumgarte, "Stabilization of constraints and integrals of motion
-/// in dynamical systems", *Computer Methods in Applied Mechanics and Engineering* 1(1), 1972), as the contact research
-/// proposes (`docs/research/contact-model.md`, "persistent sticking anchors"). Not sensitive: 0.1 and 0.5 left 84 and
-/// 73 of scene G's trees creeping past 2 mm a second at 10 s, 0.25 left 57 to 92 (`docs/decisions.md` §37).
-pub const ANCHOR_SHARE: f64 = 0.25;
+/// How a sticking point is drawn back to its anchors in the biased pass: as a spring and damper across the contact as soft as the one that holds it apart
+/// (`soft`), so that where a load can go by a contact's push or by another's friction the two share it.
+///
+/// Drawn back rigidly, at whatever force it took, friction carried all of it: two cards leaning on one another under a flat one
+/// were held apart by its grip on their tops and not by each other, and once they no longer pressed nothing kept them from swaying together (§1580). A grain's
+/// contact is about as stiff across as along (Mindlin, "Compliance of elastic bodies in contact", *Journal of Applied Mechanics* 16,
+/// 1949: `2 (1 − ν) / (2 − ν)` of it), and a point's sticking anchor is that spring (Cundall and Strack, 1979).
+#[derive(Clone, Copy)]
+struct Grip {
+    /// The share of the error it takes back over the substep.
+    share: f64,
+    /// How far from its anchors it rests, by the friction it carried and one over its mass, m.
+    give: f64,
+}
+
+impl Grip {
+    fn new(soft: Soft, h: f64) -> Self {
+        let give = soft.impulse_scale / (soft.mass_scale * soft.bias_rate);
+        // The friction it rests by is the last step's, which follows the pull by one substep.
+        let late = soft.impulse_scale / soft.mass_scale;
+        Self { share: h * soft.bias_rate * kn_math::det::min(1.0, LATE / late), give }
+    }
+}
+
+/// The pull reads the friction of the step before, and so is late by one: it answers a newton of it by `1 / (h ω (2 ζ + h ω))` newtons the other way, which
+/// at a fine step would be more than the newton itself, and swing. It is held to this much, an eighth, as the points of a patch answer together.
+const LATE: f64 = 0.125;
+
+/// The farthest from its anchors a sticking point may rest, m: half of where it lets them go (`kn-physics`, `world/anchors.rs`, `DETACH`). A light body
+/// under a heavy load would rest beyond that, and creep from anchor to anchor.
+const MOST_GIVE: f64 = 5e-4;
 
 /// The most an anchor's pull may move a point in one substep, m: half a metre a second at 240 Hz. A pull never
 /// exceeds what the point's friction may give, as its rows stay clamped to their cone.
 const ANCHOR_STEP: f64 = 0.5 / 240.0;
 
-/// A sticking point's anchor error in the tangent plane, `(x_b − x_a) − n ((x_b − x_a) · n)` for its two anchors'
-/// places now, times [`ANCHOR_SHARE`]: folded into the friction rows' drift, the biased pass moves the point back by
-/// that much over the substep (the relaxing pass, which sets the velocities, never sees it). A round side rolls, its
-/// contact moving over it, and has none.
-fn anchor_pull(p: &ContactPoint, qa: &Pose, qb: &Pose, n: DVec3) -> DVec3 {
-    if !p.anchored || p.round != [0.0, 0.0] {
-        return DVec3::ZERO;
-    }
+/// How far the biased pass moves a sticking point back over the substep, folded into its friction rows' drift (the relaxing pass, which sets
+/// the velocities, never sees it): [`Grip::share`] of its anchor error in the tangent plane, `(x_b − x_a) − n ((x_b − x_a) · n)` for its two anchors' places
+/// now, beyond where its friction holds it at rest. A round side rolls, its contact moving over it, and has none.
+fn anchor_pull(p: &ContactPoint, (qa, qb): (&Pose, &Pose), n: DVec3, rest: DVec3, grip: Grip) -> DVec3 {
     let [sa, sb] = p.stick;
     let d = (qb.position + qb.rotation * sb) - (qa.position + qa.rotation * sa);
-    let c = (d - n * d.dot(n)) * ANCHOR_SHARE;
+    let c = (d - n * d.dot(n) + rest) * grip.share;
     let len = c.length();
     if len > ANCHOR_STEP { c * (ANCHOR_STEP / len) } else { c }
+}
+
+/// What a push `f` across a contact moves its two sides, their masses `sides` and arms `arms`, apart by along itself.
+fn yields(f: DVec3, sides: [Option<&BodyMass>; 2], arms: [DVec3; 2]) -> DVec3 {
+    let Some(t) = f.try_normalize() else { return DVec3::ZERO };
+    let one = |(m, r): (Option<&BodyMass>, DVec3)| {
+        m.map_or(0.0, |m| {
+            let turn = r.cross(t);
+            m.inv_mass() + turn.dot(m.inv_inertia() * turn)
+        })
+    };
+    f * sides.into_iter().zip(arms).map(one).sum::<f64>()
 }
 
 /// A packed body's mass, if the index names one.

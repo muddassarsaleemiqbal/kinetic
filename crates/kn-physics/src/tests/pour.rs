@@ -366,10 +366,12 @@ fn a_slow_pour_wakes_a_ladder_whose_foot_nears_its_friction() {
 fn a_ladder_its_foot_friction_holds_does_not_creep() {
     let (mut w, [ladder, _, bucket], _, _) = ladder();
     let size = DVec3::splat(0.15);
+    let put = w.pose(ladder).unwrap().position;
     for _ in 0..240 * 2 {
         pour_step(&mut w, bucket, 3.0, size, 0.0);
     }
     let start = w.pose(ladder).unwrap().position;
+    assert!((start - put).length() < 0.01, "the ladder's centre stands at {start}, put at {put}");
     for _ in 0..240 * 4 {
         pour_step(&mut w, bucket, 3.0, size, 0.0);
         assert!(!w.is_asleep(ladder), "the ladder fell asleep");

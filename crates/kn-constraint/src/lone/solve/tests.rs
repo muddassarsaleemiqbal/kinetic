@@ -183,13 +183,13 @@ fn a_refreshed_anchor_has_its_own_effective_mass() {
         let head = Head { a: STILL, b: 0, bodies: [STILL; 2], count: 1, n: DVec3::X, ..Head::default() };
         c.set_heads(&mut lanes, [Some(&head), None, None, None]);
         let mass = [m];
-        c.prepare(&lanes, (&mass, &[]), &points, h);
+        c.prepare(&lanes, (&mass, &[]), &points, (h, Soft::new(30.0, 10.0, h)));
         // The next substep: the body turned, its start there.
         let [m] = &mass;
         state.dth.set(DVec3::Z * turn);
         m.integrate(&state, DVec3::ZERO, h, true);
         state.dth.set(DVec3::ZERO);
-        c.refresh(&lanes, (&mass, &[]), &points, h);
+        c.refresh(&lanes, (&mass, &[]), &points, (h, Soft::new(30.0, 10.0, h)));
         let k = c.points[0].mass.lane(0);
         let s = c.points[0].s0.lane(0);
         state.v.set(DVec3::new(-1.0 - s / h, 0.0, 0.0));

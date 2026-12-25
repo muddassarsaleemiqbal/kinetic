@@ -17,12 +17,14 @@ fn a_parked_crane_and_a_stack_sleep_without_drift_and_wake_without_a_jolt() {
     let mut w = World::new(Settings { gravity: down, ..Settings::default() });
     ground(&mut w);
     let crane = Crane::new(&mut w, DVec3::ZERO, DVec3::ZERO);
-    let mut parts = crane.bodies.clone();
+    let (mut parts, mut put) = (crane.bodies.clone(), Vec::new());
     let shape = Shape::cuboid(DVec3::new(0.6, 0.4, 0.6));
     for k in 0..100_u32 {
         let [x, y, z] = [k % 5, k / 25, k / 5 % 5].map(f64::from);
         let at = Pose::at(DVec3::new(6.0 + 0.62 * x, 0.2 + 0.4 * y, 0.62 * z));
-        parts.push(w.add_body(&BodyDesc::dynamic(shape, Material::WOOD, at)).unwrap());
+        let b = w.add_body(&BodyDesc::dynamic(shape, Material::WOOD, at)).unwrap();
+        put.push((b, at.position));
+        parts.push(b);
     }
     let mut steps = 0;
     while !parts.iter().all(|&b| w.is_asleep(b)) {
@@ -30,6 +32,7 @@ fn a_parked_crane_and_a_stack_sleep_without_drift_and_wake_without_a_jolt() {
         steps += 1;
         assert!(steps < 480, "not asleep after 2 s");
     }
+    super::stands(&w, &put, 0.02);
     let places: Vec<Pose> = parts.iter().map(|&b| w.pose(b).unwrap()).collect();
     let loads = |w: &World| crane.joints.iter().map(|&j| w.joint_load(j).unwrap()).collect::<Vec<_>>();
     let held = loads(&w);

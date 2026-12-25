@@ -91,19 +91,20 @@ fn a_box_on_a_slope_within_its_friction_holds_and_sleeps() {
     assert!(w.is_asleep(b), "a resting box stayed awake");
 }
 
-/// A log-cabin pile of scene G's members (240 × 80 × 80 mm steel), four layers of four, the members of a layer 85 mm
+/// A log-cabin pile of scene G's members (240 × 80 × 80 mm steel), four layers of three, the members of a layer 85 mm
 /// apart so that they lie beside one another and not through one another. They were 65 mm apart, 15 mm inside their
 /// neighbours, and the engine spent the whole run pushing them apart; while a tree under the sleep speed counted as
 /// still whatever its points did, that push was frozen after half a second and nobody saw it. Once the window decides
 /// instead (§1417), it ran on, and a 2 kg block dropped on the pile walked the top bar 198 mm sideways and over the
-/// edge. The pile was never meant to start inside itself.
+/// edge. The pile was never meant to start inside itself. With four in a layer the outer two of the top one had their
+/// middles 7.5 mm past the ends of what they lay on, and fell off: the test read a heap (§1580).
 pub(super) fn cabin(w: &mut World) -> Vec<BodyId> {
     let size = DVec3::new(0.24, 0.08, 0.08);
     let mut out = Vec::new();
     for layer in 0..4 {
         let turn = if layer % 2 == 0 { DQuat::IDENTITY } else { DQuat::from_rotation_y(core::f64::consts::FRAC_PI_2) };
-        for k in 0..4 {
-            let off = (f64::from(k) - 1.5) * 0.085;
+        for k in 0..3 {
+            let off = (f64::from(k) - 1.0) * 0.085;
             let at = if layer % 2 == 0 { DVec3::new(0.0, 0.0, off) } else { DVec3::new(off, 0.0, 0.0) };
             let pose = Pose::new(at + DVec3::Y * (0.0405 + 0.081 * f64::from(layer)), turn);
             out.push(w.add_body(&BodyDesc::dynamic(Shape::cuboid(size), Material::STEEL, pose)).unwrap());
@@ -119,10 +120,12 @@ fn a_woken_pile_takes_the_blow_and_sleeps_again() {
     let mut w = World::default();
     ground(&mut w);
     let members = cabin(&mut w);
+    let put: Vec<_> = members.iter().map(|&m| (m, w.pose(m).unwrap().position)).collect();
     for _ in 0..180 {
         sixtieth(&mut w);
     }
     assert_eq!(w.counts().1, 0, "the pile did not fall asleep in 3 s");
+    super::stands(&w, &put, 0.01);
     let rest: Vec<DVec3> = members.iter().map(|&m| w.pose(m).unwrap().position).collect();
     let top = rest.iter().map(|p| p.y).fold(0.0, f64::max) + 0.04;
     let side = 0.1;
