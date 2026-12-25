@@ -6,6 +6,7 @@
 //!   `unsafe_code` rather than forbidding it.
 //! - `maths`: what is simulated takes its sines and powers from `kn_math::det` or `libm`, never from the platform's own.
 //! - `places`: only `kn-shell`'s stage turns a place in the world into the renderer's single precision.
+//! - `sizes`: no source file is over 800 lines.
 //!
 //! The crate has no code of its own: its tests are the checks. It depends on nothing in the workspace.
 
@@ -17,3 +18,5 @@ mod lints;
 mod maths;
 #[cfg(test)]
 mod places;
+#[cfg(test)]
+mod sizes;

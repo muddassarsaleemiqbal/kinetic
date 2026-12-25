@@ -42,11 +42,11 @@ const PORES: f64 = 0.05;
 /// The rain, m/s: 50 mm a day, and how many seconds of it pass in one.
 const RAIN: f64 = 0.05 / 86_400.0;
 const FASTER: f64 = 3_600.0;
-/// The huts, m, how dense they are on the whole, kg/m³, how they grip the ground, and where along x their middles stand.
+/// The huts, m, how dense they are on the whole, kg/m³, how they grip the ground, and where along x their middles stand: clear of where the bank breaks off, or its step behind now and then holds a hut's back up.
 const HUT: DVec3 = DVec3::new(2.4, 2.4, 5.0);
 const LIGHT: KilogramsPerCubicMeter = KilogramsPerCubicMeter::new(80.0);
 const GRIPS: f64 = 0.6;
-const STANDS: f64 = 20.3;
+const STANDS: f64 = 20.8;
 
 /// From over the road, both banks in sight; and how much of the ground is drawn, m across.
 pub(super) const LOOKS: ([DVec3; 2], f64) = ([DVec3::new(66.0, 15.0, 27.0), DVec3::new(32.0, 2.0, 27.0)], 64.0);

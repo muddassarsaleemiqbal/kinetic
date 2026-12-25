@@ -73,9 +73,10 @@ pub struct Rider {
     pub forward: f64,
     /// Whether they struck the dash.
     pub struck: bool,
-    /// The head injury criterion over 15 ms so far (700 is the most a test allows), and the hardest deceleration, g.
+    /// The head injury criterion over 15 ms so far (700 is the most a test allows).
     pub hic: f64,
-    /// The hardest deceleration, g.
+    /// The hardest deceleration over any two steps, 8 ms, g. A blow that a step ends in the middle of is met half in it
+    /// and half in the next, whichever way it falls: one step alone read the same blow 102 g or 70.
     pub peak: f64,
     /// The reel: whether it locked, the webbing that paid out after it did, mm, and whether the pretensioner fired.
     pub reel: (bool, f64, bool),
@@ -189,6 +190,7 @@ impl Seat {
         let [_, was] = &mut self.last;
         let felt = (now - *was).abs() / DT / G;
         *was = now;
+        let before = self.felt.last().copied().unwrap_or(0.0);
         self.felt.push(felt);
         let mut touches = Vec::new();
         world.touches(self.occupant, &mut touches);
@@ -197,7 +199,7 @@ impl Seat {
         let r = &mut self.reads;
         r.forward = r.forward.max(forward);
         r.struck |= touches.iter().any(|t| t.other == self.dash);
-        r.peak = r.peak.max(felt);
+        r.peak = r.peak.max(0.5 * (before + felt));
         r.webbing = r.webbing.max(1e-3 * webbing);
         r.hic = hic15(&self.felt, Seconds::new(DT));
         r.folded = self.column.map_or(0.0, |c| c.folded(world).value());

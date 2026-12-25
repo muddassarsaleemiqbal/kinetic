@@ -1,20 +1,3 @@
-## 1482. The stone arch's gap is two faults at once, and either alone looks innocent (`kn_physics::tests::exact::a_round_arch_stands_when_it_is_thick_and_falls_when_it_is_thin`; §1419, §1454; gate row R3) (2026-12-25)
-
-**Context.** The engine's twenty-stone half circle stood at a thickness of 0.15 of its mean radius and fell at 0.13, where the mathematics says 0.1075. §1454 ruled out the manifold, the step, the contacts' give, the sweeps and friction, each measured on its own, and left the gap unexplained. Measured again tonight, one cause at a time, each came back innocent a second time: contacts fifty times stiffer (the load split forced to its maximum) left the threshold at 0.15, and gravity brought up over four seconds in place of all at once left it at 0.15 too.
-
-**Decision.** Record that the two together are the gap, because that is why each looked innocent alone. With the contacts stiff AND the arch struck slowly, twenty stones at a mean radius of 1 m stand at 0.125 and fall at 0.12, where before they fell at 0.13. Measured, all with twenty stones, three seconds after the load is on:
-- **Soft and sudden** (the test as it stands): stands 0.15, falls 0.13. The crown settles 15.7 mm.
-- **Stiff and sudden:** stands 0.15, falls 0.13. The crown settles 0.3 mm, so the settle is not the gap.
-- **Soft and struck slowly:** stands 0.15, falls 0.13, and the arch is dead still at 0.15.
-- **Stiff and struck slowly:** stands 0.125, falls 0.12. Near two fifths of the gap, gone.
-- **The arch's size still tells, and it is not the step.** Stiff and struck slowly: 0.125 at a radius of 1 m, 0.12 at 4 m, 0.115 at 16 m. Sixteen times the substeps on top of the split (256 a frame) changes nothing at all at 1 m, and neither does the speculative margin at a tenth of its 20 mm.
-- **Twenty stones are not the excuse.** A thrust line walked joint by joint through this arch's own geometry, hinges allowed only at its twenty-one joints, gives a least thickness of 0.1088 at twenty stones, 0.1080 at forty and 0.1064 at twelve. The discrete arch is the continuous one to within a hundredth, so 0.1075 is the right mark to hold the engine to.
-- **What the line does.** At 0.15, soft, it is steady at +0.64, -0.79, +0.97, -0.92, +0.79 of the half thickness from springing to springing: the minimum-thrust line, touching the extrados at the crown. The true line for a thickness of 0.15 sits at about 0.72 of the half thickness, so the engine's line is about 10 mm further out at the haunch than it should be, and that 10 mm is what it has left to give before it hinges.
-
-**Rejected.** Lowering `LOAD_OK` so that every arch gets stiff contacts: it took 64 substeps a frame here, which no scene can carry. Widening the test's bounds, which would hide what is left.
-
-**Left.** The last sixth: 0.125 against 0.1088 at a radius of 1 m. It falls as the arch grows and it is not the step, the margin or the number of stones, so a fixed quantity somewhere in the contact path is still to be found. Whoever takes it should start from the thrust line's 10 mm, not from the arch.
-
 # Decisions
 
 One short entry per decision, newest last. A decision that changes the plan names the plan section it changes.
@@ -35590,6 +35573,22 @@ of a machines scene, and it is skipped where the machine does not keep that file
 samples alongside, was rejected: it would read the memory of a run it cannot see the stretches of, and the row
 wants the two told apart.
 
+## 1482. The stone arch's gap is two faults at once, and either alone looks innocent (`kn_physics::tests::exact::a_round_arch_stands_when_it_is_thick_and_falls_when_it_is_thin`; §1419, §1454; gate row R3) (2026-12-25)
+
+**Context.** The engine's twenty-stone half circle stood at a thickness of 0.15 of its mean radius and fell at 0.13, where the mathematics says 0.1075. §1454 ruled out the manifold, the step, the contacts' give, the sweeps and friction, each measured on its own, and left the gap unexplained. Measured again tonight, one cause at a time, each came back innocent a second time: contacts fifty times stiffer (the load split forced to its maximum) left the threshold at 0.15, and gravity brought up over four seconds in place of all at once left it at 0.15 too.
+
+**Decision.** Record that the two together are the gap, because that is why each looked innocent alone. With the contacts stiff AND the arch struck slowly, twenty stones at a mean radius of 1 m stand at 0.125 and fall at 0.12, where before they fell at 0.13. Measured, all with twenty stones, three seconds after the load is on:
+- **Soft and sudden** (the test as it stands): stands 0.15, falls 0.13. The crown settles 15.7 mm.
+- **Stiff and sudden:** stands 0.15, falls 0.13. The crown settles 0.3 mm, so the settle is not the gap.
+- **Soft and struck slowly:** stands 0.15, falls 0.13, and the arch is dead still at 0.15.
+- **Stiff and struck slowly:** stands 0.125, falls 0.12. Near two fifths of the gap, gone.
+- **The arch's size still tells, and it is not the step.** Stiff and struck slowly: 0.125 at a radius of 1 m, 0.12 at 4 m, 0.115 at 16 m. Sixteen times the substeps on top of the split (256 a frame) changes nothing at all at 1 m, and neither does the speculative margin at a tenth of its 20 mm.
+- **Twenty stones are not the excuse.** A thrust line walked joint by joint through this arch's own geometry, hinges allowed only at its twenty-one joints, gives a least thickness of 0.1088 at twenty stones, 0.1080 at forty and 0.1064 at twelve. The discrete arch is the continuous one to within a hundredth, so 0.1075 is the right mark to hold the engine to.
+- **What the line does.** At 0.15, soft, it is steady at +0.64, -0.79, +0.97, -0.92, +0.79 of the half thickness from springing to springing: the minimum-thrust line, touching the extrados at the crown. The true line for a thickness of 0.15 sits at about 0.72 of the half thickness, so the engine's line is about 10 mm further out at the haunch than it should be, and that 10 mm is what it has left to give before it hinges.
+
+**Rejected.** Lowering `LOAD_OK` so that every arch gets stiff contacts: it took 64 substeps a frame here, which no scene can carry. Widening the test's bounds, which would hide what is left.
+
+**Left.** The last sixth: 0.125 against 0.1088 at a radius of 1 m. It falls as the arch grows and it is not the step, the margin or the number of stones, so a fixed quantity somewhere in the contact path is still to be found. Whoever takes it should start from the thrust line's 10 mm, not from the arch. **Found, §1514:** five of the twenty-one joints began with one corner instead of four.
 
 ## 1483. Mechanics joins the comparison tool (`kn-validate`, `cases/mech.rs`)
 
@@ -35811,6 +35810,7 @@ gyroscopic torque and the joints' springs as well as the networks.
 **Effect.** M1 360 to 346 million instructions a frame, all three together. What an engine gives, burns and knocks is unchanged; the hottest its fresh charge was, which its nitrogen oxides go by, was reached before.
 
 **Tests.** The engine's 93.
+
 
 ## 1510. A step taken again is solved again only for what its break can reach (`kn-physics` `world/retake.rs`, `world/struck.rs`; §1446; scene G) (2026-12-25)
 
@@ -36035,7 +36035,8 @@ alone; only what is foretold does.
 
 **Decision.**
 1. **A normal along which two flat-faced shapes would overlap, where a face of either just parts them, is not the normal.** That face's is taken. It costs sixteen products where a pair of boxes or wedges is searched again, and only there.
-2. **A pair found on fewer than four corners, or on one of them twice, is counted against the patch its two faces share**, one face cut by the other's edges, an edge having a width of a billionth of the shapes' size. Where the patch has more corners they are used; else parry's manifold stands to the bit. The new points
+2. **A pair found on fewer than four corners, or on one of them twice, is counted against the patch its two faces share**, one face cut by the other's edges, an edge having a width of a billionth of the shapes' size. Where the patch has more corners they are used; else parry's manifold stands to the bit. So is a pair whose normal was put right and that parry would not
+   search again along it: its points could be of the two far faces (one wedge pair in 1,500). The new points
    keep their impulses from the old by place, as any new feature's do.
 3. **The contacts' natural frequency is a setting,** 30 Hz as before. A load sags a body by `F / (m ω²)`; an arch's thrust is several stones' weight and there are as many joints as stones, so at 30 Hz its crown comes down 17 mm and its shape with it. The solver still takes at most a quarter of the substeps' rate.
 
@@ -36051,6 +36052,8 @@ The exact answer is 0.1075, so the threshold goes to it as the contacts stiffen,
 
 **Rejected.** Our own clipping for every flat pair: the counts agree in nine of ten, and those keep their points, features and hashes. Drawing the two shapes a little apart along the right normal and asking parry again: it gives the right normal and still loses the corners. Stiffer contacts for every world: they
 need a step as much finer, and a blow would come out of them harder.
+
+**Cost.** Half a percent of the instructions of a frame of 10,000 falling boxes (scene H, 533.8 to 536.7 million), with the same hash.
 
 **Left.** Bodies of several parts (`narrow/parts.rs`) join their parts' points by faces and are not counted against a patch.
 

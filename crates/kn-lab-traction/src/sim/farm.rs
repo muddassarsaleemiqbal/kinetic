@@ -348,8 +348,9 @@ impl Farm {
                     if r.working { Tone::Good } else { Tone::Plain },
                 ));
                 if stony {
-                    out.extend(legs(yard.legs, r));
+                    out.push(legs(yard.legs, r));
                 }
+                out.push(shares(r));
                 let clay = !stony && (CLAY[0]..CLAY[1]).contains(&r.plough.x);
                 let on = if clay { "in the clay" } else { "in loam" };
                 let lift = match r.pull.1 {
@@ -506,8 +507,8 @@ fn spraying(s: &Sprayer) -> Vec<(String, Tone)> {
     out
 }
 
-/// How the plough's legs and shares stand.
-fn legs(held: Legs, r: &Reading) -> [(String, Tone); 2] {
+/// How the plough's legs stand.
+fn legs(held: Legs, r: &Reading) -> (String, Tone) {
     let trips: u32 = r.legs.iter().map(|l| l.trips).sum();
     let each: Vec<String> = r
         .legs
@@ -515,14 +516,15 @@ fn legs(held: Legs, r: &Reading) -> [(String, Tone); 2] {
         .map(|l| if l.snapped { "snapped".to_owned() } else { format!("{:.0}", l.swung.to_degrees().abs()) })
         .collect();
     let off = r.legs.iter().any(|l| l.snapped || l.swung > 0.1);
-    let worn = format!("shares worn {:.1} mm", 1e3 * r.worn);
-    [
-        (
-            format!("legs held by {}: {} degrees up, {trips} times off", held.name(), each.join(" ")),
-            if off { Tone::Bad } else { Tone::Good },
-        ),
-        (worn, if r.worn > 0.006 { Tone::Bad } else { Tone::Plain }),
-    ]
+    (
+        format!("legs held by {}: {} degrees up, {trips} times off", held.name(), each.join(" ")),
+        if off { Tone::Bad } else { Tone::Good },
+    )
+}
+
+/// How far the plough's shares are worn: they wear on any field, and a key wears them.
+fn shares(r: &Reading) -> (String, Tone) {
+    (format!("shares worn {:.1} mm", 1e3 * r.worn), if r.worn > 0.006 { Tone::Bad } else { Tone::Plain })
 }
 
 /// Each tyre's load and depth: rear left, rear right, front left, front right.

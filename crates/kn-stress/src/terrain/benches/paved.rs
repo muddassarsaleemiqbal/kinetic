@@ -173,7 +173,9 @@ mod tests {
         // slabs' edges is chaotic: a newton metre or two through the gearbox moves where each tyre meets each edge,
         // and the bounce with it (`docs/decisions.md` §1523). What the bench is for is that it rides the slabs at all,
         // that they do not sink, and that it comes back.
-        assert!(there[0] > 0.71 && there[1] < 0.85 && lowest < 0.70 && sunk < 1e-3 && back);
+        assert!(there[0] > 0.71 && there[1] < 0.85 && sunk < 1e-3 && back);
+        // In the gravel beside it they go at least 40 mm deeper than they ever do on the slabs.
+        assert!(lowest < there[0] - 0.04, "{lowest}");
         assert!(site.world.faults() == 0 && site.balanced());
         let kept = crate::save::go_on(crossed().unwrap().0, crossed().unwrap().0, 6, 6).unwrap();
         assert_eq!(kept.after[0], kept.after[1]);
