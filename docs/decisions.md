@@ -34795,6 +34795,7 @@ needs it.
 
 **Rejected.** To look farther for every bench: a third more work for each 8 pixels, and a wrong match found more easily.
 
+
 ## 1456. A free disc against Euler's equations (`kn_physics::tests::freespin`)
 
 The engine's tests had a gyroscope precessing under gravity at `m g ℓ / (I ω)` (`tests/spin.rs`), but nothing read the
@@ -34982,6 +34983,7 @@ S15, S16 and S18 again. Every number stays as it was, bit for bit.
   ground, which only fill growing denser needs, and one that pushes nothing out ends there.
 - A block that slides is looked for soil only in the cells that stand steeper than any soil lies, and gathers from a neighbour only where one of its trickles
   comes over.
+
 }
 
 }
@@ -35173,4 +35175,20 @@ say.
 **Rejected.** The cells of a pack on many threads (tried twice: the hand-over costs what it saves). One cell for a pack of alike ones: a pack's weakest cell is what stops it. Looking at a different quarter of the cells each step, which spreads the work evenly but leaves the pack's line a mixture of old and new.
 
 **Tests.** `cells_that_wait_come_to_what_cells_looked_at_every_step_do` (a minute's drive with another current at every step, braking among it: charge within 1e-6, heat within 0.001 K, every sum of the books within 0.1 %), `a_wait_is_saved`, `a_wait_hides_neither_a_fault_nor_a_change`; the packs' own.
+
+## §1465 `ln`, `exp` and `pow` by tables, the same bits everywhere (`kn-libm`) (2026-12-25, speed S16, S20, AW1)
+
+**Context.** The simulation's powers and logarithms were `libm`'s, long polynomials with divisions: a `pow` takes 248 instructions, an `exp` 52, an `ln` 61. The gas of scene M1's engines asks for 340,000 powers a frame, a seventh of all its instructions.
+
+**Decision.** Our own for ordinary numbers, by tables of 128 entries (Tang, *ACM Trans. Math. Softw.* 15(2), 1989 and 16(4), 1990; Muller, *Elementary Functions*, 3rd ed., 2016, ch. 6). Only sums and products in a fixed order, none fused, so the bits are the same on every machine, as `libm`'s are. The logarithm is a short number and a small one, so its product with the exponent is as exact as the power needs. A negative base, nought, the infinite and results past the range's ends are still `libm`'s to answer.
+- They are in a crate of their own, `kn-libm`, which gives on the rest of `libm` as it is, and the workspace names it `libm`: so the 350 places that ask `libm::pow`, `exp` or `log` have them like the 690 that ask `kn_math::det`, with no line changed in any crate and none to forget later.
+- `libm::sqrt` and `libm::fabs` there are the processor's own, exact by IEEE 754.
+- The tables come from Python's `decimal` at 60 digits.
+
+**Effect.** A `pow` is 107 instructions, an `exp` 34, an `ln` 54. Beside 50 digits, 12,000 numbers each: a power is within 0.54 of the last place of the true one, an `exp` within 0.51, an `ln` within 0.75, where `libm`'s are within one. @TIMES@ Every scene that asks for one gets a new hash.
+
+**Rejected.** The platform's own (not the same everywhere). Fused products (a call to a function on processors without them). A shorter `pow` good to seven digits for the engines alone: two kinds of the same function, and the check of the energy accounts asks for more.
+
+**Tests.** `they_are_the_library_s_to_the_last_place` (200,000 numbers, no more than two apart), `what_is_exact_is_exact`, `the_ends_are_the_library_s`.
+
 

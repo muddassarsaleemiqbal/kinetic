@@ -23,6 +23,7 @@ place, and `just ci` fails on any edge that breaks it.
 | Layer | Crate | What it is |
 | --- | --- | --- |
 | foundation | `kn-units` | Physical quantities as types. |
+| | `kn-libm` | The mathematical functions, the same bits on every machine: the `libm` crate's, with powers and logarithms of our own. Every crate has it by the name `libm`. |
 | | `kn-math` | f64 vectors, quaternions, complex numbers, deterministic min and max, a deterministic radix-2 FFT and the stateless counter noise. |
 | | `kn-limits` | The real-world ranges the simulation accepts (size, density, joint mass ratio). |
 | | `kn-sparse` | The sparse LU: fill-reducing order, symbolic and numeric factorisation. |

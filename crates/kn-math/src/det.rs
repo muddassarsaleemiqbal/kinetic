@@ -1,6 +1,7 @@
 //! Deterministic scalar functions.
 //!
-//! Each function wraps pure-Rust `libm`, which computes the same bits on every target. The `f64` inherent methods
+//! Each function wraps pure-Rust `libm` (by way of `kn-libm`: powers and logarithms are our own), which computes the same bits on
+//! every target. The `f64` inherent methods
 //! (`f64::sin`, `f64::exp`, ...) call the platform's maths library instead, and Windows and macOS disagree in the
 //! last bit for some inputs, which is enough to make a deterministic simulation diverge. Simulation crates use
 //! this module; the workspace's clippy configuration can ban the inherent methods outright once more crates exist.

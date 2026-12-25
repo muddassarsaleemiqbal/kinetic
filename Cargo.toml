@@ -123,7 +123,8 @@ kn-lod-net = { path = "crates/kn-lod-net" }
 kn-lod-systems = { path = "crates/kn-lod-systems" }
 kn-lab-machines = { path = "crates/kn-lab-machines" }
 glam = { version = "0.33", default-features = false, features = ["std", "f64", "libm", "serde"] }
-libm = "0.2"
+# `libm` with our own powers and logarithms (decisions §1465).
+libm = { path = "crates/kn-libm", package = "kn-libm" }
 # Pure-Rust Zstandard (MIT), already in the tree through Bevy; terrain region saves (`terrain.md` §2.5).
 ruzstd = "0.9"
 memory-stats = "=1.2.0"

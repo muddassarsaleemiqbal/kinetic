@@ -32,6 +32,7 @@ group app uses foundation physics networks terrain traction machines airwater da
 group tool uses foundation physics networks terrain traction machines airwater damage weather person lod view build world script computers career sound couple stress
 
 # crate GROUP RANK
+kn-libm foundation 0
 kn-units foundation 0
 kn-crash foundation 0
 kn-agent foundation 0
