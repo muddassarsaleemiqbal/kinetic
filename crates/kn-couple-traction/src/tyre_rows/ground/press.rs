@@ -362,10 +362,7 @@ impl GroundTyre {
                 })
             })
             .collect();
-        each.into_iter().flatten().fold(Notes::default(), |mut all, next| {
-            all.append(next);
-            all
-        })
+        Notes::joined(each.into_iter().flatten().collect())
     }
 
     /// Whether every row that what it has foreseen could want is there.

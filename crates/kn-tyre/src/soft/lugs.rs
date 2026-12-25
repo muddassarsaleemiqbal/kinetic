@@ -29,94 +29,118 @@ impl Lugs {
     /// How deep the tread and its lugs stand under the virgin ground in soil of `law` that has yielded to `held`, the tyre pressing it with `ground`.
     #[must_use]
     pub fn stand(&self, law: &Bekker, held: Meters, ground: Pascals) -> [Meters; 2] {
-        let on = On::of(self, law, held.value().max(0.0));
-        self.stood(&on, law.stiff(on.tread).sinkage(ground).value(), ground)
-    }
-
-    /// [`Self::stand`] on the soil `on`, which a smooth tread pressed with `ground` stands `smooth` deep in.
-    fn stood(&self, on: &On, smooth: f64, ground: Pascals) -> [Meters; 2] {
-        let (On { law, held, own, .. }, p, high) = (*on, ground.value(), self.high.value().max(0.0));
-        let share = self.share.clamp(0.0, 1.0);
-        let [lugs, tread] = [on.high, on.tread].map(|k| law.stiff(k));
-        let bears = |deep: f64| (1.0 - share) * tread.pressure(Meters::new(deep)).value();
-        if share <= 0.0 || high <= 0.0 {
-            let deep = smooth.max(held);
-            return [Meters::new(deep); 2];
-        }
-        let feet = share * lugs.pressure(Meters::new(held + high + own)).value();
-        if feet + bears(0.0) >= p {
-            // They carry it by themselves, the tread between them clear of the ground.
-            let deep = (lugs.sinkage(Pascals::new(p / share)).value() - own).max(held);
-            return [Meters::new(held), Meters::new(deep.min(held + high))];
-        }
-        if feet + bears(held) >= p {
-            return [Meters::new(held), Meters::new(held + high)];
-        }
-        // The two curves' sum rises steadily: Newton's step from the smooth tread's own depth, within what is known to be too little and enough. It goes no
-        // deeper than that, though lugs too narrow for this soil carry less than their share there.
-        let k = [on.high, on.tread];
-        let (mut from, mut to) = (held, smooth.max(held));
-        let mut deep = to;
-        if share * lugs.pressure(Meters::new(to + high + own)).value() + bears(to) <= p {
-            return [Meters::new(to), Meters::new(to + high)];
-        }
-        for _ in 0..STEPS {
-            let feet = deep + high + own;
-            let each = [share * k[0] * libm::pow(feet, law.n), (1.0 - share) * k[1] * libm::pow(deep.max(0.0), law.n)];
-            let over = each[0] + each[1] - p;
-            if over < 0.0 {
-                from = deep;
-            } else {
-                to = deep;
-            }
-            let next = deep - over / (law.n * (each[0] / feet + each[1] / deep));
-            if (next - deep).abs() <= NEAR * to {
-                break;
-            }
-            // A step that leaves what is known, or is none for a curve with no slope, halves it.
-            deep = if next > from && next < to { next } else { 0.5 * (from + to) };
-        }
-        [Meters::new(deep), Meters::new(deep + high)]
+        let dug = Dug::new(self, law, held);
+        dug.stand(self, ground).map(|d| Meters::new(d.0))
     }
 
     /// The work, J/m² of the tread's track, that they take over what a smooth tread takes there.
     #[must_use]
     pub fn work(&self, law: &Bekker, held: Meters, ground: Pascals) -> f64 {
-        let on = On::of(self, law, held.value().max(0.0));
-        let On { held, own, .. } = on;
-        let deep = law.stiff(on.tread).sinkage(ground).value();
-        let [tread, lugs] = self.stood(&on, deep, ground);
+        let dug = Dug::new(self, law, held);
+        let [tread, lugs] = dug.stand(self, ground);
+        // The area under a curve from where the ground has yielded to, `z^{n + 1}` of each depth and its power.
         let n1 = law.n + 1.0;
-        let under = |k: f64, (from, at): (f64, f64), to: f64| {
-            // Pressed no deeper than it was, it takes no work.
-            if to <= from { 0.0 } else { k * (libm::pow(to, n1) - at) / n1 }
+        let under = |k: f64, (from, low): (f64, f64), (to, high): (f64, f64)| {
+            if to > from { k * (to * high - from * low) / n1 } else { 0.0 }
         };
         let share = self.share.clamp(0.0, 1.0);
-        let (was, stood) = ((held, libm::pow(held, n1)), (held + own, libm::pow(held + own, n1)));
-        let smooth = under(on.tread, was, deep);
-        let feet = under(on.high, stood, lugs.value() + own);
-        (share * feet + (1.0 - share) * under(on.tread, was, tread.value()) - smooth).max(0.0)
+        let [feet_from, tread_from] = [(dug.held.0 + dug.own, dug.feet), dug.held];
+        let smooth = under(dug.k[1], tread_from, dug.smooth(ground));
+        let feet = under(dug.k[0], feet_from, (lugs.0 + dug.own, lugs.1));
+        (share * feet + (1.0 - share) * under(dug.k[1], tread_from, tread) - smooth).max(0.0)
     }
 }
 
-/// The soil lugs are pressed into, what it answers a plate as wide as the lugs and one as wide as the tread with worked out once.
-#[derive(Clone, Copy)]
-struct On {
-    law: Bekker,
-    /// The soil's moduli under a plate as wide as the lugs and under one as wide as the tread.
-    high: f64,
-    tread: f64,
-    /// How deep it has yielded under the tread, m.
-    held: f64,
-    /// How much deeper on their own curve than on the tread's the lugs have the pressure that ground `held` deep has yielded to, m.
+/// A tread and its lugs on ground that has yielded: a depth goes with its power `z^n`, which the pressure there and the work to it both ask for.
+struct Dug {
+    /// The soil's exponent.
+    n: f64,
+    /// Its moduli under a lug and under the tread.
+    k: [f64; 2],
+    /// How deep the ground has yielded under the tread.
+    held: (f64, f64),
+    /// How much deeper on their own curve than on the tread's the lugs have the pressure that the ground has yielded to, m, and the power there.
     own: f64,
+    feet: f64,
 }
 
-impl On {
-    fn of(lugs: &Lugs, law: &Bekker, held: f64) -> Self {
-        let [high, tread] = [lugs.high, lugs.tread].map(|width| law.modulus(width));
-        let own = law.stiff(high).sinkage(law.stiff(tread).pressure(Meters::new(held))).value() - held;
-        Self { law: *law, high, tread, held, own }
+impl Dug {
+    fn new(lugs: &Lugs, law: &Bekker, held: Meters) -> Self {
+        let (n, k, held) = (law.n, [lugs.high, lugs.tread].map(|b| law.modulus(b)), held.value().max(0.0));
+        let power = libm::pow(held, n);
+        let wider = if k[0] > 0.0 { k[1] / k[0] } else { 0.0 };
+        let feet = power * wider;
+        let own = if feet > 0.0 && n > 0.0 { held * libm::pow(wider, 1.0 / n) } else { 0.0 } - held;
+        Self { n, k, held: (held, power), own, feet }
+    }
+
+    /// Where a curve of modulus `k` reaches `p`: none for no pressure, or a soil that carries nothing.
+    fn reach(&self, k: f64, p: f64) -> (f64, f64) {
+        if p > 0.0 && k > 0.0 && self.n > 0.0 { (libm::pow(p / k, 1.0 / self.n), p / k) } else { (0.0, 0.0) }
+    }
+
+    /// How deep a smooth tread stands that presses with `ground`.
+    fn smooth(&self, ground: Pascals) -> (f64, f64) {
+        self.reach(self.k[1], ground.value())
+    }
+
+    /// The deeper of `at` and where the ground has yielded to.
+    fn past_held(&self, at: (f64, f64)) -> (f64, f64) {
+        if at.0 > self.held.0 { at } else { self.held }
+    }
+
+    /// How deep the tread and its lugs stand, each with its power, the lugs' on their own curve.
+    fn stand(&self, lugs: &Lugs, ground: Pascals) -> [(f64, f64); 2] {
+        let (held, p, high) = (self.held, ground.value(), lugs.high.value().max(0.0));
+        let share = lugs.share.clamp(0.0, 1.0);
+        let whole = self.past_held(self.smooth(ground));
+        if share <= 0.0 || high <= 0.0 {
+            return [whole; 2];
+        }
+        let power = |lugs: f64| if lugs + self.own > 0.0 { libm::pow(lugs + self.own, self.n) } else { 0.0 };
+        let carries = |lugs: f64, tread: f64| share * self.k[0] * lugs + (1.0 - share) * self.k[1] * tread;
+        let bottom = (held.0 + high, power(held.0 + high));
+        if carries(bottom.1, 0.0) >= p {
+            // They carry it by themselves, the tread between them clear of the ground.
+            let (deep, power) = self.reach(self.k[0], p / share);
+            let deep = deep - self.own;
+            return if deep <= held.0 {
+                [held, (held.0, self.feet)]
+            } else if deep < bottom.0 {
+                [held, (deep, power)]
+            } else {
+                [held, bottom]
+            };
+        }
+        if carries(bottom.1, held.1) >= p {
+            return [held, bottom];
+        }
+        // The two curves' sum rises steadily: Newton's step from the smooth tread's own depth, within what is known to be too little and enough. It goes no
+        // deeper than that, though lugs too narrow for this soil carry less than their share there.
+        let (mut from, mut to) = (held.0, whole.0);
+        let mut deep = whole;
+        let mut feet = power(whole.0 + high);
+        if carries(feet, deep.1) <= p {
+            return [whole, (whole.0 + high, feet)];
+        }
+        for _ in 0..STEPS {
+            let each = [share * self.k[0] * feet, (1.0 - share) * self.k[1] * deep.1];
+            let over = each[0] + each[1] - p;
+            if over < 0.0 {
+                from = deep.0;
+            } else {
+                to = deep.0;
+            }
+            let next = deep.0 - over / (self.n * (each[0] / (deep.0 + high + self.own) + each[1] / deep.0));
+            if (next - deep.0).abs() <= NEAR * to {
+                break;
+            }
+            // A step that leaves what is known, or is none for a curve with no slope, halves it.
+            let at = if next > from && next < to { next } else { 0.5 * (from + to) };
+            deep = (at, libm::pow(at.max(0.0), self.n));
+            feet = power(at + high);
+        }
+        [deep, (deep.0 + high, feet)]
     }
 }
 
@@ -175,7 +199,7 @@ mod tests {
                     if tread <= held || tread >= smooth || feet.value() < tread.value() + 0.055 {
                         continue;
                     }
-                    let own = On::of(&lugs, &law, held.value()).own;
+                    let own = Dug::new(&lugs, &law, held).own;
                     let has = 0.21 * law.pressure(lugs.high, Meters::new(feet.value() + own)).value()
                         + 0.79 * law.pressure(lugs.tread, tread).value();
                     assert!((has / p - 1.0).abs() < 1e-12, "{soil:?} at {p}, pressed at {pressed}: {has}");
@@ -184,5 +208,42 @@ mod tests {
             }
         }
         assert!(both > 300, "{both}");
+    }
+
+    /// The work is the area under each part's curve from where the ground has yielded to its depth, less the smooth tread's, by the
+    /// law's own pressures summed over two thousand slices.
+    #[test]
+    fn the_work_is_the_area_under_the_curves() {
+        let lugs = Lugs { tread: Meters::new(0.54), high: Meters::new(0.055), share: 0.21 };
+        let mut some = 0;
+        for soil in SoilKind::ALL {
+            let law = soil.params().sinkage;
+            for p in [4e4, 1.1e5, 1.8e5, 3e5] {
+                for pressed in [0.05 * p, 0.6 * p, 0.95 * p, 1.3 * p, 6.0 * p] {
+                    let held = law.sinkage(lugs.tread, Pascals::new(pressed));
+                    let [tread, feet] = lugs.stand(&law, held, Pascals::new(p)).map(|z| z.value());
+                    let own = Dug::new(&lugs, &law, held).own;
+                    let from = law.pressure(lugs.high, Meters::new(held.value() + own)).value();
+                    assert!((from / pressed - 1.0).abs() < 1e-12, "{soil:?} pressed at {pressed}: {from}");
+                    let under = |width: Meters, from: f64, to: f64| {
+                        // In slices that grow from where the curve starts, for it is steep there.
+                        let each = |s: f64| {
+                            let z = from + (to - from) * s * s * s;
+                            3.0 * s * s * (to - from) * law.pressure(width, Meters::new(z)).value()
+                        };
+                        if to > from { crate::reference::simpson(each, 0.0, 1.0, 2000) } else { 0.0 }
+                    };
+                    let smooth = under(lugs.tread, held.value(), law.sinkage(lugs.tread, Pascals::new(p)).value());
+                    let hand = 0.21 * under(lugs.high, held.value() + own, feet + own)
+                        + 0.79 * under(lugs.tread, held.value(), tread)
+                        - smooth;
+                    let work = lugs.work(&law, held, Pascals::new(p));
+                    let least = 1e-7 * (smooth + hand.abs());
+                    assert!((work - hand.max(0.0)).abs() <= least, "{soil:?} at {p}, {pressed}: {work}, {hand}");
+                    some += u32::from(work > 0.0);
+                }
+            }
+        }
+        assert!(some > 60, "{some}");
     }
 }

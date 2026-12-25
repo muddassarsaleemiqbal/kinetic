@@ -58,12 +58,12 @@ fn passes(shakes: f64, last: usize, from: f64) -> (Vec<Lift>, f64) {
 /// pass after the first, and down to under three quarters of its height; and more in one pass than it does by its weight alone in two
 /// (Das, *Principles of Geotechnical Engineering*, 7th ed., 2010, §6.7: a 12 t class roller takes a lift this thick to 90 to 95 %).
 ///
-/// From four starts a millimetre apart: it goes up its own packed ramp and down again, and its tyres hop as the drum tips over the
-/// crest, so how far that puts it off its lane is a start's chance: from none to 17 cm in sixteen of them, 5 on the mean (§1442).
+/// From eight starts a millimetre apart: it goes up its own packed ramp and down again, and its tyres hop as the drum tips over the
+/// crest, so how far that puts it off its lane is a start's chance: from none to 18 cm in twenty-four of them, 7 on the mean (§1442, §1541).
 #[test]
 fn a_shaken_drum_packs_a_lift_that_its_weight_alone_does_not() {
     let runs: Vec<(Vec<Lift>, f64)> = std::thread::scope(|s| {
-        let runs: Vec<_> = (0..4).map(|k| s.spawn(move || passes(30.0, 4, 5.0 + 1e-3 * f64::from(k)))).collect();
+        let runs: Vec<_> = (0..8).map(|k| s.spawn(move || passes(30.0, 4, 5.0 + 1e-3 * f64::from(k)))).collect();
         runs.into_iter().map(|run| run.join().unwrap()).collect()
     });
     for (shaken, _) in &runs {
@@ -72,7 +72,7 @@ fn a_shaken_drum_packs_a_lift_that_its_weight_alone_does_not() {
         assert!(shaken[3].1 < 0.225, "{shaken:?}");
     }
     let off: Vec<f64> = runs.iter().map(|r| r.1).collect();
-    assert!(off.iter().all(|o| *o < 0.25) && off.iter().sum::<f64>() < 4.0 * 0.12, "{off:.3?} m off their lanes");
+    assert!(off.iter().all(|o| *o < 0.25) && off.iter().sum::<f64>() < 8.0 * 0.12, "{off:.3?} m off their lanes");
 }
 
 #[test]

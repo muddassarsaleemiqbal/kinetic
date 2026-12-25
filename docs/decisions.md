@@ -37474,3 +37474,36 @@ the first stretch's own numbers are worth having, the settling being the thing t
 
 ## §1520 A line over the ground counts its cells on (`kn-couple-traction`, `tyre_rows/ground/ledge.rs`) (2026-12-25, speed C1, M4)
 
+## 1540. A tyre's look finds each cell it has seen in one step (`kn-couple-traction`, `tyre_rows/ground/ledge.rs`) (2026-12-25, speed M4)
+
+**Context.** `Looks` (§1475) keeps the cells that a tyre's five lines have looked up and went through them from the last one back to find one again: up to a hundred under a tractor's tyre.
+
+**Decision.** Where a cell stands in the list is noted by its place in its block of 16 by 16 cells. Two cells of one place write over each other's note, and the one that lost it is looked up afresh.
+
+**Effect.** M4 89 to 86 million instructions a frame, C1 the same. No answer moves.
+
+**Tried beside it, apart from §1475:** a line that counts its cells and borders on, as Amanatides and Woo walk a ray (1987). It gained 1.5 % of C1 over the old search for borders with `libm`'s `floor`, and nothing over §1475's,
+which does without it. What it left is its test, `a_line_is_cut_into_the_cells_it_lies_in`: two thousand lines, along the axes, from borders and from corners among them.
+
+## 1541. The shear along a sunk contact, and its moment, in closed form (`kn-tyre`, `soft/shear.rs`) (2026-12-25, speed C1, M4)
+
+**Context.** The thrust of a tyre in soil and where its side force comes in are the integrals of `τ(j(x))` and `x τ(j(x))` along the contact. Simpson's rule added them up over 32 slices, three exponentials a slice: 143,000 of them a frame in scene C1, 4 % of its work. At much slip the soil's strength is reached within one slice or two, and the sum came out up to 0.7 % low there (a wheel that spins on the spot in loam of `K` 10 mm; under 0.04 % at a slip of 0.3).
+
+**Decision.** Wong's law is a level less two exponentials of `x`, and Janosi's a level less one, so both integrals have closed forms: `l [H a(2u) − (H − 1) a(u)]` with `u = i l / K` and `a(u) = 1 − (1 − e^{−u}) / u`, and the same with `b(u) = ½ − (1 − e^{−u}(1 + u)) / u²` for the moment. Under `u = 1`, where these forms lose digits, `a` and `b` go by their series, sixteen terms. Two exponentials a contact at most.
+
+**Effect.** With §1542: C1 298 to 291 million instructions a frame, M4 91 to 89, on top of §1475, which asks for the sum once and not twice. New hashes wherever a tyre rolls on soil, by up to 0.7 % of the thrust of a wheel that spins on the spot and 0.04 % at a slip of 0.3.
+
+**Tests.** `the_shear_along_a_contact_is_the_laws_own_sum` holds both against the law summed over 8,000 slices to 1e-8, for four residual strengths, three moduli and slips of 0.0001 to 5; `the_series_meets_the_closed_form`.
+
+**Two tests of the whole workspace fell to the new last digits**, and both hang on a chance. The shaken roller's mean straying from four starts came to 12.6 cm where 12 are allowed; from twenty-four starts it is 7.3 cm and 17.7 at most, as it was from sixteen before (4.9 and 16.5, §1442). It is asked from eight now. And none of two ploughs on shear bolts met a stone that took one in 20 s; over all six strips one goes every thirty seconds or so. Three ploughs go now, and go on until a bolt does, a minute more at most.
+
+## 1542. A depth in soil goes with its power (`kn-tyre`, `soft/lugs.rs`) (2026-12-25, speed C1, M4)
+
+**Context.** What a tread's lugs cost it (§986) was worked out from Bekker's law depth by depth: thirteen powers a point, among them the modulus under a narrow plate anew for each pressure, and `z^{n + 1}` beside a `z^n` just found.
+
+**Decision.** `Dug` finds the two moduli once and keeps every depth with its `z^n`. Where the lugs start on their own curve is `z (k_t / k_l)^{1/n}`, and the work up to a depth is `k z z^n / (n + 1)`. Five powers a point where the lugs carry it by themselves.
+
+**Effect.** With §1541, above.
+
+**Tests.** `the_work_is_the_area_under_the_curves` adds the law's own pressures up over 2,000 slices, on every soil; the two tests of §986 hold as they were.
+

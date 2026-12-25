@@ -253,24 +253,31 @@ fn face(heights: &[f64], i: usize) -> bool {
 /// A stretch of a line over the ground: the cell it lies on, and where along it the line comes in and goes out.
 type Piece = (CellPos, f64, f64);
 
-/// How high each cell stands, m, and whether it is hard, each looked up once.
+/// How high each cell stands, m, and whether it is hard, each looked up once: found again by its place in its block of 16 by 16,
+/// where the last one seen there is noted, one more than its place in the list.
 struct Looks<'a> {
     walk: Walk<'a>,
     known: Vec<(CellPos, f64, bool)>,
+    noted: [u8; 256],
 }
 
 impl<'a> Looks<'a> {
     fn new(ground: &'a Ground) -> Self {
-        Self { walk: ground.walk(), known: Vec::with_capacity(4 * LINE) }
+        Self { walk: ground.walk(), known: Vec::with_capacity(4 * LINE), noted: [0; 256] }
     }
 
     fn at(&mut self, cell: CellPos) -> (f64, bool) {
-        if let Some(&(_, stands, hard)) = self.known.iter().rev().find(|k| k.0 == cell) {
+        let slot = self.noted.get_mut(cell.in_block());
+        let seen = slot.as_ref().and_then(|n| self.known.get(usize::from(**n).checked_sub(1)?));
+        if let Some(&(_, stands, hard)) = seen.filter(|k| k.0 == cell) {
             return (stands, hard);
         }
         let spot = self.walk.spot(cell);
         let (stands, hard) = (bank(&spot), is_rock(&spot));
         self.known.push((cell, stands, hard));
+        if let Some(n) = slot {
+            *n = u8::try_from(self.known.len()).unwrap_or(0);
+        }
         (stands, hard)
     }
 }
@@ -375,3 +382,6 @@ fn profile(row: &[Stretch]) -> Vec<(f64, f64)> {
     out.extend(row.last().map(|s| (s.to, s.height)));
     out
 }
+
+#[cfg(test)]
+mod tests;

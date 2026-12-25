@@ -228,10 +228,18 @@ impl Burden for Notebook<'_> {
 }
 
 impl Notes {
-    /// Puts what `next` holds behind it.
-    pub fn append(&mut self, mut next: Self) {
-        self.notes.append(&mut next.notes);
-        self.sides.append(&mut next.sides);
+    /// What each of `all` holds, one after the other.
+    #[must_use]
+    pub fn joined(all: Vec<Self>) -> Self {
+        let mut whole = Self {
+            notes: Vec::with_capacity(all.iter().map(|n| n.notes.len()).sum()),
+            sides: Vec::with_capacity(all.iter().map(|n| n.sides.len()).sum()),
+        };
+        for mut next in all {
+            whole.notes.append(&mut next.notes);
+            whole.sides.append(&mut next.sides);
+        }
+        whole
     }
 }
 

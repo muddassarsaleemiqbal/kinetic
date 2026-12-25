@@ -6,6 +6,8 @@
 //! of Agricultural Machines*, 2nd ed., 2006, ch. 3). Every tick of soil stays accounted for, and the site hashes alike
 //! on one thread and on many. The laps and their turns are the bench's (`examples/c4.rs`).
 
+use std::sync::atomic::Ordering::Relaxed;
+
 use kn_units::Meters;
 
 use super::scene::determinism;
@@ -41,7 +43,7 @@ fn c4_a_tractor_pulls_its_plough_steadily_against_its_draft() {
     assert!(slips.iter().all(|s| *s > 0.0 && *s < 0.15), "{slips:?}");
     assert!((pull - held).abs() < 0.05 * held, "pull {pull} N against {held} N");
     assert!(scene.site.balanced());
-    let (wide, one) = determinism(1, 8);
+    let [one, wide] = determinism(1, 8);
     assert!(wide.is_some() && wide == one, "{wide:?} against {one:?}");
 }
 
@@ -140,6 +142,8 @@ fn draft_control_eases_the_plough_through_clay() {
 /// seconds is 18 to 24 cm deep, by the stones there.
 #[test]
 fn a_plough_goes_on_through_stones_its_legs_let_it_over() {
+    // Set by the first of the ploughs on bolts to lose one.
+    let gone = std::sync::atomic::AtomicBool::new(false);
     let through = |guard: Guard, strip: u32| {
         let mut scene = Scene::stony(&[strip], None, guard).unwrap();
         let mut went = Vec::new();
@@ -152,15 +156,26 @@ fn a_plough_goes_on_through_stones_its_legs_let_it_over() {
         let mut r = scene.readings().remove(0);
         (r.depth, r.speed) =
             went.iter().rev().take(840).fold((0.0, 0.0), |(d, v), w| (d + w.0 / 840.0, v + w.1 / 840.0));
+        // A stone that takes a bolt is met every thirty seconds or so: where none of them has met one yet, they go on till one does.
+        let lost = |scene: &Scene| scene.readings().iter().flat_map(|r| &r.legs).any(|l| l.snapped && l.swung > 0.3);
+        for _ in 0..if guard == Guard::BOLT { 3_600 } else { 0 } {
+            if lost(&scene) {
+                gone.store(true, Relaxed);
+            }
+            if gone.load(Relaxed) {
+                break;
+            }
+            let _ = scene.frame();
+        }
+        r.legs = scene.readings().remove(0).legs;
         r
     };
-    // A stone that takes a bolt is met every eighty seconds or so.
     let (ram, bolts) = std::thread::scope(|s| {
         let ram = s.spawn(|| through(Guard::RAM, 2));
-        let bolts = [2, 4].map(|strip| s.spawn(move || through(Guard::BOLT, strip)));
+        let bolts = [1, 3, 5].map(|strip| s.spawn(move || through(Guard::BOLT, strip)));
         (ram.join().unwrap(), bolts.map(|b| b.join().unwrap()))
     });
-    for r in [&ram, &bolts[0], &bolts[1]] {
+    for r in core::iter::once(&ram).chain(&bolts) {
         println!("{:.3} m deep at {:.2} m/s, legs {:?}", r.depth, r.speed, r.legs);
         assert!((r.speed - SPEED).abs() < 0.03 * SPEED, "{} m/s", r.speed);
     }
