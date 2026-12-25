@@ -2,6 +2,7 @@
 //! brakes holding below adhesion and the wheels locked and sliding (`rail.md` §8).
 
 mod brake;
+mod clear;
 mod climb;
 mod crossing;
 mod flats;

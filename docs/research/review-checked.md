@@ -84,7 +84,17 @@ Read whole. The person session writes in this crate too, so what it wrote itself
 
 Seen and left: the holds of a scramble and the plane of a slope are kept in the world, on ground that does not move; what is carried counts its weight for a step after its body is gone; breath is not stepped in a climb; a pull at 1 m/s² from the side can still topple.
 
-By the row's rule the eighth round of `review-small-crates.md` goes back: what others wrote of kn-couple-terrain and kn-couple-traction. Not taken yet.
+By the row's rule the eighth round of `review-small-crates.md` goes back: what others wrote of kn-couple-terrain and kn-couple-traction. kn-couple-terrain is not taken yet.
+
+### kn-couple-traction
+
+Read whole by the person session, but for the tyre's life, rim and ground (decision 1595).
+
+1. **Fault: a locomotive's gear made energy when its motor braked.** The motor got all the power its wheelset gave and the gear's loss came to the wheelset as a gift: 3 % of the braking power.
+2. **Fault: a derailed wheel past some 16 m/s met whole again the sleeper it had just cut through**, and was thrown up by it.
+3. **Fault, small: a wheelset whose left wheel met nothing for a step stood still**, for its right wheel's creep and for all that goes by how far it rolled.
+
+The couplers, buffers and stops, the brakes of trains, trucks, cars and trailers, the wheelsets and their switches, crossings, flats, joints, welds and hot boxes, the springs and the steering, the tyres' rows, the belts and the link chain agree with their sources and give back what they take.
 
 ## What went back
 

@@ -37,6 +37,10 @@ pub struct Motored<M> {
 
 /// A torque's row turns towards a rate no wheel reaches, rad/s, with no more than the torque.
 const PAST: f64 = 1e6;
+/// How fast a wheelset turns before its gear's teeth rub with their whole friction, rad/s: a few centimetres a second at its rim.
+const MESHES: f64 = 0.1;
+/// The least a gear passes on.
+const LEAST: f64 = 0.05;
 
 impl<M: Element<f64>> Motored<M> {
     /// `motor` geared `ratio` to one, the gear passing on `passes` of its work.
@@ -69,6 +73,14 @@ impl<M: Element<f64>> Motored<M> {
         self.ratio = -self.ratio;
     }
 
+    /// What the wheelset gets of its motor's torque through the gear, `with` it where that is positive, turning at `rate`:
+    /// what the gear passes on where the motor drives it, and as much more than all of it where it drives the motor, for
+    /// the teeth rub either way. About a stand they do neither yet.
+    fn geared(&self, with: f64, rate: f64) -> f64 {
+        let most = if with >= 0.0 { self.passes } else { 1.0 / self.passes.max(LEAST) };
+        1.0 + (most - 1.0) * (rate.abs() / MESHES).min(1.0)
+    }
+
     /// The hinge's angle and rate.
     fn turning(world: &World, set: &Wheelset) -> Option<(f64, f64)> {
         match world.joint_motion(set.axle.hinge)? {
@@ -98,8 +110,10 @@ impl<M: Element<f64>> Motored<M> {
     /// no such motor or the world no such hinge.
     pub fn drive(&self, world: &mut World, circuits: &Circuits<f64>, set: &Wheelset) -> bool {
         let Some(PortDrive::Torque { torque, damping }) = circuits.drive(self.motor) else { return false };
-        let turned = self.ratio * self.passes;
-        let (torque, falls) = (torque.value() * turned, damping.value() * turned * self.ratio);
+        let rate = Self::turning(world, set).map_or(0.0, |(_, rate)| rate);
+        let (torque, falls) = (torque.value() * self.ratio, damping.value() * self.ratio * self.ratio);
+        let gear = self.geared((torque - falls * rate) * rate.signum(), rate);
+        let (torque, falls) = (torque * gear, falls * gear);
         let Some((frame, row)) = self.nose else {
             world.set_joint_drive(
                 set.axle.hinge,
@@ -108,7 +122,6 @@ impl<M: Element<f64>> Motored<M> {
             return true;
         };
         // `torque − falls ω` as a cap that falls with the rate where the wheelset turns its way, and grows where it is turned back.
-        let rate = Self::turning(world, set).map_or(0.0, |(_, rate)| rate);
         let now = torque - falls * rate;
         let slope = if now * rate < 0.0 { falls } else { -falls };
         let kind = ExternalKind::Bounded { cap: torque * now.signum(), slope, rate: PAST * now.signum() };
@@ -174,5 +187,26 @@ impl SlipControl {
     #[must_use]
     pub fn shares(&self) -> &[f64] {
         &self.shares
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use kn_net_core::{Domain, Network, Node};
+    use kn_net_dc::Resistor;
+    use kn_units::Ohms;
+
+    use super::*;
+
+    /// A gear that passes on 0.9 of its work does so whichever end drives it: a braked wheelset gives up a ninth more than
+    /// its motor gets, and none is made.
+    #[test]
+    fn a_gear_loses_work_both_ways() {
+        let mut net = Network::<f64>::default();
+        let node = net.node(Domain::Electric);
+        let gear = Motored::new(net.add(Resistor::new(node, Node::REFERENCE, Ohms::new(1.0))), 4.0, 0.9);
+        assert!((gear.geared(1.0, 10.0) - 0.9).abs() < 1e-12 && (gear.geared(1.0, -10.0) - 0.9).abs() < 1e-12);
+        assert!((gear.geared(-1.0, 10.0) - 1.0 / 0.9).abs() < 1e-12);
+        assert!((gear.geared(-1.0, 0.0) - 1.0).abs() < 1e-12);
     }
 }

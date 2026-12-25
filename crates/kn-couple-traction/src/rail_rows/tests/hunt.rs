@@ -318,13 +318,16 @@ fn a_derailed_wheelset_drops_between_sleepers() {
         }
         speeds
     };
-    let slow = speeds(3.0);
-    let hand: Vec<f64> = slow.iter().map(|v| libm::sqrt((keeps * keeps * (v * v + drop) - drop).max(0.0))).collect();
-    eprintln!("keeps {keeps:.3} at an edge; speeds {slow:.3?}, each to be {hand:.3?} next");
     let mut checked = 0;
-    for (next, hand) in slow.iter().skip(1).zip(&hand).filter(|(_, h)| (0.4..1.5).contains(*h)) {
-        assert!((next - hand).abs() < 0.07, "{next} m/s for {hand}");
-        checked += 1;
+    for from in [3.0, 2.8] {
+        let slow = speeds(from);
+        let next = |v: &f64| libm::sqrt((keeps * keeps * (v * v + drop) - drop).max(0.0));
+        let hand: Vec<f64> = slow.iter().map(next).collect();
+        eprintln!("keeps {keeps:.3} at an edge; speeds {slow:.3?}, each to be {hand:.3?} next");
+        for (next, hand) in slow.iter().skip(1).zip(&hand).filter(|(_, h)| (0.4..1.5).contains(*h)) {
+            assert!((next - hand).abs() < 0.07, "{next} m/s for {hand}");
+            checked += 1;
+        }
     }
     assert!(checked >= 3);
     // Faster, it flies part of each gap. A bogie derailed at full scale onto a slab with humps slowed at 0.97 m/s² from

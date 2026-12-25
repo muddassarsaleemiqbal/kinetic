@@ -1,5 +1,6 @@
 //! Reading a wheelset's rows back after the step: what the next step's rows are built from.
 
+use kn_math::DVec3;
 use kn_physics::World;
 
 use super::Wheelset;
@@ -28,8 +29,10 @@ impl Wheelset {
                 patch.state.slip = [at.dot(t), at.dot(s)];
             }
         }
-        if let (Some((v, _)), Some(tread)) = (motion, self.wheels.first().and_then(|w| w.patches.first())) {
-            let [_, tangent, _] = tread.state.frame;
+        // Along the rail as any wheel that meets one has it: a wheel clear of its own has no frame there.
+        let mut frames = self.wheels.iter().flat_map(|w| &w.patches).map(|p| p.state.frame);
+        let met = frames.find(|f| f[1] != DVec3::ZERO);
+        if let (Some((v, _)), Some([_, tangent, _])) = (motion, met) {
             self.speed = v.dot(tangent).abs();
             self.ran = self.speed * world.settings().step.value();
         }

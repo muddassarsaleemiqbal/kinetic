@@ -38357,3 +38357,17 @@ and at 240 Hz that is 7 % too high. A second-order hand-over would mend both.
 **Left.** The tallest, one in eight.
 
 **Tests.** `people_of_other_builds_get_up` asks for 10 of 12, and asked for 7.
+
+## 1595. What a second reading of kn-couple-traction found: a gear that made energy, sleepers whole again under a wheel at speed, and a wheelset at a stand with its left wheel clear (`rail_rows/`; gate row W4) (2026-12-25)
+
+**Why it was read.** The second reading of kn-couple-person found what its first one missed, so the row sends the whole round back: what others wrote of kn-couple-terrain and kn-couple-traction too. This is kn-couple-traction, all but its tyres' life, rims and ground, which its first reader wrote and somebody else read.
+
+**The gear.** `Motored` gave the wheelset its motor's torque times what the gear passes on, whichever way the power went. A motor that brakes got the whole of `T ω` and its wheelset gave up only 0.97 of it: a braking locomotive made 3 % of its power out of nothing, where a real gear loses it. The wheelset now gives up `1 / η` of what its motor gets. The two meet at a stand, over 0.1 rad/s, where the teeth do not slide yet.
+
+**The sleepers.** What a derailed wheel has crushed of a sleeper stays crushed until the next one (§492). The next one was told by the normal turning more than 8° in a step, which it does round one edge from some 16 m/s on: the edge a wheel had just cut through stood whole again as it left it, and threw it up. It stood whole again too after any step in which the wheel bore nothing, as it does over what it has cut out. A wheel now knows which sleeper it is on, and keeps the cut until the next. From 28 km/h a wheelset now slows at 1.20 m/s², and slowed at 0.72, where a bogie at full scale was measured at 0.97; from 55 km/h it slows at 0.77 as before, for 1.48.
+
+**The speed.** A wheelset's rolling speed was read along its left wheel's tread. Where that meets nothing for a step, over a crossing's gap with its flange up, the speed was nought, and the right wheel's creep was reckoned as at a stand. It is read along whichever place meets a rail.
+
+**Left.** The slip control sees a wheel that runs away and not one that locks as its motor brakes; a series motor's braking falls off with its speed, so it does not lock one. A machine in a turn pays its tracks' compaction where they stand.
+
+**Tests.** `a_gear_loses_work_both_ways`, `a_sleeper_cut_at_speed_stays_cut`, `a_wheelset_with_its_left_wheel_clear_still_rolls`.

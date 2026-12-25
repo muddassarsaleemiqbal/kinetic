@@ -62,6 +62,9 @@ pub(super) struct State {
     /// How deep a derailed wheel has cut into the sleeper it stands on (`derail.rs`).
     #[serde(default)]
     pub cut: f64,
+    /// Which sleeper that is.
+    #[serde(default)]
+    pub sleeper: f64,
     /// What a slide grinds the wheel's tread on (`flats.rs`).
     pub ground: Ground,
     /// The contact point the step's rows acted at, from the axle's centre where the step began.

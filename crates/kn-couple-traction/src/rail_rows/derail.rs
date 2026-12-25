@@ -73,7 +73,8 @@ impl Wheelset {
         for (wheel, side) in self.wheels.iter_mut().zip([1.0, -1.0]) {
             let arm = left * (side * place);
             let centre = pose.position + arm - u.point;
-            let on = sleeper(self.cursor.station.value() + centre.dot(u.tangent), centre.dot(u.up) + RAIL, radius);
+            let station = self.cursor.station.value() + centre.dot(u.tangent);
+            let on = sleeper(station, centre.dot(u.up) + RAIL, radius);
             // Over a sleeper it stands on its lowest steel; at an edge, on the steel nearest the edge.
             let (down, n) = match on {
                 Some(Edge { ahead, below }) => {
@@ -95,8 +96,9 @@ impl Wheelset {
             let sides = |dir: DVec3| {
                 [RowSide::Body { body: self.axle.body, force: dir, point: pose.position, moment: lever.cross(dir) }]
             };
-            ok &= stand(world, tread, (lever, [n, along, across]), (sunk, radius, on.is_some()), sides)
-                && idle(world, flange);
+            ok &=
+                stand(world, tread, (lever, [n, along, across]), (sunk, radius, on.is_some(), nearest(station)), sides)
+                    && idle(world, flange);
         }
         ok
     }
@@ -108,10 +110,15 @@ struct Edge {
     below: f64,
 }
 
+/// Which sleeper lies nearest `station`, counted from the edge's start.
+fn nearest(station: f64) -> f64 {
+    libm::floor(station / SPACING + 0.5)
+}
+
 /// The sleeper's edge nearest a wheel's rim, of a wheel of `radius` at `station`, its axle `height` over the sleepers'
 /// tops; `None` where it is over a sleeper's top. The sleepers lie evenly from the edge's start.
 fn sleeper(station: f64, height: f64, radius: f64) -> Option<Edge> {
-    let from = station - SPACING * libm::floor(station / SPACING + 0.5);
+    let from = station - SPACING * nearest(station);
     let gap = SPACING - SLEEPER;
     if from.abs() <= 0.5 * SLEEPER || height <= 0.0 || height > radius + gap {
         return None;
@@ -122,23 +129,24 @@ fn sleeper(station: f64, height: f64, radius: f64) -> Option<Edge> {
 }
 
 /// One wheel's rows on the bed, its flange's tip `sunk` into it on a wheel of `radius` there, at a sleeper's `edge` or on
-/// its top. What the concrete bears grows with the tip's length in it, `√(2 r z)` either way from its lowest steel, and
+/// its top, `which` sleeper that is. What the concrete bears grows with the tip's length in it, `√(2 r z)` either way from its lowest steel, and
 /// what is crushed stays crushed until the wheel leaves the sleeper: struck at speed, an edge is cut through and throws
 /// the wheel hardly up.
 fn stand(
     world: &mut impl Burden,
     patch: &mut Patch,
     (lever, frame): (DVec3, [DVec3; 3]),
-    (sunk, radius, edge): (f64, f64, bool),
+    (sunk, radius, edge, which): (f64, f64, bool, f64),
     sides: impl Fn(DVec3) -> [RowSide; 1],
 ) -> bool {
-    // Off the bed the wheel keeps no deflection.
+    // Off the bed the wheel keeps no deflection, but what it has cut out stays out: over that it bears nothing for a while.
     if patch.state.load <= 0.0 {
-        patch.state = State::default();
+        let State { cut, sleeper, .. } = patch.state;
+        patch.state = State { cut, sleeper, ..State::default() };
     }
     // Another sleeper than the last step's is whole.
-    if (edge && patch.state.frame[0].dot(frame[0]) < 0.99) || sunk <= 0.0 {
-        patch.state.cut = 0.0;
+    if patch.state.sleeper != which || sunk <= 0.0 {
+        (patch.state.cut, patch.state.sleeper) = (0.0, which);
     }
     let on = sunk > 0.0;
     let long = sqrt(2.0 * radius * sunk.max(0.0)) * if edge { 1.0 } else { 2.0 };
