@@ -182,9 +182,11 @@ pub(crate) fn bounded(world: &World, bodies: &[BodyId], fastest: f64, energy: f6
             return Err(format!("body {b:?} not finite: {p:?} {v} {w}"));
         }
         let limit = kn_math::det::max(limit, (6.0 * energy / mass(world, b)).sqrt());
-        // What rolled off the ground's edge falls for good, and has what the fall gives it on top.
+        // What rolled off the ground's edge falls for good, and has the speed its fall gives it on top, whichever way it
+        // turns: a chain ten minutes down at 4,003 m/s, its ends turning at 29, was past the root of the two squares' sum
+        // (seed 2400016; decisions §1448).
         let fallen = kn_math::det::max(-p.position.y, 0.0);
-        let limit = (limit * limit + 2.0 * world.settings().g().value() * fallen).sqrt();
+        let limit = limit + (2.0 * world.settings().g().value() * fallen).sqrt();
         if point_speed(world, b) > limit {
             let (at, y) = (point_speed(world, b), p.position.y);
             return Err(format!("body {b:?}'s fastest point at {at:.1} m/s, past {limit:.1}, {y:.1} m up"));

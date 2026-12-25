@@ -33806,7 +33806,8 @@ time as it ends. Determinism is not asked again there: a second run would cost a
 **The gate's own run** waits for the freeze, as S1's does, on seeds nobody has run; what runs before it finds faults and strikes no row.
 
 **First run.** Of the first fourteen chains and four hoists at ten minutes each, three chains failed, and by the check: flung or rolled off the edge of the 200 m ground they fell, and past 370 m/s met the limit on a body's speed, which knew nothing
-of a fall. The limit now has what a body has fallen on top of it. None of the three gained energy: they had lost 0.6 to 2.3 % of their scale by then.
+of a fall. The limit now has what a body has fallen on top of it. None of the three gained energy: they had lost 0.6 to 2.3 % of their scale by then. The two add as speeds and not as squares:
+a chain 817 km down at 4,003 m/s, its ends turning at 29, was past the root of the squares' sum (seed 2400016), and by no fault of its own.
 ## 1447. The core scenes are read at 240 Hz and at 960, and the step does not decide what they read; what it does decide is how long a crane rocks (`kn-stress` `readings.rs`; `docs/roadmap/phase-1-gate.md` R4) (2026-12-25)
 
 **Context.** Row R4 asks that each core scene's own readings, its loads, pressures, voltages and where things come to rest, agree within 5 % at 240 Hz and at 960, over the time before its first break. It was held for single parts, never for a scene.
