@@ -70,6 +70,11 @@ pub(crate) struct Frames {
 }
 
 impl Frames {
+    /// How far the one frame is turned from the other, a rotation vector, world.
+    fn misfit(&self) -> DVec3 {
+        self.fa * rotation_vector(self.fa.inverse() * self.fb)
+    }
+
     /// The axis of its free motion, world: a hinge's or a slider's.
     pub(crate) fn axis(&self) -> DVec3 {
         self.fa * DVec3::X
@@ -174,6 +179,39 @@ impl Pen<'_> {
     }
 }
 
+/// How much further the bodies' turns carry each held row of joint `j` over a step than the speeds they have, a second: what the row's aim
+/// leaves room for. They turn at `w`, and `bend` tells how far a point each carries is from going straight.
+pub(crate) fn bends(
+    j: &Joint,
+    f: &Frames,
+    (xa, xb): (DVec3, DVec3),
+    wa: DVec3,
+    bend: [&dyn Fn(DVec3) -> DVec3; 2],
+) -> [f64; 6] {
+    let mut out = [0.0; 6];
+    let swing = bend[1](f.pb - xb) - bend[0](f.pa - xa);
+    let (axes, n) = f.anchor_axes(j.kind);
+    let mut held = out.iter_mut();
+    held.by_ref().zip(axes.iter().take(n)).for_each(|(o, t)| *o = t.dot(swing));
+    match j.kind {
+        Kind::Hinge => {
+            let (a, b) = (f.fa * DVec3::X, f.fb * DVec3::X);
+            // The two axes along two directions that stand still, so that neither body's spin about them comes into it. Both bodies'
+            // rows are taken about `b`, as the turns they get are then equal and opposite; what that leaves out is put back.
+            let left_out = wa.cross(b - a) + bend[1](b) - bend[0](a);
+            held.zip([f.fa * DVec3::Y, f.fa * DVec3::Z]).for_each(|(o, u)| *o = u.dot(left_out));
+        }
+        Kind::Slider | Kind::Fixed => {
+            // The misfit goes round with the two.
+            let e = f.misfit();
+            let round = wa.cross(e) + bend[0](e);
+            held.zip([DVec3::X, DVec3::Y, DVec3::Z]).for_each(|(o, axis)| *o = round.dot(axis));
+        }
+        Kind::Ball => {}
+    }
+    out
+}
+
 /// Fills `rows` (its group) with the joint's rows this tick, its geometry `f` and the bodies that turn fast in `fast`; returns the free row and the
 /// generalized force along its Jacobian (the drive's effort, and a held spring's force while a limit holds the row).
 pub(crate) fn joint_rows(
@@ -189,11 +227,11 @@ pub(crate) fn joint_rows(
     let ((xa, va, wa), (xb, vb, wb)) = (at(j.a), at(j.b));
     let slots = [rows.slot(j.a), rows.slot(j.b)];
     let mut pen = Pen { rows, slots, vel: [(va, wa), (vb, wb)] };
-    let (lb, la) = (f.pb - xb, f.pa - xa);
     let (fast_a, fast_b) = (find(fast, j.a), find(fast, j.b));
     let bend_a = |x: DVec3| fast_a.map_or_else(|| Motion::slow(wa, x, h), |f| f.goes.of(x));
     let bend_b = |x: DVec3| fast_b.map_or_else(|| Motion::slow(wb, x, h), |f| f.goes.of(x));
-    let swing = bend_b(lb) - bend_a(la);
+    let mut bent = bends(j, f, (xa, xb), wa, [&bend_a, &bend_b]).into_iter();
+    let mut left = || bent.next().unwrap_or(0.0);
     let (point_axes, n_axes) = f.anchor_axes(j.kind);
     let gap = f.pb - f.pa;
     let mut r = 0;
@@ -201,29 +239,24 @@ pub(crate) fn joint_rows(
         // None of the rate it has is kept: a held row has none but what the step it was found over left in it, and on a part that has turned
         // since, that is a push.
         pen.row(r, t, f.ra.cross(t), f.rb.cross(t));
-        pen.rows.set(r, hold.sigma, hold.still(t.dot(gap)) - t.dot(swing));
+        pen.rows.set(r, hold.sigma, hold.still(t.dot(gap)) - left());
         r += 1;
     }
     match j.kind {
         Kind::Hinge => {
-            let (a, b) = (f.fa * DVec3::X, f.fb * DVec3::X);
-            // The two axes along two directions that stand still, so that neither body's spin about them comes into it. Both bodies'
-            // rows are taken about `b`, as the turns they get are then equal and opposite; what that leaves out is put back.
-            let left_out = wa.cross(b - a) + bend_b(b) - bend_a(a);
+            let b = f.fb * DVec3::X;
             for u in [f.fa * DVec3::Y, f.fa * DVec3::Z] {
                 let w = b.cross(u);
                 pen.row(r, DVec3::ZERO, w, w);
-                pen.rows.set(r, hold.sigma, hold.still(u.dot(b)) - u.dot(left_out));
+                pen.rows.set(r, hold.sigma, hold.still(u.dot(b)) - left());
                 r += 1;
             }
         }
         Kind::Slider | Kind::Fixed => {
-            let e = f.fa * rotation_vector(f.fa.inverse() * f.fb);
-            // The misfit goes round with the two.
-            let round = wa.cross(e) + bend_a(e);
+            let e = f.misfit();
             for axis in [DVec3::X, DVec3::Y, DVec3::Z] {
                 pen.row(r, DVec3::ZERO, axis, axis);
-                pen.rows.set(r, hold.sigma, hold.still(e.dot(axis)) - round.dot(axis));
+                pen.rows.set(r, hold.sigma, hold.still(e.dot(axis)) - left());
                 r += 1;
             }
         }
@@ -268,7 +301,7 @@ fn moves(j: &Joint, axis: DVec3, bodies: &[Body]) -> f64 {
 
 /// A ball's spring and damper about its rest, three angular rows.
 fn ball_spring(j: &Joint, f: &Frames, (s, bodies): (&Settings, &[Body]), pen: &mut Pen<'_>) {
-    let e = f.fa * rotation_vector(f.fa.inverse() * f.fb);
+    let e = f.misfit();
     for (k, axis) in [DVec3::X, DVec3::Y, DVec3::Z].into_iter().enumerate() {
         let r = 3 + k;
         let gv = pen.row(r, DVec3::ZERO, axis, axis);

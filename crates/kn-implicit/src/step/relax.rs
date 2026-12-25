@@ -113,7 +113,7 @@ impl Solver {
     }
 
     /// Every external row's impulse and rate at the velocities in `x`, laid out in `vel`.
-    fn settle_units(&mut self, x: &[f64], vel: &mut Vec<(DVec3, DVec3)>) {
+    pub(super) fn settle_units(&mut self, x: &[f64], vel: &mut Vec<(DVec3, DVec3)>) {
         vel.clear();
         vel.extend((0..self.bodies.len()).map(|i| self.velocity(i, x)));
         for unit in &self.units {

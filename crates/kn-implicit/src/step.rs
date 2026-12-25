@@ -8,6 +8,7 @@ mod relax;
 pub(crate) mod spin;
 #[cfg(test)]
 mod tests;
+mod whip;
 
 use std::time::Instant;
 
@@ -82,6 +83,7 @@ impl Solver {
         x.resize(self.pattern.unknowns, 0.0);
         if self.pattern.unknowns > 0 {
             kn_math::profile::phase("implicit: kkt", || self.run_kkt_passes(&free, &mut x));
+            self.follow_whips(&mut x);
         }
         self.relax_deep_contacts(&free, &mut x);
         let mut vel = core::mem::take(&mut self.scratch.vel);

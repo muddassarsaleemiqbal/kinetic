@@ -57,7 +57,12 @@ pub(crate) struct Motion {
 
 impl Motion {
     pub(crate) fn new(b: &Body, axle: Option<DVec3>, h: f64) -> Self {
-        let (spin, rest) = split(b, axle, b.w);
+        Self::at((b, axle), b.w, h)
+    }
+
+    /// The same for body `b` turning at `w`.
+    pub(crate) fn at((b, axle): (&Body, Option<DVec3>), w: DVec3, h: f64) -> Self {
+        let (spin, rest) = split(b, axle, w);
         Self { h, spin: (spin != DVec3::ZERO).then(|| Turn::new(spin, h)), rest: Turn::new(rest, h) }
     }
 
@@ -76,7 +81,7 @@ impl Motion {
 }
 
 /// `w` as body `b`'s spin about its axle and what is left.
-fn split(b: &Body, axle: Option<DVec3>, w: DVec3) -> (DVec3, DVec3) {
+pub(crate) fn split(b: &Body, axle: Option<DVec3>, w: DVec3) -> (DVec3, DVec3) {
     let spin = axle.map_or(DVec3::ZERO, |axle| {
         let along = b.q * axle;
         along * w.dot(along)

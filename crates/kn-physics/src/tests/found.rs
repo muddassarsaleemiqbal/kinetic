@@ -134,12 +134,13 @@ fn a_slung_load_holds_at_the_set_substeps() {
 }
 
 /// A free chain of `links` steel links (12 cm, 2 cm radius, ball-jointed) laid straight across a fixed 0.45 m bar
-/// and let go, or held at one end (`anchored`). Returns the most energy, kinetic and potential, gained over
-/// `seconds` at 240 Hz, one substep a step.
-fn chain_on_bar(links: u32, seconds: u32, anchored: bool) -> f64 {
+/// and let go, or held at one end (`anchored`), on the machine solver or the other. Returns the most energy, kinetic and potential, gained over
+/// `steps` at 240 Hz, one substep a step.
+fn chain_on_bar(links: u32, steps: u32, (anchored, machine): (bool, bool)) -> f64 {
     let settings =
         crate::Settings { step: kn_units::Seconds::new(1.0 / 240.0), substeps: 1, ..crate::Settings::default() };
     let mut world = World::new(settings);
+    world.set_machine_solver(machine);
     let along_z = DQuat::from_rotation_arc(DVec3::X, DVec3::Z);
     let bar = Shape::Capsule { half_length: Meters::new(0.5), radius: Meters::new(0.45) };
     world.add_body(&BodyDesc::fixed(bar, Material::STEEL, Pose::new(DVec3::new(0.0, 5.0, 0.0), along_z))).unwrap();
@@ -177,7 +178,7 @@ fn chain_on_bar(links: u32, seconds: u32, anchored: bool) -> f64 {
     };
     let e0 = energy(&world);
     let mut most = f64::NEG_INFINITY;
-    for _ in 0..seconds * 240 {
+    for _ in 0..steps {
         world.step();
         let gained = energy(&world) - e0;
         most = if gained.is_finite() { most.max(gained) } else { f64::INFINITY };
@@ -189,12 +190,16 @@ fn chain_on_bar(links: u32, seconds: u32, anchored: bool) -> f64 {
 /// never gain it. A 60-link chain gained 1.9 kJ in 3 s, and its free twin 1 MJ, when the contacts' rows read the
 /// free motion's end velocities through the substep start's lever arms and projected positions through its
 /// response there; holding the contacts' forces through the free motion, solving at its end and keeping the links'
-/// momenta through the position update, it loses energy, as a frictional chain does. Tolerance 0.01 J.
+/// momenta through the position update, it loses energy, as a frictional chain does. On the machine solver the held one gained
+/// 9 kJ in the step its heap struck a link from 25 to 160 rad/s: the link's joint opened by a centimetre as it whipped round.
+/// Tolerance 0.01 J.
 #[test]
 fn a_chain_sliding_off_a_bar_keeps_its_energy() {
-    for (links, anchored) in [(30, true), (60, true), (60, false)] {
-        let gained = chain_on_bar(links, 3, anchored);
-        assert!(gained < 0.01, "{links} links (anchored {anchored}) gained {gained} J");
+    for (links, steps, on) in
+        [(30, 720, (true, false)), (60, 720, (true, false)), (60, 720, (false, false)), (60, 300, (true, true))]
+    {
+        let gained = chain_on_bar(links, steps, on);
+        assert!(gained < 0.01, "{links} links ((anchored, machine solver) {on:?}) gained {gained} J");
     }
 }
 
