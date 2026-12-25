@@ -86,6 +86,6 @@ fn c2_excavator_stands_as_statics_and_bekker_have_it_and_holds_its_ground_as_it_
     assert!(drift < 0.01, "it moved {drift} m from where it stands");
     assert!(scene.site.balanced());
     assert!(scene.site.describe().iter().any(|d| !d.ends_with(" 0 kg")), "{:?}", scene.site.describe());
-    let (wide, one) = super::machine::determinism(1, 8);
+    let [one, wide] = super::machine::determinism(1, 8);
     assert!(wide.is_some() && wide == one, "{wide:?} against {one:?}");
 }

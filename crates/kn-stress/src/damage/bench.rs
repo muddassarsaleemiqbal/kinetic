@@ -3,6 +3,7 @@
 
 use super::DamageKind;
 use super::crew::Count;
+use crate::save::agreement;
 
 /// One run of a damage scene.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -52,16 +53,7 @@ pub fn measure(kind: DamageKind, scale: u32, warm: u32, frames: u32) -> Option<D
 /// The scene's hash after `frames` frames on one thread and on ten.
 #[must_use]
 pub fn determinism(kind: DamageKind, scale: u32, frames: u32) -> [Option<u64>; 2] {
-    [1, 10].map(|threads| {
-        let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().ok()?;
-        pool.install(|| {
-            let mut scene = kind.scene(scale)?;
-            for _ in 0..frames {
-                let _ = scene.frame();
-            }
-            Some(scene.hash())
-        })
-    })
+    agreement(|| kind.scene(scale), frames)
 }
 
 /// Builds `kind` at `scale` and steps it for as long as `want` says, for the quality gate's long runs (row S3),

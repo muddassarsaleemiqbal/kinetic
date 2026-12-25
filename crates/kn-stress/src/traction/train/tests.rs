@@ -13,7 +13,7 @@ fn c3_a_short_train_rolls_on_its_route_and_hashes_alike_on_any_threads() {
     let r = t.reading();
     assert!(!r.fault && !r.broken && r.on_route && r.emergency.is_none(), "{r:?}");
     assert!((r.speed - SPEED).abs() < 0.05, "{} m/s", r.speed);
-    let (wide, one) = determinism(2, 10);
+    let [one, wide] = determinism(2, 10);
     assert!(wide.is_some() && wide == one, "{wide:?} against {one:?}");
 }
 

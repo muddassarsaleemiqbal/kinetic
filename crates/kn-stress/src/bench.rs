@@ -288,15 +288,15 @@ pub fn verdict(kind: Kind, m: &Measure) -> Vec<Line> {
     out
 }
 
-/// The scene's hash after `steps` steps at the thread pool's width and on a pool of one thread.
+/// The scene's hash together with everything it saves after `steps` steps on one thread and at the thread pool's width; none where a
+/// part of it cannot be written.
 #[must_use]
-pub fn determinism(kind: Kind, scale: u32, seed: u64, steps: u32) -> (String, Option<String>) {
+pub fn determinism(kind: Kind, scale: u32, seed: u64, steps: u32) -> [Option<u64>; 2] {
     let run = || {
         let mut scene = build(kind, scale, seed);
         crate::save::advance(scene.as_mut(), steps);
-        format!("{:016x}", scene.hash())
+        Some(crate::save::mixed(scene.hash(), &scene.save().ok()?))
     };
     let wide = run();
-    let one = rayon::ThreadPoolBuilder::new().num_threads(1).build().ok().map(|pool| pool.install(run));
-    (wide, one)
+    [rayon::ThreadPoolBuilder::new().num_threads(1).build().ok().and_then(|pool| pool.install(run)), wide]
 }

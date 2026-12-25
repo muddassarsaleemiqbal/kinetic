@@ -75,7 +75,7 @@ fn c1_pickups_stop_on_the_asphalt_and_hold_their_speed_on_gravel_and_snow() {
         assert!(s.sunk.0 > least && s.sunk.1 < most, "sank {:?} m on {on}", s.sunk);
     }
     assert!(scene.site.balanced());
-    let (wide, one) = determinism(&[0], 4, 8);
+    let [one, wide] = determinism(&[0], 4, 8);
     assert!(wide.is_some() && wide == one, "{wide:?} against {one:?}");
 }
 

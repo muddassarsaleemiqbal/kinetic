@@ -33,9 +33,9 @@ fn main() {
         m.total.1,
         pass(m.total.1, BUDGET.total.1),
     );
-    let (wide, one) = determinism(k, 4);
+    let [one, wide] = determinism(k, 4);
     let same = if wide == one { "same" } else { "DIFFER" };
-    println!("hash on the pool {wide:x?}, on one thread {one:x?}: {same}");
+    println!("hash on ten threads {wide:x?}, on one {one:x?}: {same}");
 }
 
 fn run(seconds: u32) {

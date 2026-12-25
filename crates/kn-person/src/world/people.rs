@@ -175,7 +175,8 @@ impl PersonWorld {
         Snapshot { step: self.step, people: people.collect(), crowd: crowd.collect() }
     }
 
-    /// A hash of the whole person world's state: each person's look, pace, intent and physiology, and the crowd's.
+    /// A hash of what the person world shows: each person's look, pace, intent and readings, and the crowd's. What works behind them (how soaked
+    /// the clothes are, the seat meter's filters, what was last exposed) is in the save, which a scene's check on several threads hashes with it.
     #[must_use]
     pub fn hash(&self) -> u64 {
         let mut h = mix(FNV_OFFSET, self.step);

@@ -48,7 +48,7 @@ fn c2_dozer_takes_a_slice_of_its_heap_within_its_grousers_shear() {
     // toe a tenth further. How far it cuts in there hangs on the last bits of its shoes' forces: solved seven ways that agree to those, it sank 0.316 to
     // 0.332 m five times and 0.391 and 0.397 m twice (§974).
     assert!(sunk > 1e-2 && sunk < 0.45, "{sunk} m");
-    let (wide, one) = determinism(1, 8);
+    let [one, wide] = determinism(1, 8);
     assert!(wide.is_some() && wide == one, "{wide:?} against {one:?}");
 }
 

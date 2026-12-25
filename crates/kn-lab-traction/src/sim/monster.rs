@@ -90,8 +90,8 @@ impl Kind {
         }
     }
 
-    /// Its sites' hashes after `frames` frames at `step`, on the pool's threads and on one.
-    pub(crate) fn determinism(self, step: usize, frames: u32) -> Vec<(Option<u64>, Option<u64>)> {
+    /// Its sites' hashes after `frames` frames at `step`, on one thread and on ten.
+    pub(crate) fn determinism(self, step: usize, frames: u32) -> Vec<[Option<u64>; 2]> {
         let k = self.size(step);
         match self {
             Self::Crawlers => c2::determinism(k, frames).to_vec(),

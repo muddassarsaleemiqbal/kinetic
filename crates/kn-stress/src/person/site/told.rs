@@ -69,11 +69,11 @@ impl Party {
             falls += w.falls;
         }
         falls += self.riders().map(|r| r.falls).sum::<u32>();
-        let [full, reduced] = self.near.counts();
+        let [_, reduced] = self.near.counts();
         Tally {
             laps,
             falls,
-            full: self.walkers.len() + self.riders.len() + full,
+            full: self.persons().count(),
             reduced,
             seated: self.cabs.len(),
             changes: self.changed,

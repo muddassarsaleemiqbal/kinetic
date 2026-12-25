@@ -13,7 +13,7 @@ pub(crate) mod part;
 
 use kn_physics::World;
 
-use crate::{Kind, Scene, Stage, build};
+use crate::{Hasher, Kind, Scene, Stage, build};
 
 /// What the save gate found for one scene.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -179,6 +179,37 @@ pub fn go_on<T: Whole>(mut a: T, mut b: T, before: u32, after: u32) -> Result<Ro
         return Err("the restored copy parts from its original in state its hash does not read".to_owned());
     }
     Ok(RoundTrip { bytes: bytes.len(), saved, after: hashes })
+}
+
+/// `hash` together with all that was saved beside it.
+#[must_use]
+pub fn mixed(hash: u64, saves: &[Vec<u8>]) -> u64 {
+    let mut h = Hasher::default();
+    h.u64(hash);
+    saves.iter().for_each(|bytes| h.bytes(bytes));
+    h.finish()
+}
+
+/// The hash of `scene` together with everything it saves; none where a part of it cannot be written. A scene's own hash reads only a share
+/// of its state, and what it leaves out (how wet a person's clothes are, a filter's memory) shows only once it has changed what is read.
+#[must_use]
+pub fn whole_hash(scene: &impl Whole) -> Option<u64> {
+    Some(mixed(scene.hash(), &[scene.save().ok()?]))
+}
+
+/// The whole hash ([`whole_hash`]) of the scene that `build` builds after `frames` frames on one thread and on ten, which must be the
+/// same; none where it cannot be built or saved.
+pub fn agreement<S: Whole>(build: impl Fn() -> Option<S> + Sync, frames: u32) -> [Option<u64>; 2] {
+    [1, 10].map(|threads| {
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().ok()?;
+        pool.install(|| {
+            let mut scene = build()?;
+            for _ in 0..frames {
+                scene.frame();
+            }
+            whole_hash(&scene)
+        })
+    })
 }
 
 #[cfg(test)]

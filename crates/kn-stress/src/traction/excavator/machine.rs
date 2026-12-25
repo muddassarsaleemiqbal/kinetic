@@ -12,7 +12,7 @@ use kn_track::shoe::Plate;
 use kn_units::Meters;
 
 use crate::Hasher;
-use crate::save::part;
+use crate::save::{agreement, part};
 use crate::seen::{Moving, Piece};
 use crate::terrain::dozer::wrap;
 use crate::terrain::trench::{Carrier, STAND, carried, ground, over, pit};
@@ -293,19 +293,10 @@ impl Scene {
     }
 }
 
-/// The site's hash after `frames` frames of `k` excavators on the pool's threads, and on a pool of one thread.
+/// The site's hash after `frames` frames of `k` excavators on one thread and on ten.
 #[must_use]
-pub fn determinism(k: u32, frames: u32) -> (Option<u64>, Option<u64>) {
-    let run = || {
-        let mut scene = Scene::new(k)?;
-        for _ in 0..frames {
-            let _ = scene.frame();
-        }
-        Some(scene.site.hash())
-    };
-    let wide = run();
-    let one = rayon::ThreadPoolBuilder::new().num_threads(1).build().ok().and_then(|pool| pool.install(run));
-    (wide, one)
+pub fn determinism(k: u32, frames: u32) -> [Option<u64>; 2] {
+    agreement(|| Some(Scene::new(k)?.site), frames)
 }
 
 /// `k` excavators' scene (`Scene::new`).

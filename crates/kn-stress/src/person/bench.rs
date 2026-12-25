@@ -2,6 +2,7 @@
 //! hashes on one thread and ten (`person.md` §5.2, §6.7).
 
 use super::{PersonKind, Site, SiteSplit, Tally};
+use crate::save::agreement;
 
 /// One run of a person scene.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -64,16 +65,7 @@ pub fn run(site: &mut Site, warm: u32, frames: u32, built: Option<f64>) -> Perso
 /// The scene's hash after `frames` frames on one thread and on ten.
 #[must_use]
 pub fn determinism(kind: PersonKind, scale: u32, frames: u32) -> [Option<u64>; 2] {
-    [1, 10].map(|threads| {
-        let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().ok()?;
-        pool.install(|| {
-            let mut site = kind.build(scale).ok()?;
-            for _ in 0..frames {
-                let _ = site.frame();
-            }
-            Some(site.hash())
-        })
-    })
+    agreement(|| kind.build(scale).ok(), frames)
 }
 
 /// One sample of a soak.

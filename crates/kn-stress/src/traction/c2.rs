@@ -53,7 +53,7 @@ pub fn measure(k: u32, warm: u32, frames: u32) -> Option<Measured> {
 /// Each site's hash after `frames` frames of `k` machines, on the pool's threads and on a pool of one thread: the
 /// dozers', then the excavators'.
 #[must_use]
-pub fn determinism(k: u32, frames: u32) -> [(Option<u64>, Option<u64>); 2] {
+pub fn determinism(k: u32, frames: u32) -> [[Option<u64>; 2]; 2] {
     [dozer::measure::determinism(k, frames), excavator::machine::determinism(k, frames)]
 }
 

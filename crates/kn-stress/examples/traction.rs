@@ -36,8 +36,8 @@ fn main() {
         pass(m.total.1, BUDGET.total.1),
         m.peak_mb,
     );
-    let (wide, one) = determinism(wagons, 4);
-    println!("hash on the pool {wide:x?}, on one thread {one:x?}: {}", if wide == one { "same" } else { "DIFFER" });
+    let [one, wide] = determinism(wagons, 4);
+    println!("hash on ten threads {wide:x?}, on one {one:x?}: {}", if wide == one { "same" } else { "DIFFER" });
 }
 
 fn run(wagons: u32) {

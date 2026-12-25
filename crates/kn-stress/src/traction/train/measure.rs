@@ -2,7 +2,7 @@
 //! memory, and the state's hash on one thread and on the pool's.
 
 use super::Train;
-use crate::save::{RoundTrip, go_on};
+use crate::save::{RoundTrip, agreement, go_on};
 
 /// C3's budget at 1×, ms a 60 fps frame of four steps: the traction's share and the whole, average and worst.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -46,19 +46,10 @@ pub fn measure(wagons: u32, warm: u32, frames: u32) -> Option<Measured> {
     Some(m)
 }
 
-/// The hash of a train of `wagons` wagons after `frames` frames on the pool's threads, and on a pool of one thread.
+/// The hash of a train of `wagons` wagons after `frames` frames on one thread and on ten.
 #[must_use]
-pub fn determinism(wagons: u32, frames: u32) -> (Option<u64>, Option<u64>) {
-    let run = || {
-        let mut train = Train::new(wagons)?;
-        for _ in 0..frames {
-            train.frame();
-        }
-        Some(train.hash())
-    };
-    let wide = run();
-    let one = rayon::ThreadPoolBuilder::new().num_threads(1).build().ok().and_then(|pool| pool.install(run));
-    (wide, one)
+pub fn determinism(wagons: u32, frames: u32) -> [Option<u64>; 2] {
+    agreement(|| Train::new(wagons), frames)
 }
 
 /// A train of `wagons` wagons saved after `before` frames and read back into a fresh one, then run `after` more

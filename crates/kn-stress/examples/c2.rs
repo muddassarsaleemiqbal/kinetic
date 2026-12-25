@@ -34,9 +34,9 @@ fn main() {
         m.total.1,
         pass(m.total.1, BUDGET.total.1),
     );
-    for (site, (wide, one)) in ["dozers", "excavators"].into_iter().zip(determinism(k, 4)) {
+    for (site, [one, wide]) in ["dozers", "excavators"].into_iter().zip(determinism(k, 4)) {
         let same = if wide == one { "same" } else { "DIFFER" };
-        println!("{site}: hash on the pool {wide:x?}, on one thread {one:x?}: {same}");
+        println!("{site}: hash on ten threads {wide:x?}, on one {one:x?}: {same}");
     }
 }
 

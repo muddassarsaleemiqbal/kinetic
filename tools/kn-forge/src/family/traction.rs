@@ -81,9 +81,7 @@ fn run(name: &str, o: &Opts) -> Option<Report> {
 
 fn hashes(name: &str, scale: u32, frames: u32) -> Vec<Check> {
     let k = scale.max(1);
-    // Read before a scene runs: a world's step can leave this thread in a pool of one (`crate::contain`).
-    let threads = rayon::current_num_threads();
-    let pair = |what: &str, (wide, one): (Option<u64>, Option<u64>)| Check::new(what, &[(1, one), (threads, wide)]);
+    let pair = |what: &str, [one, ten]: [Option<u64>; 2]| Check::new(what, &[(1, one), (10, ten)]);
     match find(name) {
         Some(MIXED) => vec![pair(MIXED, mixed::determinism(&[0], 10, frames))],
         Some(DIG) => {

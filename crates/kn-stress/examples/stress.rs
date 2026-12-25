@@ -77,11 +77,10 @@ fn main() {
         });
         // At the first scale run: x1, unless only others were asked for.
         let k = scales.first().copied().unwrap_or(1);
-        let (wide, one) = determinism(kind, k, 1, steps);
-        let same = one.as_deref() == Some(wide.as_str());
+        let [one, wide] = determinism(kind, k, 1, steps);
+        let same = one.is_some() && one == wide;
         println!(
-            "  determinism x{k}, {steps} steps: {threads} threads {wide}, 1 thread {} {}",
-            one.unwrap_or_default(),
+            "  determinism x{k}, {steps} steps: {threads} threads {wide:x?}, 1 thread {one:x?} {}",
             if same { "same" } else { "DIFFERENT" }
         );
     }

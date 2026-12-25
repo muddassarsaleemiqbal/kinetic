@@ -13,11 +13,10 @@ fn main() {
     let steps: u32 = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(10);
     for kind in kinds {
         let t = std::time::Instant::now();
-        let (wide, one) = determinism(kind, scale, 1, steps);
-        let one = one.unwrap_or_default();
-        let same = if one == wide { "same" } else { "DIFFERENT" };
+        let [one, wide] = determinism(kind, scale, 1, steps);
+        let same = if one.is_some() && one == wide { "same" } else { "DIFFERENT" };
         println!(
-            "{:<12} x{scale} {steps} steps: pool {wide} one {one} {same} ({:.1} s)",
+            "{:<12} x{scale} {steps} steps: pool {wide:x?} one {one:x?} {same} ({:.1} s)",
             kind.name(),
             t.elapsed().as_secs_f64()
         );

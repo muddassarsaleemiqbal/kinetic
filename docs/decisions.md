@@ -37507,6 +37507,18 @@ which does without it. What it left is its test, `a_line_is_cut_into_the_cells_i
 
 **Tests.** `the_work_is_the_area_under_the_curves` adds the law's own pressures up over 2,000 slices, on every soil; the two tests of §986 hold as they were.
 
+## 1543. A scene's check on one thread and on ten reads everything it saves (`kn-stress`, `save.rs`; `kn-forge hash`) (2026-12-25, gate row W4)
+
+**Context.** The second reading of `kn-person` for the quality gate found no wrong answer, but a hash that says "the whole person world's state" and leaves out how soaked the clothes are, the seat meter's filters and what each person was last exposed to. Every scene's hash is such a share, chosen by hand; `kn-forge hash` compared nothing else on one thread and on ten, so a difference between them in the rest passed until it had changed what is read. The save gate already compares whole saves, but of two runs on the same threads.
+
+**Decision.** `whole_hash` is a scene's own hash mixed with the bytes of its save, and `agreement` takes it of any scene on one thread and on ten; the twelve designs' own copies of that loop are gone. A scene that cannot be saved fails the check. The hash that `run` prints stays the scene's own.
+
+**Alternatives.** Adding the missing numbers to each hash by hand: the next one forgotten would go unseen again.
+
+**What it found.** The long train (C3) saved other bytes on one thread than on ten. Its motion was the same: the machine solver split its factorisation into as many shares as there are threads and keeps its numbers in the shares' order, so a save carried the thread count of the machine that wrote it. The split is eight shares now, whatever the machine; the pool's threads take them as they come. The first core scene (A) at its monster size had the same. The other 52 scenes tried agree over 6 frames; W4 is too long for the check here (300 s).
+
+**Effect.** What `kn-forge hash` prints is new for every scene, and moves with the save's layout too.
+
 ## 1545. A network's parts are shared out only where there is work for a thread (`kn-net-core`, `network/newton.rs`) (2026-12-25, gate row F2, scene DW4)
 
 **Context.** Row F2 asks that a scene eight times as large cost at most ten times as much. DW4's vehicles, eight hundred for a hundred, took 68 ms a frame for their networks where they took 0.54. Each has five oil lines that nothing joins, five parts,

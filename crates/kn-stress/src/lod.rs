@@ -46,7 +46,7 @@ pub use yard::{Lies, Stands, Yard, YardMeasure, YardPart, YardReading, YardSize,
 
 use kn_math::DVec3;
 
-use crate::save::{RoundTrip, Whole, go_on};
+use crate::save::{RoundTrip, agreement, go_on};
 
 /// The level-of-detail scenes built here.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -139,21 +139,6 @@ pub fn determinism(kind: LodKind, scale: u32, frames: u32) -> [Option<u64>; 2] {
         LodKind::Grid => agreement(|| GridTown::whole(scale), frames),
         LodKind::Everything => agreement(|| Everything::whole(scale), frames),
     }
-}
-
-/// The hash of what `build` makes after `frames` frames on one thread and on ten.
-#[must_use]
-pub fn agreement<S: Whole>(build: impl Fn() -> Option<S> + Sync, frames: u32) -> [Option<u64>; 2] {
-    [1, 10].map(|threads| {
-        let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().ok()?;
-        pool.install(|| {
-            let mut scene = build()?;
-            for _ in 0..frames {
-                scene.frame();
-            }
-            Some(scene.hash())
-        })
-    })
 }
 
 /// A place in whole millimetres.

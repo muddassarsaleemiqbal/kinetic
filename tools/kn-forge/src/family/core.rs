@@ -81,9 +81,8 @@ fn hashes(name: &str, scale: u32, frames: u32) -> Vec<Check> {
         // Read before the scene runs: a world's step can leave this thread in a pool of one (`crate::contain`).
         let threads = rayon::current_num_threads();
         // The core gate's scenes are built from a seed; its bench checks seed 1.
-        let (wide, one) = determinism(kind, scale, 1, steps);
-        let hex = |s: &str| u64::from_str_radix(s, 16).ok();
-        vec![Check::new(kind.name(), &[(1, one.as_deref().and_then(hex)), (threads, hex(&wide))])]
+        let [one, wide] = determinism(kind, scale, 1, steps);
+        vec![Check::new(kind.name(), &[(1, one), (threads, wide)])]
     })
 }
 

@@ -77,11 +77,11 @@ pub struct Tally {
     pub laps: u32,
     /// Falls.
     pub falls: u32,
-    /// People with a full body.
+    /// People with a full body, the operators of cabs left out.
     pub full: usize,
     /// Crowd people in the reduced body.
     pub reduced: usize,
-    /// Seated operators (the reduced seated body).
+    /// Operators seated in cabs, as one block or whole.
     pub seated: usize,
     /// The crowd by level: full, reduced, kinematic, statistical.
     pub crowd: [usize; 4],
@@ -271,24 +271,6 @@ impl Party {
     /// The climbers.
     pub fn climbers(&self) -> impl Iterator<Item = &Climber> {
         self.climbers.iter().map(|(c, _)| c)
-    }
-
-    /// The first full body on the site, for the first-person camera: a worker, a rider, a driver or a climber, or a
-    /// crowd person in a full body.
-    #[must_use]
-    pub fn first_person(&self) -> Option<&kn_couple_person::Person> {
-        self.walkers
-            .first()
-            .map(|(w, _)| &w.person)
-            .or_else(|| self.riders.first().map(|(r, _)| &r.person))
-            .or_else(|| self.drivers.first().map(|(d, _)| &d.person))
-            .or_else(|| self.climbers.first().map(|(c, _)| &c.person))
-            .or_else(|| {
-                self.near.people().find_map(|e| match &e.body {
-                    kn_couple_person::lod::Body::Full(p) => Some(p.as_ref()),
-                    kn_couple_person::lod::Body::Reduced(_) => None,
-                })
-            })
     }
 
     /// The riders.

@@ -3,6 +3,7 @@
 
 use super::WeatherKind;
 use super::town::Tally;
+use crate::save::agreement;
 
 /// One run of a weather scene.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -64,16 +65,7 @@ pub fn measure(kind: WeatherKind, scale: u32, warm: u32, frames: u32) -> Weather
 /// The scene's hash after `frames` frames on one thread and on ten.
 #[must_use]
 pub fn determinism(kind: WeatherKind, scale: u32, frames: u32) -> [Option<u64>; 2] {
-    [1, 10].map(|threads| {
-        let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().ok()?;
-        Some(pool.install(|| {
-            let mut storm = kind.build(scale);
-            for _ in 0..frames {
-                let _ = storm.frame();
-            }
-            storm.hash()
-        }))
-    })
+    agreement(|| Some(kind.build(scale)), frames)
 }
 
 /// Builds `kind` at `scale` and steps it for as long as `want` says, for the quality gate's long runs (row S3),

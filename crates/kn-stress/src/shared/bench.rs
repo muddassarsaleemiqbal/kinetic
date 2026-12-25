@@ -1,6 +1,7 @@
 //! G1 measured: each row's average and worst frame against its share, the whole's, and the hash on one thread and ten.
 
 use super::{Rows, Shared};
+use crate::save::agreement;
 
 /// One run of G1.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -44,14 +45,5 @@ pub fn measure(warm: u32, frames: u32) -> Option<(Measured, Shared)> {
 /// The hash after `frames` frames on one thread and on ten.
 #[must_use]
 pub fn determinism(frames: u32) -> [Option<u64>; 2] {
-    [1, 10].map(|threads| {
-        let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().ok()?;
-        pool.install(|| {
-            let mut site = Shared::new()?;
-            for _ in 0..frames {
-                let _ = site.frame();
-            }
-            Some(site.hash())
-        })
-    })
+    agreement(Shared::new, frames)
 }

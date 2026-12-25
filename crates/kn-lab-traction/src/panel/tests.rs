@@ -41,7 +41,7 @@ fn every_bench_and_ground_fits_the_panel_and_names_its_keys() {
     lab.act(Act::Bench(6));
     for kind in [Kind::Crawlers, Kind::Train, Kind::Plough] {
         lab.scene = (kind, 0);
-        lab.checked = Some((kind, 1, vec![(Some(1), Some(2))]));
+        lab.checked = Some((kind, 1, vec![[Some(1), Some(2)]]));
         lab.build();
         lab.frame();
         let l = lines(&lab);

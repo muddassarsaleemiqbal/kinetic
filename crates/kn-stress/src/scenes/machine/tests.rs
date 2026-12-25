@@ -6,8 +6,8 @@ use kn_math::DVec3;
 /// determinism audit of 2026-12-11, R1: the gate once compared a box pile's positions only).
 #[test]
 fn the_coupled_machine_is_the_same_on_one_thread_and_many() {
-    let (wide, one) = crate::bench::determinism(crate::Kind::Machine, 1, 1, 6);
-    assert_eq!(Some(wide), one);
+    let [one, wide] = crate::bench::determinism(crate::Kind::Machine, 1, 1, 6);
+    assert!(wide.is_some() && wide == one, "{wide:?} against {one:?}");
 }
 
 /// Scene A starts with no body inside another it collides with, deeper than 1 mm, at scales 1 and 2: its tag weights

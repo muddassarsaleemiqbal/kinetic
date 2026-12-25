@@ -31,7 +31,7 @@ use yard::Yard;
 
 use crate::Hasher;
 use crate::machines::farm::{Farm, Sharing};
-use crate::save::{RoundTrip, Whole, go_on, part};
+use crate::save::{RoundTrip, Whole, agreement, go_on, part};
 
 /// The machine scenes built here.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -255,16 +255,7 @@ pub fn round_trip(kind: MachineKind, scale: usize, before: u32, after: u32) -> O
 /// The scene's hash after `frames` frames on one thread and on ten.
 #[must_use]
 pub fn determinism(kind: MachineKind, scale: usize, frames: u32) -> [Option<u64>; 2] {
-    [1, 10].map(|threads| {
-        let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().ok()?;
-        pool.install(|| {
-            let mut scene = kind.build(scale)?;
-            for _ in 0..frames {
-                let _ = scene.frame();
-            }
-            Some(Whole::hash(&scene))
-        })
-    })
+    agreement(|| kind.build(scale), frames)
 }
 
 /// What a run measured, ms a frame.

@@ -12,7 +12,7 @@ use super::Pickup;
 use super::drive::Phase;
 use super::ground::{crossings, ground};
 use crate::machines::powertrain::Power;
-use crate::save::{RoundTrip, go_on};
+use crate::save::{RoundTrip, agreement, go_on};
 use crate::terrain::mud::{ENDS, FIELD, LANES, Lane, PER_LANE, RADIUS};
 use crate::terrain::{Machine, Site};
 use crate::traction::c2::{Budget, Measured};
@@ -182,18 +182,9 @@ pub fn round_trip(k: u32, before: u32, after: u32) -> Option<Result<RoundTrip, S
     Some(go_on(Scene::new(k)?.site, Scene::new(k)?.site, before, after))
 }
 
-/// The site's hash after `frames` frames of `per_lane` pickups on each of `lanes` in one field, on the pool's threads
-/// and on a pool of one thread.
+/// The site's hash after `frames` frames of `per_lane` pickups on each of `lanes` in one field
+/// on one thread and on ten.
 #[must_use]
-pub fn determinism(lanes: &[u32], per_lane: u32, frames: u32) -> (Option<u64>, Option<u64>) {
-    let run = || {
-        let mut scene = Scene::with(1, lanes, per_lane)?;
-        for _ in 0..frames {
-            let _ = scene.frame();
-        }
-        Some(scene.site.hash())
-    };
-    let wide = run();
-    let one = rayon::ThreadPoolBuilder::new().num_threads(1).build().ok().and_then(|pool| pool.install(run));
-    (wide, one)
+pub fn determinism(lanes: &[u32], per_lane: u32, frames: u32) -> [Option<u64>; 2] {
+    agreement(|| Some(Scene::with(1, lanes, per_lane)?.site), frames)
 }

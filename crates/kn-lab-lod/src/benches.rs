@@ -2,9 +2,8 @@
 
 use kn_shell::Bench;
 use kn_stress::lod::monster::RoadTrain;
-use kn_stress::lod::{
-    Everything, FarAndBack, GridTown, LivingTown, LodBudget, LodKind, Tiers, TownSize, Yard, agreement,
-};
+use kn_stress::lod::{Everything, FarAndBack, GridTown, LivingTown, LodBudget, LodKind, Tiers, TownSize, Yard};
+use kn_stress::save::agreement;
 
 /// Bench 2's town: 200 buses.
 const SMALL: TownSize = TownSize { stations: 1, feeders: 4 };

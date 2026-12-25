@@ -153,9 +153,9 @@ fn scene_lines(lab: &Lab, scene: &Monster) -> Vec<(String, Tone)> {
 /// The last determinism check's line.
 fn check_line(lab: &Lab) -> Option<(String, Tone)> {
     let (kind, size, hashes) = lab.checked.as_ref()?;
-    let same = hashes.iter().all(|(wide, one)| wide.is_some() && wide == one);
+    let same = hashes.iter().all(|[one, ten]| one.is_some() && one == ten);
     let word = if same { "the same hash" } else { "different hashes" };
-    let line = format!("{} at {size}: {word} on one thread and on the pool", kind.name());
+    let line = format!("{} at {size}: {word} on one thread and on ten", kind.name());
     Some((line, if same { Tone::Good } else { Tone::Bad }))
 }
 

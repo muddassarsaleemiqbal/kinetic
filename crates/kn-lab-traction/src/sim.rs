@@ -203,7 +203,7 @@ pub(crate) struct Frame {
 
 /// A determinism check's result: the scene, its size and its hashes, on the pool's threads and on one, a pair for each
 /// of its sites.
-pub(crate) type Checked = (Kind, u32, Vec<(Option<u64>, Option<u64>)>);
+pub(crate) type Checked = (Kind, u32, Vec<[Option<u64>; 2]>);
 
 /// The lab's state.
 #[derive(Resource)]

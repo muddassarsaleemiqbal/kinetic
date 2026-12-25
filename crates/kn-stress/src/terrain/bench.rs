@@ -2,6 +2,7 @@
 //! its hashes on one thread and ten (`terrain.md` §7.2, the gate invariants).
 
 use super::TerrainKind;
+use crate::save::agreement;
 
 /// One run of a terrain scene.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -50,16 +51,7 @@ pub fn measure(kind: TerrainKind, scale: u32, warm: u32, frames: u32) -> Terrain
 /// The site's hash after `frames` frames on one thread and on ten.
 #[must_use]
 pub fn determinism(kind: TerrainKind, scale: u32, frames: u32) -> [Option<u64>; 2] {
-    [1, 10].map(|threads| {
-        let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().ok()?;
-        Some(pool.install(|| {
-            let mut site = kind.build(scale);
-            for _ in 0..frames {
-                let _ = site.frame();
-            }
-            site.hash()
-        }))
-    })
+    agreement(|| Some(kind.build(scale)), frames)
 }
 
 /// Builds `kind` at `scale` and steps it for as long as `want` says, for the quality gate's long runs (row S3),

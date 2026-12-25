@@ -2,6 +2,7 @@
 //! one thread and ten (`air-water.md` §5.2, §6).
 
 use super::AirWaterKind;
+use crate::save::agreement;
 
 /// One run of an air-and-water scene.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -59,16 +60,7 @@ pub fn measure(kind: AirWaterKind, scale: u32, warm: u32, frames: u32) -> Option
 /// The scene's hash after `frames` frames on one thread and on ten.
 #[must_use]
 pub fn determinism(kind: AirWaterKind, scale: u32, frames: u32) -> [Option<u64>; 2] {
-    [1, 10].map(|threads| {
-        let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().ok()?;
-        pool.install(|| {
-            let mut scene = kind.build(scale)?;
-            for _ in 0..frames {
-                let _ = scene.frame();
-            }
-            Some(scene.hash())
-        })
-    })
+    agreement(|| Some(kind.scene(scale)), frames)
 }
 
 /// Builds `kind` at `scale` and steps it for as long as `want` says, for the quality gate's long runs (row S3),
