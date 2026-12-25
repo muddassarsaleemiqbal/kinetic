@@ -37141,3 +37141,27 @@ where a source is silent.
 
 The script restores every file it touches, including after a failure, and writes nothing to the tree
 but its own report in `docs/research/estimates-cases.json`.
+
+## 1569. The anchor refresh keeps its seven arrays: gathering them changes nothing (`kn-constraint`) (2026-12-25)
+
+**Context.** Step 1.46's reading beside Box3D names `Bundle::refresh` as its second gain that is not about sweeps,
+on the ground that it is scalar, a lane at a time. The profile agrees that it is worth looking at: it is 4,846 ms
+of G-collapse's 74,000 over 1,200 steps, a fifteenth, and 10,961 of the pyramid's solver thread-time, about a
+ninth. Its inner loop writes each lane through seven `get_mut(lane)` calls, one for each array it fills, so the
+eight lanes of a bundle cost 56 bounds checks for every contact point.
+
+Gathered into one `Anchors` value a lane, written once and turned into the `Wide`s with `array::map`.
+
+**Decision.** Keep what is there. The change is bit for bit the same, hash `76d1595ac74b0f` on G and 47.8 mm on
+the pyramid either way, and all 400 `kn-physics` tests pass, but it is not faster: G reads 45.9 and 43.6 ms a
+step gathered against 42.7 and 44.6 before it, and the pyramid 524.9 and 541.3 ms a frame against 526.3 and
+525.3. Two runs each way on one machine, whose own spread on G is about 3 per cent, so the measurement cannot
+tell them apart. The bounds checks were already free: the arrays are fixed at `LANES` and the index is the loop's
+own, which the compiler can see.
+
+**Rejected.** Landing it anyway as the tidier code. The solver's inner loop is where every other session's
+measurements are taken, and a change that buys nothing there costs them all a re-baseline.
+
+**Left.** The vector form of this, where the eight lanes' arms and drifts are computed as `Wide`s rather than
+gathered from scalars, is a different piece of work and is not measured here. What this says is only that the
+gather is not what the time goes on.
