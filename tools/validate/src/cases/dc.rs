@@ -165,7 +165,7 @@ fn rc() -> Run {
         beside("v300", c, hand(0.3), 0.01 * RC_VOLTS, "V"),
         beside("v500", d, hand(0.5), 0.01 * RC_VOLTS, "V"),
         beside("v100_fine", fine, hand(0.1), 0.001 * RC_VOLTS, "V"),
-        near("held", held, energy, 1e-3, "J"),
+        near("held", held, energy, 1e-4, "J"),
         near("burnt", burnt, energy, 5e-3, "J"),
     ])
 }
@@ -414,8 +414,8 @@ fn cables() -> Run {
     };
     let r = |mm2: f64| RHO_20 * 20.0 / (mm2 * 1e-6);
     Ok(vec![
-        near("six_cold", drop(6.0, 30.0, 20.0)?, 30.0 * r(6.0), 1e-3, "V"),
-        near("six_hot", drop(6.0, 30.0, 70.0)?, 30.0 * r(6.0) * (1.0 + ALPHA * 50.0), 1e-3, "V"),
-        near("small_cold", drop(2.5, 10.0, 20.0)?, 10.0 * r(2.5), 1e-3, "V"),
+        near("six_cold", drop(6.0, 30.0, 20.0)?, 30.0 * r(6.0), 1e-4, "V"),
+        near("six_hot", drop(6.0, 30.0, 70.0)?, 30.0 * r(6.0) * (1.0 + ALPHA * 50.0), 1e-4, "V"),
+        near("small_cold", drop(2.5, 10.0, 20.0)?, 10.0 * r(2.5), 1e-4, "V"),
     ])
 }

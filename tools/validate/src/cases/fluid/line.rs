@@ -44,8 +44,8 @@ pub(super) fn line() -> Run {
     let f = libm::pow(-1.8 * libm::log10(rough + 6.9 / reynolds), -2.0);
     let weisbach = f * (5.0 / 0.012) * 0.5 * 835.0 * speed * speed;
     Ok(vec![
-        near("laminar", 1e-5 * laminar, 1e-5 * poiseuille, 0.02, "bar"),
-        near("turbulent", 1e-5 * turbulent, 1e-5 * weisbach, 0.05, "bar"),
+        near("laminar", 1e-5 * laminar, 1e-5 * poiseuille, 1e-4, "bar"),
+        near("turbulent", 1e-5 * turbulent, 1e-5 * weisbach, 1e-4, "bar"),
     ])
 }
 

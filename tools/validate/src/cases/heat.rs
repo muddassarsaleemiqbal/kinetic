@@ -108,7 +108,7 @@ fn wall() -> Run {
     run(&mut net, 1.0, 600.0)?;
     let twenty = read(&net, body)?.temperature().to_celsius();
     Ok(vec![
-        near("wall", through, 80.0 / 1.3902, 1e-3, "W"),
+        near("wall", through, 80.0 / 1.3902, 1e-4, "W"),
         near("ten_minutes", ten, 68.52, 5e-3, "°C"),
         near("twenty_minutes", twenty, 49.43, 5e-3, "°C"),
     ])
@@ -156,7 +156,7 @@ fn cable() -> Run {
     run(&mut net, 0.5, 4000.0)?;
     let settled = read(&net, body)?.temperature().to_celsius() - 20.0;
     Ok(vec![
-        near("settled", settled, 41.82, 5e-3, "K"),
+        near("settled", settled, 41.82, 2e-3, "K"),
         near("one_time_constant", one, 41.82 * (1.0 - libm::exp(-1.0)), 1e-2, "K"),
     ])
 }

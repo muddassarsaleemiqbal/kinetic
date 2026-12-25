@@ -180,13 +180,13 @@ fn unbalanced() -> Run {
     let ([a, b, c], solid, _) = solve(1e-6)?;
     let (_, through, shift) = solve(0.5)?;
     Ok(vec![
-        near("ia", a, u / 10.0, 5e-4, "A"),
-        near("ib", b, u / 20.0, 5e-4, "A"),
-        near("ic", c, u / 40.0, 5e-4, "A"),
+        near("ia", a, u / 10.0, 1e-4, "A"),
+        near("ib", b, u / 20.0, 1e-4, "A"),
+        near("ic", c, u / 40.0, 1e-4, "A"),
         near("in_solid", solid.abs(), 15.275, 5e-4, "A"),
         beside("in_angle", degrees(solid), -19.107, 0.01, "°"),
-        near("shift", shift.abs(), 7.0231, 5e-4, "V"),
-        near("in_through", through.abs(), 14.0463, 5e-4, "A"),
+        near("shift", shift.abs(), 7.0231, 1e-4, "V"),
+        near("in_through", through.abs(), 14.0463, 2e-4, "A"),
     ])
 }
 
@@ -288,11 +288,11 @@ fn transformer() -> Run {
         beside("dyn11_shift", degrees(loaded(dyn11, None)?.volts), 30.0, 0.05, "°"),
         beside("yyn0_shift", degrees(loaded(yyn0, None)?.volts), 0.0, 0.05, "°"),
         beside("yd1_shift", degrees(loaded(yd1, None)?.line) - 30.0, -30.0, 0.05, "°"),
-        near("amps", full.amps, 139.76, 1e-3, "A"),
-        near("volts", full.line.abs(), 387.31, 1e-3, "V"),
+        near("amps", full.amps, 139.76, 1e-4, "A"),
+        near("volts", full.line.abs(), 387.31, 2e-4, "V"),
         near("loss", full.loss, 1125.0, 2e-3, "W"),
-        near("yyn0_volts", star.line.abs(), 387.31, 1e-3, "V"),
-        near("yd1_volts", delta.line.abs(), 387.31, 1e-3, "V"),
+        near("yyn0_volts", star.line.abs(), 387.31, 2e-4, "V"),
+        near("yd1_volts", delta.line.abs(), 387.31, 2e-4, "V"),
         near("primary", full.primary[0].abs(), 139.76 * 400.0 / 11e3, 1e-3, "A"),
         beside("zero_sequence", zero, 0.0, 1e-6, "A"),
     ])
@@ -395,10 +395,10 @@ fn power_factor() -> Run {
     let supplied = 3.0 * u * read(&net, caps)?.currents()[0].value();
     let line = |pf: f64| 50e3 / (3.0 * u * pf);
     Ok(vec![
-        near("line_before", before, line(0.75), 2e-3, "A"),
-        near("line_after", after, line(0.95), 2e-3, "A"),
-        near("factor", power.re / power.abs(), 0.95, 2e-3, ""),
-        near("bank", supplied, q, 2e-3, "var"),
+        near("line_before", before, line(0.75), 1e-4, "A"),
+        near("line_after", after, line(0.95), 1e-4, "A"),
+        near("factor", power.re / power.abs(), 0.95, 1e-4, ""),
+        near("bank", supplied, q, 1e-4, "var"),
     ])
 }
 
@@ -466,8 +466,8 @@ fn feeder() -> Run {
     step(&mut net, DT)?;
     let drop = root3() * (sent - net.potential(a).abs());
     Ok(vec![
-        near("current", read(&net, line)?.currents()[0].value(), amps, 1e-3, "A"),
-        near("drop", drop, root3() * (sent - received), 5e-3, "V"),
+        near("current", read(&net, line)?.currents()[0].value(), amps, 1e-4, "A"),
+        near("drop", drop, root3() * (sent - received), 2e-4, "V"),
         near("annex_g", drop, ANNEX_G, 1e-2, "V"),
     ])
 }
@@ -531,8 +531,8 @@ fn ampacity() -> Run {
     let skin = heat.potential(loaded.2) - 273.15;
     Ok(vec![
         near("rating", read(&net, line)?.currents()[0].value(), 289.0, 2e-3, "A"),
-        near("rise", core - air, 40.0, 5e-3, "K"),
-        near("insulation", core - skin, 40.0 * t1 / (t1 + t4), 5e-3, "K"),
+        near("rise", core - air, 40.0, 1e-4, "K"),
+        near("insulation", core - skin, 40.0 * t1 / (t1 + t4), 1e-4, "K"),
         beside("idle", at(idle.0)?, air, 1e-6, "°C"),
     ])
 }

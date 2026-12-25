@@ -253,8 +253,8 @@ fn slope() -> Run {
     let (v, _) = w.velocity(body).ok_or("the block still moves")?;
     let a = SLOPE.to_radians();
     Ok(vec![
-        near("slid", along, slid_by_hand(t), 1e-3, "m"),
-        near("speed", v.length(), G * libm::cos(a) * (libm::tan(a) - GRIP) * t, 1e-3, "m/s"),
+        near("slid", along, slid_by_hand(t), 5e-4, "m"),
+        near("speed", v.length(), G * libm::cos(a) * (libm::tan(a) - GRIP) * t, 5e-4, "m/s"),
         within("sunk", -moved.dot(normal), 0.0, 6e-4, "m"),
     ])
 }
@@ -318,8 +318,8 @@ fn rolling() -> Run {
     let (rolled, speed) = rolls_by_hand(t);
     let surface = omega.length() * WHEEL.0;
     Ok(vec![
-        near("rolled", along, rolled, 1e-3, "m"),
-        near("speed", v.length(), speed, 1e-3, "m/s"),
+        near("rolled", along, rolled, 5e-4, "m"),
+        near("speed", v.length(), speed, 5e-4, "m/s"),
         within("slip", libm::fabs(v.length() - surface) / speed, 0.0, 2e-2, "of its speed"),
     ])
 }
@@ -464,7 +464,7 @@ fn top() -> Run {
     Ok(vec![
         near("precessed", turned, precession() * t, 2e-2, "rad"),
         within("nutation", -lowest, 0.0, 0.05, "of the radius"),
-        near("spin", libm::fabs(w.velocity(spinner).map_or(0.0, |(_, o)| o.dot(axis))), SPUN, 1e-3, "rad/s"),
+        near("spin", libm::fabs(w.velocity(spinner).map_or(0.0, |(_, o)| o.dot(axis))), SPUN, 5e-4, "rad/s"),
     ])
 }
 
@@ -522,7 +522,7 @@ fn collision() -> Run {
     let gap = w.pose(b).ok_or("the second cube is there")?.position.x
         - w.pose(a).ok_or("the first cube is there")?.position.x;
     Ok(vec![
-        near("momentum", momentum, mass(a) * HITS_AT, 1e-3, "kg·m/s"),
+        near("momentum", momentum, mass(a) * HITS_AT, 5e-4, "kg·m/s"),
         within("passed_through", CUBE - gap.min(CUBE), 0.0, 1e-3, "m"),
         within("overtook", speed(a) - speed(b), -1e-3, 1e-3, "m/s"),
     ])
@@ -577,7 +577,7 @@ fn spin() -> Run {
         near("cross_spin", libm::sqrt(local.x * local.x + local.y * local.y), SPIN[0], 1e-4, "rad/s"),
         near("axial_spin", local.z, SPIN[2], 1e-4, "rad/s"),
         near("phase_cos", libm::cos(ahead), libm::cos(turned), 1e-3, ""),
-        near("phase_sin", libm::sin(ahead), libm::sin(turned), 1e-3, ""),
+        near("phase_sin", libm::sin(ahead), libm::sin(turned), 5e-4, ""),
     ])
 }
 

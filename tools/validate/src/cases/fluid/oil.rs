@@ -167,11 +167,11 @@ pub(super) fn cylinder() -> Run {
     let (out, back) = (stroke_speed(q, 1e7 * cap, true)?, stroke_speed(q, 1e7 * ring, false)?);
     let squeezed = 1.0 + 1e7 / HYDRAULIC_OIL.bulk_modulus.value();
     Ok(vec![
-        near("push", hold(150.0, 0.0)?, 75_398.0, 5e-3, "N"),
-        near("pull", -hold(0.0, 150.0)?, 51_542.0, 5e-3, "N"),
-        near("speed_out", out, q / cap / squeezed, 5e-3, "m/s"),
-        near("speed_in", back, q / ring / squeezed, 5e-3, "m/s"),
-        near("ratio", back / out, 1.463, 5e-3, ""),
+        near("push", hold(150.0, 0.0)?, 75_398.0, 1e-4, "N"),
+        near("pull", -hold(0.0, 150.0)?, 51_542.0, 1e-4, "N"),
+        near("speed_out", out, q / cap / squeezed, 1e-4, "m/s"),
+        near("speed_in", back, q / ring / squeezed, 1e-4, "m/s"),
+        near("ratio", back / out, 1.463, 2e-3, ""),
     ])
 }
 
@@ -232,11 +232,11 @@ pub(super) fn efficiency() -> Run {
     let (pump, motor) = (read(&net, pump)?, read(&net, motor)?);
     let (flow, torque) = (pump.flow().value(), pump.torque().value());
     Ok(vec![
-        near("pump_flow", flow * LPM, 28.20, 5e-3, "L/min"),
-        near("pump_torque", torque, 70.74, 5e-3, "N·m"),
-        near("pump_overall", flow * 200e5 / (torque * SPEED), 0.846, 5e-3, ""),
-        near("motor_torque", motor.torque().value(), 146.42, 5e-3, "N·m"),
-        near("motor_flow", motor.flow().value() * 1e6, 83.77, 5e-3, "mL/s"),
+        near("pump_flow", flow * LPM, 28.20, 1e-4, "L/min"),
+        near("pump_torque", torque, 70.74, 1e-3, "N·m"),
+        near("pump_overall", flow * 200e5 / (torque * SPEED), 0.846, 5e-4, ""),
+        near("motor_torque", motor.torque().value(), 146.42, 5e-4, "N·m"),
+        near("motor_flow", motor.flow().value() * 1e6, 83.77, 2e-3, "mL/s"),
     ])
 }
 
@@ -253,8 +253,8 @@ pub(super) fn accumulator() -> Run {
         Ok(read(&net, a)?.contents().value() * 1000.0)
     };
     Ok(vec![
-        near("slow", holds(100e5, true)?, 5.0, 1e-3, "L"),
-        near("fast", holds(100e5, false)?, 3.9049, 1e-3, "L"),
+        near("slow", holds(100e5, true)?, 5.0, 1e-4, "L"),
+        near("fast", holds(100e5, false)?, 3.9049, 2e-4, "L"),
         beside("below", holds(30e5, true)?, 0.0, 1e-6, "L"),
     ])
 }
@@ -404,9 +404,9 @@ pub(super) fn load_sensing() -> Run {
         near("pump", at / 1e5, 160.0, 0.02, "bar"),
         near("heavy", q1, q, 0.02, "L/min"),
         near("light", q2, q, 0.02, "L/min"),
-        near("delivered", delivered, q1 + q2, 1e-3, "L/min"),
+        near("delivered", delivered, q1 + q2, 1e-4, "L/min"),
         within("light_poppet", throttled, 0.01, 0.5, "open"),
-        near("idle", idle.net.potential(idle.gallery) / 1e5, 20.0, 0.02, "bar"),
+        near("idle", idle.net.potential(idle.gallery) / 1e5, 20.0, 1e-4, "bar"),
         within("idle_stroke", read(&idle.net, idle.pump)?.stroke(), 0.0, 0.01, ""),
         near("short_stroke", read(&short.net, short.pump)?.stroke(), 1.0, 1e-6, ""),
         // Short of flow the spools' drop is 6 bar, and half a bar of poppet travel is 4 % of their flow.

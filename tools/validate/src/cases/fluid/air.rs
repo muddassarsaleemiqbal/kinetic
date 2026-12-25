@@ -37,9 +37,9 @@ pub(super) fn fill() -> Run {
     let slow = RECEIVER * 8e5 / (101_325.0 * DELIVERY);
     let (isothermal, adiabatic) = (time(Walls::Isothermal)?, time(Walls::Insulated)?);
     Ok(vec![
-        near("isothermal", isothermal.0, slow, 0.01, "s"),
-        near("adiabatic", adiabatic.0, slow / 1.4, 0.01, "s"),
-        near("adiabatic_gas", adiabatic.1, 392.7, 0.01, "K"),
+        near("isothermal", isothermal.0, slow, 1e-4, "s"),
+        near("adiabatic", adiabatic.0, slow / 1.4, 1e-4, "s"),
+        near("adiabatic_gas", adiabatic.1, 392.7, 5e-3, "K"),
     ])
 }
 

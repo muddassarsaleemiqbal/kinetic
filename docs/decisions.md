@@ -37019,3 +37019,68 @@ from the change (§1530's measurement of the rope path is the nearest precedent)
 contact at different rates meet each other at the wrong mass.
 
 **Left.** The counter itself stays in `step.rs` under the profile, so whoever builds this can see the gap close.
+## 1486. Where the everything scene's climb came from (`kn-physics::world::sleep`)
+
+The four-hour run of F-everything on 2026-12-25 held 54,805 frames with no fault and memory flat at
+336 MB, and still failed row S3: 189.563, 276.139, 305.846 and 325.975 ms a stretch, against 18.795
+ms for the same scene's first 600 frames. Memory being flat, it was work per frame that grew while
+the scene stayed the same size, which is the shape of a wake that spreads.
+
+A bisect over the day's pushes, each measured by 5,000 frames of the scene on a quiet machine, put
+it at a87d87ba, the machine solver's correctness mend: 20.371 ms at its parent, 42.379 at it. Its
+nine added lines in `world/sleep.rs` wake, on every wake, every sleeping tree that shares an island
+with a struck one, where a machine solver is present. The reason given there is sound, a tower's
+lowest box left stuck in mid slide, so the mend stays; but in a yard of machines and stacks sharing
+one island, every small knock wakes the yard, and the awake count climbs as the scene plays.
+
+The figures of the day, by commit time in UTC, all 5,000 frames of F-everything at scale 1: 01:24
+bc41e7d8 17.1 ms, 06:23 a7748cca 20.4, 06:53 a87d87ba 42.4, 12:25 28918883 34.8, 12:25 39b22d24
+71.1, 14:16 9e667470 90.8, 14:16 2e2feef3 79.5, 14:16 eae7bd57 82.7, 14:16 948b13c4 over 240 (it
+did not finish in twenty minutes), 14:16 98305602 25.7, 15:18 c7dbfae1 22.2.
+
+It went out at 98305602, which reworked the machine solver's assembly into a steady pass
+(`kn-implicit/src/step/steady.rs`). That is a different crate from the one that brought it in, and
+the wake cascade is still in main exactly as a87d87ba left it. What mended the frame was the cost
+per awake body falling, not the awake count: the scene still wakes whole islands, and it is cheap
+again, which is not the same as mended. Whoever makes the solver dearer again brings the climb back
+with it, so the awake count belongs in the soak's own checks.
+
+## 1487. What a case's tolerance is for (`kn-validate`)
+
+A tolerance is what the engine achieves with room, as the tool's own guidance says, but until now
+nobody had counted the room. `--engine-only --readings` prints every reading with its reference and
+its tolerance, so the room can be counted: of 205 readings, 62 are a standard's own published
+envelope, 10 are held to an absolute figure where the reference is near zero, and 133 are a
+tolerance against a reference figure. Eighty-two of those 133 passed more than fifty times better
+than the case asked.
+
+A case that passes fifty times over is not a check: it would still pass if a change made the engine
+forty times worse. So 56 readings now ask for twenty times room instead, each tolerance being the
+next step above twenty times the error the engine actually makes, and never tighter than one part in
+ten thousand. Twenty, not ten, because the gate machine is a Mac and these are Linux machines, and a
+sine or an exponential need not round the same way on both; row S6 has not yet shown that they do.
+The mechanics cases keep a floor of five parts in ten thousand, their answers going through elliptic
+functions. Afterwards 56 readings of the 133 still pass fifty times over, which is the floor's doing
+and not slack: their error is too small to measure against anything coarser.
+
+Every outside reading is held to the same tolerance as the engine's, so the whole run with ngspice
+and the Modelica solver was the real test of the change: 41 cases, 0 failed. Nothing was loosened;
+two readings that a first pass had tightened past their own error were put back where they were.
+
+Three kinds of reading stay as they are. A standard's envelope, because the band is the standard's
+own gate and a part anywhere in it is a part the standard accepts. An absolute tolerance, because a
+fraction of a reference near zero means nothing. And a reading already passing with less than half
+its room to spare, of which there are twelve, which is what a check should look like.
+
+## 1488. A knock in one corner does not wake a yard away (`kn-physics::tests::wake_spread`)
+
+§1486's climb was invisible to every test in the tree: 3,996 tests and not one of them watches
+whether a wake spreads further than the strike. The test added here holds the floor, which is the
+part that can be held in a dozen bodies and a fiftieth of a second: two stacks on one fixed slab are
+two islands, so a box dropped on one must leave the other asleep. It passes on main, where the
+cascade is confined to one island.
+
+What it does not hold is §1486's own case, sleepers sharing an island with the struck tree. That is
+a whole scene's behaviour over hours, and the honest place for it is the soak's checks, beside the
+memory and frame-time rules: the awake bodies at a run's end within some margin of the awake bodies
+after its first stretch. That belongs to whoever owns the soak.

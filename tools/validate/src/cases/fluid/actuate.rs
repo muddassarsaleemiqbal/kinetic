@@ -73,9 +73,9 @@ pub(super) fn cylinder() -> Run {
     }
     let [_, behind] = read(&net, k)?.pressures();
     Ok(vec![
-        near("stall", stall, 1820.0, 0.01, "N"),
-        near("speed", v, 0.1423, 0.03, "m/s"),
-        near("rod_end", behind.value() / 1e5, 3.640, 0.03, "bar"),
+        near("stall", stall, 1820.0, 5e-3, "N"),
+        near("speed", v, 0.1423, 5e-4, "m/s"),
+        near("rod_end", behind.value() / 1e5, 3.640, 2e-3, "bar"),
     ])
 }
 
@@ -150,8 +150,8 @@ pub(super) fn condensate() -> Run {
     Ok(vec![
         beside("dew_point", point(vapour)?, 19.15, 0.3, "°C"),
         beside("pressure_dew_point", point(Pascals::new(vapour.value() * squeezed))?, 57.1, 0.3, "°C"),
-        near("brought", brought * 1e3, 13.89, 0.02, "g/kg"),
-        near("left", water.vapour().value() / held.value() * 1e3, 1.82, 0.02, "g/kg"),
+        near("brought", brought * 1e3, 13.89, 2e-3, "g/kg"),
+        near("left", water.vapour().value() / held.value() * 1e3, 1.82, 1e-2, "g/kg"),
         near("condensate", water.drain().value() * 1e3, 210.0, 0.02, "g/h"),
     ])
 }
@@ -305,7 +305,7 @@ fn chamber() -> Run {
         beside("filled_50ms", up[0], 4.944, margin, "bar"),
         beside("filled_100ms", up[1], 6.874, margin, "bar"),
         beside("filled_500ms", up[2], 6.895, margin, "bar"),
-        near("stroke", stroke, 41.67, 0.02, "mm"),
+        near("stroke", stroke, 41.67, 5e-4, "mm"),
         beside("emptied_50ms", down[0], 2.987, margin, "bar"),
         beside("emptied_100ms", down[1], 0.873, margin, "bar"),
     ])

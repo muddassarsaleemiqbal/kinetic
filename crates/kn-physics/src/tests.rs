@@ -87,6 +87,7 @@ mod stops;
 mod swap;
 mod swing;
 mod together;
+mod wake_spread;
 mod weighed;
 mod welds;
 mod yielding;
