@@ -38181,3 +38181,14 @@ a frame, M4 18.0 to 11.3 (its machines' own share 10.9 to 5.1), L5 28.8 to 24.7.
 
 What is left of L3's ground on one thread is the edits' party of its ten trenches, 1,767 of 3,034 edits a step. Waves of patches in today's order
 of turns buy nothing: it goes by Morton key, so along a row each patch waits for the one before it.
+
+## 1661. The shared frame's vehicles look at the ground side by side too (`kn-stress` `shared/vehicles.rs`; speed list S30) (2026-12-25)
+
+G1's pickups, tractors and loaders stand in a wrapper that keeps their time (`Clocked`), and it did not say that they come in halves (§1272,
+§1660), so all ten vehicles went one after another. It hands their halves on now, each on its clock.
+
+The rows of the frame are the wall's time, and the clocks of machines that run side by side come to more than that. So the ground's own step is taken
+off what the site took, and where the clocks come to more than the rest, traction and the machines share the rest as their clocks stand to each other.
+
+Three runs of each in turn, 40 frames after 20, four threads: G1's frame 29.9 to 27.2 ms, tyres and tracks 5.1 to 3.1, machines 1.75 to 1.48, the
+same hash. The terrain's row reads 3.5 to 4.3 for it: what the site does between the two was the machines' before.

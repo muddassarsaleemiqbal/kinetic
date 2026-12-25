@@ -58,7 +58,43 @@ struct Clocked {
     clock: Clock,
 }
 
+impl Clocked {
+    /// `does` with its machine's halves, on its clock.
+    fn half<T: Default>(&mut self, does: impl FnOnce(&mut dyn Halved) -> T) -> T {
+        let start = Instant::now();
+        let out = self.inner.halved().map(does).unwrap_or_default();
+        lap(&self.clock, start.elapsed());
+        out
+    }
+}
+
+impl Halved for Clocked {
+    fn begin(&mut self, world: &mut World) {
+        self.half(|h| h.begin(world));
+    }
+
+    fn look(&mut self, world: &World, ground: &Ground) -> Notes {
+        self.half(|h| h.look(world, ground))
+    }
+
+    fn set(&mut self, world: &mut World, ground: &Ground) {
+        self.half(|h| h.set(world, ground));
+    }
+
+    fn tell(&mut self, world: &World, ground: &Ground) -> Vec<Commit> {
+        self.half(|h| h.tell(world, ground))
+    }
+
+    fn rest(&mut self, world: &mut World, ground: &Ground, out: &mut Vec<Commit>) {
+        self.half(|h| h.rest(world, ground, out));
+    }
+}
+
 impl Machine for Clocked {
+    fn halved(&mut self) -> Option<&mut dyn Halved> {
+        if self.inner.halved().is_some() { Some(self) } else { None }
+    }
+
     fn prepare(&mut self, world: &mut World, ground: &Ground) {
         let start = Instant::now();
         self.inner.prepare(world, ground);
@@ -210,8 +246,9 @@ pub(super) struct Clocks {
 }
 
 impl Clocks {
-    /// Splits `site` ms of the site's time since the last call into the terrain's, traction's and the machines' rows.
-    pub(super) fn split(&mut self, site: f64, rows: &mut Rows) {
+    /// Splits `site` ms of the site's time since the last call, `ground` of it the terrain's own step, into the terrain's, traction's and the
+    /// machines' rows. The vehicles run their clocks side by side, so where those come to more than what the ground left, each has its share of that.
+    pub(super) fn split(&mut self, (site, ground): (f64, f64), rows: &mut Rows) {
         let read = |c: &Clock| c.load(Ordering::Relaxed);
         let tyres = read(&self.field_tyres);
         let traction = read(&self.pickups) + tyres + self.excavator.nanos();
@@ -219,6 +256,9 @@ impl Clocks {
         let since = |now: u64, last: u64| u32::try_from(now.saturating_sub(last)).map_or(f64::MAX, f64::from) / 1e6;
         let (t, m) = (since(traction, self.last[0]), since(machines, self.last[1]));
         self.last = [traction, machines];
+        let left = (site - ground).max(0.0);
+        let share = if t + m > left { left / (t + m) } else { 1.0 };
+        let (t, m) = (t * share, m * share);
         rows.add(Row::Traction, t);
         rows.add(Row::Machines, m);
         rows.add(Row::Terrain, (site - t - m).max(0.0));

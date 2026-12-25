@@ -121,7 +121,7 @@ impl Shared {
         });
         let start = Instant::now();
         works.before(&mut stage.world);
-        clocks.split(start.elapsed().as_secs_f64() * 1e3, rows);
+        clocks.split((start.elapsed().as_secs_f64() * 1e3, 0.0), rows);
         timed(rows, Row::Networks, || {
             electrics.press(stage, step.number);
             lines.before(stage);
@@ -133,8 +133,8 @@ impl Shared {
         let Self { stage, works, party, crews, lines, tiers, vehicles, clocks, .. } = self;
         timed(rows, Row::Networks, || lines.after(stage));
         let start = Instant::now();
-        let _ = works.after(&mut stage.world);
-        clocks.split(start.elapsed().as_secs_f64() * 1e3, rows);
+        let ground = works.after(&mut stage.world);
+        clocks.split((start.elapsed().as_secs_f64() * 1e3, ground), rows);
         timed(rows, Row::RunOff, || works.drain());
         timed(rows, Row::People, || party.after(&mut stage.world));
         timed(rows, Row::Damage, || {
