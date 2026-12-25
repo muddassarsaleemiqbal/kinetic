@@ -212,6 +212,16 @@ impl World {
         // A body pressed far above its weight splits the step too, its contacts stiffer with it (`loaded.rs`).
         let (loads, k) = phase("loads", || self.load_splits(MAX_SPLIT));
         let scale = f64::from(u32::try_from(k).unwrap_or(1));
+        // What a per-island split would be worth here, for §1568: every tree's own need against the world's one
+        // number, which is the largest of them. Counted only under the profile.
+        if kn_math::profile::ENABLED {
+            let own: usize = loads.iter().sum();
+            kn_math::profile::count("split: substeps if each tree had its own", u64::try_from(own).unwrap_or(0));
+            kn_math::profile::count(
+                "split: substeps as one world",
+                u64::try_from(loads.len().saturating_mul(k)).unwrap_or(0),
+            );
+        }
         self.substeps_now = turned.max(base * k);
         self.contact_scale = scale;
         if kn_math::profile::ENABLED {

@@ -36986,3 +36986,36 @@ this split, and a sixth is not worth asking them to prove themselves again.
 substeps too. `lone_fast_set` already carries the machinery for stepping a subset finely, and refuses when the
 fast set's members pass half the bodies, which a loaded pile does at once. Making the load split per island, not
 per world, is the piece §125 leaves open, and the pyramid is the scene that would show it.
+
+## 1568. Giving each island its own step split would save two thirds of the collapse's substeps (`kn-physics`) (2026-12-25)
+
+**Context.** §1567 leaves the load split as the whole world's: `load_splits` reads what each tree's contacts hold
+and the world then takes the largest of those numbers, so one loaded island makes every other body take the fine
+substeps too. The question is what that costs, and it is now counted under the profile: every tree's own need
+summed, against the same trees each taking the world's number.
+
+| | as one world | each tree its own | saved |
+| --- | --- | --- | --- |
+| G-collapse, 1,200 steps | 11,189,392 | 4,018,941 | 64 % |
+| Box3D's pyramid, 40 frames | 3,413,800 | 1,730,034 | 49 % |
+
+Tree-substeps, one machine. G takes 3.62 substeps a step on average; the pyramid 3.6 to 4.8. In G the saving is
+the larger because a collapsing building breaks into islands that need nothing: the loaded pile at the bottom
+asks for eight while a cartwheeling panel across the yard asks for one and is given eight.
+
+**Decision.** Record the measurement and build the split per island next, rather than reach for another knob.
+The solver is about 85 % of G's step, so two thirds off its substeps is the largest lever left on the scene, and
+it takes nothing from any body's accuracy: each island would be stepped at the rate it asked for, not a coarser
+one.
+
+**What stands in the way.** `lone_fast_set` and `lone_multirate` already step a subset of the world finely, and
+the subset is refused once its members pass half the bodies or any is roped, which a loaded pile does at once.
+Generalising one fast subset at one rate into every island at its own rate is the work. The interface is where
+the care goes: two islands that touch must meet at one rate, so the split has to be read per island after the
+islands are built, and an island whose rate changes while two bodies of it are in contact must not gain energy
+from the change (§1530's measurement of the rope path is the nearest precedent).
+
+**Rejected.** Reading the split per body rather than per island, which the contact graph forbids: two bodies in
+contact at different rates meet each other at the wrong mass.
+
+**Left.** The counter itself stays in `step.rs` under the profile, so whoever builds this can see the gap close.
