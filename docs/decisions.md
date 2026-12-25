@@ -37094,3 +37094,25 @@ What it does not hold is §1486's own case, sleepers sharing an island with the 
 a whole scene's behaviour over hours, and the honest place for it is the soak's checks, beside the
 memory and frame-time rules: the awake bodies at a run's end within some margin of the awake bodies
 after its first stretch. That belongs to whoever owns the soak.
+## §1529 Neither the lists nor the repeated readings were the cost of a contact's edits (2026-12-25, speed T2)
+
+The flat profile of T2 put 2.52 % of the whole run under `IntoIter<Edit>` in `contact/memory.rs`, and the code read
+like waste: a contact's edits were walked four times over, each pass consuming its list and collecting a new one, and
+within those passes each cell's ground was read about six times a step (`World::solid_units`, `pressed_depth`'s own
+reading, `yields_to`'s and `kept`'s, and all of it twice where a tyre asks for both the capacity and the memory).
+Both were mended and both were measured, on a forge built from the same commit as its baseline:
+
+| | Instructions a step, T2 at its plateau | |
+| --- | --- | --- |
+| As it stands | 84,254,983 | |
+| The four passes working in place, no list made for each | 84,144,152 | −0.13 % |
+| And the tyre's two passes merged, one reading of the ground a cell | 84,159,271 | −0.11 % |
+
+All eleven scene hashes were equal to the baseline's in both, and the three crates' 296 tests passed, so the mends
+were right; they just bought nothing. The merged reading bought nothing at all, which says that a `Spot` is cheap to
+take and that `pressed_at` leaves early where a cell remembers nothing.
+
+So that 2.52 % is the BODY of those passes, not the walking of them: it is Bekker's curve and the layers of each
+cell's bank, which is the work itself. Reverted, both of them, and the leftover is closed: there is no allocation
+lever in the ground's edits. What is left in T2 is the clock, which changes the answer, and level of detail, which is
+the user's to decide.
