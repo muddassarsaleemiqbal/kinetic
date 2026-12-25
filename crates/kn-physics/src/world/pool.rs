@@ -1,9 +1,9 @@
 //! Which threads a step runs on. A step runs on one of a pool's threads, so each of its parallel loops is split
 //! there and shared with the others: called from a thread outside the pool (the game's simulation thread, a test),
 //! each of its some twenty loops was handed to the pool and waited on. A small world's step runs on a pool of half
-//! the threads: its loops are too short to share among many, and each thread more only adds to their waits (a
-//! 1,000-box pile, landed: 0.93 ms a step on the ten threads of the owner's Mac, 0.65-0.80 ms on four or five; at
-//! 5,000 boxes the two are even). A tiny world's step runs on the calling thread itself, made the one thread of a
+//! the threads, and no fewer than four ([`FEWEST`]): its loops are too short to share among many, and each thread
+//! more only adds to their waits (a 1,000-box pile, landed: 0.93 ms a step on the ten threads of the owner's Mac,
+//! 0.65-0.80 ms on four or five; at 5,000 boxes the two are even). A tiny world's step runs on the calling thread itself, made the one thread of a
 //! pool of its own, so nothing is handed to another thread: when other work holds the cores, a thread handed a
 //! step can wait a whole time slice for one. A world of any size with many jointed bodies standing apart, people above
 //! all, runs on all of them: its loops are few and long ([`Load::apart`]). A step called from inside a pool the caller chose (not that one-thread
@@ -21,6 +21,10 @@ use std::sync::OnceLock;
 /// machines, 10,640 links in a few hundred trees, ran its physics 8 % faster on all ten threads (12.98 → 11.95 ms a
 /// step), while one machine (532) and the collapse (1,940) ran 14 % and 15 % faster on five.
 const SMALL: usize = 4_000;
+
+/// The fewest threads of the smaller pool. That half are enough was found on ten; half of four are two, which took half as long
+/// again for the collapse as four did (decisions §1506).
+const FEWEST: usize = 4;
 
 /// Below this many trees in all a step runs on the calling thread.
 const TINY: usize = 128;
@@ -117,6 +121,12 @@ fn global_threads() -> usize {
     })
 }
 
+/// The threads of the smaller pool on a machine of `threads`.
+const fn fewer(threads: usize) -> usize {
+    let half = threads / 2;
+    if half < FEWEST { FEWEST } else { half }
+}
+
 /// Runs a step that weighs `load` on the threads that suit it, and returns what it returns.
 pub(super) fn run<R: Send>(load: Load, step: impl FnOnce() -> R + Send) -> R {
     let on_pool = match place() {
@@ -129,9 +139,11 @@ pub(super) fn run<R: Send>(load: Load, step: impl FnOnce() -> R + Send) -> R {
     if (light && load.trees < TINY) || threads < 2 {
         return here(on_pool, step);
     }
+    let fewer = fewer(threads);
     if light
         && load.awake < SMALL
-        && let Some(half) = HALF.get_or_init(|| pool(threads / 2))
+        && fewer < threads
+        && let Some(half) = HALF.get_or_init(|| pool(fewer))
     {
         return half.install(|| attend::attended(step));
     }

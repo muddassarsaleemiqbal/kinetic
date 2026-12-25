@@ -1,7 +1,7 @@
 //! Where a step's work runs: a pool the caller chose is kept, whatever its size, and the global pool's size is read
 //! right wherever it is first read.
 
-use super::{APART, Load, Place, global_threads, here, place, run, wide};
+use super::{APART, Load, Place, fewer, global_threads, here, place, run, wide};
 
 /// A pool of `threads` threads (made here, so a test that cannot make one fails plainly).
 fn pool(threads: usize) -> rayon::ThreadPool {
@@ -46,7 +46,7 @@ fn wide_keeps_a_chosen_pool_and_widens_its_own() {
     .unwrap();
 }
 
-/// A few links in a few trees step on the calling thread, and a few hundred links on half the threads, but the same
+/// A few links in a few trees step on the calling thread, and a few hundred links on half the threads or four, but the same
 /// with people standing about, whose contact rows other threads can take, on all of them.
 #[test]
 fn people_standing_apart_step_on_every_thread() {
@@ -55,14 +55,18 @@ fn people_standing_apart_step_on_every_thread() {
         let on = |awake, trees, apart| run(Load { awake, trees, apart }, rayon::current_num_threads);
         assert_eq!(on(60, 4, 0), 1);
         assert_eq!(on(60, 4, APART), threads);
-        if threads >= 4 {
-            assert_eq!(on(850, 300, APART - 1), threads / 2);
-        }
+        assert_eq!(on(850, 300, APART - 1), threads.min(fewer(threads)));
         assert_eq!(on(850, 300, APART), threads);
         assert_eq!(pool(1).install(|| on(850, 300, APART)), 1);
     })
     .join()
     .unwrap();
+}
+
+/// Half the threads of a large machine, and four of a small one's.
+#[test]
+fn the_smaller_pool_has_four_threads_at_least() {
+    assert_eq!([2, 4, 6, 8, 10, 16].map(fewer), [4, 4, 4, 4, 5, 8]);
 }
 
 /// A step whose pool is kept awake gives what it gives, inside another's loop and after a panic too, and never waits for a thread

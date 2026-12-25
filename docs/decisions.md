@@ -36197,3 +36197,13 @@ into T2's serial two fifths, and the reach is taken out again: `CHANGE_REACH` st
 What is left for whoever next looks at T2: why `World::apart` costs 27 µs a party, and whether the ground's settling
 (the caving and the relaxation, which grew 7 and 16 times over as the field was rutted) can be
 made to work over what has moved rather than over all that is awake.
+
+## 1506. The smaller pool has four threads at least (`world/pool.rs`) (2026-12-25)
+
+**The gap.** A world of fewer than 4,000 awake links steps on half the machine's threads (§487), because on the owner's ten the short loops of one machine and of the collapse ran 14 and 15 % faster on five. On a machine of four threads, half are two, and the collapse waited on two threads for work that four finish.
+
+**Decision.** The smaller pool has half the threads or four, whichever is more; a machine with four or fewer steps every such world on all it has. On eight threads and more nothing changes, the owner's Mac among them, and no result does: where a step runs never shows in its bits.
+
+**Found.** On four cores, main at df685302 against it, 360 frames: G-collapse 419 to 266 ms a frame, its worst 1,163 to 766, the same hash. A-machine, B-pickups and F-everything are the same within the noise (medians of five runs each in turn, 0.94 to 0.98).
+
+**Tests.** `the_smaller_pool_has_four_threads_at_least`, `people_standing_apart_step_on_every_thread`.
