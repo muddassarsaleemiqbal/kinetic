@@ -37381,3 +37381,12 @@ In turn on one machine, same hashes: M1 27.4 to 22.5 ms (3 runs of 60 frames eac
 
 Test: four hundred craft with clutches, springs, brake shoes and drives, some refused, one locked, one row gone, step for step the
 same save whether put on one by one or together, in the order they were made and backwards.
+
+## 1558. A world whose moving parts may touch nothing looks for no contacts (`kn-physics` `world/apart.rs`; speed list S16) (2026-12-25)
+
+§1328 spares a machine alone in its world the contact search, by its one group. A world of shafts, each of which touches nothing by its layers,
+searched all the same: 4,000 of M1's, four times a frame, and the look ahead at what the drives do to them. It is spared now too, as long as
+no body that moves may touch anything by its layers and nothing was found before. The motion is the same to the bit; the whole save's hash is
+not, since the search's own books are in it. M1 18.3 to 17.6 ms (four runs of each in turn).
+
+Test: hinged blocks whose layers touch nothing swing as they do beside a loose block far off, for whose sake their world searches.

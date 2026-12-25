@@ -1,12 +1,15 @@
 //! A machine alone in its world, a car or a crane of a town stepped each by itself, touches nothing: all its parts are in one
 //! group, and bodies of one group do not touch. Its contact search, and the look ahead at what its drives do to its parts that
-//! goes before it (`kicks.rs`), took a fifth of a far car's step to find nothing.
+//! goes before it (`kicks.rs`), took a fifth of a far car's step to find nothing. Nor does anything touch in a world of shafts, whose
+//! layers let none of them ([`super::ContactLayers::NONE`]).
+
+use kn_body::Place;
 
 use super::World;
 
 impl World {
-    /// Whether none of its bodies may touch another: all of them in one group, and nothing found between them before. Looked for
-    /// when the world's structure has changed, which a body, a group and a joint's frame all do.
+    /// Whether none of its bodies may touch another: all of them in one group, or none that moves touching anything by its layers,
+    /// and nothing found between them before. Looked for when the world's structure has changed, which a body, a group and a joint's frame all do.
     pub(super) fn all_apart(&mut self) -> bool {
         let structure = self.structure();
         if let Some((at, apart)) = self.apart
@@ -18,7 +21,8 @@ impl World {
         let one = first != 0
             && self.groups.len() >= self.bodies.len()
             && self.groups.iter().take(self.bodies.len()).all(|&g| g == first);
-        let apart = one && self.contacts.pairs().is_empty();
+        let loose = |(i, b): (usize, &kn_body::BodyEntry)| matches!(b.place, Place::Link { .. }) && !self.untouched(i);
+        let apart = (one || !self.bodies.iter().enumerate().any(loose)) && self.contacts.pairs().is_empty();
         self.apart = Some((structure, apart));
         apart
     }
@@ -28,7 +32,7 @@ impl World {
 mod tests {
     use kn_math::DVec3;
 
-    use crate::{BodyDesc, BodyId, JointDesc, JointKind, Material, Pose, Settings, Shape, World};
+    use crate::{BodyDesc, BodyId, ContactLayers, JointDesc, JointKind, Material, Pose, Settings, Shape, World};
 
     /// Two blocks hinged to a third, all in group 1, swinging through one another.
     fn swinging() -> (World, BodyId) {
@@ -73,5 +77,29 @@ mod tests {
             alone.step();
             assert!(alone.pose(arm).unwrap().position.x > 0.05, "through the block");
         }
+    }
+    /// Parts of no group whose layers touch nothing look for nothing either, and move bit for bit as beside a block far off that may be
+    /// touched; until one of them may touch again.
+    #[test]
+    fn parts_that_touch_nothing_look_for_nothing() {
+        let shafts = || {
+            let (mut world, arm) = swinging();
+            for b in world.bodies().collect::<Vec<BodyId>>() {
+                world.set_group(b, 0);
+                world.set_contact_layers(b, ContactLayers::NONE);
+            }
+            (world, arm)
+        };
+        let ((mut alone, arm), (mut beside, same)) = (shafts(), shafts());
+        let far = Pose { position: DVec3::X * 50.0, ..Pose::IDENTITY };
+        beside.add_body(&BodyDesc::dynamic(Shape::cuboid(DVec3::splat(0.1)), Material::STEEL, far)).unwrap();
+        for _ in 0..240 {
+            alone.step();
+            beside.step();
+            assert_eq!(alone.pose(arm).unwrap(), beside.pose(same).unwrap());
+        }
+        assert!(alone.all_apart() && !beside.all_apart());
+        alone.set_contact_layers(arm, ContactLayers::DEFAULT);
+        assert!(!alone.all_apart());
     }
 }
