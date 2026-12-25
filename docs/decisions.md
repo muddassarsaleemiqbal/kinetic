@@ -36155,3 +36155,45 @@ outside the workspace, is not in `just ci`, and nothing in it is a dependency of
 falls within a second at 240 and at 960 steps, and stands at ten times the size with 1.8 mm. R3's card tower is open again until the scene is mended and stands.
 
 **What was not done.** No line of the engine was changed here. The sweeps, the split substeps and the broad phase belong to the owners of scenes G and H, and the tower and the arch to the owner of the contacts; the report tells them what was measured.
+
+## 1525. A step's edits are not worth parting more finely than they are (kn-terrain, kn-terrain-world) (2026-12-25)
+
+Tried and taken out again; the numbers are here so that nobody tries it twice.
+
+A step's edits are done side by side by parties of bodies whose ground cannot meet (§1279). The ground a party holds
+is the cells its edits name padded by `CHANGE_REACH`, 30 cells (3.75 m): 26 for how far soil pushed out of a rut can
+roll (`HEAPED`) and 4 for the seam of patches made round where it lands. Scene T2 drives 100 vehicles round a 500 m
+loop about 5 m from one another, so every vehicle's ground overlapped its neighbours', the overlap chained round
+the loop, the whole field came out as one party, and all of a step's 6,000 to 9,000 edits were done one after
+another. Timed at its plateau (20 frames after 300 on a cloud machine of four cores): 52.0 ms on one core, 38.7 on
+two, 29.4 on four, which by Amdahl is two fifths of the ground's work on one core.
+
+So each list of edits was made to say how far its own soil can roll: `World::roll_reach(edge, out, lift)` walked the
+ground exactly as `World::heap` does and gave back how far out the furthest cell it reads lies, at the flattest
+angle any of the eight soils lies at on that ground (28 deg dry, so no kind rolls further) and with the edge lifted
+by the depth of every rut the list presses (a rut can raise one cell beside it by no more than its own depth, all of
+its soil on that cell). The pad was that roll plus the seam, never more than `CHANGE_REACH`. It worked as meant: on
+the rutted field a rut's soil rolls one cell, the pads came out 2.4 patches wide, and the loop's 100 vehicles came
+out as 100 parties, with every scene's hash unmoved on all eleven and the §1279 test (thirty bodies, forty steps,
+one thread against four, the whole terrain equal to the tick) still passing.
+
+It was slower, by a third to a half, three times over:
+
+| T2 at its plateau, four cores | parties | ground a frame | user | CPU |
+| --- | --- | --- | --- | --- |
+| main | 1 | 25.9 to 28.7 ms | 20.8 to 24.1 s | 199 to 204 % |
+| a pad for each list | 100 | 36.1 ms | 29.5 s | 170 % |
+| the same, the sums cut to one pass and the angles read once a block | 100 | 36.1 ms | 24.0 s | 161 % |
+| the same, parties next to one another put together, three a thread | 12 | 44.1 ms | 24.0 s | 161 % |
+| the same, one party a thread | 4 | 37.0 ms | 20.3 s | 152 % |
+
+The last three do the same total work as main to within 2 %, so the reach's own sums and walks cost nothing to
+speak of. What they lose is on the clock, not in the work: the parted step runs at about 155 % of a core where main
+runs at 200 %. Lending a party its ground and taking it back costs some 27 µs on this machine, not the four the
+constant beside it assumes, and the pool's threads sleep between a step's loops (§1272), so a step that lends and
+gathers four to a hundred plots waits more than its parted edits save. Parting more finely is therefore not the way
+into T2's serial two fifths, and the reach is taken out again: `CHANGE_REACH` stands.
+
+What is left for whoever next looks at T2: why `World::apart` costs 27 µs a party, and whether the ground's settling
+(the caving and the relaxation, which grew 7 and 16 times over as the field was rutted) can be
+made to work over what has moved rather than over all that is awake.
