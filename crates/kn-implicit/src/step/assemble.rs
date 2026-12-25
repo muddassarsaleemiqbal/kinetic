@@ -11,6 +11,7 @@ use crate::body::Body;
 use crate::model::Settings;
 use crate::rows::{Contact, Frames, Rows, State, coupling_rows, joint_rows};
 use crate::solver::{Owner, Solver};
+use crate::step::steady::{carry_on, stiffen};
 use crate::step::{Fast, find};
 
 /// One of a contact's rows this pass: a unit axis of the world, its two turning arms about the body's centre (the
@@ -154,7 +155,7 @@ impl Solver {
                 h,
                 g,
             );
-            stiffen(bodies, (joints, &scratch.frames), ropes, group_of, pattern, factor, &mut scratch.stiffen_k, h);
+            stiffen(bodies, (joints, &scratch.frames), ropes, group_of, (pattern, factor), &mut scratch.stiffen_k, h);
             carry_on(bodies, group_of, (scratch, pattern), x);
             for (at, c) in drags.iter().filter_map(|(body, c)| Some((pattern.diag[group_of[*body]?], c))) {
                 factor.a[at].iter_mut().zip(c.as_flattened()).for_each(|(to, c)| *to += h * c);
@@ -219,26 +220,6 @@ fn lay_edge(blk: &mut [f64; 36], group: &Rows, slot: usize, transposed: bool) {
         for (c, &v) in row[slot].iter().enumerate() {
             blk[if transposed { c * 6 + r } else { r * 6 + c }] = v;
         }
-    }
-}
-
-/// Puts on the right side what each body brings with the inertia [`stiffen`] added to it, its speed the mean of the last two steps'. With
-/// nothing there it was a brake: a bar swung about its end by 5 N m went no faster than 49 rad/s. With the last speed alone it
-/// neither damps nor holds back what it is there to steady, and a light chain under 50 t gained 140 kJ; the mean damps what swings from
-/// step to step and lets the rest go.
-fn carry_on(
-    bodies: &[Body],
-    group_of: &[Option<usize>],
-    (scratch, pattern): (&mut crate::solver::Scratch, &crate::kkt::Pattern),
-    x: &mut [f64],
-) {
-    for ((b, g), &(lin, ang)) in bodies.iter().zip(group_of).zip(&scratch.stiffen_k) {
-        let Some(g_idx) = *g else { continue };
-        let (p, l) = ((b.v + b.prev_v) * (0.5 * lin), (b.w + b.prev_w) * (0.5 * ang));
-        let to = &mut scratch.base_rhs[g_idx];
-        to.iter_mut().zip([p.x, p.y, p.z, l.x, l.y, l.z]).for_each(|(to, more)| *to += more);
-        let o = pattern.offset[g_idx];
-        x[o..o + 6].copy_from_slice(to);
     }
 }
 
@@ -463,65 +444,6 @@ fn fill(
                 unit.fill(group);
             }
             None
-        }
-    }
-}
-
-/// Local geometric stiffness (after Andrews, Teichmann and Kry, "Geometric stiffness for real-time constrained
-/// multibody dynamics", 2017): each joint's and taut span's last force `F` at lever `r` stiffens its bodies by
-/// `h² |F| |r|` in rotation (a bound on `[F]×[r]×`) and a span its ends by `h² T / L` in translation. Only the part of
-/// a body's total beyond its own inertia (or mass) is added: below that the explicit stiffness is stable at the step
-/// and adding it would only slow the motion; above it a light body carrying a heavy load would go unstable. Leaves in
-/// `k` what it added to each body.
-#[expect(clippy::too_many_arguments, reason = "internal assembly helper over split Solver fields")]
-fn stiffen(
-    bodies: &[Body],
-    (joints, frames): (&[crate::rows::Joint], &[Frames]),
-    ropes: &[crate::rope::Rope],
-    group_of: &[Option<usize>],
-    pattern: &crate::kkt::Pattern,
-    factor: &mut crate::kkt::Factor,
-    k: &mut Vec<(f64, f64)>,
-    h: f64,
-) {
-    k.clear();
-    k.resize(bodies.len(), (0.0, 0.0));
-    let mut add = |i: usize, lin: f64, ang: f64| {
-        if let Some(e) = k.get_mut(i) {
-            e.0 += lin;
-            e.1 += ang;
-        }
-    };
-    for (j, at) in joints.iter().zip(frames) {
-        let f = j.force.length();
-        if f > 0.0 {
-            add(j.a, 0.0, h * h * f * at.ra.length());
-            add(j.b, 0.0, h * h * f * at.rb.length());
-        }
-    }
-    for rope in ropes {
-        for (i, s) in rope.spans.iter().enumerate() {
-            let t = -s.impulse / h;
-            let len = (s.b - s.a).length();
-            if !s.taut || t <= 0.0 || len <= 0.0 {
-                continue;
-            }
-            for (node, end) in [(i, s.a), (i + 1, s.b)] {
-                let Some(n) = rope.nodes.get(node) else { continue };
-                let Some(b) = bodies.get(n.body) else { continue };
-                add(n.body, h * h * t / len, h * h * t * (end - b.x).length());
-            }
-        }
-    }
-    for (i, (b, more)) in bodies.iter().zip(k.iter_mut()).enumerate() {
-        let Some(g) = group_of[i] else { continue };
-        let least = b.inertia.x_axis.x.min(b.inertia.y_axis.y).min(b.inertia.z_axis.z);
-        let (lin, ang) = ((more.0 - b.mass).max(0.0), (more.1 - least).max(0.0));
-        *more = (lin, ang);
-        let blk = &mut factor.a[pattern.diag[g]];
-        for d in 0..3 {
-            blk[d * 6 + d] += lin;
-            blk[(3 + d) * 6 + 3 + d] += ang;
         }
     }
 }

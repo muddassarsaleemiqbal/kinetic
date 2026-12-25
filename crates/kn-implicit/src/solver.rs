@@ -96,6 +96,11 @@ pub(crate) struct Scratch {
     pub old_contacts: Vec<Contact>,
     pub old_kkt: Vec<(DVec3, DVec3)>,
     pub stiffen_k: Vec<(f64, f64)>,
+    /// The joints' forces as a solve leaves them, and what they ask of each body (`step/steady.rs`).
+    #[serde(skip)]
+    pub forces: Vec<DVec3>,
+    #[serde(skip)]
+    pub asked: Vec<(f64, f64)>,
     /// Pass-0 body diagonal blocks (mass + inertia + stiffen) and momentum RHS, reused across active-set passes.
     #[serde(with = "kn_save::array::vec")]
     pub base_diag: Vec<[f64; 36]>,

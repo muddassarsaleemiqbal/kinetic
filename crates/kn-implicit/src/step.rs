@@ -6,6 +6,7 @@ mod assemble;
 mod check;
 mod relax;
 pub(crate) mod spin;
+mod steady;
 #[cfg(test)]
 mod tests;
 mod whip;
@@ -82,7 +83,7 @@ impl Solver {
         x.clear();
         x.resize(self.pattern.unknowns, 0.0);
         if self.pattern.unknowns > 0 {
-            kn_math::profile::phase("implicit: kkt", || self.run_kkt_passes(&free, &mut x));
+            kn_math::profile::phase("implicit: kkt", || self.solve_tight(&free, &mut x));
             self.follow_whips(&mut x);
         }
         self.relax_deep_contacts(&free, &mut x);
@@ -285,13 +286,7 @@ impl Solver {
             let moves = [j.a, j.b].iter().any(|&i| self.bodies.get(i).is_some_and(|b| !b.fixed));
             let o = self.pattern.offset.get(first + j.group).copied().unwrap_or(0);
             if moves {
-                let (axes, na) = frames.anchor_axes(j.kind);
-                j.force = axes
-                    .iter()
-                    .take(na)
-                    .enumerate()
-                    .map(|(k, &t)| t * (-x.get(o + k).copied().unwrap_or(0.0) / h))
-                    .sum();
+                j.force = steady::force_in((j, frames), x.get(o..).unwrap_or(&[]), h);
                 if track_reactions {
                     j.reaction_at = j.anchor_world(&self.bodies);
                     let (rf, rm) = joint_reaction(

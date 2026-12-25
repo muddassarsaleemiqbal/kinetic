@@ -1,6 +1,6 @@
 //! The spike's own gates on small machines: a pendulum's period and energy, a light chain holding a load ten thousand
 //! times heavier, a rotor at 3,600 rpm and a free body tumbling, a box held on a slope by friction for a minute, a
-//! four-bar loop's closure and a rope's stretch.
+//! four-bar loop's closure, a rope's stretch, and a jerked chain sling.
 #![expect(clippy::as_conversions, reason = "test arithmetic on small counts")]
 
 use kn_geom::Shape;
@@ -711,4 +711,70 @@ fn dynamic_mass_external_force_add_body_and_reactions() {
     let gy: f64 = loads.iter().map(|l| l.force.y).sum();
     let piece_weight = 4.0 * s.gravity().length();
     assert!((gy - piece_weight).abs() < 1.0, "ground reaction {gy:.2} vs {piece_weight:.2}");
+}
+
+/// A ball between `parent` and `child` at `at`.
+fn ball(m: &Model, parent: usize, child: usize, at: DVec3) -> JointDesc {
+    let inside = |i: usize| m.bodies[i].rotation.inverse() * (at - m.bodies[i].position);
+    JointDesc {
+        kind: Kind::Ball,
+        anchor_parent: inside(parent),
+        frame_parent: m.bodies[parent].rotation.inverse(),
+        anchor_child: inside(child),
+        frame_child: m.bodies[child].rotation.inverse(),
+        ..hinge(m, parent, child, at)
+    }
+}
+
+/// A concrete block of 4.6 t on four legs of nineteen 0.9 kg links under a hook 3 m below a fixed point.
+fn sling(speed: DVec3, turning: DVec3) -> Model {
+    let mut m = Model::default();
+    m.bodies.push(body(1.0, DVec3::Y * 3.0, true));
+    let mut hook = body(500.0, DVec3::Y * 0.2, false);
+    hook.inertia = DVec3::splat(30.0);
+    m.bodies.push(hook);
+    m.joints.push(ball(&m, 0, 1, DVec3::Y * 3.0));
+    let top = DVec3::Y * -0.8;
+    let mut load = body(4_600.0, top - DVec3::Y * 0.4, false);
+    load.inertia = DVec3::new(0.8 * 0.8 + 1.2 * 1.2, 4.0 + 1.44, 4.0 + 0.64) * (4_600.0 / 12.0);
+    (load.velocity, load.angular_velocity) = (speed, turning);
+    m.bodies.push(load);
+    for (x, z) in [(-0.9, -0.5), (0.9, -0.5), (0.9, 0.5), (-0.9, 0.5)] {
+        let (from, to) = (DVec3::new(x * 0.1, 0.0, z * 0.1), top + DVec3::new(x, 0.0, z));
+        let step = (to - from) / 19.0;
+        let mut last = 1;
+        for k in 0..19 {
+            let at = from + step * f64::from(k);
+            let mut link = body(0.9, at + step * 0.5, false);
+            link.inertia = DVec3::new(7e-4, 1.8e-4, 7e-4);
+            link.rotation = DQuat::from_rotation_arc(DVec3::Y, step.normalize());
+            m.bodies.push(link);
+            m.joints.push(ball(&m, last, m.bodies.len() - 1, at));
+            last = m.bodies.len() - 1;
+        }
+        m.joints.push(ball(&m, last, 2, to));
+    }
+    m
+}
+
+/// A sling that is jerked: its legs go slack and snap tight, 200 N to 200 kN from one step to the next, on links of 0.9 kg. Whatever the
+/// step it holds, and what swings only loses energy.
+#[test]
+fn a_jerked_sling_holds_its_load() {
+    for (hz, speed) in [240.0, 120.0, 60.0, 30.0].into_iter().flat_map(|hz| [0.7, 1.2, 3.0].map(|v| (hz, v))) {
+        let m = sling(DVec3::new(speed, 0.0, 0.3), DVec3::Y * 0.3);
+        let mut s = Solver::new(&m, Settings { step: 1.0 / hz, ..Settings::default() });
+        let e0 = s.energy();
+        let (mut most, mut gap) = (f64::NEG_INFINITY, 0.0_f64);
+        for _ in 0..6 * hz as usize {
+            s.step();
+            (most, gap) = (most.max(s.energy() - e0), gap.max(s.widest_gap()));
+        }
+        eprintln!(
+            "sling at {hz} Hz, {speed} m/s: {most:.0} J at most, {:.0} J at the end, gap {gap:.1e} m",
+            s.energy() - e0
+        );
+        assert!(most < 0.0 && s.energy() - e0 > -0.35 * 2_550.0 * (speed * speed + 0.09), "{most} J at {hz} Hz");
+        assert!(gap < 0.01, "{gap} m at {hz} Hz");
+    }
 }

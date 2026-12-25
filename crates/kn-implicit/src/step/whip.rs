@@ -14,6 +14,8 @@ use crate::solver::Solver;
 
 /// How much further or less a body may turn in the step than was reckoned with, radians, its spin about its own axle aside.
 const TURNED: f64 = 0.02;
+/// The least each reckoning has to draw in by to be kept.
+const DRAWS: f64 = 0.7;
 /// How often it is reckoned again.
 const ROUNDS: usize = 8;
 
@@ -23,6 +25,7 @@ impl Solver {
         let h = self.settings.step;
         let mut reckoned: Vec<DVec3> = Vec::new();
         let mut last = f64::INFINITY;
+        let mut kept: Vec<f64> = Vec::new();
         let mut dx = core::mem::take(&mut self.scratch.dx);
         for _ in 0..ROUNDS {
             let rest = |i: usize, w: DVec3| {
@@ -37,10 +40,16 @@ impl Solver {
                 (rest(i, self.velocity(i, x).1) - rest(i, was(i))).length() * h
             };
             let most = self.joints.iter().flat_map(|j| [j.a, j.b]).map(off).fold(0.0, kn_math::det::max);
-            // One that goes further off each time is past what a step can follow.
-            if most <= TURNED || most >= last || most.is_nan() {
+            // One that does not draw in is past what a step can follow: what it was before stands.
+            if last.is_finite() && (most.is_nan() || most > DRAWS * last) {
+                x.copy_from_slice(&kept);
                 break;
             }
+            if most <= TURNED || most.is_nan() {
+                break;
+            }
+            kept.clear();
+            kept.extend_from_slice(x);
             last = most;
             dx.clear();
             dx.resize(self.pattern.unknowns, 0.0);
