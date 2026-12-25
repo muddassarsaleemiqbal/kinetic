@@ -36125,6 +36125,18 @@ The alternative was to wait for the owners, or to make the reader generic over a
 share. Waiting left six of eight rows unprovable overnight; a shared trait would mean changing six designs' scene
 types to satisfy a test, which is the test wagging the engine.
 
+## 1562. A slide's metres are counted as radians when the step asks how fine it must be (`kn-physics` `world/step.rs`, `substeps_needed`; issue #43's last seed; gate row S9) (2026-12-25)
+
+**Found.** Issue #43's one open seed, 4000017047, reproduced today on `b5e30b41`: it fails at step 79 with 207,825 J where it had 174,762, on a scale of 187,658. **At four times the substeps it holds every invariant, and at sixteen times too**, so §1357's reading that it wants shorter steps rather than another solve is right, and the question is only why the engine does not know it wants them.
+
+`substeps_needed` takes each tree's largest `l.qd.length()` over its links and the root's own turn, and asks `substeps_for` for the substeps that keeps it under `MAX_TURN`, 0.25 radians a substep. A link on a **slide** has a `qd` in metres a second, and it is held to the same 0.25 as a hinge's radians. This world's heaviest body, 689.6 kg, slides at about 50 m/s; at 1/240 s that is 0.208 of a metre a substep, which passes the 0.25 as though it were an angle, so the early return fires and the step is never split. §1357 measured that the hinge and the slide together turn the linkage near 3 radians a step, twelve times the bound the test believes it is holding.
+
+**Decision.** Record it rather than mend it here, because the mend is a change to the test every step of every scene runs, and the speed phase is open. What a mend has to decide, and it is a design question and not a line: a slide has no natural angle, so the bound on it has to come from the geometry it carries, such as the body's own extent or the reach to the next joint, and whatever is chosen will split steps in scenes that are not splitting today. Measure the cost on the twelve core scenes before it lands.
+
+**Rejected.** Giving the spring rows' ringing damping to sliding rows as well as turning ones (`external.rs`, `at.turns && within`): tried today and the seed fails identically, 207,825 J against 207,825, so the energy is not coming in through that door.
+
+**Left.** The seed itself, and gate row S9 with it, since the row asks for no open bug on a core label. Whoever owns the substep rule should take it; everything measured above is in this decision and nothing of it is on a branch.
+
 ## 1560. Kinetic beside five open engines: how they were compared, and what it showed (`tools/beside/`; roadmap step 1.46, gate rows R6, F4 and R3) (2026-12-25)
 
 **What was decided.** Kinetic, Box3D, Jolt, Rapier, MuJoCo and Project Chrono read the same scene files, each by a small program of its own in `tools/beside/`. That folder is
