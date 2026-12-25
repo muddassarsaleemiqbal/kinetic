@@ -6,12 +6,15 @@ const OFFSET: u64 = 1023;
 /// 2⁶⁴, past which nothing fits a `u64`.
 const PAST: f64 = 18_446_744_073_709_551_616.0;
 
-/// 2⁵² and half as much again: added to a number under [`NEAR`], either way, it leaves the nearest whole number in the last bits of the sum's fraction, past
+/// 2⁵² and half as much again: added to a number from −[`NEAR`] up to [`LAST`], it leaves the nearest whole number in the last bits of the sum's fraction, past
 /// the first, which stands for 2⁵¹ (Warren, *Hacker's Delight*, 2nd ed., 2013, §17-3).
 const HALFWAY: f64 = 6_755_399_441_055_744.0;
 const NEAR: f64 = 2_251_799_813_685_248.0;
+/// The top of that range, 2⁵¹ − 1: the sum has to stay under 2⁵³, where a float still holds every whole number, and the last half unit below 2⁵¹ rounds the
+/// sum up to 2⁵³ itself, whose own bits then read as −2⁵¹ (the ground's own test, `whole_numbers_are_read_off_a_floats_bits`).
+const LAST: f64 = 2_251_799_813_685_247.0;
 
-/// The whole number at or under `x`, which is less than [`NEAR`] either way: most are, and this takes a fifth of the work of reading its bits.
+/// The whole number at or under `x`, which lies from −[`NEAR`] up to [`LAST`]: most do, and this takes a fifth of the work of reading its bits.
 #[inline]
 fn near(x: f64) -> i64 {
     let sum = x + HALFWAY;
@@ -39,7 +42,7 @@ fn split(x: f64) -> Option<(u64, bool)> {
 #[inline]
 #[must_use]
 pub fn floor_u64(x: f64) -> Option<u64> {
-    if (0.0..NEAR).contains(&x) {
+    if (0.0..LAST).contains(&x) {
         return Some(near(x).cast_unsigned());
     }
     split(x).map(|(n, _)| n)
@@ -49,7 +52,7 @@ pub fn floor_u64(x: f64) -> Option<u64> {
 #[inline]
 #[must_use]
 pub fn floor_i64(x: f64) -> Option<i64> {
-    if x.abs() < NEAR {
+    if (-NEAR..LAST).contains(&x) {
         return Some(near(x));
     }
     if x >= 0.0 {
@@ -75,6 +78,19 @@ mod tests {
             assert_eq!(floor_u64(x + 0.5), Some(n));
             let under = n - if k > 53 { 1 << (k - 53) } else { 1 };
             assert_eq!(floor_u64(f64::from_bits(x.to_bits() - 1)), Some(under), "{k}");
+        }
+        // Either side of the fast path's own ends, where the sum it adds is about to lose its last bit.
+        // `below` is the whole number under `-x`, one further down where `x` carries a half.
+        let ends = [
+            (LAST - 0.5, 2_251_799_813_685_246_i64, -2_251_799_813_685_247_i64),
+            (LAST, 2_251_799_813_685_247, -2_251_799_813_685_247),
+            (NEAR, 2_251_799_813_685_248, -2_251_799_813_685_248),
+        ];
+        for (x, n, below) in ends {
+            let next = f64::from_bits(x.to_bits() + 1);
+            assert_eq!((floor_u64(x), floor_i64(x)), (Some(n.cast_unsigned()), Some(n)), "{x}");
+            assert_eq!(floor_i64(-x), Some(below), "{x}");
+            assert_eq!((floor_u64(next), floor_i64(next)), (Some(n.cast_unsigned()), Some(n)), "over {x}");
         }
         for (x, n) in [(-0.25, -1), (-1.0, -1), (-1.5, -2), (-3e9, -3_000_000_000), (-5e-324, -1)] {
             assert_eq!((floor_u64(x), floor_i64(x)), (None, Some(n)), "{x}");

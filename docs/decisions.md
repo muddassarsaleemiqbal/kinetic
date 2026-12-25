@@ -35363,3 +35363,17 @@ Every number stays as it was, bit for bit, in all eleven terrain and traction sc
 - **A dozer's** blade and tracks look, and tell what they did, side by side, for a site with fewer machines than the computer has cores.
 
 **What it bought**, the least of three or four runs in turn, before the last three: T2's ground 13.4 to 11.6 ms a frame, T6's 25.9 to 19.5 (main's 25.5).
+
+## §1479 A float just under 2⁵¹ read as its own negative (`kn-units`, `whole.rs`) (2026-12-25, a fault, gate row W3)
+
+**What was wrong.** §1271 reads the whole number at or under a float off the float's own bits, so that the ground's cells are the same on every machine. Most numbers take
+the quick way (Warren, *Hacker's Delight*, 2nd ed., 2013, §17-3): add 1.5·2⁵² and the nearest whole number is left in the sum's own last 52 bits. That holds while the sum
+stays under 2⁵³, where a float still carries every whole number. The guard was the wrong one: it let through anything under 2⁵¹, and for the last half unit below 2⁵¹ the
+sum rounds up to 2⁵³ itself, whose bits read as −2⁵¹. So 2251799813685247.75 came back as 18444492273895866367, and the same float read as a signed number came back
+one lower than nought ought to allow.
+
+**What it cost.** Nothing that has been played: the ground reads cells of a few million and a body's place is metres. It is a wrong answer at a size the engine does not
+reach, like the hang in the broad phase mended with it, and it was found by this crate's own test, which walks every power of two.
+
+**What was done.** The quick way is used from −2⁵¹ up to 2⁵¹ − 1 (`LAST`), and anything above that is read bit by bit, which is exact at any size up to 2⁶⁴. The test now
+walks both ends of that range, the float either side of each, and the whole number under each end's negative, which is one lower where the end carries a half.
