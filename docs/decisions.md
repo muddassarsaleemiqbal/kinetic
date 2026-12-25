@@ -37018,6 +37018,16 @@ from the change (§1530's measurement of the rope path is the nearest precedent)
 **Rejected.** Reading the split per body rather than per island, which the contact graph forbids: two bodies in
 contact at different rates meet each other at the wrong mass.
 
+**What of it is actually reachable, read against §1530.** The 64 % and 49 % above are the ideal, each tree given
+exactly what it asked for. The machinery that exists does not reach it, and §1530 measured why on this same scene
+earlier today: the fine set closes over its neighbours, which takes 450.6 of G's 689.7 awake trees, two thirds of
+them, and a multirate step costs the whole world once plus the set `n` times, so the ceiling there was about a
+tenth. The obstacle is the closure, not the guard. That was checked again here: lifting
+`lone_fast_set`'s refusal past half the world changes nothing in G, because G's ropes refuse the set first, and
+with them gone the closure would still swallow two thirds of it. So anyone building this should know they are
+chasing a tenth with today's interface, and that the 64 % needs two islands in contact to be steppable at
+different rates, which is the research and not the plumbing.
+
 **Left.** The counter itself stays in `step.rs` under the profile, so whoever builds this can see the gap close.
 ## 1486. Where the everything scene's climb came from (`kn-physics::world::sleep`)
 
