@@ -8,7 +8,7 @@
 //! Nothing is added up twice either. A node's diagonal is what its diagonal entry in the matrix holds, and Newton's right-hand side is the
 //! flows' sum turned round, as long as no element limits its step and is stamped elsewhere than at the potentials (`Limit`).
 
-use super::Component;
+use super::{Component, radial};
 use crate::Scalar;
 use crate::element::{Element, Limit};
 
@@ -50,7 +50,7 @@ impl<S: Scalar> Component<S> {
     /// network reports it unconverged every step from then on (the fuzzer's seed 2000274: an arc drawing 96 A with
     /// the battery behind it giving none).
     pub(super) fn ask_what_bends(&mut self, all: &[Box<dyn Element<S>>]) {
-        let (mut any, mut changed) = (false, !self.bends.found);
+        let (mut any, mut changed) = (false, false);
         for (flag, &g) in self.nl_flags.iter_mut().zip(&self.elements) {
             let bends = all.get(g).is_some_and(|e| e.nonlinear());
             changed |= *flag != bends;
@@ -59,7 +59,18 @@ impl<S: Scalar> Component<S> {
         }
         self.nonlinear = Some(any);
         if changed {
+            self.plan_again(all);
+        }
+        if changed || !self.bends.found {
             self.sort_out(all);
+        }
+    }
+
+    /// A radial part's elements sorted out afresh for its own path too ([`radial`]), which goes back only to those that bend: an arc it held for
+    /// straight took the one solve made where it had not yet struck, and in that step passed 20 kA that nothing gave it.
+    pub(super) fn plan_again(&mut self, all: &[Box<dyn Element<S>>]) {
+        if self.radial.is_some() {
+            self.radial = radial::plan(self.nodes.len(), &self.elements, all, &self.terms, &self.nl_flags);
         }
     }
 

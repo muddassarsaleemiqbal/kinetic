@@ -17,6 +17,8 @@ use kn_units::{Meters, MetersPerSecond, Newtons, Radians, Seconds};
 const FORMS: f64 = 1.1;
 const G: f64 = 9.806_65;
 const DAY: f64 = 86_400.0;
+/// The angle to the flow, rad, past which a pier's nose no longer counts (HEC-18, §7.2: 5°).
+const ASKEW: f64 = 5.0 * core::f64::consts::PI / 180.0;
 /// The slowest water over the bed's own critical speed that starts a hole.
 const STARTS: f64 = 0.5;
 /// The share of a raft that counts ([`Raft`]); its drag coefficient where it blocks less than a third of the river (A. C. Parola, C. J. Apelt and M. A. Jempson, NCHRP Report 445, 2000); and water's density.
@@ -113,12 +115,15 @@ impl Stream {
             return Meters::new(0.0);
         }
         let quick = speed / det::sqrt(G * depth);
+        let skew = pier.skew.value().abs();
+        // The rule's own: past 5 degrees the length says it all, and no nose helps or hinders.
         let nose = match pier.nose {
+            _ if skew > ASKEW => 1.0,
             Nose::Square => 1.1,
             Nose::Round => 1.0,
             Nose::Sharp => 0.9,
         };
-        let (sin, cos) = det::sin_cos(pier.skew.value().abs());
+        let (sin, cos) = det::sin_cos(skew);
         let long = det::min(pier.long.value() / wide, 12.0);
         let skewed = det::pow(cos + long * sin, 0.65);
         let share = 2.0 * nose * skewed * FORMS * det::pow(wide / depth, 0.65) * det::pow(quick, 0.43);
@@ -192,6 +197,11 @@ mod tests {
         assert!((straight - 2.71).abs() < 0.02 && (askew / straight - 1.69).abs() < 0.01);
         assert!((flood.critical().value() - 0.983).abs() < 0.005);
         assert!(stream(4.0, 0.45, 0.002).digs(&PIER).value() <= 0.0);
+        // A sharp nose saves a tenth where the water comes straight at it, and nothing where it comes 15° askew.
+        let sharp = |skew: f64| flood.digs(&Pier { nose: Nose::Sharp, skew: Radians::new(skew.to_radians()), ..PIER });
+        assert!(
+            (sharp(0.0).value() / straight - 0.9).abs() < 1e-12 && (sharp(15.0).value() / askew - 1.0).abs() < 1e-12
+        );
     }
 
     /// Logs 7 m long, 1.2 m deep in 4 m of water at 2.5 m/s make 1.2 m of pier `(0.468 · 7 + 3.532 · 1.2) / 4`, 1.88 m, and the hole `1.566^0.65` as deep, 1.34 times. They drag with `0.9 · 1000 · 6.25 · 8.4`, 47 kN. A raft twice as long as the water is deep counts for less.

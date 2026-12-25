@@ -484,3 +484,23 @@ fn a_cars_fuse_burns_on_behind_four_hundred_volts() {
     };
     assert!(!run(189, long).0);
 }
+
+/// The step a blade melts behind 400 V, and every step it burns on: what its arc passes is what the load beyond it draws, though a line of a
+/// battery, a fuse and a load is solved from its leaves, and only what bends is gone back to.
+#[test]
+fn an_arc_passes_no_more_than_it_is_given_from_the_step_it_strikes() {
+    let mut net = Network::<f64>::default();
+    let (pos, a) = (net.node(Domain::Electric), net.node(Domain::Electric));
+    let charge = Coulombs::from_amp_hours(600.0);
+    net.add(Battery::lead_acid(pos, Node::REFERENCE, 189, Ohms::new(0.25), charge));
+    let fuse = net.add(Fuse::blade(pos, a, Amps::new(5.0)));
+    let load = net.add(Resistor::new(a, Node::REFERENCE, Ohms::new(0.25)));
+    let mut burnt = 0;
+    for _ in 0..60 {
+        assert!(net.step(DT).unwrap().converged);
+        let (through, beyond) = (net.get(fuse).unwrap().current().value(), net.get(load).unwrap().current().value());
+        assert!(close(through, beyond, 1e-6), "{through} A in, {beyond} A out");
+        burnt += i32::from(net.get(fuse).unwrap().arcing().0);
+    }
+    assert!(burnt > 30 && net.radial_solves().0 > 50, "{burnt} {:?}", net.radial_solves());
+}

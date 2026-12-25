@@ -35,9 +35,9 @@ pub struct Billow {
     pub wide: [f64; 2],
     /// The particles in it.
     pub mass: Kilograms,
-    /// Where it left, how long ago, s, and its buoyancy flux.
-    from: DVec3,
+    /// How long ago it left, s, how far the wind has carried it since, m, and its buoyancy flux.
     age: f64,
+    run: f64,
     flux: f64,
 }
 
@@ -49,9 +49,8 @@ impl Billow {
         PerMeter::new(HIDES * self.mass.value() / (det::pow(TAU, 1.5) * side * side * high))
     }
 
-    /// Where it is and how wide, `age` seconds on, in a wind of `speed` along `way`.
-    fn stands(&self, age: f64, way: DVec3, speed: f64) -> (DVec3, [f64; 2]) {
-        let along = speed * age;
+    /// How high over where it left and how wide it is once a wind of `speed` has carried it `along`.
+    fn stands(&self, along: f64, speed: f64) -> (f64, [f64; 2]) {
         let ends = if self.flux < 55.0 { 49.0 * det::pow(self.flux, 0.625) } else { 119.0 * det::pow(self.flux, 0.4) };
         let rises = det::min(along, ends);
         let up = 1.6 * det::pow(self.flux * rises * rises, 1.0 / 3.0) / speed;
@@ -60,7 +59,7 @@ impl Billow {
         let wide = |air: f64| det::sqrt(own * own + taken * taken + air * air);
         let (side, high) =
             (0.08 * along / det::sqrt(1.0 + 1e-4 * along), 0.06 * along / det::sqrt(1.0 + 1.5e-3 * along));
-        (self.from + way * along + DVec3::Y * up, [wide(side), wide(high)])
+        (up, [wide(side), wide(high)])
     }
 }
 
@@ -102,16 +101,28 @@ impl Smoke {
                 let flux = LIFTS * (1.0 - RADIANT) * given / self.waited;
                 let mass = Kilograms::new(YIELD * given / GIVES);
                 if mass.value() > 0.0 {
-                    self.puffs.push(Billow { at: from, goes: DVec3::ZERO, wide: [1.0; 2], mass, from, age: 0.0, flux });
+                    self.puffs.push(Billow {
+                        at: from,
+                        goes: DVec3::ZERO,
+                        wide: [1.0; 2],
+                        mass,
+                        age: 0.0,
+                        run: 0.0,
+                        flux,
+                    });
                 }
             }
             self.waited = 0.0;
         }
         for puff in &mut self.puffs {
             puff.age += dt.value();
-            let (at, wide) = puff.stands(puff.age, way, speed);
-            puff.goes = (at - puff.at) / dt.value();
-            (puff.at, puff.wide) = (at, wide);
+            // It goes on from where it is: a wind that turns bends the plume and does not swing it round whole.
+            let was = puff.run;
+            puff.run += speed * dt.value();
+            let ((before, _), (up, wide)) = (puff.stands(was, speed), puff.stands(puff.run, speed));
+            let on = way * (puff.run - was) + DVec3::Y * (up - before);
+            puff.goes = on / dt.value();
+            (puff.at, puff.wide) = (puff.at + on, wide);
         }
         self.puffs.retain(|p| p.age < KEPT);
     }
@@ -141,7 +152,20 @@ impl Smoke {
 mod tests {
     use super::*;
 
-    /// 10 MW in 5 m/s: 56.7 m⁴/s³ of buoyancy by hand with the 0.65 of it that the air takes, so 100 m on the smoke stands `1.6 (F · 10⁴)^⅓ / 5` = 26.5 m up; and it holds 4.5 g for each second.
+    /// The wind turns: smoke 100 m off goes on from there, and only what leaves after it goes the new way from the start.
+    #[test]
+    fn a_turning_wind_bends_it() {
+        let dt = Seconds::new(0.5);
+        let mut smoke = Smoke::default();
+        (0..40).for_each(|_| smoke.step([(DVec3::ZERO, Watts::new(10e6))], DVec3::X * 5.0, dt));
+        (0..20).for_each(|_| smoke.step([(DVec3::ZERO, Watts::new(10e6))], DVec3::Z * 5.0, dt));
+        let at = |age: f64| smoke.puffs().iter().find(|p| (p.age - age).abs() < 1e-9).unwrap().at;
+        assert!((at(25.0) - DVec3::new(75.0, at(25.0).y, 50.0)).length() < 1e-9, "{}", at(25.0));
+        assert!((at(5.0) - DVec3::new(0.0, at(5.0).y, 25.0)).length() < 1e-9, "{}", at(5.0));
+        assert!(smoke.puffs().iter().all(|p| p.goes.length() < 8.0));
+    }
+
+    /// 10 MW in 5 m/s: 61.8 m⁴/s³ of buoyancy by hand with the 0.7 of it that the air takes, so 100 m on the smoke stands `1.6 (F · 10⁴)^⅓ / 5` = 27.3 m up; and it holds 4.5 g for each second.
     #[test]
     fn it_rises_by_its_heat_and_leans_with_the_wind() {
         let (wind, dt) = (DVec3::X * 5.0, Seconds::new(0.5));

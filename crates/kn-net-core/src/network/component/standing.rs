@@ -142,15 +142,20 @@ impl<S: Scalar> Component<S> {
         if self.standing.ctx.is_none() || self.nonlinear != Some(false) {
             return false;
         }
+        let mut changed = false;
         for k in self.maybe_changed(|_, _| true) {
             let bends = self.elements.get(k).and_then(|&g| around.all.get(g)).is_some_and(|e| e.nonlinear());
             if let Some(flag) = self.nl_flags.get_mut(k).filter(|flag| **flag != bends) {
                 *flag = bends;
-                self.bends.forget();
+                changed = true;
             }
             if bends {
                 self.nonlinear = Some(true);
             }
+        }
+        if changed {
+            self.bends.forget();
+            self.plan_again(around.all);
         }
         true
     }
