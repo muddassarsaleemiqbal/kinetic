@@ -253,6 +253,32 @@ fn per04c_walking_drag_in_the_world() {
     assert!(in_mud.distance > 4.0, "{}", in_mud.distance);
 }
 
+/// The same footprint with 25 kg in the hands is pressed by the two weights together, and costs as much more.
+#[test]
+fn a_load_presses_the_footprints_deeper() {
+    use crate::ground::{Underfoot, walking_drag};
+    let snow = Underfoot::Soil(&kn_terrain_soil::SoilKind::Snow.params().sinkage);
+    let load = 25.0;
+    let drag = |carries: bool| {
+        let (mut world, mut person) = standing_on(DVec3::Y);
+        stand(&mut world, &mut person, 240);
+        let _ = walk(&mut world, &mut person, 1.0, 2.0, &|_, _| 0.0);
+        if carries {
+            let crate_ = person.body(Segment::HandLeft).expect("hand");
+            person.carry(Some((crate_, kn_units::Kilograms::new(load))));
+        }
+        person.drag_underfoot(&mut world, snow, DVec3::X).value()
+    };
+    let more = drag(true) / drag(false);
+    let layout = Layout::standing(Build::REFERENCE);
+    let sole = kn_person_balance::sole::BootSole::of(&layout);
+    let alone = layout.build.mass().value();
+    let print = |m: f64| walking_drag(&sole, snow, m * kn_person_balance::lipm::G, kn_units::Meters::new(0.7)).value();
+    let want = print(alone + load) / print(alone);
+    println!("{more:.4} times the drag, {want:.4} by the law");
+    assert!(want > 1.1 && (more - want).abs() < 1e-9);
+}
+
 /// Walking 8 s in snow the boot sinks 0.22 m into: the footprints' work drags at the walk with 90 to 140 N, a seventh of
 /// the body's weight, and the body leans into it (`docs/decisions.md` §586; §497: every walker fell about 2 s in).
 #[test]

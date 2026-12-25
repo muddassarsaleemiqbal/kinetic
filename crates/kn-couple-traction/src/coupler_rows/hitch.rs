@@ -69,16 +69,16 @@ impl Coupler {
         self.gear.read(force, along.x, along.rate);
     }
 
-    /// The force along the coupler over the last step, positive pulling the vehicles together.
+    /// The force along the coupler over the last step, positive pulling the vehicles together: none once it has sheared.
     #[must_use]
     pub fn pull(&self) -> Newtons {
-        Newtons::new(-self.gear.force())
+        Newtons::new(if self.broken { 0.0 } else { -self.gear.force() })
     }
 
-    /// The draft gear's closure.
+    /// The draft gear's closure: none once it has sheared and its spring has let go.
     #[must_use]
     pub fn closure(&self) -> Meters {
-        Meters::new(self.gear.closure())
+        Meters::new(if self.broken { 0.0 } else { self.gear.closure() })
     }
 
     /// Whether the knuckle has sheared.

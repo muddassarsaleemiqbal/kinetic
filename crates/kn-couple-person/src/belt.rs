@@ -4,7 +4,8 @@
 //! seat and backrest by contact. Buckled, the belt is two one-sided webbing rows from the occupant to the cab's
 //! anchors, a lap belt across the pelvis and a diagonal across the torso, each along the cab's forward axis: they pull
 //! the occupant back, never push, with the webbing's stretch (about 10 % of its length at the load limiter's force,
-//! the middle of §3.1's 8–12 %) and no more than the load limiter's force (4 kN, the middle of §3.1's 2–6 kN).
+//! the middle of §3.1's 8–12 %) and no more than the load limiter's force (4 kN, the middle of §3.1's 2–6 kN). What
+//! runs out at that force stays out: a limiter is a bar that twists, and gives nothing back as they come away.
 //!
 //! **The reel.** Since §1322 the webbing runs off a retractor, as it does in a real belt. Unlocked it pays out as the
 //! occupant leans forward and winds back in behind them, so the belt holds nothing; it locks when the vehicle slows at
@@ -175,33 +176,28 @@ impl Belt {
         let mut slipped = self.slipped;
         for row in self.rows {
             let Some(at) = world.external_row_position(row) else { continue };
+            // Past the limiter's force its bar turns and lets the rest out for good: they come back on what the webbing
+            // itself had stretched, not on all that was let out.
+            let at = det::min(at, STRETCH * WEBBING.value());
             let mut position = at;
-            let mut set = false;
             // Webbing with slack in it neither pulls nor damps: the damper is the tight belt's own.
-            let mut damping = DAMPING;
+            let mut damping = if at > 0.0 { DAMPING } else { 0.0 };
             if pulling && world.compliant_row_force_now(row).unwrap_or(0.0) > -PRETENSION.value() {
                 // The pawl is in and the stroke takes webbing off the reel, slack first.
                 position += stroke;
                 pulled = self.pulled + stroke;
-                set = true;
             } else if self.locked {
                 // Locked, the regulation allows 25 mm more to pay out and no more.
                 let lets = det::min(det::max(at, 0.0), det::max(SLIP.value() - self.slipped, 0.0));
-                if lets > 0.0 {
-                    position = at - lets;
-                    slipped = det::min(self.slipped + lets, SLIP.value());
-                    set = true;
-                }
+                position = at - lets;
+                slipped = det::max(slipped, self.slipped + lets);
             } else {
                 // Free: it pays out as they lean into it and winds in behind them, leaving its own comfort slack.
                 position = if at > -COMFORT { -COMFORT } else { det::min(-COMFORT, at + WINDS * h) };
                 damping = 0.0;
-                set = true;
             }
-            if set {
-                let kind = ExternalKind::Compliant { stiffness, damping, position, least: -LIMITER.value(), most: 0.0 };
-                let _ = world.set_external_row(row, kind);
-            }
+            let kind = ExternalKind::Compliant { stiffness, damping, position, least: -LIMITER.value(), most: 0.0 };
+            let _ = world.set_external_row(row, kind);
         }
         self.pulled = det::min(pulled, PULLS.value());
         self.slipped = slipped;

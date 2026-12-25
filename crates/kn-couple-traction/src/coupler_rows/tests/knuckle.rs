@@ -108,6 +108,8 @@ fn a_hard_impact_bottoms_the_gear_and_shears_the_knuckle() {
             step_once(&mut w, &mut c);
         }
         assert_eq!(c.broken(), shears, "at {v} m/s");
+        // Sheared, it holds nothing, and its gear stands free.
+        assert!(!shears || (c.pull().value().abs() <= 0.0 && c.closure().value() <= 0.0));
     }
 }
 

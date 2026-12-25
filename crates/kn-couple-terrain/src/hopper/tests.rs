@@ -84,3 +84,19 @@ fn sticky_soil_hangs_up_over_a_narrow_gate() {
     println!("the gate drags by {drags} N");
     assert!((250.0..900.0).contains(&drags), "{drags}");
 }
+
+/// What a blow has loosened over a narrow gate runs with the rest once the gate is opened wide: shut down to the narrow one again, the soil hangs up at
+/// once and does not run on for a blow struck long ago.
+#[test]
+fn a_blow_is_forgotten_once_the_soil_runs_by_itself() {
+    let (mut w, mut hopper) = hung(SoilKind::Clay, 1500.0, 0.45, 0.75);
+    let narrow = 0.2 / 0.45;
+    hopper.open = narrow;
+    let _ = hopper.run(&mut w);
+    assert!(hopper.arched());
+    hopper.knock();
+    hopper.open = 1.0;
+    assert!(!hopper.run(&mut w).is_empty());
+    hopper.open = narrow;
+    assert!(hopper.run(&mut w).is_empty() && hopper.arched());
+}

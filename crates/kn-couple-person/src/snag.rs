@@ -115,8 +115,12 @@ impl Clothes {
             }
             let Some(body) = person.body(segment).filter(|_| !cloth.torn) else { continue };
             let reached = parts.iter().enumerate().filter_map(|(k, p)| Some((k, p, by(world, person, segment, p)?)));
-            let Some((k, part, near)) = reached.min_by(|a, b| a.2.gap.total_cmp(&b.2.gap)) else { continue };
-            let Some((_, axis, rate)) = part.now(world).filter(|_| near.gap < LOOSE.value()) else {
+            let reached = reached.min_by(|a, b| a.2.gap.total_cmp(&b.2.gap));
+            // Off it, whether out from it or past its end, the sleeve hangs free again: what lay on it counts no more.
+            let Some((k, part, near, (_, axis, rate))) = reached
+                .filter(|(.., near)| near.gap < LOOSE.value())
+                .and_then(|(k, part, near)| Some((k, part, near, part.now(world)?)))
+            else {
                 cloth.under = (0, 0.0);
                 continue;
             };
@@ -195,9 +199,41 @@ fn wind(
 
 #[cfg(test)]
 mod tests {
-    use kn_math::DVec3;
+    use kn_math::{DQuat, DVec3};
+    use kn_person_body::Segment;
+    use kn_physics::{BodyDesc, Material, Pose, Shape};
+    use kn_units::{Meters, Seconds};
 
-    use super::nearest;
+    use super::{Clothes, Turning, nearest};
+    use crate::tests::standing_on;
+
+    /// A sleeve that lies on a shaft for three quarters of a turn, slips off its end and comes back for as much is not
+    /// drawn round it, as one that lies there for the turn and a half together is.
+    #[test]
+    fn a_sleeve_that_slips_off_a_shafts_end_starts_again() {
+        let caught = |slips: bool| {
+            let (mut world, person) = standing_on(DVec3::Y);
+            let arm = world.pose(person.body(Segment::ForearmLeft).unwrap()).unwrap().position;
+            let (radius, half) = (0.02, 0.3);
+            let shape = Shape::Capsule { half_length: Meters::new(half), radius: Meters::new(radius) };
+            let across = DQuat::from_rotation_arc(DVec3::X, DVec3::Z);
+            let beside = Pose::new(arm + DVec3::X * 0.08, across);
+            let off = Pose::new(beside.position + DVec3::Z, across);
+            let body = world.add_body(&BodyDesc::dynamic(shape, Material::STEEL, beside)).unwrap();
+            let (centre, axis) = (DVec3::ZERO, DVec3::X);
+            let part = Turning { body, centre, axis, radius: Meters::new(radius), half: Meters::new(half) };
+            let mut clothes = Clothes::default();
+            // Three quarters of a turn in each of the two steps on it.
+            let dt = Seconds::new(0.01);
+            let spin = DVec3::Z * (1.5 * core::f64::consts::PI / dt.value());
+            for at in [beside, if slips { off } else { beside }, beside] {
+                world.teleport(body, at, DVec3::ZERO, spin).unwrap();
+                clothes.step(&mut world, &person, &[part], dt);
+            }
+            clothes.count()[0]
+        };
+        assert_eq!((caught(true), caught(false)), (0, 1));
+    }
 
     /// Two bars crossing 0.3 m apart are nearest where they cross; one whose end stops short, at its end.
     #[test]

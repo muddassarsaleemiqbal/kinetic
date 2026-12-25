@@ -66,7 +66,7 @@ pub fn walking_drag(sole: &BootSole, ground: Underfoot<'_>, load: f64, step: Met
 
 impl crate::Person {
     /// While a walk is under way on `ground`, the drag of walking there (`walking_drag`, each footprint pressed under
-    /// the whole weight at the walk's step length) applied for this step of the world against the heading
+    /// the whole weight, what they carry included, at the walk's step length) applied for this step of the world against the heading
     /// `heading` at the pelvis, the body's motion paying the soil's compaction work (PER-04 (c)); the force applied,
     /// N (none standing, or on rigid ground).
     ///
@@ -75,7 +75,8 @@ impl crate::Person {
     pub fn drag_underfoot(&mut self, world: &mut kn_physics::World, ground: Underfoot<'_>, heading: DVec3) -> Newtons {
         let Some(walk) = self.walk else { return Newtons::new(0.0) };
         let sole = BootSole::of(&self.layout);
-        let weight = self.layout.build.mass().value() * kn_person_balance::lipm::G;
+        let mass = self.layout.build.mass().value() + self.carried_mass();
+        let weight = mass * kn_person_balance::lipm::G;
         // No footprint is pressed before the first step lands.
         let print =
             if walk.footfalls > 0 { walking_drag(&sole, ground, weight, walk.cadence.length).value() } else { 0.0 };
@@ -89,7 +90,7 @@ impl crate::Person {
             self.body(kn_person_body::Segment::Pelvis).and_then(|b| Some((b, world.pose(b)?.position)))
         {
             world.apply_force(pelvis, -along * drag.value(), at);
-            self.support.drag += along * (drag.value() / (self.layout.build.mass().value() + self.carried_mass()));
+            self.support.drag += along * (drag.value() / mass);
         }
         drag
     }

@@ -65,17 +65,18 @@ fn wong(car: &Car, k: usize, plane: &Plane, i: f64) -> f64 {
 
 /// The sedan on flat dense sand, drawn at 0.5 m/s by a drawbar at the ground under its centre, its four wheels driven
 /// for slip near `target`: each tyre's mean thrust and slip `1 − V / (ω r)` over a second, at the patch's rolling
-/// radius, against the hand thrust at that slip; in ruts whose ends ahead stand `climb` metres over their floor.
-fn thrust_at(target: f64, climb: f64) {
+/// radius, against the hand thrust at that slip; in ruts whose ends ahead stand `climb` metres over their floor. Its `way` is
+/// 1 ahead, and −1 backing.
+fn thrust_at(target: f64, climb: f64, way: f64) {
     let mut plane = ground(SoilKind::Sand, Radians::new(0.0));
     plane.road.soil.as_mut().unwrap().climb = Meters::new(climb);
-    let mut car = sedan_at(Radians::new(0.0), SPEED);
+    let mut car = sedan_at(Radians::new(0.0), way * SPEED);
     let below = car.at() * DVec3::new(1.0, 0.0, 1.0);
     let side = RowSide::Body { body: car.body, force: DVec3::X, point: below, moment: DVec3::ZERO };
-    let drawn = ExternalKind::Bounded { cap: 1.0e9, slope: 0.0, rate: SPEED };
+    let drawn = ExternalKind::Bounded { cap: 1.0e9, slope: 0.0, rate: way * SPEED };
     car.world.add_external_row(&[side], drawn).unwrap();
     let r0 = car.tyres.first().unwrap().size().free.value();
-    let rate = -SPEED / (r0 * (1.0 - target));
+    let rate = -way * SPEED / (r0 * (1.0 - target));
     let stiff = 1.0e5;
     for hub in car.hubs.clone() {
         let drive =
@@ -94,7 +95,7 @@ fn thrust_at(target: f64, climb: f64) {
             let t = car.tyres.get(k).unwrap();
             let spin = -car.world.velocity(t.wheel()).unwrap().1.z;
             let i = 1.0 - v / (spin * t.state.radius);
-            *thrust.get_mut(k).unwrap() += t.force()[0].value();
+            *thrust.get_mut(k).unwrap() += way * t.force()[0].value();
             *slip.get_mut(k).unwrap() += i;
             *hand.get_mut(k).unwrap() += wong(&car, k, &plane, i);
         }
@@ -109,18 +110,24 @@ fn thrust_at(target: f64, climb: f64) {
 
 #[test]
 fn tyre_thrust_follows_janosi_at_low_slip() {
-    thrust_at(0.05, 0.0);
+    thrust_at(0.05, 0.0, 1.0);
 }
 
 /// Sunk 0.1 m, the tyres' contacts run half as long again, up the ground ahead of them, and at the same slip shear the sand further.
 #[test]
 fn sunk_tyres_pull_over_the_ground_ahead_of_them_too() {
-    thrust_at(0.05, 0.1);
+    thrust_at(0.05, 0.1, 1.0);
 }
 
 #[test]
 fn tyre_thrust_follows_janosi_at_high_slip() {
-    thrust_at(0.2, 0.0);
+    thrust_at(0.2, 0.0, 1.0);
+}
+
+/// Backing, it pulls at a slip as it does going ahead at that slip.
+#[test]
+fn tyre_thrust_follows_janosi_backing() {
+    thrust_at(0.2, 0.0, -1.0);
 }
 
 /// A sedan with its wheels locked on 35° of dense sand, which its tyres cannot hold: sand's 31° leaves their strength

@@ -51,7 +51,7 @@ fn rain_brings_a_clay_bank_down_on_a_round_surface() {
         slump.holds().unwrap()
     );
     let before = slump.tops(terrain.world());
-    let (mut time, mut most) = (0.0, 0.0_f64);
+    let (mut time, mut most, mut last) = (0.0, 0.0_f64, Turn::default());
     while slump.going() != Going::Lies && time < 120.0 {
         slump.step(DT);
         let commits = slump.commits(terrain.world());
@@ -60,6 +60,7 @@ fn rain_brings_a_clay_bank_down_on_a_round_surface() {
             assert!(slump.fill(id, &mut soil));
         }
         if let Some((_, turn)) = slump.slips() {
+            last = turn;
             most = most.max(turn.rate * circle.radius);
             if time % 2.0 < DT.value() {
                 println!(
@@ -81,6 +82,12 @@ fn rain_brings_a_clay_bank_down_on_a_round_surface() {
     let head = by(circle.ends[1] - 1.0);
     assert!(dry > 1.05 && (20..1_500).contains(&hours) && slump.going() == Going::Lies && slump.carried().total() == 0);
     assert!((-3.5..-0.5).contains(&head) && by(circle.ends[0] + 1.0) > 0.2 && most < 3.0);
+    // Its head has gone down as far as the clay on the circle has turned, but for the last twentieth of a second,
+    // after which it lies: what each leaves of a unit is not lost, or it would be a millimetre and a half short.
+    let at = circle.ends[1] - 1.0;
+    let turned = last.lies(&circle, |x| between(&before, x), at) - between(&before, at);
+    println!("its head {:.2} mm off where the turn has it", 1e3 * (head - turned));
+    assert!((head - turned).abs() < 1e-3);
     // What was cut lies on it, to the last tick.
     assert_eq!(terrain.world().dug().unwrap().all(), terrain.world().total().all());
 }

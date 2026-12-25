@@ -274,8 +274,7 @@ impl Person {
         let feet_y = ys.iter().copied().fold(f64::INFINITY, det::min);
         // The hips STRAIGHT of a leg's length from the ankles, HANG out from the rungs' line; the ankles stand their
         // height over the balls and the balls' way ahead of them back from the rungs.
-        let ball_ahead = climb.balls.first().map_or(0.0, |b| b.x);
-        let across = det::max(HANG - ball_ahead, 0.0);
+        let across = det::max(HANG + climb.heel.x, 0.0);
         let reach = STRAIGHT * full;
         let target = feet_y + lift + det::sqrt(det::max(reach * reach - across * across, 0.0));
         let most = RISE * world.settings().step.value();

@@ -36,6 +36,12 @@ const OWN: f64 = 0.01;
 /// A load that has kept slower than this, m/s, for [`SETTLED`], s, has stopped.
 const STILL: f64 = 1e-3;
 const SETTLED: f64 = 0.25;
+/// What others meet of a sliding load is a plate this thick, m, as far in from its front, which stays on the bed to the last: all of its length would
+/// stand out past the tail as it goes.
+const PLATE: f64 = 0.02;
+const INSIDE: f64 = 0.04;
+/// How much of the load's height and width that takes up: a little less, so that it is not seen in the load drawn round it.
+const WITHIN: f64 = 0.95;
 /// How far under its floor a parcel that has just come through is still taken for one that fell on it, m: more than it falls in a step.
 const UNDER: f64 = 0.2;
 /// How far out from its side what rolls off it starts, m, and how fast, m/s.
@@ -60,9 +66,8 @@ struct Block {
     slide: JointId,
     /// Its body's own mass, kg.
     own: f64,
-    /// Its height, and its length as it set off: its body's centre is the middle of that block.
+    /// Its height as it set off. Its body's centre is [`INSIDE`] its front, half way up.
     height: f64,
-    length: f64,
     /// Where its front stood as it set off, m from the front wall.
     from: f64,
     /// How long it has stood, s.
@@ -224,12 +229,11 @@ impl BedLoad {
         volume(&self.soil) / (self.floor.width.value() * self.length.max(1e-3))
     }
 
-    /// Where it lies on its bed while it does, to draw it: in the bed's frame its middle, how it is turned, along it, up and across, and its size, m.
+    /// Where it is on its bed, lying or sliding, to draw it: in the bed's frame its middle, how it is turned, along it, up and across, and its size, m.
     #[must_use]
     pub fn lies(&self) -> Option<(DVec3, DQuat, DVec3)> {
-        let there = self.block.is_none() && self.soil.total() > 0;
         let size = DVec3::new(self.length, self.height(), self.floor.width.value());
-        there.then(|| (self.middle(), DQuat::from_mat3(&self.axes()), size))
+        (self.soil.total() > 0).then(|| (self.middle(), DQuat::from_mat3(&self.axes()), size))
     }
 
     /// A block of `mass`, `length` long and `height` high, its inertia about its middle along the floor's axes: along
@@ -249,6 +253,11 @@ impl BedLoad {
     fn middle(&self) -> DVec3 {
         let (_, t) = self.along();
         self.floor.ends[0] + t * (self.front + 0.5 * self.length) + self.floor.up * (0.5 * self.height())
+    }
+
+    /// The middle of a sliding load's plate in the bed's frame.
+    fn plate(&self) -> DVec3 {
+        self.middle() - self.along().1 * (0.5 * self.length - INSIDE)
     }
 
     /// The payload it is to its bed at rest.
@@ -332,21 +341,21 @@ impl BedLoad {
     /// Takes the load off its bed as a body sliding on it, moving as the bed does.
     fn let_go(&mut self, world: &mut World, pose: Pose, (v, w): (DVec3, DVec3), normal: f64) -> Result<(), JointError> {
         let (mass, height) = (self.soil.mass().value(), self.height());
-        let (own, middle) = (OWN * mass, self.middle());
+        let (own, plate) = (OWN * mass, self.plate());
         let i = self.inertia(own, self.length, height);
-        let half = DVec3::new(0.5 * self.length, 0.5 * height, 0.5 * self.floor.width.value());
+        let size = DVec3::new(PLATE, WITHIN * height, WITHIN * self.floor.width.value());
         let turned = DQuat::from_mat3(&self.axes());
-        let place = Pose::new(pose.transform_point(middle), pose.rotation * turned);
-        let mut desc = BodyDesc::dynamic(Shape::cuboid(half), Material::STEEL, place).with_mass(MassProperties {
+        let place = Pose::new(pose.transform_point(plate), pose.rotation * turned);
+        let mut desc = BodyDesc::dynamic(Shape::cuboid(size), Material::STEEL, place).with_mass(MassProperties {
             mass: Kilograms::new(own),
             inertia: [i.x, i.y, i.z].map(KilogramMetersSquared::new),
             volume: CubicMeters::new(volume(&self.soil)),
         });
-        desc.velocity = v + w.cross(pose.rotation * middle);
+        desc.velocity = v + w.cross(pose.rotation * plate);
         desc.angular_velocity = w;
         let Ok(body) = world.add_body(&desc) else { return Err(JointError::NoSuchBody) };
         world.set_group(body, self.group);
-        let mut joint = JointDesc::new(JointKind::Slider { limits: None }, middle, DVec3::ZERO, DVec3::X);
+        let mut joint = JointDesc::new(JointKind::Slider { limits: None }, plate, DVec3::ZERO, DVec3::X);
         (joint.frame_parent, joint.frame_child) = (turned, DQuat::IDENTITY);
         joint.friction = self.held(normal, 0.0);
         let slide = match world.add_joint(self.bed, body, &joint) {
@@ -356,9 +365,10 @@ impl BedLoad {
                 return Err(e);
             }
         };
-        let b = Block { body, slide, own, height, length: self.length, from: self.front, stood: 0.0 };
-        world.set_body_payload(self.bed, Payload::NONE, desc.velocity);
-        world.set_body_payload(body, self.slid(&b), desc.velocity);
+        let b = Block { body, slide, own, height, from: self.front, stood: 0.0 };
+        let going = v + w.cross(pose.rotation * self.middle());
+        world.set_body_payload(self.bed, Payload::NONE, going);
+        world.set_body_payload(body, self.slid(&b), going);
         self.block = Some(b);
         self.before = None;
         Ok(())
@@ -371,7 +381,7 @@ impl BedLoad {
             return Payload::NONE;
         }
         // Its front is where it was: it is shortened from the tail.
-        let centre = DVec3::X * (0.5 * (self.length - b.length));
+        let centre = DVec3::X * (0.5 * self.length - INSIDE);
         Payload {
             mass: Kilograms::new(mass),
             centre,
@@ -409,32 +419,40 @@ impl BedLoad {
     /// Breaks the last `past` metres off a sliding load.
     fn shed(&mut self, world: &mut World, b: &Block, past: f64) -> Vec<Commit> {
         let (Some(pose), Some((v, w))) = (world.pose(b.body), world.velocity(b.body)) else { return Vec::new() };
-        // Over the tail edge at half the block's height, and the block's own speed there.
-        let edge = pose.position + pose.rotation * (DVec3::X * (self.length - 0.5 * b.length - past));
-        let at = v + w.cross(edge - pose.position);
+        // Over the tail edge at half the block's height, moving as what breaks off does: it takes what the load has less.
+        let edge = pose.position + pose.rotation * (DVec3::X * (self.length - INSIDE - past));
+        let carries = |load: &Payload| (v + w.cross(pose.rotation * load.centre)) * load.mass.value();
+        let had = v * b.own + carries(&self.slid(b));
         let share = past / self.length;
         let whole = share >= 1.0 || self.soil.mass().value() * (1.0 - share) < 2.0 * b.own;
         let part = Kilograms::new(share * self.soil.mass().value());
         let ticks = if whole { u64::MAX } else { ticks_in(part).map_or(0, |t| t.0) };
         let gone = self.soil.take(ticks);
-        if whole {
+        let keeps = if whole {
             self.length = self.along().0;
             self.front = 0.0;
             self.block = None;
             world.remove_body(b.body);
+            DVec3::ZERO
         } else {
             self.length -= past;
             let left = self.slid(b);
             // It leaves at the load's own speed at what is left of it: no kick.
             let entry = v + w.cross(pose.rotation * left.centre);
             world.set_body_payload(b.body, left, entry);
+            v * b.own + carries(&left)
+        };
+        let mass = gone.mass().value();
+        if mass <= 0.0 {
+            return Vec::new();
         }
-        self.launch(&gone, edge, at)
+        self.launch(&gone, edge, (had - keeps) / mass)
     }
 
     /// Puts a load that has stopped back on its bed as its payload, where it stands.
     fn settle(&mut self, world: &mut World, b: &Block) {
-        let Some((v, _)) = world.velocity(b.body) else { return };
+        let (Some(pose), Some((v, w))) = (world.pose(b.body), world.velocity(b.body)) else { return };
+        let v = v + w.cross(pose.rotation * self.slid(b).centre);
         world.remove_body(b.body);
         self.block = None;
         world.set_body_payload(self.bed, self.ridden(), v);

@@ -124,7 +124,8 @@ impl Tyre {
         let mut cap = brush.friction.map(|f| ratio * f * load);
         // On soil the tread shears the soil by Janosi's law in place of the brush's friction (`super::soil`).
         let soil = c.road.soil.filter(|s| s.class != SurfaceClass::Rigid).map(|soil| {
-            let ground = speed.value() + self.state.ahead;
+            // Its slip is counted forward, and its rolling speed without a sign.
+            let ground = speed.value() * rolling.signum() + self.state.ahead;
             // The lugs stand out of the mud packed between them by less.
             let size = Generated { lugs: Meters::new(size.lugs.value() * self.mud.open()), ..size };
             sheared(&size, &soil, (half, deflection), load, (speed.value().abs().max(ground.abs()), self.state.slip))

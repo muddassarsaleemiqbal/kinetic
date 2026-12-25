@@ -335,3 +335,40 @@ Checked and right: Bollo's quintic; the walk ratio and the Froude limit; Minetti
 Highway Capacity Manual; Helbing and Molnár's force and its ellipse; Tobler; the schedule's closed form; a level's hysteresis; what a person handed over keeps of their speed; macOS's classes and its clock. In the ground: the keys along the Z curve; Culmann's height, its quick test and the halvings; the look for steep crests a row at a
 time; a plate's line; the slip's slices and widths; what each cut gives to the tick, through fill, strata and ground raised over its own height; Boussinesq's rectangle (Das 2010, §10.10) and the kneading's share; a rut's soil and its berm; the memory's log scale, its rounding, and thin cuts that add up to one deep one; the relaxing pass, its
 shares by largest remainder, its nine blocks and who stays awake; a clod's rest; the table of places and the keys that move back (Knuth's Algorithm R); runs, regions and what is away; Bishop and Morgenstern's `r_u`; roofs, walls and crowns against the sun's slope; bilinear heights in whole numbers.
+
+## The eighth round: kn-couple-person, and what others wrote of kn-couple-terrain and kn-couple-traction
+
+Read at c3bda01d by the same session, which wrote the shoes and the soft wheel of kn-couple-terrain and the tyre's life, its rim and its ground of kn-couple-traction, and read none of those. Nine faults, all mended, each but the ladder's with a test of its own.
+
+In kn-couple-person:
+
+- **A seat belt's load limiter was a spring** (`belt.rs`). It let the webbing out at its force and then drew it in again with that same force, which threw whoever it held back into the seat; the point of a limiter is that it gives nothing back. What runs out at its force stays out now. And a slack belt damped its wearer; only
+  a tight one does.
+- **Whoever carried a load sank no deeper for it** (`ground.rs`). Their footprint, and with it what the mud and the snow hold their feet back by, was weighed without what is on their back.
+- **A sleeve that had slipped off a shaft's end was still wound on it** (`snag.rs`). Brushing the shaft again some time later it went on from the turns it had, and caught at the first touch.
+- **On a ladder the ball of the foot stood too far back** (`climb/body.rs`), by the way from the foot's middle to its ankle.
+
+In kn-couple-terrain:
+
+- **A tipper's sliding load had the wrong shape for whatever met it** (`load/bed.rs`). Its box was made half as long, as wide and as high as it is; and all of it would have stood out past the tail as it ran out, over the ground behind the truck. What others meet of it is a plate at its front now, which is on the bed to the last; its
+  weight is where it was. And a load that slid was not drawn. What breaks off at the tail now takes just the momentum the load has less.
+- **A hopper kept a blow for later** (`hopper.rs`). Struck while its soil ran by itself, or empty, it stored the blow, and the next arch that would have stood fell of it an hour after.
+- **A slip lost soil as it went** (`slump.rs`). What each twentieth of a second cuts was rounded down to whole units of 40 µm and the rest forgotten: a millimetre a cell in the five seconds of a bank's slip.
+
+In kn-couple-traction:
+
+- **Backing over soft ground a tyre did not pull by its slip** (`tyre_rows/prepare.rs`). The ground's speed was worked out from the tyre's own, which has no sign, and its slip, which has: right ahead, and backing out by twice the slip. At a true slip of 0.2 it pulled as at 0.17, and braked as at more.
+- **A knuckle that had sheared still said that it pulled**, by what it did the step before (`coupler_rows/hitch.rs`). The readings of a parted train went on showing it.
+
+Notes, left as they are:
+
+1. One number stands for how far both webbings of a belt have slipped through its buckle.
+2. The swing of a loaded walker's arms is scaled by the load as their legs' is. No source was at hand for either.
+3. A buffer stop met by one buffer alone slides at half its shoes' grip.
+4. A detracked chain's drag is that of dry steel on all of its rollers, whatever the mud.
+5. A lubricator counts an axle over its bar within half a step's roll either side, so one that brakes hard just there may be greased twice or not at all.
+
+Checked and right: the belts' webbing and their anchors' lines; capture points and where the next foot lands; the fall and the roll; what a rung bears. The blade's shove, its pile and its cast; the bucket's mouth and its pour; the tine's slice and its slot; the vibrator, the plate, the pad's drum; Janssen and the arch over a mouth; the
+circle's turn and its lies; wells, sumps and Darcy's line; the cutter and its picks; a till's stones and their sizes' share (Turcotte). Suspension rows' tangents and what a leaf has crept; a spring's rainflow and the turn that breaks next; the axle box's horn and faces; the levelling valve's row beside its network; the rack, the torsion bar and its stops; Karwatzki and the
+lever's change-over; the magnet's curve and Shigley's shoes; a draft gear's four branches, what it takes up in the step it leaves its slack in, and the buffers; the rails' rows, their seats, crossings, joints, flats, wear, gauge, welds and points; the crawler's stations, Janosi's bristle as a series row, the chain on its wheels, its shoes' quarters and the
+two tiers' change; the guides' climb, their stones and mud; a tyre's rows, its bore torque and its camber's; its cams over kerbs, the lanes it rests on, its rut and its climb out of it, its walls and the far tier.

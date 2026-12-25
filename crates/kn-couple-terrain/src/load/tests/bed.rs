@@ -123,6 +123,17 @@ fn a_load_runs_out_as_one_mass() {
         r.step();
         time += 1.0 / 240.0;
     }
+    // Drawn, it goes from its front to the tail; and what others meet of it is on the bed still.
+    let (middle, _, size) = r.load.lies().unwrap();
+    assert!(r.load.sliding() && (middle.x - 0.5 * size.x + 2.5).abs() < 1e-9 && (size.x - 3.0).abs() < 0.02);
+    let block = r.world.bodies().last().unwrap();
+    let (at, bed) = (r.world.pose(block).unwrap().position, r.world.pose(r.bed).unwrap());
+    let there = bed.inverse().transform_point(at);
+    assert!(
+        (there.x - 0.46).abs() < 0.02
+            && matches!(r.world.shape(block), Some(Shape::Box { half_extents }) if half_extents.x < 0.02),
+        "{there}"
+    );
     let want = (2.0 * 2.0 / a).sqrt();
     let speed = r.dropped.last().unwrap().1.length();
     eprintln!("2 m in {time:.3} s, by hand {want:.3}; leaving at {speed:.3} m/s, by hand {:.3}", a * want);
@@ -138,7 +149,8 @@ fn a_load_runs_out_as_one_mass() {
 }
 
 /// With no gravity a free bed drawn from under its load by a force `F` for a second: whatever it does in there (nothing
-/// holds sand that weighs nothing), what the bed, the load and the parcels have between them is `F t`.
+/// holds sand that weighs nothing), what the bed, the load and the parcels have between them is `F t`, to what the world's step
+/// loses with a load that hangs off a turning body: half as much at half the step.
 #[test]
 fn a_load_that_slides_and_leaves_keeps_the_momentum() {
     let mut r = rig(SoilKind::Sand, false, 0.0);
@@ -163,7 +175,7 @@ fn a_load_that_slides_and_leaves_keeps_the_momentum() {
     let (got, want) = (parcels + held, force);
     eprintln!("{} parcels, {} left; momentum {got} against {want}", r.dropped.len(), r.load.soil().total());
     assert!(r.fallen() > 0, "none has gone");
-    assert!((got - want).length() < 1e-5 * want.length(), "{got} against {want}");
+    assert!((got - want).length() < 3e-5 * want.length(), "{got} against {want}");
 }
 
 /// A bed raised to 22° and let down with half its load gone: the rest stops on it and rides it where it stands, and the next raising lets

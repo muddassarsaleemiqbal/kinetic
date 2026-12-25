@@ -255,9 +255,11 @@ impl Slump {
         let rows = || (0..).zip(was.iter().zip(next)).map(|(n, (was, next))| (n, next - was));
         let wide = 0..self.strip.wide;
         let mut edits = Vec::new();
-        for (n, falls) in rows().filter(|(_, by)| *by < 0.0) {
+        // By how far it has gone down in all, so that what a twentieth of a second leaves of a unit is cut in the next.
+        for (n, (was, next)) in (0..).zip(was.iter().zip(next)).filter(|(_, (was, next))| next < was) {
             for m in wide.clone() {
-                let units = whole(-falls * self.strip.share(m) / UNIT.value());
+                let down = |high: &f64| whole(-high * self.strip.share(m) / UNIT.value());
+                let units = down(next) - down(was);
                 if units > 0 {
                     edits.push(Edit::Cut { cell: self.strip.cell(n, m), units });
                 }

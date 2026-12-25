@@ -6,7 +6,7 @@ use kn_physics::{BodyDesc, BodyId, JointDesc, JointKind, MassProperties, Materia
 use kn_units::{CubicMeters, KilogramMetersSquared, Kilograms, Seconds};
 
 use crate::airbag::{Airbag, AirbagSpec, CrashSensor, cushion};
-use crate::belt::{LIMITER, PRETENSION, PULLS, SLIP, buckle};
+use crate::belt::{LIMITER, PRETENSION, PULLS, SLIP, STRETCH, WEBBING, buckle};
 
 /// A box body of `size` and mass `m`, moving at `speed` along +x.
 fn body(world: &mut World, size: DVec3, centre: DVec3, m: f64, material: Material, speed: f64) -> BodyId {
@@ -264,4 +264,28 @@ fn the_pretensioner_pulls_the_slack_out() {
     assert!(belt.fired && belt.pulled > 0.0);
     assert!(after.iter().zip(before).all(|(now, was)| *now < was + 1e-9));
     assert!(belt.forces(&world).iter().all(|f| f.abs() <= PRETENSION.value() + LIMITER.value()));
+}
+
+/// Drawn out at the load limiter's force and let go, they come back on the webbing's own stretch and no more: what the
+/// limiter let out at 4 kN stays out, where a spring would have thrown them back with all that was put into it.
+#[test]
+fn what_the_load_limiter_lets_out_stays_out() {
+    let (mut world, occupant, mut belt) = reel();
+    let dt = Seconds::new(world.settings().step.value());
+    let m = Layout::standing(Build::REFERENCE).mass().value();
+    // Locked, the occupant thrown forward at 6 m/s.
+    let at = world.pose(occupant).expect("o");
+    world.teleport(occupant, at, DVec3::X * 6.0, DVec3::ZERO).expect("thrown");
+    let (mut out, mut back) = (0.0_f64, 0.0_f64);
+    for _ in 0..240 {
+        belt.step(&mut world, 9.806_65, dt);
+        world.step();
+        out = belt.drawn(&world).into_iter().fold(out, f64::max);
+        back = back.max(-world.velocity(occupant).expect("v").0.x);
+    }
+    let stretch = STRETCH * WEBBING.value();
+    // Both webbings' springs at the limiter's force.
+    let held = LIMITER.value() * stretch;
+    println!("drawn {out:.3} m, back at {back:.2} m/s, {:.0} J of {held:.0} J", 0.5 * m * back * back);
+    assert!(out <= stretch + 6.0 * dt.value() && back > 0.0 && 0.5 * m * back * back < held);
 }

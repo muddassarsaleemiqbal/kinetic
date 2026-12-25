@@ -126,11 +126,15 @@ impl Hopper {
         let (Some(bulk), Some(pose), Some((v, w))) =
             (self.bulk(), world.pose(self.load.body()), world.velocity(self.load.body()))
         else {
-            self.arched = false;
+            (self.arched, self.loosened) = (false, 0.0);
             return Vec::new();
         };
         let wide = Meters::new(self.outlet.wide.value() * self.open.clamp(0.0, 1.0));
         let stands = wide.value() > 0.0 && wide.value() <= self.stands_over(gravity).value();
+        if !stands {
+            // It runs or it is shut: what a blow loosened is part of the rest again.
+            self.loosened = 0.0;
+        }
         self.arched = stands && self.loosened <= 0.0;
         if self.arched || wide.value() <= 0.0 {
             return Vec::new();
