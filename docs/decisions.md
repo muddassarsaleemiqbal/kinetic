@@ -34628,3 +34628,20 @@ written here rather than taken.
 
 The test in `tests/exact.rs` reads only the two sides it is sure of: a fifth as thick as its radius it stands, a
 twentieth as thick it falls. Tightening it to the row's own numbers is the measure of the mend.
+
+## 1453. The card tower and the ten-to-one stack, for the ten minutes the gate asks (`kn_physics::tests::exact`)
+
+Gate row R3's last two standing structures. The card tower is two storeys of two boards leaning in a Λ with a third
+lying across them, 5 mm thick, which is the thinnest body the engine takes (`kn-limits` `SMALLEST_PART`); nothing holds
+its feet but friction, which has to be at least the tangent of their lean. The ten-to-one stack is 10 kg of steel on
+1 kg of wood, the case iterative solvers are known to let sink into one another, because the light body's row is
+solved with the heavy one's weight on it.
+
+Measured between one second in, by when the joints have taken their load, and ten minutes later: the tower's worst
+board moves 11 µm at a lean of 15°, 3 µm at 10° and 8 µm at 20°, and the stack's worst block moves 1 µm. The row
+allows a millimetre, so both pass by a factor of ninety and more.
+
+Both fall asleep within the first second, which is what a structure at rest should do, so what the ten minutes prove
+is that nothing wakes them and nothing creeps: 36,000 steps run in a third of a second. The settling itself, before
+they sleep, is §1416's 0.88 mm a joint as the load arrives, and that is the figure to tighten if the arch above ever
+needs it.

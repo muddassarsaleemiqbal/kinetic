@@ -365,3 +365,93 @@ fn a_round_arch_stands_when_it_is_thick_and_falls_when_it_is_thin() {
     assert!(thick < 0.025, "a fifth as thick as its radius, the arch moved {thick} m in 3 s");
     assert!(thin > 0.5, "a twentieth as thick, the arch moved only {thin} m in 3 s");
 }
+
+/// A tower of thin boards 5 mm thick, the thinnest the engine takes, two leaning against one another in a Λ,
+/// `lean` degrees off the vertical, with a third lying flat across their top, and on that another Λ and another flat card. The feet hold only by friction,
+/// which has to be at least the tangent of the lean. Stepped `steps` sixtieths: how far the worst card moved between
+/// one second in, by when the joints have taken their load, and the end.
+fn card_tower(lean: f64, steps: u32) -> f64 {
+    let mut w = World::default();
+    let card = Material { friction: 0.6, ..Material::WOOD };
+    ground(&mut w);
+    let thin = DVec3::new(0.005, 0.088, 0.063);
+    let flat = DVec3::new(0.088, 0.005, 0.063);
+    let tilt = lean.to_radians();
+    let (sin, cos) = (kn_math::det::sin(tilt), kn_math::det::cos(tilt));
+    let mut cards = Vec::new();
+    for storey in 0..2 {
+        let foot = f64::from(storey) * (0.088 * cos + 0.005);
+        for side in [-1.0, 1.0] {
+            let at = DVec3::new(side * 0.5 * 0.088 * sin, foot + 0.044 * cos, 0.0);
+            let turn = kn_math::DQuat::from_rotation_z(-side * tilt);
+            let shape = Shape::cuboid(thin);
+            cards.push(w.add_body(&BodyDesc::dynamic(shape, card, Pose::new(at, turn))).unwrap());
+        }
+        let top = foot + 0.088 * cos + 0.0025;
+        let lying = Pose::at(DVec3::new(0.0, top, 0.0));
+        cards.push(w.add_body(&BodyDesc::dynamic(Shape::cuboid(flat), card, lying)).unwrap());
+    }
+    let mut settled = Vec::new();
+    for step in 0..steps {
+        sixtieth(&mut w);
+        if step == 59 {
+            settled = cards.iter().map(|&c| w.pose(c).unwrap().position).collect();
+        }
+    }
+    cards.iter().zip(&settled).map(|(&c, &at)| (w.pose(c).unwrap().position - at).length()).fold(0.0, kn_math::det::max)
+}
+
+/// A ten-to-one stack: a 10 kg steel block on a 1 kg one, which iterative solvers are known to let sink into one
+/// another, because the light body's row is solved with the heavy one's weight on it. Stepped `steps` sixtieths: how
+/// far the worst block moved between one second in and the end.
+fn heavy_on_light(steps: u32) -> f64 {
+    let mut w = World::default();
+    ground(&mut w);
+    let light = Shape::cuboid(DVec3::new(0.3, 0.1, 0.3));
+    let heavy = Shape::cuboid(DVec3::new(0.3, 0.1, 0.3));
+    let weigh = |shape: &Shape, kg: f64| kn_body::MassProperties {
+        mass: kn_units::Kilograms::new(kg),
+        inertia: [kn_units::KilogramMetersSquared::new(kg * 0.1 * 0.1 / 6.0); 3],
+        volume: shape.volume(),
+    };
+    let under =
+        BodyDesc::dynamic(light, Material::WOOD, Pose::at(DVec3::new(0.0, 0.1, 0.0))).with_mass(weigh(&light, 1.0));
+    let over =
+        BodyDesc::dynamic(heavy, Material::STEEL, Pose::at(DVec3::new(0.0, 0.3, 0.0))).with_mass(weigh(&heavy, 10.0));
+    let blocks = [w.add_body(&under).unwrap(), w.add_body(&over).unwrap()];
+    let mut settled = Vec::new();
+    for step in 0..steps {
+        sixtieth(&mut w);
+        if step == 59 {
+            settled = blocks.iter().map(|&b| w.pose(b).unwrap().position).collect();
+        }
+    }
+    blocks
+        .iter()
+        .zip(&settled)
+        .map(|(&b, &at)| (w.pose(b).unwrap().position - at).length())
+        .fold(0.0, kn_math::det::max)
+}
+
+/// Gate row R3's two standing structures, for the ten minutes it asks and under the millimetre of drift it allows.
+///
+/// The card tower is two storeys of two boards leaning in a Λ with a third lying across them, held up by nothing but
+/// the friction under their feet, which has to be at least the tangent of their lean. Its worst board moves 11 µm
+/// between one second in and ten minutes later, and at leans of 10° and 20° it is 3 µm and 8 µm. The ten-to-one stack
+/// is 10 kg of steel on 1 kg of wood, the case iterative solvers are known to let sink into one another because the
+/// light body's row carries the heavy one's weight: its worst block moves 1 µm over the same ten minutes.
+///
+/// Both fall asleep within the first second, as a structure at rest should, so what the ten minutes prove is that
+/// nothing wakes them and nothing creeps: the drift is the settling and no more. The settling itself is in §1416,
+/// 0.88 mm a joint as the load arrives.
+#[test]
+fn a_card_tower_and_a_ten_to_one_stack_stand_for_ten_minutes() {
+    let cards = card_tower(15.0, 36_000);
+    let stack = heavy_on_light(36_000);
+    assert!(cards < 1e-3, "the card tower's worst board moved {cards} m in ten minutes");
+    assert!(stack < 1e-3, "the ten-to-one stack's worst block moved {stack} m in ten minutes");
+    for lean in [10.0, 20.0] {
+        let leaning = card_tower(lean, 600);
+        assert!(leaning < 1e-3, "at {lean}° the card tower's worst board moved {leaning} m in 10 s");
+    }
+}
