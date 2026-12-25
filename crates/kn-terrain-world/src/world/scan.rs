@@ -7,6 +7,10 @@ use crate::macro_tile::Nodes;
 use crate::patch::FinePatch;
 use crate::world::{Spot, World};
 
+/// A block's cells across.
+const BLOCK_ROW: usize = 16;
+const _: () = assert!(BLOCK_CELLS == 16);
+
 /// What the 16 by 16 cells of a loose block lie on and under.
 struct Square<'a> {
     patch: Option<&'a FinePatch>,
@@ -27,9 +31,9 @@ impl Square<'_> {
             out.extend(east.map(|x| (self.nodes.height_units(CellPos::new(x, from.z)), 0.0)));
         }
         if let (Some(loose), Some(read)) = (self.loose, out.get_mut(start..)) {
-            for ((_, high), i) in read.iter_mut().zip(from.in_block()..) {
-                *high = loose.units(i);
-            }
+            let mut heights = [0.0; BLOCK_ROW];
+            loose.add_units(from.in_block(), heights.get_mut(..cells).unwrap_or(&mut []));
+            read.iter_mut().zip(heights).for_each(|((_, high), units)| *high = units);
         }
     }
 
@@ -87,14 +91,20 @@ impl<'a> Walk<'a> {
     }
 
     /// Looks up what `cell` lies on, where it is another's block than the last one's.
+    #[inline]
     fn come(&mut self, cell: CellPos) {
         let block = [cell.x, cell.z].map(|at| at.div_euclid(BLOCK_CELLS));
         if self.at != Some(block) {
             self.at = Some(block);
-            self.loose = self.world.loose.get(BlockKey::of(cell));
-            self.patch = self.world.patches.get(PatchKey::of(cell));
-            self.nodes = self.patch.is_none().then(|| self.world.ground.nodes(cell));
+            self.look(cell);
         }
+    }
+
+    /// Looks up what `cell` lies on.
+    fn look(&mut self, cell: CellPos) {
+        self.loose = self.world.loose.get(BlockKey::of(cell));
+        self.patch = self.world.patches.get(PatchKey::of(cell));
+        self.nodes = self.patch.is_none().then(|| self.world.ground.nodes(cell));
     }
 }
 

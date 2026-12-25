@@ -35788,3 +35788,14 @@ gyroscopic torque and the joints' springs as well as the networks.
 **Tests.** The engine's 93.
 
 
+
+
+## 1474. A vehicle's notes take one place in memory, and a row of a heap is read at once (`kn-physics` `world/notes.rs`, `kn-terrain-world` `loose/block.rs`, `world/scan.rs`, `bake/layer.rs`, `kn-terrain` `weather/tick.rs`; S15, S18, S22, S25) (2026-12-25)
+
+Every number stays as it was, bit for bit. Counted again over the scenes with §1473 in:
+
+- **Notes** (§1472). A note was as long as the longest, a row's three sides, 300 bytes, and a list of them was copied each time it grew: 3.4 % of T2's whole step. The sides now lie in a list of their own, and both lists
+  start with room for a vehicle on four wheels.
+- **How high loose soil lies** was worked out cell by cell, each kind looked for among the palette's four and summed in the kinds' order. For a row of cells the palette's order is found once, and a cell is four divisions and
+  three sums side by side (`LooseBlock::add_units`). Heaps, faces, boxes and blades read the ground so.
+- **Weather and the baked layer** read a patch by one walk, not a look for the patch at each of its 1,024 cells: 15 % and 5 % of T4's step.

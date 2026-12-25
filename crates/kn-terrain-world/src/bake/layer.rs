@@ -85,12 +85,13 @@ impl World {
     /// The mean change of the surface of patch `key`'s four macro cells from the macro ground, mm, each with its key.
     fn baked_of(&self, key: PatchKey) -> [(u64, i32); 4] {
         let o = key.origin();
+        let mut walk = self.walk();
         [(0, 0), (1, 0), (0, 1), (1, 1)].map(|(mx, mz)| {
             let (x0, z0) = (o.x + mx * SIDE, o.z + mz * SIDE);
             let mut sum = 0.0f64;
             let cells = (z0..z0 + SIDE).flat_map(|z| (x0..x0 + SIDE).map(move |x| CellPos::new(x, z)));
             for (c, (solid, loose)) in cells.zip(self.heights(CellPos::new(x0, z0), [SIDE; 2])) {
-                let d = i32::try_from(solid - self.original_units(c)).map_or(0.0, f64::from);
+                let d = i32::try_from(solid - walk.spot(c).original_units()).map_or(0.0, f64::from);
                 sum += d + loose;
             }
             // Units are 40 µm: a mean of `sum / 256` units is `sum / 256 / 25` mm, rounded toward zero.

@@ -7,7 +7,7 @@
 //! notebook reads the world and writes down what it is told, and [`World::take`] does it all in the same order, craft by
 //! craft. The world is then as it would be had each craft loaded it in turn, bit for bit, however many threads there were.
 
-use kn_articulation::ExternalKind;
+use kn_articulation::{ExternalKind, ExternalSide};
 use kn_body::{Place, Pose};
 use kn_constraint::Settings;
 use kn_math::DVec3;
@@ -114,28 +114,42 @@ enum Note {
     Drive(JointId, Drive),
     Payload(BodyId, Payload, DVec3),
     Row(ExternalRowId, ExternalKind),
-    /// A row's sides as the world keeps them; none where it refuses them.
-    Sides(ExternalRowId, Option<Sides>),
+    /// A row's sides as the world keeps them: how many of [`Notes::sides`], which are far longer than any other note, are its; none where it refuses them.
+    Sides(ExternalRowId, Option<usize>),
     /// A row, the one it rubs under, how and with what cohesion.
     Friction([ExternalRowId; 2], f64, Newtons),
 }
 
 /// What a [`Notebook`] holds, for [`World::take`].
 #[derive(Clone, Debug, Default)]
-pub struct Notes(Vec<Note>);
+pub struct Notes {
+    notes: Vec<Note>,
+    /// The sides of its rows, in the order they are noted.
+    sides: Vec<ExternalSide>,
+}
+
+/// Room for what a vehicle on four wheels notes.
+const ROOM: usize = 32;
 
 /// Loads written down over a world that others read too. What is written is not read back: a payload noted here is not
 /// yet what [`Burden::body_payload`] gives.
 pub struct Notebook<'w> {
     world: &'w World,
-    notes: Vec<Note>,
+    held: Notes,
 }
 
 impl<'w> Notebook<'w> {
     /// An empty one over `world`.
     #[must_use]
     pub const fn new(world: &'w World) -> Self {
-        Self { world, notes: Vec::new() }
+        Self { world, held: Notes { notes: Vec::new(), sides: Vec::new() } }
+    }
+
+    fn note(&mut self, note: Note) {
+        if self.held.notes.is_empty() {
+            self.held.notes.reserve(ROOM);
+        }
+        self.held.notes.push(note);
     }
 
     /// An empty one over `world` with room for `notes` of them, for who knows about how many come: a note is some hundreds of bytes, and
@@ -148,7 +162,7 @@ impl<'w> Notebook<'w> {
     /// What was written.
     #[must_use]
     pub fn close(self) -> Notes {
-        Notes(self.notes)
+        self.held
     }
 
     /// Whether the world will take something for `body`, `valid` in itself: it moves.
@@ -165,40 +179,48 @@ impl Burden for Notebook<'_> {
         None
     }
     fn apply_force(&mut self, body: BodyId, force: DVec3, point: DVec3) {
-        self.notes.push(Note::Force(body, force, point));
+        self.note(Note::Force(body, force, point));
     }
     // One the world will refuse is noted too: it counts it ([`World::refused`]).
     fn set_body_damping(&mut self, body: BodyId, damping: BodyDamping) -> bool {
-        self.notes.push(Note::Damping(body, damping));
+        self.note(Note::Damping(body, damping));
         self.takes(body, damping.is_valid())
     }
     fn set_body_drag(&mut self, body: BodyId, drag: BodyDamping) -> bool {
-        self.notes.push(Note::Drag(body, drag));
+        self.note(Note::Drag(body, drag));
         self.takes(body, drag.is_valid())
     }
     fn set_added_inertia(&mut self, body: BodyId, added: AddedInertia) -> bool {
-        self.notes.push(Note::Added(body, added));
+        self.note(Note::Added(body, added));
         self.takes(body, added.is_valid())
     }
     fn set_joint_drive(&mut self, joint: JointId, drive: Drive) {
-        self.notes.push(Note::Drive(joint, drive));
+        self.note(Note::Drive(joint, drive));
     }
     fn set_body_payload(&mut self, body: BodyId, payload: Payload, entry: DVec3) -> bool {
-        self.notes.push(Note::Payload(body, payload, entry));
+        self.note(Note::Payload(body, payload, entry));
         self.takes(body, payload.is_valid() && entry.is_finite())
     }
     fn set_external_row(&mut self, row: ExternalRowId, kind: ExternalKind) -> bool {
-        self.notes.push(Note::Row(row, kind));
+        self.note(Note::Row(row, kind));
         self.world.takes_row(row, kind)
     }
     fn set_external_row_sides(&mut self, row: ExternalRowId, sides: &[RowSide]) -> bool {
         let sides = self.world.fitting(row, sides);
-        self.notes.push(Note::Sides(row, sides));
-        sides.is_some()
+        let count = sides.map(|sides| {
+            let before = self.held.sides.len();
+            if before == 0 {
+                self.held.sides.reserve(ROOM / 2);
+            }
+            self.held.sides.extend(sides.into_iter().flatten());
+            self.held.sides.len() - before
+        });
+        self.note(Note::Sides(row, count));
+        count.is_some()
     }
     // The kind the row has by then may be among the notes, so whether it takes a cap is seen when they are taken.
     fn tie_friction(&mut self, row: ExternalRowId, normal: ExternalRowId, mu: f64, cohesion: Newtons) -> bool {
-        self.notes.push(Note::Friction([row, normal], mu, cohesion));
+        self.note(Note::Friction([row, normal], mu, cohesion));
         row != normal && rubs(mu, cohesion)
     }
 }
@@ -206,14 +228,16 @@ impl Burden for Notebook<'_> {
 impl Notes {
     /// Puts what `next` holds behind it.
     pub fn append(&mut self, mut next: Self) {
-        self.0.append(&mut next.0);
+        self.notes.append(&mut next.notes);
+        self.sides.append(&mut next.sides);
     }
 }
 
 impl World {
     /// Puts on the world what a [`Notebook`] holds, in the order it was written.
     pub fn take(&mut self, notes: Notes) {
-        for note in notes.0 {
+        let mut noted = notes.sides.into_iter();
+        for note in notes.notes {
             match note {
                 Note::Force(body, force, point) => self.apply_force(body, force, point),
                 Note::Damping(body, damping) => {
@@ -232,7 +256,11 @@ impl World {
                 Note::Row(row, kind) => {
                     let _ = self.set_external_row(row, kind);
                 }
-                Note::Sides(row, sides) => {
+                Note::Sides(row, count) => {
+                    // The world keeps them from the first place on.
+                    let sides = count.map(|count| -> Sides {
+                        core::array::from_fn(|i| if i < count { noted.next() } else { None })
+                    });
                     let _ = self.lay_sides(row, sides);
                 }
                 Note::Friction([row, normal], mu, cohesion) => {

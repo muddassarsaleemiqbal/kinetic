@@ -84,15 +84,21 @@ impl LooseBlock {
 
     /// Adds to each of `out` how high the soil lies ([`Self::units`]), cell by cell from `from` on.
     pub(crate) fn add_units(&self, from: usize, out: &mut [f64]) {
-        let Store::Palette { ticks, .. } = &self.store else {
+        let Store::Palette { kinds, ticks } = &self.store else {
             out.iter_mut().zip(from..).for_each(|(high, i)| *high += self.units(i));
             return;
         };
-        let cells = ticks.get(from..).unwrap_or(&[]).iter();
-        for ((high, held), i) in out.iter_mut().zip(cells).zip(from..) {
+        // The palette's places in the order of their kinds, which is the order [`loose_units`] sums them in; a place with no kind holds nothing.
+        let mut order: [(usize, usize, f64); 4] = core::array::from_fn(|slot| {
+            let kind = kinds.get(slot);
+            (kind.map_or(usize::MAX, |k| k.index()), slot, kind.map_or(1.0, |k| k.params().loose_density.value()))
+        });
+        order.sort_unstable_by_key(|&(kind, slot, _)| (kind, slot));
+        for (high, held) in out.iter_mut().zip(ticks.get(from..).unwrap_or(&[])) {
             // Most ground is bare.
             if *held != [0; 4] {
-                *high += self.units(i);
+                let units = order.map(|(_, slot, density)| f64::from(held.get(slot).copied().unwrap_or(0)) / density);
+                *high += units.into_iter().fold(0.0, |sum, n| sum + n);
             }
         }
     }

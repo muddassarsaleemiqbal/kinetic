@@ -6,7 +6,7 @@
 
 use kn_terrain_soil::{Condition, REFERENCE_WIDTH, SoilKind};
 use kn_terrain_world::{
-    CELL, CellPos, Depths, FinePatch, Laid, PATCH_CELLS, PUDDLE_MAX_NM, PatchKey, World, as_remembered, least,
+    CELL, CellPos, Depths, FinePatch, Laid, PATCH_CELLS, PUDDLE_MAX_NM, PatchKey, Walk, World, as_remembered, least,
 };
 use kn_units::{Kelvin, Meters, MetersPerSecond, Pascals, Seconds, floor_u64};
 use rayon::prelude::*;
@@ -81,16 +81,17 @@ const SATURATED: u8 = u8::MAX;
 
 /// The soil at the surface of `cell`: the loose kind with the most ticks there, or the ground's own kind at its top.
 pub(crate) fn surface_kind(world: &World, cell: CellPos) -> Option<SoilKind> {
-    let loose = world.loose_ticks(cell);
-    let top = SoilKind::ALL
-        .iter()
-        .zip(loose)
-        .filter(|(_, n)| *n > 0)
-        .max_by_key(|(k, n)| (*n, core::cmp::Reverse(k.index())));
-    if let Some((k, _)) = top {
-        return Some(*k);
+    kind_on(&mut world.walk(), cell)
+}
+
+/// [`surface_kind`] of a cell that a `walk` comes to.
+fn kind_on(walk: &mut Walk<'_>, cell: CellPos) -> Option<SoilKind> {
+    let loose = walk.loose_ticks(cell);
+    if loose != [0; 8] {
+        let kinds = SoilKind::ALL.iter().zip(loose).filter(|(_, n)| *n > 0);
+        return kinds.max_by_key(|(k, n)| (*n, core::cmp::Reverse(k.index()))).map(|(k, _)| *k);
     }
-    let spot = world.spot(cell);
+    let spot = walk.spot(cell);
     spot.kind_at(spot.solid_units())
 }
 
@@ -151,6 +152,7 @@ fn ticked(world: &World, weather: &Weather, key: PatchKey, (falls, under): (Fall
     let middle = CellPos::new(origin.x + PATCH_CELLS / 2, origin.z + PATCH_CELLS / 2);
     let (mut cells, mut slumped, mut lay, mut last) = (Vec::new(), None, None, None);
     let Some(patch) = world.patch(key) else { return ((key, cells), slumped) };
+    let mut walk = world.walk();
     let behind = weather.shades.light.map(|light| hidden(world, origin, light));
     let kept = !world.roofs().is_empty() || !world.casters().is_empty() || behind.is_some_and(|b| b != 0);
     for z in 0..PATCH_CELLS {
@@ -162,7 +164,7 @@ fn ticked(world: &World, weather: &Weather, key: PatchKey, (falls, under): (Fall
                 let hill = behind.is_some_and(|b| b & bit(x, z) != 0);
                 falls = kept_off(world, weather, (cell, hill), falls);
             }
-            let kind = surface_kind(world, cell);
+            let kind = kind_on(&mut walk, cell);
             let now = match kind {
                 Some(kind) => weathered(world, weather, (cell, patch, kind), (&falls, &mut last)),
                 None => on_paving(world, &mut lay, (cell, patch), &falls),
