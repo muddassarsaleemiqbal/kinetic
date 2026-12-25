@@ -119,15 +119,10 @@ impl World {
             return false;
         }
         if let Some(e) = self.externals.get_mut(ri) {
-            // The same kind set again, its gap or position (if it holds one) not moved since, is no change: it wakes
-            // nothing, so a tree held still by rows its controller sets each step may sleep (`tyres-tracks-rail.md`
-            // §4.2, step 6).
-            if e.kind == kind && (e.moved == 0.0 || !holds_position(kind)) {
-                return true;
+            let Some(was) = lay_kind(e, kind) else { return true };
+            if kn_constraint::Roster::other_sort(was, kind) {
+                self.lone.roster.other();
             }
-            self.lone.roster.told_of(e.kind, kind);
-            e.kind = kind;
-            e.moved = 0.0;
         }
         self.measure_line(ri);
         self.wake_external(ri);
@@ -136,7 +131,7 @@ impl World {
 
     /// Whether [`World::set_external_row`] takes `kind` for `row`.
     pub(super) fn takes_row(&self, row: ExternalRowId, kind: ExternalKind) -> bool {
-        self.externals.get(self.row_at(row)).is_some_and(|e| e.sides.iter().any(Option::is_some)) && valid(kind)
+        self.externals.get(self.row_at(row)).is_some_and(is_live) && valid(kind)
     }
 
     /// Sets whether a compliant row's force is its mean over each substep in place of the one at its end: a spring
@@ -215,7 +210,7 @@ impl World {
     }
 
     /// Reads how far apart a line row's points stand, as its position is set from now.
-    fn measure_line(&mut self, ri: usize) {
+    pub(super) fn measure_line(&mut self, ri: usize) {
         if self.externals.get(ri).is_none_or(|e| e.line.is_none()) {
             return;
         }
@@ -301,21 +296,14 @@ impl World {
     pub fn tie_friction(&mut self, row: ExternalRowId, normal: ExternalRowId, mu: f64, cohesion: Newtons) -> bool {
         let ri = self.row_at(row);
         let normali = self.row_at(normal);
-        let live =
-            |r: ExternalRowId| self.externals.get(self.row_at(r)).is_some_and(|e| e.sides.iter().any(Option::is_some));
-        let capped = self
-            .externals
-            .get(ri)
-            .is_some_and(|e| matches!(e.kind, ExternalKind::Bounded { .. } | ExternalKind::Series { .. }));
-        if row == normal || !live(row) || !live(normal) || !capped || !rubs(mu, cohesion) {
+        let live = |ri: usize| self.externals.get(ri).is_some_and(is_live);
+        let capped = self.externals.get(ri).is_some_and(|e| takes_cap(e.kind));
+        if row == normal || !live(ri) || !live(normali) || !capped || !rubs(mu, cohesion) {
             self.refused += 1;
             return false;
         }
-        let law = Some(kn_articulation::Coulomb { normal: normali, mu, cohesion: cohesion.value() });
-        // Set again unchanged each step by a contact whose ground is the same, it leaves a sleeping body asleep.
-        if let Some(e) = self.externals.get_mut(ri).filter(|e| e.coulomb != law) {
-            let tied = e.coulomb.is_none_or(|c| c.normal != normali);
-            e.coulomb = law;
+        let law = kn_articulation::Coulomb { normal: normali, mu, cohesion: cohesion.value() };
+        if let Some((true, tied)) = self.externals.get_mut(ri).map(|e| lay_law(e, law)) {
             if tied {
                 self.edit_rows();
             }
@@ -439,14 +427,18 @@ impl World {
 
     /// The tree each of an external row's sides is on, side by side.
     pub(super) fn trees_under(&self, ei: usize) -> [Option<usize>; 3] {
-        let tree = |side: ExternalSide| match side {
+        self.externals.get(ei).map_or([None; 3], |e| e.sides.map(|side| self.tree_under(side?)))
+    }
+
+    /// The tree one side of an external row is on.
+    pub(super) fn tree_under(&self, side: ExternalSide) -> Option<usize> {
+        match side {
             ExternalSide::Body { body, .. } => self.tree_of(body),
             ExternalSide::Dof { joint, .. } => match self.joints.get(joint)?.place {
                 JointPlace::Tree { tree, .. } => Some(tree),
                 _ => None,
             },
-        };
-        self.externals.get(ei).map_or([None; 3], |e| e.sides.map(|side| tree(side?)))
+        }
     }
 
     /// Clears the kept impulse of every external row on one of `bodies` or one of the joints `joints`.
@@ -465,9 +457,39 @@ impl World {
     }
 }
 
+/// Gives `e` the kind `kind`, measured afresh; the kind it had, or none where that is no change: the same kind set again, its gap or
+/// position (if it holds one) not moved since. That wakes nothing, so a tree held still by rows its controller sets each step may
+/// sleep (`tyres-tracks-rail.md` §4.2, step 6).
+pub(super) fn lay_kind(e: &mut ExternalEntry, kind: ExternalKind) -> Option<ExternalKind> {
+    if e.kind == kind && (e.moved == 0.0 || !holds_position(kind)) {
+        return None;
+    }
+    e.moved = 0.0;
+    Some(core::mem::replace(&mut e.kind, kind))
+}
+
+/// Gives `e` Coulomb's law `law` on another row; whether that is a change, and whether the two were not tied before.
+pub(super) fn lay_law(e: &mut ExternalEntry, law: kn_articulation::Coulomb) -> (bool, bool) {
+    // Set again unchanged each step by a contact whose ground is the same, it leaves a sleeping body asleep.
+    if e.coulomb == Some(law) {
+        return (false, false);
+    }
+    (true, e.coulomb.replace(law).is_none_or(|c| c.normal != law.normal))
+}
+
+/// Whether an external row is there.
+pub(super) fn is_live(e: &ExternalEntry) -> bool {
+    e.sides.iter().any(Option::is_some)
+}
+
+/// Whether friction can cap an external row of `kind`.
+pub(super) const fn takes_cap(kind: ExternalKind) -> bool {
+    matches!(kind, ExternalKind::Bounded { .. } | ExternalKind::Series { .. })
+}
+
 /// Whether a kind can be solved: every number finite, a compliant row a spring or a damper within uncrossed bounds,
 /// and no negative cap, stroke or stiffness.
-fn valid(kind: ExternalKind) -> bool {
+pub(super) fn valid(kind: ExternalKind) -> bool {
     match kind {
         ExternalKind::Bounded { cap, slope, rate } => cap.is_finite() && slope.is_finite() && rate.is_finite(),
         ExternalKind::OneWay { rate } => rate.is_finite(),

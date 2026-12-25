@@ -108,7 +108,7 @@ pub(super) fn side_by_side<C: IndexedParallelIterator>(
             notes.close()
         })
         .collect();
-    notes.into_iter().for_each(|notes| world.take(notes));
+    world.take_all(notes);
 }
 
 /// The time at step `steps`.

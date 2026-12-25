@@ -7,7 +7,7 @@
 //! end: a joint breaks after the last substep, and every change from outside comes between steps.
 //!
 //! Most steps change none of it, so it stands from step to step until the world's structure is edited or a row or a drive
-//! becomes another kind of thing ([`Roster::told_of`], [`Roster::drives`]): a muscle row set anew each step to a new position is
+//! becomes another kind of thing ([`Roster::other_sort`], [`Roster::other_drive`]): a muscle row set anew each step to a new position is
 //! a spring still (decisions §1380). A debug build looks through them all the same, and compares.
 
 use rayon::prelude::*;
@@ -42,7 +42,7 @@ pub struct Roster {
     /// Each external row's sides' trees, in their order, or [`NO_TREE`].
     pub(crate) sides: Vec<[u32; 3]>,
     /// The bodies the external rows act on, in the rows' order.
-    pub(crate) on_bodies: Vec<usize>,
+    pub on_bodies: Vec<usize>,
     /// The external rows that keep their sides moving at a rate.
     pub rated: Vec<usize>,
     /// The trees that springs on their own joints hold up, a person's muscles, in order (`solve/sprung.rs`); while it is called, the
@@ -211,6 +211,7 @@ impl Roster {
             && self.sides == fresh.sides
             && self.on_bodies == fresh.on_bodies
             && self.rated == fresh.rated
+            && self.sprung == fresh.sprung
             && (self.soft, self.told) == (fresh.soft, fresh.told)
     }
 
@@ -219,23 +220,30 @@ impl Roster {
         (self.called, self.at) = (false, None);
     }
 
-    /// An external row of kind `was` is now of kind `is`: another roster only if it is another sort of row.
-    pub fn told_of(&mut self, was: ExternalKind, is: ExternalKind) {
+    /// The step it was called for is over. It stands for the next one still, if nothing changes.
+    pub const fn over(&mut self) {
+        self.called = false;
+    }
+
+    /// A row or a drive became another kind of thing: the next step looks through them all, this one's stands.
+    pub const fn other(&mut self) {
+        self.at = None;
+    }
+
+    /// Whether an external row of kind `is` is another sort of row than one of kind `was`.
+    #[must_use]
+    pub fn other_sort(was: ExternalKind, is: ExternalKind) -> bool {
         let sort = |k: ExternalKind| {
             (holds_rate(k), matches!(k, ExternalKind::Compliant { .. }), matches!(k, ExternalKind::Series { .. }))
         };
-        if sort(was) != sort(is) {
-            self.at = None;
-        }
+        sort(was) != sort(is)
     }
 
-    /// A joint's drive and its damping were `was` and now are `is`: another roster only if it is driven now and was not, or the
-    /// other way round.
-    pub fn drives(&mut self, was: (f64, f64), is: (f64, f64)) {
+    /// Whether a joint whose drive and its damping were `was` and now are `is` is driven now and was not, or the other way round.
+    #[must_use]
+    pub fn other_drive(was: (f64, f64), is: (f64, f64)) -> bool {
         let any = |(effort, damping): (f64, f64)| effort != 0.0 || damping != 0.0;
-        if any(was) != any(is) {
-            self.at = None;
-        }
+        any(was) != any(is)
     }
 
     /// Forgets the step.

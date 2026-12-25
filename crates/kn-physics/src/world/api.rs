@@ -3,9 +3,9 @@
 use kn_math::DVec3;
 use kn_units::{Joules, Meters, MetersPerSecond, NewtonMeters, Newtons, Radians, RadiansPerSecond};
 
-use kn_articulation::{JointPlace, JointPos, Tree};
+use kn_articulation::{JointEntry, JointPlace, JointPos, Tree};
 use kn_body::{BodyEntry, Place, Pose};
-use kn_constraint::Settings;
+use kn_constraint::{Roster, Settings};
 use kn_structure::{JointLoad, Stress};
 
 use super::{BodyId, CouplingId, JointError, JointId, World};
@@ -317,29 +317,12 @@ impl World {
         }
         let locked = self.locks.get(&ji).map(super::lock::Lock::kind);
         let Some(j) = self.joints.get_mut(ji) else { return };
-        let (effort, damping) = match (drive, locked.unwrap_or(j.desc.kind)) {
-            (Drive::Torque { torque, damping }, crate::JointKind::Hinge { .. }) => (torque.value(), damping.value()),
-            (Drive::Force { force, damping }, crate::JointKind::Slider { .. }) => (force.value(), damping.value()),
-            _ => return,
-        };
-        // A drive that is not finite is not applied (a NaN damping once became none; the safety audit, N2), and it
-        // lets the joint go, counted (`World::refused`): kept, the last finite drive went on acting while a network
-        // whose line had turned NaN set it again every step (the round 10a review, finding 3).
-        let finite = effort.is_finite() && damping.is_finite();
-        // A drive set again unchanged is no change: it does not wake the tree, so a tree held still by a steady drive
-        // may sleep (`tyres-tracks-rail.md` §4.2, step 6).
-        if finite
-            && j.drive.to_bits() == effort.to_bits()
-            && j.drive_damping.to_bits() == kn_math::det::max(damping, 0.0).to_bits()
-        {
-            return;
-        }
+        let Some((was, finite)) = lay_drive(j, locked.unwrap_or(j.desc.kind), drive) else { return };
         // The packed bodies' state no longer matches the trees.
         self.lone.resident = false;
-        let was = (j.drive, j.drive_damping);
-        j.drive = if finite { effort } else { 0.0 };
-        j.drive_damping = if finite { kn_math::det::max(damping, 0.0) } else { 0.0 };
-        self.lone.roster.drives(was, (j.drive, j.drive_damping));
+        if Roster::other_drive(was, (j.drive, j.drive_damping)) {
+            self.lone.roster.other();
+        }
         if !finite {
             self.refused += 1;
         }
@@ -666,4 +649,30 @@ impl World {
         let contacts = self.contacts.point_count();
         (self.bodies().count(), awake, contacts)
     }
+}
+
+/// Gives joint `j`, which moves as `kind`, the drive `drive`: the effort and damping it had, and whether the new ones are finite. None
+/// where that is no change, or the drive is not for such a joint.
+pub(super) fn lay_drive(j: &mut JointEntry, kind: crate::JointKind, drive: Drive) -> Option<((f64, f64), bool)> {
+    let (effort, damping) = match (drive, kind) {
+        (Drive::Torque { torque, damping }, crate::JointKind::Hinge { .. }) => (torque.value(), damping.value()),
+        (Drive::Force { force, damping }, crate::JointKind::Slider { .. }) => (force.value(), damping.value()),
+        _ => return None,
+    };
+    // A drive that is not finite is not applied (a NaN damping once became none; the safety audit, N2), and it
+    // lets the joint go, counted (`World::refused`): kept, the last finite drive went on acting while a network
+    // whose line had turned NaN set it again every step (the round 10a review, finding 3).
+    let finite = effort.is_finite() && damping.is_finite();
+    // A drive set again unchanged is no change: it does not wake the tree, so a tree held still by a steady drive
+    // may sleep (`tyres-tracks-rail.md` §4.2, step 6).
+    if finite
+        && j.drive.to_bits() == effort.to_bits()
+        && j.drive_damping.to_bits() == kn_math::det::max(damping, 0.0).to_bits()
+    {
+        return None;
+    }
+    let was = (j.drive, j.drive_damping);
+    j.drive = if finite { effort } else { 0.0 };
+    j.drive_damping = if finite { kn_math::det::max(damping, 0.0) } else { 0.0 };
+    Some((was, finite))
 }

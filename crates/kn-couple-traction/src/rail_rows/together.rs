@@ -22,11 +22,9 @@ impl Wheelset {
             let fine = set.prepare(&mut notes, rails);
             (notes.close(), fine)
         };
-        let all: Vec<_> = sets.par_iter_mut().with_min_len(few).map(set).collect();
-        all.into_iter().fold(true, |fine, (notes, its)| {
-            world.take(notes);
-            fine && its
-        })
+        let (notes, fine): (Vec<_>, Vec<bool>) = sets.par_iter_mut().with_min_len(few).map(set).unzip();
+        world.take_all(notes);
+        fine.into_iter().all(|fine| fine)
     }
 
     /// [`Wheelset::finish`] of each of `sets`.

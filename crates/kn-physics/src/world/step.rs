@@ -122,7 +122,7 @@ impl World {
         if unchanged && !self.trees.par_iter().with_min_len(TREE_CHUNK).any(|t| !t.asleep && !t.links.is_empty()) {
             self.steps += 1;
             self.asked.forget();
-            self.lone.roster.forget();
+            self.lone.roster.over();
             return false;
         }
         // Contacts are found every `detect_steps` steps, with a speculative margin for that many steps' motion
@@ -284,7 +284,7 @@ impl World {
         // The applied forces were this step's.
         self.pushes.clear();
         self.kicks.clear();
-        self.lone.roster.forget();
+        self.lone.roster.over();
         self.steps += 1;
         self.asked.forget();
     }
@@ -531,7 +531,8 @@ impl World {
     fn fastest_read(&self, limit: f64) -> f64 {
         let turns = self.turning_over(limit);
         let read = self.read_among(&turns);
-        turns.iter().filter_map(|&t| self.trees.get(t)).map(|t| turning(t, &read)).fold(0.0, kn_math::det::max)
+        let turns = turns.par_iter().with_min_len(self.trees_a_task(TREE_CHUNK)).filter_map(|&t| self.trees.get(t));
+        turns.map(|t| turning(t, &read)).reduce(|| 0.0, kn_math::det::max)
     }
 
     /// [`World::read_bodies`] where one of `trees` is asked about; nothing is read where none is, so a pile whose every
@@ -623,7 +624,10 @@ impl World {
         // An external row reads its body's turn unless its point is on the axis the body spins about: then the row,
         // its force and moment in world axes, is the same at any angle the body turns to (a tyre's rows written in its
         // hub's frame, `tyres-tracks-rail.md` §4.2, K5). Through a point on the rim, it turns with the body.
-        for e in &self.externals {
+        // A step under way knows whether any row is on a body: a drivetrain's are all on its shafts' joints.
+        let roster = &self.lone.roster;
+        let externals = if roster.called && roster.on_bodies.is_empty() { &[] } else { self.externals.as_slice() };
+        for e in externals {
             for side in e.sides.iter().flatten() {
                 if let kn_articulation::ExternalSide::Body { body, local, .. } = *side
                     && !self.on_axis(body, local)

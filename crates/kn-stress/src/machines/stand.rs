@@ -8,7 +8,7 @@ use kn_couple_machines::DrivelineLink;
 use kn_drivetrain::{Driveline, Shaft};
 use kn_math::DVec3;
 use kn_physics::{
-    BodyDesc, BodyId, ContactLayers, JointDesc, JointId, JointKind, JointMotion, MassProperties, Material, Pose,
+    BodyDesc, BodyId, Burden, ContactLayers, JointDesc, JointId, JointKind, JointMotion, MassProperties, Material, Pose,
 };
 use kn_physics::{Settings, Shape, World};
 use kn_units::{CubicMeters, KilogramMetersSquared, Kilograms, Meters, Seconds};
@@ -76,8 +76,8 @@ pub struct Stand {
     apart: usize,
 }
 
-/// A driveline of its own in a stand's world, beside others ([`Stand::apart`]): only [`Self::put`] writes to the world, so the parts of
-/// many work side by side.
+/// A driveline of its own in a stand's world, beside others ([`Stand::apart`]): only [`Self::put`] writes to the world, or in a notebook over it, so the
+/// parts of many work side by side.
 #[derive(Default)]
 pub struct Bay {
     /// The driveline.
@@ -97,8 +97,8 @@ impl Bay {
         self.link.solve(&mut self.line, dt);
     }
 
-    /// Sets what they found in the world.
-    pub fn put(&mut self, world: &mut World) {
+    /// Sets what they found in the world, or notes it down.
+    pub fn put(&mut self, world: &mut impl Burden) {
         self.link.put(world, &mut self.line);
     }
 

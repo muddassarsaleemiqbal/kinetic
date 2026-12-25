@@ -7,6 +7,8 @@
 //! notebook reads the world and writes down what it is told, and [`World::take`] does it all in the same order, craft by
 //! craft. The world is then as it would be had each craft loaded it in turn, bit for bit, however many threads there were.
 
+mod together;
+
 use kn_articulation::{ExternalKind, ExternalSide};
 use kn_body::{Place, Pose};
 use kn_constraint::Settings;
@@ -238,34 +240,36 @@ impl World {
     pub fn take(&mut self, notes: Notes) {
         let mut noted = notes.sides.into_iter();
         for note in notes.notes {
-            match note {
-                Note::Force(body, force, point) => self.apply_force(body, force, point),
-                Note::Damping(body, damping) => {
-                    let _ = self.set_body_damping(body, damping);
-                }
-                Note::Drag(body, drag) => {
-                    let _ = self.set_body_drag(body, drag);
-                }
-                Note::Added(body, added) => {
-                    let _ = self.set_added_inertia(body, added);
-                }
-                Note::Drive(joint, drive) => self.set_joint_drive(joint, drive),
-                Note::Payload(body, payload, entry) => {
-                    let _ = self.set_body_payload(body, payload, entry);
-                }
-                Note::Row(row, kind) => {
-                    let _ = self.set_external_row(row, kind);
-                }
-                Note::Sides(row, count) => {
-                    // The world keeps them from the first place on.
-                    let sides = count.map(|count| -> Sides {
-                        core::array::from_fn(|i| if i < count { noted.next() } else { None })
-                    });
-                    let _ = self.lay_sides(row, sides);
-                }
-                Note::Friction([row, normal], mu, cohesion) => {
-                    let _ = self.tie_friction(row, normal, mu, cohesion);
-                }
+            self.put_on(note, &mut noted);
+        }
+    }
+
+    /// Puts one note on the world, its row's sides the next of `noted`.
+    fn put_on(&mut self, note: Note, noted: &mut impl Iterator<Item = ExternalSide>) {
+        match note {
+            Note::Force(body, force, point) => self.apply_force(body, force, point),
+            Note::Damping(body, damping) => {
+                let _ = self.set_body_damping(body, damping);
+            }
+            Note::Drag(body, drag) => {
+                let _ = self.set_body_drag(body, drag);
+            }
+            Note::Added(body, added) => {
+                let _ = self.set_added_inertia(body, added);
+            }
+            Note::Drive(joint, drive) => self.set_joint_drive(joint, drive),
+            Note::Payload(body, payload, entry) => {
+                let _ = self.set_body_payload(body, payload, entry);
+            }
+            Note::Row(row, kind) => {
+                let _ = self.set_external_row(row, kind);
+            }
+            Note::Sides(row, count) => {
+                let sides = count.map(|count| next_sides(count, noted));
+                let _ = self.lay_sides(row, sides);
+            }
+            Note::Friction([row, normal], mu, cohesion) => {
+                let _ = self.tie_friction(row, normal, mu, cohesion);
             }
         }
     }
@@ -274,4 +278,9 @@ impl World {
     fn moves(&self, body: BodyId) -> bool {
         self.bodies.get(self.at(body)).is_some_and(|b| matches!(b.place, Place::Link { .. }))
     }
+}
+
+/// The next `count` of `noted` as a row's sides: the world keeps them from the first place on.
+fn next_sides(count: usize, noted: &mut impl Iterator<Item = ExternalSide>) -> Sides {
+    core::array::from_fn(|i| if i < count { noted.next() } else { None })
 }

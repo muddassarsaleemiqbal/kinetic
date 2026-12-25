@@ -3,6 +3,7 @@
 
 use std::time::Instant;
 
+use kn_physics::Notebook;
 use rayon::prelude::*;
 
 use super::Split;
@@ -131,7 +132,14 @@ impl Fleet {
         });
         let driven = Instant::now();
         let world = &mut self.stand.world;
-        self.units.iter_mut().for_each(|(_, bay)| bay.put(world));
+        let seen = &*world;
+        let put = |(_, bay): &mut (Unit, Bay)| {
+            let mut notes = Notebook::new(seen);
+            bay.put(&mut notes);
+            notes.close()
+        };
+        let notes = self.units.par_iter_mut().with_min_len(ENGINES).map(put).collect();
+        world.take_all(notes);
         world.step();
         self.units.par_iter_mut().with_min_len(ENGINES).for_each(|(_, bay)| bay.after(world));
         self.time += DT;

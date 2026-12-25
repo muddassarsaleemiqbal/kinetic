@@ -37358,3 +37358,26 @@ the worlds' unsettled ones. Asking costs one look at each of a crane's 800 parts
 
 **Tests.** `implicit/scene/tests.rs`: that crane for 75 s, its joints shut to half a millimetre, no part over 8 m/s, and no more passes a step in its
 last ten seconds than a fifth over those of its first; a crane pushed by a force that is no number is one fault and is not stepped again.
+
+## 1556. Many craft's loads go on the world side by side, and what stands is not looked through again (`kn-physics` `world/notes/together.rs`; speed list S16, S8) (2026-12-25)
+
+M1's thousand engines share four cores well, 21.2 to 5.7 ms of their own work, but the frame did not follow: about 7 of its 27 ms ran on
+one thread between the loops. Four causes, all mended with the same bits:
+
+- **Setting rows.** An engine's driveline sets its rows and drives each step, some 25,000 in all, one after another, each row's 440 bytes
+  fetched from the core that solved it last. `World::take_all` takes many craft's notes at once. A craft's rows and joints are mostly made
+  one after another, so where each craft's come after those of the one before, the lists are cut between them and each craft's part is
+  set by a thread that has it to itself; what a note asks of the whole world (a tree woken, an edit counted, a refusal) is written down and
+  done after. Where two craft's lie among each other it does as before, one by one. Fewer than 2,048 notes stay on one thread too. A
+  lock over the rows was not tried: it costs a step what it saves.
+- **The roster of joints and rows** (§1380) was made again every step since §1510: `finish` forgot it whole where it should only end the
+  step it was called for. A slip of ours, no test saw it, since a roster made again is right. It stands from step to step again.
+- **Which bodies' turns are read** within the step looked at every external row; a drivetrain's are all on joints and none on a body, which
+  the roster knows.
+- **What came back of the solve** was looked over one part after another; it goes by machine side by side. The sleep update asks which
+  trees are driven only where one is slow and strays.
+
+In turn on one machine, same hashes: M1 27.4 to 22.5 ms (3 runs of 60 frames each), C3's train 9.9 to 9.0 (2); P1, P3 and AW1 as they were.
+
+Test: four hundred craft with clutches, springs, brake shoes and drives, some refused, one locked, one row gone, step for step the
+same save whether put on one by one or together, in the order they were made and backwards.

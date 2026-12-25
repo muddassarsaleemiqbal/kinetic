@@ -100,13 +100,20 @@ impl World {
         // A driven tree is still only if its points stayed within the sleep range over its window, read against the
         // old one as its speed was: a drive can move it slower than the sleep speed for longer than the sleep time.
         let mut fast: Vec<Option<bool>> = seen.iter().map(|s| s.fast).collect();
-        // So can a row that holds a rate: a jack's, a winch's.
-        let drives = kn_articulation::drives(self.lone.roster.driven.iter().filter_map(|&ji| self.joints.get(ji)));
-        let rows: Vec<usize> =
-            self.lone.roster.rated.iter().flat_map(|&ei| self.trees_under(ei).into_iter().flatten()).collect();
-        for tree in drives.keys().map(|&(tree, _)| tree).chain(rows) {
-            if let (Some(f @ Some(false)), Some(true)) = (fast.get_mut(tree), seen.get(tree).map(|s| s.strays)) {
-                *f = Some(true);
+        // So can a row that holds a rate: a jack's, a winch's. Asked only where some tree is slow and strays.
+        if seen.iter().any(|s| s.strays) {
+            let driven = self.lone.roster.driven.iter().filter_map(|&ji| self.joints.get(ji)).filter_map(|j| {
+                let drives = j.drive != 0.0 || j.drive_damping != 0.0;
+                match j.place {
+                    kn_articulation::JointPlace::Tree { tree, .. } if drives => Some(tree),
+                    _ => None,
+                }
+            });
+            let rated = self.lone.roster.rated.iter().flat_map(|&ei| self.trees_under(ei).into_iter().flatten());
+            for tree in driven.chain(rated) {
+                if let (Some(f @ Some(false)), Some(true)) = (fast.get_mut(tree), seen.get(tree).map(|s| s.strays)) {
+                    *f = Some(true);
+                }
             }
         }
         // Every awake tree moving: none falls asleep (a settling pile's first steps). A tree of no links has nothing

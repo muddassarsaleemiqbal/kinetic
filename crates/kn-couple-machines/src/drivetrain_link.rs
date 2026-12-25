@@ -11,8 +11,8 @@
 use kn_drivetrain::{Driveline, RowKind};
 use kn_math::DVec3;
 use kn_physics::{
-    CouplingDesc, CouplingId, Drive, Effort, ExternalKind, ExternalRowId, JointError, JointId, JointMotion, RowSide,
-    World,
+    Burden, CouplingDesc, CouplingId, Drive, Effort, ExternalKind, ExternalRowId, JointError, JointId, JointMotion,
+    RowSide, World,
 };
 use kn_units::{NewtonMeterSecondsPerRadian, NewtonMeters};
 
@@ -80,7 +80,7 @@ impl DrivelineLink {
     }
 
     /// Sets in the world what [`Self::solve`] found: the rows the parts changed ([`Self::set_rows`]), and each shaft's drive.
-    pub fn put(&self, world: &mut World, line: &mut Driveline) {
+    pub fn put(&self, world: &mut impl Burden, line: &mut Driveline) {
         self.set_rows(world, line);
         for (joint, effort, damping) in self.lines(line) {
             let drive =
@@ -117,16 +117,15 @@ impl DrivelineLink {
     }
 
     /// The rows the parts changed, set in the world.
-    pub fn set_rows(&self, world: &mut World, line: &mut Driveline) {
+    pub fn set_rows(&self, world: &mut impl Burden, line: &mut Driveline) {
         for (row, id) in line.rows().iter().zip(&self.rows) {
             if row.moved
                 && let Ok(first) = self.side(row.first)
             {
-                let mut sides = vec![first];
-                if let Some(second) = row.second.and_then(|s| self.side(s).ok()) {
-                    sides.push(second);
-                }
-                world.set_external_row_sides(*id, &sides);
+                match row.second.and_then(|s| self.side(s).ok()) {
+                    Some(second) => world.set_external_row_sides(*id, &[first, second]),
+                    None => world.set_external_row_sides(*id, &[first]),
+                };
             }
             if row.changed {
                 world.set_external_row(*id, kind(row.kind));
