@@ -202,16 +202,29 @@ fn soaked(family: &Family, scene: &str, scale: u32, ask: &Ask, start: Instant) -
         Ok(Some(out)) => {
             let mut notes = vec![("ran".to_owned(), format!("{:.2} hours", out.seconds / 3600.0))];
             for (k, s) in out.stretches.iter().enumerate() {
-                let memory = s.resident_mb.map_or_else(|| "memory unknown".to_owned(), |mb| format!("{mb:.0} MB"));
+                let memory = match (s.resident_low, s.resident_high, s.resident_mb) {
+                    (Some(low), Some(high), Some(end)) => {
+                        format!("memory {low:.1} to {high:.1} MB, {end:.1} at its end")
+                    }
+                    (_, _, Some(end)) => format!("memory {end:.1} MB at its end"),
+                    _ => "memory unknown".to_owned(),
+                };
                 notes.push((
                     format!("stretch {}", k + 1),
                     format!("{} frames, {:.3} ms a frame, worst {:.3} ms, {memory}", s.frames, s.average, s.worst),
                 ));
             }
             let mut lines = vec![
-                Line::ratio("memory from the first stretch", out.memory_drift().unwrap_or(0.0).abs(), Some(0.01)),
+                Line::ratio(
+                    "memory from the first stretch, lowest to lowest",
+                    out.floor_drift().unwrap_or(0.0).abs(),
+                    Some(0.01),
+                ),
                 Line::ratio("frame from the first stretch", out.frame_drift().unwrap_or(0.0).abs(), Some(0.1)),
             ];
+            if let Some(drift) = out.memory_drift() {
+                notes.push(("memory at the ends".to_owned(), format!("{:+.2} %", drift * 100.0)));
+            }
             let frames = out.stretches.iter().map(|s| s.frames).sum::<u64>();
             notes.push(("frames".to_owned(), format!("{frames}")));
             if out.checked() > 0 {

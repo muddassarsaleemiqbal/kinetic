@@ -90,6 +90,13 @@ pub struct Stretch {
     pub worst: f64,
     /// The resident set as it ended, MB; `None` where the machine does not say.
     pub resident_mb: Option<f64>,
+    /// The lowest resident set read during it, MB, sampled every [`SAMPLE_S`] seconds; `None` where the machine
+    /// does not say. A process's resident set rises and falls as its allocator holds and returns pages, so the
+    /// lowest reading of a stretch is what a leak has to lift: the end reading alone measures where in that swing
+    /// the stretch happened to end (row S3, 2026-12-25: M4 swings over 20 MB inside half an hour).
+    pub resident_low: Option<f64>,
+    /// The highest resident set read during it, MB, sampled as `resident_low` is.
+    pub resident_high: Option<f64>,
 }
 
 /// What a long run came to.
@@ -123,6 +130,16 @@ impl Soaked {
         self.stretches.iter().map(|s| s.checked).sum()
     }
 
+    /// How much the lowest reading of the last stretch differs from the lowest of the first, as a fraction of the
+    /// first's; `None` until there are two stretches with a reading each. This is the row's leak reading: a leak
+    /// lifts the floor the allocator falls back to, where the end reading only says where the swing stood.
+    #[must_use]
+    pub fn floor_drift(&self) -> Option<f64> {
+        let first = self.stretches.first()?.resident_low?;
+        let last = self.stretches.last()?.resident_low?;
+        (self.stretches.len() >= 2 && first > 0.0).then(|| (last - first) / first)
+    }
+
     /// How much the memory at the end differs from the memory after the first stretch, as a fraction of the
     /// first's; `None` until there are two stretches with a reading each.
     #[must_use]
@@ -149,6 +166,7 @@ impl Soaked {
 /// account, `Frame::checked` where it keeps accounts, `Frame::accounted` where it keeps an energy account too.
 pub fn soak(want: &Soak, mut frame: impl FnMut() -> Frame) -> Soaked {
     let start = Instant::now();
+    let mut sampled = Instant::now();
     let mut out = Soaked { stretches: Vec::new(), ..Soaked::default() };
     let mut ends = 0.0;
     for _ in 0..want.stretches() {
@@ -167,6 +185,13 @@ pub fn soak(want: &Soak, mut frame: impl FnMut() -> Frame) -> Soaked {
             if let Some(drift) = step.energy_drift {
                 s.energy_drift = Some(s.energy_drift.map_or(drift, |worst: f64| worst.max(drift)));
             }
+            if sampled.elapsed().as_secs_f64() >= SAMPLE_S
+                && let Some(mb) = resident_mb()
+            {
+                sampled = Instant::now();
+                s.resident_low = Some(s.resident_low.map_or(mb, |low: f64| low.min(mb)));
+                s.resident_high = Some(s.resident_high.map_or(mb, |high: f64| high.max(mb)));
+            }
         }
         if let Ok(n) = u32::try_from(s.frames)
             && n > 0
@@ -180,6 +205,9 @@ pub fn soak(want: &Soak, mut frame: impl FnMut() -> Frame) -> Soaked {
     out.peak_mb = peak_mb();
     out
 }
+
+/// How often a stretch reads the process's resident set, s.
+pub const SAMPLE_S: f64 = 10.0;
 
 /// The process's resident set now, MB, from `/proc/self/status`; `None` where the machine does not say.
 #[must_use]

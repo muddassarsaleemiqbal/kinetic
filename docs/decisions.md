@@ -35519,3 +35519,30 @@ no drift, `JointKind::Fixed` welded the bucket and the counterweight on, `set_ma
 changed a body's mass mid-run without disturbing the tree, and the delivery matched the swept volume
 to within a per cent with no constant tuned.
 
+## 1459. A leak is read from the floor of the memory, not from where a stretch ended (`roadmap/phase-1-gate.md` row S3) (2026-12-25)
+
+The first four-hour run (§1458, scene M4) missed row S3's memory rule by 0.22 of a percentage point: 1.22 % above
+the first stretch against a 1 % allowance, which is 0.9 MB on a 72 MB process. Before softening or keeping that
+verdict, the thing to know was what the 0.9 MB is.
+
+So the same scene was run for 36 minutes with its resident set read every 10 seconds: 211 readings. They do not
+climb steadily. They swing between 65.1 and 90.4 MB, a 25 MB swing on a 72 MB process, and a straight line fitted
+through half an hour of them reads 22 MB an hour, which the four-hour run disproves by ending at the memory it
+started with. A process's resident set rises as its allocator takes pages and falls as it gives them back, and the
+swing is twenty times the drift the row was asked to judge.
+
+So the row's rule measured the swing, not a leak. It compared one instantaneous reading at the end of the first
+stretch with one at the end of the last, and either can fall anywhere in a 25 MB band. A leak cannot hide in the
+floor of that band: pages that are never let go lift the lowest reading the allocator ever falls back to. The
+lowest reading of a stretch is therefore what the rule should compare, and a run now samples the resident set
+every ten seconds and keeps each stretch's lowest and highest beside the reading at its end.
+
+`floor_drift` is the row's leak reading, the lowest of the last stretch against the lowest of the first, and the
+report's judged line. The end-to-end drift stays in a note, since it still says where the swing stood when the run
+stopped, and the per-stretch line now reads "memory 65.1 to 90.4 MB, 72.3 at its end" rather than one rounded
+number. The 1 % allowance is left exactly as written: it was never the allowance that was wrong.
+
+Sampling in the frame loop costs one `/proc/self/status` read every ten seconds, which is nothing beside a frame
+of a machines scene, and it is skipped where the machine does not keep that file. The alternative, a thread that
+samples alongside, was rejected: it would read the memory of a run it cannot see the stretches of, and the row
+wants the two told apart.

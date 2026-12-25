@@ -63,25 +63,50 @@ fn the_energy_drift_is_the_worst_frame_of_the_run() {
 
 #[test]
 fn the_drifts_are_the_last_stretch_against_the_first() {
-    let stretch =
-        |frames, average, mb| Stretch { frames, average, worst: average, resident_mb: Some(mb), ..Stretch::default() };
+    let stretch = |frames, average, mb| Stretch {
+        frames,
+        average,
+        worst: average,
+        resident_mb: Some(mb),
+        resident_low: Some(mb),
+        resident_high: Some(mb),
+        ..Stretch::default()
+    };
     let out = Soaked {
         stretches: vec![stretch(10, 4.0, 100.0), stretch(10, 5.0, 101.0), stretch(10, 4.4, 102.0)],
         seconds: 3.0,
         peak_mb: Some(102.0),
     };
     assert!((out.memory_drift().expect("two stretches with a reading") - 0.02).abs() < 1e-12);
+    assert!((out.floor_drift().expect("two stretches with a lowest reading") - 0.02).abs() < 1e-12);
     assert!((out.frame_drift().expect("two stretches with frames") - 0.1).abs() < 1e-12);
     let one = Soaked { stretches: vec![stretch(10, 4.0, 100.0)], seconds: 1.0, peak_mb: None };
     assert_eq!(one.memory_drift(), None);
+    assert_eq!(one.floor_drift(), None);
     assert_eq!(one.frame_drift(), None);
     let blind = Soaked {
-        stretches: vec![
-            Stretch { frames: 10, average: 4.0, worst: 4.0, resident_mb: None, ..Stretch::default() },
-            stretch(10, 4.0, 1.0),
-        ],
+        stretches: vec![Stretch { frames: 10, average: 4.0, worst: 4.0, ..Stretch::default() }, stretch(10, 4.0, 1.0)],
         seconds: 2.0,
         peak_mb: None,
     };
     assert_eq!(blind.memory_drift(), None);
+    assert_eq!(blind.floor_drift(), None, "a stretch with no reading leaves the floor unknown: {blind:?}");
+}
+
+/// A leak lifts the floor the allocator falls back to, which the end readings can hide: these two stretches end at
+/// the same memory and their lowest readings are 10 % apart (row S3, 2026-12-25).
+#[test]
+fn the_floor_is_read_even_where_the_ends_match() {
+    let swung = |low, end| Stretch {
+        frames: 10,
+        average: 4.0,
+        worst: 4.0,
+        resident_mb: Some(end),
+        resident_low: Some(low),
+        resident_high: Some(end),
+        ..Stretch::default()
+    };
+    let out = Soaked { stretches: vec![swung(100.0, 120.0), swung(110.0, 120.0)], seconds: 2.0, peak_mb: Some(120.0) };
+    assert_eq!(out.memory_drift(), Some(0.0));
+    assert!((out.floor_drift().expect("both floors read") - 0.1).abs() < 1e-12, "{out:?}");
 }
