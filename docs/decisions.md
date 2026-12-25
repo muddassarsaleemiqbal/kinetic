@@ -34984,6 +34984,7 @@ S15, S16 and S18 again. Every number stays as it was, bit for bit.
 - A block that slides is looked for soil only in the cells that stand steeper than any soil lies, and gathers from a neighbour only where one of its trickles
   comes over.
 
+
 }
 
 }
@@ -35190,5 +35191,17 @@ say.
 **Rejected.** The platform's own (not the same everywhere). Fused products (a call to a function on processors without them). A shorter `pow` good to seven digits for the engines alone: two kinds of the same function, and the check of the energy accounts asks for more.
 
 **Tests.** `they_are_the_library_s_to_the_last_place` (200,000 numbers, no more than two apart), `what_is_exact_is_exact`, `the_ends_are_the_library_s`.
+
+## §1427 The wheel's ellipse on the rail by Newton's method, in four looks (2026-12-24, speed S14; `kn-rail` `hertz/`)
+
+**The gap.** The shape of a Hertz contact, the ellipse whose `B/A` is the two curvatures' ratio, was found by sixty halvings of its axis ratio, each with a pair of elliptic integrals: two thirds of what C3's 168 wheelsets cost. §1274 found the place first and looked only at the halves near it, some twenty looks.
+
+**Decided.** The place itself is the answer, and the halvings are gone. `B/A` is very nearly a power of `g = b/a` (Johnson, *Contact Mechanics*, §4.2), so on their logarithms Newton's method starts within a few hundredths and doubles its digits: three or four looks. Its slope is exact, from
+`dK/dg = −(K − D)/g` and `d(K − E)/dg = −(K − D)/g − g D`, `D = (K − E)/e²`. The integrals are taken from `g` itself, not from `e`, whose `1 − g²` loses a sliver's digits: the arithmetic–geometric mean's halved differences are `cₙ = e² qₙ`, and `D = K (1/2 + e² Σ 2ⁿ⁻¹ qₙ²)` is a
+sum of positive terms, so the series that stood in for it by a circle, and the small step where it met the rest, are gone.
+
+**Checked.** Over 12,003 shapes from a circle to a sliver of 1 to 10⁴ it is the halvings' answer within 2.2e-15; its slope is what two shapes near one another say; `K` and `D` are `complete`'s and `difference`'s.
+
+**Measured** (cloud Xeon, one thread): C3's wheelsets 18.6 to 3.6 ms a frame. New hashes for every scene with a wheel on a rail, from the last digits.
 
 

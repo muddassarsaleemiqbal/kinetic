@@ -4,7 +4,7 @@ use core::f64::consts::PI;
 
 use kn_units::{Newtons, Pascals};
 
-use super::elliptic::difference_of;
+use super::elliptic::by_ratio;
 use super::*;
 
 #[test]
@@ -18,6 +18,13 @@ fn the_elliptic_integrals_match_their_known_values() {
     // The series and the difference agree where both hold.
     let (k, e) = complete(0.02);
     assert!(((k - e) / 4e-4 - difference(0.02)).abs() < 1e-11);
+    // By the axis ratio both are the same, to a circle.
+    for e in [0.0, 1e-5, 0.01, 0.3, 0.8, 0.999] {
+        let g = libm::sqrt(1.0 - e * e);
+        let (k, beyond) = by_ratio(g);
+        assert!((k / complete(e).0 - 1.0).abs() < 1e-13, "{e}");
+        assert!((k * (0.5 + (1.0 - g * g) * beyond) / difference(e) - 1.0).abs() < 1e-11, "{e}");
+    }
 }
 
 /// Steel on steel: E 210 GPa, ν 0.28 (`rail.md` §1.2): E* = E / (2 (1 − ν²)).
@@ -52,9 +59,7 @@ fn a_circle_follows_hertz_and_an_ellipse_its_own_equations() {
 }
 
 /// Working the ellipse's proportions out once and loading it afterwards gives the patch the one-shot call gives,
-/// to the last bit, and the difference taken from integrals already in hand matches the one that works them out
-/// again. Both are what makes the saving safe: the rail rows ask for two loads on one pair of curvatures, and the
-/// answers may not move.
+/// to the last bit: the rail rows ask for two loads on one pair of curvatures.
 #[test]
 fn a_shape_loaded_afterwards_is_the_patch_the_one_shot_call_gives() {
     let modulus = contact_modulus((Pascals::new(2.1e11), 0.3), (Pascals::new(2.1e11), 0.3));
@@ -68,8 +73,6 @@ fn a_shape_loaded_afterwards_is_the_patch_the_one_shot_call_gives() {
                 assert_eq!(one, split, "{kx} {ky} {load}");
                 seen += 1;
             }
-            let e = libm::sqrt((1.0 - form.ratio() * form.ratio()).max(0.0));
-            assert_eq!(difference(e), difference_of(e, complete(e)), "{kx} {ky}");
         }
     }
     assert_eq!(seen, 320);

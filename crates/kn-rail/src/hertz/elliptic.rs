@@ -31,7 +31,32 @@ pub fn complete(e: f64) -> (f64, f64) {
     (k, k * (1.0 - sum))
 }
 
-/// `(K(e) − E(e)) / e²`, by its series where the difference would lose digits: `(π/4)(1 + 3e²/8 + 45e⁴/256)`
+/// `K(e)` by the axis ratio `g = √(1 − e²)` (`0 < g ≤ 1`), and `S` in `(K − E) / e² = K (1/2 + e² S)`: the means' halved
+/// differences are `cₙ = e² qₙ`, `q₁ = 1 / (2 (1 + g))` and `qₙ₊₁ = e² qₙ² / (4 aₙ₊₁)`, so `S = Σ 2ⁿ⁻¹ qₙ²` is a sum of positive
+/// terms and no digit is lost, by a circle or a sliver.
+#[must_use]
+pub fn by_ratio(g: f64) -> (f64, f64) {
+    let e2 = (1.0 - g) * (1.0 + g);
+    let (mut a, mut b) = ((1.0 + g) / 2.0, sqrt(g));
+    let mut q = 1.0 / (2.0 * (1.0 + g));
+    let (mut sum, mut power) = (q * q, 1.0);
+    for _ in 0..STEPS {
+        let mean = (a + b) / 2.0;
+        b = sqrt(a * b);
+        a = mean;
+        q = e2 * q * q / (4.0 * a);
+        power *= 2.0;
+        let more = power * q * q;
+        sum += more;
+        // Each is under the square of the last, so nothing more comes to the sum.
+        if more <= 1e-17 * sum {
+            break;
+        }
+    }
+    (PI / (2.0 * a), sum)
+}
+
+/// `(K(e) − E(e)) / e²`, by its series where the difference would lose digits: `(π/4)(1 + 3e²/8 + 15e⁴/64)`
 /// (Abramowitz & Stegun 17.3.11–17.3.12).
 #[must_use]
 pub fn difference(e: f64) -> f64 {
@@ -39,21 +64,6 @@ pub fn difference(e: f64) -> f64 {
     if e2 < 1e-4 {
         return PI / 4.0 * (1.0 + 3.0 * e2 / 8.0 + 15.0 * e2 * e2 / 64.0);
     }
-    difference_of(e, complete(e))
-}
-
-/// The same difference where `K` and `E` are already in hand, so that the means are not run twice: pass
-/// `complete(e)` as `whole`. The answer is `difference(e)` to the last bit.
-///
-/// Below `e² = 1e-4` the difference of two numbers that have met in their first digits is taken from the integrals'
-/// own series instead: `(K − E)/e² = (π/4)(1 + 3e²/8 + 15e⁴/64 + …)`, whose terms are
-/// `(π/2)(k²/2 + 12k⁴/64 + 30k⁶/256)/k²` from Abramowitz & Stegun §17.3.11 and §17.3.12.
-#[must_use]
-pub fn difference_of(e: f64, whole: (f64, f64)) -> f64 {
-    let e2 = e * e;
-    if e2 < 1e-4 {
-        return PI / 4.0 * (1.0 + 3.0 * e2 / 8.0 + 15.0 * e2 * e2 / 64.0);
-    }
-    let (k, ee) = whole;
+    let (k, ee) = complete(e);
     (k - ee) / e2
 }
