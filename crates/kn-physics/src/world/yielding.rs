@@ -150,7 +150,7 @@ impl World {
         for (&ji, y) in &self.yielding {
             let Some(j) = self.joints.get_mut(ji) else { continue };
             let Some(m) = j.desc.member else { continue };
-            let load = y.member_load(&j.load);
+            let load = y.member_load(&j.desc.on_member(&j.load));
             j.stress = Some(y.bent.stress(&m, &load));
             let torn = tearing(&m, &load);
             if y.bent.ruptured() {

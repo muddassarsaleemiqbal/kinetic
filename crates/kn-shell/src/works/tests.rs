@@ -162,3 +162,15 @@ fn a_pulleys_mark_lies_in_no_face_of_its_belt() {
         }
     }
 }
+
+/// The hauler's six fires 1-5-3-6-2-4, a third of a turn apart, and each of its pistons is at its top as it fires: `throw = −fires`, a turn left out.
+#[test]
+fn a_six_fires_each_piston_at_its_top() {
+    let throws = six([0.125, 0.142, 0.222, 0.155]).throws;
+    let mut order: Vec<usize> = (1..=6).collect();
+    order.sort_by(|a, b| throws[a - 1].fires.total_cmp(&throws[b - 1].fires));
+    assert_eq!(order, [1, 5, 3, 6, 2, 4]);
+    for t in &throws {
+        assert!((t.fires + t.turn).cos() > 1.0 - 1e-12, "{} {}", t.fires, t.turn);
+    }
+}

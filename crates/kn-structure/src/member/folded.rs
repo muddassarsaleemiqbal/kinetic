@@ -69,7 +69,7 @@ fn parts(o: &Open, moment: DVec3) -> [f64; 2] {
 /// The stresses of `load` in a member worth `o`.
 pub(super) fn stress(o: &Open, load: &JointLoad, material: &Material) -> Stress {
     let over = |m: f64, w: f64| if w > 0.0 { m / w } else { 0.0 };
-    let axial = load.force.x / o.area;
+    let axial = load.axial().value() / o.area;
     let [strong, weak] = parts(o, load.moment);
     let bending = over(strong, o.strong[1]) + over(weak, o.weak[1]);
     let torque = (load.moment.x + o.centre[1] * load.force.y - o.centre[0] * load.force.z).abs();

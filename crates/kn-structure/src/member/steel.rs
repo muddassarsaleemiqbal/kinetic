@@ -68,7 +68,7 @@ impl Section {
 
 /// The stresses of `load` in a member of `profile`, whose properties are `p`.
 pub(super) fn stress(profile: &Profile, p: &Properties, load: &JointLoad, material: &Material) -> Stress {
-    let (t, axial) = (load.moment.x.abs(), load.force.x / p.area.value());
+    let (t, axial) = (load.moment.x.abs(), load.axial().value() / p.area.value());
     let over = |m: f64, w: f64| if w > 0.0 { m.abs() / w } else { 0.0 };
     let bending = over(load.moment.y, p.minor.elastic.value()) + over(load.moment.z, p.major.elastic.value());
     // What the depth's walls and the width's carry the shear on; the torque's shear, free and by a held end; and the warping.

@@ -52,7 +52,7 @@ pub fn across() -> DQuat {
 #[must_use]
 pub fn six([bore, stroke, rod, pitch]: [f64; 4]) -> Crank {
     let third = core::f64::consts::TAU / 3.0;
-    let throws = [0.0, 1.0, 2.0, 2.0, 1.0, 0.0].into_iter().zip([0.0, 4.0, 2.0, 5.0, 1.0, 3.0]).enumerate();
+    let throws = [0.0, 2.0, 1.0, 1.0, 2.0, 0.0].into_iter().zip([0.0, 4.0, 2.0, 5.0, 1.0, 3.0]).enumerate();
     let throws = throws.map(|(k, (turn, fires))| Throw {
         along: pitch * (f64::from(u32::try_from(k).unwrap_or(0)) - 2.5),
         bank: 0.0,

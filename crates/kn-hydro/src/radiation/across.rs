@@ -116,7 +116,7 @@ fn wave(z: Complex, k: f64) -> Complex {
 }
 
 /// `df/dz` at `z` of a unit horizontal dipole at the origin under a free surface, the part that stands with its strength:
-/// `−i ∫ κ e^{−iκz} / (κ − k) dκ`, whose principal value is an exponential integral. A quarter period behind it goes `π k²` of
+/// of `f = −i ∫ κ e^{−iκz} / (κ − k) dκ`, whose principal value is an exponential integral. A quarter period behind it goes `π k²` of
 /// the [`wave`], which sends its waves outward.
 fn standing(z: Complex, k: f64) -> Complex {
     let j = Complex::J;

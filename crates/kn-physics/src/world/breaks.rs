@@ -76,7 +76,7 @@ impl World {
                 continue;
             }
             if let Some(m) = j.desc.member {
-                let stress = m.section.stress(&j.load, &m.material);
+                let stress = m.section.stress(&j.desc.on_member(&j.load), &m.material);
                 j.stress = Some(stress);
                 if stress.utilisation >= 1.0 {
                     over.push((stress.utilisation, ji));

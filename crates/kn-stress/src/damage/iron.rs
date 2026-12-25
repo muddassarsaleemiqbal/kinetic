@@ -125,7 +125,7 @@ impl Snapping {
         shown.pressed += 10e6 * FRAME;
         let area = section().area().value();
         for (crushed, metal) in shown.crushed_at.iter_mut().zip([Material::IRON, Material::CONCRETE]) {
-            let load = JointLoad { force: DVec3::X * (-shown.pressed * area), moment: DVec3::ZERO };
+            let load = JointLoad { force: DVec3::X * (shown.pressed * area), moment: DVec3::ZERO };
             if crushed.is_none() && section().stress(&load, &metal).utilisation >= 1.0 {
                 *crushed = Some(shown.pressed);
             }

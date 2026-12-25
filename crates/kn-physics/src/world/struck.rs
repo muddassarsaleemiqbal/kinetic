@@ -119,8 +119,11 @@ impl World {
     fn could_break(&self, ji: usize, at: DVec3, force: f64) -> bool {
         let Some((j, m)) = self.joints.get(ji).and_then(|j| Some((j, j.desc.member?))) else { return false };
         let lever = (self.pose_of(j.child).transform_point(j.desc.anchor_child) - at).length();
-        let blow = JointLoad { force: DVec3::splat(force), moment: DVec3::splat(force * lever) };
-        m.section.stress(&blow, &m.material).utilisation + j.stress.map_or(0.0, |s| s.utilisation) >= 1.0
+        let most = |force: f64| {
+            let blow = JointLoad { force: DVec3::splat(force), moment: DVec3::splat(force * lever) };
+            m.section.stress(&blow, &m.material).utilisation
+        };
+        most(force).max(most(-force)) + j.stress.map_or(0.0, |s| s.utilisation) >= 1.0
     }
 
     /// Body `body`'s velocity at the world point `at`, none for a fixed one.

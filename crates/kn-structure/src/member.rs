@@ -102,10 +102,11 @@ pub struct Member {
     pub material: Material,
 }
 
-/// The forces and moments a joint transmits into its child body, in the joint frame at the anchor.
+/// The forces and moments a joint transmits into its child body, in the joint frame at the anchor: what the member's near side gives its far side. With `x` running from the
+/// parent to the child, a child that is pulled off is held back with a force along `−x`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct JointLoad {
-    /// Force along the joint frame's x, y and z, in newtons (x is axial for a member).
+    /// Force along the joint frame's x, y and z, in newtons (x is axial for a member, a push positive: [`JointLoad::axial`]).
     pub force: DVec3,
     /// Moment about the joint frame's x, y and z at the anchor, in newton metres (x is torsion for a member).
     pub moment: DVec3,
@@ -115,7 +116,7 @@ impl JointLoad {
     /// The axial force (positive is tension).
     #[must_use]
     pub fn axial(&self) -> Newtons {
-        Newtons::new(self.force.x)
+        Newtons::new(-self.force.x)
     }
 
     /// The transverse (shear) force's magnitude.
@@ -246,7 +247,7 @@ impl Section {
         }
         let area = self.area().value();
         let [iy, iz] = self.second_moments().map(MetersToFourth::value);
-        let axial = load.force.x / area;
+        let axial = load.axial().value() / area;
         let (my, mz, t) = (load.moment.y.abs(), load.moment.z.abs(), load.moment.x.abs());
         let shear_force = kn_math::det::hypot(load.force.y, load.force.z);
         let (bending, torsion, shear) = match *self {

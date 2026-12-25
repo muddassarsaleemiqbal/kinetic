@@ -25,7 +25,7 @@ fn load(force: DVec3, moment: DVec3) -> JointLoad {
 #[test]
 fn an_i_beam_is_strong_one_way() {
     let steel = Material::STEEL;
-    let s = ipe().stress(&load(DVec3::X * 1e5, DVec3::Z * 5e4), &steel);
+    let s = ipe().stress(&load(DVec3::X * -1e5, DVec3::Z * 5e4), &steel);
     let (axial, bending) = (s.axial.value() / 1e6, s.bending.value() / 1e6);
     assert!((axial - 36.70).abs() < 0.05 && (bending - 270.9).abs() < 0.5, "{axial} and {bending} MPa");
     assert!((s.von_mises.value() / 1e6 - axial - bending).abs() < 0.1);

@@ -1,7 +1,7 @@
 //! Welds break one at a time, the worst first (`docs/research/prevalidate-damage-wear.md` §3.2).
 
 use kn_math::{DQuat, DVec3};
-use kn_units::Meters;
+use kn_units::{KilogramsPerCubicMeter, Meters};
 
 use crate::{BodyDesc, JointDesc, JointKind, Material, Member, Pose, Section, Settings, Shape, World};
 
@@ -575,5 +575,37 @@ fn seed_weld() -> JointDesc {
             (DVec3::new(0.085_055_429_660_541_69, 0.0, 0.0), frame),
             DVec3::new(-0.280_944_178_403_919_7, 0.0, 0.0),
         )
+    }
+}
+
+/// A concrete post of 10 × 10 mm under 100 kg is pressed with 9.8 MPa, a third of what crushes it (30) and three times what pulls it
+/// apart (2.9): standing it bears that, and hung from a beam it lets go at once. Whichever body the joint was given first, and whichever way its `x` runs.
+#[test]
+fn a_concrete_post_bears_what_a_hanger_of_it_does_not() {
+    for case in 0..8 {
+        let [up, load_first, back] = [1, 2, 4].map(|bit| case & bit != 0);
+        let mut w = World::new(Settings::default());
+        let block = Shape::cuboid(DVec3::splat(0.2));
+        let still = w.add_body(&BodyDesc::fixed(block, Material::STEEL, Pose::at(DVec3::Y * 2.0))).unwrap();
+        let metal = Material { density: KilogramsPerCubicMeter::new(100.0 / 0.008), ..Material::STEEL };
+        let side = if up { 1.0 } else { -1.0 };
+        let at = Pose::at(DVec3::Y * (2.0 + side));
+        let load = w.add_body(&BodyDesc::dynamic(block, metal, at)).unwrap();
+        let side_of = |s: f64| DVec3::Y * (0.5 * side * s);
+        let (first, second, way) = if load_first { (load, still, -1.0) } else { (still, load, 1.0) };
+        let ten = Meters::new(0.01);
+        let member = Member { section: Section::Rectangle { y: ten, z: ten }, material: Material::CONCRETE };
+        let axis = DVec3::Y * if back { -side * way } else { side * way };
+        let desc = JointDesc::new(JointKind::Fixed, side_of(way), side_of(-way), axis).with_member(member);
+        let weld = w.add_joint(first, second, &desc).unwrap();
+        for _ in 0..240 {
+            w.step();
+        }
+        let hand = side * -100.0 * 9.806_65 / 1e-4;
+        assert_eq!(w.is_broken(weld), !up, "{case}: {:?}", w.joint_stress(weld));
+        if up {
+            let axial = w.joint_stress(weld).unwrap().axial.value();
+            assert!((axial / hand - 1.0).abs() < 1e-3, "{axial} Pa by {hand}");
+        }
     }
 }

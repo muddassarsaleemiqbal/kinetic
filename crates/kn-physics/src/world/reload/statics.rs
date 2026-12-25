@@ -249,9 +249,11 @@ impl World {
     fn members_hold(&self, t: usize, pushes: &[Push]) -> bool {
         let edges = self.tree_joints(t);
         edges.iter().all(|&(i, _, _)| {
-            let Some(member) = self.joints.get(i).and_then(|j| j.desc.member) else { return true };
-            self.changed_load(i, &edges, pushes)
-                .is_some_and(|load| member.section.stress(&load, &member.material).utilisation < WELD_NEAR)
+            let Some(desc) = self.joints.get(i).map(|j| &j.desc) else { return true };
+            let Some(member) = desc.member else { return true };
+            self.changed_load(i, &edges, pushes).is_some_and(|load| {
+                member.section.stress(&desc.on_member(&load), &member.material).utilisation < WELD_NEAR
+            })
         })
     }
 

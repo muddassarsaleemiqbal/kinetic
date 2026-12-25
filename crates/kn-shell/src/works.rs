@@ -39,6 +39,9 @@ const GONE: f32 = 0.01;
 /// How far out the middle of a disc's mark is, of its radius: to a little past its rim, or well inside it.
 const OUT: f64 = 0.78;
 const INSIDE: f64 = 0.62;
+/// How far the crank goes from a cylinder's firing to where its exhaust valve is open the furthest, rad: 250°, half way from its
+/// opening 50° before the piston is down to its shutting 10° after it is up.
+const LIFTS: f64 = 250.0 / 180.0 * core::f64::consts::PI;
 /// How many straight pieces a belt lies round a pulley in.
 const ROUND: u32 = 8;
 
@@ -251,8 +254,8 @@ impl Works {
         let at = Placed::at(within(frame, DVec3::X * front)).turned(frame.rotation);
         self.shaft((0.14 * bore, radius), STEEL, &at, spin.geared(-0.5));
         for t in throws.iter().filter(|t| t.along - front < bore) {
-            // The cam lifts it as its cylinder breathes, once in two turns.
-            let up = 0.5 - 0.5 * det::cos(spin.angle - t.fires);
+            // The cam lifts it as its cylinder breathes out, once in two turns.
+            let up = 0.5 + 0.5 * det::cos(0.5 * (spin.angle - t.fires - LIFTS));
             let lift = 0.12 * bore * up * up;
             let lean = DQuat::from_rotation_x(t.bank);
             let (from, to) = (1.05 * radius + 0.02 * bore, rod + r);
@@ -342,8 +345,8 @@ impl Works {
             self.shaft((back - front, 0.09 * bore), STEEL, &cam, half);
             let (there, swept) = self.split(half.rate);
             for t in throws.iter().filter(|t| t.bank.to_bits() == bank.to_bits()) {
-                // Its nose is down on its valve a quarter turn of the cam after the cylinder fires.
-                let nose = lean * DQuat::from_rotation_x(half.angle - 0.5 * t.fires + 0.75 * core::f64::consts::PI);
+                // Its nose is down on its valve where that is open the furthest.
+                let nose = lean * DQuat::from_rotation_x(half.angle - 0.5 * (t.fires + LIFTS) + core::f64::consts::PI);
                 let whirl = lean * DVec3::X * half.rate;
                 let at = place(t.along) + nose * (DVec3::Y * (0.1 * bore));
                 let lobe = Shape::cuboid(DVec3::new(0.2 * bore, 0.24 * bore, 0.15 * bore));

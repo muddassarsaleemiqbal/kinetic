@@ -6,7 +6,7 @@ use kn_units::{
     NewtonsPerMeter, Radians,
 };
 
-use kn_structure::Member;
+use kn_structure::{JointLoad, Member};
 
 /// The kind of joint, with its motion limits.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -158,6 +158,16 @@ impl JointDesc {
     pub fn with_member(mut self, member: Member) -> Self {
         self.member = Some(member);
         self
+    }
+
+    /// `load`, what the joint gives its child in its own frame, as its member has it: with a push along it positive and a
+    /// pull negative ([`JointLoad::axial`]), whichever way the frame's `x` runs along the member.
+    #[must_use]
+    pub fn on_member(&self, load: &JointLoad) -> JointLoad {
+        // The child stands along `x` from its end of the member, or `x` runs back from it.
+        let back = self.anchor_child.dot(self.frame_child * DVec3::X) > 0.0;
+        let along = if back { -load.force.x } else { load.force.x };
+        JointLoad { force: DVec3::new(along, load.force.y, load.force.z), ..*load }
     }
 
     /// The same joint with a spring and damper.
