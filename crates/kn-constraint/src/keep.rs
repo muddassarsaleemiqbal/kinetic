@@ -279,7 +279,7 @@ fn store_contact(p: &mut ContactPoint, axis: usize, lambda: f64) {
     if axis == 0 {
         let kept = persisted(lambda * p.lambda_n, lambda * lambda);
         p.blow = if lambda == 0.0 { 0.0 } else { 1.0 - kept };
-        p.lambda_n = lambda;
+        (p.lambda_n, p.mean) = (lambda, kn_contact::Mean::NONE);
     } else if let Some(t) = p.lambda_t.get_mut(axis - 1) {
         *t = lambda;
     }

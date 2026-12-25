@@ -50,7 +50,7 @@ impl World {
                 out.push(Touch {
                     at,
                     normal,
-                    force: (p.normal * p.lambda_n + p.friction()) * (sign / h),
+                    force: p.force(h) * sign,
                     other: self.body_id(other),
                     other_mass: self.mass_at(other, at, normal),
                 });

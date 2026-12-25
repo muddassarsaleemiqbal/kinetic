@@ -8,8 +8,9 @@ use crate::{BodyDesc, Material, Pose, Settings, Shape, World};
 /// LOD-05: a 40 t crane, its boom raised and every joint held by friction, and a hundred wooden crates, five by five
 /// and four high, are parked on a 15° slope (the ground kept level and gravity leaned by it). They come to rest within
 /// two seconds and sleep a minute without moving at all. Everything woken at once and the crane tugged down the slope
-/// with 10 kN, no joint's load is over 0.1 % off what it carried as it fell asleep, from the first step on (the design
-/// asks for 1 %), nothing moves 0.5 mm, and the slew ring still carries its upper works' 10.24 t.
+/// with 10 kN, no joint's load is over 0.3 % off what it carried as it fell asleep, from the first step on (the design
+/// asks for 1 %; the crane reads 0.23 % with or without the crates beside it, and read under 0.1 % only while their weight on one
+/// another split its steps too, §1611), nothing moves 0.5 mm, and the slew ring still carries its upper works' 10.24 t.
 #[test]
 fn a_parked_crane_and_a_stack_sleep_without_drift_and_wake_without_a_jolt() {
     let slope = 15_f64.to_radians();
@@ -53,7 +54,7 @@ fn a_parked_crane_and_a_stack_sleep_without_drift_and_wake_without_a_jolt() {
         for (now, was) in loads(&w).iter().zip(&held) {
             let off = ((now.force - was.force).length() / was.force.length())
                 .max((now.moment - was.moment).length() / was.moment.length());
-            assert!(off < 1e-3, "step {step}: {now:?} against {was:?}");
+            assert!(off < 3e-3, "step {step}: {now:?} against {was:?}");
         }
     }
     for (&b, p) in parts.iter().zip(&places) {

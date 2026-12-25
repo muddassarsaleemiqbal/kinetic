@@ -12,12 +12,23 @@ use kn_math::DVec3;
 
 /// The most a joint may turn in one substep, in radians.
 const MAX_TURN: f64 = kn_articulation::MAX_TURN;
+/// The most a body of a loose heap may turn while its contacts' rows hold, in radians ([`World::step_heaps`]).
+const HEAP_TURN: f64 = 0.5;
 /// The most a step's substeps are multiplied by.
 pub(super) const MAX_SPLIT: usize = 16;
 /// Trees per task on the thread pool, for the passes over every tree that read or set a few flags and speeds: a
 /// task of fewer cost more to hand over than to run (scene A's 607 trees were three tasks a pass, some ten passes a
 /// step; spike `achain`).
 const TREE_CHUNK: usize = 1024;
+
+/// Which awake trees are asked about: the loose heaps', solved on substeps of their own (`kn-constraint`, `lone/single.rs`), the others, or all, where a solver takes
+/// them all alike.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Whose {
+    Heaps,
+    Rest,
+    All,
+}
 
 impl World {
     pub(crate) fn step_once(&mut self) {
@@ -207,10 +218,12 @@ impl World {
             phase("loops.clear", || self.scene().clear_rigid_loops());
             self.raise_loop_design();
         });
-        let (turned, refind) = phase("turns", || self.substeps_needed());
+        let (turned, refind) = phase("turns", || self.substeps_needed(Whose::Rest));
         let base = self.settings.substeps.max(1);
         // A body pressed far above its weight splits the step too, its contacts stiffer with it (`loaded.rs`).
-        let (loads, k) = phase("loads", || self.load_splits(MAX_SPLIT));
+        let loads = phase("loads", || self.load_splits(MAX_SPLIT));
+        phase("heaps", || self.step_heaps(&loads));
+        let k = self.most_loaded(&loads, false);
         let scale = f64::from(u32::try_from(k).unwrap_or(1));
         // What a per-island split would be worth here, for §1568: every tree's own need against the world's one
         // number, which is the largest of them. Counted only under the profile.
@@ -247,6 +260,54 @@ impl World {
                 self.by_ends.extend_from_slice(&self.lone.end_trees);
             }
         });
+    }
+
+    /// Whether tree `t` is one of `whose`.
+    pub(super) fn is_whose(&self, whose: Whose, t: usize) -> bool {
+        match whose {
+            Whose::All => true,
+            Whose::Heaps => self.lone.is_heaped(t),
+            Whose::Rest => !self.lone.is_heaped(t),
+        }
+    }
+
+    /// The largest of the trees' splits for their contacts' loads ([`World::load_splits`]): of those in loose heaps, or of the others.
+    fn most_loaded(&self, loads: &[usize], heaped: bool) -> usize {
+        let of = |(t, _): &(usize, &usize)| self.lone.is_heaped(*t) == heaped;
+        if !self.lone.any_heaps() {
+            return if heaped { 1 } else { loads.iter().copied().fold(1, usize::max) };
+        }
+        loads.iter().enumerate().filter(of).map(|(_, &k)| k).fold(1, usize::max)
+    }
+
+    /// The loose heaps' step, in single precision and small substeps of their own whatever the rest of the world takes (`kn-constraint`, `lone/single.rs`, §1610):
+    /// [`kn_constraint::RATE`] a second or more, with contacts of [`kn_constraint::HERTZ`] or stiffer.
+    ///
+    /// The rows are made once a round. A gap follows its bodies' turns exactly and only its lever's direction is the round's start's, so in a round a body may
+    /// turn [`HEAP_TURN`], and in a substep [`MAX_TURN`], what an impact would turn it by counted too. A load that would split the step to
+    /// stiffen its contacts (`loaded.rs`) finds them stiffer already, and only more than that splits it further.
+    fn step_heaps(&mut self, loads: &[usize]) {
+        if !self.lone.any_heaps() {
+            return;
+        }
+        let (count, step) = (|n: usize| f64::from(u32::try_from(n).unwrap_or(u32::MAX)), self.settings.step.value());
+        let whole = |x: f64| (1..=MAX_SPLIT * 4).find(|&n| count(n) >= x * (1.0 - 1e-9)).unwrap_or(MAX_SPLIT * 4);
+        let awake = self.trees.iter().enumerate().filter(|(t, _)| self.lone.is_heaped(*t));
+        let own = awake.map(|(_, t)| t.root_w.length()).fold(0.0, kn_math::det::max);
+        let struck = kn_math::det::max(own, self.impact_turn(MAX_TURN * kn_constraint::RATE, Whose::Heaps));
+        let stiffer = kn_math::det::max(1.0, kn_constraint::HERTZ / self.settings.contact_hertz);
+        let pressed = kn_math::det::max(1.0, count(self.most_loaded(loads, true)) / stiffer);
+        let least = kn_math::det::max(kn_constraint::RATE * step, count(self.settings.substeps.max(1)));
+        let rounds = whole(own * step / HEAP_TURN);
+        let all = kn_math::det::max(least * pressed, struck * step / MAX_TURN);
+        let each = whole(all / count(rounds));
+        // The points' impulses are a substep's of the last step's length, which the rest of the world's solve scales to its own.
+        if self.impulse_step <= 0.0 {
+            self.impulse_step = step;
+        }
+        let kept = self.impulse_step;
+        let hertz = self.settings.contact_hertz * stiffer * pressed;
+        self.scene().lone_heaps((rounds, each), hertz, kept);
     }
 
     /// The step's end: what the solve left read back, the step taken again where a blow broke a member in it
@@ -319,7 +380,8 @@ impl World {
             }
             self.scene().substep_once(h, first || again, left == 1);
             (left, first) = (left - 1, false);
-            let mut turn = if left > 0 && 2 * self.substeps_now <= most { self.fastest_turn() * h } else { 0.0 };
+            let mut turn =
+                if left > 0 && 2 * self.substeps_now <= most { self.fastest_turn(Whose::Rest) * h } else { 0.0 };
             while turn > MAX_TURN && 2 * self.substeps_now <= most {
                 (self.substeps_now, left, refind, turn) = (2 * self.substeps_now, 2 * left, true, 0.5 * turn);
             }
@@ -327,9 +389,12 @@ impl World {
     }
 
     /// The fastest anything awake turns that a row reads the angle of.
-    pub(super) fn fastest_turn(&self) -> f64 {
+    pub(super) fn fastest_turn(&self, whose: Whose) -> f64 {
         let grain = self.trees_a_task(TREE_CHUNK);
-        let awake = || self.trees.par_iter().with_min_len(grain).filter(|t| !t.asleep && !t.links.is_empty());
+        let awake = || {
+            let trees = self.trees.par_iter().enumerate().with_min_len(grain);
+            trees.filter(|(i, t)| !t.asleep && !t.links.is_empty() && self.is_whose(whose, *i)).map(|(_, t)| t)
+        };
         let rate = |t: &kn_articulation::Tree| {
             t.links.iter().map(|l| l.qd.length()).chain([t.root_w.length()]).fold(0.0, kn_math::det::max)
         };
@@ -339,7 +404,7 @@ impl World {
         if plain * h <= MAX_TURN {
             return plain;
         }
-        self.fastest_read(MAX_TURN / h)
+        self.fastest_read(MAX_TURN / h, whose)
     }
 
     /// Scales the kept contact, limit and coupling impulses, which warm-start the next substep, from the substep
@@ -491,45 +556,48 @@ impl World {
     ///
     /// Also whether the step turns something further than [`MAX_TURN`], which finds its contacts again at each later
     /// substep ([`World::general_substeps`]).
-    pub(super) fn substeps_needed(&self) -> (usize, bool) {
+    ///
+    /// Only `whose` bodies count: the loose heaps take substeps of their own ([`World::step_heaps`]).
+    pub(super) fn substeps_needed(&self, whose: Whose) -> (usize, bool) {
         let base = self.settings.substeps.max(1);
         let plain = self
             .trees
             .par_iter()
             .with_min_len(self.trees_a_task(TREE_CHUNK))
-            .filter(|t| !t.asleep && !t.links.is_empty())
-            .map(|t| t.links.iter().map(|l| l.qd.length()).chain([t.root_w.length()]).fold(0.0, kn_math::det::max))
+            .enumerate()
+            .filter(|(i, t)| !t.asleep && !t.links.is_empty() && self.is_whose(whose, *i))
+            .map(|(_, t)| t.links.iter().map(|l| l.qd.length()).chain([t.root_w.length()]).fold(0.0, kn_math::det::max))
             .reduce(|| 0.0, kn_math::det::max);
         // A body that strikes something in the step may leave the impact turning as it did not at the step's start.
         let step = self.settings.step.value();
-        let impact = self.impact_turn(MAX_TURN / step);
+        let impact = self.impact_turn(MAX_TURN / step, whose);
         let plain = kn_math::det::max(plain, impact);
         if self.substeps_for(plain) == base && plain * step <= MAX_TURN {
             return (base, false);
         }
         // Something turns fast enough to split the step or to outrun its contacts: unless it is a shaft spinning on
         // its own axis that nothing touches. Found only then, so a pile of 80,000 boxes pays nothing for it.
-        let fastest = kn_math::det::max(self.fastest_read(MAX_TURN / step), impact);
+        let fastest = kn_math::det::max(self.fastest_read(MAX_TURN / step, whose), impact);
         let split = if self.substeps_for(plain) == base { base } else { self.substeps_for(fastest) };
         (split, fastest * step > MAX_TURN)
     }
 
     /// The awake trees something of which turns faster than `limit` (rad/s), whether or not anything reads its angle, in
     /// order: a slower one splits no step.
-    fn turning_over(&self, limit: f64) -> Vec<usize> {
+    fn turning_over(&self, limit: f64, whose: Whose) -> Vec<usize> {
         self.trees
             .par_iter()
             .enumerate()
             .with_min_len(self.trees_a_task(TREE_CHUNK))
-            .filter(|(_, t)| !t.asleep && !t.links.is_empty())
+            .filter(|(i, t)| !t.asleep && !t.links.is_empty() && self.is_whose(whose, *i))
             .filter(|(_, t)| t.links.iter().map(|l| l.qd.length()).chain([t.root_w.length()]).any(|w| w > limit))
             .map(|(i, _)| i)
             .collect()
     }
 
     /// The fastest anything awake turns that a row reads the angle of, of what turns faster than `limit` (rad/s); else 0.
-    fn fastest_read(&self, limit: f64) -> f64 {
-        let turns = self.turning_over(limit);
+    fn fastest_read(&self, limit: f64, whose: Whose) -> f64 {
+        let turns = self.turning_over(limit, whose);
         let read = self.read_among(&turns);
         turns.iter().filter_map(|&t| self.trees.get(t)).map(|t| turning(t, &read)).fold(0.0, kn_math::det::max)
     }
@@ -549,7 +617,7 @@ impl World {
             return None;
         }
         let limit = MAX_TURN / self.settings.step.value();
-        let turns = self.turning_over(limit);
+        let turns = self.turning_over(limit, Whose::Rest);
         let read = self.read_among(&turns);
         let mut turns = turns
             .into_iter()
@@ -564,7 +632,10 @@ impl World {
                 if turns_fast {
                     next = turns.next();
                 }
-                !t.asleep && !t.links.is_empty() && (turns_fast || loads.get(*i).is_some_and(|&k| k > 1))
+                !t.asleep
+                    && !t.links.is_empty()
+                    && self.is_whose(Whose::Rest, *i)
+                    && (turns_fast || loads.get(*i).is_some_and(|&k| k > 1))
             })
             .map(|(i, _)| i)
             .collect();
@@ -712,7 +783,7 @@ impl World {
             .collect();
         for (start, n) in walls {
             for p in self.contacts.points_mut().iter_mut().skip(start).take(n) {
-                p.lambda_n = 0.0;
+                (p.lambda_n, p.mean) = (0.0, kn_contact::Mean::NONE);
                 p.lambda_t = [0.0; 2];
             }
         }
@@ -735,7 +806,7 @@ impl World {
             .collect();
         for (start, n) in walls {
             for p in self.contacts.points_mut().iter_mut().skip(start).take(n) {
-                p.lambda_n = 0.0;
+                (p.lambda_n, p.mean) = (0.0, kn_contact::Mean::NONE);
                 p.lambda_t = [0.0; 2];
             }
         }

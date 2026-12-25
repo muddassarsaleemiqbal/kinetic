@@ -21,6 +21,7 @@ mod constraint;
 mod multirate;
 mod order;
 mod ropes;
+mod single;
 mod solve;
 mod stages;
 mod state;
@@ -28,6 +29,7 @@ mod substep;
 mod wide;
 
 pub use multirate::FastSet;
+pub use single::{HERTZ, RATE};
 pub(crate) use substep::Hand;
 pub use substep::Lone;
 

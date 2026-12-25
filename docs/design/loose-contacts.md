@@ -1,7 +1,10 @@
 # Loose bodies' contacts in single precision (2026-12-25)
 
-A design for `kn-constraint`, tried in a private copy of main at b65ab46 and measured beside Box3D. It answers the question that
+A design for `kn-constraint`, first tried in a private copy of main at b65ab46 and measured beside Box3D. It answers the question that
 [why Box3D is faster](../research/beside-the-open-engines-factors-2026-12.md) ended on: must each contact be paid for in 64 bits? **It need not.** Decision §1610.
+
+**Built** since, in `crates/kn-constraint/src/lone/single.rs` and `single/`, with what the building changed in decision §1611. The measurements below are the private copy's;
+the engine's own are in §1611. Where the two differ, the engine is right, and [what changed](#what-the-engine-does-otherwise) says how.
 
 ## In short
 
@@ -67,20 +70,17 @@ otherwise a step at the block's larger eigenvalue brought back to the disk, whos
 
 **Arithmetic.** Only +, −, ×, ÷ and √, never a fused multiply-add, so an M4 and an Intel give the same bits. Not run on the Mac.
 
-## In what order
+## What the engine does otherwise
 
-Files are `crates/kn-constraint/src/lone/` unless they say otherwise. Steps 1 and 2 of the factors report (search boxes; 16 even substeps with 120 Hz contacts for loose islands) come first and are the collapse session's.
-
-1. **`single/state.rs`, new:** the 64-byte body, filled from `BodyMass` and written back through `BodyState`, so that `lone_finish` stays as it is. Free motion with the gyroscopic turn from the step's start inertia.
-2. **`single/bundle.rs`, new:** the block above, made from `heads`, `layout` and `ContactPoint::arms`, eight to a bundle within a colour; the overflow colour one contact to a bundle. Impulses go back to the points in parallel, each contact's points being its own.
-3. **`single/pass.rs`, new:** warm start and the two passes, with a wide type of eight 32-bit numbers beside `wide.rs`.
-4. **`substep.rs`:** `lone_steps` sends an island here when all its bodies are loose, and nothing in it is a rope, a joint, a machine's link or a composite with riders. Everything else stays in 64 bits. The private copy switches the whole world, so **the split by island is not tried**.
-5. **`stages.rs`, `order.rs`:** the workers' own shares.
-6. **What sticks gives as its contact does** (§1580, on main since this was measured): take its sag off the anchor's error where the rows are made.
-7. **`blow`** (the share of a push the substep before did not carry) is written as 0 here. What reads it, damage above all, needs it from the last substep.
-
-**It is right when** row R3's cases read as in the table; `kn-physics`' tests of friction, stacks, rest and rolling pass; hashes agree at 1, 2, 4 and 8 threads, and between the Mac and Linux; and the pyramid, the cubes and the pile stay within a tenth of the times above.
-Every loose scene's hash moves once.
+- **Heap by heap.** A heap is what touches: bodies joined by their contacts, the ground joining nothing. It is solved here from four bodies up, if nothing in it is jointed, roped, welded, a composite or shared with a machine. The rest keeps
+  `lone/solve.rs`, exact for a few bodies.
+- **Substeps of its own** (`kn-physics` `world/step.rs`, `step_heaps`): at least 960 a second with contacts of 120 Hz, more where bodies spin, strike or are pressed hard. The rest of the world takes what it needs, to the same bits as alone.
+- **A substep** is free motion, warm start, two pushing passes with one sweep a contact in each, and places. **The stopping pass comes once,** as the step ends, and what it does is not kept as load.
+- **Half a load at each end of a step.** Within the step speeds are those at each substep's middle, so what rests has none. The step's last loads are given by half as it ends and by half as the next begins. In the copy each stopping pass took half a load more and each
+  substep gave it back. That shake walked card towers off their feet (144 of 192; now none) and made most of the slope's error (8.5 % then; 2.5 % now).
+- **The free motion is exact.** A body's 64-bit state takes from the substeps only what contacts did to it, so a body that nothing touches ends where the exact motion takes it, to the last bit.
+- **A point tells its mean force over the step** (`ContactPoint::force`), so that a blow within the step is told whole to what reads it, damage above all.
+- **Files:** `single.rs` (choice, colours, stages, threads), `single/body.rs`, `single/bundle.rs`, `single/eight.rs` (eight 32-bit numbers).
 
 ## What is left for row F4
 

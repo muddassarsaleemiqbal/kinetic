@@ -89,6 +89,8 @@ pub struct Lone {
     /// Each tree's speed for the sleep update as the step's end left it (`kn_articulation::speed`), found for the packed
     /// trees in `lone_finish`'s pass.
     pub speeds: Vec<(Option<bool>, bool)>,
+    /// The loose heaps, solved apart (`single.rs`).
+    pub(crate) single: super::single::Single,
     /// Whether `mass` and `state` still hold the packed trees exactly as a gather would read them; the world clears
     /// it whenever it changes a tree.
     pub resident: bool,
@@ -239,8 +241,11 @@ impl Scene<'_> {
         let g = self.settings.gravity;
         let lone = &mut self.lone;
         let (first, tethered) = (&lone.first, &lone.tethered);
+        let single = &lone.single;
         let bodies = lone.mass.par_iter().zip(&lone.state).enumerate().with_min_len(BODY_CHUNK);
-        bodies.for_each(|(i, (m, s))| m.integrate(s, g, h, super::is_held(i, first, tethered)));
+        bodies
+            .filter(|(i, _)| !single.takes(*i))
+            .for_each(|(i, (m, s))| m.integrate(s, g, h, super::is_held(i, first, tethered)));
         for &i in &self.lone.shared {
             let Some((s, m, t)) = self.lone.body(i) else { continue };
             if let Some(t) = self.trees.get_mut(t) {
@@ -309,6 +314,7 @@ impl Scene<'_> {
             last: &lone.last,
             loose: &lone.loose,
             tethered: &lone.tethered,
+            single: &lone.single,
             h,
             soft,
             sweeps: self.settings.contact_sweeps,
@@ -632,13 +638,13 @@ impl Scene<'_> {
                 let (bundle, lane, k) = (slot / (LANES * MAX_POINTS), slot / MAX_POINTS % LANES, slot % MAX_POINTS);
                 let found = lone.bundles.get(bundle).and_then(|c| c.impulses(lane, k));
                 if let Some((n, t)) = found {
-                    (p.lambda_n, p.lambda_t, p.blow) = (n, t, 0.0);
+                    (p.lambda_n, p.lambda_t, p.blow, p.mean) = (n, t, 0.0, kn_contact::Mean::NONE);
                 }
             },
         );
         for (p, n, t) in core::mem::take(&mut self.lone.fine) {
             if let Some(point) = self.contacts.points_mut().get_mut(p) {
-                (point.lambda_n, point.lambda_t, point.blow) = (n, t, 0.0);
+                (point.lambda_n, point.lambda_t, point.blow, point.mean) = (n, t, 0.0, kn_contact::Mean::NONE);
             }
         }
         let lone = &self.lone;

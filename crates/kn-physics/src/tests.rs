@@ -43,6 +43,7 @@ mod free_stop;
 mod freespin;
 mod friction;
 mod fuzzed;
+mod heaps;
 mod landing;
 mod launch;
 mod layers;

@@ -36636,7 +36636,7 @@ which is right: it is doing real work, 5,800 cells flowing a pass in that scene.
 scenes comes out to the same hash as main, and the pass's own tests, which include a trench in sand that must cave
 and a look that must miss no face, still pass.
 
-## 1610. Loose bodies' contacts are to be solved in single precision, with every place kept relative (`kn-constraint` `lone/`; a design, not yet built; gate row F4) (2026-12-25)
+## 1610. Loose bodies' contacts are to be solved in single precision, with every place kept relative (`kn-constraint` `lone/`; a design, built in §1611; gate row F4) (2026-12-25)
 
 **Context.** With two sweeps and even substeps Box3D was still 25 to 30 times faster on its pyramid (§1560, the factors report), nearly all of it in the cost of one contact. The question was whether double precision makes that unavoidable.
 
@@ -36763,6 +36763,45 @@ while each foot bears a tenth of the weight. A step on the spot is aimed off by 
 **Tests.** `rides_truck_beds_that_pull_away`, 12 pulls of which 5 fell; `per03a_truck_bed_dry_facing_forward`, which now stands at 1, 2 and 4 substeps.
 
 `walk.rs` had 804 lines; the pace of §503 is its own module, `walk/pace.rs`.
+
+## 1611. Loose heaps of four bodies or more are solved in single precision, and a step takes over its loads from the one before by halves (`kn-constraint` `lone/single.rs`, `kn-physics` `world/step.rs`; gate rows F4 and R3) (2026-12-25)
+
+**Context.** §1610's design, built. Three things were open: how to tell the bodies it is for, what the rest of the world's substeps do to it, and a slope that slid 8.5 % too far.
+
+**Decision.**
+1. **Heap by heap.** Bodies that touch one another are one heap (the ground joins nothing). A heap of four bodies or more goes to the new solver if none of its bodies is jointed, roped, welded, a composite, shared with a machine or
+   touched by one. A smaller one, and all else, keeps the packed solver, which solves so few to the end in 64 bits.
+2. **Substeps of its own.** At least 960 a second, with contacts of 120 Hz, whatever the rest of the world takes; more where a body spins fast, is struck so or is pressed by more than its contacts bear. A machine beside a heap keeps its own substeps and every bit.
+3. **Two pushing passes a substep, a contact swept once in each, and one stopping pass a step.** The trial had one pushing and one stopping pass a substep, with three sweeps.
+4. **Half a load is handed from step to step.** Within the step a body goes at the middle speed of each substep, by which it moves, so what rests has none and each substep's load is its weight. At a step's ends its speed is half a substep's fall from that. Half the last
+   load is therefore given as the step ends and the other half as the next one begins.
+5. **A point tells its mean force over the step** (`ContactPoint::force`), whatever its last substep gave, so that a blow which came and went within the step is told whole: a ball that struck a car door told the dent half its blow or none before. What the last substep gave
+   is kept apart, a blow's share told from a load's (`ContactPoint::blow`), to begin the next step with.
+
+**Why.** The fourth is the find. The trial's card tower (§1610) stood by luck: of 192 towers, playing cards at one, three and ten times their size, leaning 5° to 20°, of 200 to 2,000 kg/m³ and turned every way, 144 fell, and 41 fall with the packed solver. A stopping pass after every substep took a resting body from
+half a substep's fall to rest, by half a load more, and the next substep took it back: a load of one weight stood at 1.5 and 0.5 by turns. That is no error in the motion of a block alone, but it is a shake that never dies, and it walked towers off their feet. With loads at rest at rest, all 192 stand, 0.3 mm from where they were put,
+and the slope's error goes with it: 0.1° past its angle of friction a block slides 2.5 % too far, and 0.1° under it creeps 0.08 mm in five seconds. More sweeps bought none of the towers.
+
+| ms a frame, 4 threads, one machine, best of three | Main before | Now | Box3D |
+|---|---|---|---|
+| Pyramid of 5,050 cubes, 60 frames, at a game's own 240 steps a second | 513 (§1566) | 39 | 6.1 |
+| the same at 60 steps of 4 substeps | 930 (one run) | 24 | 6.1 |
+| its error | 47 mm | 27 mm (29 at 60 steps) | 43 mm |
+| 5,120 tumbling cubes, 300 frames, 240 steps | 240 | 179 | 2.9 |
+| the same at 60 steps | 140 | 59 | 2.9 |
+| Kinetic's pile of 10,000, 300 frames, 240 steps | 7.4 | 4.3 | 0.9 |
+| the same at 60 steps | 5.7 | 2.9 | 0.9 |
+| G-collapse, a step (kn-stress probe, 500 steps, mean of three) | 45.0 | 44.9 | |
+| Towers of cards that fell, of 192 | 41 | 0 | |
+
+(Box3D at 60 steps of 16 substeps with contacts of 120 Hz.) The cubes are nine parts in ten finding what touches: 55 ms a frame in the broad phase and 114 in the narrow one at 240 steps. **G-collapse gains nothing**: its rubble touches pieces that are still welded, so hardly a heap in it is loose. That asks for the heaps' rule to
+let still, welded pieces in, which is not tried.
+
+**Rejected.** *One pushing pass:* every tower stands, but a pile of 6,000 blocks sinks 51 mm and not 27. *Friction before the normals:* the slope creeps metres. *No stopping pass at all:* as steady, but a body pushed out of an overlap keeps that speed. *The mean force in 64 bits beside each point:* 32 bytes more a point made finding contacts a fifth slower on G-collapse; in 32 bits it costs nothing to be seen. *Three bodies and not four:* a woken stack of three moved 0.13 mm. *Counting contacts and not bodies:* one ball on a dented sheet touches it in twenty places. *Every loose body, however few:* a sliding plate's friction and a
+block's slide are to 0.5 % exact in the packed solver, which costs next to nothing there.
+
+**Limits.** A heap that gains its fourth body changes solver, and its contacts give a sixteenth of what they gave: it rises by some tenths of a millimetre. Two heaps that collide where nothing weighs gain at most 1.3e-5 of their energy in a step. The parked crane's loads on waking read 0.23 % off, with crates beside it or without (its test
+allowed 0.1 %, which it met only while the crates split its steps too; the design asks for 1 %). Every world with a heap has a new hash.
 
 ## 1565. The broad phase's box keeps growing on all six sides, because a tighter one loses a trailer's swing (`kn-contact`) (2026-12-25)
 

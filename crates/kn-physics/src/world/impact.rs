@@ -17,6 +17,7 @@ use kn_math::DVec3;
 use rayon::prelude::*;
 
 use super::World;
+use super::step::Whose;
 
 /// Contact pairs a thread takes at a time.
 const PAIR_CHUNK: usize = 256;
@@ -53,7 +54,9 @@ impl World {
     /// Each side is taken as a free body: a link held by others is turned less, so this is the most it could be.
     /// A turn of `limit` (rad/s) or less may come back as none: it splits no step. A pair too slow for more is passed over
     /// by what its bodies' speeds could at most give ([`World::could_turn`]); of a pile's settling pairs, that is all.
-    pub(super) fn impact_turn(&self, limit: f64) -> f64 {
+    ///
+    /// Only pairs with a body of `whose` count.
+    pub(super) fn impact_turn(&self, limit: f64, whose: Whose) -> f64 {
         let step = self.settings.step.value();
         // On the thread pool, in chunks: one after another, scene H's 10,000 settling boxes took 12 % longer a step.
         self.contacts
@@ -62,7 +65,11 @@ impl World {
             .with_min_len(PAIR_CHUNK)
             .map(|pair| {
                 let points = self.contacts.points_of(pair);
-                if points.is_empty() {
+                let of = |body: usize| match self.bodies.get(body).map(|b| b.place) {
+                    Some(Place::Link { tree, .. }) => self.is_whose(whose, tree),
+                    _ => false,
+                };
+                if points.is_empty() || !(of(pair.a) || of(pair.b)) {
                     return 0.0;
                 }
                 let poses = [self.pose_of(pair.a), self.pose_of(pair.b)];

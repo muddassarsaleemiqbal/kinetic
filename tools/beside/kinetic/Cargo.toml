@@ -11,6 +11,9 @@ kn-math = { path = "../../../crates/kn-math" }
 kn-units = { path = "../../../crates/kn-units" }
 mimalloc = { version = "0.1", default-features = false }
 
+[features]
+profile = ["kn-physics/profile", "kn-math/profile"]
+
 [profile.release]
 lto = "thin"
 codegen-units = 1

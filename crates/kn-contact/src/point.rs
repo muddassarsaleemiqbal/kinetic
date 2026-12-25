@@ -26,6 +26,9 @@ pub struct ContactPoint {
     /// The share of `lambda_n` that the substep before it did not carry: 1 where the point was just struck, 0 under a steady load. What a blow
     /// gave is momentum and grows with no substep's length, as a force's impulse does.
     pub blow: f64,
+    /// Its mean force over the last step, N, along the normal and the two friction directions, where the step's substeps were not all as the last: a blow that came and
+    /// went within them is not in `lambda_n` (`kn-constraint`, `lone/single.rs`). None where the last substep's impulse tells it ([`ContactPoint::force`]).
+    pub mean: Mean,
     /// The two friction impulses, kept for warm starting.
     pub lambda_t: [f64; 2],
     /// Each side's radius of curvature at the point, along the normal (a sphere's or capsule's radius, a cylinder's
@@ -86,6 +89,56 @@ pub fn tangents(n: DVec3) -> [DVec3; 2] {
     [t1, n.cross(t1)]
 }
 
+/// A force along a point's normal and its two friction directions, N, or none told. In 32 bits, and none as a number that is none, because every contact found is copied with
+/// it: 32 bytes more a point made finding contacts a fifth slower on a collapsing building (§1611).
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
+#[serde(from = "Option<[f64; 3]>", into = "Option<[f64; 3]>")]
+pub struct Mean([f32; 3]);
+
+impl Mean {
+    /// No force told.
+    pub const NONE: Self = Self([f32::NAN; 3]);
+
+    /// The force `of`.
+    #[must_use]
+    #[expect(clippy::as_conversions, clippy::cast_possible_truncation, reason = "a force to read, to seven figures")]
+    pub fn new(of: [f64; 3]) -> Self {
+        Self(of.map(|x| x as f32))
+    }
+
+    /// The force, if one is told.
+    #[must_use]
+    pub fn get(self) -> Option<[f64; 3]> {
+        let Self(of) = self;
+        of.iter().all(|x| !x.is_nan()).then(|| of.map(f64::from))
+    }
+}
+
+impl From<Option<[f64; 3]>> for Mean {
+    fn from(of: Option<[f64; 3]>) -> Self {
+        of.map_or(Self::NONE, Self::new)
+    }
+}
+
+impl From<Mean> for Option<[f64; 3]> {
+    fn from(of: Mean) -> Self {
+        of.get()
+    }
+}
+
+impl Default for Mean {
+    fn default() -> Self {
+        Self::NONE
+    }
+}
+
+/// As their bits are: none told is none told.
+impl PartialEq for Mean {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.map(f32::to_bits) == other.0.map(f32::to_bits)
+    }
+}
+
 impl ContactPoint {
     /// The points on each side where the contact is now, and their offsets from each body's centre, for bodies at
     /// rotations `ra` and `rb` (world axes): a round side's from its centre of curvature along the normal, a flat
@@ -95,6 +148,18 @@ impl ContactPoint {
         let a = if self.round[0] > 0.0 { ra * self.centre_a + self.normal * self.round[0] } else { ra * self.local_a };
         let b = if self.round[1] > 0.0 { rb * self.centre_b - self.normal * self.round[1] } else { rb * self.local_b };
         (a, b)
+    }
+
+    /// Its force on body b over the last step, N, in world axes, its impulses being those of a substep of `h` s.
+    #[must_use]
+    pub fn force(&self, h: f64) -> DVec3 {
+        self.mean.get().map_or_else(
+            || (self.normal * self.lambda_n + self.friction()) / h,
+            |[n, f1, f2]| {
+                let [t1, t2] = tangents(self.normal);
+                self.normal * n + t1 * f1 + t2 * f2
+            },
+        )
     }
 
     /// Its friction impulse as a vector in world axes.
