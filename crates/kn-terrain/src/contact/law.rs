@@ -139,8 +139,28 @@ pub(super) fn crossed_in<'a>(
     floor: f64,
 ) -> impl Iterator<Item = Crossed> + use<'a> {
     let (floor, lean) = (floor.min(datum), leans(spot));
-    let met = strata(spot, state).filter(move |s| s.met(datum, floor));
-    met.map(move |s| s.crossed(s.law(&state), (datum, floor), lean))
+    let one = alone(spot, &state, (datum, floor), lean);
+    let more = one.is_none().then(|| {
+        let met = strata(spot, state).filter(move |s| s.met(datum, floor));
+        met.map(move |s| s.crossed(s.law(&state), (datum, floor), lean))
+    });
+    one.into_iter().chain(more.into_iter().flatten())
+}
+
+/// What a contact that comes from `datum` to `floor` meets at `spot` where that is the top layer of its native ground alone, as it nearly always is: neither fill
+/// nor frost lies there.
+fn alone(spot: &Spot<'_>, state: &Condition, (datum, floor): (f64, f64), lean: f64) -> Option<Crossed> {
+    if state.frost().value() > 0.0 || !spot.fill().is_empty() {
+        return None;
+    }
+    let &(kind, thick) = spot.strata()?.layers().first()?;
+    let foot = rut_height(spot.original_units() - thick).value();
+    (floor >= foot && datum > foot).then(|| Crossed {
+        law: laid_law(state, (kind, false), None),
+        top: 0.0,
+        bottom: datum - floor,
+        lean,
+    })
 }
 
 /// A layer of a cell's bank, or the part of one that is frozen or is not, from the top of what is over it.
@@ -213,14 +233,16 @@ fn strata<'a>(spot: &Spot<'a>, state: Condition) -> impl Iterator<Item = Stratum
 }
 
 /// A cell's bank read once, for many depths to be asked of it (`docs/decisions.md` §1272): each layer with its law, and how the ground leans.
-pub(super) struct Column {
+#[derive(Clone, Debug)]
+pub struct Column {
     layers: Vec<(Stratum, Bekker)>,
     lean: f64,
 }
 
 impl Column {
     /// The bank of `cell` as it is.
-    pub(super) fn of(world: &World, cell: CellPos) -> Self {
+    #[must_use]
+    pub fn of(world: &World, cell: CellPos) -> Self {
         let spot = world.spot(cell);
         let state = spot.condition();
         let layers = strata(&spot, state).map(|s| (s, s.law(&state))).collect();
@@ -233,7 +255,7 @@ impl Column {
     }
 
     /// [`crossed`] of it.
-    pub(super) fn crossed(&self, datum: f64, floor: f64) -> impl Iterator<Item = Crossed> + '_ {
+    pub fn crossed(&self, datum: f64, floor: f64) -> impl Iterator<Item = Crossed> + '_ {
         let floor = floor.min(datum);
         let met = self.layers.iter().filter(move |(s, _)| s.met(datum, floor));
         met.map(move |(s, law)| s.crossed(*law, (datum, floor), self.lean))

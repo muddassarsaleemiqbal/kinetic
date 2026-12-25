@@ -53,7 +53,7 @@ pub fn sample(world: &World, q: &PatchQuery) -> PatchSample {
     let floor = points.iter().map(|p| p.2).sum::<f64>() / n;
     let (b, c) = slopes(&points);
     let normal = (DVec3::Y - forward * b - right * c).normalize_or(DVec3::Y);
-    let edge = |p: DVec3| Meters::new(world.surface(at(p)) - floor);
+    let mut edge = |p: DVec3| Meters::new(read(at(p))[0] - floor);
     let half = 0.5 * CELL.value();
     let kind = kind_under(&spot, world.loose_ticks(middle));
     let patch = world.patch(PatchKey::of(middle));
@@ -138,7 +138,7 @@ fn reader(world: &World) -> impl FnMut(CellPos) -> [f64; 3] + '_ {
             return known;
         }
         let spot = walk.spot(cell);
-        let surface = spot.surface();
+        let surface = walk.surface(cell);
         let all = [surface, surface - units_m(spot.solid_units()), spot.preconsolidation().value()];
         read.push((cell, all));
         all

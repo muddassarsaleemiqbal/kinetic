@@ -33,9 +33,12 @@ pub fn rolled_edits(
     (length, width): (Meters, Meters),
     load: Newtons,
 ) -> Vec<Edit> {
-    let ([_, low, _], ..) = axes;
+    let ([east, low, south], ..) = axes;
     let breadth = Meters::new(width.value().min(length.value()));
     let reach = Meters::new(length.value() + 2.0 * AHEAD * CELL.value());
+    if ground.is_bare([east, south], Meters::new(0.5 * reach.value().hypot(width.value()))) {
+        return Vec::new();
+    }
     let half = 0.5 * length.value();
     let mut out = Vec::new();
     let near = cells_under(axes, (reach, width));

@@ -33,7 +33,7 @@
 use kn_terrain_contact::grouser_side_shear;
 use kn_terrain_soil::strength;
 use kn_tyre::size::Generated;
-use kn_tyre::soft::{Mode, Sunk, thrust, trail};
+use kn_tyre::soft::{Mode, Sunk, thrust_and_trail};
 use kn_units::{Meters, Newtons, Pascals};
 
 use super::Soil;
@@ -85,9 +85,9 @@ pub(super) fn sheared(
     }
     let i = if speed > 0.0 { (slip.abs() / speed).max(LEAST_SLIP) } else { LEAST_SLIP };
     let sunk = Sunk { mode: Mode::Elastic, sinkage: soil.climb, deflection, entry, flat: half, peak: sigma };
-    let share = thrust(shear, &sunk, (size.tread, Meters::new(0.0)), Newtons::new(load), i).value() / tread_most;
+    let (thrust, trail) = thrust_and_trail(shear, &sunk, size.tread, Newtons::new(load), i);
+    let share = thrust.value() / tread_most;
     let force = most * share;
     let tread = if force > 0.0 { speed.max(0.0) * i / force } else { 0.0 };
-    let trail = trail(shear, &sunk, size.tread, Newtons::new(load), i).value();
-    Shear { tread, cap: most, trail }
+    Shear { tread, cap: most, trail: trail.value() }
 }

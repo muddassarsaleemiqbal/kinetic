@@ -4,8 +4,8 @@
 use kn_math::DVec3;
 use kn_physics::{BodyId, Burden, ExternalKind, ExternalRowId, JointError, JointId, Notebook, Notes, RowSide, World};
 use kn_terrain::{
-    Ahead, Commit, GroundPoint, Virgin, cell_middle, compaction_ahead, crossed, ground_ahead, ground_points,
-    plane_height, pressed_depth, sample, virgin_of,
+    Ahead, Column, Commit, GroundPoint, Virgin, cell_middle, compaction_ahead, crossed, ground_ahead, ground_points,
+    plane_height, sample, virgin_of,
 };
 use kn_terrain_contact::{ContactOwner, MAX_SAMPLES, PatchQuery, PatchSample, SurfaceClass};
 use kn_terrain_world::{CELL, CellPos, GRAVITY, UNIT, World as Ground, least};
@@ -237,11 +237,17 @@ impl GroundTyre {
     /// there (`kn_tyre::soft::Lugs`).
     fn dents(&self, ground: &Ground, onto: &[Ahead; 4], (pressure, floor): (Pascals, impl Fn(CellPos) -> f64)) -> f64 {
         let Some(lugs) = self.lugs() else { return 0.0 };
-        let each = onto.iter().filter_map(|&Ahead { cell, datum, .. }| {
+        let works = |&Ahead { cell, datum, yielded }: &Ahead| {
             let bank = crossed(ground, cell, datum.value(), floor(cell)).last()?;
-            let held = (pressed_depth(ground, cell, lugs.tread).value() - bank.top) * bank.lean;
+            let held = (yielded.value() - bank.top) * bank.lean;
             let bears = Pascals::new(pressure.value().min(bank.pressure(lugs.tread).value()));
             Some(lugs.work(&bank.law, Meters::new(held.max(0.0)), bears))
+        };
+        // Neighbours of a narrow tread's points lie in one cell.
+        let mut last: Option<(CellPos, Option<f64>)> = None;
+        let each = onto.iter().filter_map(|at| match last {
+            Some((cell, work)) if cell == at.cell => work,
+            _ => last.insert((at.cell, works(at))).1,
         });
         lugs.tread.value() * each.sum::<f64>() / 4.0
     }
@@ -267,12 +273,12 @@ impl GroundTyre {
     }
 
     /// The virgin ground it rests on: the lanes of `points` that bear it ([`rested`]), else the plane through all that `found`
-    /// answered `query`. Its wheel's middle and its lowest point are `centre` and `low`, and it `presses` so hard.
+    /// answered `query`. Its wheel's middle is `centre`, the field slopes by `along` and `across` there, and it `presses` so hard.
     fn rests(
         &self,
         ground: &Ground,
         (query, found, points): (&PatchQuery, &PatchSample, &[GroundPoint]),
-        (centre, low): (DVec3, DVec3),
+        (centre, [along, across]): (DVec3, [f64; 2]),
         presses: Presses,
     ) -> Virgin {
         let size = self.tyre.size;
@@ -284,7 +290,7 @@ impl GroundTyre {
                 presses.lip(ground, &ground.spot(g.cell), floor).is_some()
             }),
             (forward, right, self.way),
-            (field(ground, low, forward), field(ground, low, right), (lowest, wrap)),
+            (along, across, (lowest, wrap)),
         )
         .unwrap_or_else(|| virgin_of(points, query, found))
     }
@@ -428,11 +434,13 @@ impl GroundTyre {
         let soft = soft(&size, pressure);
         let presses = Presses { width: tread, pressure: soft.ground };
         let points = ground_points(ground, &query, &found, tread);
-        let ground_is = self.rests(ground, (&query, &found, &points), (centre, low), presses);
+        let slopes = [field(ground, low, forward), field(ground, low, right)];
+        let ground_is = self.rests(ground, (&query, &found, &points), (centre, slopes), presses);
         let datum = ground_is.datum.value();
         let on_soil = found.surface_class != SurfaceClass::Rigid && self.under_soil(&found, ground_is.floor.value());
-        let layers =
-            |z: f64| crossed(ground, CellPos::under(Meters::new(centre.x), Meters::new(centre.z)), datum, datum - z);
+        let middle = CellPos::under(Meters::new(centre.x), Meters::new(centre.z));
+        let bank_there = on_soil.then(|| Column::of(ground, middle));
+        let layers = |z: f64| bank_there.iter().flat_map(move |b| b.crossed(datum, datum - z));
         let most = found.bearing.embedded;
         let ahead = low + forward * (self.way * (0.5 * length + 0.5 * CELL.value()));
         let onto = on_soil.then(|| ground_ahead(ground, (ahead, right), tread));
@@ -450,7 +458,6 @@ impl GroundTyre {
             depth = finished(layers(depth), &soft, most, depth);
         }
         let floor = datum - depth;
-        let slopes = [field(ground, low, forward), field(ground, low, right)];
         let (rides, felt) = self.feels(ground, (centre, forward, right), (&query, slopes, floor, presses));
         let ledge = felt.road.map(|road| {
             let (point, normal) = rides.plane(road, slopes);

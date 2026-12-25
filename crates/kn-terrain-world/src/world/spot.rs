@@ -168,9 +168,9 @@ impl<'a> Spot<'a> {
         let inside = 1..PATCH_CELLS - 1;
         if inside.contains(&cell.x.rem_euclid(PATCH_CELLS))
             && inside.contains(&cell.z.rem_euclid(PATCH_CELLS))
-            && let Some(patch) = self.patch
+            && let Some(round) = self.patch.and_then(|p| p.originals_round(cell.in_patch()))
         {
-            return round.map(|c| patch.original(c).map_or_else(|| self.world.ground.height_units(c), i64::from));
+            return round.map(i64::from);
         }
         if self.patch.is_none()
             && inside.contains(&cell.x.rem_euclid(PATCH_CELLS))

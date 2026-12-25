@@ -6,7 +6,7 @@ mod step;
 mod weather;
 
 pub use contact::{
-    Ahead, Crossed, GroundPoint, SURFACE_TEMPERATURE, Springing, Virgin, bank_law, carries, cell_middle,
+    Ahead, Column, Crossed, GroundPoint, SURFACE_TEMPERATURE, Springing, Virgin, bank_law, carries, cell_middle,
     compaction_ahead, compaction_springing, crossed, dug, firm_beside, floor_units, founded, ground_ahead,
     ground_points, is_rock, lean, plane_height, plane_rut_edits, pressed_at, pressed_depth, remembered,
     remembered_each, remembered_on, rim_rut_edits, rolled_edits, rut_edits, rut_floor, rut_height, sample, snow_ahead,

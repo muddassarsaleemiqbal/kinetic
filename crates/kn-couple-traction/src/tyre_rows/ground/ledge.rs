@@ -27,12 +27,14 @@
 //! **Walls.** A face up to four fifths of the wheel's radius over its lowest point is climbed. One higher stops it: it pushes
 //! the wheel back as far as the wheel's outline is into it.
 
+use core::ops::Range;
+
 use kn_math::DVec3;
 use kn_terrain::{is_rock, pressed_at, yields_to};
 use kn_terrain_soil::wetted;
-use kn_terrain_world::{CELL, CellPos, Spot, UNIT, World as Ground};
+use kn_terrain_world::{CELL, CellPos, Spot, UNIT, Walk, World as Ground};
 use kn_tyre::envelope::TandemCam;
-use kn_units::{Meters, Pascals};
+use kn_units::{Meters, Pascals, floor};
 
 /// The drop between two cells that may be a face, m, and how many times the drops beside it it must be: a kerb's upstand
 /// is one, a rough rock's grain isn't.
@@ -158,41 +160,37 @@ pub(super) fn felt(
     let cams = TandemCam::of(Meters::new(wheel.free), wheel.half);
     let lowest = wheel.centre.y - wheel.free;
     let (mut rock, mut lip, mut wall) = (false, false, 0.0_f64);
-    let side = beside(ground, wheel, slopes);
+    let mut look = Looks::new(ground);
+    let mut line = Vec::with_capacity(4 * LINE);
+    let side = beside(&mut look, wheel, slopes, &mut line);
     let split = side.0 != 0.0 && broken(ground, wheel);
-    let lines = lanes.map(|lane| (lane, crossed_cells(wheel, lane, cams.reach())));
+    line.clear();
+    let lines = lanes.map(|lane| {
+        let from = line.len();
+        crossed_cells(wheel, lane, cams.reach(), &mut line);
+        (lane, from..line.len())
+    });
+    let along = |cells: &Range<usize>| line.get(cells.clone()).unwrap_or(&[]);
     // On soil that stands nowhere over its floor by a face, as nearly every field is, there is nothing to feel.
     let over = |lane: f64, along: f64| slopes[0] * along + slopes[1] * lane;
-    let mut walk = ground.walk();
-    let mut known: Vec<(CellPos, f64, bool)> = Vec::with_capacity(4 * LINE);
-    // How high each cell stands and whether it is hard, each looked up once.
-    let mut look = |cell: CellPos| {
-        let new = known.iter().rev().find(|k| k.0 == cell).copied().unwrap_or_else(|| {
-            let spot = walk.spot(cell);
-            let new = (cell, bank(&spot), is_rock(&spot));
-            known.push(new);
-            new
-        });
-        (new.1, new.2)
-    };
-    let mut smooth = |lane: f64, &(cell, from, to): &(CellPos, f64, f64)| {
-        let (stands, rigid) = look(cell);
+    let mut smooth = |lane: f64, &(cell, from, to): &Piece| {
+        let (stands, rigid) = look.at(cell);
         !rigid && stands <= floor + over(lane, 0.5 * (from + to)) + FACE
     };
-    if side.0 == 0.0 && lines.iter().all(|(lane, line)| line.iter().all(|at| smooth(*lane, at))) {
+    if side.0 == 0.0 && lines.iter().all(|(lane, cells)| along(cells).iter().all(|at| smooth(*lane, at))) {
         return Felt { road: None, wall, rock, side, split };
     }
     let mut rows = Vec::with_capacity(lanes.len());
     for (lane, cells) in lines {
         // What it has slid against carries none of it.
-        if side.0 != 0.0 && steep(ground, wheel, lane, slopes) {
+        if side.0 != 0.0 && steep(&mut look, wheel, lane, slopes) {
             continue;
         }
         let mut row = Vec::with_capacity(cells.len());
-        for (cell, from, to) in cells {
+        for &(cell, from, to) in along(&cells) {
             let mid = 0.5 * (from + to);
             let rise = over(lane, mid);
-            let (stands, rigid) = look(cell);
+            let (stands, rigid) = look.at(cell);
             let solid = stands - rise;
             let mut height = if rigid { solid } else { solid.min(floor) };
             if rigid && height > lowest + CLIMBS * wheel.free {
@@ -252,13 +250,37 @@ fn face(heights: &[f64], i: usize) -> bool {
     drop(i) > FACE + STEEPER * beside
 }
 
+/// A stretch of a line over the ground: the cell it lies on, and where along it the line comes in and goes out.
+type Piece = (CellPos, f64, f64);
+
+/// How high each cell stands, m, and whether it is hard, each looked up once.
+struct Looks<'a> {
+    walk: Walk<'a>,
+    known: Vec<(CellPos, f64, bool)>,
+}
+
+impl<'a> Looks<'a> {
+    fn new(ground: &'a Ground) -> Self {
+        Self { walk: ground.walk(), known: Vec::with_capacity(4 * LINE) }
+    }
+
+    fn at(&mut self, cell: CellPos) -> (f64, bool) {
+        if let Some(&(_, stands, hard)) = self.known.iter().rev().find(|k| k.0 == cell) {
+            return (stands, hard);
+        }
+        let spot = self.walk.spot(cell);
+        let (stands, hard) = (bank(&spot), is_rock(&spot));
+        self.known.push((cell, stands, hard));
+        (stands, hard)
+    }
+}
+
 /// How high hard ground stands under `wheel`'s middle, `lane` to its right, over the field's slopes, m; nothing where it is
 /// soil.
-fn rock(ground: &Ground, wheel: &Wheel, lane: f64, across: f64) -> Option<f64> {
+fn rock(look: &mut Looks<'_>, wheel: &Wheel, lane: f64, across: f64) -> Option<f64> {
     let at = wheel.centre + wheel.right * lane;
-    let cell = CellPos::under(Meters::new(at.x), Meters::new(at.z));
-    let spot = ground.spot(cell);
-    is_rock(&spot).then(|| bank(&spot) - across * lane)
+    let (stands, hard) = look.at(CellPos::under(Meters::new(at.x), Meters::new(at.z)));
+    hard.then_some(stands - across * lane)
 }
 
 /// Whether the hard ground under `wheel`'s middle lies lower than it was laid: something has broken it out.
@@ -270,38 +292,38 @@ fn broken(ground: &Ground, wheel: &Wheel) -> bool {
 }
 
 /// Whether the ground `lane` to the right of `wheel`'s middle is hard and too high for the wheel to have rolled onto it.
-fn steep(ground: &Ground, wheel: &Wheel, lane: f64, [_, across]: [f64; 2]) -> bool {
+fn steep(look: &mut Looks<'_>, wheel: &Wheel, lane: f64, [_, across]: [f64; 2]) -> bool {
     let lowest = wheel.centre.y - wheel.free;
-    rock(ground, wheel, lane, across).is_some_and(|h| h > lowest + wheel.travel)
+    rock(look, wheel, lane, across).is_some_and(|h| h > lowest + wheel.travel)
 }
 
 /// How far the side of a kerb is into `wheel`'s tyre, positive on its right, and how high it bears on it: the nearest steep
-/// ground to either side of its middle, where its middle itself is on lower ground.
-fn beside(ground: &Ground, wheel: &Wheel, slopes: [f64; 2]) -> (f64, f64) {
-    if steep(ground, wheel, 0.0, slopes) {
+/// ground to either side of its middle, where its middle itself is on lower ground. `line` is room for the cells across it.
+fn beside(look: &mut Looks<'_>, wheel: &Wheel, slopes: [f64; 2], line: &mut Vec<Piece>) -> (f64, f64) {
+    if steep(look, wheel, 0.0, slopes) {
         return (0.0, 0.0);
     }
     let lowest = wheel.centre.y - wheel.free;
     let reach = 0.5 * wheel.width;
     let across = Wheel { forward: wheel.right, ..*wheel };
     let mut most = (0.0_f64, 0.0);
-    for (cell, from, to) in crossed_cells(&across, 0.0, reach) {
+    crossed_cells(&across, 0.0, reach, line);
+    for &(cell, from, to) in &*line {
         let mid = 0.5 * (from + to);
-        if !steep(ground, wheel, mid, slopes) {
+        if !steep(look, wheel, mid, slopes) {
             continue;
         }
         let into = if from > 0.0 { reach - from } else { -(reach + to) };
         if into.abs() > most.0.abs() {
-            let top = i32::try_from(ground.solid_units(cell)).map_or(0.0, f64::from) * UNIT.value();
-            most = (into, 0.5 * (lowest + top.min(wheel.centre.y)));
+            most = (into, 0.5 * (lowest + look.at(cell).0.min(wheel.centre.y)));
         }
     }
     most
 }
 
 /// The cells the line `lane` to the right of `wheel` crosses within `reach` of it, each with where along it the line comes in
-/// and goes out.
-fn crossed_cells(wheel: &Wheel, lane: f64, reach: f64) -> Vec<(CellPos, f64, f64)> {
+/// and goes out, put at the end of `out`.
+fn crossed_cells(wheel: &Wheel, lane: f64, reach: f64, out: &mut Vec<Piece>) {
     let start = wheel.centre + wheel.right * lane;
     let border = |at: f64, along: f64, s: f64| {
         // Where the line next leaves the row of cells it is in at `s`.
@@ -309,10 +331,10 @@ fn crossed_cells(wheel: &Wheel, lane: f64, reach: f64) -> Vec<(CellPos, f64, f64
             return f64::INFINITY;
         }
         let cells = (at + along * s) / CELL.value();
-        let next = if along > 0.0 { libm::floor(cells + 1e-9) + 1.0 } else { libm::ceil(cells - 1e-9) - 1.0 };
+        let next = if along > 0.0 { floor(cells + 1e-9) + 1.0 } else { -floor(1e-9 - cells) - 1.0 };
         (next * CELL.value() - at) / along
     };
-    let (mut out, mut s) = (Vec::with_capacity(LINE), -reach);
+    let mut s = -reach;
     while s < reach {
         let to = border(start.x, wheel.forward.x, s).min(border(start.z, wheel.forward.z, s)).min(reach);
         if to.is_nan() || to <= s {
@@ -322,7 +344,6 @@ fn crossed_cells(wheel: &Wheel, lane: f64, reach: f64) -> Vec<(CellPos, f64, f64
         out.push((CellPos::under(Meters::new(at.x), Meters::new(at.z)), s, to));
         s = to;
     }
-    out
 }
 
 /// How far `wheel`'s outline is into a wall as high as `height`, which stands on the line from `from` to `to`: positive ahead,

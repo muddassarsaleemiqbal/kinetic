@@ -16,6 +16,8 @@ const UNIT_NM: i64 = 40_000;
 
 /// Cells in a patch: 32 × 32.
 pub const PATCH_AREA: usize = 1024;
+/// Along one side of it.
+const SIDE: usize = 32;
 
 /// A 4 m square of deformable ground (`terrain.md` §2.4).
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -150,6 +152,12 @@ impl FinePatch {
     #[must_use]
     pub fn original(&self, cell: CellPos) -> Option<i32> {
         self.original.get(cell.in_patch()).copied()
+    }
+
+    /// [`Self::original`] of the cells west, east, north and south of its `at`th, which lies on no edge of it.
+    pub(crate) fn originals_round(&self, at: usize) -> Option<[i32; 4]> {
+        let get = |i: usize| self.original.get(i).copied();
+        Some([get(at.checked_sub(1)?)?, get(at + 1)?, get(at.checked_sub(SIDE)?)?, get(at + SIDE)?])
     }
 
     /// Whether nothing in it differs from `made`, the patch as the macro ground makes it.

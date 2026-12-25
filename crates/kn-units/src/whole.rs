@@ -22,6 +22,17 @@ fn near(x: f64) -> i64 {
     nearest - i64::from(sum - HALFWAY > x)
 }
 
+/// `x` rounded down to a whole number, in a few steps for any under [`NEAR`].
+#[inline]
+#[must_use]
+pub fn floor(x: f64) -> f64 {
+    if x.abs() < NEAR {
+        let nearest = (x + HALFWAY) - HALFWAY;
+        return if nearest > x { nearest - 1.0 } else { nearest };
+    }
+    x.floor()
+}
+
 /// The whole number at or under `x`, and whether anything is left over it; `None` for one that no `u64` holds, or none at all.
 #[inline]
 fn split(x: f64) -> Option<(u64, bool)> {
@@ -94,6 +105,16 @@ mod tests {
         }
         for (x, n) in [(-0.25, -1), (-1.0, -1), (-1.5, -2), (-3e9, -3_000_000_000), (-5e-324, -1)] {
             assert_eq!((floor_u64(x), floor_i64(x)), (None, Some(n)), "{x}");
+        }
+        for (x, n) in [
+            (0.0, 0.0),
+            (0.999, 0.0),
+            (-0.25, -1.0),
+            (-2.0, -2.0),
+            (7.5, 7.0),
+            (4_503_599_627_370_495.5, 4_503_599_627_370_495.0),
+        ] {
+            assert_eq!(floor(x), n, "{x}");
         }
         for x in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, 2e19, -1e19] {
             assert_eq!((floor_u64(x), floor_i64(x)), (None, None), "{x}");

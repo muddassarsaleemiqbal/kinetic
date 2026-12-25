@@ -2,6 +2,7 @@
 
 use kn_math::DVec3;
 use kn_terrain::{GroundPoint, Virgin};
+use kn_terrain_contact::MAX_SAMPLES;
 use kn_terrain_world::{CELL, UNIT};
 use kn_units::Meters;
 
@@ -50,15 +51,20 @@ pub(super) fn rested(
     (forward, right, way): (DVec3, DVec3, f64),
     (along, across, (lowest, wrap)): (f64, f64, (f64, f64)),
 ) -> Option<Virgin> {
-    let rise = |g: &GroundPoint, (along, across): (f64, f64)| along * g.at.dot(forward) + across * g.at.dot(right);
-    let bank = |(i, g): (usize, &GroundPoint)| {
-        g.surface.value() - loose.get(i).map_or(0.0, |l| l.value()) - rise(g, (along, across))
-    };
+    // Each point's bank over the field's slopes, how far that rises to it, and how far along and across the patch it lies.
+    let mut read = [Read::default(); MAX_SAMPLES];
+    for ((r, g), i) in read.iter_mut().zip(points).zip(0..) {
+        let (f, s) = (g.at.dot(forward), g.at.dot(right));
+        let firm = g.surface.value() - loose.get(i).map_or(0.0, |l: &Meters| l.value());
+        let rise = along * f + across * s;
+        *r = Read { bank: firm - rise, firm, rise, at: (f, s) };
+    }
+    let read = || read.iter().zip(points).enumerate();
     let trailing = |i: usize| (i / LANES < LANES / 2) == (way > 0.0);
     let mut floors = [f64::INFINITY; LANES];
-    for (i, g) in points.iter().enumerate().filter(|(i, _)| trailing(*i)) {
+    for (i, (r, _)) in read().filter(|(i, _)| trailing(*i)) {
         if let Some(lane) = floors.get_mut(i % LANES) {
-            *lane = lane.min(bank((i, g)));
+            *lane = lane.min(r.bank);
         }
     }
     let highest = floors.iter().copied().filter(|h| h.is_finite()).fold(f64::NEG_INFINITY, f64::max);
@@ -68,48 +74,56 @@ pub(super) fn rested(
     let reach = lowest.min(highest).max(highest - wrap);
     let lane = |i: usize| floors.get(i % LANES).is_some_and(|h| *h >= reach);
     let floor = floors.iter().copied().filter(|h| *h >= reach).fold(f64::INFINITY, f64::min);
-    let bears = |(i, g): (usize, &GroundPoint)| {
-        let h = bank((i, g));
+    let bears = |i: usize, r: &Read, g: &GroundPoint| {
         // A lip stands a face over the floor: far from as much, it need not be asked for.
-        let lip = || h > floor + 0.5 * FACE && lips(g, floor + rise(g, (along, across)));
-        lane(i) && h >= floor - UNIT.value() && !lip()
+        let lip = || r.bank > floor + 0.5 * FACE && lips(g, floor + r.rise);
+        lane(i) && r.bank >= floor - UNIT.value() && !lip()
     };
-    let bearing: Vec<(usize, &GroundPoint)> = points.iter().enumerate().filter(|&p| bears(p)).collect();
-    let slopes = (slope(&bearing, (forward, right), across).unwrap_or(along), across);
-    let grounds: Vec<&GroundPoint> = bearing.iter().map(|&(_, g)| g).collect();
-    let count = f64::from(u32::try_from(grounds.len()).ok()?);
-    let datum = grounds.iter().map(|g| g.datum.value() - rise(g, slopes)).sum::<f64>() / count;
-    let below = bearing
-        .iter()
-        .filter(|&&(i, _)| trailing(i))
-        .map(|&(i, g)| g.surface.value() - loose.get(i).map_or(0.0, |l| l.value()) - rise(g, slopes) - datum)
+    let mut on = [false; MAX_SAMPLES];
+    for (on, (i, (r, g))) in on.iter_mut().zip(read()) {
+        *on = bears(i, r, g);
+    }
+    let bearing = || read().zip(&on).filter(|(_, on)| **on).map(|((i, (r, g)), _)| (i, r, g));
+    let slopes = (slope(bearing().map(|(i, r, g)| (i, r.at, g.lay.value())), across).unwrap_or(along), across);
+    let rise = |r: &Read| slopes.0 * r.at.0 + slopes.1 * r.at.1;
+    let count = f64::from(u32::try_from(bearing().count()).ok()?);
+    let datum = bearing().map(|(_, r, g)| g.datum.value() - rise(r)).sum::<f64>() / count;
+    let below = bearing()
+        .filter(|&(i, ..)| trailing(i))
+        .map(|(_, r, _)| r.firm - rise(r) - datum)
         .fold(f64::INFINITY, f64::min);
     let normal = (DVec3::Y - forward * slopes.0 - right * slopes.1).normalize_or(DVec3::Y);
     Some(Virgin { datum: Meters::new(datum), normal: normal.to_array(), floor: Meters::new(datum + below) })
 }
 
-/// The least-squares slope along `forward` of the ground under `points` as it lay before it was pressed, each with its index in the query and
-/// lowered by its rise `across` along `right`, pooled within each lane about the lane's own mean: none where they do
+/// What [`rested`] reads of a point.
+#[derive(Clone, Copy, Default)]
+struct Read {
+    bank: f64,
+    firm: f64,
+    rise: f64,
+    at: (f64, f64),
+}
+
+/// The least-squares slope along of the ground under `points` as it lay before it was pressed, each with its index in the query, how far along and across
+/// the patch it lies and how high that ground lay, lowered by its rise `across`, pooled within each lane about the lane's own mean: none where they do
 /// not spread along. Fitted through all the lanes about one mean, a lane standing lower than the rest (a furrow's edge
 /// under the tread), whose points bore in some rows and not others, tipped the plane 0.2 to 0.4 along on every other
 /// step (`docs/decisions.md` §446).
-fn slope(points: &[(usize, &GroundPoint)], (forward, right): (DVec3, DVec3), across: f64) -> Option<f64> {
-    let read = |g: &GroundPoint| (g.at.dot(forward), g.lay.value() - across * g.at.dot(right));
+fn slope(points: impl Iterator<Item = (usize, (f64, f64), f64)> + Clone, across: f64) -> Option<f64> {
+    let points = points.map(|(i, (f, r), lay)| (i, (f, lay - across * r)));
     let mut sums = [(0.0, 0.0, 0.0); LANES];
-    for &(i, g) in points {
-        let (f, d) = read(g);
+    for (i, (f, d)) in points.clone() {
         if let Some(s) = sums.get_mut(i % LANES) {
             *s = (s.0 + 1.0, s.1 + f, s.2 + d);
         }
     }
-    let mean = |i: usize| {
-        sums.get(i % LANES).map_or((0.0, 0.0), |&(n, f, d)| if n > 0.0 { (f / n, d / n) } else { (0.0, 0.0) })
-    };
-    let (ff, fd) = points.iter().fold((0.0, 0.0), |s, &(i, g)| {
-        let ((f, d), (mf, md)) = (read(g), mean(i));
+    let n = sums.iter().map(|s| s.0).sum::<f64>();
+    let means = sums.map(|(n, f, d)| if n > 0.0 { (f / n, d / n) } else { (0.0, 0.0) });
+    let (ff, fd) = points.fold((0.0, 0.0), |s, (i, (f, d))| {
+        let (mf, md) = means.get(i % LANES).copied().unwrap_or_default();
         (s.0 + (f - mf) * (f - mf), s.1 + (f - mf) * (d - md))
     });
-    let n = f64::from(u32::try_from(points.len()).ok()?);
     // Resolved only where they spread along by a quarter of a cell, root mean square, as two rows of cells do
     // (`kn_terrain`'s own fit).
     let least = n * (0.25 * CELL.value()) * (0.25 * CELL.value());

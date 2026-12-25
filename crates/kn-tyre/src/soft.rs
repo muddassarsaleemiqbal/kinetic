@@ -12,4 +12,4 @@ mod tests;
 pub use contact::{Mode, SoftTyre, Sunk, compaction, memory};
 pub use lugs::Lugs;
 pub use mud::Mud;
-pub use shear::{commit, sunk_layout, thrust, trail};
+pub use shear::{commit, sunk_layout, thrust, thrust_and_trail, trail};

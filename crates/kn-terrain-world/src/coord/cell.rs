@@ -35,6 +35,7 @@ impl CellPos {
     }
 
     /// The cell under the point `x` east, `z` south; past ±2⁶³ cells, which do not exist, the edge.
+    #[inline]
     #[must_use]
     pub fn under(x: Meters, z: Meters) -> Self {
         let c = |m: f64| {

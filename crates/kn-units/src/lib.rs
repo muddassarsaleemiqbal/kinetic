@@ -29,7 +29,7 @@ mod whole;
 pub use quantities::*;
 pub use quantity::Quantity;
 pub use temperature::Kelvin;
-pub use whole::{floor_i64, floor_u64};
+pub use whole::{floor, floor_i64, floor_u64};
 
 #[cfg(test)]
 mod tests;

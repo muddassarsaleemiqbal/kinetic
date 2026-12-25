@@ -51,15 +51,42 @@ impl Bekker {
     /// The virgin pressure at sinkage `z` under a plate of width `width`: zero at or above the surface.
     #[must_use]
     pub fn pressure(&self, width: Meters, z: Meters) -> Pascals {
-        let z = z.value();
-        if z > 0.0 { Pascals::new(self.modulus(width) * libm::pow(z, self.n)) } else { Pascals::new(0.0) }
+        if z.value() > 0.0 { self.stiff(self.modulus(width)).pressure(z) } else { Pascals::new(0.0) }
+    }
+
+    /// The law for a plate whose modulus ([`Bekker::modulus`]) is known to be `modulus`, to ask several things of.
+    #[must_use]
+    pub const fn stiff(&self, modulus: f64) -> Plate {
+        Plate { modulus, n: self.n }
     }
 
     /// The sinkage at which the virgin curve reaches `pressure` under a plate of width `width`: the inverse of
     /// [`Bekker::pressure`]. Zero for no pressure, or a soil that carries nothing.
     #[must_use]
     pub fn sinkage(&self, width: Meters, pressure: Pascals) -> Meters {
-        let (p, k) = (pressure.value(), self.modulus(width));
+        self.stiff(self.modulus(width)).sinkage(pressure)
+    }
+}
+
+/// Bekker's law under one plate, its modulus worked out ([`Bekker::stiff`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Plate {
+    modulus: f64,
+    n: f64,
+}
+
+impl Plate {
+    /// [`Bekker::pressure`].
+    #[must_use]
+    pub fn pressure(&self, z: Meters) -> Pascals {
+        let z = z.value();
+        if z > 0.0 { Pascals::new(self.modulus * libm::pow(z, self.n)) } else { Pascals::new(0.0) }
+    }
+
+    /// [`Bekker::sinkage`].
+    #[must_use]
+    pub fn sinkage(&self, pressure: Pascals) -> Meters {
+        let (p, k) = (pressure.value(), self.modulus);
         if p > 0.0 && k > 0.0 && self.n > 0.0 { Meters::new(libm::pow(p / k, 1.0 / self.n)) } else { Meters::new(0.0) }
     }
 }

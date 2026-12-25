@@ -1,7 +1,9 @@
 //! The ground read over many cells at once: each patch, each block and each four nodes of the macro ground looked up once for the 16 by 16 cells they
 //! cover, and not once a cell (`docs/decisions.md` §1271).
 
-use crate::coord::{BLOCK_CELLS, BlockKey, CellPos, PatchKey};
+use kn_units::Meters;
+
+use crate::coord::{BLOCK_CELLS, BlockKey, CellPos, PatchKey, UNIT};
 use crate::loose::LooseBlock;
 use crate::macro_tile::Nodes;
 use crate::patch::FinePatch;
@@ -78,6 +80,12 @@ impl<'a> Walk<'a> {
         bank.or_else(|| self.nodes.map(|n| n.height_units(cell))).unwrap_or_else(|| self.world.solid_units(cell))
     }
 
+    /// [`World::surface`] of `cell`.
+    pub fn surface(&mut self, cell: CellPos) -> f64 {
+        let solid = i32::try_from(self.solid_units(cell)).map_or(0.0, f64::from);
+        (solid + self.loose_high(cell)) * UNIT.value()
+    }
+
     /// How high the loose soil on `cell` lies ([`World::loose_high`]).
     pub(crate) fn loose_high(&mut self, cell: CellPos) -> f64 {
         self.come(cell);
@@ -113,6 +121,24 @@ impl World {
     #[must_use]
     pub const fn walk(&self) -> Walk<'_> {
         Walk { world: self, at: None, patch: None, loose: None, nodes: None }
+    }
+
+    /// Whether neither loose soil nor fill can lie within `reach` of the point `x` east, `z` south, the squares of ground round there having none.
+    #[must_use]
+    pub fn is_bare(&self, [x, z]: [Meters; 2], reach: Meters) -> bool {
+        let r = reach.value().abs();
+        let corner = |by: f64| {
+            let cell = CellPos::under(Meters::new(x.value() + by), Meters::new(z.value() + by));
+            [cell.x, cell.z].map(|at| at.div_euclid(BLOCK_CELLS))
+        };
+        let ([west, north], [east, south]) = (corner(-r), corner(r));
+        (north..=south).all(|z| {
+            (west..=east).all(|x| {
+                let first = CellPos::new(x * BLOCK_CELLS, z * BLOCK_CELLS);
+                self.loose.get(BlockKey::of(first)).is_none()
+                    && self.patches.get(PatchKey::of(first)).is_none_or(|p| p.fill.is_empty())
+            })
+        })
     }
 
     /// The solid ground's height and how high loose soil lies on it, both in 40 µm units, at each of `across` cells east by `down` south from `from`,

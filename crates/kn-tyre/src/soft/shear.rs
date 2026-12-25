@@ -38,6 +38,19 @@ fn along(soil: &ShearLocal, most: Pascals, l: f64, i: f64) -> [f64; 2] {
     sum.map(|s| s * h / 3.0)
 }
 
+/// [`thrust`] of a tread without lugs and [`trail`], both read off one pass along the contact.
+#[must_use]
+pub fn thrust_and_trail(soil: &ShearLocal, sunk: &Sunk, tread: Meters, load: Newtons, slip: f64) -> (Newtons, Meters) {
+    let (b, l, i) = (tread.value(), length(sunk), slip.abs());
+    if b <= 0.0 || l <= 0.0 || i.is_nan() {
+        return (Newtons::new(0.0), Meters::new(0.0));
+    }
+    let most = strength(soil.cohesion, Pascals::new(load.value().max(0.0) / (b * l)), soil.friction);
+    let [sum, first] = along(soil, most, l, i);
+    let behind = if sum > 0.0 { first / sum - sunk.entry.value() } else { 0.0 };
+    (Newtons::new(b * sum * slip.signum()), Meters::new(behind))
+}
+
 /// How far behind the wheel's lowest point the soil's shear on a tread `tread` wide comes in, sunk as `sunk` under
 /// `load` at slip `slip`: the more the tread has sheared the soil the harder it pushes back, so at little slip it is a
 /// third of the half-length as on a road, and nothing once the soil is at its strength the contact's whole length.

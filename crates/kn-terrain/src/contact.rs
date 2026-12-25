@@ -19,7 +19,7 @@ pub use bearing::{carries, firm_beside, founded};
 pub use cover::snow_ahead;
 pub use dug::dug;
 pub(crate) use law::bank_laws;
-pub use law::{Crossed, bank_law, crossed, lean, virgin_pressure, yields_to};
+pub use law::{Column, Crossed, bank_law, crossed, lean, virgin_pressure, yields_to};
 pub use memory::{
     Ahead, GroundPoint, Virgin, cell_middle, compaction_ahead, ground_ahead, ground_points, pressed_at, pressed_depth,
     remembered, remembered_each, remembered_on, standing, virgin, virgin_of, within_capacity,

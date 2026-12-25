@@ -8,6 +8,6 @@ mod rut;
 #[cfg(test)]
 mod tests;
 
-pub use bekker::{Bekker, REFERENCE_WIDTH};
+pub use bekker::{Bekker, Plate, REFERENCE_WIDTH};
 pub use resistance::compaction_resistance;
 pub use rut::{Reload, Rut};

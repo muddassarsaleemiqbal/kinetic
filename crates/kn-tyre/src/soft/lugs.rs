@@ -29,31 +29,35 @@ impl Lugs {
     /// How deep the tread and its lugs stand under the virgin ground in soil of `law` that has yielded to `held`, the tyre pressing it with `ground`.
     #[must_use]
     pub fn stand(&self, law: &Bekker, held: Meters, ground: Pascals) -> [Meters; 2] {
-        let (held, p, high) = (held.value().max(0.0), ground.value(), self.high.value().max(0.0));
+        let on = On::of(self, law, held.value().max(0.0));
+        self.stood(&on, law.stiff(on.tread).sinkage(ground).value(), ground)
+    }
+
+    /// [`Self::stand`] on the soil `on`, which a smooth tread pressed with `ground` stands `smooth` deep in.
+    fn stood(&self, on: &On, smooth: f64, ground: Pascals) -> [Meters; 2] {
+        let (On { law, held, own, .. }, p, high) = (*on, ground.value(), self.high.value().max(0.0));
         let share = self.share.clamp(0.0, 1.0);
-        let own = self.own(law, held);
-        let carries = |lugs: f64, tread: f64| {
-            share * law.pressure(self.high, Meters::new(lugs + own)).value()
-                + (1.0 - share) * law.pressure(self.tread, Meters::new(tread)).value()
-        };
+        let [lugs, tread] = [on.high, on.tread].map(|k| law.stiff(k));
+        let bears = |deep: f64| (1.0 - share) * tread.pressure(Meters::new(deep)).value();
         if share <= 0.0 || high <= 0.0 {
-            let deep = law.sinkage(self.tread, ground).value().max(held);
+            let deep = smooth.max(held);
             return [Meters::new(deep); 2];
         }
-        if carries(held + high, 0.0) >= p {
+        let feet = share * lugs.pressure(Meters::new(held + high + own)).value();
+        if feet + bears(0.0) >= p {
             // They carry it by themselves, the tread between them clear of the ground.
-            let deep = (law.sinkage(self.high, Pascals::new(p / share)).value() - own).max(held);
+            let deep = (lugs.sinkage(Pascals::new(p / share)).value() - own).max(held);
             return [Meters::new(held), Meters::new(deep.min(held + high))];
         }
-        if carries(held + high, held) >= p {
+        if feet + bears(held) >= p {
             return [Meters::new(held), Meters::new(held + high)];
         }
         // The two curves' sum rises steadily: Newton's step from the smooth tread's own depth, within what is known to be too little and enough. It goes no
         // deeper than that, though lugs too narrow for this soil carry less than their share there.
-        let k = [self.high, self.tread].map(|b| law.modulus(b));
-        let (mut from, mut to) = (held, law.sinkage(self.tread, ground).value().max(held));
+        let k = [on.high, on.tread];
+        let (mut from, mut to) = (held, smooth.max(held));
         let mut deep = to;
-        if carries(to + high, to) <= p {
+        if share * lugs.pressure(Meters::new(to + high + own)).value() + bears(to) <= p {
             return [Meters::new(to), Meters::new(to + high)];
         }
         for _ in 0..STEPS {
@@ -75,25 +79,44 @@ impl Lugs {
         [Meters::new(deep), Meters::new(deep + high)]
     }
 
-    /// How much deeper on their own curve than on the tread's the lugs have the pressure that ground `held` deep has yielded to, m.
-    fn own(&self, law: &Bekker, held: f64) -> f64 {
-        law.sinkage(self.high, law.pressure(self.tread, Meters::new(held))).value() - held
-    }
-
     /// The work, J/m² of the tread's track, that they take over what a smooth tread takes there.
     #[must_use]
     pub fn work(&self, law: &Bekker, held: Meters, ground: Pascals) -> f64 {
-        let [tread, lugs] = self.stand(law, held, ground);
-        let held = held.value().max(0.0);
-        let own = self.own(law, held);
-        let under = |width: Meters, from: f64, to: f64| {
-            let n1 = law.n + 1.0;
-            law.modulus(width) * (libm::pow(to.max(from), n1) - libm::pow(from, n1)) / n1
+        let on = On::of(self, law, held.value().max(0.0));
+        let On { held, own, .. } = on;
+        let deep = law.stiff(on.tread).sinkage(ground).value();
+        let [tread, lugs] = self.stood(&on, deep, ground);
+        let n1 = law.n + 1.0;
+        let under = |k: f64, (from, at): (f64, f64), to: f64| {
+            // Pressed no deeper than it was, it takes no work.
+            if to <= from { 0.0 } else { k * (libm::pow(to, n1) - at) / n1 }
         };
         let share = self.share.clamp(0.0, 1.0);
-        let smooth = under(self.tread, held, law.sinkage(self.tread, ground).value());
-        let feet = under(self.high, held + own, lugs.value() + own);
-        (share * feet + (1.0 - share) * under(self.tread, held, tread.value()) - smooth).max(0.0)
+        let (was, stood) = ((held, libm::pow(held, n1)), (held + own, libm::pow(held + own, n1)));
+        let smooth = under(on.tread, was, deep);
+        let feet = under(on.high, stood, lugs.value() + own);
+        (share * feet + (1.0 - share) * under(on.tread, was, tread.value()) - smooth).max(0.0)
+    }
+}
+
+/// The soil lugs are pressed into, what it answers a plate as wide as the lugs and one as wide as the tread with worked out once.
+#[derive(Clone, Copy)]
+struct On {
+    law: Bekker,
+    /// The soil's moduli under a plate as wide as the lugs and under one as wide as the tread.
+    high: f64,
+    tread: f64,
+    /// How deep it has yielded under the tread, m.
+    held: f64,
+    /// How much deeper on their own curve than on the tread's the lugs have the pressure that ground `held` deep has yielded to, m.
+    own: f64,
+}
+
+impl On {
+    fn of(lugs: &Lugs, law: &Bekker, held: f64) -> Self {
+        let [high, tread] = [lugs.high, lugs.tread].map(|width| law.modulus(width));
+        let own = law.stiff(high).sinkage(law.stiff(tread).pressure(Meters::new(held))).value() - held;
+        Self { law: *law, high, tread, held, own }
     }
 }
 
@@ -152,7 +175,7 @@ mod tests {
                     if tread <= held || tread >= smooth || feet.value() < tread.value() + 0.055 {
                         continue;
                     }
-                    let own = lugs.own(&law, held.value());
+                    let own = On::of(&lugs, &law, held.value()).own;
                     let has = 0.21 * law.pressure(lugs.high, Meters::new(feet.value() + own)).value()
                         + 0.79 * law.pressure(lugs.tread, tread).value();
                     assert!((has / p - 1.0).abs() < 1e-12, "{soil:?} at {p}, pressed at {pressed}: {has}");

@@ -35799,3 +35799,18 @@ Every number stays as it was, bit for bit. Counted again over the scenes with §
 - **How high loose soil lies** was worked out cell by cell, each kind looked for among the palette's four and summed in the kinds' order. For a row of cells the palette's order is found once, and a cell is four divisions and
   three sums side by side (`LooseBlock::add_units`). Heaps, faces, boxes and blades read the ground so.
 - **Weather and the baked layer** read a patch by one walk, not a look for the patch at each of its 1,024 cells: 15 % and 5 % of T4's step.
+
+## 1475. What one tyre and one track shoe work out in a step, each asked once (`kn-couple-traction` `tyre_rows/ground/`, `tyre_rows/soil.rs`, `kn-tyre` `soft/lugs.rs`, `soft/shear.rs`, `kn-terrain` `contact/`, `kn-terrain-soil` `sinkage/bekker.rs`; S19, S25, S27) (2026-12-25)
+
+Every number stays as it was, bit for bit, in all eleven scenes. Counted with callgrind (C1, a hundred pickups), one tyre's look at the ground was 55,300 instructions and is 40,800; a track's station took
+48,700 to press and takes 41,900. C1's own share, the least of five runs in turn: 11.7 to 10.4 ms a frame on the main build's machine, 4 threads.
+
+- **Lugs** (§986) worked out Bekker's modulus for a plate as narrow as they are at each of up to nine asks, a power each time, and how deep the smooth tread stands twice. The moduli are found once (`Bekker::stiff`), and a part of the tread
+  pressed no deeper than it was takes no power. The four points a narrow tread rolls onto lie in two or three cells, whose work is found once a cell.
+- **The soil's shear** along the contact (Janosi) was summed twice at the same slip, for its thrust and for where it comes in: one pass gives both (`thrust_and_trail`).
+- **The bank under the wheel's middle** was read at every depth asked of it, up to ten: `Column` (§1272) reads it once. The hill's slope was read twice.
+- **One layer.** Nearly everywhere a contact meets the top layer of native ground alone, unfrozen. That answer is given straight (`contact/law.rs`, `alone`), and the walk over all layers, fill and frost is for the rest.
+- **Nothing loose near.** Where the squares of ground round a contact hold neither loose soil nor fill there is nothing to tread in or knead (`World::is_bare`), and no cell is looked at for it.
+- **Lanes and ledges** read each point and each cell once for all the questions about it.
+
+Tried and taken out: carrying each line's next border along from cell to cell in place of finding it afresh. It came to a tenth more instructions, for a line crosses only some seven cells.
