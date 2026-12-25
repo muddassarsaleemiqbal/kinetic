@@ -19,7 +19,7 @@
 
 use kn_math::det::max;
 
-use super::onto::{NONE, Onto, Six};
+use super::onto::{Gives, NONE, Onto, Six};
 use super::{Near, Point, What};
 use crate::part::Part;
 use crate::rows::Row;
@@ -74,13 +74,11 @@ struct Stand {
     free: Vec<f64>,
 }
 
-/// What a solve writes in, kept from round to round: the coordinates' matrix, that by theirs, their impulse and what it gives them.
+/// What a solve writes in, kept from round to round: the rows' compliances on the coordinates and their impulse.
 #[derive(Debug, Default)]
 struct Room {
-    k: Vec<Six>,
-    m: Vec<Six>,
+    k: Gives,
     f: Vec<Six>,
-    u: Vec<Six>,
 }
 
 fn get(of: &[f64], k: usize) -> f64 {
@@ -185,11 +183,11 @@ fn across(onto: &Onto, p: &At, turns: f64) -> f64 {
 
 /// Solves the points' rows whole, each as it is taken to do; false where they are singular (`onto.rs`).
 fn solve_whole(onto: &Onto, stand: &mut Stand, points: &[At], room: &mut Room) -> bool {
-    let Room { k: matrix, m, f, u } = room;
+    let Room { k: gives, f } = room;
     stand.v.clone_from(&stand.free);
     // What moves them is what is left without them, and with those that push all they may.
     f.clear();
-    f.resize(onto.count() / 6, NONE);
+    f.resize(onto.sixes(), NONE);
     let mut fixed = false;
     for p in points {
         p.rows().for_each(|k| set(&mut stand.to, k, 0.0));
@@ -200,16 +198,14 @@ fn solve_whole(onto: &Onto, stand: &mut Stand, points: &[At], room: &mut Room) -
         }
     }
     if fixed {
-        onto.gives(f, u);
-        onto.read_all(&mut stand.v, u);
+        onto.read_all(&mut stand.v, f);
     }
     f.fill(NONE);
-    matrix.clear();
-    matrix.resize(onto.count() * onto.count() / 6, NONE);
+    onto.clear(gives);
     for p in points {
         let of = (p.normal, 1.0 / p.give, get(&stand.v, p.normal));
         let mut push = |(k, by): (usize, f64), (from, stiff, v): (usize, f64, f64)| {
-            onto.outer(matrix, (k, from), by * stiff);
+            onto.outer(gives, (k, from), by * stiff);
             onto.push(f, k, -by * stiff * v);
         };
         match p.does {
@@ -224,20 +220,25 @@ fn solve_whole(onto: &Onto, stand: &mut Stand, points: &[At], room: &mut Room) -
                 push((p.normal, 1.0), of);
                 let stiff = across(onto, p, turns);
                 let (rows, over) = ([p.k, p.k + 1], [-way[1], way[0]]);
-                for ((&k, &d), &e) in rows.iter().zip(&way).zip(&over).take(p.rubs) {
-                    push((k, p.mu * d), of);
-                    for (&l, &o) in rows.iter().zip(&over).take(if stiff > 0.0 { p.rubs } else { 0 }) {
-                        push((k, e * o), (l, stiff, get(&stand.v, l)));
+                if stiff > 0.0 {
+                    for (&k, &e) in rows.iter().zip(&over).take(p.rubs) {
+                        for (&l, &o) in rows.iter().zip(&over).take(p.rubs) {
+                            push((k, e * o), (l, stiff, get(&stand.v, l)));
+                        }
                     }
                 }
+                // Its friction by what it bears.
+                let (_, borne, v) = of;
+                let rubs = || rows.iter().zip(&way).take(p.rubs).map(|(&k, d)| (k, p.mu * d * borne));
+                onto.slide(gives, p.normal, rubs());
+                rubs().for_each(|(k, by)| onto.push(f, k, -by * v));
             }
         }
     }
-    let symmetric = !points.iter().any(|p| matches!(p.does, Does::Slides(..)));
-    if !onto.solve((matrix, symmetric), f, (m, u)) {
+    if !onto.solve(gives, f) {
         return false;
     }
-    onto.read_all(&mut stand.v, u);
+    onto.read_all(&mut stand.v, f);
     for p in points {
         let bears = -get(&stand.v, p.normal) / p.give;
         match p.does {
@@ -270,13 +271,12 @@ fn stand_on(near: &mut Near, onto: &Onto, points: &mut [At]) -> bool {
     };
     // Their velocities without what they push now.
     let mut room = Room::default();
-    room.f.resize(onto.count() / 6, NONE);
+    room.f.resize(onto.sixes(), NONE);
     for k in points.iter().flat_map(At::rows) {
         onto.push(&mut room.f, k, -get(&stand.to, k));
     }
-    onto.gives(&room.f, &mut room.u);
     stand.free.clone_from(&stand.v);
-    onto.read_all(&mut stand.free, &room.u);
+    onto.read_all(&mut stand.free, &room.f);
     let contacts = n - points.iter().filter(|p| p.held.is_some()).count();
     let sum: f64 = (0..contacts).map(|k| onto.own(k)).sum();
     let mean = sum / f64::from(u32::try_from(contacts.max(1)).unwrap_or(1));

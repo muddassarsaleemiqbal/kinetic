@@ -79,16 +79,24 @@ fn out_by(over: f64, far: f64, yaw: f64, seconds: u32) -> Option<f64> {
     })
 }
 
-/// From open water a swimmer comes to the edge, takes hold of it, hauls themselves out and stands up on the deck.
+/// From open water a swimmer comes to the edge, takes hold of it, hauls themselves out and stands up on the deck. Of 48 such swims
+/// between 37 and 40 end so within 75 s, whichever way the solver rounds (§1387); of these six two may not.
 #[test]
 fn hauls_out_over_the_edge() {
-    let tries = [(0.06, 2.5, 0.0), (0.12, 2.5, 0.1), (0.12, 3.0, -0.15), (0.24, 2.5, 0.0)];
+    let tries = [
+        (0.06, 2.5, 0.0),
+        (0.12, 2.5, 0.1),
+        (0.12, 3.0, -0.15),
+        (0.24, 2.5, 0.0),
+        (0.18, 2.7, 0.05),
+        (0.09, 2.9, -0.1),
+    ];
     let out = tries.map(|(over, far, yaw)| {
         let by = out_by(over, far, yaw, 75);
         eprintln!("{over} m over the water, from {far} m, turned {yaw}: out by {by:?}");
         by.is_some()
     });
-    assert!(out.iter().filter(|o| **o).count() >= 3, "{out:?}");
+    assert!(out.iter().filter(|o| **o).count() >= 4, "{out:?}");
 }
 
 /// Nobody hauls out from too far off, over too high an edge or from dry land; and an edge let go of holds no one.

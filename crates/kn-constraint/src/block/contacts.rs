@@ -15,7 +15,7 @@ use super::Block;
 use super::path::assemble;
 use crate::part::Part;
 use crate::rows::{Row, Side, row_trees};
-use crate::solve::near::onto::Onto;
+use crate::solve::near::onto::{EMPTY, Onto, Square};
 use feet::Feet;
 
 /// The bodies the contact rows stand on, or none where it is not worth it: a contact on a joint's own coordinates, or fewer rows
@@ -104,17 +104,16 @@ impl Ways {
         out
     }
 
-    /// The rows' matrix `C Ŵ Cᵀ`, `among` what a unit impulse of each body gives each: six rows a body, a body's six columns
-    /// together. The lower triangle is found and the upper is its mirror.
-    fn matrix(&self, among: &[[f64; 6]], bodies: usize) -> Vec<f64> {
+    /// The rows' matrix `C Ŵ Cᵀ`, `among` what a unit impulse of each body gives each, a body's row of blocks at a time. The lower
+    /// triangle is found and the upper is its mirror.
+    fn matrix(&self, among: &[Square], bodies: usize) -> Vec<f64> {
         let n = self.j.len();
         let mut own = vec![0.0; n * n];
         let mut gives = vec![[0.0; 6]; bodies];
         let give = |gives: &mut [[f64; 6]], at: usize, j: &[f64; 6]| {
-            let from = among.get(6 * at * bodies..6 * (at + 1) * bodies).unwrap_or(&[]);
-            for (b, to) in gives.iter_mut().enumerate() {
-                let six = |k: usize| from.get(k * bodies + b).unwrap_or(&[0.0; 6]);
-                add_by(to, [six(0), six(1), six(2), six(3), six(4), six(5)], j);
+            let from = among.get(at * bodies..(at + 1) * bodies).unwrap_or(&[]);
+            for (to, square) in gives.iter_mut().zip(from) {
+                add_by(to, square.each_ref(), j);
             }
         };
         for &(at, from, to) in &self.runs {
@@ -168,10 +167,9 @@ impl Part<'_> {
             spans,
             ..Block::default()
         };
-        if held.is_empty()
-            && let Some(feet) = Feet::new(self, &on)
-        {
-            let onto = Onto::on_bodies(contacts, &on, feet.among(&on));
+        let beside: Vec<&Row> = held.iter().filter_map(|&r| rows.get(r)).collect();
+        if let Some(feet) = Feet::beside(self, &beside, &on) {
+            let onto = Onto::new(contacts, &on, held.len(), &feet.among());
             return Some((of(feet.spans), onto));
         }
         let units: Vec<[Side; 3]> = on.iter().flat_map(|&b| units(b)).collect();
@@ -191,7 +189,20 @@ impl Part<'_> {
                 spans.push((tree, assemble(t, tree, sides, (n, 0), &mut w)));
             }
         }
-        Some((of(spans), Onto::new(contacts, &on, held.len(), &w)))
+        // By sixes, the held rows' own first, what is left of their last standing idle.
+        let (first, sixes) = (held.len().div_ceil(6), held.len().div_ceil(6) + on.len());
+        let place = |k: usize| if k < held.len() { k } else { k - held.len() + 6 * first };
+        let mut squares = vec![EMPTY; sixes * sixes];
+        for (r, line) in w.chunks_exact(n.max(1)).enumerate() {
+            for (c, x) in line.iter().enumerate() {
+                let (r, c) = (place(r), place(c));
+                let slot = squares.get_mut(r / 6 * sixes + c / 6).and_then(|s| s.get_mut(r % 6)?.get_mut(c % 6));
+                if let Some(slot) = slot {
+                    *slot = *x;
+                }
+            }
+        }
+        Some((of(spans), Onto::new(contacts, &on, held.len(), &squares)))
     }
 
     /// The contact rows of `rows` from `first` on and the rows `beside` them as one block, the contacts first.
@@ -228,7 +239,7 @@ impl Part<'_> {
         if let Some(on) = on.as_ref().filter(|_| from == 0)
             && let Some(feet) = Feet::new(self, on)
         {
-            let own = Ways::new(contacts, on).matrix(&feet.among(on), on.len());
+            let own = Ways::new(contacts, on).matrix(&feet.among(), on.len());
             return (of(own, feet.spans), Vec::new(), Vec::new());
         }
         let units: Vec<[Side; 3]> = on.iter().flatten().flat_map(|&b| units(b)).collect();
@@ -272,7 +283,13 @@ impl Part<'_> {
         // What a unit impulse of each body gives the bodies, and what stands beside, whose rows have the bodies' columns whether
         // or not the bodies' have theirs.
         let sixes = |r: usize| row(r).get(from..).unwrap_or(&[]).as_chunks::<6>().0;
-        let given: Vec<[f64; 6]> = (from..n).flat_map(|r| sixes(r).iter().copied()).collect();
+        let mut given = vec![EMPTY; on.len() * on.len()];
+        for (at, square) in given.iter_mut().enumerate() {
+            let (a, b) = (at / on.len(), at % on.len());
+            for (k, slot) in square.iter_mut().enumerate() {
+                *slot = sixes(from + 6 * a + k).get(b).copied().unwrap_or_default();
+            }
+        }
         let ways = Ways::new(contacts, on);
         let own = ways.matrix(&given, on.len());
         let mut across = Vec::with_capacity(contacts.len() * from);

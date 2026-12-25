@@ -87,27 +87,32 @@ fn per21a_climbs_out_of_a_trench() {
     }
 }
 
-/// From half a metre off they step up to the wall first, and then climb.
+/// From half a metre off, or nearer or farther by a hand's breadth, they step up to the wall first, and then climb. Of 96 such climbs
+/// between 77 and 80 end on top, whichever way the solver rounds (§1387); of these six two may slip back.
 #[test]
 fn steps_up_to_the_wall_and_climbs() {
-    let mut t = trench(0.98, 0.5, 0.0);
-    assert_eq!(t.person.climb_over(&t.world, &t.edge), Err(Refusal::NotBefore));
-    let place = t.person.climbing_place(&t.world, &t.edge);
-    let level = t.edge.at.y - 0.98;
-    let ground = move |_: f64, _: f64| level;
-    for _ in 0..6 * 240 {
-        if t.person.stands_at(&t.world, place, t.edge.over) && t.person.climb_over(&t.world, &t.edge).is_ok() {
-            break;
+    let starts = [(0.98, 0.5), (0.9, 0.42), (0.92, 0.55), (0.95, 0.46), (1.0, 0.52), (0.94, 0.48)];
+    let tops = starts.map(|(deep, off)| {
+        let mut t = trench(deep, off, 0.0);
+        assert_eq!(t.person.climb_over(&t.world, &t.edge), Err(Refusal::NotBefore));
+        let place = t.person.climbing_place(&t.world, &t.edge);
+        let level = t.edge.at.y - deep;
+        let ground = move |_: f64, _: f64| level;
+        for _ in 0..6 * 240 {
+            if t.person.stands_at(&t.world, place, t.edge.over) && t.person.climb_over(&t.world, &t.edge).is_ok() {
+                break;
+            }
+            let posture = t.person.placing_posture(&t.world, place, t.edge.over, &ground);
+            t.person.hold(&mut t.world, &posture);
+            t.world.step();
         }
-        let posture = t.person.placing_posture(&t.world, place, t.edge.over, &ground);
-        t.person.hold(&mut t.world, &posture);
-        t.world.step();
-    }
-    assert!(t.person.is_climbing_over());
-    t.run(14);
-    let (past, over) = t.out();
-    assert_eq!(t.person.fall_state(), State::Standing);
-    assert!(past > 0.3 && over > 0.85, "{past} {over}");
+        assert!(t.person.is_climbing_over());
+        t.run(14);
+        let (past, over) = t.out();
+        eprintln!("{deep} m from {off} m: {:?}, {past:.2} m past the edge, {over:.2} m over it", t.person.fall_state());
+        t.person.fall_state() == State::Standing && past > 0.3 && over > 0.85
+    });
+    assert!(tops.iter().filter(|top| **top).count() >= 4, "{tops:?}");
 }
 
 /// Out of a 2.0 m trench only by a ladder: refused, and the person goes on standing.

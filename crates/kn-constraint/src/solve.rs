@@ -253,6 +253,9 @@ impl Part<'_> {
         }
         let h = self.substep();
         let free = self.free_scale(row);
+        if let Some(k) = self.between_links(row, normal) {
+            return self.mass_from(row, (k, 0.0), free);
+        }
         let (mut k, mut springs) = (0.0, 0.0);
         for tree in row_trees(row).into_iter().flatten() {
             let (sources, n) = sources(&row.sides, tree, 1.0);
@@ -283,15 +286,50 @@ impl Part<'_> {
                 };
             }
         }
+        self.mass_from(row, (k, springs), free)
+    }
+
+    /// A row's mass and share from its response `k`, what the springs' armature holds of it, and what it would be with its sides
+    /// free.
+    fn mass_from(&self, row: &Row, (k, springs): (f64, f64), free: Option<f64>) -> (f64, f64) {
         let floor = free.map_or(1e-12, |f| BLOCKED * f);
         let jammed = if free.is_some() { self.jammed(row) } else { 0.0 };
         if k > 0.0 && k > floor {
             let mass = 1.0 / kn_math::det::max(k, jammed);
             let share = bodies_share(springs, k);
-            (mass, if normal { self.own_share(row, mass, share) } else { share })
+            (mass, if matches!(row.kind, Kind::Normal { .. }) { self.own_share(row, mass, share) } else { share })
         } else {
             (0.0, 1.0)
         }
+    }
+
+    /// The response of a row between two links of two trees, from each one's own (`omega.rs`) and not along its path to the root,
+    /// which is the same to rounding; none for any other row, or, with `springs`, where a spring on such a path can hold some of it.
+    fn between_links(&mut self, row: &Row, springs: bool) -> Option<f64> {
+        let [Side::Body { tree: a, .. }, Side::Body { tree: b, .. }, Side::Still] = row.sides else { return None };
+        if a == b {
+            return None;
+        }
+        let mut k = 0.0;
+        for side in &row.sides {
+            let Side::Body { tree, link, j, .. } = *side else { continue };
+            let t = self.trees.get_mut(tree)?;
+            if t.is_lone() {
+                k += j.dot(t.root_ia_inv.mul_motion(j));
+                continue;
+            }
+            if springs {
+                let mut span = core::mem::take(&mut t.path);
+                t.span([link], &mut span);
+                let sprung = t.springs_on(&span);
+                t.path = span;
+                if sprung {
+                    return None;
+                }
+            }
+            k += j.dot(t.omega_mul(link, j));
+        }
+        Some(k)
     }
 
     /// The share of a contact's `mass` its stiffness is reckoned from: its bodies' own, `share`, and no more than the

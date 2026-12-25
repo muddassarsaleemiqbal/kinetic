@@ -35327,6 +35327,30 @@ slopes fail. Steering crouched: 148 of 384 who go down as they walk fall, 3 with
 0.25 m of its line. Of 480 walks at mixed speeds, in mixed winds and on mixed slopes 16 fall, 15 before; 200 steps to a place near by all go right.
 Tests: `stops_before_ice_in_a_breeze`, `a_slow_walk_keeps_its_line`.
 
+## §1387 What bears on a foot or a hand is solved on the half of what the body answers (2026-12-25, speed, scenes P2 and P5)
+
+**Where it stood.** Someone who stands on what moves cost twice to four times one who stands on the ground: 0.15 ms a step on a truck's bed and
+0.26 holding its rail, against 0.07. What two feet bear is solved on the six coordinates of each body they touch, on `(Ŵ⁻¹ + K) u = f`
+(§1370). But a deck on a slide moves one way and no other: the six impulses on it have answers of rank one, `Ŵ` has no inverse, and
+every round of the active set multiplied two matrices of thirty rows and took the product apart by elimination. With a joint's stop or a
+hand's grip among the rows there was none to be had either.
+
+**What is done** (`kn-constraint` `solve/near/onto.rs`). `Ŵ = L Lᵀ`, a coordinate that moves only as those before it do having nothing in `L`, and each
+row is taken once a pass by its direction on `L`'s own coordinates. There the coordinates' matrix is one, `(1 + K) f = f₀` has eigenvalues of
+one and more whatever the bodies hang on, and a row's own answer is the square of its direction. A point that slides, whose push goes by what it
+bears, is taken in with the symmetric part's factor by two small solves in place of an elimination of the whole. The factor goes by
+blocks of six by six (`onto/blocks.rs`). A grip and a stop are walked in to the root six rows at a time, as a body's six impulses are, in place of
+one by one (`block/contacts/feet.rs`), and a contact between two trees has its mass from the two links' own answers (`Ω`), as one on a single tree had.
+
+**Tried first, and wrong**: `Ŵ`'s inverse for all of them, where a tree that hangs from the world by six freedoms at most had one coordinate for each. It
+was as fast, and the answers agreed to 1e-9 with nothing sliding. But with a knee at its stop beside the feet that inverse is next to
+singular, and with a foot sliding too the answer was off: of 96 walkers who crouch at moments a hundredth of a second apart 54 fell, where none does. One
+test in 208 showed it, and would have passed for luck; so the rates are counted now before such a change is taken.
+
+**Six tests stood on one start or two** and changed with the rounding: up 180 mm stairs, up to a trench's wall and out, out of the water, and up again on ice. Counted over many starts
+each goes as well as before (stairs 86 of 96 and 87 before, the wall 74 and 80, the water 37 of 48 and 40, ice 22 of 48 and 21, a run up to a stair 55 of 64 and
+58, up again from a hard shove on the run 30 of 48 both ways), so each asks now for most of several.
+
 ## 1455. The biased pass's sweeps get their own cap, left at the relaxing pass's 32 (`kn_constraint::Settings::bias_sweeps`; `lone/stages.rs`; scene G) (2026-12-25)
 
 **Context.** Four of every five solver sweeps a step belong to the BIASED pass: 10,296 a step against the relaxing

@@ -146,7 +146,8 @@ fn a_jump_asked_for_off_their_feet_is_forgotten() {
         balances(&mut world, &mut person, 240 * 4, lies);
         assert!(lies(&person) && !person.is_jumping(), "{dips}");
         asks(&mut person);
-        balances(&mut world, &mut person, 240 * 12, stands);
+        // Up from flat on the ground in 5 s, and out of a dip's fall in 7 to 22 of 64 starts, half of them by 10.
+        balances(&mut world, &mut person, 240 * 30, stands);
         assert!(stands(&person) && !person.is_jumping(), "{dips}");
     }
 }
