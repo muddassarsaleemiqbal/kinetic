@@ -38,11 +38,52 @@ impl Soak {
     }
 }
 
+/// What one frame of a long run came to.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Frame {
+    /// The whole frame, ms.
+    pub ms: f64,
+    /// Whether every account the scene keeps balanced after it (soil, oil, water, gas, charge), to those
+    /// accounts' own limits: `Some(false)` where one did not, `None` where the scene keeps no account to check.
+    pub balanced: Option<bool>,
+    /// The share of the energy moved in it that no account explains; `None` where the scene keeps no energy
+    /// account. Gate row R5 asks for under 0.001.
+    pub energy_drift: Option<f64>,
+}
+
+impl Frame {
+    /// A frame of `ms` from a scene that keeps no account.
+    #[must_use]
+    pub const fn plain(ms: f64) -> Self {
+        Self { ms, balanced: None, energy_drift: None }
+    }
+
+    /// A frame of `ms` from a scene whose accounts either all balanced or did not.
+    #[must_use]
+    pub const fn checked(ms: f64, balanced: bool) -> Self {
+        Self { ms, balanced: Some(balanced), energy_drift: None }
+    }
+
+    /// A frame of `ms` from a scene that keeps an energy account too, `drift` being the share of the energy it
+    /// moved that no account explains.
+    #[must_use]
+    pub const fn accounted(ms: f64, balanced: bool, drift: f64) -> Self {
+        Self { ms, balanced: Some(balanced), energy_drift: Some(drift) }
+    }
+}
+
 /// One stretch of a long run.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Stretch {
     /// Frames stepped in it.
     pub frames: u64,
+    /// Frames in it whose accounts were checked.
+    pub checked: u64,
+    /// Frames in it whose accounts did not balance.
+    pub unbalanced: u64,
+    /// The largest share of moved energy that no account explained in it; `None` where no frame kept an energy
+    /// account.
+    pub energy_drift: Option<f64>,
     /// The average whole frame in it, ms.
     pub average: f64,
     /// Its worst whole frame, ms.
@@ -63,6 +104,25 @@ pub struct Soaked {
 }
 
 impl Soaked {
+    /// Frames over the whole run whose accounts did not balance.
+    #[must_use]
+    pub fn unbalanced(&self) -> u64 {
+        self.stretches.iter().map(|s| s.unbalanced).sum()
+    }
+
+    /// The largest share of moved energy that no account explained over the whole run; `None` where no frame
+    /// kept an energy account.
+    #[must_use]
+    pub fn energy_drift(&self) -> Option<f64> {
+        self.stretches.iter().filter_map(|s| s.energy_drift).reduce(f64::max)
+    }
+
+    /// Frames over the whole run whose accounts were checked.
+    #[must_use]
+    pub fn checked(&self) -> u64 {
+        self.stretches.iter().map(|s| s.checked).sum()
+    }
+
     /// How much the memory at the end differs from the memory after the first stretch, as a fraction of the
     /// first's; `None` until there are two stretches with a reading each.
     #[must_use]
@@ -83,9 +143,11 @@ impl Soaked {
     }
 }
 
-/// Steps `frame` until `want` is spent, keeping each stretch's frames, average and worst frame and the resident
-/// set as it ended. `frame` steps the scene once and gives back its whole frame in ms.
-pub fn soak(want: &Soak, mut frame: impl FnMut() -> f64) -> Soaked {
+/// Steps `frame` until `want` is spent, keeping each stretch's frames, average and worst frame, how many of its
+/// frames left the scene's accounts balanced, the worst energy no account explained, and the resident set as it
+/// ended. `frame` steps the scene once and gives back that frame: `Frame::plain` where the scene keeps no
+/// account, `Frame::checked` where it keeps accounts, `Frame::accounted` where it keeps an energy account too.
+pub fn soak(want: &Soak, mut frame: impl FnMut() -> Frame) -> Soaked {
     let start = Instant::now();
     let mut out = Soaked { stretches: Vec::new(), ..Soaked::default() };
     let mut ends = 0.0;
@@ -94,10 +156,17 @@ pub fn soak(want: &Soak, mut frame: impl FnMut() -> f64) -> Soaked {
         let mut s = Stretch::default();
         let mut sum = 0.0;
         while start.elapsed().as_secs_f64() < ends.min(want.seconds) {
-            let ms = frame();
+            let step = frame();
             s.frames += 1;
-            sum += ms;
-            s.worst = s.worst.max(ms);
+            sum += step.ms;
+            s.worst = s.worst.max(step.ms);
+            if let Some(balanced) = step.balanced {
+                s.checked += 1;
+                s.unbalanced += u64::from(!balanced);
+            }
+            if let Some(drift) = step.energy_drift {
+                s.energy_drift = Some(s.energy_drift.map_or(drift, |worst: f64| worst.max(drift)));
+            }
         }
         if let Ok(n) = u32::try_from(s.frames)
             && n > 0

@@ -1,6 +1,6 @@
 //! The soak's own reading of its stretches (`roadmap/phase-1-gate.md` row S3).
 
-use super::{Soak, Soaked, Stretch, soak};
+use super::{Frame, Soak, Soaked, Stretch, soak};
 
 #[test]
 fn it_cuts_the_run_into_whole_stretches() {
@@ -18,18 +18,53 @@ fn it_steps_until_its_stretches_are_spent_and_keeps_what_the_gate_asks() {
     let out = soak(&Soak { seconds: 0.09, stretch: 0.03 }, || {
         frames += 1;
         std::thread::sleep(std::time::Duration::from_micros(300));
-        1.0
+        Frame::plain(1.0)
     });
     assert_eq!(out.stretches.len(), 3, "{out:?}");
     assert!(out.seconds >= 0.09, "{out:?}");
     assert!(out.stretches.iter().all(|s| s.frames > 0), "{out:?}");
     assert!(u64::from(frames) == out.stretches.iter().map(|s| s.frames).sum::<u64>(), "{out:?}");
     assert!(out.stretches.iter().all(|s| (s.average - 1.0).abs() < 1e-12), "{out:?}");
+    assert_eq!(out.checked(), 0, "a scene that keeps no books has none checked: {out:?}");
+    assert_eq!(out.unbalanced(), 0, "{out:?}");
+}
+
+/// Row R5 asks that nothing be made from nothing over a long run, so a scene that keeps books has every frame's
+/// counted and the ones that did not balance named.
+#[test]
+fn it_counts_the_frames_whose_books_did_not_balance() {
+    let mut frames = 0u32;
+    let out = soak(&Soak { seconds: 0.06, stretch: 0.03 }, || {
+        frames += 1;
+        std::thread::sleep(std::time::Duration::from_micros(300));
+        Frame::checked(1.0, !frames.is_multiple_of(3))
+    });
+    let stepped = u64::from(frames);
+    assert_eq!(out.checked(), stepped, "{out:?}");
+    assert_eq!(out.unbalanced(), stepped / 3, "{out:?}");
+    assert_eq!(out.stretches.iter().map(|s| s.checked).sum::<u64>(), stepped, "{out:?}");
+    assert_eq!(out.energy_drift(), None, "no frame kept an energy account: {out:?}");
+}
+
+/// The energy no account explains is the worst of the whole run, since one bad frame is a fault.
+#[test]
+fn the_energy_drift_is_the_worst_frame_of_the_run() {
+    let mut frames = 0u32;
+    let out = soak(&Soak { seconds: 0.06, stretch: 0.03 }, || {
+        frames += 1;
+        std::thread::sleep(std::time::Duration::from_micros(300));
+        Frame::accounted(1.0, true, if frames == 2 { 0.004 } else { 0.000_1 })
+    });
+    assert_eq!(out.unbalanced(), 0, "{out:?}");
+    let worst = out.energy_drift().expect("an energy account was kept");
+    assert!((worst - 0.004).abs() < 1e-12, "{out:?}");
+    assert!(out.stretches.iter().all(|s| s.energy_drift.is_some()), "{out:?}");
 }
 
 #[test]
 fn the_drifts_are_the_last_stretch_against_the_first() {
-    let stretch = |frames, average, mb| Stretch { frames, average, worst: average, resident_mb: Some(mb) };
+    let stretch =
+        |frames, average, mb| Stretch { frames, average, worst: average, resident_mb: Some(mb), ..Stretch::default() };
     let out = Soaked {
         stretches: vec![stretch(10, 4.0, 100.0), stretch(10, 5.0, 101.0), stretch(10, 4.4, 102.0)],
         seconds: 3.0,
@@ -41,7 +76,10 @@ fn the_drifts_are_the_last_stretch_against_the_first() {
     assert_eq!(one.memory_drift(), None);
     assert_eq!(one.frame_drift(), None);
     let blind = Soaked {
-        stretches: vec![Stretch { frames: 10, average: 4.0, worst: 4.0, resident_mb: None }, stretch(10, 4.0, 1.0)],
+        stretches: vec![
+            Stretch { frames: 10, average: 4.0, worst: 4.0, resident_mb: None, ..Stretch::default() },
+            stretch(10, 4.0, 1.0),
+        ],
         seconds: 2.0,
         peak_mb: None,
     };

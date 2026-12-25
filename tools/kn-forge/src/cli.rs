@@ -208,12 +208,19 @@ fn soaked(family: &Family, scene: &str, scale: u32, ask: &Ask, start: Instant) -
                     format!("{} frames, {:.3} ms a frame, worst {:.3} ms, {memory}", s.frames, s.average, s.worst),
                 ));
             }
-            let lines = vec![
+            let mut lines = vec![
                 Line::ratio("memory from the first stretch", out.memory_drift().unwrap_or(0.0).abs(), Some(0.01)),
                 Line::ratio("frame from the first stretch", out.frame_drift().unwrap_or(0.0).abs(), Some(0.1)),
             ];
             let frames = out.stretches.iter().map(|s| s.frames).sum::<u64>();
             notes.push(("frames".to_owned(), format!("{frames}")));
+            if out.checked() > 0 {
+                lines.push(Line::faults("frames whose accounts did not balance", out.unbalanced()));
+                notes.push(("accounts".to_owned(), format!("checked over {} frames", out.checked())));
+            }
+            if let Some(drift) = out.energy_drift() {
+                lines.push(Line::ratio("energy no account explains", drift, Some(0.001)));
+            }
             Report { lines, notes, frames: u32::try_from(frames).unwrap_or(u32::MAX), ..bare }
         }
         Ok(None) => Report::failed(family.name, scene, scale, "could not be built".to_owned()),
@@ -263,11 +270,31 @@ mod tests {
         let bare = one(&family, "X", 1, &Ask::default(), Mode::Soak);
         assert!(!bare.faulted(), "{bare:?}");
         assert!(bare.notes.iter().any(|(k, v)| k == "soak" && v.contains("not wired")), "{bare:?}");
-        let wired = Family { soak: Some(|_, _, want| Some(kn_stress::soak::soak(want, || 1.0))), ..family };
+        let wired = Family {
+            soak: Some(|_, _, want| Some(kn_stress::soak::soak(want, || kn_stress::soak::Frame::plain(1.0)))),
+            ..family
+        };
         let ask = Ask { hours: (0.002, 0.001), ..Ask::default() };
         let long = one(&wired, "X", 1, &ask, Mode::Soak);
         assert!(!long.faulted(), "{long:?}");
-        assert_eq!(long.lines.len(), 2, "{long:?}");
+        assert_eq!(long.lines.len(), 2, "a scene with no account has the two drifts and nothing else: {long:?}");
         assert!(long.notes.iter().any(|(k, _)| k == "stretch 2"), "{long:?}");
+        // A design whose scenes keep accounts reports what they said: row R5.
+        let keeps = Family {
+            soak: Some(|_, _, want| {
+                Some(kn_stress::soak::soak(want, || {
+                    std::thread::sleep(std::time::Duration::from_micros(200));
+                    kn_stress::soak::Frame::accounted(1.0, false, 0.004)
+                }))
+            }),
+            ..family
+        };
+        let kept = one(&keeps, "X", 1, &ask, Mode::Soak);
+        assert!(kept.fault.is_none(), "nothing panicked: {kept:?}");
+        let names: Vec<&str> = kept.lines.iter().map(|l| l.what.as_str()).collect();
+        assert!(names.contains(&"frames whose accounts did not balance"), "{names:?}");
+        assert!(names.contains(&"energy no account explains"), "{names:?}");
+        assert!(kept.faulted(), "frames that did not balance are a fault of the run: {kept:?}");
+        assert!(kept.notes.iter().any(|(k, _)| k == "accounts"), "{kept:?}");
     }
 }

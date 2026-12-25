@@ -132,13 +132,18 @@ pub struct Run {
 
 /// Builds `kind` at `scale` from `seed` and steps it for as long as `want` says, for the quality gate's long runs
 /// (row S3): its stretches' frames, average and worst frame, and the memory each ended with. The scene is built once
-/// and stepped a frame at a time, as the game does, so a leak or a drift shows as the stretches go on.
+/// and stepped a frame at a time, as the game does, so a leak or a drift shows as the stretches go on. The frames
+/// are `Frame::plain`: this reader asks a scene for nothing but its time, so row R5's accounts are not proved here
+/// until a scene passes its own `balanced()` (and `Frame::accounted` where it keeps an energy account).
 #[must_use]
 pub fn soak(kind: Kind, scale: u32, seed: u64, want: &crate::soak::Soak) -> crate::soak::Soaked {
     let mut scene = build(kind, scale, seed);
     let per = scene.info().steps_per_frame.max(1);
     let multi = scene.is_parallel_frame();
-    crate::soak::soak(want, || if multi { scene.step_frame().0 } else { (0..per).map(|_| scene.step().total()).sum() })
+    crate::soak::soak(want, || {
+        let ms = if multi { scene.step_frame().0 } else { (0..per).map(|_| scene.step().total()).sum() };
+        crate::soak::Frame::plain(ms)
+    })
 }
 
 /// Measures `kind` at `scale` from `seed` over `run`.

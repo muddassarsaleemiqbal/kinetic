@@ -35121,3 +35121,33 @@ turn). Doing that for every break, where seven of nine are waiting, would cost s
 So the honest next step is not to extend it but to find which of those seven really need their own solve: a member
 whose own load path the break did not touch needs none, and `apart` already answers that question for a tree. Until
 someone measures that, the rubble front stays paced by the step and the gate should say so.
+**Left.** The rubble case. The cure is to solve a path again inside the step after each break, as session 5's §1446
+does for what a blow breaks, so the step ends with the front at rest; the cost is one solve a break, and
+`BREAKS_A_STEP` stays as the cap on the work. That waits for §1446 to land, and the measurement to take first is how
+often the cap actually binds in G, since if it binds only in the opening frames the fix need only hold there.
+
+## 1458. A long run counts what its scene's accounts say (`roadmap/phase-1-gate.md` row R5) (2026-12-25)
+
+Gate row R5 asks that in every long run of row S3 nothing be made from nothing: soil, oil, water, gas and charge
+balance to their solvers' own limits, and energy that no account explains stays under 0.1 % of the energy moved.
+The long run as it stood read only frames, their times and the resident set, so it could prove none of that, and
+the row's own note said so ("soil exact in every terrain run; the energy account is per network, not yet per
+world").
+
+A frame of a long run is now a `Frame`, not a bare `f64`: the time, whether every account that scene keeps
+balanced, and the share of the energy it moved that no account explains. A stretch keeps how many of its frames
+were checked, how many did not balance, and the worst energy drift in it; a whole run reports the counts and the
+worst drift of any frame, since one frame that makes matter is a fault however the rest went. The report gains a
+faults line for frames that did not balance and a ratio line for the energy against R5's 0.001.
+
+A scene says what it keeps and nothing more. `Frame::plain` is a scene with no ledger, `Frame::checked` one whose
+accounts can be asked, `Frame::accounted` one that keeps an energy account too. The machines scenes pass
+`Frame::plain`: they hold no ledger, so they can prove nothing here, and pretending otherwise would have the gate
+pass on an empty count. The terrain scenes prove the soil part by passing the soil site's own `balanced()`, which
+the terrain bench already reads frame by frame, and a scene holding a `PowerBalance` proves the energy part by
+passing its `residual()`, which is already in and already means what R5 asks for.
+
+The alternative was a second closure for the accounts, or a count kept inside each scene. A second closure doubles
+what every caller passes for no gain, and a count inside each scene puts the same reading in ten places and lets
+them drift apart. One `Frame` keeps the reading in one place and lets a scene stay silent where it has nothing to
+say.

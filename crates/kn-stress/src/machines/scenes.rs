@@ -302,7 +302,7 @@ pub fn measure(kind: MachineKind, scale: usize, warm: u32, frames: u32) -> Optio
 #[must_use]
 pub fn soak(kind: MachineKind, scale: usize, want: &Soak) -> Option<Soaked> {
     let mut scene = kind.build(scale)?;
-    Some(crate::soak::soak(want, || scene.frame().total))
+    Some(crate::soak::soak(want, || crate::soak::Frame::plain(scene.frame().total)))
 }
 
 /// The process's peak resident set, MB, from `/proc/self/status` (Linux); `None` elsewhere.
